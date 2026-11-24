@@ -696,11 +696,20 @@ export struct BookInfoEditPage {
   }
 
   /**
-   * 多行输入框（内容简介 / 书籍备注）：上游也是 `AppTextField`
-   * （`lineLimits = TextFieldLineLimits.Default` → 多行），label 同样内嵌在框内。
+   * 多行输入框（内容简介 / 书籍备注）：上游也是 `AppTextField`，label 内嵌在框内。
+   *
+   * 【F-5/F-6 高度语义】上游没传 `lineLimits`，取 `AppTextField.kt:56` 的默认值
+   * `TextFieldLineLimits.Default`；而 Compose 源码里 `Default` 就是 `MultiLine()`：
+   * `public val Default: TextFieldLineLimits = MultiLine()`，`MultiLine` 的默认参数是
+   * `minHeightInLines = 1`、`maxHeightInLines = Int.MAX_VALUE` —— 即「至少 1 行、无上限、
+   * 随内容一直增高」（见 androidx `TextFieldLineLimits.kt`）。
+   *
+   * 因此这里不能给固定高度：原来传 120 / 96 会把框钉死成固定高度，与上游不符。
+   * `TextArea` 在未设 height / constraintSize 时本就按内容自适应增高，
+   * 外层 `Scroll` 负责整页滚动，与上游一致。
    */
   @Builder
-  m3TextArea(label: string, text: string, placeholder: string, minHeight: number,
+  m3TextArea(label: string, text: string, placeholder: string,
     onChange: (value: string) => void) {
     Column() {
       Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
@@ -710,11 +719,11 @@ export struct BookInfoEditPage {
         .placeholderColor(this.themeColorTextTertiary)
         .backgroundColor(Color.Transparent)
         .padding({ left: 0, right: 0, top: 0, bottom: 6 })
-        .constraintSize({ minHeight: minHeight - 40 })
+        .minLines(1)
         .onChange((value: string) => onChange(value))
       Row().width('100%').height(1).backgroundColor(this.themeColorTextTertiary)
     }
-    .width('100%').constraintSize({ minHeight: minHeight })
+    .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 8 })
     .backgroundColor(this.inputSurface()).borderRadius(FIELD_M3_RADIUS)
   }
@@ -822,10 +831,10 @@ export struct BookInfoEditPage {
               Blank().height(SPACE_8)
               this.kindEditor()
               Blank().height(SPACE_8)
-              this.m3TextArea('内容简介', this.description, '请输入内容简介', 120,
+              this.m3TextArea('内容简介', this.description, '请输入内容简介',
                 (value: string) => { this.description = value; })
               Blank().height(SPACE_8)
-              this.m3TextArea('书籍备注', this.remark, '请输入书籍备注', 96,
+              this.m3TextArea('书籍备注', this.remark, '请输入书籍备注',
                 (value: string) => { this.remark = value; })
 
               // F-13：分组多选是本地扩展（上游编辑页没有分组字段），排在上游字段之后。
