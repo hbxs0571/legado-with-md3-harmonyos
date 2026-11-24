@@ -165,9 +165,20 @@ export class AnalyzeUrl {
       code = end > 4 ? raw.substring(4, end) : raw.substring(4);
     }
     if (!code.trim()) return raw;
-    if (!this.source) return raw;
+    if (!this.source) {
+      console.warn('[AnalyzeUrl] @js: URL 规则无书源上下文，跳过求值');
+      return raw;
+    }
     const runtime = BookSourceStageWebRuntime.get();
-    if (!runtime.isAvailable() && !await runtime.waitUntilAvailable(1500)) return raw;
+    // 【@js: URL 规则求值 · 等待时长】这里必须比引擎的 RECOVERY_GRACE_MS（1500ms）留出余量。
+    // waitUntilAvailable 只有在「等待已超过 RECOVERY_GRACE_MS」时才会走 recoverAvailability →
+    // probeController 的探测自愈路径；若超时值与宽限期相等，循环在最后一轮判定时已经退出，
+    // 自愈分支永远进不去，宿主 onPageEnd 一旦漏触发（about:blank 冷启动常见）就永久不可用，
+    // 表现为所有 @js: 分类 URL 都报「URL 脚本求值失败」。给到 6000ms 让探测有 2 轮以上机会。
+    if (!runtime.isAvailable() && !await runtime.waitUntilAvailable(6000)) {
+      console.warn('[AnalyzeUrl] @js: URL 规则求值放弃：脚本运行环境未就绪');
+      return raw;
+    }
     const request = new StageWebRuntimeRequest();
     request.applyStageBudget(SourceRuntimeStage.EXPLORE);
     request.source = this.source;
@@ -178,11 +189,22 @@ export class AnalyzeUrl {
     request.ownerId = 'analyze-url:' + (this.source.bookSourceUrl || '');
     try {
       const result: StageWebRuntimeResult = await runtime.execute(request);
-      if ((result.errorMessage || '').length > 0) return raw;
+      if ((result.errorMessage || '').length > 0) {
+        console.warn('[AnalyzeUrl] @js: URL 规则求值失败 src=' + (this.source.bookSourceUrl || '') +
+          ' len=' + code.length + ' code=' + code.substring(0, 120) + ' err=' + result.errorMessage);
+        return raw;
+      }
       const value = (result.value || '').trim();
+      if (value.length === 0) {
+        console.warn('[AnalyzeUrl] @js: URL 规则求值返回空串，保留原规则');
+        return raw;
+      }
       // 脚本可能返回带选项 JSON 的 URL（"... ,{...}"），原样交给 parse 解析。
-      return value.length > 0 ? value : raw;
-    } catch (_) {
+      return value;
+    } catch (error) {
+      console.warn('[AnalyzeUrl] @js: URL 规则求值异常 src=' + (this.source.bookSourceUrl || '') +
+        ' len=' + code.length + ' code=' + code.substring(0, 120) + ' err=' +
+        (error instanceof Error ? error.message : String(error)));
       return raw;
     }
   }

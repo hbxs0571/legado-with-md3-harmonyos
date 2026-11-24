@@ -1143,7 +1143,14 @@ export class BookSourceStageWebRuntime {
     const stateBase64 = this.encodeBase64(state);
     const codeBase64 = this.encodeBase64(code);
     return `(function(){` +
-      `function dec(v){try{return decodeURIComponent(escape(atob(v)));}catch(e){return atob(v);}}` +
+      // 【base64 → UTF-8 解码】原来写成 decodeURIComponent(escape(atob(v)))，这条路对中文是断的：
+      // escape() 把非 Latin-1 字符转成 %u798F 形式，而 decodeURIComponent 不认 %uXXXX，会抛 URIError；
+      // catch 退回 atob(v) 得到的是「每个 UTF-8 字节一个字符」的乱码串，JSON.parse 随即抛
+      // SyntaxError: Invalid or unexpected token。由于 state 里必然带书源名/书名/正文等中文，
+      // 这条路径会让所有中文书源的 stage 脚本整体失效（@js: URL 规则求值全部失败）。
+      // 改为标准的 base64 → 字节 → UTF-8 解码，与下方 b64d() 同一写法。
+      `function dec(v){try{const s=atob(String(v??''));const a=[];for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);` +
+      `return new TextDecoder().decode(new Uint8Array(a));}catch(e){return '';}}` +
       `const S=JSON.parse(dec('${stateBase64}'));let pending='',pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[];` +
       `const cookieOps=[];const sourceData=Object.assign({},S.sourceState||{});` +
       `const cacheData=Object.assign({},S.cache||{});` +
@@ -1612,6 +1619,11 @@ export class BookSourceStageWebRuntime {
 
   private encodeBase64(value: string): string {
     const bytes = new util.TextEncoder().encodeInto(value || '');
-    return new util.Base64Helper().encodeToStringSync(bytes);
+    // 【base64 结果必须去掉换行】Base64Helper.encodeToStringSync 会按固定列宽折行插入 '\n'。
+    // 这两个结果都被直接内插进单引号字符串字面量（`dec('${stateBase64}')` / `eval(dec('${codeBase64}'))`），
+    // 一旦带换行，整段脚本在解析阶段就抛 SyntaxError: Invalid or unexpected token，
+    // 表现为所有 @js: URL 规则求值失败。这里统一压掉空白，保证拼出来的脚本是单行字面量。
+    const encoded = new util.Base64Helper().encodeToStringSync(bytes);
+    return encoded.replace(/[\r\n\t ]/g, '');
   }
 }

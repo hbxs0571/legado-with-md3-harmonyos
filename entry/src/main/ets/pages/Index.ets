@@ -12336,7 +12336,12 @@ private canWriteInto(dir: string): boolean {
           onOpenReadRecords: () => this.openProfileDetail(ProfileRoute.READ_RECORDS),
           onOpenBackup: () => this.openProfileDetail(ProfileRoute.APP_BACKUP_SETTINGS),
           onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-          onPullRefresh: () => this.refreshHomeFromPull()
+          onPullRefresh: () => this.refreshHomeFromPull(),
+          coverSettings: this.coverSettings,
+          onOpenExploreShow: (title: string, sourceUrl: string, exploreUrl: string) =>
+            this.openRelatedBooksExplore(title, sourceUrl, exploreUrl),
+          onOpenOnlineBookWithKey: (book: SearchBookItem, sharedCoverKey: string) =>
+            this.openRelatedBookInfoWithSharedKey(book, sharedCoverKey)
         })
         BookshelfPage({
           books: this.books,
