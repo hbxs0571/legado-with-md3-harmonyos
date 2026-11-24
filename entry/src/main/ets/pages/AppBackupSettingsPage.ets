@@ -68,17 +68,23 @@ export struct AppBackupSettingsPage {
   @Prop @Watch('syncDialog') webDavTesting: boolean = false;
   @Prop webDavConfigured: boolean = false;
   onBack: () => void = () => {};
-  onCreateBackup: () => void = () => {};
+  /**
+   * 下列六个回调是「会起加载框」的 IO 入口，返回 Promise 让页面能在完成后回灌
+   * `OperationFinished` 关框。上游这些 IO 都在 ViewModel 的 `viewModelScope.launch` 里，
+   * 完成时自己 `_uiState.update { it.copy(activeDialog = null) }`（BackupConfigViewModel.kt:155-168、
+   * :274-293、:311-340、:342-367）；本地 IO 在宿主，只能靠 Promise 把「做完了」这个事实带回来。
+   */
+  onCreateBackup: () => Promise<void> = (): Promise<void> => Promise.resolve();
   onSelectRestore: () => void = () => {};
   onToggleBackupIgnore: (key: string, ignored: boolean) => void = (_key: string, _ignored: boolean) => {};
   onToggleRestoreIgnore: (key: string, ignored: boolean) => void = (_key: string, _ignored: boolean) => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   onWebDavSettingsChange: (settings: WebDavSettings) => void = () => {};
-  onTestWebDav: () => void = () => {};
-  onBackupToWebDav: () => void = () => {};
+  onTestWebDav: () => Promise<void> = (): Promise<void> => Promise.resolve();
+  onBackupToWebDav: () => Promise<void> = (): Promise<void> => Promise.resolve();
   onRestoreFromWebDav: () => void = () => {};
   /** 同时备份：本地保存后无条件上传，不看 backupSyncMode。 */
-  onCreateBackupBoth: () => void = () => {};
+  onCreateBackupBoth: () => Promise<void> = (): Promise<void> => Promise.resolve();
   /** 选择本地备份目录（DocumentViewPicker 的 FOLDER 模式 + 持久授权）。 */
   onChooseBackupPath: () => void = () => {};
   /** 直接把应用内 backups 目录设为固定备份目录（目录选择器在部分设备上选不出可写目录时的等价入口）。 */
@@ -90,7 +96,7 @@ export struct AppBackupSettingsPage {
   /** 保存账号密码：宿主写完配置后串一次连接测试，对齐上游 saveWebDavAuth。 */
   onSaveWebDavAuth: (account: string, password: string) => void = (_account: string, _password: string) => {};
   /** 恢复指定的远端备份文件（由 RestoreFiles 弹层选中后触发）。 */
-  onRestoreNetwork: (name: string) => void = (_name: string) => {};
+  onRestoreNetwork: (name: string) => Promise<void> = (_name: string): Promise<void> => Promise.resolve();
   /** 网络恢复失败回退：确认后开本地文件选择器。 */
   onConfirmLocalRestoreFallback: () => void = () => {};
   /**
@@ -209,6 +215,8 @@ export struct AppBackupSettingsPage {
         this.onChooseBackupPath();
         break;
       case BackupConfigEffectKind.LaunchRestoreFilePicker:
+        // 上游 requestLocalRestore（ViewModel :295-298）先把 activeDialog 置空再出队 picker，
+        // 这条路径不起加载框，所以不需要回灌。
         this.onSelectRestore();
         break;
       case BackupConfigEffectKind.LaunchImportOldDataPicker:
@@ -217,19 +225,19 @@ export struct AppBackupSettingsPage {
       case BackupConfigEffectKind.RequestStoragePermission:
         // 上游在这里向系统要存储权限、回调再走 PerformBackup；本地目录访问由宿主的
         // DocumentViewPicker + persistPermission 在选目录时已拿到，这里直接执行备份。
-        this.runBackupByMode(effect.path, effect.mode);
+        this.runBackupAndFinish(effect.path, effect.mode);
         break;
       case BackupConfigEffectKind.RunBackup:
-        this.runBackupByMode(effect.path, effect.mode);
+        this.runBackupAndFinish(effect.path, effect.mode);
         break;
       case BackupConfigEffectKind.RunLocalRestore:
         this.onSelectRestore();
         break;
       case BackupConfigEffectKind.RunNetworkRestore:
-        this.onRestoreNetwork(effect.name);
+        this.finishAfter(this.onRestoreNetwork(effect.name));
         break;
       case BackupConfigEffectKind.RunWebDavTest:
-        this.onTestWebDav();
+        this.finishAfter(this.onTestWebDav());
         break;
       case BackupConfigEffectKind.LoadNetworkBackupNames:
         this.loadNetworkBackupNames();
@@ -242,15 +250,38 @@ export struct AppBackupSettingsPage {
     }
   }
 
+  /**
+   * IO 完成后回灌 `OperationFinished` 关加载框。
+   *
+   * 上游这几处都在 ViewModel 里 `viewModelScope.launch { ... _uiState.update { activeDialog = null } }`
+   * （BackupConfigViewModel.kt:155-168 testWebDav、:274-293 performBackup、:311-340 loadNetworkBackups、
+   * :342-367 restoreNetwork）。本地 IO 在宿主，状态层看不到它何时结束，所以由页面在 Promise
+   * 落定后补发这条 intent —— 状态层 `BackupConfigIntentKind.OperationFinished` 分支
+   * （BackupConfigViewModel.ets:564-572）会把 activeDialog 与 loadingTitle 一起清掉。
+   *
+   * 失败路径同样要清：上游 `.onFailure` 里也是先 `activeDialog = null` 再发 ShowMessage，
+   * 否则出错时加载框会一直挂着（这正是本次要修的现象）。
+   */
+  private finishAfter(work: Promise<void>): void {
+    work.then((): void => {
+      this.send(BackupConfigIntentKind.OperationFinished);
+    }).catch((): void => {
+      this.send(BackupConfigIntentKind.OperationFinished);
+    });
+  }
+
   /** 按上游 mode 三态分派到宿主的三个备份入口（'local' / 'webdav' / 'both'）。 */
-  private runBackupByMode(path: string, mode: string): void {
+  private runBackupAndFinish(path: string, mode: string): void {
+    this.finishAfter(this.runBackupByMode(path, mode));
+  }
+
+  private runBackupByMode(path: string, mode: string): Promise<void> {
     if (mode === 'webdav') {
-      this.onBackupToWebDav();
+      return this.onBackupToWebDav();
     } else if (mode === 'both') {
-      this.onCreateBackupBoth();
-    } else {
-      this.onCreateBackup();
+      return this.onCreateBackupBoth();
     }
+    return this.onCreateBackup();
   }
 
   /** 拉远端备份列表：成功回 NetworkNamesLoaded，失败回 NetworkNamesFailed（ViewModel :311-340）。 */
