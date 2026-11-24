@@ -7,7 +7,8 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Book, BookChapter } from '../model/Book';
-import { OnlineBookProvider } from '../data/OnlineBookProvider';
+import { ImageProgressListener, OnlineBookProvider } from '../data/OnlineBookProvider';
+import { BookImageService } from './BookImageService';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { RemoteChapter } from './SourceModels';
 
@@ -237,6 +238,32 @@ export class OnlineBookService implements OnlineBookProvider {
       }
     } catch (_) {
     }
+    // 第十一表 F-5/F-6：图片目录一并清掉，否则删完缓存图片还留着。
+    this.clearBookImages(book);
+  }
+
+  /**
+   * 第十一表 F-5/F-6：下载一章正文里的图片并把 `<img>` 改写成 `[[EPUB_IMAGE:...]]`。
+   *
+   * 对齐上游 `BookHelp.saveImages`（BookHelp.kt:379-409）：正文抓完之后单独跑一遍图片，
+   * 按 `(completed, total)` 回报进度。返回的是改写后的正文，调用方（下载队列）只拿它判断要不要继续；
+   * 缓存文件里存的仍是原始正文，与上游「正文与图片分开缓存」一致——图片按 src 的 md5 命名，
+   * 同一张图跨章节天然复用，所以正文缓存不必因图片变化而失效。
+   */
+  async ensureChapterImages(book: Book, chapter: BookChapter, content: string,
+    onProgress?: ImageProgressListener): Promise<string> {
+    const cacheDir = OnlineBookService.cacheDirOf(this.context, book);
+    const origin = book.origin ?? '';
+    if (origin.length === 0) {
+      throw new Error('在线书缺少书源标识');
+    }
+    await BookImageService.saveImages(origin, cacheDir, chapter.url, content, onProgress);
+    return BookImageService.rewriteContent(cacheDir, chapter.url, content);
+  }
+
+  /** 第十一表 F-5/F-6：删掉整本书的图片缓存。 */
+  clearBookImages(book: Book): void {
+    BookImageService.clearImages(OnlineBookService.cacheDirOf(this.context, book));
   }
 
   async getContent(book: Book, chapter: BookChapter, allowCache: boolean = true): Promise<string> {

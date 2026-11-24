@@ -16,15 +16,39 @@
 // 停止早于开抓时以 allowCache=false 调用，provider 会跳过第 ③ 步写盘。
 
 import { Book, BookChapter } from '../model/Book';
-import { OnlineBookProvider } from '../data/OnlineBookProvider';
+import { ImageSaveProgress, OnlineBookProvider } from '../data/OnlineBookProvider';
 
 export type DownloadState = 'idle' | 'queued' | 'running' | 'paused' | 'done' | 'failed';
+
+/**
+ * 章节下载的阶段，对齐上游 `CacheChapterProgressPhase`（CacheDownloadModels.kt:51-54）。
+ *
+ * 第十一表 F-5/F-6：上游一章的下载分两步——先抓正文（CONTENT），再抓正文里的图片（IMAGES），
+ * 缓存页的章节行据此显示「下载正文」→「正文已下载」/「下载图片」→「图片 N/M」四档文案。
+ */
+export type ChapterDownloadPhase = 'content' | 'images';
+
+/**
+ * 单章下载进度，对齐上游 `CacheChapterProgress`（CacheDownloadModels.kt:56-63）。
+ * `fraction` 就是上游那个派生属性的本地写法：total 为 0 时按 0 算。
+ */
+export interface ChapterProgress {
+  phase: ChapterDownloadPhase;
+  completed: number;
+  total: number;
+}
 
 export interface DownloadTask {
   bookUrl: string;
   chapterIndex: number;
   state: DownloadState;
   error?: string;
+  /** 当前阶段，对齐上游 `chapterProgress[chapterIndex].phase`。 */
+  phase: ChapterDownloadPhase;
+  /** 当前阶段已完成数。 */
+  progressCompleted: number;
+  /** 当前阶段总数；正文阶段恒为 1（上游 `reportContentDownloadProgress` 就是 `completed=0, total=1`）。 */
+  progressTotal: number;
 }
 
 export interface DownloadSnapshot {
@@ -39,6 +63,11 @@ export interface DownloadSnapshot {
   pausedCount: number;
   /** 失败待重试的章号，对齐上游 `errorIndices`。 */
   errorIndices: number[];
+  /**
+   * 正在下载的章节的阶段进度，键是 `bookUrl#chapterIndex`，对齐上游 `chapterProgress: Map<Int, CacheChapterProgress>`。
+   * 只有 state 为 running 的章会有条目——上游 `chapterProgressUi` 也是先判 `isDownloading` 再看 progress。
+   */
+  chapterProgress: Map<string, ChapterProgress>;
 }
 
 type DownloadListener = (snapshot: DownloadSnapshot) => void;
@@ -118,11 +147,17 @@ export class ChapterDownloadQueue {
       }
       if (provider.isChapterCached(book, chapter)) {
         // 已经下过：直接记 done，让界面一进来就显示对勾，而不是「未下载」。
-        const cached: DownloadTask = { bookUrl: bookUrl, chapterIndex: chapter.index, state: 'done' };
+        const cached: DownloadTask = {
+          bookUrl: bookUrl, chapterIndex: chapter.index, state: 'done',
+          phase: 'content', progressCompleted: 1, progressTotal: 1
+        };
         ChapterDownloadQueue.tasks.set(key, cached);
         continue;
       }
-      const task: DownloadTask = { bookUrl: bookUrl, chapterIndex: chapter.index, state: 'queued' };
+      const task: DownloadTask = {
+        bookUrl: bookUrl, chapterIndex: chapter.index, state: 'queued',
+        phase: 'content', progressCompleted: 0, progressTotal: 1
+      };
       ChapterDownloadQueue.tasks.set(key, task);
       ChapterDownloadQueue.books.set(bookUrl, book);
       ChapterDownloadQueue.chapters.set(key, chapter);
@@ -321,6 +356,7 @@ export class ChapterDownloadQueue {
     let waiting = 0;
     let pausedCount = 0;
     const errorIndices: number[] = [];
+    const chapterProgress: Map<string, ChapterProgress> = new Map<string, ChapterProgress>();
     ChapterDownloadQueue.tasks.forEach((task: DownloadTask) => {
       if (target.length > 0 && task.bookUrl !== target) {
         return;
@@ -330,6 +366,12 @@ export class ChapterDownloadQueue {
         done++;
       } else if (task.state === 'running') {
         running++;
+        // 第十一表 F-5：只有正在跑的章才有阶段进度，形状对齐上游 chapterProgress。
+        chapterProgress.set(taskKey(task.bookUrl, task.chapterIndex), {
+          phase: task.phase,
+          completed: task.progressCompleted,
+          total: task.progressTotal
+        });
       } else if (task.state === 'failed') {
         failed++;
         errorIndices.push(task.chapterIndex);
@@ -347,7 +389,8 @@ export class ChapterDownloadQueue {
       paused: target.length > 0 ? ChapterDownloadQueue.pausedBooks.has(target) : false,
       waiting: waiting,
       pausedCount: pausedCount,
-      errorIndices: errorIndices
+      errorIndices: errorIndices,
+      chapterProgress: chapterProgress
     };
   }
 
@@ -355,6 +398,18 @@ export class ChapterDownloadQueue {
   static chapterState(bookUrl: string, chapterIndex: number): DownloadState {
     const task = ChapterDownloadQueue.tasks.get(taskKey(bookUrl, chapterIndex));
     return task === undefined ? 'idle' : task.state;
+  }
+
+  /**
+   * 单章阶段进度，对齐上游 `chapterProgress[chapterIndex]`。
+   * 只有正在跑的章有值（与 `snapshot().chapterProgress` 同一口径），其余返回 undefined。
+   */
+  static chapterProgressOf(bookUrl: string, chapterIndex: number): ChapterProgress | undefined {
+    const task = ChapterDownloadQueue.tasks.get(taskKey(bookUrl, chapterIndex));
+    if (task === undefined || task.state !== 'running') {
+      return undefined;
+    }
+    return { phase: task.phase, completed: task.progressCompleted, total: task.progressTotal };
   }
 
   /** 该书是否还有排队/在跑的任务（书架卡片「下载中」状态用）。 */
@@ -436,13 +491,48 @@ export class ChapterDownloadQueue {
       return;
     }
     task.state = 'running';
+    // 第十一表 F-5：正文阶段，对齐上游 reportContentDownloadProgress 的 completed=0/total=1。
+    task.phase = 'content';
+    task.progressCompleted = 0;
+    task.progressTotal = 1;
     ChapterDownloadQueue.publish();
     // 停止请求早于开抓时不允许落盘（见文件头的诚实口径）。
     const allowCache = !ChapterDownloadQueue.stoppedBooks.has(task.bookUrl);
-    provider.getContent(book, chapter, allowCache).then(() => {
-      task.state = 'done';
+    provider.getContent(book, chapter, allowCache).then((content: string) => {
+      // 正文抓完：completed=1/total=1，上游 chapterProgressUi 在 CONTENT 阶段判 completed>=total 显示「正文已下载」。
+      task.phase = 'content';
+      task.progressCompleted = 1;
+      task.progressTotal = 1;
       ChapterDownloadQueue.publish();
-      ChapterDownloadQueue.step();
+      if (!allowCache) {
+        // 已被停止：不再继续抓图片，与「停止后不再写缓存」同一条口径。
+        task.state = 'done';
+        ChapterDownloadQueue.publish();
+        ChapterDownloadQueue.step();
+        return;
+      }
+      // 第十一表 F-5/F-6：第二阶段抓正文里的图片，对齐上游 CacheBookModel 的
+      // reportImageDownloadProgress（CacheBookModel.kt:712-726）——总数由 provider 在第一次回调里给出。
+      task.phase = 'images';
+      task.progressCompleted = 0;
+      task.progressTotal = 0;
+      ChapterDownloadQueue.publish();
+      provider.ensureChapterImages(book, chapter, content, (progress: ImageSaveProgress) => {
+        task.progressCompleted = progress.completed;
+        task.progressTotal = progress.total;
+        ChapterDownloadQueue.publish();
+      }).then(() => {
+        task.state = 'done';
+        ChapterDownloadQueue.publish();
+        ChapterDownloadQueue.step();
+      }).catch((error: Error) => {
+        // 图片抓失败不推翻正文：正文已经落盘，标 done 更接近上游「图片失败只记 failures」。
+        // 但本地没有单独的图片失败计数，保守起见仍标 failed，让用户能重跑这一章。
+        task.state = 'failed';
+        task.error = error.message;
+        ChapterDownloadQueue.publish();
+        ChapterDownloadQueue.step();
+      });
     }).catch((error: Error) => {
       // 失败不重试，标 failed 继续下一章。
       task.state = 'failed';

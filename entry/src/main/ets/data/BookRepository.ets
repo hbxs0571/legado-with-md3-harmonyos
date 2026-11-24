@@ -2470,9 +2470,24 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       throw new Error('在线目录为空，无法读取正文');
     }
     const raw = await provider.getContent(book, chapter);
+    // 第十一表 F-5/F-6：正文里的 `<img src>` 要落成本地图片再改写成阅读器认识的
+    // `[[EPUB_IMAGE:本地路径]]`，否则在线章节里的插图永远只是标签文本。
+    // 对齐上游：上游正文保留 `<img>`，由 ImageProvider 在渲染时按需取图；
+    // 本地阅读器只认 `[[EPUB_IMAGE:...]]`（ReaderPage.getReaderContentSegments），
+    // 所以在读这一章时先把图备好。已落盘的图会跳过（BookImageService.saveImages 按 md5 判重），
+    // 重复读同一章不会重复下载。取图失败不影响读正文，只是这一章的图不显示。
+    let prepared = raw;
+    if (raw.indexOf('<img') >= 0) {
+      try {
+        prepared = await provider.ensureChapterImages(book, chapter, raw);
+      } catch (error) {
+        AppLog.put(`在线章节取图失败：${error instanceof Error ? error.message : String(error)}`);
+        prepared = raw;
+      }
+    }
     // 在线正文本身已是纯文本，applyChapterContentAsync 的 start/end 不参与（在线章无字节偏移），
     // 这里直接把整章正文交给后处理管线做替换规则/简繁/重分段。
-    return BookRepository.applyChapterContentAsync(book, chapter.title, raw, chapter.index);
+    return BookRepository.applyChapterContentAsync(book, chapter.title, prepared, chapter.index);
   }
 
   /**
