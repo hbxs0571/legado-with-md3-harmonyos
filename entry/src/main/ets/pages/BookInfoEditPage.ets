@@ -2,6 +2,12 @@ import { Book, BookMediaType, displayIntroOf } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../components/TopBar';
 import { BookCover } from '../components/BookCover';
+import {
+  BookInfoEditIntent, BookInfoEditUiState, bookInfoEditFixedTypeIntent, bookInfoEditIntent,
+  bookInfoEditKindListIntent,
+  bookInfoEditTextIntent, bookInfoEditTypeIntent, cloneBookInfoEditUiState, emptyBookInfoEditUiState,
+  normalizeBookInfoEditType, splitBookInfoTags
+} from '../data/BookInfoEditContract';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
 import { UiSwitch } from '../components/settings/UiSwitch';
@@ -119,28 +125,28 @@ export struct BookInfoEditPage {
   onOpenKnowledgeList: () => void = () => {};
   onOpenEventList: () => void = () => {};
 
-  @State private title: string = '';
-  @State private author: string = '';
+  /**
+   * I-1：界面态收进单一 `uiState`，对齐上游 `BookInfoEditUiState`（11 字段）。
+   *
+   * 上游 `BookInfoEditViewModel.kt:37-49` 把 name / author / coverUrl / intro / remark /
+   * sourceKindList / kindList / originalKindList / selectedType / fixedType / book 收在一个
+   * data class 里，页面只读这一份；本地此前摊成 9 个独立 `@State`，与上游形态不一致。
+   *
+   * 注意：ArkTS 的 `@State` 只跟踪一层，就地写 `this.uiState.xxx` 不触发重绘，
+   * 所以所有写入都走 `setXxx()` 里的「克隆 → 改 → 整体替换」（与第十一表 cache 页同做法）。
+   */
+  @State private uiState: BookInfoEditUiState = emptyBookInfoEditUiState();
+  /** 书源分类原文（上游 `book.kind`），`sourceKindText()` 只读用它，不入 uiState。 */
   @State private category: string = '';
-  /** 封面链接（上游 `cover_url`）。本地展示「显示封面」并允许手工改写。 */
-  @State private coverUrl: string = '';
-  @State private description: string = '';
-  @State private remark: string = '';
+  /** 自定义标签原文（上游 `book.customTag`），落库时由 `kindList.join(',')` 重建，不参与编辑。 */
   @State private customTag: string = '';
-  /** 「我的标签」编辑器的草稿列表（上游 `KindEditor` 的 `kindList`，落库时拼回 customTag）。 */
-  @State private kindList: string[] = [];
-  /** 进页面时的标签快照，供「重置」还原（上游 `originalKindList`）。 */
-  @State private originalKindList: string[] = [];
   /** 标签编辑弹窗：-1 表示新增，>=0 表示改第几项，-2 表示弹窗关闭（上游 `editingIndex: Int?`）。 */
   @State private kindEditingIndex: number = -2;
   @State private kindEditingText: string = '';
   @State private groupNames: string[] = [];
-  @State private bookType: BookMediaType = 'text';
-  @State private fixedType: boolean = false;
   @State private bookTypeMenuVisible: boolean = false;
   @State private groupPickerVisible: boolean = false;
   @State private saving: boolean = false;
-  /** 知识库四面板是否显示；initialTab 决定打开哪个面板（0 人物/1 关系网/2 世界知识/3 事件）。 */
   /** 换封面面板（B-9）：上游 `showChangeCoverSheet`，点「刷新封面」打开。 */
   @State private changeCoverVisible: boolean = false;
 
@@ -211,34 +217,96 @@ export struct BookInfoEditPage {
 
   /** 每次进入都从当前书籍取一遍，避免上一本书的编辑残留带过来。 */
   private resetFromBook(): void {
-    this.title = this.book.title;
-    this.author = this.book.author;
+    // 对齐上游 `loadBook()`：一次性构造整份 uiState，而不是逐个字段赋值。
+    const next: BookInfoEditUiState = emptyBookInfoEditUiState();
+    next.name = this.book.title;
+    next.author = this.book.author;
     this.category = this.book.category;
     // I-4：上游 `coverUrl = it.getDisplayCover()`（自定义封面优先，见 `Book.kt:183`）。
     const customCover: string = this.book.customCoverUri ?? '';
-    this.coverUrl = customCover.length > 0 ? customCover : (this.book.coverUri ?? '');
+    next.coverUrl = customCover.length > 0 ? customCover : (this.book.coverUri ?? '');
     // I-5：上游 `intro = it.getDisplayIntro()`（自定义简介优先，见 `Book.kt:185`）。
-    this.description = displayIntroOf(this.book);
-    this.remark = this.book.remark ?? '';
+    next.intro = displayIntroOf(this.book);
+    next.remark = this.book.remark ?? '';
     this.customTag = this.book.customTag ?? '';
     // I-7：上游 `customTags = it.customTag?.splitNotBlank(",", "\n").orEmpty().distinct()`。
     // 本地原来只切分不去重，重复标签会在编辑器里出现两次。
-    this.kindList = this.splitTags(this.book.customTag ?? '');
-    this.originalKindList = this.kindList.slice(0);
+    next.kindList = splitBookInfoTags(this.book.customTag ?? '');
+    next.originalKindList = next.kindList.slice(0);
+    // I-6：上游 `sourceKindList = it.kind?.splitNotBlank(",", "\n").orEmpty().distinct()`。
+    next.sourceKindList = splitBookInfoTags(this.book.kind ?? '');
+    next.selectedType = normalizeBookInfoEditType(this.book.bookType);
+    next.fixedType = this.book.fixedType === true;
+    next.book = this.book;
     this.groupNames = (this.book.groupNames ?? []).slice(0);
-    this.bookType = this.book.bookType ?? 'text';
-    this.fixedType = this.book.fixedType === true;
+    this.uiState = next;
+  }
+
+  /**
+   * 应用一条意图并整体替换 `uiState`（对齐上游 `_uiState.value = _uiState.value.copy(...)`）。
+   *
+   * 必须整体替换：ArkTS 的 `@State` 只跟踪一层，`this.uiState.name = x` 这种就地写
+   * 不触发重绘，输入框会「打字没反应」。
+   */
+  private dispatch(intent: BookInfoEditIntent): void {
+    const next: BookInfoEditUiState = cloneBookInfoEditUiState(this.uiState);
+    if (intent.kind === 'SetName') {
+      next.name = intent.value;
+    } else if (intent.kind === 'SetAuthor') {
+      next.author = intent.value;
+    } else if (intent.kind === 'SetCoverUrl') {
+      next.coverUrl = intent.value;
+    } else if (intent.kind === 'SetIntro') {
+      next.intro = intent.value;
+    } else if (intent.kind === 'SetRemark') {
+      next.remark = intent.value;
+    } else if (intent.kind === 'SetKindList') {
+      // 上游 `onKindListChange` 是 `copy(kindList = kindList.distinct())`。
+      next.kindList = intent.kindList;
+    } else if (intent.kind === 'SetSelectedType') {
+      next.selectedType = intent.type;
+    } else if (intent.kind === 'SetFixedType') {
+      next.fixedType = intent.fixedType;
+    } else if (intent.kind === 'ResetKinds') {
+      // 上游 `resetKinds()` = `copy(kindList = originalKindList.toList())`。
+      next.kindList = next.originalKindList.slice(0);
+    }
+    this.uiState = next;
+  }
+
+  private setName(value: string): void {
+    this.dispatch(bookInfoEditTextIntent('SetName', value));
+  }
+
+  private setAuthor(value: string): void {
+    this.dispatch(bookInfoEditTextIntent('SetAuthor', value));
+  }
+
+  private setCoverUrl(value: string): void {
+    this.dispatch(bookInfoEditTextIntent('SetCoverUrl', value));
+  }
+
+  private setIntro(value: string): void {
+    this.dispatch(bookInfoEditTextIntent('SetIntro', value));
+  }
+
+  private setRemark(value: string): void {
+    this.dispatch(bookInfoEditTextIntent('SetRemark', value));
+  }
+
+  private setSelectedType(type: BookMediaType): void {
+    this.dispatch(bookInfoEditTypeIntent(normalizeBookInfoEditType(type)));
+  }
+
+  private setFixedType(fixedType: boolean): void {
+    this.dispatch(bookInfoEditFixedTypeIntent(fixedType));
   }
 
   /** 按逗号/中文逗号/换行切分并去重（上游 `splitNotBlank(",", "\n")` + `.distinct()`）。 */
   private splitTags(raw: string): string[] {
-    const parts: string[] = raw.split(/[\n,，]/);
-    const result: string[] = [];
-    for (const part of parts) {
-      const trimmed: string = part.trim();
-      if (trimmed.length > 0 && result.indexOf(trimmed) < 0) { result.push(trimmed); }
-    }
-    return result;
+    // 切分逻辑已收进 `BookInfoEditContract.splitBookInfoTags`，这里只留一层转调，
+    // 避免同一套正则在两处漂移。
+    return splitBookInfoTags(raw);
   }
 
   /**
@@ -272,9 +340,9 @@ export struct BookInfoEditPage {
 
   private bookTypeItems(): UiMenuItem[] {
     return [
-      { key: 'text', title: '文本', selected: this.bookType === 'text' },
-      { key: 'audio', title: '音频', selected: this.bookType === 'audio' },
-      { key: 'image', title: '图片', selected: this.bookType === 'image' }
+      { key: 'text', title: '文本', selected: this.uiState.selectedType === 'text' },
+      { key: 'audio', title: '音频', selected: this.uiState.selectedType === 'audio' },
+      { key: 'image', title: '图片', selected: this.uiState.selectedType === 'image' }
     ];
   }
 
@@ -298,10 +366,10 @@ export struct BookInfoEditPage {
     this.saving = true;
     // 我的标签编辑器落库时拼回 customTag（上游 `BookInfoEditViewModel.kt:146`
     // 的 `book.customTag = currentState.kindList.joinToString(",").ifBlank { null }`）。
-    const mergedTag: string = this.kindList.join(',');
-    const saved: boolean = await this.onSave(this.title.trim(), this.author.trim(), this.category.trim(),
-      this.description, this.remark, mergedTag, this.groupNames, this.bookType, this.fixedType,
-      this.coverUrl.trim());
+    const mergedTag: string = this.uiState.kindList.join(',');
+    const saved: boolean = await this.onSave(this.uiState.name.trim(), this.uiState.author.trim(), this.category.trim(),
+      this.uiState.intro, this.uiState.remark, mergedTag, this.groupNames, this.uiState.selectedType, this.uiState.fixedType,
+      this.uiState.coverUrl.trim());
     this.saving = false;
     if (saved) {
       this.onBack();
@@ -333,8 +401,8 @@ export struct BookInfoEditPage {
    */
   private moveKind(from: number, to: number): void {
     if (from === to || from < 0 || to < 0) { return; }
-    if (from >= this.kindList.length || to >= this.kindList.length) { return; }
-    const next: string[] = this.kindList.slice(0);
+    if (from >= this.uiState.kindList.length || to >= this.uiState.kindList.length) { return; }
+    const next: string[] = this.uiState.kindList.slice(0);
     const moved: string[] = next.splice(from, 1);
     next.splice(to, 0, moved[0]);
     this.setKindList(next);
@@ -354,7 +422,8 @@ export struct BookInfoEditPage {
     // G-8：上游 `KindChip` 外层挂 `.animateItem()`，标签增删与拖动后位置变化走默认 spring 动画。
     // ArkUI 的 List 没有同名能力，用 `animateTo` 包住整份列表替换，位移与淡入都能被感知到。
     this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => {
-      this.kindList = deduped;
+      // 走 dispatch 整体替换（上游 `onKindListChange`），就地写不会触发重绘。
+      this.dispatch(bookInfoEditKindListIntent(deduped));
     });
   }
 
@@ -389,7 +458,7 @@ export struct BookInfoEditPage {
   private onKindDialogConfirm(): void {
     const trimmed: string = this.kindEditingText.trim();
     if (trimmed.length > 0) {
-      const next: string[] = this.kindList.slice(0);
+      const next: string[] = this.uiState.kindList.slice(0);
       if (this.kindEditingIndex === -1) {
         if (next.indexOf(trimmed) < 0) { next.push(trimmed); }
       } else {
@@ -403,7 +472,7 @@ export struct BookInfoEditPage {
   private onKindDialogDismiss(): void {
     // 编辑态的否定按钮是「删除」（上游 `:536-546`）。
     if (this.kindEditingIndex >= 0) {
-      const next: string[] = this.kindList.slice(0);
+      const next: string[] = this.uiState.kindList.slice(0);
       next.splice(this.kindEditingIndex, 1);
       this.setKindList(next);
     }
@@ -419,7 +488,7 @@ export struct BookInfoEditPage {
       panelWidth: BOOK_TYPE_MENU_WIDTH,
       onSelect: (key: string) => {
         this.bookTypeMenuVisible = false;
-        this.bookType = key === 'audio' ? 'audio' : (key === 'image' ? 'image' : 'text');
+        this.setSelectedType(key === 'audio' ? 'audio' : (key === 'image' ? 'image' : 'text'));
       }
     })
   }
@@ -526,7 +595,7 @@ export struct BookInfoEditPage {
         .width('100%').textAlign(TextAlign.Start)
       Row({ space: CHIP_SPACING }) {
         List({ space: CHIP_SPACING }) {
-          ForEach(this.kindList, (kind: string, index: number) => {
+          ForEach(this.uiState.kindList, (kind: string, index: number) => {
             ListItem() {
               this.kindChip(kind, index)
             }
@@ -559,7 +628,9 @@ export struct BookInfoEditPage {
         })
 
         // G-13：重置，图标是上游 `Icons.Default.Replay`（本地新增 replay 字形）。
-        this.kindAction('replay', '重置', () => { this.setKindList(this.originalKindList.slice(0)); })
+        // 上游 `BookInfoEditScreen.kt:274 onReset = { viewModel.resetKinds() }`，
+      // `resetKinds()` 是 `copy(kindList = originalKindList.toList())`，走 dispatch 保持同一入口。
+      this.kindAction('replay', '重置', () => { this.dispatch(bookInfoEditIntent('ResetKinds')); })
         // G-14：新增，`editingIndex = -1`。
         this.kindAction('add', '添加', () => {
           this.kindEditingIndex = -1;
@@ -597,7 +668,7 @@ export struct BookInfoEditPage {
     .zIndex(this.dragFrom === index ? 1 : 0)
     // G-7：上游 `reorderAccessibility(index, itemCount, onMove)` 让读屏用户能上下移动标签。
     // ArkUI 没有对应修饰符，用 accessibilityText 把位置与「可长按拖动」说出来。
-    .accessibilityText(`${kind}，第 ${index + 1} 个，共 ${this.kindList.length} 个，长按可拖动排序`)
+    .accessibilityText(`${kind}，第 ${index + 1} 个，共 ${this.uiState.kindList.length} 个，长按可拖动排序`)
     .onClick(() => {
       this.kindEditingIndex = index;
       this.kindEditingText = kind;
@@ -743,12 +814,12 @@ export struct BookInfoEditPage {
   @Builder
   changeCoverContent() {
     ChangeCoverSheet({
-      bookName: this.title,
-      author: this.author,
+      bookName: this.uiState.name,
+      author: this.uiState.author,
       isNight: false,
       coverSettings: this.coverSettings,
       onSelect: (coverUrl: string) => {
-        this.coverUrl = coverUrl;
+        this.setCoverUrl(coverUrl);
         this.changeCoverVisible = false;
       },
       onMessage: (message: string) => { this.onUnavailableAction(message); }
@@ -783,7 +854,7 @@ export struct BookInfoEditPage {
                   applyAspectRatio: true,
                   // B-4：上游画的是 `uiState.coverUrl` 这个草稿值，换封面面板选完 / 改「封面链接」
                   // 要立刻在预览里看到，不必先保存。
-                  overrideCoverUri: this.coverUrl
+                  overrideCoverUri: this.uiState.coverUrl
                 })
                 Column({ space: SPACE_8 }) {
                   Row({ space: SPACE_12 }) {
@@ -812,18 +883,18 @@ export struct BookInfoEditPage {
               UiSwitch({
                 title: '固定书籍类型',
                 detail: '书籍更新后不覆盖书籍类型',
-                value: this.fixedType,
+                value: this.uiState.fixedType,
                 showDivider: false,
-                onChange: (enabled: boolean) => { this.fixedType = enabled; }
+                onChange: (enabled: boolean) => { this.setFixedType(enabled); }
               })
 
               Blank().height(SPACE_16)
               // F-7：字段之间 `Spacer(8.dp)`，共六处（上游 `:239` `:246` `:253` `:260` `:267` `:274` `:281`）。
-              this.m3Input('书名', this.title, '请输入书名', (value: string) => { this.title = value; })
+              this.m3Input('书名', this.uiState.name, '请输入书名', (value: string) => { this.setName(value); })
               Blank().height(SPACE_8)
-              this.m3Input('作者', this.author, '请输入作者', (value: string) => { this.author = value; })
+              this.m3Input('作者', this.uiState.author, '请输入作者', (value: string) => { this.setAuthor(value); })
               Blank().height(SPACE_8)
-              this.m3Input('封面链接', this.coverUrl, '请输入封面链接', (value: string) => { this.coverUrl = value; })
+              this.m3Input('封面链接', this.uiState.coverUrl, '请输入封面链接', (value: string) => { this.setCoverUrl(value); })
               Blank().height(SPACE_8)
               // F-4：书源分类是 readOnly 展示（上游 `onValueChange = {}` + `readOnly = true`），
               // 本地原来允许编辑并写回 category，与上游语义不符。
@@ -831,11 +902,11 @@ export struct BookInfoEditPage {
               Blank().height(SPACE_8)
               this.kindEditor()
               Blank().height(SPACE_8)
-              this.m3TextArea('内容简介', this.description, '请输入内容简介',
-                (value: string) => { this.description = value; })
+              this.m3TextArea('内容简介', this.uiState.intro, '请输入内容简介',
+                (value: string) => { this.setIntro(value); })
               Blank().height(SPACE_8)
-              this.m3TextArea('书籍备注', this.remark, '请输入书籍备注',
-                (value: string) => { this.remark = value; })
+              this.m3TextArea('书籍备注', this.uiState.remark, '请输入书籍备注',
+                (value: string) => { this.setRemark(value); })
 
               // F-13：分组多选是本地扩展（上游编辑页没有分组字段），排在上游字段之后。
               Blank().height(SPACE_8)
@@ -905,7 +976,7 @@ export struct BookInfoEditPage {
         Text('书籍类型').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').margin({ bottom: 2 })
         Row() {
-          Text(this.bookTypeLabel(this.bookType)).fontSize(TYPE_SCALE_BODY_LARGE)
+          Text(this.bookTypeLabel(this.uiState.selectedType)).fontSize(TYPE_SCALE_BODY_LARGE)
             .fontColor(this.themeColorTextPrimary).layoutWeight(1)
           AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
         }.width('100%').height(30)
