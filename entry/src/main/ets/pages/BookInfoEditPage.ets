@@ -8,7 +8,6 @@ import { UiSwitch } from '../components/settings/UiSwitch';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD, SPACE_8, SPACE_12, SPACE_16 } from '../components/UiTokens';
 import { BODY_MEDIUM, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TYPE_SCALE_BODY_LARGE } from '../components/typography/TypographyTokens';
-import { BookKnowledgeSheet } from '../components/BookKnowledgeSheet';
 import { ChangeCoverSheet } from '../components/booksource/ChangeCoverSheet';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { UiHaptics } from '../data/UiHaptics';
@@ -114,6 +113,11 @@ export struct BookInfoEditPage {
   onChooseCover: () => void = () => {};
   onRestoreCover: () => void = () => {};
   onUnavailableAction: (message: string) => void = () => {};
+  /** 知识卡四个入口，对齐上游 `BookInfoEditScreen.kt:341-344`。 */
+  onOpenCharacterList: () => void = () => {};
+  onOpenCharacterNetwork: () => void = () => {};
+  onOpenKnowledgeList: () => void = () => {};
+  onOpenEventList: () => void = () => {};
 
   @State private title: string = '';
   @State private author: string = '';
@@ -137,8 +141,6 @@ export struct BookInfoEditPage {
   @State private groupPickerVisible: boolean = false;
   @State private saving: boolean = false;
   /** 知识库四面板是否显示；initialTab 决定打开哪个面板（0 人物/1 关系网/2 世界知识/3 事件）。 */
-  @State private knowledgeSheetVisible: boolean = false;
-  @State private knowledgeSheetTab: number = 0;
   /** 换封面面板（B-9）：上游 `showChangeCoverSheet`，点「刷新封面」打开。 */
   @State private changeCoverVisible: boolean = false;
 
@@ -465,10 +467,10 @@ export struct BookInfoEditPage {
       Text('知识').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
       Scroll() {
         Row({ space: CHIP_SPACING }) {
-          this.knowledgeChip('list', '人物', 0)
-          this.knowledgeChip('group', '关系网', 1)
-          this.knowledgeChip('book', '世界知识', 2)
-          this.knowledgeChip('profileTimeline', '剧情事件', 3)
+          this.knowledgeChip('list', '人物', () => this.onOpenCharacterList())
+          this.knowledgeChip('group', '关系网', () => this.onOpenCharacterNetwork())
+          this.knowledgeChip('book', '世界知识', () => this.onOpenKnowledgeList())
+          this.knowledgeChip('profileTimeline', '剧情事件', () => this.onOpenEventList())
         }.alignItems(VerticalAlign.Center)
       }
       .scrollable(ScrollDirection.Horizontal)
@@ -482,11 +484,14 @@ export struct BookInfoEditPage {
   }
 
   /**
-   * 知识卡的单个描边按钮（上游 `MediumOutlinedButton`），tabIndex 对应面板 tab。
+   * 知识卡的单个描边按钮（上游 `MediumOutlinedButton`）。
    * E-5：`enabled = bookUrl.isNotEmpty()` —— 没有书标识时四个按钮禁用（上游同款判定）。
+   * E-6：上游这四个按钮各开一个独立页面（`BookInfoEditScreen.kt:341-344` 的
+   * `onOpenCharacterList/onOpenCharacterNetwork/onOpenKnowledgeList/onOpenEventList`），
+   * 本地由 `Index` 的 `openKnowledgeRoute` 接管跳转，不再叠一层 sheet。
    */
   @Builder
-  knowledgeChip(icon: AppGlyphName, label: string, tabIndex: number) {
+  knowledgeChip(icon: AppGlyphName, label: string, action: () => void) {
     Row({ space: CHIP_SPACING }) {
       AppGlyph({ name: icon, glyphSize: CHIP_ICON, tint: this.themeColorTextSecondary })
       Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
@@ -496,10 +501,7 @@ export struct BookInfoEditPage {
     .borderRadius((CHIP_ICON + CHIP_PADDING_V * 2) / 2)
     .enabled(this.knowledgeBookUrl().length > 0)
     .opacity(this.knowledgeBookUrl().length > 0 ? 1 : 0.38)
-    .onClick(() => {
-      this.knowledgeSheetTab = tabIndex;
-      this.knowledgeSheetVisible = true;
-    })
+    .onClick(() => action())
   }
 
   /** 知识库的书籍标识（上游 `uiState.book?.bookUrl.orEmpty()`）。 */
@@ -878,15 +880,6 @@ export struct BookInfoEditPage {
           .backgroundColor(this.themeColorSurfaceTertiary)
           .borderRadius({ topLeft: 28, topRight: 28 })
         }.width('100%').height('100%').zIndex(110)
-      }
-
-      // 知识库四面板，四个 chip 打开对应 tab。
-      if (this.knowledgeSheetVisible) {
-        BookKnowledgeSheet({
-          bookUrl: this.knowledgeBookUrl(),
-          initialTab: this.knowledgeSheetTab,
-          onClose: () => { this.knowledgeSheetVisible = false; }
-        }).width('100%').height('100%').zIndex(120)
       }
     }
     .width('100%')

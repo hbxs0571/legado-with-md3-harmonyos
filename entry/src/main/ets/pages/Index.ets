@@ -33,6 +33,13 @@ import { ReaderAloudSettingsPage } from './ReaderAloudSettingsPage';
 import { ReadAloudConfigPanel } from './ReadAloudConfigPanel';
 import { BookInfoPage } from './BookInfoPage';
 import { BookInfoEditPage } from './BookInfoEditPage';
+import { CharacterListPage } from './knowledge/CharacterListPage';
+import { CharacterDetailPage } from './knowledge/CharacterDetailPage';
+import { CharacterNetworkPage } from './knowledge/CharacterNetworkPage';
+import { KnowledgeListPage } from './knowledge/KnowledgeListPage';
+import { KnowledgeDetailPage } from './knowledge/KnowledgeDetailPage';
+import { EventListPage } from './knowledge/EventListPage';
+import { EventDetailPage } from './knowledge/EventDetailPage';
 import { ChangeSourceSheet } from './ChangeSourceSheet';
 import {
   BatchChangeSourceSheet, BatchChangeSourcePreviewItem, BatchChangeSourceResult, BATCH_PREVIEW_MATCHED
@@ -305,6 +312,12 @@ struct Index {
   @State exploreShowReturnRoute: AppRoute = AppRoute.BOOK_INFO;
   /** 探索结果页点书时带过来的共享封面键（上游 `onBookClick(book, sharedCoverKey)`）。 */
   @State pendingSharedCoverKey: string = '';
+  /** 知识库七页共用的书籍标识与返回目标（上游每个 NavRoute 都带 bookUrl）。 */
+  @State knowledgeBookUrl: string = '';
+  @State knowledgeReturnRoute: AppRoute = AppRoute.BOOK_INFO;
+  @State knowledgeCharacterId: string = '';
+  @State knowledgeEntryId: string = '';
+  @State knowledgeEventId: string = '';
   /** :224 阅读器全文搜索初值（与书架搜索 searchPageQuery 分开，避免串页）。 */
   @State readerSearchQuery: string = '';
   @State searchPageGroup: string = '全部书籍';
@@ -12093,6 +12106,35 @@ private canWriteInto(dir: string): boolean {
     this.profileSubpage = destination;
     this.route = AppRoute.PROFILE_SUBPAGE;
   }
+
+  /**
+   * 打开知识库某一页，对齐上游 `MainNavGraph.kt:1490/1557/1574/1653/1670/1683/1700`
+   * 的七个 NavRoute。`bookUrl` 一律取书籍的 `contentPath`（在线书是 URL，本地书是文件路径），
+   * 与 `BookInfoEditPage.knowledgeBookUrl()` 的口径一致。
+   *
+   * `knowledgeReturnRoute` 只记「知识库之外」的来路：从列表页点进详情页时 route 已经是
+   * 列表页，若照样覆盖，列表页的返回目标就变成它自己 —— 按返回没反应（实测事件列表卡死）。
+   * 所以只有从非知识库路由进来才更新这个锚点。
+   */
+  private openKnowledgeRoute(route: AppRoute, characterId: string = '', entryId: string = '',
+    eventId: string = ''): void {
+    this.knowledgeBookUrl = this.selectedBook !== undefined ? BookRepository.bookUrlOf(this.selectedBook) : '';
+    this.knowledgeCharacterId = characterId;
+    this.knowledgeEntryId = entryId;
+    this.knowledgeEventId = eventId;
+    if (!this.isKnowledgeRoute(this.route)) {
+      this.knowledgeReturnRoute = this.route;
+    }
+    this.route = route;
+  }
+
+  /** 知识库七页（含详情页）的判定，返回锚点逻辑依赖它。 */
+  private isKnowledgeRoute(route: AppRoute): boolean {
+    return route === AppRoute.BOOK_CHARACTER_LIST || route === AppRoute.BOOK_CHARACTER_DETAIL ||
+      route === AppRoute.BOOK_CHARACTER_NETWORK || route === AppRoute.BOOK_KNOWLEDGE_LIST ||
+      route === AppRoute.BOOK_KNOWLEDGE_DETAIL || route === AppRoute.BOOK_EVENT_LIST ||
+      route === AppRoute.BOOK_EVENT_DETAIL;
+  }
   private openSettingsCategory(destination: ProfileRoute): void {
     this.profileSettingsReturn = this.profileSubpage;
     this.profileSubpage = destination;
@@ -12154,6 +12196,26 @@ private canWriteInto(dir: string): boolean {
     }
     if (this.route === AppRoute.BOOK_INFO) {
       this.route = this.bookInfoReturnRoute;
+      return true;
+    }
+    // 知识库七页（上游 `MainNavGraph.kt:1490-1700` 是独立的 nav entry，返回走 back stack）：
+    // 详情页回各自列表页，列表页/关系网回进入时的路由（通常是 BOOK_INFO 或 BOOK_INFO_EDIT）。
+    // 这里必须显式列出 —— 漏了会 return false，系统直接把应用退出（实测从人物详情按两次返回即退到桌面）。
+    if (this.route === AppRoute.BOOK_CHARACTER_DETAIL) {
+      this.route = AppRoute.BOOK_CHARACTER_LIST;
+      return true;
+    }
+    if (this.route === AppRoute.BOOK_KNOWLEDGE_DETAIL) {
+      this.route = AppRoute.BOOK_KNOWLEDGE_LIST;
+      return true;
+    }
+    if (this.route === AppRoute.BOOK_EVENT_DETAIL) {
+      this.route = AppRoute.BOOK_EVENT_LIST;
+      return true;
+    }
+    if (this.route === AppRoute.BOOK_CHARACTER_LIST || this.route === AppRoute.BOOK_CHARACTER_NETWORK ||
+      this.route === AppRoute.BOOK_KNOWLEDGE_LIST || this.route === AppRoute.BOOK_EVENT_LIST) {
+      this.route = this.knowledgeReturnRoute;
       return true;
     }
     if (this.route === AppRoute.LOCAL_BOOK_IMPORT) {
@@ -12406,6 +12468,12 @@ private canWriteInto(dir: string): boolean {
             remark: string, customTag: string, groupNames: string[], bookType: BookMediaType, fixedType: boolean) =>
             this.saveBookMetadata(title, author, category, description, remark, customTag, groupNames, bookType, fixedType),
           onOpenEditPage: () => { this.route = AppRoute.BOOK_INFO_EDIT; },
+          onOpenCharacterList: () => this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_LIST),
+          onOpenCharacterNetwork: () => this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_NETWORK),
+          onOpenKnowledgeList: () => this.openKnowledgeRoute(AppRoute.BOOK_KNOWLEDGE_LIST),
+          onOpenEventList: () => this.openKnowledgeRoute(AppRoute.BOOK_EVENT_LIST),
+          onOpenCharacterDetail: (characterId: string) =>
+            this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_DETAIL, characterId),
           onUnavailableAction: (message: string) => this.showUnavailableAction(message)
         })
         .transition(this.routeTransition())
@@ -12425,7 +12493,65 @@ private canWriteInto(dir: string): boolean {
               bookType, fixedType, coverUrl),
           onChooseCover: () => this.chooseBookCover(),
           onRestoreCover: () => this.restoreBookCover(),
+          onOpenCharacterList: () => this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_LIST),
+          onOpenCharacterNetwork: () => this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_NETWORK),
+          onOpenKnowledgeList: () => this.openKnowledgeRoute(AppRoute.BOOK_KNOWLEDGE_LIST),
+          onOpenEventList: () => this.openKnowledgeRoute(AppRoute.BOOK_EVENT_LIST),
           onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_CHARACTER_LIST) {
+        CharacterListPage({
+          bookUrl: this.knowledgeBookUrl,
+          onBack: () => { this.route = this.knowledgeReturnRoute; },
+          onOpenDetail: (characterId: string) =>
+            this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_DETAIL, characterId),
+          onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_CHARACTER_DETAIL) {
+        CharacterDetailPage({
+          bookUrl: this.knowledgeBookUrl,
+          characterId: this.knowledgeCharacterId,
+          onBack: () => { this.route = AppRoute.BOOK_CHARACTER_LIST; }
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_CHARACTER_NETWORK) {
+        CharacterNetworkPage({
+          bookUrl: this.knowledgeBookUrl,
+          onBack: () => { this.route = this.knowledgeReturnRoute; },
+          onOpenCharacterDetail: (characterId: string) =>
+            this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_DETAIL, characterId)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_KNOWLEDGE_LIST) {
+        KnowledgeListPage({
+          bookUrl: this.knowledgeBookUrl,
+          onBack: () => { this.route = this.knowledgeReturnRoute; },
+          onOpenEntry: (entryId: string) =>
+            this.openKnowledgeRoute(AppRoute.BOOK_KNOWLEDGE_DETAIL, '', entryId)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_KNOWLEDGE_DETAIL) {
+        KnowledgeDetailPage({
+          bookUrl: this.knowledgeBookUrl,
+          entryId: this.knowledgeEntryId,
+          onBack: () => { this.route = AppRoute.BOOK_KNOWLEDGE_LIST; }
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_EVENT_LIST) {
+        EventListPage({
+          bookUrl: this.knowledgeBookUrl,
+          onBack: () => { this.route = this.knowledgeReturnRoute; },
+          onOpenEvent: (eventId: string) =>
+            this.openKnowledgeRoute(AppRoute.BOOK_EVENT_DETAIL, '', '', eventId)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.BOOK_EVENT_DETAIL) {
+        EventDetailPage({
+          bookUrl: this.knowledgeBookUrl,
+          eventId: this.knowledgeEventId,
+          onBack: () => { this.route = AppRoute.BOOK_EVENT_LIST; }
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.LOCAL_BOOK_IMPORT) {

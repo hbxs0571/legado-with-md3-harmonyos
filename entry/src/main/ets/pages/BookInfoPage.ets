@@ -48,7 +48,6 @@ import {
   BookKnowledgeRepository, CharacterEvent, CharacterProfile, KnowledgeEntry,
   BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING
 } from '../data/BookKnowledgeRepository';
-import { BookKnowledgeSheet } from '../components/BookKnowledgeSheet';
 import { WebDavSync } from '../lib/WebDavSync';
 import { RichIntro } from '../components/RichIntro';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
@@ -206,6 +205,13 @@ export struct BookInfoPage {
     _category: string, _description: string, _remark: string, _customTag: string, _groupNames: string[],
     _bookType: BookMediaType, _fixedType: boolean): Promise<boolean> => false;
   onUnavailableAction: (message: string) => void = (_message: string) => {};
+  /** 知识区四个入口与两个「查看全部」，对齐上游 `BookInfoScreen.kt:1469-1482`。 */
+  onOpenCharacterList: () => void = () => {};
+  onOpenCharacterNetwork: () => void = () => {};
+  onOpenKnowledgeList: () => void = () => {};
+  onOpenEventList: () => void = () => {};
+  /** 打开某个人物的详情页（点人物卡）。 */
+  onOpenCharacterDetail: (characterId: string) => void = (_characterId: string) => {};
   /** 批10（:565）：导出本书为 EPUB；落盘与保存对话框在 Index 侧（那边有 EpubExporter）。 */
   /** 打开书源登录页（:283）：页面不做路由，只把书源 URL 交给 Index。 */
   onOpenSourceLogin: (sourceUrl: string) => void = (_sourceUrl: string) => {};
@@ -326,8 +332,6 @@ export struct BookInfoPage {
   @State knowledgeEntries: KnowledgeEntry[] = [];
   @State recentEvents: CharacterEvent[] = [];
   /** I-2：四个入口按钮打开知识库面板，tab 决定落在哪个面板。 */
-  @State knowledgeSheetVisible: boolean = false;
-  @State knowledgeSheetTab: number = 0;
   private infoScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -1832,14 +1836,18 @@ export struct BookInfoPage {
       || this.recentEvents.length > 0;
   }
 
-  /** I-2：人物区右上四个入口按钮（SmallTonalButton，32vp 高 + 8vp 内边距）。 */
+  /**
+   * I-2：人物区右上四个入口按钮（SmallTonalButton，32vp 高 + 8vp 内边距）。
+   * E-6/E-8：上游这四个入口各开一个独立页面（`BookInfoScreen.kt:1469-1482`），
+   * 本地由 `Index` 的 `openKnowledgeRoute` 接管，不再叠 sheet。
+   */
   @Builder
-  private CharacterActionButton(icon: AppGlyphName, label: string, tab: number) {
+  private CharacterActionButton(icon: AppGlyphName, label: string, action: () => void) {
     Row() {
       AppGlyph({ name: icon, glyphSize: 18, tint: this.themeColorAccent })
     }.height(32).padding({ left: 8, right: 8 })
       .accessibilityText(label)
-      .onClick(() => { this.knowledgeSheetTab = tab; this.knowledgeSheetVisible = true; })
+      .onClick(() => action())
   }
 
   /**
@@ -1882,7 +1890,7 @@ export struct BookInfoPage {
       .borderRadius(cardRadiusOf(this.themeCardOverride, this.themeCardRadius, 12))
       .backgroundColor(this.themeColorSurfaceContainerLow)
       .alignItems(HorizontalAlign.Start)
-      .onClick(() => { this.knowledgeSheetTab = 0; this.knowledgeSheetVisible = true; })
+      .onClick(() => this.onOpenCharacterDetail(profile.id))
   }
 
   /**
@@ -1896,10 +1904,10 @@ export struct BookInfoPage {
       Row() {
         Text('知识').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        this.CharacterActionButton('list', '人物', 0)
-        this.CharacterActionButton('group', '关系网', 1)
-        this.CharacterActionButton('book', '世界知识', 2)
-        this.CharacterActionButton('profileTimeline', '事记', 3)
+        this.CharacterActionButton('list', '人物', () => this.onOpenCharacterList())
+        this.CharacterActionButton('group', '关系网', () => this.onOpenCharacterNetwork())
+        this.CharacterActionButton('book', '世界知识', () => this.onOpenKnowledgeList())
+        this.CharacterActionButton('profileTimeline', '事记', () => this.onOpenEventList())
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
@@ -1944,7 +1952,7 @@ export struct BookInfoPage {
       Row() {
         Text('世界知识').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        this.CharacterActionButton('arrowForward', '查看全部', 2)
+        this.CharacterActionButton('arrowForward', '查看全部', () => this.onOpenKnowledgeList())
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
@@ -2004,7 +2012,7 @@ export struct BookInfoPage {
       Row() {
         Text('事记').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        this.CharacterActionButton('arrowForward', '查看全部', 3)
+        this.CharacterActionButton('arrowForward', '查看全部', () => this.onOpenEventList())
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
@@ -2525,7 +2533,7 @@ export struct BookInfoPage {
       // 同一节点挂两个 bindSheet 只有最后一个生效（书架页 :2118 踩过同一个坑），
       // 所以用一个合并条件 + 内容分支，不用两个独立 sheet。
       .bindSheet(this.deleteSheetVisible || this.logSheetVisible || this.conflictSheetVisible
-        || this.groupSheetVisible || this.knowledgeSheetVisible || this.coverSheetVisible
+        || this.groupSheetVisible || this.coverSheetVisible
         || this.variableSheetVisible || this.webFileSheetVisible,
         this.InfoSheetContent(), {
         height: this.logSheetVisible ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
@@ -2543,7 +2551,6 @@ export struct BookInfoPage {
           this.logSheetVisible = false;
           this.logDetailText = '';
           this.deleteShowCopiesList = false;
-          this.knowledgeSheetVisible = false;
           // H2-1：面板关掉即收起换封面面板；在途搜索由 `ChangeCoverSheet`
           // 自己在 `aboutToDisappear` 里作废（它持有令牌）。
           this.coverSheetVisible = false;
@@ -2867,13 +2874,6 @@ export struct BookInfoPage {
         coverSettings: this.coverSettings,
         onSelect: (coverUrl: string) => this.chooseCoverCandidate(coverUrl),
         onMessage: (message: string) => this.onUnavailableAction(message)
-      })
-    } else if (this.knowledgeSheetVisible) {
-      // I-2：知识库四面板（人物/关系网/世界知识/事记），由人物区四个入口按钮打开。
-      BookKnowledgeSheet({
-        bookUrl: this.book.contentPath ?? '',
-        initialTab: this.knowledgeSheetTab,
-        onClose: () => this.knowledgeSheetVisible = false
       })
     } else if (this.logSheetVisible) {
       this.LogSheet()

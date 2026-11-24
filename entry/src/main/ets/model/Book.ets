@@ -256,7 +256,15 @@ export enum AppRoute {
   LOCAL_BOOK_IMPORT = 'localBookImport',
   /** 按给定 exploreUrl 直接看结果的一页，对齐上游 MainRouteExploreShow（MainNavGraph.kt:583-591）。 */
   EXPLORE_SHOW = 'exploreShow',
-  PROFILE_SUBPAGE = 'profileSubpage'
+  PROFILE_SUBPAGE = 'profileSubpage',
+  /** 知识库四组页面，对齐上游 MainNavGraph.kt:1490/1557/1574/1653/1670/1683/1700。 */
+  BOOK_CHARACTER_LIST = 'bookCharacterList',
+  BOOK_CHARACTER_DETAIL = 'bookCharacterDetail',
+  BOOK_CHARACTER_NETWORK = 'bookCharacterNetwork',
+  BOOK_KNOWLEDGE_LIST = 'bookKnowledgeList',
+  BOOK_KNOWLEDGE_DETAIL = 'bookKnowledgeDetail',
+  BOOK_EVENT_LIST = 'bookEventList',
+  BOOK_EVENT_DETAIL = 'bookEventDetail'
 }
 
 export enum ProfileRoute {
