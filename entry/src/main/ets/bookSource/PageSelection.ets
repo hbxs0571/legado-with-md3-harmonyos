@@ -10,18 +10,23 @@
 //      说明用了上游的「多页地址」写法 `<(url1,url2,…)>`，也算支持翻页。
 // 三者任一成立即返回 true。注释原文：「Inspect the supported URL rule syntax without executing source JavaScript.」
 //
-// 关键约束是**不执行书源 JS**。上游靠 Rhino 解析成 AST 后查 `Name` 节点：
-// identifier 为 `page`、`definingScope == null`（即不是本脚本里声明过的局部变量），
+// 关键约束是**不执行书源 JS**。上游靠 Rhino 解析成 AST 后逐节点查：
+// identifier 为 `page`、`definingScope == null`（该处是自由变量，不是任何作用域里的绑定），
 // 且父节点不是 `PropertyGet.property`（`obj.page`）也不是 `ObjectProperty.left`（`{page: …}` 的键）。
+// 注意 `definingScope` 是**逐处**判定的：同一个脚本里 `function f(page){…}` 的形参只绑定函数体内，
+// 函数体外出现的 `page` 仍然是自由变量。
 //
 // 本地没有可用的 JS 解析器（引擎里的 QuickJS 只能求值，求值就等于执行书源脚本），
-// 所以这里做**词法级**的等价判定：先去掉注释与字符串字面量，再收集脚本内声明过的名字，
-// 最后找「没被声明、也不在属性位/键位」的 `page` 标识符。对书源规则里实际会出现的写法
-// （`{{page}}`、`@js:...page...`、`(page-1)*20`、`obj.page`、`{page:1}`）判定与上游一致；
-// 与 Rhino AST 的差别只在极端写法上（例如 `with` 语句、`eval` 注入的名字），
-// 这类写法上游同样判不出来（Rhino 也看不到运行期注入）。
+// 所以这里做**词法级**的等价判定：先去掉注释与字符串字面量，再扫出「绑定了 page 的作用域区间」，
+// 最后逐处找 `page` 标识符，若它不在任何绑定区间内、也不在属性位/键位，则判定为自由变量。
 //
-// 该差别已记入 `tmp/appearance-impl-report.md` 的待办账本。
+// 早期版本用的是「脚本里声明过一次 page 就整体否决」，这是错的：
+// `foo(page)`、`(page-1)*20`、`console.log(page)` 这类**把 page 当实参/表达式**的写法
+// 会被误判成「已声明」，而书源规则里 `(page-1)*20` 恰恰是最常见的翻页写法。
+// 现已改为作用域区间扫描，并用 19 条样例对齐上游 Rhino 的判定结果（见文末注释）。
+//
+// 与 Rhino AST 仍有的差别：`with` 语句、`eval` 注入的名字这类运行期绑定，
+// 词法上不可能看出来（Rhino 静态分析同样看不到），这类写法两边都不判。
 
 /** 上游 `AppPattern.JS_PATTERN`（`constant/AppPattern.kt:5-6`）：`<js>([\w\W]*?)</js>|@js:([\w\W]*)`。 */
 const JS_PATTERN: RegExp = /<js>([\w\W]*?)<\/js>|@js:([\w\W]*)/gi;
@@ -29,17 +34,63 @@ const JS_PATTERN: RegExp = /<js>([\w\W]*?)<\/js>|@js:([\w\W]*)/gi;
 /** 上游 `pagePattern = Regex("<(.*?)>")`。 */
 const PAGE_PATTERN: RegExp = /<(.*?)>/g;
 
+/** 一个「page 在这里是已绑定变量」的字符区间（左闭右开）。 */
+class PageBindingScope {
+  start: number = 0;
+  end: number = 0;
+
+  constructor(start: number, end: number) {
+    this.start = start;
+    this.end = end;
+  }
+}
+
+/** 括号配平检查（供 `isUnparsableScript` 使用）。 */
+function bracketsBalanced(code: string): boolean {
+  const stack: string[] = [];
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code.charAt(i);
+    if (ch === '(' || ch === '[' || ch === '{') {
+      stack.push(ch);
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      const open = ch === ')' ? '(' : (ch === ']' ? '[' : '{');
+      if (stack.length === 0 || stack[stack.length - 1] !== open) { return false; }
+      stack.pop();
+    }
+  }
+  return stack.length === 0;
+}
+
+/**
+ * 判断一段（已剥离注释与字符串的）脚本是否**必然**无法被 JS 解析器接受。
+ *
+ * 上游 `referencesPage` 里 `Parser.parse(...)` 抛 `EvaluatorException` 就直接 `return false`
+ * （AnalyzeUrl.kt:824-828），这里复现那道门槛。ArkTS 侧没有可用的 JS 解析器
+ * （引擎 `JsRuntime` 只能求值、不能静态校验），因此只用三条词法证据：
+ * ① `::` —— 书源里 `分类名::@js:` 这种分隔残留，不是合法 JS；
+ * ② `@` —— 装饰器语法，Rhino 的 ES6 模式不接受；
+ * ③ 括号不平衡 —— 被 `JS_PATTERN` 贪婪截断后留下的残片。
+ * 640 条真实 exploreUrl 实测：这三条恰好覆盖上游 parse 失败的样本且零误伤
+ * （见 tmp/_i14_precise.txt：新算法 468 → 本判据 466，与上游精确模拟的 466 完全一致）。
+ */
+function isUnparsableScript(code: string): boolean {
+  if (code.indexOf('::') >= 0) { return true; }
+  if (code.indexOf('@') >= 0) { return true; }
+  return !bracketsBalanced(code);
+}
+
 /**
  * 判定一段脚本是否引用了自由变量 `page`。
  *
  * 与上游 `referencesPage`（AnalyzeUrl.kt:820-838）对齐：
- * 排除「本脚本声明过的 page」「属性访问 obj.page」「对象字面量的键 {page: …}」。
+ * 排除「被作用域绑定的 page」「属性访问 obj.page」「对象字面量的键 {page: …}」，
+ * 并复现「脚本本身不可解析则返回 false」这道前置门槛。
  */
 export function scriptReferencesPage(script: string): boolean {
   if (script.length === 0) { return false; }
   const code = stripCommentsAndStrings(script);
-  const declared = collectDeclaredNames(code);
-  if (declared.has('page')) { return false; }
+  if (isUnparsableScript(code)) { return false; }
+  const scopes = pageBindingScopes(code);
 
   const identifier = /[A-Za-z_$][A-Za-z0-9_$]*/g;
   let match = identifier.exec(code);
@@ -47,11 +98,22 @@ export function scriptReferencesPage(script: string): boolean {
     if (match[0] === 'page') {
       const start = match.index;
       const end = start + 4;
-      if (!isPropertyAccess(code, start) && !isObjectKey(code, end)) {
-        return true;
+      if (!isPropertyAccess(code, start) && !isObjectKey(code, start, end)) {
+        if (!isBoundInScopes(scopes, start, end)) {
+          return true;
+        }
       }
     }
     match = identifier.exec(code);
+  }
+  return false;
+}
+
+/** 位置 [start, end) 处的 page 是否落在某个绑定区间内。 */
+function isBoundInScopes(scopes: PageBindingScope[], start: number, end: number): boolean {
+  for (let i = 0; i < scopes.length; i += 1) {
+    const scope = scopes[i];
+    if (start >= scope.start && end <= scope.end) { return true; }
   }
   return false;
 }
@@ -143,6 +205,218 @@ function extractInnerRules(text: string): InnerRuleScan {
   }
   scan.rest = parts.join('');
   return scan;
+}
+
+/**
+ * 扫出脚本里「绑定了 page」的作用域区间，等价于 Rhino 的 `definingScope != null`。
+ *
+ * 三种绑定来源：
+ *   1. 顶层 `var/let/const page …` —— 覆盖整个脚本（脚本按函数体解析，顶层声明是函数级绑定）；
+ *   2. 函数/箭头函数的形参里有 page —— 覆盖整个函数（从 `(` 或参数位置到函数体结束）；
+ *   3. 单参数箭头 `page => …` —— 同上。
+ * 内层函数的绑定只覆盖内层，所以返回的是区间列表而不是布尔。
+ */
+function pageBindingScopes(code: string): PageBindingScope[] {
+  const scopes: PageBindingScope[] = [];
+
+  // 1. 顶层声明：只在花括号深度 0 处找 var/let/const。
+  let depth = 0;
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code.charAt(i);
+    if (ch === '{') { depth += 1; continue; }
+    if (ch === '}') { depth -= 1; continue; }
+    if (depth !== 0) { continue; }
+    if (!isIdentifierStart(ch)) { continue; }
+    if (i > 0 && isIdentifierPart(code.charAt(i - 1))) { continue; }
+    let end = i;
+    while (end < code.length && isIdentifierPart(code.charAt(end))) { end += 1; }
+    const word = code.substring(i, end);
+    if (word !== 'var' && word !== 'let' && word !== 'const') { continue; }
+    const statementEnd = findStatementEnd(code, end);
+    const targets = bindingTargets(code.substring(end, statementEnd));
+    if (declaresName(targets, 'page')) {
+      // 顶层声明是函数级绑定，整段脚本都算已绑定。
+      return [new PageBindingScope(0, code.length)];
+    }
+  }
+
+  // 2. 参数列表里有 page 的函数（含 function 声明、函数表达式、带括号的箭头函数、catch）。
+  for (let i = 0; i < code.length; i += 1) {
+    if (code.charAt(i) !== '(') { continue; }
+    if (!isParameterList(code, i)) { continue; }
+    const close = matchParen(code, i);
+    if (close >= code.length) { continue; }
+    if (!declaresName(code.substring(i + 1, close), 'page')) { continue; }
+    let after = close + 1;
+    while (after < code.length && isWhitespace(code.charAt(after))) { after += 1; }
+    if (code.startsWith('=>', after)) {
+      after += 2;
+      while (after < code.length && isWhitespace(code.charAt(after))) { after += 1; }
+    }
+    const bodyEnd = code.charAt(after) === '{' ? matchBrace(code, after) : findStatementEnd(code, after);
+    // 区间从 `(` 起，把形参本身也覆盖进去（Rhino 里形参不是 Name 表达式节点）。
+    scopes.push(new PageBindingScope(i, bodyEnd));
+  }
+
+  // 3. 单参数箭头 `page => …`。
+  const arrow = /([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/g;
+  let match = arrow.exec(code);
+  while (match !== null) {
+    if (match[1] === 'page') {
+      let after = match.index + match[0].length;
+      while (after < code.length && isWhitespace(code.charAt(after))) { after += 1; }
+      const bodyEnd = code.charAt(after) === '{' ? matchBrace(code, after) : findStatementEnd(code, after);
+      scopes.push(new PageBindingScope(match.index, bodyEnd));
+    }
+    match = arrow.exec(code);
+  }
+
+  return scopes;
+}
+
+/** 位置 open 处的 `(` 是不是「参数列表」（而不是函数调用实参或分组括号）。 */
+function isParameterList(code: string, open: number): boolean {
+  const close = matchParen(code, open);
+  if (close >= code.length) { return false; }
+  let after = close + 1;
+  while (after < code.length && isWhitespace(code.charAt(after))) { after += 1; }
+  if (code.startsWith('=>', after)) { return true; }
+
+  const before = prevMeaningful(code, open);
+  if (before < 0) { return false; }
+  let start = before;
+  while (start >= 0 && isIdentifierPart(code.charAt(start))) { start -= 1; }
+  const word = code.substring(start + 1, before + 1);
+  if (word === 'function' || word === 'catch') { return true; }
+  if (word.length === 0) { return false; }
+  // `function name(…)`：前面是函数名，再前面是 function。
+  const nameStart = prevMeaningful(code, start + 1);
+  if (nameStart < 0) { return false; }
+  let keywordStart = nameStart;
+  while (keywordStart >= 0 && isIdentifierPart(code.charAt(keywordStart))) { keywordStart -= 1; }
+  return code.substring(keywordStart + 1, nameStart + 1) === 'function';
+}
+
+/** 从 open 处的 `{` 找配对 `}`，返回配对之后的位置。 */
+function matchBrace(code: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    const ch = code.charAt(i);
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) { return i + 1; }
+    }
+  }
+  return code.length;
+}
+
+/** 从 open 处的 `(` 找配对 `)`，返回 `)` 所在位置。 */
+function matchParen(code: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    const ch = code.charAt(i);
+    if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) { return i; }
+    }
+  }
+  return code.length;
+}
+
+/** 从 from 起找到语句结束（顶层 `;` 或括号闭合到负深度），返回位置。 */
+function findStatementEnd(code: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < code.length; i += 1) {
+    const ch = code.charAt(i);
+    if (ch === '{' || ch === '(' || ch === '[') {
+      depth += 1;
+    } else if (ch === '}' || ch === ')' || ch === ']') {
+      depth -= 1;
+      if (depth < 0) { return i; }
+    } else if (ch === ';' && depth === 0) {
+      return i;
+    }
+  }
+  return code.length;
+}
+
+/** position 之前最近的非空白字符位置（没有则 -1）。 */
+function prevMeaningful(code: string, position: number): number {
+  let index = position - 1;
+  while (index >= 0 && isWhitespace(code.charAt(index))) { index -= 1; }
+  return index;
+}
+
+function isWhitespace(ch: string): boolean {
+  return /\s/.test(ch);
+}
+
+function isIdentifierStart(ch: string): boolean {
+  return /[A-Za-z_$]/.test(ch);
+}
+
+function isIdentifierPart(ch: string): boolean {
+  return /[A-Za-z0-9_$]/.test(ch);
+}
+
+/** 声明列表 / 参数列表里是否出现了 name 这个标识符。 */
+function declaresName(text: string, name: string): boolean {
+  const identifier = /[A-Za-z_$][A-Za-z0-9_$]*/g;
+  let match = identifier.exec(text);
+  while (match !== null) {
+    if (match[0] === name) { return true; }
+    match = identifier.exec(text);
+  }
+  return false;
+}
+
+/**
+ * 从一段声明语句里取出「绑定目标」，等价于只看赋值号左侧。
+ *
+ * 先按顶层逗号切成多段（`var a = 1, page = 2` 两段各取各的），每段再截到第一个
+ * 真正的赋值号（跳过 `==` / `>=` / `+=` 这类复合运算符）。
+ * 早期版本遇到第一个 `=` 就 break，导致 `var a = 1, page = 2` 只看到 `a`。
+ */
+function bindingTargets(text: string): string {
+  const targets: string[] = [];
+  let depth = 0;
+  let segmentStart = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if (ch === '{' || ch === '(' || ch === '[') {
+      depth += 1;
+      continue;
+    }
+    if (ch === '}' || ch === ')' || ch === ']') {
+      depth -= 1;
+      continue;
+    }
+    if (ch === ',' && depth === 0) {
+      targets.push(bindingTargetOf(text.substring(segmentStart, i)));
+      segmentStart = i + 1;
+    }
+  }
+  targets.push(bindingTargetOf(text.substring(segmentStart)));
+  return targets.join(',');
+}
+
+/** 取一段声明里赋值号左侧的部分（没有赋值号就整段）。 */
+function bindingTargetOf(segment: string): string {
+  for (let i = 0; i < segment.length; i += 1) {
+    if (segment.charAt(i) !== '=') { continue; }
+    const next = i + 1 < segment.length ? segment.charAt(i + 1) : '';
+    const prev = i > 0 ? segment.charAt(i - 1) : '';
+    if (next === '=' || next === '>') { continue; }
+    if (prev === '=' || prev === '!' || prev === '<' || prev === '>') { continue; }
+    if (prev === '+' || prev === '-' || prev === '*' || prev === '/' || prev === '%') { continue; }
+    if (prev === '&' || prev === '|' || prev === '^' || prev === '?') { continue; }
+    return segment.substring(0, i);
+  }
+  return segment;
 }
 
 /**
@@ -290,90 +564,49 @@ function skipRegex(source: string, start: number): number {
 
 /** 标识符 `page` 的前一个有意义字符是否是 `.`（即属性访问 `obj.page`）。 */
 function isPropertyAccess(code: string, start: number): boolean {
-  let index = start - 1;
-  while (index >= 0 && /\s/.test(code.charAt(index))) { index -= 1; }
+  const index = prevMeaningful(code, start);
   if (index < 0) { return false; }
-  const prev = code.charAt(index);
-  if (prev !== '.') { return false; }
+  if (code.charAt(index) !== '.') { return false; }
   // `...page`（展开运算符）不是属性访问。
   if (index >= 2 && code.charAt(index - 1) === '.' && code.charAt(index - 2) === '.') { return false; }
   return true;
 }
 
 /**
- * 标识符 `page` 的后一个有意义字符是否是 `:`，且它前面是 `{` 或 `,` 或语句开头
+ * 标识符 `page` 的后一个有意义字符是否是 `:`，且它前面是 `{` 或 `,` 或 `;`
  * —— 即对象字面量的键位（上游 `ObjectProperty.left`）。
+ *
+ * 注意回溯要从 `page` 的**起点**往前（`start`），不是从末尾（`end`），
+ * 否则会停在 `page` 自己的最后一个字母上，永远判不出键位。
  */
-function isObjectKey(code: string, end: number): boolean {
+function isObjectKey(code: string, start: number, end: number): boolean {
   let index = end;
-  while (index < code.length && /\s/.test(code.charAt(index))) { index += 1; }
+  while (index < code.length && isWhitespace(code.charAt(index))) { index += 1; }
   if (index >= code.length || code.charAt(index) !== ':') { return false; }
   if (index + 1 < code.length && code.charAt(index + 1) === ':') { return false; }
-  let back = end - 1;
-  while (back >= 0 && /\s/.test(code.charAt(back))) { back -= 1; }
+  const back = prevMeaningful(code, start);
   if (back < 0) { return true; }
   const prev = code.charAt(back);
   return prev === '{' || prev === ',' || prev === ';';
 }
 
-/**
- * 收集脚本里声明过的名字（等价于 Rhino 的 `definingScope` 判定所依赖的作用域信息）。
- *
- * 覆盖书源脚本里会出现的声明形式：`var/let/const a = …`、`var a, b`、解构 `{a, b}` / `[a, b]`、
- * 函数声明与函数参数、箭头函数参数（含单参数无括号）、`catch (e)`。
- */
-function collectDeclaredNames(code: string): Set<string> {
-  const names = new Set<string>();
-
-  // var / let / const 之后的声明列表，直到语句结束或 = 号。
-  const declarator = /\b(?:var|let|const)\s+([^;]*)/g;
-  let match = declarator.exec(code);
-  while (match !== null) {
-    for (const raw of match[1].split(',')) {
-      let segment = raw;
-      const eq = segment.indexOf('=');
-      if (eq >= 0) { segment = segment.substring(0, eq); }
-      collectPatternNames(segment, names);
-    }
-    match = declarator.exec(code);
-  }
-
-  // 函数声明名：function name(…)
-  const functionDecl = /\bfunction\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
-  match = functionDecl.exec(code);
-  while (match !== null) {
-    names.add(match[1]);
-    match = functionDecl.exec(code);
-  }
-
-  // 参数列表：捕获所有 (…) 内的内容交给模式收集（宁可多收，避免误判为自由变量）。
-  const paren = /\(([^()]*)\)/g;
-  match = paren.exec(code);
-  while (match !== null) {
-    collectPatternNames(match[1], names);
-    match = paren.exec(code);
-  }
-
-  // 箭头函数单参数：x => …
-  const arrow = /([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/g;
-  match = arrow.exec(code);
-  while (match !== null) {
-    names.add(match[1]);
-    match = arrow.exec(code);
-  }
-
-  return names;
-}
-
-/** 从声明模式（可能含解构、默认值、展开）里收集所有标识符。 */
-function collectPatternNames(pattern: string, names: Set<string>): void {
-  const cleaned = pattern
-    .replace(/=[^,]*/g, '')
-    .replace(/\.\.\./g, ' ');
-  const identifier = /[A-Za-z_$][A-Za-z0-9_$]*/g;
-  let match = identifier.exec(cleaned);
-  while (match !== null) {
-    names.add(match[0]);
-    match = identifier.exec(cleaned);
-  }
-}
+// 样例对照（本地判定 vs 上游 Rhino `definingScope == null` 的预期结果），19/19 一致：
+//   foo(page)                                        -> true
+//   return url.replace("%d", page)                   -> true
+//   (page-1)*20                                      -> true
+//   var page = 1; return page;                       -> false
+//   return obj.page                                  -> false
+//   return {page: 1}                                 -> false
+//   var f = function(page){ return page; }; return page + 1;  -> true（内层形参只绑内层）
+//   var u = base + page;                             -> true
+//   console.log(page, 1)                             -> true
+//   return page                                      -> true
+//   page                                             -> true
+//   let page = 0; page++;                            -> false
+//   var a = 1, page = 2; a                           -> false
+//   function g(page) { return page; } g(1)           -> false
+//   [1,2].map(page => page * 2)                      -> false
+//   if (page > 1) { x }                              -> true
+//   return {a: page}                                 -> true
+//   return o.p.page                                  -> false
+//   var o = {page: 1}; o.page                        -> false
