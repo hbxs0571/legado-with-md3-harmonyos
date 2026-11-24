@@ -145,6 +145,13 @@ export struct BookInfoEditPage {
   @State private kindEditingText: string = '';
   @State private groupNames: string[] = [];
   @State private bookTypeMenuVisible: boolean = false;
+  /**
+   * C-1：`ExposedDropdownMenuBox` 的菜单宽度跟随锚点（`RoundDropdownMenu` 内部
+   * `Modifier.width(anchorWidth)`，见上游 `RoundDropdownMenu.kt`），不是固定值。
+   * 本地原来写死 `BOOK_TYPE_MENU_WIDTH = 220`，窄屏下菜单比输入框短一截。
+   * 改为在锚点框上挂 `onAreaChange` 实测宽度，弹菜单时用它。
+   */
+  @State private bookTypeAnchorWidth: number = 0;
   @State private groupPickerVisible: boolean = false;
   @State private saving: boolean = false;
   /** 换封面面板（B-9）：上游 `showChangeCoverSheet`，点「刷新封面」打开。 */
@@ -345,6 +352,14 @@ export struct BookInfoEditPage {
       { key: 'image', title: '图片', selected: this.uiState.selectedType === 'image' }
     ];
   }
+  /**
+   * C-1：下拉菜单宽度。上游 `ExposedDropdownMenuBox` 的菜单宽度等于锚点宽度
+   * （`RoundDropdownMenu` 里 `Modifier.width(anchorWidth)`），本地改为实测跟随；
+   * 锚点尚未布局完成（宽度 0）时退回 `BOOK_TYPE_MENU_WIDTH`，避免首帧菜单塌成 0。
+   */
+  private bookTypeMenuWidth(): number {
+    return this.bookTypeAnchorWidth > 0 ? this.bookTypeAnchorWidth : BOOK_TYPE_MENU_WIDTH;
+  }
 
   private hasGroup(groupName: string): boolean {
     return this.groupNames.indexOf(groupName) >= 0;
@@ -485,7 +500,7 @@ export struct BookInfoEditPage {
   bookTypePopup() {
     UiMenuPanel({
       items: this.bookTypeItems(),
-      panelWidth: BOOK_TYPE_MENU_WIDTH,
+      panelWidth: this.bookTypeMenuWidth(),
       onSelect: (key: string) => {
         this.bookTypeMenuVisible = false;
         this.setSelectedType(key === 'audio' ? 'audio' : (key === 'image' ? 'image' : 'text'));
@@ -986,13 +1001,21 @@ export struct BookInfoEditPage {
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
       .backgroundColor(this.inputSurface()).borderRadius(FIELD_M3_RADIUS)
       .onClick(() => { this.bookTypeMenuVisible = !this.bookTypeMenuVisible; })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        // C-1：锚点框实测宽度，供菜单跟随（首次布局与旋转后都会更新）。
+        const measured: number = Number(newArea.width);
+        if (Number.isFinite(measured) && measured > 0 && Math.abs(measured - this.bookTypeAnchorWidth) > 0.5) {
+          this.bookTypeAnchorWidth = measured;
+        }
+      })
       .bindPopup(this.bookTypeMenuVisible, {
         builder: this.bookTypePopup,
         placement: Placement.Bottom,
         popupColor: '#00000000',
         enableArrow: false,
         autoCancel: true,
-        width: BOOK_TYPE_MENU_WIDTH,
+        // C-1：跟随锚点宽度；未测到前退回常量，避免首帧菜单塌成 0。
+        width: this.bookTypeMenuWidth(),
         onStateChange: (event: PopupStateChangeParam) => { this.bookTypeMenuVisible = event.isVisible; }
       })
     }
