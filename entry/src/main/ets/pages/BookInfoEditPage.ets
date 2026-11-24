@@ -623,7 +623,9 @@ export struct BookInfoEditPage {
   kindDialog() {
     AppAlertDialog({
       title: this.kindEditingIndex === -1 ? '添加标签' : '编辑标签',
-      confirmText: '确认',
+      // 上游 `BookInfoEditScreen.kt:522` 显式传的是 `stringResource(android.R.string.ok)`
+      // 而不是 `AppAlertDialog` 自己的默认值「确认」；系统 ok 在 zh-rCN 下是「确定」。
+      confirmText: '确定',
       dismissText: this.kindEditingIndex === -1 ? '取消' : '删除',
       onConfirm: () => { this.onKindDialogConfirm(); },
       onDismiss: () => { this.onKindDialogDismiss(); },

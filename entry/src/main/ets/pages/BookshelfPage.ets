@@ -4291,10 +4291,9 @@ export struct BookshelfPage {
         // 整栏内边距对齐上游 adaptiveHorizontalPaddingTab()：material 引擎下 start 0 / end 16
         // （AdaptivePadding.kt:19-20）。每项的 8 由 ShelfFilter 自己出（AppTabRow.kt:91）。
         //
-        // 但 start 取 8 而不是上游的 0：上游第一个分组文字距屏幕左缘只有 8dp（Tab 自带的
-        // padding），而顶栏标题是 M3 的 16dp 起始内边距，两者本来就差 8dp。本地视觉上表现为
-        // 分组比标题「凸出去」一截，所以给整栏补上这 8，让首项文字左缘与标题左缘落在同一条竖线上。
-        }.width('100%').padding({ left: 8, right: 16, bottom: 14 })
+        // start 就是上游的 0：上游第一个分组文字距屏幕左缘只有 Tab 自带的 8dp，比顶栏标题的
+        // 16dp 起始内边距少 8dp，这是上游本来的样子，本地不补。
+        }.width('100%').padding({ left: 0, right: 16, bottom: 14 })
       } else {
         Row() {
           Text(`当前分组：${this.activeFilter()}`).fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).layoutWeight(1)
@@ -4415,7 +4414,9 @@ export struct BookshelfPage {
                         BookCover({
                         book: book,
                         compact: true,
-                        showChapterBadge: true,
+                        // 上游 BookItem.kt:792 的角标（未读数 / 章节数 / 书签）全部走
+                        // `if (locked) null`，锁定态整块不渲染；这里同样按锁定态收起。
+                        showChapterBadge: !this.isBookLocked(book),
                         // A-5/C-3：上游 `BookItem.kt:275` 封面 `.clip(RoundedCornerShape(4.dp))`，
                         // `:274` 阴影也是 `RoundedCornerShape(4.dp)`。ArkUI 的 `.shadow()` 形状
                         // 跟随组件 borderRadius，所以这里显式给 4，阴影圆角才与上游一致。

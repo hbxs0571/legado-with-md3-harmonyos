@@ -10,7 +10,6 @@
  * ArkTS 没有 ViewModel 与 Flow，所以状态源留在页面 struct 内（同第七表 ExploreShowPage 的做法），
  * 但字段与分支逐条按上游建镜像：`state: SearchUiState` 承载 41 字段，`onIntent` 承载 45 类。
  */
-import curves from '@ohos.curves';
 import { Book } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { BookSource } from '../model/BookSource';
@@ -40,7 +39,7 @@ import {
 } from '../bookSource/SearchScopeCodec';
 import { ContentQualityChecker, ContentQualityConfig, ContentQualityProgress } from '../bookSource/ContentQualityChecker';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
-import { AppTopBar, TopBarButton, TopBarBackButton } from '../components/TopBar';
+import { AppTopBar, TopBarButton, TopBarBackButton, TOP_BAR_COLLAPSED_HEIGHT, TOP_BAR_EXPANDED_HEIGHT, TOP_BAR_EXPANDED_HEIGHT_SUBTITLE } from '../components/TopBar';
 import { AppFab } from '../components/booksource/AppFab';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { SearchBar } from '../components/booksource/SearchBar';
@@ -61,7 +60,7 @@ import {
   BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_SMALL
 } from '../components/typography/TypographyTokens';
 import {
-  HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD, SPACE_12, SPACE_16, SPACE_24, SPACE_4, SPACE_8
+  SPACE_12, SPACE_16, SPACE_24, SPACE_4, SPACE_8
 } from '../components/UiTokens';
 
 /** 上游 `SearchScreen.kt:187` 的 `debounce(200)`。 */
@@ -144,6 +143,13 @@ export struct SearchPage {
   /** 41 字段统一状态；上游是 `MutableStateFlow<SearchUiState>`。 */
   @State state: SearchUiState = emptySearchUiState();
   @State collapsedHeader: boolean = false;
+  /**
+   * 连续折叠进度 0..1，对齐 M3 `TopAppBarState.collapsedFraction = heightOffset / heightOffsetLimit`
+   * （androidx AppBar.kt:2106-2110）。上游由 nestedScroll 直接驱动 heightOffset，
+   * 这里拿 ArkUI 的 Scroll 偏移折算：滚过下行（展开标题区）的全部高度即视为完全收起。
+   * 不挂 animateTo —— 上游随手指连续变化，加动画反而滞后。
+   */
+  @State headerFraction: number = 0;
 
   /** `shelfBooksCache()` 的缓存键（上一次的 `books` 引用）与缓存值。 */
   private shelfBooksSource: Book[] = [];
@@ -1337,15 +1343,43 @@ export struct SearchPage {
 
   // ───────────────────────── 顶栏 ─────────────────────────
 
+  /**
+   * 顶栏折叠：按滚动偏移算连续进度，对齐 M3 `collapsedFraction = heightOffset / heightOffsetLimit`
+   * （androidx AppBar.kt:2106-2110）。上游由 nestedScroll 直接驱动 heightOffset，
+   * 这里拿 ArkUI 的 Scroll 偏移折算：滚过下行（展开标题区）的全部高度即视为完全收起。
+   * 不再用固定阈值滞回 —— 上游没有阈值，折叠量就是偏移量除以展开高度。
+   */
   private updateHeader(offset: number): void {
-    const shouldCollapse = offset > HEADER_COLLAPSE_THRESHOLD
-      ? true
-      : (offset < HEADER_EXPAND_THRESHOLD ? false : this.collapsedHeader);
-    if (shouldCollapse !== this.collapsedHeader) {
-      this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => {
-        this.collapsedHeader = shouldCollapse;
-      });
+    const limit = this.collapsedHeaderLimit();
+    const next = limit > 0 ? Math.min(1, Math.max(0, offset / limit)) : (offset > 0 ? 1 : 0);
+    if (Math.abs(next - this.headerFraction) > 0.001) {
+      this.headerFraction = next;
     }
+    // 布尔折叠仍保留：其它依赖 collapsed 的判定（无障碍、点击区）继续可用。
+    const shouldCollapse = offset > limit * 0.5;
+    if (shouldCollapse !== this.collapsedHeader) {
+      this.collapsedHeader = shouldCollapse;
+    }
+  }
+
+  /**
+   * 折叠分母：展开高与收起高的差（对齐 M3 `expansion = largeTitlePlaceable.height - collapsedHeight`，
+   * miuix `TopAppBar.kt` 布局段）。搜索页无副标题，展开高 112，收起高 64，分母 48。
+   */
+  private collapsedHeaderLimit(): number {
+    const expanded = this.subtitleVisible()
+      ? TOP_BAR_EXPANDED_HEIGHT_SUBTITLE
+      : TOP_BAR_EXPANDED_HEIGHT;
+    return expanded - TOP_BAR_COLLAPSED_HEIGHT;
+  }
+
+  /**
+   * 顶栏是否有副标题。上游 `SearchScreen.kt:308-310` 的副标题就是 `downloadSummary` 之类，
+   * 搜索页把「结果 N / 进度 x/y」放进了浮动摘要卡而不是顶栏副标题，故此处恒为 false；
+   * 保留方法是为了让分母与 `AppTopBar` 的 `expandedHeight()` 用同一判据。
+   */
+  private subtitleVisible(): boolean {
+    return false;
   }
 
   /** 打开面板前先收焦点与软键盘（上游 `:328-329` / `:351-352`）。 */
@@ -1857,6 +1891,7 @@ export struct SearchPage {
         AppTopBar({
           title: '搜索',
           collapsed: this.collapsedHeader,
+          collapseFraction: this.headerFraction,
           hasNavigation: true,
           navigationIcon: () => { this.navSlot() },
           actions: () => { this.topActions() }
@@ -1869,7 +1904,9 @@ export struct SearchPage {
             showClear: this.state.query.length > 0,
             clearLabel: '清除',
             onQueryChange: (value: string) => {
+              // 输入新关键词时顶栏回到完全展开（偏移量归零，连续进度也归零）。
               this.collapsedHeader = false;
+              this.headerFraction = 0;
               const intent = this.intentOf('UpdateQuery');
               intent.query = value;
               this.onIntent(intent);
