@@ -6,6 +6,7 @@ import { AppGlyph } from './AppGlyph';
 import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../data/CoverAlbumRepository';
 import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
 import { NetworkProbe } from '../lib/NetworkProbe';
+import { CoverCacheService } from '../data/CoverCacheService';
 import { LABEL_SMALL } from './typography/TypographyTokens';
 
 /** 无封面文字的绘制上下文；每个 BookCover 各持一份，避免多本共享导致互相覆盖。 */
@@ -238,7 +239,27 @@ export struct BookCover {
     if (this.coverSettings.loadOnlyOnWifi && BookCover.isRemoteUri(uri) && !NetworkProbe.isOnWifi()) {
       return '';
     }
+    // 第九表 B-4：网络封面先查落盘缓存（对齐上游 `CoverFetcher.kt` 三级顺序）。
+    // 上游的理由是封面最终地址带时效签名、按最终地址缓存永远 miss，所以用书籍里存下的
+    // **原始封面地址**当键（`CoverFileCache.kt` 类注释）。命中就返回本地文件路径，
+    // 弱网/断网也能显示上次的封面而不是灰图；未命中时仍返回原地址交给 Image 自己加载，
+    // 同时后台把字节落盘，下次启动即命中。
+    if (BookCover.isRemoteUri(uri)) {
+      const context = this.getUIContext().getHostContext();
+      if (context !== undefined) {
+        const cached = CoverCacheService.resolve(context, uri, this.bookUrlOf(), this.coverSettings.loadOnlyOnWifi);
+        if (cached.length > 0) {
+          return cached;
+        }
+      }
+    }
     return uri;
+  }
+
+  /** 书籍地址（缓存别名键用）；本地书没有网络地址，返回空串即不写别名。 */
+  private bookUrlOf(): string {
+    const path = this.book.contentPath;
+    return path === undefined ? '' : path;
   }
 
   private static isRemoteUri(uri: string): boolean {
