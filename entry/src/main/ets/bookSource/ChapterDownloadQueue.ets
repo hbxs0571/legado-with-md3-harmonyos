@@ -33,6 +33,12 @@ export interface DownloadSnapshot {
   running: number;
   failed: number;
   paused: boolean;
+  /** 排队中（还没开抓）的章数，对齐上游 `waitingCount`。 */
+  waiting: number;
+  /** 已暂停（可恢复）的章数，对齐上游 `pausedCount`。 */
+  pausedCount: number;
+  /** 失败待重试的章号，对齐上游 `errorIndices`。 */
+  errorIndices: number[];
 }
 
 type DownloadListener = (snapshot: DownloadSnapshot) => void;
@@ -56,6 +62,17 @@ export class ChapterDownloadQueue {
   private static pausedBooks: Set<string> = new Set<string>();
   /** 被停止的书；空串表示没停（全局停止时清空 pending，靠这个集合挡住「同一 tick 内又入队」）。 */
   private static stoppedBooks: Set<string> = new Set<string>();
+  /** 用户显式点过下载的书键，按点击先后；排序第一级用它（I-2）。 */
+  private static downloadOrder: string[] = [];
+  /**
+   * 全局暂停标记（对齐上游 `CacheBook.hasPausedDownloads`，A-2）。
+   *
+   * 上游 `BookCacheManageViewModel.kt:444-452` 用它做计数折叠：全局暂停时，
+   * 一本书的 waitingCount / downloadingCount 一律归零、全部计入 pausedCount，
+   * 这样书卡上显示的是「暂停 N」而不是「下载中 N · 等待 M」。
+   * 本地 `pauseAll()` 设 true，`resume()` / 任何一次 `enqueue` 设 false。
+   */
+  private static globalPaused: boolean = false;
   private static looping: boolean = false;
 
   /** 安装提供器。EntryAbility.onCreate 里与 BookRepository.installOnlineProvider 用同一个实例。 */
@@ -79,6 +96,9 @@ export class ChapterDownloadQueue {
     // 重新入队即视为「这本书要跑」，把先前的停止/暂停标记摘掉。
     ChapterDownloadQueue.stoppedBooks.delete(bookUrl);
     ChapterDownloadQueue.pausedBooks.delete(bookUrl);
+    // 有章被显式入队 = 用户重新开始下载，全局暂停标记要清掉（否则计数一直归到 paused）。
+    ChapterDownloadQueue.globalPaused = false;
+    ChapterDownloadQueue.rememberDownloadOrder(bookUrl);
     let added = 0;
     for (let index = 0; index < chapters.length; index++) {
       const chapter = chapters[index];
@@ -128,6 +148,131 @@ export class ChapterDownloadQueue {
   }
 
   /**
+   * 暂停单章（对齐上游 `CacheBook.pauseChapter`，G-11 / F-7）。
+   *
+   * 与整本 `pause` 的区别：只把这一章标 paused 并移出待跑队列，其余章照跑。
+   * 返回是否真的暂停了（章不在队里 / 已跑完 / 已在跑 都返回 false，与上游「没什么可暂停的」一致）。
+   */
+  static pauseChapter(bookUrl: string, chapterIndex: number): boolean {
+    const key = taskKey(bookUrl, chapterIndex);
+    const task = ChapterDownloadQueue.tasks.get(key);
+    if (task === undefined) {
+      return false;
+    }
+    // 正在抓的那一章没有请求级取消通道（见文件头诚实口径），不谎报「已暂停」。
+    if (task.state !== 'queued') {
+      return false;
+    }
+    task.state = 'paused';
+    ChapterDownloadQueue.pending = ChapterDownloadQueue.pending.filter((item: DownloadTask) => item !== task);
+    ChapterDownloadQueue.publish();
+    return true;
+  }
+
+  /**
+   * 解冻单章（对齐上游 `CacheBook.resumeChapter`，G-10 / F-8）。
+   *
+   * 上游语义：返回 true 表示「本来就有暂停的章、这次只是解冻」，调用方因此不再重复入队。
+   * 本地同构：把这本书里所有 paused 的章放回待跑队列并返回 true；没有暂停章返回 false。
+   */
+  static resumeChapter(bookUrl: string, chapterIndex: number): boolean {
+    const key = taskKey(bookUrl, chapterIndex);
+    const task = ChapterDownloadQueue.tasks.get(key);
+    if (task === undefined || task.state !== 'paused') {
+      return false;
+    }
+    task.state = 'queued';
+    ChapterDownloadQueue.pausedBooks.delete(bookUrl);
+    ChapterDownloadQueue.stoppedBooks.delete(bookUrl);
+    ChapterDownloadQueue.pending.push(task);
+    ChapterDownloadQueue.publish();
+    ChapterDownloadQueue.run();
+    return true;
+  }
+
+  /**
+   * 解冻一本书（对齐上游 `CacheBook.resumeBook`，G-8）。
+   *
+   * 返回 true 表示「这本书本来有暂停的章、这次只做解冻」；调用方据此跳过重新入队。
+   */
+  static resumeBook(bookUrl: string): boolean {
+    let resumed = 0;
+    ChapterDownloadQueue.tasks.forEach((task: DownloadTask) => {
+      if (task.bookUrl !== bookUrl || task.state !== 'paused') {
+        return;
+      }
+      task.state = 'queued';
+      ChapterDownloadQueue.pending.push(task);
+      resumed++;
+    });
+    if (resumed === 0) {
+      return false;
+    }
+    ChapterDownloadQueue.pausedBooks.delete(bookUrl);
+    ChapterDownloadQueue.stoppedBooks.delete(bookUrl);
+    ChapterDownloadQueue.publish();
+    ChapterDownloadQueue.run();
+    return true;
+  }
+
+  /**
+   * 解冻全部（对齐上游 `CacheBook.resume`，G-6）。
+   *
+   * 返回 true 表示「这次只做解冻、不用再入队」；全局暂停标记也一并清掉。
+   */
+  static resume(): boolean {
+    let resumed = 0;
+    ChapterDownloadQueue.tasks.forEach((task: DownloadTask) => {
+      if (task.state !== 'paused') {
+        return;
+      }
+      task.state = 'queued';
+      ChapterDownloadQueue.pending.push(task);
+      resumed++;
+    });
+    ChapterDownloadQueue.pausedBooks.clear();
+    ChapterDownloadQueue.stoppedBooks.clear();
+    // 解冻全部 = 全局暂停结束（A-2）。
+    ChapterDownloadQueue.globalPaused = false;
+    if (resumed === 0) {
+      return false;
+    }
+    ChapterDownloadQueue.publish();
+    ChapterDownloadQueue.run();
+    return true;
+  }
+
+  /**
+   * 全局暂停（对齐上游 `CacheBook.pause(context)`，G-7）。
+   *
+   * 与 `stop()` 的区别：`stop()` 清任务不可恢复，`pause()` 只标暂停、回来还能续。
+   * 上游 StopAllDownloads 调的正是 pause，所以缓存页 FAB 的停止按钮应走这里。
+   */
+  static pauseAll(): void {
+    ChapterDownloadQueue.tasks.forEach((task: DownloadTask) => {
+      if (task.state === 'queued') {
+        task.state = 'paused';
+        ChapterDownloadQueue.pausedBooks.add(task.bookUrl);
+      }
+    });
+    ChapterDownloadQueue.pending = [];
+    // A-2：上游 `CacheBook.pause(context)` 之后 `hasPausedDownloads` 为真，
+    // 书卡的 waiting/downloading 计数归零、全部计入 paused。
+    ChapterDownloadQueue.globalPaused = true;
+    ChapterDownloadQueue.publish();
+  }
+
+  /**
+   * 全局暂停标记（对齐上游 `CacheBook.hasPausedDownloads`，A-2）。
+   *
+   * 页面用它把「全局暂停中」的书的 waitingCount / downloadingCount 折进 pausedCount，
+   * 否则暂停后书卡仍显示「下载中 N · 等待 M」，与上游不一致。
+   */
+  static hasPausedDownloads(): boolean {
+    return ChapterDownloadQueue.globalPaused;
+  }
+
+  /**
    * 停止下载（不删已下载的缓存文件），等价于「不再往下跑」而不是丢弃进度。
    * 传 bookUrl 只停那一本，不传停全部。
    */
@@ -173,6 +318,9 @@ export class ChapterDownloadQueue {
     let done = 0;
     let running = 0;
     let failed = 0;
+    let waiting = 0;
+    let pausedCount = 0;
+    const errorIndices: number[] = [];
     ChapterDownloadQueue.tasks.forEach((task: DownloadTask) => {
       if (target.length > 0 && task.bookUrl !== target) {
         return;
@@ -184,6 +332,11 @@ export class ChapterDownloadQueue {
         running++;
       } else if (task.state === 'failed') {
         failed++;
+        errorIndices.push(task.chapterIndex);
+      } else if (task.state === 'queued') {
+        waiting++;
+      } else if (task.state === 'paused') {
+        pausedCount++;
       }
     });
     return {
@@ -191,7 +344,10 @@ export class ChapterDownloadQueue {
       done: done,
       running: running,
       failed: failed,
-      paused: target.length > 0 ? ChapterDownloadQueue.pausedBooks.has(target) : false
+      paused: target.length > 0 ? ChapterDownloadQueue.pausedBooks.has(target) : false,
+      waiting: waiting,
+      pausedCount: pausedCount,
+      errorIndices: errorIndices
     };
   }
 
@@ -215,6 +371,28 @@ export class ChapterDownloadQueue {
     return ChapterDownloadQueue.pending.length;
   }
 
+  /**
+   * 用户显式点过下载的书的顺序（对齐上游 `CacheBook.explicitDownloadOrder()`，I-2）。
+   *
+   * 上游 `BookCacheListSort.kt:11-15` 用这份顺序做排序第一级：用户主动点过的书排在前面，
+   * 且按点击先后。本地在每次 `enqueue` 时把书键记进来（重复点不改变已有位置），
+   * 排序时同样用 index 做键。
+   */
+  static explicitDownloadOrder(): string[] {
+    return ChapterDownloadQueue.downloadOrder.slice(0);
+  }
+
+  /** 记录一次「用户显式下载这本书」，已在表里则保持原位置（FIFO 语义）。 */
+  private static rememberDownloadOrder(bookUrl: string): void {
+    if (bookUrl.length === 0) {
+      return;
+    }
+    if (ChapterDownloadQueue.downloadOrder.indexOf(bookUrl) >= 0) {
+      return;
+    }
+    ChapterDownloadQueue.downloadOrder.push(bookUrl);
+  }
+
   /** 清空所有记账（换账号/测试用，不删磁盘缓存）。 */
   static reset(): void {
     ChapterDownloadQueue.pending = [];
@@ -223,6 +401,7 @@ export class ChapterDownloadQueue {
     ChapterDownloadQueue.chapters.clear();
     ChapterDownloadQueue.pausedBooks.clear();
     ChapterDownloadQueue.stoppedBooks.clear();
+    ChapterDownloadQueue.downloadOrder = [];
     ChapterDownloadQueue.publish();
   }
 

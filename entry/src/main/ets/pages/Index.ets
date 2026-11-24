@@ -13390,7 +13390,9 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.CACHE_MANAGEMENT) {
           CacheManagementPage({
-            groups: this.cacheManagementGroups(),
+            // 第十一表 J-1/J-2：私密脱敏要判分组级私密，必须拿到带 isPrivate 的 BookGroup，
+            // 传分组名数组做不到（上游 `rememberPrivateLockedBookUrls` 也是按分组掩码判的）。
+            groups: this.bookGroups,
             books: this.books,
             onBack: () => this.route = this.profileDetailReturnRoute,
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)

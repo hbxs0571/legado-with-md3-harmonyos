@@ -25,10 +25,11 @@ import { BookGroup } from '../model/BookGroup';
 import { BookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookGroupRepository } from '../data/BookGroupRepository';
-import { isPrivateBook } from '../data/PrivateAccessRepository';
-import { BookCacheStat, CacheStatsRepository } from '../data/CacheStatsRepository';
+import { PrivateAccessRepository, isPrivateBook } from '../data/PrivateAccessRepository';
+import { BookCacheStat, CacheStatsRepository, cacheHasActiveDownload, cacheHasDownloadTask, cacheIsDownloading } from '../data/CacheStatsRepository';
+import { BookCacheChapterItem, chapterKeyOf, chapterStatusText } from '../data/ChapterCacheStatus';
 import { BookRepository } from '../data/BookRepository';
-import { ChapterDownloadQueue, DownloadState } from '../bookSource/ChapterDownloadQueue';
+import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { LocalBookRestorePlanner } from '../data/LocalBookRestorePlanner';
 import { ReplaceRule, replaceRuleRowKey } from '../model/ReplaceRule';
 import { ReplaceRulePreviewLine, ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
@@ -48,7 +49,13 @@ import {
 } from '../bookSource/BookSourceCheckCoordinator';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiAction } from '../components/settings/UiAction';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { SmallTonalIconButton } from '../components/booksource/SmallTonalIconButton';
+// 第十一表 H-1/H-3/H-5：缓存页的两个删除确认框。上游 `BookCacheManageScreen.kt:651-685`
+// 用的是 `AppAlertDialog`（Material3 `AlertDialog`：标题 `stringResource(R.string.delete)`、
+// 取消在左描边、确认在右填充），本地 `showAlertDialog` 只能给系统样式，
+// 按钮主次与标题都对不上，故改用与上游同形态的 `AppAlertDialog` 承载。
+import { AppAlertDialog } from '../components/AppAlertDialog';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const PROFILE_MENU_WIDTH: number = 260;
@@ -6882,43 +6889,109 @@ export struct ReadRecordsPage {
   }
 }
 
+// ===== 第十一表：缓存管理页（对齐上游 ui/book/cache/）=====
+//
+// 上游口径：`BookCacheManageScreen.kt`（685 行）+ `BookCacheManageViewModel.kt`（892 行）
+// + `BookCacheListSort.kt`（19 行）+ `ChapterCacheStatus.kt`（34 行）。
+// 本页逐项对齐这四份文件；表内 78 条差距的实现落点见 `tmp/bookshelf-uicheck/property-diff-cache.md`。
+//
+// 本地与上游的结构差异（不是近似，是平台事实）：
+// - 上游有 ViewModel + StateFlow，本地 ArkTS 无此机制，状态全部留在页面 struct 内（A-1/A-2/A-5 的落地方式）；
+// - 上游 `CacheBook` 是带持久化状态的对象，本地把「下载队列状态」放在 `ChapterDownloadQueue`，
+//   把「缓存统计」放在 `CacheStatsRepository`，页面只做组合（A-3/A-9 的落地方式）。
+
+/** 分组筛选项：-1 = 全部分组、-2 = 网络未分组（对齐上游 `BookGroup.IdAll` / `BookGroup.IdNetNone`）。 */
+const CACHE_GROUP_ID_ALL: number = -1;
+const CACHE_GROUP_ID_NET_NONE: number = -2;
+/** 上游 `BookCacheManageViewModel.kt:21` `DOWNLOAD_BATCH_SIZE = 512`。 */
+const DOWNLOAD_BATCH_SIZE: number = 512;
+/** 书卡与章节行的卡片内边距（上游 `padding(12.dp)`）。 */
+const CACHE_CARD_PADDING: number = 12;
+/** 上游书卡 `Column(spacedBy 8.dp)`。 */
+const CACHE_CARD_SPACED: number = 8;
+/** 上游列表 `verticalArrangement = spacedBy(8.dp)`。 */
+const CACHE_LIST_SPACED: number = 8;
+/** 上游分区标题 `padding(horizontal = 12.dp, vertical = 4.dp)`。 */
+const CACHE_SECTION_TITLE_PADDING_H: number = 12;
+const CACHE_SECTION_TITLE_PADDING_V: number = 4;
+/** 上游章节行 `padding(horizontal = 12.dp, vertical = 4.dp)` + `spacedBy(8.dp)`。 */
+const CACHE_CHAPTER_PADDING_H: number = 12;
+const CACHE_CHAPTER_PADDING_V: number = 4;
+const CACHE_CHAPTER_SPACED: number = 8;
+/** 上游 `TextCard` 默认 `cornerRadius = 8.dp`、`horizontalPadding = 8.dp`、`verticalPadding = 4.dp`。 */
+const CACHE_COUNT_BADGE_RADIUS: number = 8;
+const CACHE_COUNT_BADGE_PADDING_H: number = 8;
+const CACHE_COUNT_BADGE_PADDING_V: number = 4;
+/** 上游书卡箭头 `AppIcon(KeyboardArrowRight, size = 20.dp)`。 */
+const CACHE_ARROW_SIZE: number = 20;
+/** 书卡箭头旋转动画时长（上游 `animateFloatAsState` 默认 spring，本地用短补间近似同一观感）。 */
+const CACHE_ARROW_DURATION: number = 180;
+
 @Component
 export struct CacheManagementPage {
-  @State cacheGroupMenuVisible: boolean = false;
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('appTopInset') appTopInset: number = 0;
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
+  @StorageProp('themeColorSurfaceContainer') themeColorSurfaceContainer: string = '#F1F2F6';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
+  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  @Prop groups: string[] = [];
+  /**
+   * 分组列表。上游 `state.groups: List<BookGroup>`（`BookCacheManageViewModel.kt:38`），
+   * 本地必须收 `BookGroup[]` 而不是 `string[]`：J-1/J-2 的私密脱敏要读 `isPrivate`，
+   * 分组筛选（C-3）要用 `groupId` 做位掩码判定。
+   */
+  @Prop groups: BookGroup[] = [];
   @Prop books: Book[] = [];
+
+  /** B-9：首次统计未完成时整页转圈（上游 `state.isLoading`）。 */
+  @State isLoading: boolean = true;
+  /** B-8：顶栏折叠（上游 `DynamicTopAppBar` 随滚动折叠）。 */
+  @State collapsedHeader: boolean = false;
+  @State headerFraction: number = 0;
+  @State cacheGroupMenuVisible: boolean = false;
   @State showSearch: boolean = false;
   @State searchQuery: string = '';
-  @State selectedCacheGroup: string = '全部';
+  /** 分组筛选：`CACHE_GROUP_ID_ALL` / `CACHE_GROUP_ID_NET_NONE` / 具体 groupId。 */
+  @State selectedGroupId: number = CACHE_GROUP_ID_ALL;
   @State cacheStats: Map<string, BookCacheStat> = new Map<string, BookCacheStat>();
   @State expandedBookKeys: Set<string> = new Set<string>();
-  /** 批2（:441）：展开过的书才加载章节，免得一进页面把所有书都读一遍。key = bookKey。 */
   @State chapterRowsByBook: Map<string, BookChapter[]> = new Map<string, BookChapter[]>();
-  /** 批2（:439）：卡片级下载档位，key = bookKey。 */
-  @State bookDownloadStates: Map<string, DownloadState> = new Map<string, DownloadState>();
-  /** 批2（:441）：章节级下载档位，key = `${bookKey}#${chapterIndex}`。 */
-  @State chapterDownloadStates: Map<string, DownloadState> = new Map<string, DownloadState>();
-  /** 批2（:446）：长按进选择模式，选中项是 bookKey。 */
-  @State selectionMode: boolean = false;
-  @State selectedBookKeys: Set<string> = new Set<string>();
+  /** A-9：队列变化订阅（上游 `initialize()` 的 downloadStateFlow / queueChangedFlow 两条）。 */
   private downloadUnsubscribe: (() => void) | undefined = undefined;
+  private cacheScroller: Scroller = new Scroller();
+  /**
+   * H-1/H-3：两个删除确认框的上游态（上游 `BookCacheManageScreen.kt:651`/`:672`
+   * 是 `AppAlertDialog(show = item != null, ...)`，用「有没有待删对象」决定显示）。
+   * 本地 `openCustomDialog` 需要自己管 dialogId，两个对话框各存一份。
+   *
+   * 待删对象本身存 `Book`/`BookChapter`，但 `@Builder` 里不能对可能为 `undefined` 的值做强转
+   * （强转只在编译期消警告，运行时拿到 `undefined` 会直接崩），所以对话框要显示的文案
+   * 在打开时就算好存成字符串，`@Builder` 只读字符串。
+   */
+  @State pendingDeleteBook: Book | undefined = undefined;
+  @State pendingDeleteChapterBook: Book | undefined = undefined;
+  @State pendingDeleteChapter: BookChapter | undefined = undefined;
+  @State deleteBookMessage: string = '';
+  @State deleteChapterMessage: string = '';
+  private deleteBookDialogBuilder: CustomBuilder | undefined = undefined;
+  private deleteBookDialogId: number = -1;
+  private deleteChapterDialogBuilder: CustomBuilder | undefined = undefined;
+  private deleteChapterDialogId: number = -1;
+  /** A-1：`refreshCacheStats` 的在途标志（上游 `initialize()` 只跑一次，本地防连点并发扫盘）。 */
+  private refreshInFlight: boolean = false;
 
   aboutToAppear(): void {
     this.refreshCacheStats();
-    // 一次订阅供卡片与章节行共用（上游 BookCacheManageScreen 也是同一份 state）。
-    this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => this.refreshDownloadStates());
-    this.refreshDownloadStates();
+    this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => {
+      this.refreshDownloadStates();
+    });
   }
 
   aboutToDisappear(): void {
@@ -6928,85 +7001,288 @@ export struct CacheManagementPage {
     }
   }
 
-  /** 刷新统计：整批替换 Map，@State 对 Map 原地 set 不触发刷新。 */
-  private async refreshCacheStats(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    this.cacheStats = await CacheStatsRepository.load(context, this.books);
+  /** B-8：滚动折叠，口径与 `ProfileSubPages.ets` 的 AppSettingsHomePage 一致。 */
+  private updateHeader(): void {
+    const offset = this.cacheScroller.currentOffset().yOffset;
+    const shouldCollapse = offset > HEADER_COLLAPSE_THRESHOLD ? true : offset < HEADER_EXPAND_THRESHOLD ? false : this.collapsedHeader;
+    if (shouldCollapse !== this.collapsedHeader) {
+      this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => {
+        this.collapsedHeader = shouldCollapse;
+      });
+    }
+    const fraction = Math.max(0, Math.min(1, offset / HEADER_COLLAPSE_THRESHOLD));
+    if (fraction !== this.headerFraction) {
+      this.headerFraction = fraction;
+    }
   }
 
   /**
-   * 缓存页的书籍过滤，语义照上游 BookCacheManageScreen.kt:118-133：
-   * 搜索只比书名与作者且不区分大小写。
-   * 本地 Book 没有掩码，groupNames 是名字数组，所以用 includes 而不是位与——
-   * 这是本地与上游的实质差异。
+   * A-10 `reloadAll`：重算全部书籍的缓存统计（扫盘 + 队列快照）。
+   *
+   * A-1：上游 `initialize()`（`BookCacheManageViewModel.kt:150` 起）只在 ViewModel 创建时跑一次，
+   * 且 `isLoading` 期间不会重复触发。本地 `aboutToAppear` 与顶栏刷新按钮都走这里，
+   * 加一个在途标志，避免连点刷新时并发扫两遍盘（扫盘要读每个书的缓存目录，重复扫会卡主线程）。
    */
-  private filteredCacheBooks(): Book[] {
-    const keyword = this.searchQuery.trim().toLowerCase();
-    return this.books.filter((book: Book) => {
-      const groupNames = book.groupNames ?? [];
-      let matchesGroup = true;
-      if (this.selectedCacheGroup === '无分组') {
-        matchesGroup = groupNames.length === 0;
-      } else if (this.selectedCacheGroup !== '全部') {
-        matchesGroup = groupNames.includes(this.selectedCacheGroup);
-      }
-      const matchesSearch = keyword.length === 0 ||
-        book.title.toLowerCase().includes(keyword) ||
-        book.author.toLowerCase().includes(keyword);
-      return matchesGroup && matchesSearch;
-    });
+  private async refreshCacheStats(): Promise<void> {
+    if (this.refreshInFlight) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.isLoading = false;
+      return;
+    }
+    this.refreshInFlight = true;
+    try {
+      this.cacheStats = await CacheStatsRepository.load(context, this.books);
+    } catch (_error) {
+      this.onUnavailableAction('缓存统计读取失败');
+    }
+    this.refreshInFlight = false;
+    this.isLoading = false;
+    this.refreshDownloadStates();
+  }
+
+  /** A-10 `reloadBook`：只重算一本书（删除缓存后用，避免整表扫盘）。 */
+  private async refreshBookStat(book: Book): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      const next = new Map<string, BookCacheStat>(this.cacheStats);
+      next.set(this.bookKey(book), CacheStatsRepository.statOf(context, book));
+      this.cacheStats = next;
+    } catch (_error) {
+      this.onUnavailableAction('缓存统计读取失败');
+    }
   }
 
   private bookKey(book: Book): string {
     return LocalBookRestorePlanner.bookUrlOf(book);
   }
 
-  private chapterCountOf(book: Book): number {
-    const stat = this.cacheStats.get(this.bookKey(book));
-    return stat !== undefined ? stat.chapterCount : Number(book.chapterCount ?? '0');
+  private statOf(book: Book): BookCacheStat | undefined {
+    return this.cacheStats.get(this.bookKey(book));
   }
 
-  private importedOf(book: Book): boolean {
-    const stat = this.cacheStats.get(this.bookKey(book));
-    return stat !== undefined ? stat.imported : false;
+  /**
+   * A-12 + `shouldShowItem`：判据逐条对齐上游 `BookCacheManageViewModel.kt:476-478`。
+   *
+   * 上游只有三项：`cachedFileCount > 0 || hasDownloadTask || errorCount > 0`。
+   * 本地早前多了「已导入」「在未上架区」两个放宽分支，会把从没下过缓存的书也列出来，
+   * 与上游「缓存页只显示与缓存有关的书」的口径不符，这里按上游收严。
+   * 建项早退（`:457-459`）由 `CacheStatsRepository.statOf` 侧负责，界面不再另设一套。
+   */
+  private shouldShow(book: Book): boolean {
+    const stat = this.statOf(book);
+    if (stat === undefined) {
+      return false;
+    }
+    return stat.cachedFileCount > 0 || cacheHasDownloadTask(stat) || stat.errorCount > 0;
   }
 
-  private sizeLabelOf(book: Book): string {
-    const stat = this.cacheStats.get(this.bookKey(book));
-    return this.formatSize(stat !== undefined ? stat.sizeBytes : 0);
+  /** C-3/C-4：分组筛选（位掩码判定，本地 groupId 是逐位左移，不能用 `&`）+ 搜索。 */
+  private filteredBooks(): Book[] {
+    const query = this.searchQuery.trim().toLowerCase();
+    const selected = this.selectedGroupId;
+    return this.books.filter((book: Book) => {
+      if (!this.shouldShow(book)) {
+        return false;
+      }
+      const stat = this.statOf(book);
+      const isNotShelf = stat !== undefined ? stat.isNotShelf : book.notShelf === true;
+      const groupNames = stat !== undefined ? stat.group : (book.groupNames ?? []);
+      if (selected === CACHE_GROUP_ID_ALL) {
+        // 全部分组：不加分组条件。
+      } else if (selected === CACHE_GROUP_ID_NET_NONE) {
+        // 网络未分组：未在书架且没有任何分组（上游 `!book.isNotShelf && group == 0L` 的取反在本地拆成两支）。
+        if (isNotShelf || groupNames.length > 0) {
+          return false;
+        }
+      } else {
+        // 具体分组：未在书架的书不参与分组筛选（上游 `!book.isNotShelf && (book.group and selectedGroupId) > 0L`）。
+        if (isNotShelf) {
+          return false;
+        }
+        const mask = BookGroupRepository.maskFromNames(groupNames);
+        if (Math.floor(mask / selected) % 2 !== 1) {
+          return false;
+        }
+      }
+      if (query.length > 0) {
+        const name = (stat !== undefined ? stat.name : book.title).toLowerCase();
+        const author = (stat !== undefined ? stat.author : book.author).toLowerCase();
+        if (name.indexOf(query) < 0 && author.indexOf(query) < 0) {
+          return false;
+        }
+      }
+      return true;
+    });
   }
 
-  private formatSize(bytes: number): string {
-    if (bytes >= 1024 * 1024) { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; }
-    if (bytes >= 1024) { return `${(bytes / 1024).toFixed(1)} KB`; }
-    return `${bytes} B`;
+  /** I-1..I-5：上游 `sortBookCacheItems` 四级排序（FIFO → 有任务优先 → 已缓存多优先 → 书名升序）。 */
+  private sortBooks(books: Book[]): Book[] {
+    const order = ChapterDownloadQueue.explicitDownloadOrder();
+    const orderIndex: Map<string, number> = new Map<string, number>();
+    for (let index = 0; index < order.length; index++) {
+      if (!orderIndex.has(order[index])) {
+        orderIndex.set(order[index], index);
+      }
+    }
+    return books.slice(0).sort((left: Book, right: Book) => {
+      const leftKey = this.bookKey(left);
+      const rightKey = this.bookKey(right);
+      const leftOrder = orderIndex.has(leftKey) ? orderIndex.get(leftKey) as number : Number.MAX_SAFE_INTEGER;
+      const rightOrder = orderIndex.has(rightKey) ? orderIndex.get(rightKey) as number : Number.MAX_SAFE_INTEGER;
+      if (leftOrder !== rightOrder) {
+        return leftOrder - rightOrder;
+      }
+      const leftStat = this.statOf(left);
+      const rightStat = this.statOf(right);
+      const leftTask = leftStat !== undefined && cacheHasDownloadTask(leftStat) ? 1 : 0;
+      const rightTask = rightStat !== undefined && cacheHasDownloadTask(rightStat) ? 1 : 0;
+      if (leftTask !== rightTask) {
+        return rightTask - leftTask;
+      }
+      const leftCached = leftStat !== undefined ? leftStat.cachedCount : 0;
+      const rightCached = rightStat !== undefined ? rightStat.cachedCount : 0;
+      if (leftCached !== rightCached) {
+        return rightCached - leftCached;
+      }
+      const leftName = leftStat !== undefined ? leftStat.name : left.title;
+      const rightName = rightStat !== undefined ? rightStat.name : right.title;
+      return leftName.localeCompare(rightName);
+    });
+  }
+
+  private shelfBooks(): Book[] {
+    return this.sortBooks(this.filteredBooks().filter((book: Book) => {
+      const stat = this.statOf(book);
+      return stat === undefined ? book.notShelf !== true : !stat.isNotShelf;
+    }));
+  }
+
+  private notShelfBooks(): Book[] {
+    return this.sortBooks(this.filteredBooks().filter((book: Book) => {
+      const stat = this.statOf(book);
+      return stat === undefined ? book.notShelf === true : stat.isNotShelf;
+    }));
+  }
+
+  /** B-2：顶栏副标题（上游 `buildDownloadSummary`，五段汇总）。 */
+  private downloadSummary(): string {
+    const visible = this.filteredBooks();
+    if (visible.length === 0) {
+      return '';
+    }
+    let downloading = 0;
+    let waiting = 0;
+    let paused = 0;
+    let error = 0;
+    let cached = 0;
+    for (const book of visible) {
+      const stat = this.statOf(book);
+      if (stat === undefined) {
+        continue;
+      }
+      downloading += stat.downloadingCount;
+      waiting += stat.waitingCount;
+      paused += stat.pausedCount;
+      error += stat.errorCount;
+      cached += stat.cachedCount;
+    }
+    return `下载中 ${downloading} · 等待 ${waiting} · 暂停 ${paused} · 失败 ${error} · 已缓存 ${cached}`;
+  }
+
+  /** G-4/G-5：FAB 的两个条件（上游 `hasRunningDownload` / `hasDownloadTarget`）。 */
+  private hasRunningDownload(): boolean {
+    return this.filteredBooks().some((book: Book) => {
+      const stat = this.statOf(book);
+      return stat !== undefined && cacheHasActiveDownload(stat);
+    });
+  }
+
+  private hasDownloadTarget(): boolean {
+    return this.filteredBooks().some((book: Book) => {
+      const stat = this.statOf(book);
+      return stat !== undefined && stat.cachedCount < stat.totalCount;
+    });
+  }
+
+  /** J-1/J-2：私密脱敏。上游 `PrivateListMasking.kt` 只脱敏「私密且未授权」的书，条目保留。 */
+  private privateGroupIds(): number[] {
+    const ids: number[] = [];
+    for (const group of this.groups) {
+      if (group.isPrivate) {
+        ids.push(group.groupId);
+      }
+    }
+    return ids;
+  }
+
+  private isLocked(book: Book): boolean {
+    const settings = PrivateAccessRepository.get();
+    if (!settings.verifyOnOpenBook) {
+      return false;
+    }
+    const ids = this.privateGroupIds();
+    if (ids.length === 0) {
+      return false;
+    }
+    if (!isPrivateBook(book, ids)) {
+      return false;
+    }
+    const key = this.bookKey(book);
+    const mask = BookGroupRepository.maskFromNames(book.groupNames ?? []);
+    for (const groupId of ids) {
+      if (Math.floor(mask / groupId) % 2 === 1 && PrivateAccessRepository.isGranted(key, groupId)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private displayNameOf(book: Book): string {
+    if (this.isLocked(book)) {
+      return '';
+    }
+    const stat = this.statOf(book);
+    return stat !== undefined ? stat.name : book.title;
+  }
+
+  private displayAuthorOf(book: Book): string {
+    if (this.isLocked(book)) {
+      return '';
+    }
+    const stat = this.statOf(book);
+    return stat !== undefined ? stat.author : book.author;
   }
 
   private isExpanded(book: Book): boolean {
-    return this.expandedBookKeys.has(this.bookKey(book) + '_' + book.id);
+    return this.expandedBookKeys.has(this.bookKey(book));
   }
 
+  /** 上游 `toggleBookExpanded`：展开才去取章节（折叠立即生效）。 */
   private toggleExpand(book: Book): void {
-    const key = this.bookKey(book) + '_' + book.id;
+    const key = this.bookKey(book);
     const next = new Set<string>(this.expandedBookKeys);
     if (next.has(key)) {
       next.delete(key);
-    } else {
-      next.add(key);
-      // 批2（:441）：展开时才去读章节，读者不展开就不花这份 IO。
-      this.loadChapterRows(book);
+      this.expandedBookKeys = next;
+      return;
     }
+    next.add(key);
     this.expandedBookKeys = next;
+    this.loadChapterRows(book);
   }
 
-  /** 批2（:441）：章节行数据源；在线书才读，本地书正文就是一整本文件。 */
   private async loadChapterRows(book: Book): Promise<void> {
-    if (!BookRepository.isOnlineBook(book)) {
+    if (BookRepository.isOnlineBook(book) !== true) {
       return;
     }
     const key = this.bookKey(book);
-    if ((this.chapterRowsByBook.get(key) ?? []).length > 0) {
+    if (this.chapterRowsByBook.get(key) !== undefined) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -7014,267 +7290,465 @@ export struct CacheManagementPage {
       return;
     }
     try {
-      const rows = await BookRepository.getChapterList(context, key);
-      const nextRows = new Map<string, BookChapter[]>(this.chapterRowsByBook);
-      nextRows.set(key, rows);
-      this.chapterRowsByBook = nextRows;
+      const chapters = await BookRepository.getChapterList(context, key);
+      const next = new Map<string, BookChapter[]>(this.chapterRowsByBook);
+      next.set(key, chapters);
+      this.chapterRowsByBook = next;
       this.refreshDownloadStates();
-    } catch (_) {
+    } catch (_error) {
       this.onUnavailableAction('章节列表读取失败');
     }
   }
 
-  /**
-   * 批2（:439/:441）：把队列快照摊成卡片档位与章节档位两张表。
-   * 上游 BookCacheManageScreen.kt:499-626 的下载按钮与章节行状态读的是同一份下载状态，
-   * 所以这里一次性推两张表，两边同时变。
-   */
-  private refreshDownloadStates(): void {
-    const nextBookStates = new Map<string, DownloadState>();
-    const nextChapterStates = new Map<string, DownloadState>();
-    this.books.forEach((book: Book) => {
-      if (!BookRepository.isOnlineBook(book)) {
-        return;
-      }
-      const key = this.bookKey(book);
-      const snapshot = ChapterDownloadQueue.snapshot(key);
-      let bookState: DownloadState = 'idle';
-      if (snapshot.paused) {
-        bookState = 'paused';
-      } else if (snapshot.running > 0) {
-        bookState = 'running';
-      } else if (snapshot.total > 0 && snapshot.done + snapshot.failed >= snapshot.total) {
-        bookState = snapshot.failed > 0 ? 'failed' : 'done';
-      } else if (snapshot.total > 0) {
-        bookState = 'queued';
-      }
-      nextBookStates.set(key, bookState);
-      (this.chapterRowsByBook.get(key) ?? []).forEach((chapter: BookChapter) => {
-        const state = ChapterDownloadQueue.chapterState(key, chapter.index);
-        if (state !== 'idle') {
-          nextChapterStates.set(`${key}#${chapter.index}`, state);
-        }
-      });
-    });
-    this.bookDownloadStates = nextBookStates;
-    this.chapterDownloadStates = nextChapterStates;
-  }
-
-  /** 批2（:442）：六档文案，与管理页 :459 的文案保持同一套，别各写一份。 */
-  private downloadStateLabel(state: DownloadState): string {
-    if (state === 'queued') { return '排队中'; }
-    if (state === 'running') { return '下载中'; }
-    if (state === 'paused') { return '已暂停'; }
-    if (state === 'done') { return '已下载'; }
-    if (state === 'failed') { return '失败'; }
-    return '未下载';
-  }
-
-  private bookDownloadStateOf(book: Book): DownloadState {
-    return this.bookDownloadStates.get(this.bookKey(book)) ?? 'idle';
-  }
-
-  private isBookDownloadBusy(book: Book): boolean {
-    const state = this.bookDownloadStateOf(book);
-    return state === 'queued' || state === 'running' || state === 'paused';
-  }
-
   private chapterRowsOf(book: Book): BookChapter[] {
-    return this.chapterRowsByBook.get(this.bookKey(book)) ?? [];
+    const rows = this.chapterRowsByBook.get(this.bookKey(book));
+    return rows !== undefined ? rows : [];
   }
 
-  private chapterStateMap(book: Book): Map<number, DownloadState> {
-    const result = new Map<number, DownloadState>();
-    const key = this.bookKey(book);
-    this.chapterRowsOf(book).forEach((chapter: BookChapter) => {
-      result.set(chapter.index, this.chapterDownloadStates.get(`${key}#${chapter.index}`) ?? 'idle');
-    });
-    return result;
-  }
-
-  /** 批2（:439）：卡片上的下载/停止。忙就停，闲就把缺的章全入队。 */
-  private toggleBookDownload(book: Book): void {
-    const key = this.bookKey(book);
-    if (this.isBookDownloadBusy(book)) {
-      ChapterDownloadQueue.stop(key);
+  /** A-9：队列变化后只重算统计，不重排列表（上游 `scheduleProgressUpdate(resort = false)`）。 */
+  private refreshDownloadStates(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
       return;
     }
-    const rows = this.chapterRowsOf(book).filter((chapter: BookChapter) =>
-      !BookRepository.isChapterCached(book, chapter));
+    const next = new Map<string, BookCacheStat>(this.cacheStats);
+    for (const book of this.books) {
+      const key = this.bookKey(book);
+      next.set(key, CacheStatsRepository.statOf(context, book));
+    }
+    this.cacheStats = next;
+  }
+
+  /** I-6/I-7 + F-3：章节项组装，判据全部走 `resolveChapterCacheStatusKey`（与上游同源）。 */
+  private chapterItemOf(book: Book, chapter: BookChapter): BookCacheChapterItem {
+    const key = this.bookKey(book);
+    const state = ChapterDownloadQueue.chapterState(key, chapter.index);
+    // F-11：卷标题恒视为已缓存（上游 `BookCacheManageViewModel.kt:497-501`）。
+    const isVolume = chapter.isVolume === true;
+    const isDownloading = state === 'running';
+    // 上游 `:497-501`：下载中的章不算已缓存（正在覆盖写）。
+    const isCached = isVolume ? true : (isDownloading ? false : BookRepository.isChapterCached(book, chapter));
+    // F-5/F-6：上游 `chapterProgressUi` 在 CONTENT 阶段未完成时给「下载正文」文案、不给比例。
+    // 本地正文是整章一次抓取（`OnlineBookService.getContent` 一次落盘），没有分片进度可读，
+    // 所以下载中恒为「下载正文」、`downloadProgress` 留空——这是本地抓取粒度的真实情况，
+    // 不是把进度藏起来：上游同一阶段（CONTENT 未完成）给的也是 `null to "下载正文"`。
+    return {
+      chapterUrl: chapter.url,
+      title: chapter.title,
+      index: chapter.index,
+      isCached: isCached,
+      isWaiting: state === 'queued',
+      isDownloading: isDownloading,
+      isPaused: state === 'paused',
+      isError: state === 'failed',
+      downloadProgress: undefined,
+      progressLabel: isDownloading ? '下载正文' : ''
+    };
+  }
+
+  /** G-14：可下载章 = 非卷标题、未缓存、且不在暂停/等待/下载中三种状态。 */
+  private downloadableChapters(book: Book): BookChapter[] {
+    const rows = this.chapterRowsOf(book);
     if (rows.length === 0) {
-      this.onUnavailableAction(this.chapterRowsOf(book).length === 0
-        ? '章节还没加载出来，展开后再试' : '这本书的章节都已经缓存好了');
+      return [];
+    }
+    const key = this.bookKey(book);
+    return rows.filter((chapter: BookChapter) => {
+      if (chapter.isVolume === true) {
+        return false;
+      }
+      if (BookRepository.isChapterCached(book, chapter)) {
+        return false;
+      }
+      const state = ChapterDownloadQueue.chapterState(key, chapter.index);
+      return state !== 'paused' && state !== 'queued' && state !== 'running';
+    });
+  }
+
+  /** G-1..G-7 + G-12：全局开始。先解冻已暂停的，再按 512 一批入队（上游 `startAllDownloads`）。 */
+  private startAllDownloads(): void {
+    if (ChapterDownloadQueue.resume()) {
+      this.refreshDownloadStates();
       return;
     }
-    ChapterDownloadQueue.enqueue(book, rows);
+    let count = 0;
+    for (const book of this.filteredBooks()) {
+      if (BookRepository.isOnlineBook(book) !== true) {
+        continue;
+      }
+      const pending = this.downloadableChapters(book);
+      for (let start = 0; start < pending.length; start += DOWNLOAD_BATCH_SIZE) {
+        const batch = pending.slice(start, start + DOWNLOAD_BATCH_SIZE);
+        ChapterDownloadQueue.enqueue(book, batch);
+        count += batch.length;
+      }
+    }
+    this.refreshDownloadStates();
+    if (count > 0) {
+      this.onUnavailableAction(`已加入缓存队列: ${count} 章`);
+    } else {
+      this.onUnavailableAction('没有可缓存的章节');
+    }
+  }
+
+  /** G-1..G-7：全局停止。上游 `stopAllDownloads` = `CacheBook.pause(context)`，可恢复。 */
+  private stopAllDownloads(): void {
+    ChapterDownloadQueue.pauseAll();
     this.refreshDownloadStates();
   }
 
-  /** 批2（:443）：单章下载 / 暂停整本，两者都不改书目，只改缓存。 */
-  private requestChapterDownload(book: Book, chapter: BookChapter): void {
-    if (BookRepository.isChapterCached(book, chapter)) {
-      this.onUnavailableAction('这一章已经缓存好了');
+  /** G-8：单本开始。先 `resumeBook` 解冻，再入队（上游 `startBookDownload`）。 */
+  private startBookDownload(book: Book): void {
+    const key = this.bookKey(book);
+    if (ChapterDownloadQueue.resumeBook(key)) {
+      this.refreshDownloadStates();
       return;
     }
-    ChapterDownloadQueue.enqueue(book, [chapter]);
+    const pending = this.downloadableChapters(book);
+    if (pending.length === 0) {
+      this.onUnavailableAction(this.chapterRowsOf(book).length === 0 ? '章节还没加载出来，展开后再试' : '没有可缓存的章节');
+      return;
+    }
+    for (let start = 0; start < pending.length; start += DOWNLOAD_BATCH_SIZE) {
+      ChapterDownloadQueue.enqueue(book, pending.slice(start, start + DOWNLOAD_BATCH_SIZE));
+    }
     this.refreshDownloadStates();
+    this.onUnavailableAction(`已加入缓存队列: ${pending.length} 章`);
   }
 
-  private pauseBookDownload(book: Book): void {
+  private stopBookDownload(book: Book): void {
     ChapterDownloadQueue.pause(this.bookKey(book));
     this.refreshDownloadStates();
   }
 
-  /** 批2（:445）：删章节缓存要确认，删除后重读会重新下载。 */
-  private confirmDeleteChapterCache(book: Book, chapter: BookChapter): void {
-    this.getUIContext().showAlertDialog({
-      title: '删除这一章的缓存？',
-      message: `会删掉「${chapter.title}」在应用内的正文缓存，重新阅读时要重新下载。`,
-      autoCancel: true,
-      primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: {
-        value: '删除',
-        action: () => {
-          const deleted = BookRepository.deleteOnlineChapterCache(book, chapter);
-          this.onUnavailableAction(deleted ? '章节缓存已删除' : '这一章本来就没有缓存');
-          this.refreshCacheStats();
-          this.refreshDownloadStates();
-        }
-      }
-    });
-  }
-
-  /** 批2（:446）：长按卡片进选择模式；底栏「删除选中」按书清在线缓存。 */
-  private toggleBookSelection(book: Book): void {
+  /** G-10：单章下载。先 `resumeChapter`，再入队（上游 `downloadChapter`）。 */
+  private downloadChapter(book: Book, chapter: BookChapter): void {
     const key = this.bookKey(book);
-    const next = new Set<string>(this.selectedBookKeys);
-    if (next.has(key)) {
-      next.delete(key);
-    } else {
-      next.add(key);
-    }
-    this.selectedBookKeys = next;
-  }
-
-  private exitSelectionMode(): void {
-    this.selectionMode = false;
-    this.selectedBookKeys = new Set<string>();
-  }
-
-  private confirmDeleteSelectedCaches(): void {
-    const keys = Array.from(this.selectedBookKeys);
-    if (keys.length === 0) {
-      this.onUnavailableAction('还没有选中书籍');
+    if (ChapterDownloadQueue.resumeChapter(key, chapter.index)) {
+      this.refreshDownloadStates();
       return;
     }
-    this.getUIContext().showAlertDialog({
-      title: '删除选中缓存？',
-      message: `会删除选中的 ${keys.length} 本书在应用内的正文缓存，书目与阅读进度保留。重新阅读时要重新下载。`,
-      autoCancel: true,
-      primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: {
-        value: '删除',
-        action: () => {
-          this.books.filter((book: Book) => keys.includes(this.bookKey(book)))
-            .forEach((book: Book) => BookRepository.clearOnlineBookCache(book));
-          BookRepository.clearChapterCache();
-          this.exitSelectionMode();
-          this.refreshCacheStats();
-          this.refreshDownloadStates();
-          this.onUnavailableAction(`已清除 ${keys.length} 本书的缓存`);
-        }
-      }
-    });
+    ChapterDownloadQueue.enqueue(book, [chapter]);
+    this.refreshDownloadStates();
+    this.onUnavailableAction('章节已加入缓存队列');
   }
 
-  /** 删缓存只清应用内导入副本，保留书目与进度；不复用 deleteBook（那会连书目一起删）。 */
-  private confirmDeleteCache(book: Book): void {
-    this.getUIContext().showAlertDialog({
-      title: '删除缓存？',
-      message: '会删除应用内的正文副本，书目与阅读进度保留。原始文件如需找回，可用『恢复本地书』。',
-      autoCancel: true,
-      primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: {
-        value: '删除',
-        action: () => {
-          BookRepository.discardImportedCopy(book);
-          this.refreshCacheStats();
-        }
-      }
-    });
+  private stopChapterDownload(book: Book, chapter: BookChapter): void {
+    if (ChapterDownloadQueue.pauseChapter(this.bookKey(book), chapter.index)) {
+      this.refreshDownloadStates();
+    }
   }
 
-  private cacheGroupOptions(): string[] {
-    const options: string[] = ['全部', '无分组'];
-    this.groups.forEach((group: string) => {
-      if (group.length > 0 && group !== '全部' && group !== '无分组' && !options.includes(group)) {
-        options.push(group);
-      }
-    });
-    return options;
+  /**
+   * H-1/H-2：删整本缓存的确认框。
+   *
+   * 上游 `BookCacheManageScreen.kt:651-670` 是
+   * `AppAlertDialog(show = item != null, title = stringResource(R.string.delete),
+   *  text = stringResource(R.string.delete_book_cache_message, name),
+   *  confirmText = android.R.string.ok, dismissText = android.R.string.cancel)`，
+   * 即标题就两个字「删除」、正文带书名、取消在左（描边）、确认在右（填充）。
+   * 本地原用 `getUIContext().showAlertDialog`：系统弹窗的标题栏固定成「删除缓存？」这种自造文案，
+   * 按钮主次也与 M3 相反（把「取消」放主按钮位）。改成 `AppAlertDialog` + `openCustomDialog`
+   * 后形态与上游逐项一致，且与 `BookshelfConflictSheet` 等处的对话框共用同一套外壳。
+   */
+  private requestDeleteBookCache(book: Book): void {
+    this.pendingDeleteBook = book;
+    this.deleteBookMessage = `删除《${this.displayNameOf(book)}》的全部缓存，并从下载队列移除？`;
+    this.openDeleteBookDialog();
   }
 
   @Builder
-  private CacheGroupMenu() {
-    UiMenuPanel({
-      items: this.cacheGroupItems(),
-      panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.cacheGroupMenuVisible = false; this.selectedCacheGroup = key; }
+  DeleteBookCacheDialog() {
+    AppAlertDialog({
+      title: '删除',
+      text: this.deleteBookMessage,
+      confirmText: '确认',
+      dismissText: '取消',
+      onConfirm: () => {
+        const target = this.pendingDeleteBook;
+        this.closeDeleteBookDialog();
+        if (target !== undefined) {
+          this.deleteBookCache(target);
+        }
+      },
+      onDismiss: () => {
+        this.closeDeleteBookDialog();
+      }
     })
   }
 
-  private cacheGroupItems(): UiMenuItem[] {
-    return this.cacheGroupOptions().map((group: string) => {
-      const item: UiMenuItem = { key: group, title: group, selected: this.selectedCacheGroup === group };
-      return item;
+  private openDeleteBookDialog(): void {
+    this.deleteBookDialogBuilder = (): void => { this.DeleteBookCacheDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.deleteBookDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => {
+        this.deleteBookDialogId = -1;
+        this.pendingDeleteBook = undefined;
+      }
+    }).then((dialogId: number) => {
+      this.deleteBookDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开删除缓存对话框失败:', error);
+      this.pendingDeleteBook = undefined;
     });
+  }
+
+  private closeDeleteBookDialog(): void {
+    if (this.deleteBookDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.deleteBookDialogId);
+      this.deleteBookDialogId = -1;
+    }
+    this.pendingDeleteBook = undefined;
+  }
+
+  private async deleteBookCache(book: Book): Promise<void> {
+    const key = this.bookKey(book);
+    // 上游 `BookCacheManageViewModel.kt:795-806`：先 `CacheBook.removeAwait` 摘队列，再清磁盘缓存；
+    // 成功提示「缓存已删除」，失败提示「删除缓存失败\n<原因>」（`:800`/`:802`）。
+    try {
+      ChapterDownloadQueue.stop(key);
+      if (BookRepository.isOnlineBook(book) === true) {
+        BookRepository.clearOnlineBookCache(book);
+      } else {
+        BookRepository.discardImportedCopy(book);
+      }
+      await this.refreshBookStat(book);
+      this.onUnavailableAction('缓存已删除');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      this.onUnavailableAction(reason.length > 0 ? `删除缓存失败\n${reason}` : '删除缓存失败');
+    }
+  }
+
+  /**
+   * H-3：删单章缓存的确认框（上游 `BookCacheManageScreen.kt:672-685`，同款 `AppAlertDialog`）。
+   */
+  private requestDeleteChapterCache(book: Book, chapter: BookChapter): void {
+    this.pendingDeleteChapterBook = book;
+    this.pendingDeleteChapter = chapter;
+    this.deleteChapterMessage = `删除章节缓存：${chapter.title}？`;
+    this.openDeleteChapterDialog();
+  }
+
+  @Builder
+  DeleteChapterCacheDialog() {
+    AppAlertDialog({
+      title: '删除',
+      text: this.deleteChapterMessage,
+      confirmText: '确认',
+      dismissText: '取消',
+      onConfirm: () => {
+        const targetBook = this.pendingDeleteChapterBook;
+        const targetChapter = this.pendingDeleteChapter;
+        this.closeDeleteChapterDialog();
+        if (targetBook !== undefined && targetChapter !== undefined) {
+          this.deleteChapterCache(targetBook, targetChapter);
+        }
+      },
+      onDismiss: () => {
+        this.closeDeleteChapterDialog();
+      }
+    })
+  }
+
+  private openDeleteChapterDialog(): void {
+    this.deleteChapterDialogBuilder = (): void => { this.DeleteChapterCacheDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.deleteChapterDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => {
+        this.deleteChapterDialogId = -1;
+        this.pendingDeleteChapterBook = undefined;
+        this.pendingDeleteChapter = undefined;
+      }
+    }).then((dialogId: number) => {
+      this.deleteChapterDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开删除章节缓存对话框失败:', error);
+      this.pendingDeleteChapterBook = undefined;
+      this.pendingDeleteChapter = undefined;
+    });
+  }
+
+  private closeDeleteChapterDialog(): void {
+    if (this.deleteChapterDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.deleteChapterDialogId);
+      this.deleteChapterDialogId = -1;
+    }
+    this.pendingDeleteChapterBook = undefined;
+    this.pendingDeleteChapter = undefined;
+  }
+
+  private async deleteChapterCache(book: Book, chapter: BookChapter): Promise<void> {
+    // 上游 `BookCacheManageViewModel.kt:833-857`：`BookHelp.delContent` 成功提示「章节缓存已删除」，
+    // 失败提示「删除章节缓存失败\n<原因>」。本地 `deleteOnlineChapterCache` 返回是否真的删到了文件。
+    try {
+      const deleted = BookRepository.deleteOnlineChapterCache(book, chapter);
+      await this.refreshBookStat(book);
+      this.onUnavailableAction(deleted ? '章节缓存已删除' : '这一章本来就没有缓存');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      this.onUnavailableAction(reason.length > 0 ? `删除章节缓存失败\n${reason}` : '删除章节缓存失败');
+    }
+  }
+
+  /** C-1..C-8：分组菜单项（「全部」+「网络未分组」+ 各分组）。 */
+  private cacheGroupItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    items.push({ key: `${CACHE_GROUP_ID_ALL}`, title: '全部', selected: this.selectedGroupId === CACHE_GROUP_ID_ALL });
+    items.push({
+      key: `${CACHE_GROUP_ID_NET_NONE}`,
+      title: '网络未分组',
+      selected: this.selectedGroupId === CACHE_GROUP_ID_NET_NONE
+    });
+    for (const group of this.groups) {
+      items.push({
+        key: `${group.groupId}`,
+        title: group.groupName,
+        selected: this.selectedGroupId === group.groupId
+      });
+    }
+    return items;
+  }
+
+  private selectGroup(key: string): void {
+    const parsed = Number(key);
+    this.selectedGroupId = Number.isNaN(parsed) ? CACHE_GROUP_ID_ALL : parsed;
+    this.cacheGroupMenuVisible = false;
+  }
+
+  @Builder
+  CacheGroupMenu() {
+    UiMenuPanel({
+      items: this.cacheGroupItems(),
+      panelWidth: PROFILE_MENU_WIDTH,
+      onSelect: (key: string) => this.selectGroup(key)
+    })
+  }
+
+  @Builder
+  topNavSlot() {
+    TopBarBackButton({ onSelect: () => this.onBack() })
+  }
+
+  @Builder
+  topActions() {
+    Row() {
+      TopBarButton({
+        icon: 'search',
+        accessibilityLabel: '搜索',
+        onSelect: () => {
+          this.showSearch = !this.showSearch;
+          if (!this.showSearch) {
+            this.searchQuery = '';
+          }
+        }
+      })
+      // 筛选按钮：把 popup 挂在 Stack 上做锚点（TopBarButton 自身不能 bindPopup）。
+      Stack() {
+        TopBarButton({
+          icon: 'profileFilterAlt',
+          accessibilityLabel: '按分组筛选',
+          onSelect: () => {
+            this.cacheGroupMenuVisible = !this.cacheGroupMenuVisible;
+          }
+        })
+      }
+      .bindPopup(this.cacheGroupMenuVisible, {
+        builder: this.CacheGroupMenu,
+        placement: Placement.Bottom,
+        popupColor: '#00000000',
+        enableArrow: false,
+        autoCancel: true,
+        width: PROFILE_MENU_WIDTH,
+        onStateChange: (event: PopupStateChangeParam) => {
+          this.cacheGroupMenuVisible = event.isVisible;
+        }
+      })
+      TopBarButton({
+        icon: 'profileRefresh',
+        accessibilityLabel: '刷新',
+        onSelect: () => {
+          this.isLoading = true;
+          this.refreshCacheStats();
+        }
+      })
+    }
+  }
+
+  /** D-2：分区标题（上游 `padding(horizontal = 12.dp, vertical = 4.dp)` + `titleSmallEmphasized` + primary）。 */
+  @Builder
+  sectionTitle(title: string) {
+    Text(title)
+      .fontSize(TITLE_SMALL_EMPHASIZED)
+      .fontColor(this.themeColorAccent)
+      .width('100%')
+      .padding({ left: CACHE_SECTION_TITLE_PADDING_H, right: CACHE_SECTION_TITLE_PADDING_H, top: CACHE_SECTION_TITLE_PADDING_V, bottom: CACHE_SECTION_TITLE_PADDING_V })
+  }
+
+  /** D-4：空态（上游固定两条文案）。 */
+  @Builder
+  sectionEmpty(text: string) {
+    Text(text)
+      .fontSize(TITLE_SMALL)
+      .fontColor(this.themeColorTextSecondary)
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 12, bottom: 12 })
+      .backgroundColor(this.themeColorSurfaceContainer)
+      .borderRadius(8)
+  }
+
+  @Builder
+  bookSection(title: string, emptyText: string, books: Book[]) {
+    Column() {
+      this.sectionTitle(title)
+      if (books.length === 0) {
+        this.sectionEmpty(emptyText)
+      } else {
+        ForEach(books, (book: Book) => {
+          CacheBookCard({
+            bookName: this.displayNameOf(book),
+            bookAuthor: this.displayAuthorOf(book),
+            stat: this.statOf(book),
+            expanded: this.isExpanded(book),
+            online: BookRepository.isOnlineBook(book),
+            chapters: this.chapterRowsOf(book),
+            onToggleExpand: () => this.toggleExpand(book),
+            onStartBookDownload: () => this.startBookDownload(book),
+            onStopBookDownload: () => this.stopBookDownload(book),
+            onDeleteBook: () => this.requestDeleteBookCache(book),
+            onDownloadChapter: (chapter: BookChapter) => this.downloadChapter(book, chapter),
+            onStopChapter: (chapter: BookChapter) => this.stopChapterDownload(book, chapter),
+            onDeleteChapter: (chapter: BookChapter) => this.requestDeleteChapterCache(book, chapter),
+            chapterItemOf: (chapter: BookChapter) => this.chapterItemOf(book, chapter)
+          })
+        }, (book: Book) => this.bookKey(book))
+      }
+    }
+    .width('100%')
+    .margin({ bottom: CACHE_LIST_SPACED })
   }
 
   build() {
     Column() {
-      Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
-        }.width(40).height(40).onClick(() => this.onBack())
-        // 上游取 BookCacheManageScreen.kt 顶栏返回
-        .accessibilityText('返回')
-        Blank().layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40).onClick(() => {
-          this.showSearch = !this.showSearch;
-          if (!this.showSearch) { this.searchQuery = ''; }
-        })
-        // 上游取 BookCacheManageScreen.kt 顶栏搜索
-        .accessibilityText('搜索')
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'profileFilterAlt', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40)
-          .onClick(() => { this.cacheGroupMenuVisible = !this.cacheGroupMenuVisible; })
-          // 上游取 BookCacheManageScreen.kt:174 a11y_group_filter
-          .accessibilityText('按分组筛选')
-.bindPopup(this.cacheGroupMenuVisible, {
-  builder: this.CacheGroupMenu,
-  placement: Placement.BottomRight,
-  popupColor: '#00000000',
-  enableArrow: false,
-  autoCancel: true,
-  width: PROFILE_MENU_WIDTH,
-  onStateChange: (event: PopupStateChangeParam) => { this.cacheGroupMenuVisible = event.isVisible; }
-})
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40).onClick(() => this.refreshCacheStats())
-        // 上游取 BookCacheManageScreen.kt:195 refresh
-        .accessibilityText('刷新')
-      }.width('100%').height(40).padding({ left: 11, right: 12 }).margin({ top: this.appTopInset - 8 })
-
-      Text('缓存管理').fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
-        .width('100%').padding({ left: 12, right: 18, top: 12 })
+      // 顶栏统一走 AppTopBar（B-2 副标题、B-8 折叠）。
+      // 不要再在外面包 margin 让出 appTopInset——AppTopBar 自己按 @StorageProp('appTopInset') 算。
+      AppTopBar({
+        title: '缓存管理',
+        subtitle: this.downloadSummary(),
+        collapsed: this.collapsedHeader,
+        collapseFraction: this.headerFraction,
+        hasNavigation: true,
+        navigationIcon: () => {
+          this.topNavSlot();
+        },
+        actions: () => {
+          this.topActions();
+        }
+      })
 
       if (this.showSearch) {
         Row() {
@@ -7286,76 +7760,375 @@ export struct CacheManagementPage {
             .onAppear(() => focusControl.requestFocus('my_cache_manage_search'))
             .onChange((value: string) => this.searchQuery = value)
         }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
-          .margin({ left: 16, right: 16, top: 8, bottom: 4 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
+          .margin({ left: 16, right: 16, top: 8, bottom: 4 })
+          .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
+          .borderRadius(24)
+          .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE, curve: Curve.EaseInOut }))
       }
 
-      if (this.filteredCacheBooks().length === 0) {
+      if (this.isLoading) {
+        // B-9：上游 `if (state.isLoading) { Column(fillMaxSize, Center) { AppCircularProgressIndicator() } }`。
         Column() {
-          CacheEmptySection({
-            title: '书架书籍',
-            message: this.books.length === 0 ? '书架里还没有书' : '没有符合当前筛选条件的书籍'
-          })
-          if (this.selectedCacheGroup === '全部') {
-            CacheEmptySection({
-              title: '未在书架',
-              message: '本地导入的书都在书架里，没有独立的下载队列'
-            })
-          }
-        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, top: 8, bottom: 18 })
-          .layoutWeight(1)
+          LoadingProgress().width(40).height(40).color(this.themeColorAccent)
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
-        Scroll() {
+        Scroll(this.cacheScroller) {
           Column() {
-            ForEach(this.filteredCacheBooks(), (book: Book) => {
-              CacheBookCard({
-                bookTitle: book.title,
-                bookAuthor: book.author,
-                chapterCount: this.chapterCountOf(book),
-                imported: this.importedOf(book),
-                sizeLabel: this.sizeLabelOf(book),
-                expanded: this.isExpanded(book),
-                online: BookRepository.isOnlineBook(book),
-                downloadState: this.bookDownloadStateOf(book),
-                downloadStateLabel: this.downloadStateLabel(this.bookDownloadStateOf(book)),
-                chapters: this.chapterRowsOf(book),
-                chapterStates: this.chapterStateMap(book),
-                selectionMode: this.selectionMode,
-                selected: this.selectedBookKeys.has(this.bookKey(book)),
-                onToggleExpand: () => this.toggleExpand(book),
-                onDeleteCache: () => this.confirmDeleteCache(book),
-                onToggleDownload: () => this.toggleBookDownload(book),
-                onPauseDownload: () => this.pauseBookDownload(book),
-                onDownloadChapter: (chapter: BookChapter) => this.requestChapterDownload(book, chapter),
-                onDeleteChapter: (chapter: BookChapter) => this.confirmDeleteChapterCache(book, chapter),
-                onLongPressSelect: () => {
-                  this.selectionMode = true;
-                  this.toggleBookSelection(book);
-                }
-              })
-            }, (book: Book) => this.bookKey(book) + '_' + book.id)
-          }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 18 })
-        }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off)
-      }
-      // 批2（:446）：选择模式底栏，只有一个批量动作——删除选中书籍的缓存。
-      if (this.selectionMode) {
-        Row() {
-          Text(`已选 ${this.selectedBookKeys.size} 项`)
-            .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-          Text('删除选中')
-            .fontSize(LABEL_LARGE).fontColor('#E5484D')
-            .padding({ left: 12, right: 4, top: 8, bottom: 8 })
-            .onClick(() => this.confirmDeleteSelectedCaches())
-          Text('完成')
-            .fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
-            .padding({ left: 12, right: 4, top: 8, bottom: 8 })
-            .onClick(() => this.exitSelectionMode())
+            this.bookSection('书架书籍', '没有书架内书籍缓存或下载任务', this.shelfBooks())
+            // D-1：只在「全部分组」下显示「未在书架」分区（上游 `if (selectedGroupId == BookGroup.IdAll)`）。
+            if (this.selectedGroupId === CACHE_GROUP_ID_ALL) {
+              this.bookSection('未在书架', '没有未在书架的书籍下载状态', this.notShelfBooks())
+            }
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 4, bottom: 24 })
         }
-        .width('100%').padding({ left: 16, right: 8, top: 10, bottom: 10 })
-        .backgroundColor(this.themeColorSurfaceElevated)
+        .edgeEffect(EdgeEffect.None)
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .onDidScroll(() => this.updateHeader())
       }
-    }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
+
+      // G-1..G-7：FAB（上游 `if (hasRunningDownload || hasDownloadTarget)`）。
+      if (this.hasRunningDownload() || this.hasDownloadTarget()) {
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          AppFab({
+            icon: this.hasRunningDownload() ? 'stop' : 'download',
+            fabAccessibilityText: this.hasRunningDownload() ? '停止下载' : '开始下载',
+            onFabClick: () => {
+              if (this.hasRunningDownload()) {
+                this.stopAllDownloads();
+              } else {
+                this.startAllDownloads();
+              }
+            }
+          })
+        }
+        .width('100%')
+        .padding({ right: 16, bottom: 16 })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }
 }
+
+/**
+ * 缓存页的书籍卡，对齐上游 `BookCacheManageScreen.kt:392-529 BookCacheBookCard`。
+ *
+ * 与上游的对应关系：
+ * - `NormalCard(containerColor = surfaceContainer)` → 本地 `themeColorSurfaceContainer`（E-1）；
+ * - 箭头 `animateFloatAsState` → `@Watch` + `animateTo` 改 `arrowAngle`（E-3）；
+ * - `TextCard("${cachedCount}/${totalCount}")` → 本地自绘徽标（E-6）；
+ * - `AppLinearProgressIndicator(progress)` → 连续进度条（E-7）；
+ * - `cache_download_status_summary` 四段汇总 → `statusSummary()`（E-8）；
+ * - 两个 `SmallTonalButton` → `SmallTonalIconButton`（E-9/E-10）。
+ */
+@Component
+struct CacheBookCard {
+  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
+  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  @StorageProp('themeColorSurfaceContainer') themeColorSurfaceContainer: string = '#F1F2F6';
+  @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F7F8FA';
+  @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C5C7D0';
+  @StorageProp('themeColorError') themeColorError: string = '#B3261E';
+  @Prop bookName: string = '';
+  @Prop bookAuthor: string = '';
+  @Prop stat: BookCacheStat | undefined = undefined;
+  @Prop @Watch('onExpandedChanged') expanded: boolean = false;
+  @Prop online: boolean = false;
+  @Prop chapters: BookChapter[] = [];
+  onToggleExpand: () => void = () => {};
+  onStartBookDownload: () => void = () => {};
+  onStopBookDownload: () => void = () => {};
+  onDeleteBook: () => void = () => {};
+  onDownloadChapter: (chapter: BookChapter) => void = (_chapter: BookChapter) => {};
+  onStopChapter: (chapter: BookChapter) => void = (_chapter: BookChapter) => {};
+  onDeleteChapter: (chapter: BookChapter) => void = (_chapter: BookChapter) => {};
+  /** 章节项由页面组装（判据集中在页面，避免卡片里再算一遍队列状态）。 */
+  chapterItemOf: (chapter: BookChapter) => BookCacheChapterItem = (_chapter: BookChapter) => {
+    return {
+      chapterUrl: '', title: '', index: 0, isCached: false, isWaiting: false,
+      isDownloading: false, isPaused: false, isError: false, downloadProgress: undefined, progressLabel: ''
+    };
+  };
+  @State arrowAngle: number = 0;
+
+  aboutToAppear(): void {
+    this.arrowAngle = this.expanded ? 90 : 0;
+  }
+
+  onExpandedChanged(): void {
+    this.getUIContext().animateTo({ duration: CACHE_ARROW_DURATION, curve: Curve.EaseInOut }, () => {
+      this.arrowAngle = this.expanded ? 90 : 0;
+    });
+  }
+
+  private cachedCount(): number {
+    return this.stat !== undefined ? this.stat.cachedCount : 0;
+  }
+
+  private totalCount(): number {
+    return this.stat !== undefined ? this.stat.totalCount : 0;
+  }
+
+  /** E-7：进度 = cachedCount / totalCount（上游 `progress`）。 */
+  private progressPercent(): number {
+    const total = this.totalCount();
+    if (total <= 0) {
+      return 0;
+    }
+    return Math.max(0, Math.min(100, Math.round((this.cachedCount() * 100) / total)));
+  }
+
+  /** E-8：上游 `cache_download_status_summary` 四段。 */
+  private statusSummary(): string {
+    if (this.stat === undefined) {
+      return '';
+    }
+    return `下载中 ${this.stat.downloadingCount} · 等待 ${this.stat.waitingCount} · 暂停 ${this.stat.pausedCount} · 失败 ${this.stat.errorCount}`;
+  }
+
+  /** E-9：有任务或还没缓存完才显示开始/停止按钮（上游同款条件）。 */
+  private showDownloadButton(): boolean {
+    if (this.stat === undefined) {
+      return false;
+    }
+    return cacheHasDownloadTask(this.stat) || this.cachedCount() < this.totalCount();
+  }
+
+  private isDownloadingNow(): boolean {
+    return this.stat !== undefined && cacheHasActiveDownload(this.stat);
+  }
+
+  /** E-12：无障碍合成语义（上游 `semantics { contentDescription; stateDescription; role }`）。 */
+  private bookDescription(): string {
+    const percent = this.progressPercent();
+    // E-5：上游 `BookCacheManageScreen.kt:422-428` 是
+    // `stringResource(R.string.a11y_cache_book_item, item.name, item.author, progressDescription, statusSummary)`，
+    // 作者原样拼进去；作者为空时上游就是空串，本地不再补「作者未知」。
+    return `${this.bookName}，${this.bookAuthor}，已缓存 ${this.cachedCount()}/${this.totalCount()} 章，进度 ${percent}%，${this.statusSummary()}`;
+  }
+
+  @Builder
+  countBadge() {
+    Text(`${this.cachedCount()}/${this.totalCount()}`)
+      .fontSize(LABEL_SMALL_EMPHASIZED)
+      .fontColor(this.themeColorTextPrimary)
+      .padding({ left: CACHE_COUNT_BADGE_PADDING_H, right: CACHE_COUNT_BADGE_PADDING_H, top: CACHE_COUNT_BADGE_PADDING_V, bottom: CACHE_COUNT_BADGE_PADDING_V })
+      .backgroundColor(this.themeColorSurfaceContainerLow)
+      .borderRadius(CACHE_COUNT_BADGE_RADIUS)
+  }
+
+  @Builder
+  chapterRow(chapter: BookChapter) {
+    CacheChapterRow({
+      item: this.chapterItemOf(chapter),
+      onDownload: () => this.onDownloadChapter(chapter),
+      onStop: () => this.onStopChapter(chapter),
+      onDelete: () => this.onDeleteChapter(chapter)
+    })
+  }
+
+  build() {
+    Column({ space: CACHE_CARD_SPACED }) {
+      Row({ space: CACHE_CHAPTER_SPACED }) {
+        AppGlyph({ name: 'keyboardArrowRight', glyphSize: CACHE_ARROW_SIZE, tint: this.themeColorAccent })
+          .rotate({ angle: this.arrowAngle })
+        Column() {
+          Text(this.bookName)
+            .fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          // E-5：上游 `:470` 直接 `item.author`，作者为空就渲染空串，不补「作者未知」。
+          Text(this.bookAuthor)
+            .fontSize(LABEL_SMALL_EMPHASIZED).fontColor(this.themeColorTextSecondary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        this.countBadge()
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      // E-12：上游 `semantics { contentDescription; stateDescription; role = Button }`，
+      // ArkTS 用 `accessibilityGroup(true)` 合并子节点、`accessibilityText` 给描述、
+      // `accessibilityStateDescription` 给展开态（上游 `a11y_expanded`/`a11y_collapsed`）、
+      // `accessibilityLevel('yes')` 可聚焦。
+      .accessibilityGroup(true)
+      .accessibilityText(this.bookDescription())
+      .accessibilityStateDescription(this.expanded ? '已展开' : '已折叠')
+      .accessibilityLevel('yes')
+      .onClick(() => this.onToggleExpand())
+
+      // E-7：连续进度条（上游 `AppLinearProgressIndicator(progress = item.progress)`）。
+      Progress({ value: this.progressPercent(), total: 100, type: ProgressType.Linear })
+        .width('100%')
+        .height(4)
+        .color(this.themeColorAccent)
+        .backgroundColor(this.themeColorOutlineVariant)
+
+      Row({ space: CACHE_CHAPTER_SPACED }) {
+        Text(this.statusSummary())
+          .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorTextSecondary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        if (this.showDownloadButton()) {
+          SmallTonalIconButton({
+            icon: this.isDownloadingNow() ? 'stop' : 'playArrow',
+            label: this.isDownloadingNow() ? `暂停《${this.bookName}》的下载` : `开始下载《${this.bookName}》`,
+            onSelect: () => {
+              if (this.isDownloadingNow()) {
+                this.onStopBookDownload();
+              } else {
+                this.onStartBookDownload();
+              }
+            }
+          })
+        }
+        SmallTonalIconButton({
+          icon: 'delete',
+          label: `删除《${this.bookName}》的缓存`,
+          onSelect: () => this.onDeleteBook()
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.expanded) {
+        if (this.online !== true) {
+          Text(this.stat !== undefined && this.stat.imported
+            ? '正文已在应用内导入，缓存即整本文件。'
+            : '应用内正文副本已删除，可用「恢复本地书」找回。')
+            .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%')
+        } else {
+          ForEach(this.chapters, (chapter: BookChapter) => {
+            this.chapterRow(chapter)
+          }, (chapter: BookChapter) => chapter.url)
+        }
+      }
+    }
+    .width('100%')
+    .padding(CACHE_CARD_PADDING)
+    .backgroundColor(this.themeColorSurfaceContainer)
+    .borderRadius(12)
+  }
+}
+
+/**
+ * 缓存页的章节行，对齐上游 `BookCacheManageScreen.kt:531-625 BookCacheChapterRow`。
+ *
+ * 与上游的对应关系：
+ * - 内边距 `padding(horizontal = 12.dp, vertical = 4.dp)` + `spacedBy(8.dp)`（F-1）；
+ * - 标题 `titleSmallEmphasized`（F-2）；
+ * - 状态 8 档（F-3）与三态色 `isError→error / isCached→primary / else→onSurfaceVariant`（F-4）；
+ * - 下载中显示进度条（F-5）、`progressLabel` 优先（F-6）；
+ * - 停止/下载按钮二选一（F-7/F-8）、删除按钮恒显示（F-9）。
+ */
+@Component
+struct CacheChapterRow {
+  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
+  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  @StorageProp('themeColorError') themeColorError: string = '#B3261E';
+  @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C5C7D0';
+  @Prop item: BookCacheChapterItem = {
+    chapterUrl: '', title: '', index: 0, isCached: false, isWaiting: false,
+    isDownloading: false, isPaused: false, isError: false, downloadProgress: undefined, progressLabel: ''
+  };
+  onDownload: () => void = () => {};
+  onStop: () => void = () => {};
+  onDelete: () => void = () => {};
+
+  /** F-3：状态文案（`resolveChapterCacheStatusKey` 与上游同源）。 */
+  private statusText(): string {
+    return chapterStatusText(chapterKeyOf(this.item), this.item.progressLabel);
+  }
+
+  /** F-4：三态色（错误 > 已缓存 > 其余）。 */
+  private statusColor(): ResourceColor {
+    if (this.item.isError) {
+      return this.themeColorError;
+    }
+    if (this.item.isCached) {
+      return this.themeColorAccent;
+    }
+    return this.themeColorTextTertiary;
+  }
+
+  /** F-5：只有下载中才画进度条。 */
+  private progressPercent(): number {
+    const progress = this.item.downloadProgress;
+    if (progress === undefined) {
+      return 0;
+    }
+    return Math.max(0, Math.min(100, Math.round(progress * 100)));
+  }
+
+  /** F-6：有实时标签就用标签，否则用百分比文案。 */
+  private progressDescription(): string {
+    const label = this.item.progressLabel;
+    if (label.length > 0) {
+      return label;
+    }
+    return `章节下载进度 ${this.progressPercent()}%`;
+  }
+
+  build() {
+    Row({ space: CACHE_CHAPTER_SPACED }) {
+      Column() {
+        Text(this.item.title)
+          .fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        Text(this.statusText())
+          .fontSize(LABEL_SMALL).fontColor(this.statusColor())
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        if (this.item.isDownloading) {
+          Progress({ value: this.progressPercent(), total: 100, type: ProgressType.Linear })
+            .width('100%')
+            .height(3)
+            .margin({ top: 4 })
+            .color(this.themeColorAccent)
+            .backgroundColor(this.themeColorOutlineVariant)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      // F-10：上游用 `semantics(mergeDescendants = true)` 把标题与状态合成一个无障碍节点。
+      // ArkTS 没有 mergeDescendants，`accessibilityGroup(true)` 就是「子节点合并成一组」的等价能力。
+      .accessibilityGroup(true)
+      .accessibilityText(`${this.item.title}，${this.statusText()}`)
+      .accessibilityLevel('yes')
+
+      // F-7/F-8：等待中或下载中 → 停止；已暂停或未缓存 → 下载（暂停时文案是「继续」）。
+      if (this.item.isWaiting || this.item.isDownloading) {
+        SmallTonalIconButton({
+          icon: 'stop',
+          label: `暂停章节下载：${this.item.title}`,
+          onSelect: () => this.onStop()
+        })
+      } else if (this.item.isPaused || !this.item.isCached) {
+        SmallTonalIconButton({
+          icon: 'download',
+          label: this.item.isPaused ? `继续章节下载：${this.item.title}` : `下载章节：${this.item.title}`,
+          onSelect: () => this.onDownload()
+        })
+      }
+      // F-9：删除按钮恒显示。
+      SmallTonalIconButton({
+        icon: 'delete',
+        label: `删除章节缓存：${this.item.title}`,
+        onSelect: () => this.onDelete()
+      })
+    }
+    .width('100%')
+    .padding({ left: CACHE_CHAPTER_PADDING_H, right: CACHE_CHAPTER_PADDING_H, top: CACHE_CHAPTER_PADDING_V, bottom: CACHE_CHAPTER_PADDING_V })
+    .alignItems(VerticalAlign.Center)
+  }
+}
+
+
 
 @Component
 struct ReadRecordOptionRow {
@@ -7378,179 +8151,6 @@ struct ReadRecordOptionRow {
       .onClick(() => this.onSelect())
   }
 }
-
-@Component
-struct CacheEmptySection {
-  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
-  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
-  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
-  @Prop title: string = '';
-  @Prop message: string = '';
-  build() {
-    Column() {
-      Text(this.title).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorAccent)
-        .alignSelf(ItemAlign.Start).margin({ left: 10, bottom: 7 })
-      Text(this.message).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).width('100%').textAlign(TextAlign.Start)
-        .padding({ left: 12, right: 12, top: 12, bottom: 12 }).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8)
-    }.width('100%').margin({ bottom: 14 })
-  }
-}
-
-/** 缓存页的书籍卡：本地书是整本导入（n/total 与进度恒 100%），在线书按章下载。 */
-@Component
-struct CacheBookCard {
-  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
-  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
-  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
-  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
-  @Prop bookTitle: string = '';
-  @Prop bookAuthor: string = '';
-  @Prop chapterCount: number = 0;
-  @Prop imported: boolean = false;
-  @Prop sizeLabel: string = '';
-  @Prop expanded: boolean = false;
-  /** 批2（:439）：在线书才有下载这套；本地书正文就是磁盘那一本文件。 */
-  @Prop online: boolean = false;
-  @Prop downloadState: DownloadState = 'idle';
-  @Prop downloadStateLabel: string = '未下载';
-  /** 批2（:441）：章节行数据源，只有展开且已加载过才有内容。 */
-  @Prop chapters: BookChapter[] = [];
-  @Prop chapterStates: Map<number, DownloadState> = new Map<number, DownloadState>();
-  /** 批2（:446）：选择模式下整卡可勾选。 */
-  @Prop selectionMode: boolean = false;
-  @Prop selected: boolean = false;
-  onToggleExpand: () => void = () => {};
-  onDeleteCache: () => void = () => {};
-  onToggleDownload: () => void = () => {};
-  onPauseDownload: () => void = () => {};
-  onDownloadChapter: (chapter: BookChapter) => void = (_chapter: BookChapter) => {};
-  onDeleteChapter: (chapter: BookChapter) => void = (_chapter: BookChapter) => {};
-  onLongPressSelect: () => void = () => {};
-
-  private chapterStateLabel(index: number): string {
-    const state = this.chapterStates.get(index) ?? 'idle';
-    if (state === 'queued') { return '排队中'; }
-    if (state === 'running') { return '下载中'; }
-    if (state === 'paused') { return '已暂停'; }
-    if (state === 'done') { return '已下载'; }
-    if (state === 'failed') { return '失败'; }
-    return '未下载';
-  }
-
-  private chapterStateOf(index: number): DownloadState {
-    return this.chapterStates.get(index) ?? 'idle';
-  }
-
-  private isBusy(): boolean {
-    return this.downloadState === 'queued' || this.downloadState === 'running' || this.downloadState === 'paused';
-  }
-
-  build() {
-    Column() {
-      Row() {
-        if (this.selectionMode) {
-          Stack() {
-            Row()
-              .width(18).height(18).borderRadius(4).borderWidth(1)
-              .borderColor(this.selected ? this.themeColorAccent : this.themeColorTextTertiary)
-              .backgroundColor(this.selected ? this.themeColorAccent : Color.Transparent)
-            if (this.selected) {
-              AppGlyph({ name: 'profileCheck', glyphSize: 12, tint: '#FFFFFF' })
-            }
-          }.width(18).height(18).margin({ right: 10 })
-        }
-        AppGlyph({ name: 'profileExpandMore', glyphSize: 18, tint: this.themeColorAccent })
-          .rotate({ angle: this.expanded ? 90 : 0 }).margin({ right: 8 })
-        Column() {
-          Text(this.bookTitle).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.bookAuthor.length > 0 ? this.bookAuthor : '作者未知').fontSize(LABEL_SMALL)
-            .fontColor(this.themeColorTextTertiary).maxLines(1).margin({ top: 2 })
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        // 批2（:442）：在线书卡片右端显示六档档位之一，本地书仍显示 n/total。
-        if (this.online) {
-          Text(this.downloadStateLabel).fontSize(BODY_SMALL)
-            .fontColor(this.downloadState === 'failed' ? '#E5484D' : this.themeColorAccent)
-        } else {
-          Text(`${this.imported ? this.chapterCount : 0}/${this.chapterCount}`)
-            .fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
-        }
-      }.width('100%')
-        .onClick(() => {
-          if (this.selectionMode) {
-            this.onLongPressSelect();
-          } else {
-            this.onToggleExpand();
-          }
-        })
-        .gesture(LongPressGesture().onAction(() => this.onLongPressSelect()))
-      Progress({
-        value: this.chapterCount === 0 ? 0 : (this.imported ? 100 : 0),
-        total: 100,
-        type: ProgressType.Linear
-      }).height(3).color(this.themeColorAccent).backgroundColor('#E4E0D7').margin({ top: 9 })
-      Row() {
-        Text(`章节 ${this.chapterCount} | ${this.imported ? '已导入' : '未导入'} | 占用 ${this.sizeLabel}`)
-          .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-        if (this.online) {
-          // 批2（:439）：下载 / 下载中… 点一下即停止。
-          Text(this.isBusy() ? '停止' : '下载')
-            .fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
-            .padding({ left: 8, top: 4, bottom: 4 })
-            .onClick(() => this.onToggleDownload())
-          // 批2（:443）：暂停只对正在下或排队中有意义。
-          if (this.downloadState === 'queued' || this.downloadState === 'running') {
-            Text('暂停').fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
-              .padding({ left: 8, top: 4, bottom: 4 })
-              .onClick(() => this.onPauseDownload())
-          }
-        } else {
-          Text('删除缓存').fontSize(BODY_SMALL).fontColor('#FF6B6B')
-            .padding({ left: 8, top: 4, bottom: 4 }).onClick(() => this.onDeleteCache())
-        }
-      }.width('100%').margin({ top: 8 })
-      // 批2（:441）：展开后逐章列出行与状态，动作按档位切换（下载 / 删除缓存）。
-      if (this.expanded) {
-        if (this.online) {
-          if (this.chapters.length === 0) {
-            Text('章节列表加载中…').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
-              .width('100%').margin({ top: 6 })
-          } else {
-            Column() {
-              ForEach(this.chapters, (chapter: BookChapter) => {
-                Row() {
-                  Text(chapter.title).fontSize(LABEL_SMALL).fontColor(this.themeColorTextPrimary)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                  Text(this.chapterStateLabel(chapter.index))
-                    .fontSize(LABEL_SMALL)
-                    .fontColor(this.chapterStateOf(chapter.index) === 'failed' ? '#E5484D' : this.themeColorTextTertiary)
-                    .margin({ left: 8 })
-                  if (this.chapterStateOf(chapter.index) === 'done') {
-                    Text('删除').fontSize(LABEL_SMALL).fontColor('#FF6B6B')
-                      .padding({ left: 10, top: 4, bottom: 4 })
-                      .onClick(() => this.onDeleteChapter(chapter))
-                  } else if (this.chapterStateOf(chapter.index) === 'idle' ||
-                    this.chapterStateOf(chapter.index) === 'failed') {
-                    Text('下载').fontSize(LABEL_SMALL).fontColor(this.themeColorAccent)
-                      .padding({ left: 10, top: 4, bottom: 4 })
-                      .onClick(() => this.onDownloadChapter(chapter))
-                  }
-                }.width('100%').padding({ top: 5, bottom: 5 })
-              }, (chapter: BookChapter) => `${chapter.index}_${chapter.title}`)
-            }.width('100%').margin({ top: 6 })
-          }
-        } else {
-          Text(this.imported ? '正文已在应用内导入，缓存即整本文件。' : '应用内正文副本已删除，可用「恢复本地书」找回。')
-            .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').margin({ top: 6 })
-        }
-      }
-    }.width('100%').padding(12).backgroundColor(this.themeColorSurfaceSecondary)
-      .borderRadius(8).margin({ bottom: 12 })
-      .borderWidth(this.selectionMode && this.selected ? 1 : 0)
-      .borderColor(this.themeColorAccent)
-  }
-}
-
 
 @Component
 export struct AboutAppPage {

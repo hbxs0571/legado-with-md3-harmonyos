@@ -60,6 +60,64 @@ export class OnlineBookService implements OnlineBookProvider {
   }
 
   /**
+   * 只拼缓存目录路径，不建目录（统计用，第十一表 I-10）。
+   *
+   * `bookDir()` 会顺手 mkdir，而缓存管理页要「数一数这本书目录下有几个 .nb」，
+   * 不能因为看一眼统计就在磁盘上凭空造出一个空目录。所以这里单独给一条只读路径。
+   */
+  static cacheDirOf(context: Context, book: Book): string {
+    const folder = OnlineBookService.folderNameOf(book);
+    return `${context.filesDir}/${CACHE_DIR}/${folder}`;
+  }
+
+  /**
+   * 已缓存的章节文件数（对齐上游 `BookCacheManageViewModel.kt:455`
+   * `val cachedFileCount = cacheFiles.count { it.endsWith(".nb") }`）。
+   *
+   * 上游按目录里的 .nb 文件数算「已缓存章数」，而不是按数据库字段推断——
+   * 这样即使数据库与磁盘不一致，显示的也是磁盘实况。本地同口径。
+   */
+  static countCachedChapterFiles(context: Context, book: Book): number {
+    const dir = OnlineBookService.cacheDirOf(context, book);
+    try {
+      if (!fileIo.accessSync(dir)) {
+        return 0;
+      }
+      const names: string[] = fileIo.listFileSync(dir);
+      let count = 0;
+      for (const name of names) {
+        if (name.endsWith('.nb')) {
+          count++;
+        }
+      }
+      return count;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /** 缓存目录占用字节（书籍卡「占用」与排序都用得上）。 */
+  static cacheDirSizeOf(context: Context, book: Book): number {
+    const dir = OnlineBookService.cacheDirOf(context, book);
+    try {
+      if (!fileIo.accessSync(dir)) {
+        return 0;
+      }
+      const names: string[] = fileIo.listFileSync(dir);
+      let total = 0;
+      for (const name of names) {
+        try {
+          total += fileIo.statSync(`${dir}/${name}`).size;
+        } catch (_) {
+        }
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /**
    * 第九表 J-10：书籍改名后把章节缓存目录搬到新名字下。
    *
    * 对齐上游 `help/book/BookHelp.kt:135-157 updateCacheFolder(oldBook, newBook)`：
