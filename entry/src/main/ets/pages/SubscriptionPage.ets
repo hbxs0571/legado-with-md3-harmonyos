@@ -4,6 +4,9 @@ import { AppGlyph } from '../components/AppGlyph';
 import { AppTopBar, TopBarButton } from '../components/TopBar';
 import { cardRadiusOf } from '../data/ThemeCardStyle';
 import { BODY_SMALL, LABEL_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { RssSource } from '../model/RssSource';
+import { RssSourceRepository } from '../data/RssSourceRepository';
+import { RssSourceRulesParser } from '../bookSource/RssSourceRules';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const SUBSCRIPTION_MENU_WIDTH: number = 260;
@@ -26,7 +29,13 @@ export struct SubscriptionPage {
   onOpenRules: () => void = () => {};
   onOpenFavorites: () => void = () => {};
   onOpenSourceManage: () => void = () => {};
-  private readonly items: string[] = [];
+  /** 打开某个订阅源的文章列表，对齐上游 `RssScreen.kt:255` 的 `onClick = OpenSource(source)`。 */
+  onOpenArticles: (sourceUrl: string) => void = (_sourceUrl: string) => {};
+  /**
+   * 订阅源列表。上游 `RssScreen.kt:257` 直接用 `state.items: List<RssSource>`，
+   * 本地原先留的是恒空的 `string[]` 占位，点格子只弹「订阅源数据尚未接入」。
+   */
+  @State rssSources: RssSource[] = [];
   private subscriptionScroller: Scroller = new Scroller();
   @State touchStartY: number = 0;
   @State collapsedHeader: boolean = false;
@@ -34,6 +43,15 @@ export struct SubscriptionPage {
   @State showSearch: boolean = false;
   @State searchQuery: string = '';
   @State gridColumnCount: number = 5;
+
+  aboutToAppear(): void {
+    this.loadRssSources();
+  }
+
+  onPageShow(): void {
+    // 从订阅源管理页回来时可能新增/删除了源，重新读一次。
+    this.loadRssSources();
+  }
 
   private moreMenuItems(): UiMenuItem[] {
     return [
@@ -58,10 +76,30 @@ export struct SubscriptionPage {
     })
   }
 
-  private getVisibleItems(): string[] {
+  /** 订阅源的显示名：优先 sourceJson 里的 sourceName，缺失时退回源地址。 */
+  private displayNameOf(source: RssSource): string {
+    const rules = RssSourceRulesParser.parse(source.sourceJson);
+    const name = rules.sourceName.trim();
+    return name.length > 0 ? name : source.sourceUrl;
+  }
+
+  private getVisibleItems(): RssSource[] {
     const query = this.searchQuery.trim().toLocaleLowerCase();
-    if (query.length === 0) { return this.items; }
-    return this.items.filter((item: string) => item.toLocaleLowerCase().includes(query));
+    if (query.length === 0) { return this.rssSources; }
+    return this.rssSources.filter((item: RssSource) => {
+      const name = this.displayNameOf(item).toLocaleLowerCase();
+      return name.includes(query) || item.sourceUrl.toLocaleLowerCase().includes(query);
+    });
+  }
+
+  /** 加载订阅源，对齐上游 `RssViewModel` 初始化时读全表。 */
+  private async loadRssSources(): Promise<void> {
+    try {
+      await RssSourceRepository.load(this.getUIContext().getHostContext() as Context);
+      this.rssSources = RssSourceRepository.getAll();
+    } catch (error) {
+      this.onUnavailableAction(error instanceof Error ? error.message : String(error));
+    }
   }
 
   private getGridColumnsTemplate(): string {
@@ -146,18 +184,18 @@ export struct SubscriptionPage {
 
           if (this.getVisibleItems().length > 0) {
             Grid() {
-              ForEach(this.getVisibleItems(), (item: string, index: number) => {
+              ForEach(this.getVisibleItems(), (item: RssSource, index: number) => {
                 GridItem() {
                   Column() {
                     Stack({ alignContent: Alignment.Center }) {
                       AppGlyph({ name: 'subscription', tint: this.themeColorAccent, glyphSize: 28 })
                     }.width(48).height(48).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(14).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
-                    Text(item).fontSize(BODY_SMALL).fontColor('#C5C7D0').textAlign(TextAlign.Center)
+                    Text(this.displayNameOf(item)).fontSize(BODY_SMALL).fontColor('#C5C7D0').textAlign(TextAlign.Center)
                       .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).height(36).margin({ top: 8 })
                   }.width('100%').padding({ top: 8, bottom: 8 })
-                    .onClick(() => this.onUnavailableAction('订阅源数据尚未接入'))
+                    .onClick(() => this.onOpenArticles(item.sourceUrl))
                 }
-              }, (item: string, index: number) => `subscription-cell-${index}-${item}`)
+              }, (item: RssSource, index: number) => `subscription-cell-${index}-${item.sourceUrl}`)
             }.edgeEffect(EdgeEffect.None).columnsTemplate(this.getGridColumnsTemplate()).columnsGap(12).rowsGap(12)
               .width('100%').height(Math.ceil(this.getVisibleItems().length / this.gridColumnCount) * 112)
               .scrollBar(BarState.Off)
@@ -190,7 +228,7 @@ export struct SubscriptionPage {
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down && event.touches.length > 0) {
           this.touchStartY = event.touches[0].screenY;
-        } else if (event.type === TouchType.Up && event.changedTouches.length > 0 && this.items.length === 0) {
+        } else if (event.type === TouchType.Up && event.changedTouches.length > 0 && this.rssSources.length === 0) {
           const touchEndY = event.changedTouches[0].screenY;
           if (touchEndY < this.touchStartY - 40 && !this.collapsedHeader) { this.setCollapsedHeader(true); }
           if (touchEndY > this.touchStartY + 40 && this.collapsedHeader) { this.setCollapsedHeader(false); }

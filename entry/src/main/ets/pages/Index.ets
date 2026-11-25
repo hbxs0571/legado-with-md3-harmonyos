@@ -40,6 +40,8 @@ import { KnowledgeListPage } from './knowledge/KnowledgeListPage';
 import { KnowledgeDetailPage } from './knowledge/KnowledgeDetailPage';
 import { EventListPage } from './knowledge/EventListPage';
 import { EventDetailPage } from './knowledge/EventDetailPage';
+import { RssArticleListPage } from './rss/RssArticleListPage';
+import { RssReadPage } from './rss/RssReadPage';
 import { ChangeSourceSheet } from './ChangeSourceSheet';
 import {
   BatchChangeSourceSheet, BatchChangeSourcePreviewItem, BatchChangeSourceResult, BATCH_PREVIEW_MATCHED
@@ -318,6 +320,15 @@ struct Index {
   @State knowledgeCharacterId: string = '';
   @State knowledgeEntryId: string = '';
   @State knowledgeEventId: string = '';
+  /** RSS 两页共用的入参（上游 MainRouteRssSort / MainRouteRssRead）。 */
+  @State rssSourceUrl: string = '';
+  @State rssSortUrl: string = '';
+  @State rssSearchKey: string = '';
+  @State rssReadTitle: string = '';
+  @State rssReadLink: string = '';
+  @State rssReadOpenUrl: string = '';
+  /** RSS 阅读页是否起始页（源的 startHtml）。 */
+  @State rssReadStartPage: boolean = false;
   /** :224 阅读器全文搜索初值（与书架搜索 searchPageQuery 分开，避免串页）。 */
   @State readerSearchQuery: string = '';
   @State searchPageGroup: string = '全部书籍';
@@ -12135,6 +12146,33 @@ private canWriteInto(dir: string): boolean {
       route === AppRoute.BOOK_KNOWLEDGE_DETAIL || route === AppRoute.BOOK_EVENT_LIST ||
       route === AppRoute.BOOK_EVENT_DETAIL;
   }
+
+  /**
+   * 打开 RSS 文章列表，对齐上游 `MainRouteRssSort`（`MainNavGraph.kt:1242`）。
+   * `searchKey` 非空时列表页只出「搜索」一个分类（上游 `RssSortViewModel.loadSorts`）。
+   */
+  private openRssArticles(sourceUrl: string, sortUrl: string = '', searchKey: string = ''): void {
+    this.rssSourceUrl = sourceUrl;
+    this.rssSortUrl = sortUrl;
+    this.rssSearchKey = searchKey;
+    this.route = AppRoute.RSS_ARTICLES;
+  }
+
+  /**
+   * 打开 RSS 阅读页，对齐上游 `MainRouteRssRead`（`RssReadRouteScreen.kt`）。
+   * 四个入参的语义与上游 `ReadRssArgs` 一致：
+   * `link` 是有具体文章，`openUrl` 是直开地址，两者都空且 `startPage` 为假时按源地址兜底。
+   */
+  private openRssRead(title: string, origin: string, link: string = '', openUrl: string = '',
+    startPage: boolean = false): void {
+    this.rssSourceUrl = origin;
+    this.rssReadTitle = title;
+    this.rssReadLink = link;
+    this.rssReadOpenUrl = openUrl;
+    this.rssReadStartPage = startPage;
+    this.route = AppRoute.RSS_READ;
+  }
+
   private openSettingsCategory(destination: ProfileRoute): void {
     this.profileSettingsReturn = this.profileSubpage;
     this.profileSubpage = destination;
@@ -12216,6 +12254,15 @@ private canWriteInto(dir: string): boolean {
     if (this.route === AppRoute.BOOK_CHARACTER_LIST || this.route === AppRoute.BOOK_CHARACTER_NETWORK ||
       this.route === AppRoute.BOOK_KNOWLEDGE_LIST || this.route === AppRoute.BOOK_EVENT_LIST) {
       this.route = this.knowledgeReturnRoute;
+      return true;
+    }
+    // RSS 两页：阅读页回文章列表，列表页回订阅页。漏了会 return false 导致退出应用。
+    if (this.route === AppRoute.RSS_READ) {
+      this.route = AppRoute.RSS_ARTICLES;
+      return true;
+    }
+    if (this.route === AppRoute.RSS_ARTICLES) {
+      this.route = AppRoute.SUBSCRIPTIONS;
       return true;
     }
     if (this.route === AppRoute.LOCAL_BOOK_IMPORT) {
@@ -12399,7 +12446,8 @@ private canWriteInto(dir: string): boolean {
           onUnavailableAction: (message: string) => this.showUnavailableAction(message),
           onOpenRules: () => this.route = AppRoute.SUBSCRIPTION_RULES,
           onOpenFavorites: () => this.route = AppRoute.SUBSCRIPTION_FAVORITES,
-          onOpenSourceManage: () => this.route = AppRoute.SUBSCRIPTION_SOURCE_MANAGE
+          onOpenSourceManage: () => this.route = AppRoute.SUBSCRIPTION_SOURCE_MANAGE,
+          onOpenArticles: (sourceUrl: string) => this.openRssArticles(sourceUrl)
         })
         ProfilePage({
           onOpenDetail: (destination: ProfileRoute) => this.openProfileDetail(destination),
@@ -12557,6 +12605,32 @@ private canWriteInto(dir: string): boolean {
           bookUrl: this.knowledgeBookUrl,
           eventId: this.knowledgeEventId,
           onBack: () => { this.route = AppRoute.BOOK_EVENT_LIST; }
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.RSS_ARTICLES) {
+        RssArticleListPage({
+          sourceUrl: this.rssSourceUrl,
+          initialSortUrl: this.rssSortUrl,
+          searchKey: this.rssSearchKey,
+          onBack: () => { this.route = AppRoute.SUBSCRIPTIONS; },
+          onOpenRead: (title: string, origin: string, link: string, openUrl: string) =>
+            this.openRssRead(title, origin, link, openUrl)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.RSS_READ) {
+        RssReadPage({
+          title: this.rssReadTitle,
+          origin: this.rssSourceUrl,
+          link: this.rssReadLink,
+          openUrl: this.rssReadOpenUrl,
+          startPage: this.rssReadStartPage,
+          onBack: () => { this.route = AppRoute.RSS_ARTICLES; },
+          onOpenExploreShow: (title: string, sourceUrl: string, exploreUrl: string) =>
+            this.openRelatedBooksExplore(title, sourceUrl, exploreUrl),
+          onOpenSort: (sortName: string, sortUrl: string) =>
+            this.openRssArticles(this.rssSourceUrl, sortUrl),
+          onOpenSearch: (key: string, sourceUrl: string) =>
+            this.openRssArticles(sourceUrl, '', key)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.LOCAL_BOOK_IMPORT) {

@@ -13,7 +13,7 @@ import { relationalStore } from '@kit.ArkData';
  * 列定义带上之后，查询里即使漏写 COLLATE 也会按拼音序。
  */
 export class RdbSchema {
-  /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。 */
+  /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。v13：RSS 阅读链路批追加 `rssArticles` / `rssReadRecords` 两表与 rssReadRecords 的 origin 索引（上游 RssArticle.kt / RssReadRecord.kt 的实体表）。 */
   static readonly version: number = 12;
 
   /** bookmarks：上游 Bookmark.kt，主键 time，索引 (bookName, bookAuthor)。 */
@@ -558,6 +558,56 @@ export class RdbSchema {
     'PRIMARY KEY(`origin`, `link`)' +
     ')';
 
+  /**
+   * 批8 D 组（RSS 阅读链路）：对齐上游 RssArticle.kt
+   * `@Entity(tableName = "rssArticles", primaryKeys = ["origin", "link", "sort"])`。
+   *
+   * 两处必须照抄上游：① `order` 是 SQL 关键字，列名带反引号；② 上游 `group` 也是关键字，
+   * 本地列名改 groupName（与 rssStars 同口径，JSON 里仍是 group）。
+   * `read` 列上游标了 @ColumnInfo(defaultValue = "0")，但它不在 rssArticles 里取真值——
+   * `RssArticleDao.flowByOriginSort` 是左连接 rssReadRecords 得出的，本地同样只建列不用列。
+   */
+  static readonly createRssArticles: string =
+    'CREATE TABLE IF NOT EXISTS `rssArticles` (' +
+    '`origin` TEXT NOT NULL, ' +
+    '`link` TEXT NOT NULL, ' +
+    '`sort` TEXT NOT NULL, ' +
+    '`title` TEXT NOT NULL DEFAULT \'\', ' +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    '`pubDate` TEXT, ' +
+    '`description` TEXT, ' +
+    '`content` TEXT, ' +
+    '`image` TEXT, ' +
+    '`groupName` TEXT NOT NULL DEFAULT \'默认分组\', ' +
+    '`read` INTEGER NOT NULL DEFAULT 0, ' +
+    '`variable` TEXT, ' +
+    '`type` INTEGER NOT NULL DEFAULT 0, ' +
+    '`durPos` INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(`origin`, `link`, `sort`)' +
+    ')';
+
+  /**
+   * 批8 D 组：对齐上游 RssReadRecord.kt
+   * `@Entity(tableName = "rssReadRecords", indices = [Index(value = ["origin"])])`，主键 record。
+   * 索引必须建：`RssArticleDao.flowByOriginSort` 的左连接与按 origin 的记录列表都靠它。
+   */
+  static readonly createRssReadRecords: string =
+    'CREATE TABLE IF NOT EXISTS `rssReadRecords` (' +
+    '`record` TEXT NOT NULL, ' +
+    '`title` TEXT, ' +
+    '`readTime` INTEGER, ' +
+    '`read` INTEGER NOT NULL DEFAULT 1, ' +
+    '`origin` TEXT NOT NULL DEFAULT \'\', ' +
+    '`sort` TEXT NOT NULL DEFAULT \'\', ' +
+    '`image` TEXT, ' +
+    '`type` INTEGER NOT NULL DEFAULT 0, ' +
+    '`durPos` INTEGER NOT NULL DEFAULT 0, ' +
+    '`pubDate` TEXT, ' +
+    'PRIMARY KEY(`record`)' +
+    ')';
+  static readonly createRssReadRecordsIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_rssReadRecords_origin ON `rssReadRecords` (`origin`)';
+
   static readonly createRuleSubs: string =
     'CREATE TABLE IF NOT EXISTS `ruleSubs` (' +
     '`id` INTEGER NOT NULL, ' +
@@ -776,6 +826,10 @@ export class RdbSchema {
     RdbSchema.createBookSources,
     RdbSchema.createRssSources,
     RdbSchema.createRssStars,
+    // 批8 D 组：RSS 阅读链路两表；索引排在表之后
+    RdbSchema.createRssArticles,
+    RdbSchema.createRssReadRecords,
+    RdbSchema.createRssReadRecordsIndex,
     RdbSchema.createRuleSubs,
     // 第七批（server 类）：无外键依赖，追加在末尾即可
     RdbSchema.createServers,

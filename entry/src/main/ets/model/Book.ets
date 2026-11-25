@@ -264,7 +264,14 @@ export enum AppRoute {
   BOOK_KNOWLEDGE_LIST = 'bookKnowledgeList',
   BOOK_KNOWLEDGE_DETAIL = 'bookKnowledgeDetail',
   BOOK_EVENT_LIST = 'bookEventList',
-  BOOK_EVENT_DETAIL = 'bookEventDetail'
+  BOOK_EVENT_DETAIL = 'bookEventDetail',
+  /**
+   * RSS 文章列表（上游 MainRouteRssSort，MainNavGraph.kt:1242）。
+   * 只补阅读链路：列表 + 阅读页，源管理/收藏/订阅规则仍走既有入口。
+   */
+  RSS_ARTICLES = 'rssArticles',
+  /** RSS 阅读页（上游 MainRouteRssRead，RssReadRouteScreen.kt）。 */
+  RSS_READ = 'rssRead'
 }
 
 export enum ProfileRoute {
