@@ -7,7 +7,16 @@ import { ReaderSearchHistoryRepository } from '../data/ReaderSearchHistoryReposi
 import { ReaderSearchRegex } from '../data/ReaderSearchRegex';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
 import { AppGlyph } from '../components/AppGlyph';
-import { BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
+
+/**
+ * 空态颜文字列表，逐字照抄上游 EmptyMessage.kt:40-43 的 faces 默认值。
+ * 上游每次渲染随机取一个，点一下换一个（EmptyMessage.kt:63-72）。
+ */
+const EMPTY_MESSAGE_FACES: string[] = [
+  '(；′⌒`)', '(つ﹏⊂)', '(•̀ᴗ•́)و', '(๑•́ ₃ •̀๑)',
+  '(눈‸눈)', '(ಥ﹏ಥ)', '(｡•́︿•̀｡)'
+];
 
 interface ReaderSearchHit {
   position: number;
@@ -27,10 +36,9 @@ interface ReaderSearchMatch {
 }
 
 /**
- * 结果安全上限。上游 SearchContentRepository.kt:112-160 全文无 take/limit，
- * 搜多少出多少；本地保留一个大得多的兜底值，防止正则全命中把内存打爆。
+ * 结果不设上限：上游 SearchContentRepository.kt:112-160 的 search() 把每章命中全量 addAll 进
+ * allResults 并 emit，全文无 take/limit/截断。本地照此全量收集，命中多少给多少。
  */
-const SEARCH_RESULT_LIMIT: number = 5000;
 
 @Component
 export struct ReaderSearchPage {
@@ -39,10 +47,14 @@ export struct ReaderSearchPage {
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
+  // 上游 SearchBar.kt:55 backgroundColor 默认 MaterialTheme.colorScheme.surfaceContainerLow。
+  @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F7F7FB';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
   // 批6：上游搜索高亮/顶栏选中态走 primaryContainer，原先降级用 surfaceElevated；
   // 现改读主题真色位 themeColorPrimaryContainer，默认值取草野夜档真值。
   @StorageProp('themeColorPrimaryContainer') themeColorPrimaryContainer: string = '#354E16';
+  /** 上游 AppFloatingActionButton.kt:66 contentColor 默认 primary。 */
+  @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
   @StorageProp('appTopInset') appTopInset: number = 0;
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
@@ -86,6 +98,8 @@ export struct ReaderSearchPage {
   private historyGeneration: number = 0;
   /** 目录行，打开页面时从 chapters 表读一次；搜索结果的章节名从这里取。 */
   @State chapterRows: BookChapter[] = [];
+  /** 当前显示的空态颜文字；上游 EmptyMessage.kt:47 每次进入随机取一个，点击换下一个。 */
+  @State emptyFace: string = EMPTY_MESSAGE_FACES[0];
 
   aboutToAppear(): void {
     // :224 划词全文搜索：把选中文字预填进搜索框；不自动触发搜索，交给用户确认。
@@ -263,7 +277,7 @@ export struct ReaderSearchPage {
     try {
       await BookRepository.forEachChapter(this.book,
         async (content: string, chapterIndex: number): Promise<boolean> => {
-          if (generation !== this.searchGeneration || results.length >= SEARCH_RESULT_LIMIT) { return false; }
+          if (generation !== this.searchGeneration) { return false; }
           const chapterTitle = this.chapterRows[chapterIndex]?.title ?? this.book.lastChapter;
           const semanticContent = LocalTextSemantics.fromRawBody(content);
           const chapterMatches: ReaderSearchMatch[] = [];
@@ -272,11 +286,11 @@ export struct ReaderSearchPage {
             // 正则匹配丢到 worker 线程并带 500ms 预算（上游 REGEX_MATCH_TIMEOUT_MILLIS）：
             // 灾难性回溯的正则最多卡这一章 500ms，界面不冻，超时就跳过本章继续搜。
             try {
-              const regexResult = await ReaderSearchRegex.run(semanticContent, keyword, SEARCH_RESULT_LIMIT - results.length);
+              const regexResult = await ReaderSearchRegex.run(semanticContent, keyword, Number.MAX_SAFE_INTEGER);
               if (regexResult.timedOut) {
                 this.timedOutChapterCount++;
                 this.searchProgress = chapterIndex + 1;
-                return generation === this.searchGeneration && results.length < SEARCH_RESULT_LIMIT;
+                return generation === this.searchGeneration;
               }
               for (let hitIndex = 0; hitIndex < regexResult.hits.length; hitIndex++) {
                 const hit = regexResult.hits[hitIndex];
@@ -290,12 +304,12 @@ export struct ReaderSearchPage {
             }
           } else {
             let position = semanticContent.indexOf(keyword);
-            while (position >= 0 && hits.length + results.length < SEARCH_RESULT_LIMIT) {
+            while (position >= 0) {
               hits.push({ position: position, length: keyword.length });
               position = semanticContent.indexOf(keyword, position + Math.max(1, keyword.length));
             }
           }
-          for (let hitIndex = 0; hitIndex < hits.length && results.length < SEARCH_RESULT_LIMIT; hitIndex++) {
+          for (let hitIndex = 0; hitIndex < hits.length; hitIndex++) {
             const hit = hits[hitIndex];
             if (hit === undefined) { continue; }
             const excerptStart = Math.max(0, hit.position - 12);
@@ -315,7 +329,7 @@ export struct ReaderSearchPage {
           results.push(...chapterMatches);
           this.searchProgress = chapterIndex + 1;
           this.matches = results.slice();
-          return generation === this.searchGeneration && results.length < SEARCH_RESULT_LIMIT;
+          return generation === this.searchGeneration;
         }, this.replaceEnabled);
       if (generation === this.searchGeneration) {
         this.searching = false;
@@ -335,6 +349,35 @@ export struct ReaderSearchPage {
     if (targetIndex >= 0) {
       this.resultScroller.scrollToIndex(targetIndex, true);
     }
+  }
+
+  /**
+   * 空态：对齐上游 EmptyMessage.kt:33-95。
+   * Column(wrapContentSize + padding 16dp + spacedBy 8dp + 水平居中) =
+   * 颜文字（32sp，可点换）+ 说明文字（labelMediumEmphasized，maxLines 2，最大宽 240dp，居中）。
+   */
+  @Builder
+  private EmptyMessageView(message: string) {
+    Column({ space: 8 }) {
+      Text(this.emptyFace)
+        .fontSize(HEADLINE_LARGE)
+        .fontColor(this.themeColorTextPrimary)
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          // 上游 EmptyMessage.kt:68-71：点击从 faces 里再随机取一个。
+          const nextIndex = Math.floor(Math.random() * EMPTY_MESSAGE_FACES.length);
+          this.emptyFace = EMPTY_MESSAGE_FACES[nextIndex];
+        })
+      Text(message)
+        .fontSize(LABEL_MEDIUM_EMPHASIZED)
+        .fontColor(this.themeColorTextPrimary)
+        .textAlign(TextAlign.Center)
+        .maxLines(2)
+        .constraintSize({ maxWidth: 240 })
+    }
+    .padding(16)
+    .alignItems(HorizontalAlign.Center)
+    .justifyContent(FlexAlign.Center)
   }
 
   @Builder
@@ -404,24 +447,37 @@ export struct ReaderSearchPage {
         .fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Bold).fontColor('#E5E6EA')
         .alignSelf(ItemAlign.Start).margin({ left: 18, bottom: 12 })
 
+      // 上游 SearchContentScreen.kt:226-244 用 SearchBar：SearchBar.kt:132-154 是
+      // Surface(RoundedCornerShape(32.dp), color = surfaceContainerLow) 包 AppDenseTextField，
+      // 前置放大镜默认 Modifier.padding(horizontal = 12.dp)（:48-54），
+      // 清除钮是 SmallPlainButton(padding horizontal 8dp, icon 18dp, 32dp 圆角 50%)（:232-243 + SmallPlainButton.kt）。
       Row() {
-        AppSearchGlyph()
+        Image($r('app.media.reader_search')).width(24).height(24).fillColor(this.themeColorTextSecondary)
+          .margin({ left: 12, right: 12 })
         TextInput({ placeholder: '搜索…', text: this.query })
           .id('readerSearchInput')
           .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).placeholderColor('#8C8E98')
           .backgroundColor(Color.Transparent).layoutWeight(1)
+          .height(48)
           .defaultFocus(true)
           .enterKeyType(EnterKeyType.Search)
           .onChange((value: string) => this.scheduleSearch(value))
           .onSubmit(() => this.submitSearch())
         if (this.query.length > 0) {
-          Image($r('app.media.profile_close')).width(18).height(18).fillColor('#AEB0B9')
-            .width(30).onClick(() => this.scheduleSearch(''))
-            // 上游取 SearchContentScreen.kt:229-238 clear
+          Stack({ alignContent: Alignment.Center }) {
+            Image($r('app.media.profile_close')).width(18).height(18).fillColor(this.themeColorTextSecondary)
+          }.width(32).height(32).borderRadius(16)
+            .margin({ left: 8, right: 8 })
+            .onClick(() => this.scheduleSearch(''))
+            // 上游 SearchContentScreen.kt:240 contentDescription = stringResource(R.string.clear)
             .accessibilityText('清除')
         }
-      }.padding({ left: 14, right: 10, top: 7, bottom: 7 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
-        .margin({ left: 16, right: 16 })
+      }
+      .width('100%')
+      .padding({ right: 12 })
+      .backgroundColor(this.themeColorSurfaceContainerLow)
+      .borderRadius(32)
+      .margin({ left: 16, right: 16, bottom: 4 })
 
       if (this.query.trim().length === 0) {
         // 上游 SearchContentScreen.kt:365-386：标题在 Box 里 align=Center 绝对居中，
@@ -445,13 +501,6 @@ export struct ReaderSearchPage {
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 13, bottom: 8 })
-      } else if (this.searching) {
-        // 上游顶栏 title 已经是「共 N 条结果」，搜索结束后不再重复计数；
-        // 搜索中的进度行是本地新增的（上游只用顶栏进度条表示），保留。
-        Row() {
-          Text('正在搜索 ' + this.searchProgress.toString() + '/' + this.chapterRows.length.toString())
-            .fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
-        }.width('100%').padding({ left: 16, right: 16, top: 13, bottom: 8 })
       }
 
       // 上游搜索中在顶栏下画一条 AppLinearProgressIndicator（SearchContentScreen.kt:247-249）。
@@ -463,14 +512,15 @@ export struct ReaderSearchPage {
       }
 
       if (this.searchError.length > 0) {
+        // 上游 SearchContentScreen.kt:295-302：错误态同样走 EmptyMessage，文案取异常信息。
         Column() {
-          Text(this.searchError).fontSize(TITLE_SMALL).fontColor('#BFC0C8')
+          this.EmptyMessageView(this.searchError)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else if (this.query.trim().length === 0) {
         if (this.visibleHistory().length === 0) {
+          // 上游 SearchContentScreen.kt:377-382：历史为空走 EmptyMessage「暂无搜索历史」。
           Column() {
-            Text('(つ＿⊂)').fontSize(HEADLINE_LARGE).fontColor(this.themeColorTextPrimary)
-            Text('暂无搜索历史').fontSize(LABEL_SMALL).fontColor('#B4B5BC').margin({ top: 8 })
+            this.EmptyMessageView('暂无搜索历史')
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
         } else {
           List() {
@@ -516,12 +566,15 @@ export struct ReaderSearchPage {
           .scrollBar(BarState.Off)
         }
       } else if (this.matches.length === 0 && this.searching) {
-        Column() {
-          Text('正在搜索本书正文').fontSize(BODY_SMALL).fontColor('#B4B5BC')
-        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+        // 上游 SearchContentScreen.kt:187 判出 Loading 后，:294-348 的 when 没有 Loading 分支，
+        // 落到 else -> {}，列表区留空，进度由顶栏线性条表达。本地同口径。
+        Column()
+          .width('100%')
+          .layoutWeight(1)
       } else if (this.matches.length === 0) {
+        // 上游 SearchContentScreen.kt:319-326：无结果走 EmptyMessage「没有找到相关内容！」。
         Column() {
-          Text('没有找到相关内容！').fontSize(TITLE_SMALL).fontColor('#BFC0C8')
+          this.EmptyMessageView('没有找到相关内容！')
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
         Stack({ alignContent: Alignment.BottomEnd }) {
@@ -579,25 +632,32 @@ export struct ReaderSearchPage {
           .layoutWeight(1)
           .scrollBar(BarState.Off)
 
-          // 上游 FAB 显示条件：(isSearching || results.isNotEmpty()) && query.isNotBlank()。
+          // 上游 FAB 显示条件：SearchContentScreen.kt:253
+          // (isSearching || searchResults.isNotEmpty()) && searchQuery.isNotBlank()。
           if ((this.searching || this.matches.length > 0) && this.query.trim().length > 0) {
+            // 上游 SearchContentScreen.kt:254-281 用 AppFloatingActionButton：
+            // 容器色 primaryContainer、内容色 primary（AppFloatingActionButton.kt:65-66 默认值），
+            // 非 miuix 走 M3 FloatingActionButton（56dp 容器、16dp 圆角、6dp 阴影），
+            // 图标 Stop / MyLocation 随 isSearching 切换。
             Stack({ alignContent: Alignment.Center }) {
               if (this.searching) {
-                AppGlyph({ name: 'profileClose', glyphSize: 22, tint: this.themeColorTextPrimary })
+                Image($r('app.media.app_stop_square')).width(24).height(24).fillColor(this.themeColorPrimary)
               } else {
-                Image($r('app.media.app_locate')).width(22).height(22).fillColor(this.themeColorTextPrimary)
+                Image($r('app.media.app_locate')).width(24).height(24).fillColor(this.themeColorPrimary)
               }
             }
-            .width(48)
-            .height(48)
-            .backgroundColor(this.themeColorSurfaceElevated)
-            .borderRadius(26)
-            .margin({ right: 20, bottom: 20 })
+            .width(56)
+            .height(56)
+            .backgroundColor(this.themeColorPrimaryContainer)
+            .borderRadius(16)
+            .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
+            .margin({ right: 16, bottom: 16 })
             .onClick(() => {
               if (this.searching) { this.stopSearch(); }
               else { this.locateCurrentChapter(); }
             })
-            .accessibilityText(this.searching ? '停止' : '定位当前章节')
+            // 上游 tooltipText：isSearching ? "停止搜索" : "跳转到当前章节"（SearchContentScreen.kt:266）。
+            .accessibilityText(this.searching ? '停止搜索' : '跳转到当前章节')
           }
         }
         .layoutWeight(1)
@@ -606,12 +666,5 @@ export struct ReaderSearchPage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-  }
-}
-
-@Component
-struct AppSearchGlyph {
-  build() {
-    Image($r('app.media.reader_search')).width(20).height(20).fillColor('#C9CAD2').width(30)
   }
 }

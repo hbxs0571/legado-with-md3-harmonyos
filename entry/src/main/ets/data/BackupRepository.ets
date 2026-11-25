@@ -545,7 +545,7 @@ export class BackupRepository {
     ['readMenuFloatingBottomBar', 'boolean'], ['readMenuBottomBarLiquidGlassButtons', 'boolean'], ['readMenuTopBarTitleCapsule', 'boolean'],
     ['readMenuTopBarLiquidGlassButtons', 'boolean'], ['readMenuTopBarMergeButtons', 'boolean'], ['showTitleBarIcons', 'boolean'],
     ['readMenuFloatingIconLiquidGlass', 'boolean'], ['readBarStyleFollowPage', 'boolean'], ['showMenuIcon', 'boolean'],
-    ['volumeKeyPage', 'boolean'], ['keyPageOnLongPress', 'boolean'], ['noAnimScrollPage', 'boolean'],
+    ['volumeKeyPage', 'boolean'], ['volumeKeyPageOnPlay', 'boolean'], ['keyPageOnLongPress', 'boolean'], ['noAnimScrollPage', 'boolean'],
     ['selectText', 'boolean'], ['bookInfoFollowCoverColor', 'boolean'], ['enableBlur', 'boolean'],
     ['enableProgressiveBlur', 'boolean'], ['useFlexibleTopAppBar', 'boolean'], ['mergeTopBarActions', 'boolean'],
     ['showStatusBar', 'boolean'], ['swipeAnimation', 'boolean'], ['disableSplicedColumnGroupCornerRadius', 'boolean'],
@@ -2993,6 +2993,8 @@ export class BackupRepository {
       screenOrientation: current.screenOrientation,
       keepLight: current.keepLight,
       volumeKeyPage: current.volumeKeyPage,
+      // 上游 PreferKey.kt:208 volumeKeyPageOnPlay：Android 配置 xml 无对应项，沿用当前值。
+      volumeKeyPageOnPlay: current.volumeKeyPageOnPlay,
       keyPageOnLongPress: current.keyPageOnLongPress,
       noAnimScrollPage: current.noAnimScrollPage,
       eyeProtectionEnabled: current.eyeProtectionEnabled,

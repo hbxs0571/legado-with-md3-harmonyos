@@ -212,6 +212,8 @@ export struct ReaderSettingsPage {
   @Prop screenOrientation: string = '0';
   @Prop keepLight: string = '0';
   @Prop volumeKeyPage: boolean = true;
+  /** 朗读期间是否允许音量键翻页，对齐上游 volumeKeyPageOnPlay（ReadSettings.kt:30）。 */
+  @Prop volumeKeyPageOnPlay: boolean = true;
   @Prop keyPageOnLongPress: boolean = false;
   @Prop noAnimScrollPage: boolean = false;
   /** 自定义「上一页」按键串，对齐上游 prevKeys（ReadSettings.kt:60）。 */
@@ -565,6 +567,7 @@ export struct ReaderSettingsPage {
   onScreenOrientationChange: (value: string) => void = (_value: string) => {};
   onKeepLightChange: (value: string) => void = (_value: string) => {};
   onVolumeKeyPageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onVolumeKeyPageOnPlayChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onKeyPageOnLongPressChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onNoAnimScrollPageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onPrevKeysChange: (value: string) => void = (_value: string) => {};
@@ -1934,7 +1937,8 @@ export struct ReaderSettingsPage {
             onChange: (enabled: boolean) => this.onMouseWheelPageChange(enabled) })
           MenuSettingSwitch({ title: '音量键翻页', detail: '按音量键切换页面', checked: this.volumeKeyPage,
             onChange: (enabled: boolean) => this.onVolumeKeyPageChange(enabled) })
-          MenuSettingSwitch({ title: '朗读时音量键翻页', detail: '朗读期间使用音量键翻页', checked: false }).onClick(() => this.showNotMigrated('朗读时音量键翻页'))
+          MenuSettingSwitch({ title: '朗读时音量键翻页', detail: '朗读期间使用音量键翻页', checked: this.volumeKeyPageOnPlay,
+            onChange: (enabled: boolean) => this.onVolumeKeyPageOnPlayChange(enabled) })
           MenuSettingSwitch({ title: '按键长按翻页', detail: '长按音量键连续翻页', checked: this.keyPageOnLongPress,
             onChange: (enabled: boolean) => this.onKeyPageOnLongPressChange(enabled) })
           MenuSettingSwitch({ title: '下滑添加书签', detail: '下滑翻动当前页以添加或取消书签', checked: this.swipeToAddBookmark,

@@ -726,6 +726,32 @@ export class ReplaceRuleRepository {
   }
 
   /**
+   * 拖拽排序（上游语义）：把 draggedId 挪到 anchorId 的前一位或后一位。
+   *
+   * 与 ReplaceRuleRepository.kt:212-226 moveReplaceRule 逐行对应：先摘掉被拖项，
+   * 再在剩余列表里找 anchor 的下标，afterAnchor 为真插到 anchor 之后、否则插到之前，
+   * 最后按下标重写 order。anchor 找不到时返回 false，界面不必刷新。
+   */
+  static async moveByAnchor(context: Context, draggedId: number, anchorId: number,
+    afterAnchor: boolean): Promise<boolean> {
+    const rules = ReplaceRuleRepository.cachedRules;
+    const draggedIndex = rules.findIndex((rule: ReplaceRule) => rule.id === draggedId);
+    if (draggedIndex < 0) {
+      return false;
+    }
+    const remaining: ReplaceRule[] = [...rules];
+    const dragged = remaining.splice(draggedIndex, 1)[0];
+    const anchorIndex = remaining.findIndex((rule: ReplaceRule) => rule.id === anchorId);
+    if (anchorIndex < 0) {
+      return false;
+    }
+    const insertIndex = Math.min(Math.max(anchorIndex + (afterAnchor ? 1 : 0), 0), remaining.length);
+    remaining.splice(insertIndex, 0, dragged);
+    await ReplaceRuleRepository.writeOrders(context, remaining);
+    return true;
+  }
+
+  /**
    * 按给定的 id 顺序重排。
    * 与上游 MoveReplaceRule 一致：先按 id 序列重排内存副本，再按数组下标重写 order。
    * 传入的 id 只覆盖部分规则时，未列出的规则保持原相对顺序追加在后面。

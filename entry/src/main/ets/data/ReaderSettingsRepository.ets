@@ -229,6 +229,8 @@ export interface ReaderSettingsSnapshot extends ReaderInfoSettings {
   screenOrientation: string;
   keepLight: string;
   volumeKeyPage: boolean;
+  /** 朗读期间是否允许音量键翻页，对齐上游 volumeKeyPageOnPlay（ReadSettings.kt:30）。 */
+  volumeKeyPageOnPlay: boolean;
   keyPageOnLongPress: boolean;
   noAnimScrollPage: boolean;
   /**
@@ -900,6 +902,7 @@ export class ReaderSettingsRepository {
       screenOrientation: '0',
       keepLight: '0',
       volumeKeyPage: true,
+      volumeKeyPageOnPlay: true,
       keyPageOnLongPress: false,
       noAnimScrollPage: false,
       // 上游默认值：prevKeys/nextKeys 空串、mouseWheelPage 开（ReadSettings.kt:28/60/61）
@@ -1095,6 +1098,7 @@ export class ReaderSettingsRepository {
       const screenOrientationValue = await store.get('screenOrientation', defaults.screenOrientation);
       const keepLightValue = await store.get('keep_light', defaults.keepLight);
       const volumeKeyPageValue = await store.get('volumeKeyPage', defaults.volumeKeyPage);
+      const volumeKeyPageOnPlayValue = await store.get('volumeKeyPageOnPlay', defaults.volumeKeyPageOnPlay);
       const keyPageOnLongPressValue = await store.get('keyPageOnLongPress', defaults.keyPageOnLongPress);
       const noAnimScrollPageValue = await store.get('noAnimScrollPage', defaults.noAnimScrollPage);
       // 存储键沿用上游偏好键名 prevKeyCodes / nextKeyCodes（PreferKey.kt:48-49），备份才能互通
@@ -1437,6 +1441,8 @@ export class ReaderSettingsRepository {
         keepLight: typeof keepLightValue === 'string' && ['0', '60', '300', '600', '-1'].includes(keepLightValue)
           ? keepLightValue : defaults.keepLight,
         volumeKeyPage: typeof volumeKeyPageValue === 'boolean' ? volumeKeyPageValue : defaults.volumeKeyPage,
+        volumeKeyPageOnPlay: typeof volumeKeyPageOnPlayValue === 'boolean'
+          ? volumeKeyPageOnPlayValue : defaults.volumeKeyPageOnPlay,
         keyPageOnLongPress: typeof keyPageOnLongPressValue === 'boolean'
           ? keyPageOnLongPressValue : defaults.keyPageOnLongPress,
         noAnimScrollPage: typeof noAnimScrollPageValue === 'boolean'
@@ -1453,8 +1459,9 @@ export class ReaderSettingsRepository {
       disableReturnKey: typeof disableReturnKeyValue === 'boolean' ? disableReturnKeyValue : defaults.disableReturnKey,
       autoChangeSource: typeof autoChangeSourceValue === 'boolean' ? autoChangeSourceValue : defaults.autoChangeSource,
       defaultSourceChangeAll: typeof defaultSourceChangeAllValue === 'boolean' ? defaultSourceChangeAllValue : defaults.defaultSourceChangeAll,
-      // 亮度夹 1..100：上游窗口亮度按 readBrightness/100 计算，0 会让屏幕全黑。
-      readBrightness: ReaderSettingsRepository.normalizeInteger(readBrightnessValue, 1, 100, defaults.readBrightness),
+      // 亮度夹 0..100：上游 `ReadSettingsRepository.kt:390 readBrightness = compatDsValue(Keys.ReadBrightness, 100)`
+      // 不设下限，`ReadBookController.kt:3184 readBrightness / 100f` 允许 0（全黑）。
+      readBrightness: ReaderSettingsRepository.normalizeInteger(readBrightnessValue, 0, 100, defaults.readBrightness),
       showBrightnessView: typeof showBrightnessViewValue === 'string' &&
         (showBrightnessViewValue === '1' || showBrightnessViewValue === '2') ? showBrightnessViewValue : defaults.showBrightnessView,
       brightnessVwPos: typeof brightnessVwPosValue === 'string' && brightnessVwPosValue === '0' ? '0' : defaults.brightnessVwPos,
@@ -1688,6 +1695,7 @@ export class ReaderSettingsRepository {
       await store.put('keep_light', ['0', '60', '300', '600', '-1'].includes(settings.keepLight)
         ? settings.keepLight : '0');
       await store.put('volumeKeyPage', settings.volumeKeyPage);
+      await store.put('volumeKeyPageOnPlay', settings.volumeKeyPageOnPlay === true);
       await store.put('keyPageOnLongPress', settings.keyPageOnLongPress);
       await store.put('noAnimScrollPage', settings.noAnimScrollPage);
       await store.put('prevKeyCodes', ReaderSettingsRepository.normalizeKeyCodes(settings.prevKeys));
@@ -1701,7 +1709,7 @@ export class ReaderSettingsRepository {
       await store.put('disableReturnKey', settings.disableReturnKey === true);
       await store.put('autoChangeSource', settings.autoChangeSource !== false);
       await store.put('defaultSourceChangeAll', settings.defaultSourceChangeAll !== false);
-      await store.put('brightness', Math.max(1, Math.min(100, Math.round(settings.readBrightness))));
+      await store.put('brightness', Math.max(0, Math.min(100, Math.round(settings.readBrightness))));
       await store.put('readBrightnessMode', settings.showBrightnessView === '1' || settings.showBrightnessView === '2'
         ? settings.showBrightnessView : '0');
       await store.put('readBrightnessControlPosition', settings.brightnessVwPos === '0' ? '0' : '1');

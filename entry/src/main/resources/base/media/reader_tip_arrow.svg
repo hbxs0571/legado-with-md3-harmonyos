@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none">
+  <!-- 页眉页脚章节名箭头：上游 ReaderCanvasSurface.kt:3675-3691 的三角 path，
+       顶点 (8,-5)→(3,0)→(8,5)，stroke 1.5dp、SQUARE 端点、MITER 转角、alpha 194/255。 -->
+  <path d="M8 1 L3 6 L8 11" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
+</svg>

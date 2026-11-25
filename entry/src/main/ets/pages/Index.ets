@@ -536,6 +536,8 @@ struct Index {
   @State readerScreenOrientation: string = '0';
   @State readerKeepLight: string = '0';
   @State readerVolumeKeyPage: boolean = true;
+  /** 朗读期间是否允许音量键翻页，对齐上游 volumeKeyPageOnPlay（ReadSettings.kt:30）。 */
+  @State readerVolumeKeyPageOnPlay: boolean = true;
   @State readerKeyPageOnLongPress: boolean = false;
   @State readerNoAnimScrollPage: boolean = false;
   /** 自定义翻页按键：英文逗号分隔的键值串，对齐上游 prevKeys（存储键 prevKeyCodes）。 */
@@ -1806,6 +1808,26 @@ struct Index {
       this.showUnavailableAction('替换规则已保存');
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '替换规则保存失败');
+    }
+  }
+
+  /**
+   * 拖拽排序落库（上游 MoveReplaceRule 语义）：被拖项插到 anchor 的前/后一位。
+   */
+  private async moveReplaceRuleByAnchor(draggedId: number, anchorId: number,
+    afterAnchor: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      const applied: boolean = await ReplaceRuleRepository.moveByAnchor(context, draggedId, anchorId, afterAnchor);
+      this.replaceRules = ReplaceRuleRepository.getAll();
+      if (applied && this.route === AppRoute.READER) {
+        await this.reloadSelectedChapter();
+      }
+    } catch (_) {
+      this.showUnavailableAction('替换规则排序保存失败');
     }
   }
 
@@ -5351,6 +5373,7 @@ struct Index {
       this.readerScreenOrientation = settings.screenOrientation;
       this.readerKeepLight = settings.keepLight;
       this.readerVolumeKeyPage = settings.volumeKeyPage;
+      this.readerVolumeKeyPageOnPlay = settings.volumeKeyPageOnPlay;
       this.readerKeyPageOnLongPress = settings.keyPageOnLongPress;
       this.readerNoAnimScrollPage = settings.noAnimScrollPage;
       this.readerPrevKeys = settings.prevKeys;
@@ -5647,6 +5670,7 @@ struct Index {
         screenOrientation: this.readerScreenOrientation,
         keepLight: this.readerKeepLight,
         volumeKeyPage: this.readerVolumeKeyPage,
+        volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
         keyPageOnLongPress: this.readerKeyPageOnLongPress,
         noAnimScrollPage: this.readerNoAnimScrollPage,
         prevKeys: this.readerPrevKeys,
@@ -6119,9 +6143,8 @@ struct Index {
 
   private showReaderDayNightReminder(targetNight: boolean): void {
     this.readerDayNightReminderLastAt = Date.now();
-    this.readerDayNightReminderText = targetNight
-      ? '当前环境光较暗，是否切换至深色模式？'
-      : '当前环境光较亮，是否切换至浅色模式？';
+    // 上游 ThemeReminderCapsule 的文案就是这两句（switch_to_dark_mode_action / switch_to_light_mode_action）。
+    this.readerDayNightReminderText = targetNight ? '切换到深色模式' : '切换到浅色模式';
     this.readerDayNightReminderTargetNight = targetNight;
     this.readerDayNightReminderRequestId += 1;
     const requestId = this.readerDayNightReminderRequestId;
@@ -6361,6 +6384,12 @@ struct Index {
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
   }
 
+  private setReaderVolumeKeyPageOnPlay(enabled: boolean): void {
+    this.readerVolumeKeyPageOnPlay = enabled;
+    this.readerSettingsRevision += 1;
+    if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
+  }
+
   private setReaderKeyPageOnLongPress(enabled: boolean): void {
     this.readerKeyPageOnLongPress = enabled;
     this.readerSettingsRevision += 1;
@@ -6458,9 +6487,15 @@ struct Index {
     }
   }
 
-  /** 阅读亮度：夹 1..100（上游按 readBrightness/100 设窗口亮度，0 会全黑）。 */
+  /**
+   * 阅读亮度：夹 0..100。
+   * 上游 `ReadSettings.kt:22 readBrightness: Int = 100` + `ReadSettingsRepository.kt:91-92
+   * setReadBrightness(value) = putInt(PreferKey.brightness, value)` 是直接写入不夹取，
+   * `ReadBookController.kt:3179-3187` 按 `readBrightness / 100f` 设窗口亮度，0 即全黑。
+   * 本地原先夹 1..100，比上游少一档，拖到最左仍是 1% 而不是 0%。
+   */
   private setReaderReadBrightness(value: number): void {
-    this.readerReadBrightness = Math.max(1, Math.min(100, Math.round(value)));
+    this.readerReadBrightness = Math.max(0, Math.min(100, Math.round(value)));
     this.readerSettingsRevision += 1;
     if (this.readerSettingsLoaded) {
       this.persistReaderSettings();
@@ -11075,6 +11110,19 @@ private canWriteInto(dir: string): boolean {
     this.route = AppRoute.READ_ALOUD_SETTINGS;
   }
 
+  /**
+   * 朗读中点击正中格要打开的界面。照抄上游 `ReadAloudDelegate.kt:227-236 openDefaultInterface()`：
+   * `defaultReadAloudInterface == DEFAULT_INTERFACE_PLAYER("player")` 开听书播放界面，
+   * 否则开朗读面板（`ReadBookMenuRoute.ReadAloud`）。
+   */
+  private openReadAloudDefaultInterface(): void {
+    if (this.readAloudSettings.defaultInterface === 'player') {
+      this.openReadAloudPlayer();
+    } else {
+      void this.openReadAloudSettings();
+    }
+  }
+
   /** 批9c①：缓存保留策略，接 audioCacheCleanTime（上游 audioCacheCleanTime/removeCacheFile）。
    *  <=0 即听即焚：全删；>0 按分钟数删过期缓存。
    *  onStart=true 是起手清扫（对齐 sweepBurnAfterReadLeftovers）：仅即听即焚模式动手，
@@ -12758,6 +12806,7 @@ private canWriteInto(dir: string): boolean {
             screenOrientation: this.readerScreenOrientation,
             keepLight: this.readerKeepLight,
             volumeKeyPage: this.readerVolumeKeyPage,
+            volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
             keyPageOnLongPress: this.readerKeyPageOnLongPress,
             noAnimScrollPage: this.readerNoAnimScrollPage,
             prevKeys: this.readerPrevKeys,
@@ -12768,6 +12817,7 @@ private canWriteInto(dir: string): boolean {
             textSelectMenuConfig: this.readerTextSelectMenuConfig,
             doubleHorizontalPage: this.readerDoubleHorizontalPage,
             dayNightReminderText: this.readerDayNightReminderText,
+            dayNightReminderTargetNight: this.readerDayNightReminderTargetNight,
             onAcceptDayNightReminder: () => this.acceptReaderDayNightReminder(),
             onDismissDayNightReminder: () => this.dismissReaderDayNightReminder(),
             readBrightness: this.readerReadBrightness,
@@ -12871,6 +12921,10 @@ private canWriteInto(dir: string): boolean {
             onOpenReadAloud: () => this.openReadAloudSettings(),
             onToggleReadAloud: () => { this.toggleReadAloud(); },
             onReadAloudFromPosition: (position: number) => { this.toggleReadAloud(position); },
+            onReadAloudPrevParagraph: () => this.onAloudPrevious(),
+            onReadAloudNextParagraph: () => this.onAloudNext(),
+            onReadAloudPauseToggle: () => this.onAloudPauseToggle(),
+            onOpenReadAloudDefaultInterface: () => this.openReadAloudDefaultInterface(),
             readAloudSpan: this.readAloudSpan,
             // 批6：朗读胶囊 —— 只做应用内浮层，退出阅读器即消失。
             readAloudActive: this.readAloudActive,
@@ -12921,7 +12975,7 @@ private canWriteInto(dir: string): boolean {
             onReplaceEnabledChange: (enabled: boolean) => this.setReaderReplaceEnabled(enabled),
             onReplaceResetToDefault: () => this.resetReaderReplaceToDefault(),
             onRuleEnabledChange: (id: number, enabled: boolean) => this.setReplaceRuleEnabled(id, enabled),
-            onRuleReorder: (orderedIds: number[]) => this.reorderReplaceRules(orderedIds),
+            onRuleMove: (draggedId: number, anchorId: number, afterAnchor: boolean) => this.moveReplaceRuleByAnchor(draggedId, anchorId, afterAnchor),
             onContentProcessToggle: (id: string, enabled: boolean) => this.setReaderContentProcessEnabled(id, enabled),
             onContentProcessDelete: (id: string) => this.deleteReaderContentProcess(id),
             bookmarkTargetPosition: this.readerBookmarkTargetPosition,
@@ -13070,6 +13124,8 @@ private canWriteInto(dir: string): boolean {
               onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
               volumeKeyPage: this.readerVolumeKeyPage,
               onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
+              volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
+              onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
               keyPageOnLongPress: this.readerKeyPageOnLongPress,
               onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
               noAnimScrollPage: this.readerNoAnimScrollPage,
@@ -14053,6 +14109,8 @@ private canWriteInto(dir: string): boolean {
             onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
             volumeKeyPage: this.readerVolumeKeyPage,
             onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
+            volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
+            onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
             keyPageOnLongPress: this.readerKeyPageOnLongPress,
             onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
             noAnimScrollPage: this.readerNoAnimScrollPage,
@@ -14462,6 +14520,8 @@ private canWriteInto(dir: string): boolean {
             onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
             volumeKeyPage: this.readerVolumeKeyPage,
             onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
+            volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
+            onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
             keyPageOnLongPress: this.readerKeyPageOnLongPress,
             onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
             noAnimScrollPage: this.readerNoAnimScrollPage,
@@ -14767,6 +14827,8 @@ private canWriteInto(dir: string): boolean {
           onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
           volumeKeyPage: this.readerVolumeKeyPage,
           onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
+          volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
+          onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
           keyPageOnLongPress: this.readerKeyPageOnLongPress,
           onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
           noAnimScrollPage: this.readerNoAnimScrollPage,

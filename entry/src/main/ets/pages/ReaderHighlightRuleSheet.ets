@@ -33,10 +33,14 @@ export struct ReaderHighlightRuleSheet {
   @State editBackgroundColor: string = '';
   @State editUnderlineColor: string = '';
   @State editUnderlineMode: number = 0;
+  /** 下划线粗细（dp），默认取上游 HighlightRule.kt:21 的 underlineWidth = 1f。 */
+  @State editUnderlineWidth: number = 1;
+  /** 下划线相对基线偏移（dp），默认取上游 HighlightRule.kt:22 的 underlineOffset = 2f。 */
+  @State editUnderlineOffset: number = 2;
   /** 自定义 SVG 下划线（mode 5）的路径串，空串表示没配。 */
   @State editSvgPath: string = '';
-  /** 作用范围：0 全部 / 1 标题 / 2 正文（上游 HighlightRuleEditSheet 的范围下拉）。 */
-  @State editTargetScope: number = 2;
+  /** 作用范围：0 全部 / 1 标题 / 2 正文（上游 HighlightRuleEditSheet 的范围下拉）。默认取上游 HighlightRule.kt:15 的 TARGET_ALL。 */
+  @State editTargetScope: number = 0;
   @State editEnabled: boolean = true;
   /** 批8 D 组（:923）：本规则适用的排版名列表；空 = 对所有排版生效（全局）。 */
   @State editConfigNames: string[] = [];
@@ -73,7 +77,8 @@ export struct ReaderHighlightRuleSheet {
   @State editNpRight: number = 0.1;
   @State editNpTop: number = 0.1;
   @State editNpBottom: number = 0.1;
-  @State editManualNineSlice: boolean = false;
+  /** 是否手动切九宫格；默认取上游 HighlightRule.kt:38 的 manualNineSlice = true。 */
+  @State editManualNineSlice: boolean = true;
   @State ninePatchVisible: boolean = false;
   onDismiss: () => void = () => {};
   onSave: (rules: ReaderHighlightRule[]) => Promise<ReaderHighlightRule[]> =
@@ -116,8 +121,10 @@ export struct ReaderHighlightRuleSheet {
     this.editBackgroundColor = '';
     this.editUnderlineColor = '';
     this.editUnderlineMode = 0;
+    this.editUnderlineWidth = 1;
+    this.editUnderlineOffset = 2;
     this.editSvgPath = '';
-    this.editTargetScope = 2;
+    this.editTargetScope = 0;
     this.editEnabled = true;
     this.editConfigNames = [];
     this.editLetterSpacingBefore = 0;
@@ -140,7 +147,7 @@ export struct ReaderHighlightRuleSheet {
     this.editNpRight = 0.1;
     this.editNpTop = 0.1;
     this.editNpBottom = 0.1;
-    this.editManualNineSlice = false;
+    this.editManualNineSlice = true;
     this.errorMessage = '';
     this.editorVisible = true;
   }
@@ -153,6 +160,8 @@ export struct ReaderHighlightRuleSheet {
     this.editBackgroundColor = this.colorInput(rule.bgColor);
     this.editUnderlineColor = this.colorInput(rule.underlineColor);
     this.editUnderlineMode = rule.underlineMode;
+    this.editUnderlineWidth = rule.underlineWidth ?? 1;
+    this.editUnderlineOffset = rule.underlineOffset ?? 2;
     this.editSvgPath = rule.underlineSvgPath ?? '';
     this.editTargetScope = rule.targetScope;
     this.editEnabled = rule.enabled;
@@ -242,6 +251,30 @@ export struct ReaderHighlightRuleSheet {
       Text('＋').fontSize(TITLE_MEDIUM).fontColor('#B9C6FF').padding({ left: 12, right: 12, top: 6, bottom: 6 })
         .backgroundColor(this.themeColorSurfaceElevated).borderRadius(10).onClick(() => onDelta(1))
     }.width('100%').margin({ bottom: 8 })
+  }
+
+  /** 小数滑条行：对齐上游 HighlightRuleEditSheet.kt:508-521 的 TinySliderSettingItem（0.1 步进、一位小数 dp）。 */
+  @Builder
+  private DecimalSliderRow(label: string, value: number, minValue: number, maxValue: number,
+    onValue: (next: number) => void) {
+    Column() {
+      Row() {
+        Text(label).fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+        Text(value.toFixed(1) + ' dp').fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
+      }.width('100%')
+      Slider({ value: value, min: minValue, max: maxValue, step: 0.1, style: SliderStyle.OutSet })
+        .width('100%')
+        .selectedColor('#B9C6FF')
+        .trackColor(this.themeColorSurfaceElevated)
+        .onChange((next: number, mode: SliderChangeMode) => {
+          if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click ||
+            mode === SliderChangeMode.End) {
+            // 上游 onValueChange = { (it * 10).toInt() / 10f }：截断到一位小数
+            const clamped = Math.max(minValue, Math.min(maxValue, next));
+            onValue(Math.trunc(clamped * 10) / 10);
+          }
+        })
+    }.width('100%').alignItems(HorizontalAlign.Start).margin({ bottom: 10 })
   }
 
   /** 多档切换行：点右侧按钮循环档位（对齐上游下拉/分段）。 */
@@ -428,6 +461,8 @@ export struct ReaderHighlightRuleSheet {
     rule.bgColor = bgColor;
     rule.underlineMode = this.editUnderlineMode;
     rule.underlineSvgPath = this.editSvgPath.trim().length > 0 ? this.editSvgPath.trim() : null;
+    rule.underlineWidth = this.editUnderlineWidth;
+    rule.underlineOffset = this.editUnderlineOffset;
     rule.underlineColor = underlineColor;
     // 命中排版与字体替换：上游四个 dp 间距、sp 字号偏移与字体路径
     rule.letterSpacingBefore = this.editLetterSpacingBefore;
@@ -770,6 +805,11 @@ export struct ReaderHighlightRuleSheet {
                   .padding({ left: 12, right: 12, top: 8, bottom: 8 })
                   .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12).onClick(() => this.cycleUnderlineMode())
               }.width('100%').margin({ bottom: 10 })
+              // 上游 HighlightRuleEditSheet.kt:508-521：下划线粗细 0.1..10 dp、偏移 0..20 dp
+              this.DecimalSliderRow('下划线粗细', this.editUnderlineWidth, 0.1, 10,
+                (next: number) => { this.editUnderlineWidth = next; })
+              this.DecimalSliderRow('下划线偏移', this.editUnderlineOffset, 0, 20,
+                (next: number) => { this.editUnderlineOffset = next; })
               Text('SVG 路径（mode 5 自定义下划线，可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
               TextInput({ text: this.editSvgPath, placeholder: '例如 M0 0 L100 0 L100 20 L0 20 Z' })
                 .onChange((value: string) => this.editSvgPath = value)
