@@ -174,11 +174,32 @@ onIntent = viewModel::onIntent,
 
 改动量按 2026-11-11 实测估算：只做 Store 化约 2,000–3,000 行改动、`Index.ets` 可减 1,500–2,000 行，可分模块增量做；全量对齐上游四层（Screen + ViewModel + UseCase + DI）是 2–3 万行，等于重做整个界面层，不可行也不必要。
 
+增长速率是这条判断的另一半依据。`Index.ets` 的行数与 `@State` 数量，三个时点实测（命令见第八节）：
+
+| 时点 | 行数 | 增量 | @State | 增量 | 该区间改过它的提交 |
+| --- | --- | --- | --- | --- | --- |
+| `d416ae5`（2026-11-12） | 9,527 | — | 292 | — | — |
+| `b200336`（2026-11-22） | 13,104 | +3,577 / 10 天 | 342 | +50 | 78（区间共 329 个提交） |
+| `dc20b9f`（2026-11-25） | 16,697 | +3,593 / 3 天 | 412 | +70 | 18（区间共 65 个提交） |
+
+**最近三天的增量已经超过此前十天的总和**（3,593 对 3,577 行；`@State` 是 70 对 50）。上面「只做 Store 化可减 1,500–2,000 行」的估算要按当下基数重估——比例仍成立，但它是拿 9,527 行那一版（`d416ae5`）当分母算的，现在基数是 16,697 行。这条速率不改结论，只说明一件事：**先立规矩再收存量，规矩立得越晚，存量越大。**
+
 ### 7.5 提前做的一小块：`ReaderSettingsPage` 的四处挂载
 
-`pages/Index.ets` 里同一个页面挂了四份：`:8351`（303 个键）、`:9140`（302 个）、`:9519`（292 个）、`:9816`（288 个），合计 **1,200 行**。键集还不一致：`:9140` 比 `:8351` 缺 `openBottomActionConfigOnAppear`，`:9519` 缺 11 个（`bottomIconStyle`、`bottomItemsPerRow`、`bottomRowCount`、`bottomActions`、`topActions` 等），`:9816` 缺 15 个。
+`pages/Index.ets` 里同一个页面挂了四份（2026-11-25 在 `dc20b9f` 实测）：`:14123`（320 个键，单块 326 行）、`:15126`（319 个，322 行）、`:15572`（309 个，312 行）、`:15887`（303 个，306 行），合计 **1,266 行**——全文件 16,697 行，光这一页的挂载点就占 **7.6%**。
 
-这件事与做不做架构无关，它现在就在拖累每一次改阅读设置。改阅读器模块时收敛到一处，或至少把重复的键抽成常量。
+键集不一致，而且越靠后的挂载点缺得越多（均相对第一处）：
+
+| 挂载点 | 键数 | 相对第一处缺 | 缺的是哪些 |
+| --- | --- | --- | --- |
+| `pages/Index.ets:14123` | 320 | — | 基准，键集完整 |
+| `pages/Index.ets:15126` | 319 | 1 | `openBottomActionConfigOnAppear` |
+| `pages/Index.ets:15572` | 309 | 11 | `bottomActions`、`bottomIconStyle`、`bottomItemsPerRow`、`bottomRowCount`、`topActions`、`openBottomActionConfigOnAppear`，以及 `onBottomActionsChange`、`onBottomIconStyleChange`、`onBottomItemsPerRowChange`、`onBottomRowCountChange`、`onTopActionsChange` |
+| `pages/Index.ets:15887` | 303 | 17 | 上面 11 个，再加 `animationSpeedIndex`、`pageAnimationIndex`、`pageAnimationEInkIndex`、`onAnimationSpeedChange`、`onPageAnimationChange`、`onPageAnimationEInkChange` |
+
+四份里键集完整的只有第一处，后三处各是一份**过期快照**：后来新增的阅读设置键和动效键只补进了第一处。
+
+这件事与做不做架构无关，它现在就在拖累每一次改阅读设置——加一个键要判断往哪几处补，漏补的那几处就是静默失灵。改阅读器模块时收敛到一处，或至少把重复的键抽成常量。
 
 ### 7.6 动朗读之前仍要先补两个薄东西
 
@@ -200,6 +221,12 @@ onIntent = viewModel::onIntent,
 ```bash
 # 本地两层规模
 cd entry/src/main/ets && wc -l pages/*.ets data/*.ets | tail -1
+# 7.4 增速：三个历史点的行数与 @State
+for c in d416ae5 b200336 HEAD; do
+  printf '%s ' "$c"; git show "$c:entry/src/main/ets/pages/Index.ets" | wc -l
+  git show "$c:entry/src/main/ets/pages/Index.ets" | grep -c '@State'; done
+# 7.5 四处挂载的起始行（键数逐块数，见 7.5 表格）
+grep -n 'ReaderSettingsPage({' pages/Index.ets
 # 本地装饰器分布（最后六项应为 0）
 for d in '@State' '@Prop' '@StorageProp' '@Watch' '@Link' '@Provide' '@Consume' '@ObjectLink' '@StorageLink'; do
   printf '%-14s %s\n' "$d" "$(grep -rho "$d" --include=*.ets . | wc -l)"; done
