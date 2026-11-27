@@ -1,10 +1,10 @@
 # Bug 表
 
-> 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口，以及「阅读界面」四个挂载点的传参一致性。
+> 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口与四个挂载点传参一致性（一至七节）、`entry/src/main/ets/pages/ReaderPage.ets` 的纵向滚动章末回弹（第八节）、`entry/src/main/ets/pages/BookshelfPage.ets` 的方向判定与列数（第九节）。
 > 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,302 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
 > 一句话结论：**上一轮报的「缺 17 个参数」不成立**，那 17 个键只在「内嵌 Tiny 形态」渲染，三处应用级入口不渲染它们，缺传无害。真正的问题不是缺键，是四个挂载点各自手写 300+ 行传参、没有单一事实源，已经漂移出 19 个不一致键。
 
-> 本文分两部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08，2026-11-27 追加）。
+> 本文分三部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）。后两节均 2026-11-27 追加。
 
 ## 〇、判据
 
@@ -399,3 +399,154 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 - **没改任何代码。** 本轮只读。
 - **没核 `:2513` 与 `:4616` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
 - 8.7.4 的门禁脚本没写。
+
+---
+
+## 九、书架滑动时列数变七（B-09 ~ B-11）
+
+> 追加时间：2026-11-27。核查对象：`entry/src/main/ets/pages/BookshelfPage.ets`（4,840 行）。
+> 一句话结论：**不是滑动手势错乱，是「屏幕方向」被组件区域尺寸误判后，列数从 3 跳到 7，而封面宽度按设置值写死不随格子缩放。**
+
+### 9.1 现象
+
+用户原话（2026-11-27）：「书架在真机上也有一个一直以来的问题，向上滑动的时候布局会混乱，书架重构之前布局会莫名其妙变成 7 排，所有书都变得很小，现在这版不会缩小了，会挤在一起，还是一行 7 本。」
+
+两阶段表现不同、**根因同一个**：
+
+| 阶段 | 列数 | 封面宽度 | 用户看到 | 对应代码 |
+| --- | --- | --- | --- | --- |
+| 重构前 | 3 → 7 | 与格子宽取小 | 7 排，每本都变小 | 旧版 `gridCoverColumnWidth()` 用 `Math.min(格子宽, 设置值)`（该行注释 `:3055` 自述「改前这里用 `Math.min(格子宽, 设置值)` 钳了一道」） |
+| 现在 | 3 → 7 | 固定取设置值 120vp | 不缩小，7 本挤在一起、溢出格子 | `:3059-3064` 直接返回 `layout.bookshelfGridCoverWidth`，默认 120（`model/BookshelfLayout.ets:193`） |
+
+方向补充（用户同日澄清）：「是手指下移 = 内容下移」——即手指下移、内容往书架顶部走（`yOffset` 减小）时出现。
+
+### 9.2 结论先给链路
+
+四步，每步都有行号：
+
+1. **`isLandscape` 被判成 `true`。** 这个 `@State`（`:312`，默认 `false`）只有两个语义正确的写点（`:586` 窗口矩形、`:589` `windowSizeChange`），第三个写点（**:4713**，挂在 Grid 的 `onAreaChange` 上）拿**组件自身**的宽高判方向。
+2. **七个 `active*()` 全部按它二选一。** `:2886` `activeLayoutMode` / `:2892` `activeGridColumns` / `:2898` `activeListColumns` / `:2920` `activeDraftLayoutMode` / `:2926` `activeDraftGridColumns` / `:2932` `activeDraftListColumns` / `:2938` `activeFolderLayoutMode` / `:2944` `activeFolderGridColumns` / `:2950` `activeFolderListColumns`。
+3. **列数从 3 变 7。** `:2979` `bookshelfColumnCount()` = `Math.max(1, Math.round(mode === 1 ? this.activeGridColumns() : this.activeListColumns()))`；默认值竖屏 **3**（`model/BookshelfLayout.ets:187`）、横屏 **7**（`:210`），与上游 `BookshelfSettingsRepository.kt:57`/`:59` 同口径。`:2970` `bookshelfColumnsTemplate()` 拼 7 个 `1fr`。
+4. **封面不跟着缩。** `:3059-3064` `gridCoverColumnWidth()` 取设置值 120vp（默认 `BookshelfLayout.ets:193`），`:4588` `.width(this.gridCoverColumnWidth()).aspectRatio(5 / 7)`。竖屏可用宽 365vp 减左右 padding 24、减 6 个 8vp 缝隙 = 293vp，7 列每格 41vp（`bookshelfCoverSlotWidth()` 再减 8 给封面留白，实为 33vp）；而卡片仍按 120vp 画，7 张共 840vp 挤进 293vp ⇒ 需要约 2.9 倍宽度，视觉上就是「挤在一起、溢出格子」。
+
+### 9.3 根因一（B-09，主要）：用组件区域尺寸判屏幕方向
+
+本地（`BookshelfPage.ets:4703-4715`）：
+
+```typescript
+.onAreaChange((_oldArea: Area, newArea: Area) => {
+  const width = parseFloat(String(newArea.width));
+  const height = parseFloat(String(newArea.height));
+  if (Number.isFinite(width) && Math.abs(width - this.bookshelfGridWidth) > 0.5) {
+    this.bookshelfGridWidth = width;
+  }
+  // 旋转会改变容器宽高，这里再兜底刷新一次方向（窗口尺寸回调之外的第二道保险）。
+  if (Number.isFinite(width) && Number.isFinite(height)) {
+    const landscape: boolean = width > height;
+    if (landscape !== this.isLandscape) { this.isLandscape = landscape; }
+  }
+})
+```
+
+上游（`legado-with-MD3/app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfScreen.kt:1698-1699`）：
+
+```kotlin
+val configuration = LocalConfiguration.current
+val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+```
+
+同一文件另有 `:524-525`（文件夹视图）与 `:63-64`（设置面板）三处同口径，全部读 `LocalConfiguration.current.orientation`。上游判的**永远是系统配置的方向**，与任何组件的当前尺寸无关。
+
+**口径错在哪**：Grid 的高度 = 整页高减顶栏，竖屏下恒远大于宽。它只有在**某一帧高度报成 0 或极小**时才会被读成「宽 > 高」。也就是说，`width > height` 这个判据在竖屏正常布局下永远为假，只能在异常帧为真——而它一旦为真就直接改了全局方向状态，没有二次确认、没有回退时限。注释 `:4710` 的意图是「旋转时兜底」，但实际效果是「任何让 Grid 矮于宽的瞬间都当旋转」。
+
+### 9.4 根因二（B-10）：0 值守卫漏了高度侧
+
+`:4711` 的守卫是 `Number.isFinite(width) && Number.isFinite(height)` —— **`Number.isFinite(0)` 为 `true`**，所以 `height = 0` 直接进比较，得 `landscape = true`。
+
+同一回调里宽度侧是有 0 值意识的：`:3031` `bookshelfCoverSlotWidth()` 开头 `if (this.bookshelfGridWidth <= 0) { return 0; }`、`:3063` `return slot > 0 ? slot : 84`（格子宽未知时给上游形参默认值 84）。**作者知道尺寸在首帧会拿到 0，只在宽度侧做了守卫，高度侧没有。** 这是本仓内部的证据，不是外部推断。
+
+### 9.5 能拿到「矮于宽」的帧：候选与把握程度
+
+| 候选 | 机制 | 把握 |
+| --- | --- | --- |
+| Grid 重建首帧 | 三态分支切换（`:4388` 分组锁定态 / `:4390` 有书态 / `:4750` 空态与搜索态）时旧 Grid 销毁、新 Grid 首帧可能先报 `(width, 0)` | 静态推断，未验 |
+| 下拉刷新换数据源 | `:714 handlePullRefresh()` → `:718 onPullRefresh(...)` 重载 → `LazyForEach` 数据替换，Grid 可能整块重算 | 静态推断，未验 |
+| 顶栏折叠/展开动画的中间帧 | `:4716-4729 onScroll` 用 `curves.springMotion(0.35, 0.86)` 改 `collapsedHeader`（`:303`），顶栏换高度会改 Grid 可用高；差值只有折叠前后的顶栏高，不足以让 Grid 矮于宽，但动画中间帧的测量值未验 | 差值不足，只能解释抖动不能解释翻转 |
+| 软键盘 / 小窗 / 分屏 | 可用高被压到小于宽时判据真的成立 | 静态推断；书架页内 `searchQuery`（`:4754`）存在页内搜索，但未见键盘避让设置 |
+
+用户说「一直以来的问题」「滑动时」，最贴合的是前两条（滚动到顶/底触发加载、下拉刷新）。**哪一帧真报 0 没有上机日志，本节不下断言**；但即使没有这一帧，B-09 的口径错误与 B-10 的守卫漏洞都是独立成立的缺陷。
+
+### 9.6 根因三（B-11，放大器）：封面宽度按设置值写死，不随格子缩放
+
+`BookshelfPage.ets:3059-3064`：
+
+```typescript
+private gridCoverColumnWidth(): number {
+  const configured = Math.max(0, Math.round(this.layout.bookshelfGridCoverWidth));
+  if (configured > 0) { return configured; }
+  const slot = this.bookshelfCoverSlotWidth();
+  return slot > 0 ? slot : 84;
+}
+```
+
+注释 `:3050-3058` 自述：上游 `BookItem.kt:839` 把 `settings.bookshelfGridCoverWidth` 原样传给 `BookshelfGridItem(coverWidth = ...)`，`:107` 就是 `Column(Modifier.width(coverWidth.dp))`，**没有「和格子宽取小」这一步**，格子比封面窄时上游允许溢出；改前的 `Math.min(格子宽, 设置值)` 是上游没有的约束。
+
+**判定**：这条路本身是对的（对齐上游），在列数正确时不会出问题（3 列 × 120vp = 360vp，正好一屏）。它只是把 B-09 的后果从「变小、还能看」放大成「溢出、挤成一团」。所以**不要用「恢复 `Math.min`」来挡 B-09**——那是让本地替上游加约束。用户看到的两阶段差异（重构前变小 / 现在挤在一起）恰好证明：症状随这条实现变，根因不在这里。
+
+### 9.7 缺陷表
+
+| 编号 | 严重度 | 类别 | 一句话 | 证据（`BookshelfPage.ets` 为主） |
+| --- | --- | --- | --- | --- |
+| B-09 | 高 | 口径错误 | 用 Grid 组件的宽高判屏幕方向；竖屏只要有一帧 Grid 矮于宽就把整个书架切到横屏那套设置 | `:4711-4714`（判据）vs 上游 `BookshelfScreen.kt:1698-1699`（`LocalConfiguration.current.orientation`）；另有 `:63-64`/`:524-525` 同口径 |
+| B-10 | 中 | 防御缺口 | 守卫用 `Number.isFinite`，0 是 finite，`height = 0` 直接判成横屏；宽度侧有 `<= 0` 守卫，高度侧没有 | `:4711` vs `:3031`/`:3063`（宽度侧 0 值处理） |
+| B-11 | 低 | 放大器（非缺陷） | 封面宽固定取设置值 120vp、不与格子宽取小，列数一变就横向溢出 | `:3059-3064` + `:4588` + `model/BookshelfLayout.ets:193`（默认 120）；对齐上游 `BookItem.kt:839`/`:107` |
+
+三条里 **只有 B-09 会让用户看见变化**；B-10 是它为什么「偶尔」发生、B-11 是它为什么「看起来是挤」而不是「变小」。
+
+### 9.8 方案
+
+**P1（一行级，推荐先做）：删掉 Grid 上的方向判定，只保留尺寸。**
+
+把 `:4710-4714` 整段去掉，`onAreaChange` 只留宽度（`:4705-4709`）。方向由 `:586`/`:589` 两处负责——它们读的是窗口矩形与 `windowSizeChange` 的 px 尺寸，语义正确、旋转必触发，注释 `:575-579` 自己也是这么写的（「同时订阅 `windowSizeChange`，旋转后立刻刷新 `isLandscape`」）。`onAreaChange` 那条「第二道保险」是多出来的，且保险本身有风险。
+
+验收：竖屏滑动到顶/底、下拉刷新、切分组、进出搜索态各 3 次，列数始终 3；旋转一次，列数按横屏设置生效（默认 7），旋回竖屏回 3。
+
+**P2（若坚持要组件级兜底）：把判据换成屏幕尺寸，不用组件尺寸。**
+
+可用 `@ohos.display` 的 `display.getDefaultDisplaySync()`（拿到 `width`/`height`，px）或继续用 `window.getWindowProperties().windowRect`，与 `:586` 同一口径；并且**必须**加两道守卫：`height > 0 && width > 0`（不是 `isFinite`），以及「翻转需连续两帧一致」或「只在面积变化超过阈值时才接受」——避免中间帧翻转。
+
+**P3（可选，观测）：在 `:4711` 前后打一行 `hilog`，记录 `width/height` 与翻转方向。** 上机滑动一次就能确认 9.5 里哪条候选是真的。这一条不改行为，只取证据，建议与 P1 分开做（P1 会删掉这行）。
+
+**不推荐**：
+
+- 恢复 `gridCoverColumnWidth()` 的 `Math.min`。列数一旦正确（3 列），120vp 本来就不溢出；恢复取小等于在正常路径上引入上游没有的约束，与「还原上游是最高宗旨」相抵。
+- 在 `bookshelfColumnCount()` 里加 `Math.min(columns, 屏宽/最小卡宽)` 之类的兜底。列的语义是用户设置，不该被宽度静默改写；上游 `BookshelfScreen.kt:985-988` 只有 `coerceAtLeast(1)`。
+
+### 9.9 复核命令
+
+```bash
+# 1) 三个方向写点（只有第三个用组件尺寸）
+grep -n "isLandscape" entry/src/main/ets/pages/BookshelfPage.ets
+
+# 2) Grid 的 onAreaChange 全文
+sed -n "4703,4715p" entry/src/main/ets/pages/BookshelfPage.ets
+
+# 3) 宽度侧的 0 值守卫（与高度侧对比）
+sed -n "3030,3038p;3059,3064p" entry/src/main/ets/pages/BookshelfPage.ets
+
+# 4) 列数默认值与封面宽默认值
+grep -n "bookshelfLayoutGridPortrait\|bookshelfLayoutGridLandscape\|bookshelfGridCoverWidth" entry/src/main/ets/model/BookshelfLayout.ets
+
+# 5) 上游口径
+grep -rn "LocalConfiguration.current\|Configuration.ORIENTATION_LANDSCAPE" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfScreen.kt
+
+# 6) 卡片宽度是否与格子宽取小
+grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
+```
+
+### 9.10 没做的
+
+- **没上机复现。** 三条根因都是静态推导：B-09 是口径对照（组件尺寸 vs 系统配置）、B-10 是 `Number.isFinite(0) === true` 的语言事实、B-11 是宽度算式的算术。没有一次滑动录屏，也没有那一帧 `width/height` 的日志。
+- **没确证「哪一帧 Grid 矮于宽」。** 9.5 的四条候选全部标了「静态推断，未验」。用户描述能确定的是「列数变成 7」这个结果，中间那一环要 P3 的日志才能钉死。
+- **没量七列实际的溢出像素。** 9.2 第 4 步的 293vp / 41vp（减 8 为 33vp）/ 840vp 全是按「屏宽 365vp、左右内边距 12×2、缝隙 8×6、封面宽默认 120vp」算出的，未考虑真机的实际 vp 宽与用户改过的封面宽度设置。
+- **没改任何代码。** 本轮只读，只追加本节。
