@@ -1,11 +1,20 @@
 import { media } from '@kit.MediaKit';
-import { rcp } from '@kit.RemoteCommunicationKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
 import { md5Hex32 } from '../data/BackupCrypto';
+import { BookRepository } from '../data/BookRepository';
+import { ReadAloudAudioRepository } from '../data/ReadAloudAudioRepository';
+import { coerceReadAloudSpeed, readAloudPlaybackRate } from './PlaybackTimer';
+import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
+import { HttpTtsEmotionMapper, HTTP_TTS_EMOTION_VERSION } from './HttpTtsEmotionMapper';
+import { HttpTtsLoginStore, HttpTtsLoginState } from './HttpTtsLoginStore';
+import {
+  AnalyzeUrl, BookSource, BookSourceStageWebRuntime, HttpClient, HttpBinaryResponse,
+  JsRuntime, SourceRuntimeStage, StageWebRuntimeRequest
+} from '@legado/sourceengine';
 
 /**
  * 批8：HTTP 朗读源的合成与播放（对齐上游 HttpTtsAudioSynthesizer + AVPlayer）。
@@ -13,36 +22,80 @@ import { md5Hex32 } from '../data/BackupCrypto';
  * 与系统 TTS 的关键差异：
  * - 系统 TTS 的 speak 只能吃文本、且无调速；HTTP 源返回的是音频字节，
  *   本类把每段的音频下载到 cacheDir 临时文件，用 AVPlayer(fdSrc) 播放。
- * - 只有这里 setSpeed 真生效：ttsSpeechRate(1..10) 映射到 AVPlayer 的 10 档 PlaybackSpeed，
+ * - 只有这里真生效：ttsSpeechRate(0..80) 经 (speed + 5) / 10 换成实际倍率，交给
+ *   AVPlayer.setPlaybackRate 连续调速（上游 HttpReadAloudService.kt:137-145 同一换算）。
  *   这是批5「系统朗读不支持调速，此设置用于 HTTP 朗读源」那句话的落点。
  *
- * 平台边界（如实记录，任务书 8.4）：
- * - 上游 AnalyzeUrl 的 {{...}} 模板与 JS、loginCheckJs、jsLib 都依赖 Rhino；
- *   鸿蒙无 JS 引擎，这些字段只保留不执行。用户源必须是纯 URL 源。
- * - 本地 URL 拼接固定为：{url}?{textParam}={编码正文}&{speedParam}={speakSpeed}&{toneParam}={speakerId}；
+ * URL 构建（对齐上游 HttpTtsAudioSynthesizer.openStream 构造的 AnalyzeUrl）：
+ * - url 含 {{ }} 时走模板求值：用引擎 JsRuntime 注入上游那六个朗读变量
+ *   （speakText / speakSpeed / currentToneID / currentSpeakerName /
+ *   currentEmotionName / currentEmotionTag，见 AnalyzeUrl.kt:387-392），
+ *   再 evalTemplate 求值。例：`?v={{currentToneID}}&t={{speakText}}`。
+ * - url 不含 {{ }} 时按参数名拼：{url}?{textParam}={编码正文}&{speedParam}={speakSpeed}&{toneParam}={speakerId}；
  *   参数名为空串时不发该项；url 已含 ? 时用 & 追加。
+ * - 请求头：`source.header` 支持 JSON 对象与按行 `k: v` 两种写法，解析后挂到独立的
+ *   rcp 会话上（`SessionConfiguration.headers`，见 @hms.collaboration.rcp.d.ts:4481），
+ *   对齐上游 `AnalyzeUrl.kt:148-156` 的 `source.getHeaderMap(...)` → `headerMap.putAll(it)`。
+ * 抓取与登录校验（对齐上游 HttpTtsAudioSynthesizer.openStream）：
+ * - 抓取改走引擎 `AnalyzeUrl.fetchBinary`——它内部完成 `@js:` 头规则求值、`url,{json}` 选项解析
+ *   （method/body/headers）、Cookie 注入与登录头合并，比原先的 rcp 会话直连多了整条书源语义。
+ * - `loginCheckJs` 用引擎的脚本宿主 `BookSourceStageWebRuntime` 跑：首次响应作为 seed 交给脚本的
+ *   `result`，脚本里的 `java.ajax()` / `java.getResponse()` 经 binaryFetcher 真发请求，末尾返回的
+ *   Response 取代原响应（上游 HttpTtsAudioSynthesizer.kt:100-106 同一语义）。`jsLib` 由宿主按
+ *   上游口径拼在脚本头部执行（BookSourceStageWebRuntime.ts:1140-1143）。
+ * - 登录态（loginHeader / loginInfo / variable）落在 HttpTtsLoginStore：TTS 源不是 LocalBookSource，
+ *   走不到 BookSourceRuntimePersistenceImpl，只能自己存一份偏好。
+ * - 响应校验照上游 HttpTtsAudioSynthesizer.kt:110-118：Content-Type 去掉 `;` 参数后命中
+ *   `application/json`、`text/*`，或与源声明的 contentType 正则不符，都算合成失败。
  */
 export interface HttpTtsSpeakCallbacks {
   onComplete: () => void;
   onError: (message: string) => void;
 }
 
-/** 音色目录条目（{url}?catalog=1 解析结果）。 */
-export interface CatalogVoice {
-  speakerId: string;
-  displayName: string;
-}
+/*
+ * 音色目录：上游 `CloudTtsViewModel.kt:478-492 discoverVoices()` 的 ENGINE_HTTP 分支
+ * **不拉任何远程目录**，只返回一条虚拟项「引擎默认音色」（`DEFAULT_ENGINE_VOICE_ID = "__engine_default__"`，
+ * `CloudTtsViewModel.kt:1314`；文案 values-zh-rCN/strings.xml:3441）。
+ * HTTP 源的真实音色只从导入的 `speakersJson` 同步（`SyncReadAloudVoicesUseCase`）。
+ * 本地此前走自造约定 `{url}?catalog=1` 运行时拉目录，与上游不符，已删除；
+ * 该占位项由 `pages/ReadAloudEnginePage.ets` 的 `discoverVoices()` 生成。
+ */
 
 export class HttpTtsPlayer {
   private static instance: HttpTtsPlayer | null = null;
   private player: media.AVPlayer | null = null;
-  private session: rcp.Session | null = null;
+  /** 单次合成的传输超时：上游 readTimeout 300 秒（HttpTtsAudioSynthesizer.kt:88）。 */
+  private static readonly HTTP_TTS_TIMEOUT_MS: number = 300000;
+  /** 单段音频上限 32MB，与引擎 HttpClient 的默认响应上限同量级。 */
+  private static readonly HTTP_TTS_MAX_BYTES: number = 32 * 1024 * 1024;
   private tempFile: string = '';
   private tempIsCache: boolean = false;
   private currentFd: number = -1;
   private generation: number = 0;
   private callbacks: HttpTtsSpeakCallbacks | null = null;
+  /**
+   * 当前朗读的书标识（= `book.contentPath`），下载区按它分目录。
+   * 上游从 `ReadBook.bookUrl` 直接取；本地没有全局当前书，由调用方在读起时设进来。
+   */
+  private bookUrl: string = '';
+  /** 当前朗读的章名，下载区文件名第一段就是它的 md5（上游 `md5SpeakFileName`）。 */
+  private bookChapterTitle: string = '';
+
+  /** 设当前朗读的书标识（= `book.contentPath`），下载区按它分目录查。 */
+  setBookUrl(bookUrl: string): void {
+    this.bookUrl = bookUrl;
+  }
+
+  /** 设当前朗读的章名，供下载区文件名计算（与 `setBookUrl` 一起在读起时设）。 */
+  setChapterTitle(chapterTitle: string): void {
+    this.bookChapterTitle = chapterTitle;
+  }
   private paused: boolean = false;
+  /** 当前这一段的段级变声器预设名（上游 cue.voiceEffect），供 applyRate 重算倍率。 */
+  private currentEffect: string = '';
+  /** 当前这一段所属角色 id（上游 cue.characterId）。 */
+  private currentCharacterId: string = '';
   // 批9 9.1-2：并发限流 Map<sourceId, active> + 等待队列，上限 coerceIn(1,8)。
   private activeBySource: Map<number, number> = new Map();
   private waitQueue: Array<() => void> = [];
@@ -57,11 +110,104 @@ export class HttpTtsPlayer {
     return HttpTtsPlayer.instance;
   }
 
-  /** 批9 9.1-1：缓存 key = md5(sourceKey-|-(speed)-|-(content))，三要素缺一不可（对齐上游 HttpReadAloudService.kt:1571）。 */
-  static cacheKey(source: HttpTts, rate: number, text: string): string {
-    const sourceKey = `${source.id}-${source.url}`;
+  /**
+   * 实际播放倍率 = 朗读语速倍率 × 这一段变声器预设的语速倍率。
+   *
+   * 对齐上游 `HttpReadAloudService.kt:222-223` 的
+   * `VoiceEffectAudio.parameters(cueEffect(index), globalPlaybackSpeed)`：
+   * 先把 0..80 的档位换算成 (speed + 5) / 10 的倍率，再乘预设的 `speed` 并夹到
+   * `[MIN_SPEED, MAX_SPEED]`（0.5..2），最后按 AVPlayer 的取值区间 [0.125, 8] 兜一次底。
+   *
+   * 音高（上游同一个 `PlaybackParameters.pitch`）在 AVPlayer 没有对应 API
+   * （`@ohos.multimedia.media.d.ts` 只有 `setPlaybackRate`），只落语速。
+   */
+  private static playbackRateWithEffect(rate: number, effect: string,
+    characterId: string): number {
+    const base = (coerceReadAloudSpeed(rate) + 5) / 10;
+    const preset = VoiceEffectStore.ofSpeech(
+      effect.length > 0 ? effect : undefined,
+      characterId.length > 0 ? characterId : undefined);
+    const withEffect = VoiceEffectStore.speedOf(preset, base);
+    return Math.max(0.125, Math.min(8, withEffect));
+  }
+
+  /**
+   * 合成缓存的源键，逐条对齐上游 `HttpTtsAudioSynthesizer.kt:150-159 httpTtsAudioCacheSourceKey`。
+   *
+   * 上游注释原文：「保留旧默认音色在默认合成语速下的离线缓存。」——旧默认音色
+   * （`speakerId` 空、无情绪、源语速为 5 或缺省、情绪目录解析为空）直接退化成源 URL，
+   * 这样升级后原来的缓存还能命中。
+   *
+   * 其余情况把**九个要素**全拼进键：音色 id / 音色 revision / 源 id / 音色 speakerId /
+   * 情绪 / 情绪目录版本 / 情绪目录 JSON / 源语速 / 源 lastUpdateTime / 源 header /
+   * 源 jsLib / 源 url。上游注释专门写了为什么要带音色与情绪：`currentToneID` 这些变量
+   * 会拼进 URL，只认 URL 的话同一句换角色会命中上一句用别的音色合成好的缓存。
+   */
+  private static cacheSourceKey(source: HttpTts, voice: ReadAloudVoice | null,
+    emotion: string): string {
+    const speakerId = voice === null ? '' : voice.speakerId;
+    const catalogJson = voice === null ? '' : voice.emotionCatalogJson;
+    const sourceSpeed = source.speed === undefined ? 5 : source.speed;
+    const catalog = HttpTtsEmotionMapper.parseCatalog(catalogJson);
+    if (speakerId.length === 0 && emotion.length === 0 && sourceSpeed === 5 &&
+      catalog.length === 0) {
+      return source.url;
+    }
+    const voiceId = voice === null ? '' : voice.id;
+    const revision = voice === null ? 0 : voice.revision;
+    const header = source.header === undefined ? '' : source.header;
+    const jsLib = source.jsLib === undefined ? '' : source.jsLib;
+    return `http:${voiceId}:${revision}:${source.id}:${speakerId}:${emotion}:` +
+      `${HTTP_TTS_EMOTION_VERSION}:${catalogJson}:${sourceSpeed}:${source.lastUpdateTime}:` +
+      `${header}:${jsLib}:${source.url}`;
+  }
+
+  /**
+   * 缓存 key = md5(源键 连字符 speechRate 连字符 正文)，对齐上游
+   * `HttpReadAloudService.kt:1564-1573 md5SpeakFileName` 的第二个 md5（第一个是章名，
+   * 本地不落章节级音频文件，只有单段缓存，所以不带章名）。
+   */
+  static cacheKey(source: HttpTts, voice: ReadAloudVoice | null, rate: number,
+    text: string, emotion: string = ''): string {
+    const sourceKey = HttpTtsPlayer.cacheSourceKey(source, voice, emotion);
     const speechRate = HttpTtsPlayer.speakSpeed(source) + rate;
     return md5Hex32(`${sourceKey}-|-${speechRate}-|-${text}`);
+  }
+
+  /**
+   * 下载区文件名，逐字对齐上游 `HttpReadAloudService.kt:1564-1573 md5SpeakFileName`：
+   * `md5Encode16(chapterTitle) + "_" + md5Encode16("$sourceKey-|-$speechRate-|-$content")`。
+   *
+   * 与 `cacheKey` 的差别是**多一段章名 md5**：上游朗读缓存按「章名 + 源键 + 语速 + 正文」
+   * 命名，下载区沿用同一套名字，这样朗读时按同一个名字就能在下载区命中，
+   * 不必再合成一遍（上游 `speakFileForPlay` 先认下载区、再认缓存）。
+   *
+   * `speechRate` 取 `speakSpeed(source) + rate`，与 `cacheKey` 同一个换算
+   * （上游 `speechRate = speechRatePlay + 5`，本地 `speakSpeed` 已含 +5）。
+   */
+  static downloadFileName(chapterTitle: string, source: HttpTts | null,
+    voice: ReadAloudVoice | null, rate: number, text: string, emotion: string = ''): string {
+    const sourceKey = source === null ? '' : HttpTtsPlayer.cacheSourceKey(source, voice, emotion);
+    const speechRate = source === null ? rate : HttpTtsPlayer.speakSpeed(source) + rate;
+    const titlePart = BookRepository.md5Encode16(chapterTitle);
+    const bodyPart = md5Hex32(`${sourceKey}-|-${speechRate}-|-${text}`);
+    return `${titlePart}_${bodyPart}`;
+  }
+
+  /**
+   * 下载区里这一句的音频路径；没有就返回空串。
+   * 对齐上游 `HttpReadAloudService.kt:1781 speakFileForPlay`：
+   * `ReadAloudAudioStore.downloadedFile(bookUrl, name) ?: getSpeakFileAsMd5(name)` ——
+   * **播放先认下载区、再认缓存**。听书下载过的句子直接播本地那份，不联网也不重新合成。
+   */
+  static downloadedAudio(context: Context, bookUrl: string, source: HttpTts | null,
+    voice: ReadAloudVoice | null, rate: number, text: string, emotion: string = '',
+    chapterTitle: string = ''): string {
+    if (bookUrl.length === 0) {
+      return '';
+    }
+    const fileName = HttpTtsPlayer.downloadFileName(chapterTitle, source, voice, rate, text, emotion);
+    return ReadAloudAudioRepository.downloadedFile(context, bookUrl, fileName);
   }
 
   /** 并发上限：source.synthesisThreadCount 夹到 1..8（对齐上游 coerceIn(1,8)）。 */
@@ -100,26 +246,24 @@ export class HttpTtsPlayer {
 
   /** 批9 9.1-5：预合成下一段——后台下载并按三要素 key 缓存，念到时直接命中。 */
   preload(context: Context, source: HttpTts, voice: ReadAloudVoice | null,
-    text: string, rate: number): void {
-    const key = HttpTtsPlayer.cacheKey(source, rate, text);
+    text: string, rate: number, emotion: string = ''): void {
+    const key = HttpTtsPlayer.cacheKey(source, voice, rate, text, emotion);
     if (this.audioCache.has(key) || key === this.preloadPending) {
       return;
     }
+    // 上游 `speakFileForPlay` 的同一优先级：下载区有这份音频就直接指过去，不再预合成。
+    const downloaded = HttpTtsPlayer.downloadedAudio(context, this.bookUrl, source, voice, rate,
+      text, emotion, this.bookChapterTitle);
+    if (downloaded.length > 0) {
+      this.audioCache.set(key, downloaded);
+      return;
+    }
     this.preloadPending = key;
-    const url = HttpTtsPlayer.buildUrl(source, text, voice);
-    const session = HttpTtsPlayer.ensureSharedSession();
+    const url = HttpTtsPlayer.buildUrl(source, text, voice, emotion);
     const file = `${context.cacheDir}/legado_preload_${key}.audio`;
-    session.downloadToFile(url, { kind: 'file', file: file }).then((response: rcp.Response): void => {
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        try {
-          if (fs.statSync(file).size > 0) {
-            this.audioCache.set(key, file);
-          } else {
-            HttpTtsPlayer.safeUnlink(file);
-          }
-        } catch (_) {
-          HttpTtsPlayer.safeUnlink(file);
-        }
+    HttpTtsPlayer.synthesizeTo(context, source, url, file).then((ok: boolean): void => {
+      if (ok) {
+        this.audioCache.set(key, file);
       } else {
         HttpTtsPlayer.safeUnlink(file);
       }
@@ -132,23 +276,222 @@ export class HttpTtsPlayer {
     });
   }
 
-  /** ttsSpeechRate(1..10) → AVPlayer 10 档；1 对应 0.75x，5 对应 1.00x（正常速）。 */
-  static speedEnum(rate: number): media.PlaybackSpeed {
-    const speeds: media.PlaybackSpeed[] = [
-      media.PlaybackSpeed.SPEED_FORWARD_0_75_X,
-      media.PlaybackSpeed.SPEED_FORWARD_1_00_X,
-      media.PlaybackSpeed.SPEED_FORWARD_1_25_X,
-      media.PlaybackSpeed.SPEED_FORWARD_1_75_X,
-      media.PlaybackSpeed.SPEED_FORWARD_2_00_X,
-      media.PlaybackSpeed.SPEED_FORWARD_0_50_X,
-      media.PlaybackSpeed.SPEED_FORWARD_1_50_X,
-      media.PlaybackSpeed.SPEED_FORWARD_3_00_X,
-      media.PlaybackSpeed.SPEED_FORWARD_0_25_X,
-      media.PlaybackSpeed.SPEED_FORWARD_0_125_X
-    ];
-    const idx = Math.max(0, Math.min(9, Math.round(rate) - 1));
-    const chosen = speeds[idx];
-    return chosen === undefined ? media.PlaybackSpeed.SPEED_FORWARD_1_00_X : chosen;
+  /**
+   * 合成一段音频到文件（预合成与正式合成共用）。
+   * 返回 false 表示「按上游口径这次响应不是可用音频」，调用方按失败处理。
+   */
+  private static async synthesizeTo(context: Context, source: HttpTts,
+    url: string, file: string): Promise<boolean> {
+    const login = await HttpTtsLoginStore.load(context, source.id);
+    const first = await HttpTtsPlayer.fetchAudio(source, login, url);
+    const audio = await HttpTtsPlayer.applyLoginCheckJs(context, source, login, url, first);
+    if (audio.statusCode < 200 || audio.statusCode >= 300) {
+      return false;
+    }
+    if (HttpTtsPlayer.audioRejection(source, audio).length > 0) {
+      return false;
+    }
+    if (audio.data.length === 0) {
+      return false;
+    }
+    HttpTtsPlayer.writeBytes(file, audio.data);
+    return true;
+  }
+
+  /**
+   * 上游 `HttpTtsAudioSynthesizer.synthesize(voice, text, output)`：试听、实时、后台共用
+   * 同一条「源 → 文件」路径。正式朗读走 speak（多一层并发槽、代次校验与 AVPlayer），
+   * 试听只要一次落盘，所以单独公开这一层。
+   * 失败时抛错，文案照上游：非 2xx 报状态码、Content-Type 不符报 `TTS服务器返回错误：…`、
+   * 空音频报 `cloud_tts_no_audio`（上游 :608-610 的 HTTP 分支用的就是这条资源）。
+   */
+  static async synthesizeToFile(context: Context, source: HttpTts,
+    voice: ReadAloudVoice | null, text: string, emotion: string, file: string): Promise<void> {
+    const url = HttpTtsPlayer.buildUrl(source, text, voice, emotion);
+    const login = await HttpTtsLoginStore.load(context, source.id);
+    const first = await HttpTtsPlayer.fetchAudio(source, login, url);
+    const audio = await HttpTtsPlayer.applyLoginCheckJs(context, source, login, url, first);
+    if (audio.statusCode < 200 || audio.statusCode >= 300) {
+      throw new Error(`合成失败（HTTP ${audio.statusCode}）`);
+    }
+    const rejected = HttpTtsPlayer.audioRejection(source, audio);
+    if (rejected.length > 0) {
+      throw new Error(rejected);
+    }
+    if (audio.data.length === 0) {
+      throw new Error('云 TTS 没有返回有效音频');
+    }
+    // 上游 :51 的 `output.parentFile?.mkdirs()`：试听目录可能是第一次用。
+    const slash = file.lastIndexOf('/');
+    if (slash > 0) {
+      const dir = file.substring(0, slash);
+      if (!fs.accessSync(dir)) {
+        // 上游 `File.mkdirs()` 递归建目录，多级父目录一次建全。
+        fs.mkdirSync(dir, true);
+      }
+    }
+    HttpTtsPlayer.writeBytes(file, audio.data);
+  }
+
+  /**
+   * 把一条 HTTP 朗读源映射成引擎的 BookSource，供 AnalyzeUrl 与脚本宿主使用。
+   * 字段对齐上游 BaseSource：TTS 源没有真实站点，`bookSourceUrl` 只作身份与 Cookie 归属，
+   * 用 `tts://<id>` 保证唯一；header/loginUrl/loginCheckJs/jsLib 逐字照搬。
+   */
+  private static engineSourceOf(source: HttpTts, login: HttpTtsLoginState): BookSource {
+    const engine = new BookSource();
+    engine.bookSourceUrl = `tts://${source.id}`;
+    engine.bookSourceName = source.name;
+    engine.bookSourceType = 1;
+    engine.header = source.header === undefined ? '' : source.header;
+    engine.loginUrl = source.loginUrl === undefined ? '' : source.loginUrl;
+    engine.loginCheckJs = source.loginCheckJs === undefined ? '' : source.loginCheckJs;
+    engine.jsLib = source.jsLib === undefined ? '' : source.jsLib;
+    engine.loginHeader = login.loginHeader;
+    engine.loginInfo = login.loginInfo;
+    engine.variable = login.variable;
+    engine.enabledCookieJar = source.enabledCookieJar !== false;
+    return engine;
+  }
+
+  /**
+   * 抓一次音频字节。走引擎 AnalyzeUrl.fetchBinary：`@js:` 头规则、`url,{json}` 选项
+   * （method/body/headers）、Cookie 与登录头都在里面统一处理，对齐上游 analyzeUrl()。
+   * `trustSourceAuthoredUrl()` 让登录头也发到 TTS 主机——地址是源作者写的，与上游
+   * `hasLoginHeader = true`（AnalyzeUrl.kt:99）一致。
+   */
+  private static async fetchAudio(source: HttpTts, login: HttpTtsLoginState,
+    spec: string): Promise<HttpBinaryResponse> {
+    const analyze = new AnalyzeUrl(HttpTtsPlayer.engineSourceOf(source, login),
+      new HttpClient(HttpTtsPlayer.HTTP_TTS_TIMEOUT_MS));
+    analyze.trustSourceAuthoredUrl();
+    return await analyze.fetchBinary(spec, HttpTtsPlayer.HTTP_TTS_MAX_BYTES);
+  }
+
+  /**
+   * 跑源里的 loginCheckJs（对齐上游 HttpTtsAudioSynthesizer.kt:100-106）。
+   * 上游拿到第一个 Response 后把它当 `result` 交给 evalJS，脚本末尾返回的 Response 取代原响应
+   * （阿里云语音在令牌过期时正是靠这个重新登录再取一次）。本地把首次响应作为 seed 交给脚本宿主，
+   * 脚本里的 java.ajax()/java.getResponse() 经 binaryFetcher 真发请求，跑完按 binarySpec 取回字节。
+   * 脚本写出的 loginHeader/loginInfo/variable 立即落进 HttpTtsLoginStore，下一段朗读继续用。
+   */
+  private static async applyLoginCheckJs(context: Context, source: HttpTts,
+    login: HttpTtsLoginState, spec: string,
+    first: HttpBinaryResponse): Promise<HttpBinaryResponse> {
+    const script = source.loginCheckJs === undefined ? '' : source.loginCheckJs.trim();
+    if (script.length === 0) {
+      return first;
+    }
+    const fetched: Map<string, HttpBinaryResponse> = new Map<string, HttpBinaryResponse>();
+    const request = new StageWebRuntimeRequest();
+    request.source = HttpTtsPlayer.engineSourceOf(source, login);
+    request.code = script;
+    request.stage = SourceRuntimeStage.LOGIN;
+    request.baseUrl = request.source.bookSourceUrl;
+    request.ownerId = `tts-login-check:${source.id}`;
+    request.seedSpec = spec;
+    request.seedBody = HttpTtsPlayer.decodeUtf8(first.data);
+    request.seedHeaders = JSON.stringify(first.headers === undefined ? {} : first.headers);
+    request.binaryFetcher = async (next: string): Promise<HttpBinaryResponse> => {
+      const response = await HttpTtsPlayer.fetchAudio(source, login, next);
+      fetched.set(next, response);
+      return response;
+    };
+    const result = await BookSourceStageWebRuntime.get().execute(request);
+    const nextLogin: HttpTtsLoginState = {
+      loginHeader: request.source.loginHeader,
+      loginInfo: request.source.loginInfo,
+      variable: request.source.variable
+    };
+    await HttpTtsLoginStore.save(context, source.id, nextLogin);
+    // 只在脚本报错或没拿到重发字节时留一行：正常情况每句都打会把日志刷满。
+    if (result.errorMessage.length > 0 || result.binaryBody.length === 0) {
+      console.warn(`[HttpTts] loginCheckJs 未取到音频 error=${result.errorMessage} ` +
+        `binarySpec=${result.binarySpec} bytes=${result.binaryBody.length} firstStatus=${first.statusCode}`);
+    }
+    if (result.errorMessage.length > 0) {
+      throw new Error(result.errorMessage);
+    }
+    if (result.binaryBody.length === 0) {
+      return first;
+    }
+    const resendSpec = result.binarySpec;
+    const resent = resendSpec.length > 0 && fetched.has(resendSpec)
+      ? fetched.get(resendSpec) : undefined;
+    const audio: HttpBinaryResponse = {
+      url: resent === undefined ? spec : resent.url,
+      statusCode: resent === undefined ? first.statusCode : resent.statusCode,
+      headers: resent === undefined
+        ? (first.headers === undefined ? {} : first.headers) : resent.headers,
+      data: result.binaryBody,
+      success: true
+    };
+    return audio;
+  }
+
+  /**
+   * 上游 HttpTtsAudioSynthesizer.kt:110-118 的响应校验：Content-Type 去掉 `;` 后的参数，
+   * 命中 `application/json`、`text/*`，或与源声明的 contentType 正则不符，都算合成失败。
+   * 返回空串表示通过，否则返回可直接展示的失败文案。
+   */
+  private static audioRejection(source: HttpTts, audio: HttpBinaryResponse): string {
+    const raw = HttpTtsPlayer.headerValue(audio.headers, 'content-type');
+    if (raw.length === 0) {
+      return '';
+    }
+    const contentType = raw.split(';')[0].trim();
+    const expected = source.contentType === undefined ? '' : source.contentType.trim();
+    let mismatch = false;
+    if (expected.length > 0) {
+      try {
+        mismatch = !new RegExp(expected).test(contentType);
+      } catch (_) {
+        mismatch = false;
+      }
+    }
+    if (contentType === 'application/json' || contentType.startsWith('text/') || mismatch) {
+      const body = HttpTtsPlayer.decodeUtf8(audio.data);
+      return `TTS服务器返回错误：${body.length > 0 ? body : contentType}`;
+    }
+    return '';
+  }
+
+  /** 大小写不敏感取响应头：rcp 与引擎各自规范化，键名大小写不保证。 */
+  private static headerValue(headers: Record<string, string> | undefined, name: string): string {
+    if (headers === undefined) {
+      return '';
+    }
+    const lower = name.toLowerCase();
+    const keys: string[] = Object.keys(headers);
+    for (let index = 0; index < keys.length; index++) {
+      if (keys[index].toLowerCase() === lower) {
+        return String(headers[keys[index]]);
+      }
+    }
+    return '';
+  }
+
+  /** UTF-8 解码响应体（喂给 loginCheckJs 的 `result.body().string()`）。 */
+  private static decodeUtf8(data: Uint8Array): string {
+    if (data.length === 0) {
+      return '';
+    }
+    try {
+      return util.TextDecoder.create('utf-8').decodeToString(data, { stream: false });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /** 把字节写进文件（音频落盘）。 */
+  private static writeBytes(path: string, data: Uint8Array): void {
+    const handle = fs.openSync(path,
+      fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(handle.fd, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+    } finally {
+      fs.closeSync(handle);
+    }
   }
 
   /** 上游：speakSpeed = (source.speed ?: 5) + 5。 */
@@ -156,12 +499,15 @@ export class HttpTtsPlayer {
     return (source.speed === undefined ? 5 : source.speed) + 5;
   }
 
-  /** 固定规则拼接合成 URL；catalogUrl 非空时走 {url}?catalog=1。 */
+  /**
+   * 构建合成 URL。
+   * url 含 {{ }} → 走模板求值（上游 AnalyzeUrl 那条路）；否则按参数名拼（本地既有约定）。
+   */
   static buildUrl(source: HttpTts, text: string, voice: ReadAloudVoice | null,
-    catalogUrl?: string): string {
+    emotion: string = ''): string {
     const base = source.url.trim();
-    if (catalogUrl !== undefined && catalogUrl.length > 0) {
-      return HttpTtsPlayer.appendQuery(base, 'catalog=1');
+    if (base.includes('{{') && base.includes('}}')) {
+      return HttpTtsPlayer.evalUrlTemplate(source, base, text, voice, emotion);
     }
     const parts: string[] = [];
     const textParam = (source.textParam === undefined || source.textParam.length === 0)
@@ -178,38 +524,32 @@ export class HttpTtsPlayer {
     return HttpTtsPlayer.appendQuery(base, parts.join('&'));
   }
 
-  private static appendQuery(base: string, query: string): string {
-    return base + (base.includes('?') ? '&' : '?') + query;
+  /**
+   * 模板求值：注入上游那六个朗读变量后 evalTemplate。
+   * 上游 AnalyzeUrl.kt:387-392 的 buildScriptBindings 里朗读相关的就是这六个，
+   * 其余（java/baseUrl/cookie/cache/page/key/book/source/result/infoMap）在朗读场景没有语义。
+   */
+  private static evalUrlTemplate(source: HttpTts, template: string, text: string,
+    voice: ReadAloudVoice | null, emotion: string): string {
+    const catalog = HttpTtsEmotionMapper.parseCatalog(voice === null ? '' : voice.emotionCatalogJson);
+    const mapped = HttpTtsEmotionMapper.map(emotion, catalog);
+    const js = new JsRuntime();
+    js.setVar('speakText', text);
+    js.setVar('speakSpeed', String(HttpTtsPlayer.speakSpeed(source)));
+    js.setVar('currentToneID', voice === null ? '' : voice.speakerId);
+    js.setVar('currentSpeakerName', voice === null ? '' : voice.displayName);
+    js.setVar('currentEmotionName', mapped.emotionName);
+    js.setVar('currentEmotionTag', mapped.emotionTag);
+    try {
+      return js.evalTemplate(template);
+    } catch (error) {
+      console.warn(`[HttpTts] URL 模板求值失败: ${error instanceof Error ? error.message : String(error)}`);
+      return template;
+    }
   }
 
-  /** 拉音色目录：{url}?catalog=1 → [{speakerId, displayName}]。 */
-  static async fetchCatalog(context: Context, source: HttpTts,
-    catalogUrl?: string): Promise<CatalogVoice[]> {
-    const url = HttpTtsPlayer.buildUrl(source, '', null, catalogUrl ?? source.url);
-    const session = HttpTtsPlayer.ensureSharedSession();
-    const file = `${context.cacheDir}/legado_catalog_${Date.now()}.json`;
-    try {
-      const destination: rcp.DownloadToFile = { kind: 'file', file: file };
-      const response = await session.downloadToFile(url, destination);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw new Error(`拉取音色失败（HTTP ${response.statusCode}）`);
-      }
-      const text = HttpTtsPlayer.readText(file);
-      const parsed = JSON.parse(text) as Object[];
-      const voices: CatalogVoice[] = [];
-      parsed.forEach((item: Object): void => {
-        const record = item as Record<string, Object>;
-        const speakerId = record['speakerId'];
-        const displayName = record['displayName'];
-        if (typeof speakerId === 'string' && speakerId.length > 0 &&
-          typeof displayName === 'string' && displayName.length > 0) {
-          voices.push({ speakerId: speakerId, displayName: displayName });
-        }
-      });
-      return voices;
-    } finally {
-      HttpTtsPlayer.safeUnlink(file);
-    }
+  private static appendQuery(base: string, query: string): string {
+    return base + (base.includes('?') ? '&' : '?') + query;
   }
 
   /**
@@ -217,16 +557,25 @@ export class HttpTtsPlayer {
    * generation 版本号防止 stop/切段后旧回调回来误推进。
    */
   async speak(context: Context, source: HttpTts, voice: ReadAloudVoice | null,
-    text: string, rate: number, callbacks: HttpTtsSpeakCallbacks): Promise<void> {
+    text: string, rate: number, callbacks: HttpTtsSpeakCallbacks,
+    effect: string = '', characterId: string = '', emotion: string = ''): Promise<void> {
     this.stop();
     const generation = ++this.generation;
     this.callbacks = callbacks;
     this.paused = false;
-    const url = HttpTtsPlayer.buildUrl(source, text, voice);
-    const session = HttpTtsPlayer.ensureSharedSession();
-    const cacheKey = HttpTtsPlayer.cacheKey(source, rate, text);
+    this.currentEffect = effect;
+    this.currentCharacterId = characterId;
+    const url = HttpTtsPlayer.buildUrl(source, text, voice, emotion);
+    const cacheKey = HttpTtsPlayer.cacheKey(source, voice, rate, text, emotion);
     let file = this.audioCache.get(cacheKey) ?? '';
-    const cached = file.length > 0;
+    let cached = file.length > 0;
+    if (!cached) {
+      // 上游 `speakFileForPlay`：先认下载区、再认缓存。听书下载过的句子
+      // 已经有一份完整音频在下载区，没必要再合成一遍、也不该再占并发槽。
+      file = HttpTtsPlayer.downloadedAudio(context, this.bookUrl, source, voice, rate, text,
+        emotion, this.bookChapterTitle);
+      cached = file.length > 0;
+    }
     if (!cached) {
       file = `${context.cacheDir}/legado_tts_${Date.now()}_${generation}.audio`;
     }
@@ -241,19 +590,27 @@ export class HttpTtsPlayer {
     };
     try {
       if (!cached) {
-        const destination: rcp.DownloadToFile = { kind: 'file', file: file };
-        const response = await session.downloadToFile(url, destination);
+        const login = await HttpTtsLoginStore.load(context, source.id);
+        const first = await HttpTtsPlayer.fetchAudio(source, login, url);
         if (generation !== this.generation) { releaseOnce(); return; }
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          this.failOne(generation, `合成失败（HTTP ${response.statusCode}）`);
+        // loginCheckJs 要能看到「非音频」的首次响应（令牌过期就是这种），
+        // 所以校验放在脚本跑完之后，与上游 HttpTtsAudioSynthesizer.kt:96-118 同一顺序。
+        const audio = await HttpTtsPlayer.applyLoginCheckJs(context, source, login, url, first);
+        if (generation !== this.generation) { releaseOnce(); return; }
+        if (audio.statusCode < 200 || audio.statusCode >= 300) {
+          this.failOne(generation, `合成失败（HTTP ${audio.statusCode}）`);
           return;
         }
-        // 上游 8.3⑤：JSON / text 响应视为「TTS 服务器返回错误」，不是音频。
-        const contentType = String(response.headers['content-type'] ?? '').toLowerCase();
-        if (contentType.includes('application/json') || contentType.includes('text/')) {
-          this.failOne(generation, 'TTS 服务器返回错误（非音频响应）');
+        const rejected = HttpTtsPlayer.audioRejection(source, audio);
+        if (rejected.length > 0) {
+          this.failOne(generation, rejected);
           return;
         }
+        if (audio.data.length === 0) {
+          this.failOne(generation, '合成失败（空音频文件）');
+          return;
+        }
+        HttpTtsPlayer.writeBytes(file, audio.data);
       }
       const stat = fs.statSync(file);
       if (stat.size <= 0) {
@@ -262,7 +619,7 @@ export class HttpTtsPlayer {
       }
       // 下载完成即可释放配额，播放阶段不占合成并发。
       releaseOnce();
-      await this.playFile(generation, file, stat.size, rate);
+      await this.playFile(generation, file, stat.size, rate, effect, characterId);
     } catch (error) {
       console.warn(`[HttpTts] 合成异常: ${error instanceof Error ? error.message : String(error)}`);
       this.failOne(generation, '合成异常');
@@ -272,7 +629,7 @@ export class HttpTtsPlayer {
   }
 
   private async playFile(generation: number, file: string, size: number,
-    rate: number): Promise<void> {
+    rate: number, effect: string, characterId: string): Promise<void> {
     const player = await media.createAVPlayer();
     if (generation !== this.generation) {
       await player.release();
@@ -287,9 +644,13 @@ export class HttpTtsPlayer {
         player.prepare();
       } else if (state === 'prepared') {
         try {
-          player.setSpeed(HttpTtsPlayer.speedEnum(rate));
+          // 上游把档位换算成实际倍率后交给合成链路，本地音频已合成好，倍率作用在播放器上。
+          // 再乘这一段的变声器语速倍率（上游 HttpReadAloudService.kt:222-234 的
+          // VoiceEffectAudio.speedOf(cueEffect(index), globalPlaybackSpeed)）。
+          player.setPlaybackRate(
+            HttpTtsPlayer.playbackRateWithEffect(rate, effect, characterId));
         } catch (error) {
-          console.warn(`[HttpTts] setSpeed 失败: ${(error as BusinessError).message}`);
+          console.warn(`[HttpTts] setPlaybackRate 失败: ${(error as BusinessError).message}`);
         }
         player.play();
       } else if (state === 'completed') {
@@ -315,11 +676,12 @@ export class HttpTtsPlayer {
     }
   }
 
-  /** HTTP 模式下拖动语速滑杆即时生效：对正在播放的 AVPlayer 调 setSpeed。 */
+  /** HTTP 模式下拖动语速滑杆即时生效：对正在播放的 AVPlayer 调 setPlaybackRate。 */
   applyRate(rate: number): void {
     if (this.player !== null) {
       try {
-        this.player.setSpeed(HttpTtsPlayer.speedEnum(rate));
+        this.player.setPlaybackRate(HttpTtsPlayer.playbackRateWithEffect(
+          rate, this.currentEffect, this.currentCharacterId));
         console.info(`[HttpTts] applyRate=${rate}`);
       } catch (error) {
         console.warn(`[HttpTts] applyRate 失败: ${(error as BusinessError).message}`);
@@ -440,6 +802,40 @@ export class HttpTtsPlayer {
     return removed;
   }
 
+  /** 一条缓存文件记录，对应上游 TtsCacheFileUi 的文件三要素（名称 / 大小 / 修改时间）。 */
+  static listCacheFiles(context: Context): HttpTtsCacheFile[] {
+    const files: HttpTtsCacheFile[] = [];
+    try {
+      for (const name of fs.listFileSync(context.cacheDir)) {
+        if (!HttpTtsPlayer.isCacheFile(name)) { continue; }
+        const path = `${context.cacheDir}/${name}`;
+        try {
+          const stat = fs.statSync(path);
+          files.push(new HttpTtsCacheFile(name, stat.size, stat.mtime));
+        } catch (_) {
+          // 单个文件 stat 失败跳过
+        }
+      }
+    } catch (_) {
+      // 缓存目录不可读时返回空清单
+    }
+    // 上游按 lastModified 倒序（TtsCacheViewModel.kt:loadCache 的 sortedByDescending）。
+    files.sort((left: HttpTtsCacheFile, right: HttpTtsCacheFile): number => right.mtime - left.mtime);
+    return files;
+  }
+
+  /** 删除单个缓存文件（上游 TtsCacheIntent.DeleteFile）。返回是否真的删掉了。 */
+  static deleteCacheFile(context: Context, name: string): boolean {
+    if (!HttpTtsPlayer.isCacheFile(name)) { return false; }
+    const path = `${context.cacheDir}/${name}`;
+    try {
+      HttpTtsPlayer.safeUnlink(path);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /** 退出朗读清整个缓存目录里的合成临时文件。 */
   clearCache(context: Context): void {
     try {
@@ -454,29 +850,6 @@ export class HttpTtsPlayer {
     this.audioCache.clear();
   }
 
-  private static ensureSharedSession(): rcp.Session {
-    const inst = HttpTtsPlayer.getInstance();
-    if (inst.session === null) {
-      // SessionConfiguration 只接受 headers 等已知键；会话级 transfer 超时不是它的字段，
-      // 用默认配置即可（合成请求走 downloadToFile，默认传输超时已足够）。
-      inst.session = rcp.createSession({});
-    }
-    return inst.session;
-  }
-
-  private static readText(path: string): string {
-    const file = fs.openSync(path, fs.OpenMode.READ_ONLY);
-    try {
-      const stat = fs.statSync(file.fd);
-      const buf = new ArrayBuffer(stat.size);
-      const len = fs.readSync(file.fd, buf);
-      const decoder = new util.TextDecoder('utf-8');
-      return decoder.decode(new Uint8Array(buf.slice(0, len)));
-    } finally {
-      fs.closeSync(file);
-    }
-  }
-
   private static safeUnlink(path: string): void {
     if (path.length === 0) { return; }
     try {
@@ -486,5 +859,19 @@ export class HttpTtsPlayer {
     } catch (_) {
       // 文件可能已被删，忽略
     }
+  }
+}
+
+/** 一条朗读缓存文件。字段与上游 `TtsCacheFileUi` 的 name/sizeBytes/lastModified 对齐。 */
+export class HttpTtsCacheFile {
+  readonly name: string;
+  readonly sizeBytes: number;
+  /** 毫秒时间戳（fs.Stat.mtime 即毫秒，见 @ohos.file.fs.d.ts:3511）。 */
+  readonly mtime: number;
+
+  constructor(name: string, sizeBytes: number, mtime: number) {
+    this.name = name;
+    this.sizeBytes = sizeBytes;
+    this.mtime = mtime;
   }
 }

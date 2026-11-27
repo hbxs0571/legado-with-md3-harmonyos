@@ -1,6 +1,6 @@
 // 批 4：M3 派生色位（移植自 material-color-utilities，Apache-2.0）；菜单底色按种子色派生
 import { resolveDynamicColor, normalizePaletteStyle, M3PaletteStyle, M3ColorSlot } from '../reader/m3/index';
-import { Book } from '../model/Book';
+import { Book, BookChapter } from '../model/Book';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
 import { ReaderHighlightRule, ReaderHighlightRange } from '../model/ReaderHighlightRule';
@@ -31,9 +31,16 @@ import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { BookCover } from '../components/BookCover';
 import { ReaderTextProcessingSheet } from './ReaderTextProcessingSheet';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
+// D-27：听书音频下载面板（上游 `ReaderAudioDownloadSheet.kt`）。
+import {
+  ReaderAudioDownloadSheet, AudioDownloadRow, EMPTY_AUDIO_DOWNLOAD_PROGRESS
+} from '../components/ReaderAudioDownloadSheet';
+import { ReadAloudAudioRepository, ReadAloudAudioProgress } from '../data/ReadAloudAudioRepository';
+import { AudioDownloadService } from '../readaloud/AudioDownloadService';
 import { ProgressiveBackdrop } from '../components/ProgressiveBackdrop';
 // 批5（:127）：划词「划线/笔记」改成贴选区的行内快速标记面板
 import { ReaderQuickMarkPanel } from '../components/ReaderQuickMarkPanel';
+import { UiColorSheet } from '../components/settings/UiColorSheet';
 import image from '@ohos.multimedia.image';
 import { fileIo } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -42,25 +49,55 @@ import { common, Want } from '@kit.AbilityKit';
 import { WantLauncher } from '../lib/WantLauncher';
 import { AppLog } from '../lib/AppLog';
 import { AnimatorResult, window } from '@kit.ArkUI';
-import { LengthMetricsUnit } from '@kit.ArkUI';
+import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
 import { Action, inputConsumer, KeyCode, KeyEvent } from '@kit.InputKit';
 import {
-  LocalReaderLine, LocalReaderLineItem, LocalReaderPage, LocalReaderPaginator, LocalReaderSizeOffset,
+  LocalReaderLine, LocalReaderLineItem, LocalReaderPage, LocalReaderPageUnderline,
+  LocalReaderPaginator, LocalReaderSizeOffset,
   LocalReaderTitleBlock, LocalReaderTitleSegment
 } from './LocalReaderPaginator';
 import { ReadAloudSpan, EMPTY_READ_ALOUD_SPAN } from '../readaloud/SystemTtsPlayer';
+import { SelectionSpeaker } from '../readaloud/SelectionSpeaker';
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
   DEFAULT_READ_ALOUD_SETTINGS, copyReadAloudSettings
 } from '../data/ReadAloudSettingsRepository';
 import { ReaderTextLayoutStyle } from '../reader/ReaderTextLayoutEngine';
 import { ReaderChapterPageCache } from '../reader/ReaderChapterPageCache';
+// 角色演出（b 表 B-38~B-43）：排版层把已分配的引号换成行内胶囊，画布按胶囊绘制。
+// 数据来自三张 cast 表，开关来自朗读设置的 multiRoleCast / bgmAssign
+// （上游 ReadConfig.kt:109-110）。
+import { CastMarkers, CastQuoteTracker } from '../reader/cast/CastMarkers';
+import {
+  CastBubbleStyle, CastProfileEntry, LocalReaderCastLayout, LocalReaderCastOptions
+} from '../reader/cast/CastLineLayout';
+import {
+  CastCapsuleStyleStore, CAST_STYLE_BGM, CAST_STYLE_PLACEHOLDER, CAST_STYLE_ROLE
+} from '../reader/cast/CastCapsuleStyleStore';
+import { CastCapsuleGeometry } from '../reader/cast/CastCapsuleGeometry';
+import { parseCastBubbleRule } from '../data/CastBubbleRuleParser';
+import { ruleMatchesConfig } from '../data/ReaderHighlightRuleEngine';
+import {
+  BgmSceneRepository, CastCharacterRepository, ChapterRoleAssignmentRepository
+} from '../data/CastRepository';
+import { BookKnowledgeRepository } from '../data/BookKnowledgeRepository';
 // 页身份与跨章页表定位的纯函数（页层批次 3 建、批次 4 补全）。
 import {
   ReaderChapterPagePosition, canTurnNext, canTurnPrevious, chapterPosition,
-  locateChapterPage, locateOrNull, rebasePageIndex
+  locateChapterPage, locateOrNull, missingAdjacentChapters, pageStart, rebasePageIndex
 } from '../reader/ReaderPageIdentity';
+import {
+  ReaderSelectionEndpoint, ReaderSelectionState,
+  selectionEndExclusive, selectionEnsureOrder, selectionExtend,
+  selectionMoveEndpoint, selectionSelectedText, selectionStart, selectionStartAt,
+  selectionStartWordAt, selectionVisualEndEndpoint, selectionVisualStartEndpoint,
+  selectionIncludesTitle, selectionBodyStart
+} from '../reader/ReaderSelection';
 import { ReaderCurlTouchPolicy } from '../reader/ReaderPageCurl';
+import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
+import { BgmSceneSheet } from '../components/BgmSceneSheet';
+import { BgmSceneTableSheet } from '../components/BgmSceneTableSheet';
+import { DictSheet } from '../components/DictSheet';
 import { HiddenSpan, scanHiddenSpans, toBodyOnly, toRawText } from '../reader/ReaderBodyOnlyFilter';
 import {
   readerCanvasArgb, readerCanvasHandleDistance, readerCanvasHighlightDecoration,
@@ -71,7 +108,10 @@ import {
   ReaderCanvasDecorationRow, ReaderCanvasDecorationTip,
   ReaderCanvasDrawRequest, ReaderCanvasItemBox, ReaderCanvasLayout, ReaderCanvasMarking, ReaderCanvasPage,
   ReaderCanvasRenderer, ReaderCanvasStyle, ReaderCanvasStyleRange, ReaderCanvasTitleStyle, ReaderCanvasWindow,
+  ReaderVisibleTextPosition,
   ReaderPageTransform, ReaderPageTransition,
+  ReaderCanvasSelectionPreviewStyle,
+  ReaderCanvasPositionHit,
   ReaderPageTransitionPolicy, ReaderScrollCrossing, ReaderScrollDecay, ReaderScrollPolicy, ReaderScrollResult,
   ReaderTransitionDirection, ReaderTransitionMode, ReaderTransitionTransforms,
   captureReaderDragDirection,
@@ -87,7 +127,33 @@ import {
   ReaderMoreActionConfig, READER_MORE_ACTION_DEFAULTS
 } from '../data/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+// F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
+import { AiTextCleanSheet } from '../components/AiTextCleanSheet';
+import { AiTextRewriteSheet } from '../components/AiTextRewriteSheet';
+import { AiRewritePresetConfigSheet } from '../components/AiRewritePresetConfigSheet';
+import {
+  AiTextCleanUiState, AiTextRewriteUiState, AiRewritePresetConfigUiState, AiRewritePresetUi,
+  AiRewriteHistoryUi, PendingAiTextCleanRequest, PendingAiTextRewriteRequest,
+  AiRewriteReferenceContext, emptyAiTextCleanState, emptyAiTextRewriteState,
+  emptyAiRewritePresetConfigState, emptyAiRewriteReferenceContext
+} from '../model/AiReadTextModels';
+import { CleanSelectedTextUseCase, aiCleanReasoningLevel } from '../ai/CleanSelectedTextUseCase';
+import { AiTextFactoryUseCase } from '../ai/AiTextFactoryUseCase';
+import {
+  buildSelectionContext, normalizeAiReplacementText, buildAiRewriteInstruction,
+  buildAiRewriteSourceContentHash, buildAiRewriteReferenceContext, loadAiRewritePresets,
+  aiErrorMessage, AiReferenceChapter
+} from '../ai/ReadAiTextSupport';
+import { AiRepository } from '../data/AiRepository';
+import { AI_TASK_REWRITE_TEXT } from '../model/AiGeneration';
+import { md5Hex32 } from '../data/BackupCrypto';
+import { AiArtifact, AiPromptPreset } from '../model/AiAssistant';
+import {
+  CONTENT_PROCESS_KIND_AI_CLEAN, CONTENT_PROCESS_KIND_AI_REWRITE,
+  CONTENT_PROCESS_STAGE_CONTENT, CONTENT_PROCESS_TARGET_SELECTION,
+  CONTENT_PROCESS_SOURCE_AI, CONTENT_PROCESS_STATUS_ACTIVE, TextProcessAnchor, TextProcessAction
+} from '../model/BookContentProcess';
 
 interface ReaderMoreAction {
   id: string;
@@ -102,11 +168,16 @@ interface ReaderImageStyleOption {
   label: string;
 }
 
+// 上游 `ReaderImageLayoutMode`（`ReaderChapterBlockMeasurer.kt:44`）有五档：
+// AUTO / INLINE / STANDALONE / FULL_WIDTH / SINGLE_PAGE。菜单侧上游只暴露四档
+// （`ReadBookMenuBarFloating.kt:307-310`），STANDALONE 是书级 imageStyle 可由书源写入的档位；
+// 本地书级 imageStyle 就是这份选项目录，所以补齐第五档，分页分支与缩放口径按上游给。
 const READER_IMAGE_STYLE_OPTIONS: ReaderImageStyleOption[] = [
   { id: 'DEFAULT', label: '默认' },
   { id: 'FULL', label: '全屏' },
   { id: 'TEXT', label: '文字嵌入' },
-  { id: 'SINGLE', label: '单页' }
+  { id: 'SINGLE', label: '单页' },
+  { id: 'STANDALONE', label: '独立' }
 ];
 
 const READER_MORE_ACTIONS: ReaderMoreAction[] = [
@@ -121,9 +192,9 @@ const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'change_source', label: '换源', glyph: 'swap', scopeLabel: '仅在线书籍', migrated: false },
   { id: 'refresh', label: '刷新章节', glyph: 'profileRefresh', scopeLabel: '仅在线书籍', migrated: false },
   { id: 'download', label: '离线缓存', glyph: 'cloudDownload', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'audio_download', label: '听书下载', glyph: 'download', scopeLabel: '', migrated: false },
-  // 上游 MoreActionIds 第 10 位 ai_chat。AI 在范围之外（见 docs/PROJECT.md），只入池不实现。
-  { id: 'ai_chat', label: 'AI 对话', glyph: 'sparkles', scopeLabel: '', migrated: false },
+  { id: 'audio_download', label: '听书下载', glyph: 'download', scopeLabel: '', migrated: true },
+  // 上游 MoreActionIds 第 10 位 ai_chat → `ReadBookIntent.OpenAiChat`（`ReadMenuActionDefs.kt:463`）。
+  { id: 'ai_chat', label: 'AI 对话', glyph: 'sparkles', scopeLabel: '', migrated: true },
   { id: 'edit_content', label: '编辑内容', glyph: 'edit', scopeLabel: '', migrated: true },
   { id: 'add_bookmark', label: '添加书签', glyph: 'bookmark', scopeLabel: '', migrated: true },
   { id: 'text_processing', label: '文本处理', glyph: 'profileFindReplace', scopeLabel: '', migrated: true },
@@ -177,6 +248,19 @@ interface ReaderContentSegment {
 interface ReaderIntrinsicImageSize {
   width: number;
   height: number;
+}
+
+/**
+ * 某一章的角色演出取数结果。
+ *
+ * 上游把这三样并进 `ReaderChapterInput`（`ReaderChapterInput.kt` 的 `castRenderHash`），
+ * 每个章输入自带自己的一份；本地没有章输入对象，用一个轻量结构在按章取数时搬运。
+ */
+class ReaderCastResolution {
+  chapterIndex: number = -1;
+  labels: Map<number, string> = new Map<number, string>();
+  scenes: Map<number, [string, string]> = new Map<number, [string, string]>();
+  options: LocalReaderCastOptions = new LocalReaderCastOptions();
 }
 
 interface ReaderBookmarkPageRange {
@@ -267,6 +351,14 @@ export struct ReaderPage {
    * 本地 `.expandSafeArea` 那层等价于「底色铺满」，缺的就是这份内容让位。
    */
   @StorageProp('appBottomInset') appBottomInset: number = 0;
+  /**
+   * 左右两侧系统栏 / 显示缺口宽度（vp），由 `pages/Index.ets` 的 `publishAppSideInsets()` 广播。
+   *
+   * 上游标题栏整块套 `windowInsetsPadding(WindowInsets.safeDrawing.only(Top + Horizontal))`
+   * （`ReadBookMenuBarTitle.kt:167-171`），横屏时左右两侧也要让开；本地原先只叠了顶部。
+   */
+  @StorageProp('appLeftInset') appLeftInset: number = 0;
+  @StorageProp('appRightInset') appRightInset: number = 0;
   /** 底栏进度条轨道实测宽度（vp），由 Slider 的 `onAreaChange` 写入，自绘拇指按它定位。 */
   @State sliderTrackWidth: number = 0;
   @Prop @Watch('onStartAtChapterBeginningChanged') startAtChapterBeginning: boolean = false;
@@ -327,6 +419,10 @@ export struct ReaderPage {
   @Prop @Watch('onReaderCanvasStyleChanged') underlinePadding: number = 10;
   // 上游 underlineExtend：下划线是否撑满整列（ReaderPaginator.kt:449 的 extendToColumn）
   @Prop @Watch('onReaderCanvasStyleChanged') underlineExtend: boolean = false;
+  // 上游 useUnderline（PreferKey.kt:113）：朗读中与搜索命中的行整行画一条下划线
+  @Prop @Watch('onReaderCanvasStyleChanged') useUnderline: boolean = false;
+  // 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）：章名点击走系统浏览器还是内置 WebView
+  @Prop readUrlInBrowser: boolean = false;
   // 上游 dottedBase / dottedRatio：虚线的实线段长与空隙，单位在上游是 px，本地按 vp 传给 strokeDashArray
   @Prop @Watch('onReaderCanvasStyleChanged') dottedBase: number = 6;
   @Prop @Watch('onReaderCanvasStyleChanged') dottedRatio: number = 6;
@@ -498,6 +594,8 @@ export struct ReaderPage {
   @Prop textSelectMenuConfig: string = '';
   @Prop noAnimScrollPage: boolean = false;
   @Prop readingAnchorEnabled: boolean = true;
+  /** 朗读脱离提示；上游 PreferKey.kt:122 的 readAloudDetachReminderEnabled，默认 false。 */
+  @Prop readAloudDetachReminderEnabled: boolean = false;
   @Prop swipeToAddBookmark: boolean = false;
   /** 阅读页右上角书签角标宽度（dp），0 表示不显示；对齐上游 bookmarkBadgeSize。 */
   @Prop bookmarkBadgeSize: number = 10;
@@ -524,6 +622,24 @@ export struct ReaderPage {
   @Prop @Watch('onSystemBarSettingsChanged') hideStatusBar: boolean = false;
   @Prop @Watch('onSystemBarSettingsChanged') hideNavigationBar: boolean = false;
   @Prop @Watch('onImagePreviewCloseRevisionChanged') imagePreviewCloseRevision: number = 0;
+  /**
+   * 外部（Index 的系统返回键）请求关闭划词菜单。
+   *
+   * 上游 `TextActionSelectionMenu.kt:147-158` 的主卡 Popup 带
+   * `dismissOnBackPress = !showMoreMenu`，更多弹层 Popup（`:255-268`）带
+   * `dismissOnBackPress = true` —— 返回键先关更多弹层，再关主卡。
+   * 本地是画布 Stack 内的自绘浮层，没有 Popup 的原生返回键处理，改用
+   * 与图片预览同一套 revision 范式（Index 侧 +1 触发）。
+   */
+  @Prop @Watch('onSelectionMenuCloseRevisionChanged') selectionMenuCloseRevision: number = 0;
+  /**
+   * 系统返回键请求关闭快速标记面板。
+   *
+   * 上游 `sheet/MarkingSheet.kt:237-247` 的 `Popup(focusable = true, dismissOnBackPress = true)`
+   * 由平台直接接管返回键；本地是画布 Stack 内的自绘浮层，沿用划词菜单那套 revision 范式
+   * （Index 侧 +1 触发 @Watch）。
+   */
+  @Prop @Watch('onQuickMarkCloseRevisionChanged') quickMarkCloseRevision: number = 0;
   @Prop @Watch('onPageAnimationChanged') pageAnimation: number = 0;
   /** 当前主题档位（上游 appTheme），电子书 = 4，由 Index 以 @Prop 传入。 */
   @Prop themePaletteIndex: number = 0;
@@ -569,6 +685,12 @@ export struct ReaderPage {
   @Prop @Watch('onCapsuleActiveChanged') readAloudActive: boolean = false;
   /** 批6：播放状态（0 空闲/1 播放/2 暂停），决定播放暂停图标方向与封面是否旋转。 */
   @Prop @Watch('onCapsuleAloudStateChanged') capsuleAloudState: number = 0;
+  /**
+   * 页面是否跟随朗读位置（上游 ReadAloudSessionState.followReadAloudPosition）。
+   * 手动翻页/滚动/跳页时按 readAloudDetachReminderEnabled 决定置真或置假，
+   * 朗读位置重新落到当前页时自动置真（ReadBook.kt:251-269 restoreReadAloudFollowIfBackOnPosition）。
+   */
+  @State readAloudFollow: boolean = true;
   @State capsuleX: number = 0;
   @State capsuleY: number = 0;
   @State capsuleCollapsed: boolean = false;
@@ -672,6 +794,25 @@ export struct ReaderPage {
   @State readerBodyFontFamily: string = 'HarmonyOS Sans';
   @State readerTitleFontFamily: string = 'HarmonyOS Sans';
   @State imageSizes: Map<string, ReaderIntrinsicImageSize> = new Map<string, ReaderIntrinsicImageSize>();
+  /**
+   * 角色演出：本章「引号序号 → 注入标记文本」。
+   *
+   * 对齐上游 `CastAssignmentStore.labelsForChapter`（`help/readaloud/cast/CastAssignmentStore.kt:31-43`）：
+   * 语义层把它注到每个开引号之后（`ReaderChapterSource.kt:175-178`），排版层再把标记换成胶囊。
+   * 只在 `multiRoleCast` 打开时非空。
+   */
+  @State castLabels: Map<number, string> = new Map<number, string>();
+  /** 角色演出：本章「正文段落序号 → [池名, 曲名]」，对齐上游 `BgmSceneStore.labelsForChapter`。 */
+  @State bgmScenes: Map<number, [string, string]> = new Map<number, [string, string]>();
+  /** 角色演出：头像与变声标记，对齐上游 `ReaderCastOptions`。 */
+  @State castOptions: LocalReaderCastOptions = new LocalReaderCastOptions();
+  /**
+   * 角色演出：胶囊样式的代际。
+   *
+   * 胶囊宽度随样式变（头像大小、池名开关都会改宽），样式一变旧页挂着的宽度就过期，
+   * 所以它必须进排版键（上游 `CastCapsuleStyleStore.signature` 同用途）。
+   */
+  @State castStyleSignature: number = 0;
   @State scrollOffset: number = 0;
   @State lastReportedProgress: number = -1;
   @State restoredProgressPosition: boolean = false;
@@ -709,17 +850,21 @@ export struct ReaderPage {
    */
   private scrollDrivenHandoffChapter: number = -1;
   /**
-   * 正在向宿主请求的邻章章号，-1 表示没有在途请求。
+   * 正在向宿主请求的邻章章号集合。
    *
    * 每次 `rebuildReaderPages` 收尾都会检查邻章页是否齐备；没有它的话同一个
    * 请求会在每次重排（换章两遍、图片尺寸到达、设置变更都触发）里重复发出，
    * 宿主侧就变成反复读盘。
+   *
+   * 上游 `ReaderChapterInputWindow` 是 previous/current/next 三槽常驻
+   * （ReadBook.kt:157、:796-807）：换章时整窗平移一位，两侧正文都在内存里。
+   * 所以这里按章记账而不是只记一个章号——上一章与下一章要能同时在途。
    */
-  private pendingAdjacentChapter: number = -1;
-  /** 上一次预读请求的时刻（毫秒），用于给在途请求超时重发。 */
-  private pendingAdjacentChapterAt: number = 0;
-  /** 已经成功下发并排进页表的邻章章号，-1 表示还没有；防止同一章反复要。 */
-  private deliveredAdjacentChapter: number = -1;
+  private pendingAdjacentChapters: Set<number> = new Set<number>();
+  /** 各在途预读请求的发出时刻（毫秒），用于给在途请求超时重发。 */
+  private pendingAdjacentChapterAt: Map<number, number> = new Map<number, number>();
+  /** 已经成功下发并排进页表的邻章章号；防止同一章反复要。 */
+  private deliveredAdjacentChapters: Set<number> = new Set<number>();
   /**
    * 上一次交接记的是哪本书。
    *
@@ -763,7 +908,7 @@ export struct ReaderPage {
    * 不要拿这个数当章内页号用。页表插入 / 删除 / 换章后旧下标失效，
    * 定位由 `rebasePageIndex` / `locateOrNull` / `locateChapterPage` 按页身份重查。
    */
-  @State currentPageIndex: number = 0;
+  @State @Watch('onReaderCurrentPageChanged') currentPageIndex: number = 0;
   @State pageTurnOffsetX: number = 0;
   @State pageTurnOffsetY: number = 0;
   @State pageTurnOpacity: number = 1;
@@ -818,6 +963,11 @@ export struct ReaderPage {
   // 画布上还没有自绘选区，长按选词/拖把手/标笔记/高亮只有老路径能给；
   // 阶段 C 把选区画到画布上并通过验收后，这个开关与老路径一起删掉。
   // 用 @State 而非常量，是为了能临时改一行就切回去核对选区是否退化。
+  /**
+   * 选区模型（上游 `ReaderSelection`）：anchor + focus 双端点，各自带「是否标题」与所属章。
+   * `canvasSelectionStart` / `canvasSelectionEnd` 是它派生的开区间，供画布绘制与预览命中用。
+   */
+  private canvasSelection: ReaderSelectionState | undefined = undefined;
   @State canvasSelectionStart: number = -1;
   @State canvasSelectionEnd: number = -1;
   /** 长按后拖把手：1 = 拖起始把手，2 = 拖结束把手，0 = 没在拖。 */
@@ -832,6 +982,9 @@ export struct ReaderPage {
    */
   private canvasSelectionMenuAnimator: AnimatorResult | undefined = undefined;
   @State canvasSelectionMenuProgress: number = 0;
+  /** 菜单是否处于退场动画中。上游 SelectionMenuMotion 的入场缩放 0.94、退场缩放 0.96 不对称，
+   * 而本地只有一条 progress 驱动，必须靠这个标志决定缩放往哪一端收。 */
+  @State canvasSelectionMenuClosing: boolean = false;
   @State canvasSelectionMenuX: number = 0;
   @State canvasSelectionMenuY: number = 0;
   /** 菜单卡实测宽高（vp）：锚点要靠它把卡片夹进屏幕，否则宽卡会顶出右边界。 */
@@ -840,10 +993,16 @@ export struct ReaderPage {
   // 批5（:127）行内快速标记面板：可见性、样式、备注草稿、命中的已有标记 id、面板锚点
   @State quickMarkVisible: boolean = false;
   @State quickMarkStyle: ReaderMarkingEffect = 'solid';
+  /** 当前选中的颜色（#RRGGBB），上游 MarkingSelectionMenu 的 selectedColor。 */
+  @State quickMarkColor: string = '#63C37D';
   @State quickMarkNote: string = '';
   @State quickMarkExistingId: string = '';
   @State quickMarkAnchorX: number = 0;
   @State quickMarkAnchorY: number = 0;
+  /** 快速标记「自定义颜色」取色器是否展开（上游 MarkingSelectionMenu 的 showColorPicker）。 */
+  @State quickMarkColorPickerVisible: boolean = false;
+  /** 取色器起始色：点尾部按钮用当前色（上游 colorPickerSeed）。 */
+  @State quickMarkColorSeed: string = '#63C37D';
   /** 长按计时器与按下点（px）。 */
   // 长按起选之后紧跟的那次抬手会再触发一次 TapGesture，
   // 上游用 suppressTap 吞掉它（ReaderCanvasSurface.kt:1035-1080），
@@ -899,6 +1058,15 @@ export struct ReaderPage {
   private scrollDragBoundaryTurned: boolean = false;
   /** 抬手惯性里是否已经发过换章请求（一次惯性只发一次，避免连跳）。 */
   private scrollFlingBoundaryTurned: boolean = false;
+
+  /**
+   * 滚动动画（点击步距 / 抬手惯性）进行中。
+   *
+   * 上游 `feature/reader/ReaderCanvasSurface.kt:389` 的 `scrollMotionActive`：自动阅读的
+   * `LaunchedEffect` 以它为 key，动画期间效应重启后直接 `return@LaunchedEffect` 挂起，
+   * 动画结束再重启、整段重新计时（注释见 :864-866「避免 fling / 点击步距与自动滚屏叠加」）。
+   */
+  private scrollMotionActive: boolean = false;
   /**
    * 横向拖动翻页的状态（上游 `ReaderHorizontalDrag`）。
    * 方向在越过 touch-slop 那一刻锁定，此后位移从锁定点算起——
@@ -908,6 +1076,16 @@ export struct ReaderPage {
   private horizontalDragLocked: boolean = false;
   /** 上一帧已画出的位移（vp），收尾动画从它起步，不回到 0。 */
   private horizontalDragLastOffsetVp: number = 0;
+  /** 上一帧的累计横向位移（vp），用来算逐帧位移。 */
+  private horizontalDragPrevOffsetVp: number = 0;
+  /**
+   * 最后一段非零的逐帧横向位移（vp）。
+   *
+   * 对齐上游 `ReaderCanvasSurface.kt:1001/1127`：`var lastHorizontalDelta = 0f`，
+   * 每帧 `if (moveDelta.x != 0f) lastHorizontalDelta = moveDelta.x`。松手判定用它决定
+   * 「往哪边翻」，比累计位移更贴近手指最后的意图。
+   */
+  private horizontalDragLastDeltaVp: number = 0;
   private curlPrevious: boolean = false;
   // 高亮样式区间的构造缓存（翻页动画每帧都会重建 request，不缓存会每帧新建上千对象）
   private canvasHighlights: ReaderCanvasStyleRange[] = [];
@@ -940,6 +1118,31 @@ export struct ReaderPage {
   /** 打开编辑弹层那一刻扫描到的非正文片段，折叠与插回共用同一份。 */
   @State contentEditHiddenSpans: HiddenSpan[] = [];
   @State textProcessingVisible: boolean = false;
+  // F-57：划词净化 / 划词改写三块状态，对齐上游 `ReadAiUiState` 的三个分支。
+  @State aiTextCleanState: AiTextCleanUiState = emptyAiTextCleanState();
+  @State aiTextCleanVisible: boolean = false;
+  @State aiTextRewriteState: AiTextRewriteUiState = emptyAiTextRewriteState();
+  @State aiTextRewriteVisible: boolean = false;
+  @State aiRewritePresetConfigState: AiRewritePresetConfigUiState = emptyAiRewritePresetConfigState();
+  @State aiRewritePresetConfigVisible: boolean = false;
+  // F-57：场景配乐（上游 `ReadBookSheet.BgmScene`）与字典查词（上游 `ReadBookSheet.Dict`）。
+  @State bgmSceneVisible: boolean = false;
+  /** 场景配乐正在编辑的正文段落序号；-1 表示没打开。 */
+  @State bgmSceneOrdinal: number = -1;
+  @State bgmSceneTableVisible: boolean = false;
+  @State dictVisible: boolean = false;
+  @State dictWord: string = '';
+  // D-27：听书音频下载面板（上游 `ReadBookSheet.AudioDownload`）。
+  @State audioDownloadVisible: boolean = false;
+  @State audioDownloadRows: AudioDownloadRow[] = [];
+  @State audioDownloadProgress: ReadAloudAudioProgress = EMPTY_AUDIO_DOWNLOAD_PROGRESS;
+  /** 上游 `pendingAiTextCleanRequest`：确认保存时要用的原始选区与上下文。 */
+  private pendingAiTextCleanRequest: PendingAiTextCleanRequest | undefined = undefined;
+  /** 上游 `pendingAiTextRewriteRequest`。 */
+  private pendingAiTextRewriteRequest: PendingAiTextRewriteRequest | undefined = undefined;
+  /** 上游 `aiTextCleanStartAt` / `aiTextRewriteStartAt`：流式思考耗时的起点。 */
+  private aiTextCleanStartAt: number = 0;
+  private aiTextRewriteStartAt: number = 0;
   @State currentBottomActionPage: number = 0;
   @Prop autoReadSpeedSeconds: number = 10;
   private autoPageTimer: number = -1;
@@ -1078,6 +1281,10 @@ export struct ReaderPage {
    * 只有「编辑源」有落地页，其余由上层如实提示未迁移，不在这里假装能用。
    */
   onOpenSourceMenu: () => void = () => {};
+  /** 章名点击打开章源网页时，`readUrlInBrowser` 为假就交给上层内置 WebView（上游 `OpenWebView`）。 */
+  onOpenWebPage: (url: string) => void = (_url: string) => {};
+  /** 章名长按切换打开方式；上游 `ReadBookIntent.ToggleReadUrlInBrowser`。 */
+  onReadUrlInBrowserChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   /** 亮度条「跟随系统」按钮；上游 `ReadBookIntent.ToggleBrightnessAuto`。 */
   onBrightnessAutoChange: (auto: boolean) => void = () => {};
   /** 亮度条「左右位置」按钮；上游 `ConfigUpdate.BrightnessVwPos`。 */
@@ -1122,6 +1329,18 @@ export struct ReaderPage {
    */
   onReadAloudPauseToggle: () => void = () => {};
   /**
+   * 注册「屏幕第一行正文」查询（上游 `setComposeVisibleBodyTextPositionProvider`，
+   * `ui/book/read/ReadBookController.kt:2639-2645`）。注册的是读当前状态的闭包，
+   * 宿主每次点击拿到的都是最新可见行。返回的 `chapterPosition` 已转成原文坐标。
+   */
+  onRegisterVisibleBodyTextPosition: (provider: () => ReaderVisibleTextPosition | undefined) => void
+    = (_provider: () => ReaderVisibleTextPosition | undefined) => {};
+  /**
+   * 翻页发生（上游 `ReadBookController.kt:2330-2332 pageChanged()`）。
+   * 朗读暂停期间翻过页，继续时要改从可见首行重起而不是接着念旧位置。
+   */
+  onReaderPageChanged: () => void = () => {};
+  /**
    * 朗读中点击正中格要打开的界面。上游 `ReadBookController.kt:629` 发 ReadAloudAction，
    * 由 `ReadAloudDelegate.kt:227-236 openDefaultInterface()` 按 defaultInterface 分流：
    * `player` 开听书播放界面，其余开朗读面板。分流逻辑在上层（Index.ets），本页只发信号。
@@ -1137,12 +1356,38 @@ export struct ReaderPage {
    */
   onCapsuleOpenPlayer: () => void = () => {};
   onOpenImagePreview: (uri: string) => void = (_uri: string) => {};
+  /** 划词菜单显示状态变化上报给 Index，供系统返回键判定（等价上游 Popup 的 dismissOnBackPress）。 */
+  onSelectionMenuVisibilityChange: (visible: boolean) => void = (_visible: boolean) => {};
+  /** 快速标记面板显示状态变化上报给 Index，供系统返回键判定（等价上游 Popup 的 dismissOnBackPress）。 */
+  onQuickMarkVisibilityChange: (visible: boolean) => void = (_visible: boolean) => {};
   onCloseImagePreview: () => void = () => {};
   onControlsShown: () => void = () => {};
   onOpenTocRule: () => void = () => {};
   onToggleNightMode: () => void = () => {};
   @Prop eyeProtectionActive: boolean = false;
   onToggleEyeProtection: () => void = () => {};
+  /**
+   * 阅读菜单「多人配音」：上游 `ReadMenuActionDefs.kt:474-476`
+   * `def("multi_role_cast", isActive = state.multiRoleCast) { onIntent(ReadBookIntent.SetMultiRoleCast(!state.multiRoleCast)) }`
+   * ——点它直接翻转朗读设置里的 `multiRoleCast`，不另开面板。
+   */
+  onToggleMultiRoleCast: () => void = () => {};
+  /** 打开人物配音页（上游 `ReadBookIntent.OpenBookVoiceCasting`）。 */
+  onOpenVoiceCasting: () => void = () => {};
+  /** 打开 AI 对话（上游 `ReadMenuActionDefs.kt:463` 的 ai_chat → `ReadBookIntent.OpenAiChat`）。 */
+  onOpenAiChat: () => void = () => {};
+  /**
+   * 底栏内嵌子路由（C-32）：上游把「阅读设置」放在底栏 Surface 内部展开
+   * （`ReadBookMenuBar.kt:374 expanded = route != Main` + `:634-740` 的 AnimatedContent
+   * 按 ReadBookMenuRoute 切内容），不是独立页面。本地把设置面板由上层以插槽形式传进来，
+   * 外壳与四组展开态参数留在本组件，语义与上游一致。
+   * 未传时该槽为空，底栏只渲染 Main，与改造前行为相同。
+   */
+  @BuilderParam settingsSlot: () => void = this.emptySettingsSlot;
+  /** 底栏内嵌路由当前是否展开（由上层驱动：进入/退出设置）。 */
+  @Prop @Watch('onReaderMenuRouteExpandedChanged') menuRouteExpanded: boolean = false;
+  /** 收起底栏内嵌路由（对齐上游 `ReadBookIntent.ReadMenuBack`）。 */
+  onCloseMenuRoute: () => void = () => {};
   onMoreActionsChange: (actions: ReaderMoreActionConfig[]) => void = (_actions: ReaderMoreActionConfig[]) => {};
   onOpenBottomActionConfig: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
@@ -1186,9 +1431,9 @@ export struct ReaderPage {
    * 与 onCreateMarking 分开，是因为这条不经过标记编辑 Sheet，直接落库。
    */
   onApplyQuickMarking: (chapterPosition: number, endPosition: number, selectedText: string,
-    effect: ReaderMarkingEffect, note: string, existingId: string) => void =
+    effect: ReaderMarkingEffect, color: string, note: string, existingId: string) => void =
     (_position: number, _endPosition: number, _selectedText: string, _effect: ReaderMarkingEffect,
-      _note: string, _existingId: string) => {};
+      _color: string, _note: string, _existingId: string) => {};
   /** 批5（:127）行内快速标记「删除」：上游 DismissQuickMarking 的对应动作。 */
   onDeleteQuickMarking: (markingId: string) => void = (_markingId: string) => {};
   onSaveChapterContent: (chapterIndex: number, title: string, body: string) => void =
@@ -1248,6 +1493,11 @@ export struct ReaderPage {
     // 不在这里先记下书 id，`observedBookId` 会一直是空串，那次被误判成「换书」，
     // 把刚由 `applyReaderScrollDelta` 置上的 `scrollDrivenHandoffChapter` 清掉，
     // 跨章守位直接失效（设备日志里 `bookChanged clearHandoff` + `keepPos sd=-1`）。
+    // 上游 `DisposableEffect` 在画布组装时注册 provider（ReaderCanvasSurface.kt:366-377）。
+    // 这里注册读当前状态的闭包，不注册快照——每次点击拿到的都是最新可见行。
+    this.onRegisterVisibleBodyTextPosition((): ReaderVisibleTextPosition | undefined => {
+      return this.visibleBodyTextPosition();
+    });
     this.observedBookId = this.book.id;
     // 同理：`onReaderContentChanged` 用 `chapterHandoffBookId` 区分「换书」与「换章」，
     // 而它只在正文送达时才写。首次进书正文是首赋（同样不触发 @Watch），这个字段
@@ -1283,6 +1533,9 @@ export struct ReaderPage {
       this.rebuildReaderPages();
     }
     this.loadContentImageSizes();
+    // 角色演出：必须在首排之前拿到本章标签，否则首屏排出来没有胶囊
+    // （对齐上游 ReadBook.kt:529 在 `parse` 之前就取好 `castLabels`）。
+    void this.loadReaderCastOptions();
     this.autoPageSecondsRemaining = this.autoReadSpeedSeconds;
     this.refreshDisplayChapterTitle();
     this.refreshContentProcesses();
@@ -1298,6 +1551,9 @@ export struct ReaderPage {
 
   aboutToDisappear(): void {
     this.readerWindowActive = false;
+    // D-27：面板没关就退出阅读页时也要退订下载进度（上游 Compose 靠 collectAsState
+    // 随组合销毁自动退订，本地是显式回调，必须自己断）。
+    ReadAloudAudioRepository.observeProgress(null);
     this.clearKeepLight();
     this.releaseVolumeKeys();
     // 滚轮 trailing 防抖定时器必须清掉，否则退出阅读页后仍会翻一次页。
@@ -1692,6 +1948,85 @@ export struct ReaderPage {
   }
 
   /**
+   * 底栏是否处于「展开到子路由」态。对齐上游 `ReadBookMenuBar.kt:374`
+   * 的 `val expanded = route != ReadBookMenuRoute.Main`：Main 之外都算展开。
+   */
+  private readerMenuRouteExpanded(): boolean {
+    return this.menuRouteExpanded;
+  }
+
+  /** 展开态面板的总高度上限（vp）。对齐上游 `ReadBookMenuBar.kt:390` 的 `heightIn(max = maxHeight)`。 */
+  private readerMenuRouteMaxHeightVp(): number {
+    return Math.max(0, this.viewportHeight * this.readerMenuRouteMaxHeightFraction());
+  }
+
+  /** 展开态内容区的高度上限：总上限减去标题行与上下内边距，剩下的才给内容滚动。 */
+  private readerMenuRouteContentMaxHeightVp(): number {
+    const chrome = 16 + 32 + 16 + 16 + this.appBottomInset;
+    return Math.max(80, this.readerMenuRouteMaxHeightVp() - chrome);
+  }
+
+  /** 展开态标题。上游各 route 自带标题（read_config / compose_type / information），本地只承载阅读设置。 */
+  private readerMenuRouteTitle(): string {
+    return '阅读界面';
+  }
+
+  /** 展开态切换后重画一帧：底栏高度与模糊半径都随态变化，需要重新量高度。 */
+  private onReaderMenuRouteExpandedChanged(): void {
+    // 展开态下底栏就是被展开的那个 Surface（上游 ReadBookMenuBar.kt:374），必须可见：
+    // 否则进设置页时底栏整块不渲染，内嵌面板也就跟着不见了。
+    if (this.readerMenuRouteExpanded()) {
+      this.controlsVisible = true;
+    }
+    this.readerBottomBarHeightVp = 0;
+    this.paintReaderCanvas();
+  }
+
+  /**
+   * 展开态的面板高度上限比例。对齐上游 `ReadBookMenuBar.kt:387-390`：
+   * 朗读设置那一路按钮最密，沿用官方 64% 装不下，只给这一路抬高到 92%；
+   * 本地展开态只承载阅读设置，用 0.64（与上游 ReadStyle 一路同值）。
+   */
+  private readerMenuRouteMaxHeightFraction(): number {
+    return 0.64;
+  }
+
+  /**
+   * 展开态底栏底色不透明度下限。对齐上游 `ReadBookMenuBar.kt:481-497` 的
+   * `bottomBarFillAlpha = when { isSliderDragging -> dragMenuAlpha/100f;
+   * expanded -> (menuSurfaceAlpha/100f).coerceAtLeast(0.85f); else -> menuSurfaceAlpha/100f }`。
+   * 即：展开时不允许比 0.85 更透（否则展开页的字会与正文糊在一起）。
+   */
+  private readerMenuRouteFillAlphaFloor(): number {
+    return 0.85;
+  }
+
+  /**
+   * 展开态的模糊半径（vp）。对齐上游 `ReadBookMenuBar.kt:1011-1030`
+   * 的 `blurRadiusDp = if (expanded) 32 else null`：展开时固定 32，不再跟随
+   * `readMenuBlurRadius`（那是 Main 态的滑块值）。
+   */
+  private readerMenuRouteBlurRadiusVp(): number {
+    return 32;
+  }
+
+  /**
+   * 展开态的上圆角（vp）。对齐上游 `ReadBookMenuBar.kt:427-433` 的
+   * `bottomTopCorner = if (expanded && !isFloating) 24.dp else 0.dp`。
+   */
+  private readerMenuRouteTopCornerVp(): number {
+    return 24;
+  }
+
+  /**
+   * 展开态的外边距：非悬浮时归零（上游 `ReadBookMenuBar.kt:415-418`
+   * 的 `mainHorizontalMargin/mainBottomMargin = if (expanded && !isFloating) 0.dp`）。
+   */
+  private readerMenuRouteMarginVp(): number {
+    return this.readMenuFloatingBottomBar ? 16 : 0;
+  }
+
+  /**
    * 底栏背景填充色。对齐上游 `ReadBookMenuBarShared.kt:49-85` 的
    * `containerColor = surfaceColor.copy(alpha = (blurAlpha/100).coerceAtMost(0.6f))`：
    * 不透明度取 `readMenuBlurAlpha / 100`，并且**上限 0.6**，保证背后正文始终透得出来。
@@ -1802,13 +2137,14 @@ export struct ReaderPage {
    * `auto_page = isAutoPage`、`translate = translationMode`、`multi_role_read = useMultiSpeaker`、
    * `multi_role_cast = multiRoleCast`，其余一律 false。
    *
-   * 本地目前只有前三项的状态来源（`readAloudActive` / `eyeProtectionActive` / `autoPageActive`）；
-   * 翻译、多角色朗读、多角色投屏三项本地没有对应状态字段，恒 false。
+   * 本地有状态来源的是前四项（`readAloudActive` / `eyeProtectionActive` / `autoPageActive` /
+   * 朗读设置里的 `multiRoleCast`）；翻译与多角色朗读两项本地没有对应状态字段，恒 false。
    */
   private isReaderActionActive(kind: string): boolean {
     if (kind === 'autoPage' || kind === 'auto_page') { return this.autoPageActive; }
     if (kind === 'eye_protection') { return this.eyeProtectionActive; }
     if (kind === 'voice' || kind === 'read_aloud') { return this.readAloudActive; }
+    if (kind === 'multi_role_cast') { return this.readAloudCapsuleSettings.multiRoleCast === true; }
     return false;
   }
 
@@ -2055,6 +2391,9 @@ export struct ReaderPage {
    * 同样地，2 档用模糊翻倍近似 ArkUI 无 haze 的现状。
    */
   private readerBottomBarBlurRadiusVp(): number {
+    // 展开态：上游 `ReadBookMenuBar.kt:1011-1030` 的 `blurRadiusDp = if (expanded) 32 else null`
+    // ——展开时半径固定 32，与 Main 态跟随 readMenuBlurRadius 的取值无关。
+    if (this.readerMenuRouteExpanded()) { return this.readerMenuRouteBlurRadiusVp(); }
     const effective = (!this.readMenuFloatingBottomBar && this.readMenuBottomBarBlurMode === 1)
       ? 2 : this.readMenuBottomBarBlurMode;
     if (effective === 0) { return 0; }
@@ -2111,7 +2450,11 @@ export struct ReaderPage {
     const percent = this.menuSliderDragging
       ? Math.min(30, Math.max(0, Math.min(100, this.readMenuBlurAlpha)))
       : Math.max(0, Math.min(100, this.readMenuBlurAlpha));
-    const alpha = Math.min(0.6, percent / 100);
+    // 展开态：上游 `ReadBookMenuBar.kt:481-497` 把不透明度下限夹到 0.85，
+    // 并且这条分支**先于**常态分支生效（拖滑块仍优先，展开时不压到 30%）。
+    const alpha = !this.menuSliderDragging && this.readerMenuRouteExpanded()
+      ? Math.max(this.readerMenuRouteFillAlphaFloor(), percent / 100)
+      : Math.min(0.6, percent / 100);
     const effective = Math.max(0, alpha - delta);
     const channel = Math.round(effective * 255).toString(16).padStart(2, '0').toUpperCase();
     return '#' + channel + this.readerMenuRgb(color);
@@ -2137,13 +2480,19 @@ export struct ReaderPage {
 
   private stopAutoPageTimer(): void {
     if (this.autoPageTimer >= 0) {
-      clearInterval(this.autoPageTimer);
+      clearTimeout(this.autoPageTimer);
       this.autoPageTimer = -1;
     }
     this.cancelAutoPageTurn();
   }
 
   private cancelAutoPageTurn(): void {
+    // 电子书主题的 DISCRETE 档是一次性定时器（上游 `delay(autoPageRemainingMillis)`），
+    // 与逐帧动画是两条路径，取消时两条都要断，否则关了自动翻页还会在到点时翻一页。
+    if (this.autoPageTimer >= 0) {
+      clearTimeout(this.autoPageTimer);
+      this.autoPageTimer = -1;
+    }
     if (this.autoPageTurnAnimator !== undefined) {
       this.autoPageTurnAnimator.cancel();
       this.autoPageTurnAnimator = undefined;
@@ -2167,10 +2516,45 @@ export struct ReaderPage {
       this.autoPageWaitingForChapter) {
       return;
     }
+    // 上游 `if (scrollMotionActive) return@LaunchedEffect`：滚动动画期间不自动翻屏
+    if (this.scrollMotionActive) {
+      return;
+    }
     const context = this.getUIContext();
     const duration = Math.max(1, Math.round(this.autoReadSpeedSeconds * 1000));
     const scrollMode = this.usesCanvasScroll();
     const viewportPx = context.vp2px(Math.max(1, this.viewportHeight));
+    // 电子书主题走 DISCRETE 档：上游 `ReaderAutoPagePolicy.visualMode(isEInkMode)` 为
+    // DISCRETE 时**不揭示**，只等满一个整页时长后直接翻页（旧 `AutoPager` 电子墨水分支：
+    // `pause()` 只 removeCallbacks，`resume()` 重新 postDelayed，整段重新计时）。
+    // 逐帧动画在墨水屏上会留下残影，所以这条路径必须与 PROGRESSIVE 分开。
+    // 上游 `ReaderAutoPagePolicy.visualMode(isEInkMode)` **只看电子墨水主题**，与
+    // transitionMode 无关：墨水屏 + 连续滚动同样是 DISCRETE 档（不逐帧揭示，等满
+    // 一个整页时长直接推进一屏）。本地原来多判了 `&& !scrollMode`，墨水屏下开滚动
+    // 会掉回 PROGRESSIVE 逐帧平滑滚动——那正是墨水屏最忌讳的残影路径。
+    if (this.readerThemeIsEInk()) {
+      this.autoPageRevealVp = 0;
+      this.autoPageTimer = setTimeout(() => {
+        this.autoPageTimer = -1;
+        if (!this.autoPageActive) {
+          return;
+        }
+        if (!this.canTurnToNext()) {
+          this.autoPageActive = false;
+          this.paintReaderCanvas();
+          return;
+        }
+        const position = chapterPosition(this.localReaderPages, this.currentPageIndex);
+        if (position !== undefined && position.pageIndex + 1 < position.pageCount) {
+          this.turnReaderPage(1);
+        } else {
+          this.autoPageWaitingForChapter = true;
+          this.onTurnChapterBoundary(1);
+        }
+        this.startAutoPageTurn();
+      }, duration);
+      return;
+    }
     let appliedPx = 0;
     const animator = context.createAnimator({
       duration, easing: 'linear', delay: 0, fill: 'forwards', direction: 'normal', iterations: 1, begin: 0, end: 1
@@ -2403,6 +2787,10 @@ export struct ReaderPage {
     // 换章后同样先同步量一次：否则新章的图会先按行高占位排一遍，再被尺寸到达推一遍
     this.primeContentImageSizesSync();
     this.loadContentImageSizes();
+    // 换章后标签全换：先把上一章的清掉，避免新章首帧挂着旧章的角色胶囊。
+    this.castLabels = new Map<number, string>();
+    this.bgmScenes = new Map<number, [string, string]>();
+    void this.loadReaderCastOptions();
     this.rebuildReaderPages();
     // 页层批次 4：这里不再清 `scrollDragBoundaryTurned`。
     //
@@ -2552,6 +2940,52 @@ export struct ReaderPage {
     this.closeReaderImagePreview();
   }
 
+  /** 划词菜单可见性的唯一写入口：同时把状态上报给 Index（返回键判定用）。 */
+  private setCanvasSelectionMenuVisible(visible: boolean): void {
+    if (this.canvasSelectionMenuVisible === visible) {
+      return;
+    }
+    this.canvasSelectionMenuVisible = visible;
+    this.onSelectionMenuVisibilityChange(visible);
+  }
+
+  /** 快速标记面板可见性的唯一写入口：同时把状态上报给 Index（返回键判定用）。 */
+  private setQuickMarkVisible(visible: boolean): void {
+    if (this.quickMarkVisible === visible) {
+      return;
+    }
+    this.quickMarkVisible = visible;
+    this.onQuickMarkVisibilityChange(visible);
+  }
+
+  /** 系统返回键请求关闭快速标记面板（上游 MarkingSheet 的 Popup dismissOnBackPress）。 */
+  onQuickMarkCloseRevisionChanged(): void {
+    if (!this.quickMarkVisible) {
+      return;
+    }
+    this.closeQuickMarkPanel();
+  }
+
+  /**
+   * 系统返回键请求关闭划词菜单。
+   *
+   * 上游 `TextActionSelectionMenu.kt:255-268` 的更多弹层 Popup 带 `dismissOnBackPress = true`，
+   * `:147-158` 的主卡 Popup 带 `dismissOnBackPress = !showMoreMenu` —— 两级弹层同时打开时
+   * 返回键只关内层（更多弹层），再按一次才关主卡。本地按同序分两级处理。
+   */
+  onSelectionMenuCloseRevisionChanged(): void {
+    if (this.selectionMenuMoreVisible) {
+      this.selectionMenuMoreVisible = false;
+      return;
+    }
+    if (!this.canvasSelectionMenuVisible) {
+      return;
+    }
+    this.setCanvasSelectionMenuVisible(false);
+    this.animateCanvasSelectionMenu(false);
+    this.paintReaderCanvas();
+  }
+
   onPageAnimationChanged(): void {
     this.resetPageTurnTransition();
     this.restoredProgressPosition = false;
@@ -2672,10 +3106,26 @@ export struct ReaderPage {
     }
   }
 
+  /**
+   * 块级图片的水平对齐档：0 = 列左（START）、1 = 列居中（CENTER）、2 = 列右（END）。
+   *
+   * 上游 `LegacyReaderChapterPaginator.kt:154-159` 从**书级** `imageStyle` 取：
+   * `"LEFT" -> START`、`"RIGHT" -> END`、其余 null（落到 CENTER）。注意 LEFT / RIGHT
+   * 不是 `Book` 里的常量（`Book.kt:470-473` 只有 DEFAULT / FULL / TEXT / SINGLE），
+   * 只是 `imageStyle` 的字面量取值，由书源 `ruleContent.imageStyle` 或书级配置写入。
+   */
+  private resolveImageAlignment(): number {
+    const style = this.effectiveImageStyle().toUpperCase();
+    if (style === 'LEFT') { return 0; }
+    if (style === 'RIGHT') { return 2; }
+    return 1;
+  }
+
   private imageStyleLabel(style: string): string {
     if (style === 'FULL') { return '全屏'; }
     if (style === 'TEXT') { return '文字嵌入'; }
     if (style === 'SINGLE') { return '单页'; }
+    if (style === 'STANDALONE') { return '独立'; }
     return '默认';
   }
 
@@ -2838,38 +3288,27 @@ export struct ReaderPage {
     // 流式分页期间页表是「已排出的一截」，此时补占位页会让每次 onPage 都往中间插一张
     // 空白页、越排越多；整章排完由 applyReaderPages 一次性补（#1013）。
     if (!this.usesCanvasScroll() || this.paginationStreaming) { return; }
-    const nextChapter = chapterIndex + 1;
-    if (nextChapter < this.getChapterCount() && !this.hasChapterPagesIn(pages, nextChapter) &&
-      !this.hasPlaceholderIn(pages, nextChapter)) {
-      // 文案留空：这是一张**空白承接页**，不是提示屏。
-      // 页层批次 4 复盘（用户实测反馈「有些时候还能看到继续滚动到下一张」）：
-      // 画一行「继续滑动以加载下一章…」等于把加载态怼到用户脸上，与「首尾相连」
-      // 的目标正相反。留空的占位页仍然进页表、仍然参与滚动几何（`pageScrollExtent`
-      // 对 `messageText !== undefined` 的页按一整屏算），手指滚过去是干净的一屏空白，
-      // 预读追上后它会被邻章真页按章整体替换掉。
-      pages.push(this.boundaryPlaceholderPage('', nextChapter));
+    // B-101 已接入：判定收敛到 ReaderPageIdentity.missingAdjacentChapters
+    // （上游 ReaderPageNavigator.kt:82-92）——「书里存在、页表里完全没有这一章」才补；
+    // 占位页本身算「已有」，否则每次重建都会越补越多。
+    // 取本章第一张**真页**当锚点：`missingAdjacentChapters` 对占位页返回空表。
+    let anchorIndex = -1;
+    for (let index = 0; index < pages.length; index++) {
+      const page = pages[index];
+      if (page === undefined) { continue; }
+      if ((page.chapterIndex ?? 0) === chapterIndex && page.messageText === undefined) {
+        anchorIndex = index;
+        break;
+      }
     }
-    const previousChapter = chapterIndex - 1;
-    if (previousChapter >= 0 && !this.hasChapterPagesIn(pages, previousChapter) &&
-      !this.hasPlaceholderIn(pages, previousChapter)) {
-      pages.unshift(this.boundaryPlaceholderPage('', previousChapter));
+    if (anchorIndex < 0) { return; }
+    for (const missingChapter of missingAdjacentChapters(pages, anchorIndex, this.getChapterCount())) {
+      if (missingChapter > chapterIndex) {
+        pages.push(this.boundaryPlaceholderPage('', missingChapter));
+      } else {
+        pages.unshift(this.boundaryPlaceholderPage('', missingChapter));
+      }
     }
-  }
-
-  /** 指定页表里有没有某一章的真页（不含占位页）。 */
-  private hasChapterPagesIn(pages: LocalReaderPage[], chapterIndex: number): boolean {
-    for (const page of pages) {
-      if ((page.chapterIndex ?? 0) === chapterIndex && page.messageText === undefined) { return true; }
-    }
-    return false;
-  }
-
-  /** 指定页表里有没有某一章的占位页。 */
-  private hasPlaceholderIn(pages: LocalReaderPage[], chapterIndex: number): boolean {
-    for (const page of pages) {
-      if ((page.chapterIndex ?? 0) === chapterIndex && page.messageText !== undefined) { return true; }
-    }
-    return false;
   }
 
   /**
@@ -2889,10 +3328,15 @@ export struct ReaderPage {
    * 向宿主请求预排邻章正文（页层批次 4）。
    *
    * 滚动与分页模式都做：翻到章末时下一章已在内存，翻章不用现场读盘+排版。
-   * 一次只请求一章，优先下一章——向下读是主路径。
    *
-   * 三种情况不请求：已在途（`pendingAdjacentChapter`）、已经下发过且页还在
-   * （`deliveredAdjacentChapter` + `hasChapterPages`）、目标章越界。
+   * 上游 `ReaderChapterInputWindow` 三槽常驻（ReadBook.kt:157、:796-807）：
+   * previous / current / next 同时在内存里，往任一侧翻都已经有正文。这里因此
+   * 两侧都发请求，而不是像早前那样「一次只请求一章、优先下一章」——只热一侧时
+   * 往另一侧翻仍要现场读盘，跨章那一跳就慢半拍。
+   *
+   * 两种情况不请求：已在途且未超时（`pendingAdjacentChapters`）、已经下发过且
+   * 页还在（`deliveredAdjacentChapters` + `hasChapterPages`）。目标章越界自然
+   * 不在候选里。
    */
   private prefetchAdjacentChapters(): void {
     // 批7：原来只在画布滚动模式下预排（非滚动模式直接 return）。
@@ -2903,27 +3347,28 @@ export struct ReaderPage {
     // 探针已在分页模式验证：不崩、不串章、换章前邻章页已就绪。
     // P3-E：在线书也预热邻章（正文由提供器缓存优先，重复请求不重复抓网）。
     const currentChapter = this.getChapterIndex();
-    const nextChapter = currentChapter + 1;
-    const previousChapter = currentChapter - 1;
-    const needsNext = nextChapter < this.getChapterCount() && !this.hasChapterPages(nextChapter);
-    const needsPrevious = previousChapter >= 0 && !this.hasChapterPages(previousChapter);
-    if (!needsNext && !needsPrevious) { return; }
-    const target = needsNext ? nextChapter : previousChapter;
-    // 请求只在路上，不是永久放弃：宿主可能因为「这一章刚刚变成正文」、
-    // 章节标题还没读出来等原因静默不回应，回应对阅读页就是永不到达。
-    // 早前只比章号，一旦这种静默发生，`pendingAdjacentChapter` 会一直停在
-    // 那个章号上，之后每次 rebuild 都被这一句挡掉，邻章再也排不出来——
-    // 章末就只能滚进一张空白承接页，跨章那一下自然不是首尾相连。
-    // 这里给在途请求设一个超时窗口，过了就允许重发。
-    if (this.pendingAdjacentChapter === target &&
-      Date.now() - this.pendingAdjacentChapterAt < ReaderPage.ADJACENT_REQUEST_TIMEOUT_MS) {
-      return;
+    const candidates: number[] = [currentChapter + 1, currentChapter - 1];
+    const now = Date.now();
+    for (const target of candidates) {
+      if (target < 0 || target >= this.getChapterCount()) { continue; }
+      if (this.hasChapterPages(target)) { continue; }
+      // 请求只在路上，不是永久放弃：宿主可能因为「这一章刚刚变成正文」、
+      // 章节标题还没读出来等原因静默不回应，回应对阅读页就是永不到达。
+      // 早前只比章号，一旦这种静默发生，在途记录会一直停在那个章号上，
+      // 之后每次 rebuild 都被这一句挡掉，邻章再也排不出来——章末就只能滚进
+      // 一张空白承接页，跨章那一下自然不是首尾相连。这里给在途请求设一个
+      // 超时窗口，过了就允许重发。
+      const pendingAt = this.pendingAdjacentChapterAt.get(target);
+      if (this.pendingAdjacentChapters.has(target) && pendingAt !== undefined &&
+        now - pendingAt < ReaderPage.ADJACENT_REQUEST_TIMEOUT_MS) {
+        continue;
+      }
+      if (this.deliveredAdjacentChapters.has(target)) { continue; }
+      this.pendingAdjacentChapters.add(target);
+      this.pendingAdjacentChapterAt.set(target, now);
+      console.info(`[ReaderBench] adjacentRequest chapter=${target} from=${currentChapter}`);
+      this.onRequestAdjacentChapter(target);
     }
-    if (this.deliveredAdjacentChapter === target && this.hasChapterPages(target)) { return; }
-    this.pendingAdjacentChapter = target;
-    this.pendingAdjacentChapterAt = Date.now();
-    console.info(`[ReaderBench] adjacentRequest chapter=${target} from=${currentChapter}`);
-    this.onRequestAdjacentChapter(target);
   }
 
   /**
@@ -2949,21 +3394,40 @@ export struct ReaderPage {
     const currentChapter = this.getChapterIndex();
     // 翻了两章以上的旧结果直接丢：窗口表只保留 ±1，排进来也会被 mergeChapterPages 丢掉。
     if (Math.abs(adjacentChapter - currentChapter) !== 1) {
-      if (this.pendingAdjacentChapter === adjacentChapter) { this.pendingAdjacentChapter = -1; }
+      this.pendingAdjacentChapters.delete(adjacentChapter);
       return;
     }
-    if (this.pendingAdjacentChapter === adjacentChapter) { this.pendingAdjacentChapter = -1; }
+    this.pendingAdjacentChapters.delete(adjacentChapter);
     // 两个 @Prop 会各触发一次 Watch（先章号、再正文），同一章可能被送进来两次；
     // 已经排过且页还在就不再重排，否则每章白排两遍。
-    if (this.deliveredAdjacentChapter === adjacentChapter && this.hasChapterPages(adjacentChapter)) {
+    if (this.deliveredAdjacentChapters.has(adjacentChapter) && this.hasChapterPages(adjacentChapter)) {
       return;
     }
     // 视口/正文宽度没就绪时排出来的页是错的，等下一次 rebuild 再请求。
     if (this.readerContentWidth <= 0 || this.viewportHeight <= 0) {
       return;
     }
+    // 标签要按**邻章自己**取（段落序号与引号序号都按章计），取数是异步的，
+    // 所以真正排版挪进 async 方法；上面的去重/归属校验仍同步做完。
+    void this.paginateAdjacentChapter(adjacentChapter, content);
+  }
+
+  private async paginateAdjacentChapter(adjacentChapter: number, content: string): Promise<void> {
+    const currentChapter = this.getChapterIndex();
     const startedAt = Date.now();
     const context = this.getUIContext();
+    const multiRoleCast = this.readAloudCapsuleSettings.multiRoleCast === true;
+    const bgmAssign = this.readAloudCapsuleSettings.bgmAssign === true;
+    const adjacentCast = (multiRoleCast || bgmAssign)
+      ? await this.fetchReaderCastOptions(adjacentChapter, multiRoleCast, bgmAssign)
+      : undefined;
+    // 取数期间可能已经换章或改了视口，条件不再成立就丢掉这次结果。
+    if (Math.abs(adjacentChapter - this.getChapterIndex()) !== 1 ||
+      this.readerContentWidth <= 0 || this.viewportHeight <= 0) {
+      return;
+    }
+    const castLabels = adjacentCast !== undefined ? adjacentCast.labels : new Map<number, string>();
+    const bgmScenes = adjacentCast !== undefined ? adjacentCast.scenes : new Map<number, [string, string]>();
     // 排版输入必须与 rebuildReaderPages 完全一致，否则邻章页的行高/页高与本章不同，
     // 堆叠起来就会出现「跨章那一跳高度突变」。
     const fontSize = this.fontSize * 1.05;
@@ -2978,8 +3442,8 @@ export struct ReaderPage {
       ? Math.max(lineHeight, Math.min(formulaPageHeight, this.readerCanvasBodyHeightVp))
       : Math.max(lineHeight, formulaPageHeight);
     const paragraphSpacing = baseLineHeight * this.paragraphSpacing / 10;
-    const document = LocalTextSemantics.parse(content, this.paragraphIndent, this.adaptSpecialStyle);
-    // 邻章图片尺寸这里拿不到（`imageSizes` 是本章的，键是 path），一律按行高占位。
+    const document = LocalTextSemantics.parse(content, this.paragraphIndent,
+      this.adaptSpecialStyle, castLabels, bgmScenes);
     // 邻章页本来就只用于「跨章那几帧」，等真换过去时 `loadContentImageSizes` 会重排一次。
     const adjacentImageSizes = new Map<string, ReaderIntrinsicImageSize>();
     const placeholderExtent = Math.max(1, lineHeight);
@@ -3024,7 +3488,14 @@ export struct ReaderPage {
       this.buildReaderTextLayoutStyle(fontSize),
       adjacentChapter,
       this.textBottomJustify,
-      this.usesCanvasScroll()
+      this.usesCanvasScroll(),
+      this.buildReaderPageUnderline(),
+      // 邻章用自己的标签与配置排（上游每个章输入自带 castLabels）。
+      this.buildReaderCastLayout(fontSize,
+        adjacentCast !== undefined ? adjacentCast.options : new LocalReaderCastOptions()),
+      // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
+      this.paragraphSpacing, this.lineSpacing / 10,
+      this.resolveImageAlignment()
     );
     // 当前页身份必须在 merge 之前取：merge 会重排页表，下标会变。
     const currentPage = this.localReaderPages[this.currentPageIndex];
@@ -3037,7 +3508,7 @@ export struct ReaderPage {
     // 页表重排后当前页下标会漂，按页身份重新定位一次；找不到才退回原下标。
     const rebased = rebasePageIndex(this.localReaderPages, currentPageChapter, currentPageChapterIndex);
     if (rebased >= 0 && rebased !== this.currentPageIndex) { this.currentPageIndex = rebased; }
-    this.deliveredAdjacentChapter = adjacentChapter;
+    this.deliveredAdjacentChapters.add(adjacentChapter);
     this.readerCanvasRenderer.clearParagraphs();
     this.paintReaderCanvas();
     console.info(`[ReaderBench] adjacentPaginated chapter=${adjacentChapter} ` +
@@ -3097,7 +3568,8 @@ export struct ReaderPage {
     const reuseSemantic = onlyImageSizesChanged && this.localSemanticDocument.paragraphs.length > 0;
     const document = reuseSemantic
       ? this.localSemanticDocument
-      : LocalTextSemantics.parse(this.content, this.paragraphIndent, this.adaptSpecialStyle);
+      : LocalTextSemantics.parse(this.content, this.paragraphIndent, this.adaptSpecialStyle,
+        this.castLabels, this.bgmScenes);
     if (!reuseSemantic) {
       this.localSemanticContent = document.content;
       const nextRanges = ReaderHighlightRuleEngine.findBodyRanges(
@@ -3189,7 +3661,12 @@ export struct ReaderPage {
       // 页身份的章号（页层批次 3）：单章页表只填字段、不改行为。
       this.getChapterIndex(),
       this.textBottomJustify,
-      this.usesCanvasScroll()
+      this.usesCanvasScroll(),
+      this.buildReaderPageUnderline(),
+      this.buildReaderCastLayout(fontSize),
+      // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
+      this.paragraphSpacing, this.lineSpacing / 10,
+      this.resolveImageAlignment()
     );
     const positionStartedAt = this.applyReaderPages(paginatedPages, cachedPages,
       paginationCacheKey, onlyImageSizesChanged, pageHeight, lineHeight);
@@ -3379,6 +3856,29 @@ export struct ReaderPage {
     }
     this.requestFullBookPagination();
     if (consumedBookmarkTarget) { this.onBookmarkTargetConsumed(); }
+    // 页表定型后预取本章出现的头像（上游 CastRenderOptions.kt:56-59 在 load 时就预热）。
+    this.prefetchReaderCastAvatars();
+  }
+
+  /** 把本章页表里出现的头像 URI 交给画布预取；无头像时是空数组，不会发请求。 */
+  private prefetchReaderCastAvatars(): void {
+    if (!this.castOptions.enabled) { return; }
+    const uris: string[] = [];
+    for (let index = 0; index < this.localReaderPages.length; index++) {
+      const page = this.localReaderPages[index];
+      if (page === undefined) { continue; }
+      for (let lineIndex = 0; lineIndex < page.lines.length; lineIndex++) {
+        const line = page.lines[lineIndex];
+        if (line === undefined) { continue; }
+        for (let itemIndex = 0; itemIndex < line.items.length; itemIndex++) {
+          const item = line.items[itemIndex];
+          if (item === undefined || item.kind !== 'roleCast') { continue; }
+          const uri = item.avatarUri ?? '';
+          if (uri.length > 0 && !uris.includes(uri)) { uris.push(uri); }
+        }
+      }
+    }
+    if (uris.length > 0) { void this.readerCanvasRenderer.prefetchAvatars(uris); }
   }
 
   /**
@@ -3442,7 +3942,12 @@ export struct ReaderPage {
       this.buildReaderTextLayoutStyle(fontSize),
       this.getChapterIndex(),
       this.textBottomJustify,
-      this.usesCanvasScroll()
+      this.usesCanvasScroll(),
+      this.buildReaderPageUnderline(),
+      this.buildReaderCastLayout(fontSize),
+      // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
+      this.paragraphSpacing, this.lineSpacing / 10,
+      this.resolveImageAlignment()
     ).then((pages: LocalReaderPage[]): void => {
       if (this.paginationStreamToken !== token) { return; }
       this.paginationStreaming = false;
@@ -3550,6 +4055,7 @@ export struct ReaderPage {
       this.lastReportedProgress = Math.round(progress);
       this.emitReaderProgress(progress, sourcePos, true);
     }
+    this.restoreReadAloudFollowIfBackOnPosition();
     this.invalidateReaderCanvas();
   }
 
@@ -3587,6 +4093,173 @@ export struct ReaderPage {
       clearTimeout(this.capsuleCollapseTimer);
       this.capsuleCollapseTimer = -1;
     }
+  }
+
+  /**
+   * 朗读脱离提示悬浮条，等价上游 ReadBookFloatingActionBar.kt:81-101 的 ReadAloudDetachedCapsule：
+   * 「回到朗读位置」与「从此处朗读」两枚按钮并排。
+   * 显示条件照抄上游 :50-53 的 readAloudDetached：朗读中 + 已脱离 + 开关开启 + 菜单未展开。
+   */
+  /** 未传插槽时的占位：空实现（`@BuilderParam` 必须有默认值）。 */
+  @Builder
+  emptySettingsSlot() {
+  }
+
+  /**
+   * 底栏内嵌路由页。对齐上游 `ReadBookMenuBar.kt:914-966` 的 `ReadBookMenuRoutePage`：
+   * 整块 `fillMaxWidth + heightIn(max = maxHeight) + padding(top = 16, bottom = 16 + bottomPadding)`，
+   * 标题行 = 返回钮（32dp 圆形）+ 标题（titleMedium，weight 1，start 12）+ 右侧 48dp 占位，
+   * 下面是内容区。上游 `scrollContent = true` 的路由页把内容包进 `verticalScroll`，
+   * 本地阅读设置项比 64% 面板高，同样包一层滚动。
+   */
+  @Builder
+  private readerMenuRoutePage() {
+    Column() {
+      Row() {
+        Stack({ alignContent: Alignment.Center }) {
+          Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.readerMenuForeground())
+        }.width(32).height(32).borderRadius(16)
+          // 上游 SmallTonalButton 底色是 surfaceContainerLow；底栏 Surface 上取同族半透明前景色。
+          .backgroundColor(this.readerMenuForegroundAlpha('1A'))
+          .onClick(() => this.onCloseMenuRoute())
+          .accessibilityText('返回')
+        Text(this.readerMenuRouteTitle())
+          .fontSize(BODY_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1).margin({ left: 12 })
+        // 上游右端 `Spacer(width = 48.dp)`：没有它标题会被 layoutWeight 顶上偏左。
+        Row().width(48)
+      }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+      Scroll() {
+        Column() {
+          this.settingsSlot()
+        }.width('100%')
+      }
+      .width('100%')
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+      .constraintSize({ maxHeight: `${this.readerMenuRouteContentMaxHeightVp()}vp` })
+    }
+    .width('100%')
+    // 上游 `bottomPadding` 非悬浮时是 `navBarHeight else 0.dp`，本地 appBottomInset 等价 navBarHeight。
+    .padding({ top: 16, bottom: 16 + this.appBottomInset })
+    .constraintSize({ maxHeight: `${this.readerMenuRouteMaxHeightVp()}vp` })
+  }
+
+  @Builder readAloudDetachedCapsule() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row({ space: 8 }) {
+        Row() {
+          Image($r('app.media.reader_menu_volume_up')).width(18).height(18).margin({ right: 6 })
+          Text('回到朗读位置').fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
+        }
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 10, bottom: 10 })
+        .backgroundColor('#26FFFFFF')
+        .borderRadius(18)
+        .onClick(() => this.backToSpeakingPosition())
+        Row() {
+          AppGlyph({ name: 'playArrow', glyphSize: 18, tint: '#ECEEF4' }).margin({ right: 6 })
+          Text('从此处朗读').fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
+        }
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 10, bottom: 10 })
+        .backgroundColor('#26FFFFFF')
+        .borderRadius(18)
+        .onClick(() => this.readAloudFromVisiblePosition())
+      }
+      .width('88%')
+      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+      .backgroundColor('#D92B2D35')
+      .borderRadius(24)
+      .margin({ bottom: this.readingAnchorBarVisible() ? 152 : 96 })
+      .alignSelf(ItemAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
+  /** 锚点悬浮条是否在屏（两条共存时朗读脱离条上移，避免叠在一起）。 */
+  private readingAnchorBarVisible(): boolean {
+    return this.readingAnchorAvailable && this.readingAnchorEnabled &&
+      !this.controlsVisible && !this.imagePreviewVisible && !this.overflowVisible;
+  }
+
+  /** 「从此处朗读」：从当前页首可见正文处起读（上游 ReadAloudFromHere → ReadBook.readAloud()）。 */
+  private readAloudFromVisiblePosition(): void {
+    const position = this.visibleBodyTextPosition();
+    if (position === undefined || position.chapterPosition < 0) {
+      return;
+    }
+    this.readAloudFollow = true;
+    this.onReadAloudFromPosition(position.chapterPosition);
+  }
+
+  /**
+   * 手动导航（翻页/滚动/跳页）后的朗读联动，等价上游 ReadBook.kt:1031-1069 的
+   * prepareManualNavigation + followReadAloudAfterManualNavigation。
+   * 脱离提示开启：页面脱离朗读位置（显示「回到朗读位置」悬浮条），不重启朗读；
+   * 脱离提示关闭：朗读跟随页面，从新页面首字重新开始。
+   * 朗读服务自身驱动的挪页（onReadAloudSpanChanged）不经过这里，因此不需要
+   * 上游 BaseReadAloudService.speechDrivingNavigation 那样的显式标志。
+   */
+  private notifyManualNavigation(): void {
+    if (!this.readAloudActive) {
+      return;
+    }
+    if (this.readAloudDetachReminderEnabled) {
+      this.readAloudFollow = false;
+      return;
+    }
+    this.readAloudFollow = true;
+    // 跟随页面：等价上游 readAloud(play = !BaseReadAloudService.pause)。
+    // 本地从新页首可见正文处重新起读（上游 readAloud 内部按 currentProgress 定位）。
+    const position = this.visibleBodyTextPosition();
+    if (position !== undefined && position.chapterPosition >= 0) {
+      this.onReadAloudFromPosition(position.chapterPosition);
+    }
+  }
+
+  /**
+   * 朗读位置回到当前页时自动恢复跟随，等价上游 ReadBook.kt:251-269
+   * restoreReadAloudFollowIfBackOnPosition：手动翻页脱离后翻回朗读位置即重新跟随，
+   * 悬浮条随之消失。
+   */
+  private restoreReadAloudFollowIfBackOnPosition(): void {
+    if (!this.readAloudActive || this.readAloudFollow) {
+      return;
+    }
+    const span = this.readAloudSpan;
+    if (span.start < 0 || this.localReaderPages.length === 0) {
+      return;
+    }
+    const chapterIndex = this.getChapterIndex();
+    const chapterPages: number[] = [];
+    for (let i = 0; i < this.localReaderPages.length; i++) {
+      const pg = this.localReaderPages[i];
+      if (pg !== undefined && (pg.chapterIndex ?? 0) === chapterIndex) { chapterPages.push(i); }
+    }
+    const chapterOrdinal = this.findReadAloudPageOrdinal(span.start, chapterPages);
+    const target = locateChapterPage(this.localReaderPages, chapterIndex, chapterOrdinal);
+    if (target >= 0 && target === this.currentPageIndex) {
+      this.readAloudFollow = true;
+    }
+  }
+
+  /**
+   * 「回到朗读位置」：等价上游 ReadAloudDelegate.kt:203-222 backToSpeakingPosition——
+   * 恢复跟随 + 把可见页同步到朗读进度所在页 + 重绘朗读高亮。
+   */
+  private backToSpeakingPosition(): void {
+    if (!this.readAloudActive) {
+      return;
+    }
+    this.readAloudFollow = true;
+    this.onReadAloudSpanChanged();
   }
 
   /** 播放状态变化：控制封面旋转（暂停停转）与自动收起计时。 */
@@ -3634,6 +4307,9 @@ export struct ReaderPage {
 
   private onCapsuleSettingsChanged(): void {
     this.syncCapsulePositionFromSettings();
+    // 朗读设置里也带着角色演出两个开关（multiRoleCast / bgmAssign），
+    // 它们变了要重取标签并重排——胶囊宽度会改变断行（上游 ReadConfig 同源）。
+    void this.loadReaderCastOptions();
   }
 
   /**
@@ -3707,6 +4383,31 @@ export struct ReaderPage {
     }
     updated.capsuleOffsetY = this.viewportHeight - this.capsuleCenterFromBottom - this.capsuleY;
     ReadAloudSettingsRepository.save(context, updated);
+  }
+
+  /**
+   * 当前屏幕第一行正文的位置（原文坐标）。上游 `ReaderVisibleTextPositionPolicy`：
+   * 滚动模式取可见区最上一行、翻页模式取当前页最前一行，标题行一律跳过。
+   */
+  private visibleBodyTextPosition(): ReaderVisibleTextPosition | undefined {
+    if (this.localReaderPages.length === 0) {
+      return undefined;
+    }
+    const request = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+    const position = this.readerCanvasRenderer.visibleBodyTextPosition(request);
+    if (position === undefined) {
+      return undefined;
+    }
+    const result = new ReaderVisibleTextPosition();
+    result.chapterIndex = position.chapterIndex;
+    result.chapterPosition = LocalTextSemantics.toSourcePosition(this.localSemanticDocument,
+      position.chapterPosition);
+    return result;
+  }
+
+  /** `currentPageIndex` 变化即翻页（含滚动跨页、跳页、换章落页）。 */
+  private onReaderCurrentPageChanged(): void {
+    this.onReaderPageChanged();
   }
 
   private reportReaderPageProgress(): void {
@@ -3839,6 +4540,43 @@ export struct ReaderPage {
     this.turnReaderPage(forward ? 1 : -1);
   }
 
+  /**
+   * 上一页是否可达，对齐上游 `ReaderPageNavigator.kt:125-126 canTurnPrevious`：
+   * 窗口内有上一页，或还有上一章。
+   *
+   * 上游窗口是跨章的四页（previous/current/next），所以章首时 `window.previous`
+   * 指向上一章末页、仍为真；本地 `localReaderPages` 只装本章页表，不含相邻章，
+   * 因此按「章内还有上一页，或章索引大于 0」判定，与上游最终放行条件同构。
+   */
+  private canAccessibilityTurnPrevious(): boolean {
+    if (this.getChapterIndex() > 0) { return true; }
+    if (this.usesCanvasScroll()) { return false; }
+    return this.currentChapterPageIndex() > 0;
+  }
+
+  /** 下一页是否可达，对齐上游 `ReaderPageNavigator.kt:121-122 canTurnNext`（同上一页口径）。 */
+  private canAccessibilityTurnNext(): boolean {
+    if (this.getChapterIndex() < this.getChapterCount() - 1) { return true; }
+    if (this.usesCanvasScroll()) { return false; }
+    return this.currentChapterPageIndex() < this.currentChapterPageCount() - 1;
+  }
+
+  /**
+   * 读屏自定义动作表，对齐上游 `ReaderCanvasSurface.kt:955-965` 的 `customActions = buildList {...}`：
+   * 只有确实能翻的方向才挂动作。原来本地两枚动作恒挂，读到全书第一页时「上一页」仍在，
+   * 读屏用户点了没反应，属上游没有的假控件。
+   */
+  private canvasAccessibilityActions(): AccessibilityCustomAction[] {
+    const actions: AccessibilityCustomAction[] = [];
+    if (this.canAccessibilityTurnPrevious()) {
+      actions.push({ name: '上一页', onAction: () => { this.accessibilityTurnPage(false); } });
+    }
+    if (this.canAccessibilityTurnNext()) {
+      actions.push({ name: '下一页', onAction: () => { this.accessibilityTurnPage(true); } });
+    }
+    return actions;
+  }
+
   private hasBookmarkOnCurrentPage(): boolean {
     const pageRange = this.getCurrentPageBookmarkRange();
     if (pageRange === undefined) { return false; }
@@ -3893,8 +4631,12 @@ export struct ReaderPage {
     const contentBottomPx = contentTopPx + viewportExtentPx;
     const lines = this.readerCanvasRenderer.scrollLineBoxes(request);
     const isPrevious = delta < 0;
+    // 上游 `ReaderPage.inlineImagesPreserveScrollLine`（ReaderPage.kt:368）：
+    // `LegacyReaderChapterPaginator.kt:278` 取 `imageLayoutMode == ReaderImageLayoutMode.INLINE`，
+    // 本地对应图片样式 `TEXT` 档——只有它把图当行内字符，图片页仍能「滚到只剩一行」。
+    const inlineImagesPreserveScrollLine = this.effectiveImageStyle() === 'TEXT';
     const distancePx = ReaderScrollPolicy.pageStep(lines, contentTopPx, contentBottomPx,
-      isPrevious, viewportExtentPx);
+      isPrevious, viewportExtentPx, inlineImagesPreserveScrollLine);
     if (this.noAnimScrollPage) {
       if (this.applyReaderScrollDelta(distancePx)) {
         this.onTurnChapterBoundary(delta > 0 ? 1 : -1);
@@ -3906,6 +4648,8 @@ export struct ReaderPage {
       ReaderScrollPolicy.stepDurationMillis(distancePx, viewportExtentPx, baseDuration));
     this.pageTurnAnimating = true;
     this.cancelTurnAnimator();
+    // 上游以 scrollMotionActive 为自动阅读效应的 key：动画期间挂起，结束重启
+    this.enterScrollMotion();
     let applied = 0;
     let hitBoundary = false;
     const animator = context.createAnimator({
@@ -3921,6 +4665,7 @@ export struct ReaderPage {
     animator.onFinish = () => {
       this.pageTurnAnimating = false;
       this.turnAnimator = undefined;
+      this.leaveScrollMotion();
       this.updateProgress();
       // 上游 tapScrollPage 触界抛 ReaderScrollBoundaryReached 直接跳出这一段，
       // 顺带把这一下点击转成翻章；本地在动画收尾时补同样的动作。
@@ -4008,6 +4753,7 @@ export struct ReaderPage {
       // 位移照常落到新页上（`result.offsetPx` 是相对新页顶边的残差）。
       this.scrollOffset = context.px2vp(result.offsetPx);
       this.paintReaderCanvas();
+      this.notifyManualNavigation();
       // 滚进邻章的页：位置已经落在邻章正文上，但宿主 `book.chapterIndex` /
       // `content` 还停在旧章。这里只标记「这次换章是滚动驱动的」，让重建时
       // 按页身份保住位置（见 `rebuildReaderPages` 的 `scrollDrivenChapterHandoff`），
@@ -4018,7 +4764,11 @@ export struct ReaderPage {
         this.chapterBoundaryContinuation = true;
         return true;
       }
-      return result.hitBoundary;
+      // 单纯撞到本章末边界（页表里没有下一页）不换章、也不上报：
+      // 上游 reportScrollBoundary 在 SCROLL 档直接 return，滚动路径触界一律静默，
+      // 只有分页模式的 tapPageTurn / 横向松手才会 latestPageBoundaryReached。
+      // 返回值只表示「要发换章请求」，所以这里给 false。
+      return false;
     } else if (result.crossing === ReaderScrollCrossing.PREVIOUS) {
       if (!hasPreviousPage) {
         // 章首：向上换章的镜像分支。
@@ -4053,11 +4803,14 @@ export struct ReaderPage {
         this.chapterBoundaryContinuation = true;
         return true;
       }
-      return result.hitBoundary;
+      // 撞到本章首边界同样静默（见上一条注释）。
+      return false;
     }
     this.scrollOffset = context.px2vp(result.offsetPx);
     this.paintReaderCanvas();
-    return result.hitBoundary;
+    // 普通滚动（没跨页）不需要换章；hitBoundary 只在边界钳位时置位，
+    // 上游 SCROLL 档对此静默处理，不弹「没有上一页/下一页」。
+    return false;
   }
 
   /** 当前页还能不能往回翻（上游 `canTurnPrevious`：窗口有上一页或还有上一章）。 */
@@ -4087,11 +4840,17 @@ export struct ReaderPage {
       if (Math.abs(event.offsetX) < slop) { return; }
       this.horizontalDragLocked = true;
       this.horizontalDragOriginVp = event.offsetX;
+      this.horizontalDragPrevOffsetVp = event.offsetX;
+      this.horizontalDragLastDeltaVp = 0;
       // 折页：记下锁定时的触点，收尾要把它送出对边
       if (this.turnMode === ReaderTransitionMode.SIMULATION) {
         this.curlRevealProgress = 1;
       }
     }
+    // 逐帧位移：上游按 PointerEvent 的 positionChange() 取，本地用累计 offsetX 差分。
+    const frameDeltaVp = event.offsetX - this.horizontalDragPrevOffsetVp;
+    this.horizontalDragPrevOffsetVp = event.offsetX;
+    if (frameDeltaVp !== 0) { this.horizontalDragLastDeltaVp = frameDeltaVp; }
     const direction = captureReaderDragDirection(event.offsetX - this.horizontalDragOriginVp);
     if (direction === ReaderTransitionDirection.NONE) { return; }
     const pageExtentPx = context.vp2px(Math.max(1, this.readerContentWidth));
@@ -4150,10 +4909,13 @@ export struct ReaderPage {
     // ReaderCanvasSurface.kt:1455-1462 在 fade 时把 velocityPxPerSecond 传 0、
     // commitProgress 传 0.1f。否则屏幕上刚淡了一点的手势会被当成「没翻」弹回去。
     const fadeTurn = mode === ReaderTransitionMode.FADE;
+    // 上游 ReaderCanvasSurface.kt:1457-1463：淡入转场不传最后一段位移（`if (fade) null`），
+    // 其余转场传 `lastHorizontalDelta`。
     const decision = ReaderPageTransitionPolicy.release(transition, fadeTurn ? 0 : velocityPxPerSecond,
       undefined, false,
       fadeTurn ? ReaderPageTransitionPolicy.FADE_COMMIT_PROGRESS
-        : ReaderPageTransitionPolicy.COMMIT_PROGRESS);
+        : ReaderPageTransitionPolicy.COMMIT_PROGRESS,
+      fadeTurn ? undefined : context.vp2px(this.horizontalDragLastDeltaVp));
     const isPrevious = transition.direction === ReaderTransitionDirection.PREVIOUS;
     const targetOffsetPx = decision.targetOffsetPx;
     const currentOffsetPx = context.vp2px(startOffsetVp);
@@ -4212,13 +4974,20 @@ export struct ReaderPage {
     this.scrollFlingBoundaryTurned = false;
     const context = this.getUIContext();
     const velocityPxPerSecond = context.vp2px(velocityYVpPerSecond);
-    const totalPx = ReaderScrollDecay.totalDistance(velocityPxPerSecond);
+    // 上游 spline decay 的摩擦系数按 density 现算物理系数（OverScroller 的
+    // mPhysicalCoeff = GRAVITY_EARTH * 39.37 * ppi * 0.84，ppi = density * 160）。
+    const densityPxPerVp = context.vp2px(1);
+    const totalPx = ReaderScrollDecay.totalDistance(velocityPxPerSecond, densityPxPerVp);
+    // 时长不再是自定的 1200ms，而是上游 getSplineFlingDuration 算出来的值。
+    const durationMillis = Math.max(1, ReaderScrollDecay.flingDuration(velocityPxPerSecond, densityPxPerVp));
     // 位移不到一行就不值得起动画，直接停住
     if (Math.abs(totalPx) < context.vp2px(8)) { return; }
     this.cancelTurnAnimator();
+    // 上游以 scrollMotionActive 为自动阅读效应的 key：惯性期间挂起，结束重启
+    this.enterScrollMotion();
     let applied = 0;
     const animator = context.createAnimator({
-      duration: ReaderScrollDecay.DURATION_MILLIS,
+      duration: durationMillis,
       easing: 'linear',
       delay: 0,
       fill: 'forwards',
@@ -4229,7 +4998,7 @@ export struct ReaderPage {
     });
     animator.onFrame = (progress: number) => {
       const target = ReaderScrollDecay.distanceAt(velocityPxPerSecond,
-        progress * ReaderScrollDecay.DURATION_MILLIS);
+        progress * durationMillis, densityPxPerVp);
       const step = target - applied;
       applied = target;
       if (step === 0) { return; }
@@ -4246,10 +5015,29 @@ export struct ReaderPage {
     };
     animator.onFinish = () => {
       this.turnAnimator = undefined;
+      this.leaveScrollMotion();
       this.updateProgress();
     };
     this.turnAnimator = animator;
     animator.play();
+  }
+
+  /**
+   * 进入滚动动画：挂起自动阅读（上游 scrollMotionActive 置真后效应重启并 return）。
+   */
+  private enterScrollMotion(): void {
+    this.scrollMotionActive = true;
+    this.cancelAutoPageTurn();
+  }
+
+  /**
+   * 离开滚动动画：自动阅读仍开启时重启（上游效应再次重启、整段重新计时）。
+   */
+  private leaveScrollMotion(): void {
+    this.scrollMotionActive = false;
+    if (this.autoPageActive) {
+      this.startAutoPageTurn();
+    }
   }
 
   /** 拖动翻页落地：改索引并重绘；到章边界就交给换章回调。 */  private commitDraggedPageTurn(isPrevious: boolean): void {
@@ -4268,6 +5056,7 @@ export struct ReaderPage {
     this.resetCanvasSelectionState();
     this.reportReaderPageProgress();
     this.paintReaderCanvas();
+    this.notifyManualNavigation();
   }
 
   private turnReaderPage(delta: number): void {
@@ -4293,6 +5082,7 @@ export struct ReaderPage {
       this.reportReaderPageProgress();
       // 无动画翻页也要重绘：currentPageIndex 是 @State 但没有 @Watch，画布不会自己刷新。
       this.paintReaderCanvas();
+      this.notifyManualNavigation();
       return;
     }
     const durationBySpeed: number[] = [240, 300, 360, 540];
@@ -4508,10 +5298,25 @@ export struct ReaderPage {
     if (now - this.lastReaderTapTimestamp < 90) { return; }
     this.lastReaderTapTimestamp = now;
     if (this.readerContentWidth <= 0 || this.viewportHeight <= 0) { return; }
+    // 划词菜单展开时，点菜单以外的正文区先关菜单、本次点击不再下发分区动作。
+    // 上游 `TextActionSelectionMenu.kt:147-158` 主卡 Popup 带 `dismissOnClickOutside = !showMoreMenu`，
+    // 命中外部点击时 Popup 消费该事件并关闭；更多弹层打开时（`:255-268` 的 `dismissOnClickOutside = true`）
+    // 外部点击先关内层，主卡保留。拖选区手柄走 PanGesture、不经过这里，因此不会误关。
+    if (this.canvasSelectionMenuVisible) {
+      if (this.selectionMenuMoreVisible) {
+        this.selectionMenuMoreVisible = false;
+        return;
+      }
+      this.setCanvasSelectionMenuVisible(false);
+      this.animateCanvasSelectionMenu(false);
+      this.paintReaderCanvas();
+      return;
+    }
     // 点划线文字优先于分区动作：命中了就打开那条笔记（上游 markingId 分支排在最前）。
     if (this.handleMarkingTap(x, y)) { return; }
     // 其次看图：命中图片就按 clickImgWay 四档处理（上游 onComposeReaderElementClick 的 Image 分支）。
     if (this.handleImageTap(x, y)) { return; }
+    if (this.handleCapsuleTap(x, y)) { return; }
     const column = Math.max(0, Math.min(2, Math.floor(x / this.readerContentWidth * 3)));
     const row = Math.max(0, Math.min(2, Math.floor(y / this.viewportHeight * 3)));
     this.performReaderTapAction(row * 3 + column);
@@ -4814,6 +5619,22 @@ export struct ReaderPage {
           Text(this.displayChapterTitle).fontSize(LABEL_SMALL).fontColor(this.readerMenuForegroundAlpha('B3')).maxLines(1)
             .width('100%').margin({ top: 2 }).textOverflow({ overflow: TextOverflow.Ellipsis })
             .textShadow(this.readerMenuTextShadow())
+            // 上游 `ReadBookMenuBarTitle.kt:565-590`：胶囊里章名独占一层点击，与胶囊整体
+            // （进书籍详情）区分开——单击开章网页、长按切浏览器。本地书没有源网页，不挂手势。
+            .onClick(() => {
+              if (!this.book.isLocal) {
+                this.openChapterUrl();
+              } else {
+                this.onOpenBookInfo();
+              }
+            })
+            .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
+              if (!this.book.isLocal) {
+                this.toggleReadUrlInBrowser();
+              } else {
+                this.onOpenBookInfo();
+              }
+            }))
         }
       }
       .layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -5042,6 +5863,10 @@ export struct ReaderPage {
     else if (kind === 'more_actions') { this.moreActionMenuId = ''; this.overflowVisible = true; }
     else if (kind === 'charset') { this.openCharsetDialog(); }
     else if (kind === 'toc_rule') { this.onOpenTocRule(); }
+    // 上游 `ReadMenuActionDefs.kt:474-476`：点「多人配音」直接翻转开关（isActive 取 state.multiRoleCast）。
+    else if (kind === 'multi_role_cast') { this.onToggleMultiRoleCast(); }
+    // 上游 `ReadMenuActionDefs.kt:478`：`cast_table` 无条件派 OpenBookVoiceCasting。
+    else if (kind === 'cast_table') { this.onOpenVoiceCasting(); }
     else { this.onUnavailableAction(this.getBottomActionLabel(kind) + '功能尚未迁移'); }
   }
 
@@ -5105,8 +5930,6 @@ export struct ReaderPage {
     // 直接写 false 并留这行注释，免得后来接书源的人以为「条件已经写好了，只是这本书没开」。
     if (id === 'source_login' || id === 'source_pay') { return false; }
     if (id === 'edit_source' || id === 'disable_source') { return false; }
-    // AI 在范围之外，见 docs/PROJECT.md。
-    if (id === 'ai_chat') { return false; }
     if (id === 'change_source' || id === 'refresh' || id === 'download') { return !this.book.isLocal; }
     if (id === 'toc_rule') { return this.book.isLocal && this.book.format === 'txt'; }
     if (id === 'charset') { return this.book.isLocal; }
@@ -5257,6 +6080,10 @@ export struct ReaderPage {
       const page = this.localReaderPages[this.currentPageIndex];
       this.pendingBookmarkTargetPosition = page?.startPosition ?? 0;
       this.onToggleDelTag(tag, enabled);
+    } else if (action.id === 'audio_download') {
+      this.openAudioDownload();
+    } else if (action.id === 'ai_chat') {
+      this.onOpenAiChat();
     } else if (action.id === 'text_processing') {
       this.textProcessingVisible = true;
     } else if (action.id === 'charset') {
@@ -5371,7 +6198,7 @@ export struct ReaderPage {
   @Builder
   private moreActionConfigurationSheet() {
     ReaderSheetShell({
-      scrimColor: '#66000000',
+      scrimColor: '#52000000',
       panelColor: '#D91A1B21',
       panelHeight: '62%',
       onDismiss: () => this.moreActionConfigVisible = false
@@ -5522,7 +6349,15 @@ export struct ReaderPage {
       this.infoSettings.headerMode, this.infoSettings.footerMode,
       this.infoSettings.headerFont, this.infoSettings.footerFont,
       this.infoSettings.headerFontSize, this.infoSettings.footerFontSize, this.infoSettings.applyHeaderStyle,
-      chapterKey, replaceKey, processKey
+      chapterKey, replaceKey, processKey,
+      // 角色演出：开关、标签规模、样式代际都会改变胶囊宽度与行高，进而改变断行与页数；
+      // 不进键的话关掉开关后缓存的旧页仍带着胶囊（上游 CastRenderOptions.signatureFor
+      // 同用途，把这几项一起 hash 进 castRenderHash）。
+      this.castOptions.enabled ? 1 : 0,
+      this.castLabels.size, this.bgmScenes.size, this.castStyleSignature,
+      // 角色气泡换图/切线/左右偏移会改变九宫格拉伸与行距，分页时解析的气泡不能沿用。
+      this.castOptions.bubbles.size,
+      this.readerNightMode ? 1 : 0
     ].join('|');
   }
 
@@ -5564,6 +6399,9 @@ export struct ReaderPage {
   private async paginateFullBookPages(key: string, generation: number): Promise<void> {
     console.info(`[ReaderBench] fullBookPagination started gen=${generation}`);
     const context = this.getUIContext();
+    // 角色演出两个开关：全书逐章分页要按章取标签，否则页数与逐章排版不等。
+    const multiRoleCast = this.readAloudCapsuleSettings.multiRoleCast === true;
+    const bgmAssign = this.readAloudCapsuleSettings.bgmAssign === true;
     const measureUtils = context.getMeasureUtils();
     const fontSize = this.fontSize * 1.05;
     const width = this.getBodyContentWidth();
@@ -5637,7 +6475,14 @@ export struct ReaderPage {
       const rawTitle = chapterRows[chapterIndex]?.title ??
         (chapterIndex === this.getChapterIndex() ? this.chapterTitle : '');
       const displayTitle = await ReplaceRuleRepository.applyTitle(this.book, rawTitle);
-      const document = LocalTextSemantics.parse(chapterContent, this.paragraphIndent, this.adaptSpecialStyle);
+      // 全书页数必须与逐章排版同口径：胶囊会改行高与断行，不按章取标签就会少算页。
+      const chapterCast = (multiRoleCast || bgmAssign)
+        ? await this.fetchReaderCastOptions(chapterIndex, multiRoleCast, bgmAssign)
+        : undefined;
+      const document = LocalTextSemantics.parse(chapterContent, this.paragraphIndent,
+        this.adaptSpecialStyle,
+        chapterCast !== undefined ? chapterCast.labels : new Map<number, string>(),
+        chapterCast !== undefined ? chapterCast.scenes : new Map<number, [string, string]>());
       await cacheDocumentGlyphWidths(document);
       await this.loadImageSizesForDocument(document, imageSizes);
       const titleBlock = this.buildReaderTitleBlock(context, width, lineHeight,
@@ -5661,7 +6506,13 @@ export struct ReaderPage {
           this.readerSizeOffsets,
           titleBlock,
           // 与当页排版同一套样式，否则全书画布页数会和实际翻页数对不上。
-          this.buildReaderTextLayoutStyle(fontSize)
+          this.buildReaderTextLayoutStyle(fontSize),
+          // 胶囊同理：宽度/行高都影响页数，必须与逐章排版传同一份。
+          this.buildReaderCastLayout(fontSize,
+            chapterCast !== undefined ? chapterCast.options : new LocalReaderCastOptions()),
+          // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
+          this.paragraphSpacing, this.lineSpacing / 10,
+      this.resolveImageAlignment()
         );
       // 标题页已由分页器的 titlePageBreakAfter 产出，不再额外 +1。
       pageCounts.push(pageCount);
@@ -5928,9 +6779,10 @@ export struct ReaderPage {
       return;
     }
     // 面板锚在划词菜单刚让出来的位置（菜单本来就贴着选区，见 refreshCanvasSelectionMenuAnchor）。
-    // 面板固定宽 300vp、高约 200vp：先夹进屏内，下方放不下就翻到上面。
-    const panelWidth = 300;
-    const panelHeight = 200;
+    // 宽度对齐上游 MarkingSelectionMenu.kt:99 的 `windowSize.width.toDp() - 32.dp`；
+    // 高度取上游 MARKING_MENU_ESTIMATED_HEIGHT（240dp），只用于决定往上翻还是往下展开。
+    const panelWidth = this.quickMarkPanelWidth();
+    const panelHeight = 240;
     const maxX = Math.max(4, this.readerContentWidth - panelWidth - 4);
     this.quickMarkAnchorX = Math.min(Math.max(4, this.canvasSelectionMenuX), maxX);
     this.quickMarkAnchorY = this.canvasSelectionMenuY + panelHeight <= this.viewportHeight - 4
@@ -5939,12 +6791,35 @@ export struct ReaderPage {
     const existing = this.findMarkingForExactRange(start, end, selectedText);
     this.quickMarkExistingId = existing === undefined ? '' : existing.id;
     this.quickMarkStyle = existing === undefined ? this.readerLastMarkingEffect() : existing.effect;
+    this.quickMarkColor = existing === undefined
+      ? ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle).color
+      : existing.color;
     this.quickMarkNote = existing === undefined ? '' : existing.note;
-    this.quickMarkVisible = true;
+    this.setQuickMarkVisible(true);
+  }
+
+  /**
+   * 快速标记卡片宽度：上游 MarkingSelectionMenu.kt:99 `windowSize.width.toDp() - 32.dp`。
+   * 阅读页的可用宽度就是 readerContentWidth，两侧各留 16vp 边距。
+   */
+  private quickMarkPanelWidth(): number {
+    const available = this.readerContentWidth > 0 ? this.readerContentWidth : 360;
+    return Math.max(220, available - 32);
+  }
+
+  /** 卡片高度变了（换行、备注多行）时重新夹取锚点，避免超出屏幕底部。 */
+  private onQuickMarkPanelSizeChanged(height: number): void {
+    if (!this.quickMarkVisible || height <= 0) {
+      return;
+    }
+    const maxY = Math.max(4, this.viewportHeight - height - 4);
+    if (this.quickMarkAnchorY > maxY) {
+      this.quickMarkAnchorY = maxY;
+    }
   }
 
   private closeQuickMarkPanel(): void {
-    this.quickMarkVisible = false;
+    this.setQuickMarkVisible(false);
     this.clearCanvasSelection();
   }
 
@@ -5967,6 +6842,71 @@ export struct ReaderPage {
     return ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle).effect;
   }
 
+  /**
+   * 选区样式预览（上游 `selectionPreviewStyle: TextProcessStyle?`）。
+   *
+   * 上游在 `MarkingDelegate.save` 的 `inlineMode` 分支把待选样式写进 `previewStyle`，
+   * 再由 `ReadBookRouteScreen.kt:714` 传给画布；画布用
+   * `previewing = selectionPreviewStyle != null && activeSelection != null` 判定是否预览
+   * （`ReaderCanvasSurface.kt:2699`）。
+   *
+   * 本地「行内快速标记面板」就是那个 inlineMode：面板打开且已有选区时即在预览。
+   * 样式换算复用标记仓储的 `encodeStyle`/`decodeStyle` 一对（同一份 TextProcessStyle 口径），
+   * 不另写一套 effect → 线型的映射。
+   */
+  private resolveSelectionPreviewStyle(): ReaderCanvasSelectionPreviewStyle {
+    const style = new ReaderCanvasSelectionPreviewStyle();
+    if (!this.quickMarkVisible || this.canvasSelectionStart < 0 ||
+      this.canvasSelectionEnd <= this.canvasSelectionStart) {
+      return style;
+    }
+    const color = this.resolveSelectionPreviewColor();
+    const argb = readerCanvasArgb(color, 0xFF63C37D);
+    const effect = this.quickMarkStyle;
+    if (effect === 'background') {
+      // 与上游 MarkingEffect.BG 同口径：底色固定 0x33 alpha，避免不透明背景盖住正文
+      style.backgroundArgb = ((argb & 0x00FFFFFF) | 0x33000000) >>> 0;
+    } else if (effect === 'text') {
+      style.textColorArgb = argb;
+    } else if (effect === 'highlight') {
+      style.decoration = 7;
+      style.decorationArgb = argb;
+    } else if (effect === 'wave') {
+      style.decoration = 3;
+      style.decorationArgb = argb;
+    } else if (effect === 'dashed') {
+      style.decoration = 2;
+      style.decorationArgb = argb;
+    } else if (effect === 'strike') {
+      style.decoration = 6;
+      style.decorationArgb = argb;
+    } else {
+      // solid
+      style.decoration = 1;
+      style.decorationArgb = argb;
+    }
+    style.underlineWidthVp = this.resolveUnderlineWidthVp();
+    style.underlineOffsetVp = this.resolveUnderlineOffsetVp();
+    return style;
+  }
+
+  /**
+   * 预览用色：已有标记沿用它的颜色，新建标记用仓储默认色。
+   *
+   * 上游 `previewStyle` 带着用户在面板里选中的颜色；本地面板没有单独取色控件，
+   * 颜色来自「上次用过的样式」（`lastMarkingStyle`）或已有标记，故在此解析。
+   */
+  private resolveSelectionPreviewColor(): string {
+    if (this.quickMarkExistingId.length > 0) {
+      for (const marking of this.markings) {
+        if (marking.id === this.quickMarkExistingId) {
+          return marking.color;
+        }
+      }
+    }
+    return ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle).color;
+  }
+
   private applyQuickMarking(): void {
     const start = this.pendingMarkingStart;
     const end = this.pendingMarkingEnd;
@@ -5975,10 +6915,59 @@ export struct ReaderPage {
       this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
       return;
     }
-    this.onApplyQuickMarking(start, end, selectedText, this.quickMarkStyle, this.quickMarkNote,
-      this.quickMarkExistingId);
-    this.quickMarkVisible = false;
+    this.onApplyQuickMarking(start, end, selectedText, this.quickMarkStyle, this.quickMarkColor,
+      this.quickMarkNote, this.quickMarkExistingId);
+    this.setQuickMarkVisible(false);
     this.clearCanvasSelection();
+  }
+
+  /**
+   * 打开「自定义颜色」取色器（上游 MarkingSelectionMenu.kt:369-380 的 ColorPickerSheet）。
+   * 起始色用当前色，选完立即按「当前样式 + 新色」落库并退出规则模式。
+   */
+  private openQuickMarkColorPicker(): void {
+    this.quickMarkColorSeed = this.quickMarkColor;
+    this.quickMarkColorPickerVisible = true;
+  }
+
+  /** 防抖自动保存：落库但不关面板（上游 onApply 在备注变化时也会调，卡片仍留着）。 */
+  private applyQuickMarkingKeepingPanel(): void {
+    const start = this.pendingMarkingStart;
+    const end = this.pendingMarkingEnd;
+    const selectedText = this.selectedText();
+    if (start < 0 || end <= start || selectedText.length === 0) {
+      return;
+    }
+    this.onApplyQuickMarking(start, end, selectedText, this.quickMarkStyle, this.quickMarkColor,
+      this.quickMarkNote, this.quickMarkExistingId);
+  }
+
+  /**
+   * 高亮规则的下划线模式反推标记效果，对齐上游 `MarkingEffect.fromStyle`。
+   * 与 ReaderMarkingEditor 的 effectFromUnderlineMode 同口径。
+   */
+  private quickMarkRuleEffect(rule: ReaderHighlightRule): ReaderMarkingEffect {
+    if (rule.underlineMode === 2) { return 'dashed'; }
+    if (rule.underlineMode === 3) { return 'wave'; }
+    if (rule.underlineMode === 6) { return 'strike'; }
+    if (rule.underlineMode === 7) { return 'highlight'; }
+    if (rule.underlineMode === 0 && rule.bgColor !== undefined) { return 'background'; }
+    if (rule.underlineMode === 0 && rule.textColor !== undefined) { return 'text'; }
+    return 'solid';
+  }
+
+  /** 规则的展示色：下划线色优先，其次字色，再次背景色（对齐上游 MarkingRuleTile 的色点）。 */
+  private quickMarkRuleColor(rule: ReaderHighlightRule): string {
+    const candidates: (number | null | undefined)[] = [rule.underlineColor, rule.textColor, rule.bgColor];
+    for (let index = 0; index < candidates.length; index++) {
+      const value = candidates[index];
+      if (value === null || value === undefined) { continue; }
+      const unsigned = value >>> 0;
+      const channel = (input: number): string => input.toString(16).padStart(2, '0');
+      return `#${channel((unsigned >>> 16) & 0xFF)}${channel((unsigned >>> 8) & 0xFF)}` +
+        `${channel(unsigned & 0xFF)}`.toUpperCase();
+    }
+    return '';
   }
 
   private deleteQuickMarking(): void {
@@ -5986,7 +6975,7 @@ export struct ReaderPage {
       return;
     }
     this.onDeleteQuickMarking(this.quickMarkExistingId);
-    this.quickMarkVisible = false;
+    this.setQuickMarkVisible(false);
     this.clearCanvasSelection();
   }
 
@@ -6231,6 +7220,28 @@ export struct ReaderPage {
   }
 
   // 上游 DashPathEffect(dashOnPx, dashOffPx)；非虚线时给空数组即实线。
+  /**
+   * 分页期下划线配置（对齐上游 `LegacyReaderPaginationStyleFactory.kt:65-77`）：
+   * 上游把阅读配置折成 `ReaderPageUnderline` 交给分页器，让下划线随页定型。
+   * 返回 `undefined` 表示不画——与上游 `pageUnderline = config.underline.takeIf { it }` 同义。
+   * 长度单位是 vp（分页器整条链路都是 vp），px 换算在绘制层做。
+   */
+  private buildReaderPageUnderline(): LocalReaderPageUnderline | undefined {
+    if (!this.underline) {
+      return undefined;
+    }
+    const dashArray = this.resolveUnderlineDashArray();
+    return {
+      colorArgb: readerCanvasArgb(this.getReaderUnderlineColor(), 0xFF3E3D3B),
+      widthVp: this.resolveUnderlineWidthVp(),
+      offsetVp: this.resolveUnderlineOffsetVp(),
+      extendToColumn: this.underlineExtend,
+      dashed: dashArray.length >= 2,
+      dashOnVp: dashArray.length >= 2 ? (dashArray[0] ?? 6) : 6,
+      dashOffVp: dashArray.length >= 2 ? (dashArray[1] ?? 6) : 6
+    };
+  }
+
   private resolveUnderlineDashArray(): number[] {
     if (!this.dottedLine) { return []; }
     return [Math.max(0.1, this.dottedBase), Math.max(0.1, this.dottedRatio)];
@@ -6419,7 +7430,14 @@ export struct ReaderPage {
         // 条目竖排（图标在上、文字在下）、横向 8dp 排开，整卡最高 300dp 超出内部竖滚。
         Column() {
           Scroll() {
-            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
+            // 上游 MultiLineMenuView（TextActionSelectionMenu.kt:317-322）用
+            // `horizontalArrangement = Arrangement.spacedBy(8.dp)`、
+            // `verticalArrangement = Arrangement.spacedBy(0.dp)`，横向 8、纵向 0。
+            Flex({
+              wrap: FlexWrap.Wrap,
+              justifyContent: FlexAlign.Center,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(0) }
+            }) {
               ForEach(this.resolveSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
                 this.selectionMenuColumnItem(item, 12, 8)
               }, (item: ReaderSelectionMenuItem) =>
@@ -6428,12 +7446,13 @@ export struct ReaderPage {
               // 上游 MultiLineMenuView 末尾追加的「编辑菜单项」行（:330-350）。
               Row() {
                 AppGlyph({ name: 'settings', glyphSize: 16, tint: this.readerMenuForeground() })
-                Text('编辑菜单项').fontSize(LABEL_SMALL)
+                // 上游 MultiLineMenuView :348 用 labelSmallEmphasized（11sp Medium）。
+                Text('编辑菜单项').fontSize(LABEL_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
                   .fontColor(this.readerMenuForeground()).margin({ left: 6 })
               }
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
               .onClick(() => {
-                this.canvasSelectionMenuVisible = false;
+                this.setCanvasSelectionMenuVisible(false);
                 this.animateCanvasSelectionMenu(false);
                 this.paintReaderCanvas();
                 this.onOpenSettings();
@@ -6472,9 +7491,14 @@ export struct ReaderPage {
             .scrollBar(BarState.Off)
             .align(Alignment.Start)
             // 折叠态一行：条目区吃掉剩余宽度，条目多了在内部横向滚动。
-            // 注意这里必须是 flexShrink 不能是 layoutWeight —— 父 Row 没有定宽，
-            // layoutWeight(1) 会把整行撑到满屏（实测卡片拉到 1280px 溢出屏幕右缘）。
-            .flexShrink(1)
+            //
+            // 上游是 `LazyRow(Modifier.weight(1f, fill = false))`（TextActionSelectionMenu.kt:368）：
+            // 占满剩余宽度但不强制撑开，放不下就在内部滚。
+            // ArkUI 这里不能直接用 layoutWeight(1)——父 Row 是 wrapContent 宽度，layoutWeight
+            // 会让整行拉到满屏；也不能只靠 flexShrink(1)——Scroll 的内容宽是内在宽度，
+            // 收缩不生效（实测条目区吃满 1224px，右端分隔线与三点钮被挤到 1266 之外）。
+            // 所以按「卡片上限 − 右端控件宽」给出确定上限，与 weight(1f, fill = false) 同语义。
+            .constraintSize({ maxWidth: this.readerSelectionQuickItemsMaxWidth() })
           if (this.resolveSelectionMenuItems().length > 0) {
             // 右端分隔线：高 20dp、宽 1dp、40% 透明（上游 `outlineVariant.copy(alpha = 0.4f)`）。
             Row().width(1).height(20).backgroundColor(this.readerMenuForegroundAlpha('66'))
@@ -6500,9 +7524,14 @@ export struct ReaderPage {
         }
         .backgroundColor(this.readerSelectionCardColor())
         .borderRadius(12)
-        // 卡片按内容自适应宽度，但必须夹进视口：外层 Column 没有参照宽度，
-        // 百分比 maxWidth 在这里不生效，只能用正文宽度算具体数值。
-        .constraintSize({ maxWidth: Math.max(200, this.readerContentWidth * 0.92) })
+        // 卡片按内容自适应宽度，只夹在屏幕内。
+        // 上游 `QuickMenuView` 是 `Row(wrapContentWidth)` + `LazyRow(weight(1f, fill = false))`
+        // （TextActionSelectionMenu.kt:366-371）：卡片自然宽度等于条目总宽，条目放不下时
+        // 由 LazyRow 内部横向滚动，卡片本身不被压缩。
+        // 这里原先按 `readerContentWidth * 0.92` 夹，凭空少了 8%，实测 7 项时第 7 项
+        // 「字典」只露出 18px（dumpLayout bounds [1216,1139][1234,1192]），与上游不符。
+        // 改为只留左右各 8vp 余量，超出才交给 Scroll 滚动。
+        .constraintSize({ maxWidth: Math.max(200, this.readerContentWidth - 16) })
         // 上游 elevation 6.dp（折叠态比展开态低一档），无描边。
         .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 2 })
         // 二级弹层打开时主卡缩到 0.96、透明度 0.82。上游 quickMenuScale tween(400)、
@@ -6551,7 +7580,7 @@ export struct ReaderPage {
             ForEach(this.collapsedSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
               // 这一层上游是横排（MoreMenuView :500-520），不要跟着主卡改成竖排。
               Row() {
-                if (this.showSelectMenuIcon) { this.readerSelectionMenuIcon(item.id) }
+                if (this.showSelectMenuIcon) { this.readerSelectionMenuIcon(item.id, 20) }
                 Text(item.title).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground())
                   .margin({ left: this.showSelectMenuIcon ? 12 : 0 })
               }
@@ -6579,30 +7608,41 @@ export struct ReaderPage {
       }
       .backgroundColor(this.readerSelectionCardColor())
       .borderRadius(12)
-      // 上游用 `width(IntrinsicSize.Max)`（宽度贴合最宽子项），ArkUI 没有这个原语。
-      // 里面的分隔线与各行都写着 `width('100%')`，只有父宽确定时才肯跟随：
-      // 用 constraintSize 只收住了卡片自身的背景宽度，子项仍按未约束的可用宽度布局
-      // （实测卡片背景 767px、里面各行却拉到 1244px 溢出屏幕）。所以这里给确定宽度。
-      .width(Math.max(160, this.readerContentWidth * 0.6))
+      // 上游 `.width(IntrinsicSize.Max)`（宽度贴合最宽子项）。
+      //
+      // ArkUI 的 `LayoutPolicy.wrapContent`（common.d.ts:8517）看着等价，但这里不能用：
+      // common.d.ts:8474-8480 明写「容器设 wrapContent 且子项全为相对宽度（matchParent）时，
+      // 先由有确定尺寸的子项撑开容器；若没有确定尺寸的子项，容器与子项双双为 0」。
+      // 本卡片内层子项（返回箭头行、折叠项 Row、编辑菜单项行）全是 `width('100%')`，
+      // 两条分隔线是 `width('80%')`，没有一个确定尺寸 → 改 wrapContent 会直接塌成 0 宽。
+      //
+      // 所以按 IntrinsicSize.Max 的真实语义自己算：量出最宽子项的自然宽度。
+      // 每行 = 左右各 16 padding + 可选 20 图标 + 可选 12 间距 + 文字宽度；
+      // 返回箭头行只有 20 图标（16+20+16），编辑菜单项行是 20 图标 + 12 + 文字。
+      .width(this.readerSelectionMoreMenuWidth())
       // 上游 NormalCard(elevation = 6.dp)，无描边。
       .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 2 })
-      // 进场：上游 fadeIn(360) + scaleIn(0.94, tween 400)，两个时长各挂一条 animation；
-      // 退场上游是 fadeOut(240) + scaleOut(0.96, tween 280)，ArkUI 的 .animation() 进出同参，
-      // 退场仍复用进场时长 —— 这是平台限制下的唯一缺口，已登记在 ac 表 C-40。
-      .opacity(this.selectionMenuMoreVisible ? 1 : 0)
-      .animation({ duration: 360, curve: Curve.EaseOut })
-      .scale({
-        x: this.selectionMenuMoreVisible ? 1 : 0.94,
-        y: this.selectionMenuMoreVisible ? 1 : 0.94,
-        // 贴折叠卡的右端长出来（上游锚点在锚点元素方向）。
-        centerX: '100%',
-        centerY: '0%'
-      })
-      .animation({ duration: 400, curve: Curve.EaseOut })
     }
+    // 进出场：上游 `TextActionSelectionMenu.kt:270-283` 的 AnimatedVisibility 给了两条不对称的动画——
+    // 进场 fadeIn(tween 360) + scaleIn(0.94f, tween 400)、退场 fadeOut(tween 240) + scaleOut(0.96f, tween 280)，
+    // 两边锚点都是 `TransformOrigin(1f, 0.5f)`（右中）。ArkUI 的 `.animation()` 进出同参、表达不了这种不对称，
+    // 必须换成 `TransitionEffect.asymmetric(appear, disappear)`（`common.d.ts:5476`）配合外层条件渲染。
+    .transition(TransitionEffect.asymmetric(
+      TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.94, y: 0.94, centerX: '100%', centerY: '50%' })
+          .animation({ duration: 400, curve: Curve.EaseOut }))
+        .animation({ duration: 360, curve: Curve.EaseOut }),
+      TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.96, y: 0.96, centerX: '100%', centerY: '50%' })
+          .animation({ duration: 280, curve: Curve.EaseOut }))
+        .animation({ duration: 240, curve: Curve.EaseOut })
+    ))
     .constraintSize({ maxWidth: '92%' })
-    // 上游这一层还有 `shadowPadding` 给投影留边；本地主卡已改走描边，这一层同样不需要，
-    // 保持原来的 `margin({ top: 6 })` 贴住折叠卡下方即可（任务书 6.6 允许的退化写法）。
+    // 上游 MoreMenuPositionProvider（TextActionSelectionMenu.kt:604-647）把弹层右缘对齐锚点右缘：
+    // `x = (anchor.right - popupContentSize.width + shadowPadding)`，锚点就是折叠卡右端的「更多」钮。
+    // 本地两张卡同在一个 Column 内，Column 默认 HorizontalAlign.Center，窄弹层会居中而非贴右，
+    // 所以这里显式 alignSelf(ItemAlign.End) 让弹层右缘与折叠卡右缘齐平。
+    .alignSelf(ItemAlign.End)
     .margin({ top: 6 })
   }
 
@@ -6617,7 +7657,7 @@ export struct ReaderPage {
     firstIndex: number = -1) {
     Column() {
       if (this.showSelectMenuIcon) {
-        this.readerSelectionMenuIcon(item.id)
+        this.readerSelectionMenuIcon(item.id, 16)
         // 上游 Spacer(4.dp)：图标在上、文字在下。
         Blank().height(4)
       }
@@ -6634,6 +7674,19 @@ export struct ReaderPage {
     })
     .alignItems(HorizontalAlign.Center)
     .onClick(() => this.runSelectionMenuAction(item.id))
+  }
+
+  /**
+   * 折叠态快捷条条目区的宽度上限。
+   *
+   * 对齐上游 `QuickMenuView`（TextActionSelectionMenu.kt:354-410）的布局：
+   * 卡片按内容撑开，右端固定是「1dp 分隔线 + 三点钮」，条目区拿剩下的宽度并在内部横向滚动。
+   * 三点钮宽 = 左 12 + 右 16 padding + 16dp 图标 = 44vp，加 1vp 分隔线共 45vp。
+   * 卡片上限取 `readerContentWidth - 16`（左右各 8vp 余量，见折叠态 constraintSize 处注释）。
+   */
+  private readerSelectionQuickItemsMaxWidth(): number {
+    const cardMax = Math.max(200, this.readerContentWidth - 16);
+    return Math.max(120, cardMax - 45);
   }
 
   /**
@@ -6688,17 +7741,100 @@ export struct ReaderPage {
     return false;
   }
 
-  /** 划词菜单条目的图标，与设置面板的 `readerTextMenuIcon` 保持同一套资源。 */
+  /**
+   * 「更多」二级弹层的卡片宽度，对齐上游 `.width(IntrinsicSize.Max)`（TAS:480）——
+   * 宽度等于最宽子项的自然宽度，同时夹进正文区（上游靠父容器约束实现这一半）。
+   *
+   * 为什么不能直接用 `LayoutPolicy.wrapContent`：见卡片处注释，子项全是相对宽度时会塌成 0。
+   * 这里按每行的真实构成量算：
+   * - 折叠项行：padding 16 + [图标 20 + 间距 12] + 文字 + padding 16
+   * - 「编辑菜单项」行：同上（图标恒 20、间距恒 12）
+   * - 返回箭头行：padding 16 + 图标 20 + padding 16
+   * 取三者的最大值；字号用 LABEL_MEDIUM（折叠项与编辑菜单项都是这个），
+   * 图标与间距按实际渲染值。
+   */
+  private readerSelectionMoreMenuWidth(): number {
+    const horizontalPadding = 32;   // 左右各 16
+    const iconWidth = this.showSelectMenuIcon ? 32 : 0;  // 图标 20 + 间距 12
+    let widest = horizontalPadding + 20;  // 返回箭头行：20 图标
+    const items = this.collapsedSelectionMenuItems();
+    for (let index = 0; index < items.length; index++) {
+      const item = items[index];
+      if (item === undefined) { continue; }
+      widest = Math.max(widest, horizontalPadding + iconWidth + this.measureMenuLabelWidth(item.title));
+    }
+    // 「编辑菜单项」行恒有 20 图标 + 12 间距。
+    widest = Math.max(widest, horizontalPadding + 32 + this.measureMenuLabelWidth('编辑菜单项'));
+    // 夹进正文区，并留出上游 menuShadowPadding 的余量。
+    return Math.min(widest, Math.max(160, this.readerContentWidth - 32));
+  }
+
+  /** 量一行菜单文字的自然宽度（vp），字体与渲染处一致：LABEL_MEDIUM、默认字重。 */
+  private measureMenuLabelWidth(text: string): number {
+    if (text.length === 0) { return 0; }
+    try {
+      const metrics = this.getUIContext().getMeasureUtils().measureTextSize({
+        textContent: text,
+        fontSize: LABEL_MEDIUM
+      });
+      const rawWidth = metrics.width ?? 0;
+      let widthPx = 0;
+      if (typeof rawWidth === 'number') {
+        widthPx = rawWidth;
+      } else if (typeof rawWidth === 'string') {
+        widthPx = Number.parseFloat(rawWidth);
+      }
+      const widthVp = this.getUIContext().px2vp(Number.isFinite(widthPx) ? widthPx : 0);
+      return Number.isFinite(widthVp) && widthVp > 0 ? widthVp : text.length * LABEL_MEDIUM;
+    } catch (error) {
+      // 测量失败时按字号估算，保证卡片不塌成 0 宽。
+      console.warn('[ReaderPage] measureMenuLabelWidth 失败，按字号估算');
+      return text.length * LABEL_MEDIUM;
+    }
+  }
+
+  /**
+   * 划词菜单条目的图标，逐项对齐上游 `TextActionSelectionMenu.kt:583-601` 的
+   * `ActionMenuItem.builtInIcon()` 十四支 when 分支：
+   * 复制→ContentCopy、分享→Share、浏览器→Language、朗读→VolumeUp、书签→Bookmark、
+   * 划线/笔记→BorderColor、字典→MenuBook、替换→FindReplace、编辑→Edit、
+   * AI 净化与 AI 改写共用 SmartToy、全文搜索→Search、
+   * 插入(前)→QueueMusic、插入(后)→PlaylistAdd。
+   * 颜色取 onSurface（本地 readerMenuForeground），尺寸由调用方给：
+   * 展开/折叠态条目 16（上游 `:437-462` SelectionMenuIconColumn），更多弹层 20（上游 `:556-573` MoreMenuItem）。
+   */
   @Builder
-  private readerSelectionMenuIcon(id: string) {
+  private readerSelectionMenuIcon(id: string, glyphSize: number) {
     if (id === 'menu_copy') {
-      Image($r('app.media.reader_menu_copy')).width(16).height(16).fillColor('#D9DAE0')
+      Image($r('app.media.reader_menu_copy')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_share_str') {
+      Image($r('app.media.reader_menu_share')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_browser') {
+      Image($r('app.media.reader_menu_language')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_aloud') {
+      Image($r('app.media.reader_menu_volume_up')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
     } else if (id === 'menu_bookmark') {
-      Image($r('app.media.reader_menu_bookmark')).width(16).height(16).fillColor('#D9DAE0')
+      Image($r('app.media.reader_menu_bookmark')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
     } else if (id === 'menu_mark') {
-      Image($r('app.media.reader_menu_border_color')).width(16).height(16).fillColor('#D9DAE0')
+      Image($r('app.media.reader_menu_border_color')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_dict') {
+      Image($r('app.media.reader_menu_book')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_replace') {
+      Image($r('app.media.reader_menu_find_replace')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_edit') {
+      Image($r('app.media.reader_menu_edit')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_ai_clean' || id === 'menu_ai_rewrite') {
+      // 上游两项共用 Icons.Outlined.SmartToy。
+      Image($r('app.media.reader_menu_smart_toy')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_search_content') {
+      Image($r('app.media.reader_menu_search')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_insert_bgm_before') {
+      // 上游注释：两个都是音乐图标，前/后靠文案区分。
+      Image($r('app.media.reader_menu_queue_music')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+    } else if (id === 'menu_insert_bgm_after') {
+      Image($r('app.media.reader_menu_playlist_add')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
     } else {
-      Blank().width(16).height(16)
+      Blank().width(glyphSize).height(glyphSize)
     }
   }
 
@@ -6706,7 +7842,7 @@ export struct ReaderPage {
   private runSelectionMenuAction(id: string): void {
     // 老路径的 bindSelectionMenu 会在点中条目后自动收起菜单，画布上得自己收：
     // 只藏菜单、保留选区色块，与 ArkUI 点完菜单仍保持选中的行为一致。
-    this.canvasSelectionMenuVisible = false;
+    this.setCanvasSelectionMenuVisible(false);
     this.animateCanvasSelectionMenu(false);
     this.paintReaderCanvas();
     if (id === 'menu_copy') { this.copyCurrentSelection(); return; }
@@ -6718,6 +7854,1074 @@ export struct ReaderPage {
     if (id === 'menu_aloud') { this.readAloudFromSelection(); return; }
     if (id === 'menu_replace') { this.onOpenReplaceRulesWithPattern(this.selectedText()); return; }
     if (id === 'menu_search_content') { this.onOpenSearchContent(this.selectedText()); return; }
+    // 上游 `ReadBookController.kt:2054 menu_edit -> OpenContentEdit`：正文编辑入口。
+    if (id === 'menu_edit') { this.openContentEditor(); return; }
+    // 上游 `ReadBookController.kt:2056-2068`：menu_ai_clean / menu_ai_rewrite。
+    if (id === 'menu_ai_clean') { this.openAiTextClean(); return; }
+
+    if (id === 'menu_ai_rewrite') { this.openAiTextRewrite(); return; }
+    // 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict`：按选中文字查字典。
+    if (id === 'menu_dict') { this.openDictSheet(); return; }
+    // 上游 `ReadBookController.kt:2106-2110`：menu_insert_bgm_before / menu_insert_bgm_after。
+    if (id === 'menu_insert_bgm_before') { this.openBgmSceneAtSelection(true); return; }
+    if (id === 'menu_insert_bgm_after') { this.openBgmSceneAtSelection(false); return; }
+  }
+
+  // ===== F57-AI-TEXT 落码段（脚本插入，勿手改标记）=====
+
+  /** 上游 `ai_chapter_changed` / `ai_text_clean_empty_selection` 等提示直接复用占位提示通道。 */
+  // ===== D-27 听书音频下载（上游 `ReaderAudioDownloadSheet.kt`）=====
+
+  /**
+   * 打开听书下载面板（上游 `ReadBookIntent.ShowSheet(ReadBookSheet.AudioDownload)`）。
+   * 先把仓储里已有的下载记录读成面板行，再订阅进度——面板是唯一显示进度的地方，
+   * 关掉就退订，避免阅读页长期挂一个监听。
+   */
+  private openAudioDownload(): void {
+    this.audioDownloadVisible = true;
+    this.audioDownloadProgress = ReadAloudAudioRepository.progress();
+    ReadAloudAudioRepository.observeProgress((progress: ReadAloudAudioProgress): void => {
+      this.audioDownloadProgress = progress;
+      // 章一下载完列表就多一行，跟着刷新一次；整批停下时再刷一次，
+      // 让最后那一章的句数落到界面上（只判章数会漏掉「同章句数变了」）。
+      if (progress.chapterDone !== this.audioDownloadRows.length || !progress.running) {
+        this.refreshAudioDownloadRows();
+      }
+    });
+    this.refreshAudioDownloadRows();
+  }
+
+  /** 关面板：退订进度，对齐上游 `onDismissRequest`。 */
+  private closeAudioDownload(): void {
+    ReadAloudAudioRepository.observeProgress(null);
+    this.audioDownloadVisible = false;
+  }
+
+  /** 本书的下载区路径（本地用 `contentPath`，与朗读侧取书标识的口径一致）。 */
+  private audioDownloadBookUrl(): string {
+    return this.book.contentPath ?? '';
+  }
+
+  /** 把仓储记录读成面板行（当前章那一行由面板自己按 chapterIndex 找）。 */
+  private refreshAudioDownloadRows(): void {
+    const context = this.getUIContext().getHostContext();
+    const bookUrl = this.audioDownloadBookUrl();
+    if (context === undefined || bookUrl.length === 0) {
+      this.audioDownloadRows = [];
+      return;
+    }
+    ReadAloudAudioRepository.list(context, bookUrl).then((rows): void => {
+      const mapped: AudioDownloadRow[] = rows.map((row): AudioDownloadRow => {
+        return {
+          chapterIndex: row.chapterIndex,
+          title: row.title,
+          sentenceCount: ReadAloudAudioRepository.sentenceCountOf(row.files)
+        };
+      });
+      this.audioDownloadRows = mapped;
+    }).catch((error: Error): void => {
+      console.warn(`[AudioDownload] 读下载记录失败：${error.message}`);
+      this.audioDownloadRows = [];
+    });
+  }
+
+  /** 「开始下载」：交给下载服务跑 `start`..`end` 章（0-based 闭区间）。 */
+  private startAudioDownload(start: number, end: number): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.aiToast('无法访问下载存储');
+      return;
+    }
+    AudioDownloadService.start(context, this.book, start, end,
+      (message: string): void => { this.aiToast(message); })
+      .then((): void => { this.refreshAudioDownloadRows(); })
+      .catch((error: Error): void => {
+        this.aiToast(`听书下载失败：${error.message}`);
+      });
+  }
+
+  /** 「取消下载」：已合成的那句自然结束，之后的句子不再发起。 */
+  private cancelAudioDownload(): void {
+    AudioDownloadService.cancel();
+    this.aiToast('已取消，正在合成的这句完成后停止');
+  }
+
+  /** 删一章的下载音频，对齐上游 `ReadAloudAudioStore.delete` + toast。 */
+  private deleteAudioDownloadChapter(chapterIndex: number): void {
+    const context = this.getUIContext().getHostContext();
+    const bookUrl = this.audioDownloadBookUrl();
+    if (context === undefined || bookUrl.length === 0) {
+      return;
+    }
+    ReadAloudAudioRepository.delete(context, bookUrl, chapterIndex).then((deleted: number): void => {
+      this.aiToast(`已删除 ${deleted} 句音频`);
+      this.refreshAudioDownloadRows();
+    }).catch((error: Error): void => {
+      this.aiToast(`删除失败：${error.message}`);
+    });
+  }
+
+  private aiToast(message: string): void {
+    this.onUnavailableAction(message);
+  }
+
+  // ===== F57-BGM-DICT 落码段（脚本插入，勿手改标记）=====
+
+  /**
+   * 点角色胶囊 / 配乐胶囊。
+   *
+   * 对齐上游 `ReadBookController.kt:601-609`：角色胶囊走 `ReadBookSheet.RoleCast(quoteOrdinal)`，
+   * 配乐胶囊走 `ReadBookSheet.BgmScene(element.paragraphIndex)`。本地角色分配窗口已有独立入口
+   * （朗读配置页的「人物与角色配音」），这里只接配乐胶囊，角色胶囊维持原有点击行为不拦截。
+   */
+  private handleCapsuleTap(x: number, y: number): boolean {
+    const context = this.getUIContext();
+    const xpx = context.vp2px(x);
+    const ypx = this.canvasContentY(this.canvasViewportY(context, y));
+    const box = this.readerCanvasRenderer.hitTestCapsuleBox(xpx, ypx);
+    if (box === undefined || box.item === undefined) {
+      return false;
+    }
+    const item = box.item;
+    if (item.kind !== 'bgmScene') {
+      return false;
+    }
+    const ordinal = item.paragraphOrdinal;
+    if (ordinal === undefined || ordinal < 0) {
+      return false;
+    }
+    this.bgmSceneOrdinal = ordinal;
+    this.bgmSceneVisible = true;
+    this.paintReaderCanvas();
+    return true;
+  }
+
+  /**
+   * 上游 `ReadBookController.kt:2124-2145 openBgmSceneAtSelection(before)`。
+   *
+   * 「前」= 胶囊插在这一段上面，场景从这一段起生效；「后」= 插到下一段上面，
+   * 也就是这一场景到下一段才切换。选区含标题时 `bodyStart` 会被压成 0，
+   * 落不到正确的段上，上游直接判不可用，本地同样拒绝。
+   */
+  private openBgmSceneAtSelection(before: boolean): void {
+    const selection = this.canvasSelection;
+    if (selection === undefined) {
+      this.aiToast('请先选择一段正文');
+      return;
+    }
+    if (selectionIncludesTitle(selection)) {
+      this.aiToast('无法在这里插入背景音乐');
+      return;
+    }
+    const bodyStart = selectionBodyStart(selection);
+    if (bodyStart === undefined) {
+      this.aiToast('无法在这里插入背景音乐');
+      return;
+    }
+    const positions = BgmSceneStore.positionsToOrdinals(this.localSemanticContent);
+    let ordinal = -1;
+    let last = -1;
+    positions.forEach((value: number, position: number) => {
+      if (position <= bodyStart) {
+        ordinal = value;
+      }
+      last = value;
+    });
+    const target = ordinal + (before ? 0 : 1);
+    if (target < 0 || target > last) {
+      this.aiToast('无法在这里插入背景音乐');
+      return;
+    }
+    this.bgmSceneOrdinal = target;
+    this.bgmSceneVisible = true;
+  }
+
+  /** 上游 `UpdateBgmScene`：写一条配乐标记后重排（胶囊是正文元素，改完必须重排）。 */
+  private async saveBgmScene(ordinal: number, poolName: string, trackName: string, volume: number): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      await BgmSceneStore.put(context, this.book.id, this.getChapterIndex(), ordinal, poolName, trackName, volume);
+    } catch (error) {
+      this.aiToast('保存背景音乐失败：' + String(error));
+      return;
+    }
+    this.bgmSceneVisible = false;
+    this.bgmSceneTableVisible = false;
+    await this.loadReaderCastOptions();
+    this.paintReaderCanvas();
+  }
+
+  /** 上游 `DeleteBgmScene` / 场景面板的「清除这段配乐」。 */
+  private async deleteBgmScene(ordinal: number): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      await BgmSceneRepository.delete(context, this.book.id, this.getChapterIndex(), ordinal);
+    } catch (error) {
+      this.aiToast('删除背景音乐失败：' + String(error));
+      return;
+    }
+    this.bgmSceneVisible = false;
+    this.bgmSceneTableVisible = false;
+    await this.loadReaderCastOptions();
+    this.paintReaderCanvas();
+  }
+
+  /** 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict(selectedText)`。 */
+  private openDictSheet(): void {
+    const text = this.selectedText().trim();
+    if (text.length === 0) {
+      this.aiToast('请先选择需要查询的文字');
+      return;
+    }
+    this.dictWord = text;
+    this.dictVisible = true;
+  }
+
+
+  /**
+   * 上游 `openAiTextClean(text, chapterIndex, chapterPosition)`：
+   * 校验选区与章节 → 取选区上下文 → 关阅读菜单 → 弹净化面板 → 立即开跑。
+   */
+  private async openAiTextClean(): Promise<void> {
+    const text = this.selectedText();
+    if (text.trim().length === 0) {
+      this.aiToast('请先选择需要净化的文字');
+      return;
+    }
+    const chapterIndex = this.getChapterIndex();
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.aiToast('无法读取当前章节正文');
+      return;
+    }
+    const chapterPosition = Math.max(0, this.pendingMarkingStart);
+    // 上游取 `readerChapterInputWindow.current.source.semanticContent`；
+    // 本地同语义的字段就是 `localSemanticContent`（未过替换规则的正文）。
+    const selection = buildSelectionContext(this.localSemanticContent, text, chapterPosition);
+    const request: PendingAiTextCleanRequest = {
+      bookUrl: this.book.id,
+      chapterIndex: chapterIndex,
+      chapterTitle: this.displayChapterTitle,
+      chapterPosition: chapterPosition,
+      originalText: text,
+      contextBefore: selection.contextBefore,
+      contextAfter: selection.contextAfter
+    };
+    this.pendingAiTextCleanRequest = request;
+    const initial = emptyAiTextCleanState();
+    initial.bookUrl = request.bookUrl;
+    initial.chapterIndex = request.chapterIndex;
+    initial.chapterTitle = request.chapterTitle;
+    initial.reasoningLevel = this.aiTextRewriteState.reasoningLevel;
+    initial.isLoading = true;
+    initial.originalText = text;
+    this.aiTextCleanState = initial;
+    this.aiTextCleanVisible = true;
+    await this.runAiTextClean();
+  }
+
+  /**
+   * 上游 `generateAiTextClean(request)`。本地 use case 一次返回最终结果，
+   * 没有上游那种 taskId + observeTaskById 的中间态流，所以「运行中」的流式文本
+   * 靠 `onContent` 累积，最终态由返回值覆盖。
+   */
+  private async runAiTextClean(): Promise<void> {
+    const request = this.pendingAiTextCleanRequest;
+    if (request === undefined) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.aiTextCleanState = this.withAiTextCleanError(this.aiTextCleanState, '无法读取当前章节正文');
+      return;
+    }
+    this.aiTextCleanStartAt = Date.now();
+    let streamed = '';
+    try {
+      const result = await CleanSelectedTextUseCase.executeStream(
+        context, request.bookUrl, request.chapterIndex, request.chapterTitle,
+        request.originalText, request.contextBefore, request.contextAfter,
+        this.aiTextCleanState.reasoningLevel,
+        {
+          onContent: (chunk: string) => {
+            streamed += chunk;
+            const next = this.copyAiTextCleanState(this.aiTextCleanState);
+            next.isLoading = true;
+            next.streamingText = streamed;
+            next.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
+            this.aiTextCleanState = next;
+          },
+          onReasoning: (chunk: string) => {
+            const next = this.copyAiTextCleanState(this.aiTextCleanState);
+            next.isLoading = true;
+            next.reasoningText = next.reasoningText + chunk;
+            next.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
+            this.aiTextCleanState = next;
+          }
+        }
+      );
+      const done = this.copyAiTextCleanState(this.aiTextCleanState);
+      done.isLoading = false;
+      done.replacementText = result.replacement;
+      done.streamingText = '';
+      done.reasoningText = result.reasoning;
+      done.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
+      this.aiTextCleanState = done;
+    } catch (error) {
+      const failed = this.copyAiTextCleanState(this.aiTextCleanState);
+      failed.isLoading = false;
+      failed.streamingText = '';
+      failed.errorMessage = aiErrorMessage(error as Object);
+      failed.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
+      this.aiTextCleanState = failed;
+    }
+  }
+
+  /** 上游 `confirmAiTextClean()`：把结果保存成一条可撤销的正文处理。 */
+  private async confirmAiTextClean(): Promise<void> {
+    const state = this.aiTextCleanState;
+    if (state.isLoading || state.isApplying || state.errorMessage.length > 0) {
+      return;
+    }
+    const request = this.pendingAiTextCleanRequest;
+    if (request === undefined) {
+      return;
+    }
+    if (request.bookUrl !== this.book.id || request.chapterIndex !== this.getChapterIndex()) {
+      this.aiTextCleanState = this.withAiTextCleanError(state, '当前章节已变化，请重新操作。');
+      return;
+    }
+    const pattern = normalizeAiReplacementText(state.originalText, this.paragraphIndent);
+    const replacement = normalizeAiReplacementText(state.replacementText, this.paragraphIndent);
+    if (pattern.length === 0) {
+      this.aiTextCleanState = this.withAiTextCleanError(state, '请先选择需要净化的文字。');
+      return;
+    }
+    if (pattern === replacement) {
+      this.aiTextCleanState = this.withAiTextCleanError(state, 'AI 未给出有效更改。');
+      return;
+    }
+    const applying = this.copyAiTextCleanState(state);
+    applying.isApplying = true;
+    this.aiTextCleanState = applying;
+    const saved = await this.saveAiTextReplacement(
+      request.bookUrl, request.chapterIndex, request.chapterPosition,
+      pattern, request.contextBefore, request.contextAfter, replacement,
+      CONTENT_PROCESS_KIND_AI_CLEAN
+    );
+    if (!saved) {
+      const back = this.copyAiTextCleanState(this.aiTextCleanState);
+      back.isApplying = false;
+      this.aiTextCleanState = back;
+      return;
+    }
+    this.pendingAiTextCleanRequest = undefined;
+    this.aiTextCleanVisible = false;
+    this.aiTextCleanState = emptyAiTextCleanState();
+    this.aiToast('已保存 AI 正文处理。');
+  }
+
+  /**
+   * 上游 `openAiTextRewrite(text, chapterIndex, chapterPosition)`（suspend）：
+   * 还要取章节标题、装载改写预设、按选区指纹查历史。
+   */
+  private async openAiTextRewrite(): Promise<void> {
+    const text = this.selectedText();
+    if (text.trim().length === 0) {
+      this.aiToast('请先选择需要改写的文字');
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.aiToast('无法读取当前章节正文');
+      return;
+    }
+    const chapterIndex = this.getChapterIndex();
+    const chapterPosition = Math.max(0, this.pendingMarkingStart);
+    const selection = buildSelectionContext(this.localSemanticContent, text, chapterPosition);
+    let chapterTitle = this.displayChapterTitle;
+    try {
+      const chapters = await BookRepository.getChapterList(context, this.book.id);
+      for (let index = 0; index < chapters.length; index++) {
+        if (chapters[index].index === chapterIndex) {
+          chapterTitle = chapters[index].title;
+          break;
+        }
+      }
+    } catch (_) {
+      chapterTitle = this.displayChapterTitle;
+    }
+    const presets = await loadAiRewritePresets(context);
+    const previous = this.aiTextRewriteState;
+    let selectedPresetId = '';
+    for (let index = 0; index < presets.length; index++) {
+      if (presets[index].id === previous.selectedPresetId) {
+        selectedPresetId = presets[index].id;
+        break;
+      }
+    }
+    if (selectedPresetId.length === 0 && presets.length > 0) {
+      selectedPresetId = presets[0].id;
+    }
+    const sourceContentHash = buildAiRewriteSourceContentHash(text, this.paragraphIndent);
+    const request: PendingAiTextRewriteRequest = {
+      bookUrl: this.book.id,
+      chapterIndex: chapterIndex,
+      chapterTitle: chapterTitle,
+      chapterPosition: chapterPosition,
+      originalText: text,
+      contextBefore: selection.contextBefore,
+      contextAfter: selection.contextAfter,
+      sourceContentHash: sourceContentHash
+    };
+    // 上游 `isSameRewriteTarget`：书 + 章 + 原文三者全同才复用旧状态（保留已生成结果与历史）。
+    const same = previous.bookUrl === request.bookUrl &&
+      previous.chapterIndex === request.chapterIndex &&
+      previous.originalText === request.originalText;
+    this.pendingAiTextRewriteRequest = request;
+    if (same) {
+      const kept = this.copyAiTextRewriteState(previous);
+      kept.chapterTitle = chapterTitle;
+      kept.presets = presets;
+      kept.selectedPresetId = selectedPresetId;
+      this.aiTextRewriteState = kept;
+    } else {
+      const fresh = emptyAiTextRewriteState();
+      fresh.bookUrl = request.bookUrl;
+      fresh.chapterIndex = request.chapterIndex;
+      fresh.chapterTitle = chapterTitle;
+      fresh.reasoningLevel = previous.reasoningLevel;
+      fresh.originalText = text;
+      fresh.presets = presets;
+      fresh.selectedPresetId = selectedPresetId;
+      fresh.temporaryInstruction = previous.temporaryInstruction;
+      this.aiTextRewriteState = fresh;
+    }
+    this.aiTextRewriteVisible = true;
+    await this.loadAiTextRewriteHistory(request, !same);
+  }
+
+  /** 上游 `loadAiRewriteHistory(request, selectLatest)`。 */
+  private async loadAiTextRewriteHistory(request: PendingAiTextRewriteRequest, selectLatest: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    let rows: AiArtifact[] = [];
+    try {
+      rows = await AiRepository.queryArtifactsByContentHash(
+        context, request.bookUrl, AI_TASK_REWRITE_TEXT, request.chapterIndex, request.sourceContentHash, 20
+      );
+    } catch (_) {
+      rows = [];
+    }
+    const history: AiRewriteHistoryUi[] = [];
+    for (let index = 0; index < rows.length; index++) {
+      const output = rows[index].output ?? '';
+      if (output.trim().length === 0) {
+        continue;
+      }
+      const item: AiRewriteHistoryUi = {
+        artifactId: rows[index].id,
+        text: output,
+        timeText: this.formatAiRewriteHistoryTime(rows[index].updatedAt)
+      };
+      history.push(item);
+    }
+    const current = this.aiTextRewriteState;
+    const pending = this.pendingAiTextRewriteRequest;
+    // 上游：书 / 章 / 原文任一变了就丢弃这次结果。
+    if (pending === undefined || pending.bookUrl !== current.bookUrl ||
+      pending.chapterIndex !== current.chapterIndex || pending.originalText !== current.originalText) {
+      return;
+    }
+    const next = this.copyAiTextRewriteState(current);
+    next.history = history;
+    if (selectLatest && !next.isLoading && next.rewrittenText.length === 0 && history.length > 0) {
+      next.rewrittenText = history[0].text;
+    }
+    this.aiTextRewriteState = next;
+  }
+
+  /** 上游 `formatAiRewriteHistoryTime(ts)`：日期 + 时间。 */
+  private formatAiRewriteHistoryTime(timestamp: number): string {
+    const date = new Date(timestamp);
+    const pad = (value: number): string => value < 10 ? '0' + value : '' + value;
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  /** 上游 `generateSelectedAiTextRewrite()`。 */
+  private async generateSelectedAiTextRewrite(): Promise<void> {
+    const state = this.aiTextRewriteState;
+    let preset: AiRewritePresetUi | undefined = undefined;
+    for (let index = 0; index < state.presets.length; index++) {
+      if (state.presets[index].id === state.selectedPresetId) {
+        preset = state.presets[index];
+        break;
+      }
+    }
+    if (preset === undefined) {
+      const next = this.copyAiTextRewriteState(state);
+      next.errorMessage = '暂无改写要求。';
+      this.aiTextRewriteState = next;
+      return;
+    }
+    const request = this.pendingAiTextRewriteRequest;
+    if (request === undefined) {
+      return;
+    }
+    await this.runAiTextRewrite(request, preset, state.temporaryInstruction);
+  }
+
+  /** 上游 `retryAiTextRewrite()`：先清空结果再重跑。 */
+  private async retryAiTextRewrite(): Promise<void> {
+    const cleared = this.copyAiTextRewriteState(this.aiTextRewriteState);
+    cleared.isLoading = false;
+    cleared.rewrittenText = '';
+    cleared.reasoningText = '';
+    cleared.thinkingDuration = 0;
+    cleared.referenceCount = 0;
+    cleared.errorMessage = '';
+    this.aiTextRewriteState = cleared;
+    await this.generateSelectedAiTextRewrite();
+  }
+
+  /**
+   * 上游 `generateAiTextRewrite(request, preset, temporaryInstruction)`。
+   * 参考章节只读本地已缓存正文 —— 上游 `BookHelp.getContent` 同样不触网。
+   */
+  private async runAiTextRewrite(
+    request: PendingAiTextRewriteRequest, preset: AiRewritePresetUi, temporaryInstruction: string
+  ): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+      next.errorMessage = '无法读取当前章节正文';
+      this.aiTextRewriteState = next;
+      return;
+    }
+    const cleared = this.copyAiTextRewriteState(this.aiTextRewriteState);
+    cleared.isLoading = true;
+    cleared.rewrittenText = '';
+    cleared.reasoningText = '';
+    cleared.thinkingDuration = 0;
+    cleared.referenceCount = 0;
+    cleared.errorMessage = '';
+    this.aiTextRewriteState = cleared;
+    this.aiTextRewriteStartAt = Date.now();
+    const referenceContext = await this.buildAiRewriteReference(request);
+    let streamed = '';
+    try {
+      const result = await AiTextFactoryUseCase.executeStream(context, {
+        bookUrl: request.bookUrl,
+        chapterIndex: request.chapterIndex,
+        chapterTitle: request.chapterTitle,
+        inputText: request.originalText,
+        taskType: AI_TASK_REWRITE_TEXT,
+        userInstruction: buildAiRewriteInstruction(preset.instruction, temporaryInstruction),
+        referenceText: referenceContext.text,
+        maxCharsPerChunk: 0,
+        skipCache: true,
+        artifactContentHash: request.sourceContentHash,
+        reasoningLevel: this.aiTextRewriteState.reasoningLevel
+      }, {
+        onContent: (chunk: string) => {
+          streamed += chunk;
+          const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+          next.isLoading = true;
+          next.rewrittenText = streamed;
+          next.referenceCount = referenceContext.count;
+          next.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
+          this.aiTextRewriteState = next;
+        },
+        onReasoning: (chunk: string) => {
+          const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+          next.isLoading = true;
+          next.reasoningText = next.reasoningText + chunk;
+          next.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
+          this.aiTextRewriteState = next;
+        }
+      });
+      const done = this.copyAiTextRewriteState(this.aiTextRewriteState);
+      done.isLoading = false;
+      done.rewrittenText = result.output;
+      done.reasoningText = result.reasoning;
+      done.referenceCount = referenceContext.count;
+      done.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
+      this.aiTextRewriteState = done;
+      await this.loadAiTextRewriteHistory(request, false);
+    } catch (error) {
+      const failed = this.copyAiTextRewriteState(this.aiTextRewriteState);
+      failed.isLoading = false;
+      failed.errorMessage = aiErrorMessage(error as Object);
+      failed.referenceCount = referenceContext.count;
+      failed.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
+      this.aiTextRewriteState = failed;
+    }
+  }
+
+  /**
+   * 上游 `buildAiRewriteReferenceContext(request)` 的取数部分：
+   * 按章距由近到远，只读已缓存正文，凑够上限就停。
+   */
+  private async buildAiRewriteReference(request: PendingAiTextRewriteRequest): Promise<AiRewriteReferenceContext> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return emptyAiRewriteReferenceContext();
+    }
+    let chapters: BookChapter[] = [];
+    try {
+      chapters = await BookRepository.getChapterList(context, request.bookUrl);
+    } catch (_) {
+      return emptyAiRewriteReferenceContext();
+    }
+    const ordered = chapters.slice();
+    ordered.sort((left: BookChapter, right: BookChapter): number => {
+      const leftDistance = Math.abs(left.index - request.chapterIndex);
+      const rightDistance = Math.abs(right.index - request.chapterIndex);
+      if (leftDistance !== rightDistance) {
+        return leftDistance - rightDistance;
+      }
+      return left.index - right.index;
+    });
+    const scan: AiReferenceChapter[] = [];
+    for (let index = 0; index < ordered.length && scan.length < 80; index++) {
+      const chapter = ordered[index];
+      if (chapter.index === request.chapterIndex) {
+        continue;
+      }
+      // 上游 `BookHelp.getContent` 只读本地缓存；本地先判缓存，避免在线阅读触网。
+      if (!BookRepository.isChapterCached(this.book, chapter)) {
+        continue;
+      }
+      try {
+        const content = await BookRepository.readChapter(this.book, chapter.title, chapter.index);
+        if (content.length === 0) {
+          continue;
+        }
+        const entry: AiReferenceChapter = {
+          chapterIndex: chapter.index,
+          chapterTitle: chapter.title,
+          content: content
+        };
+        scan.push(entry);
+      } catch (_) {
+        continue;
+      }
+    }
+    return buildAiRewriteReferenceContext(request.originalText, request.chapterIndex, scan);
+  }
+
+  /** 上游 `confirmAiTextRewrite()`：保存成 KIND_AI_REWRITE 的正文处理。 */
+  private async confirmAiTextRewrite(): Promise<void> {
+    const state = this.aiTextRewriteState;
+    if (state.isLoading || state.isApplying || state.errorMessage.length > 0) {
+      return;
+    }
+    const request = this.pendingAiTextRewriteRequest;
+    if (request === undefined) {
+      return;
+    }
+    if (request.bookUrl !== this.book.id || request.chapterIndex !== this.getChapterIndex()) {
+      const next = this.copyAiTextRewriteState(state);
+      next.errorMessage = '当前章节已变化，请重新操作。';
+      this.aiTextRewriteState = next;
+      return;
+    }
+    const pattern = normalizeAiReplacementText(state.originalText, this.paragraphIndent);
+    const replacement = normalizeAiReplacementText(state.rewrittenText, this.paragraphIndent);
+    if (pattern.length === 0) {
+      const next = this.copyAiTextRewriteState(state);
+      next.errorMessage = '请先选择需要改写的文字。';
+      this.aiTextRewriteState = next;
+      return;
+    }
+    if (replacement.length === 0) {
+      const next = this.copyAiTextRewriteState(state);
+      next.errorMessage = 'AI 返回了空文本。';
+      this.aiTextRewriteState = next;
+      return;
+    }
+    if (pattern === replacement) {
+      const next = this.copyAiTextRewriteState(state);
+      next.errorMessage = 'AI 未给出有效更改。';
+      this.aiTextRewriteState = next;
+      return;
+    }
+    const applying = this.copyAiTextRewriteState(state);
+    applying.isApplying = true;
+    this.aiTextRewriteState = applying;
+    const saved = await this.saveAiTextReplacement(
+      request.bookUrl, request.chapterIndex, request.chapterPosition,
+      pattern, request.contextBefore, request.contextAfter, replacement,
+      CONTENT_PROCESS_KIND_AI_REWRITE
+    );
+    if (!saved) {
+      const back = this.copyAiTextRewriteState(this.aiTextRewriteState);
+      back.isApplying = false;
+      this.aiTextRewriteState = back;
+      return;
+    }
+    this.pendingAiTextRewriteRequest = undefined;
+    this.aiTextRewriteVisible = false;
+    this.aiTextRewriteState = emptyAiTextRewriteState();
+    this.aiToast('已保存 AI 改写。');
+  }
+
+  /**
+   * 上游 `SaveBookContentProcessUseCase.saveReplacement(...)`：
+   * 归一化后的选区作文本锚点，替换文本作动作，落一条正文处理记录。
+   * 返回 false 表示保存失败（调用方负责把 isApplying 复位）。
+   */
+  private async saveAiTextReplacement(
+    bookUrl: string, chapterIndex: number, chapterPosition: number,
+    selectedText: string, contextBefore: string, contextAfter: string,
+    replacementText: string, kind: string
+  ): Promise<boolean> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return false;
+    }
+    if (selectedText.length === 0 || selectedText === replacementText) {
+      return false;
+    }
+    const anchor: TextProcessAnchor = {
+      chapterIndex: chapterIndex,
+      chapterPosition: chapterPosition,
+      selectedText: selectedText,
+      contextBefore: contextBefore,
+      contextAfter: contextAfter,
+      normalizedTextHash: md5Hex32(selectedText)
+    };
+    const action: TextProcessAction = {
+      type: replacementText.length === 0 ? 'delete' : 'replace',
+      replacement: replacementText.length === 0 ? null : replacementText,
+      text: null
+    };
+    const existing = BookContentProcessRepository.getForChapter(bookUrl, chapterIndex);
+    let maxOrder = 0;
+    for (let index = 0; index < existing.length; index++) {
+      if (existing[index].sortOrder > maxOrder) {
+        maxOrder = existing[index].sortOrder;
+      }
+    }
+    const now = Date.now();
+    const process: BookContentProcess = {
+      id: 'ai_' + now + '_' + Math.floor(Math.random() * 1000000),
+      bookUrl: bookUrl,
+      chapterIndex: chapterIndex,
+      kind: kind,
+      stage: CONTENT_PROCESS_STAGE_CONTENT,
+      target: CONTENT_PROCESS_TARGET_SELECTION,
+      anchorJson: JSON.stringify(anchor),
+      actionJson: JSON.stringify(action),
+      styleJson: null,
+      source: CONTENT_PROCESS_SOURCE_AI,
+      aiArtifactId: null,
+      sourceContentHash: null,
+      enabled: true,
+      sortOrder: maxOrder + 1,
+      status: CONTENT_PROCESS_STATUS_ACTIVE,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now
+    };
+    try {
+      await BookContentProcessRepository.upsert(context, process);
+    } catch (error) {
+      this.aiToast('正文处理保存失败：' + aiErrorMessage(error as Object));
+      return false;
+    }
+    // 上游 `host.reloadChapterAfterContentProcessChanged(bookUrl, chapterIndex)`：
+    // 正文处理会改变正文，必须重排。本地重排入口是 `onReaderContentChanged` 那条链，
+    // 这里先刷新处理表再让宿主重读本章。
+    await this.refreshContentProcesses();
+    this.onContentProcessToggle(process.id, true);
+    this.paintReaderCanvas();
+    return true;
+  }
+
+  /** 上游 `openAiRewritePresetConfig()`。 */
+  private async openAiRewritePresetConfig(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const presets = await loadAiRewritePresets(context);
+    const state = emptyAiRewritePresetConfigState();
+    state.presets = presets;
+    state.editing = false;
+    this.aiRewritePresetConfigState = state;
+    this.aiRewritePresetConfigVisible = true;
+  }
+
+  /** 上游 `closeAiRewritePresetConfig()`：有改写请求时回到改写面板，否则全关。 */
+  private closeAiRewritePresetConfig(): void {
+    this.aiRewritePresetConfigVisible = false;
+    this.aiRewritePresetConfigState = emptyAiRewritePresetConfigState();
+    this.aiTextRewriteVisible = this.pendingAiTextRewriteRequest !== undefined;
+  }
+
+  /** 上游 `startAddAiRewritePreset()`。 */
+  private startAddAiRewritePreset(): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.editing = true;
+    next.editingPresetId = undefined;
+    next.editingName = '';
+    next.editingInstruction = '';
+    next.errorMessage = '';
+    this.aiRewritePresetConfigState = next;
+  }
+
+  /** 上游 `startEditAiRewritePreset(preset)`。 */
+  private startEditAiRewritePreset(preset: AiRewritePresetUi): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.editing = true;
+    next.editingPresetId = preset.id;
+    next.editingName = preset.name;
+    next.editingInstruction = preset.instruction;
+    next.errorMessage = '';
+    this.aiRewritePresetConfigState = next;
+  }
+
+  /** 上游 `saveAiRewritePreset()`：名称为空报错；同 id 覆盖，否则新增。 */
+  private async saveAiRewritePreset(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const state = this.aiRewritePresetConfigState;
+    const name = state.editingName.trim();
+    const instruction = state.editingInstruction.trim();
+    if (name.length === 0) {
+      const next = this.copyAiRewritePresetConfigState(state);
+      next.errorMessage = '请填写名称。';
+      this.aiRewritePresetConfigState = next;
+      return;
+    }
+    if (instruction.length === 0) {
+      const next = this.copyAiRewritePresetConfigState(state);
+      next.errorMessage = '请填写改写要求。';
+      this.aiRewritePresetConfigState = next;
+      return;
+    }
+    const now = Date.now();
+    const editingId = state.editingPresetId;
+    const preset: AiPromptPreset = {
+      id: editingId === undefined ? 'custom_' + now : editingId,
+      taskType: AI_TASK_REWRITE_TEXT,
+      name: name,
+      instruction: instruction,
+      enabled: true,
+      builtIn: editingId === undefined ? false : editingId.startsWith('default_'),
+      sortNumber: state.presets.length,
+      createdAt: now,
+      updatedAt: now
+    };
+    try {
+      await AiRepository.savePromptPreset(context, preset);
+    } catch (error) {
+      const next = this.copyAiRewritePresetConfigState(state);
+      next.errorMessage = '保存失败：' + aiErrorMessage(error as Object);
+      this.aiRewritePresetConfigState = next;
+      return;
+    }
+    await this.reloadAiRewritePresets();
+    this.syncAiTextRewritePresets();
+  }
+
+  /** 上游 `requestDeleteAiRewritePreset(preset)` / `dismissDeleteAiRewritePreset()`。 */
+  private requestDeleteAiRewritePreset(preset: AiRewritePresetUi): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.deletePreset = preset;
+    this.aiRewritePresetConfigState = next;
+  }
+
+  private dismissDeleteAiRewritePreset(): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.deletePreset = undefined;
+    this.aiRewritePresetConfigState = next;
+  }
+
+  /** 上游 `deleteAiRewritePreset()`。 */
+  private async deleteAiRewritePreset(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const state = this.aiRewritePresetConfigState;
+    const preset = state.deletePreset;
+    if (preset === undefined) {
+      return;
+    }
+    try {
+      await AiRepository.deletePromptPreset(context, preset.id);
+    } catch (error) {
+      const next = this.copyAiRewritePresetConfigState(state);
+      next.errorMessage = '删除失败：' + aiErrorMessage(error as Object);
+      next.deletePreset = undefined;
+      this.aiRewritePresetConfigState = next;
+      return;
+    }
+    this.dismissDeleteAiRewritePreset();
+    await this.reloadAiRewritePresets();
+    this.syncAiTextRewritePresets();
+  }
+
+  /** 重读预设列表并回填到配置面板。 */
+  private async reloadAiRewritePresets(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const presets = await loadAiRewritePresets(context);
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.presets = presets;
+    next.editing = false;
+    next.editingPresetId = undefined;
+    next.editingName = '';
+    next.editingInstruction = '';
+    next.errorMessage = '';
+    this.aiRewritePresetConfigState = next;
+  }
+
+  /** 预设增删后同步改写面板：选中的那条没了就退回第一条。 */
+  private syncAiTextRewritePresets(): void {
+    const presets = this.aiRewritePresetConfigState.presets;
+    const current = this.aiTextRewriteState;
+    let selected = '';
+    for (let index = 0; index < presets.length; index++) {
+      if (presets[index].id === current.selectedPresetId) {
+        selected = presets[index].id;
+        break;
+      }
+    }
+    if (selected.length === 0 && presets.length > 0) {
+      selected = presets[0].id;
+    }
+    const next = this.copyAiTextRewriteState(current);
+    next.presets = presets;
+    next.selectedPresetId = selected;
+    this.aiTextRewriteState = next;
+  }
+
+  /** 改写面板的推理档位切换。 */
+  private setAiTextRewriteReasoningLevel(level: string): void {
+    const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+    next.reasoningLevel = level;
+    this.aiTextRewriteState = next;
+  }
+
+  /** 净化面板的推理档位切换。 */
+  private setAiTextCleanReasoningLevel(level: string): void {
+    const next = this.copyAiTextCleanState(this.aiTextCleanState);
+    next.reasoningLevel = level;
+    this.aiTextCleanState = next;
+  }
+
+  /** 关净化面板；上游 `setActiveSheet(null)` 同时清掉挂起请求。 */
+  private closeAiTextClean(): void {
+    this.aiTextCleanVisible = false;
+    this.pendingAiTextCleanRequest = undefined;
+    this.aiTextCleanState = emptyAiTextCleanState();
+  }
+
+  /** 关改写面板。挂起请求保留，上游 `closeAiRewritePresetConfig` 还要靠它判断回退目标。 */
+  private closeAiTextRewrite(): void {
+    this.aiTextRewriteVisible = false;
+  }
+
+  /** 三个状态对象的显式拷贝：ArkTS 不做结构共享，逐字段抄一遍再改，避免直接改 @State 引用。 */
+  private copyAiTextCleanState(source: AiTextCleanUiState): AiTextCleanUiState {
+    const next: AiTextCleanUiState = {
+      bookUrl: source.bookUrl,
+      chapterIndex: source.chapterIndex,
+      chapterTitle: source.chapterTitle,
+      reasoningLevel: source.reasoningLevel,
+      isLoading: source.isLoading,
+      isApplying: source.isApplying,
+      originalText: source.originalText,
+      replacementText: source.replacementText,
+      streamingText: source.streamingText,
+      reasoningText: source.reasoningText,
+      thinkingDuration: source.thinkingDuration,
+      errorMessage: source.errorMessage
+    };
+    return next;
+  }
+
+  private withAiTextCleanError(source: AiTextCleanUiState, message: string): AiTextCleanUiState {
+    const next = this.copyAiTextCleanState(source);
+    next.isLoading = false;
+    next.errorMessage = message;
+    return next;
+  }
+
+  private copyAiTextRewriteState(source: AiTextRewriteUiState): AiTextRewriteUiState {
+    const next: AiTextRewriteUiState = {
+      bookUrl: source.bookUrl,
+      chapterIndex: source.chapterIndex,
+      chapterTitle: source.chapterTitle,
+      reasoningLevel: source.reasoningLevel,
+      isLoading: source.isLoading,
+      isApplying: source.isApplying,
+      originalText: source.originalText,
+      rewrittenText: source.rewrittenText,
+      reasoningText: source.reasoningText,
+      thinkingDuration: source.thinkingDuration,
+      selectedPresetId: source.selectedPresetId,
+      presets: source.presets,
+      temporaryInstruction: source.temporaryInstruction,
+      history: source.history,
+      referenceCount: source.referenceCount,
+      errorMessage: source.errorMessage
+    };
+    return next;
+  }
+
+  private copyAiRewritePresetConfigState(source: AiRewritePresetConfigUiState): AiRewritePresetConfigUiState {
+    const next: AiRewritePresetConfigUiState = {
+      presets: source.presets,
+      editing: source.editing,
+      editingPresetId: source.editingPresetId,
+      editingName: source.editingName,
+      editingInstruction: source.editingInstruction,
+      deletePreset: source.deletePreset,
+      errorMessage: source.errorMessage
+    };
+    return next;
+  }
+
+  /** 改写要求名称输入。 */
+  private setAiRewritePresetName(name: string): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.editingName = name;
+    this.aiRewritePresetConfigState = next;
+  }
+
+  /** 改写要求正文输入。 */
+  private setAiRewritePresetInstruction(instruction: string): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.editingInstruction = instruction;
+    this.aiRewritePresetConfigState = next;
+  }
+
+  /** 取消编辑：上游 `CancelAiRewritePresetEdit` 只退出编辑态，不删数据。 */
+  private cancelAiRewritePresetEdit(): void {
+    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
+    next.editing = false;
+    next.editingPresetId = undefined;
+    next.editingName = '';
+    next.editingInstruction = '';
+    next.errorMessage = '';
+    this.aiRewritePresetConfigState = next;
   }
 
   /** 当前选中的正文文本；与 copyCurrentSelection 同源，取不到就是空串。 */
@@ -6737,10 +8941,18 @@ export struct ReaderPage {
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) {
+      // 上游 `ContextExtensions.kt:299-308 Context.share(text)`：ACTION_SEND + 
+      // EXTRA_SUBJECT(标题「分享」) + EXTRA_TEXT + type="text/plain"，再包一层 createChooser。
+      // 鸿蒙的 startAbility 本身就会弹选择器，故不另包；标题走 `ohos.extra.param.key.contentTitle`
+      // （wantConstant.Params.CONTENT_TITLE_KEY）。
       const want: Want = {
         action: 'ohos.want.action.sendData',
         type: 'text/plain',
-        parameters: { 'ability.params.stream': text, 'ohos.extra.param.key.content': text }
+        parameters: {
+          'ability.params.stream': text,
+          'ohos.extra.param.key.content': text,
+          'ohos.extra.param.key.contentTitle': '分享'
+        }
       };
       context.startAbility(want).then(() => {
         this.onUnavailableAction('已调起分享');
@@ -6763,33 +8975,120 @@ export struct ReaderPage {
   }
 
   /**
-   * :215 划词「浏览器打开」。只认选中文本里第一段 http(s) URL（/(https?:\/\/\S+)/），
-   * 不瞎猜；没有 URL 就提示。
-   * 批3（r359）：跳转封装收进 `lib/WantLauncher.ets`，与 :105「在浏览器打开」共用一份，
-   * 免得同一个 viewData want 写两遍。
+   * :215 划词「浏览器打开」。对齐上游 `ReadBookController.kt:2270-2285` 二分支：
+   * 选中文本本身是绝对 URL 就打开它，否则把整段选中文字当搜索词交给系统搜索器。
+   * 批3（r359）：跳转封装收进 `lib/WantLauncher.ets`，与 :105「在浏览器打开」共用一份。
    */
+  /**
+   * 上游 `ReadBookViewModel.kt:2533-2561` 的 `openChapterUrl`：点章名打开当前章的源网页。
+   * 本地在线书的 `BookChapter.url` 已经是绝对地址（`WebBookService.ets:239` 经
+   * `BookUrlResolver.resolve` 解析），取不到就退回目录页 / 正文地址 / 书源地址。
+   * `readUrlInBrowser` 为真走系统浏览器（`context.openUrl`），为假交上层内置 WebView
+   * （上游 `ReadBookEffect.OpenWebView` → `MainRouteWebView`，本地对应 `SourceWebPage`）。
+   */
+  private openChapterUrl(): void {
+    // 上游第一句就是 `if (ReadBook.isLocalBook) return`：本地书没有源网页。
+    if (this.book.isLocal) {
+      return;
+    }
+    const chapters = BookRepository.cachedChapters(this.book);
+    const index = this.getChapterIndex();
+    let target = index >= 0 && index < chapters.length ? chapters[index].url : '';
+    if (!WantLauncher.isHttpUrl(target)) {
+      const candidates: string[] = [this.book.tocUrl ?? '', this.book.contentPath ?? '',
+        this.book.origin ?? ''];
+      target = '';
+      for (const candidate of candidates) {
+        if (WantLauncher.isHttpUrl(candidate)) {
+          target = candidate;
+          break;
+        }
+      }
+    }
+    if (target.length === 0) {
+      this.onUnavailableAction('这本书没有可打开的源网页');
+      return;
+    }
+    if (this.readUrlInBrowser) {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      WantLauncher.openUrl(context, target).then((opened: boolean) => {
+        if (!opened) {
+          this.onUnavailableAction('没有应用可以打开该链接');
+        }
+      });
+      return;
+    }
+    this.onOpenWebPage(target);
+  }
+
+  /** 上游 `ReadBookViewModel.kt:2579-2593` 的 `toggleReadUrlInBrowser`：长按章名切换打开方式。 */
+  private toggleReadUrlInBrowser(): void {
+    const next = !this.readUrlInBrowser;
+    this.onReadUrlInBrowserChange(next);
+    this.onUnavailableAction(next ? '已切换为浏览器打开' : '已切换为WebView打开');
+  }
+
   private openSelectionInBrowser(): void {
-    const text = this.selectedText();
-    const match = text.match(/(https?:\/\/\S+)/);
-    if (match === null || match[1] === undefined || match[1].length === 0) {
-      this.onUnavailableAction('选中内容里没有链接');
+    const text = this.selectedText().trim();
+    if (text.length === 0) {
+      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
       return;
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    WantLauncher.openUrl(context, match[1]).then((opened: boolean) => {
-      if (!opened) {
-        this.onUnavailableAction('没有应用可以打开该链接');
+    // 上游 ReadBookController.kt:2270-2285 是二分支：选中文本本身是绝对 URL
+    // （`selectedText.isAbsUrl()`，大小写不敏感）就 ACTION_VIEW 打开它；
+    // 否则一律 ACTION_WEB_SEARCH + SearchManager.QUERY 交给系统搜索器。
+    // 注意上游判的是「整段选中文本是不是 URL」，不是「文本里有没有链接」。
+    if (WantLauncher.isHttpUrl(text)) {
+      WantLauncher.openUrl(context, text).then((opened: boolean) => {
+        if (!opened) {
+          this.onUnavailableAction('没有应用可以打开该链接');
+        }
+      });
+      return;
+    }
+    WantLauncher.openSearch(context, text).then((opened: boolean) => {
+      if (opened) {
+        return;
       }
+      // 系统没有声明 ohos.want.action.search 的接收方时退回搜索引擎网页，
+      // 保证点击一定有可感知结果（上游此时会 toast 系统异常信息）。
+      WantLauncher.openUrl(context, `https://www.bing.com/search?q=${encodeURIComponent(text)}`)
+        .then((fallback: boolean) => {
+          if (!fallback) {
+            this.onUnavailableAction('没有应用可以打开该链接');
+          }
+        });
     });
   }
 
-  /** :111 划词「朗读」：把当前选区的起止位置交给上层，从选中处开始朗读。 */
+  /**
+   * :111 划词「朗读」：只念选中的文字，不动朗读状态机。
+   *
+   * 上游链路：`ReadBookController.kt:2036-2042` 发 `TextActionAloud(selectedText, composeSelection?.bodyStart)`
+   * → `ReadBookViewModel.kt:1496-1506` 按 `readAloudSettingsRepository.currentSettings.contentSelectSpeakMode`
+   * 分支：该值为 1 且 chapterPosition 非空才走「从位置起念整章」，否则一律走
+   * `ReadBookEffect.TextActionSpeak(选中文本)`。
+   *
+   * 该键上游恒为 0：默认值在 `ReadAloudSettings.kt:105 val contentSelectSpeakMode: Int = 0`，
+   * 全仓除 `ReadConfig.kt:103` 的只读 getter 与 `ReadBookViewModel.kt:1497` 的消费外，
+   * 没有任何设置 UI 写入 `PreferKey.contentSelectSpeakMod`（`constant/PreferKey.kt:291`），
+   * 所以实际行为永远是「只念选中文字」——由独立的 `help/TTS.kt` 实例播报，
+   * 不点亮朗读胶囊、不上报朗读区间、不进朗读状态机。
+   *
+   * 本地照此实现：走 `SelectionSpeaker`（对齐 `help/TTS.kt`），不调 `onReadAloudFromPosition`。
+   */
   private readAloudFromSelection(): void {
     if (this.selectedText().length === 0) {
       this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
       return;
     }
-    this.onReadAloudFromPosition(this.pendingMarkingStart);
+    // 再点一次即停止（上游 TTS 是同一实例，QUEUE_FLUSH 会顶掉上一次的队列）。
+    if (SelectionSpeaker.getInstance().isSpeaking()) {
+      SelectionSpeaker.getInstance().stop();
+      return;
+    }
+    SelectionSpeaker.getInstance().speak(this.selectedText());
   }
 
   /** 复制当前选区。对齐上游 R.id.menu_copy：直接写系统剪贴板。 */
@@ -7020,12 +9319,10 @@ export struct ReaderPage {
    * page.startPosition（对应上游 start==Int.MAX 时返回 0）。
    */
   private readerPageBodyStart(page: LocalReaderPage): number {
-    let start = Number.MAX_SAFE_INTEGER;
-    for (const line of page.lines) {
-      if (line.titleLine === true) { continue; }
-      if (line.startPosition < start) { start = line.startPosition; }
-    }
-    return start === Number.MAX_SAFE_INTEGER ? page.startPosition : start;
+    // B-101 已接入：判定收敛到 ReaderPageIdentity.pageStart（上游 ReaderPageNavigator.kt:261-275），
+    // 不再在这里另写一套「跳过标题行取最小起点」。
+    const start = pageStart(page);
+    return start === undefined ? page.startPosition : start;
   }
 
   /**
@@ -7167,6 +9464,7 @@ export struct ReaderPage {
     this.resetCanvasSelectionState();
     this.paintReaderCanvas();
     this.reportReaderPageProgress();
+    this.notifyManualNavigation();
   }
 
   private getDisplayContent(content: string): string {
@@ -7227,6 +9525,210 @@ export struct ReaderPage {
         segments.push({ kind: 'text', value: paragraph, startPosition: -1 });
       }
     }
+  }
+
+  /**
+   * 角色演出：读出本章的引号标签、配乐标记、头像与变声配置。
+   *
+   * 三个来源逐一对齐上游：
+   * - `CastAssignmentStore.labelsForChapter`（`CastAssignmentStore.kt:31-43`）：
+   *   只取 `characterId` / `characterName` 都非空的行，用 `CastMarkers.markerText`
+   *   拼成注入文本，键是章内引号序号；
+   * - `BgmSceneStore.labelsForChapter`（`BgmSceneStore.kt:96-108`）：
+   *   只取 `enabled` 且池名非空的行，键是正文段落序号；
+   * - `CastRenderOptions.load`（`CastRenderOptions.kt:46-80`）：
+   *   角色头像取知识库人物档案的 `avatarUri`，变声标记取 `cast_characters.voiceEffect`。
+   *
+   * 开关是朗读设置的 `multiRoleCast` / `bgmAssign`（上游 `ReadConfig.kt:109-110`）。
+   */
+  private async loadReaderCastOptions(): Promise<void> {
+    const settings = this.readAloudCapsuleSettings;
+    const multiRoleCast = settings.multiRoleCast === true;
+    const bgmAssign = settings.bgmAssign === true;
+    if (!multiRoleCast && !bgmAssign) {
+      this.castLabels = new Map<number, string>();
+      this.bgmScenes = new Map<number, [string, string]>();
+      this.castOptions = new LocalReaderCastOptions();
+      return;
+    }
+    const resolved = await this.fetchReaderCastOptions(this.getChapterIndex(), multiRoleCast, bgmAssign);
+    if (resolved === undefined) { return; }
+    // 取数是异步的，返回时可能已经换章：章号变了就丢掉，别把上一章的标签贴到新章上。
+    if (resolved.chapterIndex !== this.getChapterIndex()) { return; }
+    const castChanged = this.castOptions.enabled !== resolved.options.enabled ||
+      this.castLabels.size !== resolved.labels.size || this.bgmScenes.size !== resolved.scenes.size;
+    this.castLabels = resolved.labels;
+    this.bgmScenes = resolved.scenes;
+    this.castOptions = resolved.options;
+    this.castStyleSignature = CastCapsuleStyleStore.signature;
+    // 标签到位时首屏往往已经按「没有胶囊」排完了：规模一变就得重排一次，
+    // 否则开关刚打开时要等到下一次换章才看得见胶囊（上游取标签在 parse 之前，
+    // 本地是异步取，只能靠这一次补排）。
+    if (castChanged) { this.rebuildReaderPages(); }
+  }
+
+  /**
+   * 取某一章的引号标签、配乐标记与角色配置。
+   *
+   * 抽成按章参数化是为了邻章页也用同一份口径：上游 `ReaderChapterInputWindow`
+   * 的 previous/current/next 三章各自带自己的 `castLabels`（`ReadBook.kt:529`
+   * 在 `parse` 之前就按章取好），邻章页因此也带胶囊；本地若只给当前章取，
+   * 换章替换页表时胶囊会整屏消失一帧。
+   */
+  private async fetchReaderCastOptions(chapterIndex: number, multiRoleCast: boolean,
+    bgmAssign: boolean): Promise<ReaderCastResolution | undefined> {
+    const context = this.getUIContext().getHostContext();
+    const bookUrl = this.book.contentPath ?? '';
+    if (context === undefined || bookUrl.length === 0) { return undefined; }
+    const labels = new Map<number, string>();
+    const scenes = new Map<number, [string, string]>();
+    const options = new LocalReaderCastOptions();
+    // 上游把「整条胶囊通道」的开关放在 `ReaderCastOptions.enabled`，bgm 与角色共用它
+    // （`LegacyReaderChapterPaginator.kt:176` 用 enabled 决定 castTracker，bgm 宽度独立算）。
+    options.enabled = multiRoleCast || bgmAssign;
+    if (multiRoleCast) {
+      try {
+        await CastCapsuleStyleStore.load(context);
+        const rows = await ChapterRoleAssignmentRepository.getForChapter(context, bookUrl, chapterIndex);
+        for (let index = 0; index < rows.length; index++) {
+          const row = rows[index];
+          if (row === undefined || row.characterId.length === 0 || row.characterName.length === 0) {
+            continue;
+          }
+          const marker = CastMarkers.markerText(row.characterName, row.voicePoolLabel);
+          if (marker !== undefined) { labels.set(row.quoteOrdinal, marker); }
+        }
+        const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+        for (let index = 0; index < characters.length; index++) {
+          const character = characters[index];
+          if (character === undefined) { continue; }
+          if (character.voiceEffect.length > 0) {
+            options.characterEffects.set(character.name, character.voiceEffect);
+          }
+          // 角色气泡：上游 `CastRenderOptions.kt:88-94` 把 `bubbleRuleJson` 解成一条只填了
+          // 气泡栏的 HighlightRule，再按当前排版名过滤（`appliesToCurrentConfig()`），
+          // 最后经 `LegacyReaderStyleRangeMapper.styleOf()` 换算成渲染样式。
+          if (character.bubbleRuleJson.length > 0) {
+            const rule = parseCastBubbleRule(character.bubbleRuleJson);
+            if (rule !== undefined && ruleMatchesConfig(rule, this.currentConfigName)) {
+              const bubble = this.buildCastBubbleStyle(rule);
+              if (bubble !== undefined) {
+                options.bubbles.set(character.name, bubble);
+              }
+            }
+          }
+        }
+        const profiles = await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 500);
+        for (let index = 0; index < profiles.length; index++) {
+          const profile = profiles[index];
+          if (profile === undefined) { continue; }
+          options.profiles.set(profile.name, new CastProfileEntry(profile.id, profile.avatarUri ?? ''));
+        }
+      } catch (error) {
+        AppLog.put(`读取角色演出配置失败：${error}`);
+      }
+    }
+    if (bgmAssign) {
+      try {
+        const marks = await BgmSceneRepository.getChapter(context, bookUrl, chapterIndex);
+        for (let index = 0; index < marks.length; index++) {
+          const mark = marks[index];
+          if (mark === undefined || !mark.enabled || mark.poolName.length === 0) { continue; }
+          scenes.set(mark.paragraphOrdinal, [mark.poolName, mark.trackName]);
+        }
+      } catch (error) {
+        AppLog.put(`读取配乐标记失败：${error}`);
+      }
+    }
+    const resolved = new ReaderCastResolution();
+    resolved.chapterIndex = chapterIndex;
+    resolved.labels = labels;
+    resolved.scenes = scenes;
+    resolved.options = options;
+    return resolved;
+  }
+
+  /**
+   * 排版期注入的角色演出输入。
+   *
+   * 两个开关都关时返回 undefined——分页器据此走「没有胶囊」的老路径，与改动前逐字节等价。
+   * 测宽按胶囊字号（正文字号 × `TEXT_SCALE`，上游 `LegacyReaderChapterPaginator.kt:189`），
+   * 字号不同则同一个名字量出来的宽不同，胶囊宽度会跟着错。
+   */
+  private buildReaderCastLayout(fontSize: number,
+    options: LocalReaderCastOptions = this.castOptions): LocalReaderCastLayout | undefined {
+    if (!options.enabled) { return undefined; }
+    const context = this.getUIContext();
+    const isNight = this.readerNightMode;
+    const layout = new LocalReaderCastLayout();
+    layout.options = options;
+    layout.tracker = new CastQuoteTracker();
+    layout.fontSizeVp = fontSize;
+    const capsuleFontSize = fontSize * CastCapsuleGeometry.TEXT_SCALE;
+    layout.measureLabel = (value: string): number => ReaderFontRepository.measureTextWidth(
+      context, value, this.readerBodyFontFamily, capsuleFontSize);
+    layout.roleStyle = CastCapsuleStyleStore.current(CAST_STYLE_ROLE, isNight);
+    layout.placeholderStyle = CastCapsuleStyleStore.current(CAST_STYLE_PLACEHOLDER, isNight);
+    return layout;
+  }
+
+  /**
+   * 把一条气泡规则换算成排版/绘制用的样式。
+   *
+   * 对齐上游 `LegacyReaderStyleRangeMapper.styleOf()`（`:214-217`）→
+   * `HighlightRule.toReaderStyle()`（`:332-380`）：dp→px 的换算在平台层做，
+   * core 层只吃换算好的值。返回 undefined 表示这条规则什么都没配（画出来也没区别）。
+   */
+  private buildCastBubbleStyle(rule: ReaderHighlightRule): CastBubbleStyle | undefined {
+    const uiContext = this.getUIContext();
+    const vpScale = uiContext.vp2px(1);
+    const spScale = uiContext.fp2px(1);
+    const bubble = new CastBubbleStyle();
+    bubble.backgroundArgb = rule.bgColor ?? 0;
+    bubble.backgroundImage = rule.bgImage ?? '';
+    bubble.backgroundImageFit = rule.bgImageFit ?? 0;
+    bubble.backgroundImageScale = rule.bgImageScale ?? 1;
+    bubble.ninePatchLeft = rule.npLeft ?? 0.1;
+    bubble.ninePatchRight = rule.npRight ?? 0.1;
+    bubble.ninePatchTop = rule.npTop ?? 0.1;
+    bubble.ninePatchBottom = rule.npBottom ?? 0.1;
+    bubble.lengthOffsetLeftPx = (rule.bgLengthOffsetLeft ?? 0) * vpScale;
+    bubble.lengthOffsetRightPx = (rule.bgLengthOffsetRight ?? 0) * vpScale;
+    bubble.colorArgb = rule.textColor ?? 0;
+    // 边框三件套是一个整体：颜色没给，粗细与圆角就不单独存在。
+    bubble.borderColorArgb = rule.borderColor ?? 0;
+    if (bubble.borderColorArgb !== 0) {
+      bubble.borderWidthPx = (rule.borderWidth ?? 1) * vpScale;
+      bubble.borderRadiusPx = (rule.borderRadius ?? 4) * vpScale;
+    }
+    bubble.underlineMode = rule.underlineMode ?? 0;
+    bubble.underlineColorArgb = rule.underlineColor ?? rule.textColor ?? 0;
+    bubble.underlineWidthVp = rule.underlineWidth ?? 0;
+    bubble.underlineOffsetVp = rule.underlineOffset ?? 0;
+    bubble.fontPath = rule.fontPath ?? '';
+    // 上游把 400 当「不覆盖」：它是 View 读者的持久化默认值。
+    bubble.fontWeight = rule.fontWeight ?? 400;
+    // 斜体三态：上游是 `italic: Boolean?`，null 表示不覆盖；本地用 0/1/-1 承载。
+    if (rule.isItalic === true) {
+      bubble.italicOverride = 1;
+    } else if (rule.isItalic === false) {
+      bubble.italicOverride = -1;
+    } else {
+      bubble.italicOverride = 0;
+    }
+    bubble.fontSizeOffsetPx = Math.round((rule.fontSizeOffset ?? 0) * spScale);
+    bubble.matchSpacingBeforePx = Math.max(0, rule.letterSpacingBefore ?? 0) * vpScale;
+    bubble.matchSpacingAfterPx = Math.max(0, rule.letterSpacingAfter ?? 0) * vpScale;
+    bubble.linePadTopPx = Math.max(0, rule.lineSpacingTop ?? 0) * vpScale;
+    bubble.linePadBottomPx = Math.max(0, rule.lineSpacingBottom ?? 0) * vpScale;
+    const hasPaint = bubble.backgroundArgb !== 0 || bubble.backgroundImage.length > 0 ||
+      bubble.colorArgb !== 0 || bubble.borderColorArgb !== 0 || bubble.underlineMode !== 0;
+    const hasMetrics = bubble.matchSpacingBeforePx > 0 || bubble.matchSpacingAfterPx > 0 ||
+      bubble.linePadTopPx > 0 || bubble.linePadBottomPx > 0 || bubble.fontSizeOffsetPx !== 0;
+    if (!hasPaint && !hasMetrics) {
+      return undefined;
+    }
+    return bubble;
   }
 
   private async loadContentImageSizes(): Promise<void> {
@@ -7423,7 +9925,19 @@ export struct ReaderPage {
     request.titleStyle = this.buildReaderCanvasTitleStyle();
     request.markings = this.buildReaderCanvasMarkings();
     request.highlights = this.buildReaderCanvasHighlights();
+    request.emphasisUnderlineRanges = this.buildReaderEmphasisUnderlineRanges();
+    // 链接、朗读段、搜索命中统一取强调色（上游 `ReaderPage.kt:260` 的
+    // `resolvedColorArgb(accentColorArgb)`）。
+    request.accentColorArgb = readerCanvasArgb(this.textAccentColor, 0xFFFF4D55);
     request.pageBackgroundArgb = this.readerCanvasPageBackgroundArgb();
+    // 角色演出胶囊（b 表 B-38~B-43）：文字色取主题的 onSurface / onSurfaceVariant
+    // （上游 ReaderCanvasSurface.kt:1916-1917），样式按当前深浅模式解析。
+    request.castColorArgb = readerCanvasArgb(this.themeColorTextPrimary, 0xFF1B1C22);
+    request.castVariantArgb = readerCanvasArgb(this.themeColorOnSurfaceVariant, 0xFFC5C7C6);
+    request.roleCapsuleStyle = CastCapsuleStyleStore.current(CAST_STYLE_ROLE, this.readerNightMode);
+    request.placeholderCapsuleStyle =
+      CastCapsuleStyleStore.current(CAST_STYLE_PLACEHOLDER, this.readerNightMode);
+    request.bgmCapsuleStyle = CastCapsuleStyleStore.current(CAST_STYLE_BGM, this.readerNightMode);
     // 纸面底色始终不透明：折页时每页要先铺自己的纸，否则两页文字互相透出
     request.pageSurfaceArgb = readerCanvasArgb(this.paperColor, 0xFFFFFFFF);
     // 有自定义背景图时不铺纸面，否则背景图被纸色盖住
@@ -7441,6 +9955,8 @@ export struct ReaderPage {
     request.scrollActive = this.usesCanvasScroll();
     request.scrollOffsetPx = this.getUIContext().vp2px(this.scrollOffset);
     request.scrollEndPaddingPx = this.getUIContext().vp2px(20);
+    // 单图样式的正文页在滚动栈里恒占一屏（上游 `isFullViewportPage`，ReaderPaginator.kt:1142）。
+    request.singleImageStyle = this.effectiveImageStyle() === 'SINGLE';
     // 页层批次 4：章末 20dp padding 只加给「当前章末页」在窗口表里的下标。
     // 单章页表时 length-1 就是章末；跨章窗口下 length-1 是下一章末页，
     // 直接沿用会把 padding 加错页、让本章滚动 extent 与进度条分母不一致。
@@ -7453,6 +9969,12 @@ export struct ReaderPage {
     // 选区：渲染坐标直接来自长按/拖把手，画布按元素切分后用 getRectsForRange 出高亮条带。
     request.selectionStart = this.canvasSelectionStart;
     request.selectionEnd = this.canvasSelectionEnd;
+    // 选区样式预览：面板打开 + 有选区即预览中（上游 inlineMode），
+    // 命中元素会剔掉原有底色与下划线，改按待选样式预演。
+    const previewStyle = this.resolveSelectionPreviewStyle();
+    request.selectionPreviewStyle = previewStyle;
+    request.selectionPreviewing = this.quickMarkVisible && this.canvasSelectionStart >= 0 &&
+      this.canvasSelectionEnd > this.canvasSelectionStart;
     const context = this.getUIContext();
     // 上游 SelectionHandleRadius = 7.dp、SelectionHandleStrokeWidth = 2.dp
     request.handleRadiusPx = context.vp2px(7);
@@ -7656,10 +10178,52 @@ export struct ReaderPage {
     style.underlineOffsetPx = context.vp2px(this.resolveUnderlineOffsetVp());
     style.underlineExtend = this.underlineExtend;
     style.dashIntervals = this.resolveUnderlineDashArray().map((value: number) => context.vp2px(value));
+    // 动态着重下划线：上游 LegacyReaderPaginationStyleFactory.kt:78-85 取正文色、
+    // 粗细取 underlineHeight、底部偏移固定 1dp（不是 underlinePadding − 10）。
+    style.emphasisUnderline = this.useUnderline;
+    style.emphasisUnderlineColorArgb = style.colorArgb;
+    style.emphasisUnderlineWidthPx = style.underlineWidthPx;
+    style.emphasisUnderlineBottomOffsetPx = context.vp2px(1);
+    // 文字阴影：上游 LegacyReaderPaginationStyleFactory.kt:38-43 把
+    // textShadow/shadowRadius/shadowDx/shadowDy/textShadowColor 装进 ReaderTextShadow，
+    // 标题样式是 bodyStyle.copy(...) 且不重设 shadow，所以标题同样带阴影。
+    // 颜色日/夜各一份（上游 shadowColor/shadowColorN 默认都是 #3E3D3B）。
+    style.shadow = this.textShadow;
+    style.shadowRadiusPx = context.vp2px(this.shadowRadius);
+    style.shadowDxPx = context.vp2px(this.shadowDx);
+    style.shadowDyPx = context.vp2px(this.shadowDy);
+    style.shadowColorArgb = readerCanvasArgb(
+      this.readerNightMode ? this.textShadowColorN : this.textShadowColor, 0xFF3E3D3B);
     return style;
   }
 
   /** 高亮/笔记：把本页可见的 marking 转成绘制层要的区间 + 颜色。 */
+  /**
+   * 动态着重下划线的「哪些行要划线」：上游 ReaderCanvasSurface.kt:3000-3002
+   * 只对 `isSearchResult(it) || isReadAloud(it)` 的行画，范围取整行。
+   * 这里返回渲染坐标区间，画布按行判定命中后从行首画到行尾。
+   */
+  private buildReaderEmphasisUnderlineRanges(): ReaderCanvasStyleRange[] {
+    const list: ReaderCanvasStyleRange[] = [];
+    if (this.readAloudSpan.start >= 0 && this.readAloudSpan.end > this.readAloudSpan.start) {
+      const spoken = new ReaderCanvasStyleRange();
+      spoken.start = this.readAloudSpan.start;
+      spoken.end = Math.min(this.readAloudSpan.end, this.localSemanticContent.length);
+      list.push(spoken);
+    }
+    const searchHit = this.searchNavItems[this.searchNavIndex];
+    if (searchHit !== undefined && searchHit.chapterIndex === this.getChapterIndex() &&
+      searchHit.matchLength > 0) {
+      const hit = new ReaderCanvasStyleRange();
+      hit.start = Math.max(0, searchHit.position);
+      hit.end = Math.min(this.localSemanticContent.length, hit.start + searchHit.matchLength);
+      if (hit.end > hit.start) {
+        list.push(hit);
+      }
+    }
+    return list;
+  }
+
   private buildReaderCanvasMarkings(): ReaderCanvasMarking[] {
     const list: ReaderCanvasMarking[] = [];
     const page = this.localReaderPages[this.currentPageIndex];
@@ -7738,7 +10302,7 @@ export struct ReaderPage {
    */
   private buildReaderSizeOffsets(): LocalReaderSizeOffset[] {
     const list: LocalReaderSizeOffset[] = [];
-    if (this.readerHighlightRanges.length === 0) {
+    if (this.readerHighlightRanges.length === 0 && this.castOptions.bubbles.size === 0) {
       return list;
     }
     const uiContext = this.getUIContext();
@@ -7765,6 +10329,21 @@ export struct ReaderPage {
         padBottom: padBottom
       });
     }
+    // 角色气泡的行距与字号偏移也要进这张表：上游把它们当命中样式的一部分参与测量
+    // （`ReaderChapterBlockMeasurer.kt:376-392`），不进的话行高不随气泡变，字会被切。
+    this.forEachCastBubbleQuote((bubble: CastBubbleStyle, from: number, to: number): void => {
+      if (bubble.linePadTopPx === 0 && bubble.linePadBottomPx === 0 &&
+        bubble.fontSizeOffsetPx === 0) {
+        return;
+      }
+      list.push({
+        start: from,
+        endExclusive: to,
+        extraHeight: bubble.fontSizeOffsetPx,
+        padTop: bubble.linePadTopPx,
+        padBottom: bubble.linePadBottomPx
+      });
+    });
     // 分页器用单调游标扫这张表，必须按起点升序；同起点时长的在前，
     // 保证短区间不会被长区间整段跳过。
     list.sort((left: LocalReaderSizeOffset, right: LocalReaderSizeOffset): number => {
@@ -7840,7 +10419,8 @@ export struct ReaderPage {
   private buildReaderCanvasHighlights(): ReaderCanvasStyleRange[] {
     const signature = `${this.readerContentRevision}|${this.readerHighlightRanges.length}|` +
       `${this.markings.length}|${this.getChapterIndex()}|` +
-      `${this.readAloudSpan.revision}|${this.readAloudSpan.start}|${this.readAloudSpan.end}`;
+      `${this.readAloudSpan.revision}|${this.readAloudSpan.start}|${this.readAloudSpan.end}|` +
+      `${this.searchNavIndex}|${this.searchNavItems.length}`;
     if (this.canvasHighlightSignature === signature) {
       return this.canvasHighlights;
     }
@@ -7946,6 +10526,11 @@ export struct ReaderPage {
       item.textColorArgb = readerCanvasArgb(marking.color, 0);
       list.push(item);
     }
+    // 角色气泡：上游 LegacyReaderStyleRangeMapper.kt:97-162 castBubbleRanges。
+    // 优先级 CAST_BUBBLE_PRIORITY = 20000 高于用户标记（10000+）与高亮规则（0..n），
+    // 所以压在上面那些区间之后；朗读底色与搜索命中的字色由绘制期单独取色，
+    // 仍然更靠后（上游在 resolvedColorArgb 里直接返回强调色）。
+    this.appendCastBubbleRanges(list);
     // 批4：正在朗读的段落底色，取强调色（上游 resolvedColorArgb = accentColor）。
     // 半透明底色压在字形之下，跟随 onSpanChange 逐段移动。
     if (this.readAloudSpan.start >= 0 && this.readAloudSpan.end > this.readAloudSpan.start) {
@@ -7955,9 +10540,245 @@ export struct ReaderPage {
       spoken.backgroundArgb = readerCanvasArgb(this.textAccentColor, 0x22FFB1C8) & 0x3FFFFFFF;
       list.push(spoken);
     }
+    // 当前搜索命中：上游把命中区间挂在页上（`ReaderPage.kt:371-374` 的
+    // `searchStart`/`searchEndInclusive`，由 `ReadBookController.kt:881-891` 从
+    // 搜索选区的 anchor/focus 注入），绘制时 `ReaderCanvasSurface.kt:2996-2997`
+    // 的 `resolvedColorArgb` 让命中文字取强调色——不是铺底色。
+    const searchHit = this.searchNavItems[this.searchNavIndex];
+    if (searchHit !== undefined && searchHit.chapterIndex === this.getChapterIndex() &&
+      searchHit.matchLength > 0) {
+      const hit = new ReaderCanvasStyleRange();
+      hit.start = Math.max(0, searchHit.position);
+      hit.end = Math.min(this.localSemanticContent.length, hit.start + searchHit.matchLength);
+      hit.textColorArgb = readerCanvasArgb(this.textAccentColor, 0xFFFF4D55);
+      if (hit.end > hit.start) {
+        list.push(hit);
+      }
+    }
     this.canvasHighlightSignature = signature;
     this.canvasHighlights = list;
     return list;
+  }
+
+  /**
+   * 角色气泡（上游 `LegacyReaderStyleRangeMapper.kt:97-162 castBubbleRanges`）：
+   * 把每一句被引号包住、且这句的说话角色配了气泡样式的文字，展开成样式区间。
+   *
+   * 与上游逐条对齐的四点：
+   * 1. 引号序号是**章级**的——tracker 从章首一路喂下来，`lastClosedSpan` 给的是
+   *    刚闭合那一句在「本章已喂入字符流」里的绝对起止，减去本段起点才是段内下标。
+   * 2. 跨段引号跳过：`start < 0` 说明这句从上一段就开了，归属由上一段决定。
+   * 3. 只有句首那个 `<<名字（池）>>` 标记决定归属；没有标记的句子不套气泡。
+   * 4. 首字带「字前距」、末字带「字后距」，段内不加——与高亮规则同一套口径。
+   */
+  private appendCastBubbleRanges(list: ReaderCanvasStyleRange[]): void {
+    if (!this.castOptions.enabled || this.castOptions.bubbles.size === 0) {
+      return;
+    }
+    // 上游把 `result`（本函数调用前的既有区间）当 existing 传进去，本函数产出的
+    // 新区间不参与彼此的切段计算，所以这里先快照再收集，最后一次性并入。
+    const existing: ReaderCanvasStyleRange[] = [];
+    for (let index = 0; index < list.length; index++) {
+      const range = list[index];
+      if (range !== undefined) {
+        existing.push(range);
+      }
+    }
+    const out: ReaderCanvasStyleRange[] = [];
+    const vpScale = this.getUIContext().vp2px(1);
+    this.forEachCastBubbleQuote((bubble: CastBubbleStyle, from: number, to: number): void => {
+      this.pushCastBubbleRanges(out, existing, bubble, from, to, vpScale);
+    });
+    for (let index = 0; index < out.length; index++) {
+      const range = out[index];
+      if (range !== undefined) {
+        list.push(range);
+      }
+    }
+  }
+
+  /**
+   * 逐句扫出「被引号包住、且说话角色配了气泡」的区间，把气泡样式与原文区间交给回调。
+   * 两个消费者共用：绘制期要样式区间，分页期只要行高/字号偏移。
+   */
+  private forEachCastBubbleQuote(
+    visit: (bubble: CastBubbleStyle, from: number, to: number) => void): void {
+    if (!this.castOptions.enabled || this.castOptions.bubbles.size === 0) {
+      return;
+    }
+    const document = this.localSemanticDocument;
+    if (document.paragraphs.length === 0) {
+      return;
+    }
+    const tracker = new CastQuoteTracker();
+    for (let paragraphIndex = 0; paragraphIndex < document.paragraphs.length; paragraphIndex++) {
+      const paragraph = document.paragraphs[paragraphIndex];
+      if (paragraph === undefined || paragraph.pageBreak || paragraph.richHtml) {
+        continue;
+      }
+      for (let partIndex = 0; partIndex < paragraph.parts.length; partIndex++) {
+        const part = paragraph.parts[partIndex];
+        // 只扫正文文字：虚拟缩进不是原文、图片与配乐胶囊不含引号语义。
+        if (part === undefined || part.kind !== 'text' || part.leadingIndent) {
+          continue;
+        }
+        const text = part.value;
+        if (text.length === 0) {
+          continue;
+        }
+        const base = part.startPosition;
+        const origin = tracker.fedCharacters;
+        for (let index = 0; index < text.length; index++) {
+          tracker.feed(text[index]);
+          const closed = tracker.lastClosedSpan;
+          if (closed === undefined) {
+            continue;
+          }
+          const start = closed.start - origin;
+          if (start < 0) {
+            continue;
+          }
+          const endExclusive = closed.endExclusive - origin;
+          if (endExclusive <= start || endExclusive > text.length) {
+            continue;
+          }
+          const quoted = text.substring(start, endExclusive);
+          const markers = CastMarkers.findMarkers(quoted);
+          const owner = markers.length > 0 ? markers[0] : undefined;
+          if (owner === undefined) {
+            continue;
+          }
+          const bubble = this.castOptions.bubbles.get(owner.name);
+          if (bubble === undefined) {
+            continue;
+          }
+          visit(bubble, base + start, base + endExclusive);
+        }
+      }
+    }
+  }
+
+  /**
+   * 把一句角色气泡展开成若干样式区间（上游 `castBubbleRanges` 里的 cuts 循环）。
+   * 切线取「句首 / 句尾 / 首字后 / 末字前 / 既有区间边界」，保证每个子段内
+   * 「谁是底层样式」不变，`overriddenBy` 才能在段内保持一致。
+   */
+  private pushCastBubbleRanges(out: ReaderCanvasStyleRange[], existing: ReaderCanvasStyleRange[],
+    bubble: CastBubbleStyle, from: number, to: number, vpScale: number): void {
+    const cuts: number[] = [from, to];
+    if (to - from > 1) {
+      cuts.push(from + 1);
+      cuts.push(to - 1);
+    }
+    for (let index = 0; index < existing.length; index++) {
+      const range = existing[index];
+      if (range === undefined) {
+        continue;
+      }
+      if (range.start > from && range.start < to) {
+        cuts.push(range.start);
+      }
+      if (range.end > from && range.end < to) {
+        cuts.push(range.end);
+      }
+    }
+    cuts.sort((left: number, right: number): number => left - right);
+    const points: number[] = [];
+    for (let index = 0; index < cuts.length; index++) {
+      const value = cuts[index];
+      if (value === undefined) {
+        continue;
+      }
+      if (points.length === 0 || points[points.length - 1] !== value) {
+        points.push(value);
+      }
+    }
+    for (let index = 0; index + 1 < points.length; index++) {
+      const pieceStart = points[index];
+      const pieceEnd = points[index + 1];
+      if (pieceStart === undefined || pieceEnd === undefined || pieceEnd <= pieceStart) {
+        continue;
+      }
+      const winner = this.castBubbleWinner(existing, pieceStart);
+      const item = new ReaderCanvasStyleRange();
+      item.start = pieceStart;
+      item.end = pieceEnd;
+      // 上游 overriddenBy：角色给了才覆盖，没给沿用底层那份（`base = winner ?: cast`）。
+      item.textColorArgb = bubble.colorArgb !== 0 ? bubble.colorArgb : (winner?.textColorArgb ?? 0);
+      item.backgroundArgb = bubble.backgroundArgb !== 0 ? bubble.backgroundArgb :
+        (winner?.backgroundArgb ?? 0);
+      item.bgImage = bubble.backgroundImage.length > 0 ? bubble.backgroundImage :
+        (winner?.bgImage ?? '');
+      item.bgImageFit = bubble.backgroundImage.length > 0 ? bubble.backgroundImageFit :
+        (winner?.bgImageFit ?? 0);
+      item.bgImageScale = bubble.backgroundImage.length > 0 ? bubble.backgroundImageScale :
+        (winner?.bgImageScale ?? 1);
+      item.npLeft = bubble.backgroundImage.length > 0 ? bubble.ninePatchLeft : (winner?.npLeft ?? 0.1);
+      item.npRight = bubble.backgroundImage.length > 0 ? bubble.ninePatchRight : (winner?.npRight ?? 0.1);
+      item.npTop = bubble.backgroundImage.length > 0 ? bubble.ninePatchTop : (winner?.npTop ?? 0.1);
+      item.npBottom = bubble.backgroundImage.length > 0 ? bubble.ninePatchBottom :
+        (winner?.npBottom ?? 0.1);
+      item.bgLengthOffsetLeft = bubble.backgroundImage.length > 0 ? bubble.lengthOffsetLeftPx :
+        (winner?.bgLengthOffsetLeft ?? 0);
+      item.bgLengthOffsetRight = bubble.backgroundImage.length > 0 ? bubble.lengthOffsetRightPx :
+        (winner?.bgLengthOffsetRight ?? 0);
+      item.borderColorArgb = bubble.borderColorArgb !== 0 ? bubble.borderColorArgb :
+        (winner?.borderColorArgb ?? 0);
+      item.borderWidthPx = bubble.borderColorArgb !== 0 ? bubble.borderWidthPx :
+        (winner?.borderWidthPx ?? 0);
+      item.borderRadiusPx = bubble.borderColorArgb !== 0 ? bubble.borderRadiusPx :
+        (winner?.borderRadiusPx ?? 0);
+      item.decoration = bubble.underlineMode !== 0 ? readerCanvasHighlightDecoration(bubble.underlineMode) :
+        (winner?.decoration ?? 0);
+      item.decorationArgb = bubble.underlineMode !== 0 ? bubble.underlineColorArgb :
+        (winner?.decorationArgb ?? 0);
+      item.underlineWidthVp = bubble.underlineMode !== 0 ? bubble.underlineWidthVp :
+        (winner?.underlineWidthVp ?? 0);
+      item.underlineOffsetVp = bubble.underlineMode !== 0 ? bubble.underlineOffsetVp :
+        (winner?.underlineOffsetVp ?? 0);
+      // 字体：气泡配了字体路径才换，否则沿用底层。
+      if (bubble.fontPath.length > 0) {
+        item.fontFamilies = this.highlightRuleFontFamilies(bubble.fontPath);
+      } else {
+        item.fontFamilies = winner?.fontFamilies ?? [];
+      }
+      // 上游把 400 当「不覆盖」：它是 View 读者的持久化默认值。
+      item.fontWeightValue = bubble.fontWeight !== 400 ? bubble.fontWeight :
+        (winner?.fontWeightValue ?? 0);
+      item.italicOverride = bubble.italicOverride !== 0 ? bubble.italicOverride :
+        (winner?.italicOverride ?? 0);
+      item.fontSizeOffsetPx = bubble.fontSizeOffsetPx !== 0 ? bubble.fontSizeOffsetPx :
+        (winner?.fontSizeOffsetPx ?? 0);
+      // 首字带字前距、末字带字后距；角色没配字距时沿用底层那份的首尾口径。
+      const castOwnsSpacing = bubble.matchSpacingBeforePx > 0 || bubble.matchSpacingAfterPx > 0;
+      const isHead = pieceStart === from;
+      const isTail = pieceEnd === to;
+      if (castOwnsSpacing) {
+        item.letterSpacingBeforePx = isHead ? bubble.matchSpacingBeforePx : 0;
+        item.letterSpacingAfterPx = isTail ? bubble.matchSpacingAfterPx : 0;
+      } else {
+        item.letterSpacingBeforePx = winner?.letterSpacingBeforePx ?? 0;
+        item.letterSpacingAfterPx = winner?.letterSpacingAfterPx ?? 0;
+      }
+      item.underlineSvgPath = winner?.underlineSvgPath ?? '';
+      out.push(item);
+    }
+  }
+
+  /** 取「最后一个覆盖该位置」的区间当底层样式（本地数组顺序即优先级）。 */
+  private castBubbleWinner(existing: ReaderCanvasStyleRange[],
+    position: number): ReaderCanvasStyleRange | undefined {
+    let winner: ReaderCanvasStyleRange | undefined = undefined;
+    for (let index = 0; index < existing.length; index++) {
+      const range = existing[index];
+      if (range === undefined) {
+        continue;
+      }
+      if (range.start <= position && range.end > position) {
+        winner = range;
+      }
+    }
+    return winner;
   }
 
   private readerCanvasPageBackgroundArgb(): number {
@@ -7999,9 +10820,13 @@ export struct ReaderPage {
     if (!this.canPaintReaderCanvas()) {
       return;
     }
+    // 上游 ReaderCanvasSurface.kt:1610-1615：绘制前先过 forComposedWindow，
+    // 组合窗口的当前页已是刚提交的目标页时清空转场，避免新页带旧位移入场。
+    const windowTransition = ReaderPageTransitionPolicy.forComposedWindow(this.turnTransition,
+      this.currentPageIndex, this.turnTargetPageIndex);
     const transforms = this.turnMode === ReaderTransitionMode.NONE
       ? new ReaderTransitionTransforms()
-      : ReaderPageTransitionPolicy.transforms(this.turnMode, this.turnTransition,
+      : ReaderPageTransitionPolicy.transforms(this.turnMode, windowTransition,
         this.getUIContext().vp2px(Math.max(1, this.readerContentWidth)));
     const request = this.buildReaderCanvasRequest(transforms);
     const canvas = this.readerCanvasContext.canvas;
@@ -8036,6 +10861,15 @@ export struct ReaderPage {
     const endProgress = show ? 1 : 0;
     if (startProgress === endProgress) {
       return;
+    }
+    // 上游 SelectionMenuMotion.kt:26/30 的 ENTER_SCALE = 0.94f、EXIT_SCALE = 0.96f 不对称，
+    // 缩放目标值由方向决定，先记下方向再跑帧。
+    this.canvasSelectionMenuClosing = !show;
+    if (!show) {
+      // 上游 TextActionSelectionMenu.kt:115-119：`LaunchedEffect(menuState) {
+      //   if (menuState == null) showMoreMenu = false }` —— 菜单一消失，二级弹层开关立刻归位。
+      // 本地所有关闭路径都会走到这里，写在此处即等价，不必逐处补。
+      this.selectionMenuMoreVisible = false;
     }
     const animator = context.createAnimator({
       duration, easing: 'ease-out', delay: 0, fill: 'forwards', direction: 'normal',
@@ -8078,31 +10912,42 @@ export struct ReaderPage {
     const topVp = offsetVp + context.px2vp(Math.max(0, request.selectionTopY));
     const bottomVp = offsetVp + context.px2vp(Math.max(0, request.selectionBottomY));
     const centerVp = context.px2vp((request.selectionStartX + request.selectionEndX) / 2);
-    // 菜单卡宽度是内容自适应（折叠态带「更多」、展开态多行），所以用实测宽度把卡片居中于
-    // 选区再夹进屏幕；还没测得宽度时退回老的「中心 - 80」估算。
+    // 菜单卡宽度是内容自适应（折叠态带「更多」、展开态多行），用实测宽度参与夹取；
+    // 还没测得宽度时退回 160 估算。
     const availableVp = Math.max(120, this.readerContentWidth > 0 ? this.readerContentWidth : 360);
     const menuWidthVp = this.canvasSelectionMenuWidthVp > 0
       ? Math.min(this.canvasSelectionMenuWidthVp, availableVp * 0.92)
       : 160;
-    const preferredX = centerVp - menuWidthVp / 2;
-    const maxXVp = Math.max(4, availableVp - menuWidthVp - 4);
-    const menuX = Math.max(4, Math.min(maxXVp, preferredX));
-    // 选择柄净空 14vp（柄圆心在行底 +7dp、直径 14dp），再留 12vp 垂直边距
-    const handleClearanceVp: number = 14;
+    // 落位常量逐项对齐上游 `TextMenuPositionProvider`（TextActionSelectionMenu.kt:668-708）：
+    //   marginHorizontal = 16dp、marginVertical = 12dp、textMargin = 4dp、
+    //   cursorHandleClearance = 14dp（选择柄圆心挂在行底 +7dp、直径再占 14dp）。
+    const horizontalMarginVp: number = 16;
     const verticalMarginVp: number = 12;
+    const textMarginVp: number = 4;
+    const handleClearanceVp: number = 14;
     const menuHeightVp = this.canvasSelectionMenuHeightVp > 0
       ? Math.min(this.canvasSelectionMenuHeightVp, Math.max(44, this.viewportHeight * 0.5))
       : 44;
-    const belowY = bottomVp + handleClearanceVp + verticalMarginVp;
-    const aboveY = topVp - verticalMarginVp - menuHeightVp;
-    const spaceBelow = this.viewportHeight - belowY;
-    const spaceAbove = topVp - verticalMarginVp;
-    // 下方放得下就贴下沿；否则上方够高才翻上去；两边都不够仍贴下沿并夹进屏幕
-    let menuY = belowY;
-    if (spaceBelow < menuHeightVp && spaceAbove >= menuHeightVp) {
-      menuY = aboveY;
+    // 上游判定用的是「卡片高」，卡片高不含投影留边，与本地实测高度同口径。
+    const enoughBelow = this.viewportHeight - bottomVp >
+      menuHeightVp + textMarginVp + handleClearanceVp + verticalMarginVp;
+    const enoughAbove = topVp > menuHeightVp + textMarginVp + verticalMarginVp;
+    // 三分支：
+    //   下方够 → 贴选区下沿展开，避开整个选区与末端把手（y = 选区下沿 + 14 + 4）；
+    //   下方不够但上方够 → 上翻，末行压在选区上沿（y = 选区上沿 - 卡片高 - 4）；
+    //   两边都不够 → 仍贴下沿，x 改用选区末端。
+    const startXVp = context.px2vp(Math.max(0, request.selectionStartX));
+    const endXVp = context.px2vp(Math.max(0, request.selectionEndX));
+    const anchorXVp = enoughBelow || enoughAbove ? startXVp : endXVp;
+    let menuY = bottomVp + handleClearanceVp + textMarginVp;
+    if (!enoughBelow && enoughAbove) {
+      menuY = topVp - menuHeightVp - textMarginVp;
     }
-    menuY = Math.max(0, Math.min(Math.max(0, this.viewportHeight - menuHeightVp), menuY));
+    // 最终夹取：上游 minX/maxX 各留 marginHorizontal，minY/maxY 各留 marginVertical。
+    const maxXVp = Math.max(horizontalMarginVp, availableVp - menuWidthVp - horizontalMarginVp);
+    const menuX = Math.max(horizontalMarginVp, Math.min(maxXVp, anchorXVp));
+    const maxYVp = Math.max(verticalMarginVp, this.viewportHeight - menuHeightVp - verticalMarginVp);
+    menuY = Math.max(verticalMarginVp, Math.min(maxYVp, menuY));
     // 只在真的变了才写 @State，否则每次 paint 都触发一次 UI 重建，形成重绘循环
     if (Math.abs(menuX - this.canvasSelectionMenuX) > 0.5) {
       this.canvasSelectionMenuX = menuX;
@@ -8121,12 +10966,13 @@ export struct ReaderPage {
   /** 只重置选区状态，不触发重绘（重排/翻页路径里调用，之后自己会画一次）。 */
   private resetCanvasSelectionState(): void {
     this.canvasCancelLongPress();
+    this.canvasSelection = undefined;
     this.canvasSelectionStart = -1;
     this.canvasSelectionEnd = -1;
     this.canvasSelectionDragging = 0;
     this.canvasHandleStartAlpha = 1;
     this.canvasHandleEndAlpha = 1;
-    this.canvasSelectionMenuVisible = false;
+    this.setCanvasSelectionMenuVisible(false);
     this.canvasSelectionMenuProgress = 0;
     this.selectionMenuMoreVisible = false;
     this.pendingMarkingRanges.clear();
@@ -8160,24 +11006,24 @@ export struct ReaderPage {
     const offset = this.readerCanvasRenderer.glyphOffsetAt(box, xpx, ypx, style);
     const word = this.readerCanvasRenderer.wordRangeAt(box, offset, style);
     const item = box.item;
-    let start = item.startPosition + offset;
-    let end = start;
+    const chapterIndex = this.getChapterIndex();
+    let selection: ReaderSelectionState;
     if (word !== undefined && word.end > word.start) {
-      start = item.startPosition + word.start;
-      end = item.startPosition + word.end;
-    }
-    if (end <= start) {
+      // 上游 ReaderSelectionPolicy.startWord：命中整词，焦点落在词末字符（含端点）。
+      selection = selectionStartWordAt(chapterIndex, item, word.start, word.end);
+    } else {
       // 空词（标点、空白）退化成单字，避免长按没反应。
-      // 若偏移已经贴到元素末尾，start 就等于 item.endPosition，直接 +1 会被 min 夹回去，
-      // 得到 start === end 的零长选区：drawSelection 拿不到任何矩形，两个把手也就无处可放
+      // 若偏移已经贴到元素末尾，锚点就等于 item.endPosition，焦点再取同一点会得到零长选区：
+      // drawSelection 拿不到任何矩形，两个把手也就无处可放
       // （表现为「长按有菜单但看不见选区、也抓不到把手」）。这种情况向前退一格。
-      start = Math.max(item.startPosition, start - 1);
-      end = Math.min(item.endPosition, start + 1);
+      const hitOffset = Math.max(0, Math.min(Math.max(0, item.value.length - 1), offset - 1));
+      selection = selectionStartAt(chapterIndex, item, hitOffset);
     }
-    this.canvasSelectionStart = start;
-    this.canvasSelectionEnd = end;
+    this.canvasSelection = selection;
+    this.canvasSelectionStart = selectionStart(selection);
+    this.canvasSelectionEnd = selectionEndExclusive(selection);
     this.canvasSelectionDragging = 0;
-    this.canvasSelectionMenuVisible = true;
+    this.setCanvasSelectionMenuVisible(true);
     this.selectionMenuMoreVisible = false;
     this.animateCanvasSelectionMenu(true);
     ReaderHaptics.selectionStart(this.selectVibrator);
@@ -8203,20 +11049,60 @@ export struct ReaderPage {
     // .selectionPages()，last = 2）：窗口四页按 extent 堆叠，手指传进来的 ypx 已经是
     // canvasContentY() 换算的内容坐标，交给窗口命中按「落在哪一页内容区间」选 geometry。
     // 翻页模式仍走单页 positionAt（上游 extend 翻页 last = 0，只选当前页）。
-    const position = this.usesCanvasScroll()
-      ? this.readerCanvasRenderer.positionAtScrollWindow(xpx, ypx, style)
-      : this.readerCanvasRenderer.positionAt(xpx, ypx, style);
-    if (position < 0) {
+    const scroll = this.usesCanvasScroll();
+    const hit = scroll
+      ? this.readerCanvasRenderer.positionHitAtScrollWindow(xpx, ypx, style)
+      : this.readerCanvasRenderer.positionHitAt(xpx, ypx, style);
+    if (hit.position < 0) {
       return;
     }
-    if (this.canvasSelectionDragging === 1) {
-      this.canvasSelectionStart = Math.min(position, this.canvasSelectionEnd - 1);
-    } else {
-      this.canvasSelectionEnd = Math.max(position, this.canvasSelectionStart + 1);
+    const current = this.canvasSelection;
+    if (current === undefined) {
+      return;
     }
+    // 被抓的把手决定移动哪个端点：1 = 视觉起点，2 = 视觉终点。
+    // 上游 moveEndpoint 按端点身份改，不受正反向影响——反向拖过起点后两个把手会换位置，
+    // 但继续拖的仍是同一个端点，否则手指一动端点就跳回另一头。
+    const endpoint = this.canvasSelectionDragging === 1
+      ? selectionVisualStartEndpoint(current) : selectionVisualEndEndpoint(current);
+    // 滚动模式允许 focus 落到邻章页（上游 extend 的 allowChapterCrossing = isScroll）。
+    const page = this.localReaderPages[hit.pageIndex];
+    const hitChapter = page !== undefined && page.chapterIndex !== undefined
+      ? page.chapterIndex : this.getChapterIndex();
+    let next: ReaderSelectionState;
+    if (endpoint === ReaderSelectionEndpoint.ANCHOR) {
+      next = selectionMoveEndpoint(current, endpoint, hit.position, hit.isTitle, hitChapter);
+    } else if (scroll && hitChapter !== current.chapterIndex) {
+      // 终点跨到邻章：等价上游 extend 的 copy(focus, focusIsTitle, focusChapterIndex)。
+      next = selectionExtend(current, this.selectionItemForHit(hit), hitChapter, true);
+    } else {
+      next = selectionMoveEndpoint(current, endpoint, hit.position, hit.isTitle, hitChapter);
+    }
+    next = selectionEnsureOrder(next);
+    this.canvasSelection = next;
+    this.canvasSelectionStart = selectionStart(next);
+    this.canvasSelectionEnd = selectionEndExclusive(next);
     ReaderHaptics.selectionMove(this.selectVibrator);
     this.syncCanvasSelectionToPending();
     this.paintReaderCanvas();
+  }
+
+  /**
+   * 跨章拖动时给 `selectionExtend` 造一个「只带位置」的元素。
+   *
+   * 上游 `extend` 取的是 `page.elementAt(x, y)` 命中的真实元素；本地命中结果已经把
+   * 位置与标题性算出来了，这里只补 `selectionExtend` 需要的两个字段，
+   * 不去反查 box（拖把手是手势热路径，反查要走一遍几何扫描）。
+   */
+  private selectionItemForHit(hit: ReaderCanvasPositionHit): LocalReaderLineItem {
+    const item: LocalReaderLineItem = {
+      kind: 'text', value: '', width: 0, height: 0,
+      startPosition: hit.position, endPosition: hit.position, leadingIndent: false
+    };
+    if (hit.isTitle) {
+      item.titleFontScale = 1;
+    }
+    return item;
   }
 
   /** 把画布选区写进 pendingMarking*，菜单动作（复制/书签/笔记）照旧可用。 */
@@ -8244,6 +11130,16 @@ export struct ReaderPage {
       }
       const range: ReaderMarkingRange = { start: lineStart, end: lineEnd };
       this.pendingMarkingRanges.set(index, range);
+    }
+    // 取词走选区模型（上游 selectedText(pages)）：滚动模式跨到邻章页时，
+    // 扁平区间拼不出邻章文字，模型能按文档顺序把多页命中元素拼起来。
+    const selected = this.canvasSelection !== undefined
+      ? selectionSelectedText(this.canvasSelection, this.localReaderPages) : '';
+    if (selected.length > 0) {
+      this.pendingMarkingStart = start;
+      this.pendingMarkingEnd = end;
+      this.pendingMarkingText = selected;
+      return;
     }
     this.rebuildCanvasPendingMarkingRange(start, end);
   }
@@ -8792,16 +11688,7 @@ export struct ReaderPage {
               // （`ReaderCanvasSurface.kt:922-980`），这里同样把描述、状态与两个自定义动作挂在画布上。
               .accessibilityText(this.getCanvasAccessibilityDescription())
               .accessibilityStateDescription(this.getCanvasAccessibilityStateDescription())
-              .accessibilityCustomActions([
-                {
-                  name: '上一页',
-                  onAction: () => { this.accessibilityTurnPage(false); }
-                },
-                {
-                  name: '下一页',
-                  onAction: () => { this.accessibilityTurnPage(true); }
-                }
-              ])
+              .accessibilityCustomActions(this.canvasAccessibilityActions())
               .onReady(() => {
                 this.readerCanvasReady = true;
                 this.paintReaderCanvas();
@@ -8855,11 +11742,21 @@ export struct ReaderPage {
               this.readerMarkingSelectionMenu()
             }
             .position({ x: this.canvasSelectionMenuX, y: this.canvasSelectionMenuY })
-            // 进出场：透明度线性走，缩放从 0.94 长到 1（退场收到 0.96）
-            .opacity(this.canvasSelectionMenuProgress)
+            // 进出场逐档对齐上游 SelectionMenuMotion.kt：入场 fadeIn 360 / scaleIn 400、
+            // 退场 fadeOut 320 / scaleOut 280；缩放值入场 0.94→1、退场 1→0.96。
+            // 本地只有一条 progress 在跑（整段时长取入场 400、退场 320），所以：
+            //   透明度入场乘 400/360 先到 1（等价 360ms 走完），退场不缩放时长（320ms 走完）；
+            //   缩放入场 0.94 + 0.06p、退场 0.96 + 0.04p。
+            .opacity(this.canvasSelectionMenuClosing
+              ? this.canvasSelectionMenuProgress
+              : Math.min(1, this.canvasSelectionMenuProgress * 400 / 360))
             .scale({
-              x: 0.94 + 0.06 * this.canvasSelectionMenuProgress,
-              y: 0.94 + 0.06 * this.canvasSelectionMenuProgress
+              x: this.canvasSelectionMenuClosing
+                ? 0.96 + 0.04 * this.canvasSelectionMenuProgress
+                : 0.94 + 0.06 * this.canvasSelectionMenuProgress,
+              y: this.canvasSelectionMenuClosing
+                ? 0.96 + 0.04 * this.canvasSelectionMenuProgress
+                : 0.94 + 0.06 * this.canvasSelectionMenuProgress
             })
             // 卡片是按内容自适应宽高的，锚点需要实测尺寸才能把它夹进屏幕
             .onAreaChange((_oldArea: Area, newArea: Area) => {
@@ -8891,29 +11788,98 @@ export struct ReaderPage {
           // 批5（:127）行内快速标记面板：锚在划词菜单让出来的位置（菜单本来就贴着选区），
           // 七种样式 + 备注 + 应用/删除；落库走 Index 侧标记仓储，不经过标记编辑 Sheet。
           if (this.quickMarkVisible) {
+            // 上游是 Popup(dismissOnClickOutside = true)：这里用透明遮罩承担「点外部关闭」，
+            // 遮罩本身不画任何东西，只截获点击。
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor(Color.Transparent)
+              .onClick(() => this.closeQuickMarkPanel())
             Column() {
               ReaderQuickMarkPanel({
+                panelWidth: this.quickMarkPanelWidth(),
                 quickStyle: this.quickMarkStyle,
+                quickColor: this.quickMarkColor,
                 quickNote: this.quickMarkNote,
                 existingMarking: this.quickMarkExistingId.length > 0,
-                onStyleChange: (style: ReaderMarkingEffect) => {
+                highlightRules: this.readerHighlightRules,
+                // 点样式/颜色/规则都立即落库（上游 MarkingSelectionMenu 的 onApply 即点即调）
+                onStyleChange: (style: ReaderMarkingEffect, color: string) => {
                   this.quickMarkStyle = style;
+                  this.quickMarkColor = color;
+                  this.applyQuickMarking();
+                },
+                onColorChange: (color: string) => {
+                  this.quickMarkColor = color;
+                  this.applyQuickMarking();
+                },
+                onRulePick: (rule: ReaderHighlightRule) => {
+                  this.quickMarkStyle = this.quickMarkRuleEffect(rule);
+                  const ruleColor = this.quickMarkRuleColor(rule);
+                  if (ruleColor.length > 0) {
+                    this.quickMarkColor = ruleColor;
+                  }
+                  this.applyQuickMarking();
+                },
+                onCustomColor: () => {
+                  this.openQuickMarkColorPicker();
                 },
                 onNoteChange: (note: string) => {
                   this.quickMarkNote = note;
+                  // 预览跟着备注走（上游 previewStyle 变化触发重组 → 画布重绘）
+                  this.paintReaderCanvas();
                 },
-                onApply: () => {
-                  this.applyQuickMarking();
+                // 备注 450ms 防抖到期后自动落库（上游 LaunchedEffect(note) { delay(450); onApply })
+                onAutoApply: () => {
+                  this.applyQuickMarkingKeepingPanel();
                 },
                 onDelete: () => {
                   this.deleteQuickMarking();
-                },
-                onClose: () => {
-                  this.closeQuickMarkPanel();
                 }
               })
             }
             .position({ x: this.quickMarkAnchorX, y: this.quickMarkAnchorY })
+            .onAreaChange((_old: Area, now: Area) => {
+              this.onQuickMarkPanelSizeChanged(Number(now.height));
+            })
+            // 进出场对齐上游 `SelectionMenuMotion`：入场 fadeIn 360 + scaleIn 400（0.94 → 1），
+            // 退场 fadeOut 320 + scaleOut 280（1 → 0.96），上游用 AnimatedVisibility 承载同一套规格。
+            .transition(TransitionEffect.asymmetric(
+              TransitionEffect.OPACITY.animation({ duration: 360, curve: Curve.FastOutSlowIn })
+                .combine(TransitionEffect.scale({ x: 0.94, y: 0.94 })
+                  .animation({ duration: 400, curve: Curve.FastOutSlowIn })),
+              TransitionEffect.OPACITY.animation({ duration: 320, curve: Curve.FastOutSlowIn })
+                .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 })
+                  .animation({ duration: 280, curve: Curve.FastOutSlowIn }))))
+          }
+          // 上游 MarkingSelectionMenu.kt:369-380：自定义颜色弹 ColorPickerSheet，
+          // 选完把颜色写回并立即落库（useRules = false; selectedRuleId = null）。
+          if (this.quickMarkColorPickerVisible) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#52000000')
+              .onClick(() => { this.quickMarkColorPickerVisible = false; })
+            Column() {
+              UiColorSheet({
+                title: '选择颜色',
+                initialColor: this.quickMarkColorSeed,
+                resetColor: '#63C37D',
+                onCancel: () => { this.quickMarkColorPickerVisible = false; },
+                onConfirm: (color: string) => {
+                  this.quickMarkColorPickerVisible = false;
+                  this.quickMarkColor = color;
+                  this.applyQuickMarking();
+                }
+              })
+            }
+            .width(this.quickMarkPanelWidth())
+            .constraintSize({ maxHeight: '70%' })
+            .alignSelf(ItemAlign.Center)
+            .margin({ bottom: 24 })
+            .backgroundColor(this.themeColorSurfaceTertiary)
+            .borderRadius(28)
+            .clip(true)
           }
         }
         .id(ReaderPage.STACK_ID)
@@ -9089,6 +12055,14 @@ export struct ReaderPage {
             .height('100%')
             .backgroundColor('#01000000')
             .onClick(() => {
+              // 点底栏外 = 上游 ReadBookMenuBar.kt:148-156 的 onDismiss → ReadBookIntent.HideMenu，
+              // 而 HideMenu（ReadBookViewModel.kt:799-802）是 `menuState = ReadBookMenuState()`：
+              // 菜单收起（visible = false）且 routeStack 重置为 [Main]。
+              // 注意这与 ReadMenuBack 不同 —— 后者（withMenuBack）只弹一层路由、菜单仍可见。
+              // 所以展开态点遮罩要「收起展开态 + 收起菜单」，不是只退回 Main。
+              if (this.readerMenuRouteExpanded()) {
+                this.onCloseMenuRoute();
+              }
               this.controlsVisible = false;
               this.overflowVisible = false;
               this.imageStyleMenuVisible = false;
@@ -9142,12 +12116,12 @@ export struct ReaderPage {
                 // .only(Top + Horizontal))`（:167-171）。本地面板只有这一行，把两者叠在一起：
                 // 左右 16 取上游值，top 取上游的 4 再叠 appTopInset（等价 safeDrawing top），
                 // bottom 取上游的 4。
-                }.width('100%').padding({ left: 16, right: 16, top: 4 + this.appTopInset, bottom: 4 })
+                }.width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4 + this.appTopInset, bottom: 4 })
                 // 模式 "1"：书名单独占一行（上游 :239）。
                 if (this.readerTitleOwnLineVisible()) {
                   // 上游 `ReadBookMenuBarTitle.kt:241`：独占一行的书名 `maxLines = 2`，同样可点进详情。
                   Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(2)
-                    .width('100%').padding({ left: 16, right: 16, top: 4, bottom: 4 })
+                    .width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4, bottom: 4 })
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .textShadow(this.readerMenuTextShadow())
                     .onClick(() => this.onOpenBookInfo())
@@ -9162,6 +12136,18 @@ export struct ReaderPage {
                       .textShadow(this.readerMenuTextShadow())
                       .layoutWeight(1).padding({ left: 16, top: 4, bottom: 8 })
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      // 上游 `ReadBookMenuBarTitle.kt:270-288`：非胶囊顶栏章名
+                      // combinedClickable（单击开章网页、长按切浏览器），仅非本地书。
+                      .onClick(() => {
+                        if (!this.book.isLocal) {
+                          this.openChapterUrl();
+                        }
+                      })
+                      .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
+                        if (!this.book.isLocal) {
+                          this.toggleReadUrlInBrowser();
+                        }
+                      }))
                     // 上游 `ReadBookMenuBarTitle.kt:288-311`：章名行右侧还有一个书源名，点开书源下拉。
                     // 批10（:569）之前这里留空（注释写「书源引擎未接入」已过时，批8 起在线书能进阅读页）。
                     // 有书源时显示源名文本 + 书源下拉入口；没有源（本地书 / 源已删）整段不画。
@@ -9219,6 +12205,12 @@ export struct ReaderPage {
                 .height(this.readerBottomBarHeightVp)
             }
             Column() {
+              // 上游 `ReadBookMenuBar.kt:634-740`：`AnimatedContent(targetState = contentTarget)`
+              // 按 route 切内容 —— Main 走 `MenuBottomBar`，其余走 `ReadBookMenuRoutePage`。
+              // 本地展开态只承载阅读设置，内容由 `settingsSlot` 传入（第 3 步接线）。
+              if (this.readerMenuRouteExpanded()) {
+                this.readerMenuRoutePage()
+              } else {
               // 横排亮度条贴在底栏里（上游 `ReadBookMenuBarBottom.kt:139`）；
               // 竖排的是独立浮层，不跟底栏一起排版，见下面 `showBrightnessView === '2'` 的分支。
               if (this.showBrightnessView === '1') {
@@ -9371,6 +12363,7 @@ export struct ReaderPage {
                   bottom: this.readerBottomBarButtonGlassEnabled() ? 6 : 0
                 })
               }
+              }
             }.width('100%').padding({
               left: 8,
               right: 8,
@@ -9407,8 +12400,12 @@ export struct ReaderPage {
             .border(this.readerMenuBorderSettings())
             .backdropBlur(this.readerBottomBarProgressive() ? 0 : this.readerBottomBarBlurRadiusVp())
             .borderRadius({
-              topLeft: this.readMenuBottomCornerRadius,
-              topRight: this.readMenuBottomCornerRadius,
+              // 上游 `ReadBookMenuBar.kt:427-433`：`bottomTopCorner = if (expanded && !isFloating) 24.dp else 0.dp`，
+              // 本地 Main 态的上圆角取 readMenuBottomCornerRadius，展开态按上游改成 24。
+              topLeft: this.readerMenuRouteExpanded() && !this.readMenuFloatingBottomBar
+                ? this.readerMenuRouteTopCornerVp() : this.readMenuBottomCornerRadius,
+              topRight: this.readerMenuRouteExpanded() && !this.readMenuFloatingBottomBar
+                ? this.readerMenuRouteTopCornerVp() : this.readMenuBottomCornerRadius,
               bottomLeft: this.readMenuFloatingBottomBar ? this.readMenuBottomCornerRadius : 0,
               bottomRight: this.readMenuFloatingBottomBar ? this.readMenuBottomCornerRadius : 0
             })
@@ -9581,6 +12578,11 @@ export struct ReaderPage {
         .height('100%')
         .hitTestBehavior(HitTestMode.Transparent)
       }
+      // 朗读脱离提示悬浮条（上游 ReadBookFloatingActionBar.kt:50-53 readAloudDetached）。
+      if (this.readAloudActive && !this.readAloudFollow && this.readAloudDetachReminderEnabled &&
+        !this.controlsVisible && !this.imagePreviewVisible && !this.overflowVisible) {
+        this.readAloudDetachedCapsule()
+      }
       if (this.autoPageSettingsVisible) {
         Column() {
           Blank().layoutWeight(1)
@@ -9618,7 +12620,7 @@ export struct ReaderPage {
 
       if (this.controlsVisible && this.overflowVisible) {
         ReaderSheetShell({
-          scrimColor: '#66000000',
+          scrimColor: '#52000000',
           panelColor: this.themeColorSurfaceSecondary,
           panelHeight: '52%',
           onDismiss: () => {
@@ -9926,6 +12928,128 @@ export struct ReaderPage {
         })
       }
 
+      // F-57：划词净化面板（上游 `AiTextCleanSheet`）。
+      if (this.aiTextCleanVisible) {
+        AiTextCleanSheet({
+          state: this.aiTextCleanState,
+          onDismiss: () => this.closeAiTextClean(),
+          onRetry: () => this.runAiTextClean(),
+          onConfirm: () => this.confirmAiTextClean(),
+          onReasoningLevelChange: (level: string) => this.setAiTextCleanReasoningLevel(level)
+        })
+      }
+
+      // F-57：划词改写面板（上游 `AiTextRewriteSheet`）。
+      if (this.aiTextRewriteVisible) {
+        AiTextRewriteSheet({
+          state: this.aiTextRewriteState,
+          onDismiss: () => this.closeAiTextRewrite(),
+          onGenerate: () => this.generateSelectedAiTextRewrite(),
+          onConfirm: () => this.confirmAiTextRewrite(),
+          onRetry: () => this.retryAiTextRewrite(),
+          onReasoningLevelChange: (level: string) => this.setAiTextRewriteReasoningLevel(level),
+          onSelectPreset: (presetId: string) => {
+            const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+            next.selectedPresetId = presetId;
+            this.aiTextRewriteState = next;
+          },
+          onTemporaryInstructionChange: (instruction: string) => {
+            const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+            next.temporaryInstruction = instruction;
+            this.aiTextRewriteState = next;
+          },
+          onSelectHistory: (artifactId: string) => {
+            const history = this.aiTextRewriteState.history;
+            for (let index = 0; index < history.length; index++) {
+              if (history[index].artifactId === artifactId) {
+                const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+                next.rewrittenText = history[index].text;
+                this.aiTextRewriteState = next;
+                break;
+              }
+            }
+          },
+          onOpenPresetConfig: () => this.openAiRewritePresetConfig()
+        })
+      }
+
+      // F-57：改写要求配置面板（上游 `AiRewritePresetConfigSheet`）。
+      if (this.aiRewritePresetConfigVisible) {
+        AiRewritePresetConfigSheet({
+          state: this.aiRewritePresetConfigState,
+          onDismiss: () => this.closeAiRewritePresetConfig(),
+          onStartAdd: () => this.startAddAiRewritePreset(),
+          onStartEdit: (preset: AiRewritePresetUi) => this.startEditAiRewritePreset(preset),
+          onNameChange: (name: string) => this.setAiRewritePresetName(name),
+          onInstructionChange: (instruction: string) => this.setAiRewritePresetInstruction(instruction),
+          onSavePreset: () => this.saveAiRewritePreset(),
+          onCancelEdit: () => this.cancelAiRewritePresetEdit(),
+          onRequestDelete: (preset: AiRewritePresetUi) => this.requestDeleteAiRewritePreset(preset),
+          onConfirmDelete: () => this.deleteAiRewritePreset(),
+          onDismissDelete: () => this.dismissDeleteAiRewritePreset()
+        })
+      }
+
+      // F-57：场景配乐（上游 `BgmSceneSheet`，主窗口内居中卡片）。
+      if (this.bgmSceneVisible) {
+        BgmSceneSheet({
+          show: this.bgmSceneVisible,
+          bookUrl: this.book.id,
+          chapterIndex: this.getChapterIndex(),
+          paragraphIndex: this.bgmSceneOrdinal,
+          onDismiss: () => { this.bgmSceneVisible = false; },
+          onOpenTable: () => { this.bgmSceneVisible = false; this.bgmSceneTableVisible = true; },
+          onClear: (ordinal: number) => { this.deleteBgmScene(ordinal); },
+          onSave: (ordinal: number, poolName: string, trackName: string, volume: number) => {
+            this.saveBgmScene(ordinal, poolName, trackName, volume);
+          },
+          onPlayFailedNotice: () => { this.aiToast('播放失败'); }
+        })
+      }
+
+      // F-57：本章背景音乐总览（上游 `BgmSceneTableSheet`）。
+      if (this.bgmSceneTableVisible) {
+        BgmSceneTableSheet({
+          show: this.bgmSceneTableVisible,
+          book: this.book,
+          chapterIndex: this.getChapterIndex(),
+          chapterTitle: this.chapterTitle,
+          onDismiss: () => { this.bgmSceneTableVisible = false; },
+          onUpdate: (ordinal: number, poolName: string, trackName: string, volume: number) => {
+            this.saveBgmScene(ordinal, poolName, trackName, volume);
+          },
+          onDelete: (ordinal: number) => { this.deleteBgmScene(ordinal); }
+        })
+      }
+
+      // F-57：字典查词（上游 `DictSheet`）。
+      if (this.dictVisible) {
+        DictSheet({
+          show: this.dictVisible,
+          word: this.dictWord,
+          onDismiss: () => { this.dictVisible = false; },
+          onOpenWebPage: (title: string, url: string) => { this.onOpenWebPage(url); },
+          onNotice: (message: string) => { this.aiToast(message); }
+        })
+      }
+
+      // D-27：听书音频下载（上游 `ReadBookSheet.AudioDownload`）。
+      if (this.audioDownloadVisible) {
+        ReaderAudioDownloadSheet({
+          show: this.audioDownloadVisible,
+          bookUrl: this.audioDownloadBookUrl(),
+          chapterCount: this.getChapterCount(),
+          currentChapterIndex: this.getChapterIndex(),
+          currentChapterTitle: this.chapterTitle,
+          rows: this.audioDownloadRows,
+          progress: this.audioDownloadProgress,
+          onDismiss: () => { this.closeAudioDownload(); },
+          onStart: (start: number, end: number) => { this.startAudioDownload(start, end); },
+          onCancel: () => { this.cancelAudioDownload(); },
+          onDelete: (chapterIndex: number) => { this.deleteAudioDownloadChapter(chapterIndex); }
+        })
+      }
+
       if (this.charsetDialogVisible) {
         Stack({ alignContent: Alignment.Center }) {
           // 遮罩同「编辑内容」浮层：M3 scrim = Black α0.32（0x52）。
@@ -10211,7 +13335,20 @@ export struct ReaderPage {
     // 空串按 `common.d.ts:21406` 的文档语义解除绑定，所以不需要 if 包裹。
     .geometryTransition(this.sharedCoverKey)
     .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) { this.renewKeepLightTimeout(); }
+      if (event.type === TouchType.Down) {
+        this.renewKeepLightTimeout();
+        // 上游 `ReaderCanvasSurface.kt:983` 在 `awaitFirstDown()` 之后立刻
+        // `pageMotionJob?.cancel()`：手指一落下就接管页运动，不等手势被识别。
+        // 本地原来只在 PanGesture 的 onActionStart 里取消，轻点（不过 slop）时
+        // 惯性还在跑、画面跟着动，与上游「按下即停」不一致。
+        if (this.turnAnimator !== undefined) {
+          const wasScrollMotion = this.scrollMotionActive;
+          this.cancelTurnAnimator();
+          this.pageTurnAnimating = false;
+          // 上游 `finally { scrollMotionActive = false }`：取消后自动阅读效应重启
+          if (wasScrollMotion) { this.leaveScrollMotion(); }
+        }
+      }
     })
     .focusable(true)
     // 鼠标滚轮翻页：仅分页模式接管，滚动模式本来就靠滚轮滚动（对齐上游

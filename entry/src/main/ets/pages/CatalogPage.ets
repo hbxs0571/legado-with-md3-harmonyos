@@ -1,4 +1,6 @@
+import curves from '@ohos.curves';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
+import { AppTopBar, TopBarBackButton, TopBarButton } from '../components/TopBar';
 import { Book, BookChapter, displayIntroOf } from '../model/Book';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking } from '../model/ReaderMarking';
@@ -7,6 +9,7 @@ import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { BookRepository } from '../data/BookRepository';
 import { ChapterDownloadQueue, DownloadState } from '../bookSource/ChapterDownloadQueue';
 import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
+import { formatReadableText } from '../lib/HtmlFormatter';
 import { BODY_SMALL, BODY_SMALL_LINE_HEIGHT, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
@@ -74,6 +77,18 @@ export struct CatalogPage {
   @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
+  /** 全屏形态的页面底色，对齐上游 `AppScaffold` 的 `background`。 */
+  @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
+  /** FAB 底色，对齐上游 `AppFloatingActionButton.kt:65` 的 `primaryContainer`。 */
+  @StorageProp('themeColorPrimaryContainer') themeColorPrimaryContainer: string = '#354E16';
+  /** FAB 图标色，对齐上游 `AppFloatingActionButton.kt:66` 的 `primary`。 */
+  @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
+  /** 当前章底色基色，对齐上游 `TocScreen.kt:839` 的 `secondaryContainer`。 */
+  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#DCE7C8';
+  // 上游 CompactToolIconBox 选中态内容色取 onSecondaryContainer（ReaderBookSheet.kt:620-651）。
+  @StorageProp('themeColorOnSecondaryContainer') themeColorOnSecondaryContainer: string = '#1B1B21';
+  /** 正文色，对齐上游 `TocScreen.kt:846` 的 `onSurface`。 */
+  @StorageProp('themeColorOnSurface') themeColorOnSurface: string = '#1A1C20';
   @Prop book: Book = {
     id: '', title: '', author: '', category: '', lastChapter: '', progress: 0, isLocal: true
   };
@@ -82,6 +97,34 @@ export struct CatalogPage {
   @Prop markings: ReaderMarking[] = [];
   @Prop @Watch('onChapterViewInputChanged') useTitleReplacement: boolean = false;
   @Prop showWordCount: boolean = true;
+  /**
+   * 全屏形态，对齐上游 `useNewTocSheet` 关闭时走的 `TocScreen`
+   * （ReadBookViewModel.kt:190-207 的 openBookNavigation 二分支）：
+   * 顶栏 + 三页签（目录/书签/笔记，没有「信息」页），不再是压在纸面上的底部弹层。
+   * 关闭时是阅读页内弹层，对应 `ReaderBookSheet`（四页签含「信息」）。
+   */
+  @Prop fullscreen: boolean = false;
+  /** 全屏形态顶栏搜索模式，对齐上游 `DynamicTopAppBar` 的 `state.isSearch`。 */
+  @State fullscreenSearchMode: boolean = false;
+  /** 全屏形态顶栏「更多」下拉，对齐上游 `DynamicTopAppBar` 的 `showMenu`。 */
+  @State fullscreenMoreVisible: boolean = false;
+  /** 全屏形态卷管理下拉，对齐上游 `TocScreen.kt:530-628` 的 `showVolumeMenu`。 */
+  @State volumeMenuVisible: boolean = false;
+  /** 全屏形态 FAB 菜单展开态，对齐上游 `fabMenuExpanded`。 */
+  @State fabMenuExpanded: boolean = false;
+  /**
+   * 全屏形态 FAB 可见性：上游按滚动方向驱动（下滑隐藏、上滑显示，
+   * `TocScreen.kt:375-400` 的 `snapshotFlow` + `scrollingUp/scrollingDown`）。
+   */
+  @State fabVisible: boolean = true;
+  /**
+   * 全屏形态的页签下标 0..2，对应上游 `TocScreen.kt:184-195` 的
+   * `rememberPagerState(initialPage = initialPage.coerceIn(0, 2)) { 3 }`：
+   * 0 目录 / 1 书签 / 2 笔记，**没有「信息」页**（信息只在阅读页内弹层里有）。
+   */
+  @State fullscreenTab: number = 0;
+  /** 顶栏折叠态，由列表滚动驱动（对齐 `GlassMediumFlexibleTopAppBar` 的 scrollBehavior）。 */
+  @State fullscreenCollapsed: boolean = false;
   /**
    * 批2（TXT:480）：目录跳转加载态。Index 在 readChapter 期间置真，
    * 否则点章节到正文出现之间的空档看起来像「点了没反应」。
@@ -92,7 +135,12 @@ export struct CatalogPage {
    * 与书架卡、缓存页同源（ChapterDownloadQueue.subscribe），三处一起变才是「同一份状态」。
    */
   @State chapterDownloadStates: Map<number, DownloadState> = new Map<number, DownloadState>();
-  @State @Watch('onChapterViewInputChanged') ascending: boolean = true;
+  /**
+   * 目录是否倒序，对齐上游 `Book.config.reverseToc`（书级持久化，默认正序）。
+   * 由宿主用 `book.reverseToc` 灌入，翻转时回调 `onReverseTocChange` 落库；
+   * 本地不再自持这个值，否则换设备/重进目录页就丢了。
+   */
+  @Prop @Watch('onChapterViewInputChanged') ascending: boolean = true;
   @State selectedTab: number = 1;
   @State @Watch('onChapterViewInputChanged') query: string = '';
   /** 书签/笔记页共用的搜索词，对应上游 `TocActionState.searchKey`。 */
@@ -129,6 +177,11 @@ export struct CatalogPage {
   onExportBookmarks: (isMarkdown: boolean) => void = (_isMarkdown: boolean) => {};
   /** 重新识别当前书的目录，对应上游目录页「更新目录」。 */
   onRefreshToc: () => void = () => {};
+  /**
+   * 翻转目录正/倒序，对应上游 `TocIntent.ReverseToc` → `TocViewModel.reverseToc()`：
+   * 写回 `Book.config.reverseToc` 后由宿主把新的 book 传回来。
+   */
+  onReverseTocChange: (reverse: boolean) => void = (_reverse: boolean) => {};
   /** 打开替换净化规则管理，对应上游目录页「替换规则」。 */
   onOpenReplaceRules: () => void = () => {};
   /** 打开本地 TXT 目录规则，对应上游目录页「本地书籍选项 · 目录规则」。 */
@@ -136,6 +189,29 @@ export struct CatalogPage {
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** 批量为选中的章节各加一条书签，对应上游多选浮层的「加书签」。 */
   onAddBookmarksForChapters: (chapterIndexes: number[]) => void = (_indexes: number[]) => {};
+  /** 下载选中的章节，对应上游 `TocIntent.DownloadSelected`（`TocViewModel.downloadSelected`）。 */
+  onDownloadSelectedChapters: (chapterIndexes: number[]) => void = (_indexes: number[]) => {};
+  /** 删除选中章节的角色分配，对应上游 `TocIntent.DeleteAssignmentsForSelected`。 */
+  onDeleteAssignmentsForChapters: (chapterIndexes: number[]) => void = (_indexes: number[]) => {};
+  /** 删除选中章节的听书音频（上游 `TocIntent.DeleteAudioDownloadsForSelected`）。 */
+  onDeleteAudioDownloadsForChapters: (chapterIndexes: number[]) => void = (_indexes: number[]) => {};
+  /** 打开替换规则管理，对应上游目录页下拉的「替换规则标题」（`onOpenReplaceRule(null)`）。 */
+  onOpenReplaceRuleList: () => void = () => {};
+  /**
+   * 新建一条标题作用域的替换规则，对应上游目录页下拉的「添加替换规则」：
+   * `ReplaceEditRoute(id = -1, pattern = "", scope = 书名;书源, isScopeTitle = true, isScopeContent = false)`
+   * （TocScreen.kt:445-518）。本地编辑器只接 pattern 预填，作用域由 `scopeName` 传书名。
+   */
+  onAddReplaceRule: (scopeName: string) => void = (_scopeName: string) => {};
+  /** 超长章节自动拆分开关，对应上游目录页下拉的「拆分超长章节」（`ToggleSplitLongChapter`）。 */
+  onToggleSplitLongChapter: () => void = () => {};
+  /** 全屏目录页的「全部下载」，对应上游 FAB 的 `TocIntent.DownloadAll`。 */
+  onDownloadAllChapters: () => void = () => {};
+  /**
+   * 当前「拆分超长章节」是否开启，对应上游 `uiState.isSplitLongChapter`
+   * （`Book.config.splitLongChapter`，Book.kt:485 默认 true）。
+   */
+  @Prop isSplitLongChapter: boolean = true;
 
   /** 多选模式：长按章节行进入，选中项显示勾选圈。 */
   @State selectionMode: boolean = false;
@@ -166,6 +242,18 @@ export struct CatalogPage {
       this.downloadUnsubscribe();
       this.downloadUnsubscribe = undefined;
     }
+  }
+
+  /**
+   * 多选态下按返回键先退出多选，不退页。
+   * 上游 `TocScreen.kt:410` 的 `BackHandler(enabled = isSelectionMode) { onIntent(TocIntent.ClearSelection) }`。
+   */
+  onBackPress(): boolean {
+    if (this.selectionMode) {
+      this.clearChapterSelection();
+      return true;
+    }
+    return false;
   }
 
   /** 批2（TXT:343）：把队列里每章的档位摊成 Map，整表换新才触发列表刷新。 */
@@ -210,6 +298,24 @@ export struct CatalogPage {
       return '下载失败';
     }
     return '未下载';
+  }
+
+  /**
+   * 状态图标可点判定，对齐上游 `TocScreen.kt:890-891`：
+   * `canDownload = downloadState == DownloadState.NONE || downloadState == DownloadState.ERROR`。
+   * 本地对应 'idle'（NONE）与 'failed'（ERROR）两态。
+   */
+  private chapterCanDownload(chapterIndex: number): boolean {
+    const state = this.chapterDownloadStateOf(chapterIndex);
+    return state === 'idle' || state === 'failed';
+  }
+
+  /**
+   * 图标点击动作的读屏文案，对齐上游 `TocScreen.kt:887-890`：
+   * ERROR 用 `a11y_retry_chapter`（重试下载章节：%1$s），其余用 `download_chapter`（下载章节：%1$s）。
+   */
+  private chapterDownloadActionLabel(chapterIndex: number, title: string): string {
+    return (this.chapterDownloadStateOf(chapterIndex) === 'failed' ? '重试下载章节：' : '下载章节：') + title;
   }
 
   /** 点图标：空闲/失败/完成 → 只把这章入队；排队中/下载中 → 停整本（队列按书停，没有单章取消）。 */
@@ -382,13 +488,33 @@ export struct CatalogPage {
 
   /** 章节行三档背景色。 */
   private chapterRowBackground(chapterIndex: number): string {
+    if (this.fullscreen) {
+      // 上游 `TocScreen.kt:838-843`：选中 primaryContainer α0.5、当前章 secondaryContainer α0.3、
+      // 其余透明。半透明用 8 位 ARGB 前缀表达（0x80 = 128/255、0x4D = 77/255）。
+      if (this.isMarked(chapterIndex)) { return '#80' + this.rgbSuffix(this.themeColorPrimaryContainer); }
+      if (this.isCurrentChapter(chapterIndex)) { return '#4D' + this.rgbSuffix(this.themeColorSecondaryContainer); }
+      return '#00000000';
+    }
     if (this.isMarked(chapterIndex)) { return this.themeColorSurfaceElevated; }
     if (this.isCurrentChapter(chapterIndex)) { return this.themeColorSurfaceTertiary; }
     return this.themeColorSurfaceSecondary;
   }
 
+  /** 把 `#RRGGBB` 或 `#AARRGGBB` 取成 `RRGGBB`，供拼半透明前缀。 */
+  private rgbSuffix(color: string): string {
+    const hex = color.startsWith('#') ? color.substring(1) : color;
+    return hex.length === 8 ? hex.substring(2) : hex;
+  }
+
   /** 章节行三档文字色。 */
   private chapterRowForeground(chapterIndex: number): string {
+    if (this.fullscreen) {
+      // 上游 `TocScreen.kt:845-852`：选中 onSurface、当前章 primary、其余 onSurface。
+      if (this.isCurrentChapter(chapterIndex) && !this.isMarked(chapterIndex)) {
+        return this.themeColorPrimary;
+      }
+      return this.themeColorOnSurface;
+    }
     if (this.isMarked(chapterIndex) || this.isCurrentChapter(chapterIndex)) {
       return this.themeColorTextPrimary;
     }
@@ -502,34 +628,32 @@ export struct CatalogPage {
     return marking.bookUrl.length > 0 && currentSourceUrl.length > 0 && marking.bookUrl !== currentSourceUrl;
   }
 
+  /**
+   * 信息页「书源」行的取值，逐字对齐上游 `ReaderBookSheet.kt:526-529`：
+   * `book?.originName?.ifBlank { book.origin }.orEmpty()` —— 先取书源名称，
+   * 名称为空才回退书源地址；两者都空时显示空串（上游 `.orEmpty()`）。
+   *
+   * 本地原来对非本地书固定返回「--」、对本地书返回「本地 EPUB」这类格式标签，
+   * 都不是上游口径。
+   */
   private getSourceLabel(): string {
-    if (!this.book.isLocal) { return '--'; }
-    if (this.book.format === 'epub') { return '本地 EPUB'; }
-    if (this.book.format === 'pdf') { return '本地 PDF'; }
-    if (this.book.format === 'mobi') { return '本地 MOBI'; }
-    if (this.book.format === 'umd') { return '本地 UMD'; }
-    if (this.book.format === 'txt') { return '本地 TXT'; }
-    return '本地';
+    const name: string = (this.book.originName ?? '').trim();
+    if (name.length > 0) { return name; }
+    return (this.book.origin ?? '').trim();
   }
 
   /**
-   * 信息页展示用的简介。上游 `ReaderBookSheet.kt:517-521` 先过 `HtmlFormatter.formatReadableText`：
-   * 去 `<useweb>`/`<usehtml>`/`<md>` 前缀、丢掉 `@onclick:JS` 片段、剥 HTML 标签。
-   * 本地没有 HtmlFormatter，这里做一个最小实现（剥标签 + 解常见实体 + 去三个前缀），
-   * 与上游不等价，但比直接渲染带标签的原文好。
+   * 信息页展示用的简介，对齐上游 `ReaderBookSheet.kt:515-521`：
+   * `HtmlFormatter.formatReadableText(book?.getDisplayIntro().orEmpty())`。
+   *
+   * 本地 `lib/HtmlFormatter.ets:199 formatReadableText` 是同一函数的逐行实现
+   * （剥 `<usehtml>/<useweb>/<md>` 前缀 → 删 `@onclick:` 片段 → DOM 清洗剥标签 →
+   * 解实体，且不补段首缩进），所以这里直接调它，不再自己写一套不等价的剥标签。
+   *
+   * 取值仍是「显示简介」（自定义简介优先），对齐上游 `getDisplayIntro()`。
    */
   private displayIntro(): string {
-    // 第九表 I-5：上游 `ReaderBookSheet.kt:515 val rawIntro = book?.getDisplayIntro()`，
-    // 取的是「显示简介」（自定义简介优先）。本地原读 `description`（书源原值），
-    // 用户在编辑页改写的简介在这里看不到。
-    let text = displayIntroOf(this.book).trim();
-    if (text.length === 0) { return ''; }
-    text = text.replace(/^<(useweb|usehtml|md)>/i, '');
-    text = text.replace(/@onclick:[^\s<>]*/gi, '');
-    text = text.replace(/<[^>]*>/g, '');
-    text = text.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&').replace(/&quot;/g, '"');
-    return text.trim();
+    return formatReadableText(displayIntroOf(this.book));
   }
 
   private getCurrentChapterNumber(): number {
@@ -611,6 +735,247 @@ export struct CatalogPage {
       chapter.isVolume);
     if (index >= 0) { this.chapterScroller.scrollToIndex(index, true); }
   }
+
+  // ==== 全屏形态（上游 TocScreen）====
+  // 对齐 `useNewTocSheet` 关闭时的老路子：AppScaffold + DynamicTopAppBar + 三页签 Pager
+  // + FAB 菜单 + 卷管理（ReadBookViewModel.kt:190-207 的二分支）。
+
+  /** 全屏三页签标题，对齐上游 `AppTabRow(listOf(chapter_list, bookmark, marks))`。 */
+  private fullscreenTabLabel(index: number): string {
+    if (index === 0) { return '目录'; }
+    if (index === 1) { return '书签'; }
+    return '笔记';
+  }
+
+  /**
+   * 全屏顶栏标题，对齐上游 `TocScreen.kt:246-264` 的三分支：
+   * 目录页取当前章名（空则书名）、书签页取「书签管理」、笔记页取书名。
+   */
+  private fullscreenTitle(): string {
+    if (this.fullscreenTab === 0) {
+      const title = (this.book.lastChapter ?? '').trim();
+      return title.length > 0 ? title : this.book.title;
+    }
+    if (this.fullscreenTab === 1) { return '书签管理'; }
+    return this.book.title;
+  }
+
+  /** 全屏顶栏副标题，对齐上游 `TocScreen.kt:266-288`：只在目录页显示「当前章 / 总章数」。 */
+  private fullscreenSubtitle(): string {
+    if (this.fullscreenTab !== 0) { return ''; }
+    const current = this.getCurrentChapterNumber();
+    const total = this.getAllChapters().length;
+    return current > 0 && total > 0 ? `${current} / ${total}` : '';
+  }
+
+  /** 全屏顶栏动作区：搜索 + 更多下拉，对齐上游 `DynamicTopAppBar` 的两个 TopBarActionButton。 */
+  @Builder
+  private fullscreenTopActions() {
+    TopBarButton({
+      icon: 'search',
+      showDivider: false,
+      accessibilityLabel: '搜索',
+      onSelect: () => { this.fullscreenSearchMode = !this.fullscreenSearchMode; }
+    })
+    Stack({ alignContent: Alignment.Center }) {
+      TopBarButton({
+        icon: 'more',
+        accessibilityLabel: '更多菜单',
+        menuMode: true,
+        onSelect: () => {}
+      })
+    }
+    .onClick(() => { this.fullscreenMoreVisible = !this.fullscreenMoreVisible; })
+    .bindPopup(this.fullscreenMoreVisible, {
+      builder: this.FullscreenMoreMenu,
+      placement: Placement.BottomRight,
+      popupColor: '#00000000',
+      enableArrow: false,
+      autoCancel: true,
+      width: CATALOG_MENU_WIDTH,
+      onStateChange: (event: PopupStateChangeParam) => { this.fullscreenMoreVisible = event.isVisible; }
+    })
+  }
+
+  /**
+   * 全屏目录页下拉九项，对齐上游 `TocScreen.kt:445-518`：
+   * 替换规则 / 显示字数 / 反转目录 / 更新目录 / 分隔线 / 替换规则标题 / 添加替换规则，
+   * 本地书再加「本地书籍选项」分隔 + 目录规则 + 拆分超长章节。
+   */
+  /**
+   * 「添加替换规则」预填的作用域，对应上游 `TocScreen.kt:463-470`：
+   * 依次收集书名与书源，用分号连接（本地书 origin 也是 'loc_book'，与上游同值）。
+   */
+  private replaceRuleScope(): string {
+    const scopes: string[] = [];
+    if (this.book.title.length > 0) {
+      scopes.push(this.book.title);
+    }
+    const origin = this.book.origin;
+    if (origin !== undefined && origin.length > 0) {
+      scopes.push(origin);
+    }
+    return scopes.join(';');
+  }
+
+  private fullscreenMoreItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    if (this.fullscreenTab === 0) {
+      items.push({ key: 'use_replace_rule', title: '使用替换规则', selected: this.useTitleReplacement });
+      items.push({ key: 'show_word_count', title: '显示字数', selected: this.showWordCount });
+      items.push({ key: 'reverse_toc', title: '反转目录', selected: !this.ascending });
+      // 上游 TocScreen.kt:452 的「更新目录」对所有书可见，不限本地 TXT。
+      items.push({ key: 'update_toc', title: '更新目录' });
+      items.push({ key: 'divider_1', title: '', divider: true });
+      items.push({ key: 'replace_rule_title', title: '替换规则' });
+      items.push({ key: 'add_replace_rule', title: '添加替换规则' });
+      if (this.book.isLocal) {
+        items.push({ key: 'divider_2', title: '本地书籍选项', divider: true });
+        // 文案对齐上游 `TocScreen.kt:489` 的 `R.string.local_book_toc_rule`（values-zh-rCN:1857）。
+        items.push({ key: 'local_book_toc_rule', title: '本地书籍目录规则' });
+        items.push({ key: 'split_long_chapters', title: '拆分超长章节', selected: this.isSplitLongChapter });
+      }
+    } else {
+      items.push({ key: 'export_bookmarks_json', title: '导出书签为 JSON' });
+      items.push({ key: 'export_bookmarks_markdown', title: '导出书签为 Markdown' });
+    }
+    return items;
+  }
+
+  @Builder
+  private FullscreenMoreMenu() {
+    UiMenuPanel({
+      items: this.fullscreenMoreItems(),
+      panelWidth: CATALOG_MENU_WIDTH,
+      onSelect: (key: string) => {
+        this.fullscreenMoreVisible = false;
+        if (key === 'use_replace_rule') {
+          this.onTitleReplacementChange(!this.useTitleReplacement);
+        } else if (key === 'show_word_count') {
+          this.toggleShowWordCount();
+        } else if (key === 'reverse_toc') {
+          this.onReverseTocChange(!this.ascending);
+        } else if (key === 'update_toc') {
+          this.onRefreshToc();
+        } else if (key === 'replace_rule_title') {
+          this.onOpenReplaceRuleList();
+        } else if (key === 'add_replace_rule') {
+          this.onAddReplaceRule(this.replaceRuleScope());
+        } else if (key === 'local_book_toc_rule') {
+          this.onOpenTxtTocRules();
+        } else if (key === 'split_long_chapters') {
+          this.onToggleSplitLongChapter();
+        } else if (key === 'export_bookmarks_json') {
+          this.onExportBookmarks(false);
+        } else if (key === 'export_bookmarks_markdown') {
+          this.onExportBookmarks(true);
+        }
+      }
+    })
+  }
+
+  /** 卷管理下拉项：展开全部 / 收起全部 / 快捷跳转到各卷（对齐 `TocScreen.kt:530-628`）。 */
+  private volumeMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [
+      { key: 'expand_volume', title: '展开全部卷' },
+      { key: 'coll_volume', title: '收起全部卷' }
+    ];
+    // 上游只列 `tocLevel == 0` 的卷做快捷跳转。
+    this.chapterView.forEach((chapter: CatalogChapter) => {
+      if (chapter.isVolume && chapter.tocLevel === 0) {
+        items.push({ key: `jump_${chapter.index}`, title: chapter.title });
+      }
+    });
+    return items;
+  }
+
+  @Builder
+  private VolumeMenu() {
+    UiMenuPanel({
+      items: this.volumeMenuItems(),
+      panelWidth: CATALOG_MENU_WIDTH,
+      onSelect: (key: string) => {
+        this.volumeMenuVisible = false;
+        if (key === 'expand_volume') {
+          this.collapsedVolumes = new Set<number>();
+          return;
+        }
+        if (key === 'coll_volume') {
+          const next = new Set<number>();
+          this.chapterView.forEach((chapter: CatalogChapter) => {
+            if (chapter.isVolume) { next.add(chapter.index); }
+          });
+          this.collapsedVolumes = next;
+          return;
+        }
+        if (key.startsWith('jump_')) {
+          const target = Number(key.substring(5));
+          const position = this.chapterView.findIndex((chapter: CatalogChapter) => chapter.index === target);
+          if (position >= 0) { this.chapterScroller.scrollToIndex(position, true); }
+        }
+      }
+    })
+  }
+
+  /** 目录视图里是否存在卷，决定全屏底栏是否画卷管理按钮（上游 `hasVolumes`）。 */
+  private hasVolumes(): boolean {
+    return this.chapterView.some((chapter: CatalogChapter) => chapter.isVolume);
+  }
+
+  /** FAB 菜单项，对齐上游 `TocScreen.kt:301-322` 的四项。 */
+  private fabMenuItems(): UiMenuItem[] {
+    return [
+      { key: 'locate_current', title: '定位当前阅读', icon: 'locate' },
+      { key: 'move_to_top', title: '移到顶部', icon: 'verticalAlignTop' },
+      { key: 'move_to_bottom', title: '移到底部', icon: 'verticalAlignBottom' },
+      { key: 'download_all', title: '全部下载', icon: 'download' }
+    ];
+  }
+
+  @Builder
+  private FabMenu() {
+    UiMenuPanel({
+      items: this.fabMenuItems(),
+      panelWidth: CATALOG_MENU_WIDTH,
+      onSelect: (key: string) => {
+        this.fabMenuExpanded = false;
+        if (key === 'locate_current') {
+          this.scrollToCurrentChapterFullscreen();
+        } else if (key === 'move_to_top') {
+          this.chapterScroller.scrollToIndex(0, true);
+        } else if (key === 'move_to_bottom') {
+          this.chapterScroller.scrollToIndex(Math.max(0, this.chapterView.length - 1), true);
+        } else if (key === 'download_all') {
+          this.onDownloadAllChapters();
+        }
+      }
+    })
+  }
+
+  /**
+   * FAB「定位当前阅读」：滚到当前章并让出四分之一视口
+   * （上游 `scrollOffset = -offset`，`offset = viewportEndOffset / 4`）。
+   * 全屏形态不受 `hasAutoScrolledCurrentChapter` 限制，每次点击都要生效。
+   */
+  private scrollToCurrentChapterFullscreen(): void {
+    const currentChapterIndex = this.book.chapterIndex ?? this.getAllChapters().indexOf(this.selectedChapter);
+    const visibleIndex = this.chapterView.findIndex((chapter: CatalogChapter) =>
+      chapter.index === currentChapterIndex);
+    if (visibleIndex < 0) { return; }
+    this.chapterScroller.scrollToIndex(visibleIndex, true);
+  }
+
+  /** 全屏形态页签切换，对齐上游 `pagerState.animateScrollToPage`。 */
+  private switchFullscreenTab(index: number): void {
+    this.fullscreenTab = index;
+    this.fullscreenSearchMode = false;
+    if (index === 0) {
+      this.scrollToCurrentChapterFullscreen();
+    } else if (index === 1) {
+      this.scrollBookmarksToCurrentChapter();
+    }
+  }
+
   /** 书签页「更多」菜单，对应上游 TocScreen 的书签导出两项。 */
   private bookmarkExportItems(): UiMenuItem[] {
     return [
@@ -632,16 +997,26 @@ export struct CatalogPage {
     })
   }
 
-  /** 目录页「更多」菜单，对应上游 TocScreen 信息页那组菜单项。 */
+  /**
+   * 弹层目录页的「更多」菜单，逐项对齐上游 `ReaderBookSheet.kt:1079-1110`：
+   * 全部下载 → （有卷时）展开全部卷 / 收起全部卷 → 更新目录（无条件）→
+   * （本地书）本地目录规则 → 拆分超长章节。
+   */
   private catalogMoreItems(): UiMenuItem[] {
-    // 条件项按原 if 分支顺序拼装，缺数据时不留空位。
+    // 条件项按上游 if 分支顺序拼装，缺数据时不留空位。
     const items: UiMenuItem[] = [];
-    if (this.isLocalTxt()) {
-      items.push({ key: 'refresh_toc', title: '更新目录' });
+    items.push({ key: 'download_all', title: '全部下载' });
+    if (this.hasVolumes()) {
+      items.push({ key: 'expand_volume', title: '展开全部卷' });
+      items.push({ key: 'coll_volume', title: '收起全部卷' });
     }
-    items.push({ key: 'replace_rules', title: '替换规则' });
+    items.push({ key: 'refresh_toc', title: '更新目录' });
     if (this.book.isLocal) {
-      items.push({ key: 'txt_toc_rules', title: '本地 TXT 目录规则' });
+      if (this.isLocalTxt()) {
+        // 文案对齐上游 `ReaderBookSheet.kt:1099` 的 `R.string.txt_toc_rule`（values-zh-rCN:513）。
+        items.push({ key: 'txt_toc_rules', title: 'TXT 目录规则' });
+      }
+      items.push({ key: 'split_long_chapters', title: '拆分超长章节', selected: this.isSplitLongChapter });
     }
     return items;
   }
@@ -653,12 +1028,22 @@ export struct CatalogPage {
       panelWidth: CATALOG_MENU_WIDTH,
       onSelect: (key: string) => {
         this.catalogMoreVisible = false;
-        if (key === 'refresh_toc') {
+        if (key === 'download_all') {
+          this.onDownloadAllChapters();
+        } else if (key === 'expand_volume') {
+          this.collapsedVolumes = new Set<number>();
+        } else if (key === 'coll_volume') {
+          const next = new Set<number>();
+          this.chapterView.forEach((chapter: CatalogChapter) => {
+            if (chapter.isVolume) { next.add(chapter.index); }
+          });
+          this.collapsedVolumes = next;
+        } else if (key === 'refresh_toc') {
           this.onRefreshToc();
-        } else if (key === 'replace_rules') {
-          this.onOpenReplaceRules();
         } else if (key === 'txt_toc_rules') {
           this.onOpenTxtTocRules();
+        } else if (key === 'split_long_chapters') {
+          this.onToggleSplitLongChapter();
         }
       }
     })
@@ -751,12 +1136,51 @@ export struct CatalogPage {
   }
 
   /**
-   * 多选浮层。
+   * 选中的章节列表，已按上游 `deleteSelectedChapters` 的口径去掉分卷行
+   * （`filterNot { it.isVolume }`，`TocViewModel.kt:906-960`）。
+   */
+  private selectedChapterIndexList(): number[] {
+    const indexes: number[] = [];
+    this.selectedChapterIndexes.forEach((index: number) => {
+      const row = this.chapterView.find((chapter: CatalogChapter) => chapter.index === index);
+      if (row === undefined || !row.isVolume) { indexes.push(index); }
+    });
+    indexes.sort((a: number, b: number) => a - b);
+    return indexes;
+  }
+
+  /** 下载选中章节，对齐上游 `TocIntent.DownloadSelected`。 */
+  private downloadSelectedChapters(): void {
+    const indexes = this.selectedChapterIndexList();
+    if (indexes.length === 0) { return; }
+    this.onDownloadSelectedChapters(indexes);
+    this.clearChapterSelection();
+  }
+
+  /** 删除选中章节的角色分配，对齐上游 `TocIntent.DeleteAssignmentsForSelected`。 */
+  private deleteAssignmentsForSelection(): void {
+    const indexes = this.selectedChapterIndexList();
+    if (indexes.length === 0) { return; }
+    this.onDeleteAssignmentsForChapters(indexes);
+    this.clearChapterSelection();
+  }
+
+  /** 删除选中章节的听书音频，对齐上游 `TocIntent.DeleteAudioDownloadsForSelected`。 */
+  private deleteAudioDownloadsForSelection(): void {
+    const indexes = this.selectedChapterIndexList();
+    if (indexes.length === 0) { return; }
+    this.onDeleteAudioDownloadsForChapters(indexes);
+    this.clearChapterSelection();
+  }
+
+  /**
+   * 多选浮层，逐项对齐上游 `ReaderBookSheet.kt:678-718` 的 `fabItems`：
+   * 全选 / 反选 / 加书签 / 下载选中 / 删除角色分配 / 删除听书 / 取消选择。
    *
-   * 上游 `ReaderBookSheet.kt:678-740` 的 `fabItems` 共 7 项：全选 / 反选 / 加书签 /
-   * 下载选中 / 删除角色分配 / 删除朗读音频 / 取消选择。后三项属于下载与朗读链路，
-   * 本地 TXT 离线阅读没有这两个功能，所以只保留其余四项；
-   * 另补上游 TocViewModel.selectFromLast 的「选择后续」一项，共五项。
+   * 「删除听书」走 `ReadAloudAudioStore.delete(bookUrl, index)`，本地对应
+   * `ReadAloudAudioRepository.deleteChapters`（D-27 落码后下载区已存在）。
+   *
+   * 另补上游 `TocViewModel.selectFromLast` 的「选择后续」，本地原有此项，保留。
    */
   private chapterSelectionItems(): UiMenuItem[] {
     return [
@@ -764,6 +1188,9 @@ export struct CatalogPage {
       { key: 'invert', title: '反选' },
       { key: 'select_following', title: '选择后续' },
       { key: 'add_bookmark', title: `加书签（${this.selectedChapterIndexes.size}）` },
+      { key: 'download_selected', title: '下载选中' },
+      { key: 'delete_assignment', title: '删除角色分配' },
+      { key: 'delete_audio', title: '删除听书' },
       { key: 'clear', title: '取消选择' }
     ];
   }
@@ -783,6 +1210,12 @@ export struct CatalogPage {
           this.selectFollowingChapters();
         } else if (key === 'add_bookmark') {
           this.addBookmarksForSelection();
+        } else if (key === 'download_selected') {
+          this.downloadSelectedChapters();
+        } else if (key === 'delete_assignment') {
+          this.deleteAssignmentsForSelection();
+        } else if (key === 'delete_audio') {
+          this.deleteAudioDownloadsForSelection();
         } else if (key === 'clear') {
           this.clearChapterSelection();
         }
@@ -791,18 +1224,18 @@ export struct CatalogPage {
   }
 
   /**
-   * 目录页工具图标盒。上游 `CompactToolIconBox`：32dp 方盒、radius 10、
-   * 选中态底色 `secondaryContainer`（本地降级 `themeColorSurfaceElevated`），
-   * 图标本身 16-18dp 居中。原来本地是五个裸 AppGlyph，没有点击盒也没有选中底色。
+   * 目录页工具图标盒，逐字段对齐上游 `ReaderBookSheet.kt:620-651 CompactToolIconBox`：
+   * 32dp 方盒、radius 10；选中态底色 `secondaryContainer` + 内容色 `onSecondaryContainer`，
+   * 未选中底色 `surfaceContainerLow` + 内容色 `onSurfaceVariant`；图标 16dp 居中。
    */
   @Builder
   private catalogToolBox(icon: AppGlyphName, active: boolean, action: () => void) {
     Stack({ alignContent: Alignment.Center }) {
-      AppGlyph({ name: icon, glyphSize: 18,
-        tint: active ? this.themeColorAccent : this.themeColorTextSecondary })
+      AppGlyph({ name: icon, glyphSize: 16,
+        tint: active ? this.themeColorOnSecondaryContainer : this.themeColorTextSecondary })
     }
     .width(32).height(32).borderRadius(10)
-    .backgroundColor(active ? this.themeColorSurfaceElevated : Color.Transparent)
+    .backgroundColor(active ? this.themeColorSecondaryContainer : this.themeColorSurfaceSecondary)
     .onClick(() => action())
     .accessibilityText(icon === 'profileFindReplace' ? '使用替换规则' : (icon === 'profileTimeline' ? '显示字数' : '反转目录'))
   }
@@ -856,7 +1289,7 @@ export struct CatalogPage {
             () => this.onTitleReplacementChange(!this.useTitleReplacement))
           this.catalogToolBox('profileTimeline', this.showWordCount,
             () => this.toggleShowWordCount())
-          this.catalogToolBox('swap', !this.ascending, () => this.ascending = !this.ascending)
+          this.catalogToolBox('swap', !this.ascending, () => this.onReverseTocChange(!this.ascending))
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary })
           }
@@ -875,6 +1308,8 @@ export struct CatalogPage {
           })
         }
         .padding({ left: 12, right: 12, bottom: 8 })
+        // 全屏形态（上游 TocScreen）没有这一行：搜索与工具都在顶栏。
+        .visibility(this.fullscreen ? Visibility.None : Visibility.Visible)
 
         Row() {
           Text(this.ascending ? '正序' : '倒序')
@@ -883,6 +1318,8 @@ export struct CatalogPage {
           Text('共 ' + this.getAllChapters().length.toString() + ' 章')
             .fontSize(LABEL_SMALL).fontColor('#AEB0B9')
         }.padding({ left: 16, right: 16, bottom: 7 })
+        // 全屏形态的「当前 / 总」由顶栏 subtitle 承载，列表上方不再重复一行。
+        .visibility(this.fullscreen ? Visibility.None : Visibility.Visible)
 
         // 多选工具条：长按章节行后出现，对齐上游 `ReaderBookSheet.kt:678-740` 的多选浮层
         if (this.selectionMode) {
@@ -969,32 +1406,57 @@ export struct CatalogPage {
                   if (this.isCurrentChapter(chapter.index)) {
                     Image($r('app.media.app_locate')).width(16).height(16).fillColor(this.themeColorAccent)
                   }
-                  // 批2（TXT:343）：章节右侧下载状态图标。上游 TocScreen.kt:960-1000 四态
-                  // （下载中/成功/失败/本地空占位），切换 fade 200ms + scale 0.8。
-                  // 这里只显示不响应点击：行本身的 onClick 负责开章节，避免一次点击打两个动作。
-                  if (BookRepository.isOnlineBook(this.book) && this.chapterDownloadStateOf(chapter.index) !== 'idle') {
+                  // 章节右侧状态槽位，对齐上游 `TocScreen.kt:1166-1258` 的 StatusIcon：
+                  // LOADING 是 20dp 的加载指示器，其余状态（SUCCESS_ICON / ERROR / EMPTY / NONE）
+                  // 一律 24dp；本地书对应上游 EMPTY，是 24dp 的空占位而不是整块不渲染，
+                  // 这样在线书与本地书的行高一致。
+                  // 点击：上游 `TocScreen.kt:969-985` 在图标外套一个 Box，`canDownload`（NONE/ERROR）
+                  // 时挂 `combinedClickable(onClick = onDownloadClick)` 并把 contentDescription 设成
+                  // 「下载章节：/重试下载章节：」，其余状态 `clearAndSetSemantics { }` 不可点。
+                  // 本地在图标上直接挂 onClick + `hitTestBehavior(HitTestMode.None)` 的兄弟层不成立，
+                  // 改用「可点态挂 onClick、不可点态不挂」的等价写法。
+                  if (!BookRepository.isOnlineBook(this.book)) {
+                    // 本地书对应上游 StatusIcon 的 "EMPTY" 分支：
+                    // `TocScreen.kt:1195` 的 `"EMPTY" -> Box(Modifier.size(24.dp))` —— 是 24dp 空占位，
+                    // 不是整块不渲染；上游每行都留这个槽位，本地书恒为空占位。
+                    Row().width(24).height(24).margin({ left: 4 })
+                  } else {
                     Row() {
                       if (this.chapterDownloadStateOf(chapter.index) === 'running') {
-                        LoadingProgress().width(14).height(14).color(this.themeColorAccent)
+                        // 上游 "LOADING" -> AppContainedLoadingIndicator(size 20.dp)
+                        LoadingProgress().width(20).height(20).color(this.themeColorAccent)
                       } else if (this.chapterDownloadStateOf(chapter.index) === 'done') {
-                        AppGlyph({ name: 'profileCheck', glyphSize: 14, tint: '#7BD88F' })
+                        // 上游 "SUCCESS_ICON" -> AppIcon(CheckCircle, size 24.dp, tint = secondary)
+                        AppGlyph({ name: 'profileCheck', glyphSize: 24, tint: '#7BD88F' })
                       } else if (this.chapterDownloadStateOf(chapter.index) === 'failed') {
-                        AppGlyph({ name: 'profileRunningWithErrors', glyphSize: 14, tint: '#E5484D' })
+                        // 上游 "ERROR" -> AppIcon(Refresh, size 24.dp, tint = error)
+                        AppGlyph({ name: 'profileRunningWithErrors', glyphSize: 24, tint: '#E5484D' })
                       } else {
-                        AppGlyph({ name: 'download', glyphSize: 14, tint: this.themeColorTextTertiary })
+                        // 上游 "NONE" -> AppIcon(DownloadForOffline, size 24.dp, tint = outline 0.5)
+                        AppGlyph({ name: 'download', glyphSize: 24, tint: this.themeColorTextTertiary })
                       }
                     }
-                    .width(16).height(16).margin({ left: 4 })
+                    .width(24).height(24).margin({ left: 4 })
                     .transition(TransitionEffect.OPACITY.animation({ duration: 200 })
                       .combine(TransitionEffect.scale({ x: 0.8, y: 0.8 })))
-                    .accessibilityText(this.chapterDownloadLabel(chapter.index))
+                    .accessibilityText(this.chapterCanDownload(chapter.index)
+                      ? this.chapterDownloadActionLabel(chapter.index, chapter.title)
+                      : this.chapterDownloadLabel(chapter.index))
+                    // 上游只在 canDownload（NONE/ERROR）时挂点击，其余状态清掉语义不可点。
+                    .onClick(() => {
+                      if (this.chapterCanDownload(chapter.index)) {
+                        this.toggleChapterDownload(chapter.index);
+                      }
+                    })
                   }
                 }
                 .width('100%')
-                // 多级缩进对齐上游 `ReaderBookSheet.kt:915-917`：只有 `tocLevel.coerceIn(0,6) * 10`，
-                // 没有基础偏移；右内边距上游是 4dp。
+                // 多级缩进：弹层形态对齐上游 `ReaderBookSheet.kt:915-917` 的
+                // `tocLevel.coerceIn(0,6) * 10`；全屏形态对齐 `TocScreen.kt:820-822`
+                // 的 `Modifier.tocIndent` = `(tocLevel.coerceIn(0,6) * 16).dp`。
+                // 两者都没有基础偏移；右内边距上游是 4dp。
                 .padding({
-                  left: Math.min(6, Math.max(0, chapter.tocLevel)) * 10,
+                  left: Math.min(6, Math.max(0, chapter.tocLevel)) * (this.fullscreen ? 16 : 10),
                   right: 4,
                   top: 11,
                   bottom: 11
@@ -1030,6 +1492,12 @@ export struct CatalogPage {
             this.stickyVolumeScrollOffset += Math.abs(scrollOffset);
             if (before <= 24 && this.stickyVolumeScrollOffset > 24) {
               this.updateStickyVolume(this.stickyFirstVisibleIndex);
+            }
+            // 全屏形态 FAB 显隐：上游 `TocScreen.kt:375-400` 用 snapshotFlow 比较相邻两次
+            // (index, offset) 判断方向，下滑隐藏、上滑显示。这里按本次增量正负判方向：
+            // scrollOffset > 0 表示内容上移（往下翻），隐藏 FAB。
+            if (this.fullscreen && scrollOffset !== 0) {
+              this.fabVisible = scrollOffset < 0;
             }
           })
           .onAreaChange(() => this.scrollToCurrentChapter())
@@ -1081,6 +1549,8 @@ export struct CatalogPage {
         }
         .width('100%')
         .padding({ left: 12, right: 12, top: 4, bottom: 8 })
+        // 全屏形态（上游 TocScreen）没有这一行：搜索与导出都在顶栏。
+        .visibility(this.fullscreen ? Visibility.None : Visibility.Visible)
 
         if (this.getVisibleBookmarks().length === 0) {
           Column() {
@@ -1189,6 +1659,182 @@ export struct CatalogPage {
   }
 
   build() {
+    if (this.fullscreen) {
+      this.fullscreenBuild()
+    } else {
+      this.sheetBuild()
+    }
+  }
+
+  /**
+   * 全屏目录页，对齐上游 `TocScreen`（`useNewTocSheet` 关闭时的老路子）：
+   * AppScaffold + DynamicTopAppBar（标题/副标题/搜索/更多下拉 + 底部页签行）
+   * + 三页签内容 + FAB 菜单（定位当前阅读/移到顶部/移到底部/全部下载）。
+   * 与阅读页内弹层的差别：没有「信息」页、没有书封行、有顶栏与 FAB。
+   */
+  @Builder
+  private fullscreenBuild() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Column() {
+        AppTopBar({
+          title: this.fullscreenTitle(),
+          subtitle: this.fullscreenSubtitle(),
+          collapsed: this.fullscreenCollapsed,
+          hasNavigation: true,
+          navigationIcon: () => {
+            // 上游 `DynamicTopAppBar` 的选择态把返回换成关闭：这里多选时同样退出多选。
+            if (this.selectionMode) {
+              TopBarBackButton({ onSelect: () => this.clearChapterSelection() })
+            } else {
+              TopBarBackButton({ onSelect: () => this.onBack() })
+            }
+          },
+          actions: () => { this.fullscreenTopActions() }
+        })
+
+        // 上游 `DynamicTopAppBar` 的 bottomContent：搜索条（`state.isSearch` 时展开）+ 页签行。
+        if (this.fullscreenSearchMode) {
+          Row() {
+            AppGlyph({ name: 'search', glyphSize: 17, tint: this.themeColorTextTertiary })
+              .margin({ right: 9 })
+            TextInput({ placeholder: '搜索章节', text: this.fullscreenTab === 0 ? this.query : this.markQuery })
+              .fontSize(BODY_SMALL).fontColor(this.themeColorTextPrimary)
+              .placeholderColor(this.themeColorTextTertiary)
+              .backgroundColor(Color.Transparent).layoutWeight(1)
+              .enterKeyType(EnterKeyType.Search)
+              .onChange((value: string) => {
+                if (this.fullscreenTab === 0) {
+                  this.query = value;
+                } else {
+                  this.markQuery = value;
+                }
+              })
+            if ((this.fullscreenTab === 0 ? this.query : this.markQuery).length > 0) {
+              AppGlyph({ name: 'profileClose', glyphSize: 14, tint: this.themeColorTextSecondary })
+                .margin({ left: 6 })
+                .onClick(() => {
+                  if (this.fullscreenTab === 0) {
+                    this.query = '';
+                  } else {
+                    this.markQuery = '';
+                  }
+                })
+                .accessibilityText('清除')
+            }
+          }
+          .width('100%').padding({ left: 14, right: 14, top: 9, bottom: 9 })
+          .margin({ left: 16, right: 16, bottom: 8 })
+          .backgroundColor(this.themeColorSurfaceSecondary)
+          .borderRadius(22)
+          .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 1, y: 0.6 }))
+            .animation({ curve: curves.springMotion(0.3, 0.85) }))
+        }
+
+        // 页签行：上游 `AppTabRow(tabTitles = listOf(chapter_list, bookmark, marks))` +
+        // 目录页右侧的卷管理按钮（`SmallToggleButton` + 快捷跳转下拉）。
+        Row() {
+          ForEach([0, 1, 2], (index: number) => {
+            Column() {
+              Text(this.fullscreenTabLabel(index))
+                .fontSize(BODY_SMALL)
+                .fontWeight(this.fullscreenTab === index ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.fullscreenTab === index ? this.themeColorAccent : this.themeColorTextSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              // 下划线指示器：上游 PrimaryTabRow 的 secondaryIndicator。
+              Row()
+                .height(2)
+                .width(24)
+                .borderRadius(1)
+                .backgroundColor(this.fullscreenTab === index ? this.themeColorAccent : Color.Transparent)
+                .margin({ top: 6 })
+            }
+            .layoutWeight(1)
+            .padding({ top: 8, bottom: 6 })
+            .onClick(() => this.switchFullscreenTab(index))
+          }, (index: number) => `fullscreen_tab_${index}`)
+          if (this.fullscreenTab === 0 && this.hasVolumes()) {
+            Stack({ alignContent: Alignment.Center }) {
+              AppGlyph({ name: 'list', glyphSize: 18, tint: this.themeColorTextSecondary })
+            }
+            .width(40).height(40).borderRadius(20)
+            .onClick(() => { this.volumeMenuVisible = !this.volumeMenuVisible; })
+            .accessibilityText('卷管理')
+            .bindPopup(this.volumeMenuVisible, {
+              builder: this.VolumeMenu,
+              placement: Placement.BottomRight,
+              popupColor: '#00000000',
+              enableArrow: false,
+              autoCancel: true,
+              width: CATALOG_MENU_WIDTH,
+              onStateChange: (event: PopupStateChangeParam) => { this.volumeMenuVisible = event.isVisible; }
+            })
+          }
+        }
+        .width('100%')
+        .padding({ left: 16, right: 8 })
+
+        // 三页内容：目录 / 书签 / 笔记（上游 `HorizontalPager` 三页）。
+        Swiper() {
+          ForEach([0, 1, 2], (index: number) => {
+            // 复用弹层那套内容：目录页 1、书签页 2、笔记页 3（弹层的 0 是信息页）。
+            this.CatalogTabPage(index + 1)
+          }, (index: number) => `fullscreen_page_${index}`)
+        }
+        .index(this.fullscreenTab)
+        .loop(false)
+        .indicator(false)
+        .onChange((index: number) => {
+          this.fullscreenTab = index;
+          if (index === 0) {
+            this.scrollToCurrentChapterFullscreen();
+          } else if (index === 1) {
+            this.scrollBookmarksToCurrentChapter();
+          }
+        })
+        .layoutWeight(1)
+        .width('100%')
+      }
+      .width('100%')
+      .height('100%')
+
+      // FAB：上游 `AppFloatingActionButtonMenu`（56dp 圆角方形，展开后弹出四项菜单）。
+      // 显隐由列表滚动方向驱动（`shouldShowFab = isOnTocPage && !isSelectionMode && isFabVisible`）。
+      if (this.fullscreenTab === 0 && !this.selectionMode && this.fabVisible) {
+        Stack({ alignContent: Alignment.Center }) {
+          AppGlyph({
+            name: this.fabMenuExpanded ? 'profileClose' : 'menuOpen',
+            glyphSize: 24,
+            tint: this.themeColorPrimary
+          })
+        }
+        .width(56).height(56).borderRadius(16)
+        .backgroundColor(this.themeColorPrimaryContainer)
+        .margin({ right: 16, bottom: 24 })
+        .onClick(() => { this.fabMenuExpanded = !this.fabMenuExpanded; })
+        .accessibilityText('菜单')
+        .bindPopup(this.fabMenuExpanded, {
+          builder: this.FabMenu,
+          placement: Placement.TopRight,
+          popupColor: '#00000000',
+          enableArrow: false,
+          autoCancel: true,
+          width: CATALOG_MENU_WIDTH,
+          onStateChange: (event: PopupStateChangeParam) => { this.fabMenuExpanded = event.isVisible; }
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.themeColorSurfacePrimary)
+  }
+
+  /**
+   * 阅读页内弹层形态（上游 `ReaderBookSheet`）：四页签 + 书封行，压在纸面上。
+   * 由外层 `build()` 按 `fullscreen` 分流。
+   */
+  @Builder
+  private sheetBuild() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
         .width('100%')

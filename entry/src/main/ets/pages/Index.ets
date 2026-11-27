@@ -12,7 +12,7 @@ import { SubscriptionPage } from './SubscriptionPage';
 import { SubscriptionFavoritesPage, SubscriptionRulesPage, SubscriptionSourceManagePage } from './SubscriptionSubPages';
 import { ProfilePage } from './ProfilePage';
 import { ReaderPage } from './ReaderPage';
-import { ReaderCanvasRenderer } from '../reader/ReaderCanvasSurface';
+import { ReaderCanvasRenderer, ReaderVisibleTextPosition } from '../reader/ReaderCanvasSurface';
 import { CatalogPage } from './CatalogPage';
 import { TxtTocRulePreviewPage } from './TxtTocRulePreviewPage';
 import { ReaderSettingsPage } from './ReaderSettingsPage';
@@ -73,6 +73,7 @@ import { BookProgress, createBookProgress } from '../model/BookProgress';
 import { BookshelfManagePage } from './BookshelfManagePage';
 import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { AppAiSettingsPage } from './AppAiSettingsPage';
+import { AiProviderEditPage } from './AiProviderEditPage';
 import { AppTranslationSettingsPage } from './AppTranslationSettingsPage';
 import { AppPrivacySettingsPage } from './AppPrivacySettingsPage';
 import { AppLabSettingsPage } from './AppLabSettingsPage';
@@ -89,6 +90,8 @@ import { PrivacyNoticePage } from './PrivacyNoticePage';
 import { OpenSourceLicensePage } from './OpenSourceLicensePage';
 import { FileManagerPage } from './FileManagerPage';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
+import { AppAlertDialog } from '../components/AppAlertDialog';
+import { DialogTextInput } from '../components/DialogInputs';
 import { BookRepository } from '../data/BookRepository';
 import { BookSourceCallback, CALLBACK_EVENT_DEL_BOOK_SHELF } from '../bookSource/BookSourceCallback';
 import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
@@ -100,7 +103,17 @@ import { BookExporter } from '../data/BookExporter';
 import { BookGroupRepository } from '../data/BookGroupRepository';
 import { BookshelfLayoutRepository } from '../data/BookshelfLayoutRepository';
 import { TagGroupRuleRepository } from '../data/TagGroupRuleRepository';
-import { PrivateAccessRepository, PRIVATE_STORE_UNLOCKED, PRIVATE_UNLOCK_EVERY_TIME } from '../data/PrivateAccessRepository';
+import {
+  isPrivateBook,
+  PrivateAccessRepository,
+  PrivateBiometricStatus,
+  PRIVATE_STORE_GRANTED_BOOK_KEYS,
+  PRIVATE_STORE_GRANTED_GROUP_IDS,
+  PRIVATE_STORE_UNLOCKED,
+  PRIVATE_STORE_VERIFY_ON_OPEN_BOOK,
+  PRIVATE_UNLOCK_EVERY_TIME,
+  requiresPrivateUnlock
+} from '../data/PrivateAccessRepository';
 import { BookInfoSettingsRepository } from '../data/BookInfoSettings';
 import { HighlightTagRuleRepository } from '../data/HighlightTagRuleRepository';
 import { HighlightTagRule } from '../model/HighlightTagRule';
@@ -201,17 +214,39 @@ import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
   DEFAULT_READ_ALOUD_SETTINGS, copyReadAloudSettings
 } from '../data/ReadAloudSettingsRepository';
-import { SpeechSegmenter, SpeechUnit } from '../readaloud/SpeechSegmenter';
+import { SpeechUnit } from '../readaloud/SpeechSegmenter';
+import { ReadAloudUnits } from '../readaloud/ReadAloudUnits';
 import { SystemTtsPlayer, ReadAloudState, ReadAloudSpan, EMPTY_READ_ALOUD_SPAN } from '../readaloud/SystemTtsPlayer';
 import { ReadAloudBackgroundTask, ReadAloudControlHandlers } from '../readaloud/ReadAloudBackgroundTask';
 import { HttpTtsPlayer } from '../readaloud/HttpTtsPlayer';
-import { ReadAloudPlayerPage } from './ReadAloudPlayerPage';
+import { PlayerChapterRow, ReadAloudPlayerPage } from './ReadAloudPlayerPage';
+import { coerceReadAloudSpeed } from '../readaloud/PlaybackTimer';
 import { ReadAloudEnginePage } from './ReadAloudEnginePage';
+import { TtsCachePage } from './TtsCachePage';
+import { MultiRoleRecognitionPage } from './MultiRoleRecognitionPage';
+import { CastCapsuleStylePage } from './CastCapsuleStylePage';
+import { VoicePoolPage } from './VoicePoolPage';
+import { BgmPoolPage } from './BgmPoolPage';
+import { VoiceEffectPage } from './VoiceEffectPage';
+import { RegexCastRulePage } from './RegexCastRulePage';
+import { BookVoiceCastingPage } from './BookVoiceCastingPage';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG, copyReadAloudVoice } from '../model/ReadAloudVoice';
 import { HttpTtsRepository } from '../data/HttpTtsRepository';
 import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
 import { HttpTtsSelection, HttpTtsSelectionRepository, EMPTY_HTTP_TTS_SELECTION } from '../data/HttpTtsSelectionRepository';
+import { CloudTtsEngine, CloudTtsVoiceDescriptor, CloudTtsVoiceConfig,
+  defaultCloudTtsVoiceConfig } from '../model/CloudTtsModels';
+import { CloudTtsEngineRepository } from '../data/CloudTtsEngineRepository';
+import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
+  ReadAloudEngineSelectionRepository } from '../data/ReadAloudEngineSelectionRepository';
+import { CloudTtsAudioSynthesizer } from '../readaloud/CloudTtsAudioSynthesizer';
+import { CloudTtsPreviewPlayer } from '../readaloud/CloudTtsPreviewPlayer';
+import { READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP,
+  READ_ALOUD_VOICE_ENGINE_SYSTEM } from '../model/ReadAloudVoice';
+import {
+  ReadAloudVoiceGroupUi, groupReadAloudVoices
+} from '../readaloud/ReadAloudVoiceCatalog';
 import {
   BackupCategoryOption, BackupIgnoreLists, BackupIgnoreScope, BackupRepository, BackupSelection
 } from '../data/BackupRepository';
@@ -239,13 +274,23 @@ import {
 } from '../data/ReaderBookmarkTarget';
 import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
 import { ReplaceRuleImporter } from '../data/ReplaceRuleImporter';
+import { HttpTtsImporter } from '../data/HttpTtsImporter';
+import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
+import { DictRule } from '../model/DictRule';
+import { DictRuleRepository } from '../data/DictRuleRepository';
 import { TxtTocRuleImporter } from '../data/TxtTocRuleImporter';
 import { KeyboardAssistRepository } from '../data/KeyboardAssistRepository';
 import { TxtTocRule } from '../model/TxtTocRule';
 import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
 import { ReplaceRule } from '../model/ReplaceRule';
 import { LocalTextSemantics } from '../data/LocalTextSemantics';
+import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
+import { ChapterRoleAssignmentRepository } from '../data/CastRepository';
+// D-27：目录页「删除听书」要按章删下载区音频。
+import { ReadAloudAudioRepository } from '../data/ReadAloudAudioRepository';
+import { CastSyntaxStore } from '../data/CastSyntaxStore';
 import { ReaderBookmarkEditor } from './ReaderBookmarkEditor';
 import { ReaderMarkingEditor } from './ReaderMarkingEditor';
 import { BookReadRecordDay, BookReadRecordPanel, BookReadRecordSession, ReadRecordDetail, ReadRecordSummary, ReadTimeRecord } from '../model/ReadRecord';
@@ -294,6 +339,28 @@ struct Index {
   @State showAppStartGate: boolean = false;
   /** 私密设置读完前不渲染正文，避免启动验证门判定完成前一帧内容暴露。 */
   @State privateReady: boolean = false;
+  /**
+   * 阅读器路由的私密闸门（i 表 I-27），对应上游 `PrivateReadGate.kt` + `PrivateReadGateViewModel.kt`。
+   *
+   * 私密判定原先只存在于书架卡片与书籍详情页两个 UI 点，任何绕过这两个点直开阅读器的路径
+   * （阅读记录、通知栏继续阅读、深链、导入完成…）都能在未授权状态下读到正文。这里把它收敛到
+   * 「进阅读器」这一处唯一闸门，而不是给每个入口各打一个补丁。
+   *
+   * 下面六个 @StorageProp 必须真的在 build 里读一次：`requiresPrivateUnlock` 读的是 AppStorage
+   * 静态快照，那次读取不会被 ArkUI 当成重绘依赖；少了订阅，输对密码后闸门不会换成正文。
+   */
+  @StorageProp('privateEnabled') privateEnabled: boolean = false;
+  @StorageProp('privateHasPassword') privateHasPassword: boolean = false;
+  @StorageProp('privateUnlocked') privateUnlocked: boolean = false;
+  @StorageProp('privateVerifyOnOpenBook') privateVerifyOnOpenBook: boolean = true;
+  @StorageProp('privateGrantedBookKeys') privateGrantedBookKeys: string[] = [];
+  @StorageProp('privateGrantedGroupIds') privateGrantedGroupIds: number[] = [];
+  /** 锁定态只自动弹一次验证（上游 `autoUnlockLaunched`）；离开阅读器时复位。 */
+  @State readerAutoUnlockLaunched: boolean = false;
+  @State readerPasswordInput: string = '';
+  @State readerPasswordError: string = '';
+  private readerPasswordDialogId: number = -1;
+  private readerPasswordDialogBuilder: () => void = () => {};
   @State appStartPassword: string = '';
   @State appStartPasswordError: string = '';
   /** 纯黑是否实际生效（深色 + 用户开启），由 `publishThemeCardStyle` 广播；Index 自身持有开关源状态，故用别名读回。 */
@@ -304,6 +371,13 @@ struct Index {
   @State catalogReturnRoute: AppRoute = AppRoute.READER;
   @State readerControlsOpenOnReturn: boolean = false;
   @State settingsReturnRoute: AppRoute = AppRoute.READER;
+  /**
+   * 底栏内嵌子路由是否展开（C-32）。
+   * 上游 ReadBookMenuBar.kt:374 的 `expanded` 是底栏内部状态（contentTarget 换成
+   * ReadBookMenuContent.Route），ReadBookActivity 不换页面；所以这里也不换 route，
+   * 只翻这个布尔 —— 换 route 会让返回时退回到进入前的路由，而不是收起展开态。
+   */
+  @State readerMenuRouteOpen: boolean = false;
   @State readerSettingsOpenBottomActionConfig: boolean = false;
   @State searchReturnRoute: AppRoute = AppRoute.BOOKSHELF;
   @State searchPageQuery: string = '';
@@ -335,8 +409,16 @@ struct Index {
   @State searchPageSourceScope: boolean = false;
   @State searchPageExactMatch: boolean = false;
   @State profileDetailReturnRoute: AppRoute = AppRoute.PROFILE;
+  /** AI 对话的阅读上下文（上游 `AiChatRouteScreen(readingContext)`），从阅读页进入时填。 */
+  @State aiChatBookUrl: string = '';
+  @State aiChatBookName: string = '';
+  @State aiChatBookAuthor: string = '';
+  @State aiChatChapterIndex: number = -1;
+  @State aiChatChapterTitle: string = '';
   @State profileSubpage: ProfileRoute = ProfileRoute.BOOK_SOURCE_MANAGE;
   @State profileSettingsReturn: ProfileRoute = ProfileRoute.APP_SETTINGS;
+  /** AI 服务商编辑页要编辑的供应商 id，空串表示新建（上游 `AiProviderEditRouteScreen(providerId)`）。 */
+  @State aiProviderEditId: string = '';
   /**
    * 书架管理整页时带上的分组 **groupId**（上游 `MainRouteCache(groupId)`）。
    * 第十表 H-8：上游入口参数是 groupId（`BookshelfScreen.kt:747-750`
@@ -400,6 +482,8 @@ struct Index {
   @State replaceRules: ReplaceRule[] = [];
   /** TXT 目录规则列表，与仓储缓存同步。 */
   @State txtTocRules: TxtTocRule[] = [];
+  /** 字典规则列表，字典规则页与划词「字典」查词共用同一份快照。 */
+  @State dictRules: DictRule[] = [];
   /** 高亮标签规则，启动时 load 一次；详情页按 @Prop 拿快照自己算匹配（:299）。 */
   @State highlightTagRules: HighlightTagRule[] = [];
   /** 移出书架是否二次确认（:291），跟 BookInfoSettingsRepository 同步。 */
@@ -408,6 +492,10 @@ struct Index {
   @State editingReplaceRule: ReplaceRule | undefined = undefined;
   /** :220 划词「替换」带进新建规则页的 pattern 草稿（预填，不立即替换）。 */
   @State replaceRuleSeed: string = '';
+  /** 全屏目录页「添加替换规则」带进来的作用域（上游 ReplaceEditRoute.scope = 书名;书源）。 */
+  @State replaceRuleSeedScope: string = '';
+  /** 该入口的作用域固定只作用于标题（上游 ReplaceEditRoute.isScopeTitle = true）。 */
+  @State replaceRuleSeedScopeTitle: boolean = false;
   /** P5 当前正在编辑的书源；为空表示新建。 */
   @State editingBookSource: BookSource | undefined = undefined;
   /** 替换规则列表的排序模式，与 Repository 中的持久化值保持同步。 */
@@ -439,10 +527,27 @@ struct Index {
    * `@Watch` 各触发一次，中间帧章号与正文对不上，会按错的章号排错页。
    */
   @State readerAdjacentChapterPayload: string = '';
-  /** 正在读盘的邻章章号，-1 表示没有在途请求；同一章重复请求直接忽略。 */
-  private readerAdjacentChapterPending: number = -1;
-  /** 已经下发过的邻章章号，-1 表示没有；防止同一章反复读盘。 */
-  private readerAdjacentChapterDelivered: number = -1;
+  /**
+   * 正在读盘的邻章章号集合；同一章重复请求直接忽略。
+   *
+   * 阅读页两侧同时预读（上游 `ReaderChapterInputWindow` 三槽常驻），所以这里按章
+   * 记账而不是只记一个章号——记一个的话两侧请求会互相覆盖，先发的那次回来时
+   * 被当成「已下发过」丢掉。
+   */
+  private readerAdjacentChapterPending: Set<number> = new Set<number>();
+  /** 已经下发过的邻章章号；防止同一章反复读盘。 */
+  private readerAdjacentChapterDelivered: Set<number> = new Set<number>();
+  /**
+   * 上游 `setComposeVisibleBodyTextPositionProvider`（ReadBookController.kt:2639-2645）：
+   * 阅读页在 aboutToAppear 里注册「屏幕第一行正文在哪」的查询闭包，
+   * 点朗读 / 暂停后继续时宿主用它取起点。
+   */
+  private visibleBodyTextProvider: (() => ReaderVisibleTextPosition | undefined) | undefined = undefined;
+  /**
+   * 上游 `ReadBookController.kt:153 pageChanged`：朗读暂停期间翻过页，
+   * 继续时要改从可见首行重起（`:2667-2668 restartFromVisibleStart`）。
+   */
+  private readerPageChangedSinceAloudPause: boolean = false;
   // 正文排版初值对齐上游「无数据」层 readConfig.json[0]（设置装载完成前的一帧也用这套值）。
   @State readerFontSize: number = 24;
   @State readerParagraphSpacing: number = 6;
@@ -469,6 +574,15 @@ struct Index {
   @State readerUnderlineHeight: number = 1;
   @State readerUnderlinePadding: number = 10;
   @State readerUnderlineExtend: boolean = false;
+  @State readerUseUnderline: boolean = false;
+  /** 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）：章名点击走浏览器还是内置 WebView。 */
+  @State readerReadUrlInBrowser: boolean = false;
+  /** 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：目录/书籍信息开阅读页内 Sheet 还是全屏页。 */
+  @State readerUseNewTocSheet: boolean = true;
+  /** 上游 optimizeRender（PreferKey.kt:211，默认 false）：绘制优化开关。 */
+  @State readerOptimizeRender: boolean = false;
+  /** 主题列表网格列数；上游 PreferKey.kt:448 的 themeGridColumns，默认 4，界面按 2..6 夹取。 */
+  @State readerThemeGridColumns: number = 4;
   @State readerDottedBase: number = 6;
   @State readerDottedRatio: number = 6;
   @State readerTextFullJustify: boolean = true;
@@ -669,6 +783,8 @@ struct Index {
   /** 环境光订阅是否在跑，避免重复 `sensor.on`。 */
   private readerAmbientLightSubscribed: boolean = false;
   @State readerReadingAnchorEnabled: boolean = true;
+  /** 朗读脱离提示；上游 PreferKey.kt:122 的 readAloudDetachReminderEnabled，默认 false。 */
+  @State readerReadAloudDetachReminderEnabled: boolean = false;
   @State readerSwipeToAddBookmark: boolean = false;
   /** 阅读页书签角标宽度（dp），0 表示不显示；与上游 bookmarkBadgeSize 对齐。 */
   @State readerBookmarkBadgeSize: number = 10;
@@ -737,6 +853,14 @@ struct Index {
   @State readerHideStatusBar: boolean = false;
   @State readerHideNavigationBar: boolean = false;
   @State readerImagePreviewOpen: boolean = false;
+  /** 划词菜单是否展开：由 ReaderPage 上报，供系统返回键先关浮层（等价上游 Popup 的 dismissOnBackPress）。 */
+  @State readerSelectionMenuOpen: boolean = false;
+  /** +1 即请求 ReaderPage 关闭划词菜单（同一 revision 范式，见 readerImagePreviewCloseRevision）。 */
+  @State readerSelectionMenuCloseRevision: number = 0;
+  /** 快速标记面板是否展开：由 ReaderPage 上报，供系统返回键先关浮层（等价上游 Popup 的 dismissOnBackPress）。 */
+  @State readerQuickMarkOpen: boolean = false;
+  /** +1 即请求 ReaderPage 关闭快速标记面板。 */
+  @State readerQuickMarkCloseRevision: number = 0;
   @State readerImagePreviewCloseRevision: number = 0;
   @State autoReadSpeed: number = 10;
   @State readerPageAnimation: number = 0;
@@ -1014,6 +1138,11 @@ struct Index {
   @State httpTtsSources: HttpTts[] = [];
   @State httpTtsVoices: ReadAloudVoice[] = [];
   @State httpTtsSelection: HttpTtsSelection = EMPTY_HTTP_TTS_SELECTION;
+  /** 云 TTS 引擎行（cloud_tts_engines 表）。 */
+  @State cloudTtsEngines: CloudTtsEngine[] = [];
+  /** 当前默认朗读引擎选择（对齐上游 ReadAloudSettings.ttsEngine 的全局那一半）。 */
+  @State readAloudEngineSelection: ReadAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
+  private readonly cloudTtsSynthesizer: CloudTtsAudioSynthesizer = new CloudTtsAudioSynthesizer();
   /** 批5：三开关小面板是否叠在朗读面板之上。 */
   @State showAloudConfig: boolean = false;
   /** 批5：面板展示的播放状态/句序，来自 SystemTtsPlayer 回调。 */
@@ -1033,6 +1162,12 @@ struct Index {
   /** 批5：定时到点定时器；章节档的已读章节计数。 */
   private readAloudTimerId: number = -1;
   private aloudChaptersRead: number = 0;
+  /** 每句在整章正文里的起始字符位置（听书页底栏进度条按字符位置呈现，对齐上游 chapterPosition）。 */
+  @State aloudUnitStarts: number[] = [];
+  /** 整章正文字符总数（对齐上游 state.chapterLength）。 */
+  @State aloudChapterLength: number = 0;
+  /** 定时到点后已装臂「读完本章再停」（对齐上游 finishChapterAtIndex）。 */
+  private aloudFinishChapterArmed: boolean = false;
   private readerSettingsLoaded: boolean = false;
   private readerSettingsRevision: number = 0;
   private readerSessionLastSaveTime: number = 0;
@@ -1073,7 +1208,8 @@ struct Index {
           this.autoBackupIfDue();
         });
         context.eventHub.on('resumeReadSession', () => {
-          if (this.route === AppRoute.READER || this.route === AppRoute.CATALOG || this.route === AppRoute.READ_ALOUD_SETTINGS ||
+          if (this.route === AppRoute.READER || this.route === AppRoute.CATALOG ||
+            this.route === AppRoute.CATALOG_FULLSCREEN || this.route === AppRoute.READ_ALOUD_SETTINGS ||
             (this.route === AppRoute.READER_SETTINGS && this.settingsReturnRoute === AppRoute.READER)) {
             this.startReaderSession();
           }
@@ -1084,6 +1220,7 @@ struct Index {
     }
     this.publishAppTopInset();
     this.publishAppBottomInset();
+    this.publishAppSideInsets();
     this.syncSystemBarContentColor();
     this.eyeProtectionTimerId = setInterval(() => {
       this.eyeProtectionMinute = Math.floor(Date.now() / 60000);
@@ -1147,6 +1284,42 @@ struct Index {
   }
 
   /**
+   * 读左右两侧的系统栏 / 显示缺口宽度并广播成 vp。
+   *
+   * 上游标题栏整块套 `windowInsetsPadding(WindowInsets.safeDrawing.only(Top + Horizontal))`
+   * （`ReadBookMenuBarTitle.kt:167-171`），横屏时左右两侧的系统栏与刘海都要让开；
+   * 本地原先只把状态栏高度叠进标题行的 top，横向两侧完全没有参与，横屏下标题会被侧边栏压住。
+   *
+   * 两个来源取大值：`TYPE_SYSTEM` 的 leftRect/rightRect 是侧边系统栏，
+   * `TYPE_CUTOUT` 的是刘海/挖孔。竖屏时两者都为 0，不影响既有布局。
+   */
+  private publishAppSideInsets(): void {
+    window.getLastWindow(this.getUIContext().getHostContext()).then((w: window.Window) => {
+      const systemArea: window.AvoidArea = w.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      let cutoutArea: window.AvoidArea | undefined = undefined;
+      try {
+        cutoutArea = w.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+      } catch (_) {
+        cutoutArea = undefined;
+      }
+      const cutoutVisible: boolean = cutoutArea !== undefined && cutoutArea.visible === true;
+      const leftPx: number = Math.max(
+        systemArea.visible ? systemArea.leftRect.width : 0,
+        cutoutVisible ? cutoutArea!.leftRect.width : 0
+      );
+      const rightPx: number = Math.max(
+        systemArea.visible ? systemArea.rightRect.width : 0,
+        cutoutVisible ? cutoutArea!.rightRect.width : 0
+      );
+      AppStorage.setOrCreate('appLeftInset', this.getUIContext().px2vp(leftPx));
+      AppStorage.setOrCreate('appRightInset', this.getUIContext().px2vp(rightPx));
+    }).catch(() => {
+      AppStorage.setOrCreate('appLeftInset', 0);
+      AppStorage.setOrCreate('appRightInset', 0);
+    });
+  }
+
+  /**
    * 读底部系统栏高度并写进 @State，供底栏内容让位。
    *
    * `TYPE_SYSTEM` 的 `bottomRect.height` 在手势导航下是手势条高度、在虚拟三键下是三键栏高度，
@@ -1203,9 +1376,14 @@ struct Index {
     this.restoreReaderMarkings(context);
     this.restoreBookmarkListSettings(context);
     await this.restoreReaderSettings(context);
+    // 多角色标记符号（上游 CastSyntaxStore.current 的首次装载点）：阅读器测量期
+    // CastMarkers 读 CastSyntaxHolder.current，不预先装载就会一直用默认 << >> （ ）。
+    // 不 await——它只影响标记解析，晚一帧到也不影响首屏。
+    CastSyntaxStore.current(context);
     this.restoreReaderMoreActions(context);
     this.restoreReplaceRules(context);
     this.restoreTxtTocRules(context);
+    this.restoreDictRules(context);
     // 批8 C 组（:922）：首次打开且 keyboardAssists 表为空时灌 32 条默认快捷符号。
     // 不 await——它内部自己开事务，与首帧书架渲染无关；对齐上游 AppDatabase 建库回调灌库。
     KeyboardAssistRepository.ensureDefaults(context);
@@ -1408,7 +1586,8 @@ struct Index {
    */
   private syncProgressOnNetworkAvailable(): void {
     if (!this.webDavSettings.syncBookProgressPlus) { return; }
-    if (this.route !== AppRoute.READER && this.route !== AppRoute.CATALOG) { return; }
+    if (this.route !== AppRoute.READER && this.route !== AppRoute.CATALOG &&
+      this.route !== AppRoute.CATALOG_FULLSCREEN) { return; }
     if (this.readerSessionPaused || this.selectedBook.id.length === 0) { return; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
@@ -1596,6 +1775,165 @@ struct Index {
     this.txtTocRules = await TxtTocRuleRepository.load(context);
   }
 
+  /** 载入字典规则；划词「字典」查词读的也是这份仓储，配好规则后即可查出内容。 */
+  private async restoreDictRules(context: Context): Promise<void> {
+    this.dictRules = await DictRuleRepository.load(context);
+  }
+
+  /**
+   * 保存一条字典规则。对齐上游 `DictRuleViewModel.SaveRule` 三分支：
+   * 新建 → insert；改名 → 先删旧名再写新名（主键是 name）；否则覆盖。
+   */
+  private async saveDictRule(rule: DictRule, isNew: boolean, originalName: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      if (isNew) {
+        this.dictRules = await DictRuleRepository.upsert(context, rule);
+      } else if (originalName.length > 0 && originalName !== rule.name) {
+        this.dictRules = await DictRuleRepository.replacePrimaryKey(context, originalName, rule);
+      } else {
+        this.dictRules = await DictRuleRepository.upsert(context, rule);
+      }
+      this.showUnavailableAction('规则已保存');
+    } catch (_) {
+      this.showUnavailableAction('保存字典规则失败');
+    }
+  }
+
+  /** 批量删除字典规则（列表页的确认面板已在 UI 侧收敛过范围）。 */
+  private async removeDictRuleBatch(names: string[]): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      this.dictRules = await DictRuleRepository.deleteByIds(context, names);
+      this.showUnavailableAction('已删除');
+    } catch (_) {
+      this.showUnavailableAction('删除字典规则失败');
+    }
+  }
+
+  /** 启用/停用一条字典规则；`getEnabled()` 只取 enabled 的规则参与查词。 */
+  private async setDictRuleEnabled(name: string, enabled: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      this.dictRules = await DictRuleRepository.setEnabledByIds(context, [name], enabled);
+    } catch (_) {
+      this.showUnavailableAction('切换字典规则状态失败');
+    }
+  }
+
+  /** 批量启用/停用。 */
+  private async setDictRuleEnabledBatch(names: string[], enabled: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      this.dictRules = await DictRuleRepository.setEnabledByIds(context, names, enabled);
+    } catch (_) {
+      this.showUnavailableAction('批量切换字典规则状态失败');
+    }
+  }
+
+  /**
+   * 上移/下移一条字典规则。仓储按传入顺序重排 sortNumber（上游 `moveOrder`），
+   * 所以这里只交换数组里的位置再交给 moveOrder。
+   */
+  private async moveDictRule(name: string, direction: number): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const list = this.dictRules.slice();
+    const index = list.findIndex((rule: DictRule) => rule.name === name);
+    const next = index + direction;
+    if (index < 0 || next < 0 || next >= list.length) {
+      return;
+    }
+    const item = list[index];
+    list[index] = list[next];
+    list[next] = item;
+    try {
+      this.dictRules = await DictRuleRepository.moveOrder(context, list);
+    } catch (_) {
+      this.showUnavailableAction('调整字典规则顺序失败');
+    }
+  }
+
+  /** 移到顶部/底部。 */
+  private async moveDictRuleToEdge(name: string, toTop: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const list = this.dictRules.slice();
+    const index = list.findIndex((rule: DictRule) => rule.name === name);
+    if (index < 0) {
+      return;
+    }
+    const item = list[index];
+    list.splice(index, 1);
+    if (toTop) {
+      list.unshift(item);
+    } else {
+      list.push(item);
+    }
+    try {
+      this.dictRules = await DictRuleRepository.moveOrder(context, list);
+    } catch (_) {
+      this.showUnavailableAction('调整字典规则顺序失败');
+    }
+  }
+
+  /** 批量导入：同名覆盖、新名追加，导入后按导入顺序排在末尾。 */
+  private async importDictRules(rules: DictRule[]): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined || rules.length === 0) {
+      return;
+    }
+    try {
+      let next = this.dictRules.slice();
+      for (const rule of rules) {
+        const index = next.findIndex((item: DictRule) => item.name === rule.name);
+        if (index >= 0) {
+          next[index] = rule;
+        } else {
+          next.push(rule);
+        }
+      }
+      this.dictRules = await DictRuleRepository.save(context, next);
+      this.showUnavailableAction(`已导入 ${rules.length} 条字典规则`);
+    } catch (_) {
+      this.showUnavailableAction('导入字典规则失败');
+    }
+  }
+
+  /** 导出选中的字典规则到用户选择的位置。 */
+  private async exportDictRules(rules: DictRule[]): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    if (rules.length === 0) {
+      this.showUnavailableAction('没有可导出的字典规则');
+      return;
+    }
+    try {
+      const saved = await DictRuleRepository.saveExportFile(context, JSON.stringify(rules, null, 2));
+      this.showUnavailableAction(saved ? '导出成功' : '已取消导出');
+    } catch (_) {
+      this.showUnavailableAction('导出字典规则失败');
+    }
+  }
+
 
   private async restoreBookContentProcesses(context: Context): Promise<void> {
     await BookContentProcessRepository.load(context);
@@ -1720,6 +2058,125 @@ struct Index {
     this.profileDetailReturnRoute = this.route;
     this.profileSubpage = ProfileRoute.REPLACE_RULE_EDIT;
     this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /**
+   * 全屏目录页「添加替换规则」，对应上游 `TocScreen.kt:445-518` 构造的
+   * `ReplaceEditRoute(id = -1, pattern = "", scope = 书名;书源, isScopeTitle = true)`：
+   * 不预填 pattern，只预填作用域，且作用域固定只作用于标题。
+   */
+  private openReplaceRuleEditorForTitle(scopeName: string): void {
+    this.editingReplaceRule = undefined;
+    this.replaceRuleSeed = '';
+    this.replaceRuleSeedScope = scopeName;
+    this.replaceRuleSeedScopeTitle = true;
+    this.profileDetailReturnRoute = this.route;
+    this.profileSubpage = ProfileRoute.REPLACE_RULE_EDIT;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /**
+   * 全屏目录页 FAB「全部下载」，对应上游 `TocScreen.kt:301-322` 的 `TocIntent.DownloadAll`。
+   * 只入队尚未缓存的章节（`ChapterDownloadQueue.enqueue` 内部已按缓存与在队状态去重）。
+   */
+  private downloadAllChapters(): void {
+    if (!BookRepository.isOnlineBook(this.selectedBook)) {
+      this.showUnavailableAction('本地书籍无需下载');
+      return;
+    }
+    const chapters: BookChapter[] = BookRepository.cachedChapters(this.selectedBook);
+    if (chapters.length === 0) {
+      this.showUnavailableAction('目录尚未加载，无法下载');
+      return;
+    }
+    ChapterDownloadQueue.enqueue(this.selectedBook, chapters);
+    this.showUnavailableAction(`已加入下载队列：${chapters.length} 章`);
+  }
+
+  /**
+   * 下载选中的章节，对应上游 `TocViewModel.kt:948 downloadSelected()`：
+   * 按章号取章节对象入队，成功提示 `start_downloading_chapters`，然后清空多选。
+   */
+  private downloadSelectedChapters(chapterIndexes: number[]): void {
+    if (!BookRepository.isOnlineBook(this.selectedBook)) {
+      this.showUnavailableAction('本地书籍无需下载');
+      return;
+    }
+    if (chapterIndexes.length === 0) {
+      this.showUnavailableAction('请选择章节');
+      return;
+    }
+    const all: BookChapter[] = BookRepository.cachedChapters(this.selectedBook);
+    const picked: BookChapter[] = [];
+    chapterIndexes.forEach((chapterIndex: number) => {
+      const row = all.find((chapter: BookChapter) => chapter.index === chapterIndex);
+      if (row !== undefined) { picked.push(row); }
+    });
+    if (picked.length === 0) {
+      this.showUnavailableAction('请选择章节');
+      return;
+    }
+    ChapterDownloadQueue.enqueue(this.selectedBook, picked);
+    this.showUnavailableAction(`已加入下载队列：${picked.length} 章`);
+  }
+
+  /**
+   * 删除选中章节的角色分配，对应上游 `TocViewModel.kt:909 deleteAssignmentsForSelected()`：
+   * 逐章 `CastAssignmentStore.deleteChapter`，完成后提示条数并刷新朗读角色队列。
+   */
+  private async deleteAssignmentsForChapters(chapterIndexes: number[]): Promise<void> {
+    if (chapterIndexes.length === 0) {
+      this.showUnavailableAction('请选择章节');
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问角色分配存储');
+      return;
+    }
+    const bookUrl = this.selectedBook.androidOriginalPath ?? this.selectedBook.contentPath ?? this.selectedBook.id;
+    try {
+      for (let i = 0; i < chapterIndexes.length; i++) {
+        const chapterIndex = chapterIndexes[i];
+        if (chapterIndex === undefined) { continue; }
+        await ChapterRoleAssignmentRepository.deleteChapter(context, bookUrl, chapterIndex);
+      }
+      this.showUnavailableAction(`已删除角色分配：${chapterIndexes.length} 章`);
+    } catch (error) {
+      this.showUnavailableAction(`删除角色分配失败：${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * 删除所选章节的听书音频，对齐上游 `TocViewModel.deleteAudioDownloadsForSelected`：
+   * 逐章 `ReadAloudAudioStore.delete(bookUrl, index)`，完成后提示共删了几章。
+   */
+  private async deleteAudioDownloadsForChapters(chapterIndexes: number[]): Promise<void> {
+    if (chapterIndexes.length === 0) {
+      this.showUnavailableAction('请选择章节');
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问听书音频存储');
+      return;
+    }
+    const bookUrl = this.selectedBook.contentPath ?? '';
+    if (bookUrl.length === 0) {
+      this.showUnavailableAction('这本书没有听书音频');
+      return;
+    }
+    try {
+      let deleted = 0;
+      for (let i = 0; i < chapterIndexes.length; i++) {
+        const chapterIndex = chapterIndexes[i];
+        if (chapterIndex === undefined) { continue; }
+        deleted += await ReadAloudAudioRepository.delete(context, bookUrl, chapterIndex);
+      }
+      this.showUnavailableAction(`已删除 ${chapterIndexes.length} 章的听书音频`);
+    } catch (error) {
+      this.showUnavailableAction(`删除听书音频失败：${(error as Error).message}`);
+    }
   }
 
   private async moveReplaceRule(id: number, toTop: boolean): Promise<void> {
@@ -2681,7 +3138,8 @@ struct Index {
   // 批5（:127）行内快速标记面板「应用」：existingId 非空改那一条，否则新建。
   // 与 requestCreateReaderMarking 的区别是不弹标记编辑 Sheet，直接落库（上游 ApplyQuickMarking）。
   private async applyReaderMarkingFromSelection(chapterPosition: number, endPosition: number,
-    selectedText: string, effect: ReaderMarkingEffect, note: string, existingId: string): Promise<void> {
+    selectedText: string, effect: ReaderMarkingEffect, color: string, note: string,
+    existingId: string): Promise<void> {
     if (!this.selectedBook.isLocal || this.selectedBook.contentPath === undefined ||
       BookRepository.isBodyMissing(this.selectedBook)) {
       this.showUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
@@ -2714,7 +3172,8 @@ struct Index {
       contextBefore: semanticContent.substring(Math.max(0, start - contextRadius), start),
       contextAfter: semanticContent.substring(end, Math.min(semanticContent.length, end + contextRadius)),
       effect: effect,
-      color: existing === undefined ? '#63C37D' : existing.color,
+      // 上游 MarkingEffect.toStyle(color) 用选中色落库；颜色串非法时回退默认绿（0xFF63C37D）。
+      color: color.length > 0 ? color : (existing === undefined ? '#63C37D' : existing.color),
       note: note,
       enabled: true,
       createdAt: existing === undefined ? now : existing.createdAt,
@@ -5345,6 +5804,11 @@ struct Index {
       this.readerUnderlineHeight = settings.underlineHeight;
       this.readerUnderlinePadding = settings.underlinePadding;
       this.readerUnderlineExtend = settings.underlineExtend;
+      this.readerUseUnderline = settings.useUnderline;
+      this.readerReadUrlInBrowser = settings.readUrlInBrowser;
+      this.readerUseNewTocSheet = settings.useNewTocSheet;
+      this.readerOptimizeRender = settings.optimizeRender;
+      this.readerThemeGridColumns = settings.themeGridColumns;
       this.readerDottedBase = settings.dottedBase;
       this.readerDottedRatio = settings.dottedRatio;
       this.readerTextFullJustify = settings.textFullJustify;
@@ -5440,6 +5904,7 @@ struct Index {
     this.readerShowReadTitleAddition = settings.showReadTitleAddition;
     this.readerMenuAlpha = settings.menuAlpha;
       this.readerReadingAnchorEnabled = settings.readingAnchorEnabled;
+      this.readerReadAloudDetachReminderEnabled = settings.readAloudDetachReminderEnabled;
       this.readerSwipeToAddBookmark = settings.swipeToAddBookmark;
       this.readerBookmarkBadgeSize = settings.bookmarkBadgeSize;
       this.readerBookmarkBadgeImage = settings.bookmarkBadgeImage;
@@ -5646,6 +6111,11 @@ struct Index {
         underlineHeight: this.readerUnderlineHeight,
         underlinePadding: this.readerUnderlinePadding,
         underlineExtend: this.readerUnderlineExtend,
+        useUnderline: this.readerUseUnderline,
+        readUrlInBrowser: this.readerReadUrlInBrowser,
+        useNewTocSheet: this.readerUseNewTocSheet,
+        optimizeRender: this.readerOptimizeRender,
+        themeGridColumns: this.readerThemeGridColumns,
         dottedBase: this.readerDottedBase,
         dottedRatio: this.readerDottedRatio,
         textFullJustify: this.readerTextFullJustify,
@@ -5680,6 +6150,7 @@ struct Index {
         showSelectMenuIcon: this.readerShowSelectMenuIcon,
         textSelectMenuConfig: this.readerTextSelectMenuConfig,
         readingAnchorEnabled: this.readerReadingAnchorEnabled,
+        readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
         swipeToAddBookmark: this.readerSwipeToAddBookmark,
         bookmarkBadgeSize: this.readerBookmarkBadgeSize,
         bookmarkBadgeImage: this.readerBookmarkBadgeImage,
@@ -5891,6 +6362,55 @@ struct Index {
 
   private setReaderUnderlineExtend(enabled: boolean): void {
     this.readerUnderlineExtend = enabled;
+    this.saveReaderBodyEffect();
+  }
+
+  private setReaderUseUnderline(enabled: boolean): void {
+    this.readerUseUnderline = enabled;
+    this.saveReaderBodyEffect();
+  }
+
+  /**
+   * 上游 ReadBookViewModel.kt:2579-2593 的 toggleReadUrlInBrowser：
+   * 章名长按取反后写回 settings。本地阅读器与设置页共用这一个写入口。
+   */
+  private setReaderReadUrlInBrowser(enabled: boolean): void {
+    this.readerReadUrlInBrowser = enabled;
+    this.saveReaderBodyEffect();
+  }
+
+  /**
+   * 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：开时目录/书籍信息在阅读页内开 Sheet，
+   * 关时走全屏目录页（ReadBookViewModel.kt:190-207 的 openBookNavigation 二分支）。
+   */
+  /**
+   * 打开目录，对齐上游 `ReadBookViewModel.kt:190-207` 的 `openBookNavigation` 二分支：
+   * - `useNewTocSheet` 开（默认）→ 阅读页内底部弹层（`AppRoute.CATALOG`，对应 `ReaderBookSheet`）；
+   * - 关闭 → 全屏目录页（`AppRoute.CATALOG_FULLSCREEN`，对应 `TocScreen`）。
+   * 两个入口（阅读页与朗读播放页）共用这一个判断，避免只改一边。
+   */
+  private openReaderCatalog(): void {
+    this.catalogReturnRoute = AppRoute.READER;
+    this.route = this.readerUseNewTocSheet ? AppRoute.CATALOG : AppRoute.CATALOG_FULLSCREEN;
+  }
+
+  private setReaderUseNewTocSheet(enabled: boolean): void {
+    this.readerUseNewTocSheet = enabled;
+    this.saveReaderBodyEffect();
+  }
+
+  /** 上游 ReadConfigViewModel.kt:144 的 OptimizeRenderChanged：只改值并落库，不触发重绘。 */
+  private setReaderOptimizeRender(enabled: boolean): void {
+    this.readerOptimizeRender = enabled;
+    this.saveReaderBodyEffect();
+  }
+
+  /**
+   * 主题列表网格列数。上游 ReadStyleDelegate.kt:107-112 的 setThemeGridColumns：
+   * 直接写进 settings 并让主题面板按新列数重排；界面只给 2..6 五档。
+   */
+  private setReaderThemeGridColumns(columns: number): void {
+    this.readerThemeGridColumns = Math.max(2, Math.min(6, Math.round(columns)));
     this.saveReaderBodyEffect();
   }
 
@@ -6180,7 +6700,13 @@ struct Index {
     this.syncPaneExpansion();
     if (this.route === AppRoute.READER) {
       this.startReaderAmbientLightWatch();
+      // 每进一次阅读器允许自动弹一次验证（上游 `rememberSaveable autoUnlockLaunched` 随组合重建复位）。
+      this.readerAutoUnlockLaunched = false;
+      this.maybeAutoUnlockReader();
     } else {
+      if (!this.isReaderFamilyRoute(this.route)) {
+        this.revokeReaderGrant();
+      }
       this.stopReaderAmbientLightWatch();
       this.readerDayNightReminderText = '';
       // 阅读页自己管状态栏图标，退出时会把图标恢复成固定的白色（ReaderPage.restoreReaderStatusBarIcon）。
@@ -6292,6 +6818,24 @@ struct Index {
     } else {
       this.setEyeProtectionEnabled(true);
     }
+  }
+
+  /**
+   * 阅读菜单「多人配音」：翻转朗读设置里的 `multiRoleCast` 并落盘。
+   *
+   * 上游 `ReadMenuActionDefs.kt:474-476` 的 `multi_role_cast` 就是
+   * `onIntent(ReadBookIntent.SetMultiRoleCast(!state.multiRoleCast))`，不另开面板；
+   * 本地该字段住在 `ReadAloudSettingsSnapshot`（与朗读设置页同一个开关），
+   * 翻转后 `ReaderPage.readAloudCapsuleSettings` 变、触发 `onCapsuleSettingsChanged`
+   * 重取角色标签并重排，胶囊随即出现或消失。
+   */
+  private async toggleReaderMultiRoleCast(): Promise<void> {
+    const updated = copyReadAloudSettings(this.readAloudSettings);
+    updated.multiRoleCast = !updated.multiRoleCast;
+    this.readAloudSettings = updated;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    this.showUnavailableAction(updated.multiRoleCast ? '已开启多角色分配' : '已关闭多角色分配');
   }
 
   private setReaderBottomActionText(enabled: boolean): void {
@@ -6906,6 +7450,12 @@ struct Index {
 
   private setReaderReadingAnchorEnabled(enabled: boolean): void {
     this.readerReadingAnchorEnabled = enabled;
+    this.readerSettingsRevision += 1;
+    if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
+  }
+
+  private setReaderReadAloudDetachReminderEnabled(enabled: boolean): void {
+    this.readerReadAloudDetachReminderEnabled = enabled;
     this.readerSettingsRevision += 1;
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
   }
@@ -8120,6 +8670,12 @@ private canWriteInto(dir: string): boolean {
       this.readerUnderlineHeight = result.settings.underlineHeight;
       this.readerUnderlinePadding = result.settings.underlinePadding;
       this.readerUnderlineExtend = result.settings.underlineExtend;
+      this.readerUseUnderline = result.settings.useUnderline;
+      this.readerReadUrlInBrowser = result.settings.readUrlInBrowser;
+      this.readerUseNewTocSheet = result.settings.useNewTocSheet;
+      this.readerOptimizeRender = result.settings.optimizeRender;
+      this.readerReadAloudDetachReminderEnabled = result.settings.readAloudDetachReminderEnabled;
+      this.readerThemeGridColumns = result.settings.themeGridColumns;
       this.readerDottedBase = result.settings.dottedBase;
       this.readerDottedRatio = result.settings.dottedRatio;
       this.paperIndex = result.settings.paperIndex;
@@ -10905,6 +11461,33 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
+  /**
+   * 翻转目录正/倒序并落库，对齐上游 `TocViewModel.kt:700-707 reverseToc()`：
+   * 只改 `Book.config.reverseToc` 再 `bookRepository.update(newBook)`，不动章节行。
+   * 目录页读的是 `book.reverseToc`，所以写回后必须同步更新书架里的这一本。
+   */
+  private async toggleReverseToc(reverse: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问本地书架，未切换目录顺序');
+      return;
+    }
+    const current = this.selectedBook;
+    if ((current.reverseToc === true) === reverse) {
+      return;
+    }
+    const next: Book = BookRepository.copyBook(current);
+    next.reverseToc = reverse;
+    try {
+      await BookRepository.saveImportedBooks(context, [next]);
+    } catch (error) {
+      this.showUnavailableAction('设置失败：' + (error instanceof Error ? error.message : `${error}`));
+      return;
+    }
+    this.selectedBook = next;
+    this.books = this.books.map((item: Book): Book => item.id === next.id ? next : item);
+  }
+
   private async toggleBookCanUpdate(canUpdate: boolean): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
@@ -10924,41 +11507,6 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction(canUpdate ? '已允许更新' : '已关闭更新');
     } catch (error) {
       this.showUnavailableAction('设置失败：' + (error instanceof Error ? error.message : `${error}`));
-    }
-  }
-
-  /**
-   * :105「在浏览器打开」——把当前书的书源页面交给系统浏览器。
-   * 上游 ReadBookViewModel.kt:2541 的 true 分支是 `context.openUrl(chapter.getAbsoluteURL())`；
-   * 本地阅读页没有「当前章 URL」这个概念暴露到这里，退一格取这本书的目录页（tocUrl，
-   * 在线书的源网页就是目录页），再退取正文地址 contentPath，最后取书源地址 origin。
-   * 三条都不是 http(s) 就提示，绝不把任意字符串丢给浏览器。
-   */
-  private async openReaderSourcePageInBrowser(): Promise<void> {
-    if (this.selectedBook === undefined) {
-      this.showUnavailableAction('还没有选中书籍');
-      return;
-    }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    const candidates: string[] = [
-      this.selectedBook.tocUrl ?? '',
-      this.selectedBook.contentPath ?? '',
-      this.selectedBook.origin ?? ''
-    ];
-    let target = '';
-    for (const candidate of candidates) {
-      if (WantLauncher.isHttpUrl(candidate)) {
-        target = candidate;
-        break;
-      }
-    }
-    if (target.length === 0) {
-      this.showUnavailableAction('这本书没有可打开的源网页');
-      return;
-    }
-    const opened = await WantLauncher.openUrl(context, target);
-    if (!opened) {
-      this.showUnavailableAction('没有应用可以打开该链接');
     }
   }
 
@@ -11006,10 +11554,18 @@ private canWriteInto(dir: string): boolean {
     this.catalogReturnRoute = AppRoute.BOOK_INFO;
     this.route = AppRoute.CATALOG;
   }
+  /**
+   * 打开底栏内嵌的阅读设置（上游 ReadMenuActionDefs → OpenReadMenuRoute(ReadStyle)）。
+   * 不换 route：底栏展开是底栏自身状态，阅读页始终在原地（见 readerMenuRouteOpen 注释）。
+   */
   private openReaderSettings(openBottomActionConfig: boolean = false): void {
-    this.settingsReturnRoute = this.route;
     this.readerSettingsOpenBottomActionConfig = openBottomActionConfig;
-    this.route = AppRoute.READER_SETTINGS;
+    this.readerMenuRouteOpen = true;
+  }
+  /** 收起底栏内嵌路由，回到 Main（上游 ReadMenuBack）。 */
+  private closeReaderMenuRoute(): void {
+    this.readerSettingsOpenBottomActionConfig = false;
+    this.readerMenuRouteOpen = false;
   }
   private openSearch(): void {
     this.searchReturnRoute = this.route;
@@ -11143,13 +11699,36 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
-  /** 批8：按选中源配置门面的 HTTP 模式；未选中则清空回退系统 TTS。 */
+  /**
+   * 按当前默认引擎配置朗读门面，三分派（对齐上游 `ReadAloud.upReadAloudClass()`
+   * 按 `ttsEngine` 换实现类的做法）：
+   * ① 默认选择指向云引擎 → `configureCloud`；
+   * ② 默认选择指向 HTTP 源 → `configureHttp`；
+   * ③ 都没有 → `configureHttp(null, ...)` 回退系统 TTS。
+   */
   private async configureHttpSource(context: Context, rate: number): Promise<void> {
     // 批9b：预合成并发数取设置值（上游 ttsPreSynthesisConcurrency，clamp 1..8）。
     this.readAloudPlayer.setPreSynthesisConcurrency(this.readAloudSettings.preSynthesisConcurrency);
+    this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+    await ReadAloudVoiceRepository.load(context);
+    // ① 云引擎分支：引擎必须存在，音色按 speakerId 找回（缺音色时门面会报错停下）。
+    if (this.readAloudEngineSelection.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
+      const engines = await CloudTtsEngineRepository.getAll(context);
+      const engine = engines.find((item: CloudTtsEngine): boolean =>
+        item.id === this.readAloudEngineSelection.engineId);
+      if (engine !== undefined) {
+        const cloudVoice = ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+          item.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD &&
+          item.engineId === this.readAloudEngineSelection.engineId &&
+          item.speakerId === this.readAloudEngineSelection.speakerId);
+        this.readAloudPlayer.configureCloud(context, engine, cloudVoice ?? null);
+        console.info(`[CloudTts] 使用引擎 ${engine.name} 音色 ${cloudVoice === undefined ? '缺失' : cloudVoice.displayName}`);
+        return;
+      }
+    }
+    // ② HTTP 源分支。
     this.httpTtsSelection = await HttpTtsSelectionRepository.load(context);
     await HttpTtsRepository.load(context);
-    await ReadAloudVoiceRepository.load(context);
     const sources = HttpTtsRepository.getAll();
     const source = sources.find((s: HttpTts): boolean => s.id === this.httpTtsSelection.sourceId);
     if (source === undefined || this.httpTtsSelection.sourceId === 0) {
@@ -11162,8 +11741,12 @@ private canWriteInto(dir: string): boolean {
     console.info(`[HttpTts] 使用源 ${source.name} 音色 ${voice === undefined ? "默认" : voice.displayName}`);
   }
 
-  /** 批8：打开朗读引擎与音色页，先载入源/音色/选中态。 */
-  private async openAloudEnginePage(): Promise<void> {
+  /**
+   * 批8：打开朗读引擎与音色页，先载入源/音色/选中态。
+   * `returnTo` 记返回落点：设置首页进来回设置首页，配音页右上角进来回配音页
+   * （上游 `BookVoiceCastingScreen` 的 `onManageCloudTts` 就是这样一跳一回）。
+   */
+  private async openAloudEnginePage(returnTo: ProfileRoute = ProfileRoute.APP_ALOUD_SETTINGS): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
       await HttpTtsRepository.load(context);
@@ -11171,9 +11754,101 @@ private canWriteInto(dir: string): boolean {
       this.httpTtsSources = HttpTtsRepository.getAll();
       this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
       this.httpTtsSelection = await HttpTtsSelectionRepository.load(context);
+      this.cloudTtsEngines = await CloudTtsEngineRepository.getAll(context);
+      this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
     }
-    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSettingsReturn = returnTo;
     this.profileSubpage = ProfileRoute.ALOUD_ENGINE;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /** 打开「多角色识别」页（上游 MultiRoleRecognitionRouteScreen，无异步前置，直接切子页）。 */
+  private openMultiRoleRecognitionPage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.MULTI_ROLE_RECOGNITION;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /** 打开「朗读胶囊设置」页（上游 CastCapsuleStyleRouteScreen，无异步前置，直接切子页）。 */
+  private openCastCapsuleStylePage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.CAST_CAPSULE_STYLE;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /** 打开「角色声音池」页（上游 VoicePoolRouteScreen，无异步前置，直接切子页）。 */
+  private openVoicePoolPage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.VOICE_POOL;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /** 打开「背景音乐池」页（上游 BgmPoolRouteScreen，无异步前置，直接切子页）。 */
+  /** 打开「正则角色管理」页（上游 RegexCastRuleRouteScreen）。 */
+  private openRegexCastPage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.REGEX_CAST;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /** 打开 AI 服务商配置页（上游 `MainRouteAiProviderEdit` -> `AiProviderEditRouteScreen`）。 */
+  private openAiProviderEditPage(providerId: string): void {
+    this.aiProviderEditId = providerId;
+    this.profileSubpage = ProfileRoute.AI_PROVIDER_EDIT;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /**
+   * 打开「人物配音」页（上游 `MainRouteBookVoiceCasting` -> `BookVoiceCastingScreen`）。
+   * 书身份用 `Book.id`（本地 `Book` 没有 bookUrl 字段，`CastCharacter.bookUrl` 里存的就是它）。
+   */
+  /** 从阅读页打开 AI 对话，带上当前书与章节（上游 `ReadAiDelegate.kt:163-176 openAiChat`）。 */
+  private openReaderAiChat(): void {
+    this.aiChatBookUrl = BookRepository.bookUrlOf(this.selectedBook);
+    this.aiChatBookName = this.selectedBook.title;
+    this.aiChatBookAuthor = this.selectedBook.author;
+    this.aiChatChapterIndex = Math.max(0, this.selectedBook.chapterIndex ?? 0);
+    this.aiChatChapterTitle = this.selectedChapter;
+    this.profileDetailReturnRoute = AppRoute.READER;
+    this.profileSubpage = ProfileRoute.AI_CHAT;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /** 从「我的 → AI 对话」进入：不带阅读上下文（上游 `MainRouteAiChat` 无参分支）。 */
+  private openProfileAiChat(): void {
+    this.aiChatBookUrl = '';
+    this.aiChatBookName = '';
+    this.aiChatBookAuthor = '';
+    this.aiChatChapterIndex = -1;
+    this.aiChatChapterTitle = '';
+  }
+
+  /** 书卡点击：按 bookUrl 找书后开书详情（上游 `onOpenBookInfo(book)`）。 */
+  private openBookInfoByUrl(bookUrl: string): void {
+    if (bookUrl.length === 0) {
+      return;
+    }
+    const book = this.books.find((item: Book) => BookRepository.bookUrlOf(item) === bookUrl);
+    if (book !== undefined) {
+      this.openBookInfo(book);
+    }
+  }
+
+  private openBookVoiceCastingPage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.BOOK_VOICE_CASTING;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  private openVoiceEffectPage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.VOICE_EFFECT;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  private openBgmPoolPage(): void {
+    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+    this.profileSubpage = ProfileRoute.BGM_POOL;
     this.route = AppRoute.PROFILE_SUBPAGE;
   }
 
@@ -11211,44 +11886,6 @@ private canWriteInto(dir: string): boolean {
     this.showUnavailableAction(id === 0 ? "已切回系统朗读" : "已设为当前朗读引擎");
   }
 
-  /** 批8：从源拉取音色目录 {url}?catalog=1，写 read_aloud_voices。 */
-  private async fetchHttpCatalog(source: HttpTts): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      const catalog = await HttpTtsPlayer.fetchCatalog(context, source);
-      if (catalog.length === 0) {
-        this.showUnavailableAction("源未返回可用音色");
-        return;
-      }
-      const now = Date.now();
-      const incoming: ReadAloudVoice[] = catalog.map((item): ReadAloudVoice => ({
-        id: `${source.id}:${item.speakerId}`,
-        engineType: "http",
-        engineId: String(source.id),
-        speakerId: item.speakerId,
-        displayName: item.displayName,
-        traitsJson: "[]",
-        emotionCatalogJson: "[]",
-        managedBy: READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG,
-        enabled: true, available: true, excluded: false, revision: 0,
-        createdAt: now, updatedAt: now
-      }));
-      // 合并：保留被排除行与用户音色，目录音色同 id 覆盖。
-      const merged = ReadAloudVoiceRepository.getAll().filter(
-        (v: ReadAloudVoice): boolean => !(v.engineType === "http" && v.engineId === String(source.id) && v.excluded));
-      incoming.forEach((v: ReadAloudVoice): void => {
-        const idx = merged.findIndex((x: ReadAloudVoice): boolean => x.id === v.id);
-        if (idx >= 0) { merged[idx] = v; } else { merged.push(v); }
-      });
-      await ReadAloudVoiceRepository.save(context, merged);
-      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
-      this.showUnavailableAction(`已拉取 ${catalog.length} 个音色`);
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? error.message : "拉取音色失败");
-    }
-  }
-
   /** 批8：排除/恢复音色——不删行，只置 excluded（上游 excluded 语义）。 */
   private async toggleHttpVoiceExcluded(voice: ReadAloudVoice): Promise<void> {
     const context = this.getUIContext().getHostContext();
@@ -11273,6 +11910,358 @@ private canWriteInto(dir: string): boolean {
     await HttpTtsSelectionRepository.save(context, this.httpTtsSelection);
     this.showUnavailableAction(`已选音色：${voice.displayName}`);
   }
+  // ─────────────────────── 云 TTS（对齐上游 CloudTtsViewModel） ───────────────────────
+
+  /** 刷新云引擎与默认选择两个 @State；页面每次增删改后调用。 */
+  private async refreshCloudTtsState(context: Context): Promise<void> {
+    this.cloudTtsEngines = await CloudTtsEngineRepository.getAll(context);
+    this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+  }
+
+  /** 保存（新增/覆盖）一个云引擎，对齐上游 `saveEngine()`。 */
+  private async saveCloudTtsEngine(engine: CloudTtsEngine): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      await CloudTtsEngineRepository.upsert(context, engine);
+      await this.refreshCloudTtsState(context);
+      this.showUnavailableAction('云 TTS 引擎已保存');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '云 TTS 引擎保存失败');
+    }
+  }
+
+  /** 删除云引擎，同时清掉指向它的默认选择与该引擎下的音色行。 */
+  private async deleteCloudTtsEngine(id: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      await CloudTtsEngineRepository.delete(context, id);
+      // 上游 pruneAndPublish：云引擎消失后其音色成为孤儿，整行删。
+      const remaining = ReadAloudVoiceRepository.getAll().filter((voice: ReadAloudVoice): boolean =>
+        !(voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD && voice.engineId === id));
+      await ReadAloudVoiceRepository.save(context, remaining);
+      if (ReadAloudEngineSelectionRepository.matches(this.readAloudEngineSelection,
+        READ_ALOUD_VOICE_ENGINE_CLOUD, id)) {
+        this.readAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
+        await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+      }
+      await this.refreshCloudTtsState(context);
+      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+      this.showUnavailableAction('云 TTS 引擎已删除');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '云 TTS 引擎删除失败');
+    }
+  }
+
+  /**
+   * 设为默认引擎，对齐上游 `setDefaultEngine(engineType, engineId)`：
+   * 云引擎必须先有可用音色，否则提示 `cloud_tts_default_requires_voice`。
+   * 上游还有「仅本书」分支（写 Book.config.ttsEngine），本地书籍没有 config JSON，
+   * 这里只写全局选择，差异如实记在对照表。
+   */
+  private async selectReadAloudEngine(engineType: string, engineId: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    if (engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
+      const usable = ReadAloudVoiceRepository.getAll().find((voice: ReadAloudVoice): boolean =>
+        voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD && voice.engineId === engineId &&
+        voice.enabled && voice.available);
+      if (usable === undefined) {
+        this.showUnavailableAction('请先为该云 TTS 引擎保存至少一个音色，再设为默认引擎。');
+        return;
+      }
+      this.readAloudEngineSelection = {
+        engineType: engineType, engineId: engineId,
+        speakerId: usable.speakerId, displayName: usable.displayName
+      };
+    } else if (engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
+      this.readAloudEngineSelection = {
+        engineType: engineType, engineId: '', speakerId: '', displayName: '系统 TTS'
+      };
+    } else {
+      const source = HttpTtsRepository.getAll().find((item: HttpTts): boolean =>
+        String(item.id) === engineId);
+      this.readAloudEngineSelection = {
+        engineType: engineType, engineId: engineId, speakerId: '',
+        displayName: source === undefined ? engineId : source.name
+      };
+    }
+    await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+    this.showUnavailableAction('默认朗读引擎已更新');
+  }
+
+  /** 保存一个音色预设（新增或覆盖），对齐上游 `saveVoice()`。 */
+  private async saveCloudTtsVoice(voice: ReadAloudVoice): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      const next = ReadAloudVoiceRepository.getAll().filter((item: ReadAloudVoice): boolean =>
+        item.id !== voice.id);
+      next.push(voice);
+      await ReadAloudVoiceRepository.save(context, next);
+      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+      this.showUnavailableAction('音色预设已保存');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '音色预设保存失败');
+    }
+  }
+
+  /** 删除音色（单个或批量），对齐上游 `deleteVoices(ids)`。 */
+  /** 把一批音色加进声音池（上游 `VoicePoolStore.addMembers`，返回真正新增的条数）。 */
+  private async addCloudTtsVoicesToPool(poolId: string, voiceIds: string[]): Promise<number> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return 0;
+    }
+    const set: Set<string> = new Set<string>();
+    for (let index = 0; index < voiceIds.length; index++) {
+      const id = voiceIds[index];
+      if (id !== undefined) {
+        set.add(id);
+      }
+    }
+    return await VoicePoolStore.addMembers(context, poolId, set);
+  }
+
+  private async deleteCloudTtsVoices(ids: string[]): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      const next = ReadAloudVoiceRepository.getAll().filter((voice: ReadAloudVoice): boolean =>
+        ids.indexOf(voice.id) < 0);
+      await ReadAloudVoiceRepository.save(context, next);
+      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+      this.showUnavailableAction(ids.length > 1 ? `已删除 ${ids.length} 个音色` : '音色已删除');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '音色删除失败');
+    }
+  }
+
+  /** 恢复已排除音色（excluded 置 false），对齐上游 `RestoreExcludedVoices`。 */
+  private async restoreExcludedVoices(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    let restored = 0;
+    const next = ReadAloudVoiceRepository.getAll().map((voice: ReadAloudVoice): ReadAloudVoice => {
+      if (!voice.excluded) { return voice; }
+      restored += 1;
+      const updated = copyReadAloudVoice(voice);
+      updated.excluded = false;
+      updated.updatedAt = Date.now();
+      return updated;
+    });
+    if (restored === 0) {
+      this.showUnavailableAction('没有已排除的音色');
+      return;
+    }
+    await ReadAloudVoiceRepository.save(context, next);
+    this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+    this.showUnavailableAction(`已恢复 ${restored} 个音色`);
+  }
+
+  /** 拉取某引擎的在线音色目录，对齐上游 `discoverVoices()`；系统/HTTP 引擎返回空由页面退化。 */
+  private async fetchCloudTtsVoices(engineType: string, engineId: string): Promise<CloudTtsVoiceDescriptor[]> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return []; }
+    if (engineType !== READ_ALOUD_VOICE_ENGINE_CLOUD) { return []; }
+    try {
+      const engines = await CloudTtsEngineRepository.getAll(context);
+      const engine = engines.find((item: CloudTtsEngine): boolean => item.id === engineId);
+      return await this.cloudTtsSynthesizer.fetchVoices(engine);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '获取音色目录失败');
+      return [];
+    }
+  }
+
+  /** 连接测试，对齐上游 `testEngine()`：拉一次目录取首个音色做真实请求。 */
+  private async testCloudTtsEngine(engine: CloudTtsEngine): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      const voices = await this.cloudTtsSynthesizer.fetchVoices(engine);
+      const first = voices[0];
+      if (first === undefined) {
+        this.showUnavailableAction('该引擎没有可用音色，无法测试');
+        return;
+      }
+      this.showUnavailableAction('云 TTS 连接测试成功');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '云 TTS 连接测试失败');
+    }
+  }
+
+  /**
+   * 试听一个音色，对齐上游 `previewWith(editor, textOverride)`：
+   * 云引擎走 `CloudTtsAudioSynthesizer.synthesizeVoice` 写临时文件再播放；
+   * HTTP 引擎走既有 `HttpTtsPlayer`；系统引擎由 `SystemTtsPlayer` 直接念。
+   */
+  private async previewCloudTtsVoice(voice: ReadAloudVoice, text: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    const content = text.trim().length > 0 ? text.trim() : '欢迎使用云端多角色朗读，这是当前音色的试听效果。';
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
+      try {
+        const engines = await CloudTtsEngineRepository.getAll(context);
+        const engine = engines.find((item: CloudTtsEngine): boolean => item.id === voice.engineId);
+        if (engine === undefined) {
+          this.showUnavailableAction('云 TTS 引擎不存在');
+          return;
+        }
+        const dir = `${context.cacheDir}/cloud_tts_preview`;
+        const output = `${dir}/${Date.now()}.audio`;
+        const done = await this.cloudTtsSynthesizer.synthesizeVoice(
+          engine, voice, content, output, '', null);
+        if (!done) {
+          this.showUnavailableAction('云 TTS 没有返回有效音频');
+          return;
+        }
+        await CloudTtsPreviewPlayer.getInstance().play(output, this.readAloudSettings.ttsSpeechRate,
+          (): void => {}, (message: string) => this.showUnavailableAction(message));
+      } catch (error) {
+        this.showUnavailableAction(error instanceof Error ? error.message : '试听生成失败');
+      }
+      return;
+    }
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
+      this.showUnavailableAction('系统 TTS 音色请在听书页试听');
+      return;
+    }
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_HTTP) {
+      // 上游 CloudTtsViewModel.kt:596-610 的 ENGINE_HTTP 分支：按 voice 自己的源与音色合成一句
+      // 到 cacheDir，再交给 PlayPreview 播一次；失败文案直接来自合成异常。
+      try {
+        await HttpTtsRepository.load(context);
+        const source = HttpTtsRepository.getAll().find(
+          (item: HttpTts): boolean => item.id.toString() === voice.engineId);
+        if (source === undefined) {
+          this.showUnavailableAction(`HTTP TTS 引擎不存在：${voice.engineId}`);
+          return;
+        }
+        const output = `${context.cacheDir}/cloud_tts_preview/${Date.now()}.audio`;
+        await HttpTtsPlayer.synthesizeToFile(context, source, voice, content, '', output);
+        await CloudTtsPreviewPlayer.getInstance().play(output, this.readAloudSettings.ttsSpeechRate,
+          (): void => {}, (message: string) => this.showUnavailableAction(message));
+      } catch (error) {
+        this.showUnavailableAction(error instanceof Error ? error.message : '试听生成失败');
+      }
+      return;
+    }
+    this.showUnavailableAction('该音色的引擎类型不受支持');
+  }
+
+  /**
+   * 导入 TTS：选一个 json/txt 文件，按上游 `importHttpTtsSource(text)` 解析后合并入库。
+   * 上游先出勾选页再保存；本地 `HttpTtsRepository.importSources` 是「同 id 覆盖、其余新增」
+   * 的合并语义，没有可勾选的中转页，故直接落库并报条数。
+   */
+  private async importHttpTtsSource(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    let uris: string[] = [];
+    try {
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['TTS 配置|.json,.txt'];
+      uris = await new picker.DocumentViewPicker(context).select(options);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `选择文件失败：${error.message}` : '选择文件失败');
+      return;
+    }
+    const uri = uris[0];
+    if (uri === undefined) { return; }
+    try {
+      const raw = fileIo.readTextSync(uri);
+      const parsed = HttpTtsImporter.parseSources(raw);
+      if (parsed.sources.length === 0) {
+        this.showUnavailableAction('格式错误：没有解析到任何朗读源');
+        return;
+      }
+      const outcome = await HttpTtsRepository.importSources(context, parsed.sources);
+      this.httpTtsSources = HttpTtsRepository.getAll();
+      this.showUnavailableAction(
+        `导入完成：新增 ${outcome.added}，更新 ${outcome.updated}，跳过 ${outcome.skipped}`);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : '导入失败');
+    }
+  }
+
+  /** 导出 TTS：把当前全部朗读源写成 httpTTS.json 存到用户选的位置（上游 `exportHttpTtsFile`）。 */
+  private async exportHttpTtsSource(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    const json = HttpTtsRepository.exportSources(HttpTtsRepository.getAll());
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = ['httpTTS.json'];
+      options.fileSuffixChoices = ['TTS 配置|.json'];
+      const uris = await new picker.DocumentViewPicker(context).save(options);
+      const uri = uris[0];
+      if (uri === undefined) { return; }
+      const target = fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        fileIo.writeSync(target.fd, json);
+      } finally {
+        fileIo.closeSync(target);
+      }
+      this.showUnavailableAction('导出成功');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `导出失败：${error.message}` : '导出失败');
+    }
+  }
+
+  /**
+   * 拷贝 TTS 配置直链：上游 `exportHttpTtsUrl()` 用 `DirectLinkUpload.upLoad` 把
+   * httpTTS.json 传到用户配置的图床/中转，拿到下载地址后写进剪贴板。
+   * 未配置直链规则时上游抛「上传url未配置」，这里照旧把原因报出来。
+   */
+  private async copyHttpTtsUrl(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      const rule: DirectLinkRule = await DirectLinkUploadStore.loadRule(context);
+      const json = HttpTtsRepository.exportSources(HttpTtsRepository.getAll());
+      const url = await DirectLinkUpload.upload(context, 'httpTTS.json', json, 'application/json', rule);
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.showUnavailableAction('已拷贝 URL');
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '拷贝 URL 失败');
+    }
+  }
+
+  /** 清理全部 TTS 缓存：上游 `ClearTtsCache` 清 HTTP 与云 TTS 两处临时文件。 */
+  private clearAllTtsCache(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    HttpTtsPlayer.getInstance().clearCache(context);
+    const dir = `${context.cacheDir}/cloud_tts_preview`;
+    try {
+      if (fileIo.accessSync(dir)) {
+        fileIo.rmdirSync(dir);
+      }
+    } catch (error) {
+      console.warn(`[Index] 清理云 TTS 试听缓存失败: ${error}`);
+    }
+    this.showUnavailableAction('朗读缓存已清空');
+  }
+
+  /**
+   * 打开 HTTP TTS 源的登录页：上游 `OpenHttpTtsLogin(engineId)` 用源里的 loginUrl
+   * 开 WebView，登录态由 CookieJar 接管。本地复用既有 `sourceWebUrl` 通用 WebView 页。
+   */
+  private openHttpTtsLogin(engineId: string): void {
+    const source = HttpTtsRepository.getAll().find((item: HttpTts): boolean =>
+      String(item.id) === engineId);
+    const loginUrl = source === undefined ? undefined : source.loginUrl;
+    if (loginUrl === undefined || loginUrl.trim().length === 0) {
+      this.showUnavailableAction('该朗读源没有配置登录地址');
+      return;
+    }
+    this.openSourceWeb(loginUrl.trim());
+  }
+
   /**
    * 底栏「朗读」：点一次开始，再点停止。
    * 上游 ReadMenuActionDefs.kt:407-418 / ReadBookViewModel.kt:895 的点击分支；
@@ -11287,6 +12276,12 @@ private canWriteInto(dir: string): boolean {
       this.clearAloudTimer();
       this.aloudStateNum = ReadAloudState.IDLE;
       return;
+    }
+    // 上游 ReadBookController.kt:2646-2656 readAloudFromComposeVisibleStart()：
+    // 未在朗读时先问阅读页「屏幕第一行正文在哪」，命中且章号一致就从那里起念；
+    // 拿不到才退回从头念（`:2660 if (!readAloudFromComposeVisibleStart()) ReadBook.readAloud()`）。
+    if (startPosition < 0) {
+      startPosition = this.resolveVisibleReadAloudStart();
     }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
@@ -11313,9 +12308,25 @@ private canWriteInto(dir: string): boolean {
       this.applyHttpCacheRetention(true);
       // 切段坐标必须与画布同口径：用与 ReaderPage 相同的缩进与特殊样式参数，
       // 否则 SpeechUnit.start/end 与 LocalReaderLineItem.startPosition 错位，高亮会跑偏。
-      const semantic = LocalTextSemantics.parse(this.readerContent, this.readerParagraphIndent, this.readerAdaptSpecialStyle);
-      const body = semantic.content;
-      const units: SpeechUnit[] = SpeechSegmenter.segment(body, settings.contentSplitMode, settings.contentSplitSymbols);
+      // 整条链路（角色标签 → 语义文本 → 切段 → 按台词边界再切）收在 `ReadAloudUnits.build`，
+      // 与听书下载共用同一份实现——上游注释原文：「预合成必须与实时朗读用同一种划分方式解析，
+      // 否则预合成好的音频与实际朗读单元对不上」（`HttpReadAloudService.kt:1069-1070`）。
+      const aloudBookUrl: string = this.selectedBook.contentPath ?? '';
+      const aloudChapterIndex: number = this.selectedBook.chapterIndex ??
+        BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
+      const built = await ReadAloudUnits.build(context, {
+        rawBody: this.readerContent,
+        paragraphIndent: this.readerParagraphIndent,
+        adaptSpecialStyle: this.readerAdaptSpecialStyle,
+        contentSplitMode: settings.contentSplitMode,
+        contentSplitSymbols: settings.contentSplitSymbols,
+        multiRoleCast: settings.multiRoleCast,
+        bgmAssign: settings.bgmAssign,
+        bookUrl: aloudBookUrl,
+        chapterIndex: aloudChapterIndex
+      });
+      const body = built.body;
+      const units: SpeechUnit[] = built.units;
       if (units.length === 0) {
         this.showUnavailableAction('本章没有可朗读的内容');
         return;
@@ -11356,8 +12367,13 @@ private canWriteInto(dir: string): boolean {
           startIndex = i;
         }
       }
+      // 听书下载过的句子要在下载区按同名文件命中（上游 `speakFileForPlay` 先认下载区），
+      // 文件名第一段是章名 md5、目录按书分，所以书标识与章名必须透传到合成层。
+      this.readAloudPlayer.setBookContext(aloudBookUrl, this.selectedChapter);
       this.readAloudPlayer.load(units, startIndex);
       this.aloudTexts = this.readAloudPlayer.allUnitTexts();
+      this.aloudUnitStarts = this.readAloudPlayer.unitStarts();
+      this.aloudChapterLength = this.readAloudPlayer.chapterLength();
       this.aloudCurrentText = this.readAloudPlayer.unitText(startIndex);
       this.aloudNextText = this.readAloudPlayer.unitText(startIndex + 1);
       this.aloudUnitTotal = units.length;
@@ -11374,7 +12390,10 @@ private canWriteInto(dir: string): boolean {
         onPause: (): void => { this.readAloudPlayer.pause(); },
         onNext: (): void => { this.onAloudNext(); },
         onPrevious: (): void => { this.onAloudPrevious(); },
-        onStop: (): void => { this.onAloudStop(); }
+        onStop: (): void => { this.onAloudStop(); },
+        // 拔耳机/断蓝牙即暂停，对齐上游 BaseReadAloudService.kt:292-299 的
+        // ACTION_AUDIO_BECOMING_NOISY 分支。
+        onAudioBecomingNoisy: (): void => { this.readAloudPlayer.pause(); }
       };
       ReadAloudBackgroundTask.setControlHandlers(handlers);
       ReadAloudBackgroundTask.begin(context).then((): void => {
@@ -11394,17 +12413,27 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
-  /** 时长档定时：到点立刻停（上游 finishCurrentChapterAfterTimer 默认 false）。 */
+  /**
+   * 时长档定时。上游 BaseReadAloudService.kt:1236-1275 doDs()：到点时若
+   * `finishCurrentChapterAfterTimer` 为真，只把 `finishChapterAtIndex` 装成当前章，
+   * 不立刻停，等这一章读完再停；否则立刻 stop。
+   * 本地朗读到章末即自然结束（不自动续章），所以装臂等价于「到点不再停、让它念完本章」。
+   */
   private scheduleAloudTimer(): void {
     this.clearAloudTimer();
+    this.aloudFinishChapterArmed = false;
     const s = this.readAloudSettings;
     if (s.timerMode === 'minute' && s.ttsTimer > 0) {
       this.readAloudTimerId = setTimeout((): void => {
+        this.readAloudTimerId = -1;
+        if (s.finishCurrentChapterAfterTimer) {
+          this.aloudFinishChapterArmed = true;
+          return;
+        }
         this.readAloudPlayer.stop();
         ReadAloudBackgroundTask.end();
         this.readAloudActive = false;
         this.aloudStateNum = ReadAloudState.IDLE;
-        this.readAloudTimerId = -1;
       }, s.ttsTimer * 60 * 1000);
     }
   }
@@ -11417,9 +12446,43 @@ private canWriteInto(dir: string): boolean {
   private onAloudPauseToggle(): void {
     if (this.readAloudPlayer.state() === ReadAloudState.PLAYING) {
       this.readAloudPlayer.pause();
-    } else {
-      this.readAloudPlayer.play();
+      return;
     }
+    // 上游 ReadBookController.kt:2667-2668：
+    // `val restartFromVisibleStart = pageChanged && readAloudFromComposeVisibleStart()`。
+    // 暂停期间翻过页，继续时改从可见首行重起，而不是接着念旧位置。
+    const restartFromVisibleStart = this.readerPageChangedSinceAloudPause;
+    this.readerPageChangedSinceAloudPause = false;
+    if (restartFromVisibleStart) {
+      const visibleStart = this.resolveVisibleReadAloudStart();
+      if (visibleStart >= 0) {
+        void this.toggleReadAloud(visibleStart);
+        return;
+      }
+    }
+    this.readAloudPlayer.play();
+  }
+
+  /**
+   * 「屏幕第一行正文」的原文坐标；拿不到或章号对不上返回 -1。
+   * 对齐上游 `readAloudFromComposeVisibleStart()`（ReadBookController.kt:2646-2656）：
+   * provider 为空、或 `position.chapterIndex != ReadBook.durChapterIndex` 时都算失败。
+   */
+  private resolveVisibleReadAloudStart(): number {
+    const provider = this.visibleBodyTextProvider;
+    if (provider === undefined) {
+      return -1;
+    }
+    const position = provider();
+    if (position === undefined) {
+      return -1;
+    }
+    const currentChapter: number = this.selectedBook.chapterIndex ??
+      BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
+    if (position.chapterIndex !== currentChapter) {
+      return -1;
+    }
+    return position.chapterPosition;
   }
 
   private onAloudStop(): void {
@@ -11462,14 +12525,16 @@ private canWriteInto(dir: string): boolean {
   }
 
   private async onAloudRateChange(rate: number): Promise<void> {
+    // 上游 ReadAloudDelegate.kt:520 落库前 coerceIn(0, 80)，本地同样钳一次，防止越界值进偏好。
+    const clamped = coerceReadAloudSpeed(rate);
     const updated = copyReadAloudSettings(this.readAloudSettings);
-    updated.ttsSpeechRate = rate;
+    updated.ttsSpeechRate = clamped;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
-    // 批8：HTTP 源下 setSpeed 真生效——正在播放则即时改 AVPlayer 速度；系统 TTS 无此 API。
+    // HTTP 源下 setPlaybackRate 真生效——正在播放则即时改 AVPlayer 倍率；系统 TTS 无此 API。
     if (this.readAloudPlayer.isHttpMode() && this.readAloudActive) {
-      HttpTtsPlayer.getInstance().applyRate(rate);
+      HttpTtsPlayer.getInstance().applyRate(clamped);
     }
   }
 
@@ -11491,11 +12556,13 @@ private canWriteInto(dir: string): boolean {
     this.route = AppRoute.BOOKSHELF;
   }
 
-  private async onAloudTimerChange(mode: string, minutes: number, chapters: number): Promise<void> {
+  private async onAloudTimerChange(mode: string, minutes: number, chapters: number,
+    finishAfterChapter: boolean): Promise<void> {
     const updated = copyReadAloudSettings(this.readAloudSettings);
     updated.timerMode = mode;
     updated.ttsTimer = minutes;
     updated.timerChapters = chapters;
+    updated.finishCurrentChapterAfterTimer = finishAfterChapter;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
@@ -11531,15 +12598,120 @@ private canWriteInto(dir: string): boolean {
     return '聆小珊';
   }
 
-  /** 音色切换：系统 TTS 仅 3 个 person，重建引擎后从当前句续播。 */
-  private onPlayerSelectVoice(person: number): void {
-    this.currentVoicePerson = person;
-    this.aloudVoiceName = this.voiceNameFor(person);
-    this.readAloudPlayer.setVoicePerson(person);
+  /**
+   * 系统 TTS 的音色行。
+   *
+   * 上游系统音色由 `TTSReadAloudService` 从平台引擎枚举后写进 `read_aloud_voices`
+   * （`engineType = system`、`engineId` 是引擎包名、`speakerId` 是音色名）。
+   * 本地 SDK 的 `TextToSpeechEngine` 没有枚举人声的 API，只有 createEngine 的 person 值，
+   * 因此这里固定三条与 `setVoicePerson` 取值一一对应，字段形态与上游一致
+   * （speakerId 承载 person 的十进制串），让分组与选中判定走同一套纯函数。
+   */
+  private systemVoiceRows(): ReadAloudVoice[] {
+    const people: number[] = [13, 21, 8];
+    const rows: ReadAloudVoice[] = [];
+    people.forEach((person: number): void => {
+      rows.push({
+        id: `system::${person}`,
+        engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM,
+        engineId: '',
+        speakerId: String(person),
+        displayName: this.voiceNameFor(person),
+        traitsJson: '[]',
+        emotionCatalogJson: '[]',
+        managedBy: 'user',
+        enabled: true, available: true, excluded: false, revision: 0,
+        createdAt: 0, updatedAt: 0
+      });
+    });
+    return rows;
+  }
+
+  /**
+   * 听书页音色面板的两级目录（引擎 → 音色）。
+   *
+   * 上游 `ReadAloudPlayerCoordinator.kt:442-476 mapVoiceItems` 把系统、HTTP、云端三类
+   * 音色放在同一张 `read_aloud_voices` 表里统一过滤分组；本地系统音色不在表里
+   * （见 `systemVoiceRows`），所以先拼接再交给同一个纯函数分组。
+   */
+  private playerVoiceGroups(): ReadAloudVoiceGroupUi[] {
+    const merged: ReadAloudVoice[] = this.systemVoiceRows();
+    ReadAloudVoiceRepository.getAll().forEach((voice: ReadAloudVoice): void => {
+      merged.push(voice);
+    });
+    return groupReadAloudVoices(merged, undefined, this.readAloudEngineSelection, this.currentVoicePerson);
+  }
+
+  /**
+   * 音色切换，对齐上游 `ReadAloudPlayerCoordinator.kt:380-442 selectVoice(voiceId)`：
+   * 按音色所属引擎改写当前朗读实现（本地落在 `readAloudEngineSelection`），
+   * 重建后正在播就续播。
+   *
+   * 本地系统 TTS 没有引擎包名，person 才是 createEngine 的入参，因此系统音色走
+   * `setVoicePerson`；云/HTTP 音色按 `engineType` 写选择并把 person 复位成 0。
+   */
+  private async onPlayerSelectVoice(person: number, voiceId: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    const voice = ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+      item.id === voiceId);
+    if (voice === undefined) {
+      // 系统音色（不在 read_aloud_voices 表里）：写系统引擎 + person。
+      this.currentVoicePerson = person;
+      this.aloudVoiceName = this.voiceNameFor(person);
+      this.readAloudPlayer.setVoicePerson(person);
+      if (context !== undefined) {
+        this.readAloudEngineSelection = {
+          engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM, engineId: '',
+          speakerId: '', displayName: '系统 TTS'
+        };
+        await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+      }
+      if (this.readAloudActive) { this.readAloudPlayer.play(); }
+      return;
+    }
+    // 云 / HTTP 音色：写对应引擎选择，person 归零（非系统 TTS）。
+    this.currentVoicePerson = 0;
+    this.aloudVoiceName = voice.displayName.length > 0 ? voice.displayName : voice.speakerId;
+    this.readAloudEngineSelection = {
+      engineType: voice.engineType,
+      engineId: voice.engineId,
+      speakerId: voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD ? voice.speakerId : '',
+      displayName: this.aloudVoiceName
+    };
+    if (context !== undefined) {
+      await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+      await this.configureHttpSource(context, this.readAloudSettings.ttsSpeechRate);
+    }
     if (this.readAloudActive) { this.readAloudPlayer.play(); }
   }
 
   /** 进度条/正文点选：跳到指定句，当前句则不重复 seek（避免拖动抖动重建引擎）。 */
+  /** 听书页目录行：对齐上游 PlayerChapterUi(index, title, isVolume, tocLevel)。 */
+  private playerChapterRows(): PlayerChapterRow[] {
+    const rows: PlayerChapterRow[] = [];
+    const chapters = BookRepository.cachedChapters(this.selectedBook);
+    for (const chapter of chapters) {
+      rows.push({ index: chapter.index, title: chapter.title, isVolume: chapter.isVolume, tocLevel: chapter.tocLevel });
+    }
+    return rows;
+  }
+
+  /**
+   * 听书页底栏进度条：上游按章内字符位置 seek（ReadAloudPlayerScreen.kt:230-240 的 SeekTo(chapterPosition)）。
+   * 本地按「该字符位置落在第几句」换算成句序再 seek，落在同一句内即为同一朗读起点。
+   */
+  private onPlayerSeekPosition(position: number): void {
+    const starts = this.aloudUnitStarts;
+    if (starts.length === 0) { return; }
+    let target = 0;
+    for (let i = 0; i < starts.length; i++) {
+      const start = starts[i];
+      if (start !== undefined && start > position) { break; }
+      target = i;
+    }
+    this.onPlayerSeek(target);
+  }
+
   private onPlayerSeek(index: number): void {
     if (index === this.readAloudPlayer.currentIndex()) { return; }
     this.readAloudPlayer.seekTo(index);
@@ -11623,7 +12795,9 @@ private canWriteInto(dir: string): boolean {
     }
   }
   private async setReaderImageStyle(imageStyle: string): Promise<void> {
-    const allowedStyles: string[] = ['DEFAULT', 'FULL', 'TEXT', 'SINGLE'];
+    // 上游 `ReaderImageLayoutMode`（`ReaderChapterBlockMeasurer.kt:44`）五档，
+    // 菜单侧另有 LEFT / RIGHT 只走书级配置（`LegacyReaderChapterPaginator.kt:154-159`）。
+    const allowedStyles: string[] = ['DEFAULT', 'FULL', 'TEXT', 'SINGLE', 'STANDALONE', 'LEFT', 'RIGHT'];
     if (!allowedStyles.includes(imageStyle) || this.selectedBook.imageStyle === imageStyle) { return; }
     const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
     updatedBook.imageStyle = imageStyle;
@@ -11973,38 +13147,42 @@ private canWriteInto(dir: string): boolean {
       `totalMs=${Date.now() - selectStartedAt} title=${title}`);
   }
   /**
-   * 阅读页要邻章正文时调用（页层批次 4，滚动模式邻章预排）。
+   * 阅读页要邻章正文时调用（页层批次 4，邻章预排）。
    *
    * `readChapter` 不依赖 UIContext，任意上下文可调；它会走
    * `applyChapterContentAsync`（含一次 taskpool 往返替换规则），单章几十到几百毫秒。
    * 三道去重：同一章在途、已是当前章、已经下发过，直接返回，避免每次重排都读一遍盘。
+   *
+   * 阅读页两侧同时预读（上游 `ReaderChapterInputWindow` 三槽常驻），所以去重按章
+   * 记账。两次读盘各自回写 `readerAdjacentChapterPayload`——每次赋值都是一次
+   * `@State` 变更，阅读页的 `@Watch` 会各触发一次，两侧正文都能落地。
    *
    * 期间用户可能已经手动换章过去：读盘回来要重新核对章号，
    * 过期结果直接丢，不写 `readerAdjacentChapterPayload`。
    */
   private async requestAdjacentChapter(chapterIndex: number): Promise<void> {
     if (chapterIndex < 0 || chapterIndex === this.selectedBook.chapterIndex) { return; }
-    if (this.readerAdjacentChapterPending === chapterIndex) { return; }
-    if (this.readerAdjacentChapterDelivered === chapterIndex) { return; }
+    if (this.readerAdjacentChapterPending.has(chapterIndex)) { return; }
+    if (this.readerAdjacentChapterDelivered.has(chapterIndex)) { return; }
     const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
     const title = chapters[chapterIndex];
     if (title === undefined) { return; }
-    this.readerAdjacentChapterPending = chapterIndex;
+    this.readerAdjacentChapterPending.add(chapterIndex);
     const startedAt = Date.now();
     let content = '';
     try {
       content = await BookRepository.readChapter(this.selectedBook, title, chapterIndex);
     } catch (_) {
       // 邻章读不到不影响本章阅读，静默放弃；下次重排会再试。
-      this.readerAdjacentChapterPending = -1;
+      this.readerAdjacentChapterPending.delete(chapterIndex);
       return;
     }
-    this.readerAdjacentChapterPending = -1;
+    this.readerAdjacentChapterPending.delete(chapterIndex);
     // 读盘期间已经换过去了：这一章现在就是正文章，不能再当邻章下发。
     if (chapterIndex === this.selectedBook.chapterIndex) { return; }
     // 章号与正文编在一份载荷里一次赋值，阅读页不会看到「新章号 + 旧正文」的中间帧。
     this.readerAdjacentChapterPayload = `${chapterIndex}\u0000${content}`;
-    this.readerAdjacentChapterDelivered = chapterIndex;
+    this.readerAdjacentChapterDelivered.add(chapterIndex);
     console.info(`[ReaderBench] adjacentRead chapter=${chapterIndex} ms=${Date.now() - startedAt} ` +
       `length=${content.length}`);
   }
@@ -12160,10 +13338,226 @@ private canWriteInto(dir: string): boolean {
     await CacheSettingsRepository.load(context);
   }
 
+  /**
+   * 私密闸门（i 表 I-27）。判定式照抄上游 `PrivateReadGateUiState.isLocked`：
+   * 未授权、这本书是私密内容、且「打开书籍时验证」开关开着，才拦。
+   *
+   * 上游 `isLocked` 是**派生**的而不是一次判定的结果：解锁成功后 access 会变化，状态自然翻到
+   * 未锁定，「验证成功后自动进阅读器」因此不需要额外的回调管道。本地同样每次 build 重算。
+   */
+  private readerGateLocked(): boolean {
+    if (this.privateEnabled !== true) { return false; }
+    if (!this.privateVerifyOnOpenBook) { return false; }
+    const book = this.selectedBook;
+    if (!isPrivateBook(book, this.privateGroupIds())) { return false; }
+    const bookKey = this.readerGateBookKey();
+    if (bookKey.length === 0) { return false; }
+    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+      // 读一下订阅到的授权集合，让 grant() 之后能触发重绘。
+      const groupId = this.readerGateGroupId();
+      const granted = this.privateGrantedBookKeys.indexOf(bookKey) >= 0
+        || (groupId > 0 && this.privateGrantedGroupIds.indexOf(groupId) >= 0);
+      return !granted;
+    }
+    if (this.privateUnlocked) { return false; }
+    return requiresPrivateUnlock(bookKey, this.readerGateGroupId());
+  }
+
+  /** 闸门判定用的书籍标识，与书架同一个口径（`BookRepository.bookUrlOf`）。 */
+  private readerGateBookKey(): string {
+    return BookRepository.bookUrlOf(this.selectedBook);
+  }
+
+  /** 当前私密分组的 id 列表。 */
+  private privateGroupIds(): number[] {
+    return this.bookGroups
+      .filter((group: BookGroup) => group.isPrivate === true)
+      .map((group: BookGroup) => group.groupId);
+  }
+
+  /** 这本书命中的第一个私密分组 id，没有则 0。 */
+  private readerGateGroupId(): number {
+    const names = this.selectedBook.groupNames ?? [];
+    const hit = this.bookGroups.find((group: BookGroup) =>
+      group.isPrivate === true && names.includes(group.groupName));
+    return hit === undefined ? 0 : hit.groupId;
+  }
+
+  private readerCanUseBiometricShortcut(): boolean {
+    return PrivateAccessRepository.isBiometricEnabled()
+      && PrivateAccessRepository.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
+  }
+
+  /**
+   * 上游 `requestUnlock()`：没设密码先去设密码；能用生物识别就走生物识别；
+   * 否则弹密码对话框。
+   */
+  private requestReaderUnlock(): void {
+    if (!this.privateHasPassword) {
+      this.openProfileDetail(ProfileRoute.APP_PRIVACY_SETTINGS);
+      return;
+    }
+    this.readerPasswordError = '';
+    if (this.readerCanUseBiometricShortcut()) {
+      PrivateAccessRepository.authenticateBiometric(
+        () => { this.completeReaderUnlock(); },
+        (_message: string) => { this.openReaderPasswordDialog(); },
+      );
+      return;
+    }
+    this.openReaderPasswordDialog();
+  }
+
+  /** 上游 `submitPassword`：校验通过即翻到未锁定，闸门自然放行。 */
+  private async submitReaderPassword(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    if (this.readerPasswordInput.length === 0) { return; }
+    const ok = await PrivateAccessRepository.verifyPassword(context, this.readerPasswordInput);
+    if (!ok) {
+      this.readerPasswordError = '密码错误';
+      this.closeReaderPasswordDialog();
+      this.showUnavailableAction('密码错误');
+      return;
+    }
+    this.closeReaderPasswordDialog();
+    this.completeReaderUnlock();
+  }
+
+  /** 上游 `completeUnlock`：「每次都验证」档只给这一本书/分组授权，其余档解锁整个会话。 */
+  private completeReaderUnlock(): void {
+    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+      PrivateAccessRepository.grant(this.readerGateBookKey(), this.readerGateGroupId());
+    } else {
+      PrivateAccessRepository.unlock();
+    }
+    this.readerPasswordInput = '';
+    this.readerPasswordError = '';
+  }
+
+  /**
+   * 离开阅读器即撤销本次授权，对应上游 `DisposableEffect(state.bookUrl) { onDispose { revokeGrant } }`。
+   * 授权范围是「这一次阅读」而不是「这个会话」，回到书架时卡片要重新脱敏。
+   */
+  private revokeReaderGrant(): void {
+    const bookKey = this.readerGateBookKey();
+    if (bookKey.length === 0) { return; }
+    PrivateAccessRepository.revoke(bookKey, this.readerGateGroupId());
+  }
+
+  private isReaderFamilyRoute(route: AppRoute): boolean {
+    return route === AppRoute.READER || route === AppRoute.CATALOG
+      || route === AppRoute.CATALOG_FULLSCREEN
+      || route === AppRoute.READER_SETTINGS || route === AppRoute.READ_ALOUD_SETTINGS
+      || route === AppRoute.READER_SEARCH;
+  }
+
+  /** 上游 `LaunchedEffect(state.isLocked)` 自动弹一次验证：这一次点击本身就该是解锁动作。 */
+  private maybeAutoUnlockReader(): void {
+    if (this.readerAutoUnlockLaunched) { return; }
+    if (this.route !== AppRoute.READER) { return; }
+    if (!this.readerGateLocked()) { return; }
+    this.readerAutoUnlockLaunched = true;
+    this.requestReaderUnlock();
+  }
+
+  private openReaderPasswordDialog(): void {
+    if (this.readerPasswordDialogId >= 0) { return; }
+    this.readerPasswordInput = '';
+    this.readerPasswordDialogBuilder = (): void => { this.ReaderPasswordDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.readerPasswordDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => {
+        this.readerPasswordDialogId = -1;
+        this.readerPasswordInput = '';
+        this.readerPasswordError = '';
+      }
+    }).then((id: number) => {
+      this.readerPasswordDialogId = id;
+    }).catch((error: Error) => {
+      console.error(`[Index] 打开阅读器密码对话框失败: ${error}`);
+    });
+  }
+
+  private closeReaderPasswordDialog(): void {
+    if (this.readerPasswordDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.readerPasswordDialogId);
+      this.readerPasswordDialogId = -1;
+    }
+    this.readerPasswordInput = '';
+    this.readerPasswordError = '';
+  }
+
+  /**
+   * 锁定页，对应上游 `PrivateLockedContent.kt:305-321 PrivateLockedPage`：
+   * 居中、72dp 圆底锁图标、标题、说明、主按钮。判定期间上游渲染空 Box
+   * （「绝不能先渲染阅读器再遮住」），本地由调用方直接不组合 ReaderPage。
+   */
+  @Builder
+  private ReaderLockedPanel() {
+    Column() {
+      Column() {
+        AppGlyph({ name: 'lock', glyphSize: 32, tint: this.themeColorTextSecondary })
+      }
+      .width(72)
+      .height(72)
+      .borderRadius(36)
+      .backgroundColor(this.themeColorSurfaceElevated)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+
+      Text('该书已隐藏')
+        .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
+        .textAlign(TextAlign.Center).margin({ top: 12 })
+      Text(this.privateHasPassword ? '验证后打开这本书。' : '请先设置本地密码，才能使用私密分组与私密书籍。')
+        .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
+        .textAlign(TextAlign.Center).margin({ top: 8 })
+      Text(this.privateHasPassword ? '验证' : '设置本地密码')
+        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+        .backgroundColor(this.themeColorSurfaceElevated)
+        .borderRadius(16)
+        .padding({ left: 18, right: 18, top: 8, bottom: 8 })
+        .margin({ top: 16 })
+        .onClick(() => { this.requestReaderUnlock(); })
+    }
+    .width('100%').height('100%')
+    .padding({ left: 24, right: 24, top: 32, bottom: 32 })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor(this.getPaperColor())
+  }
+
+  /** 密码对话框，对应上游 `PrivateReadGate` 里的 `AppAlertDialog` + 密码输入框。 */
+  @Builder
+  private ReaderPasswordDialog() {
+    AppAlertDialog({
+      title: '输入本地密码',
+      confirmText: '确认',
+      dismissText: '取消',
+      onConfirm: () => { void this.submitReaderPassword(); },
+      onDismiss: () => { this.closeReaderPasswordDialog(); }
+    }) {
+      DialogTextInput({
+        initialText: this.readerPasswordInput,
+        placeholder: '输入本地密码',
+        maxLines: 1,
+        isPassword: true,
+        onValueChange: (value: string) => { this.readerPasswordInput = value; }
+      })
+    }
+  }
+
   private openProfileDetail(destination: ProfileRoute): void {
     this.profileDetailReturnRoute = this.route;
     this.profileSubpage = destination;
     this.route = AppRoute.PROFILE_SUBPAGE;
+    // 从「我的」进 AI 对话时不带阅读上下文（上游 `MainRouteAiChat` 无参分支）；
+    // 阅读页那条入口走 openReaderAiChat()，会在设 route 之前填好上下文。
+    if (destination === ProfileRoute.AI_CHAT) {
+      this.openProfileAiChat();
+    }
   }
 
   /**
@@ -12275,6 +13669,17 @@ private canWriteInto(dir: string): boolean {
       this.readerImagePreviewCloseRevision++;
       return true;
     }
+    // 快速标记面板由划词菜单打开、上游 Popup 在最上层，返回键先关它
+    // （`MarkingSheet.kt:237-247` 的 `dismissOnBackPress = true`）。
+    if (this.readerQuickMarkOpen) {
+      this.readerQuickMarkCloseRevision++;
+      return true;
+    }
+    // 划词菜单展开时返回键先关它（上游 Popup 的 dismissOnBackPress）。
+    if (this.readerSelectionMenuOpen) {
+      this.readerSelectionMenuCloseRevision++;
+      return true;
+    }
     if (this.route === AppRoute.BOOK_INFO_EDIT) {
       // 编辑页是详情页的下级：返回详情，不是回书架。
       this.route = AppRoute.BOOK_INFO;
@@ -12340,7 +13745,25 @@ private canWriteInto(dir: string): boolean {
       } else if (this.profileSubpage === ProfileRoute.APP_SETTINGS) {
         this.route = this.profileDetailReturnRoute;
       } else if (this.profileSubpage === ProfileRoute.ALOUD_ENGINE) {
+        this.profileSubpage = this.profileSettingsReturn;
+      } else if (this.profileSubpage === ProfileRoute.TTS_CACHE) {
         this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.MULTI_ROLE_RECOGNITION) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.CAST_CAPSULE_STYLE) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.VOICE_POOL) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.BGM_POOL) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.VOICE_EFFECT) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.REGEX_CAST) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.BOOK_VOICE_CASTING) {
+        this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.AI_PROVIDER_EDIT) {
+        this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.APP_TRANSLATION_SETTINGS) {
         this.profileSubpage = ProfileRoute.APP_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.PRIVACY_NOTICE) {
@@ -12352,7 +13775,7 @@ private canWriteInto(dir: string): boolean {
       }
       return true;
     }
-    if (this.route === AppRoute.CATALOG) {
+    if (this.route === AppRoute.CATALOG || this.route === AppRoute.CATALOG_FULLSCREEN) {
       this.route = this.catalogReturnRoute;
       return true;
     }
@@ -12364,8 +13787,9 @@ private canWriteInto(dir: string): boolean {
       this.route = AppRoute.READER;
       return true;
     }
-    if (this.route === AppRoute.READER_SETTINGS) {
-      this.route = this.settingsReturnRoute;
+    // 底栏内嵌路由展开时，返回键先收展开态（上游 ReadMenuBack），不是退出阅读页。
+    if (this.readerMenuRouteOpen) {
+      this.closeReaderMenuRoute();
       return true;
     }
     if (this.route === AppRoute.SEARCH) {
@@ -12614,7 +14038,13 @@ private canWriteInto(dir: string): boolean {
         CharacterDetailPage({
           bookUrl: this.knowledgeBookUrl,
           characterId: this.knowledgeCharacterId,
-          onBack: () => { this.route = AppRoute.BOOK_CHARACTER_LIST; }
+          // 人物详情有两个来源：知识库人物列表、配音页角色卡。
+          // `openKnowledgeRoute` 进入时已把 `knowledgeReturnRoute` 记成来源路由，
+          // 所以从配音页进来时返回要回配音页，不能固定回人物列表。
+          onBack: () => {
+            this.route = this.knowledgeReturnRoute === AppRoute.PROFILE_SUBPAGE
+              ? AppRoute.PROFILE_SUBPAGE : AppRoute.BOOK_CHARACTER_LIST;
+          }
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.BOOK_CHARACTER_NETWORK) {
@@ -12715,13 +14145,18 @@ private canWriteInto(dir: string): boolean {
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.READER || routeParam.route === AppRoute.CATALOG ||
+        routeParam.route === AppRoute.CATALOG_FULLSCREEN ||
         (routeParam.route === AppRoute.READER_SETTINGS && this.settingsReturnRoute === AppRoute.READER) ||
         routeParam.route === AppRoute.READ_ALOUD_SETTINGS) {
         Stack() {
           // 阅读设置是异步载入的（restoreReaderSettings 不能 await，aboutToAppear 是同步生命周期），
           // 设置没到位就开门会让阅读页先用默认值排一遍版，数值到达后再整页跳一次。
           // 上游 ReadBookActivity 也是把配置装好再起 UI，这里同样先给占位。
-          if (this.readerSettingsLoaded || routeParam.route !== AppRoute.READER) {
+          // 私密闸门（i 表 I-27）：上游 `MainNavGraph.kt:851-870` 在 `entry<MainRouteReadBook>`
+          // 里先套 `PrivateReadGate`，未授权时阅读器根本不会被组合（也就没有加载正文的机会）。
+          if (routeParam.route === AppRoute.READER && this.readerGateLocked()) {
+            this.ReaderLockedPanel()
+          } else if (this.readerSettingsLoaded || routeParam.route !== AppRoute.READER) {
           ReaderPage({
             startAtChapterBeginning: this.readerStartAtChapterBeginning,
             // 共享元素键：由书架卡片算好（见 data/BookCoverSharedElement.ets），
@@ -12762,6 +14197,8 @@ private canWriteInto(dir: string): boolean {
               underlineHeight: this.readerUnderlineHeight,
               underlinePadding: this.readerUnderlinePadding,
               underlineExtend: this.readerUnderlineExtend,
+              useUnderline: this.readerUseUnderline,
+              readUrlInBrowser: this.readerReadUrlInBrowser,
               dottedBase: this.readerDottedBase,
               dottedRatio: this.readerDottedRatio,
         textFullJustify: this.readerTextFullJustify,
@@ -12872,6 +14309,7 @@ private canWriteInto(dir: string): boolean {
             menuAlpha: this.readerMenuAlpha,
             readingAnchorAvailable: this.readerReadingAnchorEnabled && this.readerAnchorJumpCount >= 2,
             readingAnchorEnabled: this.readerReadingAnchorEnabled,
+            readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
         swipeToAddBookmark: this.readerSwipeToAddBookmark,
         bookmarkBadgeSize: this.readerBookmarkBadgeSize,
         bookmarkBadgeImage: this.readerBookmarkBadgeImage,
@@ -12882,6 +14320,14 @@ private canWriteInto(dir: string): boolean {
             hideStatusBar: this.readerHideStatusBar,
             hideNavigationBar: this.readerHideNavigationBar,
             imagePreviewCloseRevision: this.readerImagePreviewCloseRevision,
+            selectionMenuCloseRevision: this.readerSelectionMenuCloseRevision,
+            onSelectionMenuVisibilityChange: (visible: boolean): void => {
+              this.readerSelectionMenuOpen = visible;
+            },
+            quickMarkCloseRevision: this.readerQuickMarkCloseRevision,
+            onQuickMarkVisibilityChange: (visible: boolean): void => {
+              this.readerQuickMarkOpen = visible;
+            },
             onOpenImagePreview: (_uri: string): void => { this.readerImagePreviewOpen = true; },
             onCloseImagePreview: (): void => this.closeReaderImagePreview(),
             pageAnimation: this.readerPageAnimation,
@@ -12898,10 +14344,7 @@ private canWriteInto(dir: string): boolean {
             onBack: () => this.route = this.readerReturnRoute,
             onRestoreReadingAnchor: () => this.restoreReaderAnchor(),
             onKeepReadingAnchor: () => this.discardReaderAnchor(),
-            onOpenCatalog: () => {
-              this.catalogReturnRoute = AppRoute.READER;
-              this.route = AppRoute.CATALOG;
-            },
+            onOpenCatalog: () => { this.openReaderCatalog(); },
             onOpenBookInfo: () => this.openBookInfo(this.selectedBook),
             onBrightnessAutoChange: (auto: boolean) => this.setReaderBrightnessAuto(auto),
             onBrightnessVwPosChange: (position: string) => this.setReaderBrightnessVwPos(position),
@@ -12924,6 +14367,10 @@ private canWriteInto(dir: string): boolean {
             onReadAloudPrevParagraph: () => this.onAloudPrevious(),
             onReadAloudNextParagraph: () => this.onAloudNext(),
             onReadAloudPauseToggle: () => this.onAloudPauseToggle(),
+            onRegisterVisibleBodyTextPosition: (provider: () => ReaderVisibleTextPosition | undefined) => {
+              this.visibleBodyTextProvider = provider;
+            },
+            onReaderPageChanged: () => { this.readerPageChangedSinceAloudPause = true; },
             onOpenReadAloudDefaultInterface: () => this.openReadAloudDefaultInterface(),
             readAloudSpan: this.readAloudSpan,
             // 批6：朗读胶囊 —— 只做应用内浮层，退出阅读器即消失。
@@ -12937,6 +14384,8 @@ private canWriteInto(dir: string): boolean {
             // 批10（:569）标题胶囊右端的书源圆点：有源才画，点它弹书源下拉。
             bookSourceName: this.readerBookSourceName(),
             onOpenSourceMenu: () => this.openReaderSourceMenu(),
+            onOpenWebPage: (url: string) => { this.openSourceWeb(url); },
+            onReadUrlInBrowserChange: (enabled: boolean) => { this.setReaderReadUrlInBrowser(enabled); },
             // 批10（:570）长按换源 / 刷新格子的二级菜单四动作。
             onOpenChangeSource: () => { this.changeSourceBook = this.selectedBook; },
             onOpenChapterChangeSource: () => this.showUnavailableAction('更换本章源尚未迁移：本地没有单章换源面板'),
@@ -12944,6 +14393,9 @@ private canWriteInto(dir: string): boolean {
             onRefreshAfterChapter: () => this.showUnavailableAction('刷新后续尚未迁移：本地只能刷新当前章'),
             onToggleNightMode: () => this.toggleReaderNightMode(),
             onToggleEyeProtection: () => this.toggleEyeProtection(),
+            onToggleMultiRoleCast: () => { void this.toggleReaderMultiRoleCast(); },
+            onOpenVoiceCasting: () => this.openBookVoiceCastingPage(),
+            onOpenAiChat: () => this.openReaderAiChat(),
             onMoreActionsChange: (actions: ReaderMoreActionConfig[]) => this.setReaderMoreActions(actions),
             onUnavailableAction: (message: string) => this.showUnavailableAction(message),
             onProgressChange: (bookId: string, chapterIndex: number, progress: number,
@@ -12955,8 +14407,8 @@ private canWriteInto(dir: string): boolean {
               this.requestCreateReaderMarking(position, endPosition, text),
             // 批5（:127）行内快速标记面板的两个动作：应用/删除，都不经过标记编辑 Sheet
             onApplyQuickMarking: (position: number, endPosition: number, text: string,
-              effect: ReaderMarkingEffect, note: string, existingId: string) =>
-              this.applyReaderMarkingFromSelection(position, endPosition, text, effect, note, existingId),
+              effect: ReaderMarkingEffect, color: string, note: string, existingId: string) =>
+              this.applyReaderMarkingFromSelection(position, endPosition, text, effect, color, note, existingId),
             onDeleteQuickMarking: (markingId: string) => this.deleteQuickMarkingById(markingId),
             lastMarkingStyle: this.readerLastMarkingStyle,
             onToggleCurrentPageBookmark: (start: number, end: number, pageText: string) =>
@@ -13007,7 +14459,13 @@ private canWriteInto(dir: string): boolean {
             adjacentChapterPayload: this.readerAdjacentChapterPayload,
             onRequestAdjacentChapter: (chapterIndex: number) => {
               this.requestAdjacentChapter(chapterIndex);
-            }
+            },
+            // C-32：底栏内嵌子路由。上游把阅读设置放在底栏 Surface 内部展开
+            // （ReadBookMenuBar.kt:374 expanded = route != Main），四组展开态参数
+            // 都作用在同一个 Surface 上，所以设置面板由插槽传入而不是独立路由。
+            menuRouteExpanded: this.readerMenuRouteOpen,
+            settingsSlot: () => { this.readerSettingsSlot() },
+            onCloseMenuRoute: () => this.closeReaderMenuRoute(),
           })
           } else {
             // 设置还没载入完：给一张与阅读页同色的空白占位，不闪别的排版。
@@ -13022,8 +14480,12 @@ private canWriteInto(dir: string): boolean {
               .height(28)
               .color(this.themeColorAccent)
           }
-          if (routeParam.route === AppRoute.CATALOG) {
+          if (routeParam.route === AppRoute.CATALOG || routeParam.route === AppRoute.CATALOG_FULLSCREEN) {
             CatalogPage({
+              // 全屏形态 = 上游 useNewTocSheet 关闭时走的 TocScreen；弹层形态 = ReaderBookSheet。
+              fullscreen: routeParam.route === AppRoute.CATALOG_FULLSCREEN,
+              isSplitLongChapter: this.selectedBook.splitLongChapter !== false,
+              ascending: this.selectedBook.reverseToc !== true,
               book: this.selectedBook,
               selectedChapter: this.selectedChapter,
               bookmarks: this.readerBookmarks.filter((bookmark: ReaderBookmark) => bookmark.bookId === this.selectedBook.id),
@@ -13046,10 +14508,19 @@ private canWriteInto(dir: string): boolean {
               onShowWordCountChange: (enabled: boolean) => this.setReaderTocShowWordCount(enabled),
               onExportBookmarks: (isMarkdown: boolean) => this.exportReaderBookmarks(isMarkdown),
               onRefreshToc: (): void => { this.refreshCurrentToc(); },
+              onReverseTocChange: (reverse: boolean): void => { this.toggleReverseToc(reverse); },
               onOpenReplaceRules: (): void => this.openProfileDetail(ProfileRoute.REPLACE_RULES),
               onOpenTxtTocRules: (): void => this.openProfileDetail(ProfileRoute.TXT_TOC_RULE_PREVIEW),
               onUnavailableAction: (message: string) => this.showUnavailableAction(message),
               onAddBookmarksForChapters: (indexes: number[]) => this.addReaderBookmarksForChapters(indexes),
+              onDownloadSelectedChapters: (indexes: number[]) => this.downloadSelectedChapters(indexes),
+              onDeleteAssignmentsForChapters: (indexes: number[]) => { void this.deleteAssignmentsForChapters(indexes); },
+              onDeleteAudioDownloadsForChapters: (indexes: number[]) => { void this.deleteAudioDownloadsForChapters(indexes); },
+              // 全屏目录页（TocScreen）下拉与 FAB 多出来的四个动作。
+              onOpenReplaceRuleList: (): void => this.openProfileDetail(ProfileRoute.REPLACE_RULES),
+              onAddReplaceRule: (scopeName: string) => this.openReplaceRuleEditorForTitle(scopeName),
+              onToggleSplitLongChapter: (): void => { void this.toggleSplitLongChapter(); },
+              onDownloadAllChapters: (): void => { this.downloadAllChapters(); },
               onSelectChapter: (chapterIndex: number) => {
               const chapterTitle = BookRepository.cachedChapterTitles(this.selectedBook)[chapterIndex];
               if (chapterTitle !== undefined) {
@@ -13069,326 +14540,7 @@ private canWriteInto(dir: string): boolean {
               onClose: () => this.markingEditor = undefined
             })
           }
-          if (routeParam.route === AppRoute.READER_SETTINGS) {
-            ReaderSettingsPage({
-              fontSize: this.readerFontSize,
-        paragraphSpacing: this.readerParagraphSpacing,
-        lineSpacing: this.readerLineSpacing,
-        letterSpacing: this.readerLetterSpacing,
-        paragraphIndent: this.readerParagraphIndent,
-              textFont: this.readerTextFont,
-              titleFont: this.readerTitleFont,
-              systemTypefaces: this.readerSystemTypefaces,
-              textItalic: this.readerTextItalic,
-              textBold: this.readerTextBold,
-              textShadow: this.readerTextShadow,
-              shadowRadius: this.readerShadowRadius,
-              shadowDx: this.readerShadowDx,
-              shadowDy: this.readerShadowDy,
-              underline: this.readerUnderline,
-              dottedLine: this.readerDottedLine,
-              textShadowColor: this.readerTextShadowColor,
-              textShadowColorN: this.readerTextShadowColorN,
-              underlineColor: this.readerUnderlineColor,
-              underlineColorNight: this.readerUnderlineColorNight,
-              underlineHeight: this.readerUnderlineHeight,
-              underlinePadding: this.readerUnderlinePadding,
-              underlineExtend: this.readerUnderlineExtend,
-              dottedBase: this.readerDottedBase,
-              dottedRatio: this.readerDottedRatio,
-        textFullJustify: this.readerTextFullJustify,
-        textBottomJustify: this.readerTextBottomJustify,
-              paperIndex: this.paperIndex,
-              backgroundStyles: this.backgroundStyles,
-              shareLayout: this.shareReaderStyleLayout,
-              readerNightMode: this.readerNightMode,
-              eyeProtectionActive: this.isEyeProtectionActive(),
-              eyeProtectionEnabled: this.eyeProtectionEnabled,
-              eyeProtectionAutoNight: this.eyeProtectionAutoNight,
-              eyeProtectionSchedule: this.eyeProtectionSchedule,
-              eyeProtectionIntensity: this.eyeProtectionIntensity,
-              eyeProtectionStartTime: this.eyeProtectionStartTime,
-              eyeProtectionEndTime: this.eyeProtectionEndTime,
-              showBottomActionText: this.showReaderBottomActionText,
-              bottomIconStyle: this.readerBottomIconStyle,
-              bottomItemsPerRow: this.readerBottomItemsPerRow,
-              bottomRowCount: this.readerBottomRowCount,
-              bottomActions: this.readerBottomActions,
-              topActions: this.readerTopActions,
-              progressBehavior: this.readerProgressBehavior,
-              paddingSettings: this.readerPaddingSettings,
-              onPaddingSettingsChange: (settings: ReaderPaddingSettings) => this.setReaderPaddingSettings(settings),
-              screenOrientation: this.readerScreenOrientation,
-              onScreenOrientationChange: (orientation: string) => this.setReaderScreenOrientation(orientation),
-              keepLight: this.readerKeepLight,
-              onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
-              volumeKeyPage: this.readerVolumeKeyPage,
-              onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
-              volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
-              onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
-              keyPageOnLongPress: this.readerKeyPageOnLongPress,
-              onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
-              noAnimScrollPage: this.readerNoAnimScrollPage,
-              prevKeys: this.readerPrevKeys,
-              nextKeys: this.readerNextKeys,
-              mouseWheelPage: this.readerMouseWheelPage,
-              expandTextMenu: this.readerExpandTextMenu,
-              showSelectMenuIcon: this.readerShowSelectMenuIcon,
-              textSelectMenuConfig: this.readerTextSelectMenuConfig,
-              doubleHorizontalPage: this.readerDoubleHorizontalPage,
-              autoSuggestDayNight: this.readerAutoSuggestDayNight,
-              disableReturnKey: this.readerDisableReturnKey,
-              autoChangeSource: this.readerAutoChangeSource,
-              defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
-              readingAnchorEnabled: this.readerReadingAnchorEnabled,
-        swipeToAddBookmark: this.readerSwipeToAddBookmark,
-        bookmarkBadgeSize: this.readerBookmarkBadgeSize,
-        bookmarkBadgeImage: this.readerBookmarkBadgeImage,
-        selectText: this.readerSelectText,
-        sliderVibrator: this.readerSliderVibrator,
-        selectVibrator: this.readerSelectVibrator,
-        chineseConverterType: this.readerChineseConverterType,
-        maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
-              onNoAnimScrollPageChange: (enabled: boolean) => this.setReaderNoAnimScrollPage(enabled),
-              onPrevKeysChange: (value: string) => this.setReaderPrevKeys(value),
-              onNextKeysChange: (value: string) => this.setReaderNextKeys(value),
-              onMouseWheelPageChange: (enabled: boolean) => this.setReaderMouseWheelPage(enabled),
-              onExpandTextMenuChange: (enabled: boolean) => this.setReaderExpandTextMenu(enabled),
-              onShowSelectMenuIconChange: (enabled: boolean) => this.setReaderShowSelectMenuIcon(enabled),
-              onDoubleHorizontalPageChange: (value: string) => this.setReaderDoubleHorizontalPage(value),
-              onAutoSuggestDayNightChange: (enabled: boolean) => this.setReaderAutoSuggestDayNight(enabled),
-              onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
-              onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
-              onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onOpenSourcePageInBrowser: () => { this.openReaderSourcePageInBrowser(); },
-              readBrightness: this.readerReadBrightness,
-              onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
-              showBrightnessView: this.readerShowBrightnessView,
-              onShowBrightnessViewChange: (value: string) => this.setReaderShowBrightnessView(value),
-              brightnessVwPos: this.readerBrightnessVwPos,
-              onBrightnessVwPosChange: (value: string) => this.setReaderBrightnessVwPos(value),
-              brightnessAuto: this.readerBrightnessAuto,
-              readBodyToLh: this.readerReadBodyToLh,
-              useZhLayout: this.readerUseZhLayout,
-              paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
-              readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
-              readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
-              readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
-              readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
-              readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
-              readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
-              readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
-              titleBarMode: this.readerTitleBarMode,
-              titleBarCompact: this.readerTitleBarCompact,
-              titleBarIconStyle: this.readerTitleBarIconStyle,
-              readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
-              readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
-              readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
-              readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
-              readBarStyle: this.readerReadBarStyle,
-              readMenuPaletteStyle: this.readerMenuPaletteStyle,
-              readMenuColorMode: this.readerMenuColorMode,
-              readMenuBgColor: this.readerMenuBgColor,
-              readMenuBgColorNight: this.readerMenuBgColorNight,
-              readMenuContainerColor: this.readerMenuContainerColor,
-              readMenuContainerColorNight: this.readerMenuContainerColorNight,
-              readMenuAccentColor: this.readerMenuAccentColor,
-              readMenuAccentColorNight: this.readerMenuAccentColorNight,
-              readMenuBorderWidth: this.readerMenuBorderWidth,
-              readMenuBorderColor: this.readerMenuBorderColor,
-              readMenuBorderColorNight: this.readerMenuBorderColorNight,
-              readMenuBlurRadius: this.readerMenuBlurRadius,
-              readMenuTextColor: this.readerMenuTextColor,
-              readMenuTextColorNight: this.readerMenuTextColorNight,
-              readMenuBlurColor: this.readerMenuBlurColor,
-              readMenuBlurColorNight: this.readerMenuBlurColorNight,
-              showTitleBarIcons: this.readerShowTitleBarIcons,
-              titleBarIconPosition: this.readerTitleBarIconPosition,
-              readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
-              floatingIcons: this.readerFloatingIcons,
-              titleBarCustomIcons: this.readerTitleBarCustomIcons,
-              readMenuCustomIcons: this.readerReadMenuCustomIcons,
-              showMenuIcon: this.readerShowMenuIcon,
-              showReadTitleAddition: this.readerShowReadTitleAddition,
-              menuAlpha: this.readerMenuAlpha,
-              adaptSpecialStyle: this.readerAdaptSpecialStyle,
-              onBrightnessAutoChange: (enabled: boolean) => this.setReaderBrightnessAuto(enabled),
-              onReadBodyToLhChange: (enabled: boolean) => this.setReaderReadBodyToLh(enabled),
-              onUseZhLayoutChange: (enabled: boolean) => this.setReaderUseZhLayout(enabled),
-              onPaddingDisplayCutoutsChange: (enabled: boolean) => this.setReaderPaddingDisplayCutouts(enabled),
-              onAdaptSpecialStyleChange: (enabled: boolean) => this.setReaderAdaptSpecialStyle(enabled),
-              onReadMenuBottomCornerRadiusChange: (value: number) => this.setReaderReadMenuBottomCornerRadius(value),
-              onReadMenuFloatingBottomBarChange: (enabled: boolean) => this.setReaderReadMenuFloatingBottomBar(enabled),
-              onReadMenuBottomBarBlurModeChange: (value: number) => this.setReaderReadMenuBottomBarBlurMode(value),
-              onReadMenuBottomBarBlurStyleChange: (value: number) => this.setReaderReadMenuBottomBarBlurStyle(value),
-              onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuBottomBarLiquidGlassButtons(enabled),
-              onReadMenuBlurAlphaChange: (value: number) => this.setReaderReadMenuBlurAlpha(value),
-              onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => this.setReaderReadMenuTopBarTitleCapsule(enabled),
-              onTitleBarModeChange: (value: string) => this.setReaderTitleBarMode(value),
-              onTitleBarCompactChange: (enabled: boolean) => this.setReaderTitleBarCompact(enabled),
-              onTitleBarIconStyleChange: (value: number) => this.setReaderTitleBarIconStyle(value),
-              onReadMenuTopBarBlurModeChange: (value: number) => this.setReaderReadMenuTopBarBlurMode(value),
-              onReadMenuTopBarBlurStyleChange: (value: number) => this.setReaderReadMenuTopBarBlurStyle(value),
-              onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarLiquidGlassButtons(enabled),
-              onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarMergeButtons(enabled),
-              onReadBarStyleChange: (value: number) => this.setReaderReadBarStyle(value),
-              onReadMenuPaletteStyleChange: (value: string) => this.setReaderReadMenuPaletteStyle(value),
-              onReadMenuColorModeChange: (value: number) => this.setReaderReadMenuColorMode(value),
-              onReadMenuBgColorChange: (value: string) => this.setReaderReadMenuBgColor(value),
-              onReadMenuBgColorNightChange: (value: string) => this.setReaderReadMenuBgColorNight(value),
-              onReadMenuContainerColorChange: (value: string) => this.setReaderReadMenuContainerColor(value),
-              onReadMenuContainerColorNightChange: (value: string) => this.setReaderReadMenuContainerColorNight(value),
-              onReadMenuAccentColorChange: (value: string) => this.setReaderReadMenuAccentColor(value),
-              onReadMenuAccentColorNightChange: (value: string) => this.setReaderReadMenuAccentColorNight(value),
-              onReadMenuBorderWidthChange: (value: number) => this.setReaderReadMenuBorderWidth(value),
-              onReadMenuBorderColorChange: (value: string) => this.setReaderReadMenuBorderColor(value),
-              onReadMenuBorderColorNightChange: (value: string) => this.setReaderReadMenuBorderColorNight(value),
-              onReadMenuBlurRadiusChange: (value: number) => this.setReaderReadMenuBlurRadius(value),
-              onReadMenuTextColorChange: (value: string) => this.setReaderReadMenuTextColor(value),
-              onReadMenuTextColorNightChange: (value: string) => this.setReaderReadMenuTextColorNight(value),
-              onReadMenuBlurColorChange: (value: string) => this.setReaderReadMenuBlurColor(value),
-              onReadMenuBlurColorNightChange: (value: string) => this.setReaderReadMenuBlurColorNight(value),
-              onShowTitleBarIconsChange: (value: boolean) => this.setReaderShowTitleBarIcons(value),
-              onTitleBarIconPositionChange: (value: number) => this.setReaderTitleBarIconPosition(value),
-              onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => this.setReaderReadMenuFloatingIconLiquidGlass(value),
-              onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => this.setReaderFloatingIcons(value),
-              onTitleBarCustomIconsChange: (value: string) => this.setReaderTitleBarCustomIcons(value),
-              onReadMenuCustomIconsChange: (value: string) => this.setReaderReadMenuCustomIcons(value),
-              onShowMenuIconChange: (enabled: boolean) => this.setReaderShowMenuIcon(enabled),
-              onShowReadTitleAdditionChange: (enabled: boolean) => this.setReaderShowReadTitleAddition(enabled),
-              onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
-              onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
-              onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
-              onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
-              onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
-              onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
-              onResetBookmarkBadgeImage: (): void => this.resetReaderBookmarkBadgeImage(),
-              onSelectTextChange: (enabled: boolean) => this.setReaderSelectText(enabled),
-              onSliderVibratorChange: (enabled: boolean) => this.setReaderSliderVibrator(enabled),
-              onSelectVibratorChange: (enabled: boolean) => this.setReaderSelectVibrator(enabled),
-              onChineseConverterTypeChange: (value: number) => this.setReaderChineseConverterType(value),
-              textColor: this.readerTextColor,
-              textColorNight: this.readerTextColorNight,
-              textAccentColor: this.readerTextAccentColor,
-              textAccentColorNight: this.readerTextAccentColorNight,
-              bgStr: this.readerBgStr,
-              bgStrNight: this.readerBgStrNight,
-              bgType: this.readerBgType,
-              bgTypeNight: this.readerBgTypeNight,
-              bgAlpha: this.readerBgAlpha,
-              darkStatusIcon: this.readerDarkStatusIcon,
-              darkStatusIconNight: this.readerDarkStatusIconNight,
-              titleMode: this.readerTitleMode,
-              titleSize: this.readerTitleSize,
-              titleSizeRelative: this.readerTitleSizeRelative,
-              titleTopSpacing: this.readerTitleTopSpacing,
-              titleBottomSpacing: this.readerTitleBottomSpacing,
-              titleColor: this.readerTitleColor,
-              titleColorNight: this.readerTitleColorNight,
-              titleBold: this.readerTitleBold,
-              titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
-              titleLineSpacingSub: this.readerTitleLineSpacingSub,
-              titleSegType: this.readerTitleSegType,
-              titleSegScaling: this.readerTitleSegScaling,
-              titleSegDistance: this.readerTitleSegDistance,
-              titleSegFlag: this.readerTitleSegFlag,
-              removeRepeatedTitle: this.readerRemoveRepeatedTitle,
-              onTextColorChange: (value: string, night: boolean) => this.setReaderTextColor(value, night),
-              onTextAccentColorChange: (value: string, night: boolean) => this.setReaderTextAccentColor(value, night),
-              onBackgroundColorChange: (value: string, night: boolean) => this.setReaderBackgroundColor(value, night),
-              onBackgroundImageChange: (path: string, night: boolean) => this.setReaderBackgroundImage(path, night),
-              onBgAlphaChange: (value: number) => this.setReaderBgAlpha(value),
-              onDarkStatusIconChange: (enabled: boolean, night: boolean) => this.setReaderDarkStatusIcon(enabled, night),
-              onPickBackgroundImage: (night: boolean): void => { this.pickReaderBackgroundImage(night); },
-              onTitleModeChange: (value: number) => this.setReaderTitleMode(value),
-              onTitleSizeChange: (value: number) => this.setReaderTitleSize(value),
-              onTitleSizeRelativeChange: (relative: boolean) => this.setReaderTitleSizeRelative(relative),
-              onTitleSpacingChange: (top: number, bottom: number) => this.setReaderTitleSpacing(top, bottom),
-              onTitleColorChange: (value: string, night: boolean) => this.setReaderTitleColor(value, night),
-              onTitleBoldChange: (value: number) => this.setReaderTitleBold(value),
-              onTitleLineSpacingChange: (extra: number, sub: number) => this.setReaderTitleLineSpacing(extra, sub),
-              onTitleSegTypeChange: (value: number) => this.setReaderTitleSegType(value),
-              onTitleSegScalingChange: (value: number) => this.setReaderTitleSegScaling(value),
-              onTitleSegDistanceChange: (value: number) => this.setReaderTitleSegDistance(value),
-              onTitleSegFlagChange: (value: string) => this.setReaderTitleSegFlag(value),
-              onRemoveSameTitleChange: (enabled: boolean) => this.setRemoveRepeatedTitle(enabled),
-              onMaxLengthWithNoTocChange: (value: number) => this.setReaderMaxLengthWithNoToc(value),
-              clickRegionActions: this.readerClickRegionActions,
-              onClickRegionActionsChange: (actions: string[]) => this.setReaderClickRegionActions(actions),
-              clickImageBehavior: this.readerClickImageBehavior,
-              onClickImageBehaviorChange: (value: string) => this.setReaderClickImageBehavior(value),
-              hideStatusBar: this.readerHideStatusBar,
-              hideNavigationBar: this.readerHideNavigationBar,
-              onHideStatusBarChange: (enabled: boolean) => this.setReaderHideStatusBar(enabled),
-              onHideNavigationBarChange: (enabled: boolean) => this.setReaderHideNavigationBar(enabled),
-              infoSettings: this.readerInfoSettings,
-              onInfoSettingsChange: (settings: ReaderInfoSettings) => this.setReaderInfoSettings(settings),
-              pageAnimationIndex: this.readerPageAnimation,
-              pageAnimationEInkIndex: this.readerPageAnimationEInk,
-              animationSpeedIndex: this.readerAnimationSpeed,
-              onBottomIconStyleChange: (style: number) => this.setReaderBottomIconStyle(style),
-              onBottomItemsPerRowChange: (count: number) => this.setReaderBottomItemsPerRow(count),
-              onBottomRowCountChange: (count: number) => this.setReaderBottomRowCount(count),
-              onBottomActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderBottomActions(actions),
-              onTopActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderTopActions(actions),
-              onProgressBehaviorChange: (value: string) => this.setReaderProgressBehavior(value),
-              readSliderMode: this.readerReadSliderMode,
-              onReadSliderModeChange: (value: string) => this.setReaderReadSliderMode(value),
-              pageTouchSlop: this.readerPageTouchSlop,
-              onPageTouchSlopChange: (value: number) => this.setReaderPageTouchSlop(value),
-              onPageAnimationChange: (animation: number) => this.setReaderPageAnimation(animation),
-              onPageAnimationEInkChange: (animation: number) => this.setReaderPageAnimationEInk(animation),
-              onAnimationSpeedChange: (speed: number) => this.setReaderAnimationSpeed(speed),
-              onBottomActionTextChange: (enabled: boolean) => this.setReaderBottomActionText(enabled),
-              onShareLayoutChange: (enabled: boolean) => this.setReaderShareLayout(enabled),
-              onToggleNightMode: () => this.toggleReaderNightMode(),
-              onEyeProtectionToggle: () => this.toggleEyeProtection(),
-              onEyeProtectionEnabledChange: (enabled: boolean) => this.setEyeProtectionEnabled(enabled),
-              onEyeProtectionAutoNightChange: (enabled: boolean) => this.setEyeProtectionAutoNight(enabled),
-              onEyeProtectionScheduleChange: (enabled: boolean) => this.setEyeProtectionSchedule(enabled),
-              onEyeProtectionIntensityChange: (value: number) => this.setEyeProtectionIntensity(value),
-              onEyeProtectionStartTimeChange: (value: string) => this.setEyeProtectionStartTime(value),
-              onEyeProtectionEndTimeChange: (value: string) => this.setEyeProtectionEndTime(value),
-              onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-              asSheet: true,
-              openBottomActionConfigOnAppear: this.readerSettingsOpenBottomActionConfig,
-              onBack: () => {
-                this.readerSettingsOpenBottomActionConfig = false;
-                this.route = this.settingsReturnRoute;
-              },
-              onFontSizeChange: (fontSize: number) => this.setReaderFontSize(fontSize),
-              onTextItalicChange: (enabled: boolean) => this.setReaderTextItalic(enabled),
-              onTextBoldChange: (weight: number) => this.setReaderTextBold(weight),
-              onTextShadowChange: (enabled: boolean) => this.setReaderTextShadow(enabled),
-              onShadowRadiusChange: (value: number) => this.setReaderShadowRadius(value),
-              onShadowDxChange: (value: number) => this.setReaderShadowDx(value),
-              onShadowDyChange: (value: number) => this.setReaderShadowDy(value),
-              onUnderlineChange: (enabled: boolean) => this.setReaderUnderline(enabled),
-              onDottedLineChange: (enabled: boolean) => this.setReaderDottedLine(enabled),
-              onTextShadowColorChange: (value: string, night: boolean) => this.setReaderTextShadowColor(value, night),
-              onUnderlineColorChange: (value: string, night: boolean) => this.setReaderUnderlineColor(value, night),
-              onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
-              onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
-              onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
-              onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
-              onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
-              onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
-              onTitleFontChange: (fontPath: string) => this.setReaderTitleFont(fontPath),
-              onSystemTypefacesChange: (index: number) => this.setReaderSystemTypefaces(index),
-              onTextFullJustifyChange: (enabled: boolean) => this.setReaderTextFullJustify(enabled),
-              onTextBottomJustifyChange: (enabled: boolean) => this.setReaderTextBottomJustify(enabled),
-              onParagraphSpacingChange: (value: number) => this.setReaderParagraphSpacing(value),
-              onLineSpacingChange: (value: number) => this.setReaderLineSpacing(value),
-              onLetterSpacingChange: (value: number) => this.setReaderLetterSpacing(value),
-              onParagraphIndentCountChange: (count: number) => this.setReaderParagraphIndentCount(count),
-              onPaperChange: (paperIndex: number) => this.setReaderPaperIndex(paperIndex),
-              onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
-              onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string): void =>
-                this.updateReaderBackgroundStyle(index, name, dayColor, nightColor),
-              onRemoveBackgroundStyle: (index: number): void => this.removeReaderBackgroundStyle(index),
-              onMoveBackgroundStyle: (from: number, to: number): void => this.moveReaderBackgroundStyle(from, to)
-            })
-          } else if (routeParam.route === AppRoute.READ_ALOUD_SETTINGS) {
+          if (routeParam.route === AppRoute.READ_ALOUD_SETTINGS) {
             Stack() {
               ReaderAloudSettingsPage({
                 aloudState: this.aloudStateNum,
@@ -13401,10 +14553,7 @@ private canWriteInto(dir: string): boolean {
                   : (this.readAloudSettings.timerChapters > 0 ? `${this.readAloudSettings.timerChapters} 章后停止` : '关闭'),
                 onBack: () => this.returnToReaderMenu(),
                 onOpenMainMenu: () => this.returnToReaderMenu(),
-                onOpenCatalog: () => {
-                  this.catalogReturnRoute = AppRoute.READER;
-                  this.route = AppRoute.CATALOG;
-                },
+                onOpenCatalog: () => { this.openReaderCatalog(); },
                 onUnavailableAction: (message: string) => this.showUnavailableAction(message),
                 onPrevious: () => this.onAloudPrevious(),
                 onPauseToggle: () => this.onAloudPauseToggle(),
@@ -13413,8 +14562,10 @@ private canWriteInto(dir: string): boolean {
                 onTurnChapter: (delta: number) => this.turnReadAloudChapter(delta),
                 onRateChange: (rate: number) => this.onAloudRateChange(rate),
                 onFollowSysChange: (follow: boolean) => this.onAloudFollowSysChange(follow),
+                // 经典面板的定时项沿用同一份设置，第 4 参透传「到点读完本章」当前值。
                 onTimerChange: (mode: string, minutes: number, chapters: number) =>
-                  this.onAloudTimerChange(mode, minutes, chapters),
+                  this.onAloudTimerChange(mode, minutes, chapters,
+                    this.readAloudSettings.finishCurrentChapterAfterTimer),
                 onOpenConfig: () => { this.showAloudConfig = true; },
                 onOpenPlayer: () => this.openReadAloudPlayer(),
                 onGoToBackground: () => this.goReadAloudBackground()
@@ -13425,7 +14576,29 @@ private canWriteInto(dir: string): boolean {
                   onBack: () => { this.showAloudConfig = false; },
                   onSettingsChange: (settings: ReadAloudSettingsSnapshot) => this.onAloudSettingsChange(settings),
                   onResetCapsulePosition: () => this.onCapsuleResetPosition(),
-                  onOpenEngine: () => { this.showAloudConfig = false; this.showReadAloudPlayer = false; this.openAloudEnginePage(); }
+                  onOpenEngine: () => { this.showAloudConfig = false; this.showReadAloudPlayer = false; this.openAloudEnginePage(); },
+                  onOpenTtsCache: () => {
+                    this.showAloudConfig = false;
+                    this.showReadAloudPlayer = false;
+                    this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+                    this.profileSubpage = ProfileRoute.TTS_CACHE;
+                    this.route = AppRoute.PROFILE_SUBPAGE;
+                  },
+                  onOpenVoiceCasting: () => {
+                    this.showAloudConfig = false;
+                    this.showReadAloudPlayer = false;
+                    this.openBookVoiceCastingPage();
+                  },
+                  onOpenVoicePool: () => {
+                    this.showAloudConfig = false;
+                    this.showReadAloudPlayer = false;
+                    this.openVoicePoolPage();
+                  },
+                  onOpenBgmPool: () => {
+                    this.showAloudConfig = false;
+                    this.showReadAloudPlayer = false;
+                    this.openBgmPoolPage();
+                  }
                 })
               }
             }
@@ -13543,6 +14716,8 @@ private canWriteInto(dir: string): boolean {
             onBack: () => {
               this.editingReplaceRule = undefined;
               this.replaceRuleSeed = '';
+              this.replaceRuleSeedScope = '';
+              this.replaceRuleSeedScopeTitle = false;
               // 划词「替换」是从阅读页进来的：返回要回正文，而不是把人留在设置里的规则列表。
               if (this.profileDetailReturnRoute === AppRoute.READER) {
                 this.route = AppRoute.READER;
@@ -13553,6 +14728,8 @@ private canWriteInto(dir: string): boolean {
             onSaveRule: (rule: ReplaceRule) => this.saveReplaceRule(rule),
             editingRule: this.editingReplaceRule,
             seedPattern: this.replaceRuleSeed,
+            seedScope: this.replaceRuleSeedScope,
+            seedScopeTitle: this.replaceRuleSeedScopeTitle,
             groups: this.replaceRuleGroups(),
             onRenameGroup: (oldName: string, newName: string) => this.renameReplaceRuleGroup(oldName, newName),
             onRemoveGroup: (name: string) => this.removeReplaceRuleGroup(name),
@@ -13591,8 +14768,20 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULES) {
           DictionaryRulesPage({
             onBack: () => this.route = this.profileDetailReturnRoute,
-            onOpenEditor: () => this.profileSubpage = ProfileRoute.DICTIONARY_RULE_EDIT,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
+            rules: this.dictRules.map((rule: DictRule): RuleListEntry => ({
+              id: rule.name, title: rule.name, detail: rule.urlRule, enabled: rule.enabled
+            })),
+            sourceRules: this.dictRules,
+            onSaveRule: (rule: DictRule, isNew: boolean, originalName: string) =>
+              this.saveDictRule(rule, isNew, originalName),
+            onRemoveBatch: (names: string[]) => this.removeDictRuleBatch(names),
+            onToggleRule: (name: string, enabled: boolean) => this.setDictRuleEnabled(name, enabled),
+            onMoveRule: (name: string, direction: number) => this.moveDictRule(name, direction),
+            onMoveRuleToEdge: (name: string, toTop: boolean) => this.moveDictRuleToEdge(name, toTop),
+            onSetEnabledBatch: (names: string[], enabled: boolean) => this.setDictRuleEnabledBatch(names, enabled),
+            onImportRules: (rules: DictRule[]) => this.importDictRules(rules),
+            onExportRules: (rules: DictRule[]) => this.exportDictRules(rules)
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULE_EDIT) {
@@ -13713,7 +14902,16 @@ private canWriteInto(dir: string): boolean {
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.AI_CHAT) {
-          AiChatPage({ onBack: () => this.route = this.profileDetailReturnRoute, onUnavailableAction: (message: string) => this.showUnavailableAction(message) })
+          AiChatPage({
+            onBack: () => this.route = this.profileDetailReturnRoute,
+            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
+            onOpenBookInfo: (bookUrl: string) => this.openBookInfoByUrl(bookUrl),
+            readingBookUrl: this.aiChatBookUrl,
+            readingBookName: this.aiChatBookName,
+            readingBookAuthor: this.aiChatBookAuthor,
+            readingChapterIndex: this.aiChatChapterIndex,
+            readingChapterTitle: this.aiChatChapterTitle
+          })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_SETTINGS) {
           AppSettingsHomePage({
@@ -14079,6 +15277,11 @@ private canWriteInto(dir: string): boolean {
               underlineHeight: this.readerUnderlineHeight,
               underlinePadding: this.readerUnderlinePadding,
               underlineExtend: this.readerUnderlineExtend,
+              useUnderline: this.readerUseUnderline,
+            useNewTocSheet: this.readerUseNewTocSheet,
+            optimizeRender: this.readerOptimizeRender,
+              readUrlInBrowser: this.readerReadUrlInBrowser,
+              themeGridColumns: this.readerThemeGridColumns,
               dottedBase: this.readerDottedBase,
               dottedRatio: this.readerDottedRatio,
         textFullJustify: this.readerTextFullJustify,
@@ -14126,6 +15329,7 @@ private canWriteInto(dir: string): boolean {
             autoChangeSource: this.readerAutoChangeSource,
             defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
             readingAnchorEnabled: this.readerReadingAnchorEnabled,
+            readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
         swipeToAddBookmark: this.readerSwipeToAddBookmark,
         bookmarkBadgeSize: this.readerBookmarkBadgeSize,
         bookmarkBadgeImage: this.readerBookmarkBadgeImage,
@@ -14145,7 +15349,9 @@ private canWriteInto(dir: string): boolean {
             onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
             onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
             onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onOpenSourcePageInBrowser: () => { this.openReaderSourcePageInBrowser(); },
+              onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
+              onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
+              onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
             readBrightness: this.readerReadBrightness,
             onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
             showBrightnessView: this.readerShowBrightnessView,
@@ -14244,6 +15450,7 @@ private canWriteInto(dir: string): boolean {
             onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
             onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
             onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
+            onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
               onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
               onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
               onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
@@ -14351,6 +15558,8 @@ private canWriteInto(dir: string): boolean {
               onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
               onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
               onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
+              onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
+              onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
               onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
               onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
               onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
@@ -14374,23 +15583,108 @@ private canWriteInto(dir: string): boolean {
           AppReadAloudSettingsPage({
             onBack: () => this.profileSubpage = this.profileSettingsReturn,
             onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-            onOpenEngine: () => this.openAloudEnginePage()
+            onOpenEngine: () => this.openAloudEnginePage(),
+            onOpenMultiRoleRecognition: () => this.openMultiRoleRecognitionPage(),
+            onOpenCastCapsuleStyle: () => this.openCastCapsuleStylePage(),
+            onOpenVoicePool: () => this.openVoicePoolPage(),
+            onOpenBgmPool: () => this.openBgmPoolPage(),
+            onOpenVoiceEffect: () => this.openVoiceEffectPage(),
+            onOpenRegexCast: () => this.openRegexCastPage()
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.ALOUD_ENGINE) {
           ReadAloudEnginePage({
             sources: this.httpTtsSources,
             voices: this.httpTtsVoices,
-            selectedSourceId: String(this.httpTtsSelection.sourceId),
-            selectedSpeakerId: this.httpTtsSelection.speakerId,
-            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
+            cloudEngines: this.cloudTtsEngines,
+            engineSelection: this.readAloudEngineSelection,
+            onBack: () => { this.profileSubpage = this.profileSettingsReturn; },
             onSaveSource: (source: HttpTts): void => { this.saveHttpSource(source); },
             onDeleteSource: (id: number): void => { this.deleteHttpSource(id); },
-            onSelectSource: (id: number): void => { this.selectHttpSource(id); },
-            onFetchCatalog: (source: HttpTts): void => { this.fetchHttpCatalog(source); },
-            onToggleVoiceExcluded: (voice: ReadAloudVoice): void => { this.toggleHttpVoiceExcluded(voice); },
-            onSelectVoice: (voice: ReadAloudVoice): void => { this.selectHttpVoice(voice); },
+            onSaveEngine: (engine: CloudTtsEngine): void => { this.saveCloudTtsEngine(engine); },
+            onDeleteEngine: (id: string): void => { this.deleteCloudTtsEngine(id); },
+            onSelectEngine: (engineType: string, engineId: string): void => {
+              this.selectReadAloudEngine(engineType, engineId);
+            },
+            onSaveVoice: (voice: ReadAloudVoice): void => { this.saveCloudTtsVoice(voice); },
+            onDeleteVoice: (id: string): void => { this.deleteCloudTtsVoices([id]); },
+            onDeleteVoices: (ids: string[]): void => { this.deleteCloudTtsVoices(ids); },
+            onAddVoicesToPool: (poolId: string, voiceIds: string[]): Promise<number> =>
+              this.addCloudTtsVoicesToPool(poolId, voiceIds),
+            onRestoreExcludedVoices: (): void => { this.restoreExcludedVoices(); },
+            onFetchVoices: (engineType: string, engineId: string): Promise<CloudTtsVoiceDescriptor[]> =>
+              this.fetchCloudTtsVoices(engineType, engineId),
+            onTestEngine: (engine: CloudTtsEngine): void => { this.testCloudTtsEngine(engine); },
+            onPreviewVoice: (voice: ReadAloudVoice, text: string): void => {
+              this.previewCloudTtsVoice(voice, text);
+            },
+            onImportTts: (): void => { this.importHttpTtsSource(); },
+            onExportTts: (): void => { this.exportHttpTtsSource(); },
+            onCopyTtsUrl: (): void => { this.copyHttpTtsUrl(); },
+            onClearTtsCache: (): void => this.clearAllTtsCache(),
+            onOpenSourceLogin: (engineId: string): void => this.openHttpTtsLogin(engineId),
             onMessage: (message: string) => this.showUnavailableAction(message)
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.TTS_CACHE) {
+          TtsCachePage({
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.MULTI_ROLE_RECOGNITION) {
+          MultiRoleRecognitionPage({
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.CAST_CAPSULE_STYLE) {
+          CastCapsuleStylePage({
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.VOICE_POOL) {
+          VoicePoolPage({
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.BGM_POOL) {
+          BgmPoolPage({
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.REGEX_CAST) {
+          RegexCastRulePage({
+            onBack: () => {
+              this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+            },
+            onToast: (message: string) => {
+              this.getUIContext().getPromptAction().showToast({ message: message });
+            }
+          }).transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.BOOK_VOICE_CASTING) {
+          BookVoiceCastingPage({
+            bookId: this.selectedBook.id,
+            bookTitle: this.selectedBook.title,
+            configNames: this.backgroundStyles.map((style: ReaderBackgroundStyle) => style.name),
+            onBack: () => {
+              this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+            },
+            onToast: (message: string) => {
+              this.getUIContext().getPromptAction().showToast({ message: message });
+            },
+            // 上游配音页右上角「引擎与音色」直接进朗读引擎页，返回回配音页。
+            onOpenEngine: () => { void this.openAloudEnginePage(ProfileRoute.BOOK_VOICE_CASTING); },
+            // 上游 `onOpenCharacterDetail`：点角色卡进人物详情，返回时回配音页。
+            onOpenCharacterDetail: (characterId: string) => {
+              this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_DETAIL, characterId);
+            }
+          }).transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.VOICE_EFFECT) {
+          VoiceEffectPage({
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_COVER_SETTINGS) {
@@ -14414,7 +15708,24 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.APP_AI_SETTINGS) {
           AppAiSettingsPage({
             onBack: () => this.profileSubpage = this.profileSettingsReturn,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
+            onOpenProviderEdit: (providerId: string) => this.openAiProviderEditPage(providerId),
+            onOpenTranslation: () => {
+              this.profileSettingsReturn = ProfileRoute.APP_AI_SETTINGS;
+              this.profileSubpage = ProfileRoute.APP_TRANSLATION_SETTINGS;
+            },
+            onToast: (message: string) => {
+              this.getUIContext().getPromptAction().showToast({ message: message });
+            }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.AI_PROVIDER_EDIT) {
+          AiProviderEditPage({
+            providerId: this.aiProviderEditId,
+            onBack: () => this.profileSubpage = ProfileRoute.APP_AI_SETTINGS,
+            onToast: (message: string) => {
+              this.getUIContext().getPromptAction().showToast({ message: message });
+            }
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_TRANSLATION_SETTINGS) {
@@ -14495,6 +15806,11 @@ private canWriteInto(dir: string): boolean {
               underlineHeight: this.readerUnderlineHeight,
               underlinePadding: this.readerUnderlinePadding,
               underlineExtend: this.readerUnderlineExtend,
+              useUnderline: this.readerUseUnderline,
+            useNewTocSheet: this.readerUseNewTocSheet,
+            optimizeRender: this.readerOptimizeRender,
+              readUrlInBrowser: this.readerReadUrlInBrowser,
+              themeGridColumns: this.readerThemeGridColumns,
               dottedBase: this.readerDottedBase,
               dottedRatio: this.readerDottedRatio,
         textFullJustify: this.readerTextFullJustify,
@@ -14537,6 +15853,7 @@ private canWriteInto(dir: string): boolean {
             autoChangeSource: this.readerAutoChangeSource,
             defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
             readingAnchorEnabled: this.readerReadingAnchorEnabled,
+            readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
         swipeToAddBookmark: this.readerSwipeToAddBookmark,
         bookmarkBadgeSize: this.readerBookmarkBadgeSize,
         bookmarkBadgeImage: this.readerBookmarkBadgeImage,
@@ -14556,7 +15873,9 @@ private canWriteInto(dir: string): boolean {
             onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
             onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
             onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onOpenSourcePageInBrowser: () => { this.openReaderSourcePageInBrowser(); },
+              onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
+              onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
+              onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
             readBrightness: this.readerReadBrightness,
             onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
             showBrightnessView: this.readerShowBrightnessView,
@@ -14655,6 +15974,7 @@ private canWriteInto(dir: string): boolean {
             onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
             onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
             onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
+            onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
               onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
               onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
               onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
@@ -14757,6 +16077,8 @@ private canWriteInto(dir: string): boolean {
               onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
               onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
               onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
+              onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
+              onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
               onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
               onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
               onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
@@ -14802,6 +16124,11 @@ private canWriteInto(dir: string): boolean {
               underlineHeight: this.readerUnderlineHeight,
               underlinePadding: this.readerUnderlinePadding,
               underlineExtend: this.readerUnderlineExtend,
+              useUnderline: this.readerUseUnderline,
+          useNewTocSheet: this.readerUseNewTocSheet,
+          optimizeRender: this.readerOptimizeRender,
+              readUrlInBrowser: this.readerReadUrlInBrowser,
+              themeGridColumns: this.readerThemeGridColumns,
               dottedBase: this.readerDottedBase,
               dottedRatio: this.readerDottedRatio,
         textFullJustify: this.readerTextFullJustify,
@@ -14844,6 +16171,7 @@ private canWriteInto(dir: string): boolean {
           autoChangeSource: this.readerAutoChangeSource,
           defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
           readingAnchorEnabled: this.readerReadingAnchorEnabled,
+          readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
         swipeToAddBookmark: this.readerSwipeToAddBookmark,
         bookmarkBadgeSize: this.readerBookmarkBadgeSize,
         bookmarkBadgeImage: this.readerBookmarkBadgeImage,
@@ -14863,7 +16191,9 @@ private canWriteInto(dir: string): boolean {
           onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
           onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
           onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onOpenSourcePageInBrowser: () => { this.openReaderSourcePageInBrowser(); },
+              onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
+              onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
+              onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
           readBrightness: this.readerReadBrightness,
           onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
           showBrightnessView: this.readerShowBrightnessView,
@@ -14962,6 +16292,7 @@ private canWriteInto(dir: string): boolean {
           onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
           onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
           onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
+          onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
               onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
               onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
               onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
@@ -15058,6 +16389,8 @@ private canWriteInto(dir: string): boolean {
               onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
               onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
               onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
+              onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
+              onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
               onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
               onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
               onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
@@ -15092,6 +16425,7 @@ private canWriteInto(dir: string): boolean {
   private supportsMainPanes(route: AppRoute): boolean {
     return route !== AppRoute.READER && route !== AppRoute.READER_SEARCH &&
       route !== AppRoute.READER_SETTINGS && route !== AppRoute.CATALOG &&
+      route !== AppRoute.CATALOG_FULLSCREEN &&
       route !== AppRoute.READ_ALOUD_SETTINGS && route !== AppRoute.LOCAL_BOOK_IMPORT;
   }
 
@@ -15184,6 +16518,347 @@ private canWriteInto(dir: string): boolean {
     return route === AppRoute.HOME || route === AppRoute.BOOKSHELF ||
       route === AppRoute.DISCOVER || route === AppRoute.SUBSCRIPTIONS ||
       route === AppRoute.PROFILE;
+  }
+
+  /**
+   * 阅读设置面板（C-32 内嵌形态）：上游 ReadBookMenuBar.kt:374 的 expanded 态是
+   * 「底栏 Surface 内部换内容」（:634-740 的 AnimatedContent 按 ReadBookMenuRoute 切），
+   * 所以设置面板必须是底栏的子节点 —— 由 ReaderPage 以 settingsSlot 插槽接收，
+   * 四组展开态参数（模糊 32dp / 底色下限 0.85 / 外边距归零 / 上圆角 24dp）才能作用在
+   * 同一个 Surface 上。
+   *
+   * 传法用箭头函数包装（见 components/CollapsingSettingsHeader.ets:9-17：直接传方法引用
+   * 会让 builder 的 this 被重绑到接收组件，点返回会抛 undefined is not callable）。
+   */
+  @Builder
+  private readerSettingsSlot() {
+        ReaderSettingsPage({
+          fontSize: this.readerFontSize,
+    paragraphSpacing: this.readerParagraphSpacing,
+    lineSpacing: this.readerLineSpacing,
+    letterSpacing: this.readerLetterSpacing,
+    paragraphIndent: this.readerParagraphIndent,
+          textFont: this.readerTextFont,
+          titleFont: this.readerTitleFont,
+          systemTypefaces: this.readerSystemTypefaces,
+          textItalic: this.readerTextItalic,
+          textBold: this.readerTextBold,
+          textShadow: this.readerTextShadow,
+          shadowRadius: this.readerShadowRadius,
+          shadowDx: this.readerShadowDx,
+          shadowDy: this.readerShadowDy,
+          underline: this.readerUnderline,
+          dottedLine: this.readerDottedLine,
+          textShadowColor: this.readerTextShadowColor,
+          textShadowColorN: this.readerTextShadowColorN,
+          underlineColor: this.readerUnderlineColor,
+          underlineColorNight: this.readerUnderlineColorNight,
+          underlineHeight: this.readerUnderlineHeight,
+          underlinePadding: this.readerUnderlinePadding,
+          underlineExtend: this.readerUnderlineExtend,
+          useUnderline: this.readerUseUnderline,
+          useNewTocSheet: this.readerUseNewTocSheet,
+          optimizeRender: this.readerOptimizeRender,
+          readUrlInBrowser: this.readerReadUrlInBrowser,
+          themeGridColumns: this.readerThemeGridColumns,
+          dottedBase: this.readerDottedBase,
+          dottedRatio: this.readerDottedRatio,
+    textFullJustify: this.readerTextFullJustify,
+    textBottomJustify: this.readerTextBottomJustify,
+          paperIndex: this.paperIndex,
+          backgroundStyles: this.backgroundStyles,
+          shareLayout: this.shareReaderStyleLayout,
+          readerNightMode: this.readerNightMode,
+          eyeProtectionActive: this.isEyeProtectionActive(),
+          eyeProtectionEnabled: this.eyeProtectionEnabled,
+          eyeProtectionAutoNight: this.eyeProtectionAutoNight,
+          eyeProtectionSchedule: this.eyeProtectionSchedule,
+          eyeProtectionIntensity: this.eyeProtectionIntensity,
+          eyeProtectionStartTime: this.eyeProtectionStartTime,
+          eyeProtectionEndTime: this.eyeProtectionEndTime,
+          showBottomActionText: this.showReaderBottomActionText,
+          bottomIconStyle: this.readerBottomIconStyle,
+          bottomItemsPerRow: this.readerBottomItemsPerRow,
+          bottomRowCount: this.readerBottomRowCount,
+          bottomActions: this.readerBottomActions,
+          topActions: this.readerTopActions,
+          progressBehavior: this.readerProgressBehavior,
+          paddingSettings: this.readerPaddingSettings,
+          onPaddingSettingsChange: (settings: ReaderPaddingSettings) => this.setReaderPaddingSettings(settings),
+          screenOrientation: this.readerScreenOrientation,
+          onScreenOrientationChange: (orientation: string) => this.setReaderScreenOrientation(orientation),
+          keepLight: this.readerKeepLight,
+          onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
+          volumeKeyPage: this.readerVolumeKeyPage,
+          onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
+          volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
+          onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
+          keyPageOnLongPress: this.readerKeyPageOnLongPress,
+          onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
+          noAnimScrollPage: this.readerNoAnimScrollPage,
+          prevKeys: this.readerPrevKeys,
+          nextKeys: this.readerNextKeys,
+          mouseWheelPage: this.readerMouseWheelPage,
+          expandTextMenu: this.readerExpandTextMenu,
+          showSelectMenuIcon: this.readerShowSelectMenuIcon,
+          textSelectMenuConfig: this.readerTextSelectMenuConfig,
+          doubleHorizontalPage: this.readerDoubleHorizontalPage,
+          autoSuggestDayNight: this.readerAutoSuggestDayNight,
+          disableReturnKey: this.readerDisableReturnKey,
+          autoChangeSource: this.readerAutoChangeSource,
+          defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
+          readingAnchorEnabled: this.readerReadingAnchorEnabled,
+          readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
+    swipeToAddBookmark: this.readerSwipeToAddBookmark,
+    bookmarkBadgeSize: this.readerBookmarkBadgeSize,
+    bookmarkBadgeImage: this.readerBookmarkBadgeImage,
+    selectText: this.readerSelectText,
+    sliderVibrator: this.readerSliderVibrator,
+    selectVibrator: this.readerSelectVibrator,
+    chineseConverterType: this.readerChineseConverterType,
+    maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
+          onNoAnimScrollPageChange: (enabled: boolean) => this.setReaderNoAnimScrollPage(enabled),
+          onPrevKeysChange: (value: string) => this.setReaderPrevKeys(value),
+          onNextKeysChange: (value: string) => this.setReaderNextKeys(value),
+          onMouseWheelPageChange: (enabled: boolean) => this.setReaderMouseWheelPage(enabled),
+          onExpandTextMenuChange: (enabled: boolean) => this.setReaderExpandTextMenu(enabled),
+          onShowSelectMenuIconChange: (enabled: boolean) => this.setReaderShowSelectMenuIcon(enabled),
+          onDoubleHorizontalPageChange: (value: string) => this.setReaderDoubleHorizontalPage(value),
+          onAutoSuggestDayNightChange: (enabled: boolean) => this.setReaderAutoSuggestDayNight(enabled),
+          onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
+          onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
+          onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
+          onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
+          onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
+          onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
+          readBrightness: this.readerReadBrightness,
+          onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
+          showBrightnessView: this.readerShowBrightnessView,
+          onShowBrightnessViewChange: (value: string) => this.setReaderShowBrightnessView(value),
+          brightnessVwPos: this.readerBrightnessVwPos,
+          onBrightnessVwPosChange: (value: string) => this.setReaderBrightnessVwPos(value),
+          brightnessAuto: this.readerBrightnessAuto,
+          readBodyToLh: this.readerReadBodyToLh,
+          useZhLayout: this.readerUseZhLayout,
+          paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
+          readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
+          readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
+          readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
+          readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
+          readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
+          readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
+          readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
+          titleBarMode: this.readerTitleBarMode,
+          titleBarCompact: this.readerTitleBarCompact,
+          titleBarIconStyle: this.readerTitleBarIconStyle,
+          readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
+          readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
+          readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
+          readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
+          readBarStyle: this.readerReadBarStyle,
+          readMenuPaletteStyle: this.readerMenuPaletteStyle,
+          readMenuColorMode: this.readerMenuColorMode,
+          readMenuBgColor: this.readerMenuBgColor,
+          readMenuBgColorNight: this.readerMenuBgColorNight,
+          readMenuContainerColor: this.readerMenuContainerColor,
+          readMenuContainerColorNight: this.readerMenuContainerColorNight,
+          readMenuAccentColor: this.readerMenuAccentColor,
+          readMenuAccentColorNight: this.readerMenuAccentColorNight,
+          readMenuBorderWidth: this.readerMenuBorderWidth,
+          readMenuBorderColor: this.readerMenuBorderColor,
+          readMenuBorderColorNight: this.readerMenuBorderColorNight,
+          readMenuBlurRadius: this.readerMenuBlurRadius,
+          readMenuTextColor: this.readerMenuTextColor,
+          readMenuTextColorNight: this.readerMenuTextColorNight,
+          readMenuBlurColor: this.readerMenuBlurColor,
+          readMenuBlurColorNight: this.readerMenuBlurColorNight,
+          showTitleBarIcons: this.readerShowTitleBarIcons,
+          titleBarIconPosition: this.readerTitleBarIconPosition,
+          readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
+          floatingIcons: this.readerFloatingIcons,
+          titleBarCustomIcons: this.readerTitleBarCustomIcons,
+          readMenuCustomIcons: this.readerReadMenuCustomIcons,
+          showMenuIcon: this.readerShowMenuIcon,
+          showReadTitleAddition: this.readerShowReadTitleAddition,
+          menuAlpha: this.readerMenuAlpha,
+          adaptSpecialStyle: this.readerAdaptSpecialStyle,
+          onBrightnessAutoChange: (enabled: boolean) => this.setReaderBrightnessAuto(enabled),
+          onReadBodyToLhChange: (enabled: boolean) => this.setReaderReadBodyToLh(enabled),
+          onUseZhLayoutChange: (enabled: boolean) => this.setReaderUseZhLayout(enabled),
+          onPaddingDisplayCutoutsChange: (enabled: boolean) => this.setReaderPaddingDisplayCutouts(enabled),
+          onAdaptSpecialStyleChange: (enabled: boolean) => this.setReaderAdaptSpecialStyle(enabled),
+          onReadMenuBottomCornerRadiusChange: (value: number) => this.setReaderReadMenuBottomCornerRadius(value),
+          onReadMenuFloatingBottomBarChange: (enabled: boolean) => this.setReaderReadMenuFloatingBottomBar(enabled),
+          onReadMenuBottomBarBlurModeChange: (value: number) => this.setReaderReadMenuBottomBarBlurMode(value),
+          onReadMenuBottomBarBlurStyleChange: (value: number) => this.setReaderReadMenuBottomBarBlurStyle(value),
+          onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuBottomBarLiquidGlassButtons(enabled),
+          onReadMenuBlurAlphaChange: (value: number) => this.setReaderReadMenuBlurAlpha(value),
+          onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => this.setReaderReadMenuTopBarTitleCapsule(enabled),
+          onTitleBarModeChange: (value: string) => this.setReaderTitleBarMode(value),
+          onTitleBarCompactChange: (enabled: boolean) => this.setReaderTitleBarCompact(enabled),
+          onTitleBarIconStyleChange: (value: number) => this.setReaderTitleBarIconStyle(value),
+          onReadMenuTopBarBlurModeChange: (value: number) => this.setReaderReadMenuTopBarBlurMode(value),
+          onReadMenuTopBarBlurStyleChange: (value: number) => this.setReaderReadMenuTopBarBlurStyle(value),
+          onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarLiquidGlassButtons(enabled),
+          onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarMergeButtons(enabled),
+          onReadBarStyleChange: (value: number) => this.setReaderReadBarStyle(value),
+          onReadMenuPaletteStyleChange: (value: string) => this.setReaderReadMenuPaletteStyle(value),
+          onReadMenuColorModeChange: (value: number) => this.setReaderReadMenuColorMode(value),
+          onReadMenuBgColorChange: (value: string) => this.setReaderReadMenuBgColor(value),
+          onReadMenuBgColorNightChange: (value: string) => this.setReaderReadMenuBgColorNight(value),
+          onReadMenuContainerColorChange: (value: string) => this.setReaderReadMenuContainerColor(value),
+          onReadMenuContainerColorNightChange: (value: string) => this.setReaderReadMenuContainerColorNight(value),
+          onReadMenuAccentColorChange: (value: string) => this.setReaderReadMenuAccentColor(value),
+          onReadMenuAccentColorNightChange: (value: string) => this.setReaderReadMenuAccentColorNight(value),
+          onReadMenuBorderWidthChange: (value: number) => this.setReaderReadMenuBorderWidth(value),
+          onReadMenuBorderColorChange: (value: string) => this.setReaderReadMenuBorderColor(value),
+          onReadMenuBorderColorNightChange: (value: string) => this.setReaderReadMenuBorderColorNight(value),
+          onReadMenuBlurRadiusChange: (value: number) => this.setReaderReadMenuBlurRadius(value),
+          onReadMenuTextColorChange: (value: string) => this.setReaderReadMenuTextColor(value),
+          onReadMenuTextColorNightChange: (value: string) => this.setReaderReadMenuTextColorNight(value),
+          onReadMenuBlurColorChange: (value: string) => this.setReaderReadMenuBlurColor(value),
+          onReadMenuBlurColorNightChange: (value: string) => this.setReaderReadMenuBlurColorNight(value),
+          onShowTitleBarIconsChange: (value: boolean) => this.setReaderShowTitleBarIcons(value),
+          onTitleBarIconPositionChange: (value: number) => this.setReaderTitleBarIconPosition(value),
+          onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => this.setReaderReadMenuFloatingIconLiquidGlass(value),
+          onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => this.setReaderFloatingIcons(value),
+          onTitleBarCustomIconsChange: (value: string) => this.setReaderTitleBarCustomIcons(value),
+          onReadMenuCustomIconsChange: (value: string) => this.setReaderReadMenuCustomIcons(value),
+          onShowMenuIconChange: (enabled: boolean) => this.setReaderShowMenuIcon(enabled),
+          onShowReadTitleAdditionChange: (enabled: boolean) => this.setReaderShowReadTitleAddition(enabled),
+          onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
+          onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
+          onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
+          onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
+          onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
+          onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
+          onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
+          onResetBookmarkBadgeImage: (): void => this.resetReaderBookmarkBadgeImage(),
+          onSelectTextChange: (enabled: boolean) => this.setReaderSelectText(enabled),
+          onSliderVibratorChange: (enabled: boolean) => this.setReaderSliderVibrator(enabled),
+          onSelectVibratorChange: (enabled: boolean) => this.setReaderSelectVibrator(enabled),
+          onChineseConverterTypeChange: (value: number) => this.setReaderChineseConverterType(value),
+          textColor: this.readerTextColor,
+          textColorNight: this.readerTextColorNight,
+          textAccentColor: this.readerTextAccentColor,
+          textAccentColorNight: this.readerTextAccentColorNight,
+          bgStr: this.readerBgStr,
+          bgStrNight: this.readerBgStrNight,
+          bgType: this.readerBgType,
+          bgTypeNight: this.readerBgTypeNight,
+          bgAlpha: this.readerBgAlpha,
+          darkStatusIcon: this.readerDarkStatusIcon,
+          darkStatusIconNight: this.readerDarkStatusIconNight,
+          titleMode: this.readerTitleMode,
+          titleSize: this.readerTitleSize,
+          titleSizeRelative: this.readerTitleSizeRelative,
+          titleTopSpacing: this.readerTitleTopSpacing,
+          titleBottomSpacing: this.readerTitleBottomSpacing,
+          titleColor: this.readerTitleColor,
+          titleColorNight: this.readerTitleColorNight,
+          titleBold: this.readerTitleBold,
+          titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
+          titleLineSpacingSub: this.readerTitleLineSpacingSub,
+          titleSegType: this.readerTitleSegType,
+          titleSegScaling: this.readerTitleSegScaling,
+          titleSegDistance: this.readerTitleSegDistance,
+          titleSegFlag: this.readerTitleSegFlag,
+          removeRepeatedTitle: this.readerRemoveRepeatedTitle,
+          onTextColorChange: (value: string, night: boolean) => this.setReaderTextColor(value, night),
+          onTextAccentColorChange: (value: string, night: boolean) => this.setReaderTextAccentColor(value, night),
+          onBackgroundColorChange: (value: string, night: boolean) => this.setReaderBackgroundColor(value, night),
+          onBackgroundImageChange: (path: string, night: boolean) => this.setReaderBackgroundImage(path, night),
+          onBgAlphaChange: (value: number) => this.setReaderBgAlpha(value),
+          onDarkStatusIconChange: (enabled: boolean, night: boolean) => this.setReaderDarkStatusIcon(enabled, night),
+          onPickBackgroundImage: (night: boolean): void => { this.pickReaderBackgroundImage(night); },
+          onTitleModeChange: (value: number) => this.setReaderTitleMode(value),
+          onTitleSizeChange: (value: number) => this.setReaderTitleSize(value),
+          onTitleSizeRelativeChange: (relative: boolean) => this.setReaderTitleSizeRelative(relative),
+          onTitleSpacingChange: (top: number, bottom: number) => this.setReaderTitleSpacing(top, bottom),
+          onTitleColorChange: (value: string, night: boolean) => this.setReaderTitleColor(value, night),
+          onTitleBoldChange: (value: number) => this.setReaderTitleBold(value),
+          onTitleLineSpacingChange: (extra: number, sub: number) => this.setReaderTitleLineSpacing(extra, sub),
+          onTitleSegTypeChange: (value: number) => this.setReaderTitleSegType(value),
+          onTitleSegScalingChange: (value: number) => this.setReaderTitleSegScaling(value),
+          onTitleSegDistanceChange: (value: number) => this.setReaderTitleSegDistance(value),
+          onTitleSegFlagChange: (value: string) => this.setReaderTitleSegFlag(value),
+          onRemoveSameTitleChange: (enabled: boolean) => this.setRemoveRepeatedTitle(enabled),
+          onMaxLengthWithNoTocChange: (value: number) => this.setReaderMaxLengthWithNoToc(value),
+          clickRegionActions: this.readerClickRegionActions,
+          onClickRegionActionsChange: (actions: string[]) => this.setReaderClickRegionActions(actions),
+          clickImageBehavior: this.readerClickImageBehavior,
+          onClickImageBehaviorChange: (value: string) => this.setReaderClickImageBehavior(value),
+          hideStatusBar: this.readerHideStatusBar,
+          hideNavigationBar: this.readerHideNavigationBar,
+          onHideStatusBarChange: (enabled: boolean) => this.setReaderHideStatusBar(enabled),
+          onHideNavigationBarChange: (enabled: boolean) => this.setReaderHideNavigationBar(enabled),
+          infoSettings: this.readerInfoSettings,
+          onInfoSettingsChange: (settings: ReaderInfoSettings) => this.setReaderInfoSettings(settings),
+          pageAnimationIndex: this.readerPageAnimation,
+          pageAnimationEInkIndex: this.readerPageAnimationEInk,
+          animationSpeedIndex: this.readerAnimationSpeed,
+          onBottomIconStyleChange: (style: number) => this.setReaderBottomIconStyle(style),
+          onBottomItemsPerRowChange: (count: number) => this.setReaderBottomItemsPerRow(count),
+          onBottomRowCountChange: (count: number) => this.setReaderBottomRowCount(count),
+          onBottomActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderBottomActions(actions),
+          onTopActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderTopActions(actions),
+          onProgressBehaviorChange: (value: string) => this.setReaderProgressBehavior(value),
+          readSliderMode: this.readerReadSliderMode,
+          onReadSliderModeChange: (value: string) => this.setReaderReadSliderMode(value),
+          pageTouchSlop: this.readerPageTouchSlop,
+          onPageTouchSlopChange: (value: number) => this.setReaderPageTouchSlop(value),
+          onPageAnimationChange: (animation: number) => this.setReaderPageAnimation(animation),
+          onPageAnimationEInkChange: (animation: number) => this.setReaderPageAnimationEInk(animation),
+          onAnimationSpeedChange: (speed: number) => this.setReaderAnimationSpeed(speed),
+          onBottomActionTextChange: (enabled: boolean) => this.setReaderBottomActionText(enabled),
+          onShareLayoutChange: (enabled: boolean) => this.setReaderShareLayout(enabled),
+          onToggleNightMode: () => this.toggleReaderNightMode(),
+          onEyeProtectionToggle: () => this.toggleEyeProtection(),
+          onEyeProtectionEnabledChange: (enabled: boolean) => this.setEyeProtectionEnabled(enabled),
+          onEyeProtectionAutoNightChange: (enabled: boolean) => this.setEyeProtectionAutoNight(enabled),
+          onEyeProtectionScheduleChange: (enabled: boolean) => this.setEyeProtectionSchedule(enabled),
+          onEyeProtectionIntensityChange: (value: number) => this.setEyeProtectionIntensity(value),
+          onEyeProtectionStartTimeChange: (value: string) => this.setEyeProtectionStartTime(value),
+          onEyeProtectionEndTimeChange: (value: string) => this.setEyeProtectionEndTime(value),
+          onUnavailableAction: (message: string) => this.showUnavailableAction(message),
+          embedded: true,
+          openBottomActionConfigOnAppear: this.readerSettingsOpenBottomActionConfig,
+          // 内嵌形态没有独立路由可退：收起底栏展开态即回到 Main（上游 ReadMenuBack）。
+          onBack: () => this.closeReaderMenuRoute(),
+          onFontSizeChange: (fontSize: number) => this.setReaderFontSize(fontSize),
+          onTextItalicChange: (enabled: boolean) => this.setReaderTextItalic(enabled),
+          onTextBoldChange: (weight: number) => this.setReaderTextBold(weight),
+          onTextShadowChange: (enabled: boolean) => this.setReaderTextShadow(enabled),
+          onShadowRadiusChange: (value: number) => this.setReaderShadowRadius(value),
+          onShadowDxChange: (value: number) => this.setReaderShadowDx(value),
+          onShadowDyChange: (value: number) => this.setReaderShadowDy(value),
+          onUnderlineChange: (enabled: boolean) => this.setReaderUnderline(enabled),
+          onDottedLineChange: (enabled: boolean) => this.setReaderDottedLine(enabled),
+          onTextShadowColorChange: (value: string, night: boolean) => this.setReaderTextShadowColor(value, night),
+          onUnderlineColorChange: (value: string, night: boolean) => this.setReaderUnderlineColor(value, night),
+          onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
+          onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
+          onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
+          onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
+          onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
+          onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
+          onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
+          onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
+          onTitleFontChange: (fontPath: string) => this.setReaderTitleFont(fontPath),
+          onSystemTypefacesChange: (index: number) => this.setReaderSystemTypefaces(index),
+          onTextFullJustifyChange: (enabled: boolean) => this.setReaderTextFullJustify(enabled),
+          onTextBottomJustifyChange: (enabled: boolean) => this.setReaderTextBottomJustify(enabled),
+          onParagraphSpacingChange: (value: number) => this.setReaderParagraphSpacing(value),
+          onLineSpacingChange: (value: number) => this.setReaderLineSpacing(value),
+          onLetterSpacingChange: (value: number) => this.setReaderLetterSpacing(value),
+          onParagraphIndentCountChange: (count: number) => this.setReaderParagraphIndentCount(count),
+          onPaperChange: (paperIndex: number) => this.setReaderPaperIndex(paperIndex),
+          onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
+          onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string): void =>
+            this.updateReaderBackgroundStyle(index, name, dayColor, nightColor),
+          onRemoveBackgroundStyle: (index: number): void => this.removeReaderBackgroundStyle(index),
+          onMoveBackgroundStyle: (from: number, to: number): void => this.moveReaderBackgroundStyle(from, to)
+        })
   }
 
   build() {
@@ -15396,12 +17071,17 @@ private canWriteInto(dir: string): boolean {
           nextText: this.aloudNextText,
           texts: this.aloudTexts,
           chapters: BookRepository.cachedChapterTitles(this.selectedBook),
+          chapterRows: this.playerChapterRows(),
           currentChapterIndex: this.selectedBook.chapterIndex ?? BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter),
-          speedLabel: `${this.readAloudSettings.ttsSpeechRate}x`,
-          timerLabel: this.readAloudSettings.timerMode === 'minute'
-            ? (this.readAloudSettings.ttsTimer > 0 ? `${this.readAloudSettings.ttsTimer} 分钟后停止` : '关闭')
-            : (this.readAloudSettings.timerChapters > 0 ? `${this.readAloudSettings.timerChapters} 章后停止` : '关闭'),
+          unitStarts: this.aloudUnitStarts,
+          chapterLength: this.aloudChapterLength,
+          speedValue: this.readAloudSettings.ttsSpeechRate,
+          timerMode: this.readAloudSettings.timerMode,
+          timerMinutes: this.readAloudSettings.ttsTimer,
+          timerChapters: this.readAloudSettings.timerChapters,
+          finishChapterAfterTimer: this.readAloudSettings.finishCurrentChapterAfterTimer,
           voiceName: this.aloudVoiceName,
+          voiceGroups: this.playerVoiceGroups(),
           bgIndex: this.playerBgMode,
           onBgModeChange: (mode: number) => this.onPlayerBgModeChange(mode),
           onBack: () => this.closeReadAloudPlayer(),
@@ -15411,12 +17091,13 @@ private canWriteInto(dir: string): boolean {
           onNextChapter: () => this.turnReadAloudChapter(1),
           onNext: () => this.onAloudNext(),
           onSeek: (index: number) => this.onPlayerSeek(index),
+          onSeekPosition: (position: number) => this.onPlayerSeekPosition(position),
           onSelectChapter: (index: number) => this.onPlayerSelectChapter(index),
           onSwitchToClassic: () => this.onPlayerSwitchToClassic(),
-          onSelectVoice: (person: number) => this.onPlayerSelectVoice(person),
+          onSelectVoice: (person: number, voiceId: string) => this.onPlayerSelectVoice(person, voiceId),
           onRateChange: (rate: number) => this.onAloudRateChange(rate),
-          onTimerChange: (mode: string, minutes: number, chapters: number) =>
-            this.onAloudTimerChange(mode, minutes, chapters),
+          onTimerChange: (mode: string, minutes: number, chapters: number, finishAfterChapter: boolean) =>
+            this.onAloudTimerChange(mode, minutes, chapters, finishAfterChapter),
           onOpenConfig: () => this.openPlayerConfig()
         })
         if (this.showAloudConfig) {
@@ -15425,7 +17106,29 @@ private canWriteInto(dir: string): boolean {
             onBack: () => { this.showAloudConfig = false; },
             onSettingsChange: (settings: ReadAloudSettingsSnapshot) => this.onAloudSettingsChange(settings),
             onResetCapsulePosition: () => this.onCapsuleResetPosition(),
-            onOpenEngine: () => { this.showAloudConfig = false; this.showReadAloudPlayer = false; this.openAloudEnginePage(); }
+            onOpenEngine: () => { this.showAloudConfig = false; this.showReadAloudPlayer = false; this.openAloudEnginePage(); },
+            onOpenTtsCache: () => {
+              this.showAloudConfig = false;
+              this.showReadAloudPlayer = false;
+              this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
+              this.profileSubpage = ProfileRoute.TTS_CACHE;
+              this.route = AppRoute.PROFILE_SUBPAGE;
+            },
+            onOpenVoiceCasting: () => {
+              this.showAloudConfig = false;
+              this.showReadAloudPlayer = false;
+              this.openBookVoiceCastingPage();
+            },
+            onOpenVoicePool: () => {
+              this.showAloudConfig = false;
+              this.showReadAloudPlayer = false;
+              this.openVoicePoolPage();
+            },
+            onOpenBgmPool: () => {
+              this.showAloudConfig = false;
+              this.showReadAloudPlayer = false;
+              this.openBgmPoolPage();
+            }
           })
         }
       }.width('100%').height('100%')

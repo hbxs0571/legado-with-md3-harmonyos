@@ -3,7 +3,11 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { SpeechUnit } from './SpeechSegmenter';
 import { HttpTtsPlayer } from './HttpTtsPlayer';
 import { HttpTts } from '../model/HttpTts';
+import { CloudTtsEngine } from '../model/CloudTtsModels';
+import { CloudTtsAudioSynthesizer } from './CloudTtsAudioSynthesizer';
+import { CloudTtsPreviewPlayer } from './CloudTtsPreviewPlayer';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
+import { CastMarkers } from '../reader/cast/CastMarkers';
 
 /**
  * 正在朗读的正文区间（语义内容坐标，与画布 LocalReaderLineItem.startPosition 同源）。
@@ -75,10 +79,25 @@ export class SystemTtsPlayer {
   private httpVoice: ReadAloudVoice | null = null;
   private httpContext: Context | null = null;
   private httpRate: number = 5;
+  /**
+   * 当前朗读的书标识与章名。听书下载过的句子要在下载区按同名文件命中
+   * （上游 `speakFileForPlay` 先认下载区），文件名第一段是章名 md5、目录按书分，
+   * 所以这两项必须透传给 `HttpTtsPlayer`。
+   */
+  private bookUrl: string = '';
+  private bookChapterTitle: string = '';
   /** 预合成并发数（上游 ttsPreSynthesisConcurrency，1..8）：念当前段时预取下 N 段。 */
   private httpPreloadCount: number = 3;
   /** HTTP 源 pause 后 play 时标记「恢复当前段」而非重新合成。 */
   private httpResumePending: boolean = false;
+  /**
+   * 云 TTS 引擎与音色。非空时 speak 走 CloudTtsAudioSynthesizer 合成到 cacheDir，
+   * 再由 CloudTtsPreviewPlayer 播放；与 httpSource 互斥，后配置的覆盖前者。
+   */
+  private cloudEngine: CloudTtsEngine | null = null;
+  private cloudVoice: ReadAloudVoice | null = null;
+  private cloudContext: Context | null = null;
+  private readonly cloudSynthesizer: CloudTtsAudioSynthesizer = new CloudTtsAudioSynthesizer();
 
   onStateChange: (state: ReadAloudState) => void = (_state: ReadAloudState): void => {};
   onUnitAdvance: (index: number) => void = (_index: number): void => {};
@@ -126,12 +145,55 @@ export class SystemTtsPlayer {
     this.httpVoice = voice;
     this.httpContext = context;
     this.httpRate = rate;
+    if (source !== null) {
+      // 两种合成源互斥：配了 HTTP 就清掉云引擎，避免 speakCurrent 分派歧义。
+      this.cloudEngine = null;
+      this.cloudVoice = null;
+      this.cloudContext = null;
+    }
+    if (source !== null) {
+      // 配置时把已知的书上下文同步过去，避免第一次 speak 前下载区命中算错目录。
+      const player = HttpTtsPlayer.getInstance();
+      player.setBookUrl(this.bookUrl);
+      player.setChapterTitle(this.bookChapterTitle);
+    }
     console.info(`[ReadAloud] configureHttp source=${source === null ? 'none' : source.name}`);
+  }
+
+  /** 设当前朗读的书标识与章名，供下载区命中（`HttpTtsPlayer.setBookUrl/setChapterTitle`）。 */
+  setBookContext(bookUrl: string, chapterTitle: string): void {
+    this.bookUrl = bookUrl;
+    this.bookChapterTitle = chapterTitle;
+    const player = HttpTtsPlayer.getInstance();
+    player.setBookUrl(bookUrl);
+    player.setChapterTitle(chapterTitle);
   }
 
   /** 当前是否处于 HTTP 合成模式，供界面显示真实能力（调速是否生效）。 */
   isHttpMode(): boolean {
     return this.httpSource !== null;
+  }
+
+  /**
+   * 配置云 TTS 引擎。engine 为 null 时切回系统 TTS。
+   * 与 configureHttp 互斥：配了云引擎就清掉 HTTP 源。
+   */
+  configureCloud(context: Context | null, engine: CloudTtsEngine | null,
+    voice: ReadAloudVoice | null): void {
+    this.cloudEngine = engine;
+    this.cloudVoice = voice;
+    this.cloudContext = context;
+    if (engine !== null) {
+      this.httpSource = null;
+      this.httpVoice = null;
+      this.httpContext = null;
+    }
+    console.info(`[ReadAloud] configureCloud engine=${engine === null ? 'none' : engine.name}`);
+  }
+
+  /** 当前是否处于云 TTS 模式。 */
+  isCloudMode(): boolean {
+    return this.cloudEngine !== null;
   }
 
   /** 开始/恢复朗读。 */
@@ -194,6 +256,9 @@ export class SystemTtsPlayer {
     if (this.httpSource !== null) {
       HttpTtsPlayer.getInstance().stop();
     }
+    if (this.cloudEngine !== null) {
+      CloudTtsPreviewPlayer.getInstance().release();
+    }
     if (this.busyRetryTimerId >= 0) {
       clearTimeout(this.busyRetryTimerId);
       this.busyRetryTimerId = -1;
@@ -246,17 +311,45 @@ export class SystemTtsPlayer {
     return this.stateValue;
   }
 
-  /** 听书页取第 index 句原文（未 trim），供当前句/下一句/正文列表显示。 */
-  unitText(index: number): string {
-    const unit = this.units[index];
-    return unit === undefined ? '' : unit.text.trim();
+  /**
+   * 送进引擎/上屏的那一份文本：角色标记整段删掉。
+   *
+   * 对齐上游 `BaseReadAloudService.kt:681-695` 的 `speechText` / `spokenFor`：多角色朗读
+   * 往正文注入的 `<<角色名（声音池）>>` 是给测量与胶囊用的，念出来就是噪音；上游在
+   * 偏移算完、马上要发声的最后一步才去掉它。本地不做引擎回传下标换算（`emitSpan` 用的是
+   * 单元的 body 绝对 start/end），所以删掉标记不影响高亮与翻页跟随。
+   */
+  private spokenText(text: string): string {
+    return CastMarkers.strip(text).trim();
   }
 
-  /** 听书页正文列表：导出全部单元文本（正文页跟随高亮用）。 */
+  /** 听书页取第 index 句原文（已去角色标记、已 trim），供当前句/下一句/正文列表显示。 */
+  unitText(index: number): string {
+    const unit = this.units[index];
+    return unit === undefined ? '' : this.spokenText(unit.text);
+  }
+
+  /** 每句在整章正文里的起始字符位置（听书页底栏进度条按字符位置呈现）。 */
+  unitStarts(): number[] {
+    const starts: number[] = [];
+    for (const unit of this.units) {
+      starts.push(unit.start);
+    }
+    return starts;
+  }
+
+  /** 整章正文总字符数（上游 state.chapterLength）：最后一句的结束位置。 */
+  chapterLength(): number {
+    if (this.units.length === 0) { return 0; }
+    const last = this.units[this.units.length - 1];
+    return last === undefined ? 0 : last.end;
+  }
+
+  /** 听书页正文列表：导出全部单元文本（正文页跟随高亮用，已去角色标记）。 */
   allUnitTexts(): string[] {
     const texts: string[] = [];
     for (const unit of this.units) {
-      texts.push(unit.text.trim());
+      texts.push(this.spokenText(unit.text));
     }
     return texts;
   }
@@ -327,13 +420,58 @@ export class SystemTtsPlayer {
       this.stop();
       return;
     }
-    // 进入新段即上报区间：高亮与翻页跟随都拿它当权威位置。
+    // 进入新段即上报区间：高亮与翻页跟随都拿它当权威位置（用含标记的 body 绝对坐标）。
     this.emitSpan(unit);
-    const text = unit.text.trim();
+    const text = this.spokenText(unit.text);
     if (text.length === 0) {
       // 上游 TTSReadAloudService.kt:246-251：全标点段落不进引擎（会静默不回调卡死链）。
       console.info(`[ReadAloud] 空白单元跳过 index=${this.index}`);
       this.advance();
+      return;
+    }
+    if (this.cloudEngine !== null && this.cloudContext !== null) {
+      const engine = this.cloudEngine;
+      const voice = this.cloudVoice;
+      const context = this.cloudContext;
+      const myGeneration = this.generation;
+      if (voice === null) {
+        // 云引擎必须有音色才能合成（traitsJson 在音色行上），缺音色直接报错停下。
+        this.onError('云 TTS 引擎缺少音色预设');
+        this.stop();
+        return;
+      }
+      console.info(`[ReadAloud] speak via cloud idx=${this.index}`);
+      const dir = `${context.cacheDir}/cloud_tts_speech`;
+      const output = `${dir}/${this.index}-${Date.now()}.audio`;
+      this.cloudSynthesizer.synthesizeVoice(engine, voice, text, output, '', null)
+        .then((done: boolean): void => {
+          if (myGeneration !== this.generation || this.stateValue !== ReadAloudState.PLAYING) {
+            return;
+          }
+          if (!done) {
+            this.onError('云 TTS 没有返回有效音频');
+            this.stop();
+            return;
+          }
+          CloudTtsPreviewPlayer.getInstance().play(output, this.httpRate,
+            (): void => {
+              if (myGeneration === this.generation && this.stateValue === ReadAloudState.PLAYING) {
+                this.advance();
+              }
+            },
+            (message: string): void => {
+              if (myGeneration === this.generation) {
+                this.onError(message);
+                this.stop();
+              }
+            });
+        })
+        .catch((error: Error): void => {
+          if (myGeneration === this.generation) {
+            this.onError(error.message);
+            this.stop();
+          }
+        });
       return;
     }
     if (this.httpSource !== null && this.httpContext !== null) {
@@ -348,7 +486,7 @@ export class SystemTtsPlayer {
       for (let step = 1; step <= this.httpPreloadCount; step++) {
         const nextUnit = this.units[this.index + step];
         if (nextUnit === undefined) { break; }
-        const nextText = nextUnit.text.trim();
+        const nextText = this.spokenText(nextUnit.text);
         if (nextText.length > 0) {
           HttpTtsPlayer.getInstance().preload(context, source, voice, nextText, this.httpRate);
         }
@@ -365,7 +503,7 @@ export class SystemTtsPlayer {
             this.stop();
           }
         }
-      });
+      }, unit.voiceEffect ?? '', unit.characterId ?? '');
       return;
     }
     this.chunkQueue = SystemTtsPlayer.chunkText(text);
