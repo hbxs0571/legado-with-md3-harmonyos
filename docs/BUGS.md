@@ -107,11 +107,63 @@
 
 代价：5,371 行拆三份文件；两个形态共享的 `@Builder`（`TitleChoiceRow`、`MenuStepperRow`、`ThemeGridCard` 等）要一起搬进共享文件。
 
-验收：四个挂载点传参各 ≤ 62 键；`scripts/settings-mount-check.py` 对这两个组件报 0 warning；上机四条路径各走一遍 —— 「设置→阅读界面」「阅读页菜单→排版」「阅读页菜单→翻页动画 sheet 能弹出」「阅读页菜单→底栏按钮配置能弹出」。
+验收：四个挂载点传参各 ≤ 62 键；`scripts/settings-mount-check.py` 对这两个组件报 0 warning；上机四条路径各走一遍 —— 「设置→阅读界面」「阅读页菜单→排版」「阅读页菜单→翻页动画 sheet 能弹出」「阅读页菜单→底栏按钮配置能弹出」。 回调归一后，这里的 ≤62 只算值型键（见 5.3.3）。
 
-### 5.3 P3：参数对象化（彻底，但改动面最大，不建议现在做）
+### 5.3 P3：对象化要分两半 —— 意图值得做，值不值得
 
-`ReaderSettingsPage` 改成 `@Prop params: ReaderSettingsParams`，183 个 `@Prop` 收进一个 `class`，内部 `this.params.xxx`。理论上最干净，但 ArkTS 的 `@Prop` 对 `class` 只做一层浅拷贝、要配 `@Observed` / `@ObservedV2`，而本仓 V1/V2 混用已有硬限制（见 `docs/ARCHITECTURE.md` 第七节）。**改 183 个声明 + 数百处引用，收益不如 5.2。** 只有在拆分后仍觉得传参过多时再考虑。
+结论先行：**把 167 个回调折成一个 `onIntent` 通道，是朝上游对齐且没有 ArkUI 限制的；把 203 个值收进一个大 class，只对齐形状，代价是深拷贝、刷新粒度和一次状态归属迁移。** 两件事常被合称「参数对象化」，但收益方向相反，必须分开判断。
+
+#### 5.3.1 上游的实际形状（实测）
+
+| 维度 | 上游 | 本地 |
+| --- | --- | --- |
+| 值 | `ReadConfigUiState` **47 个字段**（`legado-with-MD3/app/src/main/java/io/legado/app/ui/config/readConfig/ReadConfigContract.kt:7-56`） | `ReaderSettingsPage.ets` **203 个 `@Prop` 值型** |
+| 回调 | **1 个** `onIntent: (ReadConfigIntent) -> Unit` | **167 个** `onXxxChange`（`:612` 起，其中 166 个函数型） |
+| 意图 | `ReadConfigIntent` **50 个变体**（`ReadConfigContract.kt:63-113`） | 无，一个字段一个回调 |
+| 顶层签名 | `ReadConfigScreen(state, onIntent, onBackClick)` 三个参数（`ReadConfigScreen.kt:28-32`） | 370 个字段，Index 侧每处挂载手写 306–323 行 |
+| 状态归属 | `ReadConfigViewModel.kt:23/:29` `MutableStateFlow` + `asStateFlow()`，Screen 纯读 | 事实源在 `Index.ets` 的 `@State`，往下发副本 |
+
+上游 Screen 内 `settings.` 读 45 次、`onIntent(` 调 52 次，是纯 1:1 映射，没有第三种形状。
+
+#### 5.3.2 值对象化：不建议现在做（并修正旧文的事实错误）
+
+**旧文写「`@Prop` 对 `class` 只做一层浅拷贝」，这句是错的。** ArkUI V1 的 `@Prop` 支持 Object 时是**深拷贝**、单向同步。真正的问题不是浅拷贝，是另外两条：
+
+1. **深拷贝开销**：父组件每次刷新都把整个对象重拷一遍。47 个字段或许能忍，370 个字段的要命。
+2. **嵌套字段变更不刷新**：V1 的 `@Prop` 只观察它拿到的整体值和第一层；对象内部字段被改，子组件收不到。要观察嵌套得 `@Observed` + `@ObjectLink`，而 `@ObjectLink` 要求父持有 `@Observed` 实例、且不能对 `@ObjectLink` 变量赋值 —— 走到这一步实际已经是**迁状态归属**，不是「参数对象化」。
+
+现在的 203 个细粒度 `@Prop` 缺点是多，优点是**改一个只刷一行**；换成一个大对象会把它换成「改一个刷全页」。上游 Compose 敢这么写，是因为有稳定性推断与 `derivedStateOf` 做细粒度跳过，ArkUI V1 没有对应物。
+
+#### 5.3.3 意图对象化：值得做，并入 5.2
+
+`@Prop onIntent: (intent: ReadSettingsIntent) => void` —— 传的是函数引用，V1 不深拷贝它；intent 实例每次新建，不参与 prop 刷新。**不撞任何 V1/V2 混用限制。** Index 侧补一个分发函数（现在全仓 0 命中），形态如下：
+
+```typescript
+// Index.ets 侧：相当于本地版 ViewModel 的意图分发器
+private dispatchReadSettingsIntent(intent: ReadSettingsIntent): void {
+  switch (intent.kind) {
+    case ReadSettingsIntentKind.FONT_SIZE:
+      this.readerSettings.fontSize = intent.numberValue;
+      break;
+    // …每个变体一支，写 @State 与持久化
+  }
+}
+```
+
+167 个回调可以折成 50–60 个 intent 变体（同类布尔开关合并），屏幕内改成 `this.onIntent(ReadSettingsIntent.fontSize(v))`。收益是 B-01 漂移里「回调那半边」直接消失，挂载点的传参行数掉一大截。
+
+顺序上不单独成批，跟着 5.2 的形态拆分一起做 —— 拆分给每个形态一份「它真正需要的值」，意图通道把回调归一，两件事互不干扰。
+
+#### 5.3.4 判定表
+
+| 做法 | 对齐上游 | 代价 | 建议 |
+| --- | --- | --- | --- |
+| 意图对象化 + Index 侧分发函数 | 与 `onIntent` 一致 | 低 | **做，并入 5.2** |
+| 按形态拆（应用页 / 内嵌面板 / 共享浮层） | 消掉「一组件三形态」这个本地结构 | 中 | **做，5.2 主体** |
+| 值对象化（一个大 state class） | 只对齐形状 | 高（深拷贝、嵌套不刷新、要么整对象替换） | 不做，除非同时迁 V2 域 Store |
+| 让组件自己读 Store（V2 `@ObservedV2` + `@Trace`） | 完全对齐（上游就是读 VM 的 state） | 最高，与 `Index.ets` 412 个 V1 `@State` 冲突 | 另立任务 |
+
+以上判断基于 ArkUI V1 公开语义与两边源码的静态形状，**未上机验刷新粒度**。要确认「大对象会不会全页重建」，得实测一次。
 
 ### 5.4 不建议的做法
 
