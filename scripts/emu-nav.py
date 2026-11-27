@@ -214,7 +214,7 @@ def select(rows, text, contains, occurrence):
     return pool
 
 
-def resolve_target(rows, all_nodes, index=None, text=None, contains=False, occurrence=0):
+def resolve_target(rows, all_nodes, index=None, text=None, contains=False, occurrence=None):
     """在已解析的 rows 里定位目标：序号/文字 -> 可点祖先 -> 中心点。
     返回 (node, 命中的原始 label, (cx, cy))。pick 与 pickseq 共用，避免两份实现走偏。"""
     if index is not None:
@@ -225,12 +225,18 @@ def resolve_target(rows, all_nodes, index=None, text=None, contains=False, occur
         pool = select(rows, text, contains, occurrence)
         if not pool:
             die('没找到文字「%s」；先跑 emu.sh tree --all 看这一屏有哪些字' % text, 3)
-        if len(pool) > 1 and occurrence == 0:
+        if len(pool) > 1 and occurrence is None:
             print('命中 %d 个，未指定 --occurrence，拒绝猜：' % len(pool))
             for i, n in enumerate(pool):
                 print('  [%d] %s %s %s' % (i, n['type'] or '-', n['label'][:30], fmt_box(n['box'])))
             die('请加 --occurrence N，或用 emu.sh tap <序号>', 4)
-        target = pool[occurrence if occurrence < len(pool) else len(pool) - 1]
+        # occurrence 为 None 表示没指定：此时 pool 只有一个，取它。
+        # 显式传 0 表示「取第一个」，两者不能混为一谈 —— 曾经共用 0 当哨兵，
+        # 结果第一项永远选不中（tap-text 传 --occurrence 0 仍报「未指定」）。
+        if occurrence is None:
+            target = pool[0]
+        else:
+            target = pool[occurrence if occurrence < len(pool) else len(pool) - 1]
     node = target
     box = node['box']
     if not node['clickable']:
@@ -250,7 +256,7 @@ def resolve_target(rows, all_nodes, index=None, text=None, contains=False, occur
             seen += 1
     return node, target['label'], center_of(box)
 
-def cmd_pick(path, index=None, text=None, contains=False, occurrence=0, show_all=False):
+def cmd_pick(path, index=None, text=None, contains=False, occurrence=None, show_all=False):
     root = find_tree(load(path))
     if root is None:
         die('没有找到控件树根节点')
@@ -512,7 +518,7 @@ def main(argv):
     index = text = None
     contains = False
     show_all = False
-    occurrence = 0
+    occurrence = None
     rest = []
     i = 0
     while i < len(args):

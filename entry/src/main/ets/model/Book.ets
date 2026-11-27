@@ -55,6 +55,12 @@ export interface Book {
    * 翻这个开关会改变整本书的目录，必须重算目录才生效。
    */
   splitLongChapter?: boolean;
+  /**
+   * 目录是否倒序，对应上游 `Book.config.reverseToc`（`Book.kt:478`，默认 false）。
+   * 上游是书级持久化字段（`Book.kt:242-247 setReverseToc/getReverseToc` 直接写 config），
+   * 由目录页「反转目录」菜单项与工具栏切换按钮共用同一个值。
+   */
+  reverseToc?: boolean;
   /** 上游 Book.delTag 位掩码：hTag=2、rubyTag=4，按书启用 EPUB 正文净化开关。 */
   delTag?: number;
   /**
@@ -245,6 +251,12 @@ export enum AppRoute {
   PROFILE = 'profile',
   READER = 'reader',
   CATALOG = 'catalog',
+  /**
+   * 全屏目录页，对齐上游 `useNewTocSheet` 关闭时走的 `TocScreen`
+   * （ReadBookViewModel.kt:190-207 的 openBookNavigation 二分支）。
+   * 与 `CATALOG`（阅读页内底部弹层，对应 ReaderBookSheet）是同一份数据的两套呈现。
+   */
+  CATALOG_FULLSCREEN = 'catalogFullscreen',
   READER_SETTINGS = 'readerSettings',
   READER_SEARCH = 'readerSearch',
   BOOK_INFO = 'bookInfo',
@@ -297,10 +309,28 @@ export enum ProfileRoute {
   APP_ALOUD_SETTINGS = 'appAloudSettings',
   /** 批8：朗读引擎与音色页（HTTP TTS 源与音色目录管理）。 */
   ALOUD_ENGINE = 'aloudEngine',
+  /** 朗读缓存管理页（上游 MainRouteTtsCache -> TtsCacheRouteScreen）。 */
+  TTS_CACHE = 'ttsCache',
+  /** 多角色识别页（上游 MultiRouteMultiRoleRecognition -> MultiRoleRecognitionRouteScreen）。 */
+  MULTI_ROLE_RECOGNITION = 'multiRoleRecognition',
+  /** 朗读胶囊设置页（上游 CastCapsuleStyleRouteScreen）。 */
+  CAST_CAPSULE_STYLE = 'castCapsuleStyle',
+  /** 角色声音池页（上游 MainRouteVoicePool -> VoicePoolRouteScreen）。 */
+  VOICE_POOL = 'voicePool',
+  /** 背景音乐池页（上游 MainRouteBgmPool -> BgmPoolRouteScreen）。 */
+  BGM_POOL = 'bgmPool',
+  /** 变声器页（上游 MainRouteVoiceEffect -> VoiceEffectRouteScreen）。 */
+  VOICE_EFFECT = 'voiceEffect',
+  /** 正则角色管理页（上游 MainRouteRegexCast -> RegexCastRuleRouteScreen）。 */
+  REGEX_CAST = 'regexCast',
+  /** 人物配音页（上游 MainRouteBookVoiceCasting -> BookVoiceCastingScreen）。 */
+  BOOK_VOICE_CASTING = 'bookVoiceCasting',
   APP_COVER_SETTINGS = 'appCoverSettings',
   APP_DOWNLOAD_CACHE_SETTINGS = 'appDownloadCacheSettings',
   APP_BACKUP_SETTINGS = 'appBackupSettings',
   APP_AI_SETTINGS = 'appAiSettings',
+  /** AI 服务商配置页（上游 AiProviderEditRouteScreen）。 */
+  AI_PROVIDER_EDIT = 'aiProviderEdit',
   APP_TRANSLATION_SETTINGS = 'appTranslationSettings',
   APP_PRIVACY_SETTINGS = 'appPrivacySettings',
   APP_LAB_SETTINGS = 'appLabSettings',

@@ -4666,7 +4666,7 @@ export struct BookshelfPage {
             }
           }, (book: Book) => this.bookCardKey(book))
             // H-3/H-4：`DynamicNode.onMove` 的第二个参数是 `ItemDragEventHandler`
-            // （common.d.ts:25770-25799，@since 20；本项目 compatibleSdkVersion 6.0.0(20)），
+            // （common.d.ts:25770-25799，@since 20；本项目 compatibleSdkVersion 26.0.0），
             // 提供 onLongPress / onDragStart / onMoveThrough / onDrop 四个回调，
             // 正好承载上游 `longPressDraggableHandle` 的 onDragStarted / onDragStopped 与
             // `rememberReorderableLazyGridState` 的跨位 tick。

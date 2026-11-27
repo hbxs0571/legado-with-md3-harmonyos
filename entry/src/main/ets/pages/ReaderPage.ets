@@ -25,6 +25,7 @@ import { ReaderTitleSegment, segmentReaderTitle } from '../data/ReaderTitleSegme
 import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSelectionMenuConfig } from '../data/ReaderSelectionMenu';
 import { readerColumnCount } from '../data/ReaderColumnMode';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
+import { ReadAloudMorphStore, ANY_ANCHOR_KIND } from '../readaloud/ReadAloudMorphState';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 // C-39：长按二级菜单复用 UiMenuPanel（对齐上游 RoundDropdownMenu）
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
@@ -50,6 +51,9 @@ import { WantLauncher } from '../lib/WantLauncher';
 import { AppLog } from '../lib/AppLog';
 import { AnimatorResult, window } from '@kit.ArkUI';
 import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
+// F-66：选区手柄放大镜。Magnifier 自 API 22 起提供（@ohos.arkui.UIContext.d.ts:2685），
+// 上游对应 ReaderCanvasSurface.kt:970 的 `.magnifier(sourceCenter = ..., zoom = 1.2f)`。
+import { Magnifier } from '@kit.ArkUI';
 import { Action, inputConsumer, KeyCode, KeyEvent } from '@kit.InputKit';
 import {
   LocalReaderLine, LocalReaderLineItem, LocalReaderPage, LocalReaderPageUnderline,
@@ -1031,6 +1035,14 @@ export struct ReaderPage {
   /** 画布相对外层 Stack 的纵向偏移（vp），给选区菜单定位。 */
   private readerCanvasOffsetYVp: number = 0;
   private static readonly CANVAS_ID: string = 'reader_canvas';
+  /**
+   * F-66 放大镜实例（上游 `Modifier.magnifier(...)` 的本地对应物）。
+   * ArkUI 的 `Magnifier` 只有 bind/show/unbind，没有倍率参数，放大倍数由系统固定；
+   * 上游的 `zoom = 1.2f` 无法在本地指定，语义差一处，已在 f 表 F-66 记录。
+   */
+  private selectionMagnifier: Magnifier | null = null;
+  /** 放大镜当前是否已 bind 到画布（避免每帧重复 bind/unbind）。 */
+  private selectionMagnifierBound: boolean = false;
   private static readonly STACK_ID: string = 'reader_root_stack';
   // 当前正在播放的转场；NONE 表示没有转场（只画 current）。
   private turnTransition: ReaderPageTransition = new ReaderPageTransition();
@@ -1551,6 +1563,9 @@ export struct ReaderPage {
 
   aboutToDisappear(): void {
     this.readerWindowActive = false;
+    // F-66：退出阅读页解绑放大镜，否则组件下树后仍持有绑定。
+    this.hideSelectionMagnifier();
+    this.selectionMagnifier = null;
     // D-27：面板没关就退出阅读页时也要退订下载进度（上游 Compose 靠 collectAsState
     // 随组合销毁自动退订，本地是显式回调，必须自己断）。
     ReadAloudAudioRepository.observeProgress(null);
@@ -4383,6 +4398,34 @@ export struct ReaderPage {
     }
     updated.capsuleOffsetY = this.viewportHeight - this.capsuleCenterFromBottom - this.capsuleY;
     ReadAloudSettingsRepository.save(context, updated);
+  }
+
+  /**
+   * 上报朗读胶囊的形变起点，供听书界面开合动画使用（对齐上游 ReadAloudMorphState.reportPanelStart）。
+   *
+   * 胶囊是自绘节点，只能在 onAreaChange 里读到矩形；上报时机必然是收起态（进度 0），
+   * 所以进度固定传 0，与上游 reportPanelStart 的守卫（进度为 0 或已展开才写）一致。
+   */
+  private reportCapsuleMorphAnchors(panel: Area): void {
+    const ctx = this.getUIContext();
+    const xPx = ctx.vp2px(Number(panel.position.x));
+    const yPx = ctx.vp2px(Number(panel.position.y));
+    const wPx = ctx.vp2px(Number(panel.width));
+    const hPx = ctx.vp2px(Number(panel.height));
+    if (wPx <= 0 || hPx <= 0) {
+      return;
+    }
+    const morph = ReadAloudMorphStore.get();
+    // 面板：矩形 + 圆角 28vp + 日白夜黑底色（上游 capsuleSurfaceColor 不跟随主题）。
+    morph.reportPanelStart(0, { left: xPx, top: yPx, right: xPx + wPx, bottom: yPx + hPx },
+      ctx.vp2px(this.capsuleHeight / 2), this.readerNightMode ? '#FF000000' : '#FFFFFFFF', ANY_ANCHOR_KIND);
+    // 封面：面板内左侧 4vp 内边距 + 48vp 圆图，垂直居中（面板 56vp 高）。
+    const coverLeft = xPx + ctx.vp2px(4);
+    const coverTop = yPx + (hPx - ctx.vp2px(this.capsuleCoverSize)) / 2;
+    const coverSize = ctx.vp2px(this.capsuleCoverSize);
+    morph.reportCoverStart(0,
+      { left: coverLeft, top: coverTop, right: coverLeft + coverSize, bottom: coverTop + coverSize },
+      coverSize / 2, this.capsuleCoverAngle, ANY_ANCHOR_KIND);
   }
 
   /**
@@ -10979,6 +11022,9 @@ export struct ReaderPage {
     this.pendingMarkingStart = -1;
     this.pendingMarkingEnd = -1;
     this.pendingMarkingText = '';
+    // F-66：清选区同步收起放大镜（上游 :486/:786/:797/:843/:1078 都把
+    // selectionMagnifierSource 置 null）。
+    this.hideSelectionMagnifier();
   }
 
   /** 清空画布选区与菜单。 */
@@ -11029,6 +11075,9 @@ export struct ReaderPage {
     ReaderHaptics.selectionStart(this.selectVibrator);
     this.syncCanvasSelectionToPending();
     this.paintReaderCanvas();
+    // 上游 :1104 长按起选时把放大镜采样点设到 FOCUS 端（本地即视觉终点）。
+    // 起选当下还没抓把手，按「不拖动」口径取终点竖线中点。
+    this.syncSelectionMagnifier(2);
   }
 
   /**
@@ -11085,6 +11134,11 @@ export struct ReaderPage {
     ReaderHaptics.selectionMove(this.selectVibrator);
     this.syncCanvasSelectionToPending();
     this.paintReaderCanvas();
+    // F-66：拖动中逐帧更新放大镜采样点。上游 :1178/:1211 用
+    // selectionCursorCenter(updatedSelection, movingEndpoint, draggedHandleCenter)，
+    // 这里把当前圆心记下来交给 syncSelectionMagnifier 换算平移量。
+    this.canvasHandleDragCenterYPx = fingerYpx - this.canvasHandleGrabOffsetY;
+    this.syncSelectionMagnifier(this.canvasSelectionDragging);
   }
 
   /**
@@ -11282,6 +11336,98 @@ export struct ReaderPage {
   }
 
   /** 拖住一个把手时：该把手淡出，另一个保持可见（淡出 90ms，上游 SelectionHandleFadeOutMillis）。 */
+  /**
+   * F-66：算出放大镜应该采样的画布内容坐标（px），对齐上游 `selectionCursorCenter`
+   * （`ReaderCanvasSurface.kt:450-469`）。
+   *
+   * 上游口径：
+   *   bound = selectionEndpointBound(selection, endpoint)  // 端点所在行的矩形
+   *   visualStart = endpoint == selection.visualStartEndpoint()
+   *   logicalLineCenter = (visualStart ? bound.left : bound.right, (bound.top + bound.bottom) / 2)
+   *   logicalHandleCenter = (logicalLineCenter.x, bound.bottom + selectionHandleRadiusPx)
+   *   return logicalLineCenter + ((draggedHandleCenter ?: logicalHandleCenter) - logicalHandleCenter)
+   *
+   * 本地已有的等价量：
+   *   - 端点行矩形的 left/right → canvasHandleStartX / canvasHandleEndX
+   *   - 行矩形 bottom + radius → canvasHandleStartY / canvasHandleEndY（画布 :4487/:4491 就是这么回填的）
+   *   - 行矩形 top → canvasHandleStartTopY / canvasHandleEndTopY
+   *   - draggedHandleCenter → 手指 − 抓取偏移（canvasHandleGrabOffsetX/Y）
+   *
+   * 展开后就是「竖线中点 + (圆心偏移)」：不拖动时等于竖线中点，拖动时等于
+   * `draggedHandleCenter - radius`（圆心减半径回到行底，再取竖线中点同一 x）。
+   * 返回 undefined 表示不该显示放大镜（上游返回 null 时 `sourceCenter = Offset.Unspecified`）。
+   */
+  private selectionMagnifierCenterPx(endpoint: number): number[] | undefined {
+    if (this.canvasSelectionStart < 0 || endpoint === 0) {
+      return undefined;
+    }
+    const lineX = endpoint === 1 ? this.canvasHandleStartX : this.canvasHandleEndX;
+    const lineTop = endpoint === 1 ? this.canvasHandleStartTopY : this.canvasHandleEndTopY;
+    const circleY = endpoint === 1 ? this.canvasHandleStartY : this.canvasHandleEndY;
+    // 两个把手都没回填（选区刚建、还没画过一帧）时不该显示。
+    if (lineX <= 0 && circleY <= 0) {
+      return undefined;
+    }
+    // 竖线中点：y = (top + bottom) / 2，bottom = 圆心 y − radius。
+    const radius = this.getUIContext().vp2px(7);
+    const bottom = circleY - radius;
+    let x = lineX;
+    let y = (lineTop + bottom) / 2;
+    if (this.canvasSelectionDragging !== 0) {
+      // 拖动中：竖线与圆柄作为整体平移，放大镜采样平移后的竖线中段。
+      // 手指 − 抓取偏移 = 当前圆心；圆心 − radius = 当前行底；行底 − 原行底 = 平移量。
+      const draggedCircleY = this.canvasHandleDragCenterYPx;
+      if (draggedCircleY !== undefined) {
+        const shift = draggedCircleY - circleY;
+        y += shift;
+      }
+    }
+    return [x, y];
+  }
+
+  /** 拖动中当前圆柄圆心的 y（px）；未拖动时 undefined。由 dragCanvasSelectionTo 维护。 */
+  private canvasHandleDragCenterYPx: number | undefined = undefined;
+
+  /**
+   * F-66：按上游 `selectionMagnifierSource` 的时机显示/更新/隐藏放大镜。
+   *
+   * 上游是 Compose 的 `Modifier.magnifier`：`sourceCenter` 为 Offset.Unspecified 时不显示，
+   * 每帧组合都会按新值重绘；本地 `Magnifier` 不会自动跟随内容变化，SDK 文档明写
+   * 「content changes 后必须再调 show 才能更新」，因此每次选区/拖动变化都调一次。
+   */
+  private syncSelectionMagnifier(endpoint: number): void {
+    const center = this.selectionMagnifierCenterPx(endpoint);
+    if (center === undefined) {
+      this.hideSelectionMagnifier();
+      return;
+    }
+    const context = this.getUIContext();
+    if (this.selectionMagnifier === null) {
+      this.selectionMagnifier = context.getMagnifier();
+    }
+    const magnifier = this.selectionMagnifier;
+    if (magnifier === null) {
+      return;
+    }
+    if (!this.selectionMagnifierBound) {
+      magnifier.bind(ReaderPage.CANVAS_ID);
+      this.selectionMagnifierBound = true;
+    }
+    // show 的坐标相对画布左上角、单位 vp；上面算出的是画布内容坐标 px，
+    // 滚动模式下内容坐标 = 视口坐标 + scrollOffset，要先减回去才是相对画布的坐标。
+    const scrollPx = this.usesCanvasScroll() ? context.vp2px(this.scrollOffset) : 0;
+    magnifier.show(context.px2vp(center[0]), context.px2vp(center[1] - scrollPx));
+  }
+
+  /** F-66：收起放大镜（上游把 `selectionMagnifierSource` 置 null 的全部时机）。 */
+  private hideSelectionMagnifier(): void {
+    if (this.selectionMagnifier !== null && this.selectionMagnifierBound) {
+      this.selectionMagnifier.unbind();
+    }
+    this.selectionMagnifierBound = false;
+    this.canvasHandleDragCenterYPx = undefined;
+  }
+
   private fadeCanvasHandleForDrag(dragging: number): void {
     if (dragging === 1) {
       this.animateCanvasHandleTo(0, 1, ReaderPage.CANVAS_HANDLE_FADE_OUT_MILLIS);
@@ -11953,6 +12099,11 @@ export struct ReaderPage {
                 this.canvasHandleGrabOffsetX = fingerX - centerX;
                 this.canvasHandleGrabOffsetY = fingerY - centerY;
                 this.fadeCanvasHandleForDrag(this.canvasSelectionDragging);
+                // F-66：抓到手柄立刻按当前端点显示放大镜（上游 :1149 同一时机）。
+                // 上游 draggedHandleCenter = change.position - handleGrabOffset，
+                // 抓取瞬间它就等于原圆心，所以这里同样用「手指 − 偏移」而不是手指本身。
+                this.canvasHandleDragCenterYPx = fingerY - this.canvasHandleGrabOffsetY;
+                this.syncSelectionMagnifier(this.canvasSelectionDragging);
               }
             })
             .onActionUpdate((event: GestureEvent) => {
@@ -11974,6 +12125,9 @@ export struct ReaderPage {
               if (this.canvasSelectionDragging !== 0) {
                 this.canvasSelectionDragging = 0;
                 this.restoreCanvasHandleAlpha();
+                // F-66：松手即收起放大镜（上游 finally 里 selectionDragHandleCenter = null，
+                // `selectionMagnifierSource` 由 selectionCursorCenter 返回 null 自然失效）。
+                this.hideSelectionMagnifier();
                 this.paintReaderCanvas();
                 return;
               }
@@ -13295,6 +13449,10 @@ export struct ReaderPage {
         .borderRadius(28)
         .shadow({ radius: 12, color: '#66000000', offsetY: 2 })
         .position({ x: this.capsuleRenderX() - this.capsuleWidthAnim / 2, y: this.capsuleY - this.capsuleHeight / 2 })
+        // 形变起点：胶囊面板的矩形、圆角与底色（上游 ReadAloudMorphState.reportPanelStart）。
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          this.reportCapsuleMorphAnchors(newArea);
+        })
         .gesture(
           PanGesture()
             .onActionStart(() => {
@@ -13431,6 +13589,15 @@ struct ReaderBottomAction {
     }.layoutWeight(1).padding({ top: 3, bottom: 3 })
       .parallelGesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => { this.onLongSelect(); }))
       .onClick(() => this.onSelect())
+      // 无障碍文字：上游 `ReadBookMenuBarTool.kt:326-395` 给每个工具按钮传
+      // `contentDescription = button.description`（与显示标签同源）。
+      // 本地浮动图标按钮早就有同一行（`readerFloatingIconButton`），底栏漏了。
+      .accessibilityText(this.label.length > 0 ? this.label : this.kind)
+      // 稳定 id：`uitest dumpLayout` 不导出 accessibilityText（实测 text 与 description
+      // 两个字段都拿不到），纯图标按钮因此没法按标识定位，自动化只能手点坐标。
+      // id 会落到 dump 的 id / key 字段，`scripts/emu-nav.py` 的 LABEL_KEYS 含 key，
+      // 于是 `emu.sh route` 能按 `reader_action_<kind>` 精确回放。
+      .id(`reader_action_${this.kind}`)
   }
 }
 

@@ -4,13 +4,44 @@
 // 视觉对齐上游：状态栏/底栏安全区让位（appTopInset/appBottomInset）、
 // 默认模糊封面背景、三档背景模式（实色/封面模糊/浅色）、封面 52%×5:7、
 // Transport 三档按钮样式（普通/tonal/主播放键）、细刻度进度条。
-// 平台边界：系统 TTS 无调速 API，语速滑杆只存值并如实标注；音色只有系统 3 条。
+// 平台边界：系统 TTS 无调速 API，语速滑杆只对 HTTP 源生效（AVPlayer.setPlaybackRate 连续倍速）；音色只有系统 3 条。
+// 语速档位 0..80 与显示标签、定时双模式与「到点读完本章」均对齐上游
+// ReadAloudPlayerCoordinator.kt:551-566（档位与 (speed+5)/10 换算）与 ReadAloudTimerSheet.kt。
 
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { CoverBlurBackdrop } from '../components/CoverBlurBackdrop';
 import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
 import { resolveGlassBlurRadius } from '../data/GlassColor';
-import { BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, LABEL_LARGE, LABEL_LARGE_LINE_HEIGHT, LABEL_SMALL, TITLE_LARGE, TITLE_LARGE_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, LABEL_LARGE, LABEL_LARGE_LINE_HEIGHT, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_LARGE, TITLE_LARGE_EMPHASIZED, TITLE_LARGE_EMPHASIZED_LINE_HEIGHT, TITLE_LARGE_LINE_HEIGHT, TITLE_MEDIUM, TITLE_MEDIUM_EMPHASIZED, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { PlayerAdjustmentSlider } from '../components/PlayerAdjustmentSlider';
+import { PlayerProgressSlider } from '../components/PlayerProgressSlider';
+import { PlayerCardTabRow } from '../components/PlayerCardTabRow';
+import { AloudSliderSetting } from '../components/ReadAloudGlassWidgets';
+import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
+import { PlaybackTimer, READ_ALOUD_SPEED_DEFAULT, READ_ALOUD_SPEED_MAX, READ_ALOUD_SPEED_MIN, formatReadAloudSpeedLabel } from '../readaloud/PlaybackTimer';
+import { ReadAloudVoiceGroupUi, ReadAloudVoiceItemUi, readAloudGroupSelectedVoice } from '../readaloud/ReadAloudVoiceCatalog';
+import { AppGlyph } from '../components/AppGlyph';
+import { PlayerBackground } from '../components/PlayerBackground';
+import { ReadAloudMorphStore } from '../readaloud/ReadAloudMorphState';
+import curves from '@ohos.curves';
+
+/** 底栏滚动后恢复显示的延时，对齐上游 BOTTOM_BAR_RESTORE_DELAY_MILLIS = 650L。 */
+const BOTTOM_BAR_RESTORE_DELAY_MILLIS: number = 650;
+/** 顶栏固定留白，对齐上游 pageContentPadding 的 statusBars + 88dp。 */
+const PLAYER_TOP_PADDING: number = 88;
+/** 底栏固定留白，对齐上游 pageContentPadding 的 navigationBars + 216dp。 */
+const PLAYER_BOTTOM_PADDING: number = 216;
+
+/**
+ * 播放页目录行，对齐上游 PlayerTocPage.kt 的 PlayerChapterUi(index, title, isVolume, tocLevel)。
+ * 与 BookChapter 分开是因为播放页只需要这四项，且要允许分卷行混排。
+ */
+export interface PlayerChapterRow {
+  index: number;
+  title: string;
+  isVolume: boolean;
+  tocLevel: number;
+}
 
 @Extend(Text)
 function playerText(size: number, color: string, weight: FontWeight): void {
@@ -28,6 +59,11 @@ export struct ReadAloudPlayerPage {
   @StorageProp('themeColorSurfacePrimary') surfacePrimary: string = '#FFFFFF';
   @StorageProp('appTopInset') appTopInset: number = 0;
   @StorageProp('appBottomInset') appBottomInset: number = 0;
+  /**
+   * 是否自己画背景层。形变宿主模式下由宿主的三层结构承载背景（视觉面要吃
+   * 「胶囊的脸 → 播放页底色」的交接透明度），此时传 false，避免背景被画两遍。
+   */
+  @Prop showBackground: boolean = true;
 
   @Prop bookName: string = '';
   @Prop author: string = '';
@@ -41,11 +77,44 @@ export struct ReadAloudPlayerPage {
   @Prop texts: string[] = [];
   @Prop chapters: string[] = [];
   @Prop currentChapterIndex: number = 0;
-  @Prop speedLabel: string = '5x';
+  /** 语速档位 0..80（上游 ttsSpeechRate），显示时经 formatReadAloudSpeedLabel 换算。 */
+  @Prop speedValue: number = 5;
+  /** 定时摘要文案（关闭 / N 分钟后停止 / N 章后停止）。 */
   @Prop timerLabel: string = '关闭';
+  /** 定时模式（minute / chapter）。 */
+  @Prop timerMode: string = 'minute';
+  /** 定时分钟档（上游 ttsTimer）。 */
+  @Prop timerMinutes: number = 0;
+  /** 定时章节档（上游 timerChapters）。 */
+  @Prop timerChapters: number = 0;
+  /** 每句在整章正文中的起始字符位置，供底栏进度条按字符位置呈现。 */
+  @Prop unitStarts: number[] = [];
+  /** 本章正文总字符数（上游 state.chapterLength）。 */
+  @Prop chapterLength: number = 0;
+  /** 「定时到点后读完本章」（上游 finishCurrentChapterAfterTimer，只对分钟模式有意义）。 */
+  @Prop finishChapterAfterTimer: boolean = false;
+  /** 章节目录行（含分卷与层级），对齐上游 PlayerChapterUi。 */
+  @Prop chapterRows: PlayerChapterRow[] = [];
   @Prop voiceName: string = '聆小珊';
+  /**
+   * 音色目录，按「引擎 → 音色」两级分好组。
+   *
+   * 上游 `ReadAloudVoiceSheet.kt:71-77` 在 sheet 里 groupBy，但 isSelected 与
+   * engineName 是 `ReadAloudPlayerCoordinator.kt:442-476` 算好随 `ReadAloudVoiceItemUi`
+   * 下发的。本地沿用同一分工：Index 取数并算好，本页只渲染。
+   */
+  @Prop voiceGroups: ReadAloudVoiceGroupUi[] = [];
 
+  /**
+   * 弹层开关变化上报（宿主据此决定返回键先关弹层还是收起播放页）。
+   *
+   * 上游 `ReadAloudPlayerMorphHost.kt:205-206` 的 `backEnabled` 依赖
+   * `configVisible` 与 `playerState.activeSheet`，本页三个弹层对应同一语义。
+   */
+  onSheetOpenChange: (open: boolean) => void = (_open: boolean) => {};
   @State showVoiceSheet: boolean = false;
+  /** 音色面板当前下钻到的引擎分组（`VoiceEngineKey.listKey`），空串表示停在引擎列表。 */
+  @State selectedEngineKey: string = '';
   @State showSpeedSheet: boolean = false;
   @State showTimerSheet: boolean = false;
   // 对齐上游 ReadAloudBgMode（PreferKey.kt:509-514）：0=Solid 1=Blur 2=FlowingLight 3=Transparent。
@@ -63,7 +132,13 @@ export struct ReadAloudPlayerPage {
   @State timerModeSel: string = 'minute';
   @State timerMinutesSel: number = 10;
   @State timerChaptersSel: number = 1;
+  /** 快捷预设下拉是否展开（上游 TinyDropdownSettingItem）。 */
+  @State timerPresetVisible: boolean = false;
+  /** 正文页用户滚动时隐藏底栏（上游 isTextPageUserScrolling）。 */
+  @State textPageScrolling: boolean = false;
+  private bottomBarRestoreTimer: number = -1;
   private textScroller: Scroller = new Scroller();
+  private tocScroller: Scroller = new Scroller();
 
   onBack: () => void = () => {};
   onPrevious: () => void = () => {};
@@ -74,25 +149,47 @@ export struct ReadAloudPlayerPage {
   onSeek: (index: number) => void = (_index: number): void => {};
   onSelectChapter: (index: number) => void = (_index: number): void => {};
   onSwitchToClassic: () => void = () => {};
-  onSelectVoice: (person: number) => void = (_person: number): void => {};
+  /** 选中音色：person 是系统 TTS 的人声值（0 表示非系统音色），voiceId 是音色行主键。 */
+  onSelectVoice: (person: number, voiceId: string) => void =
+    (_person: number, _voiceId: string): void => {};
   onRateChange: (rate: number) => void = (_rate: number): void => {};
-  onTimerChange: (mode: string, minutes: number, chapters: number) => void =
-    (_mode: string, _minutes: number, _chapters: number): void => {};
+  onTimerChange: (mode: string, minutes: number, chapters: number, finishAfterChapter: boolean) => void =
+    (_mode: string, _minutes: number, _chapters: number, _finishAfterChapter: boolean): void => {};
+  /** 进度条按字符位置跳转（上游 SeekTo(chapterPosition)）。 */
+  onSeekPosition: (position: number) => void = (_position: number): void => {};
   onOpenConfig: () => void = () => {};
   /** 背景档切换回写偏好（上游 readAloudPlayerBgMode）。 */
   onBgModeChange: (mode: number) => void = (_mode: number): void => {};
 
   // 上游字符串 read_aloud_bg_solid / blur / flowing_light / transparent。
   private readonly bgLabels: string[] = ['纯色', '封面模糊', '流动光', '透明'];
-  // 系统 TTS 只有 3 个音色（SDK 实测），person 为 createEngine 的人声值。
-  private readonly systemVoices: VoiceOption[] = [
-    { person: 13, name: '聆小珊', lang: '中文' },
-    { person: 21, name: '凌飞哲', lang: '中文' },
-    { person: 8, name: '英语人声', lang: '英文' }
-  ];
+  /** 当前下钻到的引擎分组；空表示停在引擎列表（上游 `selectedGroup`）。 */
+  private selectedVoiceGroup(): ReadAloudVoiceGroupUi | undefined {
+    if (this.selectedEngineKey.length === 0) {
+      return undefined;
+    }
+    return this.voiceGroups.find((group: ReadAloudVoiceGroupUi): boolean =>
+      group.key.listKey === this.selectedEngineKey);
+  }
+
+  /** 引擎行副标题：选中音色名；引擎级条目显示「使用该引擎的默认音色」。 */
+  private voiceGroupSummary(group: ReadAloudVoiceGroupUi): string {
+    const selected = readAloudGroupSelectedVoice(group);
+    if (selected === undefined) {
+      return '';
+    }
+    if (selected.isEngineDefault) {
+      return '使用该引擎的默认音色';
+    }
+    return selected.name;
+  }
 
   aboutToAppear(): void {
-    this.speedPreview = this.parseRate(this.speedLabel);
+    // 语速与定时预览值都取宿主状态，对齐上游 remember(state.speed) / ReadAloudTimerConfig。
+    this.speedPreview = this.speedValue;
+    this.timerModeSel = this.timerMode;
+    this.timerMinutesSel = PlaybackTimer.normalize(this.timerMinutes);
+    this.timerChaptersSel = PlaybackTimer.normalizeChapters(this.timerChapters);
     this.loadCoverSeedColor();
   }
 
@@ -103,6 +200,43 @@ export struct ReadAloudPlayerPage {
    * 也就是播放器用自己的封面重算一套主题；本地播放器不换全局主题（换主题要走 Index 那套
    * 广播，且退出播放器还得还原），只把 seed 用在背景叠层上 —— 视觉结果与上游那层一致。
    */
+  /**
+   * 上报封面终点矩形（上游 `reportCoverEnd`）。
+   *
+   * 圆角取 8dp，与封面本体 `.borderRadius(8)` 同源（`PlayerMorphCover.kt:62`）。
+   * 空矩形由状态类自己丢弃（Pager 会把不可见封面放到屏幕外）。
+   */
+  private reportCoverEndAnchor(area: Area): void {
+    const ctx = this.getUIContext();
+    const xPx = ctx.vp2px(Number(area.globalPosition.x));
+    const yPx = ctx.vp2px(Number(area.globalPosition.y));
+    const wPx = ctx.vp2px(Number(area.width));
+    const hPx = ctx.vp2px(Number(area.height));
+    if (wPx <= 0 || hPx <= 0) {
+      return;
+    }
+    ReadAloudMorphStore.get().reportCoverEnd(
+      { left: xPx, top: yPx, right: xPx + wPx, bottom: yPx + hPx }, ctx.vp2px(8));
+  }
+
+  /** 上报封面页是否可见（上游 `reportCoverPageVisible`，带进度守卫）。 */
+  private reportCoverPageVisible(visible: boolean): void {
+    const morph = ReadAloudMorphStore.get();
+    morph.reportCoverPageVisible(morph.currentProgress, visible);
+  }
+
+  /** 统一的弹层开关入口：改状态的同时上报「是否有弹层开着」。 */
+  private setSheetOpen(name: string, open: boolean): void {
+    if (name === 'voice') {
+      this.showVoiceSheet = open;
+    } else if (name === 'speed') {
+      this.showSpeedSheet = open;
+    } else if (name === 'timer') {
+      this.showTimerSheet = open;
+    }
+    this.onSheetOpenChange(this.showVoiceSheet || this.showSpeedSheet || this.showTimerSheet);
+  }
+
   private loadCoverSeedColor(): void {
     if (this.coverUri.length === 0) {
       this.coverSeedColor = '';
@@ -115,9 +249,82 @@ export struct ReadAloudPlayerPage {
     });
   }
 
-  private parseRate(label: string): number {
-    const n: number = Number.parseFloat(label);
-    return Number.isFinite(n) ? Math.round(n) : 5;
+  /** 当前朗读位置在整章正文里的字符下标（上游 state.chapterPosition）。 */
+  private currentPosition(): number {
+    if (this.unitIndex < 0 || this.unitIndex >= this.unitStarts.length) { return 0; }
+    const start: number | undefined = this.unitStarts[this.unitIndex];
+    return start === undefined ? 0 : start;
+  }
+
+  /** 上游 ReadAloudPlayerScreen.kt:743 formatPosition：<1000 报「N 字」，否则「N.N 千字」。 */
+  private formatPosition(value: number): string {
+    if (value < 1000) { return `${Math.round(value)} 字`; }
+    return `${(value / 1000).toFixed(1)} 千字`;
+  }
+
+  /** 定时摘要：按上游 timerRemainingText 的两条分支生成。 */
+  private timerSummary(): string {
+    if (this.timerModeSel === 'chapter') {
+      return this.timerChaptersSel > 0 ? `${this.timerChaptersSel} 章` : '关闭';
+    }
+    return this.timerMinutesSel > 0 ? `${this.timerMinutesSel} 分钟` : '关闭';
+  }
+
+  /** 当前模式下的快捷预设档（上游 chapterPresets / minutePresets）。 */
+  private timerPresets(): number[] {
+    return this.timerModeSel === 'chapter'
+      ? [0, 1, 2, 3, 5, 8, 10, 15, 20]
+      : [0, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180];
+  }
+
+  private timerPresetItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    const current: number = this.timerModeSel === 'chapter' ? this.timerChaptersSel : this.timerMinutesSel;
+    const presets: number[] = this.timerPresets();
+    for (let i = 0; i < presets.length; i++) {
+      const preset: number = presets[i];
+      items.push({
+        key: `${preset}`,
+        title: preset === 0 ? '关闭' : (this.timerModeSel === 'chapter' ? `${preset} 章` : `${preset} 分钟`),
+        selected: preset === current
+      });
+    }
+    return items;
+  }
+
+  private applyTimerPreset(key: string): void {
+    this.timerPresetVisible = false;
+    const preset: number = Number.parseInt(key, 10);
+    if (!Number.isFinite(preset)) { return; }
+    if (this.timerModeSel === 'chapter') {
+      this.timerChaptersSel = PlaybackTimer.normalizeChapters(preset);
+      this.onTimerChange('chapter', 0, this.timerChaptersSel, this.finishChapterAfterTimer);
+      return;
+    }
+    this.timerMinutesSel = PlaybackTimer.normalize(preset);
+    this.onTimerChange('minute', this.timerMinutesSel, 0, this.finishChapterAfterTimer);
+  }
+
+  /** 切模式时同步落库，对齐上游 onSetMode。 */
+  private selectTimerMode(index: number): void {
+    const mode: string = index === 1 ? 'chapter' : 'minute';
+    if (mode === this.timerModeSel) { return; }
+    this.timerModeSel = mode;
+    if (mode === 'chapter') {
+      this.onTimerChange('chapter', 0, this.timerChaptersSel, this.finishChapterAfterTimer);
+    } else {
+      this.onTimerChange('minute', this.timerMinutesSel, 0, this.finishChapterAfterTimer);
+    }
+  }
+
+  /** 正文页滚动时隐藏底栏，静止 650ms 后恢复（上游 BOTTOM_BAR_RESTORE_DELAY_MILLIS）。 */
+  private notifyTextPageScrolling(): void {
+    this.textPageScrolling = true;
+    if (this.bottomBarRestoreTimer >= 0) { clearTimeout(this.bottomBarRestoreTimer); }
+    this.bottomBarRestoreTimer = setTimeout((): void => {
+      this.textPageScrolling = false;
+      this.bottomBarRestoreTimer = -1;
+    }, BOTTOM_BAR_RESTORE_DELAY_MILLIS);
   }
 
   // 背景实际明暗（决定前景文字色），与主题 textPrimary 解耦：
@@ -148,6 +355,11 @@ export struct ReadAloudPlayerPage {
     return this.isDarkBg() ? '#B3B3B8' : '#494C59';
   }
 
+  /** 未选中行的前景色：上游 onSurfaceVariant.copy(alpha = 0.5f)，深色底用半透明白。 */
+  private fgDim(): string {
+    return this.isDarkBg() ? '#80FFFFFF' : '#801B1C22';
+  }
+
   private fgTert(): string {
     return this.isDarkBg() ? '#8A8A90' : '#6A6D77';
   }
@@ -169,84 +381,77 @@ export struct ReadAloudPlayerPage {
   }
 
   @Builder
-  BackgroundLayer() {
-    Stack() {
-      if (this.bgIndex === 1 && this.coverUri.length > 0) {
-        // Blur(1)：上游 `ui/widget/components/player/PlayerBackground.kt:32-38` → `CoverBlurBackdrop`，
-        // 三层依次是「封面铺满 + 高斯模糊 48dp」「lerp(secondaryContainer, seedColor, 0.42) alpha 0.38」
-        // 「surface alpha 0.52」。本地原来只有「封面模糊 + #B3000000 一层」，缺了后两层。
-        CoverBlurBackdrop({ coverUri: this.coverUri, seedColor: this.coverSeedColor, blurRadius: 48 })
-      } else if (this.bgIndex === 2) {
-        // FlowingLight(2)：上游 `PlayerBackground.kt:40-64` 在设备支持运行时着色器时用
-        // `CoverBlurBackdrop(blurRadius = 64.dp)` 打底再叠 `BgEffectBackground`；鸿蒙 SDK 无对应
-        // 着色器能力（平台边界，已在 A31 登记），故按上游「不支持」那一支的 48dp 打底，
-        // 再叠一层静态渐变补足流动光的观感。
-        if (this.coverUri.length > 0) {
-          CoverBlurBackdrop({ coverUri: this.coverUri, seedColor: this.coverSeedColor, blurRadius: 48 })
-        }
-        Column().width('100%').height('100%')
-          .linearGradient({ angle: 135, colors: this.isDarkBg()
-            ? [['#CC1A1A2E', 0], ['#CC2E1A3E', 0.5], ['#CC101820', 1]]
-            : [['#CCB3C8FF', 0], ['#CCE8C8FF', 0.5], ['#CCFFD9C8', 1]] })
-      } else if (this.bgIndex === 3) {
-        // Transparent(3)：上游 `PlayerBackground.kt:66-68` 是空 Box，直接透出下层。
-        // 本地浮层透出阅读页，仅叠极淡遮罩保证文字可读。
-        Column().width('100%').height('100%').backgroundColor(this.isDarkBg() ? '#33000000' : '#33FFFFFF')
-      } else {
-        // Solid(0)：上游 `PlayerBackground.kt:70-77` 的 `surface` 实色。
-        Column().width('100%').height('100%')
-          .backgroundColor(this.isLightColor(this.surfacePrimary) ? this.surfacePrimary : '#17181D')
-      }
-    }
-    .width('100%').height('100%')
-  }
-
-  @Builder
   TopBar() {
+    // 上游 ReadAloudPlayerScreen.kt:183-217：左列「书名（titleMediumEmphasized）+ 章名（labelSmall,
+    // onSurfaceVariant）」占满剩余宽度，右侧只有一枚 MediumTonalButton 设置；没有返回箭头
+    // —— 收起播放页由 morph 宿主的下拉手势接管（ReadAloudPlayerMorphHost.kt:212 onBack = onCollapse）。
     Row() {
-      Image($r('app.media.reader_back')).width(22).height(22)
-        .fillColor(this.fg())
-        .onClick(() => this.onBack())
-        // 上游取 ReadAloudPlayerScreen.kt 顶栏返回
-        .accessibilityText('返回')
       Column() {
-        Text(this.bookName).fontSize(BODY_MEDIUM).fontWeight(FontWeight.Medium)
+        Text(this.bookName).fontSize(TITLE_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Medium)
           .fontColor(this.fg())
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.chapterTitle).fontSize(LABEL_SMALL).fontColor(this.fgSub())
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
-      }.layoutWeight(1).margin({ left: 14 })
-      Image($r('app.media.reader_settings')).width(20).height(20)
-        .fillColor(this.fg())
-        .onClick(() => this.onOpenConfig())
-        // 上游取 ReadAloudPlayerScreen.kt:217 setting
-        .accessibilityText('设置')
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Row() {
+        Image($r('app.media.reader_settings')).width(20).height(20)
+          .fillColor(this.fg())
+      }
+      .width(48).height(48).borderRadius(24).justifyContent(FlexAlign.Center)
+      .backgroundColor(this.isDarkBg() ? '#33FFFFFF' : '#E8E9ED')
+      .onClick(() => this.onOpenConfig())
+      .accessibilityText('设置')
     }
-    .width('100%').padding({ left: 20, right: 20, top: 12, bottom: 12 })
+    .width('100%').padding({ left: 24, right: 24, top: 16, bottom: 16 })
   }
 
   @Builder
   TocPage() {
-    Column() {
-      Text(`目录 · 共 ${this.chapters.length} 章`)
-        .fontSize(BODY_SMALL).fontColor(this.fgTert()).width('100%')
-        .padding({ left: 24, top: 12, bottom: 10 })
-      List() {
-        ForEach(this.chapters, (title: string, index: number) => {
-          ListItem() {
-            Row() {
-              Text(title).fontSize(LABEL_LARGE)
-                .fontColor(index === this.currentChapterIndex ? this.accent : this.fg())
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              if (index === this.currentChapterIndex) {
-                Text('正在播放').fontSize(LABEL_SMALL).fontColor(this.accent).margin({ left: 8 })
+    // 上游 PlayerTocPage.kt：无标题行；LazyColumn（start/end 16dp、top/bottom 各 +12dp、行距 8dp）；
+    // 空态居中「目录列表为空」；卷项 primary 色 titleSmallEmphasized、缩进 tocLevel*10；
+    // 章项圆角 12 卡片，当前章底 surfaceVariant alpha 0.4 并前置 16dp 播放/暂停图标。
+    Stack() {
+      if (this.chapterRows.length === 0) {
+        Text('目录列表为空').fontSize(BODY_LARGE).fontColor(this.fgSub())
+          .width('100%').textAlign(TextAlign.Center).padding({ top: 32, bottom: 32 })
+      } else {
+        List({ scroller: this.tocScroller }) {
+          ForEach(this.chapterRows, (row: PlayerChapterRow) => {
+            ListItem() {
+              if (row.isVolume) {
+                Text(row.title).fontSize(TITLE_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
+                  .fontColor(this.accent)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                  .padding({ left: Math.min(6, Math.max(0, row.tocLevel)) * 10, top: 12, bottom: 4 })
+              } else {
+                Row() {
+                  if (row.index === this.currentChapterIndex) {
+                    Image($r(this.isPlaying ? 'app.media.reader_pause' : 'app.media.reader_play'))
+                      .width(16).height(16).fillColor(this.fg()).margin({ right: 8 })
+                  }
+                  Text(row.title)
+                    .fontSize(BODY_MEDIUM)
+                    .fontWeight(row.index === this.currentChapterIndex ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(row.index === this.currentChapterIndex ? this.fg() : this.fgSub())
+                    .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+                .borderRadius(12)
+                .backgroundColor(row.index === this.currentChapterIndex
+                  ? (this.isDarkBg() ? '#33FFFFFF' : '#1A000000') : Color.Transparent)
+                .margin({ left: Math.min(6, Math.max(0, row.tocLevel)) * 10 })
+                .onClick(() => this.onSelectChapter(row.index))
               }
             }
-            .width('100%').padding({ left: 24, right: 24, top: 14, bottom: 14 })
-          }
-          .onClick(() => this.onSelectChapter(index))
-        }, (title: string, index: number) => `${index}_${title}`)
-      }.width('100%').layoutWeight(1)
+          }, (row: PlayerChapterRow) => `${row.index}_${row.title}`)
+        }
+        .width('100%').height('100%')
+        .contentStartOffset(12).contentEndOffset(12)
+        .padding({ left: 16, right: 16 })
+      }
     }.width('100%').height('100%')
   }
 
@@ -258,6 +463,7 @@ export struct ReadAloudPlayerPage {
         Image(this.coverUri)
           .width('52%').aspectRatio(5 / 7).objectFit(ImageFit.Cover)
           .borderRadius(8)
+          .onAreaChange((_oldArea: Area, newArea: Area) => { this.reportCoverEndAnchor(newArea); })
       } else {
         Column() {
           Text(this.bookName.length > 0 ? this.bookName.charAt(0) : '书')
@@ -266,6 +472,7 @@ export struct ReadAloudPlayerPage {
         .width('52%').aspectRatio(5 / 7).borderRadius(8)
         .backgroundColor(this.accent)
         .justifyContent(FlexAlign.Center)
+        .onAreaChange((_oldArea: Area, newArea: Area) => { this.reportCoverEndAnchor(newArea); })
       }
 
       Column() {
@@ -281,63 +488,77 @@ export struct ReadAloudPlayerPage {
       }
       .width('86%').layoutWeight(1).justifyContent(FlexAlign.Center)
 
-      // 三张信息卡：音色 / 语速（非默认时）/ 定时（开启时）。
-      Row() {
-        TextCard({ label: `音色 ${this.voiceName}`, dark: this.isDarkBg() })
-          .onClick(() => { this.showVoiceSheet = true; })
-        if (this.speedLabel !== '5x' && this.speedLabel !== '5') {
-          TextCard({ label: this.speedLabel, dark: this.isDarkBg() })
-            .onClick(() => { this.showSpeedSheet = true; })
+      // 三张信息卡（上游 ReadAloudPlayerScreen.kt:530-576 FlowRow，行距 8dp、居中）：
+      // ① 「音色 · 引擎」恒显示；② 语速非默认档 5 时显示「N.Nx」；③ 定时开启时显示剩余档位。
+      // 上游文案模板 read_aloud_speaker_engine = "%1$s · %2$s"（values-zh-rCN:3332）。
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center, alignItems: ItemAlign.Center }) {
+        TextCard({ label: `${this.voiceName} · 默认 TTS`, dark: this.isDarkBg() })
+          .onClick(() => { this.selectedEngineKey = ''; this.setSheetOpen('voice', true); })
+        if (this.speedValue !== READ_ALOUD_SPEED_DEFAULT) {
+          TextCard({ label: `${formatReadAloudSpeedLabel(this.speedValue)}x`, dark: this.isDarkBg() })
+            .onClick(() => { this.setSheetOpen('speed', true); })
         }
         if (this.timerLabel !== '关闭') {
           TextCard({ label: this.timerLabel, dark: this.isDarkBg() })
-            .onClick(() => { this.showTimerSheet = true; })
+            .onClick(() => { this.setSheetOpen('timer', true); })
         }
-      }.width('100%').justifyContent(FlexAlign.Center).padding({ bottom: 8 })
+      }.width('100%').padding({ top: 12, bottom: 8 })
     }.width('100%').height('100%').padding({ left: 24, right: 24 })
   }
 
   @Builder
   TextPage() {
-    List({ scroller: this.textScroller }) {
-      ForEach(this.texts, (text: string, index: number) => {
-        ListItem() {
-          Text(text).fontSize(TITLE_LARGE)
-            .fontColor(index === this.unitIndex ? this.fg() : this.fgTert())
-            .fontWeight(index === this.unitIndex ? FontWeight.Medium : FontWeight.Normal)
-            .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 })
-            .lineHeight(TITLE_LARGE_LINE_HEIGHT)
-            .borderRadius(16)
-            .backgroundColor(index === this.unitIndex
-              ? (this.isDarkBg() ? '#33FFFFFF' : '#1A000000') : Color.Transparent)
+    // 上游 ReadAloudPlayerScreen.kt:614-700 ChapterTextPage：
+    // 空态居中「正在准备朗读内容…」（bodyLarge + onSurfaceVariant）；
+    // 每行 titleLargeEmphasized、圆角 16、padding 水平/垂直各 12dp、行距 8dp、点击按字符位置跳转；
+    // 未选中行 onSurfaceVariant alpha 0.5f（不是整行换色）。
+    Stack() {
+      if (this.texts.length === 0) {
+        Text('正在准备朗读内容…').fontSize(BODY_LARGE).fontColor(this.fgSub())
+          .width('100%').textAlign(TextAlign.Center)
+      } else {
+        List({ scroller: this.textScroller, space: 8 }) {
+          ForEach(this.texts, (text: string, index: number) => {
+            ListItem() {
+              Text(text).fontSize(TITLE_LARGE_EMPHASIZED)
+                .fontColor(index === this.unitIndex ? this.fg() : this.fgDim())
+                .fontWeight(index === this.unitIndex ? FontWeight.Medium : FontWeight.Normal)
+                .width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
+                .lineHeight(TITLE_LARGE_EMPHASIZED_LINE_HEIGHT)
+                .borderRadius(16)
+            }
+            .onClick(() => this.onSeek(index))
+          }, (text: string, index: number) => `${index}`)
         }
-        .onClick(() => this.onSeek(index))
-      }, (text: string, index: number) => `${index}`)
-    }
-    .width('100%').height('100%')
+        .width('100%').height('100%')
+        .onScrollFrameBegin(() => {
+          // 上游 NestedScrollConnection.onPreScroll：用户滚动即隐藏底栏。
+          this.notifyTextPageScrolling();
+          return undefined;
+        })
+      }
+    }.width('100%').height('100%')
     .padding({ left: 16, right: 16 })
   }
 
   @Builder
   BottomBar() {
     Column() {
-      // 进度条：句序即进度（上游按 chapterPosition，本地按语义切段句序）。
-      Slider({
-        value: this.unitIndex,
-        min: 0,
-        max: Math.max(1, this.unitTotal - 1),
-        step: 1,
-        style: SliderStyle.OutSet
+      // 进度条按「整章字符位置」呈现，对齐上游 ReadAloudPlayerScreen.kt:259-267：
+      // 用 PlayerProgressSlider（自绘 2dp 轨道 + 每 4dp 刻度 + 拖动 1.35 倍高），
+      // value = chapterPosition（0..chapterLength），松手才 SeekTo(position)。
+      PlayerProgressSlider({
+        value: this.currentPosition(),
+        maxValue: Math.max(1, this.chapterLength),
+        activeColor: this.fg(),
+        inactiveColor: this.isDarkBg() ? '#61FFFFFF' : '#61000000',
+        onValueChange: (position: number) => this.onSeekPosition(Math.round(position))
       })
         .width('92%')
-        .selectedColor(this.fg())
-        .trackColor(this.isDarkBg() ? '#66FFFFFF' : '#66000000')
-        .onChange((value: number, _mode: SliderChangeMode): void => {
-          this.onSeek(Math.round(value));
-        })
+      // 左「N 字 / N.N 千字」右「百分比」，两者都取同一 chapterPosition（上游 formatPosition）。
       Row() {
-        Text(`第 ${this.unitIndex + 1} / ${this.unitTotal} 句`).fontSize(LABEL_SMALL).fontColor(this.fgSub())
-        Text(this.unitTotal > 0 ? `${Math.round(this.unitIndex * 100 / this.unitTotal)}%` : '0%')
+        Text(this.formatPosition(this.currentPosition())).fontSize(LABEL_SMALL).fontColor(this.fgSub())
+        Text(`${Math.floor(this.currentPosition() * 100 / Math.max(1, this.chapterLength))}%`)
           .fontSize(LABEL_SMALL).fontColor(this.fgSub())
       }.width('92%').justifyContent(FlexAlign.SpaceBetween)
 
@@ -354,93 +575,287 @@ export struct ReadAloudPlayerPage {
       Row() {
         PlayerTextBtn({ label: '切换经典', dark: this.isDarkBg(), onAction: () => this.onSwitchToClassic() })
         PlayerTextBtn({ label: this.bgLabels[this.bgIndex], dark: this.isDarkBg(), onAction: () => this.cycleBg() })
-        PlayerTextBtn({ label: '音色', dark: this.isDarkBg(), onAction: () => { this.showVoiceSheet = true; } })
-        PlayerTextBtn({ label: '语速', dark: this.isDarkBg(), onAction: () => { this.showSpeedSheet = true; } })
-        PlayerTextBtn({ label: '定时', dark: this.isDarkBg(), onAction: () => { this.showTimerSheet = true; } })
+        PlayerTextBtn({ label: '音色', dark: this.isDarkBg(), onAction: () => { this.selectedEngineKey = ''; this.setSheetOpen('voice', true); } })
+        PlayerTextBtn({ label: '语速', dark: this.isDarkBg(), onAction: () => { this.setSheetOpen('speed', true); } })
+        PlayerTextBtn({ label: '定时', dark: this.isDarkBg(), onAction: () => { this.setSheetOpen('timer', true); } })
       }.width('100%').justifyContent(FlexAlign.SpaceEvenly).margin({ top: 8, bottom: 6 })
     }
     .width('100%')
     .padding({ left: 20, right: 20, top: 10, bottom: 10 + this.appBottomInset })
     .backgroundColor(this.barBg())
     .backdropBlur(resolveGlassBlurRadius(20))
+    // 上游 AnimatedVisibility：进入 fadeIn 240ms + 上滑 320ms，退出 fadeOut 180ms + 下滑 240ms。
+    .transition(TransitionEffect.asymmetric(
+      TransitionEffect.OPACITY.animation({ duration: 240, curve: Curve.FastOutSlowIn })
+        .combine(TransitionEffect.translate({ y: 40 }).animation({ duration: 320, curve: Curve.FastOutSlowIn })),
+      TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.FastOutSlowIn })
+        .combine(TransitionEffect.translate({ y: 40 }).animation({ duration: 240, curve: Curve.FastOutSlowIn }))
+    ))
   }
 
   @Builder
   VoiceSheet() {
-    PlayerSheet({ show: this.showVoiceSheet, title: '音色', dark: this.isDarkBg(), onDismiss: () => { this.showVoiceSheet = false; } }) {
+    // 上游 ReadAloudVoiceSheet.kt:59-146：先选引擎，再选该引擎下的音色。
+    // 标题随层级切换，二级时左上角是返回按钮（MediumTonalButton(AppIcons.Back)）。
+    PlayerSheet({
+      show: this.showVoiceSheet,
+      title: this.selectedVoiceGroup() === undefined ? '选择引擎' : '选择音色',
+      dark: this.isDarkBg(),
+      showBack: this.selectedVoiceGroup() !== undefined,
+      onBack: () => { this.selectedEngineKey = ''; },
+      onDismiss: () => { this.setSheetOpen('voice', false); }
+    }) {
       Column() {
-        ForEach(this.systemVoices, (v: VoiceOption) => {
+        // 空列表提示：对齐上游 ReadAloudVoiceSheet.kt:148-163 EmptyVoicesHint，
+        // 文案取 strings.xml:3374 cloud_tts_no_saved_voices，上下各 32dp、居中、bodyMedium、onSurfaceVariant。
+        if (this.voiceGroups.length === 0) {
           Row() {
-            Column() {
-              Text(v.name).fontSize(TITLE_MEDIUM).fontColor(this.fg())
-              Text(v.lang).fontSize(LABEL_SMALL).fontColor(this.fgTert()).margin({ top: 2 })
-            }.layoutWeight(1)
-            if (v.name === this.voiceName) {
-              Text('✓').fontSize(TITLE_MEDIUM).fontColor(this.accent)
-            }
+            Text('尚未保存音色。先从上方选择一个引擎。')
+              .fontSize(BODY_MEDIUM).fontColor(this.fgSub()).textAlign(TextAlign.Center)
           }
-          .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .onClick(() => {
-            this.onSelectVoice(v.person);
-            this.showVoiceSheet = false;
-          })
-        }, (v: VoiceOption) => `${v.person}`)
-        Text('系统朗读仅提供以上音色；HTTP 朗读源音色在后续版本提供。')
-          .fontSize(LABEL_SMALL).fontColor(this.fgTert()).padding({ left: 16, right: 16, top: 4, bottom: 12 })
+          .width('100%').padding({ top: 32, bottom: 32 })
+          .justifyContent(FlexAlign.Center)
+        } else if (this.selectedVoiceGroup() === undefined) {
+          // 一级：引擎列表。上游 EngineList（:180-213），行高上限 420dp、行间 8dp。
+          List({ space: 8 }) {
+            ForEach(this.voiceGroups, (group: ReadAloudVoiceGroupUi) => {
+              ListItem() {
+                this.VoiceSheetRow(
+                  group.name,
+                  this.voiceGroupSummary(group),
+                  readAloudGroupSelectedVoice(group) !== undefined,
+                  false,
+                  () => { this.selectedEngineKey = group.key.listKey; })
+              }
+            }, (group: ReadAloudVoiceGroupUi) => group.key.listKey)
+          }
+          .width('100%').constraintSize({ maxHeight: 420 })
+          .scrollBar(BarState.Off).padding({ left: 16, right: 16 })
+        } else {
+          // 二级：该引擎下的音色列表。上游 VoiceList（:215-238），尾勾 20dp 取主色。
+          List({ space: 8 }) {
+            ForEach(this.voiceGroupVoices(), (voice: ReadAloudVoiceItemUi) => {
+              ListItem() {
+                this.VoiceSheetRow(
+                  voice.name,
+                  voice.isEngineDefault ? '使用该引擎的默认音色' : '',
+                  voice.isSelected,
+                  voice.isSelected,
+                  () => {
+                    this.onSelectVoice(voice.systemPerson, voice.id);
+                    this.setSheetOpen('voice', false);
+                  })
+              }
+            }, (voice: ReadAloudVoiceItemUi) => voice.id)
+          }
+          .width('100%').constraintSize({ maxHeight: 420 })
+          .scrollBar(BarState.Off).padding({ left: 16, right: 16 })
+        }
+        Blank().height(16)
       }
     }
   }
 
+  /** 当前下钻分组的音色行；未下钻时为空数组。 */
+  private voiceGroupVoices(): ReadAloudVoiceItemUi[] {
+    const group = this.selectedVoiceGroup();
+    return group === undefined ? [] : group.voices;
+  }
+
+  /**
+   * 音色面板一行，对齐上游 `TinyClickableSettingItem`（`TinySettingItems.kt:100-200`）：
+   * 圆角 12、最小高 56、行首 18dp 图标 tint onSurfaceVariant、标题 titleSmallEmphasized、
+   * 副标题 labelSmall、尾部可选勾；选中时容器色 primaryContainer 40%。
+   */
+  @Builder
+  VoiceSheetRow(title: string, description: string, highlighted: boolean, checked: boolean,
+    onTap: () => void) {
+    Row() {
+      Image($r('app.media.reader_voice')).width(18).height(18)
+        .fillColor(this.fgTert()).margin({ right: 8 })
+      Column() {
+        Text(title).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.fg()).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (description.length > 0) {
+          Text(description).fontSize(LABEL_SMALL).fontColor(this.fgTert()).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
+        }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      if (checked) {
+        Image($r('app.media.app_check')).width(20).height(20).fillColor(this.accent)
+          .margin({ left: 8 })
+      }
+    }
+    .width('100%').constraintSize({ minHeight: 56 })
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .borderRadius(12)
+    .backgroundColor(highlighted ? this.voiceRowSelectedColor() : this.voiceRowColor())
+    .onClick(onTap)
+  }
+
+  /** 选中行底色：上游 `primaryContainer.copy(alpha = 0.4f)`。 */
+  private voiceRowSelectedColor(): string {
+    return this.isDarkBg() ? '#4D3B4048' : '#66D6DEF8';
+  }
+
+  /** 未选中行底色：上游 `surfaceContainerLow`。 */
+  private voiceRowColor(): string {
+    return this.isDarkBg() ? '#1C1D22' : this.surfacePrimary;
+  }
+
   @Builder
   SpeedSheet() {
-    PlayerSheet({ show: this.showSpeedSheet, title: '调整语速', dark: this.isDarkBg(), onDismiss: () => { this.showSpeedSheet = false; } }) {
+    // 上游 ReadAloudPlayerScreen.kt:711-741 ReadAloudSpeedSheet：
+    // PlayerAdjustmentSlider（标题 + 值 TextCard + 滑杆 + 减速/加速两端标签），
+    // 值域 0..80、steps = 79、值标签经 formatReadAloudSpeedLabel 换成「N.Nx」，
+    // 拖动只改本地预览、松手才 SetSpeed —— 没有「保存」按钮。
+    PlayerSheet({ show: this.showSpeedSheet, title: '调整语速', dark: this.isDarkBg(), onDismiss: () => { this.setSheetOpen('speed', false); } }) {
       Column() {
-        Slider({ value: this.speedPreview, min: 1, max: 10, step: 1, style: SliderStyle.OutSet })
-          .width('90%').margin({ top: 16 })
-          .selectedColor(this.accent)
-          .onChange((value: number, _mode: SliderChangeMode): void => { this.speedPreview = Math.round(value); })
-        Text(`${this.speedPreview}x`).fontSize(TITLE_MEDIUM).fontColor(this.fg()).margin({ top: 6 })
-        Text('系统朗读不支持调速，此设置用于 HTTP 朗读源。')
-          .fontSize(LABEL_SMALL).fontColor(this.fgTert()).padding({ left: 16, right: 16, top: 12, bottom: 16 })
-        Button('保存').width('90%').backgroundColor(this.accent).onClick(() => {
-          this.onRateChange(this.speedPreview);
-          this.showSpeedSheet = false;
+        PlayerAdjustmentSlider({
+          title: '调整语速',
+          value: this.speedPreview,
+          valueLabel: `${formatReadAloudSpeedLabel(Math.round(this.speedPreview))}x`,
+          startLabel: '减速',
+          endLabel: '加速',
+          min: READ_ALOUD_SPEED_MIN,
+          max: READ_ALOUD_SPEED_MAX,
+          step: 1,
+          dark: this.isDarkBg(),
+          onValueChange: (value: number): void => { this.speedPreview = value; },
+          onValueChangeFinished: (): void => { this.onRateChange(Math.round(this.speedPreview)); }
         })
-      }
+        Text('系统朗读不支持调速；此设置对 HTTP 朗读源即时生效。')
+          .fontSize(LABEL_SMALL).fontColor(this.fgTert()).padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      }.width('100%')
     }
   }
 
   @Builder
   TimerSheet() {
-    PlayerSheet({ show: this.showTimerSheet, title: '定时停止', dark: this.isDarkBg(), onDismiss: () => { this.showTimerSheet = false; } }) {
-      Column() {
-        ForEach(['关闭', '按分钟', '按章节'], (label: string, index: number) => {
-          Row() {
-            Text(label).fontSize(LABEL_LARGE).fontColor(this.fg()).layoutWeight(1)
-          }
-          .width('100%').padding({ left: 16, right: 16, top: 14, bottom: 14 })
-          .onClick(() => {
-            if (index === 0) {
-              this.onTimerChange('minute', 0, 0);
-              this.showTimerSheet = false;
-            } else if (index === 1) {
-              this.timerModeSel = 'minute';
-              this.onTimerChange('minute', Math.max(1, this.timerMinutesSel), 0);
-              this.showTimerSheet = false;
-            } else {
-              this.timerModeSel = 'chapter';
-              this.onTimerChange('chapter', 0, Math.max(1, this.timerChaptersSel));
-              this.showTimerSheet = false;
+    // 上游 ui/book/readaloud/ReadAloudTimerSheet.kt 全文：
+    // ① CardTabRow 两页签「按时间 / 按章节」（选中项由 config.mode 决定，点击即 SetTimerMode）；
+    // ② 顶部 12dp 间距；
+    // ③ 快捷预设下拉（标题「快捷预设」，档位 minute=[0,10,15,20,25,30,45,60,90,120,180]、
+    //    chapter=[0,1,2,3,5,8,10,15,20]，0 显示「关闭」），选中即落库；
+    // ④ 滑杆（分钟 0..180 步进 1、章节 0..50 步进 1），拖动只改预览、松手才落库；
+    // ⑤ 仅分钟模式显示「定时到点后读完本章」开关（章节模式本身就停在章末）。
+    PlayerSheet({ show: this.showTimerSheet, title: '定时停止', dark: this.isDarkBg(), onDismiss: () => { this.setSheetOpen('timer', false); } }) {
+      Column({ space: 12 }) {
+        PlayerCardTabRow({
+          titles: ['按时间', '按章节'],
+          selectedIndex: this.timerModeSel === 'chapter' ? 1 : 0,
+          dark: this.isDarkBg(),
+          onSelect: (index: number): void => this.selectTimerMode(index)
+        })
+        .padding({ left: 16, right: 16 })
+
+        // 快捷预设：一行「快捷预设」+ 当前值 + 展开箭头，点开弹 UiMenuPanel。
+        Row() {
+          Text('快捷预设').fontSize(TITLE_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
+            .fontColor(this.fg()).layoutWeight(1)
+          Text(this.timerSummary()).fontSize(LABEL_MEDIUM_EMPHASIZED)
+            .fontColor(this.fgSub())
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .backgroundColor(this.isDarkBg() ? '#33FFFFFF' : '#E8E9ED').borderRadius(8)
+          AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.fgTert() })
+            .rotate({ angle: this.timerPresetVisible ? 180 : 0 })
+            .animation({ curve: curves.springMotion(0.35, 0.9) })
+            .margin({ left: 4 })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 56 })
+        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .backgroundColor(this.isDarkBg() ? '#33FFFFFF' : '#E8E9ED').borderRadius(12)
+        .margin({ left: 16, right: 16 })
+        .onClick(() => { this.timerPresetVisible = !this.timerPresetVisible; })
+        .accessibilityGroup(true)
+        .bindPopup(this.timerPresetVisible, {
+          builder: this.TimerPresetMenu,
+          placement: Placement.Bottom,
+          popupColor: '#00000000',
+          enableArrow: false,
+          autoCancel: true,
+          width: 260,
+          onStateChange: (event: PopupStateChangeParam): void => { this.timerPresetVisible = event.isVisible; }
+        })
+
+        // 滑杆：分钟 0..180 / 章节 0..50，拖动只改预览、松手落库（上游 onValueChangeFinished）。
+        if (this.timerModeSel === 'chapter') {
+          AloudSliderSetting({
+            label: '按章节',
+            description: '读满所选章数后，在章节末尾停止',
+            valueText: this.timerChaptersSel > 0 ? `${this.timerChaptersSel} 章` : '关闭',
+            value: this.timerChaptersSel,
+            min: 0,
+            max: PlaybackTimer.MAX_CHAPTERS,
+            step: 1,
+            onChange: (value: number): void => { this.timerChaptersSel = Math.round(value); },
+            onCommit: (): void => {
+              this.onTimerChange('chapter', 0, this.timerChaptersSel, this.finishChapterAfterTimer);
             }
           })
-        }, (label: string, index: number) => `${index}`)
-      }
+        } else {
+          AloudSliderSetting({
+            label: '定时',
+            description: `${PlaybackTimer.MAX_MINUTES} 分钟`,
+            valueText: this.timerMinutesSel > 0 ? `${this.timerMinutesSel} 分钟` : '关闭',
+            value: this.timerMinutesSel,
+            min: PlaybackTimer.MIN_MINUTES,
+            max: PlaybackTimer.MAX_MINUTES,
+            step: 1,
+            onChange: (value: number): void => { this.timerMinutesSel = Math.round(value); },
+            onCommit: (): void => {
+              this.onTimerChange('minute', this.timerMinutesSel, 0, this.finishChapterAfterTimer);
+            }
+          })
+          // 上游只在分钟模式给这一项：章节模式本身就是停在章末。
+          Row() {
+            Column() {
+              Text('定时到点后读完本章').fontSize(LABEL_LARGE).fontWeight(FontWeight.Medium).fontColor(this.fg())
+              Text('定时结束后继续朗读，读完当前章节再停止')
+                .fontSize(LABEL_SMALL).fontColor(this.fgSub()).margin({ top: 2 })
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            Toggle({ type: ToggleType.Switch, isOn: this.finishChapterAfterTimer })
+              .selectedColor(this.accent)
+              .onChange((isOn: boolean): void => {
+                this.onTimerChange('minute', this.timerMinutesSel, 0, isOn);
+              })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 56 })
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .backgroundColor(this.isDarkBg() ? '#33FFFFFF' : '#E8E9ED').borderRadius(12)
+          .margin({ left: 16, right: 16, bottom: 16 })
+          .onClick(() => {
+            this.onTimerChange('minute', this.timerMinutesSel, 0, !this.finishChapterAfterTimer);
+          })
+        }
+      }.width('100%').padding({ bottom: 8 })
     }
+  }
+
+  @Builder
+  TimerPresetMenu() {
+    UiMenuPanel({
+      items: this.timerPresetItems(),
+      panelWidth: 260,
+      onSelect: (key: string): void => this.applyTimerPreset(key)
+    })
   }
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      this.BackgroundLayer()
+      // 背景层抽成独立组件：形变宿主的视觉面与内容层是两层，背景要单独吃「胶囊的脸 → 播放页底色」交接。
+      // 宿主模式下背景由宿主的视觉面画，这里跳过，否则会被画两遍。
+      if (this.showBackground) {
+        PlayerBackground({
+          bgIndex: this.bgIndex,
+          coverUri: this.coverUri,
+          seedColor: this.coverSeedColor,
+          dark: this.isDarkBg(),
+          surfaceColor: this.surfacePrimary
+        })
+      }
       Column() {
         // 顶栏让开状态栏：全屏布局下内容画到状态栏底下，必须自己加 appTopInset。
         Row() {
@@ -449,7 +864,8 @@ export struct ReadAloudPlayerPage {
         .width('100%').padding({ top: this.appTopInset })
         .backgroundColor(this.isDarkBg() ? '#33000000' : '#33FFFFFF')
 
-        // 三页：目录 / 封面 / 正文。正文与顶栏/底栏的留白由各页内部负责。
+        // 三页：目录 / 封面 / 正文。上游 ReadAloudPlayerScreen.kt:137-141 的 pageContentPadding 是
+        // 「状态栏 + 88dp」「导航栏 + 216dp」固定值，三页共用同一份内边距（不是各页自己算）。
         Swiper() {
           this.TocPage()
           this.CoverPage()
@@ -458,8 +874,16 @@ export struct ReadAloudPlayerPage {
         .index(1)
         .loop(false)
         .width('100%').layoutWeight(1)
+        .padding({ top: PLAYER_TOP_PADDING, bottom: PLAYER_BOTTOM_PADDING })
+        // 上游 Pager 的 currentPage 变化会同步封面页可见性：只有停在封面页时，
+        // 封面的终点矩形才是「用户看到的那张封面」。
+        .onChange((index: number) => { this.reportCoverPageVisible(index === 1); })
 
-        this.BottomBar()
+        // 上游 AnimatedVisibility(visible = !isTextPageUserScrolling)：正文页滚动时底栏淡出上滑，
+        // 停止 650ms 后淡入回落。
+        if (!this.textPageScrolling) {
+          this.BottomBar()
+        }
       }
       .width('100%').height('100%')
 
@@ -469,12 +893,6 @@ export struct ReadAloudPlayerPage {
     }
     .width('100%').height('100%')
   }
-}
-
-interface VoiceOption {
-  person: number;
-  name: string;
-  lang: string;
 }
 
 @Component
@@ -737,24 +1155,38 @@ struct PlayerSheet {
   @Prop show: boolean = false;
   @Prop title: string = '';
   @Prop dark: boolean = false;
+  /** 标题左侧是否画返回按钮（上游 startAction = MediumTonalButton(AppIcons.Back)）。 */
+  @Prop showBack: boolean = false;
+  onBack: () => void = () => {};
   onDismiss: () => void = () => {};
   @BuilderParam content: () => void = this.emptyContent;
   @Builder emptyContent() {}
   build() {
     if (this.show) {
-      // 上游 AppModalBottomSheet：外壳圆角 28、scrim 平台默认、抓手统一；底色按深/浅差异传入。
+      // 上游 AppModalBottomSheet：外壳圆角 28、scrim 平台默认、抓手恒画；底色按深/浅差异传入。
       // 本面板原本内容驱动（不固定高度），panelHeight 传 auto。
       ReaderSheetShell({
-        scrimColor: '#66000000',
+        scrimColor: '#52000000',
         panelColor: this.dark ? '#1C1D22' : this.surface,
         panelHeight: 'auto',
-        showHandle: false,
         onDismiss: () => this.onDismiss()
       }) {
         Row() {
+          // 上游 startAction：40x40 tonal 图标按钮（SeriesIconButton.kt:53 MediumSeriesIconButtonSize）。
+          if (this.showBack) {
+            Row() {
+              Image($r('app.media.reader_back')).width(20).height(20)
+                .fillColor(this.dark ? '#FFFFFF' : this.textPrimaryDark())
+            }
+            .width(40).height(40).borderRadius(20)
+            .backgroundColor(this.dark ? '#2A2B33' : '#E7E8EC')
+            .justifyContent(FlexAlign.Center)
+            .margin({ right: 12 })
+            .onClick(() => this.onBack())
+            .accessibilityText('返回')
+          }
           Text(this.title).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
-            .fontColor(this.dark ? '#FFFFFF' : this.textPrimaryDark())
-          Blank()
+            .fontColor(this.dark ? '#FFFFFF' : this.textPrimaryDark()).layoutWeight(1)
           Text('关闭').fontSize(LABEL_LARGE).fontColor(this.accentColor()).onClick(() => this.onDismiss())
         }.width('100%').padding({ left: 16, right: 16, top: 16, bottom: 12 })
         this.content()

@@ -14,6 +14,10 @@ import {
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { ChangeSourceMigrationOptionsSheet } from '../components/booksource/ChangeSourceMigrationOptionsSheet';
 import { AppGlyph } from '../components/AppGlyph';
+import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
+import {
+  ChangeSourceSettings, ChangeSourceSettingsRepository, copyChangeSourceSettings
+} from '../data/ChangeSourceSettingsRepository';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 
 @Component
@@ -38,9 +42,88 @@ export struct ChangeSourceSheet {
   @State resultMessage: string = '';
   /** 迁移选项面板显隐（上游 `showMigrationOptions`，`:128`）。 */
   @State showMigrationOptions: boolean = false;
+  /**
+   * 换源设置的当前快照，对齐上游 `ChangeSourceSheet.kt:259-300` 右上 MoreVert 菜单里的
+   * 四个开关。初值取仓储缓存（默认全 false），`aboutToAppear` 里再按偏好库刷新一次。
+   */
+  @State settings: ChangeSourceSettings = copyChangeSourceSettings({
+    searchScope: '', checkAuthor: false, loadInfo: false, loadToc: false, loadWordCount: false
+  });
+  /** MoreVert 菜单显隐（上游 `showOptionsMenu`）。 */
+  @State showOptionsMenu: boolean = false;
+  /** 打开书源管理页（上游菜单最后一项「书源管理」→ `MainActivity.createBookSourceManageIntent`）。 */
+  onOpenSourceManage: () => void = () => {};
 
   aboutToAppear(): void {
+    this.loadSettings();
     this.runSearch();
+  }
+
+  /** 先把换源设置读进面板，再据此跑候选搜索（顺序影响 checkAuthor 是否生效）。 */
+  private async loadSettings(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    await ChangeSourceSettingsRepository.load(context);
+    this.settings = copyChangeSourceSettings(ChangeSourceSettingsRepository.current());
+  }
+
+  /**
+   * 改一个开关后重新搜索，对齐上游 `ChangeBookSourceComposeViewModel.kt:411-435`：
+   * 四个 setter 各自 `if (settings.value.xxx == enabled) return` 早退，改完再 `refresh()`。
+   * 这里用「值没变就早退」保持同样语义。
+   */
+  private async toggleSetting(key: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    // 菜单项是「点一下取反」（上游 `onClick = { viewModel.onCheckAuthorChange(!checkAuthor) }`），
+    // 与 setter 内部「传入值与当前相同就早退」是两回事，这里取反后必变，不需要早退判断。
+    const next = copyChangeSourceSettings(this.settings);
+    if (key === 'checkAuthor') {
+      next.checkAuthor = !next.checkAuthor;
+    } else if (key === 'loadInfo') {
+      next.loadInfo = !next.loadInfo;
+    } else if (key === 'loadToc') {
+      next.loadToc = !next.loadToc;
+    } else if (key === 'loadWordCount') {
+      next.loadWordCount = !next.loadWordCount;
+    } else {
+      return;
+    }
+    this.settings = await ChangeSourceSettingsRepository.update(
+      context, (_current: ChangeSourceSettings) => next
+    );
+    // 上游 `:411-435` 四个 setter 改完都重新搜一遍，本地同样重跑候选搜索。
+    this.runSearch();
+  }
+
+  /** 菜单项：四项开关（已开为 selected）+ 分隔线 + 「书源管理」。 */
+  private optionsMenuItems(): UiMenuItem[] {
+    return [
+      { key: 'checkAuthor', title: '校验作者', selected: this.settings.checkAuthor },
+      { key: 'loadInfo', title: '加载详情', selected: this.settings.loadInfo },
+      { key: 'loadToc', title: '加载目录', selected: this.settings.loadToc },
+      { key: 'loadWordCount', title: '显示更多信息', selected: this.settings.loadWordCount },
+      { key: 'divider', title: '', divider: true },
+      { key: 'manage', title: '书源管理' }
+    ];
+  }
+
+  /** 菜单回调：开关项切换并重搜，分隔线忽略，管理项打开书源管理页。 */
+  private onOptionsSelect(key: string): void {
+    this.showOptionsMenu = false;
+    if (key === 'divider') { return; }
+    if (key === 'manage') { this.onOpenSourceManage(); return; }
+    this.toggleSetting(key);
+  }
+
+  /** MoreVert 菜单面板，挂右上按钮的 bindPopup。 */
+  @Builder
+  OptionsMenuPopup() {
+    UiMenuPanel({
+      items: this.optionsMenuItems(),
+      panelWidth: 200,
+      onSelect: (key: string) => this.onOptionsSelect(key)
+    })
   }
 
   private async runSearch(): Promise<void> {
@@ -51,8 +134,10 @@ export struct ChangeSourceSheet {
     this.candidates = [];
     this.resultMessage = '';
     await BookSourceRepository.load(context);
+    // 上游 `ChangeSourceSearchUseCase.search(name, author, scope, oldBook, fromReadBookActivity)`：
+    // 换源面板从书架进来，不是从阅读页，`fromReadBookActivity` 传 false（取字数时选最后一章）。
     const list = await ChangeSourceCoordinator.searchCandidates(
-      this.book.title, this.book.author, this.book.origin ?? ''
+      this.book.title, this.book.author, this.book.origin ?? '', this.settings, this.book, false
     );
     this.candidates = list;
     // 默认选第一个校验通过的候选。
@@ -142,11 +227,30 @@ export struct ChangeSourceSheet {
       Column() {
         Row() {
           Text('换源').fontSize(TITLE_LARGE).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-          // 上游 `:300-305`：右上角齿轮打开迁移选项面板（`MediumTonalButton(icon = Settings)`）。
+          // 上游 `ChangeSourceSheet.kt:262-298`：右上两个按钮——MoreVert 下拉菜单（四项开关 + 书源管理）
+          // 与齿轮（迁移选项），两者都是 `MediumTonalButton`，40vp 圆形热区。
+          Row() {
+            AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
+          }
+          .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
+          .accessibilityText('更多')
+          .onClick(() => { this.showOptionsMenu = !this.showOptionsMenu; })
+          .bindPopup(this.showOptionsMenu, {
+            builder: this.OptionsMenuPopup,
+            placement: Placement.BottomRight,
+            popupColor: '#00000000',
+            enableArrow: false,
+            autoCancel: true,
+            width: 200,
+            onStateChange: (event: PopupStateChangeParam) => {
+              this.showOptionsMenu = event.isVisible;
+            }
+          })
           Row() {
             AppGlyph({ name: 'settings', glyphSize: 20, tint: this.themeColorTextSecondary })
           }
           .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
+          .margin({ left: 4 })
           .accessibilityText('设置')
           .onClick(() => { this.showMigrationOptions = true; })
           Text('✕').fontSize(TITLE_LARGE).fontColor(this.themeColorTextTertiary)

@@ -44,6 +44,15 @@ export interface ReadAloudVoice {
 /** 上游 ReadAloudVoice.ENGINE_HTTP：这一类音色属于 httpTTS 源。 */
 export const READ_ALOUD_VOICE_ENGINE_HTTP: string = 'http';
 
+/** 上游 ReadAloudVoice.ENGINE_SYSTEM：系统 TTS 音色（`ReadAloudSpeechModels.kt:21`）。 */
+export const READ_ALOUD_VOICE_ENGINE_SYSTEM: string = 'system';
+
+/**
+ * 上游 ReadAloudVoice.ENGINE_CLOUD：云 TTS 音色（`ReadAloudSpeechModels.kt:23` 的 `cloud_tts`）。
+ * engineId 指向 `cloud_tts_engines.id`，speakerId 是该 provider 的音色标识。
+ */
+export const READ_ALOUD_VOICE_ENGINE_CLOUD: string = 'cloud_tts';
+
 /** 上游只把由源目录同步来的音色标成这个值，用户手动加的保持 'user'。 */
 export const READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG: string = 'http_source_catalog';
 

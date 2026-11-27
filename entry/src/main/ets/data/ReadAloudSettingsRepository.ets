@@ -45,6 +45,11 @@ export interface ReadAloudSettingsSnapshot {
   timerMode: string;
   /** 按章节定时时的章节数（批 5）。 */
   timerChapters: number;
+  /**
+   * 分钟定时到点后是否读完当前章再停，对应上游
+   * `ReadAloudSettings.finishCurrentChapterAfterTimer`（默认 false，只对分钟模式有意义）。
+   */
+  finishCurrentChapterAfterTimer: boolean;
   /** 朗读界面档位：classic | player（从设置面板选择默认进入哪一档）。 */
   defaultInterface: string;
   /** 预合成并发数 1..8，默认 3（上游 ttsPreSynthesisConcurrency，经 HTTP 源消费）。 */
@@ -53,6 +58,29 @@ export interface ReadAloudSettingsSnapshot {
   audioCacheCleanTime: number;
   /** 播放器背景模式 0..3（上游 readAloudPlayerBgMode，对应 Blur 等四档）。 */
   playerBgMode: number;
+  /**
+   * 多人配音开关，对应上游 `ReadAloudSettings.multiRoleCast`（`ReadAloudSettings.kt:98`，默认 false）。
+   * 为真时正文排版会把引号对换成角色胶囊（上游 `ReadBook.kt:529` 据此取 `CastAssignmentStore.labelsForChapter`）。
+   */
+  multiRoleCast: boolean;
+  /**
+   * 配乐标记开关，对应上游 `ReadAloudSettings.bgmAssign`（`ReadAloudSettings.kt:103`，默认 false）。
+   * 为真时正文段落前会插入 `♪ 声音池名` 胶囊（上游 `ReadBook.kt:530` 据此取 `BgmSceneStore.labelsForChapter`）。
+   */
+  bgmAssign: boolean;
+  /**
+   * 听书预加载章节数，对应上游 `ReadAloudSettings.preDownloadNum`
+   * （`ReadBookContract.kt:299` 默认 10，键名 `preDownloadNum`，见 `PreferKey.kt:132`）。
+   * 与下载缓存页的 `preloadBehind` 是两套独立配置：后者管「阅读页翻页预取」，
+   * 这一项管「开始朗读时向后预合成多少章」，取值 0..100。
+   */
+  preDownloadNum: number;
+  /**
+   * 章节分片方式，对应上游 `ReadAloudSettings.speechAnalysisMode`
+   * （`ReadAloudSpeechModels.kt:178` 的 `SpeechAnalysisMode`：rule / rule_with_ai / ai_understanding，
+   * 默认 "rule"）。本地只有规则分片一种实现，AI 两档当前无推理能力，故仅作配置与备份互通。
+   */
+  speechAnalysisMode: string;
 }
 
 /** 17 字段默认值，全部照上游 ReadAloudSettings.kt 的 data class 默认值。 */
@@ -70,10 +98,15 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
   ttsTimer: 0,
   timerMode: 'minute',
   timerChapters: 0,
+  finishCurrentChapterAfterTimer: false,
   defaultInterface: 'classic',
   preSynthesisConcurrency: 3,
   audioCacheCleanTime: 10,
-  playerBgMode: 1
+  playerBgMode: 1,
+  multiRoleCast: false,
+  bgmAssign: false,
+  preDownloadNum: 10,
+  speechAnalysisMode: 'rule'
 };
 
 /**
@@ -98,7 +131,12 @@ export const READ_ALOUD_SETTINGS_ANDROID_TYPES: Map<string, string> = new Map<st
   ['defaultReadAloudInterface', 'string'],
   ['ttsPreSynthesisConcurrency', 'int'],
   ['audioCacheCleanTime', 'int'],
-  ['readAloudPlayerBgMode', 'int']
+  ['readAloudPlayerBgMode', 'int'],
+  ['multiRoleCast', 'boolean'],
+  ['bgmAssign', 'boolean'],
+  ['finishCurrentChapterAfterTimer', 'boolean'],
+  ['preDownloadNum', 'int'],
+  ['speechAnalysisMode', 'string']
 ]);
 
 export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): ReadAloudSettingsSnapshot {
@@ -116,10 +154,15 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
     ttsTimer: settings.ttsTimer,
     timerMode: settings.timerMode,
     timerChapters: settings.timerChapters,
+    finishCurrentChapterAfterTimer: settings.finishCurrentChapterAfterTimer,
     defaultInterface: settings.defaultInterface,
     preSynthesisConcurrency: settings.preSynthesisConcurrency,
     audioCacheCleanTime: settings.audioCacheCleanTime,
-    playerBgMode: settings.playerBgMode
+    playerBgMode: settings.playerBgMode,
+    multiRoleCast: settings.multiRoleCast,
+    bgmAssign: settings.bgmAssign,
+    preDownloadNum: settings.preDownloadNum,
+    speechAnalysisMode: settings.speechAnalysisMode
   };
 }
 
@@ -145,10 +188,15 @@ export class ReadAloudSettingsRepository {
       settings.ttsTimer = await store.get('ttsTimer', DEFAULT_READ_ALOUD_SETTINGS.ttsTimer) as number;
       settings.timerMode = await store.get('readAloudTimerMode', DEFAULT_READ_ALOUD_SETTINGS.timerMode) as string;
       settings.timerChapters = await store.get('readAloudTimerChapters', DEFAULT_READ_ALOUD_SETTINGS.timerChapters) as number;
+      settings.finishCurrentChapterAfterTimer = await store.get('finishCurrentChapterAfterTimer', DEFAULT_READ_ALOUD_SETTINGS.finishCurrentChapterAfterTimer) as boolean;
       settings.defaultInterface = await store.get('defaultReadAloudInterface', DEFAULT_READ_ALOUD_SETTINGS.defaultInterface) as string;
       settings.preSynthesisConcurrency = await store.get('ttsPreSynthesisConcurrency', DEFAULT_READ_ALOUD_SETTINGS.preSynthesisConcurrency) as number;
       settings.audioCacheCleanTime = await store.get('audioCacheCleanTime', DEFAULT_READ_ALOUD_SETTINGS.audioCacheCleanTime) as number;
       settings.playerBgMode = await store.get('readAloudPlayerBgMode', DEFAULT_READ_ALOUD_SETTINGS.playerBgMode) as number;
+      settings.multiRoleCast = await store.get('multiRoleCast', DEFAULT_READ_ALOUD_SETTINGS.multiRoleCast) as boolean;
+      settings.bgmAssign = await store.get('bgmAssign', DEFAULT_READ_ALOUD_SETTINGS.bgmAssign) as boolean;
+      settings.preDownloadNum = await store.get('preDownloadNum', DEFAULT_READ_ALOUD_SETTINGS.preDownloadNum) as number;
+      settings.speechAnalysisMode = await store.get('speechAnalysisMode', DEFAULT_READ_ALOUD_SETTINGS.speechAnalysisMode) as string;
     } catch (error) {
       console.error(`朗读偏好读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -172,10 +220,15 @@ export class ReadAloudSettingsRepository {
       await store.put('ttsTimer', settings.ttsTimer);
       await store.put('readAloudTimerMode', settings.timerMode);
       await store.put('readAloudTimerChapters', settings.timerChapters);
+      await store.put('finishCurrentChapterAfterTimer', settings.finishCurrentChapterAfterTimer);
       await store.put('defaultReadAloudInterface', settings.defaultInterface);
       await store.put('ttsPreSynthesisConcurrency', settings.preSynthesisConcurrency);
       await store.put('audioCacheCleanTime', settings.audioCacheCleanTime);
       await store.put('readAloudPlayerBgMode', settings.playerBgMode);
+      await store.put('multiRoleCast', settings.multiRoleCast);
+      await store.put('bgmAssign', settings.bgmAssign);
+      await store.put('preDownloadNum', settings.preDownloadNum);
+      await store.put('speechAnalysisMode', settings.speechAnalysisMode);
       await store.flush();
     });
     ReadAloudSettingsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
@@ -198,10 +251,15 @@ export class ReadAloudSettingsRepository {
     values.set('ttsTimer', `${settings.ttsTimer}`);
     values.set('readAloudTimerMode', settings.timerMode);
     values.set('readAloudTimerChapters', `${settings.timerChapters}`);
+    values.set('finishCurrentChapterAfterTimer', `${settings.finishCurrentChapterAfterTimer}`);
     values.set('defaultReadAloudInterface', settings.defaultInterface);
     values.set('ttsPreSynthesisConcurrency', `${settings.preSynthesisConcurrency}`);
     values.set('audioCacheCleanTime', `${settings.audioCacheCleanTime}`);
     values.set('readAloudPlayerBgMode', `${settings.playerBgMode}`);
+    values.set('multiRoleCast', `${settings.multiRoleCast}`);
+    values.set('bgmAssign', `${settings.bgmAssign}`);
+    values.set('preDownloadNum', `${settings.preDownloadNum}`);
+    values.set('speechAnalysisMode', settings.speechAnalysisMode);
     return values;
   }
 
@@ -240,6 +298,8 @@ export class ReadAloudSettingsRepository {
     if (timerMode !== undefined) { merged.timerMode = timerMode; }
     const timerChapters = ReadAloudSettingsRepository.parseAndroidInt(values.get('readAloudTimerChapters'));
     if (timerChapters !== undefined) { merged.timerChapters = timerChapters; }
+    const finishChapter = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('finishCurrentChapterAfterTimer'));
+    if (finishChapter !== undefined) { merged.finishCurrentChapterAfterTimer = finishChapter; }
     const defaultInterface = values.get('defaultReadAloudInterface');
     if (defaultInterface !== undefined) { merged.defaultInterface = defaultInterface; }
     const concurrency = ReadAloudSettingsRepository.parseAndroidInt(values.get('ttsPreSynthesisConcurrency'));
@@ -248,6 +308,14 @@ export class ReadAloudSettingsRepository {
     if (cleanTime !== undefined) { merged.audioCacheCleanTime = cleanTime; }
     const bgMode = ReadAloudSettingsRepository.parseAndroidInt(values.get('readAloudPlayerBgMode'));
     if (bgMode !== undefined) { merged.playerBgMode = bgMode; }
+    const multiRoleCast = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('multiRoleCast'));
+    if (multiRoleCast !== undefined) { merged.multiRoleCast = multiRoleCast; }
+    const bgmAssign = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('bgmAssign'));
+    if (bgmAssign !== undefined) { merged.bgmAssign = bgmAssign; }
+    const preDownloadNum = ReadAloudSettingsRepository.parseAndroidInt(values.get('preDownloadNum'));
+    if (preDownloadNum !== undefined) { merged.preDownloadNum = preDownloadNum; }
+    const speechAnalysisMode = values.get('speechAnalysisMode');
+    if (speechAnalysisMode !== undefined) { merged.speechAnalysisMode = speechAnalysisMode; }
     return merged;
   }
 

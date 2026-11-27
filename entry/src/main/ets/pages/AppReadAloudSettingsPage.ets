@@ -14,6 +14,17 @@ export struct AppReadAloudSettingsPage {
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** 批8：打开「朗读引擎与音色」页（HTTP TTS 源与音色目录）。 */
   onOpenEngine: () => void = () => {};
+  /** 打开「多角色识别」页（上游 MultiRoleRecognitionRouteScreen）。 */
+  onOpenMultiRoleRecognition: () => void = () => {};
+  /** 打开「朗读胶囊设置」页（上游 CastCapsuleStyleRouteScreen）。 */
+  onOpenCastCapsuleStyle: () => void = () => {};
+  /** 打开「角色声音池」页（上游 VoicePoolRouteScreen）。 */
+  onOpenVoicePool: () => void = () => {};
+  onOpenBgmPool: () => void = () => {};
+  /** 打开「变声器」页（上游 VoiceEffectRouteScreen）。 */
+  onOpenVoiceEffect: () => void = () => {};
+  /** 打开「正则角色管理」页（上游 RegexCastRuleRouteScreen）。 */
+  onOpenRegexCast: () => void = () => {};
   @State collapsedHeader: boolean = false;
   private settingsScroller: Scroller = new Scroller();
 
@@ -40,19 +51,19 @@ export struct AppReadAloudSettingsPage {
       Scroll(this.settingsScroller) {
         Column() {
           Column() {
-            AppReadAloudLinkRow({ title: '角色声音池', detail: '管理角色声音池以及池内启用的音色', onSelect: () => this.onUnavailableAction('角色声音池页面尚未迁移') })
+            AppReadAloudLinkRow({ title: '角色声音池', detail: '管理角色声音池以及池内启用的音色', onSelect: () => this.onOpenVoicePool() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '背景音乐池', detail: '导入配乐文件，朗读时作为背景音乐播放', onSelect: () => this.onUnavailableAction('背景音乐池页面尚未迁移') })
+            AppReadAloudLinkRow({ title: '背景音乐池', detail: '导入配乐文件，朗读时作为背景音乐播放', onSelect: () => this.onOpenBgmPool() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '变声器', detail: '管理音高、语速、混响与金属感预设', onSelect: () => this.onUnavailableAction('变声器页面尚未迁移') })
+            AppReadAloudLinkRow({ title: '变声器', detail: '管理音高、语速、混响与金属感预设', onSelect: () => this.onOpenVoiceEffect() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '朗读胶囊设置', detail: '设置正文胶囊的圆角、背景与头像形状位置', onSelect: () => this.onUnavailableAction('朗读胶囊设置尚未迁移') })
+            AppReadAloudLinkRow({ title: '朗读胶囊设置', detail: '正文里各类胶囊的圆角、背景与头像形状位置', onSelect: () => this.onOpenCastCapsuleStyle() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
@@ -60,11 +71,11 @@ export struct AppReadAloudSettingsPage {
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '多角色识别', detail: '配置角色标记与声音池分隔符', onSelect: () => this.onUnavailableAction('多角色识别页面尚未迁移') })
+            AppReadAloudLinkRow({ title: '多角色识别', detail: '配置角色标记与声音池分隔符', onSelect: () => this.onOpenMultiRoleRecognition() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '正则角色管理', detail: '按正文匹配更换音色或播放音效', onSelect: () => this.onUnavailableAction('正则角色管理页面尚未迁移') })
+            AppReadAloudLinkRow({ title: '正则角色管理', detail: '按正文匹配更换音色或播放音效', onSelect: () => this.onOpenRegexCast() })
           }.margin({ left: 16, right: 16, top: 12 }).backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary).borderRadius(this.themeCardRadius).border({ width: this.themeCardBorderWidth, color: this.themeCardBorderColor }).backgroundImage(this.themeContainerBackground.length > 0 ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
         }
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())

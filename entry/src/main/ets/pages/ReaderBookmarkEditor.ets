@@ -41,12 +41,17 @@ export struct ReaderBookmarkEditor {
         Text('原文').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).alignSelf(ItemAlign.Start).margin({ bottom: 6 })
         TextArea({ text: this.bookText, placeholder: '书签原文（可编辑）' })
           .fontSize(LABEL_MEDIUM).fontColor('#C8CAD3').placeholderColor(this.themeColorTextTertiary)
-          .backgroundColor(this.themeColorSurfacePrimary).height(118).width('100%')
+          .backgroundColor(this.themeColorSurfacePrimary).width('100%')
+          // 对齐上游 `BookmarkEditSheet.kt:105-110` 的 `AppTextFieldSurface(..., maxLines = 10)`：
+          // 高度由内容驱动、上限 10 行（上游 `minLines = 1` 缺省），不是本地原来的 118vp 定高。
+          .maxLines(10)
           .onChange((value: string) => this.bookText = value)
         Text('备注').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).alignSelf(ItemAlign.Start).margin({ top: 12, bottom: 6 })
         TextArea({ text: this.note, placeholder: '添加书签备注（可选）' })
           .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-          .backgroundColor(this.themeColorSurfacePrimary).height(92).width('100%')
+          .backgroundColor(this.themeColorSurfacePrimary).width('100%')
+          // 对齐上游 `BookmarkEditSheet.kt:115-120` 的 `AppTextFieldSurface(..., maxLines = 5)`。
+          .maxLines(5)
           .onChange((value: string) => this.note = value)
         Row() {
           if (!this.isNew) {

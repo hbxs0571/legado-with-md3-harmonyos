@@ -1,4 +1,8 @@
-import { LocalReaderPage } from '../pages/LocalReaderPaginator';
+import {
+  LocalReaderLine,
+  LocalReaderLineItem,
+  LocalReaderPage
+} from '../pages/LocalReaderPaginator';
 
 /**
  * 页身份与跨章页表定位的纯函数集合。
@@ -157,4 +161,347 @@ export function canTurnNext(
 export function canTurnPrevious(
   pages: LocalReaderPage[], pageIndex: number, hasPreviousChapter: boolean): boolean {
   return (pageIndex > 0 && pages[pageIndex - 1] !== undefined) || hasPreviousChapter;
+}
+// ==== 上游 ReaderPageNavigator 纯函数面（B-101）====
+// 上游 ReaderPageNavigator.kt:8-28 的三个 data class。`ReaderChapterPagePosition` 已在上文定义。
+
+/** 上游 `ReaderNavigationResult`（:8-12）：翻页结果。`hitBoundary` = 目标越界被钳住。 */
+export interface ReaderNavigationResult {
+  pageIndex: number;
+  hitBoundary: boolean;
+}
+
+/**
+ * 上游 `ReaderPageContext`（:20-28）：一页的正文上下文（书签、朗读、TTS 分段都用它）。
+ *
+ * `chapterTitle` 上游挂在 `ReaderPage.chapterTitle` 上，本地页表不带章名，改为入参传入。
+ * `contentStartPosition` / `anchorText` 在「本页只有标题」时为 undefined（上游 null）。
+ */
+export interface ReaderPageContext {
+  chapterIndex: number;
+  chapterTitle: string;
+  startPosition: number;
+  endPosition: number;
+  text: string;
+  contentStartPosition: number | undefined;
+  anchorText: string | undefined;
+}
+
+/** 章内字符区间（首尾都含）。对齐上游 `IntRange`。 */
+export interface ReaderPositionRange {
+  first: number;
+  last: number;
+}
+
+/**
+ * 单个行内元素占据的章内字符区间。对齐上游 `ReaderPageNavigator.elementRange`（:277-283）：
+ * - Text → `chapterPosition until (chapterPosition + value.length)`；
+ * - Image / Spacer → 单点；
+ * - 其余（Review / Action / RoleCast / BgmScene / ParagraphMarker / Rule）→ null。
+ *
+ * 本地对应：`kind === 'text'` 是 Text；`kind === 'image'` 是 Image（行内图也走这条）；
+ * `roleCast` / `bgmScene` 是胶囊，上游同属 inline item 且 elementRange 无分支，故返回 undefined。
+ */
+export function lineItemRange(item: LocalReaderLineItem): ReaderPositionRange | undefined {
+  if (item.kind === 'text') {
+    return { first: item.startPosition, last: item.startPosition + Math.max(1, item.value.length) - 1 };
+  }
+  if (item.kind === 'image') {
+    return { first: item.startPosition, last: item.startPosition };
+  }
+  return undefined;
+}
+
+/**
+ * 一整行占据的章内字符区间。
+ *
+ * 上游没有「行」这一层（元素是逐字的 `ReaderElement.Text`），本地按行聚合：
+ * 取行内所有可定位元素的最小起点与最大终点。两处本地语义要保留：
+ * - 标题行（`titleLine === true`）返回 undefined——标题与正文是两套坐标空间
+ *   （上游 `elementRange` 对 `emphasized` 的 Text 返回 null，注释见 `pageStart`）；
+ * - 空行（`items` 为空，对应上游 `ReaderElement.Spacer`）退成单点。
+ */
+export function lineRange(line: LocalReaderLine): ReaderPositionRange | undefined {
+  if (line.titleLine === true) { return undefined; }
+  if (line.items.length === 0) {
+    return { first: line.startPosition, last: line.startPosition };
+  }
+  let first = Number.MAX_SAFE_INTEGER;
+  let last = -Number.MAX_SAFE_INTEGER;
+  let found = false;
+  for (const item of line.items) {
+    const range = lineItemRange(item);
+    if (range === undefined) { continue; }
+    found = true;
+    if (range.first < first) { first = range.first; }
+    if (range.last > last) { last = range.last; }
+  }
+  if (!found) {
+    // 整行只有胶囊（roleCast / bgmScene）：上游 elementRange 对这两类返回 null，
+    // 但本地胶囊带章内位置，丢掉会让页首/段落定位把胶囊行当成不存在。
+    return { first: line.startPosition, last: line.endPosition };
+  }
+  return { first: first, last: last };
+}
+
+/**
+ * 页首的章内位置（排除标题）。对齐上游 `pageStart`（:261-275）。
+ *
+ * 返回 undefined 表示本页没有任何可定位的正文元素（全标题页）；上游此时返回 0。
+ * 本地把「0」留给调用方决定——`ReaderPage.readerPageBodyStart` 需要退回 `page.startPosition`
+ * （标题坐标空间），直接给 0 会把朗读定位拖进标题坐标。
+ */
+export function pageStart(page: LocalReaderPage): number | undefined {
+  let start = Number.MAX_SAFE_INTEGER;
+  for (const line of page.lines) {
+    const range = lineRange(line);
+    if (range === undefined) { continue; }
+    if (range.first < start) { start = range.first; }
+  }
+  return start === Number.MAX_SAFE_INTEGER ? undefined : start;
+}
+
+/**
+ * 章内位置是否落在本页覆盖的区间内。对齐上游 `containsChapterPosition`（:161-173）。
+ * 正文区间半开、标题另一套坐标，所以这里只统计非标题行的最小/最大端点。
+ */
+export function containsChapterPosition(page: LocalReaderPage, chapterPosition: number): boolean {
+  let start = Number.MAX_SAFE_INTEGER;
+  let endInclusive = -Number.MAX_SAFE_INTEGER;
+  for (const line of page.lines) {
+    const range = lineRange(line);
+    if (range === undefined) { continue; }
+    if (range.first < start) { start = range.first; }
+    if (range.last > endInclusive) { endInclusive = range.last; }
+  }
+  if (endInclusive === -Number.MAX_SAFE_INTEGER) { return false; }
+  return chapterPosition >= start && chapterPosition <= endInclusive;
+}
+
+/**
+ * 该章内位置所属的正文段落序号。对齐上游 `bodyParagraphAt`（:53-60）：
+ * 同章内所有非标题、`paragraphIndex >= 0`、`chapterPosition <= 目标` 的元素里
+ * 取 `chapterPosition` 最大的那个的 `paragraphIndex`。
+ *
+ * 本地 `paragraphOrdinal` 就是上游 `paragraphIndex`（配乐胶囊/角色胶囊与正文段共享编号）。
+ */
+export function bodyParagraphAt(
+  pages: LocalReaderPage[], chapterIndex: number, chapterPosition: number): number | undefined {
+  let bestOrdinal: number | undefined = undefined;
+  let bestPosition = -Number.MAX_SAFE_INTEGER;
+  for (const page of pages) {
+    if ((page.chapterIndex ?? 0) !== chapterIndex) { continue; }
+    for (const line of page.lines) {
+      if (line.titleLine === true) { continue; }
+      for (const item of line.items) {
+        if (item.kind !== 'text') { continue; }
+        const ordinal = item.paragraphOrdinal;
+        if (ordinal === undefined || ordinal < 0) { continue; }
+        if (item.startPosition > chapterPosition) { continue; }
+        if (item.startPosition > bestPosition) {
+          bestPosition = item.startPosition;
+          bestOrdinal = ordinal;
+        }
+      }
+    }
+  }
+  return bestOrdinal;
+}
+
+/**
+ * 加载交接期保留的页集合。对齐上游 `retainChapterWindow`（:35-43）：
+ * 保留目标章前后各一章的页，外加正在显示的章。
+ */
+export function retainChapterWindow(
+  pages: LocalReaderPage[], chapterIndex: number, displayedChapterIndex: number | undefined): LocalReaderPage[] {
+  const retained: LocalReaderPage[] = [];
+  for (const page of pages) {
+    const pageChapter = page.chapterIndex ?? 0;
+    if ((pageChapter >= chapterIndex - 1 && pageChapter <= chapterIndex + 1) ||
+      (displayedChapterIndex !== undefined && pageChapter === displayedChapterIndex)) {
+      retained.push(page);
+    }
+  }
+  return retained;
+}
+
+/**
+ * 当前页两侧「书里存在、页表里还没有」的邻章号。对齐上游 `missingAdjacentChapters`（:82-92）。
+ *
+ * 本地占位页判据是 `messageText !== undefined`（对应上游 `isPlaceholder`）。
+ * 判定不看邻章正文是否已缓存：正文已缓存、只差排版恰恰最容易读到章末。
+ */
+export function missingAdjacentChapters(
+  pages: LocalReaderPage[], pageIndex: number, chapterCount: number): number[] {
+  const page = pages[pageIndex];
+  if (page === undefined || page.messageText !== undefined) { return []; }
+  const chapterIndex = page.chapterIndex ?? 0;
+  const candidates: number[] = [chapterIndex - 1, chapterIndex + 1];
+  const missing: number[] = [];
+  for (const chapter of candidates) {
+    if (chapter < 0 || chapter >= chapterCount) { continue; }
+    let present = false;
+    for (const candidate of pages) {
+      if ((candidate.chapterIndex ?? 0) === chapter) { present = true; break; }
+    }
+    if (!present) { missing.push(chapter); }
+  }
+  return missing;
+}
+
+/**
+ * 章末第三槽是否需要「继续滑动以加载下一章…」兜底页。
+ * 对齐上游 `needsSwipeTipNextPlus`（:101-102）：有下一章、第三槽存在、第四槽不存在。
+ */
+export function needsSwipeTipNextPlus(
+  pages: LocalReaderPage[], pageIndex: number, hasNextChapter: boolean): boolean {
+  return hasNextChapter && pages[pageIndex + 1] !== undefined && pages[pageIndex + 2] === undefined;
+}
+
+/**
+ * 相对翻页。对齐上游 `move`（:104-108）：目标钳进页表范围，钳住即 `hitBoundary`。
+ */
+export function move(pages: LocalReaderPage[], pageIndex: number, delta: number): ReaderNavigationResult {
+  if (pages.length === 0) { return { pageIndex: 0, hitBoundary: true }; }
+  const requested = pageIndex + delta;
+  const target = Math.max(0, Math.min(pages.length - 1, requested));
+  return { pageIndex: target, hitBoundary: target !== requested };
+}
+
+/** 定位，未命中折回 0。对齐上游 `locate`（:141-142）——仅供「确定能接受 0」的调用方。 */
+export function locate(pages: LocalReaderPage[], chapterIndex: number, chapterPosition: number): number {
+  const located = locateOrNull(pages, chapterIndex, chapterPosition);
+  return located >= 0 ? located : 0;
+}
+
+/**
+ * 只在「该页真的覆盖目标位置」时才返回下标。对齐上游 `locateReadyPage`（:144-159）：
+ * 流式分页期间最后一张页可能只是排到一半的残页，不能顶替尚未排出来的保存位置。
+ */
+export function locateReadyPage(
+  pages: LocalReaderPage[], chapterIndex: number, chapterPosition: number,
+  chapterStreaming: boolean): number | undefined {
+  const index = locateOrNull(pages, chapterIndex, chapterPosition);
+  if (index < 0) { return undefined; }
+  if (!chapterStreaming) { return index; }
+  const following = pages[index + 1];
+  const hasFollowingPage = following !== undefined && (following.chapterIndex ?? 0) === chapterIndex;
+  if (hasFollowingPage) { return index; }
+  const page = pages[index];
+  if (page !== undefined && containsChapterPosition(page, chapterPosition)) { return index; }
+  return undefined;
+}
+
+/**
+ * 排版完成后的落点。对齐上游 `locateAfterPagination`（:175-186）：
+ * 先按章内位置定位；定位不到就按上一页身份重查（插页会改下标，不能复用旧下标）。
+ */
+export function locateAfterPagination(
+  pages: LocalReaderPage[], chapterIndex: number, chapterPosition: number,
+  previousChapterIndex: number | undefined, previousPageIndex: number | undefined): number | undefined {
+  const located = locateOrNull(pages, chapterIndex, chapterPosition);
+  if (located >= 0) { return located; }
+  if (previousChapterIndex === undefined || previousPageIndex === undefined) { return undefined; }
+  const rebased = rebasePageIndex(pages, previousChapterIndex, previousPageIndex);
+  return rebased >= 0 ? rebased : undefined;
+}
+
+/**
+ * 一页的正文上下文。对齐上游 `pageContext`（:209-259）。
+ *
+ * - `startPosition`：本页非标题元素的最小起点；
+ * - `endPosition`：下一页同章页的最小起点（且必须大于本页起点），否则本页最大终点 + 1；
+ * - `contentStartPosition` / `anchorText`：本页第一个正文段落（按 `paragraphOrdinal` 分组后
+ *   起点最小的那段）的起点与拼接文字；
+ * - 全页无正文元素、且没有标题行 → undefined（上游返回 null）。
+ */
+export function pageContext(
+  pages: LocalReaderPage[], pageIndex: number, chapterTitle: string): ReaderPageContext | undefined {
+  const page = pages[pageIndex];
+  if (page === undefined) { return undefined; }
+  let hasPosition = false;
+  let start = 0;
+  let contentEnd = 0;
+  let hasTitleLine = false;
+  for (const line of page.lines) {
+    if (line.titleLine === true) { hasTitleLine = true; continue; }
+    const range = lineRange(line);
+    if (range === undefined) { continue; }
+    if (!hasPosition) {
+      hasPosition = true;
+      start = range.first;
+      contentEnd = range.last + 1;
+    } else {
+      if (range.first < start) { start = range.first; }
+      if (range.last + 1 > contentEnd) { contentEnd = range.last + 1; }
+    }
+  }
+  if (!hasPosition && !hasTitleLine) { return undefined; }
+
+  let nextPageStart: number | undefined = undefined;
+  const nextPage = pages[pageIndex + 1];
+  if (nextPage !== undefined && (nextPage.chapterIndex ?? 0) === (page.chapterIndex ?? 0)) {
+    for (const line of nextPage.lines) {
+      if (line.titleLine === true) { continue; }
+      const range = lineRange(line);
+      if (range === undefined) { continue; }
+      if (nextPageStart === undefined || range.first < nextPageStart) { nextPageStart = range.first; }
+    }
+  }
+  if (nextPageStart !== undefined && nextPageStart <= start) { nextPageStart = undefined; }
+
+  // 第一个正文段落：按 paragraphOrdinal 分组，取组内起点最小的那组。
+  let firstParagraphOrdinal: number | undefined = undefined;
+  let firstParagraphStart = Number.MAX_SAFE_INTEGER;
+  for (const line of page.lines) {
+    if (line.titleLine === true) { continue; }
+    for (const item of line.items) {
+      if (item.kind !== 'text') { continue; }
+      const ordinal = item.paragraphOrdinal;
+      if (ordinal === undefined || ordinal < 0) { continue; }
+      if (item.startPosition < firstParagraphStart) {
+        firstParagraphStart = item.startPosition;
+        firstParagraphOrdinal = ordinal;
+      }
+    }
+  }
+  let anchorText: string | undefined = undefined;
+  if (firstParagraphOrdinal !== undefined) {
+    const pieces: string[] = [];
+    for (const line of page.lines) {
+      if (line.titleLine === true) { continue; }
+      for (const item of line.items) {
+        if (item.kind !== 'text') { continue; }
+        if (item.paragraphOrdinal !== firstParagraphOrdinal) { continue; }
+        pieces.push(item.value);
+      }
+    }
+    const joined = pieces.join('').trim();
+    if (joined.length > 0) { anchorText = joined; }
+  }
+
+  const endPosition = nextPageStart !== undefined ? nextPageStart : Math.max(contentEnd, start + 1);
+  return {
+    chapterIndex: page.chapterIndex ?? 0,
+    chapterTitle: chapterTitle,
+    startPosition: start,
+    endPosition: endPosition,
+    text: page.lines.length === 0 ? '' : pageContextText(page),
+    contentStartPosition: firstParagraphOrdinal === undefined ? undefined : firstParagraphStart,
+    anchorText: anchorText
+  };
+}
+
+/** 页正文拼接（对齐上游 `page.text`：上游分页期就在累 `pageText`，本地按行现拼）。 */
+function pageContextText(page: LocalReaderPage): string {
+  const pieces: string[] = [];
+  for (const line of page.lines) {
+    if (line.items.length === 0) { continue; }
+    for (const item of line.items) {
+      if (item.kind !== 'text') { continue; }
+      pieces.push(item.value);
+    }
+    pieces.push('\n');
+  }
+  return pieces.join('');
 }

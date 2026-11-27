@@ -10,6 +10,7 @@
  * 配色全取主题色槽位跟随日夜主题。面板不持播放器，所有操作回调给 Index。
  */
 import { glassColor, AloudSliderSetting } from '../components/ReadAloudGlassWidgets';
+import { ConfigGlassRow, ConfigGlassSwitch } from '../components/ReadAloudGlassRows';
 import { resolveGlassBlurRadius } from '../data/GlassColor';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
@@ -68,13 +69,13 @@ export struct ReaderAloudSettingsPage {
   }
 
   build() {
-    // 上游 AppModalBottomSheet：圆角 28、scrim 平台默认、抓手统一 rsetHandle 去 opacity。
-    // glassColor + backdropBlur 是朗读域 GlassCard 本来就有的，通过参数保留。
+    // 上游 AppModalBottomSheet：圆角 28、scrim 平台默认、抓手恒画 rsetHandle。
+    // 上游 Material 分支的 ModalBottomSheet 没有 backdropBlur 参数，外壳不加模糊；
+    // 面板内的玻璃卡片自己带 backdropBlur，不受影响。
     ReaderSheetShell({
-      scrimColor: '#66000000',
+      scrimColor: '#52000000',
       panelColor: glassColor(this.themeColorSurfacePrimary, 0.78),
       panelHeight: '80%',
-      blurRadius: resolveGlassBlurRadius(30),
       onDismiss: () => this.onBack()
     }) {
         Row() {
@@ -261,58 +262,6 @@ struct AloudTonalIcon {
     .accessibilityText(this.icon === 'previous' ? '上一句' : (this.icon === 'pause' ? '暂停' : (this.icon === 'stop' ? '停止' : '播放')))
   }
 }
-
-/** TinySwitchSettingItem 玻璃行（上游 flow_sys）。 */
-@Component
-struct ConfigGlassSwitch {
-  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
-  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
-  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
-  @Prop label: string = '';
-  @Prop checked: boolean = false;
-  onChange: (value: boolean) => void = (_value: boolean): void => {};
-
-  build() {
-    Row() {
-      Text(this.label).fontSize(TITLE_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
-        .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: this.checked })
-        .selectedColor(this.themeColorAccent)
-        .onChange((value: boolean): void => this.onChange(value))
-    }
-    .width('100%').constraintSize({ minHeight: 56 })
-    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-    .backgroundColor(glassColor(this.themeColorSurfaceSecondary, 0.55)).backdropBlur(resolveGlassBlurRadius(16)).borderRadius(12)
-    .margin({ left: 12, right: 12, bottom: 6 })
-    .onClick(() => this.onChange(!this.checked))
-  }
-}
-
-/** TinyClickableSettingItem 玻璃行（定时入口，值 + chevron）。 */
-@Component
-struct ConfigGlassRow {
-  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
-  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
-  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#494C59';
-  @Prop label: string = '';
-  @Prop value: string = '';
-  onNext: () => void = () => {};
-
-  build() {
-    Row() {
-      Text(this.label).fontSize(TITLE_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
-        .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-      Text(this.value).fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).margin({ right: 6 })
-      Image($r('app.media.reader_next')).width(16).height(16).fillColor(this.themeColorTextSecondary)
-    }
-    .width('100%').constraintSize({ minHeight: 56 })
-    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-    .backgroundColor(glassColor(this.themeColorSurfaceSecondary, 0.55)).backdropBlur(resolveGlassBlurRadius(16)).borderRadius(12)
-    .margin({ left: 12, right: 12, bottom: 6 })
-    .onClick(() => this.onNext())
-  }
-}
-
 /** ActionButton：玻璃圆钮 + labelSmall（上游 :227-250）。 */
 @Component
 struct AloudActionButton {

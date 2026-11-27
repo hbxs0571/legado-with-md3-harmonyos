@@ -51,7 +51,7 @@
 1. **主题风格（composeEngine / Miuix）**：鸿蒙 `ets/api/` 无 Miuix 或等价第二套组件库；上游 `ThemeResolver.isMiuixEngine` 依赖 Android 侧 `top.yukonga.miuix.kmp`。平台无对应物，批 6 已整行删（见批 6 节 KI-THEME1）。
 2. **Cronet 网络栈**：Chromium `org.chromium.net` native 库，鸿蒙 SDK 无对应物；批 7 已整行删（见 KI-DOWN1）。
 3. **匿名统计 Firebase**：鸿蒙 SDK 无 Firebase / HiAnalytics / AGC；批 5 已整行删（见 KI-PRIV2）。
-4. **生物识别 UnsupportedSystem 档**：上游 `PrivateBiometricStatus` 五态含 UnsupportedSystem（Android 侧系统不支持），鸿蒙基线 6.0.0(20) 无此限制、该档不可达；本地 `data/PrivateAccessRepository.ets` 的 `enum PrivateBiometricStatus` 为五态 `NOT_SET_PASSWORD / AVAILABLE / NOT_ENROLLED / NO_HARDWARE / UNAVAILABLE`，无 UnsupportedSystem。
+4. **生物识别 UnsupportedSystem 档**：上游 `PrivateBiometricStatus` 五态含 UnsupportedSystem（Android 侧系统不支持），鸿蒙基线 26.0.0 无此限制、该档不可达；本地 `data/PrivateAccessRepository.ets` 的 `enum PrivateBiometricStatus` 为五态 `NOT_SET_PASSWORD / AVAILABLE / NOT_ENROLLED / NO_HARDWARE / UNAVAILABLE`，无 UnsupportedSystem。
 5. **导航布局（tabletInterface）/ 多栏布局（multiPaneMode）**：`docs/PROJECT.md:46-48` 明确列为「额外设备形态适配」范围之外；批 6 已整行删（见批 6 节）。
 6. **整本正文内存缓存上限**：上游无此字段，本地 `data/BookRepository.ets` 架构差异引入，`pages/AppDownloadCacheSettingsPage.ets` 保留该行并加代码注释写明；属「上游没有但本地有架构理由」，保留，另见 `docs/CODE-CONVENTIONS.md:284`。
 7. **朗读界面形态（整页播放器）**：判「不做」时的依据是当时零 TTS 引擎（`@kit.CoreSpeechKit` 未接），扩成整页只会是空壳。此后批 3 已接系统 TTS、批 5 已做朗读面板，现新增 `pages/ReadAloudPlayerPage.ets` 听书界面（真实控件已接单例播放器，见上节「听书界面」）。本条历史判定保留作记录，当前状态以上节为准。
@@ -1071,7 +1071,7 @@ B 块唯一的 `未接` 行（页眉/页脚独立字体）已于 2026-10-31 复�
 
 - **现象**：`data/PdfRepository.ets` 用的是无参 `PdfPage.getPagePixelMap()`，渲出来的 PixelMap 是平台默认分辨率；「等比缩到屏宽」这一步交给排版层（`ReaderCanvasSurface` 按页宽缩放绘制），导入期不做重采样。
 - **根因**：本批取的是「无参数、最少未知量」的那条渲染路径，因为模拟器没有 PDFKit 能力、带尺寸的渲染参数在真机上行为未核实，不想写一条自己验不了的调用。
-- **平台能力其实够**：`@hms.officeservice.pdfservice.d.ts:2562` 的 `getAreaPixelMap(matrix, bitmapwidth, bitmapHeight, isGray, drawAnnotations)` 是 `@since 5.0.0(12)`，在本项目基线 `6.0.0(20)` 内；`getAreaPixelMapWithOptions(...)`（`:2573`）才是 `@since 5.1.0(18)`。所以这不是平台限制，是本批的取舍——**不能写成「平台做不到」**。
+- **平台能力其实够**：`@hms.officeservice.pdfservice.d.ts:2562` 的 `getAreaPixelMap(matrix, bitmapwidth, bitmapHeight, isGray, drawAnnotations)` 是 `@since 5.0.0(12)`，在本项目基线 `26.0.0` 内；`getAreaPixelMapWithOptions(...)`（`:2573`）才是 `@since 5.1.0(18)`。所以这不是平台限制，是本批的取舍——**不能写成「平台做不到」**。
 - **后果**：页图内存占用与落盘体积偏大，字号小的 PDF 全屏显示时可能不够锐利。上游 `PdfFile.openPdfPage` 是显式按屏幕宽算渲染尺寸的，本地这一步缺失。
 - **补法**：真机上先验 `getAreaPixelMap` 的 `bitmapwidth`/`bitmapHeight` 语义（d.ts 写的是 points，不是像素），再按「屏宽 × 页宽高比」渲；验不通就退回无参版本并在本文件写明原因。
 - **验收**：真机导入一本 45 页 PDF，页图落盘体积明显下降且放大后正文小字清晰。
@@ -1754,7 +1754,7 @@ private settingsSheetHeight(): string {
 
 ### 五、抬基线的真实收益（查过了，不是猜的）
 
-- 本机 SDK 只有一套 `D:/Program Files/Huawei/DevEco Studio/sdk/default/`，`sdk-pkg.json` 是 `apiVersion: "26"` / `26.0.0.105` / `Release`。仓库 `build-profile.json5` 停在 `6.0.0(20)` 是**自己的选择**，抬基线不用装新 SDK，只改两个数字（且 `compatibleSdkVersion <= targetSdkVersion` 必须同步抬）。
+- 本机 SDK 只有一套 `D:/Program Files/Huawei/DevEco Studio/sdk/default/`，`sdk-pkg.json` 是 `apiVersion: "26"` / `26.0.0.105` / `Release`。仓库 `build-profile.json5` 当初停在 `6.0.0(20)` 是**自己的选择**，抬基线不用装新 SDK，只改两个数字（且 `compatibleSdkVersion <= targetSdkVersion` 必须同步抬）。现已抬到 `26.0.0`。
 - **API 20+**：`Polygon` 的 `points` 可经 `AttributeUpdater.updateConstructorParams` 绕过状态系统直改顶点，高频形变省一轮状态 diff。
 - **API 26**：组件级沉浸光感（`@ohos.arkui.uiMaterial`，`MaterialLevel` 三档 `EXQUISITE`/`GENTLE`/`SMOOTH` + `ImmersiveStyle` 五档 `ULTRA_THIN`/`THIN`/`REGULAR`/`THICK`/`ULTRA_THICK`）—— 唯一与玻璃质感直接相关的新能力，但它是系统材质档位，不是任意形状的折射（见第六节）。
 - **任何基线都没有**：M3 `RoundedPolygon` 式的内建形状插值类 API（6.1.0 Beta2 与 26.0.0 变更清单都读过，无形状形变类 API）。所以形变只能靠 `@AnimatableExtend` 自己算。
@@ -1927,7 +1927,7 @@ return HttpReadAloudService::class.java
 | 流式播放 PCM | `AudioRenderer.write(buffer: ArrayBuffer)`，`@ohos.multimedia.audio.d.ts:6105`（callback）/ `:6116`（Promise） |
 | 播放端变速 | `AudioRenderer.setSpeed(speed: number)`，范围 0.25–4.0，`:6344`，`@since 11` |
 
-基线 `6.0.0(20)` 全部覆盖。真正的缺口是本地没建这一层（`AudioRenderer` / `cloudTts` / `event-stream` 三个关键词在 `.ets` 里都是零命中）。
+基线 `26.0.0` 全部覆盖。真正的缺口是本地没建这一层（`AudioRenderer` / `cloudTts` / `event-stream` 三个关键词在 `.ets` 里都是零命中）。
 
 ### 与「自研 MiMo 客户端」方案的四处偏离
 
@@ -2620,7 +2620,11 @@ SQL 复杂度极低——零 `JOIN`、只有一条 `COUNT(*)`，全是单表 CRU
 
 ### 三、测试：本地几乎没有，这是比常量层更要紧的缺口
 
-上游 `app/src/test/` 是 **359 文件 / 43,999 行**（`find` + `cat` 实测）。本地 `entry/src/ohosTest/` 全部 **126 行**：`testability/TestAbility.ets` 30、`testrunner/OpenHarmonyTestRunner.ets` 57，加上两个 smoke 用例（`LaunchSmoke.test.ets`、`List.test.ets`），没有一条覆盖数据层或业务逻辑。
+上游 `app/src/test/` 是 **359 文件 / 43,999 行**（`find` + `cat` 实测）。本地 `entry/src/ohosTest/` 原先全部 **126 行**：`testability/TestAbility.ets` 30、`testrunner/OpenHarmonyTestRunner.ets` 57，加上两个 smoke 用例（`LaunchSmoke.test.ets`、`List.test.ets`），没有一条覆盖数据层或业务逻辑。
+
+**r364 已补第一层**：新增 `entry/src/ohosTest/ets/test/ReaderDomain.test.ets`（283 行，4 个 `describe` 共 29 个用例），覆盖四个零 import 的纯逻辑模块——`readaloud/PlaybackTimer.ets`（分钟/章节/语速/倍率四组边界）、`readaloud/HttpTtsEmotionMapper.ets`（目录解析容错 + 九组同义词 + 两级回落）、`readaloud/SpeechSegmenter.ets`（四档切段 + 区间与正文可回代）、`reader/cast/CastSyntax.ets`（标记生成/解析/自定义符号）。`hdc shell "aa test -b io.legado.harmony -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 60000"` → `Tests run: 30, Failure: 0, Error: 0, Pass: 30`。记录见 [VALIDATION](VALIDATION.md) 的 r364 一节。
+
+**仍缺的两层**：① 带 IO 的仓储层（`ReaderSettingsRepository`、`ReaderMarkingRepository`、`BookCastStore`、`CloudTtsEngineRepository` 等）要 `Context` 与真实 RDB，在 ohosTest 里跑需要建库与清理，本轮没做；② UI 交互路径只有 `LaunchSmoke` 一个粗粒度启动检查，没有逐页走查。这两层没补上，本节「决定别的层补了有没有用」的结论不变。
 
 这条列在这里，是因为它决定了别的层「补了有没有用」：上游那 24 个 `Fake*Gateway`（`AnalyzeChapterSpeechUseCaseTest` 的 `MemoryChapterSpeechGateway`、`ResolveBookshelfConflictUseCaseTest` 的 `StubOtherSettingsGateway`、`AboutViewModelTest` 的 `FakeBackupSettingsGateway` 等）全部服务于这套测试。**本地没有测试体系，Gateway 的测试替身价值在本地也落不了地**——这是「不搬 Gateway」的第二个理由，比第一条更硬。
 
@@ -2758,7 +2762,7 @@ DevEco 自带离线文档（`plugins/openharmony/ohos-info-center-view/static/ho
 
 `TipsOptions` 默认值（同页「参数」段）：`appearingTime 700`、`disappearingTime 300`、`appearingTimeWithContinuousOperation 300`、`disappearingTimeWithContinuousOperation 0`、`enableArrow true`、`arrowPointPosition CENTER`、`arrowWidth 16vp`、`arrowHeight 8vp`、`showAtAnchor TARGET`（20+）、`systemMaterial`（26.0.0）。
 
-可用性对照本仓基线 `6.0.0(20)`：`bindTips` 与 `showAtAnchor` 可用；`systemMaterial` 需要 26.0.0，**不可用**。文档还写明：组件 `enabled` 为 `false` 时气泡照样弹。
+可用性对照本仓基线 `26.0.0`：`bindTips`、`showAtAnchor`、`systemMaterial` 三者都已可用。文档还写明：组件 `enabled` 为 `false` 时气泡照样弹。
 
 → 结论：**手机（纯触屏、无 hover 事件）上 `bindTips` 不会显示**。
 

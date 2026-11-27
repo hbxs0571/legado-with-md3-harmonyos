@@ -11,4 +11,12 @@ export interface ReaderSearchNavItem {
   /** 章内字符位置，与书签定位同口径。 */
   position: number;
   chapterTitle: string;
+  /**
+   * 命中长度（字符数）。
+   *
+   * 上游 `ReaderPage.kt:371-374` 的 `searchStart`/`searchEndInclusive` 是一个闭区间，
+   * 正文绘制按 `ReaderCanvasSurface.kt:2983-2990` 判「元素区间与本区间是否相交」；
+   * 只带起点无法还原命中范围，因此这里把长度一起带进正文。
+   */
+  matchLength: number;
 }

@@ -25,6 +25,13 @@ export interface SpeechUnit {
   end: number;
   /** 单元文本，不含换行符。 */
   text: string;
+  /**
+   * 这一单元要套的变声器预设名（空/缺省 = 跟随角色全局）。
+   * 与上游 `ChapterSpeechSegment.voiceEffect` 同义，由调用方按引号区间回填。
+   */
+  voiceEffect?: string;
+  /** 这一单元所属角色的 id（旁白/未分配为缺省）。上游 `ChapterSpeechSegment.characterId`。 */
+  characterId?: string;
 }
 
 export class SpeechSegmenter {

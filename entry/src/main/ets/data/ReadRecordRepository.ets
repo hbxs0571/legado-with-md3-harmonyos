@@ -4,6 +4,7 @@ import { ReadRecordDetail, ReadRecordRepairReport, ReadRecordSession, ReadRecord
 import { RdbCodec } from './RdbCodec';
 import { RdbSchema } from './RdbSchema';
 import { RdbStore } from './RdbStore';
+import { LocalPreferencesKeys, LocalPreferencesRepository } from './LocalPreferencesRepository';
 
 /** 由会话派生的两层数据：按日明细与书籍汇总。 */
 interface ReadRecordDerived {
@@ -33,9 +34,13 @@ export interface ReadRecordBackupSnapshot {
  * 列名写着 words 但语义是章节序号，读取时要映射回模型的 chapterIndex。
  */
 export class ReadRecordRepository {
-  /** 阅读记录总开关仍留在 preferences：上游同样放在 localPreferences，不进数据库。 */
+  /**
+   * 本库只承载上游放在 `local_ui_status` 之外、且确实属于阅读记录私有的键（老版本会话文本）。
+   * 总开关与显示模式等四个键已迁到 `LocalPreferencesRepository`，与上游同库同键名。
+   */
   private static readonly preferenceName: string = 'legado_read_records';
-  private static readonly enabledKey: string = 'enabled';
+  /** 旧版本的总开关键名（本库、值 '1'/'0'）。仅用于一次性迁移到 `enableReadRecord`。 */
+  private static readonly legacyEnabledKey: string = 'enabled';
   /** 老版本的会话文本键，只在搬迁时读一次。 */
   private static readonly legacySessionsKey: string = 'sessions_v1';
   /** 删除确认「不再提醒」长期档，键名与上游 READ_RECORD_SKIP_DELETE_CONFIRM 一致。 */
@@ -122,13 +127,34 @@ export class ReadRecordRepository {
 
   static async loadEnabled(context: Context): Promise<boolean> {
     try {
-      const store = await preferences.getPreferences(context, ReadRecordRepository.preferenceName);
-      const value = await store.get(ReadRecordRepository.enabledKey, '1');
-      ReadRecordRepository.enabledCache = value !== '0';
+      await LocalPreferencesRepository.load(context);
+      await ReadRecordRepository.migrateLegacyEnabled(context);
+      ReadRecordRepository.enabledCache =
+        LocalPreferencesRepository.getBoolean(LocalPreferencesKeys.ENABLE_READ_RECORD, true);
     } catch (_) {
       ReadRecordRepository.enabledCache = true;
     }
     return ReadRecordRepository.enabledCache;
+  }
+
+  /**
+   * 一次性搬迁：旧版本把总开关存成 `legado_read_records` 库的 `enabled`（字符串 '1'/'0'）。
+   * 上游的键是 `local_ui_status` 库的 `enableReadRecord`（布尔）。这里按「新键已有值就不覆盖」
+   * 的迁移语义搬一次，搬完把旧键写成新值，避免下次重复搬。
+   */
+  private static async migrateLegacyEnabled(context: Context): Promise<void> {
+    try {
+      const legacy = await preferences.getPreferences(context, ReadRecordRepository.preferenceName);
+      const legacyValue = await legacy.get(ReadRecordRepository.legacyEnabledKey, '');
+      const text = legacyValue as string;
+      if (text !== '1' && text !== '0') { return; }
+      const current = LocalPreferencesRepository.getBoolean(LocalPreferencesKeys.ENABLE_READ_RECORD, true);
+      const migrated = text === '1';
+      if (current === migrated) { return; }
+      await LocalPreferencesRepository.putBoolean(context, LocalPreferencesKeys.ENABLE_READ_RECORD, migrated);
+    } catch (_) {
+      // 迁移失败不阻断：读侧按默认 true 走，用户下次改开关会直接写新键。
+    }
   }
 
   static async setEnabled(context: Context, enabled: boolean): Promise<void> {
@@ -866,11 +892,13 @@ export class ReadRecordRepository {
     }
   }
 
-  /** 阅读记录总开关仍写 preferences，与上游把开关放在 localPreferences 一致。 */
+  /**
+   * 写总开关。上游 `ReadRecordRepository.kt:84-86 setReadRecordEnabled` 写的是
+   * `local_ui_status` 库的 `enableReadRecord`，本地同样写那里。
+   */
   private static async putEnabled(context: Context, value: string): Promise<void> {
-    const store = await preferences.getPreferences(context, ReadRecordRepository.preferenceName);
-    await store.put(ReadRecordRepository.enabledKey, value);
-    await store.flush();
+    await LocalPreferencesRepository.putBoolean(
+      context, LocalPreferencesKeys.ENABLE_READ_RECORD, value === '1');
   }
 
   /** 读删除确认「不再提醒」长期档；读失败按未勾选处理。 */

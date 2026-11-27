@@ -158,7 +158,7 @@ onIntent = viewModel::onIntent,
 - 也不可以靠继承绕：`class Sub extends ObservedV2Class` 再做 `@State` —— 运行时报错（同一文档：「继承自@ObservedV2的类无法和@State等V1的装饰器混用，运行时报错」）
 - 另两条硬限制：`@ObservedV2` 只能装饰 class，不能装饰 struct；`@Trace` 只能装饰 `@ObservedV2` 类里的属性，且不支持 Function 类型（改了不刷新）
 
-官方另提供 `enableV2Compatibility` / `makeV1Observed`（`UIUtils`）把 V2 类喂给 `@Prop` / `@ObjectLink`，两者 **`@since 19`**（`@ohos.arkui.StateManagement.d.ts:416` / `:431`，`makeObserved` 是 `@since 12`，见 `:393`）。本地基线已在 `97c653b` 抬到 `6.0.0(20)`，两者**已可用**；实测探针（`@ObservedV2` 类既作 `@Component` 普通成员、又经 `enableV2Compatibility` 喂给 `@State`）一次编译通过，所以上面那条最小路径不再是唯一选项，但仍是最省事的一条。
+官方另提供 `enableV2Compatibility` / `makeV1Observed`（`UIUtils`）把 V2 类喂给 `@Prop` / `@ObjectLink`，两者 **`@since 19`**（`@ohos.arkui.StateManagement.d.ts:416` / `:431`，`makeObserved` 是 `@since 12`，见 `:393`）。本地基线先由 `97c653b` 抬到 `6.0.0(20)`、再抬到 `26.0.0`，两者**已可用**；实测探针（`@ObservedV2` 类既作 `@Component` 普通成员、又经 `enableV2Compatibility` 喂给 `@State`）一次编译通过，所以上面那条最小路径不再是唯一选项，但仍是最省事的一条。
 
 装饰器与本机基线（`sdk/default/openharmony/ets/component/common.d.ts` 实测）：`ComponentV2` `:307`、`ObservedV2` `:387`、`Local` `:431`、`Param` `:442`、`Trace` `:497`、`Provider` `:577`、`Consumer` `:931`、`Computed` `:942`、`LocalBuilder` `:995`、`Monitor` `:1040`，全部 `@since 12`；`AppStorageV2` 在 `@ohos.arkui.StateManagement.d.ts:125`，同样 `@since 12`。
 

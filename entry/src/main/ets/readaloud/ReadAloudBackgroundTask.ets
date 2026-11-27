@@ -24,6 +24,25 @@ export interface ReadAloudControlHandlers {
   onNext: () => void;
   onPrevious: () => void;
   onStop: () => void;
+  /**
+   * 输出设备断开（拔耳机 / 断蓝牙）时回调，上游 `BaseReadAloudService.kt:292-299` 的
+   * `ACTION_AUDIO_BECOMING_NOISY` 广播就是干这个：一旦声音要改从外放出，立刻暂停，
+   * 避免在公共场合突然放声。
+   */
+  onAudioBecomingNoisy: () => void;
+}
+
+/**
+ * 上游 `ReadAloudOverlayWindow.kt:284-291` 的 `shouldShowExternalCapsule`：
+ * 悬浮胶囊只在「开关开着 + 应用不在前台 + 有悬浮权限 + 当前播放源就是本应用」时显示。
+ *
+ * 本地没有跨应用悬浮窗（鸿蒙的 `window.createWindow` 只能在本应用窗口栈里画），
+ * 这个纯函数保留下来是给「应用内胶囊是否显示」用的：`appVisible` 恒真时恒为假，
+ * 与上游「前台不画悬浮胶囊」一致。
+ */
+export function shouldShowExternalCapsule(enabled: boolean, appVisible: boolean,
+  permissionGranted: boolean, ownerSource: string | null, selectedSource: string | null): boolean {
+  return enabled && !appVisible && permissionGranted && ownerSource === selectedSource;
 }
 
 export class ReadAloudBackgroundTask {
@@ -134,13 +153,22 @@ export class ReadAloudBackgroundTask {
     session.on('stop', (): void => { ReadAloudBackgroundTask.dispatch('stop'); });
     session.on('playNext', (): void => { ReadAloudBackgroundTask.dispatch('next'); });
     session.on('playPrevious', (): void => { ReadAloudBackgroundTask.dispatch('previous'); });
+    // 耳机拔出 / 蓝牙断开：上游靠 ACTION_AUDIO_BECOMING_NOISY 广播暂停朗读，
+    // 鸿蒙没有这个广播，但 AVSession 的 outputDeviceChange 会在输出设备断开时
+    // 给出 STATE_DISCONNECTED，语义等价（声音不再进耳机就暂停）。
+    session.on('outputDeviceChange', (state: avSession.ConnectionState,
+      _device: avSession.OutputDeviceInfo): void => {
+      if (state === avSession.ConnectionState.STATE_DISCONNECTED) {
+        ReadAloudBackgroundTask.dispatch('noisy');
+      }
+    });
     // seek 不接：朗读是段落级进度，没有秒级时间轴语义（任务书 7.4②）。
     await session.activate();
     ReadAloudBackgroundTask.session = session;
     console.info('[ReadAloud] AVSession activated');
   }
 
-  private static dispatch(action: 'play' | 'pause' | 'stop' | 'next' | 'previous'): void {
+  private static dispatch(action: 'play' | 'pause' | 'stop' | 'next' | 'previous' | 'noisy'): void {
     console.info(`[ReadAloud] AVSession control ${action}`);
     const handlers = ReadAloudBackgroundTask.handlers;
     if (handlers === null) {
@@ -150,6 +178,7 @@ export class ReadAloudBackgroundTask {
     else if (action === 'pause') { handlers.onPause(); }
     else if (action === 'stop') { handlers.onStop(); }
     else if (action === 'next') { handlers.onNext(); }
+    else if (action === 'noisy') { handlers.onAudioBecomingNoisy(); }
     else { handlers.onPrevious(); }
   }
 

@@ -23,6 +23,7 @@ import { AppGlyph } from '../components/AppGlyph';
 import { BookCover } from '../components/BookCover';
 import { ChangeSourceMigrationOptionsSheet } from '../components/booksource/ChangeSourceMigrationOptionsSheet';
 import { BookSourcePickerSheet } from '../components/booksource/BookSourcePickerSheet';
+import { DEFAULT_CHANGE_SOURCE_SETTINGS } from '../data/ChangeSourceSettingsRepository';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 
 /** 预览状态：对齐上游 BatchChangeSourcePreviewStatus（ChangeBookSourceUseCase.kt:65-69）。 */
@@ -213,8 +214,11 @@ export struct BatchChangeSourceSheet {
     }
     let candidates: ChangeSourceCandidate[] = [];
     try {
+      // 批量换源对齐上游 `ChangeBookSourceUseCase.kt:217` 的 `preciseSearchAwait`：
+      // 名字相等 + 作者完全相等（不是 contains），且不受单本换源的四个开关影响。
       candidates = await ChangeSourceCoordinator.searchCandidates(
-        book.title, book.author, book.origin ?? ''
+        book.title, book.author, book.origin ?? '',
+        DEFAULT_CHANGE_SOURCE_SETTINGS, null, false, true
       );
     } catch (_) {
       candidates = [];
@@ -319,7 +323,9 @@ export struct BatchChangeSourceSheet {
     this.message = `正在搜索《${item.title}》的候选源…`;
     let found: ChangeSourceCandidate[] = [];
     try {
-      found = await ChangeSourceCoordinator.searchCandidates(item.title, item.author, '');
+      found = await ChangeSourceCoordinator.searchCandidates(
+        item.title, item.author, '', DEFAULT_CHANGE_SOURCE_SETTINGS, null, false, true
+      );
     } catch (error) {
       this.message = '手动搜索失败：' + (error instanceof Error ? error.message : String(error));
       return;

@@ -622,7 +622,8 @@ export struct ReaderSearchPage {
                     return {
                       chapterIndex: item.chapterIndex,
                       position: item.position,
-                      chapterTitle: item.chapterTitle
+                      chapterTitle: item.chapterTitle,
+                      matchLength: item.matchLength
                     } as ReaderSearchNavItem;
                   }), matchIndex))
               }

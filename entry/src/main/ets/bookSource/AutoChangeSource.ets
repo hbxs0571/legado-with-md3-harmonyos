@@ -131,7 +131,10 @@ export class AutoChangeSource {
       chapters: chapters,
       chapterCount: chapters.length,
       verified: true,
-      message: ''
+      message: '',
+      chapterWordCount: -1,
+      chapterWordCountText: '',
+      respondTime: -1
     };
   }
 }

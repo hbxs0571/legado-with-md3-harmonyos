@@ -8,7 +8,19 @@ import { Context } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { READER_COLUMN_MODE_TITLES, readerColumnModeTitle } from '../data/ReaderColumnMode';
 import { UiSwitchControl } from '../components/UiSwitchControl';
+import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
+import { UiColorSheet } from '../components/settings/UiColorSheet';
+import { AppGlyph } from '../components/AppGlyph';
 import { UiColorModeRow } from '../components/settings/UiColorModeRow';
+// G-08：应用级「阅读界面」页（上游 ReadConfigScreen.kt）用全尺寸族设置行，
+// 与 components/settings/ 下的 Ui* 族、OtherSettingsPage.ets 同一套样板。
+import { UiSection } from '../components/settings/UiSection';
+import { UiSwitch } from '../components/settings/UiSwitch';
+import { UiSlider } from '../components/settings/UiSlider';
+import { UiDropdown } from '../components/settings/UiDropdown';
+import { UiAction } from '../components/settings/UiAction';
+import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
+import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRuleRepository } from '../data/ReaderHighlightRuleRepository';
 import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
@@ -26,8 +38,12 @@ import {
   READER_CLICK_REGION_ACTIONS, READER_CLICK_REGION_DEFAULTS
 } from '../data/ReaderSettingsRepository';
 import { readCardStyleSnapshot, resolveCardCornerRadius } from '../data/ThemeCardStyle';
+import curves from '@ohos.curves';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+
+/** 下拉面板宽，与 `components/settings/UiDropdown.ets` 的 DROPDOWN_MENU_WIDTH 同口径。 */
+const DROPDOWN_MENU_WIDTH: number = 260;
 
 /**
  * 拖拽抬升：把「阴影半径」做成可插值属性。
@@ -65,16 +81,6 @@ const READER_TITLE_COLORS: string[] = ['#38383B', '#000000', '#3C3F43', '#FFFFFF
 // 用空串承载（SystemMenuPage.kt:277-291 的 entryValues 第一个元素就是 ""）。
 const MENU_PALETTE_VALUES: string[] = ['', 'tonalSpot', 'neutral', 'vibrant', 'expressive',
   'rainbow', 'fruitSalad', 'monochrome', 'fidelity', 'content'];
-// 菜单配色弹层的色板：沿用正文效果色板，另加两档中性灰便于做菜单底色与容器色。
-const MENU_COLOR_PALETTE: string[] = ['#FFFFFF', '#E6E1E7', '#D0CBD1', '#9A9CA5',
-  '#3D3D46', '#31282A', '#1A1B21', '#000000', '#FFB1C8', '#5A8DEE'];
-const READER_EFFECT_COLORS: string[] = [
-  '#3E3D3B', '#ADADAD', '#FFFFFF', '#000000', '#FF8C00', '#5A8DEE', '#63C37D', '#DB4B4B'
-];
-/** 自定义背景色板：比强调色板多几个常见纸色，对齐上游 bg_color 的取色场景。 */
-const READER_BACKGROUND_COLORS: string[] = [
-  '#FFFFFF', '#EEEEEE', '#DDC090', '#C2D8AA', '#ABCEE0', '#DBB8E2', '#FFC0EDC6', '#000000', '#3C3F43', '#343832'
-];
 interface ReaderTextMenuEntry {
   id: string;
   title: string;
@@ -167,6 +173,14 @@ export struct ReaderSettingsPage {
   @Prop underlineHeight: number = 1;
   @Prop underlinePadding: number = 10;
   @Prop underlineExtend: boolean = false;
+  @Prop useUnderline: boolean = false;
+  /** 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）。 */
+  @Prop readUrlInBrowser: boolean = false;
+  /** 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：目录/书籍信息开阅读页内 Sheet 还是全屏页。 */
+  @Prop useNewTocSheet: boolean = true;
+  // 上游 optimizeRender（PreferKey.kt:211，默认 false）：入口见 ReadConfigScreen.kt:390
+  // 与 MoreConfigSheet.kt:429，两处写同一个键。
+  @Prop optimizeRender: boolean = false;
   @Prop dottedBase: number = 6;
   @Prop dottedRatio: number = 6;
   onTextItalicChange: (enabled: boolean) => void = (_enabled: boolean) => {};
@@ -182,6 +196,11 @@ export struct ReaderSettingsPage {
   onUnderlineHeightChange: (value: number) => void = (_value: number) => {};
   onUnderlinePaddingChange: (value: number) => void = (_value: number) => {};
   onUnderlineExtendChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onUseUnderlineChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onReadUrlInBrowserChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onUseNewTocSheetChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onOptimizeRenderChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onThemeGridColumnsChange: (columns: number) => void = (_columns: number) => {};
   onDottedBaseChange: (value: number) => void = (_value: number) => {};
   onDottedRatioChange: (value: number) => void = (_value: number) => {};
   @Prop textFullJustify: boolean = true;
@@ -223,6 +242,8 @@ export struct ReaderSettingsPage {
   /** 鼠标滚轮翻页开关，对齐上游 mouseWheelPage（ReadSettings.kt:28）。 */
   @Prop mouseWheelPage: boolean = true;
   @Prop readingAnchorEnabled: boolean = true;
+  /** 朗读脱离提示；上游 PreferKey.kt:122 的 readAloudDetachReminderEnabled，默认 false。 */
+  @Prop readAloudDetachReminderEnabled: boolean = false;
   @Prop swipeToAddBookmark: boolean = false;
   @Prop bookmarkBadgeSize: number = 10;
   /** 自定义书签角标图片路径；空串表示默认丝带。 */
@@ -386,6 +407,14 @@ export struct ReaderSettingsPage {
   @Prop infoSettings: ReaderInfoSettings = DEFAULT_READER_INFO_SETTINGS;
   @Prop paddingSettings: ReaderPaddingSettings = DEFAULT_READER_PADDING_SETTINGS;
   @Prop @Watch('onAsSheetChanged') asSheet: boolean = false;
+  /**
+   * 内嵌形态（C-32）：设置面板作为底栏 Surface 内部的 route 页渲染。
+   * 上游 `ReadBookMenuBar.kt:634-740` 把「阅读设置」放在底栏 Surface 内部展开
+   * （`AnimatedContent` 按 ReadBookMenuRoute 切内容，外壳在 Surface 上），
+   * 不是独立页面也不是带 scrim 的底部弹层。此形态下本组件不画 scrim、抓手、
+   * 圆角、底色与高度上限，全部交给底栏 Surface 承担，只输出内容。
+   */
+  @Prop embedded: boolean = false;
   @Prop openBottomActionConfigOnAppear: boolean = false;
   @State selectedSettingsTab: number = 0;
   @State previousMainSettingsTab: number = 0;
@@ -402,6 +431,13 @@ export struct ReaderSettingsPage {
   @State detailSheetTitle: string = '';
   @State detailSheetDescription: string = '';
   @State detailSelectedOption: string = '';
+  // 取色面板（上游 ui/widget/components/dialog/ColorPickerSheet.kt）：从任一颜色行点开，
+  // 面板本身是本地已有的 UiColorSheet（色板 8×12 + 预览块 + hex 输入 + 重置/保存）。
+  @State colorSheetVisible: boolean = false;
+  @State colorSheetTitle: string = '';
+  @State colorSheetInitial: string = '';
+  /** 取色确认后写回哪个字段，由 openColorPicker 的调用方给定。 */
+  private colorSheetApply: (color: string) => void = (_color: string) => {};
   // 高亮规则编辑页（上游 HighlightRuleConfigSheet）：从正文页「高亮规则」入口直达，
   // 规则本身由 ReaderHighlightRuleRepository 真落盘，不依赖父组件回调。
   @State highlightRuleSheetVisible: boolean = false;
@@ -430,12 +466,21 @@ export struct ReaderSettingsPage {
   @State textMenuDragIndex: number = -1;
   @State textMenuDragOffset: number = 0;
   @State menuStepperExpanded: string = '';
-  @State themeGridColumns: number = 4;
+  /** 主题列表的「更多」菜单是否展开（上游 ThemeListContent.kt:305 的 SmallTonalButton + RoundDropdownMenu）。 */
+  @State themeMenuVisible: boolean = false;
+  /** 菜单原地翻页到列数列表（上游 ThemeListContent.kt:369 themeMenuShowsColumns）。 */
+  @State themeMenuShowsColumns: boolean = false;
+  /** 主题列表网格列数；上游 PreferKey.kt:448 的 themeGridColumns，默认 4，界面按 2..6 夹取。 */
+  @Prop themeGridColumns: number = 4;
   /** 主题列表管理态：进入后卡片可多选，改走批量动作。 */
   @State themeManageMode: boolean = false;
   /** 管理态已选中的样式下标集合。 */
   @State themeSelected: number[] = [];
   @State selectedClickRegionIndex: number = 4;
+  // G-08：应用级形态（asSheet=false 且非 embedded）的折叠标题栏状态，
+  // 与 pages/OtherSettingsPage.ets 同一套（HEADER_COLLAPSE_THRESHOLD / HEADER_EXPAND_THRESHOLD）。
+  private appReadScroller: Scroller = new Scroller();
+  @State private appReadHeaderCollapsed: boolean = false;
   @State previousPageKeys: string = '';
   @State nextPageKeys: string = '';
   @State primaryTextMenuExpanded: boolean = true;
@@ -574,6 +619,7 @@ export struct ReaderSettingsPage {
   onNextKeysChange: (value: string) => void = (_value: string) => {};
   onMouseWheelPageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onReadingAnchorEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  onReadAloudDetachReminderEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onSwipeToAddBookmarkChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   /** 书签角标宽度（dp）；0 表示不显示角标。 */
   onBookmarkBadgeSizeChange: (value: number) => void = (_value: number) => {};
@@ -625,11 +671,6 @@ export struct ReaderSettingsPage {
   /** 整书换源开关变化；上游键 `defaultSourceChangeAll`（`PreferKey.kt:432`）。 */
   onDefaultSourceChangeAllChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onDisableReturnKeyChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  /**
-   * :105「在浏览器打开」：把当前书的书源页面交给系统浏览器。
-   * 真正取 URL、拿 UIAbilityContext 都在上层（Index 手里才有 selectedBook），这里只发信号。
-   */
-  onOpenSourcePageInBrowser: () => void = () => {};
   onReadBrightnessChange: (value: number) => void = (_value: number) => {};
   onShowBrightnessViewChange: (value: string) => void = (_value: string) => {};
   onBrightnessVwPosChange: (value: string) => void = (_value: string) => {};
@@ -736,7 +777,7 @@ export struct ReaderSettingsPage {
     Column() {
       // 分组「字体」——上游第一项就是「选择字体」，标题页此前缺这个入口。
       MenuSettingSection({ title: '字体' })
-      MenuSettingOption({ title: '选择字体', detail: this.getTitleFontDisplayName(), migrated: true })
+      MenuSettingOption({ title: '选择字体', detail: this.getTitleFontDisplayName() })
         .onClick(() => this.openTitleFontSelection())
       // 字重：上游四档「细体/常规/粗体/自定义」，非三档时出 100–900 自定义滑杆。
       this.TitleChoiceRow('字重', ['细体', '常规', '粗体', '自定义'],
@@ -832,54 +873,59 @@ export struct ReaderSettingsPage {
   @Builder
   private settingsContent(showHandle: boolean) {
     Column() {
-      if (showHandle) {
+      // 内嵌形态由底栏 Surface 承担外壳，抓手由上游 `ReadBookMenuRoutePage` 的标题行替代。
+      if (showHandle && !this.embedded) {
         Row().width(32).height(4).backgroundColor(this.rsetHandle).borderRadius(4).margin({ top: 10, bottom: 14 })
       }
-      if (this.selectedSettingsTab === 2) {
-        // 信息：上游是菜单内路由页（ReadBookMenuBar.kt:660-668 → OpenReadMenuRoute(InformationConfig)），
-        // 外壳 ReadBookMenuRoutePage（:914-966）的标题行 = SmallTonalButton(back) + 标题(weight 1) + Spacer(48dp)。
-        // SmallTonalButton 走 smallContainerSize() = 32dp、smallIconSize = 18dp（SmallPlainButton.kt:11-14），
-        // 形状 RoundedCornerShape(50)（SeriesIconButton.kt:56）→ 半径一半的圆；
-        // 底色 surfaceContainerLow（SeriesIconButton.kt:277-310）→ rsetChipBgAlt（不是更重一档的 rsetInnerBg）。
-        Row() {
-          Stack({ alignContent: Alignment.Center }) {
-            Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.rsetTextSecondary)
-          }.width(32).height(32).borderRadius(16)
-            .backgroundColor(this.rsetChipBgAlt)
-            .onClick((): void => { this.selectedSettingsTab = this.previousMainSettingsTab; })
-            // 上游取 ReadBookMenuRoutePage.kt:914-966 标题行 back
-            .accessibilityText('返回')
-          Text('信息')
-            .fontSize(BODY_MEDIUM).fontColor(this.rsetTextPrimary).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1).margin({ left: 12 })
-          // 上游右端 Spacer(width = 48.dp)：没有它标题会被 layoutWeight 顶上偏左，不是真正居中。
-          Row().width(48)
-        }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
-      } else if (this.selectedSettingsTab === 3) {
-        // 更多：上游是独立底部弹层（onOpenMoreConfig → ShowSheet(MoreConfig)），
-        // AppModalBottomSheet 只画抓手 + 居中标题，没有返回钮（返回靠底部页签切回）。
-        Text('更多设置')
-          .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.rsetTextPrimary)
-          .textAlign(TextAlign.Center).width('100%')
-          .padding({ left: 56, right: 56, bottom: 16 })
-      } else {
-        // 全局 / 菜单：上游 ReadStyleContent 自己不带标题行（标题在 ReadBookMenuRoutePage 上），
-        // 本地这一层是全屏页与 sheet 共用的，保留返回钮但按路由页尺寸收口。
-        Row() {
-          Stack({ alignContent: Alignment.Center }) {
-            Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.rsetTextSecondary)
-          }.width(32).height(32).borderRadius(16)
-            .backgroundColor(this.rsetChipBgAlt)
-            .onClick((): void => { this.onBack(); })
-            // 上游取 ReadBookMenuRoutePage.kt:914-966 标题行 back
-            .accessibilityText('返回')
-          Text('阅读界面')
-            .fontSize(BODY_MEDIUM).fontColor(this.rsetTextPrimary).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1).margin({ left: 12 })
-          Row().width(48)
-        }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+      // 内嵌形态：标题行由底栏路由页（ReaderPage.readerMenuRoutePage）提供，
+      // 对应上游 ReadBookMenuRoutePage（ReadBookMenuBar.kt:914-966）的 back + title + Spacer(48dp)。
+      if (!this.embedded) {
+        if (this.selectedSettingsTab === 2) {
+          // 信息：上游是菜单内路由页（ReadBookMenuBar.kt:660-668 → OpenReadMenuRoute(InformationConfig)），
+          // 外壳 ReadBookMenuRoutePage（:914-966）的标题行 = SmallTonalButton(back) + 标题(weight 1) + Spacer(48dp)。
+          // SmallTonalButton 走 smallContainerSize() = 32dp、smallIconSize = 18dp（SmallPlainButton.kt:11-14），
+          // 形状 RoundedCornerShape(50)（SeriesIconButton.kt:56）→ 半径一半的圆；
+          // 底色 surfaceContainerLow（SeriesIconButton.kt:277-310）→ rsetChipBgAlt（不是更重一档的 rsetInnerBg）。
+          Row() {
+            Stack({ alignContent: Alignment.Center }) {
+              Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.rsetTextSecondary)
+            }.width(32).height(32).borderRadius(16)
+              .backgroundColor(this.rsetChipBgAlt)
+              .onClick((): void => { this.selectedSettingsTab = this.previousMainSettingsTab; })
+              // 上游取 ReadBookMenuRoutePage.kt:914-966 标题行 back
+              .accessibilityText('返回')
+            Text('信息')
+              .fontSize(BODY_MEDIUM).fontColor(this.rsetTextPrimary).maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1).margin({ left: 12 })
+            // 上游右端 Spacer(width = 48.dp)：没有它标题会被 layoutWeight 顶上偏左，不是真正居中。
+            Row().width(48)
+          }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+        } else if (this.selectedSettingsTab === 3) {
+          // 更多：上游是独立底部弹层（onOpenMoreConfig → ShowSheet(MoreConfig)），
+          // AppModalBottomSheet 只画抓手 + 居中标题，没有返回钮（返回靠底部页签切回）。
+          Text('更多设置')
+            .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.rsetTextPrimary)
+            .textAlign(TextAlign.Center).width('100%')
+            .padding({ left: 56, right: 56, bottom: 16 })
+        } else {
+          // 全局 / 菜单：上游 ReadStyleContent 自己不带标题行（标题在 ReadBookMenuRoutePage 上），
+          // 本地这一层是全屏页与 sheet 共用的，保留返回钮但按路由页尺寸收口。
+          Row() {
+            Stack({ alignContent: Alignment.Center }) {
+              Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.rsetTextSecondary)
+            }.width(32).height(32).borderRadius(16)
+              .backgroundColor(this.rsetChipBgAlt)
+              .onClick((): void => { this.onBack(); })
+              // 上游取 ReadBookMenuRoutePage.kt:914-966 标题行 back
+              .accessibilityText('返回')
+            Text('阅读界面')
+              .fontSize(BODY_MEDIUM).fontColor(this.rsetTextPrimary).maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1).margin({ left: 12 })
+            Row().width(48)
+          }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+        }
       }
 
       if (this.selectedSettingsTab < 2) {
@@ -892,10 +938,10 @@ export struct ReaderSettingsPage {
         .indicator(false)
         .onChange((index: number) => this.selectSettingsTab(index))
         // 批4：浮层形态按内容驱动（不占满剩余空间），全屏形态仍撑满。
-        .layoutWeight(this.asSheet ? 0 : 1)
+        .layoutWeight(this.asSheet || this.embedded ? 0 : 1)
         // 批4：对齐上游 ReadStyleSheet.kt:86 的 HorizontalPager.pagerHeight(animatedHeight)——
         // 弹簧动画高度作用在 Pager/Swiper 自身。animatedHeight=0（首帧未测到）时不设，按内容驱动兜底。
-        .height(this.asSheet && this.animatedHeight > 0 ? `${this.animatedHeight}vp` : undefined)
+        .height((this.asSheet || this.embedded) && this.animatedHeight > 0 ? `${this.animatedHeight}vp` : undefined)
         .width('100%')
       } else if (this.selectedSettingsTab === 2) {
         this.informationSettingsContent()
@@ -914,11 +960,15 @@ export struct ReaderSettingsPage {
       }
     }.width('100%')
       // 批4：浮层形态不写死 height，让内容驱动（外壳 constraintSize 控 80% 上限）；全屏形态仍撑满。
-      .height(this.asSheet ? undefined : '100%')
+      // 内嵌形态同样不写 height：高度上限由底栏 route 页容器（`readerMenuRoutePage`）约束。
+      .height(this.asSheet || this.embedded ? undefined : '100%')
       // 浮层底与全屏底都取主题：上游 AppModalBottomSheet.kt:62 的 sheetContainerColor
       // 是 `colorScheme.surfaceContainer`（本地 themeColorSurfaceTertiary），不是固定深色。
-      .backgroundColor(this.asSheet ? this.themeColorSurfaceTertiary : this.themeColorSurfaceSecondary)
-      .borderRadius(this.asSheet ? 22 : 0).clip(this.asSheet)
+      // 内嵌形态：底色与圆角由底栏 Surface 提供（上游 route 页本身是透明的）。
+      .backgroundColor(this.embedded
+        ? Color.Transparent
+        : (this.asSheet ? this.themeColorSurfaceTertiary : this.themeColorSurfaceSecondary))
+      .borderRadius(this.embedded ? 0 : (this.asSheet ? 22 : 0)).clip(!this.embedded && this.asSheet)
   }
 
   @Builder
@@ -1097,40 +1147,40 @@ export struct ReaderSettingsPage {
       Column() {
         // 分组「字体」——对齐上游 TypographyBodyTab 的五个 SectionTitle 分组。
         MenuSettingSection({ title: '字体' })
-        MenuSettingOption({ title: '选择字体', detail: this.getCurrentFontDisplayName(), migrated: true })
+        MenuSettingOption({ title: '选择字体', detail: this.getCurrentFontDisplayName() })
           .onClick(() => this.openFontSelection())
         MenuSettingSwitch({ title: '斜体', detail: '', checked: this.textItalic,
           onChange: (enabled: boolean) => this.onTextItalicChange(enabled) })
-        MenuSettingOption({ title: '字重', detail: this.getBodyWeightLabel(), migrated: true })
+        MenuSettingOption({ title: '字重', detail: this.getBodyWeightLabel() })
           .onClick(() => this.openDetailSheet('文字效果', '配置文字效果'))
-        MenuSettingOption({ title: '中文简繁体转换', detail: this.getChineseConverterLabel(), migrated: true })
+        MenuSettingOption({ title: '中文简繁体转换', detail: this.getChineseConverterLabel() })
           .onClick(() => this.openDetailSheet('中文简繁体转换', '按档位转换正文与章节标题的字形'))
 
         // 分组「颜色」——正文/强调拆两行，各自进信息颜色面板选日/夜色。
         MenuSettingSection({ title: '颜色' })
-        MenuSettingOption({ title: '正文', detail: '', migrated: true })
+        MenuSettingOption({ title: '正文', detail: '' })
           .onClick(() => this.openDetailSheet('信息颜色', '选择文字颜色'))
-        MenuSettingOption({ title: '强调', detail: '', migrated: true })
+        MenuSettingOption({ title: '强调', detail: '' })
           .onClick(() => this.openDetailSheet('信息颜色', '选择文字颜色'))
 
         // 分组「特效」——效果拆阴影/下划线/高亮规则三行，description 照抄上游。
         MenuSettingSection({ title: '特效' })
-        MenuSettingOption({ title: '阴影设置', detail: '配置阴影距离、半径和颜色', migrated: true })
+        MenuSettingOption({ title: '阴影设置', detail: '配置阴影距离、半径和颜色' })
           .onClick(() => this.openDetailSheet('文字效果', '配置文字效果'))
-        MenuSettingOption({ title: '文字下划线', detail: '配置下划线颜色、高度、虚线和位置', migrated: true })
+        MenuSettingOption({ title: '文字下划线', detail: '配置下划线颜色、高度、虚线和位置' })
           .onClick(() => this.openDetailSheet('文字下划线', '配置下划线'))
-        MenuSettingOption({ title: '高亮规则', detail: '根据正则表达式更换字体与颜色', migrated: true })
+        MenuSettingOption({ title: '高亮规则', detail: '根据正则表达式更换字体与颜色' })
           .onClick(() => this.openHighlightRuleSheet())
 
         // 分组「正文间距」——缩进/字距/段距/行距复用正文排版面板。
         MenuSettingSection({ title: '正文间距' })
-        MenuSettingOption({ title: '缩进', detail: '', migrated: true })
+        MenuSettingOption({ title: '缩进', detail: '' })
           .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
-        MenuSettingOption({ title: '字距', detail: '', migrated: true })
+        MenuSettingOption({ title: '字距', detail: '' })
           .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
-        MenuSettingOption({ title: '段距', detail: '', migrated: true })
+        MenuSettingOption({ title: '段距', detail: '' })
           .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
-        MenuSettingOption({ title: '行距', detail: '', migrated: true })
+        MenuSettingOption({ title: '行距', detail: '' })
           .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
 
         // 分组「对齐」——两端/底部对齐拆两行开关，真接线。
@@ -1208,7 +1258,9 @@ export struct ReaderSettingsPage {
     Column() {
       Row() {
         ReaderTabRow({
-          titles: ['菜单栏', '底栏布局', '顶栏布局'],
+          // 上游 SystemMenuPage.kt:119-123 的三个页签取 read_config_menu_system / read_menu_bottom_bar_layout / title_bar_layout，
+          // 中文依次是「菜单」「底栏布局」「顶栏布局」（values-zh-rCN/strings.xml:1046、:2490、:2479）。
+          titles: ['菜单', '底栏布局', '顶栏布局'],
           selectedIndex: this.selectedMenuSettingsTab,
           onSelect: (index: number) => { this.selectedMenuSettingsTab = index; }
         })
@@ -1236,27 +1288,36 @@ export struct ReaderSettingsPage {
       Scroll() {
         Column() {
           if (tab === 1) {
+            // 上游 `SystemMenuPage.kt` 的 BottomBarTab 首项是 `TinyDropdownSettingItem(read_slider_mode)`。
             MenuSettingOption({
               title: '滑动条显示样式',
-              detail: this.readSliderMode === '1' ? '不显示' : '常驻',
-              migrated: true
+              detail: '底栏是否显示进度滑动条',
+              choices: this.getDetailChoices('滑动条显示样式'),
+              selectedIndex: this.readSliderMode === '1' ? 1 : 0,
+              onSelectChoice: (index: number) => this.onReadSliderModeChange(index === 1 ? '1' : '0')
             }).margin({ left: 14, right: 14, bottom: 8 })
-              .onClick(() => this.openDetailSheet('滑动条显示样式', '底栏是否显示进度滑动条'))
+            // 上游 `SystemMenuPage.kt:589` 的 `SectionTitle(read_menu_icon_style)`「图标样式」
+            // 就在 `read_menu_show_icon_text` 之前，本地原先漏了这个分组。
+            MenuSettingSection({ title: '图标样式' })
             MenuSettingSwitch({
-              title: '显示底栏图标名称',
+              title: '显示图标文字',
               detail: '在阅读操作图标下显示文字',
               checked: this.showBottomActionText,
               onChange: (enabled: boolean) => this.onBottomActionTextChange(enabled)
             }).margin({ left: 14, right: 14, bottom: 8 })
-            MenuSettingIconStyle({
-              value: this.bottomIconStyle,
-              onChange: (style: number) => this.onBottomIconStyleChange(style)
+            // 上游 `SystemMenuPage.kt:590-600` 是 `TinyDropdownSettingItem(read_menu_icon_container_style,
+            // [plain, tonal, outlined], ["0","1","2"])`——下拉三项，不是三段并排按钮。
+            MenuSettingSegments({
+              title: '图标容器样式',
+              choices: ['无容器', '色调', '描边'],
+              selectedIndex: this.bottomIconStyle,
+              onSelect: (index: number) => this.onBottomIconStyleChange(index)
             }).margin({ left: 14, right: 14, bottom: 8 })
             // 上游 TinySettingItems.kt:310、:324-364 是步进器行：行内只显示「− 数值 ＋」，
             // 点整行才展开滑杆。这里按同口径实现。
             this.MenuStepperRow('每行图标数', this.bottomItemsPerRow, 2, 8,
               (count: number) => this.onBottomItemsPerRowChange(count))
-            this.MenuStepperRow('底栏图标行数', this.bottomRowCount, 1, 2,
+            this.MenuStepperRow('图标行数', this.bottomRowCount, 1, 2,
               (count: number) => this.onBottomRowCountChange(count))
           }
           ForEach(this.getMenuSettingsEntries(tab), (entry: ReaderMenuSettingsEntry) => {
@@ -1276,7 +1337,7 @@ export struct ReaderSettingsPage {
     } else if (!this.isMenuSettingsEntryVisible(entry.title)) {
       Blank().height(0)
     } else if (entry.title === '底栏按钮配置' || entry.title === '标题栏操作按钮' || entry.title === '标题栏悬浮图标配置') {
-      MenuSettingOption({ title: this.menuEntryDisplayTitle(entry.title), detail: entry.detail, migrated: true })
+      MenuSettingOption({ title: this.menuEntryDisplayTitle(entry.title), detail: entry.detail })
         .onClick(() => this.handleMenuSettingsEntryClick(entry))
     } else if (this.isMenuToggle(entry.title)) {
       MenuSettingSwitch({
@@ -1335,7 +1396,6 @@ export struct ReaderSettingsPage {
           }
           else if (entry.title === '顶栏液态玻璃按钮') { this.onReadMenuTopBarLiquidGlassButtonsChange(enabled); }
           else if (entry.title === '合并标题栏按钮') { this.onReadMenuTopBarMergeButtonsChange(enabled); }
-          else { this.showNotMigrated(entry.title); }
         }
       })
     } else if (this.isMenuSlider(entry.title)) {
@@ -1346,13 +1406,11 @@ export struct ReaderSettingsPage {
         maxValue: this.menuSliderMaximum(entry.title),
         onChange: (value: number) => {
           if (entry.title === '底栏圆角') { this.onReadMenuBottomCornerRadiusChange(value); }
-          else if (entry.title === '底栏模糊透明度') { this.onReadMenuBlurAlphaChange(value); }
           else if (entry.title === '菜单栏边框宽度') { this.onReadMenuBorderWidthChange(value); }
           else if (entry.title === '菜单模糊半径') { this.onReadMenuBlurRadiusChange(value); }
           // 上游只有 read_menu_blur_alpha 一个字段，菜单栏 tab 与底栏 tab 共用同一项（SystemMenuPage.kt:448-456），
           // 因此这里与「底栏模糊透明度」写同一个回调。
           else if (entry.title === '菜单模糊透明度') { this.onReadMenuBlurAlphaChange(value); }
-          else { this.showNotMigrated(entry.title); }
         }
       })
     } else if (this.getMenuChoices(entry.title).length > 0) {
@@ -1370,7 +1428,7 @@ export struct ReaderSettingsPage {
           if (entry.title === '标题栏悬浮图标位置') { this.onTitleBarIconPositionChange(index); }
           if (entry.title === '标题栏图标样式') { this.onTitleBarIconStyleChange(index); }
           if (entry.title === '顶栏模糊样式') { this.onReadMenuTopBarBlurStyleChange(index === 1 ? 1 : 0); }
-          this.openDetailSheet(entry.title, entry.detail);
+          // 上游 TinyDropdownSettingItem 选完只写值、不叠开详情面板，这里同样不叠。
         }
       })
     } else if (this.isMenuColor(entry.title)) {
@@ -1378,7 +1436,9 @@ export struct ReaderSettingsPage {
         title: this.menuEntryDisplayTitle(entry.title),
         detail: entry.detail,
         dayColor: this.menuColorDay(entry.title),
-        nightColor: this.menuColorNight(entry.title)
+        nightColor: this.menuColorNight(entry.title),
+        readerNightMode: this.readerNightMode,
+        onColorTap: () => this.openDetailSheet(entry.title, entry.detail)
       })
         .onClick(() => this.openDetailSheet(entry.title, entry.detail))
     } else {
@@ -1404,6 +1464,9 @@ export struct ReaderSettingsPage {
     if (title === '菜单模糊半径') { return '模糊半径'; }
     if (title === '菜单模糊透明度') { return '菜单不透明度'; }
     if (title === '菜单模糊颜色') { return '菜单着色'; }
+    // 上游 `show_brightness_view` 的 SectionTitle 与下拉项用同一个 string
+    // 「显示亮度调节控件」（`values-zh-rCN/strings.xml:1070`），本地内部 key 叫「显示亮度视图」。
+    if (title === '显示亮度视图') { return '显示亮度调节控件'; }
     if (title === '显示标题栏图标') { return '显示浮动图标'; }
     if (title === '标题栏悬浮图标配置') { return '浮动图标'; }
     if (title === '标题栏悬浮图标位置') { return '浮动图标位置'; }
@@ -1421,6 +1484,9 @@ export struct ReaderSettingsPage {
     if (title === '顶栏模糊') { return '模糊效果'; }
     if (title === '顶栏模糊样式') { return '着色样式'; }
     if (title === '顶栏液态玻璃按钮') { return '液态玻璃按钮'; }
+    // 上游 `read_menu_icon_container_style` 中文是「图标容器样式」（`values-zh-rCN/strings.xml:2469`），
+    // 与底栏页那一项同名，本地内部 key 叫「标题栏图标样式」。
+    if (title === '标题栏图标样式') { return '图标容器样式'; }
     if (title === '合并标题栏按钮') { return '合并顶栏按钮'; }
     return title;
   }
@@ -1471,7 +1537,6 @@ export struct ReaderSettingsPage {
 
   private menuSliderValue(title: string): number {
     // 已接的两项读真值，其余仍是被 KI-E1/E2 接管的占位值。
-    if (title === '底栏模糊透明度') { return this.readMenuBlurAlpha; }
     if (title === '底栏圆角') { return this.readMenuBottomCornerRadius; }
     if (title === '菜单栏边框宽度') { return this.readMenuBorderWidth; }
     if (title === '菜单模糊半径') { return this.readMenuBlurRadius; }
@@ -1772,7 +1837,7 @@ export struct ReaderSettingsPage {
     this.onInfoSettingsChange(next);
   }
 
-  private openInfoTipSheet(position: string): void {
+  private openInfoTipSheet(position: string, custom: boolean = false): void {
     const isHeader = this.infoSubTab === 0;
     const slot: ReaderInfoSlot = isHeader
       ? (position === '左侧' ? 'headerLeft' : position === '中间' ? 'headerMiddle' : 'headerRight')
@@ -1781,21 +1846,28 @@ export struct ReaderSettingsPage {
     this.detailInfoSlot = slot;
     const value = this.getInfoTipValue(slot);
     const index = READ_INFO_TIP_VALUES.indexOf(value);
-    this.detailSelectedOption = this.getInfoTipChoices()[index] ?? '无';
+    this.detailSelectedOption = custom ? '自定义' : (this.getInfoTipChoices()[index] ?? '无');
     this.detailCustomText = this.getInfoTipTemplate(slot);
+  }
+
+  /**
+   * 信息页槽位下拉直选。上游 `TypographyPage.kt:125-136 handleTipChange`：
+   * 选到 `tipCustom`（本地值 18）时不立即写配置，而是把该槽位记为待编辑的自定义目标、
+   * 弹出 `TypographyCustomTipDialog` 让用户填模板；其余值先 `clearRepeat(value)` 清掉
+   * 其它槽位的同值，再写本槽位。本地 `saveInfoTip` 已含 clearRepeat 语义（`:1781`）。
+   */
+  private selectInfoTip(slot: ReaderInfoSlot, position: string, tipValue: number): void {
+    if (tipValue === 18) {
+      this.openInfoTipSheet(position, true);
+      return;
+    }
+    this.saveInfoTip(slot, tipValue);
   }
 
   private saveCustomInfoTip(): void {
     if (this.detailInfoSlot === undefined) { return; }
     this.saveInfoTip(this.detailInfoSlot, 18, this.detailCustomText);
     this.detailSheetVisible = false;
-  }
-
-  private getInfoModeLabel(): string {
-    if (this.infoSubTab === 0) {
-      return ['状态栏显示时隐藏', '显示', '隐藏'][this.infoSettings.headerMode] ?? '状态栏显示时隐藏';
-    }
-    return this.infoSettings.footerMode === 1 ? '隐藏' : '显示';
   }
 
   @Builder
@@ -1812,39 +1884,75 @@ export struct ReaderSettingsPage {
       }.width('100%').padding({ left: 14, right: 14, bottom: 8 })
       Scroll() {
         Column() {
-          Text('内容').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).width('100%').padding({ left: 4, top: 6, bottom: 4 })
-          ReaderInfoSettingRow({
-            iconKind: 0,
+          MenuSettingSection({ title: '内容' })
+          // 上游 `TypographyTabs.kt:700-740`：`TinyDropdownSettingItem(title = header|footer,
+          // imageVector = ViewHeadline|ViewAgenda)`，页眉三档、页脚两档，下拉直选。
+          MenuSettingOption({
+            icon: $r('app.media.reader_info_heading'),
             title: this.infoSubTab === 0 ? '页眉' : '页脚',
-            choices: [this.getInfoModeLabel()],
-            onSelect: (_index: number) => this.openDetailSheet('显示模式', '选择不显示、章节信息、阅读进度或自定义内容')
+            choices: this.getDetailChoices('显示模式'),
+            selectedIndex: this.infoSubTab === 0
+              ? Math.max(0, Math.min(2, this.infoSettings.headerMode))
+              : Math.max(0, Math.min(1, this.infoSettings.footerMode)),
+            onSelectChoice: (index: number) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+              headerMode: this.infoSubTab === 0 ? index : this.infoSettings.headerMode,
+              footerMode: this.infoSubTab === 1 ? index : this.infoSettings.footerMode
+            }))
           })
-          ForEach(['左侧', '中间', '右侧'], (position: string) => {
-            ReaderInfoSettingRow({
-              iconKind: position === '左侧' ? 1 : position === '中间' ? 2 : 3,
-              title: position === '左侧' ? '左' : position === '中间' ? '中' : '右',
-              choices: this.getInfoTipChoices(),
-              selectedIndex: Math.max(0, READ_INFO_TIP_VALUES.indexOf(this.getInfoTipValue(
-                this.infoSubTab === 0
-                  ? (position === '左侧' ? 'headerLeft' : position === '中间' ? 'headerMiddle' : 'headerRight')
-                  : (position === '左侧' ? 'footerLeft' : position === '中间' ? 'footerMiddle' : 'footerRight')
-              ))),
-              onSelect: (_index: number) => this.openInfoTipSheet(position)
-            })
-          }, (position: string) => position)
-          Text('分隔线').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).width('100%').padding({ left: 4, top: 10, bottom: 4 })
-          ReaderInfoSwitchRow({
-            title: '显示分隔线', detail: '显示页眉/页脚分隔线',
+          // 上游 `TypographyTabs.kt:745-790`：三个 `TipPositionDropdown(label = left|middle|right,
+          // tipNames = R.array.read_tip, imageVector = AlignHorizontalLeft|Center|Right)`。
+          MenuSettingOption({
+            icon: $r('app.media.reader_info_align_left'),
+            title: '左',
+            choices: this.getInfoTipChoices(),
+            selectedIndex: Math.max(0, READ_INFO_TIP_VALUES.indexOf(this.getInfoTipValue(
+              this.infoSubTab === 0 ? 'headerLeft' : 'footerLeft'))),
+            onSelectChoice: (index: number) => this.selectInfoTip(
+              this.infoSubTab === 0 ? 'headerLeft' : 'footerLeft', '左', READ_INFO_TIP_VALUES[index] ?? 0)
+          })
+          MenuSettingOption({
+            icon: $r('app.media.reader_info_align_center'),
+            title: '中',
+            choices: this.getInfoTipChoices(),
+            selectedIndex: Math.max(0, READ_INFO_TIP_VALUES.indexOf(this.getInfoTipValue(
+              this.infoSubTab === 0 ? 'headerMiddle' : 'footerMiddle'))),
+            onSelectChoice: (index: number) => this.selectInfoTip(
+              this.infoSubTab === 0 ? 'headerMiddle' : 'footerMiddle', '中', READ_INFO_TIP_VALUES[index] ?? 0)
+          })
+          MenuSettingOption({
+            icon: $r('app.media.reader_info_align_right'),
+            title: '右',
+            choices: this.getInfoTipChoices(),
+            selectedIndex: Math.max(0, READ_INFO_TIP_VALUES.indexOf(this.getInfoTipValue(
+              this.infoSubTab === 0 ? 'headerRight' : 'footerRight'))),
+            onSelectChoice: (index: number) => this.selectInfoTip(
+              this.infoSubTab === 0 ? 'headerRight' : 'footerRight', '右', READ_INFO_TIP_VALUES[index] ?? 0)
+          })
+          MenuSettingSection({ title: '分隔线' })
+          // 上游 `TypographyTabs.kt:800-830`：`TinySwitchSettingItem(showLine, imageVector = Minimize)`。
+          MenuSettingSwitch({
+            icon: $r('app.media.reader_info_minimize'),
+            title: '显示分隔线',
             checked: this.infoSubTab === 0 ? this.infoSettings.showHeaderLine : this.infoSettings.showFooterLine,
             onChange: (enabled: boolean) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
               showHeaderLine: this.infoSubTab === 0 ? enabled : this.infoSettings.showHeaderLine,
               showFooterLine: this.infoSubTab === 1 ? enabled : this.infoSettings.showFooterLine
             }))
           })
-          ReaderInfoColorRow({ iconKind: 4, title: '分割线', detail: '页眉与页脚共用' })
-            .onClick(() => this.openDetailSheet('分割线颜色', '选择页眉/页脚分割线颜色'))
-          Text('字体样式').fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
-            .width('100%').padding({ left: 4, top: 10, bottom: 4 })
+          // 上游 `TypographyTabs.kt:835-860`：`TinyColorSettingItem(tip_divider_color,
+          // description = tip_divider_color_shared_desc「页眉与页脚共用」, imageVector = Palette)`。
+          MenuSettingPalette({
+            icon: $r('app.media.reader_info_palette'),
+            title: '分隔线',
+            selectedColor: this.infoSettings.tipDividerColor === -1
+              ? '' : this.infoColorToHex(this.infoSettings.tipDividerColor),
+            onPick: () => this.openColorPicker('分隔线', this.infoSettings.tipDividerColor === -1
+              ? '#00000000' : this.infoColorToHex(this.infoSettings.tipDividerColor),
+              (color: string) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+                tipDividerColor: color.length === 0 ? -1 : this.infoHexToColorValue(color)
+              })))
+          })
+          MenuSettingSection({ title: '字体样式' })
           if (this.infoSubTab === 1) {
             MenuSettingSwitch({
               title: '应用页眉字体样式', checked: this.infoSettings.applyHeaderStyle,
@@ -1853,10 +1961,18 @@ export struct ReaderSettingsPage {
             })
           }
           if (this.infoSubTab === 0 || !this.infoSettings.applyHeaderStyle) {
-            ReaderInfoOptionRow({ iconKind: 5, title: '选择字体', detail: this.getInfoFontDisplayName() })
-              .onClick(() => this.openInfoFontSelection())
-            ReaderInfoSliderRow({
-              iconKind: 6, title: '字号',
+            // 上游 `TypographyTabs.kt:865-885`：`TinyClickableSettingItem(select_font,
+            // imageVector = TextFields)`，尾部是 ChevronRight（本组 choices 空即该形态）。
+            MenuSettingOption({
+              icon: $r('app.media.reader_info_text_fields'),
+              title: '选择字体',
+              detail: this.getInfoFontDisplayName()
+            }).onClick(() => this.openInfoFontSelection())
+            // 上游 `TypographyTabs.kt:888-900`：`TinySliderSettingItem(font_size, 0f..100f,
+            // imageVector = FormatSize)`——折叠态一行 + 尾部步进器，点开才出滑杆。
+            MenuSettingSlider({
+              icon: $r('app.media.reader_info_format_size'),
+              title: '字号',
               value: this.infoSubTab === 0 ? this.infoSettings.headerFontSize : this.infoSettings.footerFontSize,
               minValue: 0, maxValue: 100,
               onChange: (value: number) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
@@ -1894,14 +2010,367 @@ export struct ReaderSettingsPage {
     }.width('100%').layoutWeight(this.asSheet ? 0 : 1)
   }
 
+  // ===== G-08 应用级「阅读界面」页（上游 ReadConfigScreen.kt）=====
+  // 上游这一页是独立的应用级路由页：单列 LazyColumn（无页签）+ 三个 SplicedColumnGroup
+  // （screen_settings「屏幕显示与亮度」17 项 / page_control「翻页控制」8 项 / other「其它」17 项），
+  // 全部用全尺寸族设置行（SettingItem / SwitchSettingItem / SliderSettingItem /
+  // DropdownListSettingItem / ClickableSettingItem）。
+  // 本地 asSheet=false 且非 embedded 时走的正是这一页（ProfileRoute.APP_READ_SETTINGS），
+  // 因此单独用 components/settings/ 的 Ui* 全尺寸族渲染，不复用阅读页内的 Tiny 口径 MenuSetting*。
+  private updateAppReadHeader(): void {
+    const offset = this.appReadScroller.currentOffset().yOffset;
+    this.appReadHeaderCollapsed = offset > HEADER_COLLAPSE_THRESHOLD
+      ? true
+      : offset < HEADER_EXPAND_THRESHOLD
+        ? false
+        : this.appReadHeaderCollapsed;
+  }
+
+  /** 下拉项的值→显示文案：上游 DropdownListSettingItem 的 displayEntries 与 entryValues 两张表。 */
+  private appReadChoiceLabel(choices: string[], values: string[], value: string): string {
+    const index = values.indexOf(value);
+    return index < 0 ? '' : (choices[index] ?? '');
+  }
+
+  @Builder
+  private appReadScreenSettings() {
+    // 上游 ReadConfigScreen.kt:54-210 的 screen_settings 组，17 项，顺序逐条照抄。
+    UiSection({ title: '屏幕显示与亮度' }) {
+      UiDropdown({
+        title: '屏幕方向',
+        option: this.screenOrientation,
+        options: ['0', '1', '2', '3', '4', '5'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('屏幕方向'), ['0', '1', '2', '3', '4', '5'], value),
+        onSelect: (value: string) => this.onScreenOrientationChange(value)
+      })
+      UiDropdown({
+        title: '屏幕超时',
+        option: this.keepLight,
+        options: ['0', '60', '300', '600', '-1'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('屏幕超时'), ['0', '60', '300', '600', '-1'], value),
+        onSelect: (value: string) => this.onKeepLightChange(value)
+      })
+      UiSwitch({
+        title: '隐藏状态栏',
+        value: this.hideStatusBar,
+        onChange: (enabled: boolean) => this.onHideStatusBarChange(enabled)
+      })
+      UiSwitch({
+        title: '隐藏导航栏',
+        value: this.hideNavigationBar,
+        onChange: (enabled: boolean) => this.onHideNavigationBarChange(enabled)
+      })
+      UiSwitch({
+        title: '填充刘海区域',
+        value: this.paddingDisplayCutouts,
+        onChange: (enabled: boolean) => this.onPaddingDisplayCutoutsChange(enabled)
+      })
+      UiDropdown({
+        title: '菜单标题显示方式',
+        option: this.titleBarMode,
+        options: ['0', '1', '2', '3'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('标题栏模式'), ['0', '1', '2', '3'], value),
+        onSelect: (value: string) => this.onTitleBarModeChange(value)
+      })
+      // 上游 menu_alpha：description = menu_alpha_sum（「当前 %d%%」），默认 60，范围 0..100。
+      UiSlider({
+        title: '菜单不透明度',
+        detail: `当前 ${this.menuAlpha}%`,
+        value: this.menuAlpha,
+        minValue: 0,
+        maxValue: 100,
+        stepValue: 1,
+        onChange: (value: number) => this.onMenuAlphaChange(value)
+      })
+      UiSwitch({
+        title: '扩展到刘海',
+        value: this.readBodyToLh,
+        onChange: (enabled: boolean) => this.onReadBodyToLhChange(enabled)
+      })
+      UiSwitch({
+        title: '换源按钮默认弹出整书换源',
+        detail: '反之则默认弹出单章换源',
+        value: this.defaultSourceChangeAll,
+        onChange: (enabled: boolean) => this.onDefaultSourceChangeAllChange(enabled)
+      })
+      UiSwitch({
+        title: '文字两端对齐',
+        value: this.textFullJustify,
+        onChange: (enabled: boolean) => this.onTextFullJustifyChange(enabled)
+      })
+      UiSwitch({
+        title: '文字底部对齐',
+        value: this.textBottomJustify,
+        onChange: (enabled: boolean) => this.onTextBottomJustifyChange(enabled)
+      })
+      UiSwitch({
+        title: '适配特殊样式',
+        value: this.adaptSpecialStyle,
+        onChange: (enabled: boolean) => this.onAdaptSpecialStyleChange(enabled)
+      })
+      UiSwitch({
+        title: '使用自定义中文分行',
+        value: this.useZhLayout,
+        onChange: (enabled: boolean) => this.onUseZhLayoutChange(enabled)
+      })
+      UiAction({
+        title: '护眼模式',
+        option: this.eyeProtectionSummary(),
+        onSelect: () => this.openDetailSheet('护眼模式', '配置护眼模式、色温与日夜参数')
+      })
+      UiDropdown({
+        title: '显示亮度调节控件',
+        option: this.showBrightnessView,
+        options: ['0', '1', '2'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('显示亮度视图'), ['0', '1', '2'], value),
+        onSelect: (value: string) => this.onShowBrightnessViewChange(value)
+      })
+      // 上游 ReadConfigScreen.kt:191 的 brightness_bar_position 外层是 if (settings.showBrightnessView == "2")，
+      // 只有亮度条选「竖排」时才出现位置选项。
+      if (this.showBrightnessView === '2') {
+        UiDropdown({
+          title: '亮度条位置',
+          option: this.brightnessVwPos,
+          options: ['0', '1'],
+          labelOf: (value: string) => this.appReadChoiceLabel(
+            this.getDetailChoices('亮度条位置'), ['0', '1'], value),
+          onSelect: (value: string) => this.onBrightnessVwPosChange(value)
+        })
+      }
+      UiSwitch({
+        title: '总是使用下划线表示强调文本',
+        value: this.useUnderline,
+        showDivider: false,
+        onChange: (enabled: boolean) => this.onUseUnderlineChange(enabled)
+      })
+    }
+  }
+
+  @Builder
+  private appReadPageControl() {
+    // 上游 ReadConfigScreen.kt:212-286 的 page_control 组，8 项。
+    UiSection({ title: '翻页控制' }) {
+      UiDropdown({
+        title: '滑动条显示样式',
+        option: this.readSliderMode,
+        options: ['0', '1'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('滑动条显示样式'), ['0', '1'], value),
+        onSelect: (value: string) => this.onReadSliderModeChange(value)
+      })
+      UiDropdown({
+        title: '平板/横屏双页',
+        option: this.doubleHorizontalPage,
+        options: ['0', '1', '2', '3'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          READER_COLUMN_MODE_TITLES as string[], ['0', '1', '2', '3'], value),
+        onSelect: (value: string) => this.onDoubleHorizontalPageChange(value)
+      })
+      UiDropdown({
+        title: '进度条行为',
+        option: this.progressBehavior,
+        options: ['page', 'chapter'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('进度条行为'), ['page', 'chapter'], value),
+        onSelect: (value: string) => this.onProgressBehaviorChange(value)
+      })
+      UiSwitch({
+        title: '鼠标滚轮翻页',
+        value: this.mouseWheelPage,
+        onChange: (enabled: boolean) => this.onMouseWheelPageChange(enabled)
+      })
+      UiSwitch({
+        title: '音量键翻页',
+        value: this.volumeKeyPage,
+        onChange: (enabled: boolean) => this.onVolumeKeyPageChange(enabled)
+      })
+      UiSwitch({
+        title: '朗读时音量键翻页',
+        value: this.volumeKeyPageOnPlay,
+        onChange: (enabled: boolean) => this.onVolumeKeyPageOnPlayChange(enabled)
+      })
+      UiSwitch({
+        title: '按键长按翻页',
+        value: this.keyPageOnLongPress,
+        onChange: (enabled: boolean) => this.onKeyPageOnLongPressChange(enabled)
+      })
+      // 上游 page_touch_slop_title：description = page_touch_slop_summary(pageTouchSlop)，默认 0，范围 0..1000。
+      UiSlider({
+        title: '滑动翻页阈值',
+        detail: `滑动多长距离才会触发滑动翻页（系统默认值 ${this.pageTouchSlop} px）`,
+        value: this.pageTouchSlop,
+        minValue: 0,
+        maxValue: 1000,
+        stepValue: 1,
+        showDivider: false,
+        onChange: (value: number) => this.onPageTouchSlopChange(value)
+      })
+    }
+  }
+
+  @Builder
+  private appReadOtherSettings() {
+    // 上游 ReadConfigScreen.kt:290-430 的 other 组，17 项。
+    UiSection({ title: '其它' }) {
+      UiSwitch({
+        title: '滑动进度条时震动',
+        value: this.sliderVibrator,
+        onChange: (enabled: boolean) => this.onSliderVibratorChange(enabled)
+      })
+      UiSwitch({
+        title: '使用新版目录',
+        detail: '开启时目录与书籍信息以底部弹层呈现，关闭时打开全屏目录页',
+        value: this.useNewTocSheet,
+        onChange: (enabled: boolean) => this.onUseNewTocSheetChange(enabled)
+      })
+      // 上游 no_toc_split_length_title：description = no_toc_split_length_summary(maxLengthWithNoToc)，
+      // 默认 3000，范围 3000..100000。
+      UiSlider({
+        title: '无规则匹配时章节分割字数',
+        detail: `未匹配到目录规则时每个章节的分割字数（当前 ${this.maxLengthWithNoToc} 字）`,
+        value: this.maxLengthWithNoToc,
+        minValue: 3000,
+        maxValue: 100000,
+        stepValue: 100,
+        onChange: (value: number) => this.onMaxLengthWithNoTocChange(value)
+      })
+      UiSwitch({
+        title: '选择文本时震动',
+        value: this.selectVibrator,
+        onChange: (enabled: boolean) => this.onSelectVibratorChange(enabled)
+      })
+      UiSwitch({
+        title: '自动换源',
+        value: this.autoChangeSource,
+        onChange: (enabled: boolean) => this.onAutoChangeSourceChange(enabled)
+      })
+      UiSwitch({
+        title: '主题模式切换提醒',
+        detail: '根据环境光提醒切换浅色/深色模式',
+        value: this.autoSuggestDayNight,
+        onChange: (enabled: boolean) => this.onAutoSuggestDayNightChange(enabled)
+      })
+      UiSwitch({
+        title: '阅读锚点',
+        detail: '跳转章节两次及以上后，显示返回原阅读位置的悬浮按钮',
+        value: this.readingAnchorEnabled,
+        onChange: (enabled: boolean) => this.onReadingAnchorEnabledChange(enabled)
+      })
+      UiSwitch({
+        title: '朗读脱离提示',
+        detail: '开启时朗读位置离开当前页会显示「回到朗读位置」悬浮按钮；关闭时手动翻页后朗读跟随新页面',
+        value: this.readAloudDetachReminderEnabled,
+        onChange: (enabled: boolean) => this.onReadAloudDetachReminderEnabledChange(enabled)
+      })
+      UiSwitch({
+        title: '长按选择文本',
+        value: this.selectText,
+        onChange: (enabled: boolean) => this.onSelectTextChange(enabled)
+      })
+      UiSwitch({
+        title: '禁用滚动点击动画',
+        value: this.noAnimScrollPage,
+        onChange: (enabled: boolean) => this.onNoAnimScrollPageChange(enabled)
+      })
+      UiDropdown({
+        title: '点击图片行为',
+        option: this.clickImageBehavior,
+        options: ['0', '1', '2', '3', '4'],
+        labelOf: (value: string) => this.appReadChoiceLabel(
+          this.getDetailChoices('点击图片行为'), ['0', '1', '2', '3', '4'], value),
+        onSelect: (value: string) => this.onClickImageBehaviorChange(value)
+      })
+      // 上游 enable_optimize_render（ReadConfigScreen.kt:390）：写 PreferKey.kt:211 的 optimizeRender，
+      // 默认 false；消费点只有 LegacyReaderPaginationStyleFactory.kt:49 的 linearText，本地 SDK 无
+      // isLinearText（G-60 已挂号），故只落库、不改渲染。
+      UiSwitch({
+        title: '启用绘制优化',
+        value: this.optimizeRender,
+        onChange: (enabled: boolean) => this.onOptimizeRenderChange(enabled)
+      })
+      UiAction({
+        title: '点击区域设置',
+        onSelect: () => this.openDetailSheet('点击区域设置', '配置九宫格点按动作，并应用到阅读界面。')
+      })
+      UiSwitch({
+        title: '禁用返回键',
+        value: this.disableReturnKey,
+        onChange: (enabled: boolean) => this.onDisableReturnKeyChange(enabled)
+      })
+      UiAction({
+        title: '自定义翻页按键',
+        option: this.getPageKeysLabel(),
+        onSelect: () => this.openDetailSheet('自定义翻页按键', '录制物理按键作为上一页/下一页')
+      })
+      UiSwitch({
+        title: '展示顶部工具栏附加区域',
+        value: this.showReadTitleAddition,
+        onChange: (enabled: boolean) => this.onShowReadTitleAdditionChange(enabled)
+      })
+      UiSwitch({
+        title: '展示菜单项图标',
+        detail: '在「更多」面板中显示每项图标',
+        value: this.showMenuIcon,
+        showDivider: false,
+        onChange: (enabled: boolean) => this.onShowMenuIconChange(enabled)
+      })
+    }
+  }
+
+  @Builder
+  private appReadConfigContent() {
+    // 上游 ReadConfigScreen.kt 的外壳：GlassMediumFlexibleTopAppBar + 单列 LazyColumn（无页签）。
+    Column() {
+      CollapsingSettingsHeader({
+        title: '阅读界面',
+        collapsed: this.appReadHeaderCollapsed,
+        onBack: () => this.onBack()
+      })
+      Scroll(this.appReadScroller) {
+        Column() {
+          this.appReadScreenSettings()
+          this.appReadPageControl()
+          this.appReadOtherSettings()
+        }.width('100%').padding({ top: 4, bottom: 120 })
+      }
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .onScroll(() => this.updateAppReadHeader())
+    }
+    .width('100%')
+    .height('100%')
+    // 上游 AppScaffold 的容器底色是 colorScheme.background；本地对应 themeColorSurfaceSecondary
+    // （本组件没有 themeColorSurfacePrimary 这个 @StorageProp）。
+    .backgroundColor(this.themeColorSurfaceSecondary)
+  }
+
   @Builder
   private moreSettingsContent() {
     Column() {
       Scroll() {
         Column() {
-          Text('屏幕设置').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).width('100%').padding({ left: 4, top: 6, bottom: 4 })
-          MenuSettingOption({ title: '屏幕方向', detail: '跟随系统 / 竖屏 / 横屏', migrated: true }).onClick(() => this.openDetailSheet('屏幕方向', '选择系统、竖屏或横屏'))
-          MenuSettingOption({ title: '屏幕超时', detail: this.getDetailChoices('屏幕超时')[Math.max(0, ['0', '60', '300', '600', '-1'].indexOf(this.keepLight))] ?? '默认', migrated: true }).onClick(() => this.openDetailSheet('屏幕超时', '设置阅读期间的屏幕超时'))
+          MenuSettingSection({ title: '屏幕设置' })
+          // 上游 ReadConfigScreen.kt:68 是 DropdownListSettingItem(screen_direction)：标题 + 当前值 + 下拉勾选，
+          // 不是点开一个独立详情面板。下面这些下拉项都按同一口径渲染（ListSettingItem.kt:19）。
+          MenuSettingOption({
+            title: '屏幕方向',
+            detail: '跟随系统 / 竖屏 / 横屏',
+            choices: this.getDetailChoices('屏幕方向'),
+            selectedIndex: Math.max(0, ['0', '1', '2', '3', '4', '5'].indexOf(this.screenOrientation)),
+            onSelectChoice: (index: number) => this.onScreenOrientationChange(index.toString())
+          })
+          MenuSettingOption({
+            title: '屏幕超时',
+            detail: '阅读期间的屏幕超时',
+            choices: this.getDetailChoices('屏幕超时'),
+            selectedIndex: Math.max(0, ['0', '60', '300', '600', '-1'].indexOf(this.keepLight)),
+            onSelectChoice: (index: number) => this.onKeepLightChange(['0', '60', '300', '600', '-1'][index] ?? '0')
+          })
           MenuSettingSwitch({ title: '隐藏状态栏', detail: '沉浸式阅读', checked: this.hideStatusBar,
             onChange: (enabled: boolean) => this.onHideStatusBarChange(enabled) })
           MenuSettingSwitch({ title: '隐藏导航栏', detail: '沉浸式阅读', checked: this.hideNavigationBar,
@@ -1914,25 +2383,34 @@ export struct ReaderSettingsPage {
             onChange: (enabled: boolean) => this.onAdaptSpecialStyleChange(enabled) })
           MenuSettingSwitch({ title: '使用自定义中文分行', detail: '改后重新计算分页', checked: this.useZhLayout,
             onChange: (enabled: boolean) => this.onUseZhLayoutChange(enabled) })
-          MenuSettingOption({ title: '护眼模式', detail: '护眼模式与色温', migrated: true })
+          MenuSettingOption({ title: '护眼模式', detail: this.eyeProtectionSummary() })
             .onClick(() => this.openDetailSheet('护眼模式', '配置护眼模式、色温与日夜参数'))
-          Text('翻页控制').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).width('100%').padding({ left: 4, top: 10, bottom: 4 })
+          MenuSettingSection({ title: '翻页控制' })
+          // 上游 ReadConfigScreen.kt:253 把 page_touch_slop 的描述写成带占位符的动态串
+          // `page_touch_slop_summary`（当前值嵌在描述里），不是滑杆下另起一行说明。
           MenuSettingSlider({
             title: '滑动翻页阈值',
             value: this.pageTouchSlop,
             minValue: 0,
             maxValue: 1000,
             stepValue: 10,
+            description: `当前阈值 ${this.pageTouchSlop}（0 = 系统默认值）`,
             onChange: (value: number) => this.onPageTouchSlopChange(value)
           })
-          Text('滑动翻页阈值（0 = 系统默认值）').fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary)
-            .width('100%').padding({ left: 18, right: 18, bottom: 8 })
           MenuSettingOption({
-            title: '平板/横屏双页', detail: readerColumnModeTitle(this.doubleHorizontalPage), migrated: true
-          }).onClick(() => this.openDetailSheet('平板/横屏双页', '选择单页、双页以及双页生效的屏幕形态'))
+            title: '平板/横屏双页',
+            detail: '选择单页、双页以及双页生效的屏幕形态',
+            choices: this.getDetailChoices('平板/横屏双页'),
+            selectedIndex: Math.max(0, ['0', '1', '2', '3'].indexOf(this.doubleHorizontalPage)),
+            onSelectChoice: (index: number) => this.onDoubleHorizontalPageChange(['0', '1', '2', '3'][index] ?? '0')
+          })
           MenuSettingOption({
-            title: '进度条行为', detail: this.progressBehavior === 'chapter' ? '章节进度' : '页码进度', migrated: true
-          }).onClick(() => this.openDetailSheet('进度条行为', '设置拖动进度条的定位方式'))
+            title: '进度条行为',
+            detail: '设置拖动进度条的定位方式',
+            choices: this.getDetailChoices('进度条行为'),
+            selectedIndex: this.progressBehavior === 'chapter' ? 1 : 0,
+            onSelectChoice: (index: number) => this.onProgressBehaviorChange(index === 1 ? 'chapter' : 'page')
+          })
           MenuSettingSwitch({ title: '鼠标滚轮翻页', detail: '分页模式下用滚轮翻页', checked: this.mouseWheelPage,
             onChange: (enabled: boolean) => this.onMouseWheelPageChange(enabled) })
           MenuSettingSwitch({ title: '音量键翻页', detail: '按音量键切换页面', checked: this.volumeKeyPage,
@@ -1943,19 +2421,23 @@ export struct ReaderSettingsPage {
             onChange: (enabled: boolean) => this.onKeyPageOnLongPressChange(enabled) })
           MenuSettingSwitch({ title: '下滑添加书签', detail: '下滑翻动当前页以添加或取消书签', checked: this.swipeToAddBookmark,
             onChange: (enabled: boolean) => this.onSwipeToAddBookmarkChange(enabled) })
-          MenuSettingOption({ title: '书签角标', detail: this.bookmarkBadgeImage.length > 0 ? '自定义图片' : '默认', migrated: true })
+          MenuSettingOption({ title: '书签角标', detail: this.bookmarkBadgeImage.length > 0 ? '自定义图片' : '默认' })
             .onClick(() => this.openDetailSheet('书签角标', '选择书签角标图片或恢复默认'))
           MenuSettingSlider({
             title: '角标大小', value: this.bookmarkBadgeSize, minValue: 0, maxValue: 50,
             onChange: (value: number) => this.onBookmarkBadgeSizeChange(value)
           })
-          Text('其他').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).width('100%').padding({ left: 4, top: 10, bottom: 4 })
+          MenuSettingSection({ title: '其他' })
           MenuSettingSwitch({ title: '滑动进度条时震动', detail: '拖动时提供触觉反馈', checked: this.sliderVibrator,
             onChange: (enabled: boolean) => this.onSliderVibratorChange(enabled) })
-          // :96「使用新版目录」上游是 useNewTocSheet（ReadSettings.kt:37，默认 true），消费点
-          // ReadBookViewModel.kt:193-203 在阅读页内开目录 Sheet。本地阅读页的目录是独立页面
-          // （CatalogPage，走 AppRoute 切换），没有阅读页内 Sheet 这套呈现，开关没有可切换的第二个
-          // 分支，留着就是点了没反应的假开关。批3（r359）把它从界面移除、盘面改判顺延。
+          // 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：开时目录/书籍信息在阅读页内开
+          // Sheet，关时走全屏目录页（ReadBookViewModel.kt:190-207 的 openBookNavigation 二分支）。
+          MenuSettingSwitch({
+            title: '使用新版目录',
+            detail: '开启时目录与书籍信息以底部弹层呈现，关闭时打开全屏目录页',
+            checked: this.useNewTocSheet,
+            onChange: (enabled: boolean) => this.onUseNewTocSheetChange(enabled)
+          })
           MenuSettingSlider({ title: '无规则匹配时章节分割字数', value: this.maxLengthWithNoToc, minValue: 3000, maxValue: 100000, stepValue: 100,
             onChange: (value: number) => this.onMaxLengthWithNoTocChange(value) })
           MenuSettingSwitch({ title: '选择文本时震动', detail: '选择正文时提供触觉反馈', checked: this.selectVibrator,
@@ -1967,29 +2449,51 @@ export struct ReaderSettingsPage {
           MenuSettingSwitch({ title: '主题模式切换提醒', detail: '根据环境光提醒切换浅色/深色模式', checked: this.autoSuggestDayNight, onChange: (enabled: boolean) => this.onAutoSuggestDayNightChange(enabled) })
           MenuSettingSwitch({ title: '阅读锚点', detail: '跳转章节两次及以上后可返回原阅读位置', checked: this.readingAnchorEnabled,
             onChange: (enabled: boolean) => this.onReadingAnchorEnabledChange(enabled) })
-          MenuSettingSwitch({ title: '朗读脱离提示', detail: '分离朗读控制时显示提醒', checked: true }).onClick(() => this.showNotMigrated('朗读脱离提示'))
+          // 上游 readAloudDetachReminderEnabled（PreferKey.kt:122，默认 false）：
+          // 开启时朗读位置离开当前页会显示「回到朗读位置」悬浮条；关闭时手动翻页后朗读跟随新页面
+          // （ReadBook.kt:1031-1069 的 prepareManualNavigation / followReadAloudAfterManualNavigation）。
+          MenuSettingSwitch({
+            title: '朗读脱离提示',
+            detail: '开启时朗读位置离开当前页会显示「回到朗读位置」悬浮条；关闭时手动翻页后朗读跟随新页面',
+            checked: this.readAloudDetachReminderEnabled,
+            onChange: (enabled: boolean) => this.onReadAloudDetachReminderEnabledChange(enabled)
+          })
           MenuSettingSwitch({ title: '长按选择文本', detail: '长按正文显示选择菜单', checked: this.selectText,
             onChange: (enabled: boolean) => this.onSelectTextChange(enabled) })
           MenuSettingSwitch({ title: '禁用滚动点击动画', detail: '关闭滚动翻页过渡动画',
             checked: this.noAnimScrollPage,
             onChange: (enabled: boolean) => this.onNoAnimScrollPageChange(enabled) })
-          // :89「启用绘制优化」上游是正文渲染管线里的开关，本地阅读页绘制管线要到批9 才重写，
-          // 现在点它只能 showNotMigrated 弹一句「尚未迁移」，属于假开关，批3（r359）从界面移除、盘面改判顺延。
-          MenuSettingOption({ title: '点击图片行为', detail: this.getClickImageBehaviorLabel(), migrated: true })
-            .onClick(() => this.openDetailSheet('点击图片行为', '选择正文图片的点击行为'))
-          MenuSettingOption({ title: '点击区域设置', detail: '设置屏幕各区域的触摸动作', migrated: true }).onClick(() => this.openDetailSheet('点击区域设置', '配置九宫格点按动作，并应用到阅读界面。'))
-          MenuSettingSwitch({ title: '禁用返回键', detail: '阻止阅读时返回键退出', checked: this.disableReturnKey, onChange: (enabled: boolean) => this.onDisableReturnKeyChange(enabled) })
-          MenuSettingOption({ title: '自定义翻页按键', detail: this.getPageKeysLabel(), migrated: true }).onClick(() => this.openDetailSheet('自定义翻页按键', '录制物理按键作为上一页/下一页'))
-          MenuSettingOption({ title: '编辑选择菜单', detail: '配置文本选择后的操作', migrated: true }).onClick(() => this.openDetailSheet('编辑选择菜单', '排序、分组与图标开关，保存后随备份同步'))
-          // :105「在浏览器打开」上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）：
-          // 打开当前章源网页时，true 走系统浏览器（ReadBookViewModel.kt:2541 context.openUrl），
-          // false 走内置 WebView。本地没有内置 WebView 模块，只剩「浏览器打开」这一支可用，
-          // 所以这里做成动作行而不是开关——点它就是照上游 true 分支的语义把当前书源页面交给系统浏览器。
+          // 上游 enable_optimize_render（MoreConfigSheet.kt:429 checked = preferences.optimizeRender，
+          // ReadConfigScreen.kt:390 应用级页也有同一项）：写 PreferKey.kt:211 的 optimizeRender，默认 false。
+          // 上游消费点只有 LegacyReaderPaginationStyleFactory.kt:49 的 linearText；本地 SDK 的
+          // text.TextStyle 无 isLinearText（G-60 已挂号），故本项只落库、不改渲染。
+          MenuSettingSwitch({
+            title: '启用绘制优化',
+            checked: this.optimizeRender,
+            onChange: (enabled: boolean) => this.onOptimizeRenderChange(enabled)
+          })
           MenuSettingOption({
+            title: '点击图片行为',
+            detail: '选择正文图片的点击行为',
+            choices: this.getDetailChoices('点击图片行为'),
+            selectedIndex: Math.max(0, ['0', '1', '2', '3', '4'].indexOf(this.clickImageBehavior)),
+            onSelectChoice: (index: number) => this.onClickImageBehaviorChange(index.toString())
+          })
+          MenuSettingOption({ title: '点击区域设置', detail: '设置屏幕各区域的触摸动作' }).onClick(() => this.openDetailSheet('点击区域设置', '配置九宫格点按动作，并应用到阅读界面。'))
+          MenuSettingSwitch({ title: '禁用返回键', detail: '阻止阅读时返回键退出', checked: this.disableReturnKey, onChange: (enabled: boolean) => this.onDisableReturnKeyChange(enabled) })
+          MenuSettingOption({ title: '自定义翻页按键', detail: this.getPageKeysLabel() }).onClick(() => this.openDetailSheet('自定义翻页按键', '录制物理按键作为上一页/下一页'))
+          MenuSettingOption({ title: '编辑选择菜单', detail: '配置文本选择后的操作' }).onClick(() => this.openDetailSheet('编辑选择菜单', '排序、分组与图标开关，保存后随备份同步'))
+          // 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）：打开当前章源网页时，
+          // true 走系统浏览器（ReadBookViewModel.kt:2541 context.openUrl），false 走内置 WebView
+          // （ReadBookEffect.OpenWebView → MainRouteWebView）。上游没有这个设置项，切换入口是
+          // 章名长按（ReadBookMenuBarTitle.kt:270-288）；本地保留这一项以便在不进阅读器时也能改，
+          // 章名长按同样能切（ReaderPage.toggleReadUrlInBrowser）。
+          MenuSettingSwitch({
             title: '在浏览器打开',
-            detail: '用系统浏览器打开当前书的书源页面',
-            migrated: true
-          }).onClick(() => this.onOpenSourcePageInBrowser());
+            detail: '点击章节名时用系统浏览器打开源网页',
+            checked: this.readUrlInBrowser,
+            onChange: (enabled: boolean) => this.onReadUrlInBrowserChange(enabled)
+          })
           // 「展示顶部工具栏附加区域」上游 showReadTitleAddition（ReadSettings.kt:55，默认 true）：
           // 上游只有字段与设置界面（MoreConfigSheet.kt:458 / ReadConfigScreen.kt:418）、没有渲染消费点，本地只落库。
           MenuSettingSwitch({
@@ -2004,8 +2508,6 @@ export struct ReaderSettingsPage {
             checked: this.showMenuIcon,
             onChange: (enabled: boolean) => this.onShowMenuIconChange(enabled)
           })
-          Text('未迁移项目保留原版设置入口；当前仅呈现设置界面，不执行对应业务。')
-            .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').textAlign(TextAlign.Center).padding(12)
         }.width('100%').padding({ left: 14, right: 14, bottom: 12 })
         // 批4：更多页内容高记到页签 3。
         .onAreaChange((_old: Area, now: Area) => this.recordPageHeight(3, now))
@@ -2156,8 +2658,56 @@ export struct ReaderSettingsPage {
     return new Array<string>(columns).fill('1fr').join(' ');
   }
 
-  private cycleThemeGridColumns(): void {
-    this.themeGridColumns = this.themeGridColumns >= 6 ? 2 : this.themeGridColumns + 1;
+  /**
+   * 主题列表「更多」菜单的项。上游 ThemeListContent.kt:337-385 的两态单菜单：
+   * 常态是「新增导入 / 新建主题 / 管理主题 / 网格列数」，点「网格列数」原地翻页成 2..6。
+   * 本地没有「新增导入」与流式布局，故省去这两项（其余顺序与上游一致）。
+   */
+  private themeMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    if (!this.themeMenuShowsColumns) {
+      items.push({ key: 'add', title: '新建主题' });
+      items.push({ key: 'manage', title: '管理主题' });
+      items.push({ key: 'columns', title: '网格列数' });
+      return items;
+    }
+    const current = Math.max(2, Math.min(6, this.themeGridColumns));
+    for (let columns = 2; columns <= 6; columns++) {
+      items.push({ key: `${columns}`, title: `${columns}`, selected: columns === current });
+    }
+    return items;
+  }
+
+  private onThemeMenuItem(key: string): void {
+    this.themeMenuVisible = false;
+    if (key === 'columns') {
+      // 不关菜单，原地翻页到列数列表（上游 onClick = { themeMenuShowsColumns = true }）。
+      this.themeMenuVisible = true;
+      this.themeMenuShowsColumns = true;
+      return;
+    }
+    this.themeMenuShowsColumns = false;
+    if (key === 'add') {
+      this.onAddBackgroundStyle();
+      return;
+    }
+    if (key === 'manage') {
+      this.themeManageMode = true;
+      return;
+    }
+    const columns = Number.parseInt(key, 10);
+    if (!Number.isNaN(columns)) {
+      this.onThemeGridColumnsChange(columns);
+    }
+  }
+
+  @Builder
+  ThemeListMenu() {
+    UiMenuPanel({
+      items: this.themeMenuItems(),
+      panelWidth: 200,
+      onSelect: (key: string) => this.onThemeMenuItem(key)
+    })
   }
 
   private onThemeCardTap(styleIndex: number): void {
@@ -2550,6 +3100,50 @@ export struct ReaderSettingsPage {
     this.detailSheetVisible = true;
   }
 
+  /**
+   * 打开取色面板。上游 `TinyColorSettingItem`（TinySettingItems.kt:439）点尾部色块直接弹
+   * `ColorPickerSheet.kt:51`，确认后写回该字段；本地照此实现，取色器本体复用 UiColorSheet。
+   */
+  private openColorPicker(title: string, initialColor: string, apply: (color: string) => void): void {
+    this.colorSheetTitle = title;
+    this.colorSheetInitial = initialColor;
+    this.colorSheetApply = apply;
+    this.colorSheetVisible = true;
+  }
+
+  /** 取色面板本体：叠在设置面板之上，遮罩与外壳沿用 M3 底部弹层口径。 */
+  @Builder
+  private colorPickerSheet() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column().width('100%').height('100%').backgroundColor('#52000000')
+        .onClick(() => this.colorSheetVisible = false)
+      Column() {
+        // 抓手：上游 AppModalBottomSheet.kt:150 恒画，几何取 SheetDefaults.kt:570-590 + 788-789。
+        Row().width(32).height(4).backgroundColor(this.rsetHandle).borderRadius(28)
+          .alignSelf(ItemAlign.Center).margin({ top: 22, bottom: 22 })
+        UiColorSheet({
+          title: this.colorSheetTitle,
+          initialColor: this.colorSheetInitial,
+          // 上游 ColorPickerSheet.kt:66 的「重置」固定写 Color.Transparent，即 #00000000。
+          resetColor: '#00000000',
+          textPrimary: this.rsetTextPrimary,
+          textSecondary: this.rsetTextSecondary,
+          textTertiary: this.rsetTextTertiary,
+          accentColor: this.rsetAccent,
+          surfacePrimary: this.rsetInnerBg,
+          surfaceTertiary: this.rsetCardBg,
+          onCancel: () => this.colorSheetVisible = false,
+          onConfirm: (color: string) => {
+            this.colorSheetApply(color);
+            this.colorSheetVisible = false;
+          }
+        })
+      }.width(this.settingsSheetWidth()).constraintSize({ maxHeight: '80%' })
+        .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(28)
+        .margin({ left: 8, right: 8, bottom: 16 })
+    }.width('100%').height('100%')
+  }
+
   private showEyeProtectionTimePicker(isStart: boolean): void {
     const current = isStart ? this.eyeProtectionStartTime : this.eyeProtectionEndTime;
     const parts: string[] = current.split(':');
@@ -2660,6 +3254,14 @@ export struct ReaderSettingsPage {
     return choices[behaviorIndex] ?? choices[2] ?? '经典';
   }
 
+  /**
+   * 上游 `ReadConfigScreen.kt` 的 `ClickableSettingItem(eye_protection, option = enabled/disabled, ...)`：
+   * 尾部只显示「开启 / 关闭」，不是描述句。
+   */
+  private eyeProtectionSummary(): string {
+    return this.eyeProtectionEnabled ? '已开启' : '已关闭';
+  }
+
   private getReaderInfoColorValue(title: string): number {
     if (title === '页眉日间文字颜色') { return this.infoSettings.tipHeaderColor; }
     if (title === '页眉夜间文字颜色') { return this.infoSettings.tipHeaderColorNight; }
@@ -2726,12 +3328,6 @@ export struct ReaderSettingsPage {
       '经典电量及时间', '时间及电量%', '全文页数', '全文页数及进度', '自定义'];
   }
 
-  private showNotMigrated(title: string): void {
-    // 批 4.7：不再渲染「尚未迁移」占位浮层；这类入口本身可点但不做设置，
-    // 统一走 onUnavailableAction 的占位提示（已批准占位，不算自造文案）。
-    this.onUnavailableAction(title);
-  }
-
   private settingsSheetWidth(): string {
     return this.selectedSettingsTab === 3 ? '100%' : '88%';
   }
@@ -2761,15 +3357,17 @@ export struct ReaderSettingsPage {
               // 因此两块色板读写同一对字段（日间 readMenuAccentColor / 夜间 readMenuAccentColorNight）。
               MenuSettingPalette({
                 title: this.menuEntryDisplayTitle(this.detailSheetTitle) + '（日间）',
-                colors: MENU_COLOR_PALETTE,
                 selectedColor: this.menuColorDay(this.detailSheetTitle),
-                onChange: (color: string) => this.applyMenuColor(this.detailSheetTitle, color, false)
+                onPick: () => this.openColorPicker(this.menuEntryDisplayTitle(this.detailSheetTitle) + '（日间）',
+                  this.menuColorDay(this.detailSheetTitle),
+                  (color: string) => this.applyMenuColor(this.detailSheetTitle, color, false))
               })
               MenuSettingPalette({
                 title: this.menuEntryDisplayTitle(this.detailSheetTitle) + '（夜间）',
-                colors: MENU_COLOR_PALETTE,
                 selectedColor: this.menuColorNight(this.detailSheetTitle),
-                onChange: (color: string) => this.applyMenuColor(this.detailSheetTitle, color, true)
+                onPick: () => this.openColorPicker(this.menuEntryDisplayTitle(this.detailSheetTitle) + '（夜间）',
+                  this.menuColorNight(this.detailSheetTitle),
+                  (color: string) => this.applyMenuColor(this.detailSheetTitle, color, true))
               })
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).height(360).scrollBar(BarState.Off)
@@ -2781,15 +3379,15 @@ export struct ReaderSettingsPage {
               // TinyBgImageModeSettingItem 日/夜双图），这里同样两组同时显示，不做「编辑哪一组」切换。
               MenuSettingPalette({
                 title: '日间背景颜色',
-                colors: READER_BACKGROUND_COLORS,
                 selectedColor: this.bgType === 0 ? this.bgStr : '',
-                onChange: (color: string) => this.onBackgroundColorChange(color, false)
+                onPick: () => this.openColorPicker('日间背景颜色', this.bgType === 0 ? this.bgStr : '',
+                  (color: string) => this.onBackgroundColorChange(color, false))
               })
               MenuSettingPalette({
                 title: '夜间背景颜色',
-                colors: READER_BACKGROUND_COLORS,
                 selectedColor: this.bgTypeNight === 0 ? this.bgStrNight : '',
-                onChange: (color: string) => this.onBackgroundColorChange(color, true)
+                onPick: () => this.openColorPicker('夜间背景颜色', this.bgTypeNight === 0 ? this.bgStrNight : '',
+                  (color: string) => this.onBackgroundColorChange(color, true))
               })
               this.BackgroundImageRow('日间背景图片', false)
               this.BackgroundImageRow('夜间背景图片', true)
@@ -2815,27 +3413,27 @@ export struct ReaderSettingsPage {
               })
               MenuSettingPalette({
                 title: '日间文字颜色',
-                colors: READER_EFFECT_COLORS,
                 selectedColor: this.textColor,
-                onChange: (color: string) => this.onTextColorChange(color, false)
+                onPick: () => this.openColorPicker('日间文字颜色', this.textColor,
+                  (color: string) => this.onTextColorChange(color, false))
               })
               MenuSettingPalette({
                 title: '夜间文字颜色',
-                colors: READER_EFFECT_COLORS,
                 selectedColor: this.textColorNight,
-                onChange: (color: string) => this.onTextColorChange(color, true)
+                onPick: () => this.openColorPicker('夜间文字颜色', this.textColorNight,
+                  (color: string) => this.onTextColorChange(color, true))
               })
               MenuSettingPalette({
                 title: '日间强调色',
-                colors: READER_EFFECT_COLORS,
                 selectedColor: this.textAccentColor,
-                onChange: (color: string) => this.onTextAccentColorChange(color, false)
+                onPick: () => this.openColorPicker('日间强调色', this.textAccentColor,
+                  (color: string) => this.onTextAccentColorChange(color, false))
               })
               MenuSettingPalette({
                 title: '夜间强调色',
-                colors: READER_EFFECT_COLORS,
                 selectedColor: this.textAccentColorNight,
-                onChange: (color: string) => this.onTextAccentColorChange(color, true)
+                onPick: () => this.openColorPicker('夜间强调色', this.textAccentColorNight,
+                  (color: string) => this.onTextAccentColorChange(color, true))
               })
               Text('强调色用于链接、搜索结果与朗读中的段落；背景透明度只作用于背景图片。')
                 .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').padding(10)
@@ -2851,15 +3449,15 @@ export struct ReaderSettingsPage {
                 .onChange((value: string) => this.editingStyleName = value)
               MenuSettingPalette({
                 title: '日间背景颜色',
-                colors: READER_BACKGROUND_COLORS,
                 selectedColor: this.editingStyleDayColor,
-                onChange: (color: string) => this.editingStyleDayColor = color
+                onPick: () => this.openColorPicker('日间背景颜色', this.editingStyleDayColor,
+                  (color: string) => { this.editingStyleDayColor = color; })
               }).margin({ top: 12 })
               MenuSettingPalette({
                 title: '夜间背景颜色',
-                colors: READER_BACKGROUND_COLORS,
                 selectedColor: this.editingStyleNightColor,
-                onChange: (color: string) => this.editingStyleNightColor = color
+                onPick: () => this.openColorPicker('夜间背景颜色', this.editingStyleNightColor,
+                  (color: string) => { this.editingStyleNightColor = color; })
               }).margin({ top: 12 })
               Text('改名与改色只影响这一份样式；其余样式与自定义背景图不受影响。')
                 .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').padding(10)
@@ -2887,12 +3485,29 @@ export struct ReaderSettingsPage {
                   .onClick(() => this.exitThemeManage())
               } else {
                 Text('主题列表').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1)
-                // 列数切换只在非管理态出现（上游管理态隐去布局入口）。
-                Text(`${this.themeGridColumns} 列`).fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
-                  .padding({ left: 8, right: 8 })
-                  .onClick(() => this.cycleThemeGridColumns())
-                Text('管理').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
-                  .onClick(() => this.themeManageMode = true)
+                // 标题行右侧「更多」：上游 ThemeListContent.kt:304-385 的 SmallTonalButton + RoundDropdownMenu。
+                // 布局入口只在非管理态出现（上游管理态隐去）。
+                Row() {
+                  AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextTertiary })
+                }
+                .padding({ left: 8, right: 8 })
+                .accessibilityText('更多')
+                .onClick(() => {
+                  this.themeMenuShowsColumns = false;
+                  this.themeMenuVisible = !this.themeMenuVisible;
+                })
+                .bindPopup(this.themeMenuVisible, {
+                  builder: this.ThemeListMenu,
+                  placement: Placement.Bottom,
+                  popupColor: '#00000000',
+                  enableArrow: false,
+                  autoCancel: true,
+                  width: 200,
+                  onStateChange: (event: PopupStateChangeParam) => {
+                    this.themeMenuVisible = event.isVisible;
+                    if (!event.isVisible) { this.themeMenuShowsColumns = false; }
+                  }
+                })
               }
             }.width('100%').padding({ top: 10, bottom: 10 })
 
@@ -3048,9 +3663,10 @@ export struct ReaderSettingsPage {
               if (this.textShadow) {
                 MenuSettingPalette({
                   title: this.readerNightMode ? '夜间阴影颜色' : '日间阴影颜色',
-                  colors: READER_EFFECT_COLORS,
                   selectedColor: this.readerNightMode ? this.textShadowColorN : this.textShadowColor,
-                  onChange: (color: string) => this.onTextShadowColorChange(color, this.readerNightMode)
+                  onPick: () => this.openColorPicker(this.readerNightMode ? '夜间阴影颜色' : '日间阴影颜色',
+                    this.readerNightMode ? this.textShadowColorN : this.textShadowColor,
+                    (color: string) => this.onTextShadowColorChange(color, this.readerNightMode))
                 })
                 MenuSettingSlider({ title: '阴影半径', value: this.shadowRadius, minValue: 0, maxValue: 100,
                   onChange: (value: number) => this.onShadowRadiusChange(value) })
@@ -3062,8 +3678,7 @@ export struct ReaderSettingsPage {
               // 下划线细调搬进独立面板（上游 UnderlineConfigSheet.kt），这里只留入口。
               MenuSettingOption({
                 title: '文字下划线',
-                detail: this.underline ? (this.dottedLine ? '虚线' : '实线') : '关闭',
-                migrated: true
+                detail: this.underline ? (this.dottedLine ? '虚线' : '实线') : '关闭'
               }).onClick(() => this.openDetailSheet('文字下划线', '下划线开关、颜色与虚线细节'))
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).height(440).scrollBar(BarState.Off)
@@ -3077,9 +3692,10 @@ export struct ReaderSettingsPage {
               })
               MenuSettingPalette({
                 title: this.readerNightMode ? '夜间下划线颜色' : '日间下划线颜色',
-                colors: READER_EFFECT_COLORS,
                 selectedColor: this.readerNightMode ? this.underlineColorNight : this.underlineColor,
-                onChange: (color: string) => this.onUnderlineColorChange(color, this.readerNightMode)
+                onPick: () => this.openColorPicker(this.readerNightMode ? '夜间下划线颜色' : '日间下划线颜色',
+                  this.readerNightMode ? this.underlineColorNight : this.underlineColor,
+                  (color: string) => this.onUnderlineColorChange(color, this.readerNightMode))
               })
               MenuSettingSwitch({
                 title: '虚线下划线', detail: '将正文下划线显示为虚线', checked: this.dottedLine,
@@ -3089,6 +3705,12 @@ export struct ReaderSettingsPage {
                 title: '撑满整行', detail: '下划线延伸到页面左右边距',
                 checked: this.underlineExtend,
                 onChange: (enabled: boolean) => this.onUnderlineExtendChange(enabled)
+              })
+              MenuSettingSwitch({
+                title: '总是使用下划线表示强调文本',
+                detail: '朗读中与搜索命中的行整行画一条下划线',
+                checked: this.useUnderline,
+                onChange: (enabled: boolean) => this.onUseUnderlineChange(enabled)
               })
               MenuSettingSlider({ title: '线段高度', value: this.underlineHeight, minValue: 0, maxValue: 20,
                 onChange: (value: number) => this.onUnderlineHeightChange(value) })
@@ -3273,13 +3895,25 @@ export struct ReaderSettingsPage {
               }
               Row() {
                 Blank()
-                Text('保存').fontSize(LABEL_MEDIUM).fontColor(this.rsetSelectedText)
-                  .padding({ left: 20, right: 20, top: 10, bottom: 10 })
-                  .backgroundColor(this.rsetAccent).borderRadius(18)
-                  .onClick(() => {
-                    this.saveTextMenuConfig();
-                    this.onUnavailableAction('编辑选择菜单配置已保存');
-                  })
+                // 上游 TextSelectMenuConfigSheet.kt:129-137 的 endAction 是
+                // `MediumTonalButton(icon = Icons.Default.Save, contentDescription = save)`。
+                // 尺寸与配色照 MediumTonalButton.kt:28-35 + SeriesIconButton.kt:52-53、:280-310 实测：
+                // text 为 null 时 size = MediumSeriesIconButtonSize = DpSize(40.dp, 40.dp)，
+                // shape = IconButtonDefaults.extraSmallRoundShape（XSmallIconButtonTokens.ContainerShapeRound
+                // = ShapeKeyTokens.CornerFull，全圆角 = 40/2 = 20），图标 MediumSeriesIconSize = 24dp，
+                // Tonal 容器色 surfaceContainerLow、无描边、内容色 onSurfaceVariant。
+                // 上游点完直接 onDismissRequest 关面板，不另弹提示。
+                Row() {
+                  Image($r('app.media.menu_save')).width(24).height(24).fillColor(this.rsetTextSecondary)
+                }
+                .width(40).height(40).borderRadius(20)
+                .backgroundColor(this.rsetCardBg)
+                .justifyContent(FlexAlign.Center)
+                .onClick(() => {
+                  this.saveTextMenuConfig();
+                  this.detailSheetVisible = false;
+                })
+                .accessibilityText('保存')
               }.width('100%').padding({ top: 10 })
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
@@ -3320,8 +3954,6 @@ export struct ReaderSettingsPage {
                   this.onClickRegionActionsChange(nextActions);
                 })
               }, (action: string) => action)
-              Text('动作会立即保存，并应用到阅读页对应分区。未迁移的动作会明确提示。')
-                .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').textAlign(TextAlign.Center).padding(12)
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
         } else if (this.detailSheetTitle === '自定义翻页按键') {
@@ -3422,10 +4054,10 @@ export struct ReaderSettingsPage {
               }.alignItems(HorizontalAlign.Start).margin({ left: 12 })
               Blank()
             }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
-            MenuSettingOption({ title: '选择书签角标图片', detail: '使用本地图片作为阅读页角标', migrated: true })
+            MenuSettingOption({ title: '选择书签角标图片', detail: '使用本地图片作为阅读页角标' })
               .onClick(() => this.onPickBookmarkBadgeImage())
             if (this.bookmarkBadgeImage.length > 0) {
-              MenuSettingOption({ title: '恢复默认', detail: '移除自定义角标图片', migrated: true })
+              MenuSettingOption({ title: '恢复默认', detail: '移除自定义角标图片' })
                 .onClick(() => this.onResetBookmarkBadgeImage())
             }
             MenuSettingSlider({
@@ -3581,16 +4213,14 @@ export struct ReaderSettingsPage {
         { title: '显示亮度调节控件', detail: '', section: true },
         { title: '显示亮度视图', detail: this.getBrightnessViewDetail() },
         { title: '亮度条位置', detail: this.getBrightnessPositionDetail() },
-        { title: '菜单边框', detail: '', section: true },
         { title: '菜单栏边框', detail: '显示菜单栏边框' },
         { title: '菜单栏边框宽度', detail: '1–4 dp' },
         { title: '菜单栏边框颜色', detail: '日间 / 夜间' },
-        { title: '模糊和颜色', detail: '', section: true },
         { title: '菜单模糊半径', detail: '0–32 dp' },
         { title: '菜单模糊透明度', detail: '0–100%' },
         { title: '菜单文字颜色', detail: '日间 / 夜间' },
         { title: '菜单模糊颜色', detail: '日间 / 夜间' },
-        { title: '悬浮图标设置', detail: '', section: true },
+        { title: '显示浮动图标', detail: '', section: true },
         { title: '显示标题栏图标', detail: '显示/隐藏悬浮操作图标' },
         { title: '标题栏悬浮图标配置', detail: '图标内容与显示位置' },
         { title: '标题栏悬浮图标位置', detail: '顶栏左侧 / 右侧 / 底栏左侧 / 右侧' },
@@ -3605,7 +4235,6 @@ export struct ReaderSettingsPage {
         { title: '底栏悬浮', detail: '悬浮显示与位置' },
         { title: '底栏模糊', detail: '开关雾化背景' },
         { title: '底栏模糊样式', detail: '纯色 / 渐变' },
-        { title: '底栏模糊透明度', detail: '调整背景透明程度' },
         { title: '底栏液态玻璃', detail: '悬浮底栏背景效果' },
         { title: '底栏按钮液态玻璃', detail: '按钮表面效果' }
       ];
@@ -3722,7 +4351,7 @@ export struct ReaderSettingsPage {
   @Builder
   private bottomActionConfigurationSheet() {
     ReaderSheetShell({
-      scrimColor: '#66000000',
+      scrimColor: '#52000000',
       panelColor: '#D91A1B21',
       panelHeight: '62%',
       onDismiss: () => this.bottomActionConfigVisible = false
@@ -3750,9 +4379,6 @@ export struct ReaderSettingsPage {
                   if (this.getBottomActionOption(item.id)?.scopeLabel) {
                     Text(this.getBottomActionOption(item.id)?.scopeLabel ?? '')
                       .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
-                  }
-                  if (this.getBottomActionOption(item.id)?.migrated === false) {
-                    Text('未迁移').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
                   }
                 }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                 Stack({ alignContent: Alignment.Center }) {
@@ -3930,7 +4556,7 @@ export struct ReaderSettingsPage {
   @Builder
   private topActionConfigurationSheet() {
     ReaderSheetShell({
-      scrimColor: '#66000000',
+      scrimColor: '#52000000',
       panelColor: '#D91A1B21',
       panelHeight: '62%',
       onDismiss: () => this.closeButtonConfigSheet()
@@ -3966,9 +4592,6 @@ export struct ReaderSettingsPage {
                 if (this.getBottomActionOption(item.id)?.scopeLabel) {
                   Text(this.getBottomActionOption(item.id)?.scopeLabel ?? '')
                     .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
-                }
-                if (this.getBottomActionOption(item.id)?.migrated === false) {
-                  Text('未迁移').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
                 }
               }.layoutWeight(1).alignItems(HorizontalAlign.Start)
               // 自定义图标：启用态才出现，未设置显示「+」、已设置显示「×」（上游
@@ -4034,7 +4657,43 @@ export struct ReaderSettingsPage {
   }
 
   build() {
-    if (this.asSheet) {
+    if (this.embedded) {
+      // 内嵌形态：底栏 Surface 已经提供了圆角、底色、模糊与高度上限，
+      // 这里只输出 route 页内容（标题行由 ReaderPage 的 `readerMenuRoutePage` 画）。
+      //
+      // 子浮层（设置项详情 / 底部动作配置 / 顶部图标配置 / 高亮规则 / 取色器）必须一起挂：
+      // 上游 `SystemMenuPage` / `ReadStyleSheet` 里它们都是独立的 `AppModalBottomSheet`，
+      // 叠在页面之上；本地内嵌形态若只输出内容列，点「翻页动画」这类有详情面板的项会
+      // 出现「状态置真但什么都不弹」的假死（r374 修）。
+      // 顶层用 TopStart 对齐：内嵌形态的父级是 ReaderPage 的 Scroll（wrap-content），
+      // 若这里用 Bottom 对齐，内容列会被整体拉到 Stack 底部、上面留一片空白（实测现象）。
+      Stack({ alignContent: Alignment.TopStart }) {
+        Column() {
+          this.settingsContent(false)
+        }.width('100%')
+        if (this.bottomActionConfigVisible) {
+          this.bottomActionConfigurationSheet()
+        }
+        if (this.topActionConfigVisible || this.floatingIconConfigVisible) {
+          this.topActionConfigurationSheet()
+        }
+        if (this.detailSheetVisible) {
+          this.detailSheet()
+        }
+        if (this.highlightRuleSheetVisible) {
+          ReaderHighlightRuleSheet({
+            rules: this.highlightRules,
+            chapterLength: 0,
+            onDismiss: () => this.highlightRuleSheetVisible = false,
+            onSave: (rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> =>
+              this.saveHighlightRulesFromSettings(rules)
+          })
+        }
+        if (this.colorSheetVisible) {
+          this.colorPickerSheet()
+        }
+      }.width('100%')
+    } else if (this.asSheet) {
       Stack({ alignContent: this.selectedSettingsTab === 2 ? Alignment.Center : Alignment.Bottom }) {
         // 上游 scrim 平台默认；此遮罩是点击关闭类，统一 #66000000。
         Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => this.onBack())
@@ -4070,12 +4729,15 @@ export struct ReaderSettingsPage {
               this.saveHighlightRulesFromSettings(rules)
           })
         }
+        if (this.colorSheetVisible) {
+          this.colorPickerSheet()
+        }
       }.width('100%').height('100%')
     } else {
+      // G-08：asSheet=false 且非 embedded = 应用级「阅读界面」页，走上游 ReadConfigScreen.kt 的
+      // 单列三组 + 全尺寸族形态，不再是阅读页内的四页签 Tiny 形态。
       Stack({ alignContent: Alignment.Center }) {
-        Column() {
-          this.settingsContent(false)
-        }.width('100%').height('100%')
+        this.appReadConfigContent()
         if (this.bottomActionConfigVisible) {
           this.bottomActionConfigurationSheet()
         }
@@ -4093,6 +4755,9 @@ export struct ReaderSettingsPage {
             onSave: (rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> =>
               this.saveHighlightRulesFromSettings(rules)
           })
+        }
+        if (this.colorSheetVisible) {
+          this.colorPickerSheet()
         }
       }.width('100%').height('100%')
     }
@@ -4151,103 +4816,125 @@ struct BackgroundStyleActionCard {
 }
 
 @Component
-struct MenuSettingIconStyle {
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetSelectedText') rsetSelectedText: string = '#ECECF0';
-  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
-  @StorageProp('rsetSelectedBg') rsetSelectedBg: string = '#454B62';
-  @StorageProp('rsetChipBg') rsetChipBg: string = '#15161B';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop value: number = 1;
-  onChange: (style: number) => void = (_style: number) => {};
-
-  build() {
-    Column() {
-      Text('底栏图标样式').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).width('100%').margin({ bottom: 10 })
-      Row() {
-        ForEach(['纯色', '色调', '描边'], (label: string, index: number) => {
-          Text(label).fontSize(LABEL_SMALL).fontColor(this.value === index ? this.rsetSelectedText : this.rsetTextTertiary)
-            .layoutWeight(1).textAlign(TextAlign.Center)
-            .backgroundColor(this.value === index ? this.rsetSelectedBg : this.rsetChipBg)
-            .borderRadius(11).padding(9).margin({ left: index === 0 ? 0 : 6 })
-            .onClick(() => this.onChange(index))
-        }, (label: string) => label)
-      }.width('100%')
-    }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
-  }
-}
-
-@Component
 struct MenuSettingSlider {
   // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
   @StorageProp('rsetAccent') rsetAccent: string = '#C6D3FF';
   @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
   @StorageProp('rsetTextSecondary') rsetTextSecondary: string = '#D9DAE0';
+  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
   @StorageProp('rsetTrack') rsetTrack: string = '#454751';
   @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
+  @StorageProp('rsetInnerBg') rsetInnerBg: string = '#292A31';
   @Prop title: string = '';
   @Prop value: number = 5;
   @Prop minValue: number = 1;
   @Prop maxValue: number = 8;
   @Prop stepValue: number = 1;
+  /**
+   * 折叠态第二行描述。上游 `SliderSettingItem.kt:48` 的 `description` 显示在标题下方
+   * （`SettingItem.kt` 的 supportingContent），本地原来是滑杆下另起一行独立 Text，
+   * 与上游「描述属于条目本身」的结构不一致。
+   */
+  @Prop description: string = '';
+  /** 行首图标；undefined 不画（上游 `imageVector` 可空）。 */
+  @Prop icon: Resource | undefined = undefined;
   onChange: (value: number) => void = (_value: number) => {};
+  /** 折叠态默认收起，点整行才出滑杆（上游 TinySliderSettingItem 的 expanded）。 */
+  @State expanded: boolean = false;
 
-  build() {
-    Column() {
-      Row() {
-        Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1)
-        Text(`${this.value}`).fontSize(BODY_SMALL).fontColor(this.rsetTextSecondary)
-      }.width('100%')
-      Slider({ value: this.value, min: this.minValue, max: this.maxValue, step: this.stepValue, style: SliderStyle.InSet })
-        .width('100%').selectedColor(this.rsetAccent).trackColor(this.rsetTrack).blockColor(this.rsetAccent)
-        .showSteps(true).stepColor(this.rsetAccent).stepSize(3)
-        // 拖动期把「滑块正在拖」广播到 AppStorage，阅读页据此把顶栏/底栏压到 30% 以下，
-        // 让用户能看见背后正文的实时变化（上游 `TinySettingItems.kt:349-356` 的
-        // `LocalSliderDragState.startDragging/stopDragging` 同口径）。
-        .onTouch((event: TouchEvent) => {
-          if (event.type === TouchType.Down) {
-            AppStorage.setOrCreate('readerMenuSliderDragging', true);
-          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            AppStorage.setOrCreate('readerMenuSliderDragging', false);
-          }
-        })
-        .onChange((value: number, mode: SliderChangeMode) => {
-          if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-            this.onChange(Math.max(this.minValue, Math.min(this.maxValue, Math.round(value))));
-          }
-        })
-    }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
+  /** 拖动中的预览值：不写设置，松手才落盘（上游 `TinySettingItems.kt:349-356` 同口径）。 */
+  @State previewValue: number = 5;
+
+  private clamp(v: number): number {
+    return Math.max(this.minValue, Math.min(this.maxValue, Math.round(v)));
   }
-}
-
-@Component
-struct MenuSettingChoice {
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetSelectedText') rsetSelectedText: string = '#ECECF0';
-  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
-  @StorageProp('rsetSelectedBg') rsetSelectedBg: string = '#454B62';
-  @StorageProp('rsetChipBg') rsetChipBg: string = '#15161B';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop title: string = '';
-  @Prop value: string = 'page';
-  onChange: (value: string) => void = (_value: string) => {};
 
   build() {
+    // 上游 `TinySettingItems.kt` 的 `TinySliderSettingItem`：折叠态是一行
+    // title + 尾部 `ValueStepper`（− 数值 ＋）；点整行展开才出 `AppSlider`，
+    // 展开区底下还有「编辑 / 默认」两个按钮（`SliderSettingItem.kt:120-150` 的
+    // `ConfirmDismissButtonsRow`）。本地原来是常驻滑杆，行高与交互都与上游不同。
     Column() {
-      Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).width('100%').margin({ bottom: 10 })
       Row() {
-        Text('页码').fontSize(LABEL_SMALL).fontColor(this.value === 'page' ? this.rsetSelectedText : this.rsetTextTertiary)
-          .layoutWeight(1).textAlign(TextAlign.Center)
-          .backgroundColor(this.value === 'page' ? this.rsetSelectedBg : this.rsetChipBg)
-          .borderRadius(11).padding(9).onClick(() => this.onChange('page'))
-        Text('章节').fontSize(LABEL_SMALL).fontColor(this.value === 'chapter' ? this.rsetSelectedText : this.rsetTextTertiary)
-          .layoutWeight(1).textAlign(TextAlign.Center)
-          .backgroundColor(this.value === 'chapter' ? this.rsetSelectedBg : this.rsetChipBg)
-          .borderRadius(11).padding(9).margin({ left: 8 }).onClick(() => this.onChange('chapter'))
-      }.width('100%')
-    }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
+        // 上游 `TinySettingItems.kt:145-153` 的行首图标位。
+        if (this.icon !== undefined) {
+          Image(this.icon).width(18).height(18).fillColor(this.rsetTextTertiary).margin({ right: 8 })
+        }
+        Column() {
+          Text(this.title).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.rsetTextPrimary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          // 上游 `SettingItem.kt:118-142` 的 supportingContent：description 在标题下方，
+          // 空串不占位。
+          if (this.description.length > 0) {
+            Text(this.description).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 2 })
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        // ValueStepper：− 数值 ＋
+        Row() {
+          Text('−').fontSize(BODY_LARGE).fontColor(this.rsetTextPrimary)
+            .width(32).height(32).textAlign(TextAlign.Center)
+            .backgroundColor(this.rsetInnerBg).borderRadius(8)
+            .onClick(() => {
+              const next: number = this.clamp(this.value - this.stepValue);
+              if (next !== this.value) { this.onChange(next); }
+            })
+          Text(`${this.value}`).fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.rsetTextPrimary)
+            .width(34).textAlign(TextAlign.Center)
+          Text('＋').fontSize(BODY_LARGE).fontColor(this.rsetTextPrimary)
+            .width(32).height(32).textAlign(TextAlign.Center)
+            .backgroundColor(this.rsetInnerBg).borderRadius(8)
+            .onClick(() => {
+              const next: number = this.clamp(this.value + this.stepValue);
+              if (next !== this.value) { this.onChange(next); }
+            })
+        }.alignItems(VerticalAlign.Center)
+      }.width('100%').constraintSize({ minHeight: 56 })
+        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .onClick(() => {
+          if (!this.expanded) { this.previewValue = this.value; }
+          this.expanded = !this.expanded;
+        })
+
+      if (this.expanded) {
+        Column() {
+          Slider({ value: this.previewValue, min: this.minValue, max: this.maxValue, step: this.stepValue,
+            style: SliderStyle.InSet })
+            .width('100%').selectedColor(this.rsetAccent).trackColor(this.rsetTrack).blockColor(this.rsetAccent)
+            .showSteps(true).stepColor(this.rsetAccent).stepSize(3)
+            // 拖动期把「滑块正在拖」广播到 AppStorage，阅读页据此把顶栏/底栏压到 30% 以下，
+            // 让用户能看见背后正文的实时变化（上游 `LocalSliderDragState` 同口径）。
+            .onTouch((event: TouchEvent) => {
+              if (event.type === TouchType.Down) {
+                AppStorage.setOrCreate('readerMenuSliderDragging', true);
+              } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+                AppStorage.setOrCreate('readerMenuSliderDragging', false);
+              }
+            })
+            // 拖动中只更新预览，松手才写设置：拖动中每帧写设置会与 value 回流打架、滑块来回跳
+            // （`TinySettingItems.kt:340-348` 注释同口径）。
+            .onChange((value: number, mode: SliderChangeMode) => {
+              if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click) {
+                this.previewValue = this.clamp(value);
+              } else if (mode === SliderChangeMode.End) {
+                const next: number = this.clamp(value);
+                this.previewValue = next;
+                if (next !== this.value) { this.onChange(next); }
+              }
+            })
+          Row() {
+            Text('默认').fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.rsetAccent)
+              .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+              .borderRadius(16).backgroundColor(this.rsetInnerBg)
+              .onClick(() => {
+                this.previewValue = this.minValue;
+                if (this.minValue !== this.value) { this.onChange(this.minValue); }
+              })
+          }.width('100%').justifyContent(FlexAlign.End).margin({ top: 4 })
+        }.width('100%').padding({ left: 12, right: 12, bottom: 12 })
+      }
+    }.width('100%').backgroundColor(this.rsetCardBg).borderRadius(12)
+      .onAppear(() => { this.previewValue = this.value; })
   }
 }
 
@@ -4260,54 +4947,73 @@ struct MenuSettingSwitch {
   @Prop title: string = '';
   @Prop detail: string = '';
   @Prop checked: boolean = false;
+  /** 行首图标；undefined 不画（上游 imageVector 可空）。 */
+  @Prop icon: Resource | undefined = undefined;
   onChange: (enabled: boolean) => void = (_enabled: boolean) => {};
 
   build() {
+    // 上游 `SwitchSettingItem.kt:20` 的 Material 分支把 onClick 挂在整个 SettingItem 上
+    // （`semanticRole = Role.Switch`），开关本体只是 `trailingContent` 的展示件——点标题、
+    // 点空白、点开关任意位置都切换。所以这里整行可点，UiSwitchControl 传 `interactive: false`
+    // 只做展示；否则内层 onClick 会先消费点击、外层收不到（`UiSwitchControl.ets:246-248` 注释）。
     Row() {
+      // 上游 `TinySettingItems.kt:145-153`：imageVector 非空时行首画 18dp 图标
+      //（tint onSurfaceVariant），本地由调用方传 Resource。
+      if (this.icon !== undefined) {
+        Image(this.icon).width(18).height(18).fillColor(this.rsetTextTertiary).margin({ right: 8 })
+      }
       Column() {
         Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary)
-        Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
+        // 上游 `SettingItem.kt` 的 supportingContent 只在 description 非空时渲染，
+        // 空串不占位（本地原来 detail 为空也画一个空 Text + 4vp 上边距）。
+        if (this.detail.length > 0) {
+          Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
+        }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      // 与全仓其它开关统一用 UiSwitchControl：SDK 的 Toggle 无法往滑块里放勾，
-      // 且配色不可控。interactive 保持 true —— 原来就是「开关本体可点」，换成整行可点
-      // 会与调用方已挂的 .onClick(...)（如 showNotMigrated）抢同一次点击。
       UiSwitchControl({
         checked: this.checked,
+        interactive: false,
         onChange: (enabled: boolean) => this.onChange(enabled)
       })
     }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
+      .onClick(() => this.onChange(!this.checked))
   }
 }
 
+/**
+ * 颜色设置行，对齐上游 `ui/widget/components/settingItem/TinySettingItems.kt:439 TinyColorSettingItem`：
+ * 一行「标题 + 尾部色块按钮」，点按钮弹取色面板（上游是 `ColorPickerSheet.kt:51`，本地等价物 UiColorSheet）。
+ * 色块几何照上游私有 `TinyColorSwatch`：28dp 圆；`color == 0`（本地空串）时描边 + 中央「A」。
+ * 本地原来是把一整行色块铺在面板里（自造的色板行），上游没有这种形态。
+ */
 @Component
 struct MenuSettingPalette {
   // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetAccent') rsetAccent: string = '#C6D3FF';
   @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
   @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
   @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
   @Prop title: string = '';
-  @Prop colors: string[] = [];
   @Prop selectedColor: string = '';
-  onChange: (color: string) => void = (_color: string) => {};
+  /** 行首图标；undefined 不画（上游 `imageVector` 可空）。 */
+  @Prop icon: Resource | undefined = undefined;
+  onPick: () => void = () => {};
 
   build() {
-    Column() {
-      Row() {
-        Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1)
-        Text(this.selectedColor).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary)
-      }.width('100%').margin({ bottom: 10 })
-      Row() {
-        ForEach(this.colors, (color: string) => {
-          Stack({ alignContent: Alignment.Center }) {
-            Circle().width(27).height(27).fill(color)
-            if (this.selectedColor.toUpperCase() === color.toUpperCase()) {
-              Circle().width(33).height(33).fill(Color.Transparent)
-                .stroke(this.rsetAccent).strokeWidth(2)
-            }
-          }.width(38).height(38).onClick(() => this.onChange(color))
-        }, (color: string) => color)
-      }.width('100%').justifyContent(FlexAlign.SpaceBetween)
+    Row() {
+      // 上游 `TinySettingItems.kt:145-153` 的行首图标位（`TinyColorSettingItem` 传 Palette）。
+      if (this.icon !== undefined) {
+        Image(this.icon).width(18).height(18).fillColor(this.rsetTextTertiary).margin({ right: 8 })
+      }
+      Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1)
+      Stack({ alignContent: Alignment.Center }) {
+        Circle().width(28).height(28)
+          .fill(this.selectedColor.length > 0 ? this.selectedColor : Color.Transparent)
+          .stroke(this.selectedColor.length > 0 ? Color.Transparent : this.rsetTextTertiary)
+          .strokeWidth(1.5)
+        if (this.selectedColor.length === 0) {
+          Text('A').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextTertiary)
+        }
+      }.width(32).height(32).onClick(() => this.onPick())
     }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
   }
 }
@@ -4315,12 +5021,17 @@ struct MenuSettingPalette {
 @Component
 struct MenuSettingSection {
   // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetAccent') rsetAccent: string = '#C6D3FF';
+  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
   @Prop title: string = '';
 
   build() {
-    Text(this.title).fontSize(BODY_SMALL).fontColor(this.rsetAccent).width('100%')
-      .padding({ left: 4, top: 10, bottom: 4 })
+    // 上游 `ui/widget/components/SectionTitle.kt:14-25`：
+    // `Text(style = labelMediumEmphasized, modifier = fillMaxWidth().padding(vertical = 8.dp),
+    // textAlign = TextAlign.Center)`。字号 13sp Medium（`LegadoTheme.kt:111`），
+    // 颜色不传 → 继承 MaterialTheme 的 contentColor = onSurface（本地 rsetTextPrimary），
+    // 不是强调色；本地原来用 rsetAccent + 左对齐 + 4/10/4 内边距，三处都与上游不同。
+    Text(this.title).fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.rsetTextPrimary).width('100%')
+      .textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
   }
 }
 
@@ -4336,168 +5047,63 @@ struct MenuSettingSegments {
   @Prop choices: string[] = [];
   @Prop selectedIndex: number = 0;
   onSelect: (index: number) => void = (_index: number) => {};
+  /** 菜单开闭，驱动右侧箭头旋转（bindPopup 的 onStateChange 与整行点击都写它）。 */
+  @State menuVisible: boolean = false;
+
+  /** choices → 面板条目：菜单显示文案，key 是下标，当前值带勾。 */
+  private menuItems(): UiMenuItem[] {
+    const result: UiMenuItem[] = [];
+    for (let i = 0; i < this.choices.length; i++) {
+      result.push({ key: `${i}`, title: this.choices[i], selected: i === this.selectedIndex });
+    }
+    return result;
+  }
+
+  @Builder
+  OptionMenu() {
+    UiMenuPanel({
+      items: this.menuItems(),
+      panelWidth: DROPDOWN_MENU_WIDTH,
+      onSelect: (key: string) => {
+        this.menuVisible = false;
+        const index: number = Number(key);
+        if (!Number.isNaN(index)) { this.onSelect(index); }
+      }
+    })
+  }
 
   build() {
+    // 上游 `TinySettingItems.kt` 的 `TinyDropdownSettingItem`：
+    // 行 = title + 尾部 `TextCard(cornerRadius = 8.dp, horizontalPadding = 8.dp,
+    // verticalPadding = 4.dp, text = currentEntry, backgroundColor = surfaceContainerHigh)`
+    // + `RoundDropdownMenu`（点整行弹菜单，选中项 `AppIcon(Check, 18.dp)`）。
+    // 本地原来点整行只回传当前下标、由调用方另开详情面板，不是下拉——这里补成真下拉。
     Row() {
-      Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1).maxLines(1)
+      Text(this.title).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.rsetTextPrimary)
+        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       Text(this.choices[this.selectedIndex] ?? this.choices[0] ?? '')
-        .fontSize(LABEL_SMALL).fontColor(this.rsetTextSecondary).padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.rsetTextPrimary).maxLines(1)
+        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
         .backgroundColor(this.rsetInnerBg).borderRadius(8)
-      Text('⌄').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextTertiary).margin({ left: 4 })
-    }.width('100%').height(46).padding(8).backgroundColor(this.rsetCardBg).borderRadius(12)
-      .onClick(() => this.onSelect(this.selectedIndex))
-  }
-}
-
-@Component
-struct ReaderInfoSettingRow {
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetTextSecondary') rsetTextSecondary: string = '#D9DAE0';
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetInnerBg') rsetInnerBg: string = '#292A31';
-  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop iconKind: number = 0;
-  @Prop title: string = '';
-  @Prop choices: string[] = [];
-  @Prop selectedIndex: number = 0;
-  onSelect: (index: number) => void = (_index: number) => {};
-
-  build() {
-    Row() {
-      if (this.iconKind === 0) {
-        Image($r('app.media.reader_info_heading')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      } else if (this.iconKind === 1) {
-        Image($r('app.media.reader_info_align_left')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      } else if (this.iconKind === 2) {
-        Image($r('app.media.reader_info_align_center')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      } else {
-        Image($r('app.media.reader_info_align_right')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      }
-      Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1).maxLines(1)
-      Text(this.choices[this.selectedIndex] ?? this.choices[0] ?? '')
-        .fontSize(LABEL_SMALL).fontColor(this.rsetTextSecondary).padding({ left: 10, right: 10, top: 6, bottom: 6 })
-        .backgroundColor(this.rsetInnerBg).borderRadius(8)
-      Text('⌄').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextTertiary).margin({ left: 4 })
-    }.width('100%').height(50).padding(10).backgroundColor(this.rsetCardBg).borderRadius(12)
-      .onClick(() => this.onSelect(this.selectedIndex))
-  }
-}
-
-@Component
-struct ReaderInfoColorRow {
-  // 批3：夜色预览占位块改走 rsetChipBgAlt（批2 已指向 surfaceContainerHigh）。
-  @StorageProp('rsetChipBgAlt') rsetChipBgAlt: string = '#1E1F25';
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetTextSecondary') rsetTextSecondary: string = '#D9DAE0';
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop iconKind: number = 4;
-  @Prop title: string = '';
-  @Prop detail: string = '';
-
-  build() {
-    Row() {
-      if (this.iconKind === 4) {
-        Image($r('app.media.reader_info_palette')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      } else {
-        Image($r('app.media.reader_info_color_text')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      }
-      Column() {
-        Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary)
-        Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Row() {
-        Column().width(22).height(22).backgroundColor('#E6E1E7').borderRadius(11)
-        Column().width(22).height(22).backgroundColor(this.rsetChipBgAlt).borderRadius(11).margin({ left: 5 })
-      }
-      Text('›').fontSize(HEADLINE_SMALL).fontColor(this.rsetTextTertiary).margin({ left: 8 })
-    }.width('100%').padding(10).backgroundColor(this.rsetCardBg).borderRadius(12)
-  }
-}
-
-@Component
-struct ReaderInfoSwitchRow {
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetTextSecondary') rsetTextSecondary: string = '#D9DAE0';
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop title: string = '';
-  @Prop detail: string = '';
-  @Prop checked: boolean = false;
-  onChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-
-  build() {
-    Row() {
-      Image($r('app.media.reader_info_minimize')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      Column() {
-        Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary)
-        Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      // 同上：与全仓开关统一，interactive 保持 true（开关本体可点）。
-      UiSwitchControl({
-        checked: this.checked,
-        onChange: (enabled: boolean) => this.onChange(enabled)
+      AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.rsetTextTertiary })
+        .rotate({ angle: this.menuVisible ? 180 : 0 })
+        .animation({ curve: curves.springMotion(0.35, 0.9) })
+        .margin({ left: 4 })
+    }.width('100%').constraintSize({ minHeight: 56 })
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .backgroundColor(this.rsetCardBg).borderRadius(12)
+      .onClick(() => { this.menuVisible = !this.menuVisible; })
+      // 整行合并成一个无障碍节点：上游 `SettingItem.kt:84` 的 `.semantics(mergeDescendants = true)`。
+      .accessibilityGroup(true)
+      .bindPopup(this.menuVisible, {
+        builder: this.OptionMenu,
+        placement: Placement.Bottom,
+        popupColor: '#00000000',
+        enableArrow: false,
+        autoCancel: true,
+        width: DROPDOWN_MENU_WIDTH,
+        onStateChange: (event: PopupStateChangeParam) => { this.menuVisible = event.isVisible; }
       })
-    }.width('100%').padding(10).backgroundColor(this.rsetCardBg).borderRadius(12)
-  }
-}
-
-@Component
-struct ReaderInfoOptionRow {
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetTextSecondary') rsetTextSecondary: string = '#D9DAE0';
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop iconKind: number = 5;
-  @Prop title: string = '';
-  @Prop detail: string = '';
-
-  build() {
-    Row() {
-      Image($r('app.media.reader_info_text_fields')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-      Column() {
-        Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary)
-        Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Text('›').fontSize(HEADLINE_SMALL).fontColor(this.rsetTextTertiary)
-    }.width('100%').padding(10).backgroundColor(this.rsetCardBg).borderRadius(12)
-  }
-}
-
-@Component
-struct ReaderInfoSliderRow {
-  // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
-  @StorageProp('rsetAccent') rsetAccent: string = '#C6D3FF';
-  @StorageProp('rsetTextSecondary') rsetTextSecondary: string = '#D9DAE0';
-  @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
-  @StorageProp('rsetTrack') rsetTrack: string = '#454751';
-  @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
-  @Prop iconKind: number = 6;
-  @Prop title: string = '';
-  @Prop value: number = 16;
-  @Prop minValue: number = 0;
-  @Prop maxValue: number = 100;
-  onChange: (value: number) => void = (_value: number) => {};
-
-  build() {
-    Column() {
-      Row() {
-        Image($r('app.media.reader_info_format_size')).width(20).height(20).fillColor(this.rsetTextSecondary).margin({ right: 14 })
-        Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1)
-        Text(`${this.value}`).fontSize(BODY_SMALL).fontColor(this.rsetTextSecondary)
-      }.width('100%')
-      Slider({ value: this.value, min: this.minValue, max: this.maxValue, step: 1, style: SliderStyle.InSet })
-        .width('100%').selectedColor(this.rsetAccent).trackColor(this.rsetTrack).blockColor(this.rsetAccent)
-        .onChange((value: number, mode: SliderChangeMode) => {
-          if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-            this.onChange(Math.max(this.minValue, Math.min(this.maxValue, Math.round(value))));
-          }
-        })
-    }.width('100%').padding(10).backgroundColor(this.rsetCardBg).borderRadius(12)
   }
 }
 
@@ -4512,10 +5118,23 @@ struct MenuSettingColor {
   @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
   @Prop title: string = '';
   @Prop detail: string = '';
-  /** 日间色；空串表示上游「0 = 未设置」，显示成占位灰。 */
+  /** 日间色；空串表示上游「0 = 未设置」，knob 上画加号。 */
   @Prop dayColor: string = '';
   /** 夜间色；空串同上。 */
   @Prop nightColor: string = '';
+  /** pill 当前朝向的初值；上游 `TinyColorModeSettingItem` 取 `LegadoTheme.isDark`，本地由调用方传当前日夜。 */
+  @Prop readerNightMode: boolean = true;
+  /** 点 knob（色块本体）时触发，上游是 `onClickColor(isNightMode)`。 */
+  onColorTap: () => void = () => {};
+  @State isNightMode: boolean = true;
+
+  aboutToAppear(): void {
+    this.isNightMode = this.readerNightMode;
+  }
+
+  private currentColor(): string {
+    return this.isNightMode ? this.nightColor : this.dayColor;
+  }
 
   build() {
     Row() {
@@ -4523,17 +5142,38 @@ struct MenuSettingColor {
         Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary)
         Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Row() {
-        Column().width(22).height(22)
-          .backgroundColor(this.dayColor.length > 0 ? this.dayColor : this.rsetChipBgAlt)
-          .border({ width: this.dayColor.length > 0 ? 0 : 1, color: this.rsetTrack })
-          .borderRadius(11)
-        Column().width(22).height(22)
-          .backgroundColor(this.nightColor.length > 0 ? this.nightColor : '#E6E1E7')
-          .border({ width: this.nightColor.length > 0 ? 0 : 1, color: this.rsetTrack })
-          .borderRadius(11).margin({ left: 5 })
+      // 上游 `TinySettingItems.kt:511-600 ColorModePill`：60×32 pill，底色 surfaceContainerHigh
+      //（本地 rsetChipBgAlt），内左右两枚 16dp 日夜图标（当前朝向那枚用 onSurface、另一枚
+      // onSurfaceVariant），24dp 圆 knob 左右各留 4dp 内边距并随朝向平移 200ms，
+      // knob 显示当前朝向的颜色，未设置（0）时画加号。pill 本身点击切朝向，knob 点击进选色。
+      Stack({ alignContent: Alignment.Start }) {
+        Row() {
+          AppGlyph({
+            name: 'dark_mode', glyphSize: 16,
+            tint: this.isNightMode ? this.rsetTextPrimary : this.rsetTextTertiary
+          })
+          AppGlyph({
+            name: 'light_mode', glyphSize: 16,
+            tint: this.isNightMode ? this.rsetTextTertiary : this.rsetTextPrimary
+          })
+        }.width('100%').height('100%').justifyContent(FlexAlign.SpaceAround).alignItems(VerticalAlign.Center)
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.currentColor().length === 0) {
+            AppGlyph({ name: 'add', glyphSize: 16, tint: this.rsetTextTertiary })
+          }
+        }
+        .width(24).height(24).borderRadius(12)
+        .backgroundColor(this.currentColor().length > 0 ? this.currentColor() : this.rsetChipBgAlt)
+        .border({ width: this.currentColor().length > 0 ? 0 : 1, color: this.rsetTrack })
+        .margin({ left: 4 })
+        .offset({ x: this.isNightMode ? 28 : 0, y: 0 })
+        .animation({ duration: 200, curve: Curve.EaseInOut })
+        .onClick(() => this.onColorTap())
       }
-      Text('›').fontSize(HEADLINE_SMALL).fontColor(this.rsetTextTertiary).margin({ left: 8 })
+      .width(60).height(32).borderRadius(16)
+      .backgroundColor(this.rsetChipBgAlt)
+      .clip(true)
+      .onClick(() => { this.isNightMode = !this.isNightMode; })
     }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
   }
 }
@@ -4543,19 +5183,98 @@ struct MenuSettingOption {
   // 颜色由主 struct 的 publishReaderSetColors() 广播：浮层形态保持深色，全屏形态跟随主题。
   @StorageProp('rsetTextPrimary') rsetTextPrimary: string = '#E5E6EB';
   @StorageProp('rsetTextTertiary') rsetTextTertiary: string = '#AEB0B9';
+  @StorageProp('rsetAccent') rsetAccent: string = '#C6D3FF';
   @StorageProp('rsetCardBg') rsetCardBg: string = '#202127';
   @Prop title: string = '';
   @Prop detail: string = '';
-  @Prop migrated: boolean = false;
+  /** 行首图标；undefined 不画（上游 `imageVector` 可空）。 */
+  @Prop icon: Resource | undefined = undefined;
+  /**
+   * 候选值；非空时按上游 `ListSettingItem.kt:19 DropdownListSettingItem` 渲染——
+   * 标题 + 描述 + 当前值三段（当前值取 `primary` 色），点整行弹 `RoundDropdownMenu`，
+   * 选中项带勾。空数组时按上游 `ClickableSettingItem.kt` 渲染——尾部一枚右箭头。
+   */
+  @Prop choices: string[] = [];
+  /** 当前选中下标；-1 表示无选中（下拉形态下当前值留空）。 */
+  @Prop selectedIndex: number = -1;
+  onSelectChoice: (index: number) => void = (_index: number) => {};
+  @State menuVisible: boolean = false;
+
+  private currentEntry(): string {
+    if (this.selectedIndex >= 0 && this.selectedIndex < this.choices.length) {
+      return this.choices[this.selectedIndex];
+    }
+    return '';
+  }
+
+  private menuItems(): UiMenuItem[] {
+    return this.choices.map((choice: string, index: number): UiMenuItem => {
+      return { key: `${index}`, title: choice, selected: index === this.selectedIndex };
+    });
+  }
+
+  @Builder
+  OptionMenu() {
+    UiMenuPanel({
+      items: this.menuItems(),
+      panelWidth: DROPDOWN_MENU_WIDTH,
+      onSelect: (key: string) => {
+        this.menuVisible = false;
+        const index = Number(key);
+        if (!Number.isNaN(index)) {
+          this.onSelectChoice(index);
+        }
+      }
+    })
+  }
 
   build() {
     Row() {
+      // 上游 `TinySettingItems.kt:145-153` 的行首图标位。
+      if (this.icon !== undefined) {
+        Image(this.icon).width(18).height(18).fillColor(this.rsetTextTertiary).margin({ right: 8 })
+      }
       Column() {
         Text(this.title).fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary)
-        Text(this.detail).fontSize(LABEL_SMALL).fontColor(this.rsetTextTertiary).margin({ top: 4 })
+        // 上游 `SettingItem.kt:118-142` 的 supportingContent：描述在上（bodySmallEmphasized、
+        // onSurface 0.7 透明），当前值在下（labelMediumEmphasized、primary 色），两行间距 2dp。
+        if (this.detail.length > 0) {
+          Text(this.detail).fontSize(BODY_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
+            .fontColor(this.rsetTextTertiary).margin({ top: 2 })
+        }
+        if (this.choices.length > 0) {
+          Text(this.currentEntry()).fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Medium)
+            .fontColor(this.rsetAccent).margin({ top: 2 })
+        }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Text('›').fontSize(HEADLINE_SMALL).fontColor(this.rsetTextTertiary)
-    }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
+      if (this.choices.length === 0) {
+        // 上游 `ClickableSettingItem.kt` 的默认 trailingContent 就是 ChevronRight。
+        Text('›').fontSize(HEADLINE_SMALL).fontColor(this.rsetTextTertiary)
+      } else {
+        AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.rsetTextTertiary })
+          .rotate({ angle: this.menuVisible ? 180 : 0 })
+          .animation({ curve: curves.springMotion(0.35, 0.9) })
+          .margin({ left: 8 })
+      }
+    }
+    .width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
+    .onClick(() => {
+      if (this.choices.length > 0) {
+        this.menuVisible = !this.menuVisible;
+      }
+    })
+    .accessibilityGroup(true)
+    .bindPopup(this.menuVisible, {
+      builder: this.OptionMenu,
+      placement: Placement.Bottom,
+      popupColor: '#00000000',
+      enableArrow: false,
+      autoCancel: true,
+      width: DROPDOWN_MENU_WIDTH,
+      onStateChange: (event: PopupStateChangeParam) => {
+        this.menuVisible = event.isVisible;
+      }
+    })
   }
 }
 

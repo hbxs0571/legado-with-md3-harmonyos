@@ -4,7 +4,7 @@
 
 [架构说明](ARCHITECTURE.md) 讲的是「本地与上游的组织结构与为什么不重构」，属于工程层。本文件讲的是**语言层**：同一个界面意图，在 Compose 和 ArkUI 里分别怎么写，代价差在哪里。写给两类人看——照着上游搬代码的人，和判断「这件事在两边的工费是否相同」的人。
 
-实测基准：本地 `entry/src/main/ets` 与上游 `app/src/main/java/io/legado/app`；SDK 为 `sdk/default/openharmony`（基线 `6.0.0(20)`，`97c653b` 抬的）。所有数字可复跑，命令在[末节](#八怎么复核本文)。
+实测基准：本地 `entry/src/main/ets` 与上游 `app/src/main/java/io/legado/app`；SDK 为 `sdk/default/openharmony`（基线 `26.0.0`，先由 `97c653b` 抬到 `6.0.0(20)`、本轮再抬到 26）。所有数字可复跑，命令在[末节](#八怎么复核本文)。
 
 ## 一、结论
 

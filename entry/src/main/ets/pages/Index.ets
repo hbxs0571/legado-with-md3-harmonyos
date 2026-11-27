@@ -89,6 +89,8 @@ import { NetworkProbe } from '../lib/NetworkProbe';
 import { PrivacyNoticePage } from './PrivacyNoticePage';
 import { OpenSourceLicensePage } from './OpenSourceLicensePage';
 import { FileManagerPage } from './FileManagerPage';
+import { dismissTopReaderSheet } from '../components/ReaderSheetBackStack';
+import { ReadAloudMorphHost } from '../components/ReadAloudMorphHost';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
@@ -1155,6 +1157,23 @@ struct Index {
   @State aloudTexts: string[] = [];
   /** 听书页全屏浮层显隐（上游 Activity 级 morph 浮层的本地近似）。 */
   @State showReadAloudPlayer: boolean = false;
+  /**
+   * 形变宿主的展开目标。
+   *
+   * 与 `showReadAloudPlayer` 分开：后者是「是否挂载」，本项是「是否展开」。关闭时先把本项置
+   * false 让宿主跑完收起动画（缩回胶囊），动画结束由 `onCollapsed` 再撤挂载；
+   * 跳转到别的页面这类场景直接置 `showReadAloudPlayer = false` 瞬切，不等动画。
+   */
+  @State readAloudPlayerOpen: boolean = false;
+  /**
+   * 播放页是否有弹层（音色/语速/定时）正在展开。
+   *
+   * 上游 `ReadAloudPlayerMorphHost.kt:205-206` 的 `backEnabled =
+   * !configVisible && activeNumberConfig == null && playerState.activeSheet == null`：
+   * 有面板打开时宿主不接管返回键，交给面板自己关。本地播放页把这三个弹层状态
+   * 上报到这里，返回键据此决定先关弹层还是收起播放页。
+   */
+  @State readAloudPlayerSheetOpen: boolean = false;
   /** 听书页背景档（上游 readAloudPlayerBgMode，0..3，随设置持久化）。 */
   @State playerBgMode: number = 1;
   @State aloudVoiceName: string = '聆小珊';
@@ -10014,7 +10033,10 @@ private canWriteInto(dir: string): boolean {
       chapters: chapters,
       chapterCount: chapters.length,
       verified: true,
-      message: ''
+      message: '',
+      chapterWordCount: -1,
+      chapterWordCountText: '',
+      respondTime: -1
     };
     const previousSelected = this.selectedBook;
     this.selectedBook = existing;
@@ -12576,10 +12598,12 @@ private canWriteInto(dir: string): boolean {
     // 批9b：播放器背景档取设置（上游 readAloudPlayerBgMode）。
     this.playerBgMode = this.readAloudSettings.playerBgMode;
     this.showReadAloudPlayer = true;
+    this.readAloudPlayerOpen = true;
   }
 
   private closeReadAloudPlayer(): void {
-    this.showReadAloudPlayer = false;
+    // 先让宿主跑收起动画，动画结束（onCollapsed）再撤挂载。
+    this.readAloudPlayerOpen = false;
   }
 
   /** 听书页切换背景档 → 写回 readAloudPlayerBgMode 偏好（上游同键）。 */
@@ -13664,6 +13688,22 @@ private canWriteInto(dir: string): boolean {
   }
 
   private handleSystemBack(): boolean {
+    // 播放页是 Activity 级 morph 浮层，不在导航栈上，但上游照样接管返回键：
+    // `PlayerMorphHost.kt:106` 的 `backEnabled: Boolean = true` +
+    // `:153` 的 `PredictiveBackHandler(enabled = hostPresent && backEnabled)`，且它
+    // 「播放页打开时重建注册，保持高于后挂载的阅读页返回处理器」（`:151` 注释）。
+    // 播放页的弹层开着时不接管（`ReadAloudPlayerMorphHost.kt:205-206`），交给弹层自己关。
+    if (this.showReadAloudPlayer && this.readAloudPlayerOpen && !this.readAloudPlayerSheetOpen) {
+      this.closeReadAloudPlayer();
+      return true;
+    }
+    // 阅读域底部弹层优先吃掉返回键：上游每个弹层弹出即接管返回键
+    // （`ModalBottomSheet.kt:162` 的 `backHandlerEnabled = properties.shouldDismissOnBackPress`，
+    // `ModalBottomSheetProperties.shouldDismissOnBackPress` 默认 true）。弹层是 Dialog 级浮层，
+    // 排在划词菜单/快速标记这两个 Popup 之前。
+    if (dismissTopReaderSheet()) {
+      return true;
+    }
     if (this.readerImagePreviewOpen) {
       this.readerImagePreviewOpen = false;
       this.readerImagePreviewCloseRevision++;
@@ -17057,9 +17097,25 @@ private canWriteInto(dir: string): boolean {
       this.AppStartGatePanel()
     }
     // 听书界面浮层：上游是 Activity 级 morph 浮层（不在导航栈），本地用根 Stack 全屏浮层近似。
+    // 听书界面是 Activity 级 morph 浮层（上游 `PlayerMorphHost`）：从朗读胶囊那一点长成满屏，
+    // 收起时缩回胶囊。宿主三层（视觉面 / 内容层 / 飞行封面）+ 下拉手势，
+    // 几何全部由 `readaloud/PlayerMorphFrames.ets` 按同一进度插值。
     if (this.showReadAloudPlayer) {
       Stack() {
-        ReadAloudPlayerPage({
+        ReadAloudMorphHost({
+          visible: this.readAloudPlayerOpen,
+          containerColor: this.themeColorSurfacePrimary,
+          coverUri: this.selectedBook.customCoverUri ?? this.selectedBook.coverUri ?? '',
+          coverPlaceholderColor: this.themeColorSurfacePrimary,
+          // 视觉面的背景层由宿主自己画（与内容层分成两层，各自吃不同的透明度），
+          // 所以播放页那边传 showBackground: false 避免画两遍。
+          bgIndex: this.playerBgMode,
+          bgCoverUri: this.selectedBook.customCoverUri ?? this.selectedBook.coverUri ?? '',
+          bgSurfaceColor: this.themeColorSurfacePrimary,
+          onCollapsed: () => { this.showReadAloudPlayer = false; }
+        }) {
+          ReadAloudPlayerPage({
+          onSheetOpenChange: (open: boolean) => { this.readAloudPlayerSheetOpen = open; },
           bookName: this.selectedBook.title,
           author: this.selectedBook.author,
           chapterTitle: this.selectedChapter,
@@ -17083,6 +17139,9 @@ private canWriteInto(dir: string): boolean {
           voiceName: this.aloudVoiceName,
           voiceGroups: this.playerVoiceGroups(),
           bgIndex: this.playerBgMode,
+          // 背景改由形变宿主的视觉面渲染（它要吃「胶囊的脸 → 播放页底色」的交接透明度），
+          // 播放页自己不再画一遍，否则两层背景叠加。
+          showBackground: false,
           onBgModeChange: (mode: number) => this.onPlayerBgModeChange(mode),
           onBack: () => this.closeReadAloudPlayer(),
           onPrevious: () => this.onAloudPrevious(),
@@ -17100,6 +17159,7 @@ private canWriteInto(dir: string): boolean {
             this.onAloudTimerChange(mode, minutes, chapters, finishAfterChapter),
           onOpenConfig: () => this.openPlayerConfig()
         })
+        }
         if (this.showAloudConfig) {
           ReadAloudConfigPanel({
             settings: this.readAloudSettings,
@@ -17139,6 +17199,7 @@ private canWriteInto(dir: string): boolean {
       ChangeSourceSheet({
         book: this.changeSourceBook,
         onClose: () => { this.changeSourceBook = null; },
+        onOpenSourceManage: () => { this.openProfileDetail(ProfileRoute.BOOK_SOURCE_MANAGE); },
         onConfirm: (candidate: ChangeSourceCandidate, options: ChangeSourceMigrationOptions) =>
           this.applyChangeSource(candidate, options)
       })

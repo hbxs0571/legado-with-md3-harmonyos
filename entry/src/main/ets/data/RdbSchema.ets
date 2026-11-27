@@ -13,8 +13,8 @@ import { relationalStore } from '@kit.ArkData';
  * 列定义带上之后，查询里即使漏写 COLLATE 也会按拼音序。
  */
 export class RdbSchema {
-  /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。v13：RSS 阅读链路批追加 `rssArticles` / `rssReadRecords` 两表与 rssReadRecords 的 origin 索引（上游 RssArticle.kt / RssReadRecord.kt 的实体表）。 */
-  static readonly version: number = 12;
+  /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。v13：RSS 阅读链路批追加 `rssArticles` / `rssReadRecords` 两表与 rssReadRecords 的 origin 索引（上游 RssArticle.kt / RssReadRecord.kt 的实体表）。v13 同批追加 cast 三表（chapter_role_assignments / cast_characters / bgm_scene_marks）与其索引（上游 ChapterRoleAssignment.kt / CastCharacter.kt / BgmSceneMark.kt 的实体表）。v14：云 TTS 批追加 `cloud_tts_engines` 表与其 (provider, enabled) 索引（上游 CloudTtsEngineEntity.kt 的实体表）。v15：音色绑定批追加 `book_voice_bindings` 表与其两个索引（上游 ReadAloudSpeech.kt:48-70 的 BookVoiceBindingEntity）。v16：角色声音池批追加 `voice_pool_groups` / `voice_pools` / `voice_pool_members` 三表与其索引（上游 VoicePoolEntities.kt 的三个实体表；分组可嵌套、池成员是多对多独立表）。v17：背景音乐池批追加 `bgm_pool_groups` / `bgm_pools` / `bgm_pool_members` / `bgm_tracks` 四表与其索引（上游 BgmPoolEntities.kt 的四个实体表；配乐库扁平、池成员多对多、分组可嵌套）。v18：变声器批追加 `voice_effect_presets` 表与其 (enabled, order) 索引（上游 VoiceEffectPreset.kt 的实体表；主键用名字而不是 id，角色表按名字引用，导库换设备后仍认得）。v19：正则角色批追加 `regex_cast_rules` / `regex_cast_groups` 两表与其索引（上游 RegexCastRule.kt / RegexCastGroup.kt 的实体表；规则自增 id、分组用 UUID 且 (parentId, name) 唯一）。v20：AI 助手批追加 `ai_provider_profiles` / `ai_model_profiles` / `ai_chat_conversations` / `ai_chat_messages` / `ai_memory` / `ai_artifacts` / `ai_prompt_presets` / `ai_task_presets` 八张表与其索引（上游 data/entities/ 下八个 AI Room 实体；ai_memory 是复合主键 conversationId + key）。v21：听书音频下载批追加 `read_aloud_audio_downloads` 表与其 bookUrl 索引（上游 ReadAloudAudioDownload.kt 的 Room 实体；复合主键 bookUrl + chapterIndex，files 是本章音频文件名清单）。 */
+  static readonly version: number = 21;
 
   /** bookmarks：上游 Bookmark.kt，主键 time，索引 (bookName, bookAuthor)。 */
   static readonly createBookmarks: string =
@@ -518,6 +518,392 @@ export class RdbSchema {
     'CREATE UNIQUE INDEX IF NOT EXISTS `index_read_aloud_voices_engine` ' +
     'ON `read_aloud_voices` (`engineType`, `engineId`, `speakerId`)';
 
+  // v14（云 TTS 批）：一行云引擎配置，逐列对齐上游
+  // data/entities/CloudTtsEngineEntity.kt 的 13 列（id/name/provider 无默认值，
+  // baseUrl/apiKey/secretKey/region/appId/model 默认空串，optionsJson 默认 "{}"，
+  // enabled 默认 1，createdAt/updatedAt 无默认值由写入方给）。
+  static readonly createCloudTtsEngines: string =
+    'CREATE TABLE IF NOT EXISTS `cloud_tts_engines` (' +
+    '`id` TEXT NOT NULL, ' +
+    '`name` TEXT NOT NULL, ' +
+    '`provider` TEXT NOT NULL, ' +
+    '`baseUrl` TEXT NOT NULL DEFAULT \'\', ' +
+    '`apiKey` TEXT NOT NULL DEFAULT \'\', ' +
+    '`secretKey` TEXT NOT NULL DEFAULT \'\', ' +
+    '`region` TEXT NOT NULL DEFAULT \'\', ' +
+    '`appId` TEXT NOT NULL DEFAULT \'\', ' +
+    '`model` TEXT NOT NULL DEFAULT \'\', ' +
+    '`optionsJson` TEXT NOT NULL DEFAULT \'{}\', ' +
+    '`enabled` INTEGER NOT NULL DEFAULT 1, ' +
+    '`createdAt` INTEGER NOT NULL DEFAULT 0, ' +
+    '`updatedAt` INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(`id`)' +
+    ')';
+
+  static readonly createCloudTtsEnginesProviderIndex: string =
+    'CREATE INDEX IF NOT EXISTS `index_cloud_tts_engines_provider` ' +
+    'ON `cloud_tts_engines` (`provider`, `enabled`)';
+
+  // v15（音色绑定批）：逐列对齐上游 data/entities/ReadAloudSpeech.kt:48-70 的
+  // BookVoiceBindingEntity —— 复合主键 (bookUrl, subjectType, subjectId)，
+  // 两个索引 (bookUrl, subjectType) 与 voiceId。这是发音链路读音色的权威来源，
+  // 与 cast_characters.voiceId 的关系是「角色行给界面用、绑定行给发音用」，
+  // 上游 CastVoicePicker.kt:60-118 把前者镜像到后者。
+  static readonly createBookVoiceBindings: string =
+    'CREATE TABLE IF NOT EXISTS book_voice_bindings (' +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    "subjectType TEXT NOT NULL DEFAULT '', " +
+    "subjectId TEXT NOT NULL DEFAULT '', " +
+    "voiceId TEXT NOT NULL DEFAULT '', " +
+    'locked INTEGER NOT NULL DEFAULT 0, ' +
+    "source TEXT NOT NULL DEFAULT 'user', " +
+    'confidence REAL NOT NULL DEFAULT 1, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(bookUrl, subjectType, subjectId))';
+  static readonly createBookVoiceBindingsSubjectIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_book_voice_bindings_bookUrl_subjectType ' +
+    'ON book_voice_bindings (bookUrl, subjectType)';
+  static readonly createBookVoiceBindingsVoiceIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_book_voice_bindings_voiceId ' +
+    'ON book_voice_bindings (voiceId)';
+
+  // v16（角色声音池批）：三张表逐列对齐上游 data/entities/VoicePoolEntities.kt。
+  // 分组是独立实体、可嵌套（parentId 指回本表，空串 = 根层），行为等同文件夹；
+  // 池的 groupName 是旧版兼容显示路径（写操作由 VoicePoolStore 同步刷新成 groupId 的路径）；
+  // 成员单独一张表而不给 read_aloud_voices 加列，因为音色行会被引擎同步 REPLACE 重建，
+  // 成员关系必须与音色行生命周期解耦。
+  static readonly createVoicePoolGroups: string =
+    'CREATE TABLE IF NOT EXISTS voice_pool_groups (' +
+    'id TEXT NOT NULL, ' +
+    'name TEXT NOT NULL, ' +
+    "parentId TEXT NOT NULL DEFAULT '', " +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createVoicePoolGroupsParentIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_voice_pool_groups_parentId ' +
+    'ON voice_pool_groups (parentId)';
+  static readonly createVoicePoolGroupsParentNameIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_voice_pool_groups_parentId_name ' +
+    'ON voice_pool_groups (parentId, name)';
+
+  static readonly createVoicePools: string =
+    'CREATE TABLE IF NOT EXISTS voice_pools (' +
+    'id TEXT NOT NULL, ' +
+    'name TEXT NOT NULL, ' +
+    "groupId TEXT NOT NULL DEFAULT '', " +
+    "groupName TEXT NOT NULL DEFAULT '', " +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'isDefault INTEGER NOT NULL DEFAULT 0, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createVoicePoolsNameIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_voice_pools_name ON voice_pools (name)';
+  static readonly createVoicePoolsGroupOrderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_voice_pools_groupId_order ON voice_pools (groupId, `order`)';
+  static readonly createVoicePoolsGroupNameIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_voice_pools_groupName_name ON voice_pools (groupName, name)';
+
+  static readonly createVoicePoolMembers: string =
+    'CREATE TABLE IF NOT EXISTS voice_pool_members (' +
+    'poolId TEXT NOT NULL, ' +
+    'voiceId TEXT NOT NULL, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'PRIMARY KEY(poolId, voiceId))';
+  static readonly createVoicePoolMembersVoiceIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_voice_pool_members_voiceId ' +
+    'ON voice_pool_members (voiceId)';
+  static readonly createVoicePoolMembersPoolIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_voice_pool_members_poolId ' +
+    'ON voice_pool_members (poolId)';
+
+  // v17（背景音乐池批）：四张表逐列对齐上游 data/entities/BgmPoolEntities.kt。
+  // 与角色声音池同构（分组可嵌套、池成员多对多独立表），但配乐库本身是扁平一张表：
+  // 用户导入的音频复制进应用私有目录，只记副本绝对路径，不记 content uri——
+  // uri 权限在部分厂商 ROM 上不可持久化，原文件被删/移动也会让播放直接失败。
+  static readonly createBgmPoolGroups: string =
+    'CREATE TABLE IF NOT EXISTS bgm_pool_groups (' +
+    'id TEXT NOT NULL, ' +
+    'name TEXT NOT NULL, ' +
+    "parentId TEXT NOT NULL DEFAULT '', " +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createBgmPoolGroupsParentIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_bgm_pool_groups_parentId ' +
+    'ON bgm_pool_groups (parentId)';
+  static readonly createBgmPoolGroupsParentNameIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_bgm_pool_groups_parentId_name ' +
+    'ON bgm_pool_groups (parentId, name)';
+
+  // 注意：bgm_pools 没有 groupName 列（与 voice_pools 不同），分组显示路径由 Store 现查分组树填。
+  static readonly createBgmPools: string =
+    'CREATE TABLE IF NOT EXISTS bgm_pools (' +
+    'id TEXT NOT NULL, ' +
+    'name TEXT NOT NULL, ' +
+    "groupId TEXT NOT NULL DEFAULT '', " +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createBgmPoolsNameIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_bgm_pools_name ON bgm_pools (name)';
+  static readonly createBgmPoolsGroupOrderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_bgm_pools_groupId_order ON bgm_pools (groupId, `order`)';
+
+  static readonly createBgmPoolMembers: string =
+    'CREATE TABLE IF NOT EXISTS bgm_pool_members (' +
+    'poolId TEXT NOT NULL, ' +
+    'trackId TEXT NOT NULL, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'PRIMARY KEY(poolId, trackId))';
+  static readonly createBgmPoolMembersTrackIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_bgm_pool_members_trackId ' +
+    'ON bgm_pool_members (trackId)';
+  static readonly createBgmPoolMembersPoolIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_bgm_pool_members_poolId ' +
+    'ON bgm_pool_members (poolId)';
+
+  // 配乐库：导入时把音频复制进 externalFiles/bgm，这里只记副本绝对路径与元数据。
+  // volume 是「这条曲子自己偏响/偏闷」那一层，实际播放还要乘总音量与段内音量。
+  static readonly createBgmTracks: string =
+    'CREATE TABLE IF NOT EXISTS bgm_tracks (' +
+    'id TEXT NOT NULL, ' +
+    'name TEXT NOT NULL, ' +
+    'path TEXT NOT NULL, ' +
+    'durationMs INTEGER NOT NULL DEFAULT 0, ' +
+    'sizeBytes INTEGER NOT NULL DEFAULT 0, ' +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'volume REAL NOT NULL DEFAULT 1.0, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createBgmTracksNameIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_bgm_tracks_name ON bgm_tracks (name)';
+
+  // 变声器预设（v18）：上游 VoiceEffectPreset.kt。
+  // 主键是 name 不是 id —— 角色表里存的就是预设名，导库换设备后仍认得出来；
+  // 找不到预设时按「不变声」处理，不会因为一条过期记录让朗读失败。
+  static readonly createVoiceEffectPresets: string =
+    'CREATE TABLE IF NOT EXISTS voice_effect_presets (' +
+    'name TEXT NOT NULL, ' +
+    'pitch REAL NOT NULL DEFAULT 1, ' +
+    'speed REAL NOT NULL DEFAULT 1, ' +
+    'reverbPreset INTEGER NOT NULL DEFAULT 0, ' +
+    'metal INTEGER NOT NULL DEFAULT 0, ' +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    'builtin INTEGER NOT NULL DEFAULT 0, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(name))';
+  static readonly createVoiceEffectPresetsEnabledOrderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_voice_effect_presets_enabled_order ' +
+    'ON voice_effect_presets (enabled, `order`)';
+  // v19：正则角色规则表（上游 RegexCastRule.kt）。id 自增；poolKind 只有 role / bgm 两值；
+  // scope / excludeScope 是可空的书名/书源名筛选串（空 = 不限）。
+  static readonly createRegexCastRules: string =
+    'CREATE TABLE IF NOT EXISTS regex_cast_rules (' +
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+      'name TEXT NOT NULL DEFAULT \'\', ' +
+      'pattern TEXT NOT NULL DEFAULT \'\', ' +
+      'useRegex INTEGER NOT NULL DEFAULT 1, ' +
+      'poolKind TEXT NOT NULL DEFAULT \'role\', ' +
+      'poolId TEXT NOT NULL DEFAULT \'\', ' +
+      'itemId TEXT NOT NULL DEFAULT \'\', ' +
+      'voiceEffect TEXT NOT NULL DEFAULT \'\', ' +
+      'groupId TEXT NOT NULL DEFAULT \'\', ' +
+      'enabled INTEGER NOT NULL DEFAULT 1, ' +
+      '\'order\' INTEGER NOT NULL DEFAULT 0, ' +
+      'scope TEXT, ' +
+      'excludeScope TEXT, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createRegexCastRulesEnabledOrderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_regex_cast_rules_enabled_order ' +
+      'ON regex_cast_rules (enabled, \'order\')';
+
+  static readonly createRegexCastRulesGroupOrderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_regex_cast_rules_group_order ' +
+      'ON regex_cast_rules (groupId, \'order\')';
+
+  // v19：正则角色分组表（上游 RegexCastGroup.kt）。parentId 空串 = 根层；
+  // (parentId, name) 唯一——同父同名必须复用本机节点，另起 UUID 会撞唯一索引。
+  static readonly createRegexCastGroups: string =
+    'CREATE TABLE IF NOT EXISTS regex_cast_groups (' +
+      'id TEXT PRIMARY KEY, ' +
+      'name TEXT NOT NULL, ' +
+      'parentId TEXT NOT NULL DEFAULT \'\', ' +
+      '\'order\' INTEGER NOT NULL DEFAULT 0, ' +
+      'enabled INTEGER NOT NULL DEFAULT 1, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createRegexCastGroupsParentIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_regex_cast_groups_parent ON regex_cast_groups (parentId)';
+
+  static readonly createRegexCastGroupsParentNameIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_regex_cast_groups_parent_name ' +
+      'ON regex_cast_groups (parentId, name)';
+
+  static readonly createRegexCastGroupsParentOrderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_regex_cast_groups_parent_order ' +
+      'ON regex_cast_groups (parentId, \'order\')';
+
+  /** ai_provider_profiles：上游 AiProviderProfile.kt。 */
+  static readonly createAiProviderProfiles: string =
+    'CREATE TABLE IF NOT EXISTS ai_provider_profiles (' +
+      'id TEXT PRIMARY KEY, ' +
+      'name TEXT NOT NULL, ' +
+      'protocol TEXT NOT NULL, ' +
+      'baseUrl TEXT NOT NULL, ' +
+      'modelsUrl TEXT, ' +
+      'apiKey TEXT NOT NULL DEFAULT \'\', ' +
+      'authType TEXT NOT NULL DEFAULT \'bearer\', ' +
+      'secretRef TEXT, ' +
+      'headersJson TEXT, ' +
+      'chatPath TEXT, ' +
+      'responsesPath TEXT, ' +
+      'messagesPath TEXT, ' +
+      'modelsPath TEXT, ' +
+      'customHeadersJson TEXT, ' +
+      'enabled INTEGER NOT NULL DEFAULT 1, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  /** ai_model_profiles：上游 AiModelProfile.kt，索引 providerId。 */
+  static readonly createAiModelProfiles: string =
+    'CREATE TABLE IF NOT EXISTS ai_model_profiles (' +
+      'id TEXT PRIMARY KEY, ' +
+      'providerId TEXT NOT NULL, ' +
+      'displayName TEXT NOT NULL, ' +
+      'modelId TEXT NOT NULL, ' +
+      'contextWindow INTEGER NOT NULL DEFAULT 0, ' +
+      'maxOutputTokens INTEGER NOT NULL DEFAULT 0, ' +
+      'capabilities TEXT NOT NULL DEFAULT \'\', ' +
+      'defaultParamsJson TEXT, ' +
+      'enabled INTEGER NOT NULL DEFAULT 1, ' +
+      'sortNumber INTEGER NOT NULL DEFAULT 0, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createAiModelProfilesProviderIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_model_profiles_provider ON ai_model_profiles (providerId)';
+
+  /** ai_chat_conversations：上游 AiChatConversation.kt。 */
+  static readonly createAiChatConversations: string =
+    'CREATE TABLE IF NOT EXISTS ai_chat_conversations (' +
+      'id TEXT PRIMARY KEY, ' +
+      'title TEXT NOT NULL, ' +
+      'reasoningLevel TEXT NOT NULL DEFAULT \'auto\', ' +
+      'modelProfileId TEXT, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  /** ai_chat_messages：上游 AiChatMessage.kt，索引 conversationId + createdAt。 */
+  static readonly createAiChatMessages: string =
+    'CREATE TABLE IF NOT EXISTS ai_chat_messages (' +
+      'id TEXT PRIMARY KEY, ' +
+      'conversationId TEXT NOT NULL, ' +
+      'role TEXT NOT NULL, ' +
+      'partsJson TEXT NOT NULL, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'branchIndex INTEGER NOT NULL DEFAULT 0, ' +
+      'isSelected INTEGER NOT NULL DEFAULT 1, ' +
+      'parentMessageId TEXT, ' +
+      'thinkingDuration INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createAiChatMessagesConversationIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_chat_messages_conversation ' +
+      'ON ai_chat_messages (conversationId, createdAt)';
+
+  /** ai_memory：上游 AiMemory.kt，复合主键 conversationId + key（空串表示全局记忆）。 */
+  static readonly createAiMemory: string =
+    'CREATE TABLE IF NOT EXISTS ai_memory (' +
+      'conversationId TEXT NOT NULL, ' +
+      'key TEXT NOT NULL, ' +
+      'value TEXT NOT NULL, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+      'PRIMARY KEY (conversationId, key))';
+
+  static readonly createAiMemoryConversationIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_memory_conversation ON ai_memory (conversationId)';
+
+  /** ai_artifacts：上游 AiArtifact.kt，两个索引分别是书内定位与去重键。 */
+  static readonly createAiArtifacts: string =
+    'CREATE TABLE IF NOT EXISTS ai_artifacts (' +
+      'id TEXT PRIMARY KEY, ' +
+      'taskType TEXT NOT NULL, ' +
+      'bookUrl TEXT NOT NULL, ' +
+      'chapterIndex INTEGER, ' +
+      'contentHash TEXT NOT NULL, ' +
+      'promptHash TEXT NOT NULL, ' +
+      'modelProfileId TEXT NOT NULL, ' +
+      'status INTEGER NOT NULL DEFAULT 0, ' +
+      'output TEXT, ' +
+      'errorMessage TEXT, ' +
+      'schemaVersion INTEGER NOT NULL DEFAULT 1, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createAiArtifactsBookIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_artifacts_book ' +
+      'ON ai_artifacts (bookUrl, chapterIndex, taskType)';
+
+  static readonly createAiArtifactsHashIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_artifacts_hash ' +
+      'ON ai_artifacts (contentHash, promptHash, modelProfileId)';
+
+  /** ai_prompt_presets：上游 AiPromptPreset.kt。 */
+  static readonly createAiPromptPresets: string =
+    'CREATE TABLE IF NOT EXISTS ai_prompt_presets (' +
+      'id TEXT PRIMARY KEY, ' +
+      'taskType TEXT NOT NULL, ' +
+      'name TEXT NOT NULL, ' +
+      'instruction TEXT NOT NULL, ' +
+      'enabled INTEGER NOT NULL DEFAULT 1, ' +
+      'builtIn INTEGER NOT NULL DEFAULT 0, ' +
+      'sortNumber INTEGER NOT NULL DEFAULT 0, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createAiPromptPresetsTaskIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_prompt_presets_task ' +
+      'ON ai_prompt_presets (taskType, enabled, sortNumber)';
+
+  /** ai_task_presets：上游 AiTaskPreset.kt，两个索引。 */
+  static readonly createAiTaskPresets: string =
+    'CREATE TABLE IF NOT EXISTS ai_task_presets (' +
+      'id TEXT PRIMARY KEY, ' +
+      'taskType TEXT NOT NULL, ' +
+      'name TEXT NOT NULL, ' +
+      'modelProfileId TEXT NOT NULL, ' +
+      'promptTemplate TEXT NOT NULL, ' +
+      'paramsJson TEXT, ' +
+      'chunkPolicyJson TEXT, ' +
+      'enabled INTEGER NOT NULL DEFAULT 1, ' +
+      'isDefault INTEGER NOT NULL DEFAULT 0, ' +
+      'sortNumber INTEGER NOT NULL DEFAULT 0, ' +
+      'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+      'updatedAt INTEGER NOT NULL DEFAULT 0)';
+
+  static readonly createAiTaskPresetsTaskIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_task_presets_task ON ai_task_presets (taskType)';
+
+  static readonly createAiTaskPresetsModelIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_ai_task_presets_model ON ai_task_presets (modelProfileId)';
+
+
   // 第六批（ZIP 总账 A 组四类）：无外键依赖，追加在末尾即可。
   // 四张表都存 sourceJson（整条条目的 JSON 文本）做往返真值，
   // 前面几列是它的派生列，只供 SQL 排序与筛选，不单独写。
@@ -785,6 +1171,92 @@ export class RdbSchema {
     '`serialNo` INTEGER NOT NULL DEFAULT 0, ' +
     'PRIMARY KEY(`type`, `key`))';
 
+  /**
+   * cast 三表：角色演出（配音分配、配音角色、配乐场景）。
+   * 逐列对齐上游 ChapterRoleAssignment.kt / CastCharacter.kt / BgmSceneMark.kt，
+   * 主键与索引也照抄 @Entity 的 primaryKeys / indices 声明。
+   * chapter_role_assignments 的 quoteOrdinal 是「章内开引号序号」，
+   * 与 BgmSceneMark.paragraphOrdinal（正文段落序号）一样都是注入后的语义坐标。
+   */
+  static readonly createChapterRoleAssignments: string =
+    'CREATE TABLE IF NOT EXISTS chapter_role_assignments (' +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    'chapterIndex INTEGER NOT NULL DEFAULT 0, ' +
+    'quoteOrdinal INTEGER NOT NULL DEFAULT 0, ' +
+    "characterId TEXT NOT NULL DEFAULT '', " +
+    "characterName TEXT NOT NULL DEFAULT '', " +
+    "voicePoolLabel TEXT NOT NULL DEFAULT '', " +
+    "voiceEffect TEXT NOT NULL DEFAULT '', " +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(bookUrl, chapterIndex, quoteOrdinal))';
+  static readonly createChapterRoleAssignmentsChapterIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_chapter_role_assignments_bookUrl_chapterIndex ' +
+    'ON chapter_role_assignments (bookUrl, chapterIndex)';
+  static readonly createChapterRoleAssignmentsCharacterIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_chapter_role_assignments_characterId ' +
+    'ON chapter_role_assignments (characterId)';
+
+  static readonly createCastCharacters: string =
+    'CREATE TABLE IF NOT EXISTS cast_characters (' +
+    'id TEXT PRIMARY KEY, ' +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    "name TEXT NOT NULL DEFAULT '', " +
+    "poolLabel TEXT NOT NULL DEFAULT '', " +
+    "voiceId TEXT NOT NULL DEFAULT '', " +
+    "voiceEffect TEXT NOT NULL DEFAULT '', " +
+    'sortOrder INTEGER NOT NULL DEFAULT 0, ' +
+    "bubbleRuleJson TEXT NOT NULL DEFAULT '', " +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0' +
+    ')';
+  static readonly createCastCharactersIdentityIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_cast_characters_bookUrl_name_poolLabel ' +
+    'ON cast_characters (bookUrl, name, poolLabel)';
+  static readonly createCastCharactersBookIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_cast_characters_bookUrl ' +
+    'ON cast_characters (bookUrl)';
+
+  static readonly createBgmSceneMarks: string =
+    'CREATE TABLE IF NOT EXISTS bgm_scene_marks (' +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    'chapterIndex INTEGER NOT NULL DEFAULT 0, ' +
+    'paragraphOrdinal INTEGER NOT NULL DEFAULT 0, ' +
+    "poolName TEXT NOT NULL DEFAULT '', " +
+    "trackName TEXT NOT NULL DEFAULT '', " +
+    'enabled INTEGER NOT NULL DEFAULT 1, ' +
+    'volume REAL NOT NULL DEFAULT 1, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(bookUrl, chapterIndex, paragraphOrdinal))';
+  static readonly createBgmSceneMarksChapterIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_bgm_scene_marks_bookUrl_chapterIndex ' +
+    'ON bgm_scene_marks (bookUrl, chapterIndex)';
+  static readonly createBgmSceneMarksBookIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_bgm_scene_marks_bookUrl ' +
+    'ON bgm_scene_marks (bookUrl)';
+
+  /**
+   * 听书音频下载记录，对齐上游 `data/entities/ReadAloudAudioDownload.kt` 的 Room 实体：
+   * 音频文件本身落在 `filesDir/readAloudAudio/<书的 md5>/` 下，文件名的算法与朗读缓存
+   * 完全一致（引擎 + 语速 + 句子文本的 md5），所以朗读时只要在这两个目录里找到同名
+   * 文件就直接播，不再联网合成。
+   *
+   * `files` 是这一章用到的文件名清单（逗号分隔）。文件名是内容哈希，反推不出「哪一章
+   * 产出了哪些文件」，不记下来就没法把一章干净地删掉；顺带它就是「这一章下载了几句」。
+   */
+  static readonly createReadAloudAudioDownloads: string =
+    'CREATE TABLE IF NOT EXISTS read_aloud_audio_downloads (' +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    'chapterIndex INTEGER NOT NULL DEFAULT 0, ' +
+    "title TEXT NOT NULL DEFAULT '', " +
+    "files TEXT NOT NULL DEFAULT '', " +
+    'createTime INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(bookUrl, chapterIndex))';
+  static readonly createReadAloudAudioDownloadsBookIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_read_aloud_audio_downloads_bookUrl ' +
+    'ON read_aloud_audio_downloads (bookUrl)';
+
   /** 全部建表语句，按依赖顺序排列。 */
   private static readonly allStatements: string[] = [
     RdbSchema.createBookmarks,
@@ -859,7 +1331,76 @@ export class RdbSchema {
     // 探索页批：searchBooks 表与两个索引（v12）；外键指向 book_sources，表必须先于索引建出
     RdbSchema.createSearchBooks,
     RdbSchema.createSearchBooksIndexBookUrl,
-    RdbSchema.createSearchBooksIndexOrigin
+    RdbSchema.createSearchBooksIndexOrigin,
+    // cast 批：三表与其索引（v13）；无外键依赖，索引排在表之后
+    RdbSchema.createChapterRoleAssignments,
+    RdbSchema.createChapterRoleAssignmentsChapterIndex,
+    RdbSchema.createChapterRoleAssignmentsCharacterIndex,
+    RdbSchema.createCastCharacters,
+    RdbSchema.createCastCharactersIdentityIndex,
+    RdbSchema.createCastCharactersBookIndex,
+    RdbSchema.createBgmSceneMarks,
+    RdbSchema.createBgmSceneMarksChapterIndex,
+    RdbSchema.createBgmSceneMarksBookIndex,
+    // 听书音频下载批：read_aloud_audio_downloads 表与其 bookUrl 索引（v21）；无外键依赖，索引排在表之后
+    RdbSchema.createReadAloudAudioDownloads,
+    RdbSchema.createReadAloudAudioDownloadsBookIndex,
+    // 云 TTS 批：cloud_tts_engines 表与其 (provider, enabled) 索引（v14）；无外键依赖，索引排在表之后
+    RdbSchema.createCloudTtsEngines,
+    RdbSchema.createCloudTtsEnginesProviderIndex,
+    // 音色绑定批：book_voice_bindings 表与其两个索引（v15）；无外键依赖，索引排在表之后
+    RdbSchema.createBookVoiceBindings,
+    RdbSchema.createBookVoiceBindingsSubjectIndex,
+    RdbSchema.createBookVoiceBindingsVoiceIndex,
+    // 角色声音池批：三张表与其索引（v16）；无外键依赖，索引排在表之后
+    RdbSchema.createVoicePoolGroups,
+    RdbSchema.createVoicePoolGroupsParentIndex,
+    RdbSchema.createVoicePoolGroupsParentNameIndex,
+    RdbSchema.createVoicePools,
+    RdbSchema.createVoicePoolsNameIndex,
+    RdbSchema.createVoicePoolsGroupOrderIndex,
+    RdbSchema.createVoicePoolsGroupNameIndex,
+    RdbSchema.createVoicePoolMembers,
+    RdbSchema.createVoicePoolMembersVoiceIndex,
+    RdbSchema.createVoicePoolMembersPoolIndex,
+    // 背景音乐池批：四张表与其索引（v17）；无外键依赖，索引排在表之后
+    RdbSchema.createBgmPoolGroups,
+    RdbSchema.createBgmPoolGroupsParentIndex,
+    RdbSchema.createBgmPoolGroupsParentNameIndex,
+    RdbSchema.createBgmPools,
+    RdbSchema.createBgmPoolsNameIndex,
+    RdbSchema.createBgmPoolsGroupOrderIndex,
+    RdbSchema.createBgmPoolMembers,
+    RdbSchema.createBgmPoolMembersTrackIndex,
+    RdbSchema.createBgmPoolMembersPoolIndex,
+    RdbSchema.createBgmTracks,
+    RdbSchema.createBgmTracksNameIndex,
+    // 变声器批：预设表与其索引（v18）
+    RdbSchema.createVoiceEffectPresets,
+    RdbSchema.createVoiceEffectPresetsEnabledOrderIndex,
+    RdbSchema.createRegexCastRules,
+    RdbSchema.createRegexCastRulesEnabledOrderIndex,
+    RdbSchema.createRegexCastRulesGroupOrderIndex,
+    RdbSchema.createRegexCastGroups,
+    RdbSchema.createRegexCastGroupsParentIndex,
+    RdbSchema.createRegexCastGroupsParentNameIndex,
+    RdbSchema.createRegexCastGroupsParentOrderIndex,
+    RdbSchema.createAiProviderProfiles,
+    RdbSchema.createAiModelProfiles,
+    RdbSchema.createAiModelProfilesProviderIndex,
+    RdbSchema.createAiChatConversations,
+    RdbSchema.createAiChatMessages,
+    RdbSchema.createAiChatMessagesConversationIndex,
+    RdbSchema.createAiMemory,
+    RdbSchema.createAiMemoryConversationIndex,
+    RdbSchema.createAiArtifacts,
+    RdbSchema.createAiArtifactsBookIndex,
+    RdbSchema.createAiArtifactsHashIndex,
+    RdbSchema.createAiPromptPresets,
+    RdbSchema.createAiPromptPresetsTaskIndex,
+    RdbSchema.createAiTaskPresets,
+    RdbSchema.createAiTaskPresetsTaskIndex,
+    RdbSchema.createAiTaskPresetsModelIndex
   ];
 
   /**

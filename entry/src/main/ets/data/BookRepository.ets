@@ -79,6 +79,12 @@ interface StoredReadConfig {
    * 这一项会改变整本书的目录，翻开关后必须重算目录，见 appendChapterRange。
    */
   splitLongChapter?: boolean;
+  /**
+   * 目录是否倒序（上游 `Book.config.reverseToc`，`Book.kt:478`，默认 false）。
+   * 与上游一致按书存：目录页的「反转目录」与工具栏按钮写的是同一个值，
+   * 换设备/重装后仍保留。
+   */
+  reverseToc?: boolean;
 }
 
 interface ChapterTextRange {
@@ -1311,6 +1317,8 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
       reSegment: config.reSegment === true,
       // 上游默认 true，所以只有显式 false 才算关；undefined 按开处理（Book.kt:485）。
       splitLongChapter: config.splitLongChapter !== false,
+      // 上游默认 false，只有显式 true 才算倒序（Book.kt:478）。
+      reverseToc: config.reverseToc === true,
       useReplaceRule: config.useReplaceRule,
       charset: RdbCodec.optionalText(resultSet, 14),
       description: RdbCodec.optionalText(resultSet, 11),
@@ -2080,7 +2088,9 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       startChapter: book.startChapter,
       dailyChapters: book.dailyChapters,
       // false 才写键；true/undefined 都不写，JSON.stringify 丢掉 undefined 键正好表达「沿用默认 true」。
-      splitLongChapter: book.splitLongChapter === false ? false : undefined
+      splitLongChapter: book.splitLongChapter === false ? false : undefined,
+      // false/undefined 都不写键，JSON.stringify 丢掉 undefined 正好表达「默认正序」。
+      reverseToc: book.reverseToc === true ? true : undefined
     };
     const totalChapterNum = Number(book.chapterCount ?? '0');
     const lastChapter = book.lastChapter.length > 0 ? book.lastChapter : null;

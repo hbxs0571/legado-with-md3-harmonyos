@@ -1,4 +1,4 @@
-export type AppGlyphName = 'home' | 'bookshelf' | 'discover' | 'subscription' | 'profile' | 'search' | 'searchPrecisionOn' | 'searchPrecisionOff' | 'more' | 'settings' | 'swap' | 'add' | 'goal' | 'book' | 'bookmark' | 'cloud' | 'cloudSync' | 'cloudUpload' | 'cloudDownload' | 'edit' | 'pencil' | 'delete' | 'share' | 'star' | 'ruleSubscription' | 'favoriteStar' | 'navHomeFilled' | 'navHomeOutlined' | 'navBookshelfFilled' | 'navBookshelfOutlined' | 'navExploreFilled' | 'navExploreOutlined' | 'navRss' | 'navProfileFilled' | 'navProfileOutlined' | 'profileWeb' | 'profileSource' | 'profileFindReplace' | 'profileRule' | 'profileSell' | 'profileAutoAwesome' | 'profileSettings' | 'profileBookmark' | 'profileHistory' | 'profileDownload' | 'profileFolder' | 'profileInfo' | 'profileExitToApp' | 'profileClose' | 'profileNoteAdd' | 'profileContentPaste' | 'profileRunningWithErrors' | 'profileSave' | 'profileCheck' | 'lock' | 'profileExpandMore' | 'keyboardArrowRight' | 'profileTimeline' | 'profileFilterAlt' | 'menuOpen' | 'profileRefresh' | 'selectAll' | 'clock' | 'accessTime' | 'chart' | 'folder' | 'tag' | 'list' | 'download' | 'info' | 'sparkles' | 'logout' | 'web' | 'locate' | 'arrowForward' | 'wifi' | 'grid' | 'carousel' | 'link' | 'uploadFile' | 'shuffle' | 'group' | 'brightness_medium' | 'light_mode' | 'dark_mode' | 'visibility' | 'visibilityOff' | 'bugReport' | 'clearAll' | 'deleteSweep' | 'playArrow' | 'stop' | 'replay' | 'unfoldMore';
+export type AppGlyphName = 'home' | 'bookshelf' | 'discover' | 'subscription' | 'profile' | 'search' | 'searchPrecisionOn' | 'searchPrecisionOff' | 'more' | 'settings' | 'swap' | 'add' | 'goal' | 'book' | 'bookmark' | 'cloud' | 'cloudSync' | 'cloudUpload' | 'cloudDownload' | 'edit' | 'pencil' | 'delete' | 'share' | 'star' | 'ruleSubscription' | 'favoriteStar' | 'navHomeFilled' | 'navHomeOutlined' | 'navBookshelfFilled' | 'navBookshelfOutlined' | 'navExploreFilled' | 'navExploreOutlined' | 'navRss' | 'navProfileFilled' | 'navProfileOutlined' | 'profileWeb' | 'profileSource' | 'profileFindReplace' | 'profileRule' | 'profileSell' | 'profileAutoAwesome' | 'profileSettings' | 'profileBookmark' | 'profileHistory' | 'profileDownload' | 'profileFolder' | 'profileInfo' | 'profileExitToApp' | 'profileClose' | 'profileNoteAdd' | 'profileContentPaste' | 'profileRunningWithErrors' | 'profileSave' | 'profileCheck' | 'lock' | 'profileExpandMore' | 'keyboardArrowRight' | 'profileTimeline' | 'profileFilterAlt' | 'menuOpen' | 'profileRefresh' | 'selectAll' | 'clock' | 'accessTime' | 'chart' | 'folder' | 'tag' | 'list' | 'download' | 'info' | 'sparkles' | 'logout' | 'web' | 'locate' | 'arrowForward' | 'wifi' | 'grid' | 'carousel' | 'link' | 'uploadFile' | 'shuffle' | 'group' | 'brightness_medium' | 'light_mode' | 'dark_mode' | 'visibility' | 'visibilityOff' | 'bugReport' | 'clearAll' | 'deleteSweep' | 'playArrow' | 'stop' | 'replay' | 'unfoldMore' | 'verticalAlignTop' | 'verticalAlignBottom' | 'recordVoiceOver' | 'playlistAdd' | 'tune' | 'folderOpen' | 'pause';
 
 @Component
 export struct AppGlyph {
@@ -229,6 +229,33 @@ export struct AppGlyph {
     } else if (this.name === 'unfoldMore') {
       // 上游 `Icons.Default.UnfoldMore`（登录表单 select 型尾部的「展开更多」）：本地新增 app_unfold_more.svg。
       Image($r('app.media.app_unfold_more')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'verticalAlignTop') {
+      // 上游 `Icons.Default.VerticalAlignTop`（TocScreen.kt:301-322 FAB 的「移到顶部」）：
+      // 本地新增 app_vertical_align_top.svg，pathData 取自 Material Icons Filled.VerticalAlignTop。
+      Image($r('app.media.app_vertical_align_top')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'verticalAlignBottom') {
+      // 上游 `Icons.Default.VerticalAlignBottom`（TocScreen.kt:301-322 FAB 的「移到底部」）。
+      Image($r('app.media.app_vertical_align_bottom')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'recordVoiceOver') {
+      // 上游 `Icons.Default.RecordVoiceOver`（CloudTtsScreen.kt:311 FAB「添加音色预设」）：
+      // 复用已有的 reader_voice.svg（人头 + 声波，语义一致），不新增重复资源。
+      Image($r('app.media.reader_voice')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'playlistAdd') {
+      // 上游 `Icons.Default.PlaylistAdd`（CloudTtsScreen.kt:520「添加到声音池」）：
+      // 复用已有的 reader_menu_playlist_add.svg（三横线 + 加号，与 Material PlaylistAdd 同形）。
+      Image($r('app.media.reader_menu_playlist_add')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'tune') {
+      // 上游 Icons.Default.Tune（BgmPoolScreen.kt 配乐行「音量」按钮）。
+      // 本地新增 reader_menu_tune.svg，pathData 取自 Material Icons Filled.Tune。
+      Image($r('app.media.reader_menu_tune')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'folderOpen') {
+      // 上游 Icons.Default.FolderOpen（BgmPoolScreen.kt 导入导出浮层的「导入音乐包」）。
+      // 本地新增 reader_menu_folder_open.svg，pathData 取自 Material Icons Filled.FolderOpen。
+      Image($r('app.media.reader_menu_folder_open')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'pause') {
+      // 上游 Icons.Default.Pause（BgmPoolScreen.kt 试听按钮的播放中态）。
+      // 本地新增 reader_menu_pause.svg，pathData 取自 Material Icons Filled.Pause。
+      Image($r('app.media.reader_menu_pause')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
     } else {
       // 兜底：联合类型新增成员却忘了写分支时会落到这里。
       // 渲染成网页图标而不是空白，便于在界面上看见；覆盖度由 scripts/icon-glyph-coverage.py 守。

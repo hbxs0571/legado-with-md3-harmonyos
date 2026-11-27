@@ -1,6 +1,8 @@
 import { text, drawing, common2D } from '@kit.ArkGraphics2D';
 import { image } from '@kit.ImageKit';
-import { LocalReaderLine, LocalReaderLineItem, LocalReaderPage } from '../pages/LocalReaderPaginator';
+import {
+  LocalReaderLine, LocalReaderLineItem, LocalReaderPage, LocalReaderRule
+} from '../pages/LocalReaderPaginator';
 import {
   CurlPoint, PageCurlFrame, PageCurlGeometry, ReaderCurlRenderPaths, ReaderCurlTouchPolicy,
   ReaderCurlVisualPolicy
@@ -9,6 +11,8 @@ import {
   isNinePatchSource, ReaderNineSliceLayout, ReaderTextBackgroundImage, ReaderTextBackgroundRun
 } from './ReaderTextBackground';
 import { ReaderSvgPath } from './ReaderSvgPath';
+import { CastCapsuleGeometry } from './cast/CastCapsuleGeometry';
+import { CastCapsuleStyle } from './cast/CastCapsuleStyle';
 
 /**
  * 画布正文渲染层（阶段 A）。
@@ -143,6 +147,19 @@ export class ReaderPageTransitionPolicy {
   static readonly COVER_SHADOW_WIDTH_DP: number = 36;
   static readonly COVER_SHADOW_ARGB: number = 0x30111111;
 
+  /**
+   * 上游 ReaderPageTransition.kt:88-96 `forComposedWindow`：组合窗口的当前页一旦就是
+   * 刚提交翻页的目标页，说明新页已经接管画面，上一回合的残留位移必须清掉，
+   * 否则会看到「新页带着旧位移滑进来」。
+   */
+  static forComposedWindow(transition: ReaderPageTransition, composedCurrentPageIndex: number,
+    committedPageIndex: number): ReaderPageTransition {
+    if (committedPageIndex >= 0 && composedCurrentPageIndex === committedPageIndex) {
+      return new ReaderPageTransition();
+    }
+    return transition;
+  }
+
   /** FADE 取整段基准时长，其余按剩余距离缩放（`settleDurationMillis`）。 */
   static settleDurationMillis(mode: ReaderTransitionMode, currentOffsetPx: number, targetOffsetPx: number,
     pageExtentPx: number, baseDurationMillis: number): number {
@@ -160,6 +177,13 @@ export class ReaderPageTransitionPolicy {
   /** 拖动期位移：方向锁定时按可用方向钳制；不可翻页时恒为 0 且 dragging=false。 */
   static drag(direction: ReaderTransitionDirection, deltaPx: number, pageExtentPx: number,
     hasPrevious: boolean, hasNext: boolean): ReaderPageTransition {
+    // 上游 ReaderPageTransition.kt:142：页宽无效，或「位移为 0 且方向未锁定」时直接返回空转场，
+    // 只把 pageExtentPx 带出去（后面 settleDurationMillis 靠它算时长）。
+    if (pageExtentPx <= 0 || (deltaPx === 0 && direction === ReaderTransitionDirection.NONE)) {
+      const empty = new ReaderPageTransition();
+      empty.pageExtentPx = pageExtentPx;
+      return empty;
+    }
     const result = new ReaderPageTransition();
     result.direction = direction;
     result.pageExtentPx = pageExtentPx;
@@ -188,7 +212,8 @@ export class ReaderPageTransitionPolicy {
    */
   static release(transition: ReaderPageTransition, velocityPxPerSecond: number,
     movingForward?: boolean, cancelled: boolean = false,
-    commitProgress: number = ReaderPageTransitionPolicy.COMMIT_PROGRESS): ReaderTransitionDecision {
+    commitProgress: number = ReaderPageTransitionPolicy.COMMIT_PROGRESS,
+    lastDragDeltaPx?: number): ReaderTransitionDecision {
     const decision = new ReaderTransitionDecision();
     if (transition.direction === ReaderTransitionDirection.NONE) {
       return decision;
@@ -199,8 +224,17 @@ export class ReaderPageTransitionPolicy {
     } else if (transition.direction === ReaderTransitionDirection.NEXT) {
       velocityCommits = velocityPxPerSecond <= -ReaderPageTransitionPolicy.FLING_VELOCITY_PX_PER_SECOND;
     }
-    const commitByDistance = movingForward !== undefined
-      ? movingForward
+    // 上游 ReaderPageTransition.kt:170-173：松手时若拿到「最后一段非零拖动位移」，
+    // 就以它的方向作为判定依据（Horizontal View delegate 的做法），拿不到才回落到
+    // 位移进度与甩动速度阈值。
+    let resolvedForward = movingForward;
+    if (resolvedForward === undefined && lastDragDeltaPx !== undefined && lastDragDeltaPx !== 0) {
+      resolvedForward = transition.direction === ReaderTransitionDirection.NEXT
+        ? lastDragDeltaPx < 0
+        : lastDragDeltaPx > 0;
+    }
+    const commitByDistance = resolvedForward !== undefined
+      ? resolvedForward
       : (transition.progress() >= commitProgress || velocityCommits);
     decision.commit = !cancelled && transition.dragging && commitByDistance;
     if (decision.commit) {
@@ -281,6 +315,29 @@ export class ReaderScrollResult {
 export class ReaderScrollLine {
   top: number = 0;
   bottom: number = 0;
+  /** 本行有文字项（上游 `visible.filter { element is Text }` 的判据）。 */
+  hasText: boolean = false;
+  /** 本行有图片项（上游 `visible.any { element is Image }` 的判据）。 */
+  hasImage: boolean = false;
+}
+
+/** 一行正文在滚动坐标系里的位置与身份（可见首行查询用）。 */
+class ReaderVisibleTextLine {
+  top: number = 0;
+  chapterIndex: number = 0;
+  startPosition: number = 0;
+}
+
+/**
+ * 屏幕第一行正文的位置（上游 `ReaderVisibleTextPositionPolicy.ReaderVisibleTextPosition`，
+ * `feature/reader/core/readaloud/ReaderVisibleTextPositionPolicy.kt`）。
+ *
+ * `chapterPosition` 是**渲染坐标**（`LocalReaderLine.startPosition` 口径），
+ * 调用方用 `LocalTextSemantics.toSourcePosition` 转原文坐标再交给朗读。
+ */
+export class ReaderVisibleTextPosition {
+  chapterIndex: number = 0;
+  chapterPosition: number = 0;
 }
 
 export class ReaderScrollPolicy {
@@ -289,15 +346,28 @@ export class ReaderScrollPolicy {
    *
    * 上游 `ReaderScrollPolicy.pageStep`：NEXT 取最远可见行的顶边、PREVIOUS 取最近
    * 可见行的底边，钳进 [0, viewport]；为 0（整屏都被同一行占满）时退回整屏。
+   *
+   * 还有一条短路（上游 `ReaderScrollState.kt:61`）：可见区里没有文字行，
+   * **或者**当前页不保留行内图、而可见区里有图片元素时，直接退化成整屏——
+   * 整页都是图时没有「滚到只剩一行」的意义。
+   * `inlineImagesPreserveScrollLine` 对应上游 `ReaderPage.inlineImagesPreserveScrollLine`
+   * （`LegacyReaderChapterPaginator.kt:278` = 图片样式为 INLINE，本地 `TEXT` 档）。
    */
   static pageStep(lines: ReaderScrollLine[], contentTopPx: number, contentBottomPx: number,
-    isPrevious: boolean, viewportExtentPx: number): number {
+    isPrevious: boolean, viewportExtentPx: number, inlineImagesPreserveScrollLine: boolean = true): number {
     const viewport = viewportExtentPx > 0 ? viewportExtentPx : 1;
     let maxTop = -Number.MAX_VALUE;
     let minBottom = Number.MAX_VALUE;
     let visible = 0;
+    let hasImage = false;
     for (const line of lines) {
       if (line.bottom <= contentTopPx || line.top >= contentBottomPx) {
+        continue;
+      }
+      if (line.hasImage) {
+        hasImage = true;
+      }
+      if (!line.hasText) {
         continue;
       }
       visible = visible + 1;
@@ -308,8 +378,8 @@ export class ReaderScrollPolicy {
         minBottom = line.bottom;
       }
     }
-    // 可见区里没有正文（整页是图或空白）：退化成整屏
-    if (visible === 0) {
+    // 可见区里没有正文（整页是图或空白），或图片页不保留行：退化成整屏
+    if (visible === 0 || (!inlineImagesPreserveScrollLine && hasImage)) {
       return isPrevious ? viewport : -viewport;
     }
     const raw = isPrevious
@@ -378,32 +448,133 @@ export class ReaderScrollPolicy {
  * `Animatable(0f).animateDecay(velocity, scrollDecay)`）。
  *
  * 上游用的是 Compose 的 spline-based decay（`rememberSplineBasedDecay`，
- * 见 `feature/reader/ReaderCanvasSurface.kt:17`/`:261`），**源码无显式摩擦常数**——
- * 摩擦系数随设备 density 实时由 Compose 的 spline 曲线算出，无法逐位对齐。
- * 本地自定的 `DECAY_RATE_PER_SECOND = 3.3` / `DURATION_MILLIS = 1200` 是经验值，
- * 只保证同形（本质都是指数衰减：v(t) = v0·e^(-λt)，总位移 v0/λ），
- * 不追求与上游数值一致。
- * ArkUI 没有 animateDecay，这里把同一条曲线拆成「总位移 + 剩余比例」两个纯函数，
- * 由调用方按帧驱动，保证首帧速度与手指抬起速度连续、末端自然停住。
+ * 见 `feature/reader/ReaderCanvasSurface.kt:17`/`:261`）。它的数值曲线就是
+ * `android.widget.OverScroller.SplineOverScroller` 那一套：Compose 的
+ * FlingCalculator 注释写明「Using the same math as ViewConfiguration
+ * .getScrollFriction()」，采样表同样由 START_TENSION / END_TENSION / INFLEXION
+ * 定出的三次贝塞尔反解而来。所以这里逐行照抄那套公式——先按物理系数算出
+ * 总位移与总时长，再按 101 点采样表插值出任意时刻的位移比例，
+ * 不再用早前自定的指数衰减（λ=3.3/s、固定 1200ms 上限）。
+ * ArkUI 没有 animateDecay，把同一条曲线拆成「总位移 / 总时长 / 某时刻位移」
+ * 三个纯函数，由调用方按帧驱动。
  */
 export class ReaderScrollDecay {
-  /** 衰减率（1/s）：取值让 2000vp/s 的甩动大约滑 600vp，与 Android 手感接近。 */
-  static readonly DECAY_RATE_PER_SECOND: number = 3.3;
-  /** 惯性动画的总时长：到这个时刻残余速度已不足首帧的 2%。 */
-  static readonly DURATION_MILLIS: number = 1200;
+  /** 上游 `OverScroller.DECELERATION_RATE = log(0.78)/log(0.9)`。 */
+  static readonly DECELERATION_RATE: number = Math.log(0.78) / Math.log(0.9);
+  /** 张力线交点在 (INFLEXION, 1) 处。 */
+  static readonly INFLEXION: number = 0.35;
+  static readonly START_TENSION: number = 0.5;
+  static readonly END_TENSION: number = 1.0;
+  /** 上游 `ViewConfiguration.getScrollFriction()` 的常量值。 */
+  static readonly SCROLL_FRICTION: number = 0.015;
+  /** 上游 `SensorManager.GRAVITY_EARTH`。 */
+  static readonly GRAVITY_EARTH: number = 9.80665;
+  /** 采样点数：上游 `OverScroller.NB_SAMPLES`。 */
+  static readonly NB_SAMPLES: number = 100;
 
-  /** 给定首帧速度，整段惯性会滑过的距离（带符号）。 */
-  static totalDistance(velocityPxPerSecond: number): number {
-    const rate = ReaderScrollDecay.DECAY_RATE_PER_SECOND;
-    const total = ReaderScrollDecay.DURATION_MILLIS / 1000;
-    return velocityPxPerSecond / rate * (1 - Math.exp(-rate * total));
+  private static splineBuilt: boolean = false;
+  private static readonly SPLINE_POSITION: number[] = [];
+  private static readonly SPLINE_TIME: number[] = [];
+
+  /** 逐行照抄上游 `SplineOverScroller` 的静态块：二分求三次贝塞尔的反函数。 */
+  private static buildSpline(): void {
+    if (ReaderScrollDecay.splineBuilt) { return; }
+    ReaderScrollDecay.splineBuilt = true;
+    const p1 = ReaderScrollDecay.START_TENSION * ReaderScrollDecay.INFLEXION;
+    const p2 = 1 - ReaderScrollDecay.END_TENSION * (1 - ReaderScrollDecay.INFLEXION);
+    let xMin = 0;
+    let yMin = 0;
+    for (let i = 0; i < ReaderScrollDecay.NB_SAMPLES; i++) {
+      const alpha = i / ReaderScrollDecay.NB_SAMPLES;
+      let xMax = 1;
+      let x = 0;
+      let coef = 0;
+      let tx = 0;
+      while (true) {
+        x = xMin + (xMax - xMin) / 2;
+        coef = 3 * x * (1 - x);
+        tx = coef * ((1 - x) * p1 + x * p2) + x * x * x;
+        if (Math.abs(tx - alpha) < 1e-5) { break; }
+        if (tx > alpha) { xMax = x; } else { xMin = x; }
+      }
+      ReaderScrollDecay.SPLINE_POSITION.push(
+        coef * ((1 - x) * ReaderScrollDecay.START_TENSION + x) + x * x * x);
+
+      let yMax = 1;
+      let y = 0;
+      let dy = 0;
+      while (true) {
+        y = yMin + (yMax - yMin) / 2;
+        coef = 3 * y * (1 - y);
+        dy = coef * ((1 - y) * ReaderScrollDecay.START_TENSION + y) + y * y * y;
+        if (Math.abs(dy - alpha) < 1e-5) { break; }
+        if (dy > alpha) { yMax = y; } else { yMin = y; }
+      }
+      ReaderScrollDecay.SPLINE_TIME.push(coef * ((1 - y) * p1 + y * p2) + y * y * y);
+    }
+    ReaderScrollDecay.SPLINE_POSITION.push(1);
+    ReaderScrollDecay.SPLINE_TIME.push(1);
   }
 
-  /** 第 elapsedMillis 毫秒时已经滑过的距离（带符号）。 */
-  static distanceAt(velocityPxPerSecond: number, elapsedMillis: number): number {
-    const rate = ReaderScrollDecay.DECAY_RATE_PER_SECOND;
-    const elapsed = Math.max(0, Math.min(ReaderScrollDecay.DURATION_MILLIS, elapsedMillis)) / 1000;
-    return velocityPxPerSecond / rate * (1 - Math.exp(-rate * elapsed));
+  /** 上游 `mPhysicalCoeff = GRAVITY_EARTH * 39.37 * ppi * 0.84`，`ppi = density * 160`。 */
+  private static physicalCoeff(densityPxPerVp: number): number {
+    const ppi = Math.max(1, densityPxPerVp) * 160;
+    return ReaderScrollDecay.GRAVITY_EARTH * 39.37 * ppi * 0.84;
+  }
+
+  /** 上游 `getSplineDeceleration`。 */
+  private static splineDeceleration(velocityPxPerSecond: number, densityPxPerVp: number): number {
+    return Math.log(ReaderScrollDecay.INFLEXION * Math.abs(velocityPxPerSecond) /
+      (ReaderScrollDecay.SCROLL_FRICTION * ReaderScrollDecay.physicalCoeff(densityPxPerVp)));
+  }
+
+  /** 上游 `getSplineFlingDistance`（恒为正）。 */
+  static flingDistance(velocityPxPerSecond: number, densityPxPerVp: number): number {
+    if (velocityPxPerSecond === 0) { return 0; }
+    const l = ReaderScrollDecay.splineDeceleration(velocityPxPerSecond, densityPxPerVp);
+    const decelMinusOne = ReaderScrollDecay.DECELERATION_RATE - 1;
+    return ReaderScrollDecay.SCROLL_FRICTION * ReaderScrollDecay.physicalCoeff(densityPxPerVp) *
+      Math.exp(ReaderScrollDecay.DECELERATION_RATE / decelMinusOne * l);
+  }
+
+  /** 上游 `getSplineFlingDuration`（毫秒）。 */
+  static flingDuration(velocityPxPerSecond: number, densityPxPerVp: number): number {
+    if (velocityPxPerSecond === 0) { return 0; }
+    const l = ReaderScrollDecay.splineDeceleration(velocityPxPerSecond, densityPxPerVp);
+    const decelMinusOne = ReaderScrollDecay.DECELERATION_RATE - 1;
+    return Math.max(0, Math.round(1000 * Math.exp(l / decelMinusOne)));
+  }
+
+  /** 带符号的总位移：上游 `mSplineDistance = totalDistance * signum(velocity)`。 */
+  static totalDistance(velocityPxPerSecond: number, densityPxPerVp: number): number {
+    const sign = velocityPxPerSecond < 0 ? -1 : 1;
+    return sign * ReaderScrollDecay.flingDistance(velocityPxPerSecond, densityPxPerVp);
+  }
+
+  /**
+   * 第 elapsedMillis 毫秒时已经滑过的距离（带符号）。
+   * 上游 `SplineOverScroller.update()` 的 SPLINE 分支：按归一化时间在采样表里
+   * 线性插值出位移系数，再乘总位移。
+   */
+  static distanceAt(velocityPxPerSecond: number, elapsedMillis: number, densityPxPerVp: number): number {
+    const total = ReaderScrollDecay.totalDistance(velocityPxPerSecond, densityPxPerVp);
+    const duration = ReaderScrollDecay.flingDuration(velocityPxPerSecond, densityPxPerVp);
+    if (duration <= 0) { return total; }
+    if (elapsedMillis >= duration) { return total; }
+    if (elapsedMillis <= 0) { return 0; }
+    ReaderScrollDecay.buildSpline();
+    const t = elapsedMillis / duration;
+    const index = Math.floor(ReaderScrollDecay.NB_SAMPLES * t);
+    let distanceCoef = 1;
+    if (index < ReaderScrollDecay.NB_SAMPLES) {
+      const tInf = index / ReaderScrollDecay.NB_SAMPLES;
+      const tSup = (index + 1) / ReaderScrollDecay.NB_SAMPLES;
+      const dInf = ReaderScrollDecay.SPLINE_POSITION[index];
+      const dSup = ReaderScrollDecay.SPLINE_POSITION[index + 1];
+      const velocityCoef = (dSup - dInf) / (tSup - tInf);
+      distanceCoef = dInf + (t - tInf) * velocityCoef;
+    }
+    return distanceCoef * total;
   }
 }
 
@@ -411,8 +582,103 @@ export class ReaderScrollDecay {
 // 页面窗口（照抄 ReaderPage.kt 的 ReaderPageWindow / ReaderPageNavigator.window）
 // ---------------------------------------------------------------------------
 
-export class ReaderCanvasPage {
-  page: LocalReaderPage;
+/**
+ * 一页位图快照的身份键。
+ *
+ * 对齐上游 `PageSnapshotKey`（`ReaderCanvasSurface.kt:2298-2311`）的口径：任何会改变该页像素的输入
+ * 都必须进键，否则会命中过期位图。上游用 `pageId + revision + layoutRevision` 认页，本地
+ * `LocalReaderPage` 没有这两个字段，改用「章内页号 + 页的起止字符位置 + 排版键」三元组——
+ * 重排会换掉页对象、改字号会换排版键，两条都能让旧键失效。
+ *
+ * 选区不进键：上游把 `activeSelection` 放进键，结果是选区一动就整页 miss（等于不缓存）。
+ * 本地改成「有选区时干脆不走快照」，效果等价且省一张全屏位图。
+ */
+export class ReaderPageSnapshotKey {
+  /** 章内页号。 */
+  pageIndex: number = 0;
+  /** 页的起止字符位置（分页产物，重排必变）。 */
+  startPosition: number = 0;
+  endPosition: number = 0;
+  /** 排版与配色签名（视口尺寸、字号、字体、背景色、强调色、预览样式全在里面）。 */
+  layoutSignature: string = '';
+
+  toString(): string {
+    return `${this.pageIndex}|${this.startPosition}|${this.endPosition}|${this.layoutSignature}`;
+  }
+}
+
+/**
+ * 会话级页位图快照池，对齐上游 `PageSnapshotBitmapPool`（`ReaderCanvasSurface.kt:2348-2385`）。
+ *
+ * 上游靠 `GraphicsLayer.toImageBitmap()` 抓已渲染的整页；本地没有 GraphicsLayer，改成「离屏再画
+ * 一遍到 PixelMap」（`image.createPixelMapSync` + `new drawing.Canvas(pixelMap)`，本机已探针验证
+ * 可用）。成本结构相同：都是一次整页渲染换之后每帧只 blit。
+ *
+ * 容量取 3，照上游 `MAX_ENTRIES = 3` 的注释「三张全屏 ARGB 位图 ≈ 旧 View 的 cur/prev/next
+ * 三张快照；再多就是白占内存」。本地折页一次要 base + reveal 两张，自动翻页揭示要 next 一张，
+ * 三张刚好覆盖。
+ */
+export class ReaderPageSnapshotPool {
+  private entries: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  private order: string[] = [];
+  /** 池容量。对外可见：渲染器要按「三张全屏位图」算内存预算。 */
+  static readonly MAX_ENTRIES: number = 3;
+
+  /** 命中返回位图（并把它挪到最近使用端），未命中返回 undefined。 */
+  get(key: ReaderPageSnapshotKey): image.PixelMap | undefined {
+    const text = key.toString();
+    const hit = this.entries.get(text);
+    if (hit === undefined) {
+      return undefined;
+    }
+    const at = this.order.indexOf(text);
+    if (at >= 0) {
+      this.order.splice(at, 1);
+    }
+    this.order.push(text);
+    return hit;
+  }
+
+  /** 放进池子；超容量时淘汰最久未用的那张并释放它。 */
+  put(key: ReaderPageSnapshotKey, bitmap: image.PixelMap): void {
+    const info = bitmap.getImageInfoSync();
+    if (info.size.width <= 0 || info.size.height <= 0) {
+      bitmap.release();
+      return;
+    }
+    const text = key.toString();
+    const old = this.entries.get(text);
+    if (old !== undefined) {
+      old.release();
+      const at = this.order.indexOf(text);
+      if (at >= 0) {
+        this.order.splice(at, 1);
+      }
+    }
+    this.entries.set(text, bitmap);
+    this.order.push(text);
+    while (this.order.length > ReaderPageSnapshotPool.MAX_ENTRIES) {
+      const oldest = this.order.shift();
+      if (oldest === undefined) {
+        break;
+      }
+      const dropped = this.entries.get(oldest);
+      this.entries.delete(oldest);
+      dropped?.release();
+    }
+  }
+
+  /** 清空并释放全部位图（换章 / 重排 / 换书时调）。 */
+  clear(): void {
+    for (const bitmap of this.entries.values()) {
+      bitmap.release();
+    }
+    this.entries.clear();
+    this.order = [];
+  }
+}
+
+export class ReaderCanvasPage {  page: LocalReaderPage;
   pageIndex: number;
 
   constructor(page: LocalReaderPage, pageIndex: number) {
@@ -514,6 +780,37 @@ export class ReaderCanvasStyle {
   underlineExtend: boolean = false;
   dashIntervals: number[] = [];
   imagePlaceholderArgb: number = 0x2E808080;
+  /**
+   * 动态着重下划线开关（上游 useUnderline，PreferKey.kt:113）。
+   *
+   * 与 `underline` 是两回事：`underline` 给每一行正文都画一条线；
+   * 这个只在「朗读中的行」与「搜索命中的行」上画，范围取整行
+   * （上游 ReaderEmphasisUnderlineRun.kt 的注释：取命中元素自身边界会把线缩成
+   * 命中词的宽度，与旧版 `TextLine.drawTextLine` 不一致）。
+   */
+  emphasisUnderline: boolean = false;
+  /** 着重下划线颜色：上游取正文色（不是下划线色）。 */
+  emphasisUnderlineColorArgb: number = 0xFF000000;
+  /** 着重下划线粗细：上游取 underlineHeight。 */
+  emphasisUnderlineWidthPx: number = 1;
+  /** 着重下划线相对行底的偏移：上游固定 1dp。 */
+  emphasisUnderlineBottomOffsetPx: number = 0;
+  /**
+   * 文字阴影开关（上游 textShadow，ReadBookConfig.kt:234-244）。
+   *
+   * 阴影不是段落样式：上游在 shaper 里调 `Paint.setShadowLayer(radius, dx, dy, color)`
+   * （`AndroidReaderTextShaper.kt:40`），是绘制期效果，不影响排版与测宽。
+   * 本地因此也不进 `getParagraph` 的缓存键，只在 `drawTextBoxText` 施加。
+   */
+  shadow: boolean = false;
+  /** 阴影模糊半径（px），上游 shadowRadius，默认 16。 */
+  shadowRadiusPx: number = 0;
+  /** 阴影横向偏移（px，可负），上游 shadowDx，默认 1。 */
+  shadowDxPx: number = 0;
+  /** 阴影纵向偏移（px，可负），上游 shadowDy，默认 1。 */
+  shadowDyPx: number = 0;
+  /** 阴影颜色，上游 textShadowColor（日/夜各一个，默认都是 #3E3D3B）。 */
+  shadowColorArgb: number = 0xFF3E3D3B;
 }
 
 /**
@@ -559,6 +856,26 @@ class ReaderCanvasBackgroundRect {
 class ReaderCanvasStyledSegment {
   text: string = '';
   range: ReaderCanvasStyleRange | undefined = undefined;
+}
+
+/**
+ * 选区样式预览（上游 `selectionPreviewStyle: TextProcessStyle?`）。
+ *
+ * 上游在「划词后当场选样式」（`MarkingDelegate.save` 的 `inlineMode` 分支）时把待选样式
+ * 写进 `previewStyle`，画布据它在正文上直接预演：`backgroundArgb` 铺底色、
+ * `decoration` 画下划线/删除线/荧光、`textColorArgb` 改字色
+ * （`ReaderCanvasSurface.kt:2799-2801`、`:2889-2930`）。
+ */
+export class ReaderCanvasSelectionPreviewStyle {
+  /** 0 表示不改字色，回落到元素自身样式色（上游 `textColor ?: previewBaseTextColor`）。 */
+  textColorArgb: number = 0;
+  /** 0 表示不铺底色（上游 `style.bgColor`）。 */
+  backgroundArgb: number = 0;
+  /** 与 ReaderCanvasStyleRange.decoration 同口径：0 无 / 1 实线 / 2 虚线 / 3 波浪 / 4 双线 / 6 删除线 / 7 荧光。 */
+  decoration: number = 0;
+  decorationArgb: number = 0;
+  underlineWidthVp: number = 1;
+  underlineOffsetVp: number = 0;
 }
 
 /**
@@ -702,8 +1019,24 @@ export class ReaderCanvasDrawRequest {
   markings: ReaderCanvasMarking[] = [];
   /** 高亮规则命中的正文样式区间（底色/字色/下划线），与 markings 一起参与逐元素绘制。 */
   highlights: ReaderCanvasStyleRange[] = [];
+  /**
+   * 动态着重下划线的命中区间（渲染坐标）。
+   *
+   * 上游 `ReaderCanvasSurface.kt:3000-3002` 用 `isSearchResult(it) || isReadAloud(it)`
+   * 逐元素判命中，但画线范围是整行——所以这里只要「哪一行命中」，行内的左右端
+   * 由画布按该行 Text 元素的实际边界取，与上游 `line.minOf { left }`/`maxOf { right }` 同口径。
+   */
+  emphasisUnderlineRanges: ReaderCanvasStyleRange[] = [];
   /** 页面底色（画布先整体铺一层，滚动/翻页时就靠它保证不透明）。 */
   pageBackgroundArgb: number = 0xFFFFFFFF;
+  /**
+   * 强调色：链接、朗读段、搜索命中一律取它。
+   *
+   * 上游 `ReaderPage.kt:260` 的 `resolvedColorArgb(accentColorArgb)`：
+   * `if (link != null || readAloud || searchResult) accentColorArgb else style.colorArgb`。
+   * 朗读与搜索命中本地已在 highlights 里换过字色，这里只补链接一类。
+   */
+  accentColorArgb: number = 0xFFFF4D55;
   /**
    * 覆盖转场尾部阴影的起点（px，<0 表示本帧不画）。
    *
@@ -723,6 +1056,15 @@ export class ReaderCanvasDrawRequest {
   /** 选区（渲染坐标，与 LocalReaderLineItem.startPosition 同口径）；start < 0 表示没有选区。 */
   selectionStart: number = -1;
   selectionEnd: number = -1;
+  /**
+   * 选区样式预览中（上游 `previewing = selectionPreviewStyle != null && activeSelection != null`）。
+   *
+   * 为真时命中元素要剔掉原有底色与下划线（上游 `withoutSelectionDecorations`，
+   * `ReaderCanvasSurface.kt:2873-2879`），改由 `selectionPreviewStyle` 预演。
+   */
+  selectionPreviewing: boolean = false;
+  /** 待选样式（划词面板里当前选中的效果）；`selectionPreviewing` 为真时才有意义。 */
+  selectionPreviewStyle: ReaderCanvasSelectionPreviewStyle = new ReaderCanvasSelectionPreviewStyle();
   /** 选区底色，上游 legacySelectionFill = Color(0x63858585)。 */
   selectionColorArgb: number = 0x63858585;
   /** 把手：半径与描边（上游 SelectionHandleRadius = 7.dp、SelectionHandleStrokeWidth = 2.dp）。 */
@@ -786,6 +1128,13 @@ export class ReaderCanvasDrawRequest {
   scrollEndPaddingPx: number = 0;
   /** 本章最后一页的下标（章末留白只加在它身上）。 */
   scrollLastPageIndex: number = -1;
+  /**
+   * 单图样式（上游 `ReaderPaginationConfig.singleImageStyle`，即图片样式 SINGLE）。
+   *
+   * 上游 `buildPage` 用它判 `isFullViewportPage`：单图样式的**正文页**恒收口到一屏，
+   * 保证一屏一页；纯图片页沿用排版游标。详见 `pageScrollExtent`。
+   */
+  singleImageStyle: boolean = false;
   curlActive: boolean = false;
   curlTouchX: number = 0;
   curlTouchY: number = 0;
@@ -804,6 +1153,19 @@ export class ReaderCanvasDrawRequest {
    * 使内容行与分隔线占掉的高度正好等于 `getReaderInfoReserve(false)` 的预留。
    */
   footerDecoration: ReaderCanvasDecorationRow = new ReaderCanvasDecorationRow();
+  /**
+   * 角色胶囊的正文色与次色（上游 `castColorArgb = onSurface` / `castVariantArgb = onSurfaceVariant`，
+   * `ReaderCanvasSurface.kt:1916-1917`）。胶囊底板、名字、池小字、图标全部由这两个色派生。
+   */
+  castColorArgb: number = 0xFF1B1C22;
+  castVariantArgb: number = 0xFFC5C7C6;
+  /**
+   * 三颗胶囊当前生效的样式（上游 `CastCapsuleStyleStore.current(type)` 已按深浅模式解析过）。
+   * 画布不碰 prefs：解析在 ReaderPage 侧做，这里只按样式画。
+   */
+  roleCapsuleStyle: CastCapsuleStyle = CastCapsuleStyle.defaultStyle();
+  placeholderCapsuleStyle: CastCapsuleStyle = CastCapsuleStyle.defaultStyle();
+  bgmCapsuleStyle: CastCapsuleStyle = CastCapsuleStyle.defaultStyle();
 }
 
 // ---------------------------------------------------------------------------
@@ -906,11 +1268,74 @@ export class ReaderCanvasLineBox {
   heightPx: number = 1;
 }
 
+/**
+ * 一条已物化成绝对坐标的直线（对齐上游 `ReaderRuleDrawCommand`，
+ * `ReaderPageDecorationDrawCache.kt:58-77`）：绘制时只需要 drawLine + 现成的 paint 参数。
+ */
+export class ReaderCanvasRuleBox {
+  left: number = 0;
+  /** 线段右端绝对 x。 */
+  right: number = 0;
+  /** 线段 y（水平线，起止同 y）。 */
+  y: number = 0;
+  colorArgb: number = 0xFF000000;
+  widthPx: number = 1;
+  /** 空数组 = 实线；两项 = DashPathEffect(on, off)。 */
+  dashIntervals: number[] = [];
+}
+
+/**
+ * 图片绘制几何（px，页内绝对坐标），对齐上游 `ReaderImageDrawLayout`
+ * （`core/model/ReaderImageDrawLayout.kt`）。
+ *
+ * 上游分两条路：行内图 `inlineCell`（宽恒为一个字符格、高按实际位图长宽比、可上下溢出），
+ * 整图 `fitCenter`（等比内接居中）。两条路都用**实际位图**尺寸算，从不用测量期的预留值。
+ */
+export class ReaderCanvasImageDrawLayout {
+  leftPx: number = 0;
+  topPx: number = 0;
+  widthPx: number = 1;
+  heightPx: number = 1;
+}
+
+/**
+ * 一条已合并成连续区间的下划线（对齐上游 `ReaderUnderlineRun`，
+ * `core/model/ReaderUnderlineRun.kt`）。
+ *
+ * 上游把同一视觉行上相邻、同线型的下划线并成一条再画：不并的话波浪线每个字重新起波、
+ * 虚线每段重置相位。`left`/`right` 是页内绝对 x，`top`/`bottom` 是行盒绝对 y。
+ */
+export class ReaderCanvasUnderlineRun {
+  range: ReaderCanvasStyleRange = new ReaderCanvasStyleRange();
+  left: number = 0;
+  right: number = 0;
+  top: number = 0;
+  bottom: number = 0;
+}
+
+/**
+ * 位置命中结果：章内位置 + 所在页下标 + 是否落在标题坐标空间。
+ *
+ * 上游 `ReaderSelectionPolicy.extend` 需要「手指在哪一页」（滚动模式可以跨到邻章首页），
+ * `startWord` / `extend` 需要「命中元素是不是标题」（标题与正文是两套坐标空间）。
+ * 本地原先只返回一个位置，这两件事都拿不到。
+ */
+export interface ReaderCanvasPositionHit {
+  /** 章内位置；-1 表示没命中（手指离文字太远）。 */
+  position: number;
+  /** 命中的页下标（`positionHitAt` 恒为当前页）。 */
+  pageIndex: number;
+  /** 命中元素是否属于标题坐标空间（`LocalReaderLineItem.titleFontScale` 已设）。 */
+  isTitle: boolean;
+}
+
 /** 一页的版面几何。 */
 export class ReaderCanvasPageGeometry {
   pageIndex: number = -1;
   boxes: ReaderCanvasItemBox[] = [];
   lines: ReaderCanvasLineBox[] = [];
+  /** 本页的直线元素（来自 `LocalReaderPage.rules`），已物化成绝对坐标。 */
+  rules: ReaderCanvasRuleBox[] = [];
   /**
    * 连续滚动窗口里该页顶边相对 current 页顶的偏移（px，内容坐标系）。
    * 页内 boxes/lines 始终是「页内绝对坐标」不含滚动偏移；命中测试要把
@@ -967,15 +1392,27 @@ export class ReaderCanvasRenderer {
   private decorationParagraphCache: Map<string, ReaderCanvasParagraph> =
     new Map<string, ReaderCanvasParagraph>();
   private imageCache: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  /**
+   * 角色胶囊头像的位图缓存（上游 `CastAvatarCache`，6MB LruCache，绘制期同步读、未命中画首字符）。
+   * 本地按条数收口：头像都是 512×512 的 JPEG 落盘件，64 条足够覆盖一本书的角色表。
+   */
+  private avatarCache: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  private avatarLoading: Set<string> = new Set<string>();
   private imageLoading: Set<string> = new Set<string>();
   /** 文字背景图（气泡图）缓存：与正文图片分开，`.9.png` 必须按原尺寸解，否则引导边被降采样吃掉。 */
   private bgImageCache: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
   /** 每张气泡图占的字节数，用于按字节淘汰。 */
   private bgImageBytes: Map<string, number> = new Map<string, number>();
   private bgImageLoading: Set<string> = new Set<string>();
+  /** 页位图快照池（对齐上游 `PageSnapshotBitmapPool`）。 */
+  private pageSnapshots: ReaderPageSnapshotPool = new ReaderPageSnapshotPool();
+  /** 快照池当前对应的排版签名；排版一变就整池作废，避免命中过期位图。 */
+  private snapshotLayoutSignature: string = '';
   /** 折页五条路径与镜像矩阵，逐帧复用（Path.rewind 清形不换对象）。 */
   private curlPaths: ReaderCurlRenderPaths = new ReaderCurlRenderPaths();
 
+  /** 量装饰文字用的排版宽度：足够大即可，装饰文字是单行不换行。 */
+  private static readonly MEASURE_WIDTH_PX: number = 100000;
   private static readonly PARAGRAPH_CACHE_LIMIT: number = 1024;
   private static readonly IMAGE_CACHE_LIMIT: number = 32;
   /**
@@ -986,12 +1423,24 @@ export class ReaderCanvasRenderer {
    * 1600 留出约 1.3 倍余量，既不缩常见图，又能挡住手机拍摄级的超大图。
    */
   private static readonly IMAGE_DECODE_MAX_WIDTH: number = 1600;
+  /** 头像缓存条数上限（上游 CastAvatarCache 按 6MB 收口，本地头像固定 512²，按条数等价收口）。 */
+  private static readonly AVATAR_CACHE_LIMIT: number = 64;
+  /** 头像解码边长：胶囊里最大也就一个行高（字号 × 1.35），128px 足够且省内存。 */
+  private static readonly AVATAR_DECODE_SIDE: number = 128;
   /**
    * 气泡图缓存字节上限（上游 ReaderTextBackgroundLoader.kt:26-30 用 maxOf(16MB, maxMemory/8)）。
    * 按字节而不是按条数：九宫格 .9.png 必须原尺寸解，单张可达几十 MB，
    * 上游注释明确说按条数会让 18MB 的大图一进就被挤出去。
    */
   private static readonly BG_IMAGE_CACHE_BYTES_LIMIT: number = 16 * 1024 * 1024;
+  /**
+   * 页快照位图的单边上限（px）。
+   *
+   * 1280×2832 的一张 RGBA 全屏位图约 14.5MB，池子 3 张约 43MB——这是上游也接受的代价
+   * （它同样是三张全屏位图）。但平板横屏 2560×1600 会翻到 65MB/张，三张近 200MB，
+   * 所以超过 2048 的单边直接不缓存，退回逐帧重画。
+   */
+  private static readonly SNAPSHOT_BUDGET_BYTES: number = 64 * 1024 * 1024;
   /**
    * 图片缓存的「代」号，对应上游 ReaderImageCachePolicy.withGeneration
    * （ReaderImageCachePolicy.kt:11-12）与 ReadBookController.readerImageGenerations。
@@ -1003,6 +1452,18 @@ export class ReaderCanvasRenderer {
    * 换代之后旧 key 全部不再命中，不必逐个 delete。
    */
   private static imageCacheGeneration: number = 0;
+
+  /**
+   * 页位图快照能力的探针标记：只在首帧跑一次。
+   *
+   * 上游靠 `GraphicsLayer.toImageBitmap()` 把已渲染的整页抓成位图（`ReaderCanvasSurface.kt:2360-2385`），
+   * 本地没有 GraphicsLayer，只能「离屏再画一遍到 PixelMap」——成本结构相同（都是一次整页渲染），
+   * 收益也相同（之后每帧只 blit）。这个探针先确认 `image.createPixelMapSync` + `drawing.Canvas(pixelMap)`
+   * 在本机真能组合工作，跑不通就整条通道不用。
+   */
+  private static snapshotProbeDone: boolean = false;
+  /** 探针结果：true 表示本机支持离屏 PixelMap 快照。 */
+  private static snapshotSupported: boolean = false;
 
   /**
    * 图片缓存 key = `source|宽x高|generation=N`。
@@ -1017,6 +1478,49 @@ export class ReaderCanvasRenderer {
     const width = Math.max(1, Math.round(widthPx));
     const height = Math.max(1, Math.round(heightPx));
     return `${source}|${width}x${height}|generation=${ReaderCanvasRenderer.imageCacheGeneration}`;
+  }
+
+  /**
+   * 探针：确认「离屏 PixelMap + drawing.Canvas」这条快照通道在本机可用。
+   *
+   * 只验三件事：① 能建空 PixelMap；② 能把它当 drawing.Canvas 的绘制目标；③ 能把这张
+   * PixelMap 用 `drawImage` 贴到另一张画布上（快照复用的最后一步）。任一环节抛错就整条
+   * 通道不用，绘制退回逐帧重画（当前行为）。
+   */
+  private static probeSnapshotSupport(): void {
+    if (ReaderCanvasRenderer.snapshotProbeDone) {
+      return;
+    }
+    ReaderCanvasRenderer.snapshotProbeDone = true;
+    try {
+      const size: image.Size = { width: 64, height: 64 };
+      const source = image.createPixelMapSync({
+        size: size,
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        editable: true
+      });
+      const sourceCanvas = new drawing.Canvas(source);
+      const brush = new drawing.Brush();
+      brush.setColor(0xFFFF0000);
+      sourceCanvas.attachBrush(brush);
+      sourceCanvas.drawRect(0, 0, 64, 64);
+      sourceCanvas.detachBrush();
+      const target = image.createPixelMapSync({
+        size: size,
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        editable: true
+      });
+      const targetCanvas = new drawing.Canvas(target);
+      targetCanvas.drawImage(source, 0, 0);
+      const info = source.getImageInfoSync();
+      ReaderCanvasRenderer.snapshotSupported = true;
+      console.info(`[SNAPSHOT-PROBE] ok ${info.size.width}x${info.size.height}`);
+      source.release();
+      target.release();
+    } catch (error) {
+      ReaderCanvasRenderer.snapshotSupported = false;
+      console.error(`[SNAPSHOT-PROBE] fail ${error}`);
+    }
   }
 
   /** 换掉所有已有缓存（上游 readerImageGenerations 的换代语义）。 */
@@ -1227,6 +1731,7 @@ export class ReaderCanvasRenderer {
    * currentOnTop → 先 next、再 current、再 previous；否则 previous、current、next。
    */
   draw(canvas: drawing.Canvas, request: ReaderCanvasDrawRequest): void {
+    ReaderCanvasRenderer.probeSnapshotSupport();
     const window = request.window;
     const transforms = request.transforms;
 
@@ -1378,106 +1883,303 @@ export class ReaderCanvasRenderer {
     this.drawDecorationDivider(canvas, request, row, contentTop + row.lineHeightPx);
   }
 
-  /** 图形型槽位的自然宽（图标 + 可选文字 + 4vp 间隙），逐项复刻 ReaderInfoBattery。 */
+  /**
+   * 电池外框矢量：上游 res/drawable/ic_battery.xml 的 pathData（viewport 960×960），逐字搬运。
+   * 上游是 24dp 的 VectorDrawable，靠 setBounds + centerCrop 放大到 28×12dp 并垂直裁掉两侧各 8dp。
+   */
+  private static readonly BATTERY_PATH_DATA: string =
+    'M175.38,680Q135.64,680 107.82,652.18Q80,624.36 80,584.62L80,375.38Q80,335.64 107.82,307.82' +
+    'Q135.64,280 175.38,280L700,280Q739.74,280 767.56,307.82Q795.38,335.64 795.38,375.38L795.38,584.62' +
+    'Q795.38,624.36 767.56,652.18Q739.74,680 700,680L175.38,680ZM175.38,640L700,640Q723.54,640 739.46,624.08' +
+    'Q755.38,608.15 755.38,584.62L755.38,375.38Q755.38,351.85 739.46,335.92Q723.54,320 700,320L175.38,320' +
+    'Q151.85,320 135.92,335.92Q120,351.85 120,375.38L120,584.62Q120,608.15 135.92,624.08Q151.85,640 175.38,640' +
+    'ZM835.38,564.62L835.38,396.15L847.69,396.15Q861.42,396.15 870.71,405.44Q880,414.73 880,428.46L880,532.31' +
+    'Q880,546.04 870.71,555.33Q861.42,564.62 847.69,564.62L835.38,564.62Z';
+
+  /** 解析后的电池外框路径（惰性解析；ReaderSvgPath 内部还有一层 LRU，这里只挡重复解析开销）。 */
+  private static batteryOutlinePath: drawing.Path | undefined = undefined;
+
+  /** 上游 font/number.ttf 的 Typeface（CLASSIC 形态专用字体），惰性加载，失败则不换字体。 */
+  private static batteryClassicTypeface: drawing.Typeface | undefined = undefined;
+  private static batteryClassicTypefaceLoaded: boolean = false;
+
+  /** 图形型槽位的自然宽：逐项复刻上游 visualTipWidthPx（unit = vp、gap = 4vp、batteryWidth = 28vp）。 */
   private decorationGraphicWidth(request: ReaderCanvasDrawRequest, row: ReaderCanvasDecorationRow,
     tip: ReaderCanvasDecorationTip): number {
     const vp = Math.max(0.0001, request.layout.vpScale);
-    let iconWidth = 24 * vp;
-    if (tip.visual === 3 || tip.visual === 8) {
-      iconWidth = 25 * vp; // 22 外框 + 1 间隙 + 2 右极
-    } else if (tip.visual === 13) {
-      iconWidth = 26 * vp;
-    } else if (tip.visual === 14) {
-      iconWidth = 22 * vp;
+    const gap = 4 * vp;
+    const batteryWidth = 28 * vp;
+    const percent = Math.max(0, Math.min(100, tip.batteryPercent));
+    const numberWidth = this.measureDecorationText(percent.toString(), row);
+    const textWidth = this.measureDecorationText(tip.text, row);
+    if (tip.visual === 3) {
+      // BATTERY_OUTER：外框 + 2vp 间隙 + 框外数字
+      return batteryWidth + 2 * vp + numberWidth;
     }
-    if (tip.text.length > 0) {
-      const built = this.getDecorationParagraph(tip.text, row, request.layout.viewportWidthPx);
-      iconWidth += 4 * vp + (built !== undefined ? built.paragraph.getLongestLine() : 0);
+    if (tip.visual === 8 || tip.visual === 13) {
+      // BATTERY_INNER：可选文字 + 4vp 间隙 + 外框
+      return (tip.text.length > 0 ? textWidth + gap : 0) + batteryWidth;
     }
-    return iconWidth;
+    if (tip.visual === 14) {
+      // BATTERY_ICON：只有外框
+      return batteryWidth;
+    }
+    if (tip.visual === 15 || tip.visual === 16) {
+      // BATTERY_CLASSIC：可选文字 + 4vp 间隙 + 数字 + 10vp（数字外框与电极）
+      return (tip.text.length > 0 ? textWidth + gap : 0) + numberWidth + 10 * vp;
+    }
+    if (tip.visual === 12 || tip.visual === 17) {
+      // ARROW：12vp 箭头 + 8vp 间隙 + 文字
+      return 12 * vp + 8 * vp + textWidth;
+    }
+    return textWidth;
+  }
+
+  /** 用装饰文字那套字号量宽（上游用 Paint.measureText，本地走已排版的 Paragraph 取最长行）。 */
+  private measureDecorationText(value: string, row: ReaderCanvasDecorationRow): number {
+    if (value.length === 0) {
+      return 0;
+    }
+    const built = this.getDecorationParagraph(value, row, ReaderCanvasRenderer.MEASURE_WIDTH_PX);
+    return built !== undefined ? built.paragraph.getLongestLine() : 0;
+  }
+
+  /** 指定 Typeface 时按该字体量宽（CLASSIC 的 number.ttf 与正文度量不同）。 */
+  private measureDecorationTextWithTypeface(value: string, row: ReaderCanvasDecorationRow,
+    typeface: drawing.Typeface | undefined): number {
+    if (value.length === 0) {
+      return 0;
+    }
+    if (typeface === undefined) {
+      return this.measureDecorationText(value, row);
+    }
+    const font = new drawing.Font();
+    font.setSize(Math.max(1, row.fontSizePx));
+    font.setTypeface(typeface);
+    return font.measureText(value, drawing.TextEncoding.TEXT_ENCODING_UTF16);
+  }
+
+  /** 装饰行的字体度量（上游用 paint.fontMetrics）。 */
+  private decorationFontMetrics(row: ReaderCanvasDecorationRow): drawing.FontMetrics {
+    const font = new drawing.Font();
+    font.setSize(Math.max(1, row.fontSizePx));
+    return font.getMetrics();
   }
 
   /**
-   * 画图形型槽位：电池外框/实心底 + 电量填充 + 右极，8/16 再在右侧补文字。
-   * 尺寸与配色照 ReaderInfoBattery 的 ArkUI 形态，避免搬进画布后外观变化。
+   * 文字基线：上游 headerBaseline = paddingTop − fontTop、footerBaseline = height − paddingBottom − fontBottom，
+   * 两者都等价于「让文字行在 contentTop..contentTop+lineHeightPx 内垂直居中」。
+   */
+  private decorationBaseline(row: ReaderCanvasDecorationRow, contentTop: number): number {
+    const metrics = this.decorationFontMetrics(row);
+    const lineHeight = Math.max(1, row.lineHeightPx);
+    const textHeight = metrics.descent - metrics.ascent;
+    return contentTop + Math.max(0, (lineHeight - textHeight) / 2) - metrics.ascent;
+  }
+
+  /** 惰性取电池外框路径。 */
+  private batteryPath(): drawing.Path | undefined {
+    if (ReaderCanvasRenderer.batteryOutlinePath === undefined) {
+      ReaderCanvasRenderer.batteryOutlinePath =
+        ReaderSvgPath.parse(ReaderCanvasRenderer.BATTERY_PATH_DATA);
+    }
+    return ReaderCanvasRenderer.batteryOutlinePath;
+  }
+
+  /** 惰性取 number.ttf 的 Typeface（上游 batteryClassicTypeface）。 */
+  private numberTypeface(): drawing.Typeface | undefined {
+    if (!ReaderCanvasRenderer.batteryClassicTypefaceLoaded) {
+      ReaderCanvasRenderer.batteryClassicTypefaceLoaded = true;
+      try {
+        ReaderCanvasRenderer.batteryClassicTypeface =
+          drawing.Typeface.makeFromRawFile($rawfile('font/number.ttf'));
+      } catch (error) {
+        ReaderCanvasRenderer.batteryClassicTypeface = undefined;
+      }
+    }
+    return ReaderCanvasRenderer.batteryClassicTypeface;
+  }
+
+  /** 画一段装饰文字：给了 Typeface 就用 TextBlob 按基线画（CLASSIC 专用字体），否则走已排版 Paragraph。 */
+  private drawDecorationText(canvas: drawing.Canvas, row: ReaderCanvasDecorationRow, value: string,
+    left: number, baseline: number, typeface: drawing.Typeface | undefined): void {
+    if (value.length === 0) {
+      return;
+    }
+    if (typeface !== undefined) {
+      const font = new drawing.Font();
+      font.setSize(Math.max(1, row.fontSizePx));
+      font.setTypeface(typeface);
+      const blob = drawing.TextBlob.makeFromString(value, font,
+        drawing.TextEncoding.TEXT_ENCODING_UTF16);
+      const brush = new drawing.Brush();
+      brush.setColor(readerCanvasColor(row.colorArgb));
+      canvas.attachBrush(brush);
+      canvas.drawTextBlob(blob, left, baseline);
+      canvas.detachBrush();
+      return;
+    }
+    const metrics = this.decorationFontMetrics(row);
+    const built = this.getDecorationParagraph(value, row, ReaderCanvasRenderer.MEASURE_WIDTH_PX);
+    if (built === undefined) {
+      return;
+    }
+    canvas.save();
+    built.paragraph.paint(canvas, left, baseline + metrics.ascent);
+    canvas.restore();
+  }
+
+  /**
+   * 电池图形：逐项复刻上游 drawBatteryGlyph。
+   * 外框走 ic_battery 矢量（28×12dp、centerCrop 裁掉上下各 8vp），电量填充 17vp×百分比，
+   * INNER 形态把数字画在框内（8vp、居中、伪粗），外框与数字统一 alpha 194/255。
+   */
+  private drawBatteryGlyph(canvas: drawing.Canvas, row: ReaderCanvasDecorationRow, left: number,
+    baseline: number, vp: number, metrics: drawing.FontMetrics, batteryPercent: number,
+    drawNumberInside: boolean, fillInner: boolean): void {
+    const tint = readerCanvasColor(row.colorArgb);
+    const faded: common2D.Color = { alpha: 194, red: tint.red, green: tint.green, blue: tint.blue };
+    const iconTop = baseline + (metrics.ascent + metrics.descent) / 2 - 6 * vp;
+    const outline = this.batteryPath();
+    if (outline !== undefined) {
+      // viewport 960 → 28vp 等比缩放，再按上游 setBounds(iconTop − 8vp .. iconTop + 20vp) 的裁切窗口定位。
+      const scale = (28 * vp) / 960;
+      canvas.save();
+      canvas.translate(left, iconTop - 8 * vp);
+      canvas.scale(scale, scale);
+      const brush = new drawing.Brush();
+      brush.setColor(faded);
+      canvas.attachBrush(brush);
+      canvas.drawPath(outline);
+      canvas.detachBrush();
+      canvas.restore();
+    }
+    const percent = Math.max(0, Math.min(100, batteryPercent));
+    const innerWidth = 17 * vp * percent / 100;
+    if (fillInner && innerWidth > 0) {
+      const fillRect: common2D.Rect = {
+        left: left + 4.2 * vp, top: iconTop + 2 * vp,
+        right: left + 4.2 * vp + innerWidth, bottom: iconTop + 10 * vp
+      };
+      const fill = new drawing.Brush();
+      fill.setColor(faded);
+      canvas.attachBrush(fill);
+      canvas.drawRoundRect(new drawing.RoundRect(fillRect, vp, vp));
+      canvas.detachBrush();
+    }
+    if (drawNumberInside) {
+      const number = percent.toString();
+      const numberFont = new drawing.Font();
+      numberFont.setSize(8 * vp);
+      numberFont.enableEmbolden(true);
+      const numberMetrics = numberFont.getMetrics();
+      const centerY = iconTop + 6 * vp - (numberMetrics.ascent + numberMetrics.descent) / 2;
+      const numberWidth = numberFont.measureText(number, drawing.TextEncoding.TEXT_ENCODING_UTF16);
+      const blob = drawing.TextBlob.makeFromString(number, numberFont,
+        drawing.TextEncoding.TEXT_ENCODING_UTF16);
+      const brush = new drawing.Brush();
+      brush.setColor(faded);
+      canvas.attachBrush(brush);
+      canvas.drawTextBlob(blob, left + 12.8 * vp - numberWidth / 2, centerY);
+      canvas.detachBrush();
+    }
+  }
+
+  /**
+   * 画图形型槽位：按上游 drawVisualTip 的六个 visual 分支分派。
+   * 本地 tip 编号与上游 ReaderTipVisual 的对应：3 → OUTER、8/13 → INNER、14 → ICON、
+   * 15/16 → CLASSIC、12/17 → ARROW（见 ReadTipType.kt 与 LegacyReaderPageDecorationFactory.kt）。
    */
   private drawDecorationGraphic(canvas: drawing.Canvas, request: ReaderCanvasDrawRequest,
     row: ReaderCanvasDecorationRow, tip: ReaderCanvasDecorationTip,
     left: number, contentTop: number, available: number): void {
     const vp = Math.max(0.0001, request.layout.vpScale);
     const tint = readerCanvasColor(row.colorArgb);
-    let boxW = 24 * vp;
-    let boxH = 9 * vp;
-    let pole = false;
-    let solid = false;
-    if (tip.visual === 3 || tip.visual === 8) {
-      boxW = 22 * vp;
-      boxH = 11 * vp;
-      pole = true;
-    } else if (tip.visual === 13) {
-      boxW = 26 * vp;
-      boxH = 12 * vp;
-    } else if (tip.visual === 14) {
-      boxW = 22 * vp;
-      boxH = 10 * vp;
-      solid = true;
-    } else {
-      solid = true; // 15/16
+    const metrics = this.decorationFontMetrics(row);
+    const baseline = this.decorationBaseline(row, contentTop);
+    const gap = 4 * vp;
+    const batteryWidth = 28 * vp;
+    const percent = Math.max(0, Math.min(100, tip.batteryPercent));
+    const number = percent.toString();
+    const textWidth = this.measureDecorationText(tip.text, row);
+    if (tip.visual === 3) {
+      // BATTERY_OUTER：外框（填内）+ 框外数字
+      this.drawBatteryGlyph(canvas, row, left, baseline, vp, metrics, percent, false, true);
+      this.drawDecorationText(canvas, row, number, left + batteryWidth + 2 * vp, baseline, undefined);
+      return;
     }
-    const top = contentTop + Math.max(0, (row.lineHeightPx - boxH) / 2);
-    const radius = Math.max(1, 2 * vp);
-    const frame: common2D.Rect = { left: left, top: top, right: left + boxW, bottom: top + boxH };
-    if (solid) {
-      // 14/15/16 的底是固定的半透明白，与文字色无关（复刻 ArkUI 的 #33FFFFFF）。
-      const back = new drawing.Brush();
-      const translucent: common2D.Color = { alpha: 0x33, red: 0xFF, green: 0xFF, blue: 0xFF };
-      back.setColor(translucent);
-      canvas.attachBrush(back);
-      canvas.drawRoundRect(new drawing.RoundRect(frame, radius, radius));
-      canvas.detachBrush();
-    } else {
-      const pen = new drawing.Pen();
-      pen.setColor(tint);
-      pen.setStrokeWidth(Math.max(1, vp));
-      pen.setAntiAlias(true);
-      canvas.attachPen(pen);
-      canvas.drawRoundRect(new drawing.RoundRect(frame, radius, radius));
+    if (tip.visual === 8 || tip.visual === 13) {
+      // BATTERY_INNER：可选文字在前，外框（只留框与框内数字）在后
+      let batteryLeft = left;
+      if (tip.text.length > 0) {
+        this.drawDecorationText(canvas, row, tip.text, left, baseline, undefined);
+        batteryLeft = left + textWidth + gap;
+      }
+      this.drawBatteryGlyph(canvas, row, batteryLeft, baseline, vp, metrics, percent, true, false);
+      return;
+    }
+    if (tip.visual === 14) {
+      // BATTERY_ICON：只有外框（填内），不带数字
+      this.drawBatteryGlyph(canvas, row, left, baseline, vp, metrics, percent, false, true);
+      return;
+    }
+    if (tip.visual === 15 || tip.visual === 16) {
+      // BATTERY_CLASSIC：number.ttf 画数字 + 描边矩形 + 右侧电极
+      const typeface = this.numberTypeface();
+      const numberWidth = this.measureDecorationTextWithTypeface(number, row, typeface);
+      let numberLeft = left + 4 * vp;
+      if (tip.text.length > 0) {
+        this.drawDecorationText(canvas, row, tip.text, left, baseline, typeface);
+        numberLeft = left + this.measureDecorationTextWithTypeface(tip.text, row, typeface) + gap + 4 * vp;
+      }
+      this.drawDecorationText(canvas, row, number, numberLeft, baseline, typeface);
+      const top = baseline + metrics.ascent - 2 * vp;
+      const bottom = baseline + metrics.descent + 2 * vp;
+      const framePen = new drawing.Pen();
+      framePen.setColor(tint);
+      framePen.setStrokeWidth(Math.max(1, vp));
+      framePen.setAntiAlias(true);
+      canvas.attachPen(framePen);
+      canvas.drawRect(numberLeft - 2 * vp, top, numberLeft + numberWidth + 2 * vp, bottom);
       canvas.detachPen();
-    }
-    // 电量填充：最小宽 4vp（描边框）/6vp（实心底），其余按百分比。
-    const minFill = solid ? 6 * vp : 4 * vp;
-    const pct = Math.max(0, Math.min(100, tip.batteryPercent));
-    const fillW = Math.max(minFill, (boxW - 2 * vp) * pct / 100);
-    const fillRect: common2D.Rect = {
-      left: left + vp, top: top + vp,
-      right: left + vp + fillW, bottom: top + boxH - vp
-    };
-    const fill = new drawing.Brush();
-    fill.setColor(tint);
-    canvas.attachBrush(fill);
-    canvas.drawRoundRect(new drawing.RoundRect(fillRect, Math.max(1, vp), Math.max(1, vp)));
-    canvas.detachBrush();
-    if (pole) {
       const poleRect: common2D.Rect = {
-        left: left + boxW + vp, top: top + (boxH - 5 * vp) / 2,
-        right: left + boxW + 3 * vp, bottom: top + (boxH + 5 * vp) / 2
+        left: numberLeft + numberWidth + 2 * vp, top: top + (bottom - top) / 3,
+        right: numberLeft + numberWidth + 4 * vp, bottom: bottom - (bottom - top) / 3
       };
       const poleBrush = new drawing.Brush();
       poleBrush.setColor(tint);
       canvas.attachBrush(poleBrush);
-      canvas.drawRoundRect(new drawing.RoundRect(poleRect, Math.max(1, vp), Math.max(1, vp)));
+      canvas.drawRect(poleRect);
       canvas.detachBrush();
+      return;
     }
-    // 8/16 保留「时间 电量%」文字，画在图标右侧（ReaderInfoSlot 的 keepsText 分支）。
-    if (tip.text.length > 0) {
-      const built = this.getDecorationParagraph(tip.text, row, Math.max(1, available));
-      if (built !== undefined) {
-        const textLeft = left + boxW + (pole ? 3 * vp : 4 * vp);
-        const textTop = contentTop + Math.max(0, (row.lineHeightPx - built.heightPx) / 2);
-        canvas.save();
-        built.paragraph.paint(canvas, textLeft, textTop);
-        canvas.restore();
-      }
+    if (tip.visual === 12 || tip.visual === 17) {
+      // ARROW：折线箭头（1.5vp、方帽、尖角、alpha 194）+ 20vp 处文字
+      const centerY = baseline + (metrics.ascent + metrics.descent) / 2;
+      const arrow = new drawing.Path();
+      arrow.moveTo(left + 8 * vp, centerY - 5 * vp);
+      arrow.lineTo(left + 3 * vp, centerY);
+      arrow.lineTo(left + 8 * vp, centerY + 5 * vp);
+      const faded: common2D.Color = { alpha: 194, red: tint.red, green: tint.green, blue: tint.blue };
+      const pen = new drawing.Pen();
+      pen.setColor(faded);
+      pen.setStrokeWidth(1.5 * vp);
+      pen.setAntiAlias(true);
+      pen.setCapStyle(drawing.CapStyle.SQUARE_CAP);
+      pen.setJoinStyle(drawing.JoinStyle.MITER_JOIN);
+      canvas.attachPen(pen);
+      canvas.drawPath(arrow);
+      canvas.detachPen();
+      this.drawDecorationText(canvas, row, tip.text, left + 20 * vp, baseline, undefined);
+      return;
+    }
+    // 其余编号走纯文字分支（上游 TEXT），由 drawDecorationRow 处理，这里只兜底。
+    const built = this.getDecorationParagraph(tip.text, row, Math.max(1, available));
+    if (built !== undefined) {
+      const textTop = contentTop + Math.max(0, (row.lineHeightPx - built.heightPx) / 2);
+      canvas.save();
+      built.paragraph.paint(canvas, left, textTop);
+      canvas.restore();
     }
   }
 
@@ -1563,9 +2265,11 @@ export class ReaderCanvasRenderer {
     canvas.clipRect({
       left: 0, top: 0, right: layout.viewportWidthPx, bottom: reveal
     }, drawing.ClipOp.INTERSECT, true);
+    // 上游把下一页录进 `autoPageSnapshotLayer` 后每帧只 `drawLayer`（`:1700-1720`）；
+    // 本地命中快照池就一次 blit，未命中才逐元素重画。
     const slot: ReaderCanvasPage | undefined = request.window.next;
     if (slot !== undefined) {
-      this.drawSlot(canvas, slot, new ReaderPageTransform(), request, false, false);
+      this.drawPageSnapshotOrSlot(canvas, slot, request, false, false);
     }
     canvas.restore();
     // 指示线：揭示线本身，宽 1px、贴在下沿（上游 indicatorTopPx = reveal - 1）
@@ -1701,6 +2405,40 @@ export class ReaderCanvasRenderer {
   }
 
   /** 滚动栈里的一页：按 stackOffset 平移后整页画，超出视口的部分裁掉。 */
+  /**
+   * 滚动窗口的字形裁剪余量（px）：上游 `ReaderPageContentClip.kt:14-27` 的
+   * `contentClipPadPx` 取页内所有文字元素的 max(阴影半径 + 2, 斜体字号 * 0.25)，
+   * `ReaderPageWindow.contentClipRect()` 再取窗口四页的最大值。
+   */
+  private windowContentClipPadPx(request: ReaderCanvasDrawRequest): number {
+    const SHADOW_RADIUS_PADDING_PX = 2;
+    const ITALIC_PAD_RATIO = 0.25;
+    const window = request.window;
+    const slots: (ReaderCanvasPage | undefined)[] =
+      [window.previous, window.current, window.next, window.nextPlus];
+    let pad = 0;
+    for (const slot of slots) {
+      if (slot === undefined) {
+        continue;
+      }
+      for (const line of slot.page.lines) {
+        for (const item of line.items) {
+          if (item.kind !== 'text') {
+            continue;
+          }
+          const style = this.itemTextStyle(request, item);
+          if (style.shadow) {
+            pad = Math.max(pad, Math.max(0, style.shadowRadiusPx) + SHADOW_RADIUS_PADDING_PX);
+          }
+          if (style.italic) {
+            pad = Math.max(pad, style.fontSizePx * ITALIC_PAD_RATIO);
+          }
+        }
+      }
+    }
+    return pad;
+  }
+
   private drawScrollSlot(canvas: drawing.Canvas, slot: ReaderCanvasPage,
     stackOffsetY: number, request: ReaderCanvasDrawRequest,
     recordGeometry: boolean, drawSelection: boolean): ReaderCanvasPageGeometry | undefined {
@@ -1712,8 +2450,13 @@ export class ReaderCanvasRenderer {
     // 会和页眉页脚文字叠在一起（用户截图里页脚两行压在正文最后一行上就是这个）。
     const bodyTopPx = layout.originYpx;
     const bodyBottomPx = layout.originYpx + layout.bodyHeightPx;
+    // 字形余量：上游 ReaderPageContentClip.kt:68-87 的 ReaderPageWindow.contentClipRect()
+    // 把视口上下各外扩 `pad`（= 页内所有文字的 max(阴影半径 + 2, 斜体字号 * 0.25)），
+    // 否则贴边裁切会把文字阴影和斜体字缘切掉。左右本来就裁到整屏宽，不需要放宽。
+    const clipPadPx = this.windowContentClipPadPx(request);
     canvas.clipRect({
-      left: 0, top: bodyTopPx, right: layout.viewportWidthPx, bottom: bodyBottomPx
+      left: 0, top: bodyTopPx - clipPadPx, right: layout.viewportWidthPx,
+      bottom: bodyBottomPx + clipPadPx
     }, drawing.ClipOp.INTERSECT, true);
     canvas.translate(0, stackOffsetY);
     // 滚动栈这里**不铺纸面**：上游 ScrollPageStack（ReaderCanvasSurface.kt:1975-1988）只做
@@ -1746,6 +2489,8 @@ export class ReaderCanvasRenderer {
    * 上游 `scrollExtentPx` 就是排版游标（`ReaderPaginator.kt:1126-1172`）：
    * 章末页额外加 `chapterEndPaddingPx`，且**不**向内容区高度收口——收口会让
    * 残页后面的空白顶满一屏，必须滚过整屏空白才接上下一章正文。
+   * 两个例外都要算进来：标题页垂直居中的位移（`centeredPageShiftPx`）、
+   * 单图样式的正文页收口到一屏（`isFullViewportPage`）。
    */
   pageScrollExtent(page: LocalReaderPage, pageIndex: number,
     request: ReaderCanvasDrawRequest): number {
@@ -1757,7 +2502,21 @@ export class ReaderCanvasRenderer {
     if ((page.titleOnly || page.messageText !== undefined) && used <= 0) {
       used = Math.max(1, request.layout.bodyHeightPx);
     }
-    let extent = Math.max(1, used);
+    // 卷名/空正文章整页标题的垂直居中位移必须计入覆盖高度（上游 `centeredPageShiftPx`，
+    // ReaderPaginator.kt:1136-1138），否则下一章正文会压在本页卷名上。
+    let centeredShift = 0;
+    if (page.centerVertical === true) {
+      centeredShift = this.pageCenterOffset(page, request);
+    }
+    let extent = Math.max(1, used + centeredShift);
+    // 单图样式的正文页恒为一屏（上游 `isFullViewportPage`，ReaderPaginator.kt:1139-1146）：
+    // 旧 `setTypeText` 逐行收口到 `visibleHeight`，保证一屏一页。纯图片页沿用排版游标
+    // （`setTypeImage` 只把 durY 移到竖直居中位置，不做收口），所以按「本页是否含文本」
+    // 区分，而不是整章一律收口。
+    const hasNonImageContent = page.lines.some((line: LocalReaderLine) => !line.imageOnly);
+    if (request.singleImageStyle && hasNonImageContent) {
+      extent = Math.max(extent, request.layout.bodyHeightPx);
+    }
     if (request.scrollLastPageIndex >= 0 && pageIndex === request.scrollLastPageIndex) {
       extent += request.scrollEndPaddingPx;
     }
@@ -1795,6 +2554,103 @@ export class ReaderCanvasRenderer {
     return lines;
   }
 
+  /**
+   * 屏幕第一行正文的位置（上游 `ReaderVisibleTextPositionPolicy`）。
+   *
+   * 滚动模式扫窗口四页在滚动坐标系里的可见行，翻页模式只看当前页；
+   * 两种模式都跳过标题行——上游注释明确「Chapter titles are represented by
+   * emphasized text and must not become the speech anchor」，本地对应
+   * `line.titleLine === true`。只有图片/胶囊的行也不参与（上游只认
+   * `ReaderElement.Text`，本地对应 `kind === 'text'` 的行内项）。
+   */
+  visibleBodyTextPosition(request: ReaderCanvasDrawRequest): ReaderVisibleTextPosition | undefined {
+    const window = request.window;
+    const current = window.current;
+    if (current === undefined) {
+      return undefined;
+    }
+    const lines: ReaderVisibleTextLine[] = [];
+    if (request.scrollActive) {
+      const offset = request.scrollOffsetPx;
+      if (window.previous !== undefined) {
+        this.pushVisibleTextLines(lines, window.previous,
+          offset - this.pageScrollExtent(window.previous.page, window.previous.pageIndex, request),
+          request);
+      }
+      this.pushVisibleTextLines(lines, current, offset, request);
+      if (window.next !== undefined) {
+        const nextOffset = offset + this.pageScrollExtent(current.page, current.pageIndex, request);
+        this.pushVisibleTextLines(lines, window.next, nextOffset, request);
+        if (window.nextPlus !== undefined) {
+          this.pushVisibleTextLines(lines, window.nextPlus,
+            nextOffset + this.pageScrollExtent(window.next.page, window.next.pageIndex, request),
+            request);
+        }
+      }
+    } else {
+      this.pushVisibleTextLines(lines, current, 0, request);
+    }
+    if (lines.length === 0) {
+      return undefined;
+    }
+    const contentTopPx = request.layout.originYpx;
+    const contentBottomPx = contentTopPx + Math.max(1, request.layout.viewportHeightPx);
+    let best: ReaderVisibleTextLine | undefined = undefined;
+    for (const line of lines) {
+      if (!request.scrollActive) {
+        // 翻页模式：当前页里正文最靠前的那一行（上游 firstBodyTextOfCurrentPage）
+        if (best === undefined || line.startPosition < best.startPosition) {
+          best = line;
+        }
+        continue;
+      }
+      // 滚动模式：纵向落在可见区内的行里取最上一行（上游 firstVisibleBodyText）
+      if (line.top >= contentBottomPx || line.top + 1 <= contentTopPx) {
+        continue;
+      }
+      if (best === undefined || line.top < best.top) {
+        best = line;
+      }
+    }
+    if (best === undefined) {
+      return undefined;
+    }
+    const position = new ReaderVisibleTextPosition();
+    position.chapterIndex = best.chapterIndex;
+    position.chapterPosition = best.startPosition;
+    return position;
+  }
+
+  /** 收集一页里所有正文行的纵向区间与身份（滚动坐标系，已含 stackOffset）。 */
+  private pushVisibleTextLines(out: ReaderVisibleTextLine[], slot: ReaderCanvasPage,
+    stackOffsetY: number, request: ReaderCanvasDrawRequest): void {
+    const vp = Math.max(0.0001, request.layout.vpScale);
+    const chapterIndex = slot.page.chapterIndex ?? 0;
+    let used = 0;
+    for (const line of slot.page.lines) {
+      const top = stackOffsetY + used + line.verticalSpaceBefore * vp;
+      used += (line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter) * vp;
+      if (line.titleLine === true) {
+        continue;
+      }
+      let hasText = false;
+      for (const item of line.items) {
+        if (item.kind === 'text') {
+          hasText = true;
+          break;
+        }
+      }
+      if (!hasText) {
+        continue;
+      }
+      const entry = new ReaderVisibleTextLine();
+      entry.top = top;
+      entry.chapterIndex = chapterIndex;
+      entry.startPosition = line.startPosition;
+      out.push(entry);
+    }
+  }
+
   private pushScrollLineBoxes(out: ReaderScrollLine[], slot: ReaderCanvasPage,
     stackOffsetY: number, request: ReaderCanvasDrawRequest): void {
     const vp = Math.max(0.0001, request.layout.vpScale);
@@ -1804,6 +2660,13 @@ export class ReaderCanvasRenderer {
       const box = new ReaderScrollLine();
       box.top = top;
       box.bottom = top + Math.max(1, line.height * vp);
+      for (const item of line.items) {
+        if (item.kind === 'image') {
+          box.hasImage = true;
+        } else if (item.kind === 'text') {
+          box.hasText = true;
+        }
+      }
       out.push(box);
       used += (line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter) * vp;
     }
@@ -1885,15 +2748,28 @@ export class ReaderCanvasRenderer {
       return;
     }
     const paths = this.curlPaths.update(frame, width, height);
-    // 1) 底页整页：月牙区靠它兜底，必须先铺纸面再画字（见 pageSurfaceArgb 注释）
-    this.fillPageSurface(canvas, request, width, height);
-    this.drawPage(canvas, baseSlot.page, baseSlot.pageIndex, request, true, false);
+    // 1) 底页整页：月牙区靠它兜底。
+    // 上游这里贴的是底页的位图快照（`drawPageSnapshot(baseBitmap, ...)`）；本地命中快照池就
+    // 一次 blit，未命中才铺纸面 + 逐元素重画。快照自带纸底，所以不再重复 fillPageSurface。
+    const baseBitmap = this.snapshotPage(baseSlot.page, baseSlot.pageIndex, request);
+    if (baseBitmap !== undefined) {
+      canvas.drawImage(baseBitmap, 0, 0);
+    } else {
+      this.fillPageSurface(canvas, request, width, height);
+      this.drawPage(canvas, baseSlot.page, baseSlot.pageIndex, request, true, false);
+    }
     // 2) 折页下方露出的下一页 + 背面阴影
     canvas.save();
     canvas.clipPath(paths.front, drawing.ClipOp.INTERSECT, true);
     canvas.clipPath(paths.reveal, drawing.ClipOp.INTERSECT, true);
-    this.fillPageSurface(canvas, request, width, height);
-    this.drawPage(canvas, revealSlot.page, revealSlot.pageIndex, request, false, false);
+    // 露出的下一页同样走快照（上游 `drawPageSnapshot(revealBitmap, revealLayer, ...)`）。
+    const revealBitmap = this.snapshotPage(revealSlot.page, revealSlot.pageIndex, request);
+    if (revealBitmap !== undefined) {
+      canvas.drawImage(revealBitmap, 0, 0);
+    } else {
+      this.fillPageSurface(canvas, request, width, height);
+      this.drawPage(canvas, revealSlot.page, revealSlot.pageIndex, request, false, false);
+    }
     this.drawCurlBackShadow(canvas, frame, width, height);
     canvas.restore();
     // 3) 翻起的纸背（镜像的底页）+ 折缝阴影
@@ -1908,13 +2784,172 @@ export class ReaderCanvasRenderer {
     canvas.clipRect({ left: 0, top: 0, right: width, bottom: height },
       drawing.ClipOp.INTERSECT, true);
     canvas.setMatrix(paths.mirror);
-    this.drawPage(canvas, baseSlot.page, baseSlot.pageIndex, request, false, false);
+    // 纸背就是镜像的底页：同一张快照，命中池子直接 blit（上游同样复用 baseBitmap）。
+    const backBitmap = this.snapshotPage(baseSlot.page, baseSlot.pageIndex, request);
+    if (backBitmap !== undefined) {
+      canvas.drawImage(backBitmap, 0, 0);
+    } else {
+      this.drawPage(canvas, baseSlot.page, baseSlot.pageIndex, request, false, false);
+    }
     canvas.restore();
     canvas.resetMatrix();
     this.drawCurlFolderShadow(canvas, frame, width, height);
     canvas.restore();
     // 4) 正面两道阴影
     this.drawCurlFrontShadows(canvas, frame, paths, width, height);
+  }
+
+  /**
+   * 排版与配色签名：进快照键的那一半「与页无关」的部分。
+   *
+   * 上游 `pageSnapshotKey` 逐字段列了 `backgroundArgb / backgroundImageIdentity /
+   * backgroundImageAlpha / selectionArgb / readAloudArgb / previewStyle / widthPx / heightPx`
+   * （`ReaderCanvasSurface.kt:2324-2338`）。本地把这些连同 `layoutPage` 真正依赖的排版量
+   * 一起拼成字符串，任何一项变化都会让整池快照失效。
+   */
+  private buildSnapshotLayoutSignature(request: ReaderCanvasDrawRequest): string {
+    const layout = request.layout;
+    const style = request.style;
+    const titleStyle = request.titleStyle;
+    const preview = request.selectionPreviewStyle;
+    const parts: string[] = [];
+    parts.push(`${layout.viewportWidthPx}x${layout.viewportHeightPx}`);
+    parts.push(`${layout.originXpx},${layout.originYpx},${layout.bodyWidthPx},${layout.bodyHeightPx}`);
+    parts.push(`${layout.columnCount},${layout.columnStridePx},${layout.vpScale}`);
+    parts.push(`${layout.bottomJustifyGapPx},${layout.bottomJustifyGapByColumn.join(',')}`);
+    parts.push(`${style.fontSizePx},${style.fontWeight},${style.letterSpacingPx},${style.italic ? 1 : 0}`);
+    parts.push(`${style.fontFamilies.join(',')},${style.colorArgb},${style.underline ? 1 : 0}`);
+    parts.push(`${titleStyle.fontSizePx},${titleStyle.fontWeight},${titleStyle.align}`);
+    parts.push(`${request.pageBackgroundArgb},${request.pageSurfaceArgb},${request.pageSurfaceOpaque ? 1 : 0}`);
+    parts.push(`${request.accentColorArgb},${request.selectionColorArgb}`);
+    parts.push(`${request.selectionPreviewing ? 1 : 0},${preview.textColorArgb},${preview.backgroundArgb}`);
+    parts.push(`${preview.decoration},${preview.decorationArgb}`);
+    return parts.join('|');
+  }
+
+  /**
+   * 该页的异步像素源是否都已就绪（上游 `isSnapshotSettled`，`ReaderCanvasSurface.kt:2394-2418`）。
+   *
+   * 上游判「内联图 / 文字背景图 / 书签角标」三者都解码完成；本地对应的就是三张缓存：
+   * `imageCache`（正文插图）、`bgImageCache`（气泡背景图）、`avatarCache`（角色头像）。
+   * 未就绪时不能拍快照——否则会把「加载中」的占位块固化进池子，之后每次折页都拿它当快照。
+   */
+  private isSnapshotSettled(page: LocalReaderPage, request: ReaderCanvasDrawRequest): boolean {
+    const vp = Math.max(0.0001, request.layout.vpScale);
+    for (const line of page.lines) {
+      for (const item of line.items) {
+        if (item.kind === 'image') {
+          const key = ReaderCanvasRenderer.imageCacheKey(item.value,
+            Math.max(1, item.width * vp), Math.max(1, item.height * vp));
+          if (!this.imageCache.has(key)) {
+            return false;
+          }
+        } else if (item.kind === 'roleCast') {
+          // 角色胶囊头像还没解出来时画的是首字符，固化进快照就再也不更新。
+          if (item.value.length > 0 && !this.avatarCache.has(item.value)) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * 取一页的位图快照：命中直接返回，未命中先离屏渲染一遍再入池。
+   *
+   * 离屏渲染用 `image.createPixelMapSync` 建一张与视口同尺寸的空位图，再 `new drawing.Canvas(pixelMap)`
+   * 把整页画进去（纸面 + 正文 + 下划线，与折页里那份一致：不画选区、不回填把手）。
+   * 这条通道在本机由 `probeSnapshotSupport()` 探针验证可用；探针失败时整条通道关闭，
+   * 绘制退回逐帧重画（改动前的行为）。
+   */
+  private snapshotPage(page: LocalReaderPage, pageIndex: number,
+    request: ReaderCanvasDrawRequest): image.PixelMap | undefined {
+    if (!ReaderCanvasRenderer.snapshotSupported) {
+      return undefined;
+    }
+    // 有选区时不走快照：上游把 activeSelection 放进键，等价于「选区一动就 miss」，
+    // 这里直接跳过，省一张全屏位图也省一次整页离屏渲染。
+    if (request.selectionStart >= 0) {
+      return undefined;
+    }
+    const width = Math.max(1, Math.round(request.layout.viewportWidthPx));
+    const height = Math.max(1, Math.round(request.layout.viewportHeightPx));
+    // 按「三张全屏 RGBA 位图」的总字节判定，而不是单边上限：
+    // 上游 `PageSnapshotBitmapPool`（ReaderCanvasSurface.kt:2348-2385）只限条目数
+    // `MAX_ENTRIES = 3`、不限单张尺寸，三张全屏位图约 43MB 是它明确接受的代价。
+    // 本地长屏手机 1280x2832 单张 14.5MB、三张 43MB，用单边 2048 上限会把整条通道关掉。
+    const perBitmapBytes = width * height * 4;
+    if (perBitmapBytes * ReaderPageSnapshotPool.MAX_ENTRIES >
+      ReaderCanvasRenderer.SNAPSHOT_BUDGET_BYTES) {
+      return undefined;
+    }
+    const signature = this.buildSnapshotLayoutSignature(request);
+    if (signature !== this.snapshotLayoutSignature) {
+      // 排版/配色变了：整池作废（上游靠 key 里的字段自然失效，本地池子小，直接清）。
+      this.pageSnapshots.clear();
+      this.snapshotLayoutSignature = signature;
+    }
+    const key = new ReaderPageSnapshotKey();
+    key.pageIndex = pageIndex;
+    key.startPosition = page.startPosition;
+    key.endPosition = page.endPosition;
+    key.layoutSignature = signature;
+    const hit = this.pageSnapshots.get(key);
+    if (hit !== undefined) {
+      console.info(`[SNAPSHOT] hit page=${pageIndex}`);
+      return hit;
+    }
+    if (!this.isSnapshotSettled(page, request)) {
+      console.info(`[SNAPSHOT] unsettled page=${pageIndex}`);
+      return undefined;
+    }
+    let bitmap: image.PixelMap | undefined = undefined;
+    try {
+      const size: image.Size = { width: width, height: height };
+      bitmap = image.createPixelMapSync({
+        size: size,
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        editable: true
+      });
+      const offscreen = new drawing.Canvas(bitmap);
+      // 先铺纸面：快照天然要带自己的纸底（上游注释「一张快照天然带着自己的纸底」）。
+      this.fillPageSurface(offscreen, request, width, height);
+      // recordGeometry=false：离屏那遍不能顶掉 current 页的命中几何。
+      // drawSelection=false：与折页里的画法一致，选区不进快照。
+      this.drawPage(offscreen, page, pageIndex, request, false, false, false);
+    } catch (error) {
+      console.error(`[SNAPSHOT] render fail ${error}`);
+      if (bitmap !== undefined) {
+        bitmap.release();
+      }
+      ReaderCanvasRenderer.snapshotSupported = false;
+      return undefined;
+    }
+    this.pageSnapshots.put(key, bitmap);
+    console.info(`[SNAPSHOT] build page=${pageIndex} ${width}x${height}`);
+    return bitmap;
+  }
+
+  /** 把一页贴到画布上：有位图就 blit 一次，没有才退回逐元素重画（上游 `drawPageSnapshot`）。 */
+  private drawPageSnapshotOrSlot(canvas: drawing.Canvas, slot: ReaderCanvasPage | undefined,
+    request: ReaderCanvasDrawRequest, recordGeometry: boolean,
+    drawSelection: boolean): void {
+    if (slot === undefined) {
+      return;
+    }
+    const bitmap = this.snapshotPage(slot.page, slot.pageIndex, request);
+    if (bitmap !== undefined) {
+      canvas.drawImage(bitmap, 0, 0);
+      return;
+    }
+    this.drawPage(canvas, slot.page, slot.pageIndex, request, recordGeometry, drawSelection);
+  }
+
+  /** 清空页快照池（换章 / 重排 / 释放资源时调）。 */
+  clearPageSnapshots(): void {
+    this.pageSnapshots.clear();
+    this.snapshotLayoutSignature = '';
   }
 
   /** 铺一页的纸面底色（不透明），折页里每次画页面前都要先铺。 */
@@ -2080,18 +3115,31 @@ export class ReaderCanvasRenderer {
     // 文字背景图（气泡图）：上游顺序在「色带之后、字形之前」（textBackgroundBands → textBackgrounds → 正文）。
     // 色块画完再铺气泡，气泡画在字形下面，所以必须整页收集合并成 run 后统一画。
     this.drawTextBackgrounds(canvas, geometry, request);
+    // 预览底色画在正文之前（上游 `drawSelectionStylePreview(..., beforeText = true)`
+    // 在 `page.elements.forEach` 之前调用）。
+    this.drawSelectionStylePreview(canvas, geometry, request, true);
     for (const box of geometry.boxes) {
       if (box.item === undefined) {
         continue;
       }
       if (box.item.kind === 'image') {
         this.drawImageBox(canvas, box, request);
+      } else if (box.item.kind === 'roleCast') {
+        this.drawRoleCast(canvas, box, request);
+      } else if (box.item.kind === 'bgmScene') {
+        this.drawBgmScene(canvas, box, request);
       } else {
         this.drawTextBoxText(canvas, box, request);
       }
     }
-    // 整页文字下划线（style.underline）：压住文字下缘。
-    if (request.style.underline) {
+    // 整页文字下划线：上游把它做成页内元素（ReaderElement.Rule），绘制期只按 bounds 画线
+    // （ReaderPageDecorationDrawCache.kt:58-77）。这里同样先看本页有没有分页期定型的
+    // rules——有就照它画，没有（老缓存页 / 占位页）才回落到绘制期现算。
+    if (geometry.rules.length > 0) {
+      for (const ruleBox of geometry.rules) {
+        this.drawRuleBox(canvas, ruleBox);
+      }
+    } else if (request.style.underline) {
       for (const lineBox of geometry.lines) {
         if (lineBox.line !== undefined) {
           this.drawLineUnderline(canvas, lineBox, request);
@@ -2110,6 +3158,10 @@ export class ReaderCanvasRenderer {
         this.drawTextBoxUnderlines(canvas, box, request);
       }
     }
+    // 预览下划线画在正文与正式下划线之后（上游 `styledUnderlines` → `beforeText = false`）。
+    this.drawSelectionStylePreview(canvas, geometry, request, false);
+    // 第五层：动态着重下划线（朗读中 / 搜索命中的整行），压在标记与高亮下划线之上。
+    this.drawEmphasisUnderlines(canvas, geometry, request);
     // 把版面几何交回调用方：滚动窗口要按页登记，供 positionAtScrollWindow 跨页命中。
     return geometry;
   }
@@ -2186,13 +3238,36 @@ export class ReaderCanvasRenderer {
           box.widthPx = Math.max(1, item.width * vp);
           box.heightPx = Math.max(1, item.height * vp);
           box.top = top + Math.max(0, (line.height * vp - box.heightPx) / 2);
+          // 块级图片水平对齐：上游在排版期就把 x 定死
+          // （`ReaderPaginator.kt:651-654 addImage()`），本地在版面阶段换算成 box.left。
+          // 对齐档来自书级 imageStyle 的 LEFT / RIGHT（`LegacyReaderChapterPaginator.kt:154-159`）。
+          const imageAlign = item.imageAlignment;
+          if (imageAlign !== undefined && imageAlign !== 1) {
+            const columnWidthPx = columnCount > 1 ? stride : layout.bodyWidthPx;
+            if (imageAlign === 0) {
+              box.left = left;
+            } else if (imageAlign === 2) {
+              box.left = left + Math.max(0, columnWidthPx - box.widthPx);
+            }
+          }
+        } else if (item.kind === 'roleCast' || item.kind === 'bgmScene') {
+          // 胶囊：宽高在分页期定死（CastCapsuleGeometry 量的），这里只换单位并垂直居中于行盒。
+          // 上游 `ReaderPaginator.kt:980-1016` 的 capTop = y + (actualLineHeight - item.heightPx) / 2f。
+          box.widthPx = Math.max(1, item.width * vp);
+          box.heightPx = Math.max(1, item.height * vp);
+          box.top = top + Math.max(0, (line.height * vp - box.heightPx) / 2);
         } else {
           // 行内拉伸：分页器的 justifyGap 是老 Span 路径「每个字形之后」补的间距
           // （getReaderGlyphGapAfter）。Paragraph 的 letterSpacing 正是逐字形加的，
           // 且最后一个字形之后的间距不计入绘制范围，所以叠进 letterSpacing 与老路径等价。
           const extraSpacingPx = line.justifyGap > 0 && !item.leadingIndent ? line.justifyGap * vp : 0;
           box.extraSpacingPx = extraSpacingPx;
-          box.widthPx = Math.max(1, item.width * vp + extraSpacingPx * Math.max(0, item.value.length - 1));
+          // HTML 块按词边界对齐：这段宽度落在空格自己身上，不摊给每个字间隙
+          // （上游 `addInlineParagraph` 的 `expandedWordSpace`，`ReaderPaginator.kt:918`）。
+          const wordExtraPx = line.wordSpaceExtra > 0 && item.value === ' '
+            ? line.wordSpaceExtra * vp : 0;
+          box.widthPx = Math.max(1, item.width * vp +
+            extraSpacingPx * Math.max(0, item.value.length - 1) + wordExtraPx);
           const built = this.getParagraph(item.value, this.itemTextStyle(request, item), box.widthPx,
             extraSpacingPx, this.itemStyleRanges(request, item));
           // 建好的段落挂回 box，绘制四条路径直接复用（#1010）。
@@ -2210,25 +3285,72 @@ export class ReaderCanvasRenderer {
         // 行内推进：leadingIndent 与末项之后不加 justifyGap（对齐 getReaderLineGapAfter）
         const gap = !item.leadingIndent && nextItem !== undefined && !nextItem.leadingIndent
           ? line.justifyGap : 0;
-        cursor += (item.width + gap) * vp;
+        const wordCursorExtra = line.wordSpaceExtra > 0 && item.value === ' '
+          ? line.wordSpaceExtra : 0;
+        cursor += (item.width + gap + wordCursorExtra) * vp;
       }
       used[safeColumn] += (line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter) * vp;
       lineCount[safeColumn] = lineCount[safeColumn] + 1;
     }
+    // 直线元素：分页器已按行定型（LocalReaderRule 记 lineIndex + 起止 + 偏移），
+    // 这里只把 vp 换成 px 并挂到那一行的行盒上。对齐上游 ReaderElement.Rule 的 bounds。
+    const pageRules = page.rules;
+    if (pageRules !== undefined) {
+      for (const rule of pageRules) {
+        const lineBox = geometry.lines[rule.lineIndex];
+        if (lineBox === undefined) {
+          continue;
+        }
+        const ruleBox = new ReaderCanvasRuleBox();
+        ruleBox.left = lineBox.left + rule.startVp * vp;
+        ruleBox.right = lineBox.left + rule.endVp * vp;
+        ruleBox.y = lineBox.top + lineBox.heightPx + rule.offsetVp * vp;
+        ruleBox.colorArgb = rule.colorArgb;
+        ruleBox.widthPx = Math.max(1, rule.widthVp * vp);
+        ruleBox.dashIntervals = rule.dashed
+          ? [Math.max(0.1, rule.dashOnVp * vp), Math.max(0.1, rule.dashOffVp * vp)]
+          : [];
+        geometry.rules.push(ruleBox);
+      }
+    }
     return geometry;
   }
 
-  /** 行下划线：underlineExtend 拉到正文宽，否则到该行实际文字宽度。 */
+  /**
+   * 画一条页内直线元素（对齐上游 `ReaderRuleDrawCommand.draw`）：
+   * 颜色、粗细、虚实全部来自元素本身，不看当前样式。
+   */
+  private drawRuleBox(canvas: drawing.Canvas, ruleBox: ReaderCanvasRuleBox): void {
+    const pen = new drawing.Pen();
+    pen.setColor(readerCanvasColor(ruleBox.colorArgb));
+    pen.setStrokeWidth(Math.max(1, ruleBox.widthPx));
+    pen.setAntiAlias(true);
+    if (ruleBox.dashIntervals.length >= 2) {
+      pen.setPathEffect(drawing.PathEffect.createDashPathEffect(ruleBox.dashIntervals, 0));
+    }
+    canvas.attachPen(pen);
+    canvas.drawLine(ruleBox.left, ruleBox.y, ruleBox.right, ruleBox.y);
+    canvas.detachPen();
+  }
+
+  /**
+   * 行下划线（老路径）：只在页对象没有 `rules` 时使用——即进程内老缓存页。
+   * 有 `rules` 的页一律走 `drawRuleBox`，线段由分页期定型。
+   */
   private drawLineUnderline(canvas: drawing.Canvas, lineBox: ReaderCanvasLineBox,
     request: ReaderCanvasDrawRequest): void {
     const line = lineBox.line;
     if (line === undefined || line.imageOnly) {
       return;
     }
-    // 章标题不画正文下划线：上游标题走 titlePaint，没有 pageUnderline。
-    if (line.titleLine === true) {
+    // 空行（富文本块里的 BlankLine，items 为空）不画下划线：
+    // 上游 addPageUnderline 在 `elements.size <= underlineElementStart` 时直接 return，
+    // 而空行只追加了一个 Spacer，没有文字元素包围盒。
+    if (line.items.length === 0) {
       return;
     }
+    // 上游 addPageUnderline 不判标题：标题段与正文段走同一个 addParagraph 分支，
+    // `ReaderPaginator.kt:609` 一样追加 Rule，所以这里也不排除标题行。
     const layout = request.layout;
     const vp = Math.max(0.0001, layout.vpScale);
     const lineEnd = request.style.underlineExtend
@@ -2269,6 +3391,28 @@ export class ReaderCanvasRenderer {
       box.extraSpacingPx, this.itemStyleRanges(request, item));
   }
 
+  /**
+   * 该元素是否落在当前选区内（上游 `ReaderSelection.contains`）。
+   *
+   * 标题元素不参与：标题字符不在正文坐标里（`startPosition/endPosition` 都是 0），
+   * 套用正文选区会误命中——这与 `itemStyleRanges` 对标题返回空是同一口径。
+   */
+  private selectionHits(item: LocalReaderLineItem, request: ReaderCanvasDrawRequest): boolean {
+    if (request.selectionStart < 0 || request.selectionEnd <= request.selectionStart) {
+      return false;
+    }
+    if (item.titleFontScale !== undefined) {
+      return false;
+    }
+    return item.startPosition < request.selectionEnd && item.endPosition > request.selectionStart;
+  }
+
+  /** 预览期该元素是否要剔掉原有底色与下划线（上游 `withoutSelectionDecorations`）。 */
+  private suppressSelectionDecorations(item: LocalReaderLineItem,
+    request: ReaderCanvasDrawRequest): boolean {
+    return request.selectionPreviewing && this.selectionHits(item, request);
+  }
+
   private drawTextBoxBackground(canvas: drawing.Canvas, box: ReaderCanvasItemBox,
     request: ReaderCanvasDrawRequest): void {
     const item = box.item;
@@ -2277,6 +3421,12 @@ export class ReaderCanvasRenderer {
     }
     const built = this.boxParagraph(box, request, item);
     if (built === undefined) {
+      return;
+    }
+    // 预览期命中元素先剔掉原有底色：上游 `withoutSelectionDecorations` 把
+    // `backgroundArgb` 置空，再由 `drawSelectionStylePreview` 按待选样式重铺，
+    // 否则旧标记底色会和预览底色叠成两层。
+    if (this.suppressSelectionDecorations(item, request)) {
       return;
     }
     this.drawBackgroundBands(canvas, item, built, box.left, box.top, request);
@@ -2294,11 +3444,181 @@ export class ReaderCanvasRenderer {
     if (built === undefined) {
       return;
     }
+    // 预览期命中元素改字色（上游 `ReaderCanvasSurface.kt:2799-2801`：
+    // `selectionPreviewStyle.textColor ?: page.previewBaseTextColor(e)`）。
+    // 未配字色时回落元素自身样式色，等价 `previewBaseTextColor`。
+    let paintBuilt = built;
+    // 链接段取强调色并加下划线（上游 `ReaderPage.kt:260` 的 `resolvedColorArgb`
+    // 与 `:263` 的 `drawsLinkUnderline`，绘制期落在
+    // `ReaderCanvasSurface.kt:2805-2806` 的 `paint.color` / `paint.isUnderlineText`）。
+    // 链接段自带 `link`，逐片段覆盖即可，不影响同段其余文字。
+    if (item.link !== undefined && item.value.length > 0 && !request.selectionPreviewing) {
+      const linkStyle = this.itemTextStyle(request, item);
+      const linkOverride = new ReaderCanvasStyle();
+      linkOverride.colorArgb = request.accentColorArgb;
+      linkOverride.fontFamilies = linkStyle.fontFamilies;
+      linkOverride.fontSizePx = linkStyle.fontSizePx;
+      linkOverride.fontWeight = linkStyle.fontWeight;
+      linkOverride.italic = linkStyle.italic;
+      linkOverride.letterSpacingPx = linkStyle.letterSpacingPx;
+      const linkRanges: ReaderCanvasStyleRange[] = [];
+      const linkRange = new ReaderCanvasStyleRange();
+      linkRange.start = 0;
+      linkRange.end = item.value.length;
+      linkRange.decoration = 1;
+      linkRange.decorationArgb = request.accentColorArgb;
+      linkRanges.push(linkRange);
+      const linkBuilt = this.getParagraph(item.value, linkOverride, box.widthPx,
+        box.extraSpacingPx, linkRanges);
+      if (linkBuilt !== undefined) {
+        paintBuilt = linkBuilt;
+      }
+    }
+    if (request.selectionPreviewing && this.selectionHits(item, request) &&
+      request.selectionPreviewStyle.textColorArgb !== 0) {
+      const previewStyle = this.itemTextStyle(request, item);
+      const colorOverride = new ReaderCanvasStyle();
+      colorOverride.colorArgb = request.selectionPreviewStyle.textColorArgb;
+      colorOverride.fontFamilies = previewStyle.fontFamilies;
+      colorOverride.fontSizePx = previewStyle.fontSizePx;
+      colorOverride.fontWeight = previewStyle.fontWeight;
+      colorOverride.italic = previewStyle.italic;
+      colorOverride.letterSpacingPx = previewStyle.letterSpacingPx;
+      // 不传样式区间：上游是 `paint.color = 预览色` 整段覆盖，逐字符的字色区间
+      // 会把它压回去，预览就看不见了；装饰（底色/下划线）已在上面被剔除，
+      // 这里不传区间不会漏画东西。
+      const rebuilt = this.getParagraph(item.value, colorOverride, box.widthPx, box.extraSpacingPx);
+      if (rebuilt !== undefined) {
+        paintBuilt = rebuilt;
+      }
+    }
+    this.drawTextShadow(canvas, box, request, item, built);
     // Paragraph.paint 会改动 canvas 的画笔/裁剪状态且不恢复，
     // 后面还要用同一块画布画选区，所以这里必须 save/restore 兜住。
     canvas.save();
-    built.paragraph.paint(canvas, box.left, box.top);
+    paintBuilt.paragraph.paint(canvas, box.left, box.top);
     canvas.restore();
+  }
+
+  /**
+   * 文字阴影（上游 `AndroidReaderTextShaper.kt:40` 的
+   * `Paint.setShadowLayer(radius, dx, dy, color)`）。
+   *
+   * 为什么不用 `text.TextShadow`：`@ohos.graphics.text.d.ts` 的
+   * `TextShadow.point` 注释写明横纵坐标都必须 ≥ 0，而上游允许负偏移
+   * （本地设置范围也是 -50..50）。所以改成「整层滤镜」：
+   *
+   * 1. `canvas.saveLayer(rect, brush)` 开一层离屏；
+   * 2. 层内先 `translate(dx, dy)` 再画一遍正文——负偏移天然支持；
+   * 3. `restoreToCount` 时 brush 生效：`colorFilter(SRC_IN)` 把整层像素染成
+   *    阴影色（保留字形的 alpha 轮廓），`maskFilter(blur)` 把它模糊。
+   *
+   * 模糊 sigma 按 Android `Paint.setShadowLayer` 的原式换算：
+   * `sigma = radius * 0.57735 + 0.5`（Skia 的 `BlurMaskFilter` 口径）。
+   */
+  private drawTextShadow(canvas: drawing.Canvas, box: ReaderCanvasItemBox,
+    request: ReaderCanvasDrawRequest, item: LocalReaderLineItem, built: ReaderCanvasParagraph): void {
+    const style = this.itemTextStyle(request, item);
+    if (!style.shadow || style.shadowRadiusPx <= 0) {
+      return;
+    }
+    const sigma = Math.max(0.1, style.shadowRadiusPx * 0.57735 + 0.5);
+    const brush = new drawing.Brush();
+    brush.setAntiAlias(true);
+    brush.setColorFilter(drawing.ColorFilter.createBlendModeColorFilter(
+      readerCanvasColor(style.shadowColorArgb), drawing.BlendMode.SRC_IN));
+    brush.setMaskFilter(drawing.MaskFilter.createBlurMaskFilter(drawing.BlurType.NORMAL, sigma));
+    // 图层矩形要兜住模糊外扩与偏移，否则 restore 时被裁掉一半阴影。
+    const padPx = sigma * 3 + Math.abs(style.shadowDxPx) + Math.abs(style.shadowDyPx) + 2;
+    const layerRect: common2D.Rect = {
+      left: box.left - padPx,
+      top: box.top - padPx,
+      right: box.left + box.widthPx + padPx,
+      bottom: box.top + box.heightPx + padPx
+    };
+    const layerSaveCount = canvas.saveLayer(layerRect, brush);
+    canvas.translate(style.shadowDxPx, style.shadowDyPx);
+    built.paragraph.paint(canvas, box.left, box.top);
+    canvas.restoreToCount(layerSaveCount);
+  }
+
+  /**
+   * 选区样式预览（上游 `ReaderCanvasSurface.kt:2889-2930`
+   * `drawSelectionStylePreview(style, bounds, beforeText)`）。
+   *
+   * `beforeText = true`：画在正文之前——铺待选样式的底色，荧光（decoration 7）画行盒下半截；
+   * `beforeText = false`：画在正文之后——按下划线口径画线（实线/虚线/波浪/双线/删除线），
+   * 线型与偏移复用 `drawOneStyledUnderline`，与正式标记的观感完全一致。
+   *
+   * 字色不在这里改：`drawTextBoxText` 会按 `previewStyle.textColorArgb` 重建段落。
+   */
+  private drawSelectionStylePreview(canvas: drawing.Canvas, geometry: ReaderCanvasPageGeometry,
+    request: ReaderCanvasDrawRequest, beforeText: boolean): void {
+    if (!request.selectionPreviewing) {
+      return;
+    }
+    const style = request.selectionPreviewStyle;
+    const vp = Math.max(0.0001, request.layout.vpScale);
+    const drawFill = beforeText && (style.backgroundArgb !== 0 || style.decoration === 7);
+    const drawLine = !beforeText && style.decoration !== 0 && style.decoration !== 7;
+    if (!drawFill && !drawLine) {
+      return;
+    }
+    const brush = new drawing.Brush();
+    for (const box of geometry.boxes) {
+      const item = box.item;
+      if (item === undefined || item.kind !== 'text') {
+        continue;
+      }
+      if (!this.selectionHits(item, request)) {
+        continue;
+      }
+      const built = this.boxParagraph(box, request, item);
+      if (built === undefined) {
+        continue;
+      }
+      const start = Math.max(request.selectionStart, item.startPosition);
+      const end = Math.min(request.selectionEnd, item.endPosition);
+      if (end <= start) {
+        continue;
+      }
+      const boxes = built.paragraph.getRectsForRange(
+        { start: start - item.startPosition, end: end - item.startPosition },
+        text.RectWidthStyle.TIGHT,
+        text.RectHeightStyle.TIGHT
+      );
+      for (const rectBox of boxes) {
+        const startX = box.left + rectBox.rect.left;
+        const endX = box.left + rectBox.rect.right;
+        if (endX <= startX) {
+          continue;
+        }
+        const boxTop = box.top + rectBox.rect.top;
+        const boxBottom = box.top + rectBox.rect.bottom;
+        if (drawFill) {
+          if (style.backgroundArgb !== 0) {
+            brush.setColor(readerCanvasColor(style.backgroundArgb));
+            canvas.attachBrush(brush);
+            canvas.drawRect(startX, boxTop, endX, boxBottom);
+            canvas.detachBrush();
+          }
+          if (style.decoration === 7) {
+            // 荧光：把行盒下半截整块填成待选颜色（上游 `ReaderHalfHighlightDrawCommand`）
+            brush.setColor(readerCanvasColor(style.decorationArgb));
+            canvas.attachBrush(brush);
+            canvas.drawRect(startX, boxTop + (boxBottom - boxTop) * 0.5, endX, boxBottom);
+            canvas.detachBrush();
+          }
+          continue;
+        }
+        const previewRange = new ReaderCanvasStyleRange();
+        previewRange.decoration = style.decoration;
+        previewRange.decorationArgb = style.decorationArgb;
+        previewRange.underlineWidthVp = style.underlineWidthVp;
+        previewRange.underlineOffsetVp = style.underlineOffsetVp;
+        this.drawOneStyledUnderline(canvas, previewRange, startX, endX, boxTop, boxBottom, vp);
+      }
+    }
   }
 
   /**
@@ -2306,6 +3626,56 @@ export class ReaderCanvasRenderer {
    * 上游在选区之后画（`dynamicEmphasisUnderlineRuns` → `contentRules` → `styledUnderlines`），
    * 所以即使整段被选中，下划线仍然清晰可见。
    */
+  /**
+   * 动态着重下划线：整行一条线。
+   *
+   * 上游 `ReaderEmphasisUnderlineRun.kt`：按 `(bounds.top, bounds.bottom)` 把一页的
+   * Text 元素分行，命中只决定「哪一行要划线」，线的范围始终是整行
+   * （`startPx = line.minOf { it.bounds.left }`、`endPx = line.maxOf { it.bounds.right }`、
+   * `yPx = line.maxOf { it.bounds.bottom } - style.bottomOffsetPx`）。
+   */
+  private drawEmphasisUnderlines(canvas: drawing.Canvas, geometry: ReaderCanvasPageGeometry,
+    request: ReaderCanvasDrawRequest): void {
+    const style = request.style;
+    if (!style.emphasisUnderline || request.emphasisUnderlineRanges.length === 0) {
+      return;
+    }
+    const pen = new drawing.Pen();
+    pen.setColor(readerCanvasColor(style.emphasisUnderlineColorArgb));
+    pen.setStrokeWidth(Math.max(1, style.emphasisUnderlineWidthPx));
+    pen.setAntiAlias(true);
+    for (const lineBox of geometry.lines) {
+      let left = Number.POSITIVE_INFINITY;
+      let right = Number.NEGATIVE_INFINITY;
+      let bottom = Number.NEGATIVE_INFINITY;
+      let hit = false;
+      for (const box of geometry.boxes) {
+        const item = box.item;
+        if (item === undefined || item.kind !== 'text' || box.lineIndex !== lineBox.lineIndex) {
+          continue;
+        }
+        left = Math.min(left, box.left);
+        right = Math.max(right, box.left + box.widthPx);
+        bottom = Math.max(bottom, box.top + box.heightPx);
+        if (!hit) {
+          for (const range of request.emphasisUnderlineRanges) {
+            if (range.start < item.endPosition && range.end > item.startPosition) {
+              hit = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!hit || right <= left) {
+        continue;
+      }
+      const y = bottom - style.emphasisUnderlineBottomOffsetPx;
+      canvas.attachPen(pen);
+      canvas.drawLine(left, y, right, y);
+      canvas.detachPen();
+    }
+  }
+
   private drawTextBoxUnderlines(canvas: drawing.Canvas, box: ReaderCanvasItemBox,
     request: ReaderCanvasDrawRequest): void {
     const item = box.item;
@@ -2314,6 +3684,11 @@ export class ReaderCanvasRenderer {
     }
     const built = this.boxParagraph(box, request, item);
     if (built === undefined) {
+      return;
+    }
+    // 预览期命中元素剔掉原有下划线（上游 `withoutSelectionDecorations` 把 `underline`
+    // 置空），改由 `drawSelectionStylePreview(beforeText = false)` 按待选样式重画。
+    if (this.suppressSelectionDecorations(item, request)) {
       return;
     }
     this.drawMarkingUnderlines(canvas, item, built, box.left, box.top, request);
@@ -2365,13 +3740,407 @@ export class ReaderCanvasRenderer {
       canvas.detachBrush();
       return;
     }
+    // 绘制期按**实际位图**重算几何，对齐上游 `ReaderImageDrawLayout.forElement`
+    // （core/model/ReaderImageDrawLayout.kt）：分页期只按测量期的长宽比预留行盒，
+    // 位图真实长宽比可能与之不同（测量期拿不到图、或图是后来才加载的）。
+    // 直接按 box 铺满会把图画变形——上游从不用测量值决定绘制矩形。
+    const layout = ReaderCanvasRenderer.imageDrawLayout(item, box, pixelMap);
     const rect: common2D.Rect = {
-      left: box.left,
-      top: box.top,
-      right: box.left + box.widthPx,
-      bottom: box.top + box.heightPx
+      left: layout.leftPx,
+      top: layout.topPx,
+      right: layout.leftPx + layout.widthPx,
+      bottom: layout.topPx + layout.heightPx
     };
     canvas.drawImageRect(pixelMap, rect);
+  }
+
+  /**
+   * 图片绘制几何，对齐上游 `ReaderImageDrawLayout`（`core/model/ReaderImageDrawLayout.kt`）。
+   *
+   * - 行内图（`inline`）走 `inlineCell`：宽恒等于行盒里的那个字符格，高按**实际位图**长宽比换算，
+   *   `(container.height - height) / 2` 为负时向上下对称溢出——旧 View 的 `ImageColumn.draw`
+   *   就是这么画的，绝不内接留白（内接会让它在测量期长宽比与位图不一致时被画小）。
+   * - 整图走 `fitCenter`：按比例内接居中。
+   */
+  private static imageDrawLayout(item: LocalReaderLineItem, box: ReaderCanvasItemBox,
+    pixelMap: image.PixelMap): ReaderCanvasImageDrawLayout {
+    const containerWidth = box.widthPx;
+    const containerHeight = box.heightPx;
+    const info = pixelMap.getImageInfoSync();
+    const imageWidth = Math.max(1, Math.round(info.size.width));
+    const imageHeight = Math.max(1, Math.round(info.size.height));
+    if (item.inlineImage === true) {
+      // inlineCell：宽 = 容器宽，高 = 宽 × 位图高/位图宽，垂直居中（可溢出）。
+      const height = containerWidth * imageHeight / imageWidth;
+      return {
+        leftPx: box.left,
+        topPx: box.top + (containerHeight - height) / 2,
+        widthPx: containerWidth,
+        heightPx: height
+      };
+    }
+    // fitCenter：等比内接居中。
+    const scale = Math.min(containerWidth / imageWidth, containerHeight / imageHeight);
+    const width = imageWidth * scale;
+    const height = imageHeight * scale;
+    return {
+      leftPx: box.left + (containerWidth - width) / 2,
+      topPx: box.top + (containerHeight - height) / 2,
+      widthPx: width,
+      heightPx: height
+    };
+  }
+
+  /**
+   * 胶囊底板：圆角矩形 + 可选自定义底图。对齐上游 `drawCapsuleBackground`
+   * （`ReaderCanvasSurface.kt:3206-3235`）。
+   *
+   * 底色规则与上游一致：样式里给了 `bgColor` 就用它；没给则取前景色、只留 RGB、alpha 固定 34/255
+   * （那层薄雾让胶囊在任意纸色上都看得出边界，又不抢正文）。
+   */
+  private drawCapsuleBackground(canvas: drawing.Canvas, left: number, top: number,
+    right: number, bottom: number, style: CastCapsuleStyle, baseArgb: number): void {
+    const height = bottom - top;
+    if (height <= 0 || right <= left) {
+      return;
+    }
+    const radius = style.cornerPx(height);
+    const frame: common2D.Rect = { left: left, top: top, right: right, bottom: bottom };
+    const fillArgb = style.bgColor !== 0
+      ? style.bgColor
+      : ((baseArgb & 0x00FFFFFF) | (34 << 24));
+    const brush = new drawing.Brush();
+    brush.setColor(readerCanvasColor(fillArgb));
+    canvas.attachBrush(brush);
+    canvas.drawRoundRect(new drawing.RoundRect(frame, radius, radius));
+    canvas.detachBrush();
+    if (style.bgImage.length === 0) {
+      return;
+    }
+    const pixelMap = this.bgImageCache.get(style.bgImage);
+    if (pixelMap === undefined) {
+      // 底图还没解好：底板已经铺上了，这一帧先不带图，不画错。
+      return;
+    }
+    const info = pixelMap.getImageInfoSync();
+    const bitmapWidth = info.size.width;
+    const bitmapHeight = info.size.height;
+    if (bitmapWidth <= 0 || bitmapHeight <= 0) {
+      return;
+    }
+    // 等比铺满居中裁：上游 CastCapsuleImageCache.coverRects 的等价算法。
+    const coverScale = Math.max((right - left) / bitmapWidth, (bottom - top) / bitmapHeight);
+    const drawnWidth = bitmapWidth * coverScale;
+    const drawnHeight = bitmapHeight * coverScale;
+    const drawnLeft = left + ((right - left) - drawnWidth) / 2;
+    const drawnTop = top + ((bottom - top) - drawnHeight) / 2;
+    const destination: common2D.Rect = {
+      left: drawnLeft, top: drawnTop,
+      right: drawnLeft + drawnWidth, bottom: drawnTop + drawnHeight
+    };
+    const clip = new drawing.Path();
+    clip.addRoundRect(new drawing.RoundRect(frame, radius, radius));
+    const saveCount = canvas.getSaveCount();
+    canvas.save();
+    canvas.clipPath(clip, drawing.ClipOp.INTERSECT, true);
+    canvas.drawImageRect(pixelMap, destination,
+      new drawing.SamplingOptions(drawing.FilterMode.FILTER_MODE_LINEAR));
+    canvas.restoreToCount(saveCount);
+  }
+
+  /**
+   * 胶囊文字色：底板不透明时按亮度在黑白之间选，否则沿用传入的前景色。
+   * 对齐上游 `labelColor`（`ReaderCanvasSurface.kt:3391-3402`）。
+   */
+  private static castLabelColor(baseArgb: number, style: CastCapsuleStyle): number {
+    if (style.bgColor === 0) {
+      return baseArgb;
+    }
+    const backgroundValue = Math.trunc(style.bgColor) >>> 0;
+    const alpha = (backgroundValue >>> 24) & 0xFF;
+    if (alpha < 128) {
+      return baseArgb;
+    }
+    const backgroundLuma = ((backgroundValue >>> 16) & 0xFF) * 0.299 +
+      ((backgroundValue >>> 8) & 0xFF) * 0.587 + (backgroundValue & 0xFF) * 0.114;
+    const baseValue = Math.trunc(baseArgb) >>> 0;
+    const baseLuma = ((baseValue >>> 16) & 0xFF) * 0.299 +
+      ((baseValue >>> 8) & 0xFF) * 0.587 + (baseValue & 0xFF) * 0.114;
+    return backgroundLuma > baseLuma ? 0xFF000000 : 0xFFFFFFFF;
+  }
+
+  /**
+   * 胶囊内文字的段落：字号与颜色由调用方给，字体族跟随正文（上游同样 `Paint(bodyPaint)` 再改字号）。
+   */
+  private getCastParagraph(value: string, request: ReaderCanvasDrawRequest, colorArgb: number,
+    fontSizePx: number, widthPx: number): ReaderCanvasParagraph | undefined {
+    if (value.length === 0) {
+      return undefined;
+    }
+    const style = new ReaderCanvasStyle();
+    style.colorArgb = colorArgb;
+    style.fontFamilies = request.style.fontFamilies;
+    style.fontSizePx = fontSizePx;
+    style.fontWeight = request.style.fontWeight;
+    style.italic = false;
+    style.letterSpacingPx = 0;
+    return this.getParagraph(value, style, widthPx, 0, []);
+  }
+
+  /**
+   * 未分配角色的占位图标：头（小圆）+ 肩（下半弧）。
+   * 对齐上游 `drawCastPersonIcon`（`ReaderCanvasSurface.kt:3406-3423`）。
+   */
+  private drawCastPersonIcon(canvas: drawing.Canvas, centerX: number, centerY: number,
+    diameter: number, colorArgb: number): void {
+    if (diameter <= 0) {
+      return;
+    }
+    const brush = new drawing.Brush();
+    brush.setColor(readerCanvasColor(colorArgb));
+    brush.setAntiAlias(true);
+    canvas.attachBrush(brush);
+    const head = new drawing.Path();
+    head.addCircle(centerX, centerY - diameter * 0.16, diameter * 0.17);
+    canvas.drawPath(head);
+    const shoulders = new drawing.Path();
+    shoulders.addArc({
+      left: centerX - diameter * 0.29,
+      top: centerY + diameter * 0.06,
+      right: centerX + diameter * 0.29,
+      bottom: centerY + diameter * 0.52
+    }, 180, 180);
+    shoulders.close();
+    canvas.drawPath(shoulders);
+    canvas.detachBrush();
+  }
+
+  /**
+   * 变声标记：四根高低不同的圆头竖条（均衡器）。
+   * 对齐上游 `drawCastEffectMark`（`ReaderCanvasSurface.kt:3426-3445`）。
+   */
+  private drawCastEffectMark(canvas: drawing.Canvas, centerX: number, centerY: number,
+    width: number, colorArgb: number): void {
+    if (width <= 0) {
+      return;
+    }
+    const pen = new drawing.Pen();
+    pen.setColor(readerCanvasColor(colorArgb));
+    pen.setAntiAlias(true);
+    pen.setStrokeWidth(Math.max(1, width * 0.16));
+    pen.setCapStyle(drawing.CapStyle.ROUND_CAP);
+    const heights: number[] = [0.4, 0.85, 0.55, 1];
+    const step = width / heights.length;
+    canvas.attachPen(pen);
+    for (let index = 0; index < heights.length; index++) {
+      const x = centerX - width / 2 + step * (index + 0.5);
+      const half = width * (heights[index] ?? 1) / 2;
+      canvas.drawLine(x, centerY - half, x, centerY + half);
+    }
+    canvas.detachPen();
+  }
+
+  /**
+   * 配乐胶囊：`♪ 声音池名`。对齐上游 `drawBgmScene`（`ReaderCanvasSurface.kt:3241-3268`）。
+   */
+  private drawBgmScene(canvas: drawing.Canvas, box: ReaderCanvasItemBox,
+    request: ReaderCanvasDrawRequest): void {
+    const item = box.item;
+    if (item === undefined || box.heightPx <= 0 || box.widthPx <= 0) {
+      return;
+    }
+    const style = request.bgmCapsuleStyle;
+    const height = box.heightPx;
+    const right = box.left + box.widthPx;
+    const bottom = box.top + height;
+    this.drawCapsuleBackground(canvas, box.left, box.top, right, bottom, style,
+      request.castVariantArgb);
+    const label = CastCapsuleGeometry.bgmLabel(item.value);
+    const fontSizePx = height / CastCapsuleGeometry.HEIGHT_RATIO * CastCapsuleGeometry.TEXT_SCALE;
+    const textLeft = box.left + height * CastCapsuleGeometry.PAD_RATIO;
+    const built = this.getCastParagraph(label, request,
+      ReaderCanvasRenderer.castLabelColor(request.castColorArgb, style), fontSizePx,
+      Math.max(1, right - textLeft));
+    if (built === undefined) {
+      return;
+    }
+    const top = box.top + Math.max(0, (height - built.heightPx) / 2);
+    canvas.save();
+    built.paragraph.paint(canvas, textLeft, top);
+    canvas.restore();
+  }
+
+  /**
+   * 角色胶囊：底板 → 头像（或人形占位图标）→ 名字 → 池小字 → 变声标记。
+   * 对齐上游 `drawRoleCast`（`ReaderCanvasSurface.kt:3277-3388`）。
+   */
+  private drawRoleCast(canvas: drawing.Canvas, box: ReaderCanvasItemBox,
+    request: ReaderCanvasDrawRequest): void {
+    const item = box.item;
+    if (item === undefined || box.heightPx <= 0 || box.widthPx <= 0) {
+      return;
+    }
+    const name = item.value;
+    const assigned = name.length > 0;
+    const style = assigned ? request.roleCapsuleStyle : request.placeholderCapsuleStyle;
+    const height = box.heightPx;
+    const right = box.left + box.widthPx;
+    const bottom = box.top + height;
+    this.drawCapsuleBackground(canvas, box.left, box.top, right, bottom, style,
+      request.castVariantArgb);
+    const centerY = (box.top + bottom) / 2;
+    const diameter = style.avatarDiameter(height);
+    const avatarLeft = box.left + style.avatarLeft(height);
+    const avatarCenterY = centerY + style.avatarCenterOffset(height);
+    const textColorArgb = ReaderCanvasRenderer.castLabelColor(request.castColorArgb, style);
+    const variantColorArgb = ReaderCanvasRenderer.castLabelColor(request.castVariantArgb, style);
+    const textPx = height / CastCapsuleGeometry.HEIGHT_RATIO * CastCapsuleGeometry.TEXT_SCALE;
+    if (!assigned) {
+      // 未分配：整颗胶囊只画人形图标，一个字都不落。
+      this.drawCastPersonIcon(canvas, avatarLeft + diameter / 2, avatarCenterY, diameter,
+        variantColorArgb);
+      return;
+    }
+    if (style.showAvatar) {
+      this.drawCastAvatar(canvas, item.avatarUri ?? '', avatarLeft, avatarCenterY, diameter,
+        style, variantColorArgb, name.substring(0, 1), request);
+    }
+    const nameBuilt = style.showName
+      ? this.getCastParagraph(name, request, textColorArgb, textPx,
+        Math.max(1, right - (box.left + CastCapsuleGeometry.textLeftPx(height, style))))
+      : undefined;
+    if (nameBuilt !== undefined) {
+      const nameLeft = box.left + CastCapsuleGeometry.textLeftPx(height, style);
+      const nameTop = centerY - nameBuilt.heightPx / 2;
+      canvas.save();
+      nameBuilt.paragraph.paint(canvas, nameLeft, nameTop);
+      canvas.restore();
+    }
+    const poolLabel = item.voicePoolLabel ?? '';
+    if (style.showPool && poolLabel.length > 0) {
+      // 名字宽：上游用 name.measureText(e.name)；本地取段落实际行宽（同一把尺子量出来的）。
+      const nameWidth = nameBuilt !== undefined ? nameBuilt.paragraph.getLongestLine() : 0;
+      const poolPx = textPx * CastCapsuleGeometry.POOL_SCALE;
+      const poolBuilt = this.getCastParagraph(poolLabel, request, variantColorArgb, poolPx,
+        Math.max(1, right - (box.left + CastCapsuleGeometry.poolLeftPx(height, style, nameWidth))));
+      if (poolBuilt !== undefined) {
+        const poolLeft = box.left + CastCapsuleGeometry.poolLeftPx(height, style, nameWidth);
+        const poolTop = centerY - poolBuilt.heightPx / 2;
+        canvas.save();
+        poolBuilt.paragraph.paint(canvas, poolLeft, poolTop);
+        canvas.restore();
+      }
+    }
+    if (item.voiceEffectMark === true) {
+      const badge = height * CastCapsuleGeometry.EFFECT_RATIO;
+      this.drawCastEffectMark(canvas, right - height * CastCapsuleGeometry.PAD_RATIO - badge / 2,
+        centerY, badge, variantColorArgb);
+    }
+  }
+
+  /**
+   * 头像：有位图画位图（按 `avatarCornerPx` 圆角裁），没有就画首字符圆角底。
+   * 对齐上游 `drawRoleCast` 的头像分支（`ReaderCanvasSurface.kt:3299-3345`）。
+   */
+  private drawCastAvatar(canvas: drawing.Canvas, avatarUri: string, left: number, centerY: number,
+    diameter: number, style: CastCapsuleStyle, variantColorArgb: number, initial: string,
+    request: ReaderCanvasDrawRequest): void {
+    if (diameter <= 0) {
+      return;
+    }
+    const radius = style.avatarCornerPx(diameter);
+    const top = centerY - diameter / 2;
+    const frame: common2D.Rect = { left: left, top: top, right: left + diameter, bottom: top + diameter };
+    const pixelMap = avatarUri.length > 0 ? this.avatarCache.get(avatarUri) : undefined;
+    if (pixelMap !== undefined) {
+      const clip = new drawing.Path();
+      clip.addRoundRect(new drawing.RoundRect(frame, radius, radius));
+      const saveCount = canvas.getSaveCount();
+      canvas.save();
+      canvas.clipPath(clip, drawing.ClipOp.INTERSECT, true);
+      canvas.drawImageRect(pixelMap, frame,
+        new drawing.SamplingOptions(drawing.FilterMode.FILTER_MODE_LINEAR));
+      canvas.restoreToCount(saveCount);
+      return;
+    }
+    // 无位图：半透明圆角底 + 名字首字符（上游 `(variantArgb and 0x00FFFFFF) or (90 shl 24)`）。
+    const brush = new drawing.Brush();
+    brush.setColor(readerCanvasColor((variantColorArgb & 0x00FFFFFF) | (90 << 24)));
+    canvas.attachBrush(brush);
+    canvas.drawRoundRect(new drawing.RoundRect(frame, radius, radius));
+    canvas.detachBrush();
+    const textPx = diameter * 0.55;
+    const built = this.getCastParagraph(initial.length > 0 ? initial : '?', request,
+      variantColorArgb, textPx, Math.max(1, diameter));
+    if (built === undefined) {
+      return;
+    }
+    const lineWidth = built.paragraph.getLongestLine();
+    const textLeft = left + Math.max(0, (diameter - lineWidth) / 2);
+    const textTop = centerY - built.heightPx / 2;
+    canvas.save();
+    built.paragraph.paint(canvas, textLeft, textTop);
+    canvas.restore();
+  }
+
+  /**
+   * 预取角色头像（上游 `CastRenderOptions.load` 里 `.take(64).forEach { CastAvatarCache.load(it) }`）。
+   * 绘制期只同步读缓存，未命中就画首字符，所以这一步必须在翻页前跑完。
+   */
+  async prefetchAvatars(uris: string[]): Promise<void> {
+    for (const uri of uris) {
+      if (uri.length === 0) {
+        continue;
+      }
+      if (this.avatarCache.has(uri) || this.avatarLoading.has(uri)) {
+        continue;
+      }
+      await this.loadAvatar(uri);
+    }
+  }
+
+  /**
+   * 解一张头像：居中裁正方形（上游 `centerSquareCrop`，只裁形状、不打圆角——圆角由胶囊样式定）。
+   */
+  private async loadAvatar(uri: string): Promise<void> {
+    this.avatarLoading.add(uri);
+    try {
+      const imageSource = image.createImageSource(uri);
+      const info = await imageSource.getImageInfo();
+      const naturalWidth = Math.max(1, Math.round(info.size.width));
+      const naturalHeight = Math.max(1, Math.round(info.size.height));
+      const side = Math.min(naturalWidth, naturalHeight);
+      const region: image.Region = {
+        x: Math.floor((naturalWidth - side) / 2),
+        y: Math.floor((naturalHeight - side) / 2),
+        size: { width: side, height: side }
+      };
+      const pixelMap = await imageSource.createPixelMap({
+        desiredRegion: region,
+        desiredSize: { width: ReaderCanvasRenderer.AVATAR_DECODE_SIDE,
+          height: ReaderCanvasRenderer.AVATAR_DECODE_SIDE },
+        cropAndScaleStrategy: image.CropAndScaleStrategy.CROP_FIRST
+      });
+      this.avatarCache.set(uri, pixelMap);
+      imageSource.release();
+    } catch (error) {
+      // 解不开的头像回落首字符，不阻断绘制
+      console.warn(`[ReaderCanvas] 头像解码失败: ${error}`);
+    } finally {
+      this.avatarLoading.delete(uri);
+    }
+    if (this.avatarCache.size > ReaderCanvasRenderer.AVATAR_CACHE_LIMIT) {
+      let firstKey: string = '';
+      for (const key of this.avatarCache.keys()) {
+        firstKey = key;
+        break;
+      }
+      if (firstKey.length > 0) {
+        const dropped = this.avatarCache.get(firstKey);
+        this.avatarCache.delete(firstKey);
+        dropped?.release();
+      }
+    }
   }
 
   /**
@@ -2597,6 +4366,52 @@ export class ReaderCanvasRenderer {
    * 选区：先用 getRectsForRange 拿每个元素内的矩形并合并成条带，再画把手。
    * 上游注释「先画字，再把选区块压上去」，所以这一步必须在所有元素之后。
    */
+  /**
+   * 把同一视觉行上相邻的字形盒并成一条连续色带。
+   * 对齐上游 `List<ReaderRect>.mergeSelectionBounds(minimumLineOverlap = 0.5f)`
+   * （`core/selection/ReaderSelectionBounds.kt`）：
+   *
+   * - 相邻两盒的垂直重叠 ≥ 较矮者高度的一半，算同一行；
+   * - 同一行且水平间隙 ≤ 较矮者高度的一半，并成一个包围盒；
+   * - 否则各自成条。
+   *
+   * 上游注释：「Joins sequential glyph boxes on the same visual line into one continuous
+   * selection band.」逐盒画会在相邻字之间留细缝。
+   */
+  private static mergeSelectionBounds(rects: common2D.Rect[]): common2D.Rect[] {
+    if (rects.length < 2) {
+      return rects;
+    }
+    const minimumLineOverlap = 0.5;
+    const result: common2D.Rect[] = [];
+    for (const rect of rects) {
+      const previous = result.length > 0 ? result[result.length - 1] : undefined;
+      let sameLine = false;
+      let horizontalGap = Number.POSITIVE_INFINITY;
+      if (previous !== undefined) {
+        const previousHeight = previous.bottom - previous.top;
+        const rectHeight = rect.bottom - rect.top;
+        const minHeight = Math.min(previousHeight, rectHeight);
+        const verticalOverlap = Math.max(0,
+          Math.min(previous.bottom, rect.bottom) - Math.max(previous.top, rect.top));
+        sameLine = verticalOverlap >= minHeight * minimumLineOverlap;
+        horizontalGap = Math.max(rect.left - previous.right, previous.left - rect.right, 0);
+        const joinGap = minHeight * 0.5;
+        if (sameLine && horizontalGap <= joinGap) {
+          result[result.length - 1] = {
+            left: Math.min(previous.left, rect.left),
+            top: Math.min(previous.top, rect.top),
+            right: Math.max(previous.right, rect.right),
+            bottom: Math.max(previous.bottom, rect.bottom)
+          };
+          continue;
+        }
+      }
+      result.push(rect);
+    }
+    return result;
+  }
+
   private drawSelection(canvas: drawing.Canvas, geometry: ReaderCanvasPageGeometry,
     request: ReaderCanvasDrawRequest, reportHandles: boolean = true): void {
     if (request.selectionStart < 0 || request.selectionEnd <= request.selectionStart) {
@@ -2605,8 +4420,7 @@ export class ReaderCanvasRenderer {
     // 滚动窗口里邻页也画高亮条带，但高亮矩形与把手都落在「页内绝对坐标」上，
     // 绘制时该页的 canvas 已经 translate 过 stackOffsetY，所以这里不再加偏移。
     // 只有 current 页回填到 request 的把手/锚点坐标。
-    let firstRect: common2D.Rect | undefined = undefined;
-    let lastRect: common2D.Rect | undefined = undefined;
+    const rawRects: common2D.Rect[] = [];
     for (const box of geometry.boxes) {
       const item = box.item;
       if (item === undefined || item.kind !== 'text') {
@@ -2628,24 +4442,32 @@ export class ReaderCanvasRenderer {
         text.RectHeightStyle.TIGHT
       );
       for (const textBox of boxes) {
-        const rect: common2D.Rect = {
+        rawRects.push({
           left: box.left + textBox.rect.left,
           top: box.top + textBox.rect.top,
           right: box.left + textBox.rect.right,
           bottom: box.top + textBox.rect.bottom
-        };
-        // 每个矩形都新建画笔并立即 detach：Paragraph.paint 会改动 canvas 的画笔状态，
-        // 复用同一个 Brush 时后面几段会出现「drawRect 被调用但不落像素」。
-        const fill = new drawing.Brush();
-        fill.setColor(readerCanvasColor(request.selectionColorArgb));
-        canvas.attachBrush(fill);
-        canvas.drawRect(rect.left, rect.top, rect.right, rect.bottom);
-        canvas.detachBrush();
-        if (firstRect === undefined) {
-          firstRect = rect;
-        }
-        lastRect = rect;
+        });
       }
+    }
+    // 同一行内相邻的字形盒先并成连续色带再画（上游 `mergeSelectionBounds()`，
+    // `core/selection/ReaderSelectionBounds.kt`）：逐盒画会在相邻字之间留细缝，
+    // 上游从旧 View 起就是一条整带。
+    const mergedRects = ReaderCanvasRenderer.mergeSelectionBounds(rawRects);
+    let firstRect: common2D.Rect | undefined = undefined;
+    let lastRect: common2D.Rect | undefined = undefined;
+    for (const rect of mergedRects) {
+      // 每个矩形都新建画笔并立即 detach：Paragraph.paint 会改动 canvas 的画笔状态，
+      // 复用同一个 Brush 时后面几段会出现「drawRect 被调用但不落像素」。
+      const fill = new drawing.Brush();
+      fill.setColor(readerCanvasColor(request.selectionColorArgb));
+      canvas.attachBrush(fill);
+      canvas.drawRect(rect.left, rect.top, rect.right, rect.bottom);
+      canvas.detachBrush();
+      if (firstRect === undefined) {
+        firstRect = rect;
+      }
+      lastRect = rect;
     }
     if (firstRect === undefined || lastRect === undefined) {
       return;
@@ -2769,13 +4591,17 @@ export class ReaderCanvasRenderer {
   }
 
   /**
-   * 按屏幕点找命中的图片元素盒（上游 `ReaderElement.Image` 的命中）。
+   * 按屏幕点找命中的图片元素盒。
    *
-   * 图片盒在图内直接返回；容差一行高度以内取最近的，避免细图点不中。
+   * 严格落在盒内才算命中，对齐上游 `ReaderPage.elementAt(x, y)`：
+   * `elements.firstOrNull { (if (it is Image) it.touchBounds else it.bounds).contains(x, y) }`
+   * （`core/model/ReaderPage.kt:387-389`）。`touchBounds` 默认就等于 `bounds`
+   * （`ReaderPage.kt:281`），所以这里用盒矩形做 contains 即可。
+   *
+   * 早前这里带「半行高容差」的最近盒回退：点在图片外面一点也算点中，会误开大图，
+   * 与上游不一致，已去掉。
    */
   hitTestImageBox(x: number, y: number): ReaderCanvasItemBox | undefined {
-    let best: ReaderCanvasItemBox | undefined = undefined;
-    let bestDistance = Number.MAX_VALUE;
     for (const box of this.geometry.boxes) {
       const item = box.item;
       if (item === undefined || item.kind !== 'image') {
@@ -2786,23 +4612,30 @@ export class ReaderCanvasRenderer {
       if (x >= box.left && x <= right && y >= box.top && y <= bottom) {
         return box;
       }
-      const dx = x < box.left ? box.left - x : (x > right ? x - right : 0);
-      const dy = y < box.top ? box.top - y : (y > bottom ? y - bottom : 0);
-      const distance = dx + dy;
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = box;
+    }
+    return undefined;
+  }
+
+  /**
+   * 命中角色胶囊或配乐胶囊。
+   *
+   * 对齐上游 `ReadBookController.kt:601-609`：点角色胶囊开分配角色窗口、点 ♪ 胶囊开场景配乐窗口。
+   * 与 `hitTestImageBox` 同一口径——严格落在盒内才算命中（上游 `ReaderPage.elementAt` 的
+   * `bounds.contains(x, y)`），不做半行高容差回退，否则会误触发邻近胶囊。
+   */
+  hitTestCapsuleBox(x: number, y: number): ReaderCanvasItemBox | undefined {
+    for (const box of this.geometry.boxes) {
+      const item = box.item;
+      if (item === undefined || (item.kind !== 'roleCast' && item.kind !== 'bgmScene')) {
+        continue;
+      }
+      const right = box.left + box.widthPx;
+      const bottom = box.top + box.heightPx;
+      if (x >= box.left && x <= right && y >= box.top && y <= bottom) {
+        return box;
       }
     }
-    // 容差：超过一个行高就算没点中，避免点正文空白处误开图。
-    if (best === undefined) {
-      return undefined;
-    }
-    const tolerance = best.heightPx > 0 ? Math.max(best.heightPx, best.widthPx) * 0.5 : 24;
-    if (bestDistance > tolerance) {
-      return undefined;
-    }
-    return best;
+    return undefined;
   }
 
   /** 盒内字形偏移：屏幕点先换算成段落局部坐标，再问 Paragraph。 */
@@ -2815,7 +4648,12 @@ export class ReaderCanvasRenderer {
    * 落在某个元素内就取它的字形偏移，超出最后一个元素就取行尾位置。
    */
   positionAt(x: number, y: number, style: ReaderCanvasStyle): number {
-    return this.positionAtGeometry(x, y, style, this.geometry);
+    return this.positionHitAt(x, y, style).position;
+  }
+
+  /** 单页命中：位置 + 是否落在标题坐标空间（上游 `elementAt` 之后取 `it.emphasized`）。 */
+  positionHitAt(x: number, y: number, style: ReaderCanvasStyle): ReaderCanvasPositionHit {
+    return this.positionHitAtGeometry(x, y, style, this.geometry);
   }
 
   /**
@@ -2833,9 +4671,14 @@ export class ReaderCanvasRenderer {
    * 拖把手是手势热路径，每次都建新 Paragraph 会掉帧。
    */
   positionAtScrollWindow(x: number, y: number, style: ReaderCanvasStyle): number {
+    return this.positionHitAtScrollWindow(x, y, style).position;
+  }
+
+  /** 滚动窗口命中：位置 + 命中页下标 + 是否标题（跨章选区要按页分坐标空间）。 */
+  positionHitAtScrollWindow(x: number, y: number, style: ReaderCanvasStyle): ReaderCanvasPositionHit {
     if (this.scrollWindowGeometry.size === 0) {
       // 选区刚起、滚动帧还没登记过窗口几何：退回单页，行为与改动前一致。
-      return this.positionAt(x, y, style);
+      return this.positionHitAt(x, y, style);
     }
     let nearest: ReaderCanvasPageGeometry | undefined = undefined;
     let nearestTop = 0;
@@ -2844,7 +4687,7 @@ export class ReaderCanvasRenderer {
       const top = geometry.scrollContentTopPx;
       const bottom = top + geometry.scrollExtentPx;
       if (y >= top && y < bottom) {
-        return this.positionAtGeometry(x, y - top, style, geometry);
+        return this.positionHitAtGeometry(x, y - top, style, geometry);
       }
       // 拖出三页窗口时（往回拖到 previous 方向，或越过 nextPlus 尾部）别让端点
       // 突然变成 -1：记下最近的一页，用钳到该页内的坐标继续找行。
@@ -2856,43 +4699,53 @@ export class ReaderCanvasRenderer {
       }
     }
     if (nearest === undefined) {
-      return this.positionAt(x, y, style);
+      return this.positionHitAt(x, y, style);
     }
     const localY = Math.max(0, Math.min(nearest.scrollExtentPx, y - nearestTop));
-    return this.positionAtGeometry(x, localY, style, nearest);
+    return this.positionHitAtGeometry(x, localY, style, nearest);
   }
 
-  /** 在指定页的 geometry 里取位置（positionAt 与 positionAtScrollWindow 共用）。 */
-  private positionAtGeometry(x: number, y: number, style: ReaderCanvasStyle,
-    geometry: ReaderCanvasPageGeometry): number {
+  /** 在指定页的 geometry 里取命中（positionHitAt 与 positionHitAtScrollWindow 共用）。 */
+  private positionHitAtGeometry(x: number, y: number, style: ReaderCanvasStyle,
+    geometry: ReaderCanvasPageGeometry): ReaderCanvasPositionHit {
     const line = this.nearestLineIn(geometry, y);
     if (line === undefined) {
-      return -1;
+      return { position: -1, pageIndex: geometry.pageIndex, isTitle: false };
     }
     let lastEnd = -1;
+    let lastEndIsTitle = false;
     let firstStart = -1;
+    let firstStartIsTitle = false;
     for (const box of geometry.boxes) {
       const item = box.item;
       if (item === undefined || item.kind !== 'text' || box.lineIndex !== line.lineIndex) {
         continue;
       }
+      // 标题与正文是两套坐标空间（上游 emphasized）：标题段位置恒为 0，只能靠这一维区分。
+      const isTitle = item.titleFontScale !== undefined;
       if (firstStart < 0 || item.startPosition < firstStart) {
         firstStart = item.startPosition;
+        firstStartIsTitle = isTitle;
       }
       if (item.endPosition > lastEnd) {
         lastEnd = item.endPosition;
+        lastEndIsTitle = isTitle;
       }
       if (x <= box.left + box.widthPx) {
         if (x <= box.left) {
-          return item.startPosition;
+          return { position: item.startPosition, pageIndex: geometry.pageIndex, isTitle: isTitle };
         }
-        return item.startPosition + this.glyphOffsetAt(box, x, y, style);
+        return {
+          position: item.startPosition + this.glyphOffsetAt(box, x, y, style),
+          pageIndex: geometry.pageIndex,
+          isTitle: isTitle
+        };
       }
     }
     if (lastEnd >= 0) {
-      return lastEnd;
+      return { position: lastEnd, pageIndex: geometry.pageIndex, isTitle: lastEndIsTitle };
     }
-    return firstStart;
+    return { position: firstStart, pageIndex: geometry.pageIndex, isTitle: firstStartIsTitle };
   }
 
   /** 找纵向最近的行盒；超出一行高度就返回 undefined（手指离文字太远）。 */
@@ -3121,6 +4974,14 @@ export class ReaderCanvasRenderer {
       return;
     }
     const vp = Math.max(0.0001, request.layout.vpScale);
+    // 先把所有「生效样式 × 行盒」收集起来，再按上游 `ReaderPage.underlineRuns()`
+    // （`core/model/ReaderUnderlineRun.kt`）的规则合并成连续 run：
+    // 同一视觉行（top/bottom 差 < 0.5px）、同一线型参数、且后一段的 left 不早于前一段的 right，
+    // 就并成一条，右端取后者。
+    // 上游注释：「A continuous rule on the same visual row must span those gaps, just as the
+    // old TextLine renderer did, otherwise waves restart for every character.」
+    // 逐段画会让波浪线每个字重新起波、虚线每段重置相位。
+    const runs: ReaderCanvasUnderlineRun[] = [];
     for (const range of ranges) {
       // 1 实线仍交给系统段落绘制（见 segmentStyle），这里只画系统没有的线型
       if (range.decoration === 0 || range.decoration === 1) {
@@ -3137,10 +4998,46 @@ export class ReaderCanvasRenderer {
         if (endX <= startX) {
           continue;
         }
-        this.drawOneStyledUnderline(canvas, range, startX, endX,
-          top + box.rect.top, top + box.rect.bottom, vp);
+        ReaderCanvasRenderer.appendUnderlineRun(runs, range, startX, endX,
+          top + box.rect.top, top + box.rect.bottom);
       }
     }
+    for (const run of runs) {
+      this.drawOneStyledUnderline(canvas, run.range, run.left, run.right,
+        run.top, run.bottom, vp);
+    }
+  }
+
+  /**
+   * 把一段下划线并进已有 run，规则逐条对齐上游 `ReaderPage.underlineRuns()`
+   * （`core/model/ReaderUnderlineRun.kt`）：
+   *
+   * - 前一段必须是同款线型（`previous.underline == underline`，数据类相等 → 逐字段相等）；
+   * - 同一视觉行：`abs(top 差) < 0.5f && abs(bottom 差) < 0.5f`；
+   * - 顺序向右且不重叠：`text.bounds.left >= previous.bounds.right`；
+   * - 命中则把 run 的右端推到后一段的右端，否则新起一条。
+   */
+  private static appendUnderlineRun(runs: ReaderCanvasUnderlineRun[],
+    range: ReaderCanvasStyleRange, left: number, right: number,
+    top: number, bottom: number): void {
+    const previous = runs.length > 0 ? runs[runs.length - 1] : undefined;
+    if (previous !== undefined && ReaderCanvasRenderer.sameUnderlineStyle(previous.range, range) &&
+      Math.abs(previous.top - top) < 0.5 && Math.abs(previous.bottom - bottom) < 0.5 &&
+      left >= previous.right) {
+      previous.right = right;
+      return;
+    }
+    runs.push({ range: range, left: left, right: right, top: top, bottom: bottom });
+  }
+
+  /** 两条样式范围的下划线参数是否完全相同（对应上游 `ReaderUnderline` 数据类相等）。 */
+  private static sameUnderlineStyle(left: ReaderCanvasStyleRange,
+    right: ReaderCanvasStyleRange): boolean {
+    return left.decoration === right.decoration &&
+      left.decorationArgb === right.decorationArgb &&
+      left.underlineWidthVp === right.underlineWidthVp &&
+      left.underlineOffsetVp === right.underlineOffsetVp &&
+      left.underlineSvgPath === right.underlineSvgPath;
   }
 
   /** 一条下划线/删除线/荧光底色（区间已按行盒切好）。 */
@@ -3220,8 +5117,13 @@ export class ReaderCanvasRenderer {
         return;
       }
       canvas.save();
-      canvas.translate(startX, lineY - 50 * vp);
-      canvas.scale(spanPx / (100 * vp), 1);
+      // 上游 `ReaderUnderlineDrawCommand` 的 mode 5 分支：
+      //   canvas.translate(start, y - SVG_BASELINE_Y)   // SVG_BASELINE_Y = 50f，直接当 px 用
+      //   canvas.scale((end - start) / SVG_BASE_WIDTH, 1f)  // SVG_BASE_WIDTH = 100f
+      // 两处都**不乘 density**——path 坐标是 SVG 原始单位，横向整体拉伸到行宽，纵向不缩放。
+      // 这里曾多乘一次 vp：X 只画到 spanPx/vp（短了 vp 倍）、Y 偏移放大 vp 倍，与注释「Y 不缩放」矛盾。
+      canvas.translate(startX, lineY - 50);
+      canvas.scale(spanPx / 100, 1);
       canvas.attachPen(pen);
       canvas.drawPath(svgPath);
       canvas.detachPen();
@@ -3464,6 +5366,13 @@ export class ReaderCanvasRenderer {
     style.underlineExtend = false;
     style.dashIntervals = [];
     style.imagePlaceholderArgb = request.style.imagePlaceholderArgb;
+    // 标题继承正文阴影：上游 LegacyReaderPaginationStyleFactory.kt:38-43 的
+    // `titleStyle = bodyStyle.copy(...)` 只覆盖颜色/字号/字重，shadow 原样带过去。
+    style.shadow = request.style.shadow;
+    style.shadowRadiusPx = request.style.shadowRadiusPx;
+    style.shadowDxPx = request.style.shadowDxPx;
+    style.shadowDyPx = request.style.shadowDyPx;
+    style.shadowColorArgb = request.style.shadowColorArgb;
     return style;
   }
 
@@ -3519,8 +5428,10 @@ export class ReaderCanvasRenderer {
     const letterSpacingPx = style.letterSpacingPx + extraSpacingPx;
     // 分段样式也要进 key：同一段文字在不同高亮规则下是不同的段落
     const signature = ranges.length === 0 ? '' : ReaderCanvasRenderer.styleSignature(ranges);
+    // 字色也要进 key：选区样式预览会给同一段文字换一套字色重建段落
+    // （上游 `paint.color` 逐元素改），若不进 key 会命中旧字色的缓存段落。
     const key = `${style.fontFamilies.join(',')}|${style.fontSizePx}|${style.fontWeight}|${style.italic ? 1 : 0}` +
-      `|${letterSpacingPx}|${Math.round(widthPx)}|${signature}|${value}`;
+      `|${style.colorArgb}|${letterSpacingPx}|${Math.round(widthPx)}|${signature}|${value}`;
     const cached = this.paragraphCache.get(key);
     if (cached !== undefined) {
       return cached;

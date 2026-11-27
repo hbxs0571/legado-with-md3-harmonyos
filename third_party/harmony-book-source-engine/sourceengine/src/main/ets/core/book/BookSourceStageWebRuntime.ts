@@ -3,7 +3,7 @@ import { webview } from '@kit.ArkWeb';
 import { Book, BookChapter, BookSource } from '../../model/data/Book';
 import { BookSourceRuntimeStore } from './BookSourceRuntimeStore';
 import { CookieStore } from '../http/CookieStore';
-import { HttpClient, HttpResponse } from '../http/HttpClient';
+import { HttpClient, HttpBinaryResponse, HttpResponse } from '../http/HttpClient';
 import { AnalyzeUrl } from '../rule/AnalyzeUrl';
 import { AnalyzeRule } from '../rule/AnalyzeRule';
 import { RuleContext } from '../rule/RuleContext';
@@ -45,6 +45,20 @@ export class StageWebRuntimeRequest {
    * real response (see deliverSearchBatches).
    */
   onPartialResult: ((text: string) => void) | null = null;
+  /**
+   * 预置响应：调用方已经拿到的那一次响应，按 requestSpec 形态（url + ',' + JSON）给出 spec，
+   * 并附带响应体与响应头。注入脚本会把全局 result 指向它，等价于上游 evalJS(script, audioResponse)
+   * 把上一次响应作为 result 传进 loginCheckJs。
+   */
+  seedSpec: string = '';
+  seedBody: string = '';
+  /** JSON 对象串，保留原始头名大小写。 */
+  seedHeaders: string = '';
+  /**
+   * 脚本通过 java.ajax()/java.getResponse() 再次取响应时的抓取器。给 null 时走引擎自带的文本抓取；
+   * 朗读合成要拿二进制音频字节，所以由调用方提供，返回体同时保留字节与文本。
+   */
+  binaryFetcher: ((spec: string) => Promise<HttpBinaryResponse>) | null = null;
 
   applyStageBudget(stage: string): void {
     this.stage = stage || SourceRuntimeStage.URL;
@@ -95,6 +109,13 @@ export class StageWebRuntimeResult {
   errorMessage: string = '';
   // 'true' when the script called java.refreshExplore() / source.refreshExplore().
   refreshExploreRequested: string = '';
+  /**
+   * 脚本最后真正解析出响应体的那个 spec（注入脚本的 lastSpec）。调用方据此判断脚本是否重发过请求：
+   * 等于 seedSpec 表示沿用调用方给的响应，否则本次抓取到的字节在 binaryBody 里。
+   */
+  binarySpec: string = '';
+  /** binarySpec 对应的响应字节；空数组表示本次没有新的二进制响应。 */
+  binaryBody: Uint8Array = new Uint8Array();
 }
 
 class StageWebRuntimeStep extends StageWebRuntimeResult {
@@ -111,6 +132,7 @@ class StageWebRuntimeStep extends StageWebRuntimeResult {
   sourceState: string = '{}';
   logs: string = '[]';
   searchBatches: string = '[]';
+  lastResponseSpec: string = '';
 }
 
 class StageWebRuntimeCookieOperation {
@@ -491,6 +513,22 @@ export class BookSourceStageWebRuntime {
     const sourceKey = request.source.bookSourceUrl || request.source.bookSourceName || 'source';
     const journal = new BookSourceExecutionJournal();
     const responses: Record<string, string> = journal.responses;
+    // 【预置响应】调用方已拿到的那一次响应（朗读合成就是首次音频请求）。注入脚本把全局 result
+    // 指向它，等价上游 evalJS(script, audioResponse)。先记录再跑脚本，脚本第一轮就能读到真响应体。
+    if (request.seedSpec) {
+      journal.recordResponse(request.seedSpec, request.seedBody || '');
+      if (request.seedHeaders) {
+        try {
+          journal.recordResponseHeaders(request.seedSpec,
+            JSON.parse(request.seedHeaders) as Record<string, string>);
+        } catch (_) {
+          journal.recordResponseHeaders(request.seedSpec, {});
+        }
+      }
+    }
+    // 【二进制响应】java.ajax()/java.getResponse() 交给 binaryFetcher 抓到的字节按 spec 存放，
+    // 脚本跑完后按 lastResponseSpec 取回，调用方据此拿到重发后的音频字节。
+    const binaryBodies: Record<string, Uint8Array> = {};
     // java.getString()/getStringList() accept the full Legado rule syntax (CSS, @text/@html,
     // ## 替换链), which only the native rule engine implements. The ArkWeb bridge records every
     // distinct rule here and replays the script once the values are available, exactly like the
@@ -605,7 +643,28 @@ export class BookSourceStageWebRuntime {
         }
         journal.markRequestStarted(`${BookSourceHostActionKind.HTTP_REQUEST}\n${spec}`);
         const fetchStartedAt = Date.now();
-        const response = await this.fetch(request, spec, step.pendingHeaders);
+        // 调用方给了二进制抓取器时优先用它：朗读合成要保留音频字节，文本抓取会把二进制读坏。
+        let binaryResponse: HttpBinaryResponse | null = null;
+        if (request.binaryFetcher) {
+          binaryResponse = await request.binaryFetcher(spec);
+        }
+        let response: HttpResponse;
+        if (binaryResponse) {
+          const asText: HttpResponse = {
+            url: binaryResponse.url || spec,
+            statusCode: binaryResponse.statusCode,
+            headers: binaryResponse.headers || {},
+            body: this.decodeUtf8Bytes(binaryResponse.data),
+            success: binaryResponse.success,
+            error: binaryResponse.error
+          };
+          response = asText;
+        } else {
+          response = await this.fetch(request, spec, step.pendingHeaders);
+        }
+        if (binaryResponse && binaryResponse.data) {
+          binaryBodies[spec] = binaryResponse.data;
+        }
         console.info('[StageWebRuntime] fetch done in ' + (Date.now() - fetchStartedAt) + 'ms' +
           ' status=' + response.statusCode + (response.success ? '' : ' err=' + (response.error || '').slice(0, 60)));
         this.ensureNotCancelled(request);
@@ -687,6 +746,12 @@ export class BookSourceStageWebRuntime {
         await persistence.updateBookSourceLoginRuntime(request.source.bookSourceUrl,
           request.source.variable || '', request.source.loginHeader || '', request.source.loginInfo || '');
       }
+      // 脚本最后解析出响应体的 spec 就是它真正采用的响应；重发过就用重发那一份的字节，
+      // 没重发（lastResponseSpec 等于 seedSpec）则留空，调用方沿用自己拿到的 seed 字节。
+      const finalSpec = step.lastResponseSpec || request.seedSpec || '';
+      step.binarySpec = finalSpec;
+      const finalBytes = binaryBodies[finalSpec];
+      if (finalBytes) step.binaryBody = finalBytes;
       return step;
     }
     throw new Error('书源脚本执行步骤过多');
@@ -1135,7 +1200,8 @@ export class BookSourceStageWebRuntime {
       loginInfo: loginInfo,
       javaState: javaState,
       sourceState: sourceState,
-      readerActionMode: request.readerActionMode
+      readerActionMode: request.readerActionMode,
+      seedSpec: request.seedSpec || ''
     });
     const library = this.normalizeScript(request.source.jsLib || '');
     const exposeFunctions = this.functionExposeScript(library);
@@ -1151,14 +1217,14 @@ export class BookSourceStageWebRuntime {
       // 改为标准的 base64 → 字节 → UTF-8 解码，与下方 b64d() 同一写法。
       `function dec(v){try{const s=atob(String(v??''));const a=[];for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);` +
       `return new TextDecoder().decode(new Uint8Array(a));}catch(e){return '';}}` +
-      `const S=JSON.parse(dec('${stateBase64}'));let pending='',pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[];` +
+      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[];` +
       `const cookieOps=[];const sourceData=Object.assign({},S.sourceState||{});` +
       `const cacheData=Object.assign({},S.cache||{});` +
       `const infoMap=Object.create(null);` +
       `Object.defineProperty(infoMap,'get',{enumerable:false,value:function(k){return this[String(k??'')]??'';}});` +
       `Object.defineProperty(infoMap,'put',{enumerable:false,value:function(k,v){this[String(k??'')]=v;return v;}});` +
       `Object.defineProperty(infoMap,'save',{enumerable:false,value:function(){return true;}});` +
-      `const javaData=Object.assign({},S.javaState||{});const loginMap=Object.assign({},S.loginInfo||{});` +
+      `var getResponseSeq=0;const javaData=Object.assign({},S.javaState||{});const loginMap=Object.assign({},S.loginInfo||{});` +
       `Object.defineProperty(loginMap,'get',{enumerable:false,value:function(k){return this[k]??'';}});` +
       `Object.defineProperty(loginMap,'put',{enumerable:false,value:function(k,v){this[k]=v;return v;}});` +
       `const bookData=Object.assign({},S.bookVariables||{});` +
@@ -1240,14 +1306,23 @@ export class BookSourceStageWebRuntime {
       `getLoginHeaderMap:loginHeaderMap,` +
       `putLoginHeader:function(v){S.sourceLoginHeader=typeof v==='string'?v:JSON.stringify(v??'');return S.sourceLoginHeader;},` +
       `removeLoginHeader:function(){S.sourceLoginHeader='';return '';},` +
-      `getHeaderMap:function(){try{return JSON.parse(S.sourceHeader||'{}');}catch(e){return {};}} ,` +
+      `getHeaderMap:function(hasLoginHeader){var map={};` +
+      `try{map=headerObject(sourceHeaders());}catch(e){map={};}` +
+      `if(hasLoginHeader){try{var lh=loginHeaderMap();if(lh){for(var lk in lh)map[lk]=String(lh[lk]);}}catch(e){}}` +
+      `return map;},` +
       `getVariable:function(){return S.variable||'';},setVariable:function(v){S.variable=String(v??'');return S.variable;},` +
       `refreshExplore:function(){refreshExploreRequested=true;return true;},` +
       `get:function(k){return sourceData[String(k??'')]??'';},put:function(k,v){sourceData[String(k??'')]=v;return v;},` +
       `putLoginInfo:function(v){if(typeof v==='string'){try{v=JSON.parse(v);}catch(e){return v;}}` +
       `if(v&&typeof v==='object')Object.assign(loginMap,v);return v;},` +
       `getLoginInfo:function(k){return arguments.length?(loginMap[k]??''):JSON.stringify(loginMap);},` +
-      `getLoginInfoMap:function(){return loginMap;}};` +
+      `getLoginInfoMap:function(){return loginMap;},` +
+      `login:function(){var raw=String(S.sourceLoginUrl||'');if(!raw.trim())return false;` +
+      `var script=raw;if(/^@js:/i.test(raw))script=raw.substring(4);` +
+      `else if(/^<js>/i.test(raw))script=raw.substring(4,raw.lastIndexOf('<'));` +
+      `if(!script.trim())return false;` +
+      `eval(script+"\\nif(typeof login==='function'){login.apply(this);}else{throw new Error('Function login not implements!!!');}");` +
+      `return true;}};` +
       `const book=Object.assign({},S.bookState||{});book.type=Number(S.bookType||book.type||0);` +
       `book.getVariable=function(k){return bookData[String(k??'')]??'';};` +
       `book.putVariable=function(k,v){bookData[String(k??'')]=String(v??'');return v;};` +
@@ -1272,9 +1347,10 @@ export class BookSourceStageWebRuntime {
       `const values=[];const seen={};const re=/(?:^|[;,\\r\\n]\\s*)([A-Za-z0-9_.-]+)=([^;,\\r\\n]*)/g;let m;` +
       `while((m=re.exec(String(v??'')))!==null){const n=m[1],k=n.toLowerCase();if(ignored[k]||seen[k])continue;` +
       `seen[k]=1;values.push(n+'='+String(m[2]??'').trim());}return values.join(', ');}` +
-      `function responseObject(v){v=String(v??'');let body='';` +
+      `function responseObject(v){v=String(v??'');lastSpec=v;let body='';` +
       `if(Object.prototype.hasOwnProperty.call(S.responses,v))body=S.responses[v]??'';else if(!pending)pending=v;` +
-      `return {body:function(){return body;},code:function(){return body?200:599;},` +
+      `const obj={body:function(){var s=new String(body);s.string=function(){return body;};` +
+      `s.bytes=function(){return body;};return s;},code:function(){return body?200:599;},` +
       `isSuccessful:function(){return !!body;},headers:function(){var map={};` +
       `try{map=JSON.parse((S.responseHeaders||{})[v]||'{}');}catch(e){map={};}` +
       `var upper={};for(var hk in map){upper[String(hk).toUpperCase()]=String(map[hk]);}` +
@@ -1283,7 +1359,9 @@ export class BookSourceStageWebRuntime {
       `names:function(){return Object.keys(map);}};},` +
       `cookies:function(){const u=specUrl(v);` +
       `const c=responseCookieList(cookieData[u]);return {toString:function(){return c;},size:function(){return c?c.split(',').length:0;}};},` +
-      `toString:function(){return body;}};}` +
+      `toString:function(){return body;}};` +
+      `try{Object.defineProperty(obj,'__legadoBody',{value:body,enumerable:false});}catch(e){}` +
+      `return obj;}` +
       `function requestSpec(method,u,b,h){const options={method:String(method||'GET').toUpperCase()};` +
       `if(b!==undefined&&b!==null)options.body=typeof b==='string'?b:JSON.stringify(b);` +
       `if(h&&typeof h==='object')options.headers=h;return String(u??'')+','+JSON.stringify(options);}` +
@@ -1315,6 +1393,17 @@ export class BookSourceStageWebRuntime {
       `put:function(k,v){javaData[String(k??'')]=v;return v;},` +
       `get:function(k,h){if(arguments.length>1)return responseObject(requestSpec('GET',k,null,h));` +
       `k=String(k??'');return Object.prototype.hasOwnProperty.call(javaData,k)?javaData[k]:null;},` +
+      `getHeaderMap:function(hasLoginHeader){return source.getHeaderMap(hasLoginHeader);},` +
+      `getResponse:function(){var raw=String(lastSpec||'');if(!raw)return responseObject('');` +
+      `var i=raw.indexOf(',{');var u=i>0?raw.substring(0,i):raw;var opts={};` +
+      `try{opts=JSON.parse(i>0?raw.substring(i+1):'{}');}catch(e){opts={};}` +
+      `var h=source.getHeaderMap(true);` +
+      // 上游 java.getResponse() 是真重发一次请求，不能命中上一次的响应缓存；
+      // 加一个递增标记让 spec 每次都不同（AnalyzeUrl 的 parseOption 只认已知字段，多余字段被忽略）。
+      `getResponseSeq++;opts.__legadoResend=getResponseSeq;` +
+      `var spec=requestSpec(opts.method||'GET',u,opts.body===undefined?null:opts.body,h);` +
+      `spec=spec.replace(/}$/,',"__legadoResend":'+getResponseSeq+'}');` +
+      `pending='';pendingHeaders=JSON.stringify(h);lastSpec=spec;return responseObject(spec);},` +
       `log:function(v){logs.push({level:'info',message:String(v??'')});return v===undefined?'':v;},` +
       `logType:function(v){logs.push({level:'info',message:String(v??'')});return v===undefined?'':v;},` +
       `toast:function(v){toast=String(v??'');return toast;},longToast:function(v){toast=String(v??'');return toast;},` +
@@ -1380,7 +1469,7 @@ export class BookSourceStageWebRuntime {
       `runtimeScope.chapter=chapter;runtimeScope.java=java;runtimeScope.cache=cache;runtimeScope.cookie=cookie;` +
       `runtimeScope.infoMap=infoMap;` +
       `globalThis.__legadoHarmonyStageScope=runtimeScope;` +
-      `globalThis.Packages=Packages;globalThis.baseUrl=S.baseUrl;globalThis.result=S.content;globalThis.src=S.content;` +
+      `globalThis.Packages=Packages;globalThis.baseUrl=S.baseUrl;globalThis.result=(S.seedSpec&&Object.prototype.hasOwnProperty.call(S.responses,S.seedSpec))?responseObject(S.seedSpec):S.content;globalThis.src=S.content;` +
       `globalThis.title=S.chapterTitle||'';Object.keys(bookData).forEach(function(k){` +
       `if(/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k)&&globalThis[k]===undefined)globalThis[k]=bookData[k];});` +
       `Object.keys(S.variables||{}).forEach(function(k){globalThis[k]=S.variables[k];});` +
@@ -1388,7 +1477,9 @@ export class BookSourceStageWebRuntime {
       `let evaluated;try{evaluated=(function(){return eval(dec('${codeBase64}'));}).call(globalThis);` +
       `if(evaluated===undefined&&${StageScriptCompletion.STATE}.set)evaluated=${StageScriptCompletion.STATE}.value;}` +
       `catch(e){error=String((e&&e.name?e.name+': ':'')+((e&&e.message)||e||'脚本执行失败')+(e&&e.stack?'\\n'+e.stack:''));}` +
-      `function text(v){if(typeof v==='string')return v;if(v===undefined||v===null)return '';try{return JSON.stringify(v);}catch(e){return String(v);}}` +
+      `function text(v){if(typeof v==='string')return v;if(v===undefined||v===null)return '';` +
+      `if(typeof v==='object'&&typeof v.__legadoBody==='string')return v.__legadoBody;` +
+      `try{return JSON.stringify(v);}catch(e){return String(v);}}` +
       `const evaluatedText=text(evaluated);const fallbackText=text(globalThis.result);` +
       `const usedInputFallback=!evaluatedText&&!error&&fallbackText===String(S.content||'');` +
       `const value=evaluatedText||fallbackText;` +
@@ -1398,7 +1489,8 @@ export class BookSourceStageWebRuntime {
       `bookDurChapterIndex:String(book.durChapterIndex??''),bookImageStyle:String(book.imageStyle??''),` +
       `cacheState:JSON.stringify(cacheData),javaState:JSON.stringify(javaData),sourceState:JSON.stringify(sourceData),logs:JSON.stringify(logs),` +
       `refreshExploreRequested:refreshExploreRequested?'true':'false',searchBatches:JSON.stringify(searchBatches),` +
-      `value:value,requestedUrl:url,requestedHtml:browserHtml,toastMessage:toast,errorMessage:error}));})()`;
+      `value:value,requestedUrl:url,requestedHtml:browserHtml,toastMessage:toast,errorMessage:error,` +
+      `lastResponseSpec:lastSpec}));})()`;
   }
 
   private parseStep(raw: string): StageWebRuntimeStep {
@@ -1444,6 +1536,7 @@ export class BookSourceStageWebRuntime {
       step.errorMessage = String(record['errorMessage'] || '');
       step.refreshExploreRequested = String(record['refreshExploreRequested'] || '');
       step.searchBatches = String(record['searchBatches'] || '[]');
+      step.lastResponseSpec = String(record['lastResponseSpec'] || '');
       return step;
     } catch (error) {
       // Never print the returned value: it can contain credentials or copyrighted content.
@@ -1453,6 +1546,19 @@ export class BookSourceStageWebRuntime {
       const step = new StageWebRuntimeStep();
       step.errorMessage = '书源脚本返回格式异常';
       return step;
+    }
+  }
+
+  /**
+   * 二进制响应转文本：脚本侧 java.ajax() 拿到的是字符串，而二进制抓取器给的是字节，
+   * 这里按 UTF-8 解码一次让回放语义一致（音频字节本身另走 binaryBodies）。
+   */
+  private decodeUtf8Bytes(bytes: Uint8Array): string {
+    if (!bytes || bytes.length === 0) return '';
+    try {
+      return util.TextDecoder.create('utf-8').decodeToString(bytes, { stream: false });
+    } catch (_) {
+      return '';
     }
   }
 

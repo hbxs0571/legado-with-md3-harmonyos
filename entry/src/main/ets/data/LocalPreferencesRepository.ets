@@ -50,6 +50,31 @@ export class LocalPreferencesKeys {
   static readonly EXPLORE_LAYOUT_GRID_LANDSCAPE: string = 'explore_layout_grid_landscape';
   /** 上游 `READ_URL_IN_BROWSER`。 */
   static readonly READ_URL_IN_BROWSER: string = 'read_url_in_browser';
+  /**
+   * 阅读记录总开关。上游 `LocalPreferences.kt:54` 的 `ENABLE_READ_RECORD`，
+   * 值就是字符串 `enableReadRecord`；本地原先另建 `legado_read_records` 库存成 `enabled`，
+   * 键名与容器都与上游不同，备份带不过去，故统一到这一层。
+   */
+  static readonly ENABLE_READ_RECORD: string = 'enableReadRecord';
+  /** 上游 `READ_RECORD_DISPLAY_MODE`：阅读记录页的展示模式（AGGREGATE/TIMELINE/LATEST）。 */
+  static readonly READ_RECORD_DISPLAY_MODE: string = 'readRecordDisplayMode';
+  /** 上游 `READ_RECORD_SKIP_DELETE_CONFIRM`：删除记录时「不再提醒」。 */
+  static readonly READ_RECORD_SKIP_DELETE_CONFIRM: string = 'readRecordSkipDeleteConfirm';
+  /** 上游 `READ_RECORD_ALIAS_DECISIONS`：作者为空的旧记录归属决定。 */
+  static readonly READ_RECORD_ALIAS_DECISIONS: string = 'readRecordAliasDecisions';
+  /**
+   * 换源时是否用作者过滤搜索结果。上游 `LocalPreferences.kt:66` 的
+   * `CHANGE_SOURCE_CHECK_AUTHOR = booleanPreferencesKey("changeSourceCheckAuthor")`。
+   */
+  static readonly CHANGE_SOURCE_CHECK_AUTHOR: string = 'changeSourceCheckAuthor';
+  /** 换源时是否加载书籍详情。上游 `LocalPreferences.kt:67`。 */
+  static readonly CHANGE_SOURCE_LOAD_INFO: string = 'changeSourceLoadInfo';
+  /** 换源时是否加载目录。上游 `LocalPreferences.kt:68`。 */
+  static readonly CHANGE_SOURCE_LOAD_TOC: string = 'changeSourceLoadToc';
+  /** 换源时是否加载字数（影响结果排序）。上游 `LocalPreferences.kt:69`。 */
+  static readonly CHANGE_SOURCE_LOAD_WORD_COUNT: string = 'changeSourceLoadWordCount';
+  /** 换源时的搜索范围（与搜索页的 `SEARCH_SCOPE` 分开存）。上游 `LocalPreferences.kt:70`。 */
+  static readonly CHANGE_SOURCE_SEARCH_SCOPE: string = 'changeSourceSearchScope';
 }
 
 export class LocalPreferencesRepository {

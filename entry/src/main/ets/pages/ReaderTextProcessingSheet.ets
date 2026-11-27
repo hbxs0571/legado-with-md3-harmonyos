@@ -201,7 +201,7 @@ export struct ReaderTextProcessingSheet {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
     ReaderSheetShell({
-      scrimColor: '#66000000',
+      scrimColor: '#52000000',
       panelColor: this.themeColorSurfaceSecondary,
       panelHeight: '72%',
       onDismiss: () => this.onClose()

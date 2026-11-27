@@ -24,6 +24,10 @@ export struct ReaderHighlightRuleSheet {
   // 批8 D 组（:923）：可选排版名（= 背景样式名）与当前排版名，供「应用排版」chip。
   @Prop configNames: string[] = [];
   @Prop currentConfigName: string = '';
+  /** 单条模式：整块面板只编辑 rules[0] 这一条，不显示列表态与「新建/预设」入口（上游 CastBubbleSheet 用法）。 */
+  @Prop singleMode: boolean = false;
+  /** 是否显示「规则信息」分区（名称/正则/作用范围/启用/应用排版）。气泡弹层传 false，对齐上游 showRuleInfo。 */
+  @Prop showRuleInfo: boolean = true;
   @State draftRules: ReaderHighlightRule[] = [];
   @State editorVisible: boolean = false;
   @State editId: string = '';
@@ -105,6 +109,15 @@ export struct ReaderHighlightRuleSheet {
 
   aboutToAppear(): void {
     this.draftRules = this.rules.map((rule: ReaderHighlightRule) => this.copyRule(rule));
+    // 单条模式（气泡弹层）：没有列表态，进来就落到唯一那条规则的编辑态。
+    if (this.singleMode) {
+      const only = this.draftRules.length > 0 ? this.draftRules[0] : undefined;
+      if (only !== undefined) {
+        this.startEdit(only);
+      } else {
+        this.startCreate();
+      }
+    }
   }
 
   private colorInput(color: number | null | undefined): string {
@@ -692,18 +705,17 @@ export struct ReaderHighlightRuleSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      // 上游 AppModalBottomSheet：scrim 平台默认、圆角 28；本面板无抓手。
+      // 上游 AppModalBottomSheet：scrim 平台默认、圆角 28、抓手恒画（AppModalBottomSheet.kt:150）。
       // 两个居中确认/预设弹层仍是外层 Stack 的兄弟节点（zIndex 2/3 压在面板上），保留不动。
       ReaderSheetShell({
-        scrimColor: '#66000000',
+        scrimColor: '#52000000',
         panelColor: this.themeAppBackground.length > 0 ? '#00000000' : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated),
-        panelHeight: '82%',
-        showHandle: false,
+        panelHeight: '80%',
         onDismiss: () => this.onDismiss()
       }) {
         Column() {
         Row() {
-          Text(this.editorVisible ? (this.editId.length > 0 ? '编辑高亮规则' : '新建高亮规则') : '高亮规则')
+          Text(this.singleMode ? '设置气泡' : (this.editorVisible ? (this.editId.length > 0 ? '编辑高亮规则' : '新建高亮规则') : '高亮规则'))
             .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB').layoutWeight(1)
           Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').padding(8).onClick(() => this.onDismiss())
         }.width('100%').padding({ bottom: 12 })
@@ -747,6 +759,7 @@ export struct ReaderHighlightRuleSheet {
           Scroll() {
             Column() {
               // 分区 1：规则信息（上游 HighlightRuleEditSheet.kt:363-418）
+              if (this.showRuleInfo) {
               this.SectionTitle('规则信息')
               Text('规则名称').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
               TextInput({ text: this.editName, placeholder: '例如：对话高亮' })
@@ -776,6 +789,7 @@ export struct ReaderHighlightRuleSheet {
 
               // 批8 D 组（:923）：应用排版 chip（空 = 全局）
               this.ConfigNameChips()
+              }
 
               // 分区 2：样式设置（上游 :422-673，本地只取渲染支持的色/线型）
               this.SectionTitle('样式设置')
@@ -950,10 +964,12 @@ export struct ReaderHighlightRuleSheet {
             }.width('100%')
           }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
           Row() {
-            Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').padding(10)
-              .onClick(() => this.editorVisible = false)
+            if (!this.singleMode) {
+              Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').padding(10)
+                .onClick(() => this.editorVisible = false)
+            }
             Blank().layoutWeight(1)
-            if (this.editId.length > 0) {
+            if (!this.singleMode && this.editId.length > 0) {
               Text('删除').fontSize(LABEL_LARGE).fontColor(this.themeColorError).padding(10)
                 .onClick(() => this.pendingDeleteId = this.editId)
             }

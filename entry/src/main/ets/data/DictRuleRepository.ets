@@ -1,4 +1,6 @@
 import { relationalStore } from '@kit.ArkData';
+import { fileIo, picker } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { DictRule } from '../model/DictRule';
 import { RdbCodec } from './RdbCodec';
 import { RdbStore } from './RdbStore';
@@ -54,7 +56,157 @@ export class DictRuleRepository {
     return DictRuleRepository.copyRules(DictRuleRepository.cachedRules);
   }
 
-  /** 导出为与上游同名的 JSON 数组；字段名逐字对齐实体，不含本地扩展字段。 */
+  /**
+   * 按主键取一条，对齐上游 `DictRuleRepository.findById(id) = dao.getByName(id)`。
+   * 本地缓存可能是旧快照，这里先整表重读再查，避免「界面刚改完、别处又读旧值」。
+   */
+  static async findById(context: Context, name: string): Promise<DictRule | undefined> {
+    const rules = await DictRuleRepository.load(context);
+    return rules.find((rule: DictRule) => rule.name === name);
+  }
+
+  /** 按主键批量取，对齐上游 `getByNames(names)`：空入参直接返回空集，不查库。 */
+  static async getByNames(context: Context, names: string[]): Promise<DictRule[]> {
+    if (names.length === 0) {
+      return [];
+    }
+    const rules = await DictRuleRepository.load(context);
+    const wanted: Set<string> = new Set<string>(names);
+    return rules.filter((rule: DictRule) => wanted.has(rule.name));
+  }
+
+  /** 单条新增或覆盖，对齐上游 `insert` + `update` 的合并语义。 */
+  static async upsert(context: Context, rule: DictRule): Promise<DictRule[]> {
+    const rules = await DictRuleRepository.load(context);
+    const index = rules.findIndex((item: DictRule) => item.name === rule.name);
+    if (index >= 0) {
+      rules[index] = DictRuleRepository.copyRule(rule);
+    } else {
+      rules.push(DictRuleRepository.copyRule(rule));
+    }
+    return DictRuleRepository.save(context, rules);
+  }
+
+  /**
+   * 批量启停，对齐上游 `enableByIds` / `disableByIds`：
+   * 空入参早退不写库；命中项改 enabled，其余保持原样。
+   */
+  static async setEnabledByIds(context: Context, names: string[], enabled: boolean): Promise<DictRule[]> {
+    if (names.length === 0) {
+      return DictRuleRepository.getAll();
+    }
+    const rules = await DictRuleRepository.load(context);
+    const wanted: Set<string> = new Set<string>(names);
+    const next: DictRule[] = rules.map((rule: DictRule) => {
+      if (!wanted.has(rule.name)) {
+        return rule;
+      }
+      const changed = DictRuleRepository.copyRule(rule);
+      changed.enabled = enabled;
+      return changed;
+    });
+    return DictRuleRepository.save(context, next);
+  }
+
+  /** 批量删除，对齐上游 `deleteByIds`：空入参早退。 */
+  static async deleteByIds(context: Context, names: string[]): Promise<DictRule[]> {
+    if (names.length === 0) {
+      return DictRuleRepository.getAll();
+    }
+    const rules = await DictRuleRepository.load(context);
+    const wanted: Set<string> = new Set<string>(names);
+    const next: DictRule[] = rules.filter((rule: DictRule) => !wanted.has(rule.name));
+    return DictRuleRepository.save(context, next);
+  }
+
+  /**
+   * 按给定顺序重排，对齐上游 `moveOrder`：sortNumber 从 1 起连续编号，
+   * 上游是 `mapIndexed { index, rule -> rule.copy(sortNumber = index + 1) }`。
+   */
+  static async moveOrder(context: Context, rules: DictRule[]): Promise<DictRule[]> {
+    const next: DictRule[] = rules.map((rule: DictRule, index: number) => {
+      const moved = DictRuleRepository.copyRule(rule);
+      moved.sortNumber = index + 1;
+      return moved;
+    });
+    return DictRuleRepository.save(context, next);
+  }
+
+  /**
+   * 改名，对齐上游 `@Transaction replacePrimaryKey(oldName, rule)`：
+   * 先按旧主键删、再按新主键插，顺序与上游一致（同名时等价于覆盖）。
+   */
+  static async replacePrimaryKey(context: Context, oldName: string, rule: DictRule): Promise<DictRule[]> {
+    const rules = await DictRuleRepository.load(context);
+    const next: DictRule[] = rules.filter((item: DictRule) => item.name !== oldName);
+    const index = next.findIndex((item: DictRule) => item.name === rule.name);
+    if (index >= 0) {
+      next[index] = DictRuleRepository.copyRule(rule);
+    } else {
+      next.push(DictRuleRepository.copyRule(rule));
+    }
+    return DictRuleRepository.save(context, next);
+  }
+
+    /** 导入文件上限 8 MB：规则文本通常只有几十 KB，超限说明选错了文件。 */
+  private static readonly maximumImportBytes: number = 8 * 1024 * 1024;
+
+  /**
+   * 弹出文件选择器读取字典规则文本，对齐上游 `DictRuleScreen.kt` 的 `importDoc.launch(types)`。
+   * 用户取消时返回空字符串，由调用方区分「取消」与「读取失败」。
+   * 选择器返回的是 docs:// 授权 URI，必须先 openSync 拿到 fd 再读。
+   */
+  static async pickImportFile(context: Context): Promise<string> {
+    const options = new picker.DocumentSelectOptions();
+    options.fileSuffixFilters = ['字典规则|.json', '文本规则|.txt'];
+    options.maxSelectNumber = 1;
+    const uris = await new picker.DocumentViewPicker(context).select(options);
+    const uri = uris[0];
+    if (uri === undefined) {
+      return '';
+    }
+    const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+    try {
+      const size = fileIo.statSync(source.fd).size;
+      if (size <= 0) {
+        throw new Error('规则文件为空');
+      }
+      if (size > DictRuleRepository.maximumImportBytes) {
+        throw new Error('规则文件超过 8 MB');
+      }
+      const buffer = new ArrayBuffer(size);
+      const read = fileIo.readSync(source.fd, buffer);
+      const decoder = util.TextDecoder.create('utf-8');
+      return decoder.decodeToString(new Uint8Array(buffer.slice(0, read)));
+    } finally {
+      fileIo.closeSync(source);
+    }
+  }
+
+  /**
+   * 弹出保存对话框写入导出文本，对齐上游 `exportDoc.launch("exportDictRule.json")`。
+   * 内容直接传字符串，不能先 encodeInto 成 Uint8Array（模拟器会写出 0 字节）。
+   * @returns 是否真的写入了文件；用户取消返回 false。
+   */
+  static async saveExportFile(context: Context, content: string): Promise<boolean> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [`exportDictRule-${Date.now()}.json`];
+    options.fileSuffixChoices = ['JSON 规则|.json'];
+    const uris = await new picker.DocumentViewPicker(context).save(options);
+    const uri = uris[0];
+    if (uri === undefined) {
+      return false;
+    }
+    const target = fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    try {
+      fileIo.writeSync(target.fd, content);
+    } finally {
+      fileIo.closeSync(target);
+    }
+    return true;
+  }
+
+/** 导出为与上游同名的 JSON 数组；字段名逐字对齐实体，不含本地扩展字段。 */
   static exportRules(rules: DictRule[]): string {
     return JSON.stringify(rules, null, 2);
   }

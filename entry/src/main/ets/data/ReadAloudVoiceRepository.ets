@@ -69,6 +69,35 @@ export class ReadAloudVoiceRepository {
   }
 
   /**
+   * 已排除音色的条数，对齐上游 `ReadAloudVoiceDao.kt:42` 的
+   * `select count(*) from read_aloud_voices where excluded = 1`。
+   * 云 TTS 页用它决定「恢复已排除音色」按钮是否出现（上游 CloudTtsViewModel.kt:167）。
+   */
+  static countExcludedVoices(): number {
+    return ReadAloudVoiceRepository.cachedVoices.filter((voice: ReadAloudVoice): boolean =>
+      voice.excluded).length;
+  }
+
+  /**
+   * 可选/自动选音的候选集，对齐上游 `ReadAloudVoiceDao.kt:33-39`：
+   * `enabled = 1 and available = 1 and excluded = 0`，
+   * 且 http 音色必须仍能在 httpTTS 里找到对应源（孤儿不算）。
+   * 从缓存读，调用方先 load()；`sourceIds` 传当前 httpTTS 的 id 集合。
+   */
+  static getEnabledVoices(sourceIds: string[]): ReadAloudVoice[] {
+    const usable = ReadAloudVoiceRepository.cachedVoices.filter((voice: ReadAloudVoice): boolean => {
+      if (!voice.enabled || !voice.available || voice.excluded) {
+        return false;
+      }
+      if (voice.engineType !== 'http') {
+        return true;
+      }
+      return sourceIds.indexOf(voice.engineId) >= 0;
+    });
+    return ReadAloudVoiceRepository.copyVoices(usable);
+  }
+
+  /**
    * 按 HTTP 源取可用音色，供批 8 的 HTTP 朗读消费。
    *
    * 判据与 SQL `WHERE engineType = 'http' AND engineId = :sourceId AND excluded = 0`

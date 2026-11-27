@@ -31,6 +31,43 @@ export struct UiColorSheet {
   /** 「重置」填回的颜色；上游固定填透明，这里由调用方给业务默认值。 */
   @Prop resetColor: string = '#000000';
 
+  /**
+   * 配色注入：留空则回退到 themeColor* 广播键。
+   * 阅读设置浮层形态走的是 rset* 深色广播（见 ReaderSettingsPage.publishReaderSetColors），
+   * 直接读 themeColor* 会在阅读器内浮层上错色。
+   */
+  @Prop textPrimary: string = '';
+  @Prop textSecondary: string = '';
+  @Prop textTertiary: string = '';
+  @Prop accentColor: string = '';
+  @Prop surfacePrimary: string = '';
+  @Prop surfaceTertiary: string = '';
+
+  /** 实际取用的主文字色。 */
+  private primaryColor(): string {
+    return this.textPrimary.length > 0 ? this.textPrimary : this.themeColorTextPrimary;
+  }
+
+  private secondaryColor(): string {
+    return this.textSecondary.length > 0 ? this.textSecondary : this.themeColorTextSecondary;
+  }
+
+  private tertiaryColor(): string {
+    return this.textTertiary.length > 0 ? this.textTertiary : this.themeColorTextTertiary;
+  }
+
+  private accentResolved(): string {
+    return this.accentColor.length > 0 ? this.accentColor : this.themeColorAccent;
+  }
+
+  private surfacePrimaryResolved(): string {
+    return this.surfacePrimary.length > 0 ? this.surfacePrimary : this.themeColorSurfacePrimary;
+  }
+
+  private surfaceTertiaryResolved(): string {
+    return this.surfaceTertiary.length > 0 ? this.surfaceTertiary : this.themeColorSurfaceTertiary;
+  }
+
   onCancel: () => void = () => {};
   onConfirm: (color: string) => void = (_color: string) => {};
 
@@ -59,18 +96,18 @@ export struct UiColorSheet {
       Row() {
         Text('重置')
           .fontSize(LABEL_LARGE)
-          .fontColor(this.themeColorTextSecondary)
+          .fontColor(this.secondaryColor())
           .onClick(() => this.pickColor(this.resetColor));
         Text(this.title)
           .fontSize(HEADLINE_SMALL)
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.themeColorTextPrimary)
+          .fontColor(this.primaryColor())
           .layoutWeight(1)
           .textAlign(TextAlign.Center);
         Text('保存')
           .fontSize(LABEL_LARGE)
           // 上游 endAction 的 enabled = parsedHexColor != null && !isHexInputError。
-          .fontColor(this.resolved().length > 0 ? this.themeColorAccent : this.themeColorTextTertiary)
+          .fontColor(this.resolved().length > 0 ? this.accentResolved() : this.tertiaryColor())
           .onClick(() => {
             const value = this.resolved();
             if (value.length > 0) {
@@ -96,7 +133,7 @@ export struct UiColorSheet {
                     .margin({ right: 3, bottom: 3 })
                     .border({
                       width: this.resolved() === paletteColor(row, column) ? 2 : 0,
-                      color: this.themeColorTextPrimary
+                      color: this.primaryColor()
                     })
                     .onClick(() => this.pickColor(paletteColor(row, column)));
                 }, (column: number) => `col-${row}-${column}`);
@@ -110,13 +147,13 @@ export struct UiColorSheet {
               .width(40)
               .height(40)
               .borderRadius(8)
-              .backgroundColor(this.resolved().length > 0 ? this.resolved() : this.themeColorSurfaceTertiary)
-              .border({ width: 1, color: this.themeColorTextTertiary });
+              .backgroundColor(this.resolved().length > 0 ? this.resolved() : this.surfaceTertiaryResolved())
+              .border({ width: 1, color: this.tertiaryColor() });
             TextInput({ text: this.hexInput, placeholder: '#RRGGBB' })
               .fontSize(LABEL_LARGE)
-              .fontColor(this.themeColorTextPrimary)
-              .placeholderColor(this.themeColorTextTertiary)
-              .backgroundColor(this.themeColorSurfacePrimary)
+              .fontColor(this.primaryColor())
+              .placeholderColor(this.tertiaryColor())
+              .backgroundColor(this.surfacePrimaryResolved())
               .borderRadius(RADIUS_INNER)
               .layoutWeight(1)
               .margin({ left: SPACE_12 })

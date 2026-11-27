@@ -143,11 +143,19 @@ export struct RichIntro {
 
   /** 内联 HTML 的完整文档：暗色套字色、图片不溢出、末尾接转发脚本。 */
   private htmlDocument(): string {
+    const payload: string = this.parsed().payload;
+    // 已经是完整 HTML 文档时原样交给 WebView，不再包一层。
+    // 上游 `HtmlContent` 对整页 HTML 就是直接 loadData；本地字典的 `showRule` 留空时
+    // 拿到的正是整页源码，套进 `<html><body>` 会形成嵌套文档，真机渲染成白屏。
+    const head: string = payload.trimStart().toLowerCase();
+    if (head.startsWith('<html') || head.startsWith('<!doctype')) {
+      return payload;
+    }
     const style: string = '<style>body{color:' + this.textColor
       + ';background:transparent;margin:0;font-size:16px;line-height:1.5;}'
       + 'img{max-width:100%;height:auto;}a{color:#9AB4FF;}button{color:inherit;}</style>';
     return '<html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
-      + style + '</head><body>' + this.parsed().payload + INTRO_BRIDGE_SCRIPT + '</body></html>';
+      + style + '</head><body>' + payload + INTRO_BRIDGE_SCRIPT + '</body></html>';
   }
 
   /** `<useweb>` 只放行初始 URL 的同源请求，其余一律返回空响应（上游没有这道防护）。 */
@@ -256,8 +264,11 @@ export struct RichIntro {
           .onControllerAttached(() => {
             // 内联 HTML 走 loadData：component/web.d.ts:3296 那个 loadData 已废弃，
             // 这里用 @ohos.web.webview 的 loadData(data, mime, encoding, baseUrl)。
+            // baseUrl 不能传 'about:blank'：ArkWeb 会按「快照路由」去解析，真机报
+            // `route snapshot 不存在` 并渲染成白底错误页。空串表示无基准地址，
+            // 内联 HTML 本来也不需要基准（相对链接由调用方自己给 baseUrl）。
             this.controller.loadData(this.htmlDocument(), 'text/html', 'UTF-8',
-              this.baseUrl.length > 0 ? this.baseUrl : 'about:blank');
+              this.baseUrl.length > 0 ? this.baseUrl : '');
           })
       }
     }.width('100%').alignItems(HorizontalAlign.Start)

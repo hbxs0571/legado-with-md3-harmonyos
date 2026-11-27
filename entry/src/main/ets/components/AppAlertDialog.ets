@@ -34,6 +34,11 @@ export struct AppAlertDialog {
   @Prop dismissText: string = '取消';
   /** 上游 `confirmEnabled`。 */
   @Prop confirmEnabled: boolean = true;
+  /**
+   * 是否画「取消」按钮，对应上游 `onDismiss == null` 时不画 `SecondaryButton`。
+   * 上游 `AppAlertDialog.kt:74-90` 用可空回调表达这个意图，本地是 @Prop 布尔，默认 true 保持既有调用点不变。
+   */
+  @Prop showDismiss: boolean = true;
 
   onConfirm: () => void = () => {};
   onDismiss: () => void = () => {};
@@ -71,12 +76,14 @@ export struct AppAlertDialog {
       // 上游 `Row(fillMaxWidth, spacedBy 12dp, CenterVertically)`，两个按钮各 weight(1f)。
       Row({ space: 12 }) {
         // SecondaryButton = OutlinedButton：透明底 + 描边 + 强调色文字。
-        Button(this.dismissText)
-          .type(ButtonType.Normal).layoutWeight(1).height(40)
-          .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(20).border({ width: 1.5, color: this.themeColorAccent })
-          .onClick(() => { this.onDismiss(); })
+        if (this.showDismiss) {
+          Button(this.dismissText)
+            .type(ButtonType.Normal).layoutWeight(1).height(40)
+            .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+            .backgroundColor(Color.Transparent)
+            .borderRadius(20).border({ width: 1.5, color: this.themeColorAccent })
+            .onClick(() => { this.onDismiss(); })
+        }
         // PrimaryButton = Button：强调色填充。
         Button(this.confirmText)
           .type(ButtonType.Normal).layoutWeight(1).height(40)

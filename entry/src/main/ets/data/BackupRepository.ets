@@ -38,6 +38,9 @@ import {
   coverSettingsToAndroid, applyAndroidCoverPreferences, coverColorToAndroidInt
 } from './CoverSettingsRepository';
 import { ReadRecordDetail, ReadRecordSession, ReadRecordSummary } from '../model/ReadRecord';
+import {
+  PrivateAccessRepository, privateUnlockScopeFromName, privateUnlockScopeName
+} from './PrivateAccessRepository';
 import { ReadRecordRepository } from './ReadRecordRepository';
 import { DictRuleRepository } from './DictRuleRepository';
 import { DictRuleImporter } from './DictRuleImporter';
@@ -289,6 +292,18 @@ interface AndroidReadConfigBackupRecord {
   underlinePadding: number;
   /** 下划线是否撑满整行；上游 :325 的 underlineExtend。 */
   underlineExtend: boolean;
+  /** 主题列表网格列数；上游 PreferKey.kt:448 的 themeGridColumns，默认 4。 */
+  themeGridColumns: number;
+  /** 总是用下划线表示强调文本；上游 PreferKey.kt:113 的 useUnderline，默认 false。 */
+  useUnderline: boolean;
+  /** 章名点击时用系统浏览器打开源网页；上游 PreferKey.kt:158 的 readUrlInBrowser，默认 false。 */
+  readUrlInBrowser: boolean;
+  /** 目录/书籍信息在阅读页内开 Sheet（真）还是走全屏页（假）；上游 PreferKey.kt 的 useNewTocSheet，默认 true。 */
+  useNewTocSheet: boolean;
+  /** 绘制优化；上游 PreferKey.kt:211 的 optimizeRender，默认 false。 */
+  optimizeRender: boolean;
+  /** 朗读脱离提示；上游 PreferKey.kt:122 的 readAloudDetachReminderEnabled，默认 false。 */
+  readAloudDetachReminderEnabled: boolean;
   /** 虚线段长；上游 :331 的 dottedBase，默认 6f。 */
   dottedBase: number;
   /** 虚线空隙；上游 :334 的 dottedRatio，默认 6f。 */
@@ -520,7 +535,19 @@ export class BackupRepository {
     'showReadTitleAddition', 'showRss', 'showSelectMenuIcon', 'sliderVibrator',
     'swipeToAddBookmark', 'system_typefaces', 'textBottomJustify', 'textFullJustify',
     'textSelectMenuConfig', 'themeMode', 'titleBarCompact', 'tocCountWords',
-    'tocUiUseReplace', 'underlineExtend', 'underlinePadding', 'useDefaultCover',
+    'themeGridColumns', 'tocUiUseReplace', 'underlineExtend', 'underlinePadding', 'useDefaultCover',
+    'useUnderline',
+    'readUrlInBrowser',
+    'useNewTocSheet',
+    'optimizeRender',
+    'readAloudDetachReminderEnabled',
+    // 私密内容解锁的六个非凭据键：上游把这六键放在 settings DataStore 里，
+    // `Backup.kt:258-303` 的 `AppConfigStore.preferences.asMap()` 全量导出会把它们带出，
+    // 只有 salt / verifier / 生物信封（含 iv）三处五键被 `alwaysIgnoredPreferenceKeys` 排除。
+    // 本地私密设置存在独立 preferences（legado_private_access），这里按上游键名双向映射。
+    'private_enabled', 'private_unlock_scope', 'private_verify_on_enter_group',
+    'private_verify_on_open_book', 'private_verify_on_app_start',
+    'private_background_grace_seconds',
     'useZhLayout', 'customTagColors', 'enableCustomTagColors',
     // WebDAV 九个键：上游把整个 preferences 全量导出（Backup.kt:258-303），WebDAV 设置也在其中，
     // 只有 web_dav_password 单独 AES 加密（:291-293）；webDavDeviceName 与 backupUri 属
@@ -1006,6 +1033,26 @@ export class BackupRepository {
       unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'boolean', 'showBookIntro', `${bookshelfLayout.showBookIntro}`);
       unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'boolean', 'coverRestrictRatio', `${coverSettings.restrictCoverRatio}`);
       unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'int', 'explore_filter_state', `${coverSettings.exploreFilterState}`);
+      // 私密内容解锁的六个非凭据键：上游 `BackupConfig.kt:11-33` 只排除 salt / verifier /
+      // 生物信封三处五键，`private_enabled` / `private_unlock_scope` / 三个
+      // `private_verify_on_*` / `private_background_grace_seconds` 都随 config.xml 导出。
+      // 它们也不在任何 category 忽略清单里（`keyIsNotIgnore` 的 else 分支），故无条件写。
+      const privateAccess = PrivateAccessRepository.get();
+      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+        'boolean', 'private_enabled', privateAccess.enabled ? 'true' : 'false');
+      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+        'string', 'private_unlock_scope', privateUnlockScopeName(privateAccess.unlockScope));
+      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+        'boolean', 'private_verify_on_enter_group',
+        privateAccess.verifyOnEnterGroup ? 'true' : 'false');
+      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+        'boolean', 'private_verify_on_open_book',
+        privateAccess.verifyOnOpenBook ? 'true' : 'false');
+      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+        'boolean', 'private_verify_on_app_start',
+        privateAccess.verifyOnAppStart ? 'true' : 'false');
+      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+        'int', 'private_background_grace_seconds', `${privateAccess.backgroundGraceSeconds}`);
       BackupRepository.writeTextFile(configPath, unconditionalText);
 
       if (!BackupRepository.isCategoryIgnored('bookshelfLayout', scope)) {
@@ -1187,8 +1234,26 @@ export class BackupRepository {
         // 恢复侧仍然双读（JSON 优先、config.xml 兜底），删这里不丢能力。
         configText = BackupRepository.upsertAndroidPreference(
           configText, 'int', 'underlinePadding', `${settings.underlinePadding}`);
+        // 主题列表网格列数：上游 intPreferencesKey(PreferKey.themeGridColumns)，
+        // 不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件导出。
+        configText = BackupRepository.upsertAndroidPreference(
+          configText, 'int', 'themeGridColumns',
+          `${Math.max(2, Math.min(6, Math.round(settings.themeGridColumns)))}`);
         configText = BackupRepository.upsertAndroidPreference(
           configText, 'boolean', 'underlineExtend', settings.underlineExtend ? 'true' : 'false');
+        configText = BackupRepository.upsertAndroidPreference(
+          configText, 'boolean', 'useUnderline', settings.useUnderline ? 'true' : 'false');
+        // 上游把 readUrlInBrowser 放在 "settings" DataStore，BackupConfig 的忽略清单里没有它，
+        // 所以它和 useUnderline 一样随备份导出。
+        configText = BackupRepository.upsertAndroidPreference(
+          configText, 'boolean', 'readUrlInBrowser', settings.readUrlInBrowser ? 'true' : 'false');
+        configText = BackupRepository.upsertAndroidPreference(
+          configText, 'boolean', 'useNewTocSheet', settings.useNewTocSheet ? 'true' : 'false');
+        configText = BackupRepository.upsertAndroidPreference(
+          configText, 'boolean', 'optimizeRender', settings.optimizeRender ? 'true' : 'false');
+        configText = BackupRepository.upsertAndroidPreference(
+          configText, 'boolean', 'readAloudDetachReminderEnabled',
+          settings.readAloudDetachReminderEnabled ? 'true' : 'false');
         // 自定义翻页按键与滚轮翻页：上游这几个键不在 BackupConfig.readPrefKeys
         // 忽略清单里，随 config.xml 无条件备份。存储键用 prevKeyCodes/nextKeyCodes。
         configText = BackupRepository.upsertAndroidPreference(
@@ -2211,6 +2276,9 @@ export class BackupRepository {
     await BackupRepository.restoreWebDavSettings(context, selection.stagingDirectory, scope);
     // 语言：与写出侧对称，从 config.xml 读回并交给平台（下一次冷启动按新语言加载资源）。
     await BackupRepository.restoreLanguage(context, selection.stagingDirectory, scope);
+    // 私密六键：与写出侧对称。上游 `Restore.kt:380-383` 的 `applyConfigMap` 把整份
+    // configMap 逐键写回 `AppConfigStore`，私密六键在其中，故恢复备份会带回它们。
+    await BackupRepository.restorePrivateAccessSettings(context, selection.stagingDirectory, scope);
     const updated = await BackupRepository.restoreMatchingLocalProgress(
       context,
       selection.stagingDirectory,
@@ -2368,6 +2436,12 @@ export class BackupRepository {
       underlineHeight: settings.underlineHeight,
       underlinePadding: settings.underlinePadding,
       underlineExtend: settings.underlineExtend,
+      themeGridColumns: settings.themeGridColumns,
+      useUnderline: settings.useUnderline,
+      readUrlInBrowser: settings.readUrlInBrowser,
+      useNewTocSheet: settings.useNewTocSheet,
+      optimizeRender: settings.optimizeRender,
+      readAloudDetachReminderEnabled: settings.readAloudDetachReminderEnabled,
       prevKeyCodes: settings.prevKeys,
       nextKeyCodes: settings.nextKeys,
       mouseWheelPage: settings.mouseWheelPage,
@@ -2641,6 +2715,47 @@ export class BackupRepository {
     await AppLocaleRepository.setLanguage(context, language);
   }
 
+  /**
+   * 恢复侧：把 config.xml 里的六个私密键合并回本地私密设置。
+   *
+   * 上游把整份 configMap 逐键写回（`Restore.kt:380-383`），六键都在其中；本地私密设置
+   * 存在独立 preferences（`legado_private_access`），这里做反向映射。
+   * salt / verifier / 生物信封不进备份，所以恢复后私密开关可能是「开着但没有密码」，
+   * 与上游在新设备上恢复备份后的状态一致（上游也是 `hasPassword` 由 PASSWORD 键决定，
+   * 而 PASSWORD 在 alwaysIgnored 名单里）。
+   */
+  private static async restorePrivateAccessSettings(
+    context: Context,
+    directory: string,
+    scope: BackupIgnoreScope
+  ): Promise<void> {
+    const path = directory + '/config.xml';
+    if (!fileIo.accessSync(path)) { return; }
+    const current = PrivateAccessRepository.get();
+    const enabled = BackupRepository.readXmlBoolean(path, 'private_enabled');
+    const scopeName = BackupRepository.readXmlString(path, 'private_unlock_scope');
+    const unlockScope = scopeName === undefined ? undefined
+      : privateUnlockScopeFromName(scopeName);
+    const verifyOnEnterGroup = BackupRepository.readXmlBoolean(path, 'private_verify_on_enter_group');
+    const verifyOnOpenBook = BackupRepository.readXmlBoolean(path, 'private_verify_on_open_book');
+    const verifyOnAppStart = BackupRepository.readXmlBoolean(path, 'private_verify_on_app_start');
+    const grace = BackupRepository.readXmlInteger(path, 'private_background_grace_seconds');
+    // 六个键全缺（Android 老版本备份、或本机自己导出的包被忽略清单剔过）时什么都不写，
+    // 避免把本机私密设置清成默认值。
+    if (enabled === undefined && unlockScope === undefined && verifyOnEnterGroup === undefined &&
+      verifyOnOpenBook === undefined && verifyOnAppStart === undefined && grace === undefined) {
+      return;
+    }
+    await PrivateAccessRepository.applyRestoredSettings(
+      context,
+      enabled === undefined ? current.enabled : enabled,
+      unlockScope === undefined ? current.unlockScope : unlockScope,
+      verifyOnEnterGroup === undefined ? current.verifyOnEnterGroup : verifyOnEnterGroup,
+      verifyOnOpenBook === undefined ? current.verifyOnOpenBook : verifyOnOpenBook,
+      verifyOnAppStart === undefined ? current.verifyOnAppStart : verifyOnAppStart,
+      grace === undefined ? current.backgroundGraceSeconds : Math.max(0, Math.floor(grace)));
+  }
+
   private static applyEyeProtection(
     directory: string,
     current: ReaderSettingsSnapshot,
@@ -2807,6 +2922,25 @@ export class BackupRepository {
         current.underlinePadding))),
       underlineExtend: BackupRepository.readJsonBoolean(selected, 'underlineExtend') ??
         BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'underlineExtend') ?? current.underlineExtend,
+      themeGridColumns: Math.max(2, Math.min(6,
+        BackupRepository.readJsonNumber(selected, 'themeGridColumns') ??
+        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'themeGridColumns') ??
+        current.themeGridColumns)),
+      useUnderline: BackupRepository.readJsonBoolean(selected, 'useUnderline') ??
+        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'useUnderline') ?? current.useUnderline,
+      readUrlInBrowser: BackupRepository.readJsonBoolean(selected, 'readUrlInBrowser') ??
+        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readUrlInBrowser') ??
+        current.readUrlInBrowser,
+      useNewTocSheet: BackupRepository.readJsonBoolean(selected, 'useNewTocSheet') ??
+        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'useNewTocSheet') ??
+        current.useNewTocSheet,
+      optimizeRender: BackupRepository.readJsonBoolean(selected, 'optimizeRender') ??
+        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'optimizeRender') ??
+        current.optimizeRender,
+      readAloudDetachReminderEnabled:
+        BackupRepository.readJsonBoolean(selected, 'readAloudDetachReminderEnabled') ??
+          BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readAloudDetachReminderEnabled') ??
+          current.readAloudDetachReminderEnabled,
       // 上游把这两串存在 prevKeyCodes/nextKeyCodes 里（PreferKey.kt:48-49），
       // 缺键时保留本机现值，避免恢复把已配置的按键清空。
       prevKeys: BackupRepository.readJsonString(selected, 'prevKeyCodes') ??

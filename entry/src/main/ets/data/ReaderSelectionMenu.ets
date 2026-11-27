@@ -55,7 +55,13 @@ export const READER_SELECTION_MENU_DEFAULTS: ReaderSelectionMenuItem[] = [
 export const READER_SELECTION_MENU_SUPPORTED: string[] = [
   'menu_copy', 'menu_bookmark', 'menu_mark',
   'menu_share_str', 'menu_browser', 'menu_aloud',
-  'menu_replace', 'menu_search_content'
+  'menu_replace', 'menu_search_content', 'menu_ai_clean', 'menu_ai_rewrite',
+  // 上游 `ReadBookController.kt:2054 menu_edit -> OpenContentEdit`。
+  'menu_edit',
+  // 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict`。
+  'menu_dict',
+  // 上游 `ReadBookController.kt:2106-2110 menu_insert_bgm_before / menu_insert_bgm_after`。
+  'menu_insert_bgm_before', 'menu_insert_bgm_after'
 ];
 
 /** 出厂条目表的一份拷贝，调用方可以放心改。 */

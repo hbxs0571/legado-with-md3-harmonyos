@@ -380,7 +380,7 @@ export class PrivateAccessRepository {
 
   /**
    * 探测生物识别能力状态。getAvailableStatus 不抛=可用；抛码映射到上游五态的鸿蒙可达四态。
-   * UnsupportedSystem 那档是 Android 11 以下专属，鸿蒙基线 6.0.0(20) 不可达（见 d.ts @since 10），
+   * UnsupportedSystem 那档是 Android 11 以下专属，鸿蒙基线 26.0.0 不可达（见 d.ts @since 10），
    * 故不产生该状态。
    */
   static detectBiometricStatus(): PrivateBiometricStatus {
@@ -519,6 +519,78 @@ export class PrivateAccessRepository {
     if (bookKey.length > 0 && books.indexOf(bookKey) >= 0) { return true; }
     return groupId > 0 && groups.indexOf(groupId) >= 0;
   }
+
+  /**
+   * 撤销单个目标的授权，对应上游 `privateAccessGateway.revoke(PrivateUnlockTarget.Book(url))`。
+   *
+   * 上游的授权范围是「这一次阅读」而不是「这个会话」：`PrivateReadGate` 在
+   * `DisposableEffect(state.bookUrl) { onDispose { viewModel.revokeGrant(url) } }` 里撤销，
+   * 回到书架时卡片要重新脱敏。本地由阅读器路由离开时调用同一个口径。
+   */
+  static revoke(bookKey: string, groupId: number): void {
+    const books = AppStorage.get<string[]>(PRIVATE_STORE_GRANTED_BOOK_KEYS) ?? [];
+    const groups = AppStorage.get<number[]>(PRIVATE_STORE_GRANTED_GROUP_IDS) ?? [];
+    if (bookKey.length > 0 && books.indexOf(bookKey) >= 0) {
+      AppStorage.setOrCreate(PRIVATE_STORE_GRANTED_BOOK_KEYS,
+        books.filter((item: string) => item !== bookKey));
+    }
+    if (groupId > 0 && groups.indexOf(groupId) >= 0) {
+      AppStorage.setOrCreate(PRIVATE_STORE_GRANTED_GROUP_IDS,
+        groups.filter((item: number) => item !== groupId));
+    }
+  }
+
+  /**
+   * 恢复备份时整批写回六个私密键，对应上游 `PrivateAccessRepository.kt:120-125`
+   * `updateSettings` 里 `putAllAndAwait` 一次写 `private_verify_on_*` / `private_unlock_scope` /
+   * `private_enabled` / `private_background_grace_seconds` 六键。
+   *
+   * salt / verifier / 生物信封（含 iv）不进备份（上游 `BackupConfig.kt:11-33` 的
+   * `alwaysIgnoredPreferenceKeys`），所以这里不碰密码本身——恢复到新设备后
+   * 私密开关会是「开着但没有密码」的状态，用户重设一次密码即可。
+   */
+  static async applyRestoredSettings(context: Context, enabled: boolean,
+    unlockScope: number, verifyOnEnterGroup: boolean, verifyOnOpenBook: boolean,
+    verifyOnAppStart: boolean, backgroundGraceSeconds: number): Promise<void> {
+    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
+    await store.put(PrivateAccessRepository.keyEnabled, enabled);
+    await store.put(PrivateAccessRepository.keyUnlockScope, unlockScope);
+    await store.put(PrivateAccessRepository.keyVerifyOnEnterGroup, verifyOnEnterGroup);
+    await store.put(PrivateAccessRepository.keyVerifyOnOpenBook, verifyOnOpenBook);
+    await store.put(PrivateAccessRepository.keyVerifyOnAppStart, verifyOnAppStart);
+    await store.put(PrivateAccessRepository.keyBackgroundGraceSeconds, backgroundGraceSeconds);
+    await store.flush();
+    const current = PrivateAccessRepository.get();
+    PrivateAccessRepository.publish({
+      enabled: enabled,
+      hasPassword: current.hasPassword,
+      unlockScope: unlockScope,
+      unlocked: enabled ? current.unlocked : false,
+      verifyOnEnterGroup: verifyOnEnterGroup,
+      verifyOnOpenBook: verifyOnOpenBook,
+      verifyOnAppStart: verifyOnAppStart,
+      backgroundGraceSeconds: backgroundGraceSeconds
+    });
+  }
+}
+
+/**
+ * 解锁有效期的数字 → 上游 `PrivateUnlockScope` 枚举名。
+ * 备份里存枚举名（`EveryTime` / `AppSession` / `UntilBackground`），
+ * 与上游把 `next.unlockScope.name` 写进 preferences 的口径一致（`PrivateAccessRepository.kt:123`）。
+ */
+export function privateUnlockScopeName(scope: number): string {
+  if (scope === PRIVATE_UNLOCK_EVERY_TIME) { return 'EveryTime'; }
+  if (scope === PRIVATE_UNLOCK_UNTIL_BACKGROUND) { return 'UntilBackground'; }
+  return 'AppSession';
+}
+
+/** 上游 `PrivateUnlockScope` 枚举名 → 本地数字。认不出时返回 undefined，由调用方保留本机现值。 */
+export function privateUnlockScopeFromName(name: string): number | undefined {
+  if (name === 'EveryTime') { return PRIVATE_UNLOCK_EVERY_TIME; }
+  if (name === 'AppSession') { return PRIVATE_UNLOCK_APP_SESSION; }
+  if (name === 'UntilBackground') { return PRIVATE_UNLOCK_UNTIL_BACKGROUND; }
+  return undefined;
 }
 
 /**

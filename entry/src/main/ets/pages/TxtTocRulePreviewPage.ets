@@ -18,11 +18,14 @@ import { TxtTocRule } from '../model/TxtTocRule';
 import { BookRepository } from '../data/BookRepository';
 import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
 import { TocRulePreviewEngine } from '../data/TocRulePreviewEngine';
-import { BODY_SMALL, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { SearchBar } from '../components/booksource/SearchBar';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
 
 /** 一条规则的预览条目：`totalCount < 0` 表示还没算出来。 */
 interface TocRulePreviewItem {
   rule: TxtTocRule;
+  /** 上游 `chapterCount`：实际收进 chapters 的条数（≤ 500）。 */
+  chapterCount: number;
   totalCount: number;
   chapterTitles: string[];
 }
@@ -36,7 +39,18 @@ export struct TxtTocRulePreviewPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
+  /** 上游 `GlassCard` 默认容器色取 `surfaceContainer`（`GlassCard.kt:53`）。 */
+  @StorageProp('themeColorSurfaceContainer') themeColorSurfaceContainer: string = '#F1F2F6';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
+  /**
+   * 项目背景图（日夜两套由 `Index.publishThemeCardStyle` 按当前主题选好）。
+   *
+   * 上游 `RulePreviewCard` / `RulePreviewListItem` 都用 `GlassCard`，而 `GlassCard` 的
+   * `BaseCardContent(useItemBackground = true)` 会在内容下面铺一层 `appContainerBackground(Item)`
+   * （`GlassCard.kt:36-44` + `:143-158`），也就是主题里配的「项目背景图片」。
+   * 本地原来只有底色，缺这一层。
+   */
+  @StorageProp('themeItemBackground') themeItemBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   /** 状态栏高度（vp）：顶栏要让开它，与 `ReaderSearchPage.ets` 同一套做法。 */
   @StorageProp('appTopInset') appTopInset: number = 0;
@@ -56,18 +70,54 @@ export struct TxtTocRulePreviewPage {
   @State gridLayout: boolean = true;
   @State showSearch: boolean = false;
   @State searchQuery: string = '';
-  /** 当前书已固定的章节正则，用于卡片选中描边。 */
+  /**
+   * 当前书已固定的章节正则（上游 `TxtTocRulePreviewUiState.currentRule`，
+   * `TxtTocRulePreviewViewModel.kt:103` 的 `currentTocRegex ?: book?.tocUrl ?: ""`），载入后不再改变。
+   */
   @State currentRule: string = '';
+  /**
+   * 当前选中的章节正则（上游 `selectedRule`）：初始等于 `currentRule`，点卡片只改它，
+   * 卡片选中描边和「应用」按钮都读它（`TxtTocRulePreviewScreen.kt:258/:279`）。
+   */
+  @State selectedRule: string = '';
   /** 正在应用规则，防重入。 */
   @State applying: boolean = false;
+  /**
+   * 扫描轮次序号。上游 `computeChaptersLazy` 先 `lazyComputeJob?.cancel()` 再起新协程，
+   * 取消掉的旧协程即使算完也不写回（`ensureActive()` 会抛）。本地是 taskpool 批量扫，
+   * 用这个序号做同样的事：await 回来后序号变了就丢弃结果。
+   */
+  private scanSeq: number = 0;
 
-  /** 当前打开的章节列表面板对应的规则名；空串表示未打开。 */
-  @State sheetRuleName: string = '';
+  /**
+   * 当前打开的章节列表面板对应的规则 id；-1 表示未打开。
+   * 上游 `activeSheet = TxtTocRulePreviewSheet.ChapterList(item)` 存的是整个 item，
+   * 本地只留 id 再回查列表，避免规则改名后对不上（旧实现按名字匹配，重名会串）。
+   */
+  /** 章节面板是否可见。
+   * 不能用 `sheetRuleId >= 0` 当开关：内置规则的 id 是 -1..-12 的负数
+   * （`resources/rawfile/txttoc/builtin-rules.json`），用数字哨兵会把它们全判成「未选中」，
+   * 点卡片打不开面板（真机实测）。上游是 `activeSheet: Sheet?` 可空对象，没有这个问题。
+   */
+  @State sheetVisible: boolean = false;
+  @State sheetRuleId: number = -1;
   @State sheetChapterTitles: string[] = [];
   @State sheetTotalCount: number = 0;
+  /** 正在编辑的规则；undefined 表示编辑面板未打开（上游 `editingRule`）。 */
+  @State editingRule: TxtTocRule | undefined = undefined;
+  @State editName: string = '';
+  @State editChapterRule: string = '';
+  @State editExample: string = '';
+  @State editVolumeRule: string = '';
+  /** 编辑面板的复制/粘贴菜单是否展开（上游 RuleEditSheet 的 MoreVert 下拉）。 */
+  @State editMenuVisible: boolean = false;
 
   aboutToAppear(): void {
-    this.currentRule = this.book.tocRule ?? '';
+    // 上游 `currentTocRegex ?: book?.tocUrl ?: ""` 两级回退：本地书的正则存 `tocRule`，
+    // 在线书的目录地址存 `tocUrl`，两者取到哪个用哪个。
+    const initial = this.book.tocRule ?? this.book.tocUrl ?? '';
+    this.currentRule = initial;
+    this.selectedRule = initial;
     this.loadItems();
   }
 
@@ -79,14 +129,15 @@ export struct TxtTocRulePreviewPage {
     // 先把所有规则以 -1 占位放进列表，让列表立刻能画出来；
     // 上游 `loadRules` 同样先铺 totalCount = -1，再在后台逐条 replace。
     this.items = rules.map((rule: TxtTocRule): TocRulePreviewItem => {
-      return { rule: rule, totalCount: -1, chapterTitles: [] };
+      return { rule: rule, chapterCount: 0, totalCount: -1, chapterTitles: [] };
     });
     this.loading = false;
     const contentPath = this.book.contentPath ?? '';
-    if (this.book.format !== 'txt' || !this.book.isLocal || contentPath.length === 0) {
-      // 非本地 TXT 时卡片全部显示 0 章，与上游 book == null 一致。
+    if (contentPath.length === 0) {
+      // 上游 `loadRules`（TxtTocRulePreviewViewModel.kt:100-110）只在 `book == null` 时全 0；
+      // 本地把「没有正文路径」当成 book == null 的等价条件——书存在但没有可读正文时同样算不出章数。
       this.items = this.items.map((item: TocRulePreviewItem): TocRulePreviewItem => {
-        return { rule: item.rule, totalCount: 0, chapterTitles: [] };
+        return { rule: item.rule, chapterCount: 0, totalCount: 0, chapterTitles: [] };
       });
       return;
     }
@@ -101,21 +152,30 @@ export struct TxtTocRulePreviewPage {
    * worker 侧自己读文件解码，正文不进任务参数。
    */
   private async runPreviewScan(path: string, encoding: string, rules: TxtTocRule[]): Promise<void> {
+    // 新一轮扫描：取消上一轮，序号 +1（对齐上游 `lazyComputeJob?.cancel()`）。
+    this.scanSeq += 1;
+    const seq: number = this.scanSeq;
+    TocRulePreviewEngine.cancelActive();
     const patterns: string[] = rules.map((rule: TxtTocRule) => rule.chapterRule);
     const counts = await TocRulePreviewEngine.scan(path, encoding, patterns);
+    if (seq !== this.scanSeq) {
+      // 这一轮已被更新的扫描取代，结果作废。
+      return;
+    }
     if (counts.length !== rules.length) {
-      // worker 起不来时全部显示 0 章，而不是一直转圈。
-      this.items = this.items.map((item: TocRulePreviewItem): TocRulePreviewItem => {
-        return { rule: item.rule, totalCount: 0, chapterTitles: [] };
-      });
+      // 扫描结果与规则数对不上属于内部错误：直接报出来，不要静默显示成 0 章
+      // （上游 `computePreview` 的 catch 只兜单条规则的异常，不会把整批抹平）。
+      this.onUnavailableAction('目录规则预览扫描失败，章数未统计');
       return;
     }
     this.items = rules.map((rule: TxtTocRule, index: number): TocRulePreviewItem => {
       const count = counts[index];
+      const titles = count !== undefined ? count.chapterTitles : [];
       return {
         rule: rule,
+        chapterCount: titles.length,
         totalCount: count !== undefined ? count.totalCount : 0,
-        chapterTitles: count !== undefined ? count.chapterTitles : []
+        chapterTitles: titles
       };
     });
   }
@@ -126,46 +186,218 @@ export struct TxtTocRulePreviewPage {
     if (keyword.length === 0) {
       return this.items;
     }
+    // 上游 `filteredRules`（TxtTocRulePreviewContract.kt:21-27）对 name / example / chapterRule
+    // 三处都做 ignoreCase contains——按章规则正文也能搜到这条规则。
     return this.items.filter((item: TocRulePreviewItem) => {
       if (item.rule.name.toLowerCase().includes(keyword)) {
         return true;
       }
       const example = (item.rule.example ?? '').toLowerCase();
-      return example.includes(keyword);
+      if (example.includes(keyword)) {
+        return true;
+      }
+      return item.rule.chapterRule.toLowerCase().includes(keyword);
     });
   }
 
-  /** 卡片选中描边：这条规则就是当前书正在用的那条。 */
+  /** 卡片选中描边：这条规则就是当前选中的那条（上游比 `state.selectedRule`）。 */
   private isSelected(item: TocRulePreviewItem): boolean {
-    return item.rule.chapterRule === this.currentRule && this.currentRule.length > 0;
+    return item.rule.chapterRule === this.selectedRule && this.selectedRule.length > 0;
   }
 
-  /** 打开章节列表面板，对齐上游点卡片后的 `ShowChapterList`。 */
+  /** 打开章节列表面板，对齐上游点卡片后的 `SelectRule` + `ShowChapterList`。 */
   private openChapterSheet(item: TocRulePreviewItem): void {
-    this.sheetRuleName = item.rule.name;
+    this.sheetRuleId = item.rule.id;
+    this.sheetVisible = true;
     this.sheetChapterTitles = item.chapterTitles;
     this.sheetTotalCount = item.totalCount < 0 ? 0 : item.totalCount;
     this.applySelectedRule(item.rule);
   }
 
+  /** 当前面板对应的预览条目；规则被删或 id 失效时返回 undefined。 */
+  private sheetItem(): TocRulePreviewItem | undefined {
+    return this.items.find((item: TocRulePreviewItem) => item.rule.id === this.sheetRuleId);
+  }
+
+  /** 点卡片选中（上游 `SelectRule`）：只改 `selectedRule`，`currentRule` 保持书里那条不变。 */
   private async applySelectedRule(rule: TxtTocRule): Promise<void> {
     if (this.applying) {
       return;
     }
-    this.currentRule = rule.chapterRule;
+    this.selectedRule = rule.chapterRule;
   }
 
-  /** 点面板里的「应用」：把这条规则交给 Index 落库并重切目录。 */
+  /**
+   * 点面板里的「应用」：把这条规则交给 Index 落库并重切目录，然后退回父页。
+   *
+   * 上游 `MainNavGraph.kt:1769-1778` 的 `onApplyRule = { rule ->
+   * closeBookPage(backStack, route, BookPageResult.TxtTocRuleChosen(rule)) }`：
+   * 预览页把规则当结果回传给父页（目录页走 `TocIntent.SaveTocRegex`、阅读页走
+   * `ReadBookIntent.TocRegexResult`）并 pop 自己。本地父页就是 Index 的 `applyTocRule`，
+   * 落库与重切目录都在那里完成，所以这里 await 完再 `onBack()`，退出时机与上游一致。
+   */
   private async applyRule(rule: TxtTocRule): Promise<void> {
     if (this.applying) {
       return;
     }
     this.applying = true;
+    this.sheetVisible = false;
     try {
       await this.onApplyRule(rule.chapterRule, rule.name);
     } finally {
       this.applying = false;
-      this.sheetRuleName = '';
+      this.onBack();
+    }
+  }
+
+  /**
+   * 打开规则编辑面板，对齐上游 `EditRule` 意图：
+   * `RuleEditSheet(rule, title=txt_toc_rule, label1=chapter_rule, label2=example, label3=volume_rule)`。
+   */
+  private openRuleEditor(): void {
+    const item = this.sheetItem();
+    if (item === undefined) {
+      this.onUnavailableAction('该规则已不存在');
+      return;
+    }
+    this.sheetVisible = false;
+    this.editingRule = item.rule;
+    this.editName = item.rule.name;
+    this.editChapterRule = item.rule.chapterRule;
+    this.editExample = item.rule.example ?? '';
+    this.editVolumeRule = item.rule.volumeRule;
+    this.editMenuVisible = false;
+  }
+
+  private closeRuleEditor(): void {
+    this.editingRule = undefined;
+    this.editMenuVisible = false;
+  }
+
+  /**
+   * 保存编辑，逐条对齐上游 `saveRuleAndRefresh`（TxtTocRulePreviewViewModel.kt:165-220）：
+   * ① 名称与章节正则都不能为空；② 章节正则要能编译；③ 落库；
+   * ④ 只重算被改这一条并把面板切到它（`activeSheet = ChapterList(refreshed)`）；
+   * ⑤ 其余还没算出的规则重新起算。
+   */
+  private async saveEditedRule(): Promise<void> {
+    const editing = this.editingRule;
+    if (editing === undefined) {
+      return;
+    }
+    const name = this.editName.trim();
+    const chapterRule = this.editChapterRule.trim();
+    if (name.length === 0 || chapterRule.length === 0) {
+      this.onUnavailableAction('名称和章节正则不能为空');
+      this.closeRuleEditor();
+      return;
+    }
+    if (!TxtTocRuleRepository.isValidRegex(chapterRule, 'm')) {
+      this.onUnavailableAction('正则格式无效');
+      this.closeRuleEditor();
+      return;
+    }
+    const volumeRule = this.editVolumeRule.trim();
+    if (volumeRule.length > 0 && !TxtTocRuleRepository.isValidRegex(volumeRule, 'm')) {
+      this.onUnavailableAction('分卷正则格式无效');
+      this.closeRuleEditor();
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.onUnavailableAction('无法访问本地数据，规则未保存');
+      return;
+    }
+    const updated: TxtTocRule = {
+      id: editing.id,
+      name: name,
+      chapterRule: chapterRule,
+      volumeRule: volumeRule,
+      example: this.editExample.length > 0 ? this.editExample : undefined,
+      serialNumber: editing.serialNumber,
+      enable: editing.enable
+    };
+    try {
+      await TxtTocRuleRepository.save(context, updated);
+    } catch (error) {
+      this.onUnavailableAction(error instanceof Error ? error.message : '规则保存失败');
+      return;
+    }
+    this.closeRuleEditor();
+    // 上游 `saveRuleAndRefresh`：选中项如果就是被改这条，跟着换成新正则，否则保持原选中。
+    if (this.selectedRule === editing.chapterRule) {
+      this.selectedRule = updated.chapterRule;
+    }
+    // ④ 只重算被改这一条；⑤ 剩下的未算出规则重新起算。
+    await this.refreshSingleRule(updated);
+  }
+
+  /** 重算单条规则并把面板切到刷新后的条目（上游 `computePreview(book, updatedRule)` + `ChapterList(refreshed)`）。 */
+  private async refreshSingleRule(updated: TxtTocRule): Promise<void> {
+    const contentPath = this.book.contentPath ?? '';
+    const index = this.items.findIndex((item: TocRulePreviewItem) => item.rule.id === updated.id);
+    if (index < 0) {
+      return;
+    }
+    if (contentPath.length === 0) {
+      const next = [...this.items];
+      next[index] = { rule: updated, chapterCount: 0, totalCount: 0, chapterTitles: [] };
+      this.items = next;
+      this.sheetRuleId = updated.id;
+      this.sheetVisible = true;
+      this.sheetChapterTitles = [];
+      this.sheetTotalCount = 0;
+      return;
+    }
+    this.scanSeq += 1;
+    const seq: number = this.scanSeq;
+    TocRulePreviewEngine.cancelActive();
+    const counts = await TocRulePreviewEngine.scan(contentPath, this.book.charset ?? 'utf-8',
+      [updated.chapterRule]);
+    if (seq !== this.scanSeq) {
+      return;
+    }
+    const count = counts.length === 1 ? counts[0] : undefined;
+    const titles = count !== undefined ? count.chapterTitles : [];
+    const refreshed: TocRulePreviewItem = {
+      rule: updated,
+      chapterCount: titles.length,
+      totalCount: count !== undefined ? count.totalCount : 0,
+      chapterTitles: titles
+    };
+    const next = [...this.items];
+    next[index] = refreshed;
+    this.items = next;
+    // 上游保存后把面板切到刷新后的条目，用户能立刻看到新正则切出多少章。
+    this.sheetRuleId = updated.id;
+    this.sheetVisible = true;
+    this.sheetChapterTitles = titles;
+    this.sheetTotalCount = refreshed.totalCount < 0 ? 0 : refreshed.totalCount;
+    // ⑤ 其余还没算出的规则（totalCount < 0）重新起算。
+    const remaining = next.filter((item: TocRulePreviewItem) => item.totalCount < 0);
+    if (remaining.length > 0) {
+      const rules = remaining.map((item: TocRulePreviewItem) => item.rule);
+      const pendingSeq: number = this.scanSeq;
+      const pending = await TocRulePreviewEngine.scan(contentPath, this.book.charset ?? 'utf-8',
+        rules.map((rule: TxtTocRule) => rule.chapterRule));
+      if (pendingSeq === this.scanSeq && pending.length === rules.length) {
+        const merged = [...this.items];
+        for (let offset = 0; offset < rules.length; offset++) {
+          const target = rules[offset];
+          const pendingCount = pending[offset];
+          const pendingTitles = pendingCount !== undefined ? pendingCount.chapterTitles : [];
+          const targetIndex = merged.findIndex((item: TocRulePreviewItem) => item.rule.id === target.id);
+          if (targetIndex >= 0) {
+            merged[targetIndex] = {
+              rule: target,
+              chapterCount: pendingTitles.length,
+              totalCount: pendingCount !== undefined ? pendingCount.totalCount : 0,
+              chapterTitles: pendingTitles
+            };
+          }
+        }
+        this.items = merged;
+      }
     }
   }
 
@@ -179,7 +411,10 @@ export struct TxtTocRulePreviewPage {
         AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary })
           .padding({ left: 8, right: 8 })
           .onClick(() => {
-            this.showSearch = !this.showSearch;
+            // 上游切换走 `AnimatedVisibility`，本地必须包在 animateTo 里 transition 才会播。
+            this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => {
+              this.showSearch = !this.showSearch;
+            });
             if (!this.showSearch) { this.searchQuery = ''; }
           })
           .accessibilityText('搜索')
@@ -201,19 +436,27 @@ export struct TxtTocRulePreviewPage {
       }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 10 })
 
       if (this.showSearch) {
-        Row() {
-          AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索目录规则', text: this.searchQuery })
-            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
-            .backgroundColor(Color.Transparent).layoutWeight(1)
-            .id('txt_toc_preview_search')
-            .onAppear(() => focusControl.requestFocus('txt_toc_preview_search'))
-            .onChange((value: string) => this.searchQuery = value)
-        }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
-          .margin({ left: 16, right: 16, top: 4, bottom: 6 })
-          .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
-            : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
-          .borderRadius(24)
+        // 上游 `bottomContent = AnimatedVisibility(expandVertically + fadeIn / shrinkVertically + fadeOut)`
+        // 包一个 `SearchBar`（`TxtTocRulePreviewScreen.kt:222-232`）；本地用 transition 表达同一进出场。
+        Column() {
+          SearchBar({
+            query: this.searchQuery,
+            placeholder: '搜索目录规则',
+            showClear: this.searchQuery.length > 0,
+            clearLabel: '清除',
+            onQueryChange: (value: string) => this.searchQuery = value,
+            onSearch: (_value: string) => {},
+            onClear: () => this.searchQuery = ''
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 4, bottom: 2 })
+        .transition(TransitionEffect.asymmetric(
+          TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseOut })
+            .combine(TransitionEffect.scale({ x: 1, y: 0.6, centerY: '0%' }).animation({ duration: 200, curve: Curve.EaseOut })),
+          TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseIn })
+            .combine(TransitionEffect.scale({ x: 1, y: 0.6, centerY: '0%' }).animation({ duration: 160, curve: Curve.EaseIn }))
+        ))
       }
     }.width('100%')
   }
@@ -226,7 +469,8 @@ export struct TxtTocRulePreviewPage {
   private CountBadge(totalCount: number) {
     Row() {
       if (totalCount < 0) {
-        LoadingProgress().width(12).height(12).color(this.themeColorAccent)
+        // 上游 `Modifier.size(16.dp).padding(4.dp)`，可视圈径 16dp 减去内边距后约 8dp，这里按外框 16 对齐。
+        LoadingProgress().width(16).height(16).color(this.themeColorAccent)
       } else {
         Text(`${totalCount} 章`).fontSize(LABEL_SMALL).fontColor('#1B1C22')
       }
@@ -243,27 +487,33 @@ export struct TxtTocRulePreviewPage {
   private RuleCard(item: TocRulePreviewItem) {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
-        Text(item.rule.name).fontSize(LABEL_LARGE).fontWeight(FontWeight.Medium)
+        // 上游 `titleSmall`（LegadoTheme.kt 的 titleSmall = 14sp + Medium）。
+        Text(item.rule.name).fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         if ((item.rule.example ?? '').length > 0) {
-          Text(item.rule.example ?? '').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
+          // 上游 `bodySmall` + onSurfaceVariant。
+          Text(item.rule.example ?? '').fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%').margin({ top: 4 })
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
-        // 底部留出徽章高度，避免示例文字被徽章压住（上游 padding(bottom = 28.dp)）。
-        .padding({ left: 12, right: 12, top: 12, bottom: 40 })
+        // 底部留出徽章高度，避免示例文字被徽章压住（上游 padding(12.dp).padding(bottom = 28.dp)）。
+        .padding({ left: 12, right: 12, top: 12, bottom: 28 })
       Row() {
         this.CountBadge(item.totalCount);
       }.margin({ right: 8, bottom: 8 })
     }
       .width('100%').height(120)
-      .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : this.themeColorSurfaceElevated)
+      // 上游 `GlassCard`：容器色 surfaceContainer、默认无描边，只有选中态挂 1.5vp primary 边框
+      // （`RulePreviewCard` 的 `border = if (isSelected) BorderStroke(1.5.dp, primary) else BorderStroke(0.5.dp, Transparent)`）。
+      .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : this.themeColorSurfaceContainer)
+      .backgroundImage(this.themeItemBackground.length > 0
+        ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
       .borderRadius(16)
       .border({
-        width: this.isSelected(item) ? 1.5 : 0.5,
-        color: this.isSelected(item) ? this.themeColorAccent : '#00000000'
+        width: this.isSelected(item) ? 1.5 : 0,
+        color: this.themeColorAccent
       })
       .onClick(() => this.openChapterSheet(item))
   }
@@ -273,10 +523,12 @@ export struct TxtTocRulePreviewPage {
   private RuleRow(item: TocRulePreviewItem) {
     Row() {
       Column() {
-        Text(item.rule.name).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+        // 上游 `bodyLarge`（17sp）。
+        Text(item.rule.name).fontSize(BODY_LARGE).fontColor(this.themeColorTextPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         if ((item.rule.example ?? '').length > 0) {
-          Text(item.rule.example ?? '').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
+          // 上游 `bodySmall`（12sp）+ onSurfaceVariant。
+          Text(item.rule.example ?? '').fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%').margin({ top: 2 })
         }
@@ -285,31 +537,66 @@ export struct TxtTocRulePreviewPage {
         this.CountBadge(item.totalCount);
       }.margin({ left: 12 })
     }
-      .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
-      .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : this.themeColorSurfaceElevated)
+      .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : this.themeColorSurfaceContainer)
+      .backgroundImage(this.themeItemBackground.length > 0
+        ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
       .borderRadius(12)
       .border({
-        width: this.isSelected(item) ? 1.5 : 0.5,
-        color: this.isSelected(item) ? this.themeColorAccent : '#00000000'
+        width: this.isSelected(item) ? 1.5 : 0,
+        color: this.themeColorAccent
       })
       .onClick(() => this.openChapterSheet(item))
   }
 
-  /** 章节列表面板：标题是规则名，列表最多 500 章，底部给「应用」。 */
+  /**
+   * 章节列表面板，对齐上游 `TxtTocRulePreviewScreen.kt:112-139`：
+   * `AppModalBottomSheet(title = 规则名, startAction = TopBarActionButton(Edit), endAction = TopBarActionButton(Check))`。
+   * 本地 bindSheet 没有 startAction/endAction 槽，改成自绘标题栏：左「编辑」、中标题、右「应用」。
+   */
   @Builder
   private ChapterListSheet() {
     Column() {
-      Text(this.sheetRuleName).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
-        .fontColor(this.themeColorTextPrimary).width('100%')
-        .padding({ left: 18, right: 18, top: 16, bottom: 6 })
+      Row() {
+        // startAction：编辑这条规则（上游 `TxtTocRulePreviewIntent.EditRule`）。
+        Row() {
+          Image($r('app.media.reader_menu_edit')).width(20).height(20)
+            .fillColor(this.themeColorTextSecondary)
+        }
+        .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
+        .accessibilityText('编辑')
+        .onClick(() => this.openRuleEditor())
+        Text(this.sheetItem() !== undefined ? (this.sheetItem() as TocRulePreviewItem).rule.name : '')
+          .fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+          .layoutWeight(1).textAlign(TextAlign.Center).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .padding({ left: 8, right: 8 })
+        // endAction：应用这条规则（上游 `TxtTocRulePreviewIntent.ApplyRule`）。
+        Row() {
+          Image($r('app.media.app_check')).width(20).height(20)
+            .fillColor(this.applying ? this.themeColorTextTertiary : this.themeColorAccent)
+        }
+        .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
+        .enabled(!this.applying)
+        .accessibilityText('应用')
+        .onClick(() => {
+          const matched = this.sheetItem();
+          if (matched !== undefined && !this.applying) {
+            this.applyRule(matched.rule);
+          }
+        })
+      }.width('100%').padding({ left: 8, right: 8, top: 8, bottom: 4 })
       Text(`${this.sheetTotalCount} 章`).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
         .width('100%').padding({ left: 18, right: 18, bottom: 10 })
+      // 上游 `ChapterListSheetContent` 的 `FastScrollLazyColumn(fillMaxWidth.heightIn(max = 400.dp))`：
+      // 章节列表自己封顶 400dp，面板高度不随章节数增长。
       List() {
         ForEach(this.sheetChapterTitles, (title: string, index: number) => {
           ListItem() {
-            Text(title).fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
+            // 上游 `bodyMedium` + padding(vertical = 8.dp, horizontal = 4.dp)。
+            Text(title).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%').padding({ left: 18, right: 18, top: 8, bottom: 8 })
+              .width('100%').padding({ left: 4, right: 4, top: 8, bottom: 8 })
           }
         }, (title: string, index: number) => `${index}-${title}`)
         if (this.sheetChapterTitles.length >= BookRepository.previewChapterLimit) {
@@ -318,73 +605,161 @@ export struct TxtTocRulePreviewPage {
               .width('100%').padding({ left: 18, right: 18, top: 8, bottom: 8 })
           }
         }
-      }.layoutWeight(1).width('100%')
-      Row() {
-        Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-          .textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
-          .onClick(() => this.sheetRuleName = '')
-        Text(this.applying ? '应用中…' : '应用').fontSize(LABEL_LARGE)
-          .fontColor(this.applying ? this.themeColorTextTertiary : this.themeColorAccent)
-          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
-          .onClick(() => {
-            const matched = this.items.find((item: TocRulePreviewItem) =>
-              item.rule.name === this.sheetRuleName);
-            if (matched !== undefined) {
-              this.applyRule(matched.rule);
-            }
-          })
-      }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
+      }.constraintSize({ maxHeight: 400 }).width('100%')
+        .padding({ bottom: 16 })
     }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  /**
+   * 规则编辑弹层，对齐上游通用 `RuleEditSheet`（`ui/widget/components/rules/RuleEditSheet.kt`）：
+   * 标题 + 左「关闭」+ 右「更多（复制 / 粘贴）」三个顶栏动作，四个输入框
+   * （名称 / 章节正则 / 示例 / 分卷正则），右下角保存。
+   */
+  @Builder
+  private RuleEditSheet() {
+    Column() {
+      Row() {
+        // startAction：关闭（上游 `MediumTonalButton(Close)`）。
+        Row() {
+          AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
+        }
+        .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
+        .backgroundColor(this.themeColorSurfaceTertiary)
+        .accessibilityText('关闭')
+        .onClick(() => this.closeRuleEditor())
+        Text('TXT 目录规则').fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
+        // endAction：更多（上游 `MediumTonalButton(MoreVert)` + `RoundDropdownMenu(copy_rule / paste_rule)`）。
+        Row() {
+          AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
+        }
+        .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
+        .backgroundColor(this.themeColorSurfaceTertiary)
+        .accessibilityText('更多')
+        // 上游 `RuleEditSheet` 的 `RoundDropdownMenu` 两项（`RuleEditSheet.kt:159-183`）：
+        // 复制规则 / 粘贴规则。预览页传的 `onCopy` 是 no-op、`onPaste` 返回 null，
+        // 所以这两项在预览页只渲染不改变内容——按同一口径实现。
+        .bindMenu([
+          {
+            value: '复制规则',
+            action: () => {
+              // 上游 `onCopy = { /* no-op */ }`。
+              this.editMenuVisible = false;
+            }
+          },
+          {
+            value: '粘贴规则',
+            action: () => {
+              // 上游 `onPaste = { null }`：没有可粘贴内容，四个输入框保持原样。
+              this.editMenuVisible = false;
+            }
+          }
+        ])
+      }.width('100%').padding({ left: 8, right: 8, top: 8, bottom: 8 })
+      Scroll() {
+        Column({ space: 8 }) {
+          this.EditField('名称', this.editName, '输入规则名称', (value: string) => this.editName = value)
+          this.EditField('章节规则', this.editChapterRule, '章节标题正则', (value: string) => this.editChapterRule = value)
+          this.EditField('示例', this.editExample, '示例章节名', (value: string) => this.editExample = value)
+          this.EditField('分卷规则', this.editVolumeRule, '可选，分卷正则', (value: string) => this.editVolumeRule = value)
+        }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
+      }
+      .layoutWeight(1).scrollBar(BarState.Off).align(Alignment.Top)
+      Row() {
+        Blank()
+        // 上游右下角 `AppFloatingActionButton(Save)`。
+        Row() {
+          AppGlyph({ name: 'profileSave', glyphSize: 20, tint: this.themeColorTextPrimary })
+        }
+        .width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(22)
+        .backgroundColor(this.themeColorAccent)
+        .accessibilityText('保存')
+        .onClick(() => { this.saveEditedRule(); })
+      }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 18 })
+    }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  /** 编辑弹层里的单个输入框：上标签、下输入框（对齐上游 `AppTextField` 的 label + placeholder）。 */
+  @Builder
+  private EditField(label: string, value: string, placeholder: string, onChange: (value: string) => void) {
+    Column() {
+      Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+        .width('100%').margin({ bottom: 4 })
+      TextInput({ text: value, placeholder: placeholder })
+        .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .placeholderColor(this.themeColorTextTertiary)
+        .backgroundColor(this.themeColorSurfaceTertiary)
+        .borderRadius(12)
+        .width('100%')
+        .onChange((next: string) => onChange(next))
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   build() {
     Column() {
       this.TopBar();
-      if (this.loading) {
+      // 章节列表面板挂在内层 Stack、编辑面板挂在外层 Column：ArkUI 一个节点只能挂一个
+      // bindSheet，两处都挂同一节点时只有后者生效（实测章节面板打不开）。
+      Stack({ alignContent: Alignment.Bottom }) {
         Column() {
-          LoadingProgress().width(32).height(32).color(this.themeColorAccent)
-        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-      } else if (this.visibleItems().length === 0) {
-        Column() {
-          Text('没有匹配的目录规则').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
-        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-      } else if (this.gridLayout) {
-        Grid() {
-          ForEach(this.visibleItems(), (item: TocRulePreviewItem) => {
-            GridItem() {
-              this.RuleCard(item);
+          if (this.loading) {
+            Column() {
+              LoadingProgress().width(32).height(32).color(this.themeColorAccent)
+            }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+          } else if (this.visibleItems().length === 0) {
+            Column() {
+              Text('没有匹配的目录规则').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
+            }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+          } else if (this.gridLayout) {
+            Grid() {
+              ForEach(this.visibleItems(), (item: TocRulePreviewItem) => {
+                GridItem() {
+                  this.RuleCard(item);
+                }
+              }, (item: TocRulePreviewItem) => `${item.rule.id}`)
+            }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+            .columnsTemplate('1fr 1fr')
+            .columnsGap(8)
+            .rowsGap(8)
+            .padding({ left: 16, right: 16, top: 4, bottom: 16 })
+            .layoutWeight(1)
+            .width('100%')
+          } else {
+            List({ space: 4 }) {
+              ForEach(this.visibleItems(), (item: TocRulePreviewItem) => {
+                ListItem() {
+                  this.RuleRow(item);
+                }
+              }, (item: TocRulePreviewItem) => `${item.rule.id}`)
             }
-          }, (item: TocRulePreviewItem) => `${item.rule.id}-${item.totalCount}`)
-        }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-        .columnsTemplate('1fr 1fr')
-        .columnsGap(8)
-        .rowsGap(8)
-        .padding({ left: 16, right: 16, top: 4, bottom: 16 })
-        .layoutWeight(1)
-        .width('100%')
-      } else {
-        List({ space: 4 }) {
-          ForEach(this.visibleItems(), (item: TocRulePreviewItem) => {
-            ListItem() {
-              this.RuleRow(item);
-            }
-          }, (item: TocRulePreviewItem) => `${item.rule.id}-${item.totalCount}`)
+            .listDirection(Axis.Vertical)
+            .padding({ left: 16, right: 16, top: 4, bottom: 16 })
+            .layoutWeight(1)
+            .width('100%')
+          }
         }
-        .listDirection(Axis.Vertical)
-        .padding({ left: 16, right: 16, top: 4, bottom: 16 })
-        .layoutWeight(1)
-        .width('100%')
+        .width('100%').layoutWeight(1)
+        .bindSheet(this.sheetVisible, this.ChapterListSheet(), {
+          height: 520,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.themeColorSurfaceTertiary,
+          onDisappear: () => this.sheetVisible = false
+        })
       }
+      .width('100%').layoutWeight(1)
     }
       .width('100%').height('100%')
       .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
         : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      .bindSheet(this.sheetRuleName.length > 0, this.ChapterListSheet(), {
-        height: 520,
+      // 上游编辑面板是独立一层 `RuleEditSheet`（`TxtTocRulePreviewScreen.kt:142-178`），
+      // 与章节面板不同时存在：`EditRule` 意图里先 `activeSheet = null` 再 `editingRule = rule`。
+      .bindSheet(this.editingRule !== undefined, this.RuleEditSheet(), {
+        height: 560,
         dragBar: true,
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => this.sheetRuleName = ''
+        onDisappear: () => this.closeRuleEditor()
       })
   }
 }

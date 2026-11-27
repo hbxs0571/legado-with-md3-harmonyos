@@ -1,4 +1,5 @@
 import { LocalSemanticDocument, LocalSemanticParagraph, LocalSemanticPart } from '../data/LocalTextSemantics';
+import { CastLineLayout, CastLinePiece, LocalReaderCastLayout } from '../reader/cast/CastLineLayout';
 import {
   ReaderTextLayoutEngine,
   ReaderTextLayoutItem,
@@ -8,7 +9,12 @@ import {
 } from '../reader/ReaderTextLayoutEngine';
 
 export interface LocalReaderLineItem {
-  kind: 'text' | 'image';
+  /**
+   * `text` 是普通文字；`image` 是行内图片；`roleCast` / `bgmScene` 是角色演出与配乐胶囊，
+   * 对齐上游 `ReaderMeasuredInlineItem.RoleCast` / `BgmScene`（`ReaderPaginator.kt:158-199`）：
+   * 它们有固定宽高、不可断行、不参与两端对齐的 gap 拉伸。
+   */
+  kind: 'text' | 'image' | 'roleCast' | 'bgmScene';
   value: string;
   width: number;
   height: number;
@@ -23,6 +29,43 @@ export interface LocalReaderLineItem {
    * 绘制层据此换用标题样式，而不是另起一套画布外组件。
    */
   titleFontScale?: number;
+  /** 角色胶囊：声音池标签（`RoleCast.voicePoolLabel`）。 */
+  voicePoolLabel?: string;
+  /** 角色胶囊：本句在章内的引号序号（`RoleCast.quoteOrdinal`），用于反查变声标记。 */
+  quoteOrdinal?: number;
+  /** 角色胶囊：是否挂变声标记（`RoleCast.voiceEffectMark`）。 */
+  voiceEffectMark?: boolean;
+  /** 角色胶囊：角色 id 与头像地址（`RoleCast.characterId` / `avatarUri`）。 */
+  characterId?: string;
+  avatarUri?: string;
+  /** 配乐胶囊：曲目名与所属正文段落序号（`BgmScene.trackName` / `paragraphIndex`）。 */
+  trackName?: string;
+  paragraphOrdinal?: number;
+  /**
+   * 行内图标记（对齐上游 `ReaderElement.Image.inline`）。
+   *
+   * 绘制期要用它分流：行内图按「宽恒为一个字符格、高随实际位图长宽比」重算几何
+   * （`ReaderImageDrawLayout.inlineCell`），整图按「等比内接居中」重算（`fitCenter`）。
+   * 不标的话画布只能照测量期的 box 铺满，位图长宽比与测量值不一致时会被拉伸变形。
+   */
+  inlineImage?: boolean;
+  /**
+   * 该片段指向的链接地址。上游 `ReaderPage.kt:245` 的 `ReaderElement.Text.link`，
+   * 绘制时改取强调色并加下划线（`ReaderPage.kt:260/:263` 的 `resolvedColorArgb`
+   * 与 `drawsLinkUnderline`）。
+   */
+  link?: string;
+  /**
+   * 块级图片的水平对齐：0 = 列左（START）、1 = 列居中（CENTER）、2 = 列右（END）。
+   *
+   * 对齐上游 `ReaderPaginator.kt:651-654 addImage()`：上游在**排版期**就把 x 折进元素
+   * 坐标（`START/JUSTIFY -> columnLeft()`、`CENTER -> columnLeft() + (列宽-宽)/2`、
+   * `END -> columnLeft() + 列宽 - 宽`），绘制期只按 bounds 铺。本地分页器不算绝对 x，
+   * 所以把对齐档带进 item，由 `ReaderCanvasSurface.layoutPage` 在版面阶段换算成 box.left。
+   * 取值来自书级 `imageStyle` 的 `LEFT`/`RIGHT`（上游 `LegacyReaderChapterPaginator.kt:154-159`），
+   * 未设置按 CENTER。
+   */
+  imageAlignment?: number;
 }
 
 export interface LocalReaderLine {
@@ -40,6 +83,59 @@ export interface LocalReaderLine {
   titleAlign?: number;
   /** 本行是章标题行：不参与两端对齐，也不落正文命中样式。 */
   titleLine?: boolean;
+  /**
+   * HTML 富文本块的按词边界对齐：本行每个空格额外摊到的宽度（vp）。
+   *
+   * 对齐上游 `addInlineParagraph` 的 `wordSpaceExtra`（`ReaderPaginator.kt:864-867`）：
+   * 剩余宽度均分给行内空格，而不是每个字间隙——中英混排时后者会把英文单词拆散。
+   * `justifyAtWordBoundaries` 由 `ReaderChapterBlockMeasurer.kt:313` 置为 `fromHtmlBlock`，
+   * 所以只有 `<usehtml>` 富文本块的行会是非零；其余恒为 0。
+   */
+  wordSpaceExtra: number;
+}
+
+/**
+ * 一条已定型的直线（对齐上游 `ReaderElement.Rule`，`ReaderPage.kt:343-352`）。
+ *
+ * 上游由 `ReaderPaginator.addPageUnderline()`（`ReaderPaginator.kt:436-452`）在每行末尾
+ * 追加一个 Rule，把整页正文下划线做成**分页产物**：线段起止与颜色/线型在分页期定死，
+ * 绘制期只按 bounds 画一条线。本地原来在绘制期用 `drawLineUnderline()` 按当前样式现算，
+ * 样式一变整屏下划线跟着变，和上游「随页定型」的行为不同。
+ *
+ * 本地分页器不计算行的绝对 y（y 由 `ReaderCanvasSurface.layoutPage` 现算），
+ * 所以这里记「挂在本页第几行」而不是绝对坐标；y 由绘制层按 `lineIndex` 取行盒后物化。
+ * 长度单位与分页器其余量一致：vp。
+ */
+export interface LocalReaderRule {
+  /** 挂在本页 `lines` 的第几行。 */
+  lineIndex: number;
+  /** 线段起点相对列左的偏移（vp）。上游 extendToColumn 时为 0（= 列左）。 */
+  startVp: number;
+  /** 线段终点相对列左的偏移（vp）。 */
+  endVp: number;
+  /** 相对行盒底部的偏移（vp），可负（对应 underlinePadding − 10）。 */
+  offsetVp: number;
+  colorArgb: number;
+  widthVp: number;
+  dashed: boolean;
+  dashOnVp: number;
+  dashOffVp: number;
+}
+
+/**
+ * 整页正文下划线的分页期配置（对齐上游 `ReaderPageUnderline`，`ReaderPaginator.kt:21-29`）。
+ *
+ * 上游由 `LegacyReaderPaginationStyleFactory.kt:65-77` 从阅读配置构造后交给分页器；
+ * 本地由 `ReaderPage.buildReaderPageUnderline()` 构造。长度单位 vp（与分页器一致）。
+ */
+export interface LocalReaderPageUnderline {
+  colorArgb: number;
+  widthVp: number;
+  offsetVp: number;
+  extendToColumn: boolean;
+  dashed: boolean;
+  dashOnVp: number;
+  dashOffVp: number;
 }
 
 /** 一段章标题（按 `titleSegType` 切段后的结果）。 */
@@ -145,6 +241,14 @@ export interface LocalReaderPage {
    * 注意它不是页表内下标——页表跨章后两者不同；章内页号由身份字段现算，不复用数组下标。
    */
   pageIndex?: number;
+  /**
+   * 本页的直线元素（对齐上游 `ReaderPage.elements` 里的 `ReaderElement.Rule`）。
+   *
+   * 和 `bottomJustifyGapByColumn` 同一条路：上游把下划线写进元素列表，所以它是分页产物，
+   * 每页带着自己的线段定型。可选是为了兼容没有该字段的老缓存页——绘制层遇到
+   * `undefined` 时回落到绘制期现算（见 `ReaderCanvasSurface.layoutPage`）。
+   */
+  rules?: LocalReaderRule[];
 }
 
 export interface LocalReaderImageSize {
@@ -239,7 +343,22 @@ export class LocalReaderPaginator {
     // 底部对齐的两个判据原本在 ReaderPage 里（@Prop textBottomJustify / usesCanvasScroll()），
     // 现在对齐位移要在分页期算进页产物，判据必须一起下沉。默认 false = 老行为（不算）。
     textBottomJustify: boolean = false,
-    continuousScroll: boolean = false
+    continuousScroll: boolean = false,
+    // 整页正文下划线的分页期配置。放最后、可选：不传即「没有下划线」，与老调用等价。
+    pageUnderline: LocalReaderPageUnderline | undefined = undefined,
+    // 角色演出 / 配乐胶囊的分页期配置。不传即「没有角色演出」，与老调用逐字节等价
+    // （对齐上游 `ReaderCastOptions.Disabled`：`castTracker` 为 null，整条胶囊通道不启用）。
+    castLayout: LocalReaderCastLayout | undefined = undefined,
+    // HTML 富文本块的额外行距（对齐上游 `htmlLineSpacingAddPx`，`LegacyReaderChapterPaginator.kt:280-281`）。
+    // 单位是**原始设置值**（默认 6），不是 `baseLineHeight * 值 / 10` 那个换算值——
+    // 旧 `setTypeHtml` 的 `setLineSpacing(paragraphSpacing.toFloat(), ...)` 就是这么传的。
+    htmlLineSpacingAddPx: number = 0,
+    // 行距倍率（`lineSpacing / 10`）。本地 lineHeight 已乘过一次，HTML 块要再乘一次才对得上上游。
+    lineSpacingMultiplier: number = 1,
+    // 块级图片的水平对齐档（0 = 列左 / 1 = 列居中 / 2 = 列右）。
+    // 对齐上游 `LegacyReaderChapterPaginator.kt:154-159` 的 imageAlignment：
+    // 只在排版期影响 x，不影响行高与页数，所以三套实现都要传同一份。
+    imageAlignment: number = 1
   ): LocalReaderPage[] {
     const columns = columnCount >= 2 ? 2 : 1;
     if (contentWidth <= 0 || contentHeight <= 0 || lineHeight <= 0) {
@@ -251,6 +370,8 @@ export class LocalReaderPaginator {
     const pages: LocalReaderPage[] = [];
     let pageLines: LocalReaderLine[] = [];
     let pageColumns: number[] = [];
+    // 本页已产出的直线元素（对齐上游 elements 里的 Rule 序列）。
+    let pageRules: LocalReaderRule[] = [];
     let pageStart = 0;
     let pageEnd = 0;
     let pageUsedHeight = 0;
@@ -262,6 +383,38 @@ export class LocalReaderPaginator {
     // 命中排版的字号偏移与行上下距：只有落在命中区里的字才抬高本行、加留白。
     let currentLinePadTop = 0;
     let currentLinePadBottom = 0;
+    // 角色演出：只有 `enabled` 为真才走胶囊通道（对齐上游 `ReaderCastOptions.Disabled`
+    // 让 `castTracker` 为 null、整条通道不启用）。测宽与字号由调用方注入。
+    const castLayoutRef: LocalReaderCastLayout | undefined =
+      castLayout !== undefined && castLayout.options.enabled ? castLayout : undefined;
+    const castMeasureLabel = (value: string): number =>
+      castLayoutRef !== undefined ? castLayoutRef.measureLabel(value) : 0;
+    const castFontSizeVp: number = castLayoutRef !== undefined ? castLayoutRef.fontSizeVp : 0;
+    /**
+     * 把一个胶囊塞进当前行。
+     *
+     * 胶囊是原子项：不可断行、宽度固定、不参与两端对齐的 gap 拉伸
+     * （对齐上游 `ReaderMeasuredInlineItem.RoleCast` / `BgmScene` 与
+     * `ReaderPaginator.kt:1000-1010` 的 `gapStretches` 判据）；行高取「正文行高 / 胶囊高」较大者。
+     */
+    const pushCastPiece = (piece: CastLinePiece): void => {
+      const capsuleHeight = CastLineLayout.capsuleHeight(castFontSizeVp);
+      const height = Math.max(lineHeight, capsuleHeight);
+      if (lineItems.length > 0 && lineWidth + piece.widthVp > contentWidth) {
+        appendLine(undefined, true);
+      }
+      currentLineHeight = Math.max(currentLineHeight, height);
+      lineItems.push({
+        kind: piece.kind === 'bgmScene' ? 'bgmScene' : 'roleCast',
+        value: piece.text, width: piece.widthVp, height: height,
+        startPosition: piece.startOffset, endPosition: piece.endOffset, leadingIndent: false,
+        voicePoolLabel: piece.voicePoolLabel, quoteOrdinal: piece.quoteOrdinal,
+        voiceEffectMark: piece.voiceEffectMark, characterId: piece.characterId,
+        avatarUri: piece.avatarUri, trackName: piece.trackName,
+        paragraphOrdinal: piece.paragraphOrdinal
+      });
+      lineWidth += piece.widthVp;
+    };
 
     const currentPageCapacity = (): number => Math.max(lineHeight,
       contentHeight - (pages.length === 0 ? Math.max(0, firstPageReservedLines) * lineHeight : 0));
@@ -316,10 +469,12 @@ export class LocalReaderPaginator {
         titleOnly: pageIsTitleOnly, lineColumns: pageColumns,
         // 章内页号就是本批内的 0..n-1；页层批次 4 页表跨章后它不等于数组下标。
         chapterIndex: chapterIndex, pageIndex: pages.length,
-        bottomJustifyGapByColumn: computeBottomJustifyGaps(currentPageCapacity())
+        bottomJustifyGapByColumn: computeBottomJustifyGaps(currentPageCapacity()),
+        rules: pageRules
       });
       pageLines = [];
       pageColumns = [];
+      pageRules = [];
       pageUsedHeight = 0;
       columnIndex = 0;
     };
@@ -332,6 +487,30 @@ export class LocalReaderPaginator {
       }
       flushPage();
     };
+    /**
+     * 空行：对齐上游 `ReaderPaginator.addBlankLine`（`ReaderPaginator.kt:1091-1110`）——
+     * 追加一个 `ReaderElement.Spacer`，占一行高、不画字，也**不落页下划线 Rule**
+     * （上游 `addBlankLine` 不调 `addPageUnderline`）。
+     * 只在 `<usehtml>` 富文本块里出现：普通正文的空行在 `ContentProcessor.kt:247-260` 就被 trim 掉了。
+     */
+    const appendBlankLine = (startPosition: number, endPosition: number,
+      spacingAfter: number = 0): void => {
+      if (pageLines.length > 0 && pageUsedHeight + lineHeight > currentPageCapacity()) {
+        advanceColumn();
+      }
+      if (pageLines.length === 0) { pageStart = startPosition; }
+      pageLines.push({
+        items: [], height: lineHeight, paragraphSpacingAfter: spacingAfter,
+        imageOnly: false, verticalSpaceBefore: 0,
+        startPosition: startPosition, endPosition: endPosition,
+        justifyGap: 0, contentWidth: 0, titleAlign: 0, titleLine: false, wordSpaceExtra: 0
+      });
+      pageColumns.push(columnIndex);
+      pageUsedHeight += lineHeight + spacingAfter;
+      // 空段落的 endPosition 可能与 startPosition 相同（语义层空段不推进正文坐标），
+      // 直接赋值会把 pageEnd 往回拉，取大值更安全。
+      pageEnd = Math.max(pageEnd, endPosition);
+    };
     const appendLine = (
       endPosition?: number,
       justify: boolean = false,
@@ -340,7 +519,8 @@ export class LocalReaderPaginator {
       pageBreakBefore: boolean = false,
       pageBreakAfter: boolean = false,
       titleLine: boolean = false,
-      titleAlign: number = 0
+      titleAlign: number = 0,
+      htmlBlock: boolean = false
     ): void => {
       if (lineItems.length === 0) { return; }
       const lineStart = lineItems[0]?.startPosition ?? 0;
@@ -349,12 +529,17 @@ export class LocalReaderPaginator {
       let itemCount = 0;
       let leadingIndentCount = 0;
       let naturalWidth = 0;
+      // 逐个 cluster 记「它是不是胶囊」，供两端对齐算可拉伸间隙用：
+      // 上游 `gapStretches(itemIndex)` 要求间隙两侧都不是胶囊
+      // （`ReaderPaginator.kt:1000-1010`），否则拉伸会把胶囊推开或压扁。
+      const clusterCapsule: boolean[] = [];
       for (let itemIndex = 0; itemIndex < lineItems.length; itemIndex++) {
         const item = lineItems[itemIndex];
         if (item === undefined) { continue; }
         naturalWidth += item.width;
-        if (item.kind === 'image') {
+        if (item.kind === 'image' || item.kind === 'roleCast' || item.kind === 'bgmScene') {
           itemCount++;
+          clusterCapsule.push(true);
         } else {
           let textCursor = 0;
           let clusterCount = 0;
@@ -362,6 +547,7 @@ export class LocalReaderPaginator {
             const codePoint = item.value.codePointAt(textCursor);
             textCursor += codePoint !== undefined && codePoint > 0xFFFF ? 2 : 1;
             clusterCount++;
+            clusterCapsule.push(false);
           }
           itemCount += clusterCount;
           if (item.leadingIndent) { leadingIndentCount += clusterCount; }
@@ -369,8 +555,32 @@ export class LocalReaderPaginator {
       }
       // 对齐 Android 正文两端对齐：首行缩进间距不拉伸，段末行不走这条分支。
       // 标题行同样不拉伸——上游标题块 `bodyAlignment` 只作用在正文，标题按自己的对齐排。
-      const stretchableGaps = Math.max(0, itemCount - 1 - Math.max(0, leadingIndentCount));
-      const justifyGap = justify && fullJustify && !titleLine && stretchableGaps > 0
+      // 间隙总数 = cluster 数 - 1，再扣掉落在缩进上、以及贴着胶囊的那些
+      // （上游 `itemIndex >= indentItems && itemIndex < itemCount - 1` 且两侧都不是胶囊）。
+      let stretchableGaps = 0;
+      for (let gapIndex = Math.max(0, leadingIndentCount); gapIndex < clusterCapsule.length - 1; gapIndex++) {
+        if (clusterCapsule[gapIndex] === true || clusterCapsule[gapIndex + 1] === true) { continue; }
+        stretchableGaps++;
+      }
+      // HTML 富文本块按词边界拉伸（上游 `justifyAtWordBoundaries`，`ReaderPaginator.kt:864-867`）：
+      // 剩余宽度均分给行内空格，而不是每个字间隙——中英混排时后者会把英文单词拆开。
+      // 这是 addInlineParagraph 与 addParagraph 唯一影响行内几何的差异。
+      let wordSpaceCount = 0;
+      if (htmlBlock) {
+        for (let wordIndex = 0; wordIndex < lineItems.length; wordIndex++) {
+          const wordItem = lineItems[wordIndex];
+          if (wordItem !== undefined && wordItem.kind === 'text' && wordItem.value === ' ') {
+            wordSpaceCount++;
+          }
+        }
+      }
+      const wordResidual = justify && fullJustify && !titleLine
+        ? Math.max(0, contentWidth - naturalWidth) : 0;
+      const wordSpaceExtra = htmlBlock && wordSpaceCount > 1
+        ? wordResidual / wordSpaceCount : 0;
+      // 空格已经把剩余宽度吃干净时字间隙不再拉伸（上游 `if (wordSpaceExtra == 0f && ...)`）。
+      const justifyGap = wordSpaceExtra === 0 && justify && fullJustify && !titleLine &&
+        stretchableGaps > 0
         ? Math.max(0, (contentWidth - naturalWidth) / stretchableGaps) : 0;
       if (pageBreakBefore && pageLines.length > 0) { flushPage(); }
       if (pageLines.length > 0 &&
@@ -379,10 +589,15 @@ export class LocalReaderPaginator {
         advanceColumn();
       }
       if (pageLines.length === 0) { pageStart = lineStart; }
+      // HTML 富文本块的额外行距：上游 `(actualLineHeight * m + add) * m`，纯文本 `actualLineHeight * m`。
+      // 本地 currentLineHeight 已是 `actualLineHeight * m`，差额 = `(currentLineHeight + add) * m - currentLineHeight`。
+      // 折进行后空白：上游同样把这段算在 linePadBottom 之后、段后距之前。
+      const htmlExtraSpacing = htmlBlock && htmlLineSpacingAddPx > 0
+        ? (currentLineHeight + htmlLineSpacingAddPx) * lineSpacingMultiplier - currentLineHeight : 0;
       const line: LocalReaderLine = {
         items: lineItems,
         height: currentLineHeight,
-        paragraphSpacingAfter: spacingAfter + currentLinePadBottom,
+        paragraphSpacingAfter: spacingAfter + currentLinePadBottom + htmlExtraSpacing,
         imageOnly: lineItems.length === 1 && lineItems[0]?.kind === 'image',
         verticalSpaceBefore: verticalSpaceBefore + currentLinePadTop,
         startPosition: lineStart,
@@ -390,10 +605,31 @@ export class LocalReaderPaginator {
         justifyGap: justifyGap,
         contentWidth: naturalWidth,
         titleAlign: titleAlign,
-        titleLine: titleLine
+        titleLine: titleLine,
+        wordSpaceExtra: wordSpaceExtra
       };
       pageLines.push(line);
       pageColumns.push(columnIndex);
+      // 整页正文下划线：对齐上游 addPageUnderline（ReaderPaginator.kt:436-452）——
+      // 在每行元素之后追加一个 Rule，bounds 是 (start, 行底+offset)-(end, 同 y)。
+      // 上游 start/end 取该行元素的包围盒（extendToColumn 时取整列），
+      // 且**不判标题**：标题段与正文段走同一个 addParagraph 分支，同样落这条线。
+      // 图片行没有文字元素包围盒（上游走 addImage，不调 addPageUnderline），故跳过。
+      if (pageUnderline !== undefined && !line.imageOnly) {
+        const lineRight = naturalWidth + justifyGap * stretchableGaps +
+          wordSpaceExtra * wordSpaceCount;
+        pageRules.push({
+          lineIndex: pageLines.length - 1,
+          startVp: 0,
+          endVp: pageUnderline.extendToColumn ? contentWidth : lineRight,
+          offsetVp: pageUnderline.offsetVp,
+          colorArgb: pageUnderline.colorArgb,
+          widthVp: pageUnderline.widthVp,
+          dashed: pageUnderline.dashed,
+          dashOnVp: pageUnderline.dashOnVp,
+          dashOffVp: pageUnderline.dashOffVp
+        });
+      }
       pageUsedHeight += verticalSpaceBefore + currentLinePadTop + currentLineHeight +
         currentLinePadBottom + spacingAfter;
       pageEnd = lineEnd;
@@ -411,7 +647,8 @@ export class LocalReaderPaginator {
      * 必须先留着这一行的空位（上游 `TEXT` 图片样式与文字同排）。
      */
     const applyTextLine = (layoutLine: ReaderTextLayoutLine, lineEndPosition: number,
-      justify: boolean, spacingAfter: number, keepOpen: boolean): void => {
+      justify: boolean, spacingAfter: number, keepOpen: boolean,
+      htmlBlock: boolean = false): void => {
       if (layoutLine.items.length === 0) { return; }
       const metrics = LocalReaderPaginator.metricsForRange(layoutLine.startPosition,
         layoutLine.endPosition, lineHeight, sizeOffsets);
@@ -421,7 +658,7 @@ export class LocalReaderPaginator {
         lineItems.push({
           kind: 'text', value: layoutItem.value, width: layoutItem.width, height: lineHeight,
           startPosition: layoutItem.startPosition, endPosition: layoutItem.endPosition,
-          leadingIndent: layoutItem.leadingIndent
+          leadingIndent: layoutItem.leadingIndent, link: layoutItem.link
         });
       }
       lineWidth += layoutLine.width;
@@ -429,9 +666,11 @@ export class LocalReaderPaginator {
       currentLinePadTop = Math.max(currentLinePadTop, metrics.padTop);
       currentLinePadBottom = Math.max(currentLinePadBottom, metrics.padBottom);
       if (keepOpen) { return; }
-      appendLine(lineEndPosition, justify, spacingAfter);
+      appendLine(lineEndPosition, justify, spacingAfter, 0, false, false, false, 0, htmlBlock);
     };
     const addParagraph = (paragraph: LocalSemanticParagraph): void => {
+      // `<usehtml>` 富文本块走按词边界对齐（上游 `justifyAtWordBoundaries = fromHtmlBlock`）。
+      const htmlBlock: boolean = paragraph.richHtml === true;
       // 连续文本 part 先攒成一段再交给系统引擎断行：断点要跨 part 连续，
       // 逐 part 单独断行会在 part 边界人为制造换行（行内图片、富文本块都会切 part）。
       let runParts: ReaderTextLayoutPart[] = [];
@@ -452,16 +691,56 @@ export class LocalReaderPaginator {
           const lineEnd = isLastLine
             ? Math.max(finalEndPosition, layoutLine.endPosition) : layoutLine.endPosition;
           applyTextLine(layoutLine, lineEnd, isLastLine ? lastJustify : true,
-            isLastLine ? lastSpacing : 0, isLastLine && keepLastLine);
+            isLastLine ? lastSpacing : 0, isLastLine && keepLastLine, htmlBlock);
         }
       };
       for (let partIndex = 0; partIndex < paragraph.parts.length; partIndex++) {
         const part = paragraph.parts[partIndex];
         if (part === undefined) { continue; }
+        if (part.kind === 'blank') {
+          flushRun(part.startPosition, false, false, 0);
+          appendBlankLine(part.startPosition, part.endPosition, paragraphSpacing);
+          continue;
+        }
+        if (part.kind === 'bgm') {
+          // 配乐胶囊自成一行（上游 BgmScene 单独成一个 Paragraph 块，见
+          // `ReaderChapterSource.kt:203-217`）：先收掉前面文字，再落这一行。
+          flushRun(part.startPosition, false, false, 0);
+          pushCastPiece(CastLineLayout.buildBgmScene(part.value, part.bgmTrackName ?? '',
+            part.bgmParagraphOrdinal ?? -1, castMeasureLabel, castFontSizeVp));
+          appendLine(part.endPosition, false, paragraphSpacing);
+          continue;
+        }
         if (part.kind === 'text') {
-          runParts.push({
-            value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent
-          });
+          if (castLayoutRef === undefined) {
+            runParts.push({
+              value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent,
+              link: part.link
+            });
+            continue;
+          }
+          // 角色演出：把片段按 `<<名字（池）>>` 标记切成文字与胶囊，胶囊与文字同行流动
+          // （上游 `ReaderChapterBlockMeasurer.kt:400-433` 逐 cluster 展开、胶囊当原子项）。
+          const pieces = CastLineLayout.splitText(part.value, castLayoutRef.tracker,
+            castLayoutRef.options, castMeasureLabel, castFontSizeVp,
+            castLayoutRef.roleStyle, castLayoutRef.placeholderStyle);
+          for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
+            const piece = pieces[pieceIndex];
+            if (piece === undefined) { continue; }
+            if (piece.kind === 'text') {
+              if (piece.text.length === 0) { continue; }
+              runParts.push({
+                value: piece.text,
+                startPosition: part.startPosition + piece.startOffset,
+                leadingIndent: part.leadingIndent && piece.startOffset === 0,
+                link: part.link
+              });
+            } else {
+              // 胶囊不可断：先把已有文字按行收掉（末行留着），再接在同行后面。
+              flushRun(part.startPosition + piece.startOffset, true, false, 0);
+              pushCastPiece(piece);
+            }
+          }
           continue;
         }
         const intrinsic = imageSizes.get(part.value);
@@ -489,7 +768,7 @@ export class LocalReaderPaginator {
           lineItems.push({
             kind: 'image', value: part.value, width: width, height: height,
             startPosition: part.startPosition, endPosition: part.endPosition,
-            leadingIndent: false
+            leadingIndent: false, inlineImage: true
           });
           lineWidth += width;
           continue;
@@ -520,7 +799,8 @@ export class LocalReaderPaginator {
         lineItems.push({
           kind: 'image', value: part.value, width: width, height: height,
           startPosition: part.startPosition, endPosition: part.endPosition,
-          leadingIndent: false
+          leadingIndent: false, inlineImage: false,
+            imageAlignment: imageAlignment
         });
         lineWidth = width;
         appendLine(part.endPosition, false, paragraphSpacing, verticalSpaceBefore, singlePage, singlePage);
@@ -653,7 +933,18 @@ export class LocalReaderPaginator {
     textStyle: ReaderTextLayoutStyle | undefined = undefined,
     chapterIndex: number = 0,
     textBottomJustify: boolean = false,
-    continuousScroll: boolean = false
+    continuousScroll: boolean = false,
+    // 与 paginate 同一份分页期下划线配置（见 LocalReaderPageUnderline 注释）。
+    pageUnderline: LocalReaderPageUnderline | undefined = undefined,
+    // 与 paginate 同一份角色演出配置（见 LocalReaderCastLayout 注释）。
+    castLayout: LocalReaderCastLayout | undefined = undefined,
+    // 与 paginate 同一份 HTML 行距配置：会改变行推进量，不传会与 paginate 页数不等。
+    htmlLineSpacingAddPx: number = 0,
+    lineSpacingMultiplier: number = 1,
+    // 块级图片的水平对齐档（0 = 列左 / 1 = 列居中 / 2 = 列右）。
+    // 对齐上游 `LegacyReaderChapterPaginator.kt:154-159` 的 imageAlignment：
+    // 只在排版期影响 x，不影响行高与页数，所以三套实现都要传同一份。
+    imageAlignment: number = 1
   ): Promise<LocalReaderPage[]> {
     const columns = columnCount >= 2 ? 2 : 1;
     if (contentWidth <= 0 || contentHeight <= 0 || lineHeight <= 0) {
@@ -668,6 +959,8 @@ export class LocalReaderPaginator {
     const pages: LocalReaderPage[] = [];
     let pageLines: LocalReaderLine[] = [];
     let pageColumns: number[] = [];
+    // 本页已产出的直线元素（与 paginate 同口径）。
+    let pageRules: LocalReaderRule[] = [];
     let pageStart = 0;
     let pageEnd = 0;
     let pageUsedHeight = 0;
@@ -679,6 +972,30 @@ export class LocalReaderPaginator {
     let currentLinePadBottom = 0;
     // 每排 8 行让一次 UI 线程（与 countPagesIncrementally 同口径）。
     let emittedLineCount = 0;
+    // 角色演出（与 paginate 同口径）。
+    const castLayoutRef: LocalReaderCastLayout | undefined =
+      castLayout !== undefined && castLayout.options.enabled ? castLayout : undefined;
+    const castMeasureLabel = (value: string): number =>
+      castLayoutRef !== undefined ? castLayoutRef.measureLabel(value) : 0;
+    const castFontSizeVp: number = castLayoutRef !== undefined ? castLayoutRef.fontSizeVp : 0;
+    const pushCastPiece = (piece: CastLinePiece): void => {
+      const capsuleHeight = CastLineLayout.capsuleHeight(castFontSizeVp);
+      const height = Math.max(lineHeight, capsuleHeight);
+      if (lineItems.length > 0 && lineWidth + piece.widthVp > contentWidth) {
+        appendLine(undefined, true);
+      }
+      currentLineHeight = Math.max(currentLineHeight, height);
+      lineItems.push({
+        kind: piece.kind === 'bgmScene' ? 'bgmScene' : 'roleCast',
+        value: piece.text, width: piece.widthVp, height: height,
+        startPosition: piece.startOffset, endPosition: piece.endOffset, leadingIndent: false,
+        voicePoolLabel: piece.voicePoolLabel, quoteOrdinal: piece.quoteOrdinal,
+        voiceEffectMark: piece.voiceEffectMark, characterId: piece.characterId,
+        avatarUri: piece.avatarUri, trackName: piece.trackName,
+        paragraphOrdinal: piece.paragraphOrdinal
+      });
+      lineWidth += piece.widthVp;
+    };
     // shouldAbort 为真时置起，各层循环看到就收手。
     let stopRequested = false;
 
@@ -722,13 +1039,15 @@ export class LocalReaderPaginator {
         lines: pageLines, startPosition: pageStart, endPosition: pageEnd,
         titleOnly: pageIsTitleOnly, lineColumns: pageColumns,
         chapterIndex: chapterIndex, pageIndex: pages.length,
-        bottomJustifyGapByColumn: computeBottomJustifyGaps(currentPageCapacity())
+        bottomJustifyGapByColumn: computeBottomJustifyGaps(currentPageCapacity()),
+        rules: pageRules
       };
       pages.push(page);
       // 与 paginate 的唯一行为差异：推出即交出（#1013）。
       onPage(page, pages.length - 1);
       pageLines = [];
       pageColumns = [];
+      pageRules = [];
       pageUsedHeight = 0;
       columnIndex = 0;
     };
@@ -740,6 +1059,30 @@ export class LocalReaderPaginator {
       }
       flushPage();
     };
+    /**
+     * 空行：对齐上游 `ReaderPaginator.addBlankLine`（`ReaderPaginator.kt:1091-1110`）——
+     * 追加一个 `ReaderElement.Spacer`，占一行高、不画字，也**不落页下划线 Rule**
+     * （上游 `addBlankLine` 不调 `addPageUnderline`）。
+     * 只在 `<usehtml>` 富文本块里出现：普通正文的空行在 `ContentProcessor.kt:247-260` 就被 trim 掉了。
+     */
+    const appendBlankLine = (startPosition: number, endPosition: number,
+      spacingAfter: number = 0): void => {
+      if (pageLines.length > 0 && pageUsedHeight + lineHeight > currentPageCapacity()) {
+        advanceColumn();
+      }
+      if (pageLines.length === 0) { pageStart = startPosition; }
+      pageLines.push({
+        items: [], height: lineHeight, paragraphSpacingAfter: spacingAfter,
+        imageOnly: false, verticalSpaceBefore: 0,
+        startPosition: startPosition, endPosition: endPosition,
+        justifyGap: 0, contentWidth: 0, titleAlign: 0, titleLine: false, wordSpaceExtra: 0
+      });
+      pageColumns.push(columnIndex);
+      pageUsedHeight += lineHeight + spacingAfter;
+      // 空段落的 endPosition 可能与 startPosition 相同（语义层空段不推进正文坐标），
+      // 直接赋值会把 pageEnd 往回拉，取大值更安全。
+      pageEnd = Math.max(pageEnd, endPosition);
+    };
     const appendLine = (
       endPosition?: number,
       justify: boolean = false,
@@ -748,7 +1091,8 @@ export class LocalReaderPaginator {
       pageBreakBefore: boolean = false,
       pageBreakAfter: boolean = false,
       titleLine: boolean = false,
-      titleAlign: number = 0
+      titleAlign: number = 0,
+      htmlBlock: boolean = false
     ): void => {
       if (lineItems.length === 0) { return; }
       const lineStart = lineItems[0]?.startPosition ?? 0;
@@ -776,7 +1120,25 @@ export class LocalReaderPaginator {
         }
       }
       const stretchableGaps = Math.max(0, itemCount - 1 - Math.max(0, leadingIndentCount));
-      const justifyGap = justify && fullJustify && !titleLine && stretchableGaps > 0
+      // HTML 富文本块按词边界拉伸（上游 `justifyAtWordBoundaries`，`ReaderPaginator.kt:864-867`）：
+      // 剩余宽度均分给行内空格，而不是每个字间隙——中英混排时后者会把英文单词拆开。
+      // 这是 addInlineParagraph 与 addParagraph 唯一影响行内几何的差异。
+      let wordSpaceCount = 0;
+      if (htmlBlock) {
+        for (let wordIndex = 0; wordIndex < lineItems.length; wordIndex++) {
+          const wordItem = lineItems[wordIndex];
+          if (wordItem !== undefined && wordItem.kind === 'text' && wordItem.value === ' ') {
+            wordSpaceCount++;
+          }
+        }
+      }
+      const wordResidual = justify && fullJustify && !titleLine
+        ? Math.max(0, contentWidth - naturalWidth) : 0;
+      const wordSpaceExtra = htmlBlock && wordSpaceCount > 1
+        ? wordResidual / wordSpaceCount : 0;
+      // 空格已经把剩余宽度吃干净时字间隙不再拉伸（上游 `if (wordSpaceExtra == 0f && ...)`）。
+      const justifyGap = wordSpaceExtra === 0 && justify && fullJustify && !titleLine &&
+        stretchableGaps > 0
         ? Math.max(0, (contentWidth - naturalWidth) / stretchableGaps) : 0;
       if (pageBreakBefore && pageLines.length > 0) { flushPage(); }
       if (pageLines.length > 0 &&
@@ -785,10 +1147,15 @@ export class LocalReaderPaginator {
         advanceColumn();
       }
       if (pageLines.length === 0) { pageStart = lineStart; }
+      // HTML 富文本块的额外行距：上游 `(actualLineHeight * m + add) * m`，纯文本 `actualLineHeight * m`。
+      // 本地 currentLineHeight 已是 `actualLineHeight * m`，差额 = `(currentLineHeight + add) * m - currentLineHeight`。
+      // 折进行后空白：上游同样把这段算在 linePadBottom 之后、段后距之前。
+      const htmlExtraSpacing = htmlBlock && htmlLineSpacingAddPx > 0
+        ? (currentLineHeight + htmlLineSpacingAddPx) * lineSpacingMultiplier - currentLineHeight : 0;
       const line: LocalReaderLine = {
         items: lineItems,
         height: currentLineHeight,
-        paragraphSpacingAfter: spacingAfter + currentLinePadBottom,
+        paragraphSpacingAfter: spacingAfter + currentLinePadBottom + htmlExtraSpacing,
         imageOnly: lineItems.length === 1 && lineItems[0]?.kind === 'image',
         verticalSpaceBefore: verticalSpaceBefore + currentLinePadTop,
         startPosition: lineStart,
@@ -796,10 +1163,27 @@ export class LocalReaderPaginator {
         justifyGap: justifyGap,
         contentWidth: naturalWidth,
         titleAlign: titleAlign,
-        titleLine: titleLine
+        titleLine: titleLine,
+        wordSpaceExtra: wordSpaceExtra
       };
       pageLines.push(line);
       pageColumns.push(columnIndex);
+      // 与 paginate 的 appendLine 同一段逻辑：整页下划线随行定型（上游 addPageUnderline）。
+      if (pageUnderline !== undefined && !line.imageOnly) {
+        const lineRight = naturalWidth + justifyGap * stretchableGaps +
+          wordSpaceExtra * wordSpaceCount;
+        pageRules.push({
+          lineIndex: pageLines.length - 1,
+          startVp: 0,
+          endVp: pageUnderline.extendToColumn ? contentWidth : lineRight,
+          offsetVp: pageUnderline.offsetVp,
+          colorArgb: pageUnderline.colorArgb,
+          widthVp: pageUnderline.widthVp,
+          dashed: pageUnderline.dashed,
+          dashOnVp: pageUnderline.dashOnVp,
+          dashOffVp: pageUnderline.dashOffVp
+        });
+      }
       pageUsedHeight += verticalSpaceBefore + currentLinePadTop + currentLineHeight +
         currentLinePadBottom + spacingAfter;
       pageEnd = lineEnd;
@@ -817,7 +1201,8 @@ export class LocalReaderPaginator {
       if (shouldAbort()) { stopRequested = true; }
     };
     const applyTextLine = (layoutLine: ReaderTextLayoutLine, lineEndPosition: number,
-      justify: boolean, spacingAfter: number, keepOpen: boolean): void => {
+      justify: boolean, spacingAfter: number, keepOpen: boolean,
+      htmlBlock: boolean = false): void => {
       if (layoutLine.items.length === 0) { return; }
       const metrics = LocalReaderPaginator.metricsForRange(layoutLine.startPosition,
         layoutLine.endPosition, lineHeight, sizeOffsets);
@@ -827,7 +1212,7 @@ export class LocalReaderPaginator {
         lineItems.push({
           kind: 'text', value: layoutItem.value, width: layoutItem.width, height: lineHeight,
           startPosition: layoutItem.startPosition, endPosition: layoutItem.endPosition,
-          leadingIndent: layoutItem.leadingIndent
+          leadingIndent: layoutItem.leadingIndent, link: layoutItem.link
         });
       }
       lineWidth += layoutLine.width;
@@ -835,9 +1220,11 @@ export class LocalReaderPaginator {
       currentLinePadTop = Math.max(currentLinePadTop, metrics.padTop);
       currentLinePadBottom = Math.max(currentLinePadBottom, metrics.padBottom);
       if (keepOpen) { return; }
-      appendLine(lineEndPosition, justify, spacingAfter);
+      appendLine(lineEndPosition, justify, spacingAfter, 0, false, false, false, 0, htmlBlock);
     };
     const addParagraph = async (paragraph: LocalSemanticParagraph): Promise<void> => {
+      // `<usehtml>` 富文本块走按词边界对齐（上游 `justifyAtWordBoundaries = fromHtmlBlock`）。
+      const htmlBlock: boolean = paragraph.richHtml === true;
       let runParts: ReaderTextLayoutPart[] = [];
       const flushRun = async (finalEndPosition: number, keepLastLine: boolean,
         lastJustify: boolean, lastSpacing: number): Promise<void> => {
@@ -855,7 +1242,7 @@ export class LocalReaderPaginator {
           const lineEnd = isLastLine
             ? Math.max(finalEndPosition, layoutLine.endPosition) : layoutLine.endPosition;
           applyTextLine(layoutLine, lineEnd, isLastLine ? lastJustify : true,
-            isLastLine ? lastSpacing : 0, isLastLine && keepLastLine);
+            isLastLine ? lastSpacing : 0, isLastLine && keepLastLine, htmlBlock);
           if (emittedLineCount % 8 === 0) { await yieldToUi(); }
         }
       };
@@ -863,10 +1250,45 @@ export class LocalReaderPaginator {
         if (stopRequested) { return; }
         const part = paragraph.parts[partIndex];
         if (part === undefined) { continue; }
+        if (part.kind === 'blank') {
+          await flushRun(part.startPosition, false, false, 0);
+          appendBlankLine(part.startPosition, part.endPosition, paragraphSpacing);
+          continue;
+        }
+        if (part.kind === 'bgm') {
+          await flushRun(part.startPosition, false, false, 0);
+          pushCastPiece(CastLineLayout.buildBgmScene(part.value, part.bgmTrackName ?? '',
+            part.bgmParagraphOrdinal ?? -1, castMeasureLabel, castFontSizeVp));
+          appendLine(part.endPosition, false, paragraphSpacing);
+          continue;
+        }
         if (part.kind === 'text') {
-          runParts.push({
-            value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent
-          });
+          if (castLayoutRef === undefined) {
+            runParts.push({
+              value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent,
+              link: part.link
+            });
+            continue;
+          }
+          const pieces = CastLineLayout.splitText(part.value, castLayoutRef.tracker,
+            castLayoutRef.options, castMeasureLabel, castFontSizeVp,
+            castLayoutRef.roleStyle, castLayoutRef.placeholderStyle);
+          for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
+            const piece = pieces[pieceIndex];
+            if (piece === undefined) { continue; }
+            if (piece.kind === 'text') {
+              if (piece.text.length === 0) { continue; }
+              runParts.push({
+                value: piece.text,
+                startPosition: part.startPosition + piece.startOffset,
+                leadingIndent: part.leadingIndent && piece.startOffset === 0,
+                link: part.link
+              });
+            } else {
+              await flushRun(part.startPosition + piece.startOffset, true, false, 0);
+              pushCastPiece(piece);
+            }
+          }
           continue;
         }
         const intrinsic = imageSizes.get(part.value);
@@ -890,7 +1312,7 @@ export class LocalReaderPaginator {
           lineItems.push({
             kind: 'image', value: part.value, width: width, height: height,
             startPosition: part.startPosition, endPosition: part.endPosition,
-            leadingIndent: false
+            leadingIndent: false, inlineImage: true
           });
           lineWidth += width;
           continue;
@@ -919,7 +1341,8 @@ export class LocalReaderPaginator {
         lineItems.push({
           kind: 'image', value: part.value, width: width, height: height,
           startPosition: part.startPosition, endPosition: part.endPosition,
-          leadingIndent: false
+          leadingIndent: false, inlineImage: false,
+            imageAlignment: imageAlignment
         });
         lineWidth = width;
         appendLine(part.endPosition, false, paragraphSpacing, verticalSpaceBefore, singlePage, singlePage);
@@ -1024,7 +1447,16 @@ export class LocalReaderPaginator {
     columnCount: number = 1,
     sizeOffsets: LocalReaderSizeOffset[] = [],
     titleBlock: LocalReaderTitleBlock | undefined = undefined,
-    textStyle: ReaderTextLayoutStyle | undefined = undefined
+    textStyle: ReaderTextLayoutStyle | undefined = undefined,
+    // 与 paginate 同一份角色演出配置：胶囊会改变行高与断行，不传会与 paginate 页数不等。
+    castLayout: LocalReaderCastLayout | undefined = undefined,
+    // 与 paginate 同一份 HTML 行距配置：会改变行推进量，不传会与 paginate 页数不等。
+    htmlLineSpacingAddPx: number = 0,
+    lineSpacingMultiplier: number = 1,
+    // 块级图片的水平对齐档（0 = 列左 / 1 = 列居中 / 2 = 列右）。
+    // 对齐上游 `LegacyReaderChapterPaginator.kt:154-159` 的 imageAlignment：
+    // 只在排版期影响 x，不影响行高与页数，所以三套实现都要传同一份。
+    imageAlignment: number = 1
   ): Promise<number> {
     const columns = columnCount >= 2 ? 2 : 1;
     if (contentWidth <= 0 || contentHeight <= 0 || lineHeight <= 0) { return 1; }
@@ -1042,6 +1474,31 @@ export class LocalReaderPaginator {
     let currentLinePadBottom = 0;
     // 每排 8 行让一次 UI 线程，替代原先「每 256 个字让一次」的节流。
     let emittedLineCount = 0;
+    // 角色演出（与 paginate 同口径）：只数页的实现也要按胶囊宽高占位，
+    // 否则行高与断行和 paginate 不一致、页数对不上。
+    const castLayoutRef: LocalReaderCastLayout | undefined =
+      castLayout !== undefined && castLayout.options.enabled ? castLayout : undefined;
+    const castMeasureLabel = (value: string): number =>
+      castLayoutRef !== undefined ? castLayoutRef.measureLabel(value) : 0;
+    const castFontSizeVp: number = castLayoutRef !== undefined ? castLayoutRef.fontSizeVp : 0;
+    const pushCastPiece = (piece: CastLinePiece): void => {
+      const capsuleHeight = CastLineLayout.capsuleHeight(castFontSizeVp);
+      const height = Math.max(lineHeight, capsuleHeight);
+      if (lineItems.length > 0 && lineWidth + piece.widthVp > contentWidth) {
+        appendLine();
+      }
+      currentLineHeight = Math.max(currentLineHeight, height);
+      lineItems.push({
+        kind: piece.kind === 'bgmScene' ? 'bgmScene' : 'roleCast',
+        value: piece.text, width: piece.widthVp, height: height,
+        startPosition: piece.startOffset, endPosition: piece.endOffset, leadingIndent: false,
+        voicePoolLabel: piece.voicePoolLabel, quoteOrdinal: piece.quoteOrdinal,
+        voiceEffectMark: piece.voiceEffectMark, characterId: piece.characterId,
+        avatarUri: piece.avatarUri, trackName: piece.trackName,
+        paragraphOrdinal: piece.paragraphOrdinal
+      });
+      lineWidth += piece.widthVp;
+    };
 
     const currentPageCapacity = (): number => Math.max(lineHeight,
       contentHeight - (pageCount === 0 ? Math.max(0, firstPageReservedLines) * lineHeight : 0));
@@ -1060,14 +1517,26 @@ export class LocalReaderPaginator {
       }
       flushPage();
     };
+    /** 空行：只数页的实现也占一行高（`ReaderPaginator.kt:1091-1110`）。 */
+    const appendBlankLine = (spacingAfter: number = 0): void => {
+      if (pageLineCount > 0 && pageUsedHeight + lineHeight > currentPageCapacity()) {
+        advanceColumn();
+      }
+      pageLineCount++;
+      pageUsedHeight += lineHeight + spacingAfter;
+    };
     const appendLine = (
       spacingAfter: number = 0,
       verticalSpaceBefore: number = 0,
       pageBreakBefore: boolean = false,
-      pageBreakAfter: boolean = false
+      pageBreakAfter: boolean = false,
+      htmlBlock: boolean = false
     ): void => {
       if (lineItems.length === 0) { return; }
       if (pageBreakBefore && pageLineCount > 0) { flushPage(); }
+      // HTML 富文本块的额外行距（与 paginate 同口径，否则页数与当页排版对不上）。
+      const htmlExtraSpacing = htmlBlock && htmlLineSpacingAddPx > 0
+        ? (currentLineHeight + htmlLineSpacingAddPx) * lineSpacingMultiplier - currentLineHeight : 0;
       if (pageLineCount > 0 &&
         pageUsedHeight + verticalSpaceBefore + currentLinePadTop + currentLineHeight +
           currentLinePadBottom > currentPageCapacity()) {
@@ -1075,7 +1544,7 @@ export class LocalReaderPaginator {
       }
       pageLineCount++;
       pageUsedHeight += verticalSpaceBefore + currentLinePadTop + currentLineHeight +
-        currentLinePadBottom + spacingAfter;
+        currentLinePadBottom + spacingAfter + htmlExtraSpacing;
       lineItems = [];
       lineWidth = 0;
       currentLineHeight = lineHeight;
@@ -1132,6 +1601,8 @@ export class LocalReaderPaginator {
       await new Promise<void>((resolve: () => void) => setTimeout(resolve, 0));
     };
     const addParagraph = async (paragraph: LocalSemanticParagraph): Promise<void> => {
+      // `<usehtml>` 富文本块走 HTML 行推进口径（与 paginate 同源）。
+      const htmlBlock: boolean = paragraph.richHtml === true;
       let runParts: ReaderTextLayoutPart[] = [];
       const flushRun = async (keepLastLine: boolean, lastSpacing: number): Promise<void> => {
         if (runParts.length === 0) { return; }
@@ -1152,7 +1623,7 @@ export class LocalReaderPaginator {
             lineItems.push({
               kind: 'text', value: layoutItem.value, width: layoutItem.width, height: lineHeight,
               startPosition: layoutItem.startPosition, endPosition: layoutItem.endPosition,
-              leadingIndent: layoutItem.leadingIndent
+              leadingIndent: layoutItem.leadingIndent, link: layoutItem.link
             });
           }
           lineWidth += layoutLine.width;
@@ -1160,7 +1631,7 @@ export class LocalReaderPaginator {
           currentLinePadTop = Math.max(currentLinePadTop, metrics.padTop);
           currentLinePadBottom = Math.max(currentLinePadBottom, metrics.padBottom);
           if (isLastLine && keepLastLine) { continue; }
-          appendLine(isLastLine ? lastSpacing : 0);
+          appendLine(isLastLine ? lastSpacing : 0, 0, false, false, htmlBlock);
           emittedLineCount++;
           if (emittedLineCount % 8 === 0) { await yieldToUi(); }
         }
@@ -1168,10 +1639,45 @@ export class LocalReaderPaginator {
       for (let partIndex = 0; partIndex < paragraph.parts.length; partIndex++) {
         const part: LocalSemanticPart | undefined = paragraph.parts[partIndex];
         if (part === undefined) { continue; }
+        if (part.kind === 'blank') {
+          await flushRun(false, 0);
+          appendBlankLine(paragraphSpacing);
+          continue;
+        }
+        if (part.kind === 'bgm') {
+          await flushRun(false, 0);
+          pushCastPiece(CastLineLayout.buildBgmScene(part.value, part.bgmTrackName ?? '',
+            part.bgmParagraphOrdinal ?? -1, castMeasureLabel, castFontSizeVp));
+          appendLine(paragraphSpacing);
+          continue;
+        }
         if (part.kind === 'text') {
-          runParts.push({
-            value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent
-          });
+          if (castLayoutRef === undefined) {
+            runParts.push({
+              value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent,
+              link: part.link
+            });
+            continue;
+          }
+          const pieces = CastLineLayout.splitText(part.value, castLayoutRef.tracker,
+            castLayoutRef.options, castMeasureLabel, castFontSizeVp,
+            castLayoutRef.roleStyle, castLayoutRef.placeholderStyle);
+          for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
+            const piece = pieces[pieceIndex];
+            if (piece === undefined) { continue; }
+            if (piece.kind === 'text') {
+              if (piece.text.length === 0) { continue; }
+              runParts.push({
+                value: piece.text,
+                startPosition: part.startPosition + piece.startOffset,
+                leadingIndent: part.leadingIndent && piece.startOffset === 0,
+                link: part.link
+              });
+            } else {
+              await flushRun(true, 0);
+              pushCastPiece(piece);
+            }
+          }
           continue;
         }
         const intrinsic = imageSizes.get(part.value);
@@ -1196,7 +1702,8 @@ export class LocalReaderPaginator {
           currentLineHeight = Math.max(currentLineHeight, height);
           lineItems.push({
             kind: 'image', value: part.value, width: width, height: height,
-            startPosition: part.startPosition, endPosition: part.endPosition, leadingIndent: false
+            startPosition: part.startPosition, endPosition: part.endPosition, leadingIndent: false,
+            inlineImage: true
           });
           lineWidth += width;
           continue;
@@ -1224,7 +1731,9 @@ export class LocalReaderPaginator {
         currentLineHeight = height;
         lineItems.push({
           kind: 'image', value: part.value, width: width, height: height,
-          startPosition: part.startPosition, endPosition: part.endPosition, leadingIndent: false
+          startPosition: part.startPosition, endPosition: part.endPosition, leadingIndent: false,
+          inlineImage: false,
+          imageAlignment: imageAlignment
         });
         lineWidth = width;
         appendLine(paragraphSpacing, verticalSpaceBefore, singlePage, singlePage);

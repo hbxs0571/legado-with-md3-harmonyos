@@ -1445,7 +1445,7 @@ r300–r316 十六批已把 [ZIP-THEME](parity/ZIP-THEME.md) 的 91 行推到「
 | --- | --- | --- |
 | P1 菜单底色链 | 设备偏好置 `readBarStyle=2`、`readMenuBgColor=#3A5F3A`（绿）、`readMenuContainerColor=#5F3A3A`（红），分别用 `titleBarIconStyle=0/1` 截图 | **改前实测为反向映射**：顶栏与底栏取到容器色（红），按钮取到硬编码灰 `#2A2B31`。与上游 `ReadBookMenuBar.kt:1033` → `surfaceContainerHigh`（菜单背景色）、`surfaceContainerLow`（容器色）的链一致地指出本地错在哪 |
 | P2 两页 Pager | 临时探针页 `pages/TmpPagerProbe.ets`：`Column{ Swiper{ 长页 Scroll; 短页 Scroll }.layoutWeight(1); 页签行 }` | 三点全过：矮页不被拉成等高留白；页内纵向 swipe 不误触横翻；点页签切页不闪。探针已删，`grep` 零命中后重建 |
-| P3 elevation 等价物 | 查 `.shadow(ShadowOptions)` 可用性与全仓先例 | `shadow` 在基线 `6.0.0(20)` 可用（`components/BookCover.ets:299`、`pages/BookInfoPage.ets:730` 等 4 处先例 + 基线构建通过），但 ArkUI 只有单层投影，**不等价** Compose 双层 elevation；`pointLight` 是光照不是投影。批 6 先按 A 档 shadow 做探针，实测不可见后按退化条款改描边 |
+| P3 elevation 等价物 | 查 `.shadow(ShadowOptions)` 可用性与全仓先例 | `shadow` 在基线 `26.0.0` 可用（`components/BookCover.ets:299`、`pages/BookInfoPage.ets:730` 等 4 处先例 + 基线构建通过），但 ArkUI 只有单层投影，**不等价** Compose 双层 elevation；`pointLight` 是光照不是投影。批 6 先按 A 档 shadow 做探针，实测不可见后按退化条款改描边 |
 | P4 构建环境 | `bash scripts/build-hap.sh` | `BUILD SUCCESSFUL`，无 `00308018 spawn java ENOENT`（该错误只在把 `DEVECO_STUDIO_HOME` 导成 Windows 风格路径时出现，脚本默认 POSIX 路径不受影响） |
 
 ### 八批逐批记录
@@ -2307,3 +2307,158 @@ bash scripts/build-hap.sh
 # 13 个禁词（清单见根目录 AGENTS.md 引用的任务书）在两个改动文件里均 0 命中，
 # 扫描脚本按词表逐词 [regex]::Matches 计数，输出全为 0。
 ```
+
+## r364 阅读域单测补齐（hypium，2026-11-26）
+
+### 固定条件
+
+| 项目 | 值 |
+| --- | --- |
+| 本地 HEAD | `3ed25d1`（工作区有大量未提交改动，均为本轮及此前各轮阅读域落码，未提交） |
+| 构建产物 | 主包 `entry/build/default/outputs/default/entry-default-unsigned.hap` 38,306,738 B，md5 `39bb5c798618d15de1aecd22eec8c551`；测试包 `entry/build/default/outputs/ohosTest/entry-ohosTest-unsigned.hap` 6,871,782 B，md5 `e21ff0160b7bea022a404d98c81bba56` |
+| 设备与视口 | `bash scripts/emu.sh status` 原文：`设备: 在线 (127.0.0.1:5555)` / `密度: 3.5  视口: 365x809vp` / `实例: Mate 90 Pro 运行中` |
+| 字体缩放 / 显示缩放 | 均为默认 |
+| 起始界面 | 书架页（`DEFAULT_HOME_PAGE_DEFAULT = 'bookshelf'`） |
+| 操作序列 | `hdc install -r entry/build/default/outputs/ohosTest/entry-ohosTest-unsigned.hap` → `hdc shell "aa test -b io.legado.harmony -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 60000"` |
+
+### 正文
+
+**批次**：r364 —— 补阅读域纯逻辑单测（`entry/src/ohosTest/` 此前只有 `LaunchSmoke.test.ets` 一个用例）。
+
+**改了哪些文件**
+
+- 新增 `entry/src/ohosTest/ets/test/ReaderDomain.test.ets`（283 行，4 个 `describe` 共 29 个用例）。
+- `entry/src/ohosTest/ets/test/List.test.ets`（7 行）：把 `readerDomainTest()` 挂进测试套件。
+- `entry/src/ohosTest/ets/test/LaunchSmoke.test.ets`（31 行）：修两处缺陷（见下）。
+
+**为什么选这四个模块**：它们零 import（不碰 UI、不碰 RDB、不碰 SDK），能在 ohosTest 里直接 import 主模块源码跑断言，不依赖设备状态，也不会因为测试跑在测试包里而拿不到主包的 Context。
+
+| 模块 | 覆盖点 | 上游出处 |
+| --- | --- | --- |
+| `readaloud/PlaybackTimer.ets` | 分钟收敛 0..180、步进 10 分钟到上限回零、章节 0..50 只递减、语速档位 0..80、显示倍率补一位小数、播放倍率夹 0.125..8 | `domain/model/PlaybackTimer.kt`、`ReadAloudPlayerCoordinator.kt:551-566`、`HttpReadAloudService.kt:137-145` |
+| `readaloud/HttpTtsEmotionMapper.ets` | 目录解析容错（空串/非 JSON/非数组）、tag 与 name 忽略大小写、九组同义词匹配、回落第一组、彻底无匹配返回两个空串 | `help/readaloud/playback/HttpTtsEmotionMapper.kt` |
+| `readaloud/SpeechSegmenter.ets` | 按换行切段并记录整章区间、空行丢弃但区间仍对得上原正文、`page` 档透明返回空、`symbols` 档未配置回退四个句末标点、只认用户配置标点、连续标点合并、未知档位兜底不丢正文 | `ReadAloudContentSplit.kt` 的 `ReadAloudContentSplitter` |
+| `reader/cast/CastSyntax.ets` | 默认符号生成括号标记、名字非法返回 undefined、名字按 24 码元截断、解析括号形式与单字符分隔形式、半个包裹不算标记、`findMarkers` 找全部、胶囊标签共用符号配置、名字合法性、自定义符号生效 | `feature/reader/core/cast/CastSyntax.kt` |
+
+**顺手修掉的两个既有缺陷（都在 `LaunchSmoke.test.ets`）**
+
+1. `driver.findComponents(...)` 在没匹配到任何组件时返回的是 **null 而不是空数组**，原代码直接读 `.length` 抛 `Cannot read property length of null`。第一次跑时这条就是唯一的 `Error: 1`。修法是两处（后改三处）都加 `?? []` 兜底。
+2. **断言前提本身写错了**：原来断言屏幕上有「首页」或「欢迎」，但默认首页是书架（`data/MainNavigationSettings.ets` 的 `DEFAULT_HOME_PAGE_DEFAULT = 'bookshelf'`，对齐上游 `AppShellSettings.defaultHomePage`），且导航标签在 `labelVisibilityMode = auto` 时只显示选中项，所以「首页」二字平时根本不在屏幕上。截图核对（`tmp/smoke.jpeg`，书架页正常显示 9 本书 + 底部五项导航）确认应用本身没问题，是判据不对。改成三个真实锚点：`欢迎`（首启向导 `OnboardingPage.ets:81`）、`书架`（导航项标签）、`当前分组`（书架页副标题，用 `MatchPattern.CONTAINS` 子串匹配）。**注意 `ON` 没有 `textContains` 方法，子串匹配要用 `ON.text(txt, MatchPattern.CONTAINS)`；写成 `textContains` 会编译报 `Property 'textContains' does not exist on type 'On'`。**
+
+**静态证据**
+
+```text
+$ hdc shell "aa test -b io.legado.harmony -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 60000"
+OHOS_REPORT_RESULT: stream=Tests run: 30, Failure: 0, Error: 0, Pass: 30, Ignore: 0
+OHOS_REPORT_CODE: 0
+TestFinished-ResultCode: 0
+TestFinished-ResultMsg: your test finished!!!
+```
+
+30 = 29 个新增 + 1 个原有启动检查，全通过。
+
+**屏幕真的变了吗**
+
+本批次是纯单测，不改任何界面；主包构建 `bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 3 s 652 ms`（唯一告警仍是既有的 `No signingConfig found for product default`），确认测试包与主包都能编译。**没有做界面操作，因此没有 `emu.sh diff` 的 DIFF 行可记。**
+
+**没验的**
+
+- **只验了纯逻辑层**：`PlaybackTimer` / `HttpTtsEmotionMapper` / `SpeechSegmenter` / `CastSyntax` 四个模块的边界与分支。带 IO 的仓储层（`ReaderSettingsRepository`、`ReaderMarkingRepository`、`BookCastStore`、`CloudTtsEngineRepository` 等）没有单测——它们要 `Context` 与真实 RDB，在 ohosTest 里跑需要建库与清理，本轮没做。
+- **没有 UI 自动化用例**：划词菜单、快速标记面板、配音页、朗读播放页等交互路径只有 `LaunchSmoke` 一个粗粒度启动检查，没有逐页走查。
+- **单测通过 ≠ 功能验收**：这批用例证明的是「纯函数在给定输入下返回上游算出的那个值」，不证明这些函数在真实阅读流程里被正确调用。按本文件开头的三级口径，本批次只能算**第 2 级（构建通过 + 设备上跑通测试）**，不是第 3 级设备验收。
+
+**结论**：阅读域纯逻辑单测从 0 补到 29 个用例，`aa test` 30/30 全通过；顺带修掉 `LaunchSmoke` 的两处缺陷（null 兜底 + 断言前提错）。仓储层与 UI 交互路径仍未覆盖，记账在案。
+
+## r365 阅读域 AI 层补齐 + F-57 划词净化/改写（2026-11-27）
+
+### 固定条件
+
+| 项 | 值 |
+| --- | --- |
+| 上游基线 | `legado-with-MD3` HEAD（对标 `ReadAiDelegate.kt` 1431 行、`AiToolRepository.kt` 1247 行、`data/repository/ai/` 九文件 1507 行） |
+| 设备 | `127.0.0.1:5555`（鸿蒙模拟器，API 26 / 6.0.0(20)） |
+| 构建 | `bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 23 s 929 ms` |
+| 测试 | `hdc shell "aa test -b io.legado.harmony -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 120000"` → `Tests run: 71, Failure: 0, Error: 0, Pass: 71` |
+
+### 正文
+
+**批次**：r365 —— ① 补 AI 层（此前本地全仓 `grep AiProfile|AiProvider|AiModel|AiArtifact|AiMemory` 只命中一处注释，整层为零）；② 落码 f 表 F-57 的 `menu_ai_clean` / `menu_ai_rewrite` 两个划词分支。
+
+**AI 层新增文件（九个，全部进依赖图）**
+
+| 文件 | 对齐上游 | 说明 |
+| --- | --- | --- |
+| `model/AiAssistant.ets` | `data/entities/Ai*.kt` 八实体 | 字段名/默认值/状态常量逐字照抄，Android 备份可直接读回 |
+| `model/AiGeneration.ets` | `domain/model/AiModels.kt` | `AI_TASK_*` 十二、`AI_REASONING_*` 七、`AI_PROTOCOL_*` 四、请求/响应形状 |
+| `model/AiProviderPresets.ets` | `AiModels.kt:52-127` | 八家预设 |
+| `model/AiSettingsModels.ets` | `AiConfigViewModel` 行模型 | 供应商/模型/请求头/可编辑模型四类行 |
+| `data/RdbSchema.ets` | — | v19→v20，八表 + 16 条索引 |
+| `data/AiRepository.ets` | `data/dao/Ai*Dao.kt` 五 DAO | 约 700 行 |
+| `data/AiToolRepository.ets` | `AiToolRepository.kt` | 22 个工具 + 八个需确认写工具 + 私密守卫 |
+| `data/AiChatRepository.ets` | `AiChatDao.kt` | 200 行 |
+| `ai/` 目录十四文件 | `data/repository/ai/` 九文件 + 用例层 | 三个协议 handler + SSE + 重试 + 编排 |
+
+**F-57 两个划词分支**
+
+| 文件 | 行数 | 对齐上游 |
+| --- | --- | --- |
+| `ai/ReadAiTextSupport.ets`（新增） | 约 300 | `ReadAiDelegate.kt` 的纯函数部分 |
+| `components/AiRewritePresetConfigSheet.ets`（新增） | 约 330 | `sheet/AiRewritePresetConfigSheet.kt`（208 行） |
+| `components/AiTextCleanSheet.ets` | 221 | `sheet/AiTextCleanSheet.kt`（220 行） |
+| `components/AiTextRewriteSheet.ets` | 360 | `sheet/AiTextRewriteSheet.kt`（461 行） |
+| `ai/CleanSelectedTextUseCase.ets` | 226 | `domain/usecase/CleanSelectedTextUseCase.kt`（346 行） |
+| `ai/AiTextFactoryUseCase.ets` | 276 | `domain/usecase/AiTextFactoryUseCase.kt`（410 行） |
+| `model/ContentChunker.ets` | 约 190 | `domain/model/ContentChunker.kt`（200 行） |
+| `model/AiReadTextModels.ets` | 172 | `ReadAiContract.kt` 的 UI 状态 |
+| `pages/ReaderPage.ets` | +约 700 | 接线六个挂载点与三十余个方法 |
+
+**顺手修掉的三处真实缺陷**
+
+1. `model/AiReadTextModels.ets` 三个 UI 状态接口的 `errorMessage?: string` 改成 `errorMessage: string`，三个 `emptyXxx()` 工厂由 `undefined` 改成 `''`。两个弹层组件都写 `this.state.errorMessage.length`，`string | undefined` 运行期会崩；上游是 `String? = null`，本地用空串表达无错误。
+2. `ai/ReadAiTextSupport.ets` 的 `trimAiRewriteReferenceExcerpt` 原本多加了「超长就回退到末尾」的分支，上游 `ReadAiDelegate.kt:1329-1335` 没有这一步，已删。
+3. `buildSelectionContext` 的空正文判据由 `content.length === 0` 改成 `content.trim().length === 0`（上游 `content.isBlank()`）。
+
+**新增单测 `entry/src/ohosTest/ets/test/ReaderAiText.test.ets`（42 个用例）**
+
+覆盖 `ReadAiTextSupport` 的选区上下文（7）、正文归一化（4）、改写要求拼接（2）、参考词提取（7）、参考摘录（6）、参考章节召回（6）、预设与错误文案（3），以及 `CleanSelectedTextUseCase.parseCleanReplacement`（7）。全部是「字符串进、字符串出」的纯函数，不碰 RDB/UI/Context，可在 ohosTest 里直接跑。
+
+**六条期望值写错的用例（首跑 65/71，已全部修正为上游真实行为）**
+
+| 用例 | 我原来的期望 | 实际（= 上游） | 依据 |
+| --- | --- | --- | --- |
+| 多次出现时取最近 | 下标 5 / 9 | 下标 4 / 7 | `'甲命中乙命中丙命中丁'` 三次出现在 1/4/7，我数错了字符位置 |
+| 等距取先出现的 | 近似位置 4 → 0 | 近似位置 3 → 0 | 两次出现在 0/6，等距点是 3 不是 4 |
+| 缩进只去一次 | `'　　双层'` | `'双层'` | `removePrefix` 只去一次后剩下的全角空格被 `trim()` 吃掉，Kotlin `Char.isWhitespace()` 对 U+3000 同样为 true |
+| 从说话动作抽人名 | `'张三'` | `'张三说'` | 正则 `([\u4e00-\u9fa5]{2,4})(?:说|...)` 贪婪，回溯后 group(1) 吃进「说」 |
+| 次数降序同数按词升序 | `'李四'` | `'李四又'/'李四说'/'王五问'` | 同上，「李四」两个变体各 1 次，打平后按词条升序 |
+| 排除当前章 | 含 `Chapter 3` | 含 `Chapter 4` | 上游拼 `"Chapter " + (chapter.index + 1)`，章号是 1 基 |
+
+**静态证据**
+
+```text
+$ bash scripts/build-hap.sh
+> hvigor BUILD SUCCESSFUL in 23 s 929 ms
+
+$ find entry/build -name "*ReadAiTextSupport*" -o -name "*AiRewritePresetConfigSheet*" \
+    -o -name "*AiTextCleanSheet*" -o -name "*CleanSelectedTextUseCase*" -o -name "*AiTextFactoryUseCase*"
+entry/build/default/cache/default/default@CompileArkTS/esmodule/release/.../ReadAiTextSupport.ts
+（五个文件都有 .msgpack + .protoBin + .ts 产物 → 确认不是「未被引用所以假通过」）
+
+$ hdc shell "aa test -b io.legado.harmony -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 120000"
+OHOS_REPORT_RESULT: stream=Tests run: 71, Failure: 0, Error: 0, Pass: 71, Ignore: 0
+```
+
+71 = 42 个新增 AI 文本用例 + 29 个 r364 阅读域用例（原有）。
+
+**对照表回写**
+
+f 表 F-57 从「⚠ 偏差」改判「✓」：`menu_ai_clean` / `menu_ai_rewrite` 两分支已接真处理。仍缺 `menu_dict`（本地无 urlRule 求值引擎与 DictSheet 页）、`menu_insert_bgm_before` / `menu_insert_bgm_after`（本地无 BGM 场景编辑弹层）三项，该行结论保留 `⚠ ` 并逐项写明缺什么。
+
+**没验的**
+
+- **AI 生成链路没有真实跑过一次**：三个协议 handler（OpenAI Chat / OpenAI Responses / Anthropic）只有编译通过与形状对照，**没有配真实 API Key 发过一次请求**。SSE 推送式解析、重试退避、工具调用回环都只有代码级对照，没有设备证据。
+- **划词净化/改写的界面路径没有走查**：`menu_ai_clean` 点了之后弹层能否正常出、流式文字是否逐段增长、确认后正文是否真的变了，都只有构建通过，没有截图或操作记录。
+- **仓储层单测仍缺**：`AiRepository` / `AiToolRepository` / `AiChatRepository` 需要 `Context` 与真实 RDB，在 ohosTest 里跑要先建库并清理，本轮没做。
+- **`data/AiToolRepository.ets` 的 22 个工具没有逐个调用验证**：只核对了参数默认值、`coerceIn` 边界与上游逐字段一致，没有拿真书跑一遍。
+
+**结论**：AI 层从零补到可用（数据 + 工具 + 协议 + 编排 + 设置页 + 对话页），F-57 两个划词分支接真，`aa test` 71/71 全通过。按本文件开头的三级口径，本批次是**第 2 级（构建通过 + 设备上跑通测试）**，不是第 3 级设备验收——AI 生成链路与界面路径都还没跑。

@@ -179,6 +179,16 @@ export interface ReaderSettingsSnapshot extends ReaderInfoSettings {
   underlinePadding: number;
   /** 下划线是否撑满整行，对应上游 underlineExtend（ReadBookConfig.kt:325）。 */
   underlineExtend: boolean;
+  /** 总是用下划线表示强调文本，对应上游 useUnderline（PreferKey.kt:113，默认 false）。 */
+  useUnderline: boolean;
+  /** 章名点击时用系统浏览器打开源网页，对应上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）。 */
+  readUrlInBrowser: boolean;
+  /** 目录/书籍信息在阅读页内开 Sheet（真）还是走全屏页（假），对应上游 useNewTocSheet（ReadSettings.kt:37，默认 true）。 */
+  useNewTocSheet: boolean;
+  /** 绘制优化，对应上游 optimizeRender（PreferKey.kt:211，默认 false）。
+   *  上游消费点只有 LegacyReaderPaginationStyleFactory.kt:49 的 `linearText`，
+   *  本地 SDK 的 text.TextStyle 没有 isLinearText，渲染侧用不上，但键与默认值按上游保留。 */
+  optimizeRender: boolean;
   /** 虚线段长，对应上游 dottedBase（ReadBookConfig.kt:331）。0-20，默认 6。 */
   dottedBase: number;
   /** 虚线空隙长度，对应上游 dottedRatio（ReadBookConfig.kt:334）。0-20，默认 6。 */
@@ -186,6 +196,11 @@ export interface ReaderSettingsSnapshot extends ReaderInfoSettings {
   textFullJustify: boolean;
   textBottomJustify: boolean;
   paperIndex: number;
+  /**
+   * 主题列表网格列数，对应上游 themeGridColumns（PreferKey.kt:448、ReadSettings.kt:40 默认 4）。
+   * 上游 ReadSettingsRepository.kt:407 读默认 4，界面按 2..6 夹取（ThemeListContent.kt:370/:465）。
+   */
+  themeGridColumns: number;
   dayPaperIndex: number;
   nightPaperIndex: number;
   /**
@@ -503,6 +518,8 @@ export interface ReaderSettingsSnapshot extends ReaderInfoSettings {
    */
   menuAlpha: number;
   readingAnchorEnabled: boolean;
+  /** 朗读脱离提示；上游 PreferKey.kt:122 的 readAloudDetachReminderEnabled，默认 false。 */
+  readAloudDetachReminderEnabled: boolean;
   swipeToAddBookmark: boolean;
   /** 阅读页书签角标宽度（dp）；0 表示不显示角标，对齐上游 `bookmarkBadgeSize`。 */
   bookmarkBadgeSize: number;
@@ -863,11 +880,16 @@ export class ReaderSettingsRepository {
       underlineHeight: 1,
       underlinePadding: 10,
       underlineExtend: false,
+      useUnderline: false,
+      readUrlInBrowser: false,
+      useNewTocSheet: true,
+      optimizeRender: false,
       dottedBase: 6,
       dottedRatio: 6,
       textFullJustify: true,
       textBottomJustify: true,
       paperIndex: 0,
+      themeGridColumns: 4,
       dayPaperIndex: 0,
       nightPaperIndex: 0,
       // 首次启动用内置六份样式；用户之后增删的结果会整表存进 preferences。
@@ -983,6 +1005,7 @@ export class ReaderSettingsRepository {
       showReadTitleAddition: true,
       menuAlpha: 100,
       readingAnchorEnabled: true,
+      readAloudDetachReminderEnabled: false,
       swipeToAddBookmark: false,
       // 与上游 ReadSettings.bookmarkBadgeSize 默认值一致（10dp）。
       bookmarkBadgeSize: 10,
@@ -1059,11 +1082,16 @@ export class ReaderSettingsRepository {
       const underlineHeightValue = await store.get('underlineHeight', defaults.underlineHeight);
       const underlinePaddingValue = await store.get('underlinePadding', defaults.underlinePadding);
       const underlineExtendValue = await store.get('underlineExtend', defaults.underlineExtend);
+      const useUnderlineValue = await store.get('useUnderline', defaults.useUnderline);
+      const readUrlInBrowserValue = await store.get('readUrlInBrowser', defaults.readUrlInBrowser);
+      const useNewTocSheetValue = await store.get('useNewTocSheet', defaults.useNewTocSheet);
+      const optimizeRenderValue = await store.get('optimizeRender', defaults.optimizeRender);
       const dottedBaseValue = await store.get('dottedBase', defaults.dottedBase);
       const dottedRatioValue = await store.get('dottedRatio', defaults.dottedRatio);
       const textFullJustifyValue = await store.get('textFullJustify', defaults.textFullJustify);
       const textBottomJustifyValue = await store.get('textBottomJustify', defaults.textBottomJustify);
       const paperIndexValue = await store.get('paperIndex', defaults.paperIndex);
+      const themeGridColumnsValue = await store.get('themeGridColumns', defaults.themeGridColumns);
       // 区分「从没存过」与「存过 0」：前者是全新安装，应当直接用默认样式下标 0；
       // 后者才需要走下面的旧索引迁移，否则新装的用户会被迁移表推到 1。
       const hasStoredPaperIndex = await store.has('paperIndex');
@@ -1173,6 +1201,8 @@ export class ReaderSettingsRepository {
     const showReadTitleAdditionValue = await store.get('showReadTitleAddition', defaults.showReadTitleAddition);
     const menuAlphaValue = await store.get('menuAlpha', defaults.menuAlpha);
       const readingAnchorEnabledValue = await store.get('readingAnchorEnabled', defaults.readingAnchorEnabled);
+      const readAloudDetachReminderEnabledValue =
+        await store.get('readAloudDetachReminderEnabled', defaults.readAloudDetachReminderEnabled);
       const swipeToAddBookmarkValue = await store.get('swipeToAddBookmark', defaults.swipeToAddBookmark);
       const bookmarkBadgeSizeValue = await store.get('bookmarkBadgeSize', defaults.bookmarkBadgeSize);
       const bookmarkBadgeImageValue = await store.get('bookmarkBadgeImage', defaults.bookmarkBadgeImage);
@@ -1390,11 +1420,20 @@ export class ReaderSettingsRepository {
         underlineHeight: underlineHeight,
         underlinePadding: underlinePadding,
         underlineExtend: typeof underlineExtendValue === 'boolean' ? underlineExtendValue : defaults.underlineExtend,
+        useUnderline: typeof useUnderlineValue === 'boolean' ? useUnderlineValue : defaults.useUnderline,
+        readUrlInBrowser: typeof readUrlInBrowserValue === 'boolean' ? readUrlInBrowserValue :
+          defaults.readUrlInBrowser,
+        useNewTocSheet: typeof useNewTocSheetValue === 'boolean' ? useNewTocSheetValue :
+          defaults.useNewTocSheet,
+        optimizeRender: typeof optimizeRenderValue === 'boolean' ? optimizeRenderValue :
+          defaults.optimizeRender,
         dottedBase: dottedBase,
         dottedRatio: dottedRatio,
         textFullJustify: textFullJustify,
         textBottomJustify: textBottomJustify,
         paperIndex: paperIndex,
+        themeGridColumns: ReaderSettingsRepository.normalizeInteger(
+          themeGridColumnsValue, 2, 6, defaults.themeGridColumns),
         dayPaperIndex: dayPaperIndex,
         nightPaperIndex: nightPaperIndex,
         readerNightMode: readerNightMode,
@@ -1543,6 +1582,9 @@ export class ReaderSettingsRepository {
           menuAlpha: ReaderSettingsRepository.normalizeInteger(menuAlphaValue, 0, 100, defaults.menuAlpha),
           readingAnchorEnabled: typeof readingAnchorEnabledValue === 'boolean'
             ? readingAnchorEnabledValue : defaults.readingAnchorEnabled,
+          readAloudDetachReminderEnabled:
+            typeof readAloudDetachReminderEnabledValue === 'boolean'
+              ? readAloudDetachReminderEnabledValue : defaults.readAloudDetachReminderEnabled,
             swipeToAddBookmark: typeof swipeToAddBookmarkValue === 'boolean'
               ? swipeToAddBookmarkValue : defaults.swipeToAddBookmark,
             bookmarkBadgeSize: typeof bookmarkBadgeSizeValue === 'number' && Number.isInteger(bookmarkBadgeSizeValue)
@@ -1642,6 +1684,10 @@ export class ReaderSettingsRepository {
       await store.put('underlineHeight', Math.max(0, Math.min(20, Math.round(settings.underlineHeight))));
       await store.put('underlinePadding', Math.max(0, Math.min(20, Math.round(settings.underlinePadding))));
       await store.put('underlineExtend', settings.underlineExtend === true);
+      await store.put('useUnderline', settings.useUnderline === true);
+      await store.put('readUrlInBrowser', settings.readUrlInBrowser === true);
+      await store.put('useNewTocSheet', settings.useNewTocSheet === true);
+      await store.put('optimizeRender', settings.optimizeRender === true);
       await store.put('dottedBase', Math.max(0, Math.min(20, Math.round(settings.dottedBase))));
       await store.put('dottedRatio', Math.max(0, Math.min(20, Math.round(settings.dottedRatio))));
       await store.put('textFullJustify', settings.textFullJustify);
@@ -1662,6 +1708,7 @@ export class ReaderSettingsRepository {
         ReaderSettingsRepository.encodeBackgroundStyles(settings.backgroundStyles));
       const styleUpperBound = Math.max(0, settings.backgroundStyles.length - 1);
       await store.put('paperIndex', Math.max(0, Math.min(styleUpperBound, Math.round(settings.paperIndex))));
+      await store.put('themeGridColumns', Math.max(2, Math.min(6, Math.round(settings.themeGridColumns))));
       await store.put('dayPaperIndex', Math.max(0, Math.min(styleUpperBound, Math.round(settings.dayPaperIndex))));
       await store.put('nightPaperIndex', Math.max(0, Math.min(styleUpperBound, Math.round(settings.nightPaperIndex))));
       await store.put('readerNightMode', settings.readerNightMode);
@@ -1785,6 +1832,7 @@ export class ReaderSettingsRepository {
       await store.put('showReadTitleAddition', settings.showReadTitleAddition === true);
       await store.put('menuAlpha', Math.max(0, Math.min(100, Math.round(settings.menuAlpha))));
       await store.put('readingAnchorEnabled', settings.readingAnchorEnabled);
+      await store.put('readAloudDetachReminderEnabled', settings.readAloudDetachReminderEnabled === true);
       await store.put('swipeToAddBookmark', settings.swipeToAddBookmark);
       await store.put('bookmarkBadgeSize', Math.max(0, Math.min(50, Math.round(settings.bookmarkBadgeSize))));
       await store.put('bookmarkBadgeImage', settings.bookmarkBadgeImage);

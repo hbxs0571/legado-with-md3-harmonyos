@@ -195,7 +195,7 @@ export struct XxxPage {
 2. `@ObservedV2` 只能装饰 class，不能装饰 struct；`@Trace` 只能装饰 `@ObservedV2` 类里的属性，不能用在 struct 里。
 3. `@Trace` **不支持 Function 类型**——把回调存进 `@Trace` 字段，改它不会触发刷新。回调照旧用普通字段或参数传。
 
-**第一个 Store 落地时先做五分钟验证**：写一个 `@ObservedV2` 计数器，在 `@Component` 里 `Text(String(this.store.count))` + 按钮 `this.store.count++`，确认数字会变。官方原文说会，本仓库也还没有先例（`@ObservedV2`/`@Trace` 全仓 0 处）；不变就说明这条路径在这台设备的运行时上不成立，停下来重新评估，不要硬推。（基线已由 `97c653b` 抬到 `6.0.0(20)`，`UIUtils.enableV2Compatibility` / `makeV1Observed` 因此可用；本节仍推荐普通成员写法，因为它不依赖任何兼容层。）
+**第一个 Store 落地时先做五分钟验证**：写一个 `@ObservedV2` 计数器，在 `@Component` 里 `Text(String(this.store.count))` + 按钮 `this.store.count++`，确认数字会变。官方原文说会，本仓库也还没有先例（`@ObservedV2`/`@Trace` 全仓 0 处）；不变就说明这条路径在这台设备的运行时上不成立，停下来重新评估，不要硬推。（基线先由 `97c653b` 抬到 `6.0.0(20)`、本轮再抬到 `26.0.0`，`UIUtils.enableV2Compatibility` / `makeV1Observed` 因此可用；本节仍推荐普通成员写法，因为它不依赖任何兼容层。）
 
 **存量怎么处理**：不主动改。只在新功能里用新写法；哪天要动某个存量页面，顺手把它那部分状态收进 store，不要为改而改。
 

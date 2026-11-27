@@ -68,6 +68,8 @@ export interface ReaderTextLayoutPart {
   startPosition: number;
   /** 段首缩进片段：两端对齐时不参与拉伸。 */
   leadingIndent: boolean;
+  /** 该片段指向的链接地址（上游 `ReaderElement.Text.link`），无链接时为空。 */
+  link?: string;
 }
 
 /** 断行结果里的一行，按 part 边界切成片段。 */
@@ -80,6 +82,8 @@ export interface ReaderTextLayoutItem {
   /** 片段尾字符的绝对位置（不含）。 */
   endPosition: number;
   leadingIndent: boolean;
+  /** 该片段指向的链接地址（上游 `ReaderElement.Text.link`），无链接时为空。 */
+  link?: string;
 }
 
 /** 一行断行结果。 */
@@ -251,18 +255,34 @@ export class ReaderTextLayoutEngine {
   private breakerRanges(value: string): ReaderTextLineRange[] {
     const clusters: string[] = [];
     const widthsPx: number[] = [];
-    // clusterChars[i] 是第 i 个 cluster 在整串文本里的字符起点，末尾再补一个总长。
+    // clusterChars[i] 是第 i 个 cluster 的字符起点，末尾再补一个总长。
     const clusterChars: number[] = [0];
     let cursor = 0;
-    let charCount = 0;
     while (cursor < value.length) {
+      const clusterStart = cursor;
       const codePoint = value.codePointAt(cursor);
       const step = codePoint !== undefined && codePoint > 0xFFFF ? 2 : 1;
-      clusters.push(value.substring(cursor, cursor + step));
-      widthsPx.push(this.measureWidth(value.substring(cursor, cursor + step)));
       cursor += step;
-      charCount += step;
-      clusterChars.push(charCount);
+      const clusterWidth = this.measureWidth(value.substring(clusterStart, cursor));
+      // 对齐上游 `clusterGlyphs`（core/layout/ReaderLayoutMath.kt:16-18）：宽度为 0 的
+      // 后续字符并进同一个 cluster，零宽空格类（U+200B/U+200C/U+200D/U+2060）除外。
+      // 组合附加符与变体选择符实测宽度就是 0，不并进去断行会把它们切到下一行行首，
+      // 视觉上就附着到了错误的字上。
+      while (cursor < value.length) {
+        const nextPoint = value.codePointAt(cursor);
+        if (nextPoint === 0x200B || nextPoint === 0x200C || nextPoint === 0x200D ||
+          nextPoint === 0x2060) {
+          break;
+        }
+        const nextStep = nextPoint !== undefined && nextPoint > 0xFFFF ? 2 : 1;
+        if (this.measureWidth(value.substring(cursor, cursor + nextStep)) !== 0) {
+          break;
+        }
+        cursor += nextStep;
+      }
+      clusters.push(value.substring(clusterStart, cursor));
+      widthsPx.push(clusterWidth);
+      clusterChars.push(cursor);
     }
     if (clusters.length === 0) {
       return [];
@@ -564,7 +584,8 @@ export class ReaderTextLayoutEngine {
         width: sliceWidth,
         startPosition: part.startPosition + (sliceStart - partOffset),
         endPosition: part.startPosition + (sliceEnd - partOffset),
-        leadingIndent: part.leadingIndent
+        leadingIndent: part.leadingIndent,
+        link: part.link
       });
       width += sliceWidth;
     }
