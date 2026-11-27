@@ -426,3 +426,36 @@ export struct XxxPage {
 
 - **不许用「没时间验」换「没验也交付」。** 验不了就写清卡在哪、试过什么、证据是什么。
 - **不许把静态检查的「0 命中」当成「不存在」。** 0 命中只有在口径写清（范围 / 基准 / 单位）之后才成立。
+
+## 十三、验证通道的选择：后端先跑单测，UI 是最后手段
+
+**规则**（用户 2026-11-27 要求）：验后端时先用最便宜的通道，**不要靠在界面上点来点去找入口、拨数值再回来读显**。那样一次试错就是一轮构建加一轮导航，成本高而且证明不了值被谁读了。
+
+先问「这次要验的是什么」，再选通道；能用低级的就不上高级的。点 UI 是最后一级，不是默认手段。
+
+### 1. 六级通道（从便宜到贵）
+
+| 级 | 通道 | 适合验什么 | 怎么跑 |
+| --- | --- | --- | --- |
+| 1 | Hypium 纯逻辑用例 | 无 `Context`、无 RDB、无 UI 的纯函数 | 用例写进 `entry/src/ohosTest/ets/test/*.test.ets`，`hvigorw --mode module -p product=default -p module=entry@ohosTest assembleHap` 构建，`hdc shell 'aa test -b io.legado.harmony -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 60000'` 运行 |
+| 2 | 调试探针入口 | 需要 `Context` / RDB / 网络的仓储与引擎 | 在测试页或调试页加一个入口，一次点击跑完整链路，结果 `hilog` 出来 |
+| 3 | 直接核对落盘 | 值到底存没存、文件到底删没删 | `hdc file recv` 取回文件后本地查，或 `hdc shell ls` 在操作前后各列一次；不看界面显示 |
+| 4 | 日志 | 运行期取值、时序、失败原因 | 代码里 `hilog.info` 打点，`hdc shell 'hilog -x'` 抓后按 tag 过滤 |
+| 5 | 语义树 | 控件在不在、文案对不对、点得到吗 | `bash scripts/emu.sh tree` 或 `hdc shell uitest dumpLayout`，断言节点与属性 |
+| 6 | 像素比对 | 视觉变没变 | `bash scripts/emu.sh shot` / `diff`，沿用「差异不足 1% 立即失败」纪律 |
+
+### 2. 三条硬性
+
+1. **后端改动（`data/`、`bookSource/`、`reader/` 里的数据与逻辑）第一版验收必须是脚本、单测或探针，不是点击路径。** 点界面只能证明「这一屏照我想的样子画出来了」，证明不了「这个值被哪个分支读了」。
+2. **上 UI 之前先拿树。** 不许靠坐标盲点、不许靠截图猜控件位置。先 `tree` 或 `dumpLayout` 拿到目标节点，再 `tap <序号>`；点完再 `tree` 或 OCR 确认真的到达。
+3. **一次失败不推广。** `aa test` 跑不通、探针编不过，只说明那一次的具体原因（`DEVECO_SDK_HOME` 没设、测试目标没构建、用例 import 了带 SDK 的模块）。**不许写成「这条通道不可用」就退回点 UI**；贴报错原文，再换下一条通道。
+
+### 3. 通道 1 的边界
+
+`entry/src/ohosTest/ets/test/` 现有 4 组纯逻辑用例（`ReaderDomain.test.ets` 29 个用例，覆盖 `PlaybackTimer` / `HttpTtsEmotionMapper` / `SpeechSegmenter` / `CastSyntax`）。**带 `Context` 与真实 RDB 的仓储层目前没有用例**（见 `docs/HYPIUM-UI-TEST.md` 的「使用边界」节），这类先走通道 2 / 3。写新用例时注意两处坑：`driver.findComponents(...)` 匹配不到返回 **null** 不是空数组，要 `?? []` 兜底；`ON` 没有 `textContains`，子串匹配用 `ON.text(txt, MatchPattern.CONTAINS)`。
+
+### 4. 反例（都真实发生过）
+
+- 想验「书架列数是不是变成 7」，去界面上找布局面板、展开滑块、拨数字、再回来看——该验的是 `bookshelfColumnCount()` 的返回值，一条用例或一次日志就够，而且能验遍四种挂载点。
+- 想验「清理缓存删了什么」，点按钮看 toast——该做的是操作前后各跑一次 `hdc shell ls`（或 `hdc file recv` 回来看），把两次清单贴出来。
+- 想验「设置存没存」，关掉页面再打开看有没有保留——该做的是 `hdc file recv` 把 preference 文件取回来看键值。

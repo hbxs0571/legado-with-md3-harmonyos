@@ -63,6 +63,8 @@
 
 ### 2.3 第三层：运行验证（贵，所以只覆盖真出过事的路）
 
+运行验证本身也分级，从便宜到贵是：Hypium 纯逻辑用例 → 调试探针 → 直接核对落盘 → hilog 日志 → uitest 语义树 → 像素比对。**点 UI 找控件是最贵的一级，后端验证不要从这里开始**（六级通道表见 `docs/CODE-CONVENTIONS.md` 第十三节）。
+
 先看清楚已有能力，不要重新造：`scripts/emu.sh` 已支持 `start` / `stop` / `restart` / `status` / `cap` / `who` / `claim` / `release` / `tree` / `tap <序号>` / `tap-text <文字>` / `tap-seq` / `route list|show|check|rm|play`，外加 `shot` / `diff` / `tap --pixels`；`scripts/emu-nav.py` 管导航路径。
 
 四件事：
@@ -71,6 +73,8 @@
 2. **结构断言优于像素断言。** 用 `uitest dumpLayout` 抓节点存在性（例：阅读界面页必须有 3 个分组标题、四个挂载点渲染的页签数正确）。像素 diff 只能证明「变了」，证明不了「变对了」。
 3. **沿用 1% 纪律。** 抄上游 `track-c3-reader-parity-baseline.md` 的「差异像素不足 1% 立即失败」——否则「屏幕没变化」会被当成通过。
 4. **构建真实性。** `--rebuild` 与只删单个中间产物都会报 UP-TO-DATE，唯一可靠是删 `entry/build/default/intermediates/loader_out`、`.../loader`、`entry/build/default/cache` 三目录。把这条判断写进脚本条件（改了 ArkTS 就强制），别靠记忆。
+
+5. **后端不许靠点 UI 摸索**（用户 2026-11-27 要求）。验数据层、仓储、引擎，先用 Hypium 用例或调试探针把链路跑通，再看界面；界面批次的验收才用 `tree` / 截图。每次上 UI 之前必须先用 `uitest dumpLayout` 或 `scripts/emu.sh tree` 拿到目标控件，不许盲点。通道表与反例见 `docs/CODE-CONVENTIONS.md` 第十三节。
 
 ### 2.4 第四层：流程纪律（零成本，防人的）
 
