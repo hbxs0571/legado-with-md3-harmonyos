@@ -5,6 +5,7 @@
   "modelVersion": "26.0.0",
   "dependencies": {
     "@legado/sourceengine": "file:../third_party/harmony-book-source-engine/sourceengine",
-    "@devzeng/quickjs": "file:../third_party/harmony-book-source-engine/quickjs"
+    "@devzeng/quickjs": "file:../third_party/harmony-book-source-engine/quickjs",
+    "liblegadoarchive.so": "file:./src/main/cpp/types/liblegadoarchive"
   }
 }

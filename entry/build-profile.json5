@@ -1,6 +1,17 @@
 {
   "apiType": "stageMode",
-  "buildOption": {},
+  "buildOption": {
+    // 归档解压 native 模块（legadoarchive）：静态链接自编译的 libarchive 3.7.7，
+    // 读取端支持 zip/tar/rar/rar5/7z 全格式。系统自带 liboharchive.so 的读取端是裁剪版，
+    // 实测只能开 zip，故不使用它。静态库由 scripts/build-libarchive.sh 生成到 entry/libs/<abi>/。
+    "externalNativeOptions": {
+      "path": "./src/main/cpp/CMakeLists.txt",
+      "abiFilters": [
+        "arm64-v8a",
+        "x86_64"
+      ]
+    }
+  },
   "targets": [
     {
       "name": "default"

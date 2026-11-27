@@ -13,7 +13,6 @@
 | 能力 | 上游用在哪 | 鸿蒙侧的事实 | 对用户的影响 |
 | --- | --- | --- | --- |
 | 第三方文本处理扩展（`ACTION_PROCESS_TEXT`） | `parity/ZIP-BOOKMARK.md:112`、`:227`；上游 `ReadBookController.kt:2157-2206` 用 `queryIntentActivities` 收集其它应用注册的划词处理项，`:2210-2216` 受 `showSelectMenuIcon` / `textSelectMenuConfig` 控制 | Android 独有的跨应用文本处理扩展机制，HarmonyOS 无对等物，无法映射成任何本地能力 | 划词菜单只有内置项，没有其它应用提供的处理项 |
-| `.rar` / `.7z` 压缩包 | `parity/TXT-READER.md:594`；上游靠原生 libarchive（C++） | 平台 `@ohos.zlib` 只覆盖 zip，`rar` / `7z` 在该模块声明文件里零命中 | 这两种后缀不能导入；ZIP / CBZ 可以 |
 | 系统 TTS 的语速 / 音高 / 音量 | `FEATURES.md:195`；上游朗读靠 Android `TextToSpeech` 的 `setSpeechRate` / `setPitch` / `setVolume` | `TextToSpeechEngine` 只有 `setListener` / `speak` / `listVoices` / `stop` / `isBusy` / `shutdown`，没有这三个 setter | 语速滑杆保留并写 `ttsSpeechRate`，但系统朗读不变速；只有 HTTP 源真生效 |
 | 系统 TTS 的可用音色 | `FEATURES.md:201` | 实测 zh 只有聆小珊(13) / 凌飞哲(21)，en 一个(8)，`online=0` 不支持在线音色 | 音色列表只有 3 条，不能像上游那样列一长串系统音色 |
 | 应用外悬浮窗（朗读胶囊） | `FEATURES.md:197`；上游用 `SYSTEM_ALERT_WINDOW` 在桌面悬浮 | `SYSTEM_FLOAT_WINDOW` 是 `system_basic` 权限（`PermissionDefinitions.json:615`），三方应用拿不到 | 胶囊是应用内浮层，退出阅读器即消失 |
@@ -56,6 +55,7 @@
 | 等待视口最多 2 秒（`VIEWPORT_WAIT_TIMEOUT_MILLIS`） | ArkUI 的 `onAreaChange` 同步给出宽高，不存在「等视口」这个异步窗口 | `parity/TXT-READER.md:285` |
 | 搜索收起的两级优先级（点遮罩先收搜索条，再点才收主菜单） | 本地搜索是独立页面（`AppRoute.READER_SEARCH`），结果条与主菜单互斥显示，没有两级 dismiss 可排 | `parity/TXT-READER.md:485` |
 | 滚动默认带弹性（Android `EdgeEffect` 默认 spring） | ArkUI `Scroll` 默认 `EdgeEffect.None`，回弹要逐处显式声明；声明后行为一致 | `CODE-CONVENTIONS.md:214` |
+| `.rar` / `.7z` 归档读取（Android 靠 `me.zhanghai.android.libarchive` 的 C++ 绑定） | 系统 `liboharchive.so` 是裁剪过的 zip-only 读取端（native 探针实测 tar / tar.gz / 7z / rar4 / rar5 逐个 `OH_Archive_Reader_OpenFile` 全返回空），但 NDK 带完整交叉编译工具链，本项目自编 libarchive 3.7.7 加 liblzma 5.6.4 静态库接上，行为与上游一致 | `scripts/build-libarchive.sh`、`entry/src/main/cpp/archive_bridge.cpp`、`data/ArchiveImporter.ets` |
 
 ## 四、复核方式
 

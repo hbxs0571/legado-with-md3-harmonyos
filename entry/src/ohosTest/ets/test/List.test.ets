@@ -4,6 +4,7 @@ import readerAiTextTest from './ReaderAiText.test';
 import readerAudioDownloadTest from './ReaderAudioDownload.test';
 import changeSourceSettingsTest from './ChangeSourceSettings.test';
 import playerMorphFramesTest from './PlayerMorphFrames.test';
+import archiveImportTest from './ArchiveImport.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -12,4 +13,5 @@ export default function testsuite(): void {
   readerAudioDownloadTest();
   changeSourceSettingsTest();
   playerMorphFramesTest();
+  archiveImportTest();
 }

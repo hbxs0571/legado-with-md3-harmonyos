@@ -170,6 +170,15 @@
 
 `entry/src/main/resources/rawfile/txttoc/builtin-rules.json` 包含 27 条内置 TXT 目录规则。该文件与 [HapeLee/legado-with-MD3 的默认规则 JSON](https://github.com/HapeLee/legado-with-MD3/blob/main/app/src/main/assets/defaultData/txtTocRule.json) 逐字节一致；对应上游项目按 GPL-3.0 发布，本仓库随 GPL-3.0 许可分发。来源文件与本仓库文件的 SHA-256 均为 `a9b612ea996485bb99f67b3e25792602a8354d4abbc4fa74537395dc38375394`。
 
+## 原生第三方库（随 HAP 静态链接）
+
+| 组件 | 版本 | 许可 | 落点 | 说明 |
+| --- | --- | --- | --- | --- |
+| libarchive | 3.7.7 | BSD 2-Clause | `entry/libs/<abi>/libarchive.a`、`entry/src/main/cpp/archive_bridge.cpp` | 压缩包导入的读取端，对应上游 `me.zhanghai.android.libarchive`；许可全文 `licenses/BSD-2-Clause.txt`，应用内 `rawfile/licenses/BSD-2-Clause.txt` |
+| XZ Utils（liblzma） | 5.6.4 | 0BSD | `entry/libs/<abi>/liblzma.a` | libarchive 的 LZMA / LZMA2 解码器，7z 容器必需；许可全文 `licenses/0BSD.txt`，应用内 `rawfile/licenses/0BSD.txt` |
+
+两者都由 `scripts/build-libarchive.sh` 从上游源码交叉编译后落盘，随仓库提交；**源码树本身不随本仓库分发**，分发物只有静态库与头文件。应用内「第三方开源软件声明」页对应的文本是 `entry/src/main/resources/rawfile/licenses/THIRD-PARTY.txt` 的第 5、6 条。
+
 ## 正文排版引擎的算法来源
 
 `entry/src/main/ets/reader/ReaderTextLayoutEngine.ets` 的「建段落 → `layoutSync(width)` → 逐行取 `getLineMetrics(i)` 累高切页」这套算法参考 [wip3l/qingye-reader](https://github.com/wip3l/qingye-reader) 的 `entry/src/main/ets/core/reader/ReaderV2Paginator.ets`（`buildParagraph()` 建 `ParagraphBuilder`、`lineBottom()` = `topHeight + height`、逐行累 `y` 超界切页）。

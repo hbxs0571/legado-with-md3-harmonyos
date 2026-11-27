@@ -59,7 +59,7 @@ export struct OpenSourceLicensePage {
     Column() {
       CollapsingSettingsHeader({ title: '开源许可证', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
-      Text('应用主体遵循 GPL-3.0；图标遵循 Apache-2.0；在线书源引擎及其内嵌的 QuickJS 遵循 MIT（另有 Apache-2.0 的 NAPI wrapper）。')
+      Text('应用主体遵循 GPL-3.0；图标遵循 Apache-2.0；在线书源引擎及其内嵌的 QuickJS 遵循 MIT（另有 Apache-2.0 的 NAPI wrapper）；压缩包读取用的 libarchive 遵循 BSD 2-Clause，其依赖的 XZ Utils（liblzma）遵循 0BSD。')
         .fontSize(LABEL_MEDIUM).lineHeight(LABEL_MEDIUM_LINE_HEIGHT).fontColor('#C6C8D2')
         .width('100%').padding(14).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12)
         .margin({ left: 16, right: 16, bottom: 10 })

@@ -1,0 +1,6 @@
+{
+  "name": "liblegadoarchive.so",
+  "types": "./Index.d.ts",
+  "version": "1.0.0",
+  "description": "自编译 libarchive 3.7.7 的 N-API 桥：zip/tar/rar/rar5/7z 全格式解压"
+}

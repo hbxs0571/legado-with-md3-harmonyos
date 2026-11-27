@@ -1,5 +1,8 @@
 import { fileIo } from '@kit.CoreFileKit';
-import zlib from '@ohos.zlib';
+// 归档解压走自编译的 libarchive（entry/src/main/cpp/archive_bridge.cpp）：
+// 系统自带的 liboharchive.so 读取端是裁剪实现，实测只认 zip，而上游
+// utils/compress/LibArchiveUtils.kt 用的是完整 libarchive 绑定，zip/tar/rar/rar5/7z 全开。
+import { extract as extractArchive } from 'liblegadoarchive.so';
 import { Book } from '../model/Book';
 import { BookRepository, CreatedLocalBook } from './BookRepository';
 import { EpubRepository } from './EpubRepository';
@@ -10,12 +13,16 @@ export interface ArchiveImportResult {
   failedCount: number;
 }
 
-/** 上游 AppPattern.kt:46 bookFileRegex 的等价后缀表；rar/7z 不在内（平台 zlib 无该能力）。 */
+/** 上游 AppPattern.kt:46 bookFileRegex 的等价后缀表。 */
 const BOOK_SUFFIXES: string[] = ['.txt', '.epub', '.umd', '.pdf', '.mobi', '.azw3', '.azw'];
+/** 上游 AppPattern.kt:48 archiveFileRegex = `.*\.(zip|cbz|rar|7z)$`（忽略大小写）。 */
+const ARCHIVE_SUFFIXES: string[] = ['.zip', '.cbz', '.rar', '.7z'];
 /** 上游 LocalBook.kt:407-416 判漫画包用的图片后缀集合。 */
 const IMAGE_SUFFIXES: string[] = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp'];
 const MAX_ARCHIVE_BYTES: number = 128 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: number = 256 * 1024 * 1024;
+/** 与 EpubRepository.maximumArchiveEntries 同量级：防「解压出十万个条目」这类炸弹。 */
+const MAX_ARCHIVE_ENTRIES: number = 65535;
 
 /** 展开后的分类结果：书文件与图片文件都是绝对路径。 */
 export interface ExtractedArchive {
@@ -26,15 +33,21 @@ export interface ExtractedArchive {
 }
 
 export class ArchiveImporter {
-  /** 与 fileSuffixFilters / formatFromFileName 同口径：只认 zip / cbz。 */
+  /** 上游 ArchiveUtils.isArchive：archiveFileRegex 的等价判定（zip / cbz / rar / 7z）。 */
   static isArchiveUri(uri: string): boolean {
     const lower = uri.toLowerCase();
-    return lower.endsWith('.zip') || lower.endsWith('.cbz');
+    for (let index = 0; index < ARCHIVE_SUFFIXES.length; index += 1) {
+      const suffix = ARCHIVE_SUFFIXES[index];
+      if (suffix !== undefined && lower.endsWith(suffix)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
    * 展开一个压缩包并按后缀分类。解压目录按包名 md5 复用（表格 I6 判据），
-   * 同包二次导入不重新 decompressFile —— listBookEntries 与两个导入入口共用这一份，
+   * 同包二次导入不重新解压 —— listBookEntries 与两个导入入口共用这一份，
    * 不许各自复制一套解压逻辑。
    */
   private static async extract(context: Context, uri: string): Promise<ExtractedArchive> {
@@ -65,14 +78,13 @@ export class ArchiveImporter {
       } finally {
         fileIo.closeSync(source);
       }
-      // 复用 EPUB 的 ZIP 防护：条目数 / 中央目录 / 解压后大小 / 路径穿越，错误文案沿用「EPUB ZIP」措辞。
-      EpubRepository.validateBackupArchive(zipPath);
-      const expandedBytes = await zlib.getOriginalSize(zipPath);
-      if (expandedBytes <= 0 || expandedBytes > MAX_EXPANDED_BYTES) {
-        throw new Error('压缩包解压后超过 256 MB，已停止导入');
-      }
-      fileIo.mkdirSync(extractedDirectory, true);
-      await zlib.decompressFile(zipPath, extractedDirectory);
+      // 上游 ArchiveUtils.deCompress 把整个容器交给 LibArchiveUtils.unArchive：
+      // 逐条 readNextHeader + readDataIntoFd，边读边写，路径越界当场抛 SecurityException。
+      // 本地桥把条目数上限与解压总量上限一起下推（防 zip 炸弹），错误码在下面翻译成中文。
+      ArchiveImporter.ensureDirectory(extractedDirectory);
+      const extractCode = extractArchive(zipPath, extractedDirectory,
+        MAX_ARCHIVE_ENTRIES, MAX_EXPANDED_BYTES);
+      ArchiveImporter.throwIfExtractFailed(extractCode);
     }
 
     const files: string[] = [];
@@ -303,6 +315,35 @@ export class ArchiveImporter {
         out.push(full);
       }
     }
+  }
+
+  /**
+   * 把 native 侧返回码翻译成用户可读的错误。
+   *
+   * 桥的约定见 entry/src/main/cpp/types/liblegadoarchive/Index.d.ts：
+   * 0 成功；-1 打不开；-2 参数不合法；-3 条目超限；-4 解压量超限；-5 路径越界；
+   * 其余正数/负数为 libarchive 原始错误码（-30 = ARCHIVE_FATAL）。
+   */
+  private static throwIfExtractFailed(code: number): void {
+    if (code === 0) {
+      return;
+    }
+    if (code === -1) {
+      throw new Error('无法打开压缩包，文件可能已损坏或格式不受支持');
+    }
+    if (code === -2) {
+      throw new Error('压缩包路径无效');
+    }
+    if (code === -3) {
+      throw new Error('压缩包条目数超出支持范围，已停止导入');
+    }
+    if (code === -4) {
+      throw new Error('压缩包解压后超过 256 MB，已停止导入');
+    }
+    if (code === -5) {
+      throw new Error('压缩包内含越界路径，已停止导入');
+    }
+    throw new Error(`压缩包解析失败（错误码 ${code}）`);
   }
 
   private static ensureDirectory(path: string): void {

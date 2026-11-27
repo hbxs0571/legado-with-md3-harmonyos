@@ -777,7 +777,8 @@ private static rememberEffectiveReplaceRules(bookId: string, chapterIndex: numbe
    * maxSelectNumber 由 1 改成 500（批 10 的 :554）：SDK 声明里 0 没有「不限」语义，
    * 写 500 在基线 12 上安全，在 API 21+ 等价于不限。
    * 后缀见 pickLocalBookUris：各本地书格式与压缩包都能选，在 importSingleUri 按后缀分流。
-   * TXT / EPUB 走现有解析器；PDF / MOBI / AZW3 / UMD / 压缩包的解析器后续批次接入，当前导入给出明确的不支持提示；rar / 7z 暂不支持（平台无能力）。
+   * 各格式都由 importSingleUri 分流到对应仓储：TXT / EPUB / PDF / MOBI / AZW3 / UMD 各有解析器，
+   * 压缩包（zip / cbz / rar / 7z）走 ArchiveImporter，解压靠自编 libarchive（r380）。
    */
   static async importLocalBook(context: Context,
     maxLengthWithNoToc: number = 3000): Promise<CreatedLocalBook | undefined> {
@@ -798,7 +799,9 @@ private static rememberEffectiveReplaceRules(bookId: string, chapterIndex: numbe
       // 并成一项，避免用户在系统选择器里选不到 .azw。
       'MOBI 电子书|.mobi,.azw,.azw3',
       'UMD 电子书|.umd',
-      '压缩包|.zip,.cbz'
+      // 上游 OpenMultipleDocuments 不限后缀；本地是显式过滤器，必须把 rar / 7z 也列上，
+      // 否则 ArchiveImporter 认得这两个后缀但用户在系统选择器里选不到。
+      '压缩包|.zip,.cbz,.rar,.7z'
     ];
     options.maxSelectNumber = 500;
     const documentPicker = new picker.DocumentViewPicker(context);

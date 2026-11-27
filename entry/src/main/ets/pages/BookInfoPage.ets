@@ -2655,14 +2655,6 @@ export struct BookInfoPage {
       return;
     }
     if (WebFileCoordinator.isArchiveFile(file.name)) {
-      if (!WebFileCoordinator.isDecompressible(file.name)) {
-        // 平台 zlib 只解 zip / cbz；rar / 7z 上游能解，本地必须说清而不是静默失败。
-        this.unsupportedFileName = file.name;
-        this.unsupportedFileUrl = file.url;
-        this.unsupportedOpenAfterImport = this.webFileOpenAfterImport;
-        this.unsupportedVisible = true;
-        return;
-      }
       this.isBusy = true;
       try {
         const downloaded = await this.downloadWebFile(file);

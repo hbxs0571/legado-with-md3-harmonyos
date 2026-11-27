@@ -1080,8 +1080,9 @@ B 块唯一的 `未接` 行（页眉/页脚独立字体）已于 2026-10-31 复�
 
 - **现象**：`docs/FEATURES.md:26` 仍写「导入本地书：系统文件选择器，只列 `.txt` 与 `.epub`（`data/BookRepository.ets:437` 的 `fileSuffixFilters`）」，实际 `fileSuffixFilters` 已是七项（TXT / EPUB / PDF / MOBI / AZW3 / UMD / 压缩包），行号也从 `:437` 漂到 `:502` 一带。
 - **根因**：r344 的范围文档改动按任务书只点了 `docs/PROJECT.md:9` 与 `docs/FEATURES.md:13` 两处，这一行不在点名范围，未擅自扩大改动。
-- **补法**：把该行的后缀清单与行号更新为七项，并说明 rar / 7z 不在其中（平台无能力）。
+- **补法**：把该行的后缀清单与行号更新为七项（r380 起压缩包一项含 `.rar` / `.7z`）。
 - **验收**：无屏幕现象；以 `grep -n '只列' docs/FEATURES.md` 不再只命中 `.txt` 与 `.epub` 两项为准。
+- **已解决（r380）**：`docs/FEATURES.md:27` 已改为六种格式加压缩包七项，行号订正为 `:795`-`:804`、`maxSelectNumber` 在 `:805`，压缩包一项写明 `.zip,.cbz,.rar,.7z`。
 
 **KI-FMT4 ruby 注音删除是字符级近似，中文注音会留残形** —— 关联 E7
 
@@ -2925,12 +2926,12 @@ README 只提了已读/未读，实际有五个阅读状态组（在读 / 未读
 - 现在这种「多选 + 确认页」的形态，**功能目的已经达成**：导入前就知道哪本已上架，可勾选，可批量导入。
 - 上游那种「进目录 → 逐层浏览 → 一键递归扫描 → 平铺列表」**做不到**，卡点在「列目录」这一条，不是缺一个开关。
 - 可做的近似有两条：①选目录用 `selectMode: FOLDER`，拿到目录 URI 后回填进下一次 `DocumentSelectOptions.defaultFilePathUri`（`@since 10`），让系统选择器停在该目录继续浏览，应用始终不自己枚举；②把上次导入目录持久化，下次直接弹在该目录。两条都只能做「浏览感」，做不了「一次扫完整棵树」。
-- 压缩包覆盖也不同：上游白名单认 `zip` / `cbz` / `rar` / `7z`（`AppPattern.kt:48`），本地选择器只放 `.zip,.cbz`（`BookRepository.ets:757`）。
+- 压缩包覆盖也不同：上游白名单认 `zip` / `cbz` / `rar` / `7z`（`AppPattern.kt:48`），本地选择器四项都放（`.zip,.cbz,.rar,.7z`，`BookRepository.ets` 的 `fileSuffixFilters`）。
 
 ### 七、顺带发现（本轮只记，未改源码）
 
 - `data/BookRepository.ets:734` 注释写「写 500 在基线 12 上安全，在 API 21+ 等价于不限」，而 SDK 里 `maxSelectNumber` 的 JSDoc 原文是「In API version 23 and later versions, the maximum number of files that can be selected at a time is not limited.」——是 **23**，不是 21+。口径差一档，功能无影响。
-- `data/BookRepository.ets:736` 仍是旧账：「TXT / EPUB 走现有解析器；PDF / MOBI / AZW3 / UMD / 压缩包的解析器后续批次接入，当前导入给出明确的不支持提示；rar / 7z 暂不支持（平台无能力）」。实测 `importSingleUri` 早已分流：`:793` 的 `pdf` → `PdfRepository.importFromUri`，`:810`/`:812` 的 `mobi` → `MobiRepository.importFromUri`，`:817` 的 `umd`；格式判定 `formatFromFileName` 在 `:1333`。→ 除 rar / 7z 那句，其余描述已过时。
+- `data/BookRepository.ets:736` 仍是旧账：「TXT / EPUB 走现有解析器；PDF / MOBI / AZW3 / UMD / 压缩包的解析器后续批次接入，当前导入给出明确的不支持提示；rar / 7z 暂不支持（平台无能力）」。实测 `importSingleUri` 早已分流：`:793` 的 `pdf` → `PdfRepository.importFromUri`，`:810`/`:812` 的 `mobi` → `MobiRepository.importFromUri`，`:817` 的 `umd`；格式判定 `formatFromFileName` 在 `:1333`。→ 该段整体过时（含 rar / 7z 那句，r380 已支持）。
 - `pages/LocalBookImportPage.ets:18` 的注释把「能选目录」与「列不出目录」混成一句，将来改代码时建议顺手改成「能选目录（`selectMode: FOLDER`），但列不出目录内容（`fs.listFile` 只吃沙箱路径）」。本轮按「只写文档」的指示没动源码。
 - `docs/FEATURES.md` 第一章「导入本地书」原写 `data/BookRepository.ets:534`-`:542` 的 `fileSuffixFilters`，实测已漂到 `:749`-`:758`，本轮随这次改动一并订正。
 

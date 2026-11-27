@@ -4,6 +4,8 @@
 oh_modules/
 node_modules/
 **/build/
+# CMake 中间产物（externalNativeOptions 构建时生成）
+**/.cxx/
 local.properties
 # Python 脚本运行时产物（scripts/ 下的校验脚本会生成）
 __pycache__/

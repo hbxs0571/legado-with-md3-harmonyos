@@ -35,4 +35,24 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
 产物通常位于 entry/build/default/outputs/default/entry-default-unsigned.hap。当前没有 signingConfigs，未签名包不是面向普通用户直接安装的正式发行物。自行安装须按自己的设备和开发者配置完成匹配签名；不要把私钥、密码或 Profile 提交到 Git。
 
+## 原生依赖（libarchive 与 liblzma）
+
+`entry/src/main/cpp/` 是唯一需要 NDK 编译的部分：`archive_bridge.cpp` 把 libarchive 包成 N-API 模块（`legadoarchive`），供 `data/ArchiveImporter.ets` 解压 zip / cbz / rar / 7z。系统 `liboharchive.so` 是裁剪过的 zip-only 读取端（tar / 7z / rar 全部打不开，已实测），所以这里静态链接自编译的库。
+
+两个库都是源码编译后落盘、随仓库提交，日常构建不需要重编：
+
+- `entry/libs/include/` —— `archive.h`、`archive_entry.h`、`lzma.h` 与 `lzma/` 头文件
+- `entry/libs/<abi>/{libarchive.a,liblzma.a}` —— 目前备了 `arm64-v8a` 与 `x86_64`
+
+需要重编（换 libarchive 版本、加新 ABI）时跑：
+
+```bash
+bash scripts/build-libarchive.sh            # 默认 x86_64 arm64-v8a
+bash scripts/build-libarchive.sh arm64-v8a  # 只编一个 ABI
+```
+
+脚本幂等：源码缓存在 `tmp/archive-src/`，已编译过的 ABI 会跳过；从 codeload 下载 libarchive 3.7.7 与 xz 5.6.4（liblzma 是 7z 的 LZMA2 解码必需），用 `native/build/cmake/ohos.toolchain.cmake` 交叉编译，最后把头文件收集到 `entry/libs/include/`。
+
+两个易踩的点：libarchive 的 `FIND_PACKAGE(LibLZMA)` 不认 `CMAKE_PREFIX_PATH`，必须显式传 `-DLIBLZMA_INCLUDE_DIR` / `-DLIBLZMA_LIBRARY_RELEASE`；且 NOTFOUND 结果会被 CMake 缓存住，改参数前要先删 build 目录（脚本里有脏缓存自检）。
+
 本仓库不依赖父目录 Android 工程；上游只作为来源参照。entry 不声明直接运行时 NPM 依赖；根清单为 `ohosTest` 提供 Hypium 开发依赖并带有锁文件。HarmonyOS SDK 与 Hvigor 构建插件仍是必需依赖。干净构建的实际结果见 `VALIDATION.md`。

@@ -24,8 +24,6 @@ export interface BookInfoWebFile {
 const BOOK_SUFFIXES: string[] = ['.txt', '.epub', '.umd', '.pdf', '.mobi', '.azw3', '.azw'];
 /** 上游 `AppPattern.kt:48` `archiveFileRegex` 的后缀表（含 rar / 7z）。 */
 const ARCHIVE_SUFFIXES: string[] = ['.zip', '.cbz', '.rar', '.7z'];
-/** 平台 zlib 只解 zip 系；rar / 7z 认得出来但解不了，要给出明确提示而不是静默失败。 */
-const DECOMPRESSIBLE_SUFFIXES: string[] = ['.zip', '.cbz'];
 
 export class WebFileCoordinator {
   /** 上游 `BookInfoWebFile.isSupported`：是不是可直接导入的电子书文件。 */
@@ -41,15 +39,6 @@ export class WebFileCoordinator {
   static isArchiveFile(name: string): boolean {
     const lower = name.toLowerCase();
     for (const suffix of ARCHIVE_SUFFIXES) {
-      if (lower.endsWith(suffix)) { return true; }
-    }
-    return false;
-  }
-
-  /** 本平台能不能真解开这个包（只有 zip 系）。 */
-  static isDecompressible(name: string): boolean {
-    const lower = name.toLowerCase();
-    for (const suffix of DECOMPRESSIBLE_SUFFIXES) {
       if (lower.endsWith(suffix)) { return true; }
     }
     return false;
