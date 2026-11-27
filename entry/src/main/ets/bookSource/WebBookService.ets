@@ -4,6 +4,9 @@ import {
   AnalyzeRule, AnalyzeUrl, BookSource, BookSourceScriptRunner, BookUrlResolver, HttpResponse
 } from '@legado/sourceengine';
 import { AppLog } from '../lib/AppLog';
+import { decodeEntities } from '../lib/HtmlDom';
+import { formatKeepImg } from '../lib/HtmlFormatter';
+import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
 import { SourceHttp } from './SourceHttp';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem } from './SourceModels';
 
@@ -294,7 +297,7 @@ export class WebBookService {
   }
 
   /**
-   * 第四步：正文。取章节页 → getStringList(content) → 拼接。
+   * 第四步：正文。取章节页 → getStringList(content) → 拼接 → 内置净化。
    * replaceRegex 由 AnalyzeRule.getStringList 内的 ## 处理器承担，无需再做一遍。
    * 任务书 6.4 坑 3：ruleContent.webJs / subContent 引擎没有，有这些字段的源返回部分结果。
    */
@@ -306,6 +309,49 @@ export class WebBookService {
     const base = fetched.base;
     const rule = WebBookService.newRule(resp.body, base, '', 1);
     const parts = rule.getStringList(cr.content);
-    return parts.join('\n').trim();
+    return WebBookService.purifyContent(parts.join('\n').trim(), base);
+  }
+
+  /**
+   * 内置净化格式化，对齐上游 `BookContent.analyzeContent`（`model/webBook/BookContent.kt:230-250`）
+   * 的 `if (!book.isAudio && !book.isVideo)` 四步：
+   *
+   * ① 若开启「适配书籍自带特殊样式」，先把 `<usehtml>…</usehtml>` 换成占位符——
+   *    否则第 ② 步会把这些富文本块里的标签一并删掉，正文里的字体/颜色样式就没了。
+   * ② `HtmlFormatter.formatKeepImg` 清掉除 `<img>` 以外的所有标签，并把图片地址绝对化。
+   *    这一步正是「正文里 `<div id="content">` 被当文字渲染」的修法。
+   * ③ 反转义 HTML 实体（`&nbsp;` → 空格、`&lt;` → `<` 等）。
+   * ④ 还原 ① 的占位符。
+   *
+   * `redirectUrl` 传章节页的最终地址（`BookUrlResolver.effectiveBase` 已跟随重定向），
+   * 对应上游 `AnalyzeRule.setRedirectUrl`；相对图片地址按它解析。
+   *
+   * 公开是为了让 ohosTest 直接验四步净化的结果——上游这一步是 `BookContent.analyzeContent`
+   * 的内联代码，本地抽成静态方法后才能脱离网络单测。
+   */
+  static purifyContent(content: string, redirectUrl: string): string {
+    if (content.length === 0) { return content; }
+    let text: string = content;
+    // ① 富文本占位。占位符与存值都照上游 `BookContent.kt:239-243` 原文：
+    //    占位符是 `{usehtml_<序号>}`，存值是匹配到的整块原文（原样，不额外加换行）。
+    const useHtmlMap: Map<string, string> = new Map<string, string>();
+    if (ReaderSettingsRepository.adaptSpecialStyleEnabled()) {
+      text = text.replace(/<usehtml>[\s\S]*?<\/usehtml>/g, (matched: string) => {
+        const placeholder: string = `{usehtml_${useHtmlMap.size}}`;
+        useHtmlMap.set(placeholder, matched);
+        return placeholder;
+      });
+    }
+    // ② 内置净化：只留 <img>，其余标签删掉。
+    text = formatKeepImg(text, redirectUrl);
+    // ③ 实体反转义。上游先判 `indexOf('&') > -1` 再解，避免对无实体的正文白跑一遍正则。
+    if (text.indexOf('&') > -1) {
+      text = decodeEntities(text);
+    }
+    // ④ 还原富文本块。占位符若被第 ② 步的段首缩进加了全角空格，仍是子串、照样能匹配。
+    useHtmlMap.forEach((original: string, placeholder: string) => {
+      text = text.split(placeholder).join(original);
+    });
+    return text.trim();
   }
 }

@@ -825,6 +825,16 @@ export function copyReaderBackgroundStyles(styles: ReaderBackgroundStyle[]): Rea
 
 export class ReaderSettingsRepository {
   private static readonly preferenceName: string = 'legado_reader_settings';
+  /**
+   * `adaptSpecialStyle` 的进程内快照，供拿不到 Context 的调用方同步读取。
+   *
+   * 上游 `readSettingsGateway.currentSettings` 是全局单例，`BookContent.analyzeContent`（抓取侧）
+   * 直接同步读它；本地设置存在 preferences 里、读要 Context 且是异步的，而正文抓取
+   * （`WebBookService.getContent`）没有 Context 也不该为一次读设置去开库。
+   * 所以 `load`/`save` 各写一份到这里，读侧同步取——语义与上游单例一致，只是快照时机明确。
+   * 默认 `true` 对齐上游 `ReadSettings.adaptSpecialStyle: Boolean = true`（`ReadSettings.kt:18`）。
+   */
+  private static adaptSpecialStyleSnapshot: boolean = true;
   private static saveQueue: Promise<void> = Promise.resolve();
 
   static async load(context: Context): Promise<ReaderSettingsSnapshot> {
@@ -1352,7 +1362,7 @@ export class ReaderSettingsRepository {
         await store.put('paperStyleVersion', 1);
         await store.flush();
       }
-      return {
+      const snapshot: ReaderSettingsSnapshot = {
         backgroundStyles: backgroundStyles,
         paddingSettings: {
           paddingTop: ReaderSettingsRepository.normalizeInteger(paddingTopValue, 0, 300, defaults.paddingSettings.paddingTop),
@@ -1648,9 +1658,19 @@ export class ReaderSettingsRepository {
           eyeProtectionEndTime: ReaderSettingsRepository.normalizeTime(
             eyeProtectionEndTimeValue, defaults.eyeProtectionEndTime)
       };
+      ReaderSettingsRepository.adaptSpecialStyleSnapshot = snapshot.adaptSpecialStyle;
+      return snapshot;
     } catch (_) {
       return defaults;
     }
+  }
+
+  /**
+   * 同步读「适配书籍自带特殊样式」，对齐上游 `readSettingsGateway.currentSettings.adaptSpecialStyle`。
+   * 供没有 Context 的抓取侧（`WebBookService`）判定要不要保留 `<usehtml>` 富文本块。
+   */
+  static adaptSpecialStyleEnabled(): boolean {
+    return ReaderSettingsRepository.adaptSpecialStyleSnapshot;
   }
 
   static save(context: Context, settings: ReaderSettingsSnapshot): Promise<void> {
@@ -1765,6 +1785,8 @@ export class ReaderSettingsRepository {
       await store.put('useZhLayout', settings.useZhLayout === true);
       await store.put('paddingDisplayCutouts', settings.paddingDisplayCutouts === true);
       await store.put('adaptSpecialStyle', settings.adaptSpecialStyle !== false);
+      // 抓取侧读的是快照，保存后立刻同步，避免「刚改完设置、下一章还按旧值净化」。
+      ReaderSettingsRepository.adaptSpecialStyleSnapshot = settings.adaptSpecialStyle !== false;
       await store.put('readMenuBottomCornerRadius',
         Math.max(0, Math.min(32, Math.round(settings.readMenuBottomCornerRadius))));
       await store.put('readMenuFloatingBottomBar', settings.readMenuFloatingBottomBar !== false);

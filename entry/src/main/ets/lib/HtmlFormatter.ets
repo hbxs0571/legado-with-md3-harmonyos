@@ -1,4 +1,5 @@
 import { decodeEntities, HtmlNode, innerHtml, parseBodyFragment, removeByTagNames } from './HtmlDom';
+import { BookImageService } from '../bookSource/BookImageService';
 
 /**
  * 把书源给的富文本简介洗成纯文本，对齐上游
@@ -30,6 +31,22 @@ const WRAP_HTML_REGEX: RegExp = /<\/?(?:div|p|br|hr|h\d|article|dd|dl)[^>]*>/g;
 const COMMENT_REGEX: RegExp = /<!--[^>]*-->/g;
 /** 上游 `otherHtmlRegex`：`</?[a-zA-Z]+(?=[ >])[^<>]*>`，只删后接空格或 `>` 的标签名。 */
 const OTHER_HTML_REGEX: RegExp = /<\/?[a-zA-Z]+(?=[ >])[^<>]*>/g;
+/** 上游 `notImgHtmlRegex`：删掉除 `<img>` 以外的所有标签（`(?!img)` 负向前瞻保留图片）。 */
+const NOT_IMG_HTML_REGEX: RegExp = /<\/?(?!img)[a-zA-Z]+(?=[ >])[^<>]*>/g;
+/**
+ * 上游 `formatImagePattern`（`HtmlFormatter.kt:41-44`）的三个捕获分支，从上到下依次尝试：
+ * ① src 里带 `{...}` 模板占位（书源规则残留，需要整段当参数而不是当地址）；
+ * ② 常规 `src` / `data-src`；
+ * ③ 任意 `data-*` 懒加载属性。
+ * 上游注释说明「正则的 `|` 处于顶端而不处于（）中时具有类似 `||` 的熔断效果」，
+ * 即三个分支各带自己的捕获组，命中哪个就用哪个组——这里保持同样的写法。
+ */
+const FORMAT_IMAGE_PATTERN: RegExp = new RegExp(
+  '<img[^>]*\\ssrc\\s*=\\s*[\'"]([^\'"{>]*\\{(?:[^{}]|\\{[^}>]+\\})+\\})[\'"][^>]*>' +
+  '|<img[^>]*\\s(?:data-src|src)\\s*=\\s*[\'"]([^\'">]+)[\'"][^>]*>' +
+  '|<img[^>]*\\sdata-[^=>]*=\\s*[\'"]([^\'">]*)[\'"][^>]*>', 'gi');
+/** 上游 `AnalyzeUrl.paramPattern`（`AnalyzeUrl.kt:799`）：逗号分隔的额外请求参数前缀。 */
+const PARAM_PATTERN: RegExp = /\s*,\s*(?=\{)/;
 /** 上游 `indent1Regex`。 */
 const INDENT1_REGEX: RegExp = /\s*\n+\s*/g;
 /** 上游 `indent2Regex`。 */
@@ -215,6 +232,63 @@ export function formatReadableText(html: string): string {
  */
 export function stripIntroDecorations(text: string): string {
   return text.replace(INTRO_PREFIX_REGEX, '').replace(ON_CLICK_SUFFIX_REGEX, '');
+}
+
+/**
+ * 上游 `formatKeepImg(html, redirectUrl)`（`utils/HtmlFormatter.kt:154-186`）：正文净化入口。
+ *
+ * 与 `formatHtml` 的区别只有一条：**保留 `<img>` 标签**。正文里的图片要留给下游
+ * `BookImageService` 下载并改写成本地路径，其余标签（含 `<div>`、`<br>`、`<span>` 带的一堆样式）
+ * 一律清掉——这正是「正文里 `<div id="content">` 被当文字渲染」的直接修法。
+ *
+ * 图片不是原样留下：上游会重新拼成 `<img src="绝对地址">`，因为
+ * ① 书源给的常是相对路径，脱离章节页就取不到；
+ * ② 原标签上挂着 `onclick`/`width`/`style` 等属性，留着会污染后续渲染；
+ * ③ 部分站点把地址写在 `data-src` 或带 `{...}` 的模板里，需要按三个分支分别取。
+ *
+ * `redirectUrl` 是章节页的最终地址（跟随重定向之后），相对路径按它解析；传空串时
+ * 保持原样 trim，与上游 `getAbsoluteURL(null, ...)` 一致。
+ */
+export function formatKeepImg(html: string, redirectUrl: string): string {
+  if (html === undefined || html === null || html.length === 0) { return ''; }
+  // 第一步：只留 `<img>`，其余标签连同属性一起删（`format` 还会统一段首缩进与空白）。
+  const keepImgHtml: string = format(html, NOT_IMG_HTML_REGEX, PARAGRAPH_INDENT);
+  // 第二步：逐张图片重拼成绝对地址。每次新建 RegExp，避免模块级 `g` 正则的 lastIndex
+  // 在多次调用之间残留（上游 Kotlin 的 `findAll` 无此状态）。
+  const pattern: RegExp = new RegExp(FORMAT_IMAGE_PATTERN.source, 'gi');
+  const parts: string[] = [];
+  let appendPos: number = 0;
+  let match: RegExpExecArray | null = pattern.exec(keepImgHtml);
+  while (match !== null) {
+    let param: string = '';
+    let rawUrl: string = '';
+    const templated: string | undefined = match[1];
+    if (templated !== undefined) {
+      // ① 带 `{...}` 模板的分支：上游把 `,` 之后的部分当额外参数（如 `,{...}` 里的规则），
+      //    地址只取逗号之前。命中模板说明这不是真实 URL，交给下游规则处理。
+      const urlMatch: RegExpExecArray | null = PARAM_PATTERN.exec(templated);
+      if (urlMatch !== null) {
+        param = ',' + templated.substring(urlMatch.index + urlMatch[0].length);
+        rawUrl = templated.substring(0, urlMatch.index);
+      } else {
+        rawUrl = templated;
+      }
+    } else if (match[2] !== undefined) {
+      rawUrl = match[2];
+    } else if (match[3] !== undefined) {
+      rawUrl = match[3];
+    }
+    parts.push(keepImgHtml.substring(appendPos, match.index));
+    // 绝对化交给 BookImageService.absoluteUrl：它逐条对齐上游 NetworkUtils.getAbsoluteURL
+    // （data: 原样、javascript: 空串、已是绝对地址原样、base 取逗号前一段）。
+    parts.push('<img src="' + BookImageService.absoluteUrl(redirectUrl, rawUrl) + param + '">');
+    appendPos = match.index + match[0].length;
+    match = pattern.exec(keepImgHtml);
+  }
+  if (appendPos < keepImgHtml.length) {
+    parts.push(keepImgHtml.substring(appendPos, keepImgHtml.length));
+  }
+  return parts.join('');
 }
 
 /**

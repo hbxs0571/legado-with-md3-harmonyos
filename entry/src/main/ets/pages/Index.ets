@@ -49,7 +49,7 @@ import {
 import { ChangeSourceCoordinator, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
 import { BookSourceRuntime } from '../bookSource/BookSourceRuntime';
 import { AutoChangeSource } from '../bookSource/AutoChangeSource';
-import { SearchBookItem, RemoteChapter } from '../bookSource/SourceModels';
+import { SearchBookItem, RemoteChapter, RemoteBookDetail } from '../bookSource/SourceModels';
 import { SourceLoginSheet } from '../components/booksource/SourceLoginSheet';
 import { SourceWebPage } from './SourceWebPage';
 import { BookSourceDebugPage } from './BookSourceDebugPage';
@@ -9734,7 +9734,10 @@ private canWriteInto(dir: string): boolean {
       isLocal: false,
       origin: origin,
       originName: source.originName,
-      tocUrl: source.tocUrl.length > 0 ? source.tocUrl : bookUrl,
+      // 上游 SearchBook.tocUrl 默认空串（SearchBook.kt:46），回退只发生在详情解析时
+      // （BookInfo.kt:163-165：tocUrl 空才用 baseUrl）。这里绝不能提前回退成 bookUrl，
+      // 否则「tocUrl 为空则先取详情」的判据（upBook / RefreshTocUseCase）永远不成立。
+      tocUrl: source.tocUrl,
       notShelf: notShelf,
       order: Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1
     };
@@ -9788,6 +9791,9 @@ private canWriteInto(dir: string): boolean {
           AppLog.put('未上架书目落库失败：' + error.message);
         });
       }
+      // 上游 upBook（BookInfoViewModel.kt:1252-1254）：tocUrl 为空且非本地书时先取详情，
+      // 由 BookInfo.analyzeBookInfo 把 ruleBookInfo.tocUrl 解析出的真实目录地址写回书上。
+      this.fillOnlineBookTocUrl(target);
     }
     this.openBookInfo(target);
   }
@@ -9919,20 +9925,178 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('当前上下文不可用，无法保存书架');
       return;
     }
-    const nextBook = BookRepository.copyBook(incoming);
+    this.addOnlineBookToShelfWithToc(context, incoming).catch((error: Error) => {
+      this.showUnavailableAction('加入书架失败：' + error.message);
+    });
+  }
+
+  /**
+   * 入架前补齐在线书的目录地址与章节行。
+   *
+   * 上游 `BookInfoViewModel.addToBookshelf`（:927-963）不是单纯 insert 书行：
+   * 它 `bookRepository.insert(b)` 之后紧跟 `bookRepository.insertChapters(*currentChapterList)`，
+   * 而 `currentChapterList` 来自 `loadBookInfo` → `loadChapter` —— 也就是**先取详情拿 tocUrl、
+   * 再按 tocUrl 取目录**，两份数据一起入架。本地此前只写 books 行不写 chapters，
+   * 于是 tocUrl 被钉在详情页地址、chapters 表 0 行，点「阅读」必报「在线目录为空」。
+   */
+  private async addOnlineBookToShelfWithToc(context: Context, incoming: Book): Promise<void> {
+    let nextBook = BookRepository.copyBook(incoming);
     nextBook.notShelf = false;
     if ((nextBook.order ?? 0) === 0) {
       nextBook.order = Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1;
     }
-    const saved = BookRepository.saveImportedBooks(context, [nextBook]
+    // ① 补详情（上游 upBook → loadBookInfo → WebBook.getBookInfoAwait）。
+    //    失败不挡入架：书还是那本书，只是目录地址得等下次刷新目录时再补。
+    if (!nextBook.isLocal) {
+      const detail = await this.fetchOnlineBookDetail(nextBook);
+      if (detail !== undefined) {
+        nextBook = this.applyOnlineBookDetail(nextBook, detail);
+      }
+    }
+    // ② 取目录（上游 loadChapter → WebBook.getChapterListAwait）。同样失败不挡入架。
+    let rows: BookChapter[] = [];
+    if (!nextBook.isLocal) {
+      rows = await this.fetchOnlineBookChapters(nextBook);
+      if (rows.length > 0) {
+        nextBook.chapterCount = String(rows.length);
+        const latest = rows[rows.length - 1].title;
+        if (latest.length > 0) {
+          nextBook.latestChapterTitle = latest;
+        }
+      }
+    }
+    await BookRepository.saveImportedBooks(context, [nextBook]
       .filter((book: Book) => BookRepository.isPersistableBook(book)));
-    saved.then(() => {
-      this.books = [...this.books, nextBook];
-      this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !BookRepository.isSameBook(book, nextBook));
-      this.selectedBook = nextBook;
-      this.showUnavailableAction('书籍已添加到书架');
+    if (rows.length > 0) {
+      await BookRepository.saveChapters(context, nextBook.contentPath ?? '', rows);
+    }
+    this.books = [...this.books, nextBook];
+    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !BookRepository.isSameBook(book, nextBook));
+    this.selectedBook = nextBook;
+    this.showUnavailableAction('书籍已添加到书架');
+  }
+
+  /**
+   * 取在线书详情（上游 `WebBook.getBookInfoAwait`）。书源不存在或取数失败返回 undefined，
+   * 调用方按「补不上就先用搜索结果那份元信息」处理，不阻断主流程。
+   */
+  private async fetchOnlineBookDetail(book: Book): Promise<RemoteBookDetail | undefined> {
+    const sourceUrl = book.origin ?? '';
+    const bookUrl = book.contentPath ?? '';
+    if (sourceUrl.length === 0 || bookUrl.length === 0) {
+      return undefined;
+    }
+    try {
+      return await BookSourceRuntime.detail(sourceUrl, bookUrl);
+    } catch (error) {
+      AppLog.put('取在线书详情失败：' + (error as Error).message);
+      return undefined;
+    }
+  }
+
+  /**
+   * 把详情结果并回书对象。只搬上游 `BookInfo.analyzeBookInfo` 会改的那几项，
+   * **不覆盖用户可能已经改过的书名/作者**（本地没有 ruleBookInfo.canReName，一律不改名）。
+   */
+  private applyOnlineBookDetail(book: Book, detail: RemoteBookDetail): Book {
+    const merged = BookRepository.copyBook(book);
+    // 上游 BookInfo.kt:163-165：tocUrl 取 ruleBookInfo.tocUrl 的解析结果，解析不到才回退 baseUrl；
+    // WebBookService.getBookInfo 已按同一口径做过 resolve + 回退。
+    if (detail.tocUrl.length > 0) {
+      merged.tocUrl = detail.tocUrl;
+    }
+    if (merged.author.length === 0 && detail.author.length > 0) {
+      merged.author = detail.author;
+    }
+    if (detail.kind.length > 0) {
+      merged.kind = detail.kind;
+    }
+    if (detail.coverUrl.length > 0 && (merged.coverUri ?? '').length === 0) {
+      merged.coverUri = detail.coverUrl;
+    }
+    if (detail.intro.length > 0) {
+      merged.description = detail.intro;
+    }
+    if (detail.lastChapter.length > 0) {
+      merged.latestChapterTitle = detail.lastChapter;
+    }
+    if (detail.wordCount.length > 0) {
+      merged.wordCount = detail.wordCount;
+    }
+    return merged;
+  }
+
+  /** 按书上的 tocUrl 取目录（上游 `WebBook.getChapterListAwait`），失败返回空数组。 */
+  private async fetchOnlineBookChapters(book: Book): Promise<BookChapter[]> {
+    const sourceUrl = book.origin ?? '';
+    const bookUrl = book.contentPath ?? '';
+    const tocUrl = book.tocUrl ?? '';
+    if (sourceUrl.length === 0 || bookUrl.length === 0) {
+      return [];
+    }
+    let remote: RemoteChapter[] = [];
+    try {
+      remote = await BookSourceRuntime.toc(sourceUrl, bookUrl, tocUrl);
+    } catch (error) {
+      AppLog.put('取在线书目录失败：' + (error as Error).message);
+      return [];
+    }
+    const bookKey = bookUrl;
+    const rows: BookChapter[] = [];
+    for (let index = 0; index < remote.length; index++) {
+      const chapter = remote[index];
+      const volume = chapter.isVolume === true;
+      rows.push({
+        url: chapter.url,
+        title: chapter.title,
+        isVolume: volume,
+        tocLevel: volume ? 0 : 1,
+        bookUrl: bookKey,
+        index: index
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * 详情页打开时补一次在线书的目录地址（上游 `upBook` → `loadBookInfo`）。
+   * 只在 tocUrl 为空时跑，避免每次进详情都打一次网络；补到就静默写回，不弹提示。
+   */
+  private fillOnlineBookTocUrl(book: Book): void {
+    if (book.isLocal) {
+      return;
+    }
+    if ((book.tocUrl ?? '').length > 0) {
+      return;
+    }
+    const sourceUrl = book.origin ?? '';
+    const bookUrl = book.contentPath ?? '';
+    if (sourceUrl.length === 0 || bookUrl.length === 0) {
+      return;
+    }
+    BookSourceRuntime.detail(sourceUrl, bookUrl).then((detail: RemoteBookDetail) => {
+      if (detail.tocUrl.length === 0) {
+        return;
+      }
+      const next = this.applyOnlineBookDetail(book, detail);
+      const updated = this.books.map((item: Book) =>
+        BookRepository.isSameBook(item, book) ? next : item);
+      this.books = updated;
+      this.notShelfBooks = this.notShelfBooks.map((item: Book) =>
+        BookRepository.isSameBook(item, book) ? next : item);
+      if (BookRepository.isSameBook(this.selectedBook, book)) {
+        this.selectedBook = next;
+      }
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      BookRepository.saveImportedBooks(context, [next]
+        .filter((item: Book) => BookRepository.isPersistableBook(item))).catch((error: Error) => {
+        AppLog.put('回写在线书目录地址失败：' + error.message);
+      });
     }).catch((error: Error) => {
-      this.showUnavailableAction('加入书架失败：' + error.message);
+      AppLog.put('补在线书目录地址失败：' + error.message);
     });
   }
 

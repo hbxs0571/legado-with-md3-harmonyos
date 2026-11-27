@@ -6,6 +6,8 @@ import changeSourceSettingsTest from './ChangeSourceSettings.test';
 import playerMorphFramesTest from './PlayerMorphFrames.test';
 import archiveImportTest from './ArchiveImport.test';
 import sonicPitchTest from './SonicPitch.test';
+import htmlPurifyTest from './HtmlPurify.test';
+import htmlPurifyChainTest from './HtmlPurifyChain.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -16,4 +18,6 @@ export default function testsuite(): void {
   playerMorphFramesTest();
   archiveImportTest();
   sonicPitchTest();
+  htmlPurifyTest();
+  htmlPurifyChainTest();
 }
