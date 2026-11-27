@@ -409,3 +409,20 @@ export struct XxxPage {
 真实案例：`docs/VALIDATION.md:1589` 写 `edgeEffect(EdgeEffect.Spring` **97 处**，实测 **55** 处。差的 42 处不是笔误，是提交 `3db4c1c`（`feat(scroll): 按容器语义分类收回回弹`）按用户要求主动收窄：甲类 46 处保留 Spring 并显式 `{ alwaysEnabled: false }`，乙类 44 处改 `EdgeEffect.None`，保留 `alwaysEnabled: true` 6 处。**这种差异必须解释**——否则后来的人会以为实现退化了，再按 97 去「补回来」，把用户明确要求过的修改推翻。
 
 同理，盘面数字只在 legado 仓库跑 `python scripts/parity-rows.py` 才算数（1226 = 已接 1040 / 未接 155 / 不适用 31）；自己写切列逻辑数出 148 是错的，`scan_file` 是唯一口径。
+
+## 十二、改动的可靠性：静态门禁优先于补测试
+
+**规则**：改完先跑固定门禁，再谈上机。不追求「多写测试」，追求「错误在提交前被抓」。四类风险（同步漂移 / 静默失灵 / 死代码存活 / 口径漂移）与四层门禁（静态 / 结构 / 运行 / 流程）见 `docs/CHANGE-RELIABILITY.md`。
+
+每次改动按这个顺序过：
+
+1. **改了 md**：跑 `python scripts/md-check.py <文件>`；加了链接再跑 `python scripts/doc-links.py docs`；改了 `docs/parity/` 下的表再跑 `python scripts/parity-pipes.py`。
+2. **给组件加了 `@Prop`，或改了一个组件的挂载点**：先把该组件的全部挂载点找出来（`grep -rn 'X({' entry/src/main/ets --include=*.ets`），逐处核对新键是否补上。`scripts/settings-mount-check.py` 建好后直接跑它。
+3. **删了符号，或改了形态分支**：全仓搜该符号，并换 2–3 个同义写法再搜一遍；形态分支的改动，先把 `build()` 的每个分支读一遍，标出各分支渲染哪些 builder。
+4. **提交前**：`git status --short | head` 看第一列，用 `git commit -F msg -- <路径>` 只提本次文件。
+5. **汇报里**：改了什么 / 为什么改 / 什么没改 / 什么没验，四项都写。
+
+两条硬性：
+
+- **不许用「没时间验」换「没验也交付」。** 验不了就写清卡在哪、试过什么、证据是什么。
+- **不许把静态检查的「0 命中」当成「不存在」。** 0 命中只有在口径写清（范围 / 基准 / 单位）之后才成立。
