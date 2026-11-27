@@ -1,10 +1,10 @@
 # Bug 表
 
-> 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口与四个挂载点传参一致性（一至七节）、`entry/src/main/ets/pages/ReaderPage.ets` 的纵向滚动章末回弹（第八节）、`entry/src/main/ets/pages/BookshelfPage.ets` 的方向判定与列数（第九节）、同一文件的布局面板交互（第十节）。
+> 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口与四个挂载点传参一致性（一至七节）、`entry/src/main/ets/pages/ReaderPage.ets` 的纵向滚动章末回弹（第八节）、`entry/src/main/ets/pages/BookshelfPage.ets` 的方向判定与列数（第九节）、同一文件的布局面板交互（第十节）、同一文件下拉刷新后的标题消失（第十一节）。
 > 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,302 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
 > 一句话结论：**上一轮报的「缺 17 个参数」不成立**，那 17 个键只在「内嵌 Tiny 形态」渲染，三处应用级入口不渲染它们，缺传无害。真正的问题不是缺键，是四个挂载点各自手写 300+ 行传参、没有单一事实源，已经漂移出 19 个不一致键。
 
-> 本文分四部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-16）。后三节均 2026-11-27 追加。
+> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-16）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
 
 ## 最高约束：先查上游，再决定怎么修
 
@@ -760,5 +760,239 @@ grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-wi
 - **B-13 成因没定**。`bindSheet` 不刷新与 `@Builder` 按值传参两条候选都成立，需要 10.7 P2 的验证步骤。
 - **B-15 的「弹层盖住完成」属推断**。`onDisappear` 漏清是确定的，但「残留弹层会拦截点击」没有取证。
 - **没核并发会话是否已改这几处**。本轮查到 `BookshelfPage.ets` 不在 `git status` 里、无未暂存改动，但提交前应再看一次。
+
+---
+
+## 十一、书架下拉刷新后标题消失（B-17 ~ B-19）
+
+### 11.1 现象与排除
+
+用户原话（2026-11-27 11:58）：
+
+> 还有一个稳定复现的bug，书架页面下拉刷新标题会消失，再次刷新有几率会重新出现
+> 是页面标题啊
+
+即**顶栏那个页面标题**（书架页是「书架」或当前分组名），不是书卡上的书名。
+
+排除掉的（已核对，不是这些原因）：
+
+- **不是 `collapsedHeader` 折叠**。折叠只由 Grid `onScroll` 驱动（`:4716-4729`，`yOffset > 70` 收、`< 24` 展），下拉时 Refresh 接管手势、Grid 不滚，`onScroll` 不触发。而且折叠后展开行高度归零、折叠行仍显示小标题（`TopBar.ets` 的 `titleLine` 两处共用），用户会看到「变小」而不是「消失」。
+- **不是 `bookshelfTitle()` 返回空串**。加载态它返回 `'加载中…'`（`:747-749`，照上游 `BookshelfScreen.kt:1355-1359` 抄的），其余分支全部有回落 `'书架'`。
+- **不是文字颜色被主题改成背景色**。`titleLine` 两处都用 `this.themeColorTextPrimary`，与其余 19 页共用。
+
+### 11.2 链路：四步，只有一条能产生「完全看不见」
+
+1. 下拉松手 → `Refresh.onRefreshing`（`:4732`）→ `handlePullRefresh()`（`:714-722`）→ `await this.onPullRefresh(this.activeFilter())`。
+2. Index 侧的 `refreshBookshelfFromPull`（`Index.ets:10150-10162`）：`this.bookshelfLoading = true;` → `await this.refreshAllToc(target);` → `finally { this.bookshelfLoading = false; }`。
+3. BookshelfPage 侧 `@Prop @Watch('onBookshelfLoadingChanged') bookshelfLoading`（`:261`）→ `onBookshelfLoadingChanged()`（`:533-535`）：`this.titleRevealStep = this.bookshelfLoading ? 0 : 999;`。
+4. `AppTopBar` 收到 `titleRevealStep: 0`（`:4219`），走 `TopBar.ets:125` 的 `titleRevealStep < 999` 分支：
+
+```typescript
+// entry/src/main/ets/components/TopBar.ets:125-140
+if (this.titleRevealStep < 999) {
+  Row() {
+    ForEach(Array.from(this.title), (ch: string, index: number) => {
+      Text(ch)
+        .opacity(index < this.titleRevealStep ? 1 : 0)
+        .animation({ duration: 160, delay: index * 24, curve: Curve.EaseOut })
+    }, (ch: string, index: number) => `reveal_${index}_${ch}`)
+  }.clip(true)
+} else {
+  Text(this.title).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+}
+```
+
+`titleRevealStep = 0` ⇒ 每个字的 `index < 0` 恒假 ⇒ **整串 opacity 0**。`Row` 仍占位（`Text` 有字号高度），所以不是「标题被挪走」，是**透明**。
+
+这是全链路里唯一能造成「页面上完全看不到标题」的环节。所以现象成立的最小条件就一句：**`titleRevealStep` 停在 0。**
+
+### 11.3 B-17：拿「加载态」当「标题淡入的进度」，而且这套语义是本地自造的
+
+本地把 `titleRevealStep` 设计成「第 index 个字在 `index < step` 时可见」：0 = 全灭、999 = 整段渲染。加载态直接置 0 ⇒ **加载期间标题一个字都不显示**。
+
+注释自述依据是「上游 `BookshelfViewModel/UiUtils` 的标题逐字显现」（`TopBar.ets:96-102`）。**但上游的逐字模式不是这个语义。**
+
+上游 `AdaptiveAnimatedText`（`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/text/AnimatedText.kt:140-200`）在 `useCharMode = true` 时调 `AnimatedText`，后者（同文件 `:36-86`）逐字渲染成：
+
+```kotlin
+// AnimatedText.kt:63-84
+for (i in text.indices) {
+    val char = text[i]
+    Box {
+        AnimatedContent(targetState = char, transitionSpec = {
+            (slideInVertically(initialOffsetY = { it })).togetherWith(slideOutVertically(targetOffsetY = { -it }))
+        }) { AppText(text = it.toString(), ...) }
+    }
+}
+```
+
+**每个字符各自是一个 `AnimatedContent`，进入时从下往上滑入 —— 字符自始至终是可见的**，没有任何「透明度 0」的状态。`useCharMode` 的开关本身也只是 `AnimatedContent(targetState = useCharMode)` 加一层滑动+淡入淡出（`:160-172`）。
+
+`BookshelfScreen.kt:1355-1361` 的用法：
+
+```kotlin
+title = if (uiState.isLoading) {
+    stringResource(R.string.loading)
+} else {
+    uiState.title.ifEmpty { stringResource(R.string.bookshelf) }
+},
+useCharMode = uiState.isLoading,
+```
+
+⇒ **上游加载时标题显示「加载中…」的文字，逐字模式只是让它逐个滑入出现**。`DynamicTopAppBar.kt:82` 同样 `useCharMode = isSelecting || state.isLoading`，语义一致。
+
+本地把这套等价实现成了「按索引逐步点亮，起点 0 = 全灭」：视觉上「逐个亮起」确实接近上游的「逐个滑入」，但**两者在起点上的差别是致命的** —— 上游的起点是「字符已经在，只是还没滑到位」，本地的起点是「什么都没有」。
+
+再叠一层：本地加载态同时把标题文本换成 `'加载中…'`（`:747-749`，这一步抄对了），可 `titleRevealStep = 0` 又把这四个字全透明掉 ⇒ **加载期间既没有「书架」也没有「加载中…」，是一片空白**。用户看到的就是「标题消失」。
+
+#### 11.3.1 为什么「有几率」回来
+
+标题恢复只有一个途径：`titleRevealStep` 回到 999，也就是 `bookshelfLoading` 变回 false（`:534`），或者 `onBookshelfDataDirty()` 在 `!bookshelfLoading` 时补一次（`:526`）。
+
+`bookshelfLoading` 的三组写点全部是「置 true + finally 置 false」：
+
+| 位置 | 场景 | 结构 |
+| --- | --- | --- |
+| `Index.ets:1369/1371` | 启动恢复 | `true` → `restoreImportedBooks(context).finally(() => false)` |
+| `Index.ets:10156/10160` | 书架下拉刷新 | `true` → `try await refreshAllToc` → `finally false` |
+| `Index.ets:10177/10182` | 首页下拉刷新 | `true` → `try await …(两步)` → `finally false` |
+
+三处都成对，**所以「永远不回来」不存在**（除非 finally 没跑，而 `finally` 保底）。那「有几率」只能是**回来的时间不可预测，长到用户以为它不会回来了**。两个机制都能做到，静态分不出哪条为主：
+
+1. **刷新耗时不可控**（B-19，见 11.5）：`refreshAllToc` 逐本串行，每本要整本同步读文件、试规则库、流式切章。一本书几十 MB 就是数秒到数十秒，一个书架十几本就可能是分钟级。这段时间标题一直透明。
+2. **并发刷新把 true / false 交错**（B-18，见 11.4）：`onPullRefresh` 接线漏了 return，`pullRefreshing` 立刻复位，守卫失效 ⇒ 可以反复下拉叠多次刷新。每次置 true 都有配对的 false，但**只要有一次的 finally 迟到，最后一次写入就是 true，标题就一直透明**，直到它结束。
+
+用户「再刷新一次它会重新出现」正好对应第 2 条：新一次刷新的 false 把 `titleRevealStep` 顶回 999，把上一次还挂着的 true 覆盖掉。
+
+### 11.4 B-18：`onPullRefresh` 接线漏 return，守卫与指示器同时失效
+
+`entry/src/main/ets/pages/Index.ets:13949`：
+
+```typescript
+onPullRefresh: (groupName: string) => { this.refreshBookshelfFromPull(groupName); },
+```
+
+花括号函数体、**没有 `return`** ⇒ 返回 `void`。而 `BookshelfPage.handlePullRefresh()`（`:714-722`）是：
+
+```typescript
+private async handlePullRefresh(): Promise<void> {
+  if (this.pullRefreshing) { return; }
+  this.pullRefreshing = true;
+  try {
+    await this.onPullRefresh(this.activeFilter());
+  } finally {
+    this.pullRefreshing = false;
+  }
+}
+```
+
+`await undefined` 立即完成 ⇒ `pullRefreshing` 在**真正的刷新还没开始跑完时就回到 false**。后果两条：
+
+1. `@Prop` 的 `refreshing`（`PullRefreshIndicator`，`:730-734` 与 `:4394`）立刻停转 —— **用户看到刷新结束，但标题仍然透明**，这正是「莫名其妙的标题没了」。
+2. `if (this.pullRefreshing) { return; }` 这道守卫形同虚设 ⇒ 连续下拉可以叠多个 `refreshBookshelfFromPull`，多个 `bookshelfLoading = true/false` 交错。
+
+对照首页同一批接线的写法（`Index.ets:13910`）：
+
+```typescript
+onPullRefresh: () => this.refreshHomeFromPull(),
+```
+
+**没有花括号、直接返回 promise** ⇒ 首页那条是对的。书架这条漏了，两处写法不一致本身就是证据。
+
+### 11.5 B-19：刷新一次要串行读完全部本地 TXT，耗时没有上限
+
+`Index.ets:10066-10140` 的 `refreshAllToc`：只处理 `isLocal && format === 'txt'` 的书，**`for` 循环逐本串行 `await`**，每本走 `BookRepository.refreshToc`（`entry/src/main/ets/data/BookRepository.ets:3187`）：
+
+```typescript
+const content = BookRepository.readTextFile(book.contentPath, book.charset);   // 整本同步读
+const chapterRule = forcedRule.trim().length > 0 ? … : BookRepository.resolveChapterRule(undefined, content);  // 规则库逐条试
+const split = await BookRepository.splitChaptersStreaming(...);                 // 流式切章
+```
+
+⇒ 单本 = 整本读入 + 规则试跑 + 切章；整批 = 逐本累加，**没有任何超时或并发上限**。书架上本地 TXT 越多越大，`bookshelfLoading = true` 持续得越久，标题透明的窗口就越长。
+
+对比上游：`HomepageViewModel.kt:648-663` 的 `onRefresh()` 是「取消在途加载、重新拉一遍模块」，有 `isRefreshing` 状态与进度提示；上游书架页面对应的是 `BookshelfViewModel` 的 `upBooksCount` 与 `isLoading`，**加载期间顶栏显示「加载中…」文字**（`BookshelfScreen.kt:1355-1359`），用户始终知道在干什么。
+
+本地在这段窗口里**什么提示都没有**：标题透明、指示器已停（B-18）。这是「标题消失」被用户当成 bug 而不是「在刷新」的直接原因。
+
+### 11.6 缺陷表
+
+| 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
+| --- | --- | --- | --- | --- |
+| B-17 | 高 | 语义错位 | 用加载态把标题逐字进度置 0，而 0 在本地等于全透明；上游逐字模式是字符各自滑入、始终可见 | `entry/src/main/ets/pages/BookshelfPage.ets:261`、`:533-535`、`:747-749`；`entry/src/main/ets/components/TopBar.ets:125-140`；上游 `AnimatedText.kt:63-84`、`BookshelfScreen.kt:1355-1361` |
+| B-18 | 高 | 接线错误 | 书架 `onPullRefresh` 漏 return，`await` 立刻返回，刷新指示器提前停转、`pullRefreshing` 守卫失效，可叠多次刷新 | `entry/src/main/ets/pages/Index.ets:13949`（对照 `:13910`）；`BookshelfPage.ets:714-722` |
+| B-19 | 中 | 性能与反馈 | 一次刷新逐本串行整本读文件+试规则+切章，无超时无并发上限；期间没有任何「正在刷新」的文字或指示 | `Index.ets:10066-10140`；`data/BookRepository.ets:3187-3200`；`:4720` 的 `pullRefreshing` |
+
+三条的关系：**B-17 是「为什么看得见消失」，B-18 与 B-19 是「为什么消失得久、且没有任何提示」**。只修 B-17 也能让现象消失（标题改显示「加载中…」），但那只是把空白换成文字，B-18 的守卫失效与 B-19 的无上限耗时还在。
+
+### 11.7 方案
+
+#### P1：先修 B-17，让加载态显示文字而不是空白（改一处，对齐上游）
+
+`onBookshelfLoadingChanged()`（`:533-535`）里**不要再用 0 表示加载**。两种改法，取其一：
+
+- **最小改动**：整条改成一个恒定值 —— `this.titleRevealStep = 999;`。这样加载期间 `titleRevealStep` 恒为「已到位」，标题按 `Text(this.title)` 整段渲染，加载时显示「加载中…」、到位后显示「书架」，与上游 `BookshelfScreen.kt:1355-1361` 的可读行为一致。代价：丢掉逐字淡入的进场效果。
+- **保留视觉效果**：把加载态从 `titleRevealStep` 里拿掉，改为**只在「文本切换」时**做逐字淡入 —— 也就是上游的形状：`title` 从「加载中…」变成「书架」时，让新文本的字符各自滑入（本地可用 `ForEach` + 每字 `.transition(TransitionEffect.OPACITY.animation(...))`，或整段 `animateTo` + `.opacity`）。**关键是起点不能是「全灭」**，字符一进来就该有可见态。
+
+顺带把 `aboutToAppear()`（`:565`）的 `if (this.bookshelfLoading) { this.titleRevealStep = 0; }` 一起处理 —— 它只在首帧、且仅当启动时已在加载，影响通常只有一帧；但**如果 P1 只改了 `@Watch` 不改这里，首帧仍会空白一下**。两条一起改才算修完。
+
+验收：下拉刷新，标题**立刻变成「加载中…」而不是空白**；刷新结束后变回「书架」或分组名。连刷多次，任何时刻都能看到其中一个。
+
+#### P2：修 B-18 的接线（一行，顺手把守卫恢复）
+
+`Index.ets:13949` 改成与首页同形：
+
+```typescript
+onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
+```
+
+验收：下拉刷新时指示器**一直转到真正结束**；刷新期间连续下拉不会叠出第二次（`pullRefreshing` 守卫生效）。
+
+**注意**：这一条会让「刷新看起来更久」——因为指示器不再提前停。这是修对了的表现，不是新问题。P1 与 P2 应当一起改，否则用户会从「标题空白但指示器已停」变成「标题空白且指示器一直转」。
+
+#### P3：B-19 的耗时（本轮不修，只留判据）
+
+方向有三，都需要用户定口径，不在本轮范围：
+
+1. **限并发或限本数**：`bookshelfRefreshingLimit` 已经在用（`Index.ets:10151`，把目标书数截到 `limit`），可考虑把默认值从 0（不限制）改成一个有限值。
+2. **给单本加超时**：`refreshToc` 里 `readTextFile` 是同步的，超时管不到它；要超时只能在外层包 `Promise.race`，且无法中断同步读 —— 属于「治标」。
+3. **只刷当前分组**：现在 `refreshBookshelfFromPull` 已按 `groupName` 过滤（`Index.ets:10152-10154`），但「全部」分组会摊到所有 TXT。
+
+在 P3 之前，至少要**让用户知道在刷新**（P1 + P2 已能做到），否则「耗时久」就会被读成「卡死」。
+
+#### 不建议
+
+- **不建议把 `titleRevealStep` 的 0 改成 1**（显示第一个字）：治不了「字号很小、只有一个字」的观感，也仍然不是上游语义。
+- **不建议在 `onBookshelfDataDirty()`（`:523-527`）里强刷 999** 来兜底：那条路径在加载期间本来就不该动标题，加了只会在数据先到时闪一下。
+- **不建议改 `TopBar.titleLine` 的动画参数**（`delay: index * 24`、`duration: 160`）：那套参数本身没错，错的是它的输入会到 0。
+
+### 11.8 复核命令
+
+```bash
+# 1. 标题进度的三个写点（改完应只剩 1 处，或都不再写 0）
+grep -n 'titleRevealStep' entry/src/main/ets/pages/BookshelfPage.ets entry/src/main/ets/components/TopBar.ets
+
+# 2. 加载态怎么进到页面（@Prop + @Watch）
+grep -n 'bookshelfLoading' entry/src/main/ets/pages/Index.ets entry/src/main/ets/pages/BookshelfPage.ets
+
+# 3. 书架下拉接线（改后应与 :13910 同形，无花括号）
+sed -n '13905,13952p' entry/src/main/ets/pages/Index.ets
+
+# 4. 刷新本体（逐本串行 + 整本同步读）
+sed -n '10066,10100p' entry/src/main/ets/pages/Index.ets
+grep -n 'readTextFile\|resolveChapterRule\|splitChaptersStreaming' entry/src/main/ets/data/BookRepository.ets | head
+
+# 5. 上游的逐字模式与加载标题
+sed -n '60,90p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/text/AnimatedText.kt
+sed -n '1350,1365p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfScreen.kt
+```
+
+### 11.9 没做的
+
+- **没上机**。用户 2026-11-27 11:49 要求不上模拟器（有别的对话在用），本轮全程纯静态。
+- **没改一行代码**。只读 `BookshelfPage.ets`、`TopBar.ets`、`Index.ets`、`BookRepository.ets` 与上游 `AnimatedText.kt`、`BookshelfScreen.kt`、`DynamicTopAppBar.kt`。
+- **没测出刷新一次实际要多久**。B-19 只给了「逐本串行 + 整本同步读 + 无超时」这个结构性事实，没有一本书的耗时，也没有书架总本数。
+- **没确定「有几率」的主因**。11.3.1 给了两条候选（耗时不可控 / 并发交错），静态分不出哪条为主；要定需在 `refreshBookshelfFromPull` 的 true 与 finally 各打一条 hilog 比对时间戳。
+- **没核 2026-11-27 之后有没有别的会话改过 `TopBar.ets` 或 `BookshelfPage.ets`**。本轮读到的 `BookshelfPage.ets` 不在 `git status` 里；`TopBar.ets` 的状态提交前应再看一次。
 
 ---
