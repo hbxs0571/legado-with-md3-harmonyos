@@ -899,7 +899,7 @@ onPullRefresh: () => this.refreshHomeFromPull(),
 
 **没有花括号、直接返回 promise** ⇒ 首页那条是对的。书架这条漏了，两处写法不一致本身就是证据。
 
-### 11.5 B-19：刷新一次要串行读完全部本地 TXT，耗时没有上限
+### 11.5 B-19：刷新一次串行读完全部本地 TXT，默认不限本数，耗时没有上限
 
 `Index.ets:10066-10140` 的 `refreshAllToc`：只处理 `isLocal && format === 'txt'` 的书，**`for` 循环逐本串行 `await`**，每本走 `BookRepository.refreshToc`（`entry/src/main/ets/data/BookRepository.ets:3187`）：
 
@@ -909,7 +909,7 @@ const chapterRule = forcedRule.trim().length > 0 ? … : BookRepository.resolveC
 const split = await BookRepository.splitChaptersStreaming(...);                 // 流式切章
 ```
 
-⇒ 单本 = 整本读入 + 规则试跑 + 切章；整批 = 逐本累加，**没有任何超时或并发上限**。书架上本地 TXT 越多越大，`bookshelfLoading = true` 持续得越久，标题透明的窗口就越长。
+⇒ 单本 = 整本读入 + 规则试跑 + 切章；整批 = **逐本串行**累加（不是并发），没有超时。本数上限由 `bookshelfRefreshingLimit` 控制（消费点 `Index.ets:10151`：`limit > 0` 时 `slice(0, limit)`），**默认值 0 表示不限制**（`model/BookshelfLayout.ets:87-88` 注释、`:221` 初始值），所以开箱状态下就是「全部本地 TXT 一本接一本读完」。真正的并发能力另有一套：`data/TocRefreshQueue.ets:30-34` 用 `Math.min(9, updateSearchThreads)`，只服务在线书源目录刷新，不走这条本地批量路径。书架上本地 TXT 越多越大，`bookshelfLoading = true` 持续得越久，标题透明的窗口就越长。
 
 对比上游：`HomepageViewModel.kt:648-663` 的 `onRefresh()` 是「取消在途加载、重新拉一遍模块」，有 `isRefreshing` 状态与进度提示；上游书架页面对应的是 `BookshelfViewModel` 的 `upBooksCount` 与 `isLoading`，**加载期间顶栏显示「加载中…」文字**（`BookshelfScreen.kt:1355-1359`），用户始终知道在干什么。
 
@@ -921,7 +921,7 @@ const split = await BookRepository.splitChaptersStreaming(...);                 
 | --- | --- | --- | --- | --- |
 | B-17 | 高 | 语义错位 | 用加载态把标题逐字进度置 0，而 0 在本地等于全透明；上游逐字模式是字符各自滑入、始终可见 | `entry/src/main/ets/pages/BookshelfPage.ets:261`、`:533-535`、`:747-749`；`entry/src/main/ets/components/TopBar.ets:125-140`；上游 `AnimatedText.kt:63-84`、`BookshelfScreen.kt:1355-1361` |
 | B-18 | 高 | 接线错误 | 书架 `onPullRefresh` 漏 return，`await` 立刻返回，刷新指示器提前停转、`pullRefreshing` 守卫失效，可叠多次刷新 | `entry/src/main/ets/pages/Index.ets:13949`（对照 `:13910`）；`BookshelfPage.ets:714-722` |
-| B-19 | 中 | 性能与反馈 | 一次刷新逐本串行整本读文件+试规则+切章，无超时无并发上限；期间没有任何「正在刷新」的文字或指示 | `Index.ets:10066-10140`；`data/BookRepository.ets:3187-3200`；`:4720` 的 `pullRefreshing` |
+| B-19 | 中 | 性能与反馈 | 一次刷新逐本串行整本读文件+试规则+切章，无超时；本数上限默认 0（不限制）；期间没有任何「正在刷新」的文字或指示 | `Index.ets:10066-10140`、`:10151`；`data/BookRepository.ets:3187-3200`；`model/BookshelfLayout.ets:221`；`:4720` 的 `pullRefreshing` |
 
 三条的关系：**B-17 是「为什么看得见消失」，B-18 与 B-19 是「为什么消失得久、且没有任何提示」**。只修 B-17 也能让现象消失（标题改显示「加载中…」），但那只是把空白换成文字，B-18 的守卫失效与 B-19 的无上限耗时还在。
 
@@ -955,6 +955,7 @@ onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
 方向有三，都需要用户定口径，不在本轮范围：
 
 1. **限并发或限本数**：`bookshelfRefreshingLimit` 已经在用（`Index.ets:10151`，把目标书数截到 `limit`），可考虑把默认值从 0（不限制）改成一个有限值。
+   注意这里只是「截本数」，不是「并发」；本地已有真并发池 `data/TocRefreshQueue.ets:30-34`（`Math.min(9, updateSearchThreads)`），但只服务在线书源目录刷新，要复用到这条本地批量路径得改 `refreshAllToc` 的串行结构，代价本轮未评估。
 2. **给单本加超时**：`refreshToc` 里 `readTextFile` 是同步的，超时管不到它；要超时只能在外层包 `Promise.race`，且无法中断同步读 —— 属于「治标」。
 3. **只刷当前分组**：现在 `refreshBookshelfFromPull` 已按 `groupName` 过滤（`Index.ets:10152-10154`），但「全部」分组会摊到所有 TXT。
 
@@ -993,6 +994,7 @@ sed -n '1350,1365p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/lega
 - **没改一行代码**。只读 `BookshelfPage.ets`、`TopBar.ets`、`Index.ets`、`BookRepository.ets` 与上游 `AnimatedText.kt`、`BookshelfScreen.kt`、`DynamicTopAppBar.kt`。
 - **没测出刷新一次实际要多久**。B-19 只给了「逐本串行 + 整本同步读 + 无超时」这个结构性事实，没有一本书的耗时，也没有书架总本数。
 - **没确定「有几率」的主因**。11.3.1 给了两条候选（耗时不可控 / 并发交错），静态分不出哪条为主；要定需在 `refreshBookshelfFromPull` 的 true 与 finally 各打一条 hilog 比对时间戳。
+- **没核并发池能否复用到本地 TXT 批量刷新**。`data/TocRefreshQueue.ets:30-34` 只服务在线书源目录刷新，复用它需要改 `refreshAllToc` 的 `for ... await` 串行结构，改动面与风险未评估。
 - **没核 2026-11-27 之后有没有别的会话改过 `TopBar.ets` 或 `BookshelfPage.ets`**。本轮读到的 `BookshelfPage.ets` 不在 `git status` 里；`TopBar.ets` 的状态提交前应再看一次。
 
 ---
