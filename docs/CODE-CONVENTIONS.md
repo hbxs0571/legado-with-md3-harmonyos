@@ -380,7 +380,7 @@ export struct XxxPage {
 
 - 贴出**完整命令**（含搜索根、`--include`、`2>&1`）与**输出原文**，不要只贴结论句。
 - 禁用「约」「若干」「几十处」「大量」这类量词代替数字；估个区间就写明「未逐条计数」与原因。
-- 数一数这件事**先找 `scripts/` 里现成的**：Markdown 结构体检 `python scripts/md-check.py`、表格列数 `python scripts/parity-pipes.py`、盘面口径 `python scripts/parity-rows.py`、文档链接 `scripts/doc-links.py`、锚点 `scripts/anchor-check.py`、取证稿 `scripts/evidence-lint.py`。确实没有再加进 `scripts/` 并写清用法与退出码，**不要在 `tmp/` 里新起 `_chk*.py`**——历史上同一套 Markdown 结构体检在 `tmp/` 被重写了 54 份。
+- 数一数这件事**先找 `scripts/` 里现成的**：Markdown 结构体检 `python scripts/md-check.py`、表格列数 `python scripts/parity-pipes.py`、盘面口径 `python scripts/parity-rows.py`、文档链接 `scripts/doc-links.py`、锚点 `scripts/anchor-check.py`、取证稿 `scripts/evidence-lint.py`、临时改造残留 `scripts/debug-leftover-check.py`。确实没有再加进 `scripts/` 并写清用法与退出码，**不要在 `tmp/` 里新起 `_chk*.py`**——历史上同一套 Markdown 结构体检在 `tmp/` 被重写了 54 份。
 
 ### 2. 口径必须与数字同句
 
@@ -419,7 +419,7 @@ export struct XxxPage {
 1. **改了 md**：跑 `python scripts/md-check.py <文件>`；加了链接再跑 `python scripts/doc-links.py docs`；改了 `docs/parity/` 下的表再跑 `python scripts/parity-pipes.py`。
 2. **给组件加了 `@Prop`，或改了一个组件的挂载点**：先把该组件的全部挂载点找出来（`grep -rn 'X({' entry/src/main/ets --include=*.ets`），逐处核对新键是否补上。`scripts/settings-mount-check.py` 建好后直接跑它。
 3. **删了符号，或改了形态分支**：全仓搜该符号，并换 2–3 个同义写法再搜一遍；形态分支的改动，先把 `build()` 的每个分支读一遍，标出各分支渲染哪些 builder。
-4. **提交前**：`git status --short | head` 看第一列，用 `git commit -F msg -- <路径>` 只提本次文件。
+4. **提交前**：`git status --short | head` 看第一列，用 `git commit -F msg -- <路径>` 只提本次文件；跑 `python scripts/debug-leftover-check.py --staged` 看暂存区有没有调试脚手架（探针 / 临时常量 / 打点），0 FAIL 才提交。
 5. **汇报里**：改了什么 / 为什么改 / 什么没改 / 什么没验，四项都写。
 
 两条硬性：
@@ -470,9 +470,9 @@ export struct XxxPage {
 
 | 改动 | 复原 | 自证 |
 | --- | --- | --- |
-| 探针入口 / 调试按钮 | 删掉 | 收工跑 `grep -rn 'PROBE\|__debug\|DEBUG_' entry/src/main/ets \| wc -l`，与开工时记下的基线**相等** |
-| hilog 打点 | 删掉 | `git diff -- <文件>` 里不再有新增的 `hilog.` 行 |
-| 临时常量（并发度 / 默认值 / 上限 / 阈值） | 改回原值 | `git diff -- <文件>` 不再出现该值 |
+| 探针入口 / 调试按钮 | 删掉 | `python scripts/debug-leftover-check.py` 报 0 FAIL（它只看本次新增行，存量不算） |
+| hilog 打点 | 删掉 | 同上，脚本会报 `hilog.debug` / `console.debug` 的新增行 |
+| 临时常量（并发度 / 默认值 / 上限 / 阈值） | 改回原值 | `git diff -- <文件>` 不再出现该值；脚本会报 `TEMP_` / `TEMPORARY` 的新增行 |
 | 构造数据（临时书、临时备份、临时 RDB 行） | 删除；或改用临时 `preferenceName` / 临时目录，压根不进正式库 | `hdc shell ls` 前后对照，或 `git status --short` 看不到数据文件 |
 
 复原后必须再做两件：
@@ -480,7 +480,8 @@ export struct XxxPage {
 1. `git status --short` 与开工时记下的那一份逐行对比，只允许剩下本任务真正要交付的改动。
 2. **重跑一次构建**。复原本身就是代码改动，不重编就可能留着上一次的产物，被 UP-TO-DATE 掩盖。
 
-注意别把基线写成零：2026-11-27 实测全仓 `PROBE|TEMP|__debug` 命中 **29** 处、`临时` 命中 **82** 处，绝大多数是 `TEMPLATE` 与业务语义（如「临时要求（仅本次）」），拿它们当零命中判据只会误报。所以判据是**与开工基线对比**，或者只看 `git diff` 的新增行。
+别把基线写成零：2026-11-27 实测全仓 `PROBE|TEMP|__debug` 命中 29 处、`临时` 命中 82 处，绝大多数是 `TEMPLATE` 与业务语义（如「临时要求（仅本次）」）。所以脚本的默认判据只看**本次改动新增的行**，存量不参与；要看全仓用 `--all`，它只做基线对比、不判 FAIL（第一次 `--all --save-baseline` 存基线，之后 `--all
+--baseline` 对比，严格命中比基线多才 FAIL）。
 
 不许「留着有用」：想留下探针或临时开关，那是新增功能，要单独走任务书批准，并在代码注释里写清用途；「以后调试方便」不是理由。
 
