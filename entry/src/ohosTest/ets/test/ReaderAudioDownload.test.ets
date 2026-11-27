@@ -139,6 +139,50 @@ export default function readerAudioDownloadTest(): void {
         await restoreSelection(context, setup.previousSelection);
       }
     });
+
+    it('源返非音频时下载不落无声占位', 0, async () => {
+      const context = await resolveModuleContext();
+      // 用恒返 JSON 的端点：合成必然失败，走的是失败分支。
+      const setup: DownloadSetup | null = await prepareDownload(context, DOWNLOAD_FAIL_URL);
+      if (setup === null) {
+        console.info('[D27Test] 环境未就绪（缺本地书或 HTTP 源），失败路径用例跳过');
+        return;
+      }
+      const bookUrl: string = setup.book.contentPath ?? '';
+      await ReadAloudAudioRepository.deleteBook(context, bookUrl);
+      try {
+        await AudioDownloadService.start(context, setup.book, 0, 0);
+        const fetched: ReadAloudAudioDownload | undefined =
+          await ReadAloudAudioRepository.getOne(context, bookUrl, 0);
+        // 上游无条件 upsert 一行（哪怕 files 为空），界面才能显示「本章已下载 0 句」。
+        expect(fetched !== undefined).assertTrue();
+        if (fetched === undefined) {
+          return;
+        }
+        const files: string[] = ReadAloudAudioRepository.fileNamesOf(fetched.files);
+        console.info(`[D27Test] 失败路径记录句数=${files.length}`);
+        // 关键断言：一句都不许落盘，尤其不许落无声占位。
+        expect(files.length).assertEqual(0);
+        const dir: string = ReadAloudAudioRepository.dirOf(context, bookUrl);
+        expect(fs.accessSync(dir) === false || fs.listFileSync(dir).length === 0).assertTrue();
+        // 播放侧不该命中下载区。
+        const units: ReadAloudChapterUnits =
+          await buildUnits(context, setup.book, fetched.title, 0, setup.settings);
+        const first: SpeechUnit | null = firstSpeakable(units.units);
+        if (first !== null) {
+          const text: string = CastMarkers.strip(first.text).trim();
+          const hit: string = HttpTtsPlayer.downloadedAudio(context, bookUrl, setup.source,
+            setup.voice, setup.rate, text, '', fetched.title);
+          console.info(`[D27Test] 失败路径播放侧命中=${hit.length > 0 ? hit : '(未命中，符合预期)'}`);
+          expect(hit.length).assertEqual(0);
+        }
+      } finally {
+        const removed: number = await ReadAloudAudioRepository.deleteBook(context, bookUrl);
+        console.info(`[D27Test] 已清理失败路径 ${removed} 章记录`);
+        await restoreSources(context, setup.previousSources);
+        await restoreSelection(context, setup.previousSelection);
+      }
+    });
   });
 }
 
@@ -158,7 +202,8 @@ interface DownloadSetup {
  * 准备下载前置：挑最小的一本本地书（章节数 > 0 且正文文件小），
  * 把 HTTP 选中态指向设备上那台源，并把原选中态留作复原。
  */
-async function prepareDownload(context: Context): Promise<DownloadSetup | null> {
+async function prepareDownload(context: Context,
+  probeUrl: string = DOWNLOAD_PROBE_URL): Promise<DownloadSetup | null> {
   const books: Book[] = await BookRepository.loadImportedBooks(context);
   const locals: Book[] = books.filter((row: Book): boolean =>
     row.origin === 'loc_book' && row.contentPath !== undefined && row.contentPath.length > 0);
@@ -206,7 +251,6 @@ async function prepareDownload(context: Context): Promise<DownloadSetup | null> 
   await HttpTtsSelectionRepository.save(context, next);
   // ohosTest 进程没有 ArkWeb 宿主，loginCheckJs 会一直等宿主超时（每句 120 秒）。
   // 临时把源改成「测试服务器恒返音频」的形态，测完复原（见 restoreSources）。
-  const probeUrl: string = DOWNLOAD_PROBE_URL;
   if (probeUrl.length > 0) {
     const patched: HttpTts[] = previousSources.map((item: HttpTts): HttpTts => {
       if (item.id !== source.id) {
@@ -286,6 +330,12 @@ function firstSpeakable(units: SpeechUnit[]): SpeechUnit | null {
  * 留空则不改源、按设备现状跑——那种情况下 loginCheckJs 依赖 ArkWeb 宿主，测试进程里会超时。
  */
 const DOWNLOAD_PROBE_URL: string = 'http://127.0.0.1:18080/x/ok';
+
+/**
+ * 测试服务器上「恒返非音频」的路径：回 `application/json` 的 token expired。
+ * 用来验证合成失败时下载服务不落无声占位（上游 `downloadAudioSentence` 的失败分支）。
+ */
+const DOWNLOAD_FAIL_URL: string = 'http://127.0.0.1:18080/x/json';
 
 /** 复原源列表（用例临时改过 URL 与 loginCheckJs）。 */
 async function restoreSources(context: Context, sources: HttpTts[]): Promise<void> {
