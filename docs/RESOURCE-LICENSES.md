@@ -176,8 +176,9 @@
 | --- | --- | --- | --- | --- |
 | libarchive | 3.7.7 | BSD 2-Clause | `entry/libs/<abi>/libarchive.a`、`entry/src/main/cpp/archive_bridge.cpp` | 压缩包导入的读取端，对应上游 `me.zhanghai.android.libarchive`；许可全文 `licenses/BSD-2-Clause.txt`，应用内 `rawfile/licenses/BSD-2-Clause.txt` |
 | XZ Utils（liblzma） | 5.6.4 | 0BSD | `entry/libs/<abi>/liblzma.a` | libarchive 的 LZMA / LZMA2 解码器，7z 容器必需；许可全文 `licenses/0BSD.txt`，应用内 `rawfile/licenses/0BSD.txt` |
+| Sonic | master（2010 版） | Apache-2.0 | `entry/libs/<abi>/libsonic.a`、`entry/src/main/cpp/sonic_bridge.cpp` | 朗读变声器的变调不变速，对应上游 Media3 内置的同一个库；许可全文 `licenses/Apache-2.0.txt`，应用内 `rawfile/licenses/Apache-2.0.txt` |
 
-两者都由 `scripts/build-libarchive.sh` 从上游源码交叉编译后落盘，随仓库提交；**源码树本身不随本仓库分发**，分发物只有静态库与头文件。应用内「第三方开源软件声明」页对应的文本是 `entry/src/main/resources/rawfile/licenses/THIRD-PARTY.txt` 的第 5、6 条。
+三者都由脚本从上游源码交叉编译后落盘，随仓库提交（libarchive 与 liblzma 走 `scripts/build-libarchive.sh`，Sonic 走 `scripts/build-sonic.sh`）；**源码树本身不随本仓库分发**，分发物只有静态库与头文件。应用内「第三方开源软件声明」页对应的文本是 `entry/src/main/resources/rawfile/licenses/THIRD-PARTY.txt` 的第 5、6、7 条。
 
 ## 正文排版引擎的算法来源
 

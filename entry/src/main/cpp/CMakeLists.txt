@@ -19,3 +19,24 @@ target_link_libraries(legadoarchive PUBLIC
     z
     "${ARCHIVE_LIB_DIR}/libarchive.a"
     "${ARCHIVE_LIB_DIR}/liblzma.a")
+
+# 自编译的 Sonic（变调不变速）。
+# 上游 VoiceEffectAudio.kt:15 明写「ExoPlayer 用 PlaybackParameters（Media3 内置 Sonic 做变调不变速）」，
+# 本地 AVPlayer 只有 setPlaybackRate、OHAudio 只有 SetSpeed，都没有 pitch，
+# 所以把同一个 Sonic 编进来：native 解复用 + 解码成 PCM，Sonic 只改音高，再写回 WAV 交给 AVPlayer。
+# 产物由 scripts/build-sonic.sh 生成到 libs/<abi>/libsonic.a，头文件落在 libs/include/sonic.h
+# （源码树在 tmp/ 下、被 .gitignore 忽略，所以头文件单独随仓库提交，重编时脚本会重新下载）。
+add_library(legadosonic SHARED sonic_bridge.cpp)
+target_include_directories(legadosonic PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/include")
+target_link_libraries(legadosonic PUBLIC
+    libace_napi.z.so
+    libhilog_ndk.z.so
+    libnative_media_codecbase.so
+    libnative_media_core.so
+    # OH_AudioCodec_* 的符号在 acodec 里；adec 是已废弃的 OH_AudioDecoder_* 那一套
+    # （native_avcodec_audiodecoder.h 标了 @deprecated since 11）。
+    libnative_media_acodec.so
+    libnative_media_avdemuxer.so
+    libnative_media_avsource.so
+    "${ARCHIVE_LIB_DIR}/libsonic.a")

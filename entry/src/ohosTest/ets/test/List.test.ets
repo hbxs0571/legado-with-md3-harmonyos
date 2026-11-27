@@ -5,6 +5,7 @@ import readerAudioDownloadTest from './ReaderAudioDownload.test';
 import changeSourceSettingsTest from './ChangeSourceSettings.test';
 import playerMorphFramesTest from './PlayerMorphFrames.test';
 import archiveImportTest from './ArchiveImport.test';
+import sonicPitchTest from './SonicPitch.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -14,4 +15,5 @@ export default function testsuite(): void {
   changeSourceSettingsTest();
   playerMorphFramesTest();
   archiveImportTest();
+  sonicPitchTest();
 }

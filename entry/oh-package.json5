@@ -6,6 +6,7 @@
   "dependencies": {
     "@legado/sourceengine": "file:../third_party/harmony-book-source-engine/sourceengine",
     "@devzeng/quickjs": "file:../third_party/harmony-book-source-engine/quickjs",
-    "liblegadoarchive.so": "file:./src/main/cpp/types/liblegadoarchive"
+    "liblegadoarchive.so": "file:./src/main/cpp/types/liblegadoarchive",
+    "liblegadosonic.so": "file:./src/main/cpp/types/liblegadosonic"
   }
 }

@@ -340,3 +340,17 @@ Used by libarchive for the LZMA / LZMA2 decoder that 7z containers require.
 Statically linked into liblegadoarchive.so; the source tree itself is not
 redistributed with this application.
 Full license text: licenses/0BSD.txt
+
+================================================================================
+7. Sonic
+================================================================================
+Project:  Sonic（音高/语速变换库）
+License:  Apache License 2.0
+Copyright: Copyright 2010 Bill Cox
+用途:     朗读变声器的「变调不变速」。上游 Android 侧由 Media3 内置的同名库实现
+          （`VoiceEffectAudio.kt` 的 `PlaybackParameters(speedOf, pitchOf)`）；
+          本项目的 AVPlayer 与 OHAudio 都只有变速、没有变调，故静态链接本库，
+          由 `entry/src/main/cpp/sonic_bridge.cpp` 在合成完成后离线变调。
+          源码不随本仓库分发，可用 `bash scripts/build-sonic.sh` 重新获取并编译。
+
+（Apache License 2.0 全文见同目录 Apache-2.0.txt）

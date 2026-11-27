@@ -35,23 +35,29 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
 产物通常位于 entry/build/default/outputs/default/entry-default-unsigned.hap。当前没有 signingConfigs，未签名包不是面向普通用户直接安装的正式发行物。自行安装须按自己的设备和开发者配置完成匹配签名；不要把私钥、密码或 Profile 提交到 Git。
 
-## 原生依赖（libarchive 与 liblzma）
+## 原生依赖（libarchive、liblzma 与 Sonic）
 
-`entry/src/main/cpp/` 是唯一需要 NDK 编译的部分：`archive_bridge.cpp` 把 libarchive 包成 N-API 模块（`legadoarchive`），供 `data/ArchiveImporter.ets` 解压 zip / cbz / rar / 7z。系统 `liboharchive.so` 是裁剪过的 zip-only 读取端（tar / 7z / rar 全部打不开，已实测），所以这里静态链接自编译的库。
+`entry/src/main/cpp/` 是唯一需要 NDK 编译的部分，两个 N-API 模块：
 
-两个库都是源码编译后落盘、随仓库提交，日常构建不需要重编：
+- `archive_bridge.cpp` → `legadoarchive`：把 libarchive 包成 N-API 模块，供 `data/ArchiveImporter.ets` 解压 zip / cbz / rar / 7z。系统 `liboharchive.so` 是裁剪过的 zip-only 读取端（tar / 7z / rar 全部打不开，已实测），所以这里静态链接自编译的库。
+- `sonic_bridge.cpp` → `legadosonic`：把 Sonic 包成 N-API 模块，供 `readaloud/HttpTtsPlayer.ets` 做「变调不变速」。AVPlayer 与 OHAudio 都只有变速、没有变调（SDK 里唯一的变调 API 是 SoundPool 的 `PlayParameters.pitch`，但它不支持音频焦点与后台播放），所以走离线变调：先用 `OH_AVSource`/`OH_AVDemuxer` 解出 PCM，喂 Sonic 变调后写成 WAV 再交给 AVPlayer。
 
-- `entry/libs/include/` —— `archive.h`、`archive_entry.h`、`lzma.h` 与 `lzma/` 头文件
-- `entry/libs/<abi>/{libarchive.a,liblzma.a}` —— 目前备了 `arm64-v8a` 与 `x86_64`
+三个库都是源码编译后落盘、随仓库提交，日常构建不需要重编：
 
-需要重编（换 libarchive 版本、加新 ABI）时跑：
+- `entry/libs/include/` —— `archive.h`、`archive_entry.h`、`lzma.h`、`lzma/` 与 `sonic.h`
+- `entry/libs/<abi>/{libarchive.a,liblzma.a,libsonic.a}` —— 目前备了 `arm64-v8a` 与 `x86_64`
+
+需要重编（换版本、加新 ABI）时跑：
 
 ```bash
-bash scripts/build-libarchive.sh            # 默认 x86_64 arm64-v8a
+bash scripts/build-libarchive.sh            # libarchive 与 liblzma，默认 x86_64 arm64-v8a
 bash scripts/build-libarchive.sh arm64-v8a  # 只编一个 ABI
+bash scripts/build-sonic.sh                 # Sonic，默认两个 ABI
 ```
 
-脚本幂等：源码缓存在 `tmp/archive-src/`，已编译过的 ABI 会跳过；从 codeload 下载 libarchive 3.7.7 与 xz 5.6.4（liblzma 是 7z 的 LZMA2 解码必需），用 `native/build/cmake/ohos.toolchain.cmake` 交叉编译，最后把头文件收集到 `entry/libs/include/`。
+脚本幂等：源码缓存在 `tmp/archive-src/` 与 `tmp/sonic-src/`，已编译过的 ABI 会跳过；从 codeload 下载 libarchive 3.7.7、xz 5.6.4（liblzma 是 7z 的 LZMA2 解码必需）与 Sonic，用 `native/build/cmake/ohos.toolchain.cmake` 交叉编译，最后把头文件收集到 `entry/libs/include/`。
+
+Sonic 没有 tag（`refs/tags/v0.2.0` 与 `refs/tags/0.2.0` 都是 404），只能取 `/master`；它没有构建系统，脚本直接用 `clang --target=<abi>-linux-ohos` 编单文件。注意不要用 `$NDK/llvm/bin/x86_64-unknown-linux-ohos-clang` 那个包装脚本——它内部按 `$0` 拼路径，本机 `Program Files` 带空格会报 `/d/Program: No such file or directory`。
 
 两个易踩的点：libarchive 的 `FIND_PACKAGE(LibLZMA)` 不认 `CMAKE_PREFIX_PATH`，必须显式传 `-DLIBLZMA_INCLUDE_DIR` / `-DLIBLZMA_LIBRARY_RELEASE`；且 NOTFOUND 结果会被 CMake 缓存住，改参数前要先删 build 目录（脚本里有脏缓存自检）。
 

@@ -56,6 +56,7 @@
 | 搜索收起的两级优先级（点遮罩先收搜索条，再点才收主菜单） | 本地搜索是独立页面（`AppRoute.READER_SEARCH`），结果条与主菜单互斥显示，没有两级 dismiss 可排 | `parity/TXT-READER.md:485` |
 | 滚动默认带弹性（Android `EdgeEffect` 默认 spring） | ArkUI `Scroll` 默认 `EdgeEffect.None`，回弹要逐处显式声明；声明后行为一致 | `CODE-CONVENTIONS.md:214` |
 | `.rar` / `.7z` 归档读取（Android 靠 `me.zhanghai.android.libarchive` 的 C++ 绑定） | 系统 `liboharchive.so` 是裁剪过的 zip-only 读取端（native 探针实测 tar / tar.gz / 7z / rar4 / rar5 逐个 `OH_Archive_Reader_OpenFile` 全返回空），但 NDK 带完整交叉编译工具链，本项目自编 libarchive 3.7.7 加 liblzma 5.6.4 静态库接上，行为与上游一致 | `scripts/build-libarchive.sh`、`entry/src/main/cpp/archive_bridge.cpp`、`data/ArchiveImporter.ets` |
+| 朗读变声器的「变调不变速」（Android 靠 Media3 内置的 Sonic） | AVPlayer 只有 `setSpeed(PlaybackSpeed)` 与 `setPlaybackRate(rate)`，OHAudio 只有 `OH_AudioRenderer_SetSpeed`，全 SDK 搜 `pitch` 只命中 SoundPool 的 `PlayParameters.pitch`（不支持音频焦点与后台播放、与朗读冲突）；本项目自编 Sonic 静态库，先用 `OH_AVSource`/`OH_AVDemuxer` 解出 PCM、变调后写成 WAV 再交给 AVPlayer，后台播放/焦点/seek 全部保留 | `scripts/build-sonic.sh`、`entry/src/main/cpp/sonic_bridge.cpp`、`readaloud/HttpTtsPlayer.ets` |
 
 ## 四、复核方式
 

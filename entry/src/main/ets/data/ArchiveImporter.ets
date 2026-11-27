@@ -82,8 +82,20 @@ export class ArchiveImporter {
       // 逐条 readNextHeader + readDataIntoFd，边读边写，路径越界当场抛 SecurityException。
       // 本地桥把条目数上限与解压总量上限一起下推（防 zip 炸弹），错误码在下面翻译成中文。
       ArchiveImporter.ensureDirectory(extractedDirectory);
-      const extractCode = extractArchive(zipPath, extractedDirectory,
-        MAX_ARCHIVE_ENTRIES, MAX_EXPANDED_BYTES);
+      let extractCode = 0;
+      try {
+        extractCode = extractArchive(zipPath, extractedDirectory,
+          MAX_ARCHIVE_ENTRIES, MAX_EXPANDED_BYTES);
+      } catch (error) {
+        // 桥抛异常时同样要清掉半成品目录，否则下次调用会看到空目录就跳过解压。
+        ArchiveImporter.removeDirectory(extractedDirectory);
+        throw error instanceof Error ? error : new Error(String(error));
+      }
+      if (extractCode !== 0) {
+        // 解压失败必须清掉刚建出来的目录：留着它，下一次调用的 alreadyExtracted
+        // 就会命中这个空目录，跳过解压直接返回空列表——损坏的包会静默变成「没有书」。
+        ArchiveImporter.removeDirectory(extractedDirectory);
+      }
       ArchiveImporter.throwIfExtractFailed(extractCode);
     }
 
@@ -351,6 +363,35 @@ export class ArchiveImporter {
       fileIo.mkdirSync(path, true);
     } catch (_) {
       // 目录已存在时忽略，与 EpubRepository.ensureDirectory 同口径。
+    }
+  }
+
+  /**
+   * 递归删目录（解压失败时清掉半成品）。
+   *
+   * 必须递归：桥可能已经写出若干条目，只删最外层会因非空而失败。
+   */
+  private static removeDirectory(path: string): void {
+    try {
+      if (!fileIo.accessSync(path)) {
+        return;
+      }
+      const entries = fileIo.listFileSync(path);
+      for (let index = 0; index < entries.length; index += 1) {
+        const name = entries[index];
+        if (name === undefined) {
+          continue;
+        }
+        const child = `${path}/${name}`;
+        if (fileIo.lstatSync(child).isDirectory()) {
+          ArchiveImporter.removeDirectory(child);
+        } else {
+          fileIo.unlinkSync(child);
+        }
+      }
+      fileIo.rmdirSync(path);
+    } catch (_) {
+      // 清理是尽力而为：删不掉也不该把原始错误盖掉。
     }
   }
 }

@@ -9,6 +9,7 @@ import { BookRepository } from '../data/BookRepository';
 import { ReadAloudAudioRepository } from '../data/ReadAloudAudioRepository';
 import { coerceReadAloudSpeed, readAloudPlaybackRate } from './PlaybackTimer';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
+import { transformToWav as transformAudioPitch } from 'liblegadosonic.so';
 import { HttpTtsEmotionMapper, HTTP_TTS_EMOTION_VERSION } from './HttpTtsEmotionMapper';
 import { HttpTtsLoginStore, HttpTtsLoginState } from './HttpTtsLoginStore';
 import {
@@ -70,6 +71,8 @@ export class HttpTtsPlayer {
   /** 单段音频上限 32MB，与引擎 HttpClient 的默认响应上限同量级。 */
   private static readonly HTTP_TTS_MAX_BYTES: number = 32 * 1024 * 1024;
   private tempFile: string = '';
+  /** 变调后另存的临时 WAV；与 `tempFile` 分开记，两者都要清理。 */
+  private pitchedFile: string = '';
   private tempIsCache: boolean = false;
   private currentFd: number = -1;
   private generation: number = 0;
@@ -129,6 +132,48 @@ export class HttpTtsPlayer {
       characterId.length > 0 ? characterId : undefined);
     const withEffect = VoiceEffectStore.speedOf(preset, base);
     return Math.max(0.125, Math.min(8, withEffect));
+  }
+
+  /**
+   * 这一段要用的音高倍率 = 变声器预设的 `pitch`，夹到 [MIN_PITCH, MAX_PITCH]。
+   *
+   * 对齐上游 `VoiceEffectAudio.kt:144-145`
+   * `PlaybackParameters(speedOf(preset, baseSpeed), pitchOf(preset))` 的第二个分量。
+   * 上游由 Media3 内置的 Sonic 在解码链上实现，本地由自编 Sonic 离线变调实现
+   * （AVPlayer 与 OHAudio 都只有变速、没有变调）。
+   */
+  private static pitchWithEffect(effect: string, characterId: string): number {
+    const preset = VoiceEffectStore.ofSpeech(
+      effect.length > 0 ? effect : undefined,
+      characterId.length > 0 ? characterId : undefined);
+    return VoiceEffectStore.pitchOf(preset);
+  }
+
+  /**
+   * 把 `input` 的音频变调到 `pitch` 倍，写到 `output`。
+   *
+   * 音高约等于 1 时不做任何处理，直接返回空串表示「用原文件」——
+   * 既省一次解码，也避免无谓的临时文件。
+   */
+  private static applyPitch(input: string, output: string, pitch: number): string {
+    if (Math.abs(pitch - 1) < 0.001) {
+      return '';
+    }
+    let code = 0;
+    try {
+      code = transformAudioPitch(input, output, pitch);
+    } catch (error) {
+      console.warn(`[HttpTts] 变调调用异常: ${(error as BusinessError).message}`);
+      return '';
+    }
+    if (code !== 0) {
+      // 变调失败不该让整段朗读失败：退回原音频，只是音高不生效。
+      console.warn(`[HttpTts] 变调失败 code=${code}，改用原音频`);
+      HttpTtsPlayer.safeUnlink(output);
+      return '';
+    }
+    console.info(`[HttpTts] 变调完成 pitch=${pitch}`);
+    return output;
   }
 
   /**
@@ -619,7 +664,21 @@ export class HttpTtsPlayer {
       }
       // 下载完成即可释放配额，播放阶段不占合成并发。
       releaseOnce();
-      await this.playFile(generation, file, stat.size, rate, effect, characterId);
+      // 音高：上游由 Media3 内置 Sonic 在解码链上做（VoiceEffectAudio.kt:15），
+      // 本地 AVPlayer 没有 pitch，用自编 Sonic 离线变调成 WAV 再播。
+      let playFile = file;
+      let playSize = stat.size;
+      const pitch = HttpTtsPlayer.pitchWithEffect(effect, characterId);
+      if (Math.abs(pitch - 1) >= 0.001) {
+        const pitched = `${context.cacheDir}/legado_pitch_${Date.now()}_${generation}.wav`;
+        const produced = HttpTtsPlayer.applyPitch(file, pitched, pitch);
+        if (produced.length > 0) {
+          this.pitchedFile = produced;
+          playFile = produced;
+          playSize = fs.statSync(produced).size;
+        }
+      }
+      await this.playFile(generation, playFile, playSize, rate, effect, characterId);
     } catch (error) {
       console.warn(`[HttpTts] 合成异常: ${error instanceof Error ? error.message : String(error)}`);
       this.failOne(generation, '合成异常');
@@ -729,6 +788,11 @@ export class HttpTtsPlayer {
     }
     this.tempFile = '';
     this.tempIsCache = false;
+    // 变调产物永远是一次性的，无论源文件是不是缓存都要删。
+    if (this.pitchedFile.length > 0) {
+      HttpTtsPlayer.safeUnlink(this.pitchedFile);
+      this.pitchedFile = '';
+    }
   }
 
   private finishOne(generation: number, ok: boolean, message: string): void {
