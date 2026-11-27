@@ -1,10 +1,10 @@
 # Bug 表
 
-> 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口与四个挂载点传参一致性（一至七节）、`entry/src/main/ets/pages/ReaderPage.ets` 的纵向滚动章末回弹（第八节）、`entry/src/main/ets/pages/BookshelfPage.ets` 的方向判定与列数（第九节）。
+> 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口与四个挂载点传参一致性（一至七节）、`entry/src/main/ets/pages/ReaderPage.ets` 的纵向滚动章末回弹（第八节）、`entry/src/main/ets/pages/BookshelfPage.ets` 的方向判定与列数（第九节）、同一文件的布局面板交互（第十节）。
 > 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,302 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
 > 一句话结论：**上一轮报的「缺 17 个参数」不成立**，那 17 个键只在「内嵌 Tiny 形态」渲染，三处应用级入口不渲染它们，缺传无害。真正的问题不是缺键，是四个挂载点各自手写 300+ 行传参、没有单一事实源，已经漂移出 19 个不一致键。
 
-> 本文分三部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）。后两节均 2026-11-27 追加。
+> 本文分四部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-16）。后三节均 2026-11-27 追加。
 
 ## 最高约束：先查上游，再决定怎么修
 
@@ -563,3 +563,202 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 - **没确证「哪一帧 Grid 矮于宽」。** 9.5 的四条候选全部标了「静态推断，未验」。用户描述能确定的是「列数变成 7」这个结果，中间那一环要 P3 的日志才能钉死。
 - **没量七列实际的溢出像素。** 9.2 第 4 步的 293vp / 41vp（减 8 为 33vp）/ 840vp 全是按「屏宽 365vp、左右内边距 12×2、缝隙 8×6、封面宽默认 120vp」算出的，未考虑真机的实际 vp 宽与用户改过的封面宽度设置。
 - **没改任何代码。** 本轮只读，只追加本节。
+
+## 十、选择模式与布局面板的三处交互缺陷（B-12 ~ B-16）
+
+### 10.1 现象
+
+用户原话（2026-11-27 11:44）：
+
+> 我还发现书架进入选择模式的时候也会强制进入7个一排，而且非常稳定的7个一排。然后另一个bug是书架布局浮窗上的按钮无法点击，以前是点击后没反应但点完成确实又有变化（仅指网格列数那一行，其他之前我没试），现在是连完成按钮都无法点了
+
+拆成三件独立的事：
+
+| 现象 | 出现条件 | 归属 |
+| --- | --- | --- |
+| 书架变成一行 7 本 | 进入选择模式，每次都能复现 | B-12（B-09 的稳定触发点，不是新根因） |
+| 面板里点「网格列数」那一行没反应，点「完成」却有变化 | 打开书架「布局」面板 | B-13（面板内容不随状态刷新） |
+| 连「完成」都点不动 | 同上，且是最近才出现 | B-14 + B-15（弹层开关共用、关面板不清） |
+
+三件不在同一处，修法也不一样。**注意「网格列数」那一行是滑块行（`−` / 数值 / `+`，点标题展开 `Slider`），不是下拉行**——这一条决定了 B-13 与 B-14 是两件不同的事。
+
+### 10.2 B-12：选择模式为什么「稳定」变七列
+
+#### 10.2.1 排他：七列只可能是 `isLandscape` 被写成了 true
+
+这一段是纯静态推理，不需要上机。
+
+1. 列数默认值：竖屏网格 **3**（`entry/src/main/ets/model/BookshelfLayout.ets:187`），横屏网格 **7**（`:210`），列表列数两个方向都是 **1**（`:188`/`:211`）。
+2. 列数公式：`entry/src/main/ets/pages/BookshelfPage.ets:2979` `bookshelfColumnCount()` = `Math.max(1, Math.round(mode === 1 ? this.activeGridColumns() : this.activeListColumns()))`。要得到 7，只能是 `mode === 1` 且 `activeGridColumns() === 7`。
+3. `activeGridColumns()`（`:2891-2894`）只看 `this.isLandscape`：真取横屏值、假取竖屏值。**没有第三个输入。**
+4. 全仓 `isLandscape` 的赋值只有三处（`grep -n "isLandscape" …` 命中 `:586`、`:589`、`:4713`）：
+   - `:586` `this.isLandscape = rect.width > rect.height;` —— 读 `window.getLastWindow(…).getWindowProperties().windowRect`，是**窗口矩形**；竖屏下 `width < height` 恒成立，写不出 true。
+   - `:589` `windowSizeChange` 回调，读 `size.width / size.height`，同为窗口尺寸，同上。
+   - `:4712-4713` `const landscape: boolean = width > height;`，读的是 **Grid 自身的测量区域**（`newArea.width / newArea.height`）。
+
+**结论（排他）**：竖屏下出现一行 7 本，只能是 `:4713` 写的。前两处读窗口矩形，逻辑上不可能给出 true。
+
+这一条把「可能还有第四个写点」这种怀疑关掉了。所以 B-12 不是新根因，**它是 B-09 在某个具体交互上稳定踩中的结果**，修复点与 9.8 的 P1 是同一行。
+
+#### 10.2.2 为什么「非常稳定」
+
+`isLandscape` 被写成 true 之后，只有两条路能改回来：`:4714`（Grid 再次 onAreaChange）或 `:589`（窗口尺寸变化）。Grid 尺寸一旦稳定，onAreaChange 不再回调 —— **一次误判会一直保留，直到下一次重排或旋转。**
+
+选择模式恰好每次都触发重排：`if (this.selectionMode)` 在 Grid **上方**插入一条选择工具条（`:4313-4350`，`Row` 里是关闭按钮 + 已选计数 + 分组 chip），同时顶栏把 actions 换成 6 个按钮（`:4132` 起）、`hasNavigation` 打开（`:4215`）。Column 的剩余高度因此变化，Grid 重新测量，`onAreaChange` 必然回调一次。
+
+**「稳定」落在触发上，不落在误判值上**：每次进入选择模式都会把 Grid 推到重新测量，都有机会踩中那一帧；踩中后没人纠正，所以看到的就是「每次进入都变 7 列」。
+
+#### 10.2.3 还没钉死的一环
+
+那次回调的 `height` 到底报多少，静态读不出来。两种都能成立：
+
+- **报 0**：`:4711` 的 `Number.isFinite(width) && Number.isFinite(height)` 放行（`Number.isFinite(0) === true`），`365 > 0` 为真 ⇒ 判成横屏。这正是 B-10 说的高度侧缺 0 值守卫。
+- **报中间帧的小值**：工具条插入、Grid 尚未拿到最终高度时给一个远小于宽度的值，同样判成横屏。
+
+两者都对得上「很稳定」，但**要钉死得靠日志**（10.8 第 2 条给了一条只读取法）。本节不假装已经知道。
+
+#### 10.2.4 上游没有这条路
+
+上游方向读 `LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE`（`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfScreen.kt:1698-1699`，另有 `:63-64`、`:524-525` 同口径），是**系统配置**，与任何组件的测量高度无关；列数公式 `:985-988` 只有 `coerceAtLeast(1)`。选择模式只改 `isEditMode`，不动列数。
+
+**上游没有「组件矮了就当横屏」这条路径**，所以 B-12 是纯本地缺陷 —— 按本文开头「最高约束」第 2 条，修法就是照上游：方向只认窗口/系统配置，组件区域只用来记宽度。
+
+### 10.3 B-13：面板里的改动看不到即时反馈
+
+先确认形状。「网格列数」那一行是 `LayoutSliderRow`（`:3228-3268`），不是下拉：
+
+- 行内三个可点目标：标题区（点击展开/收起 `Slider`，`:3241-3243`）、`−`（`:3244-3247`）、`+`（`:3249-3252`），数值本身是纯 `Text`（`:3248`，不可点）。
+- 展开后才是 `Slider`（`:3255-3265`），`onChange` 里判 `Moving / Click / End` 三种模式后同样回调 `onChange`。
+- 展开状态由 `@State layoutSliderExpandedKey: string` 单键记录（`:3242`），注释 `:3225-3226` 自述这是有意做的单开手风琴，不是缺陷。
+
+回调链本身是通的：`onChange` → `updateLayoutDraft(...)`（`:3138-3142`，复制草稿、改字段、整体赋回 `@State layoutDraft`）。**但界面不跟着变** —— 这就是用户说的「点击后没反应」。
+
+**确定的事实**是：草稿真的改了（所以点「完成」生效），显示值没跟着改。**原因有两条候选，静态读不出是哪一条**：
+
+1. **`bindSheet` 的 builder 内容不随父组件状态刷新**。`ShelfSheetContent()` 是直接写在 `bindSheet` 位参里的（`:4768`），`LayoutSheetContent()` 再套一层（`:3629-3630`）。选这个候选的理由：它同样能解释「面板内一切都不刷新」，而不只是滑块。
+2. **`@Builder` 按值传参不触发更新**。`LayoutSliderRow(title, description, value, minimum, maximum, onChange)`（`:3229-3232`）与 `LayoutMenuRow(title, description, options, current, onPick)`（`:3155-3158`）都是按值传参 —— `value` 是 `number`、`current` 是 `number`。ArkUI 的 `@Builder` 传值参数不属于可观察依赖，只看参数本身的变化不会重建该 builder 片段。
+
+两条候选对修法要求不同：若 1 成立，要让 sheet 内容变成独立 `@Component`（用 `@Link` / `@Prop` 接状态）；若 2 成立，把 `value` / `current` 换成对象或把 builder 内联到 `build()` 即可。**验证办法很轻**：面板里点 `+` 看数值文本是否 +1。若 `+` 的数值不动但「完成」后书架列数变了 ⇒ B-13 成立（两种成因都指向同一现象）。
+
+### 10.4 B-14：8 个下拉共用同一个开关，且打开面板不重置
+
+`LayoutMenuRow`（`:3155-3178`）是布局面板里的下拉行：「标题 + 说明」在左、当前值文本在右。值文本点击取反同一个状态（`:3167`），并把这个状态直接交给 `bindPopup`（`:3168`），`onStateChange` 再回写它（`:3175`）。
+
+被共用的是 `@State layoutMenuVisible: boolean = false;`（`:285`）—— **全类只有一个**。而 `LayoutMenuRow` 在 `LayoutSheetContent` 里被调用 **8 次**：
+
+| 调用点 | 行标题 | 当前值来源 |
+| --- | --- | --- |
+| `:3360` | 分组样式 | `layoutDraft.bookGroupStyle` |
+| `:3369` | 文件夹布局模式·竖屏 | `layoutDraft.bookshelfFolderLayoutModePortrait` |
+| `:3388` | 文件夹布局模式·横屏 | `layoutDraft.bookshelfFolderLayoutModeLandscape` |
+| `:3407` | 文件夹列表样式 | `layoutDraft.bookshelfGroupListStyle` |
+| `:3422` | 排序方式 | `layoutDraft.bookshelfSort` |
+| `:3424` | 排序方向 | `layoutDraft.bookshelfSortOrder` |
+| `:3430` | 布局模式 | `activeDraftLayoutMode()` |
+| `:3439` | 网格样式 | `layoutDraft.bookshelfGridLayout` |
+
+后果分两层：
+
+1. **同时显示**：点任意一行的值文本，8 个 `bindPopup` 一起拿到 show=true。同一状态驱动多个弹层时，弹几个、叠几层不由代码决定。
+2. **选项串行**：每个弹层的 `options / current / onPick` 是各自那次调用捕获的（`LayoutOptionsMenu`，`:3182-3190`），哪个弹层在最上层，用户点的选项就走它的 `onPick` —— **可能落到另一行**。
+
+`layoutMenuVisible` 的写点全集（`grep -n layoutMenuVisible`）：`:285` 声明、`:3167` 取反、`:3175` 回写、`:3187` 选项回调里置 false。**`openLayoutSheet()`（`:3128-3135`）打开面板时不重置它。**
+
+这一条对得上用户描述里的「其他行我没试」：只要点过一次别的行，弹层状态就串了。
+
+### 10.5 B-15：关面板不清弹层开关，下次打开弹层直接挂出来
+
+`bindSheet` 的 `onDisappear`（`:4770`）一口气清 15 个赋值（14 个不同状态）：`showMoveGroupSheet`、`showGroupManager`、`showLayoutSheet`、`showLogSheet`、`showTagColorPage`、`showTagColorPicker`、`showRulePasteAuthorization`（重复写了一次）、`showTagRuleEdit`、`tagRuleMenuVisible`、`showAiAutoGroup`、`aiMoveMenuKey`、`showGroupEditor`、`showImportSheet`、`showExportSheet`。
+
+**唯独没有 `layoutMenuVisible`。**
+
+链条：上次在面板里点过某个值文本（flag=true）→ 直接下滑收起面板、或点「完成」（`submitLayout()` 第一行就把 `showLayoutSheet = false`，`:3145`）→ sheet 收起，`onDisappear` 跑完，flag 仍是 true → 下次点「布局」打开面板 → 第一个 `LayoutMenuRow`（分组样式）一渲染就 `bindPopup(true)`，**8 个弹层同时以显示态挂出** → 它们在面板之上，点「完成」先落到弹层上。
+
+这是「连完成按钮都无法点了」**最可能**的解释。标注如下：
+
+- **确定**：`onDisappear` 的清理列表里没有 `layoutMenuVisible`；`openLayoutSheet()` 也不重置它。
+- **推断（未取证）**：残留的显示态弹层会盖住「完成」。这一点需要录屏或点击链日志才能钉死。
+
+### 10.6 缺陷表
+
+| 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
+| --- | --- | --- | --- | --- |
+| B-12 | 高 | 方向判定 | 选择模式稳定变一行 7 本，根因是 Grid 的 onAreaChange 用组件自身宽高判横竖屏，一次误判长期保留 | `entry/src/main/ets/pages/BookshelfPage.ets:4711` `:4712` `:4713`；`:2979`；`:2891-2894`；`model/BookshelfLayout.ets:187` `:210` |
+| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | `BookshelfPage.ets:3229-3232`（`LayoutSliderRow` 按值传参）、`:3155-3158`（`LayoutMenuRow`）、`:3629-3630`、`:4768` |
+| B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | `BookshelfPage.ets:285`、`:3167`、`:3168`、`:3175`、`:3187`；调用点 `:3360` `:3369` `:3388` `:3407` `:3422` `:3424` `:3430` `:3439` |
+| B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | `BookshelfPage.ets:4770`、`:3128-3135` |
+| B-16 | 低 | 布局 | 布局面板的 `Scroll` 没有 `.layoutWeight(1)`，内容高于面板时底部被裁 | `BookshelfPage.ets:3357`、`:3613` |
+
+没有一条能靠单测抓出来：B-12 是组件测量时机，B-13 是 ArkUI 刷新语义，B-14/B-15 是状态归属。**都属「静态比对最便宜」那类。**
+
+### 10.7 方案
+
+#### P1：先断开 B-14 / B-15 的开关耦合（改动最小，直击「点不动」）
+
+三步，同一处状态：
+
+1. `onDisappear`（`:4770`）的清理列表补上 `layoutMenuVisible = false`，并确认它和已清的 14 个状态在同一处、同一风格（**不要只在新写的地方补，要读现有那 15 个赋值的位置一起改**）。
+2. `openLayoutSheet()`（`:3128-3135`）开头补一次 `this.layoutMenuVisible = false;`，与「打开面板即干净态」一致。
+3. 把共用一个布尔改成按行独立：`@State layoutMenuVisible: boolean` 换成 `@State layoutMenuOpenKey: string = ''`，`LayoutMenuRow` 增加 `openKey: string` 参数，值文本点击改成 `this.layoutMenuOpenKey = this.layoutMenuOpenKey === this.openKey ? '' : this.openKey;`，`bindPopup` 的 show 条件改成 `this.layoutMenuOpenKey === this.openKey`，`onStateChange` 里 `if (!isVisible && this.layoutMenuOpenKey === this.openKey) { this.layoutMenuOpenKey = ''; }`。8 个调用点各给一个唯一字符串（可直接用行标题）。
+
+第 3 步的验收：随便点两行，任何时刻只有当前那行弹层可见；点第一行的选项后，落到的是第一行的字段。**这一条同时把 B-14 的「选项串行」和 B-15 的「残留」一起关掉**，因为残留的键在下次打开时会被第 2 步清掉。
+
+更彻底的做法是把 `LayoutMenuRow` 改成独立 `@Component`（带自己的 `@State`），但那要连 `LayoutOptionsMenu` 一起搬，属 P2 范围，先不做。
+
+#### P2：先验证 B-13 的成因，再决定修法
+
+原因未定，所以不许直接开工。验证分两种，任选一种（都不需要改代码）：
+
+1. **只读观察**：打开面板，点「网格列数」那行的 `+`，看数值文本是否 +1；再看「排序方式」那行的值文本是否跟着变。数值不动 ⇒ B-13 成立。
+2. **加日志**：在 `updateLayoutDraft`（`:3138-3142`）和 `LayoutSheetContent` 的 `Scroll` 里各打一条 `hilog`，看草稿对象是否真的换了、builder 是否重跑。
+
+确认成因后对照修：
+
+- **若成因是 `bindSheet` builder 不刷新**：把面板内容抽成独立 `@Component`（例如 `BookshelfLayoutSheet`），状态用 `@Link layoutDraft` 传入。这是正路，也是上游的形状 —— 上游 `BackupConfigSheet` / 各 `*Sheet` 都是独立 composable（`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/` 下的 `*Sheets.kt`），不是把内容塞在调用处的 lambda 里。
+- **若成因是 `@Builder` 按值传参**：把 `LayoutSliderRow` / `LayoutMenuRow` 的状态参数从 `number` 改成对象（例如直接传 `layoutDraft` 与字段名），或把它们改成独立 `@Component`。**不要用「把 value 包一层再解构」的方法蒙，那不改语义。**
+
+#### P3：B-12 与第九节的 P1 是同一次改动
+
+删 `:4710-4714` 那四行（`if (Number.isFinite(width) && Number.isFinite(height))` 整块，含 `:4712` 判方向、`:4713` 赋值），`onAreaChange` 只留 `:4705-4709` 的宽度记录。方向交给 `:586`（窗口矩形）与 `:589`（`windowSizeChange`）。
+
+这一步**必须与 9.8 的 P1 一起做、一起提交**，因为它们是同一个缺陷（B-09）的同一行，分两次改会留下「第一次改了宽度、方向还是老的」的中间态。验收：竖屏进入选择模式不再变七列；横屏旋转后仍是七列（说明 `:586`/`:589` 这条链还在工作）。
+
+**不许**顺手补 `Math.min` 把封面宽度钳回格子宽 —— 那是上游没有的约束（9.8 已说明）。
+
+#### P4：B-16
+
+`LayoutSheetContent` 的 `Scroll`（`:3357`）加 `.layoutWeight(1)`。验收：面板内容超长时，底部字段可滚到。
+
+### 10.8 复核命令
+
+```bash
+# 1. 确认 isLandscape 只有三个写点
+grep -rn 'isLandscape\s*=' entry/src/main/ets
+
+# 2. 读 Grid 的 onAreaChange 全文（B-12 的修复点是 :4710-4714）
+sed -n '4700,4730p' entry/src/main/ets/pages/BookshelfPage.ets
+
+# 3. 确认 layoutMenuVisible 只有四个写点、且 onDisappear 不含它
+grep -n 'layoutMenuVisible' entry/src/main/ets/pages/BookshelfPage.ets
+sed -n '4766,4796p' entry/src/main/ets/pages/BookshelfPage.ets
+
+# 4. 数 LayoutMenuRow 的调用点（应为 8 个）
+grep -n 'LayoutMenuRow(' entry/src/main/ets/pages/BookshelfPage.ets
+
+# 5. 看「网格列数」到底是滑块还是下拉（应为 LayoutSliderRow）
+sed -n '3228,3270p' entry/src/main/ets/pages/BookshelfPage.ets
+
+# 6. 上游方向读法
+grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfScreen.kt
+```
+
+### 10.9 没做的
+
+- **没上机**。用户 2026-11-27 11:49 明确要求不上模拟器（有别的对话在用），本轮全程纯静态。
+- **没改一行代码**。本轮只读 `BookshelfPage.ets` 与上游 `BookshelfScreen.kt`，只追加本节。
+- **B-12 误判值没能钉死**。`height` 报 0 还是中间帧小值，静态读不出，靠 10.8 第 2 条加日志或录屏才能定。
+- **B-13 成因没定**。`bindSheet` 不刷新与 `@Builder` 按值传参两条候选都成立，需要 10.7 P2 的验证步骤。
+- **B-15 的「弹层盖住完成」属推断**。`onDisappear` 漏清是确定的，但「残留弹层会拦截点击」没有取证。
+- **没核并发会话是否已改这几处**。本轮查到 `BookshelfPage.ets` 不在 `git status` 里、无未暂存改动，但提交前应再看一次。
+
+---
