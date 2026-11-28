@@ -11,6 +11,7 @@ import { CastMarkers } from '../reader/cast/CastMarkers';
 import { CueEngineCatalog, routeCueVoice } from './ReadAloudCueRouter';
 import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
 import { READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP } from '../model/ReadAloudVoice';
+import { CueSound, ReaderCueSounds } from './ReaderCueSounds';
 
 /**
  * 正在朗读的正文区间（语义内容坐标，与画布 LocalReaderLineItem.startPosition 同源）。
@@ -279,6 +280,8 @@ export class SystemTtsPlayer {
 
   /** 停止：清状态、停引擎、延迟 shutdown（期间再 play 复用）。 */
   stop(): void {
+    // 第三条音轨一起停：上游服务销毁时 readAloudEffect 整个释放，重播重新算 soundedCue。
+    ReaderCueSounds.getInstance().reset();
     this.stateValue = ReadAloudState.IDLE;
     this.activeRequestId = '';
     this.generation++;
@@ -495,7 +498,7 @@ export class SystemTtsPlayer {
       const context = this.cloudContext;
       if (engine === null || context === null) {
         console.warn(`[ReadAloud] 云音色不可达 ${voice.id}，本句退回系统 TTS`);
-        this.speakWithSystemTts(text);
+        this.speakWithSystemTts(text, unit);
         return;
       }
       this.speakViaCloud(engine, voice, context, text, unit);
@@ -506,7 +509,7 @@ export class SystemTtsPlayer {
       const context = this.httpContext;
       if (source === null || context === null) {
         console.warn(`[ReadAloud] HTTP 音色不可达 ${voice.id}，本句退回系统 TTS`);
-        this.speakWithSystemTts(text);
+        this.speakWithSystemTts(text, unit);
         return;
       }
       this.speakViaHttp(source, voice, context, text, unit);
@@ -514,7 +517,7 @@ export class SystemTtsPlayer {
     }
     // 系统 TTS：上游同一分支还要按 `voice.speakerId` 换 person，本地 person 是 createEngine 入参，
     // 中途换人声要重建引擎（3 实例上限），因此沿用当前 person，不逐句重建。差异已在报告标注。
-    this.speakWithSystemTts(text);
+    this.speakWithSystemTts(text, unit);
   }
 
   /** 取当前单元文本，按 10000 字上限硬切后逐句 speak。 */
@@ -552,7 +555,7 @@ export class SystemTtsPlayer {
       this.speakViaHttp(this.httpSource, this.httpVoice, this.httpContext, text, unit);
       return;
     }
-    this.speakWithSystemTts(text);
+    this.speakWithSystemTts(text, unit);
   }
 
   /**
@@ -569,6 +572,16 @@ export class SystemTtsPlayer {
       return;
     }
     console.info(`[ReadAloud] speak via cloud idx=${this.index} voice=${voice.id}`);
+    // 第三条音轨：这一单元挂的音效先预读，等音频时长出来再按千分位排（上游 scheduleCueSounds）。
+    const cueSounds: CueSound[] = ReaderCueSounds.getInstance().take(unit.start, unit.soundEffect ?? '');
+    if (cueSounds.length > 0) {
+      const paths: string[] = [];
+      for (let i = 0; i < cueSounds.length; i++) {
+        const sound = cueSounds[i];
+        if (sound !== undefined) { paths.push(sound.path); }
+      }
+      ReaderCueSounds.getInstance().prime(paths);
+    }
     const dir = `${context.cacheDir}/cloud_tts_speech`;
     const output = `${dir}/${this.index}-${Date.now()}.audio`;
     // 上游 `synthesizeSpeakFile` 把 cue 的情绪与角色演出档案一并传给合成器；
@@ -594,6 +607,11 @@ export class SystemTtsPlayer {
               this.onError(message);
               this.stop();
             }
+          },
+          (durationMs: number): void => {
+            if (myGeneration !== this.generation) { return; }
+            ReaderCueSounds.getInstance().schedule(cueSounds, durationMs,
+              (message: string): void => { console.warn(`[CueSounds] ${message}`); });
           });
       })
       .catch((error: Error): void => {
@@ -626,6 +644,16 @@ export class SystemTtsPlayer {
       if (nextSource === null) { continue; }
       HttpTtsPlayer.getInstance().preload(context, nextSource, nextVoice, nextText, this.httpRate);
     }
+    // 第三条音轨：这一单元挂的音效先预读，等音频时长出来再按千分位排（上游 scheduleCueSounds）。
+    const cueSounds: CueSound[] = ReaderCueSounds.getInstance().take(unit.start, unit.soundEffect ?? '');
+    if (cueSounds.length > 0) {
+      const paths: string[] = [];
+      for (let i = 0; i < cueSounds.length; i++) {
+        const sound = cueSounds[i];
+        if (sound !== undefined) { paths.push(sound.path); }
+      }
+      ReaderCueSounds.getInstance().prime(paths);
+    }
     HttpTtsPlayer.getInstance().speak(context, source, voice, text, this.httpRate, {
       onComplete: (): void => {
         if (myGeneration === this.generation && this.stateValue === ReadAloudState.PLAYING) {
@@ -637,12 +665,28 @@ export class SystemTtsPlayer {
           this.onError(message);
           this.stop();
         }
+      },
+      onDuration: (durationMs: number): void => {
+        if (myGeneration !== this.generation) { return; }
+        ReaderCueSounds.getInstance().schedule(cueSounds, durationMs,
+          (message: string): void => { console.warn(`[CueSounds] ${message}`); });
       }
     }, unit.voiceEffect ?? '', unit.characterId ?? '');
   }
 
-  /** 系统 TTS 一路：一段超 10000 字切成多片连续念。 */
-  private speakWithSystemTts(text: string): void {
+  /**
+   * 系统 TTS 一路：一段超 10000 字切成多片连续念。
+   *
+   * 上游 `TTSReadAloudService.kt:261` 在引擎 speak 前就调 `playCueSounds(nowSpeak)`——
+   * 系统 TTS 直读拿不到字级时间轴，也没有可排期的媒体时钟，所以命中就立刻响，不看千分位。
+   * 切片重入不会叠音：`ReaderCueSounds.take` 按单元起点只给一次。
+   */
+  private speakWithSystemTts(text: string, unit: SpeechUnit): void {
+    const soundEffect: string = unit.soundEffect ?? '';
+    if (soundEffect.length > 0) {
+      ReaderCueSounds.getInstance().playNow(unit.start, soundEffect,
+        (message: string): void => { console.warn(`[CueSounds] ${message}`); });
+    }
     this.chunkQueue = SystemTtsPlayer.chunkText(text);
     this.chunkIndex = 0;
     this.speakNextChunk();

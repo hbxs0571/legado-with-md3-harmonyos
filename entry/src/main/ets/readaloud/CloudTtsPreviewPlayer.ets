@@ -29,9 +29,12 @@ export class CloudTtsPreviewPlayer {
    * @param rate 播放倍速（0..80 档位，经 readAloudPlaybackRate 换算）
    * @param onComplete 播完回调；试听传空实现，朗读链路用它推进到下一段
    * @param onError 播放失败回调，参数是给用户看的文案
+   * @param onDuration 可选：prepared 后上报总时长（毫秒），供音效按千分位排期
+   *   （上游 `HttpReadAloudService.kt:200` 的 `exoPlayer.duration` 同源）
    */
   async play(file: string, rate: number, onComplete: () => void,
-    onError: (message: string) => void): Promise<void> {
+    onError: (message: string) => void,
+    onDuration?: (durationMs: number) => void): Promise<void> {
     this.generation += 1;
     const myGeneration = this.generation;
     await this.release();
@@ -53,6 +56,17 @@ export class CloudTtsPreviewPlayer {
         }
         if (state === 'prepared') {
           player.setPlaybackRate(readAloudPlaybackRate(rate));
+          if (onDuration !== undefined) {
+            // 上游在 `onMediaItemTransition` 里读 `exoPlayer.duration`，拿不到就让调度端
+            // 走「立刻响」的 fallback（`C.TIME_UNSET || durationMs <= 0L`）。
+            try {
+              const total: number = player.duration;
+              onDuration(total > 0 ? total : 0);
+            } catch (error) {
+              console.warn(`试听播放器取时长失败：${(error as Error).message}`);
+              onDuration(0);
+            }
+          }
           player.play().catch((error: Error) => {
             onError(`试听播放失败：${error.message}`);
           });

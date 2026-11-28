@@ -53,6 +53,12 @@ import {
 export interface HttpTtsSpeakCallbacks {
   onComplete: () => void;
   onError: (message: string) => void;
+  /**
+   * 可选：这一句音频 prepared 后上报总时长（毫秒）。
+   * 上游 `HttpReadAloudService.kt:200` 的音效排期读的就是 `exoPlayer.duration`；
+   * 拿不到时给 0，调度端按「立刻响」处理（上游 `C.TIME_UNSET || durationMs <= 0L`）。
+   */
+  onDuration?: (durationMs: number) => void;
 }
 
 /*
@@ -943,6 +949,17 @@ export class HttpTtsPlayer {
       if (state === 'initialized') {
         player.prepare();
       } else if (state === 'prepared') {
+        const durationCallback = this.callbacks === null ? undefined : this.callbacks.onDuration;
+        if (durationCallback !== undefined) {
+          // 上游在媒体项切换时读 `exoPlayer.duration`；本地文件已就绪，prepared 即可读。
+          try {
+            const total: number = player.duration;
+            durationCallback(total > 0 ? total : 0);
+          } catch (error) {
+            console.warn(`[HttpTts] 取时长失败: ${(error as BusinessError).message}`);
+            durationCallback(0);
+          }
+        }
         try {
           // 忽略音频焦点：`audioInterruptMode` 只在 prepared/playing/paused/completed 可写，
           // 且必须在本段第一次 play() 之前设（@ohos.multimedia.media.d.ts:2960-2965）。

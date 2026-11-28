@@ -19,6 +19,8 @@ import speechPlanBuilderTest from './SpeechPlanBuilder.test';
 import readAloudCueRouterTest from './ReadAloudCueRouter.test';
 import readAloudCueRoutingTest from './ReadAloudCueRouting.test';
 import readAloudPreSynthesisTest from './ReadAloudPreSynthesis.test';
+import regexCastSplitterTest from './RegexCastSplitter.test';
+import regexCastOverlayTest from './RegexCastOverlay.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -42,4 +44,6 @@ export default function testsuite(): void {
   readAloudCueRouterTest();
   readAloudCueRoutingTest();
   readAloudPreSynthesisTest();
+  regexCastSplitterTest();
+  regexCastOverlayTest();
 }

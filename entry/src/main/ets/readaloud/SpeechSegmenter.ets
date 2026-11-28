@@ -32,6 +32,18 @@ export interface SpeechUnit {
   voiceEffect?: string;
   /** 这一单元所属角色的 id（旁白/未分配为缺省）。上游 `ChapterSpeechSegment.characterId`。 */
   characterId?: string;
+  /**
+   * 正则角色规则给这一单元指定的音色 id；缺省 = 没有规则命中它。
+   * 上游 `RegexCastSplitter.Part.voiceId` 经 `CastSpeechOverlay.speechFor` 落到
+   * `ChapterSpeechSegment` 的同名字段，优先级高于分配表角色与旁白。
+   */
+  regexVoiceId?: string;
+  /**
+   * 这一单元起播时要并行播放的音频串（正则规则「吞字放音效」），
+   * 格式契约见 `reader/cast/RegexCastSplitter` 底部的 SOUND_SEPARATOR / OFFSET_SEPARATOR。
+   * 上游 `SpeechPlanItem.soundEffect`。
+   */
+  soundEffect?: string;
 }
 
 export class SpeechSegmenter {

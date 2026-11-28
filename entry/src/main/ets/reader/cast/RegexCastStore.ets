@@ -458,6 +458,11 @@ export class RegexCastStore {
    *   与上游「解不出就 AppLog.put 记一行并跳过」一致，不静默改行为。
    */
   static async effectsFor(context: Context, bookName: string, bookOrigin: string): Promise<RegexCastEffects> {
+    // 音色可用性判定读的是仓储缓存快照（`ReadAloudVoiceRepository.getAll`），
+    // 缓存没填时所有「换音色」规则都会被判成「音色目标在本机找不到」而静默跳过。
+    // 朗读链路里 `effectsFor` 可能早于 `buildCueQueue` 那次 load 被调用，所以这里显式刷一次，
+    // 不把「谁先 load」这种调用顺序当成隐式前提。
+    await ReadAloudVoiceRepository.load(context);
     const groups = await RegexCastStore.listGroups(context);
     const usableById = RegexCastStore.usableByGroupId(groups);
     const rules = await RegexCastRepository.findEnabledForBook(context, bookName, bookOrigin);

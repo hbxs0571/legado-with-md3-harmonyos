@@ -187,6 +187,10 @@ export interface SpeechPlanSegment {
   characterId: string | null;
   emotion: string;
   voiceEffect: string;
+  /** 正则角色规则指定的音色 id；缺省 = 没有规则命中这一段。上游 `RegexCastSplitter.Part.voiceId`。 */
+  regexVoiceId: string | undefined;
+  /** 这一段起播时要并行播放的音频串。上游 `SpeechPlanItem.soundEffect`。 */
+  soundEffect: string;
 }
 
 /** 把本地 SpeechUnit[] 补成 SpeechPlanSegment[]，推定规则见文件头注释。 */
@@ -204,7 +208,9 @@ export function segmentsFromUnits(units: SpeechUnit[]): SpeechPlanSegment[] {
       roleType: hasCharacter ? SPEECH_ROLE_CHARACTER : SPEECH_ROLE_NARRATOR,
       characterId: hasCharacter ? characterId : null,
       emotion: '',
-      voiceEffect: unit.voiceEffect ?? ''
+      voiceEffect: unit.voiceEffect ?? '',
+      regexVoiceId: unit.regexVoiceId,
+      soundEffect: unit.soundEffect ?? ''
     });
   }
   return result;
@@ -267,6 +273,20 @@ export function buildSpeechPlan(
       }
     }
 
+    // 正则角色优先级最高（上游 `CastSpeechOverlay.speechFor` 三处分支都是
+    // `voice = regexVoice ?: ...`）：命中就直接顶掉上面算出来的主选。
+    // 规则指定的音色已经不在启用音色表里时，上游的口径是「多角色朗读开着才退回旁白，
+    // 关着的时候连旁白都不该顶上来，这段就该按引擎默认读」——这里逐字照做。
+    if (segment.regexVoiceId !== undefined && segment.regexVoiceId.length > 0) {
+      const regexVoice = voicesById.get(segment.regexVoiceId);
+      if (regexVoice !== undefined) {
+        primary = regexVoice;
+      } else {
+        primary = useMultiSpeaker ? narration.primary : null;
+        console.info(`[RegexCast] 正则音色 ${segment.regexVoiceId} 不在启用音色表里，这段按${useMultiSpeaker ? '旁白' : '引擎默认'}读`);
+      }
+    }
+
     let fallbackVoices: ReadAloudVoice[] = [];
     if (segment.roleType === SPEECH_ROLE_NARRATOR) {
       fallbackVoices = narration.fallback;
@@ -297,6 +317,7 @@ export function buildSpeechPlan(
     cue.emotion = segment.emotion;
     cue.voiceEffect = segment.voiceEffect;
     cue.characterPerformance = performance;
+    cue.soundEffect = segment.soundEffect;
     cues.push(cue);
   }
   return cues;

@@ -17,6 +17,8 @@ import type { Context } from '@kit.AbilityKit';
 import { LocalTextSemantics } from '../data/LocalTextSemantics';
 import { BgmSceneRepository, ChapterRoleAssignment, ChapterRoleAssignmentRepository } from '../data/CastRepository';
 import { CastMarkers, CastQuoteTracker } from '../reader/cast/CastMarkers';
+import { CastOverlayResult, CastSpeechOverlay } from '../reader/cast/CastSpeechOverlay';
+import { RegexCastEffect } from '../reader/cast/RegexCastStore';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
 import { SpeechSegmenter, SpeechUnit } from './SpeechSegmenter';
 
@@ -84,8 +86,21 @@ export class ReadAloudUnits {
     const body = semantic.content;
     const baseUnits: SpeechUnit[] = SpeechSegmenter.segment(
       body, options.contentSplitMode, options.contentSplitSymbols);
-    const units: SpeechUnit[] = ReadAloudUnits.splitByCastSpans(body, baseUnits, assignments);
-    return { body: body, units: units, assignments: assignments };
+    const castUnits: SpeechUnit[] = ReadAloudUnits.splitByCastSpans(body, baseUnits, assignments);
+    // ⑤ 正则角色覆盖（上游 `CastSpeechOverlay.apply` 里与正则相关的那两段）。
+    // 顺序不能颠倒：分配表那层按引号切完才有稳定的单元边界，正则再在单元内部切，
+    // 两层的切块因此可以嵌套共存（上游也是先 piecesOf 再 RegexCastSplitter.split）。
+    //
+    // 正则角色不跟「多角色朗读」开关（上游 `:59-61` 注释原话：它只被自己那条规则的
+    // 启用状态管），所以这里无条件查、无条件切。规则表为空时切块退化成原序列，但
+    // 「不发声单元仍要丢掉」那一步照样跑（上游 `:71` / `:76-81` 两条提前返回都调 dropSilentUnits）。
+    const effects: RegexCastEffect[] = await CastSpeechOverlay.effectsForBook(context, options.bookUrl);
+    const covered: CastOverlayResult = CastSpeechOverlay.apply(castUnits, effects);
+    if (effects.length > 0 || covered.blankDropped > 0) {
+      console.info(`[RegexCast] 本章 ${castUnits.length} 单元 → ${covered.units.length} 块，`
+        + `顶音色 ${covered.regexVoiced} 段、吞字放音效 ${covered.regexMuted} 段、丢空白 ${covered.blankDropped} 个`);
+    }
+    return { body: body, units: covered.units, assignments: assignments };
   }
 
   /**
