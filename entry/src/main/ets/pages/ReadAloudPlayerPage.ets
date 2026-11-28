@@ -22,9 +22,9 @@ import { PlaybackTimer, READ_ALOUD_SPEED_DEFAULT, READ_ALOUD_SPEED_MAX, READ_ALO
 import { ReadAloudVoiceGroupUi, ReadAloudVoiceItemUi, readAloudGroupSelectedVoice } from '../readaloud/ReadAloudVoiceCatalog';
 import { AppGlyph } from '../components/AppGlyph';
 import { PlayerBackground } from '../components/PlayerBackground';
-import { FlowingTextGlass } from '../components/FlowingTextGlass';
+import { FlowingTextGlass, FlowTextureHolder, emptyFlowTexture } from '../components/FlowingTextGlass';
 import { READ_ALOUD_FLOW_BACKDROP_ID } from '../components/ReadAloudMorphHost';
-import { blendFlowingTextTexture, FlowBlendTexture, FlowBlendEntry, FLOW_BLUR_RADIUS_DP, flowingTextBlendEntries } from '../readaloud/FlowingTextBlend';
+import { blendFlowingTextTexture, FlowBlendTexture, FLOW_BLUR_RADIUS_DP } from '../readaloud/FlowingTextBlend';
 import { ReadAloudMorphStore } from '../readaloud/ReadAloudMorphState';
 import curves from '@ohos.curves';
 import { image } from '@kit.ImageKit';
@@ -77,13 +77,18 @@ export struct ReadAloudPlayerPage {
    * 再由 `FlowingTextGlass` 以 `BlendMode.DST_IN` 裁进文字笔画。
    * 只在流动光档且没有背景由宿主画时生成，其余档为 undefined（文字按普通方式渲染）。
    */
-  @State private flowTexture: image.PixelMap | undefined = undefined;
+  /** 流光文字玻璃用的整屏纹理载体（像素图 + 渲染尺寸都在里面）。 */
+  @Provide('flowTexture') private flowTexture: FlowTextureHolder = emptyFlowTexture();
   /** 纹理对应的整屏尺寸（px），纹理层据此定尺寸做反向平移。 */
   /** 纹理的显示尺寸（vp）：快照按 0.25 缩放生成，展示时要放大回整屏。 */
-  @State private flowTextureWidthVp: number = 0;
-  @State private flowTextureHeightVp: number = 0;
   /** 纹理源节点 id（背景层的 id）。 */
   private static readonly FLOW_BACKDROP_ID: string = READ_ALOUD_FLOW_BACKDROP_ID;
+  /**
+   * 快照缩放倍率。纹理只当遮罩用，1/4 边长已足够，且模糊与逐像素混合都在 CPU 侧，
+   * 全分辨率会慢一个数量级（上游是在 GPU 上做的，不受此限）。
+   * 渲染纹理时要按倍率还原尺寸，否则纹理只盖住屏幕一小块。
+   */
+  private static readonly FLOW_TEXTURE_SCALE: number = 0.25;
   /** 上一次生成纹理的主题档，避免同一档反复重算。 */
   private flowTextureDark: boolean = false;
   private flowTexturePending: boolean = false;
@@ -425,9 +430,9 @@ export struct ReadAloudPlayerPage {
    */
   private async refreshFlowTexture(): Promise<void> {
     if (!this.flowingLightActive()) {
-      if (this.flowTexture !== undefined) {
-        this.flowTexture.release();
-        this.flowTexture = undefined;
+      if (this.flowTexture.pixelMap !== undefined) {
+        this.flowTexture.pixelMap.release();
+        this.flowTexture = emptyFlowTexture();
       }
       return;
     }
@@ -435,7 +440,7 @@ export struct ReadAloudPlayerPage {
       return;
     }
     const dark: boolean = this.isDarkBg();
-    if (this.flowTexture !== undefined && this.flowTextureDark === dark) {
+    if (this.flowTexture.pixelMap !== undefined && this.flowTextureDark === dark) {
       return;
     }
     this.flowTexturePending = true;
@@ -443,7 +448,7 @@ export struct ReadAloudPlayerPage {
       // 缩小采样：纹理只当遮罩用，1/4 边长足够，且模糊与逐像素混合都在 CPU 侧，
       // 全分辨率会慢一个数量级。上游是在 GPU 上做的，不受此限。
       const options: componentSnapshot.SnapshotOptions = {
-        scale: 0.25,
+        scale: ReadAloudPlayerPage.FLOW_TEXTURE_SCALE,
         waitUntilRenderFinished: true
       };
       const shot: image.PixelMap = await componentSnapshot.get(
@@ -453,31 +458,30 @@ export struct ReadAloudPlayerPage {
       // effectKit 的 radius 单位是 px（`@ohos.effectKit.d.ts:69`），上游 150f 是 dp，
       // 且被 miuix 钳到 100dp（`BlurDefaults.kt:193 MaxBlurRadius`）。快照已按 0.25 缩放，
       // 因此半径同比缩放，否则模糊强度会失真。
-      const scaledRadius: number = FLOW_BLUR_RADIUS_DP * density * 0.25;
+      const scaledRadius: number =
+        FLOW_BLUR_RADIUS_DP * density * ReadAloudPlayerPage.FLOW_TEXTURE_SCALE;
       const filter: effectKit.Filter = effectKit.createEffect(shot);
       filter.blur(scaledRadius);
       const blurred: image.PixelMap = await filter.getEffectPixelMap();
       const blended: FlowBlendTexture = blendFlowingTextTexture(blurred, dark);
-      if (this.flowTexture !== undefined) {
-        this.flowTexture.release();
+      if (this.flowTexture.pixelMap !== undefined) {
+        this.flowTexture.pixelMap.release();
       }
-      this.flowTexture = blended.pixelMap;
       // Image 的 width/height 默认按 vp 解释，而快照是 px，必须换算，否则纹理会被放大 density 倍。
-      this.flowTextureWidthVp = this.getUIContext().px2vp(info.size.width);
-      this.flowTextureHeightVp = this.getUIContext().px2vp(info.size.height);
+      // 另外快照是按 FLOW_TEXTURE_SCALE 缩小的，这里要还原回整屏尺寸，
+      // 否则纹理只铺满屏幕的一小块（玻璃层是按屏幕坐标对齐纹理的）。
+      const widthVp: number = this.getUIContext().px2vp(
+        info.size.width / ReadAloudPlayerPage.FLOW_TEXTURE_SCALE);
+      const heightVp: number = this.getUIContext().px2vp(
+        info.size.height / ReadAloudPlayerPage.FLOW_TEXTURE_SCALE);
+      this.flowTexture = new FlowTextureHolder(blended.pixelMap, widthVp, heightVp);
       this.flowTextureDark = dark;
       shot.release();
       blurred.release();
-      const entries: FlowBlendEntry[] = flowingTextBlendEntries(dark);
-      const summary: string = entries
-        .map((e: FlowBlendEntry): string => `${e.colorArgb.toString(16)}@${e.mode}`)
-        .join(',');
-      console.info(`[FlowGlass] 纹理就绪 ${info.size.width}x${info.size.height} `
-        + `dark=${dark} radiusPx=${scaledRadius.toFixed(1)} blend=${summary}`);
     } catch (err) {
       // 快照拿不到（节点还没布局完 / 宿主模式下背景不在本组件里）时保持普通文字，不报错。
       console.warn(`[FlowGlass] 纹理生成跳过：${err}`);
-      this.flowTexture = undefined;
+      this.flowTexture = emptyFlowTexture();
     } finally {
       this.flowTexturePending = false;
     }
@@ -587,9 +591,6 @@ export struct ReadAloudPlayerPage {
       Column() {
         // 上游 `:518` 与 `:533` 给这两行都挂 flowingTextModifier。
         FlowingTextGlass({
-          texture: this.flowTexture,
-          screenWidthVp: this.flowTextureWidthVp,
-          screenHeightVp: this.flowTextureHeightVp,
           text: this.currentText.length > 0 ? this.currentText : '准备朗读内容…',
           active: this.flowingLightActive(),
           fontSize: TITLE_LARGE, lineHeight: TITLE_LARGE_LINE_HEIGHT,
@@ -597,9 +598,6 @@ export struct ReadAloudPlayerPage {
         })
         if (this.nextText.length > 0) {
           FlowingTextGlass({
-            texture: this.flowTexture,
-            screenWidthVp: this.flowTextureWidthVp,
-            screenHeightVp: this.flowTextureHeightVp,
             text: this.nextText,
             active: this.flowingLightActive(),
             fontSize: LABEL_LARGE, lineHeight: LABEL_LARGE_LINE_HEIGHT,
@@ -644,9 +642,6 @@ export struct ReadAloudPlayerPage {
             ListItem() {
               // 上游 `:699` 给正文每一行都挂 flowingTextModifier。
               FlowingTextGlass({
-                texture: this.flowTexture,
-                screenWidthVp: this.flowTextureWidthVp,
-                screenHeightVp: this.flowTextureHeightVp,
                 text: text,
                 active: this.flowingLightActive(),
                 fontSize: TITLE_LARGE_EMPHASIZED,
