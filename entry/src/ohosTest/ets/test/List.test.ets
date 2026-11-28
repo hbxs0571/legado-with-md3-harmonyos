@@ -12,6 +12,7 @@ import htmlStyledTextTest from './HtmlStyledText.test';
 import htmlParagraphStyleTest from './HtmlParagraphStyle.test';
 import inlineStyleRangesTest from './InlineStyleRanges.test';
 import systemTtsFileSynthesizerTest from './SystemTtsFileSynthesizer.test';
+import h20FlowingTextTest from './H20FlowingText.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -28,4 +29,5 @@ export default function testsuite(): void {
   inlineStyleRangesTest();
   htmlParagraphStyleTest();
   systemTtsFileSynthesizerTest();
+  h20FlowingTextTest();
 }

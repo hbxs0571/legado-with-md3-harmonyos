@@ -22,8 +22,14 @@ import { PlaybackTimer, READ_ALOUD_SPEED_DEFAULT, READ_ALOUD_SPEED_MAX, READ_ALO
 import { ReadAloudVoiceGroupUi, ReadAloudVoiceItemUi, readAloudGroupSelectedVoice } from '../readaloud/ReadAloudVoiceCatalog';
 import { AppGlyph } from '../components/AppGlyph';
 import { PlayerBackground } from '../components/PlayerBackground';
+import { FlowingTextGlass } from '../components/FlowingTextGlass';
+import { READ_ALOUD_FLOW_BACKDROP_ID } from '../components/ReadAloudMorphHost';
+import { blendFlowingTextTexture, FlowBlendTexture, FlowBlendEntry, FLOW_BLUR_RADIUS_DP, flowingTextBlendEntries } from '../readaloud/FlowingTextBlend';
 import { ReadAloudMorphStore } from '../readaloud/ReadAloudMorphState';
 import curves from '@ohos.curves';
+import { image } from '@kit.ImageKit';
+import { effectKit } from '@kit.ArkGraphics2D';
+import { componentSnapshot } from '@kit.ArkUI';
 
 /** 底栏滚动后恢复显示的延时，对齐上游 BOTTOM_BAR_RESTORE_DELAY_MILLIS = 650L。 */
 const BOTTOM_BAR_RESTORE_DELAY_MILLIS: number = 650;
@@ -64,6 +70,23 @@ export struct ReadAloudPlayerPage {
    * 「胶囊的脸 → 播放页底色」的交接透明度），此时传 false，避免背景被画两遍。
    */
   @Prop showBackground: boolean = true;
+
+  /**
+   * 流光档的文字玻璃纹理（上游 `ReadAloudPlayerScreen.kt:133-147` 的 `textureBlur`）：
+   * 整屏背景快照 → 高斯模糊 → 按 `flowingTextBlend()` 三条配方逐像素混合，
+   * 再由 `FlowingTextGlass` 以 `BlendMode.DST_IN` 裁进文字笔画。
+   * 只在流动光档且没有背景由宿主画时生成，其余档为 undefined（文字按普通方式渲染）。
+   */
+  @State private flowTexture: image.PixelMap | undefined = undefined;
+  /** 纹理对应的整屏尺寸（px），纹理层据此定尺寸做反向平移。 */
+  /** 纹理的显示尺寸（vp）：快照按 0.25 缩放生成，展示时要放大回整屏。 */
+  @State private flowTextureWidthVp: number = 0;
+  @State private flowTextureHeightVp: number = 0;
+  /** 纹理源节点 id（背景层的 id）。 */
+  private static readonly FLOW_BACKDROP_ID: string = READ_ALOUD_FLOW_BACKDROP_ID;
+  /** 上一次生成纹理的主题档，避免同一档反复重算。 */
+  private flowTextureDark: boolean = false;
+  private flowTexturePending: boolean = false;
 
   @Prop bookName: string = '';
   @Prop author: string = '';
@@ -119,7 +142,8 @@ export struct ReadAloudPlayerPage {
   @State showTimerSheet: boolean = false;
   // 对齐上游 ReadAloudBgMode（PreferKey.kt:509-514）：0=Solid 1=Blur 2=FlowingLight 3=Transparent。
   // 默认 Blur(1)。背景档由设置 readAloudPlayerBgMode 持久化，切换经 onBgModeChange 回写。
-  @Prop bgIndex: number = 1;
+  // 档位可能在别处改变（朗读设置面板的「听书界面背景」），必须 @Watch 才追得上。
+  @Prop @Watch('onBgIndexChange') bgIndex: number = 1;
   @State speedPreview: number = 5;
   /**
    * 封面取色得到的主色 `#RRGGBB`，供 `CoverBlurBackdrop` 的第 2 层插值用。
@@ -191,6 +215,12 @@ export struct ReadAloudPlayerPage {
     this.timerMinutesSel = PlaybackTimer.normalize(this.timerMinutes);
     this.timerChaptersSel = PlaybackTimer.normalizeChapters(this.timerChapters);
     this.loadCoverSeedColor();
+    // 流光档的文字玻璃要拿背景快照。宿主模式下背景画在 `ReadAloudMorphHost` 里，
+    // 播放页的背景分支不渲染，`@Watch` 又不因初始赋值触发，所以这里在首帧之后
+    // 主动取一次（快照 API 要求节点已完成布局与绘制）。
+    setTimeout((): void => {
+      this.refreshFlowTexture();
+    }, 300);
   }
 
   /**
@@ -375,9 +405,88 @@ export struct ReadAloudPlayerPage {
     }
   }
 
+  /** 背景档变化：流光档要重算纹理，离开流光档要释放。 */
+  private onBgIndexChange(): void {
+    this.refreshFlowTexture();
+  }
+
+  /** 流光档生效：背景档是 2 且背景确实画了（宿主模式下背景在宿主的视觉面里）。 */
+  private flowingLightActive(): boolean {
+    return this.bgIndex === 2;
+  }
+
+  /**
+   * 生成流水玻璃纹理。逐条对齐上游 `ReadAloudPlayerScreen.kt:133-147`：
+   * ① `rememberBlurBackdrop()` 拿到已渲染的背景（本地用背景节点的组件快照）；
+   * ② `textureBlur(blurRadius = 150f)`，miuix 内部按 `MaxBlurRadius = 100f` 钳制
+   *    （`BlurDefaults.kt:193`），故实际半径取 `FLOW_BLUR_RADIUS_DP`；
+   * ③ `colors = BlurDefaults.blurColors(blendColors = flowingTextBlend())` 三条配方
+   *    在 `blendFlowingTextTexture` 里逐像素执行。
+   */
+  private async refreshFlowTexture(): Promise<void> {
+    if (!this.flowingLightActive()) {
+      if (this.flowTexture !== undefined) {
+        this.flowTexture.release();
+        this.flowTexture = undefined;
+      }
+      return;
+    }
+    if (this.flowTexturePending) {
+      return;
+    }
+    const dark: boolean = this.isDarkBg();
+    if (this.flowTexture !== undefined && this.flowTextureDark === dark) {
+      return;
+    }
+    this.flowTexturePending = true;
+    try {
+      // 缩小采样：纹理只当遮罩用，1/4 边长足够，且模糊与逐像素混合都在 CPU 侧，
+      // 全分辨率会慢一个数量级。上游是在 GPU 上做的，不受此限。
+      const options: componentSnapshot.SnapshotOptions = {
+        scale: 0.25,
+        waitUntilRenderFinished: true
+      };
+      const shot: image.PixelMap = await componentSnapshot.get(
+        ReadAloudPlayerPage.FLOW_BACKDROP_ID, options);
+      const info: image.ImageInfo = shot.getImageInfoSync();
+      const density: number = this.getUIContext().vp2px(1);
+      // effectKit 的 radius 单位是 px（`@ohos.effectKit.d.ts:69`），上游 150f 是 dp，
+      // 且被 miuix 钳到 100dp（`BlurDefaults.kt:193 MaxBlurRadius`）。快照已按 0.25 缩放，
+      // 因此半径同比缩放，否则模糊强度会失真。
+      const scaledRadius: number = FLOW_BLUR_RADIUS_DP * density * 0.25;
+      const filter: effectKit.Filter = effectKit.createEffect(shot);
+      filter.blur(scaledRadius);
+      const blurred: image.PixelMap = await filter.getEffectPixelMap();
+      const blended: FlowBlendTexture = blendFlowingTextTexture(blurred, dark);
+      if (this.flowTexture !== undefined) {
+        this.flowTexture.release();
+      }
+      this.flowTexture = blended.pixelMap;
+      // Image 的 width/height 默认按 vp 解释，而快照是 px，必须换算，否则纹理会被放大 density 倍。
+      this.flowTextureWidthVp = this.getUIContext().px2vp(info.size.width);
+      this.flowTextureHeightVp = this.getUIContext().px2vp(info.size.height);
+      this.flowTextureDark = dark;
+      shot.release();
+      blurred.release();
+      const entries: FlowBlendEntry[] = flowingTextBlendEntries(dark);
+      const summary: string = entries
+        .map((e: FlowBlendEntry): string => `${e.colorArgb.toString(16)}@${e.mode}`)
+        .join(',');
+      console.info(`[FlowGlass] 纹理就绪 ${info.size.width}x${info.size.height} `
+        + `dark=${dark} radiusPx=${scaledRadius.toFixed(1)} blend=${summary}`);
+    } catch (err) {
+      // 快照拿不到（节点还没布局完 / 宿主模式下背景不在本组件里）时保持普通文字，不报错。
+      console.warn(`[FlowGlass] 纹理生成跳过：${err}`);
+      this.flowTexture = undefined;
+    } finally {
+      this.flowTexturePending = false;
+    }
+  }
+
   private cycleBg(): void {
     this.bgIndex = (this.bgIndex + 1) % this.bgLabels.length;
     this.onBgModeChange(this.bgIndex);
+    this.refreshFlowTexture();
   }
 
   @Builder
@@ -476,14 +585,27 @@ export struct ReadAloudPlayerPage {
       }
 
       Column() {
-        Text(this.currentText.length > 0 ? this.currentText : '准备朗读内容…')
-          .fontSize(TITLE_LARGE).fontColor(this.fg()).maxLines(3).fontWeight(FontWeight.Medium)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%').lineHeight(TITLE_LARGE_LINE_HEIGHT).textAlign(TextAlign.Start)
+        // 上游 `:518` 与 `:533` 给这两行都挂 flowingTextModifier。
+        FlowingTextGlass({
+          texture: this.flowTexture,
+          screenWidthVp: this.flowTextureWidthVp,
+          screenHeightVp: this.flowTextureHeightVp,
+          text: this.currentText.length > 0 ? this.currentText : '准备朗读内容…',
+          active: this.flowingLightActive(),
+          fontSize: TITLE_LARGE, lineHeight: TITLE_LARGE_LINE_HEIGHT,
+          fontColor: this.fg(), fontWeight: FontWeight.Medium
+        })
         if (this.nextText.length > 0) {
-          Text(this.nextText).fontSize(LABEL_LARGE).fontColor(this.fgSub()).maxLines(3)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%').lineHeight(LABEL_LARGE_LINE_HEIGHT).margin({ top: 10 }).textAlign(TextAlign.Start)
+          FlowingTextGlass({
+            texture: this.flowTexture,
+            screenWidthVp: this.flowTextureWidthVp,
+            screenHeightVp: this.flowTextureHeightVp,
+            text: this.nextText,
+            active: this.flowingLightActive(),
+            fontSize: LABEL_LARGE, lineHeight: LABEL_LARGE_LINE_HEIGHT,
+            fontColor: this.fgSub()
+          })
+          .margin({ top: 10 })
         }
       }
       .width('86%').layoutWeight(1).justifyContent(FlexAlign.Center)
@@ -520,11 +642,19 @@ export struct ReadAloudPlayerPage {
         List({ scroller: this.textScroller, space: 8 }) {
           ForEach(this.texts, (text: string, index: number) => {
             ListItem() {
-              Text(text).fontSize(TITLE_LARGE_EMPHASIZED)
-                .fontColor(index === this.unitIndex ? this.fg() : this.fgDim())
-                .fontWeight(index === this.unitIndex ? FontWeight.Medium : FontWeight.Normal)
-                .width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
-                .lineHeight(TITLE_LARGE_EMPHASIZED_LINE_HEIGHT)
+              // 上游 `:699` 给正文每一行都挂 flowingTextModifier。
+              FlowingTextGlass({
+                texture: this.flowTexture,
+                screenWidthVp: this.flowTextureWidthVp,
+                screenHeightVp: this.flowTextureHeightVp,
+                text: text,
+                active: this.flowingLightActive(),
+                fontSize: TITLE_LARGE_EMPHASIZED,
+                lineHeight: TITLE_LARGE_EMPHASIZED_LINE_HEIGHT,
+                fontColor: index === this.unitIndex ? this.fg() : this.fgDim(),
+                fontWeight: index === this.unitIndex ? FontWeight.Medium : FontWeight.Normal
+              })
+                .padding({ left: 12, right: 12, top: 12, bottom: 12 })
                 .borderRadius(16)
             }
             .onClick(() => this.onSeek(index))
@@ -848,12 +978,22 @@ export struct ReadAloudPlayerPage {
       // 背景层抽成独立组件：形变宿主的视觉面与内容层是两层，背景要单独吃「胶囊的脸 → 播放页底色」交接。
       // 宿主模式下背景由宿主的视觉面画，这里跳过，否则会被画两遍。
       if (this.showBackground) {
-        PlayerBackground({
-          bgIndex: this.bgIndex,
-          coverUri: this.coverUri,
-          seedColor: this.coverSeedColor,
-          dark: this.isDarkBg(),
-          surfaceColor: this.surfacePrimary
+        Stack() {
+          PlayerBackground({
+            bgIndex: this.bgIndex,
+            coverUri: this.coverUri,
+            seedColor: this.coverSeedColor,
+            dark: this.isDarkBg(),
+            surfaceColor: this.surfacePrimary
+          })
+        }
+        .width('100%').height('100%')
+        // 快照源：流光档的纹理就是这张背景（上游 `rememberBlurBackdrop()`）。
+        .id(ReadAloudPlayerPage.FLOW_BACKDROP_ID)
+        .onAreaChange((_old: Area, cur: Area) => {
+          if (this.flowingLightActive() && this.flowTexture === undefined) {
+            this.refreshFlowTexture();
+          }
         })
       }
       Column() {

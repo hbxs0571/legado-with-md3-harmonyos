@@ -40,6 +40,9 @@ import { lerpHexColor } from '../data/ColorLerp';
 import { PlayerBackground } from './PlayerBackground';
 import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
 
+/** 流光档背景快照源节点 id：宿主与播放页两边共用（宿主模式背景在宿主里）。 */
+export const READ_ALOUD_FLOW_BACKDROP_ID: string = 'read_aloud_flow_backdrop';
+
 /**
  * 展开前最多等待多少个布局帧让胶囊锚点就绪（上游 `PlayerMorphAnchors.kt:8`
  * 的 `PLAYER_ANCHOR_WAIT_FRAMES = 60`）。
@@ -470,6 +473,9 @@ export struct ReadAloudMorphHost {
           })
         }
         .width('100%').height('100%')
+        // 流光档的文字玻璃要拿这张背景做快照（上游 `rememberBlurBackdrop()`）；
+        // 宿主模式下背景画在这里，id 必须挂在宿主这一层，播放页里那份不渲染。
+        .id(READ_ALOUD_FLOW_BACKDROP_ID)
         .backgroundColor(this.surfaceColor())
         .opacity(this.panelAlpha())
         .clipShape(this.panelClipShape())

@@ -31,15 +31,26 @@ done
 
 step() { printf '\n== %s ==\n' "$1"; }
 
+# 是否停在书架。
+# 判据来源：`BookshelfPage` 的书架根 Stack 带 `.id('bookshelf_root')`；dump 树会导出 id。
+# 早期版本看「当前分组」，但书架首屏实际只渲染「书架 / 全部 / 书名」，没有那串文字。
+on_shelf() {
+  # 实测书架首屏的稳定标识：页标题「书架」+ 分组名「全部」同时出现。
+  # （`uitest dumpLayout` 不导出自定义 .id 之外的语义，书架根节点也没有 .id。）
+  local out
+  out="$(bash "$EMU" tree 2>/dev/null)"
+  printf '%s' "$out" | grep -q 'Text *书架' && printf '%s' "$out" | grep -q 'Text *全部'
+}
+
 # 1) 回书架：连按返回直到出现「当前分组」。最多 4 次，防死循环。
 step "回书架"
 for _ in 1 2 3 4; do
-  if bash "$EMU" tree 2>/dev/null | grep -q '当前分组'; then break; fi
+  if on_shelf; then break; fi
   "D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe" \
     shell "uitest uiInput keyEvent Back" >/dev/null 2>&1
   sleep 2
 done
-if ! bash "$EMU" tree 2>/dev/null | grep -q '当前分组'; then
+if ! on_shelf; then
   echo "回不到书架 —— 先 bash scripts/emu.sh status 看设备，或手动回书架后重试" >&2
   exit 1
 fi
@@ -52,7 +63,7 @@ step "挑书"
 HDC_BIN="D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe"
 back_to_shelf() {
   for _ in 1 2 3 4; do
-    bash "$EMU" tree 2>/dev/null | grep -q '当前分组' && return 0
+    on_shelf && return 0
     "$HDC_BIN" shell "uitest uiInput keyEvent Back" >/dev/null 2>&1
     sleep 2
   done
