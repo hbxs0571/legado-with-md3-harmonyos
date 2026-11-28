@@ -48,6 +48,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { batteryInfo, pasteboard, settings } from '@kit.BasicServicesKit';
 import { common, Want } from '@kit.AbilityKit';
 import { WantLauncher } from '../lib/WantLauncher';
+import { sharePlainText } from '../lib/SystemShare';
 import { AppLog } from '../lib/AppLog';
 import { AnimatorResult, window } from '@kit.ArkUI';
 import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
@@ -8995,8 +8996,12 @@ export struct ReaderPage {
   }
 
   /**
-   * :214 划词分享。系统无 sendData 接收方时降级复制到剪贴板（与批1书分享同口径），
-   * 降级行为写进差异说明；不静默失败。
+   * :214 划词分享。对齐上游 `utils/ContextExtensions.kt:298-308` 的 `Context.share(text, title)`：
+   * `ACTION_SEND` + `EXTRA_SUBJECT(标题)` + `EXTRA_TEXT(正文)` + `type="text/plain"`，外面包
+   * `Intent.createChooser`。**`createChooser` 的语义是「让用户从系统枚举出的接收方里挑一个」**，
+   * 鸿蒙的对等物是 Share Kit 的 `systemShare.ShareController.show()`（面板内容由系统枚举，
+   * 不是应用内固定表），见 `lib/SystemShare.ets`。
+   * 面板弹不出来时才降级复制到剪贴板，并明确告知（不静默失败）。
    */
   private shareSelection(): void {
     const text = this.selectedText();
@@ -9006,23 +9011,10 @@ export struct ReaderPage {
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) {
-      // 上游 `ContextExtensions.kt:299-308 Context.share(text)`：ACTION_SEND + 
-      // EXTRA_SUBJECT(标题「分享」) + EXTRA_TEXT + type="text/plain"，再包一层 createChooser。
-      // 鸿蒙的 startAbility 本身就会弹选择器，故不另包；标题走 `ohos.extra.param.key.contentTitle`
-      // （wantConstant.Params.CONTENT_TITLE_KEY）。
-      const want: Want = {
-        action: 'ohos.want.action.sendData',
-        type: 'text/plain',
-        parameters: {
-          'ability.params.stream': text,
-          'ohos.extra.param.key.content': text,
-          'ohos.extra.param.key.contentTitle': '分享'
+      sharePlainText(context, text, '分享').then((shown: boolean) => {
+        if (!shown) {
+          this.copySelectionFallback(text);
         }
-      };
-      context.startAbility(want).then(() => {
-        this.onUnavailableAction('已调起分享');
-      }).catch(() => {
-        this.copySelectionFallback(text);
       });
       return;
     }

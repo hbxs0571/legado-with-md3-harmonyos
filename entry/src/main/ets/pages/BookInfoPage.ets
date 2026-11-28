@@ -28,6 +28,7 @@ import { BookInfoWebFile, WebFileCoordinator } from '../bookSource/WebFileCoordi
 import { ArchiveImporter } from '../data/ArchiveImporter';
 // H3-2：「打开方式」把下载下来的文件交给外部应用。
 import { WantLauncher } from '../lib/WantLauncher';
+import { sharePlainText } from '../lib/SystemShare';
 import { BUILTIN_DEFAULT_COVER } from '../data/CoverAlbumRepository';
 import { HighlightTagRule } from '../model/HighlightTagRule';
 import { HighlightedTag, matchHighlightTags } from '../data/HighlightTagMatcher';
@@ -1705,8 +1706,10 @@ export struct BookInfoPage {
   }
 
   /**
-   * 分享（:273 顶栏）：平台无 systemShare 面板（SDK api+kits 零命中，已核），
-   * 走 Want 的 sendData；模拟器多半无响应方，失败则降级为复制书名与链接并明确提示。
+   * 分享（:273 顶栏）。对齐上游 `utils/ContextExtensions.kt:298-308` 的 `Context.share(text, title)`：
+   * `ACTION_SEND` + `EXTRA_SUBJECT` + `EXTRA_TEXT` + `createChooser`，接收方由系统枚举。
+   * 鸿蒙对等物是 Share Kit 的 `systemShare.ShareController.show()`（见 `lib/SystemShare.ets`）；
+   * 面板弹不出来才降级复制书名与链接并明确提示。
    * 分享内容按上游口径：书名 + 作者 + 书链（在线书 bookUrl，本地书 contentPath）。
    */
   private shareBook(): void {
@@ -1716,15 +1719,10 @@ export struct BookInfoPage {
     const text = `${this.book.title} ${this.book.author} ${link}`.trim();
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) {
-      const want: Want = {
-        action: 'ohos.want.action.sendData',
-        type: 'text/plain',
-        parameters: { 'ability.params.stream': text, 'ohos.extra.param.key.content': text }
-      };
-      context.startAbility(want).then(() => {
-        this.onUnavailableAction('已调起分享');
-      }).catch(() => {
-        this.copyShareFallback(text);
+      sharePlainText(context, text, '分享').then((shown: boolean) => {
+        if (!shown) {
+          this.copyShareFallback(text);
+        }
       });
       return;
     }
