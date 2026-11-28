@@ -130,11 +130,35 @@ echo "菜单已展开"
 [ "$KEEP_MENU" = "1" ] && exit 0
 
 # 4) 点朗读：底栏第 4 个，带 id `reader_action_voice`。
-step "进朗读播放页"
+#    **这一步只到「朗读设置」页，不是播放页** —— 上游这个按钮开的是朗读面板/设置，
+#    播放页（听书界面）是那个页面底栏的第 5 项。早期版本把这里写成「进朗读播放页」，
+#    判据又用「音色」（朗读设置页的页签「引擎与音色」里也有），于是每次都要人再补点一步。
+step "进朗读设置"
 bash "$EMU" tap-text "reader_action_voice" --occurrence 0 2>&1 | tail -3
 sleep 4
 
-if bash "$EMU" tree 2>/dev/null | grep -q '音色'; then
+# 朗读设置页的判据：底栏五格里有「主菜单 / 后台」，播放页没有这两个词。
+if ! bash "$EMU" tree 2>/dev/null | grep -q '主菜单'; then
+  echo "没进到朗读设置页。当前屏：" >&2
+  bash "$EMU" tree >&2
+  exit 1
+fi
+
+# 4b) 朗读设置页底栏第 5 项「听书界面」才是播放页入口。
+#     若「朗读设置」二级面板（配置面板）还开着，它整屏盖住底栏，必须先用返回箭头关掉，
+#     否则点击会落到面板自己的行上（实测点到「忽略音频焦点」）。
+step "进朗读播放页（听书界面）"
+if bash "$EMU" tree 2>/dev/null | grep -q '默认朗读界面'; then
+  echo "配置面板开着，先关掉"
+  "$HDC_BIN" shell "uitest uiInput click 94 1056" >/dev/null 2>&1
+  sleep 2
+fi
+bash "$EMU" tap-text "听书界面" --occurrence 0 2>&1 | tail -3
+sleep 5
+
+# 播放页判据：宿主背景层 `read_aloud_flow_backdrop` 是播放页独有的 .id。
+# 不能用「音色」——朗读设置页的页签「引擎与音色」里也有这个词（早期误判就出在这）。
+if bash "$EMU" tree 2>/dev/null | grep -q 'read_aloud_flow_backdrop'; then
   echo "已在朗读播放页"
 else
   echo "没进到播放页。当前屏：" >&2
