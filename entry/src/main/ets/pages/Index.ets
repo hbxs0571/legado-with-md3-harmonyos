@@ -133,7 +133,8 @@ import {
   HomeDashboardSection, HOME_DASHBOARD_SECTIONS, HomeDashboardSettingsRepository
 } from '../data/HomeDashboardSettingsRepository';
 import { OnboardingRepository } from '../data/OnboardingRepository';
-import { ThemeSettingsRepository, THEME_MODE_DARK, THEME_MODE_LIGHT, normalizeFontScale, normalizeBookInfoBackground, normalizeThemeColor, FONT_SCALE_DEFAULT, normalizeBackgroundBlur } from '../data/ThemeSettingsRepository';
+import { ThemeSettingsRepository, THEME_MODE_DARK, THEME_MODE_LIGHT, normalizeFontScale, normalizeBookInfoBackground, normalizeThemeColor, FONT_SCALE_DEFAULT, normalizeBackgroundBlur, normalizeOpacityPercent } from '../data/ThemeSettingsRepository';
+import { bakeBackgroundAlpha, bakedBackgroundPath, removeBakedBackgrounds } from '../data/ThemeBackgroundPixel';
 import { applyThemeColors, normalizePaletteIndex, resolvePaletteColors } from '../data/ThemePalette';
 import {
   CustomThemeSnapshot, defaultCustomThemeSnapshot, normalizeCustomThemeSnapshot, resolveCustomPaletteColors
@@ -975,6 +976,14 @@ struct Index {
   @State themeItemBackgroundLight: string = '';
   /** 项目夜间背景图本地路径。 */
   @State themeItemBackgroundDark: string = '';
+  /**
+   * 大容器背景图透明度 0..100，对齐上游 `PreferKey.kt:271 appColumnBackgroundOpacity`
+   * 与 `ThemeSettings.kt:61`（默认 100）。语义是背景图绘制的 alpha
+   * （`AppContainerBackground.kt:61-64`），与 `themeContainerOpacity`（容器底色）不同。
+   */
+  @State themeAppColumnBackgroundOpacity: number = 100;
+  /** 项目背景图透明度 0..100，对齐上游 `PreferKey.kt:272 glassCardBackgroundOpacity`。 */
+  @State themeGlassCardBackgroundOpacity: number = 100;
   /** 纯黑深色模式（AMOLED），对齐上游 `ThemeSettings.kt:6 isPureBlack`。 */
   @State themePureBlack: boolean = false;
   /** 全 App 日间背景图，对齐上游 `PreferKey.kt:281 backgroundImage`。 */
@@ -3947,6 +3956,8 @@ struct Index {
     this.themeTopBarButtonStyle = patch.topBarButtonStyle;
     this.themeMergeTopBarActions = patch.mergeTopBarActions;
     this.themeEnableContainerBackgroundImage = patch.enableContainerBackgroundImage;
+    this.themeAppColumnBackgroundOpacity = patch.appColumnBackgroundOpacity;
+    this.themeGlassCardBackgroundOpacity = patch.glassCardBackgroundOpacity;
     this.themeBackgroundBlur = patch.backgroundImageBlurring;
     this.themeBackgroundNightBlur = patch.backgroundImageNightBlurring;
     this.bookInfoFollowCoverColor = patch.bookInfoFollowCoverColor;
@@ -4015,6 +4026,8 @@ struct Index {
         itemDividerLength: this.themeItemDividerLength,
         itemDividerColor: this.themeItemDividerColor,
         enableContainerBackgroundImage: this.themeEnableContainerBackgroundImage,
+        appColumnBackgroundOpacity: this.themeAppColumnBackgroundOpacity,
+        glassCardBackgroundOpacity: this.themeGlassCardBackgroundOpacity,
         largeContainerBackgroundImageLight: this.themeLargeContainerBackgroundLight,
         largeContainerBackgroundImageDark: this.themeLargeContainerBackgroundDark,
         itemBackgroundImageLight: this.themeItemBackgroundLight,
@@ -4109,6 +4122,8 @@ struct Index {
     this.themeItemDividerLength = theme.itemDividerLength;
     this.themeItemDividerColor = theme.itemDividerColor;
     this.themeEnableContainerBackgroundImage = theme.enableContainerBackgroundImage;
+    this.themeAppColumnBackgroundOpacity = theme.appColumnBackgroundOpacity;
+    this.themeGlassCardBackgroundOpacity = theme.glassCardBackgroundOpacity;
     this.themeLargeContainerBackgroundLight = theme.largeContainerBackgroundImageLight;
     this.themeLargeContainerBackgroundDark = theme.largeContainerBackgroundImageDark;
     this.themeItemBackgroundLight = theme.itemBackgroundImageLight;
@@ -4209,6 +4224,27 @@ struct Index {
     this.publishThemeCardStyle();
     this.saveThemeSettings(context).catch(() => {
       this.showUnavailableAction('容器不透明度保存失败，请重试');
+    });
+  }
+
+  /**
+   * 大容器背景图透明度回调。上游 `ThemeConfigScreen.kt:864-868` 的
+   * `BackgroundImageExtraOption.Opacity(appColumnBackgroundOpacity)`。
+   */
+  private selectThemeAppColumnBackgroundOpacity(context: Context, value: number): void {
+    this.themeAppColumnBackgroundOpacity = normalizeOpacityPercent(value);
+    this.publishThemeCardStyle();
+    this.saveThemeSettings(context).catch(() => {
+      this.showUnavailableAction('大容器背景图透明度保存失败，请重试');
+    });
+  }
+
+  /** 项目背景图透明度回调。上游 `ThemeConfigScreen.kt:870-874`。 */
+  private selectThemeGlassCardBackgroundOpacity(context: Context, value: number): void {
+    this.themeGlassCardBackgroundOpacity = normalizeOpacityPercent(value);
+    this.publishThemeCardStyle();
+    this.saveThemeSettings(context).catch(() => {
+      this.showUnavailableAction('项目背景图透明度保存失败，请重试');
     });
   }
 
@@ -4862,6 +4898,12 @@ struct Index {
     push(this.themeLargeContainerBackgroundDark);
     push(this.themeItemBackgroundLight);
     push(this.themeItemBackgroundDark);
+    // 半透明副本是派生产物，也在这个目录里（`<stem>.bgop<千分比>.png`）。
+    // 不把它们纳入引用集合，启动清理会删掉、下一帧再重建一次，白白多一轮解码+编码。
+    push(bakedBackgroundPath(this.themeLargeContainerBackgroundLight, this.themeAppColumnBackgroundOpacity));
+    push(bakedBackgroundPath(this.themeLargeContainerBackgroundDark, this.themeAppColumnBackgroundOpacity));
+    push(bakedBackgroundPath(this.themeItemBackgroundLight, this.themeGlassCardBackgroundOpacity));
+    push(bakedBackgroundPath(this.themeItemBackgroundDark, this.themeGlassCardBackgroundOpacity));
     return paths;
   }
 
@@ -5004,6 +5046,40 @@ struct Index {
     });
   }
 
+  /**
+   * 清空容器背景图（大容器/项目 × 日间/夜间）。
+   *
+   * 上游 `ThemeConfigViewModel.kt:501-525 removeContainerBackground`：只把对应字段置 `null`
+   * 并删掉旧文件，不动另一个维度、也不动总开关。
+   */
+  private clearThemeContainerBackground(isLarge: boolean, isNight: boolean): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问本地文件，未清空背景图');
+      return;
+    }
+    let oldPath = '';
+    if (isLarge) {
+      if (isNight) { oldPath = this.themeLargeContainerBackgroundDark; this.themeLargeContainerBackgroundDark = ''; }
+      else { oldPath = this.themeLargeContainerBackgroundLight; this.themeLargeContainerBackgroundLight = ''; }
+    } else {
+      if (isNight) { oldPath = this.themeItemBackgroundDark; this.themeItemBackgroundDark = ''; }
+      else { oldPath = this.themeItemBackgroundLight; this.themeItemBackgroundLight = ''; }
+    }
+    if (oldPath.length > 0) {
+      removeBakedBackgrounds(oldPath);
+      try {
+        if (fileIo.accessSync(oldPath)) { fileIo.unlinkSync(oldPath); }
+      } catch (_error) {
+        // 文件已不在就算了，字段清掉才是行为本体。
+      }
+    }
+    this.publishThemeCardStyle();
+    this.saveThemeSettings(context).catch(() => {
+      this.showUnavailableAction('清空背景图失败，请重试');
+    });
+  }
+
   /** 清空背景图（对应上游 `BackgroundImageManageSheet` 的「移除」）。 */
   private clearThemeBackgroundImage(context: Context, isNight: boolean): void {
     if (isNight) { this.themeBackgroundImageNight = ''; } else { this.themeBackgroundImage = ''; }
@@ -5048,8 +5124,12 @@ struct Index {
         fileIo.closeSync(source);
       }
       if (isLarge) {
+        const previous = isNight ? this.themeLargeContainerBackgroundDark : this.themeLargeContainerBackgroundLight;
+        removeBakedBackgrounds(previous);
         if (isNight) { this.themeLargeContainerBackgroundDark = target; } else { this.themeLargeContainerBackgroundLight = target; }
       } else {
+        const previous = isNight ? this.themeItemBackgroundDark : this.themeItemBackgroundLight;
+        removeBakedBackgrounds(previous);
         if (isNight) { this.themeItemBackgroundDark = target; } else { this.themeItemBackgroundLight = target; }
       }
       this.publishThemeCardStyle();
@@ -5086,6 +5166,8 @@ struct Index {
     this.themeItemDividerLength = DIVIDER_LENGTH_DEFAULT;
     this.themeItemDividerColor = '';
     this.themeEnableContainerBackgroundImage = false;
+    this.themeAppColumnBackgroundOpacity = 100;
+    this.themeGlassCardBackgroundOpacity = 100;
     this.themeLargeContainerBackgroundLight = '';
     this.themeLargeContainerBackgroundDark = '';
     this.themeItemBackgroundLight = '';
@@ -5234,6 +5316,8 @@ struct Index {
       itemDividerLength: this.themeItemDividerLength,
       itemDividerColor: this.themeItemDividerColor,
       enableContainerBackgroundImage: this.themeEnableContainerBackgroundImage,
+      appColumnBackgroundOpacity: this.themeAppColumnBackgroundOpacity,
+      glassCardBackgroundOpacity: this.themeGlassCardBackgroundOpacity,
       largeContainerBackgroundImageLight: this.themeLargeContainerBackgroundLight,
       largeContainerBackgroundImageDark: this.themeLargeContainerBackgroundDark,
       itemBackgroundImageLight: this.themeItemBackgroundLight,
@@ -5302,18 +5386,51 @@ struct Index {
     };
   }
 
-  /** 容器背景图的当前值，供 `publishThemeCardStyle` 写进 AppStorage。 */
-  private themeContainerBackgroundSource(): string {
+  /** 容器背景图的原图路径（未套透明度），按日夜选。 */
+  private themeContainerBackgroundRawSource(): string {
     if (!this.themeEnableContainerBackgroundImage) { return ''; }
     const isDark = this.themeMode === THEME_MODE_DARK;
     return isDark ? this.themeLargeContainerBackgroundDark : this.themeLargeContainerBackgroundLight;
   }
 
-  /** 项目背景图的当前值（日夜各一套），供 `publishThemeCardStyle` 写进 AppStorage。 */
-  private themeItemBackgroundSource(): string {
+  /** 项目背景图的原图路径（未套透明度），按日夜选。 */
+  private themeItemBackgroundRawSource(): string {
     if (!this.themeEnableContainerBackgroundImage) { return ''; }
     const isDark = this.themeMode === THEME_MODE_DARK;
     return isDark ? this.themeItemBackgroundDark : this.themeItemBackgroundLight;
+  }
+
+  /**
+   * 把两个透明度烘焙进背景图副本，再广播路径。
+   *
+   * ArkUI 的 `backgroundImage()` 没有 alpha 参数（`common.d.ts:16976-17012` 的
+   * `BackgroundImageOptions` 只有 `syncLoad`/`repeat`），上游的 `paint(alpha=)`
+   * （`AppContainerBackground.kt:61-70`）没有等价入口，所以改成「生成一份半透明副本，
+   * 消费点仍拿路径」。30 个消费点因此一个字都不用改。
+   *
+   * 透明度是 100 时 `bakeBackgroundAlpha` 直接返回原图，不产生任何副本文件。
+   */
+  private refreshThemeBackgroundPaths(): void {
+    const containerRaw = this.themeContainerBackgroundRawSource();
+    const itemRaw = this.themeItemBackgroundRawSource();
+    bakeBackgroundAlpha(containerRaw, this.themeAppColumnBackgroundOpacity)
+      .then((baked: string) => {
+        if (this.themeContainerBackgroundRawSource() === containerRaw) {
+          AppStorage.setOrCreate('themeContainerBackground', baked);
+        }
+      })
+      .catch((error: Error) => {
+        console.warn(`[Index] 容器背景图透明度烘焙失败: ${error.message}`);
+      });
+    bakeBackgroundAlpha(itemRaw, this.themeGlassCardBackgroundOpacity)
+      .then((baked: string) => {
+        if (this.themeItemBackgroundRawSource() === itemRaw) {
+          AppStorage.setOrCreate('themeItemBackground', baked);
+        }
+      })
+      .catch((error: Error) => {
+        console.warn(`[Index] 项目背景图透明度烘焙失败: ${error.message}`);
+      });
   }
 
   /**
@@ -5347,8 +5464,13 @@ struct Index {
     AppStorage.setOrCreate('themeDividerWidth', resolveDividerWidth(snapshot));
     AppStorage.setOrCreate('themeDividerLength', resolveDividerLength(snapshot));
     AppStorage.setOrCreate('themeDividerColor', resolveDividerColor(snapshot));
-    AppStorage.setOrCreate('themeContainerBackground', this.themeContainerBackgroundSource());
-    AppStorage.setOrCreate('themeItemBackground', this.themeItemBackgroundSource());
+    // 先同步广播原图路径（保证换图立刻生效、不闪空），再异步换成烘焙好的副本。
+    AppStorage.setOrCreate('themeContainerBackground', this.themeContainerBackgroundRawSource());
+    AppStorage.setOrCreate('themeItemBackground', this.themeItemBackgroundRawSource());
+    this.refreshThemeBackgroundPaths();
+    // 上游 `AppContainerBackground.kt:61-64` 把两个字段当背景图绘制的 alpha 用（0..100 → 0..1）。
+    AppStorage.setOrCreate('themeContainerBackgroundOpacity', this.themeAppColumnBackgroundOpacity);
+    AppStorage.setOrCreate('themeItemBackgroundOpacity', this.themeGlassCardBackgroundOpacity);
     // 纯黑只在深色下生效，对齐上游 `ThemeEngine.kt:132-146 applyAmoledIfNeeded` 的 `darkTheme && isAmoled`。
     AppStorage.setOrCreate('themePureBlack', isDark && this.themePureBlack);
     // 全 App 背景图：页面底色要让位给根 Stack 里的背景图，否则各页自己的不透明底色会把图盖住。
@@ -15213,6 +15335,8 @@ private canWriteInto(dir: string): boolean {
             dividerLength: this.themeItemDividerLength,
             dividerColor: this.themeItemDividerColor,
             enableContainerBackgroundImage: this.themeEnableContainerBackgroundImage,
+            appColumnBackgroundOpacity: this.themeAppColumnBackgroundOpacity,
+            glassCardBackgroundOpacity: this.themeGlassCardBackgroundOpacity,
             largeContainerBackgroundLight: this.themeLargeContainerBackgroundLight,
             largeContainerBackgroundDark: this.themeLargeContainerBackgroundDark,
             itemBackgroundLight: this.themeItemBackgroundLight,
@@ -15220,6 +15344,14 @@ private canWriteInto(dir: string): boolean {
             onContainerOpacityChange: (value: number) => {
               const themeContext = this.getUIContext().getHostContext();
               if (themeContext !== undefined) { this.selectThemeContainerOpacity(themeContext, value); }
+            },
+            onAppColumnBackgroundOpacityChange: (value: number) => {
+              const themeContext = this.getUIContext().getHostContext();
+              if (themeContext !== undefined) { this.selectThemeAppColumnBackgroundOpacity(themeContext, value); }
+            },
+            onGlassCardBackgroundOpacityChange: (value: number) => {
+              const themeContext = this.getUIContext().getHostContext();
+              if (themeContext !== undefined) { this.selectThemeGlassCardBackgroundOpacity(themeContext, value); }
             },
             onDisableGroupCornerChange: (value: boolean) => {
               const themeContext = this.getUIContext().getHostContext();
@@ -15267,6 +15399,7 @@ private canWriteInto(dir: string): boolean {
               if (themeContext !== undefined) { this.selectThemeEnableContainerBackgroundImage(themeContext, enabled); }
             },
             onPickContainerBackground: (isLarge: boolean, isNight: boolean) => this.pickThemeContainerBackground(isLarge, isNight),
+            onClearContainerBackground: (isLarge: boolean, isNight: boolean) => this.clearThemeContainerBackground(isLarge, isNight),
             appFontPath: this.themeAppFontPath,
             onPickAppFont: () => {
               const themeContext = this.getUIContext().getHostContext();

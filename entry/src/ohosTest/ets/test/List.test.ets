@@ -13,6 +13,7 @@ import htmlParagraphStyleTest from './HtmlParagraphStyle.test';
 import inlineStyleRangesTest from './InlineStyleRanges.test';
 import systemTtsFileSynthesizerTest from './SystemTtsFileSynthesizer.test';
 import h20FlowingTextTest from './H20FlowingText.test';
+import themeBackgroundOpacityTest from './ThemeBackgroundOpacity.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -30,4 +31,5 @@ export default function testsuite(): void {
   htmlParagraphStyleTest();
   systemTtsFileSynthesizerTest();
   h20FlowingTextTest();
+  themeBackgroundOpacityTest();
 }

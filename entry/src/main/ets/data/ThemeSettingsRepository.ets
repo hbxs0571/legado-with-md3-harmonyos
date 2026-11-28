@@ -101,6 +101,14 @@ export interface ThemeSnapshot {
   /** 项目夜间背景图本地路径。对齐上游 `itemBackgroundImageDark`。 */
   itemBackgroundImageDark: string;
   /**
+   * 大容器背景图透明度 0..100，默认 100。对齐上游 `PreferKey.kt:271 appColumnBackgroundOpacity`
+   * 与 `ThemeSettings.kt:61`；消费在 `AppContainerBackground.kt:61`（Large 档绘制 alpha）。
+   * 注意与 `containerOpacity`（容器底色 alpha）语义不同，是两个独立字段。
+   */
+  appColumnBackgroundOpacity: number;
+  /** 项目背景图透明度 0..100，默认 100。对齐上游 `PreferKey.kt:272 glassCardBackgroundOpacity`。 */
+  glassCardBackgroundOpacity: number;
+  /**
    * 纯黑深色模式（AMOLED），对齐上游 `domain/model/settings/ThemeSettings.kt:6 isPureBlack`
    * 与 `constant/PreferKey.kt:365 pureBlack = "pure_black"`（默认 false）。
    */
@@ -237,6 +245,17 @@ export function normalizeBackgroundBlur(value: number): number {
   return rounded > 100 ? 100 : rounded;
 }
 
+/**
+ * 背景图透明度归一到 0..100 整数。
+ *
+ * 上游 `ThemeConfigScreen.kt:864-874` 滑块区间 0..100、`ThemeSettings.kt:61-62` 默认 100；
+ * 消费端 `AppContainerBackground.kt:60-62` 再除 100 得 alpha。非有限值按默认 100 处理。
+ */
+export function normalizeOpacityPercent(value: number): number {
+  if (!Number.isFinite(value)) { return 100; }
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
 export function normalizeFontScale(value: number): number {
   if (!Number.isFinite(value)) { return FONT_SCALE_DEFAULT; }
   const rounded = Math.round(value);
@@ -340,6 +359,8 @@ export class ThemeSettingsRepository {
       largeContainerBackgroundImageDark: '',
       itemBackgroundImageLight: '',
       itemBackgroundImageDark: '',
+      appColumnBackgroundOpacity: 100,
+      glassCardBackgroundOpacity: 100,
       pureBlack: false,
       backgroundImage: '',
       backgroundImageNight: '',
@@ -412,6 +433,8 @@ export class ThemeSettingsRepository {
       const largeLight = await store.get('largeContainerBackgroundImageLight', defaults.largeContainerBackgroundImageLight);
       const largeDark = await store.get('largeContainerBackgroundImageDark', defaults.largeContainerBackgroundImageDark);
       const itemLight = await store.get('itemBackgroundImageLight', defaults.itemBackgroundImageLight);
+      const appColumnOpacity = await store.get('appColumnBackgroundOpacity', defaults.appColumnBackgroundOpacity);
+      const glassCardOpacity = await store.get('glassCardBackgroundOpacity', defaults.glassCardBackgroundOpacity);
       const itemDark = await store.get('itemBackgroundImageDark', defaults.itemBackgroundImageDark);
       const pureBlack = await store.get('pureBlack', defaults.pureBlack);
       const appBgLight = await store.get('backgroundImage', defaults.backgroundImage);
@@ -501,6 +524,11 @@ export class ThemeSettingsRepository {
           ? largeDark : defaults.largeContainerBackgroundImageDark,
         itemBackgroundImageLight: typeof itemLight === 'string'
           ? itemLight : defaults.itemBackgroundImageLight,
+        // 上游 ThemePackageSettingsRepository.kt:126-127 用 int(..., 100) 读，非数字即回默认。
+        appColumnBackgroundOpacity: typeof appColumnOpacity === 'number'
+          ? normalizeOpacityPercent(appColumnOpacity) : defaults.appColumnBackgroundOpacity,
+        glassCardBackgroundOpacity: typeof glassCardOpacity === 'number'
+          ? normalizeOpacityPercent(glassCardOpacity) : defaults.glassCardBackgroundOpacity,
         itemBackgroundImageDark: typeof itemDark === 'string'
           ? itemDark : defaults.itemBackgroundImageDark,
         pureBlack: typeof pureBlack === 'boolean' ? pureBlack : defaults.pureBlack,
@@ -635,6 +663,8 @@ export class ThemeSettingsRepository {
     await store.put('largeContainerBackgroundImageDark', snapshot.largeContainerBackgroundImageDark);
     await store.put('itemBackgroundImageLight', snapshot.itemBackgroundImageLight);
     await store.put('itemBackgroundImageDark', snapshot.itemBackgroundImageDark);
+    await store.put('appColumnBackgroundOpacity', normalizeOpacityPercent(snapshot.appColumnBackgroundOpacity));
+    await store.put('glassCardBackgroundOpacity', normalizeOpacityPercent(snapshot.glassCardBackgroundOpacity));
     await store.put('pureBlack', snapshot.pureBlack);
     await store.put('backgroundImage', snapshot.backgroundImage);
     await store.put('backgroundImageNight', snapshot.backgroundImageNight);

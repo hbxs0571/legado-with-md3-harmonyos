@@ -13,7 +13,7 @@ import { NavIconManageSheet } from '../components/settings/NavIconManageSheet';
 import { TopBottomBarSettingsSheet } from '../components/settings/TopBottomBarSettingsSheet';
 import { LauncherIconPickerSheet } from '../components/settings/LauncherIconPickerSheet';
 import {
-  BackgroundImageManageSheet, BackgroundImageExtraOption, blurExtraOption
+  BackgroundImageManageSheet, BackgroundImageExtraOption, blurExtraOption, opacityExtraOption
 } from '../components/theme/BackgroundImageManageSheet';
 import { MainNavigationSettingsSheet } from '../components/theme/MainNavigationSettingsSheet';
 import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
@@ -150,7 +150,18 @@ export struct ThemeSettingsPage {
   /** 项目日间/夜间背景图路径。 */
   @Prop itemBackgroundLight: string = '';
   @Prop itemBackgroundDark: string = '';
+  /**
+   * 大容器背景图透明度 0..100，对齐上游 `PreferKey.kt:271 appColumnBackgroundOpacity`
+   * （`ThemeSettings.kt:61` 默认 100）。语义是背景图绘制的 alpha，与 `containerOpacity`（容器底色）不同。
+   */
+  @Prop appColumnBackgroundOpacity: number = 100;
+  /** 项目背景图透明度 0..100，对齐上游 `PreferKey.kt:272 glassCardBackgroundOpacity`。 */
+  @Prop glassCardBackgroundOpacity: number = 100;
   onContainerOpacityChange: (value: number) => void = (_value: number) => {};
+  /** 大容器背景图透明度回调。上游 `ThemeConfigScreen.kt:864-868`。 */
+  onAppColumnBackgroundOpacityChange: (value: number) => void = (_value: number) => {};
+  /** 项目背景图透明度回调。上游 `ThemeConfigScreen.kt:870-874`。 */
+  onGlassCardBackgroundOpacityChange: (value: number) => void = (_value: number) => {};
   onDisableGroupCornerChange: (value: boolean) => void = (_value: boolean) => {};
   onOverrideCardCornerChange: (value: boolean) => void = (_value: boolean) => {};
   onCardCornerRadiusChange: (value: number) => void = (_value: number) => {};
@@ -173,6 +184,9 @@ export struct ThemeSettingsPage {
   onEnableContainerBackgroundImageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   /** 选背景图回调，`isLarge` 区分大容器/项目，`isNight` 区分夜间/日间。 */
   onPickContainerBackground: (isLarge: boolean, isNight: boolean) => void =
+    (_isLarge: boolean, _isNight: boolean) => {};
+  /** 清空容器背景图回调，上游 `ThemeConfigViewModel.kt:501-525 removeContainerBackground`。 */
+  onClearContainerBackground: (isLarge: boolean, isNight: boolean) => void =
     (_isLarge: boolean, _isNight: boolean) => {};
   /** 纯黑深色模式，对齐上游 `ThemeSettings.kt:6 isPureBlack`（默认 false）。 */
   @Prop pureBlack: boolean = false;
@@ -428,7 +442,8 @@ export struct ThemeSettingsPage {
    * 否则面板下方留一大片空白（上游这两个面板就是内容多高就多高）。
    */
   private sheetHeight(): SheetSize | number {
-    if (this.activeSheet === 'backgroundImage' || this.activeSheet === 'mainNavigation') {
+    if (this.activeSheet === 'backgroundImage' || this.activeSheet === 'mainNavigation' ||
+      this.activeSheet === 'containerBackgroundLarge' || this.activeSheet === 'containerBackgroundItem') {
       return SheetSize.FIT_CONTENT;
     }
     return 620;
@@ -676,6 +691,35 @@ export struct ThemeSettingsPage {
         onLightBlurChange: (value: number) => this.onBackgroundBlurChange(false, value),
         onDarkBlurChange: (value: number) => this.onBackgroundBlurChange(true, value),
         onOpacityChange: (_value: number) => {}
+      })
+    } else if (this.activeSheet === 'containerBackgroundLarge') {
+      // 上游 `ThemeConfigScreen.kt:864-868`：大容器档的额外选项是 Opacity，
+      // 标题「大容器背景图透明度」、值取 `appColumnBackgroundOpacity`。
+      BackgroundImageManageSheet({
+        title: '大容器背景图片',
+        lightPath: this.largeContainerBackgroundLight,
+        darkPath: this.largeContainerBackgroundDark,
+        extraOption: opacityExtraOption('大容器背景图透明度', this.appColumnBackgroundOpacity),
+        onDismissRequest: () => { this.activeSheet = ''; },
+        onSelectLight: () => this.onPickContainerBackground(true, false),
+        onSelectDark: () => this.onPickContainerBackground(true, true),
+        onRemoveLight: () => this.onClearContainerBackground(true, false),
+        onRemoveDark: () => this.onClearContainerBackground(true, true),
+        onOpacityChange: (value: number) => this.onAppColumnBackgroundOpacityChange(value)
+      })
+    } else if (this.activeSheet === 'containerBackgroundItem') {
+      // 上游 `ThemeConfigScreen.kt:870-874`：项目档标题「项目背景图透明度」、值取 `glassCardBackgroundOpacity`。
+      BackgroundImageManageSheet({
+        title: '项目背景图片',
+        lightPath: this.itemBackgroundLight,
+        darkPath: this.itemBackgroundDark,
+        extraOption: opacityExtraOption('项目背景图透明度', this.glassCardBackgroundOpacity),
+        onDismissRequest: () => { this.activeSheet = ''; },
+        onSelectLight: () => this.onPickContainerBackground(false, false),
+        onSelectDark: () => this.onPickContainerBackground(false, true),
+        onRemoveLight: () => this.onClearContainerBackground(false, false),
+        onRemoveDark: () => this.onClearContainerBackground(false, true),
+        onOpacityChange: (value: number) => this.onGlassCardBackgroundOpacityChange(value)
       })
     } else if (this.activeSheet === 'mainNavigation') {
       MainNavigationSettingsSheet({
@@ -938,11 +982,14 @@ export struct ThemeSettingsPage {
             }
             if (this.enableContainerBackgroundImage) {
               ThemeGroupItem() {
-                UiAction({showDivider: false, title: '大容器背景图片', detail: this.backgroundSummary(this.largeContainerBackgroundLight, this.largeContainerBackgroundDark), onSelect: () => this.onPickContainerBackground(true, false) })
+                // 上游 `ThemeConfigScreen.kt:543-567`：点这行进 `BackgroundImageSheet(LargeContainer)`，
+                // 面板里带 `Opacity(大容器背景图透明度, appColumnBackgroundOpacity)`。
+                UiAction({showDivider: false, title: '大容器背景图片', detail: this.backgroundSummary(this.largeContainerBackgroundLight, this.largeContainerBackgroundDark), onSelect: () => { this.activeSheet = 'containerBackgroundLarge'; } })
                   .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
               }
               ThemeGroupItem() {
-                UiAction({showDivider: false, title: '项目背景图片', detail: this.backgroundSummary(this.itemBackgroundLight, this.itemBackgroundDark), onSelect: () => this.onPickContainerBackground(false, false) })
+                // 上游 `ThemeConfigScreen.kt:568-583`：点这行进 `BackgroundImageSheet(Item)`。
+                UiAction({showDivider: false, title: '项目背景图片', detail: this.backgroundSummary(this.itemBackgroundLight, this.itemBackgroundDark), onSelect: () => { this.activeSheet = 'containerBackgroundItem'; } })
                   .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
               }
             }

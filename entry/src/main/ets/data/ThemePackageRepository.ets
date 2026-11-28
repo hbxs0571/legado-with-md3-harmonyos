@@ -101,6 +101,10 @@ export interface ThemePortableConfig {
   topBarButtonStyle: string;
   mergeTopBarActions: boolean;
   enableContainerBackgroundImage: boolean;
+  // 上游 ThemeExportData.kt:99-100 的两个背景图透明度（0..100，默认 100），
+  // 语义是背景图绘制的 alpha（AppContainerBackground.kt:61-64），不是容器底色。
+  appColumnBackgroundOpacity: number;
+  glassCardBackgroundOpacity: number;
   bgImageBlurring: number;
   bgImageNBlurring: number;
   bookInfoFollowCoverColor: boolean;
@@ -222,6 +226,8 @@ function emptyConfig(): ThemePortableConfig {
     topBarButtonStyle: 'tonal',
     mergeTopBarActions: false,
     enableContainerBackgroundImage: false,
+    appColumnBackgroundOpacity: 100,
+    glassCardBackgroundOpacity: 100,
     bgImageBlurring: 0,
     bgImageNBlurring: 0,
     bookInfoFollowCoverColor: true,
@@ -342,6 +348,8 @@ export function toPortableConfig(source: ThemePackageSource): ThemePortableConfi
   config.topBarButtonStyle = snapshot.topBarButtonStyle;
   config.mergeTopBarActions = snapshot.mergeTopBarActions;
   config.enableContainerBackgroundImage = snapshot.enableContainerBackgroundImage;
+  config.appColumnBackgroundOpacity = snapshot.appColumnBackgroundOpacity;
+  config.glassCardBackgroundOpacity = snapshot.glassCardBackgroundOpacity;
   config.bgImageBlurring = snapshot.backgroundImageBlurring;
   config.bgImageNBlurring = snapshot.backgroundImageNightBlurring;
   config.bookInfoFollowCoverColor = snapshot.bookInfoFollowCoverColor;
@@ -411,6 +419,8 @@ export interface ThemeConfigPatch {
   topBarButtonStyle: string;
   mergeTopBarActions: boolean;
   enableContainerBackgroundImage: boolean;
+  appColumnBackgroundOpacity: number;
+  glassCardBackgroundOpacity: number;
   backgroundImageBlurring: number;
   backgroundImageNightBlurring: number;
   bookInfoFollowCoverColor: boolean;
@@ -497,6 +507,8 @@ export function fromPortableConfig(config: ThemePortableConfig): ThemeConfigPatc
     topBarButtonStyle: source.topBarButtonStyle,
     mergeTopBarActions: source.mergeTopBarActions === true,
     enableContainerBackgroundImage: source.enableContainerBackgroundImage === true,
+    appColumnBackgroundOpacity: source.appColumnBackgroundOpacity,
+    glassCardBackgroundOpacity: source.glassCardBackgroundOpacity,
     backgroundImageBlurring: source.bgImageBlurring,
     backgroundImageNightBlurring: source.bgImageNBlurring,
     bookInfoFollowCoverColor: source.bookInfoFollowCoverColor !== false,
@@ -581,6 +593,10 @@ export function parsePortableConfig(raw: string): ThemePortableConfig | undefine
     mergeTopBarActions: readBoolean('mergeTopBarActions', base.mergeTopBarActions),
     enableContainerBackgroundImage: readBoolean('enableContainerBackgroundImage',
       base.enableContainerBackgroundImage),
+    appColumnBackgroundOpacity: readNumber('appColumnBackgroundOpacity',
+      base.appColumnBackgroundOpacity),
+    glassCardBackgroundOpacity: readNumber('glassCardBackgroundOpacity',
+      base.glassCardBackgroundOpacity),
     bgImageBlurring: readNumber('bgImageBlurring', base.bgImageBlurring),
     bgImageNBlurring: readNumber('bgImageNBlurring', base.bgImageNBlurring),
     bookInfoFollowCoverColor: readBoolean('bookInfoFollowCoverColor', base.bookInfoFollowCoverColor),
