@@ -1,4 +1,8 @@
-import { htmlToSemanticTextWithLinks, SemanticLinkSpan } from '../lib/HtmlSemanticText';
+import {
+  htmlToSemanticStyled, cloneParagraphStyle,
+  SemanticInlineStyle, SemanticParagraphDecoration, SemanticParagraphSpan,
+  SemanticParagraphStyle, SemanticStyleSpan
+} from '../lib/HtmlStyledText';
 import { CastMarkers, CastQuoteTracker } from '../reader/cast/CastMarkers';
 
 export interface LocalSemanticPart {
@@ -27,6 +31,15 @@ export interface LocalSemanticPart {
   italic?: boolean;
   underline?: boolean;
   /**
+   * `<usehtml>` 富文本块的行内样式，逐字段对应上游 `ReaderInlineSourceStyle`
+   * （`ReaderChapterSource.kt:82-94`，11 个字段）。普通正文段落恒为 undefined——
+   * 上游只有 `AndroidReaderHtmlSourceResolver.styleAt()` 会产出它。
+   *
+   * 与上面四个旧字段的关系：那四个是批 11 给 EPUB 铺路的遗留字段，一直没有生产者；
+   * 富文本块统一走这一个对象，避免两套语义并存。
+   */
+  inlineStyle?: SemanticInlineStyle;
+  /**
    * 该段文字指向的链接地址。上游 `ReaderPage.kt:245` 的 `ReaderElement.Text.link`
    * 逐字符携带（来源 `<a href>`，`AndroidReaderHtmlSourceResolver.kt:172`）；
    * 本地只在富文本块的链接区间上带值，普通正文恒为空。
@@ -42,6 +55,51 @@ export interface LocalSemanticParagraph {
   pageBreak: boolean;
   /** 该段是 `<usehtml>...</usehtml>` 富文本块，只有 `adaptSpecialStyle` 开启时才会被识别（上游 `ReaderChapterSource.kt:162`）。 */
   richHtml: boolean;
+  /**
+   * 段落级左边距（px），对齐上游 `ReaderHtmlParagraph.firstLineMarginPx`
+   * （`ReaderChapterBlockMeasurer.kt:25-40`）。只有 `<usehtml>` 富文本块里的
+   * `<blockquote>` / `<li>` 会产生；其余段落恒为 0。
+   */
+  firstLineMarginPx?: number;
+  /** 续行左边距（px），对齐上游 `ReaderHtmlParagraph.restLineMarginPx`。 */
+  restLineMarginPx?: number;
+  /**
+   * 段落对齐：-1 = 没有 `text-align`（回落正文对齐），0 = start，1 = center，2 = end。
+   * 对齐上游 `ReaderHtmlParagraph.alignment`，值域见 `ReaderTextAlignment`。
+   */
+  alignment?: number;
+  /** 段落装饰（`<blockquote>` 竖线 / `<li>` 圆点），对齐上游 `ReaderHtmlParagraph.decorations`。 */
+  decorations?: SemanticParagraphDecoration[];
+}
+
+/**
+ * 从语义文本的段落级区间表里取出「覆盖 [start, end] 的最内层那一个」样式。
+ *
+ * 上游 `AndroidReaderHtmlSourceResolver.finishParagraph` 用
+ * `probeEnd = (end + 1).coerceAtMost(text.length)` 探 span——段落 span 落在段尾换行上，
+ * 不多看一位就取不到，所以这里同样把 `end` 放宽一格。
+ *
+ * 嵌套时（`<blockquote><li>...</li></blockquote>`）`SemanticParagraphStyle` 已在
+ * `appendStyledNode` 里逐层合并过（margin 相加、装饰累积），所以这里只取最内层那一个，
+ * 不能把相交的几条再合并一次（会双计 margin）。判定「最内层」= 起点最靠后；
+ * 起点相同则取终点最靠前。
+ */
+function resolveParagraphStyle(spans: SemanticParagraphSpan[], start: number,
+  end: number): SemanticParagraphStyle | undefined {
+  const probeEnd = end + 1;
+  let picked: SemanticParagraphSpan | undefined = undefined;
+  for (let index = 0; index < spans.length; index++) {
+    const span = spans[index];
+    if (span === undefined) { continue; }
+    // 半开区间：`Android.getSpans(start, end)` 判 spanEnd <= paragraphStart 不算重叠，
+    // 否则「上一段的 span 恰好收在本段起点」会把上一段的 alignment 继承下来。
+    if (span.start >= probeEnd || span.end <= start) { continue; }
+    if (picked === undefined || span.start > picked.start ||
+      (span.start === picked.start && span.end < picked.end)) {
+      picked = span;
+    }
+  }
+  return picked === undefined ? undefined : cloneParagraphStyle(picked.style);
 }
 
 export interface LocalSemanticDocument {
@@ -161,9 +219,10 @@ export class LocalTextSemantics {
           // 每段各自成块；空段落变成 `BlankLine`（同文件 `:636-668`），排版时占一行高不画字。
           const html = trimmedText.substring('<usehtml>'.length,
             trimmedText.length - '</usehtml>'.length);
-          const semanticBlock = htmlToSemanticTextWithLinks(html);
+          const semanticBlock = htmlToSemanticStyled(html);
           const semanticText = semanticBlock.text;
-          const semanticLinks: SemanticLinkSpan[] = semanticBlock.links;
+          const semanticStyles: SemanticStyleSpan[] = semanticBlock.styles;
+          const semanticParagraphs: SemanticParagraphSpan[] = semanticBlock.paragraphs;
           // 逐字符按 `\n` 切段，照抄上游 `splitParagraphs`（`AndroidReaderHtmlSourceResolver.kt:113-144`）：
           // 遇到 `\n` 就收一段，`preserveEmpty = 当前段是否为空`——所以**行首与连续的空行保留**，
           // 而末尾那一段（`\n` 之后没有内容）走的是 `finishParagraph(text.length)`，
@@ -176,11 +235,14 @@ export class LocalTextSemantics {
             const partStart = position;
             const lineParts: LocalSemanticPart[] = [];
             if (segment.length > 0) {
-              // 链接区间把一段文字再切开：每段各自带 `link`，未覆盖的段不带
-              // （等价上游 `ReaderElement.Text` 逐字符携带 `link`）。
+              // 按样式区间把一段文字切开：每段各自带 `inlineStyle`，未覆盖的段不带。
+              // 等价上游 `ReaderElement.Text` 逐字符携带 `ReaderInlineSourceStyle`
+              // （`AndroidReaderHtmlSourceResolver.kt:113-144` 的 `styleAt(text, index)`）——
+              // 上游是逐字符取样式、相邻同样式再合并成一段，这里由解析层已经合并好区间，
+              // 只在区间边界处切开，结果等价。
               let segmentCursor = 0;
-              for (let linkIndex = 0; linkIndex < semanticLinks.length; linkIndex++) {
-                const span = semanticLinks[linkIndex];
+              for (let styleIndex = 0; styleIndex < semanticStyles.length; styleIndex++) {
+                const span = semanticStyles[styleIndex];
                 if (span === undefined) { continue; }
                 const spanStart = Math.max(span.start, segmentStart) - segmentStart;
                 const spanEnd = Math.min(span.end, segmentStart + segment.length) - segmentStart;
@@ -192,11 +254,13 @@ export class LocalTextSemantics {
                     leadingIndent: false
                   });
                 }
-                const linkStart = Math.max(spanStart, segmentCursor);
+                const styledStart = Math.max(spanStart, segmentCursor);
                 lineParts.push({
-                  kind: 'text', value: segment.substring(linkStart, spanEnd),
-                  startPosition: position + linkStart, endPosition: position + spanEnd,
-                  leadingIndent: false, link: span.link
+                  kind: 'text', value: segment.substring(styledStart, spanEnd),
+                  startPosition: position + styledStart, endPosition: position + spanEnd,
+                  leadingIndent: false,
+                  link: span.style.link.length > 0 ? span.style.link : undefined,
+                  inlineStyle: span.style
                 });
                 segmentCursor = spanEnd;
               }
@@ -217,9 +281,16 @@ export class LocalTextSemantics {
             }
             if (!isEnd) { appendBoth('\n'); }
             if (lineParts.length > 0) {
+              // 段落级样式按「段在语义文本里的区间」查：`[segmentStart, cursor)`。
+              const paraStyle = resolveParagraphStyle(semanticParagraphs, segmentStart, cursor);
+;
               paragraphs.push({
                 parts: lineParts, startPosition: partStart, endPosition: position,
-                pageBreak: false, richHtml: true
+                pageBreak: false, richHtml: true,
+                firstLineMarginPx: paraStyle === undefined ? 0 : paraStyle.firstLineMarginPx,
+                restLineMarginPx: paraStyle === undefined ? 0 : paraStyle.restLineMarginPx,
+                alignment: paraStyle === undefined ? -1 : paraStyle.alignment,
+                decorations: paraStyle === undefined ? [] : paraStyle.decorations
               });
             }
             segmentStart = cursor + 1;
@@ -228,11 +299,18 @@ export class LocalTextSemantics {
           if (paragraphs.length === 0 || semanticText.length === 0) {
             const blankStart = position;
             appendBoth('\n');
+            // 上游 `finishParagraph` 的 `preserveEmpty` 分支同样带 margin / alignment / 装饰，
+            // 空段落也能被 <blockquote> 的竖线覆盖到。
+            const blankStyle = resolveParagraphStyle(semanticParagraphs, 0, 0);
             paragraphs.push({
               parts: [{ kind: 'blank', value: '', startPosition: blankStart,
                 endPosition: blankStart, leadingIndent: false }],
               startPosition: blankStart, endPosition: position,
-              pageBreak: false, richHtml: true
+              pageBreak: false, richHtml: true,
+              firstLineMarginPx: blankStyle === undefined ? 0 : blankStyle.firstLineMarginPx,
+              restLineMarginPx: blankStyle === undefined ? 0 : blankStyle.restLineMarginPx,
+              alignment: blankStyle === undefined ? -1 : blankStyle.alignment,
+              decorations: blankStyle === undefined ? [] : blankStyle.decorations
             });
           }
           // 块尾换行：上游 `ReaderChapterSource.kt:167-168` 在语义文本之后

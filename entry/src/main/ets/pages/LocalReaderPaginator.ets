@@ -1,4 +1,5 @@
 import { LocalSemanticDocument, LocalSemanticParagraph, LocalSemanticPart } from '../data/LocalTextSemantics';
+import { SemanticInlineStyle, SemanticParagraphDecoration } from '../lib/HtmlStyledText';
 import { CastLineLayout, CastLinePiece, LocalReaderCastLayout } from '../reader/cast/CastLineLayout';
 import {
   ReaderTextLayoutEngine,
@@ -56,6 +57,14 @@ export interface LocalReaderLineItem {
    */
   link?: string;
   /**
+   * `<usehtml>` 富文本块的行内样式（上游 `ReaderInlineSourceStyle`，11 字段）。
+   *
+   * 普通正文恒为空：上游只有 `AndroidReaderHtmlSourceResolver.styleAt()` 会产出它。
+   * 分页期只做透传，不改测宽与行高（对齐 `ReaderChapterBlockMeasurer.kt:329` 的
+   * `baseStyle.merge(item.style)` 只改字形属性），落画面由画布按区间注入。
+   */
+  inlineStyle?: SemanticInlineStyle;
+  /**
    * 块级图片的水平对齐：0 = 列左（START）、1 = 列居中（CENTER）、2 = 列右（END）。
    *
    * 对齐上游 `ReaderPaginator.kt:651-654 addImage()`：上游在**排版期**就把 x 折进元素
@@ -92,6 +101,40 @@ export interface LocalReaderLine {
    * 所以只有 `<usehtml>` 富文本块的行会是非零；其余恒为 0。
    */
   wordSpaceExtra: number;
+  /**
+   * 本段首行的左缩进宽度（vp），对应上游 `ReaderMeasuredBlock.InlineParagraph.indentWidthPx`
+   * （`ReaderChapterBlockMeasurer.kt:305-307`：`indentWidthPx = if (needsIndent) bodyIndentWidth
+   * else htmlFirstLineMargin`）。
+   *
+   * 上游的 `needsIndent`（两字正文缩进）与 HTML 段落 margin **互斥**：有正文缩进时 margin 不叠加。
+   * 本地同样：`LocalSemanticPart.leadingIndent` 为真的段，这个字段恒为 0。
+   * 画布按它把本行文字整体右移，断行期也已按 `contentWidth - 本值` 收紧（两处必须同源）。
+   */
+  firstLineMarginVp?: number;
+  /**
+   * 本段续行的左缩进宽度（vp），对应上游 `restLineIndentWidthPx`。
+   *
+   * 上游 `ReaderPaginator.kt:841` 落笔时 `val indent = if (lineIndex == 0) indentWidth
+   * else paragraph.restLineIndentWidthPx`，断行期（`:722-745`）也按同一对值收紧可用宽，
+   * 所以续行缩进**每行都要扣**，不是只扣首行。
+   */
+  restLineMarginVp?: number;
+  /**
+   * 本段的对齐档：-1 未指定 / 0 左（START）/ 1 居中（CENTER）/ 2 右（END）。
+   *
+   * 对齐上游 `ReaderPaginator.kt:872-874`：`x = columnLeft() + indent + when(alignment) {
+   * CENTER -> (available - naturalWidth) / 2; END -> (available - naturalWidth); else -> 0 }`。
+   * 与 `titleAlign` 是两套东西：`titleAlign` 只服务章标题段，这里是 HTML 块级 `text-align`。
+   */
+  alignment?: number;
+  /**
+   * 本段的段落装饰标记（引用块竖线 / 列表圆点），对齐上游 `ReaderElement.ParagraphMarker`
+   * （`ReaderPage.kt:336-341`）。坐标为「相对列左 x + 相对行盒顶 y」，由画布物化成绝对坐标。
+   *
+   * 上游 BULLET **只在本段第 0 行**产出（`ReaderPaginator.kt:877-905` 的 `if (lineIndex == 0)`），
+   * 所以续行上只有 QUOTE 竖线。
+   */
+  markers?: LocalReaderMarker[];
 }
 
 /**
@@ -194,6 +237,33 @@ export interface LocalReaderTitleBlock {
   vpScalePx: number;
   /** fp → px 的换算比例（`UIContext.fp2px(1)`）。 */
   fpScalePx: number;
+}
+
+/**
+ * 一条段落装饰标记（对齐上游 `ReaderElement.ParagraphMarker`，`ReaderPage.kt:336-341`）。
+ *
+ * 上游两种形态（`ReaderPaginator.kt:877-905`）：
+ * - QUOTE：`bounds = (colLeft + leadingOffset + size/2, y) - (同 x, y + lineHeight)`，
+ *   `strokeWidthPx = sizePx`，`circular = false` → 竖线；
+ * - BULLET：`bounds = (colLeft + leadingOffset + size, y + lineHeight/2) - (同 x, 同 y)`，
+ *   `strokeWidthPx = sizePx * 2`，`circular = true` → 实心圆（半径 = strokeWidthPx / 2 = sizePx）。
+ *
+ * 本地分页器不算行的绝对 y，所以这里记「相对列左的 x」与「相对行盒顶的 y」，由绘制层物化。
+ * 长度单位与分页器其余量一致：vp。
+ */
+export interface LocalReaderMarker {
+  /** 相对列左的 x（vp）：竖线是线心 x，圆点是圆心 x。 */
+  xVp: number;
+  /** 相对行盒顶的纵向位置（vp）：竖线是线顶，圆点是圆心 y。 */
+  yVp: number;
+  /** 竖线的线底相对行盒顶的偏移（vp）；圆点忽略本字段。 */
+  bottomVp: number;
+  /** 竖线的线宽 / 圆点的半径（vp）。 */
+  sizeVp: number;
+  /** 线色或圆色；`0` 表示回落正文色（上游 `BulletSpan` 的 wantColor=false）。 */
+  colorArgb: number;
+  /** 真 = 画圆点（BULLET），假 = 画竖线（QUOTE）。 */
+  circular: boolean;
 }
 
 export interface LocalReaderPage {
@@ -358,7 +428,11 @@ export class LocalReaderPaginator {
     // 块级图片的水平对齐档（0 = 列左 / 1 = 列居中 / 2 = 列右）。
     // 对齐上游 `LegacyReaderChapterPaginator.kt:154-159` 的 imageAlignment：
     // 只在排版期影响 x，不影响行高与页数，所以三套实现都要传同一份。
-    imageAlignment: number = 1
+    imageAlignment: number = 1,
+    // HTML 段落 margin 的 px→vp 系数（调用方传 `context.px2vp(1)`）。
+    // AOSP 的 `QuoteSpan`/`BulletSpan` 的 `getLeadingMargin` 单位是 px，本地分页器全链路是 vp，
+    // 所以必须显式折算；不传即 1（当作已经是 vp，与老调用等价）。
+    paragraphMarginPxToVp: number = 1
   ): LocalReaderPage[] {
     const columns = columnCount >= 2 ? 2 : 1;
     if (contentWidth <= 0 || contentHeight <= 0 || lineHeight <= 0) {
@@ -503,13 +577,73 @@ export class LocalReaderPaginator {
         items: [], height: lineHeight, paragraphSpacingAfter: spacingAfter,
         imageOnly: false, verticalSpaceBefore: 0,
         startPosition: startPosition, endPosition: endPosition,
-        justifyGap: 0, contentWidth: 0, titleAlign: 0, titleLine: false, wordSpaceExtra: 0
+        justifyGap: 0, contentWidth: 0, titleAlign: 0, titleLine: false, wordSpaceExtra: 0,
+        firstLineMarginVp: 0, restLineMarginVp: 0, alignment: -1, markers: []
       });
       pageColumns.push(columnIndex);
       pageUsedHeight += lineHeight + spacingAfter;
       // 空段落的 endPosition 可能与 startPosition 相同（语义层空段不推进正文坐标），
       // 直接赋值会把 pageEnd 往回拉，取大值更安全。
       pageEnd = Math.max(pageEnd, endPosition);
+    };
+
+    // ---- 段落级富文本上下文（HTML 块级 margin / text-align / 引用块竖线 / 列表圆点）----
+    // 上游 `ReaderPaginatedText` 逐段落持有 firstLineMarginPx / restLineMarginPx / alignment /
+    // decorations（`ReaderChapterBlockMeasurer.kt:305-311`），落笔时逐行消费。本地分页器的
+    // appendLine 是闭包、没有段落对象在手，所以用一组闭包变量承载「当前段落」的这四项，
+    // 由 addParagraph 在开头设置、appendLine 在落地时读取。
+    let paraFirstMarginVp = 0;
+    let paraRestMarginVp = 0;
+    let paraAlignment = -1;
+    let paraDecorations: SemanticParagraphDecoration[] = [];
+    let paraLineIndex = 0;
+    /**
+     * 下一个落地行应使用的左缩进（vp）；-1 表示按 `paraLineIndex` 常规判定。
+     *
+     * 存在的理由：断行期用的是 `runFirstIndent`（行内图片占位时为 0），画布必须用同一个值，
+     * 否则「断行按 0 扣宽、画布按 margin 右移」会溢出。flushRun 设值、appendLine 取值后清回 -1。
+     */
+    let paraNextLineIndentVp = -1;
+    /**
+     * 把段落装饰物化成行上的标记。
+     *
+     * 逐条对齐上游 `ReaderPaginator.kt:877-905`：
+     * - QUOTE：x = 列左 + leadingOffset + size/2，竖线从行顶到行底，线宽 = size；
+     * - BULLET：只在段内第 0 行产出，x = 列左 + leadingOffset + size，圆心 y = 行顶 + 行高/2，
+     *   线宽 = size*2（画圆时半径取一半，即 size）。
+     * 颜色：装饰自带色优先（上游 `decoration.colorArgb ?: markerColor`），
+     * 回落本行首个文本项的字色，再回落纯黑（`ReaderPaginator.kt:876`）。
+     */
+    const buildParagraphMarkers = (lineHeightVp: number,
+      markerColorArgb: number): LocalReaderMarker[] => {
+      const result: LocalReaderMarker[] = [];
+      for (let index = 0; index < paraDecorations.length; index++) {
+        const decoration = paraDecorations[index];
+        if (decoration === undefined) { continue; }
+        const sizeVp = decoration.sizePx * paragraphMarginPxToVp;
+        const offsetVp = decoration.leadingOffsetPx * paragraphMarginPxToVp;
+        // 两级回落：装饰自带色 → 本行首字的内联字色 → 0（「未指定」，由画布用正文色兜底）。
+        // 上游 `:876` 的 `markerColorArgb ?: 0xff000000` 之所以等价于正文色，是因为它的
+        // markerColorArgb 取自已合并样式（含正文色）；本地 inlineStyle 不含正文色，
+        // 所以把「未指定」透到画布，由 `request.style.colorArgb` 兜底。
+        const colorArgb = decoration.colorArgb !== 0
+          ? decoration.colorArgb
+          : markerColorArgb;
+        if (decoration.kind === 'bullet') {
+          // 上游 `if (lineIndex == 0)`：圆点只画在段首行。
+          if (paraLineIndex !== 0) { continue; }
+          result.push({
+            xVp: offsetVp + sizeVp, yVp: lineHeightVp / 2, bottomVp: lineHeightVp / 2,
+            sizeVp: sizeVp, colorArgb: colorArgb, circular: true
+          });
+        } else {
+          result.push({
+            xVp: offsetVp + sizeVp / 2, yVp: 0, bottomVp: lineHeightVp,
+            sizeVp: sizeVp, colorArgb: colorArgb, circular: false
+          });
+        }
+      }
+      return result;
     };
     const appendLine = (
       endPosition?: number,
@@ -594,6 +728,15 @@ export class LocalReaderPaginator {
       // 折进行后空白：上游同样把这段算在 linePadBottom 之后、段后距之前。
       const htmlExtraSpacing = htmlBlock && htmlLineSpacingAddPx > 0
         ? (currentLineHeight + htmlLineSpacingAddPx) * lineSpacingMultiplier - currentLineHeight : 0;
+      // 本行左缩进：优先取 flushRun 记下的实际值，否则按段内行序判定（上游 `:841`）。
+      const lineIndentVp = paraNextLineIndentVp >= 0
+        ? paraNextLineIndentVp
+        : (paraLineIndex === 0 ? paraFirstMarginVp : paraRestMarginVp);
+      paraNextLineIndentVp = -1;
+      // 段落装饰标记（引用块竖线 / 列表圆点）先物化：需要本行行高与首字色。
+      const markerColorArgb = lineItems.length > 0
+        ? (lineItems[0]?.inlineStyle?.colorArgb ?? 0) : 0;
+      const markers = buildParagraphMarkers(currentLineHeight, markerColorArgb);
       const line: LocalReaderLine = {
         items: lineItems,
         height: currentLineHeight,
@@ -606,10 +749,17 @@ export class LocalReaderPaginator {
         contentWidth: naturalWidth,
         titleAlign: titleAlign,
         titleLine: titleLine,
-        wordSpaceExtra: wordSpaceExtra
+        wordSpaceExtra: wordSpaceExtra,
+        // 段落级字段：上游逐段落持有、逐行消费（`ReaderChapterBlockMeasurer.kt:305-311`）。
+        firstLineMarginVp: lineIndentVp,
+        restLineMarginVp: paraRestMarginVp,
+        alignment: paraAlignment,
+        markers: markers
       };
       pageLines.push(line);
       pageColumns.push(columnIndex);
+      // 段落内行序号（上游 `lineIndex`）：BULLET 只在第 0 行产出。
+      paraLineIndex++;
       // 整页正文下划线：对齐上游 addPageUnderline（ReaderPaginator.kt:436-452）——
       // 在每行元素之后追加一个 Rule，bounds 是 (start, 行底+offset)-(end, 同 y)。
       // 上游 start/end 取该行元素的包围盒（extendToColumn 时取整列），
@@ -658,7 +808,8 @@ export class LocalReaderPaginator {
         lineItems.push({
           kind: 'text', value: layoutItem.value, width: layoutItem.width, height: lineHeight,
           startPosition: layoutItem.startPosition, endPosition: layoutItem.endPosition,
-          leadingIndent: layoutItem.leadingIndent, link: layoutItem.link
+          leadingIndent: layoutItem.leadingIndent, link: layoutItem.link,
+          inlineStyle: layoutItem.inlineStyle
         });
       }
       lineWidth += layoutLine.width;
@@ -671,6 +822,23 @@ export class LocalReaderPaginator {
     const addParagraph = (paragraph: LocalSemanticParagraph): void => {
       // `<usehtml>` 富文本块走按词边界对齐（上游 `justifyAtWordBoundaries = fromHtmlBlock`）。
       const htmlBlock: boolean = paragraph.richHtml === true;
+      // 段落级富文本：上游逐段落持有 margin / alignment / decorations
+      // （`ReaderChapterBlockMeasurer.kt:305-311`），落笔时逐行消费。
+      // 这里在段落开头把它们装进闭包变量，appendLine 落地时读取。
+      paraFirstMarginVp = (paragraph.firstLineMarginPx ?? 0) * paragraphMarginPxToVp;
+      paraRestMarginVp = (paragraph.restLineMarginPx ?? 0) * paragraphMarginPxToVp;
+      paraAlignment = paragraph.alignment ?? -1;
+      paraDecorations = paragraph.decorations ?? [];
+      paraLineIndex = 0;
+      paraNextLineIndentVp = -1;
+      // 上游 `needsIndent`（正文两字缩进）与 HTML 段落 margin 互斥（`:306-308`）：
+      // 本段首个 part 带正文缩进时，margin 一律不叠加，避免双倍缩进。
+      const paragraphIndented = paragraph.parts.length > 0 && paragraph.parts[0] !== undefined
+        && paragraph.parts[0].leadingIndent === true;
+      if (paragraphIndented) { paraFirstMarginVp = 0; paraRestMarginVp = 0; }
+      // 上游 `htmlFirstLineMargin = if (emittedContent) restLineMarginPx else firstLineMarginPx`
+      // （`:304`）：段内已经落过内容之后，后续 run 的首行改用续行 margin。
+      let paragraphEmitted = false;
       // 连续文本 part 先攒成一段再交给系统引擎断行：断点要跨 part 连续，
       // 逐 part 单独断行会在 part 边界人为制造换行（行内图片、富文本块都会切 part）。
       let runParts: ReaderTextLayoutPart[] = [];
@@ -683,7 +851,18 @@ export class LocalReaderPaginator {
         if (lineItems.length > 0 && lineWidth >= contentWidth) { appendLine(undefined, true); }
         // 首行剩余宽度 = 内容宽 - 当前行已排掉的宽度（只有行内图片会是非零）。
         const firstLineWidth = lineItems.length > 0 ? lineWidth : 0;
-        const layoutLines = engine.layout(pendingParts, firstLineWidth);
+        // 本 run 首行的左缩进：段内首 run 用 firstLineMargin，之后改用续行 margin
+        // （上游 `htmlFirstLineMargin`，`ReaderChapterBlockMeasurer.kt:304`）；
+        // 首行已有内容（行内图片占位）时不再叠加，否则会把图挤下去。
+        const runFirstIndent = lineItems.length > 0 ? 0
+          : (paragraphEmitted ? paraRestMarginVp : paraFirstMarginVp);
+        // 续行可用宽度：上游 `ChineseLineBreaker(widthPx = contentWidthPx - restLineIndentWidthPx)`
+        // （`ReaderPaginator.kt:722-745`），续行每行都要扣，不是只扣首行。
+        const restWidthVp = Math.max(0, contentWidth - paraRestMarginVp);
+        // 本 run 首行实际用的缩进要告诉 appendLine：画布必须与断行同源，否则文字会溢出。
+        paraNextLineIndentVp = runFirstIndent;
+        const layoutLines = engine.layout(pendingParts, firstLineWidth, restWidthVp, runFirstIndent);
+        if (layoutLines.length > 0) { paragraphEmitted = true; }
         for (let index = 0; index < layoutLines.length; index++) {
           const layoutLine = layoutLines[index];
           if (layoutLine === undefined) { continue; }
@@ -715,7 +894,7 @@ export class LocalReaderPaginator {
           if (castLayoutRef === undefined) {
             runParts.push({
               value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent,
-              link: part.link
+              link: part.link, inlineStyle: part.inlineStyle
             });
             continue;
           }
@@ -733,7 +912,7 @@ export class LocalReaderPaginator {
                 value: piece.text,
                 startPosition: part.startPosition + piece.startOffset,
                 leadingIndent: part.leadingIndent && piece.startOffset === 0,
-                link: part.link
+                link: part.link, inlineStyle: part.inlineStyle
               });
             } else {
               // 胶囊不可断：先把已有文字按行收掉（末行留着），再接在同行后面。
@@ -944,7 +1123,9 @@ export class LocalReaderPaginator {
     // 块级图片的水平对齐档（0 = 列左 / 1 = 列居中 / 2 = 列右）。
     // 对齐上游 `LegacyReaderChapterPaginator.kt:154-159` 的 imageAlignment：
     // 只在排版期影响 x，不影响行高与页数，所以三套实现都要传同一份。
-    imageAlignment: number = 1
+    imageAlignment: number = 1,
+    // 与 paginate 同一份 margin 折算系数：margin 改变断行宽度、进而改页数，两路必须一致。
+    paragraphMarginPxToVp: number = 1
   ): Promise<LocalReaderPage[]> {
     const columns = columnCount >= 2 ? 2 : 1;
     if (contentWidth <= 0 || contentHeight <= 0 || lineHeight <= 0) {
@@ -1075,13 +1256,73 @@ export class LocalReaderPaginator {
         items: [], height: lineHeight, paragraphSpacingAfter: spacingAfter,
         imageOnly: false, verticalSpaceBefore: 0,
         startPosition: startPosition, endPosition: endPosition,
-        justifyGap: 0, contentWidth: 0, titleAlign: 0, titleLine: false, wordSpaceExtra: 0
+        justifyGap: 0, contentWidth: 0, titleAlign: 0, titleLine: false, wordSpaceExtra: 0,
+        firstLineMarginVp: 0, restLineMarginVp: 0, alignment: -1, markers: []
       });
       pageColumns.push(columnIndex);
       pageUsedHeight += lineHeight + spacingAfter;
       // 空段落的 endPosition 可能与 startPosition 相同（语义层空段不推进正文坐标），
       // 直接赋值会把 pageEnd 往回拉，取大值更安全。
       pageEnd = Math.max(pageEnd, endPosition);
+    };
+
+    // ---- 段落级富文本上下文（HTML 块级 margin / text-align / 引用块竖线 / 列表圆点）----
+    // 上游 `ReaderPaginatedText` 逐段落持有 firstLineMarginPx / restLineMarginPx / alignment /
+    // decorations（`ReaderChapterBlockMeasurer.kt:305-311`），落笔时逐行消费。本地分页器的
+    // appendLine 是闭包、没有段落对象在手，所以用一组闭包变量承载「当前段落」的这四项，
+    // 由 addParagraph 在开头设置、appendLine 在落地时读取。
+    let paraFirstMarginVp = 0;
+    let paraRestMarginVp = 0;
+    let paraAlignment = -1;
+    let paraDecorations: SemanticParagraphDecoration[] = [];
+    let paraLineIndex = 0;
+    /**
+     * 下一个落地行应使用的左缩进（vp）；-1 表示按 `paraLineIndex` 常规判定。
+     *
+     * 存在的理由：断行期用的是 `runFirstIndent`（行内图片占位时为 0），画布必须用同一个值，
+     * 否则「断行按 0 扣宽、画布按 margin 右移」会溢出。flushRun 设值、appendLine 取值后清回 -1。
+     */
+    let paraNextLineIndentVp = -1;
+    /**
+     * 把段落装饰物化成行上的标记。
+     *
+     * 逐条对齐上游 `ReaderPaginator.kt:877-905`：
+     * - QUOTE：x = 列左 + leadingOffset + size/2，竖线从行顶到行底，线宽 = size；
+     * - BULLET：只在段内第 0 行产出，x = 列左 + leadingOffset + size，圆心 y = 行顶 + 行高/2，
+     *   线宽 = size*2（画圆时半径取一半，即 size）。
+     * 颜色：装饰自带色优先（上游 `decoration.colorArgb ?: markerColor`），
+     * 回落本行首个文本项的字色，再回落纯黑（`ReaderPaginator.kt:876`）。
+     */
+    const buildParagraphMarkers = (lineHeightVp: number,
+      markerColorArgb: number): LocalReaderMarker[] => {
+      const result: LocalReaderMarker[] = [];
+      for (let index = 0; index < paraDecorations.length; index++) {
+        const decoration = paraDecorations[index];
+        if (decoration === undefined) { continue; }
+        const sizeVp = decoration.sizePx * paragraphMarginPxToVp;
+        const offsetVp = decoration.leadingOffsetPx * paragraphMarginPxToVp;
+        // 两级回落：装饰自带色 → 本行首字的内联字色 → 0（「未指定」，由画布用正文色兜底）。
+        // 上游 `:876` 的 `markerColorArgb ?: 0xff000000` 之所以等价于正文色，是因为它的
+        // markerColorArgb 取自已合并样式（含正文色）；本地 inlineStyle 不含正文色，
+        // 所以把「未指定」透到画布，由 `request.style.colorArgb` 兜底。
+        const colorArgb = decoration.colorArgb !== 0
+          ? decoration.colorArgb
+          : markerColorArgb;
+        if (decoration.kind === 'bullet') {
+          // 上游 `if (lineIndex == 0)`：圆点只画在段首行。
+          if (paraLineIndex !== 0) { continue; }
+          result.push({
+            xVp: offsetVp + sizeVp, yVp: lineHeightVp / 2, bottomVp: lineHeightVp / 2,
+            sizeVp: sizeVp, colorArgb: colorArgb, circular: true
+          });
+        } else {
+          result.push({
+            xVp: offsetVp + sizeVp / 2, yVp: 0, bottomVp: lineHeightVp,
+            sizeVp: sizeVp, colorArgb: colorArgb, circular: false
+          });
+        }
+      }
+      return result;
     };
     const appendLine = (
       endPosition?: number,
@@ -1152,6 +1393,15 @@ export class LocalReaderPaginator {
       // 折进行后空白：上游同样把这段算在 linePadBottom 之后、段后距之前。
       const htmlExtraSpacing = htmlBlock && htmlLineSpacingAddPx > 0
         ? (currentLineHeight + htmlLineSpacingAddPx) * lineSpacingMultiplier - currentLineHeight : 0;
+      // 本行左缩进：优先取 flushRun 记下的实际值，否则按段内行序判定（上游 `:841`）。
+      const lineIndentVp = paraNextLineIndentVp >= 0
+        ? paraNextLineIndentVp
+        : (paraLineIndex === 0 ? paraFirstMarginVp : paraRestMarginVp);
+      paraNextLineIndentVp = -1;
+      // 段落装饰标记（引用块竖线 / 列表圆点）先物化：需要本行行高与首字色。
+      const markerColorArgb = lineItems.length > 0
+        ? (lineItems[0]?.inlineStyle?.colorArgb ?? 0) : 0;
+      const markers = buildParagraphMarkers(currentLineHeight, markerColorArgb);
       const line: LocalReaderLine = {
         items: lineItems,
         height: currentLineHeight,
@@ -1164,10 +1414,17 @@ export class LocalReaderPaginator {
         contentWidth: naturalWidth,
         titleAlign: titleAlign,
         titleLine: titleLine,
-        wordSpaceExtra: wordSpaceExtra
+        wordSpaceExtra: wordSpaceExtra,
+        // 段落级字段：上游逐段落持有、逐行消费（`ReaderChapterBlockMeasurer.kt:305-311`）。
+        firstLineMarginVp: lineIndentVp,
+        restLineMarginVp: paraRestMarginVp,
+        alignment: paraAlignment,
+        markers: markers
       };
       pageLines.push(line);
       pageColumns.push(columnIndex);
+      // 段落内行序号（上游 `lineIndex`）：BULLET 只在第 0 行产出。
+      paraLineIndex++;
       // 与 paginate 的 appendLine 同一段逻辑：整页下划线随行定型（上游 addPageUnderline）。
       if (pageUnderline !== undefined && !line.imageOnly) {
         const lineRight = naturalWidth + justifyGap * stretchableGaps +
@@ -1212,7 +1469,8 @@ export class LocalReaderPaginator {
         lineItems.push({
           kind: 'text', value: layoutItem.value, width: layoutItem.width, height: lineHeight,
           startPosition: layoutItem.startPosition, endPosition: layoutItem.endPosition,
-          leadingIndent: layoutItem.leadingIndent, link: layoutItem.link
+          leadingIndent: layoutItem.leadingIndent, link: layoutItem.link,
+          inlineStyle: layoutItem.inlineStyle
         });
       }
       lineWidth += layoutLine.width;
@@ -1225,6 +1483,23 @@ export class LocalReaderPaginator {
     const addParagraph = async (paragraph: LocalSemanticParagraph): Promise<void> => {
       // `<usehtml>` 富文本块走按词边界对齐（上游 `justifyAtWordBoundaries = fromHtmlBlock`）。
       const htmlBlock: boolean = paragraph.richHtml === true;
+      // 段落级富文本：上游逐段落持有 margin / alignment / decorations
+      // （`ReaderChapterBlockMeasurer.kt:305-311`），落笔时逐行消费。
+      // 这里在段落开头把它们装进闭包变量，appendLine 落地时读取。
+      paraFirstMarginVp = (paragraph.firstLineMarginPx ?? 0) * paragraphMarginPxToVp;
+      paraRestMarginVp = (paragraph.restLineMarginPx ?? 0) * paragraphMarginPxToVp;
+      paraAlignment = paragraph.alignment ?? -1;
+      paraDecorations = paragraph.decorations ?? [];
+      paraLineIndex = 0;
+      paraNextLineIndentVp = -1;
+      // 上游 `needsIndent`（正文两字缩进）与 HTML 段落 margin 互斥（`:306-308`）：
+      // 本段首个 part 带正文缩进时，margin 一律不叠加，避免双倍缩进。
+      const paragraphIndented = paragraph.parts.length > 0 && paragraph.parts[0] !== undefined
+        && paragraph.parts[0].leadingIndent === true;
+      if (paragraphIndented) { paraFirstMarginVp = 0; paraRestMarginVp = 0; }
+      // 上游 `htmlFirstLineMargin = if (emittedContent) restLineMarginPx else firstLineMarginPx`
+      // （`:304`）：段内已经落过内容之后，后续 run 的首行改用续行 margin。
+      let paragraphEmitted = false;
       let runParts: ReaderTextLayoutPart[] = [];
       const flushRun = async (finalEndPosition: number, keepLastLine: boolean,
         lastJustify: boolean, lastSpacing: number): Promise<void> => {
@@ -1233,7 +1508,18 @@ export class LocalReaderPaginator {
         runParts = [];
         if (lineItems.length > 0 && lineWidth >= contentWidth) { appendLine(undefined, true); }
         const firstLineWidth = lineItems.length > 0 ? lineWidth : 0;
-        const layoutLines = engine.layout(pendingParts, firstLineWidth);
+        // 本 run 首行的左缩进：段内首 run 用 firstLineMargin，之后改用续行 margin
+        // （上游 `htmlFirstLineMargin`，`ReaderChapterBlockMeasurer.kt:304`）；
+        // 首行已有内容（行内图片占位）时不再叠加，否则会把图挤下去。
+        const runFirstIndent = lineItems.length > 0 ? 0
+          : (paragraphEmitted ? paraRestMarginVp : paraFirstMarginVp);
+        // 续行可用宽度：上游 `ChineseLineBreaker(widthPx = contentWidthPx - restLineIndentWidthPx)`
+        // （`ReaderPaginator.kt:722-745`），续行每行都要扣，不是只扣首行。
+        const restWidthVp = Math.max(0, contentWidth - paraRestMarginVp);
+        // 本 run 首行实际用的缩进要告诉 appendLine：画布必须与断行同源，否则文字会溢出。
+        paraNextLineIndentVp = runFirstIndent;
+        const layoutLines = engine.layout(pendingParts, firstLineWidth, restWidthVp, runFirstIndent);
+        if (layoutLines.length > 0) { paragraphEmitted = true; }
         for (let index = 0; index < layoutLines.length; index++) {
           if (stopRequested) { return; }
           const layoutLine = layoutLines[index];
@@ -1266,7 +1552,7 @@ export class LocalReaderPaginator {
           if (castLayoutRef === undefined) {
             runParts.push({
               value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent,
-              link: part.link
+              link: part.link, inlineStyle: part.inlineStyle
             });
             continue;
           }
@@ -1282,7 +1568,7 @@ export class LocalReaderPaginator {
                 value: piece.text,
                 startPosition: part.startPosition + piece.startOffset,
                 leadingIndent: part.leadingIndent && piece.startOffset === 0,
-                link: part.link
+                link: part.link, inlineStyle: part.inlineStyle
               });
             } else {
               await flushRun(part.startPosition + piece.startOffset, true, false, 0);
@@ -1456,7 +1742,11 @@ export class LocalReaderPaginator {
     // 块级图片的水平对齐档（0 = 列左 / 1 = 列居中 / 2 = 列右）。
     // 对齐上游 `LegacyReaderChapterPaginator.kt:154-159` 的 imageAlignment：
     // 只在排版期影响 x，不影响行高与页数，所以三套实现都要传同一份。
-    imageAlignment: number = 1
+    imageAlignment: number = 1,
+    // 段落级富文本的 margin 由 AOSP span 给出、单位是 px；本路虽不建行对象，
+    // 但 margin 会缩小断行可用宽度（上游 `ReaderPaginator.kt:722-745` 的
+    // `widthPx = contentWidthPx - restLineIndentWidthPx`），页数必须与 paginate 同源。
+    paragraphMarginPxToVp: number = 1
   ): Promise<number> {
     const columns = columnCount >= 2 ? 2 : 1;
     if (contentWidth <= 0 || contentHeight <= 0 || lineHeight <= 0) { return 1; }
@@ -1525,6 +1815,65 @@ export class LocalReaderPaginator {
       pageLineCount++;
       pageUsedHeight += lineHeight + spacingAfter;
     };
+
+    // ---- 段落级富文本上下文（HTML 块级 margin / text-align / 引用块竖线 / 列表圆点）----
+    // 上游 `ReaderPaginatedText` 逐段落持有 firstLineMarginPx / restLineMarginPx / alignment /
+    // decorations（`ReaderChapterBlockMeasurer.kt:305-311`），落笔时逐行消费。本地分页器的
+    // appendLine 是闭包、没有段落对象在手，所以用一组闭包变量承载「当前段落」的这四项，
+    // 由 addParagraph 在开头设置、appendLine 在落地时读取。
+    let paraFirstMarginVp = 0;
+    let paraRestMarginVp = 0;
+    let paraAlignment = -1;
+    let paraDecorations: SemanticParagraphDecoration[] = [];
+    let paraLineIndex = 0;
+    /**
+     * 下一个落地行应使用的左缩进（vp）；-1 表示按 `paraLineIndex` 常规判定。
+     *
+     * 存在的理由：断行期用的是 `runFirstIndent`（行内图片占位时为 0），画布必须用同一个值，
+     * 否则「断行按 0 扣宽、画布按 margin 右移」会溢出。flushRun 设值、appendLine 取值后清回 -1。
+     */
+    let paraNextLineIndentVp = -1;
+    /**
+     * 把段落装饰物化成行上的标记。
+     *
+     * 逐条对齐上游 `ReaderPaginator.kt:877-905`：
+     * - QUOTE：x = 列左 + leadingOffset + size/2，竖线从行顶到行底，线宽 = size；
+     * - BULLET：只在段内第 0 行产出，x = 列左 + leadingOffset + size，圆心 y = 行顶 + 行高/2，
+     *   线宽 = size*2（画圆时半径取一半，即 size）。
+     * 颜色：装饰自带色优先（上游 `decoration.colorArgb ?: markerColor`），
+     * 回落本行首个文本项的字色，再回落纯黑（`ReaderPaginator.kt:876`）。
+     */
+    const buildParagraphMarkers = (lineHeightVp: number,
+      markerColorArgb: number): LocalReaderMarker[] => {
+      const result: LocalReaderMarker[] = [];
+      for (let index = 0; index < paraDecorations.length; index++) {
+        const decoration = paraDecorations[index];
+        if (decoration === undefined) { continue; }
+        const sizeVp = decoration.sizePx * paragraphMarginPxToVp;
+        const offsetVp = decoration.leadingOffsetPx * paragraphMarginPxToVp;
+        // 两级回落：装饰自带色 → 本行首字的内联字色 → 0（「未指定」，由画布用正文色兜底）。
+        // 上游 `:876` 的 `markerColorArgb ?: 0xff000000` 之所以等价于正文色，是因为它的
+        // markerColorArgb 取自已合并样式（含正文色）；本地 inlineStyle 不含正文色，
+        // 所以把「未指定」透到画布，由 `request.style.colorArgb` 兜底。
+        const colorArgb = decoration.colorArgb !== 0
+          ? decoration.colorArgb
+          : markerColorArgb;
+        if (decoration.kind === 'bullet') {
+          // 上游 `if (lineIndex == 0)`：圆点只画在段首行。
+          if (paraLineIndex !== 0) { continue; }
+          result.push({
+            xVp: offsetVp + sizeVp, yVp: lineHeightVp / 2, bottomVp: lineHeightVp / 2,
+            sizeVp: sizeVp, colorArgb: colorArgb, circular: true
+          });
+        } else {
+          result.push({
+            xVp: offsetVp + sizeVp / 2, yVp: 0, bottomVp: lineHeightVp,
+            sizeVp: sizeVp, colorArgb: colorArgb, circular: false
+          });
+        }
+      }
+      return result;
+    };
     const appendLine = (
       spacingAfter: number = 0,
       verticalSpaceBefore: number = 0,
@@ -1543,6 +1892,7 @@ export class LocalReaderPaginator {
         advanceColumn();
       }
       pageLineCount++;
+      paraLineIndex++;
       pageUsedHeight += verticalSpaceBefore + currentLinePadTop + currentLineHeight +
         currentLinePadBottom + spacingAfter + htmlExtraSpacing;
       lineItems = [];
@@ -1603,6 +1953,23 @@ export class LocalReaderPaginator {
     const addParagraph = async (paragraph: LocalSemanticParagraph): Promise<void> => {
       // `<usehtml>` 富文本块走 HTML 行推进口径（与 paginate 同源）。
       const htmlBlock: boolean = paragraph.richHtml === true;
+      // 段落级富文本：上游逐段落持有 margin / alignment / decorations
+      // （`ReaderChapterBlockMeasurer.kt:305-311`），落笔时逐行消费。
+      // 这里在段落开头把它们装进闭包变量，appendLine 落地时读取。
+      paraFirstMarginVp = (paragraph.firstLineMarginPx ?? 0) * paragraphMarginPxToVp;
+      paraRestMarginVp = (paragraph.restLineMarginPx ?? 0) * paragraphMarginPxToVp;
+      paraAlignment = paragraph.alignment ?? -1;
+      paraDecorations = paragraph.decorations ?? [];
+      paraLineIndex = 0;
+      paraNextLineIndentVp = -1;
+      // 上游 `needsIndent`（正文两字缩进）与 HTML 段落 margin 互斥（`:306-308`）：
+      // 本段首个 part 带正文缩进时，margin 一律不叠加，避免双倍缩进。
+      const paragraphIndented = paragraph.parts.length > 0 && paragraph.parts[0] !== undefined
+        && paragraph.parts[0].leadingIndent === true;
+      if (paragraphIndented) { paraFirstMarginVp = 0; paraRestMarginVp = 0; }
+      // 上游 `htmlFirstLineMargin = if (emittedContent) restLineMarginPx else firstLineMarginPx`
+      // （`:304`）：段内已经落过内容之后，后续 run 的首行改用续行 margin。
+      let paragraphEmitted = false;
       let runParts: ReaderTextLayoutPart[] = [];
       const flushRun = async (keepLastLine: boolean, lastSpacing: number): Promise<void> => {
         if (runParts.length === 0) { return; }
@@ -1610,7 +1977,18 @@ export class LocalReaderPaginator {
         runParts = [];
         if (lineItems.length > 0 && lineWidth >= contentWidth) { appendLine(); }
         const firstLineWidth = lineItems.length > 0 ? lineWidth : 0;
-        const layoutLines = engine.layout(pendingParts, firstLineWidth);
+        // 本 run 首行的左缩进：段内首 run 用 firstLineMargin，之后改用续行 margin
+        // （上游 `htmlFirstLineMargin`，`ReaderChapterBlockMeasurer.kt:304`）；
+        // 首行已有内容（行内图片占位）时不再叠加，否则会把图挤下去。
+        const runFirstIndent = lineItems.length > 0 ? 0
+          : (paragraphEmitted ? paraRestMarginVp : paraFirstMarginVp);
+        // 续行可用宽度：上游 `ChineseLineBreaker(widthPx = contentWidthPx - restLineIndentWidthPx)`
+        // （`ReaderPaginator.kt:722-745`），续行每行都要扣，不是只扣首行。
+        const restWidthVp = Math.max(0, contentWidth - paraRestMarginVp);
+        // 本 run 首行实际用的缩进要告诉 appendLine：画布必须与断行同源，否则文字会溢出。
+        paraNextLineIndentVp = runFirstIndent;
+        const layoutLines = engine.layout(pendingParts, firstLineWidth, restWidthVp, runFirstIndent);
+        if (layoutLines.length > 0) { paragraphEmitted = true; }
         for (let index = 0; index < layoutLines.length; index++) {
           const layoutLine = layoutLines[index];
           if (layoutLine === undefined || layoutLine.items.length === 0) { continue; }
@@ -1623,7 +2001,8 @@ export class LocalReaderPaginator {
             lineItems.push({
               kind: 'text', value: layoutItem.value, width: layoutItem.width, height: lineHeight,
               startPosition: layoutItem.startPosition, endPosition: layoutItem.endPosition,
-              leadingIndent: layoutItem.leadingIndent, link: layoutItem.link
+              leadingIndent: layoutItem.leadingIndent, link: layoutItem.link,
+              inlineStyle: layoutItem.inlineStyle
             });
           }
           lineWidth += layoutLine.width;
@@ -1655,7 +2034,7 @@ export class LocalReaderPaginator {
           if (castLayoutRef === undefined) {
             runParts.push({
               value: part.value, startPosition: part.startPosition, leadingIndent: part.leadingIndent,
-              link: part.link
+              link: part.link, inlineStyle: part.inlineStyle
             });
             continue;
           }
@@ -1671,7 +2050,7 @@ export class LocalReaderPaginator {
                 value: piece.text,
                 startPosition: part.startPosition + piece.startOffset,
                 leadingIndent: part.leadingIndent && piece.startOffset === 0,
-                link: part.link
+                link: part.link, inlineStyle: part.inlineStyle
               });
             } else {
               await flushRun(true, 0);

@@ -939,6 +939,14 @@ export class ReaderCanvasStyleRange {
   borderRadiusPx: number = 0;
   /** 自定义 SVG 下划线（mode 5）的路径串，空串表示没配。 */
   underlineSvgPath: string = '';
+  /**
+   * 基线位移（px，正数下沉、负数上浮，0 表示不位移）。
+   *
+   * 对应上游 `ReaderChapterBlockMeasurer.kt:375-386`：上下标不改字号，只把基线
+   * 上移 `ascent/2` 或下移 `descent/2`（`ReaderInlineSourceStyle.superscript` /
+   * `subscript`）。SDK 侧载体是 `text.TextStyle.baselineShift`（`@ohos.graphics.text.d.ts:1209`）。
+   */
+  baselineShiftPx: number = 0;
 }
 
 export class ReaderCanvasMarking {
@@ -1285,6 +1293,22 @@ export class ReaderCanvasRuleBox {
 }
 
 /**
+ * 一个段落级标记（对齐上游 `ReaderElement.ParagraphMarker`，`ReaderPage.kt:336-341`）：
+ * - `circular = false`：引用竖线，从 (x, top) 画到 (x, bottom)，粗细 `sizePx`；
+ * - `circular = true`：列表圆点，圆心 (x, top)，半径 `sizePx`
+ *   （上游 `drawCircle(radius = strokeWidthPx / 2f)`，而 BULLET 的 `strokeWidthPx = sizePx * 2f`）。
+ */
+export class ReaderCanvasMarkerBox {
+  xPx: number = 0;
+  topPx: number = 0;
+  /** 非圆形标记的底端 y；圆形标记与 topPx 相同。 */
+  bottomPx: number = 0;
+  sizePx: number = 1;
+  colorArgb: number = 0xFF000000;
+  circular: boolean = false;
+}
+
+/**
  * 图片绘制几何（px，页内绝对坐标），对齐上游 `ReaderImageDrawLayout`
  * （`core/model/ReaderImageDrawLayout.kt`）。
  *
@@ -1336,6 +1360,8 @@ export class ReaderCanvasPageGeometry {
   lines: ReaderCanvasLineBox[] = [];
   /** 本页的直线元素（来自 `LocalReaderPage.rules`），已物化成绝对坐标。 */
   rules: ReaderCanvasRuleBox[] = [];
+  /** 本页的段落级标记（引用竖线 / 列表圆点），来自 `LocalReaderLine.markers`。 */
+  markers: ReaderCanvasMarkerBox[] = [];
   /**
    * 连续滚动窗口里该页顶边相对 current 页顶的偏移（px，内容坐标系）。
    * 页内 boxes/lines 始终是「页内绝对坐标」不含滚动偏移；命中测试要把
@@ -3146,6 +3172,11 @@ export class ReaderCanvasRenderer {
         }
       }
     }
+    // 段落级标记（引用竖线 / 列表圆点）：上游把它们也做成页内元素
+    // （ReaderElement.ParagraphMarker），绘制期只按 bounds 与 circular 分支画。
+    for (const markerBox of geometry.markers) {
+      this.drawMarkerBox(canvas, markerBox);
+    }
     canvas.restoreToCount(entrySaveCount);
     if (drawSelection) {
       // 滚动窗口里 current / next / nextPlus 三页都要画高亮；只有 recordGeometry
@@ -3223,7 +3254,24 @@ export class ReaderCanvasRenderer {
       // 标题行水平居中：上游在排版期就把对齐折进 bounds.left
       // （`ReaderPaginator.kt:870`），这里同样在版面阶段算好起点。
       const titleCentered = line.titleAlign === 1;
-      let cursor = left;
+      // 段落级富文本：首行缩进与对齐都在排版期折进 x 起点（上游 `ReaderPaginator.kt:841` 的
+      // `val indent = if (lineIndex == 0) indentWidth else paragraph.restLineIndentWidthPx`
+      // 与 `:872-874` 的 `columnLeft() + indent + when(alignment)`）。
+      const lineIndentPx = (line.firstLineMarginVp ?? 0) * vp;
+      const lineAlign = line.alignment ?? -1;
+      let lineAlignPx = 0;
+      if (lineAlign === 1 || lineAlign === 2) {
+        const columnWidthPx = columnCount > 1 ? stride : layout.bodyWidthPx;
+        const availablePx = Math.max(0, columnWidthPx - lineIndentPx);
+        const naturalWidthPx = line.contentWidth * vp;
+        const residualPx = Math.max(0, availablePx - naturalWidthPx);
+        lineAlignPx = lineAlign === 1 ? residualPx / 2 : residualPx;
+      }
+      let cursor = left + lineIndentPx + lineAlignPx;
+    if ((line.alignment ?? -1) !== -1) {
+      const firstText = line.items.length > 0 ? line.items[0].value : '';
+;
+    }
       for (let itemIndex = 0; itemIndex < line.items.length; itemIndex++) {
         const item = line.items[itemIndex];
         const nextItem: LocalReaderLineItem | undefined =
@@ -3287,7 +3335,31 @@ export class ReaderCanvasRenderer {
           ? line.justifyGap : 0;
         const wordCursorExtra = line.wordSpaceExtra > 0 && item.value === ' '
           ? line.wordSpaceExtra : 0;
+        if ((line.alignment ?? -1) !== -1) {
+;
+        }
         cursor += (item.width + gap + wordCursorExtra) * vp;
+      }
+      // 段落级标记：分页器已按行定型（LocalReaderMarker 记 x/上下端/粗细/是否圆形），
+      // 这里只把 vp 换成 px 并挂到该行的行盒上，对齐上游 ParagraphMarker 的 bounds。
+      const lineMarkers = line.markers;
+      if (lineMarkers !== undefined) {
+        for (const marker of lineMarkers) {
+          const markerBox = new ReaderCanvasMarkerBox();
+          markerBox.xPx = lineBox.left + marker.xVp * vp;
+          markerBox.topPx = lineBox.top + marker.yVp * vp;
+          markerBox.bottomPx = lineBox.top + marker.bottomVp * vp;
+          markerBox.sizePx = Math.max(1, marker.sizeVp * vp);
+          // 0 表示「装饰未指定颜色」，用正文色兜底：上游 `ReaderPaginator.kt:876` 的
+          // `markerColorArgb ?: 0xff000000` 之所以等价于正文色，是因为它的 markerColorArgb
+          // 取自已合并样式（含正文色）。本地 inlineStyle 不含正文色，故在此兜底。
+          markerBox.colorArgb = marker.colorArgb !== 0 ? marker.colorArgb : request.style.colorArgb;
+          markerBox.circular = marker.circular;
+          geometry.markers.push(markerBox);
+        }
+      }
+      if ((line.alignment ?? -1) !== -1 || (line.markers !== undefined && line.markers.length > 0)) {
+;
       }
       used[safeColumn] += (line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter) * vp;
       lineCount[safeColumn] = lineCount[safeColumn] + 1;
@@ -3330,6 +3402,30 @@ export class ReaderCanvasRenderer {
     }
     canvas.attachPen(pen);
     canvas.drawLine(ruleBox.left, ruleBox.y, ruleBox.right, ruleBox.y);
+    canvas.detachPen();
+  }
+
+  /**
+   * 画一个段落级标记（对齐上游 `ReaderCanvasSurface.kt:2074-2086`）：
+   * `circular` 走 `drawCircle(半径 = strokeWidthPx / 2f, 圆心 = bounds.left/top)`，
+   * 否则走 `drawLine(bounds.left/top → bounds.right/bottom)`——竖线即同 x 的上下两点。
+   */
+  private drawMarkerBox(canvas: drawing.Canvas, markerBox: ReaderCanvasMarkerBox): void {
+    if (markerBox.circular) {
+      const brush = new drawing.Brush();
+      brush.setColor(readerCanvasColor(markerBox.colorArgb));
+      brush.setAntiAlias(true);
+      canvas.attachBrush(brush);
+      canvas.drawCircle(markerBox.xPx, markerBox.topPx, markerBox.sizePx);
+      canvas.detachBrush();
+      return;
+    }
+    const pen = new drawing.Pen();
+    pen.setColor(readerCanvasColor(markerBox.colorArgb));
+    pen.setStrokeWidth(markerBox.sizePx);
+    pen.setAntiAlias(true);
+    canvas.attachPen(pen);
+    canvas.drawLine(markerBox.xPx, markerBox.topPx, markerBox.xPx, markerBox.bottomPx);
     canvas.detachPen();
   }
 
@@ -5255,6 +5351,10 @@ export class ReaderCanvasRenderer {
       letterSpacing: baseLetterSpacing + range.letterSpacingBeforePx + range.letterSpacingAfterPx,
       color: range.textColorArgb !== 0 ? readerCanvasColor(range.textColorArgb) : base.color
     };
+    // 上下标：上游只位移基线、不改字号（ReaderChapterBlockMeasurer.kt:385-386）。
+    if (range.baselineShiftPx !== 0) {
+      out.baselineShift = range.baselineShiftPx;
+    }
     // 底色不交给系统 backgroundRect：那是逐段铺色、相邻段之间会留缝。
     // 底色统一由 drawBackgroundBands 收集后合并成连续色带再画（上游 mergeBackgroundBounds）。
     // 只有 1 实线交给系统段落绘制；其余线型（虚线/波浪/双线/删除线/荧光）
@@ -5338,6 +5438,7 @@ export class ReaderCanvasRenderer {
       local.fontSizeOffsetPx = range.fontSizeOffsetPx;
       local.letterSpacingBeforePx = range.letterSpacingBeforePx;
       local.letterSpacingAfterPx = range.letterSpacingAfterPx;
+      local.baselineShiftPx = range.baselineShiftPx;
       out.push(local);
     }
     return out;

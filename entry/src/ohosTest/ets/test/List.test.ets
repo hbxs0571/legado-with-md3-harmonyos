@@ -8,6 +8,9 @@ import archiveImportTest from './ArchiveImport.test';
 import sonicPitchTest from './SonicPitch.test';
 import htmlPurifyTest from './HtmlPurify.test';
 import htmlPurifyChainTest from './HtmlPurifyChain.test';
+import htmlStyledTextTest from './HtmlStyledText.test';
+import htmlParagraphStyleTest from './HtmlParagraphStyle.test';
+import inlineStyleRangesTest from './InlineStyleRanges.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -20,4 +23,7 @@ export default function testsuite(): void {
   sonicPitchTest();
   htmlPurifyTest();
   htmlPurifyChainTest();
+  htmlStyledTextTest();
+  inlineStyleRangesTest();
+  htmlParagraphStyleTest();
 }

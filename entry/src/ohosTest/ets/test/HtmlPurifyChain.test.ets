@@ -78,8 +78,10 @@ export default function htmlPurifyChainTest(): void {
     it('getContent_preservesUseHtml', 0, async () => {
       const raw: string = await WebBookService.getContent(buildSource(), CHAPTER_URL);
       expect(raw.indexOf('<usehtml>') >= 0).assertTrue();
-      expect(raw.indexOf('<p style="color:#00ff00">') >= 0).assertTrue();
-      expect(raw.indexOf('富文本绿色段') >= 0).assertTrue();
+      // 块内样式标签必须原样穿过（formatKeepImg 会删掉除 img 外的所有标签，
+      // 靠 usehtml 占位保护绕开）。
+      expect(raw.indexOf('<b>加粗</b>') >= 0).assertTrue();
+      expect(raw.indexOf('<h2>二级标题</h2>') >= 0).assertTrue();
       // 占位符（上游原文 `{usehtml_<n>}`）不能漏进最终正文。
       expect(raw.indexOf('{usehtml_')).assertEqual(-1);
     });

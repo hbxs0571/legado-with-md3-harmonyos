@@ -102,6 +102,8 @@ import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
 import { BgmSceneSheet } from '../components/BgmSceneSheet';
 import { BgmSceneTableSheet } from '../components/BgmSceneTableSheet';
 import { DictSheet } from '../components/DictSheet';
+import { SemanticInlineStyle } from '../lib/HtmlStyledText';
+import { inlineStyleToCanvasRange } from '../lib/InlineStyleRanges';
 import { HiddenSpan, scanHiddenSpans, toBodyOnly, toRawText } from '../reader/ReaderBodyOnlyFilter';
 import {
   readerCanvasArgb, readerCanvasHandleDistance, readerCanvasHighlightDecoration,
@@ -3510,7 +3512,10 @@ export struct ReaderPage {
         adjacentCast !== undefined ? adjacentCast.options : new LocalReaderCastOptions()),
       // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
       this.paragraphSpacing, this.lineSpacing / 10,
-      this.resolveImageAlignment()
+      this.resolveImageAlignment(),
+      // 段落级富文本的 margin 来自 AOSP span（px），分页器全链路是 vp，
+      // 用 px2vp(1) 作换算系数（上游 `ReaderPaginator.kt:722-745` 直接用 px 扣宽）。
+      context.px2vp(1)
     );
     // 当前页身份必须在 merge 之前取：merge 会重排页表，下标会变。
     const currentPage = this.localReaderPages[this.currentPageIndex];
@@ -3681,7 +3686,10 @@ export struct ReaderPage {
       this.buildReaderCastLayout(fontSize),
       // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
       this.paragraphSpacing, this.lineSpacing / 10,
-      this.resolveImageAlignment()
+      this.resolveImageAlignment(),
+      // 段落级富文本的 margin 来自 AOSP span（px），分页器全链路是 vp，
+      // 用 px2vp(1) 作换算系数（上游 `ReaderPaginator.kt:722-745` 直接用 px 扣宽）。
+      context.px2vp(1)
     );
     const positionStartedAt = this.applyReaderPages(paginatedPages, cachedPages,
       paginationCacheKey, onlyImageSizesChanged, pageHeight, lineHeight);
@@ -3962,7 +3970,10 @@ export struct ReaderPage {
       this.buildReaderCastLayout(fontSize),
       // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
       this.paragraphSpacing, this.lineSpacing / 10,
-      this.resolveImageAlignment()
+      this.resolveImageAlignment(),
+      // 段落级富文本的 margin 来自 AOSP span（px），分页器全链路是 vp，
+      // 用 px2vp(1) 作换算系数（上游 `ReaderPaginator.kt:722-745` 直接用 px 扣宽）。
+      context.px2vp(1)
     ).then((pages: LocalReaderPage[]): void => {
       if (this.paginationStreamToken !== token) { return; }
       this.paginationStreaming = false;
@@ -6555,7 +6566,10 @@ export struct ReaderPage {
             chapterCast !== undefined ? chapterCast.options : new LocalReaderCastOptions()),
           // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
           this.paragraphSpacing, this.lineSpacing / 10,
-      this.resolveImageAlignment()
+      this.resolveImageAlignment(),
+      // 段落级富文本的 margin 来自 AOSP span（px），分页器全链路是 vp，
+      // 用 px2vp(1) 作换算系数（上游 `ReaderPaginator.kt:722-745` 直接用 px 扣宽）。
+      context.px2vp(1)
         );
       // 标题页已由分页器的 titlePageBreakAfter 产出，不再额外 +1。
       pageCounts.push(pageCount);
@@ -10433,6 +10447,41 @@ export struct ReaderPage {
    * 锚点是导入时同一 htmlToText 管线的产物；替换规则/分段/缩进都会让原始数字偏移漂移，
    * 所以用 anchorText 在最终正文里 indexOf 重定位，searchFrom 递增防止重复词互相抢占。
    */
+  /**
+   * `<usehtml>` 富文本块的行内样式区间（上游 `ReaderInlineSourceStyle` → 画布区间）。
+   *
+   * 上游在排版期就把样式合进 `ReaderTextStyle`（`ReaderChapterBlockMeasurer.kt:329`
+   * 的 `baseStyle.merge(item.style)`）；本地分页器只把样式透传到 `LocalReaderLineItem`，
+   * 到画布这一层才折成 `ReaderCanvasStyleRange`，与 EPUB 行内样式走同一条注入通道。
+   *
+   * 字段映射逐条对齐上游 `merge`（`ReaderChapterBlockMeasurer.kt:737-746`）：颜色/底色/
+   * 字重/斜体/字体族是「有值才覆盖」，字号是「倍率相乘」折算成偏移量，下划线/删除线是
+   * 「或」，上下标折成基线位移（`ReaderChapterBlockMeasurer.kt:385-386`）。
+   */
+  private buildInlineStyleRanges(): ReaderCanvasStyleRange[] {
+    const out: ReaderCanvasStyleRange[] = [];
+    const context = this.getUIContext();
+    const baseFontSizePx = context.fp2px(this.fontSize * 1.05);
+    for (let pageIndex = 0; pageIndex < this.localReaderPages.length; pageIndex++) {
+      const page = this.localReaderPages[pageIndex];
+      if (page === undefined) { continue; }
+      for (let lineIndex = 0; lineIndex < page.lines.length; lineIndex++) {
+        const line = page.lines[lineIndex];
+        if (line === undefined) { continue; }
+        for (let itemIndex = 0; itemIndex < line.items.length; itemIndex++) {
+          const item = line.items[itemIndex];
+          if (item === undefined || item.inlineStyle === undefined) { continue; }
+          const style: SemanticInlineStyle = item.inlineStyle;
+          if (item.endPosition <= item.startPosition) { continue; }
+          const range = inlineStyleToCanvasRange(style, item.startPosition, item.endPosition,
+            baseFontSizePx, readerCanvasArgb(this.getReadingTextColor(), 0xFF000000));
+          out.push(range);
+        }
+      }
+    }
+    return out;
+  }
+
   private buildEpubStyleRanges(chapterIndex: number): ReaderCanvasStyleRange[] {
     const out: ReaderCanvasStyleRange[] = [];
     const styles = this.epubInlineStylesForChapter(chapterIndex);
@@ -10463,11 +10512,17 @@ export struct ReaderPage {
     const signature = `${this.readerContentRevision}|${this.readerHighlightRanges.length}|` +
       `${this.markings.length}|${this.getChapterIndex()}|` +
       `${this.readAloudSpan.revision}|${this.readAloudSpan.start}|${this.readAloudSpan.end}|` +
-      `${this.searchNavIndex}|${this.searchNavItems.length}`;
+      `${this.searchNavIndex}|${this.searchNavItems.length}|` +
+      // 行内样式来自正文标记，正文变了 revision 就会变；这里再补页数，避免样式改动后命中旧缓存。
+      `${this.localReaderPages.length}`;
     if (this.canvasHighlightSignature === signature) {
       return this.canvasHighlights;
     }
     const list: ReaderCanvasStyleRange[] = [];
+    // `<usehtml>` 行内样式最先入列：它来自正文标记本身，优先级低于 EPUB sidecar 与用户规则。
+    for (const inlineRange of this.buildInlineStyleRanges()) {
+      list.push(inlineRange);
+    }
     // 批 11：EPUB 行内样式先入列，随后 push 的用户高亮规则按数组顺序覆盖它。
     // 老书没有 sidecar，这里注入空数组，正文绘制与改动前逐字一致。
     for (const epubRange of this.buildEpubStyleRanges(this.getChapterIndex())) {

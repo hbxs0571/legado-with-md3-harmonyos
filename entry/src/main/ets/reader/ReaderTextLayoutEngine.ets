@@ -1,5 +1,6 @@
 import { text } from '@kit.ArkGraphics2D';
 import { ChineseLineBreaker } from './ChineseLineBreaker';
+import { SemanticInlineStyle } from '../lib/HtmlStyledText';
 
 /**
  * 正文排版断行引擎：把断行交给系统原生文本引擎，与上游 legado 的 `StaticLayout` 同一底座。
@@ -70,6 +71,14 @@ export interface ReaderTextLayoutPart {
   leadingIndent: boolean;
   /** 该片段指向的链接地址（上游 `ReaderElement.Text.link`），无链接时为空。 */
   link?: string;
+  /**
+   * `<usehtml>` 富文本块的行内样式（上游 `ReaderInlineSourceStyle`，11 字段）。
+   *
+   * 普通正文恒为空：上游只有 `AndroidReaderHtmlSourceResolver.styleAt()` 会产出它。
+   * 分页期只做透传，不改测宽与行高（对齐 `ReaderChapterBlockMeasurer.kt:329` 的
+   * `baseStyle.merge(item.style)` 只改字形属性），落画面由画布按区间注入。
+   */
+  inlineStyle?: SemanticInlineStyle;
 }
 
 /** 断行结果里的一行，按 part 边界切成片段。 */
@@ -84,6 +93,14 @@ export interface ReaderTextLayoutItem {
   leadingIndent: boolean;
   /** 该片段指向的链接地址（上游 `ReaderElement.Text.link`），无链接时为空。 */
   link?: string;
+  /**
+   * `<usehtml>` 富文本块的行内样式（上游 `ReaderInlineSourceStyle`，11 字段）。
+   *
+   * 普通正文恒为空：上游只有 `AndroidReaderHtmlSourceResolver.styleAt()` 会产出它。
+   * 分页期只做透传，不改测宽与行高（对齐 `ReaderChapterBlockMeasurer.kt:329` 的
+   * `baseStyle.merge(item.style)` 只改字形属性），落画面由画布按区间注入。
+   */
+  inlineStyle?: SemanticInlineStyle;
 }
 
 /** 一行断行结果。 */
@@ -147,17 +164,28 @@ export class ReaderTextLayoutEngine {
    * 会是非零）。非零时首行按剩余宽度切一段，剩下的整段再交给系统引擎——
    * 这是本地 inline 图片与文字同行的语义，轻页（把图片当独立块）没有对应，
    * 所以按本地现有语义在他们之上做适配。
+   *
+   * `restLineWidthVp` 是**续行**的可用宽度（0 表示整列宽），对应上游
+   * `ReaderPaginatedText.restLineIndentWidthPx`：`ReaderPaginator.kt:722-745` 构造断行器时
+   * `widthPx = contentWidthPx - restLineIndentWidthPx`，而 `:743` 收紧循环与 `:841` 落笔
+   * 也按 `if (lineIndex == 0) indentWidth else restLineIndentWidthPx` 取左缩进。
+   * `firstLineIndentVp` 是**首行**的左缩进（HTML 段落 margin 或两字缩进），对应同一处的
+   * `indentWidthPx`；它只在首行另起（`firstLineWidthVp > 0`）时才需要单独扣，
+   * 否则首行由 `breakRanges(rest, restLineWidthVp)` 按续行宽度排出，与上游
+   * 「首行缩进 = restLineIndentWidthPx」的块级装饰情形一致。
    */
-  layout(parts: ReaderTextLayoutPart[], firstLineWidthVp: number = 0): ReaderTextLayoutLine[] {
+  layout(parts: ReaderTextLayoutPart[], firstLineWidthVp: number = 0,
+    restLineWidthVp: number = 0, firstLineIndentVp: number = 0): ReaderTextLayoutLine[] {
     const lines: ReaderTextLayoutLine[] = [];
     const runText = this.joinParts(parts);
     const offsets = this.partOffsets(parts);
     if (runText.length === 0) {
       return lines;
     }
+    const restWidth = restLineWidthVp > 0 ? restLineWidthVp : this.contentWidthVp;
     let firstLineEnd = 0;
-    if (firstLineWidthVp > 0) {
-      const available = this.contentWidthVp - firstLineWidthVp;
+    if (firstLineWidthVp > 0 || firstLineIndentVp > 0) {
+      const available = this.contentWidthVp - firstLineWidthVp - firstLineIndentVp;
       if (available > 0) {
         firstLineEnd = this.fitClusters(runText, 0, available);
       }
@@ -166,7 +194,7 @@ export class ReaderTextLayoutEngine {
       }
     }
     const rest = runText.substring(firstLineEnd);
-    const ranges = this.breakRanges(rest);
+    const ranges = this.breakRanges(rest, restWidth);
     for (let index = 0; index < ranges.length; index++) {
       const range = ranges[index] as ReaderTextLineRange;
       const start = firstLineEnd + range.start;
@@ -210,26 +238,27 @@ export class ReaderTextLayoutEngine {
    * 系统 `Paragraph` 断行只作运行期兜底（`systemRanges`）：本地断行器抛错或一行都排不出来时
    * 退回逐 cluster 自量（`fitRanges`）。
    */
-  private breakRanges(value: string): ReaderTextLineRange[] {
+  private breakRanges(value: string, restLineWidthVp: number = 0): ReaderTextLineRange[] {
+    const lineWidthVp = restLineWidthVp > 0 ? restLineWidthVp : this.contentWidthVp;
     if (value.length === 0) {
       return [];
     }
-    if (this.style === undefined || !(this.contentWidthVp > 0)) {
-      return this.fitRanges(value);
+    if (this.style === undefined || !(lineWidthVp > 0)) {
+      return this.fitRanges(value, lineWidthVp);
     }
     let ranges: ReaderTextLineRange[] = [];
     try {
-      ranges = this.breakerRanges(value);
+      ranges = this.breakerRanges(value, lineWidthVp);
     } catch (error) {
       if (!ReaderTextLayoutEngine.fallbackLogged) {
         ReaderTextLayoutEngine.fallbackLogged = true;
         console.error(`[ReaderTextLayoutEngine] 本地断行器不可用，退回逐 cluster 自量：${error}`);
       }
-      return this.fitRanges(value);
+      return this.fitRanges(value, lineWidthVp);
     }
     if (ranges.length === 0) {
       // 本地断行器一行都没排出来（理论上只在空串时发生）：退回系统引擎。
-      return this.systemRanges(value);
+      return this.systemRanges(value, lineWidthVp);
     }
     this.reclaimTrailingSpaces(value, ranges);
     this.applyPunctuationHanging(value, ranges);
@@ -252,7 +281,7 @@ export class ReaderTextLayoutEngine {
    *   上限放宽一个字间距正好抵消，否则每行会少排一个字；
    * - `ideographWidthPx` 取一个汉字（含字间距）的宽度，用来判断窄标点可压缩。
    */
-  private breakerRanges(value: string): ReaderTextLineRange[] {
+  private breakerRanges(value: string, lineWidthVp: number = 0): ReaderTextLineRange[] {
     const clusters: string[] = [];
     const widthsPx: number[] = [];
     // clusterChars[i] 是第 i 个 cluster 的字符起点，末尾再补一个总长。
@@ -289,7 +318,10 @@ export class ReaderTextLayoutEngine {
     }
     const letterSpacingPx = this.style === undefined ? 0 : this.style.letterSpacingVp;
     const ideographWidthPx = this.measureWidth('袮');
-    const breaker = new ChineseLineBreaker(clusters, widthsPx, 0, this.contentWidthVp,
+    // 续行可用宽度：上游 `ReaderPaginator.kt:722-724` 传的是
+    // `contentWidthPx - restLineIndentWidthPx`，块级装饰（blockquote/li）时整段每行都窄一截。
+    const breakerWidthVp = lineWidthVp > 0 ? lineWidthVp : this.contentWidthVp;
+    const breaker = new ChineseLineBreaker(clusters, widthsPx, 0, breakerWidthVp,
       ideographWidthPx, letterSpacingPx);
     const starts = breaker.lineClusterStarts;
     const ranges: ReaderTextLineRange[] = [];
@@ -320,14 +352,15 @@ export class ReaderTextLayoutEngine {
    * 中文避头尾（「，。」不落行首、「“《」不挂行尾）由系统按 `WordBreak.BREAK_WORD` +
    * `locale: 'zh-Hans'` 的语言惯例处理。
    */
-  private systemRanges(value: string): ReaderTextLineRange[] {
+  private systemRanges(value: string, lineWidthVp: number = 0): ReaderTextLineRange[] {
     const ranges: ReaderTextLineRange[] = [];
+    const widthVp = lineWidthVp > 0 ? lineWidthVp : this.contentWidthVp;
     if (this.style === undefined) {
-      return this.fitRanges(value);
+      return this.fitRanges(value, widthVp);
     }
-    const layoutWidthPx = this.contentWidthVp * this.style.vpScalePx;
+    const layoutWidthPx = widthVp * this.style.vpScalePx;
     if (!(layoutWidthPx > 0)) {
-      return this.fitRanges(value);
+      return this.fitRanges(value, widthVp);
     }
     try {
       const paragraphStyle: text.ParagraphStyle = {
@@ -366,10 +399,10 @@ export class ReaderTextLayoutEngine {
         ReaderTextLayoutEngine.fallbackLogged = true;
         console.error(`[ReaderTextLayoutEngine] 系统断行不可用，退回逐 cluster 自量：${error}`);
       }
-      return this.fitRanges(value);
+      return this.fitRanges(value, widthVp);
     }
     if (ranges.length === 0) {
-      return this.fitRanges(value);
+      return this.fitRanges(value, widthVp);
     }
     return ranges;
   }
@@ -491,11 +524,12 @@ export class ReaderTextLayoutEngine {
   }
 
   /** 逐 cluster 自量折行：只在没有字体样式或系统引擎不可用时兜底，不做禁则。 */
-  private fitRanges(value: string): ReaderTextLineRange[] {
+  private fitRanges(value: string, lineWidthVp: number = 0): ReaderTextLineRange[] {
     const ranges: ReaderTextLineRange[] = [];
+    const widthVp = lineWidthVp > 0 ? lineWidthVp : this.contentWidthVp;
     let cursor = 0;
     while (cursor < value.length) {
-      const end = this.fitClusters(value, cursor, this.contentWidthVp);
+      const end = this.fitClusters(value, cursor, widthVp);
       if (end <= cursor) {
         break;
       }
@@ -585,7 +619,8 @@ export class ReaderTextLayoutEngine {
         startPosition: part.startPosition + (sliceStart - partOffset),
         endPosition: part.startPosition + (sliceEnd - partOffset),
         leadingIndent: part.leadingIndent,
-        link: part.link
+        link: part.link,
+        inlineStyle: part.inlineStyle
       });
       width += sliceWidth;
     }
