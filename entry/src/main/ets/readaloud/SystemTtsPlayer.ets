@@ -8,6 +8,9 @@ import { CloudTtsAudioSynthesizer } from './CloudTtsAudioSynthesizer';
 import { CloudTtsPreviewPlayer } from './CloudTtsPreviewPlayer';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
 import { CastMarkers } from '../reader/cast/CastMarkers';
+import { CueEngineCatalog, routeCueVoice } from './ReadAloudCueRouter';
+import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
+import { READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP } from '../model/ReadAloudVoice';
 
 /**
  * 正在朗读的正文区间（语义内容坐标，与画布 LocalReaderLineItem.startPosition 同源）。
@@ -98,6 +101,16 @@ export class SystemTtsPlayer {
   private cloudVoice: ReadAloudVoice | null = null;
   private cloudContext: Context | null = null;
   private readonly cloudSynthesizer: CloudTtsAudioSynthesizer = new CloudTtsAudioSynthesizer();
+  /**
+   * cue 级引擎路由：非空时每一句按 `voice.engineType` 分派自己的引擎（HTTP 源 / 云引擎 / 系统 TTS），
+   * 空时沿用整章单引擎语义（`configureHttp` / `configureCloud` 配的那一路）。
+   *
+   * 上游 `HttpReadAloudService.kt:1700-1756 voiceForCue` 是同一件事：三条播放路径
+   * （`downloadAndPlayAudios` / `downloadAndPlayAudiosStream` / `playNextParagraph`）
+   * 每推进一句都重新路由一次音色，而不是起播时定一次。
+   */
+  private cueCatalog: CueEngineCatalog | null = null;
+  private cueQueue: ReadAloudPlaybackQueue | null = null;
 
   onStateChange: (state: ReadAloudState) => void = (_state: ReadAloudState): void => {};
   onUnitAdvance: (index: number) => void = (_index: number): void => {};
@@ -167,6 +180,25 @@ export class SystemTtsPlayer {
     const player = HttpTtsPlayer.getInstance();
     player.setBookUrl(bookUrl);
     player.setChapterTitle(chapterTitle);
+  }
+
+  /**
+   * 启用 cue 级引擎路由。`catalog` 给出可用引擎目录与默认路由，`queue` 是本章逐句的音色计划。
+   *
+   * 上游没有对应的「开关」，它永远走 `voiceForCue`；本地保留空队列这一档，是为了让
+   * 尚未装配队列的入口（例如设置页试听、旧的单引擎配置路径）行为完全不变。
+   */
+  configureCueRouting(catalog: CueEngineCatalog, queue: ReadAloudPlaybackQueue): void {
+    this.cueCatalog = catalog;
+    this.cueQueue = queue;
+    console.info(`[ReadAloud] cue 路由启用 cues=${queue.cues.length} `
+      + `default=${catalog.defaultRoute.engineType}/${catalog.defaultRoute.engineId}`);
+  }
+
+  /** 关掉 cue 路由，回到整章单引擎语义。 */
+  clearCueRouting(): void {
+    this.cueCatalog = null;
+    this.cueQueue = null;
   }
 
   /** 当前是否处于 HTTP 合成模式，供界面显示真实能力（调速是否生效）。 */
@@ -408,6 +440,83 @@ export class SystemTtsPlayer {
     this.speakCurrent();
   }
 
+  /**
+   * 第 index 句该用的音色。未启用 cue 路由时返回 null，调用方走整章单引擎分支。
+   * 上游同位置是 `voiceForCue(prepared.queue, index, httpTts)`。
+   */
+  private routedVoiceAt(index: number): ReadAloudVoice | null {
+    const catalog = this.cueCatalog;
+    const queue = this.cueQueue;
+    if (catalog === null || queue === null) {
+      return null;
+    }
+    return routeCueVoice(queue, index, catalog);
+  }
+
+  /**
+   * 路由音色对应的 HTTP 源。上游 `httpSourceForVoice` 找不到引擎时直接抛错，
+   * 本地退回整章配置的那一个源并 warn——朗读是长流程，一句配置缺失不该让整章停死。
+   */
+  private httpSourceForVoice(voice: ReadAloudVoice | null): HttpTts | null {
+    if (voice === null || this.cueCatalog === null) {
+      return this.httpSource;
+    }
+    const source = this.cueCatalog.httpSources.get(voice.engineId);
+    if (source === undefined) {
+      console.warn(`[ReadAloud] 音色所属 HTTP 源不存在 id=${voice.engineId}，回落当前源`);
+      return this.httpSource;
+    }
+    return source;
+  }
+
+  /** 路由音色对应的云引擎；找不到时回落整章配置的那一个（同上游偏差处理）。 */
+  private cloudEngineForVoice(voice: ReadAloudVoice | null): CloudTtsEngine | null {
+    if (voice === null || this.cueCatalog === null) {
+      return this.cloudEngine;
+    }
+    const engine = this.cueCatalog.cloudEngines.get(voice.engineId);
+    if (engine === undefined) {
+      console.warn(`[ReadAloud] 音色所属云引擎不存在 id=${voice.engineId}，回落当前引擎`);
+      return this.cloudEngine;
+    }
+    return engine;
+  }
+
+  /**
+   * 按路由结果分派到三条播放路径之一。
+   *
+   * 上游 `HttpReadAloudService` 的三条路径在 Kotlin 里是散在 :915（下载区）/
+   * :1211（文件合成）/:1423（流式）三处的 `when (routedVoice.engineType)`；
+   * 本地合成一处，判据同源。
+   */
+  private speakRouted(voice: ReadAloudVoice, text: string, unit: SpeechUnit): void {
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
+      const engine = this.cloudEngineForVoice(voice);
+      const context = this.cloudContext;
+      if (engine === null || context === null) {
+        console.warn(`[ReadAloud] 云音色不可达 ${voice.id}，本句退回系统 TTS`);
+        this.speakWithSystemTts(text);
+        return;
+      }
+      this.speakViaCloud(engine, voice, context, text, unit);
+      return;
+    }
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_HTTP) {
+      const source = this.httpSourceForVoice(voice);
+      const context = this.httpContext;
+      if (source === null || context === null) {
+        console.warn(`[ReadAloud] HTTP 音色不可达 ${voice.id}，本句退回系统 TTS`);
+        this.speakWithSystemTts(text);
+        return;
+      }
+      this.speakViaHttp(source, voice, context, text, unit);
+      return;
+    }
+    // 系统 TTS：上游同一分支还要按 `voice.speakerId` 换 person，本地 person 是 createEngine 入参，
+    // 中途换人声要重建引擎（3 实例上限），因此沿用当前 person，不逐句重建。差异已在报告标注。
+    this.speakWithSystemTts(text);
+  }
+
   /** 取当前单元文本，按 10000 字上限硬切后逐句 speak。 */
   private speakCurrent(): void {
     if (this.stateValue !== ReadAloudState.PLAYING) {
@@ -429,83 +538,111 @@ export class SystemTtsPlayer {
       this.advance();
       return;
     }
+    // cue 级路由优先：每句按自己的音色决定走哪个引擎（上游三条播放路径都先取 voiceForCue）。
+    const routed = this.routedVoiceAt(this.index);
+    if (routed !== null) {
+      this.speakRouted(routed, text, unit);
+      return;
+    }
     if (this.cloudEngine !== null && this.cloudContext !== null) {
-      const engine = this.cloudEngine;
-      const voice = this.cloudVoice;
-      const context = this.cloudContext;
-      const myGeneration = this.generation;
-      if (voice === null) {
-        // 云引擎必须有音色才能合成（traitsJson 在音色行上），缺音色直接报错停下。
-        this.onError('云 TTS 引擎缺少音色预设');
-        this.stop();
-        return;
-      }
-      console.info(`[ReadAloud] speak via cloud idx=${this.index}`);
-      const dir = `${context.cacheDir}/cloud_tts_speech`;
-      const output = `${dir}/${this.index}-${Date.now()}.audio`;
-      this.cloudSynthesizer.synthesizeVoice(engine, voice, text, output, '', null)
-        .then((done: boolean): void => {
-          if (myGeneration !== this.generation || this.stateValue !== ReadAloudState.PLAYING) {
-            return;
-          }
-          if (!done) {
-            this.onError('云 TTS 没有返回有效音频');
-            this.stop();
-            return;
-          }
-          CloudTtsPreviewPlayer.getInstance().play(output, this.httpRate,
-            (): void => {
-              if (myGeneration === this.generation && this.stateValue === ReadAloudState.PLAYING) {
-                this.advance();
-              }
-            },
-            (message: string): void => {
-              if (myGeneration === this.generation) {
-                this.onError(message);
-                this.stop();
-              }
-            });
-        })
-        .catch((error: Error): void => {
-          if (myGeneration === this.generation) {
-            this.onError(error.message);
-            this.stop();
-          }
-        });
+      this.speakViaCloud(this.cloudEngine, this.cloudVoice, this.cloudContext, text, unit);
       return;
     }
     if (this.httpSource !== null && this.httpContext !== null) {
-      // HTTP 源：AudioPlayer 播合成音频，setSpeed 真调速；播完 completed 走同一 advance 链。
-      const source = this.httpSource;
-      const voice = this.httpVoice;
-      const context = this.httpContext;
-      const myGeneration = this.generation;
-      console.info(`[ReadAloud] speak via HTTP idx=${this.index}`);
-      // 批9 9.1-5：念当前段时预下载后续 N 段（N = ttsPreSynthesisConcurrency，clamp 1..8）。
-      // 缓存 key 含正文，preload 内部按 sourceId 限流；并发数在这里决定预取窗口。
-      for (let step = 1; step <= this.httpPreloadCount; step++) {
-        const nextUnit = this.units[this.index + step];
-        if (nextUnit === undefined) { break; }
-        const nextText = this.spokenText(nextUnit.text);
-        if (nextText.length > 0) {
-          HttpTtsPlayer.getInstance().preload(context, source, voice, nextText, this.httpRate);
-        }
-      }
-      HttpTtsPlayer.getInstance().speak(context, source, voice, text, this.httpRate, {
-        onComplete: (): void => {
-          if (myGeneration === this.generation && this.stateValue === ReadAloudState.PLAYING) {
-            this.advance();
-          }
-        },
-        onError: (message: string): void => {
-          if (myGeneration === this.generation) {
-            this.onError(message);
-            this.stop();
-          }
-        }
-      }, unit.voiceEffect ?? '', unit.characterId ?? '');
+      this.speakViaHttp(this.httpSource, this.httpVoice, this.httpContext, text, unit);
       return;
     }
+    this.speakWithSystemTts(text);
+  }
+
+  /**
+   * 云引擎一路：合成到 cacheDir 再由预览播放器播放。逐句取云音色，
+   * 与上游 `synthesizeSpeakFile` 的 `ENGINE_CLOUD` 分支同源。
+   */
+  private speakViaCloud(engine: CloudTtsEngine, voice: ReadAloudVoice | null,
+    context: Context, text: string, unit: SpeechUnit): void {
+    const myGeneration = this.generation;
+    if (voice === null) {
+      // 云引擎必须有音色才能合成（traitsJson 在音色行上），缺音色直接报错停下。
+      this.onError('云 TTS 引擎缺少音色预设');
+      this.stop();
+      return;
+    }
+    console.info(`[ReadAloud] speak via cloud idx=${this.index} voice=${voice.id}`);
+    const dir = `${context.cacheDir}/cloud_tts_speech`;
+    const output = `${dir}/${this.index}-${Date.now()}.audio`;
+    // 上游 `synthesizeSpeakFile` 把 cue 的情绪与角色演出档案一并传给合成器；
+    // 本地 emotion 为空（SpeechUnit 没有该字段），角色档案本地无表，故传 null。
+    this.cloudSynthesizer.synthesizeVoice(engine, voice, text, output, '', null)
+      .then((done: boolean): void => {
+        if (myGeneration !== this.generation || this.stateValue !== ReadAloudState.PLAYING) {
+          return;
+        }
+        if (!done) {
+          this.onError('云 TTS 没有返回有效音频');
+          this.stop();
+          return;
+        }
+        CloudTtsPreviewPlayer.getInstance().play(output, this.httpRate,
+          (): void => {
+            if (myGeneration === this.generation && this.stateValue === ReadAloudState.PLAYING) {
+              this.advance();
+            }
+          },
+          (message: string): void => {
+            if (myGeneration === this.generation) {
+              this.onError(message);
+              this.stop();
+            }
+          });
+      })
+      .catch((error: Error): void => {
+        if (myGeneration === this.generation) {
+          this.onError(error.message);
+          this.stop();
+        }
+      });
+  }
+
+  /**
+   * HTTP 源一路：AVPlayer 播合成音频，setSpeed 真调速；播完 completed 走同一 advance 链。
+   *
+   * 预取后续 N 段时逐段重新路由，取该句自己的源与音色 —— 上游 `downloadAndPlayAudios`
+   * 的预取同样按 cue 路由，否则预合成出来的音频与真正播的那一句不是同一个音色。
+   */
+  private speakViaHttp(source: HttpTts, voice: ReadAloudVoice | null,
+    context: Context, text: string, unit: SpeechUnit): void {
+    const myGeneration = this.generation;
+    console.info(`[ReadAloud] speak via HTTP idx=${this.index} source=${source.id} `
+      + `voice=${voice === null ? 'default' : voice.id}`);
+    for (let step = 1; step <= this.httpPreloadCount; step++) {
+      const nextIndex = this.index + step;
+      const nextUnit = this.units[nextIndex];
+      if (nextUnit === undefined) { break; }
+      const nextText = this.spokenText(nextUnit.text);
+      if (nextText.length === 0) { continue; }
+      const nextVoice = this.routedVoiceAt(nextIndex) ?? voice;
+      const nextSource = this.httpSourceForVoice(nextVoice);
+      if (nextSource === null) { continue; }
+      HttpTtsPlayer.getInstance().preload(context, nextSource, nextVoice, nextText, this.httpRate);
+    }
+    HttpTtsPlayer.getInstance().speak(context, source, voice, text, this.httpRate, {
+      onComplete: (): void => {
+        if (myGeneration === this.generation && this.stateValue === ReadAloudState.PLAYING) {
+          this.advance();
+        }
+      },
+      onError: (message: string): void => {
+        if (myGeneration === this.generation) {
+          this.onError(message);
+          this.stop();
+        }
+      }
+    }, unit.voiceEffect ?? '', unit.characterId ?? '');
+  }
+
+  /** 系统 TTS 一路：一段超 10000 字切成多片连续念。 */
+  private speakWithSystemTts(text: string): void {
     this.chunkQueue = SystemTtsPlayer.chunkText(text);
     this.chunkIndex = 0;
     this.speakNextChunk();

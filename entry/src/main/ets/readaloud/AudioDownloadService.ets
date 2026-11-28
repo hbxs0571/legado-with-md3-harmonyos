@@ -18,6 +18,9 @@ import { CastMarkers } from '../reader/cast/CastMarkers';
 import { SpeechUnit } from './SpeechSegmenter';
 import { ReadAloudUnits, ReadAloudChapterUnits } from './ReadAloudUnits';
 import { HttpTtsPlayer } from './HttpTtsPlayer';
+import { CueEngineCatalog, buildCueQueue, defaultRouteOf, indexCloudEngines, indexHttpSources,
+  routeCueVoice, CUE_SUPPORTED_ALL_ENGINES } from './ReadAloudCueRouter';
+import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
 import { CloudTtsAudioSynthesizer } from './CloudTtsAudioSynthesizer';
 import { SystemTtsFileSynthesizer } from './SystemTtsFileSynthesizer';
 import { systemTtsVoiceConfigFromJson } from '../model/readaloud/ReadAloudStartPosition';
@@ -138,6 +141,9 @@ export class AudioDownloadService {
       return;
     }
     const rate: number = settings.ttsFollowSys ? 5 : settings.ttsSpeechRate;
+    // cue 级引擎路由：整批下载与实时朗读同一套逐句路由（上游下载路径同样调 voiceForCue）。
+    const catalog: CueEngineCatalog = await AudioDownloadService.downloadCatalog(context);
+    const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
     const chapters: BookChapter[] = BookRepository.cachedChapters(book);
     let chapterDone: number = 0;
     let consecutiveFailures: number = 0;
@@ -164,8 +170,11 @@ export class AudioDownloadService {
         continue;
       }
       consecutiveFailures = 0;
+      // 每章的队列按该章自己的 units 造：章与章之间没有连续的字符坐标，只能按章建。
+      const cueQueue: ReadAloudPlaybackQueue = await buildCueQueue(context, bookUrl,
+        prepared.units, selection.engineId, settings.multiRoleCast);
       await AudioDownloadService.downloadChapter(context, bookUrl, chapter, prepared,
-        route, chapterDone, rate, settings);
+        route, chapterDone, rate, settings, catalog, cueQueue);
     }
     onNotice('听书音频下载结束');
     console.info(`[AudioDownload] 结束 章节=${chapterDone}`);
@@ -211,7 +220,8 @@ export class AudioDownloadService {
    */
   private static async downloadChapter(context: Context, bookUrl: string, chapter: BookChapter,
     prepared: PreparedChapter, route: DownloadRoute, chapterDone: number,
-    rate: number, settings: ReadAloudSettingsSnapshot): Promise<void> {
+    rate: number, settings: ReadAloudSettingsSnapshot,
+    catalog: CueEngineCatalog, cueQueue: ReadAloudPlaybackQueue): Promise<void> {
     const concurrency: number = Math.max(1, Math.min(8, Math.trunc(settings.preSynthesisConcurrency)));
     const total: number = prepared.units.length;
     // 上游 `updateProgress { chapterDone - 1, currentChapter, sentenceTotal, sentenceDone = 0 }`。
@@ -236,12 +246,17 @@ export class AudioDownloadService {
       const end: number = Math.min(base + batchSize, total);
       const batch: SpeechUnit[] = prepared.units.slice(base, end);
       const results: string[] = await AudioDownloadService.runLimited(batch, concurrency,
-        async (unit: SpeechUnit): Promise<string> => {
+        async (unit: SpeechUnit, offset: number): Promise<string> => {
           if (AudioDownloadService.cancelled) {
             return '';
           }
+          // 逐句路由：本句的音色决定用哪个引擎，找不到源就退回整章默认路由。
+          const absolute: number = base + offset;
+          const cueVoice: ReadAloudVoice = routeCueVoice(cueQueue, absolute, catalog);
+          const unitRoute: DownloadRoute =
+            AudioDownloadService.routeForVoice(catalog, cueVoice, route) ?? route;
           const saved: string = await AudioDownloadService.downloadSentence(context, bookUrl,
-            prepared.title, unit, route, rate, bindings);
+            prepared.title, unit, unitRoute, cueVoice, rate, bindings);
           if (saved.length === 0) {
             failed++;
             ReadAloudAudioRepository.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
@@ -293,14 +308,16 @@ export class AudioDownloadService {
    * 这样朗读时先认下载区（`HttpTtsPlayer.speak` 的命中判断）就能直接播本地文件。
    */
   private static async downloadSentence(context: Context, bookUrl: string, chapterTitle: string,
-    unit: SpeechUnit, route: DownloadRoute, rate: number,
+    unit: SpeechUnit, route: DownloadRoute, cueVoice: ReadAloudVoice | null, rate: number,
     bindings: Map<string, string>): Promise<string> {
     // 上游 `speechText(raw)`：送引擎前把角色标记整段去掉，否则会念出「<<角色名>>」。
     const content: string = CastMarkers.strip(unit.text).trim();
     if (content.length === 0) {
       return '';
     }
-    const voice: ReadAloudVoice | null = AudioDownloadService.voiceForUnit(route, unit, bindings);
+    // cue 路由已经给出这一句的音色；没给出（队列为空）才回落到角色绑定/默认音色。
+    const voice: ReadAloudVoice | null = cueVoice ??
+      AudioDownloadService.voiceForUnit(route, unit, bindings);
     const fileName: string = HttpTtsPlayer.downloadFileName(chapterTitle,
       route.source, voice, rate, content, '');
     // 上游：下载区已有这一句就直接算完成，不重复合成。
@@ -475,6 +492,53 @@ export class AudioDownloadService {
   }
 
   /**
+   * 下载用的引擎目录：与实时朗读 `Index.configureCueRouting` 同一套构造。
+   *
+   * 上游 `HttpReadAloudService.kt:1700-1756` 的下载路径同样逐句 `voiceForCue`，
+   * 所以整批下载也必须按句路由，不能先用一个引擎跑完整本。
+   */
+  private static async downloadCatalog(context: Context): Promise<CueEngineCatalog> {
+    await HttpTtsRepository.load(context);
+    const sources: HttpTts[] = HttpTtsRepository.getAll();
+    const engines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
+    const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+    return {
+      httpSources: indexHttpSources(sources),
+      cloudEngines: indexCloudEngines(engines),
+      supportedEngineTypes: CUE_SUPPORTED_ALL_ENGINES,
+      defaultRoute: defaultRouteOf(selection.engineType, selection.engineId, selection.speakerId)
+    };
+  }
+
+  /**
+   * 把路由出来的音色还原成一条下载路由。上游 `httpSourceForVoice` 找不到源就抛错，
+   * 本地返回 null 由调用方退回整章默认路由——一批几百句不该因为一个已删的源全废。
+   */
+  private static routeForVoice(catalog: CueEngineCatalog, voice: ReadAloudVoice,
+    fallback: DownloadRoute): DownloadRoute | null {
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_HTTP) {
+      const source: HttpTts | undefined = catalog.httpSources.get(voice.engineId);
+      if (source === undefined) {
+        console.warn(`[AudioDownload] 音色所属 HTTP 源不存在 id=${voice.engineId}`);
+        return null;
+      }
+      return { engineType: READ_ALOUD_VOICE_ENGINE_HTTP, source: source, engine: null, voice: voice };
+    }
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
+      const engine: CloudTtsEngine | undefined = catalog.cloudEngines.get(voice.engineId);
+      if (engine === undefined) {
+        console.warn(`[AudioDownload] 音色所属云引擎不存在 id=${voice.engineId}`);
+        return null;
+      }
+      return { engineType: READ_ALOUD_VOICE_ENGINE_CLOUD, source: null, engine: engine, voice: voice };
+    }
+    if (voice.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
+      return { engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM, source: null, engine: null, voice: voice };
+    }
+    return fallback;
+  }
+
+  /**
    * 一句话的音色：角色绑定了可用音色就用它，否则用默认音色
    * （对齐上游 `SpeechVoiceRouter.route` 的回落语义——绑定音色不可用时退回旁白）。
    */
@@ -484,7 +548,8 @@ export class AudioDownloadService {
     if (characterId.length === 0) {
       return route.voice;
     }
-    const voiceId: string = bindings.get(characterId) ?? '';
+    // 上游 `bindings.voice(SUBJECT_CHARACTER, characterId, voicesById)`：主角色的双键。
+    const voiceId: string = bindings.get(`character\u0000${characterId}`) ?? '';
     if (voiceId.length === 0) {
       return route.voice;
     }
@@ -508,7 +573,13 @@ export class AudioDownloadService {
     return bound;
   }
 
-  /** 本书的角色音色绑定（角色 id → 音色 id），整章查一次。 */
+  /**
+   * 本书的角色音色绑定，整章查一次。
+   *
+   * 键必须是「主体类型 + 主体 id」双键（同 `SpeechPlanBuilder.bindingKey`）：上游
+   * `BuildSpeechPlanUseCase.kt` 用 `associateBy { it.subjectType to it.subjectId }`，
+   * 只按 subjectId 建 Map 会让同名角色与「无名角色」互相覆盖。
+   */
   private static async voiceBindings(context: Context, bookUrl: string): Promise<Map<string, string>> {
     const map: Map<string, string> = new Map<string, string>();
     if (bookUrl.length === 0) {
@@ -519,7 +590,7 @@ export class AudioDownloadService {
       for (let i = 0; i < rows.length; i++) {
         const row: BookVoiceBinding | undefined = rows[i];
         if (row !== undefined && row.voiceId.length > 0) {
-          map.set(row.subjectId, row.voiceId);
+          map.set(`${row.subjectType}\u0000${row.subjectId}`, row.voiceId);
         }
       }
     } catch (error) {
@@ -528,9 +599,9 @@ export class AudioDownloadService {
     return map;
   }
 
-  /** 限并发跑一批，结果顺序与输入一致。 */
+  /** 限并发跑一批，结果顺序与输入一致；worker 的第二个参数是该项在本批里的下标。 */
   private static async runLimited(items: SpeechUnit[], limit: number,
-    worker: (unit: SpeechUnit) => Promise<string>): Promise<string[]> {
+    worker: (unit: SpeechUnit, index: number) => Promise<string>): Promise<string[]> {
     const results: string[] = new Array<string>(items.length).fill('');
     let cursor: number = 0;
     const lanes: Promise<void>[] = [];
@@ -547,7 +618,7 @@ export class AudioDownloadService {
           if (unit === undefined) {
             continue;
           }
-          results[index] = await worker(unit);
+          results[index] = await worker(unit, index);
         }
       })());
     }

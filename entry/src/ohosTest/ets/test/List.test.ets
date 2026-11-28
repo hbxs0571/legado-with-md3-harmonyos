@@ -15,6 +15,9 @@ import systemTtsFileSynthesizerTest from './SystemTtsFileSynthesizer.test';
 import h20FlowingTextTest from './H20FlowingText.test';
 import themeBackgroundOpacityTest from './ThemeBackgroundOpacity.test';
 import streamReadAloudTest from './StreamReadAloud.test';
+import speechPlanBuilderTest from './SpeechPlanBuilder.test';
+import readAloudCueRouterTest from './ReadAloudCueRouter.test';
+import readAloudCueRoutingTest from './ReadAloudCueRouting.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -34,4 +37,7 @@ export default function testsuite(): void {
   h20FlowingTextTest();
   themeBackgroundOpacityTest();
   streamReadAloudTest();
+  speechPlanBuilderTest();
+  readAloudCueRouterTest();
+  readAloudCueRoutingTest();
 }

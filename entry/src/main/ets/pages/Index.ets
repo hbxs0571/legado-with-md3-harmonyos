@@ -242,6 +242,8 @@ import { HttpTtsSelection, HttpTtsSelectionRepository, EMPTY_HTTP_TTS_SELECTION 
 import { CloudTtsEngine, CloudTtsVoiceDescriptor, CloudTtsVoiceConfig,
   defaultCloudTtsVoiceConfig } from '../model/CloudTtsModels';
 import { CloudTtsEngineRepository } from '../data/CloudTtsEngineRepository';
+import { CueEngineCatalog, buildCueQueue, defaultRouteOf, hasFileSynthesisCue,
+  indexCloudEngines, indexHttpSources, CUE_SUPPORTED_ALL_ENGINES } from '../readaloud/ReadAloudCueRouter';
 import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
   ReadAloudEngineSelectionRepository } from '../data/ReadAloudEngineSelectionRepository';
 import { CloudTtsAudioSynthesizer } from '../readaloud/CloudTtsAudioSynthesizer';
@@ -12018,6 +12020,45 @@ private canWriteInto(dir: string): boolean {
    * ② 默认选择指向 HTTP 源 → `configureHttp`；
    * ③ 都没有 → `configureHttp(null, ...)` 回退系统 TTS。
    */
+  /**
+   * 装配 cue 级引擎路由（上游 `HttpReadAloudService.kt:1700-1756`）。
+   *
+   * 上游在三条播放路径里都对每一段调 `voiceForCue`，候选集是 `[cue.voice] + cue.fallbackVoices`，
+   * 按后端支持的 engineType 过滤后取第一个可执行的；全不中再造 `runtime-http:<id>` 兜底。
+   * 本地把「队列 + 引擎目录」一次性装配好交给播放器，播放器的 `speakCurrent()` 每句重新路由。
+   *
+   * 两张 Map 就是「引擎存在性」判据（上游 `httpTTSDao.get(...) != null`）；缺了就当不可执行，
+   * 该句回落到兜底音色而不是整章失败。
+   */
+  private async configureCueRouting(context: Context, settings: ReadAloudSettingsSnapshot,
+    bookUrl: string, units: SpeechUnit[]): Promise<void> {
+    try {
+      await HttpTtsRepository.load(context);
+      const httpSources: HttpTts[] = HttpTtsRepository.getAll();
+      const cloudEngines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
+      const queue = await buildCueQueue(context, bookUrl, units,
+        this.readAloudEngineSelection.engineId, settings.multiRoleCast);
+      const catalog: CueEngineCatalog = {
+        httpSources: indexHttpSources(httpSources),
+        cloudEngines: indexCloudEngines(cloudEngines),
+        supportedEngineTypes: CUE_SUPPORTED_ALL_ENGINES,
+        defaultRoute: defaultRouteOf(this.readAloudEngineSelection.engineType,
+          this.readAloudEngineSelection.engineId, this.readAloudEngineSelection.speakerId)
+      };
+      this.readAloudPlayer.configureCueRouting(catalog, queue);
+      // 上游 `hasFileSynthesisCue`：只要有一句要系统 TTS 或云引擎，整章就不能走流式。
+      const streaming: boolean = settings.streamReadAloudAudio && !hasFileSynthesisCue(queue, catalog);
+      HttpTtsPlayer.getInstance().setStreamReadAloud(streaming);
+      if (settings.streamReadAloudAudio && !streaming) {
+        console.info('[CueRouter] 本章存在系统/云引擎音色，整章退回文件合成');
+      }
+    } catch (error) {
+      // 装配失败不该让朗读起不来：清掉路由，播放器回落到整章单引擎（即原有行为）。
+      console.warn(`[CueRouter] 装配失败，回落整章单引擎：${error instanceof Error ? error.message : String(error)}`);
+      this.readAloudPlayer.clearCueRouting();
+    }
+  }
+
   private async configureHttpSource(context: Context, rate: number): Promise<void> {
     // 批9b：预合成并发数取设置值（上游 ttsPreSynthesisConcurrency，clamp 1..8）。
     this.readAloudPlayer.setPreSynthesisConcurrency(this.readAloudSettings.preSynthesisConcurrency);
@@ -12691,6 +12732,10 @@ private canWriteInto(dir: string): boolean {
         this.showUnavailableAction('本章没有可朗读的内容');
         return;
       }
+      // cue 级引擎路由（上游 `HttpReadAloudService.kt:1700-1756 voiceForCue`）：
+      // 每句按自己的音色决定走 HTTP 源 / 云引擎 / 系统 TTS，而不是整章一个引擎。
+      // 装配点必须在 units 就绪之后、play() 之前，因为队列是按 SpeechUnit 逐句造的。
+      await this.configureCueRouting(context, settings, aloudBookUrl, units);
       this.readAloudPlayer.setParagraphInterval(settings.ttsParagraphInterval);
       this.readAloudPlayer.onSpanChange = (span: ReadAloudSpan): void => {
         this.readAloudSpan = span;
