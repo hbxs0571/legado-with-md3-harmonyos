@@ -11,6 +11,7 @@ import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
 import { ReplaceRule } from '../model/ReplaceRule';
 import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
 import { BookRepository } from '../data/BookRepository';
+import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
 // 批5（:127）：快速标记面板要复用「上次样式」的解析（encodeStyle/decodeStyle 同一份口径）
 import { ReaderMarkingRepository } from '../data/ReaderMarkingRepository';
@@ -50,6 +51,7 @@ import { common, Want } from '@kit.AbilityKit';
 import { WantLauncher } from '../lib/WantLauncher';
 import { sharePlainText } from '../lib/SystemShare';
 import { AppLog } from '../lib/AppLog';
+import { AppLogSheet } from '../components/AppLogSheet';
 import { AnimatorResult, window } from '@kit.ArkUI';
 import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
 // F-66：选区手柄放大镜。Magnifier 自 API 22 起提供（@ohos.arkui.UIContext.d.ts:2685），
@@ -196,9 +198,9 @@ const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'source_pay', label: '购买', glyph: 'profileSell', scopeLabel: '仅在线书籍', migrated: false },
   { id: 'edit_source', label: '编辑源', glyph: 'edit', scopeLabel: '仅在线书籍', migrated: false },
   { id: 'disable_source', label: '禁用源', glyph: 'lock', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'change_source', label: '换源', glyph: 'swap', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'refresh', label: '刷新章节', glyph: 'profileRefresh', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'download', label: '离线缓存', glyph: 'cloudDownload', scopeLabel: '仅在线书籍', migrated: false },
+  { id: 'change_source', label: '换源', glyph: 'swap', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'refresh', label: '刷新章节', glyph: 'profileRefresh', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'download', label: '离线缓存', glyph: 'cloudDownload', scopeLabel: '仅在线书籍', migrated: true },
   { id: 'audio_download', label: '听书下载', glyph: 'download', scopeLabel: '', migrated: true },
   // 上游 MoreActionIds 第 10 位 ai_chat → `ReadBookIntent.OpenAiChat`（`ReadMenuActionDefs.kt:463`）。
   { id: 'ai_chat', label: 'AI 对话', glyph: 'sparkles', scopeLabel: '', migrated: true },
@@ -212,14 +214,14 @@ const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'toc_rule', label: 'TXT 目录规则', glyph: 'profileRule', scopeLabel: '', migrated: true },
   { id: 'charset', label: '设置编码', glyph: 'info', scopeLabel: '', migrated: true },
   { id: 'image_style', label: '图片样式', glyph: 'book', scopeLabel: '', migrated: true },
-  { id: 'page_anim', label: '本书翻页动画', glyph: 'profileSettings', scopeLabel: '', migrated: false },
+  { id: 'page_anim', label: '本书翻页动画', glyph: 'profileSettings', scopeLabel: '', migrated: true },
   { id: 'simulated_reading', label: '模拟追读', glyph: 'book', scopeLabel: '', migrated: true },
   { id: 'get_progress', label: '拉取云端进度', glyph: 'profileHistory', scopeLabel: '', migrated: false },
   { id: 'cover_progress', label: '覆盖云端进度', glyph: 'profileHistory', scopeLabel: '', migrated: false },
   { id: 'highlight_rule', label: '高亮规则', glyph: 'profileRule', scopeLabel: '', migrated: true },
   { id: 'read_style', label: '阅读界面', glyph: 'profileSettings', scopeLabel: '', migrated: true },
   { id: 'bottom_button_config', label: '配置底部按钮', glyph: 'profileSettings', scopeLabel: '', migrated: true },
-  { id: 'log', label: '日志', glyph: 'info', scopeLabel: '', migrated: false }
+  { id: 'log', label: '日志', glyph: 'info', scopeLabel: '', migrated: true }
 ];
 const MORE_ACTION_CONFIG_ENTRY: ReaderMoreAction = {
   id: 'configure_more_actions', label: '配置更多菜单', glyph: 'settings', scopeLabel: '', migrated: true
@@ -774,6 +776,8 @@ export struct ReaderPage {
   @State simReadStartChapterInput: string = '0';
   @State moreActionConfigVisible: boolean = false;
   @State moreActionShellVisible: boolean = false;
+  /** 「日志」面板显隐；面板内容由公共组件 AppLogSheet 自己从 AppLog 取。 */
+  @State logSheetVisible: boolean = false;
   @State moreActionShellTitle: string = '';
   /**
    * 批10（:570）长按「换源 / 刷新章节」格子弹出的二级菜单：'' 表示没展开，
@@ -1449,6 +1453,8 @@ export struct ReaderPage {
    * 清掉本章之后的缓存并重拉目录。本地实现在上层。
    */
   onRefreshAfterChapter: () => void = () => {};
+  /** 刷新整本目录（上游 ReadBookViewModel.loadChapterList）。 */
+  onRefreshToc: () => void = () => {};
   onImageStyleChange: (imageStyle: string) => void = (_imageStyle: string) => {};
   onPageAnimationChange: (animation: number) => void = (_animation: number) => {};
   /** 设置当前书的翻页动画（上游 Book.config.pageAnim），由上层落库并回填 selectedBook。 */
@@ -5991,7 +5997,38 @@ export struct ReaderPage {
     else if (kind === 'multi_role_cast') { this.onToggleMultiRoleCast(); }
     // 上游 `ReadMenuActionDefs.kt:478`：`cast_table` 无条件派 OpenBookVoiceCasting。
     else if (kind === 'cast_table') { this.onOpenVoiceCasting(); }
+    // 顶栏/底栏与「更多操作」共用同一批动作实现（上游 ReadMenuActionDefs 与 MoreActionIds 同源）。
+    else if (kind === 'change_source') { this.onOpenChangeSource(); }
+    else if (kind === 'refresh') { this.onRefreshToc(); }
+    else if (kind === 'refresh_current') { this.onRefreshCurrentChapter(); }
+    else if (kind === 'download') { this.downloadCurrentBook(); }
     else { this.onUnavailableAction(this.getBottomActionLabel(kind) + '功能尚未迁移'); }
+  }
+
+  /**
+   * 「离线缓存」：把整本在线书里还没缓存的章节塞进下载队列。
+   *
+   * 对齐上游「缓存整本」：队列自身会跳过已缓存章（ChapterDownloadQueue.enqueue 首行就判
+   * provider.isChapterCached），并且串行、失败不重试。这里只负责凑齐章节目录 + 如实回报，
+   * 不自己抓正文。
+   */
+  private downloadCurrentBook(): void {
+    if (this.book.isLocal) {
+      this.onUnavailableAction('离线缓存只对在线书籍有效');
+      return;
+    }
+    const chapters = BookRepository.cachedChapters(this.book);
+    if (chapters.length === 0) {
+      this.onUnavailableAction('目录还没加载完成，暂时无法离线缓存');
+      return;
+    }
+    ChapterDownloadQueue.enqueue(this.book, chapters);
+    this.onUnavailableAction('已加入离线缓存队列：' + chapters.length + ' 章');
+  }
+
+  /** 「日志」面板（上游 MoreActionIds.log → AppLogSheet）。 */
+  private openLogSheet(): void {
+    this.logSheetVisible = true;
   }
 
   /**
@@ -6232,6 +6269,17 @@ export struct ReaderPage {
       this.highlightRuleSheetVisible = true;
     } else if (action.id === 'bottom_button_config') {
       this.onOpenBottomActionConfig();
+    } else if (action.id === 'change_source') {
+      // 上游 MoreActionIds.change_source：整本换源（ChangeSourceSheet），与长按二级菜单「换源」同入口。
+      this.onOpenChangeSource();
+    } else if (action.id === 'refresh') {
+      // 上游 MoreActionIds.refresh 走 ReadBookViewModel.loadChapterList：刷新的是**目录**。
+      this.onRefreshToc();
+    } else if (action.id === 'download') {
+      this.downloadCurrentBook();
+    } else if (action.id === 'log') {
+      // 上游 MoreActionIds.log → AppLogSheet（书架页/详情页同一个日志面板）。
+      this.openLogSheet();
     } else {
       const option = this.getMoreAction(action.id);
       this.moreActionShellTitle = option?.label ?? action.label;
@@ -6246,7 +6294,7 @@ export struct ReaderPage {
    * - ChangeSource（:765-772）：换源 `change_origin` / 更换本章源 `chapter_change_source`
    * - Refresh（:776-789）：刷新本章 `menu_refresh_dur` / 刷新后续 `menu_refresh_after`
    * 本地能真跑的是「换源」「刷新本章」；「更换本章源」「刷新后续」没有对应实现，
-   * 由上层 `onOpenChapterChangeSource` / `onRefreshAfterChapter` 如实提示未迁移，
+   * 「刷新后续」已接（onRefreshAfterChapter），「更换本章源」仍由上层如实提示未迁移，
    * 这里不伪造成功（任务书验收第 15 条）。
    */
   private longPressMenuItems(): UiMenuItem[] {
@@ -13164,6 +13212,14 @@ export struct ReaderPage {
 
       if (this.moreActionShellVisible) {
         this.moreActionUnavailableSheet()
+      }
+
+      if (this.logSheetVisible) {
+        // 日志面板走公共组件（上游 ui/widget/components/log/AppLogSheet.kt，书架管理页同一个）。
+        AppLogSheet({
+          show: this.logSheetVisible,
+          onDismissRequest: () => { this.logSheetVisible = false; }
+        })
       }
 
       if (this.contentEditVisible) {
