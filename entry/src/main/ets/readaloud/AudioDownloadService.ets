@@ -1,7 +1,8 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { Book, BookChapter } from '../model/Book';
 import { HttpTts } from '../model/HttpTts';
-import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP } from '../model/ReadAloudVoice';
+import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP,
+  READ_ALOUD_VOICE_ENGINE_SYSTEM } from '../model/ReadAloudVoice';
 import { CloudTtsEngine } from '../model/CloudTtsModels';
 import { BookRepository } from '../data/BookRepository';
 import { ReadAloudAudioRepository, ReadAloudAudioProgress } from '../data/ReadAloudAudioRepository';
@@ -18,6 +19,8 @@ import { SpeechUnit } from './SpeechSegmenter';
 import { ReadAloudUnits, ReadAloudChapterUnits } from './ReadAloudUnits';
 import { HttpTtsPlayer } from './HttpTtsPlayer';
 import { CloudTtsAudioSynthesizer } from './CloudTtsAudioSynthesizer';
+import { SystemTtsFileSynthesizer } from './SystemTtsFileSynthesizer';
+import { systemTtsVoiceConfigFromJson } from '../model/readaloud/ReadAloudStartPosition';
 
 /** 单句合成上限（上游 `AUDIO_DOWNLOAD_SENTENCE_TIMEOUT_MS = 120_000L`，`HttpReadAloudService.kt:2143`）。 */
 const AUDIO_DOWNLOAD_SENTENCE_TIMEOUT_MS: number = 120000;
@@ -55,6 +58,15 @@ export class AudioDownloadService {
   /** 当前这批的结束信号，新一批要等旧批收尾后再开始，避免两批同时写下载区。 */
   private static current: Promise<void> | null = null;
   private static readonly synthesizer: CloudTtsAudioSynthesizer = new CloudTtsAudioSynthesizer();
+  /**
+   * 系统引擎的文件合成器（上游 `systemTtsFileSynthesizer`）。
+   *
+   * 上游注释写明「预合成那份分派不认系统引擎（系统音色是直读的），下载必须认，
+   * 否则用系统音色的书一句都下不来」，所以下载链路必须单独接它。
+   */
+  private static readonly systemSynthesizer: SystemTtsFileSynthesizer = new SystemTtsFileSynthesizer();
+  /** 系统 TTS 默认音色（`SystemTtsPlayer.voicePerson` 的默认值，平台只 3 个音色）。 */
+  private static readonly DEFAULT_SYSTEM_PERSON: number = 13;
 
   /** 是否有下载在跑（面板据此禁用「开始下载」）。 */
   static isRunning(): boolean {
@@ -326,7 +338,7 @@ export class AudioDownloadService {
     }
   }
 
-  /** 按路由分派合成；系统 TTS 没有「合成到文件」能力，走到这里就是失败。 */
+  /** 按路由分派合成：云引擎 / HTTP 源 / 系统引擎三路各走各的合成器。 */
   private static async synthesize(context: Context, route: DownloadRoute,
     voice: ReadAloudVoice | null, content: string, output: string): Promise<boolean> {
     if (route.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
@@ -343,7 +355,33 @@ export class AudioDownloadService {
       await HttpTtsPlayer.synthesizeToFile(context, route.source, voice, content, '', output);
       return true;
     }
+    if (route.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
+      // 对齐上游 `synthesizeCueWithSystemFile`：音色的 `traitsJson` 里存着 speechRate/pitch，
+      // 读不出来就用默认值（上游 `?: SystemTtsVoiceConfig()`）。
+      const config = systemTtsVoiceConfigFromJson(voice === null ? '' : voice.traitsJson);
+      const person: number = AudioDownloadService.systemPersonOf(voice);
+      return AudioDownloadService.systemSynthesizer.synthesize(
+        person, 1, content, output,
+        config.hasSpeechRate ? config.speechRate : 1,
+        config.hasPitch ? config.pitch : 1);
+    }
     return false;
+  }
+
+  /**
+   * 系统音色的 person 值：上游用 `routedVoice.speakerId` 当音色标识，
+   * 本地系统音色行把 person 存在 `speakerId` 里（见 `groupReadAloudVoices` 的注释），
+   * 解析不出数字就退回平台默认音色。
+   */
+  private static systemPersonOf(voice: ReadAloudVoice | null): number {
+    if (voice === null || voice.speakerId.length === 0) {
+      return AudioDownloadService.DEFAULT_SYSTEM_PERSON;
+    }
+    const parsed = Number(voice.speakerId);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return AudioDownloadService.DEFAULT_SYSTEM_PERSON;
+    }
+    return parsed;
   }
 
   /**
@@ -380,11 +418,27 @@ export class AudioDownloadService {
 
   /**
    * 默认路由：与实时朗读的 `Index.configureHttpSource` 同一套判定——
-   * 选了云引擎就先用云引擎，否则用选中的 HTTP 源，都没有就算「没有文件合成引擎」。
+   * 系统引擎优先（选中态为空串或显式 'system'），其次云引擎，再次选中的 HTTP 源，
+   * 都没有就算「没有文件合成引擎」。
    */
   private static async resolveRoute(context: Context): Promise<DownloadRoute | null> {
     const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
     await ReadAloudVoiceRepository.load(context);
+    // 上游 `SpeechVoiceRouter.route` 先认系统引擎：选中态是空串或显式 'system' 都算系统生效
+    // （本地两种写法并存，见 `isReadAloudVoiceSelected` 的注释）。
+    if (selection.engineType.length === 0 || selection.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
+      const systemVoice: ReadAloudVoice | undefined =
+        ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+          item.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM &&
+          item.speakerId.length > 0 &&
+          item.speakerId === selection.speakerId);
+      return {
+        engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM,
+        source: null,
+        engine: null,
+        voice: systemVoice ?? null
+      };
+    }
     if (selection.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
       const engines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
       const engine: CloudTtsEngine | undefined =

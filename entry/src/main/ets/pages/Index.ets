@@ -243,6 +243,7 @@ import { CloudTtsEngineRepository } from '../data/CloudTtsEngineRepository';
 import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
   ReadAloudEngineSelectionRepository } from '../data/ReadAloudEngineSelectionRepository';
 import { CloudTtsAudioSynthesizer } from '../readaloud/CloudTtsAudioSynthesizer';
+import { SystemTtsFileSynthesizer } from '../readaloud/SystemTtsFileSynthesizer';
 import { CloudTtsPreviewPlayer } from '../readaloud/CloudTtsPreviewPlayer';
 import { READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP,
   READ_ALOUD_VOICE_ENGINE_SYSTEM } from '../model/ReadAloudVoice';
@@ -1145,6 +1146,8 @@ struct Index {
   /** 当前默认朗读引擎选择（对齐上游 ReadAloudSettings.ttsEngine 的全局那一半）。 */
   @State readAloudEngineSelection: ReadAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
   private readonly cloudTtsSynthesizer: CloudTtsAudioSynthesizer = new CloudTtsAudioSynthesizer();
+  /** 系统引擎「合成到文件」（上游 `CloudTtsViewModel.systemSynthesizer`），试听走它。 */
+  private readonly systemFileSynthesizer: SystemTtsFileSynthesizer = new SystemTtsFileSynthesizer();
   /** 批5：三开关小面板是否叠在朗读面板之上。 */
   @State showAloudConfig: boolean = false;
   /** 批5：面板展示的播放状态/句序，来自 SystemTtsPlayer 回调。 */
@@ -12281,7 +12284,8 @@ private canWriteInto(dir: string): boolean {
   /**
    * 试听一个音色，对齐上游 `previewWith(editor, textOverride)`：
    * 云引擎走 `CloudTtsAudioSynthesizer.synthesizeVoice` 写临时文件再播放；
-   * HTTP 引擎走既有 `HttpTtsPlayer`；系统引擎由 `SystemTtsPlayer` 直接念。
+   * HTTP 引擎走既有 `HttpTtsPlayer`；系统引擎走 `SystemTtsFileSynthesizer`
+   * （`playType=0` 拿 PCM 再包 WAV），三者都落到同一个预览播放器。
    */
   private async previewCloudTtsVoice(voice: ReadAloudVoice, text: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
@@ -12311,7 +12315,24 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     if (voice.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
-      this.showUnavailableAction('系统 TTS 音色请在听书页试听');
+      // 上游 `CloudTtsViewModel.kt:589-597` 的 ENGINE_SYSTEM 分支：按音色合成一句到
+      // `cacheDir/cloud_tts_preview/<hash>.audio`，再交给同一个预览播放器播一次；
+      // 失败文案是 `system_tts_preview_failed`（「系统 TTS 试听失败」）。
+      try {
+        const dir = `${context.cacheDir}/cloud_tts_preview`;
+        const output = `${dir}/${Date.now()}.audio`;
+        const person = this.systemPersonOf(voice);
+        const done = await this.systemFileSynthesizer.synthesize(
+          person, 1, content, output, this.readAloudSettings.ttsSpeechRate, 1);
+        if (!done) {
+          this.showUnavailableAction('系统 TTS 试听失败');
+          return;
+        }
+        await CloudTtsPreviewPlayer.getInstance().play(output, this.readAloudSettings.ttsSpeechRate,
+          (): void => {}, (message: string) => this.showUnavailableAction(message));
+      } catch (error) {
+        this.showUnavailableAction(error instanceof Error ? error.message : '系统 TTS 试听失败');
+      }
       return;
     }
     if (voice.engineType === READ_ALOUD_VOICE_ENGINE_HTTP) {
@@ -12335,6 +12356,21 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     this.showUnavailableAction('该音色的引擎类型不受支持');
+  }
+
+  /**
+   * 系统音色的 person：本地系统音色行把 person 存在 `speakerId` 里
+   * （见 `groupReadAloudVoices` 的注释），解析不出就退回平台默认音色 13。
+   */
+  private systemPersonOf(voice: ReadAloudVoice): number {
+    if (voice.speakerId.length === 0) {
+      return 13;
+    }
+    const parsed = Number(voice.speakerId);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return 13;
+    }
+    return parsed;
   }
 
   /**

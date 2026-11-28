@@ -11,6 +11,7 @@ import htmlPurifyChainTest from './HtmlPurifyChain.test';
 import htmlStyledTextTest from './HtmlStyledText.test';
 import htmlParagraphStyleTest from './HtmlParagraphStyle.test';
 import inlineStyleRangesTest from './InlineStyleRanges.test';
+import systemTtsFileSynthesizerTest from './SystemTtsFileSynthesizer.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -26,4 +27,5 @@ export default function testsuite(): void {
   htmlStyledTextTest();
   inlineStyleRangesTest();
   htmlParagraphStyleTest();
+  systemTtsFileSynthesizerTest();
 }
