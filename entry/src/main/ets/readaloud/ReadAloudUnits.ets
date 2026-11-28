@@ -20,6 +20,17 @@ import { CastMarkers, CastQuoteTracker } from '../reader/cast/CastMarkers';
 import { CastOverlayResult, CastSpeechOverlay } from '../reader/cast/CastSpeechOverlay';
 import { RegexCastEffect } from '../reader/cast/RegexCastStore';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
+import {
+  CanonicalSpeechParagraph,
+  ChapterSpeechSegment,
+  SPEECH_ANALYSIS_RULE,
+  SPEECH_ROLE_NARRATOR
+} from '../model/readaloud/ReadAloudSpeechModels';
+import {
+  PrepareChapterSpeechPlanUseCase,
+  PrepareSpeechPlanRequest,
+  PrepareSpeechPlanResult
+} from '../reader/speech/PrepareChapterSpeechPlanUseCase';
 import { SpeechSegmenter, SpeechUnit } from './SpeechSegmenter';
 
 /** 一章朗读单元的完整产物：正文坐标、单元序列、角色分配（下载侧还要拿它算文件名）。 */
@@ -40,8 +51,18 @@ export interface ReadAloudUnitOptions {
   /** 切段模式（`SpeechSegmenter.segment` 的 mode）。 */
   contentSplitMode: string;
   contentSplitSymbols: string;
-  /** 多角色朗读开关（上游 `ReadConfig.multiRoleCast`）。 */
+  /** 多角色分配开关（上游 `ReadConfig.multiRoleCast`）：只管正文胶囊，不决定用谁的声音念。 */
   multiRoleCast: boolean;
+  /**
+   * 多角色朗读开关（上游 `ReadConfig.useMultiSpeaker`）：**唯一**的发声开关。
+   * 与 `multiRoleCast` 是两个不同设置，不要混用——上游 `BaseReadAloudService.kt:626`
+   * 明确写「『多角色朗读』是唯一的发声开关：关掉就没有任何计划」。
+   */
+  useMultiSpeaker: boolean;
+  /** 章节分片方式（上游 `ReadConfig.speechAnalysisMode`）：rule / rule_with_ai / ai_understanding。 */
+  speechAnalysisMode: string;
+  /** 分析推理级别（上游 `ReadConfig.speechAnalysisReasoningLevel`）：七档，off 表示不推理。 */
+  speechAnalysisReasoningLevel: string;
   /** 场景配乐开关（上游 `ReadConfig.bgmAssign`）。 */
   bgmAssign: boolean;
   /** 书标识（本地是 `Book.id`，同 `CastCharacter.bookUrl` 口径）。 */
@@ -86,7 +107,20 @@ export class ReadAloudUnits {
     const body = semantic.content;
     const baseUnits: SpeechUnit[] = SpeechSegmenter.segment(
       body, options.contentSplitMode, options.contentSplitSymbols);
-    const castUnits: SpeechUnit[] = ReadAloudUnits.splitByCastSpans(body, baseUnits, assignments);
+    // ③.5 规则分片器回填角色与情绪（上游 `RuleBasedSpeechSegmenter` +
+    // `ReaderReadAloudChapter.canonicalSpeechParagraphs` 的粒度）。
+    //
+    // 上游把「已按 policy 切好的单元」直接当 CanonicalSpeechParagraph 喂给分片器，
+    // 所以这里也用 baseUnits 自己当段落——两者粒度必须一致，否则分片器的
+    // 引号上下文（`text.substring(0, openIndex)`）会跨块错位。
+    //
+    // 只回填、不重切：单元边界仍由 `SpeechSegmenter` 决定（上游的
+    // `ReadAloudContentSplitter` 与 `RuleBasedSpeechSegmenter` 也是两个独立对象）。
+    // 一个单元内若被判成多段（引号 + 冒号混合），取首个 draft 的角色、
+    // 置信取全部 draft 的最小值——单元整体只换一次音色。
+    const withRoles: SpeechUnit[] = await ReadAloudUnits.applySpeechRoles(
+      context, baseUnits, options);
+    const castUnits: SpeechUnit[] = ReadAloudUnits.splitByCastSpans(body, withRoles, assignments);
     // ⑤ 正则角色覆盖（上游 `CastSpeechOverlay.apply` 里与正则相关的那两段）。
     // 顺序不能颠倒：分配表那层按引号切完才有稳定的单元边界，正则再在单元内部切，
     // 两层的切块因此可以嵌套共存（上游也是先 piecesOf 再 RegexCastSplitter.split）。
@@ -101,6 +135,114 @@ export class ReadAloudUnits {
         + `顶音色 ${covered.regexVoiced} 段、吞字放音效 ${covered.regexMuted} 段、丢空白 ${covered.blankDropped} 个`);
     }
     return { body: body, units: covered.units, assignments: assignments };
+  }
+
+  /**
+   * 规则分片器回填角色与情绪，逐条对齐上游
+   * `app/src/main/java/io/legado/app/help/readaloud/segment/RuleBasedSpeechSegmenter.kt`
+   * 与 `ReaderReadAloudChapter.canonicalSpeechParagraphs` 的粒度约定。
+   *
+   * 为什么以单元为段落：上游 `prepareSpeechPlan` 拿到的
+   * `paragraphs` 就是「已按 policy 切好的朗读单元」（`canonicalSpeechParagraphs` 只是给它
+   * 换了个名字并做字符清洗）。粒度必须一致，否则分片器判心声时取的前 24 字上下文
+   * （`text.substring(0, openIndex)`）会跨单元错位。
+   *
+   * 整段 / 整页档（`allowRoleSplits === false`）时上游每段整段一个 Narrator/0.95，
+   * 本方法同样把单元整体标成旁白、不动文本。
+   */
+  static async applySpeechRoles(context: Context, units: SpeechUnit[],
+    options: ReadAloudUnitOptions): Promise<SpeechUnit[]> {
+    if (units.length === 0) {
+      return units;
+    }
+    const paragraphs: CanonicalSpeechParagraph[] = [];
+    for (let index = 0; index < units.length; index++) {
+      const unit = units[index];
+      if (unit === undefined) { continue; }
+      const paragraph: CanonicalSpeechParagraph = {
+        index: index,
+        text: unit.text,
+        chapterPosition: unit.start
+      };
+      paragraphs.push(paragraph);
+    }
+    // 走编排层而不是直连分片器：编排层负责「规则分片 → 本地人名解析 → AI 精修」三段，
+    // 并按 contentHash + resolverVersion 命中缓存（上游 `PrepareChapterSpeechPlanUseCase`）。
+    // 直连分片器等于把 AI 两档与缓存一起绕过去，`speechAnalysisMode` 就成了纯摆设。
+    const request: PrepareSpeechPlanRequest = {
+      bookUrl: options.bookUrl,
+      chapterIndex: options.chapterIndex,
+      paragraphs: paragraphs,
+      analysisMode: options.speechAnalysisMode,
+      analysisReasoningLevel: options.speechAnalysisReasoningLevel,
+      useMultiSpeaker: options.useMultiSpeaker,
+      contentSplitMode: options.contentSplitMode,
+      contentSplitSymbols: options.contentSplitSymbols,
+      preferredDefaultVoiceId: '',
+      now: Date.now()
+    };
+    let planned: PrepareSpeechPlanResult;
+    try {
+      planned = await PrepareChapterSpeechPlanUseCase.invoke(context, request);
+    } catch (error) {
+      // 上游 `buildSpeechPlan` 用 `runCatching{}.getOrDefault(emptyList())`：分析失败不许把
+      // 整章朗读带走（外层是 `execute{}.onError{ pauseReadAloud() }`，抛出会停在章末）。
+      console.warn(`[SpeechPlan] 章节发声计划失败，按无角色信息继续：${(error as Error).message}`);
+      return units;
+    }
+    const segments: ChapterSpeechSegment[] = planned.analysis.segments;
+    if (segments.length === 0) {
+      return units;
+    }
+    // 逐单元归并：paragraphIndex 就是 units 的下标（paragraphs 是按 units 造的）。
+    // 一个单元可能对应多条片段（AI 理解分片会重切），取起点覆盖该单元的那条、
+    // 置信取全部覆盖片段的最小值——单元整体只换一次音色。
+    const firstOfUnit: Map<number, ChapterSpeechSegment> = new Map<number, ChapterSpeechSegment>();
+    const minConfidenceOfUnit: Map<number, number> = new Map<number, number>();
+    for (let index = 0; index < segments.length; index++) {
+      const segment = segments[index];
+      if (segment === undefined) { continue; }
+      const at: number = segment.paragraphIndex;
+      if (at < 0 || at >= units.length) { continue; }
+      if (!firstOfUnit.has(at)) {
+        firstOfUnit.set(at, segment);
+        minConfidenceOfUnit.set(at, segment.confidence);
+        continue;
+      }
+      const best: number | undefined = minConfidenceOfUnit.get(at);
+      if (best === undefined || segment.confidence < best) {
+        minConfidenceOfUnit.set(at, segment.confidence);
+      }
+    }
+    const out: SpeechUnit[] = [];
+    for (let index = 0; index < units.length; index++) {
+      const unit = units[index];
+      if (unit === undefined) { continue; }
+      const first: ChapterSpeechSegment | undefined = firstOfUnit.get(index);
+      if (first === undefined) {
+        out.push(unit);
+        continue;
+      }
+      // 角色 id 只在「角色/心理活动」型片段上生效；旁白段的上游口径是不带人。
+      const characterId: string | undefined =
+        first.characterId === null || first.roleType === SPEECH_ROLE_NARRATOR
+          ? unit.characterId
+          : first.characterId;
+      const decorated: SpeechUnit = {
+        start: unit.start,
+        end: unit.end,
+        text: unit.text,
+        voiceEffect: unit.voiceEffect,
+        characterId: characterId,
+        regexVoiceId: unit.regexVoiceId,
+        soundEffect: unit.soundEffect,
+        roleType: first.roleType,
+        confidence: minConfidenceOfUnit.get(index) ?? first.confidence,
+        emotion: first.emotion
+      };
+      out.push(decorated);
+    }
+    return out;
   }
 
   /**

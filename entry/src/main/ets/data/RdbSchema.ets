@@ -13,8 +13,8 @@ import { relationalStore } from '@kit.ArkData';
  * 列定义带上之后，查询里即使漏写 COLLATE 也会按拼音序。
  */
 export class RdbSchema {
-  /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。v13：RSS 阅读链路批追加 `rssArticles` / `rssReadRecords` 两表与 rssReadRecords 的 origin 索引（上游 RssArticle.kt / RssReadRecord.kt 的实体表）。v13 同批追加 cast 三表（chapter_role_assignments / cast_characters / bgm_scene_marks）与其索引（上游 ChapterRoleAssignment.kt / CastCharacter.kt / BgmSceneMark.kt 的实体表）。v14：云 TTS 批追加 `cloud_tts_engines` 表与其 (provider, enabled) 索引（上游 CloudTtsEngineEntity.kt 的实体表）。v15：音色绑定批追加 `book_voice_bindings` 表与其两个索引（上游 ReadAloudSpeech.kt:48-70 的 BookVoiceBindingEntity）。v16：角色声音池批追加 `voice_pool_groups` / `voice_pools` / `voice_pool_members` 三表与其索引（上游 VoicePoolEntities.kt 的三个实体表；分组可嵌套、池成员是多对多独立表）。v17：背景音乐池批追加 `bgm_pool_groups` / `bgm_pools` / `bgm_pool_members` / `bgm_tracks` 四表与其索引（上游 BgmPoolEntities.kt 的四个实体表；配乐库扁平、池成员多对多、分组可嵌套）。v18：变声器批追加 `voice_effect_presets` 表与其 (enabled, order) 索引（上游 VoiceEffectPreset.kt 的实体表；主键用名字而不是 id，角色表按名字引用，导库换设备后仍认得）。v19：正则角色批追加 `regex_cast_rules` / `regex_cast_groups` 两表与其索引（上游 RegexCastRule.kt / RegexCastGroup.kt 的实体表；规则自增 id、分组用 UUID 且 (parentId, name) 唯一）。v20：AI 助手批追加 `ai_provider_profiles` / `ai_model_profiles` / `ai_chat_conversations` / `ai_chat_messages` / `ai_memory` / `ai_artifacts` / `ai_prompt_presets` / `ai_task_presets` 八张表与其索引（上游 data/entities/ 下八个 AI Room 实体；ai_memory 是复合主键 conversationId + key）。v21：听书音频下载批追加 `read_aloud_audio_downloads` 表与其 bookUrl 索引（上游 ReadAloudAudioDownload.kt 的 Room 实体；复合主键 bookUrl + chapterIndex，files 是本章音频文件名清单）。 */
-  static readonly version: number = 21;
+  /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。v13：RSS 阅读链路批追加 `rssArticles` / `rssReadRecords` 两表与 rssReadRecords 的 origin 索引（上游 RssArticle.kt / RssReadRecord.kt 的实体表）。v13 同批追加 cast 三表（chapter_role_assignments / cast_characters / bgm_scene_marks）与其索引（上游 ChapterRoleAssignment.kt / CastCharacter.kt / BgmSceneMark.kt 的实体表）。v14：云 TTS 批追加 `cloud_tts_engines` 表与其 (provider, enabled) 索引（上游 CloudTtsEngineEntity.kt 的实体表）。v15：音色绑定批追加 `book_voice_bindings` 表与其两个索引（上游 ReadAloudSpeech.kt:48-70 的 BookVoiceBindingEntity）。v16：角色声音池批追加 `voice_pool_groups` / `voice_pools` / `voice_pool_members` 三表与其索引（上游 VoicePoolEntities.kt 的三个实体表；分组可嵌套、池成员是多对多独立表）。v17：背景音乐池批追加 `bgm_pool_groups` / `bgm_pools` / `bgm_pool_members` / `bgm_tracks` 四表与其索引（上游 BgmPoolEntities.kt 的四个实体表；配乐库扁平、池成员多对多、分组可嵌套）。v18：变声器批追加 `voice_effect_presets` 表与其 (enabled, order) 索引（上游 VoiceEffectPreset.kt 的实体表；主键用名字而不是 id，角色表按名字引用，导库换设备后仍认得）。v19：正则角色批追加 `regex_cast_rules` / `regex_cast_groups` 两表与其索引（上游 RegexCastRule.kt / RegexCastGroup.kt 的实体表；规则自增 id、分组用 UUID 且 (parentId, name) 唯一）。v20：AI 助手批追加 `ai_provider_profiles` / `ai_model_profiles` / `ai_chat_conversations` / `ai_chat_messages` / `ai_memory` / `ai_artifacts` / `ai_prompt_presets` / `ai_task_presets` 八张表与其索引（上游 data/entities/ 下八个 AI Room 实体；ai_memory 是复合主键 conversationId + key）。v21：听书音频下载批追加 `read_aloud_audio_downloads` 表与其 bookUrl 索引（上游 ReadAloudAudioDownload.kt 的 Room 实体；复合主键 bookUrl + chapterIndex，files 是本章音频文件名清单）。v22：AI 声道分析批追加 `chapter_speech_analysis` / `chapter_speech_segments` 两表与其索引（上游 data/entities/ReadAloudSpeech.kt:70-130 的两个 Room 实体；分析表主键 id、按 bookUrl + chapterIndex + contentHash + resolverVersion 唯一，片段表主键 id、按 analysisId + paragraphIndex + start + end 唯一）。 */
+  static readonly version: number = 22;
 
   /** bookmarks：上游 Bookmark.kt，主键 time，索引 (bookName, bookAuthor)。 */
   static readonly createBookmarks: string =
@@ -1257,6 +1257,68 @@ export class RdbSchema {
     'CREATE INDEX IF NOT EXISTS index_read_aloud_audio_downloads_bookUrl ' +
     'ON read_aloud_audio_downloads (bookUrl)';
 
+  /**
+   * 章节朗读分析结果（v22）。上游 data/entities/ReadAloudSpeech.kt:70-92 的
+   * ChapterSpeechAnalysisEntity：一次分析 = 一条记录，键是「书 + 章 + 正文指纹 + 分片器版本」，
+   * 换分片方式或正文变动都会换 resolverVersion / contentHash 从而自然失效。
+   */
+  static readonly createChapterSpeechAnalysis: string =
+    'CREATE TABLE IF NOT EXISTS chapter_speech_analysis (' +
+    "id TEXT NOT NULL DEFAULT '', " +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    'chapterIndex INTEGER NOT NULL DEFAULT 0, ' +
+    "contentHash TEXT NOT NULL DEFAULT '', " +
+    "resolverVersion TEXT NOT NULL DEFAULT '', " +
+    "characterRevision TEXT NOT NULL DEFAULT '', " +
+    "status TEXT NOT NULL DEFAULT 'pending', " +
+    "error TEXT NOT NULL DEFAULT '', " +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createChapterSpeechAnalysisIdentityIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_chapter_speech_analysis_identity ' +
+    'ON chapter_speech_analysis (bookUrl, chapterIndex, contentHash, resolverVersion)';
+  static readonly createChapterSpeechAnalysisChapterIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_chapter_speech_analysis_chapter ' +
+    'ON chapter_speech_analysis (bookUrl, chapterIndex, updatedAt)';
+
+  /**
+   * 章节朗读分析产出的片段（v22），一个分析对应多条。上游
+   * data/entities/ReadAloudSpeech.kt:94-130 的 ChapterSpeechSegmentEntity。
+   * 一行的 id 由 analysisId + 段落号 + 起止偏移拼成，重算同一次分析时覆盖写。
+   */
+  static readonly createChapterSpeechSegments: string =
+    'CREATE TABLE IF NOT EXISTS chapter_speech_segments (' +
+    "id TEXT NOT NULL DEFAULT '', " +
+    "analysisId TEXT NOT NULL DEFAULT '', " +
+    "bookUrl TEXT NOT NULL DEFAULT '', " +
+    'chapterIndex INTEGER NOT NULL DEFAULT 0, ' +
+    'paragraphIndex INTEGER NOT NULL DEFAULT 0, ' +
+    "start INTEGER NOT NULL DEFAULT 0, " +
+    // end 是 SQLite 关键字（CASE ... END），列名必须加双引号；start 不受影响。
+    '"end" INTEGER NOT NULL DEFAULT 0, ' +
+    'chapterPosition INTEGER NOT NULL DEFAULT 0, ' +
+    "text TEXT NOT NULL DEFAULT '', " +
+    "roleType TEXT NOT NULL DEFAULT 'narrator', " +
+    'characterId TEXT, ' +
+    "characterName TEXT NOT NULL DEFAULT '', " +
+    "emotion TEXT NOT NULL DEFAULT '', " +
+    'confidence REAL NOT NULL DEFAULT 0, ' +
+    "source TEXT NOT NULL DEFAULT 'rule', " +
+    'userLocked INTEGER NOT NULL DEFAULT 0, ' +
+    'createdAt INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(id))';
+  static readonly createChapterSpeechSegmentsIdentityIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_chapter_speech_segments_identity ' +
+    'ON chapter_speech_segments (analysisId, paragraphIndex, start, "end")';
+  static readonly createChapterSpeechSegmentsChapterIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_chapter_speech_segments_chapter ' +
+    'ON chapter_speech_segments (bookUrl, chapterIndex, paragraphIndex)';
+  static readonly createChapterSpeechSegmentsCharacterIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_chapter_speech_segments_characterId ' +
+    'ON chapter_speech_segments (characterId)';
+
   /** 全部建表语句，按依赖顺序排列。 */
   private static readonly allStatements: string[] = [
     RdbSchema.createBookmarks,
@@ -1345,6 +1407,14 @@ export class RdbSchema {
     // 听书音频下载批：read_aloud_audio_downloads 表与其 bookUrl 索引（v21）；无外键依赖，索引排在表之后
     RdbSchema.createReadAloudAudioDownloads,
     RdbSchema.createReadAloudAudioDownloadsBookIndex,
+    // AI 声道分析批：两张表与四个索引（v22）；无外键依赖，索引排在表之后
+    RdbSchema.createChapterSpeechAnalysis,
+    RdbSchema.createChapterSpeechAnalysisIdentityIndex,
+    RdbSchema.createChapterSpeechAnalysisChapterIndex,
+    RdbSchema.createChapterSpeechSegments,
+    RdbSchema.createChapterSpeechSegmentsIdentityIndex,
+    RdbSchema.createChapterSpeechSegmentsChapterIndex,
+    RdbSchema.createChapterSpeechSegmentsCharacterIndex,
     // 云 TTS 批：cloud_tts_engines 表与其 (provider, enabled) 索引（v14）；无外键依赖，索引排在表之后
     RdbSchema.createCloudTtsEngines,
     RdbSchema.createCloudTtsEnginesProviderIndex,

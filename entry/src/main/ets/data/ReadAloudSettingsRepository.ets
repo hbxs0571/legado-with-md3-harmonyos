@@ -93,6 +93,17 @@ export interface ReadAloudSettingsSnapshot {
    */
   speechAnalysisMode: string;
   /**
+   * 章节分析的推理级别，对应上游 `ReadAloudSettings.speechAnalysisReasoningLevel`
+   * （`ReadAloudSettings.kt:92`，默认 `AiReasoningLevel.OFF.storageValue` 即 "off"；
+   * 键名 `PreferKey.kt:293`，唯一业务消费点 `BaseReadAloudService.kt:653`）。
+   *
+   * 语义：AI 分片（rule_with_ai / ai_understanding）时发给模型的思考档位。上游注释原话
+   * 「默认开启思考的模型（智谱 GLM、DeepSeek 等）只把内容放在推理字段里，会导致分析失败」，
+   * 所以默认必须是 OFF 而不是随模型默认。七档取值见 `model/AiGeneration.ets` 的
+   * `AI_REASONING_LEVELS`（与上游 `AiReasoningLevel` 逐档一致）。
+   */
+  speechAnalysisReasoningLevel: string;
+  /**
    * 忽略音频焦点，对应上游 `ReadAloudSettings.ignoreAudioFocus`（`ReadAloudSettings.kt:57`，默认 false）。
    * 真机语义是「允许与其他应用同时播放音频」：鸿蒙侧 AVPlayer 的 `audioInterruptMode`
    * 从 `SHARE_MODE` 切到 `INDEPENDENT_MODE`（`@ohos.multimedia.audio.d.ts:1583-1601`）。
@@ -179,6 +190,7 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
   preDownloadNum: 10,
   audioPreDownloadNum: 10,
   speechAnalysisMode: 'rule',
+  speechAnalysisReasoningLevel: 'off',
   ignoreAudioFocus: false,
   pauseReadAloudWhilePhoneCalls: false,
   readAloudWakeLock: false,
@@ -220,6 +232,7 @@ export const READ_ALOUD_SETTINGS_ANDROID_TYPES: Map<string, string> = new Map<st
   ['preDownloadNum', 'int'],
   ['audioPreDownloadNum', 'int'],
   ['speechAnalysisMode', 'string'],
+  ['speechAnalysisReasoningLevel', 'string'],
   ['ignoreAudioFocus', 'boolean'],
   ['pauseReadAloudWhilePhoneCalls', 'boolean'],
   ['readAloudWakeLock', 'boolean'],
@@ -257,6 +270,7 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
     preDownloadNum: settings.preDownloadNum,
     audioPreDownloadNum: settings.audioPreDownloadNum,
     speechAnalysisMode: settings.speechAnalysisMode,
+    speechAnalysisReasoningLevel: settings.speechAnalysisReasoningLevel,
     ignoreAudioFocus: settings.ignoreAudioFocus,
     pauseReadAloudWhilePhoneCalls: settings.pauseReadAloudWhilePhoneCalls,
     readAloudWakeLock: settings.readAloudWakeLock,
@@ -302,6 +316,7 @@ export class ReadAloudSettingsRepository {
       settings.preDownloadNum = await store.get('preDownloadNum', DEFAULT_READ_ALOUD_SETTINGS.preDownloadNum) as number;
       settings.audioPreDownloadNum = await store.get('audioPreDownloadNum', DEFAULT_READ_ALOUD_SETTINGS.audioPreDownloadNum) as number;
       settings.speechAnalysisMode = await store.get('speechAnalysisMode', DEFAULT_READ_ALOUD_SETTINGS.speechAnalysisMode) as string;
+      settings.speechAnalysisReasoningLevel = await store.get('speechAnalysisReasoningLevel', DEFAULT_READ_ALOUD_SETTINGS.speechAnalysisReasoningLevel) as string;
       settings.ignoreAudioFocus = await store.get('ignoreAudioFocus', DEFAULT_READ_ALOUD_SETTINGS.ignoreAudioFocus) as boolean;
       settings.pauseReadAloudWhilePhoneCalls = await store.get('pauseReadAloudWhilePhoneCalls', DEFAULT_READ_ALOUD_SETTINGS.pauseReadAloudWhilePhoneCalls) as boolean;
       settings.readAloudWakeLock = await store.get('readAloudWakeLock', DEFAULT_READ_ALOUD_SETTINGS.readAloudWakeLock) as boolean;
@@ -345,6 +360,7 @@ export class ReadAloudSettingsRepository {
       await store.put('preDownloadNum', settings.preDownloadNum);
       await store.put('audioPreDownloadNum', settings.audioPreDownloadNum);
       await store.put('speechAnalysisMode', settings.speechAnalysisMode);
+      await store.put('speechAnalysisReasoningLevel', settings.speechAnalysisReasoningLevel);
       await store.put('ignoreAudioFocus', settings.ignoreAudioFocus);
       await store.put('pauseReadAloudWhilePhoneCalls', settings.pauseReadAloudWhilePhoneCalls);
       await store.put('readAloudWakeLock', settings.readAloudWakeLock);
@@ -387,6 +403,7 @@ export class ReadAloudSettingsRepository {
     values.set('preDownloadNum', `${settings.preDownloadNum}`);
     values.set('audioPreDownloadNum', `${settings.audioPreDownloadNum}`);
     values.set('speechAnalysisMode', settings.speechAnalysisMode);
+    values.set('speechAnalysisReasoningLevel', settings.speechAnalysisReasoningLevel);
     values.set('ignoreAudioFocus', `${settings.ignoreAudioFocus}`);
     values.set('pauseReadAloudWhilePhoneCalls', `${settings.pauseReadAloudWhilePhoneCalls}`);
     values.set('readAloudWakeLock', `${settings.readAloudWakeLock}`);
@@ -455,6 +472,8 @@ export class ReadAloudSettingsRepository {
     if (audioPreDownloadNum !== undefined) { merged.audioPreDownloadNum = audioPreDownloadNum; }
     const speechAnalysisMode = values.get('speechAnalysisMode');
     if (speechAnalysisMode !== undefined) { merged.speechAnalysisMode = speechAnalysisMode; }
+    const speechAnalysisReasoningLevel = values.get('speechAnalysisReasoningLevel');
+    if (speechAnalysisReasoningLevel !== undefined) { merged.speechAnalysisReasoningLevel = speechAnalysisReasoningLevel; }
     const ignoreAudioFocus = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('ignoreAudioFocus'));
     if (ignoreAudioFocus !== undefined) { merged.ignoreAudioFocus = ignoreAudioFocus; }
     const pauseOnCall = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('pauseReadAloudWhilePhoneCalls'));

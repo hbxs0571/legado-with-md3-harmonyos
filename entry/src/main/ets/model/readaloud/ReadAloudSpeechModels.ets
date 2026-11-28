@@ -1,3 +1,5 @@
+import { ReadAloudVoice } from '../ReadAloudVoice';
+
 /**
  * 朗读语音领域模型，逐条对齐上游 `domain/model/readaloud/ReadAloudSpeechModels.kt`。
  *
@@ -90,6 +92,8 @@ export interface SpeechSegmentDraft {
   characterId: string | null;
   /** 这一段的变声器预设名，空串表示跟随角色全局。 */
   voiceEffect: string;
+  /** 这一段是谁给的判定。上游 `SpeechSegmentDraft.source = SpeechResolutionSource.Rule`。 */
+  source: SpeechResolutionSource;
 }
 
 /**
@@ -99,6 +103,10 @@ export interface SpeechSegmentDraft {
 export interface ChapterSpeechSegment {
   id: string;
   analysisId: string;
+  /** 所属书的 bookUrl；上游 `ChapterSpeechSegment.bookUrl`。落库与整章替换时按它过滤。 */
+  bookUrl: string;
+  /** 所属章节下标；上游 `ChapterSpeechSegment.chapterIndex`。 */
+  chapterIndex: number;
   paragraphIndex: number;
   start: number;
   end: number;
@@ -108,7 +116,15 @@ export interface ChapterSpeechSegment {
   confidence: number;
   emotion: string;
   characterId: string | null;
+  /** 角色的显示名；旁白段为空串。上游 `ChapterSpeechSegment.characterName = ""`。 */
+  characterName: string;
   voiceEffect: string;
+  /** 这一段是谁给的判定。上游 `ChapterSpeechSegment.source`。 */
+  source: SpeechResolutionSource;
+  /** 用户手工锁定过的段不再被规则或 AI 覆盖。上游 `userLocked = false`。 */
+  userLocked: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** 上游 `CharacterPerformanceProfile`：角色演出档案（发音分析拿来定音色与情绪基调）。 */
@@ -142,4 +158,159 @@ export interface SpeakerCharacter {
   voiceGender: string;
   voiceAgeBand: string;
   updatedAt: number;
+}
+
+
+/** 上游 `SpeechEmotion`：这一句该用什么情绪念。九值顺序与上游枚举声明一致。 */
+export type SpeechEmotion =
+  'neutral' | 'cheerful' | 'sad' | 'angry' | 'fearful' | 'surprised' | 'disgusted' | 'whispering' | 'calm';
+
+/** 上游 `SpeechEmotion.Neutral`（也是 fromStorage 的兜底值）。 */
+export const SPEECH_EMOTION_NEUTRAL: SpeechEmotion = 'neutral';
+/** 上游 `SpeechEmotion.Cheerful`。 */
+export const SPEECH_EMOTION_CHEERFUL: SpeechEmotion = 'cheerful';
+/** 上游 `SpeechEmotion.Sad`。 */
+export const SPEECH_EMOTION_SAD: SpeechEmotion = 'sad';
+/** 上游 `SpeechEmotion.Angry`。 */
+export const SPEECH_EMOTION_ANGRY: SpeechEmotion = 'angry';
+/** 上游 `SpeechEmotion.Fearful`。 */
+export const SPEECH_EMOTION_FEARFUL: SpeechEmotion = 'fearful';
+/** 上游 `SpeechEmotion.Surprised`。 */
+export const SPEECH_EMOTION_SURPRISED: SpeechEmotion = 'surprised';
+/** 上游 `SpeechEmotion.Disgusted`。 */
+export const SPEECH_EMOTION_DISGUSTED: SpeechEmotion = 'disgusted';
+/** 上游 `SpeechEmotion.Whispering`。 */
+export const SPEECH_EMOTION_WHISPERING: SpeechEmotion = 'whispering';
+/** 上游 `SpeechEmotion.Calm`。 */
+export const SPEECH_EMOTION_CALM: SpeechEmotion = 'calm';
+
+/** 上游 `SpeechEmotion` 的九值（顺序与枚举声明一致，情绪检测的优先级也按这个顺序）。 */
+export const SPEECH_EMOTIONS: SpeechEmotion[] = [
+  'neutral', 'cheerful', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'whispering', 'calm'
+];
+
+/**
+ * 上游 `SpeechEmotion.fromStorage`：**忽略大小写**，认不出回 Neutral。
+ * 与 `speechRoleTypeFromStorage` 的差别就在这里——上游情绪用 `value.lowercase()` 比，
+ * 角色枚举也是 lowercase，但分片方式（`SpeechAnalysisMode`）是不转的直接比。
+ */
+export function speechEmotionFromStorage(value: string): SpeechEmotion {
+  const lower = value.toLowerCase();
+  for (let index = 0; index < SPEECH_EMOTIONS.length; index++) {
+    const emotion = SPEECH_EMOTIONS[index];
+    if (emotion !== undefined && emotion === lower) {
+      return emotion;
+    }
+  }
+  return SPEECH_EMOTION_NEUTRAL;
+}
+
+/** 上游 `SpeechResolutionSource`：某一段的判定是谁给的。 */
+export type SpeechResolutionSource = 'rule' | 'local' | 'ai' | 'user' | 'fallback';
+
+/** 上游 `SpeechResolutionSource.Rule`：规则分片器直出。 */
+export const SPEECH_SOURCE_RULE: SpeechResolutionSource = 'rule';
+/** 上游 `SpeechResolutionSource.Local`：本地角色解析（正文上下文里找到了说话人）。 */
+export const SPEECH_SOURCE_LOCAL: SpeechResolutionSource = 'local';
+/** 上游 `SpeechResolutionSource.Ai`：AI 补全或理解给出。 */
+export const SPEECH_SOURCE_AI: SpeechResolutionSource = 'ai';
+/** 上游 `SpeechResolutionSource.User`：用户手工指定。 */
+export const SPEECH_SOURCE_USER: SpeechResolutionSource = 'user';
+/** 上游 `SpeechResolutionSource.Fallback`：兜底（fromStorage 认不出时也回它）。 */
+export const SPEECH_SOURCE_FALLBACK: SpeechResolutionSource = 'fallback';
+
+/** 上游 `SpeechResolutionSource` 的五值。 */
+export const SPEECH_RESOLUTION_SOURCES: SpeechResolutionSource[] = ['rule', 'local', 'ai', 'user', 'fallback'];
+
+/** 上游 `SpeechResolutionSource.fromStorage`：认不出回 Fallback（上游就是 `?: Fallback`）。 */
+export function speechResolutionSourceFromStorage(value: string): SpeechResolutionSource {
+  const lower = value.toLowerCase();
+  for (let index = 0; index < SPEECH_RESOLUTION_SOURCES.length; index++) {
+    const source = SPEECH_RESOLUTION_SOURCES[index];
+    if (source !== undefined && source === lower) {
+      return source;
+    }
+  }
+  return SPEECH_SOURCE_FALLBACK;
+}
+
+/** 上游 `SpeechAnalysisStatus`：一份章节发音分析的生命周期状态。 */
+export type SpeechAnalysisStatus = 'pending' | 'running' | 'success' | 'partial' | 'failed';
+
+/** 上游 `SpeechAnalysisStatus.Pending`。 */
+export const SPEECH_ANALYSIS_STATUS_PENDING: SpeechAnalysisStatus = 'pending';
+/** 上游 `SpeechAnalysisStatus.Running`。 */
+export const SPEECH_ANALYSIS_STATUS_RUNNING: SpeechAnalysisStatus = 'running';
+/** 上游 `SpeechAnalysisStatus.Success`：全部角色都解析出来了。 */
+export const SPEECH_ANALYSIS_STATUS_SUCCESS: SpeechAnalysisStatus = 'success';
+/** 上游 `SpeechAnalysisStatus.Partial`：还有 Character/Thought 段没定到角色。 */
+export const SPEECH_ANALYSIS_STATUS_PARTIAL: SpeechAnalysisStatus = 'partial';
+/** 上游 `SpeechAnalysisStatus.Failed`。 */
+export const SPEECH_ANALYSIS_STATUS_FAILED: SpeechAnalysisStatus = 'failed';
+
+/** 上游 `SpeechAnalysisStatus` 的五值。 */
+export const SPEECH_ANALYSIS_STATUSES: SpeechAnalysisStatus[] =
+  ['pending', 'running', 'success', 'partial', 'failed'];
+
+/** 上游 `SpeechAnalysisStatus.fromStorage`：认不出回 Failed。 */
+export function speechAnalysisStatusFromStorage(value: string): SpeechAnalysisStatus {
+  const lower = value.toLowerCase();
+  for (let index = 0; index < SPEECH_ANALYSIS_STATUSES.length; index++) {
+    const status = SPEECH_ANALYSIS_STATUSES[index];
+    if (status !== undefined && status === lower) {
+      return status;
+    }
+  }
+  return SPEECH_ANALYSIS_STATUS_FAILED;
+}
+
+/**
+ * 上游 `SpeechRoleType.requiresSpeakerResolution`：这一段还需不需要定角色。
+ * Character 与 Thought 要，Narrator 与 Unknown 不要（Unknown 由兜底链处理）。
+ */
+export function speechRoleRequiresSpeakerResolution(roleType: SpeechRoleType): boolean {
+  return roleType === SPEECH_ROLE_CHARACTER || roleType === SPEECH_ROLE_THOUGHT;
+}
+
+/**
+ * 上游 `ChapterSpeechAnalysis`：一份章节发音分析（`chapter_speech_analysis` 表一行）。
+ * `contentHash` 是本章正文的指纹、`resolverVersion` 是分片器版本串，两者一起才判定缓存可复用。
+ */
+export interface ChapterSpeechAnalysis {
+  id: string;
+  bookUrl: string;
+  chapterIndex: number;
+  /** 本章规范化段落算出的小说内容指纹（上游 `SpeechIdentity.chapterContentHash`）。 */
+  contentHash: string;
+  /** 分片器 + AI 配置一起算出的版本串（上游 `ruleResolverVersion` / `resolverVersion`）。 */
+  resolverVersion: string;
+  /** 角色表指纹；纯规则路径恒为空串（上游 `AnalyzeChapterSpeechUseCase` 就写 `""`）。 */
+  characterRevision: string;
+  status: SpeechAnalysisStatus;
+  /** 失败原因；成功时为空串。上游 `error = ""`。 */
+  error: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 上游 `ChapterSpeechAnalysisResult`：分析 + 段 + 是否来自缓存 + 角色演出档案。 */
+export interface ChapterSpeechAnalysisResult {
+  analysis: ChapterSpeechAnalysis;
+  segments: ChapterSpeechSegment[];
+  fromCache: boolean;
+  characterPerformances: CharacterPerformanceProfile[];
+}
+
+/**
+ * 上游 `SpeechPlanItem`：带音色的播放计划项。
+ * 与 `ReadAloudPlaybackCue` 的分工是——这一层只解决「谁念、念不出来时退谁」，
+ * 队列层再补 `isChapterTitle`/`chapterStart` 等播放期字段。
+ */
+export interface SpeechPlanItem {
+  segment: ChapterSpeechSegment;
+  voice: ReadAloudVoice | null;
+  fallbackVoices: ReadAloudVoice[];
+  characterPerformance: CharacterPerformanceProfile | null;
+  /** 这一段起播时要并行播放的音频串（上游 `SpeechPlanItem.soundEffect = ""`）。 */
+  soundEffect: string;
 }

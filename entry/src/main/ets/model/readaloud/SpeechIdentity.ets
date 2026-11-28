@@ -7,8 +7,8 @@
  * 这里补齐另外四个，并把 `voiceId` 也收进来，避免两处各写一份。
  */
 
-import cryptoFramework from '@kit.CryptoArchitectureKit';
-import util from '@kit.ArkTS';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import { util } from '@kit.ArkTS';
 import { CanonicalSpeechParagraph, SpeakerCharacter } from './ReadAloudSpeechModels';
 
 /** SHA-256 小写十六进制。上游用 `MessageDigest.getInstance("SHA-256")` 后逐字节 `%02x`。 */

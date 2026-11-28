@@ -320,6 +320,9 @@ async function buildUnits(context: Context, book: Book, chapterTitle: string, ch
     contentSplitMode: settings.contentSplitMode,
     contentSplitSymbols: settings.contentSplitSymbols,
     multiRoleCast: settings.multiRoleCast,
+    useMultiSpeaker: settings.useMultiSpeaker,
+    speechAnalysisMode: settings.speechAnalysisMode,
+    speechAnalysisReasoningLevel: settings.speechAnalysisReasoningLevel,
     bgmAssign: settings.bgmAssign,
     bookUrl: book.contentPath ?? '',
     chapterIndex: chapterIndex

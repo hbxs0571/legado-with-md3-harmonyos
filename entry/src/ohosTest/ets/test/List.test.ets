@@ -21,6 +21,9 @@ import readAloudCueRoutingTest from './ReadAloudCueRouting.test';
 import readAloudPreSynthesisTest from './ReadAloudPreSynthesis.test';
 import regexCastSplitterTest from './RegexCastSplitter.test';
 import regexCastOverlayTest from './RegexCastOverlay.test';
+import ruleBasedSpeechSegmenterTest from './RuleBasedSpeechSegmenter.test';
+import aiSpeechAtomizerTest from './AiSpeechAtomizer.test';
+import chapterSpeechRepositoryTest from './ChapterSpeechRepository.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -46,4 +49,7 @@ export default function testsuite(): void {
   readAloudPreSynthesisTest();
   regexCastSplitterTest();
   regexCastOverlayTest();
+  ruleBasedSpeechSegmenterTest();
+  aiSpeechAtomizerTest();
+  chapterSpeechRepositoryTest();
 }

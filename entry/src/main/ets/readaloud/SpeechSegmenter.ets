@@ -8,10 +8,17 @@
  * - page：调用方提供已切好的页，本文件透明返回——本地返回空数组，由调用方按页切。
  * - symbols：按选中标点切，空集回退四个句末标点；连续标点视为一个整体。
  *
- * 不实现角色拆分：上游 RuleBasedSpeechSegmenter 的引号配对/冒号分角色是为多角色朗读
- * 服务的，而多角色依赖 AI 分配（范围之外）。本地 allowRoleSplits 不出现，
- * 避免留一个永假的分支。
+ * 本文件只做「按 mode 把正文切成单元」，**不做段内角色拆分**：
+ * 那件事由 `reader/speech/RuleBasedSpeechSegmenter` 承担（上游同一个目录下也是两个对象，
+ * `ReadAloudContentSplitter` 负责切、`RuleBasedSpeechSegmenter` 负责判角色与情绪）。
+ * `SpeechUnit` 里的 `roleType` / `confidence` / `emotion` 三字段由规则分片器回填，
+ * 本文件产出的单元恒为 `narrator` / 0.95 / 空串。
+ *
+ * 两层的分工与上游一致：整段/整页档（`allowRoleSplits = false`）时规则分片器也整段判旁白，
+ * 只有「按符号」档才会在单元内按引号与冒号再拆角色。
  */
+
+import { SpeechRoleType } from '../model/readaloud/ReadAloudSpeechModels';
 
 /** 上游 ReadAloudSplitSymbol 的 14 个合法标点，用于把用户输入过滤成合法集合。 */
 const SPLIT_SYMBOLS: string = '。！？…；，、：.!?;,:';
@@ -44,6 +51,19 @@ export interface SpeechUnit {
    * 上游 `SpeechPlanItem.soundEffect`。
    */
   soundEffect?: string;
+  /**
+   * 这一单元的角色判定（旁白 / 角色台词 / 心声 / 未知）。
+   * 上游 `ChapterSpeechSegment.roleType`，由 `RuleBasedSpeechSegmenter` 给出；
+   * 未经规则分片器时缺省视为旁白。
+   */
+  roleType?: SpeechRoleType;
+  /**
+   * 这次角色判定的可信度，0..1。上游 `ChapterSpeechSegment.confidence`。
+   * 规则直出：整段旁白 0.95、跨段引号 0.68、引号内 0.72、冒号前提示 0.9 / 冒号后台词 0.58。
+   */
+  confidence?: number;
+  /** 这一句该用什么情绪念（上游 `SpeechEmotion` 的存储值），空串 / 缺省表示未判定。 */
+  emotion?: string;
 }
 
 export class SpeechSegmenter {

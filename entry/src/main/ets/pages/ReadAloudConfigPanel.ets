@@ -49,8 +49,16 @@ export struct ReadAloudConfigPanel {
   @State cacheSizeText: string = '0 KB';
   @State preDownloadNum: number = 10;
   @State speechAnalysisMode: string = 'rule';
+  /** 章节分析推理级别，对应上游 `ReadConfig.speechAnalysisReasoningLevel`（七档）。 */
+  @State speechAnalysisReasoningLevel: string = 'off';
+  /** 内容划分方式，对应上游 `ReadConfig.readAloudContentSplitMode`（default/paragraph/page/symbols）。 */
+  @State contentSplitMode: string = 'default';
   /** 章节分片方式下拉的展开状态（上游 TinyDropdownSettingItem）。 */
   @State analysisMenuVisible: boolean = false;
+  /** 分析推理级别下拉的展开状态。 */
+  @State reasoningMenuVisible: boolean = false;
+  /** 内容划分方式下拉的展开状态。 */
+  @State splitModeMenuVisible: boolean = false;
   // 上游 ReadAloudConfigContent.kt:176-241 的八个开关，顺序与文案逐字对齐。
   @State ignoreAudioFocus: boolean = false;
   @State pauseOnPhoneCall: boolean = false;
@@ -94,6 +102,88 @@ export struct ReadAloudConfigPanel {
     return '按标点与段落规则分片，不调用 AI';
   }
 
+  /**
+   * 分析推理级别七档，取值对齐上游 `AiReasoningLevel`（`model/AiGeneration.ets` 的
+   * `AI_REASONING_LEVELS`），显示名对齐 values-zh-rCN/strings.xml 的
+   * `ai_thinking_off` / `ai_thinking_auto` / `ai_reasoning_level_*`。
+   */
+  private readonly reasoningValues: string[] = ['off', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'];
+  private readonly reasoningLabels: string[] = ['关闭', '自动', '轻度', '中', '高', '极高', '最高'];
+
+  /** 内容划分方式四档，对齐上游 `ReadAloudContentSplitMode` 与 values-zh-rCN/strings.xml:read_aloud_content_split_*。 */
+  private readonly splitModeValues: string[] = ['default', 'paragraph', 'page', 'symbols'];
+  private readonly splitModeLabels: string[] = ['默认', '整段', '整页', '按符号'];
+
+  /** 分析推理级别说明行，对齐上游 `speech_analysis_reasoning_level_summary` 原文。 */
+  private readonly reasoningSummary: string =
+    '默认关闭。默认开启思考的模型（智谱 GLM、DeepSeek 等）只把内容放在推理字段里，会导致分析失败';
+
+  /** 当前内容划分方式的说明行，对齐上游四个 *_summary 资源。 */
+  private splitModeSummary(): string {
+    if (this.contentSplitMode === 'paragraph') {
+      return '一段正文作为一个朗读单元，段内不产生停顿';
+    }
+    if (this.contentSplitMode === 'page') {
+      return '按页划分朗读单元，及时翻页（等同原来的按页朗读）';
+    }
+    if (this.contentSplitMode === 'symbols') {
+      return '在选中的标点后划分，每个标点处都会停顿';
+    }
+    return '按整段划分，段内不产生停顿';
+  }
+
+  /** 分析推理级别下拉项。 */
+  private reasoningMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    for (let index = 0; index < this.reasoningValues.length; index++) {
+      items.push({
+        key: this.reasoningValues[index] ?? 'off',
+        title: this.reasoningLabels[index] ?? '',
+        selected: this.reasoningValues[index] === this.speechAnalysisReasoningLevel
+      });
+    }
+    return items;
+  }
+
+  @Builder
+  reasoningMenu() {
+    UiMenuPanel({
+      items: this.reasoningMenuItems(),
+      panelWidth: DROPDOWN_MENU_WIDTH,
+      onSelect: (key: string): void => {
+        this.reasoningMenuVisible = false;
+        this.speechAnalysisReasoningLevel = key;
+        this.commit();
+      }
+    })
+  }
+
+  /** 内容划分方式下拉项。 */
+  private splitModeMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    for (let index = 0; index < this.splitModeValues.length; index++) {
+      items.push({
+        key: this.splitModeValues[index] ?? 'default',
+        title: this.splitModeLabels[index] ?? '',
+        selected: this.splitModeValues[index] === this.contentSplitMode
+      });
+    }
+    return items;
+  }
+
+  @Builder
+  splitModeMenu() {
+    UiMenuPanel({
+      items: this.splitModeMenuItems(),
+      panelWidth: DROPDOWN_MENU_WIDTH,
+      onSelect: (key: string): void => {
+        this.splitModeMenuVisible = false;
+        this.contentSplitMode = key;
+        this.commit();
+      }
+    })
+  }
+
   /** 分片方式下拉项。 */
   private analysisMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
@@ -128,6 +218,8 @@ export struct ReadAloudConfigPanel {
     this.bgmAssign = this.settings.bgmAssign;
     this.preDownloadNum = this.settings.preDownloadNum;
     this.speechAnalysisMode = this.settings.speechAnalysisMode;
+    this.speechAnalysisReasoningLevel = this.settings.speechAnalysisReasoningLevel;
+    this.contentSplitMode = this.settings.contentSplitMode;
     this.paragraphInterval = this.settings.ttsParagraphInterval;
     this.ignoreAudioFocus = this.settings.ignoreAudioFocus;
     this.pauseOnPhoneCall = this.settings.pauseReadAloudWhilePhoneCalls;
@@ -165,6 +257,14 @@ export struct ReadAloudConfigPanel {
     updated.androidMediaControlEnabled = this.androidMediaControl;
     updated.systemMediaControlCompatibilityChange = this.systemMediaCompat;
     updated.streamReadAloudAudio = this.streamAudio;
+    // 三项下拉的写入点。上游是三个独立 intent（SetSpeechAnalysisMode /
+    // SetSpeechAnalysisReasoningLevel / SetReadAloudContentSplitMode），
+    // 本地统一走整快照回写；之前这里漏了 speechAnalysisMode 与 preDownloadNum，
+    // 导致下拉选了也不落盘。
+    updated.speechAnalysisMode = this.speechAnalysisMode;
+    updated.speechAnalysisReasoningLevel = this.speechAnalysisReasoningLevel;
+    updated.contentSplitMode = this.contentSplitMode;
+    updated.preDownloadNum = this.preDownloadNum;
     this.onSettingsChange(updated);
   }
 
@@ -370,6 +470,74 @@ export struct ReadAloudConfigPanel {
                   width: DROPDOWN_MENU_WIDTH,
                   onStateChange: (event: PopupStateChangeParam): void => {
                     this.analysisMenuVisible = event.isVisible;
+                  }
+                })
+
+                // 上游 ReadAloudConfigContent.kt:356-372：分析推理级别（七档），
+                // 说明行取 speech_analysis_reasoning_level_summary 原文。
+                Row({ space: 8 }) {
+                  Column() {
+                    Text('分析推理级别').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                    Text(this.reasoningSummary).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
+                      .margin({ top: 2 })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                  Text(this.reasoningLabels[Math.max(0, this.reasoningValues.indexOf(this.speechAnalysisReasoningLevel))] ?? '')
+                    .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
+                    .rotate({ angle: this.reasoningMenuVisible ? 180 : 0 })
+                    .animation({ curve: curves.springMotion(0.35, 0.9) })
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+                .backgroundColor(glassColor(this.themeColorSurfaceElevated, 0.85))
+                .borderRadius(16)
+                .onClick((): void => { this.reasoningMenuVisible = !this.reasoningMenuVisible; })
+                .accessibilityGroup(true)
+                .bindPopup(this.reasoningMenuVisible, {
+                  builder: this.reasoningMenu,
+                  placement: Placement.Bottom,
+                  popupColor: '#00000000',
+                  enableArrow: false,
+                  autoCancel: true,
+                  width: DROPDOWN_MENU_WIDTH,
+                  onStateChange: (event: PopupStateChangeParam): void => {
+                    this.reasoningMenuVisible = event.isVisible;
+                  }
+                })
+
+                // 上游 ReadAloudConfigContent.kt:373-400：内容划分方式（四档），
+                // 逐档说明取 read_aloud_content_split_*_summary 四条资源原文。
+                Row({ space: 8 }) {
+                  Column() {
+                    Text('内容划分方式').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                    Text(this.splitModeSummary()).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
+                      .margin({ top: 2 })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                  Text(this.splitModeLabels[Math.max(0, this.splitModeValues.indexOf(this.contentSplitMode))] ?? '')
+                    .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
+                    .rotate({ angle: this.splitModeMenuVisible ? 180 : 0 })
+                    .animation({ curve: curves.springMotion(0.35, 0.9) })
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+                .backgroundColor(glassColor(this.themeColorSurfaceElevated, 0.85))
+                .borderRadius(16)
+                .onClick((): void => { this.splitModeMenuVisible = !this.splitModeMenuVisible; })
+                .accessibilityGroup(true)
+                .bindPopup(this.splitModeMenuVisible, {
+                  builder: this.splitModeMenu,
+                  placement: Placement.Bottom,
+                  popupColor: '#00000000',
+                  enableArrow: false,
+                  autoCancel: true,
+                  width: DROPDOWN_MENU_WIDTH,
+                  onStateChange: (event: PopupStateChangeParam): void => {
+                    this.splitModeMenuVisible = event.isVisible;
                   }
                 })
               }
