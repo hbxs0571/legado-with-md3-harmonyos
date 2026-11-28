@@ -129,6 +129,22 @@ export class ReadAloudAudioRepository {
     return `${context.filesDir}/${AUDIO_DOWNLOAD_DIR}/${BookRepository.md5Encode16(bookUrl)}`;
   }
 
+  /**
+   * 写一份无声占位到指定路径。对上上游 `createSilentSound(fileName)`：
+   * 拷 `R.raw.silent_sound` 进缓存目录，字节数必须恰好等于 `SILENT_SOUND_BYTES`，
+   * 否则 `isSilentPlaceholder` 认不出来、被当成真音频命中，那一句永远只有空白。
+   */
+  static writeSilentPlaceholder(path: string): void {
+    if (path.length === 0) { return; }
+    const buffer: ArrayBuffer = new ArrayBuffer(SILENT_SOUND_BYTES);
+    const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(file.fd, buffer);
+    } finally {
+      fs.closeSync(file);
+    }
+  }
+
   /** 这份文件是不是无声占位（不是真音频）。对齐上游 `isSilentPlaceholder`。 */
   static isSilentPlaceholder(path: string): boolean {
     try {

@@ -244,6 +244,7 @@ import { CloudTtsEngine, CloudTtsVoiceDescriptor, CloudTtsVoiceConfig,
 import { CloudTtsEngineRepository } from '../data/CloudTtsEngineRepository';
 import { CueEngineCatalog, buildCueQueue, defaultRouteOf, hasFileSynthesisCue,
   indexCloudEngines, indexHttpSources, CUE_SUPPORTED_ALL_ENGINES } from '../readaloud/ReadAloudCueRouter';
+import { ReadAloudPreSynthesizer } from '../readaloud/ReadAloudPreSynthesizer';
 import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
   ReadAloudEngineSelectionRepository } from '../data/ReadAloudEngineSelectionRepository';
 import { CloudTtsAudioSynthesizer } from '../readaloud/CloudTtsAudioSynthesizer';
@@ -1157,6 +1158,12 @@ struct Index {
   @State cloudTtsEngines: CloudTtsEngine[] = [];
   /** 当前默认朗读引擎选择（对齐上游 ReadAloudSettings.ttsEngine 的全局那一半）。 */
   @State readAloudEngineSelection: ReadAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
+  /**
+   * cue 路由用的引擎目录（HTTP 源 + 云引擎两张表 + 支持类型 + 默认路由）。
+   * 由 `configureCueRouting` 装配后留存，供跨章预合成复用——预合成必须与实际播放
+   * 用同一份目录，否则「预合成的音色」与「播放时路由出的音色」不是同一条，缓存对不上。
+   */
+  private readAloudCueCatalog: CueEngineCatalog | null = null;
   private readonly cloudTtsSynthesizer: CloudTtsAudioSynthesizer = new CloudTtsAudioSynthesizer();
   /** 系统引擎「合成到文件」（上游 `CloudTtsViewModel.systemSynthesizer`），试听走它。 */
   private readonly systemFileSynthesizer: SystemTtsFileSynthesizer = new SystemTtsFileSynthesizer();
@@ -12036,8 +12043,11 @@ private canWriteInto(dir: string): boolean {
       await HttpTtsRepository.load(context);
       const httpSources: HttpTts[] = HttpTtsRepository.getAll();
       const cloudEngines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
+      // 发声开关取 `useMultiSpeaker`（上游 `BaseReadAloudService.kt:630` 的 `multiSpeakerOn`）。
+      // 「多角色分配」(`multiRoleCast`) 只管正文胶囊，不参与决定用谁的声音念——
+      // 上游注释原话：「『多角色朗读』是唯一的发声开关……『多角色分配』只管正文胶囊」。
       const queue = await buildCueQueue(context, bookUrl, units,
-        this.readAloudEngineSelection.engineId, settings.multiRoleCast);
+        this.readAloudEngineSelection.engineId, settings.useMultiSpeaker);
       const catalog: CueEngineCatalog = {
         httpSources: indexHttpSources(httpSources),
         cloudEngines: indexCloudEngines(cloudEngines),
@@ -12045,6 +12055,7 @@ private canWriteInto(dir: string): boolean {
         defaultRoute: defaultRouteOf(this.readAloudEngineSelection.engineType,
           this.readAloudEngineSelection.engineId, this.readAloudEngineSelection.speakerId)
       };
+      this.readAloudCueCatalog = catalog;
       this.readAloudPlayer.configureCueRouting(catalog, queue);
       // 上游 `hasFileSynthesisCue`：只要有一句要系统 TTS 或云引擎，整章就不能走流式。
       const streaming: boolean = settings.streamReadAloudAudio && !hasFileSynthesisCue(queue, catalog);
@@ -12055,6 +12066,7 @@ private canWriteInto(dir: string): boolean {
     } catch (error) {
       // 装配失败不该让朗读起不来：清掉路由，播放器回落到整章单引擎（即原有行为）。
       console.warn(`[CueRouter] 装配失败，回落整章单引擎：${error instanceof Error ? error.message : String(error)}`);
+      this.readAloudCueCatalog = null;
       this.readAloudPlayer.clearCueRouting();
     }
   }
@@ -12736,6 +12748,18 @@ private canWriteInto(dir: string): boolean {
       // 每句按自己的音色决定走 HTTP 源 / 云引擎 / 系统 TTS，而不是整章一个引擎。
       // 装配点必须在 units 就绪之后、play() 之前，因为队列是按 SpeechUnit 逐句造的。
       await this.configureCueRouting(context, settings, aloudBookUrl, units);
+      // 跨章音频预合成（上游 `HttpReadAloudService.kt:1094-1100 launchPreDownload`）：
+      // 当前章已进播放通道后，在后台按 `audioPreDownloadNum` 往后预合成若干章。
+      // 刻意不 await——上游是 `launch(Main)`，与当前章播放并行；阻塞在这里会让
+      // 首句延迟到后面几章合成完才播。cancel 在停止朗读 / 换章处调用。
+      const preCatalog: CueEngineCatalog | null = this.readAloudCueCatalog;
+      if (preCatalog !== null) {
+        ReadAloudPreSynthesizer.start(context, this.selectedBook, aloudChapterIndex, settings,
+          preCatalog, this.readAloudEngineSelection)
+          .catch((error: Error): void => {
+            console.warn(`[PreSynthesis] 启动失败：${error.message}`);
+          });
+      }
       this.readAloudPlayer.setParagraphInterval(settings.ttsParagraphInterval);
       this.readAloudPlayer.onSpanChange = (span: ReadAloudSpan): void => {
         this.readAloudSpan = span;
@@ -12891,6 +12915,7 @@ private canWriteInto(dir: string): boolean {
   }
 
   private onAloudStop(): void {
+    ReadAloudPreSynthesizer.cancel();
     this.readAloudPlayer.stop();
     ReadAloudBackgroundTask.end();
     ReadAloudPlatformHooks.release().catch((_error: Error): void => {});
@@ -12909,6 +12934,7 @@ private canWriteInto(dir: string): boolean {
   /** 换章：停当前朗读 → 换章载入新正文 → 恢复朗读（章节档计时在此累计）。 */
   private async turnReadAloudChapter(delta: number): Promise<void> {
     this.clearAloudTimer();
+    ReadAloudPreSynthesizer.cancel();
     this.readAloudPlayer.stop();
     ReadAloudBackgroundTask.end();
     this.readAloudActive = false;

@@ -370,6 +370,35 @@ export class HttpTtsPlayer {
     return ReadAloudAudioRepository.downloadedFile(context, bookUrl, fileName);
   }
 
+  /** 跨章预合成落盘的文件路径（`ReadAloudPreSynthesizer` 写的同一个名字）。 */
+  static preloadPath(context: Context, source: HttpTts, voice: ReadAloudVoice | null,
+    rate: number, text: string, emotion: string = ''): string {
+    return `${context.cacheDir}/legado_preload_${HttpTtsPlayer.cacheKey(source, voice, rate, text, emotion)}.audio`;
+  }
+
+  /**
+   * 预合成目录里这一句的音频路径；没有就返回空串。
+   *
+   * 对齐上游 `HttpReadAloudService.kt:1781 speakFileForPlay` 的**第二个查找位**
+   * （`getSpeakFileAsMd5`）——上游先认下载区、再认 ttsFolderPath，跨章预合成写的就是
+   * ttsFolderPath。本地没有独立 ttsFolderPath，缓存目录里的 `legado_preload_` 文件
+   * 就是它的等价物；不查这一处，预合成白做——产物永远不会被播到，每次还得重新合成。
+   */
+  static preloadedAudio(context: Context, source: HttpTts, voice: ReadAloudVoice | null,
+    rate: number, text: string, emotion: string = ''): string {
+    const path = HttpTtsPlayer.preloadPath(context, source, voice, rate, text, emotion);
+    try {
+      if (!fs.accessSync(path)) { return ''; }
+      const stat = fs.statSync(path);
+      if (stat.size <= 0) { return ''; }
+      // 静音占位不算命中（上游 `hasSpeakFile` 同样把占位排除在外）。
+      if (ReadAloudAudioRepository.isSilentPlaceholder(path)) { return ''; }
+      return path;
+    } catch (error) {
+      return '';
+    }
+  }
+
   /** 并发上限：source.synthesisThreadCount 夹到 1..8（对齐上游 coerceIn(1,8)）。 */
   private static limitOf(source: HttpTts): number {
     const raw = source.synthesisThreadCount === undefined ? 1 : source.synthesisThreadCount;
@@ -735,6 +764,11 @@ export class HttpTtsPlayer {
       // 已经有一份完整音频在下载区，没必要再合成一遍、也不该再占并发槽。
       file = HttpTtsPlayer.downloadedAudio(context, this.bookUrl, source, voice, rate, text,
         emotion, this.bookChapterTitle);
+      cached = file.length > 0;
+    }
+    if (!cached) {
+      // 第三位：跨章预合成的产物（上游 `speakFileForPlay` 的 `getSpeakFileAsMd5` 分支）。
+      file = HttpTtsPlayer.preloadedAudio(context, source, voice, rate, text, emotion);
       cached = file.length > 0;
     }
     if (this.streamReadAloud && !cached) {

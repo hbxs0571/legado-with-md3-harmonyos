@@ -76,6 +76,17 @@ export interface ReadAloudSettingsSnapshot {
    */
   preDownloadNum: number;
   /**
+   * 音频预合成章数，对应上游 `ReadAloudSettings.audioPreDownloadNum`
+   * （`ReadAloudSettings.kt:106` 默认 10，键名 `PreferKey.kt:451`）。
+   *
+   * 与 `preDownloadNum` 是**两个不同的上游键**：`preDownloadNum` 是正文预下载
+   * （`PreferKey.kt:132`，管缓存清理窗口 `BookHelp.kt:200`，也就是朗读设置面板里那条同名滑条），
+   * 本键专管「当前章播起来后向后预合成多少章的音频」
+   * （消费点 `HttpReadAloudService.kt:1103` 的 `preDownloadAudios` 与 `:1374` 的流式版，
+   * 两处都是 `for (i in 1..limit)`）。取值 0..100，0 表示不预合成。
+   */
+  audioPreDownloadNum: number;
+  /**
    * 章节分片方式，对应上游 `ReadAloudSettings.speechAnalysisMode`
    * （`ReadAloudSpeechModels.kt:178` 的 `SpeechAnalysisMode`：rule / rule_with_ai / ai_understanding，
    * 默认 "rule"）。本地只有规则分片一种实现，AI 两档当前无推理能力，故仅作配置与备份互通。
@@ -166,6 +177,7 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
   multiRoleCast: false,
   bgmAssign: false,
   preDownloadNum: 10,
+  audioPreDownloadNum: 10,
   speechAnalysisMode: 'rule',
   ignoreAudioFocus: false,
   pauseReadAloudWhilePhoneCalls: false,
@@ -206,6 +218,7 @@ export const READ_ALOUD_SETTINGS_ANDROID_TYPES: Map<string, string> = new Map<st
   ['bgmAssign', 'boolean'],
   ['finishCurrentChapterAfterTimer', 'boolean'],
   ['preDownloadNum', 'int'],
+  ['audioPreDownloadNum', 'int'],
   ['speechAnalysisMode', 'string'],
   ['ignoreAudioFocus', 'boolean'],
   ['pauseReadAloudWhilePhoneCalls', 'boolean'],
@@ -242,6 +255,7 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
     multiRoleCast: settings.multiRoleCast,
     bgmAssign: settings.bgmAssign,
     preDownloadNum: settings.preDownloadNum,
+    audioPreDownloadNum: settings.audioPreDownloadNum,
     speechAnalysisMode: settings.speechAnalysisMode,
     ignoreAudioFocus: settings.ignoreAudioFocus,
     pauseReadAloudWhilePhoneCalls: settings.pauseReadAloudWhilePhoneCalls,
@@ -286,6 +300,7 @@ export class ReadAloudSettingsRepository {
       settings.multiRoleCast = await store.get('multiRoleCast', DEFAULT_READ_ALOUD_SETTINGS.multiRoleCast) as boolean;
       settings.bgmAssign = await store.get('bgmAssign', DEFAULT_READ_ALOUD_SETTINGS.bgmAssign) as boolean;
       settings.preDownloadNum = await store.get('preDownloadNum', DEFAULT_READ_ALOUD_SETTINGS.preDownloadNum) as number;
+      settings.audioPreDownloadNum = await store.get('audioPreDownloadNum', DEFAULT_READ_ALOUD_SETTINGS.audioPreDownloadNum) as number;
       settings.speechAnalysisMode = await store.get('speechAnalysisMode', DEFAULT_READ_ALOUD_SETTINGS.speechAnalysisMode) as string;
       settings.ignoreAudioFocus = await store.get('ignoreAudioFocus', DEFAULT_READ_ALOUD_SETTINGS.ignoreAudioFocus) as boolean;
       settings.pauseReadAloudWhilePhoneCalls = await store.get('pauseReadAloudWhilePhoneCalls', DEFAULT_READ_ALOUD_SETTINGS.pauseReadAloudWhilePhoneCalls) as boolean;
@@ -328,6 +343,7 @@ export class ReadAloudSettingsRepository {
       await store.put('multiRoleCast', settings.multiRoleCast);
       await store.put('bgmAssign', settings.bgmAssign);
       await store.put('preDownloadNum', settings.preDownloadNum);
+      await store.put('audioPreDownloadNum', settings.audioPreDownloadNum);
       await store.put('speechAnalysisMode', settings.speechAnalysisMode);
       await store.put('ignoreAudioFocus', settings.ignoreAudioFocus);
       await store.put('pauseReadAloudWhilePhoneCalls', settings.pauseReadAloudWhilePhoneCalls);
@@ -369,6 +385,7 @@ export class ReadAloudSettingsRepository {
     values.set('multiRoleCast', `${settings.multiRoleCast}`);
     values.set('bgmAssign', `${settings.bgmAssign}`);
     values.set('preDownloadNum', `${settings.preDownloadNum}`);
+    values.set('audioPreDownloadNum', `${settings.audioPreDownloadNum}`);
     values.set('speechAnalysisMode', settings.speechAnalysisMode);
     values.set('ignoreAudioFocus', `${settings.ignoreAudioFocus}`);
     values.set('pauseReadAloudWhilePhoneCalls', `${settings.pauseReadAloudWhilePhoneCalls}`);
@@ -434,6 +451,8 @@ export class ReadAloudSettingsRepository {
     if (bgmAssign !== undefined) { merged.bgmAssign = bgmAssign; }
     const preDownloadNum = ReadAloudSettingsRepository.parseAndroidInt(values.get('preDownloadNum'));
     if (preDownloadNum !== undefined) { merged.preDownloadNum = preDownloadNum; }
+    const audioPreDownloadNum = ReadAloudSettingsRepository.parseAndroidInt(values.get('audioPreDownloadNum'));
+    if (audioPreDownloadNum !== undefined) { merged.audioPreDownloadNum = audioPreDownloadNum; }
     const speechAnalysisMode = values.get('speechAnalysisMode');
     if (speechAnalysisMode !== undefined) { merged.speechAnalysisMode = speechAnalysisMode; }
     const ignoreAudioFocus = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('ignoreAudioFocus'));

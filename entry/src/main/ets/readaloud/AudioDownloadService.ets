@@ -32,7 +32,7 @@ const AUDIO_DOWNLOAD_SENTENCE_TIMEOUT_MS: number = 120000;
 const AUDIO_DOWNLOAD_CHAPTER_FAILURE_LIMIT: number = 5;
 
 /** 下载用的合成路由：一句话该用哪个引擎、哪个源、哪个音色。 */
-interface DownloadRoute {
+export interface DownloadRoute {
   engineType: string;
   source: HttpTts | null;
   engine: CloudTtsEngine | null;
@@ -40,7 +40,7 @@ interface DownloadRoute {
 }
 
 /** 一章准备好的朗读单元（与实时朗读同一份切分结果）。 */
-interface PreparedChapter {
+export interface PreparedChapter {
   title: string;
   units: SpeechUnit[];
 }
@@ -171,8 +171,9 @@ export class AudioDownloadService {
       }
       consecutiveFailures = 0;
       // 每章的队列按该章自己的 units 造：章与章之间没有连续的字符坐标，只能按章建。
+      // 发声开关取 `useMultiSpeaker`，理由同 `Index.configureCueRouting`。
       const cueQueue: ReadAloudPlaybackQueue = await buildCueQueue(context, bookUrl,
-        prepared.units, selection.engineId, settings.multiRoleCast);
+        prepared.units, selection.engineId, settings.useMultiSpeaker);
       await AudioDownloadService.downloadChapter(context, bookUrl, chapter, prepared,
         route, chapterDone, rate, settings, catalog, cueQueue);
     }
@@ -185,7 +186,7 @@ export class AudioDownloadService {
    * 与实时朗读共用 `ReadAloudUnits.build`，否则下载好的音频与实际朗读单元对不上
    * （上游 `HttpReadAloudService.kt:1069-1070` 注释原文）。
    */
-  private static async prepareChapter(context: Context, book: Book, chapter: BookChapter,
+  static async prepareChapter(context: Context, book: Book, chapter: BookChapter,
     settings: ReadAloudSettingsSnapshot): Promise<PreparedChapter | null> {
     try {
       const readerSettings = await ReaderSettingsRepository.load(context);
@@ -356,7 +357,7 @@ export class AudioDownloadService {
   }
 
   /** 按路由分派合成：云引擎 / HTTP 源 / 系统引擎三路各走各的合成器。 */
-  private static async synthesize(context: Context, route: DownloadRoute,
+  static async synthesize(context: Context, route: DownloadRoute,
     voice: ReadAloudVoice | null, content: string, output: string): Promise<boolean> {
     if (route.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
       const target: ReadAloudVoice | null = voice ?? route.voice;
@@ -406,7 +407,7 @@ export class AudioDownloadService {
    * 异常也返回 false，但必须把原文打出来——否则「合成失败（HTTP 500）」会被
    * 记成「单句超时」，真实原因全丢。
    */
-  private static withTimeout(work: Promise<boolean>, timeoutMs: number, label: string): Promise<boolean> {
+  static withTimeout(work: Promise<boolean>, timeoutMs: number, label: string): Promise<boolean> {
     return new Promise<boolean>((resolve: (value: boolean) => void): void => {
       let settled: boolean = false;
       const timer = setTimeout((): void => {
@@ -497,7 +498,7 @@ export class AudioDownloadService {
    * 上游 `HttpReadAloudService.kt:1700-1756` 的下载路径同样逐句 `voiceForCue`，
    * 所以整批下载也必须按句路由，不能先用一个引擎跑完整本。
    */
-  private static async downloadCatalog(context: Context): Promise<CueEngineCatalog> {
+  static async downloadCatalog(context: Context): Promise<CueEngineCatalog> {
     await HttpTtsRepository.load(context);
     const sources: HttpTts[] = HttpTtsRepository.getAll();
     const engines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
@@ -514,7 +515,7 @@ export class AudioDownloadService {
    * 把路由出来的音色还原成一条下载路由。上游 `httpSourceForVoice` 找不到源就抛错，
    * 本地返回 null 由调用方退回整章默认路由——一批几百句不该因为一个已删的源全废。
    */
-  private static routeForVoice(catalog: CueEngineCatalog, voice: ReadAloudVoice,
+  static routeForVoice(catalog: CueEngineCatalog, voice: ReadAloudVoice,
     fallback: DownloadRoute): DownloadRoute | null {
     if (voice.engineType === READ_ALOUD_VOICE_ENGINE_HTTP) {
       const source: HttpTts | undefined = catalog.httpSources.get(voice.engineId);

@@ -18,6 +18,7 @@ import streamReadAloudTest from './StreamReadAloud.test';
 import speechPlanBuilderTest from './SpeechPlanBuilder.test';
 import readAloudCueRouterTest from './ReadAloudCueRouter.test';
 import readAloudCueRoutingTest from './ReadAloudCueRouting.test';
+import readAloudPreSynthesisTest from './ReadAloudPreSynthesis.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -40,4 +41,5 @@ export default function testsuite(): void {
   speechPlanBuilderTest();
   readAloudCueRouterTest();
   readAloudCueRoutingTest();
+  readAloudPreSynthesisTest();
 }
