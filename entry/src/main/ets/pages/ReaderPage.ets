@@ -4571,7 +4571,15 @@ export struct ReaderPage {
   /**
    * 画布的无障碍描述：正文 + 章节 + 翻页可用性。
    * 上游在 `Box.clearAndSetSemantics` 里一次性给出这几项（`ReaderCanvasSurface.kt:922-980`）：
-   * `text`、书签状态、`verticalScrollAxisRange`（能否前后翻）、两个自定义动作（上一页/下一页）。
+   * `text`、书签状态、`verticalScrollAxisRange`（能否前后翻）、两个自定义动作（上一页/下一页）、
+   * `onClick` 呼菜单。
+   *
+   * 其中 `verticalScrollAxisRange` 与 `scrollBy` 在 ArkUI 无等价能力：
+   * - `accessibilityActionOptions({ scrollStep })`（units.d.ts:3520，@since 23）官方文档明写
+   *   「仅对 Slider 组件配置生效，其他组件配置不生效」；
+   * - `accessibilityScrollTriggerable` 只是布尔开关，无方向与位移量回调；
+   * - `onAccessibilityActionIntercept` 能拦到的只有 ACCESSIBILITY_CLICK（其它只有
+   *   UNDEFINED_ACTION），拿不到滚动类动作。
    */
   private getCanvasAccessibilityDescription(): string {
     const pageText = this.getCurrentPageAccessibilityText();
@@ -11890,6 +11898,19 @@ export struct ReaderPage {
               .accessibilityText(this.getCanvasAccessibilityDescription())
               .accessibilityStateDescription(this.getCanvasAccessibilityStateDescription())
               .accessibilityCustomActions(this.canvasAccessibilityActions())
+              // 上游 `ReaderCanvasSurface.kt:935` 在 clearAndSetSemantics 里给画布挂
+              // `onClick(label = menuDescription) { showComposeAccessibilityMenu(); true }`：
+              // 读屏用户双击画布呼出阅读菜单。ArkUI 侧精确等价物是 accessibilityRole + 拦截
+              // ACCESSIBILITY_CLICK —— 只拦读屏双击，普通触摸点击照旧走翻页手势，不会互相抢。
+              // （上游的 click label 文案「菜单」在 ArkUI 没有承载位，不加近似文案。）
+              .accessibilityRole(AccessibilityRoleType.PAPER_PAGE)
+              .onAccessibilityActionIntercept((action: AccessibilityAction): AccessibilityActionInterceptResult => {
+                if (action === AccessibilityAction.ACCESSIBILITY_CLICK) {
+                  this.showReaderComposeActionMenu();
+                  return AccessibilityActionInterceptResult.ACTION_INTERCEPT;
+                }
+                return AccessibilityActionInterceptResult.ACTION_CONTINUE;
+              })
               .onReady(() => {
                 this.readerCanvasReady = true;
                 this.paintReaderCanvas();
