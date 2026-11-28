@@ -51,6 +51,15 @@ export struct ReadAloudConfigPanel {
   @State speechAnalysisMode: string = 'rule';
   /** 章节分片方式下拉的展开状态（上游 TinyDropdownSettingItem）。 */
   @State analysisMenuVisible: boolean = false;
+  // 上游 ReadAloudConfigContent.kt:176-241 的八个开关，顺序与文案逐字对齐。
+  @State ignoreAudioFocus: boolean = false;
+  @State pauseOnPhoneCall: boolean = false;
+  @State readAloudWakeLock: boolean = false;
+  @State keepOnExit: boolean = false;
+  @State mediaButtonPerNext: boolean = false;
+  @State androidMediaControl: boolean = false;
+  @State systemMediaCompat: boolean = true;
+  @State streamAudio: boolean = false;
 
   onBack: () => void = () => {};
   onSettingsChange: (settings: ReadAloudSettingsSnapshot) => void = (_settings: ReadAloudSettingsSnapshot) => {};
@@ -120,6 +129,14 @@ export struct ReadAloudConfigPanel {
     this.preDownloadNum = this.settings.preDownloadNum;
     this.speechAnalysisMode = this.settings.speechAnalysisMode;
     this.paragraphInterval = this.settings.ttsParagraphInterval;
+    this.ignoreAudioFocus = this.settings.ignoreAudioFocus;
+    this.pauseOnPhoneCall = this.settings.pauseReadAloudWhilePhoneCalls;
+    this.readAloudWakeLock = this.settings.readAloudWakeLock;
+    this.keepOnExit = this.settings.keepReadAloudOnExit;
+    this.mediaButtonPerNext = this.settings.mediaButtonPerNext;
+    this.androidMediaControl = this.settings.androidMediaControlEnabled;
+    this.systemMediaCompat = this.settings.systemMediaControlCompatibilityChange;
+    this.streamAudio = this.settings.streamReadAloudAudio;
     const idx = this.interfaceValues.indexOf(this.settings.defaultInterface);
     this.defaultInterfaceIndex = idx >= 0 ? idx : 0;
     this.bgModeIndex = Math.max(0, Math.min(3, Math.trunc(this.settings.playerBgMode)));
@@ -140,6 +157,14 @@ export struct ReadAloudConfigPanel {
     updated.playerBgMode = this.bgModeIndex;
     updated.preSynthesisConcurrency = this.preSynthesisConcurrency;
     updated.audioCacheCleanTime = this.cacheCleanTime;
+    updated.ignoreAudioFocus = this.ignoreAudioFocus;
+    updated.pauseReadAloudWhilePhoneCalls = this.pauseOnPhoneCall;
+    updated.readAloudWakeLock = this.readAloudWakeLock;
+    updated.keepReadAloudOnExit = this.keepOnExit;
+    updated.mediaButtonPerNext = this.mediaButtonPerNext;
+    updated.androidMediaControlEnabled = this.androidMediaControl;
+    updated.systemMediaControlCompatibilityChange = this.systemMediaCompat;
+    updated.streamReadAloudAudio = this.streamAudio;
     this.onSettingsChange(updated);
   }
 
@@ -229,9 +254,49 @@ export struct ReadAloudConfigPanel {
                     onChange: (value: boolean): void => { this.autoCollapse = value; this.commit(); } })
                   ConfigSectionTitle({ label: '胶囊外观' })
                   ConfigNote({ text: '上游有独立的胶囊样式页（圆角/背景/头像形状），本工程未实现。' })
-                  ConfigGlassRow({ label: '复位朗读胶囊位置', value: '',
-                    onNext: (): void => this.onResetCapsulePosition() })
                 }
+                // 以下八项对齐上游 ReadAloudConfigContent.kt:176-241，顺序与文案逐字照抄
+                // values-zh-rCN/strings.xml（:1401-1402、:1643-1644、:1426-1427、:3029-3030、
+                // :1209-1210、:1803-1804、:1805-1806、:1641-1642）。
+                ConfigGlassSwitch({ label: '忽略音频焦点', description: '允许与其他应用同时播放音频',
+                  checked: this.ignoreAudioFocus,
+                  onChange: (value: boolean): void => { this.ignoreAudioFocus = value; this.commit(); } })
+                // 上游 :184-192 挂的是 enabled = state.readAloudIgnoreAudioFocus，必须先在上一项开启。
+                ConfigGlassSwitch({ label: '来电期间暂停朗读',
+                  description: '在通话期间暂停朗读，需要读取手机状态权限',
+                  checked: this.pauseOnPhoneCall, switchEnabled: this.ignoreAudioFocus,
+                  onChange: (value: boolean): void => { this.pauseOnPhoneCall = value; this.commit(); } })
+                ConfigGlassSwitch({ label: '朗读服务唤醒锁',
+                  description: '开启朗读的时候启用唤醒锁，有些手机开启唤醒锁会被杀后台',
+                  checked: this.readAloudWakeLock,
+                  onChange: (value: boolean): void => { this.readAloudWakeLock = value; this.commit(); } })
+                ConfigGlassSwitch({ label: '退出阅读时继续朗读',
+                  description: '关闭阅读界面后不停朗读，继续在后台播放',
+                  checked: this.keepOnExit,
+                  onChange: (value: boolean): void => { this.keepOnExit = value; this.commit(); } })
+                // 上游 :210 这里是 ReadAloudBatteryOptimizationRoute（电池优化白名单入口），
+                // 鸿蒙没有电池优化白名单的应用侧申请位，不落这张行。
+                ConfigGlassSwitch({ label: '媒体按钮 • 上一首|下一首', description: '上一段|下一段/上一章|下一章',
+                  checked: this.mediaButtonPerNext,
+                  onChange: (value: boolean): void => { this.mediaButtonPerNext = value; this.commit(); } })
+                // 上游这两项是 Android 通知媒体控制语义，鸿蒙由 AVSession 统一承载，
+                // 没有「替换 Android 通知」「选 OEM 媒体通道」的开关位；开关照上游保留，
+                // 只落存储与备份互通，不影响播放。
+                ConfigGlassSwitch({ label: '安卓媒体控制',
+                  description: '开启后，使用安卓系统媒体控制替换默认朗读通知',
+                  checked: this.androidMediaControl,
+                  onChange: (value: boolean): void => { this.androidMediaControl = value; this.commit(); } })
+                ConfigGlassSwitch({ label: '使用媒体通道',
+                  description: '使用OEM厂商提供的媒体通道，可能解决一些通知无法显示的问题',
+                  checked: this.systemMediaCompat,
+                  onChange: (value: boolean): void => { this.systemMediaCompat = value; this.commit(); } })
+                ConfigGlassSwitch({ label: '流式播放音频',
+                  description: '即边下边播，网络不好时播放会断断续续，仅TTS源有效',
+                  checked: this.streamAudio,
+                  onChange: (value: boolean): void => { this.streamAudio = value; this.commit(); } })
+                // 上游 :241 复位胶囊位置在八个开关之后，不受 capsuleVisible 约束。
+                ConfigGlassRow({ label: '复位朗读胶囊位置', value: '',
+                  onNext: (): void => this.onResetCapsulePosition() })
               }
             }.width('100%').height('100%')
           }.tabBar(this.tabCard('常规', 0))

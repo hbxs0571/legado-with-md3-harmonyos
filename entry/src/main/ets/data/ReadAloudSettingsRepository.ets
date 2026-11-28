@@ -3,7 +3,7 @@ import { preferences } from '@kit.ArkData';
 /**
  * 朗读（TTS）偏好仓库。
  *
- * 对应上游 36 字段 ReadAloudSettings 里本地能消费的 14 个子集，键名逐字对齐上游
+ * 对应上游 36 字段 ReadAloudSettings 里本地能消费的 32 个子集，键名逐字对齐上游
  * PreferKey（见 readaloud-evidence.md 9.1 第四列）：
  * capsuleOffsetX/Y 没有 PreferKey 常量，上游走 floatPreferencesKey，键名是
  * read_aloud_capsule_offset_x / read_aloud_capsule_offset_y，本地照抄这两个字符串。
@@ -81,9 +81,69 @@ export interface ReadAloudSettingsSnapshot {
    * 默认 "rule"）。本地只有规则分片一种实现，AI 两档当前无推理能力，故仅作配置与备份互通。
    */
   speechAnalysisMode: string;
+  /**
+   * 忽略音频焦点，对应上游 `ReadAloudSettings.ignoreAudioFocus`（`ReadAloudSettings.kt:57`，默认 false）。
+   * 真机语义是「允许与其他应用同时播放音频」：鸿蒙侧 AVPlayer 的 `audioInterruptMode`
+   * 从 `SHARE_MODE` 切到 `INDEPENDENT_MODE`（`@ohos.multimedia.audio.d.ts:1583-1601`）。
+   * 上游 `ReadAloudConfigContent.kt:176-183` 的开关文案是「允许与其他应用同时播放音频」。
+   */
+  ignoreAudioFocus: boolean;
+  /**
+   * 来电期间暂停朗读，对应上游 `ReadAloudSettings.pauseReadAloudWhilePhoneCalls`
+   * （`ReadAloudSettings.kt:61`，默认 false）。上游 `BaseReadAloudService.kt:1900-1910` 要求
+   * 本项与 `ignoreAudioFocus` 同时为真才注册电话状态监听，所以面板上它依赖上一项（`:184-192` 的 `enabled`）。
+   */
+  pauseReadAloudWhilePhoneCalls: boolean;
+  /**
+   * 朗读服务唤醒锁，对应上游 `ReadAloudSettings.readAloudWakeLock`（`ReadAloudSettings.kt:63`，默认 false）。
+   * 鸿蒙等价物是 `@ohos.runningLock` 的 `RunningLockType.BACKGROUND`（`@ohos.runningLock.d.ts:118`，
+   * 权限 `ohos.permission.RUNNING_LOCK` 的 `availableLevel` 是 `normal`，普通应用可申请）。
+   */
+  readAloudWakeLock: boolean;
+  /**
+   * 退出阅读时继续朗读，对应上游 `ReadAloudSettings.keepReadAloudOnExit`
+   * （`ReadAloudSettings.kt:66`，默认 false）。上游语义是「关闭阅读界面后不停朗读，继续在后台播放」。
+   */
+  keepReadAloudOnExit: boolean;
+  /**
+   * 媒体按钮 • 上一首/下一首，对应上游 `ReadAloudSettings.mediaButtonPerNext`
+   * （`ReadAloudSettings.kt:73`，默认 false）。上游 `MediaButtonReceiver.kt:54`/`:62` 用它把媒体键
+   * 在「上一段/下一段」与「上一章/下一章」之间切换；鸿蒙侧是 AVSession 的
+   * `on('playNext')`/`on('playPrevious')`（`@ohos.multimedia.avsession.d.ts:887-927`）。
+   */
+  mediaButtonPerNext: boolean;
+  /**
+   * 流式播放音频，对应上游 `ReadAloudSettings.streamReadAloudAudio`
+   * （`ReadAloudSettings.kt:77`，默认 false）。上游语义「即边下边播，网络不好时播放会断断续续，仅TTS源有效」；
+   * 鸿蒙等价物是 `AVDataSrcDescriptor` + `createMediaSourceWithDataSource`（`@ohos.multimedia.media.d.ts:160-167`）。
+   */
+  streamReadAloudAudio: boolean;
+  /**
+   * 安卓媒体控制，对应上游 `ReadAloudSettings.androidMediaControlEnabled`
+   * （`ReadAloudSettings.kt:75`，默认 false）。**平台边界**：上游语义是「用 Android Notification
+   * MediaStyle 替换默认朗读通知」，鸿蒙的通知与媒体中心由 AVSession 统一承载，没有这个替换位。
+   * 本字段只做存储与备份互通，不接消费者。
+   */
+  androidMediaControlEnabled: boolean;
+  /**
+   * 使用媒体通道，对应上游 `ReadAloudSettings.systemMediaControlCompatibilityChange`
+   * （`ReadAloudSettings.kt:76`，默认 **true**）。**平台边界**：上游语义是「使用OEM厂商提供的媒体通道，
+   * 可能解决一些通知无法显示的问题」，鸿蒙无 OEM 媒体通道选择位。本字段只做存储与备份互通。
+   */
+  systemMediaControlCompatibilityChange: boolean;
+  /**
+   * 试听文本，对应上游 `ReadAloudSettings.voicePreviewText`（`ReadAloudSettings.kt:54`，默认 null
+   * 即用内置默认）。上游 `PreferKey.kt:45` 的键名是 `voicePreviewText`。
+   */
+  voicePreviewText: string;
+  /**
+   * 朗读引擎标识，对应上游 `ReadAloudSettings.ttsEngine`（`ReadAloudSettings.kt:53`，默认 null）。
+   * 上游 `PreferKey.kt:44` 的键名是 `appTtsEngine`。空串等价上游的 null。
+   */
+  ttsEngine: string;
 }
 
-/** 17 字段默认值，全部照上游 ReadAloudSettings.kt 的 data class 默认值。 */
+/** 32 字段默认值，全部照上游 ReadAloudSettings.kt 的 data class 默认值。 */
 export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
   ttsSpeechRate: 5,
   ttsFollowSys: true,
@@ -106,11 +166,21 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
   multiRoleCast: false,
   bgmAssign: false,
   preDownloadNum: 10,
-  speechAnalysisMode: 'rule'
+  speechAnalysisMode: 'rule',
+  ignoreAudioFocus: false,
+  pauseReadAloudWhilePhoneCalls: false,
+  readAloudWakeLock: false,
+  keepReadAloudOnExit: false,
+  mediaButtonPerNext: false,
+  streamReadAloudAudio: false,
+  androidMediaControlEnabled: false,
+  systemMediaControlCompatibilityChange: true,
+  voicePreviewText: '',
+  ttsEngine: ''
 };
 
 /**
- * 17 个键写进 Android config.xml 时的标签类型，键名即偏好键名（上游 PreferKey）。
+ * 32 个键写进 Android config.xml 时的标签类型，键名即偏好键名（上游 PreferKey）。
  * 供 BackupRepository 逐个 upsert 时选标签用；contentSplitSymbols 上游是 Set<String>，
  * 本地按任务书用逗号串存，写出用 string 标签（本地扩展，读回仍是同一个串）。
  */
@@ -136,7 +206,17 @@ export const READ_ALOUD_SETTINGS_ANDROID_TYPES: Map<string, string> = new Map<st
   ['bgmAssign', 'boolean'],
   ['finishCurrentChapterAfterTimer', 'boolean'],
   ['preDownloadNum', 'int'],
-  ['speechAnalysisMode', 'string']
+  ['speechAnalysisMode', 'string'],
+  ['ignoreAudioFocus', 'boolean'],
+  ['pauseReadAloudWhilePhoneCalls', 'boolean'],
+  ['readAloudWakeLock', 'boolean'],
+  ['keepReadAloudOnExit', 'boolean'],
+  ['mediaButtonPerNext', 'boolean'],
+  ['streamReadAloudAudio', 'boolean'],
+  ['readAloudAndroidMediaControl', 'boolean'],
+  ['systemMediaControlCompatibilityChange', 'boolean'],
+  ['voicePreviewText', 'string'],
+  ['appTtsEngine', 'string']
 ]);
 
 export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): ReadAloudSettingsSnapshot {
@@ -162,7 +242,17 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
     multiRoleCast: settings.multiRoleCast,
     bgmAssign: settings.bgmAssign,
     preDownloadNum: settings.preDownloadNum,
-    speechAnalysisMode: settings.speechAnalysisMode
+    speechAnalysisMode: settings.speechAnalysisMode,
+    ignoreAudioFocus: settings.ignoreAudioFocus,
+    pauseReadAloudWhilePhoneCalls: settings.pauseReadAloudWhilePhoneCalls,
+    readAloudWakeLock: settings.readAloudWakeLock,
+    keepReadAloudOnExit: settings.keepReadAloudOnExit,
+    mediaButtonPerNext: settings.mediaButtonPerNext,
+    streamReadAloudAudio: settings.streamReadAloudAudio,
+    androidMediaControlEnabled: settings.androidMediaControlEnabled,
+    systemMediaControlCompatibilityChange: settings.systemMediaControlCompatibilityChange,
+    voicePreviewText: settings.voicePreviewText,
+    ttsEngine: settings.ttsEngine
   };
 }
 
@@ -170,7 +260,7 @@ export class ReadAloudSettingsRepository {
   private static readonly preferenceName: string = 'legado_read_aloud_settings';
   private static saveQueue: Promise<void> = Promise.resolve();
 
-  /** 从偏好 store 读 17 键；任一读取异常都不覆盖已经读到的值，返回当前快照。 */
+  /** 从偏好 store 读 32 键；任一读取异常都不覆盖已经读到的值，返回当前快照。 */
   static async load(context: Context): Promise<ReadAloudSettingsSnapshot> {
     const settings: ReadAloudSettingsSnapshot = copyReadAloudSettings(DEFAULT_READ_ALOUD_SETTINGS);
     try {
@@ -197,13 +287,23 @@ export class ReadAloudSettingsRepository {
       settings.bgmAssign = await store.get('bgmAssign', DEFAULT_READ_ALOUD_SETTINGS.bgmAssign) as boolean;
       settings.preDownloadNum = await store.get('preDownloadNum', DEFAULT_READ_ALOUD_SETTINGS.preDownloadNum) as number;
       settings.speechAnalysisMode = await store.get('speechAnalysisMode', DEFAULT_READ_ALOUD_SETTINGS.speechAnalysisMode) as string;
+      settings.ignoreAudioFocus = await store.get('ignoreAudioFocus', DEFAULT_READ_ALOUD_SETTINGS.ignoreAudioFocus) as boolean;
+      settings.pauseReadAloudWhilePhoneCalls = await store.get('pauseReadAloudWhilePhoneCalls', DEFAULT_READ_ALOUD_SETTINGS.pauseReadAloudWhilePhoneCalls) as boolean;
+      settings.readAloudWakeLock = await store.get('readAloudWakeLock', DEFAULT_READ_ALOUD_SETTINGS.readAloudWakeLock) as boolean;
+      settings.keepReadAloudOnExit = await store.get('keepReadAloudOnExit', DEFAULT_READ_ALOUD_SETTINGS.keepReadAloudOnExit) as boolean;
+      settings.mediaButtonPerNext = await store.get('mediaButtonPerNext', DEFAULT_READ_ALOUD_SETTINGS.mediaButtonPerNext) as boolean;
+      settings.streamReadAloudAudio = await store.get('streamReadAloudAudio', DEFAULT_READ_ALOUD_SETTINGS.streamReadAloudAudio) as boolean;
+      settings.androidMediaControlEnabled = await store.get('readAloudAndroidMediaControl', DEFAULT_READ_ALOUD_SETTINGS.androidMediaControlEnabled) as boolean;
+      settings.systemMediaControlCompatibilityChange = await store.get('systemMediaControlCompatibilityChange', DEFAULT_READ_ALOUD_SETTINGS.systemMediaControlCompatibilityChange) as boolean;
+      settings.voicePreviewText = await store.get('voicePreviewText', DEFAULT_READ_ALOUD_SETTINGS.voicePreviewText) as string;
+      settings.ttsEngine = await store.get('appTtsEngine', DEFAULT_READ_ALOUD_SETTINGS.ttsEngine) as string;
     } catch (error) {
       console.error(`朗读偏好读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
     return settings;
   }
 
-  /** 写 17 键，串行队列 + flush，范式与 ReaderSettingsRepository.save 一致。 */
+  /** 写 32 键，串行队列 + flush，范式与 ReaderSettingsRepository.save 一致。 */
   static save(context: Context, settings: ReadAloudSettingsSnapshot): Promise<void> {
     const operation = ReadAloudSettingsRepository.saveQueue.then(async (): Promise<void> => {
       const store = await preferences.getPreferences(context, ReadAloudSettingsRepository.preferenceName);
@@ -229,6 +329,16 @@ export class ReadAloudSettingsRepository {
       await store.put('bgmAssign', settings.bgmAssign);
       await store.put('preDownloadNum', settings.preDownloadNum);
       await store.put('speechAnalysisMode', settings.speechAnalysisMode);
+      await store.put('ignoreAudioFocus', settings.ignoreAudioFocus);
+      await store.put('pauseReadAloudWhilePhoneCalls', settings.pauseReadAloudWhilePhoneCalls);
+      await store.put('readAloudWakeLock', settings.readAloudWakeLock);
+      await store.put('keepReadAloudOnExit', settings.keepReadAloudOnExit);
+      await store.put('mediaButtonPerNext', settings.mediaButtonPerNext);
+      await store.put('streamReadAloudAudio', settings.streamReadAloudAudio);
+      await store.put('readAloudAndroidMediaControl', settings.androidMediaControlEnabled);
+      await store.put('systemMediaControlCompatibilityChange', settings.systemMediaControlCompatibilityChange);
+      await store.put('voicePreviewText', settings.voicePreviewText);
+      await store.put('appTtsEngine', settings.ttsEngine);
       await store.flush();
     });
     ReadAloudSettingsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
@@ -260,6 +370,16 @@ export class ReadAloudSettingsRepository {
     values.set('bgmAssign', `${settings.bgmAssign}`);
     values.set('preDownloadNum', `${settings.preDownloadNum}`);
     values.set('speechAnalysisMode', settings.speechAnalysisMode);
+    values.set('ignoreAudioFocus', `${settings.ignoreAudioFocus}`);
+    values.set('pauseReadAloudWhilePhoneCalls', `${settings.pauseReadAloudWhilePhoneCalls}`);
+    values.set('readAloudWakeLock', `${settings.readAloudWakeLock}`);
+    values.set('keepReadAloudOnExit', `${settings.keepReadAloudOnExit}`);
+    values.set('mediaButtonPerNext', `${settings.mediaButtonPerNext}`);
+    values.set('streamReadAloudAudio', `${settings.streamReadAloudAudio}`);
+    values.set('readAloudAndroidMediaControl', `${settings.androidMediaControlEnabled}`);
+    values.set('systemMediaControlCompatibilityChange', `${settings.systemMediaControlCompatibilityChange}`);
+    values.set('voicePreviewText', settings.voicePreviewText);
+    values.set('appTtsEngine', settings.ttsEngine);
     return values;
   }
 
@@ -316,6 +436,26 @@ export class ReadAloudSettingsRepository {
     if (preDownloadNum !== undefined) { merged.preDownloadNum = preDownloadNum; }
     const speechAnalysisMode = values.get('speechAnalysisMode');
     if (speechAnalysisMode !== undefined) { merged.speechAnalysisMode = speechAnalysisMode; }
+    const ignoreAudioFocus = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('ignoreAudioFocus'));
+    if (ignoreAudioFocus !== undefined) { merged.ignoreAudioFocus = ignoreAudioFocus; }
+    const pauseOnCall = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('pauseReadAloudWhilePhoneCalls'));
+    if (pauseOnCall !== undefined) { merged.pauseReadAloudWhilePhoneCalls = pauseOnCall; }
+    const wakeLock = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('readAloudWakeLock'));
+    if (wakeLock !== undefined) { merged.readAloudWakeLock = wakeLock; }
+    const keepOnExit = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('keepReadAloudOnExit'));
+    if (keepOnExit !== undefined) { merged.keepReadAloudOnExit = keepOnExit; }
+    const mediaPerNext = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('mediaButtonPerNext'));
+    if (mediaPerNext !== undefined) { merged.mediaButtonPerNext = mediaPerNext; }
+    const streamAudio = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('streamReadAloudAudio'));
+    if (streamAudio !== undefined) { merged.streamReadAloudAudio = streamAudio; }
+    const androidMedia = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('readAloudAndroidMediaControl'));
+    if (androidMedia !== undefined) { merged.androidMediaControlEnabled = androidMedia; }
+    const mediaCompat = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('systemMediaControlCompatibilityChange'));
+    if (mediaCompat !== undefined) { merged.systemMediaControlCompatibilityChange = mediaCompat; }
+    const previewText = values.get('voicePreviewText');
+    if (previewText !== undefined) { merged.voicePreviewText = previewText; }
+    const engine = values.get('appTtsEngine');
+    if (engine !== undefined) { merged.ttsEngine = engine; }
     return merged;
   }
 

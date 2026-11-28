@@ -209,6 +209,11 @@ export class ReadAloudBackgroundTask {
     console.info('[ReadAloud] 长时任务 AUDIO_PLAYBACK 已开启');
   }
 
+  /** 长时任务是否在跑：退出阅读页要判断朗读能否留在后台（`keepReadAloudOnExit`）。 */
+  static isRunning(): boolean {
+    return ReadAloudBackgroundTask.bgRunning;
+  }
+
   private static errorText(error: BusinessError): string {
     return error.message ?? String(error);
   }

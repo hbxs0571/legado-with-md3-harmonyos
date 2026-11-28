@@ -708,6 +708,21 @@ export class AnalyzeUrl {
   }
 
   /**
+   * 【流式播放的请求准备】把 fetch/fetchBinary 的前半段（@js: 头规则求值 → URL 规则求值 → parse →
+   * buildRequest）单独暴露出来，供"把 URL 与请求头直接交给播放器"的调用方使用。
+   * 流式播放（`createMediaSourceWithUrl`）由播放器自己发请求、自己缓冲，因此这里只准备请求，
+   * 不发送、不读字节；书源头、Cookie、登录头、会话头与限流窗口的语义与 fetch() 完全一致。
+   */
+  async prepareRequest(urlTemplate: string): Promise<HttpRequest> {
+    if (this.source && !this.scriptResolvedHeaders && BookSourceHeaderRuntime.script(this.source.header || '').trim()) {
+      this.runtimeSourceHeaders = await BookSourceHeaderRuntime.resolve(this.source);
+    }
+    const resolvedUrl = await this.evaluateUrlRule(urlTemplate);
+    this.parse(resolvedUrl);
+    return this.buildRequest();
+  }
+
+  /**
    * The raw bytes of a response (native source scripts' `responseType: 'bytes'`). The request is prepared exactly
    * like fetch(): source headers, cookies, session, charset, timeout and the source/stage rate window. There is no
    * WebView, data: or fallback-URL path; a managed retry policy and numeric retry apply as in fetch().

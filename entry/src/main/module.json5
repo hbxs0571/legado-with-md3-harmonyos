@@ -28,6 +28,11 @@
       {
         // 朗读后台续播：批7 长时任务 AUDIO_PLAYBACK。normal/system_grant，无需运行时申请。
         "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
+      },
+      {
+        // 朗读服务唤醒锁（上游 readAloudWakeLock）：@ohos.runningLock 的 RunningLockType.BACKGROUND。
+        // system_grant + normal（PermissionDefinitions.json:565），声明即可，无需运行时申请。
+        "name": "ohos.permission.RUNNING_LOCK"
       }
     ],
     "abilities": [

@@ -1,4 +1,5 @@
 import { media } from '@kit.MediaKit';
+import { audio } from '@kit.AudioKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -13,7 +14,7 @@ import { transformToWav as transformAudioPitch } from 'liblegadosonic.so';
 import { HttpTtsEmotionMapper, HTTP_TTS_EMOTION_VERSION } from './HttpTtsEmotionMapper';
 import { HttpTtsLoginStore, HttpTtsLoginState } from './HttpTtsLoginStore';
 import {
-  AnalyzeUrl, BookSource, BookSourceStageWebRuntime, HttpClient, HttpBinaryResponse,
+  AnalyzeUrl, BookSource, BookSourceStageWebRuntime, HttpClient, HttpBinaryResponse, HttpRequest,
   JsRuntime, SourceRuntimeStage, StageWebRuntimeRequest
 } from '@legado/sourceengine';
 
@@ -94,7 +95,121 @@ export class HttpTtsPlayer {
   setChapterTitle(chapterTitle: string): void {
     this.bookChapterTitle = chapterTitle;
   }
+
+  /**
+   * 设忽略音频焦点（上游 `ReadAloudSettings.ignoreAudioFocus`）。
+   * 生效时点是每次建 AVPlayer 后、第一次 play 之前（`audioInterruptMode` 是动态属性，
+   * 只能在 prepared/playing/paused/completed 状态写，且首次 play 前设才生效）。
+   */
+  setIgnoreAudioFocus(ignore: boolean): void {
+    this.ignoreAudioFocus = ignore;
+  }
+
+  /**
+   * 流式播放开关（上游 `readAloudSettings.streamReadAloudAudio`）。
+   * 上游判据 `HttpReadAloudService.kt:438-439`：`streamReadAloudAudio && !hasFileSynthesisCue()`，
+   * 后一半在本地天然成立——本类只在 HTTP 源路径上被调用，系统 TTS 与云引擎各自走自己的播放器。
+   */
+  setStreamReadAloud(enabled: boolean): void {
+    this.streamReadAloud = enabled;
+  }
+
+  isStreamMode(): boolean {
+    return this.streamReadAloud;
+  }
+
+  /** 当前这段播放器该用的中断模式；上游「忽略音频焦点」= 不与其它应用互相打断。 */
+  private interruptMode(): audio.InterruptMode {
+    return this.ignoreAudioFocus ? audio.InterruptMode.INDEPENDENT_MODE
+      : audio.InterruptMode.SHARE_MODE;
+  }
+
+  /**
+   * 挂音频焦点事件，逐条对齐上游 `BaseReadAloudService.kt:1568-1600 onAudioFocusChange`：
+   * - `ignoreAudioFocus` 为真：整段不处理（上游同样先 `if (ReadConfig.ignoreAudioFocus) return`）；
+   * - `INTERRUPT_HINT_PAUSE` / `INTERRUPT_HINT_MUTE` 对应 AUDIOFOCUS_LOSS_TRANSIENT：暂停并记下待续播；
+   * - `INTERRUPT_HINT_STOP` 对应 AUDIOFOCUS_LOSS：暂停且不续播；
+   * - `INTERRUPT_HINT_RESUME` / `INTERRUPT_HINT_UNMUTE` 对应 AUDIOFOCUS_GAIN：仅当之前是暂时丢失才续播；
+   * - `INTERRUPT_HINT_DUCK` / `INTERRUPT_HINT_UNDUCK` 对应 AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK：
+   *   上游明确「不做处理」，本地同样不动（不走 MPVolume 压低音量）。
+   *
+   * `forceType` 是 `INTERRUPT_FORCE` 时系统已经代为暂停/压低，本地不再重复调 pause。
+   */
+  private attachAudioInterrupt(player: media.AVPlayer, generation: number): void {
+    player.on('audioInterrupt', (event: audio.InterruptEvent): void => {
+      if (generation !== this.generation) {
+        return;
+      }
+      if (this.ignoreAudioFocus) {
+        console.info('[HttpTts] 音频焦点变化：按设置忽略处理');
+        return;
+      }
+      const forced = event.forceType === audio.InterruptForceType.INTERRUPT_FORCE;
+      if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_PAUSE
+        || event.hintType === audio.InterruptHint.INTERRUPT_HINT_MUTE) {
+        this.resumeOnFocusGain = true;
+        if (!forced) {
+          this.pauseByFocusLoss();
+        }
+        console.info('[HttpTts] 音频焦点暂时丢失，暂停朗读并等待恢复');
+      } else if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_STOP) {
+        this.resumeOnFocusGain = false;
+        if (!forced) {
+          this.pauseByFocusLoss();
+        }
+        console.info('[HttpTts] 音频焦点丢失，暂停朗读且不自动恢复');
+      } else if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_RESUME
+        || event.hintType === audio.InterruptHint.INTERRUPT_HINT_UNMUTE) {
+        if (this.resumeOnFocusGain) {
+          this.resumeOnFocusGain = false;
+          this.resumeByFocusGain();
+          console.info('[HttpTts] 音频焦点恢复，继续朗读');
+        }
+      }
+    });
+  }
+
+  /** 焦点丢失时暂停；不改 `this.paused`，那是用户手动暂停的语义。 */
+  private pauseByFocusLoss(): void {
+    if (this.player === null) {
+      return;
+    }
+    try {
+      this.player.pause();
+    } catch (error) {
+      console.warn(`[HttpTts] 焦点丢失暂停失败: ${(error as BusinessError).message}`);
+    }
+  }
+
+  /** 焦点恢复时续播（只对 INTERRUPT_HINT_PAUSE 的那一次，STOP 不恢复）。 */
+  private resumeByFocusGain(): void {
+    if (this.player === null) {
+      return;
+    }
+    try {
+      this.player.play();
+    } catch (error) {
+      console.warn(`[HttpTts] 焦点恢复续播失败: ${(error as BusinessError).message}`);
+    }
+  }
   private paused: boolean = false;
+  /**
+   * 忽略音频焦点（上游 `ReadAloudSettings.ignoreAudioFocus`，`readAloudAudioFocus` 的上游语义是
+   * 「允许与其他应用同时播放音频」）。鸿蒙侧落到 AVPlayer 的 `audioInterruptMode`：
+   * `SHARE_MODE`（默认，被其他应用打断）↔ `INDEPENDENT_MODE`（互不打断）。
+   * 见 `@ohos.multimedia.media.d.ts:2960-2971` 与 `@ohos.multimedia.audio.d.ts:1583-1601`。
+   */
+  private ignoreAudioFocus: boolean = false;
+  /**
+   * 焦点丢失是「暂时性的、等会要续播」时为真（对齐上游 `BaseReadAloudService.kt:1590-1597`
+   * 的 `needResumeOnAudioFocusGain`）：`INTERRUPT_HINT_PAUSE` / `INTERRUPT_HINT_MUTE` 置真，
+   * `INTERRUPT_HINT_STOP` 置假（上游 AUDIOFOCUS_LOSS 分支不恢复）。
+   */
+  private resumeOnFocusGain: boolean = false;
+  /** 最近一次 speak 的上下文，流式路径取登录态要用。 */
+  private static currentContext: Context | null = null;
+  /** 流式播放（边下边播）：为真时不经磁盘缓存，直接把 URL 交给 AVPlayer。 */
+  private streamReadAloud: boolean = false;
   /** 当前这一段的段级变声器预设名（上游 cue.voiceEffect），供 applyRate 重算倍率。 */
   private currentEffect: string = '';
   /** 当前这一段所属角色 id（上游 cue.characterId）。 */
@@ -605,6 +720,7 @@ export class HttpTtsPlayer {
     text: string, rate: number, callbacks: HttpTtsSpeakCallbacks,
     effect: string = '', characterId: string = '', emotion: string = ''): Promise<void> {
     this.stop();
+    HttpTtsPlayer.currentContext = context;
     const generation = ++this.generation;
     this.callbacks = callbacks;
     this.paused = false;
@@ -620,6 +736,13 @@ export class HttpTtsPlayer {
       file = HttpTtsPlayer.downloadedAudio(context, this.bookUrl, source, voice, rate, text,
         emotion, this.bookChapterTitle);
       cached = file.length > 0;
+    }
+    if (this.streamReadAloud && !cached) {
+      // 流式播放：不落盘、不占合成并发槽、不产生缓存文件
+      // （上游 `deleteCurrentSpeakFile()` 在 streamReadAloudAudio 为真时直接 return）。
+      // 下载区已命中的句子仍是完整文件，照常走文件路径——那比流式更快且可复用。
+      await this.speakStream(source, generation, url, rate, effect, characterId);
+      return;
     }
     if (!cached) {
       file = `${context.cacheDir}/legado_tts_${Date.now()}_${generation}.audio`;
@@ -687,6 +810,90 @@ export class HttpTtsPlayer {
     }
   }
 
+  /**
+   * 流式播放一段：把「带完整书源语义的 URL + 请求头」直接交给 AVPlayer 边下边播。
+   *
+   * 请求头由引擎 `AnalyzeUrl.prepareRequest()` 算出（合并 `source.header` 静态头、
+   * `@js:` 头规则求值结果、登录头、Cookie、`RequestSessionSupport` 的会话头与 POST 的
+   * Content-Type），等价上游 `HttpTtsAudioSynthesizer.openStream` 里那个 AnalyzeUrl 的产物。
+   *
+   * **与文件路径的两处能力差异**（平台所致，已在 h 表挂号）：
+   * 1. Content-Type 校验拿不到响应头——`createMediaSourceWithUrl` 不暴露响应，
+   *    只能由 `player.on('error')` 兜底。上游流式下靠 `getResponseAwait` 先拿到头再判。
+   * 2. `loginCheckJs` 的重发通道拿不到首次响应字节，无法判定「令牌过期」，只能靠播放器报错。
+   * 另外变调（Sonic）需要完整字节，流式下不生效——上游流式是把效果挂在 player 的
+   * audioSessionId 上（`VoiceEffectAudio.attach`），本地 AVPlayer 无此能力。
+   */
+  private async speakStream(source: HttpTts, generation: number, url: string,
+    rate: number, effect: string, characterId: string): Promise<void> {
+    this.tempFile = '';
+    this.tempIsCache = false;
+    let request: HttpRequest;
+    try {
+      request = await HttpTtsPlayer.preparePlayRequest(source, url);
+    } catch (error) {
+      console.warn(`[HttpTts] 流式请求构造失败: ${error instanceof Error ? error.message : String(error)}`);
+      this.failOne(generation, '合成异常');
+      return;
+    }
+    if (generation !== this.generation) { return; }
+    console.info(`[HttpTts] stream gen=${generation} url=${request.url} headers=${Object.keys(request.headers).length}`);
+    await this.playStream(generation, request, rate, effect, characterId);
+  }
+
+  /** 用引擎算出「可直接交给播放器」的 URL 与请求头（不发送请求）。 */
+  private static async preparePlayRequest(source: HttpTts, spec: string): Promise<HttpRequest> {
+    const context = HttpTtsPlayer.currentContext;
+    if (context === null) { throw new Error('流式播放缺少上下文'); }
+    const login = await HttpTtsLoginStore.load(context, source.id);
+    const analyze = new AnalyzeUrl(HttpTtsPlayer.engineSourceOf(source, login),
+      new HttpClient(HttpTtsPlayer.HTTP_TTS_TIMEOUT_MS));
+    analyze.trustSourceAuthoredUrl();
+    return analyze.prepareRequest(spec);
+  }
+
+  private async playStream(generation: number, request: HttpRequest,
+    rate: number, effect: string, characterId: string): Promise<void> {
+    const player = await media.createAVPlayer();
+    if (generation !== this.generation) {
+      await player.release();
+      return;
+    }
+    this.player = player;
+    this.paused = false;
+    player.on('stateChange', (state: string): void => {
+      if (generation !== this.generation) { return; }
+      if (state === 'initialized') {
+        player.prepare();
+      } else if (state === 'prepared') {
+        try {
+          player.audioInterruptMode = this.interruptMode();
+        } catch (error) {
+          console.warn(`[HttpTts] audioInterruptMode 设置失败: ${(error as BusinessError).message}`);
+        }
+        try {
+          player.setPlaybackRate(
+            HttpTtsPlayer.playbackRateWithEffect(rate, effect, characterId));
+        } catch (error) {
+          console.warn(`[HttpTts] setPlaybackRate 失败: ${(error as BusinessError).message}`);
+        }
+        player.play();
+      } else if (state === 'completed') {
+        this.finishOne(generation, true, '');
+      } else if (state === 'error') {
+        this.finishOne(generation, false, '播放失败');
+      }
+    });
+    player.on('error', (): void => { this.finishOne(generation, false, '播放错误'); });
+    this.attachAudioInterrupt(player, generation);
+    // `setMediaSource` 在 idle 态即可调（实测 `[STREAMEXP] after setMediaSource state=idle`），
+    // 之后播放器自行进 initialized。`fileSize` 由 Content-Length 决定，
+    // 因此 seek/setSpeed 依然可用——这与 AVDataSrcDescriptor 的 fileSize=-1 不同。
+    const mediaSource = media.createMediaSourceWithUrl(request.url, request.headers);
+    await player.setMediaSource(mediaSource);
+    console.info(`[HttpTts] AVPlayer stream prepared, speed=${rate}`);
+  }
+
   private async playFile(generation: number, file: string, size: number,
     rate: number, effect: string, characterId: string): Promise<void> {
     const player = await media.createAVPlayer();
@@ -702,6 +909,13 @@ export class HttpTtsPlayer {
       if (state === 'initialized') {
         player.prepare();
       } else if (state === 'prepared') {
+        try {
+          // 忽略音频焦点：`audioInterruptMode` 只在 prepared/playing/paused/completed 可写，
+          // 且必须在本段第一次 play() 之前设（@ohos.multimedia.media.d.ts:2960-2965）。
+          player.audioInterruptMode = this.interruptMode();
+        } catch (error) {
+          console.warn(`[HttpTts] audioInterruptMode 设置失败: ${(error as BusinessError).message}`);
+        }
         try {
           // 上游把档位换算成实际倍率后交给合成链路，本地音频已合成好，倍率作用在播放器上。
           // 再乘这一段的变声器语速倍率（上游 HttpReadAloudService.kt:222-234 的
@@ -719,6 +933,7 @@ export class HttpTtsPlayer {
       }
     });
     player.on('error', (): void => { this.finishOne(generation, false, '播放错误'); });
+    this.attachAudioInterrupt(player, generation);
     player.fdSrc = { fd: fd.fd, offset: 0, length: size };
     console.info(`[HttpTts] AVPlayer prepared, speed=${rate}`);
   }
@@ -762,6 +977,7 @@ export class HttpTtsPlayer {
 
   /** 停止：作废旧 generation、释放 player、关 fd、删临时文件。 */
   stop(): void {
+    this.resumeOnFocusGain = false;
     this.generation++;
     this.callbacks = null;
     this.paused = false;

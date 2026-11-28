@@ -220,6 +220,7 @@ import {
 import { SpeechUnit } from '../readaloud/SpeechSegmenter';
 import { ReadAloudUnits } from '../readaloud/ReadAloudUnits';
 import { SystemTtsPlayer, ReadAloudState, ReadAloudSpan, EMPTY_READ_ALOUD_SPAN } from '../readaloud/SystemTtsPlayer';
+import { ReadAloudPlatformHooks } from '../readaloud/ReadAloudPlatformHooks';
 import { ReadAloudBackgroundTask, ReadAloudControlHandlers } from '../readaloud/ReadAloudBackgroundTask';
 import { HttpTtsPlayer } from '../readaloud/HttpTtsPlayer';
 import { PlayerChapterRow, ReadAloudPlayerPage } from './ReadAloudPlayerPage';
@@ -12020,6 +12021,10 @@ private canWriteInto(dir: string): boolean {
   private async configureHttpSource(context: Context, rate: number): Promise<void> {
     // 批9b：预合成并发数取设置值（上游 ttsPreSynthesisConcurrency，clamp 1..8）。
     this.readAloudPlayer.setPreSynthesisConcurrency(this.readAloudSettings.preSynthesisConcurrency);
+    // 流式播放（上游 readAloudSettings.streamReadAloudAudio）：只管 HTTP 源这条路，
+    // 系统 TTS 与云引擎各自走自己的播放器，不受影响。放在这里是因为它同时覆盖
+    // 「开始朗读」与「切音色重配引擎」两条入口。
+    HttpTtsPlayer.getInstance().setStreamReadAloud(this.readAloudSettings.streamReadAloudAudio);
     this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
     await ReadAloudVoiceRepository.load(context);
     // ① 云引擎分支：引擎必须存在，音色按 speakerId 找回（缺音色时门面会报错停下）。
@@ -12616,6 +12621,7 @@ private canWriteInto(dir: string): boolean {
     if (this.readAloudActive && startPosition < 0) {
       this.readAloudPlayer.stop();
       ReadAloudBackgroundTask.end();
+      ReadAloudPlatformHooks.release().catch((_error: Error): void => {});
       this.readAloudActive = false;
       this.clearAloudTimer();
       this.aloudStateNum = ReadAloudState.IDLE;
@@ -12648,6 +12654,16 @@ private canWriteInto(dir: string): boolean {
       // 批9 9.1-15：HTTP 倍速对齐上游 ttsFollowSys——true 固定 1.0x(档位5)，false 用设置值。
       const httpRate = settings.ttsFollowSys ? 5 : settings.ttsSpeechRate;
       await this.configureHttpSource(context, httpRate);
+      // 上游 BaseReadAloudService.kt:1900-1910 的 ignoreAudioFocus / pauseReadAloudWhilePhoneCalls
+      // 联动，以及 readAloudWakeLock 的 WakeLock 申请，都在朗读起手时同步到系统资源。
+      ReadAloudPlatformHooks.apply(context, settings.readAloudWakeLock, settings.ignoreAudioFocus,
+        settings.pauseReadAloudWhilePhoneCalls,
+        (): void => { this.readAloudPlayer.pause(); },
+        (): void => { this.readAloudPlayer.play(); })
+        .catch((error: Error): void => {
+          console.warn(`[ReadAloud] 系统资源挂载失败：${error.message}`);
+        });
+      HttpTtsPlayer.getInstance().setIgnoreAudioFocus(settings.ignoreAudioFocus);
       // 批9c①：起手清扫上次会话残留缓存（即听即焚模式全删，保留模式不动）。
       this.applyHttpCacheRetention(true);
       // 切段坐标必须与画布同口径：用与 ReaderPage 相同的缩进与特殊样式参数，
@@ -12832,6 +12848,7 @@ private canWriteInto(dir: string): boolean {
   private onAloudStop(): void {
     this.readAloudPlayer.stop();
     ReadAloudBackgroundTask.end();
+    ReadAloudPlatformHooks.release().catch((_error: Error): void => {});
     this.readAloudActive = false;
     this.aloudStateNum = ReadAloudState.IDLE;
     this.clearAloudTimer();

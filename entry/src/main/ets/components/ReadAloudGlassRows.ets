@@ -24,6 +24,16 @@ export struct ConfigGlassSwitch {
   /** 上游 TinySwitchSettingItem 的 description：标题下一行的说明，空串则不占位。 */
   @Prop description: string = '';
   @Prop checked: boolean = false;
+  /**
+   * 是否可交互。上游 `TinySwitchSettingItem` 有 `enabled` 形参，「来电期间暂停朗读」这一项
+   * 挂的是 `enabled = state.readAloudIgnoreAudioFocus`（`ReadAloudConfigContent.kt:184-192`）：
+   * 必须先在上一项开启「忽略音频焦点」才允许打开。
+   *
+   * 字段名不能叫 enabled：`@Prop enabled` 会与 `CustomComponent` 基类的
+   * `enabled(value)` 属性方法同名冲突，编译报 `Type 'boolean' is not assignable to type
+   * '(value: boolean) => CommonAttribute'`。
+   */
+  @Prop switchEnabled: boolean = true;
   onChange: (value: boolean) => void = (_value: boolean): void => {};
 
   build() {
@@ -36,9 +46,15 @@ export struct ConfigGlassSwitch {
             .lineHeight(LABEL_SMALL_LINE_HEIGHT).width('100%').margin({ top: 2 })
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        .opacity(this.switchEnabled ? 1 : 0.38)
       Toggle({ type: ToggleType.Switch, isOn: this.checked })
         .selectedColor(this.themeColorAccent)
-        .onChange((value: boolean): void => this.onChange(value))
+        .enabled(this.switchEnabled)
+        .opacity(this.switchEnabled ? 1 : 0.38)
+        .onChange((value: boolean): void => {
+          if (!this.switchEnabled) { return; }
+          this.onChange(value);
+        })
     }
     .width('100%').constraintSize({ minHeight: 56 })
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -46,7 +62,10 @@ export struct ConfigGlassSwitch {
     .backdropBlur(resolveGlassBlurRadius(16))
     .borderRadius(12)
     .margin({ left: 12, right: 12, bottom: 6 })
-    .onClick(() => this.onChange(!this.checked))
+    .onClick(() => {
+      if (!this.switchEnabled) { return; }
+      this.onChange(!this.checked);
+    })
   }
 }
 
