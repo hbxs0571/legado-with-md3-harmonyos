@@ -579,7 +579,10 @@ export struct BookshelfPage {
   /**
    * 读取当前窗口方向（F1）：window.getLastWindow 取窗口矩形，width > height 即横屏；
    * 同时订阅 windowSizeChange，旋转后立刻刷新 isLandscape。
-   * 网格容器的 onAreaChange 也会再兜底一次（组件级尺寸回调，旋转必触发）。
+   *
+   * 这是判方向的**唯一**来源，对齐上游 `BookshelfScreen.kt:1698-1699` 读系统配置方向。
+   * 网格容器的 onAreaChange 不再参与判方向（它只记宽度）：组件测量尺寸会被选择模式
+   * 插入工具条、顶栏换按钮等重排影响，不能当作屏幕方向。
    */
   private resolveWindowOrientation(): void {
     const context = this.getUIContext().getHostContext();
@@ -4705,16 +4708,18 @@ export struct BookshelfPage {
           // editMode(true) 是 ForEach.onMove 生效的前提，与分组网格同一套写法（:138）。
           .editMode(this.canReorderBooks())
           .onAreaChange((_oldArea: Area, newArea: Area) => {
-            // 记下网格可用宽度，封面宽度按格子宽度换算（见 bookshelfCoverSlotWidth）
+            // 记下网格可用宽度，封面宽度按格子宽度换算（见 bookshelfCoverSlotWidth）。
+            //
+            // 这里只记宽度，不判方向：上游判横竖屏只认系统配置方向
+            // （`BookshelfScreen.kt:1698-1699` 的 `LocalConfiguration.current.orientation`
+            // == `ORIENTATION_LANDSCAPE`，另有 `:63-64`、`:524-525` 同口径），
+            // 与任何组件自身的测量尺寸无关。原先这里用 `width > height` 兜底判方向，
+            // 只要某一帧 Grid 高度报成 0 或极小就判成横屏，把全局 `isLandscape` 写脏；
+            // 而 Grid 尺寸稳定后 onAreaChange 不再回调，一次误判会一直保留
+            // ——书架因此变成一行七本（B-09 / B-12）。方向交给 `resolveWindowOrientation()`。
             const width = parseFloat(String(newArea.width));
-            const height = parseFloat(String(newArea.height));
             if (Number.isFinite(width) && Math.abs(width - this.bookshelfGridWidth) > 0.5) {
               this.bookshelfGridWidth = width;
-            }
-            // 旋转会改变容器宽高，这里再兜底刷新一次方向（窗口尺寸回调之外的第二道保险）。
-            if (Number.isFinite(width) && Number.isFinite(height)) {
-              const landscape: boolean = width > height;
-              if (landscape !== this.isLandscape) { this.isLandscape = landscape; }
             }
           })
           .onScroll(() => {

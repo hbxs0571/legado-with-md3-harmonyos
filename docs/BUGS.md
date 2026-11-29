@@ -449,7 +449,7 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 
 ## 九、书架滑动时列数变七（B-09 ~ B-11）
 
-> 追加时间：2026-11-27。核查对象：`entry/src/main/ets/pages/BookshelfPage.ets`（4,840 行）。
+> 追加时间：2026-11-27。核查对象：`entry/src/main/ets/pages/BookshelfPage.ets`（4,844 行）。
 > 一句话结论：**不是滑动手势错乱，是「屏幕方向」被组件区域尺寸误判后，列数从 3 跳到 7，而封面宽度按设置值写死不随格子缩放。**
 
 ### 9.1 现象
@@ -469,14 +469,14 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 
 四步，每步都有行号：
 
-1. **`isLandscape` 被判成 `true`。** 这个 `@State`（`:312`，默认 `false`）只有两个语义正确的写点（`:586` 窗口矩形、`:589` `windowSizeChange`），第三个写点（**:4713**，挂在 Grid 的 `onAreaChange` 上）拿**组件自身**的宽高判方向。
-2. **七个 `active*()` 全部按它二选一。** `:2886` `activeLayoutMode` / `:2892` `activeGridColumns` / `:2898` `activeListColumns` / `:2920` `activeDraftLayoutMode` / `:2926` `activeDraftGridColumns` / `:2932` `activeDraftListColumns` / `:2938` `activeFolderLayoutMode` / `:2944` `activeFolderGridColumns` / `:2950` `activeFolderListColumns`。
-3. **列数从 3 变 7。** `:2979` `bookshelfColumnCount()` = `Math.max(1, Math.round(mode === 1 ? this.activeGridColumns() : this.activeListColumns()))`；默认值竖屏 **3**（`model/BookshelfLayout.ets:187`）、横屏 **7**（`:210`），与上游 `BookshelfSettingsRepository.kt:57`/`:59` 同口径。`:2970` `bookshelfColumnsTemplate()` 拼 7 个 `1fr`。
-4. **封面不跟着缩。** `:3059-3064` `gridCoverColumnWidth()` 取设置值 120vp（默认 `BookshelfLayout.ets:193`），`:4588` `.width(this.gridCoverColumnWidth()).aspectRatio(5 / 7)`。竖屏可用宽 365vp 减左右 padding 24、减 6 个 8vp 缝隙 = 293vp，7 列每格 41vp（`bookshelfCoverSlotWidth()` 再减 8 给封面留白，实为 33vp）；而卡片仍按 120vp 画，7 张共 840vp 挤进 293vp ⇒ 需要约 2.9 倍宽度，视觉上就是「挤在一起、溢出格子」。
+1. **`isLandscape` 被判成 `true`。** 这个 `@State`（`:312`，默认 `false`）只有两个语义正确的写点（`:590` 窗口矩形、`:593` `windowSizeChange`），第三个写点（原 **`:4717`**，挂在 Grid 的 `onAreaChange` 上，**已删**）拿**组件自身**的宽高判方向。
+2. **九个 `active*()` 全部按它二选一。** `:2892` `activeLayoutMode` / `:2898` `activeGridColumns` / `:2904` `activeListColumns` / `:2926` `activeDraftLayoutMode` / `:2932` `activeDraftGridColumns` / `:2938` `activeDraftListColumns` / `:2944` `activeFolderLayoutMode` / `:2950` `activeFolderGridColumns` / `:2956` `activeFolderListColumns`。
+3. **列数从 3 变 7。** `:2986` `bookshelfColumnCount()` = `Math.max(1, Math.round(mode === 1 ? this.activeGridColumns() : this.activeListColumns()))`；默认值竖屏 **3**（`model/BookshelfLayout.ets:187`）、横屏 **7**（`:210`），与上游 `BookshelfSettingsRepository.kt:57`/`:59` 同口径。`:2977` `bookshelfColumnsTemplate()` 拼 7 个 `1fr`。
+4. **封面不跟着缩。** `:3066-3071` `gridCoverColumnWidth()` 取设置值 120vp（默认 `BookshelfLayout.ets:193`），`:4588` `.width(this.gridCoverColumnWidth()).aspectRatio(5 / 7)`。竖屏可用宽 365vp 减左右 padding 24、减 6 个 8vp 缝隙 = 293vp，7 列每格 41vp（`bookshelfCoverSlotWidth()` 再减 8 给封面留白，实为 33vp）；而卡片仍按 120vp 画，7 张共 840vp 挤进 293vp ⇒ 需要约 2.9 倍宽度，视觉上就是「挤在一起、溢出格子」。
 
-### 9.3 根因一（B-09，主要）：用组件区域尺寸判屏幕方向
+### 9.3 根因一（B-09，主要）：用组件区域尺寸判屏幕方向（已修）
 
-本地（`BookshelfPage.ets:4703-4715`）：
+本地（`BookshelfPage.ets:4710-4727`，**修复前**）：
 
 ```typescript
 .onAreaChange((_oldArea: Area, newArea: Area) => {
@@ -504,11 +504,11 @@ val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCA
 
 **口径错在哪**：Grid 的高度 = 整页高减顶栏，竖屏下恒远大于宽。它只有在**某一帧高度报成 0 或极小**时才会被读成「宽 > 高」。也就是说，`width > height` 这个判据在竖屏正常布局下永远为假，只能在异常帧为真——而它一旦为真就直接改了全局方向状态，没有二次确认、没有回退时限。注释 `:4710` 的意图是「旋转时兜底」，但实际效果是「任何让 Grid 矮于宽的瞬间都当旋转」。
 
-### 9.4 根因二（B-10）：0 值守卫漏了高度侧
+### 9.4 根因二（B-10）：0 值守卫漏了高度侧（随 B-09 同批消失）
 
-`:4711` 的守卫是 `Number.isFinite(width) && Number.isFinite(height)` —— **`Number.isFinite(0)` 为 `true`**，所以 `height = 0` 直接进比较，得 `landscape = true`。
+`:4716` 的守卫是 `Number.isFinite(width) && Number.isFinite(height)` —— **`Number.isFinite(0)` 为 `true`**，所以 `height = 0` 直接进比较，得 `landscape = true`。
 
-同一回调里宽度侧是有 0 值意识的：`:3031` `bookshelfCoverSlotWidth()` 开头 `if (this.bookshelfGridWidth <= 0) { return 0; }`、`:3063` `return slot > 0 ? slot : 84`（格子宽未知时给上游形参默认值 84）。**作者知道尺寸在首帧会拿到 0，只在宽度侧做了守卫，高度侧没有。** 这是本仓内部的证据，不是外部推断。
+同一回调里宽度侧是有 0 值意识的：`:3037` `bookshelfCoverSlotWidth()` 开头 `if (this.bookshelfGridWidth <= 0) { return 0; }`、`:3069` `return slot > 0 ? slot : 84`（格子宽未知时给上游形参默认值 84）。**作者知道尺寸在首帧会拿到 0，只在宽度侧做了守卫，高度侧没有。** 这是本仓内部的证据，不是外部推断。
 
 ### 9.5 能拿到「矮于宽」的帧：候选与把握程度
 
@@ -523,7 +523,7 @@ val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCA
 
 ### 9.6 根因三（B-11，放大器）：封面宽度按设置值写死，不随格子缩放
 
-`BookshelfPage.ets:3059-3064`：
+`BookshelfPage.ets:3066-3071`：
 
 ```typescript
 private gridCoverColumnWidth(): number {
@@ -542,25 +542,25 @@ private gridCoverColumnWidth(): number {
 
 | 编号 | 严重度 | 类别 | 一句话 | 证据（`BookshelfPage.ets` 为主） |
 | --- | --- | --- | --- | --- |
-| B-09 | 高 | 口径错误 | 用 Grid 组件的宽高判屏幕方向；竖屏只要有一帧 Grid 矮于宽就把整个书架切到横屏那套设置 | `:4711-4714`（判据）vs 上游 `BookshelfScreen.kt:1698-1699`（`LocalConfiguration.current.orientation`）；另有 `:63-64`/`:524-525` 同口径 |
-| B-10 | 中 | 防御缺口 | 守卫用 `Number.isFinite`，0 是 finite，`height = 0` 直接判成横屏；宽度侧有 `<= 0` 守卫，高度侧没有 | `:4711` vs `:3031`/`:3063`（宽度侧 0 值处理） |
-| B-11 | 低 | 放大器（非缺陷） | 封面宽固定取设置值 120vp、不与格子宽取小，列数一变就横向溢出 | `:3059-3064` + `:4588` + `model/BookshelfLayout.ets:193`（默认 120）；对齐上游 `BookItem.kt:839`/`:107` |
+| B-09 | 高 | 口径错误 | 用 Grid 组件的宽高判屏幕方向；竖屏只要有一帧 Grid 矮于宽就把整个书架切到横屏那套设置 | **已修**：原 `:4715-4718`（判据）已删，`onAreaChange` 现为 `:4710-4727` 只记宽度；上游 `BookshelfScreen.kt:1698-1699`（`LocalConfiguration.current.orientation`）另有 `:63-64`/`:524-525` 同口径 |
+| B-10 | 中 | 防御缺口 | 守卫用 `Number.isFinite`，0 是 finite，`height = 0` 直接判成横屏；宽度侧有 `<= 0` 守卫，高度侧没有 | **已随 B-09 消失**：原 `:4716` 已删；宽度侧守卫在 `:3037`/`:3069` |
+| B-11 | 低 | 放大器（非缺陷） | 封面宽固定取设置值 120vp、不与格子宽取小，列数一变就横向溢出 | `:3066-3071` + `:4588` + `model/BookshelfLayout.ets:193`（默认 120）；对齐上游 `BookItem.kt:839`/`:107`。**不改** |
 
 三条里 **只有 B-09 会让用户看见变化**；B-10 是它为什么「偶尔」发生、B-11 是它为什么「看起来是挤」而不是「变小」。
 
 ### 9.8 方案
 
-**P1（一行级，推荐先做）：删掉 Grid 上的方向判定，只保留尺寸。**
+**P1（一行级，推荐先做）：删掉 Grid 上的方向判定，只保留尺寸。（已完成）**
 
-把 `:4710-4714` 整段去掉，`onAreaChange` 只留宽度（`:4705-4709`）。方向由 `:586`/`:589` 两处负责——它们读的是窗口矩形与 `windowSizeChange` 的 px 尺寸，语义正确、旋转必触发，注释 `:575-579` 自己也是这么写的（「同时订阅 `windowSizeChange`，旋转后立刻刷新 `isLandscape`」）。`onAreaChange` 那条「第二道保险」是多出来的，且保险本身有风险。
+把原 `:4715-4718` 整段去掉（`onAreaChange` 现为 `:4710-4727`，只留宽度记录）。方向由 `:590`/`:593` 两处负责——它们读的是窗口矩形与 `windowSizeChange` 的 px 尺寸，语义正确、旋转必触发，注释 `:575-582` 自己也是这么写的（「同时订阅 `windowSizeChange`，旋转后立刻刷新 `isLandscape`」）。`onAreaChange` 那条「第二道保险」是多出来的，且保险本身有风险。
 
 验收：竖屏滑动到顶/底、下拉刷新、切分组、进出搜索态各 3 次，列数始终 3；旋转一次，列数按横屏设置生效（默认 7），旋回竖屏回 3。
 
-**P2（若坚持要组件级兜底）：把判据换成屏幕尺寸，不用组件尺寸。** 按最高约束第 3 条，这一档只有在能交出「`windowSizeChange` 在某种情形下确实不触发」的证据（平台文档或 SDK 声明行号）时才允许存在；拿不出证据就不做——P1 已足够，组件级兜底是本地自加的保险，上游没有。
+**P2（若坚持要组件级兜底）：把判据换成屏幕尺寸，不用组件尺寸。（未做，也不需要）** 按最高约束第 3 条，这一档只有在能交出「`windowSizeChange` 在某种情形下确实不触发」的证据（平台文档或 SDK 声明行号）时才允许存在；拿不出证据就不做——P1 已足够，组件级兜底是本地自加的保险，上游没有。
 
 可用 `@ohos.display` 的 `display.getDefaultDisplaySync()`（拿到 `width`/`height`，px）或继续用 `window.getWindowProperties().windowRect`，与 `:586` 同一口径；并且**必须**加两道守卫：`height > 0 && width > 0`（不是 `isFinite`），以及「翻转需连续两帧一致」或「只在面积变化超过阈值时才接受」——避免中间帧翻转。
 
-**P3（可选，观测）：在 `:4711` 前后打一行 `hilog`，记录 `width/height` 与翻转方向。** 上机滑动一次就能确认 9.5 里哪条候选是真的。这一条不改行为，只取证据，建议与 P1 分开做（P1 会删掉这行）。
+**P3（可选，观测）：在原 `:4716` 前后打一行 `hilog`，记录 `width/height` 与翻转方向。（P1 已删该处，本条作废）** 上机滑动一次就能确认 9.5 里哪条候选是真的。这一条不改行为，只取证据，建议与 P1 分开做（P1 会删掉这行）。
 
 **不推荐**：
 
@@ -573,11 +573,11 @@ private gridCoverColumnWidth(): number {
 # 1) 三个方向写点（只有第三个用组件尺寸）
 grep -n "isLandscape" entry/src/main/ets/pages/BookshelfPage.ets
 
-# 2) Grid 的 onAreaChange 全文
-sed -n "4703,4715p" entry/src/main/ets/pages/BookshelfPage.ets
+# 2) Grid 的 onAreaChange 全文（改后只剩宽度记录，不应再有 width > height）
+sed -n "4710,4727p" entry/src/main/ets/pages/BookshelfPage.ets
 
-# 3) 宽度侧的 0 值守卫（与高度侧对比）
-sed -n "3030,3038p;3059,3064p" entry/src/main/ets/pages/BookshelfPage.ets
+# 3) 宽度侧的 0 值守卫
+sed -n "3037,3045p;3066,3071p" entry/src/main/ets/pages/BookshelfPage.ets
 
 # 4) 列数默认值与封面宽默认值
 grep -n "bookshelfLayoutGridPortrait\|bookshelfLayoutGridLandscape\|bookshelfGridCoverWidth" entry/src/main/ets/model/BookshelfLayout.ets
@@ -594,7 +594,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 - **没上机复现。** 三条根因都是静态推导：B-09 是口径对照（组件尺寸 vs 系统配置）、B-10 是 `Number.isFinite(0) === true` 的语言事实、B-11 是宽度算式的算术。没有一次滑动录屏，也没有那一帧 `width/height` 的日志。
 - **没确证「哪一帧 Grid 矮于宽」。** 9.5 的四条候选全部标了「静态推断，未验」。用户描述能确定的是「列数变成 7」这个结果，中间那一环要 P3 的日志才能钉死。
 - **没量七列实际的溢出像素。** 9.2 第 4 步的 293vp / 41vp（减 8 为 33vp）/ 840vp 全是按「屏宽 365vp、左右内边距 12×2、缝隙 8×6、封面宽默认 120vp」算出的，未考虑真机的实际 vp 宽与用户改过的封面宽度设置。
-- **没改任何代码。** 本轮只读，只追加本节。
+- **本节写完后按 P1 落了码**：`onAreaChange` 删掉方向判定，只留宽度记录（见 9.3 的「已修」与 9.8 P1）。B-11 按上游保持不变，P2/P3 未做。
 
 ## 十、选择模式与布局面板的三处交互缺陷（B-12 ~ B-15）
 
@@ -623,18 +623,18 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 1. 列数默认值：竖屏网格 **3**（`entry/src/main/ets/model/BookshelfLayout.ets:187`），横屏网格 **7**（`:210`），列表列数两个方向都是 **1**（`:188`/`:211`）。
 2. 列数公式：`entry/src/main/ets/pages/BookshelfPage.ets:2979` `bookshelfColumnCount()` = `Math.max(1, Math.round(mode === 1 ? this.activeGridColumns() : this.activeListColumns()))`。要得到 7，只能是 `mode === 1` 且 `activeGridColumns() === 7`。
 3. `activeGridColumns()`（`:2891-2894`）只看 `this.isLandscape`：真取横屏值、假取竖屏值。**没有第三个输入。**
-4. 全仓 `isLandscape` 的赋值只有三处（`grep -n "isLandscape" …` 命中 `:586`、`:589`、`:4713`）：
+4. 全仓 `isLandscape` 的赋值只有三处（`grep -n "isLandscape" …` 命中 `:590`、`:593`、原 `:4717`——**第三处已删**）：
    - `:586` `this.isLandscape = rect.width > rect.height;` —— 读 `window.getLastWindow(…).getWindowProperties().windowRect`，是**窗口矩形**；竖屏下 `width < height` 恒成立，写不出 true。
-   - `:589` `windowSizeChange` 回调，读 `size.width / size.height`，同为窗口尺寸，同上。
-   - `:4712-4713` `const landscape: boolean = width > height;`，读的是 **Grid 自身的测量区域**（`newArea.width / newArea.height`）。
+   - `:589` `windowSizeChange` 回调（`:593`），读 `size.width / size.height`，同为窗口尺寸，同上。
+   - 原 `:4716-4717` `const landscape: boolean = width > height;`，读的是 **Grid 自身的测量区域**（`newArea.width / newArea.height`）。**已删**。
 
-**结论（排他）**：竖屏下出现一行 7 本，只能是 `:4713` 写的。前两处读窗口矩形，逻辑上不可能给出 true。
+**结论（排他）**：竖屏下出现一行 7 本，只能是原 `:4717` 写的。前两处读窗口矩形，逻辑上不可能给出 true。该写点已删，B-12 随 B-09 一并消失。
 
 这一条把「可能还有第四个写点」这种怀疑关掉了。所以 B-12 不是新根因，**它是 B-09 在某个具体交互上稳定踩中的结果**，修复点与 9.8 的 P1 是同一行。
 
 #### 10.2.2 为什么「非常稳定」
 
-`isLandscape` 被写成 true 之后，只有两条路能改回来：`:4714`（Grid 再次 onAreaChange）或 `:589`（窗口尺寸变化）。Grid 尺寸一旦稳定，onAreaChange 不再回调 —— **一次误判会一直保留，直到下一次重排或旋转。**
+`isLandscape` 被写成 true 之后，只有两条路能改回来：原 `:4718`（Grid 再次 onAreaChange，**已删**）或 `:593`（窗口尺寸变化）。Grid 尺寸一旦稳定，onAreaChange 不再回调 —— **一次误判会一直保留，直到下一次重排或旋转。**
 
 选择模式恰好每次都触发重排：`if (this.selectionMode)` 在 Grid **上方**插入一条选择工具条（`:4313-4350`，`Row` 里是关闭按钮 + 已选计数 + 分组 chip），同时顶栏把 actions 换成 6 个按钮（`:4132` 起）、`hasNavigation` 打开（`:4215`）。Column 的剩余高度因此变化，Grid 重新测量，`onAreaChange` 必然回调一次。
 
@@ -644,7 +644,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 那次回调的 `height` 到底报多少，静态读不出来。两种都能成立：
 
-- **报 0**：`:4711` 的 `Number.isFinite(width) && Number.isFinite(height)` 放行（`Number.isFinite(0) === true`），`365 > 0` 为真 ⇒ 判成横屏。这正是 B-10 说的高度侧缺 0 值守卫。
+- **报 0**：原 `:4716` 的 `Number.isFinite(width) && Number.isFinite(height)` 放行（`Number.isFinite(0) === true`），`365 > 0` 为真 ⇒ 判成横屏。这正是 B-10 说的高度侧缺 0 值守卫。
 - **报中间帧的小值**：工具条插入、Grid 尚未拿到最终高度时给一个远小于宽度的值，同样判成横屏。
 
 两者都对得上「很稳定」，但**要钉死得靠日志**（10.8 第 2 条给了一条只读取法）。本节不假装已经知道。
@@ -694,17 +694,17 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 1. **同时显示**：点任意一行的值文本，8 个 `bindPopup` 一起拿到 show=true。同一状态驱动多个弹层时，弹几个、叠几层不由代码决定。
 2. **选项串行**：每个弹层的 `options / current / onPick` 是各自那次调用捕获的（`LayoutOptionsMenu`，`:3182-3190`），哪个弹层在最上层，用户点的选项就走它的 `onPick` —— **可能落到另一行**。
 
-`layoutMenuVisible` 的写点全集（`grep -n layoutMenuVisible`）：`:285` 声明、`:3167` 取反、`:3175` 回写、`:3187` 选项回调里置 false。**`openLayoutSheet()`（`:3128-3135`）打开面板时不重置它。**
+`layoutMenuVisible` 的写点全集（`grep -n layoutMenuVisible`）：`:285` 声明、`:3174` 取反、`:3182` 回写、`:3194` 选项回调里置 false。**`openLayoutSheet()`（`:3135-3143`）打开面板时不重置它。**
 
 这一条对得上用户描述里的「其他行我没试」：只要点过一次别的行，弹层状态就串了。
 
 ### 10.5 B-15：关面板不清弹层开关，下次打开弹层直接挂出来
 
-`bindSheet` 的 `onDisappear`（`:4770`）一口气清 15 个赋值（14 个不同状态）：`showMoveGroupSheet`、`showGroupManager`、`showLayoutSheet`、`showLogSheet`、`showTagColorPage`、`showTagColorPicker`、`showRulePasteAuthorization`（重复写了一次）、`showTagRuleEdit`、`tagRuleMenuVisible`、`showAiAutoGroup`、`aiMoveMenuKey`、`showGroupEditor`、`showImportSheet`、`showExportSheet`。
+`bindSheet` 的 `onDisappear`（`:4779`）一口气清 15 个赋值（14 个不同状态）：`showMoveGroupSheet`、`showGroupManager`、`showLayoutSheet`、`showLogSheet`、`showTagColorPage`、`showTagColorPicker`、`showRulePasteAuthorization`（重复写了一次）、`showTagRuleEdit`、`tagRuleMenuVisible`、`showAiAutoGroup`、`aiMoveMenuKey`、`showGroupEditor`、`showImportSheet`、`showExportSheet`。
 
 **唯独没有 `layoutMenuVisible`。**
 
-链条：上次在面板里点过某个值文本（flag=true）→ 直接下滑收起面板、或点「完成」（`submitLayout()` 第一行就把 `showLayoutSheet = false`，`:3145`）→ sheet 收起，`onDisappear` 跑完，flag 仍是 true → 下次点「布局」打开面板 → 第一个 `LayoutMenuRow`（分组样式）一渲染就 `bindPopup(true)`，**8 个弹层同时以显示态挂出** → 它们在面板之上，点「完成」先落到弹层上。
+链条：上次在面板里点过某个值文本（flag=true）→ 直接下滑收起面板、或点「完成」（`submitLayout()` 第一行就把 `showLayoutSheet = false`，`:3151`）→ sheet 收起，`onDisappear` 跑完，flag 仍是 true → 下次点「布局」打开面板 → 第一个 `LayoutMenuRow`（分组样式）一渲染就 `bindPopup(true)`，**8 个弹层同时以显示态挂出** → 它们在面板之上，点「完成」先落到弹层上。
 
 这是「连完成按钮都无法点了」**最可能**的解释。标注如下：
 
@@ -715,10 +715,10 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 | 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
 | --- | --- | --- | --- | --- |
-| B-12 | 高 | 方向判定 | 选择模式稳定变一行 7 本，根因是 Grid 的 onAreaChange 用组件自身宽高判横竖屏，一次误判长期保留 | `entry/src/main/ets/pages/BookshelfPage.ets:4711` `:4712` `:4713`；`:2979`；`:2891-2894`；`model/BookshelfLayout.ets:187` `:210` |
-| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | `BookshelfPage.ets:3229-3232`（`LayoutSliderRow` 按值传参）、`:3155-3158`（`LayoutMenuRow`）、`:3629-3630`、`:4768` |
-| B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | `BookshelfPage.ets:285`、`:3167`、`:3168`、`:3175`、`:3187`；调用点 `:3360` `:3369` `:3388` `:3407` `:3422` `:3424` `:3430` `:3439` |
-| B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | `BookshelfPage.ets:4770`、`:3128-3135` |
+| B-12 | 高 | 方向判定 | 选择模式稳定变一行 7 本，根因是 Grid 的 onAreaChange 用组件自身宽高判横竖屏，一次误判长期保留 | **已修**（与 B-09 同一次改动）：原 `:4715-4718` 已删；`:2986`；`:2892-2904`；`model/BookshelfLayout.ets:187` `:210` |
+| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | `BookshelfPage.ets:3236-3241`（`LayoutSliderRow` 按值传参）、`:3162-3165`（`LayoutMenuRow`）、`:3637`、`:4777` |
+| B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | `BookshelfPage.ets:285`、`:3174`、`:3175`、`:3182`、`:3194`；调用点 `:3367` `:3376` `:3395` `:3414` `:3429` `:3431` `:3437` `:3446` |
+| B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | `BookshelfPage.ets:4779`、`:3135-3143` |
 
 没有一条能靠单测抓出来：B-12 是组件测量时机，B-13 是 ArkUI 刷新语义，B-14/B-15 是状态归属。**都属「静态比对最便宜」那类。**
 
@@ -728,8 +728,8 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 三步，同一处状态：
 
-1. `onDisappear`（`:4770`）的清理列表补上 `layoutMenuVisible = false`，并确认它和已清的 14 个状态在同一处、同一风格（**不要只在新写的地方补，要读现有那 15 个赋值的位置一起改**）。
-2. `openLayoutSheet()`（`:3128-3135`）开头补一次 `this.layoutMenuVisible = false;`，与「打开面板即干净态」一致。
+1. `onDisappear`（`:4779`）的清理列表补上 `layoutMenuVisible = false`，并确认它和已清的 14 个状态在同一处、同一风格（**不要只在新写的地方补，要读现有那 15 个赋值的位置一起改**）。
+2. `openLayoutSheet()`（`:3135-3143`）开头补一次 `this.layoutMenuVisible = false;`，与「打开面板即干净态」一致。
 3. 把共用一个布尔改成按行独立：`@State layoutMenuVisible: boolean` 换成 `@State layoutMenuOpenKey: string = ''`，`LayoutMenuRow` 增加 `openKey: string` 参数，值文本点击改成 `this.layoutMenuOpenKey = this.layoutMenuOpenKey === this.openKey ? '' : this.openKey;`，`bindPopup` 的 show 条件改成 `this.layoutMenuOpenKey === this.openKey`，`onStateChange` 里 `if (!isVisible && this.layoutMenuOpenKey === this.openKey) { this.layoutMenuOpenKey = ''; }`。8 个调用点各给一个唯一字符串（可直接用行标题）。
 
 第 3 步的验收：随便点两行，任何时刻只有当前那行弹层可见；点第一行的选项后，落到的是第一行的字段。**这一条同时把 B-14 的「选项串行」和 B-15 的「残留」一起关掉**，因为残留的键在下次打开时会被第 2 步清掉。
@@ -741,16 +741,16 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 原因未定，所以不许直接开工。验证分两种，任选一种（都不需要改代码）：
 
 1. **只读观察**：打开面板，点「网格列数」那行的 `+`，看数值文本是否 +1；再看「排序方式」那行的值文本是否跟着变。数值不动 ⇒ B-13 成立。
-2. **加日志**：在 `updateLayoutDraft`（`:3138-3142`）和 `LayoutSheetContent` 的 `Scroll` 里各打一条 `hilog`，看草稿对象是否真的换了、builder 是否重跑。
+2. **加日志**：在 `updateLayoutDraft`（`:3145-3149`）和 `LayoutSheetContent` 的 `Scroll` 里各打一条 `hilog`，看草稿对象是否真的换了、builder 是否重跑。
 
 确认成因后对照修：
 
 - **若成因是 `bindSheet` builder 不刷新**：把面板内容抽成独立 `@Component`（例如 `BookshelfLayoutSheet`），状态用 `@Link layoutDraft` 传入。这是正路，也是上游的形状 —— 上游 `BackupConfigSheet` / 各 `*Sheet` 都是独立 composable（`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/` 下的 `*Sheets.kt`），不是把内容塞在调用处的 lambda 里。
 - **若成因是 `@Builder` 按值传参**：把 `LayoutSliderRow` / `LayoutMenuRow` 的状态参数从 `number` 改成对象（例如直接传 `layoutDraft` 与字段名），或把它们改成独立 `@Component`。**不要用「把 value 包一层再解构」的方法蒙，那不改语义。**
 
-#### P3：B-12 与第九节的 P1 是同一次改动
+#### P3：B-12 与第九节的 P1 是同一次改动（已完成）
 
-删 `:4714-4718` 那五行（`if (Number.isFinite(width) && Number.isFinite(height))` 整块，含 `:4716` 判方向、`:4717` 赋值），`onAreaChange` 只留 `:4705-4713` 的宽度记录。方向交给 `:586`（窗口矩形）与 `:589`（`windowSizeChange`）。
+删原 `:4715-4718` 那四行（`if (Number.isFinite(width) && Number.isFinite(height))` 整块，含判方向与赋值），`onAreaChange` 现为 `:4710-4727`，只留宽度记录。方向交给 `:590`（窗口矩形）与 `:593`（`windowSizeChange`）。
 
 这一步**必须与 9.8 的 P1 一起做、一起提交**，因为它们是同一个缺陷（B-09）的同一行，分两次改会留下「第一次改了宽度、方向还是老的」的中间态。验收：竖屏进入选择模式不再变七列；横屏旋转后仍是七列（说明 `:586`/`:589` 这条链还在工作）。
 
