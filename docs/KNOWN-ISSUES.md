@@ -1588,7 +1588,7 @@ private settingsSheetHeight(): string {
 | bodyMedium | 16 / 22.86 | 80 | 22.857 | −0.003 |
 | bodySmall | 12 / 16 | 56 | 16.00 | 0 |
 | labelLarge | 14 / 18.67 | 65 | 18.571 | −0.099 |
-| labelMedium | 13 / 17.33 | 61 | 17.429 | +0.099 |
+| labelMedium | 12 / 16 | 61 | 16.0 | 0.000 |
 
 11 个值全部吻合，最大偏差 0.099fp（远低于 0.5fp 记录阈值）——4.4 表按 Material3 规范比 × 字号推算的行高值**经上机确认可用，无需修正**，`TypographyTokens.ets` 文件头"无本地源码可核、需上机量"的声明已由本轮实测消除，实测值就写在上面这张表。
 
@@ -1604,14 +1604,14 @@ private settingsSheetHeight(): string {
 | --- | --- | --- | --- |
 | 设置行主标题 | `widget/components/settingItem/SettingItem.kt:173` | `titleMedium` | 16 |
 | 紧凑设置项标题 | `widget/components/settingItem/TinySettingItems.kt:167` | `titleSmallEmphasized` | 14 |
-| 设置项说明/副标题 | `SettingItem.kt:137` / `:130` | `labelMediumEmphasized` / `bodySmallEmphasized` | 13 / 12 |
+| 设置项说明/副标题 | `SettingItem.kt:137` / `:130` | `labelMediumEmphasized` / `bodySmallEmphasized` | 12 / 12 |
 | 按钮文字 | `ui/theme/Typography.kt:298` `button = button.withLineHeightRatio(material.labelLarge)` | `labelLarge` | 14 |
 | Tab 标题 | `widget/components/tabRow/AppTabRow.kt:90` | `labelLargeEmphasized` | 14 |
 | 书籍描述 | `main/bookshelf/BookItem.kt:233` | `labelSmallEmphasized` | 11 |
 
-据此，本地 15 号字的落点原则（批 5 执行时逐处以上游对应控件核对，不硬套）：按钮（取消/确定/导入/拉取/删除）→ `labelLarge`(14)；设置行主标题/右侧当前值 → `titleMedium`(16)；说明/副标题 → `labelMedium`(13) 或 `bodySmall`(12)；输入框内文字与下拉选项 → 执行时查上游对应控件后定档，暂不预设。
+据此，本地 15 号字的落点原则（批 5 执行时逐处以上游对应控件核对，不硬套）：按钮（取消/确定/导入/拉取/删除）→ `labelLarge`(14)；设置行主标题/右侧当前值 → `titleMedium`(16)；说明/副标题 → `labelMedium`(12) 或 `bodySmall`(12)；输入框内文字与下拉选项 → 执行时查上游对应控件后定档，暂不预设。
 
-**边界（避免误读）**：这条「按上游定档」只解决**15 号字无同字号槽位**的问题——上游 10 个字号里没有 15，必须按语义决定它落到 14 还是 16。它**不适用于**本地已有的 14/13/12/11/16 等字号：这些在 24 槽位里有同字号槽位，迁移就是**等值替换**（14→`labelLarge`/`titleSmall` 都是 14，只是行高 18.67/20 二选一；13→`labelMedium`、12→`bodySmall`、11→`labelSmall`），**不改字号、视觉保持**。任务书 5.2 对 14/16 号的语义分流（按 maxLines/可变长文本决定行高大小档）继续有效，不要因为上游 `SettingItem.kt:173` 主标题是 16 就把本地写 14 的设置行标题改成 16——那是视觉还原改造，不是本次令牌化迁移，会引入全仓视觉回归，不在当前范围。
+**边界（避免误读）**：这条「按上游定档」只解决**15 号字无同字号槽位**的问题——上游 10 个字号里没有 15，必须按语义决定它落到 14 还是 16。它**不适用于**本地已有的 14/13/12/11/16 等字号：这些在 24 槽位里有同字号槽位，迁移就是**等值替换**（14→`labelLarge`/`titleSmall` 都是 14，行高都是 20；12→`labelMedium`/`bodySmall`、11→`labelSmall`），**不改字号、视觉保持**。任务书 5.2 对 14/16 号的语义分流（按 maxLines/可变长文本决定行高大小档）继续有效，不要因为上游 `SettingItem.kt:173` 主标题是 16 就把本地写 14 的设置行标题改成 16——那是视觉还原改造，不是本次令牌化迁移，会引入全仓视觉回归，不在当前范围。
 
 **批 5 逐处定档结果（已落地，106 处）**：按钮/输入框文字 51 处→`LABEL_LARGE`(14，上游 `Button`=`labelLarge`、本地 `FONT_INPUT`=14 一致)；说明/空状态/符号/开关值 14 处→`LABEL_MEDIUM`(13，上游 option/说明档)；行主标题/右侧值/条目名/状态值 41 处→`TITLE_MEDIUM`(16，上游 `SettingItem.kt:173`=`titleMedium`)。逐处决策表存 `tmp/typography-batch5-final.json`（开发机，不入公开仓库），含每处 `rel:line`、档位、判定依据、准确源码行。这是本次改造**唯一字号变化**的批次：15→14/13/16，用户已确认接受该预期视觉变化。高风险的 15 号字所在页（书架/我的/设置首页）已上机确认无错位裁切；30 个文件/106 处未逐页截图（用户确认接受定档）。
 

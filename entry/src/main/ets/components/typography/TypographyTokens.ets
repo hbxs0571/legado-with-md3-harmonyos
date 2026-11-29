@@ -14,47 +14,53 @@
  * 所以这里把「比例 × 字号」预乘成绝对 fp。全局字号缩放的响应性没有丢：
  * pages/Index.ets:3869 的 setFontSizeScale 会缩放 fp，行高跟着一起缩，效果与上游 em 一致。
  *
- * 数值来源与可信度：
- * 字号取自 Typography.kt:19-39 的 15 条 .sp 注释（去重后 10 个值）；
- * 行高比取自 Material3 Typography() 无参构造的官方规范值（如 bodyLarge 16/24 = 1.5）。
- * 后者无法从本地依赖源码核到——取证时 ~/.gradle 不存在、上游 app/build 不存在，
- * 没有 material3 源码可比。上机量过真实行高后，以上机值为准并更新本注释。
+ * 数值来源与可信度（2026-11-29 重核，全量改到 material 引擎）：
+ * 上游有两条排版路径，默认走 material：
+ *   - FeatureSettingsRepositories.kt:287 `composeEngine = compatDsString(PreferKey.composeEngine) ?: "material"`
+ *   - ThemeResolver.kt:98 `fun isMiuixEngine(composeEngine) = composeEngine.equals("miuix", ignoreCase = true)`
+ *   - AppTheme.kt:196-207 据此二选一；material 分支 = MaterialThemeWrapper。
+ *   - ThemeComponents.kt:257 `val base = Typography()` 是 **M3 原生无参构造**，
+ *     :286 `materialTypography.toLegadoTypography()` 把 12 个槽位原样照搬（Typography.kt:96-122）。
+ * 所以 24 槽位的真值 = M3 原生 TypeScale，不是 miuix 的 title1/body1/footnote 那一套。
+ * 本文件此前误取了 miuix 派生值（Typography.kt:18-40 的 miuixStylesToM3Typography，
+ * 只服务 MiuixThemeWrapper 分支），现已全部改回。
+ * M3 原生值来源：tmp/refs/material3/commonMain/androidx/compose/material3/tokens/TypeScaleTokens.kt 实测。
  */
 
 // ── headline 类 ──────────────────────────────────────
-/** 上游 LegadoTheme.kt:86。32fp / 40fp，对应 M3 headlineLarge（miuix title1，行高比 1.25）。 */
+/** M3 原生 headlineLarge：32fp / 40fp（与旧值同，miuix title1 恰好也是 32sp）。 */
 export const HEADLINE_LARGE: number = 32;
 export const HEADLINE_LARGE_LINE_HEIGHT: number = 40;
 /** 上游 LegadoTheme.kt:87。与 HEADLINE_LARGE 同号，仅字重改 Medium。 */
 export const HEADLINE_LARGE_EMPHASIZED: number = 32;
 export const HEADLINE_LARGE_EMPHASIZED_LINE_HEIGHT: number = 40;
-/** 上游 LegadoTheme.kt:88。24fp / 30.86fp，对应 M3 headlineMedium（miuix title2，行高比 1.2857）。 */
-export const HEADLINE_MEDIUM: number = 24;
-export const HEADLINE_MEDIUM_LINE_HEIGHT: number = 30.86;
-/** 上游 LegadoTheme.kt:89。与 HEADLINE_MEDIUM 同号，仅字重改 Medium。 */
-export const HEADLINE_MEDIUM_EMPHASIZED: number = 24;
-export const HEADLINE_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 30.86;
-/** 上游 LegadoTheme.kt:90。20fp / 26.67fp，对应 M3 headlineSmall（miuix title3，行高比 1.3333）。 */
-export const HEADLINE_SMALL: number = 20;
-export const HEADLINE_SMALL_LINE_HEIGHT: number = 26.67;
-/** 上游 LegadoTheme.kt:91。与 HEADLINE_SMALL 同号，仅字重改 Medium。 */
-export const HEADLINE_SMALL_EMPHASIZED: number = 20;
-export const HEADLINE_SMALL_EMPHASIZED_LINE_HEIGHT: number = 26.67;
+/** M3 原生 headlineMedium：28fp / 36fp（TypeScaleTokens.kt HeadlineMediumSize / LineHeight）。 */
+export const HEADLINE_MEDIUM: number = 28;
+export const HEADLINE_MEDIUM_LINE_HEIGHT: number = 36;
+/** 与 HEADLINE_MEDIUM 同号，仅字重改 Medium（Typography.kt:101 copy(fontWeight = Medium)）。 */
+export const HEADLINE_MEDIUM_EMPHASIZED: number = 28;
+export const HEADLINE_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 36;
+/** M3 原生 headlineSmall：24fp / 32fp。 */
+export const HEADLINE_SMALL: number = 24;
+export const HEADLINE_SMALL_LINE_HEIGHT: number = 32;
+/** 与 HEADLINE_SMALL 同号，仅字重改 Medium。 */
+export const HEADLINE_SMALL_EMPHASIZED: number = 24;
+export const HEADLINE_SMALL_EMPHASIZED_LINE_HEIGHT: number = 32;
 
 // ── title 类 ─────────────────────────────────────────
-/** 上游 LegadoTheme.kt:93。18fp / 22.91fp，对应 M3 titleLarge（miuix title4，行高比 1.2727）。 */
-export const TITLE_LARGE: number = 18;
-export const TITLE_LARGE_LINE_HEIGHT: number = 22.91;
-/** 上游 LegadoTheme.kt:94。与 TITLE_LARGE 同号，仅字重改 Medium。 */
-export const TITLE_LARGE_EMPHASIZED: number = 18;
-export const TITLE_LARGE_EMPHASIZED_LINE_HEIGHT: number = 22.91;
+/** M3 原生 titleLarge：22fp / 28fp。顶栏收起态标题用它（GlassTopAppBar.kt:76）。 */
+export const TITLE_LARGE: number = 22;
+export const TITLE_LARGE_LINE_HEIGHT: number = 28;
+/** 与 TITLE_LARGE 同号，仅字重改 Medium。 */
+export const TITLE_LARGE_EMPHASIZED: number = 22;
+export const TITLE_LARGE_EMPHASIZED_LINE_HEIGHT: number = 28;
 /** 上游 LegadoTheme.kt:95。16fp / 24fp，对应 M3 titleMedium（miuix headline2，行高比 1.5）。 */
 export const TITLE_MEDIUM: number = 16;
 export const TITLE_MEDIUM_LINE_HEIGHT: number = 24;
 /** 上游 LegadoTheme.kt:96。与 TITLE_MEDIUM 同号，仅字重改 Medium。 */
 export const TITLE_MEDIUM_EMPHASIZED: number = 16;
 export const TITLE_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 24;
-/** 上游 LegadoTheme.kt:97 / Typography.kt:30。14fp / 20fp，对应 M3 titleSmall（miuix subtitle，行高比 1.4286）。字重为 Bold(700)：上游 titleSmall = miuixStyles.subtitle 作者注释「14.sp, Bold」，其 Emphasized 变体反而降到 Medium(Typography.kt:109)。本地调用点需显式 .fontWeight(FontWeight.Bold) 才与上游一致。 */
+/** M3 原生 titleSmall：14fp / 20fp，字重 Medium（TypeScaleTokens.kt TitleSmallWeight = WeightMedium）。 */
 export const TITLE_SMALL: number = 14;
 export const TITLE_SMALL_LINE_HEIGHT: number = 20;
 /** 上游 LegadoTheme.kt:98。与 TITLE_SMALL 同号，仅字重改 Medium。 */
@@ -62,18 +68,18 @@ export const TITLE_SMALL_EMPHASIZED: number = 14;
 export const TITLE_SMALL_EMPHASIZED_LINE_HEIGHT: number = 20;
 
 // ── body 类 ──────────────────────────────────────────
-/** 上游 LegadoTheme.kt:101。17fp / 25.5fp，对应 M3 bodyLarge（miuix paragraph，行高比 1.5）。 */
-export const BODY_LARGE: number = 17;
-export const BODY_LARGE_LINE_HEIGHT: number = 25.5;
-/** 上游 LegadoTheme.kt:102。与 BODY_LARGE 同号，仅字重改 Medium。 */
-export const BODY_LARGE_EMPHASIZED: number = 17;
-export const BODY_LARGE_EMPHASIZED_LINE_HEIGHT: number = 25.5;
-/** 上游 LegadoTheme.kt:103。16fp / 22.86fp，对应 M3 bodyMedium（miuix body1，行高比 1.4286）。 */
-export const BODY_MEDIUM: number = 16;
-export const BODY_MEDIUM_LINE_HEIGHT: number = 22.86;
-/** 上游 LegadoTheme.kt:104。与 BODY_MEDIUM 同号，仅字重改 Medium。 */
-export const BODY_MEDIUM_EMPHASIZED: number = 16;
-export const BODY_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 22.86;
+/** M3 原生 bodyLarge：16fp / 24fp。正文默认字号（AppText.kt:48 baseStyle 兜底）。 */
+export const BODY_LARGE: number = 16;
+export const BODY_LARGE_LINE_HEIGHT: number = 24;
+/** 与 BODY_LARGE 同号，仅字重改 Medium。 */
+export const BODY_LARGE_EMPHASIZED: number = 16;
+export const BODY_LARGE_EMPHASIZED_LINE_HEIGHT: number = 24;
+/** M3 原生 bodyMedium：14fp / 20fp。 */
+export const BODY_MEDIUM: number = 14;
+export const BODY_MEDIUM_LINE_HEIGHT: number = 20;
+/** 与 BODY_MEDIUM 同号，仅字重改 Medium。 */
+export const BODY_MEDIUM_EMPHASIZED: number = 14;
+export const BODY_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 20;
 /** 上游 LegadoTheme.kt:105。12fp / 16fp，对应 M3 bodySmall（miuix body2，行高比 1.3333）。 */
 export const BODY_SMALL: number = 12;
 export const BODY_SMALL_LINE_HEIGHT: number = 16;
@@ -82,19 +88,19 @@ export const BODY_SMALL_EMPHASIZED: number = 12;
 export const BODY_SMALL_EMPHASIZED_LINE_HEIGHT: number = 16;
 
 // ── label 类 ─────────────────────────────────────────
-/** 上游 LegadoTheme.kt:108。14fp / 18.67fp，对应 M3 labelLarge（miuix footnote1.copy(14sp)，行高比 1.3333）。 */
+/** M3 原生 labelLarge：14fp / 20fp，字重 Medium（按钮文字默认走它）。 */
 export const LABEL_LARGE: number = 14;
-export const LABEL_LARGE_LINE_HEIGHT: number = 18.67;
-/** 上游 LegadoTheme.kt:109。与 LABEL_LARGE 同号，仅字重改 Medium。 */
+export const LABEL_LARGE_LINE_HEIGHT: number = 20;
+/** 与 LABEL_LARGE 同号，Emphasized 仍是 Medium（M3 原生 label 系列本就 Medium）。 */
 export const LABEL_LARGE_EMPHASIZED: number = 14;
-export const LABEL_LARGE_EMPHASIZED_LINE_HEIGHT: number = 18.67;
-/** 上游 LegadoTheme.kt:110。13fp / 17.33fp，对应 M3 labelMedium（miuix footnote1，行高比 1.3333）。 */
-export const LABEL_MEDIUM: number = 13;
-export const LABEL_MEDIUM_LINE_HEIGHT: number = 17.33;
-/** 上游 LegadoTheme.kt:111。与 LABEL_MEDIUM 同号，仅字重改 Medium。 */
-export const LABEL_MEDIUM_EMPHASIZED: number = 13;
-export const LABEL_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 17.33;
-/** 上游 LegadoTheme.kt:112。11fp / 16fp，对应 M3 labelSmall（miuix footnote2，行高比 1.4545）。 */
+export const LABEL_LARGE_EMPHASIZED_LINE_HEIGHT: number = 20;
+/** M3 原生 labelMedium：12fp / 16fp，字重 Medium、tracking 0.5sp。书架书名默认走它（BookItem.kt:113/:138）。 */
+export const LABEL_MEDIUM: number = 12;
+export const LABEL_MEDIUM_LINE_HEIGHT: number = 16;
+/** 与 LABEL_MEDIUM 同号，Emphasized 仍是 Medium。 */
+export const LABEL_MEDIUM_EMPHASIZED: number = 12;
+export const LABEL_MEDIUM_EMPHASIZED_LINE_HEIGHT: number = 16;
+/** M3 原生 labelSmall：11fp / 16fp，字重 Medium、tracking 0.5sp。 */
 export const LABEL_SMALL: number = 11;
 export const LABEL_SMALL_LINE_HEIGHT: number = 16;
 /** 上游 LegadoTheme.kt:113。与 LABEL_SMALL 同号，仅字重改 Medium。 */

@@ -3092,9 +3092,26 @@ export struct BookshelfPage {
     return slot > 0 ? slot : 84;
   }
 
-  /** 书封标题字号：上游 labelMedium 13sp、labelSmall 11sp。 */
+  /**
+   * 书封标题字号：上游 `BookItem.kt:113`/`:138` 默认 `labelMedium`，开「紧凑标题字号」才 `labelSmall`。
+   *
+   * 默认引擎是 material（`FeatureSettingsRepositories.kt:287` composeEngine 默认 "material"，
+   * `ThemeResolver.kt:98` 只在等于 "miuix" 时才走 miuix），所以这里取 **M3 原生** labelMedium
+   * = 12sp / 16sp / WeightMedium / tracking 0.5sp，labelSmall = 11sp / 16sp。
+   * 旧值 13 是 miuix footnote1 的字号，取错了引擎。
+   */
   private bookshelfTitleFontSize(): number {
-    return this.layout.bookshelfTitleSmallFont ? 11 : 13;
+    return this.layout.bookshelfTitleSmallFont ? LABEL_SMALL : LABEL_MEDIUM;
+  }
+
+  /** 书名字重：M3 labelMedium / labelSmall 都是 WeightMedium（TypeScaleTokens.kt）。 */
+  private bookshelfTitleFontWeight(): FontWeight {
+    return FontWeight.Medium;
+  }
+
+  /** 书名字距：M3 labelMedium / labelSmall 的 tracking 都是 0.5sp。 */
+  private bookshelfTitleLetterSpacing(): number {
+    return 0.5;
   }
 
   /** 卡片底色：日夜各一套；0 表示用户没自定义，回落 `cardContainer`。
@@ -4565,6 +4582,8 @@ export struct BookshelfPage {
                         Row({ space: 0 }) {
                           Text(this.isBookLocked(book) ? '' : book.title)
                             .fontSize(this.bookshelfTitleFontSize())
+                            .fontWeight(this.bookshelfTitleFontWeight())
+                            .letterSpacing(this.bookshelfTitleLetterSpacing())
                             .fontColor(this.themeColorTextSecondary)
                             .maxLines(this.layout.bookshelfTitleMaxLines)
                             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -4708,6 +4727,8 @@ export struct BookshelfPage {
                     // 紧凑样式：书名移进封面内底部，白字配渐变黑底（上游 BookItem.kt:110-133）
                     Text(this.isBookLocked(book) ? '' : book.title)
                       .fontSize(this.bookshelfTitleFontSize()).fontColor('#FFFFFFFF')
+                      .fontWeight(this.bookshelfTitleFontWeight())
+                      .letterSpacing(this.bookshelfTitleLetterSpacing())
                       .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                       .width('100%')
                       .textAlign(this.layout.bookshelfTitleCenter ? TextAlign.Center : TextAlign.Start)
@@ -4721,6 +4742,8 @@ export struct BookshelfPage {
                   // 改前这四行也画在网格卡上，所以本地网格卡比上游多四行。
                   Text(this.isBookLocked(book) ? '' : book.title)
                     .fontSize(this.bookshelfTitleFontSize()).fontColor(this.themeColorTextSecondary)
+                    .fontWeight(this.bookshelfTitleFontWeight())
+                    .letterSpacing(this.bookshelfTitleLetterSpacing())
                     .maxLines(this.layout.bookshelfTitleMaxLines)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .width(this.gridCoverColumnWidth())
