@@ -282,7 +282,16 @@ export struct BookshelfPage {
   /** H-5：编辑态「移动」多选分组 Sheet 的显隐与已勾选组名。 */
   @State showMoveGroupSheet: boolean = false;
   @State moveGroupSelectedNames: string[] = [];
-  @State layoutMenuVisible: boolean = false;
+  /**
+   * 当前展开的布局下拉行的唯一键，空串表示没有展开的行。
+   *
+   * 对齐上游 `BookshelfConfigSheet.kt` 的每个下拉各自持有展开态：原先这里是一个
+   * 共用布尔，8 个 `LayoutMenuRow` 全部读它，点一行会让 8 个 `bindPopup` 同时
+   * 拿到 show=true，且选项回调走的是最上层那个弹层捕获的 `onPick`，可能落到
+   * 另一行（B-14）；面板收起时 `onDisappear` 又不复位它，下次打开面板第一个
+   * 下拉行一渲染就以显示态挂出，挡住「完成」（B-15）。
+   */
+  @State layoutMenuOpenKey: string = '';
   @State moreMenuVisible: boolean = false;
   /** 布局面板编辑中的草稿；打开面板时从 layout 复制，确认后整体提交。 */
   @State layoutDraft: BookshelfLayoutSettings = copyBookshelfLayout(DEFAULT_BOOKSHELF_LAYOUT);
@@ -3133,6 +3142,8 @@ export struct BookshelfPage {
    *  `if (settings.bookshelfCardColor != 0) settings.bookshelfCardColor else colorScheme.surfaceVariant.toArgb()`。
    */
   private openLayoutSheet(): void {
+    // 打开面板即干净态：上一次可能留下了展开中的下拉行（B-15）。
+    this.layoutMenuOpenKey = '';
     this.layoutDraft = copyBookshelfLayout(this.layout);
     this.dayCardColorHex = this.layoutDraft.bookshelfCardColor === 0
       ? this.themeColorSurfaceVariant : bookshelfCardIntToHex(this.layoutDraft.bookshelfCardColor);
@@ -3160,7 +3171,7 @@ export struct BookshelfPage {
   /** 通用下拉：一个按钮 + 菜单，用于布局面板里的枚举项。 */
   @Builder
   private LayoutMenuRow(
-    title: string, description: string, options: BookshelfLayoutOption[],
+    openKey: string, title: string, description: string, options: BookshelfLayoutOption[],
     current: number, onPick: (value: number) => void
   ) {
     Row() {
@@ -3171,15 +3182,19 @@ export struct BookshelfPage {
         }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Text(bookshelfLayoutOptionLabel(options, current)).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
-        .onClick(() => { this.layoutMenuVisible = !this.layoutMenuVisible; })
-        .bindPopup(this.layoutMenuVisible, {
+        .onClick(() => {
+          this.layoutMenuOpenKey = this.layoutMenuOpenKey === openKey ? '' : openKey;
+        })
+        .bindPopup(this.layoutMenuOpenKey === openKey, {
           builder: () => { this.LayoutOptionsMenu(options, current, onPick) },
           placement: Placement.Bottom,
           popupColor: '#00000000',
           enableArrow: false,
           autoCancel: true,
           width: SHELF_MENU_WIDTH,
-          onStateChange: (event: PopupStateChangeParam) => { this.layoutMenuVisible = event.isVisible; }
+          onStateChange: (event: PopupStateChangeParam) => {
+            if (!event.isVisible && this.layoutMenuOpenKey === openKey) { this.layoutMenuOpenKey = ''; }
+          }
         })
     }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
   }
@@ -3191,7 +3206,7 @@ export struct BookshelfPage {
       items: this.layoutOptionItems(options, current),
       panelWidth: SHELF_MENU_WIDTH,
       onSelect: (key: string) => {
-        this.layoutMenuVisible = false;
+        this.layoutMenuOpenKey = '';
         onPick(Number(key));
       }
     })
@@ -3364,7 +3379,7 @@ export struct BookshelfPage {
       Scroll() {
         Column() {
           this.LayoutSectionHeader('分组')
-          this.LayoutMenuRow('分组样式', '页签 / 隐藏页签 / 文件夹', BOOK_GROUP_STYLE_OPTIONS,
+          this.LayoutMenuRow('分组样式', '分组样式', '页签 / 隐藏页签 / 文件夹', BOOK_GROUP_STYLE_OPTIONS,
             this.layoutDraft.bookGroupStyle,
             (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookGroupStyle = value; }); })
           this.LayoutSwitchRow('隐藏没有书籍的分组', '页签只显示有书的分类',
@@ -3373,7 +3388,7 @@ export struct BookshelfPage {
 
           if (this.layoutDraft.bookGroupStyle === 2) {
             this.LayoutSectionHeader('文件夹（竖屏）')
-            this.LayoutMenuRow('文件夹布局模式·竖屏', '列表 / 网格', BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS,
+            this.LayoutMenuRow('文件夹布局模式·竖屏', '文件夹布局模式·竖屏', '列表 / 网格', BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS,
               this.layoutDraft.bookshelfFolderLayoutModePortrait,
               (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfFolderLayoutModePortrait = value; }); })
             this.LayoutSliderRow('文件夹网格列数·竖屏', '网格模式下分组卡片每行个数',
@@ -3392,7 +3407,7 @@ export struct BookshelfPage {
               })
 
             this.LayoutSectionHeader('文件夹（横屏）')
-            this.LayoutMenuRow('文件夹布局模式·横屏', '列表 / 网格', BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS,
+            this.LayoutMenuRow('文件夹布局模式·横屏', '文件夹布局模式·横屏', '列表 / 网格', BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS,
               this.layoutDraft.bookshelfFolderLayoutModeLandscape,
               (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfFolderLayoutModeLandscape = value; }); })
             this.LayoutSliderRow('文件夹网格列数·横屏', '网格模式下分组卡片每行个数',
@@ -3411,7 +3426,7 @@ export struct BookshelfPage {
               })
 
             this.LayoutSectionHeader('文件夹列表样式')
-            this.LayoutMenuRow('文件夹列表样式', '分组 / 紧凑列表 / 横排封面数量', BOOKSHELF_GROUP_LIST_STYLE_OPTIONS,
+            this.LayoutMenuRow('文件夹列表样式', '文件夹列表样式', '分组 / 紧凑列表 / 横排封面数量', BOOKSHELF_GROUP_LIST_STYLE_OPTIONS,
               this.layoutDraft.bookshelfGroupListStyle,
               (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGroupListStyle = value; }); })
             if (this.layoutDraft.bookshelfGroupListStyle === 2) {
@@ -3426,15 +3441,16 @@ export struct BookshelfPage {
           }
 
           this.LayoutSectionHeader('排序')
-          this.LayoutMenuRow('排序方式', '', BOOK_SORT_OPTIONS, this.layoutDraft.bookshelfSort,
+          this.LayoutMenuRow('排序方式', '排序方式', '', BOOK_SORT_OPTIONS, this.layoutDraft.bookshelfSort,
             (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSort = value; }); })
-          this.LayoutMenuRow('排序方向', '', BOOKSHELF_SORT_ORDER_OPTIONS, this.layoutDraft.bookshelfSortOrder,
+          this.LayoutMenuRow('排序方向', '排序方向', '', BOOKSHELF_SORT_ORDER_OPTIONS, this.layoutDraft.bookshelfSortOrder,
             (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSortOrder = value; }); })
 
           this.LayoutSectionHeader('布局')
           // 布局模式按当前方向读写：横屏写 bookshelfLayoutModeLandscape，对齐上游
           // BookshelfConfigSheet.kt:247-265（同一个下拉按 isLandscape 分支写两个字段）。
-          this.LayoutMenuRow('布局模式', this.isLandscape ? '横屏下的书架呈现方式' : '竖屏下的书架呈现方式',
+          this.LayoutMenuRow('布局模式', '布局模式',
+            this.isLandscape ? '横屏下的书架呈现方式' : '竖屏下的书架呈现方式',
             BOOKSHELF_LAYOUT_MODE_OPTIONS, this.activeDraftLayoutMode(),
             (value: number) => {
               this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
@@ -3443,7 +3459,7 @@ export struct BookshelfPage {
               });
             })
           if (this.activeDraftLayoutMode() === 1) {
-            this.LayoutMenuRow('网格样式', '标准 / 紧凑（书名进封面）/ 仅封面',
+            this.LayoutMenuRow('网格样式', '网格样式', '标准 / 紧凑（书名进封面）/ 仅封面',
               BOOKSHELF_GRID_STYLE_OPTIONS, this.layoutDraft.bookshelfGridLayout,
               (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGridLayout = value; }); })
           }
@@ -4776,7 +4792,7 @@ export struct BookshelfPage {
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
       .bindSheet(this.showGroupManager || this.showLayoutSheet || this.showLogSheet || this.showTagColorPage || this.showMoveGroupSheet || this.showTagRuleEdit || this.showAiAutoGroup || this.showImportSheet || this.showExportSheet, this.ShelfSheetContent(), {
         height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => { this.showMoveGroupSheet = false; this.showGroupManager = false; this.showLayoutSheet = false; this.showLogSheet = false; this.showTagColorPage = false; this.showTagColorPicker = false; this.showRulePasteAuthorization = false; this.showTagRuleEdit = false; this.tagRuleMenuVisible = false; this.showRulePasteAuthorization = false; this.showAiAutoGroup = false; this.aiMoveMenuKey = ''; this.showGroupEditor = false; this.showImportSheet = false; this.showExportSheet = false; }
+        onDisappear: () => { this.layoutMenuOpenKey = ''; this.showMoveGroupSheet = false; this.showGroupManager = false; this.showLayoutSheet = false; this.showLogSheet = false; this.showTagColorPage = false; this.showTagColorPicker = false; this.showRulePasteAuthorization = false; this.showTagRuleEdit = false; this.tagRuleMenuVisible = false; this.showRulePasteAuthorization = false; this.showAiAutoGroup = false; this.aiMoveMenuKey = ''; this.showGroupEditor = false; this.showImportSheet = false; this.showExportSheet = false; }
       })
 
       // 全屏加载态（:156）。上游 BookshelfScreen.kt:1575-1602 是一层不可取消的 Dialog，

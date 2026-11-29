@@ -674,41 +674,45 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 ### 10.4 B-14：8 个下拉共用同一个开关，且打开面板不重置
 
-`LayoutMenuRow`（`:3155-3178`）是布局面板里的下拉行：「标题 + 说明」在左、当前值文本在右。值文本点击取反同一个状态（`:3167`），并把这个状态直接交给 `bindPopup`（`:3168`），`onStateChange` 再回写它（`:3175`）。
+`LayoutMenuRow`（原 `:3155-3178`，现 `:3173`）是布局面板里的下拉行：「标题 + 说明」在左、当前值文本在右。**修复前**值文本点击取反同一个共享布尔（原 `:3167`），并把它直接交给 `bindPopup`（原 `:3168`），`onStateChange` 再回写（原 `:3175`）。
 
-被共用的是 `@State layoutMenuVisible: boolean = false;`（`:285`）—— **全类只有一个**。而 `LayoutMenuRow` 在 `LayoutSheetContent` 里被调用 **8 次**：
+**修复前**被共用的是 `@State layoutMenuVisible: boolean = false;`（原 `:285`）—— **全类只有一个**。而 `LayoutMenuRow` 在 `LayoutSheetContent` 里被调用 **8 次**：
 
 | 调用点 | 行标题 | 当前值来源 |
 | --- | --- | --- |
-| `:3360` | 分组样式 | `layoutDraft.bookGroupStyle` |
-| `:3369` | 文件夹布局模式·竖屏 | `layoutDraft.bookshelfFolderLayoutModePortrait` |
-| `:3388` | 文件夹布局模式·横屏 | `layoutDraft.bookshelfFolderLayoutModeLandscape` |
-| `:3407` | 文件夹列表样式 | `layoutDraft.bookshelfGroupListStyle` |
-| `:3422` | 排序方式 | `layoutDraft.bookshelfSort` |
-| `:3424` | 排序方向 | `layoutDraft.bookshelfSortOrder` |
-| `:3430` | 布局模式 | `activeDraftLayoutMode()` |
-| `:3439` | 网格样式 | `layoutDraft.bookshelfGridLayout` |
+| `:3382` | 分组样式 | `layoutDraft.bookGroupStyle` |
+| `:3391` | 文件夹布局模式·竖屏 | `layoutDraft.bookshelfFolderLayoutModePortrait` |
+| `:3410` | 文件夹布局模式·横屏 | `layoutDraft.bookshelfFolderLayoutModeLandscape` |
+| `:3429` | 文件夹列表样式 | `layoutDraft.bookshelfGroupListStyle` |
+| `:3444` | 排序方式 | `layoutDraft.bookshelfSort` |
+| `:3446` | 排序方向 | `layoutDraft.bookshelfSortOrder` |
+| `:3452` | 布局模式 | `activeDraftLayoutMode()` |
+| `:3462` | 网格样式 | `layoutDraft.bookshelfGridLayout` |
 
 后果分两层：
 
 1. **同时显示**：点任意一行的值文本，8 个 `bindPopup` 一起拿到 show=true。同一状态驱动多个弹层时，弹几个、叠几层不由代码决定。
-2. **选项串行**：每个弹层的 `options / current / onPick` 是各自那次调用捕获的（`LayoutOptionsMenu`，`:3182-3190`），哪个弹层在最上层，用户点的选项就走它的 `onPick` —— **可能落到另一行**。
+2. **选项串行**：每个弹层的 `options / current / onPick` 是各自那次调用捕获的（`LayoutOptionsMenu`，原 `:3182-3190`），哪个弹层在最上层，用户点的选项就走它的 `onPick` —— **可能落到另一行**。
 
-`layoutMenuVisible` 的写点全集（`grep -n layoutMenuVisible`）：`:285` 声明、`:3174` 取反、`:3182` 回写、`:3194` 选项回调里置 false。**`openLayoutSheet()`（`:3135-3143`）打开面板时不重置它。**
+**修复前**的写点全集（`grep -n layoutMenuVisible`）：原 `:285` 声明、`:3174` 取反、`:3182` 回写、`:3194` 选项回调里置 false；`openLayoutSheet()`（原 `:3135-3143`）打开面板时不重置它。
 
-这一条对得上用户描述里的「其他行我没试」：只要点过一次别的行，弹层状态就串了。
+**已修（2026-11-29）**：共享布尔换成按行的 `@State layoutMenuOpenKey: string = '';`（`:294`），`LayoutMenuRow` 增加首参 `openKey: string`（`:3173`），值文本点击 `:3186` 改成 `this.layoutMenuOpenKey = this.layoutMenuOpenKey === openKey ? '' : openKey;`，`bindPopup` 的 show 条件 `:3188` 改成 `this.layoutMenuOpenKey === openKey`，`onStateChange` `:3196` 改成 `if (!event.isVisible && this.layoutMenuOpenKey === openKey) { this.layoutMenuOpenKey = ''; }`，`LayoutOptionsMenu` 的 `onSelect` `:3209` 置空。八个调用点各传一个唯一串（用行标题）：`:3382`/`:3391`/`:3410`/`:3429`/`:3444`/`:3446`/`:3452`/`:3462`。`grep -rn layoutMenuVisible entry/src/main/ets/` 现 0 命中。
 
-### 10.5 B-15：关面板不清弹层开关，下次打开弹层直接挂出来
+这一条对得上用户描述里的「其他行我没试」：只要点过一次别的行，弹层状态就串了。修复后每行独立，串行不再可能。
 
-`bindSheet` 的 `onDisappear`（`:4779`）一口气清 15 个赋值（14 个不同状态）：`showMoveGroupSheet`、`showGroupManager`、`showLayoutSheet`、`showLogSheet`、`showTagColorPage`、`showTagColorPicker`、`showRulePasteAuthorization`（重复写了一次）、`showTagRuleEdit`、`tagRuleMenuVisible`、`showAiAutoGroup`、`aiMoveMenuKey`、`showGroupEditor`、`showImportSheet`、`showExportSheet`。
+### 10.5 B-15：关面板不清弹层开关，下次打开弹层直接挂出来（已修）
 
-**唯独没有 `layoutMenuVisible`。**
+`bindSheet` 的 `onDisappear`（原 `:4779`，现 `:4795`）一口气清 15 个赋值（14 个不同状态）：`showMoveGroupSheet`、`showGroupManager`、`showLayoutSheet`、`showLogSheet`、`showTagColorPage`、`showTagColorPicker`、`showRulePasteAuthorization`（重复写了一次）、`showTagRuleEdit`、`tagRuleMenuVisible`、`showAiAutoGroup`、`aiMoveMenuKey`、`showGroupEditor`、`showImportSheet`、`showExportSheet`。
+
+**唯独没有 `layoutMenuVisible`。**（已修：现 `:4795` 的首个赋值就是 `this.layoutMenuOpenKey = '';`。）
 
 链条：上次在面板里点过某个值文本（flag=true）→ 直接下滑收起面板、或点「完成」（`submitLayout()` 第一行就把 `showLayoutSheet = false`，`:3151`）→ sheet 收起，`onDisappear` 跑完，flag 仍是 true → 下次点「布局」打开面板 → 第一个 `LayoutMenuRow`（分组样式）一渲染就 `bindPopup(true)`，**8 个弹层同时以显示态挂出** → 它们在面板之上，点「完成」先落到弹层上。
 
+修复后残留键在下次打开时被 `openLayoutSheet()`（`:3146`）与 `onDisappear`（`:4795`）双重清掉，且键与行绑定，即使残留也只影响那一行。
+
 这是「连完成按钮都无法点了」**最可能**的解释。标注如下：
 
-- **确定**：`onDisappear` 的清理列表里没有 `layoutMenuVisible`；`openLayoutSheet()` 也不重置它。
+- **确定**：`onDisappear` 的清理列表里没有 `layoutMenuVisible`；`openLayoutSheet()` 也不重置它。（两处均已补。）
 - **推断（未取证）**：残留的显示态弹层会盖住「完成」。这一点需要录屏或点击链日志才能钉死。
 
 ### 10.6 缺陷表
@@ -716,23 +720,25 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 | 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
 | --- | --- | --- | --- | --- |
 | B-12 | 高 | 方向判定 | 选择模式稳定变一行 7 本，根因是 Grid 的 onAreaChange 用组件自身宽高判横竖屏，一次误判长期保留 | **已修**（与 B-09 同一次改动）：原 `:4715-4718` 已删；`:2986`；`:2892-2904`；`model/BookshelfLayout.ets:187` `:210` |
-| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | `BookshelfPage.ets:3236-3241`（`LayoutSliderRow` 按值传参）、`:3162-3165`（`LayoutMenuRow`）、`:3637`、`:4777` |
-| B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | `BookshelfPage.ets:285`、`:3174`、`:3175`、`:3182`、`:3194`；调用点 `:3367` `:3376` `:3395` `:3414` `:3429` `:3431` `:3437` `:3446` |
-| B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | `BookshelfPage.ets:4779`、`:3135-3143` |
+| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | `BookshelfPage.ets:3236-3241`（`LayoutSliderRow` 按值传参）、`:3173-3176`（`LayoutMenuRow`）、`:3637`、`:4777` |
+| B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | **已修**：原 `:285`/`:3174`/`:3175`/`:3182`/`:3194` 已换成按行键 `:294`/`:3186`/`:3188`/`:3196`/`:3209`；调用点 `:3382` `:3391` `:3410` `:3429` `:3444` `:3446` `:3452` `:3462` |
+| B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | **已修**：`onDisappear` `:4795` 首项补清、`openLayoutSheet()` `:3146` 复位 |
 
 没有一条能靠单测抓出来：B-12 是组件测量时机，B-13 是 ArkUI 刷新语义，B-14/B-15 是状态归属。**都属「静态比对最便宜」那类。**
 
 ### 10.7 方案
 
-#### P1：先断开 B-14 / B-15 的开关耦合（改动最小，直击「点不动」）
+#### P1：先断开 B-14 / B-15 的开关耦合（改动最小，直击「点不动」）（已完成，2026-11-29）
 
 三步，同一处状态：
 
-1. `onDisappear`（`:4779`）的清理列表补上 `layoutMenuVisible = false`，并确认它和已清的 14 个状态在同一处、同一风格（**不要只在新写的地方补，要读现有那 15 个赋值的位置一起改**）。
-2. `openLayoutSheet()`（`:3135-3143`）开头补一次 `this.layoutMenuVisible = false;`，与「打开面板即干净态」一致。
-3. 把共用一个布尔改成按行独立：`@State layoutMenuVisible: boolean` 换成 `@State layoutMenuOpenKey: string = ''`，`LayoutMenuRow` 增加 `openKey: string` 参数，值文本点击改成 `this.layoutMenuOpenKey = this.layoutMenuOpenKey === this.openKey ? '' : this.openKey;`，`bindPopup` 的 show 条件改成 `this.layoutMenuOpenKey === this.openKey`，`onStateChange` 里 `if (!isVisible && this.layoutMenuOpenKey === this.openKey) { this.layoutMenuOpenKey = ''; }`。8 个调用点各给一个唯一字符串（可直接用行标题）。
+1. `onDisappear`（原 `:4779`，现 `:4795`）的清理列表补上这一项，与已清的 14 个状态同一处、同一风格（**不要只在新写的地方补，要读现有那 15 个赋值的位置一起改**）。**已落**：写成 `this.layoutMenuOpenKey = '';` 放在 15 个赋值最前。
+2. `openLayoutSheet()`（原 `:3135-3143`，现 `:3136-3146`）开头补一次复位，与「打开面板即干净态」一致。**已落**：`:3146` `this.layoutMenuOpenKey = '';`。
+3. 把共用一个布尔改成按行独立：`@State layoutMenuVisible: boolean` 换成 `@State layoutMenuOpenKey: string = ''`，`LayoutMenuRow` 增加 `openKey: string` 参数，值文本点击改成 `this.layoutMenuOpenKey = this.layoutMenuOpenKey === this.openKey ? '' : this.openKey;`，`bindPopup` 的 show 条件改成 `this.layoutMenuOpenKey === this.openKey`，`onStateChange` 里 `if (!isVisible && this.layoutMenuOpenKey === this.openKey) { this.layoutMenuOpenKey = ''; }`。8 个调用点各给一个唯一字符串（可直接用行标题）。**已落**：`:294` 声明、`:3173` 首参、`:3186` 点击、`:3188` show 条件、`:3196` 回写、`:3209` 选项回调；八个调用点 key 全用行标题（`:3382`/`:3391`/`:3410`/`:3429`/`:3444`/`:3446`/`:3452`/`:3462`）。
 
 第 3 步的验收：随便点两行，任何时刻只有当前那行弹层可见；点第一行的选项后，落到的是第一行的字段。**这一条同时把 B-14 的「选项串行」和 B-15 的「残留」一起关掉**，因为残留的键在下次打开时会被第 2 步清掉。
+
+**本轮状态**：三步代码全部落盘，`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 24 s 61 ms`；`grep -rn layoutMenuVisible entry/src/main/ets/` 0 命中。**未上机**：没有点两行验证弹层互斥，也没有验证「完成」不再被挡。
 
 更彻底的做法是把 `LayoutMenuRow` 改成独立 `@Component`（带自己的 `@State`），但那要连 `LayoutOptionsMenu` 一起搬，属 P2 范围，先不做。
 
@@ -748,7 +754,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 - **若成因是 `bindSheet` builder 不刷新**：把面板内容抽成独立 `@Component`（例如 `BookshelfLayoutSheet`），状态用 `@Link layoutDraft` 传入。这是正路，也是上游的形状 —— 上游 `BackupConfigSheet` / 各 `*Sheet` 都是独立 composable（`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/` 下的 `*Sheets.kt`），不是把内容塞在调用处的 lambda 里。
 - **若成因是 `@Builder` 按值传参**：把 `LayoutSliderRow` / `LayoutMenuRow` 的状态参数从 `number` 改成对象（例如直接传 `layoutDraft` 与字段名），或把它们改成独立 `@Component`。**不要用「把 value 包一层再解构」的方法蒙，那不改语义。**
 
-#### P3：B-12 与第九节的 P1 是同一次改动（已完成）
+#### P3：B-12 与第九节的 P1 是同一次改动（已完成，2026-11-29）
 
 删原 `:4715-4718` 那四行（`if (Number.isFinite(width) && Number.isFinite(height))` 整块，含判方向与赋值），`onAreaChange` 现为 `:4710-4727`，只留宽度记录。方向交给 `:590`（窗口矩形）与 `:593`（`windowSizeChange`）。
 
