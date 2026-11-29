@@ -1,4 +1,4 @@
-import { Book, bookCoverColor, bookCoverMark } from '../model/Book';
+import { Book, bookCoverMark } from '../model/Book';
 import { BookRepository } from '../data/BookRepository';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
 import { buildCoverTextLayout } from './CoverTextLayout';
@@ -66,6 +66,14 @@ export struct BookCover {
   @StorageProp('themeColorOnCardContainer') themeColorOnCardContainer: string = '#3B4A7A';
   /** 更新进度线的前景色（上游 LinearProgressIndicator 用 M3 primary）。 */
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3B4A7A';
+  /**
+   * 主题次级色（上游 `colorScheme.secondary`）。
+   *
+   * 两处消费，都对齐 `CoilBookCover.kt`：`:218` 无封面时的书本图标 tint、
+   * `:530` `useDefaultColor` 时的书名/作者文字色。`ThemePalette.ets:1137`
+   * 已经把 `themeColorSecondary` 写进 AppStorage，这里直接订阅。
+   */
+  @StorageProp('themeColorSecondary') themeColorSecondary: string = '#5F74B8';
   /**
    * 私密锁定（:325）：为真时在封面上叠一层「锁 + 已加密」蒙层，遮住封面本身。
    * 判定（单本标记 ∪ 所属私密分组）留在调用方，组件只负责画：
@@ -270,17 +278,43 @@ export struct BookCover {
     return this.effectiveCoverUri().length > 0 && !this.imageFailed;
   }
 
+  /**
+   * 封面底色，对齐上游 `CoilBookCover.kt:389-397`：
+   *
+   * ```kotlin
+   * .background(
+   *     if (!hasCustomDefault && !isOnlineCoverLoaded) {
+   *         LegadoTheme.colorScheme.surfaceContainerLow
+   *     } else Color.Transparent,
+   *     shape
+   * )
+   * ```
+   *
+   * `hasCustomDefault` 是「默认封面相册里有图」（本地 `effectiveCoverUri` 已把相册图
+   * 并进返回值），`isOnlineCoverLoaded` 是「封面图真的加载出来了」（本地 `hasCoverImage`）。
+   * 两个都不成立时铺主题 `surfaceContainerLow`（本地 `themeColorCardContainer`），
+   * 否则透明——让相册图或书籍自带封面自己占满，不再叠一层与本页背景不同的色块。
+   *
+   * 本地原来在这里铺的是 `bookCoverColor(book)`（按书名哈希取的一个纯色），
+   * 上游没有这个概念：它要么铺相册图、要么铺 `surfaceContainerLow` + 书本图标 + 书名。
+   * 那层哈希纯色是「本地没有内置封面图」时期的替代品，现在已按上游补回兜底，去掉它。
+   */
+  private coverBackgroundColor(): string {
+    if (this.hasCoverImage()) { return '#00000000'; }
+    return this.themeColorCardContainer;
+  }
+
   // 夜间书名/作者开关由 CoverTextLayout.buildCoverTextLayout 按 isNight 取 *Dark 一组判断。
 
   /**
    * 无封面文字的颜色。
    *
-   * 对应上游 CoilBookCover.kt:526-532：useDefaultColor 时用主题 secondary 色，
-   * 否则用日间/夜间各自的 textColor。本地没有 secondary 语义色，
-   * 默认色取封面底色上对比度稳定的浅色。
+   * 对应上游 `CoilBookCover.kt:526-532`：`useDefaultColor` 时用
+   * `MaterialTheme.colorScheme.secondary.toArgb()`，否则用日间/夜间各自的 textColor。
+   * 本地订阅 `themeColorSecondary`，与上游同源。
    */
   private coverTextColor(): string {
-    if (this.coverSettings.useDefaultColor) { return '#F1F2F6'; }
+    if (this.coverSettings.useDefaultColor) { return this.themeColorSecondary; }
     return this.isNight ? this.coverSettings.textColorDark : this.coverSettings.textColor;
   }
 
@@ -392,9 +426,9 @@ export struct BookCover {
             if (!Number.isFinite(width) || !Number.isFinite(height)) { return; }
             this.paintCoverText();
           })
-        // 上游 CoilBookCover.kt:210-218：没有封面图时居中叠一个书本图标，
-        // 占封面 35% 大小，色取主题 secondary（本地用固定的浅灰）。
-        AppGlyph({ name: 'book', tint: '#8B90A0', glyphSize: this.coverIconSize() })
+        // 上游 `CoilBookCover.kt:212-221`：`showDefaultIcon` 时居中叠
+        // `Icons.Default.Book`，`fillMaxSize(0.35f)`、`tint = colorScheme.secondary`。
+        AppGlyph({ name: 'book', tint: this.themeColorSecondary, glyphSize: this.coverIconSize() })
           .blur(this.lockedBlur)
       }
       Column() {
@@ -529,7 +563,7 @@ export struct BookCover {
     }
     .width(this.coverWidth())
     .height(this.coverHeight())
-    .backgroundColor(bookCoverColor(this.book))
+    .backgroundColor(this.coverBackgroundColor())
     .borderRadius(this.cornerRadius)
     // 半径 4 对齐上游 `CoilBookCover.kt:388` 的 `Modifier.shadow(4.dp, shape)`：
     // 上游封面阴影只有一个 4.dp 值，没有第二档。

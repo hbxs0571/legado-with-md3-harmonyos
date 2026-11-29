@@ -551,9 +551,9 @@ val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCA
 
 用户说「一直以来的问题」「滑动时」，最贴合的是前两条（滚动到顶/底触发加载、下拉刷新）。**哪一帧真报 0 没有上机日志，本节不下断言**；但即使没有这一帧，B-09 的口径错误与 B-10 的守卫漏洞都是独立成立的缺陷。
 
-### 9.6 根因三（B-11，放大器）：封面宽度按设置值写死，不随格子缩放
+### 9.6 根因三（B-11，已修）：封面宽度按设置值写死，不随格子缩放
 
-`BookshelfPage.ets:3066-3071`：
+**修复前** `BookshelfPage.ets:3066-3071`：
 
 ```typescript
 private gridCoverColumnWidth(): number {
@@ -564,9 +564,35 @@ private gridCoverColumnWidth(): number {
 }
 ```
 
-注释 `:3050-3058` 自述：上游 `BookItem.kt:839` 把 `settings.bookshelfGridCoverWidth` 原样传给 `BookshelfGridItem(coverWidth = ...)`，`:107` 就是 `Column(Modifier.width(coverWidth.dp))`，**没有「和格子宽取小」这一步**，格子比封面窄时上游允许溢出；改前的 `Math.min(格子宽, 设置值)` 是上游没有的约束。
+**修复后**：
 
-**判定**：这条路本身是对的（对齐上游），在列数正确时不会出问题（3 列 × 120vp = 360vp，正好一屏）。它只是把 B-09 的后果从「变小、还能看」放大成「溢出、挤成一团」。所以**不要用「恢复 `Math.min`」来挡 B-09**——那是让本地替上游加约束。用户看到的两阶段差异（重构前变小 / 现在挤在一起）恰好证明：症状随这条实现变，根因不在这里。
+```typescript
+private gridCoverColumnWidth(): number {
+  const configured = Math.max(0, Math.round(this.layout.bookshelfGridCoverWidth));
+  const slot = this.bookshelfCoverSlotWidth();
+  if (configured > 0) {
+    return slot > 0 ? Math.min(configured, slot) : configured;
+  }
+  return slot > 0 ? slot : 84;
+}
+```
+
+**这条原本被我判成「对齐上游、不许改」，是错的。** 当时的依据只有一句：上游 `BookItem.kt:839` 把 `settings.bookshelfGridCoverWidth` 原样传给 `BookshelfGridItem(coverWidth = ...)`，`:107` 就是 `Column(Modifier.width(coverWidth.dp))`，「没有和格子宽取小这一步」。但那是把 Compose 的测量语义当成了 ArkUI 的：
+
+- 上游 `BookItem.kt:97-99` 的 `Box(modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)))` 把 maxWidth 约束成格子宽；
+- `:105-107` 的 `Column(Modifier.align(Center).width(coverWidth.dp))` 走 Compose 的 `SizeNode`，`measure` 里是 `Constraints.fixed(width, height).constrain(incomingConstraints)` —— **fixed 值会被父约束 clamp**。所以 `coverWidth = 120.dp` 遇上 86.dp 的格子，画出来就是 86.dp；
+- ArkUI 的 `.width()` 不做这层 clamp，照抄设置值就溢出格子、压到相邻格与屏幕外。
+
+**判定**：上游的等价语义是 `min(设置值, 格子可用宽)`，本地必须显式写出来。`bookshelfCoverSlotWidth()` 已是「格子宽 − 8」（与上游 `BookshelfItemCover` 的 `padding(4.dp).fillMaxWidth()` 同口径），直接取小即可；首帧 `bookshelfGridWidth <= 0` 时 slot 为 0，退回设置值避免闪成 0 宽。
+
+**上机实测（2026-11-29，1280×2832 屏、`bookshelfGridCoverWidth = 120`）**：
+
+| 列数 | 封面实测宽 | 说明 |
+| --- | --- | --- |
+| 2 | 387px | 受设置值上限约束（120vp ≈ 420px，格内可用 387px） |
+| 3 | 320px | 跟随格子放大 |
+| 5 | 155px | 跟随格子缩小 |
+| 4（修复前） | 383px 溢出 | 封面固定 120vp，压到相邻格与屏幕外 |
 
 ### 9.7 缺陷表
 
@@ -574,9 +600,11 @@ private gridCoverColumnWidth(): number {
 | --- | --- | --- | --- | --- |
 | B-09 | 高 | 口径错误 | 用 Grid 组件的宽高判屏幕方向；竖屏只要有一帧 Grid 矮于宽就把整个书架切到横屏那套设置 | **已修**：原 `:4715-4718`（判据）已删，`onAreaChange` 现为 `:4710-4727` 只记宽度；上游 `BookshelfScreen.kt:1698-1699`（`LocalConfiguration.current.orientation`）另有 `:63-64`/`:524-525` 同口径 |
 | B-10 | 中 | 防御缺口 | 守卫用 `Number.isFinite`，0 是 finite，`height = 0` 直接判成横屏；宽度侧有 `<= 0` 守卫，高度侧没有 | **已随 B-09 消失**：原 `:4716` 已删；宽度侧守卫在 `:3037`/`:3069` |
-| B-11 | 低 | 放大器（非缺陷） | 封面宽固定取设置值 120vp、不与格子宽取小，列数一变就横向溢出 | `:3066-3071` + `:4588` + `model/BookshelfLayout.ets:193`（默认 120）；对齐上游 `BookItem.kt:839`/`:107`。**不改** |
+| B-11 | 高 | 口径错误（**原判「非缺陷」是错的**） | 封面宽直接取设置值 120vp 不取小，列数一多就溢出格子、压到相邻格与屏幕外（竖排书名贴到屏幕左缘） | **已修**：`gridCoverColumnWidth()` 改 `Math.min(设置值, bookshelfCoverSlotWidth())`；上游 `BookItem.kt:97-99` 的 `Box(fillMaxWidth().clip(...))` 把约束收成格子宽，`:105-107` 的 `Modifier.width()` 走 Compose `SizeNode` 的 `Constraints.fixed(...).constrain(incoming)` **会被 clamp**，所以上游实际就是 `min(设置值, 格子宽)`；ArkUI 的 `.width()` 不做这层 clamp |
 
-三条里 **只有 B-09 会让用户看见变化**；B-10 是它为什么「偶尔」发生、B-11 是它为什么「看起来是挤」而不是「变小」。
+三条里 **B-09 与 B-11 都会让用户看见变化**：B-09 是列数整个变错，B-11 是封面撑出格子。B-10 是 B-09 为什么「偶尔」发生。
+
+> **B-11 曾被我判成「对齐上游、不许改」，2026-11-29 更正。** 原判断只看到 `:107` 是 `Column(Modifier.width(coverWidth.dp))`，就认定上游允许溢出 —— 漏了 Compose 的测量语义：`Modifier.width()` 落在 `SizeNode`，`measure` 里是 `Constraints.fixed(width, height).constrain(incomingConstraints)`，**fixed 值会被父约束 clamp**。父级 `Box` 的 `.fillMaxWidth()` 已把 maxWidth 收成格子宽，所以上游 `coverWidth = 120.dp` 遇上 86.dp 的格子，实际画出来就是 86.dp。ArkUI 的 `.width()` 不做这层 clamp，照抄设置值就溢出。
 
 ### 9.8 方案
 
@@ -594,7 +622,7 @@ private gridCoverColumnWidth(): number {
 
 **不推荐**：
 
-- 恢复 `gridCoverColumnWidth()` 的 `Math.min`。列数一旦正确（3 列），120vp 本来就不溢出；恢复取小等于在正常路径上引入上游没有的约束，与「还原上游是最高宗旨」相抵。
+- ~~恢复 `gridCoverColumnWidth()` 的 `Math.min`~~ **这条不推荐已作废（2026-11-29）**：上游的 `Modifier.width()` 会被父约束 clamp，等价于 `min(设置值, 格子宽)`；本地不加 `Math.min` 才是偏离上游。见 9.6 的更正段。
 - 在 `bookshelfColumnCount()` 里加 `Math.min(columns, 屏宽/最小卡宽)` 之类的兜底。列的语义是用户设置，不该被宽度静默改写；上游 `BookshelfScreen.kt:985-988` 只有 `coerceAtLeast(1)`。
 
 ### 9.9 复核命令
@@ -606,8 +634,9 @@ grep -n "isLandscape" entry/src/main/ets/pages/BookshelfPage.ets
 # 2) Grid 的 onAreaChange 全文（改后只剩宽度记录，不应再有 width > height）
 sed -n "4710,4727p" entry/src/main/ets/pages/BookshelfPage.ets
 
-# 3) 宽度侧的 0 值守卫
-sed -n "3037,3045p;3066,3071p" entry/src/main/ets/pages/BookshelfPage.ets
+# 3) 宽度侧的 0 值守卫 + 封面宽取小
+sed -n "3037,3045p" entry/src/main/ets/pages/BookshelfPage.ets
+grep -n "Math.min(configured, slot)" entry/src/main/ets/pages/BookshelfPage.ets
 
 # 4) 列数默认值与封面宽默认值
 grep -n "bookshelfLayoutGridPortrait\|bookshelfLayoutGridLandscape\|bookshelfGridCoverWidth" entry/src/main/ets/model/BookshelfLayout.ets
@@ -624,7 +653,8 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 - **没上机复现。** 三条根因都是静态推导：B-09 是口径对照（组件尺寸 vs 系统配置）、B-10 是 `Number.isFinite(0) === true` 的语言事实、B-11 是宽度算式的算术。没有一次滑动录屏，也没有那一帧 `width/height` 的日志。
 - **没确证「哪一帧 Grid 矮于宽」。** 9.5 的四条候选全部标了「静态推断，未验」。用户描述能确定的是「列数变成 7」这个结果，中间那一环要 P3 的日志才能钉死。
 - **没量七列实际的溢出像素。** 9.2 第 4 步的 293vp / 41vp（减 8 为 33vp）/ 840vp 全是按「屏宽 365vp、左右内边距 12×2、缝隙 8×6、封面宽默认 120vp」算出的，未考虑真机的实际 vp 宽与用户改过的封面宽度设置。
-- **本节写完后按 P1 落了码**：`onAreaChange` 删掉方向判定，只留宽度记录（见 9.3 的「已修」与 9.8 P1）。B-11 按上游保持不变，P2/P3 未做。
+- **本节写完后按 P1 落了码**：`onAreaChange` 删掉方向判定，只留宽度记录（见 9.3 的「已修」与 9.8 P1）。
+- **B-11 的「按上游保持不变」是错的，2026-11-29 已改**：上游 `Modifier.width()` 受父约束 clamp，等价 `min(设置值, 格子宽)`；本地已按此落码，上机 2/3/5 列实测封面宽 387/320/155px 随列数缩放。P2/P3 仍未做。
 - **已上机验收（2026-11-29），症状未复现。** 基线书架页书卡 `[42,689][422,1344]`，宽 `422-42 = 380px`，1280px 屏上恰好 3 列 ⇒ 竖屏默认列数正确。长按书卡不是进多选而是打开书籍详情页；**选择模式入口在三点菜单**（`BookshelfPage.ets:3925 if (key === 'selection_mode')`），点它之后工具条插入、Grid 确实重测（书卡从 `[42,689]` 下移到 `[42,913]`，副标题变成「已选 0 本 · 共 1 本」），**但书卡宽仍是 380px、仍是 3 列** —— 9.4 描述的「某帧 Grid 矮于宽 ⇒ 全局 isLandscape 写脏 ⇒ 竖屏变 7 列」没有复现。
 
 ## 十、选择模式与布局面板的三处交互缺陷（B-12 ~ B-15）

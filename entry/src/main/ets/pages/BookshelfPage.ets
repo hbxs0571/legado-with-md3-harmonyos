@@ -3063,19 +3063,32 @@ export struct BookshelfPage {
   }
 
   /**
-   * 网格封面列的宽度（vp）：直接取设置值 `bookshelfGridCoverWidth`。
+   * 网格封面列的宽度（vp）：`min(设置值 bookshelfGridCoverWidth, 格子可用宽)`。
    *
-   * 上游 `BookItem.kt:839` 把 `settings.bookshelfGridCoverWidth` 原样传给
-   * `BookshelfGridItem(coverWidth = ...)`，`:107` 就是 `Column(Modifier.width(coverWidth.dp))`，
-   * **没有**「和格子宽取小」这一步——格子比封面窄时上游允许溢出。
-   * 改前这里用 `Math.min(格子宽, 设置值)` 钳了一道，属于上游没有的约束。
+   * **这里必须取小，2026-11-29 更正。** 旧注释写「上游 `:107` 就是
+   * `Column(Modifier.width(coverWidth.dp))`，没有和格子宽取小这一步，格子比封面窄时上游
+   * 允许溢出」——那是把 Compose 的测量语义当成 ArkUI 的了：
    *
-   * 设置值缺失（0）时退回格子宽，格子宽也未知时给 84（上游 `coverWidth` 形参默认值）。
+   * - 上游 `BookItem.kt:97-99` 的 `Box(modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)))`
+   *   把 maxWidth 约束成格子宽；
+   * - `:105-107` 的 `Column(Modifier.align(Center).width(coverWidth.dp))` 走 Compose 的
+   *   `SizeNode`，measure 时是 `Constraints.fixed(...).constrain(incoming)`，**fixed 值会被
+   *   父约束 clamp**。所以 `coverWidth = 120.dp` 遇上 86.dp 的格子，封面实际是 86.dp。
+   *
+   * ArkUI 的 `.width()` 不做这层 clamp，直接照写就会溢出格子、压到相邻格甚至屏幕外
+   * （竖排书名贴到屏幕左缘即此）。所以本地要显式取小，等价于上游的 clamp 结果。
+   *
+   * 格子可用宽用 `bookshelfCoverSlotWidth()`（已是「格子宽 - 8」，与上游
+   * `BookshelfItemCover` 的 `padding(4.dp).fillMaxWidth()` 同口径）。首帧
+   * `bookshelfGridWidth <= 0` 时 slot 为 0，此时退回设置值，避免封面闪成 0 宽。
+   * 设置值缺失（0）时直接用格子宽，格子宽也未知时给 84（上游 `coverWidth` 形参默认值）。
    */
   private gridCoverColumnWidth(): number {
     const configured = Math.max(0, Math.round(this.layout.bookshelfGridCoverWidth));
-    if (configured > 0) { return configured; }
     const slot = this.bookshelfCoverSlotWidth();
+    if (configured > 0) {
+      return slot > 0 ? Math.min(configured, slot) : configured;
+    }
     return slot > 0 ? slot : 84;
   }
 
@@ -3105,6 +3118,34 @@ export struct BookshelfPage {
   private cardContainerColorOf(book: Book): ResourceColor {
     if (this.selectionMode && this.isBookSelected(book)) { return this.themeColorSecondaryContainer; }
     return this.cardBackgroundColor();
+  }
+  /**
+   * 网格卡的底色，对齐上游 `BookItem.kt:97-100` 的 `BookshelfGridItem`：
+   *
+   * ```kotlin
+   * Box(
+   *     modifier = modifier
+   *         .fillMaxWidth()
+   *         .clip(RoundedCornerShape(4.dp))
+   *         .then(
+   *             if (isSelected) Modifier.background(LegadoTheme.colorScheme.secondaryContainer)
+   *             else Modifier
+   *         )
+   *         .combinedClickable(...)
+   * )
+   * ```
+   *
+   * 上游网格卡**平时完全透明**，没有任何 `cardContainer` 底色 —— 卡片的视觉边界由
+   * 封面本身给出（`BookshelfItemCover` 的 4dp 圆角 + 可选阴影），不是一块底色。
+   * 只有选中态才铺 `secondaryContainer`。
+   *
+   * 本地原来在这里无条件铺 `cardContainerColorOf(book)`，深色主题下每张网格卡
+   * 都是一块 `surfaceContainerLow`（`#1A1B21`）的浅灰块，与页面背景（`#17181E`）
+   * 明显不同色 —— 这正是「书籍的背景色块跟内容区背景颜色不一致」的来源之一。
+   */
+  private gridCardBackgroundColor(book: Book): ResourceColor {
+    if (this.selectionMode && this.isBookSelected(book)) { return this.themeColorSecondaryContainer; }
+    return '#00000000';
   }
 
   /**
@@ -4481,6 +4522,11 @@ export struct BookshelfPage {
                   // 列表模式卡片：左封面右信息（上游 BookItem.kt:846 BookshelfListItem）。
                   // 封面宽度只认 bookshelfListCoverWidth；网格封面宽度不参与本分支。
                   Column() {
+                    // 上游 `BookItem.kt:178-190` 的 `NormalCard`：**列表卡有底色**
+                    // `containerColor = if (isSelected) secondaryContainer else if (cardColor != 0)
+                    // Color(cardColor) else cardColorScheme.cardContainer`，圆角 `cornerRadius = 8.dp`。
+                    // 网格卡没有这一层（见 `gridCardBackgroundColor`）。
+                    Column() {
                     Row() {
                       // B-2/C-4：上游 `BookItem.kt:200` 是 `Box(Modifier.width(coverWidth.dp))`，
                       // 里面 `:271-273` 再套 `Box(Modifier.padding(4.dp).fillMaxWidth().aspectRatio(5f/7f))`。
@@ -4609,6 +4655,11 @@ export struct BookshelfPage {
                         .borderRadius(4)
                         .margin(4)
                     }
+                    }.width('100%')
+                      .backgroundColor(this.cardContainerColorOf(book))
+                      .borderRadius(this.bookCardRadius())
+                      // 上游 `:180` `NormalCard(modifier.fillMaxWidth().padding(vertical = 4.dp))`。
+                      .padding({ top: 4, bottom: 4 })
                     // 列表卡片之间的细横线（上游 BookItem.kt:253-260 的 HorizontalDivider，0.5dp、水平留白 16dp）。
                     if (this.layout.bookshelfShowDivider) {
                       Column() {
@@ -4616,9 +4667,6 @@ export struct BookshelfPage {
                       }.width('100%').padding({ left: 16, right: 16 })
                     }
                   }.width('100%')
-                    // C-5：列表卡上下各留 4dp（上游 BookItem.kt:178-182
-                    // `NormalCard(modifier.fillMaxWidth().padding(vertical = 4.dp))`）。
-                    .padding({ top: 4, bottom: 4 })
                 } else {
                 Stack({ alignContent: Alignment.Bottom }) {
                   // A-9/C-4：上游 `BookItem.kt:107` 的 `Column(Modifier.width(coverWidth.dp))`
@@ -4681,8 +4729,14 @@ export struct BookshelfPage {
                 }
                 }
               }.width('100%').alignItems(HorizontalAlign.Center)
-                .backgroundColor(this.cardContainerColorOf(book))
+                .backgroundColor(this.gridCardBackgroundColor(book))
                 .borderRadius(this.cardCornerOf())
+                // 上游 `BookItem.kt:98` 的 `modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))`：
+                // 卡片宽 = 格子宽，里面 `Column(Modifier.width(coverWidth.dp))`（`:107`）比格子宽时
+                // **靠这一层 clip 裁掉溢出部分**。本地此前没有 clip，设置值 120vp 的封面会横向
+                // 溢出格子、压到相邻格甚至屏幕外（书名贴到屏幕左缘就是这么来的）。
+                // 形状随 `.borderRadius(cardCornerOf())`（网格模式恒为 4，与上游 4.dp 同值）。
+                .clip(true)
                 // H-7/I-5：整卡作为一个无障碍节点，对齐上游 `BookItem.kt:282-287`
                 // `semantics(mergeDescendants = true) { contentDescription = label;
                 // role = Role.Button; if (isSelected) selected = true }`。
