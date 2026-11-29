@@ -411,9 +411,27 @@ const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
 
 **已按乙案达成**：早退条件删除，字段全清（0 命中）。
 
-#### 8.7.4 建议加的门禁
+#### 8.7.4 门禁脚本（已建，2026-11-29）
 
-给 `scripts/` 加一条静态检查：同一语义在文件里出现两套写法时报警。最小实现是把「判定相邻页是否存在」的白名单设为 `canTurnNext` 与 `canTurnPrevious`，grep `currentPageIndex + 1 <`、`currentPageIndex > 0` 这类手写上界，人工确认后登记豁免。这条能拦住 B-07 这类「旁边就有正确函数却手写了错版」的缺陷。
+已落成 `scripts/semantic-dup-check.py`：同一语义在文件里出现两套写法时报警。
+
+形状：规则表 `RULES` 每项 = 「错误写法正则」+「正确替代」+「出处」+「豁免名单（带理由）」，
+加规则就加一项，不改主流程。当前一条规则 R1：
+
+| 项 | 内容 |
+| --- | --- |
+| 错误写法 | `currentPageIndex + 1 <` 或 `currentPageIndex > 0`（手写页表上界） |
+| 正确替代 | `canTurnNext(...)` / `canTurnPrevious(...)`（`reader/ReaderPageIdentity.ets:150`/`:161`） |
+| 豁免 | `reader/ReaderPageIdentity.ets` 整文件（那两行就是这两个函数的实现本体） |
+
+用法 `python scripts/semantic-dup-check.py`（可加 `--root` / `--quiet` / `--list-rules`）。
+退出码 0 = 无命中、1 = 有命中、2 = 参数或读写错误，可直接进 CI。
+
+正反两向都验过：当前全仓 **0 命中、EXIT=0**（B-07 修完手写上界已清零）；把两条错误写法
+写进临时文件后 **2 处命中、EXIT=1**。
+
+已知边界写在脚本 docstring 里：只做文本正则、不解析语法树，跨行写法（`currentPageIndex`
+换行再 `+ 1 <`）抓不到；命中不等于错，豁免必须带理由。
 
 ### 8.8 复核命令
 
@@ -447,7 +465,7 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 - **没量差额的具体 vp。** 8.3 只说几十到上百 vp，因为它取决于状态栏隐藏、页眉页脚显示与内边距设置；只给了公式与四个取数点（`:6715`、`:6650` 附近、`:6753`、`:798`），没有代具体设置算。
 - **本节的 B-06 / B-07 / B-08 已改（2026-11-29），但没上机验证修复效果。** 上面第 ① 条说的「没有录屏、没有现场日志」在修复后依然成立：改完只跑了构建与静态判据复核，没有在模拟器上滚到章末看落点。
 - **没核 `:2544` 与 `:5157` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
-- **8.7.4 的门禁脚本没写。** 本轮只做了手工 `grep` 复核（`currentPageIndex + 1 < pages.length` 与 `currentPageIndex > 0` 全文件 0 命中），没有把这条检查固化成 `scripts/` 里的脚本。
+- **8.7.4 的门禁脚本已建**（`scripts/semantic-dup-check.py`，2026-11-29），正反两向都验过（全仓 0 命中 / 反例 2 处命中）。但它只覆盖 R1 这一种语义，其余「同语义两套写法」尚未加规则。
 
 ---
 
