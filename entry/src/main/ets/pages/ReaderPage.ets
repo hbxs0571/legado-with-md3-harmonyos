@@ -3504,7 +3504,9 @@ export struct ReaderPage {
     const bgmScenes = adjacentCast !== undefined ? adjacentCast.scenes : new Map<number, [string, string]>();
     // 排版输入必须与 rebuildReaderPages 完全一致，否则邻章页的行高/页高与本章不同，
     // 堆叠起来就会出现「跨章那一跳高度突变」。
-    const fontSize = this.fontSize * 1.05;
+    // 字号直接取设置值：上游 `LegacyReaderPaginationStyleFactory.kt:34` 只有
+    // `ReadBookConfig.textSize.toFloat().spToPx()`，没有任何放大系数。
+    const fontSize = this.fontSize;
     const width = this.getBodyContentWidth();
     const baseLineHeight = ReaderFontRepository.measureLineHeight(
       context, this.readerBodyFontFamily, fontSize);
@@ -3626,7 +3628,8 @@ export struct ReaderPage {
     }
     const context = this.getUIContext();
     const measureUtils = context.getMeasureUtils();
-    const fontSize = this.fontSize * 1.05;
+    // 字号直接取设置值，与上游 `LegacyReaderPaginationStyleFactory.kt:34` 一致（无放大系数）。
+    const fontSize = this.fontSize;
     const width = this.getBodyContentWidth();
     const baseLineHeight = ReaderFontRepository.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
@@ -6620,7 +6623,8 @@ export struct ReaderPage {
     const multiRoleCast = this.readAloudCapsuleSettings.multiRoleCast === true;
     const bgmAssign = this.readAloudCapsuleSettings.bgmAssign === true;
     const measureUtils = context.getMeasureUtils();
-    const fontSize = this.fontSize * 1.05;
+    // 字号直接取设置值，与上游 `LegacyReaderPaginationStyleFactory.kt:34` 一致（无放大系数）。
+    const fontSize = this.fontSize;
     const width = this.getBodyContentWidth();
     const baseLineHeight = ReaderFontRepository.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
@@ -10379,10 +10383,12 @@ export struct ReaderPage {
     const context = this.getUIContext();
     style.colorArgb = readerCanvasArgb(this.getReadingTextColor(), 0xFF000000);
     style.fontFamilies = [this.readerBodyFontFamily];
-    style.fontSizePx = context.fp2px(this.fontSize * 1.05);
+    // 字号与字距都按设置值：上游 `LegacyReaderPaginationStyleFactory.kt:34` 只做 sp→px，
+    // `:294` 的字距是 `bodyPaint.letterSpacing * bodyPaint.textSize`（同样不带系数）。
+    style.fontSizePx = context.fp2px(this.fontSize);
     style.fontWeight = this.getReaderFontWeight();
     style.italic = this.textItalic;
-    style.letterSpacingPx = context.vp2px(this.getReaderLetterSpacingVp(this.fontSize * 1.05));
+    style.letterSpacingPx = context.vp2px(this.getReaderLetterSpacingVp(this.fontSize));
     style.underline = this.underline;
     style.underlineColorArgb = readerCanvasArgb(this.getReaderUnderlineColor(), 0xFF3E3D3B);
     style.underlineWidthPx = context.vp2px(this.resolveUnderlineWidthVp());
@@ -10615,7 +10621,8 @@ export struct ReaderPage {
   private buildInlineStyleRanges(): ReaderCanvasStyleRange[] {
     const out: ReaderCanvasStyleRange[] = [];
     const context = this.getUIContext();
-    const baseFontSizePx = context.fp2px(this.fontSize * 1.05);
+    // 基准字号取设置值（上游无放大系数），行内字号倍率在此基础上相乘。
+    const baseFontSizePx = context.fp2px(this.fontSize);
     for (let pageIndex = 0; pageIndex < this.localReaderPages.length; pageIndex++) {
       const page = this.localReaderPages[pageIndex];
       if (page === undefined) { continue; }
