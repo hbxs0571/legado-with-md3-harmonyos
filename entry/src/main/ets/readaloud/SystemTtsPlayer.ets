@@ -118,6 +118,15 @@ export class SystemTtsPlayer {
   /** 进入新朗读段时上报语义正文区间（批 4 位置回写 + 高亮消费）。 */
   onSpanChange: (span: ReadAloudSpan) => void = (_span: ReadAloudSpan): void => {};
   onError: (message: string) => void = (_message: string): void => {};
+  /**
+   * 本章最后一个单元念完时上报，由宿主决定「停」还是「续下一章」。
+   *
+   * 上游 `TTSReadAloudService.kt:725` / `:738` 的 `if (naturalCompletion) completeCurrentChapter() else nextChapter()`：
+   * 引擎自然念到章末时走 `completeCurrentChapter()` 做三态判定，而不是直接停服务。
+   * 本地以前在这里直接 `stop()`，导致章末必 IDLE → 宿主收掉长时任务与 AVSession，
+   * 通知条活不过一秒。现在只上报，停止与否交给宿主。
+   */
+  onChapterEnd: () => void = (): void => {};
   /** 听书页用：进入新朗读段时上报当前句/下一句原文与句序，与高亮段同源。 */
   onTextChange: (current: string, next: string, index: number) => void =
     (_current: string, _next: string, _index: number): void => {};
@@ -133,6 +142,12 @@ export class SystemTtsPlayer {
   load(units: SpeechUnit[], startIndex: number): void {
     this.units = units.slice();
     this.index = Math.max(0, Math.min(startIndex, this.units.length));
+    // 换单元序列就是换章：上一章的切片队列、切片下标与在途请求必须一起清掉。
+    // 不清的后果是 play() 的守卫 `activeRequestId.length === 0 && chunkQueue.length === 0`
+    // 不成立，新章只 load 不发音——章末自动续章时表现为「停在上一章最后一句不动」。
+    this.chunkQueue = [];
+    this.chunkIndex = 0;
+    this.activeRequestId = '';
     console.info(`[ReadAloud] load units=${this.units.length} start=${this.index}`);
   }
 
@@ -787,8 +802,15 @@ export class SystemTtsPlayer {
     this.onUnitAdvance(this.index);
     this.index += 1;
     const unit = this.units[this.index];
-    if (unit === undefined || this.stateValue !== ReadAloudState.PLAYING) {
-      this.stop();
+    if (unit === undefined) {
+      // 章末：不在这里 stop，上报给宿主按上游 `completeCurrentChapter()` 判定
+      // （分钟档装了章末臂标就停，否则自动续下一章）。
+      if (this.stateValue === ReadAloudState.PLAYING) {
+        this.onChapterEnd();
+      }
+      return;
+    }
+    if (this.stateValue !== ReadAloudState.PLAYING) {
       return;
     }
     this.generation++;
@@ -829,10 +851,17 @@ export class SystemTtsPlayer {
       return this.engineCreating;
     }
     console.info('[ReadAloud] createEngine begin');
+    // extraParams 的 'isBackStage' 是平台侧的后台播放开关（@hms.ai.textToSpeech.d.ts:312-315
+    // 原文「If this parameter is not set, playback in the background is not supported by
+    // default」）。不传它时，应用一切到后台框架就发 OnPageHide 把合成停掉 —— 实测 hilog
+    // `C02100/AI_TEXT: [(OnPageHide)]TtsStopFrameExecInner start`，紧接着朗读线程收到
+    // onStop、AVSession 与长时任务被 end() 撤掉，通知条消失。上游是自建 TTS 服务，
+    // 生命周期由 Service 持有，不存在这个问题；本地用系统 TTS 必须显式打开该开关。
     const creating = textToSpeech.createEngine({
       language: 'zh-CN',
       person: this.voicePerson,
-      online: 1
+      online: 1,
+      extraParams: { 'isBackStage': true }
     }).then((engine: textToSpeech.TextToSpeechEngine): textToSpeech.TextToSpeechEngine => {
       this.engine = engine;
       this.engineCreating = null;

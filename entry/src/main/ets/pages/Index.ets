@@ -12761,7 +12761,9 @@ private canWriteInto(dir: string): boolean {
         console.info('[ReadAloud] 默认朗读界面=classic，打开经典面板');
         this.route = AppRoute.READ_ALOUD_SETTINGS;
       }
+      // 两个计数器只在「用户发起朗读」时归零；章末自动续章走 runAloudChapter，不归零。
       this.aloudChaptersRead = 0;
+      this.aloudFinishChapterArmed = false;
       // 批8：若配置了 HTTP 朗读源，切到 AVPlayer 合成链；否则保持系统 TTS。
       // 批9 9.1-15：HTTP 倍速对齐上游 ttsFollowSys——true 固定 1.0x(档位5)，false 用设置值。
       const httpRate = settings.ttsFollowSys ? 5 : settings.ttsSpeechRate;
@@ -12778,11 +12780,22 @@ private canWriteInto(dir: string): boolean {
       HttpTtsPlayer.getInstance().setIgnoreAudioFocus(settings.ignoreAudioFocus);
       // 批9c①：起手清扫上次会话残留缓存（即听即焚模式全删，保留模式不动）。
       this.applyHttpCacheRetention(true);
-      // 切段坐标必须与画布同口径：用与 ReaderPage 相同的缩进与特殊样式参数，
-      // 否则 SpeechUnit.start/end 与 LocalReaderLineItem.startPosition 错位，高亮会跑偏。
-      // 整条链路（角色标签 → 语义文本 → 切段 → 按台词边界再切）收在 `ReadAloudUnits.build`，
-      // 与听书下载共用同一份实现——上游注释原文：「预合成必须与实时朗读用同一种划分方式解析，
-      // 否则预合成好的音频与实际朗读单元对不上」（`HttpReadAloudService.kt:1069-1070`）。
+      await this.runAloudChapter(context, settings, startPosition);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `朗读启动失败：${error.message}` : '朗读启动失败');
+    }
+  }
+
+  /**
+   * 念当前章：切段 → cue 路由 → 载入 → 播放 → 起长时任务与 AVSession。
+   *
+   * 首章与「章末自动续章」共用同一条路径——上游 `BaseReadAloudService.kt:1818-1824
+   * nextChapter()` 的 `switchChapter(index, true)` 最终也回到 `newReadAloud`，
+   * 续章与首章在服务侧没有第二套实现。
+   */
+  private async runAloudChapter(context: Context, settings: ReadAloudSettingsSnapshot,
+    startPosition: number = -1): Promise<void> {
+    try {
       const aloudBookUrl: string = this.selectedBook.contentPath ?? '';
       const aloudChapterIndex: number = this.selectedBook.chapterIndex ??
         BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
@@ -12831,10 +12844,21 @@ private canWriteInto(dir: string): boolean {
         this.aloudStateNum = state;
         ReadAloudBackgroundTask.updateState(state);
         if (state === ReadAloudState.IDLE) {
-          // 自然念完一章也会走这里：收掉长时任务，否则通知栏残留。
+          // 章末不再走 stop（见 `SystemTtsPlayer.advance`），所以这里的 IDLE 只剩两种来源：
+          // ①用户/定时器主动停；②播放器异常自停。两种都该收掉长时任务与 AVSession。
+          // 章末续章期间播放器不进 IDLE（`onChapterEnd` 里直接换队列），通知条不会闪断。
           ReadAloudBackgroundTask.end();
           this.readAloudActive = false;
         }
+      };
+      // 章末：对齐上游 `TTSReadAloudService.kt:725` / `:738`
+      // `if (naturalCompletion) completeCurrentChapter() else nextChapter()`。
+      this.readAloudPlayer.onChapterEnd = (): void => {
+        console.info('[ReadAloud] chapter end, deciding completion');
+        this.continueReadAloudAfterChapter().catch((error: Error): void => {
+          console.warn(`[ReadAloud] 续章失败：${error.message}`);
+          this.onAloudStop();
+        });
       };
       this.readAloudPlayer.onUnitAdvance = (index: number): void => {
         console.info(`[ReadAloud] unit advance index=${index}`);
@@ -12887,12 +12911,85 @@ private canWriteInto(dir: string): boolean {
         onAudioBecomingNoisy: (): void => { this.readAloudPlayer.pause(); }
       };
       ReadAloudBackgroundTask.setControlHandlers(handlers);
-      ReadAloudBackgroundTask.begin(context).then((): void => {
-        ReadAloudBackgroundTask.updateMeta(this.selectedBook.title, this.selectedChapter);
-        ReadAloudBackgroundTask.updateState(this.readAloudPlayer.state());
-      });
+      await ReadAloudBackgroundTask.begin(context);
+      ReadAloudBackgroundTask.updateMeta(this.selectedBook.title, this.selectedChapter);
+      ReadAloudBackgroundTask.updateState(this.readAloudPlayer.state());
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `朗读启动失败：${error.message}` : '朗读启动失败');
+    }
+  }
+
+  /**
+   * 章末判定（上游 `BaseReadAloudService.kt:2092-2140 decideChapterCompletion`）。
+   *
+   * 三态语义与上游逐条对应：
+   * - `stop`：章节档配额已耗尽，或分钟档装了「念完本章再停」的臂标；
+   * - `advance`：没有配额限制、也没装臂标，自动续下一章；
+   * - `skip`：章号已被别处推进过（并发竞态），本次不做动作。
+   *
+   * 上游 `consumeChapter(chapters) = (chapters - 1).coerceAtLeast(0)`：每念完一章消耗一个配额。
+   * 本地 `aloudChaptersRead` 同时被手动切章路径（`turnReadAloudChapter`）累加，两条路径共用
+   * 一个计数，语义与上游「`chapterQuota` 只在 `completeCurrentChapter` 消耗」略有差别，
+   * 但对外表现一致：配额用满就停。
+   */
+  private decideChapterCompletion(): string {
+    if (this.aloudSettingsTimerExhausted()) {
+      this.aloudFinishChapterArmed = false;
+      return 'stop';
+    }
+    if (this.aloudFinishChapterArmed) {
+      // 上游 `finishChapterAtIndex == finishedChapterIndex` → STOP，并清臂标。
+      this.aloudFinishChapterArmed = false;
+      return 'stop';
+    }
+    return 'advance';
+  }
+
+  /** 章节档配额是否已用完（上游 `PlaybackTimer.consumeChapter` 的等价判定）。 */
+  private aloudSettingsTimerExhausted(): boolean {
+    const settings = this.readAloudSettings;
+    if (settings.timerMode !== 'chapter' || settings.timerChapters <= 0) {
+      return false;
+    }
+    return this.aloudChaptersRead + 1 >= settings.timerChapters;
+  }
+
+  /**
+   * 章末自动续章（上游 `BaseReadAloudService.kt:1818-1824 nextChapter()`）。
+   *
+   * 上游：`clearFinishChapterFlag()` → `resumeReadAloudInternal()` → `switchChapter(chapterIndex + 1, true)`；
+   * `switchChapter` 里章节不存在则 `stopReadAloudService()`。本地等价：越界即收尾停止，
+   * 否则切到下一章再走一次 `runAloudChapter`（`begin()` 已幂等，AVSession 与长时任务不会重建）。
+   */
+  private async continueReadAloudAfterChapter(): Promise<void> {
+    const decision: string = this.decideChapterCompletion();
+    if (decision === 'stop' || decision === 'skip') {
+      // STOP：上游 `requestStop()` + 写章末进度 + `stopSelf()`。本地收尾沿用 onAloudStop 的路径，
+      // 阅读位置已由 onUnitAdvance/updateProgress 一路写在正文里，不需要再单独回写。
+      this.onAloudStop();
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.onAloudStop();
+      return;
+    }
+    const chapters: string[] = BookRepository.cachedChapterTitles(this.selectedBook);
+    const currentIndex: number = this.selectedBook.chapterIndex ?? chapters.indexOf(this.selectedChapter);
+    const targetIndex: number = currentIndex + 1;
+    const targetTitle: string | undefined = chapters[targetIndex];
+    if (currentIndex < 0 || targetTitle === undefined) {
+      // 上游 `switchChapter`：`getChapter(bookUrl, index) == null` → `stopReadAloudService()`。
+      this.onAloudStop();
+      return;
+    }
+    this.aloudChaptersRead = this.aloudChaptersRead + 1;
+    try {
+      await this.selectChapter(targetTitle, targetIndex, 0);
+      await this.runAloudChapter(context, this.readAloudSettings, -1);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `续读下一章失败：${error.message}` : '续读下一章失败');
+      this.onAloudStop();
     }
   }
 
@@ -12918,6 +13015,9 @@ private canWriteInto(dir: string): boolean {
       this.readAloudTimerId = setTimeout((): void => {
         this.readAloudTimerId = -1;
         if (s.finishCurrentChapterAfterTimer) {
+          // 上游 `BaseReadAloudService.kt:1236-1275 doDs()`：到点只装臂标
+          // （`finishChapterAtIndex = currentChapterIndex`），不立刻停；
+          // 等 `completeCurrentChapter()` 念完本章时再按 `decideChapterCompletion` 收尾。
           this.aloudFinishChapterArmed = true;
           return;
         }
