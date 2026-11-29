@@ -4,7 +4,7 @@
 
 ## 📦 获取与安装
 
-最新构建为 [0.1.0 开发预览](https://github.com/hbxs0571/legado-with-md3-harmonyos/releases/tag/v0.1.0)（Pre-release），提供**未签名 HAP**，未上架应用市场，也不提供签名后的正式发行包。
+最新构建为 [0.2.0 测试版](https://github.com/hbxs0571/legado-with-md3-harmonyos/releases/tag/v0.2.0)（Pre-release），提供**未签名 HAP**，未上架应用市场，也不提供签名后的正式发行包。
 
 未签名 HAP 不能双击安装——Windows 没有 HAP 关联程序，这不是包本身的问题。三种装法：
 
@@ -13,10 +13,16 @@
 3. **模拟器命令行**：模拟器可覆盖安装未签名包，不需要任何签名配置。
 
    ```bash
-   hdc install -r legado-harmonyos-0.1.0-unsigned.hap
+   hdc install -r legado-harmonyos-0.2.0-unsigned.hap
    ```
 
 真机需按设备生成签名，且只能装进已加入 Profile 的设备。自行构建见[构建说明](docs/BUILDING.md)，发行范围见[开源与发行范围](docs/RELEASE.md)。
+
+## 📌 当前状态
+
+当前版本里，**本地阅读与 TTS（朗读）已基本可用**；**书源功能还需要打磨**；**界面只做到大致还原上游**，不少细节还要继续改。个人开发能力有限，欢迎有能力的用户在 [GitHub Issues](https://github.com/hbxs0571/legado-with-md3-harmonyos/issues) 提交与上游的差异：附上复现步骤、截图或具体位置，越具体越好定位。
+
+下表是按上游 README 条目的粗粒度对照，不代表逐项验收结论。
 
 ## 📊 完成度
 
@@ -50,7 +56,7 @@
 | 翻页模式 | 已接 | 覆盖、滑动、仿真、滚动、淡入淡出、无动画六档 |
 | 完全开源、无广告 | 已接 | GPL-3.0，无广告、分析统计与自有服务端 |
 
-逐行盘点的七张对照表（1226 条）见 [ZIP 兼容总账](docs/parity/STATUS.md)，其中不少「未接」经判断后登记为「不接」（上游有、本项目不做，或平台无对应能力），理由写在表内备注与[已知问题](docs/KNOWN-ISSUES.md)。设备验证范围见[验证记录](docs/VALIDATION.md)，其余文档入口见[文档索引](docs/INDEX.md)。
+逐行盘点的七张对照表（1226 条：已接 1117 / 未接 86 / 不适用 23）见 [ZIP 兼容总账](docs/parity/STATUS.md)，判为「不适用」的只限平台没有对应能力的情形，理由写在表内备注与[已知问题](docs/KNOWN-ISSUES.md)。设备验证范围见[验证记录](docs/VALIDATION.md)，其余文档入口见[文档索引](docs/INDEX.md)。
 
 ## 🧩 平台限制
 
@@ -58,8 +64,8 @@
 
 ## ⚠️ 注意事项
 
-- 当前为开发预览，不是稳定发行版；仓库未配置正式签名，也没有应用市场上架版本。[0.1.0 开发预览](https://github.com/hbxs0571/legado-with-md3-harmonyos/releases/tag/v0.1.0) 登记的五条已知问题里，KI-REL1–4 已修复，KI-REL5（浅色模式配色）仍未修。
-- 兼容/目标版本配置为 `6.0.0(20)`，尚未做过 API 20 真机验收（只有模拟器 API 26 的验收记录）。
+- 当前为开发预览，不是稳定发行版；仓库未配置正式签名，也没有应用市场上架版本。[0.2.0 测试版](https://github.com/hbxs0571/legado-with-md3-harmonyos/releases/tag/v0.2.0) 是第二个对外构建。0.1.0 登记的五条已知问题里，KI-REL1–4 已修复，KI-REL5（浅色模式配色）仍未修。
+- 兼容/目标版本均为 `26.0.0`（API 26）；验收只在 OpenHarmony 7.0.0.105 模拟器（API 26）做过，更低版本设备未验证。
 - 应用界面字体（含本地字体文件导入）已在模拟器验收；**阅读器正文的自定义字体导入虽已实现，但还没有设备验证记录**。
 - 书籍正文保存在设备本地，备份 ZIP 不包含正文；请另行保管原始书籍文件。
 - 备份可能含账号、Cookie、请求头或令牌等敏感信息。公开提交前请检查并清除个人数据。
@@ -67,7 +73,7 @@
 
 ## 💬 交流
 
-请通过 [GitHub Issues](https://github.com/hbxs0571/legado-with-md3-harmonyos/issues) 反馈项目问题。提交前请移除书名、账号、Cookie、令牌及其他个人信息；安全问题请参阅 [SECURITY.md](SECURITY.md)。
+请通过 [GitHub Issues](https://github.com/hbxs0571/legado-with-md3-harmonyos/issues) 反馈项目问题，尤其是与上游的差异：写清操作路径、期望行为、实际行为，附截图或指出对应页面，定位会快很多。提交前请移除书名、账号、Cookie、令牌及其他个人信息；安全问题请参阅 [SECURITY.md](SECURITY.md)。
 
 ## ❤️ 致谢
 

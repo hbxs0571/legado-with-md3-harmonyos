@@ -1,5 +1,5 @@
 /**
- * AI 助手域实体，逐字段对齐上游 `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\data\entities\`
+ * AI 助手域实体，逐字段对齐上游 `legado-with-MD3/app/src/main/java/io/legado/app/data/entities/`
  * 下的八个 Room 实体：
  * - `AiProviderProfile.kt`（表 ai_provider_profiles）
  * - `AiModelProfile.kt`（表 ai_model_profiles）

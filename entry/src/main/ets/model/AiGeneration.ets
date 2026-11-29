@@ -1,6 +1,6 @@
 /**
  * AI 生成协议层的模型，逐字段对齐上游
- * `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\AiModels.kt`。
+ * `legado-with-MD3/app/src/main/java/io/legado/app/domain/model/AiModels.kt`。
  *
  * 与 `model/AiAssistant.ets`（八张 Room 实体的对应物）的分工：
  * - `AiAssistant.ets` 是**落库形状**（`AiProviderProfile` / `AiModelProfile` / …）；
