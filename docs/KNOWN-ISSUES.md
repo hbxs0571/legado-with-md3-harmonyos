@@ -552,19 +552,23 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **3 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
 
-> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 6 行；**2026-11-30 又接上 KI-A11（向后/向前预下载两行），现为 4 行；同日接上 KI-C6（字体文件夹），现为 3 行**（189 行 = 186 已接 / 3 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
+> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 6 行；**2026-11-30 又接上 KI-A11（向后/向前预下载两行），现为 4 行；同日接上 KI-C6（字体文件夹），现为 3 行；再因 KI-A4（优化正文渲染）改判已接，现为 2 行**（189 行 = 187 已接 / 2 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
 >
 > **2026-11-05 拆分**：本节原来把 30 个 KI 组全放在这里（含 22 个已实现组，516 行），占掉了整份文件的三分之一。现在只留 3 个仍未接的组（A4/A12/C6；A5、A8、A10、A11 与 D3 已于 2026-11-30 复核解决，条目保留作索引），22 个已实现组的全文移到了 `docs/history/known-issues/reader-config-landed.md`（本机归档，不随公开仓库发布）。组的编号、标题、正文一字未改；对照表「备注」列的 `KI-xx` 标记仍指向本节——组标题不是标题级元素，从来没有独立锚点，所以搬迁不影响任何链接。
 
 判定口径按[项目范围](PROJECT.md)：**在线书源抓取、RSS、TTS 朗读、WebDAV 自 2026-11-09 起已纳入范围、尚未排期**（见 `PROJECT.md:24-44` 的「在线服务」节），依赖它们的上游行为记「**要接，待排期**」而不记「不接」；仍在[范围之外](PROJECT.md)（`PROJECT.md:46-48`）的是 AI 在线服务、云同步与额外设备形态，这些不因开关已上屏而算已实现，记「不接」。上游没有的行为一律不补。凡上游行为在本地已有等价实现、或上游分支在本平台根本不存在，直接记「不接」；其余记「要接，待排期」并写补法。
 
-与字段口径的关系：本节按 **A–G 明细表的行**登记（现 3 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
+与字段口径的关系：本节按 **A–G 明细表的行**登记（现 2 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
 
 ### A 阅读界面基础
 
-**KI-A4 优化正文渲染（不接）** —— 覆盖 A-07（`optimizeRender`，`ReadSettings.kt:49`）。
+**KI-A4 优化正文渲染（已解决，2026-11-30 改判）** —— 覆盖 A-01 / A-07（`optimizeRender`，`ReadSettings.kt:49`，默认 `false`）。
 
-上游这条只在 `feature/reader/legacy/LegacyReaderPaginationStyleFactory.kt:49` 的 `Build.VERSION.SDK_INT <= Q`（Android 10 及以下）分支里生效，是给老设备减少渲染开销的兼容路径。HOS 没有对应的老渲染管线，接了也没有可切换的实现。**不补**；设置页该条保留占位文案，不假装生效。
+原判「不接」有两处错：① 说「设置页保留占位文案」，实际界面早就是真开关（应用级页 `pages/ReaderSettingsPage.ets:2290-2294`、菜单页 `:2470-2474` 各一处），点开即落库，不是 `showNotMigrated`；② 把「本地没有老渲染管线」当成缺口，但上游这条本身在现役设备上就不生效——`feature/reader/legacy/LegacyReaderPaginationStyleFactory.kt:49` 的 `linearText = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && settings.optimizeRender` 带着 Android 10 及以下的前置条件，上游 `minSdk 26`、`targetSdk 37`，Android 11+ 上该表达式恒 `false`，打开开关不改变任何渲染输出；`platform/AndroidReaderTextShaper.kt:29` 把它写进 `Paint.isLinearText` 之后，现役设备上读到的永远是 `false`。`ReadBookContract.kt:2052` 的 `OptimizeRender` 动作指向旧 View 的 `ChapterProvider.upStyle()`，那条路径在本仓库已无实现。
+
+本地按「上游有这个配置就保留、上游没有这个效果就不要」做完整落库链路：`data/ReaderSettingsRepository.ets:191`/`:896`/`:1098`/`:1438-1439`/`:1710`（读写与归一）、`data/BackupRepository.ets:304`/`:542`/`:1255`/`:2445`/`:2939-2941`（随 `config.xml` 导出还原）、`pages/Index.ets:599`/`:5998`/`:6305`/`:6604-6607`/`:8881`（状态与 setter）、界面两处入口。绘制层不消费（`grep optimizeRender` 在 `entry/src/main/ets/reader/` 与 `components/` 下命中 0），与上游在现役设备上的实际行为一致。
+
+上机实测（2026-11-30）：阅读设置页滚到「启用绘制优化」点开 → `aa force-stop` → 取回 `preferences/legado_reader_settings` → `<bool key="optimizeRender" value="true"/>`。同文件对照键 `noAnimScrollPage=false`、`selectText=true`、`disableReturnKey=false` 均与界面一致。
 
 **KI-A5 朗读与在线书源三项（已解决，2026-11-30 复核）** —— 覆盖 A-09 朗读悬浮窗分离提醒（`readAloudDetachReminderEnabled`，`ReadBookConfig.kt:80`）、A-10 自动切换书源（`autoChangeSource`，`ReadSettings.kt:42`，含 `defaultSourceChangeAll:15`）、A-11 换源结果应用于全部书籍。
 
