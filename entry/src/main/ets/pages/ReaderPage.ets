@@ -3843,6 +3843,8 @@ export struct ReaderPage {
         // pageScrollExtent 按 layout.vpScale 算的是 px，余量存的是 vp；
         // 不换算就把 px 当 vp 钳会让钳位形同虚设，快速甩动时越过页底露白。
         const landingExtentVp = context.px2vp(landingExtent);
+        // 余量已是「相对落点页顶边的位移」：向下换章为负（落在新页偏下），
+        // 向上换章也为负（落在上一页偏下），两端都钳在 `[-landingExtentVp, 0]`。
         this.scrollOffset = Math.max(-landingExtentVp, Math.min(0, this.pendingChapterScrollVp));
       }
       console.info(`[ReaderBench] handoff landed scrollOffset=${this.scrollOffset} pending=${this.pendingChapterScrollVp}`);
@@ -4823,17 +4825,24 @@ export struct ReaderPage {
       // 这样手指向上时上一张页（邻章真页或占位页）会真的从上面滑进来，
       // 而不是靠 crossing 残差把画面拽回去。
       //
-      // 落点取舍：`pendingChapterScrollVp` 是正值，而落点钳位是
-      // `Math.min(0, pendingChapterScrollVp)`，正向值会被抹成 0 —— 向上换章的
-      // 落点本轮**不追求精确**，允许落在上一章末页顶部。这个取舍登记在
-      // `docs/KNOWN-ISSUES.md`，不是漏做。
+      // 落点（2026-11-29 修第二轮）：余量必须与 `scrollOffset` 用同一个坐标系。
+      //
+      // 跨到上一页时，`ReaderScrollPolicy.apply` 给的残差是
+      // `next - previousExtentPx`（`reader/ReaderCanvasSurface.ets:415`），
+      // 也就是 `rawOffsetVp - previousExtentVp` —— **一定是负值**：向上翻到上一页，
+      // 视线落在那一页偏下的位置，`scrollOffset` 为负才对得上
+      // `readerScrollAbsoluteOffset()` 的 `before - scrollOffset`。
+      //
+      // 旧实现记的是 `Math.min(previousExtentVp, rawOffsetVp)`（正值），而落点钳位是
+      // `Math.min(0, pendingChapterScrollVp)` ⇒ 正值被抹成 0 ⇒ 向上换章落在上一章
+      // 末页**顶部**。用户手指还在往上推、画面却跳回顶部，这就是「向上滑也回弹」。
+      // 原注释把这件事记成「本轮不追求精确」，是错的：坐标符号错了，不是精度问题。
       const previousExtentVp = context.px2vp(previousExtentPx);
       const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
-      // 与章末同一套分离（2026-11-29 修）：画面停在页顶，余量只记「越过页顶多少」。
-      // 上游 `applyScrollResult` 在 PREVIOUS 且邻页未就绪时直接 `0f`
-      // （`ReaderCanvasSurface.kt:647-651`），画面不越过页顶。
+      // 画面停在页顶（上游 `applyScrollResult` 在 PREVIOUS 且邻页未就绪时直接 `0f`，
+      // `ReaderCanvasSurface.kt:647-651`），余量只记「越过页顶多少」并换算到上一页坐标。
       this.scrollOffset = 0;
-      this.pendingChapterScrollVp = Math.min(previousExtentVp, rawOffsetVp);
+      this.pendingChapterScrollVp = rawOffsetVp - previousExtentVp;
       this.chapterBoundaryContinuation = true;
       this.paintReaderCanvas();
       return this.getChapterIndex() > 0;
