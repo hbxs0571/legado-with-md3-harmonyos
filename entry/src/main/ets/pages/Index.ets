@@ -380,6 +380,11 @@ struct Index {
   @State readerReturnRoute: AppRoute = AppRoute.BOOKSHELF;
   @State bookInfoReturnRoute: AppRoute = AppRoute.BOOKSHELF;
   @State catalogReturnRoute: AppRoute = AppRoute.READER;
+  /**
+   * 目录页打开时落在哪一页签，对齐上游 `ReadBookSheet.BookNavigation(tab)` 的 tab：
+   * 0 信息 / 1 目录 / 2 书签 / 3 笔记。点书名给 Information，点目录给 Toc。
+   */
+  @State readerCatalogInitialTab: number = 1;
   @State readerControlsOpenOnReturn: boolean = false;
   @State settingsReturnRoute: AppRoute = AppRoute.READER;
   /**
@@ -6562,18 +6567,32 @@ struct Index {
   }
 
   /**
-   * 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：开时目录/书籍信息在阅读页内开 Sheet，
-   * 关时走全屏目录页（ReadBookViewModel.kt:190-207 的 openBookNavigation 二分支）。
+   * 阅读页「点书名 / 点目录」的统一入口，对齐上游 `ReadBookViewModel.kt:197-207 openBookNavigation`：
+   * `useNewTocSheet` 开 → 开 `ReadBookSheet.BookNavigation(tab)` 底部弹层；关 → 走该入口自己的
+   * `fallbackEffect`（信息页回落到详情页、目录页回落到全屏目录页），与上游两个调用点的 fallback 一致。
+   * `tab` 取 `ReaderBookSheetTab`：0 信息 / 1 目录。
+   * 长按走的是另一条路（上游 `openBookInfoDirect`，恒进详情页，不受开关影响）。
    */
-  /**
-   * 打开目录，对齐上游 `ReadBookViewModel.kt:190-207` 的 `openBookNavigation` 二分支：
-   * - `useNewTocSheet` 开（默认）→ 阅读页内底部弹层（`AppRoute.CATALOG`，对应 `ReaderBookSheet`）；
-   * - 关闭 → 全屏目录页（`AppRoute.CATALOG_FULLSCREEN`，对应 `TocScreen`）。
-   * 两个入口（阅读页与朗读播放页）共用这一个判断，避免只改一边。
-   */
-  private openReaderCatalog(): void {
+  private openReaderBookNavigation(tab: number, direct: boolean): void {
+    if (direct) {
+      this.openBookInfo(this.selectedBook);
+      return;
+    }
+    if (this.readerUseNewTocSheet) {
+      this.catalogReturnRoute = AppRoute.READER;
+      this.readerCatalogInitialTab = Math.max(0, Math.min(3, tab));
+      this.route = AppRoute.CATALOG;
+      return;
+    }
+    // 开关关闭：上游 `openBookNavigation(Information)` 回落 `OpenBookInfo`、
+    // `openBookNavigation(Toc)` 回落 `OpenChapterList`，不是同一个落点。
+    if (tab === 0) {
+      this.openBookInfo(this.selectedBook);
+      return;
+    }
     this.catalogReturnRoute = AppRoute.READER;
-    this.route = this.readerUseNewTocSheet ? AppRoute.CATALOG : AppRoute.CATALOG_FULLSCREEN;
+    this.readerCatalogInitialTab = 1;
+    this.route = AppRoute.CATALOG_FULLSCREEN;
   }
 
   private setReaderUseNewTocSheet(enabled: boolean): void {
@@ -15202,8 +15221,9 @@ private canWriteInto(dir: string): boolean {
             onBack: () => this.route = this.readerReturnRoute,
             onRestoreReadingAnchor: () => this.restoreReaderAnchor(),
             onKeepReadingAnchor: () => this.discardReaderAnchor(),
-            onOpenCatalog: () => { this.openReaderCatalog(); },
-            onOpenBookInfo: () => this.openBookInfo(this.selectedBook),
+            onOpenCatalog: () => { this.openReaderBookNavigation(1, false); },
+            onOpenBookInfo: () => this.openReaderBookNavigation(0, false),
+            onOpenBookInfoDirect: () => this.openReaderBookNavigation(0, true),
             onBrightnessAutoChange: (auto: boolean) => this.setReaderBrightnessAuto(auto),
             onBrightnessVwPosChange: (position: string) => this.setReaderBrightnessVwPos(position),
             onImageStyleChange: (imageStyle: string) => this.setReaderImageStyle(imageStyle),
@@ -15343,6 +15363,8 @@ private canWriteInto(dir: string): boolean {
             CatalogPage({
               // 全屏形态 = 上游 useNewTocSheet 关闭时走的 TocScreen；弹层形态 = ReaderBookSheet。
               fullscreen: routeParam.route === AppRoute.CATALOG_FULLSCREEN,
+              // 弹层形态落在宿主指定的页签（上游 `ReadBookSheet.BookNavigation(tab)`）。
+              initialTab: this.readerCatalogInitialTab,
               isSplitLongChapter: this.selectedBook.splitLongChapter !== false,
               ascending: this.selectedBook.reverseToc !== true,
               book: this.selectedBook,
@@ -15411,7 +15433,9 @@ private canWriteInto(dir: string): boolean {
                   : (this.readAloudSettings.timerChapters > 0 ? `${this.readAloudSettings.timerChapters} 章后停止` : '关闭'),
                 onBack: () => this.returnToReaderMenu(),
                 onOpenMainMenu: () => this.returnToReaderMenu(),
-                onOpenCatalog: () => { this.openReaderCatalog(); },
+                // 上游朗读面板的目录入口发的也是 `ReadBookIntent.OpenChapterList`
+                // （`ReadBookMenuBar.kt:864-867`），与阅读页菜单同一个 intent，走同一条二分支。
+                onOpenCatalog: () => { this.openReaderBookNavigation(1, false); },
                 // 背景音乐总音量（上游 `state.bgmVolume`，0..1）：初值取 BgmPoolStore 的持久值，
                 // 松手写回同一处——上游 `ReadAloudDelegate.setBgmVolume` 只写 prefs + 刷状态，
                 // 正在播的配乐靠 `BgmPoolStore.volumeVersion` 发现改动、即时跟着变。

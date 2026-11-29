@@ -1318,6 +1318,12 @@ export struct ReaderPage {
   /** 点/长按顶栏书名进书籍详情；上游 `ReadBookMenuBarTitle.kt:492-600` 的 `OpenBookInfo`。 */
   onOpenBookInfo: () => void = () => {};
   /**
+   * 长按书名：恒进书籍详情页，不受 `useNewTocSheet` 开关影响。
+   * 上游 `ReadBookIntent.OpenBookInfoDirect`（`ReadBookViewModel.kt:214-220 openBookInfoDirect`），
+   * 与单击走的 `OpenBookInfo`（受开关控制，开时开 `BookNavigation` 弹层）是两条路。
+   */
+  onOpenBookInfoDirect: () => void = () => {};
+  /**
    * 批10（:569）点标题胶囊右端的书源圆点：弹书源下拉（上游 `ReadMenuSourceDropdown`，
    * `ReadBookMenuBarTitle.kt:639-690`）。本地这四项里「登录 / 章节付费 / 编辑源 / 禁用源」
    * 只有「编辑源」有落地页，其余由上层如实提示未迁移，不在这里假装能用。
@@ -5774,7 +5780,9 @@ export struct ReaderPage {
             .width('100%').margin({ top: 2 }).textOverflow({ overflow: TextOverflow.Ellipsis })
             .textShadow(this.readerMenuTextShadow())
             // 上游 `ReadBookMenuBarTitle.kt:565-590`：胶囊里章名独占一层点击，与胶囊整体
-            // （进书籍详情）区分开——单击开章网页、长按切浏览器。本地书没有源网页，不挂手势。
+            // （进书籍详情）区分开——单击开章网页、长按切浏览器。本地书上游不挂这层手势
+            // （`if (!state.isLocalBook)`），点击穿透到外层胶囊：单击 OpenBookInfo、
+            // 长按 OpenBookInfoDirect。本地照此分流，结果与穿透一致。
             .onClick(() => {
               if (!this.book.isLocal) {
                 this.openChapterUrl();
@@ -5786,7 +5794,7 @@ export struct ReaderPage {
               if (!this.book.isLocal) {
                 this.toggleReadUrlInBrowser();
               } else {
-                this.onOpenBookInfo();
+                this.onOpenBookInfoDirect();
               }
             }))
         }
@@ -5812,11 +5820,11 @@ export struct ReaderPage {
     .backgroundColor(this.readerTopBarButtonFillColor())
     .border(this.readerTitleCapsuleBorder())
     // 上游 `ReadBookMenuBarTitle.kt:492-600` `TitleCapsuleGlassLayout` 整块 combinedClickable：
-    // 单击进书籍详情（OpenBookInfo）、长按直接进详情（OpenBookInfoDirect）。本地没有「阅读信息
-    // Sheet」这个中间态，两种手势都落到书籍详情页 `AppRoute.BOOK_INFO`。
+    // 单击走 `OpenBookInfo`（受 useNewTocSheet 控制：开时开 `BookNavigation(Information)` 弹层，
+    // 关时进详情页），长按走 `OpenBookInfoDirect`（恒进详情页）。
     .onClick(() => this.onOpenBookInfo())
     .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-      this.onOpenBookInfo();
+      this.onOpenBookInfoDirect();
     }))
   }
 
@@ -12513,7 +12521,7 @@ export struct ReaderPage {
                         .textShadow(this.readerMenuTextShadow())
                         .onClick(() => this.onOpenBookInfo())
                         .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-                          this.onOpenBookInfo();
+                          this.onOpenBookInfoDirect();
                         }))
                     }
                     Blank().layoutWeight(1)
@@ -12534,7 +12542,7 @@ export struct ReaderPage {
                     .textShadow(this.readerMenuTextShadow())
                     .onClick(() => this.onOpenBookInfo())
                     .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-                      this.onOpenBookInfo();
+                      this.onOpenBookInfoDirect();
                     }))
                 }
                 // 模式 "0"/"1"：章节名独占一行（上游 :259）。

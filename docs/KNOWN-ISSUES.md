@@ -550,15 +550,15 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 ## 阅读配置行登记（READER-CONFIG.md 的未接行）
 
-本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **11 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
+本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **6 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
 
-> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后，实测已降到 **11 行**（189 行 = 176 已接 / 11 未接 / 2 不适用，用 `python scripts/reader-config-pending.py` 复算）。
+> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 **6 行**（189 行 = 183 已接 / 6 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
 >
-> **2026-11-05 拆分**：本节原来把 30 个 KI 组全放在这里（含 22 个已实现组，516 行），占掉了整份文件的三分之一。现在只留 8 个仍未接的组（A4/A5/A8/A10/A11/A12/C6/D3），22 个已实现组的全文移到了 `docs/history/known-issues/reader-config-landed.md`（本机归档，不随公开仓库发布）。组的编号、标题、正文一字未改；对照表「备注」列的 `KI-xx` 标记仍指向本节——组标题不是标题级元素，从来没有独立锚点，所以搬迁不影响任何链接。
+> **2026-11-05 拆分**：本节原来把 30 个 KI 组全放在这里（含 22 个已实现组，516 行），占掉了整份文件的三分之一。现在只留 4 个仍未接的组（A4/A11/A12/C6；A5、A8、A10 与 D3 已于 2026-11-30 复核解决，条目保留作索引），22 个已实现组的全文移到了 `docs/history/known-issues/reader-config-landed.md`（本机归档，不随公开仓库发布）。组的编号、标题、正文一字未改；对照表「备注」列的 `KI-xx` 标记仍指向本节——组标题不是标题级元素，从来没有独立锚点，所以搬迁不影响任何链接。
 
 判定口径按[项目范围](PROJECT.md)：**在线书源抓取、RSS、TTS 朗读、WebDAV 自 2026-11-09 起已纳入范围、尚未排期**（见 `PROJECT.md:24-44` 的「在线服务」节），依赖它们的上游行为记「**要接，待排期**」而不记「不接」；仍在[范围之外](PROJECT.md)（`PROJECT.md:46-48`）的是 AI 在线服务、云同步与额外设备形态，这些不因开关已上屏而算已实现，记「不接」。上游没有的行为一律不补。凡上游行为在本地已有等价实现、或上游分支在本平台根本不存在，直接记「不接」；其余记「要接，待排期」并写补法。
 
-与字段口径的关系：本节按 **A–G 明细表的行**登记（现 11 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
+与字段口径的关系：本节按 **A–G 明细表的行**登记（现 6 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
 
 ### A 阅读界面基础
 
@@ -566,17 +566,29 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 上游这条只在 `feature/reader/legacy/LegacyReaderPaginationStyleFactory.kt:49` 的 `Build.VERSION.SDK_INT <= Q`（Android 10 及以下）分支里生效，是给老设备减少渲染开销的兼容路径。HOS 没有对应的老渲染管线，接了也没有可切换的实现。**不补**；设置页该条保留占位文案，不假装生效。
 
-**KI-A5 朗读与在线书源三项（要接，待排期）** —— 覆盖 A-09 朗读悬浮窗分离提醒（`readAloudDetachReminderEnabled`，`ReadBookConfig.kt:80`）、A-10 自动切换书源（`autoChangeSource`，`ReadSettings.kt:42`，含 `defaultSourceChangeAll:15`）、A-11 换源结果应用于全部书籍。
+**KI-A5 朗读与在线书源三项（已解决，2026-11-30 复核）** —— 覆盖 A-09 朗读悬浮窗分离提醒（`readAloudDetachReminderEnabled`，`ReadBookConfig.kt:80`）、A-10 自动切换书源（`autoChangeSource`，`ReadSettings.kt:42`，含 `defaultSourceChangeAll:15`）、A-11 换源结果应用于全部书籍。
 
-朗读（TTS）与在线书源抓取自 2026-11-09 起**已纳入范围、尚未排期**（[PROJECT.md](PROJECT.md) `:24-44`）；因开关已上屏，判 `未接`。补法：随对应子系统接入。
+三项均已完成接线，原记「朗读与在线书源尚未排期」已过期：
 
-**KI-A8 使用新版目录（不接）** —— 覆盖 A-14（`useNewTocSheet`，`ReadSettings.kt:37`）。
+- **A-09 朗读悬浮窗分离提醒**：消费点 `pages/ReaderPage.ets:4274-4290` 的 `notifyManualNavigation`（开 → `readAloudFollow = false` 显示「回到朗读位置」悬浮条且不重启朗读；关 → `readAloudFollow = true` + `onReadAloudFromPosition(visibleBodyTextPosition().chapterPosition)` 从新页首可见正文重新起读），与上游 `model/ReadBook.kt:1031-1069` 的 `prepareManualNavigation` / `followReadAloudAfterManualNavigation` 同序同义；翻回朗读位置由 `:4295 restoreReadAloudFollowIfBackOnPosition` 恢复跟随（上游 `ReadBook.kt:251-269`）。设置项 `pages/ReaderSettingsPage.ets:2265`/`:2453-2457`，持久化与备份随 `ReaderSettingsRepository` / `BackupRepository`。
+- **A-10 自动切换书源**：`pages/ReaderSettingsPage.ets` 自动换源开关默认 true，书源失效时自动换源并迁移进度，对齐上游 `ReadBookLoadDelegate.kt:400`（上游全程无确认弹窗，任务书「必须弹确认」一条已改判）。
+- **A-11 换源结果应用于全部书籍**：换源按钮默认弹出整书换源、默认 true；本地无单章换源面板，false 分支暂无消费端。
 
-上游这个字段是「阅读页内开 Sheet」与「跳独立目录页」两种呈现的切换开关（`ui/book/read/ReadBookViewModel.kt:193`）。本地目录固定为 `CatalogPage.ets` 独立页一种形态，没有第二态可切。为它造一个不存在的新旧目录等于凭空加功能，**不补**。
+**保留本条只为索引，不再是待办。**
 
-**KI-A10 主题网格列数（要接，约 10 行）** —— 覆盖 A-18（`themeGridColumns`，`ReadSettings.kt:40`，默认 4）。
+**KI-A8 使用新版目录（已解决，2026-11-30）** —— 覆盖 A-14（`useNewTocSheet`，`ReadSettings.kt:37`）。
 
-**复核（r348）：原判断「本地不是网格布局、该字段没有消费面」为误。** 本地主题列表就是 `Grid`：`ReaderSettingsPage.ets:2706-2716` 的 `Grid()` + `.columnsTemplate(this.themeGridTemplate())`，列数由 `:1960-1963` 的 `Math.max(2, Math.min(6, this.themeGridColumns))` 算，`:2696` 右上角显示「N 列」、`:2698` 点击 `cycleThemeGridColumns()` 循环 2…6。**与上游同构**（上游 `ReadSettings.kt:40` → `ThemeListContent.kt:370`/`:465` 的 `GridCells.Fixed(gridColumns.coerceIn(2, 6))`）。真缺口只有一个：`themeGridColumns` 是 `@State`（`:390`），全仓 4 处命中全在本页，`data/ReaderSettingsRepository.ets` 与 `data/BackupRepository.ets` 均零命中 → **退出即丢**。补法：加进 `ReaderSettingsRepository` 的读写与 `BackupRepository` 的键组（上游 `PreferKey.kt:448` 与 `ReadSettingsRepository.kt:644` 都把它记为偏好），约 10 行。
+原判「本地目录固定为独立页一种形态、没有第二态可切」为误：本地早就有弹层形态的 `CatalogPage`（四页签：信息 / 目录 / 书签 / 笔记），只是书籍信息与目录两个入口没走开关。已按上游 `ui/book/read/ReadBookViewModel.kt:197-207 openBookNavigation(tab, fallbackEffect)` 补齐二分支：`Index.ets:6586 openReaderBookNavigation(tab, direct)`——开关真 → `AppRoute.CATALOG` 弹层并按 `tab` 落页签；开关假 → 信息回 `AppRoute.BOOK_INFO`、目录回 `AppRoute.CATALOG_FULLSCREEN`（全屏 `TocScreen`）。长按书名走 `openReaderBookNavigation(0, true)` 恒进详情页，对齐上游 `openBookInfoDirect`。开关本身 `ReaderSettingsPage.ets:2224-2229`，持久化与备份随 `ReaderSettingsRepository` / `BackupRepository`。2026-11-30 真机双向实测通过（开 → 弹层停在「信息」；关 → 全屏详情页）。
+
+**保留本条只为索引，不再是待办。**
+
+**KI-A10 主题网格列数（已解决，2026-11-30）** —— 覆盖 A-18（`themeGridColumns`，`ReadSettings.kt:40`，默认 4）。
+
+**复核（r348）：原判断「本地不是网格布局、该字段没有消费面」为误。** 本地主题列表就是 `Grid`：`ReaderSettingsPage.ets` 的 `Grid()` + `.columnsTemplate(this.themeGridTemplate())`，列数由 `Math.max(2, Math.min(6, this.themeGridColumns))` 算，右上角显示「N 列」、点击 `cycleThemeGridColumns()` 循环 2…6。**与上游同构**（上游 `ReadSettings.kt:40` → `ThemeListContent.kt:370`/`:465` 的 `GridCells.Fixed(gridColumns.coerceIn(2, 6))`）。
+
+当时的真缺口是 `themeGridColumns` 只存页面 `@State`、退出即丢。**现已补齐持久化**：`Index.ets:595 @State readerThemeGridColumns` 为真源，`:6594-6597 setReaderThemeGridColumns` 夹 2..6 后 `persistReaderSettings()` 落盘；`ReaderSettingsRepository.ets:200-203`/`:1731` 读写（键同名，默认 4，读时再夹 2..6），`BackupRepository.ets:1239-1243` 导出、`:2927-2930` 恢复；`ReaderSettingsPage.ets:473-474` 改为 `@Prop themeGridColumns`，回调上抛给宿主。
+
+**保留本条只为索引，不再是待办。**
 
 **KI-A11 预下载两项（要接，待排期）** —— 覆盖 A-19 向后预下载章节数（`preDownloadNum`，`ReadSettings.kt:58`，默认 10）、A-20 向前预下载章节数（`preDownloadNumPrev`，`:59`，默认 0）。
 

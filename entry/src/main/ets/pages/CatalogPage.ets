@@ -138,6 +138,13 @@ export struct CatalogPage {
    * 本地不再自持这个值，否则换设备/重进目录页就丢了。
    */
   @Prop @Watch('onChapterViewInputChanged') ascending: boolean = true;
+  /**
+   * 弹层形态打开时落在哪一页签，对齐上游 `ReadBookSheet.BookNavigation(tab)` 的 tab：
+   * 0 信息 / 1 目录 / 2 书签 / 3 笔记（`ReaderBookSheetTab`）。
+   * 上游由 `ReadBookViewModel.openBookNavigation(tab)` 带进来，阅读页「点书名」给 Information、
+   * 「点目录」给 Toc；本地由宿主 `openReaderBookNavigation` 传，默认仍是目录页。
+   */
+  @Prop initialTab: number = 1;
   @State selectedTab: number = 1;
   @State @Watch('onChapterViewInputChanged') query: string = '';
   /** 书签/笔记页共用的搜索词，对应上游 `TocActionState.searchKey`。 */
@@ -237,6 +244,11 @@ export struct CatalogPage {
   private downloadUnsubscribe: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
+    // 弹层形态按宿主指定的页签落地（上游 `ReadBookSheet.BookNavigation(tab)`）；
+    // 全屏形态没有「信息」页，页签由 `fullscreenTab` 自己管，这里不动。
+    if (!this.fullscreen) {
+      this.selectedTab = Math.max(0, Math.min(3, this.initialTab));
+    }
     // 只读章节行：字数在切章时已经写进 chapters 表的 wordCount 字段，
     // 目录页不再逐章读正文重算（上游 BookChapter.wordCount 同口径）。
     this.loadChapterRows();
