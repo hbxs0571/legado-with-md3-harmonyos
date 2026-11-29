@@ -16,6 +16,13 @@ interface FetchResult {
   base: string;
 }
 
+/** 一页正文的解析结果：净化后的文本、该页给出的后续页地址、该页的有效 baseUrl。 */
+interface ContentPage {
+  text: string;
+  nextUrls: string[];
+  base: string;
+}
+
 export class WebBookService {
   /** 发起一个请求并返回响应 + 有效 baseUrl；失败时抛带可读原因的 Error。 */
   private static async fetch(
@@ -298,18 +305,108 @@ export class WebBookService {
 
   /**
    * 第四步：正文。取章节页 → getStringList(content) → 拼接 → 内置净化。
-   * replaceRegex 由 AnalyzeRule.getStringList 内的 ## 处理器承担，无需再做一遍。
+   *
+   * 续页与全文替换对齐上游 `BookContent.analyzeContent`（`model/webBook/BookContent.kt`）：
+   * - 续页：上游 `:90-118` 拿到 nextContentUrl 列表后，size == 1 时链式往下翻（每页再取一次
+   *   nextContentUrl），size > 1 时逐个翻完；两个终止条件只有「地址已访问」与「撞到下一章」，
+   *   **没有页数上限**。本地不加自造上限。
+   * - 全文替换：上游 `:190-195` 三步——逐行 trim → getString(replaceRegex) → 每行补全角双空格缩进。
+   *   第三步不能省，它是上游对「替换后正文」的统一缩进，与净化里的段落缩进不是一回事。
+   *
+   * `nextChapterUrl` 传下一章地址时，续页遇到它就停（上游 `:93-96` 用绝对地址比较）。
+   * 当前链路（`BookRepository.readOnlineChapter` → `OnlineBookProvider.getContent` →
+   * `OnlineBookService.getContent`）尚未把下一章地址传下来，所以默认不启用该保护；
+   * 接线不在本提交范围内。
+   *
    * 任务书 6.4 坑 3：ruleContent.webJs / subContent 引擎没有，有这些字段的源返回部分结果。
    */
-  static async getContent(source: BookSource, chapterUrl: string): Promise<string> {
+  static async getContent(source: BookSource, chapterUrl: string,
+    nextChapterUrl?: string): Promise<string> {
     const cr = source.contentRule;
     if (!cr.content) throw new Error('源缺少 ruleContent.content');
-    const fetched = await WebBookService.fetch(source, chapterUrl, '', 1);
+    const visited: string[] = [];
+    const segments: string[] = [];
+    const first = await WebBookService.fetchContentPage(source, chapterUrl);
+    visited.push(chapterUrl);
+    segments.push(first.text);
+    // 上游 `:253-262` 只在「要取下一页」时解析 nextContentUrl；取到的可能是多个地址。
+    const nextUrls: string[] = first.nextUrls;
+    if (nextUrls.length === 1) {
+      // 上游 `:90-118` 串行链式：每翻一页都从那一页再取 nextContentUrl，直到取空或撞到下一章。
+      let currentUrl: string = nextUrls[0];
+      while (currentUrl.length > 0 && visited.indexOf(currentUrl) < 0) {
+        if (nextChapterUrl !== undefined && nextChapterUrl.length > 0 &&
+          BookUrlResolver.resolve(currentUrl, first.base) ===
+          BookUrlResolver.resolve(nextChapterUrl, first.base)) {
+          break;
+        }
+        visited.push(currentUrl);
+        const page = await WebBookService.fetchContentPage(source, currentUrl);
+        segments.push(page.text);
+        currentUrl = page.nextUrls.length > 0 ? page.nextUrls[0] : '';
+      }
+    } else if (nextUrls.length > 1) {
+      // 上游 `:119-143` 并发解析：一次拿到全部后续页地址。本地按顺序串行取，页序与上游一致。
+      for (let index = 0; index < nextUrls.length; index++) {
+        const target: string = nextUrls[index];
+        if (target.length === 0 || visited.indexOf(target) >= 0) {
+          continue;
+        }
+        visited.push(target);
+        const page = await WebBookService.fetchContentPage(source, target);
+        segments.push(page.text);
+      }
+    }
+    let content: string = segments.join('\n');
+    // 上游 `:190-195` 全文替换三步。
+    if (cr.replaceRegex.length > 0 && content.length > 0) {
+      content = WebBookService.applyReplaceRegex(content, cr.replaceRegex, chapterUrl);
+    }
+    return content.trim();
+  }
+
+  /** 抓一页正文并净化，同时按该页解析 nextContentUrl（上游 `analyzeContent` 的返回值）。 */
+  private static async fetchContentPage(source: BookSource, url: string): Promise<ContentPage> {
+    const cr = source.contentRule;
+    const fetched = await WebBookService.fetch(source, url, '', 1);
     const resp = fetched.resp;
     const base = fetched.base;
     const rule = WebBookService.newRule(resp.body, base, '', 1);
     const parts = rule.getStringList(cr.content);
-    return WebBookService.purifyContent(parts.join('\n').trim(), base);
+    const text = WebBookService.purifyContent(parts.join('\n').trim(), base);
+    const nextUrls: string[] = [];
+    if (cr.nextContentUrl.length > 0) {
+      try {
+        // 上游 `:257` 用 getStringList 而不是 getString：一页可以给出多个后续页地址。
+        const list = rule.getStringList(cr.nextContentUrl);
+        for (let index = 0; index < list.length; index++) {
+          const resolved = BookUrlResolver.resolve(list[index], base);
+          if (resolved.length > 0 && nextUrls.indexOf(resolved) < 0) {
+            nextUrls.push(resolved);
+          }
+        }
+      } catch (e) {
+        AppLog.put(`正文续页规则解析失败：${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const page: ContentPage = { text: text, nextUrls: nextUrls, base: base };
+    return page;
+  }
+
+  /** 上游 `:192-194`：逐行 trim → 全文替换 → 每行补全角双空格缩进。 */
+  private static applyReplaceRegex(content: string, replaceRegex: string, url: string): string {
+    let text: string = content.split('\n').map((line: string) => line.trim()).join('\n');
+    try {
+      const rule = WebBookService.newRule(text, url, '', 1);
+      const replaced = rule.getString(replaceRegex);
+      if (replaced.length > 0) {
+        text = replaced;
+      }
+    } catch (e) {
+      AppLog.put(`正文 replaceRegex 失败：${e instanceof Error ? e.message : String(e)}`);
+      return text;
+    }
+    return text.split('\n').map((line: string) => `　　${line}`).join('\n');
   }
 
   /**
