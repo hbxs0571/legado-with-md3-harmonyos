@@ -72,15 +72,15 @@
 | 15721 | `APP_READ_SETTINGS` | 应用级 | 322 | 2 | `embedded`（未传默认 false）、`openBottomActionConfigOnAppear` | 正确；但多传了 10 个应用级不渲染的底栏键（见 B-03） |
 | 16250 | profileSubpage 链 `else` | 应用级 | 312 | 12 | `embedded` + 底栏 6 + 回调 5 | 正确（底栏键应用级不渲染） |
 | 16568 | 内层 `else` 兜底 | 应用级 | 306 | 18 | 上列 12 + 动效 6 | 当前正确，但见 B-04 |
-| 17000 | `readerSettingsSlot()` | 内嵌 | 323 | 1 | `asSheet`（未传默认 false） | 正确 |
+| 17000 | `readerSettingsSlot()` | 内嵌 | 322 | 2 | `asSheet`（未传默认 false）、`onBack` | 正确（内嵌面板没有返回按钮，故不传 `onBack`） |
 
-键按传参处数的分布（324 个键）：**305 个四处都传 / 7 个传三处 / 10 个传两处 / 2 个只传一处**。
+键按传参处数的分布（324 个键）：**304 个四处都传 / 8 个传三处 / 10 个传两处 / 2 个只传一处**。
 
-19 个不一致键的全清单：
+18 个不一致键的全清单：
 
 - 只传 1 处（2 个）：`embedded`、`openBottomActionConfigOnAppear` —— 都只在 17000（内嵌形态），**正确**。
 - 传 2 处（10 个）：`bottomIconStyle`、`bottomItemsPerRow`、`bottomRowCount`、`bottomActions`、`topActions`、`onBottomIconStyleChange`、`onBottomItemsPerRowChange`、`onBottomRowCountChange`、`onBottomActionsChange`、`onTopActionsChange` —— 都在 15721 与 17000，**15721 这一侧是多余的**。
-- 传 3 处（7 个）：`asSheet`（15721/16250/16568，三处都显式写 `false`，与默认值相同，等于没写）、动效 6 个（15721/16250/17000，**16568 没传**）。
+- 传 3 处（8 个）：`asSheet`（15721/16250/16568，三处都显式写 `false`，与默认值相同，等于没写）、动效 6 个（15721/16250/17000，**16568 没传**）、`onBack`（15721/16250/16568，**17000 没传** —— 内嵌面板没有返回按钮，这是正确的形态分工）。
 
 ## 四、缺陷表
 
@@ -88,7 +88,7 @@
 
 | 编号 | 等级 | 类别 | 位置 | 现象 | 影响 | 根因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | 中 | 一致性 | `Index.ets` 四处挂载（15721 / 16250 / 16568 / 17000） | 同一组件四种形态，传参分别手写 322 / 312 / 306 / 323 行，并集 324，只有 305 个键四处一致 | 每新增一个 `@Prop` 都要人工补 4 处；本轮已实测漂移出 19 个不一致键。漂移一次不报错，只在某个入口显示默认值 | 没有参数对象、没有单一构造点；四个调用点是复制粘贴演化的 |
+| B-01 | 中 | 一致性 | `Index.ets` 四处挂载（15721 / 16250 / 16568 / 17000） | 同一组件四种形态，传参分别手写 322 / 312 / 306 / 322 行，并集 324，只有 304 个键四处一致 | 每新增一个 `@Prop` 都要人工补 4 处；本轮已实测漂移出 18 个不一致键。漂移一次不报错，只在某个入口显示默认值 | 没有参数对象、没有单一构造点；四个调用点是复制粘贴演化的 |
 | B-02 | 中 | 死分支 | `ReaderSettingsPage.ets:4696`–`:4735` | `else if (this.asSheet)` 形态全仓 **0 个调用者**（`grep -rn 'asSheet: true' entry/src/main/ets/` 空），但分支本体 40 行、5 个子浮层挂载、`asSheet` 在 100+ 处条件渲染里仍被引用 | 读代码的人会以为存在第三种形态；新增改动要同时照顾一个永远不渲染的分支 | 形态从「底部弹层」改成「页内内嵌」时只改了调用点，没删分支 |
 | B-03 | 低 | 冗余传参 | `Index.ets:15721`（166 个键里 10 个是底栏组） | 应用级入口传了 10 个只在 Tiny 页签渲染的底栏键，`aboutToAppear`（`ReaderSettingsPage.ets:566`）因此每次都执行 `draftBottomActions = this.bottomActions.map(...)` 做一次无用的数组重建 | 每次打开「阅读界面」多做一次 20 项量级的 `map` + 对象拷贝；无用户可见影响 | 从内嵌形态的调用点复制而来，只删了 `openBottomActionConfigOnAppear` 一个 |
 | B-04 | 低 | 潜在错误 | `Index.ets:16568` vs `:16250` | 两个入口都是应用级 `else` 兜底、渲染同一个页面，传参却差 6 个动效键（312 vs 306） | 当前不可达（应用级无翻页动效项）。一旦应用级新增「翻页动画」项，走 16133 会显示默认「覆盖 / 适中」、回调是空函数、退出重进回默认 | 同 B-01：三份同形传参各自演化 |
@@ -96,15 +96,19 @@
 
 ## 五、解决方案
 
-### 5.1 P1：先装护栏（当天可做，不改组件结构）
+### 5.1 P1：先装护栏（已落地 2026-11-29，不改组件结构）
 
-新增 `scripts/settings-mount-check.py`：对每个 `.ets` 里被 **2 处以上**挂载的 `struct`，收集 `@Prop` 名集与每个挂载点的顶层 `key:` 集，报三类：
+脚本已建成：`scripts/settings-mount-check.py`（`python scripts/settings-mount-check.py --struct ReaderSettingsPage`）。首次跑通时它自己暴露出三处解析缺陷并已修好：①`call_sites` 的深度计数在块首 `{` 被外层剥掉后遇 `)` 会变负且永不归零（改为括号字符自增后立即 `continue`）；②键正则前导只吃一个空白字符，块内是换行 + 缩进（补 `\s*`）；③`prop_defaults` 只认 `@Prop` 装饰器，漏掉 `onBack: () => void = () => {};` 这类无装饰器回调成员（补裸成员解析 + 跨行语句合并）。
 
-1. **并集内某处缺**（warning）—— 本轮 19 条就会被它一次列出；
+对每个 `.ets` 里被 **2 处以上**挂载的 `struct`，收集成员名集与每个挂载点的顶层 `key:` 集，报三类：对每个 `.ets` 里被 **2 处以上**挂载的 `struct`，收集 `@Prop` 名集与每个挂载点的顶层 `key:` 集，报三类：
+
+1. **并集内某处缺**（warning）—— 本轮 18 个不一致键就会被它一次列出；
 2. **显式传了与默认值相同的值**（suggestion）—— 本轮 `asSheet: false` ×3；
 3. **传了组件没有的键**（error）—— 编译期也会报，但脚本能定位到具体调用点。
 
-验收：对 `ReaderSettingsPage` 跑出 19 条 warning（与本表第三节数字一致）；故意删掉某处一个键后脚本能报出；接进 `docs-check.yml` 作为第 4 项（不门禁 error，只 warning 输出）。
+验收：对 `ReaderSettingsPage` 跑出 **4 条 warning（MISSING）+ 3 条 suggestion（SAME_DEF）+ 0 error**，warning 条数与第三节四个挂载点的缺口行数一致（2 + 12 + 18 + 2 归并为 4 个挂载点各一条）；故意删掉某处一个键后脚本能报出；接进 `docs-check.yml` 作为第 4 项（不门禁 error，只 warning 输出）。
+
+**计数口径**：脚本报的「N 个成员」把 `@Prop`、`@StorageProp` 与无装饰器的回调成员一起算，所以对 `ReaderSettingsPage` 得 340，与本表上文「203 个 `@Prop` 值型」不是同一口径（后者只数 `@Prop`）。
 
 ### 5.2 P2：按形态拆组件（推荐的结构解，1–2 批）
 
@@ -208,7 +212,7 @@ grep -n 'bottomActionConfigVisible = true\|topActionConfigVisible = true\|floati
 
 ## 七、关联与未做
 
-- `docs/ARCHITECTURE.md` 七.5 节曾写「四处挂载键集差异：缺 2 / 12 / 18 / 1」，方向对但结论错 —— 那些缺口是形态分工，不是缺陷。本文推翻该判定，ARCHITECTURE 已在同提交内补一句更正。
+- `docs/ARCHITECTURE.md` 七.5 节曾写「四处挂载键集差异：缺 2 / 12 / 18 / 1」，方向对但结论错 —— 那些缺口是形态分工，不是缺陷。本文推翻该判定，ARCHITECTURE 已在同提交内补一句更正。第四处实测是 **缺 2**（`asSheet` + `onBack`），不是缺 1。
 - **没上机。** 「应用级不渲染这些键」是从 `appReadConfigContent` 的调用图与标题清单判定的；「三个子浮层不可达」是从触发点所在 builder 判定的。两者都未在设备上点验。
 - **没量真实开销。** B-03 的「一次无用 `map`」是代码判定，没测耗时。
 - 全仓范围：260 个 `struct`、198 个被挂载、56 个被 2 处以上挂载（`tmp/_multi_cnt.py`）。`ReaderSettingsPage` 是唯一「同一组件承担三种形态」的组件，所以只有它存在这类形态化缺口。
