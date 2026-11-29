@@ -594,7 +594,7 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 ### D 翻页与手势交互
 
-**KI-D3 朗读时允许音量键翻页（要接，待排期）** —— 覆盖 D-04（`volumeKeyPageOnPlay`，`ReadSettings.kt:30`）。朗读子系统未接入，随 TTS 一起做。
+**KI-D3 朗读时允许音量键翻页（已解决，2026-11-30 复核）** —— 覆盖 D-04（`volumeKeyPageOnPlay`，`ReadSettings.kt:30`）。原记「朗读子系统未接入，随 TTS 一起做」已过期：朗读子系统已接入，本开关也已接完。消费点在 `pages/ReaderPage.ets:1279` 的 `handleVolumeKeyPage`（`!volumeKeyPageOnPlay && capsuleAloudState === 1` → 返回 false 把按键交还系统），与上游 `ReadBookController.kt:2787-2789` 同序同义；本地 `capsuleAloudState === 1` 对应 `ReadAloudState.PLAYING`，与上游 `isPlay() = isRun && !pause` 等价（暂停中仍可翻页）。设置项在 `pages/ReaderSettingsPage.ets:2191-2195`/`:2418-2419`，持久化与备份见 `data/ReaderSettingsRepository.ets:247-248`/`:1765`、`data/BackupRepository.ets:575`/`:3132-3133`。落地提交 `dc20b9f feat(reader): 对齐上游 j 表与 ac 表全部差距项`。**保留本条只为索引，不再是待办。**
 
 ### E 菜单与主题外观
 
