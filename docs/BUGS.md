@@ -239,7 +239,7 @@ grep -n 'bottomActionConfigVisible = true\|topActionConfigVisible = true\|floati
 | 无 crossing 兜底 | `:4870-4874` | `scrollOffset = px2vp(result.offsetPx)`、`paintReaderCanvas()`、`return false`（不换章） |
 | 松手减速 | `:5034` 起 | 每帧 `applyReaderScrollDelta(step)`（`:5072`）；`hitBoundary` 只在 `:5073` 发一次换章 |
 
-### 8.3 根因一：视口用了整窗高，不是正文区高（B-06）
+### 8.3 根因一：视口用了整窗高，不是正文区高（B-06，已修）
 
 上游（`legado-with-MD3/app/src/main/java/io/legado/app/feature/reader/ReaderCanvasSurface.kt:1899-1900`）：
 
@@ -248,7 +248,7 @@ private fun ReaderPage.scrollViewportExtentPx(): Float =
     (contentBottomPx - contentTopPx).coerceAtLeast(1f)
 ```
 
-本地（`ReaderPage.ets:4761`）：
+修复前（`ReaderPage.ets:4761`）：
 
 ```typescript
 const viewportExtentPx = context.vp2px(Math.max(1, this.viewportHeight));
@@ -271,9 +271,18 @@ return Math.max(1, this.viewportHeight - this.paddingSettings.paddingTop -
 
 所以本地只要走进「没有下一页」的钳位分支，位移就被抹回本页顶部。`startReaderScrollFling` 每帧重算同一个值（`:5072`），松手后的减速也逐帧被抹回 0，视觉上就是「一松手立刻弹回去」。
 
-### 8.4 根因二：换章请求在边界路径上不发，兜底分支不可达（B-07）
+**已修（2026-11-29）**：`applyReaderScrollDelta`（`:4745`）里把取 layout 的那行提到取视口之前，视口改与页 extent 同源（`:4759`）：
 
-本地算「有没有下一页」只按页表（`ReaderPage.ets:4781-4782`）：
+```typescript
+const request = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
+```
+
+`layout.bodyHeightPx` 由 `:10175` 赋值，算式就是上面那段去掉装饰区之后的正文区高，与上游 `scrollViewportExtentPx()` 同源。改后走进钳位分支时差值为负，落点是页底对齐屏幕底。
+
+### 8.4 根因二：换章请求在边界路径上不发，兜底分支不可达（B-07，已修）
+
+修复前算「有没有下一页」只按页表（`ReaderPage.ets:4781-4782`）：
 
 ```typescript
 const hasPreviousPage = this.currentPageIndex > 0;
@@ -317,14 +326,27 @@ if (newWindow == null) {
 
 本地 `:4786` 起的 crossing 分支假设 `pages[currentPageIndex + 1]` 一定存在（只有 `hasNextPage` 才进来），**没有「邻页为 null」这一支**。修 B-07 时必须一起补，否则改成业务语义后会拿 `undefined` 当下标。
 
-### 8.5 根因三：占位页落地后滑不出去（B-08）
+**已修（2026-11-29）**，三处：
 
-章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3305-3330`）。两道闸门：
+1. `:4775`/`:4776` 改调已有封装，与横向拖动、点击翻页统一：`const hasPreviousPage = this.canTurnToPrevious();` / `const hasNextPage = this.canTurnToNext();`。改后 `grep -n "currentPageIndex + 1 < pages.length\|currentPageIndex > 0" entry/src/main/ets/pages/ReaderPage.ets` 全文件 **0 命中**。
+2. 两段记余量加发换章从 crossing 分支移出，成为独立分支，判据「没给 crossing、撞了边界、业务上没有下一页/上一页」（`:4788` NEXT 侧、`:4803` PREVIOUS 侧）：
+
+```typescript
+if (result.crossing === ReaderScrollCrossing.NONE && result.hitBoundary && !hasNextPage) { … }
+```
+
+注意 `ReaderScrollResult.crossing` 的默认值是 `ReaderScrollCrossing.NONE`（枚举 0）而不是 null，所以判据写 `=== ReaderScrollCrossing.NONE`。
+
+3. 补上「邻页为 null」支（`:4830`，对应上游 `ReaderCanvasSurface.kt:642-652`）：`crossing === NEXT` 且 `window.next === undefined` 时停当前页边界、记 `pendingChapterScrollVp`、置 `chapterBoundaryContinuation`、直接 `return true` 发换章，**不写 `currentPageIndex`**。
+
+### 8.5 根因三：占位页落地后滑不出去（B-08，已修）
+
+章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3300-3325`）。修复前有两道闸门：
 
 - `:3308` `if (!this.usesCanvasScroll() || this.paginationStreaming) { return; }` —— **流式分页期间不补占位页**
-- `:3322` `if (anchorIndex < 0) { return; }` —— 本章一张真页都没有时不补
+- `:3315` `if (anchorIndex < 0) { return; }` —— 本章一张真页都没有时不补
 
-占位页推到表尾或表头（`:3323-3329`），extent 退成一屏正文（`ReaderCanvasSurface.ets:2502-2504`）。用户滚进占位页后依次发生三件事：
+占位页推到表尾或表头（`:3316-3322`），extent 退成一屏正文（`ReaderCanvasSurface.ets:2502-2504`）。用户滚进占位页后依次发生三件事：
 
 1. `currentPageIndex` 指向表尾的占位页，`hasNextPage = false`
 2. 继续滑，`apply` 走 `!hasNext` 钳位分支，8.3 的式子把 offset 抹回 0（占位页顶）
@@ -332,19 +354,23 @@ if (newWindow == null) {
 
 所以「继续滑动以加载下一章」那一屏滑不出去，一松手就弹回它自己的顶部。三种根因在这里叠加，是「滑到某个区间就回滚」最典型的现场。
 
+**已修（2026-11-29）**：采用 8.7.3 的乙案，删掉 `paginationStreaming` 这道闸门（`:3308` 的 `|| this.paginationStreaming` 半边），流式期与整章排完走同一条补占位页的路。连带清掉只为这一处早退服务的字段：`:893-898` 的声明块、`:3928` 的 `= true`、`:3980`/`:3989` 两处 `= false`。改后 `grep -n paginationStreaming entry/src/main/ets/pages/ReaderPage.ets` 全文件 **0 命中**。`insertBoundaryPlaceholders`（`:3300`）与 `boundaryPlaceholderPage`（`:3331`）本身保留。
+
 ### 8.6 缺陷表
 
 | 编号 | 等级 | 类别 | 位置 | 现象 | 影响 | 根因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B-06 | 高 | 功能 | `entry/src/main/ets/pages/ReaderPage.ets:4761` | 纵向滚动的视口取整窗高，上游取正文区高（`ReaderCanvasSurface.kt:1899-1900`） | 走进无下一页钳位分支时 `minOf(0, viewport - extent)` 在本地恒为正，offset 被抹回 0（页顶）；上游得 −20（页底）。松手 fling 逐帧重算同一值，表现为立刻回弹 | 视口口径没有跟着页眉页脚一起收窄 |
-| B-07 | 高 | 功能 | `ReaderPage.ets:4781-4782`、`:4796-4812` | `hasNextPage` 只按页表判断，缺上游「窗口有下一页或还有下一章」的第二段；兜底的记余量加发换章分支嵌在永远进不去的 crossing 分支内 | 邻章未预排或无占位页时换章请求完全不发，卡在章末；`pendingChapterScrollVp` 永不写入；`scrollDrivenHandoffChapter` 也不置 | 两套语义并存（`reader/ReaderPageIdentity.ets:150-153` 正确、`:4782` 错误），死分支无静态检查拦 |
-| B-08 | 中 | 功能 | `ReaderPage.ets:3308`、`:3322` | 流式分页期间与本章无真页时不补占位页，占位页插在表尾 | 滚进占位页后 `hasNextPage = false`，B-06 与 B-07 叠加，占位页「继续滑动加载下一章」滑不出去，松手弹回它自己的顶部 | 占位页只在整章排完时补，流式期没有别的承接物 |
+| B-06 | 高 | 功能 | ~~`ReaderPage.ets:4761`~~ → `:4759`（已修） | 纵向滚动的视口取整窗高，上游取正文区高（`ReaderCanvasSurface.kt:1899-1900`） | 走进无下一页钳位分支时 `minOf(0, viewport - extent)` 在本地恒为正，offset 被抹回 0（页顶）；上游得 −20（页底）。松手 fling 逐帧重算同一值，表现为立刻回弹 | 视口口径没有跟着页眉页脚一起收窄 |
+| B-07 | 高 | 功能 | ~~`:4781-4782`、`:4796-4812`~~ → `:4775`/`:4776`、`:4788`、`:4803`、`:4830`（已修） | `hasNextPage` 只按页表判断，缺上游「窗口有下一页或还有下一章」的第二段；兜底的记余量加发换章分支嵌在永远进不去的 crossing 分支内 | 邻章未预排或无占位页时换章请求完全不发，卡在章末；`pendingChapterScrollVp` 永不写入；`scrollDrivenHandoffChapter` 也不置 | 两套语义并存（`reader/ReaderPageIdentity.ets:150-153` 正确、`:4782` 错误），死分支无静态检查拦 |
+| B-08 | 中 | 功能 | ~~`:3308`、`:3322`~~ → 闸门已删，`insertBoundaryPlaceholders` 在 `:3300`（已修） | 流式分页期间与本章无真页时不补占位页，占位页插在表尾 | 滚进占位页后 `hasNextPage = false`，B-06 与 B-07 叠加，占位页「继续滑动加载下一章」滑不出去，松手弹回它自己的顶部 | 占位页只在整章排完时补，流式期没有别的承接物 |
 
 三条里 B-06 与 B-07 必须一起修：只修 B-06，落点变成页底但换章仍然不发，用户停在章末；只修 B-07，换章能发但走进钳位时的落点仍是页顶，观感还是回弹。
 
-### 8.7 解决方案
+**三条已于 2026-11-29 同批修完**，构建 `BUILD SUCCESSFUL in 27 s 406 ms`，改动集中在 `entry/src/main/ets/pages/ReaderPage.ets` 一个文件（68 增 68 删）。
 
-三步，按依赖顺序。**必须先做第一步（B-07）**，否则后两步改了也走不到。
+### 8.7 解决方案（已完成）
+
+三步，按依赖顺序。**必须先做第一步（B-07）**，否则后两步改了也走不到。下面保留方案原文，作为「为什么这么改」的存档；实际落点与 8.3~8.5 的已修说明一致。
 
 #### 8.7.1 第一步：把翻页放行改回业务语义，让兜底分支可达（B-07）
 
@@ -353,6 +379,8 @@ if (newWindow == null) {
 3. 补上游 `applyScrollResult` 的「邻页为 null」支（`ReaderCanvasSurface.kt:642-652`）：`crossing === NEXT` 时若 `pages[this.currentPageIndex + 1] === undefined`，停当前页边界、记 `pendingChapterScrollVp`、置 `chapterBoundaryContinuation`、直接 `return true` 发换章，**不要**写 `currentPageIndex`。
 
 验收：`grep -n "currentPageIndex + 1 < pages.length" entry/src/main/ets/pages/ReaderPage.ets` 在滚动路径上 0 命中；`applyReaderScrollDelta` 里不再有 `!hasNextPage` 嵌在 crossing 分支内；上机滚到章末不需要点屏幕就能换章。
+
+**第 1 条验收已达成**（全文件 0 命中）；后两条为静态达成、上机未验（见 8.9）。
 
 #### 8.7.2 第二步：统一视口口径（B-06）
 
@@ -364,6 +392,8 @@ const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
 
 验收：滚动路径上不再有 `vp2px(Math.max(1, this.viewportHeight))` 作为滚动视口；上机打开页眉页脚、滚到章末，落点应是页底对齐屏幕底而不是页顶。
 
+**部分达成**：`applyReaderScrollDelta` 内的那处已换（`:4759`）。全文件仍余 5 处同款写法，均不在逐帧滚动路径上：`:2539`（滚动步距）、`:4682`（`turnReaderScrollPage` 的点按滚动）、`:4933`、`:5157`（分页模式翻页动画）、`:10201`（画布布局，即 `layout.viewportHeightPx` 的赋值处，必须保持整窗）。
+
 #### 8.7.3 第三步：流式期与无真页的承接（B-08）
 
 两选一，不许两个都不做：
@@ -374,6 +404,8 @@ const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
 推荐乙：与上游一致（上游只靠 `canTurnNext` 的业务语义，不靠占位页），且不动分页器。甲只在前一步没法一次做干净时作为过渡。
 
 验收：上机在超长章节仍在流式分页时滚到已排末尾，不应停住；`insertBoundaryPlaceholders` 的 `paginationStreaming` 早退条件应删除或改成只补表尾。
+
+**已按乙案达成**：早退条件删除，字段全清（0 命中）。
 
 #### 8.7.4 建议加的门禁
 
@@ -395,10 +427,10 @@ grep -n "export function canTurnNext\|export function canTurnPrevious" entry/src
 grep -n "fun canTurnNext\|fun canTurnPrevious" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/feature/reader/core/navigation/ReaderPageNavigator.kt
 
 # 4) 兜底分支是否在 crossing 里（死代码判定）
-sed -n "4781,4880p" entry/src/main/ets/pages/ReaderPage.ets
+sed -n "4745,4880p" entry/src/main/ets/pages/ReaderPage.ets
 
 # 5) 占位页闸门（B-08）
-sed -n "3305,3330p" entry/src/main/ets/pages/ReaderPage.ets
+sed -n "3300,3335p" entry/src/main/ets/pages/ReaderPage.ets
 
 # 6) 上游等价物
 sed -n "93,124p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/feature/reader/core/transition/ReaderScrollState.kt
@@ -409,9 +441,9 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 
 - **没上机复现。** 三条根因都是静态推导：B-06 是算术（口径差额与 20vp padding 比较）、B-07 是可达性（crossing 与 hasNext 同源）、B-08 是前置条件链。没有录屏，没有一次回弹的现场日志。
 - **没量差额的具体 vp。** 8.3 只说几十到上百 vp，因为它取决于状态栏隐藏、页眉页脚显示与内边距设置；只给了公式与四个取数点（`:6715`、`:6650` 附近、`:6753`、`:798`），没有代具体设置算。
-- **改动了第 0 批（B-17 / B-18）的代码，本节的 B-06 / B-07 / B-08 仍未改。** 第 0 批是书架标题与下拉刷新接线，与滚动回弹无关。
+- **本节的 B-06 / B-07 / B-08 已改（2026-11-29），但没上机验证修复效果。** 上面第 ① 条说的「没有录屏、没有现场日志」在修复后依然成立：改完只跑了构建与静态判据复核，没有在模拟器上滚到章末看落点。
 - **没核 `:2544` 与 `:5157` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
-- 8.7.4 的门禁脚本没写。
+- **8.7.4 的门禁脚本没写。** 本轮只做了手工 `grep` 复核（`currentPageIndex + 1 < pages.length` 与 `currentPageIndex > 0` 全文件 0 命中），没有把这条检查固化成 `scripts/` 里的脚本。
 
 ---
 

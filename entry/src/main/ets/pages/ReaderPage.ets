@@ -891,11 +891,6 @@ export struct ReaderPage {
    */
   private observedBookId: string = '';
   @State localReaderPages: LocalReaderPage[] = [];
-  /**
-   * 是否有一轮流式分页正在跑（#1013）。**不加 @State**：它不参与 UI 重建，
-   * 只用来让 `insertBoundaryPlaceholders` 在页表「只排了一半」时收手。
-   */
-  private paginationStreaming: boolean = false;
   /** 流式分页的轮次令牌：换章/重排就自增，旧轮次看到令牌不符自己停下，不残留旧页。 */
   private paginationStreamToken: number = 0;
   @State readerBottomJustifyGap: number = 0;
@@ -3303,9 +3298,7 @@ export struct ReaderPage {
    * 只补真缺的那一侧：已有真页就不补，免得真页和占位页同时存在。
    */
   private insertBoundaryPlaceholders(pages: LocalReaderPage[], chapterIndex: number): void {
-    // 流式分页期间页表是「已排出的一截」，此时补占位页会让每次 onPage 都往中间插一张
-    // 空白页、越排越多；整章排完由 applyReaderPages 一次性补（#1013）。
-    if (!this.usesCanvasScroll() || this.paginationStreaming) { return; }
+    if (!this.usesCanvasScroll()) { return; }
     // B-101 已接入：判定收敛到 ReaderPageIdentity.missingAdjacentChapters
     // （上游 ReaderPageNavigator.kt:82-92）——「书里存在、页表里完全没有这一章」才补；
     // 占位页本身算「已有」，否则每次重建都会越补越多。
@@ -3925,7 +3918,6 @@ export struct ReaderPage {
     titleBlock: LocalReaderTitleBlock | undefined, paginationCacheKey: string,
     onlyImageSizesChanged: boolean, forceProgressCommit: boolean): void {
     const token = ++this.paginationStreamToken;
-    this.paginationStreaming = true;
     const context = this.getUIContext();
     const streamed: LocalReaderPage[] = [];
     let paintedCount = 0;
@@ -3977,7 +3969,6 @@ export struct ReaderPage {
       context.px2vp(1)
     ).then((pages: LocalReaderPage[]): void => {
       if (this.paginationStreamToken !== token) { return; }
-      this.paginationStreaming = false;
       const positionStartedAt = this.applyReaderPages(pages, undefined,
         paginationCacheKey, onlyImageSizesChanged, pageHeight, lineHeight);
       console.info(`[ReaderBench] streaming pages=${pages.length} ` +
@@ -3986,7 +3977,6 @@ export struct ReaderPage {
       this.finishReaderPagination(forceProgressCommit);
     }).catch((error: Error): void => {
       if (this.paginationStreamToken !== token) { return; }
-      this.paginationStreaming = false;
       AppLog.put(`流式分页失败，退回同步：${error.message}`);
       console.error(`[ReaderBench] streaming failed: ${error.message}`);
       this.rebuildReaderPages(forceProgressCommit);
@@ -4758,8 +4748,15 @@ export struct ReaderPage {
       return false;
     }
     const context = this.getUIContext();
-    const viewportExtentPx = context.vp2px(Math.max(1, this.viewportHeight));
     const request = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+    // B-06：滚动视口取正文区高，与页 extent 同源。
+    //
+    // 上游 `ReaderCanvasSurface.kt:1899-1900` 的 `scrollViewportExtentPx()` 是
+    // `(contentBottomPx - contentTopPx).coerceAtLeast(1f)`，即去掉页眉页脚后的正文可视高；
+    // 本地原用整窗 `viewportHeight`，比它多出页眉页脚的高度。而 `ReaderScrollPolicy.apply`
+    // 的边界分支落点是 `Math.min(0, viewportExtentPx - currentExtentPx)`——视口越大这个差
+    // 越常为正，被 `Math.min(0, …)` 抹成 0（页顶）；用正文区高才会得到负值（页底对齐屏幕底）。
+    const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
     const window = request.window;
     const current = window.current;
     if (current === undefined) {
@@ -4768,38 +4765,69 @@ export struct ReaderPage {
     const currentExtentPx = this.readerCanvasRenderer.pageScrollExtent(current.page, current.pageIndex, request);
     const previousExtentPx = window.previous === undefined ? 0
       : this.readerCanvasRenderer.pageScrollExtent(window.previous.page, window.previous.pageIndex, request);
-    // 页层批次 4：滚动越界的「有上/下一页」按**页表**判断，不是按本章。
+    // B-07：滚动越界的「有上/下一页」按**业务语义**放行，不按页表。
     //
-    // 章末端口按本章算的话，章末那一下 `hasNext` 恒为 false，`apply` 只会返回
-    // `hitBoundary`、永远不会返回 crossing NEXT —— 下面那段「章末把越界位移记进
-    // `pendingChapterScrollVp`」就成了死代码，换章位移必然丢失（c33d815 修的问题
-    // 被回退）。页表跨章之后，章末的下一页就是邻章页（真页或占位页），
-    // crossing 能正常触达章末分支，位移带着走。
-    //
-    // `apply` 里 `!hasNext` 的「章末不够一屏钳回」分支随之不再触发：
-    // 章末之后有占位页承接，钳位由章末分支的 `scrollOffset = overshootVp` 接管。
-    const hasPreviousPage = this.currentPageIndex > 0;
-    const hasNextPage = this.currentPageIndex + 1 < pages.length;
+    // 上游 `ReaderPageNavigator.kt:121-126` 是 `window.next != null || hasNextChapter`；
+    // 注释 `:111-119` 专门写明：邻章排版滞后时只看窗口会「把可翻的边界误判成书末，
+    // 点按/拖拽只弹没有下一页且不再触发装载，形成死端」。本地两处封装
+    // `canTurnToPrevious()` / `canTurnToNext()`（本文件 `:4877-4894`）就是这条语义，
+    // 横向拖动与点击翻页都在用；只有这里手写了页表判断，丢掉了「或还有邻章」那一半。
+    const hasPreviousPage = this.canTurnToPrevious();
+    const hasNextPage = this.canTurnToNext();
     const result: ReaderScrollResult = ReaderScrollPolicy.apply(
       context.vp2px(this.scrollOffset), deltaPx, previousExtentPx, currentExtentPx,
       viewportExtentPx, hasPreviousPage, hasNextPage);
+    // B-07：撞边界且业务上已经没有下一页/上一页时，才钳住并记账。
+    //
+    // 这两段原先嵌在 `crossing === NEXT` / `PREVIOUS` 分支内、前置条件分别是
+    // `!hasNextPage` / `!hasPreviousPage`；而 `ReaderScrollPolicy.apply` 只在
+    // `hasNext` / `hasPrevious` 为真时才返回 crossing（见 `reader/ReaderCanvasSurface.ets`
+    // 的 `ReaderScrollPolicy.apply`：`hasNext` 为真时两条边界分支都走不到），所以那两个
+    // 分支恒不可达——`pendingChapterScrollVp` 在章末永远不写、换章请求永远不发。
+    // 改成独立分支后，判据是「没给 crossing、撞了边界、业务上没有下一页」。
+    if (result.crossing === ReaderScrollCrossing.NONE && result.hitBoundary && !hasNextPage) {
+      // 书里确实没有下一页：这里是真边界。把位移钳在「本页刚好滚出屏幕」之内，
+      // 记进 `pendingChapterScrollVp` 供换章落点消费，再让调用方发换章请求。
+      // 用 `result.offsetPx` 的 crossing 残差不行——残差越过即归零，画面会被
+      // 拽回原页，所以用带上限的单调位移。
+      const currentExtentVp = context.px2vp(currentExtentPx);
+      const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
+      const clampedOffsetVp = Math.max(-currentExtentVp, Math.min(0, rawOffsetVp));
+      this.scrollOffset = clampedOffsetVp;
+      this.pendingChapterScrollVp = clampedOffsetVp;
+      this.chapterBoundaryContinuation = true;
+      this.paintReaderCanvas();
+      // 后面还有下一章才需要换章；全书末页就只是滚到头。
+      return this.getChapterIndex() + 1 < this.getChapterCount();
+    }
+    if (result.crossing === ReaderScrollCrossing.NONE && result.hitBoundary && !hasPreviousPage) {
+      // 章首：向上换章的镜像分支。
+      // 与章末同一套：把「越过首页顶边多少」带进新章，否则落定后会跳回顶部。
+      //
+      // 位移口径同样换成带上下限的单调值：向上滚 `scrollOffset` 为正，
+      // 上限是「上一张页刚好顶到屏幕顶」= `previousExtentVp`，下限 0。
+      // 这样手指向上时上一张页（邻章真页或占位页）会真的从上面滑进来，
+      // 而不是靠 crossing 残差把画面拽回去。
+      //
+      // 落点取舍：`pendingChapterScrollVp` 是正值，而落点钳位是
+      // `Math.min(0, pendingChapterScrollVp)`，正向值会被抹成 0 —— 向上换章的
+      // 落点本轮**不追求精确**，允许落在上一章末页顶部。这个取舍登记在
+      // `docs/KNOWN-ISSUES.md`，不是漏做。
+      const previousExtentVp = context.px2vp(previousExtentPx);
+      const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
+      const clampedOffsetVp = Math.max(0, Math.min(previousExtentVp, rawOffsetVp));
+      this.scrollOffset = clampedOffsetVp;
+      this.pendingChapterScrollVp = clampedOffsetVp;
+      this.chapterBoundaryContinuation = true;
+      this.paintReaderCanvas();
+      return this.getChapterIndex() > 0;
+    }
     if (result.crossing === ReaderScrollCrossing.NEXT) {
-      // 页层批次 4 修正（2026-11-10）：**页表里有下一页就推进过去，不再按「本章
-      // 是否还有页」判章末**。
-      //
-      // 旧写法用 `position.pageIndex + 1 >= position.pageCount` 判章末：窗口页表
-      // 跨章之后，本章末页的下一页明明是邻章真页，这个条件却照样为真，于是走到
-      // 下面那条「钳住 + 等异步换章」的分支——手指还在动、画面却钉在章末页不动，
-      // 要等 `rebuildReaderPages` 整表重排才重新落点，用户看到的就是一次跳跃。
-      // 那正是「不是首尾相连」的直接来源。
-      //
-      // 现在只有页表**真的没有下一页**（全书末页，或邻章还没预排到）才钳住；
-      // 有下一页一律推进，跨到邻章页也照常推进，画面首尾相接。
-      if (!hasNextPage) {
-        // 页表里没有下一页：这里是真边界。把位移钳在「本页刚好滚出屏幕」之内，
-        // 记进 `pendingChapterScrollVp` 供换章落点消费，再让调用方发换章请求。
-        // 用 `result.offsetPx` 的 crossing 残差不行——残差越过即归零，画面会被
-        // 拽回原页，所以用带上限的单调位移。
+      // B-07：邻章业务上存在但排版未就绪（上游 `applyScrollResult` 的 `newWindow == null` 支，
+      // `ReaderCanvasSurface.kt:642-652`）。这次越界位移是相对邻页坐标系的，直接写会把
+      // 当前页画到页外；停在当前页边界（等同 `ReaderScrollPolicy` 的 bottom 语义），
+      // 装载完成后 `current.id` 变化会归零偏移，同时记下位移并发换章请求。
+      if (window.next === undefined) {
         const currentExtentVp = context.px2vp(currentExtentPx);
         const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
         const clampedOffsetVp = Math.max(-currentExtentVp, Math.min(0, rawOffsetVp));
@@ -4807,7 +4835,6 @@ export struct ReaderPage {
         this.pendingChapterScrollVp = clampedOffsetVp;
         this.chapterBoundaryContinuation = true;
         this.paintReaderCanvas();
-        // 后面还有下一章才需要换章；全书末页就只是滚到头。
         return this.getChapterIndex() + 1 < this.getChapterCount();
       }
       // 推进到下一页：下标 +1 即视觉上的下一页（页表按 (chapterIndex, pageIndex) 升序）。
@@ -4827,34 +4854,9 @@ export struct ReaderPage {
         this.chapterBoundaryContinuation = true;
         return true;
       }
-      // 单纯撞到本章末边界（页表里没有下一页）不换章、也不上报：
-      // 上游 reportScrollBoundary 在 SCROLL 档直接 return，滚动路径触界一律静默，
-      // 只有分页模式的 tapPageTurn / 横向松手才会 latestPageBoundaryReached。
-      // 返回值只表示「要发换章请求」，所以这里给 false。
+      // 推进到同章下一页：不换章，返回值只表示「要发换章请求」。
       return false;
     } else if (result.crossing === ReaderScrollCrossing.PREVIOUS) {
-      if (!hasPreviousPage) {
-        // 章首：向上换章的镜像分支。
-        // 与章末同一套：把「越过首页顶边多少」带进新章，否则落定后会跳回顶部。
-        //
-        // 位移口径同样换成带上下限的单调值：向上滚 `scrollOffset` 为正，
-        // 上限是「上一张页刚好顶到屏幕顶」= `previousExtentVp`，下限 0。
-        // 这样手指向上时上一张页（邻章真页或占位页）会真的从上面滑进来，
-        // 而不是靠 crossing 残差把画面拽回去。
-        //
-        // 落点取舍：`pendingChapterScrollVp` 是正值，而落点钳位是
-        // `Math.min(0, pendingChapterScrollVp)`，正向值会被抹成 0 —— 向上换章的
-        // 落点本轮**不追求精确**，允许落在上一章末页顶部。这个取舍登记在
-        // `docs/KNOWN-ISSUES.md`，不是漏做。
-        const previousExtentVp = context.px2vp(previousExtentPx);
-        const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
-        const clampedOffsetVp = Math.max(0, Math.min(previousExtentVp, rawOffsetVp));
-        this.scrollOffset = clampedOffsetVp;
-        this.pendingChapterScrollVp = clampedOffsetVp;
-        this.chapterBoundaryContinuation = true;
-        this.paintReaderCanvas();
-        return this.getChapterIndex() > 0;
-      }
       // 推进到上一页（镜像）：跨进上一章的页同样只标记、不改阅读位置。
       this.currentPageIndex = this.currentPageIndex - 1;
       this.resetCanvasSelectionState();
@@ -4866,13 +4868,11 @@ export struct ReaderPage {
         this.chapterBoundaryContinuation = true;
         return true;
       }
-      // 撞到本章首边界同样静默（见上一条注释）。
       return false;
     }
     this.scrollOffset = context.px2vp(result.offsetPx);
     this.paintReaderCanvas();
-    // 普通滚动（没跨页）不需要换章；hitBoundary 只在边界钳位时置位，
-    // 上游 SCROLL 档对此静默处理，不弹「没有上一页/下一页」。
+    // 普通滚动（没跨页）不需要换章；hitBoundary 已在上面两个独立分支处理。
     return false;
   }
 
