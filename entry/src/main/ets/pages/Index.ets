@@ -10493,6 +10493,30 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
+   * 等在线书源的目录刷新队列跑空。
+   *
+   * 上游 `BookshelfViewModel.kt:1274-1281` 的 `completeRefreshIfIdle` 是「三空才收
+   * `isRefreshingFlow`」：waitUp 空、onUp 空、job 不在跑。本地等价物是
+   * `TocRefreshQueue.isRunning() === false && TocRefreshQueue.pendingCount() === 0`。
+   *
+   * 队列本身没有「跑完通知」，只能短轮询；120ms 与书架刷新的感知粒度相当。
+   * 上限 60 秒兜底：单本刷新卡在网络上时不能把下拉指示器永远转下去（超时按已收尾处理，
+   * 与上游 `completeRefreshIfIdle` 只在队列真空时才收的口径相比，这是有意的降级，
+   * 因为本地没有上游那套 Job 取消语义）。
+   */
+  private async waitTocQueueIdle(): Promise<void> {
+    const deadline = Date.now() + 60000;
+    while (TocRefreshQueue.isRunning() || TocRefreshQueue.pendingCount() > 0) {
+      if (Date.now() >= deadline) {
+        return;
+      }
+      await new Promise<void>((resolve: () => void) => {
+        setTimeout(() => { resolve(); }, 120);
+      });
+    }
+  }
+
+  /**
    * 书架下拉刷新。
    *
    * 对齐上游 BookshelfViewModel.kt:1111-1117 的 refreshBooks：
@@ -10501,6 +10525,10 @@ private canWriteInto(dir: string): boolean {
    * 否则几百本书的书架下拉一次要转很久。
    *
    * 分组名口径跟 BookshelfPage.activeFilter() 一致：'全部' 表示不加分组过滤。
+   *
+   * B-19（2026-11-29）：两路并行，收尾等两路都完（上游 `completeRefreshIfIdle` 三空才收）。
+   * 在线书源交给 `TocRefreshQueue` 并发池（上游 `enqueueTocUpdate` 的 `!it.isLocal` 口径），
+   * 本地 TXT 仍走 `refreshAllToc` 串行（上游本地书目录重算在书详情页 `loadChapter`）。
    */
   private async refreshBookshelfFromPull(groupName: string): Promise<void> {
     const limit = this.bookshelfLayout.bookshelfRefreshingLimit;
@@ -10510,7 +10538,36 @@ private canWriteInto(dir: string): boolean {
     // :368（批6，r360）：下拉刷新也算一次「书架数据在动」，标题同样先隐去再逐字淡入。
     this.bookshelfLoading = true;
     try {
-      await this.refreshAllToc(target);
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      // 在线书源走并发池（B-19）：上游 `BookshelfViewModel.kt:1175` 的 `enqueueTocUpdate`
+      // 用 `books.filter { !it.isLocal && it.canUpdate }` 选候选，本地同口径。
+      // 本地 TXT 不进池——上游本地书的目录重算在书详情页 `BookInfoViewModel.loadChapter`
+      // 的 `if (book.isLocal)` 分支，不在这条批量链路上——仍由下面的 refreshAllToc 串行处理。
+      const onlineUrls: string[] = [];
+      for (const book of target) {
+        if (book.isLocal || book.canUpdate === false) {
+          continue;
+        }
+        const key = book.contentPath ?? '';
+        if (key.length > 0) {
+          onlineUrls.push(key);
+        }
+      }
+      if (onlineUrls.length > 0) {
+        TocRefreshQueue.add(onlineUrls, (bookUrl: string) => this.refreshOnlineToc(context, bookUrl));
+      }
+      // 本地 TXT 一条都没有时不调 refreshAllToc：它会弹「书架里没有可更新目录的本地 TXT」，
+      // 而这次下拉要做的其实全在并发池里。
+      const hasLocalTxt = target.some((book: Book) =>
+        book.isLocal && book.format === 'txt' && book.contentPath !== undefined);
+      if (hasLocalTxt) {
+        await this.refreshAllToc(target);
+      }
+      // 三空才收指示器（上游 completeRefreshIfIdle）：本地 TXT 串行与在线书源并发两路都跑完。
+      await this.waitTocQueueIdle();
     } finally {
       this.bookshelfLoading = false;
     }

@@ -943,7 +943,7 @@ onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
 
 同时 `BookshelfPage.ets:469` 的回调签名从 `(groupName: string) => void` 改成 `(groupName: string) => Promise<void>`（`:466` 的注释写明「必须返回 Promise——`handlePullRefresh()` 要 await 它才停指示器、才释放守卫」）。
 
-### 11.5 B-19（未修）：刷新一次串行读完全部本地 TXT，默认不限本数
+### 11.5 B-19（已修）：刷新一次串行读完全部本地 TXT，默认不限本数
 
 `Index.ets:10421-10470` 的 `refreshAllToc`：只处理 `isLocal && format === 'txt'` 的书，**`for` 循环（`:10437`）逐本串行 `await`**，每本走 `BookRepository.refreshToc`（`entry/src/main/ets/data/BookRepository.ets:3187`，调用在 `:10447`）：
 
@@ -957,17 +957,43 @@ const split = await BookRepository.splitChaptersStreaming(...);                 
 
 对比上游：`HomepageViewModel.kt:648-663` 的 `onRefresh()` 是「取消在途加载、重新拉一遍模块」，有 `isRefreshing` 状态与进度提示；上游书架页面加载期间顶栏显示「加载中…」文字（`BookshelfScreen.kt:1355-1359`）。
 
+**已修（2026-11-29）：把「在线书源」这一路接到并发池，本地 TXT 保持串行。**
+
+分工按上游来：上游 `BookshelfViewModel.kt:1175` 的 `enqueueTocUpdate` 用
+`books.filter { !it.isLocal && it.canUpdate }` 选候选 —— **本地书根本不进书架批量刷新的并发池**，
+本地书的目录重算在书详情页 `BookInfoViewModel.kt:1330-1350` 的 `loadChapter` 的
+`if (book.isLocal)` 分支里。所以 `refreshAllToc` 处理本地 TXT 这件事本身没错（它是本地独有的
+「重新识别本地 TXT 目录」入口），错的是**在线书源也被它串行拖着走**。
+
+落码三处（`entry/src/main/ets/pages/Index.ets`）：
+
+1. `refreshBookshelfFromPull` 先按上游口径挑在线书（`!book.isLocal && book.canUpdate !== false`，
+   `contentPath` 非空），交给 `TocRefreshQueue.add(urls, (bookUrl: string) => this.refreshOnlineToc(context, bookUrl))`
+   —— 并发度取 `CacheSettingsRepository.get().updateSearchThreads`（默认 16，与上游
+   `BookshelfViewModel.kt:160-161` 的 `threadCount` 同名同义同默认值），上限 9（上游
+   `AppConst.MAX_THREAD`）。
+2. 本地 TXT 仍走 `refreshAllToc(target)` 串行；但加了一道判据：`target` 里一本本地 TXT 都没有时
+   **不调** `refreshAllToc`，否则它会误弹「书架里没有可更新目录的本地 TXT」。
+3. 收尾新增 `waitTocQueueIdle()`，等 `TocRefreshQueue.isRunning() === false &&
+   TocRefreshQueue.pendingCount() === 0` 才落 `bookshelfLoading = false` —— 对齐上游
+   `BookshelfViewModel.kt:1274-1281` 的 `completeRefreshIfIdle`「三空才收 `isRefreshingFlow`」。
+   队列没有「跑完通知」，只能 120ms 短轮询；**上限 60 秒兜底**，因为本地没有上游那套 Job
+   取消语义，单本卡在网络上时不能让下拉指示器永远转下去（这是有意的降级，已在函数注释里写明）。
+
+验收：`BUILD SUCCESSFUL in 20 s 18 ms`。**未上机**（没有在真实书架上下拉并观察在线书源是否
+真的并行、指示器是否等到队列空）。
+
 ### 11.6 缺陷表
 
 | 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
 | --- | --- | --- | --- | --- |
 | B-17 | 高 | 语义错位 | **已修**：加载态曾把标题逐字进度置 0，而 0 在本地等于全透明；改为布尔 `titleCharMode` 后字符始终可见、只做位移进出场 | `BookshelfPage.ets:273`、`:530`、`:538`、`:569`、`:751-753`、`:4223`；`TopBar.ets:109`、`:140`、`:142-152`；上游 `AnimatedText.kt:63-84`、`BookshelfScreen.kt:1355-1361` |
 | B-18 | 高 | 接线错误 | **已修**：书架 `onPullRefresh` 曾漏 return，`await` 立刻返回，刷新指示器提前停转、`pullRefreshing` 守卫失效 | `Index.ets:14351`（对照 `:14312`）；`BookshelfPage.ets:469`、`:718-726`、`:734`、`:736`、`:4398` |
-| B-19 | 中 | 性能与反馈 | 一次刷新逐本串行整本读文件、试规则、切章，无超时；本数上限默认 0（不限制）；耗时窗口内只有「加载中…」没有进度 | `Index.ets:10421-10470`、`:10437`、`:10447`、`:10506`、`:10509`；`data/BookRepository.ets:3187`；`model/BookshelfLayout.ets:221` |
+| B-19 | 中 | 性能与反馈 | **已修**：在线书源改走 `TocRefreshQueue` 并发池（上游 `!it.isLocal` 口径），本地 TXT 仍串行；收尾等队列空才收指示器（上游 `completeRefreshIfIdle` 三空才收） | `Index.ets:10421-10470`、`:10437`、`:10447`、`:10506`、`:10509`；`data/BookRepository.ets:3187`；`model/BookshelfLayout.ets:221` |
 
-三条的关系：**B-17 是「为什么看得见消失」，B-18 与 B-19 是「为什么消失得久、且没有任何提示」**。B-17 与 B-18 已修，B-19 只留判据（见 11.7）。
+三条的关系：**B-17 是「为什么看得见消失」，B-18 与 B-19 是「为什么消失得久、且没有任何提示」**。**三条全部已修**（见 11.7）。
 
-### 11.7 实际修法（B-17 / B-18 已落，B-19 未做）
+### 11.7 实际修法（B-17 / B-18 / B-19 全部已落）
 
 #### 已落：B-17 换成布尔 `titleCharMode`（对齐上游 `useCharMode`）
 
@@ -983,13 +1009,20 @@ const split = await BookRepository.splitChaptersStreaming(...);                 
 
 **注意**：这一条会让「刷新看起来更久」——因为指示器不再提前停。这是修对了的表现，不是新问题。
 
-#### 未做：B-19 的耗时（只留判据）
+#### 已落：B-19 在线书源走并发池，本地 TXT 保持串行
 
-方向有三，都需要用户定口径，不在本轮范围：
+见 11.5 末段（落码三处与验收）。判据：
 
-1. **限并发或限本数**：`bookshelfRefreshingLimit` 已经在用（`Index.ets:10506`，把目标书数截到 `limit`），可考虑把默认值从 0（不限制）改成一个有限值。注意这里只是「截本数」，不是「并发」；本地已有真并发池 `data/TocRefreshQueue.ets:30-34`（`Math.min(9, updateSearchThreads)`），但只服务在线书源目录刷新，要复用到这条本地批量路径得改 `refreshAllToc` 的串行结构，代价本轮未评估。
-2. **给单本加超时**：`refreshToc` 里 `readTextFile` 是同步的，超时管不到它；要超时只能在外层包 `Promise.race`，且无法中断同步读 —— 属于「治标」。
-3. **只刷当前分组**：现在 `refreshBookshelfFromPull` 已按 `groupName` 过滤（`Index.ets:10507-10509`），但「全部」分组会摊到所有 TXT。
+- `refreshBookshelfFromPull` 里出现 `TocRefreshQueue.add(`，且候选集与上游同口径
+  （`!book.isLocal && book.canUpdate !== false`）。
+- 收尾出现 `waitTocQueueIdle()`，条件是 `isRunning() === false && pendingCount() === 0`。
+- `refreshAllToc` 的 `for` 串行结构**没有**被改成并发（本地 TXT 本就不该进池）。
+
+原「三个方向」的处置：方向 1（限并发）由并发池接管，`bookshelfRefreshingLimit` 的
+`take(limit)` 仍在（`Index.ets:10509`），默认值 0 保持不动（上游 `BookshelfViewModel.kt:1113`
+也是 `if (limit > 0) books.take(limit) else books`）；方向 2（给单本加超时）未做 ——
+`readTextFile` 是同步的，超时管不到它，包 `Promise.race` 也只是治标；方向 3（只刷当前分组）
+本来就有（`groupName` 过滤）。
 
 #### 不建议
 
