@@ -34,7 +34,11 @@ ArkUI 的 `@Prop` 都有默认值，某个挂载点漏传一个键不会编译�
 ------------------------------------------
 - 只解析顶层 `key:` 形态的传参。`...spread` 与 `{...obj}` 会跳过并计入 SKIPPED。
 - `@Prop` 的默认值用字面比较，`new Xxx()` / 函数调用 / 常量引用一律不比较（避免误报）。
-- 不处理 `@BuilderParam` / `@Link` / `@ObjectLink` 的可观察性，只比键名集合。
+- 成员表收 `@Prop`、`@StorageProp`、`@BuilderParam`、`@Link`、`@ObjectLink`、`@State`
+  等一切「`@Decorator` 后跟 `name:`」的声明，外加无装饰器的回调成员。只比键名集合，
+  不判断装饰器语义（`@Link` 与 `@Prop` 在键集上等价处理）。
+- 装饰器成员只认**单行**声明（以 `;` 结尾）。跨行写法（`@BuilderParam x: () => void =`
+  换行接 lambda 体）目前会漏收，实测仓库里没有这种写法。
 - 报的「N 个成员」把 `@Prop`、`@StorageProp` 与无装饰器的回调成员（`onBack: () => void = ...`）
   一起算，所以对 `ReaderSettingsPage` 得 340，与 `docs/BUGS.md` 里「203 个 `@Prop` 值型」
   不是同一口径（后者只数 `@Prop`）。
@@ -47,6 +51,11 @@ import io
 import os
 import re
 import sys
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8')
+except (AttributeError, ValueError):
+    pass
 
 # ---------------------------------------------------------------- 解析
 
@@ -104,6 +113,50 @@ PLAIN_SKIP = ('let ', 'const ', 'var ', 'return ', 'if ', 'for ', 'while ',
               'switch ', 'this.', '@', '//', '/*', '*')
 
 
+# 装饰器前缀，形如 `@Prop `、`@Prop @Watch('onX') `、`@BuilderParam `。
+# 只剥前缀，剩下的交给 PLAIN_HEAD_RE 取名字，这样 `@Watch('onX')` 里的 onX
+# 不会被误当成成员名。
+DECOR_PREFIX_RE = re.compile(r'^(?:\s*@[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?)+')
+
+
+def decorated_member(line):
+    """从带装饰器的一行里取 (成员名, 默认值字面或 None)。
+
+    覆盖 `@BuilderParam content: () => void = this.emptySlot;`、
+    `@Link book: Book;`、`@ObjectLink item: Xxx;` 等 —— 这些成员同样是
+    「组件认的键」，父组件传它们完全合法，不收集就会报成 UNKNOWN_KEY。
+    """
+    stripped = line.strip()
+    if not stripped.startswith('@'):
+        return None
+    # 不要求行尾是 `;`：`@Prop book: Book = {` 这类多行默认值也要收名字。
+    # 默认值抓不到就返回 None（只影响 SAME_DEF 提示，不影响键集）。
+    prefix = DECOR_PREFIX_RE.match(line)
+    if prefix is None:
+        return None
+    head = PLAIN_HEAD_RE.match(line[prefix.end():])
+    if head is None:
+        return None
+    body = head.group(2)
+    if not stripped.endswith(';'):
+        # 多行默认值：只收名字。
+        return (head.group(1), None)
+    # 类型里可能含 `=>`，所以赋值号要取「最后一个不跟在 > = ! < 后面的 =」。
+    pos = -1
+    for index, ch in enumerate(body):
+        if ch != '=':
+            continue
+        prev_ch = body[index - 1] if index > 0 else ''
+        next_ch = body[index + 1] if index + 1 < len(body) else ''
+        if prev_ch in ('=', '!', '<', '>') or next_ch == '>':
+            continue
+        pos = index
+    if pos < 0:
+        return (head.group(1), None)
+    value = body[pos + 1:].rstrip().rstrip(';').strip()
+    return (head.group(1), value)
+
+
 def plain_member(line):
     """从一行源码里取 (成员名, 默认值字面)；不是成员声明返回 None。
 
@@ -142,7 +195,9 @@ def prop_defaults(body):
     for m in PROP_NODEF_RE.finditer(body):
         out.setdefault(m.group(1), None)
     for line in member_lines(body):
-        parsed = plain_member(line)
+        parsed = decorated_member(line)
+        if parsed is None:
+            parsed = plain_member(line)
         if parsed is not None:
             out.setdefault(parsed[0], parsed[1])
     return out
@@ -247,7 +302,7 @@ def main():
         sys.stderr.write('ERROR: root 不存在: %s\n' % args.root)
         return 2
 
-    # 1) 收集所有 struct 的 @Prop 名集 + 默认值
+    # 1) 收集所有 struct 的成员名集 + 默认值
     props = {}
     for path in iter_ets(args.root):
         try:
@@ -290,7 +345,7 @@ def main():
         relevant = union & set(decl.keys())
         if not args.quiet:
             print('')
-            print('== %s  (%d 处挂载, %d 个 @Prop, 传参并集 %d)'
+            print('== %s  (%d 处挂载, %d 个成员, 传参并集 %d)'
                   % (name, len(sites), len(decl), len(union)))
         for path, line, keys, skipped in sites:
             rel = os.path.relpath(path)

@@ -98,17 +98,17 @@
 
 ### 5.1 P1：先装护栏（已落地 2026-11-29，不改组件结构）
 
-脚本已建成：`scripts/settings-mount-check.py`（`python scripts/settings-mount-check.py --struct ReaderSettingsPage`）。首次跑通时它自己暴露出三处解析缺陷并已修好：①`call_sites` 的深度计数在块首 `{` 被外层剥掉后遇 `)` 会变负且永不归零（改为括号字符自增后立即 `continue`）；②键正则前导只吃一个空白字符，块内是换行 + 缩进（补 `\s*`）；③`prop_defaults` 只认 `@Prop` 装饰器，漏掉 `onBack: () => void = () => {};` 这类无装饰器回调成员（补裸成员解析 + 跨行语句合并）。
+脚本已建成：`scripts/settings-mount-check.py`（`python scripts/settings-mount-check.py --struct ReaderSettingsPage`）。它自己先后暴露出五处解析缺陷并已全部修好：①`call_sites` 的深度计数在块首 `{` 被外层剥掉后遇 `)` 会变负且永不归零（改为括号字符自增后立即 `continue`）；②键正则前导只吃一个空白字符，块内是换行 + 缩进（补 `\s*`）；③`prop_defaults` 只认 `@Prop` 装饰器，漏掉 `onBack: () => void = () => {};` 这类无装饰器回调成员（补裸成员解析 + 跨行语句合并）；④**带装饰器的成员一个都收不到** —— 键正则前缀写死 `@Prop\b`，而裸成员兜底又把 `@` 开头的行整行跳过，于是 `@BuilderParam` / `@Link` / `@ObjectLink` / `@State` 声明的成员既不在成员表也不在默认值表，所有传 `navigationIcon:` / `actions:` / `content:` 的挂载点都被判成「传了不存在的键」（补 `DECOR_PREFIX_RE` 剥装饰器前缀再取名字，`@Watch('onX')` 里的 `onX` 不会被误当成员名）；⑤**多行默认值被丢掉** —— `@Prop book: Book = {` 这类跨行写法首行不以 `;` 结尾，原逻辑要求行尾 `;` 才收（改为取到名字即收，默认值抓不到就留空，只影响「传了与默认值相同」的提示，不影响键集）。第四、五处合计消掉 122 个误报的 error。
 
-对每个 `.ets` 里被 **2 处以上**挂载的 `struct`，收集 `@Prop` 名集与每个挂载点的顶层 `key:` 集，报三类：
+对每个 `.ets` 里被 **2 处以上**挂载的 `struct`，收集成员名集（`@Prop` / `@StorageProp` / `@BuilderParam` / `@Link` / `@ObjectLink` / `@State` 等一切「`@Decorator` 后跟 `name:`」声明，加无装饰器的回调成员）与每个挂载点的顶层 `key:` 集，报三类：
 
 1. **并集内某处缺**（warning）—— 本轮 18 个不一致键就会被它一次列出；
 2. **显式传了与默认值相同的值**（suggestion）—— 本轮 `asSheet: false` ×3；
 3. **传了组件没有的键**（error）—— 编译期也会报，但脚本能定位到具体调用点。
 
-验收：对 `ReaderSettingsPage` 跑出 **4 条 warning（MISSING）+ 3 条 suggestion（SAME_DEF）+ 0 error**，warning 条数与第三节四个挂载点的缺口行数一致（2 + 12 + 18 + 2 归并为 4 个挂载点各一条）；故意删掉某处一个键后脚本能报出；接进 `docs-check.yml` 作为第 4 项（不门禁 error，只 warning 输出）。
+验收：对 `ReaderSettingsPage` 跑出 **4 条 warning（MISSING）+ 3 条 suggestion（SAME_DEF）+ 0 error**，warning 条数与第三节四个挂载点的缺口行数一致（2 + 12 + 18 + 2 归并为 4 个挂载点各一条）；故意删掉某处一个键后脚本能报出。**全仓跑 `--quiet` 得 `error=0 warning=737 suggestion=303 skipped=4`、退出码 0**（只有「传了不存在的键」这一档才返回 1），所以它能进 `docs-check.yml` 当闸门 —— 已作为第 4 项接入，`semantic-dup-check.py` 作为第 5 项。
 
-**计数口径**：脚本报的「N 个成员」把 `@Prop`、`@StorageProp` 与无装饰器的回调成员一起算，所以对 `ReaderSettingsPage` 得 340，与本表上文「203 个 `@Prop` 值型」不是同一口径（后者只数 `@Prop`）。
+**计数口径**：脚本报的「N 个成员」把 `@Prop`、`@StorageProp`、`@BuilderParam`、`@Link`、`@ObjectLink`、`@State` 与无装饰器的回调成员一起算，所以对 `ReaderSettingsPage` 得 **414**，与本表上文「203 个 `@Prop` 值型」不是同一口径（后者只数 `@Prop`）。修好装饰器与多行默认值这两处后成员数从 340 涨到 414，四个挂载点的传参键数不变（322 / 312 / 306 / 322），说明涨的全是「本来就有、之前没被识别」的成员。
 
 ### 5.2 P2：按形态拆组件（推荐的结构解，1–2 批）
 

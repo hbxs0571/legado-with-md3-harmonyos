@@ -12,6 +12,15 @@
 #   文案含「上游……本工程未实现」。这三处是待决的存量占位，不是本轮引入的。
 #   挂上去会永久红，红久了就没人看，所以先不挂。清掉那三行后再加回来。
 #
+# 为什么挂这两个护栏脚本（2026-11-29 加）：
+#   - settings-mount-check.py 只有在「传了组件里不存在的键」（UNKNOWN_KEY）时才返回 1，
+#     MISSING / SAME_DEF 只作提示。所以它能当闸门，且不会因为 B-01 型形态分工差异永久红。
+#     当前实测 error=0 warning=4 suggestion=3，EXIT 0。
+#   - semantic-dup-check.py 命中即返回 1。当前唯一规则 R1（相邻页存在性用手写页表上界）
+#     实测全仓 0 命中，EXIT 0；B-07 修完之后才敢挂。
+#   两个脚本都扫 entry/src/main/ets，所以 paths 里必须带上源码目录，
+#   否则改了代码不会触发这两项。
+#
 # 为什么不挂构建：scripts/build-hap.sh 调的是 hvigorw.bat，路径写死
 #   /d/Program Files/Huawei/DevEco Studio，是 Windows + DevEco Studio 专用脚本；
 #   GitHub-hosted runner 上没有 HarmonyOS SDK。要做构建 CI 得先重写脚本。
@@ -26,6 +35,9 @@ on:
       - 'scripts/doc-links.py'
       - 'scripts/parity-pipes.py'
       - 'scripts/parity-rows.py'
+      - 'scripts/settings-mount-check.py'
+      - 'scripts/semantic-dup-check.py'
+      - 'entry/src/main/ets/**'
       - '.github/workflows/docs-check.yml'
   pull_request:
     paths:
@@ -33,6 +45,9 @@ on:
       - 'scripts/doc-links.py'
       - 'scripts/parity-pipes.py'
       - 'scripts/parity-rows.py'
+      - 'scripts/settings-mount-check.py'
+      - 'scripts/semantic-dup-check.py'
+      - 'entry/src/main/ets/**'
       - '.github/workflows/docs-check.yml'
   workflow_dispatch:
 
@@ -65,3 +80,9 @@ jobs:
             exit 1
           fi
           echo 'OK 待定 0'
+
+      - name: 组件挂载点没有传不存在的键
+        run: python scripts/settings-mount-check.py --quiet
+
+      - name: 没有同语义的手写错版
+        run: python scripts/semantic-dup-check.py --quiet
