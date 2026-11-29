@@ -223,6 +223,9 @@ import { SystemTtsPlayer, ReadAloudState, ReadAloudSpan, EMPTY_READ_ALOUD_SPAN }
 import { ReadAloudPlatformHooks } from '../readaloud/ReadAloudPlatformHooks';
 import { ReadAloudBackgroundTask, ReadAloudControlHandlers } from '../readaloud/ReadAloudBackgroundTask';
 import { HttpTtsPlayer } from '../readaloud/HttpTtsPlayer';
+import { ReadAloudBgmPlayer } from '../readaloud/ReadAloudBgmPlayer';
+import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
+import { BgmPoolStore } from '../reader/cast/BgmPoolStore';
 import { PlayerChapterRow, ReadAloudPlayerPage } from './ReadAloudPlayerPage';
 import { coerceReadAloudSpeed } from '../readaloud/PlaybackTimer';
 import { ReadAloudEnginePage } from './ReadAloudEnginePage';
@@ -1146,12 +1149,27 @@ struct Index {
   private readerBookmarkToggleQueue: Promise<void> = Promise.resolve();
   /** 系统 TTS 朗读播放器（批 3）。单例，引擎复用，退阅读页不 shutdown。 */
   private readonly readAloudPlayer: SystemTtsPlayer = SystemTtsPlayer.getInstance();
+  /**
+   * 朗读时的背景音乐轨（上游 `BaseReadAloudService.readAloudBgm`）。
+   *
+   * 与朗读播放器同生同灭：起手时建、停朗读/换章/页面销毁时 release。它是一条独立的
+   * 播放器，不抢音频焦点，所以朗读停了它不会跟着停，必须自己收。
+   * 首帧为 null——没起过朗读就不该占着一条音频轨。
+   */
+  private readAloudBgm: ReadAloudBgmPlayer | null = null;
   // 批6：改 @State，播放/停止要驱动 ReaderPage 朗读胶囊的显隐。
   @State readAloudActive: boolean = false;
   /** 批4：当前朗读段区间，传给 ReaderPage 做高亮与翻页跟随；stop 时播放器上报 start<0 清空。 */
   @State readAloudSpan: ReadAloudSpan = EMPTY_READ_ALOUD_SPAN;
   /** 批5：朗读偏好快照，供面板显示与编辑；打开面板/启动朗读时从仓库载入。 */
   @State readAloudSettings: ReadAloudSettingsSnapshot = DEFAULT_READ_ALOUD_SETTINGS;
+  /**
+   * 背景音乐总音量（0..1），只给经典面板的滑杆做初值。
+   *
+   * 上游把它放在 `ReadBookContract.kt:337 bgmVolume`（UI 状态），权威存储是
+   * `BgmPoolStore`（`BgmPoolEntities` 的配乐 prefs）。所以这里是一份快照，打开面板时重取。
+   */
+  @State aloudBgmVolume: number = 1;
   // 批8：HTTP 朗读源选中态与引擎页数据源。
   @State httpTtsSources: HttpTts[] = [];
   @State httpTtsVoices: ReadAloudVoice[] = [];
@@ -1494,6 +1512,9 @@ struct Index {
     this.clearReaderBackupTimer();
     // 批9c①：应用退出兜底清理（上游 onDestroy 等价点），覆盖未走 IDLE 就退出的情况。
     this.applyHttpCacheRetention(false);
+    // 配乐轨是独立播放器，不受朗读 stop 影响：页面销毁必须自己收掉，否则留下停不下来的音乐
+    // （上游 `BaseReadAloudService.kt:368 onDestroy() → readAloudBgm.release()`）。
+    this.releaseReadAloudBgm();
   }
 
   private async restoreBookshelfLayout(context: Context): Promise<void> {
@@ -12103,8 +12124,36 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
       this.readAloudSettings = await ReadAloudSettingsRepository.load(context);
+      // 背景音乐总音量存在配乐自己的 prefs 里（上游 `ReadAloudDelegate.kt:128`
+      // `bgmVolume = BgmPoolStore.volume()`），不在朗读设置模型中，所以单独取一次。
+      this.aloudBgmVolume = await BgmPoolStore.volume(context);
     }
     this.route = AppRoute.READ_ALOUD_SETTINGS;
+  }
+
+  /**
+   * 背景音乐总音量落盘（上游 `ReadAloudDelegate.kt:623-627 setBgmVolume`）。
+   *
+   * 只写 prefs + 刷状态，不重排当前章（音量不在胶囊文字里）。正在播的配乐轨靠
+   * `BgmPoolStore.volumeVersion` 发现改动、下一次 `syncTo` 即时跟着变——上游注释原话：
+   * 「朗读中的配乐轨靠 BgmPoolStore.volumeVersion 发现改动，拖滑杆时即时跟着变」。
+   * 为了让「拖完立刻生效」不依赖下一次换段，这里再主动推一次当前段位置。
+   */
+  private onAloudBgmVolumeChange(value: number): void {
+    const volume: number = Math.min(1, Math.max(0, value));
+    this.aloudBgmVolume = volume;
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    BgmPoolStore.setVolume(context, volume).catch((error: Error): void => {
+      console.warn(`[ReadAloud] 写背景音乐总音量失败：${error.message}`);
+    });
+    // 上游靠版本号在下次进度回调里生效；本地朗读可能长时间停在同一段，
+    // 主动用当前段的绝对坐标推一次，让音量改动立刻听见。
+    if (this.readAloudBgm !== null) {
+      this.syncReadAloudBgmAt(this.readAloudSpan.start);
+    }
   }
 
   /**
@@ -12792,6 +12841,9 @@ private canWriteInto(dir: string): boolean {
    */
   private async toggleReadAloud(startPosition: number = -1): Promise<void> {
     if (this.readAloudActive && startPosition < 0) {
+      // 停朗读：配乐轨由 `onStateChange` 汇聚处理（stop 会 emitState(IDLE) → pause），
+      // 对齐上游 `BaseReadAloudService.kt:442 stopReadAloudService() → readAloudBgm.pause()`。
+      // 是 pause 不是 release：用户可能马上再点播放，同一场景能接着放。
       this.readAloudPlayer.stop();
       ReadAloudBackgroundTask.end();
       ReadAloudPlatformHooks.release().catch((_error: Error): void => {});
@@ -12899,11 +12951,26 @@ private canWriteInto(dir: string): boolean {
       this.readAloudPlayer.setParagraphInterval(settings.ttsParagraphInterval);
       this.readAloudPlayer.onSpanChange = (span: ReadAloudSpan): void => {
         this.readAloudSpan = span;
+        // 配乐轨跟着朗读位置走（上游 `BaseReadAloudService.kt:810-816`：
+        // `updateReadAloudProgressSnapshot(progress)` → `syncBgmToProgress`）。
+        // 挂在这里而不是 onUnitAdvance：`emitSpan` 是「进入新段、马上要发声」的权威上报点，
+        // 手动跳句/续章都经过它，位置坐标就是 `unit.start`。
+        this.syncReadAloudBgmAt(span.start);
       };
       // 批5：状态/句序回调同步给面板（单例播放器，回调每次启动重设）。
       this.readAloudPlayer.onStateChange = (state: ReadAloudState): void => {
         this.aloudStateNum = state;
         ReadAloudBackgroundTask.updateState(state);
+        // 配乐轨跟着朗读的三态走。这是所有 play/pause/stop 路径的汇聚点
+        // （控制条、来电打断、拔耳机、定时器、续章都最终落到 SystemTtsPlayer 的
+        // 三个方法上，它们各自 emitState 一次），所以在这里接一次就等价于上游
+        // `BaseReadAloudService.kt:729 play() → readAloudBgm.resume()`、
+        // `:751 pauseReadAloud() → pause()`、`:442 stopReadAloudService() → pause()`。
+        if (state === ReadAloudState.PLAYING) {
+          this.resumeReadAloudBgm();
+        } else {
+          this.pauseReadAloudBgm();
+        }
         if (state === ReadAloudState.IDLE) {
           // 章末不再走 stop（见 `SystemTtsPlayer.advance`），所以这里的 IDLE 只剩两种来源：
           // ①用户/定时器主动停；②播放器异常自停。两种都该收掉长时任务与 AVSession。
@@ -12954,6 +13021,12 @@ private canWriteInto(dir: string): boolean {
       this.aloudNextText = this.readAloudPlayer.unitText(startIndex + 1);
       this.aloudUnitTotal = units.length;
       this.aloudUnitIndex = startIndex;
+      // 背景配乐轨（上游 `BaseReadAloudService.kt:574-580`）：每章准备时把「段落位置→段序号」
+      // 交给播放器，随后立刻按起点同步一次场景。`positionsToOrdinals` 与 `units` 用的是
+      // 同一份 body 坐标（`ReadAloudUnits.build` 的 `built.body`），所以能直接对齐。
+      const bgm = this.ensureReadAloudBgm(context);
+      bgm.onChapter(aloudBookUrl, aloudChapterIndex, BgmSceneStore.positionsToOrdinals(body));
+      this.syncReadAloudBgmAt(this.readAloudPlayer.unitStarts()[startIndex] ?? 0);
       this.readAloudPlayer.play();
       this.readAloudActive = true;
       this.aloudStateNum = ReadAloudState.PLAYING;
@@ -13060,6 +13133,74 @@ private canWriteInto(dir: string): boolean {
       clearTimeout(this.readAloudTimerId);
       this.readAloudTimerId = -1;
     }
+  }
+
+  /**
+   * 朗读时的背景音乐轨：起手时建、退出朗读页时收。
+   *
+   * 上游是服务里的 `by lazy { ReadAloudBgmPlayer(applicationContext) }`——服务活多久它就活多久。
+   * 本地没有常驻朗读服务，等价物是「这一轮朗读期间」。所以建在 runAloudChapter（每章重建
+   * 不划算，改为已存在就复用），收在退出阅读页与停止朗读两处。
+   */
+  private ensureReadAloudBgm(context: Context): ReadAloudBgmPlayer {
+    if (this.readAloudBgm === null) {
+      this.readAloudBgm = new ReadAloudBgmPlayer(context);
+    }
+    return this.readAloudBgm;
+  }
+
+  /** 配乐暂停（上游 `readAloudBgm.pause()`）：停朗读、被来电打断、`bgmAssign` 关掉都走这里。 */
+  private pauseReadAloudBgm(): void {
+    if (this.readAloudBgm !== null) {
+      this.readAloudBgm.pause();
+    }
+  }
+
+  /** 配乐续播（上游 `readAloudBgm.resume()`）：与朗读的 play 一一对应。 */
+  private resumeReadAloudBgm(): void {
+    if (this.readAloudBgm !== null) {
+      this.readAloudBgm.resume();
+    }
+  }
+
+  /** 配乐彻底收掉（上游 `readAloudBgm.release()`）：只在销毁时调，之后不能再 syncTo。 */
+  private releaseReadAloudBgm(): void {
+    if (this.readAloudBgm !== null) {
+      this.readAloudBgm.release();
+      this.readAloudBgm = null;
+    }
+  }
+
+  /**
+   * 把配乐轨同步到当前朗读位置（上游 `BaseReadAloudService.kt:867 syncBgmToProgress`）。
+   *
+   * 两条上游语义必须照抄：
+   *  ① `bgmAssign` 关掉时不是「不动」，而是 `pause()`——关掉开关要立刻静下来；
+   *  ② 每次进度推进都调（上游 `:884` 在 `updateReadAloudProgressSnapshot` 里），
+   *     重复位置由 `syncTo` 自己的 `lastPosition/lastOnTitle` 去重挡掉，回退路径不调。
+   *
+   * `chapterPosition` 是含标记的 body 绝对坐标，与 `BgmSceneStore.positionsToOrdinals`
+   * 用的是同一套坐标（上游 `input.source.semanticContent` 同源）。
+   */
+  private syncReadAloudBgmAt(chapterPosition: number): void {
+    if (this.readAloudBgm === null) {
+      return;
+    }
+    // 上游 `updateReadAloudProgressSnapshot` 收的 progress 是 `coerceAtLeast(0)`，
+    // 不会拿 -1 去 sync。本地 `stop()` 会先 `clearSpan()` 再 `emitState()`，于是
+    // `onSpanChange` 会带着 `start = -1` 进来——这一路必须挡掉：停朗读的配乐收尾
+    // 由 `onStateChange(IDLE) → pause()` 负责（上游 `:442`），不能在这里当成
+    // 「场景变空」去触发一次 900ms 淡出，否则两种收尾会互相打断。
+    if (chapterPosition < 0) {
+      return;
+    }
+    if (!this.readAloudSettings.bgmAssign) {
+      this.readAloudBgm.pause();
+      return;
+    }
+    // 上游 `isChapterTitleAt(nowSpeak)`：本地朗读队列不含章节标题（`rawBody` 只有正文），
+    // 恒为 false；标题段的静音由 `BgmSceneStore` 的 ordinal 映射天然覆盖。
+    this.readAloudBgm.syncTo(chapterPosition, false);
   }
 
   /**
@@ -13408,9 +13549,25 @@ private canWriteInto(dir: string): boolean {
   }
 
   private async onAloudSettingsChange(settings: ReadAloudSettingsSnapshot): Promise<void> {
+    const previousBgmAssign: boolean = this.readAloudSettings.bgmAssign;
     this.readAloudSettings = settings;
     this.readAloudPlayer.setParagraphInterval(settings.ttsParagraphInterval);
     this.readAloudPlayer.setPreSynthesisConcurrency(settings.preSynthesisConcurrency);
+    // 背景音乐分配开关只影响配乐轨与胶囊，不需要重启朗读（上游
+    // `ReadAloudDelegate.kt:597-610 setBgmAssign` 注释原话：「同样不需要重启朗读服务」）。
+    // 但本地配乐轨的 `paused` 只有 `resume()` 能清，`syncTo` 不碰它——所以开关
+    // 从关到开时若不主动恢复，配乐会永久停在暂停态（位置不再变化时 `syncTo` 也不会重算）。
+    // 开启后立刻按当前朗读位置重算一次场景：关的这段时间里用户可能已经换了段。
+    if (settings.bgmAssign !== previousBgmAssign && this.readAloudBgm !== null) {
+      if (settings.bgmAssign) {
+        if (this.aloudStateNum === ReadAloudState.PLAYING) {
+          this.resumeReadAloudBgm();
+          this.syncReadAloudBgmAt(this.readAloudSpan.start);
+        }
+      } else {
+        this.pauseReadAloudBgm();
+      }
+    }
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) { await ReadAloudSettingsRepository.save(context, settings); }
   }
@@ -15239,7 +15396,11 @@ private canWriteInto(dir: string): boolean {
                 onBack: () => this.returnToReaderMenu(),
                 onOpenMainMenu: () => this.returnToReaderMenu(),
                 onOpenCatalog: () => { this.openReaderCatalog(); },
-                onUnavailableAction: (message: string) => this.showUnavailableAction(message),
+                // 背景音乐总音量（上游 `state.bgmVolume`，0..1）：初值取 BgmPoolStore 的持久值，
+                // 松手写回同一处——上游 `ReadAloudDelegate.setBgmVolume` 只写 prefs + 刷状态，
+                // 正在播的配乐靠 `BgmPoolStore.volumeVersion` 发现改动、即时跟着变。
+                initialMusicVolume: this.aloudBgmVolume * 100,
+                onBgmVolumeCommit: (value: number) => { this.onAloudBgmVolumeChange(value); },
                 onPrevious: () => this.onAloudPrevious(),
                 onPauseToggle: () => this.onAloudPauseToggle(),
                 onStop: () => this.onAloudStop(),

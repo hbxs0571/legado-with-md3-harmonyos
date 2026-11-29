@@ -5,7 +5,8 @@
  *   - 每个设置行也是玻璃卡片；Media 4 个 MediumTonalButton；
  *   - 「朗读语速」行用 ValueStepper（− 值 +），点标题展开滑杆
  *     （TinySliderSettingItem，上游 TinySettingItems.kt:287-373）；
- *   - 「背景音乐总音量」上游有此行，本地无 BGM 混音，做成点开弹「尚未迁移」的提示控件；
+ *   - 「背景音乐总音量」同一套滑杆（上游 ReadAloudScreen.kt:141-151），值存 BgmPoolStore，
+ *     拖动只改预览、松手写库；
  *   - 底栏五个 ActionButton。
  * 配色全取主题色槽位跟随日夜主题。面板不持播放器，所有操作回调给 Index。
  */
@@ -33,9 +34,17 @@ export struct ReaderAloudSettingsPage {
   @Prop initialTimerLabel: string = '关闭';
   /** 跟随系统（上游 flow_sys）：为 true 时语速滑杆禁用，HTTP 倍速固定 1.0x。 */
   @Prop followSys: boolean = true;
+  /** 背景音乐总音量的初值（0..100），来自 `BgmPoolStore.volume()`，见上游 `state.bgmVolume`。 */
+  @Prop initialMusicVolume: number = 100;
 
   @State rate: number = 5;
-  /** 背景音乐总音量：上游有此行（相对人声的 BGM 音量），本地朗读无 BGM 混音，仅保留设定值。 */
+  /**
+   * 背景音乐总音量（0..100，显示用）。
+   *
+   * 上游 `ReadAloudScreen.kt:64-65` 是 `var bgmVolumePreview by remember(state.bgmVolume)
+   * { mutableFloatStateOf(state.bgmVolume * 100f) }`——拖动只改本地预览，松手才写库。
+   * 这里同一套：`musicVolume` 是预览，`onBgmVolumeCommit` 才是落盘。
+   */
   @State musicVolume: number = 100;
   @State timerLabel: string = '关闭';
   @State showTimerPicker: boolean = false;
@@ -46,13 +55,14 @@ export struct ReaderAloudSettingsPage {
   onBack: () => void = () => {};
   onOpenMainMenu: () => void = () => {};
   onOpenCatalog: () => void = () => {};
-  onUnavailableAction: (message: string) => void = (_message: string) => {};
 
   onPrevious: () => void = () => {};
   onPauseToggle: () => void = () => {};
   onStop: () => void = () => {};
   onNext: () => void = () => {};
   onTurnChapter: (delta: number) => void = (_delta: number) => {};
+  /** 背景音乐总音量松手落盘（上游 `ReadBookIntent.SetBgmVolume(bgmVolumePreview / 100f)`）。 */
+  onBgmVolumeCommit: (value: number) => void = (_value: number) => {};
   onRateChange: (rate: number) => void = (_rate: number) => {};
   onTimerChange: (mode: string, minutes: number, chapters: number) => void =
     (_mode: string, _minutes: number, _chapters: number) => {};
@@ -66,6 +76,7 @@ export struct ReaderAloudSettingsPage {
   aboutToAppear(): void {
     this.rate = this.initialRate;
     this.timerLabel = this.initialTimerLabel;
+    this.musicVolume = this.initialMusicVolume;
   }
 
   build() {
@@ -197,10 +208,15 @@ export struct ReaderAloudSettingsPage {
             .backdropBlur(resolveGlassBlurRadius(16)).borderRadius(20)
             .margin({ left: 12, right: 12, bottom: 10 })
 
-            // 背景音乐总音量（上游 cast_bgm_master_volume）：上游有此行，本地 TTS 无 BGM 混音。
-            // 按用户口径做成点了弹「尚未迁移」提示的控件——有反馈，不假装生效。
-            ConfigGlassRow({ label: '背景音乐总音量', value: '尚未迁移',
-              onNext: (): void => this.onUnavailableAction('背景音乐混音尚未迁移') })
+            // 背景音乐总音量（上游 `ReadAloudScreen.kt:141-151` TinySliderSettingItem）：
+            // title=cast_bgm_master_volume、value=bgmVolume*100f、range 0f..100f、steps=19、
+            // 格式 "${it.toInt()}%"，拖动只改预览、松手才 SetBgmVolume(preview/100f)。
+            AloudSliderSetting({ label: '背景音乐总音量',
+              description: '配乐相对人声的整体响度，与曲目音量、段内音量相乘',
+              valueText: `${Math.round(this.musicVolume)}%`,
+              value: this.musicVolume, min: 0, max: 100, step: 1, settingEnabled: true,
+              onChange: (value: number): void => { this.musicVolume = value; },
+              onCommit: (): void => { this.onBgmVolumeCommit(this.musicVolume / 100); } })
 
             // 跟随系统（上游 flow_sys）：TinySwitchSettingItem。
             ConfigGlassSwitch({ label: '跟随系统', checked: this.followSys,
