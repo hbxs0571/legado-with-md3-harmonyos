@@ -51,14 +51,14 @@
 | --- | --- | --- | --- | --- |
 | A 阅读界面基础 | 37 | 34 | 3 | 0 |
 | B 页眉页脚 | 24 | 24 | 0 | 0 |
-| C 正文排版 | 49 | 48 | 1 | 0 |
+| C 正文排版 | 49 | 49 | 0 | 0 |
 | D 翻页与手势交互 | 20 | 20 | 0 | 0 |
 | E 菜单与主题外观 | 42 | 42 | 0 | 0 |
 | F 护眼与书签角标 | 9 | 9 | 0 | 0 |
 | G 页边距 | 8 | 8 | 0 | 0 |
-| 合计 | 189 | 185 | 4 | 0 |
+| 合计 | 189 | 186 | 3 | 0 |
 
-现 4 行未接**逐行**在 [KNOWN-ISSUES](../KNOWN-ISSUES.md#阅读配置行登记reader-configmd-的未接行) 登记了「为什么不修」与补法，本表备注列的 `KI-xx` 即其锚点，无裸「未接」。
+现 3 行未接**逐行**在 [KNOWN-ISSUES](../KNOWN-ISSUES.md#阅读配置行登记reader-configmd-的未接行) 登记了「为什么不修」与补法，本表备注列的 `KI-xx` 即其锚点，无裸「未接」。
 
 > 逐条落库日志（改判理由、设备实测数值、锚点踩坑、已知差异）已搬到 [阅读配置 KI 落库过程日志](../history/validation/reader-config-ki-landing-log.md)。对照表只留状态与验收方式，过程记录归验证记录。
 
@@ -192,7 +192,7 @@
 | 标题分段起始位置 | `ReadBookConfig.kt:287` | `ReaderSettingsRepository.ets:289`、`ReaderPage.ets:2188` | 已接 | 上游 `titleSegDistance` 默认 4，type=1 时作为切点字数；越界或非正时不分段。本地同名落地，`splitTitleLine()` 的 type 1 分支同口径。 | 调值后分段切点前移/后移 | 见 本机归档 `docs/history/known-issues/reader-config-landed.md` 的 KI-C4（不随公开仓库发布） |
 | 标题分段识别字符 | `ReadBookConfig.kt:290` | `ReaderSettingsRepository.ets:291`、`ReaderPage.ets:2188` | 已接 | 上游 `titleSegFlag` 默认空串：type=2 时按逗号分词再转义成 `a\|b\|c` 的正则，type=3 时整串当正则，都构造零宽后行断言切分，构造失败回落整行。本地 `splitTitleLine()` 与 `escapeRegExp()` 同口径移植。 | 填入字符后在该处拆段 | 正则能力以 ArkTS 支持为限；见 本机归档 `docs/history/known-issues/reader-config-landed.md` 的 KI-C4（不随公开仓库发布） |
 | 繁简转换 | `ReadSettings.kt:118` | `ReaderSettingsRepository.ets:222`、`ChineseTextConverter.ets` | 已接 | 上游三档 `chineseConverterType`（0 不转换 / 1 繁转简 / 2 简转繁），正文应用点在 `ContentProcessor.kt:161-171`、标题应用点在 `BookChapter.kt:103-116`。本地存储键 `chineseConverterType`，读 `ReaderSettingsRepository.ets:548`、写 `:885`；转换实现用系统 ICU 的 `i18n.Transliterator`（`Traditional-Simplified` / `Simplified-Traditional`），正文接入 `BookRepository.ets:1653`（净化之后）、标题接入 `ReplaceRuleRepository.ets:954`（替换规则之前）；设置项在排版面板「正文」页 `ReaderSettingsPage.ets:1403`，切换后 `Index.ets:2343` 重读当前章节 | 三档都能切换并落库；选「简体转繁体」后正文与章节标题同时变繁体（`第一卷 风起` → `第一卷 風起`、`这一段是占位正文` → `這一段是佔位正文`），改回「关闭简繁转换」后恢复简体。已实测（docs/VALIDATION.md 2026-10-31 KI-C5 节） | 上游用 `quick-chinese-transfer` 字表并带约 110 条 t2s 排除词，本地用 ICU 转换，个别词形可能有差异 |
-| 字体文件夹 | `ReadSettings.kt:79` | — | 未接 | 上游 `fontFolder` 指定扫描目录，本地只支持系统字体与内置字体 | 指定文件夹后出现自定义字体 | 本地 `systemTypefaces` 只覆盖系统字体枚举；见 [KNOWN-ISSUES](../KNOWN-ISSUES.md#阅读配置行登记reader-configmd-的未接行) KI-C6 |
+| 字体文件夹 | `ReadSettings.kt:79` | 数据层 `entry/src/main/ets/data/AppFontLibrary.ets:136-190`（`scan`/`readFolder`/`resolveDirectory`，四态 `AppFontFolderState`）、`:23`/`:92-93`（私有字体目录 `fonts`）、`:192-260`（`importFile`/`prune`/`sort`/`filter`/`registerFamily`）；面板 `entry/src/main/ets/components/settings/AppFontSheet.ets:171-187`（`pickFolder()`，`DocumentSelectMode.FOLDER`）、`:138-168`（`importFonts()` 多选 20）、`:327-336`（三态提示）；接线 `entry/src/main/ets/pages/ThemeSettingsPage.ets:622-635`、`entry/src/main/ets/pages/Index.ets:5630-5634`/`:577`/`:5979`/`:6286` | 已接 | 上游 `ReadSettings.kt:79 val fontFolder: String = ""`，选择走 SAF `OpenDocumentTree()` + `takePersistablePermission`（`ThemeConfigRouteScreen.kt:38-46`、`TypographyTabs.kt:1168-1179`），扫描结果四态 `FontFolderRead` 由 `FontSelectGrid.kt:206/263` 出提示。本地同名字段 `fontFolder`，`AppFontLibrary.scan()` 私有字体优先、文件夹补缺；`readFolder()` 用 `fileIo.openSync(uri).path` 换出真实绝对路径再 `listFileSync`（选择器给的是 `file://docs/storage/...` 形态，剥前缀会得到相对路径而全部失败——本机实测 hilog 探针：`listFileSync(raw)` 抛 `No such file or directory`，`openSync(raw).path = /storage/Users/currentUser/Documents/...` 后可正常枚举）；`Empty`/`Unreadable`/`Loaded`/`NotConfigured` 四态与上游 `font_folder_not_accessible` 同义文案。 | 注入 `fontFolder=file://docs/storage/Users/currentUser/Documents/cn-sample.txt`（目录内含 `font-probe.ttf`）后打开「外观 → 字体设置」，列表出现 `font-probe` 条目（`Loaded`）；改注入沙箱内空目录 `/data/storage/el2/base/haps/entry/files/bgm` 后显示 `Empty` 文案。三态切换随 `@Prop @Watch('onFolderPathChanged')` 重扫。 | 上游靠 Android SAF 持久化目录授权，HarmonyOS 无等价第三方 API（`fileIo.listFileSync` 只接受应用沙箱路径、`@ohos.file.fileAccess` 是 1522 字节空壳且限 FilePicker/FileManager、`Environment.getUserDocumentDir()` 需受限权限 `READ_WRITE_DOCUMENTS_DIRECTORY` 而 `module.json5` 未申请），故「选择文件夹」能否真正返回可用 uri 依设备选择器实现而定；本模拟器上选择器在 FOLDER 模式点「完成」恒为「已选 (0)」、进子目录后底栏消失，未能走通一次真实选择，实际路径已由注入 uri 验证。KI-C6 已解决 |
 
 > C 块的标题排版是整组缺口：14 个标题字段全部未接，本地用 9 处硬编码的 `this.fontSize + 4` 代替（`ReaderPage.ets:824`、`:1651`、`:1656`、`:2857`、`:2859`、`:2867`、`:2869`、`:2941`、`:2943`）。这 9 处必须同时改，否则测量、绘制与渲染三处会不一致——`:824`/`:1651` 用于行数与宽度测量，`:1656` 用于预留行高，`:2857` 起为实际绘制。
 
@@ -308,7 +308,7 @@
 
 ## 一、真缺失的字段清单
 
-**本节与 A–G 明细表是两个不同的计数口径，不可相加。** A–G 按「一次用户可感知的操作」计 189 行（4 行未接，逐行在 [KNOWN-ISSUES](../KNOWN-ISSUES.md#阅读配置行登记reader-configmd-的未接行) 登记）；本节按「上游声明名」计字段差集 112 项，逐项判定见 1.5。一个操作可能对应多个字段（「菜单背景颜色」对应 `readMenuBgColor` + `readMenuBgColorNight`），也有上游字段在本地连条目都没有（`readMenuLensRadius`、`brightnessAuto`）。硬凑成一个数字会反复返工，因此两处各记各的。
+**本节与 A–G 明细表是两个不同的计数口径，不可相加。** A–G 按「一次用户可感知的操作」计 189 行（3 行未接，逐行在 [KNOWN-ISSUES](../KNOWN-ISSUES.md#阅读配置行登记reader-configmd-的未接行) 登记）；本节按「上游声明名」计字段差集 112 项，逐项判定见 1.5。一个操作可能对应多个字段（「菜单背景颜色」对应 `readMenuBgColor` + `readMenuBgColorNight`），也有上游字段在本地连条目都没有（`readMenuLensRadius`、`brightnessAuto`）。硬凑成一个数字会反复返工，因此两处各记各的。
 
 字段差集的计算过程：
 
@@ -625,7 +625,7 @@ print(len(cf), len(gf), len(cf | gf), len(rs), len(cf | gf | rs), len(lo))
 | `themeGridColumns` | 已接 | 键同名（默认 4，夹 2..6），`ReaderSettingsRepository.ets:200-203`/`:1731` 落库、`BackupRepository.ets:1239-1243` 导出；本地背景面板按 `columnsTemplate` 重排（KI-A10 已解决） |
 | `optimizeRender` | 不接 | 上游只在 `Build.VERSION.SDK_INT <= Q` 分支生效，HOS 无对应老渲染管线（KI-A4） |
 | `useNewTocSheet` | 已接 | 键同名（默认 true）；开 → 阅读页内 `CatalogPage` 弹层四页签，关 → 全屏目录页 / 详情页（`Index.ets:6586 openReaderBookNavigation`，KI-A8 已解决） |
-| `fontFolder` | 不接 | HOS 无法递归扫描任意用户目录；本地等价能力是系统字体枚举 + 导入到应用私有目录（KI-C6） |
+| `fontFolder` | 已接 | 键同名；`AppFontLibrary.readFolder` 用 `openSync(uri).path` 换真实路径后枚举，四态提示齐备（KI-C6 已解决） |
 | `volumeKeyPageOnPlay` | 不接 | 朗读期间的音量键行为；TTS 自 2026-11-09 起已纳入范围、尚未排期，等朗读接通后再补（KI-D3） |
 
 ## 二、改名映射表
@@ -667,7 +667,7 @@ print(len(cf), len(gf), len(cf | gf), len(rs), len(cf | gf | rs), len(lo))
 2. ~~**C 块标题排版 14 项**~~ —— **2026-10-31 KI-C4 已完成**。当初估计的改动面正确（9 处 `fontSize + 4` 硬编码确实全部清除，`titleSizeRelative` 用显式 `boolean` 默认 `true` 等价覆盖上游 null 态）。实际风险点不在取值而在两处 UI：面板缺少可滚动容器、`ForEach` key 不含选中项，两处都已修（详见本节末段与 `docs/VALIDATION.md` 的 KI-C4 节）。
 3. ~~**C 块正文与背景 6 行 + 下划线虚线 4 行**~~ —— **正文与背景 6 行已由 2026-10-31 KI-C1/KI-C2 完成**（11 个字段全部落库：正文日/夜颜色 2、正文强调色 2、背景透明度 1、背景自定义 4、白天暗色状态栏 2；`getReadingTextColor()` 的硬编码已改走 `textColor`/`textColorNight`，背景预设 `READER_BACKGROUND_STYLES` 降级为「自定义 `bgStr` 为空时的回退」）。**下划线虚线 4 行已由 2026-10-31 KI-C3 完成**：这四项不能用 `Text.decoration`（ArkUI 只开放 `type`/`color`/`style`/`thicknessScale`），改为 `ReaderPage.ets` 的 `ReaderUnderlineLayer` 用 `Line()` 逐行自绘，并把 6 处正文 `Text.decoration` 收敛为 `None`；滚动模式无行几何，仍用 Text 装饰（已知差异）。**2026-11-02 正文改画布逐行绘制后，Span 分支与 `ReaderUnderlineLayer` 已删除，下划线改由 `entry/src/main/ets/reader/ReaderCanvasSurface.ets` 的 `drawLineUnderline()` 用 `drawing.Pen` + `PathEffect.createDashPathEffect` 直接画在画布上，四项参数语义不变。**
 
-三处阻塞已全部关闭（E 块于 2026-10-31 由 KI-E6 清零），明细表口径现共 4 行未接，全部是单点开关。A–G 明细表的 4 行未接分布为：A 块 3 行、C 块 1 行，B/D/E/F/G 五块清零。（2026-11-30 又因 KI-A11 接上 `preDownloadNum`/`preDownloadNumPrev` 两行，A 块由 5 减到 3。）（B 块已于 2026-10-31 复核清零；A 块同日因 KI-A7 接上 `sliderVibrator`/`selectVibrator` 由 21 减到 19、再因 KI-A6 接上 `autoSuggestDayNight` 减到 18、又因 KI-A3 接上 `disableReturnKey` 减到 17，再因 KI-A9 接上 `readBrightness` 减到 16，第八次因 KI-A1 接上正文渲染适配四项减到 12，第十四次因 KI-A2 接上菜单层依赖三项（`menuAlpha`/`showReadTitleAddition`/`showMenuIcon`）三行减到 9；E 块同日因 KI-E4 接上底栏外观六字段七行由 37 减到 30，又因 KI-E5 接上标题栏形态八行减到 22，第十次因 KI-E1 接上配色七行减到 15，第十一次因 KI-E2 接上边框与模糊七行减到 8，第十二次因 KI-E3 接上浮动图标四项减到 4，第十三次因 KI-E6 接上无上屏四项（其中阅读栏样式由 KI-E1 落库）减到 0；D 块先因 KI-D5 接上 `pageTouchSlop`/`readSliderMode` 由 10 减到 8，再因 KI-D6 接上 `lastMarkingStyle` 减到 7，第五次因 KI-D1 接上 `prevKeys`/`nextKeys`/`mouseWheelPage` 减到 5；第六次因 KI-D2 接上 `textSelectMenuConfig`/`expandTextMenu`/`showSelectMenuIcon` 减到 2，第七次因 KI-D4 接上 `doubleHorizontalPage` 减到 1C 块同日因 KI-C5 接上 `chineseConverterType` 由 2 减到 1，再因 KI-C1/KI-C2 接上正文与背景 6 行由 25 减到 19，第三次因 KI-C4 接上标题排版 14 行由 19 减到 5，第四次因 KI-C3 接上四个下划线几何参数由 5 减到 1），余下均为单点占位开关，不单独列阻塞。字段口径的 112 项见 1.3，与这里的行数不可相加。
+三处阻塞已全部关闭（E 块于 2026-10-31 由 KI-E6 清零），明细表口径现共 3 行未接，全部是单点开关。A–G 明细表的 3 行未接分布为：A 块 3 行、B/C/D/E/F/G 六块清零。（2026-11-30 又因 KI-A11 接上 `preDownloadNum`/`preDownloadNumPrev` 两行，A 块由 5 减到 3；同日因 KI-C6 接上 `fontFolder`，C 块由 1 减到 0。）（B 块已于 2026-10-31 复核清零；A 块同日因 KI-A7 接上 `sliderVibrator`/`selectVibrator` 由 21 减到 19、再因 KI-A6 接上 `autoSuggestDayNight` 减到 18、又因 KI-A3 接上 `disableReturnKey` 减到 17，再因 KI-A9 接上 `readBrightness` 减到 16，第八次因 KI-A1 接上正文渲染适配四项减到 12，第十四次因 KI-A2 接上菜单层依赖三项（`menuAlpha`/`showReadTitleAddition`/`showMenuIcon`）三行减到 9；E 块同日因 KI-E4 接上底栏外观六字段七行由 37 减到 30，又因 KI-E5 接上标题栏形态八行减到 22，第十次因 KI-E1 接上配色七行减到 15，第十一次因 KI-E2 接上边框与模糊七行减到 8，第十二次因 KI-E3 接上浮动图标四项减到 4，第十三次因 KI-E6 接上无上屏四项（其中阅读栏样式由 KI-E1 落库）减到 0；D 块先因 KI-D5 接上 `pageTouchSlop`/`readSliderMode` 由 10 减到 8，再因 KI-D6 接上 `lastMarkingStyle` 减到 7，第五次因 KI-D1 接上 `prevKeys`/`nextKeys`/`mouseWheelPage` 减到 5；第六次因 KI-D2 接上 `textSelectMenuConfig`/`expandTextMenu`/`showSelectMenuIcon` 减到 2，第七次因 KI-D4 接上 `doubleHorizontalPage` 减到 1C 块同日因 KI-C5 接上 `chineseConverterType` 由 2 减到 1，再因 KI-C1/KI-C2 接上正文与背景 6 行由 25 减到 19，第三次因 KI-C4 接上标题排版 14 行由 19 减到 5，第四次因 KI-C3 接上四个下划线几何参数由 5 减到 1），余下均为单点占位开关，不单独列阻塞。字段口径的 112 项见 1.3，与这里的行数不可相加。
 
 未列为阻塞项的两类：EInk 相关 8 项判 `不适用`（范围之外）；颜色缓存字段 15 项不是缺口（上游 `@Transient` 解析缓存，本地用字符串不需要等价物）。
 

@@ -550,15 +550,15 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 ## 阅读配置行登记（READER-CONFIG.md 的未接行）
 
-本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **4 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
+本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **3 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
 
-> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 6 行；**2026-11-30 又接上 KI-A11（向后/向前预下载两行），现为 4 行**（189 行 = 185 已接 / 4 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
+> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 6 行；**2026-11-30 又接上 KI-A11（向后/向前预下载两行），现为 4 行；同日接上 KI-C6（字体文件夹），现为 3 行**（189 行 = 186 已接 / 3 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
 >
 > **2026-11-05 拆分**：本节原来把 30 个 KI 组全放在这里（含 22 个已实现组，516 行），占掉了整份文件的三分之一。现在只留 3 个仍未接的组（A4/A12/C6；A5、A8、A10、A11 与 D3 已于 2026-11-30 复核解决，条目保留作索引），22 个已实现组的全文移到了 `docs/history/known-issues/reader-config-landed.md`（本机归档，不随公开仓库发布）。组的编号、标题、正文一字未改；对照表「备注」列的 `KI-xx` 标记仍指向本节——组标题不是标题级元素，从来没有独立锚点，所以搬迁不影响任何链接。
 
 判定口径按[项目范围](PROJECT.md)：**在线书源抓取、RSS、TTS 朗读、WebDAV 自 2026-11-09 起已纳入范围、尚未排期**（见 `PROJECT.md:24-44` 的「在线服务」节），依赖它们的上游行为记「**要接，待排期**」而不记「不接」；仍在[范围之外](PROJECT.md)（`PROJECT.md:46-48`）的是 AI 在线服务、云同步与额外设备形态，这些不因开关已上屏而算已实现，记「不接」。上游没有的行为一律不补。凡上游行为在本地已有等价实现、或上游分支在本平台根本不存在，直接记「不接」；其余记「要接，待排期」并写补法。
 
-与字段口径的关系：本节按 **A–G 明细表的行**登记（现 4 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
+与字段口径的关系：本节按 **A–G 明细表的行**登记（现 3 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
 
 ### A 阅读界面基础
 
@@ -600,9 +600,13 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 ### C 正文排版
 
-**KI-C6 字体文件夹（不接）** —— 覆盖 C-26（`fontFolder`，`ReadSettings.kt:79`）。
+**KI-C6 字体文件夹（已解决，2026-11-30）** —— 覆盖 C-26（`fontFolder`，`ReadSettings.kt:79`）。原记「HOS 应用无法递归扫描任意用户目录；本地等价能力是列系统字体 + 导入到应用私有目录」**已过期**，该能力早已完整落地，原判断错在把「读取选择器返回的目录」当成了「递归扫描任意用户目录」。
 
-上游是「用户指定一个目录，扫描其中所有 TTF/OTF」（`ui/book/read/ReadBookScreen.kt:470`）。HOS 应用无法递归扫描任意用户目录；本地等价能力是 `ReaderFontRepository.listFonts()` 列系统字体 + 导入字体到应用私有目录（r265 起可用），入口就在排版设置面板。**不补**，差别只在导入方式。
+上游是「用户指定一个目录，扫描其中所有 TTF/OTF」（`ui/book/read/ReadBookScreen.kt:470`；选择走 SAF `OpenDocumentTree()` + `takePersistablePermission`，见 `ui/config/themeConfig/ThemeConfigRouteScreen.kt:38-46`、`ui/book/read/sheet/TypographyTabs.kt:1168-1179`）。本地等价链路：`entry/src/main/ets/data/AppFontLibrary.ets`（362 行，四态 `AppFontFolderState{NotConfigured=0,Loaded=1,Empty=2,Unreadable=3}`，`scan()` 私有字体优先、文件夹补缺，`importFile()` 按 MD5 命名，`prune`/`sort`/`filter`/`registerFamily` 齐备）+ `entry/src/main/ets/components/settings/AppFontSheet.ets`（350 行，`pickFolder()` 用 `DocumentSelectMode.FOLDER`，`importFonts()` 多选 20 个，三态提示文案与上游 `font_folder_not_accessible` 同义）；接线 `pages/ThemeSettingsPage.ets:622-635` → `pages/Index.ets:5630-5634 changeReaderFontFolder` → 落库 `fontFolder`（`Index.ets:577`/`:5979`/`:6286`）。
+
+**2026-11-30 修掉的真 bug**：`readFolder()` 原先把 `file://docs/storage/...` 剥掉 `file://` 前缀当路径用，得到的是相对路径，`accessSync` 恒 false → 一律落 `Unreadable`，等于「选什么都读不到」。改为 `fileIo.openSync(uri).path` 换出真实绝对路径（新增 `resolveDirectory()`），本机 hilog 探针实测：`listFileSync(raw)` 抛 `No such file or directory`，`openSync(raw).path = /storage/Users/currentUser/Documents/...` 后 `listFileSync` 正常枚举。同时给 `AppFontSheet.folderPath` 加 `@Prop @Watch('onFolderPathChanged')`，否则父组件回写后弹层不重扫。
+
+**验证**：注入 `fontFolder=file://docs/storage/Users/currentUser/Documents/cn-sample.txt`（目录内含 `font-probe.ttf`）→ 打开「外观 → 字体设置」，列表出现 `font-probe`（`Loaded`）；注入沙箱内空目录 → 显示 `Empty` 文案；修复前同 uri 显示 `Unreadable` 文案。**未验证**：在本模拟器上点「选择文件夹」始终拿不到目录 uri（FOLDER 模式点「完成」恒为「已选 (0)」，进子目录后底栏消失），因此「UI 选择 → 落库 → 重扫」这一整条未能端到端走通一次，实际读取路径由注入 uri 证明。**保留本条只为索引，不再是待办。**
 
 ### D 翻页与手势交互
 

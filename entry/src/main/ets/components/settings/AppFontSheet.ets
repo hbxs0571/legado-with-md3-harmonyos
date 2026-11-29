@@ -43,8 +43,14 @@ export struct AppFontSheet {
 
   /** 当前选中的字体绝对路径；空串表示系统默认字体（上游 `theme.appFontPath`）。 */
   @Prop selectedPath: string = '';
-  /** 用户自选的字体文件夹；空串表示未配置（上游 `ReadSettings.fontFolder`）。 */
-  @Prop folderPath: string = '';
+  /**
+   * 用户自选的字体文件夹；空串表示未配置（上游 `ReadSettings.fontFolder`）。
+   *
+   * 必须带 `@Watch`：选完文件夹后由父组件回写偏好、再作为 `@Prop` 流回来，
+   * 若不在变化时重扫，面板会一直停在上一次扫描的结果（上游是
+   * `SetFontFolder` → 状态回流 → `FontSelectGrid` 重扫，本地用 Watch 等价）。
+   */
+  @Prop @Watch('onFolderPathChanged') folderPath: string = '';
 
   /** 选中某个字体文件。 */
   onSelectFont: (path: string) => void = (_path: string) => {};
@@ -61,6 +67,11 @@ export struct AppFontSheet {
 
   aboutToAppear(): void {
     this.sortIndex = normalizeAppFontSort(OtherSettingsRepository.get().fontSort);
+    this.reload();
+  }
+
+  /** `folderPath` 变化（父组件回写后回流）时重扫，否则面板停在上一次结果。 */
+  private onFolderPathChanged(): void {
     this.reload();
   }
 

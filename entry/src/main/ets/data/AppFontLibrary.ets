@@ -158,18 +158,24 @@ export class AppFontLibrary {
     const fonts: AppFontEntry[] = [];
     let names: string[] = [];
     try {
-      const normalized = folderPath.startsWith('file://') ? folderPath.substring('file://'.length) : folderPath;
-      if (!fileIo.accessSync(normalized)) {
+      // 选择器给的是 `file://docs/storage/...` 形式的 uri，剥掉 `file://` 得到的是相对路径，
+      // 直接拿去 access/list 会全部失败。`openSync` 支持 uri 且返回的 `File.path` 是真实路径，
+      // 用它换出可枚举的绝对路径（本机实测：uri → openSync → `/storage/Users/.../Documents/x`）。
+      const resolved = AppFontLibrary.resolveDirectory(folderPath);
+      if (resolved.length === 0) {
         return { fonts: fonts, folder: AppFontFolderState.Unreadable };
       }
-      if (!fileIo.statSync(normalized).isDirectory()) {
+      if (!fileIo.accessSync(resolved)) {
         return { fonts: fonts, folder: AppFontFolderState.Unreadable };
       }
-      names = fileIo.listFileSync(normalized);
+      if (!fileIo.statSync(resolved).isDirectory()) {
+        return { fonts: fonts, folder: AppFontFolderState.Unreadable };
+      }
+      names = fileIo.listFileSync(resolved);
       for (let index = 0; index < names.length; index++) {
         const name = names[index];
         if (name === undefined || !AppFontLibrary.isFontName(name)) { continue; }
-        const path = `${normalized}/${name}`;
+        const path = `${resolved}/${name}`;
         try {
           const stat = fileIo.statSync(path);
           if (!stat.isFile()) { continue; }
@@ -187,6 +193,26 @@ export class AppFontLibrary {
     if (names.length === 0) { return { fonts: fonts, folder: AppFontFolderState.Empty }; }
     if (fonts.length === 0) { return { fonts: fonts, folder: AppFontFolderState.Empty }; }
     return { fonts: fonts, folder: AppFontFolderState.Loaded };
+  }
+
+  /**
+   * 把「选择器给的 uri」换成可枚举的绝对路径。
+   *
+   * `openSync` 同时接受沙箱绝对路径和 uri；对 uri 打开后 `File.path` 是系统真实路径。
+   * 打不开（不存在 / 无授权）返回空串，由调用方落到 `Unreadable`。
+   */
+  private static resolveDirectory(folderPath: string): string {
+    let file: fileIo.File | undefined = undefined;
+    try {
+      file = fileIo.openSync(folderPath);
+      return file.path;
+    } catch (_) {
+      return '';
+    } finally {
+      if (file !== undefined) {
+        try { fileIo.closeSync(file); } catch (_) { }
+      }
+    }
   }
 
   /**
