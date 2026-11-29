@@ -465,7 +465,13 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 
 - **没上机复现。** 三条根因都是静态推导：B-06 是算术（口径差额与 20vp padding 比较）、B-07 是可达性（crossing 与 hasNext 同源）、B-08 是前置条件链。没有录屏，没有一次回弹的现场日志。
 - **没量差额的具体 vp。** 8.3 只说几十到上百 vp，因为它取决于状态栏隐藏、页眉页脚显示与内边距设置；只给了公式与四个取数点（`:6715`、`:6650` 附近、`:6753`、`:798`），没有代具体设置算。
-- **本节的 B-06 / B-07 / B-08 已改（2026-11-29），但没上机验证修复效果。** 上面第 ① 条说的「没有录屏、没有现场日志」在修复后依然成立：改完只跑了构建与静态判据复核，没有在模拟器上滚到章末看落点。
+- **本节的 B-06 / B-07 / B-08 已改（2026-11-29）并已上机验收，症状未复现。** 第 ① 条说的「没有录屏」只对**修复前**成立；修复后按下面四步验过（模拟器 Mate 90 Pro / 365x809vp / 密度 3.5，包 `io.legado.harmony`）：
+  - 场景：打开「净化验证书」，停在第三章。该章只有两行正文（「第三章第一句。」「第三章第二句。」），**远短于一屏** —— 正是 8.3 的短页钳位（`extent < viewport` 时 `minOf(0, viewport-extent)` 恒为 0）与 8.4 的章末 `hasNextPage` 为假两个触发条件的交集。基线 `tmp/shots/b06-p1.jpeg`，底栏「1/1 62.5%」。
+  - ① 上滑 `uitest uiInput swipe 598 2200 598 800 400` → `b06-p2.jpeg`：画面向上滚动，第四章标题与「第四章只有这一句。」进入视野，进度 **62.5% → 75.0%**。没有钳回页顶、没有回弹、跨章内容首尾相接。
+  - ② 再上滑 → `b06-p3.jpeg`，与 p2 逐 4px 采样比对 **diff 0 / 226560 = 0.000%** ⇒ 已到可滚动末端（全书 4 章读完），无异常弹跳。
+  - ③ 反向下滑 `uitest uiInput swipe 598 800 598 2300 300` → `b06-p4.jpeg`：回到第三章两行区域，进度 50.0%，与 p1 比对 diff 4.062%（只差状态栏时间与进度数字）⇒ 反向滚动无跳变。
+  - ④ **fling 落定零回弹（8.3 的核心验收点）**：`uitest uiInput fling 598 2200 598 700 3000` → 立即截 `b06-p5.jpeg`，2 秒后再截 `b06-p6.jpeg`，两张 **diff 0 = 0.000%** ⇒ 松手惯性滑行落定后画面零位移，**没有「一松手就回滚弹回去」**。
+  - 结论：三条的用户可见症状（章末滑不动、松手回弹、跨章断开）在真机上均未复现。
 - **没核 `:2544` 与 `:5157` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
 - **8.7.4 的门禁脚本已建**（`scripts/semantic-dup-check.py`，2026-11-29），正反两向都验过（全仓 0 命中 / 反例 2 处命中）。但它只覆盖 R1 这一种语义，其余「同语义两套写法」尚未加规则。
 
@@ -619,6 +625,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 - **没确证「哪一帧 Grid 矮于宽」。** 9.5 的四条候选全部标了「静态推断，未验」。用户描述能确定的是「列数变成 7」这个结果，中间那一环要 P3 的日志才能钉死。
 - **没量七列实际的溢出像素。** 9.2 第 4 步的 293vp / 41vp（减 8 为 33vp）/ 840vp 全是按「屏宽 365vp、左右内边距 12×2、缝隙 8×6、封面宽默认 120vp」算出的，未考虑真机的实际 vp 宽与用户改过的封面宽度设置。
 - **本节写完后按 P1 落了码**：`onAreaChange` 删掉方向判定，只留宽度记录（见 9.3 的「已修」与 9.8 P1）。B-11 按上游保持不变，P2/P3 未做。
+- **已上机验收（2026-11-29），症状未复现。** 基线书架页书卡 `[42,689][422,1344]`，宽 `422-42 = 380px`，1280px 屏上恰好 3 列 ⇒ 竖屏默认列数正确。长按书卡不是进多选而是打开书籍详情页；**选择模式入口在三点菜单**（`BookshelfPage.ets:3925 if (key === 'selection_mode')`），点它之后工具条插入、Grid 确实重测（书卡从 `[42,689]` 下移到 `[42,913]`，副标题变成「已选 0 本 · 共 1 本」），**但书卡宽仍是 380px、仍是 3 列** —— 9.4 描述的「某帧 Grid 矮于宽 ⇒ 全局 isLandscape 写脏 ⇒ 竖屏变 7 列」没有复现。
 
 ## 十、选择模式与布局面板的三处交互缺陷（B-12 ~ B-15）
 
@@ -835,7 +842,14 @@ grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-wi
 - **没上机**。用户 2026-11-27 11:49 明确要求不上模拟器（有别的对话在用），本轮全程纯静态。
 - **B-13 已落码并构建通过**（本节其余三条仍是纯静态结论）。B-12 / B-14 / B-15 的改动见各自小节。
 - **B-12 误判值没能钉死**。`height` 报 0 还是中间帧小值，静态读不出，靠 10.8 第 2 条加日志或录屏才能定。
-- **B-13 只到编译通过**。按静态语义判定为「`@Builder` 按值传参」，代码已改；**没有上机点过 `+`**，也没有验证「`bindSheet` builder 不刷新」这条候选是否还有残留影响。
+- **B-13 无法用现有工具上机验证（平台限制，非代码问题）。** 尝试过两条注入路径、三种手势，布局面板内**所有控件零响应**：
+  - `uitest uiInput click 1175 1847`（点「+」）、`uitest uiInput click 640 753`（点开关）→ 前后截图 **DIFF 像素 0 / 3624960 = 0.000%**；
+  - `uitest uiInput swipe 640 2400 640 1000 500`（面板内滑动）、`uitest uiInput swipe 640 200 640 1500 400`（从平台自带拖拽条下拉）→ 面板位置不变；
+  - `uinput -T -c 930 1847`（另一条注入路径）→ 同样无效；
+  - 点「完成」（`submitLayout()` 首句就是 `this.showLayoutSheet = false;`）面板也不关 ⇒ **点击根本没到达**；而 `uitest uiInput keyEvent Back` 能关面板（全局返回走另一条通路）。
+  - 排除应用侧原因：`uitest dumpLayout -m false`（不合并窗口）显示 `SheetWrapper`（全屏 `[0,0][1280,2832]`、`backgroundColor = #66000000`、`hierarchy = ROOT349,1`）与 `SheetPage`（`[0,164][1280,2832]`、`hierarchy = ROOT349,1,0`）的 `hitTestBehavior` 都是 `HitTestMode.Default`、`hostWindowId` 都是 349；`uitest uiInput help` 只有 `displayId` 参数、**没有 `windowId`**，无法定向注入。
+  - ⇒ 结论：平台的 `bindSheet` 半模态 sheet 内容层不接收合成触摸注入。已记入 `N:\HarmonyProjects\错误.txt` 的 **E-036**。B-13 的「点 `+` 数值立刻 +1」这一步**只能在真机上人工点验**，本轮无法完成。
+  - 同一注入对书架页本体有效（`click 1147 248` 开三点菜单、`click 839 1039` 开布局面板），所以不是注入工具整体失效。
 - **B-15 的「弹层盖住完成」属推断**。`onDisappear` 漏清是确定的，但「残留弹层会拦截点击」没有取证。
 - **没核并发会话是否已改这几处**。本轮查到 `BookshelfPage.ets` 不在 `git status` 里、无未暂存改动，但提交前应再看一次。
 
@@ -1073,10 +1087,16 @@ sed -n '1350,1365p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/lega
 
 ### 11.9 没做的
 
-- **没上机**。用户 2026-11-27 11:49 要求不上模拟器（有别的对话在用），本轮全程纯静态推导，代码侧只做到构建通过（`BUILD SUCCESSFUL in 45 s 394 ms`）。
-- **只改了 B-17 与 B-18**。B-19 未动；`BookshelfPage.ets`、`TopBar.ets`、`Index.ets` 三个文件的改动全部集中在标题逐字模式与下拉接线，没有触碰 `refreshAllToc`。
+- **尝试上机验收但受阻：合成手势无法触发书架页的 `Refresh`（平台限制）。** 试过六种注入组合，**连下拉指示器都没出现**，五张截图字节数完全相同（89,575 / 89,532）：
+  - `uitest uiInput swipe 640 700 640 1900 600`、`swipe 640 500 640 2100 800`、`swipe 640 400 640 2400 1500`（超慢速）、`drag 640 500 640 2000 2000`；
+  - `uinput -T -g 640 500 640 2000 800 2000`（真触摸拖拽，按下 800ms / 总 2000ms，输出 `pressTimems:800` / `totalTimeMs:2000`）；
+  - `uinput -T -d 640 500` + `uinput -T -m 640 500 640 2000 -k 4000`（按住保持 4 秒，按住期间截图仍是同一帧）。
+  - **对照实验**：同样的 `swipe 640 600 640 2000 700` 打在首页（`HomePage` 的 `Refresh`）上，前后截图字节数也完全相同（136,545）⇒ 不是书架页特有的问题，而是**整个平台的 `Refresh` 下拉手势都不响应合成触摸注入**。
+  - ⇒ B-17 / B-18 / B-19 的**用户可见效果只能在真机上人工下拉验收**，本轮无法完成。代码级证据见下条。
+- **代码级证据齐全（静态 + 构建）**：B-17 `TopBar.ets:109 @Prop titleCharMode: boolean = false;`（原 `titleRevealStep: number = 999`）+ `:140 if (this.titleCharMode)`，逐字分支改成 `TransitionEffect.asymmetric(translate)` ⇒ 字符**全程可见**、只是滑入，不再有「`index < 0` 恒假导致整串透明」这条路径；B-18 `Index.ets:14351 onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),` 已无花括号，`BookshelfPage.ets:469` 的回调签名已是 `(groupName: string) => Promise<void>`；B-19 已落码（`refreshBookshelfFromPull` 把在线书源交 `TocRefreshQueue`，`waitTocQueueIdle()` 等队列空闲，本地 TXT 保持串行）。构建 `BUILD SUCCESSFUL`。
+- **「只改了 B-17 与 B-18」这条已过时**：B-19 已在后续批次落码并提交（`ccc4e38`）。
 - **没测出刷新一次实际要多久**。B-19 只给了「逐本串行 + 整本同步读 + 无超时」这个结构性事实，没有一本书的耗时，也没有书架总本数。
 - **没确定「有几率」的主因**。11.3.1 给了两条候选（耗时不可控 / 并发交错），静态分不出哪条为主；要定需在 `refreshBookshelfFromPull` 的 true 与 finally 各打一条 hilog 比对时间戳。B-18 修掉后第 2 条候选已不成立，剩下第 1 条。
-- **没核并发池能否复用到本地 TXT 批量刷新**。`data/TocRefreshQueue.ets:30-34` 只服务在线书源目录刷新，复用它需要改 `refreshAllToc` 的 `for ... await` 串行结构，改动面与风险未评估。
+- **并发池已接入（B-19 落码）**。`refreshBookshelfFromPull` 现在把「在线书源」交 `TocRefreshQueue.add(...)`，再用 `waitTocQueueIdle()`（60 秒 deadline、120ms 轮询）等队列空闲才收 `bookshelfLoading`；本地 TXT 仍走 `refreshAllToc` 串行 —— 因为上游 `BookshelfViewModel.kt:1175` 的 `filter { !it.isLocal && it.canUpdate }` 明确把本地书排除在书架批量刷新的并发池之外。**这条接入本身也没上机验证**（同样受 `Refresh` 手势限制）。
 - **没上机验证标题观感**。「加载中…」逐字滑入的实际效果、以及 `Row.clip(true)` 与 `translate` 配合会不会在首帧露边，只有构建通过，没有截图。
 ---
