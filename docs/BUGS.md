@@ -1,10 +1,10 @@
 # Bug 表
 
 > 核查对象：`entry/src/main/ets/pages/ReaderSettingsPage.ets` 的参数缺口与四个挂载点传参一致性（一至七节）、`entry/src/main/ets/pages/ReaderPage.ets` 的纵向滚动章末回弹（第八节）、`entry/src/main/ets/pages/BookshelfPage.ets` 的方向判定与列数（第九节）、同一文件的布局面板交互（第十节）、同一文件下拉刷新后的标题消失（第十一节）。
-> 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,302 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
+> 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,758 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
 > 一句话结论：**上一轮报的「缺 17 个参数」不成立**，那 17 个键只在「内嵌 Tiny 形态」渲染，三处应用级入口不渲染它们，缺传无害。真正的问题不是缺键，是四个挂载点各自手写 300+ 行传参、没有单一事实源，已经漂移出 19 个不一致键。
 
-> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-16）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
+> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-15）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
 
 ## 最高约束：先查上游，再决定怎么修
 
@@ -35,10 +35,10 @@
 
 四个挂载点（行号为 `Index.ets` 中的 `ReaderSettingsPage({` 首行）：
 
-- **15286** `profileSubpage === ProfileRoute.APP_READ_SETTINGS` —— 应用级（`:15575` 传 `asSheet: false`）
-- **15815** profileSubpage 链 `else` 兜底 —— 应用级（`:16094` 传 `asSheet: false`）
-- **16133** 外层 `else` 内再一层 `else` 兜底 —— 应用级（`:16406` 传 `asSheet: false`）
-- **16565** `@Builder private readerSettingsSlot()`（阅读页内嵌）—— 内嵌形态（`:16854` 传 `embedded: true`）
+- **15721** `profileSubpage === ProfileRoute.APP_READ_SETTINGS` —— 应用级（`:16010` 传 `asSheet: false`）
+- **16250** profileSubpage 链 `else` 兜底 —— 应用级（`:16529` 传 `asSheet: false`）
+- **16568** 外层 `else` 内再一层 `else` 兜底 —— 应用级（`:16841` 传 `asSheet: false`）
+- **17000** `@Builder private readerSettingsSlot()`（阅读页内嵌）—— 内嵌形态（`:17289` 传 `embedded: true`）
 
 | 键 | 组 | 组件内使用行 | 所属形态 | 三处应用级是否渲染 | 缺传后果 | 判定 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -69,18 +69,18 @@
 
 | 行号 | 入口 | 形态 | 传参键数 | 相对并集 324 的缺口 | 缺的是什么 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 15286 | `APP_READ_SETTINGS` | 应用级 | 322 | 2 | `embedded`（未传默认 false）、`openBottomActionConfigOnAppear` | 正确；但多传了 10 个应用级不渲染的底栏键（见 B-03） |
-| 15815 | profileSubpage 链 `else` | 应用级 | 312 | 12 | `embedded` + 底栏 6 + 回调 5 | 正确（底栏键应用级不渲染） |
-| 16133 | 内层 `else` 兜底 | 应用级 | 306 | 18 | 上列 12 + 动效 6 | 当前正确，但见 B-04 |
-| 16565 | `readerSettingsSlot()` | 内嵌 | 323 | 1 | `asSheet`（未传默认 false） | 正确 |
+| 15721 | `APP_READ_SETTINGS` | 应用级 | 322 | 2 | `embedded`（未传默认 false）、`openBottomActionConfigOnAppear` | 正确；但多传了 10 个应用级不渲染的底栏键（见 B-03） |
+| 16250 | profileSubpage 链 `else` | 应用级 | 312 | 12 | `embedded` + 底栏 6 + 回调 5 | 正确（底栏键应用级不渲染） |
+| 16568 | 内层 `else` 兜底 | 应用级 | 306 | 18 | 上列 12 + 动效 6 | 当前正确，但见 B-04 |
+| 17000 | `readerSettingsSlot()` | 内嵌 | 323 | 1 | `asSheet`（未传默认 false） | 正确 |
 
 键按传参处数的分布（324 个键）：**305 个四处都传 / 7 个传三处 / 10 个传两处 / 2 个只传一处**。
 
 19 个不一致键的全清单：
 
-- 只传 1 处（2 个）：`embedded`、`openBottomActionConfigOnAppear` —— 都只在 16565（内嵌形态），**正确**。
-- 传 2 处（10 个）：`bottomIconStyle`、`bottomItemsPerRow`、`bottomRowCount`、`bottomActions`、`topActions`、`onBottomIconStyleChange`、`onBottomItemsPerRowChange`、`onBottomRowCountChange`、`onBottomActionsChange`、`onTopActionsChange` —— 都在 15286 与 16565，**15286 这一侧是多余的**。
-- 传 3 处（7 个）：`asSheet`（15286/15815/16133，三处都显式写 `false`，与默认值相同，等于没写）、动效 6 个（15286/15815/16565，**16133 没传**）。
+- 只传 1 处（2 个）：`embedded`、`openBottomActionConfigOnAppear` —— 都只在 17000（内嵌形态），**正确**。
+- 传 2 处（10 个）：`bottomIconStyle`、`bottomItemsPerRow`、`bottomRowCount`、`bottomActions`、`topActions`、`onBottomIconStyleChange`、`onBottomItemsPerRowChange`、`onBottomRowCountChange`、`onBottomActionsChange`、`onTopActionsChange` —— 都在 15721 与 17000，**15721 这一侧是多余的**。
+- 传 3 处（7 个）：`asSheet`（15721/16250/16568，三处都显式写 `false`，与默认值相同，等于没写）、动效 6 个（15721/16250/17000，**16568 没传**）。
 
 ## 四、缺陷表
 
@@ -88,11 +88,11 @@
 
 | 编号 | 等级 | 类别 | 位置 | 现象 | 影响 | 根因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | 中 | 一致性 | `Index.ets` 四处挂载（15286 / 15815 / 16133 / 16565） | 同一组件四种形态，传参分别手写 322 / 312 / 306 / 323 行，并集 324，只有 305 个键四处一致 | 每新增一个 `@Prop` 都要人工补 4 处；本轮已实测漂移出 19 个不一致键。漂移一次不报错，只在某个入口显示默认值 | 没有参数对象、没有单一构造点；四个调用点是复制粘贴演化的 |
+| B-01 | 中 | 一致性 | `Index.ets` 四处挂载（15721 / 16250 / 16568 / 17000） | 同一组件四种形态，传参分别手写 322 / 312 / 306 / 323 行，并集 324，只有 305 个键四处一致 | 每新增一个 `@Prop` 都要人工补 4 处；本轮已实测漂移出 19 个不一致键。漂移一次不报错，只在某个入口显示默认值 | 没有参数对象、没有单一构造点；四个调用点是复制粘贴演化的 |
 | B-02 | 中 | 死分支 | `ReaderSettingsPage.ets:4696`–`:4735` | `else if (this.asSheet)` 形态全仓 **0 个调用者**（`grep -rn 'asSheet: true' entry/src/main/ets/` 空），但分支本体 40 行、5 个子浮层挂载、`asSheet` 在 100+ 处条件渲染里仍被引用 | 读代码的人会以为存在第三种形态；新增改动要同时照顾一个永远不渲染的分支 | 形态从「底部弹层」改成「页内内嵌」时只改了调用点，没删分支 |
-| B-03 | 低 | 冗余传参 | `Index.ets:15286`（166 个键里 10 个是底栏组） | 应用级入口传了 10 个只在 Tiny 页签渲染的底栏键，`aboutToAppear`（`ReaderSettingsPage.ets:566`）因此每次都执行 `draftBottomActions = this.bottomActions.map(...)` 做一次无用的数组重建 | 每次打开「阅读界面」多做一次 20 项量级的 `map` + 对象拷贝；无用户可见影响 | 从内嵌形态的调用点复制而来，只删了 `openBottomActionConfigOnAppear` 一个 |
-| B-04 | 低 | 潜在错误 | `Index.ets:16133` vs `:15815` | 两个入口都是应用级 `else` 兜底、渲染同一个页面，传参却差 6 个动效键（312 vs 306） | 当前不可达（应用级无翻页动效项）。一旦应用级新增「翻页动画」项，走 16133 会显示默认「覆盖 / 适中」、回调是空函数、退出重进回默认 | 同 B-01：三份同形传参各自演化 |
-| B-05 | 低 | 冗余挂载 | `ReaderSettingsPage.ets:4741`–`:4760`（应用级分支） | 三个形态各挂 5 个子浮层；应用级只有 `detailSheet`（3 个标题）与 `colorPickerSheet` 可达，`bottomActionConfigurationSheet` / `topActionConfigurationSheet` / `ReaderHighlightRuleSheet` 三个不可达 | 应用级页面多三个永不显示的浮层树；无功能影响 | 三分支复制粘贴了同一段子浮层挂载 |
+| B-03 | 低 | 冗余传参 | `Index.ets:15721`（166 个键里 10 个是底栏组） | 应用级入口传了 10 个只在 Tiny 页签渲染的底栏键，`aboutToAppear`（`ReaderSettingsPage.ets:566`）因此每次都执行 `draftBottomActions = this.bottomActions.map(...)` 做一次无用的数组重建 | 每次打开「阅读界面」多做一次 20 项量级的 `map` + 对象拷贝；无用户可见影响 | 从内嵌形态的调用点复制而来，只删了 `openBottomActionConfigOnAppear` 一个 |
+| B-04 | 低 | 潜在错误 | `Index.ets:16568` vs `:16250` | 两个入口都是应用级 `else` 兜底、渲染同一个页面，传参却差 6 个动效键（312 vs 306） | 当前不可达（应用级无翻页动效项）。一旦应用级新增「翻页动画」项，走 16133 会显示默认「覆盖 / 适中」、回调是空函数、退出重进回默认 | 同 B-01：三份同形传参各自演化 |
+| B-05 | 低 | 冗余挂载 | `ReaderSettingsPage.ets:4741`–`:4761`（应用级分支） | 三个形态各挂 5 个子浮层；应用级只有 `detailSheet`（3 个标题）与 `colorPickerSheet` 可达，`bottomActionConfigurationSheet` / `topActionConfigurationSheet` / `ReaderHighlightRuleSheet` 三个不可达 | 应用级页面多三个永不显示的浮层树；无功能影响 | 三分支复制粘贴了同一段子浮层挂载 |
 
 ## 五、解决方案
 
@@ -223,7 +223,7 @@ grep -n 'bottomActionConfigVisible = true\|topActionConfigVisible = true\|floati
 
 | 排除项 | 依据 |
 | --- | --- |
-| 不是 ArkUI 的 overscroll / `EdgeEffect` | 滚动阅读走 Canvas 自绘：`private usesCanvasScroll(): boolean { return this.effectivePageAnim() === 3; }`（`entry/src/main/ets/pages/ReaderPage.ets:9068-9071`）；`entry/src/main/ets/reader/` 下 11 个文件 `EdgeEffect` 命中 **0** |
+| 不是 ArkUI 的 overscroll / `EdgeEffect` | 滚动阅读走 Canvas 自绘：`private usesCanvasScroll(): boolean { return this.effectivePageAnim() === 3; }`（`entry/src/main/ets/pages/ReaderPage.ets:9231`）；`entry/src/main/ets/reader/` 下 11 个文件 `EdgeEffect` 命中 **0** |
 | 不是减速曲线抄错 | `ReaderScrollDecay`（`entry/src/main/ets/reader/ReaderCanvasSurface.ets:461` 起）照抄 OverScroller spline：`DECELERATION_RATE = Math.log(0.78)/Math.log(0.9)`、`SCROLL_FRICTION = 0.015`、`NB_SAMPLES = 100` |
 | 不是策略函数抄错 | `ReaderScrollPolicy.apply`（`entry/src/main/ets/reader/ReaderCanvasSurface.ets:407-443`）与上游 `ReaderScrollState.kt:93-124` 三条分支逐行一致，极性相同 |
 
@@ -231,13 +231,13 @@ grep -n 'bottomActionConfigVisible = true\|topActionConfigVisible = true\|floati
 
 | 环节 | 本地位置 | 行为 |
 | --- | --- | --- |
-| 手势 | `ReaderPage.ets:11880` | `PanGesture({ direction: this.usesCanvasScroll() ? PanDirection.Vertical : PanDirection.None })` |
-| 拖动起点 | `:11881-11886` | 清 `scrollDragLastY = 0`、`scrollDragBoundaryTurned = false`、`cancelTurnAnimator()` |
-| 拖动逐帧 | `:11887-11912` | `deltaVp = event.offsetY - this.scrollDragLastY` 后调 `applyReaderScrollDelta(vp2px(deltaVp))`，仅当返回 true 才 `onTurnChapterBoundary` |
-| 落点 | `:11913-11918` | `updateProgress()` 后 `startReaderScrollFling(event.velocityY ?? 0)` |
-| 归约 | `:4679-4801` | 取当前页 extent、视口、有无上下页，调 `ReaderScrollPolicy.apply(...)` |
-| 无 crossing 兜底 | `:4796-4800` | `scrollOffset = px2vp(result.offsetPx)`、`paintReaderCanvas()`、`return false`（不换章） |
-| 松手减速 | `:4958-5010` | 每帧 `applyReaderScrollDelta(step)`（`:4996`）；`hitBoundary` 只在 `:4997-5001` 发一次换章 |
+| 手势 | `ReaderPage.ets:12208` | `PanGesture({ direction: this.usesCanvasScroll() ? PanDirection.Vertical : PanDirection.None })` |
+| 拖动起点 | `:12209-12214` | 清 `scrollDragLastY = 0`、`scrollDragBoundaryTurned = false`、`cancelTurnAnimator()` |
+| 拖动逐帧 | `:12215-12240` | `deltaVp = event.offsetY - this.scrollDragLastY` 后调 `applyReaderScrollDelta(vp2px(deltaVp))`，仅当返回 true 才 `onTurnChapterBoundary` |
+| 落点 | `:12241-12246` | `updateProgress()` 后 `startReaderScrollFling(event.velocityY ?? 0)` |
+| 归约 | `:4755` 起 | 取当前页 extent、视口、有无上下页，调 `ReaderScrollPolicy.apply(...)` |
+| 无 crossing 兜底 | `:4870-4874` | `scrollOffset = px2vp(result.offsetPx)`、`paintReaderCanvas()`、`return false`（不换章） |
+| 松手减速 | `:5034` 起 | 每帧 `applyReaderScrollDelta(step)`（`:5072`）；`hitBoundary` 只在 `:5073` 发一次换章 |
 
 ### 8.3 根因一：视口用了整窗高，不是正文区高（B-06）
 
@@ -248,13 +248,13 @@ private fun ReaderPage.scrollViewportExtentPx(): Float =
     (contentBottomPx - contentTopPx).coerceAtLeast(1f)
 ```
 
-本地（`ReaderPage.ets:4685`）：
+本地（`ReaderPage.ets:4761`）：
 
 ```typescript
 const viewportExtentPx = context.vp2px(Math.max(1, this.viewportHeight));
 ```
 
-`this.viewportHeight` 是**整窗高**：`:785` 声明 `@State viewportHeight: number = 0;`，`:11786` 由 `onAreaChange` 的 `newArea.height` 赋值。正文区高是另一笔账（`:6634-6640`）：
+`this.viewportHeight` 是**整窗高**：`:798` 声明 `@State viewportHeight: number = 0;`，`:12106` 由 `onAreaChange` 的 `newArea.height` 赋值。正文区高是另一笔账（`:6715-6720`）：
 
 ```typescript
 return Math.max(1, this.viewportHeight - this.paddingSettings.paddingTop -
@@ -262,18 +262,18 @@ return Math.max(1, this.viewportHeight - this.paddingSettings.paddingTop -
   headerReserve - footerReserve - this.readerCutoutBottomInset());
 ```
 
-两侧页眉与页脚预留各是 `18 + (分隔线 ? 1 : 0) + 4 + paddingTop + paddingBottom`（`:6650-6655`），状态栏占位取 `appTopInset`（`:6672-6678`）。未隐藏状态栏、带页眉页脚的默认设置下，两口径的差额是几十到上百 vp 量级。
+两侧页眉与页脚预留各是 `18 + (分隔线 ? 1 : 0) + 4 + paddingTop + paddingBottom`（`:6650` 附近），状态栏占位取 `appTopInset`（`:6753` 的 `readerStatusBarReserve()`）。未隐藏状态栏、带页眉页脚的默认设置下，两口径的差额是几十到上百 vp 量级。
 
 差额直接决定钳位落点。`apply` 的两条边界分支都用同一个式子（本地 `ReaderCanvasSurface.ets:426` 与 `:437`，上游同）：`offsetPx = minOf(0f, viewportExtentPx - currentExtentPx)`。
 
 - 上游：`viewport` 是正文区高，章末满页 `extent` 是正文区高加 20vp（末页 padding），差值 **−20**，钳到 −20，页底对齐屏幕底。
 - 本地：`viewport` 是正文区高加装饰区，同一个 `extent`，差值**正数**，`min(0, 正) = 0`，钳到 **0 即页顶**。
 
-所以本地只要走进「没有下一页」的钳位分支，位移就被抹回本页顶部。`startReaderScrollFling` 每帧重算同一个值（`:4996`），松手后的减速也逐帧被抹回 0，视觉上就是「一松手立刻弹回去」。
+所以本地只要走进「没有下一页」的钳位分支，位移就被抹回本页顶部。`startReaderScrollFling` 每帧重算同一个值（`:5072`），松手后的减速也逐帧被抹回 0，视觉上就是「一松手立刻弹回去」。
 
 ### 8.4 根因二：换章请求在边界路径上不发，兜底分支不可达（B-07）
 
-本地算「有没有下一页」只按页表（`ReaderPage.ets:4705-4706`）：
+本地算「有没有下一页」只按页表（`ReaderPage.ets:4781-4782`）：
 
 ```typescript
 const hasPreviousPage = this.currentPageIndex > 0;
@@ -289,7 +289,7 @@ fun canTurnNext(window: ReaderPageWindow, hasNextChapter: Boolean): Boolean =
 
 上游那份注释（`ReaderPageNavigator.kt:111-119`）直接点名了这个坑：旧实现是「hasNextChapter 或本章还有下一页」；Canvas 早期版本只看窗口 next 是否为 null（排版就绪），**邻章排版滞后时会把可翻的边界误判成书末，点按与拖拽只弹「没有下一页」且不再触发装载，形成死端。**
 
-本地**同文件里已经有正确实现**（`ReaderPage.ets:150-153`）：
+本地**已经有正确实现**（`entry/src/main/ets/reader/ReaderPageIdentity.ets:150-153`）：
 
 ```typescript
 export function canTurnNext(
@@ -298,11 +298,11 @@ export function canTurnNext(
 }
 ```
 
-横向拖动与点击翻页都在用它（`:4809-4812` 的 `canTurnToNext()`，调用点 `:2529`、`:2570`、`:4846`）。**只有纵向滚动这一处手写页表判断**，两套语义并存。
+横向拖动与点击翻页都在用它（`:4880` 的 `canTurnToPrevious()` 与 `:4885` 的 `canTurnToNext()`，调用点 `:2529`、`:2570`、`:4922`）。**只有纵向滚动这一处手写页表判断**，两套语义并存。
 
-后果：邻章页尚未预排进窗口、且页表里没有占位页时（两种情形见 8.5），`hasNextPage = false`，`apply` 只返回 `hitBoundary` 而不给 crossing，落到 `:4796-4800` 兜底 `return false`，调用方（`:11887-11912`、`:4996-5001`）**不发换章请求**，卡在章末。
+后果：邻章页尚未预排进窗口、且页表里没有占位页时（两种情形见 8.5），`hasNextPage = false`，`apply` 只返回 `hitBoundary` 而不给 crossing，落到 `:4870-4874` 兜底 `return false`，调用方（`:12215-12240`、`:5072-5073`）**不发换章请求**，卡在章末。
 
-本该兜住这个场景的分支不可达（`:4722-4736`）：它嵌在 `result.crossing === ReaderScrollCrossing.NEXT` 里面，而 `apply` 只有在 `hasNext` 为真时才给 `crossing = NEXT`（上游 `ReaderScrollState.kt:115-117` 同一条件）。`hasNext` 的实参就是上面的 `hasNextPage`，所以 `!hasNextPage` 恒假，**整块是死代码**：`pendingChapterScrollVp` 在真边界永不写入、换章永不发。`:4702-4704` 那段注释（说 apply 里 `!hasNext` 的「章末不够一屏钳回」分支随之不再触发）正是这个矛盾的自述。
+本该兜住这个场景的分支不可达（`:4796-4812`）：它嵌在 `result.crossing === ReaderScrollCrossing.NEXT`（`:4786`）里面，而 `apply` 只有在 `hasNext` 为真时才给 `crossing = NEXT`（上游 `ReaderScrollState.kt:115-117` 同一条件）。`hasNext` 的实参就是上面的 `hasNextPage`，所以 `!hasNextPage` 恒假，**整块是死代码**：`pendingChapterScrollVp` 在真边界永不写入、换章永不发。`:4776-4778` 那段注释（说 apply 里 `!hasNext` 的「章末不够一屏钳回」分支随之不再触发）正是这个矛盾的自述。
 
 上游等价位置是 `applyScrollResult`（`ReaderCanvasSurface.kt:629-658`）：先按 crossing 换窗，新页为 null 时停边界并等装载 ——
 
@@ -315,20 +315,20 @@ if (newWindow == null) {
 }
 ```
 
-本地 `:4710` 起的 crossing 分支假设 `pages[currentPageIndex + 1]` 一定存在（只有 `hasNextPage` 才进来），**没有「邻页为 null」这一支**。修 B-07 时必须一起补，否则改成业务语义后会拿 `undefined` 当下标。
+本地 `:4786` 起的 crossing 分支假设 `pages[currentPageIndex + 1]` 一定存在（只有 `hasNextPage` 才进来），**没有「邻页为 null」这一支**。修 B-07 时必须一起补，否则改成业务语义后会拿 `undefined` 当下标。
 
 ### 8.5 根因三：占位页落地后滑不出去（B-08）
 
-章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3274-3299`）。两道闸门：
+章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3305-3330`）。两道闸门：
 
-- `:3277` `if (!this.usesCanvasScroll() || this.paginationStreaming) { return; }` —— **流式分页期间不补占位页**
-- `:3291` `if (anchorIndex < 0) { return; }` —— 本章一张真页都没有时不补
+- `:3308` `if (!this.usesCanvasScroll() || this.paginationStreaming) { return; }` —— **流式分页期间不补占位页**
+- `:3322` `if (anchorIndex < 0) { return; }` —— 本章一张真页都没有时不补
 
-占位页推到表尾或表头（`:3293-3297`），extent 退成一屏正文（`ReaderCanvasSurface.ets:2502-2504`）。用户滚进占位页后依次发生三件事：
+占位页推到表尾或表头（`:3323-3329`），extent 退成一屏正文（`ReaderCanvasSurface.ets:2502-2504`）。用户滚进占位页后依次发生三件事：
 
 1. `currentPageIndex` 指向表尾的占位页，`hasNextPage = false`
 2. 继续滑，`apply` 走 `!hasNext` 钳位分支，8.3 的式子把 offset 抹回 0（占位页顶）
-3. 走 `:4796-4800` 的兜底 `return false`，**不发换章**，`chapterBoundaryContinuation` 也不置位（它只在 crossing 分支置）
+3. 走 `:4870-4874` 的兜底 `return false`，**不发换章**，`chapterBoundaryContinuation` 也不置位（它只在 crossing 分支置）
 
 所以「继续滑动以加载下一章」那一屏滑不出去，一松手就弹回它自己的顶部。三种根因在这里叠加，是「滑到某个区间就回滚」最典型的现场。
 
@@ -336,9 +336,9 @@ if (newWindow == null) {
 
 | 编号 | 等级 | 类别 | 位置 | 现象 | 影响 | 根因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B-06 | 高 | 功能 | `entry/src/main/ets/pages/ReaderPage.ets:4685` | 纵向滚动的视口取整窗高，上游取正文区高（`ReaderCanvasSurface.kt:1899-1900`） | 走进无下一页钳位分支时 `minOf(0, viewport - extent)` 在本地恒为正，offset 被抹回 0（页顶）；上游得 −20（页底）。松手 fling 逐帧重算同一值，表现为立刻回弹 | 视口口径没有跟着页眉页脚一起收窄 |
-| B-07 | 高 | 功能 | `ReaderPage.ets:4705-4706`、`:4722-4736` | `hasNextPage` 只按页表判断，缺上游「窗口有下一页或还有下一章」的第二段；兜底的记余量加发换章分支嵌在永远进不去的 crossing 分支内 | 邻章未预排或无占位页时换章请求完全不发，卡在章末；`pendingChapterScrollVp` 永不写入；`scrollDrivenHandoffChapter` 也不置 | 同文件两套语义并存（`:150-153` 正确、`:4706` 错误），死分支无静态检查拦 |
-| B-08 | 中 | 功能 | `ReaderPage.ets:3277`、`:3291-3297` | 流式分页期间与本章无真页时不补占位页，占位页插在表尾 | 滚进占位页后 `hasNextPage = false`，B-06 与 B-07 叠加，占位页「继续滑动加载下一章」滑不出去，松手弹回它自己的顶部 | 占位页只在整章排完时补，流式期没有别的承接物 |
+| B-06 | 高 | 功能 | `entry/src/main/ets/pages/ReaderPage.ets:4761` | 纵向滚动的视口取整窗高，上游取正文区高（`ReaderCanvasSurface.kt:1899-1900`） | 走进无下一页钳位分支时 `minOf(0, viewport - extent)` 在本地恒为正，offset 被抹回 0（页顶）；上游得 −20（页底）。松手 fling 逐帧重算同一值，表现为立刻回弹 | 视口口径没有跟着页眉页脚一起收窄 |
+| B-07 | 高 | 功能 | `ReaderPage.ets:4781-4782`、`:4796-4812` | `hasNextPage` 只按页表判断，缺上游「窗口有下一页或还有下一章」的第二段；兜底的记余量加发换章分支嵌在永远进不去的 crossing 分支内 | 邻章未预排或无占位页时换章请求完全不发，卡在章末；`pendingChapterScrollVp` 永不写入；`scrollDrivenHandoffChapter` 也不置 | 两套语义并存（`reader/ReaderPageIdentity.ets:150-153` 正确、`:4782` 错误），死分支无静态检查拦 |
+| B-08 | 中 | 功能 | `ReaderPage.ets:3308`、`:3322` | 流式分页期间与本章无真页时不补占位页，占位页插在表尾 | 滚进占位页后 `hasNextPage = false`，B-06 与 B-07 叠加，占位页「继续滑动加载下一章」滑不出去，松手弹回它自己的顶部 | 占位页只在整章排完时补，流式期没有别的承接物 |
 
 三条里 B-06 与 B-07 必须一起修：只修 B-06，落点变成页底但换章仍然不发，用户停在章末；只修 B-07，换章能发但走进钳位时的落点仍是页顶，观感还是回弹。
 
@@ -348,15 +348,15 @@ if (newWindow == null) {
 
 #### 8.7.1 第一步：把翻页放行改回业务语义，让兜底分支可达（B-07）
 
-1. `applyReaderScrollDelta` 里那两行改成复用已有函数（`:4804-4812`）：`const hasPreviousPage = this.canTurnToPrevious();` 与 `const hasNextPage = this.canTurnToNext();`，与横向拖动、点击翻页统一，不再有两套语义。
-2. 把 `:4722-4736` 的「没下一页就记余量加发换章」从 `crossing === NEXT` 分支**移出来**，变成「`result.hitBoundary && !hasNextPage`」的独立分支（`PREVIOUS` 侧 `:4760-4780` 同办）。判据从「crossing 给了但没下一页」改成「撞边界且没下一页」。
+1. `applyReaderScrollDelta` 里那两行改成复用已有函数（`:4880` 的 `canTurnToPrevious()` 与 `:4885` 的 `canTurnToNext()`）：`const hasPreviousPage = this.canTurnToPrevious();` 与 `const hasNextPage = this.canTurnToNext();`，与横向拖动、点击翻页统一，不再有两套语义。
+2. 把 `:4796-4812` 的「没下一页就记余量加发换章」从 `crossing === NEXT`（`:4786`）分支**移出来**，变成「`result.hitBoundary && !hasNextPage`」的独立分支（`PREVIOUS` 侧 `:4835` 起同办）。判据从「crossing 给了但没下一页」改成「撞边界且没下一页」。
 3. 补上游 `applyScrollResult` 的「邻页为 null」支（`ReaderCanvasSurface.kt:642-652`）：`crossing === NEXT` 时若 `pages[this.currentPageIndex + 1] === undefined`，停当前页边界、记 `pendingChapterScrollVp`、置 `chapterBoundaryContinuation`、直接 `return true` 发换章，**不要**写 `currentPageIndex`。
 
 验收：`grep -n "currentPageIndex + 1 < pages.length" entry/src/main/ets/pages/ReaderPage.ets` 在滚动路径上 0 命中；`applyReaderScrollDelta` 里不再有 `!hasNextPage` 嵌在 crossing 分支内；上机滚到章末不需要点屏幕就能换章。
 
 #### 8.7.2 第二步：统一视口口径（B-06）
 
-把 `:4685` 改成与页 extent 同源，直接用 `request` 上已有的 layout（`buildReaderCanvasRequest` 在 `:4686` 调用，`request.layout.bodyHeightPx` 就是正文区高）：
+把 `:4761` 改成与页 extent 同源，直接用 `request` 上已有的 layout（`buildReaderCanvasRequest` 在 `:4762` 调用，`request.layout.bodyHeightPx` 就是正文区高；**取 layout 的那行要挪到 `request` 之后**）：
 
 ```typescript
 const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
@@ -368,7 +368,7 @@ const viewportExtentPx = Math.max(1, request.layout.bodyHeightPx);
 
 两选一，不许两个都不做：
 
-- 甲：占位页在流式期也补，但只在表尾补一张，并保证同一目标章不重复追加（现有注释 `:3275-3276` 担心的是每次 onPage 都往中间插一张，限制成只补表尾即可）。
+- 甲：占位页在流式期也补，但只在表尾补一张，并保证同一目标章不重复追加（现有注释 `:3306-3307` 担心的是每次 onPage 都往中间插一张，限制成只补表尾即可）。
 - 乙：不补占位页，改由「撞边界即发换章」兜住 —— 第一步做完后 `hasNextPage` 已是业务语义，邻章存在即为真，`apply` 会给 crossing，占位页在本步不再需要。
 
 推荐乙：与上游一致（上游只靠 `canTurnNext` 的业务语义，不靠占位页），且不动分页器。甲只在前一步没法一次做干净时作为过渡。
@@ -391,14 +391,14 @@ grep -n "scrollViewportExtentPx" /n/HarmonyProjects/legado-with-MD3/app/src/main
 
 # 3) 放行语义（B-07）：两套写法并存
 grep -n "currentPageIndex + 1 < pages.length\|currentPageIndex > 0" entry/src/main/ets/pages/ReaderPage.ets
-grep -n "export function canTurnNext\|export function canTurnPrevious" entry/src/main/ets/pages/ReaderPage.ets
+grep -n "export function canTurnNext\|export function canTurnPrevious" entry/src/main/ets/reader/ReaderPageIdentity.ets
 grep -n "fun canTurnNext\|fun canTurnPrevious" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/feature/reader/core/navigation/ReaderPageNavigator.kt
 
 # 4) 兜底分支是否在 crossing 里（死代码判定）
-sed -n "4705,4802p" entry/src/main/ets/pages/ReaderPage.ets
+sed -n "4781,4880p" entry/src/main/ets/pages/ReaderPage.ets
 
 # 5) 占位页闸门（B-08）
-sed -n "3274,3300p" entry/src/main/ets/pages/ReaderPage.ets
+sed -n "3305,3330p" entry/src/main/ets/pages/ReaderPage.ets
 
 # 6) 上游等价物
 sed -n "93,124p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/feature/reader/core/transition/ReaderScrollState.kt
@@ -408,9 +408,9 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
 ### 8.9 没做的
 
 - **没上机复现。** 三条根因都是静态推导：B-06 是算术（口径差额与 20vp padding 比较）、B-07 是可达性（crossing 与 hasNext 同源）、B-08 是前置条件链。没有录屏，没有一次回弹的现场日志。
-- **没量差额的具体 vp。** 8.3 只说几十到上百 vp，因为它取决于状态栏隐藏、页眉页脚显示与内边距设置；只给了公式与四个取数点（`:6634`、`:6650`、`:6672`、`:785`），没有代具体设置算。
-- **没改任何代码。** 本轮只读。
-- **没核 `:2513` 与 `:4616` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
+- **没量差额的具体 vp。** 8.3 只说几十到上百 vp，因为它取决于状态栏隐藏、页眉页脚显示与内边距设置；只给了公式与四个取数点（`:6715`、`:6650` 附近、`:6753`、`:798`），没有代具体设置算。
+- **改动了第 0 批（B-17 / B-18）的代码，本节的 B-06 / B-07 / B-08 仍未改。** 第 0 批是书架标题与下拉刷新接线，与滚动回弹无关。
+- **没核 `:2544` 与 `:5157` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
 - 8.7.4 的门禁脚本没写。
 
 ---
@@ -564,7 +564,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 - **没量七列实际的溢出像素。** 9.2 第 4 步的 293vp / 41vp（减 8 为 33vp）/ 840vp 全是按「屏宽 365vp、左右内边距 12×2、缝隙 8×6、封面宽默认 120vp」算出的，未考虑真机的实际 vp 宽与用户改过的封面宽度设置。
 - **没改任何代码。** 本轮只读，只追加本节。
 
-## 十、选择模式与布局面板的三处交互缺陷（B-12 ~ B-16）
+## 十、选择模式与布局面板的三处交互缺陷（B-12 ~ B-15）
 
 ### 10.1 现象
 
@@ -687,7 +687,6 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 | B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | `BookshelfPage.ets:3229-3232`（`LayoutSliderRow` 按值传参）、`:3155-3158`（`LayoutMenuRow`）、`:3629-3630`、`:4768` |
 | B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | `BookshelfPage.ets:285`、`:3167`、`:3168`、`:3175`、`:3187`；调用点 `:3360` `:3369` `:3388` `:3407` `:3422` `:3424` `:3430` `:3439` |
 | B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | `BookshelfPage.ets:4770`、`:3128-3135` |
-| B-16 | 低 | 布局 | 布局面板的 `Scroll` 没有 `.layoutWeight(1)`，内容高于面板时底部被裁 | `BookshelfPage.ets:3357`、`:3613` |
 
 没有一条能靠单测抓出来：B-12 是组件测量时机，B-13 是 ArkUI 刷新语义，B-14/B-15 是状态归属。**都属「静态比对最便宜」那类。**
 
@@ -719,15 +718,11 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 #### P3：B-12 与第九节的 P1 是同一次改动
 
-删 `:4710-4714` 那四行（`if (Number.isFinite(width) && Number.isFinite(height))` 整块，含 `:4712` 判方向、`:4713` 赋值），`onAreaChange` 只留 `:4705-4709` 的宽度记录。方向交给 `:586`（窗口矩形）与 `:589`（`windowSizeChange`）。
+删 `:4714-4718` 那五行（`if (Number.isFinite(width) && Number.isFinite(height))` 整块，含 `:4716` 判方向、`:4717` 赋值），`onAreaChange` 只留 `:4705-4713` 的宽度记录。方向交给 `:586`（窗口矩形）与 `:589`（`windowSizeChange`）。
 
 这一步**必须与 9.8 的 P1 一起做、一起提交**，因为它们是同一个缺陷（B-09）的同一行，分两次改会留下「第一次改了宽度、方向还是老的」的中间态。验收：竖屏进入选择模式不再变七列；横屏旋转后仍是七列（说明 `:586`/`:589` 这条链还在工作）。
 
 **不许**顺手补 `Math.min` 把封面宽度钳回格子宽 —— 那是上游没有的约束（9.8 已说明）。
-
-#### P4：B-16
-
-`LayoutSheetContent` 的 `Scroll`（`:3357`）加 `.layoutWeight(1)`。验收：面板内容超长时，底部字段可滚到。
 
 ### 10.8 复核命令
 
@@ -735,7 +730,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 # 1. 确认 isLandscape 只有三个写点
 grep -rn 'isLandscape\s*=' entry/src/main/ets
 
-# 2. 读 Grid 的 onAreaChange 全文（B-12 的修复点是 :4710-4714）
+# 2. 读 Grid 的 onAreaChange 全文（B-12 的修复点是 :4714-4718）
 sed -n '4700,4730p' entry/src/main/ets/pages/BookshelfPage.ets
 
 # 3. 确认 layoutMenuVisible 只有四个写点、且 onDisappear 不含它
@@ -776,19 +771,22 @@ grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-wi
 
 排除掉的（已核对，不是这些原因）：
 
-- **不是 `collapsedHeader` 折叠**。折叠只由 Grid `onScroll` 驱动（`:4716-4729`，`yOffset > 70` 收、`< 24` 展），下拉时 Refresh 接管手势、Grid 不滚，`onScroll` 不触发。而且折叠后展开行高度归零、折叠行仍显示小标题（`TopBar.ets` 的 `titleLine` 两处共用），用户会看到「变小」而不是「消失」。
-- **不是 `bookshelfTitle()` 返回空串**。加载态它返回 `'加载中…'`（`:747-749`，照上游 `BookshelfScreen.kt:1355-1359` 抄的），其余分支全部有回落 `'书架'`。
+- **不是 `collapsedHeader` 折叠**。折叠只由 Grid `onScroll` 驱动（`:4720-4733`，`yOffset > 70` 收、`< 24` 展），下拉时 Refresh 接管手势、Grid 不滚，`onScroll` 不触发。而且折叠后展开行高度归零、折叠行仍显示小标题（`TopBar.ets` 的 `titleLine` 两处共用），用户会看到「变小」而不是「消失」。
+- **不是 `bookshelfTitle()` 返回空串**。加载态它返回 `'加载中…'`（`:751-753`，照上游 `BookshelfScreen.kt:1355-1359` 抄的），其余分支全部有回落 `'书架'`。
 - **不是文字颜色被主题改成背景色**。`titleLine` 两处都用 `this.themeColorTextPrimary`，与其余 19 页共用。
 
 ### 11.2 链路：四步，只有一条能产生「完全看不见」
 
-1. 下拉松手 → `Refresh.onRefreshing`（`:4732`）→ `handlePullRefresh()`（`:714-722`）→ `await this.onPullRefresh(this.activeFilter())`。
-2. Index 侧的 `refreshBookshelfFromPull`（`Index.ets:10150-10162`）：`this.bookshelfLoading = true;` → `await this.refreshAllToc(target);` → `finally { this.bookshelfLoading = false; }`。
-3. BookshelfPage 侧 `@Prop @Watch('onBookshelfLoadingChanged') bookshelfLoading`（`:261`）→ `onBookshelfLoadingChanged()`（`:533-535`）：`this.titleRevealStep = this.bookshelfLoading ? 0 : 999;`。
-4. `AppTopBar` 收到 `titleRevealStep: 0`（`:4219`），走 `TopBar.ets:125` 的 `titleRevealStep < 999` 分支：
+以下是**修复前**的链路，保留作依据：
+
+1. 下拉松手 → `Refresh.onRefreshing`（`:4736`）→ `handlePullRefresh()`（`:718-726`）→ `await this.onPullRefresh(this.activeFilter())`。
+2. Index 侧的 `refreshBookshelfFromPull`（`Index.ets:10505-10517`）：`this.bookshelfLoading = true;` → `await this.refreshAllToc(target);` → `finally { this.bookshelfLoading = false; }`。
+3. BookshelfPage 侧 `@Prop @Watch('onBookshelfLoadingChanged') bookshelfLoading`（`:261`）→ `onBookshelfLoadingChanged()`（`:537-539`），修复前是 `this.titleRevealStep = this.bookshelfLoading ? 0 : 999;`。
+4. `AppTopBar` 收到 `titleRevealStep: 0`（`:4223`），走 `TopBar.ets:125` 的 `titleRevealStep < 999` 分支。
+
+旧实现（修复前，`entry/src/main/ets/components/TopBar.ets:125-140`）：
 
 ```typescript
-// entry/src/main/ets/components/TopBar.ets:125-140
 if (this.titleRevealStep < 999) {
   Row() {
     ForEach(Array.from(this.title), (ch: string, index: number) => {
@@ -806,73 +804,59 @@ if (this.titleRevealStep < 999) {
 
 这是全链路里唯一能造成「页面上完全看不到标题」的环节。所以现象成立的最小条件就一句：**`titleRevealStep` 停在 0。**
 
-### 11.3 B-17：拿「加载态」当「标题淡入的进度」，而且这套语义是本地自造的
+### 11.3 B-17（已修）：把「加载态」和「逐字进度」拆成两件事
 
-本地把 `titleRevealStep` 设计成「第 index 个字在 `index < step` 时可见」：0 = 全灭、999 = 整段渲染。加载态直接置 0 ⇒ **加载期间标题一个字都不显示**。
+**修法**：把「进度数值」换成布尔 `titleCharMode`，语义与上游 `useCharMode` 一一对应 —— 它只决定「用逐字渲染还是整段渲染」，不决定字符亮不亮。
 
-注释自述依据是「上游 `BookshelfViewModel/UiUtils` 的标题逐字显现」（`TopBar.ets:96-102`）。**但上游的逐字模式不是这个语义。**
+- `entry/src/main/ets/components/TopBar.ets:109` `@Prop titleCharMode: boolean = false;`（原 `@Prop titleRevealStep: number = 999;`）。
+- `TopBar.ets:140` `if (this.titleCharMode) {`；逐字分支（`:142-152`）改成字符**始终可见、只做位移进出场**：
 
-上游 `AdaptiveAnimatedText`（`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/text/AnimatedText.kt:140-200`）在 `useCharMode = true` 时调 `AnimatedText`，后者（同文件 `:36-86`）逐字渲染成：
-
-```kotlin
-// AnimatedText.kt:63-84
-for (i in text.indices) {
-    val char = text[i]
-    Box {
-        AnimatedContent(targetState = char, transitionSpec = {
-            (slideInVertically(initialOffsetY = { it })).togetherWith(slideOutVertically(targetOffsetY = { -it }))
-        }) { AppText(text = it.toString(), ...) }
-    }
-}
+```typescript
+ForEach(Array.from(this.title), (ch: string, index: number) => {
+  Text(ch)
+    .fontSize(fontSize)
+    .fontWeight(FontWeight.Medium)
+    .fontColor(this.themeColorTextPrimary)
+    .transition(TransitionEffect.asymmetric(
+      TransitionEffect.translate({ y: fontSize }),
+      TransitionEffect.translate({ y: -fontSize }),
+    ).animation({ duration: 160, delay: index * 24, curve: Curve.EaseOut }))
+}, (ch: string, index: number) => `reveal_${index}_${ch}`)
 ```
 
-**每个字符各自是一个 `AnimatedContent`，进入时从下往上滑入 —— 字符自始至终是可见的**，没有任何「透明度 0」的状态。`useCharMode` 的开关本身也只是 `AnimatedContent(targetState = useCharMode)` 加一层滑动+淡入淡出（`:160-172`）。
+外层 `Row` 仍 `.clip(true)`，整行切换另加一层 `TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseInOut })`。**位移只决定进出场方向，不决定字符在不在** —— 这正是上游 `AnimatedText.kt:63-84` 的 `AnimatedContent(slideInVertically / slideOutVertically)` 语义。
 
-`BookshelfScreen.kt:1355-1361` 的用法：
+- `entry/src/main/ets/pages/BookshelfPage.ets:273` `@State titleCharMode: boolean = false;`（原 `@State titleRevealStep: number = 999;`）；三个写点全部改成布尔：`:530`（`onBookshelfDataDirty` 内，`if (!this.bookshelfLoading) { this.titleCharMode = false; }`）、`:538`（`onBookshelfLoadingChanged` 内，`this.titleCharMode = this.bookshelfLoading;`）、`:569`（`aboutToAppear` 内，`if (this.bookshelfLoading) { this.titleCharMode = true; }`）。
+- 传参 `:4223` `titleCharMode: this.titleCharMode,`（原 `titleRevealStep: 0`）。
 
-```kotlin
-title = if (uiState.isLoading) {
-    stringResource(R.string.loading)
-} else {
-    uiState.title.ifEmpty { stringResource(R.string.bookshelf) }
-},
-useCharMode = uiState.isLoading,
-```
+**为什么这样才对**：加载态现在只让标题「逐字滑入」，字符从第一帧就在，标题文本同时是 `'加载中…'`（`:751-753`）⇒ 加载期间用户看到的是「加载中…」四个字逐个滑入，而不是空白。
 
-⇒ **上游加载时标题显示「加载中…」的文字，逐字模式只是让它逐个滑入出现**。`DynamicTopAppBar.kt:82` 同样 `useCharMode = isSelecting || state.isLoading`，语义一致。
+上游依据：`AnimatedText.kt:63-84` 每个字符是一个 `AnimatedContent`，进入时 `slideInVertically(initialOffsetY = { it })` 从下往上滑入，**没有任何「透明度 0」的状态**；`BookshelfScreen.kt:1355-1361` 的 `useCharMode = uiState.isLoading` 只切换渲染方式，标题文本本身在加载时是 `stringResource(R.string.loading)`。本地原实现把「进度」当成「可见数量」，起点 0 = 全灭，与上游的起点（字符已在、只是还没滑到位）在语义上正相反。
 
-本地把这套等价实现成了「按索引逐步点亮，起点 0 = 全灭」：视觉上「逐个亮起」确实接近上游的「逐个滑入」，但**两者在起点上的差别是致命的** —— 上游的起点是「字符已经在，只是还没滑到位」，本地的起点是「什么都没有」。
-
-再叠一层：本地加载态同时把标题文本换成 `'加载中…'`（`:747-749`，这一步抄对了），可 `titleRevealStep = 0` 又把这四个字全透明掉 ⇒ **加载期间既没有「书架」也没有「加载中…」，是一片空白**。用户看到的就是「标题消失」。
-
-#### 11.3.1 为什么「有几率」回来
-
-标题恢复只有一个途径：`titleRevealStep` 回到 999，也就是 `bookshelfLoading` 变回 false（`:534`），或者 `onBookshelfDataDirty()` 在 `!bookshelfLoading` 时补一次（`:526`）。
+### 11.3.1 为什么「有几率」回来
 
 `bookshelfLoading` 的三组写点全部是「置 true + finally 置 false」：
 
 | 位置 | 场景 | 结构 |
 | --- | --- | --- |
-| `Index.ets:1369/1371` | 启动恢复 | `true` → `restoreImportedBooks(context).finally(() => false)` |
-| `Index.ets:10156/10160` | 书架下拉刷新 | `true` → `try await refreshAllToc` → `finally false` |
-| `Index.ets:10177/10182` | 首页下拉刷新 | `true` → `try await …(两步)` → `finally false` |
+| `Index.ets:1412/1414` | 启动恢复 | `true` → `restoreImportedBooks(context).finally(() => false)` |
+| `Index.ets:10511/10515` | 书架下拉刷新 | `true` → `try await refreshAllToc` → `finally false` |
+| `Index.ets:10532/10537` | 首页下拉刷新 | `true` → `try await …(两步)` → `finally false` |
 
 三处都成对，**所以「永远不回来」不存在**（除非 finally 没跑，而 `finally` 保底）。那「有几率」只能是**回来的时间不可预测，长到用户以为它不会回来了**。两个机制都能做到，静态分不出哪条为主：
 
-1. **刷新耗时不可控**（B-19，见 11.5）：`refreshAllToc` 逐本串行，每本要整本同步读文件、试规则库、流式切章。一本书几十 MB 就是数秒到数十秒，一个书架十几本就可能是分钟级。这段时间标题一直透明。
-2. **并发刷新把 true / false 交错**（B-18，见 11.4）：`onPullRefresh` 接线漏了 return，`pullRefreshing` 立刻复位，守卫失效 ⇒ 可以反复下拉叠多次刷新。每次置 true 都有配对的 false，但**只要有一次的 finally 迟到，最后一次写入就是 true，标题就一直透明**，直到它结束。
+1. **刷新耗时不可控**（B-19，见 11.5）：`refreshAllToc` 逐本串行，每本要整本同步读文件、试规则库、流式切章。一本书几十 MB 就是数秒到数十秒，一个书架十几本就可能是分钟级。这段时间标题一直是「加载中…」逐字滑入 —— 修复后不再是空白，但仍不是稳定态。
+2. **并发刷新把 true / false 交错**（B-18，见 11.4）：`onPullRefresh` 接线漏了 return，`pullRefreshing` 立刻复位，守卫失效 ⇒ 可以反复下拉叠多次刷新。修复后守卫恢复，这条不再成立。
 
-用户「再刷新一次它会重新出现」正好对应第 2 条：新一次刷新的 false 把 `titleRevealStep` 顶回 999，把上一次还挂着的 true 覆盖掉。
+### 11.4 B-18（已修）：`onPullRefresh` 接线补上 return
 
-### 11.4 B-18：`onPullRefresh` 接线漏 return，守卫与指示器同时失效
-
-`entry/src/main/ets/pages/Index.ets:13949`：
+修复前 `entry/src/main/ets/pages/Index.ets:13949`：
 
 ```typescript
 onPullRefresh: (groupName: string) => { this.refreshBookshelfFromPull(groupName); },
 ```
 
-花括号函数体、**没有 `return`** ⇒ 返回 `void`。而 `BookshelfPage.handlePullRefresh()`（`:714-722`）是：
+花括号函数体、**没有 `return`** ⇒ 返回 `void`。而 `BookshelfPage.handlePullRefresh()`（`:718-726`）是：
 
 ```typescript
 private async handlePullRefresh(): Promise<void> {
@@ -886,22 +870,19 @@ private async handlePullRefresh(): Promise<void> {
 }
 ```
 
-`await undefined` 立即完成 ⇒ `pullRefreshing` 在**真正的刷新还没开始跑完时就回到 false**。后果两条：
+`await undefined` 立即完成 ⇒ `pullRefreshing` 在**真正的刷新还没开始跑完时就回到 false**。后果两条：`PullRefreshIndicator`（`:734`，`refreshing: this.pullRefreshing` 在 `:736`，第二处 `:4398`）立刻停转 —— 用户看到刷新结束，但标题仍不在稳定态；`if (this.pullRefreshing) { return; }` 这道守卫形同虚设 ⇒ 连续下拉可以叠多个 `refreshBookshelfFromPull`，多个 `bookshelfLoading = true/false` 交错。
 
-1. `@Prop` 的 `refreshing`（`PullRefreshIndicator`，`:730-734` 与 `:4394`）立刻停转 —— **用户看到刷新结束，但标题仍然透明**，这正是「莫名其妙的标题没了」。
-2. `if (this.pullRefreshing) { return; }` 这道守卫形同虚设 ⇒ 连续下拉可以叠多个 `refreshBookshelfFromPull`，多个 `bookshelfLoading = true/false` 交错。
-
-对照首页同一批接线的写法（`Index.ets:13910`）：
+**修法**：`Index.ets:14351` 改成与首页同形（首页在 `:14312`）：
 
 ```typescript
-onPullRefresh: () => this.refreshHomeFromPull(),
+onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
 ```
 
-**没有花括号、直接返回 promise** ⇒ 首页那条是对的。书架这条漏了，两处写法不一致本身就是证据。
+同时 `BookshelfPage.ets:469` 的回调签名从 `(groupName: string) => void` 改成 `(groupName: string) => Promise<void>`（`:466` 的注释写明「必须返回 Promise——`handlePullRefresh()` 要 await 它才停指示器、才释放守卫」）。
 
-### 11.5 B-19：刷新一次串行读完全部本地 TXT，默认不限本数，耗时没有上限
+### 11.5 B-19（未修）：刷新一次串行读完全部本地 TXT，默认不限本数
 
-`Index.ets:10066-10140` 的 `refreshAllToc`：只处理 `isLocal && format === 'txt'` 的书，**`for` 循环逐本串行 `await`**，每本走 `BookRepository.refreshToc`（`entry/src/main/ets/data/BookRepository.ets:3187`）：
+`Index.ets:10421-10470` 的 `refreshAllToc`：只处理 `isLocal && format === 'txt'` 的书，**`for` 循环（`:10437`）逐本串行 `await`**，每本走 `BookRepository.refreshToc`（`entry/src/main/ets/data/BookRepository.ets:3187`，调用在 `:10447`）：
 
 ```typescript
 const content = BookRepository.readTextFile(book.contentPath, book.charset);   // 整本同步读
@@ -909,78 +890,64 @@ const chapterRule = forcedRule.trim().length > 0 ? … : BookRepository.resolveC
 const split = await BookRepository.splitChaptersStreaming(...);                 // 流式切章
 ```
 
-⇒ 单本 = 整本读入 + 规则试跑 + 切章；整批 = **逐本串行**累加（不是并发），没有超时。本数上限由 `bookshelfRefreshingLimit` 控制（消费点 `Index.ets:10151`：`limit > 0` 时 `slice(0, limit)`），**默认值 0 表示不限制**（`model/BookshelfLayout.ets:87-88` 注释、`:221` 初始值），所以开箱状态下就是「全部本地 TXT 一本接一本读完」。真正的并发能力另有一套：`data/TocRefreshQueue.ets:30-34` 用 `Math.min(9, updateSearchThreads)`，只服务在线书源目录刷新，不走这条本地批量路径。书架上本地 TXT 越多越大，`bookshelfLoading = true` 持续得越久，标题透明的窗口就越长。
+⇒ 单本 = 整本读入 + 规则试跑 + 切章；整批 = **逐本串行**累加（不是并发），没有超时。本数上限由 `bookshelfRefreshingLimit` 控制（消费点 `Index.ets:10506` 取值、`:10509` 截断），**默认值 0 表示不限制**（`model/BookshelfLayout.ets:87-88` 注释、`:221` 初始值），所以开箱状态下就是「全部本地 TXT 一本接一本读完」。真正的并发能力另有一套：`data/TocRefreshQueue.ets:30-34` 用 `Math.min(9, updateSearchThreads)`，只服务在线书源目录刷新，不走这条本地批量路径。
 
-对比上游：`HomepageViewModel.kt:648-663` 的 `onRefresh()` 是「取消在途加载、重新拉一遍模块」，有 `isRefreshing` 状态与进度提示；上游书架页面对应的是 `BookshelfViewModel` 的 `upBooksCount` 与 `isLoading`，**加载期间顶栏显示「加载中…」文字**（`BookshelfScreen.kt:1355-1359`），用户始终知道在干什么。
-
-本地在这段窗口里**什么提示都没有**：标题透明、指示器已停（B-18）。这是「标题消失」被用户当成 bug 而不是「在刷新」的直接原因。
+对比上游：`HomepageViewModel.kt:648-663` 的 `onRefresh()` 是「取消在途加载、重新拉一遍模块」，有 `isRefreshing` 状态与进度提示；上游书架页面加载期间顶栏显示「加载中…」文字（`BookshelfScreen.kt:1355-1359`）。
 
 ### 11.6 缺陷表
 
 | 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
 | --- | --- | --- | --- | --- |
-| B-17 | 高 | 语义错位 | 用加载态把标题逐字进度置 0，而 0 在本地等于全透明；上游逐字模式是字符各自滑入、始终可见 | `entry/src/main/ets/pages/BookshelfPage.ets:261`、`:533-535`、`:747-749`；`entry/src/main/ets/components/TopBar.ets:125-140`；上游 `AnimatedText.kt:63-84`、`BookshelfScreen.kt:1355-1361` |
-| B-18 | 高 | 接线错误 | 书架 `onPullRefresh` 漏 return，`await` 立刻返回，刷新指示器提前停转、`pullRefreshing` 守卫失效，可叠多次刷新 | `entry/src/main/ets/pages/Index.ets:13949`（对照 `:13910`）；`BookshelfPage.ets:714-722` |
-| B-19 | 中 | 性能与反馈 | 一次刷新逐本串行整本读文件+试规则+切章，无超时；本数上限默认 0（不限制）；期间没有任何「正在刷新」的文字或指示 | `Index.ets:10066-10140`、`:10151`；`data/BookRepository.ets:3187-3200`；`model/BookshelfLayout.ets:221`；`:4720` 的 `pullRefreshing` |
+| B-17 | 高 | 语义错位 | **已修**：加载态曾把标题逐字进度置 0，而 0 在本地等于全透明；改为布尔 `titleCharMode` 后字符始终可见、只做位移进出场 | `BookshelfPage.ets:273`、`:530`、`:538`、`:569`、`:751-753`、`:4223`；`TopBar.ets:109`、`:140`、`:142-152`；上游 `AnimatedText.kt:63-84`、`BookshelfScreen.kt:1355-1361` |
+| B-18 | 高 | 接线错误 | **已修**：书架 `onPullRefresh` 曾漏 return，`await` 立刻返回，刷新指示器提前停转、`pullRefreshing` 守卫失效 | `Index.ets:14351`（对照 `:14312`）；`BookshelfPage.ets:469`、`:718-726`、`:734`、`:736`、`:4398` |
+| B-19 | 中 | 性能与反馈 | 一次刷新逐本串行整本读文件、试规则、切章，无超时；本数上限默认 0（不限制）；耗时窗口内只有「加载中…」没有进度 | `Index.ets:10421-10470`、`:10437`、`:10447`、`:10506`、`:10509`；`data/BookRepository.ets:3187`；`model/BookshelfLayout.ets:221` |
 
-三条的关系：**B-17 是「为什么看得见消失」，B-18 与 B-19 是「为什么消失得久、且没有任何提示」**。只修 B-17 也能让现象消失（标题改显示「加载中…」），但那只是把空白换成文字，B-18 的守卫失效与 B-19 的无上限耗时还在。
+三条的关系：**B-17 是「为什么看得见消失」，B-18 与 B-19 是「为什么消失得久、且没有任何提示」**。B-17 与 B-18 已修，B-19 只留判据（见 11.7）。
 
-### 11.7 方案
+### 11.7 实际修法（B-17 / B-18 已落，B-19 未做）
 
-#### P1：先修 B-17，让加载态显示文字而不是空白（改一处，对齐上游）
+#### 已落：B-17 换成布尔 `titleCharMode`（对齐上游 `useCharMode`）
 
-`onBookshelfLoadingChanged()`（`:533-535`）里**不要再用 0 表示加载**。两种改法，取其一：
+见 11.3。这一步同时处理了 `aboutToAppear()`（`:561`）里的 `if (this.bookshelfLoading) { this.titleCharMode = true; }`（`:569`），所以首帧也不会空白。
 
-- **最小改动**：整条改成一个恒定值 —— `this.titleRevealStep = 999;`。这样加载期间 `titleRevealStep` 恒为「已到位」，标题按 `Text(this.title)` 整段渲染，加载时显示「加载中…」、到位后显示「书架」，与上游 `BookshelfScreen.kt:1355-1361` 的可读行为一致。代价：丢掉逐字淡入的进场效果。
-- **保留视觉效果**：把加载态从 `titleRevealStep` 里拿掉，改为**只在「文本切换」时**做逐字淡入 —— 也就是上游的形状：`title` 从「加载中…」变成「书架」时，让新文本的字符各自滑入（本地可用 `ForEach` + 每字 `.transition(TransitionEffect.OPACITY.animation(...))`，或整段 `animateTo` + `.opacity`）。**关键是起点不能是「全灭」**，字符一进来就该有可见态。
+验收：下拉刷新，标题**立刻显示「加载中…」并逐字滑入**，不再是空白；刷新结束后变回「书架」或分组名。连刷多次，任何时刻都能看到其中一个。
 
-顺带把 `aboutToAppear()`（`:565`）的 `if (this.bookshelfLoading) { this.titleRevealStep = 0; }` 一起处理 —— 它只在首帧、且仅当启动时已在加载，影响通常只有一帧；但**如果 P1 只改了 `@Watch` 不改这里，首帧仍会空白一下**。两条一起改才算修完。
+#### 已落：B-18 补上 return（一行，守卫随之恢复）
 
-验收：下拉刷新，标题**立刻变成「加载中…」而不是空白**；刷新结束后变回「书架」或分组名。连刷多次，任何时刻都能看到其中一个。
-
-#### P2：修 B-18 的接线（一行，顺手把守卫恢复）
-
-`Index.ets:13949` 改成与首页同形：
-
-```typescript
-onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
-```
+见 11.4。
 
 验收：下拉刷新时指示器**一直转到真正结束**；刷新期间连续下拉不会叠出第二次（`pullRefreshing` 守卫生效）。
 
-**注意**：这一条会让「刷新看起来更久」——因为指示器不再提前停。这是修对了的表现，不是新问题。P1 与 P2 应当一起改，否则用户会从「标题空白但指示器已停」变成「标题空白且指示器一直转」。
+**注意**：这一条会让「刷新看起来更久」——因为指示器不再提前停。这是修对了的表现，不是新问题。
 
-#### P3：B-19 的耗时（本轮不修，只留判据）
+#### 未做：B-19 的耗时（只留判据）
 
 方向有三，都需要用户定口径，不在本轮范围：
 
-1. **限并发或限本数**：`bookshelfRefreshingLimit` 已经在用（`Index.ets:10151`，把目标书数截到 `limit`），可考虑把默认值从 0（不限制）改成一个有限值。
-   注意这里只是「截本数」，不是「并发」；本地已有真并发池 `data/TocRefreshQueue.ets:30-34`（`Math.min(9, updateSearchThreads)`），但只服务在线书源目录刷新，要复用到这条本地批量路径得改 `refreshAllToc` 的串行结构，代价本轮未评估。
+1. **限并发或限本数**：`bookshelfRefreshingLimit` 已经在用（`Index.ets:10506`，把目标书数截到 `limit`），可考虑把默认值从 0（不限制）改成一个有限值。注意这里只是「截本数」，不是「并发」；本地已有真并发池 `data/TocRefreshQueue.ets:30-34`（`Math.min(9, updateSearchThreads)`），但只服务在线书源目录刷新，要复用到这条本地批量路径得改 `refreshAllToc` 的串行结构，代价本轮未评估。
 2. **给单本加超时**：`refreshToc` 里 `readTextFile` 是同步的，超时管不到它；要超时只能在外层包 `Promise.race`，且无法中断同步读 —— 属于「治标」。
-3. **只刷当前分组**：现在 `refreshBookshelfFromPull` 已按 `groupName` 过滤（`Index.ets:10152-10154`），但「全部」分组会摊到所有 TXT。
-
-在 P3 之前，至少要**让用户知道在刷新**（P1 + P2 已能做到），否则「耗时久」就会被读成「卡死」。
+3. **只刷当前分组**：现在 `refreshBookshelfFromPull` 已按 `groupName` 过滤（`Index.ets:10507-10509`），但「全部」分组会摊到所有 TXT。
 
 #### 不建议
 
-- **不建议把 `titleRevealStep` 的 0 改成 1**（显示第一个字）：治不了「字号很小、只有一个字」的观感，也仍然不是上游语义。
-- **不建议在 `onBookshelfDataDirty()`（`:523-527`）里强刷 999** 来兜底：那条路径在加载期间本来就不该动标题，加了只会在数据先到时闪一下。
-- **不建议改 `TopBar.titleLine` 的动画参数**（`delay: index * 24`、`duration: 160`）：那套参数本身没错，错的是它的输入会到 0。
+- **不建议把「逐字模式」再退回按索引点亮的写法**：那个写法的起点必然是「全灭」，与上游语义相反。
+- **不建议在 `onBookshelfDataDirty()`（`:527-531`）里额外强刷**：那条路径在加载期间本来就不该动标题，加了只会在数据先到时闪一下。
+- **不建议改 `TopBar.titleLine` 的动画参数**（`delay: index * 24`、`duration: 160`）：那套参数本身没错，错的是旧实现拿它当可见性开关。
 
 ### 11.8 复核命令
 
 ```bash
-# 1. 标题进度的三个写点（改完应只剩 1 处，或都不再写 0）
-grep -n 'titleRevealStep' entry/src/main/ets/pages/BookshelfPage.ets entry/src/main/ets/components/TopBar.ets
+# 1. 逐字模式的写点（改完应全是布尔，无 titleRevealStep 残留）
+grep -n 'titleCharMode\|titleRevealStep' entry/src/main/ets/pages/BookshelfPage.ets entry/src/main/ets/components/TopBar.ets
 
 # 2. 加载态怎么进到页面（@Prop + @Watch）
 grep -n 'bookshelfLoading' entry/src/main/ets/pages/Index.ets entry/src/main/ets/pages/BookshelfPage.ets
 
-# 3. 书架下拉接线（改后应与 :13910 同形，无花括号）
-sed -n '13905,13952p' entry/src/main/ets/pages/Index.ets
+# 3. 书架下拉接线（应与 :14312 同形，无花括号）
+sed -n '14300,14360p' entry/src/main/ets/pages/Index.ets
 
 # 4. 刷新本体（逐本串行 + 整本同步读）
-sed -n '10066,10100p' entry/src/main/ets/pages/Index.ets
+sed -n '10400,10470p' entry/src/main/ets/pages/Index.ets
 grep -n 'readTextFile\|resolveChapterRule\|splitChaptersStreaming' entry/src/main/ets/data/BookRepository.ets | head
 
 # 5. 上游的逐字模式与加载标题
@@ -990,11 +957,10 @@ sed -n '1350,1365p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/lega
 
 ### 11.9 没做的
 
-- **没上机**。用户 2026-11-27 11:49 要求不上模拟器（有别的对话在用），本轮全程纯静态。
-- **没改一行代码**。只读 `BookshelfPage.ets`、`TopBar.ets`、`Index.ets`、`BookRepository.ets` 与上游 `AnimatedText.kt`、`BookshelfScreen.kt`、`DynamicTopAppBar.kt`。
+- **没上机**。用户 2026-11-27 11:49 要求不上模拟器（有别的对话在用），本轮全程纯静态推导，代码侧只做到构建通过（`BUILD SUCCESSFUL in 45 s 394 ms`）。
+- **只改了 B-17 与 B-18**。B-19 未动；`BookshelfPage.ets`、`TopBar.ets`、`Index.ets` 三个文件的改动全部集中在标题逐字模式与下拉接线，没有触碰 `refreshAllToc`。
 - **没测出刷新一次实际要多久**。B-19 只给了「逐本串行 + 整本同步读 + 无超时」这个结构性事实，没有一本书的耗时，也没有书架总本数。
-- **没确定「有几率」的主因**。11.3.1 给了两条候选（耗时不可控 / 并发交错），静态分不出哪条为主；要定需在 `refreshBookshelfFromPull` 的 true 与 finally 各打一条 hilog 比对时间戳。
+- **没确定「有几率」的主因**。11.3.1 给了两条候选（耗时不可控 / 并发交错），静态分不出哪条为主；要定需在 `refreshBookshelfFromPull` 的 true 与 finally 各打一条 hilog 比对时间戳。B-18 修掉后第 2 条候选已不成立，剩下第 1 条。
 - **没核并发池能否复用到本地 TXT 批量刷新**。`data/TocRefreshQueue.ets:30-34` 只服务在线书源目录刷新，复用它需要改 `refreshAllToc` 的 `for ... await` 串行结构，改动面与风险未评估。
-- **没核 2026-11-27 之后有没有别的会话改过 `TopBar.ets` 或 `BookshelfPage.ets`**。本轮读到的 `BookshelfPage.ets` 不在 `git status` 里；`TopBar.ets` 的状态提交前应再看一次。
-
+- **没上机验证标题观感**。「加载中…」逐字滑入的实际效果、以及 `Row.clip(true)` 与 `translate` 配合会不会在首帧露边，只有构建通过，没有截图。
 ---

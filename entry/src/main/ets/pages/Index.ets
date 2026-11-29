@@ -1010,9 +1010,10 @@ struct Index {
   @State themeMainNavigationOrder: string = MAIN_NAVIGATION_ORDER_DEFAULT;
   /**
    * :368（批6，r360）：书架首屏数据是否还在加载。
-   * 冷启动首帧书架是空的，标题这时不该已经整串摆在那里——上游把标题按字符逐个淡入，
-   * 到位瞬间直接显示完整标题（不重淡入）。这里只负责驱动那个「加载中/已到位」的边界，
-   * 逐字动画本身在 AppTopBar 里按 titleRevealStep 计算。
+   * 冷启动首帧书架是空的，标题这时显示「加载中…」并切逐字动画——上游
+   * `BookshelfScreen.kt:1356-1361` 用 `useCharMode = uiState.isLoading`，
+   * 逐字只是新字滑入/旧字滑出的进出场方式，**字符本身始终可见**。
+   * 这里只负责驱动那个「加载中/已到位」的边界，逐字动画本身在 AppTopBar.titleLine 里。
    * 初始值为 true：进程从冷启动进来时书架必然是空的。
    */
   @State bookshelfLoading: boolean = true;
@@ -14347,7 +14348,7 @@ private canWriteInto(dir: string): boolean {
           onImportBookList: (books: Book[]) => this.importBookList(books),
           onRefreshToc: () => this.refreshAllToc(),
           onDownloadBooks: (books: Book[]) => { this.downloadBooks(books); },
-          onPullRefresh: (groupName: string) => { this.refreshBookshelfFromPull(groupName); },
+          onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
           onApplyTagGroupRules: () => this.applyTagGroupRules(),
           onSetBooksGroup: (bookKeys: string[], groupName: string) => this.setBooksGroupByKeys(bookKeys, groupName),
           onSetBooksGroupsByNames: (bookKeys: string[], groupNames: string[]) =>

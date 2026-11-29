@@ -93,14 +93,20 @@ export struct AppTopBar {
 
   @Prop title: string = '';
   /**
-   * :368（批6，r360）标题逐字淡入的进度：
-   * >= 999 表示「已到位」，按普通整段 `Text(this.title)` 渲染（其余所有页面都是这个值）；
-   * 小于 999 时把标题拆成单字，第 index 个字在 `index < titleRevealStep` 时不透明。
-   * 逐字间隔不靠定时器推 step，而是每个字各自挂 `.animation({ delay: index * 24 })`——
-   * 一次状态变化就能让全部字符按错开的延迟依次亮起，比 i 个 setTimeout 干净得多。
-   * 依据上游 BookshelfViewModel/UiUtils 的标题逐字显现，本地用隐式动画等价实现。
+   * 逐字动画模式，对齐上游 `AnimatedText.kt` 的 `useCharMode`
+   * （`GlassMediumFlexibleTopAppBar.kt:46` 声明、`:121-126`/`:147-152` 两处消费）。
+   *
+   * 上游语义：`useCharMode = true` 时走 `AnimatedText`（逐字 `AnimatedContent`，
+   * 新字从下方 `slideInVertically` 滑入、旧字向上 `slideOutVertically` 滑出），
+   * `false` 时走 `AnimatedTextLine`（整行滑动）。**两种模式下列表标题都是可见的**——
+   * 位移只决定进出场方向，不决定字符在不在。
+   *
+   * 本地旧实现把它当「逐字淡入进度」（`titleRevealStep: number`，0 = 一个字都不亮），
+   * 于是书架加载期间标题被整串抹成透明，而 `BookshelfScreen.kt:1356-1361` 在
+   * `uiState.isLoading` 时显示的正是 `R.string.loading`「加载中…」——用户看到的是空白。
+   * 这里改回布尔模式位，与上游一致。
    */
-  @Prop titleRevealStep: number = 999;
+  @Prop titleCharMode: boolean = false;
   /** 非空即「有副标题」：展开高从 112 变 136，大标题下多一行小字。 */
   @Prop subtitle: string = '';
   @Prop collapsed: boolean = false;
@@ -118,24 +124,37 @@ export struct AppTopBar {
 
   /**
    * 标题行本身。收起行与展开大标题字号不同，所以字号作为参数传进来，
-   * 其余（字重、颜色、逐字淡入）两处一致。
+   * 其余（字重、颜色、逐字动画）两处一致。
+   *
+   * 逐字分支对照上游 `AnimatedText.kt` 的 `AnimatedText`：
+   * `AnimatedContent(targetState = char, transitionSpec = { slideInVertically { it }
+   * .togetherWith(slideOutVertically { -it }) })` —— 每个字符各自做「从下方滑入 / 向上滑出」，
+   * 字符本身**全程可见**（上游没有任何 alpha 参与）。本地用对称位移过渡表达同一件事，
+   * 并按 `index * 24ms` 错开（上游每字是独立 AnimatedContent，天然错开）。
+   *
+   * 整行分支对照 `AnimatedTextLine`（整行滑动）；两分支之间的切换对照
+   * `AdaptiveAnimatedText` 的 `AnimatedContent(targetState = useCharMode)`，本地用淡入淡出等价。
    */
   @Builder
   private titleLine(fontSize: number) {
-    if (this.titleRevealStep < 999) {
+    if (this.titleCharMode) {
       Row() {
         ForEach(Array.from(this.title), (ch: string, index: number) => {
           Text(ch)
             .fontSize(fontSize)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorTextPrimary)
-            .opacity(index < this.titleRevealStep ? 1 : 0)
-            // 每个字自己带延迟：step 一次性跳到满值时，它们按 index*24ms 依次淡入。
-            .animation({ duration: 160, delay: index * 24, curve: Curve.EaseOut })
+            // 进入从下方一个字号处滑到位，退出向上滑走；不用 opacity，字符始终在。
+            .transition(TransitionEffect.asymmetric(
+              TransitionEffect.translate({ y: fontSize }),
+              TransitionEffect.translate({ y: -fontSize })
+            ).animation({ duration: 160, delay: index * 24, curve: Curve.EaseOut }))
         }, (ch: string, index: number) => `reveal_${index}_${ch}`)
       }
       // 单字都是 Text 且排成一行，Row 自己不会折行；超出部分交给 clip 裁掉（等价 maxLines(1)+省略）。
       .clip(true)
+      // 模式切换（逐字 ↔ 整行）淡入淡出，对应上游 AdaptiveAnimatedText 的 slide+fade。
+      .transition(TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseInOut }))
     } else {
       Text(this.title)
         .fontSize(fontSize)
@@ -143,6 +162,7 @@ export struct AppTopBar {
         .fontColor(this.themeColorTextPrimary)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseInOut }))
     }
   }
 

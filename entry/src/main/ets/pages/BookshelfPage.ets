@@ -266,11 +266,11 @@ export struct BookshelfPage {
    */
   @Prop @Watch('onScrollToTopRequest') scrollToTopRequest: number = 0;
   /**
-   * 标题逐字淡入进度：>= 999 表示已到位（普通整段渲染，且之后不再重淡入）；
-   * 0 表示一个字都还没亮。真正的逐字错开在 AppTopBar.titleLine 里按 index*24ms 的延迟实现，
-   * 这里只负责在加载开始/结束时把值推到两端。
+   * 标题是否走逐字动画模式，对齐上游 `BookshelfScreen.kt:1356-1361` 的
+   * `useCharMode = uiState.isLoading`：加载期间逐字（新字滑入、旧字滑出，**字符始终可见**），
+   * 加载结束后整行渲染。真正的逐字错开在 AppTopBar.titleLine 里按 index*24ms 实现。
    */
-  @State titleRevealStep: number = 999;
+  @State titleCharMode: boolean = false;
   @State showLayoutSheet: boolean = false;
   /** 五个卡片式菜单各自的显隐；每个挂载点一份，互不干扰。 */
   @State sortMenuVisible: boolean = false;
@@ -461,8 +461,12 @@ export struct BookshelfPage {
   onRefreshToc: () => Promise<void> = async () => {};
   /** 批2（:145）：书架「更多 → 下载全部」。只对在线书有意义，本地书由 Index 侧跳过并说明。 */
   onDownloadBooks: (books: Book[]) => void = (_books: Book[]) => {};
-  /** 下拉刷新：参数是当前分组名，由 Index 侧按分组与刷新上限取书。 */
-  onPullRefresh: (groupName: string) => void = (_groupName: string) => {};
+  /**
+   * 下拉刷新：参数是当前分组名，由 Index 侧按分组与刷新上限取书。
+   * 必须返回 Promise——`handlePullRefresh()` 要 await 它才停指示器、才释放守卫；
+   * 声明成 void 时 `await undefined` 立即完成，指示器秒停、重复下拉不再被拦住。
+   */
+  onPullRefresh: (groupName: string) => Promise<void> = async (_groupName: string) => {};
   onAddGroup: (name: string) => void = (_name: string) => {};
   onRenameGroup: (id: number, name: string) => void = (_id: number, _name: string) => {};
   onSetGroupVisible: (id: number, visible: boolean) => void = (_id: number, _visible: boolean) => {};
@@ -522,16 +526,16 @@ export struct BookshelfPage {
   /** 数据源脏了：整批重算一次可见书（:154）。LazyForEach 不会自己跟着 build 重算。 */
   private onBookshelfDataDirty(): void {
     this.bookshelfData.setItems(this.getVisibleBooks());
-    // :368（批6，r360）：书到位了就不再等 loading 翻转——直接置满，避免出现卡在 0 的标题。
-    if (!this.bookshelfLoading) { this.titleRevealStep = 999; }
+    // 书到位了就不再等 loading 翻转：直接退出逐字模式（避免出现卡在逐字态的标题）。
+    if (!this.bookshelfLoading) { this.titleCharMode = false; }
   }
 
   /**
-   * :368（批6，r360）加载态翻转：开始时把进度清零（标题先隐去），结束时一次性置满。
-   * 置满的那一次状态变化会让每个字带着自己的延迟淡入——不需要定时器逐字推进。
+   * 加载态翻转：加载中切逐字模式（对齐上游 `useCharMode = uiState.isLoading`），
+   * 结束时回到整行渲染。逐字模式只改进出场方式，标题「加载中…」四个字始终可见。
    */
   private onBookshelfLoadingChanged(): void {
-    this.titleRevealStep = this.bookshelfLoading ? 0 : 999;
+    this.titleCharMode = this.bookshelfLoading;
   }
 
   private bookCardKey(book: Book): string {
@@ -561,8 +565,8 @@ export struct BookshelfPage {
     AppLog.put(`书架已显示 ${this.books.length} 本书`);
     this.refreshCachedTagColors();
     this.onBookshelfDataDirty();
-    // :368（批6，r360）：初始值就是「加载中」时 @Watch 不会触发，这里补一次。
-    if (this.bookshelfLoading) { this.titleRevealStep = 0; }
+    // 初始值就是「加载中」时 @Watch 不会触发，这里补一次。
+    if (this.bookshelfLoading) { this.titleCharMode = true; }
   }
 
   aboutToDisappear(): void {
@@ -743,7 +747,7 @@ export struct BookshelfPage {
    */
   private bookshelfTitle(): string {
     // A-3：对齐上游 BookshelfScreen.kt:1356-1361——加载中标题固定显示 R.string.loading「加载中…」，
-    // 数据到位后才换成真实标题（本地另保留 titleRevealStep 的逐字淡入）。
+    // 数据到位后才换成真实标题（加载期间另由 titleCharMode 切逐字动画，只改进出场方式）。
     if (this.bookshelfLoading) {
       return '加载中…';
     }
@@ -4215,8 +4219,8 @@ export struct BookshelfPage {
         hasNavigation: this.selectionMode,
         navigationIcon: () => { this.SelectionExitIcon() },
         title: this.bookshelfTitle(),
-        // :368（批6，r360）：首屏数据到位前标题逐字淡入，到位后由 999 切回整段渲染。
-        titleRevealStep: this.titleRevealStep,
+        // 首屏数据到位前标题走逐字动画，到位后切回整段渲染（对齐上游 useCharMode）。
+        titleCharMode: this.titleCharMode,
         subtitle: this.bookshelfSubtitle(),
         collapsed: this.collapsedHeader,
         actions: () => { this.bookshelfTopActions() }
