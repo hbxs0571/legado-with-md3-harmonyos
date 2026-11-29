@@ -128,11 +128,6 @@ export struct CatalogPage {
   /** 顶栏折叠态，由列表滚动驱动（对齐 `GlassMediumFlexibleTopAppBar` 的 scrollBehavior）。 */
   @State fullscreenCollapsed: boolean = false;
   /**
-   * 批2（TXT:480）：目录跳转加载态。Index 在 readChapter 期间置真，
-   * 否则点章节到正文出现之间的空档看起来像「点了没反应」。
-   */
-  @Prop chapterLoading: boolean = false;
-  /**
    * 批2（TXT:343）：每章的下载状态，键是章节下标。
    * 与书架卡、缓存页同源（ChapterDownloadQueue.subscribe），三处一起变才是「同一份状态」。
    */
@@ -1992,17 +1987,6 @@ export struct CatalogPage {
       // 上游 `AppModalBottomSheet.kt:62-64` 底色是 `surfaceContainer`，圆角走 M3 `large` = 16dp。
       .backgroundColor(this.themeColorSurfaceElevated)
       .borderRadius({ topLeft: 16, topRight: 16 })
-      // 批2（TXT:480）：点章节到正文出现之间要等 readChapter，盖一层加载态。
-      // 上游 TocScreen.kt 同位置画的是 20dp 下载中转圈，这里换成「转圈 + 加载中…」。
-      if (this.chapterLoading) {
-        Column() {
-          LoadingProgress().width(28).height(28).color(this.themeColorAccent)
-          Text('加载中…').fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).margin({ top: 8 })
-        }
-        .width('100%').height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor('rgba(0,0,0,0.35)')
-      }
     }
     .width('100%')
     .height('100%')

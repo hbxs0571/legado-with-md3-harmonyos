@@ -529,8 +529,6 @@ struct Index {
   /** 跳转校验未通过时挂在这里，弹「仍要跳转吗」确认框。 */
   @State pendingBookmarkTarget: PendingBookmarkTarget | undefined = undefined;
   @State readerContent: string = '';
-  /** 批2（TXT:480）：目录跳章期间为真，目录页盖加载态；读完（成功/失败）都复位。 */
-  @State chapterLoading: boolean = false;
   /**
    * 邻章预读结果（页层批次 4）：阅读页在章末前先要一章，宿主读完经这一项送回。
    *
@@ -13914,8 +13912,21 @@ private canWriteInto(dir: string): boolean {
     }
     this.readerStartAtChapterBeginning = false;
     this.saveReaderAnchorBeforeChapterJump(chapterIndex);
-    // 批2（TXT:480）：读章节是异步的（在线书要走网络），目录页据此盖一层加载态。
-    this.chapterLoading = true;
+    // 上游 `ReadBookRouteScreen.kt:885-892` 的目录跳章分两步：先 `dismissSheet()` 关掉目录，
+    // 再 `onIntent(OpenChapterResult)` 异步读正文（`ReadBookViewModel.kt:962-965` →
+    // `ReadBook.openChapter` → `clearTextChapter()` + `loadContent()`）。
+    //
+    // 关掉目录之后到正文出现之前，上游**没有任何加载指示**：`clearTextChapter()` 只清空
+    // 页窗口，画布用 `lastReadablePageWindow` 兜住上一章最后一页
+    // （`ReadBookRouteScreen.kt:626-633`），旧页停留就是它的等待反馈。
+    // `upMsg(R.string.loading)` 只在换源时用（`ReadBookLoadDelegate.kt:355`/`:368`），
+    // 目录跳章不走那条路径。
+    //
+    // 本地原先在目录页盖「转圈 + 加载中… + 半透明黑底」，那是上游没有的装饰，已按上游删掉；
+    // 对应地把路由提前切回阅读页，让旧章内容先留在屏上，读完再换。
+    if (this.route === AppRoute.CATALOG || this.route === AppRoute.CATALOG_FULLSCREEN) {
+      this.route = AppRoute.READER;
+    }
     const chapterCount = Math.max(1, chapterTitles.length);
     const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
     updatedBook.chapterIndex = chapterIndex;
@@ -13930,7 +13941,6 @@ private canWriteInto(dir: string): boolean {
       content = await BookRepository.readChapter(updatedBook, title);
       this.replaceRules = ReplaceRuleRepository.getAll();
     } catch (error) {
-      this.chapterLoading = false;
       this.showUnavailableAction(error instanceof Error ? `读取章节失败：${error.message}` : '章节文件无法读取');
       return;
     }
@@ -13938,7 +13948,6 @@ private canWriteInto(dir: string): boolean {
     if (updatedBook.contentPath !== undefined) {
       const context = this.getUIContext().getHostContext();
       if (context === undefined) {
-        this.chapterLoading = false;
         this.showUnavailableAction('无法访问本地书架，章节位置未保存');
         return;
       }
@@ -13946,7 +13955,6 @@ private canWriteInto(dir: string): boolean {
         await BookRepository.saveImportedBooks(context,
           updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
       } catch (_) {
-        this.chapterLoading = false;
         this.showUnavailableAction('章节进度保存失败，已保留原阅读位置');
         return;
       }
@@ -13955,8 +13963,10 @@ private canWriteInto(dir: string): boolean {
     this.selectedChapter = title;
     this.books = updatedBooks;
     this.readerContent = content;
-    this.chapterLoading = false;
-    this.route = AppRoute.READER;
+    // 不再在这里设 `route = READER`：路由已在读正文之前切过（见上方注释）。
+    // 读盘期间用户若自己退回目录/书架，这里再设一次会把他拽回阅读页；
+    // 上游 `ReadBook.openChapter` 只换正文，导航由目录的 `dismissSheet()` 单独负责，
+    // 同样不会在正文到达时再动一次路由。
     console.info(`[ReaderBench] selectChapter readMs=${Date.now() - readStartedAt} ` +
       `totalMs=${Date.now() - selectStartedAt} title=${title}`);
   }
@@ -15334,7 +15344,6 @@ private canWriteInto(dir: string): boolean {
               markings: this.readerMarkings.filter((marking: ReaderMarking) => marking.bookId === this.selectedBook.id),
               useTitleReplacement: this.readerTocUseReplace,
               showWordCount: this.readerTocShowWordCount,
-              chapterLoading: this.chapterLoading,
               onBack: () => this.route = this.catalogReturnRoute,
               // 目录页书封/书名点击进详情，返回时回到目录。
               // 不动 catalogReturnRoute：否则「目录 → 详情 → 目录 → 返回」会回到详情，形成来回跳。
