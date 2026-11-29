@@ -2708,6 +2708,11 @@ export struct ReaderPage {
     if (!sameBook) {
       // 批5：换书时旧书的章页快照全部作废，不能拿去套新书。
       ReaderChapterPageCache.clear();
+      // 邻章记账按「章号」记，换书之后那些章号指向的是另一本书的章，
+      // 不清会让新书的同号章节被误判成「已下发过」而永不请求。
+      this.pendingAdjacentChapters.clear();
+      this.pendingAdjacentChapterAt.clear();
+      this.deliveredAdjacentChapters.clear();
       // 换书不是换章：作废交接标记，下一次正文到达按「换书」处理（清空页表）。
       this.chapterHandoffBookId = '';
       this.chapterHandoffPending = false;
@@ -3402,7 +3407,12 @@ export struct ReaderPage {
         now - pendingAt < ReaderPage.ADJACENT_REQUEST_TIMEOUT_MS) {
         continue;
       }
-      if (this.deliveredAdjacentChapters.has(target)) { continue; }
+      // 只判「下发过」不够：页表窗口是 ±1 章（`mergeChapterPages`），
+      // 往前读两章之后，目标章那批页已经被淘汰，此时若仍按 delivered 记账
+      // 跳过，这一章就永远不再请求 —— 往回跨章时页表里没有它的页，只能靠
+      // 占位页承接，跨章那一下就不是首尾相连。所以与 `onAdjacentChapterChanged`
+      // 里的判据保持一致：下发过**且页还在**才跳过。
+      if (this.deliveredAdjacentChapters.has(target) && this.hasChapterPages(target)) { continue; }
       this.pendingAdjacentChapters.add(target);
       this.pendingAdjacentChapterAt.set(target, now);
       console.info(`[ReaderBench] adjacentRequest chapter=${target} from=${currentChapter}`);

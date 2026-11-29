@@ -438,6 +438,69 @@ if (this.scrollGestureDragged) { return; }
 
 **8.4b 那段上机验证是假阴性，特此更正**：当时用 `uinput -T -d/-m/-u` 分三次 `hdc shell` 调用、中间各隔约 1 秒，算出的 `velocityY` 接近 0，`startReaderScrollFling` 的 `if (Math.abs(totalPx) < context.vp2px(8)) { return; }` 直接返回 ⇒ fling 路径根本没被覆盖，所以「md5 三对全同」不能证明回弹已修。后来改用 `uitest uiInput swipe`（单次事件、带真实速度）与 `uinput -T -g` 才覆盖到该路径。
 
+### 8.4d 根因六：邻章记账只增不减，跨章拼接断在「已下发」（2026-11-29 第四轮）
+
+8.4c 修完，回弹消失，但用户紧接着报「跨章节的连续拼接总是会出问题，现在的效果很差」。这一次的毛病不在偏移，在**页表**。
+
+**记账与消费方的状态脱节。** `entry/src/main/ets/pages/ReaderPage.ets` 的 `prefetchAdjacentChapters()`（`:3387`）用三样东西给邻章请求去重，其中 `deliveredAdjacentChapters` 表示「这一章已经下发过、也排过版了」：
+
+```ts
+// 修复前（:3412）
+if (this.deliveredAdjacentChapters.has(target)) { continue; }
+```
+
+而同一个文件里 `onAdjacentChapterChanged()`（`:3449`）的判据是**两**个条件：
+
+```ts
+if (this.deliveredAdjacentChapters.has(adjacentChapter) && this.hasChapterPages(adjacentChapter)) { return; }
+```
+
+JSDoc（`:3383-3384`）写的也是「已经下发过**且页还在**（`deliveredAdjacentChapters` + `hasChapterPages`）」。**只有 `prefetchAdjacentChapters` 那一处漏了后半句。**
+
+漏掉它是致命的：`mergeChapterPages`（`:3246-3268`）只保留当前章 `chapterIndex ± 1` 的页，往前读两章之后，早先排好的那一章页已经被窗口淘汰；但 `deliveredAdjacentChapters` 里那条记录还在 ⇒ 往回跨章时 `prefetchAdjacentChapters` 认为「已经有了」直接跳过 ⇒ 该章永远不会重新排版 ⇒ 页表里没有它的真页，只能靠占位页承接，或者干脆卡在章末。
+
+**第二个洞：三个集合从不清理。** `pendingAdjacentChapters`（`:896`）、`pendingAdjacentChapterAt`（`:898`）、`deliveredAdjacentChapters`（`:900`）全仓没有一处 `.clear()`；`onBookChanged()`（`:2711-2731`）的换书分支清的是 `ReaderChapterPageCache` / `chapterHandoffBookId` / `chapterHandoffPending` / `chapterHandoffUpward` / `scrollDrivenHandoffChapter`，**邻章记账一个都没清**。换书之后同样的章号指向另一本书的章，记账却沿用，同样卡住。
+
+**第三个洞在宿主侧。** `entry/src/main/ets/pages/Index.ets:13643` 的 `requestAdjacentChapter()` 有一份自己的记账：
+
+```ts
+if (this.readerAdjacentChapterDelivered.has(chapterIndex)) { return; }
+```
+
+`readerAdjacentChapterPayload` 是一次性 `@State` 载荷，阅读页消费完就把页并进页表；页表窗口只有 ±1 章，宿主却以为「发过了就永远有效」。上游没有这种记账：`ReaderChapterInputWindow` 三槽常驻，窗口滑动时自然重排，`publishDirectReaderWindow`（`ReadBookController.kt:964-975`）每次发布前先 `ensureBoundaryPlaceholderPages`（`:1085-1108`）。
+
+**修法三处：**
+
+1. 阅读页 `:3412` 补上后半句，与 `:3449` 对齐：
+
+```ts
+if (this.deliveredAdjacentChapters.has(target) && this.hasChapterPages(target)) { continue; }
+```
+
+2. `onBookChanged()` 的换书分支补三行清账（与 `ReaderChapterPageCache.clear()` 同一处）：
+
+```ts
+this.pendingAdjacentChapters.clear();
+this.pendingAdjacentChapterAt.clear();
+this.deliveredAdjacentChapters.clear();
+```
+
+3. 宿主 `requestAdjacentChapter()` 删掉 `readerAdjacentChapterDelivered` 这道去重，改成「换书清在途」+「在途去重」两道；去重的权威交给阅读页一侧（它知道页还在不在）。
+
+**上机验证（2026-11-29，模拟器 Mate 90 Pro / 365x809vp / 密度 3.5，包 `io.legado.harmony`）**：
+
+| 阶段 | 页码序列 |
+| --- | --- |
+| 修前（单次 fling 到章末） | 停在 `11/11 1.0%` 不动，连拍八帧 md5 全同 |
+| 修后连滑四次 | `4/11 → 5/11 → 6/11 → 6/11` |
+| 修后连滑十次 | `7/11 → 8/11 → 8/11 → 9/11 → 10/11 → 10/11 → 11/11 → 1/10 → 1/10 → 2/10` |
+| 删诊断代码后连滑十二次 | `2/10 → 3/10 → 4/10 → 4/10 → 5/10 → 6/10 → 6/10 → 7/10 → 8/10 → 8/10 → 9/10 → 10/10` |
+| 再滑五次（跨章） | `10/10 → 1/11 → 1/11 → 2/11 → 3/11 → 3/11` |
+
+跨章那一跳（`11/11 → 1/10`、`10/10 → 1/11`）落到新章首页，不再卡在章末。
+
+**一条限制要记下来**：合成触摸注入测不出真实的惯性。`uitest uiInput swipe 598 2400 598 400 100`（100ms 滑 2000px，理论 5714vp/s）在设备上实测只得到 `velocityY = -126 vp/s`、总位移 `-19px`，被 `startReaderScrollFling` 的 `if (Math.abs(totalPx) < context.vp2px(8)) { return; }`（阈值 28px）直接拦掉 ⇒ **所有靠合成注入得出的「fling 后零位移」都是假阴性**，包括 8.4b 与 8.4c 里那几组 md5 对比。真机手指的惯性行为只能靠用户实机确认。
+
 ### 8.5 根因三：占位页落地后滑不出去（B-08，已修）
 
 章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3300-3325`）。修复前有两道闸门：
@@ -468,6 +531,8 @@ if (this.scrollGestureDragged) { return; }
 **追加（2026-11-29 第二轮）**：三条都修完之后回弹仍在，根因是 B-07 那一步里我自己写的钳位公式把「画面位置」与「换章余量」混成同一个值（见 8.4b）。这一条不在原表里，是修复过程中新引入的缺陷，已单独修正并上机验证。
 
 **追加（2026-11-29 第三轮，真因）**：回弹真正的来源不在 `applyReaderScrollDelta`，而在手势层——`GestureGroup(GestureMode.Parallel, …)` 让 `TapGesture` 与滚动的 `PanGesture` 同时成立，一次上滑在 Pan 走完之后又用抬手点触发了一次 `handleReaderTapAt`，把内容整页翻回去；另有 `event.offsetY` 累计基准跳变。两条都已修，上机页码单调递增（见 8.4c）。**这一节前面几轮的上机验证有一次是假阴性，已在 8.4c 末尾更正。**
+
+**追加（2026-11-29 第四轮）**：回弹修完后用户报「跨章节的连续拼接总是会出问题」。根因是邻章预排的记账只增不减 —— `prefetchAdjacentChapters`（`:3412`）判「已下发」时漏了 `hasChapterPages`，而页表窗口只有 ±1 章；三个记账集合换书也不清；宿主 `Index.ets` 另有一份同样的「已下发」记账。三处都已修，跨章落点恢复正常（见 8.4d）。
 
 **三条已于 2026-11-29 同批修完**，构建 `BUILD SUCCESSFUL in 27 s 406 ms`，改动集中在 `entry/src/main/ets/pages/ReaderPage.ets` 一个文件（68 增 68 删）。
 

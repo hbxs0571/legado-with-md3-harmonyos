@@ -544,7 +544,8 @@ struct Index {
    */
   private readerAdjacentChapterPending: Set<number> = new Set<number>();
   /** 已经下发过的邻章章号；防止同一章反复读盘。 */
-  private readerAdjacentChapterDelivered: Set<number> = new Set<number>();
+  /** 上一次邻章请求所属的书；换书时在途/已下发的记账全部作废（见 requestAdjacentChapter）。 */
+  private readerAdjacentChapterBookId: string = '';
   /**
    * 上游 `setComposeVisibleBodyTextPositionProvider`（ReadBookController.kt:2639-2645）：
    * 阅读页在 aboutToAppear 里注册「屏幕第一行正文在哪」的查询闭包，
@@ -13646,7 +13647,14 @@ private canWriteInto(dir: string): boolean {
    *
    * `readChapter` 不依赖 UIContext，任意上下文可调；它会走
    * `applyChapterContentAsync`（含一次 taskpool 往返替换规则），单章几十到几百毫秒。
-   * 三道去重：同一章在途、已是当前章、已经下发过，直接返回，避免每次重排都读一遍盘。
+   * 两道去重：同一章在途、已是当前章，直接返回，避免每次重排都读一遍盘。
+   *
+   * 刻意**不**记「已经下发过」：载荷是一次性的 `@State`，阅读页消费后把页并进
+   * 窗口页表，而页表窗口只有 ±1 章（`mergeChapterPages`）——往前读两章，早先
+   * 下发过的那一章页就被淘汰了，此时阅读页会重新请求，宿主若按「已下发」拒绝，
+   * 那一章就永远排不出来，跨章只能靠占位页承接。去重的权威在阅读页一侧
+   * （`deliveredAdjacentChapters` + `hasChapterPages`），它知道页还在不在。
+   * 上游同样没有这种记账，靠 `ReaderChapterInputWindow` 三槽常驻 + `isPlaceholder` 判定。
    *
    * 阅读页两侧同时预读（上游 `ReaderChapterInputWindow` 三槽常驻），所以去重按章
    * 记账。两次读盘各自回写 `readerAdjacentChapterPayload`——每次赋值都是一次
@@ -13657,8 +13665,13 @@ private canWriteInto(dir: string): boolean {
    */
   private async requestAdjacentChapter(chapterIndex: number): Promise<void> {
     if (chapterIndex < 0 || chapterIndex === this.selectedBook.chapterIndex) { return; }
+    // 换书就把记账全部作废：这两个集合按章号记，换书之后同一个章号指向的是
+    // 另一本书的章，留着会让新书的同号章节被误判成「已在途/已下发」而永不请求。
+    if (this.readerAdjacentChapterBookId !== this.selectedBook.id) {
+      this.readerAdjacentChapterBookId = this.selectedBook.id;
+      this.readerAdjacentChapterPending.clear();
+    }
     if (this.readerAdjacentChapterPending.has(chapterIndex)) { return; }
-    if (this.readerAdjacentChapterDelivered.has(chapterIndex)) { return; }
     const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
     const title = chapters[chapterIndex];
     if (title === undefined) { return; }
@@ -13677,7 +13690,6 @@ private canWriteInto(dir: string): boolean {
     if (chapterIndex === this.selectedBook.chapterIndex) { return; }
     // 章号与正文编在一份载荷里一次赋值，阅读页不会看到「新章号 + 旧正文」的中间帧。
     this.readerAdjacentChapterPayload = `${chapterIndex}\u0000${content}`;
-    this.readerAdjacentChapterDelivered.add(chapterIndex);
     console.info(`[ReaderBench] adjacentRead chapter=${chapterIndex} ms=${Date.now() - startedAt} ` +
       `length=${content.length}`);
   }
