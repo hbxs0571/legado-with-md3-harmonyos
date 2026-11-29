@@ -4,7 +4,7 @@
 > 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,758 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
 > 一句话结论：**上一轮报的「缺 17 个参数」不成立**，那 17 个键只在「内嵌 Tiny 形态」渲染，三处应用级入口不渲染它们，缺传无害。真正的问题不是缺键，是四个挂载点各自手写 300+ 行传参、没有单一事实源，已经漂移出 19 个不一致键。
 
-> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-15）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
+> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08，2026-11-29 第二轮补了 8.4b）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-15）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
 
 ## 最高约束：先查上游，再决定怎么修
 
@@ -345,6 +345,37 @@ if (result.crossing === ReaderScrollCrossing.NONE && result.hitBoundary && !hasN
 
 3. 补上「邻页为 null」支（`:4830`，对应上游 `ReaderCanvasSurface.kt:642-652`）：`crossing === NEXT` 且 `window.next === undefined` 时停当前页边界、记 `pendingChapterScrollVp`、置 `chapterBoundaryContinuation`、直接 `return true` 发换章，**不写 `currentPageIndex`**。
 
+### 8.4b 根因四：边界钳位把「画面位置」与「换章余量」混成同一个值（2026-11-29 第二轮）
+
+B-06 / B-07 修完之后，回弹仍然存在（用户 2026-11-29 反馈：「不管是向上还是向下，都会有回弹。但是正常点击侧边翻页不会有回弹。」）。用屏幕叠加读数把 `scrollOffset` 逐帧打出来，定位到的是**修 B-07 时写的钳位公式**，不是 `ReaderScrollPolicy`：
+
+```ts
+// 修复前（三处边界分支都是这一句）
+const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
+const clampedOffsetVp = Math.max(-currentExtentVp, Math.min(0, rawOffsetVp));
+this.scrollOffset = clampedOffsetVp;
+this.pendingChapterScrollVp = clampedOffsetVp;   // ← 同一个值又被当成换章余量
+```
+
+`scrollOffset` 是**画面位置**（负值表示往后读了多少），`pendingChapterScrollVp` 是**越过页边界的余量**，两者量纲相同但语义不同。写成同一个值之后：
+
+1. 拖动时画面被允许滚到页底（例如 `-724vp`，页高 724vp），这是对的；
+2. 但 `-724` 同时被记进 `pendingChapterScrollVp`；
+3. 换章后 `applyReaderPages` 拿它钳新页落点（`Math.max(-landingExtentVp, Math.min(0, this.pendingChapterScrollVp))`）⇒ 新页从 `724vp` 处开始画，**比正确落点多跳了整整一页高**；
+4. 用户看到的就是「松手弹回」。
+
+上游没有这个问题：`ReaderScrollState.kt` 的 `apply` 只返回一个 `offsetPx`，`ReaderCanvasSurface.kt:629-658` 的 `applyScrollResult` 在 `newWindow == null` 时写的是 `minOf(0f, current.scrollViewportExtentPx() - current.scrollExtentPx)`（**停在当前页边界**，页比视口高停页底、页比视口矮停页顶），注释原文「这次越界偏移是相对邻页坐标系的，直接写入会把当前页画到页外」。
+
+**修复**（三处，`entry/src/main/ets/pages/ReaderPage.ets`）：
+
+| 分支 | 修复前 | 修复后 |
+| --- | --- | --- |
+| NEXT 真边界 | `scrollOffset = pendingChapterScrollVp = max(-extent, min(0, raw))` | `scrollOffset = px2vp(min(0, viewportPx - extentPx))`（停页边界，对齐上游）；`pendingChapterScrollVp = rawOffsetVp + currentExtentVp`（只记越过页底多少） |
+| PREVIOUS 真边界 | 同上（正向上限 `previousExtentVp`） | `scrollOffset = 0`（对齐上游 PREVIOUS 的 `0f`）；`pendingChapterScrollVp = min(previousExtentVp, rawOffsetVp)` |
+| NEXT 邻页未就绪 | 与 NEXT 真边界同错 | 与 NEXT 真边界同一套 |
+
+**上机验证（2026-11-29，模拟器 Mate 90 Pro / 365x809vp / 密度 3.5，包 `io.legado.harmony`）**：连滑八次（`uinput -T -d 598 2200` + `-m 598 2200 598 700 900` + `-u 598 700`），八张截图字节数各不相同（手势生效、页面在推进）；再取三次「滑完立即截」与「2 秒后截」，`md5sum` **三对全同**（`bc38bba9…` / `e7c2c160…` / `1c2e4fd1…`）⇒ 松手后画面零位移。对照：同三次的「滑前」与「滑后」三对全不同 ⇒ 滑动确实改变了画面，零位移不是手势失效造成的假象。
+
 ### 8.5 根因三：占位页落地后滑不出去（B-08，已修）
 
 章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3300-3325`）。修复前有两道闸门：
@@ -367,10 +398,12 @@ if (result.crossing === ReaderScrollCrossing.NONE && result.hitBoundary && !hasN
 | 编号 | 等级 | 类别 | 位置 | 现象 | 影响 | 根因 |
 | --- | --- | --- | --- | --- | --- | --- |
 | B-06 | 高 | 功能 | ~~`ReaderPage.ets:4761`~~ → `:4759`（已修） | 纵向滚动的视口取整窗高，上游取正文区高（`ReaderCanvasSurface.kt:1899-1900`） | 走进无下一页钳位分支时 `minOf(0, viewport - extent)` 在本地恒为正，offset 被抹回 0（页顶）；上游得 −20（页底）。松手 fling 逐帧重算同一值，表现为立刻回弹 | 视口口径没有跟着页眉页脚一起收窄 |
-| B-07 | 高 | 功能 | ~~`:4781-4782`、`:4796-4812`~~ → `:4775`/`:4776`、`:4788`、`:4803`、`:4830`（已修） | `hasNextPage` 只按页表判断，缺上游「窗口有下一页或还有下一章」的第二段；兜底的记余量加发换章分支嵌在永远进不去的 crossing 分支内 | 邻章未预排或无占位页时换章请求完全不发，卡在章末；`pendingChapterScrollVp` 永不写入；`scrollDrivenHandoffChapter` 也不置 | 两套语义并存（`reader/ReaderPageIdentity.ets:150-153` 正确、`:4782` 错误），死分支无静态检查拦 |
+| B-07 | 高 | 功能 | ~~`:4781-4782`、`:4796-4812`~~ → `:4775`/`:4776`、`:4788`、`:4803`、`:4830`（已修；钳位公式见 8.4b，第二轮已改） | `hasNextPage` 只按页表判断，缺上游「窗口有下一页或还有下一章」的第二段；兜底的记余量加发换章分支嵌在永远进不去的 crossing 分支内 | 邻章未预排或无占位页时换章请求完全不发，卡在章末；`pendingChapterScrollVp` 永不写入；`scrollDrivenHandoffChapter` 也不置 | 两套语义并存（`reader/ReaderPageIdentity.ets:150-153` 正确、`:4782` 错误），死分支无静态检查拦 |
 | B-08 | 中 | 功能 | ~~`:3308`、`:3322`~~ → 闸门已删，`insertBoundaryPlaceholders` 在 `:3300`（已修） | 流式分页期间与本章无真页时不补占位页，占位页插在表尾 | 滚进占位页后 `hasNextPage = false`，B-06 与 B-07 叠加，占位页「继续滑动加载下一章」滑不出去，松手弹回它自己的顶部 | 占位页只在整章排完时补，流式期没有别的承接物 |
 
 三条里 B-06 与 B-07 必须一起修：只修 B-06，落点变成页底但换章仍然不发，用户停在章末；只修 B-07，换章能发但走进钳位时的落点仍是页顶，观感还是回弹。
+
+**追加（2026-11-29 第二轮）**：三条都修完之后回弹仍在，根因是 B-07 那一步里我自己写的钳位公式把「画面位置」与「换章余量」混成同一个值（见 8.4b）。这一条不在原表里，是修复过程中新引入的缺陷，已单独修正并上机验证。
 
 **三条已于 2026-11-29 同批修完**，构建 `BUILD SUCCESSFUL in 27 s 406 ms`，改动集中在 `entry/src/main/ets/pages/ReaderPage.ets` 一个文件（68 增 68 删）。
 
@@ -472,6 +505,7 @@ sed -n "629,670p" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado
   - ③ 反向下滑 `uitest uiInput swipe 598 800 598 2300 300` → `b06-p4.jpeg`：回到第三章两行区域，进度 50.0%，与 p1 比对 diff 4.062%（只差状态栏时间与进度数字）⇒ 反向滚动无跳变。
   - ④ **fling 落定零回弹（8.3 的核心验收点）**：`uitest uiInput fling 598 2200 598 700 3000` → 立即截 `b06-p5.jpeg`，2 秒后再截 `b06-p6.jpeg`，两张 **diff 0 = 0.000%** ⇒ 松手惯性滑行落定后画面零位移，**没有「一松手就回滚弹回去」**。
   - 结论：三条的用户可见症状（章末滑不动、松手回弹、跨章断开）在真机上均未复现。
+- **第二轮修复（8.4b）已上机验证**：三次滑动「滑完立即截」与「2 秒后截」md5 三对全同，同三次「滑前 / 滑后」三对全不同 ⇒ 松手零位移、且手势确实生效。
 - **没核 `:2544` 与 `:5157` 两处同款口径**（分页模式的翻页动画、书目下拉的滚动），它们不在纵向滚动阅读路径上。
 - **8.7.4 的门禁脚本已建**（`scripts/semantic-dup-check.py`，2026-11-29），正反两向都验过（全仓 0 命中 / 反例 2 处命中）。但它只覆盖 R1 这一种语义，其余「同语义两套写法」尚未加规则。
 

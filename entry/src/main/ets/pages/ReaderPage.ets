@@ -4786,15 +4786,20 @@ export struct ReaderPage {
     // 分支恒不可达——`pendingChapterScrollVp` 在章末永远不写、换章请求永远不发。
     // 改成独立分支后，判据是「没给 crossing、撞了边界、业务上没有下一页」。
     if (result.crossing === ReaderScrollCrossing.NONE && result.hitBoundary && !hasNextPage) {
-      // 书里确实没有下一页：这里是真边界。把位移钳在「本页刚好滚出屏幕」之内，
-      // 记进 `pendingChapterScrollVp` 供换章落点消费，再让调用方发换章请求。
-      // 用 `result.offsetPx` 的 crossing 残差不行——残差越过即归零，画面会被
-      // 拽回原页，所以用带上限的单调位移。
+      // 书里确实没有下一页：这里是真边界。
+      //
+      // 2026-11-29 修（滚动回弹）：这里原本把「画面位置」与「换章余量」混成一个
+      // `clampedOffsetVp`，导致换章后落点多跳整整一页高 —— 用户看到的就是松手弹回。
+      // 两者语义不同，必须分开算：
+      //   · `scrollOffset`（画面位置）停在当前页边界，对齐上游 `applyScrollResult`
+      //     的 `minOf(0f, viewport - extent)`（`ReaderCanvasSurface.kt:642-652`）：
+      //     页比视口高就停在页底、页比视口矮就停在页顶，不再跟着手指滚出页外。
+      //   · `pendingChapterScrollVp`（换章余量）只记「越过页底多少」，让新章落点
+      //     接在用户真正滑到的地方。
       const currentExtentVp = context.px2vp(currentExtentPx);
       const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
-      const clampedOffsetVp = Math.max(-currentExtentVp, Math.min(0, rawOffsetVp));
-      this.scrollOffset = clampedOffsetVp;
-      this.pendingChapterScrollVp = clampedOffsetVp;
+      this.scrollOffset = context.px2vp(Math.min(0, viewportExtentPx - currentExtentPx));
+      this.pendingChapterScrollVp = rawOffsetVp + currentExtentVp;
       this.chapterBoundaryContinuation = true;
       this.paintReaderCanvas();
       // 后面还有下一章才需要换章；全书末页就只是滚到头。
@@ -4815,9 +4820,11 @@ export struct ReaderPage {
       // `docs/KNOWN-ISSUES.md`，不是漏做。
       const previousExtentVp = context.px2vp(previousExtentPx);
       const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
-      const clampedOffsetVp = Math.max(0, Math.min(previousExtentVp, rawOffsetVp));
-      this.scrollOffset = clampedOffsetVp;
-      this.pendingChapterScrollVp = clampedOffsetVp;
+      // 与章末同一套分离（2026-11-29 修）：画面停在页顶，余量只记「越过页顶多少」。
+      // 上游 `applyScrollResult` 在 PREVIOUS 且邻页未就绪时直接 `0f`
+      // （`ReaderCanvasSurface.kt:647-651`），画面不越过页顶。
+      this.scrollOffset = 0;
+      this.pendingChapterScrollVp = Math.min(previousExtentVp, rawOffsetVp);
       this.chapterBoundaryContinuation = true;
       this.paintReaderCanvas();
       return this.getChapterIndex() > 0;
@@ -4830,9 +4837,9 @@ export struct ReaderPage {
       if (window.next === undefined) {
         const currentExtentVp = context.px2vp(currentExtentPx);
         const rawOffsetVp = this.scrollOffset + context.px2vp(deltaPx);
-        const clampedOffsetVp = Math.max(-currentExtentVp, Math.min(0, rawOffsetVp));
-        this.scrollOffset = clampedOffsetVp;
-        this.pendingChapterScrollVp = clampedOffsetVp;
+        // 同上（2026-11-29 修）：画面停在页底，余量只记越过量。
+        this.scrollOffset = context.px2vp(Math.min(0, viewportExtentPx - currentExtentPx));
+        this.pendingChapterScrollVp = rawOffsetVp + currentExtentVp;
         this.chapterBoundaryContinuation = true;
         this.paintReaderCanvas();
         return this.getChapterIndex() + 1 < this.getChapterCount();
