@@ -49,6 +49,16 @@ export interface DownloadTask {
   progressCompleted: number;
   /** 当前阶段总数；正文阶段恒为 1（上游 `reportContentDownloadProgress` 就是 `completed=0, total=1`）。 */
   progressTotal: number;
+  /**
+   * 这一章累计失败次数，对齐上游 `ReadBook.downloadFailChapters`（`ReadBook.kt:199`）。
+   *
+   * 上游用它做预下载的跳过判据：`if ((downloadFailChapters[i] ?: 0) >= 3) continue`
+   * （`ReadBook.kt:1938` / `:1950`），即同一章失败三次后预下载不再碰它。
+   * 计数放在任务对象上而不是另建一张表：任务在 `tasks` 里跨多次入队存活，
+   * 天然承担上游那张 Map 的生命周期；成功时清零（对齐 `CacheBookModel.kt:833`
+   * 的 `downloadFailChapters.remove`），失败时 +1（`:838-839` / `:844-845`）。
+   */
+  failCount: number;
 }
 
 export interface DownloadSnapshot {
@@ -149,14 +159,14 @@ export class ChapterDownloadQueue {
         // 已经下过：直接记 done，让界面一进来就显示对勾，而不是「未下载」。
         const cached: DownloadTask = {
           bookUrl: bookUrl, chapterIndex: chapter.index, state: 'done',
-          phase: 'content', progressCompleted: 1, progressTotal: 1
+          phase: 'content', progressCompleted: 1, progressTotal: 1, failCount: 0
         };
         ChapterDownloadQueue.tasks.set(key, cached);
         continue;
       }
       const task: DownloadTask = {
         bookUrl: bookUrl, chapterIndex: chapter.index, state: 'queued',
-        phase: 'content', progressCompleted: 0, progressTotal: 1
+        phase: 'content', progressCompleted: 0, progressTotal: 1, failCount: 0
       };
       ChapterDownloadQueue.tasks.set(key, task);
       ChapterDownloadQueue.books.set(bookUrl, book);
@@ -448,6 +458,77 @@ export class ChapterDownloadQueue {
     ChapterDownloadQueue.downloadOrder.push(bookUrl);
   }
 
+  /**
+   * 单章累计失败次数，对齐上游 `ReadBook.downloadFailChapters[index]`。
+   * 预下载用它做跳过判据（三次即放弃），没有任务时按 0 计。
+   */
+  static failCountOf(bookUrl: string, chapterIndex: number): number {
+    const task = ChapterDownloadQueue.tasks.get(taskKey(bookUrl, chapterIndex));
+    return task === undefined ? 0 : task.failCount;
+  }
+
+  /**
+   * 预下载单章入队（对齐上游 `ReadBook.downloadIndex` 走的 `download(scope = downloadScope, ...)`）。
+   *
+   * 与 `enqueue` 的两点区别，都是上游的既有语义：
+   * ① 不摘 `stoppedBooks` / `pausedBooks` / `globalPaused`——用户主动停掉的书不会因为
+   *    预下载而自己复活（上游 `downloadIndex` 直接调 `download(...)`，不经过
+   *    `CacheBookModel.enqueue`，所以没有复活效果）；
+   * ② 已缓存或已在队里的章直接返回 false，不重复入队（对齐 `BookHelp.hasContent` 判据与
+   *    `addLoading` 的去重）。
+   *
+   * 失败过的章**要允许重试**：上游 `addLoading` 只判 `loadingChapters`（在途），失败的章下一次
+   * 预下载还会再试，直到 `downloadFailChapters[i] >= 3` 才被跳过（`ReadBook.kt:1938`/`:1950`）。
+   * 所以这里遇到 `state === 'failed'` 的任务要复活它并保留 `failCount`，否则「失败三次才放弃」
+   * 会退化成「失败一次就放弃」。
+   *
+   * 返回是否真的新入队。
+   */
+  static prefetch(book: Book, chapter: BookChapter): boolean {
+    const provider = ChapterDownloadQueue.provider;
+    if (provider === undefined) {
+      return false;
+    }
+    const bookUrl = ChapterDownloadQueue.bookKey(book);
+    if (bookUrl.length === 0) {
+      return false;
+    }
+    const key = taskKey(bookUrl, chapter.index);
+    const existing = ChapterDownloadQueue.tasks.get(key);
+    if (existing !== undefined) {
+      if (existing.state !== 'failed') {
+        return false;
+      }
+      // 复活失败过的章：保留 failCount（上游 `downloadFailChapters` 只在成功时移除）。
+      existing.state = 'queued';
+      existing.error = undefined;
+      existing.phase = 'content';
+      existing.progressCompleted = 0;
+      existing.progressTotal = 1;
+      ChapterDownloadQueue.books.set(bookUrl, book);
+      ChapterDownloadQueue.chapters.set(key, chapter);
+      ChapterDownloadQueue.pending.push(existing);
+      ChapterDownloadQueue.publish();
+      ChapterDownloadQueue.run();
+      return true;
+    }
+    const task: DownloadTask = {
+      bookUrl: bookUrl, chapterIndex: chapter.index,
+      state: provider.isChapterCached(book, chapter) ? 'done' : 'queued',
+      phase: 'content', progressCompleted: 0, progressTotal: 1, failCount: 0
+    };
+    ChapterDownloadQueue.tasks.set(key, task);
+    if (task.state === 'done') {
+      return false;
+    }
+    ChapterDownloadQueue.books.set(bookUrl, book);
+    ChapterDownloadQueue.chapters.set(key, chapter);
+    ChapterDownloadQueue.pending.push(task);
+    ChapterDownloadQueue.publish();
+    ChapterDownloadQueue.run();
+    return true;
+  }
+
   /** 清空所有记账（换账号/测试用，不删磁盘缓存）。 */
   static reset(): void {
     ChapterDownloadQueue.pending = [];
@@ -503,6 +584,8 @@ export class ChapterDownloadQueue {
       task.phase = 'content';
       task.progressCompleted = 1;
       task.progressTotal = 1;
+      // 成功即清零，对齐上游 `CacheBookModel.kt:833` 的 `downloadFailChapters.remove(chapter.index)`。
+      task.failCount = 0;
       ChapterDownloadQueue.publish();
       if (!allowCache) {
         // 已被停止：不再继续抓图片，与「停止后不再写缓存」同一条口径。
@@ -528,15 +611,19 @@ export class ChapterDownloadQueue {
       }).catch((error: Error) => {
         // 图片抓失败不推翻正文：正文已经落盘，标 done 更接近上游「图片失败只记 failures」。
         // 但本地没有单独的图片失败计数，保守起见仍标 failed，让用户能重跑这一章。
+        // 失败计数 +1，对齐上游 `CacheBookModel.kt:838-839`（图片阶段失败也计入
+        // `downloadFailChapters`，预下载据此在三次后跳过该章）。
         task.state = 'failed';
         task.error = error.message;
+        task.failCount += 1;
         ChapterDownloadQueue.publish();
         ChapterDownloadQueue.step();
       });
     }).catch((error: Error) => {
-      // 失败不重试，标 failed 继续下一章。
+      // 失败不重试，标 failed 继续下一章。失败计数 +1，对齐上游 `CacheBookModel.kt:844-845`。
       task.state = 'failed';
       task.error = error.message;
+      task.failCount += 1;
       ChapterDownloadQueue.publish();
       ChapterDownloadQueue.step();
     });

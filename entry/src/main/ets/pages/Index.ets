@@ -1,6 +1,7 @@
 import { DURATION_FADE } from '../components/UiTokens';
 import { AppRoute, Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType, ProfileRoute } from '../model/Book';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
+import { ChapterPreDownload } from '../bookSource/ChapterPreDownload';
 import { AppLog } from '../lib/AppLog';
 import { BookGroup, BookGroupDraft } from '../model/BookGroup';
 import { HomePage } from './HomePage';
@@ -6907,6 +6908,9 @@ struct Index {
     } else {
       if (!this.isReaderFamilyRoute(this.route)) {
         this.revokeReaderGrant();
+        // 离开阅读器取消预下载（对齐上游 `ReadBookViewModel.handleOnDispose()` → `cancelPreDownloadTask()`，
+        // `ReadBookViewModel.kt:1689`）。目录/书签等阅读器子页仍算在阅读器内，不取消。
+        ChapterPreDownload.cancel();
       }
       this.stopReaderAmbientLightWatch();
       this.readerDayNightReminderText = '';
@@ -13995,6 +13999,8 @@ private canWriteInto(dir: string): boolean {
     // 同样不会在正文到达时再动一次路由。
     console.info(`[ReaderBench] selectChapter readMs=${Date.now() - readStartedAt} ` +
       `totalMs=${Date.now() - selectStartedAt} title=${title}`);
+    // 换章收尾排一轮预下载（对齐上游 `ReadBook.kt:1285`：换章流程末尾 `upReadTime(); preDownload()`）。
+    this.scheduleChapterPreDownload();
   }
   /**
    * 阅读页要邻章正文时调用（页层批次 4，邻章预排）。
@@ -14197,6 +14203,26 @@ private canWriteInto(dir: string): boolean {
   /** 下载与缓存设置（:484）：启动时把偏好读进内存，供 BookRepository 的正文缓存上限取值。 */
   private async restoreCacheSettings(context: Context): Promise<void> {
     await CacheSettingsRepository.load(context);
+  }
+
+  /**
+   * 按当前阅读位置排一轮预下载（对齐上游 `ReadBook.preDownload()`，`ReadBook.kt:1929-1960`）。
+   *
+   * 上游两个调用点：`onComposeManualPageCommitted()`（`:1081`，手动翻页提交后）与换章收尾
+   * （`:1285`）。本地对应 `onReaderPageChanged` 与 `selectChapter` 两处，都调这里。
+   *
+   * 章节目录用 `BookRepository.cachedChapters` 的内存副本，不再查库：上游逐章
+   * `bookChapterDao.getChapter`，但它在同一轮里对每一章各查一次，本地一次取整表更省，
+   * 语义等价（都是「按 index 取到那一章」）。
+   */
+  private scheduleChapterPreDownload(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const book = this.selectedBook;
+    const chapterIndex = book.chapterIndex ?? 0;
+    ChapterPreDownload.schedule(context, book, chapterIndex);
   }
 
   /**
@@ -15248,7 +15274,7 @@ private canWriteInto(dir: string): boolean {
             onRegisterVisibleBodyTextPosition: (provider: () => ReaderVisibleTextPosition | undefined) => {
               this.visibleBodyTextProvider = provider;
             },
-            onReaderPageChanged: () => { this.readerPageChangedSinceAloudPause = true; },
+            onReaderPageChanged: () => { this.readerPageChangedSinceAloudPause = true; this.scheduleChapterPreDownload(); },
             onOpenReadAloudDefaultInterface: () => this.openReadAloudDefaultInterface(),
             readAloudSpan: this.readAloudSpan,
             // 批6：朗读胶囊 —— 只做应用内浮层，退出阅读器即消失。

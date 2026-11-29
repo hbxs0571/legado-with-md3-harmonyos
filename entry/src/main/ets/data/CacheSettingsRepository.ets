@@ -23,7 +23,16 @@ export interface CacheSettings {
   /** 页面原有 6 个滑块的当前值（批9 让它们真的能存） */
   updateSearchThreads: number;
   bookDownloadThreads: number;
+  /**
+   * 向后预下载章数，默认 10。对应上游 `ReadSettings.preDownloadNum`（`ReadSettings.kt:58`）：
+   * 「向后」= 当前章**之后**的 N 章。0 视为关闭。
+   * 注意本地字段名与上游方向词相反，别照字面读：`preloadBehind` 是往后（后续章节）。
+   */
   preloadBehind: number;
+  /**
+   * 向前预下载章数，默认 0。对应上游 `ReadSettings.preDownloadNumPrev`（`ReadSettings.kt:59`）：
+   * 「向前」= 当前章**之前**的 N 章。0 视为关闭。
+   */
   preloadAhead: number;
   imageDrawCacheMb: number;
   comicKeepCount: number;

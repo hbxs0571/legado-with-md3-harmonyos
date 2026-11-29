@@ -159,8 +159,11 @@ export struct AppDownloadCacheSettingsPage {
           UiSection({ title: '下载' }) {
             UiSlider({ title: '更新和搜索线程', detail: '控制更新和搜索线程的并发数量。数值越高越不稳定', value: this.cacheSettings.updateSearchThreads, minValue: 1, maxValue: 256, onChange: (v: number) => { this.cacheSettings.updateSearchThreads = v; this.saveSettings(); } })
             UiSlider({ title: '书籍缓存下载线程', detail: '控制离线缓存章节下载的并发数量。数值越高越不稳定', value: this.cacheSettings.bookDownloadThreads, minValue: 1, maxValue: 8, onChange: (v: number) => { this.cacheSettings.bookDownloadThreads = v; this.saveSettings(); } })
-            UiSlider({ title: '向后预下载', value: this.cacheSettings.preloadBehind, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.preloadBehind = v; this.saveSettings(); } })
-            UiSlider({ title: '向前预下载', value: this.cacheSettings.preloadAhead, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.preloadAhead = v; this.saveSettings(); } })
+            // 上游 `DownloadCacheConfigScreen.kt:127-154` 两项都在「下载」组，description 是
+            // `pre_download_s`「预先下载向后 %s 章正文」/`pre_download_prev_s`「预先下载向前 %s 章正文」
+            // （`values-zh-rCN/strings.xml:1139-1143`），0 视为关闭。
+            UiSlider({ title: '向后预下载', detail: `预先下载向后 ${this.cacheSettings.preloadBehind} 章正文`, value: this.cacheSettings.preloadBehind, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.preloadBehind = v; this.saveSettings(); } })
+            UiSlider({ title: '向前预下载', detail: `预先下载向前 ${this.cacheSettings.preloadAhead} 章正文`, value: this.cacheSettings.preloadAhead, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.preloadAhead = v; this.saveSettings(); } })
             // 上游无此字段，本地架构差异（整本正文缓存策略）引入；detail 为本地可读说明。
             UiSlider({showDivider: false, title: '整本正文内存缓存上限', detail: '单位 MB；超过就不缓存整本正文', value: this.cacheSettings.bookContentCacheMb, minValue: 1, maxValue: 512, onChange: (v: number) => { this.cacheSettings.bookContentCacheMb = v; this.saveSettings(); } })
           }

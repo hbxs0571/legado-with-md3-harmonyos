@@ -550,15 +550,15 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 ## 阅读配置行登记（READER-CONFIG.md 的未接行）
 
-本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **6 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
+本节登记 [READER-CONFIG 对照表](parity/READER-CONFIG.md) A–G 块里 **4 行 `未接`** 的「为什么不修」。编号 `KI-<块><组>` 与对照表「备注」列的标记一一对应，组内逐行列出覆盖的对照表行。**本节只登记不实施，本轮不改 `.ets` 代码。**
 
-> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 **6 行**（189 行 = 183 已接 / 6 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
+> 数字沿革：本节最初写于 r297，当时是 97 行 `未接`；r300–r316 深色模式与阅读配置各批落地后降到 11 行；2026-11-30 复核 KI-A5（三项）与 KI-D3 均已接完后实测为 8 行；同日再复核 KI-A8 与 KI-A10 也已完成接线，现为 6 行；**2026-11-30 又接上 KI-A11（向后/向前预下载两行），现为 4 行**（189 行 = 185 已接 / 4 未接 / 0 不适用，用 `python scripts/reader-config-pending.py` 复算）。
 >
-> **2026-11-05 拆分**：本节原来把 30 个 KI 组全放在这里（含 22 个已实现组，516 行），占掉了整份文件的三分之一。现在只留 4 个仍未接的组（A4/A11/A12/C6；A5、A8、A10 与 D3 已于 2026-11-30 复核解决，条目保留作索引），22 个已实现组的全文移到了 `docs/history/known-issues/reader-config-landed.md`（本机归档，不随公开仓库发布）。组的编号、标题、正文一字未改；对照表「备注」列的 `KI-xx` 标记仍指向本节——组标题不是标题级元素，从来没有独立锚点，所以搬迁不影响任何链接。
+> **2026-11-05 拆分**：本节原来把 30 个 KI 组全放在这里（含 22 个已实现组，516 行），占掉了整份文件的三分之一。现在只留 3 个仍未接的组（A4/A12/C6；A5、A8、A10、A11 与 D3 已于 2026-11-30 复核解决，条目保留作索引），22 个已实现组的全文移到了 `docs/history/known-issues/reader-config-landed.md`（本机归档，不随公开仓库发布）。组的编号、标题、正文一字未改；对照表「备注」列的 `KI-xx` 标记仍指向本节——组标题不是标题级元素，从来没有独立锚点，所以搬迁不影响任何链接。
 
 判定口径按[项目范围](PROJECT.md)：**在线书源抓取、RSS、TTS 朗读、WebDAV 自 2026-11-09 起已纳入范围、尚未排期**（见 `PROJECT.md:24-44` 的「在线服务」节），依赖它们的上游行为记「**要接，待排期**」而不记「不接」；仍在[范围之外](PROJECT.md)（`PROJECT.md:46-48`）的是 AI 在线服务、云同步与额外设备形态，这些不因开关已上屏而算已实现，记「不接」。上游没有的行为一律不补。凡上游行为在本地已有等价实现、或上游分支在本平台根本不存在，直接记「不接」；其余记「要接，待排期」并写补法。
 
-与字段口径的关系：本节按 **A–G 明细表的行**登记（现 6 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
+与字段口径的关系：本节按 **A–G 明细表的行**登记（现 4 行）。对照表 §一 1.5 按**上游声明名**判定的 112 项里，另有 9 项判「不接」但不对应任何 KI 组，理由直接写在 1.5 表内，不在此重复——`menuBgColor`、`menuBgColorNight`、`menuAcColor`、`menuAcColorNight`、`menuBottomCornerRadius`、`menuBottomHorizontalMargin`、`menuBottomBottomMargin`（都是上游 `Config` 里 `@Transient` 的主题包承载字段，上游没有用户设置入口）、`readStyleSelect`、`comicStyleSelect`（图片书/漫画，本地无该内容形态，明细表 A 块已判 `不适用`）。两个口径不可相加。
 
 ### A 阅读界面基础
 
@@ -590,9 +590,9 @@ val shadowY = (frame.touch.y + (if (reverse) 1 else -1) * 25f * 1.414f * sin(ang
 
 **保留本条只为索引，不再是待办。**
 
-**KI-A11 预下载两项（要接，待排期）** —— 覆盖 A-19 向后预下载章节数（`preDownloadNum`，`ReadSettings.kt:58`，默认 10）、A-20 向前预下载章节数（`preDownloadNumPrev`，`:59`，默认 0）。
+**KI-A11 预下载两项（已解决，2026-11-30）** —— 覆盖 A-19 向后预下载章节数（`preDownloadNum`，`ReadSettings.kt:58`，默认 10）、A-20 向前预下载章节数（`preDownloadNumPrev`，`:59`，默认 0）。**保留本条只为索引，不再是待办。**
 
-**复核（r348）：原判断「`AppDownloadCacheSettingsPage.ets:31` 是预览页、滑块无持久化」为误。** 该文件 186 行、`:31` 是 `@State cacheSettings` 初始化；两个滑块在 `:161`/`:162`，落盘走 `saveSettings()` → `data/CacheSettingsRepository.ets`（字段 `preloadBehind`/`preloadAhead`，默认 10/0，读 `:92`/`:93`、写 `:121`/`:122`），往返正常。真缺口是**除仓储与设置页外全仓零消费**（`preloadBehind\|preloadAhead\|preDownloadNum` 共 12 处命中，全在这两处）→ 调大不驱动任何缓存动作。仍记「要接，待排期」：预下载服务于在线书源的离线缓存，后者自 2026-11-09 起已纳入范围、尚未排期（[PROJECT.md](PROJECT.md) `:24-44`）。补法：随下载缓存子系统与在线书源一起接入。
+**已实现（2026-11-30）**：新增 `entry/src/main/ets/bookSource/ChapterPreDownload.ets`，照上游 `ReadBook.kt:1929-1960 preDownload()` 逐条还原——本地书直接返回；`backward = preloadBehind`（对应 `preDownloadNum`）、`forward = preloadAhead`（对应 `preDownloadNumPrev`），两者都 ≤0 就整轮结束；向后从 `durChapterIndex + 1` 到 `min(+backward, chapterSize)`，向前从 `durChapterIndex - 1` `downTo max(-forward, 0)`；每章先跳已缓存、再跳失败三次以上的，然后按 1000ms 节流入队（对齐上游 `delay(1000)`）。本地无协程，用「自增代号 + 串行 await」对齐上游 `preDownloadTask?.cancel()`，队列本身串行恒 1 对应上游 `Semaphore(2)`。`ChapterDownloadQueue.DownloadTask` 新增 `failCount`（成功清零、失败 +1、`prefetch` 遇 `failed` 复活并保留计数），`ChapterDownloadQueue.prefetch` 是预下载专用入队口（不摘 `stoppedBooks`/`pausedBooks`/`globalPaused`，与上游 `downloadIndex` 直接调 `download(...)` 一致）。接线点：`Index.ets:15251`（翻页提交）与 `:13996`（换章收尾）调 `scheduleChapterPreDownload()`；`:6899` 离开阅读族路由时 `ChapterPreDownload.cancel()`。两个滑块的说明文案也补上了上游 `pre_download_s` / `pre_download_prev_s`（「预先下载向后 N 章正文」/「预先下载向前 N 章正文」）。**实测（模拟器 + 本地 HTTP 书源 `tmp/purify-test-server.py`）**：清空 `online_book_cache` 后进书，`backward=10` 依次下好 `00000..00003-*.nb`；`preloadBehind=0 / preloadAhead=2` 时向前两章也落盘；把第 2 章指向空正文页（服务端临时加 `/book/chempty.html`，验完已移除），反复进出三次后 `failCount` 到 3，之后每轮直接跳过该章；退出阅读页后不再有新入队。遗留（不属本条）：`ReaderPage.prefetchAdjacentChapters()` 的邻章正文预排固定 ±1 章、未按 `preDownloadNum > 0` / `preDownloadNumPrev > 0` 门控（上游 `ReadBook.kt:1123`/`:1153`/`:1187` 有门控），两者是不同机制，另行挂号。
 
 **KI-A12 在浏览器打开（要接，待排期）** —— 覆盖 A-21（`readUrlInBrowser`，`ReadSettings.kt:64`）。打开的是书源页面，随在线书源一起做。
 
