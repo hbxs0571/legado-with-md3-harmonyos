@@ -3340,7 +3340,9 @@ struct Index {
   }
 
   private toggleReaderBookmarkForPage(startPosition: number, endPosition: number, pageText: string): Promise<void> {    const operation = this.readerBookmarkToggleQueue.then(async (): Promise<void> => {
-      if (!this.selectedBook.isLocal || this.selectedBook.contentPath === undefined) { return; }
+      // 上游 `ReadBookmarkDelegate.kt:98-138 toggleForCurrentPage` 不判书源类型：
+      // 本地书和在线书都用同一套「按章内位置区间查重 → 有则删、无则加」。
+      // 本地原先在这里加了 `!isLocal` 早退，在线书永远加不上书签，属自造限制。
       const chapterTitles: string[] = BookRepository.cachedChapterTitles(this.selectedBook);
       const chapterIndex = Math.max(0, this.selectedBook.chapterIndex ??
         chapterTitles.indexOf(this.selectedChapter));
@@ -3361,7 +3363,8 @@ struct Index {
       let statusMessage: string;
       if (nearest !== undefined) {
         nextBookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) => bookmark.id !== nearest?.id);
-        statusMessage = '已取消当前页书签';
+        // 上游 `values-zh-rCN/strings.xml:363 bookmark_removed` 原文就是「已取消书签」。
+        statusMessage = '已取消书签';
       } else {
         const now = Date.now();
         const record: ReaderBookmark = {
@@ -3373,12 +3376,16 @@ struct Index {
           chapterIndex: chapterIndex,
           chapterName: this.selectedChapter,
           chapterPosition: Math.max(0, Math.trunc(startPosition)),
-          bookText: pageText,
+          // 上游 `ReadBookmarkDelegate.kt:119` 存之前先滤掉行内图占位字：
+          // `BOOK_TEXT_MARKS = Regex("[袮꧁]")`（`袮` 是文字嵌入占位、`꧁` 是段评图标占位）。
+          // 这两个字符在本地同样会出现在正文里（`ReaderPage.ets` 用 `袮` 量行内图宽），
+          // 不过滤会把占位符带进书签正文。
+          bookText: pageText.replace(/[袮꧁]/g, '').trim(),
           content: '',
           createdAt: now
         };
         nextBookmarks = [record, ...this.readerBookmarks];
-        statusMessage = '已添加当前页书签';
+        statusMessage = '已添加书签';
       }
       const context = this.getUIContext().getHostContext();
       if (context === undefined) {

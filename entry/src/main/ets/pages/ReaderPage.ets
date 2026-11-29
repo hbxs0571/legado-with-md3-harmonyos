@@ -4548,7 +4548,6 @@ export struct ReaderPage {
     if (this.bookmarkBadgeSize <= 0) { return false; }
     // 上游只在分页模式显示角标（滚动模式没有固定页面边界）。
     if (this.effectivePageAnim() === 3) { return false; }
-    if (!this.book.isLocal) { return false; }
     return this.hasBookmarkOnCurrentPage();
   }
 
@@ -4689,8 +4688,20 @@ export struct ReaderPage {
     return false;
   }
 
+  /**
+   * 下拉书签的候选判定与位移折算（上游 `PullBookmarkGesture.drag`，`PullBookmarkGesture.kt:52-79`）。
+   *
+   * 四个条件缺一不可：开关打开、分页模式、无选区、纵向主导且向下。
+   * 选区排除在上游是 `bookmarkEnabled = swipeToAddBookmark && textSelection == null`
+   * （`ReaderCanvasSurface.kt:996`），不是 `drag()` 的 `selectionActive` 参数——那个参数在
+   * `pullBookmark()`（`:1875`）里硬编码传 `false`，所以本地同样不引入它。
+   *
+   * 位移上限是页高的 0.6 倍（`MAX_PAGE_OFFSET_RATIO`），触发阈值 80vp
+   * （`ACTIVATION_DISTANCE_DP`，按 density 折算，本地 vp 已经是密度无关单位）。
+   */
   private updateBookmarkPull(event: GestureEvent): void {
-    if (!this.swipeToAddBookmark || !this.book.isLocal || this.effectivePageAnim() === 3 ||
+    if (!this.swipeToAddBookmark || this.effectivePageAnim() === 3 ||
+      this.canvasSelectionStart >= 0 ||
       event.offsetY <= 0 || event.offsetY <= Math.abs(event.offsetX) * 1.5) {
       this.bookmarkPullOffset = 0;
       this.bookmarkPullArmed = false;
@@ -4700,15 +4711,28 @@ export struct ReaderPage {
     this.bookmarkPullArmed = event.offsetY >= 80;
   }
 
+  /**
+   * 松手：先按最终位移再算一次候选，命中就切书签，然后把位移用 180ms 回弹归零。
+   *
+   * 上游 `ReaderCanvasSurface.kt:1390-1414` 分三步：
+   * ① 用 `pointerPosition - down.position` 重新算一次 `pullBookmark`（不是最后一个 MOVE 样本）；
+   * ② `shouldToggleOnRelease(bookmarkDrag, releasePull)` = 拖过 + 仍是候选 + 已过阈值；
+   * ③ 无论切没切，都起 `Animatable(bookmarkOffset).animateTo(0f, tween(180))` 把页面拉回去。
+   * 本地原先直接 `bookmarkPullOffset = 0` 是瞬跳，缺了第③步的回弹手感。
+   */
   private finishBookmarkPull(event: GestureEvent): void {
     this.updateBookmarkPull(event);
     const shouldToggle = this.bookmarkPullArmed;
     const pageRange = shouldToggle ? this.getCurrentPageBookmarkRange() : undefined;
-    this.bookmarkPullOffset = 0;
     this.bookmarkPullArmed = false;
     if (pageRange !== undefined) {
       this.onToggleCurrentPageBookmark(pageRange.start, pageRange.end, pageRange.text);
     }
+    // 回弹时长与缓动对齐 `PullBookmarkDefaults.RETURN_DURATION_MILLIS = 180` +
+    // Compose `tween()` 的默认缓动 FastOutSlowInEasing。
+    this.getUIContext().animateTo({ duration: 180, curve: Curve.FastOutSlowIn }, () => {
+      this.bookmarkPullOffset = 0;
+    });
   }
 
   /**
@@ -12393,7 +12417,8 @@ export struct ReaderPage {
                 this.startReaderScrollFling(event.velocityY ?? 0);
               }
             }),
-          PanGesture({ direction: this.swipeToAddBookmark && this.book.isLocal && this.effectivePageAnim() !== 3
+          PanGesture({ direction: this.swipeToAddBookmark && this.effectivePageAnim() !== 3 &&
+            this.canvasSelectionStart < 0
             ? PanDirection.Vertical : PanDirection.None })
             .onActionStart(() => {
               this.bookmarkWillRemove = this.hasBookmarkOnCurrentPage();
@@ -12415,9 +12440,21 @@ export struct ReaderPage {
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
         .backgroundColor('#A0000000')
         .borderRadius(24)
-        .margin({ top: 72 })
+        // 上游 `ReaderCanvasSurface.kt:1841-1847`：`offset { IntOffset(0, contentTopPx) }` +
+        // `padding(top = HINT_CONTENT_TOP_MARGIN_DP.dp)`，即贴在正文视口顶边之下 8dp。
+        // 正文视口顶边与书签角标的 topPx 同一口径（状态栏预留 + 上内边距 + 页眉预留）。
+        .margin({
+          top: this.readerStatusBarReserve() + this.paddingSettings.paddingTop +
+            (this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0) + 8
+        })
         .alignSelf(ItemAlign.Center)
         .zIndex(10)
+        // 上游 `ReaderCanvasSurface.kt:1843-1847`：`enter = fadeIn(tween(HINT_FADE_MILLIS))`（120ms）、
+        // `exit = fadeOut(tween(0))`（瞬时消失），没有位移与缩放。
+        .transition(TransitionEffect.asymmetric(
+          TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.FastOutSlowIn }),
+          TransitionEffect.OPACITY.animation({ duration: 0 })
+        ))
       }
       if (this.controlsVisible) {
         Stack() {
