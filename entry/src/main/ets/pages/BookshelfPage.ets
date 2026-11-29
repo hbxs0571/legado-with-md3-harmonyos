@@ -295,7 +295,6 @@ export struct BookshelfPage {
   @State moreMenuVisible: boolean = false;
   /** 布局面板编辑中的草稿；打开面板时从 layout 复制，确认后整体提交。 */
   @State layoutDraft: BookshelfLayoutSettings = copyBookshelfLayout(DEFAULT_BOOKSHELF_LAYOUT);
-  /** B-13 诊断用：updateLayoutDraft 被调用一次加一，显示在面板标题旁。验完删除。 */
   @State @Watch('onBookshelfDataDirty') selectedFilter: string = '全部';
   @State showGroupManager: boolean = false;
   /**
@@ -3249,443 +3248,445 @@ export struct BookshelfPage {
    */
   @Builder
   private LayoutSheetContent() {
-    Column() {
-      Row() {
-        Text('书架布局').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        Text('完成').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(8)
-          .onClick(async () => { await this.submitLayout(); })
-      }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 6 })
+    Stack() {
+      Column() {
+        Row() {
+          Text('书架布局').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          Text('完成').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(8)
+            .onClick(async () => { await this.submitLayout(); })
+        }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 6 })
 
-      Scroll() {
-        Column() {
-          this.LayoutSectionHeader('分组')
-          BookshelfLayoutMenuRow({
-            title: '分组样式', description: '页签 / 隐藏页签 / 文件夹',
-            options: BOOK_GROUP_STYLE_OPTIONS, current: this.layoutDraft.bookGroupStyle,
-            isOpen: this.layoutMenuOpenKey === '分组样式',
-            onToggle: () => {
-              this.layoutMenuOpenKey = this.layoutMenuOpenKey === '分组样式' ? '' : '分组样式';
-            },
-            onClose: () => {
-              if (this.layoutMenuOpenKey === '分组样式') { this.layoutMenuOpenKey = ''; }
-            },
-            onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookGroupStyle = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '隐藏没有书籍的分组', description: '页签只显示有书的分类',
-            isOn: this.layoutDraft.hideEmptyGroups, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.hideEmptyGroups = value; }); }
-          })
-
-          if (this.layoutDraft.bookGroupStyle === 2) {
-            this.LayoutSectionHeader('文件夹（竖屏）')
+        Scroll() {
+          Column() {
+            this.LayoutSectionHeader('分组')
             BookshelfLayoutMenuRow({
-              title: '文件夹布局模式·竖屏', description: '列表 / 网格',
-              options: BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS, current: this.layoutDraft.bookshelfFolderLayoutModePortrait,
-              isOpen: this.layoutMenuOpenKey === '文件夹布局模式·竖屏',
+              title: '分组样式', description: '页签 / 隐藏页签 / 文件夹',
+              options: BOOK_GROUP_STYLE_OPTIONS, current: this.layoutDraft.bookGroupStyle,
+              isOpen: this.layoutMenuOpenKey === '分组样式',
               onToggle: () => {
-                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '文件夹布局模式·竖屏' ? '' : '文件夹布局模式·竖屏';
+                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '分组样式' ? '' : '分组样式';
               },
               onClose: () => {
-                if (this.layoutMenuOpenKey === '文件夹布局模式·竖屏') { this.layoutMenuOpenKey = ''; }
+                if (this.layoutMenuOpenKey === '分组样式') { this.layoutMenuOpenKey = ''; }
               },
-              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfFolderLayoutModePortrait = value; }); }
+              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookGroupStyle = value; }); }
             })
-            BookshelfLayoutSliderRow({
-              title: '文件夹网格列数·竖屏', description: '网格模式下分组卡片每行个数',
-              value: this.layoutDraft.bookshelfFolderLayoutGridPortrait, minimum: 1, maximum: 15,
-              expanded: this.layoutSliderExpandedKey === '文件夹网格列数·竖屏',
-              onToggleExpand: () => {
-                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹网格列数·竖屏' ? '' : '文件夹网格列数·竖屏';
-              },
-              onChange: (value: number) => {
-                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                  draft.bookshelfFolderLayoutGridPortrait = value;
-                });
-              }
-            })
-            BookshelfLayoutSliderRow({
-              title: '文件夹列表列数·竖屏', description: '列表模式下分组卡片每行个数',
-              value: this.layoutDraft.bookshelfFolderLayoutListPortrait, minimum: 1, maximum: 5,
-              expanded: this.layoutSliderExpandedKey === '文件夹列表列数·竖屏',
-              onToggleExpand: () => {
-                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹列表列数·竖屏' ? '' : '文件夹列表列数·竖屏';
-              },
-              onChange: (value: number) => {
-                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                  draft.bookshelfFolderLayoutListPortrait = value;
-                });
-              }
+            BookshelfLayoutSwitchRow({
+              title: '隐藏没有书籍的分组', description: '页签只显示有书的分类',
+              isOn: this.layoutDraft.hideEmptyGroups, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.hideEmptyGroups = value; }); }
             })
 
-            this.LayoutSectionHeader('文件夹（横屏）')
-            BookshelfLayoutMenuRow({
-              title: '文件夹布局模式·横屏', description: '列表 / 网格',
-              options: BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS, current: this.layoutDraft.bookshelfFolderLayoutModeLandscape,
-              isOpen: this.layoutMenuOpenKey === '文件夹布局模式·横屏',
-              onToggle: () => {
-                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '文件夹布局模式·横屏' ? '' : '文件夹布局模式·横屏';
-              },
-              onClose: () => {
-                if (this.layoutMenuOpenKey === '文件夹布局模式·横屏') { this.layoutMenuOpenKey = ''; }
-              },
-              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfFolderLayoutModeLandscape = value; }); }
-            })
-            BookshelfLayoutSliderRow({
-              title: '文件夹网格列数·横屏', description: '网格模式下分组卡片每行个数',
-              value: this.layoutDraft.bookshelfFolderLayoutGridLandscape, minimum: 1, maximum: 15,
-              expanded: this.layoutSliderExpandedKey === '文件夹网格列数·横屏',
-              onToggleExpand: () => {
-                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹网格列数·横屏' ? '' : '文件夹网格列数·横屏';
-              },
-              onChange: (value: number) => {
-                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                  draft.bookshelfFolderLayoutGridLandscape = value;
-                });
-              }
-            })
-            BookshelfLayoutSliderRow({
-              title: '文件夹列表列数·横屏', description: '列表模式下分组卡片每行个数',
-              value: this.layoutDraft.bookshelfFolderLayoutListLandscape, minimum: 1, maximum: 5,
-              expanded: this.layoutSliderExpandedKey === '文件夹列表列数·横屏',
-              onToggleExpand: () => {
-                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹列表列数·横屏' ? '' : '文件夹列表列数·横屏';
-              },
-              onChange: (value: number) => {
-                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                  draft.bookshelfFolderLayoutListLandscape = value;
-                });
-              }
-            })
-
-            this.LayoutSectionHeader('文件夹列表样式')
-            BookshelfLayoutMenuRow({
-              title: '文件夹列表样式', description: '分组 / 紧凑列表 / 横排封面数量',
-              options: BOOKSHELF_GROUP_LIST_STYLE_OPTIONS, current: this.layoutDraft.bookshelfGroupListStyle,
-              isOpen: this.layoutMenuOpenKey === '文件夹列表样式',
-              onToggle: () => {
-                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '文件夹列表样式' ? '' : '文件夹列表样式';
-              },
-              onClose: () => {
-                if (this.layoutMenuOpenKey === '文件夹列表样式') { this.layoutMenuOpenKey = ''; }
-              },
-              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGroupListStyle = value; }); }
-            })
-            if (this.layoutDraft.bookshelfGroupListStyle === 2) {
+            if (this.layoutDraft.bookGroupStyle === 2) {
+              this.LayoutSectionHeader('文件夹（竖屏）')
+              BookshelfLayoutMenuRow({
+                title: '文件夹布局模式·竖屏', description: '列表 / 网格',
+                options: BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS, current: this.layoutDraft.bookshelfFolderLayoutModePortrait,
+                isOpen: this.layoutMenuOpenKey === '文件夹布局模式·竖屏',
+                onToggle: () => {
+                  this.layoutMenuOpenKey = this.layoutMenuOpenKey === '文件夹布局模式·竖屏' ? '' : '文件夹布局模式·竖屏';
+                },
+                onClose: () => {
+                  if (this.layoutMenuOpenKey === '文件夹布局模式·竖屏') { this.layoutMenuOpenKey = ''; }
+                },
+                onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfFolderLayoutModePortrait = value; }); }
+              })
               BookshelfLayoutSliderRow({
-                title: '横排封面数量', description: '分组卡片一行显示的封面数，不足右侧留空',
-                value: this.layoutDraft.bookshelfGroupCoverCount, minimum: 1, maximum: 10,
-                expanded: this.layoutSliderExpandedKey === '横排封面数量',
+                title: '文件夹网格列数·竖屏', description: '网格模式下分组卡片每行个数',
+                value: this.layoutDraft.bookshelfFolderLayoutGridPortrait, minimum: 1, maximum: 15,
+                expanded: this.layoutSliderExpandedKey === '文件夹网格列数·竖屏',
                 onToggleExpand: () => {
-                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '横排封面数量' ? '' : '横排封面数量';
+                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹网格列数·竖屏' ? '' : '文件夹网格列数·竖屏';
                 },
                 onChange: (value: number) => {
                   this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                    draft.bookshelfGroupCoverCount = value;
+                    draft.bookshelfFolderLayoutGridPortrait = value;
                   });
                 }
               })
-            }
-          }
+              BookshelfLayoutSliderRow({
+                title: '文件夹列表列数·竖屏', description: '列表模式下分组卡片每行个数',
+                value: this.layoutDraft.bookshelfFolderLayoutListPortrait, minimum: 1, maximum: 5,
+                expanded: this.layoutSliderExpandedKey === '文件夹列表列数·竖屏',
+                onToggleExpand: () => {
+                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹列表列数·竖屏' ? '' : '文件夹列表列数·竖屏';
+                },
+                onChange: (value: number) => {
+                  this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                    draft.bookshelfFolderLayoutListPortrait = value;
+                  });
+                }
+              })
 
-          this.LayoutSectionHeader('排序')
-          BookshelfLayoutMenuRow({
-            title: '排序方式', description: '',
-            options: BOOK_SORT_OPTIONS, current: this.layoutDraft.bookshelfSort,
-            isOpen: this.layoutMenuOpenKey === '排序方式',
-            onToggle: () => {
-              this.layoutMenuOpenKey = this.layoutMenuOpenKey === '排序方式' ? '' : '排序方式';
-            },
-            onClose: () => {
-              if (this.layoutMenuOpenKey === '排序方式') { this.layoutMenuOpenKey = ''; }
-            },
-            onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSort = value; }); }
-          })
-          BookshelfLayoutMenuRow({
-            title: '排序方向', description: '',
-            options: BOOKSHELF_SORT_ORDER_OPTIONS, current: this.layoutDraft.bookshelfSortOrder,
-            isOpen: this.layoutMenuOpenKey === '排序方向',
-            onToggle: () => {
-              this.layoutMenuOpenKey = this.layoutMenuOpenKey === '排序方向' ? '' : '排序方向';
-            },
-            onClose: () => {
-              if (this.layoutMenuOpenKey === '排序方向') { this.layoutMenuOpenKey = ''; }
-            },
-            onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSortOrder = value; }); }
-          })
+              this.LayoutSectionHeader('文件夹（横屏）')
+              BookshelfLayoutMenuRow({
+                title: '文件夹布局模式·横屏', description: '列表 / 网格',
+                options: BOOKSHELF_FOLDER_LAYOUT_MODE_OPTIONS, current: this.layoutDraft.bookshelfFolderLayoutModeLandscape,
+                isOpen: this.layoutMenuOpenKey === '文件夹布局模式·横屏',
+                onToggle: () => {
+                  this.layoutMenuOpenKey = this.layoutMenuOpenKey === '文件夹布局模式·横屏' ? '' : '文件夹布局模式·横屏';
+                },
+                onClose: () => {
+                  if (this.layoutMenuOpenKey === '文件夹布局模式·横屏') { this.layoutMenuOpenKey = ''; }
+                },
+                onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfFolderLayoutModeLandscape = value; }); }
+              })
+              BookshelfLayoutSliderRow({
+                title: '文件夹网格列数·横屏', description: '网格模式下分组卡片每行个数',
+                value: this.layoutDraft.bookshelfFolderLayoutGridLandscape, minimum: 1, maximum: 15,
+                expanded: this.layoutSliderExpandedKey === '文件夹网格列数·横屏',
+                onToggleExpand: () => {
+                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹网格列数·横屏' ? '' : '文件夹网格列数·横屏';
+                },
+                onChange: (value: number) => {
+                  this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                    draft.bookshelfFolderLayoutGridLandscape = value;
+                  });
+                }
+              })
+              BookshelfLayoutSliderRow({
+                title: '文件夹列表列数·横屏', description: '列表模式下分组卡片每行个数',
+                value: this.layoutDraft.bookshelfFolderLayoutListLandscape, minimum: 1, maximum: 5,
+                expanded: this.layoutSliderExpandedKey === '文件夹列表列数·横屏',
+                onToggleExpand: () => {
+                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '文件夹列表列数·横屏' ? '' : '文件夹列表列数·横屏';
+                },
+                onChange: (value: number) => {
+                  this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                    draft.bookshelfFolderLayoutListLandscape = value;
+                  });
+                }
+              })
 
-          this.LayoutSectionHeader('布局')
-          // 布局模式按当前方向读写：横屏写 bookshelfLayoutModeLandscape，对齐上游
-          // BookshelfConfigSheet.kt:247-265（同一个下拉按 isLandscape 分支写两个字段）。
-          BookshelfLayoutMenuRow({
-            title: '布局模式', description: this.isLandscape ? '横屏下的书架呈现方式' : '竖屏下的书架呈现方式',
-            options: BOOKSHELF_LAYOUT_MODE_OPTIONS, current: this.activeDraftLayoutMode(),
-            isOpen: this.layoutMenuOpenKey === '布局模式',
-            onToggle: () => {
-              this.layoutMenuOpenKey = this.layoutMenuOpenKey === '布局模式' ? '' : '布局模式';
-            },
-            onClose: () => {
-              if (this.layoutMenuOpenKey === '布局模式') { this.layoutMenuOpenKey = ''; }
-            },
-            onPick: (value: number) => {
-              this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                if (this.isLandscape) { draft.bookshelfLayoutModeLandscape = value; }
-                else { draft.bookshelfLayoutModePortrait = value; }
-              });
-            }
-          })
-          if (this.activeDraftLayoutMode() === 1) {
-            BookshelfLayoutMenuRow({
-              title: '网格样式', description: '标准 / 紧凑（书名进封面）/ 仅封面',
-              options: BOOKSHELF_GRID_STYLE_OPTIONS, current: this.layoutDraft.bookshelfGridLayout,
-              isOpen: this.layoutMenuOpenKey === '网格样式',
-              onToggle: () => {
-                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '网格样式' ? '' : '网格样式';
-              },
-              onClose: () => {
-                if (this.layoutMenuOpenKey === '网格样式') { this.layoutMenuOpenKey = ''; }
-              },
-              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGridLayout = value; }); }
-            })
-          }
-          // 列数上限对齐上游 BookshelfConfigSheet.kt:288（valueRange = 1f..15f）与 :412（1f..5f）；
-          // 夹取已收进 LayoutSliderRow 内部（Math.max/min），这里只做字段写入。
-          if (this.activeDraftLayoutMode() === 1) {
-            BookshelfLayoutSliderRow({
-              title: '网格列数', description: '每行显示的书封数量',
-              value: this.activeDraftGridColumns(), minimum: 1, maximum: 15,
-              expanded: this.layoutSliderExpandedKey === '网格列数',
-              onToggleExpand: () => {
-                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '网格列数' ? '' : '网格列数';
-              },
-              onChange: (value: number) => {
-                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                  if (this.isLandscape) {
-                    draft.bookshelfLayoutGridLandscape = value;
-                  } else {
-                    draft.bookshelfLayoutGridPortrait = value;
-                  }
-                });
-              }
-            })
-          } else {
-            BookshelfLayoutSliderRow({
-              title: '列表列数', description: '每行显示的书封数量',
-              value: this.activeDraftListColumns(), minimum: 1, maximum: 5,
-              expanded: this.layoutSliderExpandedKey === '列表列数',
-              onToggleExpand: () => {
-                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '列表列数' ? '' : '列表列数';
-              },
-              onChange: (value: number) => {
-                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                  if (this.isLandscape) {
-                    draft.bookshelfLayoutListLandscape = value;
-                  } else {
-                    draft.bookshelfLayoutListPortrait = value;
-                  }
-                });
-              }
-            })
-          }
-          // 列表详情区：对齐上游 BookshelfConfigSheet.kt:332 的 AnimatedVisibility(layoutMode != 1)，
-          // 整串只在列表模式下出现；内部结构照 :338 / :425 / :434-488 的顺序与嵌套。
-          if (this.activeDraftLayoutMode() !== 1) {
-            BookshelfLayoutSwitchRow({
-              title: '显示分隔线', description: '列表卡片之间显示一条细横线',
-              isOn: this.layoutDraft.bookshelfShowDivider, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowDivider = value; }); }
-            })
-            // 显示详情区总开关（上游 R.string.show_more_info，默认 false）：本地下面的四项都它的子项。
-            BookshelfLayoutSwitchRow({
-              title: '显示更多信息', description: '列表卡片展开简介、最新章节等详情',
-              isOn: this.layoutDraft.showBookIntro, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookIntro = value; }); }
-            })
-            if (this.layoutDraft.showBookIntro) {
-              BookshelfLayoutSwitchRow({
-                title: '封面垂直居中', description: '关闭后列表封面与文字顶部对齐',
-                isOn: this.layoutDraft.bookshelfListCoverCenter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListCoverCenter = value; }); }
+              this.LayoutSectionHeader('文件夹列表样式')
+              BookshelfLayoutMenuRow({
+                title: '文件夹列表样式', description: '分组 / 紧凑列表 / 横排封面数量',
+                options: BOOKSHELF_GROUP_LIST_STYLE_OPTIONS, current: this.layoutDraft.bookshelfGroupListStyle,
+                isOpen: this.layoutMenuOpenKey === '文件夹列表样式',
+                onToggle: () => {
+                  this.layoutMenuOpenKey = this.layoutMenuOpenKey === '文件夹列表样式' ? '' : '文件夹列表样式';
+                },
+                onClose: () => {
+                  if (this.layoutMenuOpenKey === '文件夹列表样式') { this.layoutMenuOpenKey = ''; }
+                },
+                onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGroupListStyle = value; }); }
               })
-              BookshelfLayoutSwitchRow({
-                title: '显示最新章节', description: '列表卡片显示最后阅读的章节名',
-                isOn: this.layoutDraft.bookshelfShowLatestChapter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowLatestChapter = value; }); }
-              })
-              BookshelfLayoutSwitchRow({
-                title: '显示简介', description: '列表卡片显示书籍简介',
-                isOn: this.layoutDraft.bookshelfShowIntro, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowIntro = value; }); }
-              })
-              // 上游 :465 的额外条件是 settings.bookshelfShowIntro && layoutMode == 0。
-              if (this.layoutDraft.bookshelfShowIntro && this.activeDraftLayoutMode() === 0) {
-                BookshelfLayoutSwitchRow({
-                  title: '简介在封面和信息下方', description: '开启后简介单独铺在卡片底部',
-                  isOn: this.layoutDraft.bookshelfListIntroBelowContent, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListIntroBelowContent = value; }); }
-                })
-              }
-              // 上游 :477 的额外条件是 settings.bookshelfShowIntro；valueRange 0f..10f，0 表示显示全部。
-              if (this.layoutDraft.bookshelfShowIntro) {
+              if (this.layoutDraft.bookshelfGroupListStyle === 2) {
                 BookshelfLayoutSliderRow({
-                  title: '简介行数', description: `简介最多显示几行，0 表示显示全部（当前${this.introMaxLinesDescription()}）`,
-                  value: this.layoutDraft.bookshelfIntroMaxLines, minimum: 0, maximum: 10,
-                  expanded: this.layoutSliderExpandedKey === '简介行数',
+                  title: '横排封面数量', description: '分组卡片一行显示的封面数，不足右侧留空',
+                  value: this.layoutDraft.bookshelfGroupCoverCount, minimum: 1, maximum: 10,
+                  expanded: this.layoutSliderExpandedKey === '横排封面数量',
                   onToggleExpand: () => {
-                    this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '简介行数' ? '' : '简介行数';
+                    this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '横排封面数量' ? '' : '横排封面数量';
                   },
                   onChange: (value: number) => {
                     this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                      draft.bookshelfIntroMaxLines = value;
+                      draft.bookshelfGroupCoverCount = value;
                     });
                   }
                 })
               }
             }
-          }
-          this.LayoutSectionHeader('标签')
-          BookshelfLayoutSwitchRow({
-            title: '显示标签', description: '在书卡上显示自定义标签、来源分类与字数',
-            isOn: this.layoutDraft.bookshelfShowTag, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowTag = value; }); }
-          })
-          if (this.layoutDraft.bookshelfShowTag) {
-            // D-2 / F-5：上游是 CompactClickableSettingItem + 独立对话框，
-            // 描述串是「用户标签 · 书源分类 · 字数」，未选择时显示 bookshelf_tag_none。
-            Row() {
-              Column() {
-                Text('标签显示内容').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-                Text(this.tagSourcesLabel()).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-              AppGlyph({ name: 'profileExpandMore', glyphSize: 16 })
-            }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-              .onClick(() => { this.openTagContentDialog(); })
-            BookshelfLayoutSwitchRow({
-              title: '自定义标签配色', description: '开启后按下面的配色给标签行取色',
-              isOn: this.layoutDraft.enableCustomTagColors, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.enableCustomTagColors = value; }); }
+
+            this.LayoutSectionHeader('排序')
+            BookshelfLayoutMenuRow({
+              title: '排序方式', description: '',
+              options: BOOK_SORT_OPTIONS, current: this.layoutDraft.bookshelfSort,
+              isOpen: this.layoutMenuOpenKey === '排序方式',
+              onToggle: () => {
+                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '排序方式' ? '' : '排序方式';
+              },
+              onClose: () => {
+                if (this.layoutMenuOpenKey === '排序方式') { this.layoutMenuOpenKey = ''; }
+              },
+              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSort = value; }); }
             })
-            if (this.layoutDraft.enableCustomTagColors) {
+            BookshelfLayoutMenuRow({
+              title: '排序方向', description: '',
+              options: BOOKSHELF_SORT_ORDER_OPTIONS, current: this.layoutDraft.bookshelfSortOrder,
+              isOpen: this.layoutMenuOpenKey === '排序方向',
+              onToggle: () => {
+                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '排序方向' ? '' : '排序方向';
+              },
+              onClose: () => {
+                if (this.layoutMenuOpenKey === '排序方向') { this.layoutMenuOpenKey = ''; }
+              },
+              onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSortOrder = value; }); }
+            })
+
+            this.LayoutSectionHeader('布局')
+            // 布局模式按当前方向读写：横屏写 bookshelfLayoutModeLandscape，对齐上游
+            // BookshelfConfigSheet.kt:247-265（同一个下拉按 isLandscape 分支写两个字段）。
+            BookshelfLayoutMenuRow({
+              title: '布局模式', description: this.isLandscape ? '横屏下的书架呈现方式' : '竖屏下的书架呈现方式',
+              options: BOOKSHELF_LAYOUT_MODE_OPTIONS, current: this.activeDraftLayoutMode(),
+              isOpen: this.layoutMenuOpenKey === '布局模式',
+              onToggle: () => {
+                this.layoutMenuOpenKey = this.layoutMenuOpenKey === '布局模式' ? '' : '布局模式';
+              },
+              onClose: () => {
+                if (this.layoutMenuOpenKey === '布局模式') { this.layoutMenuOpenKey = ''; }
+              },
+              onPick: (value: number) => {
+                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                  if (this.isLandscape) { draft.bookshelfLayoutModeLandscape = value; }
+                  else { draft.bookshelfLayoutModePortrait = value; }
+                });
+              }
+            })
+            if (this.activeDraftLayoutMode() === 1) {
+              BookshelfLayoutMenuRow({
+                title: '网格样式', description: '标准 / 紧凑（书名进封面）/ 仅封面',
+                options: BOOKSHELF_GRID_STYLE_OPTIONS, current: this.layoutDraft.bookshelfGridLayout,
+                isOpen: this.layoutMenuOpenKey === '网格样式',
+                onToggle: () => {
+                  this.layoutMenuOpenKey = this.layoutMenuOpenKey === '网格样式' ? '' : '网格样式';
+                },
+                onClose: () => {
+                  if (this.layoutMenuOpenKey === '网格样式') { this.layoutMenuOpenKey = ''; }
+                },
+                onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGridLayout = value; }); }
+              })
+            }
+            // 列数上限对齐上游 BookshelfConfigSheet.kt:288（valueRange = 1f..15f）与 :412（1f..5f）；
+            // 夹取已收进 LayoutSliderRow 内部（Math.max/min），这里只做字段写入。
+            if (this.activeDraftLayoutMode() === 1) {
+              BookshelfLayoutSliderRow({
+                title: '网格列数', description: '每行显示的书封数量',
+                value: this.activeDraftGridColumns(), minimum: 1, maximum: 15,
+                expanded: this.layoutSliderExpandedKey === '网格列数',
+                onToggleExpand: () => {
+                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '网格列数' ? '' : '网格列数';
+                },
+                onChange: (value: number) => {
+                  this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                    if (this.isLandscape) {
+                      draft.bookshelfLayoutGridLandscape = value;
+                    } else {
+                      draft.bookshelfLayoutGridPortrait = value;
+                    }
+                  });
+                }
+              })
+            } else {
+              BookshelfLayoutSliderRow({
+                title: '列表列数', description: '每行显示的书封数量',
+                value: this.activeDraftListColumns(), minimum: 1, maximum: 5,
+                expanded: this.layoutSliderExpandedKey === '列表列数',
+                onToggleExpand: () => {
+                  this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '列表列数' ? '' : '列表列数';
+                },
+                onChange: (value: number) => {
+                  this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                    if (this.isLandscape) {
+                      draft.bookshelfLayoutListLandscape = value;
+                    } else {
+                      draft.bookshelfLayoutListPortrait = value;
+                    }
+                  });
+                }
+              })
+            }
+            // 列表详情区：对齐上游 BookshelfConfigSheet.kt:332 的 AnimatedVisibility(layoutMode != 1)，
+            // 整串只在列表模式下出现；内部结构照 :338 / :425 / :434-488 的顺序与嵌套。
+            if (this.activeDraftLayoutMode() !== 1) {
+              BookshelfLayoutSwitchRow({
+                title: '显示分隔线', description: '列表卡片之间显示一条细横线',
+                isOn: this.layoutDraft.bookshelfShowDivider, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowDivider = value; }); }
+              })
+              // 显示详情区总开关（上游 R.string.show_more_info，默认 false）：本地下面的四项都它的子项。
+              BookshelfLayoutSwitchRow({
+                title: '显示更多信息', description: '列表卡片展开简介、最新章节等详情',
+                isOn: this.layoutDraft.showBookIntro, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookIntro = value; }); }
+              })
+              if (this.layoutDraft.showBookIntro) {
+                BookshelfLayoutSwitchRow({
+                  title: '封面垂直居中', description: '关闭后列表封面与文字顶部对齐',
+                  isOn: this.layoutDraft.bookshelfListCoverCenter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListCoverCenter = value; }); }
+                })
+                BookshelfLayoutSwitchRow({
+                  title: '显示最新章节', description: '列表卡片显示最后阅读的章节名',
+                  isOn: this.layoutDraft.bookshelfShowLatestChapter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowLatestChapter = value; }); }
+                })
+                BookshelfLayoutSwitchRow({
+                  title: '显示简介', description: '列表卡片显示书籍简介',
+                  isOn: this.layoutDraft.bookshelfShowIntro, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowIntro = value; }); }
+                })
+                // 上游 :465 的额外条件是 settings.bookshelfShowIntro && layoutMode == 0。
+                if (this.layoutDraft.bookshelfShowIntro && this.activeDraftLayoutMode() === 0) {
+                  BookshelfLayoutSwitchRow({
+                    title: '简介在封面和信息下方', description: '开启后简介单独铺在卡片底部',
+                    isOn: this.layoutDraft.bookshelfListIntroBelowContent, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListIntroBelowContent = value; }); }
+                  })
+                }
+                // 上游 :477 的额外条件是 settings.bookshelfShowIntro；valueRange 0f..10f，0 表示显示全部。
+                if (this.layoutDraft.bookshelfShowIntro) {
+                  BookshelfLayoutSliderRow({
+                    title: '简介行数', description: `简介最多显示几行，0 表示显示全部（当前${this.introMaxLinesDescription()}）`,
+                    value: this.layoutDraft.bookshelfIntroMaxLines, minimum: 0, maximum: 10,
+                    expanded: this.layoutSliderExpandedKey === '简介行数',
+                    onToggleExpand: () => {
+                      this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '简介行数' ? '' : '简介行数';
+                    },
+                    onChange: (value: number) => {
+                      this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                        draft.bookshelfIntroMaxLines = value;
+                      });
+                    }
+                  })
+                }
+              }
+            }
+            this.LayoutSectionHeader('标签')
+            BookshelfLayoutSwitchRow({
+              title: '显示标签', description: '在书卡上显示自定义标签、来源分类与字数',
+              isOn: this.layoutDraft.bookshelfShowTag, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowTag = value; }); }
+            })
+            if (this.layoutDraft.bookshelfShowTag) {
+              // D-2 / F-5：上游是 CompactClickableSettingItem + 独立对话框，
+              // 描述串是「用户标签 · 书源分类 · 字数」，未选择时显示 bookshelf_tag_none。
               Row() {
                 Column() {
-                  Text('管理标签配色').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-                  Text(`${this.tagColorsCount()} 组配色`).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
+                  Text('标签显示内容').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+                  Text(this.tagSourcesLabel()).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 AppGlyph({ name: 'profileExpandMore', glyphSize: 16 })
               }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-                .onClick(() => { this.openTagColorPage(); })
+                .onClick(() => { this.openTagContentDialog(); })
+              BookshelfLayoutSwitchRow({
+                title: '自定义标签配色', description: '开启后按下面的配色给标签行取色',
+                isOn: this.layoutDraft.enableCustomTagColors, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.enableCustomTagColors = value; }); }
+              })
+              if (this.layoutDraft.enableCustomTagColors) {
+                Row() {
+                  Column() {
+                    Text('管理标签配色').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+                    Text(`${this.tagColorsCount()} 组配色`).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                  AppGlyph({ name: 'profileExpandMore', glyphSize: 16 })
+                }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                  .onClick(() => { this.openTagColorPage(); })
+              }
             }
-          }
-          this.LayoutSectionHeader('徽标')
-          BookshelfLayoutSwitchRow({
-            title: '显示未读数', description: '在封面角标与标题右侧显示未读章节数',
-            isOn: this.layoutDraft.showUnread, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showUnread = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '显示更新红点', description: '有新增章节时显示红点（需同时开显示未读数）',
-            isOn: this.layoutDraft.showUnreadNew, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showUnreadNew = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '显示等待更新数', description: '控制标题末尾待更新书数 (N)',
-            isOn: this.layoutDraft.showWaitUpCount, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showWaitUpCount = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '显示书籍计数', description: '在分组卡上显示书籍数',
-            isOn: this.layoutDraft.showBookCount, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookCount = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '显示最后更新时间', description: '非本地书显示最近更新时间的相对文案',
-            isOn: this.layoutDraft.showLastUpdateTime, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showLastUpdateTime = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '显示书籍类型', description: '在卡片上显示 本地 / EPUB 等类型',
-            isOn: this.layoutDraft.showTip, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showTip = value; }); }
-          })
-          BookshelfLayoutSliderRow({
-            title: '书名行数', description: '书封下方标题最多显示几行',
-            value: this.layoutDraft.bookshelfTitleMaxLines, minimum: 1, maximum: 5,
-            expanded: this.layoutSliderExpandedKey === '书名行数',
-            onToggleExpand: () => {
-              this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '书名行数' ? '' : '书名行数';
-            },
-            onChange: (value: number) => {
-              this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                draft.bookshelfTitleMaxLines = value;
-              });
-            }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '标题居中', description: '关闭后书名左对齐',
-            isOn: this.layoutDraft.bookshelfTitleCenter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfTitleCenter = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '标题小字号', description: '书名用 11 号字，默认 13 号',
-            isOn: this.layoutDraft.bookshelfTitleSmallFont, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfTitleSmallFont = value; }); }
-          })
-
-          this.LayoutSectionHeader('外观')
-          BookshelfLayoutSwitchRow({
-            title: '精简详情', description: '开启后卡片只留封面与书名',
-            isOn: this.layoutDraft.bookshelfLayoutCompact, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfLayoutCompact = value; }); }
-          })
-          this.ColorPickerRow('日间卡片底色', this.dayCardColorHex,
-            (value: string) => {
-              this.dayCardColorHex = value;
-              this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCardColor = bookshelfCardHexToInt(value); });
+            this.LayoutSectionHeader('徽标')
+            BookshelfLayoutSwitchRow({
+              title: '显示未读数', description: '在封面角标与标题右侧显示未读章节数',
+              isOn: this.layoutDraft.showUnread, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showUnread = value; }); }
             })
-          this.ColorPickerRow('夜间卡片底色', this.nightCardColorHex,
-            (value: string) => {
-              this.nightCardColorHex = value;
-              this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCardColorDark = bookshelfCardHexToInt(value); });
+            BookshelfLayoutSwitchRow({
+              title: '显示更新红点', description: '有新增章节时显示红点（需同时开显示未读数）',
+              isOn: this.layoutDraft.showUnreadNew, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showUnreadNew = value; }); }
             })
-          // 取值范围对齐上游 BookshelfConfigSheet.kt:319-327 的 `valueRange = 40f..150f, steps = 110`。
-          BookshelfLayoutSliderRow({
-            title: '网格封面宽度', description: '书封在格子里最宽能到多少，格子更窄时以格子为准',
-            value: this.layoutDraft.bookshelfGridCoverWidth, minimum: 40, maximum: 150,
-            expanded: this.layoutSliderExpandedKey === '网格封面宽度',
-            onToggleExpand: () => {
-              this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '网格封面宽度' ? '' : '网格封面宽度';
-            },
-            onChange: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGridCoverWidth = value; }); }
-          })
-          // 取值范围对齐上游 BookshelfConfigSheet.kt:202-210 / :399-407 的 `valueRange = 40f..120f, steps = 80`。
-          BookshelfLayoutSliderRow({
-            title: '列表封面宽度', description: '列表模式下书封宽度',
-            value: this.layoutDraft.bookshelfListCoverWidth, minimum: 40, maximum: 120,
-            expanded: this.layoutSliderExpandedKey === '列表封面宽度',
-            onToggleExpand: () => {
-              this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '列表封面宽度' ? '' : '列表封面宽度';
-            },
-            onChange: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListCoverWidth = value; }); }
-          })
-          // 列表模式的「显示简介 / 显示最新章节」已移进「布局」组的详情区（受 showBookIntro 总开关约束），
-          // 这里不再重复。
-          BookshelfLayoutSwitchRow({
-            title: '书封阴影', description: '',
-            isOn: this.layoutDraft.bookshelfCoverShadow, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCoverShadow = value; }); }
-          })
+            BookshelfLayoutSwitchRow({
+              title: '显示等待更新数', description: '控制标题末尾待更新书数 (N)',
+              isOn: this.layoutDraft.showWaitUpCount, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showWaitUpCount = value; }); }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '显示书籍计数', description: '在分组卡上显示书籍数',
+              isOn: this.layoutDraft.showBookCount, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookCount = value; }); }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '显示最后更新时间', description: '非本地书显示最近更新时间的相对文案',
+              isOn: this.layoutDraft.showLastUpdateTime, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showLastUpdateTime = value; }); }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '显示书籍类型', description: '在卡片上显示 本地 / EPUB 等类型',
+              isOn: this.layoutDraft.showTip, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showTip = value; }); }
+            })
+            BookshelfLayoutSliderRow({
+              title: '书名行数', description: '书封下方标题最多显示几行',
+              value: this.layoutDraft.bookshelfTitleMaxLines, minimum: 1, maximum: 5,
+              expanded: this.layoutSliderExpandedKey === '书名行数',
+              onToggleExpand: () => {
+                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '书名行数' ? '' : '书名行数';
+              },
+              onChange: (value: number) => {
+                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                  draft.bookshelfTitleMaxLines = value;
+                });
+              }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '标题居中', description: '关闭后书名左对齐',
+              isOn: this.layoutDraft.bookshelfTitleCenter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfTitleCenter = value; }); }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '标题小字号', description: '书名用 11 号字，默认 13 号',
+              isOn: this.layoutDraft.bookshelfTitleSmallFont, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfTitleSmallFont = value; }); }
+            })
 
-          this.LayoutSectionHeader('其它')
-          BookshelfLayoutSwitchRow({
-            title: '搜索按钮优先打开搜索页', description: '关闭后单击先进筛选、长按进搜索页',
-            isOn: this.layoutDraft.bookshelfSearchActionDirectToSearch, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSearchActionDirectToSearch = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '显示快速滚动条', description: '书架右侧出现可拖动滚动条',
-            isOn: this.layoutDraft.showBookshelfFastScroller, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookshelfFastScroller = value; }); }
-          })
-          BookshelfLayoutSwitchRow({
-            title: '页签栏菜单按钮', description: '页签栏右端出现分组下拉按钮',
-            isOn: this.layoutDraft.showBookshelfTabMenu, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookshelfTabMenu = value; }); }
-          })
-          BookshelfLayoutSliderRow({
-            title: '书架更新线程数', description: '',
-            value: this.layoutDraft.bookshelfRefreshingLimit, minimum: 0, maximum: 100,
-            expanded: this.layoutSliderExpandedKey === '书架更新线程数',
-            onToggleExpand: () => {
-              this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '书架更新线程数' ? '' : '书架更新线程数';
-            },
-            onChange: (value: number) => {
-              this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
-                draft.bookshelfRefreshingLimit = value;
-              });
-            }
-          })
-        }.width('100%').padding({ bottom: 24 })
-      }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-    }.width('100%').height('100%').backgroundColor('#17181E')
-      .overlay(this.TagContentDialogOverlay(), { align: Alignment.Center })
+            this.LayoutSectionHeader('外观')
+            BookshelfLayoutSwitchRow({
+              title: '精简详情', description: '开启后卡片只留封面与书名',
+              isOn: this.layoutDraft.bookshelfLayoutCompact, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfLayoutCompact = value; }); }
+            })
+            this.ColorPickerRow('日间卡片底色', this.dayCardColorHex,
+              (value: string) => {
+                this.dayCardColorHex = value;
+                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCardColor = bookshelfCardHexToInt(value); });
+              })
+            this.ColorPickerRow('夜间卡片底色', this.nightCardColorHex,
+              (value: string) => {
+                this.nightCardColorHex = value;
+                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCardColorDark = bookshelfCardHexToInt(value); });
+              })
+            // 取值范围对齐上游 BookshelfConfigSheet.kt:319-327 的 `valueRange = 40f..150f, steps = 110`。
+            BookshelfLayoutSliderRow({
+              title: '网格封面宽度', description: '书封在格子里最宽能到多少，格子更窄时以格子为准',
+              value: this.layoutDraft.bookshelfGridCoverWidth, minimum: 40, maximum: 150,
+              expanded: this.layoutSliderExpandedKey === '网格封面宽度',
+              onToggleExpand: () => {
+                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '网格封面宽度' ? '' : '网格封面宽度';
+              },
+              onChange: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfGridCoverWidth = value; }); }
+            })
+            // 取值范围对齐上游 BookshelfConfigSheet.kt:202-210 / :399-407 的 `valueRange = 40f..120f, steps = 80`。
+            BookshelfLayoutSliderRow({
+              title: '列表封面宽度', description: '列表模式下书封宽度',
+              value: this.layoutDraft.bookshelfListCoverWidth, minimum: 40, maximum: 120,
+              expanded: this.layoutSliderExpandedKey === '列表封面宽度',
+              onToggleExpand: () => {
+                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '列表封面宽度' ? '' : '列表封面宽度';
+              },
+              onChange: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListCoverWidth = value; }); }
+            })
+            // 列表模式的「显示简介 / 显示最新章节」已移进「布局」组的详情区（受 showBookIntro 总开关约束），
+            // 这里不再重复。
+            BookshelfLayoutSwitchRow({
+              title: '书封阴影', description: '',
+              isOn: this.layoutDraft.bookshelfCoverShadow, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCoverShadow = value; }); }
+            })
+
+            this.LayoutSectionHeader('其它')
+            BookshelfLayoutSwitchRow({
+              title: '搜索按钮优先打开搜索页', description: '关闭后单击先进筛选、长按进搜索页',
+              isOn: this.layoutDraft.bookshelfSearchActionDirectToSearch, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSearchActionDirectToSearch = value; }); }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '显示快速滚动条', description: '书架右侧出现可拖动滚动条',
+              isOn: this.layoutDraft.showBookshelfFastScroller, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookshelfFastScroller = value; }); }
+            })
+            BookshelfLayoutSwitchRow({
+              title: '页签栏菜单按钮', description: '页签栏右端出现分组下拉按钮',
+              isOn: this.layoutDraft.showBookshelfTabMenu, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookshelfTabMenu = value; }); }
+            })
+            BookshelfLayoutSliderRow({
+              title: '书架更新线程数', description: '',
+              value: this.layoutDraft.bookshelfRefreshingLimit, minimum: 0, maximum: 100,
+              expanded: this.layoutSliderExpandedKey === '书架更新线程数',
+              onToggleExpand: () => {
+                this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === '书架更新线程数' ? '' : '书架更新线程数';
+              },
+              onChange: (value: number) => {
+                this.updateLayoutDraft((draft: BookshelfLayoutSettings) => {
+                  draft.bookshelfRefreshingLimit = value;
+                });
+              }
+            })
+          }.width('100%').padding({ bottom: 24 })
+        }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
+      }.width('100%').height('100%').backgroundColor('#17181E')
+      this.TagContentDialogOverlay()
+    }.width('100%').height('100%')
   }
 
   /**

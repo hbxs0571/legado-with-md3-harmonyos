@@ -686,34 +686,43 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 **上游没有「组件矮了就当横屏」这条路径**，所以 B-12 是纯本地缺陷 —— 按本文开头「最高约束」第 2 条，修法就是照上游：方向只认窗口/系统配置，组件区域只用来记宽度。
 
-### 10.3 B-13：面板里的改动看不到即时反馈（已修，两轮）
+### 10.3 B-13：面板里的改动看不到即时反馈（已修，三轮；真因是 `.overlay()`）
 
-**第一轮修法（提交 `1c6dd95`）无效。** 那一轮把三个行组件从「纯 `@Builder`」改成「`@Builder` 薄壳 + 独立 `@Component`」，数据经 `@Prop` 下发。构建通过，但用户实测仍然「点了没反应」（2026-11-29）。
+**症状**：书架布局面板里点 `+`、切下拉、拨开关，数据都写进去了，界面纹丝不动；点「完成」也关不掉面板。
 
-**第二轮定位（2026-11-29，诊断实验）**：加一个 `@State layoutDebugTicks`，`updateLayoutDraft` 每调用一次 +1，显示在面板标题 `Text('书架布局 #' + this.layoutDebugTicks)` 上。三组读数：
+**第一轮（提交 `1c6dd95`）无效**：把三个行组件从「纯 `@Builder`」改成「`@Builder` 薄壳 + 独立 `@Component`」，数据经 `@Prop` 下发。构建通过，用户实测仍无反应。
 
-| 实验 | 读数 | 说明 |
+**第二轮（提交 `b5824db`）也无效**：删掉薄壳，41 个调用点全部直接构造 `@Component`（Slider 12 / Switch 22 / Menu 8）。诊断实验当时读到「程序化改草稿 ⇒ 界面跟手、点 `+` ⇒ 无反应」，据此把真因判成「`@Builder` 按值形参不建立可观察依赖」。**这个判断只解释了「渲染能不能跟手」，没解释「点击为什么不触发」——而用户报的恰恰是后者。**
+
+**第三轮真因（2026-11-29，最终定位）**：`LayoutSheetContent()` 的根节点挂了 `.overlay(this.TagContentDialogOverlay(), { align: Alignment.Center })`，而 `TagContentDialogOverlay()` 体内是 `if (this.showTagContentDialog)`。**`overlay` 即便 Builder 内容为空也会生成一个覆盖全屏的 overlay 节点，把面板内所有点击吃掉**——数据流一直是好的，断点在命中测试。
+
+本仓库早有过这条教训，`entry/src/main/ets/pages/BookSourceEditPage.ets:661-663` 的注释原文：
+
+> 源变量面板：必须放在 Stack 内条件渲染。原先用 `.overlay(this.VariablePanelBuilder())`，而 overlay 即便 Builder 内容为空也会生成一个覆盖全屏的 overlay 节点，把整页点击全部吃掉（表现为字段卡片、tab、按钮全部点不动）。
+
+**修法（对齐上述既有教训）**：把 `LayoutSheetContent()` 的根节点从 `Column().overlay(…)` 改成 `Stack { Column() {…} this.TagContentDialogOverlay() }`，让那层浮层退回条件渲染：
+
+```ts
+Stack() {
+  Column() {
+    …原有全部内容…
+  }.width('100%').height('100%').backgroundColor('#17181E')
+  this.TagContentDialogOverlay()
+}.width('100%').height('100%')
+```
+
+**验收（2026-11-29 上机，模拟器 1280×2832）**：`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 23 s 253 ms`。装包后开面板：
+
+| 动作 | 修前 | 修后 |
 | --- | --- | --- |
-| 打开面板 | 标题 `书架布局 #2` | 父 `@State` 变化**确实**让 `LayoutSheetContent()` 重跑、sheet 内 `Text` 重建 ⇒ 渲染链没坏，「`bindSheet` 内容树不重建」这条候选**排除** |
-| 面板打开 3 秒后由代码自己把网格列数改成 5 | 标题计数涨了，**数值文本仍是 3** | 父组件重跑了，但 `@Builder` 薄壳的**形参**没重算 |
-| 把「网格列数」一处改成直接构造 `BookshelfLayoutSliderRow({ value: this.activeDraftGridColumns(), … })` | 同样 3 秒后改 5，**数值文本变成 5** | 假设证实 |
-| 41 个调用点全改成直接构造 | 3 秒后改 7 ⇒ 数值变 7；排序方式从「按最近列表」变「按更新时间」 | 三类行（slider / switch / menu）全部跟手 |
+| 点 `+`（`[1112,1791][1238,1903]`） | 数值仍 `3`，诊断计数器不动 | 数值 `3 → 4`，诊断计数器 `L=0 → 1` |
+| 连点两次 `+` | 无变化 | `4 → 5 → 6` |
+| 点「完成」（`[1083,213][1238,326]`） | 面板不关 | 面板正常关闭（`submitLayout()` 首句 `showLayoutSheet = false` 生效） |
 
-**真因**：`@Builder` 的**按值形参不建立可观察依赖**。父组件重跑时，`this.LayoutSliderRow('网格列数', …, this.activeDraftGridColumns(), 1, 15, …)` 这类调用里的实参表达式虽然重新求值了，但 `@Builder` 的形参 `value` 拿到的仍是旧值 —— 再以 `@Prop` 下发给 `@Component` 自然也是旧值。**所以第一轮「薄壳 + `@Component`」改不到点子上：薄壳的形参本身就是断点。**
+诊断代码（`layoutDebugTicks` / `localTicks` / 标题里的调试文本）已全部删除，`grep` 0 命中。
 
-**第二轮修法（已落码）**：调用点直接构造 `@Component`，让 `value` / `current` / `isOn` 表达式在父组件的 `build()` 里求值：
+**前两轮为什么看起来「有证据」**：第二轮诊断只测了「代码改草稿 ⇒ 界面是否刷新」，那条链路本来就通（overlay 只吃点击、不影响渲染），于是把「跟手」误判成「修好了」；而「点击无反应」被归因到 `错误.txt` E-036 的「平台 `bindSheet` 不接收合成触摸注入」。**E-036 的结论是错的**：同一套 `uitest uiInput` 点击在修复后完全生效，说明注入本身没问题，是应用侧的 overlay 层吃掉了点击。E-036 已同步更正。
 
-- `BookshelfLayoutSliderRow({ title, description, value: <表达式>, minimum, maximum, expanded: this.layoutSliderExpandedKey === <标题>, onToggleExpand, onChange })` —— 12 处
-- `BookshelfLayoutSwitchRow({ title, description, isOn: <表达式>, onToggle })` —— 22 处
-- `BookshelfLayoutMenuRow({ title, description, options, current: <表达式>, isOpen: this.layoutMenuOpenKey === <键>, onToggle, onClose, onPick })` —— 8 处
-
-三个 `@Builder` 薄壳随之**无任何调用点**，已整段删除（连同三段 JSDoc）。它们保留也无用：形参就是断点。
-
-展开态仍留在父组件（`layoutMenuOpenKey` 单键、`layoutSliderExpandedKey` 单键），B-14 / B-15 修好的单开语义与残留清理一个字没动。
-
-**验收（2026-11-29 上机，模拟器 1280×2832）**：`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 22 s 609 ms`；装包后打开面板，代码延迟改草稿 ⇒ 网格列数 `3 → 7`、排序方式「按最近列表」→「按更新时间」、开关状态同步翻转。诊断代码已全部删除（`grep layoutDebugTicks` 0 命中）。
-
-**仍未做**：**面板内的手动点击无法用 `uitest uiInput` 验证** —— 点 `+`、点「完成」都不生效（`submitLayout()` 首句就是 `showLayoutSheet = false`，面板却不关），见 `错误.txt` E-036。SDK `ets/component/common.d.ts:21649` 的 `bindSheet(isShow: boolean, builder: CustomBuilder, options?: SheetOptions): T` 第二参数是 `CustomBuilder`，半模态内容层不接收合成触摸注入。所以「点击 → 数值 +1」这条端到端链路只到「渲染跟手」为止，**手动点击那一段需要用户人工确认**。
 
 ### 10.4 B-14：8 个下拉共用同一个开关，且打开面板不重置
 
@@ -763,7 +772,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 | 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
 | --- | --- | --- | --- | --- |
 | B-12 | 高 | 方向判定 | 选择模式稳定变一行 7 本，根因是 Grid 的 onAreaChange 用组件自身宽高判横竖屏，一次误判长期保留 | **已修**（与 B-09 同一次改动）：原 `:4715-4718` 已删；`:2986`；`:2892-2904`；`model/BookshelfLayout.ets:187` `:210` |
-| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | **已修（两轮）**：真因是 `@Builder` 的**按值形参**不建立可观察依赖（第一轮「薄壳 + `@Component`」无效，形参本身就是断点）。第二轮 41 个调用点全部改成直接构造 `@Component`：`BookshelfLayoutSliderRow` 12 处、`BookshelfLayoutSwitchRow` 22 处、`BookshelfLayoutMenuRow` 8 处；三个 `@Builder` 薄壳已删（0 调用点）。见 10.3 的四组诊断读数 |
+| B-13 | 高 | 点击被吃 | 布局面板里点 `+`、切下拉、拨开关全无反应；点「完成」也关不掉面板 | **已修（三轮）**：真因不是数据流，是 `LayoutSheetContent()` 根节点挂的 `.overlay(this.TagContentDialogOverlay(), …)` —— **overlay 即便 Builder 内容为空也会生成覆盖全屏的节点，吃掉面板内所有点击**（本仓库 `BookSourceEditPage.ets:661-663` 早有同一条教训）。修法：根节点改 `Stack { Column() {…} this.TagContentDialogOverlay() }`，让浮层退回条件渲染。前两轮（`1c6dd95` 薄壳 + `@Component`、`b5824db` 41 个调用点直连）只解决了「渲染跟手」，没解决「点击触发」。见 10.3 |
 | B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | **已修**：原 `:285`/`:3174`/`:3175`/`:3182`/`:3194` 已换成按行键 `:294`/`:3186`/`:3188`/`:3196`/`:3209`；调用点 `:3382` `:3391` `:3410` `:3429` `:3444` `:3446` `:3452` `:3462` |
 | B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | **已修**：`onDisappear` `:4795` 首项补清、`openLayoutSheet()` `:3146` 复位 |
 
@@ -785,7 +794,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 更彻底的做法是把 `LayoutMenuRow` 改成独立 `@Component`（带自己的 `@State`），但那要连 `LayoutOptionsMenu` 一起搬，属 P2 范围，先不做。
 
-#### P2：先验证 B-13 的成因，再决定修法（已完成两轮，2026-11-29）
+#### P2：先验证 B-13 的成因，再决定修法（已完成三轮，2026-11-29；真因是 `.overlay()`）
 
 **第一轮结论作废**：当时判「`@Builder` 按值传参不触发更新」，落码成「`@Builder` 薄壳 + 独立 `@Component`」，构建通过但**用户实测仍无反应**。
 
@@ -836,17 +845,12 @@ grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-wi
 ### 10.9 没做的
 
 - **没上机**。用户 2026-11-27 11:49 明确要求不上模拟器（有别的对话在用），本轮全程纯静态。
-- **B-13 两轮落码，第二轮才修对**。第一轮（`1c6dd95`）改行组件层无效；第二轮删掉三个 `@Builder` 薄壳、41 个调用点直接构造 `@Component`，用「代码延迟改草稿、看界面是否跟随」的方式上机验证通过（网格列数 `3 → 7`、排序方式与开关同步变化）。B-12 / B-14 / B-15 的改动见各自小节。
+- **B-13 三轮落码，第三轮才修对，前两轮的判断是错的**。第一轮（`1c6dd95`）改行组件层无效；第二轮（`b5824db`）删掉三个 `@Builder` 薄壳、41 个调用点直接构造 `@Component`，并用「代码延迟改草稿看界面是否跟随」上机验证通过（网格列数 `3 → 7`）——**但那只证明了渲染链是通的，没解决用户报的「点了没反应」**。第三轮定位到真因：`LayoutSheetContent()` 根节点的 `.overlay(this.TagContentDialogOverlay(), …)` 在内容为空时仍生成覆盖全屏的节点吃掉所有点击，改成 `Stack` 内条件渲染后，`+` 与「完成」上机实测均生效。B-12 / B-14 / B-15 的改动见各自小节。
 - **B-12 误判值没能钉死**。`height` 报 0 还是中间帧小值，静态读不出，靠 10.8 第 2 条加日志或录屏才能定。
-- **B-13 无法用现有工具上机验证（平台限制，非代码问题）。** 尝试过两条注入路径、三种手势，布局面板内**所有控件零响应**：
-  - `uitest uiInput click 1175 1847`（点「+」）、`uitest uiInput click 640 753`（点开关）→ 前后截图 **DIFF 像素 0 / 3624960 = 0.000%**；
-  - `uitest uiInput swipe 640 2400 640 1000 500`（面板内滑动）、`uitest uiInput swipe 640 200 640 1500 400`（从平台自带拖拽条下拉）→ 面板位置不变；
-  - `uinput -T -c 930 1847`（另一条注入路径）→ 同样无效；
-  - 点「完成」（`submitLayout()` 首句就是 `this.showLayoutSheet = false;`）面板也不关 ⇒ **点击根本没到达**；而 `uitest uiInput keyEvent Back` 能关面板（全局返回走另一条通路）。
-  - 排除应用侧原因：`uitest dumpLayout -m false`（不合并窗口）显示 `SheetWrapper`（全屏 `[0,0][1280,2832]`、`backgroundColor = #66000000`、`hierarchy = ROOT349,1`）与 `SheetPage`（`[0,164][1280,2832]`、`hierarchy = ROOT349,1,0`）的 `hitTestBehavior` 都是 `HitTestMode.Default`、`hostWindowId` 都是 349；`uitest uiInput help` 只有 `displayId` 参数、**没有 `windowId`**，无法定向注入。
-  - ⇒ 结论：平台的 `bindSheet` 半模态 sheet 内容层不接收合成触摸注入。已记入 `N:\HarmonyProjects\错误.txt` 的 **E-036**。SDK 侧的旁证：`ets/component/common.d.ts:21649` 的 `bindSheet(isShow: boolean, builder: CustomBuilder, options?: SheetOptions): T` 第二参数类型是 `CustomBuilder`（不是 `Component`）。
-  - **因此 B-13 的验证拆成两段**：①「草稿改了界面跟不跟」已用「代码延迟改草稿」的方式上机验证通过（不依赖点击注入）；②「手动点击 `+` 数值 +1」这一段**仍需人工点验**，本轮无法完成。
-  - 同一注入对书架页本体有效（`click 1147 248` 开三点菜单、`click 839 1039` 开布局面板），所以不是注入工具整体失效。
+- **曾经的「平台限制」结论是错的，已作废**。第二轮结束时把「面板内所有控件零响应」判成「平台的 `bindSheet` 半模态内容层不接收合成触摸注入」，并记进了 `N:\HarmonyProjects\错误.txt` 的 E-036。第三轮修掉 `.overlay()` 之后，**同一套 `uitest uiInput` 点击完全生效**（`+` 数值 `3→4`、连点 `4→5→6`、「完成」正常关面板），说明注入本身没问题，是应用侧那层空 overlay 吃掉了点击。E-036 已同步更正为「应用侧 `.overlay()` 空态拦截，已修复」。
+  - 当时被当成「平台限制」证据的现象，现在的解释：`uitest uiInput click` 确实发出了、也确实落到了 `SheetPage` 上，但被 overlay 节点先命中并吞掉，所以既没有视觉变化也没有状态变化 —— 与「注入没到达」在外部观测上完全一样。`uitest uiInput help` 没有 `windowId`、`SheetPage` 的 `hitTestBehavior` 是 `Default`，这两条都不足以排除应用侧浮层，当时的推理跳步了。
+- **教训**：面板/弹层里「点击完全无反应」时，先查有没有 `.overlay()`（即便内容是条件渲染也要查），再怀疑平台。本仓库 `BookSourceEditPage.ets:661-663` 已经把这条坑写在注释里了，只是当时没去读它 —— **用户提示「看看其他浮窗是怎么实现的」直接指向了答案**。
+
 - **B-15 的「弹层盖住完成」属推断**。`onDisappear` 漏清是确定的，但「残留弹层会拦截点击」没有取证。
 - **没核并发会话是否已改这几处**。本轮查到 `BookshelfPage.ets` 不在 `git status` 里、无未暂存改动，但提交前应再看一次。
 
