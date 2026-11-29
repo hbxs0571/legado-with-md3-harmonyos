@@ -4,7 +4,7 @@
 > 核查时间：2026-11-27。基线：`entry/src/main/ets/pages/Index.ets` 17,758 行、`ReaderSettingsPage.ets` 5,371 行（工作区有并发改动未提交，行号以当日工作区为准）。
 > 一句话结论：**上一轮报的「缺 17 个参数」不成立**，那 17 个键只在「内嵌 Tiny 形态」渲染，三处应用级入口不渲染它们，缺传无害。真正的问题不是缺键，是四个挂载点各自手写 300+ 行传参、没有单一事实源，已经漂移出 19 个不一致键。
 
-> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08，2026-11-29 第二轮补了 8.4b）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-15）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
+> 本文分五部分：第一至七节是阅读设置的参数缺口（B-01 ~ B-05）；第八节是滚动阅读的章末回弹（B-06 ~ B-08，2026-11-29 先后补了 8.4b 与 8.4c，真因在 8.4c）；第九节是书架滑动时列数变七（B-09 ~ B-11）；第十节是同一文件的选择模式七列与布局面板点不动（B-12 ~ B-15）；第十节之后是同一文件下拉刷新后标题消失（B-17 ~ B-19）。后四节均 2026-11-27 追加。
 
 ## 最高约束：先查上游，再决定怎么修
 
@@ -376,6 +376,68 @@ this.pendingChapterScrollVp = clampedOffsetVp;   // ← 同一个值又被当成
 
 **上机验证（2026-11-29，模拟器 Mate 90 Pro / 365x809vp / 密度 3.5，包 `io.legado.harmony`）**：连滑八次（`uinput -T -d 598 2200` + `-m 598 2200 598 700 900` + `-u 598 700`），八张截图字节数各不相同（手势生效、页面在推进）；再取三次「滑完立即截」与「2 秒后截」，`md5sum` **三对全同**（`bc38bba9…` / `e7c2c160…` / `1c2e4fd1…`）⇒ 松手后画面零位移。对照：同三次的「滑前」与「滑后」三对全不同 ⇒ 滑动确实改变了画面，零位移不是手势失效造成的假象。
 
+### 8.4c 根因五：并行手势组让「拖动」之后又触发一次「点击」（2026-11-29 第三轮，真因）
+
+8.4b 修完之后回弹仍在（用户第三次反馈「还是存在回弹」）。这次换成在屏幕上叠加读数（应用侧 `console.info` 在本机 `hilog -x` 里拿不到，只能自绘）逐帧打出 `scrollOffset` / `currentPageIndex` / `currentExtentPx` / `viewportExtentPx` / `hasNextPage`，抓到两条独立线索：
+
+**线索一：累计量 `event.offsetY` 的基准会跳变。**
+
+```
+P cur10 ce770  pe2472 vp2549 hn true   c6 p10 o-20
+P cur9  ce2472 pe2534 vp2549 hn true   c6 p9  o-690   ← 一帧之内 currentPageIndex 从 10 退到 9
+```
+
+一次 `uitest uiInput swipe 598 2200 598 700 300` 全程才 1500px（约 428vp），读数里却出现 `+700vp` 的反向位移。原因是 ArkUI 的 `event.offsetY` 是**相对手势起点**的累计量，本地靠相邻帧差分还原逐帧增量；换章重排会重建手势节点、累计基准随之归零，而 `scrollDragLastY` 还留着旧值 ⇒ 差分算出一帧巨大的反向位移。上游用的是 `positionChange().y`（`ReaderCanvasSurface.kt` 的 `moveDelta.y`），那是逐帧位置差，没有「累计基准」这回事。
+
+修法：在 `PanGesture` 的 `onActionUpdate` 里加基准跳变保护——单帧位移超过半屏即判定基准重建，只更新 `scrollDragLastY` 并丢弃这一帧：
+
+```ts
+const rawDeltaVp = event.offsetY - this.scrollDragLastY;
+// 基准跳变保护：真实手指一帧不可能移动超过半屏，超过就是基准重建。
+if (Math.abs(rawDeltaVp) > this.viewportHeight * 0.5) {
+  this.scrollDragLastY = event.offsetY;
+  return;
+}
+const deltaVp = rawDeltaVp;
+```
+
+**线索二（真正的主因）：`GestureGroup(GestureMode.Parallel, …)` 让 tap 与 pan 同时成立。**
+
+`entry/src/main/ets/pages/ReaderPage.ets:12168` 是 `.gesture(GestureGroup(GestureMode.Parallel,`，组内同时挂着 `TapGesture` 与滚动的 `PanGesture`。设备读数（一次上滑，`598,2200 → 598,700`）：
+
+```
+F v-38 t-2 d50 | P-1 | T1@171,200 | U n895 last0 sum-308 | U n894 last0 sum-308
+```
+
+`T1@171,200` 表示 `handleReaderTapAt` 被以 `(171,200)vp` 调用了一次——那正是**抬手点**（598px÷3.5、700px÷3.5）。该点落在顶部分区、动作是「上一页」，于是 `P-1`（`turnReaderScrollPage(-1)`）把刚滑过去的内容整页翻回去。**用户看到的就是「向上滑却往回弹」，与「点击侧边翻页不回弹」的观察完全吻合**（点击路径不经过 PanGesture）。
+
+上游没有这个缺陷：`ReadBookController` 的点击与拖动在同一个 `pointerInput` 的 `awaitEachGesture` 循环里**互斥**判定，一次手势要么是 tap、要么是 drag。
+
+修法：加一个「本次手势拖动过」的布尔标志，`TapGesture` 见真即丢弃。**不能用时间闸门**——实测 `TapGesture` 的 `onAction` 先于 `PanGesture` 的 `onActionEnd` 求值，那一刻闸门还没刷新（第一版就是这么失败的，读数里 `T1@171,200 | P-1` 照旧）。
+
+```ts
+// 字段
+private scrollGestureDragged: boolean = false;
+// PanGesture.onActionStart
+this.scrollGestureDragged = false;
+// PanGesture.onActionUpdate（deltaVp 非零之后）
+this.scrollGestureDragged = true;
+// TapGesture.onAction（选区与抑制分支之后）
+if (this.scrollGestureDragged) { return; }
+```
+
+**上机验证（2026-11-29，模拟器 Mate 90 Pro / 365x809vp / 密度 3.5，包 `io.legado.harmony`）**：
+
+| 阶段 | 读数 / 页码 |
+| --- | --- |
+| 修前 | `F v-38 t-2 d50 | P-1 | T1@171,200`，`o-579 → -541 → -464 → -428 → -390`（持续往回），页码 `4/11` |
+| 修后（同一手势） | `U n891 last0 sum-309`，`o-426 → -426 → -427 → -427 → -428`（稳定），`p20 → p21` 前进，**读数里没有 `T`、没有 `P-1`** |
+| 连滑五次 | `1/11 → 1/11 → 2/11 → 2/11 → 3/11`（章内单调递增） |
+| 再滑八次 | `7/11 → 7/11 → 8/11 → 9/11 → 9/11 → 10/11 → 1/11 → 1/11`（章内单调，`10/11 → 1/11` 是正常换章重置） |
+| 删诊断代码后连滑六次 | `1/11 → 2/11 → 3/11 → 3/11 → 4/11 → 5/11`（仍单调） |
+
+**8.4b 那段上机验证是假阴性，特此更正**：当时用 `uinput -T -d/-m/-u` 分三次 `hdc shell` 调用、中间各隔约 1 秒，算出的 `velocityY` 接近 0，`startReaderScrollFling` 的 `if (Math.abs(totalPx) < context.vp2px(8)) { return; }` 直接返回 ⇒ fling 路径根本没被覆盖，所以「md5 三对全同」不能证明回弹已修。后来改用 `uitest uiInput swipe`（单次事件、带真实速度）与 `uinput -T -g` 才覆盖到该路径。
+
 ### 8.5 根因三：占位页落地后滑不出去（B-08，已修）
 
 章末承接靠占位页，插在 `insertBoundaryPlaceholders`（`ReaderPage.ets:3300-3325`）。修复前有两道闸门：
@@ -404,6 +466,8 @@ this.pendingChapterScrollVp = clampedOffsetVp;   // ← 同一个值又被当成
 三条里 B-06 与 B-07 必须一起修：只修 B-06，落点变成页底但换章仍然不发，用户停在章末；只修 B-07，换章能发但走进钳位时的落点仍是页顶，观感还是回弹。
 
 **追加（2026-11-29 第二轮）**：三条都修完之后回弹仍在，根因是 B-07 那一步里我自己写的钳位公式把「画面位置」与「换章余量」混成同一个值（见 8.4b）。这一条不在原表里，是修复过程中新引入的缺陷，已单独修正并上机验证。
+
+**追加（2026-11-29 第三轮，真因）**：回弹真正的来源不在 `applyReaderScrollDelta`，而在手势层——`GestureGroup(GestureMode.Parallel, …)` 让 `TapGesture` 与滚动的 `PanGesture` 同时成立，一次上滑在 Pan 走完之后又用抬手点触发了一次 `handleReaderTapAt`，把内容整页翻回去；另有 `event.offsetY` 累计基准跳变。两条都已修，上机页码单调递增（见 8.4c）。**这一节前面几轮的上机验证有一次是假阴性，已在 8.4c 末尾更正。**
 
 **三条已于 2026-11-29 同批修完**，构建 `BUILD SUCCESSFUL in 27 s 406 ms`，改动集中在 `entry/src/main/ets/pages/ReaderPage.ets` 一个文件（68 增 68 删）。
 

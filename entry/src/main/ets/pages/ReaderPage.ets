@@ -821,6 +821,25 @@ export struct ReaderPage {
    */
   @State castStyleSignature: number = 0;
   @State scrollOffset: number = 0;
+  /**
+   * 本次手势是否拖动过（滚动回弹修复，2026-11-29）。
+   *
+   * 上游 `ReadBookController` 的点击与拖动在同一个 `pointerInput` 的
+   * `awaitEachGesture` 循环里**互斥**判定：一次手势要么是 tap、要么是 drag，
+   * 拖过就不再当成点击。本地把 `TapGesture` 与滚动的 `PanGesture` 放进了
+   * `GestureGroup(GestureMode.Parallel, …)`（见 `build` 里的手势组），Parallel
+   * 模式下两者会**同时**成立 —— 设备实测：一次上滑（598,2200 → 598,700）在
+   * Pan 走完全部帧之后，`TapGesture` 又用抬手点 (171,200)vp 触发了一次
+   * `handleReaderTapAt`，该点落在顶部中列、动作是「上一页」，于是
+   * `turnReaderScrollPage(-1)` 把刚滑过去的内容整页翻回去。用户看到的就是
+   * 「向上滑却往回弹」。这是回弹的第二个来源（第一个是 `event.offsetY`
+   * 累计基准跳变，见 `PanGesture` 的 `onActionUpdate`）。
+   *
+   * 修法：拖动期置真，`TapGesture` 见真即丢弃这次 tap。真实点击不经过
+   * `PanGesture`，标志保持假，不会被误伤。不能用时间闸门：实测 `TapGesture`
+   * 的 `onAction` 先于 `PanGesture` 的 `onActionEnd` 求值。
+   */
+  private scrollGestureDragged: boolean = false;
   @State lastReportedProgress: number = -1;
   @State restoredProgressPosition: boolean = false;
   @State startPositionPending: boolean = false;
@@ -12167,6 +12186,14 @@ export struct ReaderPage {
                 this.clearCanvasSelection();
                 return;
               }
+              // 本次手势只要拖动过，这次 tap 一律丢弃（见 scrollTapSuppressUntil 的注释）。
+              // `GestureGroup(GestureMode.Parallel, …)` 下 Pan 与 Tap 会同时成立，
+              // 一次上滑结束时会多出一次「按抬手点分区执行」的 tap。不能靠时间闸门：
+              // 设备实测 TapGesture 的 onAction 先于 Pan 的 onActionEnd 求值，
+              // 那时刻闸门还没刷新。用「本手势拖动过」这个既成事实判定才稳。
+              if (this.scrollGestureDragged) {
+                return;
+              }
               this.handleReaderTapAt(finger.localX, finger.localY);
             }
           }),
@@ -12244,13 +12271,35 @@ export struct ReaderPage {
               this.scrollDragLastY = 0;
               this.scrollDragBoundaryTurned = false;
               this.scrollDragHitBoundary = false;
+              // 复位「本手势拖动过」：Parallel 手势组里 Pan 与 Tap 同时成立，
+              // 抬手那一刻的 TapGesture 会按抬手点分区再翻一页（见 scrollGestureDragged）。
+              this.scrollGestureDragged = false;
             })
             .onActionUpdate((event: GestureEvent) => {
               // ArkUI 的 offsetY 是相对手势起点的累计量，apply 要的是逐帧 delta
-              const deltaVp = event.offsetY - this.scrollDragLastY;
+              const rawDeltaVp = event.offsetY - this.scrollDragLastY;
+              // 基准跳变保护（2026-11-29 修，滚动回弹第五轮）。
+              //
+              // ArkUI 的 `event.offsetY` 是「相对手势起点」的累计量，本地靠相邻帧差分
+              // 还原逐帧增量。而上游拿的是 `positionChange().y`（`ReaderCanvasSurface.kt`
+              // 的 `moveDelta.y`），那是逐帧位置差，根本没有「累计基准」这回事。
+              //
+              // 换章重排会重建手势节点，`offsetY` 基准随之归零，而 `scrollDragLastY`
+              // 还留着旧值 ⇒ 差分算出一帧巨大的反向位移。设备上量到的实例：章末短页
+              // （extent 220vp、offset 在页顶 -20vp）之后，一帧内 `currentPageIndex`
+              // 从 10 退到 9、`scrollOffset` 从 -20 跳到 -690，直接换回上一章。
+              // 这就是「向上滑却往回弹」的直接来源。
+              //
+              // 判据取半屏：真实手指一帧不可能移动超过半屏，超过就是基准重建。
+              if (Math.abs(rawDeltaVp) > this.viewportHeight * 0.5) {
+                this.scrollDragLastY = event.offsetY;
+                return;
+              }
+              const deltaVp = rawDeltaVp;
               if (deltaVp === 0) {
                 return;
               }
+              this.scrollGestureDragged = true;
               this.scrollDragLastY = event.offsetY;
               // KI-REL1：拖动期到达章末就要换章。此前这里丢掉返回值，章末只亮
               // 「继续滑动以加载下一章…」提示页而不换章；慢速拖到章末再松手时速度不足
