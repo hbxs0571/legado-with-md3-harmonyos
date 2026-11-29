@@ -686,40 +686,34 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 **上游没有「组件矮了就当横屏」这条路径**，所以 B-12 是纯本地缺陷 —— 按本文开头「最高约束」第 2 条，修法就是照上游：方向只认窗口/系统配置，组件区域只用来记宽度。
 
-### 10.3 B-13：面板里的改动看不到即时反馈
+### 10.3 B-13：面板里的改动看不到即时反馈（已修，两轮）
 
-**已修（2026-11-29）**。成因是下面两条候选里的第 2 条（`@Builder` 按值传参不触发更新），修法用 10.7 P2 的第二条：把三个行组件改成独立 `@Component`。
+**第一轮修法（提交 `1c6dd95`）无效。** 那一轮把三个行组件从「纯 `@Builder`」改成「`@Builder` 薄壳 + 独立 `@Component`」，数据经 `@Prop` 下发。构建通过，但用户实测仍然「点了没反应」（2026-11-29）。
 
-先确认形状。「网格列数」那一行是 `LayoutSliderRow`，不是下拉：
+**第二轮定位（2026-11-29，诊断实验）**：加一个 `@State layoutDebugTicks`，`updateLayoutDraft` 每调用一次 +1，显示在面板标题 `Text('书架布局 #' + this.layoutDebugTicks)` 上。三组读数：
 
-- 行内三个可点目标：标题区（点击展开/收起 `Slider`）、`−`、`+`，数值本身是纯 `Text`（不可点）。
-- 展开后才是 `Slider`，`onChange` 里判 `Moving / Click / End` 三种模式后同样回调 `onChange`。
-- 展开状态由 `@State layoutSliderExpandedKey: string` 单键记录（`:335`），单开手风琴是有意做的，不是缺陷。
+| 实验 | 读数 | 说明 |
+| --- | --- | --- |
+| 打开面板 | 标题 `书架布局 #2` | 父 `@State` 变化**确实**让 `LayoutSheetContent()` 重跑、sheet 内 `Text` 重建 ⇒ 渲染链没坏，「`bindSheet` 内容树不重建」这条候选**排除** |
+| 面板打开 3 秒后由代码自己把网格列数改成 5 | 标题计数涨了，**数值文本仍是 3** | 父组件重跑了，但 `@Builder` 薄壳的**形参**没重算 |
+| 把「网格列数」一处改成直接构造 `BookshelfLayoutSliderRow({ value: this.activeDraftGridColumns(), … })` | 同样 3 秒后改 5，**数值文本变成 5** | 假设证实 |
+| 41 个调用点全改成直接构造 | 3 秒后改 7 ⇒ 数值变 7；排序方式从「按最近列表」变「按更新时间」 | 三类行（slider / switch / menu）全部跟手 |
 
-回调链一直是通的：`onChange` → `updateLayoutDraft(...)`（`:3145-3149`，复制草稿、改字段、整体赋回 `@State layoutDraft`）。**但界面不跟着变** —— 这就是用户说的「点击后没反应」。
+**真因**：`@Builder` 的**按值形参不建立可观察依赖**。父组件重跑时，`this.LayoutSliderRow('网格列数', …, this.activeDraftGridColumns(), 1, 15, …)` 这类调用里的实参表达式虽然重新求值了，但 `@Builder` 的形参 `value` 拿到的仍是旧值 —— 再以 `@Prop` 下发给 `@Component` 自然也是旧值。**所以第一轮「薄壳 + `@Component`」改不到点子上：薄壳的形参本身就是断点。**
 
-**确定的事实**：草稿真的改了（所以点「完成」生效），显示值没跟着改。
+**第二轮修法（已落码）**：调用点直接构造 `@Component`，让 `value` / `current` / `isOn` 表达式在父组件的 `build()` 里求值：
 
-**修复前的两条候选**：
+- `BookshelfLayoutSliderRow({ title, description, value: <表达式>, minimum, maximum, expanded: this.layoutSliderExpandedKey === <标题>, onToggleExpand, onChange })` —— 12 处
+- `BookshelfLayoutSwitchRow({ title, description, isOn: <表达式>, onToggle })` —— 22 处
+- `BookshelfLayoutMenuRow({ title, description, options, current: <表达式>, isOpen: this.layoutMenuOpenKey === <键>, onToggle, onClose, onPick })` —— 8 处
 
-1. `bindSheet` 的 builder 内容不随父组件状态刷新。`ShelfSheetContent()` 写在 `bindSheet` 位参里，`LayoutSheetContent()` 再套一层。
-2. `@Builder` 按值传参不触发更新。`LayoutSliderRow(title, description, value, minimum, maximum, onChange)` 与 `LayoutMenuRow(openKey, title, description, options, current, onPick)` 都是按值传参 —— `value` 是 `number`、`current` 是 `number`。ArkUI 的 `@Builder` 传值参数不属于可观察依赖，父组件重跑只会重跑这段 builder 的函数体，**数值文本不重建**。
+三个 `@Builder` 薄壳随之**无任何调用点**，已整段删除（连同三段 JSDoc）。它们保留也无用：形参就是断点。
 
-**按静态语义，第 2 条足以单独解释现象**，所以本轮直接按它修。第 1 条是否还有残留影响，**未上机验证**，不在本节下断言。
+展开态仍留在父组件（`layoutMenuOpenKey` 单键、`layoutSliderExpandedKey` 单键），B-14 / B-15 修好的单开语义与残留清理一个字没动。
 
-**修法（已落码）**：三个行组件改成「`@Builder` 薄壳 + 独立 `@Component`」两层：
+**验收（2026-11-29 上机，模拟器 1280×2832）**：`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 22 s 609 ms`；装包后打开面板，代码延迟改草稿 ⇒ 网格列数 `3 → 7`、排序方式「按最近列表」→「按更新时间」、开关状态同步翻转。诊断代码已全部删除（`grep layoutDebugTicks` 0 命中）。
 
-- `@Builder private LayoutMenuRow(openKey, title, description, options, current, onPick)`（`:3182`）体内只剩一句 `BookshelfLayoutMenuRow({ title, description, options, current, isOpen: this.layoutMenuOpenKey === openKey, onToggle, onClose, onPick })`。
-- `@Builder private LayoutSwitchRow(title, description, isOn, onToggle)`（`:3208`）→ `BookshelfLayoutSwitchRow({ title, description, isOn, onToggle })`。
-- `@Builder private LayoutSliderRow(title, description, value, minimum, maximum, onChange)`（`:3231`）→ `BookshelfLayoutSliderRow({ title, description, value, minimum, maximum, expanded: this.layoutSliderExpandedKey === title, onToggleExpand, onChange })`。
-
-三个 `@Component` 定义在文件末尾：`BookshelfLayoutMenuRow`（`:4831`）、`BookshelfLayoutSwitchRow`（`:4893`）、`BookshelfLayoutSliderRow`（`:4930`）。数据全部走 `@Prop`（可观察的单向同步，父 `@State layoutDraft` 一变就推给子组件重绘），主题色用同名 `@StorageProp` 重复声明、不传参。
-
-**`@Builder` 装饰器必须保留**：42 个 `this.LayoutMenuRow(...)` / `this.LayoutSwitchRow(...)` / `this.LayoutSliderRow(...)` 调用点靠它才是合法的 UI 组件调用；把 `@Builder` 删掉会得到 43 个 `does not meet UI component syntax` 编译错误（本轮实际踩过一次）。正确形状是「`@Builder` 保留、体内换渲染目标」。
-
-展开态仍留在父组件（`layoutMenuOpenKey` 单键、`layoutSliderExpandedKey` 单键），所以 B-14 / B-15 修好的单开语义与残留清理一个字没动。
-
-**验收**：`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 22 s 608 ms`（49 tasks / 23 executed，无 ERROR）。**未上机**：本轮没在真机或模拟器上点，只到编译通过；「点 `+` 数值立刻 +1」这一步需要上机确认。
+**仍未做**：**面板内的手动点击无法用 `uitest uiInput` 验证** —— 点 `+`、点「完成」都不生效（`submitLayout()` 首句就是 `showLayoutSheet = false`，面板却不关），见 `错误.txt` E-036。SDK `ets/component/common.d.ts:21649` 的 `bindSheet(isShow: boolean, builder: CustomBuilder, options?: SheetOptions): T` 第二参数是 `CustomBuilder`，半模态内容层不接收合成触摸注入。所以「点击 → 数值 +1」这条端到端链路只到「渲染跟手」为止，**手动点击那一段需要用户人工确认**。
 
 ### 10.4 B-14：8 个下拉共用同一个开关，且打开面板不重置
 
@@ -769,7 +763,7 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 | 编号 | 严重度 | 类别 | 一句话 | 证据（文件:行号） |
 | --- | --- | --- | --- | --- |
 | B-12 | 高 | 方向判定 | 选择模式稳定变一行 7 本，根因是 Grid 的 onAreaChange 用组件自身宽高判横竖屏，一次误判长期保留 | **已修**（与 B-09 同一次改动）：原 `:4715-4718` 已删；`:2986`；`:2892-2904`；`model/BookshelfLayout.ets:187` `:210` |
-| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | **已修**：三个行组件按值传参的 `@Builder` 已改为「`@Builder` 薄壳 + 独立 `@Component`」——`LayoutSliderRow` `:3231`、`LayoutSwitchRow` `:3208`、`LayoutMenuRow` `:3182`；新组件 `BookshelfLayoutSliderRow` `:4930`、`BookshelfLayoutSwitchRow` `:4893`、`BookshelfLayoutMenuRow` `:4831` |
+| B-13 | 高 | 状态刷新 | 布局面板里改值，显示值不跟着变；草稿有效，点「完成」才生效 | **已修（两轮）**：真因是 `@Builder` 的**按值形参**不建立可观察依赖（第一轮「薄壳 + `@Component`」无效，形参本身就是断点）。第二轮 41 个调用点全部改成直接构造 `@Component`：`BookshelfLayoutSliderRow` 12 处、`BookshelfLayoutSwitchRow` 22 处、`BookshelfLayoutMenuRow` 8 处；三个 `@Builder` 薄壳已删（0 调用点）。见 10.3 的四组诊断读数 |
 | B-14 | 高 | 状态共用 | 8 个下拉行共用一个 `layoutMenuVisible`，点一行 8 个弹层同显，选项可能落到另一行 | **已修**：原 `:285`/`:3174`/`:3175`/`:3182`/`:3194` 已换成按行键 `:294`/`:3186`/`:3188`/`:3196`/`:3209`；调用点 `:3382` `:3391` `:3410` `:3429` `:3444` `:3446` `:3452` `:3462` |
 | B-15 | 中 | 状态残留 | 关面板的 `onDisappear` 清了 14 个状态却不含 `layoutMenuVisible`，下次打开面板弹层直接挂出，挡住「完成」 | **已修**：`onDisappear` `:4795` 首项补清、`openLayoutSheet()` `:3146` 复位 |
 
@@ -791,9 +785,11 @@ grep -n "gridCoverColumnWidth" entry/src/main/ets/pages/BookshelfPage.ets
 
 更彻底的做法是把 `LayoutMenuRow` 改成独立 `@Component`（带自己的 `@State`），但那要连 `LayoutOptionsMenu` 一起搬，属 P2 范围，先不做。
 
-#### P2：先验证 B-13 的成因，再决定修法（已完成，2026-11-29）
+#### P2：先验证 B-13 的成因，再决定修法（已完成两轮，2026-11-29）
 
-**本轮结论**：成因是第 2 条（`@Builder` 按值传参不触发更新），按下面第二条修法落码 —— 三个行组件改成「`@Builder` 薄壳 + 独立 `@Component`」，数据走 `@Prop`。`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 22 s 608 ms`。**未上机**。
+**第一轮结论作废**：当时判「`@Builder` 按值传参不触发更新」，落码成「`@Builder` 薄壳 + 独立 `@Component`」，构建通过但**用户实测仍无反应**。
+
+**第二轮结论（诊断实验定性）**：判据仍落在第 2 条，但**修法必须更深一层** —— 不是「行组件是不是 `@Component`」，而是**调用点还在用 `@Builder` 传值**。四组读数（详见 10.3 表格）：父 `@State` 变化确实让 `LayoutSheetContent()` 重跑（标题计数 `#2 → #4`），但 `@Builder` 薄壳的形参 `value` 拿到的仍是旧值；把一处改成直接构造 `@Component` 后同一实验数值就跟手了。⇒ **最终修法是删掉薄壳、41 个调用点全部直接构造 `@Component`。**
 
 以下保留原验证步骤与两条修法，供复核。验证分两种，任选一种（都不需要改代码）：
 
@@ -840,7 +836,7 @@ grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-wi
 ### 10.9 没做的
 
 - **没上机**。用户 2026-11-27 11:49 明确要求不上模拟器（有别的对话在用），本轮全程纯静态。
-- **B-13 已落码并构建通过**（本节其余三条仍是纯静态结论）。B-12 / B-14 / B-15 的改动见各自小节。
+- **B-13 两轮落码，第二轮才修对**。第一轮（`1c6dd95`）改行组件层无效；第二轮删掉三个 `@Builder` 薄壳、41 个调用点直接构造 `@Component`，用「代码延迟改草稿、看界面是否跟随」的方式上机验证通过（网格列数 `3 → 7`、排序方式与开关同步变化）。B-12 / B-14 / B-15 的改动见各自小节。
 - **B-12 误判值没能钉死**。`height` 报 0 还是中间帧小值，静态读不出，靠 10.8 第 2 条加日志或录屏才能定。
 - **B-13 无法用现有工具上机验证（平台限制，非代码问题）。** 尝试过两条注入路径、三种手势，布局面板内**所有控件零响应**：
   - `uitest uiInput click 1175 1847`（点「+」）、`uitest uiInput click 640 753`（点开关）→ 前后截图 **DIFF 像素 0 / 3624960 = 0.000%**；
@@ -848,7 +844,8 @@ grep -n 'LocalConfiguration\|ORIENTATION_LANDSCAPE' /n/HarmonyProjects/legado-wi
   - `uinput -T -c 930 1847`（另一条注入路径）→ 同样无效；
   - 点「完成」（`submitLayout()` 首句就是 `this.showLayoutSheet = false;`）面板也不关 ⇒ **点击根本没到达**；而 `uitest uiInput keyEvent Back` 能关面板（全局返回走另一条通路）。
   - 排除应用侧原因：`uitest dumpLayout -m false`（不合并窗口）显示 `SheetWrapper`（全屏 `[0,0][1280,2832]`、`backgroundColor = #66000000`、`hierarchy = ROOT349,1`）与 `SheetPage`（`[0,164][1280,2832]`、`hierarchy = ROOT349,1,0`）的 `hitTestBehavior` 都是 `HitTestMode.Default`、`hostWindowId` 都是 349；`uitest uiInput help` 只有 `displayId` 参数、**没有 `windowId`**，无法定向注入。
-  - ⇒ 结论：平台的 `bindSheet` 半模态 sheet 内容层不接收合成触摸注入。已记入 `N:\HarmonyProjects\错误.txt` 的 **E-036**。B-13 的「点 `+` 数值立刻 +1」这一步**只能在真机上人工点验**，本轮无法完成。
+  - ⇒ 结论：平台的 `bindSheet` 半模态 sheet 内容层不接收合成触摸注入。已记入 `N:\HarmonyProjects\错误.txt` 的 **E-036**。SDK 侧的旁证：`ets/component/common.d.ts:21649` 的 `bindSheet(isShow: boolean, builder: CustomBuilder, options?: SheetOptions): T` 第二参数类型是 `CustomBuilder`（不是 `Component`）。
+  - **因此 B-13 的验证拆成两段**：①「草稿改了界面跟不跟」已用「代码延迟改草稿」的方式上机验证通过（不依赖点击注入）；②「手动点击 `+` 数值 +1」这一段**仍需人工点验**，本轮无法完成。
   - 同一注入对书架页本体有效（`click 1147 248` 开三点菜单、`click 839 1039` 开布局面板），所以不是注入工具整体失效。
 - **B-15 的「弹层盖住完成」属推断**。`onDisappear` 漏清是确定的，但「残留弹层会拦截点击」没有取证。
 - **没核并发会话是否已改这几处**。本轮查到 `BookshelfPage.ets` 不在 `git status` 里、无未暂存改动，但提交前应再看一次。
