@@ -11,6 +11,7 @@ import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
 import { ReplaceRule } from '../model/ReplaceRule';
 import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
 import { BookRepository } from '../data/BookRepository';
+import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
 // 批5（:127）：快速标记面板要复用「上次样式」的解析（encodeStyle/decodeStyle 同一份口径）
@@ -3403,7 +3404,19 @@ export struct ReaderPage {
     // 探针已在分页模式验证：不崩、不串章、换章前邻章页已就绪。
     // P3-E：在线书也预热邻章（正文由提供器缓存优先，重复请求不重复抓网）。
     const currentChapter = this.getChapterIndex();
-    const candidates: number[] = [currentChapter + 1, currentChapter - 1];
+    // 上游 `ReadBook.kt:1921-1923`：`prefetchNextChapterEnabled get() = preDownloadNum > 0`、
+    // `prefetchPrevChapterEnabled get() = preDownloadNumPrev > 0`，注释原话「相邻章预取跟随
+    // 「向后 / 向前预下载」设置：该方向为 0 就不预取相邻章」（用在 `:1123`/`:1153`/`:1187`/
+    // `:1387-1388`/`:1407-1408`/`:1433`/`:1436`/`:1830`）。本地字段方向：
+    // `preloadBehind` = `preDownloadNum`（向后）、`preloadAhead` = `preDownloadNumPrev`（向前）。
+    const cacheSettings = CacheSettingsRepository.get();
+    const candidates: number[] = [];
+    if (cacheSettings.preloadBehind > 0) {
+      candidates.push(currentChapter + 1);
+    }
+    if (cacheSettings.preloadAhead > 0) {
+      candidates.push(currentChapter - 1);
+    }
     const now = Date.now();
     for (const target of candidates) {
       if (target < 0 || target >= this.getChapterCount()) { continue; }
