@@ -1066,6 +1066,15 @@ export struct ReaderPage {
    * 换章请求，连跳两章。
    */
   private scrollDragBoundaryTurned: boolean = false;
+  /**
+   * 本次拖动是否撞过章边界。
+   *
+   * 对齐上游 `ReaderCanvasSurface.kt:1008` 的 `scrollHitBoundary: ReaderTurnDirection?`：
+   * 拖动期一撞边界就记下来，抬手时**不启动惯性**（上游 `:1415` `if (scrollHitBoundary == null)`）。
+   * 少了这个状态，撞边界后松手仍会起 fling，而 fling 每帧都走边界钳位分支，
+   * 画面被反复钳回页边界 —— 用户看到的就是「松手弹回」。
+   */
+  private scrollDragHitBoundary: boolean = false;
   /** 抬手惯性里是否已经发过换章请求（一次惯性只发一次，避免连跳）。 */
   private scrollFlingBoundaryTurned: boolean = false;
 
@@ -5056,6 +5065,10 @@ export struct ReaderPage {
     // 上游以 scrollMotionActive 为自动阅读效应的 key：惯性期间挂起，结束重启
     this.enterScrollMotion();
     let applied = 0;
+    // 撞边界即终止：对齐上游 :1438 的 if (result.hitBoundary) throw
+    // ReaderScrollBoundaryReached()。旧实现刻意「继续喂帧」以免甩到章末突然
+    // 停住，代价是每帧重走钳位分支，画面被反复拽回边界 —— 那正是松手回弹。
+    let stopped = false;
     const animator = context.createAnimator({
       duration: durationMillis,
       easing: 'linear',
@@ -5071,16 +5084,19 @@ export struct ReaderPage {
         progress * durationMillis, densityPxPerVp);
       const step = target - applied;
       applied = target;
-      if (step === 0) { return; }
+      if (stopped || step === 0) { return; }
       // 页层批次 4：命中章边界后**不结束惯性**。旧实现在这里 `cancelTurnAnimator()`
       // 直接掐掉动画，视觉上就是「甩到章末突然停住」，正是要修掉的那一半。
       // 现在惯性继续把位移喂给页表：章末之后是占位页或已排好的邻章页，
       // 能一直推到底，换章请求只发一次（`scrollFlingBoundaryTurned` 去重）。
       const hitBoundary = this.applyReaderScrollDelta(step);
-      if (hitBoundary && !this.scrollFlingBoundaryTurned) {
-        this.scrollFlingBoundaryTurned = true;
-        this.updateProgress();
-        this.onTurnChapterBoundary(step < 0 ? 1 : -1);
+      if (hitBoundary) {
+        stopped = true;
+        if (!this.scrollFlingBoundaryTurned) {
+          this.scrollFlingBoundaryTurned = true;
+          this.updateProgress();
+          this.onTurnChapterBoundary(step < 0 ? 1 : -1);
+        }
       }
     };
     animator.onFinish = () => {
@@ -12218,6 +12234,7 @@ export struct ReaderPage {
               this.pageTurnAnimating = false;
               this.scrollDragLastY = 0;
               this.scrollDragBoundaryTurned = false;
+              this.scrollDragHitBoundary = false;
             })
             .onActionUpdate((event: GestureEvent) => {
               // ArkUI 的 offsetY 是相对手势起点的累计量，apply 要的是逐帧 delta
@@ -12238,6 +12255,9 @@ export struct ReaderPage {
               // 章末之后是占位页/邻章页，位移能继续往前走，画面跟着手指走。
               // 闸门只负责「一次拖动只发一次换章请求」，防连跳。
               const hitBoundary = this.applyReaderScrollDelta(this.getUIContext().vp2px(deltaVp));
+              if (hitBoundary) {
+                this.scrollDragHitBoundary = true;
+              }
               if (hitBoundary && !this.scrollDragBoundaryTurned) {
                 this.scrollDragBoundaryTurned = true;
                 this.cancelTurnAnimator();
@@ -12249,7 +12269,13 @@ export struct ReaderPage {
               this.updateProgress();
               // 抬手惯性（上游 ReaderCanvasSurface.kt:1414-1452 animateDecay）。
               // 速度沿用 ArkUI 给的 velocityY（vp/s，手指向下为正），与 delta 同号。
-              this.startReaderScrollFling(event.velocityY ?? 0);
+              //
+              // 2026-11-29 修（滚动回弹）：拖动期撞过边界就不起惯性，对齐上游
+              // :1415 的 if (scrollHitBoundary == null)。撞边界时偏移已经被钳在
+              // 页边界上，再起 fling 只会每帧重走钳位分支、把画面反复拽回同一处。
+              if (!this.scrollDragHitBoundary) {
+                this.startReaderScrollFling(event.velocityY ?? 0);
+              }
             }),
           PanGesture({ direction: this.swipeToAddBookmark && this.book.isLocal && this.effectivePageAnim() !== 3
             ? PanDirection.Vertical : PanDirection.None })
