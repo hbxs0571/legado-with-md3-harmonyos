@@ -233,7 +233,13 @@ export class BookRepository {
    */
   static lastTocError: string = '';
 
-  /** 在途的目录加载（bookUrl → Promise），对应上游 WebBook.chapterListJobs 的去重表。 */
+  /**
+   * 在途的目录加载（bookUrl → Promise）。
+   *
+   * 上游没有同名符号（`grep chapterListJobs` 在 `app/src/main/java/io/legado/app/` 下 0 命中），
+   * 上游靠 `ReadBook.upToc()` 的十分钟门控频、每次真抓一次。本地这层是给「书架页与阅读页同时
+   * 打开同一本书」兜底：没有它就会同时发两个整本目录请求、各写一遍库（两次删除+插入互相踩）。
+   */
   private static chapterLoads: Map<string, Promise<BookChapter[]>> = new Map<string, Promise<BookChapter[]>>();
 
   /** 安装在线书内容提供器（EntryAbility.onCreate 调用，避免 data ↔ bookSource 循环依赖）。 */
@@ -1773,8 +1779,9 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
   /**
    * 在线目录落库后回写书的三个计数：totalChapterNum / lastCheckTime / latestChapterTitle。
    *
-   * 对应上游 BookChapterList.kt:166-172（三个值一起写）。lastCheckTime 必须写：
-   * 它是刷新的 10 分钟节流依据（ReadBook.kt:1103），不写会让刚抓完的目录立刻又被刷一遍。
+   * 对应上游 BookChapterList.kt:171-174（lastCheckTime / totalChapterNum / latestChapterTitle
+   * 三个值一起写）。lastCheckTime 必须写：它是刷新的 10 分钟节流依据（ReadBook.kt:1818），
+   * 不写会让刚抓完的目录立刻又被刷一遍。
    * 同时改内存里的 book，同一个页面内的 TocRefreshUseCase.needsCheck 才会返回 false。
    */
   static async touchTocMeta(context: Context, book: Book, chapters: BookChapter[]): Promise<void> {
@@ -2057,7 +2064,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
   static async loadChapters(context: Context, book: Book): Promise<BookChapter[]> {
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
     if (bookUrl.length === 0) { return []; }
-    // 同一本书的目录加载合并成一次：上游 WebBook.kt 的 chapterListJobs 就是这个作用。
+    // 同一本书的目录加载合并成一次（本地自建，上游无同名符号，理由见 chapterLoads 的注释）。
     // 打开一本书时书架页与阅读页会各调一次，没有合并就会同时发两个整本目录请求、
     // 写两遍库（两次删除+插入互相踩）。
     const inFlight = BookRepository.chapterLoads.get(bookUrl);

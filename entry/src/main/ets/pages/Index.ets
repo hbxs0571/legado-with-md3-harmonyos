@@ -11756,7 +11756,7 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
-   * 刷新整本目录（上游 ReadBookViewModel.kt:218-283 loadChapterList）。
+   * 刷新整本目录（上游 ReadBookViewModel.kt:1757-1760 loadChapterList → ReadBookLoadDelegate.kt:250-298）。
    *
    * 与「刷新本章」（重抓当前章正文）不同：这里走 TocRefreshUseCase —— 它已按上游十步写好
    * （取目录 → 回写计数 → 同步库行 → 删旧章 → 写新章），书架的手动刷新用的也是它。

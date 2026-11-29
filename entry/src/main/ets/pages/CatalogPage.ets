@@ -373,7 +373,7 @@ export struct CatalogPage {
   /**
    * 目录先用库里的即时显示，网络刷新放到后台补齐。
    *
-   * 对齐上游 ReadBook.upToc()（ReadBook.kt:1098-1130）：目录页打开时读的是 chapters 表，
+   * 对齐上游 ReadBook.upToc()（ReadBook.kt:1814-1833）：目录页打开时读的是 chapters 表，
    * 只有「距上次检查超过 10 分钟」（TocRefreshUseCase.needsCheck）时才后台再抓一次，
    * 章数与本地不同才整批换掉列表。这样慢的网络请求不再挡在打开目录前面，
    * 也不会把用户正在看的位置冲掉。
