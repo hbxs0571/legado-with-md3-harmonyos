@@ -27,6 +27,10 @@ const LOCKED_OVERLAY_DURATION: number = 260;
 
 @Component
 export struct BookCover {
+  /** 上次绘制时的画布尺寸（vp）与内容签名；用于跳过无变化的重复重绘。 */
+  private paintedWidthVp: number = -1;
+  private paintedHeightVp: number = -1;
+  private paintedCoverKey: string = '';
   @Prop book: Book = {
     id: '', title: '', author: '', category: '', lastChapter: '', progress: 0, isLocal: true
   };
@@ -337,6 +341,29 @@ export struct BookCover {
   }
 
   /**
+  /**
+   * 文字封面的内容签名：影响绘制结果的输入全在里面。
+   *
+   * 与上游 `drawWithCache` 的失效条件同一口径——尺寸（另记）、书名、作者、夜间模式、
+   * 以及会改变字形与颜色的封面设置。签名不变就不重画。
+   */
+  private coverTextKey(): string {
+    const settings = this.coverSettings;
+    // 封面地址与「有没有图」也在里面：`hasCoverImage()` 为真时画布要被清空，
+    // 地址从空变成有（或反之）必须触发一次重画，否则旧文字会留在新封面底下。
+    return `${this.book.title}\u0001${this.book.author}\u0001${this.isNight ? 1 : 0}`
+      + `\u0001${this.book.coverUri ?? ''}\u0001${this.book.customCoverUri ?? ''}`
+      + `\u0001${this.overrideCoverUri}\u0001${settings.useDefaultCover ? 1 : 0}`
+      + `\u0001${this.imageFailed ? 1 : 0}`
+      + `\u0001${settings.showStroke ? 1 : 0}${settings.showShadow ? 1 : 0}`
+      + `${settings.useDefaultColor ? 1 : 0}${settings.infoOrientation}`
+      + `${settings.showName ? 1 : 0}${settings.showAuthor ? 1 : 0}`
+      + `${settings.showNameDark ? 1 : 0}${settings.showAuthorDark ? 1 : 0}`
+      + `${settings.textColor}${settings.textColorDark}`
+      + `${settings.shadowColor}${settings.shadowColorDark}`;
+  }
+
+  /**
    * 画无封面时的书名与作者。
    *
    * 上游用 Canvas 逐字绘制（CoilBookCover.kt:512-700），本地同样走 Canvas：
@@ -349,6 +376,19 @@ export struct BookCover {
     const widthVp = this.coverTextContext.width;
     const heightVp = this.coverTextContext.height;
     if (widthVp <= 0 || heightVp <= 0) { return; }
+    // 上游 `CoilBookCover.kt:539-542` 的 `drawWithCache` 只在尺寸或设置变化时重建
+    // Paint / StaticLayout / 逐字坐标，**不是每次绘制都重建**（原注释：
+    // "rebuilt only when the size or the settings above change, not on every draw pass"）。
+    // 本地 `onAreaChange` 在滚动重排时每帧都会回调，原实现每次都整块重画 Canvas
+    // （逐字 strokeText + fillText），203 本书时实测每帧被调 52 次、帧率掉到 5.6fps。
+    // 尺寸没变就直接返回，等价于上游的缓存语义。
+    if (widthVp === this.paintedWidthVp && heightVp === this.paintedHeightVp
+      && this.paintedCoverKey === this.coverTextKey()) {
+      return;
+    }
+    this.paintedWidthVp = widthVp;
+    this.paintedHeightVp = heightVp;
+    this.paintedCoverKey = this.coverTextKey();
     const context = this.coverTextContext;
     context.clearRect(0, 0, widthVp, heightVp);
     if (this.hasCoverImage()) { return; }
