@@ -3168,74 +3168,52 @@ export struct BookshelfPage {
     if (!this.getGroupNames().includes(this.selectedFilter)) { this.selectedFilter = '全部'; }
   }
 
-  /** 通用下拉：一个按钮 + 菜单，用于布局面板里的枚举项。 */
+  /**
+   * 通用下拉：一个按钮 + 菜单，用于布局面板里的枚举项。
+   *
+   * B-13：这里改成渲染独立 @Component（BookshelfLayoutMenuRow）。原来它是 @Builder，
+   * `current` 是按值传参的 number —— ArkUI 的 @Builder 传值参数不属于可观察依赖，
+   * 父组件的 @State layoutDraft 改了也不会重建这一段，于是选完选项右侧的值文本不更新
+   * （用户看到「点了没反应」）。@Component 的数据走 @Prop，父变即子重绘。
+   *
+   * 展开态仍留在父组件（layoutMenuOpenKey 单键，B-14/B-15 已按单开语义修好），
+   * 这里只收 isOpen 与三个回调，交互与改造前完全一致。
+   */
   @Builder
   private LayoutMenuRow(
     openKey: string, title: string, description: string, options: BookshelfLayoutOption[],
     current: number, onPick: (value: number) => void
   ) {
-    Row() {
-      Column() {
-        Text(title).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-        if (description.length > 0) {
-          Text(description).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-        }
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Text(bookshelfLayoutOptionLabel(options, current)).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
-        .onClick(() => {
-          this.layoutMenuOpenKey = this.layoutMenuOpenKey === openKey ? '' : openKey;
-        })
-        .bindPopup(this.layoutMenuOpenKey === openKey, {
-          builder: () => { this.LayoutOptionsMenu(options, current, onPick) },
-          placement: Placement.Bottom,
-          popupColor: '#00000000',
-          enableArrow: false,
-          autoCancel: true,
-          width: SHELF_MENU_WIDTH,
-          onStateChange: (event: PopupStateChangeParam) => {
-            if (!event.isVisible && this.layoutMenuOpenKey === openKey) { this.layoutMenuOpenKey = ''; }
-          }
-        })
-    }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-  }
-
-  /** 枚举项菜单；ArkTS 不允许 bindMenu 传对象字面量数组，统一用 Builder 生成。 */
-  @Builder
-  private LayoutOptionsMenu(options: BookshelfLayoutOption[], current: number, onPick: (value: number) => void) {
-    UiMenuPanel({
-      items: this.layoutOptionItems(options, current),
-      panelWidth: SHELF_MENU_WIDTH,
-      onSelect: (key: string) => {
-        this.layoutMenuOpenKey = '';
-        onPick(Number(key));
-      }
+    BookshelfLayoutMenuRow({
+      title: title,
+      description: description,
+      options: options,
+      current: current,
+      isOpen: this.layoutMenuOpenKey === openKey,
+      onToggle: () => {
+        this.layoutMenuOpenKey = this.layoutMenuOpenKey === openKey ? '' : openKey;
+      },
+      onClose: () => {
+        if (this.layoutMenuOpenKey === openKey) { this.layoutMenuOpenKey = ''; }
+      },
+      onPick: onPick
     })
   }
 
-  private layoutOptionItems(options: BookshelfLayoutOption[], current: number): UiMenuItem[] {
-    return options.map((option: BookshelfLayoutOption): UiMenuItem => {
-      return { key: `${option.value}`, title: option.label, selected: option.value === current };
-    });
-  }
-
-  /** 开关行。 */
+  /**
+   * 开关行。
+   *
+   * B-13：同 LayoutMenuRow，改成渲染独立 @Component（BookshelfLayoutSwitchRow）。
+   * `isOn` 按值传参不可观察，改了草稿里的开关状态界面不跟手。
+   */
   @Builder
   private LayoutSwitchRow(title: string, description: string, isOn: boolean, onToggle: (value: boolean) => void) {
-    Row() {
-      Column() {
-        Text(title).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-        if (description.length > 0) {
-          Text(description).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-        }
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      UiSwitchControl({
-        checked: isOn,
-        interactive: false,
-        onChange: (value: boolean) => onToggle(value)
-      })
-    }
-    .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
-    .onClick(() => onToggle(!isOn))
+    BookshelfLayoutSwitchRow({
+      title: title,
+      description: description,
+      isOn: isOn,
+      onToggle: onToggle
+    })
   }
 
   /**
@@ -3246,47 +3224,29 @@ export struct BookshelfPage {
    * 展开的 `Slider` 步长由 `steps` 推出——七处调用都是「档位数 = 区间长度 + 1」，等价于步长 1。
    * 展开状态由 `layoutSliderExpandedKey` 记录，同一时刻只开一个（上游每行各自 remember，互不影响，
    * 这里收成一个键，视觉上更接近设置面板的单开手风琴）。
+   *
+   * B-13：这里改成渲染独立 @Component（BookshelfLayoutSliderRow）。原来它是 @Builder，
+   * `value` 是按值传参的 number，不属于可观察依赖 —— 点 + / − 回调改了草稿、父组件也重跑了，
+   * 这一段的数值文本仍然不重建，这就是用户说的「点击后没反应」。@Component 的数据走 @Prop，
+   * 父变即子重绘；展开态仍由父组件的单键下发。
    */
   @Builder
   private LayoutSliderRow(
     title: string, description: string, value: number,
     minimum: number, maximum: number, onChange: (value: number) => void
   ) {
-    Column() {
-      Row() {
-        Column() {
-          Text(title).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-          if (description.length > 0) {
-            Text(description).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-          }
-        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          .onClick(() => {
-            this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === title ? '' : title;
-          })
-        Text('−').fontSize(TITLE_LARGE).fontColor(value > minimum ? this.themeColorAccent : '#4A4C55')
-          .width(36).height(32).textAlign(TextAlign.Center)
-          .accessibilityText('减小')
-          .onClick(() => { onChange(Math.max(minimum, Math.min(maximum, value - 1))); })
-        Text(`${value}`).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).width(34).textAlign(TextAlign.Center)
-        Text('+').fontSize(TITLE_LARGE).fontColor(value < maximum ? this.themeColorAccent : '#4A4C55')
-          .width(36).height(32).textAlign(TextAlign.Center)
-          .accessibilityText('增大')
-          .onClick(() => { onChange(Math.max(minimum, Math.min(maximum, value + 1))); })
-      }.width('100%')
-      if (this.layoutSliderExpandedKey === title) {
-        Slider({ value: value, min: minimum, max: maximum, step: 1, style: SliderStyle.OutSet })
-          .width('100%')
-          .selectedColor(this.themeColorAccent)
-          .trackColor(this.themeColorSurfaceTertiary)
-          .showSteps(true)
-          .accessibilityText(title)
-          .onChange((current: number, mode: SliderChangeMode) => {
-            if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-              onChange(Math.max(minimum, Math.min(maximum, Math.round(current))));
-            }
-          })
-      }
-    }.width('100%').padding({ left: 16, right: 12, top: 10, bottom: 10 })
+    BookshelfLayoutSliderRow({
+      title: title,
+      description: description,
+      value: value,
+      minimum: minimum,
+      maximum: maximum,
+      expanded: this.layoutSliderExpandedKey === title,
+      onToggleExpand: () => {
+        this.layoutSliderExpandedKey = this.layoutSliderExpandedKey === title ? '' : title;
+      },
+      onChange: onChange
+    })
   }
 
   /**
@@ -4858,8 +4818,177 @@ struct ShelfFilter {
   }
 }
 
+/**
+ * 书架布局面板的三个行组件（B-13）。
+ *
+ * 它们原来是 `BookshelfPage` 里的 `@Builder`，数据按值传参 —— ArkUI 的 `@Builder`
+ * 传值参数不属于可观察依赖，父组件 `@State layoutDraft` 变化不会重建那一段 UI，
+ * 表现为「面板里点 + 数字不动、选完选项值不更新」。改成独立 `@Component` 后，
+ * 数据走 `@Prop`（可观察单向同步），父变即子重绘。
+ *
+ * 展开态刻意留在父组件（`layoutMenuOpenKey` / `layoutSliderExpandedKey` 各一个键，
+ * 单开手风琴），所以这里只收布尔 + 回调，视觉与交互与改造前完全一致。
+ * 主题色走 `@StorageProp`，与 `BookshelfPage` 同名同默认值，不必逐层传参。
+ */
+@Component
+struct BookshelfLayoutMenuRow {
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
+  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
 
+  @Prop title: string = '';
+  @Prop description: string = '';
+  @Prop options: BookshelfLayoutOption[] = [];
+  @Prop current: number = 0;
+  @Prop isOpen: boolean = false;
 
+  onToggle: () => void = () => {};
+  onClose: () => void = () => {};
+  onPick: (value: number) => void = (_value: number) => {};
 
+  /** 下拉项，与改造前 layoutOptionItems 同口径（key 取 value 的字符串）。 */
+  private optionItems(): UiMenuItem[] {
+    return this.options.map((option: BookshelfLayoutOption): UiMenuItem => {
+      return { key: `${option.value}`, title: option.label, selected: option.value === this.current };
+    });
+  }
 
+  build() {
+    Row() {
+      Column() {
+        Text(this.title).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+        if (this.description.length > 0) {
+          Text(this.description).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
+        }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Text(bookshelfLayoutOptionLabel(this.options, this.current))
+        .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
+        .onClick(() => { this.onToggle(); })
+        .bindPopup(this.isOpen, {
+          builder: () => { this.OptionsMenu() },
+          placement: Placement.Bottom,
+          popupColor: '#00000000',
+          enableArrow: false,
+          autoCancel: true,
+          width: SHELF_MENU_WIDTH,
+          onStateChange: (event: PopupStateChangeParam) => {
+            if (!event.isVisible) { this.onClose(); }
+          }
+        })
+    }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+  }
+
+  @Builder
+  private OptionsMenu() {
+    UiMenuPanel({
+      items: this.optionItems(),
+      panelWidth: SHELF_MENU_WIDTH,
+      onSelect: (key: string) => {
+        this.onClose();
+        this.onPick(Number(key));
+      }
+    })
+  }
+}
+
+/** 书架布局面板的开关行（B-13，理由同 BookshelfLayoutMenuRow）。 */
+@Component
+struct BookshelfLayoutSwitchRow {
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
+  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+
+  @Prop title: string = '';
+  @Prop description: string = '';
+  @Prop isOn: boolean = false;
+
+  onToggle: (value: boolean) => void = (_value: boolean) => {};
+
+  build() {
+    Row() {
+      Column() {
+        Text(this.title).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+        if (this.description.length > 0) {
+          Text(this.description).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
+        }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      UiSwitchControl({
+        checked: this.isOn,
+        interactive: false,
+        onChange: (value: boolean) => { this.onToggle(value); }
+      })
+    }
+    .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .onClick(() => { this.onToggle(!this.isOn); })
+  }
+}
+
+/**
+ * 书架布局面板的数值行（B-13，理由同 BookshelfLayoutMenuRow）。
+ *
+ * 形态对齐上游 `CompactSliderSettingItem`（`CompactSettingItems.kt:124-230`）：
+ * 行内是「− 数值 ＋」步进器，点标题展开后才是滑杆；展开态由父组件的
+ * `layoutSliderExpandedKey` 单键控制（单开手风琴）。
+ */
+@Component
+struct BookshelfLayoutSliderRow {
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
+  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
+  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
+
+  @Prop title: string = '';
+  @Prop description: string = '';
+  @Prop value: number = 0;
+  @Prop minimum: number = 0;
+  @Prop maximum: number = 100;
+  @Prop expanded: boolean = false;
+
+  onToggleExpand: () => void = () => {};
+  onChange: (value: number) => void = (_value: number) => {};
+
+  build() {
+    Column() {
+      Row() {
+        Column() {
+          Text(this.title).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+          if (this.description.length > 0) {
+            Text(this.description).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
+          }
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          .onClick(() => { this.onToggleExpand(); })
+        Text('−').fontSize(TITLE_LARGE)
+          .fontColor(this.value > this.minimum ? this.themeColorAccent : '#4A4C55')
+          .width(36).height(32).textAlign(TextAlign.Center)
+          .accessibilityText('减小')
+          .onClick(() => {
+            this.onChange(Math.max(this.minimum, Math.min(this.maximum, this.value - 1)));
+          })
+        Text(`${this.value}`).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
+          .width(34).textAlign(TextAlign.Center)
+        Text('+').fontSize(TITLE_LARGE)
+          .fontColor(this.value < this.maximum ? this.themeColorAccent : '#4A4C55')
+          .width(36).height(32).textAlign(TextAlign.Center)
+          .accessibilityText('增大')
+          .onClick(() => {
+            this.onChange(Math.max(this.minimum, Math.min(this.maximum, this.value + 1)));
+          })
+      }.width('100%')
+      if (this.expanded) {
+        Slider({ value: this.value, min: this.minimum, max: this.maximum, step: 1, style: SliderStyle.OutSet })
+          .width('100%')
+          .selectedColor(this.themeColorAccent)
+          .trackColor(this.themeColorSurfaceTertiary)
+          .showSteps(true)
+          .accessibilityText(this.title)
+          .onChange((current: number, mode: SliderChangeMode) => {
+            if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click ||
+              mode === SliderChangeMode.End) {
+              this.onChange(Math.max(this.minimum, Math.min(this.maximum, Math.round(current))));
+            }
+          })
+      }
+    }.width('100%').padding({ left: 16, right: 12, top: 10, bottom: 10 })
+  }
+}
 
