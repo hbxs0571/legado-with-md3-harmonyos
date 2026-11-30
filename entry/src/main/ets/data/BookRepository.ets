@@ -2,7 +2,9 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { preferences, relationalStore } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
-import { Book, BookChapter, BookMediaType, LocalBookFormat, bookCoverColor, bookCoverMark } from '../model/Book';
+import { Book, BookChapter, BookMediaType, LocalBookFormat, bookCoverColor, bookCoverMark,
+  BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL,
+  BOOK_TYPE_NOT_SHELF, BOOK_TYPE_TEXT, BOOK_TYPE_UPDATE_ERROR, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { AppLog } from '../lib/AppLog';
 import { BookSourceCallback, CALLBACK_EVENT_DEL_BOOK_SHELF } from '../bookSource/BookSourceCallback';
 import { EpubRepository, EpubChapterMeta } from './EpubRepository';
@@ -717,6 +719,10 @@ export class BookRepository {
       coverUri: book.coverUri,
       customCoverUri: book.customCoverUri,
       bookType: book.bookType,
+      // 上游 `Book.type` 位掩码原值（`data/entities/Book.kt:78`）。bookType 是它的
+      // 「单一媒体形态」视图，两者必须一起复制，否则 bookTypeMask 会按 bookType 重算，
+      // 把 webFile/archive 这些 bookType 表达不了的位悄悄抹掉。
+      type: book.type,
       fixedType: book.fixedType,
       contentPath: book.contentPath,
       format: book.format,
@@ -1295,7 +1301,7 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
     // 本仓在仓储层按同一口径回填，本地书 true、在线书 false，不再无条件写死 true。
     const origin = RdbCodec.optionalText(resultSet, 29);
     const isLocal = (origin === undefined || origin.length === 0 || origin === 'loc_book' ||
-      origin.startsWith('webDav::')) || (bookTypeValue & 256) !== 0;
+      origin.startsWith('webDav::')) || (bookTypeValue & BOOK_TYPE_LOCAL) !== 0;
     const groupMask = RdbCodec.integer(resultSet, 4, 0);
     const groupNames = BookGroupRepository.namesFromMask(groupMask);
     const book: Book = {
@@ -1326,9 +1332,13 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
       customCoverUri: RdbCodec.optionalText(resultSet, 16),
       // type 列是位掩码：本地书带 256 位（bookTypeMask 写入），必须按位与还原媒体类型，
       // 否则图片书 320 / 听书 288 会被误判成 text，图片书一图一页与书架「图片」标签都会失效。
-      bookType: (bookTypeValue & 64) !== 0 ? 'image'
-        : (bookTypeValue & 32) !== 0 ? 'audio'
-        : (bookTypeValue & 128) !== 0 ? 'webFile' : 'text',
+      // webFile 位（128）只在 bookType 里没有对应档时兜底，上游 getBookTypeName 也先判 image/audio。
+      bookType: (bookTypeValue & BOOK_TYPE_IMAGE) !== 0 ? 'image'
+        : (bookTypeValue & BOOK_TYPE_AUDIO) !== 0 ? 'audio'
+        : (bookTypeValue & BOOK_TYPE_WEB_FILE) !== 0 ? 'webFile' : 'text',
+      // 上游 `Book.type` 原值（`data/entities/Book.kt:78`）。上面那个 bookType 是它的
+      // 单值视图，丢掉的位（webFile 与 text 并存、archive、video）只在这个字段里还在。
+      type: bookTypeValue,
       fixedType: config.fixedType === true,
       // 在线书的 bookUrl 是详情页 URL，并非本地文件路径；本仓下游普遍用 contentPath 作书的逻辑主键，
       // 这里仍回填为 bookUrl（仅作 key），真正读正文时按 isLocal 分流到在线内容提供器，不读本地文件。
@@ -1384,9 +1394,9 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
       customIntro: RdbCodec.optionalText(resultSet, 33),
       // 上游 Book.upError 存在 type 位掩码的 16 位上（BookType.upError），
       // 自动刷新失败时置位，书架/详情页据此显示「更新出错」。
-      upError: (bookTypeValue & 16) !== 0,
+      upError: (bookTypeValue & BOOK_TYPE_UPDATE_ERROR) !== 0,
       // 批8（r362）：notShelf 位（1024）读回，未上架的书不进书架列表。
-      notShelf: (bookTypeValue & 1024) !== 0
+      notShelf: (bookTypeValue & BOOK_TYPE_NOT_SHELF) !== 0
     };
     book.progress = BookRepository.readProgress(book);
     return book;
@@ -2260,19 +2270,57 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
     ];
   }
 
-  /** 上游 BookType 位掩码：text=8、audio=32、image=64、upError=16，本地书再加 local=256。 */
+  /**
+   * 上游 `BookType` 位掩码，见 `constant/BookType.kt`。
+   *
+   * 上游 `Book.type` 是唯一真值（`data/entities/Book.kt:78`），`isAudio/isImage/isWebFile`
+   * 全是 `type and 位 > 0`（`BookExtensions.kt:327`）。本仓历史上只存了 `bookType` 这个
+   * 「单一媒体形态」视图，掩码每次按它重算，于是 `webFile(128)`、`archive(512)`、`video(4)`
+   * 这些视图表达不了的位会被悄悄抹掉——图片书一图一页、书架「网页文件」标签都因此失效过。
+   *
+   * 现在的口径：`book.type` 有值就原样用（它已含全部位），没有才按 `bookType` 推。
+   * `upError`/`notShelf` 在本仓是独立布尔，最后按它们同步对应位，保证两种表示一致。
+   */
   static bookTypeMask(book: Book): number {
-    // webFile 位取 128（上游 `BookType.webFile = 0b10000000`），
-    // 供详情页判断是否走「导入在线书籍文件」面板。
-    const media = book.bookType === 'image' ? 64
-      : book.bookType === 'audio' ? 32
-      : book.bookType === 'webFile' ? 128 : 8;
+    // 上游只有一个 `Book.type` 位掩码，只有编辑页保存会改它的媒体位：
+    // `removeType(local, image, audio, text)` 之后 `addType(selected or local)`
+    // （`BookInfoEditViewModel.kt:138-145`）。webFile / archive / video 不在移除名单里，
+    // 所以「文件源的书」（`text or webFile` = 136）改了类型后 webFile 位仍在。
+    //
+    // 本地多了一个 `bookType` 单值视图给编辑页用，所以要分清两种情况：
+    //   - 视图与 type 的媒体位一致（或视图缺省）→ 没改过，type 原样保留。
+    //     这是 136 能保住 text 位的关键：若按视图重算会退化成 128，
+    //     text 位一丢，这本书下次读回就不再是「在线小说」
+    //     （`isOnLineTxt = !isLocal && isType(text)`）。
+    //   - 不一致 → 用户改了类型，只清上游 removeType 的那四位（local/image/audio/text），
+    //     webFile 等其余位保留，再加选中位。
+    const mediaBits: number = (book.type ?? 0) &
+      (BOOK_TYPE_TEXT | BOOK_TYPE_IMAGE | BOOK_TYPE_AUDIO | BOOK_TYPE_WEB_FILE);
+    const viewOfBits: BookMediaType = (mediaBits & BOOK_TYPE_IMAGE) !== 0 ? 'image'
+      : (mediaBits & BOOK_TYPE_AUDIO) !== 0 ? 'audio'
+      : (mediaBits & BOOK_TYPE_WEB_FILE) !== 0 ? 'webFile' : 'text';
+    let mask: number;
+    if (book.bookType === undefined || book.bookType === viewOfBits) {
+      mask = book.type ?? 0;
+      // local 位由 isLocal 决定（上游 isLocal 读的也是这个位）。
+      mask = book.isLocal ? mask | BOOK_TYPE_LOCAL : mask & ~BOOK_TYPE_LOCAL;
+    } else {
+      const media = book.bookType === 'image' ? BOOK_TYPE_IMAGE
+        : book.bookType === 'audio' ? BOOK_TYPE_AUDIO : BOOK_TYPE_TEXT;
+      mask = ((book.type ?? 0) &
+        ~(BOOK_TYPE_TEXT | BOOK_TYPE_IMAGE | BOOK_TYPE_AUDIO | BOOK_TYPE_LOCAL)) | media;
+      if (book.isLocal) { mask = mask | BOOK_TYPE_LOCAL; }
+    }
     // 批3（r359）：upError 位过去没有写入方，自动刷新目录失败后就无从标记。
-    const errorBit = book.upError === true ? 16 : 0;
+    mask = book.upError === true
+      ? mask | BOOK_TYPE_UPDATE_ERROR
+      : mask & ~BOOK_TYPE_UPDATE_ERROR;
     // 批8（r362）：notShelf 位 = 上游 BookType.notShelf（0b100_0000_0000 = 1024）。
     // 从搜索结果进详情页看过的书带这一位落库，书架按位过滤，点「放入书架」时清掉。
-    const notShelfBit = book.notShelf === true ? 1024 : 0;
-    return (book.isLocal ? media | 256 : media) | errorBit | notShelfBit;
+    mask = book.notShelf === true
+      ? mask | BOOK_TYPE_NOT_SHELF
+      : mask & ~BOOK_TYPE_NOT_SHELF;
+    return mask;
   }
 
   /** 章节行 18 个绑定值，顺序必须与 chapterColumns / insertChapterSql 一致。 */

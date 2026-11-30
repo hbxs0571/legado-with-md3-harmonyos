@@ -1,5 +1,6 @@
 import curves from '@ohos.curves';
-import { Book, bookCoverMark } from '../model/Book';
+import { Book, bookCoverMark, bookHasType, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE,
+  BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { BookGroup, BookGroupDraft, BOOK_SORT_OPTIONS, BookSortOption, bookSortLabel } from '../model/BookGroup';
 import {
   BookshelfLayoutSettings, BookshelfLayoutOption, DEFAULT_BOOKSHELF_LAYOUT,
@@ -936,18 +937,19 @@ export struct BookshelfPage {
   }
 
   /**
-   * 书籍类型标签：照上游 `BookItem.kt:754-764` 的五分支写。
+   * 书籍类型标签：照上游 `ui/main/bookshelf/BookItem.kt:754-764` 的 when 写。
    *
    * 上游口径是 `when { isAudio -> 音频; isImage -> 漫画; type and webFile > 0 -> 网页文件;
    * isLocal -> 本地; else -> 小说 }`，文案取 `values-zh-rCN/strings.xml` 的 audio/manga/web_file/local/noval。
-   * 本地 `Book` 没有 `webFile` 位标志（`BookMediaType` 只有 text/audio/image），第三个分支留空实现。
-   * 改前这里按 `book.format` 映射成 EPUB/PDF/MOBI/UMD/TXT，是上游不存在的一档口径。
+   * 四个分支都按 `Book.type` 的位判，不能用 `bookType` 单值：文件源的书是 `text or webFile` = 136，
+   * 单值视图只能留下一个，会漏掉「网页文件」这一档（`BookExtensions.kt:94 isWebFile = isType(webFile)`）。
    */
   private bookTypeLabel(book: Book): string {
     if (!this.layout.showTip) { return ''; }
-    if (book.bookType === 'audio') { return '音频'; }
-    if (book.bookType === 'image') { return '漫画'; }
-    // 上游第三分支是 `(book.type and BookType.webFile) > 0`；本地无 webFile 位，故不实现。
+    const type: number = book.type ?? 0;
+    if (bookHasType(type, BOOK_TYPE_AUDIO)) { return '音频'; }
+    if (bookHasType(type, BOOK_TYPE_IMAGE)) { return '漫画'; }
+    if (bookHasType(type, BOOK_TYPE_WEB_FILE)) { return '网页文件'; }
     if (book.isLocal) { return '本地'; }
     return '小说';
   }

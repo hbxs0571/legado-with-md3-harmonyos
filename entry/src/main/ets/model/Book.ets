@@ -4,6 +4,49 @@ export type BookMediaType = 'text' | 'audio' | 'image' | 'webFile';
 export type LocalBookFormat = 'txt' | 'epub' | 'pdf' | 'mobi' | 'umd';
 
 /**
+ * 书籍类型位常量，逐位对齐上游 `constant/BookType.kt`。
+ *
+ * 上游 `Book.type` 是 Int 位掩码，一本书可以同时带多位（例如「文本 + 本地」= 8 | 256）。
+ * 数值 >= 8 是与老版本类型（0..3）区分的分界，所以 4（视频）单独一位。
+ */
+export const BOOK_TYPE_VIDEO: number = 4;        // 0b100
+export const BOOK_TYPE_TEXT: number = 8;         // 0b1000
+export const BOOK_TYPE_UPDATE_ERROR: number = 16; // 0b10000
+export const BOOK_TYPE_AUDIO: number = 32;       // 0b100000
+export const BOOK_TYPE_IMAGE: number = 64;       // 0b1000000
+export const BOOK_TYPE_WEB_FILE: number = 128;   // 0b10000000
+export const BOOK_TYPE_LOCAL: number = 256;      // 0b100000000
+export const BOOK_TYPE_ARCHIVE: number = 512;    // 0b1000000000
+export const BOOK_TYPE_NOT_SHELF: number = 1024; // 0b100_0000_0000
+
+/** 上游 `BookType.allBookType = text or image or audio or webFile`（232）。 */
+export const BOOK_TYPE_ALL: number = BOOK_TYPE_TEXT | BOOK_TYPE_IMAGE | BOOK_TYPE_AUDIO | BOOK_TYPE_WEB_FILE;
+/** 上游 `BookType.allBookTypeLocal`（488）。 */
+export const BOOK_TYPE_ALL_LOCAL: number = BOOK_TYPE_ALL | BOOK_TYPE_LOCAL;
+/** 上游 `BookType.localTag`：本地书的 `Book.origin` 取值。 */
+export const BOOK_TYPE_LOCAL_TAG: string = 'loc_book';
+/** 上游 `BookType.webDavTag`。 */
+export const BOOK_TYPE_WEBDAV_TAG: string = 'webDav::';
+
+/**
+ * 上游 `BookSourceExtensions.kt:128-135 getBookType()`：把书源的 bookSourceType
+ * 换成书籍的 type 位。
+ *
+ * `BookSourceType.file`(3) 是「只提供下载服务的网站」，所以同时带 text 与 webFile 两位（136）。
+ */
+export function bookTypeOfSource(bookSourceType: number): number {
+  if (bookSourceType === 3) { return BOOK_TYPE_TEXT | BOOK_TYPE_WEB_FILE; }
+  if (bookSourceType === 2) { return BOOK_TYPE_IMAGE; }
+  if (bookSourceType === 1) { return BOOK_TYPE_AUDIO; }
+  return BOOK_TYPE_TEXT;
+}
+
+/** 上游 `BookExtensions.kt:327 isType`：`type and bookType > 0`。 */
+export function bookHasType(type: number, bit: number): boolean {
+  return (type & bit) > 0;
+}
+
+/**
  * 书籍。字段与上游 Book 实体对齐，章节已拆到 chapters 表，
  * 因此这里不再有 chapterTitles / chapterOffsets / chapterVolumes 三个数组。
  */
@@ -30,6 +73,15 @@ export interface Book {
   customCoverUri?: string;
   /** 对齐 Android 的文本、音频、图片书籍类型。 */
   bookType?: BookMediaType;
+  /**
+   * 书籍类型位掩码，逐位对齐上游 `Book.type: Int = BookType.text`（`data/entities/Book.kt:78`）。
+   *
+   * 与 `bookType` 的分工：`bookType` 是本仓既有的「单一媒体形态」视图，供书架标签、封面、
+   * 阅读器分流用；`type` 是上游原样的位掩码，能同时表达「文本 + 本地 + 更新失败」这类组合，
+   * 也是 `books.type` 列的直接镜像（读写都按位，见 `BookRepository.bookTypeMask`）。
+   * 缺省视为 0（上游老数据 0..3 的「类型未升级」态，见 `BookExtensions.upType`）。
+   */
+  type?: number;
   /** 对齐 Android 固定书籍类型设置。 */
   fixedType?: boolean;
   contentPath?: string;

@@ -1,6 +1,7 @@
 import { DURATION_FADE } from '../components/UiTokens';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
-import { Book, BookMediaType, bookCoverColor, displayIntroOf } from '../model/Book';
+import { Book, BookMediaType, bookCoverColor, displayIntroOf, bookHasType,
+  BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { BookRepository } from '../data/BookRepository';
 import { BookSourceRepository } from '../data/BookSourceRepository';
@@ -721,15 +722,22 @@ export struct BookInfoPage {
   /**
    * 上游 `BookExtensions.kt:114-127 getBookTypeName()` 的口径。
    *
-   * 本地只有本地书，前五个格式分支之外补 audio / image 两档（`Book.bookType`）。
+   * 上游分支顺序是 `isLocalTxt/isEpub/isUmd/isPdf/isMobi → isAudio → isImage → isOnLineTxt → isWebFile → 未知类型`，
+   * 前五个格式分支由 `getFormatLabel()` 承担；`isOnLineTxt` 排在 `isWebFile` **之前**，
+   * 所以文件源（`text or webFile` = 136）的在线书判成「小说」而不是「网页文件」—— 必须照这个顺序，
+   * 否则文件源的书会在详情页被标成「网页文件」。
    * 认不出时返回空串，调用方据此跳过 —— 上游那里是「未知书籍」，但 upKind 明确
    * 只在 `typeName != "未知书籍"` 时才插入，语义等价。
    */
   private getBookTypeName(): string {
     const format = this.getFormatLabel();
     if (format.length > 0) { return format; }
-    if (this.book.bookType === 'audio') { return '有声书'; }
-    if (this.book.bookType === 'image') { return '漫画'; }
+    const type: number = this.book.type ?? 0;
+    if (bookHasType(type, BOOK_TYPE_AUDIO)) { return '有声书'; }
+    if (bookHasType(type, BOOK_TYPE_IMAGE)) { return '漫画'; }
+    // 上游 isOnLineTxt = !isLocal && isType(text)。
+    if (this.book.isLocal !== true && bookHasType(type, BOOK_TYPE_TEXT)) { return '小说'; }
+    if (bookHasType(type, BOOK_TYPE_WEB_FILE)) { return '网页文件'; }
     return '';
   }
 
@@ -2610,9 +2618,14 @@ export struct BookInfoPage {
   }
 
 
-  /** H2-7：这本书是不是网页书（上游 `book.isWebFile`，本地按媒体类型判）。 */
+  /**
+   * H2-7：这本书是不是网页书。
+   *
+   * 上游 `BookExtensions.kt:94` 的 `isWebFile = isType(webFile)`，按位判而不是看单值媒体类型：
+   * 文件源的书是 `text or webFile` = 136，单值视图会把它读成 text，网页文件面板就再也打不开。
+   */
   private isWebFileBook(): boolean {
-    return this.book.bookType === 'webFile';
+    return bookHasType(this.book.type ?? 0, BOOK_TYPE_WEB_FILE);
   }
 
   /**

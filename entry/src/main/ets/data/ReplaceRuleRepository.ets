@@ -2,7 +2,7 @@ import { preferences, relationalStore } from '@kit.ArkData';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { taskpool } from '@kit.ArkTS';
-import { Book } from '../model/Book';
+import { Book, bookHasType, BOOK_TYPE_IMAGE } from '../model/Book';
 import { ReplaceRule } from '../model/ReplaceRule';
 import { RdbCodec } from './RdbCodec';
 import { RdbSchema } from './RdbSchema';
@@ -379,7 +379,7 @@ export class ReplaceRuleRepository {
     if (book.useReplaceRule !== undefined) {
       return book.useReplaceRule;
     }
-    if (book.bookType === 'image' || book.format === 'epub') {
+    if (bookHasType(book.type ?? 0, BOOK_TYPE_IMAGE) || book.format === 'epub') {
       return false;
     }
     return ReplaceRuleRepository.defaultEnabled;

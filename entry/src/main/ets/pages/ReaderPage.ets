@@ -1,6 +1,6 @@
 // 批 4：M3 派生色位（移植自 material-color-utilities，Apache-2.0）；菜单底色按种子色派生
 import { resolveDynamicColor, normalizePaletteStyle, M3PaletteStyle, M3ColorSlot } from '../reader/m3/index';
-import { Book, BookChapter } from '../model/Book';
+import { Book, BookChapter, bookHasType, BOOK_TYPE_IMAGE } from '../model/Book';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
 import { ReaderHighlightRule, ReaderHighlightRange } from '../model/ReaderHighlightRule';
@@ -3100,9 +3100,12 @@ export struct ReaderPage {
   }
 
   /** 图片书（PDF / 漫画包）默认样式下强制走 SINGLE 一图一页（批 8）；
-   *  用户手动选的 FULL / TEXT / SINGLE 保持原值，四个取值的语义不变。 */
+   *  用户手动选的 FULL / TEXT / SINGLE 保持原值，四个取值的语义不变。
+   *  判据按 `Book.type` 的 image 位（上游 `BookExtensions.kt:60-61 isImage = isType(image)`），
+   *  不用单值 `bookType` —— 图片书若同时带 local 位（64|256 = 320）时单值视图仍能读出 image，
+   *  但用位判与上游一致，也避免以后加其它位时再出同类漏判。 */
   private effectiveImageStyle(): string {
-    return this.book.bookType === 'image' && this.activeImageStyle === 'DEFAULT'
+    return bookHasType(this.book.type ?? 0, BOOK_TYPE_IMAGE) && this.activeImageStyle === 'DEFAULT'
       ? 'SINGLE' : this.activeImageStyle;
   }
 

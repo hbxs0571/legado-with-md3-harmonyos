@@ -16,6 +16,15 @@ export interface SearchBookItem {
   updateTime: string;
   tocUrl: string;       // 有的源搜索结果直接给目录地址
   /**
+   * 书籍类型位掩码（对应上游 `SearchBook.type: Int = BookType.text`，`SearchBook.kt:34`）。
+   *
+   * 上游 `BookList.getSearchItem`（`BookList.kt:212`）逐条写
+   * `searchBook.type = bookSource.getBookType()`，`getInfoItem` 路径则经
+   * `book.toSearchBook()`（`Book.kt:385-403`）带过来。
+   * 取值由 `bookTypeOfSource(bookSourceType)` 换算，见 `model/Book.ets`。
+   */
+  type?: number;
+  /**
    * 本条结果的变量 JSON 串（对应上游 `SearchBook.variable`）。
    *
    * 上游 `BookList.kt:211-216` 每条结果都新建一个 SearchBook 并 `setRuleData(searchBook)`，
@@ -57,6 +66,14 @@ export interface RemoteBookDetail {
   wordCount: string;
   updateTime: string;
   tocUrl: string;
+  /**
+   * 书籍类型位掩码（对应上游 `Book.type`，`data/entities/Book.kt:78`）。
+   *
+   * 上游 `WebBook.getBookInfoAwait`（`WebBook.kt:246-250`）在 `!book.config.fixedType` 时
+   * `removeAllBookType()` 后 `addType(bookSource.getBookType())`，所以详情阶段结束后
+   * 书的媒体类型位就是书源类型；本地由宿主按同一口径写回 `Book.type`。
+   */
+  type?: number;
   /**
    * 本阶段结束后书籍变量的 JSON 串（对应上游 `Book.variable`，`data/entities/BaseBook.kt:14-25`）。
    *

@@ -1,5 +1,6 @@
 import { DURATION_FADE } from '../components/UiTokens';
-import { AppRoute, Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType, ProfileRoute } from '../model/Book';
+import { AppRoute, Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType, ProfileRoute,
+  BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { ChapterPreDownload } from '../bookSource/ChapterPreDownload';
 import { AppLog } from '../lib/AppLog';
@@ -101,6 +102,7 @@ import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
 import { BookRepository } from '../data/BookRepository';
+import { SearchBookRepository } from '../data/SearchBookRepository';
 import {
   BookSourceCallback, BookSourceButtonOutcome,
   CALLBACK_EVENT_DEL_BOOK_SHELF, CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON
@@ -9978,6 +9980,11 @@ private canWriteInto(dir: string): boolean {
       // 加书时 `WebBook.getBookInfoAwait`（WebBook.kt:251-258）看到 infoHtml 非空就不再抓一次。
       infoHtml: source.infoHtml,
       tocHtml: source.tocHtml,
+      // 上游 `SearchBook.toBook()`（`SearchBook.kt:126-141`）把 type 一并复制过来，
+      // 它是书源类型位的唯一来源（图片源 64 / 音频源 32 / 文件源 136）。
+      // 上游 `Book.type` 的初值是 `BookType.text`（`Book.kt:78`），所以这里缺省也落 8，
+      // 不能留 undefined——`bookTypeMask` 靠它判断「媒体位是否已被写过」。
+      type: source.type ?? BOOK_TYPE_TEXT,
       order: Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1
     };
   }
@@ -10017,27 +10024,56 @@ private canWriteInto(dir: string): boolean {
     }
     const shelfBook = this.books.find((book: Book) => (book.contentPath ?? '') === bookUrl);
     const pending = this.notShelfBooks.find((book: Book) => (book.contentPath ?? '') === bookUrl);
-    let target: Book = shelfBook !== undefined ? shelfBook
-      : (pending !== undefined ? pending : this.onlineBookFromSearch(item, true));
-    if (shelfBook === undefined && pending === undefined) {
-      this.notShelfBooks = [...this.notShelfBooks, target];
-      const context = this.getUIContext().getHostContext();
-      if (context !== undefined) {
-        const persist = BookRepository.saveImportedBooks(context, [target]
-          .filter((book: Book) => BookRepository.isPersistableBook(book)));
-        persist.catch((error: Error) => {
-          // 落库失败不挡用户看详情，只是重启后不再出现在未上架列表里。
-          AppLog.put('未上架书目落库失败：' + error.message);
-        });
-      }
+    if (shelfBook !== undefined) {
+      this.fillOnlineBookTocUrl(shelfBook);
+      this.openBookInfo(shelfBook);
+      return;
     }
+    if (pending !== undefined) {
+      this.fillOnlineBookTocUrl(pending);
+      this.openBookInfo(pending);
+      return;
+    }
+    // 上游 `BookInfoViewModel.kt:358-372 initData`：书架上没有这本书时，**先回查搜索缓存表**
+    // （`searchRepository.getSearchBook(bookUrl)?.toBook()`）拿完整的 SearchBook —— type/infoHtml/
+    // tocHtml/variable 都在那张表里。本地搜索页跨页只透传 name/author/bookUrl/origin/coverPath
+    // （`SearchEffect`，对齐上游 `SearchScreen.kt:116-125`），所以这里必须回查，不能直接用
+    // 传过来的那 5 个字段拼 Book，否则 type 丢失、加书后书架标签与阅读器分派都会错。
+    const context = this.getUIContext().getHostContext();
+    const fallback: Book = this.onlineBookFromSearch(item, true);
+    if (context === undefined) {
+      this.notShelfBooks = [...this.notShelfBooks, fallback];
+      this.fillOnlineBookTocUrl(fallback);
+      this.openBookInfo(fallback);
+      return;
+    }
+    SearchBookRepository.get(context, bookUrl).then((cached: SearchBookItem | undefined) => {
+      // 缓存命中就用缓存那份（字段齐全）；未命中退回入口参数构造的那本，
+      // 此时 type 取 `onlineBookFromSearch` 的缺省 `BookType.text`，与上游 fallback 分支同口径。
+      const target: Book = cached !== undefined
+        ? this.onlineBookFromSearch({ book: cached, origins: [cached.origin], originCount: 1 }, true)
+        : fallback;
+      this.notShelfBooks = [...this.notShelfBooks, target];
+      const persist = BookRepository.saveImportedBooks(context, [target]
+        .filter((book: Book) => BookRepository.isPersistableBook(book)));
+      persist.catch((error: Error) => {
+        // 落库失败不挡用户看详情，只是重启后不再出现在未上架列表里。
+        AppLog.put('未上架书目落库失败：' + error.message);
+      });
+      this.fillOnlineBookTocUrl(target);
+      this.openBookInfo(target);
+    }).catch((error: Error) => {
+      AppLog.put('回查搜索结果失败：' + error.message);
+      this.notShelfBooks = [...this.notShelfBooks, fallback];
+      this.fillOnlineBookTocUrl(fallback);
+      this.openBookInfo(fallback);
+    });
     // 上游 upBook（BookInfoViewModel.kt:1234-1270）：**每次**进详情页都判 `book.tocUrl.isEmpty()`，
     // 为空且非本地书就先取详情，由 BookInfo.analyzeBookInfo 把 ruleBookInfo.tocUrl 解析出的真实
     // 目录地址、以及 `@put:` 写入的变量（七猫的 bid）一起写回书上。
     // 这里不能只在「新书落库」分支里调：书一旦进过 notShelfBooks，第二次点就命中 pending，
     // 那条分支进不去，tocUrl/variable 永远是空的，正文阶段 java.get('bid') 必然失败。
-    this.fillOnlineBookTocUrl(target);
-    this.openBookInfo(target);
+    // 这一步已在上面三条分支（在架 / 未上架 / 回查后新增）各自完成，此处不再重复调用。
   }
 
   /**
@@ -10268,6 +10304,15 @@ private canWriteInto(dir: string): boolean {
     }
     if (detail.wordCount.length > 0) {
       merged.wordCount = detail.wordCount;
+    }
+    // 上游 `WebBook.kt:246-250`：`if (!book.config.fixedType) { removeAllBookType(); addType(getBookType()) }`
+    // —— 用户没固定类型时，媒体位以书源类型为准（图片源拿到的书就是漫画书）。
+    // 本仓的对应物是 `fixedType`，缺省 false 与上游默认一致。
+    if (merged.fixedType !== true && detail.type !== undefined) {
+      const localBit: number = merged.isLocal ? BOOK_TYPE_LOCAL : 0;
+      const nonMedia: number = (merged.type ?? 0) &
+        ~(BOOK_TYPE_TEXT | BOOK_TYPE_IMAGE | BOOK_TYPE_AUDIO | BOOK_TYPE_WEB_FILE);
+      merged.type = nonMedia | detail.type | localBit;
     }
     // 变量链：详情阶段 `@put:` 写进去的键（七猫的 bid）必须落库，
     // 否则目录/正文阶段的 `java.get` 读不到（上游 Book.variable，`BaseBook.kt:14-25`）。
@@ -11645,6 +11690,12 @@ private canWriteInto(dir: string): boolean {
     updatedBook.groupNames = groupNames;
     updatedBook.bookType = bookType;
     updatedBook.fixedType = fixedType;
+    // 上游 `BookInfoEditViewModel.kt:138-145` 的 `removeType(local, image, audio, text)`
+    // + `addType(selected or local)` 由 `BookRepository.bookTypeMask` 在落库时统一合成：
+    // 那里只清这四位、保留 webFile/archive 等其余位，再按 `bookType` 加选中位。
+    // 这里不自己算 type —— 编辑页只给 text/audio/image 三档（上游 BookInfoEditType 同样只有三档），
+    // 文件源的书（`text or webFile` = 136）在这里手算会把 webFile 位算丢或把 text 位算丢，
+    // 交给掩码一处合成就没有两个口径。
     // 第九表 J-7：对齐上游 `:151`
     // `book.customIntro = if (currentState.intro == book.intro) null else currentState.intro`。
     // 简介不再直接覆盖 `description`（那是书源给的 intro），改动写进 customIntro，

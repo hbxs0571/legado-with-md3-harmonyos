@@ -16,7 +16,13 @@ import { RdbCodec } from './RdbCodec';
  * latestChapterTitle 截 200。
  */
 export class SearchBookRepository {
-  /** 上游 `BookType.text = 0b1000`。搜索结果都是文本书，固定写 8。 */
+  /**
+   * 上游 `SearchBook.type: Int = BookType.text`（`SearchBook.kt:34`）。
+   *
+   * 这个默认值只在该条结果没带 type 时兜底（老缓存、或调用方手工构造的条目）。
+   * 正常链路里 type 由 `BookList.getSearchItem`（`BookList.kt:212`）按书源类型写好，
+   * 图片源搜出来就是 64、音频源是 32，不再是「一律 8」。
+   */
   private static readonly typeText: number = 8;
   /** 上游 `init` 里的三个截断长度。 */
   private static readonly kindLimit: number = 1000;
@@ -70,7 +76,7 @@ export class SearchBookRepository {
           'bookUrl': book.bookUrl,
           'origin': book.origin,
           'originName': book.originName,
-          'type': SearchBookRepository.typeText,
+          'type': book.type ?? SearchBookRepository.typeText,
           'name': book.name,
           'author': book.author,
           'kind': SearchBookRepository.clip(book.kind, SearchBookRepository.kindLimit),
@@ -191,7 +197,9 @@ export class SearchBookRepository {
       wordCount: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'wordCount')),
       // updateTime 是搜索结果里的「更新于」文本，不是 time 列（time 是缓存写入时刻）
       updateTime: '',
-      tocUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'tocUrl'))
+      tocUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'tocUrl')),
+      // 上游 SearchBook.type 落库；读回后供换源/换封面按类型过滤。
+      type: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'type'), 8)
     };
   }
 }

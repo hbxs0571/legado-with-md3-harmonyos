@@ -15,7 +15,11 @@ export interface BookSource {
   bookSourceName: string;
   /** 上游 bookSourceGroup: String? = null。 */
   bookSourceGroup?: string;
-  /** 上游 @BookSourceType.Type bookSourceType: Int = 0（0 文本 / 1 音频 / 2 图片 / 3 文件 / 4 视频）。 */
+  /**
+   * 上游 @BookSourceType.Type bookSourceType: Int = 0。
+   * 取值对齐 `constant/BookSourceType.kt`：0 文本（默认）/ 1 音频 / 2 图片 / 3 文件（只提供下载）。
+   * 上游没有「视频」这一档，别照别处抄成 0..4。
+   */
   bookSourceType: number;
   /** 上游 @ColumnInfo(defaultValue = "1") enabled: Boolean = true。 */
   enabled: boolean;

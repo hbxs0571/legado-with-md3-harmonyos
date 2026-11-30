@@ -4,7 +4,8 @@
 // 取详情写库（同书同作者时走迁移、否则 order = minOrder - 1 插入）。本地书源以 sourceJson
 // 为唯一真值，所以匹配要在 LegadoSourceMapper 映射出的引擎对象上做。
 
-import { Book, BookChapter } from '../model/Book';
+import { Book, BookChapter, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL,
+  BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { BookSource } from '../model/BookSource';
 import { BookRepository } from './BookRepository';
 import { BookSourceRepository } from './BookSourceRepository';
@@ -88,6 +89,13 @@ export class AddBookByUrlUseCase {
       origin: detail.origin,
       originName: detail.originName,
       tocUrl: detail.tocUrl,
+      // 上游 `WebBook.kt:246-250` 在详情阶段按书源类型写好 type（图片源 64 / 音频源 32），
+      // 这里必须搬过去，否则图片书入库后变成文本，一图一页与「漫画」标签全失效。
+      type: detail.type,
+      // 上游 `Book.kt:401-402 toBook()` 复制 @Ignore 的 tocHtml，加书后首次取章
+      // 可复用详情页 HTML（`WebBook.kt:330-338`）。infoHtml 只属于搜索结果，
+      // 详情阶段结束后它已经用掉了，不再往新书里带。
+      tocHtml: detail.tocHtml,
       isLocal: false,
       order: order
     };
@@ -107,6 +115,13 @@ export class AddBookByUrlUseCase {
     next.origin = detail.origin;
     next.originName = detail.originName;
     next.tocUrl = detail.tocUrl;
+    // 上游 `WebBook.kt:246-250`：用户没固定类型时，媒体位以书源类型为准。
+    if (next.fixedType !== true && detail.type !== undefined) {
+      const localBit: number = next.isLocal ? BOOK_TYPE_LOCAL : 0;
+      const nonMedia: number = (next.type ?? 0) &
+        ~(BOOK_TYPE_TEXT | BOOK_TYPE_IMAGE | BOOK_TYPE_AUDIO | BOOK_TYPE_WEB_FILE);
+      next.type = nonMedia | detail.type | localBit;
+    }
     return next;
   }
 

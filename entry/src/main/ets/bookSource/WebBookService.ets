@@ -7,6 +7,7 @@ import {
 import { AppLog } from '../lib/AppLog';
 import { decodeEntities } from '../lib/HtmlDom';
 import { formatHtml, formatKeepImg } from '../lib/HtmlFormatter';
+import { bookTypeOfSource } from '../model/Book';
 import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
 import { SourceHttp } from './SourceHttp';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
@@ -371,6 +372,8 @@ export class WebBookService {
         wordCount: WebBookService.wordCountText(WebBookService.fieldOf(row, 'wordCount')),
         updateTime: WebBookService.fieldOf(row, 'updateTime'),
         tocUrl: '',
+        // 上游 BookList.kt:212 `searchBook.type = bookSource.getBookType()`。
+        type: bookTypeOfSource(source.bookSourceType),
         // 每条结果独立的变量快照（上游 BookList.kt:211-216 的 SearchBook.variable）。
         variable: index < batch.itemContexts.length ? batch.itemContexts[index] : ''
       };
@@ -578,6 +581,8 @@ export class WebBookService {
       wordCount: WebBookService.wordCountText(WebBookService.fieldOf(row, 'wordCount')),
       updateTime: WebBookService.fieldOf(row, 'updateTime'),
       tocUrl: WebBookService.fieldOf(row, 'tocUrl'),
+      // 上游 WebBook.kt:246-250：详情阶段在 !fixedType 时把 type 重置为书源类型位。
+      type: bookTypeOfSource(source.bookSourceType),
       // 上游 Book.variable：本阶段 @put:/java.put 的落点，下一阶段据此恢复。
       variable: engineBook.variable,
       contextValues: batch.variables.contextValues,
@@ -632,6 +637,9 @@ export class WebBookService {
       wordCount: detail.wordCount,
       updateTime: detail.updateTime,
       tocUrl: tocUrl,
+      // 上游 `BookList.kt:186` 返回的是 `book.toSearchBook()`，type 由 `getInfoItem`
+      // 里 `book.type = bookSource.getBookType()`（`BookList.kt:173`）写好后原样带过来。
+      type: detail.type,
       variable: detail.variable,
       // 上游 `BookList.kt:71/:104`：`getInfoItem(...)?.let { it.infoHtml = body }`。
       // 这一页本身就是详情页，加书时不必再抓一次（`WebBook.kt:251-258`）。
