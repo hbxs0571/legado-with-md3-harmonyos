@@ -15,6 +15,14 @@ import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } fro
 interface FetchResult {
   resp: HttpResponse;
   base: string;
+  /**
+   * 请求前的规则地址（上游 `AnalyzeUrl.ruleUrl`，`AnalyzeUrl.kt:114/165`）。
+   *
+   * 上游 `BookList.getInfoItem`（`BookList.kt:161`）用它算书地址：
+   * `NetworkUtils.getAbsoluteURL(analyzeUrl.url, analyzeUrl.ruleUrl)`。
+   * 本地在 `fetch` 里已经求值过模板，顺手带出来，避免再算一遍。
+   */
+  ruleUrl: string;
 }
 
 /** 一页正文的解析结果：净化后的文本、该页给出的后续页地址、该页的有效 baseUrl。 */
@@ -69,7 +77,7 @@ export class WebBookService {
       throw new Error(reason);
     }
     const base = BookUrlResolver.effectiveBase(resp, resolved, source.bookSourceUrl);
-    const result: FetchResult = { resp: resp, base: base };
+    const result: FetchResult = { resp: resp, base: base, ruleUrl: resolved };
     return result;
   }
 
@@ -282,11 +290,26 @@ export class WebBookService {
     const fetched = await WebBookService.fetch(source, source.searchUrl, keyword, page);
     const resp = fetched.resp;
     const base = fetched.base;
+    // 上游 BookList.kt:62-81：搜索地址本身就命中 bookUrlPattern 时，这页是详情页而不是列表页，
+    // 直接按详情页规则解析出单条，连列表规则都不跑。
+    const urlPattern = source.bookUrlPattern;
+    if (urlPattern.length > 0 && WebBookService.matchesWhole(urlPattern, base)) {
+      const single = await WebBookService.getInfoItem(
+        source, base, resp.body, fetched.ruleUrl);
+      return single === null ? [] : [single];
+    }
     // 列表规则走分段求值（上游 AnalyzeRule.getElements）：脚本段进完整 ArkWeb 运行时。
     const prefix: ListRulePrefix = WebBookService.stripListPrefix(sr.bookList);
     const elements = await WebBookService.resolveListElements(
       source, SourceRuntimeStage.SEARCH, base, resp.body, prefix.rule);
-    if (elements.length === 0) return [];
+    // 上游 BookList.kt:99-113：列表规则什么都没解析出来、且源没有 bookUrlPattern 时，
+    // 说明这页其实就是详情页（单书源常见写法），退回按详情页规则解析单条。
+    if (elements.length === 0) {
+      if (urlPattern.length > 0) return [];
+      const single = await WebBookService.getInfoItem(
+        source, base, resp.body, fetched.ruleUrl);
+      return single === null ? [] : [single];
+    }
     // 防止整页被当成一条（规则写错时常见）：单条且几乎等于整页视为规则失败。
     if (elements.length === 1 && resp.body.length > 1000 && elements[0].length >= resp.body.length * 0.9) {
       throw new Error('getElements 把整页当结果');
@@ -295,7 +318,8 @@ export class WebBookService {
       new RuleFieldRequest('bookUrl', sr.bookUrl, true),
       new RuleFieldRequest('name', sr.name),
       new RuleFieldRequest('author', sr.author),
-      new RuleFieldRequest('kind', sr.kind),
+      // 上游 getStringList(ruleKind)?.joinToString(",")（BookList.kt:229）。
+      new RuleFieldRequest('kind', sr.kind, false, true),
       new RuleFieldRequest('coverUrl', sr.coverUrl, true),
       new RuleFieldRequest('intro', sr.intro),
       new RuleFieldRequest('lastChapter', sr.lastChapter),
@@ -304,26 +328,50 @@ export class WebBookService {
     ];
     const batch = await WebBookService.evalFieldsDetailed(
       source, SourceRuntimeStage.SEARCH, base, elements, fields);
+    return WebBookService.listItemsOf(source, base, batch);
+  }
+
+  /**
+   * 把一批列表字段求值结果组装成搜索结果（对齐上游 `BookList.getSearchItem`，`BookList.kt:193-291`）。
+   *
+   * 逐字段口径：
+   *   - `name`/`author` 过 `formatBookName`/`formatBookAuthor`；
+   *   - `kind` 是 `getStringList(...).joinToString(",").take(1000)`；
+   *   - `wordCount` 过 `wordCountFormat`；
+   *   - `intro` 过 `HtmlFormatter.format(...).take(5000)`（注意：这里**不**走详情页的
+   *     `<usehtml>` 判断，上游列表路径没有那个分支）；
+   *   - `latestChapterTitle` 与 `SearchBook.init` 的 `take(200)`；
+   *   - `bookUrl` 为空时退回 `baseUrl`；
+   *   - `coverUrl` 非空才补绝对地址。
+   */
+  private static listItemsOf(
+    source: BookSource, base: string, batch: EvalBatchResult
+  ): SearchBookItem[] {
     const items: SearchBookItem[] = [];
     for (let index = 0; index < batch.rows.length; index++) {
       const row: Record<string, string> = batch.rows[index];
+      const name = WebBookService.formatBookName(WebBookService.fieldOf(row, 'name'));
+      // 上游 `if (searchBook.name.isNotEmpty())` 才继续取值并返回。
+      if (name.length === 0) { continue; }
+      const kind = WebBookService.stringListOf(row, 'kind').join(',').substring(0, 1000);
+      const bookUrl = WebBookService.fieldOf(row, 'bookUrl');
+      const coverUrl = WebBookService.fieldOf(row, 'coverUrl');
       const item: SearchBookItem = {
-        bookUrl: WebBookService.fieldOf(row, 'bookUrl'),
+        bookUrl: bookUrl.length > 0 ? bookUrl : base,
         origin: source.bookSourceUrl,
         originName: source.bookSourceName,
-        name: WebBookService.fieldOf(row, 'name'),
-        author: WebBookService.fieldOf(row, 'author'),
-        kind: WebBookService.fieldOf(row, 'kind'),
-        coverUrl: WebBookService.fieldOf(row, 'coverUrl'),
-        intro: WebBookService.fieldOf(row, 'intro'),
-        lastChapter: WebBookService.fieldOf(row, 'lastChapter'),
-        wordCount: WebBookService.fieldOf(row, 'wordCount'),
+        name: name,
+        author: WebBookService.formatBookAuthor(WebBookService.fieldOf(row, 'author')),
+        kind: kind,
+        coverUrl: coverUrl.length > 0 ? BookUrlResolver.resolve(coverUrl, base) : '',
+        intro: formatHtml(WebBookService.fieldOf(row, 'intro')).substring(0, 5000),
+        lastChapter: WebBookService.fieldOf(row, 'lastChapter').substring(0, 200),
+        wordCount: WebBookService.wordCountText(WebBookService.fieldOf(row, 'wordCount')),
         updateTime: WebBookService.fieldOf(row, 'updateTime'),
         tocUrl: '',
         // 每条结果独立的变量快照（上游 BookList.kt:211-216 的 SearchBook.variable）。
         variable: index < batch.itemContexts.length ? batch.itemContexts[index] : ''
       };
-      if (item.coverUrl) item.coverUrl = BookUrlResolver.resolve(item.coverUrl, base);
       items.push(item);
     }
     return items;
@@ -346,16 +394,22 @@ export class WebBookService {
     const prefix: ListRulePrefix = WebBookService.stripListPrefix(er.bookList);
     const elements = await WebBookService.resolveListElements(
       source, SourceRuntimeStage.EXPLORE, base, resp.body, prefix.rule);
-    if (elements.length === 0) return [];
+    if (elements.length === 0) {
+      // 上游 BookList.kt:99-113 的空列表回退同样适用于发现页（条件只看 bookUrlPattern，不看 isSearch）。
+      if (source.bookUrlPattern.length > 0) return [];
+      const single = await WebBookService.getInfoItem(
+        source, base, resp.body, fetched.ruleUrl);
+      return single === null ? [] : [single];
+    }
     if (elements.length === 1 && resp.body.length > 1000 && elements[0].length >= resp.body.length * 0.9) {
       throw new Error('getElements 把整页当结果');
     }
-    const items: SearchBookItem[] = [];
     const fields: RuleFieldRequest[] = [
       new RuleFieldRequest('bookUrl', er.bookUrl, true),
       new RuleFieldRequest('name', er.name),
       new RuleFieldRequest('author', er.author),
-      new RuleFieldRequest('kind', er.kind),
+      // 上游 getStringList(ruleKind)?.joinToString(",")（BookList.kt:229）。
+      new RuleFieldRequest('kind', er.kind, false, true),
       new RuleFieldRequest('coverUrl', er.coverUrl, true),
       new RuleFieldRequest('intro', er.intro),
       new RuleFieldRequest('lastChapter', er.lastChapter),
@@ -364,27 +418,7 @@ export class WebBookService {
     ];
     const batch = await WebBookService.evalFieldsDetailed(
       source, SourceRuntimeStage.EXPLORE, base, elements, fields);
-    for (let index = 0; index < batch.rows.length; index++) {
-      const row: Record<string, string> = batch.rows[index];
-      const item: SearchBookItem = {
-        bookUrl: WebBookService.fieldOf(row, 'bookUrl'),
-        origin: source.bookSourceUrl,
-        originName: source.bookSourceName,
-        name: WebBookService.fieldOf(row, 'name'),
-        author: WebBookService.fieldOf(row, 'author'),
-        kind: WebBookService.fieldOf(row, 'kind'),
-        coverUrl: WebBookService.fieldOf(row, 'coverUrl'),
-        intro: WebBookService.fieldOf(row, 'intro'),
-        lastChapter: WebBookService.fieldOf(row, 'lastChapter'),
-        wordCount: WebBookService.fieldOf(row, 'wordCount'),
-        updateTime: WebBookService.fieldOf(row, 'updateTime'),
-        tocUrl: '',
-        variable: index < batch.itemContexts.length ? batch.itemContexts[index] : ''
-      };
-      if (item.coverUrl) item.coverUrl = BookUrlResolver.resolve(item.coverUrl, base);
-      items.push(item);
-    }
-    return items;
+    return WebBookService.listItemsOf(source, base, batch);
   }
 
   /**
@@ -454,13 +488,34 @@ export class WebBookService {
   static async getBookInfo(
     source: BookSource, bookUrl: string, variables: SourceStageState | null = null
   ): Promise<RemoteBookDetail> {
-    const ir = source.bookInfoRule;
     const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
     const engineBook: Book = WebBookService.engineBook(source, bookUrl, carried.bookVariable);
     const fetched = await WebBookService.fetch(source, bookUrl, '', 1);
-    const resp = fetched.resp;
-    const base = fetched.base;
-    let content: string = resp.body;
+    const detail = await WebBookService.analyzeBookInfo(
+      source, bookUrl, fetched.base, fetched.resp.body, carried, engineBook);
+    // 上游口径：tocUrl 为空时用 bookUrl 本身当目录地址（`BookInfo.kt:170-171`）。
+    detail.tocUrl = detail.tocUrl
+      ? BookUrlResolver.resolve(detail.tocUrl, fetched.base)
+      : bookUrl;
+    return detail;
+  }
+
+  /**
+   * 详情页字段解析本体（上游 `BookInfo.analyzeBookInfo`，`BookInfo.kt:52-184`）。
+   *
+   * 抽出来的理由：上游 `BookList.getInfoItem`（`BookList.kt:154-191`）在「列表为空」与
+   * 「URL 命中 bookUrlPattern」两条路径上，**复用已经拿到的 body** 跑同一套详情解析，
+   * 不再发第二次请求。本地若让 `getInfoItem` 去调 `getBookInfo`，就要多抓一次页面。
+   *
+   * @param bookUrl 上游 `book.bookUrl`（`getInfoItem` 里已按 `analyzeUrl.url` 算好）
+   * @param base 有效 baseUrl，同时充当上游的 `baseUrl` 与 `redirectUrl`
+   */
+  private static async analyzeBookInfo(
+    source: BookSource, bookUrl: string, base: string, body: string,
+    carried: SourceStageState, engineBook: Book
+  ): Promise<RemoteBookDetail> {
+    const ir = source.bookInfoRule;
+    let content: string = body;
     let stageState: SourceStageState = carried;
     if (ir.init && ir.init.length > 0) {
       try {
@@ -478,7 +533,8 @@ export class WebBookService {
     const fields: RuleFieldRequest[] = [
       new RuleFieldRequest('name', ir.name),
       new RuleFieldRequest('author', ir.author),
-      new RuleFieldRequest('kind', ir.kind),
+      // 上游 BookInfo.kt:94-96：kind 走 getStringList(...).joinToString(",").take(1000)。
+      new RuleFieldRequest('kind', ir.kind, false, true),
       new RuleFieldRequest('coverUrl', ir.coverUrl, true),
       new RuleFieldRequest('intro', ir.intro),
       new RuleFieldRequest('lastChapter', ir.lastChapter),
@@ -493,13 +549,15 @@ export class WebBookService {
       bookUrl: bookUrl,
       origin: source.bookSourceUrl,
       originName: source.bookSourceName,
-      name: WebBookService.fieldOf(row, 'name'),
-      author: WebBookService.fieldOf(row, 'author'),
-      kind: WebBookService.fieldOf(row, 'kind'),
+      // 上游 BookInfo.kt:79-88：name/author 都过 formatBookName/formatBookAuthor。
+      name: WebBookService.formatBookName(WebBookService.fieldOf(row, 'name')),
+      author: WebBookService.formatBookAuthor(WebBookService.fieldOf(row, 'author')),
+      kind: WebBookService.stringListOf(row, 'kind').join(',').substring(0, 1000),
       coverUrl: WebBookService.fieldOf(row, 'coverUrl'),
       intro: WebBookService.normalizeIntro(WebBookService.fieldOf(row, 'intro')),
       lastChapter: WebBookService.fieldOf(row, 'lastChapter'),
-      wordCount: WebBookService.fieldOf(row, 'wordCount'),
+      // 上游 BookInfo.kt:105-109：字数过 wordCountFormat。
+      wordCount: WebBookService.wordCountText(WebBookService.fieldOf(row, 'wordCount')),
       updateTime: WebBookService.fieldOf(row, 'updateTime'),
       tocUrl: WebBookService.fieldOf(row, 'tocUrl'),
       // 上游 Book.variable：本阶段 @put:/java.put 的落点，下一阶段据此恢复。
@@ -508,11 +566,94 @@ export class WebBookService {
       downloadUrls: await WebBookService.downloadUrlsOf(source, base, content)
     };
     if (detail.coverUrl) detail.coverUrl = BookUrlResolver.resolve(detail.coverUrl, base);
-    // 上游口径：tocUrl 为空时用 bookUrl 本身当目录地址。
-    detail.tocUrl = detail.tocUrl
+    return detail;
+  }
+
+  /**
+   * 把一页详情页 HTML 解析成一条搜索结果（对齐上游 `BookList.getInfoItem`，`BookList.kt:154-191`）。
+   *
+   * 复用调用方已取到的 `body`：上游在这条路径上不再发第二次请求，所以这里不能去调 `getBookInfo`。
+   *
+   * @param ruleUrl 上游 `analyzeUrl.ruleUrl`（请求模板串），与 `base` 一起算出 `book.bookUrl`
+   */
+  private static async getInfoItem(
+    source: BookSource, base: string, body: string, ruleUrl: string
+  ): Promise<SearchBookItem | null> {
+    // 上游 `NetworkUtils.getAbsoluteURL(analyzeUrl.url, analyzeUrl.ruleUrl)`。
+    const bookUrl = ruleUrl.length > 0 ? BookUrlResolver.resolve(ruleUrl, base) : base;
+    const engineBook = WebBookService.engineBook(source, bookUrl, '');
+    const detail = await WebBookService.analyzeBookInfo(
+      source, bookUrl, base, body, new SourceStageState(), engineBook);
+    // 上游 `if (book.name.isNotBlank())` 才产出搜索结果；此时 name 已被 `BookInfo` 里的
+    // `formatBookName` 处理过（`BookList.kt:186` 直接用 `book.name`，不再格式化第二次）。
+    const name = detail.name;
+    if (name.length === 0) return null;
+    const tocUrl = detail.tocUrl.length > 0
       ? BookUrlResolver.resolve(detail.tocUrl, base)
       : bookUrl;
-    return detail;
+    const item: SearchBookItem = {
+      bookUrl: bookUrl,
+      origin: source.bookSourceUrl,
+      originName: source.bookSourceName,
+      name: name,
+      author: detail.author,
+      kind: detail.kind,
+      coverUrl: detail.coverUrl,
+      intro: detail.intro,
+      lastChapter: detail.lastChapter,
+      wordCount: detail.wordCount,
+      updateTime: detail.updateTime,
+      tocUrl: tocUrl,
+      variable: detail.variable
+    };
+    return item;
+  }
+
+  /**
+   * 上游 `bookUrlPattern` 用 `baseUrl.matches(pattern)` 判命中——Kotlin `matches` 是整串匹配，
+   * 不是 `Regex.containsMatchIn`，所以这里显式加 `^(?:…)$`。
+   */
+  private static matchesWhole(pattern: string, url: string): boolean {
+    try {
+      return new RegExp('^(?:' + pattern + ')$').test(url);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** 上游 `BookHelp.formatBookName`（`BookHelp.kt:983-987`）。 */
+  private static formatBookName(name: string): string {
+    return WebBookService.trimAscii(name.replace(/\s+作\s*者.*|\s+\S+\s+著/g, ''));
+  }
+
+  /** 上游 `BookHelp.formatBookAuthor`（`BookHelp.kt:992-996`）。 */
+  private static formatBookAuthor(author: string): string {
+    return WebBookService.trimAscii(author.replace(/^\s*作\s*者[:：\s]+|\s+著/g, ''));
+  }
+
+  /** 上游 `trim { it <= ' ' }`：只削 ASCII 控制字符与空格，不去全角空格。 */
+  private static trimAscii(text: string): string {
+    let start = 0;
+    let end = text.length;
+    while (start < end && text.charCodeAt(start) <= 32) start++;
+    while (end > start && text.charCodeAt(end - 1) <= 32) end--;
+    return text.substring(start, end);
+  }
+
+  /**
+   * 上游 `StringUtils.wordCountFormat(String?)`（`StringUtils.kt:276-293`）：
+   * 非数字原样返回；数字 > 0 且 > 10000 出「万字」（保留一位小数），否则出「字」。
+   */
+  private static wordCountText(raw: string): string {
+    const trimmed = WebBookService.trimAscii(raw);
+    if (!/^-?[0-9]+$/.test(trimmed)) return raw;
+    const words = parseInt(trimmed, 10);
+    if (words <= 0) return '';
+    if (words > 10000) {
+      // DecimalFormat("#.#")：四舍五入到一位小数，整数不带小数点。
+      return `${Math.round(words / 1000) / 10}万字`;
+    }
+    return `${words}字`;
   }
 
   /**
