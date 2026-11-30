@@ -928,7 +928,9 @@ export struct CatalogPage {
         } else if (key === 'show_word_count') {
           this.toggleShowWordCount();
         } else if (key === 'reverse_toc') {
-          this.onReverseTocChange(!this.ascending);
+          // 回调收的是「目标值」（宿主直接赋给 book.reverseToc），而 ascending === !reverseToc，
+          // 所以翻转后的目标值就是当前 ascending；传 !ascending 会等于现值、被宿主判等提前返回。
+          this.onReverseTocChange(this.ascending);
         } else if (key === 'update_toc') {
           this.onRefreshToc();
         } else if (key === 'replace_rule_title') {
@@ -1363,7 +1365,8 @@ export struct CatalogPage {
             () => this.onTitleReplacementChange(!this.useTitleReplacement))
           this.catalogToolBox('profileTimeline', this.showWordCount,
             () => this.toggleShowWordCount())
-          this.catalogToolBox('swap', !this.ascending, () => this.onReverseTocChange(!this.ascending))
+          // 同上：目标值 = 翻转后的 reverseToc = 当前 ascending。
+          this.catalogToolBox('swap', !this.ascending, () => this.onReverseTocChange(this.ascending))
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary })
           }
