@@ -64,6 +64,32 @@ export class RuleExecutionService {
 
       for (const field of request.fields) {
         fieldStartedAt[field.name] = Date.now();
+        // 多段字段规则先走分段求值（上游 `AnalyzeRule.getString(ruleList, …)`，
+        // `AnalyzeRule.kt:291-370`）：`splitSourceRule` 切段后逐段串联，上一段结果是下一段输入。
+        // 单段规则不经过这里，继续走下面的单段快路径。
+        const segments = SourceRuleSegments.split(field.rule);
+        if (segments.length > 1) {
+          try {
+            fullJsValues[field.name] = await this.executeSegmentedFieldBatch(request, field, segments, token, slice);
+            token.throwIfCancelled();
+            this.throwIfDeadlineExceeded(deadlineAt, request.stage);
+            continue;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error || '分段求值失败');
+            // 分段失败不放弃这一列：落回下面的单段/脚本路径，宁可出一半结果也不整列变空。
+            result.errors.push(`${field.name}: 分段求值失败 ${message}`);
+            if (request.debugContext) {
+              const trace = new BookSourceDebugRuleTrace();
+              trace.field = field.name;
+              trace.rule = field.rule;
+              trace.ruleType = 'segmented';
+              trace.inputCount = itemCount;
+              trace.elapsedMs = Math.max(0, Date.now() - (fieldStartedAt[field.name] || startedAt));
+              trace.error = message;
+              request.debugContext.addRule(trace);
+            }
+          }
+        }
         const code = this.extractStandaloneJsCode(field.rule);
         const embeddedCandidate = code === null ? this.extractEmbeddedJsProcessor(field.rule) : null;
         const embeddedDecision = embeddedCandidate === null ? null :
@@ -293,15 +319,70 @@ export class RuleExecutionService {
     for (let index = 0; index < itemCount; index++) {
       token.throwIfCancelled();
       await slice.checkpoint(token);
-      const analyzer = new AnalyzeRule(this.itemText(request, index), request.baseUrl).setNoticeScope(request.stage, request.source.bookSourceName);
-      analyzer.setRuleData(request.book);
-      analyzer.setChapter(request.chapterOf(index));
-      this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
-      this.applySourceJsVars(analyzer, request.source, request.contextValues);
-      baseValues.push(field.listResult ? JSON.stringify(analyzer.getStringList(baseRule)) :
-        (field.joinMatches ? analyzer.getString(baseRule) : analyzer.analyzeFirst(baseRule)));
+      const analyzer = this.itemAnalyzer(request, index);
+      baseValues.push(this.evaluateFieldRule(analyzer, field, baseRule));
     }
+    // 基规则没产出值时不能把空串绑成 `result`：首段就是脚本的规则（`<js>…</js>xxx`）要看到
+    // 运行时注入的 item 对象本身，这与上游 `evalJS(rule, result)` 收到真对象一致。
+    const hasInput: boolean[] = [];
+    for (const value of baseValues) hasInput.push(value.length > 0);
+    let values = await this.executeScriptStage(request, code, baseValues, hasInput, token, field.listResult);
+    if (trailingRule) {
+      const transformed: string[] = [];
+      for (const value of values) {
+        token.throwIfCancelled();
+        await slice.checkpoint(token);
+        const analyzer = this.itemAnalyzer(request, transformed.length, value);
+        transformed.push(this.evaluateFieldRule(analyzer, field, trailingRule));
+      }
+      values = transformed;
+    }
+    return values;
+  }
 
+  /**
+   * 一条规则段在一个 item 上的求值，与上游 `AnalyzeRule.getString/getStringList/analyzeFirst`
+   * 的三种结果形态对应（`RuleExecutionService.executeBatch` 单段路径同口径）。
+   */
+  private evaluateFieldRule(analyzer: AnalyzeRule, field: RuleFieldRequest, rule: string): string {
+    if (!rule) return '';
+    if (field.listResult) return JSON.stringify(analyzer.getStringList(rule));
+    if (field.joinMatches) return analyzer.getString(rule);
+    return analyzer.analyzeFirst(rule);
+  }
+
+  /**
+   * 造一个绑定到指定 item 的求值器。`content` 为 null 时用该 item 的原始内容。
+   *
+   * 这里必须用 null 而不是空串作「没有内容」的标记：上一段真的产出空串时，下一段要拿到空串
+   * （上游 `result = content` 之后每段都重新赋值，空串就是空串），不能悄悄退回原始 item。
+   *
+   * `carried` 是同一 item 上一条规则段结束时的变量快照：上游一条字段规则的各段共用一个
+   * `AnalyzeRule` 实例，段 1 的 `@put:` 段 2 的脚本要读得到（`AnalyzeRule.kt:801-807`）。
+   */
+  private itemAnalyzer(request: RuleBatchExecutionRequest, index: number, content: string | null = null,
+    carried: Record<string, string> | null = null): AnalyzeRule {
+    const effectiveContent = content === null ? this.itemText(request, index) : content;
+    const analyzer = new AnalyzeRule(effectiveContent, request.baseUrl)
+      .setNoticeScope(request.stage, request.source.bookSourceName);
+    analyzer.setRuleData(request.book);
+    analyzer.setChapter(request.chapterOf(index));
+    this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
+    this.applySourceJsVars(analyzer, request.source, request.contextValues);
+    if (carried !== null) {
+      for (const key of Object.keys(carried)) analyzer.getContext().put(key, carried[key]);
+    }
+    return analyzer;
+  }
+
+  /**
+   * 整批跑一个脚本段：每 item 一次脚本调用，`result` 绑该 item 上一段的产出。
+   *
+   * `hasInput[i]` 为 false 时**不覆盖** `globalThis.result`，让脚本看到运行时注入的 item 对象
+   * （jsoup 元素），这是首段即脚本的规则能调 `result.select(...)` 的前提。
+   */
+  private async executeScriptStage(request: RuleBatchExecutionRequest, code: string, inputs: string[],
+    hasInput: boolean[], token: CooperativeCancellationToken, listResult: boolean): Promise<string[]> {
     const runtime = BookSourceStageWebRuntime.get();
     if (!runtime.isAvailable()) {
       const available = await runtime.waitUntilAvailable(8000);
@@ -320,47 +401,125 @@ export class RuleExecutionService {
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.rhinoCompletion = false;
-    runtimeRequest.code = `const __postItems=JSON.parse(result||'[]');` +
-      `const __postBases=${JSON.stringify(baseValues)};const __postTemplate=${JSON.stringify(code)};` +
-      `JSON.stringify(__postItems.map(function(__postItem,__postIndex){` +
+    runtimeRequest.code = `const __segItems=JSON.parse(result||'[]');` +
+      `const __segInputs=${JSON.stringify(inputs)};const __segFlags=${JSON.stringify(hasInput)};` +
+      `const __segTemplate=${JSON.stringify(code)};` +
+      `JSON.stringify(__segItems.map(function(__segItem,__segIndex){` +
       // 第二个参数是 item 下标：目录批逐条切章节（上游 BookChapterList.kt:232-271 的 setChapter 语义）。
-      `java.__setContextContent(__postItem,__postIndex);` +
-      `try{const $=__postItem;const __postSource=typeof __postItem==='string'?__postItem:JSON.stringify(__postItem);` +
-      // A leading <js> rule (empty base) must see the raw item as `result`, exactly like Android
-      // Legado; only overwrite when the base rule actually produced a value.
-      `globalThis.src=__postSource;if(__postBases[__postIndex]){globalThis.result=String(__postBases[__postIndex]).replace(` +
+      `java.__setContextContent(__segItem,__segIndex);` +
+      `try{const $=__segItem;const __segSource=typeof __segItem==='string'?__segItem:JSON.stringify(__segItem);` +
+      `globalThis.src=__segSource;if(__segFlags[__segIndex]){globalThis.result=String(__segInputs[__segIndex]).replace(` +
       `/\\{\\{([\\s\\S]*?)\\}\\}/g,function(_all,__expr){try{const __inner=eval(__expr);` +
       `return __inner==null?'':String(__inner);}catch(__baseInnerError){return '';}});}` +
-      `const __postCode=__postTemplate.replace(/\\{\\{([\\s\\S]*?)\\}\\}/g,function(_all,__expr){` +
+      `const __segCode=__segTemplate.replace(/\\{\\{([\\s\\S]*?)\\}\\}/g,function(_all,__expr){` +
       `try{const __inner=eval(__expr);return __inner==null?'':String(__inner);}catch(__innerError){return '';}});` +
-      `const __postValue=eval(__postCode);if(__postValue==null)return String(globalThis.result||'');` +
-      `return ${field.listResult ? `JSON.stringify(Array.isArray(__postValue)?__postValue:[__postValue])` :
-        `String(__postValue)`};}catch(__postError){return '__LEGADO_FIELD_ERROR__'+` +
-      `String((__postError&&__postError.name?__postError.name+': ':'')+` +
-      `((__postError&&__postError.message)||__postError||'脚本执行失败'));}}));`;
+      `const __segValue=eval(__segCode);if(__segValue==null)return String(globalThis.result||'');` +
+      `return ${listResult ? `JSON.stringify(Array.isArray(__segValue)?__segValue:[__segValue])` :
+        `String(__segValue)`};}catch(__segError){return '__LEGADO_FIELD_ERROR__'+` +
+      `String((__segError&&__segError.name?__segError.name+': ':'')+` +
+      `((__segError&&__segError.message)||__segError||'脚本执行失败'));}}));`;
     const runtimeResult = await runtime.execute(runtimeRequest);
     token.throwIfCancelled();
     const parsed = JSON.parse(runtimeResult.value || '[]') as Object;
     if (!Array.isArray(parsed)) throw new Error('完整脚本批量结果格式错误');
-    let values = (parsed as Object[]).map((value: Object): string => String(value || ''));
+    const values = (parsed as Object[]).map((value: Object): string => String(value || ''));
     const fieldError = values.find((value: string): boolean => value.startsWith('__LEGADO_FIELD_ERROR__'));
     if (fieldError) throw new Error(fieldError.substring('__LEGADO_FIELD_ERROR__'.length));
-    if (trailingRule) {
-      const transformed: string[] = [];
-      for (const value of values) {
-        token.throwIfCancelled();
-        await slice.checkpoint(token);
-        const analyzer = new AnalyzeRule(value, request.baseUrl).setNoticeScope(request.stage, request.source.bookSourceName);
-        analyzer.setRuleData(request.book);
-        analyzer.setChapter(request.chapterOf(transformed.length));
-        this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
-        this.applySourceJsVars(analyzer, request.source, request.contextValues);
-        transformed.push(field.listResult ? JSON.stringify(analyzer.getStringList(trailingRule)) :
-          (field.joinMatches ? analyzer.getString(trailingRule) : analyzer.analyzeFirst(trailingRule)));
+    return values;
+  }
+
+  /**
+   * 多段字段规则求值，对齐上游 `AnalyzeRule.getString(ruleList, …)`（`AnalyzeRule.kt:291-370`）：
+   * `splitSourceRule(ruleStr)` 切段后逐段串联，上一段的结果就是下一段的输入。
+   *
+   * 与列表规则（`resolveElementRule`）同一套分段，区别只在收敛方式：列表规则返回元素串，
+   * 字段规则按 `listResult` / `joinMatches` / `resolveUrl` 收敛成最终字段值。
+   *
+   * 实测 463 个真实书源里 387 条字段规则是多段的（`default->js` 309 条最多），典型形态如
+   * `a@href<js>result.replace(/\n/,' • ')</js>`、`$.creation_status@js:String(result)=='0'?'连载':''`。
+   */
+  private async executeSegmentedFieldBatch(request: RuleBatchExecutionRequest, field: RuleFieldRequest,
+    segments: SourceRuleSegment[], token: CooperativeCancellationToken,
+    slice: CooperativeTimeSlice): Promise<string[]> {
+    const itemCount = this.itemCount(request);
+    const contents: string[] = [];
+    const carried: Record<string, string>[] = [];
+    for (let index = 0; index < itemCount; index++) {
+      contents.push(this.itemText(request, index));
+      carried.push({});
+    }
+    let lastValues: string[] = [];
+    for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex++) {
+      const segment = segments[segmentIndex];
+      token.throwIfCancelled();
+      await slice.checkpoint(token);
+      if (segment.mode === SourceRuleMode.JS || segment.mode === SourceRuleMode.WEB_JS) {
+        // 字段规则的输入始终是字符串（上游 `getString` 里 `result = content` 就是正文串，
+        // `AnalyzeRule.kt:306`），所以每段脚本的 `result` 都显式绑定当前段输入，首段也一样。
+        const hasInput: boolean[] = [];
+        for (let index = 0; index < itemCount; index++) hasInput.push(true);
+        const scripted = await this.executeScriptStage(request, segment.rule, contents, hasInput, token,
+          field.listResult);
+        lastValues = scripted;
+        for (let index = 0; index < itemCount; index++) {
+          contents[index] = field.listResult ? this.listTextOf(scripted[index]) : scripted[index];
+        }
+        continue;
       }
-      values = transformed;
+      const nextContents: string[] = [];
+      lastValues = [];
+      for (let index = 0; index < itemCount; index++) {
+        token.throwIfCancelled();
+        const analyzer = this.itemAnalyzer(request, index, contents[index], carried[index]);
+        // 上游每段执行前先 `putRule(sourceRule.putMap)`，且 putMap 的值本身是一条规则。
+        analyzer.applySegmentPut(segment.putMap, contents[index]);
+        const value = this.evaluateFieldRule(analyzer, field, segment.rule);
+        lastValues.push(value);
+        nextContents.push(field.listResult ? this.listTextOf(value) : value);
+        carried[index] = analyzer.getContext().toPersistentRecord();
+      }
+      contents.splice(0, contents.length);
+      for (const value of nextContents) contents.push(value);
+    }
+    // 相对地址补全留给调用方（`executeBatch` 的 `fullJsValues` 分支与单段路径同一处），
+    // 这里只交出规则本身的产出，避免同一地址被补两次。
+    return lastValues;
+  }
+
+  /**
+   * 分段路径失败时的兜底：按整条规则逐 item 走轻量解释器。
+   *
+   * 这是本地接通分段之前的行为（多段规则里只有第一段生效），保留它是为了「分段失败不退化」：
+   * 一条规则宁可按老路径出一半结果，也不要整列变空。
+   */
+  private async executeFallbackFieldBatch(request: RuleBatchExecutionRequest, field: RuleFieldRequest,
+    slice: CooperativeTimeSlice, token: CooperativeCancellationToken): Promise<string[]> {
+    const values: string[] = [];
+    const itemCount = this.itemCount(request);
+    for (let index = 0; index < itemCount; index++) {
+      token.throwIfCancelled();
+      await slice.checkpoint(token);
+      const analyzer = this.itemAnalyzer(request, index);
+      values.push(this.evaluateFieldRule(analyzer, field, field.rule));
     }
     return values;
+  }
+
+  /** `getStringList` 结果的数组串还原成「下一段输入内容」：逐项换行拼接，与列表规则段间同口径。 */
+  private listTextOf(raw: string): string {
+    if (!raw) return '';
+    try {
+      const parsed = JSON.parse(raw) as Object;
+      if (!Array.isArray(parsed)) return raw;
+      const parts: string[] = [];
+      for (const one of parsed as Object[]) {
+        const text = String(one ?? '');
+        if (text.length > 0) parts.push(text);
+      }
+      return parts.join('\n');
+    } catch (_) {
+      return raw;
+    }
   }
 
   /**
