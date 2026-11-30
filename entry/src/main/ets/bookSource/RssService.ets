@@ -11,7 +11,9 @@
 //    书源链路没有这条分支。
 // 3. 正文规则（`ruleContent`）取自 RSS 源自身，不是书源的 `ruleContent`。
 import {
-  AnalyzeRule, BookSource as EngineBookSource, BookSourceScriptRunner, BookUrlResolver
+  BookSource as EngineBookSource, BookSourceScriptRunner, BookUrlResolver,
+  RuleBatchExecutionRequest, RuleBatchExecutionResult, RuleExecutionService, RuleFieldRequest,
+  SourceRuntimeStage
 } from '@legado/sourceengine';
 import { RssArticle } from '../model/RssArticle';
 import { RssParserDefault, RssParseResult } from './RssParser';
@@ -73,20 +75,25 @@ export class RssService {
       throw new Error(ERROR_GET_WEB_CONTENT);
     }
     const baseUrl = resp.url.length > 0 ? resp.url : sortUrl;
-    return RssService.parseArticles(sortName, sortUrl, baseUrl, body, rules, engineSource);
+    return await RssService.parseArticles(sortName, sortUrl, baseUrl, body, rules, engineSource, searchKey);
   }
 
   /**
    * 解析列表 HTML/XML。对齐上游 `RssParserByRule.parseXML` 的分支与顺序。
+   *
+   * 列表规则走引擎的 `resolveElementRule`：上游 `getElements` 按 `splitSourceRule(rule, allInOne=true)`
+   * 切段串联，脚本段（`<js>` / `@js:`）需要完整 ArkWeb 运行时，同步的 `AnalyzeRule.getElements`
+   * 到不了那条路径。
    */
-  private static parseArticles(
+  private static async parseArticles(
     sortName: string,
     sortUrl: string,
     redirectUrl: string,
     body: string,
     rules: RssSourceRules,
-    engineSource: EngineBookSource
-  ): RssArticlesResult {
+    engineSource: EngineBookSource,
+    searchKey: string
+  ): Promise<RssArticlesResult> {
     const ruleArticles = rules.ruleArticles ?? '';
     if (ruleArticles.length === 0) {
       // 上游：规则为空时走默认 RSS/Atom 解析，且 nextPageUrl 恒为 null。
@@ -104,23 +111,29 @@ export class RssService {
       reverse = true;
       effectiveRule = effectiveRule.substring(1);
     }
-    const listRule = RssService.newRule(body, sortUrl, engineSource);
-    const elements = listRule.getElements(effectiveRule);
+    const request = RssService.batchRequest(engineSource, body, sortUrl, redirectUrl, searchKey);
+    const elements = await RuleExecutionService.get().resolveElementRule(request, effectiveRule);
     // 下一页：`PAGE`（忽略大小写）表示「就是当前分类地址」，否则按规则取并绝对化。
+    // 上游 `ruleNextPage` 用同一个 AnalyzeRule 求值（`RssParserByRule.kt:52-57`），
+    // baseUrl 是 sortUrl、redirectUrl 是响应地址。
     let nextPageUrl = '';
     const ruleNextPage = rules.ruleNextPage ?? '';
     if (ruleNextPage.length > 0) {
       if (ruleNextPage.toLowerCase() === 'page') {
         nextPageUrl = sortUrl;
       } else {
-        const rawNext = listRule.getString(ruleNextPage);
-        nextPageUrl = rawNext.trim().length > 0 ? RssService.absoluteUrl(sortUrl, rawNext) : '';
+        const nextFields: RuleFieldRequest[] = [new RuleFieldRequest('nextPage', ruleNextPage)];
+        const nextRequest = RssService.batchRequest(engineSource, body, sortUrl, redirectUrl, searchKey);
+        nextRequest.fields = nextFields;
+        const nextBatch: RuleBatchExecutionResult = await RuleExecutionService.get().executeBatch(nextRequest);
+        const rawNext = nextBatch.values.length > 0 ? RssService.fieldOf(nextBatch.values[0], 'nextPage') : '';
+        nextPageUrl = rawNext.length > 0 ? RssService.absoluteUrl(sortUrl, rawNext) : '';
       }
     }
     const articles: RssArticle[] = [];
     for (let index = 0; index < elements.length; index++) {
       const item = elements[index];
-      const article = RssService.itemOf(item, sortName, rules, engineSource, redirectUrl);
+      const article = await RssService.itemOf(item, sortName, rules, engineSource, sortUrl, redirectUrl, searchKey);
       if (article !== undefined) {
         articles.push(article);
       }
@@ -136,27 +149,77 @@ export class RssService {
   }
 
   /**
-   * 解析一条列表项。对齐上游 `RssParserByRule.getItem`。
+   * 造一个批量求值请求。RSS 没有 `Book` 实体，所以 `book` 恒为 null：
+   * 上游把 `RssArticle` 交给 `setRuleData`（`RssParserByRule.kt:105`），本地改由
+   * `contextValues` 承载 RSS 变量——引擎的 `get` 链在 chapter/ruleData 都为空时落到 `ctx.get`，
+   * 位置等价上游第四级 `source.get`；`put` 也落在同一处（ArkWeb 侧是 `javaData`）。
+   */
+  private static batchRequest(engineSource: EngineBookSource, body: string, baseUrl: string,
+    redirectUrl: string, searchKey: string): RuleBatchExecutionRequest {
+    const request = new RuleBatchExecutionRequest();
+    request.source = engineSource;
+    // 引擎没有 RSS 阶段；URL 阶段的预算与「一次页面 + 若干脚本请求」最接近。
+    request.stage = SourceRuntimeStage.URL;
+    request.baseUrl = baseUrl;
+    // 上游 `setRedirectUrl(redirectUrl)`（`RssParserByRule.kt:48`）：isUrl 字段按响应地址绝对化。
+    request.redirectUrl = redirectUrl;
+    request.contents = [body];
+    request.book = null;
+    request.chapter = null;
+    const contextValues: Record<string, string> = {};
+    if (searchKey.length > 0) {
+      // 上游 `Rss.kt:44-47` 把搜索词同时放进 searchKey 与 key。
+      contextValues['searchKey'] = searchKey;
+      contextValues['key'] = searchKey;
+    }
+    request.contextValues = contextValues;
+    return request;
+  }
+
+  /** 从批量求值结果里取一个字段；缺失时返回空串。 */
+  private static fieldOf(row: Record<string, string>, name: string): string {
+    const value = row[name];
+    return value === undefined || value === null ? '' : value;
+  }
+
+  /**
+   * 解析一条列表项。对齐上游 `RssParserByRule.getItem`（`:101-131`）。
    * 返回 undefined 表示该条被丢弃（上游 `title` 为空时返回 null）。
    */
-  private static itemOf(
+  private static async itemOf(
     item: string,
     sortName: string,
     rules: RssSourceRules,
     engineSource: EngineBookSource,
-    redirectUrl: string
-  ): RssArticle | undefined {
-    const rule = RssService.newRule(item, redirectUrl, engineSource);
-    const title = rule.getString(rules.ruleTitle ?? '').trim();
-    if (title.length === 0) {
+    sortUrl: string,
+    redirectUrl: string,
+    searchKey: string
+  ): Promise<RssArticle | undefined> {
+    const ruleTitle = rules.ruleTitle ?? '';
+    const ruleDescription = rules.ruleDescription ?? '';
+    // 上游五条字段规则一次建好再逐条复用（`RssParserByRule.kt:59-63`）。`image` 是唯一的
+    // URL 字段（`getString(ruleImage, isUrl = true)`），其余按普通字符串取。
+    const fields: RuleFieldRequest[] = [
+      new RuleFieldRequest('title', ruleTitle),
+      new RuleFieldRequest('pubDate', rules.rulePubDate ?? ''),
+      new RuleFieldRequest('description', ruleDescription),
+      new RuleFieldRequest('image', rules.ruleImage ?? '', true),
+      new RuleFieldRequest('link', rules.ruleLink ?? '')
+    ];
+    const request = RssService.batchRequest(engineSource, item, sortUrl, redirectUrl, searchKey);
+    request.fields = fields;
+    const batch: RuleBatchExecutionResult = await RuleExecutionService.get().executeBatch(request);
+    const row: Record<string, string> = batch.values.length > 0 ? batch.values[0] : {};
+    // 上游：title 不 trim，只判 isBlank（`RssParserByRule.kt:127`）。
+    const title = RssService.fieldOf(row, 'title');
+    if (title.trim().length === 0) {
       return undefined;
     }
-    const ruleDescription = rules.ruleDescription ?? '';
-    const description = ruleDescription.length > 0 ? rule.getString(ruleDescription).trim() : '';
-    const linkRaw = rule.getString(rules.ruleLink ?? '');
     const article: RssArticle = {
       origin: rules.sourceUrl,
-      link: linkRaw.trim().length > 0 ? RssService.absoluteUrl(redirectUrl, linkRaw) : '',
+      // 上游 `NetworkUtils.getAbsoluteURL(sourceUrl, getString(ruleLink))`：基准是 **源地址**，
+      // 不是响应地址（`RssParserByRule.kt:126`）。
+      link: RssService.absoluteUrl(rules.sourceUrl, RssService.fieldOf(row, 'link')),
       sort: sortName,
       title: title,
       // order 由调用方（列表页）按上游 `order = now(); order--` 的节奏赋值；
@@ -167,17 +230,19 @@ export class RssService {
       type: 0,
       durPos: 0
     };
-    const pubDate = rule.getString(rules.rulePubDate ?? '').trim();
-    if (pubDate.length > 0) {
-      article.pubDate = pubDate;
-    }
-    // 上游：description 规则为空时留 null，由阅读页再解析正文；非空则取规则值（含空串）。
+    // 上游 `pubDate` / `image` 恒赋值（可能为空串），不 trim。
+    article.pubDate = RssService.fieldOf(row, 'pubDate');
+    article.image = RssService.fieldOf(row, 'image');
+    // 上游：description 规则为空时留 null，由阅读页再解析正文；非空则取规则值。
     if (ruleDescription.length > 0) {
-      article.description = description;
+      article.description = RssService.fieldOf(row, 'description');
     }
-    const image = rule.getString(rules.ruleImage ?? '', true).trim();
-    if (image.length > 0) {
-      article.image = image;
+    // 上游把 `ruleData.getVariable()` 写进 `RssArticle.variable`，正文阶段再读回来。
+    if (batch.contextValues.length > 0) {
+      const snapshot = batch.contextValues[0];
+      if (snapshot.length > 2) {
+        article.variable = snapshot;
+      }
     }
     return article;
   }
@@ -218,33 +283,48 @@ export class RssService {
       // 没有正文规则时，上游把整页交给 WebView 显示（`loadUrl`），这里直接返回原始 body。
       return body;
     }
+    // 上游 `.setBaseUrl(NetworkUtils.getAbsoluteURL(origin, link))` 与 `.setRedirectUrl(res.url)`
+    // 是两条独立设置（`Rss.kt:139-141`）：baseUrl 用于拼接，redirectUrl 用于 isUrl 字段绝对化。
     const baseUrl = RssService.absoluteUrl(article.origin, article.link);
-    const rule = RssService.newRule(body, baseUrl, engineSource);
-    // 上游 `.setRedirectUrl(res.url)` 的作用是让相对地址按最终跳转地址解析；
-    // 引擎没有该方法，等价做法是把 baseUrl 换成实际响应地址。
-    const redirectBase = resp.url.length > 0 ? resp.url : baseUrl;
-    if (redirectBase !== baseUrl) {
-      rule.setBaseUrl(redirectBase);
+    const request = RssService.batchRequest(engineSource, body, baseUrl,
+      resp.url.length > 0 ? resp.url : baseUrl, '');
+    // 正文规则同样要分段（`<js>` / `@js:` / `##`），走批量求值的单字段路径。
+    const fields: RuleFieldRequest[] = [new RuleFieldRequest('content', ruleContent)];
+    request.fields = fields;
+    // 上游把 `RssArticle` 当 ruleData，正文脚本能读到它的变量；本地经 contextValues 注入。
+    const carried = RssService.parseVariable(article.variable ?? '');
+    const keys = Object.keys(carried);
+    for (let index = 0; index < keys.length; index++) {
+      request.contextValues[keys[index]] = carried[keys[index]];
     }
-    const content = rule.getString(ruleContent).trim();
+    const batch: RuleBatchExecutionResult = await RuleExecutionService.get().executeBatch(request);
+    const raw = batch.values.length > 0 ? RssService.fieldOf(batch.values[0], 'content') : '';
+    // 上游 `getString` 返回空串时 `ReadRssViewModel` 直接显示空正文，不抛错（`Rss.kt:142`）；
+    // 本地沿用原行为：空结果视作规则没取到，抛给阅读页显示「加载正文失败」。
+    const content = raw.trim();
     if (content.length === 0) {
       throw new Error('正文规则未取到内容');
     }
     return content;
   }
 
-  /** 建一个挂了 jsLib 与源变量的规则对象；`content` 为待解析片段、`base` 为相对地址基准。 */
-  private static newRule(content: string, base: string, engineSource: EngineBookSource): AnalyzeRule {
-    const rule = new AnalyzeRule(content, base);
-    const jsLib = engineSource.jsLib ?? '';
-    if (jsLib.length > 0) {
-      rule.setJsVar('jsLib', jsLib);
+  /** 把 `RssArticle.variable`（JSON 串）还原成键值对；非法 JSON 当空表。 */
+  private static parseVariable(raw: string): Record<string, string> {
+    const values: Record<string, string> = {};
+    if (raw.length === 0) {
+      return values;
     }
-    const variable = engineSource.variable ?? '';
-    if (variable.length > 0) {
-      rule.setJsVar('variable', variable);
+    try {
+      const parsed = JSON.parse(raw) as Record<string, Object>;
+      const keys = Object.keys(parsed);
+      for (let index = 0; index < keys.length; index++) {
+        const key = keys[index];
+        values[key] = String(parsed[key] ?? '');
+      }
+    } catch (_) {
+      // 上游 `RssArticle.variableMap` 解析失败也是空表（`GSON.fromJsonObject(...).getOrNull() ?: hashMapOf()`）。
     }
-    return rule;
+    return values;
   }
 
   /**

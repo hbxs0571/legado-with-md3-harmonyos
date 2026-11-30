@@ -56,6 +56,10 @@ export class AnalyzeRule {
     'strong', 'table', 'tbody', 'td', 'textarea', 'th', 'thead', 'title', 'tr', 'ul', 'video'];
   private content: string = '';
   private baseUrl: string = '';
+  // 上游 `AnalyzeRule.redirectUrl`（AnalyzeRule.kt:72）是 `URL?`，初值 null：
+  // `getString(rule, isUrl = true)` 用 redirectUrl 绝对化，而不是 baseUrl（:366-371）。
+  // 调用方在拿到真实响应地址后 `setRedirectUrl(res.url)`（BookList.kt:57、BookContent.kt:81 等 8 处）。
+  private redirectUrl: string = '';
   private ctx: RuleContext;
   private js: JsRuntime;
   private scriptEngine: ScriptEngine;
@@ -109,6 +113,15 @@ export class AnalyzeRule {
   setBaseUrl(u: string): AnalyzeRule {
     this.baseUrl = u;
     this.js.setVar('baseUrl', u);
+    return this;
+  }
+  /**
+   * 上游 `AnalyzeRule.setRedirectUrl(url)`（AnalyzeRule.kt:119-130）：data URL 时保持原值，
+   * 否则记下最终跳转地址。它只影响 `isUrl` 的相对地址绝对化（:366-371），不动 baseUrl。
+   */
+  setRedirectUrl(url: string): AnalyzeRule {
+    if (url.startsWith('data:')) return this;
+    this.redirectUrl = url;
     return this;
   }
   setContext(ctx: RuleContext): AnalyzeRule {
@@ -3124,7 +3137,16 @@ export class AnalyzeRule {
       .replace(/&#x([0-9a-f]+);/gi, (_: string, value: string) => String.fromCharCode(parseInt(value, 16)));
   }
 
+  /**
+   * 上游 `getString(rule, isUrl = true)` 的绝对化（AnalyzeRule.kt:366-371）：
+   * 空结果回退 `baseUrl ?: ""`，非空按 **redirectUrl** 绝对化；redirectUrl 未设置时
+   * `getAbsoluteURL(null, str)` 就是 `str.trim()`，所以这里直接返回 trim 值。
+   */
   private resolveUrl(url: string): string {
-    return BookUrlResolver.resolve(url, this.baseUrl);
+    if (!url.trim()) return this.baseUrl;
+    // 上游 `getAbsoluteURL`：`javascript` 开头一律给空串（NetworkUtils.kt:188）。
+    if (url.trim().startsWith('javascript')) return '';
+    if (!this.redirectUrl) return url.trim();
+    return BookUrlResolver.resolve(url, this.redirectUrl);
   }
 }

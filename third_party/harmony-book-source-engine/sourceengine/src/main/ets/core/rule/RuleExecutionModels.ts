@@ -43,6 +43,11 @@ export class RuleBatchExecutionRequest {
   typedContents: RuleValue[] = [];
   contents: string[] = [];
   baseUrl: string = '';
+  /**
+   * 上游 `AnalyzeRule.setRedirectUrl(...)` 的批量形态：`isUrl` 字段按最终跳转地址绝对化
+   * （AnalyzeRule.kt:366-371）。空串表示未设置，此时与上游 `redirectUrl = null` 等价。
+   */
+  redirectUrl: string = '';
   fields: RuleFieldRequest[] = [];
   contextValues: Record<string, string> = {};
   priority: number = RuleExecutionPriority.VISIBLE;

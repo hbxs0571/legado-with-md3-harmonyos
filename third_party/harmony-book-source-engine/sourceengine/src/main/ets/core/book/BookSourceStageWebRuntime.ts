@@ -31,6 +31,8 @@ export class StageWebRuntimeRequest {
   content: string = '';
   contextContent: string = '';
   baseUrl: string = '';
+  /** 上游 `setRedirectUrl(res.url)`：脚本里 `java.getString(rule, true)` 按它绝对化。空串=未设置。 */
+  redirectUrl: string = '';
   variables: Record<string, string> = {};
   readerActionMode: boolean = false;
   networkTimeoutMs: number = 20000;
@@ -903,6 +905,8 @@ export class BookSourceStageWebRuntime {
       request.contextContent : request.content;
     const analyzer = new AnalyzeRule(content || '', request.baseUrl || '',
       this.buildStringRuleContext(request)).setNoticeScope(request.stage, request.source.bookSourceName);
+    // 上游 `AnalyzeRule.setRedirectUrl(res.url)`：脚本里的 java.getString(rule, true) 按最终地址绝对化。
+    if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
     for (const item of items) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const record = item as Record<string, Object>;

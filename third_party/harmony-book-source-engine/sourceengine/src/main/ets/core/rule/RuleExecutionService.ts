@@ -164,6 +164,9 @@ export class RuleExecutionService {
         this.throwIfDeadlineExceeded(deadlineAt, request.stage);
         const content = this.itemText(request, itemIndex);
         const analyzer = new AnalyzeRule(content, request.baseUrl).setNoticeScope(request.stage, request.source.bookSourceName);
+        // 上游 `setRedirectUrl(res.url)`：`isUrl` 字段（封面、链接）按最终跳转地址绝对化，
+        // 而不是按 baseUrl（`AnalyzeRule.kt:366-371`、`BookList.kt:57`）。
+        if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
         // 上游 AnalyzeRule 构造时就把 ruleData（Book/SearchBook）与 chapter 绑进去
         // （BookList.kt:55/174/216、BookChapterList.kt:196），java.put/java.get 与 @put:/@get:
         // 因此共享同一条 chapter→book→ruleData→source 变量链。本地必须在这里补上，
@@ -263,6 +266,7 @@ export class RuleExecutionService {
     // serializing every search item twice before it crosses into ArkWeb.
     runtimeRequest.contextContent = '';
     runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
+    runtimeRequest.redirectUrl = request.redirectUrl;
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.debugContext = request.debugContext;
@@ -365,6 +369,8 @@ export class RuleExecutionService {
     const effectiveContent = content === null ? this.itemText(request, index) : content;
     const analyzer = new AnalyzeRule(effectiveContent, request.baseUrl)
       .setNoticeScope(request.stage, request.source.bookSourceName);
+    // 上游 `setRedirectUrl(res.url)`：`isUrl` 字段按最终跳转地址绝对化（AnalyzeRule.kt:366-371）。
+    if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
     analyzer.setRuleData(request.book);
     analyzer.setChapter(request.chapterOf(index));
     this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
@@ -398,6 +404,7 @@ export class RuleExecutionService {
     runtimeRequest.content = JSON.stringify(this.runtimeItems(request));
     runtimeRequest.contextContent = '';
     runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
+    runtimeRequest.redirectUrl = request.redirectUrl;
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.rhinoCompletion = false;
@@ -564,6 +571,7 @@ export class RuleExecutionService {
   private segmentAnalyzer(request: RuleBatchExecutionRequest, content: string): AnalyzeRule {
     const analyzer = new AnalyzeRule(content, request.baseUrl)
       .setNoticeScope(request.stage, request.source.bookSourceName);
+    if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
     analyzer.setRuleData(request.book);
     analyzer.setChapter(request.chapterOf(0));
     this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
@@ -596,6 +604,7 @@ export class RuleExecutionService {
     runtimeRequest.content = JSON.stringify(items);
     runtimeRequest.contextContent = '';
     runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
+    runtimeRequest.redirectUrl = request.redirectUrl;
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.debugContext = request.debugContext;
