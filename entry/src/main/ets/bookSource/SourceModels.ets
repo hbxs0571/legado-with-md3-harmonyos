@@ -15,6 +15,15 @@ export interface SearchBookItem {
   wordCount: string;
   updateTime: string;
   tocUrl: string;       // 有的源搜索结果直接给目录地址
+  /**
+   * 本条结果的变量 JSON 串（对应上游 `SearchBook.variable`）。
+   *
+   * 上游 `BookList.kt:211-216` 每条结果都新建一个 SearchBook 并 `setRuleData(searchBook)`，
+   * 所以 `ruleSearch.bookUrl` 里的 `java.put('headers', …)` 只落在这一条上；
+   * `Book.toSearchBook()`（`Book.kt:385-405`）反向复制时也带着它。
+   * 七猫官方源就是靠这条把签名头带到详情阶段。
+   */
+  variable?: string;
 }
 
 /** 详情页结果。tocUrl 为空时用 bookUrl 当目录地址。 */
@@ -32,10 +41,45 @@ export interface RemoteBookDetail {
   updateTime: string;
   tocUrl: string;
   /**
+   * 本阶段结束后书籍变量的 JSON 串（对应上游 `Book.variable`，`data/entities/BaseBook.kt:14-25`）。
+   *
+   * 上游 `AnalyzeRule` 的 `java.put`/`@put:` 与 `java.get`/`@get:` 共用同一条
+   * chapter → book → ruleData → source 链（`AnalyzeRule.kt:801-827`），所以详情阶段
+   * 由 `ruleBookInfo.name` 的 `@put:{"bid":…}` 写进去的键，正文阶段 `java.get('bid')` 能读到。
+   * 本地四个阶段是四次独立调用，只能靠这个字段把变量带回宿主、再喂给下一阶段。
+   */
+  variable: string;
+  /**
+   * 本阶段结束时的 AnalyzeRule 上下文快照（JSON 串）。
+   *
+   * 上游详情阶段用的是同一个 `AnalyzeRule(book, bookSource)` 实例（`BookInfo.kt:41`），
+   * 所以 `ruleBookInfo.init` 里的 `java.put` 对后续字段可见；本地 init 与字段是两批求值，
+   * 靠这个快照把 init 写进去的键带到字段批。
+   */
+  contextValues: string;
+  /**
    * 网页文件的下载直链（对应上游 BookInfoRule.downloadUrls / Book.downloadUrls）。
    * 非网页书的书源不填，取到的空数组与上游 isNullOrEmpty 判据一致。
    */
   downloadUrls: string[];
+}
+
+/**
+ * 四阶段之间传递的变量快照。
+ *
+ * 上游靠同一个 `AnalyzeRule` 实例 + `RuleDataInterface` 自然贯通（`BookList.kt:174/216`
+ * 的 `setRuleData(book/searchBook)`、`WebBook.kt:339/420` 的 `ruleData = book`），
+ * 本地每次调用都新建实例，所以显式携带：调用方传进上一阶段的产出，阶段结束后回填。
+ *
+ * 用类而不是接口，是因为它在调用链上要就地更新（搜索 → 详情 → 目录 → 正文）。
+ */
+export class SourceStageState {
+  /** `Book.variable` 的 JSON 串。 */
+  bookVariable: string = '';
+  /** `BookChapter.variable` 的 JSON 串（只有正文阶段会写）。 */
+  chapterVariable: string = '';
+  /** `AnalyzeRule` 上下文快照（搜索阶段还没有 book，`java.put` 落在这一层）。 */
+  contextValues: string = '';
 }
 
 /** 目录里的一章。 */
@@ -49,4 +93,12 @@ export interface RemoteChapter {
    * 批3（r359）起由 ruleToc.isVolume 求值写入；缺省（undefined）按普通章节处理。
    */
   isVolume?: boolean;
+  /**
+   * 本章求值结束时的章节变量 JSON 串（对应上游 `BookChapter.variable`）。
+   *
+   * 上游目录阶段逐条 `analyzeRule.setChapter(bookChapter)`（`BookChapterList.kt:232-271`），
+   * 章节级 `java.put` 落在该章上，正文阶段再以同一个 chapter 作 ruleData
+   * （`WebBook.kt:420-427`），所以章级变量能跨阶段读到。
+   */
+  variable?: string;
 }

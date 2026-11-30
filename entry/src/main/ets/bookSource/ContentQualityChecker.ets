@@ -12,7 +12,7 @@
  *   5. 整本检测失败（目录拉取异常等）→ **不算排除**，只记 errorMessage
  */
 import { BookSourceRuntime } from './BookSourceRuntime';
-import { RemoteChapter, SearchBookItem } from './SourceModels';
+import { RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
 import { ContentQualityResultUi, ContentQualityStage } from './SearchContract';
 
 /** 上游 `ContentQualityConfig`。 */
@@ -102,7 +102,12 @@ export class ContentQualityChecker {
     };
     try {
       // 上游 `chapterContentUseCase.getToc(book.toBook())` 取目录
-      const toc: RemoteChapter[] = await BookSourceRuntime.toc(book.origin, book.bookUrl, book.tocUrl);
+      // 变量链：搜索结果带来的 java.put（如签名头）要带到目录与正文（上游 BookList.kt:211-216
+      // 的 SearchBook.variable → Book.kt:385-405 的 variable 复制）。
+      const state: SourceStageState = new SourceStageState();
+      state.bookVariable = book.variable ?? '';
+      const toc: RemoteChapter[] = await BookSourceRuntime.toc(book.origin, book.bookUrl, book.tocUrl,
+        state);
       // 上游 `requestedMaximum = Regex("\\d+").findAll(chapterSpec).maxOrNull()`
       let requestedMaximum = -1;
       for (const match of config.chapterSpec.match(/\d+/g) ?? []) {
@@ -132,7 +137,11 @@ export class ContentQualityChecker {
         // 单章失败（网络抖动等瞬时错误）只跳过该章，不把整个书源判为排除
         let content = '';
         try {
-          content = await BookSourceRuntime.content(book.origin, chapter.url);
+          const chapterState: SourceStageState = new SourceStageState();
+          chapterState.bookVariable = state.bookVariable;
+          chapterState.chapterVariable = chapter.variable ?? '';
+          content = await BookSourceRuntime.content(book.origin, chapter.url, chapterState,
+            book.bookUrl, chapter.title, chapterIndex - 1);
         } catch (error) {
           continue;
         }

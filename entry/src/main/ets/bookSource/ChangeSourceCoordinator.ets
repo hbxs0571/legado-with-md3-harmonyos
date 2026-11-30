@@ -4,7 +4,7 @@
 //   ③ 确认替换后迁移阅读进度（三档算法见 ChangeSourceProgress）；④ 失败/取消保留原书。
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
-import { SearchBookItem, RemoteChapter } from './SourceModels';
+import { SearchBookItem, RemoteChapter, SourceStageState } from './SourceModels';
 import { getDurChapter, ChapterLike } from './ChangeSourceProgress';
 import { Book } from '../model/Book';
 import { scopeSourceUrls } from './SearchScopeCodec';
@@ -185,11 +185,16 @@ export class ChangeSourceCoordinator {
       }
 
       // 上游 `loadBookInfo` `:265-267`：tocUrl 空时先取详情。
+      // 变量链：候选书的 variable 是搜索阶段 java.put 的产物（上游 BookList.kt:211-216），
+      // 详情/目录/正文三个阶段都要带着它（上游 AnalyzeRule.kt:801-827 的 chapter→book→source 链）。
+      const state: SourceStageState = new SourceStageState();
+      state.bookVariable = book.variable ?? '';
       let tocUrl = book.tocUrl;
       if (tocUrl.length === 0) {
         if (book.bookUrl.length === 0) { return fail('候选书没有详情地址'); }
-        const detail = await BookSourceRuntime.detail(sourceUrl, book.bookUrl);
+        const detail = await BookSourceRuntime.detail(sourceUrl, book.bookUrl, state);
         tocUrl = detail.tocUrl;
+        if (detail.variable.length > 0) { state.bookVariable = detail.variable; }
       }
       // 上游 `:267`：只有 loadToc 或 loadWordCount 才取目录；仅 loadInfo 时到此为止。
       if (!settings.loadToc && !settings.loadWordCount) {
@@ -199,7 +204,7 @@ export class ChangeSourceCoordinator {
         };
       }
       if (tocUrl.length === 0) { return fail('候选书没有目录地址'); }
-      const chapters = await BookSourceRuntime.toc(sourceUrl, book.bookUrl, tocUrl);
+      const chapters = await BookSourceRuntime.toc(sourceUrl, book.bookUrl, tocUrl, state);
       // 目录校验：任务书 12.2 要求"确认完整目录"。上游仅判非空，本批按任务书补强：
       // 目录非空即视为可换（章节数由 UI 展示，用户可判断），空目录一律不算通过。
       if (chapters.length === 0) { return fail('目录为空，校验失败'); }
@@ -210,7 +215,7 @@ export class ChangeSourceCoordinator {
       let respondTime = -1;
       if (settings.loadWordCount) {
         const sampled = await ChangeSourceCoordinator.sampleWordCount(
-          sourceUrl, book, chapters, oldBook, fromReadBookActivity
+          sourceUrl, book, chapters, oldBook, fromReadBookActivity, state
         );
         wordCount = sampled.wordCount;
         wordCountText = sampled.text;
@@ -236,7 +241,7 @@ export class ChangeSourceCoordinator {
    */
   private static async sampleWordCount(
     sourceUrl: string, book: SearchBookItem, chapters: RemoteChapter[],
-    oldBook: Book | null, fromReadBookActivity: boolean
+    oldBook: Book | null, fromReadBookActivity: boolean, variables: SourceStageState
   ): Promise<WordCountSample> {
     const startTime = Date.now();
     if (chapters.length === 0) { return { wordCount: -1, text: '', respondTime: -1 }; }
@@ -259,7 +264,11 @@ export class ChangeSourceCoordinator {
     let chapterTitle = chapter.title.trim();
     if (chapterTitle.length > 20) { chapterTitle = chapterTitle.substring(0, 20) + '…'; }
     try {
-      const content = await BookSourceRuntime.content(sourceUrl, chapter.url);
+      const contentState: SourceStageState = new SourceStageState();
+      contentState.bookVariable = variables.bookVariable;
+      contentState.chapterVariable = chapter.variable ?? '';
+      const content = await BookSourceRuntime.content(sourceUrl, chapter.url, contentState,
+        book.bookUrl, chapter.title, chapterIndex);
       const len = content.length;
       return {
         wordCount: len,

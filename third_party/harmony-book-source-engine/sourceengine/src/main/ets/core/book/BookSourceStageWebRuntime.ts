@@ -14,11 +14,18 @@ import { BookSourceDebugContext } from './BookSourceDebugModels';
 import { SourceScriptNotice } from './SourceScriptNotice';
 import { SourceEngineHost } from '../host/SourceEngineHost';
 import { StageScriptCompletion } from './StageScriptCompletion';
+import { STAGE_CRYPTO_SOURCE } from './StageCryptoSource';
 
 export class StageWebRuntimeRequest {
   source: BookSource = new BookSource();
   book: Book | null = null;
   chapter: BookChapter | null = null;
+  /**
+   * 逐 item 的章节对象，下标与 `content` 数组对齐。上游 `BookChapterList.kt:232-271` 在同一个
+   * AnalyzeRule 实例上逐条 `setChapter(bookChapter)`，章级 java.put 落在各自章节上；目录批要
+   * 一次跑完整本目录，就得按 item 切换章节，不能一章一次往返。为空时所有 item 共用 `chapter`。
+   */
+  chapters: BookChapter[] = [];
   code: string = '';
   content: string = '';
   contextContent: string = '';
@@ -111,6 +118,13 @@ export class StageWebRuntimeResult {
   value: string = '';
   variable: string = '';
   bookVariable: string = '';
+  /** 章节级变量（上游 BookChapter.putVariable），回放后写回 chapter.variable。 */
+  chapterVariable: string = '';
+  /**
+   * 逐 item 章节变量数组的 JSON 串（下标与请求的 `chapters` 对齐）。目录批在同一个脚本里
+   * 逐条切换章节，每条章节上的 java.put 都要各自带回，宿主再写进对应章节。
+   */
+  chapterVariables: string = '';
   bookType: string = '';
   chapterImgUrl: string = '';
   bookDurChapterIndex: string = '';
@@ -624,8 +638,22 @@ export class BookSourceStageWebRuntime {
         }
         if (step.bookImageStyle) request.book.setImageStyle(step.bookImageStyle);
       }
-      if (request.chapter && step.chapterImgUrl) {
-        request.chapter.variable = this.setVariableValue(request.chapter.variable, 'imgUrl', step.chapterImgUrl);
+      if (request.chapter) {
+        if (step.chapterVariable) request.chapter.variable = step.chapterVariable;
+        if (step.chapterImgUrl) request.chapter.variable = this.setVariableValue(request.chapter.variable, 'imgUrl', step.chapterImgUrl);
+      }
+      // 逐条章节变量：目录批在同一个脚本里逐条切章节，每条的章级变量各自带回，写回对应章节。
+      if (step.chapterVariables && request.chapters.length > 0) {
+        try {
+          const list = JSON.parse(step.chapterVariables) as Object[];
+          if (Array.isArray(list)) {
+            for (let index = 0; index < list.length && index < request.chapters.length; index++) {
+              const item = request.chapters[index];
+              if (item) item.variable = JSON.stringify(list[index] || {});
+            }
+          }
+        } catch (_) {
+        }
       }
       let nextCacheState: Record<string, string> = {};
       try {
@@ -1202,6 +1230,20 @@ export class BookSourceStageWebRuntime {
     cacheState: Record<string, string>, fixedNow: number, randomSeed: number,
     responseHeaders: Record<string, string> = {}): string {
     const bookVariables = this.parseRecord(request.book ? request.book.variable : '');
+    const chapterVariables = this.parseRecord(request.chapter ? request.chapter.variable : '');
+    // 逐 item 章节：目录批在同一个脚本里逐条切章节（上游 BookChapterList.kt:232-271），
+    // 每条章节的变量与状态都要能各自被 java.put 写入并各自带回。
+    const chapterVariablesList: string[] = [];
+    const chapterStateList: Object[] = [];
+    for (let index = 0; index < request.chapters.length; index++) {
+      const itemChapter = request.chapters[index];
+      chapterVariablesList.push(itemChapter ? (itemChapter.variable || '') : '');
+      chapterStateList.push(itemChapter ? {
+        url: itemChapter.url, title: itemChapter.title, bookUrl: itemChapter.bookUrl,
+        index: itemChapter.index, isVip: itemChapter.isVip, isPay: itemChapter.isPay,
+        resourceUrl: itemChapter.resourceUrl, tag: itemChapter.tag
+      } : {});
+    }
     const loginInfo = this.parseLoginInfo(request.source.loginInfo || '');
     const javaState = this.parseRuntimeJavaState(request.source.loginInfo || '');
     const sourceState = this.parseRuntimeObjectState(request.source.loginInfo || '', 'source');
@@ -1219,6 +1261,15 @@ export class BookSourceStageWebRuntime {
       baseUrl: request.baseUrl || request.source.bookSourceUrl || '',
       variables: request.variables || {},
         bookVariables: bookVariables,
+        chapterVariables: chapterVariables,
+        chapterVariablesList: chapterVariablesList,
+        chapterStateList: chapterStateList,
+        // 上游 java.put/get 的优先级链是 chapter → book → ruleData → source
+        // （AnalyzeRule.kt:801-827）。注入脚本必须知道这两层是否存在，才能把写入落到正确的层，
+        // 否则七猫 ruleBookInfo.name 的 @put:{"bid":…} 会掉进无主的 javaData，正文阶段读不到。
+        bookPresent: !!request.book,
+        // 逐条章节也意味着存在章节层（目录批 chapters 非空但共用 chapter 为 null）。
+        chapterPresent: !!request.chapter || request.chapters.length > 0,
         bookType: request.book ? request.book.type : 0,
         bookState: request.book ? {
           bookUrl: request.book.bookUrl, tocUrl: request.book.tocUrl, origin: request.book.origin,
@@ -1274,6 +1325,13 @@ export class BookSourceStageWebRuntime {
       `Object.defineProperty(loginMap,'get',{enumerable:false,value:function(k){return this[k]??'';}});` +
       `Object.defineProperty(loginMap,'put',{enumerable:false,value:function(k,v){this[k]=v;return v;}});` +
       `const bookData=Object.assign({},S.bookVariables||{});` +
+      // 目录批逐条切章节：chapterDataList 存每条的章节变量，chapterStateList 存每条的章节状态。
+      // java.__setChapterIndex(i) 在每条 item 求值前把当前章节切到第 i 条，等价于上游
+      // BookChapterList.kt:232-271 在同一个 AnalyzeRule 上逐条 setChapter(bookChapter)。
+      `const chapterDataList=(Array.isArray(S.chapterVariablesList)&&S.chapterVariablesList.length)?` +
+      `S.chapterVariablesList.map(function(v){try{return JSON.parse(String(v||'{}'));}catch(e){return {};}}):null;` +
+      `const chapterStateList=Array.isArray(S.chapterStateList)?S.chapterStateList:null;` +
+      `let chapterData=chapterDataList?chapterDataList[0]||{}:Object.assign({},S.chapterVariables||{});` +
       `const NativeDate=globalThis.Date;const FixedDate=function(){const a=Array.from(arguments);` +
       `if(new.target)return Reflect.construct(NativeDate,a.length?a:[S.fixedNow]);return new NativeDate(S.fixedNow).toString();};` +
       `FixedDate.now=function(){return S.fixedNow;};FixedDate.parse=NativeDate.parse;FixedDate.UTC=NativeDate.UTC;` +
@@ -1284,6 +1342,12 @@ export class BookSourceStageWebRuntime {
       `globalThis.__legadoHarmonyStageExposedNames:[];for(const oldName of previousNames){` +
       `try{delete globalThis[oldName];}catch(e){globalThis[oldName]=undefined;}}` +
       `globalThis.__legadoHarmonyStageExposedNames=[];` +
+      // 纯 JS 摘要与对称加密（见 StageCryptoSource.ts 的注释）：必须在脚本内同步完成，
+      // 不能走宿主 cryptoOp 桥 —— 宿主桥每次调用都要重放整个脚本，上限 20 轮，
+      // 书源 jsLib 里逐行算 md5 / 逐段解密动辄上百次调用，必然打爆。
+      STAGE_CRYPTO_SOURCE +
+      `function digestHex(alg,data){return __legadoCryptoFacade.digestHex(alg,data);}` +
+      `function digestBytes(alg,data){return __legadoCryptoFacade.toBytes(hexToBytes(__legadoCryptoFacade.digestHex(alg,data)));}` +
       `function bytes(v){if(v instanceof Uint8Array)return Array.from(v);if(Array.isArray(v))return v;` +
       `return Array.from(new TextEncoder().encode(String(v??'')));}` +
       `function b64e(v){try{let s='';for(const x of bytes(v))s+=String.fromCharCode(Number(x)&255);return btoa(s);}catch(e){return '';}}` +
@@ -1294,10 +1358,15 @@ export class BookSourceStageWebRuntime {
       `function hexE(v){return bytes(v).map(function(x){return Number(x).toString(16).padStart(2,'0');}).join('');}` +
       `function b64bytes(v){try{const s=atob(String(v??''));const a=[];for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);` +
       `return a;}catch(e){return [];}}` +
+      // 对称加密同样在脚本内同步执行（理由见上方 STAGE_CRYPTO_SOURCE 的注释）。
+      // 仅 RSA 这类系统框架才有能力的算法仍走 cryptoOp。
       `function symmetricCrypto(t,k,iv){return {` +
-      `encrypt:function(v){return cryptoOp(t,k,iv,'encrypt',v);},encryptStr:function(v){return cryptoOp(t,k,iv,'encryptStr',v);},` +
-      `encryptBase64:function(v){return cryptoOp(t,k,iv,'encryptBase64',v);},encryptHex:function(v){return cryptoOp(t,k,iv,'encryptHex',v);},` +
-      `decrypt:function(v){return cryptoOp(t,k,iv,'decrypt',v);},decryptStr:function(v){return cryptoOp(t,k,iv,'decryptStr',v);}};}` +
+      `encrypt:function(v){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'encrypt',v);},` +
+      `encryptStr:function(v){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'encryptStr',v);},` +
+      `encryptBase64:function(v){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'encryptBase64',v);},` +
+      `encryptHex:function(v){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'encryptHex',v);},` +
+      `decrypt:function(v){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'decrypt',v);},` +
+      `decryptStr:function(v){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'decryptStr',v);}};}` +
       `function cryptoOp(transformation,key,iv,method,data){const request=JSON.stringify({` +
       `transformation:String(transformation??''),key:Array.isArray(key)?key:String(key??''),` +
       `iv:Array.isArray(iv)?iv:String(iv??''),method:method,data:Array.isArray(data)?data:String(data??'')});` +
@@ -1381,7 +1450,24 @@ export class BookSourceStageWebRuntime {
       `if(next&&typeof next==='object')Object.assign(bookData,next);}});book.abstract=book.intro||book.abstract||'';` +
       `const chapter=Object.assign({},S.chapterState||{});chapter.title=String(S.chapterTitle||chapter.title||'');` +
       `chapter.imgUrl=String(S.chapterImgUrl||chapter.imgUrl||'');` +
-      `chapter.update=function(){return true;};` +
+      // 方法用不可枚举属性挂载：__setChapterIndex 切章节时只清数据键，不会把方法一起删掉。
+      `Object.defineProperty(chapter,'getVariable',{configurable:true,enumerable:false,` +
+      `value:function(k){return chapterData[String(k??'')]??'';}});` +
+      `Object.defineProperty(chapter,'putVariable',{configurable:true,enumerable:false,` +
+      `value:function(k,v){chapterData[String(k??'')]=String(v??'');return v;}});` +
+      `Object.defineProperty(chapter,'setVariable',{configurable:true,enumerable:false,` +
+      `value:function(k,v){chapterData[String(k??'')]=String(v??'');return v;}});` +
+      `Object.defineProperty(chapter,'update',{configurable:true,enumerable:false,value:function(){return true;}});` +
+      `Object.defineProperty(chapter,'variable',{configurable:true,enumerable:false,get:function(){return JSON.stringify(chapterData);},` +
+      `set:function(v){let next={};try{next=JSON.parse(String(v||'{}'));}catch(e){}for(const k of Object.keys(chapterData))delete chapterData[k];` +
+      `if(next&&typeof next==='object')Object.assign(chapterData,next);}});` +
+      // 逐条切章节：目录批在同一个脚本里跑完整个目录，每条 item 求值前切到它自己的章节。
+      `function __setChapterIndex(i){if(!chapterDataList)return true;` +
+      `const idx=Math.max(0,Math.min(chapterDataList.length-1,Number(i)||0));` +
+      `chapterData=chapterDataList[idx]||{};` +
+      `for(const k of Object.keys(chapter))delete chapter[k];` +
+      `const st=(chapterStateList&&chapterStateList[idx])?chapterStateList[idx]:{};Object.assign(chapter,st);` +
+      `chapter.title=String(st.title||'');chapter.imgUrl='';return true;}` +
       `const cache={get:function(k){return cacheData[k]??null;},getFromMemory:function(k){return cacheData[k]??null;},` +
       `put:function(k,v){cacheData[k]=v;return v;},putMemory:function(k,v){cacheData[k]=v;return v;},` +
       `delete:function(k){delete cacheData[k];return true;}};` +
@@ -1436,9 +1522,18 @@ export class BookSourceStageWebRuntime {
       `if(!pending){pending=v;pendingHeaders=JSON.stringify(sourceHeaders());}return '{}';},` +
       `ajaxAll:function(v){const list=Array.isArray(v)?v:[v];return list.map(responseObject);},` +
       `post:function(u,b,h){return responseObject(requestSpec('POST',u,b,h));},` +
-      `put:function(k,v){javaData[String(k??'')]=v;return v;},` +
+      // 上游 java.put/get 就是 AnalyzeRule 自身（AnalyzeRule.kt:834），优先级链
+      // chapter → book → ruleData → source（:801-827）；ruleData 在这里就是 book。
+      // 原来 put 只写 javaData、get 只读 javaData，@put:{"bid":…} 与 java.get('bid')
+      // 因此永远对不上，七猫等 55+ 个源的正文章节全部失败。
+      `put:function(k,v){k=String(k??'');if(S.chapterPresent){chapterData[k]=String(v??'');}` +
+      `else if(S.bookPresent){bookData[k]=String(v??'');}else{javaData[k]=v;}return v;},` +
       `get:function(k,h){if(arguments.length>1)return responseObject(requestSpec('GET',k,null,h));` +
-      `k=String(k??'');return Object.prototype.hasOwnProperty.call(javaData,k)?javaData[k]:null;},` +
+      `k=String(k??'');` +
+      `if(S.chapterPresent&&Object.prototype.hasOwnProperty.call(chapterData,k)&&chapterData[k]!=='')return chapterData[k];` +
+      `if(S.bookPresent&&Object.prototype.hasOwnProperty.call(bookData,k)&&bookData[k]!=='')return bookData[k];` +
+      `if(Object.prototype.hasOwnProperty.call(sourceData,k)&&sourceData[k]!=='')return sourceData[k];` +
+      `return Object.prototype.hasOwnProperty.call(javaData,k)?javaData[k]:null;},` +
       `getHeaderMap:function(hasLoginHeader){return source.getHeaderMap(hasLoginHeader);},` +
       `getResponse:function(){var raw=String(lastSpec||'');if(!raw)return responseObject('');` +
       `var i=raw.indexOf(',{');var u=i>0?raw.substring(0,i):raw;var opts={};` +
@@ -1460,22 +1555,25 @@ export class BookSourceStageWebRuntime {
       `for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);return a;}catch(e){return [];}} ,` +
       `hexDecodeToString:hexD,hexEncodeToString:hexE,getCookie:function(k,n){` +
       `return arguments.length>1?cookie.getKey(k,n):cookie.getCookie(k);},` +
-      `md5Encode:function(v){return cryptoOp('MD5','','','digestHex',v);},` +
-      `md5Encode32:function(v){return cryptoOp('MD5','','','digestHex',v);},` +
-      `md5Encode16:function(v){return String(cryptoOp('MD5','','','digestHex',v)).substring(8,24);},` +
-      // Legado's symmetric-crypto helpers. Each distinct operation is answered by the native crypto
-      // bridge on the next replay, like java.ajax; DES itself is not offered by the system framework.
+      `md5Encode:function(v){return digestHex('MD5',String(v??''));},` +
+      `md5Encode32:function(v){return digestHex('MD5',String(v??''));},` +
+      `md5Encode16:function(v){return String(digestHex('MD5',String(v??''))).substring(8,24);},` +
+      // Legado's symmetric-crypto helpers, all evaluated in-script (see STAGE_CRYPTO_SOURCE).
       `createSymmetricCrypto:function(t,k,iv){return symmetricCrypto(t,k,iv);},` +
-      `aesBase64DecodeToString:function(d,k,t,iv){return cryptoOp(t,k,iv,'decryptStr',d);},` +
-      `aesDecodeToString:function(d,k,t,iv){return cryptoOp(t,k,iv,'decryptStr',d);},` +
-      `aesEncodeToBase64String:function(d,k,t,iv){return cryptoOp(t,k,iv,'encryptBase64',d);},` +
-      `aesDecodeArgsBase64Str:function(d,k,m,p,iv){return cryptoOp('AES/'+m+'/'+p,b64bytes(k),b64bytes(iv),'decryptStr',d);},` +
-      `aesEncodeArgsBase64Str:function(d,k,m,p,iv){return cryptoOp('AES/'+m+'/'+p,b64bytes(k),b64bytes(iv),'encryptBase64',d);},` +
-      `tripleDESDecodeStr:function(d,k,m,p,iv){return cryptoOp('DESede/'+m+'/'+p,k,iv,'decryptStr',d);},` +
-      `tripleDESEncodeBase64Str:function(d,k,m,p,iv){return cryptoOp('DESede/'+m+'/'+p,k,iv,'encryptBase64',d);},` +
-      `tripleDESDecodeArgsBase64Str:function(d,k,m,p,iv){return cryptoOp('DESede/'+m+'/'+p,b64bytes(k),b64bytes(iv),'decryptStr',d);},` +
-      `tripleDESEncodeArgsBase64Str:function(d,k,m,p,iv){return cryptoOp('DESede/'+m+'/'+p,b64bytes(k),b64bytes(iv),'encryptBase64',d);},` +
-      `__setContextContent:function(v){contextValue=v;if(v&&typeof v==='object'){const raw=JSON.stringify(v);` +
+      `aesBase64DecodeToString:function(d,k,t,iv){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'decryptStr',d);},` +
+      `aesDecodeToString:function(d,k,t,iv){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'decryptStr',d);},` +
+      `aesEncodeToBase64String:function(d,k,t,iv){return __legadoCryptoFacade.symmetricCryptoImpl(t,k,iv,'encryptBase64',d);},` +
+      `aesDecodeArgsBase64Str:function(d,k,m,p,iv){return __legadoCryptoFacade.symmetricCryptoImpl('AES/'+m+'/'+p,b64bytes(k),b64bytes(iv),'decryptStr',d);},` +
+      `aesEncodeArgsBase64Str:function(d,k,m,p,iv){return __legadoCryptoFacade.symmetricCryptoImpl('AES/'+m+'/'+p,b64bytes(k),b64bytes(iv),'encryptBase64',d);},` +
+      `tripleDESDecodeStr:function(d,k,m,p,iv){return __legadoCryptoFacade.symmetricCryptoImpl('DESede/'+m+'/'+p,k,iv,'decryptStr',d);},` +
+      `tripleDESEncodeBase64Str:function(d,k,m,p,iv){return __legadoCryptoFacade.symmetricCryptoImpl('DESede/'+m+'/'+p,k,iv,'encryptBase64',d);},` +
+      `tripleDESDecodeArgsBase64Str:function(d,k,m,p,iv){return __legadoCryptoFacade.symmetricCryptoImpl('DESede/'+m+'/'+p,b64bytes(k),b64bytes(iv),'decryptStr',d);},` +
+      `tripleDESEncodeArgsBase64Str:function(d,k,m,p,iv){return __legadoCryptoFacade.symmetricCryptoImpl('DESede/'+m+'/'+p,b64bytes(k),b64bytes(iv),'encryptBase64',d);},` +
+      `__setContextContent:function(v,index){` +
+      // 逐条切章节（上游 BookChapterList.kt:232-271 的 setChapter 语义）：目录批在同一个脚本里
+      // 跑完整个目录，每条 item 求值前必须切到它自己的章节，章级 java.put 才落到对的章节上。
+      `if(arguments.length>1)__setChapterIndex(index);` +
+      `contextValue=v;if(v&&typeof v==='object'){const raw=JSON.stringify(v);` +
       `try{Object.defineProperty(v,'toString',{configurable:true,enumerable:false,value:function(){return raw;}});}catch(e){}` +
       `try{Object.defineProperty(v,Symbol.toPrimitive,{configurable:true,enumerable:false,value:function(){return raw;}});}catch(e){}` +
       `globalThis.result=v;}else{globalThis.result=v==null?'':v;}return true;},` +
@@ -1525,8 +1623,161 @@ export class BookSourceStageWebRuntime {
       // marked speculative; the native side only delivers the settled prefix (see deliverSearchBatches).
       `emitSearch:function(v){searchBatches.push({text:text(v),speculative:!!(pending||pendingCookie||pendingCrypto||pendingStringRules.length||pendingOpenUrl||pendingVerification)});return true;},` +
       `refreshContent:function(){return true;},upConfig:function(){return true;},searchBook:function(){return true;}};` +
-      `function TimeoutCancellationException(){}const Packages={io:{legato:{kazusa:{utils:{` +
-      `TimeoutCancellationException:TimeoutCancellationException}}}}};` +
+      // 上游书源大量直接调用 Rhino 暴露的 Java 类（`Packages.javax.crypto.*`、`Packages.java.util.*`、
+      // `Packages.cn.hutool.*`）。ArkWeb 里没有 Java 运行时，这里按书源真实用到的子集补一套纯 JS 实现；
+      // 对称加密与摘要在注入脚本内就地同步实现（STAGE_CRYPTO_SOURCE），不走宿主桥：
+      // 宿主桥每次调用都要重放整个脚本，上限 20 轮，而书源 jsLib 逐行算 md5 是常态。
+      // 其余（字节数组、Base64、java.lang.String、Inflater）同样在脚本内实现。
+      `function TimeoutCancellationException(){}` +
+      `function toByteArray(v){if(v===null||v===undefined)return [];if(typeof v==='number')return [v&255];` +
+      `if(typeof v==='string')return Array.from(new TextEncoder().encode(v));` +
+      `if(Array.isArray(v)){const a=[];for(let i=0;i<v.length;i++)a.push(Number(v[i])&255);return a;}` +
+      `if(v instanceof Uint8Array)return Array.from(v);` +
+      `if(typeof v.length==='number'){const a=[];for(let i=0;i<v.length;i++)a.push(Number(v[i])&255);return a;}return [];}` +
+      `function bytesToText(a,charset){try{return new TextDecoder(String(charset||'utf-8').toLowerCase()).decode(new Uint8Array(toByteArray(a)));}catch(e){return '';}}` +
+      `function b64ToBytes(v){try{let s=String(v??'').replace(/-/g,'+').replace(/_/g,'/');` +
+      `while(s.length%4)s+='=';const raw=atob(s);const a=[];for(let i=0;i<raw.length;i++)a.push(raw.charCodeAt(i)&255);` +
+      `return a;}catch(e){return [];}}` +
+      `function bytesToB64(a){try{const x=toByteArray(a);let s='';for(let i=0;i<x.length;i++)s+=String.fromCharCode(x[i]&255);` +
+      `return btoa(s);}catch(e){return '';}}` +
+      `function hexToBytes(v){v=String(v??'').replace(/[^0-9a-fA-F]/g,'');const a=[];` +
+      `for(let i=0;i+1<v.length;i+=2)a.push(parseInt(v.substring(i,i+2),16));return a;}` +
+      // java.lang.String：书源里三种用法都要支持——1 参转字符串、2 参（bytes, charset）、4 参（bytes, offset, len, charset）。
+      `function JavaString(value){if(!(this instanceof JavaString))return String(value);` +
+      `if(arguments.length>=4){const a=toByteArray(value);const off=Number(arguments[1])||0;const len=Number(arguments[2])||0;` +
+      `this.__value=bytesToText(a.slice(off,off+len),arguments[3]);}` +
+      `else if(arguments.length===2){this.__value=bytesToText(toByteArray(value),arguments[1]);}` +
+      `else{this.__value=value===null||value===undefined?'null':String(value);}}` +
+      `JavaString.prototype.toString=function(){return this.__value;};` +
+      `JavaString.prototype.valueOf=function(){return this.__value;};` +
+      `JavaString.prototype.getBytes=function(){return toByteArray(this.__value);};` +
+      `JavaString.prototype.length=function(){return this.__value.length;};` +
+      `JavaString.prototype.isEmpty=function(){return this.__value.length===0;};` +
+      `JavaString.prototype.substring=function(a,b){return new JavaString(this.__value.substring(a,b));};` +
+      `JavaString.prototype.charAt=function(i){return new JavaString(this.__value.charAt(i));};` +
+      `JavaString.prototype.indexOf=function(s){return this.__value.indexOf(String(s));};` +
+      `JavaString.prototype.lastIndexOf=function(s){return this.__value.lastIndexOf(String(s));};` +
+      `JavaString.prototype.contains=function(s){return this.__value.indexOf(String(s))>=0;};` +
+      `JavaString.prototype.startsWith=function(s){return this.__value.indexOf(String(s))===0;};` +
+      `JavaString.prototype.endsWith=function(s){const t=String(s);return this.__value.slice(-t.length)===t;};` +
+      `JavaString.prototype.equals=function(o){return this.__value===String(o);};` +
+      `JavaString.prototype.equalsIgnoreCase=function(o){return this.__value.toLowerCase()===String(o).toLowerCase();};` +
+      `JavaString.prototype.trim=function(){return new JavaString(this.__value.trim());};` +
+      `JavaString.prototype.toUpperCase=function(){return new JavaString(this.__value.toUpperCase());};` +
+      `JavaString.prototype.toLowerCase=function(){return new JavaString(this.__value.toLowerCase());};` +
+      `JavaString.prototype.replace=function(a,b){return new JavaString(this.__value.split(String(a)).join(String(b)));};` +
+      `JavaString.prototype.split=function(s){return this.__value.split(String(s)).map(function(x){return new JavaString(x);});};` +
+      `JavaString.prototype.concat=function(s){return new JavaString(this.__value+String(s));};` +
+      `JavaString.valueOf=function(v){return String(v);};` +
+      // java.util.Arrays：只实现书源实际用到的几个静态方法。
+      `const javaArrays={copyOf:function(a,n){const s=toByteArray(a);const size=Number(n)||0;const r=[];` +
+      `for(let i=0;i<size;i++)r.push(i<s.length?s[i]:0);return r;},` +
+      `copyOfRange:function(a,f,t){const s=toByteArray(a);const from=Number(f)||0;const to=Number(t)||0;const r=[];` +
+      `for(let i=from;i<to&&i<s.length;i++)r.push(s[i]);return r;},` +
+      `fill:function(a,v){for(let i=0;i<a.length;i++)a[i]=v;return a;},` +
+      `sort:function(a){const s=toByteArray(a);s.sort(function(p,q){return p-q;});return s;},` +
+      `equals:function(a,b){const x=toByteArray(a);const y=toByteArray(b);if(x.length!==y.length)return false;` +
+      `for(let i=0;i<x.length;i++){if(x[i]!==y[i])return false;}return true;},` +
+      `asList:function(a){return toByteArray(a);}};` +
+      `const javaBase64Decoder={decode:function(v){return b64ToBytes(String(v??''));},` +
+      `decodeToString:function(v){return bytesToText(b64ToBytes(String(v??'')));}};` +
+      `const javaBase64Encoder={encodeToString:function(v){return bytesToB64(toByteArray(v));},` +
+      `encode:function(v){return toByteArray(v);}};` +
+      // javax.crypto：Cipher 已在脚本内同步加解密（见 symmetricCrypto）。
+      `function JavaSecretKeySpec(bytes,alg){this.__bytes=toByteArray(bytes);this.__alg=String(alg||'');` +
+      `this.getEncoded=function(){return this.__bytes;};this.getAlgorithm=function(){return this.__alg;};}` +
+      `function JavaIvParameterSpec(bytes){this.__bytes=toByteArray(bytes);this.getIV=function(){return this.__bytes;};}` +
+      `function JavaGcmParameterSpec(bytes,tag){this.__bytes=toByteArray(bytes);this.__tag=Number(tag)||128;` +
+      `this.getIV=function(){return this.__bytes;};this.getTLen=function(){return this.__tag;};}` +
+      `function JavaCipher(t){this.__t=String(t||'');this.__mode=1;this.__key=[];this.__iv=[];` +
+      `this.init=function(mode,key,spec){this.__mode=Number(mode)||1;` +
+      `this.__key=key&&key.getEncoded?key.getEncoded():toByteArray(key);` +
+      `this.__iv=spec&&spec.getIV?spec.getIV():(spec?toByteArray(spec):[]);return true;};` +
+      `this.doFinal=function(data){return symmetricCrypto(this.__t,this.__key,this.__iv)[` +
+      `this.__mode===2?'decrypt':'encrypt'](toByteArray(data));};` +
+      `this.update=function(){return [];};this.getAlgorithm=function(){return this.__t;};}` +
+      // java.security.MessageDigest：摘要用脚本内纯 JS 实现。
+      // 走宿主的 cryptoOp 桥会让每次调用都触发一轮完整脚本重放（ArkWeb 侧 java.* 桥接是
+      // 「记录请求 → 重放」模型），而书源 jsLib 里常见的「逐段算 md5」动辄上百次调用，
+      // 20 轮重放上限必然打爆。Rhino 侧是同步执行，所以摘要必须在脚本里就地算完。
+      `function JavaMessageDigest(alg){this.__alg=String(alg||'MD5').toUpperCase();this.__buf=[];` +
+      `this.update=function(data){this.__buf=this.__buf.concat(toByteArray(data));return true;};` +
+      `this.digest=function(data){const all=data?this.__buf.concat(toByteArray(data)):this.__buf;` +
+      `return hexToBytes(digestHex(this.__alg,all));};` +
+      `this.getAlgorithm=function(){return this.__alg;};}` +
+      // java.util.zip.Inflater：纯 JS 的 raw deflate 解压（七猫 epub 正文走这里）。
+      `function inflateRaw(input,nowrap){const src=toByteArray(input);let pos=nowrap?0:2;let bitBuf=0;let bitCnt=0;` +
+      `const out=[];function bits(n){while(bitCnt<n){bitBuf|=(src[pos++]||0)<<bitCnt;bitCnt+=8;}` +
+      `const v=bitBuf&((1<<n)-1);bitBuf>>>=n;bitCnt-=n;return v;}` +
+      `function buildHuffman(lengths){let maxBits=0;for(let i=0;i<lengths.length;i++){if(lengths[i]>maxBits)maxBits=lengths[i];}` +
+      `const blCount=[];for(let i=0;i<=maxBits;i++)blCount.push(0);` +
+      `for(let i=0;i<lengths.length;i++){if(lengths[i])blCount[lengths[i]]++;}` +
+      `const nextCode=[];for(let i=0;i<=maxBits;i++)nextCode.push(0);let code=0;` +
+      `for(let b=1;b<=maxBits;b++){code=(code+(blCount[b-1]||0))<<1;nextCode[b]=code;}` +
+      `const map={};for(let i=0;i<lengths.length;i++){const l=lengths[i];if(!l)continue;` +
+      `map[l+':'+nextCode[l]]=i;nextCode[l]++;}return {maxBits:maxBits,map:map};}` +
+      `function decodeSym(h){let code=0;for(let len=1;len<=h.maxBits;len++){code=(code<<1)|bits(1);` +
+      `const s=h.map[len+':'+code];if(s!==undefined)return s;}throw new Error('inflate: 无效的哈夫曼码');}` +
+      `const lenBase=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];` +
+      `const lenExtra=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];` +
+      `const distBase=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];` +
+      `const distExtra=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];` +
+      `let last=0;while(!last){last=bits(1);const type=bits(2);` +
+      `if(type===0){bitBuf=0;bitCnt=0;const n=(src[pos]|(src[pos+1]<<8));pos+=4;` +
+      `for(let i=0;i<n;i++)out.push(src[pos++]);continue;}` +
+      `let lit;let dist;if(type===1){const ll=[];for(let i=0;i<288;i++){` +
+      `ll.push(i<144?8:(i<256?9:(i<280?7:8)));}const dl=[];for(let i=0;i<30;i++)dl.push(5);` +
+      `lit=buildHuffman(ll);dist=buildHuffman(dl);}` +
+      `else if(type===2){const hlit=bits(5)+257;const hdist=bits(5)+1;const hclen=bits(4)+4;` +
+      `const order=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];const clLens=[];` +
+      `for(let i=0;i<19;i++)clLens.push(0);for(let i=0;i<hclen;i++)clLens[order[i]]=bits(3);` +
+      `const clHuff=buildHuffman(clLens);const lens=[];` +
+      `while(lens.length<hlit+hdist){const sym=decodeSym(clHuff);` +
+      `if(sym<16)lens.push(sym);` +
+      `else if(sym===16){const prev=lens[lens.length-1];const n=bits(2)+3;for(let i=0;i<n;i++)lens.push(prev);}` +
+      `else if(sym===17){const n=bits(3)+3;for(let i=0;i<n;i++)lens.push(0);}` +
+      `else{const n=bits(7)+11;for(let i=0;i<n;i++)lens.push(0);}}` +
+      `lit=buildHuffman(lens.slice(0,hlit));dist=buildHuffman(lens.slice(hlit));}` +
+      `else{throw new Error('inflate: 无效的块类型');}` +
+      `for(;;){const sym=decodeSym(lit);if(sym<256){out.push(sym);continue;}` +
+      `if(sym===256)break;const li=sym-257;const length=lenBase[li]+bits(lenExtra[li]);` +
+      `const ds=decodeSym(dist);const distance=distBase[ds]+bits(distExtra[ds]);` +
+      `const start=out.length-distance;for(let i=0;i<length;i++)out.push(out[start+i]);}}return out;}` +
+      `function JavaInflater(nowrap){this.__nowrap=!!nowrap;this.__input=[];` +
+      `this.setInput=function(a,off,len){const s=toByteArray(a);const from=Number(off)||0;` +
+      `const size=len===undefined?s.length-from:Number(len);this.__input=s.slice(from,from+size);return true;};` +
+      `this.inflate=function(out){const data=inflateRaw(this.__input,this.__nowrap);` +
+      `for(let i=0;i<data.length&&i<out.length;i++)out[i]=data[i];return data.length;};` +
+      `this.end=function(){return true;};this.finished=function(){return true;};}` +
+      `const javaDigestUtil={md5Hex:function(v){return digestHex('MD5',String(v??''));},` +
+      `sha256Hex:function(v){return digestHex('SHA256',String(v??''));},` +
+      `sha1Hex:function(v){return digestHex('SHA1',String(v??''));}};` +
+      `const Packages={io:{legato:{kazusa:{utils:{TimeoutCancellationException:TimeoutCancellationException}}}},` +
+      `java:{lang:{String:JavaString,` +
+      `Integer:{parseInt:function(v){return parseInt(String(v),10);},valueOf:function(v){return parseInt(String(v),10);},` +
+      `MAX_VALUE:2147483647,MIN_VALUE:-2147483648},` +
+      `Long:{parseLong:function(v){return Number(String(v));},valueOf:function(v){return Number(String(v));}},` +
+      `Double:{parseDouble:function(v){return Number(String(v));},valueOf:function(v){return Number(String(v));}},` +
+      `Boolean:{parseBoolean:function(v){return String(v)==='true';},valueOf:function(v){return String(v)==='true';}},` +
+      `Character:{isDigit:function(c){return /^[0-9]$/.test(String(c));},isLetter:function(c){return /^[A-Za-z]$/.test(String(c));}},` +
+      `System:{currentTimeMillis:function(){return Date.now();},` +
+      `arraycopy:function(a,ap,b,bp,n){for(let i=0;i<n;i++)b[bp+i]=a[ap+i];return true;}}},` +
+      `util:{Arrays:javaArrays,` +
+      `Base64:{getDecoder:function(){return javaBase64Decoder;},getEncoder:function(){return javaBase64Encoder;},` +
+      `getUrlDecoder:function(){return javaBase64Decoder;},getUrlEncoder:function(){return javaBase64Encoder;},` +
+      `decode:function(v){return b64ToBytes(String(v??''));},encodeToString:function(v){return bytesToB64(toByteArray(v));}},` +
+      `zip:{Inflater:JavaInflater},` +
+      `HashMap:function(){const m={};this.put=function(k,v){m[String(k)]=v;return v;};` +
+      `this.get=function(k){return m[String(k)];};this.containsKey=function(k){return Object.prototype.hasOwnProperty.call(m,String(k));};` +
+      `this.size=function(){return Object.keys(m).length;};this.keySet=function(){return Object.keys(m);};},` +
+      `ArrayList:function(){const a=[];this.add=function(v){a.push(v);return true;};this.get=function(i){return a[i];};` +
+      `this.size=function(){return a.length;};this.toArray=function(){return a.slice();};` +
+      `this.isEmpty=function(){return a.length===0;};}},` +
+      `security:{MessageDigest:{getInstance:function(a){return new JavaMessageDigest(a);}}}},` +
+      // javax / cn 是 Packages 的顶层包，不在 java 下面（书源写的是 Packages.javax.crypto.*、Packages.cn.hutool.*）。
+      `javax:{crypto:{Cipher:{getInstance:function(t){return new JavaCipher(t);},ENCRYPT_MODE:1,DECRYPT_MODE:2},` +
+      `spec:{SecretKeySpec:JavaSecretKeySpec,IvParameterSpec:JavaIvParameterSpec,GCMParameterSpec:JavaGcmParameterSpec}}},` +
+      `cn:{hutool:{crypto:{digest:{DigestUtil:javaDigestUtil}}}}};` +
       `function JavaImporter(){return {importClass:function(){return true;},importPackage:function(){return true;}};}` +
       `function importClass(){return true;}function importPackage(){return true;}` +
       `globalThis.source=source;globalThis.book=book;globalThis.chapter=chapter;globalThis.java=java;` +
@@ -1551,7 +1802,9 @@ export class BookSourceStageWebRuntime {
       `const value=evaluatedText||fallbackText;` +
       `return encodeURIComponent(JSON.stringify({pendingAjax:pending,pendingStringRules:JSON.stringify(pendingStringRules),inputFallbackUsed:usedInputFallback,pendingHeaders:pendingHeaders,pendingCookie:pendingCookie,pendingCrypto:pendingCrypto,` +
       `cookieOperations:JSON.stringify(cookieOps),variable:S.variable||'',loginHeader:S.sourceLoginHeader||'',` +
-      `bookVariable:JSON.stringify(bookData),bookType:String(book.type??''),chapterImgUrl:String(chapter.imgUrl??''),` +
+      `bookVariable:JSON.stringify(bookData),chapterVariable:JSON.stringify(chapterData),` +
+      // 逐条章节变量数组：目录批在同一个脚本里跑完整本目录，每条的章级变量要各自带回宿主。
+      `chapterVariables:chapterDataList?JSON.stringify(chapterDataList):'',bookType:String(book.type??''),chapterImgUrl:String(chapter.imgUrl??''),` +
       `bookDurChapterIndex:String(book.durChapterIndex??''),bookImageStyle:String(book.imageStyle??''),` +
       `cacheState:JSON.stringify(cacheData),javaState:JSON.stringify(javaData),sourceState:JSON.stringify(sourceData),logs:JSON.stringify(logs),` +
       `refreshExploreRequested:refreshExploreRequested?'true':'false',searchBatches:JSON.stringify(searchBatches),` +
@@ -1654,6 +1907,8 @@ export class BookSourceStageWebRuntime {
       step.variable = String(record['variable'] || '');
       step.loginHeader = String(record['loginHeader'] || '');
       step.bookVariable = String(record['bookVariable'] || '{}');
+      step.chapterVariable = String(record['chapterVariable'] || '{}');
+      step.chapterVariables = String(record['chapterVariables'] || '');
       step.bookType = String(record['bookType'] || '');
       step.chapterImgUrl = String(record['chapterImgUrl'] || '');
       step.bookDurChapterIndex = String(record['bookDurChapterIndex'] || '');

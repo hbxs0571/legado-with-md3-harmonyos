@@ -205,7 +205,8 @@ export {
   JavaRegexCompat
 } from './src/main/ets/core/rule/JavaRegexCompat';
 export {
-  JsRuntime
+  JsRuntime,
+  RuntimeVariableStore
 } from './src/main/ets/core/rule/JsRuntime';
 export {
   JsonPathEvaluator

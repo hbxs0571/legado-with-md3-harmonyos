@@ -1,6 +1,6 @@
 import { EncodedSourceUrl } from '../book/EncodedSourceUrl';
 import { RuleContext } from './RuleContext';
-import { JsRuntime } from './JsRuntime';
+import { JsRuntime, RuntimeVariableStore } from './JsRuntime';
 import { ScriptCompatibility } from './ScriptCompatibility';
 
 export class ScriptEvalResult {
@@ -14,12 +14,22 @@ export class ScriptEngineContext {
   ctx: RuleContext = new RuleContext();
   requestedUrl: string = '';
   toastMessage: string = '';
+  /**
+   * 上游把 `java` 绑成 AnalyzeRule 自身（AnalyzeRule.kt:834），所以轻量脚本里的 java.get/java.put
+   * 必须与 @put:/@get: 同源。由 AnalyzeRule 注入；为空时退回 RuleContext（旧行为）。
+   */
+  variableStore: RuntimeVariableStore | null = null;
 
   getVar(key: string): string {
+    if (this.variableStore) return this.variableStore.get(key);
     return this.ctx.get(key);
   }
 
   putVar(key: string, value: string): void {
+    if (this.variableStore) {
+      this.variableStore.put(key, value);
+      return;
+    }
     this.ctx.put(key, value);
   }
 

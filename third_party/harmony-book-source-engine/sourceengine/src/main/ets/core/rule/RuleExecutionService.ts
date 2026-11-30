@@ -137,7 +137,13 @@ export class RuleExecutionService {
         this.throwIfDeadlineExceeded(deadlineAt, request.stage);
         const content = this.itemText(request, itemIndex);
         const analyzer = new AnalyzeRule(content, request.baseUrl).setNoticeScope(request.stage, request.source.bookSourceName);
-this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
+        // 上游 AnalyzeRule 构造时就把 ruleData（Book/SearchBook）与 chapter 绑进去
+        // （BookList.kt:55/174/216、BookChapterList.kt:196），java.put/java.get 与 @put:/@get:
+        // 因此共享同一条 chapter→book→ruleData→source 变量链。本地必须在这里补上，
+        // 否则 ruleBookInfo.name 的 @put:{"bid":…} 无法被 ruleContent.content 的 java.get('bid') 读到。
+        analyzer.setRuleData(request.book);
+        analyzer.setChapter(request.chapter);
+        this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
         this.applySourceJsVars(analyzer, request.source, request.contextValues);
         const itemValues: Record<string, string> = {};
         for (const field of request.fields) {
@@ -222,6 +228,7 @@ this.seedSourceVariables(analyzer.getContext(), request.source, request.contextV
     runtimeRequest.source = request.source;
     runtimeRequest.book = request.book;
     runtimeRequest.chapter = request.chapter;
+    runtimeRequest.chapters = request.chapters;
     runtimeRequest.readerActionMode = request.readerActionMode;
     runtimeRequest.content = JSON.stringify(this.runtimeItems(request));
     // The runtime falls back to content when contextContent is empty. Keeping only one copy avoids
@@ -247,7 +254,9 @@ this.seedSourceVariables(analyzer.getContext(), request.source, request.contextV
     runtimeRequest.rhinoCompletion = false;
     runtimeRequest.code = `const __fieldItems=JSON.parse(result||'[]');const __fieldCodeTemplate=${JSON.stringify(compatibleCode)};` +
       `const __fieldList=${field.listResult ? 'true' : 'false'};` +
-      `JSON.stringify(__fieldItems.map(function(__fieldItem){java.__setContextContent(__fieldItem);` +
+      `JSON.stringify(__fieldItems.map(function(__fieldItem,__fieldIndex){` +
+      // 第二个参数是 item 下标：目录批逐条切章节（上游 BookChapterList.kt:232-271 的 setChapter 语义）。
+      `java.__setContextContent(__fieldItem,__fieldIndex);` +
       `try{const $=__fieldItem;let info;const __fieldCode=__fieldCodeTemplate.replace(/\\{\\{([\\s\\S]*?)\\}\\}/g,` +
       `function(_all,__expr){try{const __inner=eval(__expr);return __inner==null?'':String(__inner);}catch(__innerError){return '';}});` +
       `let __fieldValue=eval(__fieldCode);` +
@@ -283,6 +292,8 @@ this.seedSourceVariables(analyzer.getContext(), request.source, request.contextV
       token.throwIfCancelled();
       await slice.checkpoint(token);
       const analyzer = new AnalyzeRule(this.itemText(request, index), request.baseUrl).setNoticeScope(request.stage, request.source.bookSourceName);
+      analyzer.setRuleData(request.book);
+      analyzer.setChapter(request.chapterOf(index));
       this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
       this.applySourceJsVars(analyzer, request.source, request.contextValues);
       baseValues.push(field.listResult ? JSON.stringify(analyzer.getStringList(baseRule)) :
@@ -299,6 +310,7 @@ this.seedSourceVariables(analyzer.getContext(), request.source, request.contextV
     runtimeRequest.source = request.source;
     runtimeRequest.book = request.book;
     runtimeRequest.chapter = request.chapter;
+    runtimeRequest.chapters = request.chapters;
     runtimeRequest.readerActionMode = request.readerActionMode;
     runtimeRequest.content = JSON.stringify(this.runtimeItems(request));
     runtimeRequest.contextContent = '';
@@ -308,7 +320,9 @@ this.seedSourceVariables(analyzer.getContext(), request.source, request.contextV
     runtimeRequest.rhinoCompletion = false;
     runtimeRequest.code = `const __postItems=JSON.parse(result||'[]');` +
       `const __postBases=${JSON.stringify(baseValues)};const __postTemplate=${JSON.stringify(code)};` +
-      `JSON.stringify(__postItems.map(function(__postItem,__postIndex){java.__setContextContent(__postItem);` +
+      `JSON.stringify(__postItems.map(function(__postItem,__postIndex){` +
+      // 第二个参数是 item 下标：目录批逐条切章节（上游 BookChapterList.kt:232-271 的 setChapter 语义）。
+      `java.__setContextContent(__postItem,__postIndex);` +
       `try{const $=__postItem;const __postSource=typeof __postItem==='string'?__postItem:JSON.stringify(__postItem);` +
       // A leading <js> rule (empty base) must see the raw item as `result`, exactly like Android
       // Legado; only overwrite when the base rule actually produced a value.
@@ -335,7 +349,9 @@ this.seedSourceVariables(analyzer.getContext(), request.source, request.contextV
         token.throwIfCancelled();
         await slice.checkpoint(token);
         const analyzer = new AnalyzeRule(value, request.baseUrl).setNoticeScope(request.stage, request.source.bookSourceName);
-this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
+        analyzer.setRuleData(request.book);
+        analyzer.setChapter(request.chapterOf(transformed.length));
+        this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
         this.applySourceJsVars(analyzer, request.source, request.contextValues);
         transformed.push(field.listResult ? JSON.stringify(analyzer.getStringList(trailingRule)) :
           (field.joinMatches ? analyzer.getString(trailingRule) : analyzer.analyzeFirst(trailingRule)));

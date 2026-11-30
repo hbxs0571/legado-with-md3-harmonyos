@@ -6,7 +6,7 @@ import { AppLog } from '../lib/AppLog';
 import { Book, BookChapter } from '../model/Book';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
-import { RemoteBookDetail, RemoteChapter, SearchBookItem } from './SourceModels';
+import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
 
 /** 单源搜索结果：带来源与耗时，供 P3 多源合并与结果四态使用。 */
 export interface SourceSearchResult {
@@ -77,25 +77,30 @@ export class BookSourceRuntime {
     }
   }
 
-  /** 详情。 */
-  static async detail(sourceUrl: string, bookUrl: string): Promise<RemoteBookDetail> {
+  /** 详情。`variables` 带上一阶段（搜索）的变量快照，返回的 detail 里含本阶段结束后的变量。 */
+  static async detail(sourceUrl: string, bookUrl: string,
+    variables: SourceStageState | null = null): Promise<RemoteBookDetail> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
-    return WebBookService.getBookInfo(src, bookUrl);
+    return WebBookService.getBookInfo(src, bookUrl, variables);
   }
 
-  /** 目录。 */
-  static async toc(sourceUrl: string, bookUrl: string, tocUrl: string): Promise<RemoteChapter[]> {
+  /** 目录。`variables` 带详情阶段的变量（七猫的 bid 就在这里），否则目录规则读不到。 */
+  static async toc(sourceUrl: string, bookUrl: string, tocUrl: string,
+    variables: SourceStageState | null = null): Promise<RemoteChapter[]> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
-    return WebBookService.getChapterList(src, tocUrl || bookUrl);
+    return WebBookService.getChapterList(src, tocUrl || bookUrl, 20, false, bookUrl, variables);
   }
 
-  /** 正文。 */
-  static async content(sourceUrl: string, chapterUrl: string): Promise<string> {
+  /** 正文。`variables` 带详情/目录阶段的变量（七猫正文规则 `java.get('bid')` 依赖它）。 */
+  static async content(sourceUrl: string, chapterUrl: string,
+    variables: SourceStageState | null = null, bookUrl: string = '',
+    chapterTitle: string = '', chapterIndex: number = 0): Promise<string> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
-    return WebBookService.getContent(src, chapterUrl);
+    return WebBookService.getContent(src, chapterUrl, undefined, bookUrl, chapterTitle,
+      chapterIndex, variables);
   }
 
   /**

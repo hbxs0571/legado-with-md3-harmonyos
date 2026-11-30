@@ -1,7 +1,7 @@
 import { Book } from '../model/Book';
 import { BookRepository } from '../data/BookRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
-import { RemoteBookDetail } from './SourceModels';
+import { RemoteBookDetail, SourceStageState } from './SourceModels';
 
 /**
  * 网页书（webFile）的下载文件清单与分类。
@@ -98,7 +98,10 @@ export class WebFileCoordinator {
     const sourceUrl = book.origin ?? '';
     const bookUrl = book.contentPath ?? '';
     if (sourceUrl.length === 0 || bookUrl.length === 0) { return []; }
-    const detail: RemoteBookDetail = await BookSourceRuntime.detail(sourceUrl, bookUrl);
+    // 详情规则里的 java.get（如签名头）要读得到书行上的变量（上游 WebBook.kt:276-283 以 book 作 ruleData）。
+    const state: SourceStageState = new SourceStageState();
+    state.bookVariable = book.variable ?? '';
+    const detail: RemoteBookDetail = await BookSourceRuntime.detail(sourceUrl, bookUrl, state);
     const urls: string[] = detail.downloadUrls ?? [];
     const files: BookInfoWebFile[] = [];
     for (const url of urls) {

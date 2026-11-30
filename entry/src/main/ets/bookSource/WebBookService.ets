@@ -1,15 +1,15 @@
 // 单源网页服务（P2）：searchBook / getBookInfo / getChapterList / getContent 四步。
 // 对应上游 model/webBook/WebBook.kt（510 行）。链路范式来自 P0-ter 探针（已上机验证）。
 import {
-  AnalyzeRule, AnalyzeUrl, BookSource, BookSourceScriptRunner, BookUrlResolver, HttpResponse,
-  RuleBatchExecutionRequest, RuleExecutionService, RuleFieldRequest, SourceRuntimeStage
+  AnalyzeRule, AnalyzeUrl, Book, BookChapter, BookSource, BookSourceScriptRunner, BookUrlResolver, HttpResponse,
+  RuleBatchExecutionRequest, RuleBatchExecutionResult, RuleExecutionService, RuleFieldRequest, SourceRuntimeStage
 } from '@legado/sourceengine';
 import { AppLog } from '../lib/AppLog';
 import { decodeEntities } from '../lib/HtmlDom';
 import { formatHtml, formatKeepImg } from '../lib/HtmlFormatter';
 import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
 import { SourceHttp } from './SourceHttp';
-import { RemoteBookDetail, RemoteChapter, SearchBookItem } from './SourceModels';
+import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
 
 /** fetch 的返回载体（ArkTS 不允许匿名对象字面量作类型）。 */
 interface FetchResult {
@@ -22,6 +22,28 @@ interface ContentPage {
   text: string;
   nextUrls: string[];
   base: string;
+}
+
+/**
+ * 一批字段的求值结果：逐 item 的字段值 + 这一批结束时累积的变量快照。
+ *
+ * 上游 `AnalyzeRule` 一次实例贯穿整段解析，`java.put`/`@put:` 写进去的键对后续字段与后续阶段
+ * 都可见（`AnalyzeRule.kt:801-827`）。本地每次 `evalFields` 都是新实例，只能靠这里把变量带出去。
+ */
+interface EvalBatchResult {
+  rows: Record<string, string>[];
+  variables: SourceStageState;
+  /**
+   * 逐 item 的上下文快照（JSON 串）。
+   *
+   * 上游搜索/目录阶段对每个条目都新建一个 `SearchBook`/`BookChapter` 并
+   * `analyzeRule.setRuleData(...)`（`BookList.kt:211-216`、`BookChapterList.kt:232-271`），
+   * 所以 `java.put` 只落在这一条上。引擎每个 item 都是新 `AnalyzeRule` 实例，
+   * `RuleBatchExecutionResult.contextValues` 正好逐条对应，这里原样透出。
+   */
+  itemContexts: string[];
+  /** 本批的规则求值错误（含被回退/跳过的字段），用于自检与日志。 */
+  errors: string[];
 }
 
 export class WebBookService {
@@ -58,12 +80,27 @@ export class WebBookService {
    *
    * `resolveUrl` 为 true 的字段在这里就完成相对地址补全，与 `AnalyzeRule.getString(rule, true)`
    * 同语义。
+   *
+   * `variables` 承载上游那条 chapter → book → ruleData → source 变量链在本地的等价物：
+   * 传进来的是上一阶段的产出，返回的是本阶段结束后的快照。`book`/`chapter` 直接交给引擎，
+   * `java.put`/`@put:` 因此能落到与上游相同的层（`AnalyzeRule.kt:801-827`）。
    */
-  private static async evalFields(
-    source: BookSource, stage: string, base: string, items: string[], fields: RuleFieldRequest[]
-  ): Promise<Record<string, string>[]> {
+  private static async evalFieldsDetailed(
+    source: BookSource, stage: string, base: string, items: string[], fields: RuleFieldRequest[],
+    book: Book | null = null, chapter: BookChapter | null = null,
+    variables: SourceStageState | null = null, chapters: BookChapter[] = []
+  ): Promise<EvalBatchResult> {
+    const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
     if (items.length === 0 || fields.length === 0) {
-      return [];
+      return { rows: [], variables: carried, itemContexts: [], errors: [] };
+    }
+    // 上游 Book/SearchBook 的变量列就是这一层的载体：把调用方带过来的快照写回实体，
+    // 引擎的 AnalyzeRule.setRuleData/setChapter 才能读到上一阶段 put 进去的键。
+    if (book !== null && carried.bookVariable.length > 0) {
+      book.replaceVariable(carried.bookVariable);
+    }
+    if (chapter !== null && carried.chapterVariable.length > 0) {
+      chapter.replaceVariable(carried.chapterVariable);
     }
     const request = new RuleBatchExecutionRequest();
     request.source = source;
@@ -71,7 +108,13 @@ export class WebBookService {
     request.baseUrl = base;
     request.contents = items;
     request.fields = fields;
-    const result = await RuleExecutionService.get().executeBatch(request);
+    request.book = book;
+    request.chapter = chapter;
+    // 逐条章节（目录批）：一次求值跑完整页，由引擎按 item 下标切换章节对象，
+    // 对齐上游 `BookChapterList.kt:232-271` 在同一个 AnalyzeRule 上逐条 setChapter。
+    request.chapters = chapters;
+    request.contextValues = WebBookService.parseContextValues(carried.contextValues);
+    const result: RuleBatchExecutionResult = await RuleExecutionService.get().executeBatch(request);
     if (result.errors.length > 0) {
       AppLog.put(`规则求值告警 书源:${source.bookSourceUrl} 阶段:${stage} ${result.errors.join('；')}`);
     }
@@ -80,13 +123,48 @@ export class WebBookService {
       const row: Record<string, string> = index < result.values.length ? result.values[index] : {};
       rows.push(row);
     }
-    return rows;
+    // 变量快照：实体上的 variable 列由引擎在执行过程中写入（AnalyzeRule.put → Book.putVariable），
+    // contextValues 由引擎按 item 回传，取最后一项即整批结束时的状态。
+    const next: SourceStageState = new SourceStageState();
+    next.bookVariable = book !== null ? book.variable : carried.bookVariable;
+    next.chapterVariable = chapter !== null ? chapter.variable : carried.chapterVariable;
+    next.contextValues = result.contextValues.length > 0 ?
+      result.contextValues[result.contextValues.length - 1] : carried.contextValues;
+    return { rows: rows, variables: next, itemContexts: result.contextValues, errors: result.errors };
+  }
+
+  /** 只要字段值的简化入口（不需要变量时用它，保持原调用点简洁）。 */
+  private static async evalFields(
+    source: BookSource, stage: string, base: string, items: string[], fields: RuleFieldRequest[],
+    book: Book | null = null, chapter: BookChapter | null = null,
+    variables: SourceStageState | null = null, chapters: BookChapter[] = []
+  ): Promise<Record<string, string>[]> {
+    const batch = await WebBookService.evalFieldsDetailed(source, stage, base, items, fields, book, chapter,
+      variables, chapters);
+    return batch.rows;
   }
 
   /** 从批量求值结果里取一个字段；缺失时返回空串。 */
   private static fieldOf(row: Record<string, string>, name: string): string {
     const value = row[name];
     return value === undefined || value === null ? '' : value;
+  }
+
+  /** 把上一阶段带下来的上下文 JSON 串解析成引擎要的键值表；坏数据按空表处理。 */
+  private static parseContextValues(raw: string): Record<string, string> {
+    if (raw.length === 0) {
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, Object>;
+      const values: Record<string, string> = {};
+      for (const key of Object.keys(parsed)) {
+        values[key] = String(parsed[key] ?? '');
+      }
+      return values;
+    } catch (_) {
+      return {};
+    }
   }
 
   /**
@@ -167,9 +245,11 @@ export class WebBookService {
       new RuleFieldRequest('wordCount', sr.wordCount),
       new RuleFieldRequest('updateTime', sr.updateTime)
     ];
-    const rows = await WebBookService.evalFields(source, SourceRuntimeStage.SEARCH, base, elements, fields);
+    const batch = await WebBookService.evalFieldsDetailed(
+      source, SourceRuntimeStage.SEARCH, base, elements, fields);
     const items: SearchBookItem[] = [];
-    for (const row of rows) {
+    for (let index = 0; index < batch.rows.length; index++) {
+      const row: Record<string, string> = batch.rows[index];
       const item: SearchBookItem = {
         bookUrl: WebBookService.fieldOf(row, 'bookUrl'),
         origin: source.bookSourceUrl,
@@ -182,7 +262,9 @@ export class WebBookService {
         lastChapter: WebBookService.fieldOf(row, 'lastChapter'),
         wordCount: WebBookService.fieldOf(row, 'wordCount'),
         updateTime: WebBookService.fieldOf(row, 'updateTime'),
-        tocUrl: ''
+        tocUrl: '',
+        // 每条结果独立的变量快照（上游 BookList.kt:211-216 的 SearchBook.variable）。
+        variable: index < batch.itemContexts.length ? batch.itemContexts[index] : ''
       };
       if (item.coverUrl) item.coverUrl = BookUrlResolver.resolve(item.coverUrl, base);
       items.push(item);
@@ -222,8 +304,10 @@ export class WebBookService {
       new RuleFieldRequest('wordCount', er.wordCount),
       new RuleFieldRequest('updateTime', er.updateTime)
     ];
-    const rows = await WebBookService.evalFields(source, SourceRuntimeStage.EXPLORE, base, elements, fields);
-    for (const row of rows) {
+    const batch = await WebBookService.evalFieldsDetailed(
+      source, SourceRuntimeStage.EXPLORE, base, elements, fields);
+    for (let index = 0; index < batch.rows.length; index++) {
+      const row: Record<string, string> = batch.rows[index];
       const item: SearchBookItem = {
         bookUrl: WebBookService.fieldOf(row, 'bookUrl'),
         origin: source.bookSourceUrl,
@@ -236,7 +320,8 @@ export class WebBookService {
         lastChapter: WebBookService.fieldOf(row, 'lastChapter'),
         wordCount: WebBookService.fieldOf(row, 'wordCount'),
         updateTime: WebBookService.fieldOf(row, 'updateTime'),
-        tocUrl: ''
+        tocUrl: '',
+        variable: index < batch.itemContexts.length ? batch.itemContexts[index] : ''
       };
       if (item.coverUrl) item.coverUrl = BookUrlResolver.resolve(item.coverUrl, base);
       items.push(item);
@@ -302,20 +387,31 @@ export class WebBookService {
    * （`analyzeRule.setContent(analyzeRule.getElement(it))`）。七猫官方源正是靠这一步：init 脚本
    * 请求详情 API 并把 JSON 赋给 `result`，后面的 `book.title` / `book.author` 等路径规则全都作用
    * 在这段新内容上。旧实现只跑 init 却丢弃返回值、继续拿原始响应体解析，导致详情字段全空。
+   *
+   * 变量链：上游 `BookInfo.kt:41` 用 `AnalyzeRule(book, bookSource)`，同一个实例跑 init 与全部字段，
+   * 所以 `ruleBookInfo.name` 的 `@put:{"bid":…}` 写进 `book.variable` 后，目录/正文阶段还能读到。
+   * 本地 init 与字段是两批求值、四个阶段是四次调用，因此这里：①用调用方带下来的变量造一个引擎
+   * `Book` 并交给两批求值；②把该 `Book` 结束时的 `variable` 回填到 `RemoteBookDetail.variable`。
    */
-  static async getBookInfo(source: BookSource, bookUrl: string): Promise<RemoteBookDetail> {
+  static async getBookInfo(
+    source: BookSource, bookUrl: string, variables: SourceStageState | null = null
+  ): Promise<RemoteBookDetail> {
     const ir = source.bookInfoRule;
+    const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
+    const engineBook: Book = WebBookService.engineBook(source, bookUrl, carried.bookVariable);
     const fetched = await WebBookService.fetch(source, bookUrl, '', 1);
     const resp = fetched.resp;
     const base = fetched.base;
     let content: string = resp.body;
+    let stageState: SourceStageState = carried;
     if (ir.init && ir.init.length > 0) {
       try {
-        const initRows = await WebBookService.evalFields(
+        const initBatch = await WebBookService.evalFieldsDetailed(
           source, SourceRuntimeStage.BOOK_INFO, base, [content],
-          [new RuleFieldRequest('init', ir.init)]);
-        const initValue = initRows.length > 0 ? WebBookService.fieldOf(initRows[0], 'init') : '';
+          [new RuleFieldRequest('init', ir.init)], engineBook, null, carried);
+        const initValue = initBatch.rows.length > 0 ? WebBookService.fieldOf(initBatch.rows[0], 'init') : '';
         if (initValue.length > 0) { content = initValue; }
+        stageState = initBatch.variables;
       } catch (e) {
         // init 失败不阻断其余字段，与上游一致（上游只是让它把内容换掉，失败就还用原内容）。
         AppLog.put(`详情页初始化规则失败 书源:${source.bookSourceUrl} ${e instanceof Error ? e.message : String(e)}`);
@@ -332,9 +428,9 @@ export class WebBookService {
       new RuleFieldRequest('updateTime', ir.updateTime),
       new RuleFieldRequest('tocUrl', ir.tocUrl, true)
     ];
-    const rows = await WebBookService.evalFields(
-      source, SourceRuntimeStage.BOOK_INFO, base, [content], fields);
-    const row: Record<string, string> = rows.length > 0 ? rows[0] : {};
+    const batch = await WebBookService.evalFieldsDetailed(
+      source, SourceRuntimeStage.BOOK_INFO, base, [content], fields, engineBook, null, stageState);
+    const row: Record<string, string> = batch.rows.length > 0 ? batch.rows[0] : {};
     const detail: RemoteBookDetail = {
       bookUrl: bookUrl,
       origin: source.bookSourceUrl,
@@ -348,6 +444,9 @@ export class WebBookService {
       wordCount: WebBookService.fieldOf(row, 'wordCount'),
       updateTime: WebBookService.fieldOf(row, 'updateTime'),
       tocUrl: WebBookService.fieldOf(row, 'tocUrl'),
+      // 上游 Book.variable：本阶段 @put:/java.put 的落点，下一阶段据此恢复。
+      variable: engineBook.variable,
+      contextValues: batch.variables.contextValues,
       downloadUrls: await WebBookService.downloadUrlsOf(source, base, content)
     };
     if (detail.coverUrl) detail.coverUrl = BookUrlResolver.resolve(detail.coverUrl, base);
@@ -358,9 +457,47 @@ export class WebBookService {
     return detail;
   }
 
-  /** 第三步：目录。取目录页 → getElements(chapterList) → 逐条取名/链接，处理 nextTocUrl 翻页。 */
+  /**
+   * 造一个引擎侧 `Book` 作为规则求值的 ruleData（对齐上游 `AnalyzeRule(book, source)`）。
+   *
+   * 只需要带上规则脚本会读的字段与变量列：`book.name`/`book.bookUrl`/`book.author` 等
+   * 在 `AnalyzeRule.get` 里走 `bookName`/`title` 与 `Book.getVariable`，其余走 ArkWeb 注入的
+   * `book` 对象（`BookSourceStageWebRuntime.buildScript` 的 `bookState`）。
+   */
+  private static engineBook(source: BookSource, bookUrl: string, variable: string): Book {
+    const book = new Book();
+    book.bookUrl = bookUrl;
+    book.tocUrl = bookUrl;
+    book.origin = source.bookSourceUrl;
+    book.originName = source.bookSourceName;
+    if (variable.length > 0) { book.replaceVariable(variable); }
+    return book;
+  }
+
+  /** 造一个引擎侧 `BookChapter`（对齐上游 `BookChapterList.kt:232-271` 的 setChapter）。 */
+  private static engineChapter(url: string, title: string, index: number,
+    bookUrl: string, variable: string): BookChapter {
+    const chapter = new BookChapter();
+    chapter.url = url;
+    chapter.title = title;
+    chapter.index = index;
+    chapter.bookUrl = bookUrl;
+    if (variable.length > 0) { chapter.replaceVariable(variable); }
+    return chapter;
+  }
+
+  /**
+   * 第三步：目录。取目录页 → getElements(chapterList) → 逐条取名/链接，处理 nextTocUrl 翻页。
+   *
+   * 变量链对齐上游 `BookChapterList.kt`：`:196` 构造 `AnalyzeRule(book, bookSource)`（book 作
+   * ruleData，所以详情阶段 `@put:{"bid":…}` 写进 book.variable 的键在这里读得到）；`:232-271`
+   * 逐 element `setContent(item)` 后 **`analyzeRule.setChapter(bookChapter)`**，章节级 `java.put`
+   * 落在该章上；`:206-222` 的 nextTocUrl 也用同一个实例求值。本地逐条新建实例，因此逐条把
+   * `engineChapter` 交给求值器，并把每条结束时的 chapter.variable 记到 `RemoteChapter.variable`。
+   */
   static async getChapterList(
-    source: BookSource, tocUrl: string, maxPages: number = 20, runPerJs: boolean = false
+    source: BookSource, tocUrl: string, maxPages: number = 20, runPerJs: boolean = false,
+    bookUrl: string = '', variables: SourceStageState | null = null
   ): Promise<RemoteChapter[]> {
     const tr = source.tocRule;
     if (!tr.chapterList) throw new Error('源缺少 ruleToc.chapterList');
@@ -376,6 +513,9 @@ export class WebBookService {
         AppLog.put(`执行preUpdateJs规则失败 书源:${source.bookSourceUrl} ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+    const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
+    const engineBook: Book = WebBookService.engineBook(source, bookUrl.length > 0 ? bookUrl : tocUrl,
+      carried.bookVariable);
     const chapters: RemoteChapter[] = [];
     let currentUrl = tocUrl;
     let page = 0;
@@ -393,9 +533,21 @@ export class WebBookService {
         new RuleFieldRequest('isPay', tr.isPay),
         new RuleFieldRequest('isVolume', tr.isVolume)
       ];
-      const rows = elements.length > 0
-        ? await WebBookService.evalFields(source, SourceRuntimeStage.TOC, base, elements, fields)
-        : [];
+      // 整页一次求值：上游 `:232-271` 是同一个 AnalyzeRule 实例逐条 setChapter，本地对应做法
+      // 是把这一页所有章节对象一起交给引擎，由它按 item 下标逐条切章节（request.chapters）。
+      // 原来逐条 await 一次求值，771 章要 771 次 ArkWeb 往返（每次 ~80ms），目录要跑一分钟以上。
+      const pageChapters: BookChapter[] = [];
+      for (let index = 0; index < elements.length; index++) {
+        pageChapters.push(WebBookService.engineChapter('', '', index, engineBook.bookUrl,
+          carried.chapterVariable));
+      }
+      const batch = await WebBookService.evalFieldsDetailed(source, SourceRuntimeStage.TOC, base,
+        elements, fields, engineBook, null, carried, pageChapters);
+      const rows: Record<string, string>[] = batch.rows;
+      const chapterVariables: string[] = [];
+      for (let index = 0; index < pageChapters.length; index++) {
+        chapterVariables.push(pageChapters[index].variable);
+      }
       for (let index = 0; index < elements.length; index++) {
         const row: Record<string, string> = index < rows.length ? rows[index] : {};
         const rawTitle = WebBookService.fieldOf(row, 'title');
@@ -424,17 +576,19 @@ export class WebBookService {
           title: title,
           isVip: WebBookService.ruleIsTrue(WebBookService.fieldOf(row, 'isVip')),
           isPay: WebBookService.ruleIsTrue(WebBookService.fieldOf(row, 'isPay')),
-          isVolume: isVolume
+          isVolume: isVolume,
+          variable: index < chapterVariables.length ? chapterVariables[index] : ''
         });
       }
       page += 1;
       if (!tr.nextTocUrl) break;
       let next = '';
       try {
-        const nextRows = await WebBookService.evalFields(
-          source, SourceRuntimeStage.TOC, base, [resp.body],
-          [new RuleFieldRequest('nextTocUrl', tr.nextTocUrl, true)]);
-        next = nextRows.length > 0 ? WebBookService.fieldOf(nextRows[0], 'nextTocUrl') : '';
+        // 上游 `:206-222` 的 nextTocUrl 与目录字段共用同一个 AnalyzeRule 实例，同样带 book/chapter。
+        const nextBatch = await WebBookService.evalFieldsDetailed(source, SourceRuntimeStage.TOC, base,
+          [resp.body], [new RuleFieldRequest('nextTocUrl', tr.nextTocUrl, true)],
+          engineBook, null, carried);
+        next = nextBatch.rows.length > 0 ? WebBookService.fieldOf(nextBatch.rows[0], 'nextTocUrl') : '';
       } catch (_) {
         break;
       }
@@ -473,12 +627,21 @@ export class WebBookService {
    * 任务书 6.4 坑 3：ruleContent.webJs / subContent 引擎没有，有这些字段的源返回部分结果。
    */
   static async getContent(source: BookSource, chapterUrl: string,
-    nextChapterUrl?: string): Promise<string> {
+    nextChapterUrl?: string, bookUrl: string = '', chapterTitle: string = '',
+    chapterIndex: number = 0, variables: SourceStageState | null = null): Promise<string> {
     const cr = source.contentRule;
     if (!cr.content) throw new Error('源缺少 ruleContent.content');
+    // 上游 BookContent.analyzeContent 用 `AnalyzeRule(book, bookSource)` 并持有 chapter
+    // （`WebBook.kt:420-427`），所以正文规则里的 `java.get('bid')` 读的是 book.variable，
+    // 章级 `java.put` 落在 chapter 上。本地四个阶段是四次调用，靠这里重新造出等价实体。
+    const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
+    const engineBook: Book = WebBookService.engineBook(source,
+      bookUrl.length > 0 ? bookUrl : chapterUrl, carried.bookVariable);
+    const engineChapter: BookChapter = WebBookService.engineChapter(chapterUrl, chapterTitle,
+      chapterIndex, engineBook.bookUrl, carried.chapterVariable);
     const visited: string[] = [];
     const segments: string[] = [];
-    const first = await WebBookService.fetchContentPage(source, chapterUrl);
+    const first = await WebBookService.fetchContentPage(source, chapterUrl, engineBook, engineChapter, carried);
     visited.push(chapterUrl);
     segments.push(first.text);
     // 上游 `:253-262` 只在「要取下一页」时解析 nextContentUrl；取到的可能是多个地址。
@@ -493,7 +656,7 @@ export class WebBookService {
           break;
         }
         visited.push(currentUrl);
-        const page = await WebBookService.fetchContentPage(source, currentUrl);
+        const page = await WebBookService.fetchContentPage(source, currentUrl, engineBook, engineChapter, carried);
         segments.push(page.text);
         currentUrl = page.nextUrls.length > 0 ? page.nextUrls[0] : '';
       }
@@ -505,20 +668,23 @@ export class WebBookService {
           continue;
         }
         visited.push(target);
-        const page = await WebBookService.fetchContentPage(source, target);
+        const page = await WebBookService.fetchContentPage(source, target, engineBook, engineChapter, carried);
         segments.push(page.text);
       }
     }
     let content: string = segments.join('\n');
     // 上游 `:190-195` 全文替换三步。
     if (cr.replaceRegex.length > 0 && content.length > 0) {
-      content = await WebBookService.applyReplaceRegex(source, content, cr.replaceRegex, chapterUrl);
+      content = await WebBookService.applyReplaceRegex(source, content, cr.replaceRegex, chapterUrl,
+        engineBook, engineChapter, carried);
     }
-    return content.trim();
+    const trimmed: string = content.trim();
+    return trimmed;
   }
 
   /** 抓一页正文并净化，同时按该页解析 nextContentUrl（上游 `analyzeContent` 的返回值）。 */
-  private static async fetchContentPage(source: BookSource, url: string): Promise<ContentPage> {
+  private static async fetchContentPage(source: BookSource, url: string, book: Book,
+    chapter: BookChapter, variables: SourceStageState): Promise<ContentPage> {
     const cr = source.contentRule;
     const fetched = await WebBookService.fetch(source, url, '', 1);
     const resp = fetched.resp;
@@ -528,9 +694,12 @@ export class WebBookService {
       // 上游 `:257` 用 getStringList 而不是 getString：一页可以给出多个后续页地址。
       new RuleFieldRequest('nextContentUrl', cr.nextContentUrl, false, true)
     ];
-    const rows = await WebBookService.evalFields(
-      source, SourceRuntimeStage.CONTENT, base, [resp.body], fields);
-    const row: Record<string, string> = rows.length > 0 ? rows[0] : {};
+    const batch = await WebBookService.evalFieldsDetailed(
+      source, SourceRuntimeStage.CONTENT, base, [resp.body], fields, book, chapter, variables);
+    const row: Record<string, string> = batch.rows.length > 0 ? batch.rows[0] : {};
+    if (batch.errors.length > 0) {
+      AppLog.put(`规则求值告警 ${source.bookSourceName} content：${batch.errors.join(' | ')}`);
+    }
     const parts = WebBookService.stringListOf(row, 'content');
     const text = WebBookService.purifyContent(parts.join('\n').trim(), base);
     const nextUrls: string[] = [];
@@ -551,14 +720,15 @@ export class WebBookService {
    * 替换规则本身也可能含 `@js:`，所以同样走规则执行网关。
    */
   private static async applyReplaceRegex(
-    source: BookSource, content: string, replaceRegex: string, url: string
+    source: BookSource, content: string, replaceRegex: string, url: string,
+    book: Book, chapter: BookChapter, variables: SourceStageState
   ): Promise<string> {
     let text: string = content.split('\n').map((line: string) => line.trim()).join('\n');
     try {
-      const rows = await WebBookService.evalFields(
+      const batch = await WebBookService.evalFieldsDetailed(
         source, SourceRuntimeStage.CONTENT, url, [text],
-        [new RuleFieldRequest('replaceRegex', replaceRegex)]);
-      const replaced = rows.length > 0 ? WebBookService.fieldOf(rows[0], 'replaceRegex') : '';
+        [new RuleFieldRequest('replaceRegex', replaceRegex)], book, chapter, variables);
+      const replaced = batch.rows.length > 0 ? WebBookService.fieldOf(batch.rows[0], 'replaceRegex') : '';
       if (replaced.length > 0) {
         text = replaced;
       }

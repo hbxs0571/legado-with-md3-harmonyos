@@ -16,7 +16,7 @@
 import { Book, BookChapter } from '../model/Book';
 import { AppLog } from '../lib/AppLog';
 import { BookSourceRuntime } from '../bookSource/BookSourceRuntime';
-import { RemoteChapter } from '../bookSource/SourceModels';
+import { RemoteChapter, SourceStageState } from '../bookSource/SourceModels';
 import { BookGroup } from '../model/BookGroup';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { BookGroupRepository } from './BookGroupRepository';
@@ -66,16 +66,25 @@ export class TocRefreshUseCase {
     try {
       // ④ 目录地址为空时先取详情（上游 WebBook.getBookInfoAwait）。
       if ((next.tocUrl ?? '').length === 0) {
-        const detail = await BookSourceRuntime.detail(sourceUrl, bookUrl);
+        const state = new SourceStageState();
+        state.bookVariable = next.variable ?? '';
+        const detail = await BookSourceRuntime.detail(sourceUrl, bookUrl, state);
         const detailTocUrl = detail.tocUrl ?? '';
         if (detailTocUrl.length > 0) {
           next.tocUrl = detailTocUrl;
+        }
+        // 详情阶段的 @put: 变量要落回书行，目录/正文阶段才读得到（上游 Book.variable）。
+        if (detail.variable.length > 0) {
+          next.variable = detail.variable;
         }
       }
       // ⑤ preUpdateJs 只跑一次：上游两个分支各跑一次，净效果相同。
       BookSourceRuntime.runPreUpdateJs(sourceUrl);
       // ⑥ 取目录。
-      const remote: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, bookUrl, next.tocUrl ?? bookUrl);
+      const tocState = new SourceStageState();
+      tocState.bookVariable = next.variable ?? '';
+      const remote: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, bookUrl,
+        next.tocUrl ?? bookUrl, tocState);
       const rows = TocRefreshUseCase.toChapterRows(next, remote);
       // ⑦ 写回五个计数（上游 BookChapterList.kt:166-172）：
       //    lastCheckCount 只在新章出现时写；latestChapterTime 同理；
@@ -135,7 +144,9 @@ export class TocRefreshUseCase {
         isVolume: volume,
         tocLevel: volume ? 0 : 1,
         bookUrl: bookKey,
-        index: index
+        index: index,
+        // 章级变量随行落库（目录阶段 java.put），正文阶段 java.get 要用。
+        variable: chapter.variable ?? ''
       });
     }
     return rows;

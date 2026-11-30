@@ -232,6 +232,39 @@ export class BookChapter {
   variable: string = '';
   cacheDate: number = 0;
 
+  // 章节级变量读写，与上游 BookChapter.putVariable/getVariable（data/entities/BookChapter.kt:75）
+  // 同语义：目录阶段逐条 setChapter(bookChapter) 时 java.put 落在该章上，正文阶段再读回来。
+  private _variableMap: Record<string, string> | null = null;
+  private _variableMapRaw: string = '';
+
+  get variableMap(): Record<string, string> {
+    if (!this._variableMap || this._variableMapRaw !== this.variable) {
+      try {
+        this._variableMap = JSON.parse(this.variable || '{}') as Record<string, string>;
+      } catch (e) {
+        this._variableMap = {};
+      }
+      this._variableMapRaw = this.variable;
+    }
+    return this._variableMap;
+  }
+
+  getVariable(key: string): string {
+    return this.variableMap[key] || '';
+  }
+
+  putVariable(key: string, value: string): void {
+    this.variableMap[key] = value;
+    this.variable = JSON.stringify(this.variableMap);
+    this._variableMapRaw = this.variable;
+  }
+
+  replaceVariable(raw: string): void {
+    this.variable = raw || '{}';
+    this._variableMap = null;
+    this._variableMapRaw = '';
+  }
+
   /**
    * 该章是某一卷的第一章时返回卷名，否则返回空串。
    * 卷名记在 variable 里而不单独占一个章节位置，章节序号和阅读进度不受分卷影响。

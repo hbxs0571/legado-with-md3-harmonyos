@@ -491,6 +491,7 @@ export class BookRepository {
     const chapters: BookChapter[] = [];
     try {
       while (resultSet.goToNextRow()) {
+        const rawVariable = RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'variable'));
         const chapter: BookChapter = {
           url: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'url')),
           title: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'title')),
@@ -504,8 +505,9 @@ export class BookRepository {
           resourceUrl: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'resourceUrl')),
           startFragmentId: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'startFragmentId')),
           endFragmentId: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'endFragmentId')),
-          nextUrl: BookRepository.nextUrlFromVariable(
-            RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'variable'))),
+          // 章级变量整条带回（目录阶段 java.put 写进来的键），正文阶段 java.get 要用。
+          variable: rawVariable,
+          nextUrl: BookRepository.nextUrlFromVariable(rawVariable),
           isVip: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isVip'), false),
           isPay: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isPay'), false)
         };
@@ -750,7 +752,10 @@ export class BookRepository {
       origin: book.origin,
       originName: book.originName,
       tocUrl: book.tocUrl,
-      kind: book.kind
+      kind: book.kind,
+      // 书源变量列（上游 Book.variable）：@put:/java.put 的落点，复制时漏掉会让
+      // 目录/正文阶段读不到详情阶段写入的变量（七猫的 bid 就是这么丢的）。
+      variable: book.variable
     };
   }
 
@@ -2285,9 +2290,32 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       chapter.end === undefined ? null : chapter.end,
       chapter.startFragmentId === undefined ? null : chapter.startFragmentId,
       chapter.endFragmentId === undefined ? null : chapter.endFragmentId,
-      chapter.nextUrl === undefined ? null : `{"nextUrl":${JSON.stringify(chapter.nextUrl)}}`,
+      BookRepository.buildChapterVariable(chapter),
       null
     ];
+  }
+
+  /**
+   * 合成 chapters.variable 列：整条搬运 `BookChapter.variable`，再覆盖本地已知的 `nextUrl`。
+   *
+   * 上游 `BookChapter.putVariable`（`BaseBook.kt:14-25`）把键值写进同一列，目录阶段的
+   * `java.put`（`BookChapterList.kt:232-271`）与 `nextUrl` 共用它。本地以前只写 `nextUrl`，
+   * 目录阶段的章级变量落库即丢，正文阶段 `java.get` 读不到。
+   */
+  private static buildChapterVariable(chapter: BookChapter): string | null {
+    const payload: Record<string, string> = {};
+    if (chapter.variable !== undefined && chapter.variable.length > 0) {
+      try {
+        const parsed = JSON.parse(chapter.variable) as Record<string, string>;
+        Object.keys(parsed).forEach((key: string) => { payload[key] = parsed[key]; });
+      } catch (error) { /* 原 JSON 损坏时只写 nextUrl */ }
+    }
+    if (chapter.nextUrl !== undefined) {
+      payload['nextUrl'] = chapter.nextUrl;
+    }
+    const keys = Object.keys(payload);
+    if (keys.length === 0) { return null; }
+    return JSON.stringify(payload);
   }
 
   /**

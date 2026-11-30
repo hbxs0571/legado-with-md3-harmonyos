@@ -10,7 +10,7 @@ import { Book, BookChapter } from '../model/Book';
 import { ImageProgressListener, OnlineBookProvider } from '../data/OnlineBookProvider';
 import { BookImageService } from './BookImageService';
 import { BookSourceRuntime } from './BookSourceRuntime';
-import { RemoteChapter } from './SourceModels';
+import { RemoteChapter, SourceStageState } from './SourceModels';
 
 /** 章节正文缓存根目录（对应上游 book_cache/）。 */
 const CACHE_DIR: string = 'online_book_cache';
@@ -170,7 +170,11 @@ export class OnlineBookService implements OnlineBookProvider {
       throw new Error('在线书缺少书源标识');
     }
     const tocUrl = book.tocUrl ?? (book.contentPath ?? '');
-    const remote: RemoteChapter[] = await BookSourceRuntime.toc(origin, book.contentPath ?? '', tocUrl);
+    // 变量链：上游目录阶段用 `AnalyzeRule(book, bookSource)`（`BookChapterList.kt:196`），
+    // book.variable 里带着详情阶段 `@put:` 写进去的键（七猫的 bid）。本地把落库的变量带下去。
+    const state = new SourceStageState();
+    state.bookVariable = book.variable ?? '';
+    const remote: RemoteChapter[] = await BookSourceRuntime.toc(origin, book.contentPath ?? '', tocUrl, state);
     const rows: BookChapter[] = [];
     for (let index = 0; index < remote.length; index++) {
       const chapter = remote[index];
@@ -189,6 +193,9 @@ export class OnlineBookService implements OnlineBookProvider {
         // 之前投影时丢了这两列，导致在线书永远判不出可付费章节。
         isVip: chapter.isVip === true,
         isPay: chapter.isPay === true,
+        // 上游目录阶段逐章 `setChapter(bookChapter)`（`BookChapterList.kt:232-271`），
+        // 章级 `java.put` 落在这一章上，正文阶段要用，所以随目录一起落库。
+        variable: chapter.variable ?? '',
         // 在线章节靠 url + index 标识，start/end 是本地 TXT 字节偏移，这里不设。
       });
     }
@@ -287,7 +294,13 @@ export class OnlineBookService implements OnlineBookProvider {
     if (origin.length === 0) {
       throw new Error('在线书缺少书源标识');
     }
-    const raw = await BookSourceRuntime.content(origin, chapter.url);
+    // 变量链：上游正文阶段 `AnalyzeRule(book, source)` + `setChapter(chapter)`
+    // （`WebBook.kt:420-427`），七猫正文规则 `java.get('bid')` 读的是 book.variable。
+    const state = new SourceStageState();
+    state.bookVariable = book.variable ?? '';
+    state.chapterVariable = chapter.variable ?? '';
+    const raw = await BookSourceRuntime.content(origin, chapter.url, state,
+      book.contentPath ?? '', chapter.title, chapter.index);
     if (raw.length === 0) {
       throw new Error('在线正文为空');
     }

@@ -14,7 +14,7 @@ import { BookSourceRepository } from '../data/BookSourceRepository';
 import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { ChangeSourceCandidate } from './ChangeSourceCoordinator';
-import { SearchBookItem, RemoteChapter } from './SourceModels';
+import { SearchBookItem, RemoteChapter, SourceStageState } from './SourceModels';
 
 /** 自动换源结果。candidate 为 null 表示没找到可用书源，reason 给出汇总原因。 */
 export interface AutoChangeSourceOutcome {
@@ -113,17 +113,26 @@ export class AutoChangeSource {
       }
     }
     if (matched === null) { return null; }
+    // 变量链：搜索阶段每条结果的 java.put（如七猫的签名头）落在 SearchBook.variable 上，
+    // 详情阶段要带着它（上游 BookList.kt:211-216 → Book.kt:385-405 的 variable 复制）。
+    const state: SourceStageState = new SourceStageState();
+    state.bookVariable = matched.variable ?? '';
     let tocUrl = matched.tocUrl;
     if (tocUrl.length === 0) {
-      const detail = await BookSourceRuntime.detail(sourceUrl, matched.bookUrl);
+      const detail = await BookSourceRuntime.detail(sourceUrl, matched.bookUrl, state);
       tocUrl = detail.tocUrl.length > 0 ? detail.tocUrl : matched.bookUrl;
+      if (detail.variable.length > 0) { state.bookVariable = detail.variable; }
     }
-    const chapters: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, matched.bookUrl, tocUrl);
+    const chapters: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, matched.bookUrl, tocUrl, state);
     if (chapters.length === 0) { return null; }
     const first = chapters[0];
     if (first === undefined) { return null; }
     // 正文验证：上游 getContentAwait 抛异常才算失败，正文为空串照过（不少源首章就是版权声明）。
-    await BookSourceRuntime.content(sourceUrl, first.url);
+    const contentState: SourceStageState = new SourceStageState();
+    contentState.bookVariable = state.bookVariable;
+    contentState.chapterVariable = first.variable ?? '';
+    await BookSourceRuntime.content(sourceUrl, first.url, contentState, matched.bookUrl,
+      first.title, 0);
     return {
       sourceUrl: sourceUrl,
       sourceName: sourceName,

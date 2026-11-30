@@ -50,7 +50,7 @@ import {
 import { ChangeSourceCoordinator, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
 import { BookSourceRuntime } from '../bookSource/BookSourceRuntime';
 import { AutoChangeSource } from '../bookSource/AutoChangeSource';
-import { SearchBookItem, RemoteChapter, RemoteBookDetail } from '../bookSource/SourceModels';
+import { SearchBookItem, RemoteChapter, RemoteBookDetail, SourceStageState } from '../bookSource/SourceModels';
 import { SourceLoginSheet } from '../components/booksource/SourceLoginSheet';
 import { SourceWebPage } from './SourceWebPage';
 import { BookSourceDebugPage } from './BookSourceDebugPage';
@@ -9971,6 +9971,9 @@ private canWriteInto(dir: string): boolean {
       // 否则「tocUrl 为空则先取详情」的判据（upBook / RefreshTocUseCase）永远不成立。
       tocUrl: source.tocUrl,
       notShelf: notShelf,
+      // 上游 `SearchBook.toBook()`（SearchBook.kt:126-141）把 variable 一并复制，
+      // 搜索阶段 java.put 的键（七猫的签名头）因此能带到详情/目录/正文阶段。
+      variable: source.variable,
       order: Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1
     };
   }
@@ -10023,10 +10026,13 @@ private canWriteInto(dir: string): boolean {
           AppLog.put('未上架书目落库失败：' + error.message);
         });
       }
-      // 上游 upBook（BookInfoViewModel.kt:1252-1254）：tocUrl 为空且非本地书时先取详情，
-      // 由 BookInfo.analyzeBookInfo 把 ruleBookInfo.tocUrl 解析出的真实目录地址写回书上。
-      this.fillOnlineBookTocUrl(target);
     }
+    // 上游 upBook（BookInfoViewModel.kt:1234-1270）：**每次**进详情页都判 `book.tocUrl.isEmpty()`，
+    // 为空且非本地书就先取详情，由 BookInfo.analyzeBookInfo 把 ruleBookInfo.tocUrl 解析出的真实
+    // 目录地址、以及 `@put:` 写入的变量（七猫的 bid）一起写回书上。
+    // 这里不能只在「新书落库」分支里调：书一旦进过 notShelfBooks，第二次点就命中 pending，
+    // 那条分支进不去，tocUrl/variable 永远是空的，正文阶段 java.get('bid') 必然失败。
+    this.fillOnlineBookTocUrl(target);
     this.openBookInfo(target);
   }
 
@@ -10219,7 +10225,10 @@ private canWriteInto(dir: string): boolean {
       return undefined;
     }
     try {
-      return await BookSourceRuntime.detail(sourceUrl, bookUrl);
+      // 变量链：把书已落的变量带进详情阶段（上游 Book 作 AnalyzeRule 的 ruleData）。
+      const state = new SourceStageState();
+      state.bookVariable = book.variable ?? '';
+      return await BookSourceRuntime.detail(sourceUrl, bookUrl, state);
     } catch (error) {
       AppLog.put('取在线书详情失败：' + (error as Error).message);
       return undefined;
@@ -10255,6 +10264,11 @@ private canWriteInto(dir: string): boolean {
     if (detail.wordCount.length > 0) {
       merged.wordCount = detail.wordCount;
     }
+    // 变量链：详情阶段 `@put:` 写进去的键（七猫的 bid）必须落库，
+    // 否则目录/正文阶段的 `java.get` 读不到（上游 Book.variable，`BaseBook.kt:14-25`）。
+    if (detail.variable.length > 0) {
+      merged.variable = detail.variable;
+    }
     return merged;
   }
 
@@ -10268,7 +10282,9 @@ private canWriteInto(dir: string): boolean {
     }
     let remote: RemoteChapter[] = [];
     try {
-      remote = await BookSourceRuntime.toc(sourceUrl, bookUrl, tocUrl);
+      const state = new SourceStageState();
+      state.bookVariable = book.variable ?? '';
+      remote = await BookSourceRuntime.toc(sourceUrl, bookUrl, tocUrl, state);
     } catch (error) {
       AppLog.put('取在线书目录失败：' + (error as Error).message);
       return [];
@@ -10284,10 +10300,19 @@ private canWriteInto(dir: string): boolean {
         isVolume: volume,
         tocLevel: volume ? 0 : 1,
         bookUrl: bookKey,
-        index: index
+        index: index,
+        // 章级变量（目录阶段 java.put）随行落库，正文阶段 java.get 要用。
+        variable: chapter.variable ?? ''
       });
     }
     return rows;
+  }
+
+  /** 把书上已落的变量包成阶段快照（上游 Book 就是 AnalyzeRule 的 ruleData）。 */
+  private sourceStateOfBook(book: Book): SourceStageState {
+    const state = new SourceStageState();
+    state.bookVariable = book.variable ?? '';
+    return state;
   }
 
   /**
@@ -10298,7 +10323,13 @@ private canWriteInto(dir: string): boolean {
     if (book.isLocal) {
       return;
     }
-    if ((book.tocUrl ?? '').length > 0) {
+    // 上游判据只有 `tocUrl.isEmpty()`（BookInfoViewModel.kt:1236），因为上游从详情到目录到正文
+    // 共用同一个 Book 对象，`@put:` 写进去的变量天然还在。本地四个阶段是四次独立调用、靠落库
+    // 往返，历史数据里存在「tocUrl 已有、variable 却是空的」这种上游不会出现的状态；
+    // 对这种书再补一次详情，否则正文阶段 java.get('bid') 永远读不到。
+    const hasTocUrl = (book.tocUrl ?? '').length > 0;
+    const hasVariable = (book.variable ?? '').length > 0 && (book.variable ?? '') !== '{}';
+    if (hasTocUrl && hasVariable) {
       return;
     }
     const sourceUrl = book.origin ?? '';
@@ -10306,10 +10337,11 @@ private canWriteInto(dir: string): boolean {
     if (sourceUrl.length === 0 || bookUrl.length === 0) {
       return;
     }
-    BookSourceRuntime.detail(sourceUrl, bookUrl).then((detail: RemoteBookDetail) => {
-      if (detail.tocUrl.length === 0) {
-        return;
-      }
+    BookSourceRuntime.detail(sourceUrl, bookUrl,
+      this.sourceStateOfBook(book)).then((detail: RemoteBookDetail) => {
+      // 上游 `loadBookInfo` 成功回调是 `dbBook.updateTo(loadedBook)`（BookInfoViewModel.kt:1180-1192），
+      // 详情结果整体并回书上，不挑字段。这里同样不因 tocUrl 为空就整批丢弃——
+      // `@put:` 写入的变量（七猫的 bid）与 tocUrl 是两件事，丢了任何一个正文都读不了。
       const next = this.applyOnlineBookDetail(book, detail);
       const updated = this.books.map((item: Book) =>
         BookRepository.isSameBook(item, book) ? next : item);
@@ -10398,7 +10430,8 @@ private canWriteInto(dir: string): boolean {
     const tocUrl = incoming.tocUrl ?? incoming.contentPath ?? '';
     let chapters: RemoteChapter[] = [];
     try {
-      chapters = await BookSourceRuntime.toc(sourceUrl, incoming.contentPath ?? '', tocUrl);
+      chapters = await BookSourceRuntime.toc(sourceUrl, incoming.contentPath ?? '', tocUrl,
+        this.sourceStateOfBook(incoming));
     } catch (error) {
       const message = (error as Error).message;
       AppLog.put('迁移取目录失败：' + message);

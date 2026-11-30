@@ -5,14 +5,41 @@ import { SourceCookieJar } from '../host/SourceEngineHost';
 import { JsonPathEvaluator } from './JsonPathEvaluator';
 import { QuickJsScriptRuntime } from '../script/QuickJsScriptRuntime';
 
+/**
+ * `java.put` / `java.get` 的变量后端。上游 `AnalyzeRule.kt:834` 把 `java` 绑定成 AnalyzeRule 自身，
+ * 所以书源脚本里的 `java.put('bid', …)` 与规则里的 `@put:{"bid":…}` 写的是同一份变量，
+ * `java.get('bid')` 也能读到 `@put` 写进去的值。本地的 JsRuntime 原本只有自己的一份 vars，
+ * 与 AnalyzeRule 的 RuleContext 互不相通，导致七猫官方源的 `bid`（由 `ruleBookInfo.name` 的
+ * `@put:` 写入）在 `ruleContent.content` 里读不到。实现本接口后由 AnalyzeRule 接管这条链。
+ */
+export interface RuntimeVariableStore {
+  get(key: string): string;
+  put(key: string, value: string): void;
+}
+
 export class JsRuntime {
   /** Upper bound for an expression after variable substitution; see substituteVars. */
   private static readonly MAX_SUBSTITUTED_LENGTH: number = 2 * 1024 * 1024;
   private vars: Record<string, string> = {};
   private jsonContext: Object | null = null;
+  /** 非空时 java.get/java.put 走这里，见 RuntimeVariableStore。 */
+  private variableStore: RuntimeVariableStore | null = null;
 
   setVar(k: string, v: string): void { this.vars[k] = v; }
-  getVar(k: string): string { return this.vars[k] || ''; }
+  getVar(k: string): string {
+    // 变量链（store）优先，链上没有时回退到本地 vars：cookie.* 等内部调用仍然依赖
+    // setVar 灌进来的 source.bookSourceUrl 这类值。
+    if (this.variableStore) {
+      const stored = this.variableStore.get(k);
+      if (stored) return stored;
+    }
+    return this.vars[k] || '';
+  }
+
+  /** 把 java.get/java.put 接到 AnalyzeRule 的变量链上；传 null 恢复自持 vars。 */
+  setVariableStore(store: RuntimeVariableStore | null): void {
+    this.variableStore = store;
+  }
   setJsonContext(text: string): void {
     try {
       this.jsonContext = JSON.parse(text || '{}') as Object;
@@ -743,13 +770,19 @@ export class JsRuntime {
     const args = this.splitArgs(rawArgs);
     const key = this.evalStr(args[0] || '');
     const value = this.evalStr(args[1] || '');
-    if (key) this.setVar(key, value);
+    if (key) {
+      // 上游 java.put 写的就是 AnalyzeRule 的变量链（AnalyzeRule.kt:801-807），
+      // 所以这里在有 store 时必须走 store，否则 @put 与 java.get 会分裂成两套变量。
+      if (this.variableStore) this.variableStore.put(key, value);
+      else this.setVar(key, value);
+    }
     return value;
   }
 
   private getVarCall(rawArgs: string): string {
     const args = this.splitArgs(rawArgs);
     const key = this.evalStr(args[0] || '');
+    if (this.variableStore) return this.variableStore.get(key);
     return this.getVar(key);
   }
 

@@ -1,4 +1,4 @@
-import { JsRuntime } from './JsRuntime';
+import { JsRuntime, RuntimeVariableStore } from './JsRuntime';
 import { RuleContext } from './RuleContext';
 import { VerificationSupport } from '../http/VerificationSupport';
 import { EncodedJsonMap, EncodedSourceUrl } from '../book/EncodedSourceUrl';
@@ -8,6 +8,7 @@ import { ScriptEngine, ScriptEngineContext } from './ScriptEngine';
 import { BookUrlResolver } from '../book/BookUrlResolver';
 import { RuleExecutionTarget, RuleValue, RuleValueKind } from './RuleValue';
 import { SourceScriptNotice } from '../book/SourceScriptNotice';
+import { Book, BookChapter } from '../../model/data/Book';
 
 const MAX_HTML_PARSE_LENGTH = 4 * 1024 * 1024;
 
@@ -57,6 +58,11 @@ export class AnalyzeRule {
   private ctx: RuleContext;
   private js: JsRuntime;
   private scriptEngine: ScriptEngine;
+  // 上游 AnalyzeRule.kt:57-68 的 ruleData/book/chapter。`java` 就是 AnalyzeRule 自身（:834），
+  // 所以 java.get/java.put 与 @put:/@get: 必须落在同一条链上：
+  // chapter → book → ruleData(=book) → source。见 put/get。
+  private ruleData: Book | null = null;
+  private chapter: BookChapter | null = null;
   // 阅读阶段（详情/目录/正文）由调用方设置，脚本里的 java.toast 才会转给 SourceScriptNotice 显示。
   private noticeStage: string = '';
   private noticeSourceName: string = '';
@@ -73,6 +79,9 @@ export class AnalyzeRule {
     this.js = new JsRuntime();
     this.bindCookieSource();
     this.js.setVar('baseUrl', baseUrl);
+    // java.put/java.get 必须与 @put:/@get: 同源（上游 AnalyzeRule.kt:834），
+    // 否则书源脚本里 java.get('bid') 读不到规则 @put:{"bid":…} 写进去的值。
+    this.js.setVariableStore(this);
     this.scriptEngine = new ScriptEngine(this.js);
   }
 
@@ -114,6 +123,54 @@ export class AnalyzeRule {
   }
   getContext(): RuleContext { return this.ctx; }
   setJsVar(k: string, v: string): AnalyzeRule { this.js.setVar(k, v); return this; }
+
+  /** 上游 `AnalyzeRule.setRuleData(ruleData)`（AnalyzeRule.kt:965-968）。 */
+  setRuleData(ruleData: Book | null): AnalyzeRule {
+    this.ruleData = ruleData;
+    return this;
+  }
+
+  /** 上游 `AnalyzeRule.setChapter(chapter)`（AnalyzeRule.kt:976-978）。 */
+  setChapter(chapter: BookChapter | null): AnalyzeRule {
+    this.chapter = chapter;
+    return this;
+  }
+
+  /**
+   * 上游 `AnalyzeRule.get(key)`（AnalyzeRule.kt:812-827）：chapter → book → ruleData → source。
+   * 本地把最后一级 source 变量存在 RuleContext 里，所以链尾就是 ctx.get。
+   * `java.get` 经由 JsRuntime 的 RuntimeVariableStore 直接走到这里。
+   */
+  get(key: string): string {
+    if (key === 'bookName') return this.ruleData ? this.ruleData.name : '';
+    if (key === 'title') return this.chapter ? this.chapter.title : '';
+    if (this.chapter) {
+      const chapterValue = this.chapter.getVariable(key);
+      if (chapterValue) return chapterValue;
+    }
+    if (this.ruleData) {
+      const bookValue = this.ruleData.getVariable(key);
+      if (bookValue) return bookValue;
+    }
+    return this.ctx.get(key);
+  }
+
+  /**
+   * 上游 `AnalyzeRule.put(key, value)`（AnalyzeRule.kt:801-807）：chapter → book → ruleData → source。
+   * 上游的 putVariable 返回 Boolean 且 BaseBook 恒返回 true，所以有 chapter 就只落 chapter、
+   * 有 book 就只落 book，不会层层都写。`java.put` 与 `@put:` 都走这里。
+   */
+  put(key: string, value: string): string {
+    if (this.chapter) {
+      this.chapter.putVariable(key, value);
+    } else if (this.ruleData) {
+      this.ruleData.putVariable(key, value);
+    } else {
+      this.ctx.put(key, value);
+    }
+    return value;
+  }
+
   setNoticeScope(stage: string, sourceName: string): AnalyzeRule {
     this.noticeStage = stage || '';
     this.noticeSourceName = sourceName || '';
@@ -131,6 +188,8 @@ export class AnalyzeRule {
     env.content = this.content;
     env.baseUrl = this.baseUrl;
     env.ctx = this.ctx;
+    // 轻量脚本引擎里的 java.get/java.put 与 @put:/@get: 同源（上游 java 就是 AnalyzeRule 自身）。
+    env.variableStore = this;
     return env;
   }
 
@@ -455,7 +514,7 @@ export class AnalyzeRule {
 
     // 处理 @get:{key} 替换
     rule = rule.replace(/@get:\{([^}]+)\}/g, (_: string, key: string) => {
-      return this.ctx.get(key.trim());
+      return this.get(key.trim());
     });
 
     // Android Legado keeps the current content as the input when a rule starts directly with a
@@ -559,7 +618,9 @@ export class AnalyzeRule {
       valueRule = this.stripQuotes(valueRule);
       if (!key) continue;
       const value = this.evaluatePutValue(valueRule);
-      this.ctx.put(key, value);
+      // 上游 putRule 走同一个 put()（AnalyzeRule.kt:455-459），所以 @put: 写入的变量
+      // 必须与 java.get/java.put 同源，否则七猫的 bid 链会断。
+      this.put(key, value);
     }
   }
 
@@ -582,7 +643,7 @@ export class AnalyzeRule {
   private evalDirectGetRule(rule: string): string | null {
     const match = rule.match(/^@get:\{([^}]+)\}([\s\S]*)$/);
     if (!match) return null;
-    let value = this.ctx.get(match[1].trim());
+    let value = this.get(match[1].trim());
     const suffix = match[2] || '';
     if (!suffix) return value;
     const processors = suffix.split('@').map(part => part.trim()).filter(part => part.length > 0);
@@ -1224,7 +1285,7 @@ export class AnalyzeRule {
       const key = this.stripQuotes(putMatch[1]);
       const value = this.evalJsValue(putMatch[2]);
       if (key) {
-        this.ctx.put(key, value);
+        this.put(key, value);
         lastValue = value;
       }
     }

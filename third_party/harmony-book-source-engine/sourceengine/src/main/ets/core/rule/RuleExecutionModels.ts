@@ -30,6 +30,13 @@ export class RuleBatchExecutionRequest {
   source: BookSource = new BookSource();
   book: Book | null = null;
   chapter: BookChapter | null = null;
+  /**
+   * 逐 item 的章节对象，下标与 contents 对齐。上游 `BookChapterList.kt:232-271` 在同一个
+   * AnalyzeRule 实例上逐条 `setChapter(bookChapter)`，章级 java.put 落在各自章节上；
+   * 目录批要一次跑完整个目录，就必须按 item 切换章节，不能一条一条往返。
+   * 为空时所有 item 共用 `chapter`。
+   */
+  chapters: BookChapter[] = [];
   stage: string = '';
   ownerId: string = '';
   /** Preferred typed input. contents remains available for legacy call sites and display fallbacks. */
@@ -44,6 +51,12 @@ export class RuleBatchExecutionRequest {
   itemChunkSize: number = 16;
   readerActionMode: boolean = false;
   debugContext: BookSourceDebugContext | null = null;
+
+  /** 取第 index 个 item 对应的章节：有逐条 chapters 用逐条，否则退回共用 chapter。 */
+  chapterOf(index: number): BookChapter | null {
+    if (index >= 0 && index < this.chapters.length) return this.chapters[index];
+    return this.chapter;
+  }
 }
 
 export class RuleBatchExecutionResult {

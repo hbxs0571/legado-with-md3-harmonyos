@@ -220,6 +220,14 @@ export interface BookChapter {
   isVip?: boolean;
   /** 是否已购买（上游 BookChapter.isPay）；章节付费判定要用。 */
   isPay?: boolean;
+  /**
+   * 章节变量的 JSON 串（对应上游 `BookChapter.variable`）。
+   *
+   * 上游目录阶段逐章 `analyzeRule.setChapter(bookChapter)`（`BookChapterList.kt:232-271`），
+   * 章级 `java.put` 落在这一章；正文阶段同一个 chapter 作 ruleData（`WebBook.kt:420-427`），
+   * 所以章级变量能跨阶段读到。在线书落库时带上它。
+   */
+  variable?: string;
 }
 
 /**
