@@ -54,13 +54,14 @@ export class BookSourceScriptRunner {
   static runRawScript(
     source: BookSource,
     code: string,
-    bindings: Record<string, string> = {}
+    bindings: Record<string, string> = {},
+    baseUrl: string = ''
   ): string {
     const raw = (code || '').trim();
     if (!raw) return '';
     const stripped = raw.replace(/^\s*@?js:\s*/i, '').replace(/^\s*<js>|<\/js>\s*$/gi, '');
     if (!stripped) return '';
-    return this.execute(source, stripped, '', '1', bindings).value || '';
+    return this.execute(source, stripped, '', '1', bindings, baseUrl).value || '';
   }
 
   static executeAction(source: BookSource, action: string): BookSourceScriptResult {
@@ -227,10 +228,13 @@ export class BookSourceScriptRunner {
     code: string,
     key: string,
     page: string,
-    bindings: Record<string, string> = {}
+    bindings: Record<string, string> = {},
+    baseUrl: string = ''
   ): BookSourceScriptResult {
     const env = new ScriptEngineContext();
-    env.baseUrl = this.selectedBaseUrl(source) || source.bookSourceUrl;
+    // 批（书源五项动作）：payAction 要在「本章 URL」上求值（上游 AnalyzeRule.setBaseUrl(chapter.url)），
+    // 所以允许调用方显式传 baseUrl；不传时维持原有「书源基础地址」口径。
+    env.baseUrl = baseUrl.length > 0 ? baseUrl : (this.selectedBaseUrl(source) || source.bookSourceUrl);
     this.seedContext(env, source, key, page);
     // 批3（r359）：调用方额外注入的变量（formatJs 的 index/chapter/title）最后写入，
     // 覆盖同名键但不覆盖 source.* 这类前缀键，与上游 bindings 的优先级一致。

@@ -334,7 +334,7 @@ export class BookRepository {
   /** 按 index 升序读一本书的全部章节；start/end 是字节偏移。 */
   private static readonly selectChaptersByBookUrl: string =
     'SELECT `url`, `title`, `isVolume`, `tocLevel`, `bookUrl`, `index`, `wordCount`, `start`, `end`, ' +
-    '`resourceUrl`, `startFragmentId`, `endFragmentId`, `variable` ' +
+    '`resourceUrl`, `startFragmentId`, `endFragmentId`, `variable`, `isVip`, `isPay` ' +
     'FROM `chapters` WHERE `bookUrl` = ? ORDER BY `index` ASC';
 
   /** 查某本书的章节行数，用于判断目录是否需要重建。 */
@@ -505,7 +505,9 @@ export class BookRepository {
           startFragmentId: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'startFragmentId')),
           endFragmentId: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'endFragmentId')),
           nextUrl: BookRepository.nextUrlFromVariable(
-            RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'variable')))
+            RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'variable'))),
+          isVip: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isVip'), false),
+          isPay: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isPay'), false)
         };
         chapters.push(chapter);
       }
@@ -2270,8 +2272,8 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       '',
       bookUrl,
       chapter.index,
-      0,
-      0,
+      chapter.isVip === true ? 1 : 0,
+      chapter.isPay === true ? 1 : 0,
       chapter.resourceUrl === undefined ? null : chapter.resourceUrl,
       null,
       chapter.wordCount === undefined ? null : chapter.wordCount,

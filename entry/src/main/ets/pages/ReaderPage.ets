@@ -129,7 +129,7 @@ import {
 } from '../reader/ReaderCanvasSurface';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
-  READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable,
+  READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
   ReaderInfoSettings, DEFAULT_READER_INFO_SETTINGS, ReaderPaddingSettings, DEFAULT_READER_PADDING_SETTINGS,
   ReaderSettingsRepository
 } from '../data/ReaderSettingsRepository';
@@ -192,13 +192,13 @@ const READER_IMAGE_STYLE_OPTIONS: ReaderImageStyleOption[] = [
 
 const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'source_custom_button', label: '自定义按钮', glyph: 'profileSource', scopeLabel: '仅在线书籍', migrated: false },
-  // 上游 MoreActionIds（ReadBookContract.kt:545-552）第 2-5 位：书源四项。
-  // 本地 book.isLocal 恒 true、书源引擎未接（见 isMoreActionApplicable），
-  // 所以它们只出现在配置面板里、带「未迁移」，永远不会成为格子。
-  { id: 'source_login', label: '登录', glyph: 'profileWeb', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'source_pay', label: '购买', glyph: 'profileSell', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'edit_source', label: '编辑源', glyph: 'edit', scopeLabel: '仅在线书籍', migrated: false },
-  { id: 'disable_source', label: '禁用源', glyph: 'lock', scopeLabel: '仅在线书籍', migrated: false },
+  // 上游 MoreActionIds（ReadBookContract.kt:548-556）第 2-5 位：书源四项。
+  // 适用性由 `isMoreActionApplicable` 复用 `isReaderActionApplicable` 判定，
+  // 与顶栏/底栏同一口径（上游 ReadMenuActionDefs.kt:36-43 要求两处判定一致）。
+  { id: 'source_login', label: '登录', glyph: 'profileWeb', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'source_pay', label: '购买', glyph: 'profileSell', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'edit_source', label: '编辑源', glyph: 'edit', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'disable_source', label: '禁用源', glyph: 'lock', scopeLabel: '仅在线书籍', migrated: true },
   { id: 'change_source', label: '换源', glyph: 'swap', scopeLabel: '仅在线书籍', migrated: true },
   { id: 'refresh', label: '刷新章节', glyph: 'profileRefresh', scopeLabel: '仅在线书籍', migrated: true },
   { id: 'download', label: '离线缓存', glyph: 'cloudDownload', scopeLabel: '仅在线书籍', migrated: true },
@@ -618,6 +618,22 @@ export struct ReaderPage {
    * （`ReadBookMenuBarTitle.kt:593`），本地书源对象被删掉时这里就是空串，等价于上游的 null。
    */
   @Prop bookSourceName: string = '';
+  /**
+   * 本书所属书源是否开了「自定义按钮」（上游 `state.bookSource?.customButton == true`）。
+   * 没有书源时 false，`source_custom_button` 动作据此不出现。
+   */
+  @Prop bookSourceCustomButton: boolean = false;
+  /**
+   * 本书所属书源的登录地址（上游 `state.bookSource?.loginUrl`）。空串表示没配登录地址，
+   * 书源下拉里的「登录」一项与动作池里的 `source_login` 都据此隐藏。
+   */
+  @Prop bookSourceLoginUrl: string = '';
+  /**
+   * 当前章是否可购买（上游 `state.chapterPayable`，即 `ReaderChapterInput.isPayable`：
+   * 非本地书 + 书源配了 `ruleContent.payAction` + 本章 isVip + 本章未购买）。
+   * 由 `Index.ets` 按当前章算出后注入。
+   */
+  @Prop chapterPayable: boolean = false;
   @Prop selectText: boolean = true;
   /** 选择正文时震动；上游 ReadSettings.kt:41 selectVibrator，消费点见 ReaderHaptics。 */
   @Prop selectVibrator: boolean = false;
@@ -787,6 +803,12 @@ export struct ReaderPage {
    * （`ReadBookMenuBarTitle.kt:796-821`）。
    */
   @State longPressMenuId: string = '';
+  /**
+   * 书源下拉（登录 / 章节付费 / 编辑源 / 禁用源）的展开态。
+   * 上游 `ReadBookMenuBarTitle.kt:639-690 ReadMenuSourceDropdown` 挂在顶栏胶囊圆点上，
+   * 本地用 `bindPopup` 锚在同一位置。
+   */
+  @State sourceMenuVisible: boolean = false;
   @State draftMoreActions: ReaderMoreActionConfig[] = READER_MORE_ACTION_DEFAULTS.map(
     (item: ReaderMoreActionConfig): ReaderMoreActionConfig => ({ id: item.id, enabled: item.enabled })
   );
@@ -1326,10 +1348,18 @@ export struct ReaderPage {
   onOpenBookInfoDirect: () => void = () => {};
   /**
    * 批10（:569）点标题胶囊右端的书源圆点：弹书源下拉（上游 `ReadMenuSourceDropdown`，
-   * `ReadBookMenuBarTitle.kt:639-690`）。本地这四项里「登录 / 章节付费 / 编辑源 / 禁用源」
-   * 只有「编辑源」有落地页，其余由上层如实提示未迁移，不在这里假装能用。
+   * `ReadBookMenuBarTitle.kt:639-690`）。四项（登录 / 章节付费 / 编辑源 / 禁用源）由上层
+   * 按同一份条件菜单实现，这里只发信号。
    */
   onOpenSourceMenu: () => void = () => {};
+  /** 书源下拉「登录」：上游 `ReadBookEffect.ShowLogin` → 书源登录弹层。 */
+  onOpenSourceLogin: () => void = () => {};
+  /** 书源下拉「章节付费」：上游 `ReadBookIntent.PayAction` → 确认弹窗 → 跑 `ruleContent.payAction`。 */
+  onOpenChapterPay: () => void = () => {};
+  /** 书源下拉「编辑源」：上游 `ReadBookIntent.OpenSourceEdit`。 */
+  onOpenSourceEdit: () => void = () => {};
+  /** 书源下拉「禁用源」：上游 `ReadBookIntent.DisableSource` → `BookSource.enabled = false`。 */
+  onDisableSource: () => void = () => {};
   /** 章名点击打开章源网页时，`readUrlInBrowser` 为假就交给上层内置 WebView（上游 `OpenWebView`）。 */
   onOpenWebPage: (url: string) => void = (_url: string) => {};
   /** 章名长按切换打开方式；上游 `ReadBookIntent.ToggleReadUrlInBrowser`。 */
@@ -5658,12 +5688,28 @@ export struct ReaderPage {
     return Math.max(0, Math.min(chapterCount - 1, Math.floor(this.book.progress / 100 * chapterCount)));
   }
 
+  /**
+   * 动作适用性判定的上下文：把上游 `ReadBookUiState` 的三个来源
+   * （`isLocalBook` / `bookSource` / `chapterPayable`）收成一处，
+   * 顶栏、浮动图标行、底栏、「更多操作」四处共用，避免判定口径漂移。
+   */
+  private readerActionContext(): ReaderActionContext {
+    return {
+      isLocalBook: this.book.isLocal,
+      sourceCustomButton: this.bookSourceCustomButton,
+      sourceLoginUrl: this.bookSourceLoginUrl,
+      chapterPayable: this.chapterPayable,
+      format: this.book.format
+    };
+  }
+
   private getBottomActionPages(): ReaderControlKind[][][] {
     const actions: ReaderControlKind[] = [];
+    const context: ReaderActionContext = this.readerActionContext();
     this.bottomActions.forEach((item: ReaderBottomActionConfig) => {
       const option = READER_ACTION_OPTIONS.find((action: ReaderActionOption) => action.id === item.id);
       if (item.enabled && option !== undefined &&
-        isReaderActionApplicable(option.id, this.book.isLocal, this.book.format)) {
+        isReaderActionApplicable(option.id, context)) {
         actions.push(option.id);
       }
     });
@@ -5684,10 +5730,11 @@ export struct ReaderPage {
   }
 
   private getVisibleTopActions(): ReaderBottomActionConfig[] {
+    const context: ReaderActionContext = this.readerActionContext();
     const actions: ReaderBottomActionConfig[] = this.topActions.filter((item: ReaderBottomActionConfig) => {
       const option = READER_ACTION_OPTIONS.find((candidate: ReaderActionOption) => candidate.id === item.id);
       return item.enabled && option !== undefined &&
-        isReaderActionApplicable(option.id, this.book.isLocal, this.book.format);
+        isReaderActionApplicable(option.id, context);
     });
     if (this.titleBarCompact) {
       // 上游 ReadMenuActionDefs.kt:506：精简顶部按钮时直接退回只显示「更多」。
@@ -5827,7 +5874,22 @@ export struct ReaderPage {
         }
         .width(24).height('100%')
         .accessibilityText('书源')
-        .onClick(() => this.onOpenSourceMenu())
+        .onClick(() => { this.sourceMenuVisible = true; })
+        // 上游 `ReadBookMenuBarTitle.kt:596-628` 把 `ReadMenuSourceDropdown` 锚在这个圆点上，
+        // 这里用同一套 bindPopup + UiMenuPanel 承担锚定与 autoCancel（与长按二级菜单同机制）。
+        .bindPopup(this.sourceMenuVisible, {
+          builder: this.readerSourceMenuPanel,
+          placement: Placement.Bottom,
+          popupColor: '#00000000',
+          enableArrow: false,
+          autoCancel: true,
+          width: 200,
+          onStateChange: (event: PopupStateChangeParam) => {
+            if (!event.isVisible && this.sourceMenuVisible) {
+              this.sourceMenuVisible = false;
+            }
+          }
+        })
       }
     }
     .layoutWeight(1).alignItems(VerticalAlign.Center)
@@ -5901,10 +5963,11 @@ export struct ReaderPage {
    */
   private readerFloatingIconKinds(): ReaderControlKind[] {
     const kinds: ReaderControlKind[] = [];
+    const context: ReaderActionContext = this.readerActionContext();
     this.floatingIcons.forEach((item: ReaderBottomActionConfig) => {
       const option = READER_ACTION_OPTIONS.find((action: ReaderActionOption) => action.id === item.id);
       if (item.enabled && option !== undefined &&
-        isReaderActionApplicable(option.id, this.book.isLocal, this.book.format)) {
+        isReaderActionApplicable(option.id, context)) {
         kinds.push(option.id);
       }
     });
@@ -6050,6 +6113,14 @@ export struct ReaderPage {
     else if (kind === 'refresh') { this.onRefreshToc(); }
     else if (kind === 'refresh_current') { this.onRefreshCurrentChapter(); }
     else if (kind === 'download') { this.downloadCurrentBook(); }
+    // 上游 `ReadMenuActionDefs.kt:333-363` 五个书源动作的分派：
+    // source_login -> ShowLogin、source_pay -> PayAction、edit_source -> OpenSourceEdit、
+    // disable_source -> DisableSource、ai_chat -> OpenAiChat。
+    else if (kind === 'source_login') { this.onOpenSourceLogin(); }
+    else if (kind === 'source_pay') { this.onOpenChapterPay(); }
+    else if (kind === 'edit_source') { this.onOpenSourceEdit(); }
+    else if (kind === 'disable_source') { this.onDisableSource(); }
+    else if (kind === 'ai_chat') { this.onOpenAiChat(); }
     else { this.onUnavailableAction(this.getBottomActionLabel(kind) + '功能尚未迁移'); }
   }
 
@@ -6132,19 +6203,19 @@ export struct ReaderPage {
     }
   }
 
+  /**
+   * 「更多操作」格子的适用性。
+   * 上游 `ReadMenuActionDefs.kt:36-43` 明确要求「更多操作」的 `applicable` 复用
+   * `isReadMenuActionApplicable`，避免两处判定不一致；这里同样先交给共用判定，
+   * 再补上「更多操作」独有的几个非菜单条目（删 ruby/h 标签、拉取/覆盖云端进度）。
+   */
   private isMoreActionApplicable(id: string): boolean {
-    if (id === 'source_custom_button') { return false; }
-    // 书源四项：本地 book.isLocal 恒 true（见 data/BookRepository.ets 导入链只做本地书），
-    // 上游条件是 !isLocalBook 一类，写 !isLocal 与写 false 行为完全等价；
-    // 直接写 false 并留这行注释，免得后来接书源的人以为「条件已经写好了，只是这本书没开」。
-    if (id === 'source_login' || id === 'source_pay') { return false; }
-    if (id === 'edit_source' || id === 'disable_source') { return false; }
-    if (id === 'change_source' || id === 'refresh' || id === 'download') { return !this.book.isLocal; }
-    if (id === 'toc_rule') { return this.book.isLocal && this.book.format === 'txt'; }
-    if (id === 'charset') { return this.book.isLocal; }
+    const shared: boolean = isReaderActionApplicable(id as ReaderControlKind, this.readerActionContext());
+    if (!shared) { return false; }
+    // 上游 `MoreActionIds` 独有的两项：删除 ruby 标签 / 删除 h 标签，条件是本地 EPUB。
     if (id === 'del_ruby' || id === 'del_h') { return this.book.isLocal && this.book.format === 'epub'; }
     // 上游条件是 inBookshelf && isReadingProgressSyncConfigured。本地 WebDAV 已落地（lib/WebDav.ets），
-    // inBookshelf 也判得出，但进度同步的读写入口本批不做，放进格子就是个点不动的格。
+    // inBookshelf 也判得出，但进度同步的读写入口尚未接入，放进格子就是个点不动的格。
     if (id === 'get_progress' || id === 'cover_progress') { return false; }
     return true;
   }
@@ -6328,6 +6399,15 @@ export struct ReaderPage {
     } else if (action.id === 'log') {
       // 上游 MoreActionIds.log → AppLogSheet（书架页/详情页同一个日志面板）。
       this.openLogSheet();
+    } else if (action.id === 'source_login') {
+      // 上游 `ReadMenuActionDefs.kt:333-363`：source_login -> ShowLogin。
+      this.onOpenSourceLogin();
+    } else if (action.id === 'source_pay') {
+      this.onOpenChapterPay();
+    } else if (action.id === 'edit_source') {
+      this.onOpenSourceEdit();
+    } else if (action.id === 'disable_source') {
+      this.onDisableSource();
     } else {
       const option = this.getMoreAction(action.id);
       this.moreActionShellTitle = option?.label ?? action.label;
@@ -6388,6 +6468,44 @@ export struct ReaderPage {
       panelWidth: 200,
       onSelect: (key: string) => {
         this.selectLongPressMenu(key);
+      }
+    })
+  }
+
+  /**
+   * 书源下拉的条目。上游 `ReadBookMenuBarTitle.kt:639-690 ReadMenuSourceDropdown` 四项：
+   * 「登录」只在书源配了 `loginUrl` 时出现，「章节付费」只在 `payVisible`（`state.chapterPayable`）时出现，
+   * 「编辑源」「禁用源」恒出现。顺序与图标按上游原样。
+   */
+  private readerSourceMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    if (this.bookSourceLoginUrl.length > 0) {
+      items.push({ key: 'source_login', title: '登录', icon: 'profileWeb' });
+    }
+    if (this.chapterPayable) {
+      items.push({ key: 'source_pay', title: '购买', icon: 'profileSell' });
+    }
+    items.push({ key: 'edit_source', title: '编辑源', icon: 'edit' });
+    items.push({ key: 'disable_source', title: '禁用源', icon: 'lock' });
+    return items;
+  }
+
+  private selectReaderSourceMenuItem(key: string): void {
+    // 上游每一项都是先 `onDismissRequest()` 再回调，这里保持一致。
+    this.sourceMenuVisible = false;
+    if (key === 'source_login') { this.onOpenSourceLogin(); return; }
+    if (key === 'source_pay') { this.onOpenChapterPay(); return; }
+    if (key === 'edit_source') { this.onOpenSourceEdit(); return; }
+    if (key === 'disable_source') { this.onDisableSource(); }
+  }
+
+  @Builder
+  private readerSourceMenuPanel() {
+    UiMenuPanel({
+      items: this.readerSourceMenuItems(),
+      panelWidth: 200,
+      onSelect: (key: string) => {
+        this.selectReaderSourceMenuItem(key);
       }
     })
   }
@@ -12593,7 +12711,22 @@ export struct ReaderPage {
                           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                           .textShadow(this.readerMenuTextShadow())
                       }.padding({ left: 8, right: 16, top: 4, bottom: 8 })
-                        .onClick(() => this.onOpenSourceMenu())
+                        // 上游 `ReadBookMenuBarTitle.kt:288-311` 的源名与胶囊圆点打开的是
+                        // 同一份 `ReadMenuSourceDropdown`，这里共用 `sourceMenuVisible`。
+                        .onClick(() => { this.sourceMenuVisible = true; })
+                        .bindPopup(this.sourceMenuVisible, {
+                          builder: this.readerSourceMenuPanel,
+                          placement: Placement.Bottom,
+                          popupColor: '#00000000',
+                          enableArrow: false,
+                          autoCancel: true,
+                          width: 200,
+                          onStateChange: (event: PopupStateChangeParam) => {
+                            if (!event.isVisible && this.sourceMenuVisible) {
+                              this.sourceMenuVisible = false;
+                            }
+                          }
+                        })
                     }
                   }.width('100%')
                 }

@@ -373,6 +373,10 @@ struct Index {
   @State readerPasswordError: string = '';
   private readerPasswordDialogId: number = -1;
   private readerPasswordDialogBuilder: () => void = () => {};
+  /** 章节购买确认框是否打开（上游 `ReadBookDialog.ConfirmChapterPay`）。 */
+  @State chapterPayConfirmVisible: boolean = false;
+  private chapterPayDialogId: number = -1;
+  private chapterPayDialogBuilder: () => void = () => {};
   @State appStartPassword: string = '';
   @State appStartPasswordError: string = '';
   /** 纯黑是否实际生效（深色 + 用户开启），由 `publishThemeCardStyle` 广播；Index 自身持有开关源状态，故用别名读回。 */
@@ -11783,25 +11787,305 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
-   * 批10（:569）点标题胶囊右端的书源圆点 / 章名行右侧的源名：弹书源下拉。
-   *
-   * 上游 `ReadMenuSourceDropdown`（`ReadBookMenuBarTitle.kt:639-690`）四项：登录、章节付费、
-   * 编辑源、禁用源。本地只有「编辑源」有落地页（`BookSourceEditPage`）；登录要书源 cookie
-   * 交互、付费要 payAction、禁用源要改 `BookSource.enabled` 并刷新书架，这三项本批不做，
-   * 用一句提示说清缺什么，不弹假菜单。
+   * 阅读页当前的书籍书源对象；没有源（本地书、源已删）返回 undefined。
+   * 书源的真值字段（loginUrl / customButton）存在 `BookSource.sourceJson` 里，
+   * `BookSourceRepository.getAll()` 返回的只是七个表列，所以这里要自己解一次 JSON。
    */
-  private openReaderSourceMenu(): void {
+  private readerBookSource(): BookSource | undefined {
     const book: Book | undefined = this.selectedBook;
     if (book === undefined || !BookRepository.isOnlineBook(book)) {
-      return;
+      return undefined;
     }
     const origin: string = book.origin ?? '';
-    const source = BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
+    if (origin.length === 0) {
+      return undefined;
+    }
+    return BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
+  }
+
+  /** 从书源 JSON 里读一个字符串字段；解不出来就是空串。 */
+  private readerBookSourceStringField(key: string): string {
+    const source: BookSource | undefined = this.readerBookSource();
     if (source === undefined) {
-      this.showUnavailableAction('这本书的书源已删除，无法打开书源菜单');
+      return '';
+    }
+    try {
+      const parsed: Object = JSON.parse(source.sourceJson);
+      if (parsed === null || typeof parsed !== 'object') {
+        return '';
+      }
+      const raw = parsed as Record<string, Object>;
+      const value: Object | undefined = raw[key];
+      return typeof value === 'string' ? value : '';
+    } catch (_) {
+      // 脏 JSON 按「没配这个字段」处理，与映射层 `LegadoSourceMapper` 的容错口径一致。
+      return '';
+    }
+  }
+
+  /** 从书源 JSON 里读一个布尔字段；缺省为 false。 */
+  private readerBookSourceBooleanField(key: string): boolean {
+    const source: BookSource | undefined = this.readerBookSource();
+    if (source === undefined) {
+      return false;
+    }
+    try {
+      const parsed: Object = JSON.parse(source.sourceJson);
+      if (parsed === null || typeof parsed !== 'object') {
+        return false;
+      }
+      const raw = parsed as Record<string, Object>;
+      return raw[key] === true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /** 上游 `state.bookSource?.loginUrl.isNullOrBlank()` 取反：书源配了登录地址才算有。 */
+  private readerBookSourceLoginUrl(): string {
+    return this.readerBookSourceStringField('loginUrl');
+  }
+
+  /** 上游 `state.bookSource?.customButton == true`。 */
+  private readerBookSourceCustomButton(): boolean {
+    return this.readerBookSourceBooleanField('customButton');
+  }
+
+  /**
+   * 当前章是否可购买，逐项对齐上游 `ReaderChapterInput.isPayable`
+   * （`ReaderChapterInput.kt:36-44`）：非本地书 + 书源配了 `ruleContent.payAction` +
+   * 本章 `isVip` + 本章未 `isPay`。
+   */
+  private readerChapterPayable(): boolean {
+    const book: Book | undefined = this.selectedBook;
+    if (book === undefined || book.isLocal) {
+      return false;
+    }
+    const source: BookSource | undefined = this.readerBookSource();
+    if (source === undefined) {
+      return false;
+    }
+    // payAction 在 ruleContent 里，直接从原始 JSON 读，与书源编辑页的
+    // `ruleContent.payAction`（`BookSourceEditPage.ets:109`）同一条路径。
+    let payAction: string = '';
+    try {
+      const parsed: Object = JSON.parse(source.sourceJson);
+      if (parsed !== null && typeof parsed === 'object') {
+        const raw = parsed as Record<string, Object>;
+        const content: Object | undefined = raw['ruleContent'];
+        if (content !== null && content !== undefined && typeof content === 'object') {
+          const value: Object | undefined = (content as Record<string, Object>)['payAction'];
+          payAction = typeof value === 'string' ? value : '';
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+    if (payAction.length === 0) {
+      return false;
+    }
+    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapterIndex: number = this.readerChapterIndex();
+    const chapter: BookChapter | undefined = chapters[chapterIndex];
+    if (chapter === undefined) {
+      return false;
+    }
+    return chapter.isVip === true && chapter.isPay !== true;
+  }
+
+  /** 阅读页当前章序号：与 `requestAddReaderBookmark` 同一套取值（先看 chapterIndex，再按标题找）。 */
+  private readerChapterIndex(): number {
+    const book: Book = this.selectedBook;
+    const chapterTitles: string[] = BookRepository.cachedChapterTitles(book);
+    const byTitle: number = chapterTitles.indexOf(this.selectedChapter);
+    if (book.chapterIndex !== undefined && book.chapterIndex !== null) {
+      return Math.max(0, book.chapterIndex);
+    }
+    return Math.max(0, byTitle);
+  }
+
+  /**
+   * 书源下拉「登录」：上游 `ReadBookEffect.ShowLogin` → 书源登录弹层。
+   * 复用书架/详情页同一个 `openSourceLogin`，入口一致。
+   */
+  private openReaderSourceLogin(): void {
+    const source: BookSource | undefined = this.readerBookSource();
+    if (source === undefined) {
+      this.showUnavailableAction('这本书的书源已删除，无法登录');
+      return;
+    }
+    this.openSourceLogin(source.bookSourceUrl);
+  }
+
+  /**
+   * 书源下拉「章节付费」：上游 `ReadBookIntent.PayAction` → `showPayDialog()` →
+   * `ReadBookDialog.ConfirmChapterPay(chapterTitle)` 确认弹窗。
+   * 本地弹确认框，确认后走 `confirmReaderChapterPay`。
+   */
+  private requestReaderChapterPay(): void {
+    const book: Book | undefined = this.selectedBook;
+    if (book === undefined || book.isLocal) {
+      return;
+    }
+    if (!this.readerChapterPayable()) {
+      this.showUnavailableAction('当前章节不需要购买');
+      return;
+    }
+    this.openChapterPayDialog();
+  }
+
+  /**
+   * 章节购买确认框，逐项对齐上游 `ReadBookScreen.kt:236-248`：
+   * 标题 `R.string.chapter_pay`（购买）、正文为章节标题、确认 `R.string.ok`、取消 `R.string.cancel`。
+   */
+  private openChapterPayDialog(): void {
+    if (this.chapterPayDialogId >= 0) { return; }
+    this.chapterPayDialogBuilder = (): void => { this.ChapterPayDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.chapterPayDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => {
+        this.chapterPayDialogId = -1;
+        this.chapterPayConfirmVisible = false;
+      }
+    }).then((id: number) => {
+      this.chapterPayDialogId = id;
+      this.chapterPayConfirmVisible = true;
+    }).catch((error: Error) => {
+      console.error(`[Index] 打开章节购买确认框失败: ${error}`);
+    });
+  }
+
+  private closeChapterPayDialog(): void {
+    if (this.chapterPayDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.chapterPayDialogId);
+      this.chapterPayDialogId = -1;
+    }
+    this.chapterPayConfirmVisible = false;
+  }
+
+  @Builder
+  private ChapterPayDialog() {
+    // 上游 `ReadBookScreen.kt:236-248`：title = chapter_pay（购买）、text = 章节标题、
+    // confirm = ok（确认）、dismiss = cancel（取消）。正文直接走 `text`，不另塞自定义内容区。
+    AppAlertDialog({
+      title: '购买',
+      text: this.selectedChapter,
+      confirmText: '确认',
+      dismissText: '取消',
+      onConfirm: () => {
+        this.closeChapterPayDialog();
+        void this.confirmReaderChapterPay();
+      },
+      onDismiss: () => { this.closeChapterPayDialog(); }
+    })
+  }
+
+  /**
+   * 确认购买：上游 `ReadBookViewModel.kt:2609-2648 confirmPayAction()`。
+   * 取 `ruleContent.payAction` 求值 —— 结果是绝对 URL 就开内置 WebView 去支付，
+   * 结果为 true 表示书源侧已完成，删掉本章缓存让下次重取正文。
+   * payAction 走的是书源 JS 规则，本地交给 `BookSourceRuntime` 求值。
+   */
+  private async confirmReaderChapterPay(): Promise<void> {
+    this.chapterPayConfirmVisible = false;
+    const book: Book | undefined = this.selectedBook;
+    if (book === undefined || book.isLocal) {
+      return;
+    }
+    const chapterIndex: number = this.readerChapterIndex();
+    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapter: BookChapter | undefined = chapters[chapterIndex];
+    if (chapter === undefined) {
+      this.showUnavailableAction('没有找到当前章节');
+      return;
+    }
+    try {
+      const result: string = await BookSourceRuntime.runPayAction(book, chapter);
+      if (result.length === 0) {
+        this.showUnavailableAction('书源没有配置购买操作');
+        return;
+      }
+      if (result.startsWith('http://') || result.startsWith('https://')) {
+        this.openSourceWeb(result);
+        return;
+      }
+      if (result === 'true') {
+        // 上游 `BookHelp.kt:949-955 delContent(book, chapter)`：删掉本章正文缓存，
+        // 下次打开重新拉一次。本地在线书正文缓存在 `online_book_cache`，
+        // 对应 `BookRepository.deleteOnlineChapterCache`（`BookRepository.ets:284`）。
+        BookRepository.deleteOnlineChapterCache(book, chapter);
+        await this.refreshReaderToc();
+        return;
+      }
+      this.showUnavailableAction('购买操作没有返回可识别结果：' + result);
+    } catch (error) {
+      this.showUnavailableAction('购买操作失败：' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  /** 书源下拉「编辑源」：上游 `ReadBookIntent.OpenSourceEdit`。 */
+  private openReaderSourceEdit(): void {
+    const source: BookSource | undefined = this.readerBookSource();
+    if (source === undefined) {
+      this.showUnavailableAction('这本书的书源已删除，无法编辑');
       return;
     }
     this.openBookSourceEdit(source.bookSourceUrl);
+  }
+
+  /**
+   * 书源下拉「禁用源」：上游 `ReadBookIntent.DisableSource` → `ReadBookViewModel.kt:2496-2503`
+   * 把 `BookSource.enabled` 置 false 并写回。上游不弹确认、不刷新书架，这里照办。
+   */
+  private async disableReaderBookSource(): Promise<void> {
+    const source: BookSource | undefined = this.readerBookSource();
+    if (source === undefined) {
+      this.showUnavailableAction('这本书的书源已删除，无需禁用');
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问应用上下文');
+      return;
+    }
+    try {
+      const all: BookSource[] = BookSourceRepository.getAll();
+      const next: BookSource[] = all.map((item: BookSource): BookSource => {
+        if (item.bookSourceUrl !== source.bookSourceUrl) {
+          return item;
+        }
+        // 上游 `BookSourceRepository.kt:124-129 disableSource` 只改 `enabled` 一个字段，
+        // 这里同样只改这一列，其余字段（含 sourceJson）原样带过去。
+        const disabled: BookSource = {
+          bookSourceUrl: item.bookSourceUrl,
+          bookSourceName: item.bookSourceName,
+          bookSourceGroup: item.bookSourceGroup,
+          bookSourceType: item.bookSourceType,
+          enabled: false,
+          customOrder: item.customOrder,
+          sourceJson: item.sourceJson
+        };
+        return disabled;
+      });
+      await BookSourceRepository.save(context, next);
+      this.showUnavailableAction('已禁用书源：' + source.bookSourceName);
+    } catch (error) {
+      this.showUnavailableAction('禁用书源失败：' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  /**
+   * 批10（:569）点标题胶囊右端的书源圆点 / 章名行右侧的源名：弹书源下拉。
+   *
+   * 上游 `ReadMenuSourceDropdown`（`ReadBookMenuBarTitle.kt:639-690`）四项：登录、章节付费、
+   * 编辑源、禁用源。四项的显隐与动作现在都由 `ReaderPage` 自己的下拉承担
+   * （`ReaderPage.ets` 的 `readerSourceMenuItems` / `selectReaderSourceMenuItem`），
+   * 这里保留入口只为兼容旧的单点调用。
+   */
+  private openReaderSourceMenu(): void {
+    this.openReaderSourceEdit();
   }
 
   /**
@@ -15287,7 +15571,14 @@ private canWriteInto(dir: string): boolean {
             onOpenTocRule: () => this.openProfileDetail(ProfileRoute.TXT_TOC_RULE_PREVIEW),
             // 批10（:569）标题胶囊右端的书源圆点：有源才画，点它弹书源下拉。
             bookSourceName: this.readerBookSourceName(),
+            bookSourceCustomButton: this.readerBookSourceCustomButton(),
+            bookSourceLoginUrl: this.readerBookSourceLoginUrl(),
+            chapterPayable: this.readerChapterPayable(),
             onOpenSourceMenu: () => this.openReaderSourceMenu(),
+            onOpenSourceLogin: () => this.openReaderSourceLogin(),
+            onOpenChapterPay: () => this.requestReaderChapterPay(),
+            onOpenSourceEdit: () => this.openReaderSourceEdit(),
+            onDisableSource: () => this.disableReaderBookSource(),
             onOpenWebPage: (url: string) => { this.openSourceWeb(url); },
             onReadUrlInBrowserChange: (enabled: boolean) => { this.setReaderReadUrlInBrowser(enabled); },
             // 批10（:570）长按换源 / 刷新格子的二级菜单四动作。

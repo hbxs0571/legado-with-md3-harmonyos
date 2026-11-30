@@ -216,6 +216,10 @@ export interface BookChapter {
   endFragmentId?: string;
   /** 下一章的 url（上游 putVariable("nextUrl", …)）；最后一章为 undefined。 */
   nextUrl?: string;
+  /** 是否 VIP 章节（上游 BookChapter.isVip）；章节付费判定要用。 */
+  isVip?: boolean;
+  /** 是否已购买（上游 BookChapter.isPay）；章节付费判定要用。 */
+  isPay?: boolean;
 }
 
 /**

@@ -671,7 +671,8 @@ export const READER_CLICK_REGION_DEFAULTS: string[] = [
 ];
 
 export type ReaderControlKind = 'download' | 'refresh' | 'change_source' | 'audio_download' |
-  'source_custom_button' | 'toc_rule' | 'charset' | 'ai_summary' | 'ai_rewrite' | 'more_actions' |
+  'source_custom_button' | 'toc_rule' | 'charset' | 'source_login' | 'source_pay' | 'edit_source' |
+  'disable_source' | 'ai_chat' | 'ai_summary' | 'ai_rewrite' | 'more_actions' |
   'search' | 'autoPage' | 'catalog' | 'voice' | 'eye_protection' | 'settings' | 'addBookmark' |
   'theme' | 'prev_chapter' | 'next_chapter' | 'replace' | 'replace_badge' | 'translate' |
   'refresh_current' | 'multi_role_read' | 'multi_role_cast' | 'cast_table' | 'ai_cast';
@@ -692,6 +693,14 @@ export const READER_ACTION_OPTIONS: ReaderActionOption[] = [
   { id: 'source_custom_button', label: '书源自定义按钮', scopeLabel: '仅支持该按钮的网络书', migrated: false },
   { id: 'toc_rule', label: 'TXT目录规则', scopeLabel: '仅本地TXT', migrated: false },
   { id: 'charset', label: '设置编码', scopeLabel: '仅本地书', migrated: true },
+  // 上游 `ReadMenuActionDefs.kt:53-68` 的 `ReadBookTopBarOnlyActionIds` 第 8-11 位，
+  // 只进顶栏/浮动图标行/底栏/更多操作四处的配置池，适用条件见 `isReadMenuActionApplicable`。
+  { id: 'source_login', label: '登录', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'source_pay', label: '购买', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'edit_source', label: '编辑源', scopeLabel: '仅在线书籍', migrated: true },
+  { id: 'disable_source', label: '禁用源', scopeLabel: '仅在线书籍', migrated: true },
+  // 上游 `ReadBookButtonIds` 首位 ai_chat，点击派 `ReadBookIntent.OpenAiChat`。
+  { id: 'ai_chat', label: 'AI 对话', scopeLabel: '', migrated: true },
   { id: 'ai_summary', label: '章节总结', scopeLabel: '', migrated: false },
   { id: 'ai_rewrite', label: '文本改写', scopeLabel: '', migrated: false },
   { id: 'more_actions', label: '更多操作', scopeLabel: '', migrated: true },
@@ -728,13 +737,42 @@ const DEFAULT_ENABLED_READER_TOP_ACTIONS: string[] = [
   'download', 'refresh', 'change_source', 'toc_rule', 'charset', 'more_actions'
 ];
 
-export function isReaderActionApplicable(id: ReaderControlKind, isLocalBook: boolean, format?: string): boolean {
-  if (id === 'source_custom_button') { return false; }
-  if (id === 'change_source' || id === 'refresh' || id === 'download') {
-    return !isLocalBook;
+/**
+ * 动作适用性判定需要的书籍/书源状态。
+ * 对齐上游 `ReadBookUiState` 里 `isLocalBook` / `bookSource` / `chapterPayable` 三个来源
+ * （`ReadMenuActionDefs.kt:104-116`）。
+ */
+export interface ReaderActionContext {
+  /** 上游 `state.isLocalBook`。 */
+  isLocalBook: boolean;
+  /** 上游 `state.bookSource?.customButton == true`；没有书源时 false。 */
+  sourceCustomButton: boolean;
+  /** 上游 `state.bookSource?.loginUrl`；没有书源或没配登录地址时为空串。 */
+  sourceLoginUrl: string;
+  /** 上游 `state.chapterPayable`（`ReaderChapterInput.isPayable`）。 */
+  chapterPayable: boolean;
+  /** 本地书格式；上游 `state.isLocalTxt` 由它推出。 */
+  format?: string;
+}
+
+/**
+ * 动作是否适用，逐条对齐上游 `isReadMenuActionApplicable`（`ReadMenuActionDefs.kt:104-116`）。
+ * 顶栏、浮动图标行、底栏、「更多操作」四处共用这一个判定，与上游「避免两处判定不一致」同口径。
+ */
+export function isReaderActionApplicable(id: ReaderControlKind, context: ReaderActionContext): boolean {
+  if (id === 'source_custom_button') {
+    return !context.isLocalBook && context.sourceCustomButton;
   }
-  if (id === 'toc_rule') { return isLocalBook && format === 'txt'; }
-  if (id === 'charset') { return isLocalBook; }
+  if (id === 'change_source' || id === 'refresh' || id === 'download') {
+    return !context.isLocalBook;
+  }
+  if (id === 'source_login') {
+    return !context.isLocalBook && context.sourceLoginUrl.length > 0;
+  }
+  if (id === 'source_pay') { return context.chapterPayable; }
+  if (id === 'edit_source' || id === 'disable_source') { return !context.isLocalBook; }
+  if (id === 'toc_rule') { return context.isLocalBook && context.format === 'txt'; }
+  if (id === 'charset') { return context.isLocalBook; }
   return true;
 }
 

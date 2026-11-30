@@ -3,6 +3,7 @@
 import { BookSource, BookSourceScriptRunner } from '@legado/sourceengine';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { AppLog } from '../lib/AppLog';
+import { Book, BookChapter } from '../model/Book';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem } from './SourceModels';
@@ -95,5 +96,38 @@ export class BookSourceRuntime {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
     return WebBookService.getContent(src, chapterUrl);
+  }
+
+  /**
+   * 跑书源的 `ruleContent.payAction`（章节购买）。
+   *
+   * 上游 `ReadBookViewModel.kt:2609-2648 confirmPayAction()`：
+   * `AnalyzeRule(book, source)` → `setBaseUrl(chapter.url)` → `setChapter(chapter)` →
+   * `evalJS(payAction).toString()`。这里用同一个脚本执行器，把 `chapter.*` / `book.*`
+   * 前缀绑定灌进执行环境（`ScriptEngine.seedContextObjects` 按前缀拆成 `chapter` / `book` 对象），
+   * baseUrl 传本章 URL，与上游 `setBaseUrl(chapter.url)` 一致。
+   *
+   * 返回空串表示书源没配 payAction；抛异常由调用方兜。
+   */
+  static async runPayAction(book: Book, chapter: BookChapter): Promise<string> {
+    const sourceUrl: string = book.origin ?? '';
+    if (sourceUrl.length === 0) {
+      return '';
+    }
+    const src = BookSourceRuntime.resolveSource(sourceUrl);
+    if (src === null) throw new Error('书源不存在：' + sourceUrl);
+    const payAction: string = src.contentRule.payAction ?? '';
+    if (payAction.trim().length === 0) {
+      return '';
+    }
+    const bindings: Record<string, string> = {
+      'chapter.url': chapter.url ?? '',
+      'chapter.title': chapter.title ?? '',
+      'chapter.index': String(chapter.index ?? 0),
+      'book.name': book.title ?? '',
+      'book.author': book.author ?? '',
+      'book.bookUrl': book.contentPath ?? book.androidOriginalPath ?? ''
+    };
+    return BookSourceScriptRunner.runRawScript(src, payAction, bindings, chapter.url ?? '');
   }
 }

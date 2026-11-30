@@ -185,6 +185,10 @@ export class OnlineBookService implements OnlineBookProvider {
         tocLevel: volume ? 0 : 1,
         bookUrl: book.contentPath ?? '',
         index: index,
+        // 上游 BookChapter.isVip/isPay 由 ruleToc 求值写入，章节付费判定（isPayable）要用，
+        // 之前投影时丢了这两列，导致在线书永远判不出可付费章节。
+        isVip: chapter.isVip === true,
+        isPay: chapter.isPay === true,
         // 在线章节靠 url + index 标识，start/end 是本地 TXT 字节偏移，这里不设。
       });
     }

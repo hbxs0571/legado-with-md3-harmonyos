@@ -8,8 +8,8 @@ export interface ReaderMoreActionConfig {
 // 与 Android MoreActionIds 同序，所有原版动作默认启用，运行时再按书籍类型过滤。
 export const READER_MORE_ACTION_DEFAULTS: ReaderMoreActionConfig[] = [
   { id: 'source_custom_button', enabled: true },
-  // 书源四项：与 ReaderPage.ets 的 READER_MORE_ACTIONS 同序同步，
-  // 它们永远不适用（本地只做本地书），入池只为在配置面板里如实标出「未迁移」。
+  // 书源四项：与 ReaderPage.ets 的 READER_MORE_ACTIONS 同序同步；
+  // 适用性由 `isMoreActionApplicable` 复用 `isReaderActionApplicable` 判定。
   { id: 'source_login', enabled: true },
   { id: 'source_pay', enabled: true },
   { id: 'edit_source', enabled: true },
