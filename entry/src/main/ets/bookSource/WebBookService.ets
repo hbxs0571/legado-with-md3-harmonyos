@@ -46,6 +46,13 @@ interface EvalBatchResult {
   errors: string[];
 }
 
+/** 列表规则前导 `-` / `+` 的剥离结果。`minus`/`plus` 供消费点决定是否反转、是否补全 URL。 */
+interface ListRulePrefix {
+  rule: string;
+  minus: boolean;
+  plus: boolean;
+}
+
 export class WebBookService {
   /** 发起一个请求并返回响应 + 有效 baseUrl；失败时抛带可读原因的 Error。 */
   private static async fetch(
@@ -216,6 +223,54 @@ export class WebBookService {
     return rule;
   }
 
+  /**
+   * 列表规则求值，对齐上游 `AnalyzeRule.getElements`（`AnalyzeRule.kt:419-445`）：
+   * 按 `splitSourceRule(rule, allInOne = true)` 分段串联，脚本段走完整 ArkWeb 运行时。
+   *
+   * 本地原来直接 `AnalyzeRule.getElements`，那条路径只认「整条就是一个 `<js>` 块」，
+   * `<js>…</js>$.data.books`、`.book-card@js:…` 这类真实多段规则会被当成单段而返回空。
+   */
+  private static async resolveListElements(
+    source: BookSource, stage: string, base: string, body: string, listRule: string,
+    book: Book | null = null, chapter: BookChapter | null = null,
+    variables: SourceStageState | null = null, chapters: BookChapter[] = []
+  ): Promise<string[]> {
+    const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
+    const request = new RuleBatchExecutionRequest();
+    request.source = source;
+    request.stage = stage;
+    request.baseUrl = base;
+    request.contents = [body];
+    request.book = book;
+    request.chapter = chapter;
+    request.chapters = chapters;
+    request.contextValues = WebBookService.parseContextValues(carried.contextValues);
+    return RuleExecutionService.get().resolveElementRule(request, listRule);
+  }
+
+  /**
+   * 剥掉列表规则的前导 `-` / `+`（上游 `BookList.kt:89-96`、`BookChapterList.kt:57-65`）。
+   *
+   * `+` 表示「列表项 URL 不要自动补全」。`-` 的含义由消费点决定，两个消费点的语义相反：
+   * 书列表 `-` → 结果反转（`BookList.kt:145-146 if (reverse) bookList.reverse()`）；
+   * 目录 `-` → **不**反转（`BookChapterList.kt:126-127 if (!reverse) chapterList.reverse()`，
+   * 因为网页目录通常是倒序，默认就要翻）。所以这里只负责剥离与报告，不替消费点做反转。
+   */
+  private static stripListPrefix(listRule: string): ListRulePrefix {
+    let rule = listRule;
+    let minus = false;
+    if (rule.startsWith('-')) {
+      minus = true;
+      rule = rule.substring(1);
+    }
+    let plus = false;
+    if (rule.startsWith('+')) {
+      plus = true;
+      rule = rule.substring(1);
+    }
+    return { rule: rule, minus: minus, plus: plus };
+  }
+
   /** 第一步：搜索。取 searchUrl → getElements(bookList) → 逐字段求值。 */
   static async searchBook(
     source: BookSource, keyword: string, page: number
@@ -227,8 +282,10 @@ export class WebBookService {
     const fetched = await WebBookService.fetch(source, source.searchUrl, keyword, page);
     const resp = fetched.resp;
     const base = fetched.base;
-    const rule = WebBookService.newRule(resp.body, base, keyword, page);
-    const elements = rule.getElements(sr.bookList);
+    // 列表规则走分段求值（上游 AnalyzeRule.getElements）：脚本段进完整 ArkWeb 运行时。
+    const prefix: ListRulePrefix = WebBookService.stripListPrefix(sr.bookList);
+    const elements = await WebBookService.resolveListElements(
+      source, SourceRuntimeStage.SEARCH, base, resp.body, prefix.rule);
     if (elements.length === 0) return [];
     // 防止整页被当成一条（规则写错时常见）：单条且几乎等于整页视为规则失败。
     if (elements.length === 1 && resp.body.length > 1000 && elements[0].length >= resp.body.length * 0.9) {
@@ -286,8 +343,9 @@ export class WebBookService {
     const fetched = await WebBookService.fetch(source, urlTemplate, '', page);
     const resp = fetched.resp;
     const base = fetched.base;
-    const rule = WebBookService.newRule(resp.body, base, '', page);
-    const elements = rule.getElements(er.bookList);
+    const prefix: ListRulePrefix = WebBookService.stripListPrefix(er.bookList);
+    const elements = await WebBookService.resolveListElements(
+      source, SourceRuntimeStage.EXPLORE, base, resp.body, prefix.rule);
     if (elements.length === 0) return [];
     if (elements.length === 1 && resp.body.length > 1000 && elements[0].length >= resp.body.length * 0.9) {
       throw new Error('getElements 把整页当结果');
@@ -517,13 +575,18 @@ export class WebBookService {
     const engineBook: Book = WebBookService.engineBook(source, bookUrl.length > 0 ? bookUrl : tocUrl,
       carried.bookVariable);
     const chapters: RemoteChapter[] = [];
+    // 目录列表规则的前导 `-`/`+`（上游 BookChapterList.kt:57-65）：`-` 剥掉后**不**反转，
+    // 其余情况最后统一反转（网页目录通常倒序，`:126-127 if (!reverse) chapterList.reverse()`）。
+    const prefix: ListRulePrefix = WebBookService.stripListPrefix(tr.chapterList);
     let currentUrl = tocUrl;
     let page = 0;
     while (currentUrl && page < maxPages) {
       const fetched = await WebBookService.fetch(source, currentUrl, '', 1);
       const resp = fetched.resp;
       const base = fetched.base;
-      const elements = WebBookService.newRule(resp.body, base, '', 1).getElements(tr.chapterList);
+      const elements = await WebBookService.resolveListElements(
+        source, SourceRuntimeStage.TOC, base, resp.body, prefix.rule,
+        engineBook, null, carried, []);
       // 上游 BookChapterList.kt 的目录字段同样是 AnalyzeRule 逐条求值；含复杂 JS 的规则必须走
       // 完整运行时，否则会被轻量解释器判成「暂不支持」而返回空串。
       const fields: RuleFieldRequest[] = [
@@ -595,6 +658,10 @@ export class WebBookService {
       if (!next) break;
       currentUrl = next;
       if (chapters.length > 5000) break; // 防御：坏规则导致无限翻页
+    }
+    // 上游 BookChapterList.kt:126-127：没写 `-` 时反转（网页目录通常倒序）。
+    if (!prefix.minus) {
+      chapters.reverse();
     }
     return chapters;
   }

@@ -9,6 +9,7 @@ import { BookUrlResolver } from '../book/BookUrlResolver';
 import { RuleExecutionTarget, RuleValue, RuleValueKind } from './RuleValue';
 import { SourceScriptNotice } from '../book/SourceScriptNotice';
 import { Book, BookChapter } from '../../model/data/Book';
+import { SourceRuleMode, SourceRuleSegment, SourceRuleSegments } from './SourceRuleSegments';
 
 const MAX_HTML_PARSE_LENGTH = 4 * 1024 * 1024;
 
@@ -208,6 +209,60 @@ export class AnalyzeRule {
   getElements(rule: string): string[] {
     return this.execute(rule, RuleExecutionTarget.ELEMENTS)
       .map((value: RuleValue): string => value.asString());
+  }
+
+  /**
+   * 把一条列表规则切成上游 `splitSourceRule` 意义上的多段（`AnalyzeRule.kt:539-577`）。
+   * 上游 `getElements` 以 `allInOne = true` 调用它，因此首字符为 `:` 时整条按正则段处理。
+   */
+  elementSegments(rule: string): SourceRuleSegment[] {
+    return SourceRuleSegments.split(rule, true);
+  }
+
+  /**
+   * 在给定内容上求单个「非脚本」段（default / regex / json / xpath），返回元素串列表。
+   *
+   * 上游 `getElements` 逐段串联：上一段的输出就是下一段的输入。脚本段必须走 ArkWeb 运行时，
+   * 因此由 `RuleExecutionService` 编排；这里只承担同步段，让调用方能对任意中间结果求值。
+   */
+  segmentElements(rule: string, content: string, mode: string): string[] {
+    const previousContent = this.content;
+    this.content = content;
+    try {
+      if (mode === SourceRuleMode.REGEX) {
+        // `split` 已剥掉 allInOne 的前导冒号，这里补回来交给同一套全正则实现。
+        const regexRule = rule.startsWith(':') ? rule : `:${rule}`;
+        return this.evalAllInOneRegexElements(regexRule).map((value: RuleValue): string => value.asString());
+      }
+      const effectiveRule = this.stripProcessor(rule).trim();
+      const cssSelector = this.cssSelectorForElements(effectiveRule);
+      if (cssSelector) {
+        const cssElements = this.matchElements(cssSelector);
+        if (cssElements.length > 0) return cssElements;
+        if (effectiveRule.toLowerCase().startsWith('@css:')) return [];
+      }
+      return this.analyze(rule);
+    } finally {
+      this.content = previousContent;
+    }
+  }
+
+  /**
+   * 应用段内 `@put:{...}`。上游 `putRule(map)` 是 `for ((key, value) in map) put(key, getString(value))`：
+   * 值本身是一条规则，要在当前内容上求值后再写入（`AnalyzeRule.kt:801-807`）。
+   */
+  applySegmentPut(putMap: Record<string, string>, content: string): void {
+    const keys = Object.keys(putMap);
+    if (keys.length === 0) return;
+    const previousContent = this.content;
+    this.content = content;
+    try {
+      for (const key of keys) {
+        this.put(key, this.getString(putMap[key]));
+      }
+    } finally {
+      this.content = previousContent;
+    }
   }
 
   /**

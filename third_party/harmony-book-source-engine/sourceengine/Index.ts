@@ -237,6 +237,11 @@ export {
   RuleValue
 } from './src/main/ets/core/rule/RuleValue';
 export {
+  SourceRuleMode,
+  SourceRuleSegment,
+  SourceRuleSegments
+} from './src/main/ets/core/rule/SourceRuleSegments';
+export {
   ScriptCompatibility
 } from './src/main/ets/core/rule/ScriptCompatibility';
 export {

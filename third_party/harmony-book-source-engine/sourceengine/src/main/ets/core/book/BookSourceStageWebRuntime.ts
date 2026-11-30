@@ -15,6 +15,7 @@ import { SourceScriptNotice } from './SourceScriptNotice';
 import { SourceEngineHost } from '../host/SourceEngineHost';
 import { StageScriptCompletion } from './StageScriptCompletion';
 import { STAGE_CRYPTO_SOURCE } from './StageCryptoSource';
+import { STAGE_JSOUP_SOURCE } from './StageJsoupSource';
 
 export class StageWebRuntimeRequest {
   source: BookSource = new BookSource();
@@ -1346,6 +1347,9 @@ export class BookSourceStageWebRuntime {
       // 不能走宿主 cryptoOp 桥 —— 宿主桥每次调用都要重放整个脚本，上限 20 轮，
       // 书源 jsLib 里逐行算 md5 / 逐段解密动辄上百次调用，必然打爆。
       STAGE_CRYPTO_SOURCE +
+      // org.jsoup 桥（见 StageJsoupSource.ts 的注释）：41 个书源用 Jsoup.parse 解析 HTML。
+      // ArkWeb 有完整 DOM，所以用 DOMParser 建树 + 原生选择器，不自己写 CSS 引擎。
+      STAGE_JSOUP_SOURCE +
       `function digestHex(alg,data){return __legadoCryptoFacade.digestHex(alg,data);}` +
       `function digestBytes(alg,data){return __legadoCryptoFacade.toBytes(hexToBytes(__legadoCryptoFacade.digestHex(alg,data)));}` +
       `function bytes(v){if(v instanceof Uint8Array)return Array.from(v);if(Array.isArray(v))return v;` +
@@ -1894,7 +1898,10 @@ export class BookSourceStageWebRuntime {
       `cn:{hutool:{crypto:{digest:{DigestUtil:javaDigestUtil}}}},` +
       // android.util.Base64（8 源）与 android.text.TextUtils（2 源）：
       // 上游跑在 Android 上，Rhino 里这些是真类；鸿蒙侧按 Android 语义补。
-      `android:{util:{Base64:androidBase64},text:{TextUtils:androidTextUtils}}};` +
+      `android:{util:{Base64:androidBase64},text:{TextUtils:androidTextUtils}},` +
+      // org.jsoup（41 源）：ArkWeb 本身有 DOM，用 DOMParser + 原生选择器实现，
+      // 详见 StageJsoupSource.ts 的说明。
+      `org:{jsoup:{Jsoup:__legadoJsoup.Jsoup,Element:__legadoJsoup.Element,Elements:__legadoJsoup.Elements}}};` +
       `function JavaImporter(){return {importClass:function(){return true;},importPackage:function(){return true;}};}` +
       `function importClass(){return true;}function importPackage(){return true;}` +
       `globalThis.source=source;globalThis.book=book;globalThis.chapter=chapter;globalThis.java=java;` +
@@ -1903,7 +1910,7 @@ export class BookSourceStageWebRuntime {
       `runtimeScope.chapter=chapter;runtimeScope.java=java;runtimeScope.cache=cache;runtimeScope.cookie=cookie;` +
       `runtimeScope.infoMap=infoMap;` +
       `globalThis.__legadoHarmonyStageScope=runtimeScope;` +
-      `globalThis.Packages=Packages;globalThis.baseUrl=S.baseUrl;globalThis.result=(S.seedSpec&&Object.prototype.hasOwnProperty.call(S.responses,S.seedSpec))?responseObject(S.seedSpec):S.content;globalThis.src=S.content;` +
+      `globalThis.Packages=Packages;globalThis.org=Packages.org;globalThis.baseUrl=S.baseUrl;globalThis.result=(S.seedSpec&&Object.prototype.hasOwnProperty.call(S.responses,S.seedSpec))?responseObject(S.seedSpec):S.content;globalThis.src=S.content;` +
       `globalThis.title=S.chapterTitle||'';Object.keys(bookData).forEach(function(k){` +
       `if(/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k)&&globalThis[k]===undefined)globalThis[k]=bookData[k];});` +
       `Object.keys(S.variables||{}).forEach(function(k){globalThis[k]=S.variables[k];});` +

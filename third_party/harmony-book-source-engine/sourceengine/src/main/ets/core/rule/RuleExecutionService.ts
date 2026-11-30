@@ -7,6 +7,7 @@ import { AnalyzeRule } from './AnalyzeRule';
 import { RuleContext } from './RuleContext';
 import { RuleBatchExecutionRequest, RuleBatchExecutionResult, RuleFieldRequest } from './RuleExecutionModels';
 import { RuleValue } from './RuleValue';
+import { SourceRuleMode, SourceRuleSegment, SourceRuleSegments } from './SourceRuleSegments';
 import { BookSourceDebugRuleTrace } from '../book/BookSourceDebugModels';
 
 /**
@@ -142,7 +143,8 @@ export class RuleExecutionService {
         // 因此共享同一条 chapter→book→ruleData→source 变量链。本地必须在这里补上，
         // 否则 ruleBookInfo.name 的 @put:{"bid":…} 无法被 ruleContent.content 的 java.get('bid') 读到。
         analyzer.setRuleData(request.book);
-        analyzer.setChapter(request.chapter);
+        // 上游逐条章节求值（BookChapterList.kt:232-271 每条 setChapter），章节变量属于单条而不是整批。
+        analyzer.setChapter(request.chapterOf(itemIndex));
         this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
         this.applySourceJsVars(analyzer, request.source, request.contextValues);
         const itemValues: Record<string, string> = {};
@@ -358,6 +360,112 @@ export class RuleExecutionService {
       }
       values = transformed;
     }
+    return values;
+  }
+
+  /**
+   * 列表规则分段求值，对齐上游 `AnalyzeRule.kt:419-445 getElements`。
+   *
+   * 上游把一条列表规则按 `splitSourceRule(rule, allInOne = true)` 切成多段并逐段串联：上一段的
+   * 输出就是下一段的输入；`Mode.Js` 走完整脚本运行时（`evalJS(rule, result)`），`Mode.Default`
+   * 走 jsoup 选择器，`Mode.Regex` 走全正则，`Mode.Json`/`Mode.XPath` 走 JSONPath/XPath。
+   * 本地原来只认「整条就是一个 `<js>` 块」，`<js>…</js>$.data.books`、`.book-card@js:…`
+   * 这类真实规则（463 源里 96 条多段规则）会被当成单段而落空。
+   *
+   * 返回元素串列表；脚本段返回数组时逐项转字符串（对象按 JSON 序列化），与本地
+   * `AnalyzeRule.getElements(): string[]` 的消费方式一致。
+   */
+  async resolveElementRule(request: RuleBatchExecutionRequest, rule: string,
+    token: CooperativeCancellationToken | null = null): Promise<string[]> {
+    const effectiveToken = token === null ? new CooperativeCancellationToken() : token;
+    const segments = SourceRuleSegments.split(rule, true);
+    if (segments.length === 0) return [];
+    // 上游在整条列表规则求值期间 `src` 始终是页面原文（`AnalyzeRule.kt:846`），
+    // 脚本段里 `JSON.parse(src)` 之类取到的必须还是页面，不能是上一段的中间结果。
+    const pageContent: string = request.contents.length > 0 ? request.contents[0] : '';
+    let currentItems: string[] = [pageContent];
+    let currentContent: string = pageContent;
+    for (const segment of segments) {
+      effectiveToken.throwIfCancelled();
+      const analyzer = this.segmentAnalyzer(request, currentContent);
+      // 上游每段执行前先 `putRule(sourceRule.putMap)`，且 putMap 的值本身是一条规则。
+      analyzer.applySegmentPut(segment.putMap, currentContent);
+      if (segment.mode === SourceRuleMode.JS || segment.mode === SourceRuleMode.WEB_JS) {
+        currentItems = await this.executeSegmentScript(request, segment.rule, currentItems, pageContent,
+          effectiveToken);
+      } else {
+        currentItems = analyzer.segmentElements(segment.rule, currentContent, segment.mode);
+      }
+      currentContent = currentItems.length === 1 ? currentItems[0] : currentItems.join('\n');
+    }
+    return currentItems;
+  }
+
+  /** 为单个规则段新建求值器：内容、书/章上下文、源变量与列表批一致。 */
+  private segmentAnalyzer(request: RuleBatchExecutionRequest, content: string): AnalyzeRule {
+    const analyzer = new AnalyzeRule(content, request.baseUrl)
+      .setNoticeScope(request.stage, request.source.bookSourceName);
+    analyzer.setRuleData(request.book);
+    analyzer.setChapter(request.chapterOf(0));
+    this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
+    this.applySourceJsVars(analyzer, request.source, request.contextValues);
+    return analyzer;
+  }
+
+  /**
+   * 求一个脚本段（`<js>` / `@js:` / `@webjs:`），把上一段结果绑成 `result` 后送完整运行时。
+   *
+   * 上游 `result` 是上一段的真对象（jsoup Elements 或字符串），脚本里会调 `result.size()`、
+   * `result.replace()`、`result.length`。这里单个元素直接绑字符串，多个元素绑数组并补
+   * `size`/`get`/`first` 三个方法，覆盖这三种真实用法。
+   */
+  private async executeSegmentScript(request: RuleBatchExecutionRequest, code: string, items: string[],
+    pageContent: string, token: CooperativeCancellationToken): Promise<string[]> {
+    token.throwIfCancelled();
+    const runtime = BookSourceStageWebRuntime.get();
+    if (!runtime.isAvailable()) {
+      const available = await runtime.waitUntilAvailable(8000);
+      if (!available) throw new Error('完整脚本运行环境未就绪');
+    }
+    const runtimeRequest = new StageWebRuntimeRequest();
+    runtimeRequest.applyStageBudget(request.stage);
+    runtimeRequest.source = request.source;
+    runtimeRequest.book = request.book;
+    runtimeRequest.chapter = request.chapterOf(0);
+    runtimeRequest.chapters = request.chapters;
+    runtimeRequest.readerActionMode = request.readerActionMode;
+    runtimeRequest.content = JSON.stringify(items);
+    runtimeRequest.contextContent = '';
+    runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
+    runtimeRequest.variables = request.contextValues;
+    runtimeRequest.ownerId = request.ownerId;
+    runtimeRequest.debugContext = request.debugContext;
+    // 包装脚本自身给出明确值，不让运行时去猜完成值。
+    runtimeRequest.rhinoCompletion = false;
+    runtimeRequest.code = `const __segItems=JSON.parse(result||'[]');let __segResult;` +
+      `if(__segItems.length===1){__segResult=__segItems[0];}else{__segResult=__segItems.slice();` +
+      `__segResult.size=function(){return this.length;};` +
+      `__segResult.get=function(i){const n=Number(i);return this[n<0?n+this.length:n];};` +
+      `__segResult.first=function(){return this.length>0?this[0]:null;};}` +
+      `globalThis.result=__segResult;` +
+      `globalThis.src=${JSON.stringify(pageContent)};` +
+      `let __segOut;try{const __segCodeTemplate=${JSON.stringify(code)};` +
+      `const __segCode=__segCodeTemplate.replace(/\\{\\{([\\s\\S]*?)\\}\\}/g,function(_all,__expr){` +
+      `try{const __inner=eval(__expr);return __inner==null?'':String(__inner);}catch(__innerError){return '';}});` +
+      `const __segValue=eval(__segCode);` +
+      `const __segText=(__segValue===undefined||__segValue===null)?globalThis.result:__segValue;` +
+      `__segOut=(__segText===undefined||__segText===null)?'[]':JSON.stringify(Array.isArray(__segText)?` +
+      `__segText.map(function(__segOne){return typeof __segOne==='string'?__segOne:JSON.stringify(__segOne);}):[String(__segText)]);` +
+      `}catch(__segError){__segOut='__LEGADO_FIELD_ERROR__'+String((__segError&&__segError.name?__segError.name+': ':'')+` +
+      `((__segError&&__segError.message)||__segError||'脚本执行失败'));}` +
+      `__segOut`;
+    const runtimeResult = await runtime.execute(runtimeRequest);
+    token.throwIfCancelled();
+    const parsed = JSON.parse(runtimeResult.value || '[]') as Object;
+    if (!Array.isArray(parsed)) throw new Error('列表规则脚本段结果格式错误');
+    const values = (parsed as Object[]).map((value: Object): string => String(value || ''));
+    const segmentError = values.find((value: string): boolean => value.startsWith('__LEGADO_FIELD_ERROR__'));
+    if (segmentError) throw new Error(segmentError.substring('__LEGADO_FIELD_ERROR__'.length));
     return values;
   }
 
