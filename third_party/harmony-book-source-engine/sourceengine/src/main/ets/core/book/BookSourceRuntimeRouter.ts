@@ -61,7 +61,7 @@ export class BookSourceRuntimeRouter {
     'ajax', 'ajaxAll', 'post', 'put', 'get', 'getString', 'getStringList', 'getElement',
     'setContent', 'toast', 'longToast',
     'startBrowser', 'startBrowserAwait',
-    'startBrowserDp', 'showBrowser', 'showReadingBrowser', 'open', 'openUrl',
+    'startBrowserDp', 'showBrowser', 'showReadingBrowser', 'open', 'openUrl', 'getVerificationCode',
     'base64Encode', 'base64EncodeToString', 'base64Decode', 'base64DecodeToString',
     'base64DecodeToByteArray', 'base64UrlEncode', 'base64UrlDecode',
     'hexEncodeToString', 'hexDecodeToString', 'urlEncode', 'urlDecode', 'encodeURI',
@@ -97,7 +97,7 @@ export class BookSourceRuntimeRouter {
     'ajax', 'ajaxAll', 'connect', 'get', 'post', 'head', 'put', 'setVariable', 'putLoginHeader',
     'removeLoginHeader', 'putLoginInfo', 'removeLoginInfo', 'setCookie', 'replaceCookie', 'removeCookie',
     'startBrowser', 'startBrowserAwait',
-    'open', 'openUrl', 'showBrowser', 'showReadingBrowser'
+    'open', 'openUrl', 'showBrowser', 'showReadingBrowser', 'getVerificationCode'
   ];
 
   static decide(stage: string, script: string): SourceRuntimeDecision {

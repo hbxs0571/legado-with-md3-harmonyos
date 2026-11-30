@@ -786,10 +786,14 @@ export struct SearchPage {
   /** 三类 Effect 的统一出口（上游 `SearchEffect`）。 */
   private emitEffect(effect: SearchEffect): void {
     if (effect.kind === 'OpenBookInfo') {
+      // 上游 SearchEffect.OpenBookInfo（SearchContract.kt:161-168）只有 name/author/bookUrl/origin/
+      // coverPath/sharedCoverKey 六个字段，**没有 tocUrl**。本地曾把 tocUrl 填成 bookUrl，导致
+      // 详情页「tocUrl 为空才先取详情」的判据（上游 BookInfoViewModel.kt:1253）永远不成立，
+      // 详情字段（简介/章节数/最新章）全空。这里必须留空，交给详情页去补。
       const item: SearchBookItem = {
         bookUrl: effect.bookUrl, origin: effect.origin, originName: '', name: effect.name,
         author: effect.author, kind: '', coverUrl: effect.coverPath, intro: '',
-        lastChapter: '', wordCount: '', updateTime: '', tocUrl: effect.bookUrl
+        lastChapter: '', wordCount: '', updateTime: '', tocUrl: ''
       };
       this.onOpenBookInfo(item, effect.sharedCoverKey);
       return;
@@ -1061,7 +1065,8 @@ export struct SearchPage {
         bookUrl: incoming.bookUrl, origin: incoming.origin, originName: incoming.sourceName,
         name: incoming.name, author: incoming.author, kind: '',
         coverUrl: incoming.coverUrl ?? '', intro: '', lastChapter: '', wordCount: '',
-        updateTime: '', tocUrl: incoming.bookUrl
+        // 同上：上游 OpenBookInfo 不带 tocUrl，留空让详情页补。
+        updateTime: '', tocUrl: ''
       };
       this.emitEffect(openBookInfoEffect(item, ''));
     }

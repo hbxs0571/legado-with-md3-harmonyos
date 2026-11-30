@@ -279,7 +279,8 @@ export {
 
 export {
   SourceCookieJar, SourceRateWaiter, SourceRequestScheduler, SourceScriptExecutor, SourceNativeScripts,
-  SourceWebSession, SourceExecutionState, SourceDiagnostics, SourceImageScripts, SourceEngineHostAdapter, SourceEngineHost
+  SourceWebSession, SourceExecutionState, SourceDiagnostics, SourceImageScripts, SourceEngineHostAdapter, SourceEngineHost,
+  SourceUserInteraction
 } from './src/main/ets/core/host/SourceEngineHost';
 export { NativeSourceImport } from './src/main/ets/core/nativesource/NativeSourceImport';
 export { SourceCoverUrl } from './src/main/ets/core/nativesource/SourceCoverUrl';

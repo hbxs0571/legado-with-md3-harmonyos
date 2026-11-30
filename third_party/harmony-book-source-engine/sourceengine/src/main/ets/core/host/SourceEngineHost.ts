@@ -82,6 +82,17 @@ export interface SourceDiagnostics {
   end(id: number, stage: string, startedAt: number, details?: string): void;
 }
 
+/** 书源脚本要求与用户交互的出口（跳转确认、图片验证码输入）。 */
+export interface SourceUserInteraction {
+  /**
+   * 上游 `OpenUrlConfirmDialog`：确认后按 scheme 打开，返回是否真的打开了。
+   * `sourceUrl` 对应上游 `sourceOrigin`（书源 key），用于对话框菜单里的禁用/删除源。
+   */
+  openUrl(sourceUrl: string, sourceName: string, url: string, mimeType: string): Promise<boolean>;
+  /** 上游 `VerificationCodeDialog`：按书源 Cookie 拉图并等用户输入；取消时返回空串。 */
+  verificationCode(sourceUrl: string, sourceName: string, imageUrl: string): Promise<string>;
+}
+
 export interface SourceEngineHostAdapter {
   /** Pure native-rule parsing, JSON in/out; no network or application state is transferred. */
   nativeParsing?: (input: string, source: BookSource) => Promise<string>;
@@ -121,6 +132,8 @@ export class SourceEngineHost {
   static readonly LAST_ERROR_KEY: string = 'bookSourceStageLastError';
 
   private static adapter: SourceEngineHostAdapter = {};
+  /** 交互端口单独存：它依赖界面，安装时机与 adapter 不同，见 setUserInteraction。 */
+  private static userInteractionHandler: SourceUserInteraction | null = null;
   private static deferredReaderImages: WeakSet<BookSource> = new WeakSet<BookSource>();
   private static waiterOwners: WeakMap<SourceRateWaiter, SourceRequestScheduler> =
     new WeakMap<SourceRateWaiter, SourceRequestScheduler>();
@@ -141,6 +154,19 @@ export class SourceEngineHost {
 
   static scriptExecutor(): SourceScriptExecutor | undefined {
     return SourceEngineHost.adapter.scripts;
+  }
+
+  /** 书源脚本要弹跳转确认或验证码输入时用它；宿主没装就返回 undefined。 */
+  static userInteraction(): SourceUserInteraction | undefined {
+    return SourceEngineHost.userInteractionHandler;
+  }
+
+  /**
+   * 单独装交互端口。与 `install(adapter)` 分开，是因为适配器由应用启动时装一次，
+   * 而交互需要界面（UIContext），只能等页面起来再装；分开后互不覆盖。
+   */
+  static setUserInteraction(handler: SourceUserInteraction | null): void {
+    SourceEngineHost.userInteractionHandler = handler;
   }
 
   static nativeScripts(): SourceNativeScripts | undefined {

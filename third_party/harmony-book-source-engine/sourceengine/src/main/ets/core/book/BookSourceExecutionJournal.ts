@@ -2,6 +2,8 @@ export class BookSourceHostActionKind {
   static readonly HTTP_REQUEST: string = 'http-request';
   static readonly COOKIE_MUTATION: string = 'cookie-mutation';
   static readonly CRYPTO_REQUEST: string = 'crypto-request';
+  static readonly OPEN_URL: string = 'open-url';
+  static readonly VERIFICATION_REQUEST: string = 'verification-request';
   static readonly VARIABLE_MUTATION: string = 'variable-mutation';
 }
 

@@ -2110,6 +2110,10 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
         if (remote.length > 0) {
           await BookRepository.saveChapters(context, bookUrl, remote);
           await BookRepository.touchTocMeta(context, book, remote);
+          // 上游写库后直接同步读 Room DAO，页面下一次读就能拿到目录；本地在仓储与界面之间
+          // 多了一层 chapterCache，写库后不同步更新它，cachedChapterTitles() 读到的还是空数组，
+          // 详情页「查看目录」会误报「这本书暂时没有可查看的本地目录」。
+          BookRepository.chapterCache.set(bookUrl, remote);
         } else {
           BookRepository.chapterCache.set(bookUrl, remote);
         }

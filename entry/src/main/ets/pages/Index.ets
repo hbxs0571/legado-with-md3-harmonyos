@@ -85,6 +85,11 @@ import { LocalPasswordStore } from '../lib/LocalPasswordStore';
 import { AppLocaleRepository } from '../lib/AppLocaleRepository';
 import { BackupRestoreLock } from '../lib/BackupRestoreLock';
 import { WantLauncher } from '../lib/WantLauncher';
+// `legado://import/bookSource` 分支要拉文本 + 解析，与书源管理页的在线导入同一套。
+import { SourceHttp } from '../bookSource/SourceHttp';
+import { BookSourceImporter } from '../data/BookSourceImporter';
+// `legado://import/addToBookshelf` 分支复用已按上游 `AddBookUseCase` 写好的用例。
+import { AddBookByUrlUseCase } from '../data/AddBookByUrlUseCase';
 import { common } from '@kit.AbilityKit';
 import { NetworkProbe } from '../lib/NetworkProbe';
 import { PrivacyNoticePage } from './PrivacyNoticePage';
@@ -100,6 +105,14 @@ import {
   BookSourceCallback, BookSourceButtonOutcome,
   CALLBACK_EVENT_DEL_BOOK_SHELF, CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON
 } from '../bookSource/BookSourceCallback';
+// 书源脚本的两种用户交互（上游 `JsExtensions.openUrl` / `getVerificationCode`）：
+// 引擎在无界面上下文里跑，请求经 `SourceInteractionHost` 抛到本页，由这里的两个对话框承接。
+import {
+  SourceInteractionHost, SourceOpenUrlRequest, SourceVerificationRequest
+} from '../bookSource/SourceInteractionHost';
+import {
+  SourceOpenUrlConfirmDialog, SourceVerificationCodeDialog
+} from '../components/booksource/SourceInteractionDialogs';
 import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
 // 批3（r359）：自动刷新目录的队列与单本用例（照上游 BookshelfViewModel.upAllBookToc 一系）。
 import { TocRefreshQueue } from '../data/TocRefreshQueue';
@@ -486,6 +499,13 @@ struct Index {
    * 本地 `SourceWebPage` 用 `html` 非空时改走 `loadData`。
    */
   @State sourceWebHtml: string = '';
+  /**
+   * 书源脚本要求跳转确认时的待处理请求（上游 `JsExtensions.openUrl` → `OpenUrlConfirmActivity`）。
+   * 非空即显示确认对话框；用户操作后由 `resolveSourceOpenUrl` 回填结果并清空。
+   */
+  @State pendingSourceOpenUrl: SourceOpenUrlRequest | null = null;
+  /** 书源脚本要求图片验证码时的待处理请求（上游 `getVerificationCode` → `VerificationCodeActivity`）。 */
+  @State pendingSourceVerification: SourceVerificationRequest | null = null;
   @State readerStartAtChapterBeginning: boolean = false;
   @State selectedChapter: string = '';
   @State books: Book[] = [];
@@ -1258,6 +1278,17 @@ struct Index {
   private networkListenerRegistered: boolean = false;
 
   aboutToAppear(): void {
+    // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
+    // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
+    // 上游对应 `JsExtensions.openUrl` / `getVerificationCode` 在 IO 线程拉起 DialogFragment。
+    SourceInteractionHost.install();
+    SourceInteractionHost.setListener((request: SourceOpenUrlRequest | SourceVerificationRequest): void => {
+      if (request instanceof SourceOpenUrlRequest) {
+        this.pendingSourceOpenUrl = request;
+      } else if (request instanceof SourceVerificationRequest) {
+        this.pendingSourceVerification = request;
+      }
+    });
     // `EntryAbility.onCreate` 的 `preloadInitialThemeColors` 已经把真值灌进 AppStorage，
     // 这里只要确认它到了就直接置位，不必再等 `applyThemeMode` 那条异步链。
     // 不这么做的话，「系统浅色 + 应用深色」下根背景会退回
@@ -1521,6 +1552,8 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
+    SourceInteractionHost.setListener(null);
     if (this.eyeProtectionTimerId >= 0) {
       clearInterval(this.eyeProtectionTimerId);
       this.eyeProtectionTimerId = -1;
@@ -12148,6 +12181,223 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
+   * 跳转确认对话框的「取消」：上游 `OpenUrlConfirmDialog.btnNegative` 只 dismiss，
+   * 脚本拿到 false 继续走它自己的分支。
+   */
+  private cancelSourceOpenUrl(): void {
+    const request = this.pendingSourceOpenUrl;
+    this.pendingSourceOpenUrl = null;
+    if (request !== null) {
+      request.resolve(false);
+    }
+  }
+
+  /**
+   * 跳转确认对话框的「确认」，对齐上游 `JsExtensions.openUrl`：
+   * - `legado://` / `yuedu://` 走在线导入（上游 `OnLineImportActivity`）
+   * - 其余 scheme 交系统「打开链接」（上游 `Intent(ACTION_VIEW)` + `resolveActivity` 检查）
+   */
+  private async confirmSourceOpenUrl(): Promise<void> {
+    const request = this.pendingSourceOpenUrl;
+    this.pendingSourceOpenUrl = null;
+    if (request === null) {
+      return;
+    }
+    const url = request.url;
+    let opened = false;
+    if (url.startsWith('legado://') || url.startsWith('yuedu://')) {
+      opened = await this.handleOnlineImportUrl(url);
+    } else {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      if (context !== undefined) {
+        opened = await WantLauncher.openUrl(context, url);
+      }
+      // 上游 `OpenUrlConfirmDialog.kt:96`：没有接收方时 toast「无法打开」。
+      if (!opened) {
+        this.showUnavailableAction('无法打开');
+      }
+    }
+    request.resolve(opened);
+  }
+
+  /**
+   * `legado://import/{path}?src={url}` 的分派，对齐上游 `OnLineImportActivity.kt:53-98`。
+   *
+   * 本地只有书源与「加入书架」两条链路是完整的；其余类型（RSS 源、替换规则、TXT 目录规则、
+   * HTTP TTS、词典规则、主题、阅读配置）在本地各有独立导入页，从脚本里跨页拉起会绕过它们
+   * 自己的预览/保留项流程，所以这里明确告知而不是静默丢弃。
+   */
+  private async handleOnlineImportUrl(rawUrl: string): Promise<boolean> {
+    const queryIndex = rawUrl.indexOf('?');
+    const pathPart = queryIndex >= 0 ? rawUrl.substring(0, queryIndex) : rawUrl;
+    const query = queryIndex >= 0 ? rawUrl.substring(queryIndex + 1) : '';
+    let src = '';
+    for (const pair of query.split('&')) {
+      const eq = pair.indexOf('=');
+      if (eq > 0 && pair.substring(0, eq) === 'src') {
+        src = decodeURIComponent(pair.substring(eq + 1));
+      }
+    }
+    if (src.length === 0) {
+      this.showUnavailableAction('导入地址为空');
+      return false;
+    }
+    // 上游把 `legado://import/...` 的 host 与 path 都当类型名用（`:84-96`），这里合并判一次。
+    const lower = pathPart.toLowerCase();
+    const isBookSource = lower.endsWith('/booksource') || lower.endsWith('//booksource');
+    const isAddToShelf = lower.endsWith('/addtobookshelf');
+    if (isBookSource) {
+      return await this.importBookSourceFromUrl(src);
+    }
+    if (isAddToShelf) {
+      return await this.addBookFromUrl(src);
+    }
+    this.showUnavailableAction('该类型的在线导入尚未迁移：' + pathPart);
+    return false;
+  }
+
+  /** 上游 `OnLineImportActivity.openComposeBookSourceImport`：拉文本 → 解析 → 落库。 */
+  private async importBookSourceFromUrl(url: string): Promise<boolean> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问应用上下文');
+      return false;
+    }
+    try {
+      const resp = await SourceHttp.getClient().execute({
+        url: url, method: 'GET', headers: {}, useCookieJar: false
+      });
+      if (!resp.success || resp.statusCode < 200 || resp.statusCode >= 300) {
+        this.showUnavailableAction(`书源导入失败：HTTP ${resp.statusCode} ${resp.error ?? ''}`);
+        return false;
+      }
+      const parsed = BookSourceImporter.parse(resp.body);
+      if (parsed.rules.length === 0) {
+        this.showUnavailableAction(`未解析到有效书源（跳过 ${parsed.skipped} 条）`);
+        return false;
+      }
+      const outcome = await BookSourceRepository.importRules(context, parsed.rules);
+      this.showUnavailableAction(
+        `导入完成：新增 ${outcome.added}、更新 ${outcome.updated}、跳过 ${outcome.skipped + parsed.skipped}`);
+      return true;
+    } catch (error) {
+      this.showUnavailableAction('书源导入失败：' + (error instanceof Error ? error.message : String(error)));
+      return false;
+    }
+  }
+
+  /**
+   * 上游 `AddToBookshelfDialog`：按网址建书。
+   * 本地 `AddBookByUrlUseCase.execute` 已按上游 `AddBookUseCase` 三步写好（baseUrl 匹配 →
+   * bookUrlPattern 兜底 → 取详情落库），这里直接复用。
+   */
+  private async addBookFromUrl(url: string): Promise<boolean> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问应用上下文');
+      return false;
+    }
+    try {
+      const result = await AddBookByUrlUseCase.execute(context, url);
+      if (result.addedBooks.length > 0) {
+        this.books = this.books.concat(result.addedBooks);
+      }
+      if (result.failures.length > 0) {
+        this.showUnavailableAction('加入书架失败：' + result.failures.join('；'));
+        return false;
+      }
+      this.showUnavailableAction(`已加入书架 ${result.successCount} 本`);
+      return true;
+    } catch (error) {
+      this.showUnavailableAction('加入书架失败：' + (error instanceof Error ? error.message : String(error)));
+      return false;
+    }
+  }
+
+  /** 验证码对话框的「取消」：上游 `onDestroy` 回填空串，脚本按「验证结果为空」失败。 */
+  private cancelSourceVerification(): void {
+    const request = this.pendingSourceVerification;
+    this.pendingSourceVerification = null;
+    if (request !== null) {
+      request.resolve('');
+    }
+  }
+
+  /** 验证码对话框的「确认」：上游 `menu_ok` → `SourceVerificationHelp.setResult(...)`。 */
+  private confirmSourceVerification(code: string): void {
+    const request = this.pendingSourceVerification;
+    this.pendingSourceVerification = null;
+    if (request !== null) {
+      request.resolve(code);
+    }
+  }
+
+  /**
+   * 对话框菜单里的「禁用源」（上游 `SourceHelp.enableSource(key, type, false)`）。
+   * 与 `disableReaderBookSource` 的区别：这里按 URL 定位，不依赖当前阅读的书。
+   */
+  private async disableSourceByUrl(sourceUrl: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问应用上下文');
+      return;
+    }
+    const all: BookSource[] = BookSourceRepository.getAll();
+    const target = all.find((item: BookSource): boolean => item.bookSourceUrl === sourceUrl);
+    if (target === undefined) {
+      this.showUnavailableAction('该书源已不存在');
+      return;
+    }
+    try {
+      const next: BookSource[] = all.map((item: BookSource): BookSource => {
+        if (item.bookSourceUrl !== sourceUrl) {
+          return item;
+        }
+        const disabled: BookSource = {
+          bookSourceUrl: item.bookSourceUrl,
+          bookSourceName: item.bookSourceName,
+          bookSourceGroup: item.bookSourceGroup,
+          bookSourceType: item.bookSourceType,
+          enabled: false,
+          customOrder: item.customOrder,
+          sourceJson: item.sourceJson
+        };
+        return disabled;
+      });
+      await BookSourceRepository.save(context, next);
+      this.showUnavailableAction('已禁用书源：' + target.bookSourceName);
+    } catch (error) {
+      this.showUnavailableAction('禁用书源失败：' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  /**
+   * 对话框菜单里的「删除源」（上游 `SourceHelp.deleteSource` → `deleteBookSource`）。
+   * 上游会同时清该书源的变量缓存（`AppCacheManager.clearSourceVariables`），本地没有等价缓存，
+   * 只删书源行。
+   */
+  private async deleteSourceByUrl(sourceUrl: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问应用上下文');
+      return;
+    }
+    const all: BookSource[] = BookSourceRepository.getAll();
+    const target = all.find((item: BookSource): boolean => item.bookSourceUrl === sourceUrl);
+    if (target === undefined) {
+      this.showUnavailableAction('该书源已不存在');
+      return;
+    }
+    try {
+      const next: BookSource[] = all.filter((item: BookSource): boolean => item.bookSourceUrl !== sourceUrl);
+      await BookSourceRepository.save(context, next);
+      this.showUnavailableAction('已删除书源：' + target.bookSourceName);
+    } catch (error) {
+      this.showUnavailableAction('删除书源失败：' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  /**
    * 刷新整本目录（上游 ReadBookViewModel.kt:1757-1760 loadChapterList → ReadBookLoadDelegate.kt:250-298）。
    *
    * 与「刷新本章」（重抓当前章正文）不同：这里走 TocRefreshUseCase —— 它已按上游十步写好
@@ -12375,13 +12625,9 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('目录信息暂不可用');
       return;
     }
-    try {
-      this.readerContent = await BookRepository.readChapter(this.selectedBook, chapterTitle);
-      this.replaceRules = ReplaceRuleRepository.getAll();
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? `读取章节失败：${error.message}` : '章节文件无法读取');
-      return;
-    }
+    // 上游 `BookInfoViewModel.kt:1446-1462 onTocClick()` 只判 `currentChapterList` 非空就开目录，
+    // 不先读正文；正文由阅读页自己按需加载。这里原先多读一章，正文取不到时会把「查看目录」
+    // 整个挡掉（在线书正文失败就进不了目录），与上游不一致，已去掉。
     this.selectedChapter = chapterTitle;
     this.readerReturnRoute = AppRoute.BOOK_INFO;
     this.catalogReturnRoute = AppRoute.BOOK_INFO;
@@ -18491,6 +18737,61 @@ private canWriteInto(dir: string): boolean {
         onBack: () => { this.debugSourceUrl = ''; },
         onUnavailableAction: (message: string) => this.showUnavailableAction(message)
       })
+    }
+    // 书源脚本的两个交互对话框（上游 `OpenUrlConfirmActivity` / `VerificationCodeActivity`）：
+    // 盖在最上层，等用户操作后把结果回填给 `SourceInteractionHost` 挂起的 Promise。
+    if (this.pendingSourceOpenUrl !== null) {
+      Stack() {
+        Column() {
+          SourceOpenUrlConfirmDialog({
+            sourceName: this.pendingSourceOpenUrl.sourceName,
+            url: this.pendingSourceOpenUrl.url,
+            onCancel: () => { this.cancelSourceOpenUrl(); },
+            onConfirm: () => { this.confirmSourceOpenUrl(); },
+            onDisableSource: () => {
+              const sourceUrl = this.pendingSourceOpenUrl?.sourceUrl ?? '';
+              this.cancelSourceOpenUrl();
+              this.disableSourceByUrl(sourceUrl);
+            },
+            onDeleteSource: () => {
+              const sourceUrl = this.pendingSourceOpenUrl?.sourceUrl ?? '';
+              this.cancelSourceOpenUrl();
+              this.deleteSourceByUrl(sourceUrl);
+            }
+          })
+        }
+        .width('100%').height('100%')
+        .justifyContent(FlexAlign.Center)
+      }
+      .width('100%').height('100%')
+      .backgroundColor('#66000000')
+    }
+    if (this.pendingSourceVerification !== null) {
+      Stack() {
+        Column() {
+          SourceVerificationCodeDialog({
+            sourceName: this.pendingSourceVerification.sourceName,
+            imageUrl: this.pendingSourceVerification.imageUrl,
+            sourceUrl: this.pendingSourceVerification.sourceUrl,
+            onCancel: () => { this.cancelSourceVerification(); },
+            onConfirm: (code: string) => { this.confirmSourceVerification(code); },
+            onDisableSource: () => {
+              const sourceUrl = this.pendingSourceVerification?.sourceUrl ?? '';
+              this.cancelSourceVerification();
+              this.disableSourceByUrl(sourceUrl);
+            },
+            onDeleteSource: () => {
+              const sourceUrl = this.pendingSourceVerification?.sourceUrl ?? '';
+              this.cancelSourceVerification();
+              this.deleteSourceByUrl(sourceUrl);
+            }
+          })
+        }
+        .width('100%').height('100%')
+        .justifyContent(FlexAlign.Center)
+      }
+      .width('100%').height('100%')
+      .backgroundColor('#66000000')
     }
     }.width('100%').height('100%')
   }

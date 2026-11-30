@@ -59,6 +59,18 @@ export class StageWebRuntimeRequest {
    * 朗读合成要拿二进制音频字节，所以由调用方提供，返回体同时保留字节与文本。
    */
   binaryFetcher: ((spec: string) => Promise<HttpBinaryResponse>) | null = null;
+  /**
+   * `java.openUrl(url, mimeType)` 的宿主处理（上游 `JsExtensions.kt:1162-1185`）。
+   * 上游在脚本线程里直接 startActivity 再返回，脚本视角是同步的；这里脚本会拿到占位值，
+   * 宿主 await 完这个回调后整段脚本重放一次。返回 true 表示已交给系统打开。
+   */
+  onOpenUrl: ((url: string, mimeType: string) => Promise<boolean>) | null = null;
+  /**
+   * `java.getVerificationCode(imageUrl)` 的宿主处理（上游 `JsExtensions.kt:372-378`）。
+   * 上游阻塞等待用户在验证码对话框里输入；这里同样 await 宿主回调拿到用户输入后重放脚本。
+   * 返回空串表示用户取消，脚本按「验证结果为空」失败。
+   */
+  onVerificationCode: ((imageUrl: string) => Promise<string>) | null = null;
 
   applyStageBudget(stage: string): void {
     this.stage = stage || SourceRuntimeStage.URL;
@@ -139,6 +151,10 @@ class StageWebRuntimeStep extends StageWebRuntimeResult {
   pendingHeaders: string = '{}';
   pendingCookie: string = '';
   pendingCrypto: string = '';
+  /** JSON：`{url, mimeType}`，脚本调了 `java.openUrl(url, mimeType)` 时的待办动作。 */
+  pendingOpenUrl: string = '';
+  /** JSON：`{imageUrl}`，脚本调了 `java.getVerificationCode(imageUrl)` 时的待办动作。 */
+  pendingVerification: string = '';
   loginHeader: string = '';
   cookieOperations: string = '[]';
   cacheState: string = '{}';
@@ -627,6 +643,22 @@ export class BookSourceStageWebRuntime {
         const responseKey = `crypto:${step.pendingCrypto}`;
         if (journal.markRequestStarted(`${BookSourceHostActionKind.CRYPTO_REQUEST}\n${step.pendingCrypto}`)) {
           journal.recordResponse(responseKey, await BookSourceLoginCrypto.execute(step.pendingCrypto));
+        }
+        continue;
+      }
+      if (step.pendingOpenUrl) {
+        // 上游 `JsExtensions.kt:1162-1185`：`legado://`/`yuedu://` 交给在线导入，其余交给系统打开。
+        // 脚本视角同步，这里处理完把结果写进响应表再重放，脚本下一轮就能拿到 true/false。
+        const responseKey = `openUrl:${step.pendingOpenUrl}`;
+        if (journal.markRequestStarted(`${BookSourceHostActionKind.OPEN_URL}\n${step.pendingOpenUrl}`)) {
+          journal.recordResponse(responseKey, await this.runOpenUrl(request, step.pendingOpenUrl));
+        }
+        continue;
+      }
+      if (step.pendingVerification) {
+        const responseKey = `verification:${step.pendingVerification}`;
+        if (journal.markRequestStarted(`${BookSourceHostActionKind.VERIFICATION_REQUEST}\n${step.pendingVerification}`)) {
+          journal.recordResponse(responseKey, await this.runVerificationCode(request, step.pendingVerification));
         }
         continue;
       }
@@ -1231,7 +1263,7 @@ export class BookSourceStageWebRuntime {
       // 改为标准的 base64 → 字节 → UTF-8 解码，与下方 b64d() 同一写法。
       `function dec(v){try{const s=atob(String(v??''));const a=[];for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);` +
       `return new TextDecoder().decode(new Uint8Array(a));}catch(e){return '';}}` +
-      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[],pendingClipboard='',openName='',openUrl='',openTitle='',openOrigin='';` +
+      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[],pendingClipboard='',openName='',openUrl='',openTitle='',openOrigin='',pendingOpenUrl='',pendingVerification='';` +
       `const cookieOps=[];const sourceData=Object.assign({},S.sourceState||{});` +
       `const cacheData=Object.assign({},S.cache||{});` +
       `const infoMap=Object.create(null);` +
@@ -1467,6 +1499,21 @@ export class BookSourceStageWebRuntime {
       `return {body:function(){return browserHtml;}};},` +
       `open:function(n,u,t,o){openName=String(n??'');openUrl=String(u??'');openTitle=String(t??'');` +
       `openOrigin=String(o??'');return openUrl||openName;},` +
+      // 上游 `JsExtensions.kt:1162-1185 java.openUrl(url, mimeType)`：`legado://`/`yuedu://` 走在线导入，
+      // 其余交给系统按 scheme 打开（先弹「是否跳转」确认）。脚本视角同步，这里按 cryptoOp 的
+      // 「记录待办 → 宿主处理 → 重放」模式实现：pendingOpenUrl 非空时返回占位值 ''。
+      `openUrl:function(u,m){const request=JSON.stringify({url:String(u??''),mimeType:String(m??'')});` +
+      `const responseKey='openUrl:'+request;` +
+      `if(Object.prototype.hasOwnProperty.call(S.responses,responseKey)){let r;try{r=JSON.parse(S.responses[responseKey]);}catch(e){return '';}` +
+      `return r&&r.success===true;}` +
+      `if(!pendingOpenUrl)pendingOpenUrl=request;return false;},` +
+      // 上游 `JsExtensions.kt:372-378 java.getVerificationCode(imageUrl)`：弹图片验证码对话框，
+      // 阻塞到用户输入后返回文本；用户取消时上游抛「验证结果为空」。
+      `getVerificationCode:function(u){const request=JSON.stringify({imageUrl:String(u??'')});` +
+      `const responseKey='verification:'+request;` +
+      `if(Object.prototype.hasOwnProperty.call(S.responses,responseKey)){let r;try{r=JSON.parse(S.responses[responseKey]);}catch(e){throw new Error('验证码桥接返回异常');}` +
+      `if(!r||r.success!==true)throw new Error(r&&r.error?r.error:'验证结果为空');return String(r.value??'');}` +
+      `if(!pendingVerification)pendingVerification=request;return '';},` +
       // 上游 `RssJsExtensions` 没有 copyText；`SourceLoginJsExtensions.copyText(text)` 才把文本塞进剪贴板。
       // WebView 里碰不到系统剪贴板，回传给宿主写。
       `copyText:function(v){pendingClipboard=String(v??'');return true;},` +
@@ -1476,7 +1523,7 @@ export class BookSourceStageWebRuntime {
       `refreshExplore:function(){refreshExploreRequested=true;return true;},refreshBookToc:function(){return true;},` +
       // A batch emitted after this pass asked the host for something was computed from a placeholder and is
       // marked speculative; the native side only delivers the settled prefix (see deliverSearchBatches).
-      `emitSearch:function(v){searchBatches.push({text:text(v),speculative:!!(pending||pendingCookie||pendingCrypto||pendingStringRules.length)});return true;},` +
+      `emitSearch:function(v){searchBatches.push({text:text(v),speculative:!!(pending||pendingCookie||pendingCrypto||pendingStringRules.length||pendingOpenUrl||pendingVerification)});return true;},` +
       `refreshContent:function(){return true;},upConfig:function(){return true;},searchBook:function(){return true;}};` +
       `function TimeoutCancellationException(){}const Packages={io:{legato:{kazusa:{utils:{` +
       `TimeoutCancellationException:TimeoutCancellationException}}}}};` +
@@ -1510,7 +1557,71 @@ export class BookSourceStageWebRuntime {
       `refreshExploreRequested:refreshExploreRequested?'true':'false',searchBatches:JSON.stringify(searchBatches),` +
       `value:value,requestedUrl:url,requestedHtml:browserHtml,toastMessage:toast,errorMessage:error,` +
       `pendingClipboard:pendingClipboard,openName:openName,openUrl:openUrl,openTitle:openTitle,openOrigin:openOrigin,` +
+      `pendingOpenUrl:pendingOpenUrl,pendingVerification:pendingVerification,` +
       `lastResponseSpec:lastSpec}));})()`;
+  }
+
+  private async runOpenUrl(request: StageWebRuntimeRequest, encoded: string): Promise<string> {
+    let url = '';
+    let mimeType = '';
+    try {
+      const record = JSON.parse(encoded || '{}') as Record<string, Object>;
+      url = String(record['url'] || '');
+      mimeType = String(record['mimeType'] || '');
+    } catch (_) {
+      return JSON.stringify({ success: false, error: '跳转参数解析失败' });
+    }
+    if (url.length === 0) return JSON.stringify({ success: false, error: '跳转地址为空' });
+    // 上游 `JsExtensions.kt:1161` 的 `require(url.length < 64 * 1024)`。
+    if (url.length >= 64 * 1024) return JSON.stringify({ success: false, error: 'openUrl parameter url too long' });
+    const sourceName = request.source ? request.source.bookSourceName : '';
+    const sourceUrl = request.source ? request.source.bookSourceUrl : '';
+    const hostInteraction = SourceEngineHost.userInteraction();
+    try {
+      let opened = false;
+      if (request.onOpenUrl !== null) {
+        opened = await request.onOpenUrl(url, mimeType);
+      } else if (hostInteraction) {
+        opened = await hostInteraction.openUrl(sourceUrl, sourceName, url, mimeType);
+      } else {
+        return JSON.stringify({ success: false, error: '当前界面无法处理书源跳转' });
+      }
+      return JSON.stringify({ success: opened === true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return JSON.stringify({ success: false, error: message });
+    }
+  }
+
+  private async runVerificationCode(request: StageWebRuntimeRequest, encoded: string): Promise<string> {
+    let imageUrl = '';
+    try {
+      const record = JSON.parse(encoded || '{}') as Record<string, Object>;
+      imageUrl = String(record['imageUrl'] || '');
+    } catch (_) {
+      return JSON.stringify({ success: false, error: '验证码参数解析失败' });
+    }
+    // 上游 `SourceVerificationHelp.kt:59` 的 `require(url.length < 64 * 1024)`。
+    if (imageUrl.length >= 64 * 1024) return JSON.stringify({ success: false, error: 'getVerificationCode parameter url too long' });
+    const sourceName = request.source ? request.source.bookSourceName : '';
+    const sourceUrl = request.source ? request.source.bookSourceUrl : '';
+    const hostInteraction = SourceEngineHost.userInteraction();
+    try {
+      let value = '';
+      if (request.onVerificationCode !== null) {
+        value = await request.onVerificationCode(imageUrl);
+      } else if (hostInteraction) {
+        value = await hostInteraction.verificationCode(sourceUrl, sourceName, imageUrl);
+      } else {
+        return JSON.stringify({ success: false, error: '当前界面无法弹出验证码输入' });
+      }
+      // 上游 `SourceVerificationHelp.kt:90`：结果为空按「验证结果为空」失败。
+      if (value.length === 0) return JSON.stringify({ success: false, error: '验证结果为空' });
+      return JSON.stringify({ success: true, value: value });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return JSON.stringify({ success: false, error: message });
+    }
   }
 
   private parseStep(raw: string): StageWebRuntimeStep {
@@ -1537,6 +1648,8 @@ export class BookSourceStageWebRuntime {
       step.pendingHeaders = String(record['pendingHeaders'] || '{}');
       step.pendingCookie = String(record['pendingCookie'] || '');
       step.pendingCrypto = String(record['pendingCrypto'] || '');
+      step.pendingOpenUrl = String(record['pendingOpenUrl'] || '');
+      step.pendingVerification = String(record['pendingVerification'] || '');
       step.cookieOperations = String(record['cookieOperations'] || '[]');
       step.variable = String(record['variable'] || '');
       step.loginHeader = String(record['loginHeader'] || '');
