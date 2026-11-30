@@ -13,6 +13,13 @@ export struct SourceWebPage {
 
   @Prop title: string = '网页';
   @Prop url: string = '';
+  /**
+   * 内联 HTML。上游 `java.showBrowser(url, html, preloadJs, config)` 允许只给 HTML，
+   * `BottomWebViewDialog.kt:526` 走 `loadDataWithBaseURL(url, html, "text/html", "utf-8", url)`；
+   * 这里用 `loadData` 对齐（baseUrl 由 `loadData` 的 `baseUrl` 参数给同一 url）。
+   * 非空时忽略 `url` 的导航，改加载这份 HTML。
+   */
+  @Prop html: string = '';
   /** 页面加载完成后把完整 HTML 回传；不传则只做浏览。 */
   onHtmlLoaded: (html: string) => void = (_html: string) => {};
   onBack: () => void = () => {};
@@ -57,19 +64,39 @@ export struct SourceWebPage {
       if (this.loading) {
         LoadingProgress().width(28).height(28).color(this.themeColorAccent)
       }
-      Web({ src: this.url, controller: this.controller })
-        .javaScriptAccess(true)
-        .domStorageAccess(true)
-        .width('100%').layoutWeight(1)
-        .onPageBegin(() => { this.loading = true; })
-        .onPageEnd(() => {
-          this.loading = false;
-          this.pageTitle = this.controller.getTitle();
-          // 回传 HTML：抓 document.documentElement.outerHTML。
-          this.controller.runJavaScript('document.documentElement.outerHTML')
-            .then((html: string) => { this.onHtmlLoaded(html); })
-            .catch(() => { /* 跨域或脚本被拦时忽略回传 */ });
-        })
+      // html 非空时按上游 `loadDataWithBaseURL(url, html, "text/html", "utf-8", url)` 加载：
+      // Web 组件的 `src` 只吃 URL，内联 HTML 要等控制器挂上后走 `loadData`。
+      if (this.html.length > 0) {
+        Web({ src: '', controller: this.controller })
+          .javaScriptAccess(true)
+          .domStorageAccess(true)
+          .width('100%').layoutWeight(1)
+          .onControllerAttached(() => {
+            this.controller.loadData(this.html, 'text/html', 'utf-8', this.url, this.url);
+          })
+          .onPageBegin(() => { this.loading = true; })
+          .onPageEnd(() => {
+            this.loading = false;
+            this.pageTitle = this.controller.getTitle();
+            this.controller.runJavaScript('document.documentElement.outerHTML')
+              .then((html: string) => { this.onHtmlLoaded(html); })
+              .catch(() => { /* 跨域或脚本被拦时忽略回传 */ });
+          })
+      } else {
+        Web({ src: this.url, controller: this.controller })
+          .javaScriptAccess(true)
+          .domStorageAccess(true)
+          .width('100%').layoutWeight(1)
+          .onPageBegin(() => { this.loading = true; })
+          .onPageEnd(() => {
+            this.loading = false;
+            this.pageTitle = this.controller.getTitle();
+            // 回传 HTML：抓 document.documentElement.outerHTML。
+            this.controller.runJavaScript('document.documentElement.outerHTML')
+              .then((html: string) => { this.onHtmlLoaded(html); })
+              .catch(() => { /* 跨域或脚本被拦时忽略回传 */ });
+          })
+      }
     }
     .width('100%').height('100%')
     .backgroundColor(this.themeAppBackground.length > 0 ? this.themeAppBackground : '#FFFFFF')

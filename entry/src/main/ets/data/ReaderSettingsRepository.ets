@@ -690,7 +690,7 @@ export const READER_ACTION_OPTIONS: ReaderActionOption[] = [
   { id: 'refresh', label: '刷新', scopeLabel: '仅网络书', migrated: true },
   { id: 'change_source', label: '换源', scopeLabel: '仅网络书', migrated: true },
   { id: 'audio_download', label: '听书下载', scopeLabel: '', migrated: false },
-  { id: 'source_custom_button', label: '书源自定义按钮', scopeLabel: '仅支持该按钮的网络书', migrated: false },
+  { id: 'source_custom_button', label: '书源自定义按钮', scopeLabel: '仅支持该按钮的网络书', migrated: true },
   { id: 'toc_rule', label: 'TXT目录规则', scopeLabel: '仅本地TXT', migrated: false },
   { id: 'charset', label: '设置编码', scopeLabel: '仅本地书', migrated: true },
   // 上游 `ReadMenuActionDefs.kt:53-68` 的 `ReadBookTopBarOnlyActionIds` 第 8-11 位，

@@ -191,7 +191,7 @@ const READER_IMAGE_STYLE_OPTIONS: ReaderImageStyleOption[] = [
 ];
 
 const READER_MORE_ACTIONS: ReaderMoreAction[] = [
-  { id: 'source_custom_button', label: '自定义按钮', glyph: 'profileSource', scopeLabel: '仅在线书籍', migrated: false },
+  { id: 'source_custom_button', label: '自定义按钮', glyph: 'profileSource', scopeLabel: '仅在线书籍', migrated: true },
   // 上游 MoreActionIds（ReadBookContract.kt:548-556）第 2-5 位：书源四项。
   // 适用性由 `isMoreActionApplicable` 复用 `isReaderActionApplicable` 判定，
   // 与顶栏/底栏同一口径（上游 ReadMenuActionDefs.kt:36-43 要求两处判定一致）。
@@ -1347,11 +1347,12 @@ export struct ReaderPage {
    */
   onOpenBookInfoDirect: () => void = () => {};
   /**
-   * 批10（:569）点标题胶囊右端的书源圆点：弹书源下拉（上游 `ReadMenuSourceDropdown`，
-   * `ReadBookMenuBarTitle.kt:639-690`）。四项（登录 / 章节付费 / 编辑源 / 禁用源）由上层
-   * 按同一份条件菜单实现，这里只发信号。
+   * 批10（:569）点标题胶囊右端的书源圆点 / 章名行右侧的源名：弹书源下拉。
+   *
+   * 上游 `ReadMenuSourceDropdown`（`ReadBookMenuBarTitle.kt:639-690`）四项：登录、章节付费、
+   * 编辑源、禁用源，由本页的 `readerSourceMenuItems` / `selectReaderSourceMenuItem` 直接实现
+   * （锚点与显隐都要跟源信息走，交给上层反而要回传上下文），所以不再有单点入口 Prop。
    */
-  onOpenSourceMenu: () => void = () => {};
   /** 书源下拉「登录」：上游 `ReadBookEffect.ShowLogin` → 书源登录弹层。 */
   onOpenSourceLogin: () => void = () => {};
   /** 书源下拉「章节付费」：上游 `ReadBookIntent.PayAction` → 确认弹窗 → 跑 `ruleContent.payAction`。 */
@@ -1360,6 +1361,12 @@ export struct ReaderPage {
   onOpenSourceEdit: () => void = () => {};
   /** 书源下拉「禁用源」：上游 `ReadBookIntent.DisableSource` → `BookSource.enabled = false`。 */
   onDisableSource: () => void = () => {};
+  /**
+   * 书源自定义按钮：上游 `ReadBookIntent.SourceCustomButton(longClick)` →
+   * `SourceCallBack.callBackBtn(activity, event, source, book, chapter, BookType.text)`。
+   * `longClick` 为真时事件是 `longClickCustomButton`，否则 `clickCustomButton`。
+   */
+  onRunSourceCustomButton: (longClick: boolean) => void = (_longClick: boolean) => {};
   /** 章名点击打开章源网页时，`readUrlInBrowser` 为假就交给上层内置 WebView（上游 `OpenWebView`）。 */
   onOpenWebPage: (url: string) => void = (_url: string) => {};
   /** 章名长按切换打开方式；上游 `ReadBookIntent.ToggleReadUrlInBrowser`。 */
@@ -6121,6 +6128,8 @@ export struct ReaderPage {
     else if (kind === 'edit_source') { this.onOpenSourceEdit(); }
     else if (kind === 'disable_source') { this.onDisableSource(); }
     else if (kind === 'ai_chat') { this.onOpenAiChat(); }
+    // 上游 `ReadMenuActionDefs.kt:337-341`：点「自定义按钮」传 false，长按传 true。
+    else if (kind === 'source_custom_button') { this.onRunSourceCustomButton(false); }
     else { this.onUnavailableAction(this.getBottomActionLabel(kind) + '功能尚未迁移'); }
   }
 
@@ -6200,6 +6209,11 @@ export struct ReaderPage {
     }
     if (kind === 'eye_protection') {
       this.onOpenSettings();
+      return;
+    }
+    // 上游 `ReadMenuActionDefs.kt:337-341`：自定义按钮的长按传 true（LONG_CLICK_CUSTOM_BUTTON）。
+    if (kind === 'source_custom_button') {
+      this.onRunSourceCustomButton(true);
     }
   }
 
@@ -6408,6 +6422,9 @@ export struct ReaderPage {
       this.onOpenSourceEdit();
     } else if (action.id === 'disable_source') {
       this.onDisableSource();
+    } else if (action.id === 'source_custom_button') {
+      // 上游 `ReadMenuActionDefs.kt:337-341`：格子上点按传 false；长按由网格手势单独处理。
+      this.onRunSourceCustomButton(false);
     } else {
       const option = this.getMoreAction(action.id);
       this.moreActionShellTitle = option?.label ?? action.label;
@@ -6440,6 +6457,11 @@ export struct ReaderPage {
         { key: 'refresh_after', title: '刷新后续' }
       ];
     }
+    // 上游 `ReaderMoreActionsSheet.kt:214-226`：自定义按钮的展开箭头只挂一项「长按操作」，
+    // 点了就派 `ReadBookIntent.SourceCustomButton(true)`（事件 longClickCustomButton）。
+    if (this.longPressMenuId === 'source_custom_button') {
+      return [{ key: 'custom_button_long', title: '长按操作' }];
+    }
     return [];
   }
 
@@ -6453,6 +6475,9 @@ export struct ReaderPage {
     if (menu === 'refresh') {
       if (key === 'refresh_dur') { this.onRefreshCurrentChapter(); return; }
       if (key === 'refresh_after') { this.onRefreshAfterChapter(); return; }
+    }
+    if (menu === 'source_custom_button') {
+      if (key === 'custom_button_long') { this.onRunSourceCustomButton(true); }
     }
   }
 
@@ -13238,6 +13263,10 @@ export struct ReaderPage {
                           }.width('100%').height(16).justifyContent(FlexAlign.Center)
                             .onClick(() => {
                               this.moreActionMenuId = this.moreActionMenuId === action.id ? '' : action.id;
+                              // 上游 `ReaderMoreActionsSheet.kt:212` 的 `onMoreClick = { expanded = true }`
+                              // 就是这颗箭头，菜单锚在格子上；本地菜单浮层绑的是 `longPressMenuId`，
+                              // 所以这里必须一起设，否则箭头点了没反应（只剩长按能开）。
+                              this.longPressMenuId = this.moreActionMenuId === action.id ? action.id : '';
                             })
                         }
                       }.width('100%').aspectRatio(1).justifyContent(FlexAlign.Center)

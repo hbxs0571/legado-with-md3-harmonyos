@@ -107,6 +107,20 @@ export class StageWebRuntimeResult {
   requestedHtml: string = '';
   toastMessage: string = '';
   errorMessage: string = '';
+  /**
+   * 脚本调用 `java.copyText(text)` 时要写入剪贴板的内容；空串表示没有这个动作。
+   * 注入脚本跑在 WebView 里碰不到剪贴板，只能把文本回传给宿主由宿主落盘。
+   */
+  pendingClipboard: string = '';
+  /**
+   * `java.open(name, url, title, origin)` 的四个参数（上游 `RssJsExtensions.open`）。
+   * 上游第一个参数是动作名（login / sort / rss / search / explore），不是 URL，
+   * 所以单独回传，宿主按 name 分派。
+   */
+  openName: string = '';
+  openUrl: string = '';
+  openTitle: string = '';
+  openOrigin: string = '';
   // 'true' when the script called java.refreshExplore() / source.refreshExplore().
   refreshExploreRequested: string = '';
   /**
@@ -1217,7 +1231,7 @@ export class BookSourceStageWebRuntime {
       // 改为标准的 base64 → 字节 → UTF-8 解码，与下方 b64d() 同一写法。
       `function dec(v){try{const s=atob(String(v??''));const a=[];for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);` +
       `return new TextDecoder().decode(new Uint8Array(a));}catch(e){return '';}}` +
-      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[];` +
+      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[],pendingClipboard='',openName='',openUrl='',openTitle='',openOrigin='';` +
       `const cookieOps=[];const sourceData=Object.assign({},S.sourceState||{});` +
       `const cacheData=Object.assign({},S.cache||{});` +
       `const infoMap=Object.create(null);` +
@@ -1451,7 +1465,12 @@ export class BookSourceStageWebRuntime {
       `showBrowser:function(u,h,p){url=String(u??'');` +
       `browserHtml=(typeof h==='string'&&h)?browserDocument(h,p):'';` +
       `return {body:function(){return browserHtml;}};},` +
-      `open:function(u){url=String(u??'');return url;},webView:function(){throw new Error('java.webView仅登录动作可用');},` +
+      `open:function(n,u,t,o){openName=String(n??'');openUrl=String(u??'');openTitle=String(t??'');` +
+      `openOrigin=String(o??'');return openUrl||openName;},` +
+      // 上游 `RssJsExtensions` 没有 copyText；`SourceLoginJsExtensions.copyText(text)` 才把文本塞进剪贴板。
+      // WebView 里碰不到系统剪贴板，回传给宿主写。
+      `copyText:function(v){pendingClipboard=String(v??'');return true;},` +
+      `webView:function(){throw new Error('java.webView仅登录动作可用');},` +
       `getWebViewUA:function(){return 'Mozilla/5.0 (Linux; HarmonyOS) AppleWebKit/537.36 Mobile Safari/537.36';},` +
       `getAppVariant:function(){return 'harmony';},` +
       `refreshExplore:function(){refreshExploreRequested=true;return true;},refreshBookToc:function(){return true;},` +
@@ -1490,6 +1509,7 @@ export class BookSourceStageWebRuntime {
       `cacheState:JSON.stringify(cacheData),javaState:JSON.stringify(javaData),sourceState:JSON.stringify(sourceData),logs:JSON.stringify(logs),` +
       `refreshExploreRequested:refreshExploreRequested?'true':'false',searchBatches:JSON.stringify(searchBatches),` +
       `value:value,requestedUrl:url,requestedHtml:browserHtml,toastMessage:toast,errorMessage:error,` +
+      `pendingClipboard:pendingClipboard,openName:openName,openUrl:openUrl,openTitle:openTitle,openOrigin:openOrigin,` +
       `lastResponseSpec:lastSpec}));})()`;
   }
 
@@ -1534,6 +1554,11 @@ export class BookSourceStageWebRuntime {
       step.requestedHtml = String(record['requestedHtml'] || '');
       step.toastMessage = String(record['toastMessage'] || '');
       step.errorMessage = String(record['errorMessage'] || '');
+      step.pendingClipboard = String(record['pendingClipboard'] || '');
+      step.openName = String(record['openName'] || '');
+      step.openUrl = String(record['openUrl'] || '');
+      step.openTitle = String(record['openTitle'] || '');
+      step.openOrigin = String(record['openOrigin'] || '');
       step.refreshExploreRequested = String(record['refreshExploreRequested'] || '');
       step.searchBatches = String(record['searchBatches'] || '[]');
       step.lastResponseSpec = String(record['lastResponseSpec'] || '');

@@ -96,7 +96,10 @@ import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
 import { BookRepository } from '../data/BookRepository';
-import { BookSourceCallback, CALLBACK_EVENT_DEL_BOOK_SHELF } from '../bookSource/BookSourceCallback';
+import {
+  BookSourceCallback, BookSourceButtonOutcome,
+  CALLBACK_EVENT_DEL_BOOK_SHELF, CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON
+} from '../bookSource/BookSourceCallback';
 import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
 // 批3（r359）：自动刷新目录的队列与单本用例（照上游 BookshelfViewModel.upAllBookToc 一系）。
 import { TocRefreshQueue } from '../data/TocRefreshQueue';
@@ -477,6 +480,12 @@ struct Index {
   @State debugSourceUrl: string = '';
   /** P9 通用 WebView 页 URL；非空即显示。 */
   @State sourceWebUrl: string = '';
+  /**
+   * 与 `sourceWebUrl` 配套的内联 HTML。上游 `java.showBrowser(url, html, preloadJs, config)`
+   * 允许只给 HTML（`BottomWebViewDialog` 走 `loadDataWithBaseURL(url, html, ...)`），
+   * 本地 `SourceWebPage` 用 `html` 非空时改走 `loadData`。
+   */
+  @State sourceWebHtml: string = '';
   @State readerStartAtChapterBeginning: boolean = false;
   @State selectedChapter: string = '';
   @State books: Book[] = [];
@@ -12077,15 +12086,65 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
-   * 批10（:569）点标题胶囊右端的书源圆点 / 章名行右侧的源名：弹书源下拉。
+   * 书源自定义按钮：上游 `ReadBookIntent.SourceCustomButton(longClick)` →
+   * `ReadBookViewModel.kt:2559-2576 runSourceCustomButton` →
+   * `ReadBookEffect.RunSourceCustomButton` → `ReadBookRouteScreen.kt:391-400` →
+   * `SourceCallBack.callBackBtn(activity, event, source, book, chapter, BookType.text)`。
    *
-   * 上游 `ReadMenuSourceDropdown`（`ReadBookMenuBarTitle.kt:639-690`）四项：登录、章节付费、
-   * 编辑源、禁用源。四项的显隐与动作现在都由 `ReaderPage` 自己的下拉承担
-   * （`ReaderPage.ets` 的 `readerSourceMenuItems` / `selectReaderSourceMenuItem`），
-   * 这里保留入口只为兼容旧的单点调用。
+   * 书源脚本在 WebView 里碰不到宿主，所以宿主动作（`java.showBrowser` / `java.open` /
+   * `java.copyText` / `java.toast`）由引擎收集成意图回传，这里逐项落到界面：
+   * - `clipboard` → 写系统剪贴板（上游 `SourceLoginJsExtensions.copyText`）
+   * - `openName === 'login'` → 书源登录弹层（上游 `RssJsExtensions.open` 的 "login" 分支）
+   * - `requestedUrl` / `requestedHtml` → 内置网页（上游 `SourceLoginJsExtensions.showBrowser`
+   *   → `BottomWebViewDialog`）
+   * - `toastMessage` → 提示（上游 `java.toast`）
+   *
+   * 上游脚本返回真值时不做默认动作，自定义按钮本身没有默认动作，所以返回值不额外消费。
    */
-  private openReaderSourceMenu(): void {
-    this.openReaderSourceEdit();
+  private async runReaderSourceCustomButton(longClick: boolean): Promise<void> {
+    const book: Book | undefined = this.selectedBook;
+    if (book === undefined || book.isLocal) {
+      return;
+    }
+    const sourceUrl: string = book.origin ?? '';
+    if (sourceUrl.length === 0) {
+      return;
+    }
+    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapter: BookChapter | undefined = chapters[this.readerChapterIndex()];
+    const event: string = longClick
+      ? CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON : CALLBACK_EVENT_CLICK_CUSTOM_BUTTON;
+    try {
+      const outcome: BookSourceButtonOutcome =
+        await BookSourceCallback.callBackBtn(event, sourceUrl, book, chapter);
+      if (outcome.clipboard.length > 0) {
+        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, outcome.clipboard);
+        await pasteboard.getSystemPasteboard().setData(data);
+      }
+      if (outcome.openName === 'login') {
+        this.openSourceLogin(outcome.openOrigin.length > 0 ? outcome.openOrigin : sourceUrl);
+      }
+      if (outcome.requestedUrl.length > 0 || outcome.requestedHtml.length > 0) {
+        this.openSourceWebHtml(outcome.requestedUrl, outcome.requestedHtml);
+      }
+      if (outcome.toastMessage.length > 0) {
+        this.showUnavailableAction(outcome.toastMessage);
+      }
+      if (!outcome.ok && outcome.error.length > 0) {
+        this.showUnavailableAction('书源自定义按钮执行出错：' + outcome.error);
+      }
+    } catch (error) {
+      this.showUnavailableAction('书源自定义按钮失败：' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  /**
+   * 打开内置网页，支持「只有 HTML 没有 URL」的情形（上游 `BottomWebViewDialog` 用
+   * `loadDataWithBaseURL` 加载 `java.showBrowser` 给的 html，baseUrl 用同一 url）。
+   */
+  private openSourceWebHtml(url: string, html: string): void {
+    this.sourceWebUrl = url;
+    this.sourceWebHtml = html;
   }
 
   /**
@@ -15574,11 +15633,11 @@ private canWriteInto(dir: string): boolean {
             bookSourceCustomButton: this.readerBookSourceCustomButton(),
             bookSourceLoginUrl: this.readerBookSourceLoginUrl(),
             chapterPayable: this.readerChapterPayable(),
-            onOpenSourceMenu: () => this.openReaderSourceMenu(),
             onOpenSourceLogin: () => this.openReaderSourceLogin(),
             onOpenChapterPay: () => this.requestReaderChapterPay(),
             onOpenSourceEdit: () => this.openReaderSourceEdit(),
             onDisableSource: () => this.disableReaderBookSource(),
+            onRunSourceCustomButton: (longClick: boolean) => { void this.runReaderSourceCustomButton(longClick); },
             onOpenWebPage: (url: string) => { this.openSourceWeb(url); },
             onReadUrlInBrowserChange: (enabled: boolean) => { this.setReaderReadUrlInBrowser(enabled); },
             // 批10（:570）长按换源 / 刷新格子的二级菜单四动作。
@@ -18417,10 +18476,11 @@ private canWriteInto(dir: string): boolean {
       onUnavailableAction: (message: string) => this.showUnavailableAction(message)
     })
     // P9 通用 WebView 页（验证码/源站浏览）：盖在登录页之上。
-    if (this.sourceWebUrl.length > 0) {
+    if (this.sourceWebUrl.length > 0 || this.sourceWebHtml.length > 0) {
       SourceWebPage({
         url: this.sourceWebUrl,
-        onBack: () => { this.sourceWebUrl = ''; },
+        html: this.sourceWebHtml,
+        onBack: () => { this.sourceWebUrl = ''; this.sourceWebHtml = ''; },
         onHtmlLoaded: (_html: string) => { /* HTML 回传预留给规则/调试入口 */ }
       })
     }
