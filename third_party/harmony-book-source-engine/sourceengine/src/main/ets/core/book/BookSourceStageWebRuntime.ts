@@ -1474,6 +1474,13 @@ export class BookSourceStageWebRuntime {
       `function stableDeviceId(){let value=String(javaData.__legadoHarmonyDeviceId||'').trim();` +
       `if(!/^[0-9a-f]{16}$/i.test(value)){value='';for(let i=0;i<16;i++)value+=Math.floor(Math.random()*16).toString(16);` +
       `javaData.__legadoHarmonyDeviceId=value;}return value;}` +
+      // 上游 java.randomUUID() 是 `Uuid.random().toString()`（JsExtensions.kt:1152），
+      // 即小写带连字符的 v4 UUID；书源常拿它拼设备号与请求 id（七猫系列、酷我、酷安、独阅读等）。
+      `function randomUuidText(){const hex='0123456789abcdef';const bytes=[];` +
+      `for(let i=0;i<16;i++)bytes.push(Math.floor(Math.random()*256));` +
+      `bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80;let s='';` +
+      `for(let i=0;i<16;i++){s+=hex[(bytes[i]>>4)&15]+hex[bytes[i]&15];` +
+      `if(i===3||i===5||i===7||i===9)s+='-';}return s;}` +
       `function specUrl(v){v=String(v??'');const i=v.indexOf(',{');return i>0?v.substring(0,i):v;}` +
       `function responseCookieList(v){const ignored={path:1,domain:1,expires:1,'max-age':1,secure:1,httponly:1,samesite:1,priority:1};` +
       `const values=[];const seen={};const re=/(?:^|[;,\\r\\n]\\s*)([A-Za-z0-9_.-]+)=([^;,\\r\\n]*)/g;let m;` +
@@ -1550,6 +1557,7 @@ export class BookSourceStageWebRuntime {
       `toast:function(v){toast=String(v??'');return toast;},longToast:function(v){toast=String(v??'');return toast;},` +
       `androidId:stableDeviceId,deviceID:function(){if(S.readerActionMode)return stableDeviceId();` +
       `throw new Error('deviceID unavailable');},qread:function(){throw new Error('qread unavailable');},` +
+      `randomUUID:randomUuidText,` +
       `base64Encode:b64e,base64EncodeToString:b64e,base64Decode:b64d,base64DecodeToString:b64d,` +
       `base64DecodeToByteArray:function(v){try{const s=atob(String(v??''));const a=[];` +
       `for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);return a;}catch(e){return [];}} ,` +
@@ -1752,6 +1760,94 @@ export class BookSourceStageWebRuntime {
       `const javaDigestUtil={md5Hex:function(v){return digestHex('MD5',String(v??''));},` +
       `sha256Hex:function(v){return digestHex('SHA256',String(v??''));},` +
       `sha1Hex:function(v){return digestHex('SHA1',String(v??''));}};` +
+      // android.util.Base64：8 个源用它，且都显式依赖 Android 的 flags 语义
+      // （`encodeToString(bytes, 2)` 即 NO_WRAP，不带换行；`decode(s, 2)` 同理容忍换行）。
+      // 上游 Legado 跑在 Android 上这是真类，Rhino 里同样可达，所以按 Android 语义实现。
+      `const ANDROID_BASE64_DEFAULT=0,ANDROID_BASE64_NO_PADDING=1,ANDROID_BASE64_NO_WRAP=2,` +
+      `ANDROID_BASE64_CRLF=4,ANDROID_BASE64_URL_SAFE=8,ANDROID_BASE64_NO_CLOSE=16;` +
+      `function androidBase64Encode(bytes,flags){let text=bytesToB64(toByteArray(bytes));` +
+      `const noWrap=((Number(flags)||0)&ANDROID_BASE64_NO_WRAP)!==0;` +
+      `const noPadding=((Number(flags)||0)&ANDROID_BASE64_NO_PADDING)!==0;` +
+      `const urlSafe=((Number(flags)||0)&ANDROID_BASE64_URL_SAFE)!==0;` +
+      `if(urlSafe)text=text.replace(/\\+/g,'-').replace(/\\//g,'_');` +
+      `if(noPadding)text=text.replace(/=+$/,'');` +
+      `if(!noWrap)text=text.replace(/(.{76})/g,'$1\\r\\n');` +
+      `return text;}` +
+      `const androidBase64={DEFAULT:ANDROID_BASE64_DEFAULT,NO_PADDING:ANDROID_BASE64_NO_PADDING,` +
+      `NO_WRAP:ANDROID_BASE64_NO_WRAP,CRLF:ANDROID_BASE64_CRLF,URL_SAFE:ANDROID_BASE64_URL_SAFE,` +
+      `NO_CLOSE:ANDROID_BASE64_NO_CLOSE,` +
+      `encodeToString:function(bytes,flags){return androidBase64Encode(bytes,flags);},` +
+      `encode:function(bytes,flags){return toByteArray(androidBase64Encode(bytes,flags));},` +
+      `decode:function(text,flags){let s=String(text??'').replace(/[\\r\\n\\t ]/g,'');` +
+      `if(((Number(flags)||0)&ANDROID_BASE64_URL_SAFE)!==0)s=s.replace(/-/g,'+').replace(/_/g,'/');` +
+      `while(s.length%4)s+='=';return b64ToBytes(s);},` +
+      `decodeToString:function(text,flags){return bytesToText(androidBase64.decode(text,flags));}};` +
+      // android.text.TextUtils：起点中文等源用它判空。
+      `const androidTextUtils={isEmpty:function(v){return v===null||v===undefined||String(v).length===0;},` +
+      `isNotEmpty:function(v){return !androidTextUtils.isEmpty(v);},` +
+      `join:function(sep,items){return (items||[]).join(String(sep??''));},` +
+      `split:function(text,sep){const s=String(text??'');return s.length===0?[]:s.split(String(sep??''));},` +
+      `equals:function(a,b){return String(a??'')===String(b??'');},` +
+      `substring:function(s,a,b){return String(s??'').substring(Number(a)||0,b===undefined?undefined:Number(b));}};` +
+      // java.lang.Thread.sleep：书源用它做请求间隔（爱书库子、纸间阅读、独阅读等）。
+      // ArkWeb 里不能真阻塞主线程，改成忙等一小段（书源要的只是「慢一点再发下一个请求」）。
+      `const javaThread={sleep:function(ms){const until=Date.now()+(Number(ms)||0);` +
+      `while(Date.now()<until){/* 书源用它控速，不能真阻塞事件循环，这里只是短等 */}return true;},` +
+      `currentThread:function(){return {getName:function(){return 'main';},sleep:javaThread.sleep};}};` +
+      // java.lang.StringBuilder：花花短剧等源用 readLine 循环拼接。
+      `function JavaStringBuilder(init){const parts=[];if(init!==undefined)parts.push(String(init));` +
+      `this.append=function(v){parts.push(v===null||v===undefined?'null':String(v));return this;};` +
+      `this.toString=function(){return parts.join('');};this.length=function(){return parts.join('').length;};` +
+      `this.reverse=function(){parts.reverse();parts.reverse();const t=parts.join('');parts.length=0;` +
+      `parts.push(t.split('').reverse().join(''));return this;};}` +
+      // java.io.ByteArrayOutputStream：纸间阅读、听友在线用它拼字节。
+      `function JavaByteArrayOutputStream(){const buf=[];` +
+      `this.write=function(v,off,len){if(Array.isArray(v)||v instanceof Uint8Array){` +
+      `const a=toByteArray(v);const from=Number(off)||0;const size=len===undefined?a.length-from:Number(len);` +
+      `for(let i=0;i<size;i++)buf.push(a[from+i]&255);}else{buf.push(Number(v)&255);}return true;};` +
+      `this.toByteArray=function(){return buf.slice();};this.size=function(){return buf.length;};` +
+      `this.reset=function(){buf.length=0;};this.toString=function(){return bytesToText(buf);};` +
+      `this.close=function(){return true;};}` +
+      // java.security.SecureRandom：纸间阅读用它生成随机串。
+      `function JavaSecureRandom(){this.nextInt=function(n){const bound=Number(n)||0;` +
+      `return bound>0?Math.floor(Math.random()*bound):(Math.random()*4294967296|0);};` +
+      `this.nextBytes=function(arr){const a=toByteArray(arr);for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);` +
+      `if(arr&&typeof arr.length==='number'){for(let i=0;i<a.length;i++)arr[i]=a[i];}return a;};` +
+      `this.nextLong=function(){return Math.floor(Math.random()*9007199254740991);};` +
+      `this.nextDouble=function(){return Math.random();};}` +
+      // javax.crypto.Mac：纸间阅读做 PBKDF2/HMAC。走脚本内 HMAC（纯 JS），
+      // 不能走宿主桥——理由同 MessageDigest（20 轮重放上限）。
+      `function JavaMac(alg){this.__alg=String(alg||'HmacSHA256').toUpperCase();this.__key=[];` +
+      `this.init=function(key,keyAlg){this.__key=key&&key.getEncoded?key.getEncoded():toByteArray(key);` +
+      `if(keyAlg)this.__alg=String(keyAlg).toUpperCase();return true;};` +
+      `this.doFinal=function(data){const bytes=toByteArray(data);` +
+      `if(this.__alg.indexOf('SHA256')>=0||this.__alg.indexOf('SHA-256')>=0)` +
+      `return hexToBytes(hmacHex('HMACSHA256',this.__key,bytes));` +
+      `return hexToBytes(hmacHex('HMACSHA1',this.__key,bytes));};` +
+      `this.getAlgorithm=function(){return this.__alg;};}` +
+      // java.nio.ByteBuffer：纸间阅读用 allocate(4).putInt(n).array()。
+      `const javaByteBuffer={allocate:function(size){const buf=[];for(let i=0;i<Number(size);i++)buf.push(0);` +
+      `return {putInt:function(v){const n=Number(v)|0;buf[0]=(n>>>24)&255;buf[1]=(n>>>16)&255;` +
+      `buf[2]=(n>>>8)&255;buf[3]=n&255;return this;},` +
+      `put:function(v){if(Array.isArray(v)||v instanceof Uint8Array){const a=toByteArray(v);` +
+      `for(let i=0;i<a.length&&i<buf.length;i++)buf[i]=a[i];}return this;},` +
+      `array:function(){return buf.slice();},` +
+      `getInt:function(){const b=buf;return ((b[0]&255)<<24)|((b[1]&255)<<16)|((b[2]&255)<<8)|(b[3]&255);}};}};` +
+      // java.net.URL：速读谷子/包子漫画/花花短剧直接拿它开 socket 或 URLConnection。
+      // ArkWeb 里没有阻塞式网络栈，这里只提供解析部分（host/port/protocol/path），
+      // 请求交给 java.ajax 走宿主（书源的真实取数路径本来也是 java.ajax）。
+      `function JavaUrl(raw){const text=String(raw??'');const m=text.match(/^([A-Za-z][\\w+.-]*):\\/\\/([^\\/?#]*)([^?#]*)(\\?[^#]*)?/);` +
+      `const protocol=m?m[1].toLowerCase()+':':'';const authority=m?m[2]:'';` +
+      `const colon=authority.lastIndexOf(':');const hasPort=colon>0&&/^\\d+$/.test(authority.substring(colon+1));` +
+      `this.getProtocol=function(){return protocol;};` +
+      `this.getHost=function(){return hasPort?authority.substring(0,colon):authority;};` +
+      `this.getPort=function(){return hasPort?Number(authority.substring(colon+1)):-1;};` +
+      `this.getDefaultPort=function(){return protocol==='https:'?443:(protocol==='http:'?80:-1);};` +
+      `this.getPath=function(){return m?m[3]:text;};` +
+      `this.getQuery=function(){return m&&m[4]?m[4].substring(1):null;};` +
+      `this.toString=function(){return text;};this.toExternalForm=function(){return text;};` +
+      `this.openConnection=function(){throw new Error('java.net.URL.openConnection 在鸿蒙侧不可用，请改用 java.ajax');};` +
+      `this.openStream=function(){throw new Error('java.net.URL.openStream 在鸿蒙侧不可用，请改用 java.ajax');};}` +
       `const Packages={io:{legato:{kazusa:{utils:{TimeoutCancellationException:TimeoutCancellationException}}}},` +
       `java:{lang:{String:JavaString,` +
       `Integer:{parseInt:function(v){return parseInt(String(v),10);},valueOf:function(v){return parseInt(String(v),10);},` +
@@ -1761,23 +1857,44 @@ export class BookSourceStageWebRuntime {
       `Boolean:{parseBoolean:function(v){return String(v)==='true';},valueOf:function(v){return String(v)==='true';}},` +
       `Character:{isDigit:function(c){return /^[0-9]$/.test(String(c));},isLetter:function(c){return /^[A-Za-z]$/.test(String(c));}},` +
       `System:{currentTimeMillis:function(){return Date.now();},` +
-      `arraycopy:function(a,ap,b,bp,n){for(let i=0;i<n;i++)b[bp+i]=a[ap+i];return true;}}},` +
+      `arraycopy:function(a,ap,b,bp,n){for(let i=0;i<n;i++)b[bp+i]=a[ap+i];return true;}},` +
+      // java.lang.Thread / StringBuilder：书源用 Thread.sleep 控速（6 源）、用 StringBuilder 拼正文（花花短剧）。
+      `Thread:javaThread,StringBuilder:JavaStringBuilder},` +
       `util:{Arrays:javaArrays,` +
       `Base64:{getDecoder:function(){return javaBase64Decoder;},getEncoder:function(){return javaBase64Encoder;},` +
       `getUrlDecoder:function(){return javaBase64Decoder;},getUrlEncoder:function(){return javaBase64Encoder;},` +
       `decode:function(v){return b64ToBytes(String(v??''));},encodeToString:function(v){return bytesToB64(toByteArray(v));}},` +
       `zip:{Inflater:JavaInflater},` +
+      // java.util.UUID：书源直接写 `Packages.java.util.UUID.randomUUID().toString()`
+      // （七猫聚合、七猫听书），语义同上游 java.randomUUID()。
+      `UUID:{randomUUID:function(){const value=randomUuidText();` +
+      `return {toString:function(){return value;},valueOf:function(){return value;}};}} ,` +
       `HashMap:function(){const m={};this.put=function(k,v){m[String(k)]=v;return v;};` +
       `this.get=function(k){return m[String(k)];};this.containsKey=function(k){return Object.prototype.hasOwnProperty.call(m,String(k));};` +
       `this.size=function(){return Object.keys(m).length;};this.keySet=function(){return Object.keys(m);};},` +
       `ArrayList:function(){const a=[];this.add=function(v){a.push(v);return true;};this.get=function(i){return a[i];};` +
       `this.size=function(){return a.length;};this.toArray=function(){return a.slice();};` +
       `this.isEmpty=function(){return a.length===0;};}},` +
-      `security:{MessageDigest:{getInstance:function(a){return new JavaMessageDigest(a);}}}},` +
-      // javax / cn 是 Packages 的顶层包，不在 java 下面（书源写的是 Packages.javax.crypto.*、Packages.cn.hutool.*）。
+      // java.io.ByteArrayOutputStream：听友在线、纸间阅读用它拼字节。
+      `io:{ByteArrayOutputStream:JavaByteArrayOutputStream},` +
+      // java.nio.ByteBuffer：纸间阅读用 allocate(4).putInt(n).array()。
+      `nio:{ByteBuffer:javaByteBuffer},` +
+      // java.net.URL：包子漫画、花花短剧、速读谷子拿它解析协议/主机/端口；
+      // 阻塞式网络在鸿蒙侧没有对应能力，openConnection/openStream 明确抛错指向 java.ajax。
+      `net:{URL:JavaUrl,URI:JavaUrl},` +
+      `security:{MessageDigest:{getInstance:function(a){return new JavaMessageDigest(a);}},` +
+      // java.security.SecureRandom：纸间阅读生成随机串，语义等价于脚本内 Math.random 派生。
+      `SecureRandom:JavaSecureRandom}},` +
+      // javax / cn / android 是 Packages 的顶层包，不在 java 下面
+      // （书源写的是 Packages.javax.crypto.*、Packages.cn.hutool.*、Packages.android.util.Base64）。
       `javax:{crypto:{Cipher:{getInstance:function(t){return new JavaCipher(t);},ENCRYPT_MODE:1,DECRYPT_MODE:2},` +
+      // javax.crypto.Mac：纸间阅读做 HMAC，走脚本内纯 JS 实现（同 MessageDigest 的理由）。
+      `Mac:{getInstance:function(a){return new JavaMac(a);}},` +
       `spec:{SecretKeySpec:JavaSecretKeySpec,IvParameterSpec:JavaIvParameterSpec,GCMParameterSpec:JavaGcmParameterSpec}}},` +
-      `cn:{hutool:{crypto:{digest:{DigestUtil:javaDigestUtil}}}}};` +
+      `cn:{hutool:{crypto:{digest:{DigestUtil:javaDigestUtil}}}},` +
+      // android.util.Base64（8 源）与 android.text.TextUtils（2 源）：
+      // 上游跑在 Android 上，Rhino 里这些是真类；鸿蒙侧按 Android 语义补。
+      `android:{util:{Base64:androidBase64},text:{TextUtils:androidTextUtils}}};` +
       `function JavaImporter(){return {importClass:function(){return true;},importPackage:function(){return true;}};}` +
       `function importClass(){return true;}function importPackage(){return true;}` +
       `globalThis.source=source;globalThis.book=book;globalThis.chapter=chapter;globalThis.java=java;` +
