@@ -809,6 +809,15 @@ export struct BookInfoPage {
    * 两者都空时按上游 `origin_show` 语义返回空串，整行不渲染。
    */
   private originNameLabel(): string {
+    // 在线书的 `Book.originName` 就是书源名（上游 `BookList.kt:171` 在搜索结果落库时写入
+    // `book.originName = bookSource.bookSourceName`）。本地这一列没读回 Book，
+    // 由 Index 反查注入的 `bookSourceName` 顶上；都没有时按上游语义返回空串，整行不渲染。
+    // 绝不能退回 `getFileName(contentPath)`：在线书的 contentPath 是 API 地址，
+    // 取末段会得到「detail?&id=...&sign=...」这种请求串，整行显示成一串 URL。
+    if (!this.book.isLocal) {
+      if (this.bookSourceName.length > 0) { return this.bookSourceName; }
+      return '';
+    }
     // 上游 `Book.originName` 就是导入时的源文件名（`LocalBook.kt:268-278`）。
     // 本地优先用导入时记下的 `originFileName`；老记录没有这个字段时再退回
     // Android 迁移留下的原始路径 / 正文副本文件名。
