@@ -89,6 +89,17 @@ export struct ReadAloudPlayerPage {
    * 渲染纹理时要按倍率还原尺寸，否则纹理只盖住屏幕一小块。
    */
   private static readonly FLOW_TEXTURE_SCALE: number = 0.25;
+  /**
+   * 抓背景快照前的等待上限（毫秒）。
+   *
+   * 宿主模式下背景由形变宿主的视觉面画，其透明度跟着展开进度从 0 涨到 1；
+   * 进度还是 0 时 `componentSnapshot.get` 抓到的是全透明图（实测 maxA=0），
+   * 纹理就成了空遮罩，玻璃字一个像素都不出。必须等展开结束再抓。
+   */
+  private static readonly FLOW_SNAPSHOT_WAIT_MS: number = 3000;
+  /** 快照仍为空时的重试次数与间隔（覆盖「进度已到 1 但这一帧还没画上去」）。 */
+  private static readonly FLOW_SNAPSHOT_RETRY: number = 5;
+  private static readonly FLOW_SNAPSHOT_RETRY_MS: number = 100;
   /** 上一次生成纹理的主题档，避免同一档反复重算。 */
   private flowTextureDark: boolean = false;
   private flowTexturePending: boolean = false;
@@ -415,6 +426,40 @@ export struct ReadAloudPlayerPage {
     this.refreshFlowTexture();
   }
 
+  /**
+   * 等背景真正可见再返回。
+   *
+   * 宿主模式下背景画在形变宿主的视觉面上，透明度 `panelAlpha(progress)` 从 0 涨到 1；
+   * 进度为 0 时快照是全透明图（实测 maxA=0）。这里轮询形变进度直到接近 1，
+   * 最多等 `FLOW_SNAPSHOT_WAIT_MS`，超时也返回（让后面的重试逻辑兜底）。
+   */
+  private async awaitFlowBackdropReady(): Promise<void> {
+    const morph = ReadAloudMorphStore.get();
+    const deadline: number = Date.now() + ReadAloudPlayerPage.FLOW_SNAPSHOT_WAIT_MS;
+    while (morph.currentProgress < 0.99 && Date.now() < deadline) {
+      await new Promise<void>((resolve: () => void) => {
+        setTimeout(() => { resolve(); }, 50);
+      });
+    }
+  }
+
+  /** 像素图里是否存在不透明像素（阈值 8，避免把极淡的抗锯齿边缘算成有内容）。 */
+  private static pixelMapHasPixels(pm: image.PixelMap): boolean {
+    try {
+      const buf: ArrayBuffer = new ArrayBuffer(pm.getPixelBytesNumber());
+      pm.readPixelsToBufferSync(buf);
+      const px: Uint8Array = new Uint8Array(buf);
+      for (let i = 3; i < px.length; i += 4) {
+        if (px[i] > 8) {
+          return true;
+        }
+      }
+      return false;
+    } catch (err) {
+      return false;
+    }
+  }
+
   /** 流光档生效：背景档是 2 且背景确实画了（宿主模式下背景在宿主的视觉面里）。 */
   private flowingLightActive(): boolean {
     return this.bgIndex === 2;
@@ -445,14 +490,38 @@ export struct ReadAloudPlayerPage {
     }
     this.flowTexturePending = true;
     try {
+      // 先等形变展开结束再抓快照。宿主模式下背景由形变宿主的视觉面画，它的透明度
+      // 跟着展开进度从 0 涨到 1；进度还在 0 时 `componentSnapshot.get` 抓到的是全透明
+      // 图（实测 maxA=0），纹理成了空遮罩，玻璃字一个像素都不出。
+      await this.awaitFlowBackdropReady();
       // 缩小采样：纹理只当遮罩用，1/4 边长足够，且模糊与逐像素混合都在 CPU 侧，
       // 全分辨率会慢一个数量级。上游是在 GPU 上做的，不受此限。
       const options: componentSnapshot.SnapshotOptions = {
         scale: ReadAloudPlayerPage.FLOW_TEXTURE_SCALE,
         waitUntilRenderFinished: true
       };
-      const shot: image.PixelMap = await componentSnapshot.get(
-        ReadAloudPlayerPage.FLOW_BACKDROP_ID, options);
+      let shot: image.PixelMap | undefined = undefined;
+      for (let attempt = 0; attempt <= ReadAloudPlayerPage.FLOW_SNAPSHOT_RETRY; attempt++) {
+        if (attempt > 0) {
+          await new Promise<void>((resolve: () => void) => {
+            setTimeout(() => { resolve(); }, ReadAloudPlayerPage.FLOW_SNAPSHOT_RETRY_MS);
+          });
+        }
+        const candidate: image.PixelMap = await componentSnapshot.get(
+          ReadAloudPlayerPage.FLOW_BACKDROP_ID, options);
+        // 进度到 1 之后仍可能抓到空图（这一帧还没画上去），逐次重试直到拿到像素。
+        if (ReadAloudPlayerPage.pixelMapHasPixels(candidate)) {
+          shot = candidate;
+          break;
+        }
+        candidate.release();
+      }
+      if (shot === undefined) {
+        // 拿不到可见背景：保持普通文字，不虚构纹理。
+        console.warn('[FlowGlass] 背景快照始终为空，流光文字退化为普通文字');
+        this.flowTexture = emptyFlowTexture();
+        return;
+      }
       const info: image.ImageInfo = shot.getImageInfoSync();
       const density: number = this.getUIContext().vp2px(1);
       // effectKit 的 radius 单位是 px（`@ohos.effectKit.d.ts:69`），上游 150f 是 dp，
@@ -562,7 +631,7 @@ export struct ReadAloudPlayerPage {
           }, (row: PlayerChapterRow) => `${row.index}_${row.title}`)
         }
         .width('100%').height('100%')
-        .contentStartOffset(12).contentEndOffset(12)
+        .contentStartOffset(12 + PLAYER_TOP_PADDING).contentEndOffset(12 + PLAYER_BOTTOM_PADDING)
         .padding({ left: 16, right: 16 })
       }
     }.width('100%').height('100%')
@@ -623,7 +692,11 @@ export struct ReadAloudPlayerPage {
             .onClick(() => { this.setSheetOpen('timer', true); })
         }
       }.width('100%').padding({ top: 12, bottom: 8 })
-    }.width('100%').height('100%').padding({ left: 24, right: 24 })
+    }
+    // 上游 `:463-471` CoverPage 的根 Column 自己吃 contentPadding（横向另加 24dp），
+    // 不是由 Pager 统一加内边距 —— Pager 只负责 fillMaxSize。
+    .width('100%').height('100%')
+    .padding({ left: 24, right: 24, top: PLAYER_TOP_PADDING, bottom: PLAYER_BOTTOM_PADDING })
   }
 
   @Builder
@@ -636,6 +709,8 @@ export struct ReadAloudPlayerPage {
       if (this.texts.length === 0) {
         Text('正在准备朗读内容…').fontSize(BODY_LARGE).fontColor(this.fgSub())
           .width('100%').textAlign(TextAlign.Center)
+          // 上游 `:668` 空态文字同样吃 contentPadding。
+          .padding({ top: PLAYER_TOP_PADDING, bottom: PLAYER_BOTTOM_PADDING })
       } else {
         List({ scroller: this.textScroller, space: 8 }) {
           ForEach(this.texts, (text: string, index: number) => {
@@ -656,6 +731,8 @@ export struct ReadAloudPlayerPage {
           }, (text: string, index: number) => `${index}`)
         }
         .width('100%').height('100%')
+        // 上游 `:679-682` LazyColumn 的 contentPadding 上下取 contentPadding 的上下。
+        .contentStartOffset(PLAYER_TOP_PADDING).contentEndOffset(PLAYER_BOTTOM_PADDING)
         .onScrollFrameBegin(() => {
           // 上游 NestedScrollConnection.onPreScroll：用户滚动即隐藏底栏。
           this.notifyTextPageScrolling();
@@ -991,16 +1068,14 @@ export struct ReadAloudPlayerPage {
           }
         })
       }
-      Column() {
-        // 顶栏让开状态栏：全屏布局下内容画到状态栏底下，必须自己加 appTopInset。
-        Row() {
-          this.TopBar()
-        }
-        .width('100%').padding({ top: this.appTopInset })
-        .backgroundColor(this.isDarkBg() ? '#33000000' : '#33FFFFFF')
-
-        // 三页：目录 / 封面 / 正文。上游 ReadAloudPlayerScreen.kt:137-141 的 pageContentPadding 是
-        // 「状态栏 + 88dp」「导航栏 + 216dp」固定值，三页共用同一份内边距（不是各页自己算）。
+      // 上游 AppScaffold(alwaysDrawBehindBars = true)：顶栏、底栏与内容层是**叠加**的三层，
+      // 内容层拿整屏高度，三页各自用 pageContentPadding（状态栏+88dp / 导航栏+216dp）让位。
+      // 本地早先用 Column 线性堆叠（顶栏 + Swiper + 底栏），高度被扣两遍：Column 先扣掉
+      // 顶栏底栏的实际高度，页面内再吃一遍 contentPadding —— 封面卡（52% 宽 × 5:7）就把
+      // 剩余高度吃满，句子区的 layoutWeight(1) 只能分到 0（实测 Stack y=1534..1828 与
+      // 卡片 Flex y=1534..1729 起点相同，即高度为 0）。
+      Stack() {
+        // 三页：目录 / 封面 / 正文。Pager 本身 fillMaxSize 不加 padding。
         Swiper() {
           this.TocPage()
           this.CoverPage()
@@ -1008,17 +1083,31 @@ export struct ReadAloudPlayerPage {
         }
         .index(1)
         .loop(false)
-        .width('100%').layoutWeight(1)
-        .padding({ top: PLAYER_TOP_PADDING, bottom: PLAYER_BOTTOM_PADDING })
+        .width('100%').height('100%')
         // 上游 Pager 的 currentPage 变化会同步封面页可见性：只有停在封面页时，
         // 封面的终点矩形才是「用户看到的那张封面」。
         .onChange((index: number) => { this.reportCoverPageVisible(index === 1); })
 
-        // 上游 AnimatedVisibility(visible = !isTextPageUserScrolling)：正文页滚动时底栏淡出上滑，
-        // 停止 650ms 后淡入回落。
-        if (!this.textPageScrolling) {
-          this.BottomBar()
+        // 顶栏与底栏叠在内容之上：用一层占满高度、两端对齐的透明 Column 承载，
+        // 中间留空所以不遮挡内容层，只有顶栏/底栏自身区域接收触摸。
+        Column() {
+          Row() {
+            this.TopBar()
+          }
+          .width('100%').padding({ top: this.appTopInset })
+          .backgroundColor(this.isDarkBg() ? '#33000000' : '#33FFFFFF')
+
+          Blank()
+
+          // 上游 AnimatedVisibility(visible = !isTextPageUserScrolling)：正文页滚动时底栏淡出上滑，
+          // 停止 650ms 后淡入回落。
+          if (!this.textPageScrolling) {
+            this.BottomBar()
+          }
         }
+        .width('100%').height('100%')
+        .justifyContent(FlexAlign.SpaceBetween)
+        .hitTestBehavior(HitTestMode.Transparent)
       }
       .width('100%').height('100%')
 

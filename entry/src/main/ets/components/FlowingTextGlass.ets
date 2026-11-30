@@ -230,7 +230,11 @@ export struct FlowingTextGlass {
       //    结果只剩笔画覆盖处的纹理。
       //    注意：把 DstIn 直接挂文字 brush 上不是同一语义（没有层就没有 isolate），
       //    实测产出一片空白。
+      //    层 brush 显式给不透明色：`saveLayer` 文档写明「brush 的 alpha、滤镜与混合模式
+      //    在合成时生效」（`@ohos.graphics.drawing.d.ts:2234`），只设 blendMode 时颜色
+      //    默认 alpha=0，DstIn 会把整层乘成透明。
       const layerBrush = new drawing.Brush();
+      layerBrush.setColor({ alpha: 255, red: 0, green: 0, blue: 0 });
       layerBrush.setBlendMode(drawing.BlendMode.DST_IN);
       canvas.saveLayer(dst, layerBrush);
       const font = new drawing.Font();
@@ -296,5 +300,9 @@ export struct FlowingTextGlass {
       }
     }
     .width('100%')
+    // 高度必须显式给：`Stack` 在 `Column` 里自适应高度时，`Text` 的实测高度回报为 0
+    // （日志实测 `text area 273x0`），`Stack` 跟着塌成 0，`Image` 有尺寸也被父级裁掉。
+    // 用「行高 × 折行数」自算的高度，与 `Text` 的自然高度一致。
+    .height(this.glassHeight > 0 ? this.glassHeight : undefined)
   }
 }
