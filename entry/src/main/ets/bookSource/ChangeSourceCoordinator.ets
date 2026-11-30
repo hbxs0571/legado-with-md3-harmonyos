@@ -192,9 +192,10 @@ export class ChangeSourceCoordinator {
       let tocUrl = book.tocUrl;
       if (tocUrl.length === 0) {
         if (book.bookUrl.length === 0) { return fail('候选书没有详情地址'); }
-        const detail = await BookSourceRuntime.detail(sourceUrl, book.bookUrl, state);
+        const detail = await BookSourceRuntime.detail(sourceUrl, book.bookUrl, state, book.infoHtml ?? '');
         tocUrl = detail.tocUrl;
         if (detail.variable.length > 0) { state.bookVariable = detail.variable; }
+        if (detail.tocHtml !== undefined) { book.tocHtml = detail.tocHtml; }
       }
       // 上游 `:267`：只有 loadToc 或 loadWordCount 才取目录；仅 loadInfo 时到此为止。
       if (!settings.loadToc && !settings.loadWordCount) {
@@ -204,7 +205,9 @@ export class ChangeSourceCoordinator {
         };
       }
       if (tocUrl.length === 0) { return fail('候选书没有目录地址'); }
-      const chapters = await BookSourceRuntime.toc(sourceUrl, book.bookUrl, tocUrl, state);
+      // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用。
+      const chapters = await BookSourceRuntime.toc(sourceUrl, book.bookUrl, tocUrl, state,
+        book.tocHtml ?? '');
       // 目录校验：任务书 12.2 要求"确认完整目录"。上游仅判非空，本批按任务书补强：
       // 目录非空即视为可换（章节数由 UI 展示，用户可判断），空目录一律不算通过。
       if (chapters.length === 0) { return fail('目录为空，校验失败'); }
@@ -268,7 +271,7 @@ export class ChangeSourceCoordinator {
       contentState.bookVariable = variables.bookVariable;
       contentState.chapterVariable = chapter.variable ?? '';
       const content = await BookSourceRuntime.content(sourceUrl, chapter.url, contentState,
-        book.bookUrl, chapter.title, chapterIndex);
+        book.bookUrl, chapter.title, chapterIndex, book.tocHtml ?? '');
       const len = content.length;
       return {
         wordCount: len,

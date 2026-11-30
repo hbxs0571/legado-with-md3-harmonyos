@@ -77,30 +77,40 @@ export class BookSourceRuntime {
     }
   }
 
-  /** 详情。`variables` 带上一阶段（搜索）的变量快照，返回的 detail 里含本阶段结束后的变量。 */
+  /**
+   * 详情。`variables` 带上一阶段（搜索）的变量快照，返回的 detail 里含本阶段结束后的变量。
+   * `infoHtml` 非空时不再发请求，直接拿这段 HTML 跑详情解析（上游 `WebBook.kt:251-258`）。
+   */
   static async detail(sourceUrl: string, bookUrl: string,
-    variables: SourceStageState | null = null): Promise<RemoteBookDetail> {
+    variables: SourceStageState | null = null, infoHtml: string = ''): Promise<RemoteBookDetail> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
-    return WebBookService.getBookInfo(src, bookUrl, variables);
+    return WebBookService.getBookInfo(src, bookUrl, variables, infoHtml);
   }
 
-  /** 目录。`variables` 带详情阶段的变量（七猫的 bid 就在这里），否则目录规则读不到。 */
+  /**
+   * 目录。`variables` 带详情阶段的变量（七猫的 bid 就在这里），否则目录规则读不到。
+   * `tocHtml` 非空且书地址等于目录地址时直接复用详情页 HTML（上游 `WebBook.kt:330-338`）。
+   */
   static async toc(sourceUrl: string, bookUrl: string, tocUrl: string,
-    variables: SourceStageState | null = null): Promise<RemoteChapter[]> {
+    variables: SourceStageState | null = null, tocHtml: string = ''): Promise<RemoteChapter[]> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
-    return WebBookService.getChapterList(src, tocUrl || bookUrl, 20, false, bookUrl, variables);
+    return WebBookService.getChapterList(src, tocUrl || bookUrl, 20, false, bookUrl, variables, tocHtml);
   }
 
-  /** 正文。`variables` 带详情/目录阶段的变量（七猫正文规则 `java.get('bid')` 依赖它）。 */
+  /**
+   * 正文。`variables` 带详情/目录阶段的变量（七猫正文规则 `java.get('bid')` 依赖它）。
+   * `tocHtml` 非空且章节地址等于书地址时直接复用详情页 HTML（上游 `WebBook.kt:410-418`）。
+   */
   static async content(sourceUrl: string, chapterUrl: string,
     variables: SourceStageState | null = null, bookUrl: string = '',
-    chapterTitle: string = '', chapterIndex: number = 0): Promise<string> {
+    chapterTitle: string = '', chapterIndex: number = 0,
+    tocHtml: string = ''): Promise<string> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
     return WebBookService.getContent(src, chapterUrl, undefined, bookUrl, chapterTitle,
-      chapterIndex, variables);
+      chapterIndex, variables, tocHtml);
   }
 
   /**

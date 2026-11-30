@@ -755,7 +755,11 @@ export class BookRepository {
       kind: book.kind,
       // 书源变量列（上游 Book.variable）：@put:/java.put 的落点，复制时漏掉会让
       // 目录/正文阶段读不到详情阶段写入的变量（七猫的 bid 就是这么丢的）。
-      variable: book.variable
+      variable: book.variable,
+      // 上游 `Book.kt:161/165` 标 @Ignore 不落库，但 `toBook()`/`toSearchBook()` 会复制它们；
+      // 本地同样只在内存里传递（详情页 HTML 复用，`WebBook.kt:251-258`）。
+      infoHtml: book.infoHtml,
+      tocHtml: book.tocHtml
     };
   }
 

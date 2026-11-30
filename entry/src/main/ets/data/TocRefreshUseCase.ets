@@ -68,7 +68,8 @@ export class TocRefreshUseCase {
       if ((next.tocUrl ?? '').length === 0) {
         const state = new SourceStageState();
         state.bookVariable = next.variable ?? '';
-        const detail = await BookSourceRuntime.detail(sourceUrl, bookUrl, state);
+        // 上游 `WebBook.kt:251-258`：book.infoHtml 非空时直接用，不再抓一次详情页。
+        const detail = await BookSourceRuntime.detail(sourceUrl, bookUrl, state, next.infoHtml ?? '');
         const detailTocUrl = detail.tocUrl ?? '';
         if (detailTocUrl.length > 0) {
           next.tocUrl = detailTocUrl;
@@ -83,8 +84,9 @@ export class TocRefreshUseCase {
       // ⑥ 取目录。
       const tocState = new SourceStageState();
       tocState.bookVariable = next.variable ?? '';
+      // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用。
       const remote: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, bookUrl,
-        next.tocUrl ?? bookUrl, tocState);
+        next.tocUrl ?? bookUrl, tocState, next.tocHtml ?? '');
       const rows = TocRefreshUseCase.toChapterRows(next, remote);
       // ⑦ 写回五个计数（上游 BookChapterList.kt:166-172）：
       //    lastCheckCount 只在新章出现时写；latestChapterTime 同理；

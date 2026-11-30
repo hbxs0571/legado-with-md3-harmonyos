@@ -166,6 +166,23 @@ export interface Book {
    */
   downloadUrls?: string[];
   /**
+   * 搜索结果里带过来的详情页 HTML（对应上游 `Book.infoHtml`，`data/entities/Book.kt:161`）。
+   *
+   * 上游标 `@Ignore` 不落库，只在「搜索结果 → 加书」这一跳里传递：搜索命中的那一页
+   * 本身就是详情页时，`BookList.kt:71/:104/:135` 把 body 存进 `SearchBook.infoHtml`，
+   * `WebBook.getBookInfoAwait`（`WebBook.kt:251-258`）看到它非空就不再发请求。
+   * 本地同样不落库，加完书即可丢弃。
+   */
+  infoHtml?: string;
+  /**
+   * 详情页同时充当目录页时的 HTML（对应上游 `Book.tocHtml`，`data/entities/Book.kt:165`）。
+   *
+   * 上游 `BookInfo.kt:167-168` 在 `tocUrl == baseUrl` 时写入，`@Ignore` 不落库；
+   * 目录阶段（`WebBook.kt:330-338`）与正文阶段（`WebBook.kt:410-418`）看到它非空且地址相等时
+   * 直接复用，不再重复抓同一页。
+   */
+  tocHtml?: string;
+  /**
    * books.variable 列的原始 JSON 字符串（对应上游 Book.variable）。
    *
    * 上游 `Book.getCustomVariable()` 读 `variableMap["custom"]`、`putCustomVariable()` 写回；

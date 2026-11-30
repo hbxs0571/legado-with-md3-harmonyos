@@ -328,7 +328,7 @@ export class WebBookService {
     ];
     const batch = await WebBookService.evalFieldsDetailed(
       source, SourceRuntimeStage.SEARCH, base, elements, fields);
-    return WebBookService.listItemsOf(source, base, batch);
+    return WebBookService.listItemsOf(source, base, resp.body, batch);
   }
 
   /**
@@ -342,10 +342,12 @@ export class WebBookService {
    *     `<usehtml>` 判断，上游列表路径没有那个分支）；
    *   - `latestChapterTitle` 与 `SearchBook.init` 的 `take(200)`；
    *   - `bookUrl` 为空时退回 `baseUrl`；
+   *   - `bookUrl` 恰好等于 `baseUrl` 时把这一页 HTML 存进 `infoHtml`（上游 `BookList.kt:135`
+   *     的 `if (baseUrl == searchBook.bookUrl) searchBook.infoHtml = body`）；
    *   - `coverUrl` 非空才补绝对地址。
    */
   private static listItemsOf(
-    source: BookSource, base: string, batch: EvalBatchResult
+    source: BookSource, base: string, body: string, batch: EvalBatchResult
   ): SearchBookItem[] {
     const items: SearchBookItem[] = [];
     for (let index = 0; index < batch.rows.length; index++) {
@@ -372,6 +374,10 @@ export class WebBookService {
         // 每条结果独立的变量快照（上游 BookList.kt:211-216 的 SearchBook.variable）。
         variable: index < batch.itemContexts.length ? batch.itemContexts[index] : ''
       };
+      // 上游 `BookList.kt:135`：书地址就是当前页地址时，这一页本身就是详情页。
+      if (item.bookUrl === base) {
+        item.infoHtml = body;
+      }
       items.push(item);
     }
     return items;
@@ -418,7 +424,7 @@ export class WebBookService {
     ];
     const batch = await WebBookService.evalFieldsDetailed(
       source, SourceRuntimeStage.EXPLORE, base, elements, fields);
-    return WebBookService.listItemsOf(source, base, batch);
+    return WebBookService.listItemsOf(source, base, resp.body, batch);
   }
 
   /**
@@ -486,10 +492,22 @@ export class WebBookService {
    * `Book` 并交给两批求值；②把该 `Book` 结束时的 `variable` 回填到 `RemoteBookDetail.variable`。
    */
   static async getBookInfo(
-    source: BookSource, bookUrl: string, variables: SourceStageState | null = null
+    source: BookSource, bookUrl: string, variables: SourceStageState | null = null,
+    infoHtml: string = ''
   ): Promise<RemoteBookDetail> {
     const carried: SourceStageState = variables === null ? new SourceStageState() : variables;
     const engineBook: Book = WebBookService.engineBook(source, bookUrl, carried.bookVariable);
+    // 上游 `WebBook.getBookInfoAwait`（`WebBook.kt:251-258`）：搜索结果已经带着详情页 HTML
+    // （`SearchBook.infoHtml`）时，**不再发请求**，直接拿这段 HTML 跑详情解析，
+    // 且此时 `baseUrl` 与 `redirectUrl` 都是 `book.bookUrl`。
+    if (infoHtml.length > 0) {
+      const reused = await WebBookService.analyzeBookInfo(
+        source, bookUrl, bookUrl, infoHtml, carried, engineBook);
+      reused.tocUrl = reused.tocUrl
+        ? BookUrlResolver.resolve(reused.tocUrl, bookUrl)
+        : bookUrl;
+      return reused;
+    }
     const fetched = await WebBookService.fetch(source, bookUrl, '', 1);
     const detail = await WebBookService.analyzeBookInfo(
       source, bookUrl, fetched.base, fetched.resp.body, carried, engineBook);
@@ -566,6 +584,16 @@ export class WebBookService {
       downloadUrls: await WebBookService.downloadUrlsOf(source, base, content)
     };
     if (detail.coverUrl) detail.coverUrl = BookUrlResolver.resolve(detail.coverUrl, base);
+    // 上游 `BookInfo.kt:163-169`：tocUrl 求值后为空就用 baseUrl 兜底；**若 tocUrl 与当前页
+    // 是同一地址，这一页同时是目录页**，把 body 存进 `book.tocHtml`，供目录/正文阶段复用
+    // （`WebBook.kt:330-338` 与 `WebBook.kt:410-418` 都先看它非空就不再发请求）。
+    // 上游比较的是 `getString(tocUrl, isUrl = true)` 得到的绝对地址与 baseUrl，所以这里先补全。
+    const absoluteToc = detail.tocUrl.length > 0
+      ? BookUrlResolver.resolve(detail.tocUrl, base)
+      : base;
+    if (absoluteToc === base) {
+      detail.tocHtml = body;
+    }
     return detail;
   }
 
@@ -604,7 +632,11 @@ export class WebBookService {
       wordCount: detail.wordCount,
       updateTime: detail.updateTime,
       tocUrl: tocUrl,
-      variable: detail.variable
+      variable: detail.variable,
+      // 上游 `BookList.kt:71/:104`：`getInfoItem(...)?.let { it.infoHtml = body }`。
+      // 这一页本身就是详情页，加书时不必再抓一次（`WebBook.kt:251-258`）。
+      infoHtml: body,
+      tocHtml: detail.tocHtml
     };
     return item;
   }
@@ -696,7 +728,7 @@ export class WebBookService {
    */
   static async getChapterList(
     source: BookSource, tocUrl: string, maxPages: number = 20, runPerJs: boolean = false,
-    bookUrl: string = '', variables: SourceStageState | null = null
+    bookUrl: string = '', variables: SourceStageState | null = null, tocHtml: string = ''
   ): Promise<RemoteChapter[]> {
     const tr = source.tocRule;
     if (!tr.chapterList) throw new Error('源缺少 ruleToc.chapterList');
@@ -722,11 +754,22 @@ export class WebBookService {
     let currentUrl = tocUrl;
     let page = 0;
     while (currentUrl && page < maxPages) {
-      const fetched = await WebBookService.fetch(source, currentUrl, '', 1);
-      const resp = fetched.resp;
-      const base = fetched.base;
+      let base: string = '';
+      let body: string = '';
+      // 上游 `WebBook.getChapterListAwait`（`WebBook.kt:330-338`）：书地址与目录地址相同、
+      // 且详情阶段已把这一页存进 `tocHtml` 时，直接拿它当目录页，不再发请求；
+      // 此时 `baseUrl` 与 `redirectUrl` 都是 `book.tocUrl`。
+      if (page === 0 && tocHtml.length > 0 &&
+        (bookUrl.length > 0 ? bookUrl : tocUrl) === currentUrl) {
+        base = currentUrl;
+        body = tocHtml;
+      } else {
+        const fetched = await WebBookService.fetch(source, currentUrl, '', 1);
+        base = fetched.base;
+        body = fetched.resp.body;
+      }
       const elements = await WebBookService.resolveListElements(
-        source, SourceRuntimeStage.TOC, base, resp.body, prefix.rule,
+        source, SourceRuntimeStage.TOC, base, body, prefix.rule,
         engineBook, null, carried, []);
       // 上游 BookChapterList.kt 的目录字段同样是 AnalyzeRule 逐条求值；含复杂 JS 的规则必须走
       // 完整运行时，否则会被轻量解释器判成「暂不支持」而返回空串。
@@ -790,7 +833,7 @@ export class WebBookService {
       try {
         // 上游 `:206-222` 的 nextTocUrl 与目录字段共用同一个 AnalyzeRule 实例，同样带 book/chapter。
         const nextBatch = await WebBookService.evalFieldsDetailed(source, SourceRuntimeStage.TOC, base,
-          [resp.body], [new RuleFieldRequest('nextTocUrl', tr.nextTocUrl, true)],
+          [body], [new RuleFieldRequest('nextTocUrl', tr.nextTocUrl, true)],
           engineBook, null, carried);
         next = nextBatch.rows.length > 0 ? WebBookService.fieldOf(nextBatch.rows[0], 'nextTocUrl') : '';
       } catch (_) {
@@ -836,7 +879,8 @@ export class WebBookService {
    */
   static async getContent(source: BookSource, chapterUrl: string,
     nextChapterUrl?: string, bookUrl: string = '', chapterTitle: string = '',
-    chapterIndex: number = 0, variables: SourceStageState | null = null): Promise<string> {
+    chapterIndex: number = 0, variables: SourceStageState | null = null,
+    tocHtml: string = ''): Promise<string> {
     const cr = source.contentRule;
     if (!cr.content) throw new Error('源缺少 ruleContent.content');
     // 上游 BookContent.analyzeContent 用 `AnalyzeRule(book, bookSource)` 并持有 chapter
@@ -849,7 +893,12 @@ export class WebBookService {
       chapterIndex, engineBook.bookUrl, carried.chapterVariable);
     const visited: string[] = [];
     const segments: string[] = [];
-    const first = await WebBookService.fetchContentPage(source, chapterUrl, engineBook, engineChapter, carried);
+    // 上游 `WebBook.kt:410-418`：章节地址等于书地址、且详情阶段存了 `tocHtml` 时，
+    // 这一页 HTML 直接当正文页解析，不再发请求；此时 `baseUrl` 与 `redirectUrl`
+    // 都是 `bookChapter.getAbsoluteURL()`。
+    const reuseFirst = tocHtml.length > 0 && chapterUrl === engineBook.bookUrl;
+    const first = await WebBookService.fetchContentPage(source, chapterUrl, engineBook, engineChapter,
+      carried, reuseFirst ? tocHtml : '');
     visited.push(chapterUrl);
     segments.push(first.text);
     // 上游 `:253-262` 只在「要取下一页」时解析 nextContentUrl；取到的可能是多个地址。
@@ -892,18 +941,23 @@ export class WebBookService {
 
   /** 抓一页正文并净化，同时按该页解析 nextContentUrl（上游 `analyzeContent` 的返回值）。 */
   private static async fetchContentPage(source: BookSource, url: string, book: Book,
-    chapter: BookChapter, variables: SourceStageState): Promise<ContentPage> {
+    chapter: BookChapter, variables: SourceStageState, reuseBody: string = ''): Promise<ContentPage> {
     const cr = source.contentRule;
-    const fetched = await WebBookService.fetch(source, url, '', 1);
-    const resp = fetched.resp;
-    const base = fetched.base;
+    // 上游 `WebBook.kt:410-418` 的 tocHtml 复用分支：不再发请求，base 就是本章地址本身。
+    let base: string = url;
+    let body: string = reuseBody;
+    if (reuseBody.length === 0) {
+      const fetched = await WebBookService.fetch(source, url, '', 1);
+      base = fetched.base;
+      body = fetched.resp.body;
+    }
     const fields: RuleFieldRequest[] = [
       new RuleFieldRequest('content', cr.content, false, true),
       // 上游 `:257` 用 getStringList 而不是 getString：一页可以给出多个后续页地址。
       new RuleFieldRequest('nextContentUrl', cr.nextContentUrl, false, true)
     ];
     const batch = await WebBookService.evalFieldsDetailed(
-      source, SourceRuntimeStage.CONTENT, base, [resp.body], fields, book, chapter, variables);
+      source, SourceRuntimeStage.CONTENT, base, [body], fields, book, chapter, variables);
     const row: Record<string, string> = batch.rows.length > 0 ? batch.rows[0] : {};
     if (batch.errors.length > 0) {
       AppLog.put(`规则求值告警 ${source.bookSourceName} content：${batch.errors.join(' | ')}`);

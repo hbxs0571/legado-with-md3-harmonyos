@@ -24,6 +24,23 @@ export interface SearchBookItem {
    * 七猫官方源就是靠这条把签名头带到详情阶段。
    */
   variable?: string;
+  /**
+   * 生成这条结果时那一页的 HTML（对应上游 `SearchBook.infoHtml`，`SearchBook.kt:65`）。
+   *
+   * 上游 `BookList.kt` 在两种情况下会把它填上：
+   *   - `:71` 与 `:104` 的 `getInfoItem` 分支，直接把这一页 body 赋给 `searchBook.infoHtml`；
+   *   - `:135` 逐条解析时 `if (baseUrl == searchBook.bookUrl) searchBook.infoHtml = body`
+   *     —— 搜索结果给出的书地址就是当前页时，这一页本身就是详情页。
+   * 它的唯一用途是 `WebBook.getBookInfoAwait`（`WebBook.kt:251-258`）：加书时若已有详情页
+   * HTML 就不再发一次请求，直接拿它跑 `BookInfo.analyzeBookInfo`。
+   * 上游标 `@Ignore` 不落库，本地同样只在内存里传递。
+   */
+  infoHtml?: string;
+  /**
+   * 详情页解析时若 `tocUrl` 就等于当前页地址，这一页同时是目录页，
+   * 上游把 body 存进 `Book.tocHtml`（`BookInfo.kt:167-168`），供目录/正文阶段直接复用。
+   */
+  tocHtml?: string;
 }
 
 /** 详情页结果。tocUrl 为空时用 bookUrl 当目录地址。 */
@@ -62,6 +79,12 @@ export interface RemoteBookDetail {
    * 非网页书的书源不填，取到的空数组与上游 isNullOrEmpty 判据一致。
    */
   downloadUrls: string[];
+  /**
+   * 详情页解析时 `tocUrl` 就等于当前页地址的话，这一页同时也是目录页，
+   * 上游把 body 存进 `Book.tocHtml`（`BookInfo.kt:167-168`），目录/正文阶段直接复用，
+   * 不再重复抓一次。标 `@Ignore` 不落库。
+   */
+  tocHtml?: string;
 }
 
 /**

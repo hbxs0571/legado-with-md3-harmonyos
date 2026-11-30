@@ -119,11 +119,15 @@ export class AutoChangeSource {
     state.bookVariable = matched.variable ?? '';
     let tocUrl = matched.tocUrl;
     if (tocUrl.length === 0) {
-      const detail = await BookSourceRuntime.detail(sourceUrl, matched.bookUrl, state);
+      // 上游 `WebBook.kt:251-258`：搜索已带回详情页 HTML 时直接解析，不再抓一次。
+      const detail = await BookSourceRuntime.detail(sourceUrl, matched.bookUrl, state, matched.infoHtml ?? '');
       tocUrl = detail.tocUrl.length > 0 ? detail.tocUrl : matched.bookUrl;
       if (detail.variable.length > 0) { state.bookVariable = detail.variable; }
+      if (detail.tocHtml !== undefined) { matched.tocHtml = detail.tocHtml; }
     }
-    const chapters: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, matched.bookUrl, tocUrl, state);
+    // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用。
+    const chapters: RemoteChapter[] = await BookSourceRuntime.toc(sourceUrl, matched.bookUrl, tocUrl, state,
+      matched.tocHtml ?? '');
     if (chapters.length === 0) { return null; }
     const first = chapters[0];
     if (first === undefined) { return null; }
@@ -132,7 +136,7 @@ export class AutoChangeSource {
     contentState.bookVariable = state.bookVariable;
     contentState.chapterVariable = first.variable ?? '';
     await BookSourceRuntime.content(sourceUrl, first.url, contentState, matched.bookUrl,
-      first.title, 0);
+      first.title, 0, matched.tocHtml ?? '');
     return {
       sourceUrl: sourceUrl,
       sourceName: sourceName,

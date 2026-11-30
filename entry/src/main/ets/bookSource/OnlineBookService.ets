@@ -174,7 +174,9 @@ export class OnlineBookService implements OnlineBookProvider {
     // book.variable 里带着详情阶段 `@put:` 写进去的键（七猫的 bid）。本地把落库的变量带下去。
     const state = new SourceStageState();
     state.bookVariable = book.variable ?? '';
-    const remote: RemoteChapter[] = await BookSourceRuntime.toc(origin, book.contentPath ?? '', tocUrl, state);
+    // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用，不重抓。
+    const remote: RemoteChapter[] = await BookSourceRuntime.toc(origin, book.contentPath ?? '', tocUrl, state,
+      book.tocHtml ?? '');
     const rows: BookChapter[] = [];
     for (let index = 0; index < remote.length; index++) {
       const chapter = remote[index];
@@ -300,7 +302,7 @@ export class OnlineBookService implements OnlineBookProvider {
     state.bookVariable = book.variable ?? '';
     state.chapterVariable = chapter.variable ?? '';
     const raw = await BookSourceRuntime.content(origin, chapter.url, state,
-      book.contentPath ?? '', chapter.title, chapter.index);
+      book.contentPath ?? '', chapter.title, chapter.index, book.tocHtml ?? '');
     if (raw.length === 0) {
       throw new Error('在线正文为空');
     }

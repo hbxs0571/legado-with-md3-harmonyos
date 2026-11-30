@@ -9974,6 +9974,10 @@ private canWriteInto(dir: string): boolean {
       // 上游 `SearchBook.toBook()`（SearchBook.kt:126-141）把 variable 一并复制，
       // 搜索阶段 java.put 的键（七猫的签名头）因此能带到详情/目录/正文阶段。
       variable: source.variable,
+      // 上游 `toBook()` 同时复制 `@Ignore` 的 infoHtml/tocHtml（Book.kt:401-402），
+      // 加书时 `WebBook.getBookInfoAwait`（WebBook.kt:251-258）看到 infoHtml 非空就不再抓一次。
+      infoHtml: source.infoHtml,
+      tocHtml: source.tocHtml,
       order: Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1
     };
   }
@@ -10228,7 +10232,8 @@ private canWriteInto(dir: string): boolean {
       // 变量链：把书已落的变量带进详情阶段（上游 Book 作 AnalyzeRule 的 ruleData）。
       const state = new SourceStageState();
       state.bookVariable = book.variable ?? '';
-      return await BookSourceRuntime.detail(sourceUrl, bookUrl, state);
+      // 上游 `WebBook.getBookInfoAwait`（WebBook.kt:251-258）：搜索结果已带详情页 HTML 时不再抓一次。
+      return await BookSourceRuntime.detail(sourceUrl, bookUrl, state, book.infoHtml ?? '');
     } catch (error) {
       AppLog.put('取在线书详情失败：' + (error as Error).message);
       return undefined;
@@ -10269,6 +10274,11 @@ private canWriteInto(dir: string): boolean {
     if (detail.variable.length > 0) {
       merged.variable = detail.variable;
     }
+    // 上游 `BookInfo.kt:167-168`：tocUrl 与当前页同址时把这一页存进 tocHtml（@Ignore 不落库），
+    // 目录/正文阶段看到它就不再重复抓同一页（`WebBook.kt:330-338` / `:410-418`）。
+    if (detail.tocHtml !== undefined && detail.tocHtml.length > 0) {
+      merged.tocHtml = detail.tocHtml;
+    }
     return merged;
   }
 
@@ -10284,7 +10294,8 @@ private canWriteInto(dir: string): boolean {
     try {
       const state = new SourceStageState();
       state.bookVariable = book.variable ?? '';
-      remote = await BookSourceRuntime.toc(sourceUrl, bookUrl, tocUrl, state);
+      // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用。
+      remote = await BookSourceRuntime.toc(sourceUrl, bookUrl, tocUrl, state, book.tocHtml ?? '');
     } catch (error) {
       AppLog.put('取在线书目录失败：' + (error as Error).message);
       return [];
@@ -10337,8 +10348,10 @@ private canWriteInto(dir: string): boolean {
     if (sourceUrl.length === 0 || bookUrl.length === 0) {
       return;
     }
+    // 上游 `WebBook.getBookInfoAwait`（WebBook.kt:251-258）：book.infoHtml 非空时直接拿它解析，
+    // 不再发请求。搜索结果带回来的详情页 HTML 就存在这里，传下去才不白抓一次。
     BookSourceRuntime.detail(sourceUrl, bookUrl,
-      this.sourceStateOfBook(book)).then((detail: RemoteBookDetail) => {
+      this.sourceStateOfBook(book), book.infoHtml ?? '').then((detail: RemoteBookDetail) => {
       // 上游 `loadBookInfo` 成功回调是 `dbBook.updateTo(loadedBook)`（BookInfoViewModel.kt:1180-1192），
       // 详情结果整体并回书上，不挑字段。这里同样不因 tocUrl 为空就整批丢弃——
       // `@put:` 写入的变量（七猫的 bid）与 tocUrl 是两件事，丢了任何一个正文都读不了。
@@ -10430,8 +10443,9 @@ private canWriteInto(dir: string): boolean {
     const tocUrl = incoming.tocUrl ?? incoming.contentPath ?? '';
     let chapters: RemoteChapter[] = [];
     try {
+      // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用。
       chapters = await BookSourceRuntime.toc(sourceUrl, incoming.contentPath ?? '', tocUrl,
-        this.sourceStateOfBook(incoming));
+        this.sourceStateOfBook(incoming), incoming.tocHtml ?? '');
     } catch (error) {
       const message = (error as Error).message;
       AppLog.put('迁移取目录失败：' + message);

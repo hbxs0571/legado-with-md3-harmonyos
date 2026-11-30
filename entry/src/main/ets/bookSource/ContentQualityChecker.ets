@@ -106,8 +106,9 @@ export class ContentQualityChecker {
       // 的 SearchBook.variable → Book.kt:385-405 的 variable 复制）。
       const state: SourceStageState = new SourceStageState();
       state.bookVariable = book.variable ?? '';
+      // 上游 `WebBook.kt:330-338`：书地址与目录地址相同、且详情页 HTML 已存下时直接复用。
       const toc: RemoteChapter[] = await BookSourceRuntime.toc(book.origin, book.bookUrl, book.tocUrl,
-        state);
+        state, book.tocHtml ?? '');
       // 上游 `requestedMaximum = Regex("\\d+").findAll(chapterSpec).maxOrNull()`
       let requestedMaximum = -1;
       for (const match of config.chapterSpec.match(/\d+/g) ?? []) {
@@ -141,7 +142,7 @@ export class ContentQualityChecker {
           chapterState.bookVariable = state.bookVariable;
           chapterState.chapterVariable = chapter.variable ?? '';
           content = await BookSourceRuntime.content(book.origin, chapter.url, chapterState,
-            book.bookUrl, chapter.title, chapterIndex - 1);
+            book.bookUrl, chapter.title, chapterIndex - 1, book.tocHtml ?? '');
         } catch (error) {
           continue;
         }

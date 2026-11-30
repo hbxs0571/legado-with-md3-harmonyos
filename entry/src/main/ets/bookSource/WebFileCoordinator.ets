@@ -101,7 +101,8 @@ export class WebFileCoordinator {
     // 详情规则里的 java.get（如签名头）要读得到书行上的变量（上游 WebBook.kt:276-283 以 book 作 ruleData）。
     const state: SourceStageState = new SourceStageState();
     state.bookVariable = book.variable ?? '';
-    const detail: RemoteBookDetail = await BookSourceRuntime.detail(sourceUrl, bookUrl, state);
+    const detail: RemoteBookDetail = await BookSourceRuntime.detail(sourceUrl, bookUrl, state,
+      book.infoHtml ?? '');
     const urls: string[] = detail.downloadUrls ?? [];
     const files: BookInfoWebFile[] = [];
     for (const url of urls) {
