@@ -9,12 +9,13 @@
 //   分五种交互 —— `url` 点开链接、`button` 执行 action、`text` 输入框（debounce 600ms）、
 //   `toggle` 轮转 chars、`select` 弹下拉；解析失败的分类点开看完整报错。
 // - `ui/widget/components/explore/ExploreKindSelectSheet.kt`（170 行）：分类选择面板 ——
-//   顶部搜索行（占位「选择或搜索分类」），下面按 `calculateExploreKindRows(kinds, 6)` 分行，
+//   头部 `endAction` 槽里的多选确认按钮（`MediumTonalButton(icon = Check)`）、
+//   `SearchBar(placeholder = select_or_search_category, backgroundColor = onSheetContent)`，
+//   下面按 `calculateExploreKindRows(kinds, 6)` 分行、行尾 `Spacer` 补余量，
 //   单选模式点条目即提交并关闭。
 //
-// 与上游的一处差别（记入 `tmp/appearance-impl-report.md` 待办账本）：
-// 上游 `TextTypeItem` 的输入框组件是 `ExploreKindCompactTextField`（未在本地移植），
-// 这里用 `TextInput` 按同一套尺寸（圆角 12、垂直 8 内边距、`labelMediumEmphasized` 字号）自绘。
+// `TextTypeItem` 的输入框按上游 `ExploreKindCompactTextField` 自绘：圆角 10、高 34、
+// `bodySmall`、水平内距 10、占位色 `outline`。
 import { BookSourceStageWebRuntime } from '@legado/sourceengine';
 import {
   calculateExploreKindRows,
@@ -32,6 +33,7 @@ import { ExploreKindAction, ExploreKindActionOutcome } from '../../bookSource/Ex
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import {
   BODY_MEDIUM,
+  BODY_SMALL,
   LABEL_MEDIUM,
   LABEL_MEDIUM_EMPHASIZED,
   LABEL_MEDIUM_EMPHASIZED_LINE_HEIGHT,
@@ -39,6 +41,8 @@ import {
 } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
+import { SearchBar } from './SearchBar';
+import { withAlphaHex } from '../../data/ColorLerp';
 
 /** 分类条目占的列数上限（上游 `calculateExploreKindRows(kinds, 6)`）。 */
 const KIND_MAX_SPAN: number = 6;
@@ -52,6 +56,16 @@ const TRAILING_ICON_END: number = 8;
 const TRAILING_TEXT_INSET: number = 18;
 /** 输入框 debounce，对齐上游 `TextTypeItem` 的 `delay(600)`。 */
 const TEXT_ACTION_DEBOUNCE_MS: number = 600;
+/** 输入框圆角，对齐上游 `ExploreKindCompactTextField` 的 `RoundedCornerShape(10.dp)`。 */
+const KIND_TEXT_FIELD_RADIUS: number = 10;
+/** 输入框高度，对齐上游 `ExploreKindCompactTextField` 的 `.height(34.dp)`。 */
+const KIND_TEXT_FIELD_HEIGHT: number = 34;
+/** 输入框水平内边距，对齐上游 `ExploreKindCompactTextField` 的 `padding(horizontal = 10.dp)`。 */
+const KIND_TEXT_FIELD_PADDING: number = 10;
+/** 多选确认按钮（上游 `MediumTonalButton`）的水平内距，对齐 `PaddingValues(horizontal = 16.dp)`。 */
+const MEDIUM_TONAL_PADDING_H: number = 16;
+/** 分类面板里分类卡片的底色透明度，对齐上游 `surface.copy(alpha = 0.5f)`。 */
+const KIND_SHEET_BACKGROUND_ALPHA: number = 0.5;
 
 /**
  * 一条发现分类。`showTrailing` 由类型决定，`selected` 由面板决定。
@@ -61,6 +75,7 @@ const TEXT_ACTION_DEBOUNCE_MS: number = 600;
 @Component
 export struct ExploreKindItem {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
+  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorPrimaryContainer') themeColorPrimaryContainer: string = '#DCE1FF';
   @StorageProp('themeColorOnPrimaryContainer') themeColorOnPrimaryContainer: string = '#00174B';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
@@ -78,6 +93,11 @@ export struct ExploreKindItem {
 
   /** 点 url 型分类：把解析出的 url 交给面板（面板负责提交并关闭）。 */
   onOpenUrl: (kind: ExploreKind, url: string) => void = () => {};
+  /**
+   * 卡片底色。上游 `ExploreKindItem(backgroundColor = ...)`，默认 `surfaceContainer`；
+   * 分类面板传 `surface.copy(alpha = 0.5f)`，空串表示用默认（本地 `surfaceTertiary` = surfaceContainer）。
+   */
+  @Prop kindBackgroundColor: string = '';
   /** 点条目（单选/多选模式）。 */
   onItemClick: (kind: ExploreKind) => void = () => {};
   /** 脚本要求刷新分类列表（上游 `java.reUiView()`）。 */
@@ -138,9 +158,10 @@ export struct ExploreKindItem {
       || this.kind.type === EXPLORE_KIND_TYPE_TOGGLE || this.kind.type === EXPLORE_KIND_TYPE_SELECT;
   }
 
-  /** 卡片底色：选中用 primaryContainer，否则 surfaceContainer（本地对应 surfaceTertiary）。 */
+  /** 卡片底色：选中用 primaryContainer，否则传入的底色（默认 surfaceContainer = surfaceTertiary）。 */
   private containerColor(): string {
-    return this.selected ? this.themeColorPrimaryContainer : this.themeColorSurfaceTertiary;
+    if (this.selected) { return this.themeColorPrimaryContainer; }
+    return this.kindBackgroundColor.length > 0 ? this.kindBackgroundColor : this.themeColorSurfaceTertiary;
   }
 
   /** 显示文字：toggle 把取值贴在标题左/右，select 把取值接在标题后。 */
@@ -311,15 +332,15 @@ export struct ExploreKindItem {
   build() {
     Column() {
       if (this.kind.type === EXPLORE_KIND_TYPE_TEXT) {
-        // 上游 `TextTypeItem`：输入框本体就是条目，不套卡片文字层。
+        // 上游 `ExploreKindCompactTextField`：圆角 10、高 34、`bodySmall`、水平内距 10。
         TextInput({ text: this.textValue, placeholder: this.kind.title })
-          .fontSize(LABEL_MEDIUM_EMPHASIZED)
-          .fontColor(this.contentColor())
-          .placeholderColor(this.themeColorOutlineVariant)
+          .fontSize(BODY_SMALL)
+          .fontColor(this.themeColorTextPrimary)
+          .placeholderColor(this.themeColorTextTertiary)
           .backgroundColor(this.containerColor())
-          .borderRadius(KIND_CORNER_RADIUS)
-          .height(40)
-          .padding({ left: SPACE_12, right: SPACE_12 })
+          .borderRadius(KIND_TEXT_FIELD_RADIUS)
+          .height(KIND_TEXT_FIELD_HEIGHT)
+          .padding({ left: KIND_TEXT_FIELD_PADDING, right: KIND_TEXT_FIELD_PADDING })
           .onChange((value: string) => { this.onTextChange(value); })
       } else {
         Stack({ alignContent: Alignment.Center }) {
@@ -332,16 +353,15 @@ export struct ExploreKindItem {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(TextAlign.Center)
             .width('100%')
-            .padding({
-              left: SPACE_12,
-              right: this.trailingGlyph().length > 0 ? SPACE_12 + TRAILING_TEXT_INSET : SPACE_12
-            })
+            // 上游 `AppText(... Modifier.fillMaxWidth().padding(end = if (trailingIcon == null) 0.dp else 18.dp))`：
+            // 只有右侧为尾部图标让位，左侧不设内距（靠 textAlign = Center 居中）。
+            .padding({ right: this.trailingGlyph().length > 0 ? TRAILING_TEXT_INSET : 0 })
           if (this.trailingGlyph().length > 0) {
             this.TrailingIcon();
           }
         }
         .width('100%')
-        .constraintSize({ minHeight: 40 })
+        // 上游 `KindText` 的 `minHeight` 默认 0.dp，面板不传 → 高度只由行高 + 上下 8dp 决定。
         .padding({ top: SPACE_8, bottom: SPACE_8 })
         .backgroundColor(this.containerColor())
         .borderRadius(KIND_CORNER_RADIUS)
@@ -410,10 +430,13 @@ export struct ExploreKindSelectSheet {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#FAFAFC';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
+  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#E7E8EC';
   @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C6C7D0';
 
-  @Prop sourceUrl: string = '';
+  /** 上游 `LaunchedEffect(show, sourceUrl, refreshRequest)`：源变了要重取分类。 */
+  @Prop @Watch('onSourceUrlChanged') sourceUrl: string = '';
   /** 上游 `multiple`；探索页用单选（点分类即切换）。 */
   @Prop multiple: boolean = false;
   /** 上游 `initialSelectedTitles`。 */
@@ -432,6 +455,11 @@ export struct ExploreKindSelectSheet {
 
   aboutToAppear(): void {
     this.selectedTitles = this.initialSelectedTitles.slice();
+    this.reloadKinds();
+  }
+
+  /** 上游 `LaunchedEffect(show, sourceUrl, ...)` 的等价物：源变了就重新取分类。 */
+  private onSourceUrlChanged(): void {
     this.reloadKinds();
   }
 
@@ -474,6 +502,20 @@ export struct ExploreKindSelectSheet {
   /** 上游 `kindRows = calculateExploreKindRows(filteredKinds, 6)`。 */
   private kindRows(): ExploreKindSpan[][] {
     return calculateExploreKindRows(this.filteredKinds(), KIND_MAX_SPAN);
+  }
+
+  /** 一行里各项 span 之和（上游 `rowItems.sumOf { it.second }`）。 */
+  private totalSpan(row: ExploreKindSpan[]): number {
+    let total: number = 0;
+    for (const span of row) {
+      total += span.span;
+    }
+    return total;
+  }
+
+  /** 上游 `backgroundColor = LegadoTheme.colorScheme.surface.copy(alpha = 0.5f)`。 */
+  private kindBackground(): string {
+    return withAlphaHex(this.themeColorSurfacePrimary, KIND_SHEET_BACKGROUND_ALPHA);
   }
 
   private isSelected(kind: ExploreKind): boolean {
@@ -530,79 +572,78 @@ export struct ExploreKindSelectSheet {
 
   build() {
     Column() {
-      // 搜索行：对齐上游 `SearchBar(placeholder = select_or_search_category, autoFocus = false)`。
-      Row() {
-        AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextTertiary })
-          .margin({ left: SPACE_12 });
-        TextInput({ text: this.query, placeholder: '选择或搜索分类' })
-          .fontSize(LABEL_MEDIUM)
-          .fontColor(this.themeColorTextPrimary)
-          .placeholderColor(this.themeColorTextTertiary)
-          .backgroundColor(Color.Transparent)
-          .layoutWeight(1)
-          .padding({ left: SPACE_8 })
-          .onChange((value: string) => { this.query = value; });
-        if (this.multiple && this.selectedTitles.length > 0) {
+      // 上游 `AppModalBottomSheet(endAction = ...)` 的头部：`Box(fillMaxWidth().padding(bottom = 16.dp))`
+      // 内把 `MediumTonalButton(icon = Check)` 靠 `CenterEnd` 放。本地 sheet 没有 header 槽，
+      // 这里自绘同一结构的头部行（仅多选且有选中时出现）。
+      if (this.multiple && this.selectedTitles.length > 0) {
+        Row() {
           Row() {
-            AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.themeColorAccent })
+            AppGlyph({ name: 'profileCheck', glyphSize: 24, tint: this.themeColorTextPrimary })
           }
-          .padding({ left: SPACE_12, right: SPACE_12 })
+          .height(40)
+          .padding({ left: MEDIUM_TONAL_PADDING_H, right: MEDIUM_TONAL_PADDING_H })
+          .borderRadius(20)
+          .backgroundColor(this.themeColorSurfaceSecondary)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
           .accessibilityText('确认')
           .onClick(() => { this.confirmMulti(); })
         }
-      }
-      .width('100%')
-      .height(48)
-      .backgroundColor(this.themeColorSurfaceTertiary)
-      .borderRadius(24)
-      .margin({ bottom: SPACE_12 })
-
-      if (this.kindRows().length === 0) {
-        Column() {
-          Text('这个书源没有配置发现分类')
-            .fontSize(LABEL_MEDIUM)
-            .fontColor(this.themeColorTextTertiary)
-        }
         .width('100%')
-        .padding({ top: SPACE_16, bottom: SPACE_16 })
-        .alignItems(HorizontalAlign.Center)
-      } else {
-        List() {
-          ForEach(this.kindRows(), (row: ExploreKindSpan[], rowIndex: number) => {
-            ListItem() {
-              Row() {
-                ForEach(row, (span: ExploreKindSpan, spanIndex: number) => {
-                  Column() {
-                    ExploreKindItem({
-                      kind: span.kind,
-                      sourceUrl: this.sourceUrl,
-                      selected: this.isSelected(span.kind),
-                      submitOnClick: !this.multiple,
-                      toggleOnClick: this.multiple,
-                      onOpenUrl: (kind: ExploreKind, url: string) => {
-                        this.onKindOpenUrl(kind, url);
-                      },
-                      onItemClick: (kind: ExploreKind) => { this.onKindClick(kind); },
-                      onRefreshKinds: () => { this.refreshKinds(); },
-                      onMessage: (text: string) => { this.toast(text); }
-                    })
-                  }
-                  .layoutWeight(span.span)
-                  .margin({ left: spanIndex > 0 ? SPACE_8 : 0 })
-                }, (span: ExploreKindSpan, spanIndex: number) => `${span.kind.title}:${spanIndex}`)
-              }
-              .width('100%')
-              .padding({ top: SPACE_4, bottom: SPACE_4 })
-            }
-          }, (row: ExploreKindSpan[], rowIndex: number) => `row:${rowIndex}:${this.revision}`)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Off)
+        .justifyContent(FlexAlign.End)
         .padding({ bottom: SPACE_16 })
       }
+
+      // 上游 `SearchBar(placeholder = select_or_search_category, backgroundColor = onSheetContent, autoFocus = false)`。
+      // 上游 `onSheetContent = surface`，本地 `surface` 对应 `themeColorSurfacePrimary`。
+      SearchBar({
+        query: this.query,
+        placeholder: '选择或搜索分类',
+        autoFocus: false,
+        barColor: this.themeColorSurfacePrimary,
+        onQueryChange: (value: string) => { this.query = value; }
+      })
+
+      // 上游 `LazyColumn(contentPadding = PaddingValues(vertical = 16.dp))`：列表上下各留 16。
+      List() {
+        ForEach(this.kindRows(), (row: ExploreKindSpan[], rowIndex: number) => {
+          ListItem() {
+            Row({ space: SPACE_8 }) {
+              ForEach(row, (span: ExploreKindSpan, spanIndex: number) => {
+                Column() {
+                  ExploreKindItem({
+                    kind: span.kind,
+                    sourceUrl: this.sourceUrl,
+                    selected: this.isSelected(span.kind),
+                    submitOnClick: !this.multiple,
+                    toggleOnClick: this.multiple,
+                    kindBackgroundColor: this.kindBackground(),
+                    onOpenUrl: (kind: ExploreKind, url: string) => {
+                      this.onKindOpenUrl(kind, url);
+                    },
+                    onItemClick: (kind: ExploreKind) => { this.onKindClick(kind); },
+                    onRefreshKinds: () => { this.refreshKinds(); },
+                    onMessage: (text: string) => { this.toast(text); }
+                  })
+                }
+                .layoutWeight(span.span)
+              }, (span: ExploreKindSpan, spanIndex: number) => `${span.kind.title}:${spanIndex}`)
+
+              // 上游同一行的兜底：`if (totalSpan < 6) Spacer(weight(6 - totalSpan))`。
+              if (this.totalSpan(row) < KIND_MAX_SPAN) {
+                Row().layoutWeight(KIND_MAX_SPAN - this.totalSpan(row));
+              }
+            }
+            .width('100%')
+            .padding({ top: SPACE_4, bottom: SPACE_4 })
+          }
+        }, (row: ExploreKindSpan[], rowIndex: number) => `row:${rowIndex}:${this.revision}`)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .padding({ top: SPACE_16, bottom: SPACE_16 })
     }
     .width('100%')
-    .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_16 })
+    .padding({ left: SPACE_16, right: SPACE_16, bottom: SPACE_16 })
   }
 }

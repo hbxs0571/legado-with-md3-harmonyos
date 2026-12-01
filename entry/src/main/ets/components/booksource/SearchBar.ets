@@ -23,8 +23,6 @@ export struct SearchBar {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F7F7FB';
-  /** 聚焦态的描边色；上游 M3 TextField 聚焦时 outline 变 primary。 */
-  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
 
   /** 受控文本。外部改它（例如「用历史词再搜一次」）会同步进输入框。 */
   @Prop @Watch('onExternalQueryChanged') query: string = '';
@@ -126,12 +124,10 @@ export struct SearchBar {
     .width('100%')
     .height(48)
     // 上游 `shape = RoundedCornerShape(32.dp)`。
-    .borderRadius(24)
+    .borderRadius(32)
     .backgroundColor(this.barColor.length > 0 ? this.barColor : this.themeColorSurfaceContainerLow)
-    .border({
-      width: this.focused ? 1.5 : 0,
-      color: this.themeColorAccent
-    })
+    // 上游 `Surface` 只有 shape + color，没有描边；`AppDenseTextField` 的指示线在
+    // `backgroundColor == Color.Transparent` 时也被置为 Transparent，所以聚焦态同样无边框。
     // 上游 `Surface(...).padding(bottom = 4.dp)`：条与下方内容留 4vp。
     .margin({ bottom: SPACE_4 })
   }
