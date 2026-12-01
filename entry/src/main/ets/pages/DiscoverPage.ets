@@ -29,6 +29,7 @@ import { SearchBar } from '../components/booksource/SearchBar';
 import { ExploreKindItem, ExploreKindSelectSheet } from '../components/booksource/ExploreKindItem';
 import { ExploreShowRouteScreen } from './ExploreShowPage';
 import { display } from '@kit.ArkUI';
+import { popReaderSheetDismiss, pushReaderSheetDismiss } from '../components/ReaderSheetBackStack';
 // 发现主页列表要对仓储行做置顶 / 删除 / 分组，所以统一用本地仓储行类型；
 // 需要引擎对象（exploreUrl / loginUrl）时经 `LegadoSourceMapper.fromLocal` 转换。
 import { BookSource } from '../model/BookSource';
@@ -417,7 +418,7 @@ export struct DiscoverPage {
 
   // ── 两个 sheet（上游 `sourceSheetVisible` / `kindSheetVisible`）────────────
   /** 当前打开的面板（`NONE` = 都关）。 */
-  @State activeSheet: DiscoverSheet = DiscoverSheet.NONE;
+  @State @Watch('onActiveSheetChanged') activeSheet: DiscoverSheet = DiscoverSheet.NONE;
   /** 书源选择 sheet 的搜索词。 */
   @State sourceSheetQuery: string = '';
   /** 待确认删除的源 URL（上游 `sourceToDeleteUrl`，`rememberSaveable`）。 */
@@ -445,11 +446,47 @@ export struct DiscoverPage {
   /** 上游 `kindsJob?.cancel()`：本地用一个递增代次表达取消。 */
   private landscape: boolean = false;
 
+  /**
+   * 返回键登记：上游两个面板都是 `AppModalBottomSheet`，其
+   * `ModalBottomSheetProperties.shouldDismissOnBackPress` 默认 true（`ModalBottomSheet.kt:162`），
+   * 弹出即接管返回键、关掉即归还。ArkUI 的 `onBackPress` 只挂在 `@Entry` 页面上，`bindSheet`
+   * 自己不吃返回键（实测按 Back 直接把应用退到桌面），所以按阅读域的既有做法登记进弹层栈，
+   * 由 `Index.ets` 的 `handleSystemBack` 在链路最前面问一次。
+   *
+   * 只在面板打开期间登记：常驻登记会让发现页吞掉所有返回键。
+   */
+  private sheetDismissRef: () => void = () => {};
+  private sheetRegistered: boolean = false;
+
+  /** 面板开关时同步弹层栈（`@Watch('onActiveSheetChanged')`）。 */
+  private onActiveSheetChanged(): void {
+    const open: boolean = this.activeSheet !== DiscoverSheet.NONE;
+    if (open === this.sheetRegistered) { return; }
+    this.sheetRegistered = open;
+    if (open) {
+      pushReaderSheetDismiss(this.sheetDismissRef);
+    } else {
+      popReaderSheetDismiss(this.sheetDismissRef);
+    }
+  }
+
   aboutToAppear(): void {
     const widthVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
     const heightVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().height);
     this.landscape = widthVp > heightVp;
+    this.sheetDismissRef = (): void => {
+      if (this.activeSheet !== DiscoverSheet.NONE) {
+        this.activeSheet = DiscoverSheet.NONE;
+      }
+    };
     void this.bootstrap();
+  }
+
+  aboutToDisappear(): void {
+    if (this.sheetRegistered) {
+      this.sheetRegistered = false;
+      popReaderSheetDismiss(this.sheetDismissRef);
+    }
   }
 
   /**
