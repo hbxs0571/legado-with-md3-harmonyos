@@ -9,9 +9,16 @@
 //
 // 本文件把「完整字段的 ExploreKind + 分行算法」补齐，`ExploreMenuParser` 保持原样不动
 // （发现页的分类 chip 不需要这些字段，改动它会牵动已经在用的路径）。
-import { JsRuntime } from '@legado/sourceengine';
+import {
+  BookSourceScriptRunner,
+  BookSourceStageWebRuntime,
+  JsRuntime,
+  StageWebRuntimeRequest,
+  SourceRuntimeStage
+} from '@legado/sourceengine';
 import { BookSource as LocalBookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
+import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { AppLog } from '../lib/AppLog';
 
 /** 上游 `ExploreKind.Type`（ExploreKind.kt 的 object Type）。 */
@@ -327,6 +334,65 @@ export class ExploreKindParser {
       return ExploreKindParser.parse(exploreUrl);
     }
     return [];
+  }
+
+  /**
+   * 异步解析某书源的分类：整体 `@js:`/`<js>` 的 exploreUrl 走受控运行时。
+   *
+   * 上游 `exploreKinds()`（`BookSourceExtensions.kt:52-103`）对整体 `@js:` 走 `evalJS`，
+   * 脚本里常用 `java.ajax` / `source.getVariable`（如番茄源），纯值 `JsRuntime` 求不出结果，
+   * 会把 JS 源码当成分类标题吐回来。这里复用 `ExploreMenuParser.parseWithSource` 已验证的
+   * 受控运行时（`BookSourceStageWebRuntime`），但求值结果交给本文件的 `parse` ——
+   * 走 `parseRules` 只会留下 title/url，丢掉 type/action/chars/default/style，与上游不符。
+   *
+   * 与同步版 `parseForSource` 的分工：同步版给「分类面板」这类只读场景兜底，
+   * 异步版给发现主页/探索结果页这类需要真跑脚本的场景。
+   */
+  static async parseForSourceAsync(sourceUrl: string): Promise<ExploreKind[]> {
+    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    for (const local of all) {
+      if (local.bookSourceUrl !== sourceUrl) { continue; }
+      const exploreUrl = ExploreKindParser.exploreUrlOf(local.sourceJson);
+      const raw = exploreUrl === undefined ? '' : exploreUrl.trim();
+      if (raw.length === 0) { return []; }
+      if (!raw.startsWith('@js:') && !raw.toLowerCase().startsWith('<js>')) {
+        return ExploreKindParser.parse(raw);
+      }
+      const jsStr = ExploreKindParser.unwrapJs(raw);
+      const engineSource = LegadoSourceMapper.fromLocal(local);
+      const req = new StageWebRuntimeRequest();
+      req.source = engineSource;
+      req.code = jsStr.trim();
+      req.stage = SourceRuntimeStage.EXPLORE;
+      req.baseUrl = BookSourceScriptRunner.selectedBaseUrl(engineSource);
+      req.ownerId = 'explore-kinds:' + sourceUrl;
+      let evaluated = '';
+      try {
+        const runtime = BookSourceStageWebRuntime.get();
+        // 不在这里提前判 isAvailable()：execute() 内部会等最多 5s 并在卡死时重建宿主，
+        // 提前用更短的超时判失败会比引擎自身更早放弃（实测蓝批小说展开即报「未就绪」）。
+        const result = await runtime.execute(req);
+        if ((result.errorMessage || '').length > 0) {
+          return [ExploreKind.create('ERROR:' + result.errorMessage, result.errorMessage)];
+        }
+        evaluated = (result.value || '').trim();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return [ExploreKind.create('ERROR:' + message, message)];
+      }
+      if (evaluated.length === 0) { return []; }
+      return ExploreKindParser.parse(evaluated);
+    }
+    return [];
+  }
+
+  /** 把 @js:/<js> 外壳剥成裸 JS（与 `ExploreMenuParser.unwrapJs` 同一规则）。 */
+  private static unwrapJs(ruleStr: string): string {
+    if (ruleStr.startsWith('@')) {
+      return ruleStr.substring(4);
+    }
+    const end = ruleStr.toLowerCase().lastIndexOf('</js>');
+    return end > 4 ? ruleStr.substring(4, end) : ruleStr.substring(4);
   }
 
   /** 从书源原始 JSON 里取 exploreUrl（本地引擎投影没有这个字段，只能读 sourceJson）。 */

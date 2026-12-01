@@ -117,8 +117,18 @@ export struct AppTopBar {
   @Prop collapseFraction: number = -1;
   /** 是否有左侧导航按钮。没有时标题左起点 16，有则紧接按钮右缘（44 或 40）。 */
   @Prop hasNavigation: boolean = false;
+  /**
+   * 顶栏底部附加区的高度（vp），对应上游 `GlassMediumFlexibleTopAppBar(bottomContent = ...)`。
+   * 上游 `bottomContent` 是 `ColumnScope` 的子项，自然撑高；ArkUI 这里外层是定高 Stack，
+   * 所以由调用方把附加区高度报进来，`totalHeight()` 加这一段。
+   */
+  @Prop bottomContentHeight: number = 0;
+  /** 是否传了 `bottomContent`（`@BuilderParam` 无法判空，用显式开关代替）。 */
+  @Prop hasBottomContent: boolean = false;
   @BuilderParam navigationIcon: () => void = this.emptySlot;
   @BuilderParam actions: () => void = this.emptySlot;
+  /** 顶栏底部附加区，对应上游 `bottomContent`（发现主页用来放分类页签行）。 */
+  @BuilderParam bottomContent: () => void = this.emptySlot;
 
   @Builder emptySlot() {}
 
@@ -187,8 +197,8 @@ export struct AppTopBar {
   }
 
   private totalHeight(): number {
-    if (!this.themeUseFlexibleTopAppBar) { return TOP_BAR_COLLAPSED_HEIGHT; }
-    return TOP_BAR_COLLAPSED_HEIGHT + this.currentExpandedBodyHeight();
+    if (!this.themeUseFlexibleTopAppBar) { return TOP_BAR_COLLAPSED_HEIGHT + this.bottomContentHeight; }
+    return TOP_BAR_COLLAPSED_HEIGHT + this.currentExpandedBodyHeight() + this.bottomContentHeight;
   }
 
   private expandedBodyHeight(): number {
@@ -306,6 +316,15 @@ export struct AppTopBar {
           .clip(true)
           // 展开行标题透明度：M3 `1f - collapsedFraction`。
           .opacity(this.bottomTitleAlpha())
+        }
+
+        // 底部附加区，对应上游 `GlassMediumFlexibleTopAppBar(bottomContent = ...)`：
+        // 上游 `GlassMediumFlexibleTopAppBar.kt:177` 在 Column 末尾直接 `bottomContent?.invoke(this)`，
+        // 高度由内容撑开。ArkUI 外层 Stack 是定高，所以高度由调用方通过 `bottomContentHeight` 报进来。
+        if (this.hasBottomContent && this.bottomContentHeight > 0) {
+          Column() { this.bottomContent() }
+            .width('100%')
+            .height(this.bottomContentHeight)
         }
       }
       .width('100%')

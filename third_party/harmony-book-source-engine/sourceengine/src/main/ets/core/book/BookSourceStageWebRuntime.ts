@@ -2138,14 +2138,168 @@ export class BookSourceStageWebRuntime {
     // `function f(sourceUrl) { let sourceUrl = sourceUrl || host; }`. Chromium correctly rejects
     // this as a duplicate lexical declaration. Rewriting only the self-fallback declaration keeps
     // the intended assignment and also covers the same legacy pattern with other argument names.
-    return (script || '')
+    return this.relaxParameterShadowing((script || '')
       .replace(/\b(?:let|const)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*\1\s*\|\|/g,
         (_match: string, name: string): string => `${name} = ${name} ||`)
       // Rhino accepts a destructuring parameter without the parentheses required by ECMAScript,
       // for example `.map([title, list] => ...)`.  Limit the compatibility rewrite to callback
       // methods so array literals and ordinary arrow functions are not changed accidentally.
       .replace(/(\b(?:map|flatMap|filter|forEach|find|some|every|reduce)\s*\(\s*)(\[[^\]\r\n]+\]|\{[^}\r\n]+\})\s*=>/g,
-        (_match: string, prefix: string, parameter: string): string => `${prefix}(${parameter}) =>`);
+        (_match: string, prefix: string, parameter: string): string => `${prefix}(${parameter}) =>`));
+  }
+
+  /**
+   * Rhino（上游引擎）把 let/const 当 var 处理，因此「函数体里重复声明同名参数」的写法在上游能跑：
+   *   function showCom(bu){ let bu = book ? String(book.tocUrl) : ""; ... }
+   * Chromium 的 let/const 是真正的词法声明，会直接抛
+   *   SyntaxError: Identifier 'bu' has already been declared
+   * 而 buildScript 把 jsLib 与 stage 代码拼成一段执行，所以 jsLib 里任何一处这种写法都会让整个阶段
+   * （含发现页分类求值）失效 —— 哔哩哔哩源的 jsLib 正是这种写法。
+   * 这里只把「与所在函数参数同名」的 let/const 声明降级成 var，恢复 Rhino 的语义；
+   * 其余 let/const 一律不动，避免改变块级作用域。
+   */
+  private relaxParameterShadowing(script: string): string {
+    const text = script || '';
+    if (text.length === 0) {
+      return text;
+    }
+    const code = this.codeMask(text);
+    const spans: Array<[number, number]> = [];
+    const functionRegex = /\bfunction\b\s*[A-Za-z_$][A-Za-z0-9_$]*\s*\(([^)]*)\)\s*\{/g;
+    let match: RegExpExecArray | null;
+    while ((match = functionRegex.exec(text)) !== null) {
+      const params = this.parameterNames(match[1] || '');
+      if (params.length === 0) {
+        continue;
+      }
+      const open = match.index + match[0].length - 1;
+      const close = this.matchBrace(text, code, open);
+      if (close < 0) {
+        continue;
+      }
+      for (const name of params) {
+        const pattern = new RegExp(`\\b(let|const)(\\s+)${this.escapeRegExp(name)}(?=\\s*[=,;\\[])`, 'g');
+        let decl: RegExpExecArray | null;
+        while ((decl = pattern.exec(text)) !== null) {
+          if (decl.index >= close) {
+            break;
+          }
+          if (decl.index > open && code[decl.index]) {
+            spans.push([decl.index, decl.index + (decl[1] || '').length]);
+          }
+        }
+      }
+    }
+    if (spans.length === 0) {
+      return text;
+    }
+    spans.sort((left: [number, number], right: [number, number]): number => left[0] - right[0]);
+    let result = '';
+    let cursor = 0;
+    for (const span of spans) {
+      if (span[0] < cursor) {
+        continue;
+      }
+      result += text.substring(cursor, span[0]) + 'var';
+      cursor = span[1];
+    }
+    result += text.substring(cursor);
+    return result;
+  }
+
+  /** 函数形参名列表，跳过默认值与解构。 */
+  private parameterNames(raw: string): string[] {
+    const names: string[] = [];
+    for (const part of raw.split(',')) {
+      const name = part.trim().replace(/=.*$/, '').trim();
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+    return names;
+  }
+
+  /** 标记哪些位置属于「代码」（不在字符串、模板串或注释里），用于避免改写字符串内容。 */
+  private codeMask(text: string): boolean[] {
+    const mask: boolean[] = new Array<boolean>(text.length).fill(true);
+    let index = 0;
+    while (index < text.length) {
+      const ch = text.charAt(index);
+      if (ch === '"' || ch === '\'' || ch === '`') {
+        const end = this.skipQuoted(text, index);
+        for (let k = index; k < end && k < text.length; k++) {
+          mask[k] = false;
+        }
+        index = end;
+        continue;
+      }
+      if (ch === '/' && text.charAt(index + 1) === '/') {
+        let end = text.indexOf('\n', index);
+        if (end < 0) {
+          end = text.length;
+        }
+        for (let k = index; k < end; k++) {
+          mask[k] = false;
+        }
+        index = end;
+        continue;
+      }
+      if (ch === '/' && text.charAt(index + 1) === '*') {
+        const close = text.indexOf('*/', index + 2);
+        const end = close < 0 ? text.length : close + 2;
+        for (let k = index; k < end; k++) {
+          mask[k] = false;
+        }
+        index = end;
+        continue;
+      }
+      index++;
+    }
+    return mask;
+  }
+
+  private skipQuoted(text: string, start: number): number {
+    const quote = text.charAt(start);
+    let index = start + 1;
+    while (index < text.length) {
+      const ch = text.charAt(index);
+      if (ch === '\\') {
+        index += 2;
+        continue;
+      }
+      if (ch === quote) {
+        return index + 1;
+      }
+      if (ch === '\n' && quote !== '`') {
+        return index + 1;
+      }
+      index++;
+    }
+    return text.length;
+  }
+
+  /** 从 `{` 位置向后找配对的 `}`，忽略字符串与注释里的花括号。 */
+  private matchBrace(text: string, code: boolean[], open: number): number {
+    let depth = 0;
+    for (let index = open; index < text.length; index++) {
+      if (!code[index]) {
+        continue;
+      }
+      const ch = text.charAt(index);
+      if (ch === '{') {
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          return index;
+        }
+      }
+    }
+    return -1;
+  }
+
+  private escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   private applyCookieOperations(raw: string, journal: BookSourceExecutionJournal, sourceUrl: string): void {

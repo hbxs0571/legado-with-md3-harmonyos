@@ -56,6 +56,7 @@ import { SourceLoginSheet } from '../components/booksource/SourceLoginSheet';
 import { SourceWebPage } from './SourceWebPage';
 import { BookSourceDebugPage } from './BookSourceDebugPage';
 import { BookSourceLoginCoordinator } from '../bookSource/BookSourceLoginCoordinator';
+import { encodeSource as encodeScopeSource } from '../bookSource/SearchScopeCodec';
 import { BookSourceStageRuntimeHost } from '../components/BookSourceStageRuntimeHost';
 import { ThemeSettingsPage } from './ThemeSettingsPage';
 import { CustomThemePage } from './CustomThemePage';
@@ -420,6 +421,11 @@ struct Index {
   @State readerSettingsOpenBottomActionConfig: boolean = false;
   @State searchReturnRoute: AppRoute = AppRoute.BOOKSHELF;
   @State searchPageQuery: string = '';
+  /**
+   * 本次进搜索页的临时范围（上游 `MainRouteSearch.scopeRaw`）。
+   * 非空时覆盖持久化范围且不落盘，退出后下次进入回到持久化值。
+   */
+  @State searchPageScope: string = '';
   /** A23：「按给定 exploreUrl 看结果」那一页的三个入参，对齐上游 MainRouteExploreShow(title, sourceUrl, exploreUrl)。 */
   @State exploreShowTitle: string = '';
   @State exploreShowSourceUrl: string = '';
@@ -10924,6 +10930,7 @@ private canWriteInto(dir: string): boolean {
   /** 详情页书名/作者点击：预填关键词并进搜索页（批 7 的 `:296` `:297`）。 */
   private openSearchWithKeyword(keyword: string): void {
     this.searchPageQuery = keyword;
+    this.searchPageScope = '';
     this.openSearch();
   }
 
@@ -12749,9 +12756,30 @@ private canWriteInto(dir: string): boolean {
     this.route = AppRoute.SEARCH;
   }
 
+  /**
+   * 普通进搜索页（不带关键词、不带范围）：上游 `MainRouteSearch(key = null, scopeRaw = null)`，
+   * 范围回到持久化值。书架/首页的搜索入口走这条，避免沿用上一次发现页带进来的临时范围。
+   */
+  private openPlainSearch(): void {
+    this.searchPageQuery = '';
+    this.searchPageScope = '';
+    this.openSearch();
+  }
+
   /** P4 条目菜单「搜索」：带源名关键词进搜索页。源范围锁定由搜索页 sourceScope 承担。 */
   private openSourceSearch(keyword: string, _sourceUrl: string): void {
     this.searchPageQuery = keyword;
+    this.searchPageScope = '';
+    this.openSearch();
+  }
+
+  /**
+   * 带临时范围进搜索页（上游 `ExploreRouteScreen` 的 `onOpenSearch(SearchScope(source).toString())`
+   * → `MainRouteSearch(key = null, scopeRaw = ...)`）：不预填关键词，只把范围锁定到该源。
+   */
+  private openScopedSearch(scopeRaw: string): void {
+    this.searchPageQuery = '';
+    this.searchPageScope = scopeRaw;
     this.openSearch();
   }
 
@@ -15479,7 +15507,7 @@ private canWriteInto(dir: string): boolean {
           // 书架卡片把共享元素键一起传出来（上游 BookshelfScreen.kt:1778 → MainNavGraph.kt:976）。
           onOpenBook: (book: Book, sharedCoverKey: string) => this.openBook(book, sharedCoverKey),
           onOpenBookInfo: (book: Book) => this.openBookInfo(book),
-          onSearch: () => this.openSearch(),
+          onSearch: () => this.openPlainSearch(),
           onImportBook: () => this.importLocalBook(),
           onImportBookList: (books: Book[]) => this.importBookList(books),
           onRefreshToc: () => this.refreshAllToc(),
@@ -15497,12 +15525,23 @@ private canWriteInto(dir: string): boolean {
         })
         DiscoverPage({
           onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-          onOpenOnlineBook: (item: MergedBook) => this.onAddOnlineBook(item),
-          // 第七表 H-3：分类 chip 进探索结果页，复用书单页同一条路由。
-          onOpenExploreShow: (title: string, sourceUrl: string, exploreUrl: string) =>
-            this.openRelatedBooksExplore(title, sourceUrl, exploreUrl),
+          // 点书 / 提示 / 加架 / 冲突处置：上游 `onBookClick` + `appCtx.toastOnUi` 同口径。
+          onBookClick: (item: SearchBookItem, sharedCoverKey: string) =>
+            this.openRelatedBookInfoWithSharedKey(item, sharedCoverKey),
+          onMessage: (message: string) => this.showUnavailableAction(message),
+          onAddToShelf: (item: SearchBookItem) => this.addExploreBookToShelf(item),
+          onResolveShelfConflict: (existingBookUrl: string, incomingBookUrl: string, mode: string,
+            options: ChangeSourceMigrationOptions) =>
+            this.resolveExploreShelfConflict(existingBookUrl, incomingBookUrl, mode, options),
+          // 列表卡片长按菜单的四项（上游 `onOpenEdit` / `onOpenSearch` / `onOpenLogin`）。
+          onEditSource: (sourceUrl: string) => this.openBookSourceEdit(sourceUrl),
+          onSearchSource: (sourceUrl: string, sourceName: string) =>
+            this.openScopedSearch(encodeScopeSource(sourceName, sourceUrl)),
+          onLoginSource: (sourceUrl: string) => this.openSourceLogin(sourceUrl),
           shelfBooks: this.books,
-          exploreFilterState: this.coverSettings.exploreFilterState
+          exploreFilterState: this.coverSettings.exploreFilterState,
+          coverSettings: this.coverSettings,
+          isNight: this.readerNightMode
         })
         SubscriptionPage({
           onUnavailableAction: (message: string) => this.showUnavailableAction(message),
@@ -16230,6 +16269,7 @@ private canWriteInto(dir: string): boolean {
           books: this.books,
           groups: this.bookGroups,
           initialQuery: this.searchPageQuery,
+          initialScope: this.searchPageScope,
           coverSettings: this.coverSettings,
           isNight: this.readerNightMode,
           onBack: () => this.route = this.searchReturnRoute,

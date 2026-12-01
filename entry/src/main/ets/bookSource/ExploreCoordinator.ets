@@ -1,6 +1,7 @@
 // 发现协调器（P7）：exploreUrl 四写法解析 + 分类发现结果抓取。
 // 对齐上游 WebBook.exploreBookAwait（WebBook.kt:107-145）与 BookSourceExtensions.exploreKinds。
 import { BookSource } from '@legado/sourceengine';
+import { BookSource as LocalBookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
@@ -23,6 +24,25 @@ export class ExploreCoordinator {
       const src = LegadoSourceMapper.fromLocal(local);
       if (src.exploreUrl.length === 0) { continue; }
       result.push(src);
+    }
+    return result;
+  }
+
+  /**
+   * 同 `getExploreSources()` 的过滤口径，但返回**本地仓储行**。
+   *
+   * 发现主页的书源列表要对这些行做置顶 / 删除（写回 `BookSourceRepository`），
+   * 拿引擎对象回写会丢字段；上游 `getExploreSources` 返回的是 `BookSourcePart`
+   * （只有 url / name / hasLoginUrl），本地用整行更省事且不丢信息。
+   */
+  static getLocalExploreSources(): LocalBookSource[] {
+    const result: LocalBookSource[] = [];
+    const all = BookSourceRepository.getAll();
+    for (const local of all) {
+      if (!ExploreCoordinator.isExploreEnabled(local.sourceJson)) { continue; }
+      const src = LegadoSourceMapper.fromLocal(local);
+      if (src.exploreUrl.length === 0) { continue; }
+      result.push(local);
     }
     return result;
   }

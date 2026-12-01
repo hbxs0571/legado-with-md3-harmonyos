@@ -48,6 +48,15 @@ export class LocalPreferencesKeys {
   static readonly EXPLORE_LAYOUT_GRID_PORTRAIT: string = 'explore_layout_grid_portrait';
   /** 上游 `EXPLORE_LAYOUT_GRID_LANDSCAPE`：横屏网格列数。 */
   static readonly EXPLORE_LAYOUT_GRID_LANDSCAPE: string = 'explore_layout_grid_landscape';
+  /**
+   * 发现主页是否停在「内容」模式。上游 `PreferKey.kt:74` 的 `exploreMainContent`，
+   * 容器是 DataStore `settingsRepository`；本地统一走这一层，键名逐字相同。
+   */
+  static readonly EXPLORE_MAIN_CONTENT: string = 'exploreMainContent';
+  /** 发现主页上次选中的书源 URL。上游 `PreferKey.kt:75`。 */
+  static readonly EXPLORE_MAIN_SOURCE_URL: string = 'exploreMainSourceUrl';
+  /** 发现主页各源上次选中的分类（编码后的多源映射）。上游 `PreferKey.kt:76`。 */
+  static readonly EXPLORE_MAIN_KIND: string = 'exploreMainKind';
   /** 上游 `READ_URL_IN_BROWSER`。 */
   static readonly READ_URL_IN_BROWSER: string = 'read_url_in_browser';
   /**

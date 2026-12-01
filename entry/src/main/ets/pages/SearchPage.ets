@@ -117,6 +117,15 @@ export struct SearchPage {
   @Prop groups: BookGroup[] = [];
   /** 进页时的初始关键词（上游从导航参数带入）。 */
   @Prop initialQuery: string = '';
+  /**
+   * 进页时的临时搜索范围（上游 `MainRouteSearch.scopeRaw` → `SearchIntent.Initialize(key, scopeRaw)`）。
+   *
+   * 上游语义（`SearchViewModel.kt:450-469`）：非空时作为**本次会话**的范围覆盖持久化值，
+   * 且 `searchScope.update(temporaryScope, postValue = false)` 不落盘；退出后下次进入回到
+   * 持久化范围。本地每次进页重新挂载，等价于「本次进入期间不落盘」，所以这里只 applyScope
+   * 不写偏好。发现页顶栏搜索、书源列表长按「搜索」都带当前源范围进来。
+   */
+  @Prop initialScope: string = '';
   @Prop coverSettings: CoverSettings = DEFAULT_COVER_SETTINGS;
   @Prop isNight: boolean = false;
 
@@ -210,7 +219,10 @@ export struct SearchPage {
       const scopeRaw = LocalPreferencesRepository.getString(LocalPreferencesKeys.SEARCH_SCOPE, '');
       const exact = LocalPreferencesRepository.getBoolean(LocalPreferencesKeys.MATCH_MODE, false);
       this.applyLayoutMode(mode);
-      this.applyScope(scopeRaw);
+      // 上游 `initializeAfterScopeLoaded`：非空 `scopeRaw` 覆盖持久化范围且不落盘；
+      // 空则回落到持久化值。本地进页即挂载，等价于「本次进入期间不落盘」。
+      const temporary = this.initialScope.trim();
+      this.applyScope(temporary.length > 0 ? temporary : scopeRaw);
       this.patch((next: SearchUiState) => { next.exactMatch = exact; });
     } catch (error) {
       console.error(`搜索偏好读取失败：${error instanceof Error ? error.message : String(error)}`);
