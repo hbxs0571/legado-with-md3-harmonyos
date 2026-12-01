@@ -1,6 +1,8 @@
 import { UIAbility, ConfigurationConstant, Configuration, AbilityConstant } from '@kit.AbilityKit';
 import { EnvironmentCallback } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RdbMigration } from '../data/RdbMigration';
 import { RdbCleanup } from '../data/RdbCleanup';
 import { ThemeModeResolver } from '../data/ThemeModeResolver';
@@ -90,6 +92,25 @@ export default class EntryAbility extends UIAbility {
     // Index 的 @StorageProp 默认值是浅色，真值要到 restoreOnboarding 的一串 await 之后才广播，
     // 深色主题下首帧就会用浅色画一遍。这里早于窗口创建与 loadContent，是唯一赶得上的位置。
     preloadInitialThemeColors(this.context);
+    // ArkWeb 多渲染进程模式：每个 Web 组件独占一个渲染子进程。
+    // 默认 SINGLE 模式下所有 Web 共用一个渲染子进程，书源脚本一旦卡死（脚本里的同步 XHR
+    // 等网络，20 秒后引擎把控制器 quarantine 掉），重建 Web 节点也只是挂回同一个卡死的
+    // 进程 —— 实测换节点、延迟 loadUrl、terminateRenderProcess 都无法让新节点再发出
+    // onPageBegin/onPageEnd。MULTIPLE 模式下新节点拿到的是全新进程，恢复才成立。
+    // 必须在任何 Web 组件创建之前调用（ArkWeb 只接受一次设置）。
+    try {
+      // 引擎未初始化时 setRenderProcessMode 会被直接丢弃（设备日志 `web engine is nullptr`），
+      // 读回来仍是 0，所以这里先显式初始化引擎再设置模式。
+      webview.WebviewController.initializeWebEngine();
+      webview.WebviewController.setRenderProcessMode(webview.RenderProcessMode.MULTIPLE);
+      hilog.info(0x0000, 'EntryAbility', 'render process mode=%{public}d',
+        webview.WebviewController.getRenderProcessMode());
+    } catch (error) {
+      // 设备不支持多渲染进程模式时保持默认；书源脚本超时后仍需重启应用才能恢复，
+      // 但主流程不受影响，因此只记录不抛。
+      hilog.warn(0x0000, 'EntryAbility',
+        'set render process mode failed: %{public}s', String(error));
+    }
     // 存量搬迁不在这里做：它必须和首屏加载串行，见 onWindowStageCreate。
     // 启动清扫 epub-assets 与 pdf-pages 两个目录下的孤儿目录（批 5 / 批 7）：fire-and-forget，不阻塞首屏；
     // 读不到在架书（搬迁未完）时 clearOrphanLocalAssets 内部空集合会直接返回，不会误删在用的图。
