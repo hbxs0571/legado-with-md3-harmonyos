@@ -31,9 +31,12 @@ import {
 } from '../../bookSource/ExploreKind';
 import { ExploreKindAction, ExploreKindActionOutcome } from '../../bookSource/ExploreKindAction';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
+import { pasteboard } from '@kit.BasicServicesKit';
 import {
   BODY_MEDIUM,
   BODY_SMALL,
+  HEADLINE_SMALL,
+  LABEL_LARGE,
   LABEL_MEDIUM,
   LABEL_MEDIUM_EMPHASIZED,
   LABEL_MEDIUM_EMPHASIZED_LINE_HEIGHT,
@@ -76,9 +79,11 @@ const KIND_SHEET_BACKGROUND_ALPHA: number = 0.5;
 export struct ExploreKindItem {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#4A4C55';
   @StorageProp('themeColorPrimaryContainer') themeColorPrimaryContainer: string = '#DCE1FF';
   @StorageProp('themeColorOnPrimaryContainer') themeColorOnPrimaryContainer: string = '#00174B';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#FAFAFC';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C6C7D0';
 
@@ -112,7 +117,10 @@ export struct ExploreKindItem {
   @State private selectVisible: boolean = false;
   @State private textValue: string = '';
   @State private errorDetail: string = '';
-  @State private errorVisible: boolean = false;
+  /** `openCustomDialog` 的 builder 需要存成成员（@Builder 方法不能直接传给 SDK）。 */
+  private errorDialogBuilder: (() => void) | null = null;
+  /** 当前错误对话框 id；-1 表示没有打开。 */
+  private errorDialogId: number = -1;
 
   private textActionTimer: number = -1;
 
@@ -260,8 +268,7 @@ export struct ExploreKindItem {
   private onCardClick(): void {
     const error = exploreKindErrorMsg(this.kind);
     if (error.length > 0) {
-      this.errorDetail = error;
-      this.errorVisible = true;
+      this.openErrorDialog(error);
       return;
     }
     if (this.toggleOnClick) {
@@ -297,11 +304,6 @@ export struct ExploreKindItem {
       items.push({ key: option, title: option, selected: option === this.currentValue });
     }
     return items;
-  }
-
-  /** 错误详情：标题「错误详情」，可拷贝全文（对齐上游 `AppAlertDialog` 那套）。 */
-  private showErrorDetails(): void {
-    this.errorVisible = false;
   }
 
   @Builder
@@ -379,47 +381,87 @@ export struct ExploreKindItem {
         if (!event.isVisible) { this.selectVisible = false; }
       }
     })
-    .bindSheet(this.errorVisible, this.ErrorSheet(), {
-      backgroundColor: this.themeColorSurfaceTertiary,
-      height: SheetSize.FIT_CONTENT,
-      dragBar: true,
-      showClose: false,
-      onDisappear: () => { this.errorVisible = false; }
-    })
   }
 
-  /** 错误详情底部弹层（本地没有带自定义内容的 AlertDialog，用 sheet 承载并给「拷贝内容」）。 */
+  /**
+   * 解析失败的分类点开看完整报错。上游 `ExploreKindMultiTypeItem.kt:176-201`：
+   * `AppAlertDialog(data = showFullError, title = error_details, confirmText = copy_text,
+   * onConfirm = { context.sendToClip(error) }, dismissText = close, content = { SelectionContainer {
+   * AppText(error, bodyMedium, heightIn(max = 400.dp).verticalScroll(...)) } })`。
+   *
+   * 本地用 `openCustomDialog` 承载（与 `SourceLoginSheet` 的 LogDetailSheet 同一做法：
+   * 页面级遮罩会压住 sheet，且 `AppAlertDialog` 的 `text` 区固定 `maxHeight = 320`，
+   * 装不下 400dp 的报错正文）。
+   */
+  private openErrorDialog(error: string): void {
+    this.errorDetail = error;
+    this.errorDialogBuilder = (): void => { this.ErrorDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.errorDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => { this.errorDialogId = -1; this.errorDetail = ''; }
+    }).then((dialogId: number) => {
+      this.errorDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开错误详情对话框失败:', error);
+    });
+  }
+
+  /** 关闭报错对话框；重复关闭是安全调用。 */
+  private closeErrorDialog(): void {
+    if (this.errorDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.errorDialogId);
+      this.errorDialogId = -1;
+    }
+    this.errorDetail = '';
+  }
+
+  /** 报错正文拷到剪贴板并关闭对话框（上游 `onConfirm = { context.sendToClip(error); showFullError = null }`）。 */
+  private copyErrorDetail(): void {
+    const text = this.errorDetail;
+    if (text.length === 0) { return; }
+    this.closeErrorDialog();
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    pasteboard.getSystemPasteboard().setData(data).then(() => {
+      this.onMessage('已拷贝内容');
+    }).catch(() => {
+      this.onMessage('拷贝失败，剪贴板不可用');
+    });
+  }
+
+  /** 错误详情对话框（M3 AlertDialog 形态：宽 312、padding 24、圆角 28、底色 surfaceContainer）。 */
   @Builder
-  ErrorSheet() {
+  ErrorDialog() {
     Column() {
       Text('错误详情')
-        .fontSize(LABEL_MEDIUM)
-        .fontColor(this.themeColorTextPrimary)
-        .margin({ bottom: SPACE_12 })
-      Scroll() {
-        Text(this.errorDetail)
-          .fontSize(BODY_MEDIUM)
-          .fontColor(this.themeColorTextPrimary)
-          .width('100%')
+        .fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
+        .maxLines(1).width('100%').textAlign(TextAlign.Start)
+      // 上游 `AppText(error, bodyMedium, heightIn(max = 400.dp).verticalScroll(...))`。
+      // Column 内的 Scroll 拿不到确定高度会塌成 0，这里给 Text 限高（LogDetailSheet 同一处理）。
+      Text(this.errorDetail)
+        .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
+        .width('100%').copyOption(CopyOptions.LocalDevice)
+        .constraintSize({ maxHeight: 400 })
+        .margin({ top: 16 })
+      Row({ space: 12 }) {
+        Button('关闭')
+          .type(ButtonType.Normal).layoutWeight(1).height(40)
+          .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+          .backgroundColor(Color.Transparent)
+          .borderRadius(20).border({ width: 1.5, color: this.themeColorAccent })
+          .onClick(() => { this.closeErrorDialog(); })
+        Button('拷贝内容')
+          .type(ButtonType.Normal).layoutWeight(1).height(40)
+          .fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary)
+          .backgroundColor(this.themeColorAccent).borderRadius(20)
+          .onClick(() => { this.copyErrorDetail(); })
       }
-      .constraintSize({ maxHeight: 400 })
-      .scrollable(ScrollDirection.Vertical)
-      .scrollBar(BarState.Off)
-      .align(Alignment.TopStart)
-      .width('100%')
-      Row() {
-        Text('关闭')
-          .fontSize(LABEL_MEDIUM)
-          .fontColor(this.themeColorTextPrimary)
-          .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_8, bottom: SPACE_8 })
-          .onClick(() => { this.showErrorDetails(); })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.End)
-      .margin({ top: SPACE_12 })
+      .width('100%').margin({ top: 24 })
     }
-    .width('100%')
-    .padding(SPACE_16)
+    .width(312).padding(24)
+    .backgroundColor(this.themeColorSurfaceTertiary)
+    .borderRadius(28)
     .alignItems(HorizontalAlign.Start)
   }
 }
