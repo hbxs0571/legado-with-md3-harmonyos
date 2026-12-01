@@ -65,6 +65,60 @@ export class BookSourceRepository {
   }
 
   /**
+   * 只更新一条书源的 `customOrder`，对应上游 `BookSourceDao.upOrder(bookSource)`：
+   * 上游 SQL 是 `update book_sources set customOrder = :customOrder where bookSourceUrl = :bookSourceUrl`，
+   * 只动目标这一行，其余源的顺序原封不动。发现页「置顶」用它，不能整表重排。
+   */
+  static async updateOrder(context: Context, bookSourceUrl: string, customOrder: number): Promise<void> {
+    const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
+      const store = await RdbStore.getStore(context);
+      await RdbSchema.ensure(store);
+      await store.executeSql(
+        'UPDATE `book_sources` SET `customOrder` = ? WHERE `bookSourceUrl` = ?',
+        [customOrder, bookSourceUrl]);
+      for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
+        const rule = BookSourceRepository.cachedRules[index];
+        if (rule !== undefined && rule.bookSourceUrl === bookSourceUrl) {
+          rule.customOrder = customOrder;
+        }
+      }
+    });
+    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    return operation;
+  }
+
+  /**
+   * 删除一条书源，对应上游 `SourceHelp.deleteBookSource(key)` 的第一步
+   * （`bookSourceDao.delete(key)`）；源级变量的清理由调用方一并处理。
+   */
+  static async deleteOne(context: Context, bookSourceUrl: string): Promise<void> {
+    const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
+      const store = await RdbStore.getStore(context);
+      await RdbSchema.ensure(store);
+      await store.executeSql('DELETE FROM `book_sources` WHERE `bookSourceUrl` = ?', [bookSourceUrl]);
+      BookSourceRepository.cachedRules = BookSourceRepository.cachedRules.filter(
+        (rule: BookSource) => rule.bookSourceUrl !== bookSourceUrl);
+    });
+    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    return operation;
+  }
+
+  /** 当前最小 `customOrder`，对应上游 `BookSourceDao.minOrder`（`select min(customOrder) from book_sources`）。 */
+  static minOrder(): number {
+    let min: number = 0;
+    let seen: boolean = false;
+    for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
+      const rule = BookSourceRepository.cachedRules[index];
+      if (rule === undefined) { continue; }
+      if (!seen || rule.customOrder < min) {
+        min = rule.customOrder;
+        seen = true;
+      }
+    }
+    return min;
+  }
+
+  /**
    * 导出为与上游同形的 JSON 数组。
    * 直接把每行的 sourceJson 拼起来，不重新 parse：sourceJson 入库前已序列化校验过，
    * 二次 stringify 会改动字段序、并可能补出上游没有的 null。

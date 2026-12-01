@@ -76,8 +76,24 @@ export class ExploreKindAction {
     }
   }
 
-  /** 写入一项并落盘，对齐上游 `InfoMap[k] = v` + `saveNow()`。 */
-  static async putValue(context: Context, sourceUrl: string, title: string, value: string): Promise<void> {
+  /**
+   * 删除某书源的 infoMap（内存 + 落盘），对应上游 `SourceHelp.deleteBookSource` 里
+   * `cacheDao.deleteSourceVariables(key)` + `AppCacheManager.clearSourceVariables()` 这一环：
+   * 源被删掉后它的分类取值不应留在库里。
+   */
+  static async removeSource(context: Context, sourceUrl: string): Promise<void> {
+    infoCache.delete(sourceUrl);
+    if (sourceUrl.length === 0) { return; }
+    try {
+      const store = await preferences.getPreferences(context, INFO_PREFERENCE_NAME);
+      store.deleteSync(sourceUrl);
+      await store.flush();
+    } catch (error) {
+      AppLog.put(`清理发现分类 infoMap 失败 ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** 写入一项并落盘，对齐上游 `InfoMap[k] = v` + `saveNow()`。 */  static async putValue(context: Context, sourceUrl: string, title: string, value: string): Promise<void> {
     const map = await ExploreKindAction.infoMapOf(context, sourceUrl);
     map[title] = value;
     infoCache.set(sourceUrl, map);

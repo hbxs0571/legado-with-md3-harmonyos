@@ -15538,6 +15538,10 @@ private canWriteInto(dir: string): boolean {
           onSearchSource: (sourceUrl: string, sourceName: string) =>
             this.openScopedSearch(encodeScopeSource(sourceName, sourceUrl)),
           onLoginSource: (sourceUrl: string) => this.openSourceLogin(sourceUrl),
+          // 列表模式点 url 型分类：上游 `ExploreScreen.kt:236` → `MainNavGraph.kt:583`
+          // 推到独立 `MainRouteExploreShow`，本地对应 `ExploreShowRouteScreen`。
+          onOpenExploreShow: (title: string, sourceUrl: string, exploreUrl: string) =>
+            this.openRelatedBooksExplore(title, sourceUrl, exploreUrl),
           shelfBooks: this.books,
           exploreFilterState: this.coverSettings.exploreFilterState,
           coverSettings: this.coverSettings,

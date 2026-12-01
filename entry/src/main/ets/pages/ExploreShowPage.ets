@@ -225,6 +225,16 @@ export struct ExploreShowPage {
   /** 嵌入态的下内边距（上游 `embeddedPadding.calculateBottomPadding()`）。 */
   @Prop embeddedPaddingBottom: number = 0;
 
+  /**
+   * 布局偏好的外部变更版本号。
+   *
+   * 上游发现主页的书源选择面板把布局开关直接打到**当前分类页的 `ExploreShowViewModel`**
+   * （`ExploreMainRoute.kt:101-118` 用 `koinViewModel(key = exploreKindKey(currentKind))` 取
+   * `layoutState` / `gridCount`），改完当前页立刻重排。本地两个页面各自持状态，所以由外部
+   * 递增这个版本号，页面收到后重读一次布局偏好，效果与上游共享 ViewModel 一致。
+   */
+  @Prop @Watch('onLayoutRevisionChanged') layoutRevision: number = 0;
+
   // ---- 四个状态源的读写口 ----
   //
   // 上游是 `_loadState.update { copy(...) }` / `_kindState.update {...}`，每次写都产
@@ -647,6 +657,14 @@ export struct ExploreShowPage {
    */
   private onShelfBooksChanged(): void {
     this.recomputeShelfStates();
+  }
+
+  /**
+   * 外部改了布局偏好（上游是同一个 `ExploreShowViewModel` 的 `layoutState`/`gridCount`）。
+   * 重读一次偏好即可让当前分类页立即重排，与上游共享 ViewModel 的效果一致。
+   */
+  private onLayoutRevisionChanged(): void {
+    this.loadLayoutSettings();
   }
 
   /** 按当前书架重算所有结果项的 shelfState。 */
@@ -1521,6 +1539,8 @@ export struct ExploreShowRouteScreen {
   @Prop embeddedInMain: boolean = false;
   @Prop embeddedPaddingTop: number = 0;
   @Prop embeddedPaddingBottom: number = 0;
+  /** 布局偏好版本号，透传给页面（见 `ExploreShowPage.layoutRevision`）。 */
+  @Prop layoutRevision: number = 0;
 
   onBack: () => void = () => {};
   /** 上游 `onBookClick: (SearchBook, String?) -> Unit`。 */
@@ -1569,6 +1589,7 @@ export struct ExploreShowRouteScreen {
       embeddedInMain: this.embeddedInMain,
       embeddedPaddingTop: this.embeddedPaddingTop,
       embeddedPaddingBottom: this.embeddedPaddingBottom,
+      layoutRevision: this.layoutRevision,
       onBack: () => { this.onBack(); },
       onOpenBook: (item: SearchBookItem) => { this.onBookClick(item, ''); },
       onOpenBookWithSharedKey: (item: SearchBookItem, sharedCoverKey: string) => {

@@ -36,6 +36,7 @@ import { LegadoSourceMapper } from '../bookSource/LegadoSourceMapper';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookSourceLoginCoordinator } from '../bookSource/BookSourceLoginCoordinator';
 import { ExploreCoordinator } from '../bookSource/ExploreCoordinator';
+import { ExploreKindAction } from '../bookSource/ExploreKindAction';
 import { SearchBookItem } from '../bookSource/SourceModels';
 import { ConflictBookSummary } from '../components/booksource/BookshelfConflictSheet';
 import { ChangeSourceMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
@@ -355,6 +356,12 @@ export struct DiscoverPage {
     (_sourceUrl: string, _sourceName: string) => {};
   /** 书源登录（上游 `onOpenLogin(sourceUrl)`）。 */
   onLoginSource: (sourceUrl: string) => void = (_sourceUrl: string) => {};
+  /**
+   * 打开某个发现分类的内容页（上游 `onOpenExploreShow(title, sourceUrl, exploreUrl)`，
+   * `ExploreMainRoute.kt:63`）。列表模式下点 url 型分类走这里，由宿主推到独立页。
+   */
+  onOpenExploreShow: (title: string, sourceUrl: string, exploreUrl: string) => void =
+    (_title: string, _sourceUrl: string, _exploreUrl: string) => {};
 
   /** 书架在架书，用于探索结果页的四档过滤。 */
   @Prop shelfBooks: Book[] = [];
@@ -419,6 +426,12 @@ export struct DiscoverPage {
   // ── 布局偏好（上游 `ExploreShowViewModel` 的 `layoutState` / `gridCount`）──
   @State layoutMode: number = 0;
   @State gridCount: number = 3;
+  /**
+   * 布局偏好变更版本号。上游书源面板的布局开关直接打到当前分类页的 `ExploreShowViewModel`
+   * （`ExploreMainRoute.kt:101-118`），改完当前页立刻重排；本地两页各自持状态，
+   * 用这个版本号通知已挂载的分类页重读偏好。
+   */
+  @State layoutRevision: number = 0;
 
   private pagerController: SwiperController = new SwiperController();
   /** 上游 `selectedSourceUrlOverride`：本次会话的手动选择，优先于持久化值。 */
@@ -645,21 +658,34 @@ export struct DiscoverPage {
 
   // ── 列表模式（上游 `ExploreIntent` 的分支）────────────────────────────────
 
-  /** 列表要显示的书源：先按分组过滤，再按搜索词过滤（上游 `flowExplore` / `flowGroupExplore`）。 */
+  /**
+   * 列表要显示的书源（上游 `ExploreRepository.getExploreSources(query, selectedGroup)`）：
+   * - query 非空 → `flowExplore(query)`：`bookSourceGroup like '%key%' or bookSourceName like '%key%'`
+   *   （**不含 URL**）；
+   * - query 空、selectedGroup 非空 → `flowGroupExplore(selectedGroup)`：分组名等于 key，或以
+   *   英文逗号紧邻（`key,` / `,key` / `,key,`）；
+   * - 都空 → `flowExplore()` 全量。
+   * 本地书源行只有 `bookSourceGroup` 一个字段承载分组串，所以按逗号拆分后比较。
+   */
   private listSources(): BookSource[] {
     const group = this.selectedGroup;
     const key = this.searchKey.trim().toLowerCase();
     const result: BookSource[] = [];
     for (const source of this.allSources) {
-      if (group.length > 0) {
-        const raw = source.bookSourceGroup ?? '';
-        const matched = raw.split(/[,;，；]/u).some((part: string) => part.trim() === group);
-        if (!matched) { continue; }
-      }
+      const rawGroup = source.bookSourceGroup ?? '';
       if (key.length > 0) {
-        const name = source.bookSourceName.toLowerCase();
-        const url = source.bookSourceUrl.toLowerCase();
-        if (name.indexOf(key) < 0 && url.indexOf(key) < 0) { continue; }
+        // 上游 `flowExplore(key)`：分组名与源名做 like 包含匹配，不匹配 URL。
+        const groupHit = rawGroup.toLowerCase().indexOf(key) >= 0;
+        const nameHit = source.bookSourceName.toLowerCase().indexOf(key) >= 0;
+        if (!groupHit && !nameHit) { continue; }
+      } else if (group.length > 0) {
+        // 上游 `flowGroupExplore(key)`：SQL 里按英文逗号切分的位置匹配。
+        const parts = rawGroup.split(',');
+        let matched = false;
+        for (let index = 0; index < parts.length; index++) {
+          if (parts[index].trim() === group) { matched = true; break; }
+        }
+        if (!matched) { continue; }
       }
       result.push(source);
     }
@@ -702,34 +728,20 @@ export struct DiscoverPage {
   }
 
   /**
-   * 上游 `TopSource(source)`：`minOrder = min(customOrder)`，把该源挪到 `minOrder - 1`，
-   * 其余源顺序不变。本地照 `customOrder` 重排后整表写回。
+   * 上游 `TopSource(source)` → `ExploreRepositoryImpl.topSource`：
+   * `minOrder = bookSourceDao.minOrder`，再把该源写成 `minOrder - 1`。
+   * 上游 `upOrder` 只 update 目标这一行，其余源顺序不动；本地照此只改一行，
+   * 不再像旧实现那样把全部源按 index 重排后整表写回。
    */
   private async topSource(sourceUrl: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const all: BookSource[] = BookSourceRepository.getAll().map((item: BookSource): BookSource => {
-      return {
-        bookSourceUrl: item.bookSourceUrl,
-        bookSourceName: item.bookSourceName,
-        bookSourceGroup: item.bookSourceGroup,
-        bookSourceType: item.bookSourceType,
-        enabled: item.enabled,
-        customOrder: item.customOrder,
-        sourceJson: item.sourceJson
-      };
-    });
+    const all: BookSource[] = BookSourceRepository.getAll();
     const target = all.find((item: BookSource) => item.bookSourceUrl === sourceUrl);
     if (target === undefined) { return; }
-    const rest = all.filter((item: BookSource) => item.bookSourceUrl !== sourceUrl);
-    // 稳定排序：先按原 customOrder，再把目标插到最前。
-    rest.sort((left: BookSource, right: BookSource) => left.customOrder - right.customOrder);
-    const ordered: BookSource[] = [target].concat(rest);
-    for (let index = 0; index < ordered.length; index++) {
-      ordered[index].customOrder = index + 1;
-    }
+    const minOrder = BookSourceRepository.minOrder();
     try {
-      await BookSourceRepository.save(context, ordered);
+      await BookSourceRepository.updateOrder(context, sourceUrl, minOrder - 1);
       this.allSources = ExploreCoordinator.getLocalExploreSources();
       this.groups = this.computeGroups();
       this.onMessage(`已将「${target.bookSourceName}」置顶`);
@@ -738,7 +750,11 @@ export struct DiscoverPage {
     }
   }
 
-  /** 上游 `DeleteSource(source)`：删除该源（含其源级变量缓存）。 */
+  /**
+   * 上游 `DeleteSource(source)` → `SourceHelp.deleteBookSource(key)`：
+   * `bookSourceDao.delete(key)` + `cacheDao.deleteSourceVariables(key)` + `SourceConfig.removeSource(key)`，
+   * 随后 `AppCacheManager.clearSourceVariables()`。本地对应「删一行 + 清该源的发现分类 infoMap」。
+   */
   private async deleteSource(sourceUrl: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
@@ -748,9 +764,9 @@ export struct DiscoverPage {
       this.onMessage('该书源已不存在');
       return;
     }
-    const next: BookSource[] = all.filter((item: BookSource) => item.bookSourceUrl !== sourceUrl);
     try {
-      await BookSourceRepository.save(context, next);
+      await BookSourceRepository.deleteOne(context, sourceUrl);
+      await ExploreKindAction.removeSource(context, sourceUrl);
       this.allSources = ExploreCoordinator.getLocalExploreSources();
       this.groups = this.computeGroups();
       if (this.expandedId === sourceUrl) {
@@ -808,6 +824,8 @@ export struct DiscoverPage {
     if (context === undefined) { return; }
     const next = this.layoutMode === 0 ? 1 : 0;
     this.layoutMode = next;
+    // 通知已挂载的分类页立即重排（上游是同一个 ViewModel，改完就生效）。
+    this.layoutRevision++;
     try {
       await ExploreLayoutSettingsRepository.saveLayoutMode(context, next);
     } catch (error) {
@@ -821,6 +839,7 @@ export struct DiscoverPage {
     if (context === undefined) { return; }
     const clamped = ExploreLayoutSettingsRepository.clampGridCount(count);
     this.gridCount = clamped;
+    this.layoutRevision++;
     try {
       await ExploreLayoutSettingsRepository.saveGridCount(context, clamped, this.landscape);
     } catch (error) {
@@ -924,7 +943,9 @@ export struct DiscoverPage {
       { key: '__all__', title: '全部', selected: this.selectedGroup.length === 0, icon: 'group' }
     ];
     for (const group of this.groups) {
-      items.push({ key: group, title: group, selected: group === this.selectedGroup, icon: 'tag' });
+      // 上游 `dropDownMenuContent` 里分组项用 `Icons.AutoMirrored.Outlined.Label`
+      // （`ExploreScreen.kt` 的 `RoundDropdownMenuItem(MenuItemIcon(Icons.AutoMirrored.Outlined.Label), ...)`）。
+      items.push({ key: group, title: group, selected: group === this.selectedGroup, icon: 'label' });
     }
     return items;
   }
@@ -1009,6 +1030,7 @@ export struct DiscoverPage {
             embeddedInMain: true,
             embeddedPaddingTop: 0,
             embeddedPaddingBottom: 0,
+            layoutRevision: this.layoutRevision,
             onBack: () => {},
             onBookClick: (item: SearchBookItem, sharedCoverKey: string) => {
               this.onBookClick(item, sharedCoverKey);
@@ -1075,10 +1097,10 @@ export struct DiscoverPage {
                     ExploreKindItem({
                       kind: span.kind,
                       sourceUrl: entry.source.bookSourceUrl,
-                      onOpenUrl: (_kind: ExploreKind, url: string) => {
-                        // 上游 `onOpenExploreShow(kind.title, sourceUrl, url)`：本地内容模式
-                        // 直接翻到该分类页，不再走独立路由（上游嵌入态同样不跳页）。
-                        this.openKindByUrl(url);
+                      onOpenUrl: (kind: ExploreKind, url: string) => {
+                        // 上游 `ExploreScreen.kt:236`：列表模式点 url 型分类交给宿主打开
+                        // 独立的发现内容页，不在本页里翻页签。
+                        this.openKindByUrl(kind, url);
                       },
                       onRefreshKinds: () => { void this.refreshExploreKinds(entry.source); },
                       onMessage: (text: string) => { this.onMessage(text); }
@@ -1153,32 +1175,17 @@ export struct DiscoverPage {
     this.listRows = this.listEntries();
   }
 
-  /** 列表里点 url 型分类：若该分类就在当前源的分类页里，翻过去。 */
-  private openKindByUrl(url: string): void {
-    const loadable = this.loadableKinds();
-    for (let index = 0; index < loadable.length; index++) {
-      if (loadable[index].url === url) {
-        this.currentPage = index;
-        this.pagerController.changeIndex(index);
-        void this.selectKind(ExploreMainSettings.exploreKindKey(loadable[index]));
-        return;
-      }
-    }
-    // 当前源的分类还没加载过（首次直接从列表点分类）：先拉分类再翻页。
-    void this.openKindAfterLoad(url);
-  }
-
-  private async openKindAfterLoad(url: string): Promise<void> {
-    await this.loadKinds(this.selectedSourceUrl, false);
-    const loadable = this.loadableKinds();
-    for (let index = 0; index < loadable.length; index++) {
-      if (loadable[index].url === url) {
-        this.currentPage = index;
-        this.pagerController.changeIndex(index);
-        void this.selectKind(ExploreMainSettings.exploreKindKey(loadable[index]));
-        return;
-      }
-    }
+  /**
+   * 列表里点 url 型分类。
+   *
+   * 上游 `ExploreScreen.kt:236` 在列表模式里对 url 型分类调
+   * `onOpenExploreShow(kind.title, listItem.sourceUrl, url)`，经
+   * `MainNavGraph.kt:583` 推到独立的 `MainRouteExploreShow` 页；它**不是**在当前页里
+   * 翻页签（翻页签是内容模式 `HorizontalPager` 自己的行为）。本地同样走回调交给宿主，
+   * 由宿主打开 `ExploreShowRouteScreen`。
+   */
+  private openKindByUrl(kind: ExploreKind, url: string): void {
+    this.onOpenExploreShow(kind.title, this.selectedSourceUrl, url);
   }
 
   // ── 两个 sheet 的内容 ─────────────────────────────────────────────────────
@@ -1186,57 +1193,63 @@ export struct DiscoverPage {
   /**
    * 书源选择面板，对齐上游 `feature/explore/ExploreSourceSelectSheet.kt`：
    * 布局模式开关（列表/网格）+ 网格列数步进器 → 搜索行 → 书源列表（选中即切换并关闭）。
+   *
+   * 布局那两行只在「有当前分类」时出现：上游 `showLayoutMode` 取当前分类页的
+   * `ExploreShowViewModel`，没有当前分类时是 `null`，面板里 `AnimatedVisibility(layoutMode != null)`
+   * 就把整行藏起来了（`ExploreMainRoute.kt:104-121`）。
    */
   @Builder
   sourceSheetContent() {
     Column() {
-      // ① 布局模式行：`TinyClickableSettingItem(title = 布局模式, description = 列表/网格, icon = GridView)`
-      Row({ space: SPACE_8 }) {
+      if (this.currentKind() !== undefined) {
+        // ① 布局模式行：`TinyClickableSettingItem(title = 布局模式, description = 列表/网格, icon = GridView)`
         Row({ space: SPACE_8 }) {
-          AppGlyph({ name: 'grid', glyphSize: 20, tint: this.themeColorTextPrimary });
-          Column({ space: 2 }) {
-            Text('布局模式')
-              .fontSize(LABEL_MEDIUM)
-              .fontColor(this.themeColorTextPrimary);
-            Text(this.layoutMode === 1 ? '网格' : '列表')
-              .fontSize(BODY_SMALL)
-              .fontColor(this.themeColorTextTertiary);
+          Row({ space: SPACE_8 }) {
+            AppGlyph({ name: 'grid', glyphSize: 20, tint: this.themeColorTextPrimary });
+            Column({ space: 2 }) {
+              Text('布局模式')
+                .fontSize(LABEL_MEDIUM)
+                .fontColor(this.themeColorTextPrimary);
+              Text(this.layoutMode === 1 ? '网格' : '列表')
+                .fontSize(BODY_SMALL)
+                .fontColor(this.themeColorTextTertiary);
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1);
           }
-          .alignItems(HorizontalAlign.Start)
-          .layoutWeight(1);
-        }
-        .layoutWeight(1)
-        .onClick(() => { void this.toggleLayoutMode(); });
+          .layoutWeight(1)
+          .onClick(() => { void this.toggleLayoutMode(); });
 
-        if (this.layoutMode === 1) {
-          // ② 列数步进器（上游 `ValueStepper(valueRange = 1f..10f)`）
-          Row({ space: 6 }) {
-            Text('−')
-              .fontSize(LABEL_MEDIUM)
-              .fontColor(this.themeColorTextPrimary)
-              .width(30).height(30).borderRadius(15)
-              .textAlign(TextAlign.Center)
-              .backgroundColor(this.themeColorSurfaceContainerLow)
-              .onClick(() => { void this.saveGridCount(this.gridCount - 1); });
-            Text(this.gridCount.toString())
-              .fontSize(LABEL_MEDIUM)
-              .fontColor(this.themeColorTextPrimary)
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .borderRadius(8)
-              .backgroundColor(this.themeColorSurfaceContainerLow);
-            Text('+')
-              .fontSize(LABEL_MEDIUM)
-              .fontColor(this.themeColorTextPrimary)
-              .width(30).height(30).borderRadius(15)
-              .textAlign(TextAlign.Center)
-              .backgroundColor(this.themeColorSurfaceContainerLow)
-              .onClick(() => { void this.saveGridCount(this.gridCount + 1); });
+          if (this.layoutMode === 1) {
+            // ② 列数步进器（上游 `ValueStepper(valueRange = 1f..10f)`）
+            Row({ space: 6 }) {
+              Text('−')
+                .fontSize(LABEL_MEDIUM)
+                .fontColor(this.themeColorTextPrimary)
+                .width(30).height(30).borderRadius(15)
+                .textAlign(TextAlign.Center)
+                .backgroundColor(this.themeColorSurfaceContainerLow)
+                .onClick(() => { void this.saveGridCount(this.gridCount - 1); });
+              Text(this.gridCount.toString())
+                .fontSize(LABEL_MEDIUM)
+                .fontColor(this.themeColorTextPrimary)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .borderRadius(8)
+                .backgroundColor(this.themeColorSurfaceContainerLow);
+              Text('+')
+                .fontSize(LABEL_MEDIUM)
+                .fontColor(this.themeColorTextPrimary)
+                .width(30).height(30).borderRadius(15)
+                .textAlign(TextAlign.Center)
+                .backgroundColor(this.themeColorSurfaceContainerLow)
+                .onClick(() => { void this.saveGridCount(this.gridCount + 1); });
+            }
           }
         }
+        .width('100%')
+        .padding({ bottom: SPACE_8 })
+        .alignItems(VerticalAlign.Center);
       }
-      .width('100%')
-      .padding({ bottom: SPACE_8 })
-      .alignItems(VerticalAlign.Center);
 
       // ③ 搜索行（上游 `SearchBar(placeholder = 选择发现书源)`）
       SearchBar({

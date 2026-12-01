@@ -1806,8 +1806,11 @@ export class BookSourceStageWebRuntime {
       `substring:function(s,a,b){return String(s??'').substring(Number(a)||0,b===undefined?undefined:Number(b));}};` +
       // java.lang.Thread.sleep：书源用它做请求间隔（爱书库子、纸间阅读、独阅读等）。
       // ArkWeb 里不能真阻塞主线程，改成忙等一小段（书源要的只是「慢一点再发下一个请求」）。
-      `const javaThread={sleep:function(ms){const until=Date.now()+(Number(ms)||0);` +
-      `while(Date.now()<until){/* 书源用它控速，不能真阻塞事件循环，这里只是短等 */}return true;},` +
+      // 计时必须用 NativeDate：本脚本下方把 Date 换成了返回固定 S.fixedNow 的 FixedDate，
+      // 用它取 now 会得到常量，`while(now<until)` 永远不成立 → 整段脚本死循环到 20s 超时
+      // （蓝批小说 jsLib 的 sleepToast → sleep → Thread.sleep 就踩这条）。
+      `const javaThread={sleep:function(ms){const until=NativeDate.now()+(Number(ms)||0);` +
+      `while(NativeDate.now()<until){/* 书源用它控速，不能真阻塞事件循环，这里只是短等 */}return true;},` +
       `currentThread:function(){return {getName:function(){return 'main';},sleep:javaThread.sleep};}};` +
       // java.lang.StringBuilder：花花短剧等源用 readLine 循环拼接。
       `function JavaStringBuilder(init){const parts=[];if(init!==undefined)parts.push(String(init));` +
