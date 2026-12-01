@@ -25,6 +25,8 @@ import { AppTopBar, TopBarButton } from '../components/TopBar';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { SelectionItemCard } from '../components/booksource/SelectionItemCard';
+import { TinyClickableSettingItem, ValueStepper } from '../components/TinySettingItems';
+import { withAlphaHex } from '../data/ColorLerp';
 import { SearchBar } from '../components/booksource/SearchBar';
 import { ExploreKindItem, ExploreKindSelectSheet } from '../components/booksource/ExploreKindItem';
 import { ExploreShowRouteScreen } from './ExploreShowPage';
@@ -53,7 +55,12 @@ import {
   ExploreMainPreferences,
   ExploreMainSourceItem
 } from '../data/ExploreMainSettings';
-import { ExploreLayoutSettings, ExploreLayoutSettingsRepository } from '../data/ExploreLayoutSettings';
+import {
+  EXPLORE_GRID_COUNT_MAX,
+  EXPLORE_GRID_COUNT_MIN,
+  ExploreLayoutSettings,
+  ExploreLayoutSettingsRepository
+} from '../data/ExploreLayoutSettings';
 import { LocalPreferencesRepository } from '../data/LocalPreferencesRepository';
 import {
   BODY_SMALL,
@@ -67,6 +74,14 @@ import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepo
 
 /** 分类条目占的列数上限，对齐上游 `calculateExploreKindRows(kinds, 6)`。 */
 const KIND_MAX_SPAN: number = 6;
+/** 书源面板里「选中」卡片的底色 alpha，对齐上游 `selectedContainerColor = primaryContainer.copy(alpha = 0.32f)`。 */
+const SELECTED_CARD_ALPHA: number = 0.32;
+/** 书源面板列表的最大高度，对齐上游 `AppModalBottomSheet` 内容的 `heightIn(max = 80%)`。 */
+const SHEET_LIST_MAX_HEIGHT: string = '80%';
+/** 列数步进器外层 `NormalCard(cornerRadius = 32.dp)` 的圆角。 */
+const GRID_STEPPER_RADIUS: number = 32;
+/** 列数步进器外层 `NormalCard` 内 `ValueStepper(padding(10.dp))` 的内距。 */
+const GRID_STEPPER_PADDING: number = 10;
 /** 书源卡片圆角，对齐上游 `GlassCard(cornerRadius = 12.dp)`。 */
 const SOURCE_CARD_RADIUS: number = 12;
 /** 卡片之间的竖直间距，对齐上游 `padding(vertical = 4.dp)` ×2。 */
@@ -332,6 +347,10 @@ export struct DiscoverPage {
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F0F1F5';
   @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C6C7D0';
+  /** 上游 `onSheetContent`（派生自 `surface`，`ThemeColorSchemeOverride.kt:76`）：书源面板内卡片底色。 */
+  @StorageProp('themeColorOnSheetContent') themeColorOnSheetContent: string = '#F5F6F8';
+  /** 上游 `primaryContainer`：书源面板里选中项底色的来源（`copy(alpha = 0.32f)`）。 */
+  @StorageProp('themeColorPrimaryContainer') themeColorPrimaryContainer: string = '#DCE1FF';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
 
@@ -1239,77 +1258,82 @@ export struct DiscoverPage {
   sourceSheetContent() {
     Column() {
       if (this.currentKind() !== undefined) {
-        // ① 布局模式行：`TinyClickableSettingItem(title = 布局模式, description = 列表/网格, icon = GridView)`
+        // ① 布局模式行 + 列数步进器。
+        //    上游 `ExploreSourceSelectSheet.kt:38-56`：
+        //    `Row(spacedBy 8) { TinyClickableSettingItem(weight 1f, title = layout_mode,
+        //      description = if(isGridMode) layout_mode_grid else layout_mode_list,
+        //      imageVector = GridView, color = onSheetContent, onClick = onToggleLayout);
+        //      AnimatedVisibility(isGridMode) { NormalCard(cornerRadius = 32, containerColor = onSheetContent,
+        //        padding(bottom = 4)) { ValueStepper(padding 10, value = gridCount, range 1..10) } } }`
         Row({ space: SPACE_8 }) {
-          Row({ space: SPACE_8 }) {
-            AppGlyph({ name: 'grid', glyphSize: 20, tint: this.themeColorTextPrimary });
-            Column({ space: 2 }) {
-              Text('布局模式')
-                .fontSize(LABEL_MEDIUM)
-                .fontColor(this.themeColorTextPrimary);
-              Text(this.layoutMode === 1 ? '网格' : '列表')
-                .fontSize(BODY_SMALL)
-                .fontColor(this.themeColorTextTertiary);
-            }
-            .alignItems(HorizontalAlign.Start)
+          TinyClickableSettingItem({
+            title: '布局模式',
+            description: this.layoutMode === 1 ? '网格' : '列表',
+            iconName: 'grid',
+            cardColor: this.themeColorOnSheetContent,
+            onItemClick: () => { void this.toggleLayoutMode(); }
+          })
             .layoutWeight(1);
-          }
-          .layoutWeight(1)
-          .onClick(() => { void this.toggleLayoutMode(); });
 
           if (this.layoutMode === 1) {
-            // ② 列数步进器（上游 `ValueStepper(valueRange = 1f..10f)`）
-            Row({ space: 6 }) {
-              Text('−')
-                .fontSize(LABEL_MEDIUM)
-                .fontColor(this.themeColorTextPrimary)
-                .width(30).height(30).borderRadius(15)
-                .textAlign(TextAlign.Center)
-                .backgroundColor(this.themeColorSurfaceContainerLow)
-                .onClick(() => { void this.saveGridCount(this.gridCount - 1); });
-              Text(this.gridCount.toString())
-                .fontSize(LABEL_MEDIUM)
-                .fontColor(this.themeColorTextPrimary)
-                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                .borderRadius(8)
-                .backgroundColor(this.themeColorSurfaceContainerLow);
-              Text('+')
-                .fontSize(LABEL_MEDIUM)
-                .fontColor(this.themeColorTextPrimary)
-                .width(30).height(30).borderRadius(15)
-                .textAlign(TextAlign.Center)
-                .backgroundColor(this.themeColorSurfaceContainerLow)
-                .onClick(() => { void this.saveGridCount(this.gridCount + 1); });
+            // 上游 `NormalCard(cornerRadius = 32.dp, containerColor = onSheetContent)` 包 `ValueStepper(padding(10.dp))`。
+            Row() {
+              ValueStepper({
+                value: this.gridCount,
+                valueMin: EXPLORE_GRID_COUNT_MIN,
+                valueMax: EXPLORE_GRID_COUNT_MAX,
+                onValueChange: (value: number) => { void this.saveGridCount(value); }
+              });
             }
+            .padding(GRID_STEPPER_PADDING)
+            .borderRadius(GRID_STEPPER_RADIUS)
+            .backgroundColor(this.themeColorOnSheetContent)
+            .margin({ bottom: SPACE_4 });
           }
         }
         .width('100%')
-        .padding({ bottom: SPACE_8 })
         .alignItems(VerticalAlign.Center);
       }
 
-      // ③ 搜索行（上游 `SearchBar(placeholder = 选择发现书源)`）
+      // 上游 `Spacer(8.dp)`（在 `AnimatedVisibility` 之外，无条件存在）。
+      Row().width('100%').height(SPACE_8);
+
+      // ② 搜索行（上游 `SearchBar(placeholder = 选择发现书源, backgroundColor = onSheetContent)`）
       SearchBar({
         query: this.sourceSheetQuery,
         placeholder: '选择发现书源',
         showClear: this.sourceSheetQuery.length > 0,
         clearLabel: '清除',
+        barColor: this.themeColorOnSheetContent,
         onQueryChange: (value: string) => { this.sourceSheetQuery = value; },
         onSearch: (value: string) => { this.sourceSheetQuery = value; },
         onClear: () => { this.sourceSheetQuery = ''; }
       });
 
-      // ④ 书源列表
+      // 上游 `Spacer(12.dp)`。
+      Row().width('100%').height(SPACE_12);
+
+      // ③ 书源列表
       if (this.filteredSheetSources().length === 0) {
-        EmptyMessage({ message: '没有内容哦', isLoading: false })
-          .padding({ top: 24, bottom: 24 });
+        // 上游 `Box(fillMaxWidth().padding(vertical = 24.dp), Center) { EmptyMessage(search_empty) }`。
+        Row() {
+          EmptyMessage({ message: '没有内容哦', isLoading: false })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 24, bottom: 24 });
       } else {
         List({ space: SPACE_8 }) {
           ForEach(this.filteredSheetSources(), (source: BookSource) => {
             ListItem() {
+              // 上游 `SelectionItemCard(title = source.name, isSelected = source.url == selectedSourceUrl,
+              //   containerColor = onSheetContent, selectedContainerColor = primaryContainer.copy(alpha = 0.32f))`
+              // —— 注意上游不传 `inSelectionMode`，所以**不画勾选框**，选中只体现为底色。
               SelectionItemCard({
                 title: source.bookSourceName,
                 isSelected: source.bookSourceUrl === this.selectedSourceUrl,
+                containerColor: this.themeColorOnSheetContent,
+                selectedContainerColor: withAlphaHex(this.themeColorPrimaryContainer, SELECTED_CARD_ALPHA),
                 onToggleSelection: () => {
                   this.activeSheet = DiscoverSheet.NONE;
                   void this.selectSource(source.bookSourceUrl);
@@ -1319,13 +1343,15 @@ export struct DiscoverPage {
           }, (source: BookSource) => source.bookSourceUrl)
         }
         .width('100%')
-        .constraintSize({ maxHeight: '60%' })
+        // 上游 `LazyColumn(Modifier.weight(1f, fill = false))` 在面板 `heightIn(max = 80%)` 之内。
+        .constraintSize({ maxHeight: SHEET_LIST_MAX_HEIGHT })
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring);
       }
     }
     .width('100%')
-    .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_8, bottom: SPACE_16 })
+    // 上游 `Column(fillMaxWidth().padding(start = 16, end = 16, bottom = 16))`——**没有 top 内距**。
+    .padding({ left: SPACE_16, right: SPACE_16, bottom: SPACE_16 })
     .alignItems(HorizontalAlign.Start);
   }
 

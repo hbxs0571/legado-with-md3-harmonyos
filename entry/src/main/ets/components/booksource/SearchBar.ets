@@ -34,6 +34,11 @@ export struct SearchBar {
   @Prop clearLabel: string = '清除';
   /** 进入页面即聚焦并弹键盘（上游 `autoFocus = true`）。 */
   @Prop autoFocus: boolean = false;
+  /**
+   * 输入条底色。上游 `SearchBar(backgroundColor = ...)`，默认 `surfaceContainerLow`；
+   * 空串表示用默认（书源面板传 `onSheetContent`）。
+   */
+  @Prop barColor: string = '';
 
   /** 文本变化回调。 */
   onQueryChange: (value: string) => void = (_value: string) => {};
@@ -122,7 +127,7 @@ export struct SearchBar {
     .height(48)
     // 上游 `shape = RoundedCornerShape(32.dp)`。
     .borderRadius(24)
-    .backgroundColor(this.themeColorSurfaceContainerLow)
+    .backgroundColor(this.barColor.length > 0 ? this.barColor : this.themeColorSurfaceContainerLow)
     .border({
       width: this.focused ? 1.5 : 0,
       color: this.themeColorAccent

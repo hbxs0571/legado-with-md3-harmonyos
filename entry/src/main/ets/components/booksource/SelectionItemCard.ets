@@ -21,6 +21,14 @@
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { BODY_SMALL, TITLE_SMALL } from '../typography/TypographyTokens';
 
+/** M3 `ListItem` 的 `contentPadding`：`start 16 / top 8 / end 24 / bottom 8`。 */
+const LIST_ITEM_PADDING_START: number = 16;
+const LIST_ITEM_PADDING_END: number = 24;
+const LIST_ITEM_PADDING_V: number = 8;
+/** M3 `ListItemDefaults.MinHeight`（单行）/ `TwoLineMinHeight`（两行）。 */
+const LIST_ITEM_MIN_HEIGHT: number = 56;
+const LIST_ITEM_TWO_LINE_MIN_HEIGHT: number = 72;
+
 @Component
 export struct SelectionItemCard {
   @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#DDE1F5';
@@ -43,6 +51,13 @@ export struct SelectionItemCard {
   @Prop selectedContainerColor: string = '';
   /** 无障碍描述（上游 `contentDescription`）。 */
   @Prop contentDescription: string = '';
+
+  /**
+   * 主体最小高度。上游主体是 M3 `ListItem`，其默认最小高度按行数取
+   * 单行 56.dp / 两行 72.dp（material3 `ListItemDefaults.MinHeight` 与
+   * `ListItemDefaults.TwoLineMinHeight`）。传 0 表示按当前行数自动取。
+   */
+  @Prop minHeightOverride: number = 0;
 
   /** 点击整行（上游 `GlassCard(onClick = onToggleSelection)`）。 */
   onToggleSelection: () => void = () => {};
@@ -69,6 +84,19 @@ export struct SelectionItemCard {
       return this.selectedContainerColor.length > 0 ? this.selectedContainerColor : this.themeColorSecondaryContainer;
     }
     return this.containerColor.length > 0 ? this.containerColor : this.themeColorSurfaceContainerLow;
+  }
+
+  /**
+   * 主体最小高度（上游 M3 `ListItem` 的内建约束）：
+   * 有副标题/supportingContent 走两行 72dp，否则单行 56dp。
+   */
+  private listItemMinHeight(): number {
+    if (this.minHeightOverride > 0) {
+      return this.minHeightOverride;
+    }
+    return (this.hasSupportingContent || this.subtitle.length > 0)
+      ? LIST_ITEM_TWO_LINE_MIN_HEIGHT
+      : LIST_ITEM_MIN_HEIGHT;
   }
 
   build() {
@@ -98,7 +126,9 @@ export struct SelectionItemCard {
         .padding({ left: 12 })
       }
 
-      // 上游 `ListItem`：标题 + 副标题（supportingContent 优先）。
+      // 上游 `ListItem(modifier = Modifier.weight(1f), ...)`：M3 `ListItem` 的
+      // `contentPadding` 是 `start 16 / top 8 / end 24 / bottom 8`，最小高度单行 56dp、
+      // 两行 72dp（`ListItemDefaults.MinHeight` / `TwoLineMinHeight`）。
       Column() {
         Text(this.title)
           .fontSize(TITLE_SMALL)
@@ -122,7 +152,10 @@ export struct SelectionItemCard {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: 12, top: 10, bottom: 10 })
+      .justifyContent(FlexAlign.Center)
+      .constraintSize({ minHeight: this.listItemMinHeight() })
+      .padding({ left: LIST_ITEM_PADDING_START, right: LIST_ITEM_PADDING_END,
+        top: LIST_ITEM_PADDING_V, bottom: LIST_ITEM_PADDING_V })
 
       // 上游右侧 `Row(spacedBy 8.dp, padding end 8.dp)`。
       Row({ space: 8 }) {
