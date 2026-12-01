@@ -427,20 +427,33 @@ export struct ExploreKindSelectSheet {
   @State private selectedTitles: string[] = [];
   @State private query: string = '';
   @State private revision: number = 0;
+  /** 异步解析的代次：切换源或重新解析时自增，晚到的旧结果直接丢弃。 */
+  private kindsGeneration: number = 0;
 
   aboutToAppear(): void {
     this.selectedTitles = this.initialSelectedTitles.slice();
     this.reloadKinds();
   }
 
-  /** 上游 `repository.getSourceExploreKinds(sourceUrl)`。 */
+  /** 上游 `repository.getSourceExploreKinds(sourceUrl)`。
+   *
+   * 必须走异步版：`@js:`/`<js>` 型 exploreUrl 只有交给受控运行时求值才能拿到分类，
+   * 同步版里的 `JsRuntime` 求不出书源脚本，会把 JS 原文当成文本规则切分，
+   * 结果是 sheet 里显示一整段脚本源码（七猫听书、蓝批小说都踩过）。 */
   private reloadKinds(): void {
     if (this.sourceUrl.length === 0) {
       this.kinds = [];
       return;
     }
-    this.kinds = ExploreKindParser.parseForSource(this.sourceUrl);
-    this.revision++;
+    const generation: number = this.kindsGeneration + 1;
+    this.kindsGeneration = generation;
+    ExploreKindParser.parseForSourceAsync(this.sourceUrl).then((kinds: ExploreKind[]) => {
+      if (generation !== this.kindsGeneration) {
+        return;
+      }
+      this.kinds = kinds;
+      this.revision++;
+    });
   }
 
   /** 脚本要求刷新分类：重解析一遍（上游 `refreshSourceExploreKinds` 先清缓存再取）。 */

@@ -1333,7 +1333,10 @@ export struct DiscoverPage {
     // 两个 sheet 必须合到一个 `bindSheet`：同一组件上挂多个 `bindSheet` 时 ArkUI 只认最后一个，
     // 书源选择面板会打不开。这里用 `activeSheet` 决定内容，与 `ExploreShowPage` 的做法一致。
     .bindSheet(this.activeSheet !== DiscoverSheet.NONE, this.sheetContent(), {
-      height: SheetSize.FIT_CONTENT,
+      // 分类面板的列表用 `layoutWeight(1)` 撑满剩余高度，`FIT_CONTENT` 下量不出高度、
+      // 只会露出搜索行；书源面板是定高列表，仍用 `FIT_CONTENT`。上游两个面板都是
+      // `AppModalBottomSheet`（默认中等高度），这里按内容性质分开取。
+      height: this.activeSheet === DiscoverSheet.KIND ? SheetSize.MEDIUM : SheetSize.FIT_CONTENT,
       dragBar: true,
       showClose: false,
       backgroundColor: this.themeColorSurfaceTertiary,
