@@ -26,6 +26,12 @@ export interface RssArticlesResult {
   nextPageUrl: string;
 }
 
+/** 单个字段的求值结果：值 + 该批求值后的变量快照（`contextValues` 里的一条）。 */
+interface RssFieldResult {
+  value: string;
+  context: string;
+}
+
 /** 上游 `RssParserByRule.parseXML` 在 body 为空时抛的错误文案（`error_get_web_content`）。 */
 const ERROR_GET_WEB_CONTENT: string = '获取正文失败';
 
@@ -197,31 +203,15 @@ export class RssService {
   ): Promise<RssArticle | undefined> {
     const ruleTitle = rules.ruleTitle ?? '';
     const ruleDescription = rules.ruleDescription ?? '';
-    // 上游五条字段规则一次建好再逐条复用（`RssParserByRule.kt:59-63`）。`image` 是唯一的
-    // URL 字段（`getString(ruleImage, isUrl = true)`），其余按普通字符串取。
-    const fields: RuleFieldRequest[] = [
-      new RuleFieldRequest('title', ruleTitle),
-      new RuleFieldRequest('pubDate', rules.rulePubDate ?? ''),
-      new RuleFieldRequest('description', ruleDescription),
-      new RuleFieldRequest('image', rules.ruleImage ?? '', true),
-      new RuleFieldRequest('link', rules.ruleLink ?? '')
-    ];
-    const request = RssService.batchRequest(engineSource, item, sortUrl, redirectUrl, searchKey);
-    request.fields = fields;
-    const batch: RuleBatchExecutionResult = await RuleExecutionService.get().executeBatch(request);
-    const row: Record<string, string> = batch.values.length > 0 ? batch.values[0] : {};
-    // 上游：title 不 trim，只判 isBlank（`RssParserByRule.kt:127`）。
-    const title = RssService.fieldOf(row, 'title');
-    if (title.trim().length === 0) {
-      return undefined;
-    }
+    // 上游 `getItem`（`RssParserByRule.kt:101-131`）是**逐字段串行**的：每算出一个字段就写进
+    // `rssArticle`，后面的字段规则在脚本里能读到前面已算出的值（`rssArticle.title` 等）；
+    // 同一个 `analyzeRule` 实例上 `java.put` 写进去的变量也要跨字段保留。
+    // 所以这里逐个字段求值，把已得的值与上下文一起往下传，不能一次性批量求值。
     const article: RssArticle = {
       origin: rules.sourceUrl,
-      // 上游 `NetworkUtils.getAbsoluteURL(sourceUrl, getString(ruleLink))`：基准是 **源地址**，
-      // 不是响应地址（`RssParserByRule.kt:126`）。
-      link: RssService.absoluteUrl(rules.sourceUrl, RssService.fieldOf(row, 'link')),
+      link: '',
       sort: sortName,
-      title: title,
+      title: '',
       // order 由调用方（列表页）按上游 `order = now(); order--` 的节奏赋值；
       // 这里给 0，让「未落库」的临时对象有一个确定的初值。
       order: 0,
@@ -230,21 +220,103 @@ export class RssService {
       type: 0,
       durPos: 0
     };
+    // 上游 `RssArticle(variable = variable)` 构造时就带着这批默认值，脚本读 `rssArticle.sort`
+    // 之类的字段能拿到（`RssParserByRule.kt:103`、`RssArticle.kt`）。
+    const rssState: Record<string, string> = {
+      'origin': rules.sourceUrl,
+      'sort': sortName,
+      'title': '',
+      'link': '',
+      'order': '0',
+      'groupName': '默认分组',
+      'read': 'false',
+      'type': '0',
+      'durPos': '0'
+    };
+    const carried: Record<string, string> = {};
+    const titleField = await RssService.fieldValue(item, 'title', ruleTitle, false, engineSource,
+      sortUrl, redirectUrl, searchKey, rssState, carried);
+    article.title = titleField.value;
+    rssState['title'] = titleField.value;
+    RssService.mergeContext(carried, titleField.context);
+    const pubDateField = await RssService.fieldValue(item, 'pubDate', rules.rulePubDate ?? '', false,
+      engineSource, sortUrl, redirectUrl, searchKey, rssState, carried);
     // 上游 `pubDate` / `image` 恒赋值（可能为空串），不 trim。
-    article.pubDate = RssService.fieldOf(row, 'pubDate');
-    article.image = RssService.fieldOf(row, 'image');
+    article.pubDate = pubDateField.value;
+    rssState['pubDate'] = pubDateField.value;
+    RssService.mergeContext(carried, pubDateField.context);
     // 上游：description 规则为空时留 null，由阅读页再解析正文；非空则取规则值。
     if (ruleDescription.length > 0) {
-      article.description = RssService.fieldOf(row, 'description');
+      const descriptionField = await RssService.fieldValue(item, 'description', ruleDescription,
+        false, engineSource, sortUrl, redirectUrl, searchKey, rssState, carried);
+      article.description = descriptionField.value;
+      rssState['description'] = descriptionField.value;
+      RssService.mergeContext(carried, descriptionField.context);
     }
-    // 上游把 `ruleData.getVariable()` 写进 `RssArticle.variable`，正文阶段再读回来。
-    if (batch.contextValues.length > 0) {
-      const snapshot = batch.contextValues[0];
-      if (snapshot.length > 2) {
-        article.variable = snapshot;
-      }
+    // `image` 是唯一的 URL 字段（上游 `getString(ruleImage, isUrl = true)`）。
+    const imageField = await RssService.fieldValue(item, 'image', rules.ruleImage ?? '', true,
+      engineSource, sortUrl, redirectUrl, searchKey, rssState, carried);
+    article.image = imageField.value;
+    rssState['image'] = imageField.value;
+    RssService.mergeContext(carried, imageField.context);
+    const linkField = await RssService.fieldValue(item, 'link', rules.ruleLink ?? '', false,
+      engineSource, sortUrl, redirectUrl, searchKey, rssState, carried);
+    RssService.mergeContext(carried, linkField.context);
+    // 上游 `NetworkUtils.getAbsoluteURL(sourceUrl, getString(ruleLink))`：基准是 **源地址**，
+    // 不是响应地址（`RssParserByRule.kt:126`）。
+    article.link = RssService.absoluteUrl(rules.sourceUrl, linkField.value);
+    // 上游把 `ruleData.getVariable()` 写进 `RssArticle.variable`，正文阶段再读回来
+    // （`RssParserByRule.kt:99/:103`）。引擎的等价物是这批求值累积的上下文快照。
+    const variable: Record<string, string> = {};
+    const carriedKeys = Object.keys(carried);
+    for (let index = 0; index < carriedKeys.length; index++) {
+      variable[carriedKeys[index]] = carried[carriedKeys[index]];
+    }
+    if (carriedKeys.length > 0) {
+      article.variable = JSON.stringify(variable);
+    }
+    // 上游：title 不 trim，只判 isBlank（`RssParserByRule.kt:127`）；判空放在全部字段算完之后，
+    // 与上游「先赋值再判断」的顺序一致。
+    if (article.title.trim().length === 0) {
+      return undefined;
     }
     return article;
+  }
+
+  /** 把一批求值后的上下文快照并回累积表；空串表示该批没产生新快照。 */
+  private static mergeContext(carried: Record<string, string>, snapshot: string): void {
+    if (snapshot.length <= 2) {
+      return;
+    }
+    const parsed = RssService.parseVariable(snapshot);
+    const keys = Object.keys(parsed);
+    for (let index = 0; index < keys.length; index++) {
+      carried[keys[index]] = parsed[keys[index]];
+    }
+  }
+
+  /**
+   * 求一条字段规则。上游 `getItem` 逐字段调用 `getString(rule, …)`，同一条 `AnalyzeRule` 上
+   * `setRuleData(rssArticle)` 之后字段脚本能读 `rssArticle.<已算出的字段>`——所以每个字段都要
+   * 把当前已累积的状态作为 `rssArticle`、把已写入的变量作为上下文传进脚本。
+   */
+  private static async fieldValue(item: string, name: string, rule: string, resolveUrl: boolean,
+    engineSource: EngineBookSource, sortUrl: string, redirectUrl: string, searchKey: string,
+    rssState: Record<string, string>, carried: Record<string, string>): Promise<RssFieldResult> {
+    const request = RssService.batchRequest(engineSource, item, sortUrl, redirectUrl, searchKey);
+    request.rssArticle = JSON.stringify(rssState);
+    const carriedKeys = Object.keys(carried);
+    for (let index = 0; index < carriedKeys.length; index++) {
+      request.contextValues[carriedKeys[index]] = carried[carriedKeys[index]];
+    }
+    const fields: RuleFieldRequest[] = [new RuleFieldRequest(name, rule, resolveUrl)];
+    request.fields = fields;
+    const batch: RuleBatchExecutionResult = await RuleExecutionService.get().executeBatch(request);
+    const result: RssFieldResult = {
+      value: batch.values.length > 0 ? RssService.fieldOf(batch.values[0], name) : '',
+      context: batch.contextValues.length > 0 ? batch.contextValues[0] : ''
+    };
+    return result;
   }
 
   /**
@@ -291,7 +363,9 @@ export class RssService {
     // 正文规则同样要分段（`<js>` / `@js:` / `##`），走批量求值的单字段路径。
     const fields: RuleFieldRequest[] = [new RuleFieldRequest('content', ruleContent)];
     request.fields = fields;
-    // 上游把 `RssArticle` 当 ruleData，正文脚本能读到它的变量；本地经 contextValues 注入。
+    // 上游 `AnalyzeRule(rssArticle, rssSource)`（`Rss.kt:139`）把整篇文章当 ruleData：
+    // 正文脚本既能读 `rssArticle.title/sort/...`，也能读它的 variableMap。
+    request.rssArticle = JSON.stringify(RssService.articleState(article));
     const carried = RssService.parseVariable(article.variable ?? '');
     const keys = Object.keys(carried);
     for (let index = 0; index < keys.length; index++) {
@@ -306,6 +380,26 @@ export class RssService {
       throw new Error('正文规则未取到内容');
     }
     return content;
+  }
+
+  /** 把文章序列化成脚本里的 `rssArticle` 对象（上游 `RssArticle` 的公开字段）。 */
+  private static articleState(article: RssArticle): Record<string, string> {
+    const state: Record<string, string> = {
+      'origin': article.origin,
+      'sort': article.sort,
+      'title': article.title,
+      'link': article.link,
+      'order': String(article.order),
+      'pubDate': article.pubDate ?? '',
+      'description': article.description ?? '',
+      'content': article.content ?? '',
+      'image': article.image ?? '',
+      'groupName': article.groupName,
+      'read': String(article.read),
+      'type': String(article.type),
+      'durPos': String(article.durPos)
+    };
+    return state;
   }
 
   /** 把 `RssArticle.variable`（JSON 串）还原成键值对；非法 JSON 当空表。 */

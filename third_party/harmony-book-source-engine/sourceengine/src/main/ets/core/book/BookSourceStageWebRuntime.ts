@@ -33,6 +33,11 @@ export class StageWebRuntimeRequest {
   baseUrl: string = '';
   /** 上游 `setRedirectUrl(res.url)`：脚本里 `java.getString(rule, true)` 按它绝对化。空串=未设置。 */
   redirectUrl: string = '';
+  /**
+   * 上游 `AnalyzeRule.evalJS` 绑定里的 `rssArticle`（AnalyzeRule.kt:843）：RSS 规则脚本直接读当前
+   * 文章字段。JSON 串，空串表示不是 RSS 场景（脚本里 `rssArticle` 为 undefined）。
+   */
+  rssArticle: string = '';
   variables: Record<string, string> = {};
   readerActionMode: boolean = false;
   networkTimeoutMs: number = 20000;
@@ -1302,6 +1307,8 @@ export class BookSourceStageWebRuntime {
       loginInfo: loginInfo,
       javaState: javaState,
       sourceState: sourceState,
+      // 上游 `evalJS` 的 rssArticle 绑定（AnalyzeRule.kt:843）：RSS 规则脚本读当前文章字段。
+      rssArticle: request.rssArticle || '',
       readerActionMode: request.readerActionMode,
       seedSpec: request.seedSpec || ''
     });
@@ -1915,6 +1922,9 @@ export class BookSourceStageWebRuntime {
       `runtimeScope.infoMap=infoMap;` +
       `globalThis.__legadoHarmonyStageScope=runtimeScope;` +
       `globalThis.Packages=Packages;globalThis.org=Packages.org;globalThis.baseUrl=S.baseUrl;globalThis.result=(S.seedSpec&&Object.prototype.hasOwnProperty.call(S.responses,S.seedSpec))?responseObject(S.seedSpec):S.content;globalThis.src=S.content;` +
+      // 上游 `val rssArticle get() = ruleData as? RssArticle`（AnalyzeRule.kt:843）：
+      // 非 RSS 场景 S.rssArticle 为空串，此时不挂全局，脚本里 rssArticle 为 undefined。
+      `if(S.rssArticle){try{globalThis.rssArticle=JSON.parse(S.rssArticle);}catch(e){globalThis.rssArticle=undefined;}}` +
       `globalThis.title=S.chapterTitle||'';Object.keys(bookData).forEach(function(k){` +
       `if(/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k)&&globalThis[k]===undefined)globalThis[k]=bookData[k];});` +
       `Object.keys(S.variables||{}).forEach(function(k){globalThis[k]=S.variables[k];});` +

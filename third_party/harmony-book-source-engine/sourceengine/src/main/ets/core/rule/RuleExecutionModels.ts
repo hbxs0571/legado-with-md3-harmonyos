@@ -48,6 +48,12 @@ export class RuleBatchExecutionRequest {
    * （AnalyzeRule.kt:366-371）。空串表示未设置，此时与上游 `redirectUrl = null` 等价。
    */
   redirectUrl: string = '';
+  /**
+   * 上游 `AnalyzeRule.evalJS` 绑定里的 `rssArticle`（AnalyzeRule.kt:843）。RSS 规则脚本可以直接
+   * 读当前文章字段，例如「洛娅橙的订阅」的 ruleContent 用 `rssArticle.title` 分支。JSON 串，
+   * 空串表示不是 RSS 场景。
+   */
+  rssArticle: string = '';
   fields: RuleFieldRequest[] = [];
   contextValues: Record<string, string> = {};
   priority: number = RuleExecutionPriority.VISIBLE;

@@ -68,6 +68,8 @@ export class AnalyzeRule {
   // chapter → book → ruleData(=book) → source。见 put/get。
   private ruleData: Book | null = null;
   private chapter: BookChapter | null = null;
+  /** RSS 场景的 `ruleData`（上游 `rssArticle`），JSON 串；空串表示不是 RSS。 */
+  private rssArticle: string = '';
   // 阅读阶段（详情/目录/正文）由调用方设置，脚本里的 java.toast 才会转给 SourceScriptNotice 显示。
   private noticeStage: string = '';
   private noticeSourceName: string = '';
@@ -151,6 +153,16 @@ export class AnalyzeRule {
   }
 
   /**
+   * 上游 `AnalyzeRule.evalJS` 的绑定里有 `rssArticle`（AnalyzeRule.kt:843：
+   * `val rssArticle get() = ruleData as? RssArticle`），RSS 规则脚本据此读当前文章字段。
+   * 本地的 `ruleData` 类型是 `Book | null`，RSS 文章进不来，所以单独用一段 JSON 承载。
+   */
+  setRssArticle(json: string): AnalyzeRule {
+    this.rssArticle = json;
+    return this;
+  }
+
+  /**
    * 上游 `AnalyzeRule.get(key)`（AnalyzeRule.kt:812-827）：chapter → book → ruleData → source。
    * 本地把最后一级 source 变量存在 RuleContext 里，所以链尾就是 ctx.get。
    * `java.get` 经由 JsRuntime 的 RuntimeVariableStore 直接走到这里。
@@ -204,6 +216,8 @@ export class AnalyzeRule {
     env.ctx = this.ctx;
     // 轻量脚本引擎里的 java.get/java.put 与 @put:/@get: 同源（上游 java 就是 AnalyzeRule 自身）。
     env.variableStore = this;
+    // 上游 `evalJS` 的 rssArticle 绑定（AnalyzeRule.kt:843）。
+    env.rssArticle = this.rssArticle;
     return env;
   }
 

@@ -167,6 +167,8 @@ export class RuleExecutionService {
         // 上游 `setRedirectUrl(res.url)`：`isUrl` 字段（封面、链接）按最终跳转地址绝对化，
         // 而不是按 baseUrl（`AnalyzeRule.kt:366-371`、`BookList.kt:57`）。
         if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
+        // 上游 `evalJS` 的 rssArticle 绑定（AnalyzeRule.kt:843）：RSS 规则脚本读当前文章字段。
+        if (request.rssArticle) analyzer.setRssArticle(request.rssArticle);
         // 上游 AnalyzeRule 构造时就把 ruleData（Book/SearchBook）与 chapter 绑进去
         // （BookList.kt:55/174/216、BookChapterList.kt:196），java.put/java.get 与 @put:/@get:
         // 因此共享同一条 chapter→book→ruleData→source 变量链。本地必须在这里补上，
@@ -267,6 +269,7 @@ export class RuleExecutionService {
     runtimeRequest.contextContent = '';
     runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
     runtimeRequest.redirectUrl = request.redirectUrl;
+    runtimeRequest.rssArticle = request.rssArticle;
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.debugContext = request.debugContext;
@@ -371,6 +374,7 @@ export class RuleExecutionService {
       .setNoticeScope(request.stage, request.source.bookSourceName);
     // 上游 `setRedirectUrl(res.url)`：`isUrl` 字段按最终跳转地址绝对化（AnalyzeRule.kt:366-371）。
     if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
+    if (request.rssArticle) analyzer.setRssArticle(request.rssArticle);
     analyzer.setRuleData(request.book);
     analyzer.setChapter(request.chapterOf(index));
     this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
@@ -405,6 +409,7 @@ export class RuleExecutionService {
     runtimeRequest.contextContent = '';
     runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
     runtimeRequest.redirectUrl = request.redirectUrl;
+    runtimeRequest.rssArticle = request.rssArticle;
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.rhinoCompletion = false;
@@ -572,6 +577,7 @@ export class RuleExecutionService {
     const analyzer = new AnalyzeRule(content, request.baseUrl)
       .setNoticeScope(request.stage, request.source.bookSourceName);
     if (request.redirectUrl) analyzer.setRedirectUrl(request.redirectUrl);
+    if (request.rssArticle) analyzer.setRssArticle(request.rssArticle);
     analyzer.setRuleData(request.book);
     analyzer.setChapter(request.chapterOf(0));
     this.seedSourceVariables(analyzer.getContext(), request.source, request.contextValues);
@@ -605,6 +611,7 @@ export class RuleExecutionService {
     runtimeRequest.contextContent = '';
     runtimeRequest.baseUrl = request.baseUrl || request.source.bookSourceUrl;
     runtimeRequest.redirectUrl = request.redirectUrl;
+    runtimeRequest.rssArticle = request.rssArticle;
     runtimeRequest.variables = request.contextValues;
     runtimeRequest.ownerId = request.ownerId;
     runtimeRequest.debugContext = request.debugContext;

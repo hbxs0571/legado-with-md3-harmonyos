@@ -15,6 +15,13 @@ export class ScriptEngineContext {
   requestedUrl: string = '';
   toastMessage: string = '';
   /**
+   * 上游 `AnalyzeRule.evalJS` 的绑定里有一项 `rssArticle`（AnalyzeRule.kt:843：
+   * `val rssArticle get() = ruleData as? RssArticle`），所以 RSS 规则脚本可以直接读
+   * `rssArticle.title` / `rssArticle.sort` 等字段。书源链路上它恒为 null，这里用 JSON 串承载：
+   * 空串表示不是 RSS 场景（脚本里 `rssArticle` 为 undefined）。
+   */
+  rssArticle: string = '';
+  /**
    * 上游把 `java` 绑成 AnalyzeRule 自身（AnalyzeRule.kt:834），所以轻量脚本里的 java.get/java.put
    * 必须与 @put:/@get: 同源。由 AnalyzeRule 注入；为空时退回 RuleContext（旧行为）。
    */
@@ -39,6 +46,32 @@ export class ScriptEngineContext {
 
   getSourceValue(key: string): string {
     return this.ctx.get(`source.${key}`) || this.ctx.get(key);
+  }
+
+  /**
+   * 上游 `BaseSource.put(key, value)`（`data/entities/BaseSource.kt:283-294`）写的是源级缓存；
+   * 本地源级变量落在 `RuleContext` 的 `source.<key>` 键上，与 `getSourceValue` 同源，
+   * 这样 `source.put('bb', …)` 之后同一阶段的 `source.get('bb')` 能读回来。
+   */
+  putSourceValue(key: string, value: string): void {
+    this.ctx.put(`source.${key}`, value);
+  }
+
+  /** `rssArticle` 的解析结果；空串（非 RSS 场景）返回 null。 */
+  getRssArticle(): Record<string, string> | null {
+    if (!this.rssArticle) return null;
+    try {
+      const parsed = JSON.parse(this.rssArticle) as Record<string, Object>;
+      const values: Record<string, string> = {};
+      const keys = Object.keys(parsed);
+      for (const key of keys) {
+        const raw = parsed[key];
+        values[key] = raw === undefined || raw === null ? '' : String(raw);
+      }
+      return values;
+    } catch (_) {
+      return null;
+    }
   }
 
   getSourceVariable(key?: string): string {
@@ -158,6 +191,9 @@ class ArkTsJsRunner {
     this.vars['source'] = source;
     this.vars['book'] = book;
     this.vars['chapter'] = chapter;
+    // 上游 `AnalyzeRule.kt:843` 的 `rssArticle` 绑定：RSS 场景下脚本能直接读文章字段。
+    const rssArticle = this.env.getRssArticle();
+    if (rssArticle) this.vars['rssArticle'] = rssArticle as Object;
   }
 
   private stripLineComments(code: string): string {
@@ -541,6 +577,13 @@ class ArkTsJsRunner {
       return value === undefined || value === null || this.toString(value).length === 0;
     }
     if (name === 'source.getKey') return this.env.getSourceKey();
+    // 上游 `BaseSource.get/put`（`data/entities/BaseSource.kt:283-294`）：源级键值缓存，
+    // 真实 RSS 源（洛娅橙的订阅）在 ruleContent 里用 source.put/get 传递中间值。
+    if (name === 'source.get') return this.env.getSourceValue(this.toString(args[0]));
+    if (name === 'source.put') {
+      this.env.putSourceValue(this.toString(args[0]), this.toString(args[1]));
+      return this.toString(args[1]);
+    }
     if (name === 'source.getVariable') return this.env.getSourceVariable(args.length > 0 ? this.toString(args[0]) : undefined);
     if (name === 'source.setVariable') {
       if (args.length >= 2) this.env.setSourceVariable(this.toString(args[1]), this.toString(args[0]));
@@ -664,6 +707,8 @@ class ArkTsJsRunner {
   private isCallableChainBase(name: string): boolean {
     return !name.includes('.') || name === 'JSON.parse' || name === 'JSON.stringify' ||
       name.startsWith('source.') || name.startsWith('cache.') ||
+      // `rssArticle.title` 这类字段读取（上游 evalJS 绑定，见 ScriptEngineContext.rssArticle）。
+      name.startsWith('rssArticle.') ||
       name.startsWith('java.') || name.startsWith('cookie.');
   }
 
@@ -1345,6 +1390,16 @@ export class ScriptEngine {
     if (withArg) return env.getSourceVariable(withArg[2]);
     const prop = text.match(/^source\.([A-Za-z_][A-Za-z0-9_]*)$/);
     if (prop) return env.getSourceValue(prop[1]);
+    // `source.get('k')` / `source.put('k','v')`：上游 `BaseSource` 的源级键值缓存，
+    // 洛娅橙的订阅在 ruleContent 里用它们把中间结果带到下一段。
+    const getCall = text.match(/^source\.get\(\s*(['"])(.*?)\1\s*\)$/);
+    if (getCall) return env.getSourceValue(getCall[2]);
+    const putCall = text.match(/^source\.put\(\s*(['"])(.*?)\1\s*,\s*([\s\S]*)\)$/);
+    if (putCall) {
+      const value = this.evalKnownJsExpression(putCall[3], {}, env);
+      env.putSourceValue(putCall[2], value);
+      return value;
+    }
     return null;
   }
 
