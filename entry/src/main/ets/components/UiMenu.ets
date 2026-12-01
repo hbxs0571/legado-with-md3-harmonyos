@@ -3,7 +3,7 @@
 
 import { display } from '@kit.ArkUI';
 import { AppGlyph, AppGlyphName } from './AppGlyph';
-import { LABEL_LARGE_EMPHASIZED } from './typography/TypographyTokens';
+import { LABEL_LARGE_EMPHASIZED, LABEL_SMALL } from './typography/TypographyTokens';
 
 /** 一个菜单项。key 由调用方定义，面板只负责把它回传。 */
 export interface UiMenuItem {
@@ -19,6 +19,16 @@ export interface UiMenuItem {
    * 上游把它作为一个独立子项插在菜单项之间（BookSourceScreen.kt:555）。
    */
   divider?: boolean;
+  /**
+   * 标题分隔项：对齐上游 `PillHeaderDivider(title)`（`PillHeaderDivider.kt:20-56`）——
+   * 居中的「小圆点 + 标题 + 小圆点」，不是可点项。上游在发现页书源菜单顶部放书源名
+   * （`ExploreScreen.kt:434`）、在书架管理菜单里放分组名。
+   */
+  header?: boolean;
+  /** 文字色覆盖，对齐上游 `RoundDropdownMenuItem(color = ...)`（删除项传 error）。 */
+  color?: string;
+  /** 左端图标色覆盖，对齐上游 `MenuItemIcon(tint = ...)`。 */
+  iconTint?: string;
 }
 
 /** 容器圆角，对齐上游 shapes.medium。 */
@@ -56,6 +66,14 @@ const MENU_DIVIDER_WIDTH_FRACTION: number = 0.2;
 const MENU_DIVIDER_PADDING_V: number = 4;
 /** 分隔线颜色不透明度，对齐上游 PillDivider.kt:25 `outlineVariant.copy(alpha = 0.6f)`。 */
 const MENU_DIVIDER_ALPHA: string = '99';
+/** 标题分隔的小圆点直径，对齐上游 PillHeaderDivider.kt:26 `dotSize: Dp = 2.dp`。 */
+const MENU_HEADER_DOT_SIZE: number = 2;
+/** 标题分隔圆点色不透明度，对齐上游 PillHeaderDivider.kt:27 `copy(alpha = 0.8f)`。 */
+const MENU_HEADER_DOT_ALPHA: string = 'CC';
+/** 标题左右内距，对齐上游 PillHeaderDivider.kt:48 `padding(horizontal = 12.dp)`。 */
+const MENU_HEADER_TEXT_PADDING: number = 12;
+/** 标题分隔上下留白，对齐上游 PillHeaderDivider.kt:41 `padding(horizontal = 12.dp, vertical = 4.dp)`。 */
+const MENU_HEADER_PADDING_V: number = 4;
 
 /**
  * 卡片式菜单面板。
@@ -96,13 +114,15 @@ export struct UiMenuPanel {
         AppGlyph({
           name: item.icon,
           glyphSize: MENU_ICON_SIZE,
-          tint: item.selected ? this.themeColorAccent : this.themeColorTextPrimary
+          tint: item.iconTint !== undefined ? item.iconTint
+            : (item.selected ? this.themeColorAccent : this.themeColorTextPrimary)
         })
       }
       Text(item.title)
         .fontSize(LABEL_LARGE_EMPHASIZED)
         .fontWeight(FontWeight.Medium)
-        .fontColor(item.selected ? this.themeColorAccent : this.themeColorTextPrimary)
+        .fontColor(item.color !== undefined ? item.color
+          : (item.selected ? this.themeColorAccent : this.themeColorTextPrimary))
         .textAlign(TextAlign.Start)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -137,6 +157,38 @@ export struct UiMenuPanel {
     })
   }
 
+  /**
+   * 标题分隔：对齐上游 `PillHeaderDivider`（`PillHeaderDivider.kt:20-56`）——
+   * `Row(fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Center, Center)`
+   * = 2dp 圆点（`outlineVariant` 80%）+ 标题（`labelSmall`、`primary`、左右各 12 内距）+ 2dp 圆点。
+   */
+  @Builder
+  HeaderRow(item: UiMenuItem) {
+    Row() {
+      Row()
+        .width(MENU_HEADER_DOT_SIZE)
+        .height(MENU_HEADER_DOT_SIZE)
+        .borderRadius(MENU_HEADER_DOT_SIZE / 2)
+        .backgroundColor(this.themeColorOutlineVariant + MENU_HEADER_DOT_ALPHA);
+      Text(item.title)
+        .fontSize(LABEL_SMALL)
+        .fontColor(this.themeColorAccent)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .padding({ left: MENU_HEADER_TEXT_PADDING, right: MENU_HEADER_TEXT_PADDING });
+      Row()
+        .width(MENU_HEADER_DOT_SIZE)
+        .height(MENU_HEADER_DOT_SIZE)
+        .borderRadius(MENU_HEADER_DOT_SIZE / 2)
+        .backgroundColor(this.themeColorOutlineVariant + MENU_HEADER_DOT_ALPHA);
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: MENU_ITEM_PADDING_H, right: MENU_ITEM_PADDING_H,
+      top: MENU_HEADER_PADDING_V, bottom: MENU_HEADER_PADDING_V });
+  }
+
   /** 分隔线：对齐上游 PillDivider —— 上下各 4 留白，中间一条占面板宽 20%、粗 2、圆头的短横线。 */
   @Builder
   DividerRow() {
@@ -156,7 +208,9 @@ export struct UiMenuPanel {
     Scroll() {
       Column({ space: MENU_ITEM_GAP }) {
         ForEach(this.items, (item: UiMenuItem) => {
-          if (item.divider === true) {
+          if (item.header === true) {
+            this.HeaderRow(item)
+          } else if (item.divider === true) {
             this.DividerRow()
           } else {
             this.MenuItemRow(item)

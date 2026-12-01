@@ -86,6 +86,18 @@ const GRID_STEPPER_PADDING: number = 10;
 const SOURCE_CARD_RADIUS: number = 12;
 /** 卡片之间的竖直间距，对齐上游 `padding(vertical = 4.dp)` ×2。 */
 const SOURCE_CARD_GAP: number = 8;
+/** 列表底部留白，对齐上游 `adaptiveContentPadding(bottom = 120.dp)`（`ExploreScreen.kt:246`）。 */
+const LIST_BOTTOM_PADDING: number = 120;
+/** 粘性书源标签的内距 / 圆角 / 偏移，对齐上游 `TextCard(cornerRadius = 12.dp,
+ *  horizontalPadding = 12.dp, verticalPadding = 8.dp)` + `padding(top = +4.dp, start = 8.dp)`。 */
+const STICKY_PADDING_H: number = 12;
+const STICKY_PADDING_V: number = 8;
+const STICKY_RADIUS: number = 12;
+const STICKY_OFFSET_START: number = 8;
+const STICKY_OFFSET_TOP: number = 4;
+const STICKY_MAX_WIDTH: number = 240;
+const STICKY_SLIDE: number = 16;
+const STICKY_ANIMATION_MS: number = 200;
 /** 分类页签行高度（`AppTabRow` 的 TAB_HEIGHT）。 */
 const KIND_TAB_HEIGHT: number = 48;
 /** 顶栏搜索框展开时 `bottomContent` 的高度（SearchBar 48 + 上下各 4）。 */
@@ -100,7 +112,12 @@ const HEADER_ARROW_ROTATION: number = 90;
 const HEADER_COLOR_ANIMATION_MS: number = 200;
 /** 书源卡片左侧文字的内边距，对齐上游 `ListItem` 默认 padding（16）。 */
 const CARD_PADDING_H: number = 16;
-const CARD_PADDING_V: number = 12;
+/** 上游表头走 `ListItem`，内容上下内距 8dp（`ListItemDefaults`），不是 12。 */
+const CARD_PADDING_V: number = 8;
+/** 上游 `ListItem` 的单行最小高度 56dp。 */
+const CARD_MIN_HEIGHT: number = 56;
+/** 书源长按菜单里标题分隔项的 key（上游 `PillHeaderDivider` 不是可点项）。 */
+const MENU_KEY_HEADER: string = 'menu_header';
 /** 空态笑脸池，逐字照上游 `EmptyMessage.kt` 的默认 `faces`。 */
 const EMPTY_FACES: string[] = ['(；′⌒`)', '(つ﹏⊂)', '(•̀ᴗ•́)و', '(๑•́ ₃ •̀๑)', '(눈‸눈)', '(ಥ﹏ಥ)', '(｡•́︿•̀｡)'];
 /** 空态笑脸字号，对齐上游 `faceTextSize = 32.sp`。 */
@@ -251,20 +268,25 @@ struct ExploreSourceHeader {
   }
 
   /**
-   * 长按菜单六项，顺序照上游 `ExploreScreen.kt:404-478`：
-   * 置顶 / 编辑 / 搜索 / 登录（条件项）/ 刷新 / 删除（错误色）。
+   * 长按菜单，逐项照上游 `ExploreScreen.kt:433-473`：
+   * 顶部 `PillHeaderDivider(title = 书源名)`，然后
+   * 置顶 / 编辑 / 搜索 / 登录（仅配了登录地址的源）/ 刷新 / 删除（error 色）。
    */
   private menuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [
+      { key: MENU_KEY_HEADER, title: this.sourceName, header: true },
       { key: 'top', title: '置顶', icon: 'verticalAlignTop' },
       { key: 'edit', title: '编辑', icon: 'edit' },
       { key: 'search', title: '搜索', icon: 'search' }
     ];
     if (this.hasLoginUrl) {
-      items.push({ key: 'login', title: '登录', icon: 'profileCheck' });
+      // 上游 `Icons.AutoMirrored.Filled.Login`（门框在右、箭头指向门内）。
+      items.push({ key: 'login', title: '登录', icon: 'login' });
     }
     items.push({ key: 'refresh', title: '刷新', icon: 'profileRefresh' });
-    items.push({ key: 'delete', title: '删除', icon: 'delete' });
+    // 上游 `RoundDropdownMenuItem(color = LegadoTheme.colorScheme.error)` 且图标同样染 error。
+    items.push({ key: 'delete', title: '删除', icon: 'delete', color: this.themeColorError,
+      iconTint: this.themeColorError });
     return items;
   }
 
@@ -312,6 +334,7 @@ struct ExploreSourceHeader {
     }
     .width('100%')
     .padding({ left: CARD_PADDING_H, right: CARD_PADDING_H, top: CARD_PADDING_V, bottom: CARD_PADDING_V })
+    .constraintSize({ minHeight: CARD_MIN_HEIGHT })
     .backgroundColor(this.containerColor())
     .borderRadius(SOURCE_CARD_RADIUS)
     .animation({ duration: HEADER_COLOR_ANIMATION_MS, curve: Curve.FastOutSlowIn })
@@ -434,6 +457,16 @@ export struct DiscoverPage {
   @State @Watch('rebuildListEntries') selectedGroup: string = '';
   /** 列表模式分组下拉是否展开（上游 `DynamicTopAppBar` 内部 `showMenu`）。 */
   @State groupMenuVisible: boolean = false;
+  /**
+   * 上游 `stickyHeaderSource`：列表首个可见条目所属的书源。
+   *
+   * 上游是 `derivedStateOf { listItems[listState.firstVisibleItemIndex] 的 source }`
+   * （`ExploreScreen.kt:154-166`），由 `TopFloatingStickyItem` 在列表顶部浮出书源名，
+   * 点它滚回该源的表头。本地用 `onScrollIndex` 把首个可见下标同步到这里。
+   */
+  @State stickySourceUrl: string = '';
+  /** 列表滚动控制器（粘性标签回跳表头用）。 */
+  private listScroller: Scroller = new Scroller();
 
   // ── 两个 sheet（上游 `sourceSheetVisible` / `kindSheetVisible`）────────────
   /** 当前打开的面板（`NONE` = 都关）。 */
@@ -1120,68 +1153,147 @@ export struct DiscoverPage {
       EmptyMessage({ message: '当前没有发现源！', isLoading: false })
         .layoutWeight(1);
     } else {
-      List() {
-        // 上游 `LazyColumn` 逐项渲染 `buildExploreListItems(state)` 的结果：表头与分类行
-        // 是同一层的不同 item（key 分别是书源 URL 与 `${sourceUrl}_${rowIndex}`），
-        // 展开等于插入新 item，而不是在旧 item 里改条件。
-        ForEach(this.listRows, (entry: ExploreListEntry) => {
-          ListItem() {
-            if (entry.isHeader) {
-              Column() {
-                ExploreSourceHeader({
-                  sourceUrl: entry.source.bookSourceUrl,
-                  sourceName: entry.source.bookSourceName,
-                  hasLoginUrl: BookSourceLoginCoordinator.hasLogin(entry.source.bookSourceUrl),
-                  isExpanded: this.expandedId === entry.source.bookSourceUrl,
-                  loadingKinds: this.expandedId === entry.source.bookSourceUrl ? this.loadingKinds : false,
-                  onToggleExpand: () => { void this.toggleExpand(entry.source); },
-                  onTop: () => { void this.topSource(entry.source.bookSourceUrl); },
-                  onEdit: () => { this.onEditSource(entry.source.bookSourceUrl); },
-                  onSearch: () => { this.onSearchSource(entry.source.bookSourceUrl, entry.source.bookSourceName); },
-                  onLogin: () => { this.onLoginSource(entry.source.bookSourceUrl); },
-                  onRefresh: () => { void this.refreshExploreKinds(entry.source); },
-                  onDelete: () => { this.pendingDeleteUrl = entry.source.bookSourceUrl; }
-                })
-              }
-              .width('100%')
-              .padding({ top: SOURCE_CARD_GAP / 2, bottom: SOURCE_CARD_GAP / 2 });
-            } else {
-              // 上游 `KindRow`：`Row(spacedBy 8dp)`，各项按 span 取权重，余量补 Spacer。
-              Row({ space: SPACE_8 }) {
-                ForEach(entry.row, (span: ExploreKindSpan, spanIndex: number) => {
-                  Column() {
-                    ExploreKindItem({
-                      kind: span.kind,
-                      sourceUrl: entry.source.bookSourceUrl,
-                      onOpenUrl: (kind: ExploreKind, url: string) => {
-                        // 上游 `ExploreScreen.kt:236`：列表模式点 url 型分类交给宿主打开
-                        // 独立的发现内容页，不在本页里翻页签。
-                        this.openKindByUrl(kind, url);
-                      },
-                      onRefreshKinds: () => { void this.refreshExploreKinds(entry.source); },
-                      onMessage: (text: string) => { this.onMessage(text); }
-                    })
-                  }
-                  .layoutWeight(span.span);
-                }, (span: ExploreKindSpan, spanIndex: number): string => `${spanIndex}:${span.kind.title}`)
-
-                if (this.totalSpan(entry.row) < KIND_MAX_SPAN) {
-                  Row().layoutWeight(KIND_MAX_SPAN - this.totalSpan(entry.row));
+      // 上游 `Box { FastScrollLazyColumn(...); TopFloatingStickyItem(...) }`：
+      // 列表占满，粘性书源标签浮在列表顶部。
+      Stack({ alignContent: Alignment.TopStart }) {
+        List({ scroller: this.listScroller }) {
+          // 上游 `LazyColumn` 逐项渲染 `buildExploreListItems(state)` 的结果：表头与分类行
+          // 是同一层的不同 item（key 分别是书源 URL 与 `${sourceUrl}_${rowIndex}`），
+          // 展开等于插入新 item，而不是在旧 item 里改条件。
+          ForEach(this.listRows, (entry: ExploreListEntry) => {
+            ListItem() {
+              if (entry.isHeader) {
+                Column() {
+                  ExploreSourceHeader({
+                    sourceUrl: entry.source.bookSourceUrl,
+                    sourceName: entry.source.bookSourceName,
+                    hasLoginUrl: BookSourceLoginCoordinator.hasLogin(entry.source.bookSourceUrl),
+                    isExpanded: this.expandedId === entry.source.bookSourceUrl,
+                    loadingKinds: this.expandedId === entry.source.bookSourceUrl ? this.loadingKinds : false,
+                    onToggleExpand: () => { void this.toggleExpand(entry.source); },
+                    onTop: () => { void this.topSource(entry.source.bookSourceUrl); },
+                    onEdit: () => { this.onEditSource(entry.source.bookSourceUrl); },
+                    onSearch: () => { this.onSearchSource(entry.source.bookSourceUrl, entry.source.bookSourceName); },
+                    onLogin: () => { this.onLoginSource(entry.source.bookSourceUrl); },
+                    onRefresh: () => { void this.refreshExploreKinds(entry.source); },
+                    onDelete: () => { this.pendingDeleteUrl = entry.source.bookSourceUrl; }
+                  })
                 }
+                .width('100%')
+                .padding({ top: SOURCE_CARD_GAP / 2, bottom: SOURCE_CARD_GAP / 2 });
+              } else {
+                // 上游 `KindRow`：`Row(spacedBy 8dp)`，各项按 span 取权重，余量补 Spacer。
+                Row({ space: SPACE_8 }) {
+                  ForEach(entry.row, (span: ExploreKindSpan, spanIndex: number) => {
+                    Column() {
+                      ExploreKindItem({
+                        kind: span.kind,
+                        sourceUrl: entry.source.bookSourceUrl,
+                        onOpenUrl: (kind: ExploreKind, url: string) => {
+                          // 上游 `ExploreScreen.kt:236`：列表模式点 url 型分类交给宿主打开
+                          // 独立的发现内容页，不在本页里翻页签。
+                          this.openKindByUrl(kind, url);
+                        },
+                        onRefreshKinds: () => { void this.refreshExploreKinds(entry.source); },
+                        onMessage: (text: string) => { this.onMessage(text); }
+                      })
+                    }
+                    .layoutWeight(span.span);
+                  }, (span: ExploreKindSpan, spanIndex: number): string => `${spanIndex}:${span.kind.title}`)
+
+                  if (this.totalSpan(entry.row) < KIND_MAX_SPAN) {
+                    Row().layoutWeight(KIND_MAX_SPAN - this.totalSpan(entry.row));
+                  }
+                }
+                .width('100%')
+                .padding({ top: SPACE_4, bottom: SPACE_4 })
+                .alignItems(VerticalAlign.Top);
               }
-              .width('100%')
-              .padding({ top: SPACE_4, bottom: SPACE_4 })
-              .alignItems(VerticalAlign.Top);
             }
+          }, (entry: ExploreListEntry) => entry.key)
+        }
+        .width('100%')
+        .height('100%')
+        // 上游 `adaptiveContentPadding(top = 顶栏高, bottom = 120.dp, horizontal = 16.dp)`。
+        // 顶栏在本页之外，列表的 top 内距为 0；底部留 120 是给浮动元素与末行呼吸的。
+        .padding({ left: SPACE_16, right: SPACE_16, bottom: LIST_BOTTOM_PADDING })
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .onScrollIndex((first: number) => { this.syncStickySource(first); });
+
+        // 上游 `TopFloatingStickyItem(item = stickyHeaderSource)`：首可见条目属于哪个源，
+        // 就在顶部浮出那个源的名字；点它滚回该源表头（`animateScrollToItem`）。
+        if (this.stickySourceName().length > 0) {
+          Row() {
+            Text(this.stickySourceName())
+              .fontSize(LABEL_MEDIUM_EMPHASIZED)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.themeColorTextPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
-        }, (entry: ExploreListEntry) => entry.key)
+          .constraintSize({ maxWidth: STICKY_MAX_WIDTH })
+          .padding({ left: STICKY_PADDING_H, right: STICKY_PADDING_H,
+            top: STICKY_PADDING_V, bottom: STICKY_PADDING_V })
+          .borderRadius(STICKY_RADIUS)
+          .backgroundColor(this.themeColorSurfaceTertiary)
+          .margin({ left: STICKY_OFFSET_START, top: STICKY_OFFSET_TOP })
+          .accessibilityText(this.stickySourceName())
+          .onClick(() => { this.scrollToStickyHeader(); })
+          // 上游 `enter = fadeIn() + slideInVertically { -it }`、`exit` 对称。
+          .transition(TransitionEffect.OPACITY
+            .combine(TransitionEffect.translate({ y: -STICKY_SLIDE }))
+            .animation({ duration: STICKY_ANIMATION_MS, curve: Curve.FastOutSlowIn }));
+        }
       }
       .width('100%')
       .layoutWeight(1)
-      .padding({ left: SPACE_16, right: SPACE_16 })
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring);
+      .align(Alignment.TopStart);
     }
+  }
+
+  /** 首个可见条目对应的书源名（上游 `stickyHeaderSource`）。 */
+  private stickySourceName(): string {
+    if (this.stickySourceUrl.length === 0) { return ''; }
+    for (const entry of this.listRows) {
+      if (entry.key === this.stickySourceUrl) { return entry.source.bookSourceName; }
+    }
+    return '';
+  }
+
+  /**
+   * 列表首个可见条目变化时同步粘性标签。
+   *
+   * 上游 `ExploreScreen.kt:162-172` 只在首个可见项是 `KindRow`（分类行）时才返回所属书源，
+   * 首个可见项是表头时返回 null —— 否则标签会浮在表头卡片上、把卡片文字压住。
+   */
+  private syncStickySource(firstVisibleIndex: number): void {
+    if (firstVisibleIndex < 0 || firstVisibleIndex >= this.listRows.length) { return; }
+    const entry = this.listRows[firstVisibleIndex];
+    const next = entry.isHeader ? '' : entry.key;
+    if (next !== this.stickySourceUrl) { this.stickySourceUrl = next; }
+  }
+
+  /** 点粘性标签回到该源表头（上游 `listState.animateScrollToItem(headerIndex)`）。 */
+  private scrollToStickyHeader(): void {
+    // 标签只在分类行上出现，所属书源要从分类行 key（`${sourceUrl}_${rowIndex}`）反查。
+    const owner = this.stickySourceOwnerUrl();
+    if (owner.length === 0) { return; }
+    for (let index = 0; index < this.listRows.length; index++) {
+      if (this.listRows[index].key === owner) {
+        this.listScroller.scrollToIndex(index, true, ScrollAlign.START);
+        return;
+      }
+    }
+  }
+
+  /** 粘性标签所属书源的 URL（分类行 key 是 `${sourceUrl}_${rowIndex}`，表头 key 是 sourceUrl）。 */
+  private stickySourceOwnerUrl(): string {
+    if (this.stickySourceUrl.length === 0) { return ''; }
+    for (const entry of this.listRows) {
+      if (entry.key === this.stickySourceUrl) { return entry.source.bookSourceUrl; }
+    }
+    return '';
   }
 
   /** 一行的 span 合计（`calculateExploreKindRows` 已把余量摊平，这里只做兜底）。 */
