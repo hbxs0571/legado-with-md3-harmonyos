@@ -147,7 +147,11 @@ export class AutoChangeSource {
       message: '',
       chapterWordCount: -1,
       chapterWordCountText: '',
-      respondTime: -1
+      respondTime: -1,
+      // 自动换源只判「换不换得动」，不参与书评分排序与候选展示，三个字段给中性值。
+      bookScore: 0,
+      originOrder: 0,
+      lastChapterTitle: matched.lastChapter
     };
   }
 }

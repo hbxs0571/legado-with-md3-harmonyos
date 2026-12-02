@@ -3,6 +3,7 @@
 //   ① 用书名+作者到启用源里搜候选；② 每个候选取完整目录并校验（非空中带章节数）；
 //   ③ 确认替换后迁移阅读进度（三档算法见 ChangeSourceProgress）；④ 失败/取消保留原书。
 import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookScoreRepository } from '../data/BookScoreRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { SearchBookItem, RemoteChapter, SourceStageState } from './SourceModels';
 import { getDurChapter, ChapterLike } from './ChangeSourceProgress';
@@ -31,6 +32,21 @@ export interface ChangeSourceCandidate {
   chapterWordCountText: string;
   /** 取字数耗时毫秒（上游 `respondTime`），未取时为 -1。 */
   respondTime: number;
+  /**
+   * 书评分（上游 `ObservableSourceConfig.getBookScore(searchBook)`），0 = 未置顶、>0 = 已置顶。
+   *
+   * 上游 `ChangeBookSourceComposeViewModel.kt:361-372 filterResults()` 的排序第一项就是
+   * `compareByDescending { ObservableSourceConfig.getBookScore(it) }`，所以置顶的候选要排最前。
+   * 本地由 `BookScoreRepository` 承载（同一份 preferences 库，键 `bookScore_${origin}_${name}_${author}`）。
+   */
+  bookScore: number;
+  /**
+   * 源顺序（上游 `SearchBook.originOrder`，即书源的 `customOrder`）。
+   * 排序最后一项 `thenBy { it.originOrder }`，让评分与字数都相同时按用户排的书源顺序稳定输出。
+   */
+  originOrder: number;
+  /** 最新章节标题（上游 `SearchBook.getDisplayLastChapterTitle()`，空时给「无最新章节」）。 */
+  lastChapterTitle: string;
 }
 
 export interface ChangeSourceOutcome {
@@ -94,7 +110,19 @@ export class ChangeSourceCoordinator {
     settings: ChangeSourceSettings = DEFAULT_CHANGE_SOURCE_SETTINGS,
     oldBook: Book | null = null,
     fromReadBookActivity: boolean = false,
-    preciseAuthor: boolean = false
+    preciseAuthor: boolean = false,
+    /**
+     * 每完成一个源回调一次，参数是「已完成数 / 总数 / 当前累计结果」。
+     *
+     * 对齐上游 `ChangeBookSourceComposeViewModel.kt:93-94` 的 `changeSourceProgress`（`Pair(Int, String)`）
+     * 与 `SearchScreen` 侧 `AppLinearProgressIndicator` + `"${progress.first} / totalSourceCount · ${items.size}"`。
+     */
+    onProgress?: (completed: number, total: number, results: ChangeSourceCandidate[]) => void,
+    /**
+     * 取消令牌：外部把它自增即作废在途搜索，等价上游 `stopSearch()` 取消协程
+     * （`ChangeBookSourceComposeViewModel.kt:328-334 startOrStopSearch` → `stopSearch()`）。
+     */
+    token?: SearchToken
   ): Promise<ChangeSourceCandidate[]> {
     // 上游 `:70`：范围决定候选源集合；范围为空时取全部启用源（`SearchScope.getBookSourceParts`）。
     const scopeUrls = scopeSourceUrls(settings.searchScope);
@@ -107,35 +135,88 @@ export class ChangeSourceCoordinator {
     });
 
     // 并发窗口对齐上游 `:112` 的线程数（本地取 8，与搜索页 P3 的并发口径一致）。
+    const total = targetSources.length;
     const result: ChangeSourceCandidate[] = [];
     let cursor = 0;
+    let completed = 0;
+    const cancelled = (): boolean => token !== undefined && token.cancelled;
     const worker = async (): Promise<void> => {
       while (cursor < targetSources.length) {
+        if (cancelled()) { return; }
         const idx = cursor++;
         const src = targetSources[idx];
         const candidate = await ChangeSourceCoordinator.probeSource(
           src.bookSourceUrl, src.bookSourceName, title, author, settings, oldBook,
-          fromReadBookActivity, preciseAuthor
+          fromReadBookActivity, preciseAuthor, src.customOrder
         );
+        if (cancelled()) { return; }
         result.push(candidate);
+        completed += 1;
+        // 流式回报：上游每搜到一个源就 `searchResults.add` 并刷新 `_searchDataFlow`，
+        // 界面据此「边搜边长」。本地同样在每次完成后把当前快照交出去。
+        if (onProgress !== undefined) {
+          onProgress(completed, total, ChangeSourceCoordinator.sortCandidates(result, settings));
+        }
       }
     };
     const workers: Promise<void>[] = [];
     for (let i = 0; i < 8 && i < targetSources.length; i++) { workers.push(worker()); }
     await Promise.all(workers);
-    // 上游 `:355-370` 的排序：书评分 → 源评分 → 字数三项 → 源顺序。
-    // 本地没有书评分/源评分（上游存在 `SourceConfig` 里），其余三项照搬。
-    result.sort((a: ChangeSourceCandidate, b: ChangeSourceCandidate) => {
+    if (cancelled()) { return []; }
+    return ChangeSourceCoordinator.sortCandidates(result, settings);
+  }
+
+  /**
+   * 候选排序，逐项对齐上游 `ChangeBookSourceComposeViewModel.kt:361-372 filterResults()`：
+   *
+   * ```
+   * compareByDescending<SearchBook> { ObservableSourceConfig.getBookScore(it) }
+   *   .thenByDescending { SourceConfig.getSourceScore(it.origin) }
+   *   .thenByDescending { it.chapterWordCount > 1000 }      // 仅 loadWordCount 时
+   *   .thenByDescending { getChapterNum(it.chapterWordCountText) }  // 仅 loadWordCount 时
+   *   .thenByDescending { it.chapterWordCount }             // 仅 loadWordCount 时
+   *   .thenBy { it.originOrder }
+   * ```
+   *
+   * 本地差异两处，都在注释里写明：①源评分未实现，等价于全 0（不影响次序）；
+   * ②最前面多一条「校验通过的排前」——上游 `searchResults` 里只有真正搜到的书，
+   * 本地为了在面板里展示「哪个源搜到了、哪个没搜到」保留了失败项，失败项必须沉底。
+   */
+  static sortCandidates(items: ChangeSourceCandidate[],
+    settings: ChangeSourceSettings): ChangeSourceCandidate[] {
+    const sorted = items.slice();
+    sorted.sort((a: ChangeSourceCandidate, b: ChangeSourceCandidate) => {
       if (a.verified !== b.verified) { return a.verified ? -1 : 1; }
+      // ① 书评分降序（置顶优先）。
+      if (a.bookScore !== b.bookScore) { return b.bookScore - a.bookScore; }
+      // ② 源评分降序 —— 本地未实现，两侧都是 0，此条恒等，保留位置说明上游有这一项。
       if (settings.loadWordCount) {
+        // ③ 字数 > 1000 的排前（上游 `thenByDescending { it.chapterWordCount > 1000 }`）。
         const aHasWord = a.chapterWordCount > 1000 ? 1 : 0;
         const bHasWord = b.chapterWordCount > 1000 ? 1 : 0;
         if (aHasWord !== bHasWord) { return bHasWord - aHasWord; }
+        // ④ 字数降序（上游 `thenByDescending { it.chapterWordCount }`）。
         if (a.chapterWordCount !== b.chapterWordCount) { return b.chapterWordCount - a.chapterWordCount; }
       }
+      // ⑤ 源顺序升序（上游 `thenBy { it.originOrder }`）。
+      if (a.originOrder !== b.originOrder) { return a.originOrder - b.originOrder; }
       return b.chapterCount - a.chapterCount;
     });
-    return result;
+    return sorted;
+  }
+
+  /**
+   * 按关键词过滤候选，对齐上游 `ChangeBookSourceComposeViewModel.kt:342-347 screen(key)` +
+   * `filterResults()` 里的 `it.originName.contains(key) || it.latestChapterTitle?.contains(key) == true`。
+   *
+   * 关键词为空返回全部（上游 `if (key.isEmpty()) searchResults.toList()`）。
+   */
+  static screenCandidates(items: ChangeSourceCandidate[],
+    key: string): ChangeSourceCandidate[] {
+    const needle = key.trim();
+    if (needle.length === 0) { return items; }
+    return items.filter((item: ChangeSourceCandidate) =>
+      item.sourceName.indexOf(needle) >= 0 || item.lastChapterTitle.indexOf(needle) >= 0);
   }
 
   /**
@@ -147,11 +228,14 @@ export class ChangeSourceCoordinator {
   private static async probeSource(
     sourceUrl: string, sourceName: string, title: string, author: string,
     settings: ChangeSourceSettings, oldBook: Book | null, fromReadBookActivity: boolean,
-    preciseAuthor: boolean
+    preciseAuthor: boolean, originOrder: number = 0
   ): Promise<ChangeSourceCandidate> {
+    // 书评分按「源 + 书名 + 作者」三元组读（上游 `bookScoreKey(origin, name, author)`）。
+    const bookScore = BookScoreRepository.get(sourceUrl, title, author);
     const fail = (msg: string): ChangeSourceCandidate => ({
       sourceUrl, sourceName, book: null, chapters: [], chapterCount: 0, verified: false, message: msg,
-      chapterWordCount: -1, chapterWordCountText: '', respondTime: -1
+      chapterWordCount: -1, chapterWordCountText: '', respondTime: -1,
+      bookScore, originOrder, lastChapterTitle: ''
     });
     try {
       const search = await BookSourceRuntime.searchOne(sourceUrl, keywordOf(title, author), 1);
@@ -180,7 +264,9 @@ export class ChangeSourceCoordinator {
       if (!settings.loadInfo && !settings.loadToc && !settings.loadWordCount) {
         return {
           sourceUrl, sourceName, book, chapters: [], chapterCount: 0, verified: true, message: '',
-          chapterWordCount: -1, chapterWordCountText: '', respondTime: -1
+          chapterWordCount: -1, chapterWordCountText: '', respondTime: -1,
+          bookScore, originOrder,
+          lastChapterTitle: ChangeSourceCoordinator.displayLastChapterTitle(book)
         };
       }
 
@@ -201,7 +287,9 @@ export class ChangeSourceCoordinator {
       if (!settings.loadToc && !settings.loadWordCount) {
         return {
           sourceUrl, sourceName, book, chapters: [], chapterCount: 0, verified: true, message: '',
-          chapterWordCount: -1, chapterWordCountText: '', respondTime: -1
+          chapterWordCount: -1, chapterWordCountText: '', respondTime: -1,
+          bookScore, originOrder,
+          lastChapterTitle: ChangeSourceCoordinator.displayLastChapterTitle(book)
         };
       }
       if (tocUrl.length === 0) { return fail('候选书没有目录地址'); }
@@ -227,11 +315,27 @@ export class ChangeSourceCoordinator {
       return {
         sourceUrl, sourceName, book, chapters,
         chapterCount: chapters.length, verified: true, message: '',
-        chapterWordCount: wordCount, chapterWordCountText: wordCountText, respondTime
+        chapterWordCount: wordCount, chapterWordCountText: wordCountText, respondTime,
+        bookScore, originOrder,
+        // 上游 `SearchBook.getDisplayLastChapterTitle()` 优先取 `latestChapterTitle`，
+        // 换源时刚取到目录，用它最后一章标题更准；没有目录时回落到搜索结果自带的 `lastChapter`。
+        lastChapterTitle: chapters.length > 0
+          ? chapters[chapters.length - 1].title
+          : ChangeSourceCoordinator.displayLastChapterTitle(book)
       };
     } catch (e) {
       return fail(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /**
+   * 最新章节标题，对齐上游 `SearchBook.kt:95-102 getDisplayLastChapterTitle()`：
+   * `latestChapterTitle` 非空就返回它，否则返回「无最新章节」。
+   *
+   * 本地 `SearchBookItem.lastChapter` 就是上游的 `latestChapterTitle`。
+   */
+  static displayLastChapterTitle(book: SearchBookItem): string {
+    return book.lastChapter.length > 0 ? book.lastChapter : '无最新章节';
   }
 
   /**
@@ -312,4 +416,21 @@ interface WordCountSample {
 /** 搜索关键词：有作者时拼成「书名 作者」，与上游 `:210` 的入参口径一致。 */
 function keywordOf(title: string, author: string): string {
   return author.length > 0 ? title + ' ' + author : title;
+}
+
+/**
+ * 搜索取消令牌，等价上游 `stopSearch()` 取消协程。
+ *
+ * 上游 `ChangeBookSourceComposeViewModel.kt:328-334` 的 `startOrStopSearch()`：
+ * 搜索中再点就 `stopSearch()`（`searchJob?.cancel()`），界面上的按钮图标随之从
+ * `PauseCircleOutline` 换回 `Refresh`。本地书源搜索是 8 路并发 Promise，
+ * 无法真正 abort 在途网络请求，所以用「令牌置位 → 每个 worker 在每个源前后检查」尽快收手。
+ */
+export class SearchToken {
+  /** 置为 true 后，所有在途 worker 在下一个检查点返回。 */
+  cancelled: boolean = false;
+
+  cancel(): void {
+    this.cancelled = true;
+  }
 }

@@ -190,6 +190,11 @@ export struct SmallPlainIconButton {
 
   @Prop icon: AppGlyphName = 'profileClose';
   @Prop iconSize: number = 20;
+  /**
+   * 图标着色。上游 `SmallPlainButton(tint = ...)` 允许调用方覆盖（换源面板的图钉按钮
+   * 在「已置顶」时用 `primary`、否则用 `outline`）；空串表示用默认的 `onSurfaceVariant`。
+   */
+  @Prop iconTint: string = '';
   @Prop buttonSize: number = 32;
   @Prop label: string = '';
 
@@ -197,7 +202,11 @@ export struct SmallPlainIconButton {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      AppGlyph({ name: this.icon, glyphSize: this.iconSize, tint: this.themeColorOnSurfaceVariant })
+      AppGlyph({
+        name: this.icon,
+        glyphSize: this.iconSize,
+        tint: this.iconTint.length > 0 ? this.iconTint : this.themeColorOnSurfaceVariant
+      })
     }
     .width(this.buttonSize)
     .height(this.buttonSize)

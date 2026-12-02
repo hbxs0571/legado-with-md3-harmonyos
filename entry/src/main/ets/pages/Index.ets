@@ -10587,6 +10587,10 @@ private canWriteInto(dir: string): boolean {
     const candidate: ChangeSourceCandidate = {
       sourceUrl: sourceUrl,
       sourceName: incoming.originName ?? '',
+      // 自动换源的成功候选：不参与书评分排序，源顺序与最新章节取书自身的值。
+      bookScore: 0,
+      originOrder: 0,
+      lastChapterTitle: incoming.latestChapterTitle ?? '',
       book: incoming.contentPath === undefined ? null : {
         bookUrl: incoming.contentPath,
         origin: sourceUrl,

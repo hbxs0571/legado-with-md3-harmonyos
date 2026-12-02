@@ -88,6 +88,29 @@ export class BookSourceRepository {
   }
 
   /**
+   * 禁用一条书源，对应上游 `ChangeSourceSearchUseCase.kt:368-373 disableSource`：
+   * `source.enabled = false` 后 `bookSourceDao.update(source)`。换源面板的「禁用」用它，
+   * 与「删除」不同 —— 源还在，只是不再参与搜索。
+   */
+  static async disableOne(context: Context, bookSourceUrl: string): Promise<void> {
+    const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
+      const store = await RdbStore.getStore(context);
+      await RdbSchema.ensure(store);
+      await store.executeSql(
+        'UPDATE `book_sources` SET `enabled` = 0 WHERE `bookSourceUrl` = ?',
+        [bookSourceUrl]);
+      for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
+        const rule = BookSourceRepository.cachedRules[index];
+        if (rule !== undefined && rule.bookSourceUrl === bookSourceUrl) {
+          rule.enabled = false;
+        }
+      }
+    });
+    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    return operation;
+  }
+
+  /**
    * 删除一条书源，对应上游 `SourceHelp.deleteBookSource(key)` 的第一步
    * （`bookSourceDao.delete(key)`）；源级变量的清理由调用方一并处理。
    */
