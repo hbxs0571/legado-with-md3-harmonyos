@@ -27,6 +27,7 @@
 | 封面设置对照 | [封面设置总账](parity/ZIP-COVER.md) |
 | 深色模式 / 主题设置对照 | [深色模式对照表](parity/ZIP-THEME.md) |
 | 155 条未接项按卡点分类与逐条落点 | [未接项三分类总账](parity/UNMIGRATED-TRIAGE.md) |
+| 页面级对照表中心（按一级界面分类的逐属性对照表 + 取证 / 任务书 / 报告） | [页面级对照表中心](parity/pages/README.md) |
 | 已知缺陷（参数缺口判定与解决方案） | [缺陷表](BUGS.md) |
 | 改动可靠性（四类风险、四层门禁、待建脚本与优先级） | [改动可靠性方案](CHANGE-RELIABILITY.md) |
 | UI 可用性验收 | [UI 验收口径](UI-PARITY.md) |
