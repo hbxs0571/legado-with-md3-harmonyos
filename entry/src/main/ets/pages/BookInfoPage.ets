@@ -32,6 +32,11 @@ import { BookInfoWebFile, WebFileCoordinator } from '../bookSource/WebFileCoordi
 import { ArchiveImporter } from '../data/ArchiveImporter';
 // H3-2：「打开方式」把下载下来的文件交给外部应用。
 import { WantLauncher } from '../lib/WantLauncher';
+import { BookSourceCallback, BookSourceButtonOutcome, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON,
+  CALLBACK_EVENT_CLICK_AUTHOR, CALLBACK_EVENT_LONG_CLICK_AUTHOR,
+  CALLBACK_EVENT_CLICK_BOOK_NAME, CALLBACK_EVENT_LONG_CLICK_BOOK_NAME,
+  CALLBACK_EVENT_CLICK_SHARE_BOOK, CALLBACK_EVENT_CLICK_CLEAR_CACHE,
+  CALLBACK_EVENT_CLICK_COPY_BOOK_URL, CALLBACK_EVENT_CLICK_COPY_TOC_URL } from '../bookSource/BookSourceCallback';
 import { sharePlainText } from '../lib/SystemShare';
 import { BUILTIN_DEFAULT_COVER } from '../data/CoverAlbumRepository';
 import { HighlightTagRule } from '../model/HighlightTagRule';
@@ -666,8 +671,9 @@ export struct BookInfoPage {
   /**
    * 批7（:1164）：简介里 `<button>名称@onclick:脚本</button>` 的点击。
    *
-   * 本轮只把通道打通并记账：真执行脚本要书源上下文（引擎 runRawScript），
-   * 而本地在线书进详情页的通路还没接（见 :1161），所以这里不假装执行成功。
+   * 上游 `BookInfoViewModel.kt:560-562 IntroButtonClick -> runIntroJs("info button $name", click)`，
+   * 由 `BookInfoRouteScreen.kt:318-336` 在书源上下文里跑脚本；本地走
+   * `BookSourceCallback.runIntroJs`（异步运行时，能拿到 java.showBrowser / copyText / open）。
    */
   private handleIntroButtonClick(name: string, click: string): void {
     AppLog.put(`简介按钮：name=${name} click=${click}`);
@@ -675,23 +681,104 @@ export struct BookInfoPage {
       this.onUnavailableAction(`${name}：这个按钮没有绑定脚本`);
       return;
     }
-    if (this.bookSourceUrl.length === 0) {
-      this.onUnavailableAction('该动作需要书源上下文，当前书籍没有');
-      return;
-    }
-    this.onUnavailableAction(`${name}：已收到脚本 ${click}，书源脚本执行尚未接入`);
+    this.runIntroScript(`${name}`, click);
   }
 
   /** 批7（:1165）：简介里的图片单击。上游 `IntroImageClick(click)` 带的是脚本或地址。 */
   private handleIntroImageClick(click: string): void {
     AppLog.put(`简介图片：click=${click}`);
-    this.onUnavailableAction(click.startsWith('http') ? `查看图片：${click}` : '简介图片已点击，动作未接入');
+    const target = click.trim();
+    if (target.length === 0) {
+      this.onUnavailableAction('简介图片没有绑定动作');
+      return;
+    }
+    // 上游 `IntroImageClick` 一律当脚本跑（`BookInfoViewModel.kt:563 runIntroJs("info image", click)`）。
+    // 但本地 `<img>` 没写 `data-click` 时桥给的是 `src`（地址），地址不是合法脚本，
+    // 直接执行会抛错；所以按「像地址就打开、否则当脚本跑」分派，两条路都留给用户可见结果。
+    if (WantLauncher.isHttpUrl(target)) {
+      this.openUrlInBrowser(target);
+      return;
+    }
+    this.runIntroScript('info image', target);
   }
 
-  /** 批7（:1165）：简介里的图片长按。上游 `IntroImageLongClick(source)` 只给图片地址。 */
+  /** 批7（:1165）：简介里的图片长按。上游 `IntroImageLongClick(source)` 只给图片地址，只做预览。 */
   private handleIntroImageLongClick(source: string): void {
     AppLog.put(`简介图片长按：source=${source}`);
-    this.onUnavailableAction('简介图片长按已收到，动作未接入');
+    const target = source.trim();
+    if (!WantLauncher.isHttpUrl(target)) {
+      this.onUnavailableAction('这张图片没有可打开的地址');
+      return;
+    }
+    this.openUrlInBrowser(target);
+  }
+
+  /** 用系统浏览器打开一个 http(s) 地址；打不开就明确告知，不静默失败。 */
+  private openUrlInBrowser(url: string): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    WantLauncher.openUrl(context, url).then((opened: boolean) => {
+      if (!opened) {
+        this.onUnavailableAction(`没有可用的浏览器打开：${url}`);
+      }
+    });
+  }
+
+  /**
+   * 跑简介里绑定的书源脚本（对齐上游 `BookInfoViewModel.kt:572-577 runIntroJs`）。
+   *
+   * 上游 `runIntroJs` 在书源或书为空时直接 return（静默）；本地给一句明确提示，
+   * 因为本地以本地书为主，静默会让人以为按钮坏了。
+   */
+  private runIntroScript(name: string, click: string): void {
+    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
+    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
+      this.onUnavailableAction(`${name}：这本书没有关联书源，脚本无法执行`);
+      return;
+    }
+    this.isBusy = true;
+    BookSourceCallback.runIntroJs(name, click, sourceUrl, this.book)
+      .then((outcome: BookSourceButtonOutcome) => {
+        this.isBusy = false;
+        this.applyButtonOutcome(name, outcome);
+      })
+      .catch((error: Error) => {
+        this.isBusy = false;
+        this.onUnavailableAction(`${name} click error\n${error.message}`);
+      });
+  }
+
+  /**
+   * 把脚本跑完的宿主动作落到界面上。
+   *
+   * 对齐上游 `SourceLoginJsExtensions`：`java.showBrowser(url, html)` 开网页、
+   * `java.toast(text)` 弹提示、`java.copyText(text)` 写剪贴板、`java.open(...)` 按名字分派。
+   * 本地脚本跑在 WebView 里碰不到宿主，这些意图由引擎回传，这里统一落地。
+   */
+  private applyButtonOutcome(name: string, outcome: BookSourceButtonOutcome): void {
+    if (outcome.error.length > 0) {
+      this.onUnavailableAction(`${name} click error\n${outcome.error}`);
+      return;
+    }
+    let acted = false;
+    if (outcome.clipboard.length > 0) {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, outcome.clipboard);
+      pasteboard.getSystemPasteboard().setData(data).catch(() => {});
+      acted = true;
+    }
+    if (outcome.requestedUrl.length > 0 && WantLauncher.isHttpUrl(outcome.requestedUrl)) {
+      this.openUrlInBrowser(outcome.requestedUrl);
+      acted = true;
+    } else if (outcome.openUrl.length > 0 && WantLauncher.isHttpUrl(outcome.openUrl)) {
+      this.openUrlInBrowser(outcome.openUrl);
+      acted = true;
+    }
+    if (outcome.toastMessage.length > 0) {
+      this.onUnavailableAction(outcome.toastMessage);
+      acted = true;
+    }
+    if (!acted) {
+      this.onUnavailableAction(`${name}：脚本执行完成`);
+    }
   }
 
   private pageBaseColor(): string {
@@ -960,18 +1047,81 @@ export struct BookInfoPage {
 
   /** 书名点击：带书名进搜索页（:296）。 */
   private searchByTitle(): void {
-    if (this.book.title.length === 0) { return; }
-    this.onSearchKeyword(this.book.title);
+    this.runCallbackThen(CALLBACK_EVENT_CLICK_BOOK_NAME, this.book.title, () => {
+      if (this.book.title.length === 0) { return; }
+      this.onSearchKeyword(this.book.title);
+    });
+  }
+
+  /**
+   * 书名长按菜单里的「搜索书名」（:297 的 `RoundDropdownMenuItem(search)`）。
+   *
+   * 上游 `BookInfoScreen.kt:1303-1311` 这一项调的是 `onBookNameClick(true)`，
+   * 也就是发 `LONG_CLICK_BOOK_NAME` 事件 —— 不是另起一个「只搜索」的动作。
+   */
+  private searchByTitleLong(): void {
+    this.runCallbackThen(CALLBACK_EVENT_LONG_CLICK_BOOK_NAME, this.book.title, () => {
+      if (this.book.title.length === 0) { return; }
+      this.onSearchKeyword(this.book.title);
+    });
   }
 
   /** 作者点击：带作者进搜索页；作者为空时给提示，不静默（:297）。 */
   private searchByAuthor(): void {
+    this.searchByAuthorWith(false);
+  }
+
+  /** 作者长按：上游 `BookInfoScreen.kt:1330-1331` 的 `onLongClick = { onAuthorClick(true) }`。 */
+  private searchByAuthorLong(): void {
+    this.searchByAuthorWith(true);
+  }
+
+  private searchByAuthorWith(longClick: boolean): void {
     const author = this.book.author.trim();
     if (author.length === 0) {
       this.onUnavailableAction('作者未知，无法搜索作者');
       return;
     }
-    this.onSearchKeyword(author);
+    this.runCallbackThen(
+      longClick ? CALLBACK_EVENT_LONG_CLICK_AUTHOR : CALLBACK_EVENT_CLICK_AUTHOR,
+      author,
+      () => this.onSearchKeyword(author)
+    );
+  }
+
+  /**
+   * 跑一次书源点击回调，再决定要不要执行默认动作（对齐上游 `runSourceCallback`）。
+   *
+   * 上游 `BookInfoRouteScreen.kt:266-303`：脚本返回真值（`result.isTrue()`）就跳过 `noCall`
+   * —— 也就是「书源自己处理了，宿主不再做默认动作」；返回假值或没返回才执行默认动作。
+   * 本地书没有书源，直接走默认动作，不额外提示（这些动作本身都有可见结果）。
+   */
+  private runCallbackThen(event: string, resultText: string, defaultAction: () => void): void {
+    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
+    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
+      defaultAction();
+      return;
+    }
+    BookSourceCallback.callBackBtn(event, sourceUrl, this.book, undefined, resultText)
+      .then((outcome: BookSourceButtonOutcome) => {
+        if (outcome.error.length > 0) {
+          // 上游 `callBackBtn` 出错只记日志（`AppLog.put`），不打断点击的默认动作，
+          // 但 `noCall` 也不会被调用（`try/catch` 在协程里，异常后直接结束）。
+          // 本地照此：出错就不做默认动作，只把错误留痕 —— 与上游「异常即中断」一致。
+          AppLog.put(`${event} 回调出错：${outcome.error}`);
+          return;
+        }
+        if (outcome.handled) {
+          // 书源接管了，宿主动作不再执行；但脚本自己可能要求开网页/复制/提示，照样落地。
+          this.applyButtonOutcome(event, outcome);
+          return;
+        }
+        this.applyButtonOutcome(event, outcome);
+        defaultAction();
+      })
+      .catch((error: Error) => {
+        AppLog.put(`${event} 回调异常：${error.message}`);
+      });
   }
 
   private getChapterTotal(): number {
@@ -1222,7 +1372,7 @@ export struct BookInfoPage {
   @Builder
   private TitleMenu() {
     Menu() {
-      MenuItem({ content: '搜索书名' }).height(48).onClick(() => this.searchByTitle())
+      MenuItem({ content: '搜索书名' }).height(48).onClick(() => this.searchByTitleLong())
       MenuItem({ content: this.titleExpanded ? '收起' : '展开' }).height(48)
         .onClick(() => this.titleExpanded = !this.titleExpanded)
     }.backgroundColor('#17181E').fontColor('#F1F2F6').radius(20)
@@ -1553,16 +1703,58 @@ export struct BookInfoPage {
     } else if (key === 'private') {
       this.onSetPrivate(this.book, this.book.isPrivate !== true);
     } else if (key === 'custom_button') {
-      // 批10（:554）书源自定义按钮。上游 `BookSource.customButton` 只是个布尔开关，
-      // 真正的执行链是 `customButtonRule`（选择器 + JS），本地移植的引擎
-      // `third_party/harmony-book-source-engine/sourceengine/src/main/ets/model/data/Book.ts:355`
-      // 只有 `customButton: boolean = false`，**没有 customButtonRule 字段**（全仓 grep 只此一处命中）。
-      // 引擎不扩展就执行不了源脚本，这里如实说明缺什么，不弹假成功提示。
-      this.onUnavailableAction('自定义按钮依赖书源引擎的 customButtonRule（选择器与脚本），本地引擎只移植了 customButton 开关，暂无法执行');
+      // 批10（:554）书源自定义按钮。上游 `BookInfoScreen.kt:1042-1045` 只在
+      // `bookSourceUi.hasCustomButton` 为真时列出该项，点击走
+      // `BookInfoMenuAction.CustomButton -> RunSourceCallback(CLICK_CUSTOM_BUTTON, action = None)`
+      // （`BookInfoViewModel.kt:1560-1568`），最终由 `SourceCallBack.callBackBtn` 跑
+      // `ruleContent.callBackJs`；`action = None` 表示**没有默认动作**，脚本没处理就什么都不做。
+      // 本地按同一口径执行：书源没开 eventListener / 没配 callBackJs 时静默（上游即如此）。
+      this.runCustomButton();
     } else {
       // 其余项按仓库约定仍然列出来，点了给一句「未接入」，不留死按钮。
       this.onUnavailableAction(`${this.overflowTitleOf(key)} 未接入`);
     }
+  }
+
+  /**
+   * 书源自定义按钮（对齐上游 `BookInfoMenuAction.CustomButton`）。
+   *
+   * 上游链路：`BookInfoViewModel.kt:1560-1568` 发
+   * `RunSourceCallback(event = CLICK_CUSTOM_BUTTON, action = BookInfoCallbackAction.None)`
+   * → `BookInfoRouteScreen.kt:266-303 runSourceCallback` → `SourceCallBack.callBackBtn`：
+   * 书源为空 / 没开 `eventListener` / 没配 `callBackJs` 时调 `noCall`，而 `action = None`
+   * 的 `noCall` 分支就是 `Unit` —— **什么都不做**；脚本返回真值也跳过 `noCall`；
+   * 只有脚本抛错才 `AppLog.put` 记一条。
+   *
+   * 所以本地不弹「未接入」这种假提示：没配脚本就静默，配了就真跑，跑完把
+   * `java.*` 的宿主动作落地（见 `applyButtonOutcome`）。
+   */
+  private runCustomButton(): void {
+    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
+    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
+      // 上游 `source == null` 时同样走 `noCall`，`action = None` 下无动作。本地给一句提示，
+      // 否则用户点了没反应会以为按钮坏了（本地书占多数，这是有意的可感知差异）。
+      this.onUnavailableAction('这本书没有关联书源，自定义按钮没有脚本可执行');
+      return;
+    }
+    this.isBusy = true;
+    BookSourceCallback.callBackBtn(CALLBACK_EVENT_CLICK_CUSTOM_BUTTON, sourceUrl, this.book, undefined)
+      .then((outcome: BookSourceButtonOutcome) => {
+        this.isBusy = false;
+        // 上游 `action = None`：脚本没处理（handled=false）时也没有默认动作，
+        // 只有真跑出了宿主动作才落地；两边都为空就保持安静，与上游一致。
+        if (!outcome.ok) {
+          if (outcome.error.length > 0) {
+            this.onUnavailableAction(`自定义按钮 click error\n${outcome.error}`);
+          }
+          return;
+        }
+        this.applyButtonOutcome('自定义按钮', outcome);
+      })
+      .catch((error: Error) => {
+        this.isBusy = false;
+        this.onUnavailableAction(`自定义按钮 click error\n${error.message}`);
+      });
   }
 
   /**
@@ -1707,11 +1899,14 @@ export struct BookInfoPage {
       this.onUnavailableAction('这本书没有可拷贝的路径');
       return;
     }
-    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
-    pasteboard.getSystemPasteboard().setData(data).then(() => {
-      this.onUnavailableAction('已拷贝书籍路径');
-    }).catch(() => {
-      this.onUnavailableAction('拷贝失败，剪贴板不可用');
+    // 上游 `BookInfoViewModel.kt:1599-1606 CopyBookUrl -> RunSourceCallback(CLICK_COPY_BOOK_URL, CopyText(book.bookUrl))`。
+    this.runCallbackThen(CALLBACK_EVENT_CLICK_COPY_BOOK_URL, url, () => {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
+      pasteboard.getSystemPasteboard().setData(data).then(() => {
+        this.onUnavailableAction('已拷贝书籍路径');
+      }).catch(() => {
+        this.onUnavailableAction('拷贝失败，剪贴板不可用');
+      });
     });
   }
 
@@ -1726,11 +1921,14 @@ export struct BookInfoPage {
       this.onUnavailableAction('本地书籍没有目录链接');
       return;
     }
-    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
-    pasteboard.getSystemPasteboard().setData(data).then(() => {
-      this.onUnavailableAction('已复制目录链接');
-    }).catch(() => {
-      this.onUnavailableAction('复制失败，剪贴板不可用');
+    // 上游 `BookInfoViewModel.kt:1608-1615 CopyTocUrl -> RunSourceCallback(CLICK_COPY_TOC_URL, CopyText(book.tocUrl))`。
+    this.runCallbackThen(CALLBACK_EVENT_CLICK_COPY_TOC_URL, url, () => {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
+      pasteboard.getSystemPasteboard().setData(data).then(() => {
+        this.onUnavailableAction('已复制目录链接');
+      }).catch(() => {
+        this.onUnavailableAction('复制失败，剪贴板不可用');
+      });
     });
   }
 
@@ -1742,20 +1940,22 @@ export struct BookInfoPage {
    * 分享内容按上游口径：书名 + 作者 + 书链（在线书 bookUrl，本地书 contentPath）。
    */
   private shareBook(): void {
-    const link = this.book.origin !== undefined && this.book.origin.length > 0 && this.book.origin !== 'loc_book'
-      ? (this.book.tocUrl ?? this.book.origin ?? '')
-      : (this.book.contentPath ?? '');
-    const text = `${this.book.title} ${this.book.author} ${link}`.trim();
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    if (context !== undefined) {
-      sharePlainText(context, text, '分享').then((shown: boolean) => {
-        if (!shown) {
-          this.copyShareFallback(text);
-        }
-      });
-      return;
-    }
-    this.copyShareFallback(text);
+    // 上游 `BookInfoViewModel.kt:1571-1585 Share -> RunSourceCallback(CLICK_SHARE_BOOK,
+    // ShareText(chooserTitle = book.name, text = "${book.bookUrl}#$bookJson"))`：
+    // 分享正文是「书籍地址 + # + 整本 book JSON」，接收方（另一台 Legado）能据此直接导入。
+    const text = BookSourceCallback.shareTextOf(this.book);
+    this.runCallbackThen(CALLBACK_EVENT_CLICK_SHARE_BOOK, text, () => {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      if (context !== undefined) {
+        sharePlainText(context, text, this.book.title).then((shown: boolean) => {
+          if (!shown) {
+            this.copyShareFallback(text);
+          }
+        });
+        return;
+      }
+      this.copyShareFallback(text);
+    });
   }
 
   /** 分享降级：系统无分享面板时复制到剪贴板，并明确告知用户（不静默降级）。 */
@@ -1835,8 +2035,11 @@ export struct BookInfoPage {
    * 所以这里只清内存里的章节行与正文缓存，不碰磁盘副本。
    */
   private clearBookCache(): void {
-    BookRepository.clearChapterCache();
-    this.onUnavailableAction('已清理缓存');
+    // 上游 `BookInfoViewModel.kt:1621-1628 ClearCache -> RunSourceCallback(CLICK_CLEAR_CACHE, ClearCache)`。
+    this.runCallbackThen(CALLBACK_EVENT_CLICK_CLEAR_CACHE, '', () => {
+      BookRepository.clearChapterCache();
+      this.onUnavailableAction('已清理缓存');
+    });
   }
 
   /** 溢出菜单「日志」（上游 `BookInfoMenuAction.ShowLog` → `AppLogSheet`）。 */
@@ -2197,7 +2400,16 @@ export struct BookInfoPage {
                 // 原来直接显示 `book.author` 原值，「作者：张三 著」会整串露出来。
                 Text(realAuthorOf(this.book.author).length > 0 ? realAuthorOf(this.book.author) : '作者未知')
                   .fontSize(BODY_LARGE).fontColor('#D0D2DB').margin({ top: 8 })
-                  .onClick(() => this.searchByAuthor())
+                  // 上游 `BookInfoScreen.kt:1326-1332` 是 `combinedClickable(onClick = onAuthorClick(false),
+                  // onLongClick = onAuthorClick(true))`：短按发 `clickAuthor`、长按发 `longClickAuthor`，
+                  // 两者都带 `Search(book.author)` 作为默认动作。本地用 Exclusive 手势组保证二者互斥
+                  // （onClick 与 LongPressGesture 并存时长按会顺带触发点击，封面那处已踩过）。
+                  .gesture(
+                    GestureGroup(GestureMode.Exclusive,
+                      LongPressGesture({ duration: 500 }).onAction(() => this.searchByAuthorLong()),
+                      TapGesture({ count: 1 }).onAction(() => this.searchByAuthor())
+                    )
+                  )
                 // 来源行：上游 `BookInfoScreen.kt:1334-1339` 只有一行
                 // `origin_show`（`%s` = book.originName），没有「本地书籍 / 本地文件」这种
                 // 状态前缀。本地原来拆成 statusLabel + ' · ' + sourceLabel 两段，

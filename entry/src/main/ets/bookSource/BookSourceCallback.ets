@@ -29,6 +29,21 @@ export const CALLBACK_EVENT_ADD_BOOK_SHELF: string = 'addBookShelf';
 /** 书源自定义按钮的点击 / 长按事件（上游 `SourceCallBack.CLICK_CUSTOM_BUTTON` 等）。 */
 export const CALLBACK_EVENT_CLICK_CUSTOM_BUTTON: string = 'clickCustomButton';
 export const CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON: string = 'longClickCustomButton';
+/**
+ * 详情页各点击入口的事件名（逐字对齐上游 `model/SourceCallBack.kt:21-30`）。
+ *
+ * 上游 `BookInfoViewModel` 每个菜单动作都发一次 `RunSourceCallback`，书源脚本据此
+ * 决定要不要自己接管（返回真值即跳过默认动作）。本地同口径，事件名必须逐字一致，
+ * 否则书源脚本里 `if (event == 'clickCopyBookUrl')` 这类判断会失效。
+ */
+export const CALLBACK_EVENT_CLICK_AUTHOR: string = 'clickAuthor';
+export const CALLBACK_EVENT_LONG_CLICK_AUTHOR: string = 'longClickAuthor';
+export const CALLBACK_EVENT_CLICK_BOOK_NAME: string = 'clickBookName';
+export const CALLBACK_EVENT_LONG_CLICK_BOOK_NAME: string = 'longClickBookName';
+export const CALLBACK_EVENT_CLICK_SHARE_BOOK: string = 'clickShareBook';
+export const CALLBACK_EVENT_CLICK_CLEAR_CACHE: string = 'clickClearCache';
+export const CALLBACK_EVENT_CLICK_COPY_BOOK_URL: string = 'clickCopyBookUrl';
+export const CALLBACK_EVENT_CLICK_COPY_TOC_URL: string = 'clickCopyTocUrl';
 
 /**
  * `callBackBtn` 跑完后宿主还要做的事。
@@ -39,6 +54,13 @@ export const CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON: string = 'longClickCustomB
 export interface BookSourceButtonOutcome {
   /** 脚本是否跑通（false 表示书源没开 eventListener / 没配 callBackJs / 执行出错）。 */
   ok: boolean;
+  /**
+   * 脚本是否返回了真值（上游 `SourceCallBack.kt:71 if (!result.isTrue()) noCall()`）。
+   *
+   * 这是「要不要执行默认动作」的判据：书源脚本自己处理完就 `return true`，
+   * 上游此时跳过 `noCall`（搜索/复制/清缓存/分享都不做）；返回假值或没返回才走默认动作。
+   */
+  handled: boolean;
   /** `java.showBrowser(url, html)` 的 url；空串表示没有打开网页的动作。 */
   requestedUrl: string;
   /** `java.showBrowser` 传入的内联 HTML；空串表示按 URL 加载。 */
@@ -95,9 +117,9 @@ export class BookSourceCallback {
    * 与上游一致：脚本本身抛错只记日志并返回 `ok=false`，不向调用方抛（点按钮不能崩阅读页）。
    */
   static async callBackBtn(event: string, sourceUrl: string, book: Book | undefined,
-    chapter: BookChapter | undefined): Promise<BookSourceButtonOutcome> {
+    chapter: BookChapter | undefined, resultText: string = ''): Promise<BookSourceButtonOutcome> {
     const empty: BookSourceButtonOutcome = {
-      ok: false, requestedUrl: '', requestedHtml: '', toastMessage: '', clipboard: '',
+      ok: false, handled: false, requestedUrl: '', requestedHtml: '', toastMessage: '', clipboard: '',
       openName: '', openUrl: '', openTitle: '', openOrigin: '', error: ''
     };
     if (sourceUrl.length === 0 || book === undefined) { return empty; }
@@ -113,11 +135,12 @@ export class BookSourceCallback {
     req.readerActionMode = true;
     req.baseUrl = chapter !== undefined && chapter.url.length > 0
       ? chapter.url : BookSourceScriptRunner.selectedBaseUrl(source);
-    req.ownerId = 'custom-button:' + sourceUrl;
+    req.ownerId = 'callback:' + event + ':' + sourceUrl;
     // 上游 `source.evalJS(jsStr) { put("event", event); put("result", result); put("book", book); put("chapter", chapter) }`。
     // 引擎把 `variables` 的每个键挂成脚本全局变量，所以 event/result 走 variables；
     // book/chapter 是对象，走 req.book / req.chapter 由引擎投影成 bookState / chapterState。
-    req.variables = { 'event': event, 'result': '' };
+    // `resultText` 对齐上游 `BookInfoCallbackAction.resultText`（搜索传关键字、分享/复制传文本，其余空串）。
+    req.variables = { 'event': event, 'result': resultText };
     req.book = BookSourceCallback.engineBookOf(book);
     req.chapter = chapter === undefined ? null : BookSourceCallback.engineChapterOf(chapter);
 
@@ -125,6 +148,10 @@ export class BookSourceCallback {
       const result = await BookSourceStageWebRuntime.get().execute(req);
       return {
         ok: result.errorMessage.length === 0,
+        // 上游 `SourceCallBack.kt:71` 用 `result.isTrue()` 判「脚本自己处理了」。
+        // 引擎把脚本最后一个表达式的值放在 `value` 里，`isTrue` 的口径同上游 `String.isTrue()`：
+        // 只有字面 "true"（忽略大小写与空白）才算真值。
+        handled: BookSourceCallback.isTrueValue(result.value),
         requestedUrl: result.requestedUrl,
         requestedHtml: result.requestedHtml,
         toastMessage: result.toastMessage,
@@ -139,7 +166,81 @@ export class BookSourceCallback {
       const message = error instanceof Error ? error.message : String(error);
       AppLog.put(`${source.bookSourceName}\n书源执行回调事件${event}出错\n${message}`);
       const failed: BookSourceButtonOutcome = {
-        ok: false, requestedUrl: '', requestedHtml: '', toastMessage: '', clipboard: '',
+        ok: false, handled: false, requestedUrl: '', requestedHtml: '', toastMessage: '', clipboard: '',
+        openName: '', openUrl: '', openTitle: '', openOrigin: '', error: message
+      };
+      return failed;
+    }
+  }
+
+  /**
+   * 等价上游 `String?.isTrue()`（`utils/StringExtensions.kt`）：`equals("true", ignoreCase = true)`。
+   *
+   * 引擎回传的 `value` 是脚本最后一个表达式的字符串形式，`return true` 在这里就是 `"true"`。
+   * 空串、`"false"`、`"null"` 都不算真值，与上游一致。
+   */
+  private static isTrueValue(value: string): boolean {
+    return (value ?? '').trim().toLowerCase() === 'true';
+  }
+
+  /**
+   * 跑简介里绑定的脚本（对应上游 `BookInfoViewModel.kt:572-577 runIntroJs` +
+   * `BookInfoRouteScreen.kt:318-336 runIntroJs`）。
+   *
+   * 上游注入三个变量：`result`（固定 null）、`java`（`SourceLoginJsExtensions`）、
+   * `book`（`Book.uiCopy()`）。本地同样走异步运行时，理由同 `callBackBtn`：
+   * 简介脚本会调 `java.showBrowser` / `java.copyText` / `java.open`，同步的 `runRawScript`
+   * 拿不到这些宿主动作。
+   *
+   * 上游脚本抛错时 toast 一条 `${name} click error\n${message}`；本地把错误回传给调用方，
+   * 由页面决定怎么提示（页面有 `onUnavailableAction` 通道）。
+   */
+  static async runIntroJs(name: string, click: string, sourceUrl: string,
+    book: Book | undefined): Promise<BookSourceButtonOutcome> {
+    const empty: BookSourceButtonOutcome = {
+      ok: false, handled: false, requestedUrl: '', requestedHtml: '', toastMessage: '', clipboard: '',
+      openName: '', openUrl: '', openTitle: '', openOrigin: '', error: ''
+    };
+    if (sourceUrl.length === 0 || book === undefined) { return empty; }
+    const code = click.trim();
+    if (code.length === 0) { return empty; }
+    const source: BookSource | null = BookSourceRuntime.resolve(sourceUrl);
+    if (source === null) { return empty; }
+
+    const req = new StageWebRuntimeRequest();
+    req.source = source;
+    req.code = code;
+    req.stage = SourceRuntimeStage.READER_ACTION;
+    req.readerActionMode = true;
+    req.baseUrl = BookSourceScriptRunner.selectedBaseUrl(source);
+    req.ownerId = `intro-js:${name}:${sourceUrl}`;
+    // 上游 `put("result", null)`：简介脚本里的 `result` 恒为 null，不是空串。
+    // 引擎 variables 只收字符串，空串在脚本里 `result == null` 为假，所以用 'null' 让
+    // 注入脚本把它还原成 JS 的 null（引擎对字面量 'null' 按 JSON 解析）。
+    req.variables = { 'result': 'null' };
+    req.book = BookSourceCallback.engineBookOf(book);
+    req.chapter = null;
+
+    try {
+      const result = await BookSourceStageWebRuntime.get().execute(req);
+      return {
+        ok: result.errorMessage.length === 0,
+        handled: BookSourceCallback.isTrueValue(result.value),
+        requestedUrl: result.requestedUrl,
+        requestedHtml: result.requestedHtml,
+        toastMessage: result.toastMessage,
+        clipboard: result.pendingClipboard,
+        openName: result.openName,
+        openUrl: result.openUrl,
+        openTitle: result.openTitle,
+        openOrigin: result.openOrigin,
+        error: result.errorMessage
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      AppLog.put(`${source.bookSourceName}\n简介脚本${name}出错\n${message}`);
+      const failed: BookSourceButtonOutcome = {
+        ok: false, handled: false, requestedUrl: '', requestedHtml: '', toastMessage: '', clipboard: '',
         openName: '', openUrl: '', openTitle: '', openOrigin: '', error: message
       };
       return failed;
@@ -192,6 +293,19 @@ export class BookSourceCallback {
     } catch (_error) {
       return '';
     }
+  }
+
+  /**
+   * 分享正文（对齐上游 `BookInfoViewModel.kt:1578-1582`）：
+   * `text = "${book.bookUrl}#$bookJson"` —— 地址 + `#` + 整本 book 的 JSON。
+   *
+   * 上游 `GSON.toJson(book)` 序列化的是 `data/entities/Book` 实体；本地模型字段名不同，
+   * 所以复用 `bookJson`（同一份字段映射，也是 `callBackBook` 注入 `book` 用的那份），
+   * 保证接收方解析到的键名与上游一致。
+   */
+  static shareTextOf(book: Book): string {
+    const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
+    return `${bookUrl}#${BookSourceCallback.bookJson(book)}`;
   }
 
   /**
