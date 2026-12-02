@@ -22,8 +22,11 @@ import { ThemeModeResolver } from './ThemeModeResolver';
  *   surfaceContainerHigh→ theme_surface_elevated
  *
  * 两处与上游不一致，都写在各自的字段注释里：
- * ① `动态取色`（index 0）与 `自定义`（index 12）在本地回落成本地内置默认配色——
+ * ① `动态取色`（index 0）在本地回落成上游 `GRColorScheme` 的真值——
  *    ArkUI 没有 Android 12 `dynamicColorScheme` 的等价能力（`ets/api` 下 `dynamicColor|Monet` 零命中），
+ *    而上游 `ui/theme/ThemeEngine.kt:100-108` 在无动态取色能力时正是回落 `GRColorScheme`
+ *    （`if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return GRColorScheme.getColorScheme(darkTheme)`）。
+ *    早期本地把它自造成了「蓝色 primary + 绿色容器」的混搭，导致同屏出现两种不搭的主色系，已按上游改正。
  *    自定义配色另由 A6 承接，见 [深色模式对照表](../../docs/parity/ZIP-THEME.md)。
  * ② `透明`（index 13）上游把容器色留空由背景图透出，本地 8 个色位是实色，
  *    仅取上游 `TransparentColorScheme` 的实色部分。
@@ -92,19 +95,20 @@ export interface ThemePaletteDefinition {
 export const THEME_PALETTE_MIN: number = 0;
 export const THEME_PALETTE_MAX: number = 13;
 
-/** 本地内置默认配色（= `resources/base/element/color.json` 的 8 个 `theme_*`），供动态取色与自定义回落。
- *  批 1 新增的 11 个色位取本地默认配色「草野」的日/夜档真值，与批 2 的 @StorageProp 默认值一致。
+/** 本地内置默认配色，= 上游 `GRColorScheme` 的日/夜档真值（`ui/theme/colorScheme/GRColorScheme.kt`）。
+ * 上游 `ThemeEngine.kt:100-108` 在「无动态取色能力」时回落这套；ArkUI 没有 `dynamicColorScheme`，
+ * 所以本地「动态取色」（index 0）与自定义的兜底都用它。整块与 index 1「草野」相同。
  */
 const DEFAULT_LIGHT: ThemePaletteColors = {
-  primary: '#3F5BD9',
-  onSurface: '#1B1C22',
-  onSurfaceVariant: '#2E3038',
-  outline: '#6A6D77',
-  surface: '#F5F6F8',
-  surfaceContainerLow: '#FFFFFF',
-  surfaceContainer: '#F0F1F5',
-  surfaceContainerHigh: '#FFFFFF',
-  surfaceContainerHighest: '#E9EAEF',
+  primary: '#4C662B',
+  onSurface: '#1A1C16',
+  onSurfaceVariant: '#44483D',
+  outline: '#75796C',
+  surface: '#F9FAEF',
+  surfaceContainerLow: '#F3F4E9',
+  surfaceContainer: '#EEEFE3',
+  surfaceContainerHigh: '#E8E9DE',
+  surfaceContainerHighest: '#E2E3D8',
   error: '#BA1A1A',
   onError: '#FFFFFF',
   errorContainer: '#FFDAD6',
@@ -117,8 +121,8 @@ const DEFAULT_LIGHT: ThemePaletteColors = {
   outlineVariant: '#C5C8BA',
   surfaceBright: '#F9FAEF',
   scrim: '#000000',
-  secondary: '#5F74B8',
-  tertiary: '#4A5FA8',
+  secondary: '#586249',
+  tertiary: '#386663',
   tertiaryContainer: '#BCECE7',
   onTertiaryContainer: '#1F4E4B',
   background: '#F9FAEF',
@@ -128,15 +132,15 @@ const DEFAULT_LIGHT: ThemePaletteColors = {
 };
 
 const DEFAULT_DARK: ThemePaletteColors = {
-  primary: '#AFC2FF',
-  onSurface: '#E3E4E8',
-  onSurfaceVariant: '#D8D9E0',
-  outline: '#92949E',
-  surface: '#111217',
-  surfaceContainerLow: '#1A1B21',
-  surfaceContainer: '#1B1C22',
-  surfaceContainerHigh: '#1C1D23',
-  surfaceContainerHighest: '#1D1E24',
+  primary: '#B1D18A',
+  onSurface: '#E2E3D8',
+  onSurfaceVariant: '#C5C8BA',
+  outline: '#8F9285',
+  surface: '#12140E',
+  surfaceContainerLow: '#1A1C16',
+  surfaceContainer: '#1E201A',
+  surfaceContainerHigh: '#282B24',
+  surfaceContainerHighest: '#33362E',
   error: '#FFB4AB',
   onError: '#690005',
   errorContainer: '#93000A',
@@ -149,8 +153,8 @@ const DEFAULT_DARK: ThemePaletteColors = {
   outlineVariant: '#44483D',
   surfaceBright: '#383A32',
   scrim: '#000000',
-  secondary: '#9FB0E8',
-  tertiary: '#8A9BD8',
+  secondary: '#BFCBAD',
+  tertiary: '#A0D0CB',
   tertiaryContainer: '#1F4E4B',
   onTertiaryContainer: '#BCECE7',
   background: '#12140E',
@@ -165,15 +169,15 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
     index: 0,
     name: '动态取色',
     light: {
-      primary: '#3F5BD9',
-      onSurface: '#1B1C22',
-      onSurfaceVariant: '#2E3038',
-      outline: '#6A6D77',
-      surface: '#F5F6F8',
-      surfaceContainerLow: '#FFFFFF',
-      surfaceContainer: '#F0F1F5',
-      surfaceContainerHigh: '#FFFFFF',
-      surfaceContainerHighest: '#E9EAEF',
+      primary: '#4C662B',
+      onSurface: '#1A1C16',
+      onSurfaceVariant: '#44483D',
+      outline: '#75796C',
+      surface: '#F9FAEF',
+      surfaceContainerLow: '#F3F4E9',
+      surfaceContainer: '#EEEFE3',
+      surfaceContainerHigh: '#E8E9DE',
+      surfaceContainerHighest: '#E2E3D8',
       error: '#BA1A1A',
       onError: '#FFFFFF',
       errorContainer: '#FFDAD6',
@@ -186,8 +190,8 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
       outlineVariant: '#C5C8BA',
       surfaceBright: '#F9FAEF',
       scrim: '#000000',
-      secondary: '#5F74B8',
-      tertiary: '#4A5FA8',
+      secondary: '#586249',
+      tertiary: '#386663',
       tertiaryContainer: '#BCECE7',
       onTertiaryContainer: '#1F4E4B',
       background: '#F9FAEF',
@@ -196,15 +200,15 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
       inverseOnSurface: '#F1F2E6',
     },
     dark: {
-      primary: '#AFC2FF',
-      onSurface: '#E3E4E8',
-      onSurfaceVariant: '#D8D9E0',
-      outline: '#92949E',
-      surface: '#111217',
-      surfaceContainerLow: '#1A1B21',
-      surfaceContainer: '#1B1C22',
-      surfaceContainerHigh: '#1C1D23',
-      surfaceContainerHighest: '#1D1E24',
+      primary: '#B1D18A',
+      onSurface: '#E2E3D8',
+      onSurfaceVariant: '#C5C8BA',
+      outline: '#8F9285',
+      surface: '#12140E',
+      surfaceContainerLow: '#1A1C16',
+      surfaceContainer: '#1E201A',
+      surfaceContainerHigh: '#282B24',
+      surfaceContainerHighest: '#33362E',
       error: '#FFB4AB',
       onError: '#690005',
       errorContainer: '#93000A',
@@ -217,8 +221,8 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
       outlineVariant: '#44483D',
       surfaceBright: '#383A32',
       scrim: '#000000',
-      secondary: '#9FB0E8',
-      tertiary: '#8A9BD8',
+      secondary: '#BFCBAD',
+      tertiary: '#A0D0CB',
       tertiaryContainer: '#1F4E4B',
       onTertiaryContainer: '#BCECE7',
       background: '#12140E',

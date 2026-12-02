@@ -75,6 +75,8 @@ export struct BookInfoPage {
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  @StorageProp('themeColorPrimaryContainer') themeColorPrimaryContainer: string = '#CDEDA3';
+  @StorageProp('themeColorOnPrimaryContainer') themeColorOnPrimaryContainer: string = '#354E16';
   /** 上游 `BookInfoScreen.kt:1337/1567` 的来源行与章节总数用 `colorScheme.primary`。 */
   @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
   /** 上游 `BookInfoScreen.kt:1558` 最新一章用 `colorScheme.onSurfaceVariant`。 */
@@ -2673,16 +2675,19 @@ export struct BookInfoPage {
           AppGlyph({
             name: 'book',
             glyphSize: 17,
-            tint: this.themePureBlack ? '#101114' : this.themeColorSurfacePrimary
+            tint: this.themeColorOnPrimaryContainer
           })
           Text(BookRepository.isBodyMissing(this.book) ? '缺少正文' : '阅读')
             .fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium).margin({ left: 7 })
-            .fontColor(this.themePureBlack ? '#101114' : this.themeColorSurfacePrimary)
+            .fontColor(this.themeColorOnPrimaryContainer)
         }
         .height(READ_FAB_HEIGHT)
         .padding({ left: 16, right: 20 })
         .borderRadius(16)
-        .backgroundColor(this.themeColorAccent)
+        // 上游 `BookInfoScreen.kt:337-343`：`ExtendedFloatingActionButton(containerColor =
+        // LegadoTheme.colorScheme.primaryContainer, contentColor = onPrimaryContainer)`。
+        // 本地原来取 `themeColorAccent`（= primary），是 filled 按钮的语义，与上游容器色不同。
+        .backgroundColor(this.themeColorPrimaryContainer)
         // 半径 6 对齐上游 `BookInfoScreen.kt:337-343 ExtendedFloatingActionButton` 不传 elevation 时的默认值：
         // AOSP `ExtendedFabPrimaryTokens.ContainerElevation = ElevationTokens.Level3`，Level3 = 6dp。
         .shadow({ radius: 6, color: '#33000000', offsetY: 4 })
