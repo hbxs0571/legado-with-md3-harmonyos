@@ -252,10 +252,12 @@ export struct BookSourceManagePage {
   onOpenSourceLogin: (sourceUrl: string) => void = (_sourceUrl: string) => {};
   /** 打开书源调试页（P10）。 */
   onOpenSourceDebug: (sourceUrl: string) => void = (_sourceUrl: string) => {};
-  // P6 导入：导入对话框状态。importStage='options' 显示三个保留开关，'online' 收 URL。
+  // P6 导入：保留项选择面板（网络导入另走 OnlineImportDialogContent 的居中对话框）。
   @State private importVisible: boolean = false;
-  @State private importStage: string = 'options';
   @State private importOnlineUrl: string = '';
+  /** 网络导入对话框的 dialogId（系统 openCustomDialog 自管，-1 表示未打开）。 */
+  private onlineImportDialogId: number = -1;
+  private onlineImportBuilder: CustomBuilder | undefined = undefined;
   @State private keepName: boolean = false;
   @State private keepGroup: boolean = false;
   @State private keepEnabled: boolean = false;
@@ -810,6 +812,7 @@ export struct BookSourceManagePage {
       this.onUnavailableAction('请输入书源订阅地址');
       return;
     }
+    this.closeOnlineImportDialog();
     this.onUnavailableAction('正在从网络拉取书源…');
     try {
       const resp = await SourceHttp.getClient().execute({
@@ -842,7 +845,6 @@ export struct BookSourceManagePage {
     this.keepName = false;
     this.keepGroup = false;
     this.keepEnabled = false;
-    this.importStage = 'options';
     this.importVisible = true;
   }
 
@@ -993,8 +995,7 @@ export struct BookSourceManagePage {
       this.importFromQrcode();
     } else if (key === 'import_online') {
       this.importOnlineUrl = '';
-      this.importStage = 'online';
-      this.importVisible = true;
+      this.openOnlineImportDialog();
     } else if (key === 'group_by_domain') {
       this.groupByDomain = !this.groupByDomain;
     } else if (key === 'sort_manual') {
@@ -1577,42 +1578,138 @@ export struct BookSourceManagePage {
     }
   }
 
-  /** P6 导入对话框：online 收 URL，options 三个保留开关。 */
+  /**
+   * 导入选项面板（保留原名 / 保留分组 / 保留启用状态）。
+   *
+   * 网络导入已按上游改为居中 AlertDialog（见 [OnlineImportDialogContent]），
+   * 这里只剩解析完成后的保留项选择，对应上游 `BatchImportDialog` 的简化形态。
+   */
   @Builder
   private ImportDialog() {
     Column() {
-      if (this.importStage === 'online') {
-        Text('在线导入').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-        TextInput({ placeholder: '输入书源订阅地址（http/https）', text: this.importOnlineUrl })
-          .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
-          .onChange((value: string) => this.importOnlineUrl = value)
-          .margin({ top: 14 })
-        Text('使用书源引擎的 HttpClient 拉取，支持重定向与 Cookie。')
-          .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 8 })
-        Row() {
-          Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-            .onClick(() => this.importVisible = false)
-          Text('拉取').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1)
-            .onClick(() => this.importFromOnlineUrl())
-        }.width('100%').margin({ top: 18 })
-      } else {
-        Text('导入选项').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-        Text(`解析到 ${this.pendingImportRules.length} 条书源，选择保留项后导入。`)
-          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 10 })
-        Column() {
-          this.ImportToggleRow('保留原名', this.keepName, (v: boolean) => { this.keepName = v; })
-          this.ImportToggleRow('保留分组', this.keepGroup, (v: boolean) => { this.keepGroup = v; })
-          this.ImportToggleRow('保留启用状态', this.keepEnabled, (v: boolean) => { this.keepEnabled = v; })
-        }.width('100%').margin({ top: 12 })
-        Row() {
-          Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-            .onClick(() => this.importVisible = false)
-          Text('导入').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1)
-            .onClick(() => this.commitImport())
-        }.width('100%').margin({ top: 18 })
-      }
+      Text('导入选项').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(`解析到 ${this.pendingImportRules.length} 条书源，选择保留项后导入。`)
+        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 10 })
+      Column() {
+        this.ImportToggleRow('保留原名', this.keepName, (v: boolean) => { this.keepName = v; })
+        this.ImportToggleRow('保留分组', this.keepGroup, (v: boolean) => { this.keepGroup = v; })
+        this.ImportToggleRow('保留启用状态', this.keepEnabled, (v: boolean) => { this.keepEnabled = v; })
+      }.width('100%').margin({ top: 12 })
+      Row() {
+        Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
+          .onClick(() => this.importVisible = false)
+        Text('导入').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1)
+          .onClick(() => this.commitImport())
+      }.width('100%').margin({ top: 18 })
     }.padding(20).backgroundColor(this.themePureBlack ? '#17181E' : this.themeColorSurfaceElevated)
       .borderRadius(16)
+  }
+
+  /**
+   * 网络导入对话框，照上游 `ImportComponents.kt:57-110 SourceInputDialog`。
+   *
+   * 上游是 `AppAlertDialog`（Material3 `AlertDialog`）而不是底部弹层：
+   * - 容器 `containerColor = surfaceContainer`、标题 `onSurface`、正文 `onSurfaceVariant`；
+   * - 正文区第一项是 `AppTextField(label = "请输入 URL 或 JSON", maxLines = 5)`，
+   *   `backgroundColor = onSheetContent`（= surface）；
+   * - `historyValues` 非空时再画「历史记录:」+ `AssistChip` 行 —— 但上游书源页调用
+   *   （`BookSourceScreen.kt:249-254`）**没传 historyValues**，所以本地也不画这一行；
+   * - 底部 `SecondaryButton`（outlined，取消）+ `PrimaryButton`（filled，确定）等宽，
+   *   确定按钮在 `text.isNotBlank()` 才执行回调。
+   * 标题文案取上游 `import_on_line`（zh-rCN「网络导入」），按钮取 `ok`/`cancel`（「确定」/「取消」）。
+   *
+   * 用 `openCustomDialog` 承载：ArkUI 的 `showAlertDialog` 带不了输入框
+   * （`ThemeManagePage.ets:105` 的既有结论，`PromptDialogContent` 同理）。
+   */
+  @Builder
+  private OnlineImportDialogContent() {
+    Column() {
+      Text('网络导入')
+        .fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
+        .width('100%').textAlign(TextAlign.Start)
+      // M3 AlertDialog 的 content 区：与标题间距 16（AppAlertDialog.kt 的 text 上边距）。
+      Column() {
+        // AppTextField(label = "请输入 URL 或 JSON", maxLines = 5, backgroundColor = onSheetContent)
+        // M3 OutlinedTextField 形态：描边 + 圆角 4 + 标签浮动在框内左上。
+        Column() {
+          TextArea({ placeholder: '请输入 URL 或 JSON', text: this.importOnlineUrl })
+            .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .height(120)
+            .maxLength(4000)
+            .onChange((value: string) => { this.importOnlineUrl = value; })
+        }
+        .width('100%')
+        .border({ width: 1, color: this.themeColorOutlineVariant })
+        .borderRadius(4)
+      }
+      .width('100%')
+      .margin({ top: 16 })
+      // 底部按钮行：M3 AlertDialog 是 dismissButton(左) + confirmButton(右)，各占一半、间距 12。
+      Row({ space: 12 }) {
+        // SecondaryButton = OutlinedButton（描边 + primary 文字）。
+        Button('取消')
+          .type(ButtonType.Normal)
+          .layoutWeight(1)
+          .height(40)
+          .fontSize(LABEL_LARGE)
+          .fontColor(this.themeColorAccent)
+          .backgroundColor(Color.Transparent)
+          .border({ width: 1, color: this.themeColorOutlineVariant })
+          .borderRadius(20)
+          .onClick(() => { this.closeOnlineImportDialog(); })
+        // PrimaryButton = filled Button（primary 底 + onPrimary 文字）。
+        Button('确定')
+          .type(ButtonType.Normal)
+          .layoutWeight(1)
+          .height(40)
+          .fontSize(LABEL_LARGE)
+          .fontColor(this.themeColorOnPrimary)
+          .backgroundColor(this.themeColorAccent)
+          .borderRadius(20)
+          .onClick(() => {
+            // 上游 `SourceInputDialog` 的确认按钮始终 enabled（`PrimaryButton` 没传 enabled），
+            // 空输入由 `onConfirm` 内的 `if (text.isNotBlank())` 拦下 —— 本地照此，不用 .enabled 置灰。
+            if (this.importOnlineUrl.trim().length > 0) {
+              this.importFromOnlineUrl();
+            }
+          })
+      }.width('100%').margin({ top: 24 })
+    }
+    // M3 AlertDialog：宽 312vp、padding 24、圆角 28、底色 surfaceContainer。
+    .width(312)
+    .padding(24)
+    .backgroundColor(this.themeColorSurfaceTertiary)
+    .borderRadius(28)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 打开网络导入对话框（系统自定义对话框，能承载多行输入框）。 */
+  private openOnlineImportDialog(): void {
+    this.onlineImportBuilder = (): void => { this.OnlineImportDialogContent(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.onlineImportBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => { this.onlineImportDialogId = -1; }
+    }).then((dialogId: number) => {
+      this.onlineImportDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开网络导入对话框失败:', error);
+    });
+  }
+
+  /** 关闭网络导入对话框；重复关闭是安全调用。 */
+  private closeOnlineImportDialog(): void {
+    if (this.onlineImportDialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(this.onlineImportDialogId);
+      } catch (error) {
+        console.warn('关闭网络导入对话框失败:', error);
+      }
+      this.onlineImportDialogId = -1;
+    }
   }
 
   @Builder
