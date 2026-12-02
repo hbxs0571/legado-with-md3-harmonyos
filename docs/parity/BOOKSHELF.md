@@ -55,7 +55,7 @@ r279 版 220 行仍是按「用户可感知的操作」取粒度，漏掉的是*
 
 | 块 | 条数 | 已接 | 未接 | 不适用 |
 | --- | --- | --- | --- | --- |
-| A1 书架主屏与卡片 | 78 | 77 | 1 | 0 |
+| A1 书架主屏与卡片 | 78 | 78 | 0 | 0 |
 | A2 书架设置面板 | 47 | 47 | 0 | 0 |
 | A3 分组管理 | 22 | 22 | 0 | 0 |
 | B 书籍详情页与元数据 | 80 | 76 | 4 | 0 |
@@ -63,7 +63,7 @@ r279 版 220 行仍是按「用户可感知的操作」取粒度，漏掉的是*
 | D 缓存管理页（整界面，r286 新增） | 53 | 52 | 1 | 0 |
 | E 备份恢复（整界面，r295 新增，r296 补 1 行） | 19 | 17 | 0 | 2 |
 | F 本地书导入与判重（整界面，r323 新增） | 7 | 7 | 0 | 0 |
-| 合计 | 345 | 336 | 6 | 3 |
+| 合计 | 345 | 337 | 5 | 3 |
 
 A1–C 的 260 行写于 r277–r280（C 块 r286 补 3 行后为 263 行），原本是迁移前证据、未逐行复核，**r340 已逐行复核**（结论见 `## r340 复核结论`，其中 26 行改判 `已接`、2 行新增 `不适用`、174 行标 `**要接**`、9 行标 `**不接**`）；D 块 53 行是 r286 按「整界面」新盘的；E 块 19 行是 r295 按「存储层对 28 类关键词全部隐身」新盘的，r296 补入本地书恢复期冲突规划一行、r336 追加 `keyboardAssists` 类别级 6 行；F 块 7 行是 r323 按 KI-REL4 新盘的。全表状态三值，无 `待定`。
 
@@ -86,7 +86,7 @@ A1–C 的 260 行写于 r277–r280（C 块 r286 补 3 行后为 263 行），�
 |  搜索栏展开/收起动画与清空按钮  |  `BookshelfScreen.kt:1379-1395`  |  `pages/BookshelfPage.ets` 搜索栏  | 已接 |  **实现（r341）**：搜索栏 `Row` 修饰链加 `.transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 1, y: 0.6 })).animation({ duration: 220 }))`；`searchQuery.length>0` 时右端出现 `AppGlyph({ name: 'profileClose' })` 清空按钮（本地图标名无 `close`）  | 长按搜索图标搜索栏带过渡展开；输入两字右端出现 ×，点了输入框空、副标题回「共 210 本」  |  用 `TransitionEffect` 代 `AnimatedVisibility`  |  —  |
 |  编辑态顶栏关闭按钮  |  `BookshelfScreen.kt:1355`  |  `pages/BookshelfPage.ets` 顶栏  | 已接 |  本地无编辑态 ；**实现（r341）**：顶栏在 `selectionMode` 时把搜索与更多两颗按钮换成 `AppGlyph({name:'profileClose'})` 关闭按钮，点击调 `clearSelection()` 清空选中集合并退出编辑态  |  进选择模式后顶栏右侧变成关闭按钮，点后工具条消失、副标题恢复正常，再进一次选中集合为空  |  `cancel_select`  |  —  |
 | 顶栏更多菜单 | `BookshelfScreen.kt:688` | `pages/BookshelfPage.ets:614-617`、`:574-601` | 已接 | 本地用 `bindMenu` 弹 Menu，上游为 ModalBottomSheet | 点更多图标弹出 11 项菜单 | — | — |
-|  更多菜单·远程书籍  |  `BookshelfScreen.kt:695`  |  `pages/BookshelfPage.ets:576`  | 未接 |  本地 `onUnavailableAction('远程书籍导入尚未迁移')`  |  点该菜单项弹出导入对话框并成功导入 1 本  |  依赖网络书库协议 ；**要接**：依赖在线书源与网址导入；书源已纳入范围未排期（docs/PROJECT.md:24-44），随该模块做 |  —  |
+|  更多菜单·远程书籍  |  `BookshelfScreen.kt:695`  |  `pages/BookshelfPage.ets:4024`（菜单项）/`:4039-4043`（分发到 `onOpenRemoteImport`）/`:530`（prop）、`pages/Index.ets`（`onOpenRemoteImport` → `AppRoute.REMOTE_BOOK`）、`pages/RemoteBookPage.ets:65`（整页）、`data/RemoteBookRepository.ets:48`、`model/RemoteBook.ets` | 已接 | **实现（r368）**：新增整页 `RemoteBookPage.ets`（对齐上游 `ui/book/import/remote/RemoteBookScreen.kt` 749 行）—— 顶栏返回/标题「远程书籍」/搜索/服务器列表/排序菜单、面包屑 `PathNavigationBar`（默认服务器首段 `books`、具名服务器 `/`）、列表项（目录/已在书架/未上架三种图标 + 尾部「加入/更新」）、选择模式底栏（清除/全选/反选 + 「添加至书架」）、服务器面板与配置表单（名称/URL/用户名/密码 + 眼睛切换，共用一个 `bindSheet`）、两个确认框；数据层 `RemoteBookRepository` 提供 `resolveDav`/`loadBooks`/`downloadBook`/`buildOrigin`；「已在书架」按 `originFileName` 判定（对齐上游 `LocalBook.isOnBookShelf`）；`OtherSettings` 新增 `remoteServerId`（对齐上游 `ImportBookSettings.remoteServerId`） |  点该菜单项进入远程书籍页，列出远端目录、可下钻/返回、可选中并「添加至书架」  |  本地无 SAF 目录：下载落 `cacheDir/remote-book/` 再交 `importSingleUri` 转存；「已在书架的压缩包」无法查 SAF 同名文件，一律走 `DownloadArchive` 确认框（文案同上游）  |  见 r368 上机记录  |
 | 更多菜单·添加本地 | `BookshelfScreen.kt:700` | `pages/BookshelfPage.ets:579-583` | 已接 | 本地走系统文件选择器导入 TXT | 选 1 个 TXT，书架新增该书并自动分组「本地未分组」 | — | localBook |
 | 更多菜单·更新目录 | `BookshelfScreen.kt:705` | `pages/BookshelfPage.ets:584-585` | 已接 | 本地重识别全部本地 TXT 目录 | 点后目录章数变化，书签与划线保持原章节号 | 见 r276 | localBook |
 | 更多菜单·布局设置 | `BookshelfScreen.kt:713` | `pages/BookshelfPage.ets:586` | 已接 | 打开同一 sheet 的布局面板 | 点后弹出「书架布局」面板 | — | bookshelfLayout |

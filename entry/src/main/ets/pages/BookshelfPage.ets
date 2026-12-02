@@ -523,6 +523,11 @@ export struct BookshelfPage {
    * 管理页 `LaunchedEffect(groupId) { Initialize(groupId) }` 再按它取书单。
    */
   onOpenBookshelfManage: (groupId: number) => void = (_groupId: number) => {};
+  /**
+   * 进远程书籍导入页（上游 `BookshelfScreen.kt:695` 的「更多」菜单第一项
+   * `onNavigateToRemoteImport`，路由到 `MainRouteImportRemote`）。
+   */
+  onOpenRemoteImport: () => void = () => {};
 
   /** 目录或进度变更后让书架卡片重建，避免 ArkUI 复用旧章节角标。 */
   /** 书卡 Grid 的数据源（:154）；只覆盖书卡，分组卡 Grid 仍是 ForEach。 */
@@ -4037,7 +4042,8 @@ export struct BookshelfPage {
 
   private async onMoreMenuSelect(key: string): Promise<void> {
     if (key === 'remote_book') {
-      this.onUnavailableAction('远程书籍导入尚未迁移');
+      // 上游 BookshelfScreen.kt:695 菜单第一项直接 `onNavigateToRemoteImport()`，进远程书籍页。
+      this.onOpenRemoteImport();
       return;
     }
     if (key === 'import_local') {

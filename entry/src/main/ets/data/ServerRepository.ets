@@ -72,6 +72,84 @@ export class ServerRepository {
   }
 
   /**
+   * 按 id 取一条，对齐上游 `ServerDao.kt` 的 `get(id)`。
+   *
+   * 远程书籍页用它判断 `remoteServerId` 指向的服务器还在不在（上游
+   * `RemoteBookViewModel.kt:126-152 initData` 拿不到就回落默认配置）。
+   */
+  static get(id: number): Server | undefined {
+    const hit = ServerRepository.cachedServers.find((item: Server) => item.id === id);
+    return hit === undefined ? undefined : ServerRepository.copyServer(hit);
+  }
+
+  /**
+   * 新建一条服务器配置时用的主键，对齐上游 `Server.kt` 的 `id = System.currentTimeMillis()`。
+   *
+   * 上游主键是毫秒时间戳；本地同一毫秒内连续新建会撞主键，被 INSERT OR REPLACE 顶掉，
+   * 所以在已有缓存上往后挪到第一个空位（与 `toServer` 处理批量导入撞号的思路一致）。
+   */
+  static nextId(): number {
+    let candidate = Date.now();
+    while (ServerRepository.cachedServers.some((item: Server) => item.id === candidate)) {
+      candidate += 1;
+    }
+    return candidate;
+  }
+
+  /**
+   * 新增或覆盖单条，对齐上游 `ServerDao.kt` 的 `insert` / `update`。
+   *
+   * 远程书籍页的「服务器配置」表单只改一条，不能借整表写回（`save`）：
+   * 那条路径先 `DELETE FROM servers` 再全量插，任何一处并发读都会看到空表。
+   * 这里排进同一条串行队列，保证与 `save` / `importServers` 不交错。
+   */
+  static saveOne(context: Context, server: Server): Promise<void> {
+    const operation = ServerRepository.saveQueue.then(async (): Promise<void> => {
+      const store = await RdbStore.getStore(context);
+      await RdbSchema.ensure(store);
+      try {
+        await store.executeSql(ServerRepository.insertSql, [
+          server.id,
+          server.name,
+          server.type,
+          server.config === undefined ? null : server.config,
+          server.sortNumber,
+          server.sourceJson
+        ]);
+      } catch (error) {
+        throw new Error(`服务器配置写入失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      const next: Server[] = ServerRepository.copyServers(ServerRepository.cachedServers);
+      const index = next.findIndex((item: Server) => item.id === server.id);
+      if (index >= 0) {
+        next[index] = ServerRepository.copyServer(server);
+      } else {
+        next.push(ServerRepository.copyServer(server));
+      }
+      ServerRepository.cachedServers = next;
+    });
+    ServerRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    return operation;
+  }
+
+  /** 删除单条，对齐上游 `ServerDao.kt` 的 `delete(server)`。 */
+  static deleteOne(context: Context, server: Server): Promise<void> {
+    const operation = ServerRepository.saveQueue.then(async (): Promise<void> => {
+      const store = await RdbStore.getStore(context);
+      await RdbSchema.ensure(store);
+      try {
+        await store.executeSql('DELETE FROM `servers` WHERE `id` = ?', [server.id]);
+      } catch (error) {
+        throw new Error(`服务器配置删除失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      ServerRepository.cachedServers =
+        ServerRepository.cachedServers.filter((item: Server) => item.id !== server.id);
+    });
+    ServerRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    return operation;
+  }
+
+  /**
    * 导出为与上游同形的 JSON 数组，直接把每行的 sourceJson 拼起来，绝不二次 stringify。
    * 与 BookSourceRepository.exportRules 的差异：这里导出前对每行做一次 JSON.parse 校验，
    * 历史上出现过手工改库/旧版本写入的脏数据，跳过坏行比把坏 JSON 拼进备份包、

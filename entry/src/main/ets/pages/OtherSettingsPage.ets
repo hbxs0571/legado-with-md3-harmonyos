@@ -219,6 +219,7 @@ export struct OtherSettingsPage {
       recordHeapDump: this.otherSettings.recordHeapDump,
       fontSort: this.otherSettings.fontSort,
       deleteBookOriginal: this.otherSettings.deleteBookOriginal,
+      remoteServerId: this.otherSettings.remoteServerId,
     };
     this.saveOtherSettings();
   }
@@ -235,6 +236,7 @@ export struct OtherSettingsPage {
       recordHeapDump: this.otherSettings.recordHeapDump,
       fontSort: this.otherSettings.fontSort,
       deleteBookOriginal: this.otherSettings.deleteBookOriginal,
+      remoteServerId: this.otherSettings.remoteServerId,
     };
     this.saveOtherSettings();
   }
@@ -250,6 +252,7 @@ export struct OtherSettingsPage {
       recordHeapDump: this.otherSettings.recordHeapDump,
       fontSort: this.otherSettings.fontSort,
       deleteBookOriginal: this.otherSettings.deleteBookOriginal,
+      remoteServerId: this.otherSettings.remoteServerId,
     };
     this.saveOtherSettings();
   }
@@ -265,6 +268,7 @@ export struct OtherSettingsPage {
       recordHeapDump: value,
       fontSort: this.otherSettings.fontSort,
       deleteBookOriginal: this.otherSettings.deleteBookOriginal,
+      remoteServerId: this.otherSettings.remoteServerId,
     };
     this.saveOtherSettings();
   }
@@ -289,6 +293,7 @@ export struct OtherSettingsPage {
         recordHeapDump: this.otherSettings.recordHeapDump,
         fontSort: this.otherSettings.fontSort,
         deleteBookOriginal: this.otherSettings.deleteBookOriginal,
+        remoteServerId: this.otherSettings.remoteServerId,
       };
       this.saveOtherSettings();
     } catch (error) {

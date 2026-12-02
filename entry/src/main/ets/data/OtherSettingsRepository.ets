@@ -1,5 +1,6 @@
 import { preferences } from '@kit.ArkData';
 import { normalizeAppFontSort } from './AppFontLibrary';
+import { DEFAULT_WEBDAV_ID } from '../lib/WebDavConfig';
 
 /**
  * 「其它设置」页三个真落盘的偏好（批 9）。
@@ -38,6 +39,19 @@ export interface OtherSettings {
    * 默认 false；书架管理页删除框的勾选框初值取它（`BookshelfManageScreen.kt:201`）。
    */
   deleteBookOriginal: boolean;
+  /**
+   * 远程书籍导入页选中的 WebDAV 服务器。
+   *
+   * 上游 `help/config/ImportBookSettings.kt:16` 的 `remoteServerId: Long = 0L`，
+   * 落盘键 `PreferKey.kt` 的 `remoteServerId`；`RemoteBookViewModel.initData`
+   * （`ui/book/import/remote/RemoteBookViewModel.kt:126-152`）读它来决定用
+   * `createWebDav(id)` 还是回落到 `AppWebDav.defaultBookWebDav`。
+   *
+   * 本地没有独立的 ImportBookSettings 仓储，这条偏好与其它书籍相关项一样落在
+   * 「其它设置」里；默认值取 `DEFAULT_WEBDAV_ID = -1`（上游 `constant/AppConst.kt:29`），
+   * 表示「用应用备份那套 WebDAV 配置」，与上游 Servers 面板首项「默认」同义。
+   */
+  remoteServerId: number;
 }
 
 export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
@@ -47,7 +61,8 @@ export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
   recordLog: false,
   recordHeapDump: false,
   fontSort: 0,
-  deleteBookOriginal: false
+  deleteBookOriginal: false,
+  remoteServerId: DEFAULT_WEBDAV_ID
 };
 
 export class OtherSettingsRepository {
@@ -59,6 +74,7 @@ export class OtherSettingsRepository {
   private static readonly keyRecordHeapDump: string = 'recordHeapDump';
   private static readonly keyFontSort: string = 'fontSort';
   private static readonly keyDeleteBookOriginal: string = 'deleteBookOriginal';
+  private static readonly keyRemoteServerId: string = 'remoteServerId';
   private static cached: OtherSettings = {
     defaultBookTreeUri: '',
     sourceEditMaxLine: 2147483647,
@@ -66,7 +82,8 @@ export class OtherSettingsRepository {
     recordLog: false,
     recordHeapDump: false,
     fontSort: 0,
-    deleteBookOriginal: false
+    deleteBookOriginal: false,
+    remoteServerId: DEFAULT_WEBDAV_ID
   };
 
   private static publish(settings: OtherSettings): void {
@@ -77,7 +94,8 @@ export class OtherSettingsRepository {
       recordLog: settings.recordLog,
       recordHeapDump: settings.recordHeapDump,
       fontSort: settings.fontSort,
-      deleteBookOriginal: settings.deleteBookOriginal
+      deleteBookOriginal: settings.deleteBookOriginal,
+      remoteServerId: settings.remoteServerId
     };
   }
 
@@ -90,7 +108,8 @@ export class OtherSettingsRepository {
       recordLog: OtherSettingsRepository.cached.recordLog,
       recordHeapDump: OtherSettingsRepository.cached.recordHeapDump,
       fontSort: OtherSettingsRepository.cached.fontSort,
-      deleteBookOriginal: OtherSettingsRepository.cached.deleteBookOriginal
+      deleteBookOriginal: OtherSettingsRepository.cached.deleteBookOriginal,
+      remoteServerId: OtherSettingsRepository.cached.remoteServerId
     };
   }
 
@@ -103,6 +122,7 @@ export class OtherSettingsRepository {
     let recordHeapDump = DEFAULT_OTHER_SETTINGS.recordHeapDump;
     let fontSort = DEFAULT_OTHER_SETTINGS.fontSort;
     let deleteBookOriginal = DEFAULT_OTHER_SETTINGS.deleteBookOriginal;
+    let remoteServerId = DEFAULT_OTHER_SETTINGS.remoteServerId;
     try {
       const store = await preferences.getPreferences(context, OtherSettingsRepository.preferenceName);
       defaultBookTreeUri = store.getSync(OtherSettingsRepository.keyDefaultBookTreeUri, defaultBookTreeUri) as string;
@@ -113,6 +133,7 @@ export class OtherSettingsRepository {
       fontSort = store.getSync(OtherSettingsRepository.keyFontSort, fontSort) as number;
       deleteBookOriginal =
         store.getSync(OtherSettingsRepository.keyDeleteBookOriginal, deleteBookOriginal) as boolean;
+      remoteServerId = store.getSync(OtherSettingsRepository.keyRemoteServerId, remoteServerId) as number;
     } catch (error) {
       console.error(`其它设置读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -123,7 +144,8 @@ export class OtherSettingsRepository {
       recordLog: recordLog,
       recordHeapDump: recordHeapDump,
       fontSort: normalizeAppFontSort(fontSort),
-      deleteBookOriginal: deleteBookOriginal
+      deleteBookOriginal: deleteBookOriginal,
+      remoteServerId: remoteServerId
     };
     OtherSettingsRepository.publish(settings);
     return settings;
@@ -139,6 +161,7 @@ export class OtherSettingsRepository {
     await store.put(OtherSettingsRepository.keyRecordHeapDump, settings.recordHeapDump);
     await store.put(OtherSettingsRepository.keyFontSort, normalizeAppFontSort(settings.fontSort));
     await store.put(OtherSettingsRepository.keyDeleteBookOriginal, settings.deleteBookOriginal);
+    await store.put(OtherSettingsRepository.keyRemoteServerId, settings.remoteServerId);
     await store.flush();
     OtherSettingsRepository.publish(settings);
   }

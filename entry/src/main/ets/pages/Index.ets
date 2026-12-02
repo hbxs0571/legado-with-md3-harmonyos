@@ -70,6 +70,7 @@ import { AppReadAloudSettingsPage } from './AppReadAloudSettingsPage';
 import { AppCoverSettingsPage } from './AppCoverSettingsPage';
 import { AppDownloadCacheSettingsPage } from './AppDownloadCacheSettingsPage';
 import { ImportCandidate, LocalBookImportPage } from './LocalBookImportPage';
+import { RemoteBookPage } from './RemoteBookPage';
 import { planLocalBookImportReuse } from '../data/LocalBookImportPlanner';
 import { OldBookShelfImporter } from '../data/OldBookShelfImporter';
 import { OldDataImporter, OldDataImportOutcome } from '../data/OldDataImporter';
@@ -122,6 +123,7 @@ import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
 import { TocRefreshQueue } from '../data/TocRefreshQueue';
 import { TocRefreshUseCase, TocRefreshOutcome } from '../data/TocRefreshUseCase';
 import { ArchiveImporter } from '../data/ArchiveImporter';
+import { RemoteBookRepository } from '../data/RemoteBookRepository';
 import { BookExporter } from '../data/BookExporter';
 import { BookGroupRepository } from '../data/BookGroupRepository';
 import { BookshelfLayoutRepository } from '../data/BookshelfLayoutRepository';
@@ -9468,6 +9470,66 @@ private canWriteInto(dir: string): boolean {
 
 
   /**
+   * 远程书籍页（BOOKSHELF.md L89）导入一本已下载到 cacheDir 的远端文件。
+   *
+   * 上游 `RemoteBookViewModel.kt:390-415 addToBookshelf`：逐个
+   * `repository.downloadBook` → `LocalBook.importFiles` → 每本
+   * `book.origin = webDavTag + CustomUrl(remoteBook.path).putAttribute("serverID", ...)` → `book.save()`。
+   * 本地下载那一步在 `RemoteBookRepository.downloadBook`（落 cacheDir），
+   * 导入复用既有 `importSingleUri` / `ArchiveImporter`，落库后补写 `origin`，
+   * 最后重读书架让新书立刻出现。
+   */
+  private async importRemoteFile(localPath: string, origin: string, fileName: string): Promise<boolean> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问本地存储');
+      return false;
+    }
+    let imported: Book[] = [];
+    try {
+      if (ArchiveImporter.isArchiveUri(localPath)) {
+        // 上游 `onArchiveFileClick` 会先让用户挑条目；远程页保持「整包导入」这一条，
+        // 条目选择交给已有的本地导入确认页（`importSelectedLocalBooks`）。
+        const archiveResult = await ArchiveImporter.importFromUri(context, localPath);
+        for (const created of archiveResult.books) {
+          const persisted = await this.persistCreatedBook(created, localPath);
+          if (persisted !== undefined) {
+            imported.push(persisted);
+          }
+        }
+      } else {
+        const created = await BookRepository.importSingleUri(context, localPath, this.readerMaxLengthWithNoToc);
+        const persisted = await this.persistCreatedBook(created, localPath);
+        if (persisted !== undefined) {
+          imported.push(persisted);
+        }
+      }
+    } catch (error) {
+      AppLog.put(`[Index] 远程导入失败：${fileName} → ${error instanceof Error ? error.message : String(error)}`);
+      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : '导入失败');
+      return false;
+    } finally {
+      // 中转文件用完即删；导入器已把正文复制进 files/books/。
+      RemoteBookRepository.removeTempFile(localPath);
+    }
+    if (imported.length === 0) {
+      return false;
+    }
+    try {
+      const withOrigin: Book[] = imported.map((book: Book) => {
+        const updated: Book = BookRepository.copyBook(book);
+        updated.origin = origin;
+        return updated;
+      });
+      await BookRepository.saveImportedBooks(context, withOrigin);
+    } catch (error) {
+      AppLog.put(`[Index] 远程导入写 origin 失败：${fileName} → ${error instanceof Error ? error.message : String(error)}`);
+    }
+    await this.reloadBooksAfterImport();
+    return true;
+  }
+
+  /**
    * H2-7：网页书下载完的文件导入书架。
    *
    * 上游 `BookInfoViewModel.kt:1501-1510 handleWebFileSelection` 的 `isSupported` 分支：
@@ -15487,6 +15549,11 @@ private canWriteInto(dir: string): boolean {
       this.route = AppRoute.BOOKSHELF;
       return true;
     }
+    if (this.route === AppRoute.REMOTE_BOOK) {
+      // 上游远程书籍页 `onBackClick` 回书架（MainNavGraph.kt 的 MainRouteImportRemote 出栈）。
+      this.route = AppRoute.BOOKSHELF;
+      return true;
+    }
     if (this.route === AppRoute.SUBSCRIPTION_RULES || this.route === AppRoute.SUBSCRIPTION_FAVORITES ||
       this.route === AppRoute.SUBSCRIPTION_SOURCE_MANAGE) {
       this.route = AppRoute.SUBSCRIPTIONS;
@@ -15667,6 +15734,7 @@ private canWriteInto(dir: string): boolean {
           onMoveBooks: (ordered: Book[]) => this.moveBooksInShelf(ordered),
           onSetBooksPrivate: (bookKeys: string[], isPrivate: boolean) => this.setBooksPrivateByKeys(bookKeys, isPrivate),
           onOpenBookshelfManage: (groupId: number) => this.openBookshelfManage(groupId),
+          onOpenRemoteImport: () => { this.route = AppRoute.REMOTE_BOOK; },
           onUnavailableAction: (message: string) => this.showUnavailableAction(message)
         })
         DiscoverPage({
@@ -15920,6 +15988,18 @@ private canWriteInto(dir: string): boolean {
           },
           onImportSelected: (uris: string[]) => this.importSelectedLocalBooks(uris),
           onImportArchiveEntries: (entryNames: string[]) => this.importArchiveEntries(entryNames)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.REMOTE_BOOK) {
+        RemoteBookPage({
+          books: this.books,
+          onBack: () => {
+            this.route = AppRoute.BOOKSHELF;
+          },
+          onOpenBook: (book: Book) => this.openBook(book),
+          onImportRemoteFile: (localPath: string, origin: string, fileName: string) =>
+            this.importRemoteFile(localPath, origin, fileName),
+          onMessage: (message: string) => this.showUnavailableAction(message)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.SUBSCRIPTION_RULES) {
@@ -18250,7 +18330,9 @@ private canWriteInto(dir: string): boolean {
     return route !== AppRoute.READER && route !== AppRoute.READER_SEARCH &&
       route !== AppRoute.READER_SETTINGS && route !== AppRoute.CATALOG &&
       route !== AppRoute.CATALOG_FULLSCREEN &&
-      route !== AppRoute.READ_ALOUD_SETTINGS && route !== AppRoute.LOCAL_BOOK_IMPORT;
+      route !== AppRoute.READ_ALOUD_SETTINGS && route !== AppRoute.LOCAL_BOOK_IMPORT &&
+      // 远程书籍页是独立整页（上游 `MainRouteImportRemote` 走 NavDisplay 全屏），不参与双栏并列。
+      route !== AppRoute.REMOTE_BOOK;
   }
 
   /**

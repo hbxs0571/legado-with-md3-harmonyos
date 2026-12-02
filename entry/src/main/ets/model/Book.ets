@@ -384,7 +384,13 @@ export enum AppRoute {
    */
   RSS_ARTICLES = 'rssArticles',
   /** RSS 阅读页（上游 MainRouteRssRead，RssReadRouteScreen.kt）。 */
-  RSS_READ = 'rssRead'
+  RSS_READ = 'rssRead',
+  /**
+   * 远程书籍导入页（上游 MainRouteImportRemote，MainNavGraph.kt:532 的
+   * `onNavigateToRemoteImport = { onNavigateToRoute(MainRouteImportRemote) }`）。
+   * 入口是书架「更多」菜单第一项「远程书籍」（BookshelfScreen.kt:695）。
+   */
+  REMOTE_BOOK = 'remoteBook'
 }
 
 export enum ProfileRoute {
