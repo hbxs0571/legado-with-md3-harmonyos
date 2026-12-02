@@ -1,8 +1,5 @@
-import { relationalStore } from '@kit.ArkData';
 import { Server } from '../model/Server';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { ServerDao } from './dao/ServerDao';
 
 /** 批量导入结果，供界面如实反馈新增、覆盖与跳过的条数。 */
 export interface ServerImportOutcome {
@@ -17,32 +14,19 @@ export interface ServerParseOutcome {
   skipped: number;
 }
 
-/** 单条原始服务器配置；字段全部可选，兼容不同来源的缺省。config 为 null 时不写入该字段。 */
-interface RawServer {
-  id?: number;
-  name?: string;
-  type?: number;
-  config?: string;
-  sortNumber?: number;
-}
-
 /**
- * 服务器配置仓储，对齐上游 `servers` 表（Room 实体 Server.kt）。
- * 整份照 BookSourceRepository 范式：sourceJson 存整条 JSON 原文做往返真值，
- * 前面几列是派生列，只供 SQL 排序与筛选。
- * 采用合并导入语义：同主键（id）覆盖、其余新增，本地独有条目保留。
+ * 服务器配置仓储，对齐上游 `servers` 表（Room 实体 Server.kt，5 列）。
  *
+ * 批1 结构对齐：本地此前多一列 `sourceJson` 存整条 JSON 原文，且 `type` 存 INTEGER。
+ * 上游 `type` 是 `enum class TYPE { WEBDAV }`，Room 内置枚举转换器按名字存成 TEXT，
+ * 所以列是 `type TEXT NOT NULL`、取值 "WEBDAV"；`config` 才是存 WebDavConfig JSON 的列。
+ * 现在列结构与上游一致，`sourceJson` 不再存在。
+ *
+ * 采用合并导入语义：同主键（id）覆盖、其余新增，本地独有条目保留。
  * 注意：本仓储只服务备份包里 servers.json 的读写，WebDAV 客户端的账号密码
  * 存于 WebDavConfigStore（preferences），读路径不经过本仓储。
  */
 export class ServerRepository {
-  private static readonly selectAll: string =
-    'SELECT `id`, `name`, `type`, `config`, `sortNumber`, `sourceJson` ' +
-    'FROM `servers` ORDER BY `sortNumber` ASC, `id` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `servers` ' +
-    '(`id`, `name`, `type`, `config`, `sortNumber`, `sourceJson`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedServers: Server[] = [];
 
@@ -50,14 +34,7 @@ export class ServerRepository {
   static async load(context: Context): Promise<Server[]> {
     let servers: Server[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(ServerRepository.selectAll);
-      try {
-        servers = ServerRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      servers = await ServerDao.all(context);
     } catch (error) {
       console.error(`服务器配置读取失败：${error instanceof Error ? error.message : String(error)}`);
       servers = [];
@@ -105,17 +82,8 @@ export class ServerRepository {
    */
   static saveOne(context: Context, server: Server): Promise<void> {
     const operation = ServerRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
       try {
-        await store.executeSql(ServerRepository.insertSql, [
-          server.id,
-          server.name,
-          server.type,
-          server.config === undefined ? null : server.config,
-          server.sortNumber,
-          server.sourceJson
-        ]);
+        await ServerDao.insert(context, [server]);
       } catch (error) {
         throw new Error(`服务器配置写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -135,10 +103,8 @@ export class ServerRepository {
   /** 删除单条，对齐上游 `ServerDao.kt` 的 `delete(server)`。 */
   static deleteOne(context: Context, server: Server): Promise<void> {
     const operation = ServerRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
       try {
-        await store.executeSql('DELETE FROM `servers` WHERE `id` = ?', [server.id]);
+        await ServerDao.deleteById(context, server.id);
       } catch (error) {
         throw new Error(`服务器配置删除失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -150,10 +116,10 @@ export class ServerRepository {
   }
 
   /**
-   * 导出为与上游同形的 JSON 数组，直接把每行的 sourceJson 拼起来，绝不二次 stringify。
-   * 与 BookSourceRepository.exportRules 的差异：这里导出前对每行做一次 JSON.parse 校验，
-   * 历史上出现过手工改库/旧版本写入的脏数据，跳过坏行比把坏 JSON 拼进备份包、
-   * 让 Android 端整份解析失败要好。
+   * 导出为与上游同形的 JSON 数组。
+   *
+   * 上游备份走 GSON 序列化整个实体（5 个键，config 为 null 时不输出）；
+   * 这里按上游 `Server.kt` 的字段声明序重建，再拼成数组（2 空格缩进对齐 GSON prettyPrinting）。
    */
   static exportServers(servers: Server[]): string {
     if (servers.length === 0) { return '[]'; }
@@ -161,14 +127,8 @@ export class ServerRepository {
     for (let index = 0; index < servers.length; index++) {
       const server = servers[index];
       if (server === undefined) { continue; }
-      const text = server.sourceJson.trim();
-      if (text.length === 0) { continue; }
-      try {
-        JSON.parse(text);
-      } catch (_) {
-        continue;
-      }
-      parts.push(text);
+      if (!Number.isFinite(server.id)) { continue; }
+      parts.push(ServerRepository.stringify(server));
     }
     if (parts.length === 0) { return '[]'; }
     return `[\n${parts.join(',\n')}\n]`;
@@ -186,15 +146,12 @@ export class ServerRepository {
     }
     try {
       if (trimmed.startsWith('[')) {
-        const items: RawServer[] = JSON.parse(trimmed);
-        if (!Array.isArray(items)) {
-          return { servers: [], skipped: 1 };
-        }
         const servers: Server[] = [];
         const assignedIds: number[] = [];
         let skipped = 0;
-        items.forEach((item: RawServer) => {
-          const server = ServerRepository.toServer(item, assignedIds);
+        const rawItems: string[] = ServerRepository.splitArray(trimmed);
+        rawItems.forEach((itemText: string) => {
+          const server = ServerRepository.toServer(itemText, assignedIds);
           if (server === undefined) {
             skipped += 1;
           } else {
@@ -204,8 +161,7 @@ export class ServerRepository {
         return { servers: servers, skipped: skipped };
       }
       if (trimmed.startsWith('{')) {
-        const single: RawServer = JSON.parse(trimmed);
-        const server = ServerRepository.toServer(single, []);
+        const server = ServerRepository.toServer(trimmed, []);
         if (server === undefined) {
           return { servers: [], skipped: 1 };
         }
@@ -217,32 +173,41 @@ export class ServerRepository {
     return { servers: [], skipped: 1 };
   }
 
-  /** 把一条原始数据转换成服务器配置；不可序列化或形态不符时返回 undefined。 */
-  private static toServer(raw: RawServer, assignedIds: number[]): Server | undefined {
-    if (raw === undefined || raw === null || typeof raw !== 'object') {
-      return undefined;
-    }
-    let sourceJson: string = '';
+  /** 把一条原始 JSON 原文转换成服务器配置；不可序列化或形态不符时返回 undefined。 */
+  private static toServer(json: string, assignedIds: number[]): Server | undefined {
+    let raw: Record<string, Object>;
     try {
-      sourceJson = JSON.stringify(raw);
+      const parsed: Object = JSON.parse(json);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return undefined;
+      }
+      raw = parsed as Record<string, Object>;
     } catch (_) {
       return undefined;
     }
-    let id = typeof raw.id === 'number' && Number.isFinite(raw.id) && raw.id > 0 ? raw.id : Date.now();
+    const rawId = raw['id'];
+    const rawName = raw['name'];
+    const rawType = raw['type'];
+    const rawConfig = raw['config'];
+    const rawSort = raw['sortNumber'];
+    let id = typeof rawId === 'number' && Number.isFinite(rawId) && rawId > 0 ? rawId : Date.now();
     while (assignedIds.includes(id)) {
       id += 1;
     }
     assignedIds.push(id);
-    const server: Server = {
+    // type 上游是枚举名 TEXT；旧备份里可能是数字，按上游唯一取值 WEBDAV 归位。
+    let type: string = 'WEBDAV';
+    if (typeof rawType === 'string' && rawType.length > 0) {
+      type = rawType;
+    }
+    return {
       id: id,
-      name: typeof raw.name === 'string' ? raw.name : '',
-      type: typeof raw.type === 'number' && Number.isFinite(raw.type) ? raw.type : 0,
+      name: typeof rawName === 'string' ? rawName : '',
+      type: type,
       // config 是上游 String?，缺省必须是 undefined（入库写 null），不能给 ''。
-      config: typeof raw.config === 'string' ? raw.config : undefined,
-      sortNumber: typeof raw.sortNumber === 'number' && Number.isFinite(raw.sortNumber) ? raw.sortNumber : 0,
-      sourceJson: sourceJson
+      config: typeof rawConfig === 'string' ? rawConfig : undefined,
+      sortNumber: typeof rawSort === 'number' && Number.isFinite(rawSort) ? rawSort : 0
     };
-    return server;
   }
 
   /** 合并导入：同主键（id）覆盖、其余新增，非法主键计 skipped 后跳过。 */
@@ -275,14 +240,9 @@ export class ServerRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, servers: Server[]): Promise<Server[]> {
     const operation = ServerRepository.saveQueue.then(async (): Promise<Server[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await ServerRepository.replaceAll(store, servers);
-        store.commit();
+        await ServerRepository.replaceAll(context, servers);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`服务器配置写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -293,44 +253,60 @@ export class ServerRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, servers: Server[]): Promise<void> {
-    await store.executeSql('DELETE FROM `servers`');
-    for (let index = 0; index < servers.length; index++) {
-      const server = servers[index];
-      if (server === undefined) { continue; }
-      await store.executeSql(ServerRepository.insertSql, [
-        server.id,
-        server.name,
-        server.type,
-        server.config === undefined ? null : server.config,
-        server.sortNumber,
-        server.sourceJson
-      ]);
-    }
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  private static async replaceAll(context: Context, servers: Server[]): Promise<void> {
+    await ServerDao.deleteAll(context);
+    await ServerDao.insert(context, servers);
   }
 
-  /** 从结果集读出全部配置；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): Server[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const nameIndex = RdbCodec.column(resultSet, 'name');
-    const typeIndex = RdbCodec.column(resultSet, 'type');
-    const configIndex = RdbCodec.column(resultSet, 'config');
-    const sortNumberIndex = RdbCodec.column(resultSet, 'sortNumber');
-    const sourceJsonIndex = RdbCodec.column(resultSet, 'sourceJson');
-    const servers: Server[] = [];
-    while (resultSet.goToNextRow()) {
-      const server: Server = {
-        id: RdbCodec.integer(resultSet, idIndex),
-        name: RdbCodec.text(resultSet, nameIndex),
-        type: RdbCodec.integer(resultSet, typeIndex),
-        config: RdbCodec.optionalText(resultSet, configIndex),
-        sortNumber: RdbCodec.integer(resultSet, sortNumberIndex),
-        sourceJson: RdbCodec.text(resultSet, sourceJsonIndex)
-      };
-      servers.push(server);
+  /** 单条还原成上游 JSON 形状；键序照 Server.kt 字段声明序，null 不输出。 */
+  private static stringify(server: Server): string {
+    const out: Record<string, Object> = {};
+    out['id'] = server.id;
+    out['name'] = server.name;
+    out['type'] = server.type;
+    if (server.config !== undefined && server.config !== null) { out['config'] = server.config; }
+    out['sortNumber'] = server.sortNumber;
+    return JSON.stringify(out, null, 2);
+  }
+
+  /** 把顶层数组拆成每个元素的原文，逐条解析；单条坏数据只影响它自己。 */
+  private static splitArray(text: string): string[] {
+    const result: string[] = [];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let start = -1;
+    for (let index = 0; index < text.length; index++) {
+      const ch = text.charAt(index);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        continue;
+      }
+      if (ch === '{' || ch === '[') {
+        if (depth === 0) { start = index; }
+        depth += 1;
+        continue;
+      }
+      if (ch === '}' || ch === ']') {
+        depth -= 1;
+        if (depth === 0 && start >= 0) {
+          result.push(text.substring(start, index + 1));
+          start = -1;
+        }
+      }
     }
-    return servers;
+    return result;
   }
 
   private static copyServer(server: Server): Server {
@@ -339,8 +315,7 @@ export class ServerRepository {
       name: server.name,
       type: server.type,
       config: server.config,
-      sortNumber: server.sortNumber,
-      sourceJson: server.sourceJson
+      sortNumber: server.sortNumber
     };
   }
 

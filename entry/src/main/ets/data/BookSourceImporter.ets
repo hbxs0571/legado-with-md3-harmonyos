@@ -1,4 +1,5 @@
 import { BookSource } from '../model/BookSource';
+import { BookSourceCodec } from './codec/BookSourceCodec';
 
 /** 导入解析结果。skipped 记录无法解析成合法条目的数量，供界面如实反馈。 */
 export interface BookSourceImportParse {
@@ -6,48 +7,13 @@ export interface BookSourceImportParse {
   skipped: number;
 }
 
-/** 单条原始书源；字段全部可选，兼容不同来源的缺省。嵌套 rule 字段用 Record 承接。 */
-interface RawBookSource {
-  bookSourceUrl?: string;
-  bookSourceName?: string;
-  bookSourceGroup?: string;
-  bookSourceType?: number;
-  bookUrlPattern?: string;
-  customOrder?: number;
-  enabled?: boolean;
-  enabledExplore?: boolean;
-  jsLib?: string;
-  enabledCookieJar?: boolean;
-  concurrentRate?: string;
-  header?: string;
-  loginUrl?: string;
-  loginUi?: string;
-  loginCheckJs?: string;
-  coverDecodeJs?: string;
-  bookSourceComment?: string;
-  variableComment?: string;
-  lastUpdateTime?: number;
-  respondTime?: number;
-  weight?: number;
-  exploreUrl?: string;
-  exploreScreen?: string;
-  ruleExplore?: Record<string, Object>;
-  searchUrl?: string;
-  ruleSearch?: Record<string, Object>;
-  ruleBookInfo?: Record<string, Object>;
-  ruleToc?: Record<string, Object>;
-  ruleContent?: Record<string, Object>;
-  ruleReview?: Record<string, Object>;
-  eventListener?: boolean;
-  customButton?: boolean;
-  homepageModules?: string;
-}
-
 /**
  * 解析 bookSource.json，与上游 Restore.kt 的 fileToListT<BookSource> 对齐。
+ *
  * 只保留数组与单对象两种文本分支：本地没有网络能力，也没有把 URI 传进来的入口。
- * 整条条目原样存 sourceJson；enabledExplore / enabledCookieJar 等仅在 JSON 里的字段
- * 不做兜底、不回写，原样随 sourceJson 往返（GSON 省略 null 的语义）。
+ * 上游 33 个字段逐列落库（批1 结构对齐后不再有 sourceJson 折叠列）：六个 rule 字段
+ * 由 codec 转成 JSON 文本存列（等价于上游 `BookSource.Converters` 的 `GSON.toJson`），
+ * 其余标量逐字段落列。未知字段在 rule 文本里原样保留，不丢。
  */
 export class BookSourceImporter {
   static parse(text: string): BookSourceImportParse {
@@ -57,15 +23,12 @@ export class BookSourceImporter {
     }
     try {
       if (trimmed.startsWith('[')) {
-        const items: RawBookSource[] = JSON.parse(trimmed);
-        if (!Array.isArray(items)) {
-          return { rules: [], skipped: 1 };
-        }
         const rules: BookSource[] = [];
         let skipped = 0;
-        items.forEach((item: RawBookSource) => {
-          const rule = BookSourceImporter.toRule(item);
-          if (rule === undefined) {
+        const rawItems: string[] = BookSourceImporter.splitArray(trimmed);
+        rawItems.forEach((itemText: string) => {
+          const rule = BookSourceCodec.parse(itemText);
+          if (rule === null) {
             skipped += 1;
           } else {
             rules.push(rule);
@@ -74,9 +37,8 @@ export class BookSourceImporter {
         return { rules: rules, skipped: skipped };
       }
       if (trimmed.startsWith('{')) {
-        const single: RawBookSource = JSON.parse(trimmed);
-        const rule = BookSourceImporter.toRule(single);
-        if (rule === undefined) {
+        const rule = BookSourceCodec.parse(trimmed);
+        if (rule === null) {
           return { rules: [], skipped: 1 };
         }
         return { rules: [rule], skipped: 0 };
@@ -87,31 +49,45 @@ export class BookSourceImporter {
     return { rules: [], skipped: 1 };
   }
 
-  /** 把一条原始数据转换成书源；bookSourceUrl 为空的条目没有落库依据，按无效跳过。 */
-  private static toRule(raw: RawBookSource): BookSource | undefined {
-    if (raw === undefined || raw === null) {
-      return undefined;
+  /**
+   * 把顶层数组拆成每个元素的原文，逐条交给 codec 解析。
+   * 这样单条坏数据只影响它自己（对齐上游 runCatching 的逐条语义），不会让整个文件解析失败。
+   */
+  private static splitArray(text: string): string[] {
+    const result: string[] = [];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let start = -1;
+    for (let index = 0; index < text.length; index++) {
+      const ch = text.charAt(index);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        continue;
+      }
+      if (ch === '{' || ch === '[') {
+        if (depth === 0) { start = index; }
+        depth += 1;
+        continue;
+      }
+      if (ch === '}' || ch === ']') {
+        depth -= 1;
+        if (depth === 0 && start >= 0) {
+          result.push(text.substring(start, index + 1));
+          start = -1;
+        }
+      }
     }
-    const key = typeof raw.bookSourceUrl === 'string' ? raw.bookSourceUrl : '';
-    if (key.length === 0) {
-      return undefined;
-    }
-    // sourceJson 先序列化校验：坏对象不许入库，否则整个导出数组会语法错误。
-    let sourceJson: string = '';
-    try {
-      sourceJson = JSON.stringify(raw);
-    } catch (_) {
-      return undefined;
-    }
-    const rule: BookSource = {
-      bookSourceUrl: key,
-      bookSourceName: typeof raw.bookSourceName === 'string' ? raw.bookSourceName : '',
-      bookSourceGroup: typeof raw.bookSourceGroup === 'string' ? raw.bookSourceGroup : undefined,
-      bookSourceType: typeof raw.bookSourceType === 'number' && Number.isFinite(raw.bookSourceType) ? raw.bookSourceType : 0,
-      enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
-      customOrder: typeof raw.customOrder === 'number' && Number.isFinite(raw.customOrder) ? raw.customOrder : 0,
-      sourceJson: sourceJson
-    };
-    return rule;
+    return result;
   }
 }

@@ -54,9 +54,9 @@ export function normalizeAuthorName(author: string): string {
 
 export class RelatedBooksService {
   /**
-   * 从本地书源原始 JSON 里读 `ruleBookInfo.relatedBooks`。
+   * 从书源的 `ruleBookInfo` 列里读 `relatedBooks`。
    * 上游 `RelatedBooks.load` 传的就是 `source.ruleBookInfo?.relatedBooks`；
-   * 本地引擎投影会丢掉这个字段，所以改从 sourceJson 现取。
+   * 本地引擎投影会丢掉这个字段，所以直接读实体列（批1 起 `ruleBookInfo` 是独立列，存 JSON 文本）。
    */
   static relatedBooksJson(sourceUrl: string): string {
     const all: LocalBookSource[] = BookSourceRepository.getAll();
@@ -65,9 +65,12 @@ export class RelatedBooksService {
         continue;
       }
       try {
-        const root = JSON.parse(local.sourceJson) as Record<string, Object>;
-        const ruleBookInfo = root['ruleBookInfo'];
-        if (ruleBookInfo === undefined || ruleBookInfo === null) {
+        const text = (local.ruleBookInfo ?? '').trim();
+        if (text.length === 0) {
+          return '';
+        }
+        const ruleBookInfo: Object = JSON.parse(text);
+        if (ruleBookInfo === null || typeof ruleBookInfo !== 'object' || Array.isArray(ruleBookInfo)) {
           return '';
         }
         const value = (ruleBookInfo as Record<string, Object>)['relatedBooks'];

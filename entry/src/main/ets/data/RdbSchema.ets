@@ -1,4 +1,5 @@
 import { relationalStore } from '@kit.ArkData';
+import { RdbMigrations } from './migrations/RdbMigrations';
 
 /**
  * 建表 SQL 与版本管理。
@@ -14,7 +15,11 @@ import { relationalStore } from '@kit.ArkData';
  */
 export class RdbSchema {
   /** 当前 schema 版本，与 RdbStore.version 比对决定是否建表。ZIP 兼容总账批 3 追加五张 G2 表（dictRules / homepage_modules / homepage_custom_sets / highlight_tag_rules / tag_group_rules）后升到 4；httpTTS 数据层追加 `httpTTS` 与 `read_aloud_voices` 两张表及一个唯一索引后升到 5；老库靠 ensure() 里的 IF NOT EXISTS 补齐；books 表补 format 列后升到 6；第七批（server 类）追加 `servers` 表与排序索引后升到 7；第八批（高亮规则边框）给 highlightRules 补 borderColor / borderWidth / borderRadius 三列后升到 8；朗读批 8 给 httpTTS 补 textParam / speedParam / toneParam 三个本地扩展列后升到 9。v10：知识库批追加 `book_character_profiles` / `book_character_relations` / `book_character_events` / `book_knowledge_entries` / `book_outline_nodes` 五张表与其索引（同批 `keyboardAssists` 表也在这次升级里）。v11：备份功能盘查批追加 `search_keywords` 表与其唯一索引（上游 SearchKeyword.kt 的实体表）。v12：探索页批追加 `searchBooks` 表与其 bookUrl 唯一索引、origin 普通索引（上游 SearchBook.kt 的实体表）。v13：RSS 阅读链路批追加 `rssArticles` / `rssReadRecords` 两表与 rssReadRecords 的 origin 索引（上游 RssArticle.kt / RssReadRecord.kt 的实体表）。v13 同批追加 cast 三表（chapter_role_assignments / cast_characters / bgm_scene_marks）与其索引（上游 ChapterRoleAssignment.kt / CastCharacter.kt / BgmSceneMark.kt 的实体表）。v14：云 TTS 批追加 `cloud_tts_engines` 表与其 (provider, enabled) 索引（上游 CloudTtsEngineEntity.kt 的实体表）。v15：音色绑定批追加 `book_voice_bindings` 表与其两个索引（上游 ReadAloudSpeech.kt:48-70 的 BookVoiceBindingEntity）。v16：角色声音池批追加 `voice_pool_groups` / `voice_pools` / `voice_pool_members` 三表与其索引（上游 VoicePoolEntities.kt 的三个实体表；分组可嵌套、池成员是多对多独立表）。v17：背景音乐池批追加 `bgm_pool_groups` / `bgm_pools` / `bgm_pool_members` / `bgm_tracks` 四表与其索引（上游 BgmPoolEntities.kt 的四个实体表；配乐库扁平、池成员多对多、分组可嵌套）。v18：变声器批追加 `voice_effect_presets` 表与其 (enabled, order) 索引（上游 VoiceEffectPreset.kt 的实体表；主键用名字而不是 id，角色表按名字引用，导库换设备后仍认得）。v19：正则角色批追加 `regex_cast_rules` / `regex_cast_groups` 两表与其索引（上游 RegexCastRule.kt / RegexCastGroup.kt 的实体表；规则自增 id、分组用 UUID 且 (parentId, name) 唯一）。v20：AI 助手批追加 `ai_provider_profiles` / `ai_model_profiles` / `ai_chat_conversations` / `ai_chat_messages` / `ai_memory` / `ai_artifacts` / `ai_prompt_presets` / `ai_task_presets` 八张表与其索引（上游 data/entities/ 下八个 AI Room 实体；ai_memory 是复合主键 conversationId + key）。v21：听书音频下载批追加 `read_aloud_audio_downloads` 表与其 bookUrl 索引（上游 ReadAloudAudioDownload.kt 的 Room 实体；复合主键 bookUrl + chapterIndex，files 是本章音频文件名清单）。v22：AI 声道分析批追加 `chapter_speech_analysis` / `chapter_speech_segments` 两表与其索引（上游 data/entities/ReadAloudSpeech.kt:70-130 的两个 Room 实体；分析表主键 id、按 bookUrl + chapterIndex + contentHash + resolverVersion 唯一，片段表主键 id、按 analysisId + paragraphIndex + start + end 唯一）。 */
-  static readonly version: number = 22;
+  /**
+   * v23：架构对齐批 1 —— 补齐上游有、本地缺失的四张表
+   * （book_cast_memory / caches / cookies / exact_chapter_page_counts）。
+   */
+  static readonly version: number = 24;
 
   /** bookmarks：上游 Bookmark.kt，主键 time，索引 (bookName, bookAuthor)。 */
   static readonly createBookmarks: string =
@@ -905,67 +910,169 @@ export class RdbSchema {
 
 
   // 第六批（ZIP 总账 A 组四类）：无外键依赖，追加在末尾即可。
-  // 四张表都存 sourceJson（整条条目的 JSON 文本）做往返真值，
-  // 前面几列是它的派生列，只供 SQL 排序与筛选，不单独写。
+  //
+  // 批1 结构对齐：book_sources 由「7 列 + sourceJson 折叠」改为上游 BookSource.kt 的 33 列。
+  // 上游六个 rule 字段（ruleExplore/ruleSearch/ruleBookInfo/ruleToc/ruleContent/ruleReview）
+  // 本身就是 @TypeConverter 把 GSON 转成 TEXT 存列的（BookSource.kt:285-330），
+  // 所以展开成列正是上游原生结构，不是近似实现。
+  // 删掉 sourceJson 列的理由：它与这 33 列构成双份真值，上游 DAO 的
+  // `update book_sources set enabled = 0` 只改列、不会同步 JSON，JSON 立刻变脏。
   static readonly createBookSources: string =
     'CREATE TABLE IF NOT EXISTS `book_sources` (' +
     '`bookSourceUrl` TEXT NOT NULL, ' +
     '`bookSourceName` TEXT NOT NULL DEFAULT \'\', ' +
     '`bookSourceGroup` TEXT, ' +
     '`bookSourceType` INTEGER NOT NULL DEFAULT 0, ' +
-    '`enabled` INTEGER NOT NULL DEFAULT 1, ' +
+    '`bookUrlPattern` TEXT, ' +
     '`customOrder` INTEGER NOT NULL DEFAULT 0, ' +
-    '`sourceJson` TEXT NOT NULL DEFAULT \'\', ' +
+    '`enabled` INTEGER NOT NULL DEFAULT 1, ' +
+    '`enabledExplore` INTEGER NOT NULL DEFAULT 1, ' +
+    '`jsLib` TEXT, ' +
+    '`enabledCookieJar` INTEGER, ' +
+    '`concurrentRate` TEXT, ' +
+    '`header` TEXT, ' +
+    '`loginUrl` TEXT, ' +
+    '`loginUi` TEXT, ' +
+    '`loginCheckJs` TEXT, ' +
+    '`coverDecodeJs` TEXT, ' +
+    '`bookSourceComment` TEXT, ' +
+    '`variableComment` TEXT, ' +
+    '`lastUpdateTime` INTEGER NOT NULL DEFAULT 0, ' +
+    '`respondTime` INTEGER NOT NULL DEFAULT 180000, ' +
+    '`weight` INTEGER NOT NULL DEFAULT 0, ' +
+    '`exploreUrl` TEXT, ' +
+    '`exploreScreen` TEXT, ' +
+    '`ruleExplore` TEXT, ' +
+    '`searchUrl` TEXT, ' +
+    '`ruleSearch` TEXT, ' +
+    '`ruleBookInfo` TEXT, ' +
+    '`ruleToc` TEXT, ' +
+    '`ruleContent` TEXT, ' +
+    '`ruleReview` TEXT, ' +
+    '`eventListener` INTEGER NOT NULL DEFAULT 0, ' +
+    '`customButton` INTEGER NOT NULL DEFAULT 0, ' +
+    '`homepageModules` TEXT, ' +
     'PRIMARY KEY(`bookSourceUrl`)' +
     ')';
 
+  static readonly createBookSourcesUrlIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_book_sources_bookSourceUrl ON `book_sources` (`bookSourceUrl`)';
+
+  // 上游 `data/entities/BookSourcePart.kt` 是 `@DatabaseView("book_sources_part")`，
+  // BookSourceDao 有 19 个方法直接查这个视图（列表页只取 11 列，不把六个 rule 大字段捞出来）。
+  // 视图列与上游一字不差：hasLoginUrl / hasExploreUrl 是把「非空且非空白」折成布尔。
+  // 注意视图在 ensure() 里最后重建（见下方 createViews），不能放进 allStatements：
+  // v24 迁移会 RENAME/DROP book_sources，视图引用会跟着漂走或悬空。
+  static readonly createBookSourcesPartView: string =
+    'CREATE VIEW IF NOT EXISTS `book_sources_part` AS select ' +
+    'bookSourceUrl, bookSourceName, bookSourceGroup, customOrder, enabled, enabledExplore, ' +
+    '(loginUrl is not null and trim(loginUrl) <> \'\') hasLoginUrl, ' +
+    'lastUpdateTime, respondTime, weight, ' +
+    '(exploreUrl is not null and trim(exploreUrl) <> \'\') hasExploreUrl ' +
+    'from book_sources';
+
+  static readonly dropBookSourcesPartView: string =
+    'DROP VIEW IF EXISTS `book_sources_part`';
+
+  // 批1 结构对齐：rssSources 由「6 列 + sourceJson 折叠」改为上游 RssSource.kt 的 45 列。
+  // 上游这 45 列全是标量或 String?，没有 @TypeConverter，逐列建即可。
+  // 删 sourceJson 的理由同 book_sources：与列构成双份真值。
   static readonly createRssSources: string =
     'CREATE TABLE IF NOT EXISTS `rssSources` (' +
     '`sourceUrl` TEXT NOT NULL, ' +
     '`sourceName` TEXT NOT NULL DEFAULT \'\', ' +
+    '`sourceIcon` TEXT NOT NULL DEFAULT \'\', ' +
     '`sourceGroup` TEXT, ' +
+    '`sourceComment` TEXT, ' +
     '`enabled` INTEGER NOT NULL DEFAULT 1, ' +
+    '`variableComment` TEXT, ' +
+    '`jsLib` TEXT, ' +
+    '`enabledCookieJar` INTEGER, ' +
+    '`concurrentRate` TEXT, ' +
+    '`header` TEXT, ' +
+    '`loginUrl` TEXT, ' +
+    '`loginUi` TEXT, ' +
+    '`loginCheckJs` TEXT, ' +
+    '`coverDecodeJs` TEXT, ' +
+    '`sortUrl` TEXT, ' +
+    '`singleUrl` INTEGER NOT NULL DEFAULT 0, ' +
+    '`articleStyle` INTEGER NOT NULL DEFAULT 0, ' +
+    '`ruleArticles` TEXT, ' +
+    '`ruleNextPage` TEXT, ' +
+    '`ruleTitle` TEXT, ' +
+    '`rulePubDate` TEXT, ' +
+    '`ruleDescription` TEXT, ' +
+    '`ruleImage` TEXT, ' +
+    '`ruleLink` TEXT, ' +
+    '`ruleContent` TEXT, ' +
+    '`contentWhitelist` TEXT, ' +
+    '`contentBlacklist` TEXT, ' +
+    '`shouldOverrideUrlLoading` TEXT, ' +
+    '`style` TEXT, ' +
+    '`enableJs` INTEGER NOT NULL DEFAULT 1, ' +
+    '`loadWithBaseUrl` INTEGER NOT NULL DEFAULT 1, ' +
+    '`injectJs` TEXT, ' +
+    '`preloadJs` TEXT, ' +
+    '`startHtml` TEXT, ' +
+    '`startStyle` TEXT, ' +
+    '`startJs` TEXT, ' +
+    '`showWebLog` INTEGER NOT NULL DEFAULT 0, ' +
+    '`lastUpdateTime` INTEGER NOT NULL DEFAULT 0, ' +
     '`customOrder` INTEGER NOT NULL DEFAULT 0, ' +
-    '`sourceJson` TEXT NOT NULL DEFAULT \'\', ' +
+    '`type` INTEGER NOT NULL DEFAULT 0, ' +
+    '`preload` INTEGER NOT NULL DEFAULT 0, ' +
+    '`cacheFirst` INTEGER NOT NULL DEFAULT 0, ' +
+    '`searchUrl` TEXT, ' +
+    "`redirectPolicy` TEXT NOT NULL DEFAULT 'ASK_CROSS_ORIGIN', " +
     'PRIMARY KEY(`sourceUrl`)' +
     ')';
 
+  static readonly createRssSourcesUrlIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_rssSources_sourceUrl ON `rssSources` (`sourceUrl`)';
+
+  // 批1 结构对齐：照抄上游 Room 导出的权威 schema（schemas/.../133.json 的 createSql）。
+  // 三处此前与上游不一致，已按 schema 纠正：
+  // ①列名 `group` 而非 groupName（上游用反引号包裹关键字，可以直接用）；
+  // ②title/sort 上游是 NOT NULL 无默认值，本地多写了 DEFAULT ''，去掉；
+  // ③删掉 sourceJson 列（与列构成双份真值）。
   static readonly createRssStars: string =
     'CREATE TABLE IF NOT EXISTS `rssStars` (' +
     '`origin` TEXT NOT NULL, ' +
-    '`link` TEXT NOT NULL, ' +
-    '`title` TEXT NOT NULL DEFAULT \'\', ' +
-    '`groupName` TEXT NOT NULL DEFAULT \'默认分组\', ' +
-    '`sort` TEXT NOT NULL DEFAULT \'\', ' +
-    '`starTime` INTEGER NOT NULL DEFAULT 0, ' +
-    '`type` INTEGER NOT NULL DEFAULT 0, ' +
-    '`durPos` INTEGER NOT NULL DEFAULT 0, ' +
-    '`sourceJson` TEXT NOT NULL DEFAULT \'\', ' +
-    'PRIMARY KEY(`origin`, `link`)' +
-    ')';
-
-  /**
-   * 批8 D 组（RSS 阅读链路）：对齐上游 RssArticle.kt
-   * `@Entity(tableName = "rssArticles", primaryKeys = ["origin", "link", "sort"])`。
-   *
-   * 两处必须照抄上游：① `order` 是 SQL 关键字，列名带反引号；② 上游 `group` 也是关键字，
-   * 本地列名改 groupName（与 rssStars 同口径，JSON 里仍是 group）。
-   * `read` 列上游标了 @ColumnInfo(defaultValue = "0")，但它不在 rssArticles 里取真值——
-   * `RssArticleDao.flowByOriginSort` 是左连接 rssReadRecords 得出的，本地同样只建列不用列。
-   */
-  static readonly createRssArticles: string =
-    'CREATE TABLE IF NOT EXISTS `rssArticles` (' +
-    '`origin` TEXT NOT NULL, ' +
-    '`link` TEXT NOT NULL, ' +
     '`sort` TEXT NOT NULL, ' +
-    '`title` TEXT NOT NULL DEFAULT \'\', ' +
-    '`order` INTEGER NOT NULL DEFAULT 0, ' +
+    '`title` TEXT NOT NULL, ' +
+    '`starTime` INTEGER NOT NULL, ' +
+    '`link` TEXT NOT NULL, ' +
     '`pubDate` TEXT, ' +
     '`description` TEXT, ' +
     '`content` TEXT, ' +
     '`image` TEXT, ' +
-    '`groupName` TEXT NOT NULL DEFAULT \'默认分组\', ' +
-    '`read` INTEGER NOT NULL DEFAULT 0, ' +
+    "`group` TEXT NOT NULL DEFAULT '默认分组', " +
+    '`variable` TEXT, ' +
+    '`type` INTEGER NOT NULL DEFAULT 0, ' +
+    '`durPos` INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(`origin`, `link`)' +
+    ')';
+
+  /**
+   * 批8 D 组（RSS 阅读链路）：对齐上游 RssArticle.kt。
+   * 批1 按 Room 权威 schema（133.json）纠正三处：①列名 `group` 而非 groupName；
+   * ②`order` 是 INTEGER NOT NULL 无默认值；③删掉多余的默认值写法。
+   * `read` 列上游标了 @ColumnInfo(defaultValue = "0")，但真值来自左连接 rssReadRecords，
+   * 本地同样只建列不用列。
+   */
+  static readonly createRssArticles: string =
+    'CREATE TABLE IF NOT EXISTS `rssArticles` (' +
+    '`origin` TEXT NOT NULL, ' +
+    '`sort` TEXT NOT NULL, ' +
+    '`title` TEXT NOT NULL, ' +
+    '`order` INTEGER NOT NULL, ' +
+    '`link` TEXT NOT NULL, ' +
+    '`pubDate` TEXT, ' +
+    '`description` TEXT, ' +
+    '`content` TEXT, ' +
+    '`image` TEXT, ' +
+    "`group` TEXT NOT NULL DEFAULT '默认分组', " +
+    '`read` INTEGER NOT NULL, ' +
     '`variable` TEXT, ' +
     '`type` INTEGER NOT NULL DEFAULT 0, ' +
     '`durPos` INTEGER NOT NULL DEFAULT 0, ' +
@@ -994,29 +1101,32 @@ export class RdbSchema {
   static readonly createRssReadRecordsIndex: string =
     'CREATE INDEX IF NOT EXISTS index_rssReadRecords_origin ON `rssReadRecords` (`origin`)';
 
+  // 批1 结构对齐：照抄上游 Room 权威 schema（133.json）。
+  // 末列上游叫 `update`（不是 sourceJson），且七列全部 NOT NULL 无默认值。
   static readonly createRuleSubs: string =
     'CREATE TABLE IF NOT EXISTS `ruleSubs` (' +
     '`id` INTEGER NOT NULL, ' +
-    '`name` TEXT NOT NULL DEFAULT \'\', ' +
-    '`url` TEXT NOT NULL DEFAULT \'\', ' +
-    '`type` INTEGER NOT NULL DEFAULT 0, ' +
-    '`customOrder` INTEGER NOT NULL DEFAULT 0, ' +
-    '`autoUpdate` INTEGER NOT NULL DEFAULT 0, ' +
-    '`sourceJson` TEXT NOT NULL DEFAULT \'\', ' +
+    '`name` TEXT NOT NULL, ' +
+    '`url` TEXT NOT NULL, ' +
+    '`type` INTEGER NOT NULL, ' +
+    '`customOrder` INTEGER NOT NULL, ' +
+    '`autoUpdate` INTEGER NOT NULL, ' +
+    '`update` INTEGER NOT NULL, ' +
     'PRIMARY KEY(`id`)' +
     ')';
 
   // 第七批（server 类）：servers.json 的 AES 往返需要落库；无外键依赖，追加在末尾即可。
   // id 不加 AUTOINCREMENT：上游由客户端 System.currentTimeMillis() 生成，恢复备份要保留原值，
   // 重新分配会让同一台设备的多条记录互相覆盖。config 不带 NOT NULL：上游是 String?，null 表示尚未配置。
+  // 批1 结构对齐：照抄上游 Room 权威 schema（133.json）——`type` 是 TEXT（存枚举名如 WEBDAV），
+  // 不是 INTEGER；name/sortNumber 无默认值；没有 sourceJson 列。
   static readonly createServers: string =
     'CREATE TABLE IF NOT EXISTS `servers` (' +
     '`id` INTEGER NOT NULL, ' +
-    "`name` TEXT NOT NULL DEFAULT '', " +
-    '`type` INTEGER NOT NULL DEFAULT 0, ' +
+    '`name` TEXT NOT NULL, ' +
+    '`type` TEXT NOT NULL, ' +
     '`config` TEXT, ' +
-    '`sortNumber` INTEGER NOT NULL DEFAULT 0, ' +
-    "`sourceJson` TEXT NOT NULL DEFAULT '', " +
+    '`sortNumber` INTEGER NOT NULL, ' +
     'PRIMARY KEY(`id`)' +
     ')';
 
@@ -1320,6 +1430,73 @@ export class RdbSchema {
     'ON chapter_speech_segments (characterId)';
 
   /** 全部建表语句，按依赖顺序排列。 */
+  // ===== v23：补齐上游有、本地缺失的四张表（架构对齐批 1） =====
+  // 这四张表上游 AppDatabase.kt 里都有，本地此前一直没建，导致四处功能被迫降级：
+  //   1) book_cast_memory 缺表 → 朗读角色演出档案恒为空（ReadAloudCueRouter.ets:147 明写「本地没有该表」）
+  //   2) caches 缺表        → 书源变量缓存与登录态只能另起 preferences 文件（CoverRuleRepository.ets:16）
+  //   3) cookies 缺表       → WebDAV / 书源 Cookie 无处持久化
+  //   4) exact_chapter_page_counts 缺表 → 精确翻页缓存无法落盘，每次重排都要重算
+
+  /**
+   * book_cast_memory：上游 BookCastMemory.kt（`@Entity(tableName = "book_cast_memory")`）。
+   * 主键 bookUrl（一本书一条），memory 是 AI 维护的人物档案文本，updatedAt 为回写时间。
+   */
+  static readonly createBookCastMemory: string =
+    'CREATE TABLE IF NOT EXISTS book_cast_memory (' +
+    'bookUrl TEXT NOT NULL, ' +
+    "memory TEXT NOT NULL DEFAULT '', " +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(bookUrl))';
+
+  /**
+   * caches：上游 Cache.kt（`@Entity(tableName = "caches", indices = [(Index(value = ["key"], unique = true))])`）。
+   * `key` 是 SQLite 保留字，必须反引号。value 可空（上游 String? = null），deadline 0 表示永不过期。
+   */
+  static readonly createCaches: string =
+    'CREATE TABLE IF NOT EXISTS caches (' +
+    '`key` TEXT NOT NULL, ' +
+    '`value` TEXT, ' +
+    '`deadline` INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(`key`))';
+
+  static readonly createCachesKeyIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_caches_key ON caches (`key`)';
+
+  /**
+   * cookies：上游 Cookie.kt（`@Entity(tableName = "cookies", indices = [(Index(value = ["url"], unique = true))])`）。
+   * url 作主键；含 `|` 的行是 OkHttp 的 CookieJar 记录，与书源自定义 Cookie 共表。
+   */
+  static readonly createCookies: string =
+    'CREATE TABLE IF NOT EXISTS cookies (' +
+    'url TEXT NOT NULL, ' +
+    "cookie TEXT NOT NULL DEFAULT '', " +
+    'PRIMARY KEY(url))';
+
+  static readonly createCookiesUrlIndex: string =
+    'CREATE UNIQUE INDEX IF NOT EXISTS index_cookies_url ON cookies (url)';
+
+  /**
+   * exact_chapter_page_counts：上游 ExactChapterPageCountEntity.kt。
+   * 复合主键 (bookId, chapterId, layoutSignature)，索引 (bookId, layoutSignature)，
+   * 外键 bookId → books.bookUrl 且 CASCADE。relationalStore 默认不开 PRAGMA foreign_keys，
+   * 所以外键只作声明（同 chapters / searchBooks 的处理），级联删除由调用方保证。
+   */
+  static readonly createExactChapterPageCounts: string =
+    'CREATE TABLE IF NOT EXISTS exact_chapter_page_counts (' +
+    'bookId TEXT NOT NULL, ' +
+    'chapterId TEXT NOT NULL, ' +
+    'chapterIndex INTEGER NOT NULL DEFAULT 0, ' +
+    'contentHash INTEGER NOT NULL DEFAULT 0, ' +
+    'layoutSignature INTEGER NOT NULL DEFAULT 0, ' +
+    'engineVersion INTEGER NOT NULL DEFAULT 0, ' +
+    'pageCount INTEGER NOT NULL DEFAULT 0, ' +
+    'updatedAt INTEGER NOT NULL DEFAULT 0, ' +
+    'PRIMARY KEY(bookId, chapterId, layoutSignature))';
+
+  static readonly createExactChapterPageCountsLayoutIndex: string =
+    'CREATE INDEX IF NOT EXISTS index_exact_chapter_page_counts_bookId_layoutSignature ' +
+    'ON exact_chapter_page_counts (bookId, layoutSignature)';
+
   private static readonly allStatements: string[] = [
     RdbSchema.createBookmarks,
     RdbSchema.createBookmarksIndex,
@@ -1358,7 +1535,9 @@ export class RdbSchema {
     RdbSchema.createReadAloudVoicesUniqueIndex,
     // 第六批（A 组四类数据层）：无外键依赖，追加在末尾即可
     RdbSchema.createBookSources,
+    RdbSchema.createBookSourcesUrlIndex,
     RdbSchema.createRssSources,
+    RdbSchema.createRssSourcesUrlIndex,
     RdbSchema.createRssStars,
     // 批8 D 组：RSS 阅读链路两表；索引排在表之后
     RdbSchema.createRssArticles,
@@ -1470,7 +1649,15 @@ export class RdbSchema {
     RdbSchema.createAiPromptPresetsTaskIndex,
     RdbSchema.createAiTaskPresets,
     RdbSchema.createAiTaskPresetsTaskIndex,
-    RdbSchema.createAiTaskPresetsModelIndex
+    RdbSchema.createAiTaskPresetsModelIndex,
+    // v23（架构对齐批 1）：补齐上游有、本地缺失的四张表
+    RdbSchema.createBookCastMemory,
+    RdbSchema.createCaches,
+    RdbSchema.createCachesKeyIndex,
+    RdbSchema.createCookies,
+    RdbSchema.createCookiesUrlIndex,
+    RdbSchema.createExactChapterPageCounts,
+    RdbSchema.createExactChapterPageCountsLayoutIndex
   ];
 
   /**
@@ -1484,42 +1671,15 @@ export class RdbSchema {
       if (statement === undefined) { continue; }
       await store.executeSql(statement);
     }
-    // books.format 是后加的列：CREATE TABLE IF NOT EXISTS 不会给老库补列，
-    // 必须单独 ALTER；ensure() 会被反复调用，所以只能靠吞「duplicate column」做到幂等。
-    try {
-      await store.executeSql("ALTER TABLE books ADD COLUMN format TEXT NOT NULL DEFAULT ''");
-    } catch (_) {
-      // 列已存在（duplicate column name）是正常路径，不记错误
-    }
-    // highlightRules 三个边框列是后加的：CREATE TABLE IF NOT EXISTS 不会给老库补列。
-    // 与 books.format 同样靠吞「duplicate column」做到幂等。
-    try {
-      await store.executeSql("ALTER TABLE highlightRules ADD COLUMN borderColor INTEGER");
-    } catch (_) {
-      // 列已存在（duplicate column name）是正常路径，不记错误
-    }
-    try {
-      await store.executeSql("ALTER TABLE highlightRules ADD COLUMN borderWidth REAL NOT NULL DEFAULT 1");
-    } catch (_) {
-    }
-    try {
-      await store.executeSql("ALTER TABLE highlightRules ADD COLUMN borderRadius REAL NOT NULL DEFAULT 4");
-    } catch (_) {
-    }
-    // 朗读批 8：httpTTS 三个本地扩展列。老库靠吞「duplicate column」做到幂等，
-    // 新库 createHttpTts 已含这三列、ALTER 走到 duplicate 分支被吞，两条路径都安全。
-    try {
-      await store.executeSql("ALTER TABLE httpTTS ADD COLUMN textParam TEXT NOT NULL DEFAULT 'text'");
-    } catch (_) {
-    }
-    try {
-      await store.executeSql("ALTER TABLE httpTTS ADD COLUMN speedParam TEXT NOT NULL DEFAULT 'speed'");
-    } catch (_) {
-    }
-    try {
-      await store.executeSql("ALTER TABLE httpTTS ADD COLUMN toneParam TEXT NOT NULL DEFAULT 'tone'");
-    } catch (_) {
-    }
+    // 视图必须在迁移前拆掉：v24 对 book_sources 做 RENAME → 建新表 → DROP 旧表，
+    // 视图还挂在旧表上会被 SQLite 一起改写或留下悬空引用。迁移跑完再重建。
+    await store.executeSql(RdbSchema.dropBookSourcesPartView);
+    // 补列与改数据归 data/migrations/：建表语句是 IF NOT EXISTS，对老库里既有的表不生效，
+    // 后加的列只能靠 ALTER 补，而 ALTER 重复执行会抛 duplicate column。
+    // 这段原本是七条吞异常的 ALTER 挤在 ensure() 里，看不出某一列是哪一版加的，
+    // 也没法回答「用户的库停在哪一版」。现在按版本收进 migrations，先建表后补列。
+    await RdbMigrations.upgrade(store, RdbSchema.version);
+    await store.executeSql(RdbSchema.createBookSourcesPartView);
     if (store.version !== RdbSchema.version) {
       store.version = RdbSchema.version;
     }

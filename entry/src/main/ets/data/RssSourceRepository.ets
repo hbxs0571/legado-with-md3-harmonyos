@@ -1,8 +1,6 @@
-import { relationalStore } from '@kit.ArkData';
 import { RssSource } from '../model/RssSource';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RssSourceDao } from './dao/RssSourceDao';
+import { RssSourceCodec } from './codec/RssSourceCodec';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface RssSourceImportOutcome {
@@ -12,20 +10,18 @@ export interface RssSourceImportOutcome {
 }
 
 /**
- * RSS 订阅源仓储，对齐上游 `rssSources` 表（Room 实体 RssSource.kt）。
- * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，
- * getAll() 同步读缓存，写操作落库后更新缓存。
- * 采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
+ * RSS 订阅源仓储，对齐上游 `rssSources` 表（Room 实体 RssSource.kt，45 列）。
+ *
+ * 批1 结构对齐：本地此前把整条订阅源折成一列 `sourceJson`，只把 5 个标量派生出来。上游是 45 列
+ * 逐列存储（RSS 规则字段本身就是 String，没有 TypeConverter）。现在列结构与上游一致，
+ * `sourceJson` 不再存在——JSON 只在「导入/导出/备份」的边界上出现，由 RssSourceCodec 负责转换。
+ *
+ * SQL 全部在 `RssSourceDao` 里；本仓储只留缓存、合并导入语义与 JSON 编解码。
+ * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，getAll() 同步读缓存，
+ * 写操作落库后更新缓存。采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class RssSourceRepository {
-  private static readonly selectAll: string =
-    'SELECT `sourceUrl`, `sourceName`, `sourceGroup`, `enabled`, `customOrder`, `sourceJson` ' +
-    'FROM `rssSources` ORDER BY `customOrder` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `rssSources` ' +
-    '(`sourceUrl`, `sourceName`, `sourceGroup`, `enabled`, `customOrder`, `sourceJson`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: RssSource[] = [];
 
@@ -33,14 +29,7 @@ export class RssSourceRepository {
   static async load(context: Context): Promise<RssSource[]> {
     let rules: RssSource[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(RssSourceRepository.selectAll);
-      try {
-        rules = RssSourceRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await RssSourceDao.all(context);
     } catch (error) {
       console.error(`RSS 订阅源读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -56,8 +45,9 @@ export class RssSourceRepository {
 
   /**
    * 导出为与上游同形的 JSON 数组。
-   * 直接把每行的 sourceJson 拼起来，不重新 parse：sourceJson 入库前已序列化校验过，
-   * 二次 stringify 会改动字段序、并可能补出上游没有的 null。
+   *
+   * 上游备份/导出走 GSON 序列化整个实体，45 个字段逐键输出、null 不输出；
+   * 因此这里用 RssSourceCodec.stringify 逐条还原，再拼成数组（2 空格缩进对齐 GSON prettyPrinting）。
    */
   static exportRules(rules: RssSource[]): string {
     if (rules.length === 0) { return '[]'; }
@@ -65,9 +55,8 @@ export class RssSourceRepository {
     for (let index = 0; index < rules.length; index++) {
       const rule = rules[index];
       if (rule === undefined) { continue; }
-      const text = rule.sourceJson.trim();
-      if (text.length === 0) { continue; }
-      parts.push(text);
+      if (rule.sourceUrl.length === 0) { continue; }
+      parts.push(RssSourceCodec.stringify(rule));
     }
     if (parts.length === 0) { return '[]'; }
     return `[\n${parts.join(',\n')}\n]`;
@@ -100,17 +89,13 @@ export class RssSourceRepository {
     return { added: added, updated: updated, skipped: skipped };
   }
 
-  /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
+  /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，事务由 DAO 内部统一开。 */
   static save(context: Context, rules: RssSource[]): Promise<RssSource[]> {
     const operation = RssSourceRepository.saveQueue.then(async (): Promise<RssSource[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await RssSourceRepository.replaceAll(store, rules);
-        store.commit();
+        await RssSourceDao.deleteAll(context);
+        await RssSourceDao.insert(context, rules);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`RSS 订阅源写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -121,54 +106,57 @@ export class RssSourceRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: RssSource[]): Promise<void> {
-    await store.executeSql('DELETE FROM `rssSources`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(RssSourceRepository.insertSql, [
-        rule.sourceUrl,
-        rule.sourceName,
-        rule.sourceGroup === undefined ? null : rule.sourceGroup,
-        rule.enabled ? 1 : 0,
-        rule.customOrder,
-        rule.sourceJson
-      ]);
-    }
-  }
-
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): RssSource[] {
-    const sourceUrlIndex = RdbCodec.column(resultSet, 'sourceUrl');
-    const sourceNameIndex = RdbCodec.column(resultSet, 'sourceName');
-    const sourceGroupIndex = RdbCodec.column(resultSet, 'sourceGroup');
-    const enabledIndex = RdbCodec.column(resultSet, 'enabled');
-    const customOrderIndex = RdbCodec.column(resultSet, 'customOrder');
-    const sourceJsonIndex = RdbCodec.column(resultSet, 'sourceJson');
-    const rules: RssSource[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: RssSource = {
-        sourceUrl: RdbCodec.text(resultSet, sourceUrlIndex),
-        sourceName: RdbCodec.text(resultSet, sourceNameIndex),
-        sourceGroup: RdbCodec.optionalText(resultSet, sourceGroupIndex),
-        enabled: RdbCodec.boolean(resultSet, enabledIndex, true),
-        customOrder: RdbCodec.integer(resultSet, customOrderIndex),
-        sourceJson: RdbCodec.text(resultSet, sourceJsonIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
-  }
-
-  private static copyRule(rule: RssSource): RssSource {
+  /**
+   * 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。
+   * 批1 结构对齐后是上游 45 列，逐字段复制必须写全，漏一个会在写回时被写成列默认值。
+   */
+  static copyRule(rule: RssSource): RssSource {
     return {
       sourceUrl: rule.sourceUrl,
       sourceName: rule.sourceName,
+      sourceIcon: rule.sourceIcon,
       sourceGroup: rule.sourceGroup,
+      sourceComment: rule.sourceComment,
       enabled: rule.enabled,
+      variableComment: rule.variableComment,
+      jsLib: rule.jsLib,
+      enabledCookieJar: rule.enabledCookieJar,
+      concurrentRate: rule.concurrentRate,
+      header: rule.header,
+      loginUrl: rule.loginUrl,
+      loginUi: rule.loginUi,
+      loginCheckJs: rule.loginCheckJs,
+      coverDecodeJs: rule.coverDecodeJs,
+      sortUrl: rule.sortUrl,
+      singleUrl: rule.singleUrl,
+      articleStyle: rule.articleStyle,
+      ruleArticles: rule.ruleArticles,
+      ruleNextPage: rule.ruleNextPage,
+      ruleTitle: rule.ruleTitle,
+      rulePubDate: rule.rulePubDate,
+      ruleDescription: rule.ruleDescription,
+      ruleImage: rule.ruleImage,
+      ruleLink: rule.ruleLink,
+      ruleContent: rule.ruleContent,
+      contentWhitelist: rule.contentWhitelist,
+      contentBlacklist: rule.contentBlacklist,
+      shouldOverrideUrlLoading: rule.shouldOverrideUrlLoading,
+      style: rule.style,
+      enableJs: rule.enableJs,
+      loadWithBaseUrl: rule.loadWithBaseUrl,
+      injectJs: rule.injectJs,
+      preloadJs: rule.preloadJs,
+      startHtml: rule.startHtml,
+      startStyle: rule.startStyle,
+      startJs: rule.startJs,
+      showWebLog: rule.showWebLog,
+      lastUpdateTime: rule.lastUpdateTime,
       customOrder: rule.customOrder,
-      sourceJson: rule.sourceJson
+      type: rule.type,
+      preload: rule.preload,
+      cacheFirst: rule.cacheFirst,
+      searchUrl: rule.searchUrl,
+      redirectPolicy: rule.redirectPolicy
     };
   }
 

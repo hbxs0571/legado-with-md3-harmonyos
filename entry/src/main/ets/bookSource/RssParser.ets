@@ -46,7 +46,7 @@ class RssItemState {
       sort: this.sortName,
       title: '',
       order: 0,
-      groupName: '默认分组',
+      group: '默认分组',
       read: false,
       type: 0,
       durPos: 0

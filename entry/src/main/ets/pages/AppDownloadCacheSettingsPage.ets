@@ -10,8 +10,7 @@ import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader
 import { Book } from '../model/Book';
 import { BookRepository } from '../data/BookRepository';
 import { CacheSettings, DEFAULT_CACHE_SETTINGS, copyCacheSettings, CacheSettingsRepository } from '../data/CacheSettingsRepository';
-import { RdbStore } from '../data/RdbStore';
-
+import { RdbQuery } from '../data/RdbQuery';
 @Component
 export struct AppDownloadCacheSettingsPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
@@ -128,8 +127,7 @@ export struct AppDownloadCacheSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.onUnavailableAction('无法访问数据库'); return; }
     try {
-      const store = await RdbStore.getStore(context);
-      await store.executeSql('VACUUM');
+      await RdbQuery.execute(context, 'VACUUM');
       this.onUnavailableAction('数据库已压缩');
     } catch (error) {
       this.onUnavailableAction('数据库压缩失败');

@@ -8,6 +8,7 @@ import { BookGroupDraft } from '../model/BookGroup';
 import { GroupSelectSheet } from '../components/booksource/GroupSelectSheet';
 import { BookRepository } from '../data/BookRepository';
 import { BookSourceRepository } from '../data/BookSourceRepository';
+import { CacheManager } from '../data/CacheManager';
 import { BookSource } from '../model/BookSource';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { BookCover } from '../components/BookCover';
@@ -1681,7 +1682,7 @@ export struct BookInfoPage {
     } else if (key === 'login') {
       this.openSourceLogin();
     } else if (key === 'set_source_variable') {
-      this.openSourceVariableSheet();
+      this.openSourceVariableSheet().catch((_error: Error) => {});
     } else if (key === 'set_book_variable') {
       this.openBookVariableSheet();
     } else if (key === 'upload_to_remote') {
@@ -1767,7 +1768,7 @@ export struct BookInfoPage {
    * 说明文案走 `getDisplayVariableComment("源变量，可在js中通过source.getVariable()获取")`
    * ——书源自带 `variableComment` 时优先用它。
    */
-  private openSourceVariableSheet(): void {
+  private async openSourceVariableSheet(): Promise<void> {
     const sourceUrl = this.book.origin ?? '';
     if (sourceUrl.length === 0) {
       this.onUnavailableAction('这本书没有关联书源');
@@ -1779,15 +1780,11 @@ export struct BookInfoPage {
       this.onUnavailableAction('找不到这本书的书源');
       return;
     }
-    let variable = '';
-    let comment = '';
-    try {
-      const parsed = JSON.parse(matched.sourceJson) as Record<string, Object>;
-      const v = parsed['variable'];
-      if (typeof v === 'string') { variable = v; }
-      const c = parsed['variableComment'];
-      if (typeof c === 'string') { comment = c; }
-    } catch (error) { /* sourceJson 损坏时按空变量处理 */ }
+    // 源变量存在 caches 表的 sourceVariable_<key> 键（上游 BaseSource.getVariable，
+    // BaseSource.kt:258-263），注释是书源自己的 variableComment 列。
+    const context = this.getUIContext().getHostContext();
+    const variable = context === undefined ? '' : await CacheManager.getVariable(context, sourceUrl);
+    const comment = matched.variableComment ?? '';
     this.variableSheetTitle = '设置源变量';
     this.variableSheetKey = sourceUrl;
     this.variableDraft = variable;
@@ -1822,7 +1819,7 @@ export struct BookInfoPage {
    * H2-9 保存变量。
    *
    * 对齐上游 `BookInfoViewModel.kt setVariable(key, variable)` 的两分支：
-   * key 命中书源 URL → 写书源 sourceJson.variable 并整表保存；
+   * key 命中书源 URL → 写 `caches` 表的 `sourceVariable_<key>`（上游 `BaseSource.putVariable`）；
    * key 命中当前书 → 写 books.variable 的 custom 键并落库。
    */
   private async saveVariableSheet(): Promise<void> {
@@ -1834,29 +1831,15 @@ export struct BookInfoPage {
     this.isBusy = true;
     try {
       if (key === sourceUrl && sourceUrl.length > 0) {
-        const all = BookSourceRepository.getAll();
-        const index = all.findIndex((item: BookSource) => item.bookSourceUrl === sourceUrl);
-        if (index < 0) {
+        const found = BookSourceRepository.getAll()
+          .find((item: BookSource) => item.bookSourceUrl === sourceUrl);
+        if (found === undefined) {
           this.onUnavailableAction('找不到这本书的书源');
           return;
         }
-        const target = all[index];
-        let parsed: Record<string, Object> = {};
-        try { parsed = JSON.parse(target.sourceJson) as Record<string, Object>; } catch (error) {
-          this.onUnavailableAction('书源 JSON 已损坏，无法写入变量');
-          return;
-        }
-        parsed['variable'] = variable;
-        all[index] = {
-          bookSourceUrl: target.bookSourceUrl,
-          bookSourceName: target.bookSourceName,
-          bookSourceGroup: target.bookSourceGroup,
-          bookSourceType: target.bookSourceType,
-          enabled: target.enabled,
-          customOrder: target.customOrder,
-          sourceJson: JSON.stringify(parsed)
-        };
-        await BookSourceRepository.save(context, all);
+        // 上游 `BaseSource.putVariable(variable)`（BaseSource.kt:230-253）：
+        // 写 `caches` 表的 `sourceVariable_<key>` 键，不动书源实体。
+        await CacheManager.putVariable(context, sourceUrl, variable);
       } else {
         let parsed: Record<string, string | number> = {};
         if (this.book.variable !== undefined && this.book.variable.length > 0) {

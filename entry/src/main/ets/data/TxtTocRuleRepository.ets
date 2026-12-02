@@ -1,10 +1,9 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { TxtTocRule } from '../model/TxtTocRule';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RdbQuery } from './RdbQuery';
+import { TxtTocRuleDao } from './dao/TxtTocRuleDao';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface TxtTocRuleImportOutcome {
@@ -42,16 +41,6 @@ export class TxtTocRuleRepository {
   static readonly minimumMatchGap: number = 1000;
   /** 导入文件大小上限，防止误选大文件占满内存。 */
   private static readonly maximumImportBytes: number = 8 * 1024 * 1024;
-  private static readonly selectAll: string =
-    'SELECT `id`, `name`, `chapterRule`, `volumeRule`, `example`, `serialNumber`, `enable` ' +
-      'FROM `txtTocRules` ORDER BY `serialNumber`';
-  private static readonly upsertSql: string =
-    'INSERT OR REPLACE INTO `txtTocRules` ' +
-      '(`id`, `name`, `chapterRule`, `volumeRule`, `example`, `serialNumber`, `enable`) VALUES (?, ?, ?, ?, ?, ?, ?)';
-  private static readonly deleteSql: string = 'DELETE FROM `txtTocRules` WHERE `id` = ?';
-  private static readonly deleteAllSql: string = 'DELETE FROM `txtTocRules`';
-  private static readonly updateEnabledSql: string = 'UPDATE `txtTocRules` SET `enable` = ? WHERE `id` = ?';
-  private static readonly updateOrderSql: string = 'UPDATE `txtTocRules` SET `serialNumber` = ? WHERE `id` = ?';
   private static cachedRules: TxtTocRule[] = [];
 
   static getAll(): TxtTocRule[] {
@@ -103,14 +92,7 @@ export class TxtTocRuleRepository {
    */
   static async load(context: Context): Promise<TxtTocRule[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(TxtTocRuleRepository.selectAll);
-      try {
-        TxtTocRuleRepository.cachedRules = TxtTocRuleRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      TxtTocRuleRepository.cachedRules = await TxtTocRuleDao.all(context);
     } catch (error) {
       console.error(`目录规则读取失败：${error instanceof Error ? error.message : String(error)}`);
       TxtTocRuleRepository.cachedRules = [];
@@ -160,60 +142,27 @@ export class TxtTocRuleRepository {
    * 搬迁是唯一会整批重排 serialNumber 的场景（对齐上游 updateAllOrders）。
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     await TxtTocRuleRepository.loadFromPreferences(context);
     const legacy = TxtTocRuleRepository.cachedRules;
     if (legacy.length === 0) { return; }
-    await store.executeSql(TxtTocRuleRepository.deleteAllSql);
+    await TxtTocRuleDao.deleteAll(context);
+    const rows: TxtTocRule[] = [];
     for (let index = 0; index < legacy.length; index++) {
       const item = legacy[index];
       if (item === undefined) { continue; }
       const copy = TxtTocRuleRepository.copyRule(item);
       copy.serialNumber = index;
-      await store.executeSql(TxtTocRuleRepository.upsertSql, TxtTocRuleRepository.toArgs(copy));
+      rows.push(copy);
+    }
+    if (rows.length > 0) {
+      await TxtTocRuleDao.insert(context, rows);
     }
     TxtTocRuleRepository.cachedRules = legacy.map((rule: TxtTocRule, index: number) => {
       const copy = TxtTocRuleRepository.copyRule(rule);
       copy.serialNumber = index;
       return copy;
     });
-  }
-
-  /** 把结果集读成规则数组；example 是可空列，缺失时折成 undefined。 */
-  private static readAll(resultSet: relationalStore.ResultSet): TxtTocRule[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const nameIndex = RdbCodec.column(resultSet, 'name');
-    const chapterRuleIndex = RdbCodec.column(resultSet, 'chapterRule');
-    const volumeRuleIndex = RdbCodec.column(resultSet, 'volumeRule');
-    const exampleIndex = RdbCodec.column(resultSet, 'example');
-    const serialNumberIndex = RdbCodec.column(resultSet, 'serialNumber');
-    const enableIndex = RdbCodec.column(resultSet, 'enable');
-    const rules: TxtTocRule[] = [];
-    while (resultSet.goToNextRow()) {
-      rules.push({
-        id: RdbCodec.integer(resultSet, idIndex),
-        name: RdbCodec.text(resultSet, nameIndex),
-        chapterRule: RdbCodec.text(resultSet, chapterRuleIndex),
-        volumeRule: RdbCodec.text(resultSet, volumeRuleIndex),
-        example: RdbCodec.optionalText(resultSet, exampleIndex),
-        serialNumber: RdbCodec.integer(resultSet, serialNumberIndex, -1),
-        enable: RdbCodec.boolean(resultSet, enableIndex, true)
-      });
-    }
-    return rules;
-  }
-
-  /** 绑定参数，顺序与 upsertSql 的列顺序严格一致。 */
-  private static toArgs(rule: TxtTocRule): relationalStore.ValueType[] {
-    return [
-      rule.id,
-      rule.name,
-      rule.chapterRule,
-      rule.volumeRule,
-      rule.example === undefined ? null : rule.example,
-      rule.serialNumber,
-      rule.enable ? 1 : 0
-    ];
   }
 
   /**
@@ -239,28 +188,27 @@ export class TxtTocRuleRepository {
       }
     }
     const existingIndex = TxtTocRuleRepository.cachedRules.findIndex((item: TxtTocRule) => item.id === rule.id);
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     if (existingIndex >= 0) {
       // 同 id 覆盖：只写这一行，serialNumber 沿用原有排序位置。
       const merged = TxtTocRuleRepository.normalize(rule);
       merged.serialNumber = TxtTocRuleRepository.cachedRules[existingIndex].serialNumber;
-      await store.executeSql(TxtTocRuleRepository.upsertSql, TxtTocRuleRepository.toArgs(merged));
+      await TxtTocRuleDao.insert(context, [merged]);
       const next = [...TxtTocRuleRepository.cachedRules];
       next[existingIndex] = merged;
       TxtTocRuleRepository.cachedRules = next;
     } else {
       const added = TxtTocRuleRepository.normalize(rule);
       added.serialNumber = TxtTocRuleRepository.cachedRules.length;
-      await store.executeSql(TxtTocRuleRepository.upsertSql, TxtTocRuleRepository.toArgs(added));
+      await TxtTocRuleDao.insert(context, [added]);
       TxtTocRuleRepository.cachedRules = [...TxtTocRuleRepository.cachedRules, added];
     }
   }
 
   static async remove(context: Context, id: number): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(TxtTocRuleRepository.deleteSql, [id]);
+    const target = TxtTocRuleRepository.cachedRules.find((rule: TxtTocRule) => rule.id === id);
+    if (target !== undefined) {
+      await TxtTocRuleDao.delete(context, [target]);
+    }
     TxtTocRuleRepository.cachedRules =
       TxtTocRuleRepository.cachedRules.filter((rule: TxtTocRule) => rule.id !== id);
   }
@@ -278,16 +226,12 @@ export class TxtTocRuleRepository {
     if (removed === 0) {
       return 0;
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
+    const rows: TxtTocRule[] = TxtTocRuleRepository.cachedRules.filter((rule: TxtTocRule) => ids.includes(rule.id));
     try {
-      for (let index = 0; index < ids.length; index++) {
-        await store.executeSql(TxtTocRuleRepository.deleteSql, [ids[index]]);
-      }
-      await store.commit();
+      await RdbQuery.inTransaction(context, async () => {
+        await TxtTocRuleDao.delete(context, rows);
+      });
     } catch (error) {
-      await store.rollBack();
       throw new Error(`TXT 目录规则删除失败：${error instanceof Error ? error.message : String(error)}`);
     }
     TxtTocRuleRepository.cachedRules = next;
@@ -295,9 +239,7 @@ export class TxtTocRuleRepository {
   }
 
   static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(TxtTocRuleRepository.updateEnabledSql, [enabled ? 1 : 0, id]);
+    await TxtTocRuleDao.setEnabled(context, id, enabled);
     TxtTocRuleRepository.cachedRules = TxtTocRuleRepository.cachedRules.map((rule: TxtTocRule) => {
       if (rule.id !== id) {
         return rule;
@@ -329,16 +271,13 @@ export class TxtTocRuleRepository {
     if (changedIds.length === 0) {
       return 0;
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
     try {
-      for (let index = 0; index < changedIds.length; index++) {
-        await store.executeSql(TxtTocRuleRepository.updateEnabledSql, [enabled ? 1 : 0, changedIds[index]]);
-      }
-      await store.commit();
+      await RdbQuery.inTransaction(context, async () => {
+        for (let index = 0; index < changedIds.length; index++) {
+          await TxtTocRuleDao.setEnabled(context, changedIds[index], enabled);
+        }
+      });
     } catch (error) {
-      await store.rollBack();
       throw new Error(`TXT 目录规则启停失败：${error instanceof Error ? error.message : String(error)}`);
     }
     TxtTocRuleRepository.cachedRules = next;
@@ -428,17 +367,11 @@ export class TxtTocRuleRepository {
         nextOrder += 1;
       }
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
     try {
-      for (let index = 0; index < next.length; index++) {
-        const item = next[index];
-        await store.executeSql(TxtTocRuleRepository.upsertSql, TxtTocRuleRepository.toArgs(item));
-      }
-      await store.commit();
+      await RdbQuery.inTransaction(context, async () => {
+        await TxtTocRuleDao.insert(context, next);
+      });
     } catch (error) {
-      await store.rollBack();
       throw new Error(`TXT 目录规则导入失败：${error instanceof Error ? error.message : String(error)}`);
     }
     TxtTocRuleRepository.cachedRules = next;
@@ -455,21 +388,18 @@ export class TxtTocRuleRepository {
       copy.serialNumber = index;
       return copy;
     });
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
     try {
-      for (let index = 0; index < ordered.length; index++) {
-        const item = ordered[index];
-        const previous = rules[index];
-        if (previous !== undefined && previous.serialNumber === item.serialNumber) {
-          continue;
+      await RdbQuery.inTransaction(context, async () => {
+        for (let index = 0; index < ordered.length; index++) {
+          const item = ordered[index];
+          const previous = rules[index];
+          if (previous !== undefined && previous.serialNumber === item.serialNumber) {
+            continue;
+          }
+          await TxtTocRuleDao.setSerialNumber(context, item.id, item.serialNumber);
         }
-        await store.executeSql(TxtTocRuleRepository.updateOrderSql, [item.serialNumber, item.id]);
-      }
-      await store.commit();
+      });
     } catch (error) {
-      await store.rollBack();
       throw new Error(`TXT 目录规则排序失败：${error instanceof Error ? error.message : String(error)}`);
     }
     TxtTocRuleRepository.cachedRules = ordered;

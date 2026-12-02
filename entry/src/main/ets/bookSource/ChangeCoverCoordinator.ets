@@ -8,6 +8,7 @@
 //   5. 列表首项永远是「默认封面」（coverUrl = 'use_default_cover'），由页面按该项还原内置封面；
 //   6. 并发度对齐上游 `threadCount`（本仓固定 8，与 ChangeSourceCoordinator 同口径）。
 // 与 ChangeSourceCoordinator 的区别：换源要校验目录，换封面只要封面 URL，故不取目录、不做校验。
+import { BookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
@@ -85,7 +86,7 @@ export class ChangeCoverCoordinator {
         const idx = cursor++;
         const src = targetSources[idx];
         const hit = await ChangeCoverCoordinator.probeCover(
-          src.bookSourceUrl, src.bookSourceName, src.sourceJson, name, author, stats
+          src.bookSourceUrl, src.bookSourceName, src, name, author, stats
         );
         if (hit !== null) {
           found.push(hit);
@@ -110,11 +111,11 @@ export class ChangeCoverCoordinator {
    * （它们的搜索接口按整串匹配书名），表现就是「一直正在搜索封面…最后只剩默认封面」。
    */
   private static async probeCover(
-    sourceUrl: string, sourceName: string, sourceJson: string,
+    sourceUrl: string, sourceName: string, local: BookSource,
     name: string, author: string, stats: ChangeCoverStats
   ): Promise<ChangeCoverCandidate | null> {
     try {
-      const source = LegadoSourceMapper.fromSourceJson(sourceJson);
+      const source = LegadoSourceMapper.fromLocal(local);
       // 上游判据：没有封面规则的书源不可能给出封面，直接跳过（避免白跑一次网络请求）。
       if (!source.searchRule.coverUrl || source.searchRule.coverUrl.length === 0) {
         stats.noRule += 1;

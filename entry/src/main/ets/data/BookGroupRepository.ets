@@ -1,9 +1,9 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { BookGroup, BookGroupDraft } from '../model/BookGroup';
+import { BookGroupDao } from './dao/BookGroupDao';
 import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RdbQuery } from './RdbQuery';
 
 interface AndroidBookGroupRecord {
   groupId?: number;
@@ -37,9 +37,6 @@ export class BookGroupRepository {
   static readonly LOCAL_NONE_GROUP_ID: number = -5;
   /** 「本地未分组」的显示名，与上游 R.string.local_no_group 的中文串一致。 */
   static readonly LOCAL_NONE_GROUP_NAME: string = '本地未分组';
-  private static readonly selectAll: string =
-    'SELECT `groupId`, `groupName`, `cover`, `order`, `enableRefresh`, `show`, `bookSort`, `isPrivate` ' +
-      'FROM `book_groups` ORDER BY `order`';
   private static groups: BookGroup[] = [];
   private static loaded: boolean = false;
   private static saveQueue: Promise<void> = Promise.resolve();
@@ -66,14 +63,7 @@ export class BookGroupRepository {
     if (BookGroupRepository.loaded) { return BookGroupRepository.getAll(); }
     let loadedGroups: BookGroup[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(BookGroupRepository.selectAll);
-      try {
-        loadedGroups = BookGroupRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      loadedGroups = await BookGroupDao.all(context);
     } catch (error) {
       console.error(`书籍分组读取失败：${error instanceof Error ? error.message : String(error)}`);
       loadedGroups = [];
@@ -89,32 +79,14 @@ export class BookGroupRepository {
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管，
    * 这里只负责把行写进传进来的 store。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const legacy = await BookGroupRepository.loadLegacy(context);
     if (legacy.length === 0) { return; }
     const ordered = BookGroupRepository.normalize(legacy)
       .map((group: BookGroup, index: number) =>
         group.groupId > 0 ? BookGroupRepository.withOrder(group, index) : BookGroupRepository.copyGroup(group));
-    await store.executeSql('DELETE FROM `book_groups`');
-    for (let index = 0; index < ordered.length; index++) {
-      const group = ordered[index];
-      if (group === undefined) { continue; }
-      await store.executeSql(
-        'INSERT OR REPLACE INTO `book_groups` ' +
-          '(`groupId`, `groupName`, `cover`, `order`, `enableRefresh`, `show`, `bookSort`, `isPrivate`) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          group.groupId,
-          group.groupName,
-          group.cover === undefined ? null : group.cover,
-          group.order,
-          group.enableRefresh ? 1 : 0,
-          group.show ? 1 : 0,
-          group.bookSort,
-          group.isPrivate ? 1 : 0
-        ]
-      );
-    }
+    await BookGroupDao.deleteAll(context);
+    await BookGroupDao.insert(context, ordered);
     BookGroupRepository.groups = ordered;
     BookGroupRepository.loaded = true;
   }
@@ -395,33 +367,6 @@ export class BookGroupRepository {
     }
   }
 
-  /** 从结果集读出全部分组。列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): BookGroup[] {
-    const groupIdIndex = RdbCodec.column(resultSet, 'groupId');
-    const groupNameIndex = RdbCodec.column(resultSet, 'groupName');
-    const coverIndex = RdbCodec.column(resultSet, 'cover');
-    const orderIndex = RdbCodec.column(resultSet, 'order');
-    const enableRefreshIndex = RdbCodec.column(resultSet, 'enableRefresh');
-    const showIndex = RdbCodec.column(resultSet, 'show');
-    const bookSortIndex = RdbCodec.column(resultSet, 'bookSort');
-    const isPrivateIndex = RdbCodec.column(resultSet, 'isPrivate');
-    const groups: BookGroup[] = [];
-    while (resultSet.goToNextRow()) {
-      const group: BookGroup = {
-        groupId: RdbCodec.integer(resultSet, groupIdIndex),
-        groupName: RdbCodec.text(resultSet, groupNameIndex),
-        order: RdbCodec.integer(resultSet, orderIndex),
-        show: RdbCodec.boolean(resultSet, showIndex, true),
-        enableRefresh: RdbCodec.boolean(resultSet, enableRefreshIndex, true),
-        bookSort: RdbCodec.integer(resultSet, bookSortIndex, -1),
-        isPrivate: RdbCodec.boolean(resultSet, isPrivateIndex),
-        cover: RdbCodec.optionalText(resultSet, coverIndex)
-      };
-      groups.push(group);
-    }
-    return groups;
-  }
-
   private static copyGroup(group: BookGroup): BookGroup {
     const copy: BookGroup = {
       groupId: group.groupId, groupName: group.groupName, order: group.order, show: group.show,
@@ -554,33 +499,10 @@ export class BookGroupRepository {
     const ordered = normalized.map((group: BookGroup, index: number) =>
       group.groupId > 0 ? BookGroupRepository.withOrder(group, index) : BookGroupRepository.copyGroup(group));
     const operation = BookGroupRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await store.executeSql('DELETE FROM `book_groups`');
-        for (let index = 0; index < ordered.length; index++) {
-          const group = ordered[index];
-          if (group === undefined) { continue; }
-          await store.executeSql(
-            'INSERT OR REPLACE INTO `book_groups` ' +
-              '(`groupId`, `groupName`, `cover`, `order`, `enableRefresh`, `show`, `bookSort`, `isPrivate`) ' +
-              'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [
-              group.groupId,
-              group.groupName,
-              group.cover === undefined ? null : group.cover,
-              group.order,
-              group.enableRefresh ? 1 : 0,
-              group.show ? 1 : 0,
-              group.bookSort,
-              group.isPrivate ? 1 : 0
-            ]
-          );
-        }
-        store.commit();
+        await BookGroupDao.deleteAll(context);
+        await BookGroupDao.insert(context, ordered);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`分组写入失败：${error instanceof Error ? error.message : String(error)}`);
       }

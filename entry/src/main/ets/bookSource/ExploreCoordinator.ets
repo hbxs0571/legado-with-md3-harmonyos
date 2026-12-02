@@ -20,7 +20,7 @@ export class ExploreCoordinator {
     const result: BookSource[] = [];
     const all = BookSourceRepository.getAll();
     for (const local of all) {
-      if (!ExploreCoordinator.isExploreEnabled(local.sourceJson)) { continue; }
+      if (!local.enabledExplore) { continue; }
       const src = LegadoSourceMapper.fromLocal(local);
       if (src.exploreUrl.length === 0) { continue; }
       result.push(src);
@@ -39,27 +39,12 @@ export class ExploreCoordinator {
     const result: LocalBookSource[] = [];
     const all = BookSourceRepository.getAll();
     for (const local of all) {
-      if (!ExploreCoordinator.isExploreEnabled(local.sourceJson)) { continue; }
+      if (!local.enabledExplore) { continue; }
       const src = LegadoSourceMapper.fromLocal(local);
       if (src.exploreUrl.length === 0) { continue; }
       result.push(local);
     }
     return result;
-  }
-
-  /**
-   * 读 sourceJson 里的 enabledExplore。上游默认 true（@ColumnInfo(defaultValue="1")），
-   * 只有显式 false 才视为关闭；书源 JSON 里常缺省。
-   */
-  private static isExploreEnabled(sourceJson: string): boolean {
-    try {
-      const obj = JSON.parse(sourceJson) as Record<string, Object>;
-      const value = obj['enabledExplore'];
-      if (value === undefined || value === null) { return true; }
-      return value !== false && value !== 'false';
-    } catch (_) {
-      return true;
-    }
   }
 
   /**

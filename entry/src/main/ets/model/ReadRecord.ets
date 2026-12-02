@@ -42,6 +42,14 @@ export interface ReadRecordDetail {
 
 /** 一次连续阅读时段，对应上游 ReadRecordSession。 */
 export interface ReadRecordSession {
+  /**
+   * 自增主键，对应上游 `ReadRecordSession.id: Long`。
+   *
+   * 上游声明 `@PrimaryKey(autoGenerate = true) val id: Long = 0`，即「不提供就是 0，由 SQLite 自增」。
+   * 本地做成可选字段：界面层构造会话时不必关心 id，DAO 读回时才带上。
+   * 去重语句（`deleteDuplicateSessions` 的 `id NOT IN (SELECT MIN(id) ...)`）依赖这一列。
+   */
+  id?: number;
   deviceId: string;
   bookName: string;
   bookAuthor: string;

@@ -159,13 +159,12 @@ export class BookCastStore {
    * （清到 0 才会回到「按档次默认放置」）。
    */
   static async saveCharacterOrder(context: Context, bookUrl: string, characterIds: string[]): Promise<void> {
-    const now = Date.now();
     for (let index = 0; index < characterIds.length; index++) {
       const id = characterIds[index];
       if (id === undefined) {
         continue;
       }
-      await CastCharacterRepository.setSortOrder(context, id, index + 1, now);
+      await CastCharacterRepository.setSortOrder(context, id, index + 1);
     }
     const ordered: Set<string> = new Set<string>(characterIds);
     const characters = await CastCharacterRepository.getByBook(context, bookUrl);
@@ -174,7 +173,7 @@ export class BookCastStore {
       if (character === undefined || ordered.has(character.id) || character.sortOrder === 0) {
         continue;
       }
-      await CastCharacterRepository.setSortOrder(context, character.id, 0, now);
+      await CastCharacterRepository.setSortOrder(context, character.id, 0);
     }
   }
 
@@ -236,8 +235,10 @@ export class BookCastStore {
     const pool = poolLabel.trim().substring(0, 12);
     const now = Date.now();
     if (trimmed !== character.name || pool !== character.poolLabel) {
+      // 上游 `BookCastStore.kt:137` 用 `.any { it.id != characterId && it.poolLabel == pool }`
+      // 判撞名；DAO 的 getByName 按上游返回同名列表，所以这里也按列表判。
       const sameName = await CastCharacterRepository.getByName(context, bookUrl, trimmed);
-      if (sameName !== undefined && sameName.id !== characterId && sameName.poolLabel === pool) {
+      if (sameName.some((item: CastCharacter) => item.id !== characterId && item.poolLabel === pool)) {
         return false;
       }
     }
@@ -432,7 +433,7 @@ export class BookCastStore {
       return false;
     }
     const sameName = await CastCharacterRepository.getByName(context, bookUrl, trimmed);
-    if (sameName !== undefined && sameName.id !== character.id && sameName.poolLabel === pool) {
+    if (sameName.some((item: CastCharacter) => item.id !== character.id && item.poolLabel === pool)) {
       return false;
     }
     const now = Date.now();
@@ -519,7 +520,7 @@ export class BookCastStore {
         continue;
       }
       const clash = await CastCharacterRepository.getByName(context, bookUrl, trimmed);
-      if (clash !== undefined && clash.id !== row.id && clash.poolLabel === pool) {
+      if (clash.some((item: CastCharacter) => item.id !== row.id && item.poolLabel === pool)) {
         continue;
       }
       await CastCharacterRepository.update(context, {

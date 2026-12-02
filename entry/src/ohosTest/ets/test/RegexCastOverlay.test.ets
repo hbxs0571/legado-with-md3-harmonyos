@@ -2,7 +2,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbStore } from '../../../main/ets/data/RdbStore';
+import { RdbQuery } from '../../../main/ets/data/RdbQuery';
 import { RegexCastEffect } from '../../../main/ets/reader/cast/RegexCastStore';
 import { CastOverlayResult, CastSpeechOverlay } from '../../../main/ets/reader/cast/CastSpeechOverlay';
 import { OFFSET_SEPARATOR } from '../../../main/ets/reader/cast/RegexCastSplitter';
@@ -33,7 +33,7 @@ async function resolveContext(): Promise<common.UIAbilityContext> {
 }
 
 async function cleanup(context: common.UIAbilityContext): Promise<void> {
-  const store: relationalStore.RdbStore = await RdbStore.getStore(context);
+  const store: relationalStore.RdbStore = await RdbQuery.store(context);
   await store.executeSql('DELETE FROM regex_cast_rules WHERE id = ?', [TEST_RULE_ID]);
   await store.executeSql('DELETE FROM read_aloud_voices WHERE id = ?', [TEST_VOICE_ID]);
   await store.executeSql('DELETE FROM `books` WHERE bookUrl = ?', [TEST_BOOK]);
@@ -46,7 +46,7 @@ async function cleanup(context: common.UIAbilityContext): Promise<void> {
 async function seed(context: common.UIAbilityContext, pattern: string,
   voiceEffect: boolean): Promise<void> {
   await cleanup(context);
-  const store: relationalStore.RdbStore = await RdbStore.getStore(context);
+  const store: relationalStore.RdbStore = await RdbQuery.store(context);
   await store.executeSql(
     'INSERT OR REPLACE INTO `books` (bookUrl, tocUrl, origin, originName, name) VALUES (?, ?, ?, ?, ?)',
     [TEST_BOOK, TEST_BOOK, 'https://regex-cast.test', '正则测试源', TEST_BOOK_NAME]);

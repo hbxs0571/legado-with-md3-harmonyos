@@ -1,8 +1,6 @@
-import { relationalStore } from '@kit.ArkData';
 import { RssStar } from '../model/RssStar';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RssStarDao } from './dao/RssStarDao';
+import { RssStarCodec } from './codec/RssStarCodec';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface RssStarImportOutcome {
@@ -12,20 +10,16 @@ export interface RssStarImportOutcome {
 }
 
 /**
- * RSS 收藏仓储，对齐上游 `rssStars` 表（Room 实体 RssStar.kt）。
- * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，
- * getAll() 同步读缓存，写操作落库后更新缓存。
- * 采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
+ * RSS 收藏仓储，对齐上游 `rssStars` 表（Room 实体 RssStar.kt，13 列）。
+ *
+ * 批1 结构对齐：本地此前只落 8 列 + 一列 `sourceJson`，上游是 13 列逐列存储。
+ * 列名 `group` 是 SQL 关键字，SQL 里按上游写法加反引号。
+ *
+ * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，getAll() 同步读缓存，
+ * 写操作落库后更新缓存。采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class RssStarRepository {
-  private static readonly selectAll: string =
-    'SELECT `origin`, `link`, `title`, `groupName`, `sort`, `starTime`, `type`, `durPos`, `sourceJson` ' +
-    'FROM `rssStars` ORDER BY `starTime` DESC, `link` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `rssStars` ' +
-    '(`origin`, `link`, `title`, `groupName`, `sort`, `starTime`, `type`, `durPos`, `sourceJson`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: RssStar[] = [];
 
@@ -33,14 +27,7 @@ export class RssStarRepository {
   static async load(context: Context): Promise<RssStar[]> {
     let rules: RssStar[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(RssStarRepository.selectAll);
-      try {
-        rules = RssStarRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await RssStarDao.all(context);
     } catch (error) {
       console.error(`RSS 收藏读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -56,8 +43,9 @@ export class RssStarRepository {
 
   /**
    * 导出为与上游同形的 JSON 数组。
-   * 直接把每行的 sourceJson 拼起来，不重新 parse：sourceJson 入库前已序列化校验过，
-   * 二次 stringify 会改动字段序、并可能补出上游没有的 null。
+   *
+   * 上游备份走 GSON 序列化整个实体，13 个字段逐键输出、null 不输出；
+   * 这里按上游 `RssStar.kt` 的字段声明序重建，再拼成数组（2 空格缩进对齐 GSON prettyPrinting）。
    */
   static exportRules(rules: RssStar[]): string {
     if (rules.length === 0) { return '[]'; }
@@ -65,9 +53,8 @@ export class RssStarRepository {
     for (let index = 0; index < rules.length; index++) {
       const rule = rules[index];
       if (rule === undefined) { continue; }
-      const text = rule.sourceJson.trim();
-      if (text.length === 0) { continue; }
-      parts.push(text);
+      if (rule.origin.length === 0 || rule.link.length === 0) { continue; }
+      parts.push(RssStarCodec.stringify(rule));
     }
     if (parts.length === 0) { return '[]'; }
     return `[\n${parts.join(',\n')}\n]`;
@@ -103,14 +90,9 @@ export class RssStarRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, rules: RssStar[]): Promise<RssStar[]> {
     const operation = RssStarRepository.saveQueue.then(async (): Promise<RssStar[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await RssStarRepository.replaceAll(store, rules);
-        store.commit();
+        await RssStarRepository.replaceAll(context, rules);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`RSS 收藏写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -121,66 +103,28 @@ export class RssStarRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: RssStar[]): Promise<void> {
-    await store.executeSql('DELETE FROM `rssStars`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(RssStarRepository.insertSql, [
-        rule.origin,
-        rule.link,
-        rule.title,
-        rule.groupName,
-        rule.sort,
-        rule.starTime,
-        rule.type,
-        rule.durPos,
-        rule.sourceJson
-      ]);
-    }
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  private static async replaceAll(context: Context, rules: RssStar[]): Promise<void> {
+    await RssStarDao.deleteAll(context);
+    await RssStarDao.insert(context, rules);
   }
 
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): RssStar[] {
-    const originIndex = RdbCodec.column(resultSet, 'origin');
-    const linkIndex = RdbCodec.column(resultSet, 'link');
-    const titleIndex = RdbCodec.column(resultSet, 'title');
-    const groupNameIndex = RdbCodec.column(resultSet, 'groupName');
-    const sortIndex = RdbCodec.column(resultSet, 'sort');
-    const starTimeIndex = RdbCodec.column(resultSet, 'starTime');
-    const typeIndex = RdbCodec.column(resultSet, 'type');
-    const durPosIndex = RdbCodec.column(resultSet, 'durPos');
-    const sourceJsonIndex = RdbCodec.column(resultSet, 'sourceJson');
-    const rules: RssStar[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: RssStar = {
-        origin: RdbCodec.text(resultSet, originIndex),
-        link: RdbCodec.text(resultSet, linkIndex),
-        title: RdbCodec.text(resultSet, titleIndex),
-        groupName: RdbCodec.text(resultSet, groupNameIndex),
-        sort: RdbCodec.text(resultSet, sortIndex),
-        starTime: RdbCodec.integer(resultSet, starTimeIndex),
-        type: RdbCodec.integer(resultSet, typeIndex),
-        durPos: RdbCodec.integer(resultSet, durPosIndex),
-        sourceJson: RdbCodec.text(resultSet, sourceJsonIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
-  }
-
+  /** 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。 */
   private static copyRule(rule: RssStar): RssStar {
     return {
       origin: rule.origin,
-      link: rule.link,
-      title: rule.title,
-      groupName: rule.groupName,
       sort: rule.sort,
+      title: rule.title,
       starTime: rule.starTime,
+      link: rule.link,
+      pubDate: rule.pubDate,
+      description: rule.description,
+      content: rule.content,
+      image: rule.image,
+      group: rule.group,
+      variable: rule.variable,
       type: rule.type,
-      durPos: rule.durPos,
-      sourceJson: rule.sourceJson
+      durPos: rule.durPos
     };
   }
 

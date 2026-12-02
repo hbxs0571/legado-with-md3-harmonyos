@@ -828,7 +828,7 @@ export struct DiscoverPage {
     const all: BookSource[] = BookSourceRepository.getAll();
     const target = all.find((item: BookSource) => item.bookSourceUrl === sourceUrl);
     if (target === undefined) { return; }
-    const minOrder = BookSourceRepository.minOrder();
+    const minOrder = await BookSourceRepository.minOrder(context);
     try {
       await BookSourceRepository.updateOrder(context, sourceUrl, minOrder - 1);
       this.allSources = ExploreCoordinator.getLocalExploreSources();

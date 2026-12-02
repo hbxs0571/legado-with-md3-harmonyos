@@ -1051,21 +1051,15 @@ export class VoicePoolStore {
         bookNames.set(book.id, book.title);
       }
     }
-    const countByBook: Map<string, Map<string, number>> = new Map<string, Map<string, number>>();
-    for (let index = 0; index < books.length; index++) {
-      const book = books[index];
-      if (book === undefined) {
-        continue;
+    // 上游 `VoicePoolStore.kt:499` 是一次取全表再按 characterId 查；
+    // 角色 id 是全局唯一的随机串，所以这里同样只查一次，不必按书循环。
+    const counts = await ChapterRoleAssignmentRepository.countByCharacter(context);
+    const countByCharacter: Map<string, number> = new Map<string, number>();
+    for (let cursor = 0; cursor < counts.length; cursor++) {
+      const row = counts[cursor];
+      if (row !== undefined) {
+        countByCharacter.set(row.characterId, row.count);
       }
-      const counts = await ChapterRoleAssignmentRepository.countByCharacter(context, book.id);
-      const perBook: Map<string, number> = new Map<string, number>();
-      for (let cursor = 0; cursor < counts.length; cursor++) {
-        const row = counts[cursor];
-        if (row !== undefined) {
-          perBook.set(row.characterId, row.count);
-        }
-      }
-      countByBook.set(book.id, perBook);
     }
     const rows: AssignmentRowData[] = [];
     for (let index = 0; index < characters.length; index++) {
@@ -1073,8 +1067,7 @@ export class VoicePoolStore {
       if (character === undefined) {
         continue;
       }
-      const perBook = countByBook.get(character.bookUrl);
-      const lineCount = perBook === undefined ? 0 : (perBook.get(character.id) ?? 0);
+      const lineCount = countByCharacter.get(character.id) ?? 0;
       rows.push({
         characterId: character.id,
         name: character.name,

@@ -1,10 +1,7 @@
-import { relationalStore } from '@kit.ArkData';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { DictRule } from '../model/DictRule';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { DictRuleDao } from './dao/DictRuleDao';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface DictRuleImportOutcome {
@@ -21,13 +18,6 @@ export interface DictRuleImportOutcome {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class DictRuleRepository {
-  private static readonly selectAll: string =
-    'SELECT `name`, `urlRule`, `showRule`, `enabled`, `sortNumber` ' +
-    'FROM `dictRules` ORDER BY `sortNumber` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `dictRules` ' +
-    '(`name`, `urlRule`, `showRule`, `enabled`, `sortNumber`) ' +
-    'VALUES (?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: DictRule[] = [];
 
@@ -35,14 +25,7 @@ export class DictRuleRepository {
   static async load(context: Context): Promise<DictRule[]> {
     let rules: DictRule[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(DictRuleRepository.selectAll);
-      try {
-        rules = DictRuleRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await DictRuleDao.all(context);
     } catch (error) {
       console.error(`字典规则读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -241,14 +224,9 @@ export class DictRuleRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, rules: DictRule[]): Promise<DictRule[]> {
     const operation = DictRuleRepository.saveQueue.then(async (): Promise<DictRule[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await DictRuleRepository.replaceAll(store, rules);
-        store.commit();
+        await DictRuleRepository.replaceAll(context, rules);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`字典规则写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -259,41 +237,10 @@ export class DictRuleRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: DictRule[]): Promise<void> {
-    await store.executeSql('DELETE FROM `dictRules`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(DictRuleRepository.insertSql, [
-        rule.name,
-        rule.urlRule,
-        rule.showRule,
-        rule.enabled ? 1 : 0,
-        rule.sortNumber
-      ]);
-    }
-  }
-
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): DictRule[] {
-    const nameIndex = RdbCodec.column(resultSet, 'name');
-    const urlRuleIndex = RdbCodec.column(resultSet, 'urlRule');
-    const showRuleIndex = RdbCodec.column(resultSet, 'showRule');
-    const enabledIndex = RdbCodec.column(resultSet, 'enabled');
-    const sortNumberIndex = RdbCodec.column(resultSet, 'sortNumber');
-    const rules: DictRule[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: DictRule = {
-        name: RdbCodec.text(resultSet, nameIndex),
-        urlRule: RdbCodec.text(resultSet, urlRuleIndex),
-        showRule: RdbCodec.text(resultSet, showRuleIndex),
-        enabled: RdbCodec.boolean(resultSet, enabledIndex, true),
-        sortNumber: RdbCodec.integer(resultSet, sortNumberIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  private static async replaceAll(context: Context, rules: DictRule[]): Promise<void> {
+    await DictRuleDao.deleteAll(context);
+    await DictRuleDao.insert(context, rules);
   }
 
   private static copyRule(rule: DictRule): DictRule {

@@ -1,12 +1,13 @@
-// RSS 订阅源规则模型：把 `rssSources.sourceJson` 的 45 个字段解析成强类型对象。
+// RSS 订阅源规则模型：把 `RssSource` 实体的 45 个字段投影成强类型规则对象。
 //
 // 为什么不能复用 `LegadoSourceMapper`：那个文件映射的是**书源**（`bookSourceUrl` / `ruleSearch` …），
 // 引擎 `BookSource`（`model/data/Book.ts:317`）也只有书源字段，RSS 的 45 个字段一个都没有。
-// 而 `RssSource`（`entry/src/main/ets/model/RssSource.ets`）为了排序筛选只把 5 个标量独立成列，
-// 规则本体全在 `sourceJson` 里。所以 RSS 侧必须自己解析。
+// 批1 结构对齐后 `RssSource`（`entry/src/main/ets/model/RssSource.ets`）已是上游同款 45 列，
+// 正常读取直接 `fromSource`；`parse` 只服务导入/备份边界上的上游 JSON 文本。
 //
 // 字段清单与默认值逐条照抄上游 `data/entities/RssSource.kt`（214 行）。
 import { BookSource as EngineBookSource } from '@legado/sourceengine';
+import { RssSource } from '../model/RssSource';
 
 /** RSS 源的全部规则字段；可空字段统一用 undefined（ArkTS 无 Kotlin 的 `String?`）。 */
 export interface RssSourceRules {
@@ -80,7 +81,70 @@ export function emptyRssSourceRules(): RssSourceRules {
 }
 
 export class RssSourceRulesParser {
-  /** 解析整条 sourceJson；坏 JSON 返回空规则（不抛，避免一条脏源拖垮整批）。 */
+  /**
+   * 从 `RssSource` 实体直接投影成规则对象。
+   *
+   * 批1 结构对齐后 `rssSources` 就是上游 45 列，实体字段与规则字段一一同名，
+   * 不需要再走 JSON 中转。`enabledCookieJar` 在实体上是三态（上游 `Boolean? = true`），
+   * 规则对象上是二态，缺省取上游默认 true。
+   */
+  static fromSource(source: RssSource): RssSourceRules {
+    const rules: RssSourceRules = {
+      sourceUrl: source.sourceUrl,
+      sourceName: source.sourceName,
+      sourceIcon: RssSourceRulesParser.opt(source.sourceIcon),
+      sourceGroup: RssSourceRulesParser.opt(source.sourceGroup),
+      sourceComment: RssSourceRulesParser.opt(source.sourceComment),
+      enabled: source.enabled,
+      variableComment: RssSourceRulesParser.opt(source.variableComment),
+      jsLib: RssSourceRulesParser.opt(source.jsLib),
+      enabledCookieJar: source.enabledCookieJar ?? true,
+      concurrentRate: RssSourceRulesParser.opt(source.concurrentRate),
+      header: RssSourceRulesParser.opt(source.header),
+      loginUrl: RssSourceRulesParser.opt(source.loginUrl),
+      loginUi: RssSourceRulesParser.opt(source.loginUi),
+      loginCheckJs: RssSourceRulesParser.opt(source.loginCheckJs),
+      coverDecodeJs: RssSourceRulesParser.opt(source.coverDecodeJs),
+      sortUrl: RssSourceRulesParser.opt(source.sortUrl),
+      singleUrl: source.singleUrl,
+      articleStyle: source.articleStyle,
+      ruleArticles: RssSourceRulesParser.opt(source.ruleArticles),
+      ruleNextPage: RssSourceRulesParser.opt(source.ruleNextPage),
+      ruleTitle: RssSourceRulesParser.opt(source.ruleTitle),
+      rulePubDate: RssSourceRulesParser.opt(source.rulePubDate),
+      ruleDescription: RssSourceRulesParser.opt(source.ruleDescription),
+      ruleImage: RssSourceRulesParser.opt(source.ruleImage),
+      ruleLink: RssSourceRulesParser.opt(source.ruleLink),
+      ruleContent: RssSourceRulesParser.opt(source.ruleContent),
+      contentWhitelist: RssSourceRulesParser.opt(source.contentWhitelist),
+      contentBlacklist: RssSourceRulesParser.opt(source.contentBlacklist),
+      shouldOverrideUrlLoading: RssSourceRulesParser.opt(source.shouldOverrideUrlLoading),
+      style: RssSourceRulesParser.opt(source.style),
+      enableJs: source.enableJs,
+      loadWithBaseUrl: source.loadWithBaseUrl,
+      injectJs: RssSourceRulesParser.opt(source.injectJs),
+      preloadJs: RssSourceRulesParser.opt(source.preloadJs),
+      startHtml: RssSourceRulesParser.opt(source.startHtml),
+      startStyle: RssSourceRulesParser.opt(source.startStyle),
+      startJs: RssSourceRulesParser.opt(source.startJs),
+      showWebLog: source.showWebLog,
+      lastUpdateTime: source.lastUpdateTime,
+      customOrder: source.customOrder,
+      type: source.type,
+      preload: source.preload,
+      cacheFirst: source.cacheFirst,
+      searchUrl: RssSourceRulesParser.opt(source.searchUrl),
+      redirectPolicy: source.redirectPolicy.length > 0 ? source.redirectPolicy : 'ASK_CROSS_ORIGIN'
+    };
+    return rules;
+  }
+
+  /**
+   * 把上游 JSON 文本解析成规则对象；坏 JSON 返回空规则（不抛，避免一条脏源拖垮整批）。
+   *
+   * 批1 之后这只用于「导入 / 备份」边界：库里的真值已经是 45 列，
+   * 正常读取走 `fromSource`，不再走这里。
+   */
   static parse(sourceJson: string): RssSourceRules {
     const rules = emptyRssSourceRules();
     let raw: Record<string, Object> = {};
@@ -174,6 +238,14 @@ export class RssSourceRulesParser {
   private static str(raw: Record<string, Object>, key: string): string {
     const value = raw[key];
     return typeof value === 'string' ? value : '';
+  }
+
+  /** 可空串 → 规则对象的 undefined：空串与 null 都算「没填」。 */
+  private static opt(value: string | null | undefined): string | undefined {
+    if (value === undefined || value === null || value.length === 0) {
+      return undefined;
+    }
+    return value;
   }
 
   private static strOrDefault(raw: Record<string, Object>, key: string, def: string): string {

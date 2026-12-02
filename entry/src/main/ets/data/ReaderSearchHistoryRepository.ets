@@ -1,8 +1,8 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { Book } from '../model/Book';
 import { ReaderSearchHistoryEntry } from '../model/ReaderSearchHistory';
-import { RdbStore } from './RdbStore';
-import { RdbCodec } from './RdbCodec';
+import { SearchContentHistory } from './entities/SearchContentHistory';
+import { SearchContentHistoryDao } from './dao/SearchContentHistoryDao';
 
 /**
  * 搜索历史仓储。
@@ -14,6 +14,8 @@ import { RdbCodec } from './RdbCodec';
  *
  * 本地 id 原本是 `bookId|query` 拼出来的字符串，现在由库自增生成，
  * 读出时转成字符串交给 UI，id 只用于列表 key 与删除定位，不参与业务判断。
+ *
+ * SQL 全部在 `SearchContentHistoryDao` 里；本仓储只做 id 的字符串化与空查询词过滤。
  */
 export class ReaderSearchHistoryRepository {
   private static readonly preferenceName: string = 'legado_reader_search_history';
@@ -21,18 +23,10 @@ export class ReaderSearchHistoryRepository {
   private static saveQueue: Promise<void> = Promise.resolve();
 
   /** 上游 SearchContentHistoryDao.getAll：按时间倒序。 */
-  private static readonly selectAll: string =
-    'SELECT id, bookName, bookAuthor, query, time FROM search_content_history ORDER BY time DESC';
-
   static async load(context: Context): Promise<ReaderSearchHistoryEntry[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      const resultSet = await store.querySql(ReaderSearchHistoryRepository.selectAll);
-      try {
-        return ReaderSearchHistoryRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      const rows = await SearchContentHistoryDao.getAll(context);
+      return ReaderSearchHistoryRepository.toEntries(rows);
     } catch (error) {
       // 不再回退读 preferences：老数据已由 RdbCleanup 清掉，回退只会读到空
       console.error(`搜索历史读取失败：${error instanceof Error ? error.message : String(error)}`);
@@ -43,21 +37,20 @@ export class ReaderSearchHistoryRepository {
   /**
    * 记录一次搜索。
    * 上游靠 UNIQUE 索引 + onConflict=REPLACE 实现「同书同词只留一条」，
-   * 这里同样用 ON_CONFLICT_REPLACE，冲突时 time 被更新成当前时间。
+   * 这里同样走 `insert or replace`，冲突时 time 被更新成当前时间。
    */
   static async saveQuery(context: Context, book: Book, query: string): Promise<ReaderSearchHistoryEntry[]> {
     const normalized = query.trim();
     if (normalized.length === 0) { return ReaderSearchHistoryRepository.load(context); }
     const operation = ReaderSearchHistoryRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      const values: relationalStore.ValuesBucket = {
-        'bookName': book.title,
-        'bookAuthor': book.author,
-        'query': normalized,
-        'time': Date.now()
+      const row: SearchContentHistory = {
+        id: 0,
+        bookName: book.title,
+        bookAuthor: book.author,
+        query: normalized,
+        time: Date.now()
       };
-      await store.insert(
-        'search_content_history', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
+      await SearchContentHistoryDao.insert(context, row);
     });
     ReaderSearchHistoryRepository.saveQueue = operation.catch(() => {});
     await operation;
@@ -68,8 +61,7 @@ export class ReaderSearchHistoryRepository {
     const numericId = Number.parseInt(id, 10);
     if (Number.isInteger(numericId)) {
       const operation = ReaderSearchHistoryRepository.saveQueue.then(async (): Promise<void> => {
-        const store = await RdbStore.getStore(context);
-        await store.executeSql('DELETE FROM search_content_history WHERE id = ?', [numericId]);
+        await SearchContentHistoryDao.delete(context, numericId);
       });
       ReaderSearchHistoryRepository.saveQueue = operation.catch(() => {});
       await operation;
@@ -89,13 +81,10 @@ export class ReaderSearchHistoryRepository {
     onlyThisBook: boolean
   ): Promise<ReaderSearchHistoryEntry[]> {
     const operation = ReaderSearchHistoryRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
       if (onlyThisBook) {
-        await store.executeSql(
-          'DELETE FROM search_content_history WHERE bookName = ? AND bookAuthor = ?',
-          [bookName, bookAuthor]);
+        await SearchContentHistoryDao.deleteByBook(context, bookName, bookAuthor);
       } else {
-        await store.executeSql('DELETE FROM search_content_history');
+        await SearchContentHistoryDao.deleteAll(context);
       }
     });
     ReaderSearchHistoryRepository.saveQueue = operation.catch(() => {});
@@ -103,41 +92,40 @@ export class ReaderSearchHistoryRepository {
     return ReaderSearchHistoryRepository.load(context);
   }
 
-  /** 搬迁：由 RdbMigration 在它自己的事务里调用，所以这里不再开事务。 */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  /** 搬迁：由 RdbMigration 在它自己的事务里调用，DAO 内部的写操作会走 SAVEPOINT 嵌套。 */
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const entries = await ReaderSearchHistoryRepository.loadFromPreferences(context);
-    await store.executeSql('DELETE FROM search_content_history');
+    await SearchContentHistoryDao.deleteAll(context);
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       if (entry === undefined) { continue; }
-      const values: relationalStore.ValuesBucket = {
-        'bookName': entry.bookName,
-        'bookAuthor': entry.bookAuthor,
-        'query': entry.query,
-        'time': entry.updatedAt
+      const row: SearchContentHistory = {
+        id: 0,
+        bookName: entry.bookName,
+        bookAuthor: entry.bookAuthor,
+        query: entry.query,
+        time: entry.updatedAt
       };
-      await store.insert(
-        'search_content_history', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
+      await SearchContentHistoryDao.insert(context, row);
     }
   }
 
-  private static readAll(resultSet: relationalStore.ResultSet): ReaderSearchHistoryEntry[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const bookNameIndex = RdbCodec.column(resultSet, 'bookName');
-    const bookAuthorIndex = RdbCodec.column(resultSet, 'bookAuthor');
-    const queryIndex = RdbCodec.column(resultSet, 'query');
-    const timeIndex = RdbCodec.column(resultSet, 'time');
+  /**
+   * 表行 → 界面模型。
+   * 空查询词没有展示价值，与迁移前的过滤口径一致。
+   */
+  private static toEntries(rows: SearchContentHistory[]): ReaderSearchHistoryEntry[] {
     const entries: ReaderSearchHistoryEntry[] = [];
-    while (resultSet.goToNextRow()) {
-      const query = RdbCodec.text(resultSet, queryIndex);
-      // 空查询词没有展示价值，与迁移前的过滤口径一致
-      if (query.trim().length === 0) { continue; }
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row === undefined) { continue; }
+      if (row.query.trim().length === 0) { continue; }
       entries.push({
-        id: RdbCodec.integer(resultSet, idIndex).toString(),
-        bookName: RdbCodec.text(resultSet, bookNameIndex),
-        bookAuthor: RdbCodec.text(resultSet, bookAuthorIndex),
-        query: query,
-        updatedAt: RdbCodec.integer(resultSet, timeIndex)
+        id: row.id.toString(),
+        bookName: row.bookName === null ? '' : row.bookName,
+        bookAuthor: row.bookAuthor === null ? '' : row.bookAuthor,
+        query: row.query,
+        updatedAt: row.time
       });
     }
     return entries;
@@ -145,7 +133,7 @@ export class ReaderSearchHistoryRepository {
 
   /**
    * 旧 preferences 解析（JSON 数组）。
-   * 搬迁与 DB 回退共用；老数据的 bookId 字段直接丢弃——
+   * 搬迁用；老数据的 bookId 字段直接丢弃——
    * 表结构对齐上游后没有这一列，而按书名 + 作者过滤与上游行为一致。
    */
   private static async loadFromPreferences(context: Context): Promise<ReaderSearchHistoryEntry[]> {

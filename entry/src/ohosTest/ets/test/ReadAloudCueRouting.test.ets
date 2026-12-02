@@ -7,7 +7,7 @@ import { CloudTtsEngine } from '../../../main/ets/model/CloudTtsModels';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP } from '../../../main/ets/model/ReadAloudVoice';
 import { BookVoiceBinding } from '../../../main/ets/data/CastRepository';
 import { BINDING_SUBJECT_CHARACTER } from '../../../main/ets/data/CastRepository';
-import { RdbStore } from '../../../main/ets/data/RdbStore';
+import { RdbQuery } from '../../../main/ets/data/RdbQuery';
 import { buildCueQueue, CueEngineCatalog, indexHttpSources, indexCloudEngines,
   defaultRouteOf, routeCueVoice, CUE_SUPPORTED_ALL_ENGINES } from '../../../main/ets/readaloud/ReadAloudCueRouter';
 import { ReadAloudPlaybackQueue } from '../../../main/ets/model/readaloud/ReadAloudPlaybackQueue';
@@ -91,14 +91,14 @@ function unitsOf(): SpeechUnit[] {
 }
 
 async function cleanup(context: common.UIAbilityContext): Promise<void> {
-  const store: relationalStore.RdbStore = await RdbStore.getStore(context);
+  const store: relationalStore.RdbStore = await RdbQuery.store(context);
   await store.executeSql('DELETE FROM book_voice_bindings WHERE bookUrl = ?', [TEST_BOOK]);
   await store.executeSql('DELETE FROM read_aloud_voices WHERE id = ?', [TEST_VOICE_ID]);
 }
 
 async function seed(context: common.UIAbilityContext): Promise<void> {
   await cleanup(context);
-  const store: relationalStore.RdbStore = await RdbStore.getStore(context);
+  const store: relationalStore.RdbStore = await RdbQuery.store(context);
   await store.executeSql(
     'INSERT OR REPLACE INTO read_aloud_voices (id, engineType, engineId, speakerId, displayName, ' +
     'traitsJson, emotionCatalogJson, managedBy, enabled, available, excluded, revision, ' +

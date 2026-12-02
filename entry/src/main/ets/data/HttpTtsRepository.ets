@@ -1,12 +1,11 @@
-import { relationalStore } from '@kit.ArkData';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP } from '../model/ReadAloudVoice';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RdbQuery } from './RdbQuery';
+import { HttpTTSDao } from './dao/HttpTTSDao';
+import { ReadAloudVoiceDao } from './dao/ReadAloudVoiceDao';
+
 import { HttpTtsCatalogDraft } from './HttpTtsImporter';
 import { HttpTtsCatalogSync } from './HttpTtsCatalogSync';
-import { ReadAloudVoiceRepository } from './ReadAloudVoiceRepository';
 
 /** 批量导入结果，供恢复结果如实反馈新增与覆盖的条数。 */
 export interface HttpTtsImportOutcome {
@@ -29,17 +28,6 @@ export interface HttpTtsCatalogEntry {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class HttpTtsRepository {
-  private static readonly selectAll: string =
-    'SELECT `id`, `name`, `url`, `contentType`, `concurrentRate`, `loginUrl`, `loginUi`, ' +
-    '`header`, `jsLib`, `enabledCookieJar`, `loginCheckJs`, `speed`, ' +
-    '`synthesisThreadCount`, `lastUpdateTime`, `textParam`, `speedParam`, `toneParam` ' +
-    'FROM `httpTTS` ORDER BY `name` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `httpTTS` ' +
-    '(`id`, `name`, `url`, `contentType`, `concurrentRate`, `loginUrl`, `loginUi`, ' +
-    '`header`, `jsLib`, `enabledCookieJar`, `loginCheckJs`, `speed`, ' +
-    '`synthesisThreadCount`, `lastUpdateTime`, `textParam`, `speedParam`, `toneParam`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedSources: HttpTts[] = [];
 
@@ -47,14 +35,7 @@ export class HttpTtsRepository {
   static async load(context: Context): Promise<HttpTts[]> {
     let sources: HttpTts[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(HttpTtsRepository.selectAll);
-      try {
-        sources = HttpTtsRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      sources = await HttpTTSDao.getAllSources(context);
     } catch (error) {
       console.error(`在线朗读源读取失败：${error instanceof Error ? error.message : String(error)}`);
       sources = [];
@@ -124,14 +105,12 @@ export class HttpTtsRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, sources: HttpTts[]): Promise<HttpTts[]> {
     const operation = HttpTtsRepository.saveQueue.then(async (): Promise<HttpTts[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await HttpTtsRepository.replaceAll(store, sources);
-        store.commit();
+        await RdbQuery.inTransaction(context, async (): Promise<void> => {
+          await HttpTTSDao.deleteAll(context);
+          await HttpTTSDao.insert(context, sources);
+        });
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`在线朗读源写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -156,48 +135,45 @@ export class HttpTtsRepository {
   static restoreWithCatalogs(context: Context, entries: HttpTtsCatalogEntry[],
     voices: ReadAloudVoice[] | undefined): Promise<HttpTts[]> {
     const operation = HttpTtsRepository.saveQueue.then(async (): Promise<HttpTts[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
       const merged: HttpTts[] = HttpTtsRepository.copySources(HttpTtsRepository.cachedSources);
-      store.beginTransaction();
       try {
-        for (let index = 0; index < entries.length; index++) {
-          const entry = entries[index];
-          if (entry === undefined) { continue; }
-          const source = entry.source;
-          if (!HttpTtsRepository.isSource(source)) { continue; }
-          await store.executeSql(HttpTtsRepository.insertSql, HttpTtsRepository.sourceArgs(source));
-          // 目录与源同一事务：中途失败整体回滚，不会留下「源在、目录半截」的状态
-          await HttpTtsCatalogSync.syncCatalog(store, String(source.id), entry.draft, source.lastUpdateTime);
-          let replaced = false;
-          for (let cursor = 0; cursor < merged.length; cursor++) {
-            if (merged[cursor].id === source.id) {
-              merged[cursor] = source;
-              replaced = true;
-              break;
-            }
-          }
-          if (!replaced) {
-            merged.push(source);
-          }
-        }
-        if (voices !== undefined) {
+        await RdbQuery.inTransaction(context, async (): Promise<void> => {
           for (let index = 0; index < entries.length; index++) {
             const entry = entries[index];
             if (entry === undefined) { continue; }
-            await store.executeSql(ReadAloudVoiceRepository.deleteHttpVoicesSql, [String(entry.source.id)]);
+            const source = entry.source;
+            if (!HttpTtsRepository.isSource(source)) { continue; }
+            await HttpTTSDao.insert(context, [source]);
+            // 目录与源同一事务：中途失败整体回滚，不会留下「源在、目录半截」的状态
+            await HttpTtsCatalogSync.syncCatalog(context, String(source.id), entry.draft, source.lastUpdateTime);
+            let replaced = false;
+            for (let cursor = 0; cursor < merged.length; cursor++) {
+              if (merged[cursor].id === source.id) {
+                merged[cursor] = source;
+                replaced = true;
+                break;
+              }
+            }
+            if (!replaced) {
+              merged.push(source);
+            }
           }
-          for (let index = 0; index < voices.length; index++) {
-            const voice = voices[index];
-            if (voice === undefined) { continue; }
-            if (voice.engineType !== READ_ALOUD_VOICE_ENGINE_HTTP) { continue; }
-            await ReadAloudVoiceRepository.insertVoice(store, voice);
+          if (voices !== undefined) {
+            for (let index = 0; index < entries.length; index++) {
+              const entry = entries[index];
+              if (entry === undefined) { continue; }
+              await ReadAloudVoiceDao.deleteHttpVoices(context, String(entry.source.id));
+            }
+            for (let index = 0; index < voices.length; index++) {
+              const voice = voices[index];
+              if (voice === undefined) { continue; }
+              if (voice.engineType !== READ_ALOUD_VOICE_ENGINE_HTTP) { continue; }
+              await ReadAloudVoiceDao.upsertVoice(context, voice);
+            }
           }
-        }
-        await store.executeSql(ReadAloudVoiceRepository.deleteOrphanedHttp);
-        store.commit();
+          await ReadAloudVoiceDao.deleteOrphanedHttpVoices(context);
+        });
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`在线朗读源恢复失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -206,86 +182,6 @@ export class HttpTtsRepository {
     });
     HttpTtsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
-  }
-
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, sources: HttpTts[]): Promise<void> {
-    await store.executeSql('DELETE FROM `httpTTS`');
-    for (let index = 0; index < sources.length; index++) {
-      const source = sources[index];
-      if (source === undefined) { continue; }
-      await store.executeSql(HttpTtsRepository.insertSql, HttpTtsRepository.sourceArgs(source));
-    }
-  }
-
-  /** insertSql 的 17 个绑定值；整表重写与单条写入共用，避免两处列顺序漂移。 */
-  private static sourceArgs(source: HttpTts): relationalStore.ValueType[] {
-    return [
-      source.id,
-      source.name,
-      source.url,
-      source.contentType === undefined ? null : source.contentType,
-      source.concurrentRate === undefined ? null : source.concurrentRate,
-      source.loginUrl === undefined ? null : source.loginUrl,
-      source.loginUi === undefined ? null : source.loginUi,
-      source.header === undefined ? null : source.header,
-      source.jsLib === undefined ? null : source.jsLib,
-      // 上游 enabledCookieJar 是 Boolean?，本地列 NOT NULL DEFAULT 0，
-      // 所以缺省写 0 而不是 null，读回得到 false。
-      source.enabledCookieJar === undefined ? 0 : (source.enabledCookieJar ? 1 : 0),
-      source.loginCheckJs === undefined ? null : source.loginCheckJs,
-      source.speed === undefined ? null : source.speed,
-      source.synthesisThreadCount,
-      source.lastUpdateTime,
-      source.textParam === undefined ? 'text' : source.textParam,
-      source.speedParam === undefined ? 'speed' : source.speedParam,
-      source.toneParam === undefined ? 'tone' : source.toneParam
-    ];
-  }
-
-  /** 从结果集读出全部源；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): HttpTts[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const nameIndex = RdbCodec.column(resultSet, 'name');
-    const urlIndex = RdbCodec.column(resultSet, 'url');
-    const contentTypeIndex = RdbCodec.column(resultSet, 'contentType');
-    const concurrentRateIndex = RdbCodec.column(resultSet, 'concurrentRate');
-    const loginUrlIndex = RdbCodec.column(resultSet, 'loginUrl');
-    const loginUiIndex = RdbCodec.column(resultSet, 'loginUi');
-    const headerIndex = RdbCodec.column(resultSet, 'header');
-    const jsLibIndex = RdbCodec.column(resultSet, 'jsLib');
-    const enabledCookieJarIndex = RdbCodec.column(resultSet, 'enabledCookieJar');
-    const loginCheckJsIndex = RdbCodec.column(resultSet, 'loginCheckJs');
-    const speedIndex = RdbCodec.column(resultSet, 'speed');
-    const synthesisThreadCountIndex = RdbCodec.column(resultSet, 'synthesisThreadCount');
-    const lastUpdateTimeIndex = RdbCodec.column(resultSet, 'lastUpdateTime');
-    const textParamIndex = RdbCodec.column(resultSet, 'textParam');
-    const speedParamIndex = RdbCodec.column(resultSet, 'speedParam');
-    const toneParamIndex = RdbCodec.column(resultSet, 'toneParam');
-    const sources: HttpTts[] = [];
-    while (resultSet.goToNextRow()) {
-      const source: HttpTts = {
-        id: RdbCodec.integer(resultSet, idIndex),
-        name: RdbCodec.text(resultSet, nameIndex),
-        url: RdbCodec.text(resultSet, urlIndex),
-        contentType: RdbCodec.optionalText(resultSet, contentTypeIndex),
-        concurrentRate: RdbCodec.optionalText(resultSet, concurrentRateIndex),
-        loginUrl: RdbCodec.optionalText(resultSet, loginUrlIndex),
-        loginUi: RdbCodec.optionalText(resultSet, loginUiIndex),
-        header: RdbCodec.optionalText(resultSet, headerIndex),
-        jsLib: RdbCodec.optionalText(resultSet, jsLibIndex),
-        enabledCookieJar: RdbCodec.boolean(resultSet, enabledCookieJarIndex, false),
-        loginCheckJs: RdbCodec.optionalText(resultSet, loginCheckJsIndex),
-        speed: RdbCodec.optionalInteger(resultSet, speedIndex),
-        synthesisThreadCount: RdbCodec.integer(resultSet, synthesisThreadCountIndex, 1),
-        lastUpdateTime: RdbCodec.integer(resultSet, lastUpdateTimeIndex),
-        textParam: RdbCodec.text(resultSet, textParamIndex, 'text'),
-        speedParam: RdbCodec.text(resultSet, speedParamIndex, 'speed'),
-        toneParam: RdbCodec.text(resultSet, toneParamIndex, 'tone')
-      };
-      sources.push(source);
-    }
-    return sources;
   }
 
   private static copySource(source: HttpTts): HttpTts {

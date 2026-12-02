@@ -15,6 +15,7 @@ import {
   CookieStore
 } from '@legado/sourceengine';
 import { BookSourceRepository } from '../data/BookSourceRepository';
+import { CacheManager } from '../data/CacheManager';
 import { BookSource } from '../model/BookSource';
 import { AppLog } from '../lib/AppLog';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
@@ -94,7 +95,9 @@ export class BookSourceLoginCoordinator {
     }
 
     // 1) 合并表单值到 loginInfo（保留运行时已有的 __legadoHarmonyRuntime 等键）。
-    const loginInfoJson = BookSourceLoginCoordinator.mergeLoginInfo(engine.loginInfo, formValues);
+    //    已持久化的 loginInfo 在 caches 表（上游 BaseSource.putLoginInfo），不在书源实体上。
+    const existingLoginInfo = await CacheManager.getLoginInfo(context, sourceUrl);
+    const loginInfoJson = BookSourceLoginCoordinator.mergeLoginInfo(existingLoginInfo, formValues);
     try {
       await BookSourceLoginCoordinator.persistLoginInfo(context, sourceUrl, loginInfoJson);
     } catch (error) {
@@ -232,17 +235,8 @@ export class BookSourceLoginCoordinator {
     if (local === undefined) { return '书源不存在'; }
     CookieStore.forSource(sourceUrl).removeCookie('');
     try {
-      await BookSourceLoginCoordinator.persistLoginInfo(context, sourceUrl, '');
-      const all = BookSourceRepository.getAll();
-      const idx = all.findIndex((r: BookSource): boolean => r.bookSourceUrl === sourceUrl);
-      if (idx >= 0) {
-        const cleared: Record<string, string> = {};
-        cleared['loginHeader'] = '';
-        cleared['loginInfo'] = '';
-        cleared['variable'] = '';
-        BookSourceLoginCoordinator.writeJsonKeys(all[idx], cleared);
-        await BookSourceRepository.save(context, all);
-      }
+      // 上游 `CacheManager.clearSourceVariables()`：一次清掉 loginHeader_/userInfo_/sourceVariable_/v_ 前缀键。
+      await CacheManager.clearSourceVariables(context, sourceUrl);
     } catch (error) {
       return '清除失败：' + (error instanceof Error ? error.message : String(error));
     }
@@ -250,19 +244,14 @@ export class BookSourceLoginCoordinator {
   }
 
   /**
-   * 删除登录头：对齐上游 BaseSource.kt:158-161 `removeLoginHeader()`——
+   * 删除登录头：对齐上游 `BaseSource.kt:158-161 removeLoginHeader()`——
    * `CacheManager.delete("loginHeader_${getKey()}")` + `CookieStore.removeCookie(getKey())`。
-   * 本地没有 CacheManager，loginHeader 存在 sourceJson 的 loginHeader 键里，所以清该键 + 清 Cookie。
    */
   static async removeLoginHeader(context: Context, sourceUrl: string): Promise<string> {
-    const all = BookSourceRepository.getAll();
-    const idx = all.findIndex((r: BookSource): boolean => r.bookSourceUrl === sourceUrl);
-    if (idx < 0) { return '书源不存在'; }
-    const patch: Record<string, string> = {};
-    patch['loginHeader'] = '';
-    BookSourceLoginCoordinator.writeJsonKeys(all[idx], patch);
+    const local = BookSourceLoginCoordinator.findLocal(sourceUrl);
+    if (local === undefined) { return '书源不存在'; }
     try {
-      await BookSourceRepository.save(context, all);
+      await CacheManager.removeLoginHeader(context, sourceUrl);
     } catch (error) {
       return '删除失败：' + (error instanceof Error ? error.message : String(error));
     }
@@ -313,29 +302,8 @@ export class BookSourceLoginCoordinator {
     return JSON.stringify(obj);
   }
 
-  /** 把 loginInfo 写进 sourceJson 并落库。 */
+  /** 把 loginInfo 写进 caches 表（上游 putLoginInfo，AES 加密由 CacheManager 负责）。 */
   private static async persistLoginInfo(context: Context, sourceUrl: string, loginInfoJson: string): Promise<void> {
-    const all = BookSourceRepository.getAll();
-    const idx = all.findIndex((r: BookSource): boolean => r.bookSourceUrl === sourceUrl);
-    if (idx < 0) { return; }
-    const patch: Record<string, string> = {};
-    patch['loginInfo'] = loginInfoJson;
-    BookSourceLoginCoordinator.writeJsonKeys(all[idx], patch);
-    await BookSourceRepository.save(context, all);
-  }
-
-  /** 按给定键值改写 sourceJson（ArkTS 禁 spread，显式逐键赋值）。 */
-  private static writeJsonKeys(target: BookSource, keys: Record<string, string>): void {
-    let raw: Record<string, Object> = {};
-    try {
-      const parsed: Object = JSON.parse(target.sourceJson);
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        raw = parsed as Record<string, Object>;
-      }
-    } catch (_) { /* 坏 JSON 不覆盖，保留原样 */ return; }
-    for (const key of Object.keys(keys)) {
-      raw[key] = keys[key];
-    }
-    target.sourceJson = JSON.stringify(raw);
+    await CacheManager.putLoginInfo(context, sourceUrl, loginInfoJson);
   }
 }

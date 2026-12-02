@@ -78,7 +78,7 @@ export struct SubscriptionPage {
 
   /** 订阅源的显示名：优先 sourceJson 里的 sourceName，缺失时退回源地址。 */
   private displayNameOf(source: RssSource): string {
-    const rules = RssSourceRulesParser.parse(source.sourceJson);
+    const rules = RssSourceRulesParser.fromSource(source);
     const name = rules.sourceName.trim();
     return name.length > 0 ? name : source.sourceUrl;
   }

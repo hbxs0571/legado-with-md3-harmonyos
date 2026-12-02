@@ -1,7 +1,7 @@
-import { relationalStore } from '@kit.ArkData';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
-import { RdbCodec } from './RdbCodec';
+import { ChapterRoleAssignmentDao } from './dao/ChapterRoleAssignmentDao';
+import { CastCharacterDao } from './dao/CastCharacterDao';
+import { BgmSceneDao } from './dao/BgmSceneDao';
+import { ReadAloudVoiceDao } from './dao/ReadAloudVoiceDao';
 import { BookKnowledgeRepository } from './BookKnowledgeRepository';
 
 /**
@@ -150,202 +150,78 @@ export class ChapterRoleAssignmentRepository {
   /** 上游 `getForChapter`：本章全部分配，按引号序号升序。 */
   static async getForChapter(context: Context, bookUrl: string,
     chapterIndex: number): Promise<ChapterRoleAssignment[]> {
-    const sql = 'SELECT * FROM chapter_role_assignments WHERE bookUrl = ? AND chapterIndex = ? ' +
-      'ORDER BY quoteOrdinal';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex];
-    return ChapterRoleAssignmentRepository.query(context, sql, args);
+    return ChapterRoleAssignmentDao.getForChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `getForBook`：全书分配，按章、再按引号序号升序。 */
   static async getForBook(context: Context, bookUrl: string): Promise<ChapterRoleAssignment[]> {
-    const sql = 'SELECT * FROM chapter_role_assignments WHERE bookUrl = ? ' +
-      'ORDER BY chapterIndex, quoteOrdinal';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    return ChapterRoleAssignmentRepository.query(context, sql, args);
+    return ChapterRoleAssignmentDao.getForBook(context, bookUrl);
   }
 
   /** 上游 `getAssignedChapters`：已分配过的章号去重列表。 */
   static async getAssignedChapters(context: Context, bookUrl: string): Promise<number[]> {
-    const sql = 'SELECT DISTINCT chapterIndex FROM chapter_role_assignments WHERE bookUrl = ? ' +
-      'ORDER BY chapterIndex';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const result: number[] = [];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push(RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'chapterIndex'), 0));
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    return ChapterRoleAssignmentDao.getAssignedChapters(context, bookUrl);
   }
 
   /** 上游 `getLastSeenBefore`：每个角色在本章之前最后一次出现的章号。 */
   static async getLastSeenBefore(context: Context, bookUrl: string,
     chapterIndex: number): Promise<CastLastSeen[]> {
-    const sql = 'SELECT characterId, characterName, MAX(chapterIndex) AS lastChapterIndex ' +
-      'FROM chapter_role_assignments WHERE bookUrl = ? AND chapterIndex < ? ' +
-      'GROUP BY characterId, characterName';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex];
-    const result: CastLastSeen[] = [];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          characterId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterId'), ''),
-          characterName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterName'), ''),
-          lastChapterIndex: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'lastChapterIndex'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    return ChapterRoleAssignmentDao.getLastSeenBefore(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `getOne`：单句分配。 */
   static async getOne(context: Context, bookUrl: string, chapterIndex: number,
     quoteOrdinal: number): Promise<ChapterRoleAssignment | undefined> {
-    const sql = 'SELECT * FROM chapter_role_assignments WHERE bookUrl = ? AND chapterIndex = ? ' +
-      'AND quoteOrdinal = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex, quoteOrdinal];
-    const rows = await ChapterRoleAssignmentRepository.query(context, sql, args);
-    return rows.length > 0 ? rows[0] : undefined;
+    return ChapterRoleAssignmentDao.getOne(context, bookUrl, chapterIndex, quoteOrdinal);
   }
 
   /** 上游 `@Upsert upsert`：主键冲突就整行覆盖。 */
   static async upsert(context: Context, assignment: ChapterRoleAssignment): Promise<void> {
-    const sql = 'INSERT OR REPLACE INTO chapter_role_assignments ' +
-      '(bookUrl, chapterIndex, quoteOrdinal, characterId, characterName, voicePoolLabel, ' +
-      'voiceEffect, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      assignment.bookUrl, assignment.chapterIndex, assignment.quoteOrdinal, assignment.characterId,
-      assignment.characterName, assignment.voicePoolLabel, assignment.voiceEffect,
-      assignment.createdAt, assignment.updatedAt
-    ];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    await store.executeSql(sql, args);
+    await ChapterRoleAssignmentDao.upsert(context, assignment);
   }
 
   /** 上游 `updateForCharacter`：角色改名/换池后，把全书旧记录里的冗余字段刷一遍。 */
   static async updateForCharacter(context: Context, bookUrl: string, characterId: string,
     characterName: string, voicePoolLabel: string, now: number): Promise<void> {
-    const sql = 'UPDATE chapter_role_assignments SET characterName = ?, voicePoolLabel = ?, ' +
-      'updatedAt = ? WHERE bookUrl = ? AND characterId = ?';
-    const args: relationalStore.ValueType[] = [characterName, voicePoolLabel, now, bookUrl, characterId];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    await store.executeSql(sql, args);
+    await ChapterRoleAssignmentDao.updateForCharacter(
+      context, bookUrl, characterId, characterName, voicePoolLabel, now);
   }
 
   /** 上游 `deleteChapter`。 */
   static async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
-    const sql = 'DELETE FROM chapter_role_assignments WHERE bookUrl = ? AND chapterIndex = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    await store.executeSql(sql, args);
+    await ChapterRoleAssignmentDao.deleteChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `deleteOne`。 */
   static async deleteOne(context: Context, bookUrl: string, chapterIndex: number,
     quoteOrdinal: number): Promise<void> {
-    const sql = 'DELETE FROM chapter_role_assignments WHERE bookUrl = ? AND chapterIndex = ? ' +
-      'AND quoteOrdinal = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex, quoteOrdinal];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    await store.executeSql(sql, args);
+    await ChapterRoleAssignmentDao.deleteOne(context, bookUrl, chapterIndex, quoteOrdinal);
   }
 
   /** 上游 `deleteForCharacter`：删掉一个角色的全部分配。 */
   static async deleteForCharacter(context: Context, bookUrl: string,
     characterId: string): Promise<void> {
-    const sql = 'DELETE FROM chapter_role_assignments WHERE bookUrl = ? AND characterId = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, characterId];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    await store.executeSql(sql, args);
+    await ChapterRoleAssignmentDao.deleteForCharacter(context, bookUrl, characterId);
   }
 
-  /** 上游 `countByCharacter`：每个角色分配了多少句。 */
-  static async countByCharacter(context: Context, bookUrl: string): Promise<CharacterAssignmentCount[]> {
-    const sql = 'SELECT characterId, COUNT(*) AS count FROM chapter_role_assignments ' +
-      'WHERE bookUrl = ? GROUP BY characterId';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const result: CharacterAssignmentCount[] = [];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          characterId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterId'), ''),
-          count: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'count'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+  /**
+   * 上游 `countByCharacter`：每个角色分配了多少句（全书维度，不带 bookUrl）。
+   *
+   * 上游 `ChapterRoleAssignmentDao.kt:124` 的 SQL 没有 WHERE，调用方
+   * `VoicePoolStore.kt:499` 也是一次取全表再按 characterId 查，所以这里同样不收 bookUrl。
+   */
+  static async countByCharacter(context: Context): Promise<CharacterAssignmentCount[]> {
+    return ChapterRoleAssignmentDao.countByCharacter(context);
   }
 
   /** 上游 `getCastRefsForBook`：本书出现过的角色去重列表。 */
   static async getCastRefsForBook(context: Context, bookUrl: string): Promise<CastRef[]> {
-    const sql = 'SELECT DISTINCT characterId, characterName FROM chapter_role_assignments ' +
-      'WHERE bookUrl = ?';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const result: CastRef[] = [];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          characterId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterId'), ''),
-          characterName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterName'), '')
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    return ChapterRoleAssignmentDao.getCastRefsForBook(context, bookUrl);
   }
 
-  /** 上游 `deleteForBook`：删书时清掉本书全部分配。 */
+  /** 删书时清掉本书全部分配；上游靠逐角色删，本地补一条按书清理的扩展语句。 */
   static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
-    const sql = 'DELETE FROM chapter_role_assignments WHERE bookUrl = ?';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    await store.executeSql(sql, args);
-  }
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
-  }
-
-  private static async query(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<ChapterRoleAssignment[]> {
-    const result: ChapterRoleAssignment[] = [];
-    const store = await ChapterRoleAssignmentRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl'), ''),
-          chapterIndex: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'chapterIndex'), 0),
-          quoteOrdinal: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'quoteOrdinal'), 0),
-          characterId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterId'), ''),
-          characterName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'characterName'), ''),
-          voicePoolLabel: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voicePoolLabel'), ''),
-          voiceEffect: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voiceEffect'), ''),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    await ChapterRoleAssignmentDao.deleteForBook(context, bookUrl);
   }
 }
 
@@ -354,111 +230,63 @@ export class ChapterRoleAssignmentRepository {
 export class CastCharacterRepository {
   /** 上游 `getByBook`：按名字不区分大小写、再按更新时间排序。 */
   static async getByBook(context: Context, bookUrl: string): Promise<CastCharacter[]> {
-    const sql = 'SELECT * FROM cast_characters WHERE bookUrl = ? ' +
-      'ORDER BY name COLLATE NOCASE, updatedAt';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    return CastCharacterRepository.query(context, sql, args);
+    return CastCharacterDao.getByBook(context, bookUrl);
   }
 
   /** 上游 `getById`。 */
   static async getById(context: Context, id: string): Promise<CastCharacter | undefined> {
-    const sql = 'SELECT * FROM cast_characters WHERE id = ?';
-    const args: relationalStore.ValueType[] = [id];
-    const rows = await CastCharacterRepository.query(context, sql, args);
-    return rows.length > 0 ? rows[0] : undefined;
+    return CastCharacterDao.getById(context, id);
   }
 
-  /** 上游 `getByName`：同一本书里按名字取（可能命中多池，只取第一行）。 */
-  static async getByName(context: Context, bookUrl: string, name: string): Promise<CastCharacter | undefined> {
-    const sql = 'SELECT * FROM cast_characters WHERE bookUrl = ? AND name = ? LIMIT 1';
-    const args: relationalStore.ValueType[] = [bookUrl, name];
-    const rows = await CastCharacterRepository.query(context, sql, args);
-    return rows.length > 0 ? rows[0] : undefined;
+  /**
+   * 上游 `getByName`：同一本书里同名角色（可能命中多池，所以是列表）。
+   *
+   * 上游 `CastCharacterDao.kt` 返回 `List<CastCharacter>`，调用方用 `.any { ... }`
+   * 判撞名；本地照此返回数组，调用方自己判空。
+   */
+  static async getByName(context: Context, bookUrl: string, name: string): Promise<CastCharacter[]> {
+    return CastCharacterDao.getByName(context, bookUrl, name);
   }
 
-  /** 上游 `getAllGlobal`：全书所有角色（配音表页用）。 */
+  /** 上游 `getAllGlobal`：全书所有角色（配音表页用），按名字不区分大小写排序。 */
   static async getAllGlobal(context: Context): Promise<CastCharacter[]> {
-    const sql = 'SELECT * FROM cast_characters ORDER BY bookUrl, name COLLATE NOCASE';
-    const args: relationalStore.ValueType[] = [];
-    return CastCharacterRepository.query(context, sql, args);
+    return CastCharacterDao.getAllGlobal(context);
   }
 
   /** 上游 `getBubbleRefs`：所有非空气泡规则 JSON，给底图垃圾回收用。 */
-  static async getBubbleRefs(context: Context): Promise<string[]> {
-    const sql = "SELECT bubbleRuleJson FROM cast_characters WHERE bubbleRuleJson <> ''";
-    const args: relationalStore.ValueType[] = [];
-    const result: string[] = [];
-    const store = await CastCharacterRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push(RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bubbleRuleJson'), ''));
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+  static async getBubbleRefs(context: Context): Promise<(string | undefined)[]> {
+    return CastCharacterDao.getBubbleRefs(context);
   }
 
   /** 上游 `getByNameAndPool`：同名不同池是两条记录。 */
   static async getByNameAndPool(context: Context, bookUrl: string, name: string,
     poolLabel: string): Promise<CastCharacter | undefined> {
-    const sql = 'SELECT * FROM cast_characters WHERE bookUrl = ? AND name = ? AND poolLabel = ? LIMIT 1';
-    const args: relationalStore.ValueType[] = [bookUrl, name, poolLabel];
-    const rows = await CastCharacterRepository.query(context, sql, args);
-    return rows.length > 0 ? rows[0] : undefined;
+    return CastCharacterDao.getByNameAndPool(context, bookUrl, name, poolLabel);
   }
 
   /** 上游 `@Insert(onConflict = IGNORE) insertIgnore`：已存在就静默跳过。 */
   static async insertIgnore(context: Context, character: CastCharacter): Promise<void> {
-    const sql = 'INSERT OR IGNORE INTO cast_characters ' +
-      '(id, bookUrl, name, poolLabel, voiceId, voiceEffect, sortOrder, bubbleRuleJson, ' +
-      'createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      character.id, character.bookUrl, character.name, character.poolLabel, character.voiceId,
-      character.voiceEffect, character.sortOrder, character.bubbleRuleJson,
-      character.createdAt, character.updatedAt
-    ];
-    const store = await CastCharacterRepository.store(context);
-    await store.executeSql(sql, args);
+    await CastCharacterDao.insertIgnore(context, character);
   }
 
   /** 上游 `@Update update`：整行按主键覆盖。 */
   static async update(context: Context, character: CastCharacter): Promise<void> {
-    const sql = 'UPDATE cast_characters SET bookUrl = ?, name = ?, poolLabel = ?, voiceId = ?, ' +
-      'voiceEffect = ?, sortOrder = ?, bubbleRuleJson = ?, createdAt = ?, updatedAt = ? WHERE id = ?';
-    const args: relationalStore.ValueType[] = [
-      character.bookUrl, character.name, character.poolLabel, character.voiceId,
-      character.voiceEffect, character.sortOrder, character.bubbleRuleJson,
-      character.createdAt, character.updatedAt, character.id
-    ];
-    const store = await CastCharacterRepository.store(context);
-    await store.executeSql(sql, args);
+    await CastCharacterDao.update(context, character);
   }
 
-  /** 上游 `setSortOrder`：配音表拖拽排序。 */
-  static async setSortOrder(context: Context, id: string, sortOrder: number,
-    now: number): Promise<void> {
-    const sql = 'UPDATE cast_characters SET sortOrder = ?, updatedAt = ? WHERE id = ?';
-    const args: relationalStore.ValueType[] = [sortOrder, now, id];
-    const store = await CastCharacterRepository.store(context);
-    await store.executeSql(sql, args);
+  /** 上游 `setSortOrder`：配音表拖拽排序（上游只改 sortOrder，不动 updatedAt）。 */
+  static async setSortOrder(context: Context, id: string, sortOrder: number): Promise<void> {
+    await CastCharacterDao.setSortOrder(context, id, sortOrder);
   }
 
   /** 上游 `delete`。 */
   static async delete(context: Context, id: string): Promise<void> {
-    const sql = 'DELETE FROM cast_characters WHERE id = ?';
-    const args: relationalStore.ValueType[] = [id];
-    const store = await CastCharacterRepository.store(context);
-    await store.executeSql(sql, args);
+    await CastCharacterDao.delete(context, id);
   }
 
-  /** 上游 `deleteForBook`：删书时清掉本书全部角色。 */
+  /** 删书时清掉本书全部角色；上游靠逐角色删，本地补一条按书清理的扩展语句。 */
   static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
-    const sql = 'DELETE FROM cast_characters WHERE bookUrl = ?';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const store = await CastCharacterRepository.store(context);
-    await store.executeSql(sql, args);
+    await CastCharacterDao.deleteForBook(context, bookUrl);
   }
 
   /** 新建一条角色记录：主键与时间戳在这里生成，调用方只给内容。 */
@@ -469,40 +297,8 @@ export class CastCharacterRepository {
       id: id, bookUrl: bookUrl, name: name, poolLabel: poolLabel, voiceId: '', voiceEffect: '',
       sortOrder: 0, bubbleRuleJson: '', createdAt: now, updatedAt: now
     };
-    await CastCharacterRepository.insertIgnore(context, character);
+    await CastCharacterDao.insertIgnore(context, character);
     return id;
-  }
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
-  }
-
-  private static async query(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<CastCharacter[]> {
-    const result: CastCharacter[] = [];
-    const store = await CastCharacterRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id'), ''),
-          bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl'), ''),
-          name: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'name'), ''),
-          poolLabel: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'poolLabel'), ''),
-          voiceId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voiceId'), ''),
-          voiceEffect: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voiceEffect'), ''),
-          sortOrder: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'sortOrder'), 0),
-          bubbleRuleJson: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bubbleRuleJson'), ''),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
   }
 }
 
@@ -512,116 +308,45 @@ export class BgmSceneRepository {
   /** 上游 `getChapter`：本章全部配乐标记，按段落序号升序。 */
   static async getChapter(context: Context, bookUrl: string,
     chapterIndex: number): Promise<BgmSceneMark[]> {
-    const sql = 'SELECT * FROM bgm_scene_marks WHERE bookUrl = ? AND chapterIndex = ? ' +
-      'ORDER BY paragraphOrdinal';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex];
-    return BgmSceneRepository.query(context, sql, args);
+    return BgmSceneDao.getChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `countForBook`。 */
   static async countForBook(context: Context, bookUrl: string): Promise<number> {
-    const sql = 'SELECT COUNT(*) AS count FROM bgm_scene_marks WHERE bookUrl = ?';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const store = await BgmSceneRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      if (resultSet.goToFirstRow()) {
-        return RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'count'), 0);
-      }
-    } finally {
-      resultSet.close();
-    }
-    return 0;
+    return BgmSceneDao.countForBook(context, bookUrl);
   }
 
   /** 上游 `@Insert(onConflict = REPLACE) put`。 */
   static async put(context: Context, mark: BgmSceneMark): Promise<void> {
-    const sql = 'INSERT OR REPLACE INTO bgm_scene_marks ' +
-      '(bookUrl, chapterIndex, paragraphOrdinal, poolName, trackName, enabled, volume, ' +
-      'createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      mark.bookUrl, mark.chapterIndex, mark.paragraphOrdinal, mark.poolName, mark.trackName,
-      mark.enabled ? 1 : 0, mark.volume, mark.createdAt, mark.updatedAt
-    ];
-    const store = await BgmSceneRepository.store(context);
-    await store.executeSql(sql, args);
+    await BgmSceneDao.put(context, mark);
   }
 
   /** 上游 `delete(bookUrl, chapterIndex, ordinal)`。 */
   static async delete(context: Context, bookUrl: string, chapterIndex: number,
     paragraphOrdinal: number): Promise<void> {
-    const sql = 'DELETE FROM bgm_scene_marks WHERE bookUrl = ? AND chapterIndex = ? ' +
-      'AND paragraphOrdinal = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex, paragraphOrdinal];
-    const store = await BgmSceneRepository.store(context);
-    await store.executeSql(sql, args);
+    await BgmSceneDao.delete(context, bookUrl, chapterIndex, paragraphOrdinal);
   }
 
   /** 上游 `deleteChapter`。 */
   static async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
-    const sql = 'DELETE FROM bgm_scene_marks WHERE bookUrl = ? AND chapterIndex = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, chapterIndex];
-    const store = await BgmSceneRepository.store(context);
-    await store.executeSql(sql, args);
+    await BgmSceneDao.deleteChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `deleteForBook`。 */
   static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
-    const sql = 'DELETE FROM bgm_scene_marks WHERE bookUrl = ?';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const store = await BgmSceneRepository.store(context);
-    await store.executeSql(sql, args);
+    await BgmSceneDao.deleteForBook(context, bookUrl);
   }
 
   /**
    * 上游 `renameTrackInPools(oldName, newName, poolNames, now)`：曲目改名后把引用同步过去。
-   * 上游按 poolNames 逐个 `IN` 更新；本地拼同等数量的占位符，参数顺序与 SQL 一致。
+   * 上游按 poolNames 拼 `IN` 更新；空列表时上游会拼出非法 SQL，本地照旧提前返回。
    */
   static async renameTrackInPools(context: Context, oldName: string, newName: string,
     poolNames: string[], now: number): Promise<void> {
     if (poolNames.length === 0) {
       return;
     }
-    const placeholders: string = poolNames.map((): string => '?').join(', ');
-    const sql = 'UPDATE bgm_scene_marks SET trackName = ?, updatedAt = ? ' +
-      `WHERE trackName = ? AND poolName IN (${placeholders})`;
-    const args: relationalStore.ValueType[] = [newName, now, oldName];
-    poolNames.forEach((poolName: string) => {
-      args.push(poolName);
-    });
-    const store = await BgmSceneRepository.store(context);
-    await store.executeSql(sql, args);
-  }
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
-  }
-
-  private static async query(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<BgmSceneMark[]> {
-    const result: BgmSceneMark[] = [];
-    const store = await BgmSceneRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl'), ''),
-          chapterIndex: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'chapterIndex'), 0),
-          paragraphOrdinal: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'paragraphOrdinal'), 0),
-          poolName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'poolName'), ''),
-          trackName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'trackName'), ''),
-          enabled: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'enabled'), true),
-          volume: RdbCodec.real(resultSet, RdbCodec.column(resultSet, 'volume'), 1),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    await BgmSceneDao.renameTrackInPools(context, oldName, newName, poolNames, now);
   }
 }
 
@@ -637,44 +362,28 @@ export class BgmSceneRepository {
 export class BookVoiceBindingRepository {
   /** 上游 `getBindings(bookUrl)`：全书绑定，按主体类型、主体 id 升序。 */
   static async getBindings(context: Context, bookUrl: string): Promise<BookVoiceBinding[]> {
-    const sql = 'SELECT * FROM book_voice_bindings WHERE bookUrl = ? ' +
-      'ORDER BY subjectType, subjectId';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    return BookVoiceBindingRepository.query(context, sql, args);
+    return ReadAloudVoiceDao.getBindings(context, bookUrl);
   }
 
   /** 上游 `getBinding(bookUrl, subjectType, subjectId)`：单条，取不到返回 undefined。 */
   static async getBinding(context: Context, bookUrl: string, subjectType: string,
     subjectId: string): Promise<BookVoiceBinding | undefined> {
-    const sql = 'SELECT * FROM book_voice_bindings WHERE bookUrl = ? AND subjectType = ? ' +
-      'AND subjectId = ? LIMIT 1';
-    const args: relationalStore.ValueType[] = [bookUrl, subjectType, subjectId];
-    const rows = await BookVoiceBindingRepository.query(context, sql, args);
-    return rows.length > 0 ? rows[0] : undefined;
+    return ReadAloudVoiceDao.getBinding(context, bookUrl, subjectType, subjectId);
   }
 
   /** 上游 `@Insert(onConflict = REPLACE) upsertBinding`：主键冲突就整行覆盖。 */
   static async upsertBinding(context: Context, binding: BookVoiceBinding): Promise<void> {
-    const sql = 'INSERT OR REPLACE INTO book_voice_bindings ' +
-      '(bookUrl, subjectType, subjectId, voiceId, locked, source, confidence, ' +
-      'createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      binding.bookUrl, binding.subjectType, binding.subjectId, binding.voiceId,
-      binding.locked ? 1 : 0, binding.source, binding.confidence,
-      binding.createdAt, binding.updatedAt
-    ];
-    const store = await BookVoiceBindingRepository.store(context);
-    await store.executeSql(sql, args);
+    await ReadAloudVoiceDao.upsertBinding(context, binding);
   }
 
   /** 上游 `@Delete deleteBinding`：按三列主键删一行。 */
   static async deleteBinding(context: Context, bookUrl: string, subjectType: string,
     subjectId: string): Promise<void> {
-    const sql = 'DELETE FROM book_voice_bindings WHERE bookUrl = ? AND subjectType = ? ' +
-      'AND subjectId = ?';
-    const args: relationalStore.ValueType[] = [bookUrl, subjectType, subjectId];
-    const store = await BookVoiceBindingRepository.store(context);
-    await store.executeSql(sql, args);
+    const binding: BookVoiceBinding = {
+      bookUrl: bookUrl, subjectType: subjectType, subjectId: subjectId,
+      voiceId: '', locked: false, source: '', confidence: 0, createdAt: 0, updatedAt: 0
+    };
+    await ReadAloudVoiceDao.deleteBinding(context, binding);
   }
 
   /**
@@ -694,7 +403,7 @@ export class BookVoiceBindingRepository {
     if (profile === undefined) {
       return false;
     }
-    const existing = await BookVoiceBindingRepository.getBinding(
+    const existing = await ReadAloudVoiceDao.getBinding(
       context, bookUrl, BINDING_SUBJECT_CHARACTER, profile.id);
     if (existing !== undefined && existing.locked && !force) {
       return false;
@@ -711,7 +420,7 @@ export class BookVoiceBindingRepository {
         createdAt: existing !== undefined ? existing.createdAt : now,
         updatedAt: now
       };
-      await BookVoiceBindingRepository.upsertBinding(context, binding);
+      await ReadAloudVoiceDao.upsertBinding(context, binding);
       return true;
     }
     return false;
@@ -743,7 +452,7 @@ export class BookVoiceBindingRepository {
       if (subjectId === undefined) {
         continue;
       }
-      const existing = await BookVoiceBindingRepository.getBinding(
+      const existing = await ReadAloudVoiceDao.getBinding(
         context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
       if (voiceId.length === 0) {
         if (existing !== undefined) {
@@ -766,46 +475,12 @@ export class BookVoiceBindingRepository {
         createdAt: existing !== undefined ? existing.createdAt : now,
         updatedAt: now
       };
-      await BookVoiceBindingRepository.upsertBinding(context, binding);
+      await ReadAloudVoiceDao.upsertBinding(context, binding);
     }
   }
 
   /** 整本书的绑定全删；上游没有同名方法，书删除时随书清理用（与其余三表的 deleteForBook 同口径）。 */
   static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
-    const sql = 'DELETE FROM book_voice_bindings WHERE bookUrl = ?';
-    const args: relationalStore.ValueType[] = [bookUrl];
-    const store = await BookVoiceBindingRepository.store(context);
-    await store.executeSql(sql, args);
-  }
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
-  }
-
-  private static async query(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<BookVoiceBinding[]> {
-    const result: BookVoiceBinding[] = [];
-    const store = await BookVoiceBindingRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl'), ''),
-          subjectType: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'subjectType'), ''),
-          subjectId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'subjectId'), ''),
-          voiceId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voiceId'), ''),
-          locked: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'locked'), false),
-          source: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'source'), BINDING_SOURCE_USER),
-          confidence: RdbCodec.real(resultSet, RdbCodec.column(resultSet, 'confidence'), 1),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    await ReadAloudVoiceDao.deleteBindingsForBook(context, bookUrl);
   }
 }

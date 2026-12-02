@@ -1,7 +1,8 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
+import { Bookmark } from './entities/Bookmark';
 import { ReaderBookmark } from '../model/ReaderBookmark';
-import { RdbStore } from './RdbStore';
-import { RdbCodec } from './RdbCodec';
+import { BookmarkDao } from './dao/BookmarkDao';
+import { RdbQuery } from './RdbQuery';
 
 /**
  * 书签仓储。
@@ -18,21 +19,15 @@ export class ReaderBookmarkRepository {
   private static readonly preferenceName: string = 'legado_reader_bookmarks';
   private static saveQueue: Promise<void> = Promise.resolve();
 
-  /** 上游 BookmarkDao.all 的排序：书名、作者按拼音，再按章节与章内位置。 */
-  private static readonly selectAll: string =
-    'SELECT time, bookName, bookAuthor, bookUrl, chapterIndex, chapterPos, ' +
-    'chapterName, bookText, content FROM bookmarks ' +
-    'ORDER BY bookName COLLATE LOCALES, bookAuthor COLLATE LOCALES, chapterIndex, chapterPos';
-
   static async load(context: Context): Promise<ReaderBookmark[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      const resultSet = await store.querySql(ReaderBookmarkRepository.selectAll);
-      try {
-        return ReaderBookmarkRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
+      // 上游 BookmarkDao.all 的排序：书名、作者按拼音，再按章节与章内位置。
+      const rows = await BookmarkDao.all(context);
+      const bookmarks: ReaderBookmark[] = [];
+      for (const row of rows) {
+        bookmarks.push(ReaderBookmarkRepository.toModel(row));
       }
+      return bookmarks;
     } catch (error) {
       // 不再回退读 preferences：老数据已由 RdbCleanup 清掉，回退只会读到空。
       // 记日志并返回空表，调用方按「没有书签」处理，与上游 DAO 读到空表一致。
@@ -43,15 +38,7 @@ export class ReaderBookmarkRepository {
 
   static save(context: Context, bookmarks: ReaderBookmark[]): Promise<void> {
     const operation = ReaderBookmarkRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      store.beginTransaction();
-      try {
-        await ReaderBookmarkRepository.replaceAll(store, bookmarks);
-        store.commit();
-      } catch (error) {
-        store.rollBack();
-        throw error as Error;
-      }
+      await ReaderBookmarkRepository.replaceAll(context, bookmarks);
     });
     ReaderBookmarkRepository.saveQueue = operation.catch(() => {});
     return operation;
@@ -59,38 +46,35 @@ export class ReaderBookmarkRepository {
 
   /**
    * 搬迁：把 preferences 里的老数据写入 DB。
-   * 由 RdbMigration 在它自己的事务里调用，所以这里不再开事务（嵌套事务会报错）。
+   * 由 RdbMigration 在它自己的事务里调用；DAO 的写方法会走 SAVEPOINT 嵌套，不会死锁。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const bookmarks = await ReaderBookmarkRepository.loadFromPreferences(context);
-    await ReaderBookmarkRepository.replaceAll(store, bookmarks);
+    await ReaderBookmarkRepository.replaceAll(context, bookmarks);
   }
 
-  /** 整表重写：先清空再逐条插入。事务由调用方负责。 */
-  private static async replaceAll(
-    store: relationalStore.RdbStore,
-    bookmarks: ReaderBookmark[]
-  ): Promise<void> {
-    await store.executeSql('DELETE FROM bookmarks');
+  /** 整表重写：先清空再逐条插入。 */
+  private static async replaceAll(context: Context, bookmarks: ReaderBookmark[]): Promise<void> {
+    await BookmarkDao.deleteAll(context);
     // 主键 time 可能撞车（同毫秒创建），用已占用的集合递增消解
     const usedTimes: Set<number> = new Set<number>();
+    const rows: Bookmark[] = [];
     for (let index = 0; index < bookmarks.length; index++) {
       const bookmark = bookmarks[index];
       if (bookmark === undefined) { continue; }
-      const time = ReaderBookmarkRepository.uniqueTime(usedTimes, bookmark.createdAt);
-      const values: relationalStore.ValuesBucket = {
-        'time': time,
-        'bookName': bookmark.bookName,
-        'bookAuthor': bookmark.bookAuthor,
-        'bookUrl': bookmark.bookUrl,
-        'chapterIndex': bookmark.chapterIndex,
-        'chapterPos': bookmark.chapterPosition,
-        'chapterName': bookmark.chapterName,
-        'bookText': bookmark.bookText,
-        'content': bookmark.content
-      };
-      await store.insert('bookmarks', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
+      rows.push({
+        time: ReaderBookmarkRepository.uniqueTime(usedTimes, bookmark.createdAt),
+        bookName: bookmark.bookName,
+        bookAuthor: bookmark.bookAuthor,
+        bookUrl: bookmark.bookUrl,
+        chapterIndex: bookmark.chapterIndex,
+        chapterPos: bookmark.chapterPosition,
+        chapterName: bookmark.chapterName,
+        bookText: bookmark.bookText,
+        content: bookmark.content
+      });
     }
+    await BookmarkDao.insert(context, rows);
   }
 
   /** 取一个未被占用的时间戳：撞车时 +1 直到空闲。 */
@@ -103,37 +87,22 @@ export class ReaderBookmarkRepository {
     return time;
   }
 
-  /** 结果集 → 模型。列下标先取一次复用，避免每行都查列名。 */
-  private static readAll(resultSet: relationalStore.ResultSet): ReaderBookmark[] {
-    const timeIndex = RdbCodec.column(resultSet, 'time');
-    const bookNameIndex = RdbCodec.column(resultSet, 'bookName');
-    const bookAuthorIndex = RdbCodec.column(resultSet, 'bookAuthor');
-    const bookUrlIndex = RdbCodec.column(resultSet, 'bookUrl');
-    const chapterIndexIndex = RdbCodec.column(resultSet, 'chapterIndex');
-    const chapterPosIndex = RdbCodec.column(resultSet, 'chapterPos');
-    const chapterNameIndex = RdbCodec.column(resultSet, 'chapterName');
-    const bookTextIndex = RdbCodec.column(resultSet, 'bookText');
-    const contentIndex = RdbCodec.column(resultSet, 'content');
-    const bookmarks: ReaderBookmark[] = [];
-    while (resultSet.goToNextRow()) {
-      const time = RdbCodec.integer(resultSet, timeIndex);
-      const bookUrl = RdbCodec.text(resultSet, bookUrlIndex);
-      const bookId = ReaderBookmarkRepository.bookIdFromBookUrl(bookUrl);
-      bookmarks.push({
-        id: `${bookId}-${time.toString()}`,
-        bookId: bookId,
-        bookName: RdbCodec.text(resultSet, bookNameIndex),
-        bookAuthor: RdbCodec.text(resultSet, bookAuthorIndex),
-        bookUrl: bookUrl,
-        chapterIndex: RdbCodec.integer(resultSet, chapterIndexIndex),
-        chapterName: RdbCodec.text(resultSet, chapterNameIndex),
-        chapterPosition: RdbCodec.integer(resultSet, chapterPosIndex),
-        bookText: RdbCodec.text(resultSet, bookTextIndex),
-        content: RdbCodec.text(resultSet, contentIndex),
-        createdAt: time
-      });
-    }
-    return bookmarks;
+  /** 表行 → 界面模型。id / bookId 由 bookUrl 与 time 反推（表里没有这两列）。 */
+  private static toModel(row: Bookmark): ReaderBookmark {
+    const bookId = ReaderBookmarkRepository.bookIdFromBookUrl(row.bookUrl);
+    return {
+      id: `${bookId}-${row.time.toString()}`,
+      bookId: bookId,
+      bookName: row.bookName,
+      bookAuthor: row.bookAuthor,
+      bookUrl: row.bookUrl,
+      chapterIndex: row.chapterIndex,
+      chapterName: row.chapterName,
+      chapterPosition: row.chapterPos,
+      bookText: row.bookText,
+      content: row.content,
+      createdAt: row.time
+    };
   }
 
   /**

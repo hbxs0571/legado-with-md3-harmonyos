@@ -1,11 +1,13 @@
 // 书源编辑页（P5）。对齐上游 BookSourceEditScreen / BookSourceEditViewModel 的
-// 六 tab + 68 字段槽；编辑对象是整条 sourceJson（唯一真值），派生列在保存时按同一口径重建。
+// 六 tab + 68 字段槽；编辑对象是整条 BookSource（批1 起为上游 33 列，不再有 sourceJson 折叠列），
+// 进页面时用 BookSourceCodec.stringify 投影成上游形状的 JSON 供编辑，保存时 BookSourceCodec.parse 拆回 33 列。
 // path 是点路径（ruleSearch.bookList），读写走 readPath / writePath 两个辅助函数。
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import curves from '@ohos.curves';
 import { BookSource } from '../model/BookSource';
+import { BookSourceCodec } from '../data/codec/BookSourceCodec';
 import { AppTopBar, TopBarBackButton, TopBarButton, TOP_BAR_COLLAPSED_HEIGHT, TOP_BAR_EXPANDED_HEIGHT } from '../components/TopBar';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppFab } from '../components/booksource/AppFab';
@@ -212,12 +214,19 @@ export struct BookSourceEditPage {
     this.loadIntoRoot();
   }
 
-  /** 把 editingSource.sourceJson 解析成可编辑对象；新建给最小骨架。 */
+  /**
+   * 把 editingSource 还原成上游形状的可编辑 JSON；新建给空对象。
+   *
+   * 上游编辑页编辑的就是整条 `BookSource` 实体（`BookSourceEditViewModel.kt`），
+   * 序列化成 JSON 与 `BookSourceCodec.stringify` 的输出一致（键序照 `BookSource.kt`、
+   * null 不输出、rule 列解析回对象），所以这里用它做实体→JSON 的投影，
+   * 编辑完成后由 `save()` 再 `BookSourceCodec.parse` 回 33 列。
+   */
   private loadIntoRoot(): void {
     let obj: Record<string, Object> = {};
-    if (this.editingSource !== undefined && this.editingSource.sourceJson.length > 0) {
+    if (this.editingSource !== undefined) {
       try {
-        obj = JSON.parse(this.editingSource.sourceJson) as Record<string, Object>;
+        obj = JSON.parse(BookSourceCodec.stringify(this.editingSource)) as Record<string, Object>;
       } catch (_) {
         obj = {};
       }
@@ -293,18 +302,14 @@ export struct BookSourceEditPage {
       this.onUnavailableAction('书源 JSON 序列化失败');
       return;
     }
-    const name = this.readPath('bookSourceName');
-    const group = this.readPath('bookSourceGroup');
-    const saved: BookSource = {
-      bookSourceUrl: url,
-      bookSourceName: name,
-      bookSourceGroup: group.length > 0 ? group : undefined,
-      bookSourceType: this.sourceTypeIndex,
-      enabled: this.readBool('enabled', true),
-      customOrder: this.editingSource?.customOrder ?? 0,
-      sourceJson: json
-    };
-    this.onSaveSource(saved, exitAfter);
+    const parsed = BookSourceCodec.parse(json);
+    if (parsed === null) {
+      this.onUnavailableAction('书源内容不合法，无法保存');
+      return;
+    }
+    // customOrder 不在编辑页暴露（上游同样如此），沿用原值。
+    parsed.customOrder = this.editingSource?.customOrder ?? 0;
+    this.onSaveSource(parsed, exitAfter);
   }
 
   /** 溢出菜单的动作列表；「自动补全」带当前勾选态（上游 isSelected = state.autoComplete）。 */

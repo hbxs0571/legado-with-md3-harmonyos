@@ -1,23 +1,11 @@
-// 书源校验标记（对齐上游 BookSource.kt 的 addGroup / removeGroup / getInvalidGroupNames 等）。
+// 书源校验标记（第六表 / 上游 `BookSourceCheckMarking.kt` 移植）。
 //
-// 上游在 BookSource 实体上就地改三个字段，然后 BookSourceCheckRepository.kt:133
-// `bookSourceRepository.updateSources(source)` 落库：
-//   · bookSourceGroup   —— BookSource.kt:186-193 addGroup / :195-201 removeGroup /
-//                          :210-212 removeInvalidGroups / :240-244 getInvalidGroupNames
-//   · bookSourceComment —— BookSource.kt:214-220 removeErrorComment / :222-226 addErrorComment
-//   · respondTime       —— BookSource.kt:79 默认 180000，校验成功由
-//                          BookSourceCheckRepository.kt:120-121 改写、失败由 :131 改写
-//   · checkKeyWord      —— BookSource.kt:228-238 getCheckKeyword
-// 本地这三者分居两处：bookSourceGroup 是 book_sources 的表列，bookSourceComment 与 respondTime
-// 在 sourceJson 里。所以这里同时握住表列 group 与 sourceJson 的解析副本，每个方法只改内存，
-// 由 BookSourceCheckCoordinator 在校验结束后整批写回。
+// 上游把校验结果写回书源实体本身（bookSourceGroup / bookSourceComment / respondTime 三列），
+// 本地此前把整条书源存成一列 sourceJson，所以这里持有一个 `raw` 解析副本。
+// 批1 结构对齐后 `book_sources` 就是上游 33 列，标记直接落在实体字段上，不再经 JSON 中转。
 //
-// 与上游的两处有意差异（都写进报告，不藏）：
-// ①分组顺序：上游 `TextUtils.join(",", toHashSet())` 的顺序不可预期；本地保持插入序。
-//   否则同一批校验每次跑完分组顺序都可能变，用户在分组筛选里看得见。
-// ②上游每条源校验完立刻 updateSources 一次；本地攒到整批结束一次性 save。
-//   理由是本地 BookSourceRepository.save 是整表 DELETE + 逐行 INSERT（904 行），
-//   逐源调用会把校验拖成分钟级。代价是校验中途杀进程会丢本批标记。
+// 批处理口径不变：`applyTo` 只改它负责的四样东西，其余 29 列原样带过去
+// （ArkTS 禁对象展开，逐字段复制必须写全，漏一个会在写回时被写成列默认值）。
 import { BookSource } from '../model/BookSource';
 
 /** 上游 AppPattern.kt:39 `val splitGroupRegex = Regex("[,;，；]")`（含全角逗号/分号）。 */
@@ -30,26 +18,22 @@ export class BookSourceCheckMarking {
   readonly bookSourceUrl: string;
   /** 当前分组串（上游 bookSourceGroup，逗号分隔）。 */
   private group: string = '';
-  /** sourceJson 的解析副本，bookSourceComment / respondTime 都写在里面。 */
-  private raw: Record<string, Object> = {};
-  /** sourceJson 是否可解析；坏 JSON 时不动它，避免把一条脏源的源文洗掉。 */
-  private jsonValid: boolean = true;
+  /** 当前错误注释（上游 bookSourceComment）。 */
+  private comment: string = '';
+  /** 当前响应时间（上游 respondTime）。 */
+  private respondTime: number = DEFAULT_RESPOND_TIME;
+  /** 规则里自带的校验关键词（上游 ruleSearch.checkKeyWord）；没有就是空串。 */
+  private checkKeyword: string = '';
 
   constructor(local: BookSource) {
     this.bookSourceUrl = local.bookSourceUrl;
-    try {
-      const parsed: Object = JSON.parse(local.sourceJson);
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        this.raw = parsed as Record<string, Object>;
-      } else {
-        this.jsonValid = false;
-      }
-    } catch (_) {
-      this.jsonValid = false;
-    }
-    // 表列优先：列表页的分组筛选读的是表列，sourceJson 里的同名字段只是导出用的副本。
-    const column: string = local.bookSourceGroup === undefined ? '' : local.bookSourceGroup;
-    this.group = column.length > 0 ? column : BookSourceCheckMarking.text(this.raw, 'bookSourceGroup');
+    // 表列就是真值（批1 之后不再有「表列 vs sourceJson 谁优先」的问题）。
+    const column: string = local.bookSourceGroup === undefined || local.bookSourceGroup === null
+      ? '' : local.bookSourceGroup;
+    this.group = column;
+    this.comment = local.bookSourceComment ?? '';
+    this.respondTime = local.respondTime;
+    this.checkKeyword = BookSourceCheckMarking.ruleKeyword(local.ruleSearch);
   }
 
   /** 当前分组串（调试与断言用）。 */
@@ -59,7 +43,7 @@ export class BookSourceCheckMarking {
 
   /** 当前错误注释（调试与断言用）。 */
   currentComment(): string {
-    return this.jsonValid ? BookSourceCheckMarking.text(this.raw, 'bookSourceComment') : '';
+    return this.comment;
   }
 
   /** 上游 :186-193 addGroup：并进现有分组；原本为空时直接取传入串（不切分、不去重）。 */
@@ -116,38 +100,27 @@ export class BookSourceCheckMarking {
 
   /** 上游 :214-220 removeErrorComment：按空行分段，丢掉以 `// Error: ` 开头的段。 */
   removeErrorComment(): void {
-    if (!this.jsonValid) {
-      return;
-    }
-    const comment: string = BookSourceCheckMarking.text(this.raw, 'bookSourceComment');
-    if (comment.length === 0) {
+    if (this.comment.length === 0) {
       return;
     }
     const kept: string[] = [];
-    for (const block of comment.split('\n\n')) {
+    for (const block of this.comment.split('\n\n')) {
       if (!block.startsWith('// Error: ')) {
         kept.push(block);
       }
     }
-    this.raw['bookSourceComment'] = kept.join('\n');
+    this.comment = kept.join('\n');
   }
 
   /** 上游 :222-226 addErrorComment：新错误注释插到最前，用空行与旧注释隔开。 */
   addErrorComment(message: string): void {
-    if (!this.jsonValid) {
-      return;
-    }
-    const comment: string = BookSourceCheckMarking.text(this.raw, 'bookSourceComment');
     const head: string = '// Error: ' + message;
-    this.raw['bookSourceComment'] = comment.length === 0 ? head : head + '\n\n' + comment;
+    this.comment = this.comment.length === 0 ? head : head + '\n\n' + this.comment;
   }
 
   /** 上游 :79 + BookSourceCheckRepository.kt:120-121 / :131 的 respondTime 改写。 */
   setRespondTime(milliseconds: number): void {
-    if (!this.jsonValid) {
-      return;
-    }
-    this.raw['respondTime'] = milliseconds < 0 ? 0 : milliseconds;
+    this.respondTime = milliseconds < 0 ? 0 : milliseconds;
   }
 
   /**
@@ -155,14 +128,7 @@ export class BookSourceCheckMarking {
    * 带这些标记说明那条 checkKeyWord 其实是 URL 或表达式，直接拿去搜会错。
    */
   getCheckKeyword(defaultWord: string): string {
-    if (!this.jsonValid) {
-      return defaultWord;
-    }
-    const ruleSearch = this.raw['ruleSearch'];
-    if (ruleSearch === null || ruleSearch === undefined || typeof ruleSearch !== 'object' || Array.isArray(ruleSearch)) {
-      return defaultWord;
-    }
-    const word: string = BookSourceCheckMarking.text(ruleSearch as Record<string, Object>, 'checkKeyWord');
+    const word: string = this.checkKeyword;
     if (word.trim().length === 0) {
       return defaultWord;
     }
@@ -172,25 +138,47 @@ export class BookSourceCheckMarking {
     return word;
   }
 
-  /** 把内存里的标记落回一条书源（表列 group + sourceJson 的 group/comment/respondTime）。 */
+  /**
+   * 把内存里的标记落回一条书源：只改 bookSourceGroup / bookSourceComment / respondTime 三列，
+   * 其余 30 列原样带过去。
+   */
   applyTo(local: BookSource): BookSource {
-    const next: BookSource = {
+    return {
       bookSourceUrl: local.bookSourceUrl,
-      // 分组清空时写 undefined（落库成 NULL），与上游 bookSourceGroup 为 null 等价；
-      // ArkTS 不支持 delete 运算符（arkts-no-delete），所以不能从 raw 里摘键。
-      bookSourceGroup: this.group.length > 0 ? this.group : undefined,
       bookSourceName: local.bookSourceName,
+      // 分组清空时写 undefined（落库成 NULL），与上游 bookSourceGroup 为 null 等价。
+      bookSourceGroup: this.group.length > 0 ? this.group : undefined,
       bookSourceType: local.bookSourceType,
-      enabled: local.enabled,
+      bookUrlPattern: local.bookUrlPattern,
       customOrder: local.customOrder,
-      sourceJson: local.sourceJson
+      enabled: local.enabled,
+      enabledExplore: local.enabledExplore,
+      jsLib: local.jsLib,
+      enabledCookieJar: local.enabledCookieJar,
+      concurrentRate: local.concurrentRate,
+      header: local.header,
+      loginUrl: local.loginUrl,
+      loginUi: local.loginUi,
+      loginCheckJs: local.loginCheckJs,
+      coverDecodeJs: local.coverDecodeJs,
+      bookSourceComment: this.comment.length > 0 ? this.comment : undefined,
+      variableComment: local.variableComment,
+      lastUpdateTime: local.lastUpdateTime,
+      respondTime: this.respondTime,
+      weight: local.weight,
+      exploreUrl: local.exploreUrl,
+      exploreScreen: local.exploreScreen,
+      ruleExplore: local.ruleExplore,
+      searchUrl: local.searchUrl,
+      ruleSearch: local.ruleSearch,
+      ruleBookInfo: local.ruleBookInfo,
+      ruleToc: local.ruleToc,
+      ruleContent: local.ruleContent,
+      ruleReview: local.ruleReview,
+      eventListener: local.eventListener,
+      customButton: local.customButton,
+      homepageModules: local.homepageModules
     };
-    if (this.jsonValid) {
-      // 表列与 sourceJson 必须同步：列表页分组筛选读表列，引擎读 sourceJson（LegadoSourceMapper:35）。
-      this.raw['bookSourceGroup'] = this.group;
-      next.sourceJson = JSON.stringify(this.raw);
-    }
-    return next;
   }
 
   /** 上游 StringExtensions.kt:93-95 `splitNotBlank(regex)`：切分 → 去空白 → 丢空项。 */
@@ -205,8 +193,20 @@ export class BookSourceCheckMarking {
     return out;
   }
 
-  private static text(obj: Record<string, Object>, key: string): string {
-    const value = obj[key];
-    return typeof value === 'string' ? value : '';
+  /** 从 ruleSearch 列（JSON 文本）里取 checkKeyWord；坏 JSON 当没填。 */
+  private static ruleKeyword(ruleSearch: string | null | undefined): string {
+    if (ruleSearch === undefined || ruleSearch === null || ruleSearch.length === 0 || ruleSearch === 'null') {
+      return '';
+    }
+    try {
+      const parsed: Object = JSON.parse(ruleSearch);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return '';
+      }
+      const value: Object | undefined = (parsed as Record<string, Object>)['checkKeyWord'];
+      return typeof value === 'string' ? value : '';
+    } catch (_) {
+      return '';
+    }
   }
 }

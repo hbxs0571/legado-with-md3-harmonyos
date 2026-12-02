@@ -132,8 +132,9 @@ export struct RssArticleListPage {
             break;
           }
         }
-        const sourceJson = found === undefined ? '' : found.sourceJson;
-        const rules = RssSourceRulesParser.parse(sourceJson);
+        const rules = found === undefined
+          ? RssSourceRulesParser.parse('')
+          : RssSourceRulesParser.fromSource(found);
         this.rules = rules;
         // 搜索模式下标题用搜索词（上游 `screenTitle = initialSearchKey ?: sourceName`）。
         this.sourceName = this.searchKey.length > 0
@@ -252,7 +253,7 @@ export struct RssArticleListPage {
         sort: source.sort,
         title: source.title,
         order: this.order,
-        groupName: source.groupName,
+        group: source.group,
         read: source.read,
         type: source.type,
         durPos: source.durPos
@@ -359,8 +360,8 @@ export struct RssArticleListPage {
         readTime: Date.now()
       };
       record.title = article.title;
-      if (article.image !== undefined) { record.image = article.image; }
-      if (article.pubDate !== undefined) { record.pubDate = article.pubDate; }
+      if (article.image !== undefined && article.image !== null) { record.image = article.image; }
+      if (article.pubDate !== undefined && article.pubDate !== null) { record.pubDate = article.pubDate; }
       RssReadRecordRepository.insertRecord(context, record)
         .catch((error: Error) => AppLog.put('RSS 阅读记录写入失败', error));
     }

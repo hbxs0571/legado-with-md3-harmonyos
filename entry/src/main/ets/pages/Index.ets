@@ -12147,8 +12147,8 @@ private canWriteInto(dir: string): boolean {
 
   /**
    * 阅读页当前的书籍书源对象；没有源（本地书、源已删）返回 undefined。
-   * 书源的真值字段（loginUrl / customButton）存在 `BookSource.sourceJson` 里，
-   * `BookSourceRepository.getAll()` 返回的只是七个表列，所以这里要自己解一次 JSON。
+   * 批1 结构对齐后 `BookSource` 就是上游 33 列，`BookSourceRepository.getAll()`
+   * 返回的已经是完整实体，不需要再解一次 JSON。
    */
   private readerBookSource(): BookSource | undefined {
     const book: Book | undefined = this.selectedBook;
@@ -12162,52 +12162,16 @@ private canWriteInto(dir: string): boolean {
     return BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
   }
 
-  /** 从书源 JSON 里读一个字符串字段；解不出来就是空串。 */
-  private readerBookSourceStringField(key: string): string {
-    const source: BookSource | undefined = this.readerBookSource();
-    if (source === undefined) {
-      return '';
-    }
-    try {
-      const parsed: Object = JSON.parse(source.sourceJson);
-      if (parsed === null || typeof parsed !== 'object') {
-        return '';
-      }
-      const raw = parsed as Record<string, Object>;
-      const value: Object | undefined = raw[key];
-      return typeof value === 'string' ? value : '';
-    } catch (_) {
-      // 脏 JSON 按「没配这个字段」处理，与映射层 `LegadoSourceMapper` 的容错口径一致。
-      return '';
-    }
-  }
-
-  /** 从书源 JSON 里读一个布尔字段；缺省为 false。 */
-  private readerBookSourceBooleanField(key: string): boolean {
-    const source: BookSource | undefined = this.readerBookSource();
-    if (source === undefined) {
-      return false;
-    }
-    try {
-      const parsed: Object = JSON.parse(source.sourceJson);
-      if (parsed === null || typeof parsed !== 'object') {
-        return false;
-      }
-      const raw = parsed as Record<string, Object>;
-      return raw[key] === true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   /** 上游 `state.bookSource?.loginUrl.isNullOrBlank()` 取反：书源配了登录地址才算有。 */
   private readerBookSourceLoginUrl(): string {
-    return this.readerBookSourceStringField('loginUrl');
+    const source: BookSource | undefined = this.readerBookSource();
+    return source === undefined ? '' : (source.loginUrl ?? '');
   }
 
   /** 上游 `state.bookSource?.customButton == true`。 */
   private readerBookSourceCustomButton(): boolean {
-    return this.readerBookSourceBooleanField('customButton');
+    const source: BookSource | undefined = this.readerBookSource();
+    return source === undefined ? false : source.customButton;
   }
 
   /**
@@ -12224,15 +12188,14 @@ private canWriteInto(dir: string): boolean {
     if (source === undefined) {
       return false;
     }
-    // payAction 在 ruleContent 里，直接从原始 JSON 读，与书源编辑页的
-    // `ruleContent.payAction`（`BookSourceEditPage.ets:109`）同一条路径。
+    // payAction 在 ruleContent 列里（批1 结构对齐后是上游同款 JSON 文本列），
+    // 与书源编辑页的 `ruleContent.payAction`（`BookSourceEditPage.ets:109`）同一条路径。
     let payAction: string = '';
     try {
-      const parsed: Object = JSON.parse(source.sourceJson);
-      if (parsed !== null && typeof parsed === 'object') {
-        const raw = parsed as Record<string, Object>;
-        const content: Object | undefined = raw['ruleContent'];
-        if (content !== null && content !== undefined && typeof content === 'object') {
+      const contentText: string = source.ruleContent ?? '';
+      if (contentText.length > 0) {
+        const content: Object = JSON.parse(contentText);
+        if (content !== null && typeof content === 'object') {
           const value: Object | undefined = (content as Record<string, Object>)['payAction'];
           payAction = typeof value === 'string' ? value : '';
         }
@@ -12416,15 +12379,42 @@ private canWriteInto(dir: string): boolean {
           return item;
         }
         // 上游 `BookSourceRepository.kt:124-129 disableSource` 只改 `enabled` 一个字段，
-        // 这里同样只改这一列，其余字段（含 sourceJson）原样带过去。
+        // 这里同样只改这一列，其余 32 列原样带过去（批1 结构对齐后不再有 sourceJson 折叠列，
+        // ArkTS 禁对象展开，必须逐字段写全，漏一个会被写成列默认值）。
         const disabled: BookSource = {
           bookSourceUrl: item.bookSourceUrl,
           bookSourceName: item.bookSourceName,
           bookSourceGroup: item.bookSourceGroup,
           bookSourceType: item.bookSourceType,
-          enabled: false,
+          bookUrlPattern: item.bookUrlPattern,
           customOrder: item.customOrder,
-          sourceJson: item.sourceJson
+          enabled: false,
+          enabledExplore: item.enabledExplore,
+          jsLib: item.jsLib,
+          enabledCookieJar: item.enabledCookieJar,
+          concurrentRate: item.concurrentRate,
+          header: item.header,
+          loginUrl: item.loginUrl,
+          loginUi: item.loginUi,
+          loginCheckJs: item.loginCheckJs,
+          coverDecodeJs: item.coverDecodeJs,
+          bookSourceComment: item.bookSourceComment,
+          variableComment: item.variableComment,
+          lastUpdateTime: item.lastUpdateTime,
+          respondTime: item.respondTime,
+          weight: item.weight,
+          exploreUrl: item.exploreUrl,
+          exploreScreen: item.exploreScreen,
+          ruleExplore: item.ruleExplore,
+          searchUrl: item.searchUrl,
+          ruleSearch: item.ruleSearch,
+          ruleBookInfo: item.ruleBookInfo,
+          ruleToc: item.ruleToc,
+          ruleContent: item.ruleContent,
+          ruleReview: item.ruleReview,
+          eventListener: item.eventListener,
+          customButton: item.customButton,
+          homepageModules: item.homepageModules
         };
         return disabled;
       });
@@ -12675,9 +12665,35 @@ private canWriteInto(dir: string): boolean {
           bookSourceName: item.bookSourceName,
           bookSourceGroup: item.bookSourceGroup,
           bookSourceType: item.bookSourceType,
-          enabled: false,
+          bookUrlPattern: item.bookUrlPattern,
           customOrder: item.customOrder,
-          sourceJson: item.sourceJson
+          enabled: false,
+          enabledExplore: item.enabledExplore,
+          jsLib: item.jsLib,
+          enabledCookieJar: item.enabledCookieJar,
+          concurrentRate: item.concurrentRate,
+          header: item.header,
+          loginUrl: item.loginUrl,
+          loginUi: item.loginUi,
+          loginCheckJs: item.loginCheckJs,
+          coverDecodeJs: item.coverDecodeJs,
+          bookSourceComment: item.bookSourceComment,
+          variableComment: item.variableComment,
+          lastUpdateTime: item.lastUpdateTime,
+          respondTime: item.respondTime,
+          weight: item.weight,
+          exploreUrl: item.exploreUrl,
+          exploreScreen: item.exploreScreen,
+          ruleExplore: item.ruleExplore,
+          searchUrl: item.searchUrl,
+          ruleSearch: item.ruleSearch,
+          ruleBookInfo: item.ruleBookInfo,
+          ruleToc: item.ruleToc,
+          ruleContent: item.ruleContent,
+          ruleReview: item.ruleReview,
+          eventListener: item.eventListener,
+          customButton: item.customButton,
+          homepageModules: item.homepageModules
         };
         return disabled;
       });

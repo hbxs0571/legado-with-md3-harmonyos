@@ -183,7 +183,9 @@ export struct RssReadPage {
           break;
         }
       }
-      const rules = RssSourceRulesParser.parse(found === undefined ? '' : found.sourceJson);
+      const rules = found === undefined
+        ? RssSourceRulesParser.parse('')
+        : RssSourceRulesParser.fromSource(found);
       this.rules = rules;
       this.redirectPolicy = rssRedirectPolicyFrom(rules.redirectPolicy);
       this.pageTitle = this.title.length > 0
@@ -218,7 +220,7 @@ export struct RssReadPage {
         sort: '',
         title: rules.sourceName,
         order: 0,
-        groupName: '默认分组',
+        group: '默认分组',
         read: false,
         type: 0,
         durPos: 0
@@ -246,7 +248,7 @@ export struct RssReadPage {
             sort: '',
             title: this.title,
             order: 0,
-            groupName: '默认分组',
+            group: '默认分组',
             read: false,
             type: 0,
             durPos: 0
@@ -292,7 +294,7 @@ export struct RssReadPage {
             sort: article.sort,
             title: article.title,
             order: article.order,
-            groupName: article.groupName,
+            group: article.group,
             read: article.read,
             type: article.type,
             durPos: article.durPos,
@@ -460,8 +462,9 @@ export struct RssReadPage {
       readTime: Date.now()
     };
     record.title = article.title;
-    if (article.image !== undefined) { record.image = article.image; }
-    if (article.pubDate !== undefined) { record.pubDate = article.pubDate; }
+    // RssArticle 的这两列可空（上游 Room 列可空），RssReadRecord 用 undefined 表示没有。
+    if (article.image !== undefined && article.image !== null) { record.image = article.image; }
+    if (article.pubDate !== undefined && article.pubDate !== null) { record.pubDate = article.pubDate; }
     RssReadRecordRepository.upsertRecord(context, record)
       .then(() => { this.starred = true; })
       .catch((error: Error) => AppLog.put('RSS 收藏失败', error));
@@ -549,21 +552,10 @@ export struct RssReadPage {
         next.push(item);
         continue;
       }
-      let json: Record<string, Object> = {};
-      try {
-        json = JSON.parse(item.sourceJson) as Record<string, Object>;
-      } catch (error) {
-        json = {};
-      }
-      json['redirectPolicy'] = policy;
-      const updated: RssSource = {
-        sourceUrl: item.sourceUrl,
-        sourceName: item.sourceName,
-        enabled: item.enabled,
-        customOrder: item.customOrder,
-        sourceJson: JSON.stringify(json)
-      };
-      if (item.sourceGroup !== undefined) { updated.sourceGroup = item.sourceGroup; }
+      // 批1 结构对齐后 redirectPolicy 是 rssSources 的独立列，直接改这一列，
+      // 其余 44 列原样带过去（逐字段复制必须写全，否则会被写成列默认值）。
+      const updated: RssSource = RssSourceRepository.copyRule(item);
+      updated.redirectPolicy = policy;
       next.push(updated);
     }
     RssSourceRepository.save(context, next)

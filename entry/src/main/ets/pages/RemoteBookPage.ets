@@ -32,6 +32,14 @@ import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
 import { DEFAULT_WEBDAV_ID } from '../lib/WebDavConfig';
 import { AppLog } from '../lib/AppLog';
 
+
+/** WebDAV 连接参数，序列化后存 servers.config（对齐上游 `Server.config` 列）。 */
+interface WebDavConfigJson {
+  url: string;
+  username: string;
+  password: string;
+}
+
 /** 排序菜单宽度，与书架页的 `UiMenuPanel` 调用点同口径。 */
 const REMOTE_MENU_WIDTH: number = 240;
 /** 列表项圆角，对齐上游 `GlassCard` 默认形状。 */
@@ -444,7 +452,7 @@ export struct RemoteBookPage {
     this.editingServer = server;
     if (server !== undefined) {
       this.serverName = server.name;
-      const parsed = RemoteBookRepository.parseConfigForEdit(server.config);
+      const parsed = RemoteBookRepository.parseConfigForEdit(server.config ?? '');
       this.serverUrl = parsed.url;
       this.serverUsername = parsed.username;
       this.serverPassword = parsed.password;
@@ -469,25 +477,20 @@ export struct RemoteBookPage {
     if (name.length === 0 || url.length === 0) {
       return;
     }
-    const config = JSON.stringify({
+    // WebDAV 连接参数：上游把整份配置序列化进 servers.config（`Server.kt` 的 config 列）。
+    const configObject: WebDavConfigJson = {
       url: url,
       username: this.serverUsername,
       password: this.serverPassword
-    });
+    };
+    const config = JSON.stringify(configObject);
     const existing = this.editingServer;
     const server: Server = {
       id: existing !== undefined ? existing.id : ServerRepository.nextId(),
       name: name,
-      type: existing !== undefined ? existing.type : 0,
+      type: existing !== undefined ? existing.type : 'WEBDAV',
       config: config,
-      sortNumber: existing !== undefined ? existing.sortNumber : this.servers.length,
-      sourceJson: JSON.stringify({
-        id: existing !== undefined ? existing.id : 0,
-        name: name,
-        type: existing !== undefined ? existing.type : 0,
-        config: config,
-        sortNumber: existing !== undefined ? existing.sortNumber : this.servers.length
-      })
+      sortNumber: existing !== undefined ? existing.sortNumber : this.servers.length
     };
     try {
       await ServerRepository.saveOne(context, server);
@@ -716,7 +719,7 @@ export struct RemoteBookPage {
             Row() {
               SelectionItemCard({
                 title: server.name,
-                subtitle: RemoteBookRepository.parseConfigForEdit(server.config).url,
+                subtitle: RemoteBookRepository.parseConfigForEdit(server.config ?? '').url,
                 isSelected: this.selectedServerId === server.id,
                 onToggleSelection: () => {
                   this.selectServer(server.id);

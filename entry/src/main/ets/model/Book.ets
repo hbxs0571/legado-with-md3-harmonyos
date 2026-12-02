@@ -310,6 +310,15 @@ export interface BookChapter {
   /** 是否已购买（上游 BookChapter.isPay）；章节付费判定要用。 */
   isPay?: boolean;
   /**
+   * 本章 url 的基准地址，用来把相对 url 拼成绝对地址
+   * （上游 `BookChapter.kt:48` `var baseUrl: String = ""`，`getAbsoluteURL(baseUrl, url)`）。
+   */
+  baseUrl?: string;
+  /** 章节标签串（上游 `BookChapter.kt` 的 `tag`），书源规则里 java.put 落的章级标记。 */
+  tag?: string;
+  /** 段评图标地址（上游 `BookChapter.kt:61` `var reviewImg: String? = null`）；无段评时为空。 */
+  reviewImg?: string;
+  /**
    * 章节变量的 JSON 串（对应上游 `BookChapter.variable`）。
    *
    * 上游目录阶段逐章 `analyzeRule.setChapter(bookChapter)`（`BookChapterList.kt:232-271`），

@@ -1,8 +1,6 @@
-import { relationalStore } from '@kit.ArkData';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RdbQuery } from './RdbQuery';
+import { ReadAloudVoiceDao } from './dao/ReadAloudVoiceDao';
 
 /** 批量导入结果，供恢复结果如实反馈新增与覆盖的条数。 */
 export interface ReadAloudVoiceImportOutcome {
@@ -18,33 +16,6 @@ export interface ReadAloudVoiceImportOutcome {
  * 首次使用返回空集，不自动生成默认数据。
  */
 export class ReadAloudVoiceRepository {
-  /** 列清单与 insertSql 对 HttpTtsCatalogSync 公开：目录恢复要在同一个事务里写这张表。 */
-  static readonly columns: string =
-    '`id`, `engineType`, `engineId`, `speakerId`, `displayName`, `traitsJson`, ' +
-    '`emotionCatalogJson`, `managedBy`, `enabled`, `available`, `excluded`, ' +
-    '`revision`, `createdAt`, `updatedAt`';
-  private static readonly selectAll: string =
-    'SELECT ' + ReadAloudVoiceRepository.columns +
-    ' FROM `read_aloud_voices` ORDER BY `displayName` COLLATE NOCASE ASC';
-  /** 备份写出用：只取 http 行；孤儿音色（engineId 对不上现存源）不进新包。 */
-  private static readonly selectHttp: string =
-    'SELECT ' + ReadAloudVoiceRepository.columns +
-    ' FROM `read_aloud_voices`' +
-    ' WHERE `engineType` = \'http\'' +
-    ' AND `engineId` IN (SELECT CAST(`id` AS TEXT) FROM `httpTTS`)' +
-    ' ORDER BY `displayName` COLLATE NOCASE ASC';
-  /** 合并恢复用：读全部 http 行（含孤儿），才能认出本地 excluded=1 的行。 */
-  static readonly selectHttpAll: string =
-    'SELECT ' + ReadAloudVoiceRepository.columns +
-    ' FROM `read_aloud_voices` WHERE `engineType` = \'http\'';
-  private static readonly selectSourceIds: string = 'SELECT `id` FROM `httpTTS`';
-  static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `read_aloud_voices` (' + ReadAloudVoiceRepository.columns + ') ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-  /** 清孤儿：engineId 不在 httpTTS 表里的 http 音色（上游 deleteOrphanedHttpVoices）。 */
-  static readonly deleteOrphanedHttp: string =
-    'DELETE FROM `read_aloud_voices` WHERE `engineType` = \'http\'' +
-    ' AND `engineId` NOT IN (SELECT CAST(`id` AS TEXT) FROM `httpTTS`)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedVoices: ReadAloudVoice[] = [];
 
@@ -52,9 +23,7 @@ export class ReadAloudVoiceRepository {
   static async load(context: Context): Promise<ReadAloudVoice[]> {
     let voices: ReadAloudVoice[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      voices = await ReadAloudVoiceRepository.readRows(store, ReadAloudVoiceRepository.selectAll);
+      voices = await ReadAloudVoiceDao.getVoices(context);
     } catch (error) {
       console.error(`朗读音色读取失败：${error instanceof Error ? error.message : String(error)}`);
       voices = [];
@@ -122,9 +91,7 @@ export class ReadAloudVoiceRepository {
   static async loadHttpVoices(context: Context): Promise<ReadAloudVoice[]> {
     let voices: ReadAloudVoice[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      voices = await ReadAloudVoiceRepository.readRows(store, ReadAloudVoiceRepository.selectHttp);
+      voices = await ReadAloudVoiceDao.getHttpVoices(context);
     } catch (error) {
       console.error(`http 音色读取失败：${error instanceof Error ? error.message : String(error)}`);
       voices = [];
@@ -168,14 +135,12 @@ export class ReadAloudVoiceRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, voices: ReadAloudVoice[]): Promise<ReadAloudVoice[]> {
     const operation = ReadAloudVoiceRepository.saveQueue.then(async (): Promise<ReadAloudVoice[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await ReadAloudVoiceRepository.replaceAll(store, voices);
-        store.commit();
+        await RdbQuery.inTransaction(context, async (): Promise<void> => {
+          await ReadAloudVoiceDao.deleteAll(context);
+          await ReadAloudVoiceDao.upsertVoices(context, voices);
+        });
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`朗读音色写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -196,12 +161,9 @@ export class ReadAloudVoiceRepository {
    */
   static replaceHttpVoices(context: Context, voices: ReadAloudVoice[]): Promise<void> {
     const operation = ReadAloudVoiceRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        const existing = await ReadAloudVoiceRepository.readRows(store, ReadAloudVoiceRepository.selectHttpAll);
-        const sourceIds = await ReadAloudVoiceRepository.readSourceIds(store);
+        const existing = await ReadAloudVoiceDao.getHttpVoices(context);
+        const sourceIds = await ReadAloudVoiceDao.getSourceIds(context);
         const incomingIds: string[] = [];
         const merged: ReadAloudVoice[] = [];
         voices.forEach((voice: ReadAloudVoice) => {
@@ -216,124 +178,17 @@ export class ReadAloudVoiceRepository {
           }
         });
         const finalRows = merged.filter((voice: ReadAloudVoice) => sourceIds.indexOf(voice.engineId) >= 0);
-        await store.executeSql('DELETE FROM `read_aloud_voices` WHERE `engineType` = \'http\'');
-        for (let index = 0; index < finalRows.length; index++) {
-          const voice = finalRows[index];
-          if (voice === undefined) { continue; }
-          await store.executeSql(ReadAloudVoiceRepository.insertSql, [
-            voice.id, voice.engineType, voice.engineId, voice.speakerId,
-            voice.displayName, voice.traitsJson, voice.emotionCatalogJson,
-            voice.managedBy, voice.enabled ? 1 : 0, voice.available ? 1 : 0,
-            voice.excluded ? 1 : 0, voice.revision, voice.createdAt, voice.updatedAt
-          ]);
-        }
-        store.commit();
+        await RdbQuery.inTransaction(context, async (): Promise<void> => {
+          await ReadAloudVoiceDao.deleteAllHttpVoices(context);
+          await ReadAloudVoiceDao.upsertVoices(context, finalRows);
+        });
       } catch (error) {
-        store.rollBack();
         throw new Error(`http 音色写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
       ReadAloudVoiceRepository.cachedVoices = [];
     });
     ReadAloudVoiceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
-  }
-
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。仅供 save() 内部使用。 */
-  private static async replaceAll(store: relationalStore.RdbStore, voices: ReadAloudVoice[]): Promise<void> {
-    await store.executeSql('DELETE FROM `read_aloud_voices`');
-    for (let index = 0; index < voices.length; index++) {
-      const voice = voices[index];
-      if (voice === undefined) { continue; }
-      await store.executeSql(ReadAloudVoiceRepository.insertSql, [
-        voice.id, voice.engineType, voice.engineId, voice.speakerId,
-        voice.displayName, voice.traitsJson, voice.emotionCatalogJson,
-        voice.managedBy, voice.enabled ? 1 : 0, voice.available ? 1 : 0,
-        voice.excluded ? 1 : 0, voice.revision, voice.createdAt, voice.updatedAt
-      ]);
-    }
-  }
-
-  /** 读一组音色行；对 HttpTtsCatalogSync 公开，目录恢复要在同一事务里先读后写。 */
-  static async readRows(store: relationalStore.RdbStore, sql: string): Promise<ReadAloudVoice[]> {
-    const resultSet = await store.querySql(sql);
-    try {
-      return ReadAloudVoiceRepository.readAll(resultSet);
-    } finally {
-      resultSet.close();
-    }
-  }
-
-  /** 读 httpTTS 的 id 集合，转成字符串后与 read_aloud_voices.engineId（TEXT）比较。 */
-  static async readSourceIds(store: relationalStore.RdbStore): Promise<string[]> {
-    const resultSet = await store.querySql(ReadAloudVoiceRepository.selectSourceIds);
-    const ids: string[] = [];
-    try {
-      const idIndex = RdbCodec.column(resultSet, 'id');
-      while (resultSet.goToNextRow()) {
-        ids.push(String(RdbCodec.integer(resultSet, idIndex)));
-      }
-    } finally {
-      resultSet.close();
-    }
-    return ids;
-  }
-
-  /** 删掉某个 httpTTS 引擎下的全部音色行；对应上游 `deleteHttpVoices(engineId)`。 */
-  static readonly deleteHttpVoicesSql: string =
-    'DELETE FROM `read_aloud_voices` WHERE `engineType` = \'http\' AND `engineId` = ?';
-
-  /** 在调用方给定的事务里写一行（同 id 覆盖）；对 HttpTtsCatalogSync 公开，不 commit、不回滚。 */
-  static async insertVoice(store: relationalStore.RdbStore, voice: ReadAloudVoice): Promise<void> {
-    await store.executeSql(ReadAloudVoiceRepository.insertSql, [
-      voice.id, voice.engineType, voice.engineId, voice.speakerId,
-      voice.displayName, voice.traitsJson, voice.emotionCatalogJson,
-      voice.managedBy, voice.enabled ? 1 : 0, voice.available ? 1 : 0,
-      voice.excluded ? 1 : 0, voice.revision, voice.createdAt, voice.updatedAt
-    ]);
-  }
-
-  /** 在调用方给定的事务里删一行；对 HttpTtsCatalogSync 公开，不 commit、不回滚。 */
-  static async deleteVoice(store: relationalStore.RdbStore, id: string): Promise<void> {
-    await store.executeSql('DELETE FROM `read_aloud_voices` WHERE `id` = ?', [id]);
-  }
-
-  /** 从结果集读出全部音色；列顺序与 columns 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): ReadAloudVoice[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const engineTypeIndex = RdbCodec.column(resultSet, 'engineType');
-    const engineIdIndex = RdbCodec.column(resultSet, 'engineId');
-    const speakerIdIndex = RdbCodec.column(resultSet, 'speakerId');
-    const displayNameIndex = RdbCodec.column(resultSet, 'displayName');
-    const traitsJsonIndex = RdbCodec.column(resultSet, 'traitsJson');
-    const emotionCatalogJsonIndex = RdbCodec.column(resultSet, 'emotionCatalogJson');
-    const managedByIndex = RdbCodec.column(resultSet, 'managedBy');
-    const enabledIndex = RdbCodec.column(resultSet, 'enabled');
-    const availableIndex = RdbCodec.column(resultSet, 'available');
-    const excludedIndex = RdbCodec.column(resultSet, 'excluded');
-    const revisionIndex = RdbCodec.column(resultSet, 'revision');
-    const createdAtIndex = RdbCodec.column(resultSet, 'createdAt');
-    const updatedAtIndex = RdbCodec.column(resultSet, 'updatedAt');
-    const voices: ReadAloudVoice[] = [];
-    while (resultSet.goToNextRow()) {
-      const voice: ReadAloudVoice = {
-        id: RdbCodec.text(resultSet, idIndex),
-        engineType: RdbCodec.text(resultSet, engineTypeIndex),
-        engineId: RdbCodec.text(resultSet, engineIdIndex),
-        speakerId: RdbCodec.text(resultSet, speakerIdIndex),
-        displayName: RdbCodec.text(resultSet, displayNameIndex),
-        traitsJson: RdbCodec.text(resultSet, traitsJsonIndex),
-        emotionCatalogJson: RdbCodec.text(resultSet, emotionCatalogJsonIndex),
-        managedBy: RdbCodec.text(resultSet, managedByIndex),
-        enabled: RdbCodec.boolean(resultSet, enabledIndex, true),
-        available: RdbCodec.boolean(resultSet, availableIndex, true),
-        excluded: RdbCodec.boolean(resultSet, excludedIndex, false),
-        revision: RdbCodec.integer(resultSet, revisionIndex),
-        createdAt: RdbCodec.integer(resultSet, createdAtIndex),
-        updatedAt: RdbCodec.integer(resultSet, updatedAtIndex)
-      };
-      voices.push(voice);
-    }
-    return voices;
   }
 
   private static copyVoice(voice: ReadAloudVoice): ReadAloudVoice {

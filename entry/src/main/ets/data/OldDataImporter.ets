@@ -1,5 +1,6 @@
 import { BookSource } from '../model/BookSource';
 import { ReplaceRule } from '../model/ReplaceRule';
+import { BookSourceCodec } from './codec/BookSourceCodec';
 
 /**
  * 旧版数据导入（十年前的 Legado 备份格式）。
@@ -380,15 +381,13 @@ export class OldDataImporter {
     OldDataImporter.putRule(ruleContent, 'nextContentUrl', OldDataImporter.toNewRule(raw.ruleContentUrlNext));
     obj['ruleContent'] = ruleContent;
 
-    return {
-      bookSourceUrl: url,
-      bookSourceName: name,
-      bookSourceGroup: group,
-      bookSourceType: sourceType,
-      enabled: enabled,
-      customOrder: customOrder,
-      sourceJson: JSON.stringify(obj)
-    };
+    // 批1 结构对齐：book_sources 已是上游 33 列，不再有 sourceJson 折叠列。
+    // 这里把拼好的上游形状 JSON 交给 codec 拆成 33 个字段（rule 字段转 JSON 文本存列）。
+    const parsed: BookSource | null = BookSourceCodec.parse(JSON.stringify(obj));
+    if (parsed === null) {
+      throw new Error('旧版书源转换失败，格式不对');
+    }
+    return parsed;
   }
 
   /**

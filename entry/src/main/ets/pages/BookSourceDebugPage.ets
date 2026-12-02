@@ -168,13 +168,17 @@ export struct BookSourceDebugPage {
       return;
     }
     this.sourceName = src.bookSourceName;
-    const root: Record<string, Object> | undefined = this.parseSourceJson(src.sourceJson);
-    const configured: string = root === undefined ? '' : this.readString(root, 'ruleSearch.checkKeyWord');
+    // 批1 结构对齐后 ruleSearch / exploreUrl 都是 book_sources 自己的列
+    // （上游 BookSource.kt 的 ruleSearch: SearchRule? 与 exploreUrl: String?）。
+    // ruleSearch 列存 JSON 文本，checkKeyWord 要从里面取。
+    const ruleSearch = this.parseSourceJson(src.ruleSearch ?? '');
+    const configured: string = ruleSearch === undefined ? '' :
+      this.readString(ruleSearch, 'checkKeyWord');
     const keyword: string = configured.trim().length === 0 ? '我的' : configured;
     const ex: DebugExample[] = [];
     ex.push({ title: keyword, target: 'Search', value: keyword });
     ex.push({ title: '系统', target: 'Search', value: '系统' });
-    const exploreUrl: string = root === undefined ? '' : this.readString(root, 'exploreUrl');
+    const exploreUrl: string = src.exploreUrl ?? '';
     for (const kind of this.parseExploreKinds(exploreUrl)) {
       ex.push({ title: kind.title, target: 'Explore', value: kind.value });
     }

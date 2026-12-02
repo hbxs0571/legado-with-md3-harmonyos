@@ -58,7 +58,7 @@ export class RemoteBookRepository {
     if (serverId !== DEFAULT_WEBDAV_ID) {
       const server = ServerRepository.get(serverId);
       if (server !== undefined && server.config !== undefined) {
-        const parsed = RemoteBookRepository.parseWebDavConfig(server.config);
+        const parsed = RemoteBookRepository.parseWebDavConfig(server.config ?? '');
         if (parsed !== undefined && parsed.url.trim().length > 0) {
           return {
             rootBookUrl: RemoteBookRepository.ensureSlash(parsed.url.trim()),

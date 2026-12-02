@@ -1,8 +1,5 @@
-import { relationalStore } from '@kit.ArkData';
 import { HomepageModule } from '../model/HomepageModule';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { HomepageModuleDao } from './dao/HomepageModuleDao';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface HomepageModuleImportOutcome {
@@ -19,13 +16,6 @@ export interface HomepageModuleImportOutcome {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class HomepageModuleRepository {
-  private static readonly selectAll: string =
-    'SELECT `id`, `sourceUrl`, `moduleKey`, `type`, `title`, `args`, `layoutConfig`, `url`, `isEnabled`, `sortOrder`, `customSetId`, `isUserCreated`, `customTitle`, `customSetTitle`, `sourceJsonHash`, `syncedAt` ' +
-    'FROM `homepage_modules` ORDER BY `sortOrder` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `homepage_modules` ' +
-    '(`id`, `sourceUrl`, `moduleKey`, `type`, `title`, `args`, `layoutConfig`, `url`, `isEnabled`, `sortOrder`, `customSetId`, `isUserCreated`, `customTitle`, `customSetTitle`, `sourceJsonHash`, `syncedAt`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: HomepageModule[] = [];
 
@@ -33,14 +23,7 @@ export class HomepageModuleRepository {
   static async load(context: Context): Promise<HomepageModule[]> {
     let rules: HomepageModule[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(HomepageModuleRepository.selectAll);
-      try {
-        rules = HomepageModuleRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await HomepageModuleDao.getAll(context);
     } catch (error) {
       console.error(`首页模块读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -89,14 +72,9 @@ export class HomepageModuleRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, rules: HomepageModule[]): Promise<HomepageModule[]> {
     const operation = HomepageModuleRepository.saveQueue.then(async (): Promise<HomepageModule[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await HomepageModuleRepository.replaceAll(store, rules);
-        store.commit();
+        await HomepageModuleRepository.replaceAll(context, rules);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`首页模块写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -107,74 +85,10 @@ export class HomepageModuleRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: HomepageModule[]): Promise<void> {
-    await store.executeSql('DELETE FROM `homepage_modules`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(HomepageModuleRepository.insertSql, [
-        rule.id,
-        rule.sourceUrl,
-        rule.moduleKey,
-        rule.type,
-        rule.title,
-        rule.args === undefined ? null : rule.args,
-        rule.layoutConfig === undefined ? null : rule.layoutConfig,
-        rule.url === undefined ? null : rule.url,
-        rule.isEnabled ? 1 : 0,
-        rule.sortOrder,
-        rule.customSetId === undefined ? null : rule.customSetId,
-        rule.isUserCreated ? 1 : 0,
-        rule.customTitle === undefined ? null : rule.customTitle,
-        rule.customSetTitle === undefined ? null : rule.customSetTitle,
-        rule.sourceJsonHash === undefined ? null : rule.sourceJsonHash,
-        rule.syncedAt
-      ]);
-    }
-  }
-
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): HomepageModule[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const sourceUrlIndex = RdbCodec.column(resultSet, 'sourceUrl');
-    const moduleKeyIndex = RdbCodec.column(resultSet, 'moduleKey');
-    const typeIndex = RdbCodec.column(resultSet, 'type');
-    const titleIndex = RdbCodec.column(resultSet, 'title');
-    const argsIndex = RdbCodec.column(resultSet, 'args');
-    const layoutConfigIndex = RdbCodec.column(resultSet, 'layoutConfig');
-    const urlIndex = RdbCodec.column(resultSet, 'url');
-    const isEnabledIndex = RdbCodec.column(resultSet, 'isEnabled');
-    const sortOrderIndex = RdbCodec.column(resultSet, 'sortOrder');
-    const customSetIdIndex = RdbCodec.column(resultSet, 'customSetId');
-    const isUserCreatedIndex = RdbCodec.column(resultSet, 'isUserCreated');
-    const customTitleIndex = RdbCodec.column(resultSet, 'customTitle');
-    const customSetTitleIndex = RdbCodec.column(resultSet, 'customSetTitle');
-    const sourceJsonHashIndex = RdbCodec.column(resultSet, 'sourceJsonHash');
-    const syncedAtIndex = RdbCodec.column(resultSet, 'syncedAt');
-    const rules: HomepageModule[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: HomepageModule = {
-        id: RdbCodec.text(resultSet, idIndex),
-        sourceUrl: RdbCodec.text(resultSet, sourceUrlIndex),
-        moduleKey: RdbCodec.text(resultSet, moduleKeyIndex),
-        type: RdbCodec.text(resultSet, typeIndex),
-        title: RdbCodec.text(resultSet, titleIndex),
-        args: RdbCodec.optionalText(resultSet, argsIndex),
-        layoutConfig: RdbCodec.optionalText(resultSet, layoutConfigIndex),
-        url: RdbCodec.optionalText(resultSet, urlIndex),
-        isEnabled: RdbCodec.boolean(resultSet, isEnabledIndex, true),
-        sortOrder: RdbCodec.integer(resultSet, sortOrderIndex),
-        customSetId: RdbCodec.optionalText(resultSet, customSetIdIndex),
-        isUserCreated: RdbCodec.boolean(resultSet, isUserCreatedIndex, false),
-        customTitle: RdbCodec.optionalText(resultSet, customTitleIndex),
-        customSetTitle: RdbCodec.optionalText(resultSet, customSetTitleIndex),
-        sourceJsonHash: RdbCodec.optionalText(resultSet, sourceJsonHashIndex),
-        syncedAt: RdbCodec.integer(resultSet, syncedAtIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  private static async replaceAll(context: Context, rules: HomepageModule[]): Promise<void> {
+    await HomepageModuleDao.deleteAll(context);
+    await HomepageModuleDao.upsertAll(context, rules);
   }
 
   private static copyRule(rule: HomepageModule): HomepageModule {

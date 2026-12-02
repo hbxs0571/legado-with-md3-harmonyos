@@ -1,9 +1,9 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
-import { RdbStore } from './RdbStore';
-import { RdbCodec } from './RdbCodec';
+import { BookMarking } from './entities/BookMarking';
+import { BookMarkingDao } from './dao/BookMarkingDao';
 
 /** 上游 TextProcessAnchor，存进 anchorJson 做章节内定位。 */
 interface MarkingAnchor {
@@ -45,21 +45,18 @@ export class ReaderMarkingRepository {
     'solid', 'dashed', 'wave', 'strike', 'highlight', 'background', 'text'
   ];
 
-  /** 上游 BookMarkingDao.all 的排序：书名、作者按拼音，再按章节与创建时间。 */
-  private static readonly selectAll: string =
-    'SELECT id, bookUrl, bookName, bookAuthor, chapterIndex, anchorJson, styleJson, ' +
-    'note, chapterName, enabled, createdAt, updatedAt FROM book_marks ' +
-    'ORDER BY bookName COLLATE LOCALES, bookAuthor COLLATE LOCALES, chapterIndex, createdAt';
-
   static async load(context: Context): Promise<ReaderMarking[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      const resultSet = await store.querySql(ReaderMarkingRepository.selectAll);
-      try {
-        return ReaderMarkingRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
+      // 上游 BookMarkingDao.all 的排序：书名、作者按拼音，再按章节与创建时间。
+      const rows = await BookMarkingDao.all(context);
+      const records: ReaderMarking[] = [];
+      for (const row of rows) {
+        const record = ReaderMarkingRepository.toModel(row);
+        if (record !== undefined) {
+          records.push(record);
+        }
       }
+      return records;
     } catch (error) {
       // 不再回退读 preferences：老数据已由 RdbCleanup 清掉，回退只会读到空
       console.error(`划线读取失败：${error instanceof Error ? error.message : String(error)}`);
@@ -69,50 +66,40 @@ export class ReaderMarkingRepository {
 
   static save(context: Context, records: ReaderMarking[]): Promise<void> {
     const operation = ReaderMarkingRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      store.beginTransaction();
-      try {
-        await ReaderMarkingRepository.replaceAll(store, records);
-        store.commit();
-      } catch (error) {
-        store.rollBack();
-        throw error as Error;
-      }
+      await ReaderMarkingRepository.replaceAll(context, records);
     });
     ReaderMarkingRepository.saveQueue = operation.catch(() => {});
     return operation;
   }
 
-  /** 搬迁：由 RdbMigration 在它自己的事务里调用，所以这里不再开事务。 */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  /** 搬迁：由 RdbMigration 在它自己的事务里调用；DAO 写方法走 SAVEPOINT 嵌套，不会死锁。 */
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const records = await ReaderMarkingRepository.loadFromPreferences(context);
-    await ReaderMarkingRepository.replaceAll(store, records);
+    await ReaderMarkingRepository.replaceAll(context, records);
   }
 
-  private static async replaceAll(
-    store: relationalStore.RdbStore,
-    records: ReaderMarking[]
-  ): Promise<void> {
-    await store.executeSql('DELETE FROM book_marks');
+  private static async replaceAll(context: Context, records: ReaderMarking[]): Promise<void> {
+    await BookMarkingDao.deleteAll(context);
+    const rows: BookMarking[] = [];
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
       if (record === undefined) { continue; }
-      const values: relationalStore.ValuesBucket = {
-        'id': record.id,
-        'bookUrl': record.bookUrl,
-        'bookName': record.bookName,
-        'bookAuthor': record.bookAuthor,
-        'chapterIndex': record.chapterIndex,
-        'anchorJson': ReaderMarkingRepository.toAnchorJson(record),
-        'styleJson': ReaderMarkingRepository.toStyleJson(record.effect, record.color),
-        'note': record.note,
-        'chapterName': record.chapterName,
-        'enabled': record.enabled ? 1 : 0,
-        'createdAt': record.createdAt,
-        'updatedAt': record.updatedAt
-      };
-      await store.insert('book_marks', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
+      rows.push({
+        id: record.id,
+        bookUrl: record.bookUrl,
+        bookName: record.bookName,
+        bookAuthor: record.bookAuthor,
+        chapterIndex: record.chapterIndex,
+        anchorJson: ReaderMarkingRepository.toAnchorJson(record),
+        styleJson: ReaderMarkingRepository.toStyleJson(record.effect, record.color),
+        note: record.note,
+        chapterName: record.chapterName,
+        enabled: record.enabled,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt
+      });
     }
+    await BookMarkingDao.insert(context, rows);
   }
 
   /** 模型 → anchorJson，结构与上游 TextProcessAnchor 一致。 */
@@ -210,50 +197,33 @@ export class ReaderMarkingRepository {
     }
   }
 
-  private static readAll(resultSet: relationalStore.ResultSet): ReaderMarking[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const bookUrlIndex = RdbCodec.column(resultSet, 'bookUrl');
-    const bookNameIndex = RdbCodec.column(resultSet, 'bookName');
-    const bookAuthorIndex = RdbCodec.column(resultSet, 'bookAuthor');
-    const chapterIndexIndex = RdbCodec.column(resultSet, 'chapterIndex');
-    const anchorJsonIndex = RdbCodec.column(resultSet, 'anchorJson');
-    const styleJsonIndex = RdbCodec.column(resultSet, 'styleJson');
-    const noteIndex = RdbCodec.column(resultSet, 'note');
-    const chapterNameIndex = RdbCodec.column(resultSet, 'chapterName');
-    const enabledIndex = RdbCodec.column(resultSet, 'enabled');
-    const createdAtIndex = RdbCodec.column(resultSet, 'createdAt');
-    const updatedAtIndex = RdbCodec.column(resultSet, 'updatedAt');
-    const records: ReaderMarking[] = [];
-    while (resultSet.goToNextRow()) {
-      const anchor = ReaderMarkingRepository.fromAnchorJson(RdbCodec.text(resultSet, anchorJsonIndex));
-      if (anchor === undefined) { continue; }
-      const styleJson = RdbCodec.optionalText(resultSet, styleJsonIndex);
-      const style = ReaderMarkingRepository.fromStyleJson(styleJson ?? '');
-      const chapterPosition = anchor.chapterPosition ?? 0;
-      const bookUrl = RdbCodec.text(resultSet, bookUrlIndex);
-      records.push({
-        id: RdbCodec.text(resultSet, idIndex),
-        bookId: ReaderMarkingRepository.bookIdFromBookUrl(bookUrl),
-        bookName: RdbCodec.text(resultSet, bookNameIndex),
-        bookAuthor: RdbCodec.text(resultSet, bookAuthorIndex),
-        bookUrl: bookUrl,
-        chapterIndex: RdbCodec.integer(resultSet, chapterIndexIndex, anchor.chapterIndex),
-        chapterName: RdbCodec.text(resultSet, chapterNameIndex),
-        chapterPosition: chapterPosition,
-        // 上游不存 endPosition，用起点 + 选中文字长度推导
-        endPosition: chapterPosition + anchor.selectedText.length,
-        selectedText: anchor.selectedText,
-        contextBefore: anchor.contextBefore ?? '',
-        contextAfter: anchor.contextAfter ?? '',
-        effect: style.effect,
-        color: style.color,
-        note: RdbCodec.text(resultSet, noteIndex),
-        enabled: RdbCodec.boolean(resultSet, enabledIndex, true),
-        createdAt: RdbCodec.integer(resultSet, createdAtIndex),
-        updatedAt: RdbCodec.integer(resultSet, updatedAtIndex)
-      });
-    }
-    return records;
+  /** 表行 → 界面模型；锚点 JSON 解析失败时返回 undefined，由调用方跳过。 */
+  private static toModel(row: BookMarking): ReaderMarking | undefined {
+    const anchor = ReaderMarkingRepository.fromAnchorJson(row.anchorJson);
+    if (anchor === undefined) { return undefined; }
+    const style = ReaderMarkingRepository.fromStyleJson(row.styleJson ?? '');
+    const chapterPosition = anchor.chapterPosition ?? 0;
+    return {
+      id: row.id,
+      bookId: ReaderMarkingRepository.bookIdFromBookUrl(row.bookUrl),
+      bookName: row.bookName,
+      bookAuthor: row.bookAuthor,
+      bookUrl: row.bookUrl,
+      chapterIndex: row.chapterIndex ?? anchor.chapterIndex,
+      chapterName: row.chapterName,
+      chapterPosition: chapterPosition,
+      // 上游不存 endPosition，用起点 + 选中文字长度推导
+      endPosition: chapterPosition + anchor.selectedText.length,
+      selectedText: anchor.selectedText,
+      contextBefore: anchor.contextBefore ?? '',
+      contextAfter: anchor.contextAfter ?? '',
+      effect: style.effect,
+      color: style.color,
+      note: row.note,
+      enabled: row.enabled,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt
+    };
   }
 
   private static bookIdFromBookUrl(bookUrl: string): string {

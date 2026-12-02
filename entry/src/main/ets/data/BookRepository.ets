@@ -1,5 +1,5 @@
 import { fileIo, picker } from '@kit.CoreFileKit';
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Book, BookChapter, BookMediaType, LocalBookFormat, bookCoverColor, bookCoverMark,
@@ -18,29 +18,16 @@ import { ReplaceRuleRepository } from './ReplaceRuleRepository';
 import { BookContentProcessRepository } from './BookContentProcessRepository';
 import { BookContentProcessEngine } from './BookContentProcessEngine';
 import { ChineseTextConverter } from './ChineseTextConverter';
-import { RdbCodec } from './RdbCodec';
-import { RdbSchema } from './RdbSchema';
-import { RdbStore } from './RdbStore';
+import { RdbQuery } from './RdbQuery';
+import { BookDao } from './dao/BookDao';
+import { BookChapterDao } from './dao/BookChapterDao';
+import { BookKnowledgeDao } from './dao/BookKnowledgeDao';
+import { BookEntity } from './entities/BookEntity';
 import { CacheSettingsRepository } from './CacheSettingsRepository';
 import { BookGroupRepository } from './BookGroupRepository';
 import { TxtTocRuleRepository } from './TxtTocRuleRepository';
 import { TxtChapterScanner, TxtScanRequest } from './TxtChapterScanner';
 import { OnlineBookProvider } from './OnlineBookProvider';
-
-/**
- * books 表的读取列清单。selectBooksSql 与 selectBookByUrlSql 共用同一份字符串，
- * 避免「两处列清单各改一半」——列顺序一旦和 readBookRow 的索引对不上，
- * 就是封面变作者名那类静默数据错乱。前 30 列顺序固定，新列只能往末尾追加。
- */
-const BOOK_COLUMNS: string =
-  '`bookUrl`, `name`, `author`, `kind`, `group`, `durChapterIndex`, `durChapterPos`, ' +
-  '`durChapterTitle`, `totalChapterNum`, `tocUrl`, `originName`, `intro`, `remark`, `customTag`, ' +
-  '`charset`, `coverUrl`, `customCoverUrl`, `type`, `readConfig`, `latestChapterTime`, ' +
-  '`durChapterTime`, `order`, `disableReadRecord`, `format`, `latestChapterTitle`, `lastCheckCount`, ' +
-  '`wordCount`, `isPrivate`, `variable`, `origin`, `lastCheckTime`, `canUpdate`, `syncTime`, ' +
-  // customIntro 追加在末尾（索引 33）：前 30 列顺序固定，新列只能往后加。
-  // 上游 Book.customIntro 是用户改写后的简介，与书源给的 intro 分列存放（Book.kt:70-72）。
-  '`customIntro`';
 
 /** books.readConfig 里本地用得上的几项，其余上游字段不解析。 */
 interface StoredReadConfig {
@@ -334,49 +321,6 @@ export class BookRepository {
   /** 编码识别只看文件头这么多字节：16K 足够判断 GBK/UTF-8/Big5，又不至于让打开大书时卡首帧。 */
   private static readonly encodingSampleSize: number = 16384;
 
-  /** 按 index 升序读一本书的全部章节；start/end 是字节偏移。 */
-  private static readonly selectChaptersByBookUrl: string =
-    'SELECT `url`, `title`, `isVolume`, `tocLevel`, `bookUrl`, `index`, `wordCount`, `start`, `end`, ' +
-    '`resourceUrl`, `startFragmentId`, `endFragmentId`, `variable`, `isVip`, `isPay` ' +
-    'FROM `chapters` WHERE `bookUrl` = ? ORDER BY `index` ASC';
-
-  /** 查某本书的章节行数，用于判断目录是否需要重建。 */
-  private static readonly countChaptersByBookUrl: string =
-    'SELECT COUNT(*) FROM `chapters` WHERE `bookUrl` = ?';
-
-  /** 章节整表按书重建：先删该书的全部行，再逐行插入。 */
-  private static readonly deleteChaptersByBookUrl: string =
-    'DELETE FROM `chapters` WHERE `bookUrl` = ?';
-
-  /** 删除一本书的书目行，删书时与章节行一起在一个事务里做。 */
-  private static readonly deleteBookSql: string =
-    'DELETE FROM `books` WHERE `bookUrl` = ?';
-
-  /** 章节插入语句，18 列全部给值。 */
-  /** chapters 表的 18 个列（顺序即绑定值顺序）；列名必须带反引号——index 是 SQLite 关键字。 */
-  private static readonly chapterColumns: string =
-    '`url`, `title`, `isVolume`, `tocLevel`, `baseUrl`, `bookUrl`, ' +
-    '`index`, `isVip`, `isPay`, `resourceUrl`, `tag`, `wordCount`, `start`, `end`, ' +
-    '`startFragmentId`, `endFragmentId`, `variable`, `reviewImg`';
-  private static readonly insertChapterSql: string =
-    'INSERT OR REPLACE INTO `chapters` (' + BookRepository.chapterColumns + ') ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-
-  /**
-   * 读全部书目。前 30 列的顺序必须与 readBookRow 的索引一一对应，改动这里就要同步改那边。
-   * 批3（r359）：lastCheckTime、canUpdate 追加在末尾（索引 30/31）：append 而不插中间，
-   * 前面 0-29 的索引一个都不动，避免中间插列导致 readBookRow 后面全部错位
-   * （封面变作者名那类静默数据错乱）。lastCheckTime 是自动刷新目录的 10 分钟节流依据
-   * （上游 Book.lastCheckTime，BookshelfViewModel.kt 用它判「刚查过」），
-   * canUpdate 是每本书「允许更新」开关。
-   */
-  private static readonly selectBooksSql: string =
-    `SELECT ${BOOK_COLUMNS} FROM \`books\` ORDER BY \`durChapterTime\` DESC`;
-
-  /** 批3（r359）：按主键读单本（上游 BookDao.getBook）。列清单与 selectBooksSql 同源。 */
-  private static readonly selectBookByUrlSql: string =
-    `SELECT ${BOOK_COLUMNS} FROM \`books\` WHERE \`bookUrl\` = ?`;
-
   /**
    * 按 url 批量回查书目（上游 `BookDao.getBooksByUrls`，见
    * `BookshelfManageScreenViewModel.kt:395` 的 `bookRepository.getBooksByUrls(bookUrls)`）。
@@ -386,31 +330,13 @@ export class BookRepository {
    */
   static async getBooksByUrls(context: Context, bookUrls: string[]): Promise<Book[]> {
     if (bookUrls.length === 0) { return []; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const placeholders = bookUrls.map(() => '?').join(', ');
-    const sql = `SELECT ${BOOK_COLUMNS} FROM \`books\` WHERE \`bookUrl\` IN (${placeholders})`;
-    const resultSet = await store.querySql(sql, bookUrls);
+    const rows = await BookDao.getBooksByUrls(context, bookUrls);
     const books: Book[] = [];
-    try {
-      while (resultSet.goToNextRow()) {
-        books.push(BookRepository.readBookRow(resultSet));
-      }
-    } finally {
-      resultSet.close();
+    for (const row of rows) {
+      books.push(BookRepository.bookFromEntity(row));
     }
     return books;
   }
-
-  /** 写入或覆盖一行书目。36 列全部给值，主键冲突时整行覆盖。 */
-  private static readonly upsertBookSql: string =
-    'INSERT OR REPLACE INTO `books` (`bookUrl`, `tocUrl`, `origin`, `originName`, `name`, `author`, ' +
-    '`kind`, `customTag`, `coverUrl`, `customCoverUrl`, `intro`, `customIntro`, `remark`, `charset`, ' +
-    '`type`, `group`, `isPrivate`, `latestChapterTitle`, `latestChapterTime`, `lastCheckTime`, ' +
-    '`lastCheckCount`, `totalChapterNum`, `durChapterTitle`, `durChapterIndex`, `durChapterPos`, ' +
-    '`durChapterTime`, `wordCount`, `canUpdate`, `disableReadRecord`, `order`, `originOrder`, ' +
-    '`variable`, `readConfig`, `syncTime`, `listIntro`, `format`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
   /** variable 列存的是上游 putVariable 的键值串（本批只写 nextUrl），这里把它读回来。 */
   private static nextUrlFromVariable(variable: string | undefined): string | undefined {
@@ -488,36 +414,11 @@ export class BookRepository {
    */
   static async getChapterList(context: Context, bookUrl: string): Promise<BookChapter[]> {
     if (bookUrl.length === 0) { return []; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(BookRepository.selectChaptersByBookUrl, [bookUrl]);
-    const chapters: BookChapter[] = [];
-    try {
-      while (resultSet.goToNextRow()) {
-        const rawVariable = RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'variable'));
-        const chapter: BookChapter = {
-          url: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'url')),
-          title: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'title')),
-          isVolume: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isVolume'), false),
-          tocLevel: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'tocLevel'), 0),
-          bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),
-          index: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'index'), 0),
-          wordCount: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'wordCount')),
-          start: RdbCodec.optionalInteger(resultSet, RdbCodec.column(resultSet, 'start')),
-          end: RdbCodec.optionalInteger(resultSet, RdbCodec.column(resultSet, 'end')),
-          resourceUrl: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'resourceUrl')),
-          startFragmentId: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'startFragmentId')),
-          endFragmentId: RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, 'endFragmentId')),
-          // 章级变量整条带回（目录阶段 java.put 写进来的键），正文阶段 java.get 要用。
-          variable: rawVariable,
-          nextUrl: BookRepository.nextUrlFromVariable(rawVariable),
-          isVip: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isVip'), false),
-          isPay: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isPay'), false)
-        };
-        chapters.push(chapter);
-      }
-    } finally {
-      resultSet.close();
+    const chapters = await BookChapterDao.getChapterList(context, bookUrl);
+    // DAO 的读取器把 nextUrl 置成空串（它不是表列，是 variable 里的键），
+    // 这里按 chapters.variable 还原：下一章的 url 存在 variable 的 nextUrl 键里。
+    for (const chapter of chapters) {
+      chapter.nextUrl = BookRepository.nextUrlFromVariable(chapter.variable);
     }
     return chapters;
   }
@@ -525,15 +426,7 @@ export class BookRepository {
   /** 读一本书的章节数；没导入过章节时返回 0。 */
   static async getChapterCount(context: Context, bookUrl: string): Promise<number> {
     if (bookUrl.length === 0) { return 0; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(BookRepository.countChaptersByBookUrl, [bookUrl]);
-    try {
-      if (!resultSet.goToNextRow()) { return 0; }
-      return RdbCodec.integer(resultSet, 0, 0);
-    } finally {
-      resultSet.close();
-    }
+    return await BookChapterDao.getChapterCount(context, bookUrl);
   }
 
   /**
@@ -690,19 +583,21 @@ export class BookRepository {
    */
   /**
    * 批量设/取消单本私密标记（批6 的 :294 / :147）。
+   *
    * 走窄 UPDATE 只动 isPrivate 一列，不用 saveImportedBooks 整行覆盖——
    * 那条路径会把没填的字段冲成默认值。
    */
   static async setBooksPrivate(context: Context, bookKeys: string[], isPrivate: boolean): Promise<void> {
-    if (bookKeys.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const value = isPrivate ? 1 : 0;
+    // DAO 是一条 `WHERE bookUrl IN (...)`，空 key 既匹配不到行、又会拼出非法的 `IN ()`，
+    // 所以先过滤掉。
+    const keys: string[] = [];
     for (let index = 0; index < bookKeys.length; index += 1) {
       const key = bookKeys[index];
       if (key === undefined || key.length === 0) { continue; }
-      await store.executeSql('UPDATE `books` SET `isPrivate` = ? WHERE `bookUrl` = ?', [value, key]);
+      keys.push(key);
     }
+    if (keys.length === 0) { return; }
+    await BookDao.setBooksPrivate(context, keys, isPrivate);
   }
 
   static copyBook(book: Book): Book {
@@ -1185,7 +1080,7 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
    *
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const collected: LegacyBookChapters[] = [];
     const books = await BookRepository.loadFromPreferences(context, collected);
     if (books.length === 0 && collected.length === 0) { return; }
@@ -1193,7 +1088,7 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
     for (let index = 0; index < books.length; index++) {
       const book = books[index];
       if (!BookRepository.isPersistableBook(book)) { continue; }
-      await store.executeSql(BookRepository.upsertBookSql, BookRepository.toBookArgs(book));
+      await BookDao.insert(context, [BookRepository.toBookEntity(book)]);
       persisted.push(book);
     }
     for (let index = 0; index < collected.length; index++) {
@@ -1202,11 +1097,8 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
       const rows = await BookRepository.buildLegacyChapterRows(legacy, persisted);
       // 老格式里章节标题为空的书不写章节行，否则会插进一堆空标题。
       if (rows.length === 0) { continue; }
-      await store.executeSql(BookRepository.deleteChaptersByBookUrl, [legacy.bookUrl]);
-      for (const row of rows) {
-        await store.executeSql(BookRepository.insertChapterSql,
-          BookRepository.toChapterArgs(legacy.bookUrl, row));
-      }
+      await BookChapterDao.delByBook(context, legacy.bookUrl);
+      await BookChapterDao.insert(context, rows);
       BookRepository.chapterCache.set(legacy.bookUrl, rows);
     }
   }
@@ -1258,18 +1150,12 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
     }
   }
 
-  /** 从 books 表读出全部书籍，按 `order` 升序（与上游 BookDao.flowAll 一致）。 */
+  /** 从 books 表读出全部书籍，按 `durChapterTime` 降序（与上游 BookDao.flowAll 一致）。 */
   private static async loadBooksFromDb(context: Context): Promise<Book[]> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(BookRepository.selectBooksSql);
+    const rows = await BookDao.flowAll(context);
     const books: Book[] = [];
-    try {
-      while (resultSet.goToNextRow()) {
-        books.push(BookRepository.readBookRow(resultSet));
-      }
-    } finally {
-      resultSet.close();
+    for (const row of rows) {
+      books.push(BookRepository.bookFromEntity(row));
     }
     return books;
   }
@@ -1281,70 +1167,61 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
    */
   static async getBookByUrl(context: Context, bookUrl: string): Promise<Book | undefined> {
     if (bookUrl.length === 0) { return undefined; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(BookRepository.selectBookByUrlSql, [bookUrl]);
-    try {
-      if (!resultSet.goToNextRow()) { return undefined; }
-      return BookRepository.readBookRow(resultSet);
-    } finally {
-      resultSet.close();
-    }
+    const row = await BookDao.getBook(context, bookUrl);
+    if (row === undefined) { return undefined; }
+    return BookRepository.bookFromEntity(row);
   }
 
-  /** 解析一行 books 记录。列顺序必须与 selectBooksSql 保持一致。 */
-  private static readBookRow(resultSet: relationalStore.ResultSet): Book {
-    const bookUrl = RdbCodec.text(resultSet, 0);
-    const config = BookRepository.parseReadConfig(RdbCodec.optionalText(resultSet, 18));
-    const bookTypeValue = RdbCodec.integer(resultSet, 17, 0);
+  /**
+   * 把一行 books 记录还原成界面模型 `Book`。
+   *
+   * 列名到字段名的映射、本地书「借用列」的还原（`kind`↔`category`、`tocUrl`↔`tocRule`、
+   * `originName`↔`androidOriginalPath`）、`variable` 里三个本地键的拆解，都集中在这里，
+   * 上游 `BookDao` 返回实体、界面层再做等价转换。
+   */
+  private static bookFromEntity(entity: BookEntity): Book {
+    const bookUrl = entity.bookUrl;
+    const config = BookRepository.parseReadConfig(entity.readConfig ?? undefined);
+    const bookTypeValue = entity.type;
     // 上游 Book 没有 isLocal 数据字段，它是 BookExtensions.isLocal 计算属性：
     // origin == 'loc_book'（或 webDav:: 前缀）或 type & BookType.local(256)。
-    // 本仓在仓储层按同一口径回填，本地书 true、在线书 false，不再无条件写死 true。
-    const origin = RdbCodec.optionalText(resultSet, 29);
+    const origin: string | undefined = entity.origin.length > 0 ? entity.origin : undefined;
     const isLocal = (origin === undefined || origin.length === 0 || origin === 'loc_book' ||
       origin.startsWith('webDav::')) || (bookTypeValue & BOOK_TYPE_LOCAL) !== 0;
-    const groupMask = RdbCodec.integer(resultSet, 4, 0);
-    const groupNames = BookGroupRepository.namesFromMask(groupMask);
+    const groupNames = BookGroupRepository.namesFromMask(entity.group);
     const book: Book = {
       // 上游本地书的 bookUrl 就是文件路径，id 由文件名派生，不再单独存一列。
       id: BookRepository.bookIdFromUrl(bookUrl),
-      title: RdbCodec.text(resultSet, 1),
-      author: RdbCodec.text(resultSet, 2),
-      // kind 列（col3）本地书借用为 category，在线书还原为上游 Book.kind。
-      category: RdbCodec.text(resultSet, 3),
-      kind: isLocal ? undefined : RdbCodec.text(resultSet, 3),
+      title: entity.name,
+      author: entity.author,
+      // kind 列本地书借用为 category，在线书还原为上游 Book.kind。
+      category: entity.kind ?? '',
+      kind: isLocal ? undefined : (entity.kind ?? ''),
       groupNames: groupNames,
       groupName: groupNames.length > 0 ? groupNames[0] : '',
-      chapterIndex: RdbCodec.integer(resultSet, 5, 0),
-      // durChapterPos 现在存章内**字符位置**（与 Index.updateReadingProgress 的写入侧一致），
-      // 上游 ReaderPage 也按字符位置定位，不是百分比。这里过去整段漏了回填，
-      // 导致开书时 androidCharacterPosition 恒为 undefined、每次都停在第 1 页。
-      //
+      chapterIndex: entity.durChapterIndex,
+      // durChapterPos 存章内**字符位置**（与 Index.updateReadingProgress 的写入侧一致）。
       // 兼容存量：readConfig 里有 chapterProgress 才是新格式（两者同时写）；
-      // 没有这个键的是旧行，durChapterPos 那时存的是百分比，不能当字符位置用，
-      // 否则会把 2% 读成「第 2 个字符」。旧行留 undefined，渲染侧仍按百分比定位。
-      androidCharacterPosition: config.chapterProgress === undefined
-        ? undefined : RdbCodec.integer(resultSet, 6, 0),
-      chapterProgress: config.chapterProgress ?? RdbCodec.integer(resultSet, 6, 0),
-      lastChapter: RdbCodec.text(resultSet, 7),
-      chapterCount: RdbCodec.integer(resultSet, 8, 0).toString(),
+      // 没有这个键的是旧行，durChapterPos 那时存的是百分比，不能当字符位置用。
+      androidCharacterPosition: config.chapterProgress === undefined ? undefined : entity.durChapterPos,
+      chapterProgress: config.chapterProgress ?? entity.durChapterPos,
+      lastChapter: entity.durChapterTitle ?? '',
+      chapterCount: entity.totalChapterNum.toString(),
       progress: 0,
-      coverUri: RdbCodec.optionalText(resultSet, 15),
-      customCoverUri: RdbCodec.optionalText(resultSet, 16),
+      coverUri: entity.coverUrl ?? undefined,
+      customCoverUri: entity.customCoverUrl ?? undefined,
       // type 列是位掩码：本地书带 256 位（bookTypeMask 写入），必须按位与还原媒体类型，
-      // 否则图片书 320 / 听书 288 会被误判成 text，图片书一图一页与书架「图片」标签都会失效。
-      // webFile 位（128）只在 bookType 里没有对应档时兜底，上游 getBookTypeName 也先判 image/audio。
+      // 否则图片书 320 / 听书 288 会被误判成 text。
       bookType: (bookTypeValue & BOOK_TYPE_IMAGE) !== 0 ? 'image'
         : (bookTypeValue & BOOK_TYPE_AUDIO) !== 0 ? 'audio'
         : (bookTypeValue & BOOK_TYPE_WEB_FILE) !== 0 ? 'webFile' : 'text',
-      // 上游 `Book.type` 原值（`data/entities/Book.kt:78`）。上面那个 bookType 是它的
-      // 单值视图，丢掉的位（webFile 与 text 并存、archive、video）只在这个字段里还在。
       type: bookTypeValue,
       fixedType: config.fixedType === true,
-      // 在线书的 bookUrl 是详情页 URL，并非本地文件路径；本仓下游普遍用 contentPath 作书的逻辑主键，
-      // 这里仍回填为 bookUrl（仅作 key），真正读正文时按 isLocal 分流到在线内容提供器，不读本地文件。
+      // 在线书的 bookUrl 是详情页 URL，并非本地文件路径；本仓下游普遍用 contentPath 作书的逻辑主键。
       contentPath: bookUrl.length > 0 ? bookUrl : undefined,
-      format: isLocal ? BookRepository.normalizeFormat(RdbCodec.optionalText(resultSet, 23), bookUrl) : undefined,
+      format: isLocal
+        ? BookRepository.normalizeFormat(entity.format.length > 0 ? entity.format : undefined, bookUrl)
+        : undefined,
       imageStyle: config.imageStyle,
       pageAnim: config.pageAnim,
       readSimulating: config.readSimulating === true,
@@ -1357,46 +1234,38 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
       // 上游默认 false，只有显式 true 才算倒序（Book.kt:478）。
       reverseToc: config.reverseToc === true,
       useReplaceRule: config.useReplaceRule,
-      charset: RdbCodec.optionalText(resultSet, 14),
-      description: RdbCodec.optionalText(resultSet, 11),
-      remark: RdbCodec.optionalText(resultSet, 12),
-      customTag: RdbCodec.optionalText(resultSet, 13),
-      // tocUrl 列（col9）本地书借用为 tocRule（章节正则），在线书还原为上游 Book.tocUrl。
-      androidOriginalPath: isLocal ? RdbCodec.optionalText(resultSet, 10) : undefined,
-      tocRule: isLocal ? RdbCodec.optionalText(resultSet, 9) : undefined,
-      tocUrl: isLocal ? undefined : RdbCodec.optionalText(resultSet, 9),
+      charset: entity.charset ?? undefined,
+      description: entity.intro ?? undefined,
+      remark: entity.remark ?? undefined,
+      customTag: entity.customTag ?? undefined,
+      // tocUrl 列本地书借用为 tocRule（章节正则），在线书还原为上游 Book.tocUrl。
+      androidOriginalPath: isLocal
+        ? (entity.originName.length > 0 ? entity.originName : undefined) : undefined,
+      tocRule: isLocal ? (entity.tocUrl.length > 0 ? entity.tocUrl : undefined) : undefined,
+      tocUrl: isLocal ? undefined : (entity.tocUrl.length > 0 ? entity.tocUrl : undefined),
       origin: origin,
-      // originName 列（col10）本地书借用为 androidOriginalPath，在线书还原为书源名。
-      originName: isLocal ? undefined : RdbCodec.optionalText(resultSet, 10),
-      latestChapterTime: RdbCodec.optionalInteger(resultSet, 19),
-      durChapterTime: RdbCodec.optionalInteger(resultSet, 20),
-      order: RdbCodec.optionalInteger(resultSet, 21),
-      disableReadRecord: RdbCodec.boolean(resultSet, 22, false),
-      latestChapterTitle: RdbCodec.optionalText(resultSet, 24),
-      lastCheckCount: RdbCodec.integer(resultSet, 25, 0),
-      wordCount: RdbCodec.optionalText(resultSet, 26),
-      // 单本私密标记（:294）。这列建表起就在，过去一直没进 SELECT，
-      // 导致 toBookArgs 每次把它写回 0，手工改库也会被下次保存冲掉。
-      isPrivate: RdbCodec.boolean(resultSet, 27, false),
+      // originName 列本地书借用为 androidOriginalPath，在线书还原为书源名。
+      originName: isLocal ? undefined : (entity.originName.length > 0 ? entity.originName : undefined),
+      latestChapterTime: entity.latestChapterTime,
+      durChapterTime: entity.durChapterTime,
+      order: entity.order,
+      disableReadRecord: entity.disableReadRecord,
+      latestChapterTitle: entity.latestChapterTitle ?? undefined,
+      lastCheckCount: entity.lastCheckCount,
+      wordCount: entity.wordCount ?? undefined,
+      isPrivate: entity.isPrivate,
       isLocal: isLocal,
-      variable: RdbCodec.optionalText(resultSet, 28),
-      delTag: BookRepository.delTagFromVariable(RdbCodec.optionalText(resultSet, 28)),
-      originFileName: BookRepository.variableString(RdbCodec.optionalText(resultSet, 28), 'originFileName'),
-      sourceSize: BookRepository.variableNumber(RdbCodec.optionalText(resultSet, 28), 'sourceSize'),
-      // 批3（r359）：lastCheckTime 在 SELECT 末尾第一列（索引 30），canUpdate 紧随其后（索引 31）。
-      // 上游 Book.lastCheckTime 是自动刷新目录的节流依据，缺省 0 表示「从没查过」。
-      lastCheckTime: RdbCodec.optionalInteger(resultSet, 30),
-      // 默认 true 对齐上游 canUpdate 列 DEFAULT 1。
-      canUpdate: RdbCodec.boolean(resultSet, 31, true),
-      // syncTime 追加在 SELECT 末尾（索引 32），对齐上游 Book.syncTime 列。
-      syncTime: RdbCodec.optionalInteger(resultSet, 32),
-      // customIntro 追加在 SELECT 末尾（索引 33），对齐上游 Book.customIntro（Book.kt:72）。
-      // 展示走 Book.getDisplayIntro() 的本地等价：customIntro 非空优先，否则回落 description。
-      customIntro: RdbCodec.optionalText(resultSet, 33),
-      // 上游 Book.upError 存在 type 位掩码的 16 位上（BookType.upError），
-      // 自动刷新失败时置位，书架/详情页据此显示「更新出错」。
+      variable: entity.variable ?? undefined,
+      delTag: BookRepository.delTagFromVariable(entity.variable ?? undefined),
+      originFileName: BookRepository.variableString(entity.variable ?? undefined, 'originFileName'),
+      sourceSize: BookRepository.variableNumber(entity.variable ?? undefined, 'sourceSize'),
+      lastCheckTime: entity.lastCheckTime,
+      canUpdate: entity.canUpdate,
+      syncTime: entity.syncTime,
+      customIntro: entity.customIntro ?? undefined,
+      // 上游 Book.upError 存在 type 位掩码的 16 位上（BookType.upError）。
       upError: (bookTypeValue & BOOK_TYPE_UPDATE_ERROR) !== 0,
-      // 批8（r362）：notShelf 位（1024）读回，未上架的书不进书架列表。
+      // notShelf 位（1024）读回，未上架的书不进书架列表。
       notShelf: (bookTypeValue & BOOK_TYPE_NOT_SHELF) !== 0
     };
     book.progress = BookRepository.readProgress(book);
@@ -1724,22 +1593,14 @@ private static copyWithCover(book: Book, coverUri: string | undefined, customCov
 static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
     const operation = BookRepository.saveQueue.then(async (): Promise<void> => {
       try {
-        const store = await RdbStore.getStore(context);
-        await RdbSchema.ensure(store);
-        // 整批书目一个事务：书架是一次整体覆盖，中途失败就一条都不落。
-        await store.beginTransaction();
-        try {
-          for (let index = 0; index < books.length; index++) {
-            const book = books[index];
-            if (!BookRepository.isPersistableBook(book)) { continue; }
-            await store.executeSql(BookRepository.upsertBookSql, BookRepository.toBookArgs(book));
-          }
-          await store.commit();
-        } catch (error) {
-          await store.rollBack();
-          if (error instanceof Error) { throw error; }
-          throw new Error('本地书架数据保存失败');
+        const rows: BookEntity[] = [];
+        for (let index = 0; index < books.length; index++) {
+          const book = books[index];
+          if (!BookRepository.isPersistableBook(book)) { continue; }
+          rows.push(BookRepository.toBookEntity(book));
         }
+        // 整批书目一个事务：书架是一次整体覆盖，中途失败就一条都不落。
+        await BookDao.insert(context, rows);
       } catch (error) {
         if (error instanceof Error) {
           throw new Error(`本地书架数据保存失败：${error.message}`);
@@ -1759,41 +1620,14 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    */
   static async saveChapters(context: Context, bookUrl: string, chapters: BookChapter[]): Promise<void> {
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
-    try {
-      await store.executeSql(BookRepository.deleteChaptersByBookUrl, [bookUrl]);
-      // 多行 INSERT 批量写：一次 SQL 写 BATCH 章，1362 章从 1362 次往返降到 28 次。
-      //
-      // 不用 store.batchInsert：它按 ValuesBucket 的键拼 SQL 且不加反引号，
-      // 而 chapters 有个列叫 index（SQLite 关键字），拼出来 ...,index,... 直接报语法错
-      //（hilog: BatchInsert:statement is nullptr, table:chapters），插入无效且不抛异常。
-      // 这里自己拼占位符，列名带反引号，走 executeSql。
-      const BATCH = 50; // 50 × 18 = 900 个绑定值，低于 SQLite 999 参数上限
-      for (let offset = 0; offset < chapters.length; offset += BATCH) {
-        const end = Math.min(offset + BATCH, chapters.length);
-        const placeholders: string[] = [];
-        const args: relationalStore.ValueType[] = [];
-        for (let index = offset; index < end; index++) {
-          placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-          const rowArgs = BookRepository.toChapterArgs(bookUrl, chapters[index]);
-          for (let argIndex = 0; argIndex < rowArgs.length; argIndex++) {
-            args.push(rowArgs[argIndex]);
-          }
-        }
-        await store.executeSql(
-          'INSERT OR REPLACE INTO `chapters` (' + BookRepository.chapterColumns + ') VALUES ' +
-          placeholders.join(', '), args);
-      }
-      await store.commit();
-    } catch (error) {
-      await store.rollBack();
-      if (error instanceof Error) {
-        throw new Error(`章节数据保存失败：${error.message}`);
-      }
-      throw new Error('章节数据保存失败');
-    }
+    // 先删该书全部行再批量插，两步在同一事务里：中途失败不留半本目录。
+    // 50 行一批：50 × 18 = 900 个绑定值，低于 SQLite 999 参数上限。
+    // 不用 store.batchInsert：它按 ValuesBucket 的键拼 SQL 且不加反引号，
+    // 而 chapters 有个列叫 index（SQLite 关键字），拼出来直接报语法错且不抛异常。
+    await RdbQuery.inTransaction(context, async () => {
+      await BookChapterDao.delByBook(context, bookUrl);
+      await BookChapterDao.insertBatched(context, chapters, 50);
+    });
     // 写完顺手刷新缓存，页面随后同步取章节就是新目录。
     BookRepository.chapterCache.set(bookUrl, chapters);
   }
@@ -1815,12 +1649,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
     book.chapterCount = String(chapters.length);
     book.latestChapterTitle = latest;
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      await store.executeSql(
-        'UPDATE `books` SET `totalChapterNum` = ?, `lastCheckTime` = ?, `latestChapterTitle` = ? ' +
-        'WHERE `bookUrl` = ?',
-        [chapters.length, now, latest, bookUrl]);
+      await BookDao.touchTocMeta(context, bookUrl, chapters.length, now, latest);
     } catch (error) {
       AppLog.put(`[BookRepository] 回写目录计数失败: ${error}`);
     }
@@ -1829,9 +1658,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
   /** 删一本书的全部章节行。外键 CASCADE 在 relationalStore 里实测不生效，删书必须手动调这里。 */
   static async deleteChapters(context: Context, bookUrl: string): Promise<void> {
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(BookRepository.deleteChaptersByBookUrl, [bookUrl]);
+    await BookChapterDao.delByBook(context, bookUrl);
     BookRepository.chapterCache.delete(bookUrl);
   }
 
@@ -1840,15 +1667,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    * 上游 BookDao.getMinOrder 同样是 min(order) ?: 0。
    */
   static async getMinOrder(context: Context): Promise<number> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql('SELECT MIN(`order`) AS `minOrder` FROM `books`');
-    try {
-      if (!resultSet.goToFirstRow()) { return 0; }
-      return RdbCodec.optionalInteger(resultSet, 0) ?? 0;
-    } finally {
-      resultSet.close();
-    }
+    return await BookDao.minOrder(context);
   }
 
   /**
@@ -1862,20 +1681,14 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
   static async topBook(context: Context, book: Book): Promise<void> {
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const minOrder = await BookRepository.getMinOrder(context);
-    const args: relationalStore.ValueType[] = [minOrder - 1, Date.now(), bookUrl];
-    await store.executeSql('UPDATE `books` SET `order` = ?, `durChapterTime` = ? WHERE `bookUrl` = ?', args);
+    const minOrder = await BookDao.minOrder(context);
+    await BookDao.topBook(context, bookUrl, minOrder - 1, Date.now());
   }
 
   /** 单独为某本书开/关阅读记录，对应上游 BookDao.setReadRecordDisabled。 */
   static async setDisableReadRecord(context: Context, bookUrl: string, disabled: boolean): Promise<void> {
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const args: relationalStore.ValueType[] = [disabled ? 1 : 0, bookUrl];
-    await store.executeSql('UPDATE `books` SET `disableReadRecord` = ? WHERE `bookUrl` = ?', args);
+    await BookDao.setReadRecordDisabled(context, bookUrl, disabled);
   }
 
   /**
@@ -1884,10 +1697,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    */
   static async setBookCanUpdate(context: Context, bookUrl: string, canUpdate: boolean): Promise<void> {
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const args: relationalStore.ValueType[] = [canUpdate ? 1 : 0, bookUrl];
-    await store.executeSql('UPDATE `books` SET `canUpdate` = ? WHERE `bookUrl` = ?', args);
+    await BookDao.setCanUpdate(context, bookUrl, canUpdate);
   }
 
   /**
@@ -1896,13 +1706,13 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    * 只更新 syncTime 一列，不整行覆盖 —— 整行写回会顺带冲掉别人正在写的阅读进度。
    * 上游在 `ReadBook.onProgressUploaded` 里于进度上传成功后调它，本地由
    * `Index.pushBookProgress` 在 WebDAV 上传成功后调，两处语义一致。
+   *
+   * 不用 `BookDao.upSyncTime`：上游那条带 `AND syncTime < :syncTime`（只往前推），
+   * 本地这条是直接覆盖，备份恢复要把时间戳改小时靠它。
    */
   static async updateBookSyncTime(context: Context, bookUrl: string, syncTime: number): Promise<void> {
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const args: relationalStore.ValueType[] = [syncTime, bookUrl];
-    await store.executeSql('UPDATE `books` SET `syncTime` = ? WHERE `bookUrl` = ?', args);
+    await BookDao.setSyncTime(context, bookUrl, syncTime);
   }
 
   /**
@@ -1915,13 +1725,11 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    * 传空 groupName 表示移回「本地未分组」（掩码 0）。
    */
   static async setBooksGroup(context: Context, bookKeys: string[], groupName: string): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     const groupMask = BookGroupRepository.maskFromNames(groupName.length > 0 ? [groupName] : []);
     for (let index = 0; index < bookKeys.length; index += 1) {
       const key = bookKeys[index];
       if (key === undefined || key.length === 0) { continue; }
-      await store.executeSql('UPDATE `books` SET `group` = ? WHERE `bookUrl` = ?', [groupMask, key]);
+      await BookDao.setBookGroup(context, key, groupMask);
     }
   }
 
@@ -1933,13 +1741,11 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    * 传多个名字时 maskFromNames 会把各 groupId 相加得到组合掩码。
    */
   static async setBooksGroups(context: Context, bookKeys: string[], groupNames: string[]): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     const groupMask = BookGroupRepository.maskFromNames(groupNames);
     for (let index = 0; index < bookKeys.length; index += 1) {
       const key = bookKeys[index];
       if (key === undefined || key.length === 0) { continue; }
-      await store.executeSql('UPDATE `books` SET `group` = ? WHERE `bookUrl` = ?', [groupMask, key]);
+      await BookDao.setBookGroup(context, key, groupMask);
     }
   }
 
@@ -1978,8 +1784,6 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    * 不是没生效；order 仍然必须落库，切回手动排序时才看得出顺序。
    */
   static async saveBookOrder(context: Context, ordered: Book[], descending: boolean): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     const maxOrder = ordered.length;
     for (let index = 0; index < ordered.length; index += 1) {
       const book = ordered[index];
@@ -1987,7 +1791,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
       if (bookUrl.length === 0) { continue; }
       const value = descending ? maxOrder - index : index + 1;
-      await store.executeSql('UPDATE `books` SET `order` = ? WHERE `bookUrl` = ?', [value, bookUrl]);
+      await BookDao.setBookOrder(context, bookUrl, value);
     }
   }
 
@@ -2002,29 +1806,13 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
   static async deleteBook(context: Context, book: Book): Promise<void> {
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
     if (bookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
-    try {
-      await store.executeSql(BookRepository.deleteChaptersByBookUrl, [bookUrl]);
-      await store.executeSql(BookRepository.deleteBookSql, [bookUrl]);
+    await RdbQuery.inTransaction(context, async () => {
+      await BookChapterDao.delByBook(context, bookUrl);
+      await BookDao.deleteByUrl(context, bookUrl);
       // 批8 B 组（:370-:374）：删书连带清知识库五表，与上游 DeleteBooksUseCase 一致。
       // 放在同一事务里，保证不会留下没有书主的角色/事件行（私密书角色名残留即数据泄漏）。
-      const knowledgeTables: string[] = [
-        'book_character_profiles', 'book_character_events', 'book_character_relations',
-        'book_knowledge_entries', 'book_outline_nodes'
-      ];
-      for (let i = 0; i < knowledgeTables.length; i++) {
-        await store.executeSql(`delete from ${knowledgeTables[i]} where bookUrl = ?`, [bookUrl]);
-      }
-      await store.commit();
-    } catch (error) {
-      await store.rollBack();
-      if (error instanceof Error) {
-        throw new Error(`删除书籍失败：${error.message}`);
-      }
-      throw new Error('删除书籍失败');
-    }
+      await BookKnowledgeDao.deleteBookKnowledge(context, bookUrl);
+    });
     BookRepository.chapterCache.delete(bookUrl);
     // 删书时同步清掉这本书落盘的 EPUB 内嵌图与 PDF 页图（批 5 / 批 7）；非该格式没有对应目录，clearAssets 静默返回。
     EpubRepository.clearAssets(context, BookRepository.bookIdFromUrl(bookUrl));
@@ -2048,18 +1836,11 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    */
   static async changeSourceBook(context: Context, oldBookUrl: string, newBook: Book): Promise<void> {
     if (oldBookUrl.length === 0) { return; }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.beginTransaction();
-    try {
-      await store.executeSql(BookRepository.deleteChaptersByBookUrl, [oldBookUrl]);
-      await store.executeSql(BookRepository.deleteBookSql, [oldBookUrl]);
-      await store.executeSql(BookRepository.upsertBookSql, BookRepository.toBookArgs(newBook));
-      await store.commit();
-    } catch (error) {
-      await store.rollBack();
-      throw error instanceof Error ? error : new Error('换源写库失败');
-    }
+    await RdbQuery.inTransaction(context, async () => {
+      await BookChapterDao.delByBook(context, oldBookUrl);
+      await BookDao.deleteByUrl(context, oldBookUrl);
+      await BookDao.insert(context, [BookRepository.toBookEntity(newBook)]);
+    });
     BookRepository.chapterCache.delete(oldBookUrl);
     BookRepository.clearChapterCache();
   }
@@ -2187,8 +1968,8 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
     return volumes;
   }
 
-  /** 把一本书摊成 books 表的 36 个绑定值，顺序必须与 upsertBookSql 一致。 */
-  private static toBookArgs(book: Book): relationalStore.ValueType[] {
+  /** 把界面模型 `Book` 摊成 books 表的一行（36 列全给值）。 */
+  private static toBookEntity(book: Book): BookEntity {
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
     // 上游 originName 列：本地书借用为 androidOriginalPath（导入源文件名），
     // 在线书还原为书源名（对齐上游 Book.originName）。
@@ -2203,7 +1984,7 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       reSegment: book.reSegment === true,
       fixedType: book.fixedType === true,
       useReplaceRule: book.useReplaceRule,
-      // 章内百分比没有独立列，与阅读配置一起存；读回时 readBookRow 从同一处取。
+      // 章内百分比没有独立列，与阅读配置一起存；读回时 bookFromEntity 从同一处取。
       chapterProgress: Math.max(0, Math.min(100, book.chapterProgress ?? 0)),
       // undefined 时 JSON.stringify 会丢掉该键，正好对应上游「跟随全局」的语义
       pageAnim: book.pageAnim,
@@ -2220,60 +2001,55 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
     const totalChapterNum = Number(book.chapterCount ?? '0');
     const lastChapter = book.lastChapter.length > 0 ? book.lastChapter : null;
     const latestChapterTitle = book.latestChapterTitle ?? lastChapter;
-    return [
-      bookUrl,
+    return {
+      bookUrl: bookUrl,
       // tocUrl 列：本地书存章节正则（tocRule），在线书存目录 URL（对齐上游 Book.tocUrl）。
-      book.isLocal ? (book.tocRule ?? '') : (book.tocUrl ?? ''),
+      tocUrl: book.isLocal ? (book.tocRule ?? '') : (book.tocUrl ?? ''),
       // origin 列：本地书默认 'loc_book'，但已上传到 WebDAV 的本地书要保留
       // `webDav::<远端地址>` 前缀（对齐上游 BookType.webDavTag + CustomUrl）。
-      // 上游 `RemoteBookWebDav.upload` 上传成功后写 `book.origin = webDavTag + putUrl`，
-      // `BookExtensions.getRemoteUrl()` 靠这个前缀取出远端路径做「同步到远端」。
-      // 原来这里无条件写 'loc_book'，把上传后的远端地址整条抹掉，导致本地书永远
-      // 变不回远程书——这是「同步到远端」（BOOKSHELF.md:279）的前置阻塞。
-      book.isLocal ? (book.origin ?? BOOK_TYPE_LOCAL_TAG) : (book.origin ?? ''),
-      originName,
-      book.title,
-      book.author,
-      book.category.length > 0 ? book.category : null,
-      book.customTag === undefined ? null : book.customTag,
-      book.coverUri === undefined ? null : book.coverUri,
-      book.customCoverUri === undefined ? null : book.customCoverUri,
-      book.description === undefined ? null : book.description,
-      // customIntro 列（第 12 个绑定值）：对齐上游 Book.customIntro（Book.kt:72）。
+      origin: book.isLocal ? (book.origin ?? BOOK_TYPE_LOCAL_TAG) : (book.origin ?? ''),
+      originName: originName,
+      name: book.title,
+      author: book.author,
+      kind: book.category.length > 0 ? book.category : null,
+      customTag: book.customTag === undefined ? null : book.customTag,
+      coverUrl: book.coverUri === undefined ? null : book.coverUri,
+      customCoverUrl: book.customCoverUri === undefined ? null : book.customCoverUri,
+      intro: book.description === undefined ? null : book.description,
+      // customIntro 列：对齐上游 Book.customIntro（Book.kt:72）。
       // 上游编辑页保存时若简介与书源简介相同写 null、不同才写自定义值（ViewModel.kt:148）；
       // 本仓的判定放在 Index.saveBookMetadata，这里只负责原样落列。
-      book.customIntro === undefined ? null : book.customIntro,
-      book.remark === undefined ? null : book.remark,
-      book.charset === undefined ? null : book.charset,
-      BookRepository.bookTypeMask(book),
-      BookGroupRepository.maskFromNames(groupNames),
-      book.isPrivate === true ? 1 : 0,
-      latestChapterTitle,
-      book.latestChapterTime ?? 0,
-      // 批3（r359）：lastCheckTime 过去恒写 0，导致自动刷新目录的 10 分钟节流永远读不到「刚查过」。
-      book.lastCheckTime ?? 0,
-      book.lastCheckCount ?? 0,
-      Number.isFinite(totalChapterNum) ? Math.max(0, Math.trunc(totalChapterNum)) : 0,
-      lastChapter,
-      Math.max(0, Math.trunc(book.chapterIndex ?? 0)),
+      customIntro: book.customIntro === undefined ? null : book.customIntro,
+      remark: book.remark === undefined ? null : book.remark,
+      charset: book.charset === undefined ? null : book.charset,
+      type: BookRepository.bookTypeMask(book),
+      group: BookGroupRepository.maskFromNames(groupNames),
+      isPrivate: book.isPrivate === true,
+      latestChapterTitle: latestChapterTitle,
+      latestChapterTime: book.latestChapterTime ?? 0,
+      // lastCheckTime 是自动刷新目录的 10 分钟节流依据（上游 Book.lastCheckTime）。
+      lastCheckTime: book.lastCheckTime ?? 0,
+      lastCheckCount: book.lastCheckCount ?? 0,
+      totalChapterNum: Number.isFinite(totalChapterNum) ? Math.max(0, Math.trunc(totalChapterNum)) : 0,
+      durChapterTitle: lastChapter,
+      durChapterIndex: Math.max(0, Math.trunc(book.chapterIndex ?? 0)),
       // durChapterPos 只有一列，存章内字符位置（上游 ReaderPage 按字符位置定位）；
       // 章内百分比在 readConfig 里，见上面的 StoredReadConfig.chapterProgress。
-      Math.max(0, Math.trunc(book.androidCharacterPosition ?? 0)),
-      book.durChapterTime ?? 0,
-      book.wordCount ?? null,
-      // canUpdate：过去恒写 1，导致详情页「允许更新」开关读不出也存不进；
-      // 缺省（undefined/true）仍写 1，对齐上游默认允许更新。
-      book.canUpdate === false ? 0 : 1,
-      book.disableReadRecord === true ? 1 : 0,
-      Math.trunc(book.order ?? 0),
-      0,
-      BookRepository.buildBookVariable(book),
-      JSON.stringify(readConfig),
-      // syncTime 列：与 WebDAV 对齐进度的时刻，对齐上游 Book.syncTime（books 表第 34 列）。
-      book.syncTime ?? 0,
-      null,
-      book.format ?? ''
-    ];
+      durChapterPos: Math.max(0, Math.trunc(book.androidCharacterPosition ?? 0)),
+      durChapterTime: book.durChapterTime ?? 0,
+      wordCount: book.wordCount ?? null,
+      // canUpdate：缺省（undefined/true）写 true，对齐上游默认允许更新。
+      canUpdate: book.canUpdate !== false,
+      disableReadRecord: book.disableReadRecord === true,
+      order: Math.trunc(book.order ?? 0),
+      originOrder: 0,
+      variable: BookRepository.buildBookVariable(book),
+      readConfig: JSON.stringify(readConfig),
+      // syncTime 列：与 WebDAV 对齐进度的时刻，对齐上游 Book.syncTime。
+      syncTime: book.syncTime ?? 0,
+      listIntro: null,
+      format: book.format ?? ''
+    };
   }
 
   /**
@@ -2327,30 +2103,6 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       ? mask | BOOK_TYPE_NOT_SHELF
       : mask & ~BOOK_TYPE_NOT_SHELF;
     return mask;
-  }
-
-  /** 章节行 18 个绑定值，顺序必须与 chapterColumns / insertChapterSql 一致。 */
-  private static toChapterArgs(bookUrl: string, chapter: BookChapter): relationalStore.ValueType[] {
-    return [
-      chapter.url,
-      chapter.title,
-      chapter.isVolume ? 1 : 0,
-      chapter.tocLevel,
-      '',
-      bookUrl,
-      chapter.index,
-      chapter.isVip === true ? 1 : 0,
-      chapter.isPay === true ? 1 : 0,
-      chapter.resourceUrl === undefined ? null : chapter.resourceUrl,
-      null,
-      chapter.wordCount === undefined ? null : chapter.wordCount,
-      chapter.start === undefined ? null : chapter.start,
-      chapter.end === undefined ? null : chapter.end,
-      chapter.startFragmentId === undefined ? null : chapter.startFragmentId,
-      chapter.endFragmentId === undefined ? null : chapter.endFragmentId,
-      BookRepository.buildChapterVariable(chapter),
-      null
-    ];
   }
 
   /**

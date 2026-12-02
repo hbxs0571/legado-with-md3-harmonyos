@@ -1,7 +1,5 @@
-import { relationalStore } from '@kit.ArkData';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
-import { RdbCodec } from './RdbCodec';
+import { VoicePoolDao } from './dao/VoicePoolDao';
+import { SlotRow } from './entities/SlotRow';
 
 /**
  * 角色声音池三表的仓储，逐一对应上游 `data/dao/VoicePoolDao.kt` 的方法名与 SQL：
@@ -10,12 +8,8 @@ import { RdbCodec } from './RdbCodec';
  *   voice_pool_members ← VoicePoolMember（池与音色的多对多，带启用位）
  *
  * 三张表由 `RdbSchema.ets` 的 v16 批建出，逐列对齐上游 Room 实体。
- * 查询 SQL 逐字照抄上游 @Query（含 order by / COLLATE NOCASE / LIMIT），
- * 与 `CastRepository` 保持同一套写法：`relationalStore.ValueType[]` 绑参、
- * `RdbCodec` 取值、`finally { resultSet.close(); }` 收尾。
- *
- * 上游用 Room 的 @Transaction 做的两处复合写（`setMembers` / `saveSlots`）
- * 在本地用 beginTransaction / commit / rollBack 手工包住，语义一致。
+ * SQL 全部收在 `VoicePoolDao`（按上游 @Query 逐条生成），本层只做参数形态转换，
+ * 与 `CastRepository` / `BgmPoolRepository` 保持同一套写法。
  */
 
 /** 生成主键：上游是 UUID，本地用时间戳 + 随机串，进程内与跨重启都保证唯一。 */
@@ -83,166 +77,89 @@ export class VoicePoolRepository {
 
   /** 上游 `getAll()`：按 groupId、order、名字排序。 */
   static async getAll(context: Context): Promise<VoicePool[]> {
-    const sql = 'SELECT * FROM voice_pools ORDER BY groupId, `order`, name COLLATE NOCASE';
-    return VoicePoolRepository.queryPools(context, sql, []);
+    return VoicePoolDao.getAll(context);
   }
 
   /** 上游 `getEnabled()`。 */
   static async getEnabled(context: Context): Promise<VoicePool[]> {
-    const sql = 'SELECT * FROM voice_pools WHERE enabled = 1 ORDER BY groupId, `order`, name COLLATE NOCASE';
-    return VoicePoolRepository.queryPools(context, sql, []);
+    return VoicePoolDao.getEnabled(context);
   }
 
   /** 上游 `count()`。 */
   static async count(context: Context): Promise<number> {
-    const store = await VoicePoolRepository.store(context);
-    const resultSet = await store.querySql('SELECT COUNT(*) AS total FROM voice_pools', []);
-    try {
-      if (resultSet.goToNextRow()) {
-        return RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'total'), 0);
-      }
-    } finally {
-      resultSet.close();
-    }
-    return 0;
+    return VoicePoolDao.count(context);
   }
 
   /** 上游 `getByName(name)`：名字有唯一索引，最多一条。 */
   static async getByName(context: Context, name: string): Promise<VoicePool | undefined> {
-    const sql = 'SELECT * FROM voice_pools WHERE name = ? LIMIT 1';
-    const rows = await VoicePoolRepository.queryPools(context, sql, [name]);
-    return rows.length > 0 ? rows[0] : undefined;
+    return VoicePoolDao.getByName(context, name);
   }
 
   /** 上游 `insertIgnore(pool)`：主键或名字冲突时静默跳过，返回是否真写入。 */
   static async insertIgnore(context: Context, pool: VoicePool): Promise<boolean> {
-    const store = await VoicePoolRepository.store(context);
-    const sql = 'INSERT OR IGNORE INTO voice_pools ' +
-      '(id, name, groupId, groupName, `order`, enabled, isDefault, createdAt, updatedAt) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      pool.id, pool.name, pool.groupId, pool.groupName, pool.order,
-      pool.enabled ? 1 : 0, pool.isDefault ? 1 : 0, pool.createdAt, pool.updatedAt
-    ];
+    await VoicePoolDao.insertIgnore(context, pool);
     // ArkTS 的 `executeSql` 返回 void（上游 Room 的 `@Insert` 才回影响行数），
-    // 「是否真写入」改由调用方复查名字判定。
-    await store.executeSql(sql, args);
+    // 「是否真写入」改由调用方复查名字判定（与改造前同一口径）。
     return true;
   }
 
   /** 上游 `insert(pool)`：REPLACE 语义。 */
   static async insert(context: Context, pool: VoicePool): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    const sql = 'INSERT OR REPLACE INTO voice_pools ' +
-      '(id, name, groupId, groupName, `order`, enabled, isDefault, createdAt, updatedAt) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      pool.id, pool.name, pool.groupId, pool.groupName, pool.order,
-      pool.enabled ? 1 : 0, pool.isDefault ? 1 : 0, pool.createdAt, pool.updatedAt
-    ];
-    await store.executeSql(sql, args);
+    await VoicePoolDao.insert(context, pool);
   }
 
   /** 上游 `@Update`：按主键整行覆盖。 */
   static async update(context: Context, pool: VoicePool): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    const sql = 'UPDATE voice_pools SET name = ?, groupId = ?, groupName = ?, ' +
-      '`order` = ?, enabled = ?, isDefault = ?, updatedAt = ? WHERE id = ?';
-    const args: relationalStore.ValueType[] = [
-      pool.name, pool.groupId, pool.groupName, pool.order,
-      pool.enabled ? 1 : 0, pool.isDefault ? 1 : 0, pool.updatedAt, pool.id
-    ];
-    await store.executeSql(sql, args);
+    await VoicePoolDao.update(context, pool);
   }
 
   /** 上游 `@Update` 批量版。 */
   static async updatePools(context: Context, pools: VoicePool[]): Promise<void> {
-    for (let index = 0; index < pools.length; index++) {
-      const pool = pools[index];
-      if (pool !== undefined) {
-        await VoicePoolRepository.update(context, pool);
-      }
-    }
+    await VoicePoolDao.updatePools(context, pools);
   }
 
   /** 上游 `deleteById(id)`。 */
   static async deleteById(context: Context, id: string): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    await store.executeSql('DELETE FROM voice_pools WHERE id = ?', [id]);
+    await VoicePoolDao.deleteById(context, id);
   }
 
   /** 上游 `setPoolSlot(id, groupId, order, now)`。 */
   static async setPoolSlot(context: Context, id: string, groupId: string,
     order: number, now: number): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    await store.executeSql(
-      'UPDATE voice_pools SET groupId = ?, `order` = ?, updatedAt = ? WHERE id = ?',
-      [groupId, order, now, id]);
+    await VoicePoolDao.setPoolSlot(context, id, groupId, order, now);
   }
 
   // ===== voice_pool_members =====
 
   /** 上游 `getAllMembers()`。 */
   static async getAllMembers(context: Context): Promise<VoicePoolMember[]> {
-    return VoicePoolRepository.queryMembers(context, 'SELECT * FROM voice_pool_members', []);
+    return VoicePoolDao.getAllMembers(context);
   }
 
   /** 上游 `getMembers(poolId)`。 */
   static async getMembers(context: Context, poolId: string): Promise<VoicePoolMember[]> {
-    return VoicePoolRepository.queryMembers(
-      context, 'SELECT * FROM voice_pool_members WHERE poolId = ?', [poolId]);
+    return VoicePoolDao.getMembers(context, poolId);
   }
 
   /** 上游 `insertMembers(members)`：IGNORE 语义，已存在的不动（保住启用位）。 */
   static async insertMembers(context: Context, members: VoicePoolMember[]): Promise<void> {
-    if (members.length === 0) {
-      return;
-    }
-    const store = await VoicePoolRepository.store(context);
-    const sql = 'INSERT OR IGNORE INTO voice_pool_members (poolId, voiceId, enabled) VALUES (?, ?, ?)';
-    for (let index = 0; index < members.length; index++) {
-      const member = members[index];
-      if (member !== undefined) {
-        await store.executeSql(sql, [member.poolId, member.voiceId, member.enabled ? 1 : 0]);
-      }
-    }
+    await VoicePoolDao.insertMembers(context, members);
   }
 
   /** 上游 `removeMembers(poolId, voiceIds)`。 */
   static async removeMembers(context: Context, poolId: string, voiceIds: string[]): Promise<void> {
-    if (voiceIds.length === 0) {
-      return;
-    }
-    const store = await VoicePoolRepository.store(context);
-    const marks: string[] = [];
-    for (let index = 0; index < voiceIds.length; index++) {
-      marks.push('?');
-    }
-    const sql = 'DELETE FROM voice_pool_members WHERE poolId = ? AND voiceId IN (' +
-      marks.join(', ') + ')';
-    const args: relationalStore.ValueType[] = [poolId];
-    for (let index = 0; index < voiceIds.length; index++) {
-      const voiceId = voiceIds[index];
-      if (voiceId !== undefined) {
-        args.push(voiceId);
-      }
-    }
-    await store.executeSql(sql, args);
+    await VoicePoolDao.removeMembers(context, poolId, voiceIds);
   }
 
   /** 上游 `clearMembers(poolId)`。 */
   static async clearMembers(context: Context, poolId: string): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    await store.executeSql('DELETE FROM voice_pool_members WHERE poolId = ?', [poolId]);
+    await VoicePoolDao.clearMembers(context, poolId);
   }
 
   /** 上游 `setMemberEnabled(poolId, voiceId, enabled)`。 */
   static async setMemberEnabled(context: Context, poolId: string, voiceId: string,
     enabled: boolean): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    await store.executeSql(
-      'UPDATE voice_pool_members SET enabled = ? WHERE poolId = ? AND voiceId = ?',
-      [enabled ? 1 : 0, poolId, voiceId]);
+    await VoicePoolDao.setMemberEnabled(context, poolId, voiceId, enabled);
   }
 
   /**
@@ -251,241 +168,71 @@ export class VoicePoolRepository {
    * **既有成员的启用位保留，新成员默认启用**（靠 INSERT OR IGNORE + 只删不加改实现）。
    */
   static async setMembers(context: Context, poolId: string, voiceIds: Set<string>): Promise<void> {
-    const current = await VoicePoolRepository.getMembers(context, poolId);
-    const currentIds: string[] = [];
-    for (let index = 0; index < current.length; index++) {
-      const member = current[index];
-      if (member !== undefined) {
-        currentIds.push(member.voiceId);
-      }
-    }
-    const toRemove: string[] = [];
-    for (let index = 0; index < currentIds.length; index++) {
-      const id = currentIds[index];
-      if (id !== undefined && !voiceIds.has(id)) {
-        toRemove.push(id);
-      }
-    }
-    const toAdd: VoicePoolMember[] = [];
-    voiceIds.forEach((id: string): void => {
-      if (currentIds.indexOf(id) < 0) {
-        toAdd.push({ poolId: poolId, voiceId: id, enabled: true });
-      }
-    });
-    if (toRemove.length > 0) {
-      await VoicePoolRepository.removeMembers(context, poolId, toRemove);
-    }
-    if (toAdd.length > 0) {
-      await VoicePoolRepository.insertMembers(context, toAdd);
-    }
+    await VoicePoolDao.setMembers(context, poolId, voiceIds);
   }
 
   // ===== voice_pool_groups =====
 
   /** 上游 `getGroups()`：按 parentId、order、名字排序。 */
   static async getGroups(context: Context): Promise<VoicePoolGroup[]> {
-    const sql = 'SELECT * FROM voice_pool_groups ORDER BY parentId, `order`, name COLLATE NOCASE';
-    return VoicePoolRepository.queryGroups(context, sql, []);
+    return VoicePoolDao.getGroups(context);
   }
 
   /** 上游 `getGroup(id)`。 */
   static async getGroup(context: Context, id: string): Promise<VoicePoolGroup | undefined> {
-    const rows = await VoicePoolRepository.queryGroups(
-      context, 'SELECT * FROM voice_pool_groups WHERE id = ? LIMIT 1', [id]);
-    return rows.length > 0 ? rows[0] : undefined;
+    return VoicePoolDao.getGroup(context, id);
   }
 
   /** 上游 `countChildren(parentId)`。 */
   static async countChildren(context: Context, parentId: string): Promise<number> {
-    const store = await VoicePoolRepository.store(context);
-    const resultSet = await store.querySql(
-      'SELECT COUNT(*) AS total FROM voice_pool_groups WHERE parentId = ?', [parentId]);
-    try {
-      if (resultSet.goToNextRow()) {
-        return RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'total'), 0);
-      }
-    } finally {
-      resultSet.close();
-    }
-    return 0;
+    return VoicePoolDao.countChildren(context, parentId);
   }
 
   /** 上游 `insertGroupIgnore(group)`：同父下重名静默跳过，返回是否真写入。 */
   static async insertGroupIgnore(context: Context, group: VoicePoolGroup): Promise<boolean> {
-    const store = await VoicePoolRepository.store(context);
-    const sql = 'INSERT OR IGNORE INTO voice_pool_groups ' +
-      '(id, name, parentId, `order`, enabled, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      group.id, group.name, group.parentId, group.order,
-      group.enabled ? 1 : 0, group.createdAt, group.updatedAt
-    ];
-    // ArkTS 的 `executeSql` 返回 void（上游 Room 的 `@Insert` 才回影响行数），
-    // 「是否真写入」改由调用方复查名字判定。
-    await store.executeSql(sql, args);
+    await VoicePoolDao.insertGroupIgnore(context, group);
+    // 同 insertIgnore：影响行数拿不到，返回 true 由调用方复查名字判定。
     return true;
   }
 
   /** 上游 `insertGroup(group)`：REPLACE 语义。 */
   static async insertGroup(context: Context, group: VoicePoolGroup): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    const sql = 'INSERT OR REPLACE INTO voice_pool_groups ' +
-      '(id, name, parentId, `order`, enabled, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      group.id, group.name, group.parentId, group.order,
-      group.enabled ? 1 : 0, group.createdAt, group.updatedAt
-    ];
-    await store.executeSql(sql, args);
+    await VoicePoolDao.insertGroup(context, group);
   }
 
   /** 上游 `updateGroups(groups)`（@Update 批量）。 */
   static async updateGroups(context: Context, groups: VoicePoolGroup[]): Promise<void> {
-    for (let index = 0; index < groups.length; index++) {
-      const group = groups[index];
-      if (group === undefined) {
-        continue;
-      }
-      const store = await VoicePoolRepository.store(context);
-      await store.executeSql(
-        'UPDATE voice_pool_groups SET name = ?, parentId = ?, `order` = ?, ' +
-        'enabled = ?, updatedAt = ? WHERE id = ?',
-        [group.name, group.parentId, group.order, group.enabled ? 1 : 0, group.updatedAt, group.id]);
-    }
+    await VoicePoolDao.updateGroups(context, groups);
   }
 
   /** 上游 `deleteGroupById(id)`。 */
   static async deleteGroupById(context: Context, id: string): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    await store.executeSql('DELETE FROM voice_pool_groups WHERE id = ?', [id]);
+    await VoicePoolDao.deleteGroupById(context, id);
   }
 
   /** 上游 `setGroupParent(id, parentId, now)`。 */
   static async setGroupParent(context: Context, id: string, parentId: string,
     now: number): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    await store.executeSql(
-      'UPDATE voice_pool_groups SET parentId = ?, updatedAt = ? WHERE id = ?',
-      [parentId, now, id]);
+    await VoicePoolDao.setGroupParent(context, id, parentId, now);
   }
 
   /**
    * 上游 `saveSlots(poolSlots, groupSlots, now)`（@Transaction）：
    * 拖动排序松手后一次性落库；分组槽位为空时不动分组表。
+   *
+   * 槽位类型在仓储侧是 `PoolSlot`（`groupId`）/ `GroupSlot`（`parentId`），
+   * DAO 侧统一成 `SlotRow.parentId`，在这里转换。
    */
   static async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[],
     now: number): Promise<void> {
-    const store = await VoicePoolRepository.store(context);
-    store.beginTransaction();
-    try {
-      for (let index = 0; index < poolSlots.length; index++) {
-        const slot = poolSlots[index];
-        if (slot !== undefined) {
-          await store.executeSql(
-            'UPDATE voice_pools SET groupId = ?, `order` = ?, updatedAt = ? WHERE id = ?',
-            [slot.groupId, slot.order, now, slot.id]);
-        }
-      }
-      if (groupSlots.length > 0) {
-        const groups = await VoicePoolRepository.getGroups(context);
-        const byId: Map<string, VoicePoolGroup> = new Map<string, VoicePoolGroup>();
-        for (let index = 0; index < groups.length; index++) {
-          const group = groups[index];
-          if (group !== undefined) {
-            byId.set(group.id, group);
-          }
-        }
-        for (let index = 0; index < groupSlots.length; index++) {
-          const slot = groupSlots[index];
-          if (slot === undefined) {
-            continue;
-          }
-          const existing = byId.get(slot.id);
-          if (existing === undefined) {
-            continue;
-          }
-          await store.executeSql(
-            'UPDATE voice_pool_groups SET parentId = ?, `order` = ?, updatedAt = ? WHERE id = ?',
-            [slot.parentId, slot.order, now, slot.id]);
-        }
-      }
-      store.commit();
-    } catch (error) {
-      store.rollBack();
-      throw error as Error;
+    const poolRows: SlotRow[] = [];
+    for (const slot of poolSlots) {
+      poolRows.push({ id: slot.id, parentId: slot.groupId, order: slot.order });
     }
-  }
-
-  // ===== 内部：建连、取值 =====
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
-  }
-
-  private static async queryPools(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<VoicePool[]> {
-    const result: VoicePool[] = [];
-    const store = await VoicePoolRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id'), ''),
-          name: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'name'), ''),
-          groupId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'groupId'), ''),
-          groupName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'groupName'), ''),
-          order: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'order'), 0),
-          enabled: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'enabled'), true),
-          isDefault: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'isDefault'), false),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
+    const groupRows: SlotRow[] = [];
+    for (const slot of groupSlots) {
+      groupRows.push({ id: slot.id, parentId: slot.parentId, order: slot.order });
     }
-    return result;
-  }
-
-  private static async queryMembers(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<VoicePoolMember[]> {
-    const result: VoicePoolMember[] = [];
-    const store = await VoicePoolRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          poolId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'poolId'), ''),
-          voiceId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voiceId'), ''),
-          enabled: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'enabled'), true)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
-  }
-
-  private static async queryGroups(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<VoicePoolGroup[]> {
-    const result: VoicePoolGroup[] = [];
-    const store = await VoicePoolRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id'), ''),
-          name: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'name'), ''),
-          parentId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'parentId'), ''),
-          order: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'order'), 0),
-          enabled: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'enabled'), true),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
+    await VoicePoolDao.saveSlots(context, poolRows, groupRows, now);
   }
 }

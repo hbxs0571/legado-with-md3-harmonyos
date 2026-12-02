@@ -1,8 +1,6 @@
-import { relationalStore } from '@kit.ArkData';
 import { RuleSub } from '../model/RuleSub';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RuleSubDao } from './dao/RuleSubDao';
+import { RuleSubCodec } from './codec/RuleSubCodec';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface RuleSubImportOutcome {
@@ -12,20 +10,17 @@ export interface RuleSubImportOutcome {
 }
 
 /**
- * 规则订阅仓储，对齐上游 `ruleSubs` 表（Room 实体 RuleSub.kt）。
- * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，
- * getAll() 同步读缓存，写操作落库后更新缓存。
- * 采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
+ * 规则订阅仓储，对齐上游 `ruleSubs` 表（Room 实体 RuleSub.kt，7 列）。
+ *
+ * 批1 结构对齐：本地此前把末列 `update` 折进 `sourceJson`。上游该列就叫 `update`
+ * （SQL 关键字，但 Room 导出的建表语句里没加反引号，SQLite 在该位置接受它作为列名）。
+ * 现在逐列存储，`sourceJson` 不再存在。
+ *
+ * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，getAll() 同步读缓存，
+ * 写操作落库后更新缓存。采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class RuleSubRepository {
-  private static readonly selectAll: string =
-    'SELECT `id`, `name`, `url`, `type`, `customOrder`, `autoUpdate`, `sourceJson` ' +
-    'FROM `ruleSubs` ORDER BY `customOrder` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `ruleSubs` ' +
-    '(`id`, `name`, `url`, `type`, `customOrder`, `autoUpdate`, `sourceJson`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: RuleSub[] = [];
 
@@ -33,14 +28,7 @@ export class RuleSubRepository {
   static async load(context: Context): Promise<RuleSub[]> {
     let rules: RuleSub[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(RuleSubRepository.selectAll);
-      try {
-        rules = RuleSubRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await RuleSubDao.all(context);
     } catch (error) {
       console.error(`规则订阅读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -56,8 +44,9 @@ export class RuleSubRepository {
 
   /**
    * 导出为与上游同形的 JSON 数组。
-   * 直接把每行的 sourceJson 拼起来，不重新 parse：sourceJson 入库前已序列化校验过，
-   * 二次 stringify 会改动字段序、并可能补出上游没有的 null。
+   *
+   * 上游备份走 GSON 序列化整个实体，7 个字段逐键输出；
+   * 这里按上游 `RuleSub.kt` 的字段声明序重建，再拼成数组（2 空格缩进对齐 GSON prettyPrinting）。
    */
   static exportRules(rules: RuleSub[]): string {
     if (rules.length === 0) { return '[]'; }
@@ -65,9 +54,8 @@ export class RuleSubRepository {
     for (let index = 0; index < rules.length; index++) {
       const rule = rules[index];
       if (rule === undefined) { continue; }
-      const text = rule.sourceJson.trim();
-      if (text.length === 0) { continue; }
-      parts.push(text);
+      if (!Number.isFinite(rule.id)) { continue; }
+      parts.push(RuleSubCodec.stringify(rule));
     }
     if (parts.length === 0) { return '[]'; }
     return `[\n${parts.join(',\n')}\n]`;
@@ -103,14 +91,9 @@ export class RuleSubRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, rules: RuleSub[]): Promise<RuleSub[]> {
     const operation = RuleSubRepository.saveQueue.then(async (): Promise<RuleSub[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await RuleSubRepository.replaceAll(store, rules);
-        store.commit();
+        await RuleSubRepository.replaceAll(context, rules);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`规则订阅写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -121,49 +104,13 @@ export class RuleSubRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: RuleSub[]): Promise<void> {
-    await store.executeSql('DELETE FROM `ruleSubs`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(RuleSubRepository.insertSql, [
-        rule.id,
-        rule.name,
-        rule.url,
-        rule.type,
-        rule.customOrder,
-        rule.autoUpdate ? 1 : 0,
-        rule.sourceJson
-      ]);
-    }
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  private static async replaceAll(context: Context, rules: RuleSub[]): Promise<void> {
+    await RuleSubDao.deleteAll(context);
+    await RuleSubDao.insert(context, rules);
   }
 
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): RuleSub[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const nameIndex = RdbCodec.column(resultSet, 'name');
-    const urlIndex = RdbCodec.column(resultSet, 'url');
-    const typeIndex = RdbCodec.column(resultSet, 'type');
-    const customOrderIndex = RdbCodec.column(resultSet, 'customOrder');
-    const autoUpdateIndex = RdbCodec.column(resultSet, 'autoUpdate');
-    const sourceJsonIndex = RdbCodec.column(resultSet, 'sourceJson');
-    const rules: RuleSub[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: RuleSub = {
-        id: RdbCodec.integer(resultSet, idIndex),
-        name: RdbCodec.text(resultSet, nameIndex),
-        url: RdbCodec.text(resultSet, urlIndex),
-        type: RdbCodec.integer(resultSet, typeIndex),
-        customOrder: RdbCodec.integer(resultSet, customOrderIndex),
-        autoUpdate: RdbCodec.boolean(resultSet, autoUpdateIndex, false),
-        sourceJson: RdbCodec.text(resultSet, sourceJsonIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
-  }
-
+  /** 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。 */
   private static copyRule(rule: RuleSub): RuleSub {
     return {
       id: rule.id,
@@ -172,7 +119,7 @@ export class RuleSubRepository {
       type: rule.type,
       customOrder: rule.customOrder,
       autoUpdate: rule.autoUpdate,
-      sourceJson: rule.sourceJson
+      update: rule.update
     };
   }
 

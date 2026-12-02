@@ -11,12 +11,11 @@
  * 下载的东西不能被清掉；而且删除要能精确到章，所以文件名清单记在
  * `read_aloud_audio_downloads` 表里（文件名是内容哈希，反推不出属于哪一章）。
  */
-import { relationalStore } from '@kit.ArkData';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import type { Context } from '@kit.AbilityKit';
-import { RdbSchema } from './RdbSchema';
-import { RdbStore } from './RdbStore';
+
 import { BookRepository } from './BookRepository';
+import { ReadAloudAudioDownloadDao } from './dao/ReadAloudAudioDownloadDao';
 
 /** 一章的听书音频下载记录（上游 `ReadAloudAudioDownload`）。 */
 export interface ReadAloudAudioDownload {
@@ -212,17 +211,7 @@ export class ReadAloudAudioRepository {
   /** 已下载的章节行（按章号升序），对齐上游 `list(bookUrl)`。 */
   static async list(context: Context, bookUrl: string): Promise<ReadAloudAudioDownload[]> {
     if (bookUrl.length === 0) { return []; }
-    const store = await ReadAloudAudioRepository.store(context);
-    const predicates = new relationalStore.RdbPredicates('read_aloud_audio_downloads');
-    predicates.equalTo('bookUrl', bookUrl);
-    predicates.orderByAsc('chapterIndex');
-    const rows = await store.query(predicates);
-    const result: ReadAloudAudioDownload[] = [];
-    while (rows.goToNextRow()) {
-      result.push(ReadAloudAudioRepository.readRow(rows));
-    }
-    rows.close();
-    return result;
+    return await ReadAloudAudioDownloadDao.getForBook(context, bookUrl);
   }
 
   /** 已下载的章号集合，对齐上游 `downloadedChapters(bookUrl): Set<Int>`。 */
@@ -235,18 +224,7 @@ export class ReadAloudAudioRepository {
   static async getOne(context: Context, bookUrl: string, chapterIndex: number):
     Promise<ReadAloudAudioDownload | undefined> {
     if (bookUrl.length === 0) { return undefined; }
-    const store = await ReadAloudAudioRepository.store(context);
-    const predicates = new relationalStore.RdbPredicates('read_aloud_audio_downloads');
-    predicates.equalTo('bookUrl', bookUrl);
-    predicates.and();
-    predicates.equalTo('chapterIndex', chapterIndex);
-    const rows = await store.query(predicates);
-    let result: ReadAloudAudioDownload | undefined = undefined;
-    if (rows.goToNextRow()) {
-      result = ReadAloudAudioRepository.readRow(rows);
-    }
-    rows.close();
-    return result;
+    return await ReadAloudAudioDownloadDao.getOne(context, bookUrl, chapterIndex);
   }
 
   /**
@@ -257,25 +235,17 @@ export class ReadAloudAudioRepository {
   static async record(context: Context, bookUrl: string, chapterIndex: number,
     title: string, files: string[]): Promise<void> {
     if (bookUrl.length === 0) { return; }
-    const store = await ReadAloudAudioRepository.store(context);
     const names: string[] = files.filter((name: string): boolean => name.length > 0);
-    const value: relationalStore.ValuesBucket = {
-      'bookUrl': bookUrl,
-      'chapterIndex': chapterIndex,
-      'title': title,
-      'files': names.join(','),
-      'createTime': Date.now()
+    // 上游是 @Upsert：同一 (bookUrl, chapterIndex) 已存在就整行覆盖，不存在就插入。
+    // 这里直接用 DAO 的 upsert，不再先查一次再决定 insert 还是 update。
+    const value: ReadAloudAudioDownload = {
+      bookUrl: bookUrl,
+      chapterIndex: chapterIndex,
+      title: title,
+      files: names.join(','),
+      createTime: Date.now()
     };
-    const existing = await ReadAloudAudioRepository.getOne(context, bookUrl, chapterIndex);
-    if (existing === undefined) {
-      await store.insert('read_aloud_audio_downloads', value);
-    } else {
-      const predicates = new relationalStore.RdbPredicates('read_aloud_audio_downloads');
-      predicates.equalTo('bookUrl', bookUrl);
-      predicates.and();
-      predicates.equalTo('chapterIndex', chapterIndex);
-      await store.update(value, predicates);
-    }
+    await ReadAloudAudioDownloadDao.upsert(context, [value]);
   }
 
   /**
@@ -290,12 +260,7 @@ export class ReadAloudAudioRepository {
     for (let i = 0; i < names.length; i++) {
       try { fs.unlinkSync(`${dir}/${names[i]}.mp3`); } catch (error) { }
     }
-    const store = await ReadAloudAudioRepository.store(context);
-    const predicates = new relationalStore.RdbPredicates('read_aloud_audio_downloads');
-    predicates.equalTo('bookUrl', bookUrl);
-    predicates.and();
-    predicates.equalTo('chapterIndex', chapterIndex);
-    await store.delete(predicates);
+    await ReadAloudAudioDownloadDao.delete(context, bookUrl, chapterIndex);
     return names.length;
   }
 
@@ -321,10 +286,7 @@ export class ReadAloudAudioRepository {
       }
       total += names.length;
     }
-    const store = await ReadAloudAudioRepository.store(context);
-    const predicates = new relationalStore.RdbPredicates('read_aloud_audio_downloads');
-    predicates.equalTo('bookUrl', bookUrl);
-    await store.delete(predicates);
+    await ReadAloudAudioDownloadDao.deleteForBook(context, bookUrl);
     return total;
   }
 
@@ -337,21 +299,5 @@ export class ReadAloudAudioRepository {
   /** 一句数（上游 `sentenceCount`）：空清单是 0，否则就是逗号分隔项数。 */
   static sentenceCountOf(files: string): number {
     return ReadAloudAudioRepository.fileNamesOf(files).length;
-  }
-
-  private static readRow(rows: relationalStore.ResultSet): ReadAloudAudioDownload {
-    return {
-      bookUrl: rows.getString(rows.getColumnIndex('bookUrl')),
-      chapterIndex: rows.getLong(rows.getColumnIndex('chapterIndex')),
-      title: rows.getString(rows.getColumnIndex('title')),
-      files: rows.getString(rows.getColumnIndex('files')),
-      createTime: rows.getLong(rows.getColumnIndex('createTime'))
-    };
-  }
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
   }
 }

@@ -1,6 +1,6 @@
-import { preferences, relationalStore } from '@kit.ArkData';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { preferences } from '@kit.ArkData';
+import { RdbQuery } from './RdbQuery';
+
 import { ReaderBookmarkRepository } from './ReaderBookmarkRepository';
 import { ReaderMarkingRepository } from './ReaderMarkingRepository';
 import { ReaderSearchHistoryRepository } from './ReaderSearchHistoryRepository';
@@ -64,20 +64,13 @@ export class RdbMigration {
       return false;
     }
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
-      try {
-        await ReaderBookmarkRepository.migrateFromPreferences(context, store);
-        await ReaderMarkingRepository.migrateFromPreferences(context, store);
-        await ReaderSearchHistoryRepository.migrateFromPreferences(context, store);
-        store.commit();
-      } catch (error) {
-        // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw），
-        // 统一包成 Error 再抛，外层只关心「失败」这件事
-        store.rollBack();
-        throw new Error(`搬迁写入失败：${error instanceof Error ? error.message : String(error)}`);
-      }
+      // 走 RdbQuery.inTransaction：它会把 depth 置上，仓储里那些自带事务的 DAO
+      // 写方法才会降级成 SAVEPOINT，而不是在外层事务上再 begin 一次。
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await ReaderBookmarkRepository.migrateFromPreferences(context);
+        await ReaderMarkingRepository.migrateFromPreferences(context);
+        await ReaderSearchHistoryRepository.migrateFromPreferences(context);
+      });
       await RdbMigration.writeMarker(context, RdbMigration.markerKeyV1);
       return true;
     } catch (error) {
@@ -94,20 +87,13 @@ export class RdbMigration {
       return false;
     }
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
-      try {
-        await BookGroupRepository.migrateFromPreferences(context, store);
-        await ReaderHighlightRuleRepository.migrateFromPreferences(context, store);
-        await BookContentProcessRepository.migrateFromPreferences(context, store);
-        await TxtTocRuleRepository.migrateFromPreferences(context, store);
-        await ReplaceRuleRepository.migrateFromPreferences(context, store);
-        store.commit();
-      } catch (error) {
-        store.rollBack();
-        throw new Error(`搬迁写入失败：${error instanceof Error ? error.message : String(error)}`);
-      }
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await BookGroupRepository.migrateFromPreferences(context);
+        await ReaderHighlightRuleRepository.migrateFromPreferences(context);
+        await BookContentProcessRepository.migrateFromPreferences(context);
+        await TxtTocRuleRepository.migrateFromPreferences(context);
+        await ReplaceRuleRepository.migrateFromPreferences(context);
+      });
       await RdbMigration.writeMarker(context, RdbMigration.markerKeyV2);
       return true;
     } catch (error) {
@@ -133,18 +119,11 @@ export class RdbMigration {
       return false;
     }
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
-      try {
-        await ReadRecordRepository.migrateFromPreferences(context, store);
-        await ReadRecordRepository.migrateLegacyInto(context, store);
-        await BookRepository.migrateFromPreferences(context, store);
-        store.commit();
-      } catch (error) {
-        store.rollBack();
-        throw new Error(`搬迁写入失败：${error instanceof Error ? error.message : String(error)}`);
-      }
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await ReadRecordRepository.migrateFromPreferences(context);
+        await ReadRecordRepository.migrateLegacyInto(context);
+        await BookRepository.migrateFromPreferences(context);
+      });
       await RdbMigration.writeMarker(context, RdbMigration.markerKeyV3);
       return true;
     } catch (error) {

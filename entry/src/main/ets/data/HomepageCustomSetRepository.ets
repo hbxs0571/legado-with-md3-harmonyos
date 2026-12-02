@@ -1,8 +1,5 @@
-import { relationalStore } from '@kit.ArkData';
 import { HomepageCustomSet } from '../model/HomepageCustomSet';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { HomepageCustomSetDao } from './dao/HomepageCustomSetDao';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface HomepageCustomSetImportOutcome {
@@ -19,13 +16,6 @@ export interface HomepageCustomSetImportOutcome {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class HomepageCustomSetRepository {
-  private static readonly selectAll: string =
-    'SELECT `id`, `name`, `sortOrder` ' +
-    'FROM `homepage_custom_sets` ORDER BY `sortOrder` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `homepage_custom_sets` ' +
-    '(`id`, `name`, `sortOrder`) ' +
-    'VALUES (?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: HomepageCustomSet[] = [];
 
@@ -33,14 +23,7 @@ export class HomepageCustomSetRepository {
   static async load(context: Context): Promise<HomepageCustomSet[]> {
     let rules: HomepageCustomSet[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(HomepageCustomSetRepository.selectAll);
-      try {
-        rules = HomepageCustomSetRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await HomepageCustomSetDao.getAll(context);
     } catch (error) {
       console.error(`首页自定义分组读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -89,14 +72,9 @@ export class HomepageCustomSetRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, rules: HomepageCustomSet[]): Promise<HomepageCustomSet[]> {
     const operation = HomepageCustomSetRepository.saveQueue.then(async (): Promise<HomepageCustomSet[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await HomepageCustomSetRepository.replaceAll(store, rules);
-        store.commit();
+        await HomepageCustomSetRepository.replaceAll(context, rules);
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`首页自定义分组写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -107,35 +85,10 @@ export class HomepageCustomSetRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: HomepageCustomSet[]): Promise<void> {
-    await store.executeSql('DELETE FROM `homepage_custom_sets`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(HomepageCustomSetRepository.insertSql, [
-        rule.id,
-        rule.name,
-        rule.sortOrder
-      ]);
-    }
-  }
-
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): HomepageCustomSet[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const nameIndex = RdbCodec.column(resultSet, 'name');
-    const sortOrderIndex = RdbCodec.column(resultSet, 'sortOrder');
-    const rules: HomepageCustomSet[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: HomepageCustomSet = {
-        id: RdbCodec.text(resultSet, idIndex),
-        name: RdbCodec.text(resultSet, nameIndex),
-        sortOrder: RdbCodec.integer(resultSet, sortOrderIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  private static async replaceAll(context: Context, rules: HomepageCustomSet[]): Promise<void> {
+    await HomepageCustomSetDao.deleteAll(context);
+    await HomepageCustomSetDao.insertAll(context, rules);
   }
 
   private static copyRule(rule: HomepageCustomSet): HomepageCustomSet {

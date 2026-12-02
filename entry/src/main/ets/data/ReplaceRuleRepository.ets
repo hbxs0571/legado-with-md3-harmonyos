@@ -1,12 +1,12 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { taskpool } from '@kit.ArkTS';
 import { Book, bookHasType, BOOK_TYPE_IMAGE } from '../model/Book';
 import { ReplaceRule } from '../model/ReplaceRule';
-import { RdbCodec } from './RdbCodec';
-import { RdbSchema } from './RdbSchema';
-import { RdbStore } from './RdbStore';
+
+import { RdbQuery } from './RdbQuery';
+import { ReplaceRuleDao } from './dao/ReplaceRuleDao';
 import { ChineseTextConverter } from './ChineseTextConverter';
 import {
   applyReplaceRulesInWorker,
@@ -67,41 +67,6 @@ export class ReplaceRuleRepository {
   /** 最近一次 load 拿到的 Context；超时规则要落库停用，正文管线是静态方法拿不到它。 */
   private static injectedContext: Context | undefined = undefined;
 
-  /** 全量读取：sortOrder 升序，与上游 flowAllAsc 一致。 */
-  private static readonly selectAll: string =
-    'SELECT `id`, `name`, `group`, `pattern`, `replacement`, `scope`, `scopeTitle`, ' +
-      '`scopeContent`, `excludeScope`, `isEnabled`, `isRegex`, `timeoutMillisecond`, `sortOrder` ' +
-      'FROM `replace_rules` ORDER BY `sortOrder` ASC';
-
-  private static readonly upsertSql: string =
-    'INSERT OR REPLACE INTO `replace_rules` (`id`, `name`, `group`, `pattern`, `replacement`, `scope`, ' +
-      '`scopeTitle`, `scopeContent`, `excludeScope`, `isEnabled`, `isRegex`, `timeoutMillisecond`, `sortOrder`) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-
-  private static readonly deleteSql: string = 'DELETE FROM `replace_rules` WHERE `id` = ?';
-
-  private static readonly deleteByIdsSql: string = 'DELETE FROM `replace_rules` WHERE `id` IN (';
-
-  private static readonly updateEnabledSql: string =
-    'UPDATE `replace_rules` SET `isEnabled` = ? WHERE `id` = ?';
-
-  private static readonly updateEnabledByIdsSql: string =
-    'UPDATE `replace_rules` SET `isEnabled` = ? WHERE `id` IN (';
-
-  private static readonly updateOrderSql: string =
-    'UPDATE `replace_rules` SET `sortOrder` = ? WHERE `id` = ?';
-
-  private static readonly updateGroupSql: string =
-    'UPDATE `replace_rules` SET `group` = ? WHERE `id` = ?';
-
-  /** 无分组规则：与上游 noGroup 一致（group 为 NULL 或空串）。 */
-  private static readonly selectNoGroupSql: string =
-    'SELECT * FROM `replace_rules` WHERE `group` IS NULL OR `group` = \'\'';
-
-  /** 按分组名模糊捞候选：与上游 getByGroup 一致。 */
-  private static readonly selectByGroupLikeSql: string =
-    'SELECT * FROM `replace_rules` WHERE `group` LIKE \'%\' || ? || \'%\'';
-
   static getAll(): ReplaceRule[] {
     return ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) => ReplaceRuleRepository.copyRule(rule));
   }
@@ -141,18 +106,11 @@ export class ReplaceRuleRepository {
     return ReplaceRuleRepository.getAll();
   }
 
-  /** 整表覆盖写：只在设置项迁移这种一次性场景使用，常规写入走单行 SQL。 */
+  /** 整表覆盖写：只在设置项迁移这种一次性场景使用，常规写入走单行 DAO 方法。 */
   private static async writeAll(context: Context, rules: ReplaceRule[]): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      for (const item of rules) {
-        await store.executeSql(ReplaceRuleRepository.upsertSql, ReplaceRuleRepository.toArgs(item));
-      }
-      store.commit();
+      await ReplaceRuleDao.insert(context, rules);
     } catch (error) {
-      store.rollBack();
       throw new Error(`替换规则写入失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -167,20 +125,17 @@ export class ReplaceRuleRepository {
       copy.order = index;
       return copy;
     });
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      for (const item of ordered) {
-        const previous = ReplaceRuleRepository.cachedRules.find((rule: ReplaceRule) => rule.id === item.id);
-        if (previous !== undefined && previous.order === item.order) {
-          continue;
+      await RdbQuery.inTransaction(context, async () => {
+        for (const item of ordered) {
+          const previous = ReplaceRuleRepository.cachedRules.find((rule: ReplaceRule) => rule.id === item.id);
+          if (previous !== undefined && previous.order === item.order) {
+            continue;
+          }
+          await ReplaceRuleDao.updateOrder(context, item.id, item.order);
         }
-        await store.executeSql(ReplaceRuleRepository.updateOrderSql, [item.order, item.id]);
-      }
-      store.commit();
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`替换规则排序失败：${error instanceof Error ? error.message : String(error)}`);
     }
     ReplaceRuleRepository.cachedRules = ordered;
@@ -188,14 +143,7 @@ export class ReplaceRuleRepository {
 
   /** 从 DB 读整张 replace_rules 表。 */
   private static async loadFromDb(context: Context): Promise<ReplaceRule[]> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(ReplaceRuleRepository.selectAll);
-    try {
-      return ReplaceRuleRepository.readAll(resultSet);
-    } finally {
-      resultSet.close();
-    }
+    return ReplaceRuleDao.all(context);
   }
 
   /** 从老 preferences 读规则，仅供搬迁使用。 */
@@ -216,7 +164,7 @@ export class ReplaceRuleRepository {
    * 把 preferences 里的老规则搬进 DB；由 RdbMigration 在事务内调用，这里不开事务、不写标记。
    * 只读不写：老数据在搬迁完成后仍原样保留（计划要求至少留一个大版本）。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const legacy = await ReplaceRuleRepository.loadFromPreferences(context);
     if (legacy.length === 0) {
       return;
@@ -226,65 +174,9 @@ export class ReplaceRuleRepository {
       copy.order = index;
       return copy;
     });
-    await store.executeSql('DELETE FROM `replace_rules`');
-    for (const rule of ordered) {
-      await store.executeSql(ReplaceRuleRepository.upsertSql, ReplaceRuleRepository.toArgs(rule));
-    }
+    await ReplaceRuleDao.deleteAll(context);
+    await ReplaceRuleDao.insert(context, ordered);
     ReplaceRuleRepository.cachedRules = ordered;
-  }
-
-  /** 把结果集读成规则数组；可空文本列读出 undefined 后折成空串。 */
-  private static readAll(resultSet: relationalStore.ResultSet): ReplaceRule[] {
-    const rules: ReplaceRule[] = [];
-    while (resultSet.goToNextRow()) {
-      const group = RdbCodec.optionalText(resultSet, resultSet.getColumnIndex('group'));
-      const scope = RdbCodec.optionalText(resultSet, resultSet.getColumnIndex('scope'));
-      const excludeScope = RdbCodec.optionalText(resultSet, resultSet.getColumnIndex('excludeScope'));
-      rules.push({
-        id: RdbCodec.integer(resultSet, resultSet.getColumnIndex('id')),
-        name: RdbCodec.text(resultSet, resultSet.getColumnIndex('name')),
-        group: group === undefined ? '' : group,
-        pattern: RdbCodec.text(resultSet, resultSet.getColumnIndex('pattern')),
-        replacement: RdbCodec.text(resultSet, resultSet.getColumnIndex('replacement')),
-        scope: scope === undefined ? '' : scope,
-        scopeTitle: RdbCodec.boolean(resultSet, resultSet.getColumnIndex('scopeTitle'), false),
-        scopeContent: RdbCodec.boolean(resultSet, resultSet.getColumnIndex('scopeContent'), true),
-        excludeScope: excludeScope === undefined ? '' : excludeScope,
-        isEnabled: RdbCodec.boolean(resultSet, resultSet.getColumnIndex('isEnabled'), true),
-        isRegex: RdbCodec.boolean(resultSet, resultSet.getColumnIndex('isRegex'), true),
-        timeoutMillisecond: RdbCodec.integer(resultSet, resultSet.getColumnIndex('timeoutMillisecond'), 3000),
-        order: RdbCodec.integer(resultSet, resultSet.getColumnIndex('sortOrder'))
-      });
-    }
-    return rules;
-  }
-
-  /** 转成 executeSql 的绑定参数；空串写回 NULL，与上游的可空字段语义对齐。 */
-  private static toArgs(rule: ReplaceRule): relationalStore.ValueType[] {
-    return [
-      rule.id,
-      rule.name,
-      rule.group.length === 0 ? null : rule.group,
-      rule.pattern,
-      rule.replacement,
-      rule.scope.length === 0 ? null : rule.scope,
-      rule.scopeTitle ? 1 : 0,
-      rule.scopeContent ? 1 : 0,
-      rule.excludeScope.length === 0 ? null : rule.excludeScope,
-      rule.isEnabled ? 1 : 0,
-      rule.isRegex ? 1 : 0,
-      rule.timeoutMillisecond,
-      rule.order
-    ];
-  }
-
-  /** 把 id 列表拼成 `?, ?, ?` 占位串，供 IN 查询/更新使用。 */
-  private static placeholders(count: number): string {
-    const parts: string[] = [];
-    for (let index = 0; index < count; index++) {
-      parts.push('?');
-    }
-    return parts.join(', ');
   }
 
   /**
@@ -449,16 +341,12 @@ export class ReplaceRuleRepository {
       target.order = maxOrder + 1;
       next.push(target);
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(ReplaceRuleRepository.upsertSql, ReplaceRuleRepository.toArgs(target));
+    await ReplaceRuleDao.insert(context, [target]);
     ReplaceRuleRepository.cachedRules = next;
   }
 
   static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(ReplaceRuleRepository.updateEnabledSql, [enabled ? 1 : 0, id]);
+    await ReplaceRuleDao.updateEnabledByIds(context, id, enabled);
     ReplaceRuleRepository.cachedRules = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) =>
       rule.id === id ? ReplaceRuleRepository.withEnabled(rule, enabled) : rule);
   }
@@ -484,13 +372,7 @@ export class ReplaceRuleRepository {
     if (changedIds.length === 0) {
       return 0;
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const sql = ReplaceRuleRepository.updateEnabledByIdsSql +
-      ReplaceRuleRepository.placeholders(changedIds.length) + ')';
-    const args: relationalStore.ValueType[] = [enabled ? 1 : 0];
-    changedIds.forEach((id: number) => args.push(id));
-    await store.executeSql(sql, args);
+    await ReplaceRuleDao.updateEnabledByIds_127(context, changedIds, enabled);
     ReplaceRuleRepository.cachedRules = next;
     return changedIds.length;
   }
@@ -508,12 +390,7 @@ export class ReplaceRuleRepository {
     if (removed === 0) {
       return 0;
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const sql = ReplaceRuleRepository.deleteByIdsSql + ReplaceRuleRepository.placeholders(ids.length) + ')';
-    const args: relationalStore.ValueType[] = [];
-    ids.forEach((id: number) => args.push(id));
-    await store.executeSql(sql, args);
+    await ReplaceRuleDao.deleteByIds(context, ids);
     ReplaceRuleRepository.cachedRules = next;
     return removed;
   }
@@ -552,9 +429,7 @@ export class ReplaceRuleRepository {
     if (next.length === ReplaceRuleRepository.cachedRules.length) {
       return;
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(ReplaceRuleRepository.deleteSql, [id]);
+    await ReplaceRuleDao.deleteByIds(context, [id]);
     ReplaceRuleRepository.cachedRules = next;
   }
 
@@ -570,26 +445,18 @@ export class ReplaceRuleRepository {
     if (name.length === 0 || name === ReplaceRuleRepository.defaultGroup) {
       return;
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(ReplaceRuleRepository.selectNoGroupSql);
-    const targets: ReplaceRule[] = [];
-    try {
-      targets.push(...ReplaceRuleRepository.readAll(resultSet));
-    } finally {
-      resultSet.close();
-    }
+    const targets = await ReplaceRuleDao.noGroup(context);
     if (targets.length === 0) {
       return;
     }
-    store.beginTransaction();
+    const updated: ReplaceRule[] = targets.map((item: ReplaceRule) => {
+      const copy = ReplaceRuleRepository.copyRule(item);
+      copy.group = name;
+      return copy;
+    });
     try {
-      for (const item of targets) {
-        await store.executeSql(ReplaceRuleRepository.updateGroupSql, [name, item.id]);
-      }
-      store.commit();
+      await ReplaceRuleDao.update(context, updated);
     } catch (error) {
-      store.rollBack();
       throw new Error(`分组创建失败：${error instanceof Error ? error.message : String(error)}`);
     }
     const changed = new Map<number, string>();
@@ -638,15 +505,7 @@ export class ReplaceRuleRepository {
    * 上游用 HashSet 去重后 TextUtils.join(",") 拼回，这里用数组去重再 join。
    */
   private static async rewriteGroups(context: Context, oldName: string, newName: string): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    const resultSet = await store.querySql(ReplaceRuleRepository.selectByGroupLikeSql, [oldName]);
-    const candidates: ReplaceRule[] = [];
-    try {
-      candidates.push(...ReplaceRuleRepository.readAll(resultSet));
-    } finally {
-      resultSet.close();
-    }
+    const candidates = await ReplaceRuleDao.getByGroup(context, oldName);
     if (candidates.length === 0) {
       return;
     }
@@ -668,18 +527,19 @@ export class ReplaceRuleRepository {
       }
       rewritten.set(item.id, kept.join(','));
     });
-    store.beginTransaction();
-    try {
-      for (const item of candidates) {
-        const next = rewritten.get(item.id);
-        if (next === undefined) {
-          continue;
-        }
-        await store.executeSql(ReplaceRuleRepository.updateGroupSql, [next.length === 0 ? null : next, item.id]);
+    const updated: ReplaceRule[] = [];
+    candidates.forEach((item: ReplaceRule) => {
+      const next = rewritten.get(item.id);
+      if (next === undefined) {
+        return;
       }
-      store.commit();
+      const copy = ReplaceRuleRepository.copyRule(item);
+      copy.group = next;
+      updated.push(copy);
+    });
+    try {
+      await ReplaceRuleDao.update(context, updated);
     } catch (error) {
-      store.rollBack();
       throw new Error(`分组改写失败：${error instanceof Error ? error.message : String(error)}`);
     }
     ReplaceRuleRepository.cachedRules = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) => {
@@ -809,9 +669,7 @@ export class ReplaceRuleRepository {
     const targetOrder = toArrayHead ? minOrder - 1 : maxOrder + 1;
     const moved = ReplaceRuleRepository.withOrder(rules[index], targetOrder);
     const next = rules.map((rule: ReplaceRule) => rule.id === id ? moved : rule);
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(ReplaceRuleRepository.updateOrderSql, [targetOrder, id]);
+    await ReplaceRuleDao.updateOrder(context, id, targetOrder);
     ReplaceRuleRepository.cachedRules = next;
   }
 
@@ -850,16 +708,9 @@ export class ReplaceRuleRepository {
     if (added === 0 && updated === 0) {
       return { added: 0, updated: 0 };
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      for (const item of next) {
-        await store.executeSql(ReplaceRuleRepository.upsertSql, ReplaceRuleRepository.toArgs(item));
-      }
-      store.commit();
+      await ReplaceRuleDao.insert(context, next);
     } catch (error) {
-      store.rollBack();
       throw new Error(`替换规则导入失败：${error instanceof Error ? error.message : String(error)}`);
     }
     ReplaceRuleRepository.cachedRules = next;

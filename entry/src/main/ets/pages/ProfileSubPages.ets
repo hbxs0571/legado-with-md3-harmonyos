@@ -81,7 +81,7 @@ const PROFILE_MENU_WIDTH: number = 260;
 
 /**
  * P4 书源行的派生数据：源本体 + 列表展示所需的三个派生字段。
- * 域名从 sourceJson.bookSourceUrl 解析，'#' 时按上游规则不显示。
+ * 域名从 bookSourceUrl 解析，'#' 时按上游规则不显示。
  */
 class SourceRow {
   source: BookSource;
@@ -336,37 +336,9 @@ export struct BookSourceManagePage {
     }
   }
 
-  /** 解析 sourceJson 里的字段（书源的派生字段都在 JSON 里，仓储列只是子集）。 */
-  private static sourceField(json: string, key: string): string {
-    try {
-      const parsed = JSON.parse(json) as Record<string, Object>;
-      const value = parsed[key];
-      return typeof value === 'string' ? value : '';
-    } catch (_) {
-      return '';
-    }
-  }
-
-  /**
-   * 读 sourceJson 里的布尔字段。
-   * 不能复用 sourceField：那个只认字符串，而本地写回 enabledExplore 时存的是 JSON 布尔值，
-   * 读出来会永远是空串（表现为「启用发现」点了没反应、圆点不换色）。
-   */
-  private static sourceBoolField(json: string, key: string, fallback: boolean): boolean {
-    try {
-      const parsed = JSON.parse(json) as Record<string, Object>;
-      const value = parsed[key];
-      if (typeof value === 'boolean') { return value; }
-      if (typeof value === 'string') { return value === 'true'; }
-      return fallback;
-    } catch (_) {
-      return fallback;
-    }
-  }
-
-  /** 域名：从 sourceJson.bookSourceUrl 取 host，'#' 与无协议头的不显示。 */
+  /** 域名：从 bookSourceUrl 取 host，'#' 与无协议头的不显示。 */
   private static domainOf(source: BookSource): string {
-    const url = BookSourceManagePage.sourceField(source.sourceJson, 'bookSourceUrl');
+    const url = source.bookSourceUrl;
     if (url.length === 0 || url === '#') { return ''; }
     // ArkTS 无全局 URL 类，按字符串取协议后的 host（到第一个 / 或 ? 为止）。
     const scheme = url.indexOf('://');
@@ -390,14 +362,13 @@ export struct BookSourceManagePage {
       if (selected === '禁用') { return !source.enabled; }
       if (selected === '未分组') { return group.length === 0; }
       if (selected === '需要登录') {
-        return BookSourceManagePage.sourceField(source.sourceJson, 'loginUrl').length > 0;
+        return (source.loginUrl ?? '').length > 0;
       }
       if (selected === '发现已启用') {
-        return BookSourceManagePage.sourceBoolField(source.sourceJson, 'enabledExplore', true);
+        return source.enabledExplore;
       }
       if (selected === '发现未启用') {
-        return BookSourceManagePage.sourceField(source.sourceJson, 'exploreUrl').length > 0 &&
-          !BookSourceManagePage.sourceBoolField(source.sourceJson, 'enabledExplore', true);
+        return (source.exploreUrl ?? '').length > 0 && !source.enabledExplore;
       }
       return group === selected;
     });
@@ -416,15 +387,12 @@ export struct BookSourceManagePage {
         if (cmp === 0) { cmp = a.bookSourceName.localeCompare(b.bookSourceName); }
       } else if (this.sortMode === '按更新时间排序') {
         // 上游 compareByDescending { lastUpdateTime }
-        cmp = BookSourceManagePage.sourceNumberField(b.sourceJson, 'lastUpdateTime', 0) -
-          BookSourceManagePage.sourceNumberField(a.sourceJson, 'lastUpdateTime', 0);
+        cmp = b.lastUpdateTime - a.lastUpdateTime;
       } else if (this.sortMode === '按响应时间排序') {
-        cmp = BookSourceManagePage.sourceNumberField(a.sourceJson, 'respondTime', 180000) -
-          BookSourceManagePage.sourceNumberField(b.sourceJson, 'respondTime', 180000);
+        cmp = a.respondTime - b.respondTime;
       } else if (this.sortMode === '权重排序') {
         // 上游 BookSourceSort.Weight -> compareBy { it.weight }，不是 customOrder。
-        cmp = BookSourceManagePage.sourceNumberField(a.sourceJson, 'weight', 0) -
-          BookSourceManagePage.sourceNumberField(b.sourceJson, 'weight', 0);
+        cmp = a.weight - b.weight;
       } else { cmp = a.customOrder - b.customOrder; } // 手动排序 Default -> customOrder
       return cmp === 0 ? 0 : cmp * desc;
     });
@@ -438,11 +406,10 @@ export struct BookSourceManagePage {
     let lastDomain: string | undefined = undefined;
     for (const source of list) {
       const domain = BookSourceManagePage.domainOf(source);
-      const loginUrl = BookSourceManagePage.sourceField(source.sourceJson, 'loginUrl');
-      const exploreUrl = BookSourceManagePage.sourceField(source.sourceJson, 'exploreUrl');
-      // 上游 BookSource.kt:54 `var enabledExplore: Boolean = true`：字段缺失时默认 true，
-      // 所以这里 fallback 也是 true（本地旧实现按字符串读，永远读成 false，圆点恒为红）。
-      const enabledExplore = BookSourceManagePage.sourceBoolField(source.sourceJson, 'enabledExplore', true);
+      const loginUrl = source.loginUrl ?? '';
+      const exploreUrl = source.exploreUrl ?? '';
+      // 上游 BookSource.kt:54 `var enabledExplore: Boolean = true`，实体列默认就是 true。
+      const enabledExplore = source.enabledExplore;
       const checkMessage = this.checkMessages.get(source.bookSourceUrl) ?? '';
       const row = new SourceRow(source, domain, loginUrl.length > 0, exploreUrl.length > 0, enabledExplore, checkMessage);
       rows.push(row);
@@ -474,16 +441,46 @@ export struct BookSourceManagePage {
     }
   }
 
-  /** 复制一条书源（ArkTS 禁对象展开，显式逐字段拷贝）。 */
+  /**
+   * 复制一条书源（ArkTS 禁对象展开，显式逐字段拷贝）。
+   * 批1 结构对齐后 book_sources 是上游 33 列，逐字段复制必须写全，
+   * 漏一个字段会在保存时被写成列默认值，等于静默丢数据。
+   */
   private static cloneSource(item: BookSource): BookSource {
     return {
       bookSourceUrl: item.bookSourceUrl,
       bookSourceName: item.bookSourceName,
       bookSourceGroup: item.bookSourceGroup,
       bookSourceType: item.bookSourceType,
-      enabled: item.enabled,
+      bookUrlPattern: item.bookUrlPattern,
       customOrder: item.customOrder,
-      sourceJson: item.sourceJson
+      enabled: item.enabled,
+      enabledExplore: item.enabledExplore,
+      jsLib: item.jsLib,
+      enabledCookieJar: item.enabledCookieJar,
+      concurrentRate: item.concurrentRate,
+      header: item.header,
+      loginUrl: item.loginUrl,
+      loginUi: item.loginUi,
+      loginCheckJs: item.loginCheckJs,
+      coverDecodeJs: item.coverDecodeJs,
+      bookSourceComment: item.bookSourceComment,
+      variableComment: item.variableComment,
+      lastUpdateTime: item.lastUpdateTime,
+      respondTime: item.respondTime,
+      weight: item.weight,
+      exploreUrl: item.exploreUrl,
+      exploreScreen: item.exploreScreen,
+      ruleExplore: item.ruleExplore,
+      searchUrl: item.searchUrl,
+      ruleSearch: item.ruleSearch,
+      ruleBookInfo: item.ruleBookInfo,
+      ruleToc: item.ruleToc,
+      ruleContent: item.ruleContent,
+      ruleReview: item.ruleReview,
+      eventListener: item.eventListener,
+      customButton: item.customButton,
+      homepageModules: item.homepageModules
     };
   }
 
@@ -553,10 +550,8 @@ export struct BookSourceManagePage {
   private async setExploreForSelection(enabled: boolean): Promise<void> {
     const next = this.allSources.map((item: BookSource) => {
       if (!this.selectedUrls.has(item.bookSourceUrl)) { return item; }
-      const parsed = BookSourceManagePage.parseJson(item.sourceJson);
-      parsed['enabledExplore'] = enabled;
       const copy = BookSourceManagePage.cloneSource(item);
-      copy.sourceJson = JSON.stringify(parsed);
+      copy.enabledExplore = enabled;
       return copy;
     });
     await this.commitSources(next);
@@ -639,41 +634,12 @@ export struct BookSourceManagePage {
     this.pruneGroupManageSelection();
   }
 
-  /**
-   * 从 sourceJson 读数值字段：上游 lastUpdateTime/respondTime/weight 都是实体上的数值列
-   * （BookSource.kt:77/79/81），本地只有 sourceJson 这一份真值，所以按 JSON 里的数值读。
-   */
-  private static sourceNumberField(json: string, key: string, fallback: number): number {
-    try {
-      const obj = JSON.parse(json) as Record<string, Object>;
-      const value = obj[key];
-      if (typeof value === 'number') { return value as number; }
-      if (typeof value === 'string') {
-        const parsed = Number(value as string);
-        return Number.isFinite(parsed) ? parsed : fallback;
-      }
-      return fallback;
-    } catch (_) {
-      return fallback;
-    }
-  }
-
-  private static parseJson(json: string): Record<string, Object> {
-    try {
-      return JSON.parse(json) as Record<string, Object>;
-    } catch (_) {
-      return {} as Record<string, Object>;
-    }
-  }
-
   /** 改某条的发现开关。 */
   private async toggleExplore(source: BookSource): Promise<void> {
-    const parsed = BookSourceManagePage.parseJson(source.sourceJson);
-    parsed['enabledExplore'] = !BookSourceManagePage.sourceBoolField(source.sourceJson, 'enabledExplore', true);
     const next = this.allSources.map((item: BookSource) => {
       if (item.bookSourceUrl !== source.bookSourceUrl) { return item; }
       const copy = BookSourceManagePage.cloneSource(item);
-      copy.sourceJson = JSON.stringify(parsed);
+      copy.enabledExplore = !source.enabledExplore;
       return copy;
     });
     await this.commitSources(next);

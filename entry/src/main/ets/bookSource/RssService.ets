@@ -215,7 +215,7 @@ export class RssService {
       // order 由调用方（列表页）按上游 `order = now(); order--` 的节奏赋值；
       // 这里给 0，让「未落库」的临时对象有一个确定的初值。
       order: 0,
-      groupName: '默认分组',
+      group: '默认分组',
       read: false,
       type: 0,
       durPos: 0
@@ -228,7 +228,7 @@ export class RssService {
       'title': '',
       'link': '',
       'order': '0',
-      'groupName': '默认分组',
+      'group': '默认分组',
       'read': 'false',
       'type': '0',
       'durPos': '0'
@@ -394,7 +394,7 @@ export class RssService {
       'description': article.description ?? '',
       'content': article.content ?? '',
       'image': article.image ?? '',
-      'groupName': article.groupName,
+      'group': article.group,
       'read': String(article.read),
       'type': String(article.type),
       'durPos': String(article.durPos)

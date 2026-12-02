@@ -1,7 +1,4 @@
-import { relationalStore } from '@kit.ArkData';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
-import { RdbCodec } from './RdbCodec';
+import { RegexCastRuleDao } from './dao/RegexCastRuleDao';
 import { PoolSlot, GroupSlot } from './VoicePoolRepository';
 
 /**
@@ -120,8 +117,7 @@ export class RegexCastRepository {
 
   /** 上游 `all()`：全表按 order、id 排序（id 兜底保证同 order 时顺序稳定）。 */
   static async all(context: Context): Promise<RegexCastRule[]> {
-    const sql = 'SELECT * FROM regex_cast_rules ORDER BY `order` ASC, id ASC';
-    return RegexCastRepository.queryRules(context, sql, []);
+    return RegexCastRuleDao.all(context);
   }
 
   /**
@@ -133,66 +129,27 @@ export class RegexCastRepository {
    */
   static async findEnabledForBook(context: Context, name: string,
     origin: string): Promise<RegexCastRule[]> {
-    const sql = 'SELECT * FROM regex_cast_rules WHERE enabled = 1 ' +
-      "AND (scope IS NULL OR scope = '' OR scope LIKE '%' || ? || '%' OR scope LIKE '%' || ? || '%') " +
-      "AND (excludeScope IS NULL OR excludeScope = '' OR (excludeScope NOT LIKE '%' || ? || '%' " +
-      "AND excludeScope NOT LIKE '%' || ? || '%')) ORDER BY `order` ASC, id ASC";
-    return RegexCastRepository.queryRules(context, sql, [name, origin, name, origin]);
+    return RegexCastRuleDao.findEnabledForBook(context, name, origin);
   }
 
-  /** 上游 `getRule(id)`：按主键取一条（上游没有这条，本地给编辑回读用）。 */
+  /** 按主键取一条（上游 DAO 没有这条，本地给编辑回读用）。 */
   static async getRule(context: Context, id: number): Promise<RegexCastRule | undefined> {
-    const rows = await RegexCastRepository.queryRules(
-      context, 'SELECT * FROM regex_cast_rules WHERE id = ?', [id]);
-    return rows.length > 0 ? rows[0] : undefined;
+    return RegexCastRuleDao.getRule(context, id);
   }
 
   /**
-   * 上游 `insert`（OnConflictStrategy.REPLACE）：写入一条规则。
+   * 上游 `insert`（OnConflictStrategy.REPLACE）：写入一条规则，返回落库后的 id。
    *
-   * id 为 0 时走自增插入并把新 id 回填到返回的规则上（上游靠 Room 的 `@PrimaryKey` 自动生成，
-   * 界面存完立刻要拿 id 做列表 key，所以这里显式回查一次 last_insert_rowid）。
+   * id 为 0 时走自增插入并把新 id 回读出来（上游靠 Room 的 `@PrimaryKey` 自动生成，
+   * 界面存完立刻要拿 id 做列表 key）。
    */
   static async insert(context: Context, rule: RegexCastRule): Promise<number> {
-    const store = await RegexCastRepository.store(context);
-    const sql = 'INSERT OR REPLACE INTO regex_cast_rules ' +
-      '(id, name, pattern, useRegex, poolKind, poolId, itemId, voiceEffect, groupId, enabled, ' +
-      '`order`, scope, excludeScope, createdAt, updatedAt) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    const args: relationalStore.ValueType[] = [
-      rule.id, rule.name, rule.pattern, rule.useRegex ? 1 : 0, rule.poolKind, rule.poolId,
-      rule.itemId, rule.voiceEffect, rule.groupId, rule.enabled ? 1 : 0, rule.order,
-      RegexCastRepository.nullableText(rule.scope), RegexCastRepository.nullableText(rule.excludeScope),
-      rule.createdAt, rule.updatedAt
-    ];
-    await store.executeSql(sql, args);
-    if (rule.id !== 0) {
-      return rule.id;
-    }
-    const resultSet = await store.querySql('SELECT last_insert_rowid() AS newId', []);
-    try {
-      if (resultSet.goToNextRow()) {
-        return RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'newId'), 0);
-      }
-      return 0;
-    } finally {
-      resultSet.close();
-    }
+    return RegexCastRuleDao.insertReturningId(context, RegexCastRepository.normalize(rule));
   }
 
   /** 上游 `update`：按 id 改一整行。 */
   static async update(context: Context, rule: RegexCastRule): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    const sql = 'UPDATE regex_cast_rules SET name = ?, pattern = ?, useRegex = ?, poolKind = ?, ' +
-      'poolId = ?, itemId = ?, voiceEffect = ?, groupId = ?, enabled = ?, `order` = ?, ' +
-      'scope = ?, excludeScope = ?, createdAt = ?, updatedAt = ? WHERE id = ?';
-    const args: relationalStore.ValueType[] = [
-      rule.name, rule.pattern, rule.useRegex ? 1 : 0, rule.poolKind, rule.poolId,
-      rule.itemId, rule.voiceEffect, rule.groupId, rule.enabled ? 1 : 0, rule.order,
-      RegexCastRepository.nullableText(rule.scope), RegexCastRepository.nullableText(rule.excludeScope),
-      rule.createdAt, rule.updatedAt, rule.id
-    ];
-    await store.executeSql(sql, args);
+    await RegexCastRuleDao.update(context, RegexCastRepository.normalize(rule));
   }
 
   /** 上游 `updateRules(List)`：拖拽排序后整批回写（一个事务，避免半截顺序）。 */
@@ -200,71 +157,41 @@ export class RegexCastRepository {
     if (rules.length === 0) {
       return;
     }
-    const store = await RegexCastRepository.store(context);
-    store.beginTransaction();
-    try {
-      for (let index = 0; index < rules.length; index++) {
-        const rule = rules[index];
-        if (rule === undefined) {
-          continue;
-        }
-        await RegexCastRepository.update(context, rule);
-      }
-      store.commit();
-    } catch (error) {
-      store.rollBack();
-      throw error as Error;
-    }
+    await RegexCastRuleDao.updateRules(context, rules.map((rule: RegexCastRule) =>
+      RegexCastRepository.normalize(rule)));
   }
 
-  /** 上游 `delete`：按 id 删一条规则。 */
+  /** 按 id 删一条规则（上游 `delete(rule)` 收整条实体，本地入口只有 id）。 */
   static async delete(context: Context, id: number): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    await store.executeSql('DELETE FROM regex_cast_rules WHERE id = ?', [id]);
+    await RegexCastRuleDao.deleteById(context, id);
   }
 
-  /** 上游 `setEnabled(id, enabled)`。 */
-  static async setEnabled(context: Context, id: number, enabled: boolean,
-    now: number): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    await store.executeSql(
-      'UPDATE regex_cast_rules SET enabled = ?, updatedAt = ? WHERE id = ?',
-      [enabled ? 1 : 0, now, id]);
+  /** 上游 `setEnabled(id, enabled)`：只改开关，不动 `updatedAt`。 */
+  static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
+    await RegexCastRuleDao.setEnabled(context, id, enabled);
   }
 
   // ===== 分组 =====
 
   /** 上游 `getGroups()`：按 order、名字排序（不按 parentId 排，层级由 DFS 自己拉）。 */
   static async getGroups(context: Context): Promise<RegexCastGroup[]> {
-    const sql = 'SELECT * FROM regex_cast_groups ORDER BY `order` ASC, name COLLATE NOCASE';
-    return RegexCastRepository.queryGroups(context, sql, []);
+    return RegexCastRuleDao.getGroups(context);
   }
 
   /** 上游 `getGroup(id)`。 */
   static async getGroup(context: Context, id: string): Promise<RegexCastGroup | undefined> {
-    const rows = await RegexCastRepository.queryGroups(
-      context, 'SELECT * FROM regex_cast_groups WHERE id = ?', [id]);
-    return rows.length > 0 ? rows[0] : undefined;
+    return RegexCastRuleDao.getGroup(context, id);
   }
 
   /** 上游 `getGroupByName(parentId, name)`：同父同名即同一个节点。 */
   static async getGroupByName(context: Context, parentId: string,
     name: string): Promise<RegexCastGroup | undefined> {
-    const rows = await RegexCastRepository.queryGroups(
-      context, 'SELECT * FROM regex_cast_groups WHERE parentId = ? AND name = ?',
-      [parentId, name]);
-    return rows.length > 0 ? rows[0] : undefined;
+    return RegexCastRuleDao.getGroupByName(context, parentId, name);
   }
 
   /** 上游 `insertGroup`（OnConflictStrategy.REPLACE）。 */
   static async insertGroup(context: Context, group: RegexCastGroup): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    const sql = 'INSERT OR REPLACE INTO regex_cast_groups ' +
-      '(id, name, parentId, `order`, enabled, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)';
-    await store.executeSql(sql, [
-      group.id, group.name, group.parentId, group.order, group.enabled ? 1 : 0,
-      group.createdAt, group.updatedAt
-    ]);
+    await RegexCastRuleDao.insertGroup(context, group);
   }
 
   /** 上游 `updateGroups(List)`：拖拽排序后整批回写（一个事务）。 */
@@ -272,170 +199,103 @@ export class RegexCastRepository {
     if (groups.length === 0) {
       return;
     }
-    const store = await RegexCastRepository.store(context);
-    store.beginTransaction();
-    try {
-      for (let index = 0; index < groups.length; index++) {
-        const group = groups[index];
-        if (group === undefined) {
-          continue;
-        }
-        await RegexCastRepository.insertGroup(context, group);
-      }
-      store.commit();
-    } catch (error) {
-      store.rollBack();
-      throw error as Error;
-    }
+    await RegexCastRuleDao.updateGroups(context, groups);
   }
 
-  /** 上游 `setGroupEnabled(id, enabled)`。 */
-  static async setGroupEnabled(context: Context, id: string, enabled: boolean,
-    now: number): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    await store.executeSql(
-      'UPDATE regex_cast_groups SET enabled = ?, updatedAt = ? WHERE id = ?',
-      [enabled ? 1 : 0, now, id]);
+  /** 上游 `setGroupEnabled(id, enabled)`：只改开关，不动 `updatedAt`。 */
+  static async setGroupEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
+    await RegexCastRuleDao.setGroupEnabled(context, id, enabled);
   }
 
   /** 上游 `deleteGroupById(id)`。 */
   static async deleteGroupById(context: Context, id: string): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    await store.executeSql('DELETE FROM regex_cast_groups WHERE id = ?', [id]);
+    await RegexCastRuleDao.deleteGroupById(context, id);
   }
 
   /** 上游 `moveRulesOutOfGroup(from, to)`：分组解散时把规则接到上一层（规则本身不删）。 */
-  static async moveRulesOutOfGroup(context: Context, from: string, to: string,
-    now: number): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    await store.executeSql(
-      'UPDATE regex_cast_rules SET groupId = ?, updatedAt = ? WHERE groupId = ?',
-      [to, now, from]);
+  static async moveRulesOutOfGroup(context: Context, from: string, to: string): Promise<void> {
+    await RegexCastRuleDao.moveRulesOutOfGroup(context, from, to);
   }
 
   /** 上游 `moveChildGroupsOutOfGroup(from, to)`：子分组上提一级。 */
-  static async moveChildGroupsOutOfGroup(context: Context, from: string, to: string,
-    now: number): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    await store.executeSql(
-      'UPDATE regex_cast_groups SET parentId = ?, updatedAt = ? WHERE parentId = ?',
-      [to, now, from]);
+  static async moveChildGroupsOutOfGroup(context: Context, from: string,
+    to: string): Promise<void> {
+    await RegexCastRuleDao.moveChildGroupsOutOfGroup(context, from, to);
   }
 
-  /** 上游 `saveSlots(ruleSlots, groupSlots)`：拖拽落点整批回写（一个事务，两表一起改）。 */
-  static async saveSlots(context: Context, ruleSlots: PoolSlot[], groupSlots: GroupSlot[],
-    now: number): Promise<void> {
-    const store = await RegexCastRepository.store(context);
-    store.beginTransaction();
-    try {
-      for (let index = 0; index < ruleSlots.length; index++) {
-        const slot = ruleSlots[index];
-        if (slot === undefined) {
-          continue;
+  /**
+   * 上游 `saveSlots(ruleSlots, groupSlots)`：拖拽落点整批回写。
+   *
+   * 与上游同一做法——取全表建 id 索引，按落点 copy 出新实体再整批 update；
+   * 只认这次列表里出现的行，收起的子树原样不动。两表各一个事务。
+   */
+  static async saveSlots(context: Context, ruleSlots: PoolSlot[],
+    groupSlots: GroupSlot[]): Promise<void> {
+    if (ruleSlots.length > 0) {
+      const rules = await RegexCastRuleDao.all(context);
+      const byId: Map<string, RegexCastRule> = new Map<string, RegexCastRule>();
+      rules.forEach((rule: RegexCastRule) => byId.set(rule.id.toString(), rule));
+      const updated: RegexCastRule[] = [];
+      ruleSlots.forEach((slot: PoolSlot) => {
+        const source = byId.get(slot.id);
+        if (source === undefined) {
+          return;
         }
-        const id = Number.parseInt(slot.id, 10);
-        if (Number.isNaN(id)) {
-          continue;
-        }
-        await store.executeSql(
-          'UPDATE regex_cast_rules SET groupId = ?, `order` = ?, updatedAt = ? WHERE id = ?',
-          [slot.groupId, slot.order, now, id]);
+        const copy = copyRegexCastRule(source);
+        copy.groupId = slot.groupId;
+        copy.order = slot.order;
+        updated.push(copy);
+      });
+      if (updated.length > 0) {
+        await RegexCastRuleDao.updateRules(context, updated);
       }
-      for (let index = 0; index < groupSlots.length; index++) {
-        const slot = groupSlots[index];
-        if (slot === undefined) {
-          continue;
+    }
+    if (groupSlots.length > 0) {
+      const groups = await RegexCastRuleDao.getGroups(context);
+      const byId: Map<string, RegexCastGroup> = new Map<string, RegexCastGroup>();
+      groups.forEach((group: RegexCastGroup) => byId.set(group.id, group));
+      const updated: RegexCastGroup[] = [];
+      groupSlots.forEach((slot: GroupSlot) => {
+        const source = byId.get(slot.id);
+        if (source === undefined) {
+          return;
         }
-        await store.executeSql(
-          'UPDATE regex_cast_groups SET parentId = ?, `order` = ?, updatedAt = ? WHERE id = ?',
-          [slot.parentId, slot.order, now, slot.id]);
+        updated.push({
+          id: source.id,
+          name: source.name,
+          parentId: slot.parentId,
+          order: slot.order,
+          enabled: source.enabled,
+          createdAt: source.createdAt,
+          updatedAt: source.updatedAt
+        });
+      });
+      if (updated.length > 0) {
+        await RegexCastRuleDao.updateGroups(context, updated);
       }
-      store.commit();
-    } catch (error) {
-      store.rollBack();
-      throw error as Error;
     }
   }
 
   // ===== 内部 =====
 
-  /** 空串与纯空白都按「不限」处理，与 `regex_cast_rules.scope` 在库里的口径一致。 */
-  private static nullableText(text: string | undefined): relationalStore.ValueType {
+  /**
+   * 空串与纯空白都按「不限」处理，与 `regex_cast_rules.scope` 在库里的口径一致。
+   *
+   * 上游 `RegexCastRule.scope` 是 `String?`，Room 原样存；本地历史上把空串折成 NULL，
+   * 保持这个口径不变（老数据里两种写法都存在，读侧 `readNullableText` 也一并兜住）。
+   */
+  private static normalize(rule: RegexCastRule): RegexCastRule {
+    const copy = copyRegexCastRule(rule);
+    copy.scope = RegexCastRepository.nullableText(rule.scope);
+    copy.excludeScope = RegexCastRepository.nullableText(rule.excludeScope);
+    return copy;
+  }
+
+  private static nullableText(text: string | undefined): string | undefined {
     if (text === undefined) {
-      return null;
-    }
-    const trimmed = text.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  }
-
-  private static async queryRules(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<RegexCastRule[]> {
-    const result: RegexCastRule[] = [];
-    const store = await RegexCastRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          id: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'id'), 0),
-          name: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'name'), ''),
-          pattern: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'pattern'), ''),
-          useRegex: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'useRegex'), true),
-          poolKind: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'poolKind'),
-            REGEX_CAST_POOL_ROLE),
-          poolId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'poolId'), ''),
-          itemId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'itemId'), ''),
-          voiceEffect: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'voiceEffect'), ''),
-          groupId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'groupId'), ''),
-          enabled: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'enabled'), true),
-          order: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'order'), 0),
-          scope: RegexCastRepository.readNullableText(resultSet, 'scope'),
-          excludeScope: RegexCastRepository.readNullableText(resultSet, 'excludeScope'),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
-  }
-
-  /** 读可空文本列：NULL 与空串都归「不限」（与写入侧的口径对齐）。 */
-  private static readNullableText(resultSet: relationalStore.ResultSet,
-    column: string): string | undefined {
-    const value = RdbCodec.optionalText(resultSet, RdbCodec.column(resultSet, column));
-    if (value === undefined || value.length === 0) {
       return undefined;
     }
-    return value;
-  }
-
-  private static async queryGroups(context: Context, sql: string,
-    args: relationalStore.ValueType[]): Promise<RegexCastGroup[]> {
-    const result: RegexCastGroup[] = [];
-    const store = await RegexCastRepository.store(context);
-    const resultSet = await store.querySql(sql, args);
-    try {
-      while (resultSet.goToNextRow()) {
-        result.push({
-          id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id'), ''),
-          name: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'name'), ''),
-          parentId: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'parentId'), ''),
-          order: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'order'), 0),
-          enabled: RdbCodec.boolean(resultSet, RdbCodec.column(resultSet, 'enabled'), true),
-          createdAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'createdAt'), 0),
-          updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt'), 0)
-        });
-      }
-    } finally {
-      resultSet.close();
-    }
-    return result;
-  }
-
-  private static async store(context: Context): Promise<relationalStore.RdbStore> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    return store;
+    const trimmed = text.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
   }
 }

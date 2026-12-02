@@ -330,7 +330,7 @@ export class ExploreKindParser {
     const all: LocalBookSource[] = BookSourceRepository.getAll();
     for (const local of all) {
       if (local.bookSourceUrl !== sourceUrl) { continue; }
-      const exploreUrl = ExploreKindParser.exploreUrlOf(local.sourceJson);
+      const exploreUrl = ExploreKindParser.exploreUrlOf(local.exploreUrl);
       return ExploreKindParser.parse(exploreUrl);
     }
     return [];
@@ -352,7 +352,7 @@ export class ExploreKindParser {
     const all: LocalBookSource[] = BookSourceRepository.getAll();
     for (const local of all) {
       if (local.bookSourceUrl !== sourceUrl) { continue; }
-      const exploreUrl = ExploreKindParser.exploreUrlOf(local.sourceJson);
+      const exploreUrl = ExploreKindParser.exploreUrlOf(local.exploreUrl);
       const raw = exploreUrl === undefined ? '' : exploreUrl.trim();
       if (raw.length === 0) { return []; }
       if (!raw.startsWith('@js:') && !raw.toLowerCase().startsWith('<js>')) {
@@ -396,13 +396,16 @@ export class ExploreKindParser {
   }
 
   /** 从书源原始 JSON 里取 exploreUrl（本地引擎投影没有这个字段，只能读 sourceJson）。 */
-  static exploreUrlOf(sourceJson: string): string {
-    try {
-      const root = JSON.parse(sourceJson) as Record<string, Object>;
-      const value = root['exploreUrl'];
-      return typeof value === 'string' ? value as string : '';
-    } catch (_) {
+  /**
+   * 取书源的 exploreUrl 文本。
+   *
+   * 上游 `BookSource.exploreUrl: String?`（`BookSource.kt`）是实体自己的列，
+   * 批1 结构对齐后本地 `book_sources.exploreUrl` 也是独立列，不再从 sourceJson 里挖。
+   */
+  static exploreUrlOf(exploreUrl: string | null | undefined): string {
+    if (exploreUrl === undefined || exploreUrl === null) {
       return '';
     }
+    return exploreUrl;
   }
 }

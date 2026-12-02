@@ -1,8 +1,6 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { BookContentProcess, CONTENT_PROCESS_STATUS_DELETED, toContentProcessDisplayItem } from '../model/BookContentProcess';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { BookContentProcessDao } from './dao/BookContentProcessDao';
 
 /**
  * 正文处理记录本地存取；列名与 Android 数据实体保持同名。
@@ -14,15 +12,6 @@ import { RdbSchema } from './RdbSchema';
 export class BookContentProcessRepository {
   private static readonly preferenceName: string = 'legado_book_content_processes';
   private static readonly preferenceKey: string = 'records_v1';
-  private static readonly selectAll: string =
-    'SELECT `id`, `bookUrl`, `chapterIndex`, `kind`, `stage`, `target`, `anchorJson`, `actionJson`, `styleJson`, ' +
-      '`source`, `aiArtifactId`, `sourceContentHash`, `enabled`, `sortOrder`, `status`, `schemaVersion`, ' +
-      '`createdAt`, `updatedAt` FROM `book_content_processes` ORDER BY `sortOrder`, `createdAt`';
-  private static readonly upsertSql: string =
-    'INSERT OR REPLACE INTO `book_content_processes` ' +
-      '(`id`, `bookUrl`, `chapterIndex`, `kind`, `stage`, `target`, `anchorJson`, `actionJson`, `styleJson`, ' +
-      '`source`, `aiArtifactId`, `sourceContentHash`, `enabled`, `sortOrder`, `status`, `schemaVersion`, ' +
-      '`createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
   private static cachedRecords: BookContentProcess[] = [];
   private static loadTask: Promise<void> | undefined = undefined;
 
@@ -47,14 +36,7 @@ export class BookContentProcessRepository {
 
   private static async loadFromDb(context: Context): Promise<void> {
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(BookContentProcessRepository.selectAll);
-      try {
-        BookContentProcessRepository.cachedRecords = BookContentProcessRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      BookContentProcessRepository.cachedRecords = await BookContentProcessDao.all(context);
     } catch (error) {
       console.error(`正文处理记录读取失败：${error instanceof Error ? error.message : String(error)}`);
       BookContentProcessRepository.cachedRecords = [];
@@ -83,15 +65,15 @@ export class BookContentProcessRepository {
    * 把 preferences 老数据搬进 DB，由 RdbMigration 在事务里调用。
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     await BookContentProcessRepository.loadFromPreferences(context);
     const legacy = BookContentProcessRepository.cachedRecords;
     if (legacy.length === 0) { return; }
-    await store.executeSql('DELETE FROM `book_content_processes`');
+    await BookContentProcessDao.deleteAll(context);
     for (let index = 0; index < legacy.length; index++) {
       const item = legacy[index];
       if (item === undefined) { continue; }
-      await store.executeSql(BookContentProcessRepository.upsertSql, BookContentProcessRepository.toArgs(item));
+      await BookContentProcessDao.upsert(context, item);
     }
   }
 
@@ -130,9 +112,7 @@ export class BookContentProcessRepository {
     if (!BookContentProcessRepository.isValid(process)) {
       throw new Error('正文处理记录无效');
     }
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql(BookContentProcessRepository.upsertSql, BookContentProcessRepository.toArgs(process));
+    await BookContentProcessDao.upsert(context, process);
     const next: BookContentProcess[] = BookContentProcessRepository.cachedRecords
       .filter((item: BookContentProcess) => item.id !== process.id)
       .map((item: BookContentProcess): BookContentProcess => BookContentProcessRepository.copyRecord(item));
@@ -143,10 +123,7 @@ export class BookContentProcessRepository {
   /** 启用/停用单条记录，只改 enabled 与 updatedAt 两列。 */
   static async setEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
     const updatedAt = Date.now();
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql('UPDATE `book_content_processes` SET `enabled` = ?, `updatedAt` = ? WHERE `id` = ?',
-      [enabled ? 1 : 0, updatedAt, id]);
+    await BookContentProcessDao.setEnabled(context, id, enabled, updatedAt);
     BookContentProcessRepository.cachedRecords = BookContentProcessRepository.sortRecords(
       BookContentProcessRepository.cachedRecords.map((item: BookContentProcess): BookContentProcess => item.id === id
         ? BookContentProcessRepository.copyWithEnabled(item, enabled, updatedAt)
@@ -156,10 +133,7 @@ export class BookContentProcessRepository {
   /** 软删除单条记录（status 置 3），与上游 markDeleted 一致，不物理删行。 */
   static async markDeleted(context: Context, id: string): Promise<void> {
     const updatedAt = Date.now();
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    await store.executeSql('UPDATE `book_content_processes` SET `status` = ?, `updatedAt` = ? WHERE `id` = ?',
-      [CONTENT_PROCESS_STATUS_DELETED, updatedAt, id]);
+    await BookContentProcessDao.markDeleted(context, id, updatedAt);
     BookContentProcessRepository.cachedRecords = BookContentProcessRepository.sortRecords(
       BookContentProcessRepository.cachedRecords.map((item: BookContentProcess): BookContentProcess => item.id === id
         ? BookContentProcessRepository.copyWithStatus(item, CONTENT_PROCESS_STATUS_DELETED, updatedAt)
@@ -169,82 +143,6 @@ export class BookContentProcessRepository {
   private static sortRecords(records: BookContentProcess[]): BookContentProcess[] {
     return records.sort((left: BookContentProcess, right: BookContentProcess) =>
       left.sortOrder - right.sortOrder || left.createdAt - right.createdAt);
-  }
-
-  /** 把模型摊平成 SQL 绑定参数；顺序必须与 upsertSql 的列顺序一致。 */
-  private static toArgs(item: BookContentProcess): relationalStore.ValueType[] {
-    return [
-      item.id,
-      item.bookUrl,
-      item.chapterIndex === undefined ? null : item.chapterIndex,
-      item.kind,
-      item.stage,
-      item.target,
-      item.anchorJson,
-      item.actionJson,
-      item.styleJson === undefined ? null : item.styleJson,
-      item.source,
-      item.aiArtifactId === undefined ? null : item.aiArtifactId,
-      item.sourceContentHash === undefined ? null : item.sourceContentHash,
-      item.enabled ? 1 : 0,
-      item.sortOrder,
-      item.status,
-      item.schemaVersion,
-      item.createdAt,
-      item.updatedAt
-    ];
-  }
-
-  /** 从结果集读出全部记录。列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): BookContentProcess[] {
-    const idIndex = RdbCodec.column(resultSet, 'id');
-    const bookUrlIndex = RdbCodec.column(resultSet, 'bookUrl');
-    const chapterIndexIndex = RdbCodec.column(resultSet, 'chapterIndex');
-    const kindIndex = RdbCodec.column(resultSet, 'kind');
-    const stageIndex = RdbCodec.column(resultSet, 'stage');
-    const targetIndex = RdbCodec.column(resultSet, 'target');
-    const anchorJsonIndex = RdbCodec.column(resultSet, 'anchorJson');
-    const actionJsonIndex = RdbCodec.column(resultSet, 'actionJson');
-    const styleJsonIndex = RdbCodec.column(resultSet, 'styleJson');
-    const sourceIndex = RdbCodec.column(resultSet, 'source');
-    const aiArtifactIdIndex = RdbCodec.column(resultSet, 'aiArtifactId');
-    const sourceContentHashIndex = RdbCodec.column(resultSet, 'sourceContentHash');
-    const enabledIndex = RdbCodec.column(resultSet, 'enabled');
-    const sortOrderIndex = RdbCodec.column(resultSet, 'sortOrder');
-    const statusIndex = RdbCodec.column(resultSet, 'status');
-    const schemaVersionIndex = RdbCodec.column(resultSet, 'schemaVersion');
-    const createdAtIndex = RdbCodec.column(resultSet, 'createdAt');
-    const updatedAtIndex = RdbCodec.column(resultSet, 'updatedAt');
-    const records: BookContentProcess[] = [];
-    while (resultSet.goToNextRow()) {
-      // 模型里这四列是 `| null`（对齐上游 Kotlin 的 `Int?`/`String?`），
-      // 而 RdbCodec 的可空读取返回 `| undefined`，所以这里显式折成 null。
-      const chapterIndex = RdbCodec.optionalInteger(resultSet, chapterIndexIndex);
-      const styleJson = RdbCodec.optionalText(resultSet, styleJsonIndex);
-      const aiArtifactId = RdbCodec.optionalText(resultSet, aiArtifactIdIndex);
-      const sourceContentHash = RdbCodec.optionalText(resultSet, sourceContentHashIndex);
-      records.push({
-        id: RdbCodec.text(resultSet, idIndex),
-        bookUrl: RdbCodec.text(resultSet, bookUrlIndex),
-        chapterIndex: chapterIndex === undefined ? null : chapterIndex,
-        kind: RdbCodec.text(resultSet, kindIndex),
-        stage: RdbCodec.text(resultSet, stageIndex),
-        target: RdbCodec.text(resultSet, targetIndex),
-        anchorJson: RdbCodec.text(resultSet, anchorJsonIndex),
-        actionJson: RdbCodec.text(resultSet, actionJsonIndex),
-        styleJson: styleJson === undefined ? null : styleJson,
-        source: RdbCodec.text(resultSet, sourceIndex),
-        aiArtifactId: aiArtifactId === undefined ? null : aiArtifactId,
-        sourceContentHash: sourceContentHash === undefined ? null : sourceContentHash,
-        enabled: RdbCodec.boolean(resultSet, enabledIndex, true),
-        sortOrder: RdbCodec.integer(resultSet, sortOrderIndex),
-        status: RdbCodec.integer(resultSet, statusIndex),
-        schemaVersion: RdbCodec.integer(resultSet, schemaVersionIndex),
-        createdAt: RdbCodec.integer(resultSet, createdAtIndex),
-        updatedAt: RdbCodec.integer(resultSet, updatedAtIndex)
-      });
-    }
-    return records;
   }
 
   private static isValid(item: BookContentProcess): boolean {

@@ -1,9 +1,8 @@
-import { preferences, relationalStore } from '@kit.ArkData';
+import { preferences } from '@kit.ArkData';
 import { Book } from '../model/Book';
 import { ReadRecordDetail, ReadRecordRepairReport, ReadRecordSession, ReadRecordSummary, ReadTimeRecord } from '../model/ReadRecord';
-import { RdbCodec } from './RdbCodec';
-import { RdbSchema } from './RdbSchema';
-import { RdbStore } from './RdbStore';
+import { RdbQuery } from './RdbQuery';
+import { ReadRecordDao } from './dao/ReadRecordDao';
 import { LocalPreferencesKeys, LocalPreferencesRepository } from './LocalPreferencesRepository';
 
 /** 由会话派生的两层数据：按日明细与书籍汇总。 */
@@ -51,50 +50,6 @@ export class ReadRecordRepository {
   private static readonly aliasDecisionsKey: string = 'readRecordAliasDecisions';
   /** 归属决定里 key 与 MERGE/KEEP 的分隔符，与上游 ReadRecordAliasDecision.SEPARATOR 一致。 */
   private static readonly aliasDecisionSeparator: string = '\u0001';
-
-  private static readonly selectSessions: string =
-    'SELECT `deviceId`, `bookName`, `bookAuthor`, `bookUrl`, `startTime`, `endTime`, `words` ' +
-      'FROM `readRecordSession`';
-  private static readonly selectDetails: string =
-    'SELECT `deviceId`, `bookName`, `bookAuthor`, `date`, `readTime`, `readWords`, ' +
-      '`firstReadTime`, `lastReadTime` FROM `readRecordDetail`';
-  private static readonly selectSummaries: string =
-    'SELECT `deviceId`, `bookName`, `bookAuthor`, `readTime`, `lastRead` FROM `readRecord`';
-  private static readonly insertSession: string =
-    'INSERT OR REPLACE INTO `readRecordSession` ' +
-      '(`deviceId`, `bookName`, `bookAuthor`, `bookUrl`, `startTime`, `endTime`, `words`) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?)';
-  private static readonly insertDetail: string =
-    'INSERT OR REPLACE INTO `readRecordDetail` ' +
-      '(`deviceId`, `bookName`, `bookAuthor`, `date`, `readTime`, `readWords`, ' +
-      '`firstReadTime`, `lastReadTime`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
-  private static readonly insertSummary: string =
-    'INSERT OR REPLACE INTO `readRecord` ' +
-      '(`deviceId`, `bookName`, `bookAuthor`, `readTime`, `lastRead`) VALUES (?, ?, ?, ?, ?)';
-  private static readonly deleteSessions: string = 'DELETE FROM `readRecordSession`';
-  private static readonly deleteDetails: string = 'DELETE FROM `readRecordDetail`';
-  private static readonly deleteSummaries: string = 'DELETE FROM `readRecord`';
-  private static readonly deleteSessionsByBook: string =
-    'DELETE FROM `readRecordSession` WHERE `bookName` = ? AND `bookAuthor` = ?';
-  private static readonly deleteDetailsByBook: string =
-    'DELETE FROM `readRecordDetail` WHERE `bookName` = ? AND `bookAuthor` = ?';
-  private static readonly deleteSummaryByBook: string =
-    'DELETE FROM `readRecord` WHERE `bookName` = ? AND `bookAuthor` = ?';
-  /** 按会话的完整复合键删一条会话（选择模式的时间线条目）。 */
-  private static readonly deleteSessionByExactKey: string =
-    'DELETE FROM `readRecordSession` WHERE `bookName` = ? AND `bookAuthor` = ? ' +
-    'AND `bookUrl` = ? AND `startTime` = ? AND `endTime` = ?';
-  /**
-   * 按「设备 + 书名 + 作者 + 自然日」删该日的会话（选择模式的汇总条目）。
-   * 日期口径与上游 ReadRecordDao.kt:355-366 一致：用 localtime 把 startTime 转成 yyyy-MM-dd 后比较。
-   */
-  private static readonly deleteSessionsByBookAndDate: string =
-    'DELETE FROM `readRecordSession` WHERE `deviceId` = ? AND `bookName` = ? AND `bookAuthor` = ? ' +
-    "AND STRFTIME('%Y-%m-%d', datetime(`startTime` / 1000, 'unixepoch', 'localtime')) = ?";
-  /** 单独禁用判定：取精确命中行与全部禁用行，由调用方按文件名派生规则比对。 */
-  private static readonly selectDisableReadRecord: string =
-    'SELECT `bookUrl`, `disableReadRecord` FROM `books` ' +
-    'WHERE `bookUrl` = ? OR `disableReadRecord` = 1';
 
   /** 一次阅读不足这个时长就不记账，对应上游 ReadBook.MIN_READ_DURATION。 */
   static readonly minimumReadDurationMs: number = 10 * 1000;
@@ -170,14 +125,7 @@ export class ReadRecordRepository {
 
   static async loadSessions(context: Context): Promise<ReadRecordSession[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(ReadRecordRepository.selectSessions);
-      try {
-        return ReadRecordRepository.readSessions(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      return ReadRecordRepository.readSessions(await ReadRecordDao.allSession(context));
     } catch (_) {
       return [];
     }
@@ -185,14 +133,7 @@ export class ReadRecordRepository {
 
   static async loadDetails(context: Context): Promise<ReadRecordDetail[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(ReadRecordRepository.selectDetails);
-      try {
-        return ReadRecordRepository.readDetails(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      return ReadRecordRepository.readDetails(await ReadRecordDao.allDetail(context));
     } catch (_) {
       return [];
     }
@@ -211,93 +152,39 @@ export class ReadRecordRepository {
 
   static async loadSummaries(context: Context): Promise<ReadRecordSummary[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(ReadRecordRepository.selectSummaries);
-      try {
-        return ReadRecordRepository.readSummaries(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      return ReadRecordRepository.readSummaries(await ReadRecordDao.all(context));
     } catch (_) {
       return [];
     }
   }
 
-  /** 结果集 → 会话列表。列名与 selectSessions 一致，`words` 列读成 chapterIndex。 */
-  private static readSessions(resultSet: relationalStore.ResultSet): ReadRecordSession[] {
-    const deviceIdIndex = RdbCodec.column(resultSet, 'deviceId');
-    const bookNameIndex = RdbCodec.column(resultSet, 'bookName');
-    const bookAuthorIndex = RdbCodec.column(resultSet, 'bookAuthor');
-    const bookUrlIndex = RdbCodec.column(resultSet, 'bookUrl');
-    const startTimeIndex = RdbCodec.column(resultSet, 'startTime');
-    const endTimeIndex = RdbCodec.column(resultSet, 'endTime');
-    const wordsIndex = RdbCodec.column(resultSet, 'words');
+  /** 会话行 → 会话列表。丢掉起止倒置的坏行，按结束时间倒序。 */
+  private static readSessions(rows: ReadRecordSession[]): ReadRecordSession[] {
     const sessions: ReadRecordSession[] = [];
-    while (resultSet.goToNextRow()) {
-      const startTime = RdbCodec.integer(resultSet, startTimeIndex);
-      const endTime = RdbCodec.integer(resultSet, endTimeIndex);
+    for (const row of rows) {
       // 起止时间倒置的行直接丢掉：它们是历史数据里的坏行，参与统计只会让时长变成负数
-      if (endTime <= startTime) { continue; }
-      sessions.push({
-        deviceId: RdbCodec.text(resultSet, deviceIdIndex),
-        bookName: RdbCodec.text(resultSet, bookNameIndex),
-        bookAuthor: RdbCodec.text(resultSet, bookAuthorIndex),
-        bookUrl: RdbCodec.text(resultSet, bookUrlIndex),
-        startTime: startTime,
-        endTime: endTime,
-        chapterIndex: RdbCodec.integer(resultSet, wordsIndex)
-      });
+      if (row.endTime <= row.startTime) { continue; }
+      sessions.push(row);
     }
     return sessions.sort((left: ReadRecordSession, right: ReadRecordSession) => right.endTime - left.endTime);
   }
 
-  /** 结果集 → 按日明细。列名与 selectDetails 一致。 */
-  private static readDetails(resultSet: relationalStore.ResultSet): ReadRecordDetail[] {
-    const deviceIdIndex = RdbCodec.column(resultSet, 'deviceId');
-    const bookNameIndex = RdbCodec.column(resultSet, 'bookName');
-    const bookAuthorIndex = RdbCodec.column(resultSet, 'bookAuthor');
-    const dateIndex = RdbCodec.column(resultSet, 'date');
-    const readTimeIndex = RdbCodec.column(resultSet, 'readTime');
-    const readWordsIndex = RdbCodec.column(resultSet, 'readWords');
-    const firstReadTimeIndex = RdbCodec.column(resultSet, 'firstReadTime');
-    const lastReadTimeIndex = RdbCodec.column(resultSet, 'lastReadTime');
+  /** 明细行 → 按日明细。丢掉零时长的坏行，按日期倒序。 */
+  private static readDetails(rows: ReadRecordDetail[]): ReadRecordDetail[] {
     const details: ReadRecordDetail[] = [];
-    while (resultSet.goToNextRow()) {
-      const readTime = RdbCodec.integer(resultSet, readTimeIndex);
-      if (readTime <= 0) { continue; }
-      details.push({
-        deviceId: RdbCodec.text(resultSet, deviceIdIndex),
-        bookName: RdbCodec.text(resultSet, bookNameIndex),
-        bookAuthor: RdbCodec.text(resultSet, bookAuthorIndex),
-        date: RdbCodec.text(resultSet, dateIndex),
-        readTime: readTime,
-        readWords: RdbCodec.integer(resultSet, readWordsIndex),
-        firstReadTime: RdbCodec.integer(resultSet, firstReadTimeIndex),
-        lastReadTime: RdbCodec.integer(resultSet, lastReadTimeIndex)
-      });
+    for (const row of rows) {
+      if (row.readTime <= 0) { continue; }
+      details.push(row);
     }
     return details.sort((left: ReadRecordDetail, right: ReadRecordDetail) => right.date.localeCompare(left.date));
   }
 
-  /** 结果集 → 书籍汇总。列名与 selectSummaries 一致。 */
-  private static readSummaries(resultSet: relationalStore.ResultSet): ReadRecordSummary[] {
-    const deviceIdIndex = RdbCodec.column(resultSet, 'deviceId');
-    const bookNameIndex = RdbCodec.column(resultSet, 'bookName');
-    const bookAuthorIndex = RdbCodec.column(resultSet, 'bookAuthor');
-    const readTimeIndex = RdbCodec.column(resultSet, 'readTime');
-    const lastReadIndex = RdbCodec.column(resultSet, 'lastRead');
+  /** 汇总行 → 书籍汇总。丢掉零时长的坏行，按最后阅读时间倒序。 */
+  private static readSummaries(rows: ReadRecordSummary[]): ReadRecordSummary[] {
     const summaries: ReadRecordSummary[] = [];
-    while (resultSet.goToNextRow()) {
-      const readTime = RdbCodec.integer(resultSet, readTimeIndex);
-      if (readTime <= 0) { continue; }
-      summaries.push({
-        deviceId: RdbCodec.text(resultSet, deviceIdIndex),
-        bookName: RdbCodec.text(resultSet, bookNameIndex),
-        bookAuthor: RdbCodec.text(resultSet, bookAuthorIndex),
-        readTime: readTime,
-        lastRead: RdbCodec.integer(resultSet, lastReadIndex)
-      });
+    for (const row of rows) {
+      if (row.readTime <= 0) { continue; }
+      summaries.push(row);
     }
     return summaries.sort((left: ReadRecordSummary, right: ReadRecordSummary) => right.lastRead - left.lastRead);
   }
@@ -429,17 +316,12 @@ export class ReadRecordRepository {
 
   /** 删会话行并按剩余会话整体重算明细与汇总；会话是权威源，删派生行会被重算写回。 */
   private static async deleteSessionsAndRebuild(
-    context: Context, sql: string, args: relationalStore.ValueType[]
+    context: Context, remove: () => Promise<void>
   ): Promise<void> {
     await ReadRecordRepository.saveQueue;
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      await store.executeSql(sql, args);
-      store.commit();
+      await RdbQuery.inTransaction(context, remove);
     } catch (error) {
-      store.rollBack();
       throw new Error(`删除阅读记录失败：${(error as Error).message}`);
     }
     const sessions = await ReadRecordRepository.loadSessions(context);
@@ -448,25 +330,27 @@ export class ReadRecordRepository {
 
   /** 单条删除：时间线条目按会话复合键定位。 */
   static async deleteSessionById(context: Context, session: ReadRecordSession): Promise<void> {
-    await ReadRecordRepository.deleteSessionsAndRebuild(context, ReadRecordRepository.deleteSessionByExactKey, [
-      session.bookName, session.bookAuthor, session.bookUrl, session.startTime, session.endTime
-    ]);
+    await ReadRecordRepository.deleteSessionsAndRebuild(context, async (): Promise<void> => {
+      await ReadRecordDao.deleteSessionsByExactKey(context, session.bookName, session.bookAuthor,
+        session.bookUrl, session.startTime, session.endTime);
+    });
   }
 
   /** 单条删除：汇总条目按（设备, 书名, 作者, 日期）删该日的底层会话。 */
   static async deleteDetailByIdKey(
     context: Context, deviceId: string, bookName: string, bookAuthor: string, date: string
   ): Promise<void> {
-    await ReadRecordRepository.deleteSessionsAndRebuild(context, ReadRecordRepository.deleteSessionsByBookAndDate, [
-      deviceId, bookName, bookAuthor, date
-    ]);
+    await ReadRecordRepository.deleteSessionsAndRebuild(context, async (): Promise<void> => {
+      await ReadRecordDao.deleteSessionsByBookAndDate(context, deviceId, bookName, bookAuthor, date);
+    });
   }
 
   /** 单条删除：最后阅读条目按（书名, 作者）删这本书的全部会话。 */
   static async deleteSummaryByKey(context: Context, bookName: string, bookAuthor: string): Promise<void> {
-    await ReadRecordRepository.deleteSessionsAndRebuild(context, ReadRecordRepository.deleteSessionsByBook, [
-      bookName, bookAuthor
-    ]);
+    await ReadRecordRepository.deleteSessionsAndRebuild(context, async (): Promise<void> => {
+      await ReadRecordDao.deleteSessionsByBook(context, ReadRecordRepository.localRecordDeviceId,
+        bookName, bookAuthor);
+    });
   }
 
   // ---------------------------------------------------------------- 单书禁用
@@ -496,28 +380,20 @@ export class ReadRecordRepository {
   static async isBookReadRecordDisabled(context: Context, bookUrl: string): Promise<boolean> {
     if (bookUrl.length === 0) { return false; }
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(ReadRecordRepository.selectDisableReadRecord, [bookUrl]);
-      try {
-        const urlIndex = RdbCodec.column(resultSet, 'bookUrl');
-        const disabledIndex = RdbCodec.column(resultSet, 'disableReadRecord');
-        while (resultSet.goToNextRow()) {
-          if (!RdbCodec.boolean(resultSet, disabledIndex, false)) { continue; }
-          const path = RdbCodec.text(resultSet, urlIndex);
-          // 会话的 bookUrl 是 Book.id（文件名去扩展名），books 列存完整路径，
-          // 两边按同一套派生规则比对，避免前缀同名书误命中。
-          if (path === bookUrl || ReadRecordRepository.idFromBookUrl(path) === bookUrl) { return true; }
+      const rows = await ReadRecordDao.selectDisableReadRecordRows(context, bookUrl);
+      for (const row of rows) {
+        if (!row.disableReadRecord) { continue; }
+        // 会话的 bookUrl 是 Book.id（文件名去扩展名），books 列存完整路径，
+        // 两边按同一套派生规则比对，避免前缀同名书误命中。
+        if (row.bookUrl === bookUrl || ReadRecordRepository.idFromBookUrl(row.bookUrl) === bookUrl) {
+          return true;
         }
-        return false;
-      } finally {
-        resultSet.close();
       }
+      return false;
     } catch (_) {
       return false;
     }
   }
-
 
   // ---------------------------------------------------------------- 会话
 
@@ -619,12 +495,7 @@ export class ReadRecordRepository {
         item.bookAuthor === normalized.bookAuthor && item.startTime === normalized.startTime &&
         item.endTime === normalized.endTime);
       if (exists) { return false; }
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      await store.executeSql(ReadRecordRepository.insertSession, [
-        normalized.deviceId, normalized.bookName, normalized.bookAuthor, normalized.bookUrl,
-        normalized.startTime, normalized.endTime, normalized.chapterIndex
-      ]);
+      await ReadRecordDao.insertSession(context, normalized);
       sessions.push(normalized);
       sessions.sort((left: ReadRecordSession, right: ReadRecordSession) => left.startTime - right.startTime);
       await ReadRecordRepository.rebuildDetailsAndSummaries(context, sessions);
@@ -695,16 +566,13 @@ export class ReadRecordRepository {
 
   /** 按会话重算并写回明细与汇总两张派生表。 */
   private static async rebuildDetailsAndSummaries(context: Context, sessions: ReadRecordSession[]): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     // 明细与汇总都是派生数据，重算就是整表替换：一个事务内先清空再逐行写入，
     // 中途失败整体回滚，不会留下「会话已写、派生层还是旧的」的中间态。
-    store.beginTransaction();
     try {
-      await ReadRecordRepository.rewriteDerived(store, sessions);
-      store.commit();
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await ReadRecordRepository.rewriteDerived(context, sessions);
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`阅读记录重算失败：${(error as Error).message}`);
     }
   }
@@ -714,24 +582,14 @@ export class ReadRecordRepository {
    *
    * 不开事务：调用方负责（运行期路径自己开事务，搬迁路径由 RdbMigration 开）。
    */
-  private static async rewriteDerived(
-    store: relationalStore.RdbStore,
-    sessions: ReadRecordSession[]
-  ): Promise<void> {
+  private static async rewriteDerived(context: Context, sessions: ReadRecordSession[]): Promise<void> {
     const derived = ReadRecordRepository.computeDerived(sessions);
-    await store.executeSql(ReadRecordRepository.deleteDetails);
+    await ReadRecordDao.clearReadRecordDetails(context);
     for (const detail of derived.details) {
-      await store.executeSql(ReadRecordRepository.insertDetail, [
-        detail.deviceId, detail.bookName, detail.bookAuthor, detail.date,
-        detail.readTime, detail.readWords, detail.firstReadTime, detail.lastReadTime
-      ]);
+      await ReadRecordDao.insertDetail(context, detail);
     }
-    await store.executeSql(ReadRecordRepository.deleteSummaries);
-    for (const summary of derived.summaries) {
-      await store.executeSql(ReadRecordRepository.insertSummary, [
-        summary.deviceId, summary.bookName, summary.bookAuthor, summary.readTime, summary.lastRead
-      ]);
-    }
+    await ReadRecordDao.clearReadRecords(context);
+    await ReadRecordDao.insert(context, derived.summaries);
   }
 
   /**
@@ -874,20 +732,14 @@ export class ReadRecordRepository {
    * 日常追加走 saveSession 的单行 INSERT。
    */
   private static async replaceSessions(context: Context, sessions: ReadRecordSession[]): Promise<void> {
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      await store.executeSql(ReadRecordRepository.deleteSessions);
-      for (const item of sessions) {
-        await store.executeSql(ReadRecordRepository.insertSession, [
-          item.deviceId, item.bookName, item.bookAuthor, item.bookUrl,
-          item.startTime, item.endTime, item.chapterIndex
-        ]);
-      }
-      store.commit();
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await ReadRecordDao.clearReadRecordSessions(context);
+        for (const item of sessions) {
+          await ReadRecordDao.insertSession(context, item);
+        }
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`阅读会话写入失败：${(error as Error).message}`);
     }
   }
@@ -1037,17 +889,14 @@ export class ReadRecordRepository {
   static async clearAll(context: Context): Promise<void> {
     await ReadRecordRepository.saveQueue;
     ReadRecordRepository.discardActive();
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     // 三张表一起清，放在一个事务里：上游 clearReadRecords 同样是事务内清三表
-    store.beginTransaction();
     try {
-      await store.executeSql(ReadRecordRepository.deleteSessions);
-      await store.executeSql(ReadRecordRepository.deleteDetails);
-      await store.executeSql(ReadRecordRepository.deleteSummaries);
-      store.commit();
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await ReadRecordDao.clearReadRecordSessions(context);
+        await ReadRecordDao.clearReadRecordDetails(context);
+        await ReadRecordDao.clearReadRecords(context);
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`清空阅读记录失败：${(error as Error).message}`);
     }
   }
@@ -1062,16 +911,13 @@ export class ReadRecordRepository {
     await ReadRecordRepository.saveQueue;
     const name = ReadRecordRepository.normalizeIdentity(bookName);
     const author = ReadRecordRepository.normalizeIdentity(bookAuthor);
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      await store.executeSql(ReadRecordRepository.deleteSessionsByBook, [name, author]);
-      await store.executeSql(ReadRecordRepository.deleteDetailsByBook, [name, author]);
-      await store.executeSql(ReadRecordRepository.deleteSummaryByBook, [name, author]);
-      store.commit();
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        await ReadRecordDao.deleteSessionByName(context, name, author);
+        await ReadRecordDao.deleteDetailByName(context, name, author);
+        await ReadRecordDao.deleteByName(context, name, author);
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`删除阅读记录失败：${(error as Error).message}`);
     }
   }
@@ -1204,129 +1050,90 @@ export class ReadRecordRepository {
     const canonicalDetails: ReadRecordDetail[] = ReadRecordRepository.canonicalDetails(details);
     const canonicalSessions: ReadRecordSession[] = ReadRecordRepository.canonicalSessions(sessions);
     await ReadRecordRepository.saveQueue;
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
-    store.beginTransaction();
     try {
-      // 汇总：与现有行合并，取较大时长/最后阅读时间。
-      const existingSummaries = await store.querySql(ReadRecordRepository.selectSummaries);
-      let summaryRows: ReadRecordSummary[] = [];
-      try {
-        summaryRows = ReadRecordRepository.readSummaries(existingSummaries);
-      } finally {
-        existingSummaries.close();
-      }
-      const mergedSummaries: Map<string, ReadRecordSummary> = new Map<string, ReadRecordSummary>();
-      for (const item of summaryRows) {
-        mergedSummaries.set(`${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}`, item);
-      }
-      for (const item of canonicalSummaries) {
-        const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}`;
-        const found = mergedSummaries.get(key);
-        if (found === undefined) {
-          mergedSummaries.set(key, item);
-        } else {
-          mergedSummaries.set(key, {
-            deviceId: found.deviceId, bookName: found.bookName, bookAuthor: found.bookAuthor,
-            readTime: Math.max(found.readTime, item.readTime),
-            lastRead: Math.max(found.lastRead, item.lastRead)
-          });
+      // 读现有三张表 → 合并 → 整表写回，全程一个事务：
+      // 中途失败回滚，库里不会留下「会话已换、派生层还是旧的」这种半成品。
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        // 汇总：与现有行合并，取较大时长/最后阅读时间。
+        const summaryRows: ReadRecordSummary[] =
+          ReadRecordRepository.readSummaries(await ReadRecordDao.all(context));
+        const mergedSummaries: Map<string, ReadRecordSummary> = new Map<string, ReadRecordSummary>();
+        for (const item of summaryRows) {
+          mergedSummaries.set(`${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}`, item);
         }
-      }
-
-      // 明细：与现有行合并，四个统计值取较大/较小正数值。
-      const existingDetails = await store.querySql(ReadRecordRepository.selectDetails);
-      let detailRows: ReadRecordDetail[] = [];
-      try {
-        detailRows = ReadRecordRepository.readDetails(existingDetails);
-      } finally {
-        existingDetails.close();
-      }
-      const mergedDetails: Map<string, ReadRecordDetail> = new Map<string, ReadRecordDetail>();
-      for (const item of detailRows) {
-        mergedDetails.set(`${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}\u0000${item.date}`, item);
-      }
-      for (const item of canonicalDetails) {
-        const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}\u0000${item.date}`;
-        const found = mergedDetails.get(key);
-        if (found === undefined) {
-          mergedDetails.set(key, item);
-        } else {
-          mergedDetails.set(key, {
-            deviceId: found.deviceId, bookName: found.bookName, bookAuthor: found.bookAuthor,
-            date: found.date,
-            readTime: Math.max(found.readTime, item.readTime),
-            readWords: Math.max(found.readWords, item.readWords),
-            firstReadTime: ReadRecordRepository.minPositive(found.firstReadTime, item.firstReadTime),
-            lastReadTime: Math.max(found.lastReadTime, item.lastReadTime)
-          });
+        for (const item of canonicalSummaries) {
+          const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}`;
+          const found = mergedSummaries.get(key);
+          if (found === undefined) {
+            mergedSummaries.set(key, item);
+          } else {
+            mergedSummaries.set(key, ReadRecordRepository.mergeSummaryMax(found, item));
+          }
         }
-      }
 
-      // 会话：按完整身份跳过已有副本。
-      const existingSessions = await store.querySql(ReadRecordRepository.selectSessions);
-      let sessionRows: ReadRecordSession[] = [];
-      try {
-        sessionRows = ReadRecordRepository.readSessions(existingSessions);
-      } finally {
-        existingSessions.close();
-      }
-      const seen: Set<string> = new Set<string>();
-      const mergedSessions: ReadRecordSession[] = [];
-      for (const item of sessionRows) {
-        seen.add(ReadRecordRepository.sessionIdentity(item));
-        mergedSessions.push(item);
-      }
-      for (const item of canonicalSessions) {
-        const key = ReadRecordRepository.sessionIdentity(item);
-        if (seen.has(key)) { continue; }
-        seen.add(key);
-        mergedSessions.push(item);
-      }
+        // 明细：与现有行合并，四个统计值取较大/较小正数值。
+        const detailRows: ReadRecordDetail[] =
+          ReadRecordRepository.readDetails(await ReadRecordDao.allDetail(context));
+        const mergedDetails: Map<string, ReadRecordDetail> = new Map<string, ReadRecordDetail>();
+        for (const item of detailRows) {
+          mergedDetails.set(`${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}\u0000${item.date}`, item);
+        }
+        for (const item of canonicalDetails) {
+          const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}\u0000${item.date}`;
+          const found = mergedDetails.get(key);
+          if (found === undefined) {
+            mergedDetails.set(key, item);
+          } else {
+            mergedDetails.set(key, ReadRecordRepository.mergeDetailMax(found, item));
+          }
+        }
 
-      // 派生层由会话重算；没有会话支撑的历史汇总/明细沿用导入值（对齐上游 reconcile）。
-      // 合并口径是「取大值」而不是覆盖：会话算出来的时长可能小于库里已有的历史累计
-      // （旧版备份只有汇总没有会话），覆盖会让时长缩水。上游 reconcileRestoredReadRecordTotals
-      // 同样是 maxOf(record.readTime, sessions.sumOf { ... })。
-      const derived = ReadRecordRepository.computeDerived(mergedSessions);
-      const finalDetails: Map<string, ReadRecordDetail> = new Map<string, ReadRecordDetail>(mergedDetails);
-      for (const item of derived.details) {
-        const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}\u0000${item.date}`;
-        const found = finalDetails.get(key);
-        finalDetails.set(key, found === undefined ? item : ReadRecordRepository.mergeDetailMax(found, item));
-      }
-      const finalSummaries: Map<string, ReadRecordSummary> = new Map<string, ReadRecordSummary>(mergedSummaries);
-      for (const item of derived.summaries) {
-        const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}`;
-        const found = finalSummaries.get(key);
-        finalSummaries.set(key, found === undefined ? item : ReadRecordRepository.mergeSummaryMax(found, item));
-      }
-      const detailList: ReadRecordDetail[] = Array.from(finalDetails.values());
-      const summaryList: ReadRecordSummary[] = Array.from(finalSummaries.values());
+        // 会话：按完整身份跳过已有副本。
+        const sessionRows: ReadRecordSession[] =
+          ReadRecordRepository.readSessions(await ReadRecordDao.allSession(context));
+        const seen: Set<string> = new Set<string>();
+        const mergedSessions: ReadRecordSession[] = [];
+        for (const item of sessionRows) {
+          seen.add(ReadRecordRepository.sessionIdentity(item));
+          mergedSessions.push(item);
+        }
+        for (const item of canonicalSessions) {
+          const key = ReadRecordRepository.sessionIdentity(item);
+          if (seen.has(key)) { continue; }
+          seen.add(key);
+          mergedSessions.push(item);
+        }
 
-      await store.executeSql(ReadRecordRepository.deleteSessions);
-      for (const item of mergedSessions) {
-        await store.executeSql(ReadRecordRepository.insertSession, [
-          item.deviceId, item.bookName, item.bookAuthor, item.bookUrl,
-          item.startTime, item.endTime, item.chapterIndex
-        ]);
-      }
-      await store.executeSql(ReadRecordRepository.deleteDetails);
-      for (const item of detailList) {
-        await store.executeSql(ReadRecordRepository.insertDetail, [
-          item.deviceId, item.bookName, item.bookAuthor, item.date,
-          item.readTime, item.readWords, item.firstReadTime, item.lastReadTime
-        ]);
-      }
-      await store.executeSql(ReadRecordRepository.deleteSummaries);
-      for (const item of summaryList) {
-        await store.executeSql(ReadRecordRepository.insertSummary, [
-          item.deviceId, item.bookName, item.bookAuthor, item.readTime, item.lastRead
-        ]);
-      }
-      store.commit();
+        // 派生层由会话重算；没有会话支撑的历史汇总/明细沿用导入值（对齐上游 reconcile）。
+        // 合并口径是「取大值」而不是覆盖：会话算出来的时长可能小于库里已有的历史累计
+        // （旧版备份只有汇总没有会话），覆盖会让时长缩水。上游 reconcileRestoredReadRecordTotals
+        // 同样是 maxOf(record.readTime, sessions.sumOf { ... })。
+        const derived = ReadRecordRepository.computeDerived(mergedSessions);
+        const finalDetails: Map<string, ReadRecordDetail> = new Map<string, ReadRecordDetail>(mergedDetails);
+        for (const item of derived.details) {
+          const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}\u0000${item.date}`;
+          const found = finalDetails.get(key);
+          finalDetails.set(key, found === undefined ? item : ReadRecordRepository.mergeDetailMax(found, item));
+        }
+        const finalSummaries: Map<string, ReadRecordSummary> = new Map<string, ReadRecordSummary>(mergedSummaries);
+        for (const item of derived.summaries) {
+          const key = `${item.deviceId}\u0000${item.bookName}\u0000${item.bookAuthor}`;
+          const found = finalSummaries.get(key);
+          finalSummaries.set(key, found === undefined ? item : ReadRecordRepository.mergeSummaryMax(found, item));
+        }
+
+        await ReadRecordDao.clearReadRecordSessions(context);
+        for (const item of mergedSessions) {
+          await ReadRecordDao.insertSession(context, item);
+        }
+        await ReadRecordDao.clearReadRecordDetails(context);
+        for (const item of finalDetails.values()) {
+          await ReadRecordDao.insertDetail(context, item);
+        }
+        await ReadRecordDao.clearReadRecords(context);
+        await ReadRecordDao.insert(context, Array.from(finalSummaries.values()));
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`阅读记录恢复失败：${(error as Error).message}`);
     }
   }
@@ -1370,99 +1177,83 @@ export class ReadRecordRepository {
    */
   static async reconcileRestoredReadRecordTotals(context: Context): Promise<number> {
     await ReadRecordRepository.saveQueue;
-    const store = await RdbStore.getStore(context);
-    await RdbSchema.ensure(store);
     let touched: number = 0;
-    store.beginTransaction();
     try {
-      const sessionResult = await store.querySql(ReadRecordRepository.selectSessions);
-      let sessions: ReadRecordSession[] = [];
-      try {
-        sessions = ReadRecordRepository.readSessions(sessionResult);
-      } finally {
-        sessionResult.close();
-      }
-      // 书名+作者 -> 该书的全部会话
-      const sessionsByBook: Map<string, ReadRecordSession[]> = new Map<string, ReadRecordSession[]>();
-      for (const session of sessions) {
-        const key = `${session.bookName}\u0000${session.bookAuthor}`;
-        const bucket = sessionsByBook.get(key);
-        if (bucket === undefined) {
-          sessionsByBook.set(key, [session]);
-        } else {
-          bucket.push(session);
-        }
-      }
-
-      const summaryResult = await store.querySql(ReadRecordRepository.selectSummaries);
-      let summaries: ReadRecordSummary[] = [];
-      try {
-        summaries = ReadRecordRepository.readSummaries(summaryResult);
-      } finally {
-        summaryResult.close();
-      }
-      for (const record of summaries) {
-        const bookSessions = sessionsByBook.get(`${record.bookName}\u0000${record.bookAuthor}`);
-        if (bookSessions === undefined || bookSessions.length === 0) { continue; }
-        let sessionTime: number = 0;
-        let sessionLast: number = 0;
-        for (const session of bookSessions) {
-          sessionTime += Math.max(0, session.endTime - session.startTime);
-          sessionLast = Math.max(sessionLast, session.endTime);
-        }
-        const readTime = Math.max(record.readTime, sessionTime);
-        const lastRead = Math.max(record.lastRead, sessionLast);
-        if (readTime === record.readTime && lastRead === record.lastRead) { continue; }
-        await store.executeSql(ReadRecordRepository.insertSummary, [
-          record.deviceId, record.bookName, record.bookAuthor, readTime, lastRead
-        ]);
-        touched += 1;
-      }
-
-      const detailResult = await store.querySql(ReadRecordRepository.selectDetails);
-      let details: ReadRecordDetail[] = [];
-      try {
-        details = ReadRecordRepository.readDetails(detailResult);
-      } finally {
-        detailResult.close();
-      }
-      for (const detail of details) {
-        const bookSessions = sessionsByBook.get(`${detail.bookName}\u0000${detail.bookAuthor}`);
-        if (bookSessions === undefined || bookSessions.length === 0) { continue; }
-        let sessionTime: number = 0;
-        let sessionWords: number = 0;
-        let firstRead: number = 0;
-        let lastRead: number = 0;
-        for (const session of bookSessions) {
-          const segments = ReadRecordRepository.splitByDate(session);
-          const duration = segments.get(detail.date) ?? 0;
-          if (duration <= 0) { continue; }
-          sessionTime += duration;
-          if (ReadRecordRepository.isStartDate(session, detail.date)) {
-            sessionWords += session.chapterIndex;
+      await RdbQuery.inTransaction(context, async (): Promise<void> => {
+        const sessions: ReadRecordSession[] =
+          ReadRecordRepository.readSessions(await ReadRecordDao.allSession(context));
+        // 书名+作者 -> 该书的全部会话
+        const sessionsByBook: Map<string, ReadRecordSession[]> = new Map<string, ReadRecordSession[]>();
+        for (const session of sessions) {
+          const key = `${session.bookName}\u0000${session.bookAuthor}`;
+          const bucket = sessionsByBook.get(key);
+          if (bucket === undefined) {
+            sessionsByBook.set(key, [session]);
+          } else {
+            bucket.push(session);
           }
-          const bounds = ReadRecordRepository.boundsOnDate(session, detail.date);
-          firstRead = ReadRecordRepository.minPositive(firstRead, bounds[0]);
-          lastRead = Math.max(lastRead, bounds[1]);
         }
-        if (sessionTime <= 0 && sessionWords <= 0) { continue; }
-        const readTime = Math.max(detail.readTime, sessionTime);
-        const readWords = Math.max(detail.readWords, sessionWords);
-        const firstReadTime = ReadRecordRepository.minPositive(detail.firstReadTime, firstRead);
-        const lastReadTime = Math.max(detail.lastReadTime, lastRead);
-        if (readTime === detail.readTime && readWords === detail.readWords &&
-          firstReadTime === detail.firstReadTime && lastReadTime === detail.lastReadTime) {
-          continue;
+
+        const summaries: ReadRecordSummary[] =
+          ReadRecordRepository.readSummaries(await ReadRecordDao.all(context));
+        for (const record of summaries) {
+          const bookSessions = sessionsByBook.get(`${record.bookName}\u0000${record.bookAuthor}`);
+          if (bookSessions === undefined || bookSessions.length === 0) { continue; }
+          let sessionTime: number = 0;
+          let sessionLast: number = 0;
+          for (const session of bookSessions) {
+            sessionTime += Math.max(0, session.endTime - session.startTime);
+            sessionLast = Math.max(sessionLast, session.endTime);
+          }
+          const readTime = Math.max(record.readTime, sessionTime);
+          const lastRead = Math.max(record.lastRead, sessionLast);
+          if (readTime === record.readTime && lastRead === record.lastRead) { continue; }
+          await ReadRecordDao.insert(context, [{
+            deviceId: record.deviceId, bookName: record.bookName, bookAuthor: record.bookAuthor,
+            readTime: readTime, lastRead: lastRead
+          }]);
+          touched += 1;
         }
-        await store.executeSql(ReadRecordRepository.insertDetail, [
-          detail.deviceId, detail.bookName, detail.bookAuthor, detail.date,
-          readTime, readWords, firstReadTime, lastReadTime
-        ]);
-        touched += 1;
-      }
-      store.commit();
+
+        const details: ReadRecordDetail[] =
+          ReadRecordRepository.readDetails(await ReadRecordDao.allDetail(context));
+        for (const detail of details) {
+          const bookSessions = sessionsByBook.get(`${detail.bookName}\u0000${detail.bookAuthor}`);
+          if (bookSessions === undefined || bookSessions.length === 0) { continue; }
+          let sessionTime: number = 0;
+          let sessionWords: number = 0;
+          let firstRead: number = 0;
+          let lastRead: number = 0;
+          for (const session of bookSessions) {
+            const segments = ReadRecordRepository.splitByDate(session);
+            const duration = segments.get(detail.date) ?? 0;
+            if (duration <= 0) { continue; }
+            sessionTime += duration;
+            if (ReadRecordRepository.isStartDate(session, detail.date)) {
+              sessionWords += session.chapterIndex;
+            }
+            const bounds = ReadRecordRepository.boundsOnDate(session, detail.date);
+            firstRead = ReadRecordRepository.minPositive(firstRead, bounds[0]);
+            lastRead = Math.max(lastRead, bounds[1]);
+          }
+          if (sessionTime <= 0 && sessionWords <= 0) { continue; }
+          const readTime = Math.max(detail.readTime, sessionTime);
+          const readWords = Math.max(detail.readWords, sessionWords);
+          const firstReadTime = ReadRecordRepository.minPositive(detail.firstReadTime, firstRead);
+          const lastReadTime = Math.max(detail.lastReadTime, lastRead);
+          if (readTime === detail.readTime && readWords === detail.readWords &&
+            firstReadTime === detail.firstReadTime && lastReadTime === detail.lastReadTime) {
+            continue;
+          }
+          await ReadRecordDao.insertDetail(context, {
+            deviceId: detail.deviceId, bookName: detail.bookName, bookAuthor: detail.bookAuthor,
+            date: detail.date, readTime: readTime, readWords: readWords,
+            firstReadTime: firstReadTime, lastReadTime: lastReadTime
+          });
+          touched += 1;
+        }
+      });
     } catch (error) {
-      store.rollBack();
       throw new Error(`阅读记录汇总重算失败：${(error as Error).message}`);
     }
     return touched;
@@ -1539,15 +1330,10 @@ export class ReadRecordRepository {
    *
    * 返回本次新增的会话条数。
    */
-  static async migrateLegacyInto(context: Context, store: relationalStore.RdbStore): Promise<number> {
+  static async migrateLegacyInto(context: Context): Promise<number> {
     // 当前库里已有的会话（含 migrateFromPreferences 刚写进去的），用于去重
-    const resultSet = await store.querySql(ReadRecordRepository.selectSessions);
-    let sessions: ReadRecordSession[] = [];
-    try {
-      sessions = ReadRecordRepository.readSessions(resultSet);
-    } finally {
-      resultSet.close();
-    }
+    const sessions: ReadRecordSession[] =
+      ReadRecordRepository.readSessions(await ReadRecordDao.allSession(context));
     const existing: Set<string> = new Set<string>();
     for (const item of sessions) {
       existing.add(`${item.bookUrl}\u0000${item.startTime}\u0000${item.endTime}`);
@@ -1579,10 +1365,7 @@ export class ReadRecordRepository {
           chapterIndex: 0
         };
         sessions.push(session);
-        await store.executeSql(ReadRecordRepository.insertSession, [
-          session.deviceId, session.bookName, session.bookAuthor, session.bookUrl,
-          session.startTime, session.endTime, session.chapterIndex
-        ]);
+        await ReadRecordDao.insertSession(context, session);
         migrated += 1;
       } catch (_) {
         continue;
@@ -1590,7 +1373,7 @@ export class ReadRecordRepository {
     }
     // 派生层只要会话有变化就整体重算一次，搬完三张表就是自洽的
     if (migrated > 0) {
-      await ReadRecordRepository.rewriteDerived(store, sessions);
+      await ReadRecordRepository.rewriteDerived(context, sessions);
     }
     return migrated;
   }
@@ -1605,7 +1388,7 @@ export class ReadRecordRepository {
    *
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管。
    */
-  static async migrateFromPreferences(context: Context, store: relationalStore.RdbStore): Promise<void> {
+  static async migrateFromPreferences(context: Context): Promise<void> {
     const legacy = await preferences.getPreferences(context, ReadRecordRepository.preferenceName);
     const value = await legacy.get(ReadRecordRepository.legacySessionsKey, 'v1\n');
     if (typeof value !== 'string' || !value.startsWith('v1\n')) { return; }
@@ -1637,14 +1420,11 @@ export class ReadRecordRepository {
     // 老版本可能只是开过阅读记录、一条会话都没有，这种时候什么都不写。
     if (sessions.length === 0) { return; }
     sessions.sort((left: ReadRecordSession, right: ReadRecordSession) => right.endTime - left.endTime);
-    await store.executeSql(ReadRecordRepository.deleteSessions);
+    await ReadRecordDao.clearReadRecordSessions(context);
     for (const session of sessions) {
-      await store.executeSql(ReadRecordRepository.insertSession, [
-        session.deviceId, session.bookName, session.bookAuthor, session.bookUrl,
-        session.startTime, session.endTime, session.chapterIndex
-      ]);
+      await ReadRecordDao.insertSession(context, session);
     }
     // 派生层跟着会话一起重建，搬完三张表就是自洽的。
-    await ReadRecordRepository.rewriteDerived(store, sessions);
+    await ReadRecordRepository.rewriteDerived(context, sessions);
   }
 }

@@ -62,7 +62,7 @@ export class PreciseSearchCoordinator {
   private static async probe(source: BookSource, name: string, author: string,
     keyword: string): Promise<Book | undefined> {
     try {
-      const engine = LegadoSourceMapper.fromSourceJson(source.sourceJson);
+      const engine = LegadoSourceMapper.fromLocal(source);
       const books: SearchBookItem[] = await WebBookService.searchBook(engine, keyword, 1);
       if (books.length === 0) {
         return undefined;

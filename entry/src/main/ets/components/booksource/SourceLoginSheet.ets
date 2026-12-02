@@ -17,6 +17,7 @@ import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { BookSourceLoginItem, CookieStore } from '@legado/sourceengine';
 import { BookSourceRepository } from '../../data/BookSourceRepository';
+import { CacheManager } from '../../data/CacheManager';
 import {
   BookSourceLoginCoordinator, LoginPrepare, LoginSubmitResult
 } from '../../bookSource/BookSourceLoginCoordinator';
@@ -202,6 +203,8 @@ export struct SourceLoginSheet {
   @State private logLines: AppLogEntry[] = [];
   /** 点某条日志弹出的详情文本（上游 LogDetailSheet 的 showDetail；空串表示不显示）。 */
   @State private logDetail: string = '';
+  /** 登录头文本（`CacheManager` 的 `loginHeader_<key>`，上游 BaseSource.kt:137-141），prepare 时读一次。 */
+  @State private loginHeaderText: string = '';
   /**
    * 日志详情的对话框 id：上游 LogDetailSheet.kt:23-43 用 AppAlertDialog（**居中对话框**，
    * 不是底部半模态），ArkUI 的 bindSheet 只能做半模态，形态对不上，
@@ -232,21 +235,14 @@ export struct SourceLoginSheet {
     this.prepare();
   }
 
-  /** 登录说明（上游 MarkdownSheet(title=login_header, content=header.content)）。 */
+  /**
+   * 登录说明（上游 MarkdownSheet(title=login_header, content=header.content)）。
+   *
+   * 上游存在 `CacheManager` 的 `loginHeader_<key>` 键里（`BaseSource.kt:137-141`），不在书源实体上。
+   * 本地同口径：`prepare()` 里读一次放进 `loginHeaderText`，渲染期不再查库。
+   */
   private loginHeader(): string {
-    const all = BookSourceRepository.getAll();
-    for (const source of all) {
-      if (source.bookSourceUrl === this.sourceUrl && source.sourceJson.length > 0) {
-        try {
-          const obj = JSON.parse(source.sourceJson) as Record<string, Object>;
-          const value = obj['loginHeader'];
-          return typeof value === 'string' ? value : '';
-        } catch (_) {
-          return '';
-        }
-      }
-    }
-    return '';
+    return this.loginHeaderText;
   }
 
   /** 上游 :94-100 endAction MediumTonalButton(ContentCopy) → CopyLoginHeader。 */
@@ -290,6 +286,10 @@ export struct SourceLoginSheet {
     this.sourceName = info.sourceName;
     this.entryUrl = info.entryUrl;
     this.resultMessage = info.message;
+    // 登录头存在 caches 表（上游 BaseSource.kt:137-141），异步读一次。
+    const hostContext = this.getUIContext().getHostContext();
+    this.loginHeaderText = hostContext === undefined ? '' :
+      await CacheManager.getLoginHeader(hostContext, this.sourceUrl);
     const styles = this.readItemStyles();
     const formItems: FormItem[] = [];
     for (const item of info.items) {
@@ -320,28 +320,22 @@ export struct SourceLoginSheet {
   }
 
   /**
-   * 从源 JSON 的 loginUi 里按 name 取每项的 style（layout_flexGrow / layout_flexBasisPercent /
+   * 从源的 `loginUi` 列里按 name 取每项的 style（layout_flexGrow / layout_flexBasisPercent /
    * layout_wrapBefore / layout_justifySelf）。引擎的 BookSourceLoginItem 不投影 style，
-   * 而上游排版完全依赖这三个值（SourceLoginViewModel.kt:339-342），所以这里单独读一次原始 JSON。
+   * 而上游排版完全依赖这三个值（SourceLoginViewModel.kt:339-342），所以这里单独读一次原始文本。
+   *
+   * 批1 结构对齐后 `loginUi` 是 `book_sources` 的独立列（上游 133.json 同名列），
+   * 不再从 sourceJson 里挖。
    */
   private readItemStyles(): Map<string, FormItemStyle> {
     const result = new Map<string, FormItemStyle>();
     const all = BookSourceRepository.getAll();
-    let raw = '';
+    let loginUi = '';
     for (const source of all) {
-      if (source.bookSourceUrl === this.sourceUrl && source.sourceJson.length > 0) {
-        raw = source.sourceJson;
+      if (source.bookSourceUrl === this.sourceUrl) {
+        loginUi = (source.loginUi ?? '').trim();
         break;
       }
-    }
-    if (raw.length === 0) { return result; }
-    let loginUi = '';
-    try {
-      const root = JSON.parse(raw) as Record<string, Object>;
-      const value = root['loginUi'];
-      loginUi = typeof value === 'string' ? value.trim() : '';
-    } catch (_) {
-      return result;
     }
     if (loginUi.length === 0 || loginUi[0] !== '[') { return result; }
     let parsed: Object;

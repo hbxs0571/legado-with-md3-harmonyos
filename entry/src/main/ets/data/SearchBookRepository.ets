@@ -1,7 +1,6 @@
-import { relationalStore } from '@kit.ArkData';
 import { SearchBookItem } from '../bookSource/SourceModels';
-import { RdbStore } from './RdbStore';
-import { RdbCodec } from './RdbCodec';
+import { SearchBook } from './entities/SearchBook';
+import { SearchBookDao } from './dao/SearchBookDao';
 
 /**
  * 搜索结果缓存仓储（对应上游 `data/dao/SearchBookDao.kt` + `SearchRepository`）。
@@ -14,6 +13,9 @@ import { RdbCodec } from './RdbCodec';
  * 表结构见 `RdbSchema.createSearchBooks`（v12）。
  * 写入口径对齐上游 `SearchBook` 的 `init { }`：kind 截 1000、intro 截 5000、
  * latestChapterTitle 截 200。
+ *
+ * SQL 全部在 `SearchBookDao` 里；本仓储负责表行（`SearchBook`）与界面模型
+ * （`SearchBookItem`，见 `bookSource/SourceModels.ets`）之间的字段名与截断转换。
  */
 export class SearchBookRepository {
   /**
@@ -32,32 +34,6 @@ export class SearchBookRepository {
   /** 串行化写入，避免同页多批结果互相覆盖。 */
   private static saveQueue: Promise<void> = Promise.resolve();
 
-  /** 上游 `SearchBookDao.getSearchBook(bookUrl)`。 */
-  private static readonly selectByBookUrl: string =
-    'SELECT * FROM searchBooks WHERE bookUrl = ?';
-
-  /**
-   * 上游 `SearchBookDao.getFirstByNameAuthor`：
-   * `select * from searchBooks where name = :name and author = :author
-   *  and origin in (select bookSourceUrl from book_sources) order by originOrder limit 1`
-   */
-  private static readonly selectFirstByNameAuthor: string =
-    'SELECT * FROM searchBooks WHERE name = ? AND author = ? ' +
-    'AND origin IN (SELECT bookSourceUrl FROM book_sources) ORDER BY originOrder LIMIT 1';
-
-  /**
-   * 上游 `SearchBookDao.getEnableHasCover`：书名作者精确、封面非空、书源启用，按 customOrder 排。
-   * 上游把 customOrder 从 book_sources 里 inner join 出来当 originOrder 用，这里同样 join。
-   */
-  private static readonly selectEnableHasCover: string =
-    'SELECT t1.* FROM searchBooks AS t1 INNER JOIN book_sources AS t2 ' +
-    'ON t1.origin = t2.bookSourceUrl ' +
-    "WHERE t1.name = ? AND t1.author = ? AND t1.coverUrl IS NOT NULL AND t1.coverUrl <> '' " +
-    'AND t2.enabled = 1 ORDER BY t2.customOrder';
-
-  /** 上游 `SearchBookDao.clearExpired(time)`：清掉 time 早于给定时刻的缓存。 */
-  private static readonly deleteExpired: string = 'DELETE FROM searchBooks WHERE time < ?';
-
   /**
    * 批量写入搜索结果（上游 `SaveSearchBooksUseCase.save(books)`）。
    *
@@ -68,33 +44,36 @@ export class SearchBookRepository {
   static async save(context: Context, books: SearchBookItem[]): Promise<void> {
     if (books.length === 0) { return; }
     const operation = SearchBookRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
       const now = Date.now();
-      for (const book of books) {
-        if (book.bookUrl.length === 0) { continue; }
-        const values: relationalStore.ValuesBucket = {
-          'bookUrl': book.bookUrl,
-          'origin': book.origin,
-          'originName': book.originName,
-          'type': book.type ?? SearchBookRepository.typeText,
-          'name': book.name,
-          'author': book.author,
-          'kind': SearchBookRepository.clip(book.kind, SearchBookRepository.kindLimit),
-          'coverUrl': book.coverUrl,
-          'intro': SearchBookRepository.clip(book.intro, SearchBookRepository.introLimit),
-          'wordCount': book.wordCount,
-          'latestChapterTitle':
+      const rows: SearchBook[] = [];
+      for (let index = 0; index < books.length; index++) {
+        const book = books[index];
+        if (book === undefined || book.bookUrl.length === 0) { continue; }
+        rows.push({
+          bookUrl: book.bookUrl,
+          origin: book.origin,
+          originName: book.originName,
+          type: book.type === undefined ? SearchBookRepository.typeText : book.type,
+          name: book.name,
+          author: book.author,
+          kind: SearchBookRepository.clip(book.kind, SearchBookRepository.kindLimit),
+          coverUrl: book.coverUrl,
+          intro: SearchBookRepository.clip(book.intro, SearchBookRepository.introLimit),
+          wordCount: book.wordCount,
+          latestChapterTitle:
             SearchBookRepository.clip(book.lastChapter, SearchBookRepository.chapterTitleLimit),
-          'tocUrl': book.tocUrl,
-          'time': now,
+          tocUrl: book.tocUrl,
+          time: now,
           // 搜索结果没有变量表与耗时数据，与上游新建实例的默认值一致
-          'originOrder': 0,
-          'chapterWordCount': -1,
-          'respondTime': -1
-        };
-        await store.insert(
-          'searchBooks', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
+          variable: null,
+          originOrder: 0,
+          chapterWordCountText: null,
+          chapterWordCount: -1,
+          respondTime: -1
+        });
       }
+      if (rows.length === 0) { return; }
+      await SearchBookDao.insert(context, rows);
     });
     SearchBookRepository.saveQueue = operation.catch(() => {});
     await operation;
@@ -104,15 +83,8 @@ export class SearchBookRepository {
   static async get(context: Context, bookUrl: string): Promise<SearchBookItem | undefined> {
     if (bookUrl.length === 0) { return undefined; }
     try {
-      const store = await RdbStore.getStore(context);
-      const resultSet = await store.querySql(
-        SearchBookRepository.selectByBookUrl, [bookUrl]);
-      try {
-        if (!resultSet.goToNextRow()) { return undefined; }
-        return SearchBookRepository.readRow(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      const row = await SearchBookDao.getSearchBook(context, bookUrl);
+      return row === undefined ? undefined : SearchBookRepository.toItem(row);
     } catch (error) {
       console.error(`搜索缓存读取失败：${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -124,15 +96,8 @@ export class SearchBookRepository {
     context: Context, name: string, author: string
   ): Promise<SearchBookItem | undefined> {
     try {
-      const store = await RdbStore.getStore(context);
-      const resultSet = await store.querySql(
-        SearchBookRepository.selectFirstByNameAuthor, [name, author]);
-      try {
-        if (!resultSet.goToNextRow()) { return undefined; }
-        return SearchBookRepository.readRow(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      const row = await SearchBookDao.getFirstByNameAuthor(context, name, author);
+      return row === undefined ? undefined : SearchBookRepository.toItem(row);
     } catch (error) {
       console.error(`搜索缓存读取失败：${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -144,18 +109,14 @@ export class SearchBookRepository {
     context: Context, name: string, author: string
   ): Promise<SearchBookItem[]> {
     try {
-      const store = await RdbStore.getStore(context);
-      const resultSet = await store.querySql(
-        SearchBookRepository.selectEnableHasCover, [name, author]);
-      try {
-        const books: SearchBookItem[] = [];
-        while (resultSet.goToNextRow()) {
-          books.push(SearchBookRepository.readRow(resultSet));
-        }
-        return books;
-      } finally {
-        resultSet.close();
+      const rows = await SearchBookDao.getEnableHasCover(context, name, author);
+      const books: SearchBookItem[] = [];
+      for (let index = 0; index < rows.length; index++) {
+        const row = rows[index];
+        if (row === undefined) { continue; }
+        books.push(SearchBookRepository.toItem(row));
       }
+      return books;
     } catch (error) {
       console.error(`搜索缓存读取失败：${error instanceof Error ? error.message : String(error)}`);
       return [];
@@ -168,8 +129,7 @@ export class SearchBookRepository {
    */
   static async clearExpired(context: Context, before: number): Promise<void> {
     const operation = SearchBookRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await store.executeSql(SearchBookRepository.deleteExpired, [before]);
+      await SearchBookDao.clearExpired(context, before);
     });
     SearchBookRepository.saveQueue = operation.catch(() => {});
     await operation;
@@ -182,24 +142,25 @@ export class SearchBookRepository {
   }
 
   /** 把一行 searchBooks 读成 UI 层用的 SearchBookItem（字段名对齐 SourceModels）。 */
-  private static readRow(resultSet: relationalStore.ResultSet): SearchBookItem {
+  private static toItem(row: SearchBook): SearchBookItem {
     return {
-      bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),
-      origin: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'origin')),
-      originName: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'originName')),
-      name: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'name')),
-      author: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'author')),
-      kind: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'kind')),
-      coverUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'coverUrl')),
-      intro: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'intro')),
+      bookUrl: row.bookUrl,
+      origin: row.origin,
+      originName: row.originName,
+      name: row.name,
+      author: row.author,
+      kind: row.kind === null ? '' : row.kind,
+      coverUrl: row.coverUrl === null ? '' : row.coverUrl,
+      intro: row.intro === null ? '' : row.intro,
       // 上游字段名是 latestChapterTitle，UI 层的 SearchBookItem 沿用 lastChapter
-      lastChapter: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'latestChapterTitle')),
-      wordCount: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'wordCount')),
+      lastChapter: row.latestChapterTitle === null ? '' : row.latestChapterTitle,
+      wordCount: row.wordCount === null ? '' : row.wordCount,
       // updateTime 是搜索结果里的「更新于」文本，不是 time 列（time 是缓存写入时刻）
       updateTime: '',
-      tocUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'tocUrl')),
+      tocUrl: row.tocUrl,
       // 上游 SearchBook.type 落库；读回后供换源/换封面按类型过滤。
-      type: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'type'), 8)
+      type: row.type,
+      variable: row.variable === null ? undefined : row.variable
     };
   }
 }

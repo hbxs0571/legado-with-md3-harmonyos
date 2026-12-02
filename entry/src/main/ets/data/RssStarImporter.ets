@@ -1,4 +1,5 @@
 import { RssStar } from '../model/RssStar';
+import { RssStarCodec } from './codec/RssStarCodec';
 
 /** 导入解析结果。skipped 记录无法解析成合法条目的数量，供界面如实反馈。 */
 export interface RssStarImportParse {
@@ -6,28 +7,12 @@ export interface RssStarImportParse {
   skipped: number;
 }
 
-/** 单条原始 RSS 收藏；字段全部可选，兼容不同来源的缺省。 */
-interface RawRssStar {
-  origin?: string;
-  sort?: string;
-  title?: string;
-  starTime?: number;
-  link?: string;
-  pubDate?: string;
-  description?: string;
-  content?: string;
-  image?: string;
-  group?: string;
-  variable?: string;
-  type?: number;
-  durPos?: number;
-}
-
 /**
  * 解析 rssStar.json，与上游 Restore.kt 的 fileToListT<RssStar> 对齐。
+ *
  * 只保留数组与单对象两种文本分支：本地没有网络能力，也没有把 URI 传进来的入口。
- * 上游 group 是 SQL 关键字，本地列名用 groupName，但 JSON 里仍是 group 原名；
- * variableMap 是 @Ignore 派生属性，不落库、不进 JSON，整条条目原样存 sourceJson。
+ * 上游 13 个字段逐列落库（批1 结构对齐后不再有 sourceJson 折叠列），
+ * JSON 里 `group` 就是上游字段名，不改名；`variableMap` 是 @Ignore 派生属性，不进 JSON。
  */
 export class RssStarImporter {
   static parse(text: string): RssStarImportParse {
@@ -37,15 +22,12 @@ export class RssStarImporter {
     }
     try {
       if (trimmed.startsWith('[')) {
-        const items: RawRssStar[] = JSON.parse(trimmed);
-        if (!Array.isArray(items)) {
-          return { rules: [], skipped: 1 };
-        }
         const rules: RssStar[] = [];
+        const rawItems: string[] = RssStarImporter.splitArray(trimmed);
         let skipped = 0;
-        items.forEach((item: RawRssStar) => {
-          const rule = RssStarImporter.toRule(item);
-          if (rule === undefined) {
+        rawItems.forEach((itemText: string) => {
+          const rule = RssStarCodec.parse(itemText);
+          if (rule === null) {
             skipped += 1;
           } else {
             rules.push(rule);
@@ -54,9 +36,8 @@ export class RssStarImporter {
         return { rules: rules, skipped: skipped };
       }
       if (trimmed.startsWith('{')) {
-        const single: RawRssStar = JSON.parse(trimmed);
-        const rule = RssStarImporter.toRule(single);
-        if (rule === undefined) {
+        const rule = RssStarCodec.parse(trimmed);
+        if (rule === null) {
           return { rules: [], skipped: 1 };
         }
         return { rules: [rule], skipped: 0 };
@@ -67,34 +48,45 @@ export class RssStarImporter {
     return { rules: [], skipped: 1 };
   }
 
-  /** 把一条原始数据转换成 RSS 收藏；origin 或 link 为空的条目没有落库依据，按无效跳过。 */
-  private static toRule(raw: RawRssStar): RssStar | undefined {
-    if (raw === undefined || raw === null) {
-      return undefined;
+  /**
+   * 把顶层数组拆成每个元素的原文，逐条交给 codec 解析。
+   * 这样单条坏数据只影响它自己（对齐上游 runCatching 的逐条语义），不会让整个文件解析失败。
+   */
+  private static splitArray(text: string): string[] {
+    const result: string[] = [];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let start = -1;
+    for (let index = 0; index < text.length; index++) {
+      const ch = text.charAt(index);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        continue;
+      }
+      if (ch === '{' || ch === '[') {
+        if (depth === 0) { start = index; }
+        depth += 1;
+        continue;
+      }
+      if (ch === '}' || ch === ']') {
+        depth -= 1;
+        if (depth === 0 && start >= 0) {
+          result.push(text.substring(start, index + 1));
+          start = -1;
+        }
+      }
     }
-    const origin = typeof raw.origin === 'string' ? raw.origin : '';
-    const link = typeof raw.link === 'string' ? raw.link : '';
-    if (origin.length === 0 || link.length === 0) {
-      return undefined;
-    }
-    // sourceJson 先序列化校验：坏对象不许入库，否则整个导出数组会语法错误。
-    let sourceJson: string = '';
-    try {
-      sourceJson = JSON.stringify(raw);
-    } catch (_) {
-      return undefined;
-    }
-    const rule: RssStar = {
-      origin: origin,
-      link: link,
-      title: typeof raw.title === 'string' ? raw.title : '',
-      groupName: typeof raw.group === 'string' ? raw.group : '默认分组',
-      sort: typeof raw.sort === 'string' ? raw.sort : '',
-      starTime: typeof raw.starTime === 'number' && Number.isFinite(raw.starTime) ? raw.starTime : 0,
-      type: typeof raw.type === 'number' && Number.isFinite(raw.type) ? raw.type : 0,
-      durPos: typeof raw.durPos === 'number' && Number.isFinite(raw.durPos) ? raw.durPos : 0,
-      sourceJson: sourceJson
-    };
-    return rule;
+    return result;
   }
 }

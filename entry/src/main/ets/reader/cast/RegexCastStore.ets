@@ -221,7 +221,7 @@ export class RegexCastStore {
 
   /** 启用/停用一条规则（上游 `setEnabled`）。 */
   static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
-    await RegexCastRepository.setEnabled(context, id, enabled, Date.now());
+    await RegexCastRepository.setEnabled(context, id, enabled);
   }
 
   /**
@@ -232,7 +232,7 @@ export class RegexCastStore {
    */
   static async saveSlots(context: Context, ruleSlots: PoolSlot[],
     groupSlots: GroupSlot[]): Promise<void> {
-    await RegexCastRepository.saveSlots(context, ruleSlots, groupSlots, Date.now());
+    await RegexCastRepository.saveSlots(context, ruleSlots, groupSlots);
   }
 
   // ===== 分组增删改 =====
@@ -310,7 +310,7 @@ export class RegexCastStore {
 
   /** 启用/停用分组（上游 `setGroupEnabled`，关掉等于整棵子树停用）。 */
   static async setGroupEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
-    await RegexCastRepository.setGroupEnabled(context, id, enabled, Date.now());
+    await RegexCastRepository.setGroupEnabled(context, id, enabled);
   }
 
   /**
@@ -377,9 +377,8 @@ export class RegexCastStore {
     if (group === undefined) {
       return;
     }
-    const now = Date.now();
-    await RegexCastRepository.moveRulesOutOfGroup(context, id, group.parentId, now);
-    await RegexCastRepository.moveChildGroupsOutOfGroup(context, id, group.parentId, now);
+    await RegexCastRepository.moveRulesOutOfGroup(context, id, group.parentId);
+    await RegexCastRepository.moveChildGroupsOutOfGroup(context, id, group.parentId);
     await RegexCastRepository.deleteGroupById(context, id);
   }
 

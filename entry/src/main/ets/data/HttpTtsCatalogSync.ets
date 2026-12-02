@@ -1,10 +1,10 @@
+import { Context } from '@kit.AbilityKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
-import { relationalStore } from '@kit.ArkData';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP, READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG,
   copyReadAloudVoice } from '../model/ReadAloudVoice';
 import { HttpTtsCatalogDraft, HttpTtsEmotionDraft } from './HttpTtsImporter';
-import { ReadAloudVoiceRepository } from './ReadAloudVoiceRepository';
+import { ReadAloudVoiceDao } from './dao/ReadAloudVoiceDao';
 
 /**
  * httpTTS 源自带目录（speakersJson / emotionsJson）同步进 read_aloud_voices。
@@ -82,7 +82,7 @@ export class HttpTtsCatalogSync {
    * 不能顺势清空：旧备份及不带目录的源更新没有 speakersJson 字段，恢复时会把每个源
    * 都当成「新版去掉了目录」，把用户已有的目录整批删掉（上游 `SyncHttpTtsCatalogUseCase.kt:22-28`）。
    */
-  static async syncCatalog(store: relationalStore.RdbStore, engineId: string,
+  static async syncCatalog(context: Context, engineId: string,
     draft: HttpTtsCatalogDraft, sourceRevision: number): Promise<SyncReadAloudVoicesResult> {
     if (draft.speakers.length === 0) {
       return { inserted: 0, updated: 0, unavailable: 0 };
@@ -103,13 +103,13 @@ export class HttpTtsCatalogSync {
         managedBy: READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG
       });
     }
-    return HttpTtsCatalogSync.sync(store, entries, [READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG],
+    return HttpTtsCatalogSync.sync(context, entries, [READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG],
       [READ_ALOUD_VOICE_ENGINE_HTTP], engineId);
   }
 
   /** 引擎被删除时清掉它上一次导入留下的行，否则这些目录行会变成孤儿（上游 `clear`）。 */
-  static async clear(store: relationalStore.RdbStore, engineId: string): Promise<SyncReadAloudVoicesResult> {
-    return HttpTtsCatalogSync.sync(store, [], [READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG],
+  static async clear(context: Context, engineId: string): Promise<SyncReadAloudVoicesResult> {
+    return HttpTtsCatalogSync.sync(context, [], [READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG],
       [READ_ALOUD_VOICE_ENGINE_HTTP], engineId);
   }
 
@@ -121,10 +121,10 @@ export class HttpTtsCatalogSync {
    *  - 回收段：本次没出现、且 managedBy 在 managedSources、且属于 managedScope 的行，
    *    engineType 在 removeMissingEngineTypes 里就删，否则置 available = false。
    */
-  static async sync(store: relationalStore.RdbStore, entries: VoiceCatalogEntry[], managedSources: string[],
+  static async sync(context: Context, entries: VoiceCatalogEntry[], managedSources: string[],
     removeMissingEngineTypes: string[], engineIdScope: string): Promise<SyncReadAloudVoicesResult> {
     const existing: ReadAloudVoice[] =
-      await ReadAloudVoiceRepository.readRows(store, ReadAloudVoiceRepository.selectHttpAll);
+      await ReadAloudVoiceDao.getAllHttpVoices(context);
     const existingById: Map<string, ReadAloudVoice> = new Map<string, ReadAloudVoice>();
     for (let index = 0; index < existing.length; index++) {
       existingById.set(existing[index].id, existing[index]);
@@ -187,10 +187,10 @@ export class HttpTtsCatalogSync {
       };
       if (old === undefined) {
         inserted += 1;
-        await ReadAloudVoiceRepository.insertVoice(store, voice);
+        await ReadAloudVoiceDao.upsertVoice(context, voice);
       } else if (!HttpTtsCatalogSync.sameVoice(voice, old)) {
         updated += 1;
-        await ReadAloudVoiceRepository.insertVoice(store, voice);
+        await ReadAloudVoiceDao.upsertVoice(context, voice);
       }
     }
 
@@ -208,13 +208,13 @@ export class HttpTtsCatalogSync {
       }
       if (removeMissingEngineTypes.indexOf(voice.engineType) >= 0) {
         unavailable += 1;
-        await ReadAloudVoiceRepository.deleteVoice(store, voice.id);
+        await ReadAloudVoiceDao.deleteVoice(context, voice);
       } else if (voice.available) {
         unavailable += 1;
         const stale: ReadAloudVoice = copyReadAloudVoice(voice);
         stale.available = false;
         stale.updatedAt = now;
-        await ReadAloudVoiceRepository.insertVoice(store, stale);
+        await ReadAloudVoiceDao.upsertVoice(context, stale);
       }
     }
     return { inserted: inserted, updated: updated, unavailable: unavailable };

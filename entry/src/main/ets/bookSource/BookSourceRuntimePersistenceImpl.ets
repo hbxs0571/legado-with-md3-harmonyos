@@ -1,18 +1,20 @@
 // 引擎运行时持久化实现（P1）。
 //
 // 引擎通过 BookSourceRuntimeStore 拿到宿主的书源与回写登录态，它自己不开数据库。
-// 这里把三个方法接到本地 BookSourceRepository：
-//   getBookSource            → 仓储缓存找条 → LegadoSourceMapper 投影成引擎 BookSource
-//   updateBookSourceLoginRuntime → 改 sourceJson 里的 variable/loginHeader/loginInfo 三键 → save 整表
+// 这里把两个方法接到本地仓储：
+//   getBookSource                → 仓储缓存找条 → LegadoSourceMapper 投影成引擎 BookSource → 补三载体
+//   updateBookSourceLoginRuntime → 三载体写进 caches 表 → 引擎下次取书源时带上
 //
-// 注意：三个键在 Legado BookSource 实体里不存在（上游在 BaseSource 方法里），本地 sourceJson
-// 多半没有；写之前先 JSON.parse，没有就新增。整条 sourceJson 仍保持 Legado 原格式，备份可往返。
+// 三载体的存放位置对齐上游 `BaseSource.kt:137-276`：不在书源实体里，而在 `caches` 表，
+// 键为 `sourceVariable_<key>` / `loginHeader_<key>` / `userInfo_<key>`（key 即 bookSourceUrl），
+// 其中 userInfo 加密存储。上游 `CacheManager` 的注释也说明它们是短期令牌、不进备份，
+// 本地 `BackupRepository` 同样不导出 caches。
 import {
   BookSource as EngineBookSource,
   BookSourceRuntimePersistence
 } from '@legado/sourceengine';
 import { BookSourceRepository } from '../data/BookSourceRepository';
-import { BookSource } from '../model/BookSource';
+import { CacheManager } from '../data/CacheManager';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 
 export class BookSourceRuntimePersistenceImpl implements BookSourceRuntimePersistence {
@@ -26,7 +28,13 @@ export class BookSourceRuntimePersistenceImpl implements BookSourceRuntimePersis
     const all = BookSourceRepository.getAll();
     for (const local of all) {
       if (local.bookSourceUrl === bookSourceUrl) {
-        return LegadoSourceMapper.fromLocal(local);
+        const engine = LegadoSourceMapper.fromLocal(local);
+        // 引擎执行脚本前会用这里的返回值覆盖 snapshot 的三载体，所以必须带上持久化值，
+        // 否则「已登录」状态在每次冷启动后丢失。
+        engine.variable = await CacheManager.getVariable(this.context, bookSourceUrl);
+        engine.loginHeader = await CacheManager.getLoginHeader(this.context, bookSourceUrl);
+        engine.loginInfo = await CacheManager.getLoginInfo(this.context, bookSourceUrl);
+        return engine;
       }
     }
     return null;
@@ -35,25 +43,20 @@ export class BookSourceRuntimePersistenceImpl implements BookSourceRuntimePersis
   async updateBookSourceLoginRuntime(bookSourceUrl: string, variable: string, loginHeader: string,
     loginInfo: string): Promise<void> {
     const all = BookSourceRepository.getAll();
-    const index = all.findIndex((r: BookSource): boolean => r.bookSourceUrl === bookSourceUrl);
-    if (index < 0) {
+    const exists = all.some((r): boolean => r.bookSourceUrl === bookSourceUrl);
+    if (!exists) {
       return;
     }
-    const target = all[index];
-    let raw: Record<string, Object> = {};
-    try {
-      const parsed: Object = JSON.parse(target.sourceJson);
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        raw = parsed as Record<string, Object>;
-      }
-    } catch (_) {
-      // 坏 JSON 不覆盖：保留原样，避免把一条脏源的 sourceJson 洗掉。
-      return;
+    // 与上游 putVariable / putLoginHeader / putLoginInfo 的语义一致：
+    // 空串不是「清空」，只有显式删除才清（引擎传的是 string，空串表示「本次未改动」）。
+    if (variable.length > 0) {
+      await CacheManager.putVariable(this.context, bookSourceUrl, variable);
     }
-    raw['variable'] = variable;
-    raw['loginHeader'] = loginHeader;
-    raw['loginInfo'] = loginInfo;
-    target.sourceJson = JSON.stringify(raw);
-    await BookSourceRepository.save(this.context, all);
+    if (loginHeader.length > 0) {
+      await CacheManager.putLoginHeader(this.context, bookSourceUrl, loginHeader);
+    }
+    if (loginInfo.length > 0) {
+      await CacheManager.putLoginInfo(this.context, bookSourceUrl, loginInfo);
+    }
   }
 }

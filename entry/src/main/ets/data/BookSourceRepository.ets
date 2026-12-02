@@ -1,8 +1,8 @@
-import { relationalStore } from '@kit.ArkData';
+import { Context } from '@kit.AbilityKit';
 import { BookSource } from '../model/BookSource';
-import { RdbCodec } from './RdbCodec';
-import { RdbStore } from './RdbStore';
-import { RdbSchema } from './RdbSchema';
+import { RdbQuery } from './RdbQuery';
+import { BookSourceCodec } from './codec/BookSourceCodec';
+import { BookSourceDao } from './dao/BookSourceDao';
 
 /** 批量导入结果，供界面如实反馈新增与覆盖的条数。 */
 export interface BookSourceImportOutcome {
@@ -22,20 +22,16 @@ export interface BookSourceImportKeep {
 }
 
 /**
- * 书源仓储，对齐上游 `book_sources` 表（Room 实体 BookSource.kt）。
- * 首次使用返回空集，不自动生成默认数据；load() 把整表读进缓存，
- * getAll() 同步读缓存，写操作落库后更新缓存。
- * 采用合并导入语义：同主键覆盖、其余新增，本地独有条目保留，
- * 避免「恢复一份旧备份就把新数据删光」。
+ * 书源仓储，对齐上游 `book_sources` 表（Room 实体 BookSource.kt，33 列）。
+ *
+ * 批1 结构对齐：本地此前把整条书源折成一列 `sourceJson`，其余是派生列。上游是 33 列逐列存储，
+ * 六个 rule 字段由 TypeConverter 各存一段 JSON 文本。现在列结构与上游一致，
+ * `sourceJson` 不再存在——JSON 只在「导入/导出/备份」的边界上出现，由 BookSourceCodec 负责转换。
+ *
+ * 读写范式沿用本工程既有约定：全静态类、整表缓存（load 一次、getAll 同步读）、
+ * saveQueue 串行化写、事务包住整表重写。
  */
 export class BookSourceRepository {
-  private static readonly selectAll: string =
-    'SELECT `bookSourceUrl`, `bookSourceName`, `bookSourceGroup`, `bookSourceType`, `enabled`, `customOrder`, `sourceJson` ' +
-    'FROM `book_sources` ORDER BY `customOrder` ASC';
-  private static readonly insertSql: string =
-    'INSERT OR REPLACE INTO `book_sources` ' +
-    '(`bookSourceUrl`, `bookSourceName`, `bookSourceGroup`, `bookSourceType`, `enabled`, `customOrder`, `sourceJson`) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?)';
   private static saveQueue: Promise<void> = Promise.resolve();
   private static cachedRules: BookSource[] = [];
 
@@ -43,14 +39,7 @@ export class BookSourceRepository {
   static async load(context: Context): Promise<BookSource[]> {
     let rules: BookSource[] = [];
     try {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      const resultSet = await store.querySql(BookSourceRepository.selectAll);
-      try {
-        rules = BookSourceRepository.readAll(resultSet);
-      } finally {
-        resultSet.close();
-      }
+      rules = await BookSourceDao.all(context);
     } catch (error) {
       console.error(`书源读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
@@ -71,11 +60,7 @@ export class BookSourceRepository {
    */
   static async updateOrder(context: Context, bookSourceUrl: string, customOrder: number): Promise<void> {
     const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      await store.executeSql(
-        'UPDATE `book_sources` SET `customOrder` = ? WHERE `bookSourceUrl` = ?',
-        [customOrder, bookSourceUrl]);
+      await BookSourceDao.upOrder(context, bookSourceUrl, customOrder);
       for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
         const rule = BookSourceRepository.cachedRules[index];
         if (rule !== undefined && rule.bookSourceUrl === bookSourceUrl) {
@@ -94,11 +79,7 @@ export class BookSourceRepository {
    */
   static async disableOne(context: Context, bookSourceUrl: string): Promise<void> {
     const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      await store.executeSql(
-        'UPDATE `book_sources` SET `enabled` = 0 WHERE `bookSourceUrl` = ?',
-        [bookSourceUrl]);
+      await BookSourceDao.enable(context, bookSourceUrl, false);
       for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
         const rule = BookSourceRepository.cachedRules[index];
         if (rule !== undefined && rule.bookSourceUrl === bookSourceUrl) {
@@ -116,9 +97,7 @@ export class BookSourceRepository {
    */
   static async deleteOne(context: Context, bookSourceUrl: string): Promise<void> {
     const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      await store.executeSql('DELETE FROM `book_sources` WHERE `bookSourceUrl` = ?', [bookSourceUrl]);
+      await BookSourceDao.deleteByKey(context, bookSourceUrl);
       BookSourceRepository.cachedRules = BookSourceRepository.cachedRules.filter(
         (rule: BookSource) => rule.bookSourceUrl !== bookSourceUrl);
     });
@@ -126,25 +105,23 @@ export class BookSourceRepository {
     return operation;
   }
 
-  /** 当前最小 `customOrder`，对应上游 `BookSourceDao.minOrder`（`select min(customOrder) from book_sources`）。 */
-  static minOrder(): number {
-    let min: number = 0;
-    let seen: boolean = false;
-    for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
-      const rule = BookSourceRepository.cachedRules[index];
-      if (rule === undefined) { continue; }
-      if (!seen || rule.customOrder < min) {
-        min = rule.customOrder;
-        seen = true;
-      }
-    }
-    return min;
+  /**
+   * 当前最小 `customOrder`，对应上游 `BookSourceDao.minOrder`
+   * （`select min(customOrder) from book_sources`）。
+   *
+   * 必须查库而不是读缓存：置顶要拿「此刻」的最小值，缓存可能落后于别处写入，
+   * 落后一步就会算出与现有行相同的顺序值。
+   */
+  static async minOrder(context: Context): Promise<number> {
+    return await BookSourceDao.minOrder(context);
   }
 
   /**
    * 导出为与上游同形的 JSON 数组。
-   * 直接把每行的 sourceJson 拼起来，不重新 parse：sourceJson 入库前已序列化校验过，
-   * 二次 stringify 会改动字段序、并可能补出上游没有的 null。
+   *
+   * 上游备份/导出走 GSON 序列化整个实体，rule 字段是**嵌套对象**而不是字符串；
+   * 因此这里用 BookSourceCodec.stringify 逐条还原成上游形状，再拼成数组。
+   * 输出用 2 空格缩进、逗号后换行，与 GSON 的 prettyPrinting 一致。
    */
   static exportRules(rules: BookSource[]): string {
     if (rules.length === 0) { return '[]'; }
@@ -152,9 +129,8 @@ export class BookSourceRepository {
     for (let index = 0; index < rules.length; index++) {
       const rule = rules[index];
       if (rule === undefined) { continue; }
-      const text = rule.sourceJson.trim();
-      if (text.length === 0) { continue; }
-      parts.push(text);
+      if (rule.bookSourceUrl.length === 0) { continue; }
+      parts.push(BookSourceCodec.stringify(rule));
     }
     if (parts.length === 0) { return '[]'; }
     return `[\n${parts.join(',\n')}\n]`;
@@ -194,50 +170,21 @@ export class BookSourceRepository {
 
   /**
    * 把本地已有值写回导入条目（对齐上游导入对话框保留项）。
-   * sourceJson 是唯一真值，保留字段也要回写进它的 JSON，否则下次从 sourceJson 派生会被冲掉。
+   * 现在每个字段都是真列，保留就是逐字段覆盖，不需要再回写 JSON。
    */
   private static applyKeep(incoming: BookSource, existing: BookSource, keep?: BookSourceImportKeep): BookSource {
     if (keep === undefined) { return incoming; }
-    const result: BookSource = {
-      bookSourceUrl: incoming.bookSourceUrl,
-      bookSourceName: incoming.bookSourceName,
-      bookSourceGroup: incoming.bookSourceGroup,
-      bookSourceType: incoming.bookSourceType,
-      enabled: incoming.enabled,
-      customOrder: incoming.customOrder,
-      sourceJson: incoming.sourceJson
-    };
-    let jsonObj: Record<string, Object> | undefined = undefined;
-    const parseJson = (): Record<string, Object> => {
-      if (jsonObj !== undefined) { return jsonObj; }
-      let parsed: Record<string, Object> = {};
-      try { parsed = JSON.parse(result.sourceJson) as Record<string, Object>; } catch (_) { parsed = {}; }
-      jsonObj = parsed;
-      return parsed;
-    };
+    const result: BookSource = BookSourceRepository.copyRule(incoming);
     if (keep.keepName === true) {
       result.bookSourceName = existing.bookSourceName;
-      parseJson()['bookSourceName'] = existing.bookSourceName;
     }
     if (keep.keepGroup === true) {
       result.bookSourceGroup = existing.bookSourceGroup;
-      const obj = parseJson();
-      // ArkTS 禁 delete 操作符；本地无分组时写空串（上游 null 的等价表现）。
-      obj['bookSourceGroup'] = existing.bookSourceGroup ?? '';
     }
     if (keep.keepEnabled === true) {
+      // 上游「保留启用状态」同时含 enabledExplore（`ImportBookSourceDialog` 的 keepEnabled 分支）。
       result.enabled = existing.enabled;
-      parseJson()['enabled'] = existing.enabled;
-      // 上游「保留启用状态」同时含 enabledExplore（在 sourceJson 里）。
-      try {
-        const existingJson = JSON.parse(existing.sourceJson) as Record<string, Object>;
-        if (existingJson['enabledExplore'] !== undefined) {
-          parseJson()['enabledExplore'] = existingJson['enabledExplore'];
-        }
-      } catch (_) { /* 保留项读取失败不影响其余字段 */ }
-    }
-    if (jsonObj !== undefined) {
-      try { result.sourceJson = JSON.stringify(jsonObj); } catch (_) { /* 回写失败保留原 sourceJson */ }
+      result.enabledExplore = existing.enabledExplore;
     }
     return result;
   }
@@ -245,14 +192,12 @@ export class BookSourceRepository {
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
   static save(context: Context, rules: BookSource[]): Promise<BookSource[]> {
     const operation = BookSourceRepository.saveQueue.then(async (): Promise<BookSource[]> => {
-      const store = await RdbStore.getStore(context);
-      await RdbSchema.ensure(store);
-      store.beginTransaction();
       try {
-        await BookSourceRepository.replaceAll(store, rules);
-        store.commit();
+        await RdbQuery.inTransaction(context, async () => {
+          await BookSourceDao.deleteAll(context);
+          await BookSourceDao.insert(context, rules);
+        });
       } catch (error) {
-        store.rollBack();
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`书源写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -263,58 +208,42 @@ export class BookSourceRepository {
     return operation;
   }
 
-  /** 在调用方给定的事务里整表重写；不 commit、不回滚。 */
-  private static async replaceAll(store: relationalStore.RdbStore, rules: BookSource[]): Promise<void> {
-    await store.executeSql('DELETE FROM `book_sources`');
-    for (let index = 0; index < rules.length; index++) {
-      const rule = rules[index];
-      if (rule === undefined) { continue; }
-      await store.executeSql(BookSourceRepository.insertSql, [
-        rule.bookSourceUrl,
-        rule.bookSourceName,
-        rule.bookSourceGroup === undefined ? null : rule.bookSourceGroup,
-        rule.bookSourceType,
-        rule.enabled ? 1 : 0,
-        rule.customOrder,
-        rule.sourceJson
-      ]);
-    }
-  }
-
-  /** 从结果集读出全部规则；列顺序与 selectAll 一致。 */
-  private static readAll(resultSet: relationalStore.ResultSet): BookSource[] {
-    const bookSourceUrlIndex = RdbCodec.column(resultSet, 'bookSourceUrl');
-    const bookSourceNameIndex = RdbCodec.column(resultSet, 'bookSourceName');
-    const bookSourceGroupIndex = RdbCodec.column(resultSet, 'bookSourceGroup');
-    const bookSourceTypeIndex = RdbCodec.column(resultSet, 'bookSourceType');
-    const enabledIndex = RdbCodec.column(resultSet, 'enabled');
-    const customOrderIndex = RdbCodec.column(resultSet, 'customOrder');
-    const sourceJsonIndex = RdbCodec.column(resultSet, 'sourceJson');
-    const rules: BookSource[] = [];
-    while (resultSet.goToNextRow()) {
-      const rule: BookSource = {
-        bookSourceUrl: RdbCodec.text(resultSet, bookSourceUrlIndex),
-        bookSourceName: RdbCodec.text(resultSet, bookSourceNameIndex),
-        bookSourceGroup: RdbCodec.optionalText(resultSet, bookSourceGroupIndex),
-        bookSourceType: RdbCodec.integer(resultSet, bookSourceTypeIndex),
-        enabled: RdbCodec.boolean(resultSet, enabledIndex, true),
-        customOrder: RdbCodec.integer(resultSet, customOrderIndex),
-        sourceJson: RdbCodec.text(resultSet, sourceJsonIndex)
-      };
-      rules.push(rule);
-    }
-    return rules;
-  }
-
+  /** 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。 */
   private static copyRule(rule: BookSource): BookSource {
     return {
       bookSourceUrl: rule.bookSourceUrl,
       bookSourceName: rule.bookSourceName,
       bookSourceGroup: rule.bookSourceGroup,
       bookSourceType: rule.bookSourceType,
-      enabled: rule.enabled,
+      bookUrlPattern: rule.bookUrlPattern,
       customOrder: rule.customOrder,
-      sourceJson: rule.sourceJson
+      enabled: rule.enabled,
+      enabledExplore: rule.enabledExplore,
+      jsLib: rule.jsLib,
+      enabledCookieJar: rule.enabledCookieJar,
+      concurrentRate: rule.concurrentRate,
+      header: rule.header,
+      loginUrl: rule.loginUrl,
+      loginUi: rule.loginUi,
+      loginCheckJs: rule.loginCheckJs,
+      coverDecodeJs: rule.coverDecodeJs,
+      bookSourceComment: rule.bookSourceComment,
+      variableComment: rule.variableComment,
+      lastUpdateTime: rule.lastUpdateTime,
+      respondTime: rule.respondTime,
+      weight: rule.weight,
+      exploreUrl: rule.exploreUrl,
+      exploreScreen: rule.exploreScreen,
+      ruleExplore: rule.ruleExplore,
+      searchUrl: rule.searchUrl,
+      ruleSearch: rule.ruleSearch,
+      ruleBookInfo: rule.ruleBookInfo,
+      ruleToc: rule.ruleToc,
+      ruleContent: rule.ruleContent,
+      ruleReview: rule.ruleReview,
+      eventListener: rule.eventListener,
+      customButton: rule.customButton,
+      homepageModules: rule.homepageModules
     };
   }
 
