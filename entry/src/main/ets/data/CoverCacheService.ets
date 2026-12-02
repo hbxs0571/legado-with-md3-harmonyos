@@ -34,6 +34,8 @@ const CACHE_DIR_NAME: string = 'cover_cache';
 const ALIAS_PREFIX: string = 'bk_';
 const ALIAS_SUFFIX: string = '.lnk';
 const IMAGE_SUFFIX: string = '.img';
+/** 缓存版本号在 `AppStorage` 里的键，`BookCover` 用 `@StorageProp` 订阅它。 */
+export const COVER_CACHE_VERSION_KEY: string = 'coverCacheVersion';
 
 export class CoverCacheService {
   /** 上次修剪时间（毫秒），对齐上游 `@Volatile private var lastTrimTime`。 */
@@ -50,6 +52,8 @@ export class CoverCacheService {
    * 这里缓存一次查询结果；`write()` / `clear()` 时清空对应项。
    */
   private static resolvedCache: Map<string, string> = new Map<string, string>();
+  /** 缓存版本号（见 `bumpVersion`）。 */
+  private static version: number = 0;
 
   /** 缓存目录，不存在则创建（对齐上游 `cacheDir` 的 lazy + mkdirs）。 */
   static dirOf(context: Context): string {
@@ -74,7 +78,7 @@ export class CoverCacheService {
     return `${CoverCacheService.dirOf(context)}/${ALIAS_PREFIX}${CoverCacheService.md5(bookUrl)}${ALIAS_SUFFIX}`;
   }
 
-  /** 按原始封面地址读缓存；命中返回本地路径，否则空串（对齐上游 `read(keyUrl)` 的长度校验）。 */
+  /** 按原始封面地址读缓存；命中返回 `file://` 本地地址，否则空串（对齐上游 `read(keyUrl)` 的长度校验）。 */
   static read(context: Context, keyUrl: string): string {
     if (keyUrl.length === 0) { return ''; }
     const file = CoverCacheService.fileFor(context, keyUrl);
@@ -124,9 +128,28 @@ export class CoverCacheService {
         CoverCacheService.ensureAlias(context, bookUrl, `${CoverCacheService.md5(keyUrl)}${IMAGE_SUFFIX}`);
       }
       CoverCacheService.maybeTrim(context);
+      CoverCacheService.bumpVersion();
     } catch (error) {
       AppLog.put(`封面缓存写入失败 ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  /**
+   * 缓存版本号：每次有新封面落盘就加一，广播到 `AppStorage`。
+   *
+   * 为什么需要它：`Image()` 首次拿到的是未命中的原地址，走网络若失败会触发 `onError`，
+   * `BookCover.imageFailed` 一旦为真就锁成文字兜底；等后台 `ensureCached` 把字节写完，
+   * 组件并不知道该重试。上游 Coil 靠请求层重发解决，本地没有回调通道，只能用版本号
+   * 通知已挂载的封面卡「缓存变了，重取一次」。
+   */
+  private static bumpVersion(): void {
+    CoverCacheService.version += 1;
+    AppStorage.setOrCreate(COVER_CACHE_VERSION_KEY, CoverCacheService.version);
+  }
+
+  /** 当前缓存版本号（`BookCover` 用它当 `@StorageProp` 的重取信号）。 */
+  static currentVersion(): number {
+    return CoverCacheService.version;
   }
 
   /** 写别名键；内容相同则跳过（对齐上游 `ensureAlias`）。 */
@@ -146,7 +169,7 @@ export class CoverCacheService {
   }
 
   /**
-   * 解析封面应显示的路径（三级顺序），返回本地文件路径或空串。
+   * 解析封面应显示的路径（三级顺序），命中返回 `file://` 本地地址或空串。
    *
    * 调用方拿到空串时仍应把原始地址交给 Image —— 首次加载靠 Image 自己走网络，
    * 本方法同时把字节落盘，下次启动就能命中本地缓存。这一点与上游略有不同：
@@ -290,13 +313,22 @@ export class CoverCacheService {
     }
   }
 
-  /** 校验文件存在且长度在 (0, 20MB] 内，返回路径或空串。 */
+  /**
+   * 校验文件存在且长度在 (0, 20MB] 内，返回**可直接交给 `Image()` 的 `file://` 地址**或空串。
+   *
+   * 必须带 `file://` 前缀：ArkUI 的 `Image` 不像上游 Coil 那样直接吃裸路径，沙箱文件不给
+   * 前缀会加载失败（本仓既有铁证见 `components/theme/BackgroundImageManageSheet.ets:21`
+   * 与 `data/BookRepository.ets:1083` 等处，所有本地封面都拼 `file://`）。
+   * 早先这里返回裸路径，导致缓存命中的封面在 `Image` 里一律失败、`onError` 把
+   * `BookCover.imageFailed` 锁死成文字兜底 —— 书架与搜索结果里除「本地导入封面」
+   * 之外的封面全都刷不出来，就是这条。
+   */
   private static validFile(path: string): string {
     try {
       if (!fileIo.accessSync(path)) { return ''; }
       const size = fileIo.statSync(path).size;
       if (size <= 0 || size > MAX_CACHE_FILE_BYTES) { return ''; }
-      return path;
+      return `file://${path}`;
     } catch (error) {
       return '';
     }

@@ -6,7 +6,7 @@ import { AppGlyph } from './AppGlyph';
 import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../data/CoverAlbumRepository';
 import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
 import { NetworkProbe } from '../lib/NetworkProbe';
-import { CoverCacheService } from '../data/CoverCacheService';
+import { COVER_CACHE_VERSION_KEY, CoverCacheService } from '../data/CoverCacheService';
 import { LABEL_SMALL } from './typography/TypographyTokens';
 
 /** 无封面文字的绘制上下文；每个 BookCover 各持一份，避免多本共享导致互相覆盖。 */
@@ -78,6 +78,14 @@ export struct BookCover {
    * 已经把 `themeColorSecondary` 写进 AppStorage，这里直接订阅。
    */
   @StorageProp('themeColorSecondary') themeColorSecondary: string = '#5F74B8';
+  /**
+   * 封面缓存版本号：`CoverCacheService` 每落盘一张新封面就加一。
+   *
+   * `Image()` 首次拿到的是未命中的原地址，网络失败会触发 `onError` 把 `imageFailed`
+   * 锁成文字兜底；等后台把字节写完，组件并不知道该重试。订阅这个版本号，变化时清掉
+   * `imageFailed` 并重新求值封面地址，就能把「先失败、后下载成功」的那张图补上。
+   */
+  @StorageProp(COVER_CACHE_VERSION_KEY) @Watch('onCoverCacheVersionChanged') coverCacheVersion: number = 0;
   /**
    * 私密锁定（:325）：为真时在封面上叠一层「锁 + 已加密」蒙层，遮住封面本身。
    * 判定（单本标记 ∪ 所属私密分组）留在调用方，组件只负责画：
@@ -188,6 +196,13 @@ export struct BookCover {
   }
 
   private onCoverSourceChanged(): void {
+    this.refreshCoverAspectRatio();
+  }
+
+  /** 新封面落盘：清掉失败标记，让这张卡按新缓存重取一次。 */
+  private onCoverCacheVersionChanged(): void {
+    if (!this.imageFailed) { return; }
+    this.imageFailed = false;
     this.refreshCoverAspectRatio();
   }
 

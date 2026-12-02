@@ -27,6 +27,31 @@ import { SPACE_12, SPACE_16, SPACE_2, SPACE_4, SPACE_8 } from '../UiTokens';
  * 不改 `DiscoverPage`（它已经在用，改动会牵动发现页的现有视觉）。
  */
 
+/**
+ * 简介摘要缓存，对齐上游 `SearchBookItem.kt:231` 的 `remember(book.intro) { … }`。
+ *
+ * `formatSummaryText` 是多轮正则清洗，搜索结果每张卡每帧都会重算一遍；上游靠 `remember`
+ * 只在 `intro` 变化时重跑一次。本地用模块级 Map 承担同一职责，上限 500 条
+ * （与 `BookshelfPage.ets:142-165` 的 `IntroFormatCache` 同口径）。
+ */
+class SearchIntroCache {
+  private static readonly MAX_ENTRIES: number = 500;
+  private static readonly STORE: Map<string, string> = new Map<string, string>();
+
+  static get(intro: string): string {
+    if (intro.length === 0) { return ''; }
+    const cached = SearchIntroCache.STORE.get(intro);
+    if (cached !== undefined) { return cached; }
+    const formatted = formatSummaryText(intro);
+    if (SearchIntroCache.STORE.size >= SearchIntroCache.MAX_ENTRIES) {
+      const oldest = SearchIntroCache.STORE.keys().next();
+      if (!oldest.done) { SearchIntroCache.STORE.delete(oldest.value); }
+    }
+    SearchIntroCache.STORE.set(intro, formatted);
+    return formatted;
+  }
+}
+
 /** 上游 `DEFAULT_SEARCH_BOOK_COVER_ASPECT_RATIO = 5f / 7f`。 */
 const COVER_ASPECT_RATIO: number = 5 / 7;
 /** 上游 `SEARCH_BOOK_COVER_WIDTH_DP = 72f`。 */
@@ -73,8 +98,20 @@ export function searchBookKindList(item: SearchBookItem): string[] {
  * 把在线书条目转成本地 `Book`，只为复用 `BookCover` 的封面渲染
  * （与 `components/RelatedBooksBanner.ets` 的 `toBook` 同一口径）。
  */
+const SEARCH_BOOK_CONVERT_CACHE: Map<string, Book> = new Map<string, Book>();
+
 export function searchBookToBook(item: SearchBookItem): Book {
-  return {
+  // 同一个 `SearchBookItem` 只转一次：`@Prop book: Book` 是对象深拷贝，每次 build 都新建
+  // 会让 `BookCover` 的 `@Prop book` 每帧都判「变了」而重跑 `effectiveCoverUri()`。
+  // 上游 `SearchBookItem.kt:88` 用 `remember(allowCoverRatioAdapt, book.coverUrl)` 达到同一目的。
+  const key = `${item.origin}|${item.bookUrl}`;
+  const cached = SEARCH_BOOK_CONVERT_CACHE.get(key);
+  if (cached !== undefined && cached.title === item.name && cached.coverUri ===
+    (item.coverUrl.length > 0 ? item.coverUrl : undefined) &&
+    cached.lastChapter === item.lastChapter) {
+    return cached;
+  }
+  const book: Book = {
     id: BookRepository.bookIdFromUrl(item.bookUrl),
     title: item.name,
     author: item.author,
@@ -85,6 +122,12 @@ export function searchBookToBook(item: SearchBookItem): Book {
     contentPath: item.bookUrl,
     isLocal: false
   };
+  if (SEARCH_BOOK_CONVERT_CACHE.size >= 500) {
+    const oldest = SEARCH_BOOK_CONVERT_CACHE.keys().next();
+    if (!oldest.done) { SEARCH_BOOK_CONVERT_CACHE.delete(oldest.value); }
+  }
+  SEARCH_BOOK_CONVERT_CACHE.set(key, book);
+  return book;
 }
 
 /** 上游 `searchBookCoverHeightDp(aspectRatio)`：`72 / ratio` 夹在 80..140。 */
@@ -174,9 +217,9 @@ export struct SearchBookListItem {
     return this.adaptCoverAspectRatio && !this.coverSettings.restrictCoverRatio;
   }
 
-  /** 简介摘要：上游 `HtmlFormatter.formatSummaryText(book.intro)`。 */
+  /** 简介摘要：上游 `SearchBookItem.kt:231 remember(book.intro) { formatSummaryText(...) }`。 */
   private introSummary(): string {
-    return formatSummaryText(this.item.intro);
+    return SearchIntroCache.get(this.item.intro);
   }
 
   /** 无障碍文案：上游 `BannerModule` 同款「书名, 作者」口径。 */
@@ -190,7 +233,12 @@ export struct SearchBookListItem {
         BookCover({
           book: searchBookToBook(this.item),
           displayWidth: COVER_WIDTH,
-          displayHeight: this.allowCoverRatioAdapt() ? coverHeightFor(COVER_ASPECT_RATIO) : 0,
+          // 非自适应分支也必须给高度：上游这里是 Box.aspectRatio(5f/7f) + fillMaxSize，
+          // 封面铺满 Box 定高。本地传 0 会让 BookCover 落到 128vp 兜底，比 Stack 的
+          // 5:7 高度高出 27vp，封面溢出压住下一张卡（搜索页「卡间没有间距」的真因）。
+          displayHeight: this.allowCoverRatioAdapt()
+            ? coverHeightFor(COVER_ASPECT_RATIO)
+            : Math.round(COVER_WIDTH / COVER_ASPECT_RATIO),
           cornerRadius: COVER_RADIUS,
           coverSettings: this.coverSettings,
           isNight: this.isNight,

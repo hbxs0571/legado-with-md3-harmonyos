@@ -64,7 +64,6 @@ import {
 } from '../components/UiTokens';
 
 /** 上游 `SearchScreen.kt:187` 的 `debounce(200)`。 */
-const QUERY_DEBOUNCE_MS: number = 200;
 /** 上游 `SearchScreen.kt:531` 的列表 `contentPadding(top = 48.dp, bottom = 8.dp)`。 */
 const RESULT_LIST_TOP_PADDING: number = 48;
 const RESULT_LIST_BOTTOM_PADDING: number = 8;
@@ -91,6 +90,42 @@ interface SourceGroup {
   origin: string;
   sourceName: string;
   items: SearchResultItemUi[];
+}
+
+/**
+ * 搜索结果平铺列表的数据源（`flatResults()` 用）。
+ *
+ * 对齐上游 `SearchScreen.kt:531-587` 的 `LazyColumn + itemsIndexed(key = …)`：只构建
+ * 视口内的项。数据整批换（`onDataReloaded`），不做逐项 diff —— 搜索结果是整批替换的。
+ * 与 `BookshelfPage.ets:107-135` 的 `BookshelfBookDataSource` 同一套写法。
+ */
+class SearchResultDataSource implements IDataSource {
+  private items: SearchResultItemUi[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): SearchResultItemUi {
+    return this.items[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) { this.listeners.push(listener); }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const position = this.listeners.indexOf(listener);
+    if (position >= 0) { this.listeners.splice(position, 1); }
+  }
+
+  /** 整批换数据；引用没变就不通知，避免每帧白重建。 */
+  setItems(items: SearchResultItemUi[]): void {
+    if (this.items === items) { return; }
+    this.items = items;
+    this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded());
+  }
 }
 
 @Component
@@ -180,11 +215,19 @@ export struct SearchPage {
   private stopFlag: boolean = false;
   /** 输入框文本（`SearchBar` 自持，这里留一份用于提交归一化）。 */
   private queryInput: string = '';
-  /** 提交时用来抑制一次防抖（上游 `ignoreNextDebouncedQuery`）。 */
-  private ignoreNextDebouncedQuery: string = '';
-  /** 结果是否吸顶（上游 `keepResultsPinnedToTop`）。 */
+  /**
+   * 结果是否吸顶（上游 `keepResultsPinnedToTop`）。
+   *
+   * 语义完整还原上游 `SearchScreen.kt:162 / :262 / :271-281 / :286-292` 三处：
+   *   ① 提交新关键词时置 true（`LaunchedEffect(state.committedQuery)`）；
+   *   ② 用户滚动就置 false，滚回顶部再置 true（`snapshotFlow` 收 `firstVisibleItemIndex`
+   *      / `firstVisibleItemScrollOffset` / `isScrollInProgress`）；
+   *   ③ 只在 `isSearching` 且结果为非空时执行吸顶。
+   *
+   * 早先本地只做了 ①，没有 ② —— 用户滚到下面看结果，边搜边出或翻页完成时又把列表
+   * 拽回顶部，观感就是「搜索状态不稳、反复跳」。
+   */
   private keepResultsPinnedToTop: boolean = true;
-  private queryDebounceTimer: number = 0;
   /** 提示区缓存：`books` 变化才重算，避免每帧过滤 900 本书。 */
   private hintCacheKey: string = '';
   private hintCache: SearchShelfHint[] = [];
@@ -207,7 +250,6 @@ export struct SearchPage {
   aboutToDisappear(): void {
     // 上游 `DisposableEffect(Unit) { onDispose { PauseEngine } }`：离开页面停止派发新源。
     this.stopFlag = true;
-    clearTimeout(this.queryDebounceTimer);
     this.saveScrollState();
   }
 
@@ -285,6 +327,9 @@ export struct SearchPage {
     const next = this.cloneState();
     updater(next);
     this.state = next;
+    // `flatResults()` 走 LazyForEach，数据源要跟着换；`setItems` 内部按引用判等，
+    // 没换数组时不会触发 `onDataReloaded`。
+    this.resultData.setItems(next.results);
   }
 
   private intentOf(kind: SearchIntentKind): SearchIntent {
@@ -435,10 +480,21 @@ export struct SearchPage {
     return isPrivateBook(book, this.privateGroupIds());
   }
 
-  /** 书架提示：可持久化的书，去掉私密书。 */
+  /**
+   * 书架提示：按当前关键词过滤可持久化的书，去掉私密书。
+   *
+   * 对齐上游 `SearchViewModel.kt:539-549 observeQueryBookshelfHints()` —— 它把
+   * `queryFlow.map { it.trim() }.distinctUntilChanged().flatMapLatest { repository.searchBookshelf(it) }`
+   * 的结果写进 `bookshelfHints`，而 `SearchRepository.kt:58-64 searchBookshelf()` 第一句就是
+   * `if (keyword.isBlank()) flowOf(emptyList())`。也就是说**关键词为空时提示区必须是空表**，
+   * 上游默认态只显示「搜索历史」。早先本地无视关键词直接塞全库，默认态就把书架书全列出来了。
+   */
   private refreshHints(): void {
-    const shelf = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
-    let key = `${shelf.length}|${this.privateGroupIds().length}`;
+    const keyword = this.state.query.trim();
+    const shelf = keyword.length === 0
+      ? []
+      : this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+    let key = `${keyword}|${shelf.length}|${this.privateGroupIds().length}`;
     for (const book of shelf) {
       key += `|${book.id}:${book.title}:${book.author}`;
     }
@@ -447,10 +503,19 @@ export struct SearchPage {
     const hints: SearchShelfHint[] = [];
     for (const book of shelf) {
       if (this.isHintLocked(book)) { continue; }
+      // 上游 `flowBookShelfSearch` 是 SQL 的 `name LIKE %key% OR author LIKE %key%`。
+      if (!SearchPage.hintMatches(book, keyword)) { continue; }
       hints.push({ bookUrl: book.contentPath ?? book.id, name: book.title, author: book.author });
     }
     this.hintCache = hints;
     this.patch((next: SearchUiState) => { next.bookshelfHints = hints; });
+  }
+
+  /** 上游 `flowBookShelfSearch` 的匹配口径：书名或作者包含关键词（忽略大小写）。 */
+  private static hintMatches(book: Book, keyword: string): boolean {
+    const needle = keyword.toLowerCase();
+    return book.title.toLowerCase().indexOf(needle) >= 0
+      || book.author.toLowerCase().indexOf(needle) >= 0;
   }
 
   /** 结果项的书架状态：先判在架（contentPath 相等），再判同名同作者。 */
@@ -592,17 +657,16 @@ export struct SearchPage {
   // ───────────────────────── 搜索主流程 ─────────────────────────
 
   /**
-   * 提交搜索（上游 `submitSearch` :579-619）：归一化 → 抑制一次防抖 → 重置结果 → 从第 1 页开始。
-   * 空关键词直接忽略。
+   * 提交搜索（上游 `SearchViewModel.kt:579-619 submitSearch()`）：归一化 → 关建议区 →
+   * 重置结果 → 从第 1 页开始。空关键词直接忽略。
    */
   private submitSearch(rawQuery: string): void {
     const normalized = rawQuery.trim();
     if (normalized.length === 0) { return; }
-    this.ignoreNextDebouncedQuery = normalized;
     this.queryInput = normalized;
-    if (normalized !== this.state.query) {
-      this.patch((next: SearchUiState) => { next.query = normalized; });
-    }
+    // 上游 `SearchViewModel.kt:583`：提交搜索时 `updateQuery(keyword, showSuggestions = false)`，
+    // 关掉建议区改显示结果。
+    this.updateQuery(normalized, false);
     this.onQueryPersist(normalized);
     void this.rememberKeyword(normalized);
     this.stopFlag = false;
@@ -665,11 +729,17 @@ export struct SearchPage {
       (progress: SearchProgress) => {
         if (generation !== this.generation) { return; }
         // 边搜边出：每完成一个源就把当前合并快照刷进结果。
+        const liveResults = this.wrapResults(progress.books);
         this.patch((next: SearchUiState) => {
-          next.results = this.wrapResults(progress.books);
+          next.results = liveResults;
           next.processedSources = progress.finished;
           next.totalSources = progress.total;
         });
+        // 上游 `:286-292`：`if (isSearching && keepResultsPinnedToTop && results.isNotEmpty())`
+        // 才滚回顶部。这里正处于「搜索中」，是吸顶唯一该发生的时机。
+        if (this.keepResultsPinnedToTop && liveResults.length > 0) {
+          this.scrollResultsToTop();
+        }
       },
       () => this.stopFlag
     );
@@ -711,10 +781,8 @@ export struct SearchPage {
         } as SearchEmptyScopeAction;
       }
     });
-    // 搜索中结果吸顶（上游 `:282-290`）。
-    if (this.keepResultsPinnedToTop && results.length > 0) {
-      this.scrollResultsToTop();
-    }
+    // 完成时不再吸顶：上游 `:286-292` 的条件含 `isSearching`，此刻它已是 false。
+    // 吸顶只发生在上面进度回调里（边搜边出的过程中）。
   }
 
   /** 加载下一页（上游 `loadMore` :621-635）。 */
@@ -753,11 +821,31 @@ export struct SearchPage {
     });
   }
 
+  /**
+   * 吸顶状态机，逐字对齐上游 `SearchScreen.kt:271-281`：
+   *
+   * ```kotlin
+   * if (index == 0 && offset == 0) keepResultsPinnedToTop = true
+   * else if (isScrollInProgress) keepResultsPinnedToTop = false
+   * ```
+   *
+   * 只在这两条上改变状态：滚回最顶恢复吸顶，其余滚动一律取消吸顶。
+   * 取消之后即使结果还在陆续到达，也不会再把列表拽回顶部。
+   */
+  private updatePinState(firstIndex: number, offset: number, scrolling: boolean): void {
+    if (firstIndex === 0 && offset === 0) {
+      this.keepResultsPinnedToTop = true;
+    } else if (scrolling) {
+      this.keepResultsPinnedToTop = false;
+    }
+  }
+
+  /** 滚回顶部。上游 `listState.scrollToItem(0)` 是瞬时定位、无动画，这里同步不带动画。 */
   private scrollResultsToTop(): void {
     if (this.isSourceGroupedMode()) {
-      this.groupedScroller.scrollToIndex(0, true);
+      this.groupedScroller.scrollToIndex(0, false);
     } else {
-      this.flatScroller.scrollToIndex(0, true);
+      this.flatScroller.scrollToIndex(0, false);
     }
   }
 
@@ -791,6 +879,8 @@ export struct SearchPage {
   }
 
   private flatFirstIndex: number = 0;
+  /** 平铺结果列表的数据源（`LazyForEach` 用，见 `SearchResultDataSource`）。 */
+  private resultData: SearchResultDataSource = new SearchResultDataSource();
   private groupedFirstIndex: number = 0;
 
   /** 进页恢复滚动（上游 `:252-259`）。 */
@@ -842,7 +932,7 @@ export struct SearchPage {
         this.applyScope(intent.scopeRaw);
         break;
       case 'UpdateQuery':
-        this.updateQuery(intent.query);
+        this.updateQuery(intent.query, intent.showSuggestions === undefined ? true : intent.showSuggestions);
         break;
       case 'SubmitSearch':
         this.submitSearch(this.queryInput);
@@ -992,30 +1082,35 @@ export struct SearchPage {
     }
   }
 
-  /** 输入变化：只改 `query`（上游 `updateQuery` :559-577），防抖后提交。 */
-  private updateQuery(query: string): void {
+  /**
+   * 输入变化：只改 `query` 与 `showSuggestions`（上游 `SearchViewModel.kt:559-577`）。
+   *
+   * `showSuggestions` 由调用方给：输入期传 true（`SearchContract.kt:102` 的默认值），
+   * 提交搜索时传 false（`:583 submitSearch()` 内部那句）。上游从不在这里启动搜索 ——
+   * 搜索只由 `SubmitSearch` intent 触发。
+   */
+  private updateQuery(query: string, showSuggestions: boolean = true): void {
     this.queryInput = query;
     this.patch((next: SearchUiState) => {
       next.query = query;
-      next.showSuggestions = query.trim().length === 0;
+      next.showSuggestions = showSuggestions;
     });
-    clearTimeout(this.queryDebounceTimer);
+    // 上游提示区由 `queryFlow` 直接驱动（不经防抖），输入一变就重算。
+    this.refreshHints();
+    // 输入期**不启动搜索**：上游 `SearchScreen.kt:188-198` 的 200ms 防抖发的是
+    // `SearchIntent.UpdateQuery`（默认 `showSuggestions = true`，见 `SearchContract.kt:102`），
+    // 它只写 query / showSuggestions；搜索由 `SearchScreen.kt:292-302 submitSearch()`
+    // 发 `SubmitSearch` 触发（输入法搜索键 / 点历史词 / 点书架命中项）。
+    //
+    // 早先这里直接调 `submitSearch(trimmed)`，等于边打字边搜，每停顿一次就重置结果并吸顶，
+    // 观感就是「搜索状态不稳、反复跳」。
+    //
+    // 上游那个防抖是为了把 `queryInput`（Compose 本地状态）延迟写进 `queryFlow`；
+    // 本地 `updateQuery` 是同步调用、`refreshHints()` 就在上面，提示区已经即时更新，
+    // 所以不再需要定时器，`ignoreNextDebouncedQuery` 一并退场。
     if (query.trim().length === 0) {
       this.clearResults();
-      return;
     }
-    this.queryDebounceTimer = setTimeout(() => {
-      const trimmed = query.trim();
-      if (this.ignoreNextDebouncedQuery === trimmed) {
-        this.ignoreNextDebouncedQuery = '';
-        return;
-      }
-      if (trimmed !== this.state.committedQuery) {
-        const intent = this.intentOf('UpdateQuery');
-        intent.query = trimmed;
-        this.submitSearch(trimmed);
-      }
-    }, QUERY_DEBOUNCE_MS);
   }
 
   private useHistoryKeyword(keyword: string): void {
@@ -1501,17 +1596,21 @@ export struct SearchPage {
   @Builder
   private suggestionPanel() {
     List({ space: SPACE_4 }) {
-      // 书架提示：图标 + 标题（上游去掉自创的「本地」尾标）。
-      ListItem() {
-        Row({ space: SPACE_8 }) {
-          AppGlyph({ name: 'book', glyphSize: 18, tint: this.themeColorTextSecondary })
-          Text('书架')
-            .fontSize(TITLE_SMALL)
-            .fontColor(this.themeColorTextSecondary)
-            .layoutWeight(1)
+      // 书架提示：图标 + 标题。整段只在有命中时出现 —— 上游 `SearchScreen.kt:957-1058`
+      // 是 `if (visibleHints.isNotEmpty()) { …标题行… items(visibleHints) }`，
+      // 关键词为空时 `visibleHints` 是空表，默认态只剩「搜索历史」。
+      if (this.state.bookshelfHints.length > 0) {
+        ListItem() {
+          Row({ space: SPACE_8 }) {
+            AppGlyph({ name: 'book', glyphSize: 18, tint: this.themeColorTextSecondary })
+            Text('书架')
+              .fontSize(TITLE_SMALL)
+              .fontColor(this.themeColorTextSecondary)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_12, bottom: SPACE_8 })
         }
-        .width('100%')
-        .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_12, bottom: SPACE_8 })
       }
       ForEach(this.state.bookshelfHints, (hint: SearchShelfHint) => {
         ListItem() {
@@ -1606,7 +1705,7 @@ export struct SearchPage {
   @Builder
   private flatResults() {
     List({ space: FLAT_ITEM_GAP, scroller: this.flatScroller }) {
-      ForEach(this.state.results, (entry: SearchResultItemUi, index: number) => {
+      LazyForEach(this.resultData, (entry: SearchResultItemUi, index: number) => {
         ListItem() {
           SearchBookListItem({
             item: entry.book,
@@ -1645,7 +1744,11 @@ export struct SearchPage {
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .cachedCount(4)
-    .onDidScroll(() => { this.updateHeader(this.currentScrollOffset(this.flatScroller)); })
+    .onDidScroll(() => {
+      const offset = this.currentScrollOffset(this.flatScroller);
+      this.updateHeader(offset);
+      this.updatePinState(this.flatFirstIndex, offset, true);
+    })
     .onScrollIndex((first: number, _last: number) => { this.flatFirstIndex = first; })
     .onAppear(() => { this.restoreScrollState(); })
   }
@@ -1670,7 +1773,11 @@ export struct SearchPage {
     .padding({ top: RESULT_LIST_TOP_PADDING, bottom: RESULT_LIST_BOTTOM_PADDING })
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .onDidScroll(() => { this.updateHeader(this.currentScrollOffset(this.groupedScroller)); })
+    .onDidScroll(() => {
+      const offset = this.currentScrollOffset(this.groupedScroller);
+      this.updateHeader(offset);
+      this.updatePinState(this.groupedFirstIndex, offset, true);
+    })
     .onScrollIndex((first: number, _last: number) => { this.groupedFirstIndex = first; })
     .onAppear(() => { this.restoreScrollState(); })
   }
