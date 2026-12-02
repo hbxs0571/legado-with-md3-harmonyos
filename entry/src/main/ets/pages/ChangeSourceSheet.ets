@@ -539,7 +539,12 @@ export struct ChangeSourceSheet {
   }
 
   build() {
-    Stack() {
+    // 面板贴底：对齐必须写在 Stack 的 alignContent 上。
+    // 之前写在 Column 自身的 `.align(Alignment.Bottom)` 是子组件对齐属性，管的是 Column
+    // 内部子元素的排列，对「Column 在 Stack 里的位置」没有任何作用 —— Stack 默认
+    // alignContent 为 Center，于是面板被垂直居中，底部空出一条与顶边等高的遮罩区
+    // （实测面板 [0,396][1280,2436]，屏高 2832，396 = (2832 - 2040) / 2）。
+    Stack({ alignContent: Alignment.Bottom }) {
       // 上半透明遮罩，点空白处关闭。
       Column()
         .width('100%').height('100%')
@@ -691,7 +696,6 @@ export struct ChangeSourceSheet {
       }
       .width('100%')
       .height('72%')
-      .align(Alignment.Bottom)
       // 上游 `sheetContainerColor = colorScheme.surfaceContainer`（`AppModalBottomSheet.kt:62-63`）。
       .backgroundColor(this.themeColorSurfaceContainer)
       .borderRadius({ topLeft: 20, topRight: 20 })
