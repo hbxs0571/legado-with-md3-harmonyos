@@ -198,6 +198,11 @@ export struct SearchPage {
   /** `shelfBooksCache()` 的缓存键（上一次的 `books` 引用）与缓存值。 */
   private shelfBooksSource: Book[] = [];
   private shelfBooksValue: Book[] = [];
+  /** 书架索引（对齐上游 `Set<BookShelfKey>`）：地址集合与「书名|作者 → 地址集合」。 */
+  private shelfUrlSource: Book[] = [];
+  private shelfUrlSet: Set<string> = new Set<string>();
+  private shelfNameAuthorSource: Book[] = [];
+  private shelfNameAuthorMap: Map<string, Set<string>> = new Map<string, Set<string>>();
 
   /** 当前搜索页号（上游 ViewModel 私有字段 `currentSearchPage`）。 */
   private currentSearchPage: number = 1;
@@ -519,17 +524,60 @@ export struct SearchPage {
   }
 
   /** 结果项的书架状态：先判在架（contentPath 相等），再判同名同作者。 */
-  private shelfStateOf(item: SearchBookItem): BookShelfState {
+  /**
+   * 书架状态（对齐上游 `ResolveBookShelfStateUseCase.execute`，`domain/usecase/ResolveBookShelfStateUseCase.kt:12-33`）。
+   *
+   * 上游的 `shelf` 是 `Set<BookShelfKey>`，`any {}` 在集合上做；本地原来对 `books` 数组做
+   * 两层 for 循环，而 `wrapResults()` 在搜索进度回调里每个源完成一次就整表重算
+   * （448 个源 × 78 条结果 × 24 本 ≈ 84 万次字符串比较全在主线程），这是「搜索时上下滑动卡」
+   * 的直接来源。这里改成与上游同形的两个索引集合，查询降到 O(1)。
+   *
+   * 索引与 `shelfBooksCache()` 用同一个引用键失效，父页面换整份数组时重建。
+   */
+  private shelfUrlIndex(): Set<string> {
     const shelf = this.shelfBooksCache();
-    for (const book of shelf) {
-      if ((book.contentPath ?? '') === item.bookUrl) { return BookShelfState.IN_SHELF; }
-    }
-    for (const book of shelf) {
-      if (book.title === item.name && book.author === item.author) {
-        return BookShelfState.SAME_NAME_AUTHOR;
+    if (this.shelfUrlSource !== shelf) {
+      this.shelfUrlSource = shelf;
+      const byUrl: Set<string> = new Set<string>();
+      for (const book of shelf) {
+        const url = book.contentPath ?? '';
+        if (url.length > 0) { byUrl.add(url); }
       }
+      this.shelfUrlSet = byUrl;
     }
-    return BookShelfState.NOT_IN_SHELF;
+    return this.shelfUrlSet;
+  }
+
+  /** `书名|作者` 索引：`url` 值是该书名作者对在书架里对应的地址集合（用于判 SAME_NAME_AUTHOR）。 */
+  private shelfNameAuthorIndex(): Map<string, Set<string>> {
+    const shelf = this.shelfBooksCache();
+    if (this.shelfNameAuthorSource !== shelf) {
+      this.shelfNameAuthorSource = shelf;
+      const byNameAuthor: Map<string, Set<string>> = new Map<string, Set<string>>();
+      for (const book of shelf) {
+        const key = `${book.title}\u0001${book.author}`;
+        const urls = byNameAuthor.get(key);
+        const url = book.contentPath ?? '';
+        if (urls === undefined) {
+          byNameAuthor.set(key, new Set<string>([url]));
+        } else {
+          urls.add(url);
+        }
+      }
+      this.shelfNameAuthorMap = byNameAuthor;
+    }
+    return this.shelfNameAuthorMap;
+  }
+
+  private shelfStateOf(item: SearchBookItem): BookShelfState {
+    const url = item.bookUrl;
+    // 上游第一段：同地址即视为已在书架（书名可能在书架里被改过，不能作为唯一依据）。
+    if (url.length > 0 && this.shelfUrlIndex().has(url)) { return BookShelfState.IN_SHELF; }
+    // 上游第二、三段：先判「同名同作者同地址」，再判「同名同作者不同地址」。
+    const urls = this.shelfNameAuthorIndex().get(`${item.name}\u0001${item.author}`);
+    if (urls === undefined) { return BookShelfState.NOT_IN_SHELF; }
+    if (urls.has(url)) { return BookShelfState.IN_SHELF; }
+    return BookShelfState.SAME_NAME_AUTHOR;
   }
 
   /**
