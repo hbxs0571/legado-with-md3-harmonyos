@@ -1,6 +1,7 @@
 import { DURATION_FADE } from '../components/UiTokens';
 import { AppRoute, Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType, ProfileRoute,
-  BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
+  bookRemoteUrl, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT,
+  BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { ChapterPreDownload } from '../bookSource/ChapterPreDownload';
 import { AppLog } from '../lib/AppLog';
@@ -11405,6 +11406,123 @@ private canWriteInto(dir: string): boolean {
     this.selectedBook = target;
   }
 
+  /**
+   * BOOKSHELF.md L279「同步到远端」—— 把远端书拉回本地并替换书架上的旧记录。
+   *
+   * 对齐上游 `ui/book/info/BookInfoViewModel.kt:790-811 syncFromRemote()`：
+   * ```
+   * val newBook = remoteBookRepository.syncBookFromRemote(book)
+   * bookRepository.delete(book)
+   * bookRepository.insert(newBook)
+   * currentBook = newBook; inBookshelf = true; loadChapter(newBook); showMessage("同步完成")
+   * ```
+   * 与上游 `data/repository/RemoteBookRepository.kt:66-79 syncBookFromRemote`：
+   * 取 `book.getRemoteUrl()` → WebDAV 下载 → `LocalBook.importFiles` 重新导入 →
+   * 新书继承旧书的 `durChapterIndex` / `durChapterPos` / `order` / `group`。
+   *
+   * 上游的三条前置错误照抄文案：「不是远程书籍」「webDav没有配置」「远程文件不存在」。
+   * 本地把「下载 + 导入」放在删除之前：上游也是先拿到 `newBook` 才 `delete(book)`，
+   * 中途失败不会把用户的书弄丢。
+   */
+  private async syncBookFromRemote(book: Book): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('同步失败：无法获取应用上下文');
+      return;
+    }
+    const remoteUrl = bookRemoteUrl(book);
+    if (remoteUrl === undefined || remoteUrl.length === 0) {
+      AppLog.put(`[Index] 同步到远端：不是远程书籍（origin=${book.origin ?? ''}）`);
+      this.showUnavailableAction('不是远程书籍');
+      return;
+    }
+    AppLog.put(`[Index] 同步到远端开始：${remoteUrl}`);
+    const settings = await WebDavConfigStore.load(context);
+    if (!isWebDavConfigured(settings)) {
+      AppLog.put('[Index] 同步到远端：webDav 未配置');
+      this.showUnavailableAction('webDav没有配置');
+      return;
+    }
+    this.showUnavailableAction('正在从远端同步…');
+    let localPath = '';
+    try {
+      localPath = await WebDavSync.downloadRemoteBook(context, remoteUrl);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? error.message : '远程文件不存在');
+      return;
+    }
+    let created: CreatedLocalBook | undefined = undefined;
+    try {
+      created = await BookRepository.importSingleUri(context, localPath, this.readerMaxLengthWithNoToc);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `同步失败：${error.message}` : '同步失败：文件无法解析');
+      return;
+    } finally {
+      // 临时文件用完就删：正文已由导入器转存到 books/ 下，这份缓存副本没有留存价值。
+      try {
+        if (localPath.length > 0 && fileIo.accessSync(localPath)) {
+          fileIo.unlinkSync(localPath);
+        }
+      } catch (error) {
+        console.error(`[Index] 清理远端下载临时文件失败: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (created === undefined) {
+      this.showUnavailableAction('导入失败');
+      return;
+    }
+    // 继承旧记录的阅读进度、排序与分组（上游 RemoteBookRepository.kt:75-78 四行）。
+    const newBook: Book = created.book;
+    newBook.chapterIndex = book.chapterIndex;
+    newBook.chapterProgress = book.chapterProgress;
+    newBook.order = book.order;
+    newBook.groupNames = book.groupNames;
+    // 新书沿用旧书的远端地址：正文换了，远端标识不能丢，否则同步一次就再也认不回来。
+    newBook.origin = book.origin;
+    const oldBookUrl = BookRepository.bookUrlOf(book);
+    try {
+      // 先落新书再删旧书：上游顺序相反，但本地 `deleteBook` 会连带删 chapters，
+      // 而新书的正文路径与旧书不同，互不影响；反过来若删完再落库失败，用户的书就没了。
+      await BookRepository.saveImportedBooks(context, [newBook]);
+      await BookRepository.saveChapters(context, BookRepository.bookUrlOf(newBook), created.chapters);
+      if (oldBookUrl.length > 0 && oldBookUrl !== BookRepository.bookUrlOf(newBook)) {
+        await BookRepository.deleteBook(context, book);
+      }
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `同步失败：${error.message}` : '同步失败');
+      return;
+    }
+    this.books = await BookRepository.loadImportedBooks(context);
+    const refreshed = this.books.find((item: Book) =>
+      BookRepository.bookUrlOf(item) === BookRepository.bookUrlOf(newBook));
+    if (refreshed !== undefined) {
+      this.selectedBook = BookRepository.copyBook(refreshed);
+    }
+    AppLog.put(`[Index] 同步到远端完成：${BookRepository.bookUrlOf(newBook)}`);
+    this.showUnavailableAction('同步完成');
+  }
+
+  /**
+   * 上传到 WebDAV 后把远端地址写回书目（对齐上游 `RemoteBookWebDav.kt:77-93`
+   * 上传成功后 `book.origin = webDavTag + CustomUrl(putUrl)...; book.update()`）。
+   */
+  private async saveBookOrigin(remoteOrigin: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    const current = this.selectedBook;
+    const updated: Book = BookRepository.copyBook(current);
+    updated.origin = remoteOrigin;
+    try {
+      await BookRepository.saveImportedBooks(context, [updated]);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `保存远端地址失败：${error.message}` : '保存远端地址失败');
+      return;
+    }
+    this.books = this.books.map((book: Book) =>
+      BookRepository.bookUrlOf(book) === BookRepository.bookUrlOf(updated) ? updated : book);
+    this.selectedBook = BookRepository.copyBook(updated);
+  }
+
   private async applyTagGroupRules(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
@@ -15614,6 +15732,10 @@ private canWriteInto(dir: string): boolean {
           onClearGroupCover: (groupId: number) => this.clearBookshelfGroupCover(groupId),
           onRemoveGroup: (groupId: number) => this.removeBookshelfGroup(groupId),
           onApplyTagGroupRules: () => this.applyTagGroupRules(),
+          // BOOKSHELF.md L279「同步到远端」：上游 `BookInfoViewModel.kt:790-811 syncFromRemote()`。
+          onSyncFromRemote: (book: Book) => { this.syncBookFromRemote(book); },
+          // 上传 WebDAV 成功后写回 `origin`（上游 `RemoteBookWebDav.kt:77-93`）。
+          onBookUploaded: (remoteOrigin: string) => { this.saveBookOrigin(remoteOrigin); },
           onOpenShelfDuplicate: (bookKey: string) => this.openShelfDuplicate(bookKey),
           onResolveShelfConflict: (existingId: string, mode: string) => {
             if (mode === 'coexist') {

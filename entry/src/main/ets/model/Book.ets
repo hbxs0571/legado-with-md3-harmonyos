@@ -47,6 +47,26 @@ export function bookHasType(type: number, bit: number): boolean {
 }
 
 /**
+ * 上游 `BookExtensions.kt:295-300 getRemoteUrl()`：从 `origin` 里取出远端地址。
+ *
+ * 上传到 WebDAV 的本地书，`origin` 形如 `webDav::<远端 URL>`，可能还带
+ * `,{"serverID":-1}` 属性段（上游 `CustomUrl.toString()` 的形态）。上游这里
+ * 只做前缀剥离、**不剥属性段** —— 属性段由协议层 `WebDav.kt:86` 的
+ * `URL(CustomUrl(path).getUrl())` 在建立连接时自动去掉。本地 `lib/WebDav.ets`
+ * 直接拿字符串拼请求，所以这里必须顺手把属性段切掉，否则远端路径会带上
+ * `,{"serverID":-1}` 这段非 URL 文本。
+ */
+export function bookRemoteUrl(book: Book): string | undefined {
+  const origin = book.origin ?? '';
+  if (!origin.startsWith(BOOK_TYPE_WEBDAV_TAG)) { return undefined; }
+  const rest = origin.substring(BOOK_TYPE_WEBDAV_TAG.length);
+  // 上游 `AnalyzeUrl.kt:799 paramPattern = Regex("\\s*,\\s*(?=\\{)")`：
+  // 属性段是「逗号 + JSON 对象」，只在这个形状处切，URL 里正常出现的逗号不受影响。
+  const attributeStart = rest.search(/\s*,\s*(?=\{)/);
+  return attributeStart >= 0 ? rest.substring(0, attributeStart) : rest;
+}
+
+/**
  * 书籍。字段与上游 Book 实体对齐，章节已拆到 chapters 表，
  * 因此这里不再有 chapterTitles / chapterOffsets / chapterVolumes 三个数组。
  */

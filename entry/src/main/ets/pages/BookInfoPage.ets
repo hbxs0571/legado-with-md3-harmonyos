@@ -272,6 +272,13 @@ export struct BookInfoPage {
   onRemoveGroup: (groupId: number) => void = (_groupId: number) => {};
   onApplyTagGroupRules: () => Promise<void> = async () => {};
   /**
+   * BOOKSHELF.md L279「同步到远端」：把远端书拉回、重导入、替换书架记录。
+   * 对齐上游 `BookInfoViewModel.kt:790-811 syncFromRemote()`，具体动作在宿主 `Index.syncBookFromRemote`。
+   */
+  onSyncFromRemote: (book: Book) => void = (_book: Book) => {};
+  /** 上传成功后的回写通道：宿主把 `origin`（含 `webDav::` 前缀）落库并同步 `selectedBook`。 */
+  onBookUploaded: (remoteOrigin: string) => void = (_remoteOrigin: string) => {};
+  /**
    * G-6/G-7：从删除面板的副本提示卡跳到该副本的详情。
    * 对齐上游 `BookInfoScreen.kt:546` `onOpenCopy = { onIntent(BookInfoIntent.OpenShelfDuplicate(it)) }`。
    */
@@ -1527,6 +1534,10 @@ export struct BookInfoPage {
       this.openBookVariableSheet();
     } else if (key === 'upload_to_remote') {
       this.uploadBook();
+    } else if (key === 're_sync_webdav') {
+      // BOOKSHELF.md L279：上游 `BookInfoViewModel.kt:1589 BookInfoMenuAction.SyncRemote -> syncFromRemote()`，
+      // 只在 book.isLocal 时跑（`BookInfoViewModel.kt:792`），由宿主完成「下载 → 重导入 → 换记录」。
+      this.onSyncFromRemote(this.book);
     } else if (key === 'allow_update') {
       this.onToggleCanUpdate(this.book.canUpdate === false);
     } else if (key === 'to_top') {
@@ -1550,26 +1561,6 @@ export struct BookInfoPage {
       this.onUnavailableAction('自定义按钮依赖书源引擎的 customButtonRule（选择器与脚本），本地引擎只移植了 customButton 开关，暂无法执行');
     } else {
       // 其余项按仓库约定仍然列出来，点了给一句「未接入」，不留死按钮。
-      // 两项缺的东西完全不同，分别写清：
-      //
-      // re_sync_webdav —— 缺「远端书 → 本地书」的回写流程。
-      //   上游 `ui/book/info/BookInfoViewModel.kt:790 syncFromRemote()` 只在 book.isLocal 时跑，
-      //   调 `remoteBookRepository.syncBookFromRemote(book)` 把远端书拉回、删本地书、插回新书，
-      //   不涉及脚本。本地 WebDAV 传输层已经齐：`lib/WebDav.ets:218 listFiles` / `:235 upload` /
-      //   `:249 downloadTo` / `:264 delete`，上传书籍也跑通了（`lib/WebDavSync.ets:129 uploadBookFile`，
-      //   入口本页 `uploadBook()`），备份与进度下载同样走这层。真正缺的是本地没有
-      //   `RemoteBookRepository` 对应层、`model/Book.ets` 不记远端标识（上传只按
-      //   `fileName = localPath.substring(...)` 复制，grep remoteUrl/webDavUrl 零命中），
-      //   也没有把远端正文拉回后重新登记成书那段。
-      //
-      // set_book_variable —— 缺 `book.variable` 字段与书源上下文。
-      //   上游 `BookInfoViewModel.kt:729 requestBookVariableSheet()` 开头就 `bookSource ?: throw`，
-      //   编辑 `book.getCustomVariable()`（`data/entities/BaseBook.kt:30` → `Book.kt:130 variable`，
-      //   JSON 键 custom），文案是「书籍变量可在 js 中通过 book.getVariable("custom") 获取」——
-      //   设置并保存一份变量供书源脚本读取，不执行脚本；显示条件是 bookSourceUi != null。
-      //   本地 `model/Book.ets` 无 variable 字段（grep 零命中），本地书也没有书源上下文；
-      //   引擎侧有（`sourceengine/src/main/ets/model/data/Book.ts:37 variable`、`:58 variableMap`）
-      //   但本地书模型没映射过来。
       this.onUnavailableAction(`${this.overflowTitleOf(key)} 未接入`);
     }
   }
@@ -1810,10 +1801,17 @@ export struct BookInfoPage {
       this.onUnavailableAction('上传失败，无法获取应用上下文');
       return;
     }
-    WebDavSync.uploadBookFile(context, localPath, fileName).then(() => {
-      AppLog.put(`[BookInfoPage] 已上传：${fileName}`);
+    WebDavSync.uploadBookToRemote(context, localPath, fileName).then((remoteOrigin: string) => {
+      AppLog.put(`[BookInfoPage] 已上传：${fileName} → ${remoteOrigin}`);
+      // 上游 `RemoteBookWebDav.kt:77-93 upload(book)` 上传成功后立刻把远端地址写回
+      // `book.origin`（`webDavTag + CustomUrl(putUrl).putAttribute("serverID", ...)`）并
+      // `book.update()`。没有这一步，这本书的远端地址就丢了，「同步到远端」永远取不到
+      // `getRemoteUrl()`。本地由宿主落库并同步 `selectedBook`。
+      this.onBookUploaded(remoteOrigin);
       this.onUnavailableAction('已上传：' + fileName);
     }).catch((error: Error) => {
+      // 失败路径也要留痕：toast 只活 2 秒，日志面板才是可复核的证据。
+      AppLog.put(`[BookInfoPage] 上传失败：${fileName} → ${error.message}`);
       this.onUnavailableAction('上传失败：' + error.message);
     });
   }

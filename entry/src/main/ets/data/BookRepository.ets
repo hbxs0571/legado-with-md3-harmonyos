@@ -4,7 +4,8 @@ import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Book, BookChapter, BookMediaType, LocalBookFormat, bookCoverColor, bookCoverMark,
   BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL,
-  BOOK_TYPE_NOT_SHELF, BOOK_TYPE_TEXT, BOOK_TYPE_UPDATE_ERROR, BOOK_TYPE_WEB_FILE } from '../model/Book';
+  BOOK_TYPE_NOT_SHELF, BOOK_TYPE_TEXT, BOOK_TYPE_UPDATE_ERROR, BOOK_TYPE_WEB_FILE,
+  BOOK_TYPE_LOCAL_TAG, BOOK_TYPE_WEBDAV_TAG } from '../model/Book';
 import { AppLog } from '../lib/AppLog';
 import { BookSourceCallback, CALLBACK_EVENT_DEL_BOOK_SHELF } from '../bookSource/BookSourceCallback';
 import { EpubRepository, EpubChapterMeta } from './EpubRepository';
@@ -2223,8 +2224,13 @@ static saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       bookUrl,
       // tocUrl 列：本地书存章节正则（tocRule），在线书存目录 URL（对齐上游 Book.tocUrl）。
       book.isLocal ? (book.tocRule ?? '') : (book.tocUrl ?? ''),
-      // origin 列：本地书 'loc_book'，在线书书源 URL（对齐上游 Book.origin）。
-      book.isLocal ? 'loc_book' : (book.origin ?? ''),
+      // origin 列：本地书默认 'loc_book'，但已上传到 WebDAV 的本地书要保留
+      // `webDav::<远端地址>` 前缀（对齐上游 BookType.webDavTag + CustomUrl）。
+      // 上游 `RemoteBookWebDav.upload` 上传成功后写 `book.origin = webDavTag + putUrl`，
+      // `BookExtensions.getRemoteUrl()` 靠这个前缀取出远端路径做「同步到远端」。
+      // 原来这里无条件写 'loc_book'，把上传后的远端地址整条抹掉，导致本地书永远
+      // 变不回远程书——这是「同步到远端」（BOOKSHELF.md:279）的前置阻塞。
+      book.isLocal ? (book.origin ?? BOOK_TYPE_LOCAL_TAG) : (book.origin ?? ''),
       originName,
       book.title,
       book.author,

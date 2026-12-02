@@ -4,6 +4,7 @@ import { WebDav, WebDavError, WebDavEntry } from './WebDav';
 import { BookProgress, bookProgressFileName, legacyBookProgressFileName, parseBookProgress,
   serializeBookProgress } from '../model/BookProgress';
 import { Book } from '../model/Book';
+import { BOOK_TYPE_WEBDAV_TAG } from '../model/Book';
 import { BookRepository } from '../data/BookRepository';
 import {
   WebDavConfigStore,
@@ -11,7 +12,8 @@ import {
   buildBookProgressUrl,
   buildExportsUrl,
   buildBackgroundUrl,
-  isWebDavConfigured
+  isWebDavConfigured,
+  DEFAULT_WEBDAV_ID
 } from './WebDavConfig';
 
 /**
@@ -138,19 +140,69 @@ export class WebDavSync {
    * 注意这是只读复制 —— localPath 是导入时转出的唯一正文副本，绝不删除或移动它。
    */
   static async uploadBookFile(context: Context, localPath: string, fileName: string): Promise<void> {
+    await WebDavSync.uploadBookToRemote(context, localPath, fileName);
+  }
+
+  /**
+   * 上传单本正文并返回它的**远端完整地址**。
+   *
+   * 对齐上游 `model/remote/RemoteBookWebDav.kt:77-93 upload(book)`：
+   * 上传成功后 `book.origin = BookType.webDavTag + CustomUrl(putUrl).putAttribute("serverID", serverID).toString()`
+   * 再 `book.update()` —— 远端地址是靠 `origin` 的前缀记下来的，
+   * `getRemoteUrl()` 之后才有东西可取，「同步到远端」才跑得起来。
+   * 本地原来只做 PUT 不写 origin，等于上传完这本书就再也认不回来，这里补上。
+   *
+   * 返回 `webDav::<putUrl>,{"serverID":-1}` 形态（`DEFAULT_WEBDAV_ID = -1`，
+   * 上游 `constant/AppConst.kt:29`；本地只有一套 WebDAV 配置，没有多服务器）。
+   */
+  static async uploadBookToRemote(context: Context, localPath: string, fileName: string): Promise<string> {
     const settings = await WebDavConfigStore.load(context);
     if (!isWebDavConfigured(settings)) {
       throw new WebDavError('账号或密码为空，请先在设置里填写', 0);
     }
     const dav = new WebDav(buildWebDavRootUrl(settings), settings.account, settings.password);
+    let putUrl = '';
     try {
       await dav.makeAsDir(dav.getRootUrl());
-      await dav.upload(localPath, dav.getRootUrl() + fileName);
+      putUrl = dav.getRootUrl() + fileName;
+      await dav.upload(localPath, putUrl);
     } catch (error) {
       throw wrapError(error);
     } finally {
       dav.close();
     }
+    return `${BOOK_TYPE_WEBDAV_TAG}${putUrl},{"serverID":${DEFAULT_WEBDAV_ID}}`;
+  }
+
+  /**
+   * 把远端书籍文件下载到本地临时文件，返回本地路径。
+   *
+   * 对齐上游 `RemoteBookRepository.kt:66-79 syncBookFromRemote` 里的
+   * `webDav.downloadRemoteBook(remoteBook)` 一步：上游拿到 `WebDavFile` 后
+   * 下到 `cacheDir` 再交给 `LocalBook.importFiles`。本地同样落 `cacheDir`，
+   * 由调用方导入后自行清理。
+   *
+   * 远端不存在时抛「远程文件不存在」，与上游 `?: throw NoStackTraceException("远程文件不存在")` 同文案。
+   */
+  static async downloadRemoteBook(context: Context, remoteUrl: string): Promise<string> {
+    const settings = await WebDavConfigStore.load(context);
+    if (!isWebDavConfigured(settings)) {
+      throw new WebDavError('账号或密码为空，请先在设置里填写', 0);
+    }
+    const fileName = remoteUrl.substring(remoteUrl.lastIndexOf('/') + 1);
+    if (fileName.length === 0) {
+      throw new WebDavError('远程文件不存在', 0);
+    }
+    const localPath = `${context.cacheDir}/legado-remote-book-${Date.now()}-${fileName}`;
+    const dav = new WebDav(buildWebDavRootUrl(settings), settings.account, settings.password);
+    try {
+      await dav.downloadTo(remoteUrl, localPath);
+    } catch (error) {
+      throw wrapError(error);
+    } finally {
+      dav.close();
+    }
+    return localPath;
   }
 
   /**

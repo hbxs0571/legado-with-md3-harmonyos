@@ -58,12 +58,12 @@ r279 版 220 行仍是按「用户可感知的操作」取粒度，漏掉的是*
 | A1 书架主屏与卡片 | 78 | 77 | 1 | 0 |
 | A2 书架设置面板 | 47 | 47 | 0 | 0 |
 | A3 分组管理 | 22 | 22 | 0 | 0 |
-| B 书籍详情页与元数据 | 80 | 75 | 5 | 0 |
+| B 书籍详情页与元数据 | 80 | 76 | 4 | 0 |
 | C 阅读进度与记录 | 39 | 38 | 0 | 1 |
 | D 缓存管理页（整界面，r286 新增） | 53 | 52 | 1 | 0 |
 | E 备份恢复（整界面，r295 新增，r296 补 1 行） | 19 | 17 | 0 | 2 |
 | F 本地书导入与判重（整界面，r323 新增） | 7 | 7 | 0 | 0 |
-| 合计 | 345 | 335 | 7 | 3 |
+| 合计 | 345 | 336 | 6 | 3 |
 
 A1–C 的 260 行写于 r277–r280（C 块 r286 补 3 行后为 263 行），原本是迁移前证据、未逐行复核，**r340 已逐行复核**（结论见 `## r340 复核结论`，其中 26 行改判 `已接`、2 行新增 `不适用`、174 行标 `**要接**`、9 行标 `**不接**`）；D 块 53 行是 r286 按「整界面」新盘的；E 块 19 行是 r295 按「存储层对 28 类关键词全部隐身」新盘的，r296 补入本地书恢复期冲突规划一行、r336 追加 `keyboardAssists` 类别级 6 行；F 块 7 行是 r323 按 KI-REL4 新盘的。全表状态三值，无 `待定`。
 
@@ -276,7 +276,7 @@ A1–C 的 260 行写于 r277–r280（C 块 r286 补 3 行后为 263 行），�
 | 菜单·编辑 | `BookInfoContract.kt:376-396` | `pages/BookInfoPage.ets:266` | 已接 | 与顶栏编辑同一入口 | 点菜单「编辑」弹出编辑面板 | — | localBook |
 |  菜单·分享  |  `BookInfoContract.kt:376-396`  |  `pages/BookInfoPage.ets:755`（复用 shareBook）  | 已接 |  同顶栏分享 ；**复核（r341）**：本批未做，原因 与 :273 同一动作的另一入口，同顺延批 13 ；**实现（r357）**：上游溢出菜单本身无分享项（Share 只在顶栏 BookInfoTopBarActions），本地菜单不另加重复入口；与顶栏共用 pages/BookInfoPage.ets:755 shareBook，走 Want 分享、无接收方时降级复制提示  |  同 :273：调起分享面板或提示「已复制书名与链接」  |  —  |  —  |
 |  菜单·上传书籍  |  `BookInfoContract.kt:376-396`  |  `pages/BookInfoPage.ets:810`（uploadBook）、`lib/WebDavSync.ets`（uploadBookFile）  | 已接 |  本地无 WebDAV 上传 ；**复核（r341）**：本批未做，原因 需 RemoteBookRepository 单本上传与 serverID，本地 WebDAV 只有备份级 API；顺延批 13 ；**实现（r357）**：lib/WebDavSync.ets 仿 uploadBackup 新增 uploadBookFile(context,localPath,fileName)，BookInfoPage.ets:810 uploadBook 调它；未配置账号提示「上传失败：账号或密码为空，请先在设置里填写」（模拟器实测），配置后上传成功提示「已上传：xxx」。不删本地源文件  |  点上传：配好 WebDAV 后提示「已上传：xxx.txt」且远端可见；未配置提示先填账号  |  依赖 WebDAV；见 [已知问题](../KNOWN-ISSUES.md#本地书籍行登记bookshelfmd-的-localbook-未接行) KI-LB3  |  localBook  |
-|  菜单·同步到远端  |  `BookInfoContract.kt:376-396`  |  —  | 未接 |  同上 ；**复核（r341）**：本批未做，原因 需远端书籍目录结构与 getRemoteUrl() 语义；顺延批 13  |  点同步后远端记录更新  |  同上；见 [已知问题](../KNOWN-ISSUES.md#本地书籍行登记bookshelfmd-的-localbook-未接行) KI-LB3 ；**要接**：WebDAV 客户端已在（lib/WebDav.ets + lib/WebDavSync.ets），上传书籍与同步到远端可直接接 |  localBook  |
+|  菜单·同步到远端  |  `BookInfoContract.kt:376-396`  |  `pages/BookInfoPage.ets:1545`（`onOverflowSelect` 分发）、`:297`（`onSyncFromRemote` prop）、`pages/Index.ets:11429`（`syncBookFromRemote`）、`lib/WebDavSync.ets:157`（`downloadRemoteBook`）、`model/Book.ets:49`（`bookRemoteUrl`）  | 已接 |  **实现（r367）**：照上游 `BookInfoViewModel.kt:790-811 syncFromRemote()` 与 `RemoteBookRepository.kt:66-79 syncBookFromRemote` 全套接上——取 `bookRemoteUrl(book)`（等价上游 `BookExtensions.kt:295 getRemoteUrl()`）→ `WebDavSync.downloadRemoteBook` 下到 `cacheDir` → `BookRepository.importSingleUri` 重新导入 → 新书继承旧书的 `chapterIndex`/`chapterProgress`/`order`/`groupNames`/`origin` → 落新书 + 章节行、删旧书、刷新 `books` 与 `selectedBook`、提示「同步完成」。三条前置错误照抄上游文案：「不是远程书籍」「webDav没有配置」「远程文件不存在」。**同时补了两处前置缺陷**：①`data/BookRepository.ets:2227` 的 `toBookArgs` 原来对本地书无条件写 `'loc_book'`，把上传后的 `webDav::` 前缀整条抹掉，导致 `getRemoteUrl()` 永远取不到远端地址；②`lib/WebDavSync.ets:140` 的 `uploadBookFile` 只 PUT 不写 `origin`，对齐上游 `RemoteBookWebDav.kt:77-93` 补了 `uploadBookToRemote` 返回 `webDav::<putUrl>,{"serverID":-1}` 并由 `Index.saveBookOrigin` 落库  |  远程书点「重新同步远程书籍」：从 WebDAV 拉回正文、重导入、保留阅读进度与分组、提示「同步完成」；非远程书提示「不是远程书籍」；未配置 WebDAV 提示「webDav没有配置」  |  见 [已知问题](../KNOWN-ISSUES.md#本地书籍行登记bookshelfmd-的-localbook-未接行) KI-LB3 ；**上机（r367）**：模拟器未配置 WebDAV，实测点击后应用内日志面板读到 `[Index] 同步到远端：不是远程书籍（origin=loc_book）`，证明菜单 → 宿主 → `bookRemoteUrl` 全链路已通；下载/重导入/换记录三段需真实 WebDAV 账号，本机未验  |  localBook  |
 |  菜单·刷新书籍信息  |  `BookInfoContract.kt:376-396`  |  —  | 已接 |  本地无刷新动作 ；**实现（r341）**：新增 onRefreshBookInfo 回调，Index.refreshBookInfo(book) 复用 BookRepository.refreshToc 与三条提示（仅本地 TXT 书籍支持更新目录 / 读取正文失败，目录未更新 / 目录没有变化）  |  点「刷新书籍信息」：非 TXT 提示「仅本地 TXT 书籍支持更新目录」；TXT 目录变化后提示「更新目录完成：共 N 章」  |  — |  bookSource  |
 | 菜单·阅读记录 | `BookInfoContract.kt:376-396` | `pages/BookInfoPage.ets:254` | 已接 | 本地走动作卡而非菜单 | 点「阅读记录」打开该书阅读记录 | — | readRecord |
 | 菜单·禁用阅读记录 | `BookInfoContract.kt:376-396` | — | 已接 | `model/Book.ets` 无 `disableReadRecord` 字段；`data/RdbSchema.ets:253`、`data/BookRepository.ets:190` 有列 | 禁用后读该书不再计入阅读记录 | 见 [已知问题](../KNOWN-ISSUES.md#本地书籍行登记bookshelfmd-的-localbook-未接行) KI-LB3 | localBook / readRecord |

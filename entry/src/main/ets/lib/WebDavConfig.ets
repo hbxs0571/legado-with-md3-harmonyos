@@ -28,6 +28,13 @@ export interface WebDavSettings {
 /** 上游 AppWebDav.kt 的默认坚果云地址。 */
 export const WEBDAV_DEFAULT_URL: string = 'https://dav.jianguoyun.com/dav/';
 
+/**
+ * 上游 `constant/AppConst.kt:29 DEFAULT_WEBDAV_ID = -1L`。
+ * 上传书籍后写进 `origin` 属性段（`,{"serverID":-1}`），标记「用的是默认 WebDAV 服务器」。
+ * 本地只有一套 WebDAV 配置（没有上游的多服务器表），所以恒为默认值。
+ */
+export const DEFAULT_WEBDAV_ID: number = -1;
+
 /** 字段全部取上游 BackupSettings 的默认值，页面与宿主共用这一份，避免默认值分叉。 */
 export function defaultWebDavSettings(): WebDavSettings {
   return {
