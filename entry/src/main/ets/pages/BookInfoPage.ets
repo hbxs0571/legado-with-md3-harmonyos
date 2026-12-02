@@ -222,6 +222,15 @@ export struct BookInfoPage {
   /** 切换「允许更新」（:289）：Index 写库后刷新 books，@Prop book 随之更新。 */
   onToggleCanUpdate: (canUpdate: boolean) => void = (_canUpdate: boolean) => {};
   /**
+   * 书籍变量落库后把新 `variable` 交回 Index，由它同步 `books` 与 `selectedBook`。
+   *
+   * 上游 `BookInfoViewModel.kt:751-760 setVariable` 写完 `putCustomVariable` 后会
+   * `saveBook(it)` 并 `currentBook = it`（`:771-777` 的 topBook 同理），页面因此立刻能读到新值。
+   * 本地页面拿不到 `selectedBook`，只写库不刷新内存的话，同一次会话里重开面板仍是旧值——
+   * 用户会以为没保存（冷启动才看得到，见 r365 上机验收）。
+   */
+  onBookVariableSaved: (variable: string) => void = (_variable: string) => {};
+  /**
    * 批9（:1004）：切换「拆分超长章节」。翻开关本身在这里不写库，
    * 落盘与重算目录都在 Index 侧（只有那边拿得到 refreshBookInfo 那条现成路径）。
    */
@@ -1665,6 +1674,9 @@ export struct BookInfoPage {
         const updated: Book = BookRepository.copyBook(this.book);
         updated.variable = JSON.stringify(parsed);
         await BookRepository.saveImportedBooks(context, [updated]);
+        // 与上游 `BookInfoViewModel.kt:751-760` 的 `saveBook(it)` 一致：落库后立刻把新 variable
+        // 交回 Index 同步 selectedBook，否则同一次会话里重开面板读到的还是旧值。
+        this.onBookVariableSaved(updated.variable);
       }
       this.variableSheetVisible = false;
       this.onUnavailableAction('变量已保存');

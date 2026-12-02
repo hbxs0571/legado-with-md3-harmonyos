@@ -1653,6 +1653,20 @@ struct Index {
     }
   }
 
+  /**
+   * 书籍变量落库后同步内存：`selectedBook.variable` 换成新 JSON，并刷新 `books` 里同一本。
+   *
+   * 对齐上游 `BookInfoViewModel.kt:751-760 setVariable`：`putCustomVariable` 之后
+   * `saveBook(it)` 会把 `currentBook` 换成新对象，详情页 `@Prop book` 因此立刻带上新值。
+   * 少了这一步，同一次会话里重开变量面板读到的仍是旧值（冷启动才恢复）。
+   */
+  private syncSelectedBookVariable(variable: string): void {
+    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    updatedBook.variable = variable;
+    this.selectedBook = updatedBook;
+    this.books = this.books.map((item: Book) => item.id === updatedBook.id ? updatedBook : item);
+  }
+
   private getTotalReadTimeMs(): number {
     return this.readTimeRecords.reduce((total: number, record: ReadTimeRecord) => total + record.durationMs, 0);
   }
@@ -15607,6 +15621,8 @@ private canWriteInto(dir: string): boolean {
           onOpenSourceLogin: (sourceUrl: string) => this.openSourceLogin(sourceUrl),
           onOpenSourceEdit: (sourceUrl: string) => this.openBookSourceEdit(sourceUrl),
           onToggleCanUpdate: (canUpdate: boolean) => { void this.toggleBookCanUpdate(canUpdate); },
+          // 书籍变量落库后同步内存：上游 `BookInfoViewModel.kt:751-760` 写库后 `currentBook = it`。
+          onBookVariableSaved: (variable: string) => this.syncSelectedBookVariable(variable),
           onToggleSplitLongChapter: () => { void this.toggleSplitLongChapter(); },
           onChooseCover: () => this.chooseBookCover(),
           onSelectCoverUrl: (coverUrl: string) => { void this.applyBookCoverUrl(coverUrl); },

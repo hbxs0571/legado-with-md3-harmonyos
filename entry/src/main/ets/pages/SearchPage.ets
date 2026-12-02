@@ -761,11 +761,27 @@ export struct SearchPage {
     }
   }
 
+  /**
+   * 读滚动偏移。
+   *
+   * `Scroller.currentOffset()` 在 Scroller 未绑定组件时**返回 undefined**（`scroll.d.ts:443-466`
+   * 的 NOTE 原文：「If Scroller is not bound to a component, this API returns undefined, which is
+   * not declared in the API」）。`aboutToDisappear` 阶段 List 已销毁、Scroller 已解绑，
+   * 直接取 `.yOffset` 会抛 `TypeError: Cannot read property yOffset of undefined`，
+   * 把整个页面带崩（实测 `jscrash-io.legado.harmony-...log` 栈顶就是这里）。
+   * 上游 Compose 的 `listState.firstVisibleItemScrollOffset` 不存在这个坑，所以必须本地兜住。
+   */
+  private currentScrollOffset(scroller: Scroller): number {
+    const offset: OffsetResult | undefined = scroller.currentOffset();
+    if (offset === undefined || offset === null) { return 0; }
+    return offset.yOffset;
+  }
+
   /** 滚动位置保存（上游 `SaveScrollState`）。 */
   private saveScrollState(): void {
     const offset = this.isSourceGroupedMode()
-      ? this.groupedScroller.currentOffset().yOffset
-      : this.flatScroller.currentOffset().yOffset;
+      ? this.currentScrollOffset(this.groupedScroller)
+      : this.currentScrollOffset(this.flatScroller);
     if (offset <= 0) { return; }
     const index = this.isSourceGroupedMode() ? this.groupedFirstIndex : this.flatFirstIndex;
     this.patch((next: SearchUiState) => {
@@ -1629,7 +1645,7 @@ export struct SearchPage {
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .cachedCount(4)
-    .onDidScroll(() => { this.updateHeader(this.flatScroller.currentOffset().yOffset); })
+    .onDidScroll(() => { this.updateHeader(this.currentScrollOffset(this.flatScroller)); })
     .onScrollIndex((first: number, _last: number) => { this.flatFirstIndex = first; })
     .onAppear(() => { this.restoreScrollState(); })
   }
@@ -1654,7 +1670,7 @@ export struct SearchPage {
     .padding({ top: RESULT_LIST_TOP_PADDING, bottom: RESULT_LIST_BOTTOM_PADDING })
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .onDidScroll(() => { this.updateHeader(this.groupedScroller.currentOffset().yOffset); })
+    .onDidScroll(() => { this.updateHeader(this.currentScrollOffset(this.groupedScroller)); })
     .onScrollIndex((first: number, _last: number) => { this.groupedFirstIndex = first; })
     .onAppear(() => { this.restoreScrollState(); })
   }
