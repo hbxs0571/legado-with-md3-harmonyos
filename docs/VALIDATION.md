@@ -93,6 +93,51 @@ HarmonyOS 使用 HMNextAuto：从 `hdc list targets` 取得序列号后显式创
 
 **为什么这么分**：验证记录的价值分两种——「最近发生了什么」（决定下一步做什么）与「当时怎么验的」（事后追溯）。前者要短，后者要全。混在一个 1690 行的文件里，前者被后者淹没。
 
+## 2026-12-02 N 端 r365 详情页溢出菜单四项上机 + 书籍变量内存同步（`d1746b4`）
+
+### 固定条件
+
+| 项目 | 值 |
+| --- | --- |
+| 本地 HEAD | `d1746b4` |
+| 构建产物 | `entry/build/default/outputs/default/entry-default-unsigned.hap` 44219022 字节 `931fdbbf9cd3c796464bb9b38d774596` |
+| 设备与视口 | `设备: 在线 (127.0.0.1:5555)` / `密度: 3.5  视口: 365x809vp` / `实例: Mate 90 Pro 运行中` |
+| 字体缩放 / 显示缩放 | 默认 |
+| 起始界面 | 书架（8 本），长按第 2 本「古神？这分明是白发兽耳小萝莉」进详情页 |
+| 操作序列 | `swipe 640 966 641 968 800`（长按）→ `tap 1161 248`（更多）→ `swipe 793 2000 793 900 600`（滚菜单）→ 点各项 |
+
+### 正文
+
+| 字段 | 内容 |
+| --- | --- |
+| 批次 | r365 详情页溢出菜单四项上机验收 + 书籍变量内存同步缺陷修复 |
+| 改了哪些文件 | `docs/parity/BOOKSHELF.md` / `entry/src/main/ets/pages/BookInfoPage.ets` / `entry/src/main/ets/pages/Index.ets` / `entry/src/main/ets/pages/SearchPage.ets`，4 files +52/−8 |
+| 静态证据 | `python scripts/parity-pipes.py` → `OK 所有表格行单元格数与表头一致`；`python scripts/parity-rows.py` → `BOOKSHELF.md 345 {'已接': 316, '未接': 26, '不适用': 3}`；`git diff --check` → 无输出；`bash scripts/build-hap.sh` → `BUILD SUCCESSFUL in 4 s 63 ms` |
+| **屏幕真的变了吗** | 变了：点「设置书籍变量」后面板从无到有（标题「设置书籍变量」+ TextArea `[56,2200][1224,2536]`）；点「拷贝书籍 URL」出 toast「已拷贝书籍路径」（`tmp/cp2.jpeg`）；点「清理缓存」出 toast「缓存已清理」（`tmp/cc.jpeg`）；点「日志」弹面板标题「日志」+ 6 条时间行（`tmp/lgs.jpeg`） |
+| 上机证据 | `tmp/cp2.jpeg` 拷贝 toast、`tmp/cc.jpeg` 清缓存 toast、`tmp/lgs.jpeg` 日志面板 —— 四项均落到界面 |
+| 复跑路径 | 长按书架卡片（`BookshelfPage.ets:4800-4807` 的 `LongPressGesture`）→ 详情页 → 顶栏「更多」(1161,248) → 滚菜单找四项 |
+| 没验的 | ①清缓存后**磁盘正文是否真的保留**（`legado.db` 在 `/data/app/el2/...` 无读权限，只能靠 UI 回读，未做「清缓存后重开书仍能读」的冷启动验证）；②日志面板「清空」按钮未点（怕清掉本轮证据）；③书籍变量面板的「变量说明」折叠展开未验 |
+| 结论 | 四项菜单全部落到界面，书籍变量同会话回读缺陷已修复（写入 `{"k2":"v2"}` 后同会话重开读回 `{testkey:hello}}{k2:v2}}`） |
+
+### 缺陷与上游依据
+
+- **缺陷**：书籍变量保存后同一次会话重开面板读回空/旧值，杀进程冷启动才读得到。写 `{"testkey":"hello"}` → 保存 → 同会话重开为空 → `force-stop` + `aa start` 后为 `{testkey:hello}}`，证明**数据已落库**，缺的是内存同步。
+- **上游依据**：`legado-with-MD3/app/src/main/java/io/legado/app/ui/book/info/BookInfoViewModel.kt:751-760 setVariable` —— `currentBook?.let { it.putCustomVariable(variable); if (inBookshelf) { saveBook(it) } }`，写完立刻换 `currentBook`。
+- **修复**：`BookInfoPage.ets` 新增 `onBookVariableSaved: (variable: string) => void` 回调；`saveVariableSheet()` 在 `await BookRepository.saveImportedBooks(context, [updated]);` 后调它；`Index.ets` 的 `syncSelectedBookVariable()` 用 `BookRepository.copyBook` 改 `variable` 后写回 `selectedBook` 与 `books` 列表。
+
+### 顺带修复：搜索页滚动偏移崩溃
+
+- **jscrash 原文**（`/data/log/faultlog/faultlogger/jscrash-io.legado.harmony-20020067-20261202000840567.log`）：`Reason:TypeError` / `Error message:Cannot read property yOffset of undefined` / `at saveScrollState entry (entry/src/main/ets/pages/SearchPage.ets:768:43)` / `at aboutToDisappear entry (entry/src/main/ets/pages/SearchPage.ets:211:10)`。
+- **SDK 依据**：`D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/ets/component/scroll.d.ts:443-466` 的 `currentOffset()` NOTE 原文「If Scroller is not bound to a component, this API returns undefined, which is not declared in the API.」—— `aboutToDisappear` 阶段 List 已销毁、Scroller 已解绑。
+- **修复**：新增 `currentScrollOffset(scroller: Scroller): number` 兜底 `undefined` → 0，替换 4 处调用（`saveScrollState` 两处 + 两个 `onDidScroll`）。
+- **上机**：书架 → 搜索 → 按 Back → pid 存活、无新增 jscrash、正常回书架。
+
+### 误判纠正：阅读页不是空白
+
+- 上一轮把 `tmp/lb_010425.jpeg` / `tmp/r_010114.jpeg` 判为「阅读页没画正文」。**结论作废**：深色主题正文灰字亮度 160–190、纸面 0–15，`read_image` 缩略图肉眼判不出。
+- 量化证据（`tmp/pix8.py`，统计每行是否有亮度 >100 的像素）：`lb_010425` 有字行 1628/2500、`r_010114` 1941/2500、`now_003254` 1958/2500、`w_005022` 1941/2500、`bi_005858` 1941/2500。放大 2.2 倍的 `tmp/rp_zoom.png` 可肉眼看到「无数黑黑的」「机会！」等正文。
+- 教训：判阅读页有无内容必须用亮度直方图或放大采样，不能靠缩略图。
+
 ## 2026-11-10 滚动模式跨章首尾相连（页层批次 4，`99d616e`）
 
 - 设备：HarmonyOS 模拟器 `127.0.0.1:5555`（API 26，1280×2832，Density 3.5），包 `io.legado.harmony`。
