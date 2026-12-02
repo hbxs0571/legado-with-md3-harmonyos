@@ -1,29 +1,47 @@
 # 页面级对照表中心
 
-本目录按**一级界面**收拢页面级逐属性对照表，以及与之配套的取证材料、实现任务书和实现报告。
+本目录按 **5 个一级 Tab** 组织页面级文档：**首页 / 书架 / 发现 / 订阅 / 我的**。
+
+- 一级界面（底部导航 Tab）的文档放在 `<tab>/` 根目录。
+- 二级界面（从一级界面点一次进入）放在对应一级目录下的子目录。
+- 三级界面（点两次进入）放在二级目录下的子目录，依此类推。
+
+## 目录一览
+
+| 层级 | 目录 | 页面 |
+| --- | --- | --- |
+| 一级 | [`home/`](home/) | 首页 |
+| 一级 | [`bookshelf/`](bookshelf/) | 书架 |
+| 二级 | [`bookshelf/bookshelf-manage/`](bookshelf/bookshelf-manage/) | 书架管理 |
+| 二级 | [`bookshelf/group-manage/`](bookshelf/group-manage/) | 分组管理 |
+| 二级 | [`bookshelf/book-info/`](bookshelf/book-info/) | 书籍详情 |
+| 三级 | [`bookshelf/book-info/edit/`](bookshelf/book-info/edit/) | 书籍信息编辑 |
+| 二级 | [`bookshelf/reader/`](bookshelf/reader/) | 阅读器 |
+| 三级 | [`bookshelf/reader/reader-settings/`](bookshelf/reader/reader-settings/) | 阅读设置 |
+| 二级 | [`bookshelf/search/`](bookshelf/search/) | 搜索 |
+| 一级 | [`explore/`](explore/) | 发现 |
+| 二级 | [`explore/explore-show/`](explore/explore-show/) | 发现结果页 |
+| 一级 | [`rss/`](rss/) | 订阅 |
+| 一级 | [`my/`](my/) | 我的 |
+| 二级 | [`my/settings/`](my/settings/) | 设置 |
+| 三级 | [`my/settings/appearance/`](my/settings/appearance/) | 外观 |
+| 三级 | [`my/settings/backup/`](my/settings/backup/) | 备份与恢复 |
+| 三级 | [`my/settings/download-cache/`](my/settings/download-cache/) | 下载与缓存 |
+| 三级 | [`my/settings/cover/`](my/settings/cover/) | 封面设置 |
+| 三级 | [`my/settings/read-aloud/`](my/settings/read-aloud/) | 朗读设置 |
+| 二级 | [`my/book-source/`](my/book-source/) | 书源管理 |
+| 三级 | [`my/book-source/edit/`](my/book-source/edit/) | 书源编辑 |
+| 三级 | [`my/book-source/debug/`](my/book-source/debug/) | 书源调试 |
+| 三级 | [`my/book-source/login/`](my/book-source/login/) | 书源登录 |
+| 二级 | [`my/read-record/`](my/read-record/) | 阅读记录 |
+
+合计 65 份页面级文档（2026-12-02 快照）：书架 23 / 我的 41 / 发现 1 / 首页 0 / 订阅 0。
 
 ## 与 `docs/parity/` 七张能力台账的关系
 
 七张能力台账（`BOOKSHELF.md`、`READER-CONFIG.md`、`TXT-READER.md`、`ZIP-BOOKMARK.md`、`ZIP-BOOKSHELF-LAYOUT.md`、`ZIP-COVER.md`、`ZIP-THEME.md`）按**上游功能块**组织，一行一条能力，跨多个页面，**不按页面切分**，因此留在上一级目录不动；`scripts/parity-rows.py` 只扫描 `docs/parity/*.md` 一级文件，本子目录不影响盘面核算。
 
 查页面差异看本目录；查某条能力在全仓的接入状态看七张台账。
-
-## 目录
-
-| 一级界面 | 目录 | 文件数 | 核心对照表 |
-| --- | --- | --- | --- |
-| 书架 | [`bookshelf/`](bookshelf/) | 9 | `property-diff-shelf.md` / `property-diff-card.md` / `property-diff-group.md` |
-| 书籍详情 | [`bookinfo/`](bookinfo/) | 4 | `property-diff-bookinfo.md` / `property-diff-bookinfoedit.md` |
-| 阅读 | [`reader/`](reader/) | 9 | 无独立逐属性表（差异分散在七表与取证材料里） |
-| 搜索 | [`search/`](search/) | 2 | `property-diff-search.md` |
-| 我的 | [`profile/`](profile/) | 2 | `property-diff-profile.md` |
-| 阅读记录 | [`readrecord/`](readrecord/) | 4 | `property-diff-readrecord.md` |
-| 书源 | [`booksource/`](booksource/) | 10 | `property-diff-list.md` / `edit` / `debug` / `login` |
-| 设置 | [`settings/`](settings/) | 15 | `property-diff-settings.md` / `backup` / `downloadcache` |
-| 朗读 | [`readaloud/`](readaloud/) | 7 | 无独立逐属性表（差异在取证材料里） |
-| 封面 | [`cover/`](cover/) | 3 | 无独立逐属性表（差异在取证材料里） |
-
-合计 10 个页面目录、65 份文件（2026-12-02 快照）。
 
 ## 文件命名
 
@@ -54,4 +72,4 @@
 
 ## 更新纪律
 
-新增页面级对照表时，放进对应页面目录并在本表登记；文件名保持 `<类型>-<页面>.md`。移动或改名后跑 `python scripts/md-check.py` 与 `python scripts/parity-pipes.py`。
+新增页面级文档时，先判断它属于哪个一级 Tab、是几级页面（点几次进入），放进对应层级目录并在该目录 `README.md` 登记；文件名保持 `<类型>-<页面>.md`。移动或改名后跑 `python scripts/md-check.py` 与 `python scripts/parity-pipes.py`。
