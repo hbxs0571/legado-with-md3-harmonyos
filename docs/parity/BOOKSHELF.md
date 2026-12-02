@@ -60,10 +60,10 @@ r279 版 220 行仍是按「用户可感知的操作」取粒度，漏掉的是*
 | A3 分组管理 | 22 | 22 | 0 | 0 |
 | B 书籍详情页与元数据 | 80 | 76 | 4 | 0 |
 | C 阅读进度与记录 | 39 | 38 | 0 | 1 |
-| D 缓存管理页（整界面，r286 新增） | 53 | 52 | 1 | 0 |
+| D 缓存管理页（整界面，r286 新增） | 53 | 52 | 0 | 1 |
 | E 备份恢复（整界面，r295 新增，r296 补 1 行） | 19 | 17 | 0 | 2 |
 | F 本地书导入与判重（整界面，r323 新增） | 7 | 7 | 0 | 0 |
-| 合计 | 345 | 337 | 5 | 3 |
+| 合计 | 345 | 337 | 4 | 4 |
 
 A1–C 的 260 行写于 r277–r280（C 块 r286 补 3 行后为 263 行），原本是迁移前证据、未逐行复核，**r340 已逐行复核**（结论见 `## r340 复核结论`，其中 26 行改判 `已接`、2 行新增 `不适用`、174 行标 `**要接**`、9 行标 `**不接**`）；D 块 53 行是 r286 按「整界面」新盘的；E 块 19 行是 r295 按「存储层对 28 类关键词全部隐身」新盘的，r296 补入本地书恢复期冲突规划一行、r336 追加 `keyboardAssists` 类别级 6 行；F 块 7 行是 r323 按 KI-REL4 新盘的。全表状态三值，无 `待定`。
 
@@ -443,7 +443,7 @@ A1–C 的 260 行写于 r277–r280（C 块 r286 补 3 行后为 263 行），�
 |  章节下载/暂停/删除  |  `BookCacheManageScreen.kt:590-620`  | `pages/ProfileSubPages.ets:9290-9307`（三按钮）、`:8428 downloadChapter`、`:8449 stopChapterDownload`、`:8554 requestDeleteChapterCache` | 已接 | **实现（r366）**：等待中或下载中显示停止按钮，已暂停或未缓存显示下载/继续按钮，删除按钮恒显示；三者分别派发 `DownloadChapter`/`StopChapterDownload`/`DeleteChapterCache`。上游 `:590-620`。 |  单章可下载、暂停、删除  |  — ；**要接**：缓存管理页主体需磁盘章节缓存；现有 chapterCache 是内存 Map（data/BookRepository.ets:140），先落磁盘缓存表再给卡片与章节行 |  —  |
 |  删除整书缓存确认框  |  `BookCacheManageScreen.kt:652-668` `DeleteBookCacheDialog`  |  —  | 已接 |  本地无 ；**实现（r341）**：本地意义的缓存页（≠ 上游在线章节下载管理器：上游 BookCacheManageViewModel.kt:244 把 isLocal 书过滤掉，本地书正文本来就在磁盘上）；确认框标题「删除缓存？」、说明「会删除应用内的正文副本，书目与阅读进度保留。原始文件如需找回，可用『恢复本地书』。」、取消/删除两按钮；action 里调 discardImportedCopy 而非 deleteBook  |  点「删除缓存」出现带说明的确认框，点「取消」不删、点「删除」才清零；回书架该书封面出现「缺正文」角标  |  — |  —  |
 |  删除章节缓存确认框  |  `BookCacheManageScreen.kt:670-684` `DeleteChapterCacheDialog`  | `pages/ProfileSubPages.ets:8565`（`DeleteChapterCacheDialog`）、`:8560`（文案 `删除章节缓存：<章名>？`） | 已接 | **实现（r366）**：确认框写明章节名，取消不删；确认后调 `deleteOnlineChapterCache`，成功提示「章节缓存已删除」、本来就无缓存提示「这一章本来就没有缓存」、失败提示「删除章节缓存失败\n<原因>」。上游 `:670-684`。 |  确认框写明章节名，取消则不删  |  — ；**要接**：缓存管理页主体需磁盘章节缓存；现有 chapterCache 是内存 Map（data/BookRepository.ets:140），先落磁盘缓存表再给卡片与章节行 |  —  |
-|  长按卡片进选择  |  `BookCacheManageViewModel.kt`  | — | 未接 | 本地缓存页无选择模式。**复核（r366）**：`pages/ProfileSubPages.ets` 的缓存页区间（7600-9320）零命中 `selectionMode`/`LongPressGesture`，缓存页只有单本操作（下载/停止/删除/展开），没有多选。**要接**：按上游 `BookCacheManageViewModel` 的 `selectedBooks` 加选择态 + 长按进入 + 底部批量条（批量下载/批量删缓存）。 |  长按选中后可批量删缓存  |  — ；**要接**：缓存管理页主体需磁盘章节缓存；现有 chapterCache 是内存 Map（data/BookRepository.ets:140），先落磁盘缓存表再给卡片与章节行 |  —  |
+|  长按卡片进选择  |  上游无此行为：`ui/book/cache/manage/BookCacheManageScreen.kt`（685 行）全文无 `onLongClick`/`combinedClickable`/`detectTapGestures`；`BookCacheManageViewModel.kt`（892 行）无 `selectedIds`，Intent 全集 12 个（`Initialize`/`Refresh`/`StartAllDownloads`/`StopAllDownloads`/`StartBookDownload`/`StopBookDownload`/`ToggleBookExpanded`/`DeleteBookCache`/`DownloadChapter`/`StopChapterDownload`/`DeleteChapterCache`）无任何批量操作  |  无（本地缓存页同样无选择模式）  | 不适用  |  **改判（r369）**：原行写「按上游 `BookCacheManageViewModel` 的 `selectedBooks` 加选择态 + 长按进入 + 底部批量条」，但上游**没有** `selectedBooks`，也没有长按入口——上游缓存页的批量能力只有 FAB 的「全部开始/全部停止下载」（`BookCacheManageScreen.kt:203-222`，对应 `StartAllDownloads`/`StopAllDownloads`），本地已接。按 [PARITY-RULES.md](../PARITY-RULES.md) `:84` 第一类「上游无此行为」判 `不适用`：本地若加长按多选就是**本地多做**，违反「上游有、本地没有的补齐；上游没有的不许自造」。  |  `grep -n "onLongClick\|combinedClickable\|detectTapGestures" BookCacheManageScreen.kt` 应零输出；`grep -n "selectedIds" BookCacheManageViewModel.kt` 应零输出  |  证据（2026-12-02 实测）：两条 grep 均 `exit=1`（零命中）；Screen 里 `selectedIds` 唯一出现是 `:72` 的 `override val selectedIds: Set<Any> = emptySet()`（`ListUiState` 接口要求的空实现）与 `:168` 的 `onClearSelection = {}`（空 lambda）  |  —  |
 
 ### D3 书架管理页（`BookshelfManageScreen.kt`，本地整页缺失）
 
