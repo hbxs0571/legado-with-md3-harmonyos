@@ -1,8 +1,13 @@
-# 书架管理页 · 逐属性对照表
+# 书架管理页 · 前后端对照表
 
-对上游 `ui/book/manage/BookshelfManageScreen.kt`（1777 行）与 `BookshelfManageScreenViewModel.kt`（1136 行）逐属性对照本地 `entry/src/main/ets/pages/BookshelfManagePage.ets`（1480 行）。行号为 2026-11-24 00:48 现取值：本地 HEAD b962c43、上游 HEAD bba5c64。上游只读、本地工作区有大量并发未提交改动（本表只记录，不改任何 .ets）。
+> 上游 = 基础包 core（`legado-with-MD3`；路径相对上游仓库根）
+> 本地 = `legado-with-md3-harmonyos`（路径相对本地仓库根）
+> 基线：上游 `bba5c64` / 本地 `b962c43`；行号为快照值，用前 `grep -n` 现取
+> 数据来源：本表由 `property-diff-bookshelfmanage.md`（原 230 行）重组，不新增取证
 
 ## 〇、读法
+
+这张表比的是**用户能看见、能感觉到**的东西，不比代码结构。一行一个属性，一行只改一处；行号是开工时值，改代码前必须 `grep -n` 现取。
 
 | 符号 | 名字 | 形态列该填 | 判据 | 算不算差距 |
 | --- | --- | --- | --- | --- |
@@ -10,9 +15,13 @@
 | `⚠` | 真差距 | `遗漏` / `自造` / `偏差` | 有差别，且差别会改变用户看到或感受到的东西 | **是** |
 | `⚠*` | 轻微 | `偏差` | 有差别，但差在数值档位或实现路径上，可感知度低 | **是** |
 | `❓` | 待确认 | `待确认` | 查到一半拿不准，或必须上机才能定 | **是**（未清空前不许当 0） |
-| `🚫` | 平台无此 API | `遗漏` | 本地受平台限制做不出，**且能给出 SDK 声明文件的缺口行号**；给不出行号一律写 ⚠ | **是** |
+| `🚫` | 平台无此 API | `遗漏` | 本地受平台限制做不出，**且能给出 SDK 声明文件的缺口行号** | **是** |
 
-三条纪律：① "未移植"不等于"平台做不到"，没做就写 ⚠，不许写成 🚫；② `⚠*` 必须同时给出上游值与本地值两个数字；③ 两边都要有代码原文，写不出"改成什么"的结论降 ❓。
+三条纪律：
+
+1. **「未移植」不等于「平台做不到」。** 上游有、本地没有就是 `⚠`；平台限制只影响怎么实现，不影响有没有差距。给不出 SDK 行号的一律写 `⚠`。
+2. **行号是开工时值**（2026-11-23，本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
+3. **两边都要有代码原文。** 行号只说明在哪，原文才说明是什么。本地「没有」要写 `无` + 一句检索结论。
 
 ## 一、基线
 
@@ -22,23 +31,15 @@
 | 同批文件 | `BookshelfManageScreenViewModel.kt`（1136）/ `BookSourcePickerSheet.kt` / `BatchChangePreviewSheet` / `ChangeSourceSheet` / `GroupSelectSheet` / `FilePickerSheet` / `AppLogSheet` | `pages/Index.ets`（挂载 :12772）/ `pages/BatchChangeSourceSheet.ets`（换源）/ `data/BookExporter.ets` / `data/BookExportSettings.ets` / `components/UiMenu.ets` |
 | 数据层 | `BookshelfManageScreenViewModel` / `BookExportSettings.kt` / `ExportBookService` / `ACache` | `data/BookRepository.ets` / `data/BookExportSettings.ets`（10 字段对象）/ `data/BookExporter.ets` / `components/UiMenu.ets` |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23，开工时值） |
+| 汇总范围 | 前端 7 区域（原 property-diff 表）+ 后端 1 区域（原表第二节） | 前端 85 行 + 后端 8 行 = 93 行 |
 
 区域切法：按用户视线顺序——契约状态 → 顶栏 → 书籍列表 → 选择态 → 对话框 → 导出 Sheet → 导出对话框 → 批量换源 → 其它 Sheet → 缺口挂账。本表不比"书源管理页 / 替换规则页 / RSS 页"，它们各有独立入口。
 
-## 二、契约与状态模型
+- 对照范围：对上游 `ui/book/manage/BookshelfManageScreen.kt`（1777 行）与 `BookshelfManageScreenViewModel.kt`（1136 行）逐属性对照本地 `entry/src/main/ets/pages/BookshelfManagePage.ets`（1480 行）。行号为 2026-11-24 00:48 现取值：本地 HEAD b962c43、上游 HEAD bba5c64。上游只读、本地工作区有大量并发未提交改动（本表只记录，不改任何 .ets）。
 
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| A-1 | RouteScreen 入口 | `BookshelfManageScreen.kt:139-153` `fun BookshelfManageRouteScreen(groupId, onBackClick, onOpenBookInfo, viewModel = koinViewModel())` + `LaunchedEffect(groupId){ dispatch(Initialize(groupId)) }` | `Index.ets:12772` `BookshelfManagePage({ books, groups, initialGroupName, onBack, onOpenBookInfo, ... })`；`aboutToAppear()`(:155) 直接同步 `initialGroupName` | — | ✓ 本地 `aboutToAppear` 末尾 `dispatch(manageIntent(ManageIntentType.Initialize))` 走统一入口，groupId/groupName 由 `handleInitialize` 装入 `uiState` |
-| A-2 | UiState 字段数 | `BookshelfManageScreenViewModel.kt:97-126` `BookshelfManageScreenUiState` 16 字段（groupId/groupName/groupList/books/selectedBookUrls/selectedBooks/bookSort/bookSortOrder/isDownloadRunning/isChangingSource/changeSourceProgress/changeSourceMessage/changeSourceError/batchChangePreviewItems/batchChangeOptions/cacheVersion/deleteBookOriginal/exportConfig/bookSources） | `BookshelfManagePage.ets:46-153` 分散在 `@Prop`/`@State`/`private` 中，无统一 UiState；`selectedBookKeys: Set<string>`(:82) 顶替 selectedBookUrls | — | ✓ 本地已建 `uiState: BookshelfManageUiState`（19 字段，`data/BookshelfManageState.ets`），原散装 @State 保留作渲染缓存 |
-| A-3 | 导出设置契约 | `BookshelfManageScreenViewModel.kt:81-95` `BookshelfManageScreenExportConfig` 10 字段 + `isCustomEpubExportEnabled get() = enableCustomExport && exportType == 1` | `data/BookExportSettings.ets:13-35` `interface BookExportSettings` 10 字段 + `defaultBookExportSettings()`；`BookshelfManagePage.ets:578-580` `isCustomEpubExportEnabled()` 同式 | — | ✓ |
-| A-4 | 选中态跨分组保留 | `BookshelfManageScreenViewModel.kt:107-112` `selectedBookUrls: ImmutableSet<String>` + `selectedBooks: ImmutableList<Book>`（含不在当前分组的书，注释 :103-111） | `BookshelfManagePage.ets:82` `selectedBookKeys: Set<string>` + `:336` `selectedBooks(): Book[]` 仅从 `books` 过滤，切分组后丢失 | — | ✓ 本地 `resolveSelectedBooks()` 按 url 查库回填 `uiState.selectedBooks`，切组不清选中集 |
-| A-5 | 手动排序序号 | `BookshelfManageScreenViewModel.kt:113-114` `bookSort` / `bookSortOrder` | `BookshelfManagePage.ets` 无本地排序状态，`filteredBooks()`(:287) 按传入顺序显示，拖动排序未实现 | — | ✓ 本地 `canReorderBooks()` 判 `currentGroupSort() === 3 && !isSearchMode && selectedBookKeys.size === 0`，并实现 `dropReorder` 拖拽重排 |
-| A-6 | 3 类 Effect | `BookshelfManageScreenViewModel.kt:187-191` `NotifyBookChanged` / `ShowMessage` / `OpenBookInfo(bookUrl,name,author)`；Screen :314-324 收集 | `BookshelfManagePage.ets:50-65` 用回调 `onBack`/`onOpenBookInfo`/`onLibraryChanged`/`onUnavailableAction` 顶替，无 Effect 流 | — | ✓ 本地 `emitEffect`/`consumeEffects` 统一 Effect 通道（NotifyBookChanged/ShowMessage/OpenBookInfo） |
-| A-7 | Intent 数量 | `BookshelfManageScreenViewModel.kt:128-185` `sealed interface BookshelfManageScreenIntent` 约 40 类（Initialize/ChangeGroup/DownloadBooks/ClearCachesForBooks/MoveBookOrder/ChangeBookSource/BatchChangeBookSource/Migrate*/SetExport* 等） | `BookshelfManagePage.ets` 无 Intent，直接改 @State + 回调；导出设置走 :379 `patchExportSettings` | — | ✓ 本地 `ManageIntentType` 38 值 + `dispatch(intent)` 显式分派 |
-| A-8 | cacheVersion 渲染代 | `BookshelfManageScreenViewModel.kt:122` `cacheVersion: Long`；Screen :530 `renderVersion by rememberUpdatedState(state.cacheVersion)` 驱动缓存计数刷新 | `BookshelfManagePage.ets:149` `bookDownloadStates: Map<string, DownloadState>` + `:173` `refreshDownloadStates()` 订阅队列刷新 | — | ✓ 本地 `uiState.cacheVersion` 版本号驱动，`bumpCacheVersion()` 自增触发 `cacheCountOf` 重算 |
+## 二、前端对照
 
-## 三、顶栏与页面骨架
+### B、顶栏与页面骨架
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -53,7 +54,7 @@
 | B-9 | 空态文案 | `BookshelfManageScreen.kt` 无独立空态（ListScaffold 内建）；`R.string.offline_cache` | 无空态（列表为空即空白，与上游 `ListScaffold` 一致） | — | ✓ 本地自造空态已删（`没有符合条件的书籍` 整段移除） |
 | B-10 | 返回键退出选择态 | `BookshelfManageScreen.kt:275-277` `BackHandler(enabled=inSelectionMode){ clearSelection() }` | `BookshelfManagePage.ets` 无 BackHandler，仅底栏「完成」按钮(:1460)清选中 | — | ✓ 已实现 `onBackPress()` 选择态下 clearSelection 并吞掉返回 |
 
-## 四、书籍列表行
+### C、书籍列表行
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -73,7 +74,7 @@
 | C-14 | 列表间距 | `BookshelfManageScreen.kt:538` `verticalArrangement=Arrangement.spacedBy(8.dp)` | `BookshelfManagePage.ets:1434-1442` `Column(){ForEach}` 无 item 间距 | — | ✓ 行间已改 8vp（`MANAGE_ROW_GAP`） |
 | C-15 | 分组名解析来源 | `BookshelfManageScreen.kt:213/218-230` `noGroupText=R.string.no_group`（「未分组」）；`groupNameResolver = { book -> if(book.group<=0L) noGroupText else userGroups.filter{(book.group and it.groupId)>0L}.joinToString("、"){it.groupName} }`（bitmask 位运算 + 多组拼接） | `BookshelfManagePage.ets:269/351-354` `const names=['无分组']`；`groupLabelOf(book)` 读 `book.groupNames ?? []`，`names.join('、')` 否则 '无分组' | — | ✓ 已建 `groupNameResolver(book)`（过滤已删分组名 + 兜底「未分组」`MANAGE_NO_GROUP_TEXT`） |
 
-## 五、选择态与对话框
+### D、选择态与对话框
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -88,7 +89,7 @@
 | D-9 | 文件选择 Sheet | `BookshelfManageScreen.kt:903-911` `FilePickerSheet(show, onSelectSysDir→exportDir.launch(null))` | `BookshelfManagePage.ets:456-493` `chooseExportFolder()` 直接 `DocumentViewPicker.select` | — | ✓ 已加 `ExportFolderPickerContent` 中间层（「系统文件夹选择」卡片 100vp/圆角12），点后才起 DocumentViewPicker |
 | D-10 | 批量换源状态框 | `BookshelfManageScreen.kt:867-901` `AppAlertDialog(show=isChangingSource\|\|changeSourceError!=null, AppCircularProgressIndicator + progress/error)` | `BookshelfManagePage.ets` 无本地状态框；换源走 `Index.ets:14535` `BatchChangeSourceSheet` | — | ✓ 已加 `ChangeSourceStatusContent`（进行中环形进度 + 进度/错误文案 + 结束后「确认」） |
 
-## 六、导出 Sheet
+### E、导出 Sheet
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -109,7 +110,7 @@
 | E-15 | 本次导出书单 | `BookshelfManageScreen.kt:1155-1176` `AppText("本次导出（${exportSheetBooks.size} 本）") + LazyColumn(items(exportSheetBooks){book.name maxLines=1})` | `BookshelfManagePage.ets:1244-1273` `ExportSheetContent()` 列 `exportBooks` 书名 | — | ✓ |
 | E-16 | 导出确认按钮 | `BookshelfManageScreen.kt:1177-1186` `MediumTonalButton(text=export, icon=Upload, → startExportForBooks)` | `BookshelfManagePage.ets:1262-1271` `Text('取消')` + `Text('导出').onClick(runExport)` | — | ✓ 导出确认按钮已加 `uploadFile` 图标 + 「导出」文字 |
 
-## 七、导出输入与自定义导出对话框
+### F、导出输入与自定义导出对话框
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -127,7 +128,7 @@
 | F-12 | 全本导出启动 | `BookshelfManageScreen.kt:1332-1343` `if(customExportAllChapter) startService<ExportBookService>{ exportType="epub", exportPath }` | `BookshelfManagePage.ets:1310-1337` `exportBooksInOrder` + `data/ExportBackgroundTask.ets`（DATA_TRANSFER 长时任务 + 进度通知） | — | ✓ 已用长时任务承载上游前台 Service 语义，退后台继续导出；申请失败静默降级为前台导出 |
 | F-13 | 分段导出输入 | `BookshelfManageScreen.kt:298-308` 自定义导出对话框本身含范围（无独立分段 Sheet） | 无独立分段 Sheet（`SegmentedExportSheetContent` 已删，范围输入在自定义导出对话框内） | — | ✓ 本地自造 Sheet 已删（该入口无任何调用点，是死代码） |
 
-## 八、批量换源整链
+### G、批量换源整链
 
 > 上游在管理页内完成「选目标源 → 迁移选项 → 预览 → 逐项处理」整链（4 个 Sheet + 1 个进度框）；本地没有页面内换源链，走的是 `Index.ets:14535` 挂载的 `pages/BatchChangeSourceSheet.ets`。两者功能目的相同、落位不同，以下逐项标注。
 
@@ -147,7 +148,7 @@
 | G-13 | 预览列表高度上限 | `BookshelfManageScreen.kt:1549-1553` `LazyColumn(modifier.fillMaxWidth().heightIn(max=640.dp), verticalArrangement=spacedBy(10.dp))` | `BatchChangeSourceSheet.ets:319-332` `Scroll(){Column(){ForEach}}.layoutWeight(1)` 无固定上限，整 Sheet `:428` `.height('78%')` | — | ✓ 预览列表已改 `Column({space:10})` 行间 10vp |
 | G-12 | 换源结果回写 | `BookshelfManageScreen.kt:806-816` 确认后 `dispatch(BatchChangeBookSource)` + `clearSelection()` | `Index.ets:15184` 确认时自增 `batchSourceConfirmSignal`，`BookshelfManagePage.ets:959-961` `onBatchSourceConfirmSignal()` → `clearSelection()` | — | ✓ 已补「确认后清选择」，与上游 `:815` 一致 |
 
-## 九、其它 Sheet / 挂账
+### H、其它 Sheet / 挂账
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -160,9 +161,51 @@
 | H-7 | 更多菜单形态 | `BookshelfManageScreen.kt:494` `dropDownMenuContent` 系统溢出菜单 | `BookshelfManagePage.ets:2409` `AppGlyph({name:'more'})` + `bindPopup`(`UiMenuPanel`) | — | ✓ 判定更正：`UiMenuPanel` 已逐项对齐 `RoundDropdownMenu`，自绘 popup 视觉等价 |
 | H-8 | 管理页入口参数 | `BookshelfManageRouteScreen:139` 按 groupId 进页 | `BookshelfManagePage.ets:85` `@Prop initialGroupId` + `:289` `groupNameForId()`；`Index.ets:322/11978/13403` | — | ✓ 已改成 groupId 形态（`IdAll=-1`、`IdLocalNone=-5` 与上游同值） |
 
-## H、收尾
+## 三、后端对照
 
-### H.1 统计
+### A、契约与状态模型
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| A-1 | RouteScreen 入口 | `BookshelfManageScreen.kt:139-153` `fun BookshelfManageRouteScreen(groupId, onBackClick, onOpenBookInfo, viewModel = koinViewModel())` + `LaunchedEffect(groupId){ dispatch(Initialize(groupId)) }` | `Index.ets:12772` `BookshelfManagePage({ books, groups, initialGroupName, onBack, onOpenBookInfo, ... })`；`aboutToAppear()`(:155) 直接同步 `initialGroupName` | — | ✓ 本地 `aboutToAppear` 末尾 `dispatch(manageIntent(ManageIntentType.Initialize))` 走统一入口，groupId/groupName 由 `handleInitialize` 装入 `uiState` |
+| A-2 | UiState 字段数 | `BookshelfManageScreenViewModel.kt:97-126` `BookshelfManageScreenUiState` 16 字段（groupId/groupName/groupList/books/selectedBookUrls/selectedBooks/bookSort/bookSortOrder/isDownloadRunning/isChangingSource/changeSourceProgress/changeSourceMessage/changeSourceError/batchChangePreviewItems/batchChangeOptions/cacheVersion/deleteBookOriginal/exportConfig/bookSources） | `BookshelfManagePage.ets:46-153` 分散在 `@Prop`/`@State`/`private` 中，无统一 UiState；`selectedBookKeys: Set<string>`(:82) 顶替 selectedBookUrls | — | ✓ 本地已建 `uiState: BookshelfManageUiState`（19 字段，`data/BookshelfManageState.ets`），原散装 @State 保留作渲染缓存 |
+| A-3 | 导出设置契约 | `BookshelfManageScreenViewModel.kt:81-95` `BookshelfManageScreenExportConfig` 10 字段 + `isCustomEpubExportEnabled get() = enableCustomExport && exportType == 1` | `data/BookExportSettings.ets:13-35` `interface BookExportSettings` 10 字段 + `defaultBookExportSettings()`；`BookshelfManagePage.ets:578-580` `isCustomEpubExportEnabled()` 同式 | — | ✓ |
+| A-4 | 选中态跨分组保留 | `BookshelfManageScreenViewModel.kt:107-112` `selectedBookUrls: ImmutableSet<String>` + `selectedBooks: ImmutableList<Book>`（含不在当前分组的书，注释 :103-111） | `BookshelfManagePage.ets:82` `selectedBookKeys: Set<string>` + `:336` `selectedBooks(): Book[]` 仅从 `books` 过滤，切分组后丢失 | — | ✓ 本地 `resolveSelectedBooks()` 按 url 查库回填 `uiState.selectedBooks`，切组不清选中集 |
+| A-5 | 手动排序序号 | `BookshelfManageScreenViewModel.kt:113-114` `bookSort` / `bookSortOrder` | `BookshelfManagePage.ets` 无本地排序状态，`filteredBooks()`(:287) 按传入顺序显示，拖动排序未实现 | — | ✓ 本地 `canReorderBooks()` 判 `currentGroupSort() === 3 && !isSearchMode && selectedBookKeys.size === 0`，并实现 `dropReorder` 拖拽重排 |
+| A-6 | 3 类 Effect | `BookshelfManageScreenViewModel.kt:187-191` `NotifyBookChanged` / `ShowMessage` / `OpenBookInfo(bookUrl,name,author)`；Screen :314-324 收集 | `BookshelfManagePage.ets:50-65` 用回调 `onBack`/`onOpenBookInfo`/`onLibraryChanged`/`onUnavailableAction` 顶替，无 Effect 流 | — | ✓ 本地 `emitEffect`/`consumeEffects` 统一 Effect 通道（NotifyBookChanged/ShowMessage/OpenBookInfo） |
+| A-7 | Intent 数量 | `BookshelfManageScreenViewModel.kt:128-185` `sealed interface BookshelfManageScreenIntent` 约 40 类（Initialize/ChangeGroup/DownloadBooks/ClearCachesForBooks/MoveBookOrder/ChangeBookSource/BatchChangeBookSource/Migrate*/SetExport* 等） | `BookshelfManagePage.ets` 无 Intent，直接改 @State + 回调；导出设置走 :379 `patchExportSettings` | — | ✓ 本地 `ManageIntentType` 38 值 + `dispatch(intent)` 显式分派 |
+| A-8 | cacheVersion 渲染代 | `BookshelfManageScreenViewModel.kt:122` `cacheVersion: Long`；Screen :530 `renderVersion by rememberUpdatedState(state.cacheVersion)` 驱动缓存计数刷新 | `BookshelfManagePage.ets:149` `bookDownloadStates: Map<string, DownloadState>` + `:173` `refreshDownloadStates()` 订阅队列刷新 | — | ✓ 本地 `uiState.cacheVersion` 版本号驱动，`bumpCacheVersion()` 自增触发 `cacheCountOf` 重算 |
+
+## 四、汇总
+
+| 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| B、顶栏与页面骨架 | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| C、书籍列表行 | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
+| D、选择态与对话框 | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| E、导出 Sheet | 16 | 16 | 0 | 0 | 0 | 0 | 100.0% |
+| F、导出输入与自定义导出对话框 | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| G、批量换源整链 | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| H、其它 Sheet / 挂账 | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| **前端小计** | **85** | **85** | **0** | **0** | **0** | **0** | **100.0%** |
+| A、契约与状态模型 | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| **合计** | **93** | **93** | **0** | **0** | **0** | **0** | **100.0%** |
+
+- 三类形态：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**。
+- 进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）。
+
+## 五、来源材料
+
+### 5.1 材料清单
+
+| # | 来源文件（原行数） | 原形态 | 提取到本表的行 | 未提取 / 重复说明 |
+| --- | --- | --- | --- | --- |
+| 1 | `property-diff-bookshelfmanage.md`（本表前身） | 230 | 原表 8 区域 93 行 | 原表全量保留为本表第二 / 三节；原「H、收尾」统计、结构性结论、查不到的项、实现记录、复查记录、没做的事整体移入 5.2 | — |
+| 2 | `README.md` | 18 | 目录说明 | 目录与文件索引 | 未逐行提取 |
+
+### 5.2 沿革：实现与复查记录
+
+#### H.1 统计
 
 | 分区 | 行数 | ✓ | ⚠* | ⚠ | ❓ | 🚫 | 一致率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -178,7 +221,7 @@
 
 形态构成：— 93。进 2.4 闸门 0 行（⚠ 0 + ⚠* 0 + ❓ 0 + 🚫 0）。统计口径：六列表属性行、`#` 列匹配 `^[A-Z]-\d+$`、结论首符号分档，由 `tmp/_t10_stat.py` 出数，未手数。
 
-### H.2 结构性结论
+#### H.2 结构性结论
 
 本表共 93 行属性，全部一致（一致率 100.0%），进 2.4 闸门 0 行。
 
@@ -186,17 +229,17 @@
 
 第三轮改动的共同点：**凡是上游把某个面板抽成独立 composable 的，本地也抽成独立组件**，避免同一份面板在多个页面各写一遍（`ChangeSourceMigrationOptionsSheet` 上游三处调用点共用一份，`BookSourcePickerSheet` 上游由管理页调用）。这条与第九表清理详情页私有 `CoverSheet` 是同一条原则。
 
-### 实现记录（2026-11-24）
+#### 实现记录（2026-11-24）
 
 本轮按表逐条实现，构建逐区验证通过（E 区 18s543ms / F 区 18s438ms / G-1 22s707ms / G-3+G-4+G-5 17s597ms / G-8~G-13 19s897ms / B-6+B-7 20s519ms / C-11 20s299ms / C-1 19s575ms / B-3 17s773ms / D-10 19s439ms / D-9 19s429ms / H-2 29s438ms / H-3 17s818ms）。改动文件：`pages/BookshelfManagePage.ets`、`pages/BatchChangeSourceSheet.ets`、`pages/Index.ets`、`data/BookRepository.ets`（新增 `getBooksByUrls`）、`data/OtherSettingsRepository.ets`（新增 `deleteBookOriginal`）、`pages/OtherSettingsPage.ets`（五处字面量补字段）、新建 `data/BookshelfManageState.ets`。
 
-### H.3 查不到的项
+#### H.3 查不到的项
 
 - 上游 `startExport()`（`:1764-1777`）走 Android `startService<ExportBookService>`；鸿蒙没有常驻 Service，本地改用 `backgroundTaskManager` 的 DATA_TRANSFER 长时任务（`data/ExportBackgroundTask.ets`）承载同一语义：退后台继续导出、通知栏显示进度、结束释放。两条系统约束无法规避（`SYSTEM_CANCEL_DATA_TRANSFER_LOW_SPEED = 4` 速率过低取消、`SYSTEM_CANCEL_DATA_TRANSFER_NOT_UPDATE = 12` 长时间不更新进度取消），后者已用「每本开始前刷新一次通知」满足，前者取决于实际 I/O 速度；申请失败时静默降级为前台导出。
 - 上游 `FastScrollLazyColumn` / `AppFloatingActionButtonMenu` / `GlassCard` / `ReorderableItem` 是上游自研 widget（在 `ui/widget/components/` 下），本地无同名组件，只能按行为对照到 `Scroll` / `UiMenuPanel` / 自绘 `BookRow` / `List.editMode` + `onItemDrop`。
 - 上游 `RoundDropdownMenu` / `AppModalBottomSheet` 是 Compose 的锚点弹层与 ModalBottomSheet；本地对应 `UiMenuPanel`（自绘 popup）与 `bindSheet`。
 
-### H.4 复查记录
+#### H.4 复查记录
 
 - 2026-11-24 19:30 第三轮（12 条落地）：按用户「不是🚫 平台无此 API 的都要修啊」的口径，把余下 12 条 ⚠/⚠* 逐条真实现，不保留任何「平台差异」搪塞。逐条：
   * **B-9**：删 `BookshelfManagePage.ets` 自造空态「没有符合条件的书籍」——上游 `ListScaffold.kt` 与 `BookshelfManageScreen.kt` 全文无空态，列表空就是空白。
@@ -224,7 +267,7 @@
   * 第3轮确认轮：全维度复扫疑似遗漏 0 条，属性行稳定 93 行。连续两轮无新增，达标收口。
   * 本轮只写 tmp 表，未改任何 .ets。
 
-### H.5 没做的事
+#### H.5 没做的事
 
 - 批量换源各 Sheet 的本地实现在 `pages/BatchChangeSourceSheet.ets`（771 行），它本身是一个 `@State step` 驱动的向导（0 选源 / 1 选项 / 2 预览 / 3 结果），但**每一步的面板本体都是公共组件**：step 0 = `components/booksource/BookSourcePickerSheet.ets`、step 1 = `components/booksource/ChangeSourceMigrationOptionsSheet.ets`、step 2 = 预览内容（上游 `BatchChangePreviewSheet` 的等价物，仍在本文件内）、step 3 = 结果汇总。本表只做落位映射，未逐属性展开预览面板的 9 个回调签名；如需逐属性对照应另立第十一表。
 - 上游 `ExportBookService` 的**取消导出**能力（通知栏「取消」按钮 + `IntentAction.stop`）未做：本地长时任务的进度通知没有 actionButtons，取消需要用户回到页面操作。

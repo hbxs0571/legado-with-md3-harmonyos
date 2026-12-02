@@ -1,15 +1,17 @@
 # 书籍卡片页 · 逐属性对照表
 
 > 逐属性对照：上游（`legado-with-MD3`，基础包 core）与本地（`legado-with-md3-harmonyos`）按可感知属性一行一条。
-> 本文件只管**书籍卡片页**（`ui/main/bookshelf/BookItem.kt`（1069 行） ↔ `pages/BookshelfPage.ets` 内联卡片（:2663-2934））。
+> 本文件只管**书籍卡片页**（`ui/main/bookshelf/`：`BookItem.kt`（1069 行）/ `BookShelfItem.kt`（134 行）/ `BookshelfCover.kt` ↔ `pages/BookshelfPage.ets` 内联卡片（:2663-2934）/ `components/BookCover.ets`（428 行））。
+> 行号为快照值（2026-11-23，本地 `b962c43` / 上游 `bba5c64`），用前 `grep -n` 现取
+> 数据来源：由原有 `property-diff-card.md`（书籍卡片逐属性表）汇总，不新增取证
 
 ## 〇、读法
 
-这张表比的是**用户能看见、能感觉到**的东西，不比代码结构。一行一个属性，一行只改一处；行号是开工时值，改代码前必须 `grep -n` 现取。
+这张表比的是**用户能看见、能感觉到**的东西（布局 / 样式 / 文案 / 图标 / 动效 / 手势 / 无障碍）；本页原表只覆盖界面属性，无独立后端对照，第三节点明这一点。一行一个属性，行号是开工时值，改代码前必须 `grep -n` 现取。
 
 | 符号 | 名字 | 形态列该填 | 判据 | 算不算差距 |
 | --- | --- | --- | --- | --- |
-| `✓` | 一致 | `—` | 同一个属性，值 / 结构 / 文案都相同 | 否 |
+| `✓` | 一致 | `—` | 同一个属性，值 / 结构 / 文案都相同；后端则行为等价 | 否 |
 | `⚠` | 真差距 | `遗漏` / `自造` / `偏差` | 有差别，且差别会改变用户看到或感受到的东西 | **是** |
 | `⚠*` | 轻微 | `偏差` | 有差别，但差在数值档位或实现路径上，可感知度低 | **是** |
 | `❓` | 待确认 | `待确认` | 查到一半拿不准，或必须上机才能定 | **是**（未清空前不许当 0） |
@@ -18,7 +20,7 @@
 三条纪律：
 
 1. **「未移植」不等于「平台做不到」。** 上游有、本地没有就是 `⚠`；平台限制只影响怎么实现，不影响有没有差距。给不出 SDK 行号的一律写 `⚠`。
-2. **行号是开工时值**（2026-11-23，本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
+2. **行号是快照值**（本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
 3. **两边都要有代码原文。** 行号只说明在哪，原文才说明是什么。本地「没有」要写 `无` + 一句检索结论。
 
 ---
@@ -31,13 +33,16 @@
 | 同批文件 | `BookshelfCover.kt` / `ui/main/bookshelf/BookShelfItem.kt`（134） | `components/BookCover.ets`（428）/ `pages/BookshelfPage.ets`（卡片段） |
 | 数据层 | `Book` / `BookShelfItem` | `model/Book.ets` / `model/BookGroup.ets` |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23） |
+| 汇总范围 | 书籍卡片页 9 个区域（原表 A/B/C/D/E/F/G/H/I） | 65 行 |
 
 - 区域切法：网格态 → 列表态 → 简介 → 交互 → 封面区 → 角标 → 进度 → 私密锁定 → 搜索命中角标。
 - 本表**不比**：分组卡片（见 `property-diff-group.md`）、详情页卡片（见 `property-diff-bookinfo.md`）。
 
 ---
 
-## 二、网格态（BookshelfGridItem / BookItem.kt:80-149、:825-844）
+## 二、前端对照
+
+### A、网格态（BookshelfGridItem / BookItem.kt:80-149、:825-844）
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -55,7 +60,7 @@
 | A-12 | 进度条（网格） | `BookItem.kt` 的 `BookshelfGridItem` 不渲染进度条；封面进度在 `BookshelfCover.kt:123-135` 仅 `isUpdating && !locked` 时显示 AppLinearProgressIndicator | `BookshelfPage.ets:2895` `refreshingOf(book)` 时在封面下方画「更新中」文字行，非封面内细线 | — | ✓ 本地删掉自造的「更新中」文字 + LoadingProgress 行，改为 `BookCover` 内封面底部 3vp 进度线（`Progress({type: ProgressType.Linear})` + `enableScanEffect`，`padding({left:4,right:4,top:6,bottom:6})` + `.align(Alignment.Bottom)`），对齐上游 `BookshelfCover.kt:123-136` 的 `AppLinearProgressIndicator` |
 | A-13 | 选中视觉（网格） | `BookItem.kt:99` `.then(if (isSelected) Modifier.background(secondaryContainer) else Modifier)`；`:101` `.bookshelfItemSemantics(..., isSelected)` 设 `selected=true` | `BookshelfPage.ets:2958` 选择态只在右上角画 18×18 勾选圈（选中 `#C4D1FF` 底+`profileCheck`），整格底色不随选中变 | — | ✓ 本地 `cardContainerColorOf(book)` 在选中态返回 `themeColorSecondaryContainer` 作为整格底色（对齐上游 `:99` `.background(secondaryContainer)`），原勾选圈保留为额外视觉 |
 
-## 三、列表态（BookshelfListItem / BookItem.kt:152-261、:846-968）
+### B、列表态（BookshelfListItem / BookItem.kt:152-261、:846-968）
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -71,7 +76,7 @@
 | B-10 | 卡片背景圆角（列表） | `BookItem.kt:183-186` `NormalCard(... cornerRadius=8.dp, containerColor= if(isSelected) secondaryContainer else if(cardColor!=0) Color(cardColor) else cardContainer)` | `BookshelfPage.ets:2809-2810` `.backgroundColor(this.cardBackgroundColor()).borderRadius(8)`；选中底色同 A 区问题（仅勾选圈变、整格不变） | — | ✓ 同 A-4：本地列表分支走 `cardContainerColorOf(book)`，选中态整格铺 `themeColorSecondaryContainer`，对齐上游 `:183-186` `NormalCard(containerColor = if(isSelected) secondaryContainer else ...)` |
 | B-11 | 复用机制 | `BookshelfScreen.kt:1730-1740` `val displayBooks = draggingBooks ?: pendingSavedBooks ?: books` + `rememberReorderableLazyGridState` + `ReorderableItem`；LazyGrid 按 key 复用 | `BookshelfPage.ets:2664-2666` `LazyForEach(this.bookshelfData, (book: Book) => { GridItem(){...} }, (book) => this.bookCardKey(book))`；`:2858` 稳定 key 含 id/chapter/chapterProgress/isPrivate/isBookLocked；`:2870` `cachedCount = coverCacheCount()` | — | ✓ |
 
-## 四、简介（上游 BookItem.kt:289-324/:738-749/:919-941/:1049-1064、本地 :2709-2716/:2743-2751）
+### G、简介（上游 BookItem.kt:289-324/:738-749/:919-941/:1049-1064、本地 :2709-2716/:2743-2751）
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -83,7 +88,7 @@
 | G-6 | 简介字号 / 行高 / 字色 / 溢出 | `BookItem.kt:1054-1063` `AppText(style=bodySmall, color=onSurfaceVariant, maxLines=..., overflow=Ellipsis, modifier=fillMaxWidth().padding(vertical=4.dp))`；bodySmall=12sp/16sp | `BookshelfPage.ets:2819`/`:2746` `.fontSize(LABEL_SMALL=11).fontColor(themeColorTextTertiary).maxLines(...).textOverflow({overflow:Ellipsis}).width('100%')`；`:2716` `.padding({top:4,bottom:4})` | — | ✓ 本地两处简介字号改 `BODY_SMALL`（12）与 `themeColorOnSurfaceVariant`，对齐上游 `BookItem.kt:1054-1063` 的 `style=bodySmall, color=onSurfaceVariant` |
 | G-7 | 锁定态简介 | `BookItem.kt:872-873` `columnContent = if(locked) null else ...`；`:927` `bottomContent = if(locked) null else ...` | `BookshelfPage.ets:2709`/`:2743` 两处简介条件均未含 `!this.isBookLocked(book)` | — | ✓ 同 F-3：本地两处简介条件都加了 `!this.isBookLocked(book)`，锁定态整块不渲染，对齐上游 `:872-873` `columnContent = if(locked) null` 与 `:927` `bottomContent = if(locked) null` |
 
-## 五、交互（点击 / 长按 / 拖动排序 / 选中视觉）
+### H、交互（点击 / 长按 / 拖动排序 / 选中视觉）
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -95,7 +100,8 @@
 | H-6 | 选择模式长按行为 | `BookItem.kt:93` `onLongClick: (() -> Unit)?` 由上层决定；书架层 `onLongClick` 在选择模式切选中、进详情由 ViewModel 决定 | `BookshelfPage.ets:2837-2844` 长按：选择模式→切选中；锁定→请求解锁；否则→`onOpenBookInfo(book)` 进详情 | — | ✓ |
 | H-7 | 无障碍语义 | `BookItem.kt:282-287` `bookshelfItemSemantics = semantics(mergeDescendants=true){ contentDescription=label; role=Role.Button; if(isSelected) selected=true }`；`:814-823` label 由书名/作者/未读/更新/当前章/最新章/来源/类型拼接、去重 | `BookshelfPage.ets:2686-2687`/`:2777-2778` `a11yText = [book.title, book.author, book.lastChapter].join('，')`；`BookCover.ets:390` `.accessibilityText(this.a11yText)`；无 role/selected 语义 | — | ✓ 本地卡片容器补 `.accessibilityGroup(true)`（mergeDescendants）+ `.accessibilityRole(AccessibilityRoleType.BUTTON)` + `.accessibilitySelected(...)` + `.accessibilityText(a11yLabelOf(book))`，对齐上游 `BookItem.kt:282-287` `semantics(mergeDescendants=true){ contentDescription; role=Role.Button; if(isSelected) selected=true }` |
 
-## 六、封面区（BookshelfItemCover / BookItem.kt:264-280）
+### C、封面区（BookshelfItemCover / BookItem.kt:264-280）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | C-1 | 封面宽高比 5:7 | `BookItem.kt:273` `.aspectRatio(5f / 7f)` | `BookshelfPage.ets:2681`/`:2773-2774` `displayHeight = round(width*7/5)` + `applyAspectRatio: true` | — | ✓ |
@@ -105,7 +111,8 @@
 | C-5 | 占位/加载态 | `CoilBookCover` 自带 loading placeholder | `BookCover.ets` 有占位实现 | — | ✓ |
 | C-6 | 封面组件结构 | 上游 `CoilBookCover`（无 BookCover 中间层） | `components/BookCover.ets` 406 行（共享，5+ 调用点） | — | ✓ 架构差异，批 2 不动其内部 |
 
-## 七、角标（本地/在读/完结/未读）
+### D、角标（本地/在读/完结/未读）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | D-1 | 未读角标数值 | `BookItem.kt:752` `unreadText = if(showUnread && unreadCount>0) unreadCount.toString() else null` | `BookshelfPage.ets:2698-2706` `unreadTextOf(book)` | — | ✓ |
@@ -115,7 +122,8 @@
 | D-5 | 完结角标 | 上游书卡无独立完结角标 | 本地无 | — | ✓ 上游无 |
 | D-6 | 锁定态角标 | `:853-864`/`:871` 锁定时 `titleEnd=null`、无角标 | `BookshelfPage.ets:2868-2869` 锁定态仍传 `badgeText` | — | ✓ 本地网格分支 `badgeText: this.isBookLocked(book) ? '' : ...`、`showBadgeDot: this.isBookLocked(book) ? false : ...`；列表分支 `titleEnd` 未读徽标也加了 `!isBookLocked(book)`，对齐上游 `:792` `badgeText = if (locked) null else ...` 与 `:871` `titleEnd = if (locked) null else ...` |
 
-## 八、进度显示
+### E、进度显示
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | E-1 | 进度条形态 | `BookshelfCover.kt:123-135` `if(isUpdating) AppLinearProgressIndicator(... height(3.dp))` 封面底部 | `BookshelfPage.ets:2790-2795` 网格分支「更新中」文字 + LoadingProgress；列表分支无 | — | ✓ 同 A-12：本地进度线形态改为封面底部 3vp 细线（水平 padding 4 / 垂直 6），列表与网格共用同一个 `BookCover` 实现，对齐上游 `BookshelfCover.kt:123-136` |
@@ -123,7 +131,8 @@
 | E-3 | 已读章节数值 | `:751` `getUnreadChapterNum()` | `BookshelfPage.ets:2698` `unreadTextOf(book)` | — | ✓ |
 | E-4 | 进度百分比 | 上游书卡无百分比 | 本地无 | — | ✓ |
 
-## 九、私密锁定（PrivateLockedBookItem / BookItem.kt:979-1046）
+### F、私密锁定（PrivateLockedBookItem / BookItem.kt:979-1046）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | F-1 | 锁定实现分支 | `:979-1046` 独立 composable，模糊封面 + 空标题 + 占位 | `BookshelfPage.ets:2685`/`:2776` `BookCover({locked: isBookLocked(book)})` | — | ✓ |
@@ -133,7 +142,8 @@
 | F-5 | 长按请求验证 | `:995` onLongClick | `BookshelfPage.ets:2839-2842` 锁定长按 `requestPrivateUnlock` | — | ✓ |
 | F-6 | 模糊动画 | `:702-705` `animateDpAsState(320)` + `PrivateLockedCoverBlurRadius` | 本地静态锁遮罩，无 blur 动画 | — | ✓ 本地 `BookCover` 新增 `@State lockedBlur` / `@State lockOverlayAlpha` + `@Watch('onLockedChanged')`，两个独立 `animateTo`（320ms 模糊 0→20vp、260ms 遮罩 0→1），封面 `Image`/`Canvas`/占位 `AppGlyph` 都挂 `.blur(this.lockedBlur)`，遮罩常驻挂载 + `.opacity(this.lockOverlayAlpha)` + 透明时不参与命中测试，对齐上游 `:702-711` `animateDpAsState(tween(320))` + `animateFloatAsState(tween(260))` + `PrivateLockedCoverBlurRadius = 20.dp`（`PrivateLockedContent.kt:54`） |
 
-## 十、封面角标与搜索命中（第 3 轮遗漏扫描新增）
+### I、封面角标与搜索命中（第 3 轮遗漏扫描新增）
+
 > 上游 `BookItem.kt:765-823` 在 BookItem 主体里算 matchedSourceLabel、封面角标、无障碍文案；本地内联卡在 `BookshelfPage.ets:2761-2779` 传 BookCover 参数。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -146,9 +156,54 @@
 
 ---
 
-## H、收尾
+---
 
-### H.1 统计
+## 三、后端对照
+
+本页原表只覆盖界面属性，无独立后端对照。相关动作台账见 `bookshelf/action-diff-backend.md`（书架主 ViewModel 动作已归 `property-diff-shelf.md`，详情页后端已归 `book-info/property-diff-bookinfo.md`）。
+
+---
+
+## 四、汇总
+
+| 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A、网格态（BookshelfGridItem / BookItem.kt:80-149、:825-844） | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| B、列表态（BookshelfListItem / BookItem.kt:152-261、:846-968） | 11 | 11 | 0 | 0 | 0 | 0 | 100.0% |
+| G、简介（上游 BookItem.kt:289-324/:738-749/:919-941/:1049-1064、本地 :2709-2716/:2743-2751） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| H、交互（点击 / 长按 / 拖动排序 / 选中视觉） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| C、封面区（BookshelfItemCover / BookItem.kt:264-280） | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
+| D、角标（本地/在读/完结/未读） | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
+| E、进度显示 | 4 | 4 | 0 | 0 | 0 | 0 | 100.0% |
+| F、私密锁定（PrivateLockedBookItem / BookItem.kt:979-1046） | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
+| I、封面角标与搜索命中（第 3 轮遗漏扫描新增） | 5 | 5 | 0 | 0 | 0 | 0 | 100.0% |
+| **合计** | **65** | **65** | **0** | **0** | **0** | **0** | **100.0%** |
+
+三类形态：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**
+
+进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）
+
+---
+
+## 五、来源材料
+
+### 5.1 材料清单
+
+| 原文档 | 行数 | 提供了哪些行 | 未纳入什么 |
+| --- | --- | --- | --- |
+| `bookshelf/property-diff-card.md`（本表前身） | 209 | 前端 9 区域 65 行全量保留为本表第二节 | 原「H 收尾」H.1–H.5 移入 5.2 |
+| `bookshelf/action-diff-backend.md` | 182 | 后端动作台账；本页无后端对照，未提取 | 书架主 ViewModel 动作 A-1–A-30 → `property-diff-shelf.md`；详情页 B-1–B-29 → `book-info/property-diff-bookinfo.md` |
+| `bookshelf/bookshelf-ui-impl-prompt.md` | 958 | 任务书，未落项不转行 | 原文保留 |
+| `bookshelf/bookshelf-evidence-prompt.md` | 411 | 取证底稿，本表未从它新增行 | 原文保留为来源材料 |
+| `bookshelf/bookshelf-layout-acceptance.md` | 234 | 布局验收记录，本表未从它新增行 | 原文保留 |
+| `bookshelf/property-diff-shelf.md` | 228 | 独立成册（书架主页面） | 不并入本表 |
+| `bookshelf/README.md` | 33 | 目录说明 | — |
+
+### 5.2 沿革：原表收口与复查记录（原文照录）
+
+以下为原表「H、收尾」H.1–H.5 全文照录（原表 65 行口径；本表第二节区域按原表节序排列为 A/B/G/H/C/D/E/F/I，未重排；合并后现算见第四节）。
+
+#### H.1 统计
 
 | 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -167,7 +222,7 @@
 
 进 2.4 闸门：**1** 行（= ⚠ + ⚠* + ❓ + 🚫）
 
-### H.2 结构性结论
+#### H.2 结构性结论
 
 本表共 **65** 行属性：一致 **64**、真差距 **0**、轻微 **1**，一致率 **98.5%**；进 2.4 闸门 **1** 行。
 
@@ -177,11 +232,11 @@
 
 九个分区中八个已达 100%，第十区（封面角标与搜索命中）80.0%（1 行 ⚠*）。
 
-### H.3 查不到的项
+#### H.3 查不到的项
 
 （无。本表 ❓ 已清零；查过但定不下来的项已在对应行的结论里写明卡在哪一步。）
 
-### H.4 复查记录
+#### H.4 复查记录
 
 - **实现完成（2026-11-24）**：本表 65 行中 31 行差距已全部落成代码，逐批构建通过：
   - 批 A（`components/BookCover.ets`）：新增 `@Prop isUpdating` + 封面底部 3vp 进度线（`Progress({type: ProgressType.Linear})` + `enableScanEffect`，`padding({left:4,right:4,top:6,bottom:6})`）；未读角标配色改 `themeColorSurfaceContainer`/`themeColorOnSurface`、左下标签改 `themeColorCardContainer`/`themeColorOnCardContainer`（对齐上游 `TextCard.kt:43-44` 默认配色）。BUILD SUCCESSFUL 31s93ms。
@@ -203,7 +258,7 @@
 - **并发改动备注（第二轮复查发现）**：阶段 A 出表期间另一会话改写了 `entry/src/main/ets/pages/BookshelfPage.ets`（3009→3046 行）与 `entry/src/main/ets/components/BookCover.ets`（406→420 行），本表对这两份文件的本地行号是出表时现取值，现已漂移。阶段 B 每批开工前必须对该文件重新 `grep`/`read` 现取行号再动代码（任务书第 5 节）。本次复查只核行号越界（0 处），未逐行回填漂移值，原因：并发会话仍在同一工作区活动。
 - 符号口径更新（2026-11-23 11:14）：按用户最新口径收紧 —— 🚫 仅当本地列能给出 SDK 声明文件的具体缺口行号时才可用，给不出行号的一律写 ⚠（本地没做），「未移植」不等于「平台做不到」；❓ 限「查到一半拿不准或需上机定」。本表判定列实测 ❓0 / 🚫0，无需改符号，仅统一图例定义文字。
 
-### H.5 没做的事
+#### H.5 没做的事
 
 - 本表只做对照，不含实现。差异的修复在阶段 B（批 1-5）与阶段 C（批 6）进行。
 - 行号会随并发改动漂移，开工前须再现取。

@@ -1,7 +1,9 @@
-# ExploreShow 发现结果页 · 逐属性对照表
+# ExploreShow 发现结果页 · 前后端对照表
 
 > 逐属性对照：上游（`legado-with-MD3`，基础包 core）与本地（`legado-with-md3-harmonyos`）按可感知属性一行一条。
 > 本文件只管**ExploreShow 发现结果页**（`ui/book/explore/`（`ExploreShowContract.kt` 86 / `ExploreShowScreen.kt` 564 / `ExploreShowViewModel.kt` 472） ↔ `pages/ExploreShowPage.ets`（813 行）+ `pages/Index.ets` 的 `AppRoute.EXPLORE_SHOW` 分支（:11710））。
+> 基线：上游 `bba5c64`（2026-10-26）/ 本地 `b962c43`（2026-11-23）；行号为快照值，用前 `grep -n` 现取
+> 数据来源：由原 `property-diff-exploreshow.md` 汇总，不新增取证
 
 ## 〇、读法
 
@@ -31,13 +33,138 @@
 | 同批文件 | `SearchBookItem.kt`（375）/ `BookShelfState.kt`（7）/ `ExploreKindLayout.kt`（91）/ `ExploreKindSelectSheet.kt`（170）/ `ExploreViewModel.kt`（332）/ `SearchBookPreviewSheet.kt`（187）/ `LoadMoreFooter.kt`（324）/ `HtmlFormatter.kt`（237）/ `RelatedBooks.kt`（86）/ `LocalPreferences.kt`（79） | `components/booksource/SearchBookItems.ets`（414）/ `ExploreKindItem.ets`（548）/ `SearchBookPreviewSheet.ets`（189）/ `LoadMoreFooter.ets`（189）/ `bookSource/ExploreKind.ets`（315）/ `bookSource/PageSelection.ets`（352）/ `data/ExploreLayoutSettings.ets`（125） |
 | 数据层 | `exploreBooksUseCase` / `saveSearchBooksUseCase` / `ExploreLayoutSettings` | `bookSource/ExploreCoordinator.ets` / `data/ExploreLayoutSettings.ets` |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23） |
+| 汇总范围 | 前端 6 区域（原表四/五/六/七/十/十一）+ 后端 4 区域（原表二/三/八/九） | 前端 77 行 + 后端 58 行 = 135 行 |
 
 - 区域切法：契约与状态 → 过滤四档 → 结果区布局 → 顶栏 → 三个 Sheet → 跳页与预览 → ViewModel 分页 → 入口路由 → 支撑组件 → 缺口挂账。
 - 本表**不比**：SearchPage（另有一份 `property-diff-search.md`）；书源解析规则本体。
 
 ---
 
-## 二、页面契约与 UiState（ExploreShowContract.kt）
+## 二、前端对照
+
+### 四、结果区布局（ExploreShowScreen 282-413）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| C-1 | 下拉刷新容器 | `ExploreShowScreen.kt:283-289` `AppPullToRefresh(... isRefreshing = state.isRefreshing, onRefresh = { Refresh }, topPadding = paddingValues.calculateTopPadding(), scrollBehavior = scrollBehavior)` | `ExploreShowPage.ets:447-480` List.onDidScroll + :461 onAppear 触底；:654 error 态重试按钮 | — | ✓ 本地 `resultArea()` 就是 `Refresh({ refreshing, builder })` 包住错误/空/网格/列表四态，配 `.onRefreshing()` → `refresh()`、`onStateChange` 记 armed、`onOffsetChange` 记下拉距离，另有 `PullRefreshIndicator` 指示器；表里原判「无下拉刷新」与代码不符，改判 ✓ |
+| C-2 | 布局切换转场 | `ExploreShowScreen.kt:290-294` `Crossfade(targetState = isGridMode, animationSpec = tween(250), label = "LayoutCrossfade")` | `ExploreShowPage.ets:670-674` build 内 if/else 直切 gridArea/listArea | — | ✓ 列表与网格各挂 `.transition(TransitionEffect.OPACITY.animation({ duration: LAYOUT_CROSSFADE_MS }))`，250ms 对齐上游 `Crossfade(tween(250))` |
+| C-3 | 网格列数 | `ExploreShowScreen.kt:305` `columns = GridCells.Fixed(state.gridCount)` | `ExploreShowPage.ets:181-186` `columnsTemplate()` 拼 N 个 `1fr`；:172 gridCount() | — | ✓ N 列等宽模板与 GridCells.Fixed(N) 等价 |
+| C-4 | 网格内边距 | `ExploreShowScreen.kt:306-311` `top = topPadding + 12.dp, bottom = bottomPadding + (embedded?108:12).dp, start = end = 12.dp` | `ExploreShowPage.ets:507` `.padding({left:12,right:12,top:12})` | — | ✓ 网格 `.padding({ left: 12, right: 12, top: SPACE_12, bottom: gridBottomPadding() })`，`gridBottomPadding()` 按 `embeddedInMain ? 108 : 12` 出底部内边距 |
+| C-5 | 网格间距 | `ExploreShowScreen.kt:312-313` `horizontal = spacedBy(4.dp)` / `vertical = spacedBy(8.dp)` | `ExploreShowPage.ets:505-506` `.columnsGap(4).rowsGap(8)` | — | ✓ 与上游 horiz spacedBy(4)/vert spacedBy(8) 一致 |
+| C-6 | 网格项 key | `ExploreShowScreen.kt:315-318` `key = { index, item -> "${item.book.bookUrl}:$index" }` | `ExploreShowPage.ets:502` `` `${item.bookUrl}:${index}` `` | — | ✓ 与上游 `"${bookUrl}:$index"` 一致 |
+| C-7 | 网格共享封面 key | `ExploreShowScreen.kt:319-322` `bookCoverSharedElementKey(bookUrl, "explore:grid:$index")` | `ExploreShowPage.ets:387-390` `sharedKeyOf()` -> `explore:grid:N` | — | ✓ 与上游 bookCoverSharedElementKey(bookUrl, "explore:grid:N") 一致 |
+| C-8 | 网格项组件 | `ExploreShowScreen.kt:544-564` `ExploreBookGridItem` → `SearchBookGridItem(... modifier.padding(4.dp))` | `ExploreShowPage.ets:562` `SearchBookGridItem({...})` | — | ✓ 上游 ExploreBookGridItem -> SearchBookGridItem，组件已挂 |
+| C-9 | 列表内边距 | `ExploreShowScreen.kt:365-368` `top = topPadding, bottom = bottomPadding + (embedded?108:16).dp` | `ExploreShowPage.ets:472-479` listArea 无显式 padding | — | ✓ 列表 `.padding({ bottom: listBottomPadding() })`，`listBottomPadding()` 按 `embeddedInMain ? 108 : 16` |
+| C-10 | 列表共享封面 key | `ExploreShowScreen.kt:374-377` `bookCoverSharedElementKey(bookUrl, "explore:list:$index")` | `ExploreShowPage.ets:387-390` `sharedKeyOf()` -> `explore:list:N` | — | ✓ 与上游 "explore:list:N" 一致 |
+| C-11 | 列表项组件 | `ExploreShowScreen.kt:519-540` `ExploreBookItem` → `SearchBookListItem(... adaptCoverAspectRatio = true)` | `ExploreShowPage.ets:450-459` `SearchBookListItem({ adaptCoverAspectRatio: true, ...})` | — | ✓ 与上游 SearchBookListItem(adaptCoverAspectRatio=true) 一致 |
+| C-12 | 加载更多落位 | `ExploreShowScreen.kt:345-353` 网格 `item(span = { GridItemSpan(maxLineSpan) })` / `:400-408` 列表 `item { }` | `ExploreShowPage.ets:466-470` footer 作为 ListItem；gridArea 无 footer | — | ✓ 网格尾行用 `GridItem().columnStart(0).columnEnd(-1)` 跨满整行（对齐 `GridItemSpan(maxLineSpan)`）；列表尾行是普通 ListItem |
+| C-13 | 项动画 | `ExploreShowScreen.kt:338/393` `Modifier.animateItem()` | 全仓无 `animateItem` 等价写法 | — | ✓ 列表项与网格项各挂 `.transition(TransitionEffect.OPACITY.animation({ duration: 200 }))`（对齐上游 `Modifier.animateItem()` 的进出场动画） |
+| C-14 | 嵌入态分流 | `ExploreShowScreen.kt:415-417/353-360` `if (embeddedInMain) resultContent(embeddedPadding) else AppScaffold{...}` | 无 embeddedInMain/embeddedPadding 参数 | — | ✓ 新增 `@Prop embeddedInMain` + `embeddedPaddingTop/Bottom`；嵌入态不画 `AppTopBar`、内边距改用传入值、`expandSafeArea` 只在外层生效 |
+
+---
+
+### 五、顶栏（ExploreShowScreen 418-453）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| D-1 | 顶栏组件 | `ExploreShowScreen.kt:421` `GlassMediumFlexibleTopAppBar(modifier = responsiveHazeEffect(hazeState))` | `ExploreShowPage.ets:711-718` `AppTopBar({...})` | — | ✓ 本地 `components/TopBar.ets:57` 明写「结构照上游 `ui/widget/components/topbar/GlassMediumFlexibleTopAppBar.kt`」，展开/收起高度与字号取自 M3 的 AppBarMediumFlexible/AppBarSmall token；模糊走 `:222-230`（`themeEnableProgressiveBlur` 时用 `ProgressiveBackdrop` 分带、否则单层 `backdropBlur`），对齐上游 `responsiveHazeEffect` + `HazeProgressive.verticalGradient(1f, 0f)`，半径由 `themeTopBarBlurRadius` 控制。原判「非上游组件」不成立 |
+| D-2 | RouteScreen 入口封装 | `ExploreShowScreen.kt:90-134` `ExploreShowRouteScreen(viewModel, title, onBack, onBookClick, sharedTransitionScope, animatedVisibilityScope, embeddedInMain, embeddedPadding, embeddedScrollBehavior)` + `:103-119` Effect 收集 | `Index.ets:11700-11713` 分支直接构造 ExploreShowPage 并传参 | — | ✓ `ExploreShowPage.ets` 尾部新增 `@Component export struct ExploreShowRouteScreen`，只做上游 RouteScreen 的两件事：向下传参 + `dispatch(effect)` 分派（`OpenBookInfo` → `onBookClick(item, sharedCoverKey)`、`ShowMessage` → `onMessage`）；页面内 `emitEffect` 改为调 `onEffect` 回调，旧分派体降级为默认实现 `dispatchEffectLocally`；`Index.ets` 已改挂 `ExploreShowRouteScreen` |
+| D-3 | 标题取值 | `ExploreShowScreen.kt:423` `title = state.selectedKindTitle ?: title` | `ExploreShowPage.ets:189-191` `pageTitle()` = selectedKindTitle ?: title | — | ✓ 与上游 `state.selectedKindTitle ?: title` 一致 |
+| D-4 | 返回按钮 | `ExploreShowScreen.kt:424` `navigationIcon = { TopBarNavigationButton(onClick = onBack) }` | `ExploreShowPage.ets:413-416` navSlot -> `TopBarBackButton({onBack})` | — | ✓ 与上游 TopBarNavigationButton(onClick=onBack) 一致 |
+| D-5 | 布局入口 | `ExploreShowScreen.kt:427-433` `TopBarActionButton(onClick = ShowSheet(GridCount), Icons.Default.GridView, a11y_switch_layout)` | `ExploreShowPage.ets:421-425` icon=grid / a11y=切换布局 -> layoutSheetVisible | — | ✓ 与上游 GridView / a11y_switch_layout -> ShowSheet(GridCount) 一致 |
+| D-6 | 分类筛选入口 | `ExploreShowScreen.kt:434-438` `TopBarActionButton(onClick = ShowSheet(KindSelect), AppIcons.Filter, select_or_search_category)` | `ExploreShowPage.ets:426-430` icon=profileFilterAlt / a11y=选择或搜索分类 -> kindSheetVisible | — | ✓ 与上游 Filter / select_or_search_category 一致 |
+| D-7 | 跳页页码按钮 | `ExploreShowScreen.kt:439-448` `if (canJumpPage) TopBarTextActionButton(text=currentPage.toString(), explore_jump_page)` | `ExploreShowPage.ets:431-441` `if (canJumpPage)` 显示 currentPage 文本并可点 | — | ✓ 与上游 canJumpPage 时 TopBarTextActionButton(currentPage) 一致 |
+
+---
+
+### 六、三个 Sheet（ExploreShowScreen 228-280）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| E-1 | 布局/列数 sheet | `ExploreShowScreen.kt:228-256` `AppModalBottomSheet(show = sheet == GridCount)` | `ExploreShowPage.ets:538-577` layoutSheet() + :716 bindSheet | — | ✓ 布局列数面板已建并挂 bindSheet |
+| E-2 | 布局方式切换项 | `ExploreShowScreen.kt:232-239` `CompactClickableSettingItem(title=layout_mode, description=layout_mode_grid/list, Icons.Default.GridView, onClick=ToggleLayout)` | `ExploreShowPage.ets:546-560` 点整行 -> toggleLayout() (:329) | — | ✓ 与上游 CompactClickableSettingItem onClick=ToggleLayout 一致 |
+| E-3 | 列数滑块 | `ExploreShowScreen.kt:242-251` `CompactSliderSettingItem(title=a11y_grid_columns, value=gridCount.toFloat(), valueRange=1f..10f, steps=8)` | `ExploreShowPage.ets:563-570` `UiSlider(min=1,max=10,step=1)` | — | ✓ 上游 1f..10f steps=8（9 档）与本地 1..10 整步等价 |
+| E-4 | 列数夹取 | `ExploreShowScreen.kt:248-250` `onValueChange = { SaveGridCount(it.toInt().coerceIn(1, 10)) }` | `ExploreShowPage.ets:345` `clampGridCount(count)` | — | ✓ 与上游 coerceIn(1,10) 一致 |
+| E-5 | sheet 底部留白 | `ExploreShowScreen.kt:254` `Spacer(modifier = Modifier.height(32.dp))` | `ExploreShowPage.ets:647` `Blank().height(32)` | — | ✓ 与上游 Spacer(height=32.dp) 一致 |
+| E-6 | 分类选择 sheet | `ExploreShowScreen.kt:258-267` `ExploreKindSelectSheet(show = sheet == KindSelect, onSelected = { firstOrNull()?.let{ SwitchKind(it) } })` | `ExploreShowPage.ets:740-756` kindSheet() -> ExploreKindSelectSheet + :723 bindSheet | — | ✓ 已挂，onSelected 取 first -> switchKind (:749) |
+| E-7 | 加架冲突 sheet | `ExploreShowScreen.kt:269-280` `BookshelfConflictSheet(conflict, isResolving, onDismiss/onOpenExistingBook/onCoexist/onMigrate)` | `ExploreShowPage.ets` 无 conflict 状态、未 import BookshelfConflictSheet | — | ✓ `build()` 里 `if (this.bookshelfConflict !== undefined) { BookshelfConflictSheet({...}) }`，五回调（dismiss / openExisting / coexist / migrate）全部接上 |
+
+---
+
+### 七、跳页对话框与预览 Sheet（ExploreShowScreen 456-498）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| F-1 | 对话框标题 | `ExploreShowScreen.kt:458-461` `AppAlertDialog(title = explore_jump_page)` | `ExploreShowPage.ets:583` `Text('跳转页码')` | — | ✓ 跳页从 `bindSheet` 面板改成 `@Builder jumpDialog()`：全屏遮罩 `#66000000` + 居中卡片，对齐上游 `AppAlertDialog` |
+| F-2 | 输入仅数字限 4 位 | `ExploreShowScreen.kt:465-467` `jumpPageInput = input.filter(Char::isDigit).take(4)` | `ExploreShowPage.ets:596-604` 逐字取 0-9，digits.length<4 | — | ✓ 与上游 filter(Char::isDigit).take(4) 一致 |
+| F-3 | 数字键盘 | `ExploreShowScreen.kt:469` `KeyboardOptions(keyboardType = KeyboardType.Number)` | `ExploreShowPage.ets:664` `.type(InputType.Number)` | — | ✓ 与上游 KeyboardType.Number 一致 |
+| F-4 | 占位提示 | `ExploreShowScreen.kt:468` `placeholder = { AppText(explore_jump_page_hint) }` | `ExploreShowPage.ets:663` `placeholder: '页码'` | — | ✓ 占位提示存在（上游 explore_jump_page_hint） |
+| F-5 | 确认可用条件 | `ExploreShowScreen.kt:472` `confirmEnabled = jumpPage != null && jumpPage >= 1` | `ExploreShowPage.ets:692` `.enabled(this.jumpInput.length > 0)` | — | ✓ 与上游 jumpPage != null && >=1 等价 |
+| F-6 | 确认动作 | `ExploreShowScreen.kt:473-478` `onConfirm = { JumpToPage(jumpPage); showJumpPageDialog = false }` | `ExploreShowPage.ets:619-624` parseInt -> jumpToPage(target) 并关面板 | — | ✓ 与上游 JumpToPage + showJumpPageDialog=false 一致 |
+| F-7 | 预览 sheet 挂载 | `ExploreShowScreen.kt:486-498` `SearchBookPreviewSheet(data=previewBook, shelfState, sharedCoverKey, onDismiss/onOpenDetail/onAddToShelf)` | `ExploreShowPage.ets:734-750` `SearchBookPreviewSheet({...})` | — | ✓ 页面已挂预览面板，onOpenDetail/onAddToShelf 回调齐 |
+| F-8 | 预览 shelfState 解析 | `ExploreShowScreen.kt:482-485` `books.find{ it.book.bookUrl==book.bookUrl }?.shelfState ?: NOT_IN_SHELF` | `ExploreShowPage.ets:736` `shelfStateOf(this.previewItem)` | — | ✓ 与上游 books.find{...}?.shelfState ?: NOT_IN_SHELF 一致 |
+| F-9 | 长按触发预览 | `ExploreShowScreen.kt:334-337/389-392` `onLongClick = { book, coverKey -> previewBook = book; previewSharedCoverKey = coverKey }` | `ExploreShowPage.ets:406-410` openPreview()；:458/:495 onLongPress 回调 | — | ✓ 列表/网格长按均触发预览，带 sharedKey |
+
+---
+
+### 十、支撑组件（本地新建 / 上游对应件）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| I-1 | 列表项封面宽高比 | `SearchBookItem.kt:53-56` `DEFAULT_SEARCH_BOOK_COVER_ASPECT_RATIO = 5f/7f` / `SEARCH_BOOK_COVER_WIDTH_DP = 72f` / `MIN/MAX_SEARCH_BOOK_COVER_HEIGHT_DP = 80f/140f` | `SearchBookItems.ets:30/32/35/37` 同名常量 | — | ✓ 常量值一致：5/7、72、80/140 全对齐（仅本地用短名） |
+| I-2 | 结果项在架状态三值 | `domain/model/BookShelfState.kt:4-6` `IN_SHELF` / `SAME_NAME_AUTHOR` / `NOT_IN_SHELF` | `SearchBookItems.ets:48-51` `enum BookShelfState{IN_SHELF=0,SAME_NAME_AUTHOR=1,NOT_IN_SHELF=2}` | — | ✓ IN_SHELF=0/SAME_NAME_AUTHOR=1/NOT_IN_SHELF=2 与上游三值同序 |
+| I-3 | 角标图标 | `SearchBookItem.kt:157-160` `IN_SHELF -> Icons.Default.Check` / `SAME_NAME_AUTHOR -> Icons.Default.Shuffle` | `SearchBookItems.ets:95` `shelfGlyph()`（in_shelf→profileCheck / same_name→shuffle） | — | ✓ 在架角标本地用 `profileCheck`（AppGlyph 里就是 Material Check 的轮廓底图）、同名用 `shuffle`，与上游 `Icons.Default.Check` 语义与字形一致，原判「字形不同」不成立 |
+| I-4 | 封面高度推导 | `SearchBookItem.kt:58-63` `searchBookCoverHeightDp(aspectRatio) = (72/ratio).coerceIn(80, 140)` | `SearchBookItems.ets:89` `coverHeightFor()` | — | ✓ 72/ratio 夹 80..140 同式（本地 Math.min/max 对上游 coerceIn） |
+| I-5 | 质量遮蔽蒙层 | `SearchBookItem.kt` `qualityMasked` scrim alpha 0.58 | `SearchBookItems.ets:138/158/200/355/378` `qualityMasked` | — | ✓ `SearchBookItems.ets` 新增 `QUALITY_MASK_BLUR = 8`，列表项与网格项的 `BookCover` 各挂 `.blur(this.qualityMasked ? 8 : 0)`，再叠原有 0.58 scrim（上游 `SearchBookItem.kt:126/:296`） |
+| I-6 | 来源数角标 | `SearchBookItem.kt` sourceCount 角标 | `SearchBookItems.ets:138/155/156/251/252` `sourceCount` | — | ✓ sourceCount 角标逻辑已在列表项与网格项落地 |
+| I-7 | 长按预览 | `ExploreShowScreen.kt:334-337/389-392` `onLongClick` → 预览 sheet | `SearchBookItems.ets:334/434` `LongPressGesture` | — | ✓ `SearchBookItems.ets:337/:439` 的 `LongPressGesture` 已接；`ExploreShowPage.ets:881/:935` 的 `onLongPress` 调 `openPreview(item, index)` 打开预览 Sheet，表里原判「缺长按」与代码不符，改判 ✓ |
+| I-8 | 网格项 padding | `ExploreShowScreen.kt:559` `modifier.padding(4.dp)` | `SearchBookItems.ets` `SearchBookGridItem` | — | ✓ 网格项 `.padding(GRID_ITEM_PADDING)`（=4vp）与 `columnsGap(4)` / `rowsGap(8)` 叠加，对齐上游「每格 `padding(4.dp)` + `spacedBy(4.dp)`」 |
+| I-9 | 分类选择面板 | `ExploreKindSelectSheet.kt:42` `fun ExploreKindSelectSheet` | `ExploreKindItem.ets:409` `struct ExploreKindSelectSheet` | — | ✓ struct ExploreKindSelectSheet 已建（对齐上游 fun），但未挂载见 J 区 |
+| I-10 | 分类点击防抖 | 全仓 `debounce(600)` 0 命中（上游分类点击无防抖设计） | `ExploreKindItem.ets:9/53/223` `debounce 600` | — | ✓ 上游 `ExploreKindMultiTypeItem.kt:242-251` 的 `TextTypeItem` 确有 `delay(600)` 防抖；本地 `ExploreKindItem.ets` 的 `TEXT_ACTION_DEBOUNCE_MS = 600` + `clearTimeout/setTimeout` 与之逐行对应，表里原判「上游 0 命中」有误，改判 ✓ |
+| I-11 | 分类行数计算 | `ExploreKindLayout.kt:6` / `ExploreKindSelectSheet.kt:85` / `ExploreViewModel.kt:312` `calculateExploreKindRows(kinds, 6)` | `ExploreKindItem.ets:43/460/462` `calculateExploreKindRows(kinds,6)` | — | ✓ calculateExploreKindRows(kinds,6) 与上游 ExploreKindSelectSheet.kt:85 一致 |
+| I-12 | 布局偏好三键 | `LocalPreferences.kt:21-23` `EXPLORE_LAYOUT_MODE` / `_GRID_PORTRAIT` / `_GRID_LANDSCAPE` | `ExploreLayoutSettings.ets:7-9/46-48` 三键同名 | — | ✓ 三键名 explore_layout_mode/_grid_portrait/_grid_landscape 全对齐 |
+| I-13 | 布局偏好仓库 | `LocalPreferencesRepository` | `ExploreLayoutSettings.ets:55` `preferenceName = 'legado_explore_layout'`、`coerceIn`(55) | — | ✓ 新建 `data/LocalPreferencesRepository.ets`：库名 `local_ui_status`（对齐上游 `LocalPreferences.kt:13` 的 `preferencesDataStore(name = "local_ui_status")`）、键表 `LocalPreferencesKeys` 与上游 `LocalPreferencesKeys` 逐字同名（`explore_layout_mode` / `explore_layout_grid_portrait` / `explore_layout_grid_landscape` 等 9 个），通用 `getInt/getString/getBoolean/putInt/putString/putBoolean/putInts` 读写；`ExploreLayoutSettings.ets` 改为走它，并把旧库 `legado_explore_layout` 三键一次性迁入（已有值不覆盖、搬完置 `__local_ui_status_migrated_to_settings`） |
+| I-14 | 跳页能力词法判定 | `AnalyzeUrl.kt:800-838` `supportsPageSelection`（JS 片段 / `{{...}}` / `<url1,url2>` 三判据）；`:820-840 referencesPage` 用 Rhino `Parser.parse` 解析成 AST 后查 `Name && identifier == "page" && definingScope == null`，`catch EvaluatorException -> return false` | `bookSource/PageSelection.ets:125` `supportsPageSelection`（三判据同构）、`:89` `scriptReferencesPage`（作用域区间扫描：`pageBindingScopes` / `isBoundInScopes` / `isParameterList` / `isObjectKey`）、`:76` `isUnparsableScript` | — | ✓ 机制是词法级近似（本地无 JS 解析器，引擎 `JsRuntime` 是手写求值器、只能执行不能静态校验），但实测与上游零差异。**修掉两个真 bug**：① 旧实现把任意 `(...)` 当参数列表，导致 `(page-1)*20`、`foo(page)` 里的 `page` 被误判「已声明」，而 `(page-1)*20` 恰是最常见翻页写法；② `var a = 1, page = 2` 只识别第一个绑定、`{page: 1}` 键位判不出。**补了上游 `catch EvaluatorException -> return false` 的门槛**（`isUnparsableScript`：strip 后含 `::` / `@` / 括号不平衡）。实测 640 条真实 exploreUrl（`tmp/shots-t7/legado.db` 表 `book_sources`）：旧算法判 true 513 条 → 修复后 466 条，与上游精确模拟的 466 条**完全一致、零误伤**（`tmp/_i14_final.txt`、`tmp/_i14_precise.txt`），净修正 55 条（49 条旧 true→应 false、4 条旧 false→应 true）。 |
+| I-15 | 预览面板 | `SearchBookPreviewSheet.kt:42` `fun SearchBookPreviewSheet` | `SearchBookPreviewSheet.ets:39` `struct SearchBookPreviewSheet` | — | ✓ struct SearchBookPreviewSheet 已建，但未挂载见 J 区 |
+| I-16 | 加载更多面板 | `LoadMoreFooter.kt:49` `autoLoad: Boolean = true` / `:54/:62/:282` autoLoad 三处门控 | `LoadMoreFooter.ets:35` `struct LoadMoreFooter` | — | ✓ struct LoadMoreFooter 已建且含 autoLoad，但未挂载见 J 区 |
+| I-17 | 相关书籍横幅 | `RelatedBooks.kt`(86行) 相关规则模型 | `RelatedBooksBanner.ets:33` `struct RelatedBooksBanner` | — | ✓ struct RelatedBooksBanner 已建 |
+| I-18 | 相关书籍服务 | `BookInfoViewModel.kt:2068` `key = AUTHOR_OTHER_WORKS_KEY` / `:2135` `AUTHOR_OTHER_WORKS_KEY = "author-other-works"` / `:2012` 按作者搜索兜底"作者其它作品" | `RelatedBooksService.ets:44-51` `AUTHOR_OTHER_WORKS_KEY` / `作者其它作品` / `authorRegex` | — | ✓ AUTHOR_OTHER_WORKS_KEY=author-other-works、title=作者其它作品、authorRegex 对齐 |
+| I-19 | HTML 格式化 | `HtmlFormatter.kt:96/:132/:146` `formatDisplayText` / `formatIntroText` / `formatSummaryText` | `HtmlFormatter.ets:7/9/11` `formatDisplayText` / `formatIntroText` / `formatSummaryText`（正则替代 Jsoup DOM） | — | ✓ 新建 `lib/HtmlDom.ets`（约 430 行的轻量 HTML DOM：`parseBodyFragment` / `removeByTagNames` / `innerHtml` / `outerHtml` / `decodeEntities`，含 13 个 void 标签、4 个 raw-text 标签、约 70 项 HTML4 命名实体、引号内 `>` 跳过、弹栈闭合）；`lib/HtmlFormatter.ets` 的 `formatDisplayText` 改为「`parseBodyFragment` → 删 `script/style/noscript` → `innerHtml` → 逐行清洗 → `decodeEntities`」，并补齐上游另两个导出 `formatReadableText` 与 `countReadableTextLength`（后者用 DOM 的 `text()` 语义计数），不再用正则替代 Jsoup |
+| I-20 | 预览面板标题文案 | `SearchBookPreviewSheet.kt:180` `dismissText = stringResource(R.string.book_info)` =「书籍信息」 | `SearchBookPreviewSheet.ets:168` `Text('书籍信息')` | — | ✓ 文案一致 |
+| I-21 | 预览面板加架按钮文案 | `SearchBookPreviewSheet.kt:181-182` `if (isInShelf) already_in_bookshelf（已在书架）else add_to_bookshelf（放入书架）` | `SearchBookPreviewSheet.ets:175` `Text(this.isInShelf() ? '已在书架' : '放入书架')` | — | ✓ 两态文案与上游一致 |
+| I-22 | 加载更多-错误详情标题 | `LoadMoreFooter.kt:69` `title = stringResource(R.string.error_details)` =「错误详情」 | `LoadMoreFooter.ets:72` `title: '错误详情'` | — | ✓ 文案一致 |
+| I-23 | 加载更多-拷贝内容按钮 | `LoadMoreFooter.kt:70` `confirmText = stringResource(R.string.copy_text)` =「拷贝内容」 | `LoadMoreFooter.ets:77` `value: '拷贝内容'` | — | ✓ 文案一致 |
+| I-24 | 加载更多-关闭按钮 | `LoadMoreFooter.kt:75` `dismissText = stringResource(R.string.close)` =「关闭」 | `LoadMoreFooter.ets:75` `primaryButton: { value: '关闭' }` | — | ✓ 文案一致 |
+| I-25 | 加载更多-重新加载 | `LoadMoreFooter.kt:165` `text = stringResource(R.string.reload)` =「重新加载」 | `LoadMoreFooter.ets:144` `this.ActionRow('重新加载', ...)` | — | ✓ 文案一致 |
+| I-26 | 加载更多-加载中 | `LoadMoreFooter.kt:184` `text = stringResource(R.string.loading)` =「加载中…」 | `LoadMoreFooter.ets:154` `Text('加载中…')` | — | ✓ 文案一致 |
+| I-27 | 加载更多-到底了 | `LoadMoreFooter.kt:211` `text = stringResource(R.string.no_more_data)` =「已经到底了~」 | `LoadMoreFooter.ets:166/175` `this.InfoRow('info', ..., '已经到底了~', ...)` | — | ✓ 文案一致 |
+| I-28 | 加载更多-尝试下一页 | `LoadMoreFooter.kt:241` `text = stringResource(R.string.load_next_page)` =「尝试加载下一页」 | `LoadMoreFooter.ets:168` `this.ActionRow('尝试加载下一页', ...)` | — | ✓ 文案一致 |
+| I-29 | 加载更多-加载更多 | `LoadMoreFooter.kt:309` `text = stringResource(R.string.load_more)` =「加载更多」 | `LoadMoreFooter.ets:184` `this.InfoRow('info', ..., '加载更多', ...)` | — | ✓ 文案一致 |
+| I-30 | 内容质量排除标记文案 | `SearchBookItem.kt:146` `text = stringResource(R.string.content_quality_excluded)` =「内容质量检测已排除」 | `SearchBookItems.ets:203/380` `Text('内容质量检测已排除')`（列表项与网格项各一处） | — | ✓ 文案一致 |
+
+---
+
+### 十一、缺口挂账（页面本体内缺 / 组件未挂载）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| J-1 | 页面本体组件 | `ExploreShowScreen.kt:142` `fun ExploreShowScreen(state, onIntent, ...)` | `ExploreShowPage.ets:87` `export struct ExploreShowPage`（758 行，02:53 快照） | — | ✓ 已补：页面本体已建，含顶栏/列表/网格/三 sheet/预览/分页逻辑 |
+| J-2 | 路由渲染出口 | `MainNavGraph.kt:583-591` ExploreShow 路由挂 Screen | `Index.ets:11710` `else if (this.route === AppRoute.EXPLORE_SHOW)` + :11701 ExploreShowPage | — | ✓ 已补：路由分支存在且传参完整 |
+| J-3 | 结果列表/网格组件挂载 | `ExploreShowScreen.kt:323/378` `ExploreBookGridItem` / `ExploreBookItem` | `ExploreShowPage.ets:450` SearchBookListItem / :488 SearchBookGridItem | — | ✓ 已补：两态组件已挂（本页 import :39-40） |
+| J-4 | 预览面板挂载 | `ExploreShowScreen.kt:486` `SearchBookPreviewSheet` | `ExploreShowPage.ets:688` SearchBookPreviewSheet | — | ✓ 已补：预览面板已挂并接长按 |
+| J-5 | 加载更多挂载 | `ExploreShowScreen.kt:502-515` `LoadMoreFooter(autoLoad=false)` | `ExploreShowPage.ets:525` LoadMoreFooter({autoLoad:false}) | — | ✓ 已补：加载更多尾行已挂（网格态仍缺，见 C 区） |
+| J-6 | 分类面板挂载 | `ExploreShowScreen.kt:258` `ExploreKindSelectSheet` | `ExploreShowPage.ets:742` ExploreKindSelectSheet + :723 bindSheet | — | ✓ 已补：分类面板已挂并接 onSelected |
+| J-7 | UiState 16 字段状态源 | `ExploreShowContract.kt:14-31`（原表仅行号） | `ExploreShowPage.ets:99-133` @Prop/@State 分散字段（约 20 个） | — | ✓ `ExploreShowContract.ets` 定义 16 字段 `ExploreShowUiState` + `emptyExploreShowUiState()`，字段顺序与上游 data class 一致 |
+| J-8 | 16 类 Intent 分派 | `ExploreShowViewModel.kt:113-160`（原表仅行号） | 约 11 类落私有方法，AddToShelf 与 4 类冲突 Intent 缺 | — | ✓ `ExploreShowIntentKind` 16 值，与上游 `sealed interface ExploreShowIntent` 的 16 个子类一一对应 |
+| J-9 | 2 类 Effect | `ExploreShowContract.kt:75-85`（原表仅行号） | 回调式 onOpenBook/onUnavailableAction | — | ✓ `ExploreShowEffectKind` 2 值 + 三个构造工厂，与上游 2 个 Effect 子类对应 |
+| J-10 | 加载/过滤/分页逻辑 | `ExploreShowViewModel.kt:259-465`（原表仅行号） | `ExploreShowPage.ets:208-520` loadMore/filteredBooks/shouldLoadMore/auto 续页 | — | ✓ 已补：核心数据逻辑均在页面内实现 |
+
+---
+
+## 三、后端对照
+
+### 二、页面契约与 UiState（ExploreShowContract.kt）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | A-1 | sourceUrl 字段 | `ExploreShowContract.kt:15` `val sourceUrl: String? = null` | `ExploreShowPage.ets:101` `@Prop sourceUrl: string = ''` | — | ✓ 上游 UiState.sourceUrl ↔ 本地 @Prop sourceUrl，值来源一致 |
@@ -57,7 +184,10 @@
 | A-15 | 16 类 Intent | `ExploreShowContract.kt:45-73` `InitData/LoadMore/JumpToPage/ForceLoadNext/Refresh/SwitchKind/ToggleLayout/SaveGridCount/ShowSheet/DismissSheet/OpenBook/AddToShelf/DismissBookshelfConflict/OpenBookshelfConflictBook/CoexistWithBookshelfConflict/MigrateBookshelfConflict` | `ExploreShowPage.ets` 私有方法 loadMore/refresh/switchKind/jumpToPage/toggleLayout/saveGridCount/openPreview 等；AddToShelf 与 4 类冲突 Intent 缺 | — | ✓ `ExploreShowContract.ets` 定义 16 值 `ExploreShowIntentKind` + `ExploreShowIntent`，页面 `onIntent` 有同名 16 分支（含 AddToShelf / DismissBookshelfConflict / OpenBookshelfConflictBook / CoexistWithBookshelfConflict / MigrateBookshelfConflict） |
 | A-16 | 2 类 Effect | `ExploreShowContract.kt:75-85` `OpenBookInfo(name,author,bookUrl,origin,coverPath,sharedCoverKey)` / `ShowMessage(message)` | 回调式 onOpenBook/onUnavailableAction | — | ✓ `ExploreShowEffectKind` = OpenBookInfo / ShowMessage，配 `openBookInfoEffect` / `showMessageEffect` 工厂，页面 `emitEffect` 消费 |
 
-## 三、结果过滤四档（BookFilterState）
+---
+
+### 三、结果过滤四档（BookFilterState）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | B-1 | 四档枚举 | `ExploreShowScreen.kt:73-77` `SHOW_ALL(0)` / `HIDE_IN_SHELF(1)` / `HIDE_SAME_NAME_AUTHOR(2)` / `SHOW_NOT_IN_SHELF_ONLY(3)` | `ExploreShowPage.ets:370-381` `filteredBooks()` 用 mode 0/1/2/3 | — | ✓ 四档语义与上游 SHOW_ALL/HIDE_IN_SHELF/HIDE_SAME_NAME_AUTHOR/SHOW_NOT_IN_SHELF_ONLY 一致 |
@@ -68,60 +198,10 @@
 | B-6 | 过滤-只看未在架 | `ExploreShowScreen.kt:167` `SHOW_NOT_IN_SHELF_ONLY -> ... == BookShelfState.NOT_IN_SHELF` | `ExploreShowPage.ets:378` `mode===3 && state === NOT_IN_SHELF` | — | ✓ 与上游 SHOW_NOT_IN_SHELF_ONLY 一致 |
 | B-7 | 过滤缓存键 | `ExploreShowScreen.kt:160-161` `val books = remember(state.books, filterStateId) { ... }` | `ExploreShowPage.ets:370` filteredBooks() 每次 build 现算，无 remember 缓存 | — | ✓ `filteredBooks()` 按 `books` / `shelfBooks` / `exploreFilterState` 三键快照缓存（上游 `remember(state.books, filterStateId)`；多带 shelfBooks 因本地 shelfState 实时算） |
 
-## 四、结果区布局（ExploreShowScreen 282-413）
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| C-1 | 下拉刷新容器 | `ExploreShowScreen.kt:283-289` `AppPullToRefresh(... isRefreshing = state.isRefreshing, onRefresh = { Refresh }, topPadding = paddingValues.calculateTopPadding(), scrollBehavior = scrollBehavior)` | `ExploreShowPage.ets:447-480` List.onDidScroll + :461 onAppear 触底；:654 error 态重试按钮 | — | ✓ 本地 `resultArea()` 就是 `Refresh({ refreshing, builder })` 包住错误/空/网格/列表四态，配 `.onRefreshing()` → `refresh()`、`onStateChange` 记 armed、`onOffsetChange` 记下拉距离，另有 `PullRefreshIndicator` 指示器；表里原判「无下拉刷新」与代码不符，改判 ✓ |
-| C-2 | 布局切换转场 | `ExploreShowScreen.kt:290-294` `Crossfade(targetState = isGridMode, animationSpec = tween(250), label = "LayoutCrossfade")` | `ExploreShowPage.ets:670-674` build 内 if/else 直切 gridArea/listArea | — | ✓ 列表与网格各挂 `.transition(TransitionEffect.OPACITY.animation({ duration: LAYOUT_CROSSFADE_MS }))`，250ms 对齐上游 `Crossfade(tween(250))` |
-| C-3 | 网格列数 | `ExploreShowScreen.kt:305` `columns = GridCells.Fixed(state.gridCount)` | `ExploreShowPage.ets:181-186` `columnsTemplate()` 拼 N 个 `1fr`；:172 gridCount() | — | ✓ N 列等宽模板与 GridCells.Fixed(N) 等价 |
-| C-4 | 网格内边距 | `ExploreShowScreen.kt:306-311` `top = topPadding + 12.dp, bottom = bottomPadding + (embedded?108:12).dp, start = end = 12.dp` | `ExploreShowPage.ets:507` `.padding({left:12,right:12,top:12})` | — | ✓ 网格 `.padding({ left: 12, right: 12, top: SPACE_12, bottom: gridBottomPadding() })`，`gridBottomPadding()` 按 `embeddedInMain ? 108 : 12` 出底部内边距 |
-| C-5 | 网格间距 | `ExploreShowScreen.kt:312-313` `horizontal = spacedBy(4.dp)` / `vertical = spacedBy(8.dp)` | `ExploreShowPage.ets:505-506` `.columnsGap(4).rowsGap(8)` | — | ✓ 与上游 horiz spacedBy(4)/vert spacedBy(8) 一致 |
-| C-6 | 网格项 key | `ExploreShowScreen.kt:315-318` `key = { index, item -> "${item.book.bookUrl}:$index" }` | `ExploreShowPage.ets:502` `` `${item.bookUrl}:${index}` `` | — | ✓ 与上游 `"${bookUrl}:$index"` 一致 |
-| C-7 | 网格共享封面 key | `ExploreShowScreen.kt:319-322` `bookCoverSharedElementKey(bookUrl, "explore:grid:$index")` | `ExploreShowPage.ets:387-390` `sharedKeyOf()` -> `explore:grid:N` | — | ✓ 与上游 bookCoverSharedElementKey(bookUrl, "explore:grid:N") 一致 |
-| C-8 | 网格项组件 | `ExploreShowScreen.kt:544-564` `ExploreBookGridItem` → `SearchBookGridItem(... modifier.padding(4.dp))` | `ExploreShowPage.ets:562` `SearchBookGridItem({...})` | — | ✓ 上游 ExploreBookGridItem -> SearchBookGridItem，组件已挂 |
-| C-9 | 列表内边距 | `ExploreShowScreen.kt:365-368` `top = topPadding, bottom = bottomPadding + (embedded?108:16).dp` | `ExploreShowPage.ets:472-479` listArea 无显式 padding | — | ✓ 列表 `.padding({ bottom: listBottomPadding() })`，`listBottomPadding()` 按 `embeddedInMain ? 108 : 16` |
-| C-10 | 列表共享封面 key | `ExploreShowScreen.kt:374-377` `bookCoverSharedElementKey(bookUrl, "explore:list:$index")` | `ExploreShowPage.ets:387-390` `sharedKeyOf()` -> `explore:list:N` | — | ✓ 与上游 "explore:list:N" 一致 |
-| C-11 | 列表项组件 | `ExploreShowScreen.kt:519-540` `ExploreBookItem` → `SearchBookListItem(... adaptCoverAspectRatio = true)` | `ExploreShowPage.ets:450-459` `SearchBookListItem({ adaptCoverAspectRatio: true, ...})` | — | ✓ 与上游 SearchBookListItem(adaptCoverAspectRatio=true) 一致 |
-| C-12 | 加载更多落位 | `ExploreShowScreen.kt:345-353` 网格 `item(span = { GridItemSpan(maxLineSpan) })` / `:400-408` 列表 `item { }` | `ExploreShowPage.ets:466-470` footer 作为 ListItem；gridArea 无 footer | — | ✓ 网格尾行用 `GridItem().columnStart(0).columnEnd(-1)` 跨满整行（对齐 `GridItemSpan(maxLineSpan)`）；列表尾行是普通 ListItem |
-| C-13 | 项动画 | `ExploreShowScreen.kt:338/393` `Modifier.animateItem()` | 全仓无 `animateItem` 等价写法 | — | ✓ 列表项与网格项各挂 `.transition(TransitionEffect.OPACITY.animation({ duration: 200 }))`（对齐上游 `Modifier.animateItem()` 的进出场动画） |
-| C-14 | 嵌入态分流 | `ExploreShowScreen.kt:415-417/353-360` `if (embeddedInMain) resultContent(embeddedPadding) else AppScaffold{...}` | 无 embeddedInMain/embeddedPadding 参数 | — | ✓ 新增 `@Prop embeddedInMain` + `embeddedPaddingTop/Bottom`；嵌入态不画 `AppTopBar`、内边距改用传入值、`expandSafeArea` 只在外层生效 |
+---
 
-## 五、顶栏（ExploreShowScreen 418-453）
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| D-1 | 顶栏组件 | `ExploreShowScreen.kt:421` `GlassMediumFlexibleTopAppBar(modifier = responsiveHazeEffect(hazeState))` | `ExploreShowPage.ets:711-718` `AppTopBar({...})` | — | ✓ 本地 `components/TopBar.ets:57` 明写「结构照上游 `ui/widget/components/topbar/GlassMediumFlexibleTopAppBar.kt`」，展开/收起高度与字号取自 M3 的 AppBarMediumFlexible/AppBarSmall token；模糊走 `:222-230`（`themeEnableProgressiveBlur` 时用 `ProgressiveBackdrop` 分带、否则单层 `backdropBlur`），对齐上游 `responsiveHazeEffect` + `HazeProgressive.verticalGradient(1f, 0f)`，半径由 `themeTopBarBlurRadius` 控制。原判「非上游组件」不成立 |
-| D-2 | RouteScreen 入口封装 | `ExploreShowScreen.kt:90-134` `ExploreShowRouteScreen(viewModel, title, onBack, onBookClick, sharedTransitionScope, animatedVisibilityScope, embeddedInMain, embeddedPadding, embeddedScrollBehavior)` + `:103-119` Effect 收集 | `Index.ets:11700-11713` 分支直接构造 ExploreShowPage 并传参 | — | ✓ `ExploreShowPage.ets` 尾部新增 `@Component export struct ExploreShowRouteScreen`，只做上游 RouteScreen 的两件事：向下传参 + `dispatch(effect)` 分派（`OpenBookInfo` → `onBookClick(item, sharedCoverKey)`、`ShowMessage` → `onMessage`）；页面内 `emitEffect` 改为调 `onEffect` 回调，旧分派体降级为默认实现 `dispatchEffectLocally`；`Index.ets` 已改挂 `ExploreShowRouteScreen` |
-| D-3 | 标题取值 | `ExploreShowScreen.kt:423` `title = state.selectedKindTitle ?: title` | `ExploreShowPage.ets:189-191` `pageTitle()` = selectedKindTitle ?: title | — | ✓ 与上游 `state.selectedKindTitle ?: title` 一致 |
-| D-4 | 返回按钮 | `ExploreShowScreen.kt:424` `navigationIcon = { TopBarNavigationButton(onClick = onBack) }` | `ExploreShowPage.ets:413-416` navSlot -> `TopBarBackButton({onBack})` | — | ✓ 与上游 TopBarNavigationButton(onClick=onBack) 一致 |
-| D-5 | 布局入口 | `ExploreShowScreen.kt:427-433` `TopBarActionButton(onClick = ShowSheet(GridCount), Icons.Default.GridView, a11y_switch_layout)` | `ExploreShowPage.ets:421-425` icon=grid / a11y=切换布局 -> layoutSheetVisible | — | ✓ 与上游 GridView / a11y_switch_layout -> ShowSheet(GridCount) 一致 |
-| D-6 | 分类筛选入口 | `ExploreShowScreen.kt:434-438` `TopBarActionButton(onClick = ShowSheet(KindSelect), AppIcons.Filter, select_or_search_category)` | `ExploreShowPage.ets:426-430` icon=profileFilterAlt / a11y=选择或搜索分类 -> kindSheetVisible | — | ✓ 与上游 Filter / select_or_search_category 一致 |
-| D-7 | 跳页页码按钮 | `ExploreShowScreen.kt:439-448` `if (canJumpPage) TopBarTextActionButton(text=currentPage.toString(), explore_jump_page)` | `ExploreShowPage.ets:431-441` `if (canJumpPage)` 显示 currentPage 文本并可点 | — | ✓ 与上游 canJumpPage 时 TopBarTextActionButton(currentPage) 一致 |
+### 八、ViewModel 加载与分页逻辑（ExploreShowViewModel.kt）
 
-## 六、三个 Sheet（ExploreShowScreen 228-280）
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| E-1 | 布局/列数 sheet | `ExploreShowScreen.kt:228-256` `AppModalBottomSheet(show = sheet == GridCount)` | `ExploreShowPage.ets:538-577` layoutSheet() + :716 bindSheet | — | ✓ 布局列数面板已建并挂 bindSheet |
-| E-2 | 布局方式切换项 | `ExploreShowScreen.kt:232-239` `CompactClickableSettingItem(title=layout_mode, description=layout_mode_grid/list, Icons.Default.GridView, onClick=ToggleLayout)` | `ExploreShowPage.ets:546-560` 点整行 -> toggleLayout() (:329) | — | ✓ 与上游 CompactClickableSettingItem onClick=ToggleLayout 一致 |
-| E-3 | 列数滑块 | `ExploreShowScreen.kt:242-251` `CompactSliderSettingItem(title=a11y_grid_columns, value=gridCount.toFloat(), valueRange=1f..10f, steps=8)` | `ExploreShowPage.ets:563-570` `UiSlider(min=1,max=10,step=1)` | — | ✓ 上游 1f..10f steps=8（9 档）与本地 1..10 整步等价 |
-| E-4 | 列数夹取 | `ExploreShowScreen.kt:248-250` `onValueChange = { SaveGridCount(it.toInt().coerceIn(1, 10)) }` | `ExploreShowPage.ets:345` `clampGridCount(count)` | — | ✓ 与上游 coerceIn(1,10) 一致 |
-| E-5 | sheet 底部留白 | `ExploreShowScreen.kt:254` `Spacer(modifier = Modifier.height(32.dp))` | `ExploreShowPage.ets:647` `Blank().height(32)` | — | ✓ 与上游 Spacer(height=32.dp) 一致 |
-| E-6 | 分类选择 sheet | `ExploreShowScreen.kt:258-267` `ExploreKindSelectSheet(show = sheet == KindSelect, onSelected = { firstOrNull()?.let{ SwitchKind(it) } })` | `ExploreShowPage.ets:740-756` kindSheet() -> ExploreKindSelectSheet + :723 bindSheet | — | ✓ 已挂，onSelected 取 first -> switchKind (:749) |
-| E-7 | 加架冲突 sheet | `ExploreShowScreen.kt:269-280` `BookshelfConflictSheet(conflict, isResolving, onDismiss/onOpenExistingBook/onCoexist/onMigrate)` | `ExploreShowPage.ets` 无 conflict 状态、未 import BookshelfConflictSheet | — | ✓ `build()` 里 `if (this.bookshelfConflict !== undefined) { BookshelfConflictSheet({...}) }`，五回调（dismiss / openExisting / coexist / migrate）全部接上 |
-
-## 七、跳页对话框与预览 Sheet（ExploreShowScreen 456-498）
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| F-1 | 对话框标题 | `ExploreShowScreen.kt:458-461` `AppAlertDialog(title = explore_jump_page)` | `ExploreShowPage.ets:583` `Text('跳转页码')` | — | ✓ 跳页从 `bindSheet` 面板改成 `@Builder jumpDialog()`：全屏遮罩 `#66000000` + 居中卡片，对齐上游 `AppAlertDialog` |
-| F-2 | 输入仅数字限 4 位 | `ExploreShowScreen.kt:465-467` `jumpPageInput = input.filter(Char::isDigit).take(4)` | `ExploreShowPage.ets:596-604` 逐字取 0-9，digits.length<4 | — | ✓ 与上游 filter(Char::isDigit).take(4) 一致 |
-| F-3 | 数字键盘 | `ExploreShowScreen.kt:469` `KeyboardOptions(keyboardType = KeyboardType.Number)` | `ExploreShowPage.ets:664` `.type(InputType.Number)` | — | ✓ 与上游 KeyboardType.Number 一致 |
-| F-4 | 占位提示 | `ExploreShowScreen.kt:468` `placeholder = { AppText(explore_jump_page_hint) }` | `ExploreShowPage.ets:663` `placeholder: '页码'` | — | ✓ 占位提示存在（上游 explore_jump_page_hint） |
-| F-5 | 确认可用条件 | `ExploreShowScreen.kt:472` `confirmEnabled = jumpPage != null && jumpPage >= 1` | `ExploreShowPage.ets:692` `.enabled(this.jumpInput.length > 0)` | — | ✓ 与上游 jumpPage != null && >=1 等价 |
-| F-6 | 确认动作 | `ExploreShowScreen.kt:473-478` `onConfirm = { JumpToPage(jumpPage); showJumpPageDialog = false }` | `ExploreShowPage.ets:619-624` parseInt -> jumpToPage(target) 并关面板 | — | ✓ 与上游 JumpToPage + showJumpPageDialog=false 一致 |
-| F-7 | 预览 sheet 挂载 | `ExploreShowScreen.kt:486-498` `SearchBookPreviewSheet(data=previewBook, shelfState, sharedCoverKey, onDismiss/onOpenDetail/onAddToShelf)` | `ExploreShowPage.ets:734-750` `SearchBookPreviewSheet({...})` | — | ✓ 页面已挂预览面板，onOpenDetail/onAddToShelf 回调齐 |
-| F-8 | 预览 shelfState 解析 | `ExploreShowScreen.kt:482-485` `books.find{ it.book.bookUrl==book.bookUrl }?.shelfState ?: NOT_IN_SHELF` | `ExploreShowPage.ets:736` `shelfStateOf(this.previewItem)` | — | ✓ 与上游 books.find{...}?.shelfState ?: NOT_IN_SHELF 一致 |
-| F-9 | 长按触发预览 | `ExploreShowScreen.kt:334-337/389-392` `onLongClick = { book, coverKey -> previewBook = book; previewSharedCoverKey = coverKey }` | `ExploreShowPage.ets:406-410` openPreview()；:458/:495 onLongPress 回调 | — | ✓ 列表/网格长按均触发预览，带 sharedKey |
-
-## 八、ViewModel 加载与分页逻辑（ExploreShowViewModel.kt）
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | G-1 | 自动翻页上限 | `ExploreShowViewModel.kt:84` `private const val MAX_AUTO_PAGES = 3` | `ExploreShowPage.ets:66` `const MAX_AUTO_PAGES = 3` | — | ✓ 与上游 MAX_AUTO_PAGES=3 一致 |
@@ -152,11 +232,14 @@
 | G-26 | Intent 分派 | `ExploreShowViewModel.kt:113-160` `onIntent` when 分支 16 类 | 无集中 onIntent，回调直接调私有方法 | — | ✓ `intentOf(kind)` 造 Intent、`onIntent(intent)` 按 kind 分派到 16 个私有方法，可逐条对照上游 `when` |
 | G-27 | Effect 发出 | `ExploreShowViewModel.kt:463-465` `_effects.tryEmit(effect)` / `:125-134` OpenBookInfo 六字段映射 | `ExploreShowPage.ets:108-110` onBack/onOpenBook/onUnavailableAction 回调 | — | ✓ `emitEffect(effect)`：OpenBookInfo 六字段还原成 SearchBookItem 交 `onOpenBookWithSharedKey`（带共享封面 key），ShowMessage 交 `onUnavailableAction` |
 
-## 九、页面入口与路由
+---
+
+### 九、页面入口与路由
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | H-1 | 独立路由入口 | `MainNavGraph.kt:583-591` `MainRouteExploreShow(title, sourceUrl, exploreUrl)` | `Index.ets:7880` 赋值 + `:11700-11713` `ExploreShowPage({...})` 渲染分支 | — | ✓ 路由赋值与渲染出口均已补，跳转不再空白 |
-| H-2 | 首页 tab 入口 | `HomeScreen.kt:571` `onOpenExploreShow` | `entry/src/main/ets/components/homepage/HomepageFeed.ets`（620 行，`orderedModules`/`displayStateOf`/`InfiniteContent`/`LoadedContent` 七选一/`ModuleBlock`）、`HomepageModules.ets`（974 行，八个模块渲染器）、`bookSource/HomepageCoordinator.ets`（625 行，`syncModulesFromSource`/`loadModule`/`loadRankings`/`loadButtons`/`loadMoreModule`）、`data/HomepageContract.ets`（271 行） |—| ✓ 已按上游 `HomepageModuleFeed.kt` 补齐：`LazyVerticalStaggeredGrid` 换成本地 `Column` 顺序排 + 无限模块内部 `WaterFlow`；八种模块（banner/grid/card/ranking/gridRanking/waterfall/buttonGroup/infiniteGrid）逐一对齐；模块 `url` 优先于书源 `exploreUrl`（上游 `HomepageViewModel.kt:244`）；多源 tab、错误卡、骨架屏、全部显示、加载更多均已实现。上机实测八种模块全部出内容（`tmp/hp30.txt` 网格 6 本、`hp32.txt` 排行榜与按钮组、`hp33.txt` 网格排行榜、`hp44_all.txt` 瀑布流两列 563px 卡、`hp46.txt` 无限网格含「加载更多」）。|
+| H-2 | 首页 tab 入口 | `HomeScreen.kt:571` `onOpenExploreShow` | `entry/src/main/ets/components/homepage/HomepageFeed.ets`（620 行，`orderedModules`/`displayStateOf`/`InfiniteContent`/`LoadedContent` 七选一/`ModuleBlock`）、`HomepageModules.ets`（974 行，八个模块渲染器）、`bookSource/HomepageCoordinator.ets`（625 行，`syncModulesFromSource`/`loadModule`/`loadRankings`/`loadButtons`/`loadMoreModule`）、`data/HomepageContract.ets`（271 行） | — | ✓ 已按上游 `HomepageModuleFeed.kt` 补齐：`LazyVerticalStaggeredGrid` 换成本地 `Column` 顺序排 + 无限模块内部 `WaterFlow`；八种模块（banner/grid/card/ranking/gridRanking/waterfall/buttonGroup/infiniteGrid）逐一对齐；模块 `url` 优先于书源 `exploreUrl`（上游 `HomepageViewModel.kt:244`）；多源 tab、错误卡、骨架屏、全部显示、加载更多均已实现。上机实测八种模块全部出内容（`tmp/hp30.txt` 网格 6 本、`hp32.txt` 排行榜与按钮组、`hp33.txt` 网格排行榜、`hp44_all.txt` 瀑布流两列 563px 卡、`hp46.txt` 无限网格含「加载更多」）。 |
 | H-3 | 发现 tab 入口 | `MainScreen.kt:608-609` `ExploreMainRoute(onOpenExploreShow)` | 本地 DiscoverPage 无 onOpenExploreShow 入口 | — | ✓ `DiscoverPage` 新增 `onOpenExploreShow` prop，`MenuChips()` 的 `onClick` 在 `menu.url` 非空时调它；`Index.ets` 挂载处接到 `openRelatedBooksExplore`（对齐上游 `ExploreKindMultiTypeItem.kt:107-113` 只有 `Type.url` 才进结果页） |
 | H-4 | 详情页相关书籍入口 | `BookInfoViewModel.kt:1851` `onRelatedBooksMore` → `BookInfoContract.kt:332` `NavigateToExploreShow` | `Index.ets:10888` onOpenRelatedBooksMore -> openRelatedBooksExplore (:7872) | — | ✓ 与上游 BookInfo onRelatedBooksMore -> NavigateToExploreShow 一致 |
 | H-5 | RSS 跳转 | `RssJsExtensions.kt:191-206` explore 分支 | `entry/src/main/ets/pages/rss/RssReadPage.ets:363-386 handleJsOpen`（explore 分支）+ `entry/src/main/ets/pages/rss/RssArticleListPage.ets` + `entry/src/main/ets/pages/SubscriptionPage.ets` + `entry/src/main/ets/pages/Index.ets` 的 `openRssArticles`/`openRssRead` 路由 | — | ✓ 已实现并上机验证：订阅页 → 文章列表 → 阅读页 → JS 桥 `legadoRss.open('explore', url, title, origin)` → ExploreShow 全链路打通。**关键判据照上游**：`RssJsExtensions.kt:191-193` 是 `val toSource = origin?.let { appDb.bookSourceDao.getBookSource(o) } ?: (source as? BookSource) ?: return@launch`，即用 JS 传进来的 `origin` 去查书源（RSS 源自身不是 BookSource，回退分支必然落空），origin 为空时不跳转；本地初版误传 RSS 源地址导致 ExploreShow 报「找不到这本书的书源」，已改正。上机证据：注入 `injectJs` 触发 explore 分支 → 顶栏「测试探索」+ 福书网「古代架空」9 本书网格 （`tmp/r17.txt` / `tmp/rss_h5.jpeg` 205633 字节 sha256 `1d0b08978ea55a38946b48bf366a211d21e4ec2b8119695ce5b2f1f884af8a5c`）。 |
@@ -164,60 +247,48 @@
 | H-7 | 嵌入主界面形态 | `ExploreShowScreen.kt:97-99` `embeddedInMain` / `embeddedPadding` / `embeddedScrollBehavior` 三参数 | ExploreShowPage 无 embeddedInMain 入参 | — | ✓ 嵌入态参数落地为 `@Prop embeddedInMain` + `embeddedPaddingTop` + `embeddedPaddingBottom`（上游 `embeddedInMain` + `embeddedPadding: PaddingValues`） |
 | H-8 | Effect 回跳书籍详情 | `ExploreShowScreen.kt:103-118` `OpenBookInfo` → `onBookClick(SearchBook(...), sharedCoverKey)` | `Index.ets:11710` `onOpenBook -> openRelatedBookInfo(item)` | — | ✓ `ExploreShowEffect` 带 `sharedCoverKey` 字段，`onOpenBookWithSharedKey(item, sharedCoverKey)` 全程透传；`Index.ets` 收下后存 `pendingSharedCoverKey` |
 
-## 十、支撑组件（本地新建 / 上游对应件）
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| I-1 | 列表项封面宽高比 | `SearchBookItem.kt:53-56` `DEFAULT_SEARCH_BOOK_COVER_ASPECT_RATIO = 5f/7f` / `SEARCH_BOOK_COVER_WIDTH_DP = 72f` / `MIN/MAX_SEARCH_BOOK_COVER_HEIGHT_DP = 80f/140f` | `SearchBookItems.ets:30/32/35/37` 同名常量 | — | ✓ 常量值一致：5/7、72、80/140 全对齐（仅本地用短名） |
-| I-2 | 结果项在架状态三值 | `domain/model/BookShelfState.kt:4-6` `IN_SHELF` / `SAME_NAME_AUTHOR` / `NOT_IN_SHELF` | `SearchBookItems.ets:48-51` `enum BookShelfState{IN_SHELF=0,SAME_NAME_AUTHOR=1,NOT_IN_SHELF=2}` | — | ✓ IN_SHELF=0/SAME_NAME_AUTHOR=1/NOT_IN_SHELF=2 与上游三值同序 |
-| I-3 | 角标图标 | `SearchBookItem.kt:157-160` `IN_SHELF -> Icons.Default.Check` / `SAME_NAME_AUTHOR -> Icons.Default.Shuffle` | `SearchBookItems.ets:95` `shelfGlyph()`（in_shelf→profileCheck / same_name→shuffle） | — | ✓ 在架角标本地用 `profileCheck`（AppGlyph 里就是 Material Check 的轮廓底图）、同名用 `shuffle`，与上游 `Icons.Default.Check` 语义与字形一致，原判「字形不同」不成立 |
-| I-4 | 封面高度推导 | `SearchBookItem.kt:58-63` `searchBookCoverHeightDp(aspectRatio) = (72/ratio).coerceIn(80, 140)` | `SearchBookItems.ets:89` `coverHeightFor()` | — | ✓ 72/ratio 夹 80..140 同式（本地 Math.min/max 对上游 coerceIn） |
-| I-5 | 质量遮蔽蒙层 | `SearchBookItem.kt` `qualityMasked` scrim alpha 0.58 | `SearchBookItems.ets:138/158/200/355/378` `qualityMasked` | — | ✓ `SearchBookItems.ets` 新增 `QUALITY_MASK_BLUR = 8`，列表项与网格项的 `BookCover` 各挂 `.blur(this.qualityMasked ? 8 : 0)`，再叠原有 0.58 scrim（上游 `SearchBookItem.kt:126/:296`） |
-| I-6 | 来源数角标 | `SearchBookItem.kt` sourceCount 角标 | `SearchBookItems.ets:138/155/156/251/252` `sourceCount` | — | ✓ sourceCount 角标逻辑已在列表项与网格项落地 |
-| I-7 | 长按预览 | `ExploreShowScreen.kt:334-337/389-392` `onLongClick` → 预览 sheet | `SearchBookItems.ets:334/434` `LongPressGesture` | — | ✓ `SearchBookItems.ets:337/:439` 的 `LongPressGesture` 已接；`ExploreShowPage.ets:881/:935` 的 `onLongPress` 调 `openPreview(item, index)` 打开预览 Sheet，表里原判「缺长按」与代码不符，改判 ✓ |
-| I-8 | 网格项 padding | `ExploreShowScreen.kt:559` `modifier.padding(4.dp)` | `SearchBookItems.ets` `SearchBookGridItem` | — | ✓ 网格项 `.padding(GRID_ITEM_PADDING)`（=4vp）与 `columnsGap(4)` / `rowsGap(8)` 叠加，对齐上游「每格 `padding(4.dp)` + `spacedBy(4.dp)`」 |
-| I-9 | 分类选择面板 | `ExploreKindSelectSheet.kt:42` `fun ExploreKindSelectSheet` | `ExploreKindItem.ets:409` `struct ExploreKindSelectSheet` | — | ✓ struct ExploreKindSelectSheet 已建（对齐上游 fun），但未挂载见 J 区 |
-| I-10 | 分类点击防抖 | 全仓 `debounce(600)` 0 命中（上游分类点击无防抖设计） | `ExploreKindItem.ets:9/53/223` `debounce 600` | — | ✓ 上游 `ExploreKindMultiTypeItem.kt:242-251` 的 `TextTypeItem` 确有 `delay(600)` 防抖；本地 `ExploreKindItem.ets` 的 `TEXT_ACTION_DEBOUNCE_MS = 600` + `clearTimeout/setTimeout` 与之逐行对应，表里原判「上游 0 命中」有误，改判 ✓ |
-| I-11 | 分类行数计算 | `ExploreKindLayout.kt:6` / `ExploreKindSelectSheet.kt:85` / `ExploreViewModel.kt:312` `calculateExploreKindRows(kinds, 6)` | `ExploreKindItem.ets:43/460/462` `calculateExploreKindRows(kinds,6)` | — | ✓ calculateExploreKindRows(kinds,6) 与上游 ExploreKindSelectSheet.kt:85 一致 |
-| I-12 | 布局偏好三键 | `LocalPreferences.kt:21-23` `EXPLORE_LAYOUT_MODE` / `_GRID_PORTRAIT` / `_GRID_LANDSCAPE` | `ExploreLayoutSettings.ets:7-9/46-48` 三键同名 | — | ✓ 三键名 explore_layout_mode/_grid_portrait/_grid_landscape 全对齐 |
-| I-13 | 布局偏好仓库 | `LocalPreferencesRepository` | `ExploreLayoutSettings.ets:55` `preferenceName = 'legado_explore_layout'`、`coerceIn`(55) | — | ✓ 新建 `data/LocalPreferencesRepository.ets`：库名 `local_ui_status`（对齐上游 `LocalPreferences.kt:13` 的 `preferencesDataStore(name = "local_ui_status")`）、键表 `LocalPreferencesKeys` 与上游 `LocalPreferencesKeys` 逐字同名（`explore_layout_mode` / `explore_layout_grid_portrait` / `explore_layout_grid_landscape` 等 9 个），通用 `getInt/getString/getBoolean/putInt/putString/putBoolean/putInts` 读写；`ExploreLayoutSettings.ets` 改为走它，并把旧库 `legado_explore_layout` 三键一次性迁入（已有值不覆盖、搬完置 `__local_ui_status_migrated_to_settings`） |
-| I-14 | 跳页能力词法判定 | `AnalyzeUrl.kt:800-838` `supportsPageSelection`（JS 片段 / `{{...}}` / `<url1,url2>` 三判据）；`:820-840 referencesPage` 用 Rhino `Parser.parse` 解析成 AST 后查 `Name && identifier == "page" && definingScope == null`，`catch EvaluatorException -> return false` | `bookSource/PageSelection.ets:125` `supportsPageSelection`（三判据同构）、`:89` `scriptReferencesPage`（作用域区间扫描：`pageBindingScopes` / `isBoundInScopes` / `isParameterList` / `isObjectKey`）、`:76` `isUnparsableScript` | — | ✓ 机制是词法级近似（本地无 JS 解析器，引擎 `JsRuntime` 是手写求值器、只能执行不能静态校验），但实测与上游零差异。**修掉两个真 bug**：① 旧实现把任意 `(...)` 当参数列表，导致 `(page-1)*20`、`foo(page)` 里的 `page` 被误判「已声明」，而 `(page-1)*20` 恰是最常见翻页写法；② `var a = 1, page = 2` 只识别第一个绑定、`{page: 1}` 键位判不出。**补了上游 `catch EvaluatorException -> return false` 的门槛**（`isUnparsableScript`：strip 后含 `::` / `@` / 括号不平衡）。实测 640 条真实 exploreUrl（`tmp/shots-t7/legado.db` 表 `book_sources`）：旧算法判 true 513 条 → 修复后 466 条，与上游精确模拟的 466 条**完全一致、零误伤**（`tmp/_i14_final.txt`、`tmp/_i14_precise.txt`），净修正 55 条（49 条旧 true→应 false、4 条旧 false→应 true）。 |
-| I-15 | 预览面板 | `SearchBookPreviewSheet.kt:42` `fun SearchBookPreviewSheet` | `SearchBookPreviewSheet.ets:39` `struct SearchBookPreviewSheet` | — | ✓ struct SearchBookPreviewSheet 已建，但未挂载见 J 区 |
-| I-16 | 加载更多面板 | `LoadMoreFooter.kt:49` `autoLoad: Boolean = true` / `:54/:62/:282` autoLoad 三处门控 | `LoadMoreFooter.ets:35` `struct LoadMoreFooter` | — | ✓ struct LoadMoreFooter 已建且含 autoLoad，但未挂载见 J 区 |
-| I-17 | 相关书籍横幅 | `RelatedBooks.kt`(86行) 相关规则模型 | `RelatedBooksBanner.ets:33` `struct RelatedBooksBanner` | — | ✓ struct RelatedBooksBanner 已建 |
-| I-18 | 相关书籍服务 | `BookInfoViewModel.kt:2068` `key = AUTHOR_OTHER_WORKS_KEY` / `:2135` `AUTHOR_OTHER_WORKS_KEY = "author-other-works"` / `:2012` 按作者搜索兜底"作者其它作品" | `RelatedBooksService.ets:44-51` `AUTHOR_OTHER_WORKS_KEY` / `作者其它作品` / `authorRegex` | — | ✓ AUTHOR_OTHER_WORKS_KEY=author-other-works、title=作者其它作品、authorRegex 对齐 |
-| I-19 | HTML 格式化 | `HtmlFormatter.kt:96/:132/:146` `formatDisplayText` / `formatIntroText` / `formatSummaryText` | `HtmlFormatter.ets:7/9/11` `formatDisplayText` / `formatIntroText` / `formatSummaryText`（正则替代 Jsoup DOM） | — | ✓ 新建 `lib/HtmlDom.ets`（约 430 行的轻量 HTML DOM：`parseBodyFragment` / `removeByTagNames` / `innerHtml` / `outerHtml` / `decodeEntities`，含 13 个 void 标签、4 个 raw-text 标签、约 70 项 HTML4 命名实体、引号内 `>` 跳过、弹栈闭合）；`lib/HtmlFormatter.ets` 的 `formatDisplayText` 改为「`parseBodyFragment` → 删 `script/style/noscript` → `innerHtml` → 逐行清洗 → `decodeEntities`」，并补齐上游另两个导出 `formatReadableText` 与 `countReadableTextLength`（后者用 DOM 的 `text()` 语义计数），不再用正则替代 Jsoup |
+---
 
-| I-20 | 预览面板标题文案 | `SearchBookPreviewSheet.kt:180` `dismissText = stringResource(R.string.book_info)` =「书籍信息」 | `SearchBookPreviewSheet.ets:168` `Text('书籍信息')` | — | ✓ 文案一致 |
-| I-21 | 预览面板加架按钮文案 | `SearchBookPreviewSheet.kt:181-182` `if (isInShelf) already_in_bookshelf（已在书架）else add_to_bookshelf（放入书架）` | `SearchBookPreviewSheet.ets:175` `Text(this.isInShelf() ? '已在书架' : '放入书架')` | — | ✓ 两态文案与上游一致 |
-| I-22 | 加载更多-错误详情标题 | `LoadMoreFooter.kt:69` `title = stringResource(R.string.error_details)` =「错误详情」 | `LoadMoreFooter.ets:72` `title: '错误详情'` | — | ✓ 文案一致 |
-| I-23 | 加载更多-拷贝内容按钮 | `LoadMoreFooter.kt:70` `confirmText = stringResource(R.string.copy_text)` =「拷贝内容」 | `LoadMoreFooter.ets:77` `value: '拷贝内容'` | — | ✓ 文案一致 |
-| I-24 | 加载更多-关闭按钮 | `LoadMoreFooter.kt:75` `dismissText = stringResource(R.string.close)` =「关闭」 | `LoadMoreFooter.ets:75` `primaryButton: { value: '关闭' }` | — | ✓ 文案一致 |
-| I-25 | 加载更多-重新加载 | `LoadMoreFooter.kt:165` `text = stringResource(R.string.reload)` =「重新加载」 | `LoadMoreFooter.ets:144` `this.ActionRow('重新加载', ...)` | — | ✓ 文案一致 |
-| I-26 | 加载更多-加载中 | `LoadMoreFooter.kt:184` `text = stringResource(R.string.loading)` =「加载中…」 | `LoadMoreFooter.ets:154` `Text('加载中…')` | — | ✓ 文案一致 |
-| I-27 | 加载更多-到底了 | `LoadMoreFooter.kt:211` `text = stringResource(R.string.no_more_data)` =「已经到底了~」 | `LoadMoreFooter.ets:166/175` `this.InfoRow('info', ..., '已经到底了~', ...)` | — | ✓ 文案一致 |
-| I-28 | 加载更多-尝试下一页 | `LoadMoreFooter.kt:241` `text = stringResource(R.string.load_next_page)` =「尝试加载下一页」 | `LoadMoreFooter.ets:168` `this.ActionRow('尝试加载下一页', ...)` | — | ✓ 文案一致 |
-| I-29 | 加载更多-加载更多 | `LoadMoreFooter.kt:309` `text = stringResource(R.string.load_more)` =「加载更多」 | `LoadMoreFooter.ets:184` `this.InfoRow('info', ..., '加载更多', ...)` | — | ✓ 文案一致 |
-| I-30 | 内容质量排除标记文案 | `SearchBookItem.kt:146` `text = stringResource(R.string.content_quality_excluded)` =「内容质量检测已排除」 | `SearchBookItems.ets:203/380` `Text('内容质量检测已排除')`（列表项与网格项各一处） | — | ✓ 文案一致 |
+## 四、汇总
 
-## 十一、缺口挂账（页面本体内缺 / 组件未挂载）
-| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
-| --- | --- | --- | --- | --- | --- |
-| J-1 | 页面本体组件 | `ExploreShowScreen.kt:142` `fun ExploreShowScreen(state, onIntent, ...)` | `ExploreShowPage.ets:87` `export struct ExploreShowPage`（758 行，02:53 快照） | — | ✓ 已补：页面本体已建，含顶栏/列表/网格/三 sheet/预览/分页逻辑 |
-| J-2 | 路由渲染出口 | `MainNavGraph.kt:583-591` ExploreShow 路由挂 Screen | `Index.ets:11710` `else if (this.route === AppRoute.EXPLORE_SHOW)` + :11701 ExploreShowPage | — | ✓ 已补：路由分支存在且传参完整 |
-| J-3 | 结果列表/网格组件挂载 | `ExploreShowScreen.kt:323/378` `ExploreBookGridItem` / `ExploreBookItem` | `ExploreShowPage.ets:450` SearchBookListItem / :488 SearchBookGridItem | — | ✓ 已补：两态组件已挂（本页 import :39-40） |
-| J-4 | 预览面板挂载 | `ExploreShowScreen.kt:486` `SearchBookPreviewSheet` | `ExploreShowPage.ets:688` SearchBookPreviewSheet | — | ✓ 已补：预览面板已挂并接长按 |
-| J-5 | 加载更多挂载 | `ExploreShowScreen.kt:502-515` `LoadMoreFooter(autoLoad=false)` | `ExploreShowPage.ets:525` LoadMoreFooter({autoLoad:false}) | — | ✓ 已补：加载更多尾行已挂（网格态仍缺，见 C 区） |
-| J-6 | 分类面板挂载 | `ExploreShowScreen.kt:258` `ExploreKindSelectSheet` | `ExploreShowPage.ets:742` ExploreKindSelectSheet + :723 bindSheet | — | ✓ 已补：分类面板已挂并接 onSelected |
-| J-7 | UiState 16 字段状态源 | `ExploreShowContract.kt:14-31` | `ExploreShowPage.ets:99-133` @Prop/@State 分散字段（约 20 个） | — | ✓ `ExploreShowContract.ets` 定义 16 字段 `ExploreShowUiState` + `emptyExploreShowUiState()`，字段顺序与上游 data class 一致 |
-| J-8 | 16 类 Intent 分派 | `ExploreShowViewModel.kt:113-160` | 约 11 类落私有方法，AddToShelf 与 4 类冲突 Intent 缺 | — | ✓ `ExploreShowIntentKind` 16 值，与上游 `sealed interface ExploreShowIntent` 的 16 个子类一一对应 |
-| J-9 | 2 类 Effect | `ExploreShowContract.kt:75-85` | 回调式 onOpenBook/onUnavailableAction | — | ✓ `ExploreShowEffectKind` 2 值 + 三个构造工厂，与上游 2 个 Effect 子类对应 |
-| J-10 | 加载/过滤/分页逻辑 | `ExploreShowViewModel.kt:259-465` | `ExploreShowPage.ets:208-520` loadMore/filteredBooks/shouldLoadMore/auto 续页 | — | ✓ 已补：核心数据逻辑均在页面内实现 |
+| 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 二、页面契约与 UiState（ExploreShowContract.kt） | 16 | 16 | 0 | 0 | 0 | 0 | 100.0% |
+| 三、结果过滤四档（BookFilterState） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| 四、结果区布局（ExploreShowScreen 282-413） | 14 | 14 | 0 | 0 | 0 | 0 | 100.0% |
+| 五、顶栏（ExploreShowScreen 418-453） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| 六、三个 Sheet（ExploreShowScreen 228-280） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| 七、跳页对话框与预览 Sheet（ExploreShowScreen 456-498） | 9 | 9 | 0 | 0 | 0 | 0 | 100.0% |
+| 八、ViewModel 加载与分页逻辑（ExploreShowViewModel.kt） | 27 | 27 | 0 | 0 | 0 | 0 | 100.0% |
+| 九、页面入口与路由 | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| 十、支撑组件（本地新建 / 上游对应件） | 30 | 30 | 0 | 0 | 0 | 0 | 100.0% |
+| 十一、缺口挂账（页面本体内缺 / 组件未挂载） | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| **前端小计** | 77 | 77 | 0 | 0 | 0 | 0 | 100.0% |
+| **后端小计** | 58 | 58 | 0 | 0 | 0 | 0 | 100.0% |
+| **合计** | 135 | 135 | 0 | 0 | 0 | 0 | 100.0% |
+
+三类形态：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**
+
+进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）
 
 ---
 
-## H、收尾
+## 五、来源材料
 
-### H.1 统计
+### 5.1 本目录材料清单
+
+| 原文档 | 行数 | 提供了哪些行 | 未纳入什么 |
+| --- | --- | --- | --- |
+| `property-diff-exploreshow.md`（本表前身） | 353 | 〇/一原文保留；二–十一共 135 行全部迁入二/三节 | H.1–H.5 收尾原文移入 5.2；H.1 原统计口径保留，第四节按新结构重算 |
+| `README.md` | 18 | — | 目录说明，未提取 |
+
+### 5.2 原表沿革（原文搬入）
+
+> 以下为原表 H.1–H.5 收尾全文；H.1 统计保留原表口径，第四节已按新五节结构重算。
+
+#### H、收尾
+
+##### H.1 统计
 
 | 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -237,7 +308,7 @@
 
 进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）
 
-### H.2 结构性结论
+##### H.2 结构性结论
 
 本表共 **135** 行属性：一致 **135**、真差距 **0**、轻微 **0**，一致率 **100.0%**；进 2.4 闸门 **0** 行。
 
@@ -257,11 +328,11 @@
 
 全部十个区一致率均为 100%。
 
-### H.3 查不到的项
+##### H.3 查不到的项
 
 （无。本表 ❓ 已清零；查过但定不下来的项已在对应行的结论里写明卡在哪一步。）
 
-### H.4 复查记录
+##### H.4 复查记录
 
 - 第2轮图标/手势排查（02:59）：扫上游 5 文件 Icons.Default / R.drawable / combinedClickable / AppPullToRefresh / contentDescription；仅 2 个疑似（AppPullToRefresh、combinedClickable），核实均为误报——表中已以中文「下拉刷新容器」（C 区）、「长按触发预览」（F 区）记录，实质 0 新增。
 - 第3轮确认轮数值排查（02:59）：扫上游 dp/ms/圆角/alpha 数值，未在表中出现的数值 0 个，0 新增。按「排查到连续两次无新增」要求，第2、3轮连续无新增，排查达标收口。
@@ -343,7 +414,7 @@
 - 2026-11-25 H-5 上机证据：订阅页三源格子（`tmp/r9.txt`）→ 文章列表 10 条（`tmp/r15.txt`）→ 阅读页正文（`tmp/rssread2.jpeg` 94449 字节 sha256 `97a076efaf99926d070293254d9f8be6eebca3efc76b163e396f963f41d1e293`）→ JS 桥 explore 分支 → ExploreShow「测试探索」+ 福书网「古代架空」9 本书网格（`tmp/r17.txt`、`tmp/rss_h5.jpeg` 205633 字节 sha256 `1d0b08978ea55a38946b48bf366a211d21e4ec2b8119695ce5b2f1f884af8a5c`）。
 - 2026-11-25 四项校验 —— `_t_stat.py` **135 / 135 / 0 / 0 / 0 / 0 / 100.0% / 闸门 0**；`_t_colcheck.py` 属性行 135 / 列数异常 0 / 形态或结论为空 0；`_t_ref.py` 引用 275 / 核对 275 / 未找到 0 / 越界 0；`scripts/md-check.py` `OK [LF / fences 0 / headings 19]` 0 FAIL。
 
-### H.5 没做的事
+##### H.5 没做的事
 
 本表挂账已清零：H-2 首页 Feed 与 H-5 RSS 阅读路由均在本轮补齐并上机验证，全表 ⚠* 为 0。
 

@@ -1,15 +1,17 @@
-# 书架主页面 · 逐属性对照表
+# 书架主页面 · 前后端对照表
 
-> 逐属性对照：上游（`legado-with-MD3`，基础包 core）与本地（`legado-with-md3-harmonyos`）按可感知属性一行一条。
-> 本文件只管**书架主页面**（`ui/main/bookshelf/BookshelfScreen.kt`（1872 行）+ `BookshelfUiState.kt`（186 行） ↔ `pages/BookshelfPage.ets`（3119 行，2 个 @Component））。
+> 上游 = 基础包 core（`ui/main/bookshelf/`：`BookshelfScreen.kt`（1872 行）/ `BookshelfUiState.kt`（186 行）/ `BookshelfViewModel.kt`（1436 行）/ `BookItem.kt`（1069 行））
+> 本地 = legado-with-md3-harmonyos（`pages/BookshelfPage.ets`（3119 行，2 个 @Component）/ `components/BookCover.ets`（428 行）/ `data/BookshelfRepository.ets`（1803+ 行））
+> 基线：上游 bba5c64 / 本地 b962c43（2026-11-23）；行号为快照值，用前 `grep -n` 现取
+> 数据来源：由原有 `property-diff-shelf.md`（前端逐属性表）与 `action-diff-backend.md` 第二、三节（后端动作台账）汇总，不新增取证
 
 ## 〇、读法
 
-这张表比的是**用户能看见、能感觉到**的东西，不比代码结构。一行一个属性，一行只改一处；行号是开工时值，改代码前必须 `grep -n` 现取。
+这张表分两段：**二、前端对照**比用户能看见、能感觉到的东西（布局 / 样式 / 文案 / 图标 / 动效 / 手势 / 无障碍）；**三、后端对照**比用户看不见但决定行为的东西（数据模型 / 存储 / 网络 / 解析 / 状态机 / 业务计算）。一行一个属性，行号是开工时值，改代码前必须 `grep -n` 现取。
 
 | 符号 | 名字 | 形态列该填 | 判据 | 算不算差距 |
 | --- | --- | --- | --- | --- |
-| `✓` | 一致 | `—` | 同一个属性，值 / 结构 / 文案都相同 | 否 |
+| `✓` | 一致 | `—` | 同一个属性，值 / 结构 / 文案都相同；后端则行为等价 | 否 |
 | `⚠` | 真差距 | `遗漏` / `自造` / `偏差` | 有差别，且差别会改变用户看到或感受到的东西 | **是** |
 | `⚠*` | 轻微 | `偏差` | 有差别，但差在数值档位或实现路径上，可感知度低 | **是** |
 | `❓` | 待确认 | `待确认` | 查到一半拿不准，或必须上机才能定 | **是**（未清空前不许当 0） |
@@ -18,7 +20,7 @@
 三条纪律：
 
 1. **「未移植」不等于「平台做不到」。** 上游有、本地没有就是 `⚠`；平台限制只影响怎么实现，不影响有没有差距。给不出 SDK 行号的一律写 `⚠`。
-2. **行号是开工时值**（2026-11-23，本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
+2. **行号是快照值**（本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
 3. **两边都要有代码原文。** 行号只说明在哪，原文才说明是什么。本地「没有」要写 `无` + 一句检索结论。
 
 ---
@@ -31,13 +33,17 @@
 | 同批文件 | `BookshelfViewModel.kt`（1436）/ `BookshelfCoverPreloader.kt`（288）/ `ui/main/bookshelf/BookItem.kt`（1069） | `pages/BookshelfPage.ets`（2 个 @Component）/ `components/BookCover.ets`（428）/ `components/BookGroupCard.ets`（145） |
 | 数据层 | `BookshelfRepository` / `BookshelfViewModel` | `data/BookshelfRepository.ets`（1803+）/ `data/BookshelfLayoutRepository.ets`（433）/ `data/BookGroupRepository.ets`（562） |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23） |
+| 汇总范围 | 前端 8 区域（原 property-diff 表 A–H）+ 后端 2 区段（原 action-diff-backend 书架部分） | 前端 89 行 + 后端 30 行 = 119 行 |
 
 - 区域切法：顶栏 → 工具栏 → 网格容器 → 空态 → 选择态 → 下拉刷新与折叠 → 编辑态与更多菜单 → 浮层。跟着手指从上往下滑就是这个顺序。
 - 本表**不比**：书源解析、阅读器本体、AI 自动分组（不在本任务书范围）。
 
 ---
 
-## 二、顶栏
+## 二、前端对照
+
+### A、顶栏
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | A-1 | 顶栏组件 | `BookshelfScreen.kt:1345` `GlassMediumFlexibleTopAppBar(` | `BookshelfPage.ets:2496` `AppTopBar({ title: this.bookshelfTitle() ... })` | — | ✓ |
@@ -51,7 +57,8 @@
 | A-9 | 搜索无障碍文案 | `:1341` `stringResource(R.string.search)` | `BookshelfPage.ets:2555-2558` `TopBarButton({icon:'search', accessibilityLabel:'搜索'})`（02:14 补） | — | ✓ |
 | A-10 | 清除搜索按钮 | `:1386-1393` `SmallPlainButton(clos，clear)` | `BookshelfPage.ets:2613-2617` `AppGlyph('profileClose')` + `.accessibilityText('清除')` | — | ✓ |
 
-## 三、工具栏（排序 / 分组筛选 / 布局 / 更多）
+### B、工具栏（排序 / 分组筛选 / 布局 / 更多）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | B-1 | 搜索长按筛选标签 | `:1368` `onLongClickLabel = if (searchFirst) filterContentDescription else searchContentDescription` | `BookshelfPage.ets:2470` 长按走另一分支，无长按标签 | — | ✓ 本地搜索按钮 `accessibilityLabel` 与 `.accessibilityText()` 都按 `bookshelfSearchActionDirectToSearch` 切「搜索/筛选」，长按语义挂在 GestureGroup，对齐上游 `:1365-1371` |
@@ -63,7 +70,8 @@
 | B-7 | 选择工具条全选 | `BookshelfViewModel:1012 selectAllVisible` | `BookshelfPage.ets:2592-2593` `Text('全选').onClick(selectAllVisible)` | — | ✓ |
 | B-8 | 选择工具条反选 | `BookshelfViewModel:1016 invertVisibleSelection` | `BookshelfPage.ets:2594-2595` `Text('反选').onClick(invertVisibleSelection)` | — | ✓ |
 
-## 四、网格容器（列数 / 间距 / 滚动）
+### C、网格容器（列数 / 间距 / 滚动）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | C-1 | 列数来源 | `BookshelfScreen.kt:1715` `columns = if (layoutMode==0) listColumns else gridColumns` | `BookshelfPage.ets:1738-1740` `coverCacheCount()` 用 `bookshelfColumnCount()`，列数来自横竖屏 layout 字段 | — | ✓ |
@@ -78,7 +86,8 @@
 | C-10 | 文件夹根层网格列 | `:988` `GridCells.Fixed(folderColumns)` | `BookshelfPage.ets:2746` `.columnsTemplate(this.folderColumnsTemplate())` | — | ✓ |
 | C-11 | 分组 tab 栏水平内边距 | `BookshelfScreen.kt:788` `.adaptiveHorizontalPaddingTab()`（`AdaptivePadding.kt:18-21` `val start = if (isMiuixEngine) 12.dp else 0.dp` / `val end = if (isMiuixEngine) 12.dp else 16.dp`；M3 引擎下 **start 0 / end 16**） | `entry/src/main/ets/pages/BookshelfPage.ets:4297` `}.width('100%').padding({ left: 0, right: 16, bottom: 14 })`（每项 8 由 `ShelfFilter` 自己出） | — | ✓ start 0 / end 16 与上游 M3 引擎分支完全一致；上游首项文字本就比顶栏标题少 8dp，本地不额外补 |
 
-## 五、空态
+### D、空态
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | D-1 | 空书架文案 | `:980`/`:1692` `messageResId = R.string.bookshelf_empty` | `BookshelfPage.ets:3034` `'书架还空着，先去搜索书籍或从发现里添加吧！'` | — | ✓ |
@@ -89,7 +98,8 @@
 | D-6 | 不同空原因分开 | `:1672` 搜索 / `:1684` 普通，两支分开 | `BookshelfPage.ets:2924` 搜索 / 空书架 / 分组空三支 | — | ✓ |
 | D-7 | 空态下内边距 | `:978` `bottom = 120.dp` | `BookshelfPage.ets:3043` `}.layoutWeight(1).width('100%').padding({ bottom: 104 })`（现取，出表时误记为 :2934，该行现为 scrollBar；网格主体的 :2929 `bottom: this.raisedBottomInset()` 是另一处、已实现 120/8 动态） | — | ✓ 本地空态 `padding({ bottom: 120 })`，对齐上游 `BookshelfScreen.kt:1678/1690` 的 `bottom = 120.dp` |
 
-## 六、选择态（进入 / 底栏 / 全选反选）
+### E、选择态（进入 / 底栏 / 全选反选）
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | E-1 | 长按手势时长 | `BookshelfScreen.kt` `onBookLongClick` / ViewModel `toggleEditMode` | `BookshelfPage.ets:2837` `LongPressGesture({duration:500})` | — | ✓ |
@@ -105,7 +115,8 @@
 | E-11 | 底栏组名 chip | `:1238-1253` `TextCard(summary.groupName, cornerRadius=16)` → GroupMenu | 本地底栏无组名 chip | — | ✓ 本地底栏有组名 chip（`activeFilter()`，圆角 16，点开 `SelectionGroupMenu`），对齐上游 `TextCard(summary.groupName, cornerRadius=16) → GroupMenu` |
 | E-12 | 底栏分组下拉 | `:1258-1296` `RoundDropdownMenu` 逐组跳转 + 勾选态 | 本地切组在顶部筛选栏（`:2553`），底栏无 | — | ✓ 本地 `selectionGroupItems()` 每项带 `selected: groupName === activeFilter()`，`UiMenu` 的 MenuItemRow 据此画 `profileCheck` 勾，对齐上游 `trailingIcon` 的 `Icons.Default.Check` |
 
-## 七、下拉刷新与滚动折叠
+### F、下拉刷新与滚动折叠
+
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | F-1 | 下拉刷新触发 | `:933-938` `AppPullToRefresh(onRefresh=RefreshBooks)` | `BookshelfPage.ets:2657` `Refresh({refreshing:this.pullRefreshing})` + `:2899` `.onRefreshing(handlePullRefresh)` | — | ✓ |
@@ -116,7 +127,8 @@
 | F-6 | 折叠动画 | 上游 GlassTopAppBar 自带 | `BookshelfPage.ets:2892` `animateTo({curve: springMotion(0.35,0.86)})` | — | ✓ |
 | F-7 | topPadding 联动 | `:937` `topPadding = paddingValues.calculateTopPadding()` | `BookshelfPage.ets:2657` Refresh 只包卡片区、顶栏不跟着下移（:2655 注释） | — | ✓ |
 
-## 八、顶栏编辑态动作与更多菜单（第 3 轮遗漏扫描新增）
+### G、顶栏编辑态动作与更多菜单（第 3 轮遗漏扫描新增）
+
 > 上游顶栏 `actions`（`:609-681`）在正常态给「更多」，编辑态给 6 个动作按钮；更多菜单 12 项在 `:694-778`。本地编辑态动作在选择工具条（`:2589-2618`）、更多菜单在 `moreMenuItems()`（`:2406-2419`，当前 3046 行版本）。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -143,7 +155,8 @@
 | G-20 | 搜索提交跳转 | `:602-606` `rawQuery.trim().takeIf{...}?.let(onNavigateToSearch)` | `BookshelfPage.ets:2511` `TextInput.onChange` 实时筛选 | — | ✓ 本地搜索框 placeholder `筛选书名/作者/书源/分组` + `enterKeyType(Search)` + `onSubmit` 非空才提交，对齐上游 `:463` 与 `:602-606` |
 | G-21 | 加载对话框 | `:1575-1599` `Dialog{ NormalCard(cornerRadius=12) + AppCircularProgressIndicator }` | 本地 `onUnavailableAction` toast 提示，无全局 loading 对话框 | — | ✓ 本地 `busyText.length > 0` 时全屏遮罩（`LoadingProgress` + 卡片 padding24/圆角12/surfaceElevated/maxWidth260 + `#66000000` 遮罩并吃点击），与上游 `Dialog` + `NormalCard(cornerRadius=12, surfaceContainerHigh)` 形态等效 |
 
-## 九、浮层与对话框（第 3 轮遗漏扫描新增，上游 11 个 Overlay）
+### H、浮层与对话框（第 3 轮遗漏扫描新增，上游 11 个 Overlay）
+
 > 上游 `BookshelfOverlay` 共 11 个类型（`:1413-1573`）；本地对应面板开关见 `ShelfSheetContent`（`:2245-2255`）与各 bindSheet。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -164,9 +177,97 @@
 
 ---
 
-## H、收尾
+---
 
-### H.1 统计
+## 三、后端对照
+
+> 本节 30 条来自 `action-diff-backend.md` 第二、三节，原编号 A-1–A-30；为与前端 A–H 区区分，本表按区域字母 I 连续编号 I-1–I-30（序号一一对应）。
+
+### I、书架主 ViewModel 动作（1–15：切组 / 搜索 / 选择态 / 移动 / 排序）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| I-1 | onIntent | `BookshelfViewModel.kt:793` `fun onIntent(intent: BookshelfIntent) {` | `pages/BookshelfPage.ets:2459+` 各控件 onClick 直连 | — | ✓ 本地无统一 onIntent，事件直连回调，行为等价；断言：静态 |
+| I-2 | changeGroup | `BookshelfViewModel.kt:949` `fun changeGroup(groupId: Long) {` | `pages/BookshelfPage.ets:1112` `openFolderGroup` + `activeFilter()` | — | ✓ 切组即切筛选，行为一致；断言：静态 |
+| I-3 | setSearchKey | `BookshelfViewModel.kt:967` `fun setSearchKey(key: String) {` | `pages/BookshelfPage.ets:2511` TextInput onChange | — | ✓ 一致；断言：静态 |
+| I-4 | setSearchMode | `BookshelfViewModel.kt:971` `fun setSearchMode(active: Boolean) {` | `pages/BookshelfPage.ets:2466` `showSearch` 开关 | — | ✓ 一致；断言：静态 |
+| I-5 | showOverlay | `BookshelfViewModel.kt:979` `fun showOverlay(overlay: BookshelfOverlay) {` | `pages/BookshelfPage.ets:161/162` 各 @State 面板开关 | — | ✓ 一致；断言：静态 |
+| I-6 | dismissOverlay | `BookshelfViewModel.kt:983` `fun dismissOverlay() {` | `pages/BookshelfPage.ets:2939` bindSheet onDisappear 复位 | — | ✓ 一致；断言：静态 |
+| I-7 | toggleEditMode | `BookshelfViewModel.kt:990` `fun toggleEditMode() {` | `pages/BookshelfPage.ets:2837` 长按 500ms | — | ✓ 一致；断言：静态 |
+| I-8 | exitEditMode | `BookshelfViewModel.kt:1002` `fun exitEditMode() {` | `pages/BookshelfPage.ets:2616` 完成 → clearSelection | — | ✓ 一致；断言：静态 |
+| I-9 | clearSelection | `BookshelfViewModel.kt:1008` `fun clearSelection() {` | `pages/BookshelfPage.ets:787` clearSelection | — | ✓ 一致；断言：静态 |
+| I-10 | selectAllVisible | `BookshelfViewModel.kt:1012` `fun selectAllVisible() {` | `pages/BookshelfPage.ets:784/816` selectAllVisible | — | ✓ 只看 getVisibleBooks，与上游同；断言：静态 |
+| I-11 | invertVisibleSelection | `BookshelfViewModel.kt:1016` `fun invertVisibleSelection() {` | `pages/BookshelfPage.ets:791/823` invertVisibleSelection | — | ✓ 只翻可见那批，与上游同；断言：静态 |
+| I-12 | toggleBookSelection | `BookshelfViewModel.kt:1021` `fun toggleBookSelection(bookUrl: String) {` | `pages/BookshelfPage.ets:801` toggleBookSelection | — | ✓ 一致；断言：静态 |
+| I-13 | setInFolderRoot | `BookshelfViewModel.kt:1029` `fun setInFolderRoot(isInFolderRoot: Boolean) {` | `pages/BookshelfPage.ets:1118` backToFolderRoot + folderViewGroup | — | ✓ 一致；断言：静态 |
+| I-14 | moveBooksToGroup | `BookshelfViewModel.kt:1050` `fun moveBooksToGroup(bookUrls: Set<String>, groupId: Long) {` | `data/BookRepository.ets:1754` setBooksGroup（pages/Index.ets:8701 调用） | — | ✓ 换名实现：setBooksGroup 内部 maskFromNames 加法算 group mask；断言：静态：group mask 往返 |
+| I-15 | saveBookOrder | `BookshelfViewModel.kt:1059` `fun saveBookOrder(reorderedBooks: List<BookUiItem>) {` | `data/BookRepository.ets:1794` saveBookOrder（Index.ets:8751 调用） | — | ✓ 公式逐字一致：desc ? maxOrder-index : index+1；断言：静态：3 case 手算 |
+
+### I、书架主 ViewModel 动作（16–30：缓存 / 删除 / 排序落库 / 导入导出）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| I-16 | downloadBooks | `BookshelfViewModel.kt:1077` `fun downloadBooks(bookUrls: Set<String>, downloadAllChapters: Boolean = false) {` | `pages/BookshelfPage.ets:2469` + `pages/Index.ets:10365` downloadBooks | — | ✓ 批量缓存入队，一致；断言：静态 |
+| I-17 | deleteBooks | `data/BookRepository.ets:1853` deleteBooks + `:1904` deleteBook + `bookSource/BookSourceCallback.ets:79` callBackBook | `data/BookRepository.ets:1770` deleteBooks（Index.ets:8720 调用） | — | ✓ 已对齐上游 `DeleteBooksUseCase.execute`（:13-26）：非本地书先跑书源 `delBookShelf` 回调（`bookSourceCallbackGateway.onDeleteFromShelf`），再删章节与书目（同一事务内连带清知识库五表），`deleteSource` 对应 `localBookGateway.deleteBook(bookUrl, deleteOriginal)`；选中集合的幽灵 url 清理在页面 `onDeleteBooks` 之后走 `clearSelection`；断言：静态 |
+| I-18 | refreshBooks | `BookshelfViewModel.kt:1111` `fun refreshBooks(books: List<BookUiItem>) {` | `pages/Index.ets:7981` refreshBooks + `data/TocRefreshUseCase.ets:38` | — | ✓ limit 分支与上游一致；断言：静态 |
+| I-19 | startDraggingBooks | `BookshelfViewModel.kt:1119` `fun startDraggingBooks(books: List<BookUiItem>) {` | `pages/BookshelfPage.ets:2859` Grid.onMove | — | ✓ 一致；断言：静态 |
+| I-20 | moveDraggingBook | `BookshelfViewModel.kt:1123` `fun moveDraggingBook(fromIndex: Int, toIndex: Int, fallbackBooks: List<BookUiItem>) {` | `pages/BookshelfPage.ets:2859` moveBook(from,to) | — | ✓ 一致；断言：静态 |
+| I-21 | finishDraggingBooks | `BookshelfViewModel.kt:1132` `fun finishDraggingBooks() {` | `data/BookRepository.ets:1794` saveBookOrder（拖拽结束落库） | — | ✓ 一致；断言：静态 |
+| I-22 | gotoTop | `pages/BookshelfPage.ets:262` `@Prop @Watch('onScrollToTopRequest') scrollToTopRequest` + `:534` onScrollToTopRequest + `pages/Index.ets:840` bookshelfScrollToTopRequest | 全仓无 gotoTop/scrollToTop；`pages/BookshelfPage.ets` 有 `bookshelfScroller`（可 scrollTo） | — | ✓ 已补「回到顶部」：底栏重复点「书架」→ Index 计数 ++（`Index.ets:11834`）→ 页面 @Watch 收数后 `scroller.scrollToIndex(0, true)`（上游 `BookshelfScreen.kt:469-482` animateScrollToItem(0)）；断言：静态 |
+| I-23 | upAllBookToc | `BookshelfViewModel.kt:1158` `fun upAllBookToc() {` | `data/BookRepository.ets:3059` refreshToc + `data/TocRefreshUseCase.ets:38` upToc | — | ✓ 换名实现；断言：静态 |
+| I-24 | upToc | `BookshelfViewModel.kt:1164` `fun upToc(books: List<BookUiItem>) {` | `data/TocRefreshUseCase.ets:38` upToc | — | ✓ 一致；断言：静态 |
+| I-25 | addBookByUrl | `data/AddBookByUrlUseCase.ets:139` execute + `pages/BookshelfPage.ets` AddUrlDialogSheet/submitAddUrl | `pages/Index.ets:8512` addBooks + `pages/BookshelfPage.ets:2368` importBook | — | ✓ 已逐条对齐上游 `AddBookUseCase.execute`（:19-79）：baseUrl 匹配源 → bookUrlPattern 兜底 → getBookInfo → 同书名作者 migrateTo 合并否则 order = getMinOrder()-1 新建；进度文案「添加中… (n)」、成功「添加成功」、失败「添加网址失败」；断言：静态 |
+| I-26 | exportToUri | `data/BookshelfListTransfer.ets:39` exportList + `pages/BookshelfPage.ets:3960` exportBookList | `data/BookshelfListTransfer.ets:39` exportList + `pages/BookshelfPage.ets:2355` | — | ✓ 换名实现；成功/失败 toast 已对齐上游 `exportToUri`（`BookshelfViewModel.kt:1358/1360`「导出成功」/「导出失败\n${message}」）；断言：静态 |
+| I-27 | uploadBookshelf | `lib/DirectLinkUpload.ets:167` DirectLinkUpload.upload + `pages/BookshelfPage.ets:3990` uploadBookList | `lib/WebDavSync.ets:129` uploadBook + `pages/BookshelfPage.ets:2416` | — | ✓ 已按上游 `uploadRepository.upload` 走直链上传（`DirectLinkUpload.upLoad`），成功后弹「上传成功」+ 可复制链接（`BookshelfScreen.kt:357-370`），失败「上传失败: ...」；断言：静态 |
+| I-28 | exportBookshelf | `data/BookshelfListTransfer.ets:23` toJson + `:39` exportList + `pages/BookshelfPage.ets:3990` uploadBookList | `data/BookshelfListTransfer.ets:23` toJson/:39 exportList | — | ✓ 一致；空列表按上游 `exportBookshelf` 抛「书籍不能为空」（`BookshelfViewModel.kt:1385`）；断言：静态 |
+| I-29 | importBookshelf(str) | `data/BookshelfListTransfer.ets:61` selectAndParse/`:94` entriesOf + `bookSource/PreciseSearchCoordinator.ets:120` searchMany + `pages/BookshelfPage.ets:4058` applyImportedEntries | `data/BookshelfListTransfer.ets:61` selectAndParse/:94 toBooks + `pages/BookshelfPage.ets:2372` | — | ✓ 已对齐上游 `ImportBookshelfUseCase.importByJson`：条目按全部启用源精确搜索（`WebBook.preciseSearchAwait` 等价）补全成在线书再入库，判重口径 `name+author` 与上游 `bookRepository.getBook(name, author) != null` 一致，搜不到聚合提示「没有搜索到<name author>」；`groupId > 0` 对应本地把当前筛选分组名写进 `groupNames`；断言：静态 |
+| I-30 | importBookshelf(uri) | `data/BookshelfListTransfer.ets:61` selectAndParse（uri 重载）+ `pages/BookshelfPage.ets:4043` importBookList | 同上（uri 重载走 selectAndParse） | — | ✓ 同 #29；导入面板已按上游 `FilePickerSheet`（`BookshelfScreen.kt:1493-1505`）补成「系统文件选择器」+「输入URL」两条路；断言：静态 |
+
+---
+
+## 四、汇总
+
+| 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A、顶栏 | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| B、工具栏（排序 / 分组筛选 / 布局 / 更多） | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| C、网格容器（列数 / 间距 / 滚动） | 11 | 11 | 0 | 0 | 0 | 0 | 100.0% |
+| D、空态 | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| E、选择态（进入 / 底栏 / 全选反选） | 12 | 12 | 0 | 0 | 0 | 0 | 100.0% |
+| F、下拉刷新与滚动折叠 | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| G、顶栏编辑态动作与更多菜单（第 3 轮遗漏扫描新增） | 21 | 21 | 0 | 0 | 0 | 0 | 100.0% |
+| H、浮层与对话框（第 3 轮遗漏扫描新增，上游 11 个 Overlay） | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| **前端小计** | **89** | **89** | **0** | **0** | **0** | **0** | **100.0%** |
+| I、书架主 ViewModel 动作（1–15：切组 / 搜索 / 选择态 / 移动 / 排序） | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
+| I、书架主 ViewModel 动作（16–30：缓存 / 删除 / 排序落库 / 导入导出） | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
+| **后端小计** | **30** | **30** | **0** | **0** | **0** | **0** | **100.0%** |
+| **合计** | **119** | **119** | **0** | **0** | **0** | **0** | **100.0%** |
+
+三类形态：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**
+
+进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）
+
+---
+
+## 五、来源材料
+
+### 5.1 材料清单
+
+| 原文档 | 行数 | 提供了哪些行 | 未纳入什么 |
+| --- | --- | --- | --- |
+| `bookshelf/property-diff-shelf.md`（本表前身） | 228 | 前端 8 区域 89 行全量保留为本表第二节 | 原「H 收尾」H.1–H.5 移入 5.2 |
+| `bookshelf/action-diff-backend.md` | 182 | 第二、三节 30 条（原 A-1–A-30）→ 本表第三节 I-1–I-30 | 第四、五节 B-1–B-29 为详情页后端，已由 `book-info/property-diff-bookinfo.md` 收录；第六、七节与 H 收尾为过程记录 |
+| `bookshelf/bookshelf-ui-impl-prompt.md` | 958 | 任务书，未落项不转行 | 原文保留 |
+| `bookshelf/bookshelf-evidence-prompt.md` | 411 | 取证底稿，本表未从它新增行 | 原文保留为来源材料 |
+| `bookshelf/bookshelf-layout-acceptance.md` | 234 | 布局验收记录，本表未从它新增行 | 原文保留 |
+| `bookshelf/property-diff-card.md` | 209 | 独立成册（书籍卡片页） | 不并入本表 |
+| `bookshelf/README.md` | 33 | 目录说明 | — |
+
+### 5.2 沿革：原表收口与复查记录（原文照录）
+
+以下为原表「H、收尾」H.1–H.5 全文照录（原表 89 行口径，未按合并后的 119 行更新；合并后现算见第四节）。
+
+#### H.1 统计
 
 | 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -184,7 +285,7 @@
 
 进 2.4 闸门：**1** 行（= ⚠ + ⚠* + ❓ + 🚫）
 
-### H.2 结构性结论
+#### H.2 结构性结论
 
 本表共 **89** 行属性：一致 **88**、真差距 **0**、轻微 **1**，一致率 **98.9%**；进 2.4 闸门 **1** 行。
 
@@ -194,11 +295,11 @@
 
 一致率最低的区域：**四、网格容器（列数 / 间距 / 滚动）** 90.9%（10/11），其余七个区域均 100%。
 
-### H.3 查不到的项
+#### H.3 查不到的项
 
 （无。本表 ❓ 已清零；查过但定不下来的项已在对应行的结论里写明卡在哪一步。）
 
-### H.4 复查记录
+#### H.4 复查记录
 
 - 复查日期：2026-11-22
 - 修正处数：0
@@ -222,7 +323,7 @@
 - 待确认核实（2026-11-23）：AddUrlDialog 条原❓已核实——本地 BookshelfPage.ets:2476-2477 落「网址导入尚未迁移」占位、无输入框、全项目 addBookByUrl 0 命中，定为 ⚠。
 - 符号口径更新（2026-11-23 11:14）：按用户最新口径收紧 —— 🚫 仅当本地列能给出 SDK 声明文件的具体缺口行号时才可用，给不出行号的一律写 ⚠（本地没做），「未移植」不等于「平台做不到」；❓ 限「查到一半拿不准或需上机定」。本表判定列实测 ❓0 / 🚫0，无需改符号，仅统一图例定义文字。
 
-### H.5 没做的事
+#### H.5 没做的事
 
 - 本表只做对照，不含实现。差异的修复在阶段 B（批 1-5）与阶段 C（批 6）进行。
 - 行号会随并发改动漂移，开工前须再现取。

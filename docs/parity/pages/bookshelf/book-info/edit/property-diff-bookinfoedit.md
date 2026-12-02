@@ -1,7 +1,9 @@
-# 书籍信息编辑页 · 逐属性对照表
+# 书籍信息编辑页 · 前后端对照表
 
-> 逐属性对照：上游（`legado-with-MD3`，基础包 core）与本地（`legado-with-md3-harmonyos`）按可感知属性一行一条。
-> 本文件只管**书籍信息编辑页**（`ui/book/info/edit/BookInfoEditScreen.kt`（579 行）+ `BookInfoEditViewModel.kt`（192 行）↔ `pages/BookInfoEditPage.ets`（600 行））。
+> 上游 = 基础包 core（`legado-with-MD3`；路径相对上游仓库根）
+> 本地 = `legado-with-md3-harmonyos`（路径相对本地仓库根）
+> 基线：上游 `bba5c64` / 本地 `b962c43`；行号为快照值，用前 `grep -n` 现取
+> 数据来源：本表由 `property-diff-bookinfoedit.md`（原 279 行）重组，不新增取证
 
 ## 〇、读法
 
@@ -21,8 +23,6 @@
 2. **行号是开工时值**（2026-11-23，本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
 3. **两边都要有代码原文。** 行号只说明在哪，原文才说明是什么。本地「没有」要写 `无` + 一句检索结论。
 
----
-
 ## 一、基线
 
 | 项 | 上游 | 本地 |
@@ -31,17 +31,22 @@
 | 同批文件 | `ui/book/info/edit/BookInfoEditViewModel.kt`（192 行） | `pages/Index.ets` 的 `saveBookMetadata`（`:10340-10432`）与挂载点（`:12265-12286`） |
 | 数据层 | `BookRepository.update(book)` | `BookRepository.saveImportedBooks` / `chooseCustomCover` / `restoreBookCover` |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23），本表实现后未提交 |
+| 汇总范围 | 前端 7 区域（原 property-diff 表）+ 后端 2 区域（原表第九、十节） | 前端 78 行 + 后端 28 行 = 106 行 |
 
 - 区域切法：页面骨架与顶栏 → 封面行与封面动作 → 书籍类型下拉与固定类型开关 → 知识卡与知识面板 → 文本字段 → 我的标签编辑器 → 标签编辑对话框 → 状态载入与字段动作 → 保存链路。
 - 本表**不比**：`ChangeCoverSheet`（换封面面板，第八张表 `property-diff-bookinfo.md` H2-1 已记）；知识库四面板本体（`BookKnowledgeSheet.ets` 616 行，属另一模块）。
 
+- 对照范围：本文件只管**书籍信息编辑页**（`ui/book/info/edit/BookInfoEditScreen.kt`（579 行）+ `BookInfoEditViewModel.kt`（192 行）↔ `pages/BookInfoEditPage.ets`（600 行））。
+
 ---
 
-## 二、页面骨架与顶栏
+## 二、前端对照
+
+### A、页面骨架与顶栏
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| A-1 | 顶栏组件 | `BookInfoEditScreen.kt:99` `GlassMediumFlexibleTopAppBar(` | — | 偏差 | ✓ 上游 `BookInfoEditScreen.kt:99` 用 `GlassMediumFlexibleTopAppBar`（玻璃材质可折叠顶栏），本地 `BookInfoEditPage.ets:743` 用 `AppTopBar`，玻璃层已具备：`entry/src/main/ets/components/TopBar.ets:220-231` 按 `themeTopBarBlurRadius > 0` 叠 `ProgressiveBackdrop({ blurRadius })` 或 `backdropBlur(...)`，与上游 `GlassMediumFlexibleTopAppBar.kt:54/:78-81` 的 `LocalHazeState` + `responsiveHazeEffect` 同构；默认值也对齐：本地 `Index.ets:909 themeEnableBlur = false`、`TopBottomBarSettings.ets:37 TOP_BAR_BLUR_RADIUS_DEFAULT = 24`，上游 `ThemeSettings.kt:37 enableBlur = false`、`:39 topBarBlurRadius = 24`。上一版「本地是自绘顶栏（无玻璃材质层）」的结论是错的。 |
+| A-1 | 顶栏组件 | `BookInfoEditScreen.kt:99` `GlassMediumFlexibleTopAppBar(` | — | — | ✓ 上游 `BookInfoEditScreen.kt:99` 用 `GlassMediumFlexibleTopAppBar`（玻璃材质可折叠顶栏），本地 `BookInfoEditPage.ets:743` 用 `AppTopBar`，玻璃层已具备：`entry/src/main/ets/components/TopBar.ets:220-231` 按 `themeTopBarBlurRadius > 0` 叠 `ProgressiveBackdrop({ blurRadius })` 或 `backdropBlur(...)`，与上游 `GlassMediumFlexibleTopAppBar.kt:54/:78-81` 的 `LocalHazeState` + `responsiveHazeEffect` 同构；默认值也对齐：本地 `Index.ets:909 themeEnableBlur = false`、`TopBottomBarSettings.ets:37 TOP_BAR_BLUR_RADIUS_DEFAULT = 24`，上游 `ThemeSettings.kt:37 enableBlur = false`、`:39 topBarBlurRadius = 24`。上一版「本地是自绘顶栏（无玻璃材质层）」的结论是错的。 |
 | A-2 | 标题文案 | `BookInfoEditScreen.kt:100` `title = stringResource(id = R.string.book_info_edit)` | `BookInfoEditPage.ets:744` `title: '书籍信息编辑',` | — | ✓ |
 | A-3 | 返回按钮 | `BookInfoEditScreen.kt:102-104` `TopBarNavigationButton(onClick = onBack)` | `BookInfoEditPage.ets:715` `TopBarBackButton({ onSelect: () => this.onBack() })` | — | ✓ |
 | A-4 | 保存按钮 | `BookInfoEditScreen.kt:107-111` `TopBarActionButton(onClick = { viewModel.save(onSave) }, imageVector = Icons.Default.Save, contentDescription = stringResource(R.string.save))` | `BookInfoEditPage.ets:721` `TopBarButton({ icon: 'profileSave', showDivider: false, accessibilityLabel: '保存', onSelect: () => { this.submit(); } })` | — | ✓ |
@@ -52,7 +57,7 @@
 | A-9 | book 为空时的渲染 | `BookInfoEditScreen.kt:117` `uiState.book?.let {` | `BookInfoEditPage.ets:753` `if (this.hasBook()) {`（`:201` `private hasBook(): boolean`） | — | ✓ 书籍为空时内容区不渲染 |
 | A-10 | 页面底色 | `BookInfoEditScreen.kt:96` `AppScaffold(modifier = ..., topBar = ...)` 容器色 | `BookInfoEditPage.ets:250` `private pageSurface(): ResourceColor {` | — | ✓ |
 
-## 三、封面行与封面动作
+### B、封面行与封面动作
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -70,11 +75,11 @@
 | B-12 | 按钮行居中 | `BookInfoEditScreen.kt:191` `horizontalAlignment = Alignment.CenterHorizontally` | `BookInfoEditPage.ets:775` `.justifyContent(FlexAlign.Center)` | — | ✓ |
 | B-13 | 封面与类型下拉间 4dp | `BookInfoEditScreen.kt:210` `Spacer(modifier = Modifier.height(4.dp))` | `BookInfoEditPage.ets:776` `Blank().height(4)` | — | ✓ |
 
-## 四、书籍类型下拉与固定类型开关
+### C/D、书籍类型下拉与固定类型开关
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| C-1 | 类型下拉控件形态 | `BookInfoEditScreen.kt:369-389` `ExposedDropdownMenuBox(...)` + `AppTextField(readOnly = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) })` | `BookInfoEditPage.ets:986 bookTypeField()`：带 label 的只读框 + 右侧 `profileExpandMore` + `:1004 onAreaChange` 实测锚点宽度 + `:1011 bindPopup` 弹 `UiMenuPanel`（宽度 = `:360 bookTypeMenuWidth()`、`Placement.Bottom`、`popupColor: '#00000000'`、`enableArrow: false`） | 偏差 | ✓ 行为已完整等价，仅承载控件不同。上游 `ExposedDropdownMenuBox` 是 Compose Material3 专有控件，ArkUI 无同名组件；SDK 的 `Select`（`select.d.ts`）是系统下拉，外观与 M3 文本框差距比本地实现更大，故本地采用「只读文本框 + `bindPopup` 弹 `UiMenuPanel`」，是更贴近上游视觉与交互的做法，不是降级。逐项核对：label 位（C-2 ✓）、三个菜单项与文案（C-3 ✓）、菜单项形态（C-4 ✓）、展开箭头、点击展开/收起、`autoCancel` 点外部收起均已对齐；菜单宽度跟随锚点（`:1004 onAreaChange` → `:360 bookTypeMenuWidth()` → `bindPopup.width` / `UiMenuPanel.panelWidth`），上机实测锚点内框 176vp、菜单外框 176vp（改动前固定 220vp）。 |
+| C-1 | 类型下拉控件形态 | `BookInfoEditScreen.kt:369-389` `ExposedDropdownMenuBox(...)` + `AppTextField(readOnly = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) })` | `BookInfoEditPage.ets:986 bookTypeField()`：带 label 的只读框 + 右侧 `profileExpandMore` + `:1004 onAreaChange` 实测锚点宽度 + `:1011 bindPopup` 弹 `UiMenuPanel`（宽度 = `:360 bookTypeMenuWidth()`、`Placement.Bottom`、`popupColor: '#00000000'`、`enableArrow: false`） | — | ✓ 行为已完整等价，仅承载控件不同。上游 `ExposedDropdownMenuBox` 是 Compose Material3 专有控件，ArkUI 无同名组件；SDK 的 `Select`（`select.d.ts`）是系统下拉，外观与 M3 文本框差距比本地实现更大，故本地采用「只读文本框 + `bindPopup` 弹 `UiMenuPanel`」，是更贴近上游视觉与交互的做法，不是降级。逐项核对：label 位（C-2 ✓）、三个菜单项与文案（C-3 ✓）、菜单项形态（C-4 ✓）、展开箭头、点击展开/收起、`autoCancel` 点外部收起均已对齐；菜单宽度跟随锚点（`:1004 onAreaChange` → `:360 bookTypeMenuWidth()` → `bindPopup.width` / `UiMenuPanel.panelWidth`），上机实测锚点内框 176vp、菜单外框 176vp（改动前固定 220vp）。 |
 | C-2 | 类型下拉标签文案 | `BookInfoEditScreen.kt:378` `label = stringResource(R.string.book_type_label)` | `BookInfoEditPage.ets:892` `Text('书籍类型').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)` | — | ✓ label 内嵌在框内左上，与其余输入框一致 |
 | C-3 | 三个类型项与文案 | `BookInfoEditScreen.kt:212-216` `BookInfoEditType.TEXT to stringResource(R.string.book_type_text)` / `AUDIO to book_type_audio` / `IMAGE to book_type_image` | `BookInfoEditPage.ets:266` `private bookTypeItems(): UiMenuItem[] {` → `'文本'` / `'音频'` / `'图片'` | — | ✓ |
 | C-4 | 下拉菜单组件 | `BookInfoEditScreen.kt:391-404` `RoundDropdownMenu(expanded, onDismissRequest)` + `RoundDropdownMenuItem(text = label, onClick = ...)` | `BookInfoEditPage.ets:410` `UiMenuPanel({ items: this.bookTypeItems(), panelWidth: BOOK_TYPE_MENU_WIDTH, ... })` | — | ✓ |
@@ -83,7 +88,7 @@
 | D-1 | 固定类型开关文案与行为 | `BookInfoEditScreen.kt:231-236` `SwitchSettingItem(title = stringResource(R.string.fixed_book_type), description = stringResource(R.string.fixed_book_type_summary), checked = uiState.fixedType, onCheckedChange = { viewModel.onFixedTypeChange(it) })` | `BookInfoEditPage.ets:793` `UiSwitch({`（`:797` `showDivider: false`） | — | ✓ |
 | D-2 | 开关容器底色 | `BookInfoEditScreen.kt:231` `SwitchSettingItem(` 自带容器样式 | `BookInfoEditPage.ets:793` `UiSwitch({` 直接渲染，无外层底色容器 | — | ✓ 去掉多包的一层 `inputSurface()` 底 |
 
-## 五、知识卡与知识面板
+### E、知识卡与知识面板
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -96,7 +101,7 @@
 | E-7 | 按钮形态 | `BookInfoEditScreen.kt:315-320` `MediumOutlinedButton(onClick, enabled, icon, text)` 图标+文字 | `BookInfoEditPage.ets:484` `knowledgeChip` → `.padding({ left: CHIP_PADDING_H, right: CHIP_PADDING_H, top: CHIP_PADDING_V, bottom: CHIP_PADDING_V })`（16/12）+ `.borderRadius((CHIP_ICON + CHIP_PADDING_V * 2) / 2)`（= 24）+ 图标 24 | — | ✓ 对齐 `MediumOutlinedButton` 有文字态：图标 24 + 左右 16 / 上下 12 → 48 高胶囊、间距 8 |
 | E-8 | 知识库四入口形态 | `BookInfoEditScreen.kt:88-91` 四个回调分别跳人物列表 / 关系网 / 世界知识 / 事件列表四个页面 | `entry/src/main/ets/pages/BookInfoEditPage.ets:464-484 knowledgeCard()` 里四个 chip 各调 `onOpenCharacterList/onOpenCharacterNetwork/onOpenKnowledgeList/onOpenEventList`，由 `Index` 跳独立页面 | — | ✓ 与 E-6 同批完成：四入口不再叠 sheet，改为四个独立列表页（人物 / 关系网 / 世界知识 / 事件），页面形态逐项对齐上游 `BookCharacterListScreen.kt`(422) / `BookCharacterNetworkScreen.kt`(423) / `BookKnowledgeListScreen.kt`(170) / `BookEventListScreen.kt`(175)，上机已逐个打开验证渲染与返回 |
 
-## 六、文本字段与分组多选
+### F、文本字段与分组多选
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -112,9 +117,9 @@
 | F-10 | label 位置 | `BookInfoEditScreen.kt:44` `labelPosition: TextFieldLabelPosition = TextFieldLabelPosition.Inside(),` | `BookInfoEditPage.ets:652` `m3Input(label, text, placeholder, onChange)`：label 与输入行、indicator 同处一个圆角底内（`.padding({ left: 16, right: 16, top: 8, bottom: 8 })`） | — | ✓ label 内嵌在框内左上，对齐 `TextFieldLabelPosition.Inside()` |
 | F-11 | 输入框底色 | `BookInfoEditScreen.kt:242` `backgroundColor = LegadoTheme.colorScheme.surfaceInput,`（七处同） | `BookInfoEditPage.ets:132-134` `return this.themePureBlack ? '#141414' : this.themeColorSurfaceInput;` | — | ✓ |
 | F-12 | 简介/备注 label 位置 | `BookInfoEditScreen.kt:278-292` 同 `Inside()` | `BookInfoEditPage.ets:694` `m3TextArea(label, text, placeholder, minHeight, onChange)`：label 内嵌同块圆角底 | — | ✓ 不再用外置 `fieldLabel` |
-| F-13 | 分组选择字段 | 无（`BookInfoEditScreen.kt` 全屏无分组字段；`Icons.Default.Group` 只是「知识库」按钮图标 `:326`，`BookInfoEditViewModel.kt:147` 的 `applyTagGroupRulesForBook` 是按标签规则自动归组，不是手动选组） | `BookInfoEditPage.ets:824` `this.fieldLabel('分组')` + `:831` `bindPopup(this.groupPickerVisible, { builder: this.groupPopup })` + `:421` `groupPopup()` | 自造 | ✓ 本地多出的字段：编辑页可手动改书籍所属分组，上游没有此入口。保留为本地增强（删掉会让「改分组」失去入口），不属遗漏 |
+| F-13 | 分组选择字段 | 无（`BookInfoEditScreen.kt` 全屏无分组字段；`Icons.Default.Group` 只是「知识库」按钮图标 `:326`，`BookInfoEditViewModel.kt:147` 的 `applyTagGroupRulesForBook` 是按标签规则自动归组，不是手动选组） | `BookInfoEditPage.ets:824` `this.fieldLabel('分组')` + `:831` `bindPopup(this.groupPickerVisible, { builder: this.groupPopup })` + `:421` `groupPopup()` | — | ✓ 本地多出的字段：编辑页可手动改书籍所属分组，上游没有此入口。保留为本地增强（删掉会让「改分组」失去入口），不属遗漏 |
 
-## 七、我的标签编辑器
+### G、我的标签编辑器
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -124,8 +129,8 @@
 | G-4 | 长按拖动排序 | `BookInfoEditScreen.kt:426-428` `val reorderableState = rememberReorderableLazyListState(listState) { from, to -> moveKind(from.index, to.index) }` + `:452-479` `ReorderableItem(state = reorderableState, key = kind)` | `BookInfoEditPage.ets:537` `.editMode(true)` + `:538` `.onItemDragStart(...)` + `:547` `.onItemDrop(...)` → `:551` `this.moveKind(itemIndex, insertIndex)` | — | ✓ 用 ArkUI `List` 的拖拽回调实现长按拖动排序（`moveKind` 先删后插） |
 | G-5 | 拖拽触觉反馈 | `BookInfoEditScreen.kt:469-476` `longPressDraggableHandle(onDragStarted = { hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }, onDragStopped = { ... GestureEnd })` | `BookInfoEditPage.ets:540` `UiHaptics.dragThresholdActivate();` + `:545` `UiHaptics.dragTick();` + `:549` `UiHaptics.dragEnd();` | — | ✓ 起拖/过档/落点三段触觉，对齐 `GestureThresholdActivate` / 逐项 / `GestureEnd` |
 | G-6 | 拖拽时抬升 | `BookInfoEditScreen.kt:563` `elevation = if (isDragging) 2.dp else 0.dp` + `:566` `.zIndex(if (isDragging) 1f else 0f)` | `BookInfoEditPage.ets:588-590` `.shadow(this.dragFrom === index ? { radius: 4, color: '#33000000', offsetY: 2 } : { radius: 0, ... })` + `.zIndex(this.dragFrom === index ? 1 : 0)` | — | ✓ 拖拽中抬升 + 层级提到最前 |
-| G-7 | 无障碍重排动作 | `BookInfoEditScreen.kt:464-468` `.reorderAccessibility(index = index, itemCount = kindList.size, onMove = ::moveKind)` | `BookInfoEditPage.ets:686` `.accessibilityText(`${kind}，第 ${index + 1} 个，共 ${this.uiState.kindList.length} 个，长按可拖动排序`)` | 偏差 | 🚫 平台无此 API：`common.d.ts:22706-22717` 的 `accessibilityCustomActions(actions: Array<AccessibilityCustomAction>)` JSDoc 明确标注 `@since 26.0.0`，而本仓 `compatibleSdkVersion=6.0.0(20)`；可用的 `AccessibilityAction`（`common.d.ts:3235`，`@since 20`）只有 `UNDEFINED_ACTION` / `ACCESSIBILITY_CLICK` 两种，无法表达「上移 / 下移」。本地已用 `accessibilityText` 播报位置与「长按可拖动排序」提示，并以长按拖拽提供排序能力；读屏用户可通过长按拖拽完成重排，只是没有独立的上移/下移无障碍动作。 |
-| G-8 | 项位置变化动画 | `BookInfoEditScreen.kt:477` `.animateItem()` | `BookInfoEditPage.ets:424` `setKindList` 内 `this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => { this.uiState = next; })`（`:423` 注释说明为何用 animateTo 替代） | 偏差 | ✓ ArkUI 没有 `Modifier.animateItem()` 这个同名能力（SDK 全量 grep `animateItem` / `itemMoveAnimation` / `moveTransition` 均 0 命中；`list.d.ts:1713 onItemMove` 是拖拽重排回调，语义不同），按等价语义落地：`:424 setKindList` 内用 `animateTo({ curve: curves.springMotion(0.35, 0.86) })` 包住整份有序数组替换，标签列表 `:613-617` 的 `ForEach` 按稳定 key（`(kind: string) => kind`）复用节点，得到与 `animateItem()` 相同的平滑位移。与第十一表 D-8（缓存页书卡/章节行的项位置动画）采用同一判定口径 |
+| G-7 | 无障碍重排动作 | `BookInfoEditScreen.kt:464-468` `.reorderAccessibility(index = index, itemCount = kindList.size, onMove = ::moveKind)` | `BookInfoEditPage.ets:686` `.accessibilityText(`${kind}，第 ${index + 1} 个，共 ${this.uiState.kindList.length} 个，长按可拖动排序`)` | 遗漏 | 🚫 平台无此 API：`common.d.ts:22706-22717` 的 `accessibilityCustomActions(actions: Array<AccessibilityCustomAction>)` JSDoc 明确标注 `@since 26.0.0`，而本仓 `compatibleSdkVersion=6.0.0(20)`；可用的 `AccessibilityAction`（`common.d.ts:3235`，`@since 20`）只有 `UNDEFINED_ACTION` / `ACCESSIBILITY_CLICK` 两种，无法表达「上移 / 下移」。本地已用 `accessibilityText` 播报位置与「长按可拖动排序」提示，并以长按拖拽提供排序能力；读屏用户可通过长按拖拽完成重排，只是没有独立的上移/下移无障碍动作。 |
+| G-8 | 项位置变化动画 | `BookInfoEditScreen.kt:477` `.animateItem()` | `BookInfoEditPage.ets:424` `setKindList` 内 `this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => { this.uiState = next; })`（`:423` 注释说明为何用 animateTo 替代） | — | ✓ ArkUI 没有 `Modifier.animateItem()` 这个同名能力（SDK 全量 grep `animateItem` / `itemMoveAnimation` / `moveTransition` 均 0 命中；`list.d.ts:1713 onItemMove` 是拖拽重排回调，语义不同），按等价语义落地：`:424 setKindList` 内用 `animateTo({ curve: curves.springMotion(0.35, 0.86) })` 包住整份有序数组替换，标签列表 `:613-617` 的 `ForEach` 按稳定 key（`(kind: string) => kind`）复用节点，得到与 `animateItem()` 相同的平滑位移。与第十一表 D-8（缓存页书卡/章节行的项位置动画）采用同一判定口径 |
 | G-9 | chip 圆角 8dp | `BookInfoEditScreen.kt:560` `cornerRadius = 8.dp,` | `BookInfoEditPage.ets:586` `.borderRadius(KIND_CHIP_RADIUS)`（`KIND_CHIP_RADIUS = 8`） | — | ✓ |
 | G-10 | chip 底色 | `BookInfoEditScreen.kt:561` `containerColor = LegadoTheme.colorScheme.surfaceContainer,` | `BookInfoEditPage.ets:586` `.backgroundColor(this.themeColorSurfaceContainer)` | — | ✓ 对齐上游 `surfaceContainer` |
 | G-11 | chip 文字样式与行数 | `BookInfoEditScreen.kt:569-575` `AnimatedTextLine(text = text, style = LegadoTheme.typography.labelLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)` | `BookInfoEditPage.ets:581-583` `Text(kind).fontSize(LABEL_LARGE_EMPHASIZED).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })` | — | ✓ |
@@ -135,7 +140,7 @@
 | G-15 | 两个按钮与 chip 区间距 8dp | `BookInfoEditScreen.kt:482/490` `Spacer(modifier = Modifier.width(8.dp))` 两处 | `BookInfoEditPage.ets:521` `Row({ space: CHIP_SPACING }) {` | — | ✓ |
 | G-16 | 点 chip 进入改名 | `BookInfoEditScreen.kt:459-462` `onClick = { editingIndex = index; editText = kind }` | `BookInfoEditPage.ets:597-599` `this.kindEditingIndex = index; this.kindEditingText = kind; this.openKindDialog();` | — | ✓ |
 
-## 八、标签编辑对话框
+### H、标签编辑对话框
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -150,11 +155,13 @@
 | H-9 | 对话框圆角 | `BookInfoEditScreen.kt:505` `AppAlertDialog(` 走 M3 默认 28dp | `components/AppAlertDialog.ets` `.borderRadius(28)` | — | ✓ 对齐 M3 `AlertDialog` 默认 28dp |
 | H-10 | 对话框宽度与内边距 | `BookInfoEditScreen.kt:505-547` `AppAlertDialog(` M3 默认宽度（`DialogDefaults` 280dp 起、两侧留白 56dp） | `components/AppAlertDialog.ets` `.width(312)` + `.padding(24)` | — | ✓ 对齐 M3 `AlertDialog` 默认宽度与内边距 |
 
-## 九、状态载入与字段动作
+## 三、后端对照
+
+### I、状态载入与字段动作
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| I-1 | 界面状态字段数 | `BookInfoEditViewModel.kt:37-49` `data class BookInfoEditUiState(` 11 个字段（name / author / coverUrl / intro / remark / sourceKindList / kindList / originalKindList / selectedType / fixedType / book） | `BookInfoEditPage.ets:137` `uiState: BookInfoEditUiState`（11 字段，`entry/src/main/ets/data/BookInfoEditContract.ets`）+ 13 个界面局部 `@State`（category / customTag / kindEditingIndex / kindEditingText / groupNames / bookTypeMenuVisible / groupPickerVisible / saving / changeCoverVisible / collapsedHeader / headerFraction / keyboardHeight / dragFrom） | 偏差 | ✓ 已按第十一表 cache 页的同一范式落地：把上游 `BookInfoEditUiState` 的 11 个字段收进单一 `uiState`（`BookInfoEditContract.ets` 逐字段对齐上游，含 `book`），页面只留 `dispatch(intent)` 一个入口 + 7 个 setter；ArkTS 的 `@State` 只跟踪一层，所以每次变更都整体替换（clone-replace），与 `ProfileSubPages.ets:7257` 的注释同因。剩余 13 个 `@State` 是纯界面局部态（下拉展开、编辑中索引、键盘高度、折叠进度、拖拽起点等），上游对应的是 Composable 里的 `remember` 而非 ViewModel 字段，不属本行范围。上机复验：书名输入 `X` 即时回显、书籍类型切「音频」后回显、标签 `TestTag` 加入后渲染、固定类型开关勾选、保存后详情页书名含 `X` 且标签为 `TestTag`；重置按钮改走 `dispatch(ResetKinds)` 后标签清空（回到 `originalKindList`）。 |
+| I-1 | 界面状态字段数 | `BookInfoEditViewModel.kt:37-49` `data class BookInfoEditUiState(` 11 个字段（name / author / coverUrl / intro / remark / sourceKindList / kindList / originalKindList / selectedType / fixedType / book） | `BookInfoEditPage.ets:137` `uiState: BookInfoEditUiState`（11 字段，`entry/src/main/ets/data/BookInfoEditContract.ets`）+ 13 个界面局部 `@State`（category / customTag / kindEditingIndex / kindEditingText / groupNames / bookTypeMenuVisible / groupPickerVisible / saving / changeCoverVisible / collapsedHeader / headerFraction / keyboardHeight / dragFrom） | — | ✓ 已按第十一表 cache 页的同一范式落地：把上游 `BookInfoEditUiState` 的 11 个字段收进单一 `uiState`（`BookInfoEditContract.ets` 逐字段对齐上游，含 `book`），页面只留 `dispatch(intent)` 一个入口 + 7 个 setter；ArkTS 的 `@State` 只跟踪一层，所以每次变更都整体替换（clone-replace），与 `ProfileSubPages.ets:7257` 的注释同因。剩余 13 个 `@State` 是纯界面局部态（下拉展开、编辑中索引、键盘高度、折叠进度、拖拽起点等），上游对应的是 Composable 里的 `remember` 而非 ViewModel 字段，不属本行范围。上机复验：书名输入 `X` 即时回显、书籍类型切「音频」后回显、标签 `TestTag` 加入后渲染、固定类型开关勾选、保存后详情页书名含 `X` 且标签为 `TestTag`；重置按钮改走 `dispatch(ResetKinds)` 后标签清空（回到 `originalKindList`）。 |
 | I-2 | 书籍类型枚举 | `BookInfoEditViewModel.kt:31-35` `enum class BookInfoEditType { TEXT, AUDIO, IMAGE }` | `BookInfoEditPage.ets:1` `import { Book, BookMediaType, displayIntroOf } from '../model/Book';`（复用 `'text' \| 'audio' \| 'image'`） | — | ✓ |
 | I-3 | 载入来源 | `BookInfoEditViewModel.kt:59-85` `fun loadBook(bookUrl: String) { execute { book = bookRepository.getBook(bookUrl); ... } }` | `BookInfoEditPage.ets:100-121` `aboutToAppear(): void { this.resetFromBook(); }` → `private resetFromBook(): void {` 从 `@Prop book` 取 | — | ✓ |
 | I-4 | 封面链接取值 | `BookInfoEditViewModel.kt:73` `coverUrl = it.getDisplayCover(),` | `BookInfoEditPage.ets:211` `const customCover: string = this.book.customCoverUri ?? '';` + `:212` `this.coverUrl = customCover.length > 0 ? customCover : (this.book.coverUri ?? '');` | — | ✓ 取显示封面（`customCoverUri` 优先，对齐 `Book.kt:183 getDisplayCover()`） |
@@ -168,7 +175,7 @@
 | I-12 | 五个字段 setter | `BookInfoEditViewModel.kt:91-109` `onNameChange` / `onAuthorChange` / `onCoverUrlChange` / `onIntroChange` / `onRemarkChange` 五个 fun | `BookInfoEditPage.ets:803/:805/:807/:815/:818` 直接 `this.xxx = value` | — | ✓ |
 | I-13 | 标签变更统一去重 | `BookInfoEditViewModel.kt:111-113` `fun onKindListChange(kindList: List<String>) { _uiState.value = _uiState.value.copy(kindList = kindList.distinct()) }` | `BookInfoEditPage.ets:342` `private setKindList(next: string[]): void`：去重 + `animateTo` 整体替换；拖动（`:551`）、重置（`:555`）、对话框确认（`:391`）、删除（`:401`）全部走它 | — | ✓ 去重收到统一 setter，不再只在对话框确认时做 |
 
-## 十、保存链路
+### J、保存链路
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -188,11 +195,38 @@
 | J-14 | 保存防重入 | `BookInfoEditViewModel.kt:128` `execute {`（协程串行） | `BookInfoEditPage.ets:290/:291/:298` `saving` 三处（进入判重、置真、复位） | — | ✓ |
 | J-15 | 选图落盘 | `BookInfoEditViewModel.kt:166-190` `fun coverChangeTo(context: Context, uri: Uri)` → `covers` 目录 + `MD5Utils.md5Encode` 命名 | `Index.ets:10459` `private async chooseBookCover()` → `BookRepository.chooseCustomCover` | — | ✓ |
 
----
+## 四、汇总
 
-## H、收尾
+| 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A、页面骨架与顶栏 | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| B、封面行与封面动作 | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| C/D、书籍类型下拉与固定类型开关 | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| E、知识卡与知识面板 | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| F、文本字段与分组多选 | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| G、我的标签编辑器 | 16 | 15 | 0 | 0 | 0 | 1 | 93.8% |
+| H、标签编辑对话框 | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| **前端小计** | **78** | **77** | **0** | **0** | **0** | **0** | **98.7%** |
+| I、状态载入与字段动作 | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
+| J、保存链路 | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
+| **后端小计** | **28** | **28** | **0** | **0** | **0** | **0** | **100.0%** |
+| **合计** | **106** | **105** | **0** | **0** | **0** | **1** | **99.1%** |
 
-### H.1 统计
+- 三类形态：遗漏 **1** / 自造 **0** / 偏差 **0** / 待确认 **0**。
+- 进 2.4 闸门：**1** 行（= ⚠ + ⚠* + ❓ + 🚫）。
+
+## 五、来源材料
+
+### 5.1 材料清单
+
+| # | 来源文件（原行数） | 原形态 | 提取到本表的行 | 未提取 / 重复说明 |
+| --- | --- | --- | --- | --- |
+| 1 | `property-diff-bookinfoedit.md`（本表前身） | 279 | 原表 9 区域 106 行 | 原表全量保留为本表第二 / 三节；原「H、收尾」统计、结构性结论、查不到的项、实现记录、复查记录、没做的事整体移入 5.2 | — |
+| 2 | `README.md` | 18 | 目录说明 | 目录与文件索引 | 未逐行提取 |
+
+### 5.2 沿革：实现与复查记录
+
+#### H.1 统计
 
 | 项 | 值 |
 | --- | --- |
@@ -220,7 +254,7 @@
 | 九、状态载入与字段动作 | 13/13 | 100.0% |
 | 十、保存链路 | 15/15 | 100.0% |
 
-### H.2 结构性结论
+#### H.2 结构性结论
 
 本表共 **106** 行属性：一致 **105**、真差距 **0**、轻微 **0**、平台无此 API **1**，一致率 **99.1%**；进 2.4 闸门 **1** 行（唯一一条 G-7 已判定为 🚫 平台缺口，不是待修项）。实现前基线是 **53 / 23 / 30，50.0%，闸门 53**，本轮把 51 条差距做成了 ✓（其中 E-6/E-8 两条是知识库四页由 sheet 改为七个独立页面，B-4 是封面落盘缓存，F-5/F-6 是多行输入框改为随内容自适应，J-11 与 I-1 与 G-8 是判定纠正，C-1 是菜单宽度改为跟随锚点）。
 
@@ -241,11 +275,11 @@
 
 一致率最低的区域：**七、我的标签编辑器** 93.8%（15/16），其余八个区全部 100%。
 
-### H.3 查不到的项
+#### H.3 查不到的项
 
 （无。本表 ❓ 已清零；`ChangeCoverSheet` 与知识库各页本体不属本页，已在「一、基线」写明不比。）
 
-### H.4 复查记录
+#### H.4 复查记录
 
 | 项目 | 证据 |
 | --- | --- |
@@ -273,7 +307,7 @@
 | 引用 | `tmp/_t_ref.py`：引用 249 / 核对 249 / 文件未找到 0 / 行号越界 0 |
 | 格式 | `scripts/md-check.py`：OK [LF / fences 0 / headings 18]，0 FAIL |
 
-### H.5 没做的事
+#### H.5 没做的事
 
 - **G-7 无障碍重排**是本表唯一受平台限制的真实功能缺口（🚫）：`accessibilityCustomActions` 是 `@since 26.0.0`，本仓 `compatibleSdkVersion = 6.0.0(20)`，读屏用户无法用无障碍动作「上移/下移」标签，只能长按拖拽。
 - 其余 105 行全部 ✓，包括原标 ⚠* 的 C-1（控件族不同但行为完整等价，已改判）、G-8（无 `animateItem()` 但有 `animateTo` 等价实现）、I-1（无 ViewModel 但已收敛为单一 `uiState`）、J-11（无条件替换在全部可达路径上等价）、A-1（顶栏模糊早已具备）、B-4（封面落盘缓存已建）、F-5/F-6（多行输入框已改为随内容自适应）。
