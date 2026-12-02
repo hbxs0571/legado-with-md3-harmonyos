@@ -39,6 +39,8 @@
 
 合计 69 份页面级文档（2026-12-02 快照）：书架 24 / 我的 44 / 发现 1 / 首页 0 / 订阅 0。另有 25 个目录 `README.md` 负责登记，不计入份数。
 
+本目录根部还平铺 1 份**全局文档** [`property-diff-architecture.md`](property-diff-architecture.md)：它对照的是两套工程的骨架（导航 / 状态归属 / 契约 / 主题下发 / 数据层 / 领域构件 / 异步 / 网络 / 日志 / 目录），不属于任何一级 Tab，因此不放进 `<tab>/` 子目录，也不计入上面 69 份。
+
 ## 与 `docs/parity/` 七张能力台账的关系
 
 七张能力台账（`BOOKSHELF.md`、`READER-CONFIG.md`、`TXT-READER.md`、`ZIP-BOOKMARK.md`、`ZIP-BOOKSHELF-LAYOUT.md`、`ZIP-COVER.md`、`ZIP-THEME.md`）按**上游功能块**组织，一行一条能力，跨多个页面，**不按页面切分**，因此留在上一级目录不动；`scripts/parity-rows.py` 只扫描 `docs/parity/*.md` 一级文件，本子目录不影响盘面核算。
@@ -64,6 +66,7 @@
 | `../COMPONENT-CATALOG-UI.md` | 本地前端组件与设计令牌清单 |
 | `../COMPONENT-CATALOG-DATA.md` | 本地后端四子域清单 |
 | `../UNMIGRATED-TRIAGE.md` | 155 条未接的十二桶分类与逐条落点 |
+| `./property-diff-architecture.md` | 前后端架构对照表：19 区 59 行，骨架层面对照，不按页面归属 |
 | `../STATUS.md` / `../KEYWORDS.md` | ZIP 兼容总账与对照关键词表 |
 | `../../PLATFORM-GAPS.md` | 平台能力缺口清单 |
 | `../../BUGS.md` | 已知缺陷表 |
