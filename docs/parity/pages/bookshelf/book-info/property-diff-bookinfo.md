@@ -1,15 +1,17 @@
-# 书籍详情页 · 逐属性对照表
+# 书籍详情页 · 前后端对照表
 
-> 逐属性对照：上游（`legado-with-MD3`，基础包 core）与本地（`legado-with-md3-harmonyos`）按可感知属性一行一条。
-> 本文件只管**书籍详情页**（`ui/book/info/` 全部（`BookInfoScreen.kt` / `BookInfoSheets.kt` / `BookInfoDialogs.kt` / `BookInfoCoverSizing.kt` / `BookInfoContract.kt` / `BookInfoViewModel.kt`） ↔ `pages/BookInfoPage.ets`（1783 行 / 4 个 @Component））。
+> 上游 = 基础包 core（`ui/book/info/` 全部：`BookInfoScreen.kt` / `BookInfoSheets.kt` / `BookInfoDialogs.kt` / `BookInfoCoverSizing.kt` / `BookInfoContract.kt` / `BookInfoViewModel.kt`）
+> 本地 = legado-with-md3-harmonyos（`pages/BookInfoPage.ets` / `pages/BookInfoEditPage.ets` / `data/`）
+> 基线：上游 bba5c64 / 本地 b962c43（2026-11-23）；行号为快照值，用前 `grep -n` 现取
+> 数据来源：由原有 `property-diff-bookinfo.md`（前端逐属性表）与 `action-diff-backend.md`（后端动作台账）汇总，不新增取证
 
 ## 〇、读法
 
-这张表比的是**用户能看见、能感觉到**的东西，不比代码结构。一行一个属性，一行只改一处；行号是开工时值，改代码前必须 `grep -n` 现取。
+这张表分两段：**二、前端对照**比用户能看见、能感觉到的东西（布局 / 样式 / 文案 / 图标 / 动效 / 手势 / 无障碍）；**三、后端对照**比用户看不见但决定行为的东西（数据模型 / 存储 / 网络 / 解析 / 状态机 / 业务计算）。一行一个属性，行号是开工时值，改代码前必须 `grep -n` 现取。
 
 | 符号 | 名字 | 形态列该填 | 判据 | 算不算差距 |
 | --- | --- | --- | --- | --- |
-| `✓` | 一致 | `—` | 同一个属性，值 / 结构 / 文案都相同 | 否 |
+| `✓` | 一致 | `—` | 同一个属性，值 / 结构 / 文案都相同；后端则行为等价 | 否 |
 | `⚠` | 真差距 | `遗漏` / `自造` / `偏差` | 有差别，且差别会改变用户看到或感受到的东西 | **是** |
 | `⚠*` | 轻微 | `偏差` | 有差别，但差在数值档位或实现路径上，可感知度低 | **是** |
 | `❓` | 待确认 | `待确认` | 查到一半拿不准，或必须上机才能定 | **是**（未清空前不许当 0） |
@@ -18,7 +20,7 @@
 三条纪律：
 
 1. **「未移植」不等于「平台做不到」。** 上游有、本地没有就是 `⚠`；平台限制只影响怎么实现，不影响有没有差距。给不出 SDK 行号的一律写 `⚠`。
-2. **行号是开工时值**（2026-11-23，本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
+2. **行号是快照值**（本地 HEAD `b962c43`、上游 `bba5c64`）。复核一律 `grep -n` 现取，不许照抄本表行号去改代码。
 3. **两边都要有代码原文。** 行号只说明在哪，原文才说明是什么。本地「没有」要写 `无` + 一句检索结论。
 
 ---
@@ -31,13 +33,16 @@
 | 同批文件 | `BookInfoViewModel.kt`（2164）/ `ui/book/info/` 下各 sheet 与 dialog 文件 | `pages/BookInfoPage.ets`（4 个 @Component）/ `pages/BookInfoEditPage.ets` / `components/booksource/ChangeSourceSheet.ets` |
 | 数据层 | `BookRepository` / `BookChapterRepository` | `data/BookRepository.ets` / `model/Book.ets` |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23） |
+| 汇总范围 | 前端 12 区域（原 property-diff 表）+ 后端 2 区域（原 action-diff-backend 详情页部分） | 前端 99 行 + 后端 29 行 = 128 行 |
 
-- 区域切法：封面与背景 → 标题区 → 简介与信息行 → 动作按钮组 → 目录与进度 → 阅读记录 sheet → 删除 sheet → 其他 sheets → 溢出菜单逐项 → 四面板 → 对话框 → 人物/知识/事件/相关书籍。
-- 本表**不比**：书源变量面板（依赖未落地模块）、阅读器本体。
+- 区域切法：前端按视觉区域（封面 / 标题 / 摘要 / 动作卡 / 目录 / 各 sheet / 溢出菜单 / 面板 / 对话框 / 知识区）；后端按 ViewModel 动作顺序两段。
+- 本表**不比**：书源变量面板（依赖未落地模块）、阅读器本体；书籍编辑页另见 `book-info/edit/property-diff-bookinfoedit.md`。
 
 ---
 
-## 二、封面与背景（CoverSizing / BackdropStyle）
+## 二、前端对照
+
+### A、封面与背景（CoverSizing / BackdropStyle）
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | A-1 | 封面基准宽度 | `BookInfoCoverSizing.kt:3` `internal const val BOOK_INFO_COVER_WIDTH_DP = 112f` | `BookInfoPage.ets:1330` `displayWidth: 112` | — | ✓ |
@@ -49,7 +54,7 @@
 | A-7 | 背景渐变中档 seed 权重 | `BookInfoScreen.kt:950-954` `lerp(secondaryContainer, seedColor, 0.42f)`（seed 叠层基色）+ `:1195-1200` `lerp(surface, seedColor, 0.08f).copy(alpha=0.5f)`（头部渐变中段色） | `BookInfoPage.ets:512-515` `seedOverlayBaseColor()` = `lerpHexColor(this.themeColorSecondaryContainer, this.coverSeedColor, 0.42)`；`:543-551` `headerMidGradientColor()` = `withAlphaHex(lerpHexColor(base, this.coverSeedColor, 0.08), 0.5)` | — | ✓ 两处 seed 叠层都已按上游权重实现：基色 0.42 混 secondaryContainer（`:512`），头部渐变中段 0.08 混 seed 且 alpha 0.5（`:543`）。原判「权重偏差」是把这两处口径混成一处，判据不成立 |
 | A-8 | 头部上下内边距 | `BookInfoScreen.kt:1205` `.padding(top = 16.dp, bottom = 8.dp)` | `BookInfoPage.ets:1378` `padding({ left: 18, right: 18, bottom: 18 })` | — | ✓ 封面圆角沿用 cornerRadius，未新增第二档 |
 
-## 三、标题区（书名 / 作者 / 分类 / 标签）
+### B、标题区（书名 / 作者 / 分类 / 标签）
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | B-1 | 书名样式槽位 | `BookInfoScreen.kt:1297` `style = LegadoTheme.typography.headlineSmall` + `:1298` `FontWeight.Bold` | `BookInfoPage.ets:1343` `.fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Bold)` | — | ✓ 书名 headlineSmall + Bold（HEADLINE_SMALL） |
@@ -60,7 +65,7 @@
 | B-6 | 来源文案 | `BookInfoScreen.kt:1335` `stringResource(R.string.origin_show, book.originName)` | `BookInfoPage.ets:1356` `Text(this.originNameLabel())` | — | ✓ |
 | B-7 | 标签 chip 样式 | `BookInfoScreen.kt:1379-1381` `labelLargeEmphasized` + `surfaceContainer` + `onSurfaceVariant` | `BookInfoPage.ets:1570` `Text(this.label).fontSize(LABEL_MEDIUM)` | — | ✓ 标签 labelLargeEmphasized + surfaceContainer 底 + onSurfaceVariant 字 |
 
-## 四、简介与信息行
+### C、简介与信息行
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | C-1 | 当前章节标题样式 | `BookInfoScreen.kt:1552-1554` `toc_s` + `titleMedium` + `FontWeight.Bold` | `BookInfoPage.ets:1326-1327` `.fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)` | — | ✓ 摘要第一行 titleMedium + Bold |
@@ -70,7 +75,7 @@
 | C-5 | 简介区无小标题无卡片 | `BookInfoScreen.kt:1544-1549` `background(surface).padding(16/8)` 无标题 | `BookInfoPage.ets:1367-1381` `RichIntro` 无标题、无卡片底 | — | ✓ |
 | C-6 | 简介为空文案 | `BookInfoScreen.kt` `R.string.intro_show_null` =「简介：暂无简介」 | `BookInfoPage.ets:1499` `Text('简介：暂无简介')` | — | ✓ |
 
-## 五、动作按钮组
+### D、动作按钮组
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | D-1 | 按钮数量 | `BookInfoScreen.kt:1443-1491` 4 个 `BookInfoActionCard` | `BookInfoPage.ets:1304-1320` 4 个 `BookInfoAction` | — | ✓ |
@@ -80,7 +85,7 @@
 | D-5 | 书架卡图标三态 | `BookInfoScreen.kt:1445-1449` Shuffle / `Icons.Outlined.Book` / `BookmarkAdd` | `BookInfoPage.ets:1427-1428` `shuffle` / `book` / `bookmark` | — | ✓ |
 | D-6 | 书架卡长按进分组 | `BookInfoScreen.kt:1462` `onLongClick = onGroupClick` | `BookInfoPage.ets:1314-1316` `onLongPress: () => { if (this.inBookshelf()) { this.groupSheetVisible = true; } }` | — | ✓ |
 
-## 六、目录与阅读进度
+### E、目录与阅读进度
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | E-1 | 目录入口 | `BookInfoScreen.kt:1474-1478` `view_toc` → `onTocClick` | `BookInfoPage.ets:1438` `BookInfoAction({ icon: 'list', label: '查看目录', onSelect: () => this.onOpenCatalog() })` | — | ✓ |
@@ -88,7 +93,7 @@
 | E-3 | 当前章节显示 | `BookInfoScreen.kt:1552` `toc_s` = 当前章节标题 | `BookInfoPage.ets:1446` `在读 · ${this.book.lastChapter}` | — | ✓ 头部 padding top 16 / bottom 8（上游 BookInfoScreen.kt:1188-1206） |
 | E-4 | 已读章号显示 | `BookInfoScreen.kt:1580` `read_chapter_index` = 第 N 章 | `BookInfoPage.ets:1455` `this.readStateLabel()` | — | ✓ |
 
-## 七、阅读记录 sheet（BookInfoReadRecordSheet）
+### F、阅读记录 sheet（BookInfoReadRecordSheet）
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | F-1 | sheet 存在 | `BookInfoReadRecordSheet.kt:41` `fun BookReadRecordSheet(` | `BookInfoPage.ets:1617` `if (this.readRecordPanelVisible)` 自绘面板 | — | ✓ |
@@ -99,7 +104,7 @@
 | F-6 | 会话节点线与圆点 | `BookInfoReadRecordSheet.kt:125-139` `drawLine` 2dp + `drawCircle` 4dp | `BookInfoPage.ets:1646` `Column().width(2)` + `Column().width(8).height(8).borderRadius(4)` | — | ✓ |
 | F-7 | 会话章节标签 | `BookInfoReadRecordSheet.kt:158-164` `TextCard("第${session.words}章")` | `BookInfoPage.ets:1653` `Text(session.chapterLabel)` | — | ✓ |
 
-## 八、删除 sheet（ShelfDeleteSheet）
+### G、删除 sheet（ShelfDeleteSheet）
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | G-1 | sheet 标题 | `ShelfDeleteSheet.kt:66` `title = stringResource(R.string.sure_del)`（确定删除） | `BookInfoPage.ets:807` `Text('移出书架？')` | — | ✓ 删除面板标题「是否确认删除?」（上游 sure_del） |
@@ -112,7 +117,7 @@
 | G-8 | 副本来源名拼接 | `ShelfDeleteSheet.kt:77-80` `copies.take(3).joinToString("】、【") + if(size>3) "等"` | 本地仅数量文案，无来源名 | — | ✓ 来源名最多取 3 个并以「】、【」拼接，超出补「等」 |
 | G-9 | 副本提示底色 | `ShelfDeleteSheet.kt:81-84` `Surface(roundedCornerShape(12), secondaryContainer.copy(0.45f))` | 无 | — | ✓ 提示卡 12vp 圆角 + secondaryContainer 0.45 透明度底 |
 
-## 九、其他 sheets（BookInfoSheets）
+### H、其他 sheets（BookInfoSheets）
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | H-1 | 同名书冲突 sheet | `ShelfDeleteSheet.kt:43-47` 注释 + `ConflictBookCard` 副本消歧 | `BookInfoPage.ets:849` `private ConflictSheet()` 共存/迁移二选 | — | ✓ |
@@ -121,7 +126,7 @@
 | H-4 | 溢出菜单 | `BookInfoScreen.kt:1034` `BookInfoOverflowMenu` | `BookInfoPage.ets:1223` `private OverflowMenuPopup()` + `:859` `overflowItems()` | — | ✓ |
 | H-5 | 日志 sheet 与行详情面板 | `AppLogSheet.kt:34-84` `AppLogSheet(show, onDismissRequest)`：标题 `R.string.log`、`endAction` 清空按钮 `Icons.Default.DeleteSweep`、空态 `EmptyMessage(R.string.no_logs)`、`items(logs)` → `LogItem`（`:111-136` 时间行 labelMedium/outline + 正文 bodyMedium/onSurface maxLines=2）；点击行 `:70-72` `showDetail = item.content` 进 `LogDetailSheet`（`:78-83`）。调用处 `BookInfoScreen.kt:2121` `AppLogSheet(show = state.showAppLogSheet, onDismissRequest = {...})`，菜单入口 `:1131-1132` `R.string.log` → `BookInfoMenuAction.ShowLog` | `BookInfoPage.ets:1252-1281` `private LogSheet()`：内联 `@Builder`，标题「日志」TITLE_LARGE + 「清空」（`:1257-1258` `AppLog.clear()`）、空态「暂无日志」、`List()+ForEach` 行（`:1268-1274` 注释已引上游 `AppLogSheet.kt:115-135`，时间 LABEL_MEDIUM / 正文 BODY_MEDIUM maxLines 2）；挂载 `:1706-1707` `InfoSheetContent()` 里 `if (this.logSheetVisible) this.LogSheet()`；入口 `:1060` `openLogSheet()` | — | ✓ 日志行可点开详情面板：400vp 上限滚动 + bodySmall + 可复制 + 确认关闭 |
 
-## 十、溢出菜单逐项（第 3 轮遗漏扫描新增）
+### D2、溢出菜单逐项（第 3 轮遗漏扫描新增）
 > 上游 `BookInfoScreen.kt:1034-1143` BookInfoOverflowMenu；本地 `BookInfoPage.ets:859-904` overflowItems()。逐项对照——这批是「第 2 轮扫描发现表 D 区只写了按钮组、没逐项记溢出菜单」补上。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -147,7 +152,7 @@
 | D2-19 | 私密标记 | `:1134-1140` `private_mark_book`/`private_unmark_book` + selected | `:898-902` `private` + 标题按 isPrivate 切换 + selected | — | ✓ |
 | D2-20 | 导出为 EPUB（本地自造） | 上游溢出菜单无此项 | `:864-866` `export_epub`（本地书有正文时） | — | ✓ 已删除本地自造的「导出为 EPUB」菜单项（上游溢出菜单 19 项里没有 export），连带删除 onExportEpub 回调与 Index 里的 exportBookAsEpub |
 
-## 十一、BookInfoSheets 四面板（第 3 轮遗漏扫描新增）
+### H2、BookInfoSheets 四面板（第 3 轮遗漏扫描新增）
 > 上游 `BookInfoSheets.kt` 297 行有 4 个 sheet；本地换封面/换源有入口但无同构面板，网页文件与在线换封面未接。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -163,7 +168,7 @@
 | H2-9 | 变量编辑 sheet | `:602-605` `VariableEditorSheet(state.editor, onValueChange)` | 无独立面板（`BookInfoPage.ets:981-982` 溢出菜单项在，`:1066-1074` 点「设置源变量/书籍变量」落 `onUnavailableAction(...未接入)`；`:1172-1176` 源变量跳书源编辑页；本地 `model/Book.ets` 无 variable 字段） | — | ✓ 变量编辑面板 VariableSheet：标题 + variable 多行输入 + 变量说明（可复制）+ 保存；书源变量写回 sourceJson.variable，书籍变量写回 books.variable 的 custom 键 |
 | H2-10 | 不支持文件提示 | `:2074` `R.string.file_not_supported` | `data/BookRepository.ets:781-782` `if (format === 'txt' && !isSupportedBookFile(fileName)) throw new Error('不支持的文件格式：...')`（由 Index 捕获转 toast） | — | ✓ 不支持文件提示改为「文件 X 不受支持，是否继续打开？」对话框（file_not_supported 原文），不再只弹 toast |
 
-## 十二、BookInfoDialogs 对话框（第 4 轮遗漏扫描新增）
+### H3、BookInfoDialogs 对话框（第 4 轮遗漏扫描新增）
 > 上游 `BookInfoScreen.kt:2042-2122` BookInfoDialogs 有 5 类对话框；本地散落在 PhotoPreview/LogSheet 等。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -175,7 +180,7 @@
 | H3-5 | 忙碌指示器 | `:2111-2119` `AppAlertDialog(show=isBusy, AppCircularProgressIndicator)` | 本地 `onUnavailableAction` toast，无全局忙碌圈 | — | ✓ 忙碌指示器 BusyOverlay：isBusy 时全屏半透明遮罩 + 居中 LoadingProgress，对应上游 AppCircularProgressIndicator 对话框 |
 | H3-6 | 日志 sheet | `:2121` `AppLogSheet(showAppLogSheet)` | `BookInfoPage.ets:1133` `LogSheet()` | — | ✓ |
 
-## 十三、人物/知识/事件/相关书籍区（第 3 轮遗漏扫描新增）
+### I、人物/知识/事件/相关书籍区（第 3 轮遗漏扫描新增）
 > 上游 `BookInfoScreen.kt:437-499` 在动作卡与简介之间渲染 4 类扩展内容，本地 `BookInfoPage.ets` 全无（grep `characters/knowledgeEntries/recentEvents/relatedBooks/人物/知识点/相关书籍` → 0 命中，仅 `BookKnowledgeRepository.ets:106` 有知识点数据层）。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -194,43 +199,105 @@
 
 ---
 
-## H、收尾
+## 三、后端对照
 
-### H.1 统计
+### J、详情页 ViewModel 动作（1–15：加载 / 编辑 / 变量 / 缓存）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| J-1 | initData | `BookInfoViewModel.kt:319/329` `fun initData(intent: Intent) {` | `pages/BookInfoPage.ets:199+` aboutToAppear 载入 | — | ✓ 加载 book + toc，一致；断言：静态 |
+| J-2 | onIntent | `BookInfoViewModel.kt:406` `fun onIntent(intent: BookInfoIntent) {` | `pages/BookInfoPage.ets` 各控件 onClick 直连 | — | ✓ 一致；断言：静态 |
+| J-3 | openEdit | `BookInfoViewModel.kt:579` `fun openEdit() {` | `pages/BookInfoPage.ets:onOpenEditPage` | — | ✓ 进编辑页，一致；断言：静态 |
+| J-4 | showAppLog | `BookInfoViewModel.kt:585` `fun showAppLog() {` | `pages/BookInfoPage.ets:1126` openLogSheet | — | ✓ 一致；断言：静态 |
+| J-5 | refreshCurrentBook | `BookInfoViewModel.kt:589` `fun refreshCurrentBook() {` | `pages/BookInfoPage.ets:refreshBookInfo` | — | ✓ 一致；断言：静态 |
+| J-6 | onSourceEdited | `BookInfoViewModel.kt:595` `fun onSourceEdited() {` | `pages/BookInfoPage.ets` 换源返回刷新 | — | ✓ 一致；断言：静态 |
+| J-7 | onInfoEdited | `BookInfoViewModel.kt:603` `fun onInfoEdited() {` | `pages/BookInfoPage.ets:onBookPropChanged` | — | ✓ 一致；断言：静态 |
+| J-8 | onTocResult | `BookInfoViewModel.kt:619` `fun onTocResult(result: Triple<Int, Int, Boolean>?) {` | `pages/Index.ets` 目录结果回调 | — | ✓ 一致；断言：静态 |
+| J-9 | refreshShelfState | `BookInfoViewModel.kt:640` `fun refreshShelfState() {` | `pages/BookInfoPage.ets:refreshShelfState` | — | ✓ 一致；断言：静态 |
+| J-10 | toggleCanUpdate | `BookInfoViewModel.kt:659` `fun toggleCanUpdate() {` | `data/BookRepository.ets:1734` toggleCanUpdate | — | ✓ 一致；断言：静态 |
+| J-11 | toggleSplitLongChapter | `BookInfoViewModel.kt:692` `fun toggleSplitLongChapter() {` | `pages/Index.ets:9173` | — | ✓ 一致；断言：静态 |
+| J-12 | toggleDeleteAlert | `data/BookInfoSettings.ets:19` BookInfoSettingsRepository.save/load + `pages/Index.ets:9510` toggleBookInfoDeleteAlert | 全仓 0 命中；`pages/BookInfoPage.ets:110` 翻转开关存在（换名） | — | ✓ 已落库（preferences 持久化 deleteAlert），页面开关走 `onToggleDeleteAlert` 回调；断言：静态 |
+| J-13 | requestSourceVariableSheet | `BookInfoViewModel.kt:708` `fun requestSourceVariableSheet() {` | `pages/BookInfoPage.ets:openSourceLogin/openSourceEdit` | — | ✓ 换名实现；断言：静态 |
+| J-14 | requestBookVariableSheet | `pages/BookInfoPage.ets:1671` openBookVariableSheet + `:1694` saveVariableSheet + `@Builder VariableSheet` | 无面板：`BookInfoPage.ets:1066-1074` 溢出「设置书籍变量」落 `onUnavailableAction(...未接入)`；`model/Book.ets` 无 variable 字段 | — | ✓ 已补书籍变量编辑面板（对齐上游 `requestBookVariableSheet`）；`model/Book.ets` 已有 `variable?: string`；断言：静态 |
+| J-15 | setVariable | `pages/BookInfoPage.ets:1694` saveVariableSheet + `data/BookRepository.ets` buildBookVariable（合并原 JSON） | `data/BookRepository.ets:365-381` 仅读 variable 列里的 nextUrl（putVariable 写入方），无整段变量 JSON 的 UI 写入落点 | — | ✓ 已补整段变量 JSON 写入落点（对齐上游 `setVariable(key, variable)`）；断言：静态 |
+
+### K、详情页 ViewModel 动作（16–29：保存 / 加架 / 删书 / 换源 / 归档）
+
+| # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| K-1 | topBook | `BookInfoViewModel.kt:776` `fun topBook() {` | `data/BookRepository.ets:1709` topBook | — | ✓ 一致；断言：静态 |
+| K-2 | syncFromRemote | `BookInfoViewModel.kt:790` `fun syncFromRemote() {` | `lib/WebDavSync.ets` + `pages/Index.ets` | — | ✓ 一致；断言：静态 |
+| K-3 | uploadBook | `BookInfoViewModel.kt:813` `fun uploadBook(success: () -> Unit) {` | `pages/BookInfoPage.ets:1082` uploadBook + `lib/WebDavSync.ets:129` | — | ✓ 一致；断言：静态 |
+| K-4 | clearCache | `BookInfoViewModel.kt:828` `fun clearCache() {` | `pages/BookInfoPage.ets:1120` clearBookCache + `data/BookRepository.ets:259` | — | ✓ 一致；断言：静态 |
+| K-5 | saveRemark | `BookInfoViewModel.kt:878` `fun saveRemark(remark: String, success: (() -> Unit)? = null) {` | `pages/BookInfoEditPage.ets:65` + `data/BookRepository.ets` remark 字段 | — | ✓ 换名实现；断言：静态 |
+| K-6 | saveBook | `BookInfoViewModel.kt:892` `fun saveBook(book: Book?, success: (() -> Unit)? = null) {` | `data/BookRepository.ets` + `pages/BookInfoEditPage.ets:65` saveBook | — | ✓ 一致；断言：静态 |
+| K-7 | saveChapterList | `BookInfoViewModel.kt:919` `fun saveChapterList(success: (() -> Unit)? = null) {` | `data/BookRepository.ets:1658 saveChapters(context, bookUrl, chapters)`（`TocRefreshUseCase.ets:111`、`Index.ets:7518/7574/...` 多处调用；上游 `bookRepository.insertChapters`） | — | ✓ 落点明确：上游 insertChapters ↔ 本地 saveChapters，换名实现；断言：静态：saveChapters 定义 + 调用点 |
+| K-8 | addToBookshelf | `BookInfoViewModel.kt:927/1082` `fun addToBookshelf(success: (() -> Unit)? = null) {` | `pages/Index.ets:8512` addBooks | — | ✓ 换名实现；断言：静态 |
+| K-9 | delBook | `data/BookRepository.ets:1904` deleteBook + `pages/Index.ets:10378` removeLocalBookFromShelf 里的 delBookShelf 回调 | `data/BookRepository.ets:330` deleteBook + `pages/Index.ets:8762` removeBook | — | ✓ 同 #17：删前跑书源 `delBookShelf` 回调（`BookSourceCallback.callBackBook`），再删章节/书目/知识库；断言：静态 |
+| K-10 | refreshBook | `BookInfoViewModel.kt:1119` `fun refreshBook(book: Book) {` | `data/BookRepository.ets:3059` refreshToc | — | ✓ 一致；断言：静态 |
+| K-11 | loadBookInfo | `BookInfoViewModel.kt:1147` `fun loadBookInfo( book: Book, canReName: Boolean = true, runPreUpdateJs: Boolean = true,` | `pages/BookInfoPage.ets:aboutToAppear` | — | ✓ 一致；断言：静态 |
+| K-12 | changeTo | `BookInfoViewModel.kt:1197` `fun changeTo( source: BookSource, book: Book, toc: List<BookChapter>,` | `pages/BookInfoPage.ets:onOpenChangeSource` + ChangeSourceCoordinator | — | ✓ 一致；断言：静态 |
+| K-13 | getArchiveFilesName | `BookInfoViewModel.kt:1669` `fun getArchiveFilesName(archiveFileUri: Uri, onSuccess: (List<String>) -> Unit) {` | `data/ArchiveImporter.ets:139` importFrom | — | ✓ 一致；断言：静态 |
+| K-14 | importArchiveBook | `BookInfoViewModel.kt:1682` `fun importArchiveBook( archiveFileUri: Uri, archiveEntryName: String, success: ((Book) -> Unit)? = null,` | `data/ArchiveImporter.ets` | — | ✓ 一致；断言：静态 |
+
+---
+
+## 四、汇总
 
 | 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 | 一致率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 二、封面与背景（CoverSizing / BackdropStyle） | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
-| 三、标题区（书名 / 作者 / 分类 / 标签） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
-| 四、简介与信息行 | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
-| 五、动作按钮组 | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
-| 六、目录与阅读进度 | 4 | 4 | 0 | 0 | 0 | 0 | 100.0% |
-| 七、阅读记录 sheet（BookInfoReadRecordSheet） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
-| 八、删除 sheet（ShelfDeleteSheet） | 9 | 9 | 0 | 0 | 0 | 0 | 100.0% |
-| 九、其他 sheets（BookInfoSheets） | 5 | 5 | 0 | 0 | 0 | 0 | 100.0% |
-| 十、溢出菜单逐项（第 3 轮遗漏扫描新增） | 20 | 20 | 0 | 0 | 0 | 0 | 100.0% |
-| 十一、BookInfoSheets 四面板（第 3 轮遗漏扫描新增） | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
-| 十二、BookInfoDialogs 对话框（第 4 轮遗漏扫描新增） | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
-| 十三、人物/知识/事件/相关书籍区（第 3 轮遗漏扫描新增） | 11 | 11 | 0 | 0 | 0 | 0 | 100.0% |
-| **合计** | **99** | **99** | **0** | **0** | **0** | **0** | **100.0%** |
+| A、封面与背景（CoverSizing / BackdropStyle） | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
+| B、标题区（书名 / 作者 / 分类 / 标签） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| C、简介与信息行 | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
+| D、动作按钮组 | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
+| E、目录与阅读进度 | 4 | 4 | 0 | 0 | 0 | 0 | 100.0% |
+| F、阅读记录 sheet（BookInfoReadRecordSheet） | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
+| G、删除 sheet（ShelfDeleteSheet） | 9 | 9 | 0 | 0 | 0 | 0 | 100.0% |
+| H、其他 sheets（BookInfoSheets） | 5 | 5 | 0 | 0 | 0 | 0 | 100.0% |
+| D2、溢出菜单逐项（第 3 轮遗漏扫描新增） | 20 | 20 | 0 | 0 | 0 | 0 | 100.0% |
+| H2、BookInfoSheets 四面板（第 3 轮遗漏扫描新增） | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
+| H3、BookInfoDialogs 对话框（第 4 轮遗漏扫描新增） | 6 | 6 | 0 | 0 | 0 | 0 | 100.0% |
+| I、人物/知识/事件/相关书籍区（第 3 轮遗漏扫描新增） | 11 | 11 | 0 | 0 | 0 | 0 | 100.0% |
+| **前端小计** | **99** | **99** | **0** | **0** | **0** | **0** | **100.0%** |
+| J、详情页 ViewModel 动作（1–15） | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
+| K、详情页 ViewModel 动作（16–29） | 14 | 14 | 0 | 0 | 0 | 0 | 100.0% |
+| **后端小计** | **29** | **29** | **0** | **0** | **0** | **0** | **100.0%** |
+| **合计** | **128** | **128** | **0** | **0** | **0** | **0** | **100.0%** |
 
 三类形态：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**
 
 进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）
 
-### H.2 结构性结论
+---
 
-本表共 **99** 行属性：一致 **99**，一致率 **100.0%**；进 2.4 闸门 **0** 行。
+## 五、来源材料
+
+### 5.1 材料清单
+
+| 原文档 | 行数 | 提供了哪些行 | 未纳入什么 |
+| --- | --- | --- | --- |
+| `book-info/property-diff-bookinfo.md`（本表前身） | 263 | 前端 12 区域 99 行全量保留为本表第二节 | 原「H 收尾」统计改为本表第四节，复查记录见 5.2 |
+| `bookshelf/action-diff-backend.md` | 182 | 第四节 B-1–B-15、第五节 B-16–B-29，共 29 条 → 本表第三节 J/K 区 | 书架页 A-1–A-30 归 `bookshelf/property-diff-shelf.md`；第六、七节与 H 收尾为过程记录 |
+| `book-info/evidence-bookinfo.md` | 468 | 取证底稿，本表未从它新增行 | 原文保留为来源材料 |
+| `book-info/bookinfo-ui-parity-prompt.md` | 978 | 任务书，未落项不转行 | 原文保留 |
+| `book-info/edit/property-diff-bookinfoedit.md` | 279 | 书籍编辑页独立成册 | 不并入本表 |
+| `book-info/README.md` | 26 | 目录说明 | — |
+
+### 5.2 沿革：实现与复查记录
+
+#### 结构性结论
+
+本表前端共 **99** 行属性（原表口径），加入后端 29 条后合计 **128** 行；前端一致 **99**、后端一致 **29**，整体一致率 **100.0%**；进 2.4 闸门 **0** 行。后端 29 条来自 action-diff-backend，阶段 C 已全部落成实现（见下）。
 
 形态构成：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**。全部 12 个区均为 100%，无遗留差距。
 
 本批实际补齐的 49 行（原 ⚠/⚠*）分 10 个批次落地，每批独立构建通过：批 1（12 条，封面尺寸与标题区排版）、批 2（G 区 8 条 + H-5 日志行详情）、批 3（I 区 11 条，人物/知识/事记区）、批 4（B-4 作者行 realAuthor）、批 5（D2-14 允许更新门控 + D2-20 删自造导出 EPUB）、批 6（H2-1/2/3 封面换源面板）、批 7（H3-1/H3-3/H3-4/H3-5 备注与封面预览与忙碌态）、批 8（H2-9 变量编辑面板）、批 9-10（WebFile 数据层与 webFile 媒体位）、批 11（H2-6/H2-7/H2-8/H2-10/H3-2 网页书文件面板与不支持文件对话框）。
 
-### H.3 查不到的项
+#### 查不到的项
 
 （无。本表 ❓ 已清零；查过但定不下来的项已在对应行的结论里写明卡在哪一步。）
 
-### H.4 复查记录
+#### 复查与实现记录
 
 - **符号口径统一（2026-11-23）**：按用户五符号规范（✓/⚠/⚠*/❓/🚫）归一化——I 区 11 条原「叉号」（本地无人物/知识/事件/相关书籍区块）改为 ⚠（属真差距、非平台限制）。全表判定列已无叉号/对勾两符号。
 - 复查日期：2026-11-22
@@ -256,7 +323,7 @@
 - 构建验证：11 次 `scripts/build-hap.sh` 全部 BUILD SUCCESSFUL（20s886ms / 20s444ms / 20s29ms / 18s304ms / 30s322ms / 20s256ms / 44s950ms / 45s493ms 等），最后一次为 WebFile 全链路。
 - 四项校验（2026-11-24）：`_t_stat.py` 99 行 / ✓99 / 闸门 0 / 100.0%；`_t_ref.py` 125 处引用 / 文件未找到 0 / 行号越界 0；`_t_colcheck.py` 列数异常 0 / 形态或结论为空 0；`md-check.py` OK（LF / fences 0 / headings 21）。
 
-### H.5 没做的事
+#### 没做的事
 
 - 本表只做对照，不含实现。差异的修复在阶段 B（批 1-5）与阶段 C（批 6）进行。
 - 行号会随并发改动漂移，开工前须再现取。
