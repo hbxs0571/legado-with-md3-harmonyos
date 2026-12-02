@@ -10,6 +10,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
+| [`property-diff-readaloud.md`](property-diff-readaloud.md) | 朗读设置页前后端逐属性对照（五节模板；前端 105 行 + 后端 99 行 = 204 行） |
 | [`cloudtts-impl-prompt.md`](cloudtts-impl-prompt.md) | 云 TTS（Cloud TTS）实现任务书 —— 引擎、七家 provider、合成器、界面 |
 | [`httptts-evidence.md`](httptts-evidence.md) | httpTTS（在线朗读源与音色）取证材料清单 |
 | [`httptts-impl-prompt.md`](httptts-impl-prompt.md) | 【实现任务】httpTTS（在线朗读源与音色）数据层与 ZIP 双向读写 |
