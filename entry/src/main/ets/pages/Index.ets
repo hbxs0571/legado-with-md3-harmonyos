@@ -11461,6 +11461,20 @@ private canWriteInto(dir: string): boolean {
       this.books = reloaded
         .filter((book: Book) => BookRepository.isPersistableBook(book))
         .filter((book: Book) => book.notShelf !== true);
+      // 详情页的分组多选面板走这条通道（BOOKSHELF.md L340）：落库后要把 `selectedBook`
+      // 换成新对象，否则 `BookInfoPage.book` 仍带着旧 groupNames，重开面板勾选态会消失。
+      // 对齐上游 `BookInfoViewModel.kt:437 SelectGroup` → `saveBook` 更新 `currentBook`。
+      //
+      // 比对必须用 bookUrl 而不是 `book.id`：传进来的 key 就是 bookUrl（完整路径），
+      // 而 `id` 是去掉后缀的文件名派生值，两者永不相等。上游同样按 bookUrl 判
+      // （`BookInfoViewModel.kt:358 getBook(bookUrl)`）。
+      const selectedKey = BookRepository.bookUrlOf(this.selectedBook);
+      if (bookKeys.indexOf(selectedKey) >= 0) {
+        const refreshed = this.books.find((book: Book) => BookRepository.bookUrlOf(book) === selectedKey);
+        if (refreshed !== undefined) {
+          this.selectedBook = BookRepository.copyBook(refreshed);
+        }
+      }
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '移动分组失败');
     }
@@ -15589,6 +15603,17 @@ private canWriteInto(dir: string): boolean {
           // 批8（:1154）：详情页长按书架卡弹分组选择，落库复用书架页同一条通道。
           onSetBooksGroup: (bookKeys: string[], groupName: string) =>
             this.setBooksGroupByKeys(bookKeys, groupName),
+          // H-5（BOOKSHELF.md L340）：多选面板回传分组名数组，走数组版通道。
+          onSetBooksGroups: (bookKeys: string[], groupNames: string[]) =>
+            this.setBooksGroupsByKeys(bookKeys, groupNames),
+          // 分组多选面板内嵌的分组编辑表单，与书架页共用同一批落库方法。
+          onAddGroupDraft: (draft: BookGroupDraft) => this.addBookshelfGroupDraft(draft),
+          onUpdateGroup: (groupId: number, draft: BookGroupDraft) => this.updateBookshelfGroup(groupId, draft),
+          onChooseGroupCover: (groupId: number) => this.chooseBookshelfGroupCover(groupId),
+          onChooseGroupCoverDraft: () => this.chooseBookshelfGroupCoverDraft(),
+          onClearGroupCover: (groupId: number) => this.clearBookshelfGroupCover(groupId),
+          onRemoveGroup: (groupId: number) => this.removeBookshelfGroup(groupId),
+          onApplyTagGroupRules: () => this.applyTagGroupRules(),
           onOpenShelfDuplicate: (bookKey: string) => this.openShelfDuplicate(bookKey),
           onResolveShelfConflict: (existingId: string, mode: string) => {
             if (mode === 'coexist') {

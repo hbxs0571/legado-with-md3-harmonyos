@@ -3,6 +3,9 @@ import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { Book, BookMediaType, bookCoverColor, displayIntroOf, bookHasType,
   BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
+import { BookGroupDraft } from '../model/BookGroup';
+// H-5（BOOKSHELF.md L340）：分组多选面板，对齐上游 `ui/book/info/BookInfoSheets.kt:108-178 GroupSelectSheet`。
+import { GroupSelectSheet } from '../components/booksource/GroupSelectSheet';
 import { BookRepository } from '../data/BookRepository';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookSource } from '../model/BookSource';
@@ -253,6 +256,21 @@ export struct BookInfoPage {
    */
   onSetBooksGroup: (bookKeys: string[], groupName: string) => void =
     (_bookKeys: string[], _groupName: string) => {};
+  /**
+   * H-5 / BOOKSHELF.md L340：分组多选面板的落库通道（上游 `GroupSelectSheet` 回传的是
+   * `selectedGroupId` 掩码，一次写多个分组）。空数组 = 移回未分组。
+   */
+  onSetBooksGroups: (bookKeys: string[], groupNames: string[]) => void =
+    (_bookKeys: string[], _groupNames: string[]) => {};
+  /** 分组增删改：上游 `GroupSelectSheet` 内嵌的 `GroupEditSheet` 自带 ViewModel，本地由宿主提供通道。 */
+  onAddGroupDraft: (draft: BookGroupDraft) => Promise<void> = async (_draft: BookGroupDraft) => {};
+  onUpdateGroup: (groupId: number, draft: BookGroupDraft) => Promise<void> =
+    async (_groupId: number, _draft: BookGroupDraft) => {};
+  onChooseGroupCover: (groupId: number) => Promise<string> = async (_groupId: number) => '';
+  onChooseGroupCoverDraft: () => Promise<string> = async () => '';
+  onClearGroupCover: (groupId: number) => Promise<void> = async (_groupId: number) => {};
+  onRemoveGroup: (groupId: number) => void = (_groupId: number) => {};
+  onApplyTagGroupRules: () => Promise<void> = async () => {};
   /**
    * G-6/G-7：从删除面板的副本提示卡跳到该副本的详情。
    * 对齐上游 `BookInfoScreen.kt:546` `onOpenCopy = { onIntent(BookInfoIntent.OpenShelfDuplicate(it)) }`。
@@ -1161,45 +1179,36 @@ export struct BookInfoPage {
   }
 
   /**
-   * 批8（:1154）：长按书架卡进入的分组选择面板。
-   * 列出全部可见分组 + 「不分组」；点一项即把这本书（bookKeys = [book.id]）挪过去，
-   * 走的是书架页同一个落库通道 `Index.setBooksGroupByKeys`。
+   * 批8（:1154）+ H-5：长按书架卡进入的分组选择面板。
+   *
+   * 上游 `BookInfoScreen.kt:532` 用的是 `GroupSelectSheet`（多选，位掩码加减）；
+   * 本地早期版本落的是单选列表，H-5 起改由公共组件 `GroupSelectSheet` 承载，
+   * 与书架管理页、书架页共用同一份实现。
    */
   @Builder
   private GroupSheet() {
-    Column() {
-      Text('选择分组').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2')
-        .width('100%').margin({ bottom: 4 })
-      Text(`把「${this.book.title}」移动到：`).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-        .width('100%').margin({ bottom: 8 })
-      List() {
-        ForEach(this.groups.filter((group: BookGroup) => group.show), (group: BookGroup) => {
-          ListItem() {
-            Text(group.groupName.length > 0 ? group.groupName : '未命名分组')
-              .fontSize(TITLE_SMALL).fontColor('#ECEEF2').width('100%')
-              .padding({ left: 12, right: 12, top: 12, bottom: 12 })
-              .backgroundColor('#1B1C24').borderRadius(12).margin({ bottom: 8 })
-              .onClick(() => {
-                this.groupSheetVisible = false;
-                this.onSetBooksGroup([this.book.id], group.groupName);
-              })
-          }
-        }, (group: BookGroup) => String(group.groupId))
-        ListItem() {
-          // 空分组名 = 移出分组（BookRepository.setBooksGroup 的口径）。
-          Text('不分组').fontSize(TITLE_SMALL).fontColor('#C5C7D0').width('100%')
-            .padding({ left: 12, right: 12, top: 12, bottom: 12 })
-            .backgroundColor('#14151B').borderRadius(12)
-            .onClick(() => {
-              this.groupSheetVisible = false;
-              this.onSetBooksGroup([this.book.id], '');
-            })
-        }
-      }.width('100%').height(this.groups.length > 5 ? 320 : 200).scrollBar(BarState.Off)
-      Text('取消').fontSize(LABEL_LARGE).fontColor('#C5C7D0').textAlign(TextAlign.Center)
-        .width('100%').padding({ top: 12, bottom: 12 }).backgroundColor('#2A2B33').borderRadius(14)
-        .margin({ top: 12 }).onClick(() => this.groupSheetVisible = false)
-    }.width('100%').padding({ left: 20, right: 20, top: 8, bottom: 24 })
+    GroupSelectSheet({
+      groups: this.groups,
+      currentGroupNames: this.book.groupNames ?? [],
+      books: this.books,
+      onConfirm: (groupNames: string[]) => {
+        this.groupSheetVisible = false;
+        // 必须传 bookKey（contentPath/原路径）而不是 book.id：仓储侧 `setBooksGroups`
+        // 的 SQL 是 `WHERE bookUrl = ?`，bookUrl 列存的是完整路径；book.id 是去掉后缀的
+        // 文件名派生值，两者永远匹配不上，UPDATE 会静默影响 0 行（勾选重开就丢）。
+        // 书架页同一条通道传的也是 bookKey（BookshelfPage.ets:1097 bookKey）。
+        this.onSetBooksGroups([this.bookKey(this.book)], groupNames);
+      },
+      onCancel: () => { this.groupSheetVisible = false; },
+      onMessage: (message: string) => this.onUnavailableAction(message),
+      onAddGroupDraft: (draft: BookGroupDraft) => this.onAddGroupDraft(draft),
+      onUpdateGroup: (groupId: number, draft: BookGroupDraft) => this.onUpdateGroup(groupId, draft),
+      onChooseGroupCover: (groupId: number) => this.onChooseGroupCover(groupId),
+      onChooseGroupCoverDraft: () => this.onChooseGroupCoverDraft(),
+      onClearGroupCover: (groupId: number) => this.onClearGroupCover(groupId),
+      onRemoveGroup: (groupId: number) => this.onRemoveGroup(groupId),
+      onApplyTagGroupRules: () => this.onApplyTagGroupRules()
+    })
   }
 
   /** 书名长按菜单（:296）：搜索书名 + 展开/收起。 */
