@@ -13,6 +13,7 @@
 | [`cover-evidence.md`](cover-evidence.md) | 封面设置（coverConfig）全盘取证 |
 | [`cover-impl-evidence.md`](cover-impl-evidence.md) | 封面设置 r334 收尾逐条验 · 材料包 |
 | [`cover-impl-prompt.md`](cover-impl-prompt.md) | 【实现任务】封面设置（coverConfig）36 行「未接」落地 |
+| [`property-diff-cover.md`](property-diff-cover.md) | 封面设置页前后端对照表（五节模板：前端 63 行 + 后端 53 行） |
 
 ## 约定
 

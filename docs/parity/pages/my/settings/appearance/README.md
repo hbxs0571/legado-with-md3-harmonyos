@@ -11,6 +11,7 @@
 | 文件 | 说明 |
 | --- | --- |
 | [`appearance-impl-prompt.md`](appearance-impl-prompt.md) | 外观页与外观体系实现任务书 |
+| [`property-diff-appearance.md`](property-diff-appearance.md) | 外观页前后端对照表（五节模板：前端 222 行 + 后端 21 行） |
 | [`icon-evidence.md`](icon-evidence.md) | 图标（Icon）语义层 —— 取证文件 |
 | [`icon-impl-prompt.md`](icon-impl-prompt.md) | 图标（Icon）语义层 —— 实现提示词 |
 | [`motion-evidence.md`](motion-evidence.md) | 动效（Motion）全链路取证材料清单 |
