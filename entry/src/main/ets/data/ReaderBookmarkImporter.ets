@@ -1,6 +1,7 @@
 import { Book } from '../model/Book';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
+import { BookRepository } from './BookRepository';
 
 /** 一次导入的结果：新增、覆盖、跳过（匹配不到书或字段非法）。 */
 export interface BookmarkImportOutcome {
@@ -50,7 +51,12 @@ export class ReaderBookmarkImporter {
         bookId: book.id,
         bookName: bookName,
         bookAuthor: bookAuthor,
-        bookUrl: ReaderBookmarkImporter.readString(record, 'bookUrl'),
+        // bookUrl 取本地书的真实路径，不用备份里的值：Android 导出的 bookmark.json 里
+        // 这个字段恒为空串，原样落库会让 ReaderBookmarkRepository.toModel 反推出空 bookId，
+        // 界面按 bookId 过滤时永远看不见这条书签。
+        // 上游同样不靠这个字段关联（BookmarkRepository.flowByBook 按书名+作者查），
+        // 它只是「创建时的源」的指纹，这里回填本地路径语义更完整。
+        bookUrl: ReaderBookmarkImporter.localBookUrl(book, record),
         chapterIndex: ReaderBookmarkImporter.readNumber(record, 'chapterIndex', 0),
         chapterName: ReaderBookmarkImporter.readString(record, 'chapterName'),
         chapterPosition: chapterPosition,
@@ -110,7 +116,7 @@ export class ReaderBookmarkImporter {
         bookId: book.id,
         bookName: bookName,
         bookAuthor: bookAuthor,
-        bookUrl: ReaderBookmarkImporter.readString(record, 'bookUrl'),
+        bookUrl: ReaderBookmarkImporter.localBookUrl(book, record),
         chapterIndex: ReaderBookmarkImporter.readNumber(anchor, 'chapterIndex', 0),
         chapterName: ReaderBookmarkImporter.readString(record, 'chapterName'),
         chapterPosition: chapterPosition,
@@ -147,6 +153,22 @@ export class ReaderBookmarkImporter {
     const exact = books.find((book: Book) => book.title === bookName && book.author === bookAuthor);
     if (exact !== undefined) { return exact; }
     return books.find((book: Book) => book.title === bookName);
+  }
+
+  /**
+   * 决定一条导入记录落库时写什么 bookUrl。
+   *
+   * 优先用备份里的值（换源后它记的是创建时的源，有溯源价值），备份里为空
+   * （Android 导出的 bookmark.json 恒为空）时回填本地书的真实路径。
+   * 回填是必需的：本地 `ReaderBookmarkRepository.toModel` 靠 bookUrl 反推 bookId，
+   * 而阅读页书签面板按 `bookmark.bookId === selectedBook.id` 过滤 —— 写空串会让
+   * 导入进来的书签在界面上永远看不见。上游不靠这个字段关联（`flowByBook` 按书名+作者查），
+   * 所以回填不改变任何上游语义，只是补上本地实现所需的信息。
+   */
+  private static localBookUrl(book: Book, record: Record<string, Object>): string {
+    const fromBackup = ReaderBookmarkImporter.readString(record, 'bookUrl');
+    if (fromBackup.length > 0) { return fromBackup; }
+    return BookRepository.bookUrlOf(book);
   }
 
   /**

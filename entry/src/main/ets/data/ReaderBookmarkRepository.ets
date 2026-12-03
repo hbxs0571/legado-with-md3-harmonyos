@@ -3,6 +3,7 @@ import { Bookmark } from './entities/Bookmark';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { BookmarkDao } from './dao/BookmarkDao';
 import { RdbQuery } from './RdbQuery';
+import { BookRepository } from './BookRepository';
 
 /**
  * 书签仓储。
@@ -107,14 +108,15 @@ export class ReaderBookmarkRepository {
 
   /**
    * 从 bookUrl 反推 bookId。
-   * 本地书的 bookUrl 是 <filesDir>/books/<bookId>.txt，取文件名去后缀即可；
-   * 从 Android 导入的书 bookUrl 是原始路径，退而取文件名本身。
+   *
+   * 必须与 `Book.id` 的派生口径完全一致，否则界面按 `bookmark.bookId === book.id`
+   * 过滤时会漏掉书签。统一走 `BookRepository.bookIdFromUrl`：取文件名末段、
+   * 去掉最后一个 `.` 及之后（`.txt` / `.epub` / `.pdf` 等一视同仁）。
+   * 早先这里只去 `.txt`，导致 epub 等非 txt 书的书签 bookId 带着扩展名、永远匹配不上。
    */
   private static bookIdFromBookUrl(bookUrl: string): string {
     if (bookUrl.length === 0) { return ''; }
-    const slash = bookUrl.lastIndexOf('/');
-    const fileName = slash >= 0 ? bookUrl.substring(slash + 1) : bookUrl;
-    return fileName.endsWith('.txt') ? fileName.substring(0, fileName.length - 4) : fileName;
+    return BookRepository.bookIdFromUrl(bookUrl);
   }
 
   /**

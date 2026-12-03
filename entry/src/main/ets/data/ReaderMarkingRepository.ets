@@ -4,6 +4,7 @@ import { util } from '@kit.ArkTS';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
 import { BookMarking } from './entities/BookMarking';
 import { BookMarkingDao } from './dao/BookMarkingDao';
+import { BookRepository } from './BookRepository';
 
 /** 上游 TextProcessAnchor，存进 anchorJson 做章节内定位。 */
 interface MarkingAnchor {
@@ -226,11 +227,16 @@ export class ReaderMarkingRepository {
     };
   }
 
+  /**
+   * 从 bookUrl 反推 bookId。
+   *
+   * 与 `ReaderBookmarkRepository.bookIdFromBookUrl` 同口径，统一走
+   * `BookRepository.bookIdFromUrl`：取文件名末段、去掉最后一个 `.` 及之后。
+   * 早先这里只去 `.txt`，epub/pdf 等书的划线 bookId 带着扩展名、与 `Book.id` 对不上。
+   */
   private static bookIdFromBookUrl(bookUrl: string): string {
     if (bookUrl.length === 0) { return ''; }
-    const slash = bookUrl.lastIndexOf('/');
-    const fileName = slash >= 0 ? bookUrl.substring(slash + 1) : bookUrl;
-    return fileName.endsWith('.txt') ? fileName.substring(0, fileName.length - 4) : fileName;
+    return BookRepository.bookIdFromUrl(bookUrl);
   }
 
   /** `#RRGGBB` / `#AARRGGBB` 转 ARGB 整数；解析失败回退默认绿色。 */

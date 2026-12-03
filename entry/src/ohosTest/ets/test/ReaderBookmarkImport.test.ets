@@ -82,7 +82,7 @@ export default function readerBookmarkImportTest(): void {
       await ReaderBookmarkRepository.save(context, original);
     });
 
-    it('bookUrl 为空的备份记录落库后 bookId 反推为空串', 0, async (): Promise<void> => {
+    it('bookUrl 为空的备份记录落库后回填本地路径，bookId 不为空', 0, async (): Promise<void> => {
       const context = await resolveContext();
       const books: Book[] = await BookRepository.loadImportedBooks(context);
       if (books.length === 0) {
@@ -104,8 +104,10 @@ export default function readerBookmarkImportTest(): void {
       expect(loaded.length).assertEqual(1);
       const first = loaded[0];
       if (first !== undefined) {
-        // 现状：bookUrl 空 → bookId 空 → 阅读页 filter(bookId === selectedBook.id) 永远不命中
-        expect(first.bookId).assertEqual('');
+        // 导入器回填了本地书的真实 bookUrl，读回时 bookId 与 Book.id 一致，
+        // 阅读页 filter(bookId === selectedBook.id) 才命中。
+        expect(first.bookId).assertEqual(book.id);
+        expect(first.bookUrl.length > 0).assertTrue();
       }
       await ReaderBookmarkRepository.save(context, original);
     });
@@ -119,6 +121,33 @@ export default function readerBookmarkImportTest(): void {
       expect(outcome.added).assertEqual(0);
       expect(outcome.skipped).assertEqual(1);
       expect(merged.length).assertEqual(0);
+    });
+
+    it('非 txt 书的书签 bookId 不带扩展名，与 Book.id 一致', 0, async (): Promise<void> => {
+      const context = await resolveContext();
+      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      if (books.length === 0) {
+        console.info('ReaderBookmarkImport: 书库为空，跳过');
+        return;
+      }
+      const book = books[0];
+      if (book === undefined) { return; }
+      const original: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+
+      // 无论这本书是 .txt 还是 .epub，导入器回填的 bookUrl 经 bookIdFromUrl
+      // 反推后都必须等于 Book.id（后者同样走 bookIdFromUrl，口径统一）。
+      const json = bookmarkRecordJson(book.title, book.author, '', 1700000003000);
+      const outcome: BookmarkImportOutcome = { added: 0, updated: 0, skipped: 0 };
+      const merged = ReaderBookmarkImporter.mergeBookmarks(json, books, [], outcome);
+      await ReaderBookmarkRepository.save(context, merged);
+      const loaded: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      const first = loaded[0];
+      if (first !== undefined) {
+        expect(first.bookId).assertEqual(book.id);
+        // 交叉验证：bookId 里不该残留点号（即没把扩展名带进来）
+        expect(first.bookId.indexOf('.') < 0).assertTrue();
+      }
+      await ReaderBookmarkRepository.save(context, original);
     });
   });
 }
