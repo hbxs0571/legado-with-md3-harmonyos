@@ -1902,6 +1902,9 @@ export class BackupRepository {
         // 逐条解析并导入；非法正则的条目由 ReplaceRuleImporter 计入 skipped 后跳过，
         // 不因为一条坏规则就丢掉整份备份，与上游 Restore 逐条 insert 的语义一致。
         const parsed = ReplaceRuleImporter.parse(text);
+        // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
+        // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉（与 dictRule 分支同理）。
+        await ReplaceRuleRepository.load(context);
         const outcome = await ReplaceRuleRepository.importRules(context, parsed.rules);
         replaceRuleAdded += outcome.added;
         replaceRuleUpdated += outcome.updated;
@@ -1917,6 +1920,9 @@ export class BackupRepository {
           throw new Error(`${entry.name} 超过 32 MB，未恢复 TXT 目录规则`);
         }
         const parsed = TxtTocRuleImporter.parse(text);
+        // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
+        // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉（与 dictRule 分支同理）。
+        await TxtTocRuleRepository.load(context);
         const outcome = await TxtTocRuleRepository.importRules(context, parsed.rules);
         txtTocRuleAdded += outcome.added;
         txtTocRuleUpdated += outcome.updated;
@@ -1931,6 +1937,9 @@ export class BackupRepository {
           throw new Error(`${entry.name} 超过 32 MB，未恢复高亮规则`);
         }
         const parsed = BackupRepository.parseHighlightRules(text);
+        // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
+        // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉（与 dictRule 分支同理）。
+        await ReaderHighlightRuleRepository.load(context);
         const outcome = await ReaderHighlightRuleRepository.importRules(context, parsed.rules);
         highlightRuleAdded += outcome.added;
         highlightRuleUpdated += outcome.updated;
