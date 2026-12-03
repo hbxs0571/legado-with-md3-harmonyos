@@ -1,7 +1,9 @@
 import { DURATION_FADE } from '../components/UiTokens';
-import { AppRoute, Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType, ProfileRoute,
+import { Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType,
   bookRemoteUrl, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT,
   BOOK_TYPE_WEB_FILE } from '../model/Book';
+import { AppRoute } from '../model/AppRoute';
+import { ProfileRoute } from '../model/ProfileRoute';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { ChapterPreDownload } from '../bookSource/ChapterPreDownload';
 import { AppLog } from '../lib/AppLog';

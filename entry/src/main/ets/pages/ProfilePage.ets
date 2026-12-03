@@ -7,7 +7,7 @@ import {
   PROFILE_SECTION_TITLE_SIZE,
   PROFILE_ROW_VERTICAL_PADDING
 } from '../components/ProfileUiMetrics';
-import { ProfileRoute } from '../model/Book';
+import { ProfileRoute } from '../model/ProfileRoute';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { BODY_SMALL } from '../components/typography/TypographyTokens';
 

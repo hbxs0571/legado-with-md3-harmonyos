@@ -23,7 +23,8 @@ import {
   PROFILE_ROW_TITLE_SIZE,
   PROFILE_ROW_VERTICAL_PADDING
 } from '../components/ProfileUiMetrics';
-import { Book, BookChapter, ProfileRoute } from '../model/Book';
+import { Book, BookChapter } from '../model/Book';
+import { ProfileRoute } from '../model/ProfileRoute';
 import { BookGroup } from '../model/BookGroup';
 import { BookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
