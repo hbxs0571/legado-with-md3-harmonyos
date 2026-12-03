@@ -319,16 +319,14 @@ export class CoverAlbumRepository {
   }
 
   /**
-   * 添加图片（上游 addImages :160）：picker 多选 → 复制进 `<albumId>/` → 内容哈希命名
-   * → 追加到当前页签那一套（isDark 决定）。返回实际新增的文件数。
+   * 把一批来源 URI 复制进 `<albumId>/`，按内容哈希命名去重，返回落定的文件名。
+   *
+   * 上游 `copyImages(albumId, images)`（CoverAlbumRepository.kt:303-342）就是这段：
+   * 逐张复制 → 算摘要 → 同名已存在就丢弃临时文件。抽出来是因为两条入口都要用：
+   * `addImages`（picker 多选，UI 直接调）与 `importImages`（网关传入的来源列表）。
    */
-  async addImages(context: Context, albumId: string, isDark: boolean): Promise<number> {
-    const options = new picker.DocumentSelectOptions();
-    options.fileSuffixFilters = ['图片|.png', '图片|.jpg', '图片|.jpeg', '图片|.webp', '图片|.bmp'];
-    options.maxSelectNumber = 9;
-    const uris = await new picker.DocumentViewPicker(context).select(options);
-    if (uris.length === 0) { return 0; }
-
+  private copyImages(context: Context, albumId: string, uris: string[]): string[] {
+    if (uris.length === 0) { return []; }
     const dir = `${this.rootDir(context)}/${albumId}`;
     this.ensureDir(dir);
     const names: string[] = [];
@@ -350,7 +348,41 @@ export class CoverAlbumRepository {
         fileIo.closeSync(source);
       }
     }
+    return names;
+  }
 
+  /**
+   * 添加图片（上游 addImages :160）：picker 多选 → 复制进 `<albumId>/` → 内容哈希命名
+   * → 追加到当前页签那一套（isDark 决定）。返回实际新增的文件数。
+   */
+  async addImages(context: Context, albumId: string, isDark: boolean): Promise<number> {
+    const options = new picker.DocumentSelectOptions();
+    options.fileSuffixFilters = ['图片|.png', '图片|.jpg', '图片|.jpeg', '图片|.webp', '图片|.bmp'];
+    options.maxSelectNumber = 9;
+    const uris = await new picker.DocumentViewPicker(context).select(options);
+    if (uris.length === 0) { return 0; }
+    const names = this.copyImages(context, albumId, uris);
+    return await this.appendImageNames(context, albumId, isDark, names);
+  }
+
+  /**
+   * 按给定来源 URI 导入图片，等价上游 `addImages(albumId, isDark, images)`。
+   *
+   * 与 `addImages` 的区别只是来源不由本方法弹 picker 决定——网关/主题包导入时来源已知。
+   * 复制、去重、落索引的行为完全一致（共用 `copyImages`）。
+   */
+  async importImages(
+    context: Context, albumId: string, isDark: boolean, uris: string[]
+  ): Promise<number> {
+    if (uris.length === 0) { return 0; }
+    const names = this.copyImages(context, albumId, uris);
+    return await this.appendImageNames(context, albumId, isDark, names);
+  }
+
+  /** 把已复制的文件名追加进索引（两套图各自去重），返回实际新增数。 */
+  private async appendImageNames(
+    context: Context, albumId: string, isDark: boolean, names: string[]
+  ): Promise<number> {
     const albums = this.readStored(context);
     const album = albums.find((item: StoredCoverAlbum) => item.id === albumId);
     if (album === undefined) { return 0; }
@@ -362,6 +394,43 @@ export class CoverAlbumRepository {
     this.persist(context, albums);
     await this.load(context);
     return added;
+  }
+
+  /**
+   * 一次性建相册并导入两套图，等价上游 `importAlbum(name, lightImages, darkImages)`（:111-134）。
+   *
+   * 上游失败时会 `File(rootDir, albumId).deleteRecursively()` 清掉半成品目录；本地同样处理，
+   * 否则会留下一个索引里没有、磁盘上占空间的孤儿目录。
+   */
+  async importAlbum(
+    context: Context, name: string, lightUris: string[], darkUris: string[]
+  ): Promise<string> {
+    const id = `album-${Date.now()}-${this.sequence++}`;
+    const lightNames = this.copyImages(context, id, lightUris);
+    const darkNames = this.copyImages(context, id, darkUris);
+    const albums = this.readStored(context);
+    albums.push({ id: id, name: name, lightImages: lightNames, darkImages: darkNames });
+    try {
+      this.persist(context, albums);
+    } catch (error) {
+      const dir = `${this.rootDir(context)}/${id}`;
+      try {
+        if (fileIo.accessSync(dir)) {
+          for (const entry of fileIo.listFileSync(dir)) {
+            const path = `${dir}/${entry}`;
+            if (fileIo.accessSync(path)) { fileIo.unlinkSync(path); }
+          }
+          fileIo.rmdirSync(dir);
+        }
+      } catch (_) {
+        // 清理失败不掩盖原始错误：抛出去的仍是 persist 的那一条。
+      }
+      // ArkTS 只允许 throw Error 实例（arkts-limited-throw），所以重新包一层并保留原消息。
+      throw new Error(error instanceof Error ? error.message : String(error));
+    }
+    this.ensureDir(`${this.rootDir(context)}/${id}`);
+    await this.load(context);
+    return id;
   }
 
   /** 删除单图（上游 removeImage :189）：不弹确认，直接删索引里的项与磁盘文件。 */

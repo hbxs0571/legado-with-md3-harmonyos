@@ -185,6 +185,16 @@ function containsTokenSequence(text: string, term: string): boolean {
   return pattern.test(text);
 }
 
+/** 上游 `normalized.codePoints().toArray().none { Character.isLetter(it) }` 的取反。 */
+function hasAnyLetter(value: string): boolean {
+  for (const character of value) {
+    if (isLetter(character)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 上游 `isPrimarilyLatin(value)`：字母里拉丁字母数 × 2 >= 字母总数。 */
 function isPrimarilyLatin(value: string): boolean {
   let letters: number = 0;

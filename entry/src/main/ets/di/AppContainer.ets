@@ -171,7 +171,101 @@ import { PrivateAccessGateway } from '../domain/gateway/PrivateAccessGateway';
 import { ReadingProgressGatewayImpl } from './gateway/ReadingProgressGatewayImpl';
 import { ReadingProgressGateway } from '../domain/gateway/ReadingProgressGateway';
 import { TranslationSettingsGatewayImpl } from './gateway/TranslationSettingsGatewayImpl';
+import { ReadStyleGateway } from '../domain/gateway/ReadStyleGateway';
+import { ReadStyleGatewayImpl } from './gateway/ReadStyleGatewayImpl';
+import { PlaybackCapsuleGateway } from '../domain/gateway/PlaybackCapsuleGateway';
+import { PlaybackCapsuleGatewayImpl } from './gateway/PlaybackCapsuleGatewayImpl';
+import { MangaReaderDataGateway } from '../domain/gateway/MangaReaderDataGateway';
+import { MangaReaderDataGatewayImpl } from './gateway/MangaReaderDataGatewayImpl';
+import { MangaReaderSession } from '../domain/gateway/MangaReaderSession';
+import { MangaReaderSessionImpl } from './gateway/MangaReaderSessionImpl';
+import { ThemePackageSettingsGateway } from '../domain/gateway/ThemePackageSettingsGateway';
+import { ThemePackageSettingsGatewayImpl } from './gateway/ThemePackageSettingsGatewayImpl';
+import {
+  DirectLinkSettingsGateway,
+  LocalPasswordGateway,
+  OtherConfigSystemGateway
+} from '../domain/gateway/OtherConfigAuxiliaryGateways';
+import { OtherConfigSystemGatewayImpl } from './gateway/OtherConfigSystemGatewayImpl';
+import { LocalPasswordGatewayImpl } from './gateway/LocalPasswordGatewayImpl';
+import { DirectLinkSettingsGatewayImpl } from './gateway/DirectLinkSettingsGatewayImpl';
+import { TranslationCacheGateway } from '../domain/gateway/TranslationCacheGateway';
+import { TranslationCacheGatewayImpl } from './gateway/TranslationCacheGatewayImpl';
+import { AiProfileGateway } from '../domain/gateway/AiProfileGateway';
+import { AiProfileGatewayImpl } from './gateway/AiProfileGatewayImpl';
+import { WebDavBackupGateway } from '../domain/gateway/WebDavBackupGateway';
+import { BackupRestoreGateway } from '../domain/gateway/BackupRestoreGateway';
+import { WebDavBackupGatewayImpl } from './gateway/WebDavBackupGatewayImpl';
+import { BackupRestoreGatewayImpl } from './gateway/BackupRestoreGatewayImpl';
+import { BookCacheDownloadGateway } from '../domain/gateway/BookCacheDownloadGateway';
+import { BookCacheDownloadGatewayImpl } from './gateway/BookCacheDownloadGatewayImpl';
+import { AppUiConfigurationGateway } from '../domain/gateway/AppUiConfigurationGateway';
+import { AppUiConfigurationGatewayImpl } from './gateway/AppUiConfigurationGatewayImpl';
+import { CoverAlbumGateway } from '../domain/gateway/CoverAlbumGateway';
+import { CoverAlbumGatewayImpl } from './gateway/CoverAlbumGatewayImpl';
+import { ReadAloudVoiceGateway } from '../domain/gateway/ReadAloudVoiceGateway';
+import { ReadAloudVoiceGatewayImpl } from './gateway/ReadAloudVoiceGatewayImpl';
+import { ThemeSettingsGateway } from '../domain/gateway/ThemeSettingsGateway';
+import { ThemeSettingsGatewayImpl } from './gateway/ThemeSettingsGatewayImpl';
+import { ReadAloudSettingsGateway } from '../domain/gateway/ReadAloudSettingsGateway';
+import { ReadAloudSettingsGatewayImpl } from './gateway/ReadAloudSettingsGatewayImpl';
+import { ReadSettingsGateway } from '../domain/gateway/ReadSettingsGateway';
+import { ReadSettingsGatewayImpl } from './gateway/ReadSettingsGatewayImpl';
+import { BookshelfSettingsGateway } from '../domain/gateway/BookshelfSettingsGateway';
+import { BookshelfSettingsGatewayImpl } from './gateway/BookshelfSettingsGatewayImpl';
+import { BookshelfAutoGroupPromptGateway } from '../domain/gateway/BookshelfAutoGroupPromptGateway';
+import { BookshelfAutoGroupGateway } from '../domain/gateway/BookshelfAutoGroupGateway';
+import { AiTextGateway } from '../domain/gateway/AiTextGateway';
+import { BookshelfAutoGroupPromptGatewayImpl } from './gateway/BookshelfAutoGroupPromptGatewayImpl';
+import { BookshelfAutoGroupGatewayImpl } from './gateway/BookshelfAutoGroupGatewayImpl';
+import { AiTextGatewayImpl } from './gateway/AiTextGatewayImpl';
+import { DictionaryGateway } from '../domain/gateway/DictionaryGateway';
+import { PrivateContentGateway } from '../domain/gateway/PrivateContentGateway';
+import { ExploreBooksGateway } from '../domain/gateway/ExploreBooksGateway';
+import { BookSearchGateway } from '../domain/gateway/BookSearchGateway';
+import { DictionaryGatewayImpl } from './gateway/DictionaryGatewayImpl';
+import { PrivateContentGatewayImpl } from './gateway/PrivateContentGatewayImpl';
+import { ExploreBooksGatewayImpl } from './gateway/ExploreBooksGatewayImpl';
+import { BookSearchGatewayImpl } from './gateway/BookSearchGatewayImpl';
 import { TranslationSettingsGateway } from '../domain/gateway/TranslationSettingsGateway';
+import { GenerateChapterSummaryUseCase } from '../domain/usecase/GenerateChapterSummaryUseCase';
+import { TranslateChapterUseCase } from '../domain/usecase/TranslateChapterUseCase';
+import { GenerateBookshelfAutoGroupPlanUseCase } from '../domain/usecase/GenerateBookshelfAutoGroupPlanUseCase';
+import { IdentifyBookCharactersUseCase } from '../domain/usecase/IdentifyBookCharactersUseCase';
+import { ResolveBookshelfConflictUseCase } from '../domain/usecase/ResolveBookshelfConflictUseCase';
+import { ChangeBookSourceUseCase } from '../domain/usecase/ChangeBookSourceUseCase';
+import { SaveMarkingUseCase } from '../domain/usecase/SaveMarkingUseCase';
+import { SyncHttpTtsCatalogUseCase } from '../domain/usecase/SyncHttpTtsCatalogUseCase';
+import { SyncReadAloudVoicesUseCase } from '../domain/usecase/SyncReadAloudVoicesUseCase';
+import { HomeDashboardUseCase } from '../domain/usecase/HomeDashboardUseCase';
+import { SaveBookContentProcessUseCase } from '../domain/usecase/SaveBookContentProcessUseCase';
+import { ApplyBookshelfAutoGroupPlanUseCase } from '../domain/usecase/ApplyBookshelfAutoGroupPlanUseCase';
+import { VerifyBookmarkTargetUseCase } from '../domain/usecase/VerifyBookmarkTargetUseCase';
+import { RelocateMarkingTargetUseCase } from '../domain/usecase/RelocateMarkingTargetUseCase';
+import { BatchCacheDownloadUseCase } from '../domain/usecase/BatchCacheDownloadUseCase';
+import { ImportBookshelfUseCase } from '../domain/usecase/ImportBookshelfUseCase';
+import { ExportBookshelfUseCase } from '../domain/usecase/ExportBookshelfUseCase';
+import { ExploreBooksUseCase } from '../domain/usecase/ExploreBooksUseCase';
+import { GetChapterContentUseCase } from '../domain/usecase/GetChapterContentUseCase';
+import { AddToBookshelfUseCase } from '../domain/usecase/AddToBookshelfUseCase';
+import { FindBookshelfConflictUseCase } from '../domain/usecase/FindBookshelfConflictUseCase';
+import { ResolveBookShelfStateUseCase } from '../domain/usecase/ResolveBookShelfStateUseCase';
+import { SaveSearchBooksUseCase } from '../domain/usecase/SaveSearchBooksUseCase';
+import { WebDavBackupUseCase } from '../domain/usecase/WebDavBackupUseCase';
+import { CoverAlbumUseCase } from '../domain/usecase/CoverAlbumUseCase';
+import { CacheBookChaptersUseCase } from '../domain/usecase/CacheBookChaptersUseCase';
+import { DeleteBooksUseCase } from '../domain/usecase/DeleteBooksUseCase';
+import { RemoveBookGroupAssignmentUseCase } from '../domain/usecase/RemoveBookGroupAssignmentUseCase';
+import { UpdateBooksGroupUseCase } from '../domain/usecase/UpdateBooksGroupUseCase';
+import { ClearBookCacheUseCase } from '../domain/usecase/ClearBookCacheUseCase';
+import { BackupRestoreUseCase } from '../domain/usecase/BackupRestoreUseCase';
+import { GetReadingProgressUseCase } from '../domain/usecase/GetReadingProgressUseCase';
+import { UploadReadingProgressUseCase } from '../domain/usecase/UploadReadingProgressUseCase';
+import { AppStartupMaintenanceUseCase } from '../domain/usecase/AppStartupMaintenanceUseCase';
+import { ShrinkDatabaseUseCase } from '../domain/usecase/ShrinkDatabaseUseCase';
+import { AiTaskManager } from '../domain/usecase/AiTaskManager';
+import { BookDomainRepositoryImpl } from '../data/BookDomainRepositoryImpl';
+import { BookDomainRepository } from '../domain/repository/BookDomainRepository';
 
 
 export class AppContainer {
@@ -563,7 +657,7 @@ export class AppContainer {
 
   get httpTts(): HttpTtsRepository {
     if (this.httpTtsRepo === undefined) {
-      this.httpTtsRepo = new HttpTtsRepository();
+      this.httpTtsRepo = new HttpTtsRepository(this.syncHttpTtsCatalog);
     }
     return this.httpTtsRepo;
   }
@@ -1291,7 +1385,625 @@ export class AppContainer {
     return this.translationSettingsGatewayInstance;
   }
 
+  private readStyleGatewayInstance: ReadStyleGateway | undefined = undefined;
+
+  get readStyleGateway(): ReadStyleGateway {
+    if (this.readStyleGatewayInstance === undefined) {
+      this.readStyleGatewayInstance = new ReadStyleGatewayImpl();
+    }
+    return this.readStyleGatewayInstance;
+  }
+
+  private playbackCapsuleGatewayInstance: PlaybackCapsuleGateway | undefined = undefined;
+
+  get playbackCapsuleGateway(): PlaybackCapsuleGateway {
+    if (this.playbackCapsuleGatewayInstance === undefined) {
+      this.playbackCapsuleGatewayInstance = new PlaybackCapsuleGatewayImpl();
+    }
+    return this.playbackCapsuleGatewayInstance;
+  }
+
+  private mangaReaderDataGatewayInstance: MangaReaderDataGateway | undefined = undefined;
+
+  get mangaReaderDataGateway(): MangaReaderDataGateway {
+    if (this.mangaReaderDataGatewayInstance === undefined) {
+      this.mangaReaderDataGatewayInstance = new MangaReaderDataGatewayImpl();
+    }
+    return this.mangaReaderDataGatewayInstance;
+  }
+
+  private mangaReaderSessionInstance: MangaReaderSession | undefined = undefined;
+
+  /**
+   * 漫画阅读会话（上游 `MangaReaderSession`）。构造需要数据网关：
+   * 会话只做「命令 → 状态」的编排，真正的取书/取章/落进度全在 `MangaReaderDataGateway` 里。
+   */
+  get mangaReaderSession(): MangaReaderSession {
+    if (this.mangaReaderSessionInstance === undefined) {
+      this.mangaReaderSessionInstance = new MangaReaderSessionImpl(this.mangaReaderDataGateway);
+    }
+    return this.mangaReaderSessionInstance;
+  }
+
+  private themePackageSettingsGatewayInstance: ThemePackageSettingsGateway | undefined = undefined;
+
+  get themePackageSettingsGateway(): ThemePackageSettingsGateway {
+    if (this.themePackageSettingsGatewayInstance === undefined) {
+      this.themePackageSettingsGatewayInstance = new ThemePackageSettingsGatewayImpl();
+    }
+    return this.themePackageSettingsGatewayInstance;
+  }
+
+  private otherConfigSystemGatewayInstance: OtherConfigSystemGateway | undefined = undefined;
+
+  get otherConfigSystemGateway(): OtherConfigSystemGateway {
+    if (this.otherConfigSystemGatewayInstance === undefined) {
+      this.otherConfigSystemGatewayInstance = new OtherConfigSystemGatewayImpl();
+    }
+    return this.otherConfigSystemGatewayInstance;
+  }
+
+  private localPasswordGatewayInstance: LocalPasswordGateway | undefined = undefined;
+
+  get localPasswordGateway(): LocalPasswordGateway {
+    if (this.localPasswordGatewayInstance === undefined) {
+      this.localPasswordGatewayInstance = new LocalPasswordGatewayImpl();
+    }
+    return this.localPasswordGatewayInstance;
+  }
+
+  private directLinkSettingsGatewayInstance: DirectLinkSettingsGateway | undefined = undefined;
+
+  get directLinkSettingsGateway(): DirectLinkSettingsGateway {
+    if (this.directLinkSettingsGatewayInstance === undefined) {
+      this.directLinkSettingsGatewayInstance = new DirectLinkSettingsGatewayImpl();
+    }
+    return this.directLinkSettingsGatewayInstance;
+  }
+
+  private translationCacheGatewayInstance: TranslationCacheGateway | undefined = undefined;
+
+  get translationCacheGateway(): TranslationCacheGateway {
+    if (this.translationCacheGatewayInstance === undefined) {
+      this.translationCacheGatewayInstance = new TranslationCacheGatewayImpl();
+    }
+    return this.translationCacheGatewayInstance;
+  }
+
+  private aiProfileGatewayInstance: AiProfileGateway | undefined = undefined;
+
+  get aiProfileGateway(): AiProfileGateway {
+    if (this.aiProfileGatewayInstance === undefined) {
+      this.aiProfileGatewayInstance = new AiProfileGatewayImpl();
+    }
+    return this.aiProfileGatewayInstance;
+  }
+
+  private webDavBackupGatewayInstance: WebDavBackupGateway | undefined = undefined;
+
+  get webDavBackupGateway(): WebDavBackupGateway {
+    if (this.webDavBackupGatewayInstance === undefined) {
+      this.webDavBackupGatewayInstance = new WebDavBackupGatewayImpl();
+    }
+    return this.webDavBackupGatewayInstance;
+  }
+
+  private backupRestoreGatewayInstance: BackupRestoreGateway | undefined = undefined;
+
+  get backupRestoreGateway(): BackupRestoreGateway {
+    if (this.backupRestoreGatewayInstance === undefined) {
+      this.backupRestoreGatewayInstance = new BackupRestoreGatewayImpl();
+    }
+    return this.backupRestoreGatewayInstance;
+  }
+
+  private bookCacheDownloadGatewayInstance: BookCacheDownloadGateway | undefined = undefined;
+
+  get bookCacheDownloadGateway(): BookCacheDownloadGateway {
+    if (this.bookCacheDownloadGatewayInstance === undefined) {
+      this.bookCacheDownloadGatewayInstance = new BookCacheDownloadGatewayImpl();
+    }
+    return this.bookCacheDownloadGatewayInstance;
+  }
+
+  private appUiConfigurationGatewayInstance: AppUiConfigurationGateway | undefined = undefined;
+
+  get appUiConfigurationGateway(): AppUiConfigurationGateway {
+    if (this.appUiConfigurationGatewayInstance === undefined) {
+      this.appUiConfigurationGatewayInstance = new AppUiConfigurationGatewayImpl();
+    }
+    return this.appUiConfigurationGatewayInstance;
+  }
+
+  private coverAlbumGatewayInstance: CoverAlbumGateway | undefined = undefined;
+
+  get coverAlbumGateway(): CoverAlbumGateway {
+    if (this.coverAlbumGatewayInstance === undefined) {
+      this.coverAlbumGatewayInstance = new CoverAlbumGatewayImpl();
+    }
+    return this.coverAlbumGatewayInstance;
+  }
+
+  private readAloudVoiceGatewayInstance: ReadAloudVoiceGateway | undefined = undefined;
+
+  get readAloudVoiceGateway(): ReadAloudVoiceGateway {
+    if (this.readAloudVoiceGatewayInstance === undefined) {
+      this.readAloudVoiceGatewayInstance = new ReadAloudVoiceGatewayImpl();
+    }
+    return this.readAloudVoiceGatewayInstance;
+  }
+
+  private themeSettingsGatewayInstance: ThemeSettingsGateway | undefined = undefined;
+
+  get themeSettingsGateway(): ThemeSettingsGateway {
+    if (this.themeSettingsGatewayInstance === undefined) {
+      this.themeSettingsGatewayInstance = new ThemeSettingsGatewayImpl();
+    }
+    return this.themeSettingsGatewayInstance;
+  }
+
+  private readAloudSettingsGatewayInstance: ReadAloudSettingsGateway | undefined = undefined;
+
+  get readAloudSettingsGateway(): ReadAloudSettingsGateway {
+    if (this.readAloudSettingsGatewayInstance === undefined) {
+      this.readAloudSettingsGatewayInstance = new ReadAloudSettingsGatewayImpl();
+    }
+    return this.readAloudSettingsGatewayInstance;
+  }
+
+  private readSettingsGatewayInstance: ReadSettingsGateway | undefined = undefined;
+
+  get readSettingsGateway(): ReadSettingsGateway {
+    if (this.readSettingsGatewayInstance === undefined) {
+      this.readSettingsGatewayInstance = new ReadSettingsGatewayImpl();
+    }
+    return this.readSettingsGatewayInstance;
+  }
+
+  private bookshelfSettingsGatewayInstance: BookshelfSettingsGateway | undefined = undefined;
+
+  get bookshelfSettingsGateway(): BookshelfSettingsGateway {
+    if (this.bookshelfSettingsGatewayInstance === undefined) {
+      this.bookshelfSettingsGatewayInstance = new BookshelfSettingsGatewayImpl();
+    }
+    return this.bookshelfSettingsGatewayInstance;
+  }
+
+  private bookshelfAutoGroupPromptGatewayInstance: BookshelfAutoGroupPromptGateway | undefined = undefined;
+
+  get bookshelfAutoGroupPromptGateway(): BookshelfAutoGroupPromptGateway {
+    if (this.bookshelfAutoGroupPromptGatewayInstance === undefined) {
+      this.bookshelfAutoGroupPromptGatewayInstance = new BookshelfAutoGroupPromptGatewayImpl();
+    }
+    return this.bookshelfAutoGroupPromptGatewayInstance;
+  }
+
+  private bookshelfAutoGroupGatewayInstance: BookshelfAutoGroupGateway | undefined = undefined;
+
+  get bookshelfAutoGroupGateway(): BookshelfAutoGroupGateway {
+    if (this.bookshelfAutoGroupGatewayInstance === undefined) {
+      this.bookshelfAutoGroupGatewayInstance = new BookshelfAutoGroupGatewayImpl();
+    }
+    return this.bookshelfAutoGroupGatewayInstance;
+  }
+
+  private aiTextGatewayInstance: AiTextGateway | undefined = undefined;
+
+  get aiTextGateway(): AiTextGateway {
+    if (this.aiTextGatewayInstance === undefined) {
+      this.aiTextGatewayInstance = new AiTextGatewayImpl();
+    }
+    return this.aiTextGatewayInstance;
+  }
+
+  private dictionaryGatewayInstance: DictionaryGateway | undefined = undefined;
+
+  get dictionaryGateway(): DictionaryGateway {
+    if (this.dictionaryGatewayInstance === undefined) {
+      this.dictionaryGatewayInstance = new DictionaryGatewayImpl();
+    }
+    return this.dictionaryGatewayInstance;
+  }
+
+  private privateContentGatewayInstance: PrivateContentGateway | undefined = undefined;
+
+  get privateContentGateway(): PrivateContentGateway {
+    if (this.privateContentGatewayInstance === undefined) {
+      this.privateContentGatewayInstance = new PrivateContentGatewayImpl();
+    }
+    return this.privateContentGatewayInstance;
+  }
+
+  private exploreBooksGatewayInstance: ExploreBooksGateway | undefined = undefined;
+
+  get exploreBooksGateway(): ExploreBooksGateway {
+    if (this.exploreBooksGatewayInstance === undefined) {
+      this.exploreBooksGatewayInstance = new ExploreBooksGatewayImpl();
+    }
+    return this.exploreBooksGatewayInstance;
+  }
+
+  private bookSearchGatewayInstance: BookSearchGateway | undefined = undefined;
+
+  get bookSearchGateway(): BookSearchGateway {
+    if (this.bookSearchGatewayInstance === undefined) {
+      this.bookSearchGatewayInstance = new BookSearchGatewayImpl();
+    }
+    return this.bookSearchGatewayInstance;
+  }
+
+
+  private bookDomainRepositoryInstance: BookDomainRepository | undefined = undefined;
+
+  get bookDomainRepository(): BookDomainRepository {
+    if (this.bookDomainRepositoryInstance === undefined) {
+      this.bookDomainRepositoryInstance = new BookDomainRepositoryImpl(this.book, this.bookGroup);
+    }
+    return this.bookDomainRepositoryInstance;
+  }
+
+
+  private shrinkDatabaseInstance: ShrinkDatabaseUseCase | undefined = undefined;
+
+  get shrinkDatabase(): ShrinkDatabaseUseCase {
+    if (this.shrinkDatabaseInstance === undefined) {
+      this.shrinkDatabaseInstance = new ShrinkDatabaseUseCase(this.databaseMaintenanceGateway);
+    }
+    return this.shrinkDatabaseInstance;
+  }
+
+
+  private appStartupMaintenanceInstance: AppStartupMaintenanceUseCase | undefined = undefined;
+
+  get appStartupMaintenance(): AppStartupMaintenanceUseCase {
+    if (this.appStartupMaintenanceInstance === undefined) {
+      this.appStartupMaintenanceInstance = new AppStartupMaintenanceUseCase(this.appStartupGateway);
+    }
+    return this.appStartupMaintenanceInstance;
+  }
+
+
+  private uploadReadingProgressInstance: UploadReadingProgressUseCase | undefined = undefined;
+
+  get uploadReadingProgress(): UploadReadingProgressUseCase {
+    if (this.uploadReadingProgressInstance === undefined) {
+      this.uploadReadingProgressInstance = new UploadReadingProgressUseCase(this.readingProgressGateway);
+    }
+    return this.uploadReadingProgressInstance;
+  }
+
+
+  private getReadingProgressInstance: GetReadingProgressUseCase | undefined = undefined;
+
+  get getReadingProgress(): GetReadingProgressUseCase {
+    if (this.getReadingProgressInstance === undefined) {
+      this.getReadingProgressInstance = new GetReadingProgressUseCase(this.readingProgressGateway);
+    }
+    return this.getReadingProgressInstance;
+  }
+
+
+  private backupRestoreInstance: BackupRestoreUseCase | undefined = undefined;
+
+  get backupRestore(): BackupRestoreUseCase {
+    if (this.backupRestoreInstance === undefined) {
+      this.backupRestoreInstance = new BackupRestoreUseCase(this.backupRestoreGateway);
+    }
+    return this.backupRestoreInstance;
+  }
+
+
+  private clearBookCacheInstance: ClearBookCacheUseCase | undefined = undefined;
+
+  get clearBookCache(): ClearBookCacheUseCase {
+    if (this.clearBookCacheInstance === undefined) {
+      this.clearBookCacheInstance = new ClearBookCacheUseCase(this.bookCacheCleanupGateway);
+    }
+    return this.clearBookCacheInstance;
+  }
+
+
+  private updateBooksGroupInstance: UpdateBooksGroupUseCase | undefined = undefined;
+
+  get updateBooksGroup(): UpdateBooksGroupUseCase {
+    if (this.updateBooksGroupInstance === undefined) {
+      this.updateBooksGroupInstance = new UpdateBooksGroupUseCase(this.bookDomainRepository);
+    }
+    return this.updateBooksGroupInstance;
+  }
+
+
+  private removeBookGroupAssignmentInstance: RemoveBookGroupAssignmentUseCase | undefined = undefined;
+
+  get removeBookGroupAssignment(): RemoveBookGroupAssignmentUseCase {
+    if (this.removeBookGroupAssignmentInstance === undefined) {
+      this.removeBookGroupAssignmentInstance = new RemoveBookGroupAssignmentUseCase(this.bookDomainRepository);
+    }
+    return this.removeBookGroupAssignmentInstance;
+  }
+
+
+  private deleteBooksInstance: DeleteBooksUseCase | undefined = undefined;
+
+  get deleteBooks(): DeleteBooksUseCase {
+    if (this.deleteBooksInstance === undefined) {
+      this.deleteBooksInstance = new DeleteBooksUseCase(this.bookDomainRepository, this.localBookGateway, this.bookSourceCallbackGateway);
+    }
+    return this.deleteBooksInstance;
+  }
+
+
+  private cacheBookChaptersInstance: CacheBookChaptersUseCase | undefined = undefined;
+
+  get cacheBookChapters(): CacheBookChaptersUseCase {
+    if (this.cacheBookChaptersInstance === undefined) {
+      this.cacheBookChaptersInstance = new CacheBookChaptersUseCase(this.bookCacheDownloadGateway);
+    }
+    return this.cacheBookChaptersInstance;
+  }
+
+
+  private coverAlbumInstance: CoverAlbumUseCase | undefined = undefined;
+
+  get coverAlbumUseCase(): CoverAlbumUseCase {
+    if (this.coverAlbumInstance === undefined) {
+      this.coverAlbumInstance = new CoverAlbumUseCase(this.coverAlbumGateway);
+    }
+    return this.coverAlbumInstance;
+  }
+
+
+  private webDavBackupInstance: WebDavBackupUseCase | undefined = undefined;
+
+  get webDavBackup(): WebDavBackupUseCase {
+    if (this.webDavBackupInstance === undefined) {
+      this.webDavBackupInstance = new WebDavBackupUseCase(this.webDavBackupGateway);
+    }
+    return this.webDavBackupInstance;
+  }
+
+
+  private saveSearchBooksInstance: SaveSearchBooksUseCase | undefined = undefined;
+
+  get saveSearchBooks(): SaveSearchBooksUseCase {
+    if (this.saveSearchBooksInstance === undefined) {
+      this.saveSearchBooksInstance = new SaveSearchBooksUseCase(this.bookSearchGateway);
+    }
+    return this.saveSearchBooksInstance;
+  }
+
+
+  private resolveBookShelfStateInstance: ResolveBookShelfStateUseCase | undefined = undefined;
+
+  get resolveBookShelfState(): ResolveBookShelfStateUseCase {
+    if (this.resolveBookShelfStateInstance === undefined) {
+      this.resolveBookShelfStateInstance = new ResolveBookShelfStateUseCase();
+    }
+    return this.resolveBookShelfStateInstance;
+  }
+
+
+  private findBookshelfConflictInstance: FindBookshelfConflictUseCase | undefined = undefined;
+
+  get findBookshelfConflict(): FindBookshelfConflictUseCase {
+    if (this.findBookshelfConflictInstance === undefined) {
+      this.findBookshelfConflictInstance = new FindBookshelfConflictUseCase();
+    }
+    return this.findBookshelfConflictInstance;
+  }
+
+
+  private addToBookshelfInstance: AddToBookshelfUseCase | undefined = undefined;
+
+  get addToBookshelf(): AddToBookshelfUseCase {
+    if (this.addToBookshelfInstance === undefined) {
+      this.addToBookshelfInstance = new AddToBookshelfUseCase(this.book, this.findBookshelfConflict);
+    }
+    return this.addToBookshelfInstance;
+  }
+
+
+
+  private getChapterContentInstance: GetChapterContentUseCase | undefined = undefined;
+
+  get getChapterContent(): GetChapterContentUseCase {
+    if (this.getChapterContentInstance === undefined) {
+      this.getChapterContentInstance = new GetChapterContentUseCase();
+    }
+    return this.getChapterContentInstance;
+  }
+
+
+  private exploreBooksInstance: ExploreBooksUseCase | undefined = undefined;
+
+  get exploreBooks(): ExploreBooksUseCase {
+    if (this.exploreBooksInstance === undefined) {
+      this.exploreBooksInstance = new ExploreBooksUseCase(this.exploreBooksGateway);
+    }
+    return this.exploreBooksInstance;
+  }
+
+
+  private exportBookshelfInstance: ExportBookshelfUseCase | undefined = undefined;
+
+  get exportBookshelf(): ExportBookshelfUseCase {
+    if (this.exportBookshelfInstance === undefined) {
+      this.exportBookshelfInstance = new ExportBookshelfUseCase();
+    }
+    return this.exportBookshelfInstance;
+  }
+
+
+  private importBookshelfInstance: ImportBookshelfUseCase | undefined = undefined;
+
+  get importBookshelf(): ImportBookshelfUseCase {
+    if (this.importBookshelfInstance === undefined) {
+      this.importBookshelfInstance = new ImportBookshelfUseCase();
+    }
+    return this.importBookshelfInstance;
+  }
+
+
+  private batchCacheDownloadInstance: BatchCacheDownloadUseCase | undefined = undefined;
+
+  get batchCacheDownload(): BatchCacheDownloadUseCase {
+    if (this.batchCacheDownloadInstance === undefined) {
+      this.batchCacheDownloadInstance = new BatchCacheDownloadUseCase(this.bookDomainRepository, this.bookCacheDownloadGateway);
+    }
+    return this.batchCacheDownloadInstance;
+  }
+
+
+  private relocateMarkingTargetInstance: RelocateMarkingTargetUseCase | undefined = undefined;
+
+  get relocateMarkingTarget(): RelocateMarkingTargetUseCase {
+    if (this.relocateMarkingTargetInstance === undefined) {
+      this.relocateMarkingTargetInstance = new RelocateMarkingTargetUseCase();
+    }
+    return this.relocateMarkingTargetInstance;
+  }
+
+
+  private verifyBookmarkTargetInstance: VerifyBookmarkTargetUseCase | undefined = undefined;
+
+  get verifyBookmarkTarget(): VerifyBookmarkTargetUseCase {
+    if (this.verifyBookmarkTargetInstance === undefined) {
+      this.verifyBookmarkTargetInstance = new VerifyBookmarkTargetUseCase();
+    }
+    return this.verifyBookmarkTargetInstance;
+  }
+
+
+  private applyBookshelfAutoGroupPlanInstance: ApplyBookshelfAutoGroupPlanUseCase | undefined = undefined;
+
+  get applyBookshelfAutoGroupPlan(): ApplyBookshelfAutoGroupPlanUseCase {
+    if (this.applyBookshelfAutoGroupPlanInstance === undefined) {
+      this.applyBookshelfAutoGroupPlanInstance = new ApplyBookshelfAutoGroupPlanUseCase(this.bookshelfAutoGroupGateway);
+    }
+    return this.applyBookshelfAutoGroupPlanInstance;
+  }
+
+
+  private saveBookContentProcessInstance: SaveBookContentProcessUseCase | undefined = undefined;
+
+  get saveBookContentProcess(): SaveBookContentProcessUseCase {
+    if (this.saveBookContentProcessInstance === undefined) {
+      this.saveBookContentProcessInstance = new SaveBookContentProcessUseCase(this.bookContentProcessGateway);
+    }
+    return this.saveBookContentProcessInstance;
+  }
+
+
+  private homeDashboardInstance: HomeDashboardUseCase | undefined = undefined;
+
+  get homeDashboard(): HomeDashboardUseCase {
+    if (this.homeDashboardInstance === undefined) {
+      this.homeDashboardInstance = new HomeDashboardUseCase(this.homeDashboardGateway);
+    }
+    return this.homeDashboardInstance;
+  }
+
+
+  private syncReadAloudVoicesInstance: SyncReadAloudVoicesUseCase | undefined = undefined;
+
+  get syncReadAloudVoices(): SyncReadAloudVoicesUseCase {
+    if (this.syncReadAloudVoicesInstance === undefined) {
+      this.syncReadAloudVoicesInstance = new SyncReadAloudVoicesUseCase(this.readAloudVoiceGateway);
+    }
+    return this.syncReadAloudVoicesInstance;
+  }
+
+
+  private syncHttpTtsCatalogInstance: SyncHttpTtsCatalogUseCase | undefined = undefined;
+
+  get syncHttpTtsCatalog(): SyncHttpTtsCatalogUseCase {
+    if (this.syncHttpTtsCatalogInstance === undefined) {
+      this.syncHttpTtsCatalogInstance = new SyncHttpTtsCatalogUseCase(this.syncReadAloudVoices);
+    }
+    return this.syncHttpTtsCatalogInstance;
+  }
+
+
+  private saveMarkingInstance: SaveMarkingUseCase | undefined = undefined;
+
+  get saveMarking(): SaveMarkingUseCase {
+    if (this.saveMarkingInstance === undefined) {
+      this.saveMarkingInstance = new SaveMarkingUseCase(this.bookMarkingGateway);
+    }
+    return this.saveMarkingInstance;
+  }
+
+
+  private changeBookSourceInstance: ChangeBookSourceUseCase | undefined = undefined;
+
+  get changeBookSource(): ChangeBookSourceUseCase {
+    if (this.changeBookSourceInstance === undefined) {
+      this.changeBookSourceInstance = new ChangeBookSourceUseCase(this.book);
+    }
+    return this.changeBookSourceInstance;
+  }
+
+
+  private resolveBookshelfConflictInstance: ResolveBookshelfConflictUseCase | undefined = undefined;
+
+  get resolveBookshelfConflict(): ResolveBookshelfConflictUseCase {
+    if (this.resolveBookshelfConflictInstance === undefined) {
+      this.resolveBookshelfConflictInstance = new ResolveBookshelfConflictUseCase(this.book, this.changeBookSource);
+    }
+    return this.resolveBookshelfConflictInstance;
+  }
+
+
+  private identifyBookCharactersInstance: IdentifyBookCharactersUseCase | undefined = undefined;
+
+  get identifyBookCharacters(): IdentifyBookCharactersUseCase {
+    if (this.identifyBookCharactersInstance === undefined) {
+      this.identifyBookCharactersInstance = new IdentifyBookCharactersUseCase();
+    }
+    return this.identifyBookCharactersInstance;
+  }
+
+
+  private generateBookshelfAutoGroupPlanInstance: GenerateBookshelfAutoGroupPlanUseCase | undefined = undefined;
+
+  get generateBookshelfAutoGroupPlan(): GenerateBookshelfAutoGroupPlanUseCase {
+    if (this.generateBookshelfAutoGroupPlanInstance === undefined) {
+      this.generateBookshelfAutoGroupPlanInstance = new GenerateBookshelfAutoGroupPlanUseCase();
+    }
+    return this.generateBookshelfAutoGroupPlanInstance;
+  }
+
+
+  private translateChapterInstance: TranslateChapterUseCase | undefined = undefined;
+
+  get translateChapter(): TranslateChapterUseCase {
+    if (this.translateChapterInstance === undefined) {
+      this.translateChapterInstance = new TranslateChapterUseCase();
+    }
+    return this.translateChapterInstance;
+  }
+
+
+  private generateChapterSummaryInstance: GenerateChapterSummaryUseCase | undefined = undefined;
+
+  get generateChapterSummary(): GenerateChapterSummaryUseCase {
+    if (this.generateChapterSummaryInstance === undefined) {
+      this.generateChapterSummaryInstance = new GenerateChapterSummaryUseCase();
+    }
+    return this.generateChapterSummaryInstance;
+  }
+
+  private aiTaskManagerInstance: AiTaskManager | undefined = undefined;
+
+  get aiTaskManager(): AiTaskManager {
+    if (this.aiTaskManagerInstance === undefined) {
+      this.aiTaskManagerInstance = new AiTaskManager(this.aiArtifactGateway);
+    }
+    return this.aiTaskManagerInstance;
+  }
+
   clearInstances(): void {
+    this.aiTaskManagerInstance = undefined;
     this.aiRepo = undefined;
     this.aiProfileRepo = undefined;
     this.aiChatRepo = undefined;
@@ -1415,6 +2127,69 @@ export class AppContainer {
     this.privateAccessGatewayInstance = undefined;
     this.readingProgressGatewayInstance = undefined;
     this.translationSettingsGatewayInstance = undefined;
+    this.readStyleGatewayInstance = undefined;
+    this.playbackCapsuleGatewayInstance = undefined;
+    this.mangaReaderDataGatewayInstance = undefined;
+    this.mangaReaderSessionInstance = undefined;
+    this.themePackageSettingsGatewayInstance = undefined;
+    this.otherConfigSystemGatewayInstance = undefined;
+    this.localPasswordGatewayInstance = undefined;
+    this.directLinkSettingsGatewayInstance = undefined;
+    this.translationCacheGatewayInstance = undefined;
+    this.aiProfileGatewayInstance = undefined;
+    this.webDavBackupGatewayInstance = undefined;
+    this.backupRestoreGatewayInstance = undefined;
+    this.bookCacheDownloadGatewayInstance = undefined;
+    this.appUiConfigurationGatewayInstance = undefined;
+    this.coverAlbumGatewayInstance = undefined;
+    this.readAloudVoiceGatewayInstance = undefined;
+    this.themeSettingsGatewayInstance = undefined;
+    this.readAloudSettingsGatewayInstance = undefined;
+    this.readSettingsGatewayInstance = undefined;
+    this.bookshelfSettingsGatewayInstance = undefined;
+    this.generateChapterSummaryInstance = undefined;
+    this.translateChapterInstance = undefined;
+    this.generateBookshelfAutoGroupPlanInstance = undefined;
+    this.identifyBookCharactersInstance = undefined;
+    this.resolveBookshelfConflictInstance = undefined;
+    this.changeBookSourceInstance = undefined;
+    this.saveMarkingInstance = undefined;
+    this.syncHttpTtsCatalogInstance = undefined;
+    this.syncReadAloudVoicesInstance = undefined;
+    this.homeDashboardInstance = undefined;
+    this.saveBookContentProcessInstance = undefined;
+    this.applyBookshelfAutoGroupPlanInstance = undefined;
+    this.verifyBookmarkTargetInstance = undefined;
+    this.relocateMarkingTargetInstance = undefined;
+    this.batchCacheDownloadInstance = undefined;
+    this.importBookshelfInstance = undefined;
+    this.exportBookshelfInstance = undefined;
+    this.exploreBooksInstance = undefined;
+    this.getChapterContentInstance = undefined;
+    this.addToBookshelfInstance = undefined;
+    this.findBookshelfConflictInstance = undefined;
+    this.resolveBookShelfStateInstance = undefined;
+    this.saveSearchBooksInstance = undefined;
+    this.webDavBackupInstance = undefined;
+    this.coverAlbumInstance = undefined;
+    this.cacheBookChaptersInstance = undefined;
+    this.deleteBooksInstance = undefined;
+    this.removeBookGroupAssignmentInstance = undefined;
+    this.updateBooksGroupInstance = undefined;
+    this.clearBookCacheInstance = undefined;
+    this.backupRestoreInstance = undefined;
+    this.getReadingProgressInstance = undefined;
+    this.uploadReadingProgressInstance = undefined;
+    this.appStartupMaintenanceInstance = undefined;
+    this.shrinkDatabaseInstance = undefined;
+    this.bookDomainRepositoryInstance = undefined;
+    this.bookshelfAutoGroupPromptGatewayInstance = undefined;
+    this.bookshelfAutoGroupGatewayInstance = undefined;
+    this.aiTextGatewayInstance = undefined;
+    this.dictionaryGatewayInstance = undefined;
+    this.privateContentGatewayInstance = undefined;
+    this.exploreBooksGatewayInstance = undefined;
+    this.bookSearchGatewayInstance = undefined;
 
   }
 }

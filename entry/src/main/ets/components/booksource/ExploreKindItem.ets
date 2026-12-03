@@ -29,7 +29,7 @@ import {
   EXPLORE_KIND_TYPE_TOGGLE,
   EXPLORE_KIND_TYPE_URL
 } from '../../bookSource/ExploreKind';
-import { ExploreKindAction, ExploreKindActionOutcome } from '../../bookSource/ExploreKindAction';
+import { ExploreKindUiUseCase, ExploreKindActionOutcome } from '../../domain/usecase/ExploreKindUiUseCase';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
@@ -205,8 +205,8 @@ export struct ExploreKindItem {
     if (this.kind.viewName.trim().length === 0) { return; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const map = await ExploreKindAction.infoMapOf(context, this.sourceUrl);
-    const name = await ExploreKindAction.resolveDisplayName(this.sourceUrl, this.kind.viewName, map);
+    const map = await ExploreKindUiUseCase.infoMapOf(context, this.sourceUrl);
+    const name = await ExploreKindUiUseCase.resolveDisplayName(this.sourceUrl, this.kind.viewName, map);
     if (name.length > 0) { this.displayName = name; }
   }
 
@@ -214,7 +214,7 @@ export struct ExploreKindItem {
   private async updateValue(value: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await ExploreKindAction.putValue(context, this.sourceUrl, this.kind.title, value);
+    await ExploreKindUiUseCase.putValue(context, this.sourceUrl, this.kind.title, value);
   }
 
   /** 上游 `state.executeAction`。 */
@@ -223,9 +223,9 @@ export struct ExploreKindItem {
     if (action.length === 0) { return; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const map = await ExploreKindAction.infoMapOf(context, this.sourceUrl);
+    const map = await ExploreKindUiUseCase.infoMapOf(context, this.sourceUrl);
     const outcome: ExploreKindActionOutcome =
-      await ExploreKindAction.runAction(context, this.sourceUrl, action, map);
+      await ExploreKindUiUseCase.runAction(context, this.sourceUrl, action, map);
     if (outcome.refreshRequested) { this.onRefreshKinds(); }
     if (outcome.message.length > 0) { this.onMessage(outcome.message); }
   }

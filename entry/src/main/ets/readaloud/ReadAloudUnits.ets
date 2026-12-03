@@ -30,7 +30,7 @@ import {
   PrepareChapterSpeechPlanUseCase,
   PrepareSpeechPlanRequest,
   PrepareSpeechPlanResult
-} from '../reader/speech/PrepareChapterSpeechPlanUseCase';
+} from '../domain/usecase/PrepareChapterSpeechPlanUseCase';
 import { SpeechSegmenter, SpeechUnit } from './SpeechSegmenter';
 import { appContainer } from '../di/AppContainer';
 

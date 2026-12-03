@@ -10,7 +10,7 @@
 // 那个公共 composable（`title = bookshelf_conflict_options_title`「要携带的数据」、`showDeleteDownloaded = false`，
 // 因为共存场景两本书都留在书架，删缓存没有意义）。
 import { Book } from '../../model/Book';
-import { ChangeSourceMigrationOptions, defaultMigrationOptions } from '../../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions, defaultMigrationOptions } from '../../domain/usecase/ChangeSourceSearchUseCase';
 import { ChangeSourceMigrationOptionsSheet } from './ChangeSourceMigrationOptionsSheet';
 import { BookCover } from '../BookCover';
 import { AppGlyph } from '../AppGlyph';

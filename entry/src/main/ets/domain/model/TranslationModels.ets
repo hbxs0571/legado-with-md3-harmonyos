@@ -5,6 +5,8 @@
 /**
  * A pair of original text and its translation, used for maintaining
  * consistent terminology across multiple translation chunks.
+ *
+ * 上游 `TranslationModels.kt:9-13`。
  */
 export interface DictPair {
   original: string;
@@ -12,15 +14,9 @@ export interface DictPair {
 }
 
 /**
- * A pair of original text and its translation, used for maintaining
- * consistent terminology across multiple translation chunks.
- * /
- * data class DictPair(
- * val original: String,
- * val translation: String
- * )
- * /**
  * Collection of dictionary pairs with metadata.
+ *
+ * 上游 `TranslationModels.kt:18-22`。
  */
 export interface BookDictionary {
   bookUrl: string;
@@ -29,57 +25,38 @@ export interface BookDictionary {
 }
 
 /**
- * A pair of original text and its translation, used for maintaining
- * consistent terminology across multiple translation chunks.
- * /
- * data class DictPair(
- * val original: String,
- * val translation: String
- * )
- * /**
- * Collection of dictionary pairs with metadata.
- * /
- * data class BookDictionary(
- * val bookUrl: String,
- * val pairs: List<DictPair> = emptyList(),
- * val updatedAt: Long = System.currentTimeMillis()
- * )
- * /**
  * A chunk of text for translation, with its index and paragraph mapping.
+ *
+ * 上游 `TranslationModels.kt:27-31`。
+ *
+ * 本地只在 `model/AiReadTextModels.ets` 保留一份定义（`ContentChunker` 就在那里落地），
+ * 这里再导出，避免两份同形接口在 ArkTS 里互不兼容。
  */
-export interface TextChunk {
-  index: number;
-  content: string;
-  paragraphIndices: number[];
-}
+export { TextChunk } from '../../model/AiReadTextModels';
 
 /**
- * A pair of original text and its translation, used for maintaining
- * consistent terminology across multiple translation chunks.
- * /
- * data class DictPair(
- * val original: String,
- * val translation: String
- * )
- * /**
- * Collection of dictionary pairs with metadata.
- * /
- * data class BookDictionary(
- * val bookUrl: String,
- * val pairs: List<DictPair> = emptyList(),
- * val updatedAt: Long = System.currentTimeMillis()
- * )
- * /**
- * A chunk of text for translation, with its index and paragraph mapping.
- * /
- * data class TextChunk(
- * val index: Int,
- * val content: String,
- * val paragraphIndices: List<Int>
- * )
- * /**
  * Reasons for retrying a translation request.
  * Used to analyze failures and decide appropriate retry strategies.
+ *
+ * 上游 `TranslationModels.kt:36-64`。
  */
-export interface RetryReason {
+export enum RetryReason {
+  /** Network connectivity issues */
+  NetworkError = 'NETWORK_ERROR',
+  /** API returned rate limit error (429) */
+  RateLimit = 'RATE_LIMIT',
+  /** API returned server error (5xx) */
+  ServerError = 'SERVER_ERROR',
+  /** API returned authentication/permission error (401, 403) */
+  AuthError = 'AUTH_ERROR',
+  /** Request timeout */
+  Timeout = 'TIMEOUT',
+  /** API returned empty response */
+  EmptyResponse = 'EMPTY_RESPONSE',
+  /** Malformed response that couldn't be parsed */
+  ParseError = 'PARSE_ERROR',
+  /** Unknown error that might be transient */
+  Unknown = 'UNKNOWN',
+  /** No retry needed, permanent failure */
+  PermanentFailure = 'PERMANENT_FAILURE'
 }

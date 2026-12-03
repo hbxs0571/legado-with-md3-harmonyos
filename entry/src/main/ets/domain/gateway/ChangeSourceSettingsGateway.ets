@@ -5,7 +5,7 @@
  * （本地无 Flow，一次性取全量）、`suspend fun` → `Promise`、可空 → `| undefined`。
  */
 
-import { ChangeSourceMigrationOptions } from '../../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../usecase/ChangeSourceSearchUseCase';
 import { ChangeSourceSettings } from '../model/settings/ChangeSourceSettings';
 
 export interface ChangeSourceSettingsGateway {

@@ -3,8 +3,8 @@
  *
  * 五个 id 都是「前缀 + SHA-256 前 32 位十六进制」，分隔符用 `\0`：
  * 发音分析结果、段落、段的落库主键都靠它稳定跨版本复用。
- * 本地 `data/HttpTtsCatalogSync.ets` 里已有一份 `voiceIdOf`（同一算法），
- * 这里补齐另外四个，并把 `voiceId` 也收进来，避免两处各写一份。
+ * 本地只有这一份实现：`SyncReadAloudVoicesUseCase` 与本文件共用 [speechVoiceId]，
+ * 不再各处自写一份哈希。
  */
 
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
@@ -25,8 +25,8 @@ function sha256Hex(text: string): string {
 
 /**
  * 上游 `SpeechIdentity.voiceId`：音色主键。
- * 与 `data/HttpTtsCatalogSync.ets:55` 的 `voiceIdOf` 完全等价（同算法同前缀），
- * 两处必须一起改，否则 HTTP 源同步出来的音色会读不到。
+ * 目录同步（`SyncReadAloudVoicesUseCase`）与播放侧取音色都用这一个函数，
+ * 算法或前缀一改，两边会一起变，不会出现「同步出来的音色读不到」。
  */
 export function speechVoiceId(engineType: string, engineId: string, speakerId: string): string {
   return `voice:${sha256Hex(`${engineType}\u0000${engineId}\u0000${speakerId}`).substring(0, 32)}`;

@@ -29,6 +29,7 @@ import rdbBindingTest from './RdbBinding.test';
 import rdbBatchTest from './RdbBatch.test';
 import txtTocRealDataTest from './TxtTocRealData.test';
 import appContainerSmokeTest from './AppContainerSmoke.test';
+import contractCompileTest from './ContractCompile.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -62,4 +63,5 @@ export default function testsuite(): void {
   rdbBatchTest();
   txtTocRealDataTest();
   appContainerSmokeTest();
+  contractCompileTest();
 }

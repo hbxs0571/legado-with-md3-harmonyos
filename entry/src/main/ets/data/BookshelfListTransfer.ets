@@ -3,6 +3,7 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { util } from '@kit.ArkTS';
 import { Book } from '../model/Book';
 import { PreciseSearchEntry } from '../bookSource/PreciseSearchCoordinator';
+import { AppLog } from '../lib/AppLog';
 
 /**
  * 上游「书单」导入/导出的条目格式，对应 ExportBookshelfUseCase.kt:20-79。
@@ -55,6 +56,35 @@ export class BookshelfListTransfer {
       fileIo.closeSync(target);
     }
     return true;
+  }
+
+  /**
+   * 上游 `ExportBookshelfUseCase.exportToFile(items)`：写到 `${filesDir}/books.json` 并返回路径。
+   *
+   * 上游先 `FileUtils.delete(path)` 再 `createFileWithReplace(path)`，即**总是覆盖**；
+   * 这里用 `TRUNC` 达到同一效果。返回 `undefined` 表示写失败（上游返回 `Result.failure`）。
+   */
+  static async exportToFile(context: Context, books: Book[]): Promise<string | undefined> {
+    const content = BookshelfListTransfer.toJson(books);
+    const path = `${context.filesDir}/books.json`;
+    try {
+      const file = fileIo.openSync(path,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        fileIo.writeSync(file.fd, content);
+      } finally {
+        fileIo.closeSync(file);
+      }
+      return path;
+    } catch (error) {
+      AppLog.put(`导出书架到文件失败：${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  }
+
+  /** 上游 `ExportBookshelfUseCase.exportToJson(items)`：直接返回 JSON 字符串。 */
+  static exportToJson(books: Book[]): string {
+    return BookshelfListTransfer.toJson(books);
   }
 
   /**

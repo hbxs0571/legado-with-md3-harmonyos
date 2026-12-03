@@ -10,7 +10,7 @@ import { BookRepository } from '../data/BookRepository';
 import { ChapterDownloadQueue, DownloadState } from '../bookSource/ChapterDownloadQueue';
 import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
 import { formatReadableText } from '../lib/HtmlFormatter';
-import { TocRefreshOutcome, TocRefreshUseCase } from '../data/TocRefreshUseCase';
+import { TocRefreshOutcome, RefreshTocUseCase } from '../domain/usecase/RefreshTocUseCase';
 import { AppLog } from '../lib/AppLog';
 import { BODY_SMALL, BODY_SMALL_LINE_HEIGHT, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
@@ -382,12 +382,12 @@ export struct CatalogPage {
    * 目录先用库里的即时显示，网络刷新放到后台补齐。
    *
    * 对齐上游 ReadBook.upToc()（ReadBook.kt:1814-1833）：目录页打开时读的是 chapters 表，
-   * 只有「距上次检查超过 10 分钟」（TocRefreshUseCase.needsCheck）时才后台再抓一次，
+   * 只有「距上次检查超过 10 分钟」（RefreshTocUseCase.needsCheck）时才后台再抓一次，
    * 章数与本地不同才整批换掉列表。这样慢的网络请求不再挡在打开目录前面，
    * 也不会把用户正在看的位置冲掉。
    */
   private refreshTocInBackground(): void {
-    if (!TocRefreshUseCase.needsCheck(this.book)) {
+    if (!RefreshTocUseCase.needsCheck(this.book)) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -398,7 +398,7 @@ export struct CatalogPage {
     if (bookUrl.length === 0) {
       return;
     }
-    TocRefreshUseCase.execute(context, bookUrl).then((outcome: TocRefreshOutcome): void => {
+    RefreshTocUseCase.execute(context, bookUrl).then((outcome: TocRefreshOutcome): void => {
       const rows = outcome.chapters;
       if (rows.length === 0 || rows.length === this.chapterRows.length) {
         return;

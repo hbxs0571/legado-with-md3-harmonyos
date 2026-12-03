@@ -21,6 +21,7 @@ import { ChineseTextConverter } from './ChineseTextConverter';
 import { RdbQuery } from './RdbQuery';
 import { BookDao } from './dao/BookDao';
 import { BookChapterDao } from './dao/BookChapterDao';
+import { ReadRecordDao } from './dao/ReadRecordDao';
 import { BookKnowledgeDao } from './dao/BookKnowledgeDao';
 import { BookEntity } from './entities/BookEntity';
 import { CacheSettingsRepository } from './CacheSettingsRepository';
@@ -75,6 +76,16 @@ interface StoredReadConfig {
    * 换设备/重装后仍保留。
    */
   reverseToc?: boolean;
+  /**
+   * 漫画滚动模式（上游 `Book.config.mangaScrollMode`，`Book.kt:492`）。
+   * undefined = 跟随全局 `mangaScrollMode`，与上游存 null 同义。
+   */
+  mangaScrollMode?: number;
+  /**
+   * 条漫左右留白 dp（上游 `Book.config.webtoonSidePaddingDp`，`Book.kt:493`）。
+   * undefined = 跟随全局 `webtoonSidePaddingDp`。
+   */
+  webtoonSidePaddingDp?: number;
 }
 
 interface ChapterTextRange {
@@ -652,6 +663,8 @@ export class BookRepository {
       startDate: book.startDate,
       startChapter: book.startChapter,
       dailyChapters: book.dailyChapters,
+      mangaScrollMode: book.mangaScrollMode,
+      webtoonSidePaddingDp: book.webtoonSidePaddingDp,
       reSegment: book.reSegment,
       charset: book.charset,
       description: book.description,
@@ -1173,6 +1186,21 @@ private copyWithCover(book: Book, coverUri: string | undefined, customCoverUri: 
     }
   }
 
+  /**
+   * 把一批 `BookEntity` 行转成领域 `Book`（上游 `bookDao.getAll()` 之后统一走实体转换）。
+   *
+   * 之所以要这个公开入口：`bookFromEntity` 是私有实现，而调用方（导入书单的去重、
+   * 自动分组、标签规则等）拿到的都是 `BookDao.getAll()` 的实体数组。
+   * 各处自己写一遍字段映射必然漂移，所以在这里统一收口。
+   */
+  booksFromEntities(entities: BookEntity[]): Book[] {
+    const books: Book[] = [];
+    for (const entity of entities) {
+      books.push(this.bookFromEntity(entity));
+    }
+    return books;
+  }
+
   /** 从 books 表读出全部书籍，按 `durChapterTime` 降序（与上游 BookDao.flowAll 一致）。 */
   private async loadBooksFromDb(context: Context): Promise<Book[]> {
     const rows = await BookDao.flowAll(context);
@@ -1191,6 +1219,17 @@ private copyWithCover(book: Book, coverUri: string | undefined, customCoverUri: 
   async getBookByUrl(context: Context, bookUrl: string): Promise<Book | undefined> {
     if (bookUrl.length === 0) { return undefined; }
     const row = await BookDao.getBook(context, bookUrl);
+    if (row === undefined) { return undefined; }
+    return this.bookFromEntity(row);
+  }
+
+  /**
+   * 按「最近阅读时间」取一本在架书（上游 BookDao.lastReadBook）。
+   * 漫画阅读器打开时若没传 bookUrl，就靠这一行决定读哪本 —— 上游
+   * `MangaReaderDataRepository.openBook` 的第二级回退。
+   */
+  async lastReadBook(context: Context): Promise<Book | undefined> {
+    const row = await BookDao.lastReadBook(context);
     if (row === undefined) { return undefined; }
     return this.bookFromEntity(row);
   }
@@ -1251,6 +1290,8 @@ private copyWithCover(book: Book, coverUri: string | undefined, customCoverUri: 
       startDate: config.startDate,
       startChapter: config.startChapter,
       dailyChapters: config.dailyChapters,
+      mangaScrollMode: config.mangaScrollMode,
+      webtoonSidePaddingDp: config.webtoonSidePaddingDp,
       reSegment: config.reSegment === true,
       // 上游默认 true，所以只有显式 false 才算关；undefined 按开处理（Book.kt:485）。
       splitLongChapter: config.splitLongChapter !== false,
@@ -1661,7 +1702,7 @@ saveImportedBooks(context: Context, books: Book[]): Promise<void> {
    * 对应上游 BookChapterList.kt:171-174（lastCheckTime / totalChapterNum / latestChapterTitle
    * 三个值一起写）。lastCheckTime 必须写：它是刷新的 10 分钟节流依据（ReadBook.kt:1818），
    * 不写会让刚抓完的目录立刻又被刷一遍。
-   * 同时改内存里的 book，同一个页面内的 TocRefreshUseCase.needsCheck 才会返回 false。
+   * 同时改内存里的 book，同一个页面内的 RefreshTocUseCase.needsCheck 才会返回 false。
    */
   async touchTocMeta(context: Context, book: Book, chapters: BookChapter[]): Promise<void> {
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
@@ -1852,17 +1893,35 @@ saveImportedBooks(context: Context, books: Book[]): Promise<void> {
   }
 
   /**
-   * 换源落库（P8）：单事务删旧书行+旧章节、插新书行，对齐上游 ChangeBookSourceUseCase.changeTo 的事务。
+   * 换源落库（P8）：单事务删旧书行+旧章节、插新书行、写新目录、把旧书的阅读会话改挂到新书，
+   * 对齐上游 `ChangeBookSourceUseCase.changeTo` 的事务。
+   *
    * 换源会改变 contentPath（books 主键），必须删旧主键再插新主键，否则书架残留两本。
-   * 新目录由在线 provider 按新 origin/tocUrl 异步重拉，不在此写章节行。
-   * 任一 SQL 失败整体回滚，原书与进度保持不变。
+   *
+   * @param chapters 新书目录。上游在事务里 `bookChapterDao.insert(*chapters)` 并受
+   *   `options.migrateChapters` 控制；本地把它收成可选参数，传空数组即「不写章节行」
+   *   （等价上游 `migrateChapters = false`）。不传则沿用旧行为：由在线 provider 异步重拉。
+   * @param reassignReadSessions 是否把旧书的阅读会话改挂到新书。上游 `changeTo` 里这是
+   *   **无条件**的（旧书已从书架删除，会话不改挂新副本的时长会从零开始），本地默认打开。
+   *
+   * 任一 SQL 失败整体回滚，原书、旧目录、进度与会话归属都保持不变。
    */
-  async changeSourceBook(context: Context, oldBookUrl: string, newBook: Book): Promise<void> {
+  async changeSourceBook(context: Context, oldBookUrl: string, newBook: Book,
+    chapters: BookChapter[] = [], reassignReadSessions: boolean = true): Promise<void> {
     if (oldBookUrl.length === 0) { return; }
+    const newBookUrl = this.bookUrlOf(newBook);
     await RdbQuery.inTransaction(context, async () => {
       await BookChapterDao.delByBook(context, oldBookUrl);
       await BookDao.deleteByUrl(context, oldBookUrl);
       await BookDao.insert(context, [this.toBookEntity(newBook)]);
+      if (chapters.length > 0) {
+        await BookChapterDao.insert(context, chapters);
+      }
+      // 旧书已从书架删除，它的阅读会话必须跟着改挂到新副本，否则新副本的时长会从零开始。
+      if (reassignReadSessions && newBookUrl.length > 0 && newBookUrl !== oldBookUrl) {
+        await ReadRecordDao.reassignSessionOwnership(
+          context, oldBookUrl, newBookUrl, newBook.title, newBook.author);
+      }
     });
     this.chapterCache.delete(oldBookUrl);
     this.clearChapterCache();
@@ -2019,7 +2078,10 @@ saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       // false 才写键；true/undefined 都不写，JSON.stringify 丢掉 undefined 键正好表达「沿用默认 true」。
       splitLongChapter: book.splitLongChapter === false ? false : undefined,
       // false/undefined 都不写键，JSON.stringify 丢掉 undefined 正好表达「默认正序」。
-      reverseToc: book.reverseToc === true ? true : undefined
+      reverseToc: book.reverseToc === true ? true : undefined,
+      // undefined 时 JSON.stringify 丢掉该键，正好表达上游「null = 跟随全局」。
+      mangaScrollMode: book.mangaScrollMode,
+      webtoonSidePaddingDp: book.webtoonSidePaddingDp
     };
     const totalChapterNum = Number(book.chapterCount ?? '0');
     const lastChapter = book.lastChapter.length > 0 ? book.lastChapter : null;

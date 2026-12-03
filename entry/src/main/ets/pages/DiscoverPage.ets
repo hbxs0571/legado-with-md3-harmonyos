@@ -39,10 +39,10 @@ import { LegadoSourceMapper } from '../bookSource/LegadoSourceMapper';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookSourceLoginCoordinator } from '../bookSource/BookSourceLoginCoordinator';
 import { ExploreCoordinator } from '../bookSource/ExploreCoordinator';
-import { ExploreKindAction } from '../bookSource/ExploreKindAction';
+import { ExploreKindUiUseCase } from '../domain/usecase/ExploreKindUiUseCase';
 import { SearchBookItem } from '../bookSource/SourceModels';
 import { ConflictBookSummary } from '../components/booksource/BookshelfConflictSheet';
-import { ChangeSourceMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
 import {
   calculateExploreKindRows,
   ExploreKind,
@@ -856,7 +856,7 @@ export struct DiscoverPage {
     }
     try {
       await appContainer().bookSource.deleteOne(context, sourceUrl);
-      await ExploreKindAction.removeSource(context, sourceUrl);
+      await ExploreKindUiUseCase.removeSource(context, sourceUrl);
       this.allSources = ExploreCoordinator.getLocalExploreSources();
       this.groups = this.computeGroups();
       if (this.expandedId === sourceUrl) {

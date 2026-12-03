@@ -14,7 +14,7 @@ import { SearchKeyword } from '../model/SearchKeyword';
 import { SearchBookItem } from './SourceModels';
 import { BookShelfState } from '../components/booksource/SearchBookItems';
 import { BookshelfConflict, ConflictBookSummary } from '../components/booksource/BookshelfConflictSheet';
-import { ChangeSourceMigrationOptions } from './ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
 
 /**
  * 上游 `SearchContract.kt:22-25 SearchResultItemUi`：结果项 + 它在书架里的状态。

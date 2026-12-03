@@ -14,7 +14,7 @@ import {
   normalizeAiReplacementText,
   trimAiRewriteReferenceExcerpt
 } from '../../../main/ets/ai/ReadAiTextSupport';
-import { parseCleanReplacement } from '../../../main/ets/ai/CleanSelectedTextUseCase';
+import { parseCleanReplacement } from '../../../main/ets/domain/usecase/CleanSelectedTextUseCase';
 
 /**
  * F-57 划词净化 / 划词改写的纯函数单测。

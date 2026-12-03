@@ -31,7 +31,7 @@ import { CharacterPerformanceProfile } from '../model/readaloud/ReadAloudSpeechM
 import { ReadAloudPlaybackCue, ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
 import { routeSpeechVoice, SpeechEngineRoute, speechEngineRoute } from '../model/readaloud/SpeechVoiceRouter';
 import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
-import { buildSpeechPlanFromUnits } from './SpeechPlanBuilder';
+import { buildSpeechPlanFromUnits } from '../domain/usecase/BuildSpeechPlanUseCase';
 import { SpeechUnit } from './SpeechSegmenter';
 import { appContainer } from '../di/AppContainer';
 

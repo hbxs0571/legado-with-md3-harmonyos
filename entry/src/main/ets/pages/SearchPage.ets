@@ -22,10 +22,11 @@ import { SearchBookRepository } from '../data/SearchBookRepository';
 import { LocalPreferencesRepository, LocalPreferencesKeys } from '../data/LocalPreferencesRepository';
 import { PrivateAccessRepository, isPrivateBook } from '../data/PrivateAccessRepository';
 import { bookCoverSharedElementKey } from '../data/BookCoverSharedElement';
-import { SearchCoordinator, SearchProgress, SearchOutcome, SearchScopeFilter } from '../bookSource/SearchCoordinator';
+import { BookSearchControl, SearchBooksUseCase, SearchProgress, SearchOutcome,
+  SearchScopeFilter } from '../domain/usecase/SearchBooksUseCase';
 import { MergedBook } from '../bookSource/SearchResultMerger';
 import { SearchBookItem } from '../bookSource/SourceModels';
-import { ChangeSourceMigrationOptions, defaultMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions, defaultMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
 import {
   ContentQualityResultUi, ContentQualityStage, ContentQualityUiState, SearchEffect, SearchIntent,
   SearchIntentKind, SearchResultItemUi, SearchShelfHint, SearchUiState, SearchEmptyScopeAction,
@@ -37,7 +38,7 @@ import {
   scopeDisplay, scopeDisplayNames, scopeGroupNames, scopeIsAll, scopeIsSource,
   scopeRemove, scopeSourceUrls
 } from '../bookSource/SearchScopeCodec';
-import { ContentQualityChecker, ContentQualityConfig, ContentQualityProgress } from '../bookSource/ContentQualityChecker';
+import { CheckBookContentQualityUseCase, ContentQualityConfig, ContentQualityProgress } from '../domain/usecase/CheckBookContentQualityUseCase';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppTopBar, TopBarButton, TopBarBackButton, TOP_BAR_COLLAPSED_HEIGHT, TOP_BAR_EXPANDED_HEIGHT, TOP_BAR_EXPANDED_HEIGHT_SUBTITLE } from '../components/TopBar';
 import { AppFab } from '../components/booksource/AppFab';
@@ -219,6 +220,18 @@ export struct SearchPage {
   private generation: number = 0;
   /** 手动停止标记：`shouldCancel` 读它。 */
   private stopFlag: boolean = false;
+  /**
+   * 引擎暂停开关（上游 `SearchViewModel.kt:109 private val searchControl = BookSearchControl()`）。
+   *
+   * 与 `stopFlag` 是两件事，别合并：
+   *   - `stopFlag`（上游 `searchJob?.cancel()`）**终止**本轮搜索，已派发的请求被取消；
+   *   - `control`（上游 `searchControl.pause()/resume()`）**挂起**派发，在途请求跑完，
+   *     恢复后从断点继续，页面回到前台时靠它续上（`SearchScreen.kt:218-237`
+   *     把 `ON_PAUSE`/`ON_RESUME` 映射到 `PauseEngine`/`ResumeEngine`）。
+   */
+  private searchControl: BookSearchControl = new BookSearchControl();
+  /** 离开页面时是否正在搜（上游 `wasSearching`）：回前台据此决定要不要续跑。 */
+  private wasSearching: boolean = false;
   /** 输入框文本（`SearchBar` 自持，这里留一份用于提交归一化）。 */
   private queryInput: string = '';
   /**
@@ -254,9 +267,25 @@ export struct SearchPage {
   }
 
   aboutToDisappear(): void {
-    // 上游 `DisposableEffect(Unit) { onDispose { PauseEngine } }`：离开页面停止派发新源。
-    this.stopFlag = true;
+    // 上游 `SearchScreen.kt:218-219` 把生命周期 ON_PAUSE 映射到 `PauseEngine`：
+    // 离开页面挂起派发（不是取消），回到页面由 ON_RESUME → `ResumeEngine` 续上。
+    this.wasSearching = this.wasSearching || this.state.isSearching;
+    this.searchControl.pause();
     this.saveScrollState();
+  }
+
+  /**
+   * 回到页面：上游 `SearchScreen.kt:218` 把 `ON_RESUME` 映射到 `ResumeEngine`。
+   * 与 `aboutToDisappear` 成对，恢复派发并从断点续跑。
+   */
+  onPageShow(): void {
+    this.searchControl.resume();
+    if (this.wasSearching) {
+      if (this.state.committedQuery.length > 0 && !this.state.isSearching) {
+        this.startSearch(this.state.committedQuery, this.currentSearchPage);
+      }
+      this.wasSearching = false;
+    }
   }
 
   /** 读持久化的布局模式 / 范围 / 精准开关（上游 `SearchViewModel.kt:442-490`）。 */
@@ -767,13 +796,13 @@ export struct SearchPage {
       sourceUrls: this.state.selectedScopeSourceUrls,
       types: this.state.selectedSourceTypes
     };
-    if (!SearchCoordinator.hasSearchableSource(scope)) {
+    if (!SearchBooksUseCase.hasSearchableSource(scope)) {
       if (generation !== this.generation) { return; }
       this.patch((next: SearchUiState) => { next.isSearching = false; next.hasMore = false; });
       this.emitEffect(showMessageEffect('没有可搜索的在线书源，请先到书源管理导入并启用'));
       return;
     }
-    const outcome: SearchOutcome = await SearchCoordinator.search(
+    const outcome: SearchOutcome = await SearchBooksUseCase.search(
       keyword, page, this.state.exactMatch, scope,
       (progress: SearchProgress) => {
         if (generation !== this.generation) { return; }
@@ -790,7 +819,8 @@ export struct SearchPage {
           this.scrollResultsToTop();
         }
       },
-      () => this.stopFlag
+      () => this.stopFlag,
+      this.searchControl
     );
     if (generation !== this.generation) { return; }
     // 上游 `:131 gateway.saveSearchBooks(result.books)`：每页结果落 searchBooks 表。
@@ -817,7 +847,7 @@ export struct SearchPage {
       next.processedSources = outcome.sourceFinished;
       next.totalSources = outcome.sourceTotal;
       // 手动停止时不动 hasMore：上游 `stopSearch` 是 `searchJob?.cancel()`，协程被取消后
-      // Finished 事件根本不发，hasMore 保持取消前的值。本地 `SearchCoordinator.search`
+      // Finished 事件根本不发，hasMore 保持取消前的值。本地 `SearchBooksUseCase.search`
       // 用返回值 `cancelled` 表达取消、仍会走到这里，若不跳过就会把 hasMore 覆盖成 false，
       // FAB 随之消失（它的显示条件依赖 hasMore），用户再也点不到「开始」继续加载。
       if (!outcome.cancelled) {
@@ -996,10 +1026,20 @@ export struct SearchPage {
         this.clearResults();
         break;
       case 'PauseEngine':
-        this.stopFlag = true;
+        // 上游 `SearchViewModel.kt:170-173`：先记下「离开时确实在搜」，再挂起派发。
+        this.wasSearching = this.wasSearching || this.state.isSearching;
+        this.searchControl.pause();
         break;
       case 'ResumeEngine':
-        this.stopFlag = false;
+        // 上游 `SearchViewModel.kt:175-184`：恢复派发；若离开时正在搜且已没有活跃任务
+        // （页面销毁导致 job 结束），就从当前页续跑一次。
+        this.searchControl.resume();
+        if (this.wasSearching) {
+          if (this.state.committedQuery.length > 0 && !this.state.isSearching) {
+            this.startSearch(this.state.committedQuery, this.currentSearchPage);
+          }
+          this.wasSearching = false;
+        }
         break;
       case 'UseHistoryKeyword':
         this.useHistoryKeyword(intent.keyword);
@@ -1321,7 +1361,7 @@ export struct SearchPage {
       state.results = new Map<string, ContentQualityResultUi>();
     });
     const collected = new Map<string, ContentQualityResultUi>();
-    await ContentQualityChecker.execute(books, config, (progress: ContentQualityProgress) => {
+    await CheckBookContentQualityUseCase.execute(books, config, (progress: ContentQualityProgress) => {
       this.patchContentQuality((state: ContentQualityUiState) => {
         state.stage = progress.stage;
         state.processedBooks = progress.processedBooks;
@@ -1455,7 +1495,7 @@ export struct SearchPage {
 
   /**
    * 上游 `loadExpandedSourcePage` :1005-1034：用同一个关键词在该源上再取一页。
-   * 本地 `SearchCoordinator.search` 是多源的，这里用单源搜索（`BookSourceRuntime.searchOne`）。
+   * 本地 `SearchBooksUseCase.search` 是多源的，这里用单源搜索（`BookSourceRuntime.searchOne`）。
    */
   private async loadExpandedSourcePage(): Promise<void> {
     const origin = this.state.expandedSourceUrl;
@@ -1468,7 +1508,7 @@ export struct SearchPage {
       next.expandedSourceError = '';
     });
     const page = this.state.expandedSourcePage;
-    const outcome = await SearchCoordinator.searchSingle(origin, keyword, page, this.state.exactMatch);
+    const outcome = await SearchBooksUseCase.searchSingle(origin, keyword, page, this.state.exactMatch);
     if (outcome.error.length > 0) {
       this.patch((next: SearchUiState) => {
         next.expandedSourceLoading = false;

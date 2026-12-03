@@ -53,7 +53,12 @@ export class LegadoSourceMapper {
     // 留引擎默认空串（引擎字段是非空默认）。
     src.loginHeader = '';
     src.loginInfo = '';
-    src.variable = '';
+    // 上游 `BaseSource.kt:265-271 getVariable()`：**临时变量优先**，非空时直接返回它，
+    // 否则才读持久化的 `sourceVariable_<key>`。本地把持久化那份也放在同一个 `variable` 字段
+    // （引擎 `BookSource.variable`，`BookSourceStageWebRuntime.ts:1443` 的 `getVariable()` 读的就是它）。
+    // `temporaryVariable` 只在 `ExploreBooksUseCase.resolveRequest` 里由 `args` 灌入，
+    // 属于一次性覆盖，不落库（`BookSourceDao` 的 INSERT 是显式列清单，不含它）。
+    src.variable = local.temporaryVariable ?? '';
 
     // 原始 JSON 无损保留：未知/未来字段不丢。
     // `WebBookService.getBookInfo` 从 rawSourceJson 里读 `ruleBookInfo.downloadUrls` 再交给

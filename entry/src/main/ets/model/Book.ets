@@ -119,6 +119,16 @@ export interface Book {
   startChapter?: number;
   /** 与 Android Book.config.dailyChapters 同值，上游默认 3。 */
   dailyChapters?: number;
+  /**
+   * 漫画滚动模式，对应上游 `Book.config.mangaScrollMode`（`Book.kt:492`，可空）。
+   * 缺省（undefined）= 跟随全局 `mangaScrollMode`，与上游存 null 同义。
+   */
+  mangaScrollMode?: number;
+  /**
+   * 条漫左右留白（dp），对应上游 `Book.config.webtoonSidePaddingDp`（`Book.kt:493`，可空）。
+   * 缺省（undefined）= 跟随全局 `webtoonSidePaddingDp`。
+   */
+  webtoonSidePaddingDp?: number;
   /** 与 Android Book.config.reSegment 对应，按书启用正文重分段。 */
   reSegment?: boolean;
   /**

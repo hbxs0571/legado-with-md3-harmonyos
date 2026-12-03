@@ -52,4 +52,18 @@ export interface SearchBook {
   chapterWordCount: number;
   /** 书源响应耗时（毫秒），-1 = 未记录；上游 `val respondTime: Int = -1`。 */
   respondTime: number;
+  /**
+   * 详情页原文（搜索期临时字段，不落库）；上游 `@Ignore override var infoHtml: String? = null`。
+   *
+   * 上游标了 `@Ignore`：它只在搜索结果转成书籍、第一次取目录时被复用，避免多请求一次详情页。
+   * 本地没有 `@Ignore` 概念（实体就是普通 interface，SQL 列由 DAO 手写），
+   * 所以这里加字段不会改变表结构 —— **只要 DAO 的 INSERT/UPDATE 不列它即可**。
+   */
+  infoHtml?: string | null;
+  /**
+   * 目录页原文（搜索期临时字段，不落库）；上游 `@Ignore override var tocHtml: String? = null`。
+   *
+   * 同上：仅供 `SearchBook.toBook()` 复制到 `Book.tocHtml`。
+   */
+  tocHtml?: string | null;
 }

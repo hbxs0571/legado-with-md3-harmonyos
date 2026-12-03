@@ -30,7 +30,7 @@ import { normalizeCustomColor } from '../data/CustomThemeColors';
 import { cardRadiusOf } from '../data/ThemeCardStyle';
 import { AppLog, AppLogEntry } from '../lib/AppLog';
 import { BookshelfListEntry, BookshelfListTransfer } from '../data/BookshelfListTransfer';
-import { AddBookByUrlUseCase } from '../data/AddBookByUrlUseCase';
+import { AddBookUseCase } from '../domain/usecase/AddBookUseCase';
 // A-29/A-30：书单条目要按启用书源精确搜索补全成在线书（上游 ImportBookshelfUseCase.importByJson）
 import { PreciseSearchCoordinator } from '../bookSource/PreciseSearchCoordinator';
 // A-30 的「上传」支路：对齐上游 uploadRepository.upload（DirectLinkUpload.upLoad）
@@ -4231,7 +4231,7 @@ export struct BookshelfPage {
 
   /**
    * H-6 提交：空输入直接忽略（上游 `if (text.isNotBlank()) onConfirm(text)`）；
-   * 有输入则跑 AddBookByUrlUseCase 的完整流程，成功后提示并刷新书架。
+   * 有输入则跑 AddBookUseCase 的完整流程，成功后提示并刷新书架。
    */
   private async submitAddUrl(): Promise<void> {
     const raw = this.addUrlInput.trim();
@@ -4241,7 +4241,7 @@ export struct BookshelfPage {
     if (context === undefined) { return; }
     this.busyText = '添加中…';
     try {
-      const result = await AddBookByUrlUseCase.execute(context, raw, (count: number) => {
+      const result = await AddBookUseCase.execute(context, raw, (count: number) => {
         this.busyText = `添加中… (${count})`;
       });
       if (result.successCount > 0) {

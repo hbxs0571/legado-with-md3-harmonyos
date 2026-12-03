@@ -21,7 +21,7 @@
 import {
   ChangeSourceSettings as LocalChangeSourceSettings, ChangeSourceSettingsRepository
 } from '../../data/ChangeSourceSettingsRepository';
-import { ChangeSourceMigrationOptions } from '../../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../../domain/usecase/ChangeSourceSearchUseCase';
 import { ChangeSourceSettings } from '../../domain/model/settings/ChangeSourceSettings';
 import { ChangeSourceSettingsGateway } from '../../domain/gateway/ChangeSourceSettingsGateway';
 import { appContext } from '../AppContext';

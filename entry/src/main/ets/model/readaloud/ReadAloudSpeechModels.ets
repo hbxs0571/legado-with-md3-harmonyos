@@ -160,6 +160,48 @@ export interface SpeakerCharacter {
   updatedAt: number;
 }
 
+/**
+ * 上游 `ReadAloudSpeechModels.kt:44 VoiceCatalogEntry`：待写进 `read_aloud_voices` 的一行目录。
+ *
+ * `engineType` / `engineId` 由调用方补——源 JSON 里只有 speaker 本身，
+ * 属于哪个引擎是导入上下文决定的（见 `SyncHttpTtsCatalogUseCase`）。
+ */
+export interface VoiceCatalogEntry {
+  engineType: string;
+  engineId: string;
+  /** 上游默认 `""`。 */
+  speakerId: string;
+  displayName: string;
+  /** 上游默认 `"[]"`。 */
+  traitsJson: string;
+  /** 上游默认 `"[]"`；情绪在源里是引擎级的，整份挂到每个音色上。 */
+  emotionCatalogJson: string;
+  /** 上游默认 `0L`。 */
+  sourceRevision: number;
+  /** 上游默认 `ReadAloudVoice.MANAGED_BY_CONFIGURED_TTS`，即 `'configured_tts'`。 */
+  managedBy: string;
+}
+
+/** 上游 `ReadAloudVoice.MANAGED_BY_CONFIGURED_TTS`（本地模型文件未导出，按字面量对齐）。 */
+export const READ_ALOUD_VOICE_MANAGED_BY_CONFIGURED_TTS: string = 'configured_tts';
+
+/** 构造一条目录行；`VoiceCatalogEntry` 的默认值在 ArkTS 接口里不生效，故给工厂。 */
+export function voiceCatalogEntry(engineType: string, engineId: string, speakerId: string,
+  displayName: string, traitsJson: string = '[]', emotionCatalogJson: string = '[]',
+  sourceRevision: number = 0,
+  managedBy: string = READ_ALOUD_VOICE_MANAGED_BY_CONFIGURED_TTS): VoiceCatalogEntry {
+  return {
+    engineType: engineType,
+    engineId: engineId,
+    speakerId: speakerId,
+    displayName: displayName,
+    traitsJson: traitsJson,
+    emotionCatalogJson: emotionCatalogJson,
+    sourceRevision: sourceRevision,
+    managedBy: managedBy
+  };
+}
+
 
 /** 上游 `SpeechEmotion`：这一句该用什么情绪念。九值顺序与上游枚举声明一致。 */
 export type SpeechEmotion =

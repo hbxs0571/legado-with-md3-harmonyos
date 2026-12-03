@@ -92,18 +92,48 @@ export class SearchResultMerger {
     }
   }
 
-  /** 超过上限时从最低优先级桶的末尾删一条（对齐上游 trimSearchBooks 的简化版）。 */
+  /**
+   * 超过上限时删一条（对齐上游 `trimSearchBooks`，`SearchBooksUseCase.kt:341-347`）。
+   *
+   * 上游口径是**按优先级从低到高、同级删末条**：
+   * `removeLast(otherBooks) ?: removeLast(tagsBooks) ?: removeLowestOrigin(containsBooks) ?: removeLowestOrigin(equalBooks)`。
+   * 注意后两个桶删的是**来源数最少**的那条（`minByOrNull { it.value.origins.size }`），不是末条 ——
+   * 低优先级桶里「最后进来」的未必最不可靠，而 contains/equal 桶里「来源少」才是真的弱证据。
+   */
   private trimIfNeeded(): void {
     if (this.count() <= SearchResultMerger.MAX_RESULTS) { return; }
-    const buckets = [this.otherBooks, this.containsBooks, this.tagsBooks, this.equalBooks];
-    for (const bucket of buckets) {
-      if (bucket.size === 0) { continue; }
-      const firstKey = bucket.keys().next().value as string;
-      const removed = bucket.get(firstKey);
-      bucket.delete(firstKey);
-      if (removed !== undefined) { this.urlIndex.delete(removed.book.bookUrl); }
-      return;
+    if (this.removeLast(this.otherBooks) !== undefined) { return; }
+    if (this.removeLast(this.tagsBooks) !== undefined) { return; }
+    if (this.removeLowestOrigin(this.containsBooks) !== undefined) { return; }
+    this.removeLowestOrigin(this.equalBooks);
+  }
+
+  /** 上游 `removeLast(bucket)`：删该桶的**最后一条**（`bucket.keys.lastOrNull()`）。 */
+  private removeLast(bucket: Bucket): MergedBook | undefined {
+    const keys: string[] = Array.from(bucket.keys());
+    if (keys.length === 0) { return undefined; }
+    const lastKey: string = keys[keys.length - 1];
+    const removed: MergedBook | undefined = bucket.get(lastKey);
+    bucket.delete(lastKey);
+    if (removed !== undefined) { this.urlIndex.delete(removed.book.bookUrl); }
+    return removed;
+  }
+
+  /** 上游 `removeLowestOrigin(bucket)`：删该桶里**来源数最少**的一条。 */
+  private removeLowestOrigin(bucket: Bucket): MergedBook | undefined {
+    let targetKey: string | undefined = undefined;
+    let lowest: number = Number.MAX_SAFE_INTEGER;
+    for (const entry of Array.from(bucket.entries())) {
+      if (entry[1].originCount < lowest) {
+        lowest = entry[1].originCount;
+        targetKey = entry[0];
+      }
     }
+    if (targetKey === undefined) { return undefined; }
+    const removed: MergedBook | undefined = bucket.get(targetKey);
+    bucket.delete(targetKey);
+    if (removed !== undefined) { this.urlIndex.delete(removed.book.bookUrl); }
+    return removed;
   }
 
   count(): number {

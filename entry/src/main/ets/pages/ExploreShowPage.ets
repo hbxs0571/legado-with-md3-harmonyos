@@ -48,7 +48,7 @@ import {
   BookshelfConflictSheet,
   ConflictBookSummary
 } from '../components/booksource/BookshelfConflictSheet';
-import { ChangeSourceMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../components/TopBar';
 import { PullRefreshIndicator } from '../components/PullRefreshIndicator';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';

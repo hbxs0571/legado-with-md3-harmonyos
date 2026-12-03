@@ -388,22 +388,42 @@ export class WebBookService {
   }
 
   /**
-   * 发现：取分类 URL → 用 exploreRule 解析书列表（对齐上游 WebBook.exploreBookAwait）。
-   * 与 searchBook 规则同形，只是规则取自 exploreRule、无关键词；分页由 {{page}} 承担。
+   * 发现：取分类 URL → 解析书列表（对齐上游 `WebBook.exploreBookAwait`，`WebBook.kt:107-145`）。
+   *
+   * `key`/`isSearch` 是上游同一条链路的两个分支开关（`BookList.analyzeBookList`，`BookList.kt:60-140`）：
+   *   - `isSearch = key != null`（上游 `exploreBooks(bookSource, url, page, key)` 就是这么算的）。开启时规则取
+   *     `searchRule`、先试 `bookUrlPattern` 命中当详情页，且不跑 `checkExploreJson`；
+   *   - 关闭时若 `exploreRule.bookList` 为空，同样回退到 `searchRule`（`BookList.kt:82-86`）。
+   *
+   * 本地原实现固定取 `exploreRule`、没有 `key`，与上游不等价；这里补齐。两个参数都有默认值，
+   * 现有四个调用点（发现页、书源校验、调试、相关书）行为不变。
    */
   static async exploreBook(
-    source: BookSource, urlTemplate: string, page: number
+    source: BookSource, urlTemplate: string, page: number,
+    key: string = '', isSearch: boolean = false
   ): Promise<SearchBookItem[]> {
+    // 上游 `BookList.kt:82-86`：规则选择在取页之前定下来。
     const er = source.exploreRule;
-    if (!er.bookList) {
-      throw new Error('源缺少 ruleExplore.bookList');
+    const sr = source.searchRule;
+    const useSearchRule: boolean = isSearch || !er.bookList;
+    const bookListRule: string = useSearchRule ? sr.bookList : er.bookList;
+    if (!bookListRule) {
+      throw new Error(useSearchRule ? '源缺少 ruleSearch.bookList' : '源缺少 ruleExplore.bookList');
     }
-    const fetched = await WebBookService.fetch(source, urlTemplate, '', page);
+    const fetched = await WebBookService.fetch(source, urlTemplate, key, page);
     const resp = fetched.resp;
     const base = fetched.base;
-    const prefix: ListRulePrefix = WebBookService.stripListPrefix(er.bookList);
+    // 上游 `BookList.kt:62-81`：仅在搜索语义下才用 bookUrlPattern 把这页当详情页。
+    if (isSearch && source.bookUrlPattern.length > 0
+      && WebBookService.matchesWhole(source.bookUrlPattern, base)) {
+      const single = await WebBookService.getInfoItem(
+        source, base, resp.body, fetched.ruleUrl);
+      return single === null ? [] : [single];
+    }
+    const stage: string = useSearchRule ? SourceRuntimeStage.SEARCH : SourceRuntimeStage.EXPLORE;
+    const prefix: ListRulePrefix = WebBookService.stripListPrefix(bookListRule);
     const elements = await WebBookService.resolveListElements(
-      source, SourceRuntimeStage.EXPLORE, base, resp.body, prefix.rule);
+      source, stage, base, resp.body, prefix.rule);
     if (elements.length === 0) {
       // 上游 BookList.kt:99-113 的空列表回退同样适用于发现页（条件只看 bookUrlPattern，不看 isSearch）。
       if (source.bookUrlPattern.length > 0) return [];
@@ -414,20 +434,22 @@ export class WebBookService {
     if (elements.length === 1 && resp.body.length > 1000 && elements[0].length >= resp.body.length * 0.9) {
       throw new Error('getElements 把整页当结果');
     }
+    // 上游 `BookList.kt:114-122`：字段全部取自选中的那份规则，不会搜索取一半、发现取一半。
+    const rules = useSearchRule ? sr : er;
     const fields: RuleFieldRequest[] = [
-      new RuleFieldRequest('bookUrl', er.bookUrl, true),
-      new RuleFieldRequest('name', er.name),
-      new RuleFieldRequest('author', er.author),
+      new RuleFieldRequest('bookUrl', rules.bookUrl, true),
+      new RuleFieldRequest('name', rules.name),
+      new RuleFieldRequest('author', rules.author),
       // 上游 getStringList(ruleKind)?.joinToString(",")（BookList.kt:229）。
-      new RuleFieldRequest('kind', er.kind, false, true),
-      new RuleFieldRequest('coverUrl', er.coverUrl, true),
-      new RuleFieldRequest('intro', er.intro),
-      new RuleFieldRequest('lastChapter', er.lastChapter),
-      new RuleFieldRequest('wordCount', er.wordCount),
-      new RuleFieldRequest('updateTime', er.updateTime)
+      new RuleFieldRequest('kind', rules.kind, false, true),
+      new RuleFieldRequest('coverUrl', rules.coverUrl, true),
+      new RuleFieldRequest('intro', rules.intro),
+      new RuleFieldRequest('lastChapter', rules.lastChapter),
+      new RuleFieldRequest('wordCount', rules.wordCount),
+      new RuleFieldRequest('updateTime', rules.updateTime)
     ];
     const batch = await WebBookService.evalFieldsDetailed(
-      source, SourceRuntimeStage.EXPLORE, base, elements, fields);
+      source, stage, base, elements, fields);
     return WebBookService.listItemsOf(source, base, resp.body, batch);
   }
 

@@ -28,7 +28,7 @@
 import { common } from '@kit.AbilityKit';
 import { AiChatRepository } from '../data/AiChatRepository';
 import { AiRepository } from '../data/AiRepository';
-import { AiChatGenerationUseCase, AiReadingContext } from '../ai/AiChatGeneration';
+import { AiChatGenerationUseCase, AiReadingContext } from '../domain/usecase/AiChatGenerationUseCase';
 import { AiTextGateway, aiTextGateway } from '../ai/AiTextGateway';
 import { ToolTraceBuilder } from '../ai/ToolTraceBuilder';
 import { AiProfileRepository, AiTaskPresetConfig } from '../ai/AiProfileRepository';

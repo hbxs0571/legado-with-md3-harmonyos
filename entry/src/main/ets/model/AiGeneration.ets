@@ -58,6 +58,24 @@ export const AI_DEFAULT_MAX_INPUT_CHARS: number = 10000;
 export const AI_DEFAULT_CONCURRENT_REQUESTS: number = 1;
 export const AI_DEFAULT_RETRY_COUNT: number = 2;
 
+/** 上游 `AiTaskRuntimeOptions`（`AiModels.kt:348-360`）：翻译任务的四个运行时参数。 */
+export interface AiTaskRuntimeOptions {
+  targetLanguage: string;
+  maxInputChars: number;
+  concurrentRequests: number;
+  retryCount: number;
+}
+
+/** 上游 `AiTaskRuntimeOptions()` 的默认值填充。 */
+export function aiDefaultTaskRuntimeOptions(): AiTaskRuntimeOptions {
+  return {
+    targetLanguage: AI_DEFAULT_TARGET_LANGUAGE,
+    maxInputChars: AI_DEFAULT_MAX_INPUT_CHARS,
+    concurrentRequests: AI_DEFAULT_CONCURRENT_REQUESTS,
+    retryCount: AI_DEFAULT_RETRY_COUNT
+  };
+}
+
 /**
  * 上游 `TranslationConstants.DEFAULT_TEMPERATURE`（`TranslationConstants.kt:10`，值 `0.7f`）。
  * 与 `domain/model/TranslationConstants.ets` 的 `DEFAULT_TEMPERATURE` 是同一个常量，

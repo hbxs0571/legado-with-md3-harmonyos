@@ -267,14 +267,67 @@ export class PrivateAccessRepository {
     if (trimmed.length === 0) {
       throw new Error('密码不能为空');
     }
-    const salt = randomSalt();
-    const verifier = deriveVerifier(trimmed, salt);
+    await this.setLocalPassword(context, trimmed);
+  }
+
+  /**
+   * 上游 `LocalPasswordRepository.setPassword(password: String?)` 的完整三分支，
+   * 对应 `OtherConfigAuxiliaryRepositories.kt:62-93`。
+   *
+   * 为什么必须分开三条：
+   * - **空密码**：清掉派生凭据与生物信封，不留半套状态；
+   * - **密码未变**：信封里封的就是这个密码，仍然解得开，只需刷新校验值——
+   *   若这里也清信封，用户每改一次密码就得重开生物快捷，纯属误伤；
+   * - **密码变了**：信封封的是旧密码，已经废了，必须清掉并如实关掉开关，
+   *   交给用户重新开启（信封本身只能由一次真实生物认证产出，这里造不出来）。
+   *
+   * 与 `setPassword` 的分工：`setPassword` 保留「空密码抛错」的页面契约，
+   * 这里接受 `undefined`/空串并执行清空分支。
+   */
+  async setLocalPassword(context: Context, password: string | undefined): Promise<void> {
+    const normalized = password === undefined ? '' : password.trim();
     const store = await preferences.getPreferences(context, this.preferenceName);
+    const previous = await LocalPasswordStore.load(context);
+    if (normalized.length === 0) {
+      // 分支一：清空密码 —— 派生凭据与信封一起清掉，生物开关落成关闭。
+      await store.put(this.keySalt, '');
+      await store.put(this.keyVerifier, '');
+      await store.put(this.keyBiometricEnvelope, '');
+      await store.put(this.keyBiometricIv, '');
+      await store.put(this.keyBiometricEnabled, false);
+      await store.flush();
+      await LocalPasswordStore.clear(context);
+      AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_ENABLED, false);
+      const currentAfterClear = this.get();
+      this.publish({
+        enabled: currentAfterClear.enabled,
+        hasPassword: false,
+        unlockScope: currentAfterClear.unlockScope,
+        unlocked: currentAfterClear.unlocked,
+        verifyOnEnterGroup: currentAfterClear.verifyOnEnterGroup,
+        verifyOnOpenBook: currentAfterClear.verifyOnOpenBook,
+        verifyOnAppStart: currentAfterClear.verifyOnAppStart,
+        backgroundGraceSeconds: currentAfterClear.backgroundGraceSeconds
+      });
+      return;
+    }
+    const salt = randomSalt();
+    const verifier = deriveVerifier(normalized, salt);
     await store.put(this.keySalt, bytesToHex(salt));
     await store.put(this.keyVerifier, bytesToHex(verifier));
+    if (previous !== normalized) {
+      // 分支三：密码变了 —— 旧信封封的是旧密码，已废，清掉并关掉开关。
+      await store.put(this.keyBiometricEnvelope, '');
+      await store.put(this.keyBiometricIv, '');
+      await store.put(this.keyBiometricEnabled, false);
+    }
+    // 分支二（previous === normalized）不碰信封：里面装的就是这个密码，仍然有效。
     await store.flush();
-    // 上游 LocalPasswordRepository.setPassword 把明文与校验值放在同一次写入里。
-    await LocalPasswordStore.save(context, trimmed);
+    if (previous !== normalized) {
+      AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_ENABLED, false);
+    }
+    // 上游把明文与校验值放在同一次写入里（备份加密要用明文）。
+    await LocalPasswordStore.save(context, normalized);
     const current = this.get();
     this.publish({
       enabled: current.enabled,

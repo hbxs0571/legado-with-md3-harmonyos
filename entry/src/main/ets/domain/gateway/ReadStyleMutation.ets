@@ -9,14 +9,14 @@
  * 调用方按 `mutation.kind` 分支后用 `as` 断言到具体接口，语义与上游 `when (mutation)` 等价。
  */
 
-export const ReadStyleMutationKind = {
-  IntValue: 'IntValue',
-  FloatValue: 'FloatValue',
-  BooleanValue: 'BooleanValue',
-  StringValue: 'StringValue',
-  ColorValue: 'ColorValue',
-  Background: 'Background',
-} as const;
+export enum ReadStyleMutationKind {
+  IntValue = 'IntValue',
+  FloatValue = 'FloatValue',
+  BooleanValue = 'BooleanValue',
+  StringValue = 'StringValue',
+  ColorValue = 'ColorValue',
+  Background = 'Background',
+}
 
 /** 判别字段的取值类型（六个变体名之一）。 */
 export type ReadStyleMutationKindValue =

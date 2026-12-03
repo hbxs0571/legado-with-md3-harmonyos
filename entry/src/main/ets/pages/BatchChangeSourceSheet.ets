@@ -11,12 +11,12 @@
 //   · step 3 = 执行结果汇总
 //
 // 与单本换源的关系：单本用 ChangeSourceSheet（自动搜候选、只换一本），批量用这个（人从列表里挑源 +
-// 逐本自动搜 + 先预览再执行）。两者共用 ChangeSourceCoordinator 与 ChangeSourceMigrationOptionsSheet。
+// 逐本自动搜 + 先预览再执行）。两者共用 ChangeSourceSearchUseCase 与 ChangeSourceMigrationOptionsSheet。
 import { Book } from '../model/Book';
 import { BookSource } from '../model/BookSource';
 import {
-  ChangeSourceCandidate, ChangeSourceCoordinator, ChangeSourceMigrationOptions, defaultMigrationOptions
-} from '../bookSource/ChangeSourceCoordinator';
+  ChangeSourceCandidate, ChangeSourceSearchUseCase, ChangeSourceMigrationOptions, defaultMigrationOptions
+} from '../domain/usecase/ChangeSourceSearchUseCase';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { SearchBookItem } from '../bookSource/SourceModels';
 import { AppGlyph } from '../components/AppGlyph';
@@ -217,7 +217,7 @@ export struct BatchChangeSourceSheet {
     try {
       // 批量换源对齐上游 `ChangeBookSourceUseCase.kt:217` 的 `preciseSearchAwait`：
       // 名字相等 + 作者完全相等（不是 contains），且不受单本换源的四个开关影响。
-      candidates = await ChangeSourceCoordinator.searchCandidates(
+      candidates = await ChangeSourceSearchUseCase.searchCandidates(
         book.title, book.author, book.origin ?? '',
         DEFAULT_CHANGE_SOURCE_SETTINGS, null, false, true
       );
@@ -316,7 +316,7 @@ export struct BatchChangeSourceSheet {
    * `UpdatePreviewItem`，见 `BookshelfManageScreenViewModel.kt:959-988`）。
    *
    * 上游复用单本 `ChangeSourceSheet` 的搜索界面；本地复用同一次搜索
-   * （`ChangeSourceCoordinator.searchCandidates`）并把结果放回本组件已有的候选面板，
+   * （`ChangeSourceSearchUseCase.searchCandidates`）并把结果放回本组件已有的候选面板，
    * 由人在这里挑。落点与上游 `UpdatePreviewItem` 一致：新候选插到该行候选列表最前面、
    * `selectedCandidateIndex = 0`、状态回到「已匹配」。
    */
@@ -324,7 +324,7 @@ export struct BatchChangeSourceSheet {
     this.message = `正在搜索《${item.title}》的候选源…`;
     let found: ChangeSourceCandidate[] = [];
     try {
-      found = await ChangeSourceCoordinator.searchCandidates(
+      found = await ChangeSourceSearchUseCase.searchCandidates(
         item.title, item.author, '', DEFAULT_CHANGE_SOURCE_SETTINGS, null, false, true
       );
     } catch (error) {

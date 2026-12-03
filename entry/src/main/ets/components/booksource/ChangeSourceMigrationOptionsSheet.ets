@@ -20,7 +20,7 @@
 //     间距 12、右对齐（非 miuix 分支）。
 import {
   ChangeSourceMigrationOptions, defaultMigrationOptions
-} from '../../bookSource/ChangeSourceCoordinator';
+} from '../../domain/usecase/ChangeSourceSearchUseCase';
 import { BODY_SMALL, LABEL_LARGE, LABEL_SMALL } from '../typography/TypographyTokens';
 
 /** 面板内一行复选框的外边距：上游 `Row.padding(vertical = 12.dp, horizontal = 12.dp)`。 */

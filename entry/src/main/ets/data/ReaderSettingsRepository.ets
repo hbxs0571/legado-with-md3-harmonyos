@@ -861,130 +861,121 @@ export function copyReaderBackgroundStyles(styles: ReaderBackgroundStyle[]): Rea
   }));
 }
 
-export class ReaderSettingsRepository {
-  private readonly preferenceName: string = 'legado_reader_settings';
-  /**
-   * `adaptSpecialStyle` 的进程内快照，供拿不到 Context 的调用方同步读取。
-   *
-   * 上游 `readSettingsGateway.currentSettings` 是全局单例，`BookContent.analyzeContent`（抓取侧）
-   * 直接同步读它；本地设置存在 preferences 里、读要 Context 且是异步的，而正文抓取
-   * （`WebBookService.getContent`）没有 Context 也不该为一次读设置去开库。
-   * 所以 `load`/`save` 各写一份到这里，读侧同步取——语义与上游单例一致，只是快照时机明确。
-   * 默认 `true` 对齐上游 `ReadSettings.adaptSpecialStyle: Boolean = true`（`ReadSettings.kt:18`）。
-   */
-  private adaptSpecialStyleSnapshot: boolean = true;
-  private saveQueue: Promise<void> = Promise.resolve();
-
-  async load(context: Context): Promise<ReaderSettingsSnapshot> {
-    const defaults: ReaderSettingsSnapshot = {
-      paddingSettings: copyReaderPaddingSettings(DEFAULT_READER_PADDING_SETTINGS),
-      headerMode: DEFAULT_READER_INFO_SETTINGS.headerMode,
-      footerMode: DEFAULT_READER_INFO_SETTINGS.footerMode,
-      showHeaderLine: DEFAULT_READER_INFO_SETTINGS.showHeaderLine,
-      showFooterLine: DEFAULT_READER_INFO_SETTINGS.showFooterLine,
-      tipHeaderLeft: DEFAULT_READER_INFO_SETTINGS.tipHeaderLeft,
-      tipHeaderMiddle: DEFAULT_READER_INFO_SETTINGS.tipHeaderMiddle,
-      tipHeaderRight: DEFAULT_READER_INFO_SETTINGS.tipHeaderRight,
-      tipFooterLeft: DEFAULT_READER_INFO_SETTINGS.tipFooterLeft,
-      tipFooterMiddle: DEFAULT_READER_INFO_SETTINGS.tipFooterMiddle,
-      tipFooterRight: DEFAULT_READER_INFO_SETTINGS.tipFooterRight,
-      customTipHeaderLeft: DEFAULT_READER_INFO_SETTINGS.customTipHeaderLeft,
-      customTipHeaderMiddle: DEFAULT_READER_INFO_SETTINGS.customTipHeaderMiddle,
-      customTipHeaderRight: DEFAULT_READER_INFO_SETTINGS.customTipHeaderRight,
-      customTipFooterLeft: DEFAULT_READER_INFO_SETTINGS.customTipFooterLeft,
-      customTipFooterMiddle: DEFAULT_READER_INFO_SETTINGS.customTipFooterMiddle,
-      customTipFooterRight: DEFAULT_READER_INFO_SETTINGS.customTipFooterRight,
-      headerFont: DEFAULT_READER_INFO_SETTINGS.headerFont,
-      footerFont: DEFAULT_READER_INFO_SETTINGS.footerFont,
-      headerFontSize: DEFAULT_READER_INFO_SETTINGS.headerFontSize,
-      footerFontSize: DEFAULT_READER_INFO_SETTINGS.footerFontSize,
-      applyHeaderStyle: DEFAULT_READER_INFO_SETTINGS.applyHeaderStyle,
-      tipHeaderColor: DEFAULT_READER_INFO_SETTINGS.tipHeaderColor,
-      tipHeaderColorNight: DEFAULT_READER_INFO_SETTINGS.tipHeaderColorNight,
-      tipFooterColor: DEFAULT_READER_INFO_SETTINGS.tipFooterColor,
-      tipFooterColorNight: DEFAULT_READER_INFO_SETTINGS.tipFooterColorNight,
-      tipDividerColor: DEFAULT_READER_INFO_SETTINGS.tipDividerColor,
-      fontSize: 24,
-      paragraphSpacing: 6,
-      lineSpacing: 10,
-      letterSpacing: 0,
-      paragraphIndent: '　　',
-      textFont: '',
-      titleFont: '',
-      systemTypefaces: 0,
-      fontFolder: '',
-      textItalic: false,
-      textBold: 0,
-      textShadow: false,
-      shadowRadius: 16,
-      shadowDx: 1,
-      shadowDy: 1,
-      textShadowColor: '#3E3D3B',
-      textShadowColorN: '#3E3D3B',
-      underline: false,
-      dottedLine: false,
-      underlineColor: '#3E3D3B',
-      underlineColorNight: '#ADADAD',
-      underlineHeight: 1,
-      underlinePadding: 10,
-      underlineExtend: false,
-      useUnderline: false,
-      readUrlInBrowser: false,
-      useNewTocSheet: true,
-      optimizeRender: false,
-      dottedBase: 6,
-      dottedRatio: 6,
-      textFullJustify: true,
-      textBottomJustify: true,
-      paperIndex: 0,
-      themeGridColumns: 4,
-      dayPaperIndex: 0,
-      nightPaperIndex: 0,
-      // 首次启动用内置六份样式；用户之后增删的结果会整表存进 preferences。
-      backgroundStyles: copyReaderBackgroundStyles(READER_BACKGROUND_STYLES),
-      readerNightMode: true,
-      shareLayout: false,
-      showBottomActionText: false,
-      bottomIconStyle: 0,
-      bottomItemsPerRow: 5,
-      bottomRowCount: 1,
-      bottomActions: READER_LOCAL_BOTTOM_ACTION_DEFAULTS.map(
-        (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
-      ),
-      topActions: READER_LOCAL_TOP_ACTION_DEFAULTS.map(
-        (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
-      ),
-      progressBehavior: 'page',
-      readSliderMode: '0',
-      pageTouchSlop: 0,
-      lastMarkingStyle: '',
-      tocUseReplace: false,
-      tocShowWordCount: true,
-      clickImageBehavior: '2',
-      clickRegionActions: [...READER_CLICK_REGION_DEFAULTS],
-      hideStatusBar: false,
-      hideNavigationBar: false,
-      showQuickActions: false,
-      autoReadSpeed: 10,
-      pageAnimation: 0,
-      pageAnimationEInk: 4,
-      animationSpeed: 2,
-      screenOrientation: '0',
-      keepLight: '0',
-      volumeKeyPage: true,
-      volumeKeyPageOnPlay: true,
-      keyPageOnLongPress: false,
-      noAnimScrollPage: false,
-      // 上游默认值：prevKeys/nextKeys 空串、mouseWheelPage 开（ReadSettings.kt:28/60/61）
-      prevKeys: '',
-      nextKeys: '',
-      mouseWheelPage: true,
-      // 上游默认值：expandTextMenu 关、showSelectMenuIcon 开、textSelectMenuConfig 空串（ReadSettings.kt:51-53）
-      expandTextMenu: false,
-      showSelectMenuIcon: true,
-      textSelectMenuConfig: '',
-      // 上游默认值是字符串 "0"，不是数字（ReadSettings.kt:26）。
-      doubleHorizontalPage: '0',
+/**
+ * 阅读设置的完整默认快照，字段与默认值逐条对齐上游 `ReadSettings.kt:9-124`。
+ *
+ * `load` 用它做读盘失败时的回落基线，`currentSettings()` 在从未 load 过时也返回它，
+ * 因此默认值只有这一份，不会与读盘路径漂移。
+ */
+export const DEFAULT_READER_SETTINGS: ReaderSettingsSnapshot = {
+    paddingSettings: copyReaderPaddingSettings(DEFAULT_READER_PADDING_SETTINGS),
+    headerMode: DEFAULT_READER_INFO_SETTINGS.headerMode,
+    footerMode: DEFAULT_READER_INFO_SETTINGS.footerMode,
+    showHeaderLine: DEFAULT_READER_INFO_SETTINGS.showHeaderLine,
+    showFooterLine: DEFAULT_READER_INFO_SETTINGS.showFooterLine,
+    tipHeaderLeft: DEFAULT_READER_INFO_SETTINGS.tipHeaderLeft,
+    tipHeaderMiddle: DEFAULT_READER_INFO_SETTINGS.tipHeaderMiddle,
+    tipHeaderRight: DEFAULT_READER_INFO_SETTINGS.tipHeaderRight,
+    tipFooterLeft: DEFAULT_READER_INFO_SETTINGS.tipFooterLeft,
+    tipFooterMiddle: DEFAULT_READER_INFO_SETTINGS.tipFooterMiddle,
+    tipFooterRight: DEFAULT_READER_INFO_SETTINGS.tipFooterRight,
+    customTipHeaderLeft: DEFAULT_READER_INFO_SETTINGS.customTipHeaderLeft,
+    customTipHeaderMiddle: DEFAULT_READER_INFO_SETTINGS.customTipHeaderMiddle,
+    customTipHeaderRight: DEFAULT_READER_INFO_SETTINGS.customTipHeaderRight,
+    customTipFooterLeft: DEFAULT_READER_INFO_SETTINGS.customTipFooterLeft,
+    customTipFooterMiddle: DEFAULT_READER_INFO_SETTINGS.customTipFooterMiddle,
+    customTipFooterRight: DEFAULT_READER_INFO_SETTINGS.customTipFooterRight,
+    headerFont: DEFAULT_READER_INFO_SETTINGS.headerFont,
+    footerFont: DEFAULT_READER_INFO_SETTINGS.footerFont,
+    headerFontSize: DEFAULT_READER_INFO_SETTINGS.headerFontSize,
+    footerFontSize: DEFAULT_READER_INFO_SETTINGS.footerFontSize,
+    applyHeaderStyle: DEFAULT_READER_INFO_SETTINGS.applyHeaderStyle,
+    tipHeaderColor: DEFAULT_READER_INFO_SETTINGS.tipHeaderColor,
+    tipHeaderColorNight: DEFAULT_READER_INFO_SETTINGS.tipHeaderColorNight,
+    tipFooterColor: DEFAULT_READER_INFO_SETTINGS.tipFooterColor,
+    tipFooterColorNight: DEFAULT_READER_INFO_SETTINGS.tipFooterColorNight,
+    tipDividerColor: DEFAULT_READER_INFO_SETTINGS.tipDividerColor,
+    fontSize: 24,
+    paragraphSpacing: 6,
+    lineSpacing: 10,
+    letterSpacing: 0,
+    paragraphIndent: '　　',
+    textFont: '',
+    titleFont: '',
+    systemTypefaces: 0,
+    fontFolder: '',
+    textItalic: false,
+    textBold: 0,
+    textShadow: false,
+    shadowRadius: 16,
+    shadowDx: 1,
+    shadowDy: 1,
+    textShadowColor: '#3E3D3B',
+    textShadowColorN: '#3E3D3B',
+    underline: false,
+    dottedLine: false,
+    underlineColor: '#3E3D3B',
+    underlineColorNight: '#ADADAD',
+    underlineHeight: 1,
+    underlinePadding: 10,
+    underlineExtend: false,
+    useUnderline: false,
+    readUrlInBrowser: false,
+    useNewTocSheet: true,
+    optimizeRender: false,
+    dottedBase: 6,
+    dottedRatio: 6,
+    textFullJustify: true,
+    textBottomJustify: true,
+    paperIndex: 0,
+    themeGridColumns: 4,
+    dayPaperIndex: 0,
+    nightPaperIndex: 0,
+    // 首次启动用内置六份样式；用户之后增删的结果会整表存进 preferences。
+    backgroundStyles: copyReaderBackgroundStyles(READER_BACKGROUND_STYLES),
+    readerNightMode: true,
+    shareLayout: false,
+    showBottomActionText: false,
+    bottomIconStyle: 0,
+    bottomItemsPerRow: 5,
+    bottomRowCount: 1,
+    bottomActions: READER_LOCAL_BOTTOM_ACTION_DEFAULTS.map(
+      (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
+    ),
+    topActions: READER_LOCAL_TOP_ACTION_DEFAULTS.map(
+      (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
+    ),
+    progressBehavior: 'page',
+    readSliderMode: '0',
+    pageTouchSlop: 0,
+    lastMarkingStyle: '',
+    tocUseReplace: false,
+    tocShowWordCount: true,
+    clickImageBehavior: '2',
+    clickRegionActions: [...READER_CLICK_REGION_DEFAULTS],
+    hideStatusBar: false,
+    hideNavigationBar: false,
+    showQuickActions: false,
+    autoReadSpeed: 10,
+    pageAnimation: 0,
+    pageAnimationEInk: 4,
+    animationSpeed: 2,
+    screenOrientation: '0',
+    keepLight: '0',
+    volumeKeyPage: true,
+    volumeKeyPageOnPlay: true,
+    keyPageOnLongPress: false,
+    noAnimScrollPage: false,
+    // 上游默认值：prevKeys/nextKeys 空串、mouseWheelPage 开（ReadSettings.kt:28/60/61）
+    prevKeys: '',
+    nextKeys: '',
+    mouseWheelPage: true,
+    // 上游默认值：expandTextMenu 关、showSelectMenuIcon 开、textSelectMenuConfig 空串（ReadSettings.kt:51-53）
+    expandTextMenu: false,
+    showSelectMenuIcon: true,
+    textSelectMenuConfig: '',
+    // 上游默认值是字符串 "0"，不是数字（ReadSettings.kt:26）。
+    doubleHorizontalPage: '0',
   autoSuggestDayNight: false,
   disableReturnKey: false,
   // 上游两个换源开关默认都开（ReadSettings.kt:15 / :42）。
@@ -1000,110 +991,137 @@ export class ReaderSettingsRepository {
   useZhLayout: false,
   paddingDisplayCutouts: false,
   adaptSpecialStyle: true,
-      // 底栏外观六项默认值对齐上游 ReadSettings.kt:94-106。
-      readMenuBottomCornerRadius: 32,
-      readMenuFloatingBottomBar: true,
-      readMenuBottomBarBlurMode: 0,
-      readMenuBottomBarBlurStyle: 0,
-      readMenuBottomBarLiquidGlassButtons: false,
-      readMenuBlurAlpha: 85,
-      // 标题栏形态八项默认值对齐上游 ReadSettings.kt:12/91/96/98-100/103/120。
-      readMenuTopBarTitleCapsule: false,
-      titleBarMode: '1',
-      titleBarCompact: false,
-      titleBarIconStyle: 0,
-      readMenuTopBarBlurMode: 0,
-      readMenuTopBarBlurStyle: 0,
-      readMenuTopBarLiquidGlassButtons: false,
-      readMenuTopBarMergeButtons: false,
-      // 配色七项默认值对齐上游 ReadSettings.kt:69/88/80-85/109。
-      readBarStyle: 1,
-      readMenuPaletteStyle: '',
-      readMenuColorMode: 1,
-      readMenuBgColor: '',
-      readMenuBgColorNight: '',
-      readMenuContainerColor: '',
-      readMenuContainerColorNight: '',
-      readMenuAccentColor: '',
-      readMenuAccentColorNight: '',
-      // 边框与模糊七项默认值对齐上游 ReadSettings.kt:86-87/105/107-108/111-113。
-      readMenuBorderWidth: 1,
-      readMenuBorderColor: '',
-      readMenuBorderColorNight: '',
-      readMenuBlurRadius: 24,
-      readMenuTextColor: '',
-      readMenuTextColorNight: '',
-      readMenuBlurColor: '',
-      readMenuBlurColorNight: '',
-      // 浮动图标四项默认值对齐上游 ReadSettings.kt:102/114-117。
-      showTitleBarIcons: false,
-      titleBarIconPosition: 3,
-      readMenuFloatingIconLiquidGlass: false,
-      floatingIcons: READER_LOCAL_BOTTOM_ACTION_DEFAULTS.map(
-        (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
-      ),
-      titleBarCustomIcons: '',
-      readMenuCustomIcons: '',
-      // 菜单镜头半径默认 24（上游 ReadSettings.kt:110）；另两项上游默认 false / 空串。
-      readMenuLensRadius: 24,
-      readBarStyleFollowPage: false,
-      moreActionsConfig: '',
-      // 「展示菜单项图标」默认 false、「展示顶部工具栏附加区域」默认 true、「菜单不透明度」默认 100（ReadSettings.kt:119/55/13）
-      showMenuIcon: false,
-      showReadTitleAddition: true,
-      menuAlpha: 100,
-      readingAnchorEnabled: true,
-      readAloudDetachReminderEnabled: false,
-      swipeToAddBookmark: false,
-      // 与上游 ReadSettings.bookmarkBadgeSize 默认值一致（10dp）。
-      bookmarkBadgeSize: 10,
-      // 上游 ReadSettings.bookmarkBadgeImage 默认空串，即使用默认丝带。
-      bookmarkBadgeImage: '',
-      selectText: true,
-      sliderVibrator: false,
-      selectVibrator: false,
-      // 上游 ReadSettings.chineseConverterType 默认 0（不转换）。
-      chineseConverterType: 0,
-      // 正文颜色取上游无数据层的 readConfig.json[0]（#ff0b0b0b / #ADADAD）。
-      textColor: '#ff0b0b0b',
-      textColorNight: '#ADADAD',
-      // 上游 ReadBookConfig.kt:558-559 的默认强调色。
-      textAccentColor: '#834E00',
-      textAccentColorNight: '#FE4D55',
-      // 上游无数据层的背景色本身就是颜色值（readConfig.json[0]）；bgStr 非空时优先于 paperIndex。
-      bgStr: '#ffc0edc6',
-      bgStrNight: '#000000',
-      bgType: 0,
-      bgTypeNight: 0,
-      // 上游 ReadBookConfig.kt:548 默认 100（完全不透明）。
-      bgAlpha: 100,
-      // 上游 ReadBookConfig.kt:552-553：白天用暗色状态栏图标，夜间不用。
-      darkStatusIcon: true,
-      darkStatusIconNight: false,
-      // 标题排版默认值全部取上游 ReadBookConfig.kt:596-608 的声明值。
-      // titleSize 默认 4 + titleSizeRelative 默认 true，等价于本地原先的「正文 + 4」。
-      titleMode: 0,
-      titleSize: 4,
-      titleSizeRelative: true,
-      titleTopSpacing: 0,
-      titleBottomSpacing: 0,
-      titleColor: '',
-      titleColorNight: '',
-      titleBold: 500,
-      titleLineSpacingExtra: 12,
-      titleLineSpacingSub: 12,
-      titleSegType: 0,
-      titleSegScaling: 1,
-      titleSegDistance: 4,
-      titleSegFlag: '',
-      maxLengthWithNoToc: 3000,
-      eyeProtectionEnabled: false,
-      eyeProtectionAutoNight: false,
-      eyeProtectionSchedule: false,
-      eyeProtectionIntensity: 50,
-      eyeProtectionStartTime: '22:00',
-      eyeProtectionEndTime: '07:00'
-    };
+    // 底栏外观六项默认值对齐上游 ReadSettings.kt:94-106。
+    readMenuBottomCornerRadius: 32,
+    readMenuFloatingBottomBar: true,
+    readMenuBottomBarBlurMode: 0,
+    readMenuBottomBarBlurStyle: 0,
+    readMenuBottomBarLiquidGlassButtons: false,
+    readMenuBlurAlpha: 85,
+    // 标题栏形态八项默认值对齐上游 ReadSettings.kt:12/91/96/98-100/103/120。
+    readMenuTopBarTitleCapsule: false,
+    titleBarMode: '1',
+    titleBarCompact: false,
+    titleBarIconStyle: 0,
+    readMenuTopBarBlurMode: 0,
+    readMenuTopBarBlurStyle: 0,
+    readMenuTopBarLiquidGlassButtons: false,
+    readMenuTopBarMergeButtons: false,
+    // 配色七项默认值对齐上游 ReadSettings.kt:69/88/80-85/109。
+    readBarStyle: 1,
+    readMenuPaletteStyle: '',
+    readMenuColorMode: 1,
+    readMenuBgColor: '',
+    readMenuBgColorNight: '',
+    readMenuContainerColor: '',
+    readMenuContainerColorNight: '',
+    readMenuAccentColor: '',
+    readMenuAccentColorNight: '',
+    // 边框与模糊七项默认值对齐上游 ReadSettings.kt:86-87/105/107-108/111-113。
+    readMenuBorderWidth: 1,
+    readMenuBorderColor: '',
+    readMenuBorderColorNight: '',
+    readMenuBlurRadius: 24,
+    readMenuTextColor: '',
+    readMenuTextColorNight: '',
+    readMenuBlurColor: '',
+    readMenuBlurColorNight: '',
+    // 浮动图标四项默认值对齐上游 ReadSettings.kt:102/114-117。
+    showTitleBarIcons: false,
+    titleBarIconPosition: 3,
+    readMenuFloatingIconLiquidGlass: false,
+    floatingIcons: READER_LOCAL_BOTTOM_ACTION_DEFAULTS.map(
+      (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
+    ),
+    titleBarCustomIcons: '',
+    readMenuCustomIcons: '',
+    // 菜单镜头半径默认 24（上游 ReadSettings.kt:110）；另两项上游默认 false / 空串。
+    readMenuLensRadius: 24,
+    readBarStyleFollowPage: false,
+    moreActionsConfig: '',
+    // 「展示菜单项图标」默认 false、「展示顶部工具栏附加区域」默认 true、「菜单不透明度」默认 100（ReadSettings.kt:119/55/13）
+    showMenuIcon: false,
+    showReadTitleAddition: true,
+    menuAlpha: 100,
+    readingAnchorEnabled: true,
+    readAloudDetachReminderEnabled: false,
+    swipeToAddBookmark: false,
+    // 与上游 ReadSettings.bookmarkBadgeSize 默认值一致（10dp）。
+    bookmarkBadgeSize: 10,
+    // 上游 ReadSettings.bookmarkBadgeImage 默认空串，即使用默认丝带。
+    bookmarkBadgeImage: '',
+    selectText: true,
+    sliderVibrator: false,
+    selectVibrator: false,
+    // 上游 ReadSettings.chineseConverterType 默认 0（不转换）。
+    chineseConverterType: 0,
+    // 正文颜色取上游无数据层的 readConfig.json[0]（#ff0b0b0b / #ADADAD）。
+    textColor: '#ff0b0b0b',
+    textColorNight: '#ADADAD',
+    // 上游 ReadBookConfig.kt:558-559 的默认强调色。
+    textAccentColor: '#834E00',
+    textAccentColorNight: '#FE4D55',
+    // 上游无数据层的背景色本身就是颜色值（readConfig.json[0]）；bgStr 非空时优先于 paperIndex。
+    bgStr: '#ffc0edc6',
+    bgStrNight: '#000000',
+    bgType: 0,
+    bgTypeNight: 0,
+    // 上游 ReadBookConfig.kt:548 默认 100（完全不透明）。
+    bgAlpha: 100,
+    // 上游 ReadBookConfig.kt:552-553：白天用暗色状态栏图标，夜间不用。
+    darkStatusIcon: true,
+    darkStatusIconNight: false,
+    // 标题排版默认值全部取上游 ReadBookConfig.kt:596-608 的声明值。
+    // titleSize 默认 4 + titleSizeRelative 默认 true，等价于本地原先的「正文 + 4」。
+    titleMode: 0,
+    titleSize: 4,
+    titleSizeRelative: true,
+    titleTopSpacing: 0,
+    titleBottomSpacing: 0,
+    titleColor: '',
+    titleColorNight: '',
+    titleBold: 500,
+    titleLineSpacingExtra: 12,
+    titleLineSpacingSub: 12,
+    titleSegType: 0,
+    titleSegScaling: 1,
+    titleSegDistance: 4,
+    titleSegFlag: '',
+    maxLengthWithNoToc: 3000,
+    eyeProtectionEnabled: false,
+    eyeProtectionAutoNight: false,
+    eyeProtectionSchedule: false,
+    eyeProtectionIntensity: 50,
+    eyeProtectionStartTime: '22:00',
+    eyeProtectionEndTime: '07:00'
+};
+
+export class ReaderSettingsRepository {
+  private readonly preferenceName: string = 'legado_reader_settings';
+  /**
+   * `adaptSpecialStyle` 的进程内快照，供拿不到 Context 的调用方同步读取。
+   *
+   * 上游 `readSettingsGateway.currentSettings` 是全局单例，`BookContent.analyzeContent`（抓取侧）
+   * 直接同步读它；本地设置存在 preferences 里、读要 Context 且是异步的，而正文抓取
+   * （`WebBookService.getContent`）没有 Context 也不该为一次读设置去开库。
+   * 所以 `load`/`save` 各写一份到这里，读侧同步取——语义与上游单例一致，只是快照时机明确。
+   * 默认 `true` 对齐上游 `ReadSettings.adaptSpecialStyle: Boolean = true`（`ReadSettings.kt:18`）。
+   */
+  private adaptSpecialStyleSnapshot: boolean = true;
+  /**
+   * 整份设置快照的进程内缓存，供拿不到 Context 的调用方同步读取。
+   *
+   * 上游 `readSettingsGateway.currentSettings` 是全局单例（`ReadSettingsRepository.kt` 的
+   * `currentSettings get() = AppConfigStore.preferences.toReadSettings()`），任何调用方都能
+   * 同步读到当前生效值。本地设置存在 preferences 里、读要 Context 且是异步的，所以
+   * `load`/`save` 各写一份到这里，读侧同步取——语义与上游单例一致，只是快照时机明确。
+   * 未 load 过时为 undefined，`currentSettings()` 回落到 `DEFAULT_READER_SETTINGS`。
+   */
+  private cachedSnapshot: ReaderSettingsSnapshot | undefined = undefined;
+  private saveQueue: Promise<void> = Promise.resolve();
+
+  async load(context: Context): Promise<ReaderSettingsSnapshot> {
+    const defaults: ReaderSettingsSnapshot = DEFAULT_READER_SETTINGS;
     try {
       const store = await preferences.getPreferences(context, this.preferenceName);
       const fontSizeValue = await store.get('fontSize', defaults.fontSize);
@@ -1697,8 +1715,10 @@ export class ReaderSettingsRepository {
             eyeProtectionEndTimeValue, defaults.eyeProtectionEndTime)
       };
       this.adaptSpecialStyleSnapshot = snapshot.adaptSpecialStyle;
+      this.cachedSnapshot = snapshot;
       return snapshot;
     } catch (_) {
+      this.cachedSnapshot = defaults;
       return defaults;
     }
   }
@@ -1964,7 +1984,21 @@ export class ReaderSettingsRepository {
       await store.flush();
     });
     this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
-    return operation;
+    const withCache = operation.then((): void => {
+      this.cachedSnapshot = settings;
+    });
+    return withCache;
+  }
+
+  /**
+   * 同步读当前生效的整份设置快照，对齐上游 `ReadSettingsGateway.currentSettings`。
+   *
+   * 未 `load` 过时返回 `DEFAULT_READER_SETTINGS`——调用方拿到的永远是完整对象，
+   * 不会出现「同步读拿不到值」。返回的对象是只读语义，调用方要改必须自己构造新对象
+   * （`ReadSettingsGateway.update` 的 transform 正是纯函数返回新对象）。
+   */
+  currentSettings(): ReaderSettingsSnapshot {
+    return this.cachedSnapshot !== undefined ? this.cachedSnapshot : DEFAULT_READER_SETTINGS;
   }
 
   private migrateLegacyPaperIndex(index: number): number {

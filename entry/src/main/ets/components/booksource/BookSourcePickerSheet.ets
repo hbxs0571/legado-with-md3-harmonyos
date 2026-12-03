@@ -64,7 +64,7 @@ export struct BookSourcePickerSheet {
     this.selectedUrls = this.initialSelectedUrls.slice(0);
   }
 
-  /** 可被选的书源：启用 + 文本类型 + 有搜索地址（与 `SearchCoordinator.searchableSources` 同判据）。 */
+  /** 可被选的书源：启用 + 文本类型 + 有搜索地址（与 `SearchBooksUseCase.searchableSources` 同判据）。 */
   private pickableSources(): BookSource[] {
     return this.sources.filter((source: BookSource) => {
       return source.enabled && source.bookSourceType === 0 && source.bookSourceUrl.length > 0;

@@ -154,6 +154,32 @@ export interface ReadAloudSettingsSnapshot {
    */
   systemMediaControlCompatibilityChange: boolean;
   /**
+   * 全程响应耳机按键，对应上游 `ReadAloudSettings.mediaButtonOnExit`
+   * （`ReadAloudSettings.kt:57`，默认 **true**，键名 `PreferKey.kt:145` 的 `mediaButtonOnExit`）。
+   * 上游语义「即使退出软件也响应耳机按键」。
+   */
+  mediaButtonOnExit: boolean;
+  /**
+   * 耳机按键启动朗读，对应上游 `ReadAloudSettings.readAloudByMediaButton`
+   * （`ReadAloudSettings.kt:58`，默认 false，键名 `PreferKey.kt:216` 的 `readAloudByMediaButton`）。
+   */
+  readAloudByMediaButton: boolean;
+  /**
+   * 按页朗读（旧开关），对应上游 `ReadAloudSettings.readAloudByPage`
+   * （`ReadAloudSettings.kt:73`，默认 false，键名 `PreferKey.kt:43` 的 `readAloudByPage`）。
+   *
+   * 上游 `ReadAloudSettingsRepository.kt:135-149 compatContentSplitMode()` 会把它**一次性**迁移进
+   * `readAloudContentSplitMode`（迁移标记 `ReadAloudContentSplitMigrated` 保证只搬一次）。本地保留
+   * 本字段只为备份互通与迁移读取，不参与运行时判定。
+   */
+  readAloudByPage: boolean;
+  /**
+   * 正文选中后朗读的触发方式，对应上游 `ReadAloudSettings.contentSelectSpeakMode`
+   * （`ReadAloudSettings.kt:105`，默认 0，键名 `PreferKey.kt:291` 的 `contentReadAloudMod`）。
+   * 上游唯一消费点 `ReadBookViewModel.kt:1497`。
+   */
+  contentSelectSpeakMode: number;
+  /**
    * 试听文本，对应上游 `ReadAloudSettings.voicePreviewText`（`ReadAloudSettings.kt:54`，默认 null
    * 即用内置默认）。上游 `PreferKey.kt:45` 的键名是 `voicePreviewText`。
    */
@@ -169,6 +195,10 @@ export interface ReadAloudSettingsSnapshot {
 export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
   ttsSpeechRate: 5,
   ttsFollowSys: true,
+  mediaButtonOnExit: true,
+  readAloudByMediaButton: false,
+  readAloudByPage: false,
+  contentSelectSpeakMode: 0,
   ttsParagraphInterval: 0,
   contentSplitMode: 'default',
   contentSplitSymbols: '',
@@ -211,6 +241,10 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettingsSnapshot = {
 export const READ_ALOUD_SETTINGS_ANDROID_TYPES: Map<string, string> = new Map<string, string>([
   ['ttsSpeechRate', 'int'],
   ['ttsFollowSys', 'boolean'],
+  ['mediaButtonOnExit', 'boolean'],
+  ['readAloudByMediaButton', 'boolean'],
+  ['readAloudByPage', 'boolean'],
+  ['contentReadAloudMod', 'int'],
   ['ttsParagraphInterval', 'int'],
   ['readAloudContentSplitMode', 'string'],
   ['readAloudContentSplitSymbols', 'string'],
@@ -249,6 +283,10 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
   return {
     ttsSpeechRate: settings.ttsSpeechRate,
     ttsFollowSys: settings.ttsFollowSys,
+    mediaButtonOnExit: settings.mediaButtonOnExit,
+    readAloudByMediaButton: settings.readAloudByMediaButton,
+    readAloudByPage: settings.readAloudByPage,
+    contentSelectSpeakMode: settings.contentSelectSpeakMode,
     ttsParagraphInterval: settings.ttsParagraphInterval,
     contentSplitMode: settings.contentSplitMode,
     contentSplitSymbols: settings.contentSplitSymbols,
@@ -287,6 +325,15 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
 export class ReadAloudSettingsRepository {
   private readonly preferenceName: string = 'legado_read_aloud_settings';
   private saveQueue: Promise<void> = Promise.resolve();
+  /**
+   * 同步快照：`currentSettings()` 的唯一数据源。
+   *
+   * 上游 `ReadAloudSettingsRepository.currentSettings` 是 `AppConfigStore.preferences` 的同步投影，
+   * 而本地 `load()` 是异步读 preferences 库。为了让网关的 `currentSettings`（同步 getter）
+   * 有真实来源，`load()` 成功与失败两条路径都要落这个快照；未 load 过时回落到默认值，
+   * 与 `ReaderSettingsRepository.cachedSnapshot` 同范式。
+   */
+  private cachedSnapshot: ReadAloudSettingsSnapshot | undefined = undefined;
 
   /** 从偏好 store 读 32 键；任一读取异常都不覆盖已经读到的值，返回当前快照。 */
   async load(context: Context): Promise<ReadAloudSettingsSnapshot> {
@@ -295,6 +342,10 @@ export class ReadAloudSettingsRepository {
       const store = await preferences.getPreferences(context, this.preferenceName);
       settings.ttsSpeechRate = await store.get('ttsSpeechRate', DEFAULT_READ_ALOUD_SETTINGS.ttsSpeechRate) as number;
       settings.ttsFollowSys = await store.get('ttsFollowSys', DEFAULT_READ_ALOUD_SETTINGS.ttsFollowSys) as boolean;
+      settings.mediaButtonOnExit = await store.get('mediaButtonOnExit', DEFAULT_READ_ALOUD_SETTINGS.mediaButtonOnExit) as boolean;
+      settings.readAloudByMediaButton = await store.get('readAloudByMediaButton', DEFAULT_READ_ALOUD_SETTINGS.readAloudByMediaButton) as boolean;
+      settings.readAloudByPage = await store.get('readAloudByPage', DEFAULT_READ_ALOUD_SETTINGS.readAloudByPage) as boolean;
+      settings.contentSelectSpeakMode = await store.get('contentReadAloudMod', DEFAULT_READ_ALOUD_SETTINGS.contentSelectSpeakMode) as number;
       settings.ttsParagraphInterval = await store.get('ttsParagraphInterval', DEFAULT_READ_ALOUD_SETTINGS.ttsParagraphInterval) as number;
       settings.contentSplitMode = await store.get('readAloudContentSplitMode', DEFAULT_READ_ALOUD_SETTINGS.contentSplitMode) as string;
       settings.contentSplitSymbols = await store.get('readAloudContentSplitSymbols', DEFAULT_READ_ALOUD_SETTINGS.contentSplitSymbols) as string;
@@ -327,10 +378,23 @@ export class ReadAloudSettingsRepository {
       settings.systemMediaControlCompatibilityChange = await store.get('systemMediaControlCompatibilityChange', DEFAULT_READ_ALOUD_SETTINGS.systemMediaControlCompatibilityChange) as boolean;
       settings.voicePreviewText = await store.get('voicePreviewText', DEFAULT_READ_ALOUD_SETTINGS.voicePreviewText) as string;
       settings.ttsEngine = await store.get('appTtsEngine', DEFAULT_READ_ALOUD_SETTINGS.ttsEngine) as string;
+      this.cachedSnapshot = settings;
     } catch (error) {
       console.error(`朗读偏好读取失败：${error instanceof Error ? error.message : String(error)}`);
+      this.cachedSnapshot = settings;
     }
     return settings;
+  }
+
+  /**
+   * 同步读当前快照。
+   *
+   * 与上游 `currentSettings` 语义一致：调用方拿到的就是「此刻的偏好值」。
+   * 未 `load()` 过时返回默认值而不是抛错——上游 `AppConfigStore.preferences` 在首次读取前
+   * 同样是默认值语义（DataStore 的 initialPreferences）。
+   */
+  currentSettings(): ReadAloudSettingsSnapshot {
+    return this.cachedSnapshot !== undefined ? this.cachedSnapshot : DEFAULT_READ_ALOUD_SETTINGS;
   }
 
   /** 写 32 键，串行队列 + flush，范式与 ReaderSettingsRepository.save 一致。 */
@@ -339,6 +403,10 @@ export class ReadAloudSettingsRepository {
       const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('ttsSpeechRate', settings.ttsSpeechRate);
       await store.put('ttsFollowSys', settings.ttsFollowSys);
+      await store.put('mediaButtonOnExit', settings.mediaButtonOnExit);
+      await store.put('readAloudByMediaButton', settings.readAloudByMediaButton);
+      await store.put('readAloudByPage', settings.readAloudByPage);
+      await store.put('contentReadAloudMod', settings.contentSelectSpeakMode);
       await store.put('ttsParagraphInterval', settings.ttsParagraphInterval);
       await store.put('readAloudContentSplitMode', settings.contentSplitMode);
       await store.put('readAloudContentSplitSymbols', settings.contentSplitSymbols);
@@ -374,7 +442,10 @@ export class ReadAloudSettingsRepository {
       await store.flush();
     });
     this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
-    return operation;
+    const withCache = operation.then((): void => {
+      this.cachedSnapshot = settings;
+    });
+    return withCache;
   }
 
   /** 备份写出：转成 config.xml 键值对，键名即上游 PreferKey。 */
@@ -382,6 +453,10 @@ export class ReadAloudSettingsRepository {
     const values = new Map<string, string>();
     values.set('ttsSpeechRate', `${settings.ttsSpeechRate}`);
     values.set('ttsFollowSys', `${settings.ttsFollowSys}`);
+    values.set('mediaButtonOnExit', `${settings.mediaButtonOnExit}`);
+    values.set('readAloudByMediaButton', `${settings.readAloudByMediaButton}`);
+    values.set('readAloudByPage', `${settings.readAloudByPage}`);
+    values.set('contentReadAloudMod', `${settings.contentSelectSpeakMode}`);
     values.set('ttsParagraphInterval', `${settings.ttsParagraphInterval}`);
     values.set('readAloudContentSplitMode', settings.contentSplitMode);
     values.set('readAloudContentSplitSymbols', settings.contentSplitSymbols);
@@ -430,6 +505,14 @@ export class ReadAloudSettingsRepository {
     if (rate !== undefined) { merged.ttsSpeechRate = rate; }
     const followSys = this.parseAndroidBoolean(values.get('ttsFollowSys'));
     if (followSys !== undefined) { merged.ttsFollowSys = followSys; }
+    const mediaOnExit = this.parseAndroidBoolean(values.get('mediaButtonOnExit'));
+    if (mediaOnExit !== undefined) { merged.mediaButtonOnExit = mediaOnExit; }
+    const byMediaButton = this.parseAndroidBoolean(values.get('readAloudByMediaButton'));
+    if (byMediaButton !== undefined) { merged.readAloudByMediaButton = byMediaButton; }
+    const byPage = this.parseAndroidBoolean(values.get('readAloudByPage'));
+    if (byPage !== undefined) { merged.readAloudByPage = byPage; }
+    const selectSpeakMode = this.parseAndroidInt(values.get('contentReadAloudMod'));
+    if (selectSpeakMode !== undefined) { merged.contentSelectSpeakMode = selectSpeakMode; }
     const interval = this.parseAndroidInt(values.get('ttsParagraphInterval'));
     if (interval !== undefined) { merged.ttsParagraphInterval = interval; }
     const splitMode = values.get('readAloudContentSplitMode');

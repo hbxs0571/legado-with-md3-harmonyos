@@ -6,7 +6,7 @@ import { CharacterPerformanceProfile } from '../../../main/ets/model/readaloud/R
 import { SpeechUnit } from '../../../main/ets/readaloud/SpeechSegmenter';
 import { SpeechVoiceSelection, bindingVoice, buildSpeechPlanFromUnits, indexBindings,
   indexVoicesById, narrationVoice, narratorSelection, resolvedGender, roleSubject,
-  segmentsFromUnits } from '../../../main/ets/readaloud/SpeechPlanBuilder';
+  segmentsFromUnits } from '../../../main/ets/domain/usecase/BuildSpeechPlanUseCase';
 
 function voice(id: string, engineType: string, engineId: string, speakerId: string,
   enabled: boolean = true): ReadAloudVoice {

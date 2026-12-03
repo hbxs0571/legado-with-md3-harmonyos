@@ -13,7 +13,7 @@
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
-import { ChangeSourceCandidate } from './ChangeSourceCoordinator';
+import { ChangeSourceCandidate } from '../domain/usecase/ChangeSourceSearchUseCase';
 import { SearchBookItem, RemoteChapter, SourceStageState } from './SourceModels';
 import { appContainer } from '../di/AppContainer';
 

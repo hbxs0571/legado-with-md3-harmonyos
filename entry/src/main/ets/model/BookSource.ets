@@ -85,4 +85,17 @@ export interface BookSource {
   customButton: boolean;
   /** 首页模块定义，JSON 数组；上游 var homepageModules: String? = null。 */
   homepageModules?: string | null;
+  /**
+   * 运行时临时变量，**不落库**。
+   *
+   * 上游 `BookSource.kt:110` 的 `private var temporaryVariable: String? = null` 配合
+   * `BaseSource.kt:265-271` 的 `getVariable()`：临时变量非空时**优先返回它**，否则才读
+   * 持久化的 `sourceVariable_<key>`。用途只有一处 —— `ExploreBooksUseCase.resolveRequest`
+   * 里 `base.copy().also { it.setTemporaryVariable(args) }`，把发现页传进来的分类参数灌给
+   * 书源 JS（`java.getVariable()` 读得到）。
+   *
+   * 本地没有 `@Ignore` 概念，但 DAO 的 INSERT 是显式列清单（`BookSourceDao.ets:942` 33 列），
+   * 不列它就不会进表，所以加在这里是安全的。
+   */
+  temporaryVariable?: string | null;
 }

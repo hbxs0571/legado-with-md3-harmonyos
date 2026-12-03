@@ -148,8 +148,8 @@ import {
   AiRewriteReferenceContext, emptyAiTextCleanState, emptyAiTextRewriteState,
   emptyAiRewritePresetConfigState, emptyAiRewriteReferenceContext
 } from '../model/AiReadTextModels';
-import { CleanSelectedTextUseCase, aiCleanReasoningLevel } from '../ai/CleanSelectedTextUseCase';
-import { AiTextFactoryUseCase } from '../ai/AiTextFactoryUseCase';
+import { CleanSelectedTextUseCase, aiCleanReasoningLevel } from '../domain/usecase/CleanSelectedTextUseCase';
+import { AiTextFactoryUseCase } from '../domain/usecase/AiTextFactoryUseCase';
 import {
   buildSelectionContext, normalizeAiReplacementText, buildAiRewriteInstruction,
   buildAiRewriteSourceContentHash, buildAiRewriteReferenceContext, loadAiRewritePresets,

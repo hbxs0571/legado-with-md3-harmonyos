@@ -49,6 +49,25 @@ export interface ThemeSnapshot {
   themeMode: string;
   /** 调色板序号 0..13，对齐上游 `appTheme` 的 14 个取值（`res/values/array_values.xml:30-45`）。 */
   paletteIndex: number;
+  /**
+   * miuix 取色开关，对齐上游 `ThemeSettings.kt:7 useMiuixMonet`（`PreferKey.useMiuixMonet`，默认 false）。
+   *
+   * 它是主题 gateway 60 键之一，必须随主题设置读写；本地没有 miuix 引擎，只落盘不驱动渲染。
+   */
+  useMiuixMonet: boolean;
+  /**
+   * 主题包的自定义模式，对齐上游 `ThemeSettings.kt:12 customMode`（`PreferKey.customMode`，默认 tonalSpot）。
+   *
+   * 上游 `FeatureSettingsRepositories.kt:436-438` 明确：这个键不在主题 gateway 的写入边界里，
+   * 由 `ThemePackageSettingsGateway` 的事务路径持久化。这里保留读位，写入走主题包那条路。
+   */
+  customMode: string;
+  /**
+   * 书籍详情页输入框底色，对齐上游 `ThemeSettings.kt:53 bookInfoInputColor`（`PreferKey.colorBookInfoInput`，默认 0=未设置）。
+   *
+   * 与 `customMode` 同属主题包专用字段，写入边界同样在主题包事务里。
+   */
+  bookInfoInputColor: number;
   /** 全局字体缩放 8..16，对齐上游 `constant/PreferKey.kt:6 fontScale`（默认 10 = 1.0x）。 */
   fontScale: number;
   /** 是否显示状态栏，对齐上游 `AppShellSettings.kt:10 showStatusBar`（默认 true）。 */
@@ -312,8 +331,101 @@ export function parseCustomThemeSnapshot(raw: string): CustomThemeSnapshot {
  *
  * 存储键与上游 `constant/PreferKey.kt:9 const val themeMode = "themeMode"` 同名。
  */
+/**
+ * 主题设置的默认快照。
+ *
+ * `load()` 读盘失败、`currentSettings()` 未加载过时都返回它，保证两条路径口径一致。
+ * 与 `ReaderSettingsRepository.DEFAULT_READER_SETTINGS` 同范式。
+ */
+export function defaultThemeSnapshot(): ThemeSnapshot {
+  return {
+    themeMode: THEME_MODE_FOLLOW_SYSTEM,
+    paletteIndex: 0,
+    useMiuixMonet: false,
+    customMode: 'tonalSpot',
+    bookInfoInputColor: 0,
+    fontScale: FONT_SCALE_DEFAULT,
+    showStatusBar: true,
+    swipeAnimation: true,
+    bookInfoFollowCoverColor: true,
+    bookInfoNetworkCoverBackground: BOOK_INFO_BACKGROUND_ON,
+    bookInfoDefaultCoverBackground: BOOK_INFO_BACKGROUND_ON,
+    bookInfoAuthorSearchFallback: false,
+    containerOpacity: CONTAINER_OPACITY_DEFAULT,
+    disableSplicedColumnGroupCornerRadius: false,
+    overrideBaseCardCornerRadius: false,
+    baseCardCornerRadius: CARD_RADIUS_DEFAULT,
+    overrideBaseCardBorder: false,
+    baseCardBorderWidth: CARD_BORDER_WIDTH_DEFAULT,
+    baseCardBorderColorDay: '',
+    baseCardBorderColorNight: '',
+    enableItemDivider: false,
+    itemDividerWidth: DIVIDER_WIDTH_DEFAULT,
+    itemDividerLength: DIVIDER_LENGTH_DEFAULT,
+    itemDividerColor: '',
+    enableContainerBackgroundImage: false,
+    largeContainerBackgroundImageLight: '',
+    largeContainerBackgroundImageDark: '',
+    itemBackgroundImageLight: '',
+    itemBackgroundImageDark: '',
+    appColumnBackgroundOpacity: 100,
+    glassCardBackgroundOpacity: 100,
+    pureBlack: false,
+    backgroundImage: '',
+    backgroundImageNight: '',
+    backgroundImageBlurring: 0,
+    backgroundImageNightBlurring: 0,
+    showHome: true,
+    showDiscovery: true,
+    showRss: true,
+    defaultHomePage: 'bookshelf',
+    mainNavigationOrder: 'home,bookshelf,explore,rss,my',
+    labelVisibilityMode: 'auto',
+    tabletInterface: 'auto',
+    multiPaneMode: 'auto',
+    predictiveBack: true,
+    readerSharedElement: true,
+    enableBlur: false,
+    enableProgressiveBlur: false,
+    useFlexibleTopAppBar: true,
+    topBarButtonStyle: TOP_BAR_BUTTON_STYLE_DEFAULT,
+    mergeTopBarActions: false,
+    showBottomView: true,
+    useFloatingBottomBar: false,
+    useFloatingBottomBarLiquidGlass: false,
+    bottomBarLensRadius: BOTTOM_BAR_LENS_RADIUS_DEFAULT,
+    topBarBlurRadius: TOP_BAR_BLUR_RADIUS_DEFAULT,
+    bottomBarBlurRadius: BOTTOM_BAR_BLUR_RADIUS_DEFAULT,
+    topBarBlurAlpha: TOP_BAR_BLUR_ALPHA_DEFAULT,
+    bottomBarBlurAlpha: BOTTOM_BAR_BLUR_ALPHA_DEFAULT,
+    topBarOpacity: TOP_BAR_OPACITY_DEFAULT,
+    bottomBarOpacity: BOTTOM_BAR_OPACITY_DEFAULT,
+    appFontPath: '',
+    navIconHome: '',
+    navIconBookshelf: '',
+    navIconExplore: '',
+    navIconRss: '',
+    navIconMy: '',
+    navIconHomeSelected: '',
+    navIconBookshelfSelected: '',
+    navIconExploreSelected: '',
+    navIconRssSelected: '',
+    navIconMySelected: '',
+    launcherIconId: '',
+    customTheme: defaultCustomThemeSnapshot()
+  };
+}
+
 export class ThemeSettingsRepository {
   private readonly preferenceName: string = 'legado_theme';
+  /**
+   * 同步快照：`currentSettings()` 的唯一数据源。
+   *
+   * 上游 `ThemeSettingsRepository.currentSettings` 是 `AppConfigStore.preferences` 的同步投影，
+   * 而本地 `load()` 是异步读 preferences 库。为了让网关的 `currentSettings`（同步 getter）
+   * 有真实来源，`load()` 成功与失败两条路径都要落这个快照；未 load 过时返回默认快照。
+   */
+  private cachedSnapshot: ThemeSnapshot | undefined = undefined;
 
   private normalizeThemeMode(value: string): string {
     if (value === THEME_MODE_LIGHT || value === THEME_MODE_DARK) { return value; }
@@ -332,83 +444,14 @@ export class ThemeSettingsRepository {
   }
 
   async load(context: Context): Promise<ThemeSnapshot> {
-    const defaults: ThemeSnapshot = {
-      themeMode: THEME_MODE_FOLLOW_SYSTEM,
-      paletteIndex: 0,
-      fontScale: FONT_SCALE_DEFAULT,
-      showStatusBar: true,
-      swipeAnimation: true,
-      bookInfoFollowCoverColor: true,
-      bookInfoNetworkCoverBackground: BOOK_INFO_BACKGROUND_ON,
-      bookInfoDefaultCoverBackground: BOOK_INFO_BACKGROUND_ON,
-      bookInfoAuthorSearchFallback: false,
-      containerOpacity: CONTAINER_OPACITY_DEFAULT,
-      disableSplicedColumnGroupCornerRadius: false,
-      overrideBaseCardCornerRadius: false,
-      baseCardCornerRadius: CARD_RADIUS_DEFAULT,
-      overrideBaseCardBorder: false,
-      baseCardBorderWidth: CARD_BORDER_WIDTH_DEFAULT,
-      baseCardBorderColorDay: '',
-      baseCardBorderColorNight: '',
-      enableItemDivider: false,
-      itemDividerWidth: DIVIDER_WIDTH_DEFAULT,
-      itemDividerLength: DIVIDER_LENGTH_DEFAULT,
-      itemDividerColor: '',
-      enableContainerBackgroundImage: false,
-      largeContainerBackgroundImageLight: '',
-      largeContainerBackgroundImageDark: '',
-      itemBackgroundImageLight: '',
-      itemBackgroundImageDark: '',
-      appColumnBackgroundOpacity: 100,
-      glassCardBackgroundOpacity: 100,
-      pureBlack: false,
-      backgroundImage: '',
-      backgroundImageNight: '',
-      backgroundImageBlurring: 0,
-      backgroundImageNightBlurring: 0,
-      showHome: true,
-      showDiscovery: true,
-      showRss: true,
-      defaultHomePage: 'bookshelf',
-      mainNavigationOrder: 'home,bookshelf,explore,rss,my',
-      labelVisibilityMode: 'auto',
-      tabletInterface: 'auto',
-      multiPaneMode: 'auto',
-      predictiveBack: true,
-      readerSharedElement: true,
-      enableBlur: false,
-      enableProgressiveBlur: false,
-      useFlexibleTopAppBar: true,
-      topBarButtonStyle: TOP_BAR_BUTTON_STYLE_DEFAULT,
-      mergeTopBarActions: false,
-      showBottomView: true,
-      useFloatingBottomBar: false,
-      useFloatingBottomBarLiquidGlass: false,
-      bottomBarLensRadius: BOTTOM_BAR_LENS_RADIUS_DEFAULT,
-      topBarBlurRadius: TOP_BAR_BLUR_RADIUS_DEFAULT,
-      bottomBarBlurRadius: BOTTOM_BAR_BLUR_RADIUS_DEFAULT,
-      topBarBlurAlpha: TOP_BAR_BLUR_ALPHA_DEFAULT,
-      bottomBarBlurAlpha: BOTTOM_BAR_BLUR_ALPHA_DEFAULT,
-      topBarOpacity: TOP_BAR_OPACITY_DEFAULT,
-      bottomBarOpacity: BOTTOM_BAR_OPACITY_DEFAULT,
-      appFontPath: '',
-      navIconHome: '',
-      navIconBookshelf: '',
-      navIconExplore: '',
-      navIconRss: '',
-      navIconMy: '',
-      navIconHomeSelected: '',
-      navIconBookshelfSelected: '',
-      navIconExploreSelected: '',
-      navIconRssSelected: '',
-      navIconMySelected: '',
-      launcherIconId: '',
-      customTheme: defaultCustomThemeSnapshot()
-    };
+    const defaults: ThemeSnapshot = defaultThemeSnapshot();
     try {
       const store = await preferences.getPreferences(context, this.preferenceName);
       const themeMode = await store.get('themeMode', defaults.themeMode);
       const paletteIndex = await store.get('paletteIndex', defaults.paletteIndex);
+      const useMiuixMonet = await store.get('useMiuixMonet', defaults.useMiuixMonet);
+      const customMode = await store.get('customMode', defaults.customMode);
+      const bookInfoInputColor = await store.get('colorBookInfoInput', defaults.bookInfoInputColor);
       const fontScale = await store.get('fontScale', defaults.fontScale);
       const showStatusBar = await store.get('showStatusBar', defaults.showStatusBar);
       const swipeAnimation = await store.get('swipeAnimation', defaults.swipeAnimation);
@@ -480,9 +523,12 @@ export class ThemeSettingsRepository {
       const navIconMySelected = await store.get('navIconMySelected', defaults.navIconMySelected);
       const launcherIconId = await store.get('launcherIconId', defaults.launcherIconId);
       const customThemeRaw = await store.get('customTheme', '');
-      return {
+      const snapshot: ThemeSnapshot = {
         themeMode: typeof themeMode === 'string' ? this.normalizeThemeMode(themeMode) : defaults.themeMode,
         paletteIndex: typeof paletteIndex === 'number' ? Math.max(THEME_PALETTE_MIN, Math.min(THEME_PALETTE_MAX, paletteIndex)) : defaults.paletteIndex,
+        useMiuixMonet: typeof useMiuixMonet === 'boolean' ? useMiuixMonet : defaults.useMiuixMonet,
+        customMode: typeof customMode === 'string' ? customMode : defaults.customMode,
+        bookInfoInputColor: typeof bookInfoInputColor === 'number' ? bookInfoInputColor : defaults.bookInfoInputColor,
         fontScale: typeof fontScale === 'number' ? normalizeFontScale(fontScale) : defaults.fontScale,
         showStatusBar: typeof showStatusBar === 'boolean' ? showStatusBar : defaults.showStatusBar,
         swipeAnimation: typeof swipeAnimation === 'boolean' ? swipeAnimation : defaults.swipeAnimation,
@@ -613,9 +659,25 @@ export class ThemeSettingsRepository {
         launcherIconId: typeof launcherIconId === 'string' ? launcherIconId : defaults.launcherIconId,
         customTheme: parseCustomThemeSnapshot(typeof customThemeRaw === 'string' ? customThemeRaw : '')
       };
+      this.cachedSnapshot = snapshot;
+      return snapshot;
     } catch (_) {
+      this.cachedSnapshot = defaults;
       return defaults;
     }
+  }
+
+  /**
+   * 同步读当前快照。
+   *
+   * 与上游 `currentSettings` 语义一致。未 `load()` 过时返回默认快照而不是抛错——
+   * 上游 `AppConfigStore.preferences` 在首次读取前同样是默认值语义。
+   */
+  currentSettings(): ThemeSnapshot {
+    if (this.cachedSnapshot !== undefined) {
+      return this.cachedSnapshot;
+    }
+    return defaultThemeSnapshot();
   }
 
   /**
@@ -637,6 +699,9 @@ export class ThemeSettingsRepository {
     const store = await preferences.getPreferences(context, this.preferenceName);
     await store.put('themeMode', this.normalizeThemeMode(snapshot.themeMode));
     await store.put('paletteIndex', Math.max(THEME_PALETTE_MIN, Math.min(THEME_PALETTE_MAX, snapshot.paletteIndex)));
+    await store.put('useMiuixMonet', snapshot.useMiuixMonet);
+    await store.put('customMode', snapshot.customMode);
+    await store.put('colorBookInfoInput', snapshot.bookInfoInputColor);
     await store.put('fontScale', normalizeFontScale(snapshot.fontScale));
     await store.put('showStatusBar', snapshot.showStatusBar);
     await store.put('swipeAnimation', snapshot.swipeAnimation);

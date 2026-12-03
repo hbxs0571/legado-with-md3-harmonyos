@@ -24,7 +24,7 @@ import { Book, BookChapter } from '../model/Book';
 import { AppLog } from '../lib/AppLog';
 import { CacheSettingsRepository, CacheSettings } from '../data/CacheSettingsRepository';
 import { BookRepository } from '../data/BookRepository';
-import { TocRefreshUseCase } from '../data/TocRefreshUseCase';
+import { RefreshTocUseCase } from '../domain/usecase/RefreshTocUseCase';
 import { ChapterDownloadQueue } from './ChapterDownloadQueue';
 import { appContainer } from '../di/AppContainer';
 
@@ -143,7 +143,7 @@ export class ChapterPreDownload {
    * 走到目录末尾时刷新目录（对齐上游 `upToc()`，`ReadBook.kt:1814-1833`）。
    *
    * 上游三道门全在 `upToc()` 自己身上：`!book.canUpdate` 返回、距上次检查不足
-   * 10 分钟返回、取目录后只在「章数变多」时才重写章节表。本地 `TocRefreshUseCase`
+   * 10 分钟返回、取目录后只在「章数变多」时才重写章节表。本地 `RefreshTocUseCase`
    * 的 `needsCheck` 与 `execute` 把这三道门都实现了（非本地书 + 允许更新 + 10 分钟），
    * 所以这里直接调它，不再另写一遍判定。
    *
@@ -151,14 +151,14 @@ export class ChapterPreDownload {
    * 刷新完由 `BookRepository` 的章节缓存与书架状态各自更新。
    */
   private static refreshToc(context: Context, book: Book): void {
-    if (!TocRefreshUseCase.needsCheck(book)) {
+    if (!RefreshTocUseCase.needsCheck(book)) {
       return;
     }
     const bookUrl: string = book.contentPath ?? '';
     if (bookUrl.length === 0) {
       return;
     }
-    TocRefreshUseCase.execute(context, bookUrl).then(() => {
+    RefreshTocUseCase.execute(context, bookUrl).then(() => {
       AppLog.put(`[PreDownload] 目录已刷新 bookUrl=${bookUrl}`);
     }).catch((error: Error) => {
       // 上游 `onFailure` 只打 updateError 位（由 use case 自己做），这里只记日志。

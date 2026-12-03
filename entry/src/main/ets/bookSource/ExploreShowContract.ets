@@ -14,7 +14,7 @@ import { SearchBookItem } from './SourceModels';
 import { ExploreKind } from './ExploreKind';
 import { BookShelfState } from '../components/booksource/SearchBookItems';
 import { BookshelfConflict, ConflictBookSummary } from '../components/booksource/BookshelfConflictSheet';
-import { ChangeSourceMigrationOptions } from './ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
 
 /** 三类底部面板（上游 `ExploreShowSheet`）。 */
 export enum ExploreShowSheet {

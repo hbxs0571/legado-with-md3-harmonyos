@@ -6,8 +6,8 @@
 //   3. 搜到第一本后要求 `searchBook.name == name && searchBook.author == author && coverUrl 非空` 才收；
 //   4. 单源 `withTimeout(60000L)`（上游 `:139`），超时按无结果处理，不让一个慢源拖死整轮；
 //   5. 列表首项永远是「默认封面」（coverUrl = 'use_default_cover'），由页面按该项还原内置封面；
-//   6. 并发度对齐上游 `threadCount`（本仓固定 8，与 ChangeSourceCoordinator 同口径）。
-// 与 ChangeSourceCoordinator 的区别：换源要校验目录，换封面只要封面 URL，故不取目录、不做校验。
+//   6. 并发度对齐上游 `threadCount`（本仓固定 8，与 ChangeSourceSearchUseCase 同口径）。
+// 与 ChangeSourceSearchUseCase 的区别：换源要校验目录，换封面只要封面 URL，故不取目录、不做校验。
 import { BookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';

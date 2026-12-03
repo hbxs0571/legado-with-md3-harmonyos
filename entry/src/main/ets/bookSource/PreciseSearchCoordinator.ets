@@ -18,7 +18,7 @@ import { appContainer } from '../di/AppContainer';
  *
  * 并发口径：上游用 `Semaphore(threadCount)` 让「多本书」并行，单本书内部是按书源
  * 顺序串行、命中即 break。本地没有 threadCount 设置，固定 8 路，与
- * ChangeSourceCoordinator / ChangeCoverCoordinator 同口径。
+ * ChangeSourceSearchUseCase / ChangeCoverCoordinator 同口径。
  */
 export const PRECISE_SEARCH_CONCURRENCY: number = 8;
 

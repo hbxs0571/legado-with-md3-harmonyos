@@ -5,7 +5,7 @@ import { HttpTTSDao } from './dao/HttpTTSDao';
 import { ReadAloudVoiceDao } from './dao/ReadAloudVoiceDao';
 
 import { HttpTtsCatalogDraft } from './HttpTtsImporter';
-import { HttpTtsCatalogSync } from './HttpTtsCatalogSync';
+import { SyncHttpTtsCatalogUseCase } from '../domain/usecase/SyncHttpTtsCatalogUseCase';
 
 /** 批量导入结果，供恢复结果如实反馈新增与覆盖的条数。 */
 export interface HttpTtsImportOutcome {
@@ -30,6 +30,12 @@ export interface HttpTtsCatalogEntry {
 export class HttpTtsRepository {
   private saveQueue: Promise<void> = Promise.resolve();
   private cachedSources: HttpTts[] = [];
+  /** 目录同步用例；上游 `HttpTtsRepository` 同样在构造里注入 `SyncHttpTtsCatalogUseCase`。 */
+  private readonly syncCatalog: SyncHttpTtsCatalogUseCase;
+
+  constructor(syncCatalog: SyncHttpTtsCatalogUseCase) {
+    this.syncCatalog = syncCatalog;
+  }
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
   async load(context: Context): Promise<HttpTts[]> {
@@ -145,7 +151,7 @@ export class HttpTtsRepository {
             if (!this.isSource(source)) { continue; }
             await HttpTTSDao.insert(context, [source]);
             // 目录与源同一事务：中途失败整体回滚，不会留下「源在、目录半截」的状态
-            await HttpTtsCatalogSync.syncCatalog(context, String(source.id), entry.draft, source.lastUpdateTime);
+            await this.syncCatalog.execute(String(source.id), entry.draft, source.lastUpdateTime);
             let replaced = false;
             for (let cursor = 0; cursor < merged.length; cursor++) {
               if (merged[cursor].id === source.id) {

@@ -8,7 +8,7 @@ import {
 } from '../../../main/ets/data/ChangeSourceSettingsRepository';
 import { LocalPreferencesKeys } from '../../../main/ets/data/LocalPreferencesRepository';
 import { BookSourceRepository } from '../../../main/ets/data/BookSourceRepository';
-import { ChangeSourceCoordinator, ChangeSourceCandidate } from '../../../main/ets/bookSource/ChangeSourceCoordinator';
+import { ChangeSourceSearchUseCase, ChangeSourceCandidate } from '../../../main/ets/domain/usecase/ChangeSourceSearchUseCase';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
@@ -18,7 +18,7 @@ import { appContainer } from '../../../main/ets/di/AppContainer';
  * → `ChangeSourceSettingsRepository.update`）穿过中间层，落到 preference 键名
  * （库 `local_ui_status`，键 `changeSourceCheckAuthor` / `changeSourceLoadInfo` /
  * `changeSourceLoadToc` / `changeSourceLoadWordCount` / `changeSourceSearchScope`），
- * 再读回来确认消费方（`ChangeSourceCoordinator.searchCandidates`）拿到的是新值。
+ * 再读回来确认消费方（`ChangeSourceSearchUseCase.searchCandidates`）拿到的是新值。
  *
  * 覆盖四段：默认值 / 落盘后重新 load 值还在 / 空范围失败路径 / 两条作者判据的差异。
  * 注意 ArkTS 不允许嵌套函数（arkts-no-nested-funcs），辅助函数全部放模块级。
@@ -111,10 +111,13 @@ export default function changeSourceSettingsTest(): void {
         // 证明 load 真的从磁盘读、不是拿内存里的旧缓存。
         await appContainer().changeSourceSettings.save(context, DEFAULT_CHANGE_SOURCE_SETTINGS);
         expect(appContainer().changeSourceSettings.current().checkAuthor).assertFalse();
-        await appContainer().changeSourceSettings.save(context, {
-          searchScope: '{"type":"group","groups":["测试组"]}',
-          checkAuthor: true, loadInfo: true, loadToc: true, loadWordCount: true
-        });
+        const custom: ChangeSourceSettings = copyChangeSourceSettings(DEFAULT_CHANGE_SOURCE_SETTINGS);
+        custom.searchScope = '{"type":"group","groups":["测试组"]}';
+        custom.checkAuthor = true;
+        custom.loadInfo = true;
+        custom.loadToc = true;
+        custom.loadWordCount = true;
+        await appContainer().changeSourceSettings.save(context, custom);
         await appContainer().changeSourceSettings.load(context);
         const reloaded = appContainer().changeSourceSettings.current();
         expect(reloaded.checkAuthor).assertTrue();
@@ -133,11 +136,10 @@ export default function changeSourceSettingsTest(): void {
       const context = await resolveModuleContext();
       await appContainer().bookSource.load(context);
       // 用一个绝不会匹配的搜索范围把候选源筛空（等价上游「启用书源为空」的边界）。
-      const emptyScope: ChangeSourceSettings = {
-        searchScope: '{"type":"source","sources":[{"name":"不存在的源","url":"k20://none"}]}',
-        checkAuthor: false, loadInfo: false, loadToc: false, loadWordCount: false
-      };
-      const list: ChangeSourceCandidate[] = await ChangeSourceCoordinator.searchCandidates(
+      const emptyScope: ChangeSourceSettings = copyChangeSourceSettings(DEFAULT_CHANGE_SOURCE_SETTINGS);
+      emptyScope.searchScope =
+        '{"type":"source","sources":[{"name":"不存在的源","url":"k20://none"}]}';
+      const list: ChangeSourceCandidate[] = await ChangeSourceSearchUseCase.searchCandidates(
         '不存在的书名', '', '', emptyScope, null, false
       );
       expect(list.length).assertEqual(0);
@@ -158,14 +160,14 @@ export default function changeSourceSettingsTest(): void {
       console.info('[K20Test] 启用的文本书源数=' + enabledTextSources);
       // 真实网络搜索不在此断言具体条数（书源可能离线），只验证两条路径都能跑完不抛错，
       // 且 preciseAuthor 的结果集合不大于 checkAuthor 的结果集合（作者完全相等 ⊂ contains）。
-      const loose: ChangeSourceSettings = {
-        searchScope: '', checkAuthor: true, loadInfo: false, loadToc: false, loadWordCount: false
-      };
+      const loose: ChangeSourceSettings = copyChangeSourceSettings(DEFAULT_CHANGE_SOURCE_SETTINGS);
+      loose.searchScope = '';
+      loose.checkAuthor = true;
       const strict: ChangeSourceSettings = copyChangeSourceSettings(loose);
-      const looseList = await ChangeSourceCoordinator.searchCandidates(
+      const looseList = await ChangeSourceSearchUseCase.searchCandidates(
         '马可瓦尔多', '伊塔洛·卡尔维诺', '', loose, null, false
       );
-      const strictList = await ChangeSourceCoordinator.searchCandidates(
+      const strictList = await ChangeSourceSearchUseCase.searchCandidates(
         '马可瓦尔多', '伊塔洛·卡尔维诺', '', strict, null, false, true
       );
       console.info('[K20Test] contains 路径候选=' + looseList.length

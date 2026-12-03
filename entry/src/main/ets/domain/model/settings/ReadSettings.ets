@@ -35,6 +35,8 @@ export interface ReadSettings {
   sliderVibrator?: boolean;
   useNewTocSheet?: boolean;
   maxLengthWithNoToc?: number;
+  /** 主题选择器每行列数（上游 ReadSettings.kt:35，默认 4） */
+  themeGridColumns?: number;
   selectVibrator?: boolean;
   autoChangeSource?: boolean;
   autoSuggestDayNight?: boolean;

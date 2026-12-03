@@ -33,11 +33,30 @@ export interface BookshelfAutoGroupProgress {
   totalBatches: number;
 }
 
-export interface BookshelfAutoGroupErrorReason {
+/**
+ * 上游 `BookshelfAutoGroupErrorReason`（`BookshelfAutoGroup.kt:37-43`）是 enum class，
+ * 生成器按 sealed 处理时漏成了空 interface，这里补回五个取值。
+ */
+export enum BookshelfAutoGroupErrorReason {
+  EmptyBookshelf = 'EmptyBookshelf',
+  MissingModel = 'MissingModel',
+  CapacityTooSmall = 'CapacityTooSmall',
+  GroupCapacityExceeded = 'GroupCapacityExceeded',
+  InvalidResponse = 'InvalidResponse'
 }
 
-export interface BookshelfAutoGroupException {
-  reason: BookshelfAutoGroupErrorReason;
+/**
+ * 上游 `BookshelfAutoGroupException(reason)`：解析失败时抛出去，调用方按 `reason` 分支提示。
+ *
+ * ArkTS 的 `Error` 子类必须显式 `super(...)`，`reason` 单独存一份（`message` 是给人看的）。
+ */
+export class BookshelfAutoGroupException extends Error {
+  readonly reason: BookshelfAutoGroupErrorReason;
+
+  constructor(reason: BookshelfAutoGroupErrorReason) {
+    super(`书库自动分组失败：${reason}`);
+    this.reason = reason;
+  }
 }
 
 export interface BookshelfAutoGroupPlan {

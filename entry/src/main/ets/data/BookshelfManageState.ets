@@ -22,7 +22,7 @@ import {
 import {
   ChangeSourceMigrationOptions,
   defaultMigrationOptions
-} from '../bookSource/ChangeSourceCoordinator';
+} from '../domain/usecase/ChangeSourceSearchUseCase';
 
 /**
  * 导出配置。上游 `BookshelfManageScreenExportConfig`（:81-95）。

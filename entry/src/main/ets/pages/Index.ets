@@ -51,7 +51,8 @@ import { ChangeSourceSheet } from './ChangeSourceSheet';
 import {
   BatchChangeSourceSheet, BatchChangeSourcePreviewItem, BatchChangeSourceResult, BATCH_PREVIEW_MATCHED
 } from './BatchChangeSourceSheet';
-import { ChangeSourceCoordinator, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceSearchUseCase, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
+import { migrateInto } from '../domain/usecase/BookMigration';
 import { BookSourceRuntime } from '../bookSource/BookSourceRuntime';
 import { AutoChangeSource } from '../bookSource/AutoChangeSource';
 import { SearchBookItem, RemoteChapter, RemoteBookDetail, SourceStageState } from '../bookSource/SourceModels';
@@ -95,7 +96,7 @@ import { WantLauncher } from '../lib/WantLauncher';
 import { SourceHttp } from '../bookSource/SourceHttp';
 import { BookSourceImporter } from '../data/BookSourceImporter';
 // `legado://import/addToBookshelf` 分支复用已按上游 `AddBookUseCase` 写好的用例。
-import { AddBookByUrlUseCase } from '../data/AddBookByUrlUseCase';
+import { AddBookUseCase } from '../domain/usecase/AddBookUseCase';
 import { common } from '@kit.AbilityKit';
 import { NetworkProbe } from '../lib/NetworkProbe';
 import { PrivacyNoticePage } from './PrivacyNoticePage';
@@ -123,7 +124,7 @@ import {
 import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
 // 批3（r359）：自动刷新目录的队列与单本用例（照上游 BookshelfViewModel.upAllBookToc 一系）。
 import { TocRefreshQueue } from '../data/TocRefreshQueue';
-import { TocRefreshUseCase, TocRefreshOutcome } from '../data/TocRefreshUseCase';
+import { RefreshTocUseCase, TocRefreshOutcome } from '../domain/usecase/RefreshTocUseCase';
 import { ArchiveImporter } from '../data/ArchiveImporter';
 import { RemoteBookRepository } from '../data/RemoteBookRepository';
 import { BookExporter } from '../data/BookExporter';
@@ -4120,9 +4121,13 @@ struct Index {
 
   /** 主题包管理页的「当前设置」来源，供保存 / 导出当前主题使用。 */
   private themePackageSource(): ThemePackageSource {
+    const themeBase = appContainer().themeSettings.currentSettings();
     return {
       snapshot: {
         themeMode: this.themeMode,
+        useMiuixMonet: themeBase.useMiuixMonet,
+        customMode: themeBase.customMode,
+        bookInfoInputColor: themeBase.bookInfoInputColor,
         paletteIndex: this.themePaletteIndex,
         fontScale: this.themeFontScale,
         showStatusBar: this.themeShowStatusBar,
@@ -5411,8 +5416,12 @@ struct Index {
    * 的 `toPrefMap()`），所以这里也整份写，避免「只写 themeMode、字号与两个开关丢」。
    */
   private async saveThemeSettings(context: Context): Promise<void> {
+    const themeBase = appContainer().themeSettings.currentSettings();
     await appContainer().themeSettings.save(context, {
       themeMode: this.themeMode,
+      useMiuixMonet: themeBase.useMiuixMonet,
+      customMode: themeBase.customMode,
+      bookInfoInputColor: themeBase.bookInfoInputColor,
       paletteIndex: this.themePaletteIndex,
       fontScale: this.themeFontScale,
       showStatusBar: this.themeShowStatusBar,
@@ -8029,7 +8038,7 @@ struct Index {
     const candidates: string[] = [];
     for (const book of this.books) {
       // 候选集 = 上游 BookDao.getHasUpdateBooks：非本地书 + 允许更新 + 距上次检查超过 10 分钟。
-      if (!TocRefreshUseCase.needsCheck(book)) { continue; }
+      if (!RefreshTocUseCase.needsCheck(book)) { continue; }
       const key = book.contentPath ?? '';
       if (key.length > 0) { candidates.push(key); }
     }
@@ -8044,7 +8053,7 @@ struct Index {
    */
   private async refreshOnlineToc(context: Context, bookUrl: string): Promise<void> {
     try {
-      const outcome: TocRefreshOutcome = await TocRefreshUseCase.execute(context, bookUrl);
+      const outcome: TocRefreshOutcome = await RefreshTocUseCase.execute(context, bookUrl);
       const updated = outcome.book;
       if (updated === undefined) { return; }
       const key = updated.contentPath ?? bookUrl;
@@ -9787,17 +9796,8 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      // ① 迁移阅读进度（三档算法，对齐 BookHelp.getDurChapter）。
-      const oldCount = Number.parseInt(oldBook.chapterCount ?? '', 10) || candidate.chapterCount;
-      const oldIndex = options.migrateProgress ? (oldBook.chapterIndex ?? 0) : 0;
-      const oldTitle = options.migrateProgress ? oldBook.lastChapter : '';
-      const newIndex = ChangeSourceCoordinator.migrateIndex(
-        oldIndex, oldTitle, candidate.chapters, oldCount
-      );
-      const target = candidate.chapters[newIndex];
-
-      // ② 构造新书：替换来源与目录，再按勾选项逐段迁移（对齐上游
-      //    `domain/usecase/BookMigration.kt:19-77 Book.migrateInto`，只搬勾选的部分）。
+      // ① 构造新书：换源特有的来源/目录字段先落好，再交给 BookMigration.migrateInto
+      //    按勾选项逐段搬运（对齐上游 `domain/usecase/BookMigration.kt` 的 `migrateInto`）。
       const newBook: Book = appContainer().book.copyBook(oldBook);
       newBook.origin = candidate.sourceUrl;
       newBook.originName = candidate.sourceName;
@@ -9805,66 +9805,11 @@ private canWriteInto(dir: string): boolean {
       newBook.tocUrl = candidate.book.tocUrl.length > 0 ? candidate.book.tocUrl : candidate.book.bookUrl;
       newBook.tocRule = undefined;                     // 在线书不用本地目录正则
       newBook.isLocal = false;
-      newBook.chapterCount = String(candidate.chapters.length);
-      // 阅读进度（`BookMigration.kt:27-47`）：勾选则按三档算法迁移并保留章内位置与阅读时间，
-      // 未勾选则回到第一章、章内位置清零、阅读时间取当前。
-      if (options.migrateProgress) {
-        newBook.chapterIndex = newIndex;
-        newBook.chapterProgress = 0;
-        newBook.lastChapter = target !== undefined ? target.title : oldBook.lastChapter;
-        newBook.progress = candidate.chapters.length > 0
-          ? (newIndex / candidate.chapters.length) * 100 : 0;
-        newBook.durChapterTime = oldBook.durChapterTime;
-      } else {
-        newBook.chapterIndex = 0;
-        newBook.chapterProgress = 0;
-        newBook.lastChapter = '';
-        newBook.progress = 0;
-        newBook.durChapterTime = Date.now();
-      }
-      // 分组和排序（`:48-51`）：`group` 与 `order` 同属一项，不能只搬一半。
-      if (options.migrateGroup) {
-        newBook.groupNames = oldBook.groupNames !== undefined ? oldBook.groupNames.slice(0) : undefined;
-        newBook.groupName = oldBook.groupName;
-        newBook.order = oldBook.order;
-      }
-      // 自定义封面（`:52-54`）：搬的是用户自选封面，书源自带封面由新源决定。
-      if (options.migrateCover) {
-        newBook.customCoverUri = oldBook.customCoverUri;
-      }
-      // 分类与标签（`:55-57`）。
-      if (options.migrateCategory) {
-        newBook.customTag = oldBook.customTag;
-      }
-      // 备注和自定义简介（`:58-61`）。
-      if (options.migrateRemark) {
-        newBook.customIntro = oldBook.customIntro;
-        newBook.remark = oldBook.remark;
-      }
-      // 作者（`:62-64`）：新源给的书名作者可能带后缀，勾了才沿用旧书的作者。
-      if (options.migrateAuthor) {
-        newBook.author = oldBook.author;
-      }
-      // 阅读设置（`:70-72`）：上游搬整份 readConfig，本地按字段搬同一组。
-      if (options.migrateReadConfig) {
-        newBook.imageStyle = oldBook.imageStyle;
-        newBook.pageAnim = oldBook.pageAnim;
-        newBook.readSimulating = oldBook.readSimulating;
-        newBook.startDate = oldBook.startDate;
-        newBook.startChapter = oldBook.startChapter;
-        newBook.dailyChapters = oldBook.dailyChapters;
-        newBook.reSegment = oldBook.reSegment;
-        newBook.splitLongChapter = oldBook.splitLongChapter;
-        newBook.delTag = oldBook.delTag;
-        newBook.useReplaceRule = oldBook.useReplaceRule;
-      }
-      // 这三项上游无条件搬运（`:65-66`、`:73-75`、`:76`）。
-      newBook.canUpdate = oldBook.canUpdate;
-      newBook.disableReadRecord = oldBook.disableReadRecord;
-      if (newBook.wordCount === undefined || newBook.wordCount.length === 0) {
-        newBook.wordCount = oldBook.wordCount;
-      }
-      newBook.upError = false;   // 上游 `removeType(BookType.updateError)`
+      // 进度重算、分组/封面/分类/备注/作者/阅读设置的逐项搬运、canUpdate 与
+      // disableReadRecord 的无条件搬运、fixedType 锁定类型、wordCount 空则补、
+      // 清 updateError 位，全部在 migrateInto 里；这里只负责换源特有的字段。
+      migrateInto(oldBook, newBook, candidate.chapters, options);
+      const newIndex = newBook.chapterIndex ?? 0;
       // 删除已下载章节（`ChangeBookSourceUseCase.kt:104-108`）：勾了就清旧书缓存目录，
       // 否则把旧缓存目录搬到新目录（书名没变时目录名不变，等价空操作）。
       if (options.deleteDownloadedChapters) {
@@ -12598,7 +12543,7 @@ private canWriteInto(dir: string): boolean {
 
   /**
    * 上游 `AddToBookshelfDialog`：按网址建书。
-   * 本地 `AddBookByUrlUseCase.execute` 已按上游 `AddBookUseCase` 三步写好（baseUrl 匹配 →
+   * 本地 `AddBookUseCase.execute` 已按上游 `AddBookUseCase` 三步写好（baseUrl 匹配 →
    * bookUrlPattern 兜底 → 取详情落库），这里直接复用。
    */
   private async addBookFromUrl(url: string): Promise<boolean> {
@@ -12608,7 +12553,7 @@ private canWriteInto(dir: string): boolean {
       return false;
     }
     try {
-      const result = await AddBookByUrlUseCase.execute(context, url);
+      const result = await AddBookUseCase.execute(context, url);
       if (result.addedBooks.length > 0) {
         this.books = this.books.concat(result.addedBooks);
       }
@@ -12736,7 +12681,7 @@ private canWriteInto(dir: string): boolean {
   /**
    * 刷新整本目录（上游 ReadBookViewModel.kt:1757-1760 loadChapterList → ReadBookLoadDelegate.kt:250-298）。
    *
-   * 与「刷新本章」（重抓当前章正文）不同：这里走 TocRefreshUseCase —— 它已按上游十步写好
+   * 与「刷新本章」（重抓当前章正文）不同：这里走 RefreshTocUseCase —— 它已按上游十步写好
    * （取目录 → 回写计数 → 同步库行 → 删旧章 → 写新章），书架的手动刷新用的也是它。
    * 成功后只就地改内存书行的计数，不替换 selectedBook 引用（它是 ReaderPage 的 @Prop，
    * 换引用会重跑阅读器初始化）。
@@ -12755,7 +12700,7 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      const outcome: TocRefreshOutcome = await TocRefreshUseCase.execute(
+      const outcome: TocRefreshOutcome = await RefreshTocUseCase.execute(
         context, appContainer().book.bookUrlOf(book));
       const chapters = outcome.chapters;
       book.chapterCount = String(chapters.length);
@@ -15084,7 +15029,7 @@ private canWriteInto(dir: string): boolean {
         // 否则「拿不到章节」会被误判成「都已经缓存好了」。
         let chapters = await appContainer().book.getChapterList(context, bookUrl);
         if (chapters.length === 0) {
-          const outcome = await TocRefreshUseCase.execute(context, bookUrl);
+          const outcome = await RefreshTocUseCase.execute(context, bookUrl);
           chapters = outcome.chapters;
         }
         const missing = chapters.filter((chapter: BookChapter) => !appContainer().book.isChapterCached(book, chapter));

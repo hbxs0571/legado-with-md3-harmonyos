@@ -1,6 +1,6 @@
 import { Context } from '@kit.AbilityKit';
 import { LocalPreferencesKeys, LocalPreferencesRepository } from './LocalPreferencesRepository';
-import { ChangeSourceMigrationOptions } from '../bookSource/ChangeSourceCoordinator';
+import { ChangeSourceMigrationOptions } from '../domain/usecase/ChangeSourceSearchUseCase';
 
 /**
  * 换源设置，逐字段对齐上游 `domain/model/settings/ChangeSourceSettings.kt`。
@@ -15,7 +15,7 @@ import { ChangeSourceMigrationOptions } from '../bookSource/ChangeSourceCoordina
  *
  * 本地没有 `AppConfigStore` 这一层，但已有 `LocalPreferencesRepository`（库名
  * `local_ui_status`，键名与上游 `LocalPreferencesKeys` 逐字相同），正好承载这五个键。
- * 迁移选项那一组（`migrateChapters` 等九个）仍由 `ChangeSourceCoordinator` 的内存字段承载，
+ * 迁移选项那一组（`migrateChapters` 等九个）仍由 `ChangeSourceSearchUseCase` 的内存字段承载，
  * 上游 `setMigrationOptions` 也只是写进同一个 DataStore，语义是「下次打开面板时的初始值」，
  * 与本文件的五个开关不重叠。
  *

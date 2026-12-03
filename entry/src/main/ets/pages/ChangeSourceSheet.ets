@@ -16,9 +16,9 @@
 //      `onOpenSourceManage`），故本地该项改为「打开书源管理」并保留在头部菜单里。
 import { Book } from '../model/Book';
 import {
-  ChangeSourceCoordinator, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions,
+  ChangeSourceSearchUseCase, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions,
   SearchToken
-} from '../bookSource/ChangeSourceCoordinator';
+} from '../domain/usecase/ChangeSourceSearchUseCase';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookScoreRepository } from '../data/BookScoreRepository';
 import { ChangeSourceMigrationOptionsSheet } from '../components/booksource/ChangeSourceMigrationOptionsSheet';
@@ -312,7 +312,7 @@ export struct ChangeSourceSheet {
     this.progressTotal = 0;
     await appContainer().bookSource.load(context);
     if (token.cancelled) { return; }
-    const list = await ChangeSourceCoordinator.searchCandidates(
+    const list = await ChangeSourceSearchUseCase.searchCandidates(
       this.book.title, this.book.author, this.book.origin ?? '', this.settings, this.book, false, false,
       (completed: number, total: number, results: ChangeSourceCandidate[]) => {
         // 边搜边长：上游每搜到一个源就 `searchResults.add` 并刷新 `_searchDataFlow`。
@@ -362,7 +362,7 @@ export struct ChangeSourceSheet {
 
   /** 按搜索框过滤后的候选（上游 `filterResults()` 的过滤条件）。 */
   private visibleCandidates(): ChangeSourceCandidate[] {
-    return ChangeSourceCoordinator.screenCandidates(this.candidates, this.searchKey);
+    return ChangeSourceSearchUseCase.screenCandidates(this.candidates, this.searchKey);
   }
 
   /** 候选卡是否处于「当前选中」：上游 `isSelected = item.bookUrl == oldBook.bookUrl`。 */
