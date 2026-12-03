@@ -1,0 +1,749 @@
+import { describe, it, expect } from '@ohos/hypium';
+import {
+  emptyLabConfigUiState, labConfigIntentSetEnabled, labConfigEffectSharePageEstimateDiagnostics
+} from '../../../main/ets/domain/contract/LabConfigContract';
+import {
+  emptyTranslationConfigUiState, translationConfigIntentSetProvider
+} from '../../../main/ets/domain/contract/TranslationConfigContract';
+import { emptyMarkingUiState } from '../../../main/ets/domain/contract/MarkingContract';
+import { emptyContentEditUiState } from '../../../main/ets/domain/contract/ReadContentEditContract';
+import { emptyHighlightRuleConfigUiState } from '../../../main/ets/domain/contract/ReadHighlightRuleContract';
+import {
+  emptyDownloadCacheConfigUiState, downloadCacheIntentSetThreadCount
+} from '../../../main/ets/domain/contract/DownloadCacheConfigContract';
+import {
+  emptyAiSummaryConfigUiState, aiSummaryConfigIntentUpdatePrompt
+} from '../../../main/ets/domain/contract/AiSummaryConfigContract';
+import {
+  emptyRssSourceDebugUiState, rssSourceDebugIntentSetQuery, RssSourceDebugTarget
+} from '../../../main/ets/domain/contract/RssSourceDebugContract';
+import {
+  emptyDictUiState, dictIntentLoad, emptyDictPageUiState
+} from '../../../main/ets/domain/contract/DictContract';
+import {
+  emptyAiPromptConfigUiState, aiPromptConfigIntentSavePrompt
+} from '../../../main/ets/domain/contract/AiPromptConfigContract';
+import {
+  emptyReplaceEditUiState, replaceEditIntentSave, ActiveField
+} from '../../../main/ets/domain/contract/ReplaceEditContract';
+import {
+  interactionStateDefault, importStateIdle, IMPORT_STATE_IDLE
+} from '../../../main/ets/domain/contract/UiStateBasics';
+import {
+  emptyAboutUiState, aboutIntentCheckUpdate, aboutEffectOpenUrl, UpdateMode
+} from '../../../main/ets/domain/contract/AboutContract';
+import {
+  emptyAiChatUiState, aiChatIntentNewConversation, aiChatEffectShowMessage
+} from '../../../main/ets/domain/contract/AiChatContract';
+import {
+  emptyCharacterListUiState, characterListIntentAddCharacter
+} from '../../../main/ets/domain/contract/BookCharacterListContract';
+import {
+  emptyEventListUiState, eventListIntentAddEvent, emptyEventDetailUiState,
+  eventDetailIntentSave
+} from '../../../main/ets/domain/contract/BookEventListContract';
+import {
+  emptyKnowledgeListUiState, knowledgeListIntentAddEntry,
+  emptyKnowledgeDetailUiState, knowledgeDetailIntentSave
+} from '../../../main/ets/domain/contract/BookKnowledgeListContract';
+import {
+  emptyCharacterDetailUiState, characterDetailIntentSave,
+  emptyCharacterNetworkUiState, characterNetworkIntentAddRelation
+} from '../../../main/ets/domain/contract/BookKnowledgeContract';
+import {
+  emptyOnboardingUiState, onboardingIntentNext, onboardingEffectNavigateHome
+} from '../../../main/ets/domain/contract/OnboardingContract';
+import {
+  emptyVoiceEffectUiState, voiceEffectIntentRefresh, voiceEffectEffectOpenImporter
+} from '../../../main/ets/domain/contract/VoiceEffectContract';
+import {
+  emptyTtsCacheUiState, ttsCacheIntentLoadCache, ttsCacheDialogClearAll, TtsCacheTab
+} from '../../../main/ets/domain/contract/TtsCacheContract';
+import {
+  emptyBookVoiceCastingUiState, bookVoiceCastingIntentRefresh, CastingSubjectKind
+} from '../../../main/ets/domain/contract/BookVoiceCastingContract';
+import {
+  emptyTxtTocRuleUiState, txtTocRuleIntentSelectAll, txtTocRuleIsSearch
+} from '../../../main/ets/domain/contract/TxtTocRuleContract';
+import {
+  emptyAiConfigUiState, aiConfigIntentSetDefaultModel, aiConfigEffectShowMessage
+} from '../../../main/ets/domain/contract/AiConfigContract';
+import {
+  emptyAiModelEditUiState, aiModelEditIntentSave, aiModelEditEffectNavigateBack
+} from '../../../main/ets/domain/contract/AiModelEditContract';
+import {
+  emptyAiProviderEditUiState, aiProviderEditIntentSaveProvider,
+  aiProviderEditEffectRequestLocalNetworkPermission, emptyAiProviderModelEditorUi
+} from '../../../main/ets/domain/contract/AiProviderEditContract';
+import {
+  emptyDictRuleUiState, dictRuleIntentSelectAll, dictRuleUiIsSearch,
+  dictRuleIntentSaveRule
+} from '../../../main/ets/domain/contract/DictRuleContract';
+import { DictRule } from '../../../main/ets/model/DictRule';
+import {
+  emptyBookSourceDebugUiState, bookSourceDebugIntentStart, bookSourceDebugEffectShowMessage
+} from '../../../main/ets/domain/contract/BookSourceDebugContract';
+import {
+  emptyMainUiState, mainUiIntentHandlePreferenceClick, mainEffectNavigateToAbout,
+  prefClickEventOpenAbout, mainCustomIconPath
+} from '../../../main/ets/domain/contract/MainContract';
+import {
+  emptyBookSourceEditUiState, bookSourceEditIntentSave, bookSourceEditEffectOpenDebug,
+  bookSourceEditTabTitle, BOOK_SOURCE_EDIT_TABS
+} from '../../../main/ets/domain/contract/BookSourceEditContract';
+import {
+  emptyRssSourceEditUiState, rssSourceEditIntentSave, rssSourceEditEffectDebug,
+  rssSourceEditTabTitle, RSS_SOURCE_EDIT_TABS
+} from '../../../main/ets/domain/contract/RssSourceEditContract';
+import {
+  emptyTxtTocRulePreviewUiState, txtTocRulePreviewIntentToggleLayout,
+  txtTocRulePreviewEffectOpenManagePage, txtTocRulePreviewFilteredRules
+} from '../../../main/ets/domain/contract/TxtTocRulePreviewContract';
+import {
+  emptyChangeChapterSourceUiState, changeChapterSourceIntentStartStopSearch,
+  changeChapterSourceEffectDismiss, scopeUiStateDefault
+} from '../../../main/ets/domain/contract/ChangeChapterSourceContract';
+import {
+  emptyReadAloudPlayerUiState, readAloudPlayerIntentTogglePause,
+  readAloudPlayerEffectReturnToClassic, readAloudPlayerSheetTimer
+} from '../../../main/ets/domain/contract/ReadAloudPlayerContract';
+import {
+  emptyCustomThemeUiState, customThemeIntentOpenPicker, customThemePickerDeepColor,
+  customThemeEffectApplyLegacyPrimarySeed, CustomThemeColorSlot
+} from '../../../main/ets/domain/contract/CustomThemeContract';
+import {
+  emptyTagGroupRuleUiState, tagGroupRuleIntentSelectAll, tagGroupRuleUiIsSearch,
+  emptyTagGroupRuleRenderState
+} from '../../../main/ets/domain/contract/TagGroupRuleContract';
+import {
+  emptyCoverAlbumManageUiState, coverAlbumIntentCreateClick, coverAlbumDialogCreate,
+  emptyCoverAlbumSelectionUiState
+} from '../../../main/ets/domain/contract/CoverAlbumContract';
+import {
+  emptyPrivateConfigUiState, privateConfigIntentSetPrivateEnabled,
+  privateConfigEffectRequestBiometricEnvelope, privateConfigBiometricSupported
+} from '../../../main/ets/domain/contract/PrivateConfigContract';
+import {
+  emptyHighlightTagRuleUiState, highlightTagRuleIntentEnableSelection,
+  highlightTagRuleEffectShowMessage, emptyHighlightTagRuleRenderState
+} from '../../../main/ets/domain/contract/HighlightTagRuleContract';
+import {
+  emptyReadAiUiState, emptyChapterSummaryUiState
+} from '../../../main/ets/domain/contract/ReadAiContract';
+import {
+  emptyBackupConfigUiState, backupConfigIntentRequestBackup, backupConfigSheet,
+  backupConfigEffectShowMessage
+} from '../../../main/ets/domain/contract/BackupConfigContract';
+import {
+  emptyThemeConfigUiState, themeConfigIntentUpdateThemeField, themeConfigIntentShowSheet,
+  themeConfigSheetFont, themeConfigDialogTimePicker, themeConfigEffectShowToast,
+  BackgroundImageTarget, ContainerBackgroundTarget, ThemeTimeField
+} from '../../../main/ets/domain/contract/ThemeConfigContract';
+import {
+  emptyReadConfigUiState, readConfigIntentOpenEyeProtection,
+  readConfigIntentPageKeysChanged, readConfigEffectSettingsUpdateFailed,
+  eyeProtectionUiStateDefault, eyeProtectionConfigured, readConfigSheetPageKeys
+} from '../../../main/ets/domain/contract/ReadConfigContract';
+import {
+  emptyAudioPlayUiState, audioPlayIntentTogglePlay, audioPlayIntentSetSpeed,
+  audioPlayEffectShowToast, audioPlaySheetTimer, audioPlayIsPlaying,
+  audioPlayModeNext, PlayStatus, AudioPlayMode, ReadAloudBgMode, CoverRatio
+} from '../../../main/ets/domain/contract/AudioPlayContract';
+import {
+  emptyRegexCastRuleUiState, regexCastRuleIntentRefresh, regexCastRuleIntentShowEdit,
+  regexCastRuleEffectShowToast, regexCastRuleHolder
+} from '../../../main/ets/domain/contract/RegexCastRuleContract';
+import {
+  castOption, castMemberUi, expandedPoolUi, withExpandedPool, groupEditDialogState,
+  poolEditDialogState
+} from '../../../main/ets/domain/contract/CastPoolViewContract';
+import {
+  emptyMultiRoleRuleUiState, multiRoleRuleIntentSwitchTab, multiRoleRuleIntentSavePool,
+  multiRoleRuleIntentMoveItem, multiRoleRuleEffectOpenPoolsPicker, multiRoleRuleEffectSavePoolsTo,
+  multiRoleRuleIntentExportPoolsTo, CastTab, CastImportSource, ttsServerPreviewUi
+} from '../../../main/ets/domain/contract/MultiRoleRuleContract';
+import {
+  emptyCloudTtsUiState, cloudTtsIntentSelectTab, cloudTtsIntentPreviewVoice,
+  cloudTtsEffectPlayPreview, cloudTtsDialogDeleteVoices, cloudTtsDialogDefaultEngineScope,
+  cloudTtsEngineEditorUi, ttsVoicePresetEditorUi, voicePoolPickerUi, CloudTtsTab
+} from '../../../main/ets/domain/contract/CloudTtsContract';
+import {
+  emptyBgmPoolUiState, bgmPoolIntentSelectTab, bgmPoolIntentSetTrackVolume,
+  bgmPoolIntentFilesPicked, bgmPoolEffectPlay, bgmTrackUi, BgmPoolTab
+} from '../../../main/ets/domain/contract/BgmPoolContract';
+import {
+  emptyCoverConfigUiState, coverConfigIntentSetLoadOnlyOnWifi, coverConfigIntentSetTextColor,
+  coverConfigSheetColor, coverConfigEffectShowToast, CoverColorField
+} from '../../../main/ets/domain/contract/CoverConfigContract';
+import {
+  emptyAiAutoGroupUiState, aiAutoGroupIntentStartSession, aiAutoGroupIntentRenameGroup,
+  aiAutoGroupEffectShowError, aiAutoGroupErrorUnexpected, aiAutoGroupAssignedBookCount,
+  aiAutoGroupNewGroupCount, aiAutoGroupGroupUi, aiAutoGroupApplyResultUi,
+  AiAutoGroupPhase, AiAutoGroupMessage
+} from '../../../main/ets/domain/contract/AiAutoGroupContract';
+import {
+  emptyBookSourceUiState, bookSourceIntentSetSearchMode, bookSourceIntentStartCheck,
+  bookSourceEffectShowSnackbar, bookSourceCheckOptionsUiDefault, bookSourceIsSearch,
+  bookSourceIsLoading, BookSourceSort
+} from '../../../main/ets/domain/contract/BookSourceContract';
+import {
+  emptyHomeUiState, homeIntentSetSectionVisible, homeEffectShowMessage, homeDialogSetReadingGoal,
+  homeSheetBackupOptions, homeBackupDestinationMode, HomeBackupDestination
+} from '../../../main/ets/domain/contract/HomeContract';
+import {
+  emptySourceLoginUiState, sourceLoginIntentInitialize, sourceLoginIntentValueChanged,
+  sourceLoginEffectShowMessage, sourceLoginSheetLog, loginRowLayoutUiDefault, loginRowUiText,
+  SourceLoginType, SourceLoginMode
+} from '../../../main/ets/domain/contract/SourceLoginContract';
+import {
+  emptyReplaceRuleUiState, replaceRuleIntentSetSearchMode, replaceRuleIntentMoveItem,
+  replaceRuleEffectOpenReplaceEditor, replaceRuleItemUiToEntity, contentProcessConfigUiStateDefault,
+  replaceRuleIsLoading, replaceRuleIsSearch
+} from '../../../main/ets/domain/contract/ReplaceRuleContract';
+import {
+  emptyOtherConfigUiState, otherConfigIntentLanguageChanged, otherConfigIntentWebPortChanged,
+  otherConfigEffectRestartApp, otherConfigMessageResource, otherConfigMessageIsResource,
+  otherConfigOverlayFilePicker, directLinkRuleUiSummary, OTHER_CONFIG_SOURCE_EDIT_MAX_LINE
+} from '../../../main/ets/domain/contract/OtherConfigContract';
+import {
+  emptyMangaReaderUiState, mangaReaderSettingsDefault, mangaPageLoadLoading, mangaPageLoadReady,
+  mangaReaderItemPage, mangaReaderItemIsPage, mangaPageRequestId, reduceMangaImageLoad,
+  mangaReaderIntentOpenChapter, mangaReaderIntentUpdateSetting, mangaReaderEffectFinish,
+  mangaReaderTextResource, mangaReaderSheetPageActions, mangaReaderDialogConfirmPay,
+  mangaScrollRequest, MANGA_SCROLL_WEBTOON
+} from '../../../main/ets/domain/contract/MangaReaderContract';
+import {
+  emptyBookInfoUiState, bookInfoSheetNone, bookInfoSheetReadRecord,
+  bookInfoDialogEditRemark, bookInfoIntentMenuAction, bookInfoIntentSimple,
+  bookInfoEffectFinish, bookInfoEffectOpenToc, BookInfoMenuAction,
+  bookInfoCallbackSearch
+} from '../../../main/ets/domain/contract/BookInfoContract';
+import {
+  emptyReadBookUiState, readBookMenuStateDefault, readBookMenuCurrentRoute,
+  readBookMenuCanNavigateBack, readBookStyleConfigDefault, readBookStyleIsDayBgImage,
+  readSheetConfigUiStateDefault, readSeekUiStateDefault, readMenuConfigDefault,
+  readBookInitRequestDefault, readBookSheetSimple, readBookSheetBookmark,
+  readBookDialogSimple, readBookDialogConfirmChapterPay, readBookIntentSimple,
+  readBookIntentOpenChapter, readBookIntentNumber, readBookIntentBool,
+  readBookIntentUpdateConfig, readBookEffectSimple, readBookEffectMessage,
+  readBookEffectUpContent, readBookEffectOpenBookInfo, readBookEffectOpenWebView,
+  readBookConfigUpdate, readBookConfigUpdateNumber, readBookConfigUpdateActions,
+  HEADER_FOOTER_TIP_ACTIONS, READ_BOOK_BUTTON_IDS, MORE_ACTION_IDS,
+  READ_MENU_BLUR_MODE_LIQUID_GLASS, READ_MENU_BLUR_STYLE_PROGRESSIVE,
+  DEFAULT_READ_ALOUD_INTERFACE_CLASSIC, AI_REASONING_LEVEL_OFF_STORAGE,
+  TranslationChapterStatus, ReaderBookSheetTab, ReadAloudSubPage
+} from '../../../main/ets/domain/contract/ReadBookContract';
+import { regexCastRule } from '../../../main/ets/data/RegexCastRepository';
+
+/**
+ * 契约层编译护栏。
+ *
+ * 为什么需要这个文件：ArkTS 只编译**从入口可达**的模块。`domain/contract/` 下的文件
+ * 目前还没有 ViewModel 消费（页面还在直接改 `@State`），因此它们不进编译器——
+ * 往里面写语法错误，`assembleHap` 依然返回 EXIT=0。这个测试把每个契约文件都 import 一次，
+ * 并实际触碰几个导出符号，强制它们进入编译图。
+ *
+ * 判据不是「断言值对不对」（默认值在契约里已经写死，断言等于自证），
+ * 而是「这个文件被编译了」——任何类型/语法错误会让 ohosTest 构建直接失败。
+ *
+ * 新增契约文件时必须同步加一条 import，否则它仍然游离在编译图之外。
+ */
+export default function contractCompileTest() {
+  describe('契约层编译护栏', () => {
+    it('所有契约的默认状态工厂可调用', 0, () => {
+      expect(emptyLabConfigUiState() !== undefined).assertTrue();
+      expect(emptyTranslationConfigUiState() !== undefined).assertTrue();
+      expect(emptyMarkingUiState() !== undefined).assertTrue();
+      expect(emptyContentEditUiState() !== undefined).assertTrue();
+      expect(emptyHighlightRuleConfigUiState() !== undefined).assertTrue();
+      expect(emptyDownloadCacheConfigUiState() !== undefined).assertTrue();
+      expect(emptyAiSummaryConfigUiState() !== undefined).assertTrue();
+      expect(emptyRssSourceDebugUiState() !== undefined).assertTrue();
+      expect(emptyDictUiState() !== undefined).assertTrue();
+      expect(emptyDictPageUiState() !== undefined).assertTrue();
+      expect(emptyAiPromptConfigUiState() !== undefined).assertTrue();
+      expect(emptyReplaceEditUiState() !== undefined).assertTrue();
+      expect(interactionStateDefault() !== undefined).assertTrue();
+      expect(importStateIdle<string>() !== undefined).assertTrue();
+      expect(emptyAboutUiState() !== undefined).assertTrue();
+      expect(emptyAiChatUiState() !== undefined).assertTrue();
+      expect(emptyCharacterListUiState() !== undefined).assertTrue();
+      expect(emptyEventListUiState() !== undefined).assertTrue();
+      expect(emptyEventDetailUiState() !== undefined).assertTrue();
+      expect(emptyKnowledgeListUiState() !== undefined).assertTrue();
+      expect(emptyKnowledgeDetailUiState() !== undefined).assertTrue();
+      expect(emptyCharacterDetailUiState() !== undefined).assertTrue();
+      expect(emptyCharacterNetworkUiState() !== undefined).assertTrue();
+      expect(emptyOnboardingUiState() !== undefined).assertTrue();
+      expect(emptyVoiceEffectUiState() !== undefined).assertTrue();
+      expect(emptyTtsCacheUiState() !== undefined).assertTrue();
+      expect(emptyBookVoiceCastingUiState() !== undefined).assertTrue();
+      expect(emptyTxtTocRuleUiState() !== undefined).assertTrue();
+      expect(emptyAiConfigUiState() !== undefined).assertTrue();
+      expect(emptyAiModelEditUiState() !== undefined).assertTrue();
+      expect(emptyAiProviderEditUiState() !== undefined).assertTrue();
+      expect(emptyAiProviderModelEditorUi() !== undefined).assertTrue();
+      expect(emptyDictRuleUiState() !== undefined).assertTrue();
+      expect(emptyBookSourceDebugUiState() !== undefined).assertTrue();
+      expect(emptyMainUiState() !== undefined).assertTrue();
+      expect(emptyBookSourceEditUiState() !== undefined).assertTrue();
+      expect(emptyRssSourceEditUiState() !== undefined).assertTrue();
+      expect(emptyTxtTocRulePreviewUiState() !== undefined).assertTrue();
+      expect(emptyChangeChapterSourceUiState() !== undefined).assertTrue();
+      expect(emptyReadAloudPlayerUiState() !== undefined).assertTrue();
+      expect(emptyCustomThemeUiState() !== undefined).assertTrue();
+      expect(emptyTagGroupRuleUiState() !== undefined).assertTrue();
+      expect(emptyTagGroupRuleRenderState() !== undefined).assertTrue();
+      expect(emptyCoverAlbumManageUiState() !== undefined).assertTrue();
+      expect(emptyCoverAlbumSelectionUiState() !== undefined).assertTrue();
+      expect(emptyPrivateConfigUiState() !== undefined).assertTrue();
+      expect(emptyHighlightTagRuleUiState() !== undefined).assertTrue();
+      expect(emptyHighlightTagRuleRenderState() !== undefined).assertTrue();
+      expect(emptyReadAiUiState() !== undefined).assertTrue();
+      expect(emptyChapterSummaryUiState() !== undefined).assertTrue();
+      expect(emptyBackupConfigUiState() !== undefined).assertTrue();
+      expect(emptyThemeConfigUiState() !== undefined).assertTrue();
+      expect(emptyReadConfigUiState() !== undefined).assertTrue();
+      expect(emptyAudioPlayUiState() !== undefined).assertTrue();
+      expect(emptyRegexCastRuleUiState() !== undefined).assertTrue();
+      console.info('[ContractCompile] 56 个默认状态工厂调用通过');
+    });
+
+    it('Intent 工厂产出的 kind 与上游判别值一致', 0, () => {
+      expect(labConfigIntentSetEnabled(true).kind).assertEqual('SetEnabled');
+      expect(translationConfigIntentSetProvider('ai').kind).assertEqual('SetProvider');
+      expect(downloadCacheIntentSetThreadCount(4).kind).assertEqual('SetThreadCount');
+      expect(aiSummaryConfigIntentUpdatePrompt('x').kind).assertEqual('UpdatePrompt');
+      expect(rssSourceDebugIntentSetQuery('q').kind).assertEqual('SetQuery');
+      expect(dictIntentLoad('词').kind).assertEqual('Load');
+      expect(aiPromptConfigIntentSavePrompt('t', 'p').kind).assertEqual('SavePrompt');
+      expect(replaceEditIntentSave().kind).assertEqual('Save');
+      expect(aboutIntentCheckUpdate().kind).assertEqual('CheckUpdate');
+      expect(aiChatIntentNewConversation().kind).assertEqual('NewConversation');
+      expect(characterListIntentAddCharacter().kind).assertEqual('AddCharacter');
+      expect(eventListIntentAddEvent().kind).assertEqual('AddEvent');
+      expect(eventDetailIntentSave().kind).assertEqual('Save');
+      expect(knowledgeListIntentAddEntry().kind).assertEqual('AddEntry');
+      expect(knowledgeDetailIntentSave().kind).assertEqual('Save');
+      expect(characterDetailIntentSave().kind).assertEqual('Save');
+      expect(characterNetworkIntentAddRelation().kind).assertEqual('AddRelation');
+      expect(onboardingIntentNext().kind).assertEqual('Next');
+      expect(voiceEffectIntentRefresh().kind).assertEqual('Refresh');
+      expect(ttsCacheIntentLoadCache().kind).assertEqual('LoadCache');
+      expect(bookVoiceCastingIntentRefresh().kind).assertEqual('Refresh');
+      expect(txtTocRuleIntentSelectAll().kind).assertEqual('SelectAll');
+      expect(aiConfigIntentSetDefaultModel('m').kind).assertEqual('SetDefaultModel');
+      expect(aiModelEditIntentSave().kind).assertEqual('Save');
+      expect(aiProviderEditIntentSaveProvider().kind).assertEqual('SaveProvider');
+      expect(dictRuleIntentSelectAll().kind).assertEqual('SelectAll');
+      expect(bookSourceDebugIntentStart().kind).assertEqual('Start');
+      expect(mainUiIntentHandlePreferenceClick(prefClickEventOpenAbout()).kind).assertEqual('HandlePreferenceClick');
+      expect(bookSourceEditIntentSave().kind).assertEqual('Save');
+      expect(rssSourceEditIntentSave().kind).assertEqual('Save');
+      expect(txtTocRulePreviewIntentToggleLayout().kind).assertEqual('ToggleLayout');
+      expect(changeChapterSourceIntentStartStopSearch().kind).assertEqual('StartStopSearch');
+      expect(readAloudPlayerIntentTogglePause().kind).assertEqual('TogglePause');
+      expect(customThemeIntentOpenPicker(customThemePickerDeepColor(CustomThemeColorSlot.Primary)).kind)
+        .assertEqual('OpenPicker');
+      expect(tagGroupRuleIntentSelectAll().kind).assertEqual('SelectAll');
+      expect(coverAlbumIntentCreateClick().kind).assertEqual('CreateClick');
+      expect(privateConfigIntentSetPrivateEnabled(true).kind).assertEqual('SetPrivateEnabled');
+      expect(highlightTagRuleIntentEnableSelection().kind).assertEqual('EnableSelection');
+      expect(backupConfigIntentRequestBackup('webdav').kind).assertEqual('RequestBackup');
+      expect(themeConfigIntentUpdateThemeField('themeMode', false, 0).kind).assertEqual('UpdateThemeField');
+      expect(themeConfigIntentShowSheet(themeConfigSheetFont()).kind).assertEqual('ShowSheet');
+      expect(readConfigIntentOpenEyeProtection().kind).assertEqual('OpenEyeProtection');
+      expect(readConfigIntentPageKeysChanged('p', 'n').secondText).assertEqual('n');
+      expect(audioPlayIntentTogglePlay().kind).assertEqual('TogglePlay');
+      expect(audioPlayIntentSetSpeed(1.5).speedValue).assertEqual(1.5);
+      expect(regexCastRuleIntentRefresh().kind).assertEqual('Refresh');
+      expect(regexCastRuleIntentShowEdit(7).ruleId).assertEqual(7);
+      console.info('[ContractCompile] 49 个 Intent 工厂 kind 校验通过');
+    });
+
+    it('枚举与常量取值固定', 0, () => {
+      expect(RssSourceDebugTarget.Search).assertEqual(0);
+      expect(RssSourceDebugTarget.Sort).assertEqual(1);
+      expect(RssSourceDebugTarget.Content).assertEqual(2);
+      expect(ActiveField.Name).assertEqual(0);
+      expect(ActiveField.None).assertEqual(1);
+      expect(ActiveField.Pattern).assertEqual(2);
+      expect(IMPORT_STATE_IDLE).assertEqual('Idle');
+      expect(labConfigEffectSharePageEstimateDiagnostics('t').kind).assertEqual('SharePageEstimateDiagnostics');
+      expect(aboutEffectOpenUrl('u').kind).assertEqual('OpenUrl');
+      expect(aiChatEffectShowMessage('m').kind).assertEqual('ShowMessage');
+      expect(onboardingEffectNavigateHome().kind).assertEqual('NavigateHome');
+      expect(UpdateMode.UPDATE).assertEqual(0);
+      expect(UpdateMode.VIEW_LOG).assertEqual(1);
+      expect(voiceEffectEffectOpenImporter().kind).assertEqual('OpenImporter');
+      expect(ttsCacheDialogClearAll().kind).assertEqual('ClearAll');
+      expect(TtsCacheTab.FILES).assertEqual(0);
+      expect(TtsCacheTab.LOGS).assertEqual(1);
+      expect(CastingSubjectKind.NARRATOR).assertEqual(0);
+      expect(CastingSubjectKind.CHARACTER).assertEqual(4);
+      expect(txtTocRuleIsSearch(emptyTxtTocRuleUiState())).assertFalse();
+      expect(aiConfigEffectShowMessage('m').kind).assertEqual('ShowMessage');
+      expect(aiModelEditEffectNavigateBack().kind).assertEqual('NavigateBack');
+      expect(aiProviderEditEffectRequestLocalNetworkPermission().kind).assertEqual('RequestLocalNetworkPermission');
+      expect(dictRuleUiIsSearch(emptyDictRuleUiState())).assertFalse();
+      const sampleDictRule: DictRule = { name: 'n', urlRule: '', showRule: '', enabled: true, sortNumber: 0 };
+      expect(dictRuleIntentSaveRule(sampleDictRule, true).kind).assertEqual('SaveRule');
+      expect(bookSourceDebugEffectShowMessage('m').kind).assertEqual('ShowMessage');
+      expect(mainEffectNavigateToAbout().kind).assertEqual('NavigateToAbout');
+      expect(mainCustomIconPath(emptyMainUiState(), 'home')).assertEqual('');
+      expect(bookSourceEditEffectOpenDebug('u').kind).assertEqual('OpenDebug');
+      expect(bookSourceEditTabTitle('Base')).assertEqual('基本');
+      expect(BOOK_SOURCE_EDIT_TABS.length).assertEqual(6);
+      expect(rssSourceEditEffectDebug('u').kind).assertEqual('Debug');
+      expect(rssSourceEditTabTitle('WebView')).assertEqual('网页');
+      expect(RSS_SOURCE_EDIT_TABS.length).assertEqual(4);
+      expect(txtTocRulePreviewEffectOpenManagePage().kind).assertEqual('OpenManagePage');
+      expect(txtTocRulePreviewFilteredRules(emptyTxtTocRulePreviewUiState()).length).assertEqual(0);
+      expect(changeChapterSourceEffectDismiss().kind).assertEqual('Dismiss');
+      expect(scopeUiStateDefault().isAll).assertTrue();
+      expect(readAloudPlayerEffectReturnToClassic().kind).assertEqual('ReturnToClassic');
+      expect(readAloudPlayerSheetTimer().kind).assertEqual('Timer');
+      expect(CustomThemeColorSlot.LabelContainerNight).assertEqual(11);
+      expect(customThemeEffectApplyLegacyPrimarySeed(0xFF00FF00).color).assertEqual(0xFF00FF00);
+      expect(tagGroupRuleUiIsSearch(emptyTagGroupRuleUiState())).assertFalse();
+      expect(coverAlbumDialogCreate().kind).assertEqual('Create');
+      expect(privateConfigEffectRequestBiometricEnvelope().kind).assertEqual('RequestBiometricEnvelope');
+      expect(privateConfigBiometricSupported(emptyPrivateConfigUiState())).assertFalse();
+      expect(highlightTagRuleEffectShowMessage('m').kind).assertEqual('ShowMessage');
+      expect(backupConfigSheet('BackupOptions').kind).assertEqual('BackupOptions');
+      expect(backupConfigEffectShowMessage('k', undefined).messageResKey).assertEqual('k');
+      expect(emptyReadAiUiState().chapterSummary.chapterIndex).assertEqual(-1);
+      expect(BackgroundImageTarget.Item).assertEqual(2);
+      expect(ContainerBackgroundTarget.Item).assertEqual(1);
+      expect(ThemeTimeField.EyeProtectionEnd).assertEqual(1);
+      expect(themeConfigDialogTimePicker(ThemeTimeField.EyeProtectionStart, '22:00').kind).assertEqual('TimePicker');
+      expect(themeConfigEffectShowToast('k').stringResKey).assertEqual('k');
+      expect(emptyThemeConfigUiState().fontFolder).assertEqual('');
+      expect(eyeProtectionUiStateDefault().intensity).assertEqual(50);
+      expect(eyeProtectionUiStateDefault().startTime).assertEqual('22:00');
+      expect(eyeProtectionConfigured(eyeProtectionUiStateDefault())).assertFalse();
+      expect(readConfigSheetPageKeys().kind).assertEqual('PageKeys');
+      expect(emptyReadConfigUiState().progressBarBehavior).assertEqual('page');
+      expect(emptyReadConfigUiState().maxLengthWithNoToc).assertEqual(3000);
+      expect(emptyReadConfigUiState().readMenuBlurAlpha).assertEqual(85);
+      expect(readConfigEffectSettingsUpdateFailed('m').message).assertEqual('m');
+      expect(PlayStatus.PAUSE).assertEqual(3);
+      expect(AudioPlayMode.LIST_LOOP).assertEqual(3);
+      expect(audioPlayModeNext(AudioPlayMode.RANDOM)).assertEqual(AudioPlayMode.LIST_LOOP);
+      expect(ReadAloudBgMode.Blur).assertEqual(1);
+      expect(CoverRatio.Unrestricted).assertEqual(3);
+      expect(audioPlayIsPlaying(emptyAudioPlayUiState())).assertFalse();
+      expect(audioPlaySheetTimer().kind).assertEqual('Timer');
+      expect(audioPlayEffectShowToast('m').textValue).assertEqual('m');
+      expect(regexCastRuleEffectShowToast('m').message).assertEqual('m');
+      expect(regexCastRuleHolder(regexCastRule(), true).isNew).assertTrue();
+      expect(castOption('k', 'l').label).assertEqual('l');
+      expect(castMemberUi('v', 'd', 'e', true).checked).assertTrue();
+      expect(expandedPoolUi('p').memberQuery).assertEqual('');
+      expect(withExpandedPool([], 'p', (it) => it).length).assertEqual(0);
+      expect(groupEditDialogState(undefined, '', 'n').errorResKey === undefined).assertTrue();
+      expect(emptyMultiRoleRuleUiState().tab).assertEqual(CastTab.Pools);
+      expect(CastTab.Assignments).assertEqual(1);
+      expect(CastImportSource.MultiTts).assertEqual(1);
+      expect(multiRoleRuleIntentSwitchTab(CastTab.Assignments).numberValue).assertEqual(1);
+      expect(multiRoleRuleIntentSavePool(undefined, 'n', 'g').secondText).assertEqual('n');
+      expect(multiRoleRuleIntentSavePool('p1', 'n', 'g').textValue).assertEqual('p1');
+      expect(multiRoleRuleIntentMoveItem(2, 5).secondNumber).assertEqual(5);
+      expect(poolEditDialogState(undefined, 'n', '').name).assertEqual('n');
+      expect(ttsServerPreviewUi(['a'], 3, 1, 2, CastImportSource.TtsServer).voiceCount).assertEqual(3);
+      expect(multiRoleRuleEffectOpenPoolsPicker().kind).assertEqual('OpenPoolsPicker');
+      expect(multiRoleRuleEffectSavePoolsTo('f.json').fileName).assertEqual('f.json');
+      expect(multiRoleRuleIntentExportPoolsTo('x.json').textValue).assertEqual('x.json');
+      expect(emptyCloudTtsUiState().loading).assertTrue();
+      expect(emptyCloudTtsUiState().selectedTab).assertEqual(CloudTtsTab.Voices);
+      expect(CloudTtsTab.Engines).assertEqual(1);
+      expect(cloudTtsIntentSelectTab(CloudTtsTab.Engines).numberValue).assertEqual(1);
+      expect(cloudTtsIntentPreviewVoice('v1').secondText).assertEqual('');
+      expect(cloudTtsIntentPreviewVoice('v1', 'hi').secondText).assertEqual('hi');
+      expect(cloudTtsEffectPlayPreview('/p/a.mp3').path).assertEqual('/p/a.mp3');
+      expect(cloudTtsDialogDeleteVoices(['a', 'b'], 2).count).assertEqual(2);
+      expect(cloudTtsDialogDefaultEngineScope('v', 't').scopeTitle).assertEqual('t');
+      expect(cloudTtsEngineEditorUi().provider).assertEqual('mimo');
+      expect(cloudTtsEngineEditorUi().optionsJson).assertEqual('{}');
+      expect(ttsVoicePresetEditorUi().automaticEmotion).assertTrue();
+      expect(ttsVoicePresetEditorUi().speed).assertEqual('1.0');
+      expect(voicePoolPickerUi([], 'l', []).voiceLabel).assertEqual('l');
+      expect(emptyBgmPoolUiState().loading).assertTrue();
+      expect(emptyBgmPoolUiState().selectedTab).assertEqual(BgmPoolTab.Pools);
+      expect(BgmPoolTab.Library).assertEqual(1);
+      expect(emptyBgmPoolUiState().fadeIn).assertTrue();
+      expect(bgmPoolIntentSelectTab(BgmPoolTab.Library).numberValue).assertEqual(1);
+      expect(bgmPoolIntentSetTrackVolume('t', 0.4).volumeValue).assertEqual(0.4);
+      expect(bgmPoolIntentFilesPicked(['/a.mp3', '/b.mp3']).paths.length).assertEqual(2);
+      expect(bgmTrackUi('i', 'n', 's', true, false, '/p').volume).assertEqual(1);
+      expect(bgmPoolEffectPlay('i', '/p', 0.5).volume).assertEqual(0.5);
+      expect(emptyCoverConfigUiState().settings.restrictCoverRatio).assertTrue();
+      expect(emptyCoverConfigUiState().settings.textColor).assertEqual(-16777216);
+      expect(emptyCoverConfigUiState().settings.textColorDark).assertEqual(-1);
+      expect(emptyCoverConfigUiState().rule.enabled).assertFalse();
+      expect(coverConfigIntentSetLoadOnlyOnWifi(true).boolValue).assertTrue();
+      expect(coverConfigIntentSetTextColor(255).numberValue).assertEqual(255);
+      expect(coverConfigSheetColor(CoverColorField.ShadowDark).field).assertEqual(3);
+      expect(coverConfigEffectShowToast('k').stringResKey).assertEqual('k');
+      expect(CoverColorField.TextDark).assertEqual(2);
+      expect(emptyAiAutoGroupUiState().phase).assertEqual(AiAutoGroupPhase.Preflight);
+      expect(emptyAiAutoGroupUiState().incrementalOnly).assertTrue();
+      expect(AiAutoGroupPhase.Error).assertEqual(7);
+      expect(AiAutoGroupMessage.GroupNameRequired).assertEqual(3);
+      expect(aiAutoGroupIntentStartSession(9).numberValue).assertEqual(9);
+      expect(aiAutoGroupIntentRenameGroup('k', 'n').secondText).assertEqual('n');
+      expect(aiAutoGroupErrorUnexpected('d').detail).assertEqual('d');
+      expect(aiAutoGroupEffectShowError(aiAutoGroupErrorUnexpected(undefined)).kind).assertEqual('ShowError');
+      expect(aiAutoGroupAssignedBookCount(emptyAiAutoGroupUiState())).assertEqual(0);
+      expect(aiAutoGroupNewGroupCount(emptyAiAutoGroupUiState())).assertEqual(0);
+      expect(aiAutoGroupGroupUi('k', 'n', 'd', true).books.length).assertEqual(0);
+      expect(aiAutoGroupApplyResultUi(1, 2, 3, 4).updatedBookCount).assertEqual(3);
+      expect(emptyBookSourceUiState().sort).assertEqual(BookSourceSort.Default);
+      expect(bookSourceCheckOptionsUiDefault().timeoutSeconds).assertEqual(180);
+      expect(bookSourceIsLoading(emptyBookSourceUiState())).assertTrue();
+      expect(bookSourceIsSearch(emptyBookSourceUiState())).assertFalse();
+      expect(BookSourceSort.Respond).assertEqual(6);
+      expect(bookSourceIntentSetSearchMode(true).boolValue).assertTrue();
+      expect(bookSourceIntentStartCheck(['a'], 'k', bookSourceCheckOptionsUiDefault()).textValue).assertEqual('k');
+      expect(bookSourceEffectShowSnackbar('m').kind).assertEqual('ShowSnackbar');
+      expect(emptyHomeUiState().dailyGoalMinutes).assertEqual(30);
+      expect(emptyHomeUiState().isBackupLoading).assertTrue();
+      expect(emptyHomeUiState().visibleSections.length).assertEqual(6);
+      expect(homeBackupDestinationMode(HomeBackupDestination.LocalAndWebDav)).assertEqual('both');
+      expect(homeBackupDestinationMode(HomeBackupDestination.WebDav)).assertEqual('webdav');
+      expect(homeIntentSetSectionVisible('dailyGoal', false).boolValue).assertFalse();
+      expect(homeDialogSetReadingGoal(45).currentMinutes).assertEqual(45);
+      expect(homeSheetBackupOptions().kind).assertEqual('BackupOptions');
+      expect(homeEffectShowMessage('k').messageResKey).assertEqual('k');
+      expect(emptySourceLoginUiState().loading).assertTrue();
+      expect(emptySourceLoginUiState().mode).assertEqual(SourceLoginMode.Form);
+      expect(SourceLoginType.AudioBook).assertEqual(4);
+      expect(sourceLoginIntentInitialize(SourceLoginType.RssSource).type).assertEqual(SourceLoginType.RssSource);
+      expect(sourceLoginIntentValueChanged('k', 'v').secondText).assertEqual('v');
+      expect(sourceLoginSheetLog().kind).assertEqual('Log');
+      expect(loginRowLayoutUiDefault().basisPercent).assertEqual(-1);
+      expect(loginRowUiText('k', 't', undefined, loginRowLayoutUiDefault(), true).password).assertTrue();
+      expect(sourceLoginEffectShowMessage('m').kind).assertEqual('ShowMessage');
+      expect(emptyReplaceRuleUiState().sortMode).assertEqual('desc');
+      expect(emptyReplaceRuleUiState().replaceEnabled).assertFalse();
+      expect(replaceRuleIsSearch(emptyReplaceRuleUiState())).assertFalse();
+      expect(replaceRuleIsLoading(emptyReplaceRuleUiState())).assertFalse();
+      expect(contentProcessConfigUiStateDefault().items.length).assertEqual(0);
+      expect(replaceRuleIntentSetSearchMode(true).boolValue).assertTrue();
+      expect(replaceRuleIntentMoveItem(1, 2).secondNumber).assertEqual(2);
+      expect(replaceRuleEffectOpenReplaceEditor(7).id).assertEqual(7);
+      expect(replaceRuleItemUiToEntity({
+        id: 1, name: 'n', isEnabled: true, pattern: 'p', replacement: 'r',
+        scopeTitle: false, scopeContent: false, isRegex: false,
+        timeoutMillisecond: 0, order: 0
+      }).group).assertEqual('');
+      expect(emptyOtherConfigUiState().webPort).assertEqual(1122);
+      expect(emptyOtherConfigUiState().sourceEditMaxLine).assertEqual(OTHER_CONFIG_SOURCE_EDIT_MAX_LINE);
+      expect(emptyOtherConfigUiState().replaceEnableDefault).assertTrue();
+      expect(otherConfigIntentLanguageChanged('zh').textValue).assertEqual('zh');
+      expect(otherConfigIntentWebPortChanged(9090).numberValue).assertEqual(9090);
+      expect(otherConfigEffectRestartApp().kind).assertEqual('RestartApp');
+      expect(otherConfigOverlayFilePicker().kind).assertEqual('FilePicker');
+      expect(otherConfigMessageIsResource(otherConfigMessageResource(1, 'k'))).assertTrue();
+      expect(directLinkRuleUiSummary({
+        uploadUrl: '', downloadUrlRule: '', summary: 's', compress: false
+      })).assertEqual('s');
+      // ---- BookInfoContract（上游 ui/book/info/BookInfoContract.kt 397 行）----
+      expect(emptyBookInfoUiState().sheet.kind).assertEqual('None');
+      expect(emptyBookInfoUiState().dialog === undefined).assertTrue();
+      expect(emptyBookInfoUiState().deleteAlertEnabled).assertTrue();
+      expect(emptyBookInfoUiState().bookInfoNetworkCoverBackground).assertEqual('on');
+      expect(emptyBookInfoUiState().showMangaUi).assertTrue();
+      expect(emptyBookInfoUiState().privateAccess.isEnabled).assertFalse();
+      expect(emptyBookInfoUiState().shelfDuplicates.length).assertEqual(0);
+      expect(bookInfoSheetNone().kind).assertEqual('None');
+      expect(bookInfoSheetReadRecord().kind).assertEqual('ReadRecord');
+      expect(bookInfoEffectOpenToc('u').bookUrl).assertEqual('u');
+      expect(bookInfoDialogEditRemark(undefined).kind).assertEqual('EditRemark');
+      expect(BookInfoMenuAction.CustomButton).assertEqual(0);
+      expect(BookInfoMenuAction.TogglePrivate).assertEqual(19);
+      expect(bookInfoIntentSimple('DismissSheet').kind).assertEqual('DismissSheet');
+      expect(bookInfoIntentMenuAction(BookInfoMenuAction.ClearCache).menuAction)
+        .assertEqual(BookInfoMenuAction.ClearCache);
+      expect(bookInfoEffectFinish(undefined, false).kind).assertEqual('Finish');
+      expect(bookInfoCallbackSearch('k').keyword).assertEqual('k');
+      // ---- MangaReaderContract（上游 ui/book/manga/MangaReaderContract.kt 402 行）----
+      expect(emptyMangaReaderUiState().isLoading).assertTrue();
+      expect(emptyMangaReaderUiState().inBookshelf).assertTrue();
+      expect(emptyMangaReaderUiState().confirmAddToShelf).assertTrue();
+      expect(emptyMangaReaderUiState().pages.length).assertEqual(0);
+      expect(mangaReaderSettingsDefault().scrollMode).assertEqual(MANGA_SCROLL_WEBTOON);
+      expect(mangaReaderSettingsDefault().backgroundColor).assertEqual(0xFF000000);
+      expect(mangaReaderSettingsDefault().menuSeedColor).assertEqual(0xFF6750A4);
+      expect(mangaReaderSettingsDefault().menuPaletteStyle).assertEqual('tonalSpot');
+      expect(mangaReaderSettingsDefault().eInkThreshold).assertEqual(150);
+      expect(mangaReaderSettingsDefault().preDownloadCount).assertEqual(10);
+      expect(mangaReaderSettingsDefault().autoReadSpeed).assertEqual(3);
+      expect(mangaReaderSettingsDefault().clickActions.length).assertEqual(9);
+      expect(mangaReaderSettingsDefault().clickActions[0]).assertEqual(-1);
+      expect(mangaReaderSettingsDefault().clickActions[2]).assertEqual(1);
+      const mangaPage = mangaReaderItemPage(
+        'page:0:0:u', 'u', 'b', 0, 3, 0, 5, 'c', 's', mangaPageLoadReady(), 0
+      );
+      expect(mangaReaderItemIsPage(mangaPage)).assertTrue();
+      expect(mangaPage.kind).assertEqual('Page');
+      // 旧回调作废：requestId 不匹配时原样返回
+      const staleResult = reduceMangaImageLoad(
+        mangaPage, mangaPageRequestId('b', 'page:0:0:u', 9), mangaPageLoadLoading(), false
+      );
+      expect(staleResult.loadState.kind).assertEqual('Ready');
+      // 已 Ready 的图不被非 force 的 Loading 回退
+      const notReverted = reduceMangaImageLoad(
+        mangaPage, mangaPageRequestId('b', 'page:0:0:u', 0), mangaPageLoadLoading(40), false
+      );
+      expect(notReverted.loadState.kind).assertEqual('Ready');
+      // 保留已有百分比
+      const loadingPage = mangaReaderItemPage(
+        'page:0:1:u', 'u', 'b', 0, 3, 1, 5, 'c', 's', mangaPageLoadLoading(70), 0
+      );
+      const keptProgress = reduceMangaImageLoad(
+        loadingPage, mangaPageRequestId('b', 'page:0:1:u', 0), mangaPageLoadLoading(), false
+      );
+      expect(keptProgress.loadState.kind).assertEqual('Loading');
+      expect(keptProgress.loadState.progress).assertEqual(70);
+      expect(mangaReaderIntentOpenChapter(2, 7).numberValue).assertEqual(2);
+      expect(mangaReaderIntentOpenChapter(2, 7).secondNumber).assertEqual(7);
+      expect(mangaReaderIntentUpdateSetting('EINK_THRESHOLD', 200).numberValue).assertEqual(200);
+      expect(mangaReaderEffectFinish(true).boolValue).assertTrue();
+      expect(mangaReaderTextResource('manga_reader_loading_next', []).kind).assertEqual('Resource');
+      expect(mangaReaderSheetPageActions('k', undefined, false).kind).assertEqual('PageActions');
+      expect(mangaReaderDialogConfirmPay('c').chapterName).assertEqual('c');
+      expect(mangaScrollRequest(1, 2, false).itemIndex).assertEqual(2);
+      // ---- ReadBookContract（上游 ui/book/read/ReadBookContract.kt 2083 行）----
+      expect(emptyReadBookUiState().inBookshelf).assertTrue();
+      expect(emptyReadBookUiState().isLocalBook).assertTrue();
+      expect(emptyReadBookUiState().readAloudFollow).assertTrue();
+      expect(emptyReadBookUiState().preDownloadNum).assertEqual(10);
+      expect(emptyReadBookUiState().preSynthesisConcurrency).assertEqual(3);
+      expect(emptyReadBookUiState().audioCacheCleanTime).assertEqual(10);
+      expect(emptyReadBookUiState().showReadAloudCapsule).assertTrue();
+      expect(emptyReadBookUiState().useMultiSpeaker).assertTrue();
+      expect(emptyReadBookUiState().bgmVolume).assertEqual(1);
+      expect(emptyReadBookUiState().readAloudTtsSpeechRate).assertEqual(10);
+      expect(emptyReadBookUiState().speechAnalysisMode).assertEqual('rule');
+      expect(emptyReadBookUiState().defaultReadAloudInterface)
+        .assertEqual(DEFAULT_READ_ALOUD_INTERFACE_CLASSIC);
+      expect(emptyReadBookUiState().speechAnalysisReasoningLevel)
+        .assertEqual(AI_REASONING_LEVEL_OFF_STORAGE);
+      expect(emptyReadBookUiState().searchResultList.length).assertEqual(0);
+      // 菜单栈：默认只有 Main，不能后退
+      expect(readBookMenuStateDefault().routeStack.length).assertEqual(1);
+      expect(readBookMenuCurrentRoute(readBookMenuStateDefault())).assertEqual('Main');
+      expect(readBookMenuCanNavigateBack(readBookMenuStateDefault())).assertFalse();
+      // 阅读样式默认值
+      expect(readBookStyleConfigDefault().styleName).assertEqual('文字');
+      expect(readBookStyleConfigDefault().bgStr).assertEqual('#EEEEEE');
+      expect(readBookStyleConfigDefault().bgStrNight).assertEqual('#000000');
+      expect(readBookStyleConfigDefault().textSize).assertEqual(20);
+      expect(readBookStyleConfigDefault().pageAnimSpeed).assertEqual(2);
+      expect(readBookStyleConfigDefault().gridColumns).assertEqual(4);
+      expect(readBookStyleIsDayBgImage(readBookStyleConfigDefault())).assertFalse();
+      // 排版面板默认值
+      expect(readSheetConfigUiStateDefault().paragraphIndentCount).assertEqual(2);
+      expect(readSheetConfigUiStateDefault().titleSizeRelative).assertTrue();
+      expect(readSheetConfigUiStateDefault().headerFontSize).assertEqual(12);
+      expect(readSheetConfigUiStateDefault().textFullJustify).assertTrue();
+      // 进度条 / 菜单配置默认值
+      expect(readSeekUiStateDefault().seekMax).assertEqual(0);
+      expect(readMenuConfigDefault().readMenuIconItemsPerRow).assertEqual(5);
+      expect(readMenuConfigDefault().readMenuIconRowCount).assertEqual(1);
+      expect(readMenuConfigDefault().readMenuFloatingBottomBar).assertTrue();
+      expect(readMenuConfigDefault().readMenuBlurAlpha).assertEqual(85);
+      expect(readMenuConfigDefault().readMenuBlurRadius).assertEqual(24);
+      expect(readMenuConfigDefault().readMenuLensRadius).assertEqual(24);
+      expect(readMenuConfigDefault().titleBarIconPosition).assertEqual(3);
+      expect(readMenuConfigDefault().brightnessAuto).assertTrue();
+      expect(readMenuConfigDefault().readBrightness).assertEqual(100);
+      expect(READ_MENU_BLUR_MODE_LIQUID_GLASS).assertEqual(1);
+      expect(READ_MENU_BLUR_STYLE_PROGRESSIVE).assertEqual(1);
+      // 初始化请求
+      expect(readBookInitRequestDefault().inBookshelf).assertTrue();
+      expect(readBookInitRequestDefault().chapterIndex).assertEqual(-1);
+      expect(readBookInitRequestDefault().chapterPos).assertEqual(-1);
+      // Sheet / Dialog
+      expect(readBookSheetSimple('MoreActions').kind).assertEqual('MoreActions');
+      expect(readBookSheetBookmark(undefined, -1).thirdNumber).assertEqual(-1);
+      expect(readBookDialogSimple('RestoreLastBookProgress').kind)
+        .assertEqual('RestoreLastBookProgress');
+      expect(readBookDialogConfirmChapterPay('c').textValue).assertEqual('c');
+      // Intent
+      expect(readBookIntentSimple('ToggleMenu').kind).assertEqual('ToggleMenu');
+      expect(readBookIntentOpenChapter(3, 42).numberValue).assertEqual(3);
+      expect(readBookIntentOpenChapter(3, 42).secondNumber).assertEqual(42);
+      expect(readBookIntentNumber('SetBrightness', 66).numberValue).assertEqual(66);
+      expect(readBookIntentBool('TextSelectAbleChanged', true).boolValue).assertTrue();
+      const cfgIntent = readBookIntentUpdateConfig(readBookConfigUpdateNumber('TextSize', 24));
+      expect(cfgIntent.kind).assertEqual('UpdateConfig');
+      const cfgUpdate = cfgIntent.update;
+      expect(cfgUpdate === undefined).assertFalse();
+      if (cfgUpdate !== undefined) {
+        expect(cfgUpdate.numberValue).assertEqual(24);
+        expect(cfgUpdate.kind).assertEqual('TextSize');
+        expect(cfgUpdate.actions.size).assertEqual(2);
+      }
+      // Effect
+      expect(readBookEffectSimple('Finish').kind).assertEqual('Finish');
+      expect(readBookEffectMessage('ShowToast', 'm').message).assertEqual('m');
+      expect(readBookEffectUpContent(5, true, false).secondBool).assertFalse();
+      expect(readBookEffectOpenBookInfo('n', 'a', 'u').thirdText).assertEqual('u');
+      expect(readBookEffectOpenWebView('t', 'u', undefined, undefined, undefined, undefined)
+        .html === undefined).assertTrue();
+      // ConfigUpdate 的 actions 必须与上游逐分支一致
+      const sizeActions = readBookConfigUpdateActions('TextSize');
+      expect(sizeActions.has('UpdateChapterStyle')).assertTrue();
+      expect(sizeActions.has('ReloadContent')).assertTrue();
+      expect(sizeActions.size).assertEqual(2);
+      const boldActions = readBookConfigUpdateActions('TextBold');
+      expect(boldActions.has('InvalidateTextPage')).assertTrue();
+      expect(boldActions.has('ReloadContent')).assertFalse();
+      expect(boldActions.size).assertEqual(3);
+      const textColorActions = readBookConfigUpdateActions('TextColor');
+      expect(textColorActions.has('UpdateStyle')).assertTrue();
+      expect(textColorActions.has('SubmitRenderTask')).assertTrue();
+      expect(textColorActions.has('ReloadContent')).assertFalse();
+      expect(textColorActions.size).assertEqual(4);
+      const titleColorActions = readBookConfigUpdateActions('TitleColor');
+      expect(titleColorActions.has('UpdateChapterStyle')).assertTrue();
+      expect(titleColorActions.has('ReloadContent')).assertTrue();
+      expect(titleColorActions.size).assertEqual(2);
+      const styleSelectActions = readBookConfigUpdateActions('StyleSelect');
+      expect(styleSelectActions.size).assertEqual(6);
+      expect(styleSelectActions.has('RefreshInlineImages')).assertTrue();
+      const pageAnimActions = readBookConfigUpdateActions('PageAnim');
+      expect(pageAnimActions.size).assertEqual(3);
+      expect(readBookConfigUpdateActions('PageAnimSpeed').size).assertEqual(0);
+      expect(readBookConfigUpdateActions('MenuAccentColor').size).assertEqual(0);
+      expect(readBookConfigUpdateActions('MenuBgColor').size).assertEqual(1);
+      expect(readBookConfigUpdateActions('OptimizeRender').size).assertEqual(2);
+      expect(readBookConfigUpdateActions('Underline').size).assertEqual(3);
+      expect(readBookConfigUpdateActions('DottedBase').size).assertEqual(3);
+      expect(readBookConfigUpdateActions('PaddingTop').size).assertEqual(2);
+      expect(readBookConfigUpdateActions('BgAlpha').size).assertEqual(1);
+      expect(readBookConfigUpdateActions('UseUnderlineGlobal').size).assertEqual(1);
+      expect(readBookConfigUpdateActions('DoubleHorizontalPage').size).assertEqual(2);
+      expect(readBookConfigUpdateActions('HideStatusBar').size).assertEqual(2);
+      expect(readBookConfigUpdateActions('PaddingDisplayCutouts').size).assertEqual(1);
+      expect(readBookConfigUpdateActions('TipHeaderLeft').size).assertEqual(3);
+      expect(readBookConfigUpdateActions('CustomTipFooterRight').size).assertEqual(3);
+      expect(readBookConfigUpdateActions('AutoReadSpeed').size).assertEqual(0);
+      expect(readBookConfigUpdateActions('ChineseConverterType').size).assertEqual(2);
+      expect(HEADER_FOOTER_TIP_ACTIONS.length).assertEqual(3);
+      // 按钮 / 更多动作 id 清单
+      expect(READ_BOOK_BUTTON_IDS.length).assertEqual(22);
+      expect(MORE_ACTION_IDS.length).assertEqual(28);
+      expect(READ_BOOK_BUTTON_IDS[0]).assertEqual('ai_chat');
+      expect(MORE_ACTION_IDS[0]).assertEqual('source_custom_button');
+      // 枚举
+      expect(TranslationChapterStatus.Idle).assertEqual(0);
+      expect(TranslationChapterStatus.Failed).assertEqual(4);
+      expect(ReaderBookSheetTab.Info).assertEqual(0);
+      expect(ReadAloudSubPage.VoicePool).assertEqual(0);
+      console.info('[ContractCompile] 枚举与常量校验通过');
+    });
+  });
+}
