@@ -89,7 +89,7 @@ export class SearchKeywordRepository {
   /**
    * 恢复备份时批量写入。上游 Restore.kt:213-220 用 `insert(onConflict = REPLACE)`
    * 并逐条吞掉 `SQLiteConstraintException`，这里等价处理：整批包一个外层事务，
-   * 单条走 DAO 的嵌套写（内层 SAVEPOINT），失败只回滚该条，不影响其余关键词。
+   * 单条失败就地吞掉继续写下一条，不影响其余关键词。
    */
   static async importKeywords(context: Context, incoming: SearchKeyword[]): Promise<number> {
     const valid = incoming.filter((item: SearchKeyword) => item.word.trim().length > 0);

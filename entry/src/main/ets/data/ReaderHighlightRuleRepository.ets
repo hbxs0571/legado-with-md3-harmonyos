@@ -67,7 +67,7 @@ export class ReaderHighlightRuleRepository {
   static async migrateFromPreferences(context: Context): Promise<void> {
     const legacy = await ReaderHighlightRuleRepository.loadFromPreferences(context);
     if (legacy.length === 0) { return; }
-    // 事务由 RdbMigration 统一管；DAO 内部再开事务会走 SAVEPOINT，不会重复提交。
+    // 事务由 RdbMigration 统一管；DAO 内部再开事务会并入外层事务，不会重复提交。
     await HighlightRuleDao.deleteAll(context);
     await HighlightRuleDao.insertAll(context, legacy);
     ReaderHighlightRuleRepository.cachedRules = ReaderHighlightRuleRepository.copyRules(legacy);

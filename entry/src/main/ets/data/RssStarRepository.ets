@@ -103,7 +103,7 @@ export class RssStarRepository {
     return operation;
   }
 
-  /** 整表重写；事务由 DAO 内部统一开，嵌套调用走 SAVEPOINT。 */
+  /** 整表重写；事务由 DAO 内部统一开，嵌套调用并入外层事务。 */
   private static async replaceAll(context: Context, rules: RssStar[]): Promise<void> {
     await RssStarDao.deleteAll(context);
     await RssStarDao.insert(context, rules);

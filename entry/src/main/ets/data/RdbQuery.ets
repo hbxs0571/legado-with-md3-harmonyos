@@ -27,10 +27,8 @@ export class RdbQuery {
   private static opened: relationalStore.RdbStore | null = null;
   /** 写操作串行队列，避免同表并发写互相踩事务。 */
   private static writeQueue: Promise<void> = Promise.resolve();
-  /** 当前事务嵌套深度；>0 表示已在事务里，内层改用 SAVEPOINT。 */
+  /** 当前事务嵌套深度；>0 表示已在事务里，内层直接并入外层事务。 */
   private static depth: number = 0;
-  /** SAVEPOINT 名字自增序号。 */
-  private static savepointSeq: number = 0;
 
   /**
    * 取库实例；首次调用时打开、设 locale、建表。
@@ -145,7 +143,7 @@ export class RdbQuery {
    * 串行化：并发调用会排队，避免两个事务交错（relationalStore 的事务是连接级的，
    * 交叉 begin 会直接报错）。
    *
-   * 可嵌套：已经在事务里（depth > 0）时改用 SAVEPOINT，不再排进写队列——
+   * 可嵌套：已经在事务里（depth > 0）时直接并入外层事务，不再排进写队列——
    * 否则外层事务还占着队列，内层永远等不到，直接死锁。
    * 需要嵌套的真实场景：`RdbMigration` 先开事务，再调仓储的 `migrateFromPreferences`，
    * 而后者调用的 DAO 写方法自带 `inTransaction`。
@@ -198,42 +196,37 @@ export class RdbQuery {
     return operation;
   }
 
-  /** 事务内嵌套：用 SAVEPOINT 划出可独立回滚的一段。 */
-  private static async nested(context: Context, body: () => Promise<void>): Promise<void> {
-    const store = await RdbQuery.store(context);
-    RdbQuery.savepointSeq += 1;
-    const name = `sp_${RdbQuery.savepointSeq}`;
-    await store.executeSql(`savepoint ${name}`);
+  /**
+   * 事务内嵌套：直接并入外层事务，不再单开子事务。
+   *
+   * 为什么不用 SAVEPOINT：relationalStore 不支持 `savepoint` 语句，
+   * 执行时抛 `Capability not support.`（设备实测，见 `错误.txt` E-041）。
+   * 因此这里采用「扁平化」——内层的写操作直接落在外层事务里，
+   * 由最外层统一提交或回滚。
+   *
+   * 语义代价：内层无法单独回滚。本地全部嵌套场景（`RdbMigration` 三批、
+   * `ChapterSpeechRepository.saveAnalysis` 等）都是「内层失败即整体失败」，
+   * 没有「内层失败、外层继续」的需求，所以这个代价为零。
+   *
+   * 错误不在这里包装，让它冒泡到最外层统一包成「事务执行失败：…」，
+   * 避免同一句话被包两层。
+   */
+  private static async nested(_context: Context, body: () => Promise<void>): Promise<void> {
     RdbQuery.depth += 1;
     try {
       await body();
+    } finally {
       RdbQuery.depth -= 1;
-      await store.executeSql(`release ${name}`);
-    } catch (error) {
-      RdbQuery.depth -= 1;
-      await store.executeSql(`rollback to ${name}`);
-      await store.executeSql(`release ${name}`);
-      throw new Error(`事务执行失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  /** 事务内嵌套并返回值。 */
-  private static async nestedWith<T>(context: Context, body: () => Promise<T>): Promise<T> {
-    const store = await RdbQuery.store(context);
-    RdbQuery.savepointSeq += 1;
-    const name = `sp_${RdbQuery.savepointSeq}`;
-    await store.executeSql(`savepoint ${name}`);
+  /** 事务内嵌套并返回值（同样扁平化，见 `nested`）。 */
+  private static async nestedWith<T>(_context: Context, body: () => Promise<T>): Promise<T> {
     RdbQuery.depth += 1;
     try {
-      const value = await body();
+      return await body();
+    } finally {
       RdbQuery.depth -= 1;
-      await store.executeSql(`release ${name}`);
-      return value;
-    } catch (error) {
-      RdbQuery.depth -= 1;
-      await store.executeSql(`rollback to ${name}`);
-      await store.executeSql(`release ${name}`);
-      throw new Error(`事务执行失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

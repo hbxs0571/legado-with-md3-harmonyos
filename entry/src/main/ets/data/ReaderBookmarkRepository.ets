@@ -46,7 +46,7 @@ export class ReaderBookmarkRepository {
 
   /**
    * 搬迁：把 preferences 里的老数据写入 DB。
-   * 由 RdbMigration 在它自己的事务里调用；DAO 的写方法会走 SAVEPOINT 嵌套，不会死锁。
+   * 由 RdbMigration 在它自己的事务里调用；DAO 的写方法会并入外层事务，不会死锁。
    */
   static async migrateFromPreferences(context: Context): Promise<void> {
     const bookmarks = await ReaderBookmarkRepository.loadFromPreferences(context);

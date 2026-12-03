@@ -24,6 +24,7 @@ import regexCastOverlayTest from './RegexCastOverlay.test';
 import ruleBasedSpeechSegmenterTest from './RuleBasedSpeechSegmenter.test';
 import aiSpeechAtomizerTest from './AiSpeechAtomizer.test';
 import chapterSpeechRepositoryTest from './ChapterSpeechRepository.test';
+import readerBookmarkImportTest from './ReaderBookmarkImport.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -52,4 +53,5 @@ export default function testsuite(): void {
   ruleBasedSpeechSegmenterTest();
   aiSpeechAtomizerTest();
   chapterSpeechRepositoryTest();
+  readerBookmarkImportTest();
 }

@@ -72,7 +72,7 @@ export class ReaderMarkingRepository {
     return operation;
   }
 
-  /** 搬迁：由 RdbMigration 在它自己的事务里调用；DAO 写方法走 SAVEPOINT 嵌套，不会死锁。 */
+  /** 搬迁：由 RdbMigration 在它自己的事务里调用；DAO 写方法并入外层事务，不会死锁。 */
   static async migrateFromPreferences(context: Context): Promise<void> {
     const records = await ReaderMarkingRepository.loadFromPreferences(context);
     await ReaderMarkingRepository.replaceAll(context, records);

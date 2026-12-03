@@ -65,7 +65,7 @@ export class RdbMigration {
     }
     try {
       // 走 RdbQuery.inTransaction：它会把 depth 置上，仓储里那些自带事务的 DAO
-      // 写方法才会降级成 SAVEPOINT，而不是在外层事务上再 begin 一次。
+      // 写方法才会并入外层事务，而不是在外层事务上再 begin 一次。
       await RdbQuery.inTransaction(context, async (): Promise<void> => {
         await ReaderBookmarkRepository.migrateFromPreferences(context);
         await ReaderMarkingRepository.migrateFromPreferences(context);

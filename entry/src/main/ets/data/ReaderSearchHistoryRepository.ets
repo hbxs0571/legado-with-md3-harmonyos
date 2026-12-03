@@ -92,7 +92,7 @@ export class ReaderSearchHistoryRepository {
     return ReaderSearchHistoryRepository.load(context);
   }
 
-  /** 搬迁：由 RdbMigration 在它自己的事务里调用，DAO 内部的写操作会走 SAVEPOINT 嵌套。 */
+  /** 搬迁：由 RdbMigration 在它自己的事务里调用，DAO 内部的写操作会并入外层事务。 */
   static async migrateFromPreferences(context: Context): Promise<void> {
     const entries = await ReaderSearchHistoryRepository.loadFromPreferences(context);
     await SearchContentHistoryDao.deleteAll(context);
