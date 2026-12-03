@@ -58,8 +58,12 @@ export const AI_DEFAULT_MAX_INPUT_CHARS: number = 10000;
 export const AI_DEFAULT_CONCURRENT_REQUESTS: number = 1;
 export const AI_DEFAULT_RETRY_COUNT: number = 2;
 
-/** 上游 `TranslationConstants.DEFAULT_TEMPERATURE`（`TranslationConstants.kt`）。 */
-export const AI_DEFAULT_TEMPERATURE: number = 0.3;
+/**
+ * 上游 `TranslationConstants.DEFAULT_TEMPERATURE`（`TranslationConstants.kt:10`，值 `0.7f`）。
+ * 与 `domain/model/TranslationConstants.ets` 的 `DEFAULT_TEMPERATURE` 是同一个常量，
+ * `AiGenerationParams.mergeWithFallback` 的温度兜底也用它。
+ */
+export const AI_DEFAULT_TEMPERATURE: number = 0.7;
 
 /** 上游 `AiPromptTemplate` 三条内置提示词（`AiModels.kt:34-44`），逐字照抄。 */
 export const AI_PROMPT_DEFAULT_CHAPTER_SUMMARY: string =
@@ -393,5 +397,98 @@ export function aiMergeGenerationParams(preset: AiGenerationParams, modelParams:
     maxOutputTokens: mergedMaxTokens,
     topP: preset.topP ?? modelParams.topP,
     reasoningLevel: mergedReasoningLevel
+  };
+}
+
+/**
+ * 上游 `AiProfileDraft`（`AiModels.kt:178-195`）。
+ *
+ * 上游是带默认值的 `data class`，ArkTS 接口不能带默认值，因此：
+ * 有上游默认值的字段在这里是必填字段，由 `aiDefaultProfileDraft` 负责填默认值；
+ * 上游可空的 `providerId` / `modelProfileId` 在这里是可选的。
+ */
+export interface AiProfileDraft {
+  providerId?: string;
+  modelProfileId?: string;
+  providerName: string;
+  protocol: string;
+  baseUrl: string;
+  apiKey: string;
+  modelName: string;
+  modelId: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  temperature: number;
+  translationTargetLanguage: string;
+  maxInputChars: number;
+  concurrentRequests: number;
+  retryCount: number;
+}
+
+/** 上游 `AiProfileDraft(...)` 的默认值填充（只有上游无默认值的六个参数需要传入）。 */
+export function aiDefaultProfileDraft(providerName: string, protocol: string, baseUrl: string,
+  apiKey: string, modelName: string, modelId: string): AiProfileDraft {
+  return {
+    providerName: providerName,
+    protocol: protocol,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    modelName: modelName,
+    modelId: modelId,
+    contextWindow: 0,
+    maxOutputTokens: 0,
+    temperature: AI_DEFAULT_TEMPERATURE,
+    translationTargetLanguage: AI_DEFAULT_TARGET_LANGUAGE,
+    maxInputChars: AI_DEFAULT_MAX_INPUT_CHARS,
+    concurrentRequests: AI_DEFAULT_CONCURRENT_REQUESTS,
+    retryCount: AI_DEFAULT_RETRY_COUNT
+  };
+}
+
+/** 上游 `AiProviderDraft`（`AiModels.kt:197-213`）。`customHeaders` 上游默认 `emptyMap()`。 */
+export interface AiProviderDraft {
+  providerId?: string;
+  providerName: string;
+  protocol: string;
+  baseUrl: string;
+  modelsUrl?: string;
+  apiKey: string;
+  customHeaders: Record<string, string>;
+}
+
+/** 上游 `AiProviderDraft(...)` 的默认值填充（`customHeaders` 回落空表）。 */
+export function aiDefaultProviderDraft(providerName: string, protocol: string, baseUrl: string,
+  apiKey: string): AiProviderDraft {
+  return {
+    providerName: providerName,
+    protocol: protocol,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    customHeaders: {}
+  };
+}
+
+/** 上游 `AiModelDraft`（`AiModels.kt:215-226`）。`reasoningLevel` 上游默认 `MEDIUM`。 */
+export interface AiModelDraft {
+  modelProfileId?: string;
+  providerId: string;
+  modelName: string;
+  modelId: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  temperature: number;
+  reasoningLevel: string;
+}
+
+/** 上游 `AiModelDraft(...)` 的默认值填充（`reasoningLevel` 回落 MEDIUM）。 */
+export function aiDefaultModelDraft(providerId: string, modelName: string, modelId: string): AiModelDraft {
+  return {
+    providerId: providerId,
+    modelName: modelName,
+    modelId: modelId,
+    contextWindow: 0,
+    maxOutputTokens: 0,
+    temperature: AI_DEFAULT_TEMPERATURE,
+    reasoningLevel: AI_REASONING_MEDIUM
   };
 }

@@ -13,7 +13,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import {
   DEFAULT_DIRECT_LINK_RULES, DirectLinkError, DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore
 } from '../lib/DirectLinkUpload';
-import { OtherSettingsRepository, OtherSettings, DEFAULT_OTHER_SETTINGS } from '../data/OtherSettingsRepository';
+import { OtherSettingsRepository, OtherSettings, DEFAULT_OTHER_SETTINGS, copyOtherSettings } from '../data/OtherSettingsRepository';
 import { AppLocaleRepository, APP_LANGUAGE_VALUES, appLanguageLabel } from '../lib/AppLocaleRepository';
 import { HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
@@ -212,16 +212,9 @@ export struct OtherSettingsPage {
 
   private confirmSourceEditMaxLine(text: string): void {
     const value = parseInt(text, 10);
-    this.otherSettings = {
-      defaultBookTreeUri: this.otherSettings.defaultBookTreeUri,
-      sourceEditMaxLine: isNaN(value) ? DEFAULT_OTHER_SETTINGS.sourceEditMaxLine : Math.max(1, value),
-      webPort: this.otherSettings.webPort,
-      recordLog: this.otherSettings.recordLog,
-      recordHeapDump: this.otherSettings.recordHeapDump,
-      fontSort: this.otherSettings.fontSort,
-      deleteBookOriginal: this.otherSettings.deleteBookOriginal,
-      remoteServerId: this.otherSettings.remoteServerId,
-    };
+    const next: OtherSettings = copyOtherSettings(this.otherSettings);
+    next.sourceEditMaxLine = isNaN(value) ? DEFAULT_OTHER_SETTINGS.sourceEditMaxLine : Math.max(1, value);
+    this.otherSettings = next;
     this.saveOtherSettings();
   }
 
@@ -229,48 +222,27 @@ export struct OtherSettingsPage {
     const value = parseInt(text, 10);
     const port = (isNaN(value) || value < 1 || value > 65535)
       ? DEFAULT_OTHER_SETTINGS.webPort : value;
-    this.otherSettings = {
-      defaultBookTreeUri: this.otherSettings.defaultBookTreeUri,
-      sourceEditMaxLine: this.otherSettings.sourceEditMaxLine,
-      webPort: port,
-      recordLog: this.otherSettings.recordLog,
-      recordHeapDump: this.otherSettings.recordHeapDump,
-      fontSort: this.otherSettings.fontSort,
-      deleteBookOriginal: this.otherSettings.deleteBookOriginal,
-      remoteServerId: this.otherSettings.remoteServerId,
-    };
+    const next: OtherSettings = copyOtherSettings(this.otherSettings);
+    next.webPort = port;
+    this.otherSettings = next;
     this.saveOtherSettings();
   }
 
   /** 「记录日志」开关：写回偏好（上游 PreferKey.recordLog），AppLog.putDebug 按它门控。 */
   private confirmRecordLog(value: boolean): void {
     this.recordLog = value;
-    this.otherSettings = {
-      defaultBookTreeUri: this.otherSettings.defaultBookTreeUri,
-      sourceEditMaxLine: this.otherSettings.sourceEditMaxLine,
-      webPort: this.otherSettings.webPort,
-      recordLog: value,
-      recordHeapDump: this.otherSettings.recordHeapDump,
-      fontSort: this.otherSettings.fontSort,
-      deleteBookOriginal: this.otherSettings.deleteBookOriginal,
-      remoteServerId: this.otherSettings.remoteServerId,
-    };
+    const next: OtherSettings = copyOtherSettings(this.otherSettings);
+    next.recordLog = value;
+    this.otherSettings = next;
     this.saveOtherSettings();
   }
 
   /** 「记录堆转储」开关：写回偏好（上游 PreferKey.recordHeapDump），OOM 崩溃与关于页按它门控。 */
   private confirmRecordHeapDump(value: boolean): void {
     this.recordHeapDump = value;
-    this.otherSettings = {
-      defaultBookTreeUri: this.otherSettings.defaultBookTreeUri,
-      sourceEditMaxLine: this.otherSettings.sourceEditMaxLine,
-      webPort: this.otherSettings.webPort,
-      recordLog: this.otherSettings.recordLog,
-      recordHeapDump: value,
-      fontSort: this.otherSettings.fontSort,
-      deleteBookOriginal: this.otherSettings.deleteBookOriginal,
-      remoteServerId: this.otherSettings.remoteServerId,
-    };
+    const next: OtherSettings = copyOtherSettings(this.otherSettings);
+    next.recordHeapDump = value;
+    this.otherSettings = next;
     this.saveOtherSettings();
   }
 
@@ -286,16 +258,9 @@ export struct OtherSettingsPage {
       const uris = await new picker.DocumentViewPicker(context).select(options);
       const uri = uris[0];
       if (uri === undefined) { return; }
-      this.otherSettings = {
-        defaultBookTreeUri: uri,
-        sourceEditMaxLine: this.otherSettings.sourceEditMaxLine,
-        webPort: this.otherSettings.webPort,
-        recordLog: this.otherSettings.recordLog,
-        recordHeapDump: this.otherSettings.recordHeapDump,
-        fontSort: this.otherSettings.fontSort,
-        deleteBookOriginal: this.otherSettings.deleteBookOriginal,
-        remoteServerId: this.otherSettings.remoteServerId,
-      };
+      const next: OtherSettings = copyOtherSettings(this.otherSettings);
+      next.defaultBookTreeUri = uri;
+      this.otherSettings = next;
       this.saveOtherSettings();
     } catch (error) {
       console.error(`选择书籍目录失败：${error instanceof Error ? error.message : String(error)}`);

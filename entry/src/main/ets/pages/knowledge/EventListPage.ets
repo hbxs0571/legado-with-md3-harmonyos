@@ -17,7 +17,7 @@ import {
 import {
   EventListItemUi, EventListUiState, emptyEventListUiState, eventHeaderText, eventListItemsOf
 } from '../../data/KnowledgeContract';
-import { BookKnowledgeRepository, CharacterEvent, CharacterProfile } from '../../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 
 @Component
@@ -67,9 +67,9 @@ export struct EventListPage {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, undefined, undefined, 200)
-      .then((events: CharacterEvent[]) => {
+      .then((events: BookCharacterEvent[]) => {
         return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
-          .then((profiles: CharacterProfile[]) => {
+          .then((profiles: BookCharacterProfile[]) => {
             const next: EventListUiState = this.copyState();
             next.isLoading = false;
             next.entries = eventListItemsOf(events, profiles);

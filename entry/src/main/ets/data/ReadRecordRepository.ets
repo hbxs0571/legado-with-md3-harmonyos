@@ -4,6 +4,7 @@ import { ReadRecordDetail, ReadRecordRepairReport, ReadRecordSession, ReadRecord
 import { RdbQuery } from './RdbQuery';
 import { ReadRecordDao } from './dao/ReadRecordDao';
 import { LocalPreferencesKeys, LocalPreferencesRepository } from './LocalPreferencesRepository';
+import { normalizeBookIdentity } from '../domain/model/BookMatchKey';
 
 /** 由会话派生的两层数据：按日明细与书籍汇总。 */
 interface ReadRecordDerived {
@@ -827,7 +828,7 @@ export class ReadRecordRepository {
    * 全半角或首尾空白差异，不收敛就会在汇总里分裂成多条记录。
    */
   normalizeIdentity(value: string): string {
-    return (value ?? '').replace(/[\u0020\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\t\r\n]+/g, ' ').trim();
+    return normalizeBookIdentity(value);
   }
 
   // ---------------------------------------------------------------- 写

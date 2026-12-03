@@ -84,6 +84,12 @@ export class LocalPreferencesKeys {
   static readonly CHANGE_SOURCE_LOAD_WORD_COUNT: string = 'changeSourceLoadWordCount';
   /** 换源时的搜索范围（与搜索页的 `SEARCH_SCOPE` 分开存）。上游 `LocalPreferences.kt:70`。 */
   static readonly CHANGE_SOURCE_SEARCH_SCOPE: string = 'changeSourceSearchScope';
+  /** 首页每日阅读目标（分钟）。上游 `LocalPreferences.kt:49` 的 `DAILY_READING_GOAL_MINUTES`。 */
+  static readonly DAILY_READING_GOAL_MINUTES: string = 'daily_reading_goal_minutes';
+  /** 首页当前选中的书源集合。上游 `LocalPreferences.kt:55` 的 `HOME_SOURCE_SET_URL`。 */
+  static readonly HOME_SOURCE_SET_URL: string = 'home_source_set_url';
+  /** 首页可见分区（逗号连接的 storageValue）。上游 `LocalPreferences.kt:56` 的 `HOME_DASHBOARD_SECTIONS`。 */
+  static readonly HOME_DASHBOARD_SECTIONS: string = 'home_dashboard_sections';
 }
 
 export class LocalPreferencesRepository {

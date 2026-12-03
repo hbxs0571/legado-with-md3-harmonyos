@@ -15,6 +15,7 @@ import {
 } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_2, SPACE_4, SPACE_8 } from '../UiTokens';
 import { appContainer } from '../../di/AppContainer';
+import { BookShelfState } from '../../domain/model/BookShelfState';
 
 /**
  * 在线书条目（列表 / 网格 / 标签 chip），对齐上游
@@ -72,12 +73,8 @@ const BADGE_RADIUS: number = 4;
 /** 上游 `TextCard` 默认 `iconSize = 14.dp`。 */
 const BADGE_ICON_SIZE: number = 14;
 
-/** 书架状态，对齐上游 `domain/model/BookShelfState.kt:3-7`。 */
-export enum BookShelfState {
-  IN_SHELF = 0,
-  SAME_NAME_AUTHOR = 1,
-  NOT_IN_SHELF = 2
-}
+// 书架状态已迁到领域层（`domain/model/BookShelfState.ets`），import 在文件头，这里转出以保住既有引用点。
+export { BookShelfState };
 
 /**
  * 上游 `BaseBook.kt:42-52 getKindList()`：

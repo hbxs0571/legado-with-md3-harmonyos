@@ -39,7 +39,7 @@ import {
 } from '../../data/KnowledgeContract';
 import {
   BK_ROLE_FEMALE_LEAD, BK_ROLE_FEMALE_SUPPORTING, BK_ROLE_MALE_LEAD, BK_ROLE_MALE_SUPPORTING,
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterProfile
+  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile
 } from '../../data/BookKnowledgeRepository';
 import { CharacterAvatarCrop, CharacterAvatarStore } from '../../data/CharacterAvatarStore';
 import { appContainer } from '../../di/AppContainer';
@@ -155,7 +155,7 @@ export struct CharacterDetailPage {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, this.characterId)
-      .then((profile: CharacterProfile | undefined) => {
+      .then((profile: BookCharacterProfile | undefined) => {
         if (profile === undefined) {
           this.toast('加载人物失败');
           this.patchLoading(false);
@@ -192,7 +192,7 @@ export struct CharacterDetailPage {
           })
           .then((relations) => {
             return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 80)
-              .then((profiles: CharacterProfile[]) => {
+              .then((profiles: BookCharacterProfile[]) => {
                 const nameMap: Map<string, string> = new Map<string, string>();
                 for (const item of profiles) { nameMap.set(item.id, item.name); }
                 const relationUi: CharacterRelationUi[] = relations.map((relation): CharacterRelationUi => {
@@ -301,7 +301,7 @@ export struct CharacterDetailPage {
     }
     const now: number = Date.now();
     const existingId: string = state.characterId.length > 0 ? state.characterId : '';
-    const profile: CharacterProfile = {
+    const profile: BookCharacterProfile = {
       id: existingId.length > 0 ? existingId : CharacterDetailPage.newId(),
       bookUrl: this.bookUrl,
       name: name,
@@ -352,7 +352,7 @@ export struct CharacterDetailPage {
     this.uiState = withAvatar;
     this.avatarLoadFailed = false;
     const now: number = Date.now();
-    const profile: CharacterProfile = {
+    const profile: BookCharacterProfile = {
       id: state.characterId.length > 0 ? state.characterId : CharacterDetailPage.newId(),
       bookUrl: this.bookUrl,
       name: state.name.trim().length > 0 ? state.name.trim() : '未命名',

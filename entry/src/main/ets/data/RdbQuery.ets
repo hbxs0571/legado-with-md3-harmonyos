@@ -245,6 +245,62 @@ export class RdbQuery {
     return operation;
   }
 
+  /**
+   * 同步取已打开的库实例。
+   *
+   * 上游 Room 有一批同步 DAO 方法（`fun getEnabledByTaskType(...)`、
+   * `fun countByTaskTypeSync(...)`、`fun deleteSync(...)`、`fun upsertAllSync(...)`），
+   * 它们由 UI 线程直接调用、返回值即结果。本地对应物需要同步的库句柄。
+   *
+   * relationalStore 只有异步开库接口，所以这里只能取**已经打开**的实例；
+   * 未打开时抛错而不是返回 null——返回 null 会让同步读悄悄读到空结果，
+   * 那种静默失败在预设初始化上表现为「明明有预设却当成没有，于是重写一遍」。
+   */
+  static storeSync(): relationalStore.RdbStore {
+    const store = RdbQuery.opened;
+    if (store === null) {
+      throw new Error('数据库尚未打开，无法执行同步操作');
+    }
+    return store;
+  }
+
+  /** 同步查询，返回 ResultSet（调用方负责 close）。语义同 `query`。 */
+  static querySync(sql: string, bindArgs?: RdbValue[]): relationalStore.ResultSet {
+    const store = RdbQuery.storeSync();
+    return bindArgs === undefined ? store.querySqlSync(sql) : store.querySqlSync(sql, bindArgs);
+  }
+
+  /** 同步写，语义同 `execute`。 */
+  static executeSync(sql: string, bindArgs?: RdbValue[]): void {
+    const store = RdbQuery.storeSync();
+    if (bindArgs === undefined) {
+      store.executeSync(sql);
+    } else {
+      store.executeSync(sql, bindArgs);
+    }
+  }
+
+  /**
+   * 同步事务。语义同 `inTransaction`，供上游同步批量写（`upsertAllSync`）使用。
+   *
+   * `beginTransaction` / `commit` / `rollBack` 本身都是同步接口，所以这里能真正做到
+   * 「整批成功或整批回滚」，不需要降级成逐条无事务写。
+   *
+   * 与异步写队列的关系：同步事务不排队，也不递增 `depth`。上游 Room 的同步 DAO
+   * 同样是阻塞调用、不参与协程调度，语义一致；调用方必须保证不在异步写并发期间使用。
+   */
+  static inTransactionSync(body: () => void): void {
+    const store = RdbQuery.storeSync();
+    store.beginTransaction();
+    try {
+      body();
+      store.commit();
+    } catch (error) {
+      store.rollBack();
+      throw new Error(`事务执行失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   /** 已打开的库实例；未打开时为 null（供结构自检等只读场景判断）。 */
   static openedStore(): relationalStore.RdbStore | null {
     return RdbQuery.opened;

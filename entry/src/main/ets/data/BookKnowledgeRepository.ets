@@ -1,4 +1,17 @@
 import { BookKnowledgeDao } from './dao/BookKnowledgeDao';
+import {
+  BK_STATUS_DRAFT, BK_STATUS_ACTIVE, BK_STATUS_DISABLED, BK_STATUS_DELETED,
+  BK_SOURCE_USER, BK_SOURCE_AI, BK_SOURCE_IMPORT, BK_ROLE_MALE_LEAD,
+  BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING, BK_ALL_ROLES,
+  BK_ROLE_FILTERS, BK_VOICE_GENDER_MALE, BK_VOICE_GENDER_FEMALE, BK_VOICE_GENDER_UNKNOWN,
+  BK_ALL_VOICE_GENDERS, BK_VOICE_AGE_CHILD, BK_VOICE_AGE_TEEN, BK_VOICE_AGE_YOUNG_ADULT,
+  BK_VOICE_AGE_ADULT, BK_VOICE_AGE_ELDERLY, BK_VOICE_AGE_UNKNOWN, BK_ALL_VOICE_AGE_BANDS,
+  BK_TYPE_WORLD_RULE, BK_TYPE_LOCATION, BK_TYPE_FACTION, BK_TYPE_OBJECT,
+  BK_TYPE_TERMINOLOGY, BK_TYPE_TIMELINE, BK_TYPE_STYLE, BK_TYPE_THEME,
+  BK_OUTLINE_TYPE_BOOK, BK_OUTLINE_TYPE_VOLUME, BK_OUTLINE_TYPE_ARC, BK_OUTLINE_TYPE_CHAPTER,
+  BK_OUTLINE_TYPE_SCENE, BookCharacterProfile, BookCharacterEvent, BookCharacterRelation,
+  BookKnowledgeEntry, BookOutlineNode,
+} from './entities/BookKnowledge';
 
 /**
  * 知识库五表的仓储，逐一对应上游 `BookKnowledgeDao.kt` 的方法名与 SQL。
@@ -10,130 +23,29 @@ import { BookKnowledgeDao } from './dao/BookKnowledgeDao';
  * 本层只保留常量、实体接口与 create* 工厂。
  */
 
-// ===== 常量，照抄上游 BookKnowledge.kt 的 companion object =====
-export const BK_STATUS_DRAFT: number = 0;
-export const BK_STATUS_ACTIVE: number = 1;
-export const BK_STATUS_DISABLED: number = 2;
-export const BK_STATUS_DELETED: number = 3;
-
-export const BK_SOURCE_USER: string = 'user';
-export const BK_SOURCE_AI: string = 'ai';
-export const BK_SOURCE_IMPORT: string = 'import';
-
-export const BK_ROLE_MALE_LEAD: string = 'male_lead';
-export const BK_ROLE_FEMALE_LEAD: string = 'female_lead';
-export const BK_ROLE_MALE_SUPPORTING: string = 'male_supporting';
-export const BK_ROLE_FEMALE_SUPPORTING: string = 'female_supporting';
-
-export const BK_TYPE_WORLD_RULE: string = 'world_rule';
-export const BK_TYPE_LOCATION: string = 'location';
-export const BK_TYPE_FACTION: string = 'faction';
-export const BK_TYPE_OBJECT: string = 'object';
-export const BK_TYPE_TERMINOLOGY: string = 'terminology';
-export const BK_TYPE_TIMELINE: string = 'timeline';
-export const BK_TYPE_STYLE: string = 'style';
-export const BK_TYPE_THEME: string = 'theme';
-
-/** 上游角色筛选顺序：全部 / 男配 / 女配 / 男主 / 女主。 */
-export const BK_ROLE_FILTERS: string[] = [
-  '', BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING, BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD
-];
-
+// ===== 常量与五个实体：定义已搬到 `data/entities/BookKnowledge.ets`（对齐上游落位），
+// 这里只转出，既有 `import { BK_STATUS_ACTIVE } from '../data/BookKnowledgeRepository'`
+// 一类调用点无需改动。 =====
+export {
+  BK_STATUS_DRAFT, BK_STATUS_ACTIVE, BK_STATUS_DISABLED, BK_STATUS_DELETED,
+  BK_SOURCE_USER, BK_SOURCE_AI, BK_SOURCE_IMPORT,
+  BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING,
+  BK_ALL_ROLES, BK_ROLE_FILTERS,
+  BK_VOICE_GENDER_MALE, BK_VOICE_GENDER_FEMALE, BK_VOICE_GENDER_UNKNOWN, BK_ALL_VOICE_GENDERS,
+  BK_VOICE_AGE_CHILD, BK_VOICE_AGE_TEEN, BK_VOICE_AGE_YOUNG_ADULT,
+  BK_VOICE_AGE_ADULT, BK_VOICE_AGE_ELDERLY, BK_VOICE_AGE_UNKNOWN, BK_ALL_VOICE_AGE_BANDS,
+  BK_TYPE_WORLD_RULE, BK_TYPE_LOCATION, BK_TYPE_FACTION, BK_TYPE_OBJECT,
+  BK_TYPE_TERMINOLOGY, BK_TYPE_TIMELINE, BK_TYPE_STYLE, BK_TYPE_THEME,
+  BK_OUTLINE_TYPE_BOOK, BK_OUTLINE_TYPE_VOLUME, BK_OUTLINE_TYPE_ARC,
+  BK_OUTLINE_TYPE_CHAPTER, BK_OUTLINE_TYPE_SCENE
+} from './entities/BookKnowledge';
+export type {
+  BookCharacterProfile, BookCharacterEvent, BookCharacterRelation,
+  BookKnowledgeEntry, BookOutlineNode
+} from './entities/BookKnowledge';
 /** 生成主键：上游是 UUID，本地用时间戳 + 随机串，进程内与跨重启都保证唯一。 */
 function newBkId(): string {
   return `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
-}
-
-// ===== 五个实体接口，逐字段对齐上游 Room 实体 =====
-export interface CharacterProfile {
-  id: string;
-  bookUrl: string;
-  name: string;
-  aliasesJson: string;
-  avatarUri?: string;
-  tagsJson: string;
-  role: string;
-  voiceGender: string;
-  voiceAgeBand: string;
-  personality: string;
-  summary: string;
-  status: number;
-  source: string;
-  confidence: number;
-  schemaVersion: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface CharacterEvent {
-  id: string;
-  bookUrl: string;
-  characterId: string;
-  chapterIndex?: number;
-  chapterTitle: string;
-  eventTimeText: string;
-  content: string;
-  importance: number;
-  sourceTextHash?: string;
-  evidenceJson: string;
-  source: string;
-  confidence: number;
-  schemaVersion: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface CharacterRelation {
-  id: string;
-  bookUrl: string;
-  fromCharacterId: string;
-  toCharacterId: string;
-  relationType: string;
-  summary: string;
-  attitude: string;
-  evidenceJson: string;
-  chapterIndex?: number;
-  status: number;
-  source: string;
-  confidence: number;
-  schemaVersion: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface KnowledgeEntry {
-  id: string;
-  bookUrl: string;
-  type: string;
-  title: string;
-  keywordsJson: string;
-  content: string;
-  scopeStartChapter?: number;
-  scopeEndChapter?: number;
-  priority: number;
-  source: string;
-  confidence: number;
-  evidenceJson: string;
-  schemaVersion: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface OutlineNode {
-  id: string;
-  bookUrl: string;
-  parentId?: string;
-  nodeType: string;
-  title: string;
-  summary: string;
-  startChapterIndex?: number;
-  endChapterIndex?: number;
-  order: number;
-  source: string;
-  confidence: number;
-  schemaVersion: number;
-  createdAt: number;
-  updatedAt: number;
 }
 
 /** 新建实体用的最小入参，其余字段在 create* 里填上游默认值。 */
@@ -177,42 +89,42 @@ export class BookKnowledgeRepository {
   // ===== 查询方法，SQL 全在 BookKnowledgeDao（逐条对应 BookKnowledgeDao.kt 的 @Query） =====
 
   async searchCharacterProfiles(context: Context, bookUrl: string, query: string,
-    limit: number): Promise<CharacterProfile[]> {
+    limit: number): Promise<BookCharacterProfile[]> {
     return BookKnowledgeDao.searchCharacterProfiles(context, bookUrl, query, limit);
   }
 
   async getCharacterProfiles(context: Context, bookUrl: string,
-    limit: number): Promise<CharacterProfile[]> {
+    limit: number): Promise<BookCharacterProfile[]> {
     return BookKnowledgeDao.getCharacterProfiles(context, bookUrl, limit);
   }
 
   async getCharacterProfile(context: Context, bookUrl: string,
-    idOrName: string): Promise<CharacterProfile | undefined> {
+    idOrName: string): Promise<BookCharacterProfile | undefined> {
     return BookKnowledgeDao.getCharacterProfile(context, bookUrl, idOrName);
   }
 
   async getCharacterEvents(context: Context, bookUrl: string, characterId: string | undefined,
-    maxChapterIndex: number | undefined, limit: number): Promise<CharacterEvent[]> {
+    maxChapterIndex: number | undefined, limit: number): Promise<BookCharacterEvent[]> {
     return BookKnowledgeDao.getCharacterEvents(context, bookUrl, characterId, maxChapterIndex, limit);
   }
 
   async getCharacterRelations(context: Context, bookUrl: string, characterId: string,
-    limit: number): Promise<CharacterRelation[]> {
+    limit: number): Promise<BookCharacterRelation[]> {
     return BookKnowledgeDao.getCharacterRelations(context, bookUrl, characterId, limit);
   }
 
   async getBookCharacterRelations(context: Context, bookUrl: string,
-    limit: number): Promise<CharacterRelation[]> {
+    limit: number): Promise<BookCharacterRelation[]> {
     return BookKnowledgeDao.getBookCharacterRelations(context, bookUrl, limit);
   }
 
   async searchKnowledgeEntries(context: Context, bookUrl: string, query: string,
-    type: string | undefined, chapterIndex: number | undefined, limit: number): Promise<KnowledgeEntry[]> {
+    type: string | undefined, chapterIndex: number | undefined, limit: number): Promise<BookKnowledgeEntry[]> {
     return BookKnowledgeDao.searchKnowledgeEntries(context, bookUrl, query, type, chapterIndex, limit);
   }
 
   async getOutlineNodes(context: Context, bookUrl: string, chapterIndex: number | undefined,
-    nodeType: string | undefined, limit: number): Promise<OutlineNode[]> {
+    nodeType: string | undefined, limit: number): Promise<BookOutlineNode[]> {
     return BookKnowledgeDao.getOutlineNodes(context, bookUrl, chapterIndex, nodeType, limit);
   }
 
@@ -224,7 +136,7 @@ export class BookKnowledgeRepository {
 
   // ===== 工厂：填上游默认值 =====
 
-  createProfile(bookUrl: string, input: NewCharacterProfile): CharacterProfile {
+  createProfile(bookUrl: string, input: NewCharacterProfile): BookCharacterProfile {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, name: input.name,
@@ -237,7 +149,7 @@ export class BookKnowledgeRepository {
     };
   }
 
-  createRelation(bookUrl: string, input: NewCharacterRelation): CharacterRelation {
+  createRelation(bookUrl: string, input: NewCharacterRelation): BookCharacterRelation {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, fromCharacterId: input.fromCharacterId, toCharacterId: input.toCharacterId,
@@ -247,7 +159,7 @@ export class BookKnowledgeRepository {
     };
   }
 
-  createEntry(bookUrl: string, input: NewKnowledgeEntry): KnowledgeEntry {
+  createEntry(bookUrl: string, input: NewKnowledgeEntry): BookKnowledgeEntry {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, type: input.type, title: input.title,
@@ -258,7 +170,7 @@ export class BookKnowledgeRepository {
     };
   }
 
-  createEvent(bookUrl: string, input: NewCharacterEvent): CharacterEvent {
+  createEvent(bookUrl: string, input: NewCharacterEvent): BookCharacterEvent {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, characterId: input.characterId, chapterIndex: input.chapterIndex,
@@ -271,23 +183,23 @@ export class BookKnowledgeRepository {
 
   // ===== 写入（INSERT OR REPLACE，对齐 Room 的 OnConflictStrategy.REPLACE） =====
 
-  async upsertCharacterProfile(context: Context, profile: CharacterProfile): Promise<void> {
+  async upsertCharacterProfile(context: Context, profile: BookCharacterProfile): Promise<void> {
     await BookKnowledgeDao.upsertCharacterProfile(context, profile);
   }
 
-  async upsertCharacterEvent(context: Context, event: CharacterEvent): Promise<void> {
+  async upsertCharacterEvent(context: Context, event: BookCharacterEvent): Promise<void> {
     await BookKnowledgeDao.upsertCharacterEvent(context, event);
   }
 
-  async upsertCharacterRelation(context: Context, relation: CharacterRelation): Promise<void> {
+  async upsertCharacterRelation(context: Context, relation: BookCharacterRelation): Promise<void> {
     await BookKnowledgeDao.upsertCharacterRelation(context, relation);
   }
 
-  async upsertKnowledgeEntry(context: Context, entry: KnowledgeEntry): Promise<void> {
+  async upsertKnowledgeEntry(context: Context, entry: BookKnowledgeEntry): Promise<void> {
     await BookKnowledgeDao.upsertKnowledgeEntry(context, entry);
   }
 
-  async upsertOutlineNode(context: Context, node: OutlineNode): Promise<void> {
+  async upsertOutlineNode(context: Context, node: BookOutlineNode): Promise<void> {
     await BookKnowledgeDao.upsertOutlineNode(context, node);
   }
 

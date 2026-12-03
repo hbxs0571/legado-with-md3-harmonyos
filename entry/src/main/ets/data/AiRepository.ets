@@ -245,6 +245,11 @@ export class AiRepository {
       contentHash, promptHash, modelProfileId);
   }
 
+  /** 上游 `AiArtifactDao.observeBookArtifacts`：整本书某任务类型的产物，按章节序、更新时间降序。 */
+  async observeBookArtifacts(context: Context, bookUrl: string, taskType: string): Promise<AiArtifact[]> {
+    return AiArtifactDao.observeBookArtifacts(context, bookUrl, taskType);
+  }
+
   /** 上游 `AiArtifactDao.queryArtifacts`：三个条件都可空，按 updatedAt 降序取前 limit 条。 */
   async queryArtifacts(context: Context, bookUrl: string | undefined,
     taskType: string | undefined, chapterIndex: number | undefined,

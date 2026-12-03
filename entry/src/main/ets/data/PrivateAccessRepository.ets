@@ -60,6 +60,12 @@ export const PRIVATE_STORE_VERIFY_ON_APP_START: string = 'privateVerifyOnAppStar
 export const PRIVATE_STORE_BACKGROUND_GRACE_SECONDS: string = 'privateBackgroundGraceSeconds';
 /** 生物识别开关状态，供设置页 @StorageProp 订阅（可不可用另由能力探测给出）。 */
 export const PRIVATE_STORE_BIOMETRIC_ENABLED: string = 'privateBiometricEnabled';
+/**
+ * 最近一次探测到的生物识别能力状态（PrivateBiometricStatus 的数字码）。
+ * 上游 `biometricStatusFlow` 是 StateFlow，设置页读一次即可；本地用 AppStorage 承载，
+ * 由 `refreshBiometricStatus` 刷新——探测要调系统接口，不能每次渲染都现查。
+ */
+export const PRIVATE_STORE_BIOMETRIC_STATUS: string = 'privateBiometricStatus';
 
 /** 私密设置快照。七字段对齐上游 domain/model/settings/PrivateAccessSettings.kt。 */
 export interface PrivateAccessSettings {
@@ -163,6 +169,11 @@ export class PrivateAccessRepository {
   private readonly keyVerifyOnAppStart: string = 'private_verify_on_app_start';
   private readonly keyBackgroundGraceSeconds: string = 'private_background_grace_seconds';
   private readonly keyBiometricEnabled: string = 'private_biometric_enabled';
+  // 生物信封两键，键名照抄上游 LocalPreferences.kt:34-35。
+  // 密文是 `Base64(cipher ‖ tag)`，iv 单独 Base64 存——拆成两列是为了让
+  // 「开关亮着但信封是空的」这种半成品状态可判（见 storeBiometricEnvelope）。
+  private readonly keyBiometricEnvelope: string = 'private_biometric_envelope';
+  private readonly keyBiometricIv: string = 'private_biometric_iv';
   /** 进入后台的时间戳（毫秒），仅进程内有效，宽限期判定用。 */
   private backgroundTimestamp: number = 0;
 
@@ -539,6 +550,150 @@ export class PrivateAccessRepository {
       AppStorage.setOrCreate(PRIVATE_STORE_GRANTED_GROUP_IDS,
         groups.filter((item: number) => item !== groupId));
     }
+  }
+
+  /**
+   * 一次 copy 原子提交设置，对应上游 `PrivateAccessRepository.updateSettings`。
+   *
+   * 上游 `updateSettings(transform)` 先读出当前值、变换、**相等就直接返回**（避免无谓写盘），
+   * 再 `putAllAndAwait` 一次写六键。本地照抄这条口径：
+   * * `hasPassword` / `unlocked` 是能力状态不是设置项，变换结果里这两个字段一律忽略，
+   *   始终保留库里的真实值——否则调用方随手 `{...current, enabled: false}` 就会把
+   *   「有没有密码」写成错的；
+   * * 六键写入走同一个 `preferences` 实例后只 flush 一次。
+   */
+  async updateSettings(context: Context,
+    transform: (value: PrivateAccessSettings) => PrivateAccessSettings): Promise<void> {
+    const current = this.get();
+    const next = transform(current);
+    const same = next.enabled === current.enabled &&
+      next.unlockScope === current.unlockScope &&
+      next.verifyOnEnterGroup === current.verifyOnEnterGroup &&
+      next.verifyOnOpenBook === current.verifyOnOpenBook &&
+      next.verifyOnAppStart === current.verifyOnAppStart &&
+      next.backgroundGraceSeconds === current.backgroundGraceSeconds;
+    if (same) {
+      return;
+    }
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyEnabled, next.enabled);
+    await store.put(this.keyUnlockScope, next.unlockScope);
+    await store.put(this.keyVerifyOnEnterGroup, next.verifyOnEnterGroup);
+    await store.put(this.keyVerifyOnOpenBook, next.verifyOnOpenBook);
+    await store.put(this.keyVerifyOnAppStart, next.verifyOnAppStart);
+    await store.put(this.keyBackgroundGraceSeconds, next.backgroundGraceSeconds);
+    await store.flush();
+    this.publish({
+      enabled: next.enabled,
+      hasPassword: current.hasPassword,
+      unlockScope: next.unlockScope,
+      // 关掉总开关即回锁定态（与 setEnabled 同一口径）。
+      unlocked: next.enabled ? current.unlocked : false,
+      verifyOnEnterGroup: next.verifyOnEnterGroup,
+      verifyOnOpenBook: next.verifyOnOpenBook,
+      verifyOnAppStart: next.verifyOnAppStart,
+      backgroundGraceSeconds: next.backgroundGraceSeconds
+    });
+  }
+
+  /**
+   * 只校验密码、**不授予任何访问**，对应上游 `verifyPasswordOnly`。
+   *
+   * 本地 `verifyPassword` 本来就只做校验（授权由 `unlock` / `grant` 单独负责），
+   * 所以两者是同一个实现。保留独立方法名是为了让调用点读起来能区分意图：
+   * 隐私设置页那种「证明你是本人」的场景不该顺手解锁整个保险箱。
+   */
+  async verifyPasswordOnly(context: Context, password: string): Promise<boolean> {
+    return this.verifyPassword(context, password);
+  }
+
+  /**
+   * 关闭生物快捷：清空信封并落成关闭，对应上游 `disableBiometricShortcut`。
+   * 三个键一起写（ENABLED / ENVELOPE / IV），不留半成品。
+   */
+  async disableBiometricShortcut(context: Context): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyBiometricEnabled, false);
+    await store.put(this.keyBiometricEnvelope, '');
+    await store.put(this.keyBiometricIv, '');
+    await store.flush();
+    AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_ENABLED, false);
+  }
+
+  /**
+   * 保存生物认证后产出的信封，对应上游 `storeBiometricEnvelope`。
+   *
+   * 上游的三道闸（`:211-224`）逐条照抄：
+   * 1. 信封或 iv 为空 → 返回 false，**不动开关**（空信封开启等于假支持）；
+   * 2. 现探测能力，顺手刷新 `biometricStatus`（用户可能刚删了指纹）；
+   * 3. 能力不是 Available → 返回 false。
+   * 三条都过才写 ENVELOPE + IV + ENABLED=true 并返回 true。
+   *
+   * 注意「有没有本地密码」不在这里判：上游 `BiometricEnvelopeWriter` 在产出信封前
+   * 就要求有密码，走到这一步必然有密码；重复判一次只会让错误来源变模糊。
+   */
+  async storeBiometricEnvelope(context: Context, ciphertext: string, iv: string): Promise<boolean> {
+    if (ciphertext.trim().length === 0 || iv.trim().length === 0) {
+      return false;
+    }
+    this.refreshBiometricStatus();
+    if (this.detectBiometricStatus() !== PrivateBiometricStatus.AVAILABLE) {
+      return false;
+    }
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyBiometricEnvelope, ciphertext);
+    await store.put(this.keyBiometricIv, iv);
+    await store.put(this.keyBiometricEnabled, true);
+    await store.flush();
+    AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_ENABLED, true);
+    return true;
+  }
+
+  /**
+   * 读回信封（密文 + iv），供 `help/security/BiometricUnlockLauncher.unlockByBiometric` 使用。
+   * 返回空串表示没开过——调用方据此直接回退到密码输入，而不是报错。
+   */
+  async readBiometricEnvelope(context: Context): Promise<string[]> {
+    try {
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const ciphertext = await store.get(this.keyBiometricEnvelope, '') as string;
+      const iv = await store.get(this.keyBiometricIv, '') as string;
+      return [ciphertext, iv];
+    } catch (error) {
+      console.error(`[PrivateAccess] 生物信封读取失败：${error instanceof Error ? error.message : error}`);
+      return ['', ''];
+    }
+  }
+
+  /**
+   * 重新探测并发布生物识别能力状态，对应上游 `refreshBiometricStatus`。
+   * 上游写的是 `biometricStatusFlow`；本地写 AppStorage 的 `PRIVATE_STORE_BIOMETRIC_STATUS`，
+   * 设置页用 `@StorageProp` 订阅。
+   */
+  refreshBiometricStatus(): void {
+    AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_STATUS, this.detectBiometricStatus());
+  }
+
+  /**
+   * 同步判定「这个目标此刻是否已获准」，对应上游 `isGrantedNow`。
+   *
+   * 上游实现是**现构造**一个 `PrivateAccessState` 再调 `isTargetGranted`，不缓存状态对象——
+   * 因为调用方（AI 工具拼字符串）等不了挂起调用，而内存里的三个集合随时在变。
+   * 本地照抄：从 AppStorage 现取四个值，判定复用 domain 层的 `isTargetGranted` 口径
+   * （这里是本地数字码版本，逻辑与 `domain/model/PrivateAccess.ets` 那份一致）。
+   *
+   * 与 `isGranted` 的区别：`isGranted` 只回答「这个目标单独授权过吗」，
+   * 这里回答「此刻能不能看」——含总开关、会话解锁两层。
+   */
+  isGrantedNow(bookUrl: string, group: number): boolean {
+    const settings = this.get();
+    if (!settings.enabled) {
+      return true;
+    }
+    if (settings.unlocked) {
+      return true;
+    }
+    return this.isGranted(bookUrl, group);
   }
 
   /**

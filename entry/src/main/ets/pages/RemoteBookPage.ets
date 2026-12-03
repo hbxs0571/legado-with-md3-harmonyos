@@ -28,7 +28,7 @@ import {
 import { Server } from '../model/Server';
 import { RemoteBookDav, RemoteBookRepository } from '../data/RemoteBookRepository';
 import { ServerRepository } from '../data/ServerRepository';
-import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { OtherSettingsRepository, OtherSettings, copyOtherSettings } from '../data/OtherSettingsRepository';
 import { DEFAULT_WEBDAV_ID } from '../lib/WebDavConfig';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';
@@ -424,16 +424,9 @@ export struct RemoteBookPage {
       return;
     }
     try {
-      await appContainer().otherSettings.save(context, {
-        defaultBookTreeUri: appContainer().otherSettings.get().defaultBookTreeUri,
-        sourceEditMaxLine: appContainer().otherSettings.get().sourceEditMaxLine,
-        webPort: appContainer().otherSettings.get().webPort,
-        recordLog: appContainer().otherSettings.get().recordLog,
-        recordHeapDump: appContainer().otherSettings.get().recordHeapDump,
-        fontSort: appContainer().otherSettings.get().fontSort,
-        deleteBookOriginal: appContainer().otherSettings.get().deleteBookOriginal,
-        remoteServerId: serverId
-      });
+      const next: OtherSettings = copyOtherSettings(appContainer().otherSettings.get());
+      next.remoteServerId = serverId;
+      await appContainer().otherSettings.save(context, next);
     } catch (error) {
       this.onMessage(error instanceof Error ? error.message : '保存服务器选择失败');
       return;

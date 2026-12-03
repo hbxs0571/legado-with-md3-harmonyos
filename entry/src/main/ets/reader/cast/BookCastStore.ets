@@ -16,7 +16,7 @@ import { CastCharacter, CastCharacterRepository, ChapterRoleAssignmentRepository
 import {
   BK_STATUS_ACTIVE,
   BookKnowledgeRepository,
-  CharacterProfile
+  BookCharacterProfile
 } from '../../data/BookKnowledgeRepository';
 import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
@@ -469,7 +469,7 @@ export class BookCastStore {
       return;
     }
     const profiles = await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 500);
-    const active: CharacterProfile[] = [];
+    const active: BookCharacterProfile[] = [];
     for (let index = 0; index < profiles.length; index++) {
       const profile = profiles[index];
       if (profile !== undefined && profile.bookUrl === bookUrl && profile.status === BK_STATUS_ACTIVE) {

@@ -11,7 +11,7 @@
  */
 
 import {
-  CharacterEvent, CharacterProfile, CharacterRelation, KnowledgeEntry
+  BookCharacterEvent, BookCharacterProfile, BookCharacterRelation, BookKnowledgeEntry
 } from './BookKnowledgeRepository';
 
 // ===== 人物列表（BookCharacterListContract.kt:9-46） =====
@@ -457,22 +457,22 @@ export function relationBodyText(relationType: string, attitude: string, summary
 }
 
 /** 上游 `CharacterListItemUi.tags = tags.joinToString(", ")`。 */
-export function profileTagsText(profile: CharacterProfile): string {
+export function profileTagsText(profile: BookCharacterProfile): string {
   return jsonArrayToList(profile.tagsJson).join(', ');
 }
 
 /** 上游 `KnowledgeEntryUi.summary = entry.content.take(100)`。 */
-export function knowledgeSummaryOf(entry: KnowledgeEntry): string {
+export function knowledgeSummaryOf(entry: BookKnowledgeEntry): string {
   return entry.content.length > 100 ? entry.content.substring(0, 100) : entry.content;
 }
 
 /** 上游 `BookEventListViewModel` 里事件列表与人物名的拼装（characterName 由 profile 表反查）。 */
-export function eventListItemsOf(events: CharacterEvent[], profiles: CharacterProfile[]): EventListItemUi[] {
+export function eventListItemsOf(events: BookCharacterEvent[], profiles: BookCharacterProfile[]): EventListItemUi[] {
   const nameMap: Map<string, string> = new Map<string, string>();
   for (let i = 0; i < profiles.length; i++) {
     nameMap.set(profiles[i].id, profiles[i].name);
   }
-  return events.map((event: CharacterEvent): EventListItemUi => {
+  return events.map((event: BookCharacterEvent): EventListItemUi => {
     const name: string = nameMap.get(event.characterId) ?? '';
     return {
       id: event.id,
@@ -486,12 +486,12 @@ export function eventListItemsOf(events: CharacterEvent[], profiles: CharacterPr
 }
 
 /** 上游 `BookCharacterDetailViewModel.load()` 里 relations 的 `fromName`/`toName` 反查。 */
-export function characterRelationsUiOf(relations: CharacterRelation[], profiles: CharacterProfile[]): CharacterRelationUi[] {
+export function characterRelationsUiOf(relations: BookCharacterRelation[], profiles: BookCharacterProfile[]): CharacterRelationUi[] {
   const nameMap: Map<string, string> = new Map<string, string>();
   for (let i = 0; i < profiles.length; i++) {
     nameMap.set(profiles[i].id, profiles[i].name);
   }
-  return relations.map((relation: CharacterRelation): CharacterRelationUi => {
+  return relations.map((relation: BookCharacterRelation): CharacterRelationUi => {
     return {
       id: relation.id,
       fromName: nameMap.get(relation.fromCharacterId) ?? '',

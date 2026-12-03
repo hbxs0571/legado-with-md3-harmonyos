@@ -74,6 +74,18 @@ export class BookGroupRepository {
   }
 
   /**
+   * 强制重读全表，绕开 `load()` 的「已加载就返回」短路。
+   *
+   * 用在直接改 `book_groups` 表的事务之后：标签分组规则可能在同一事务里
+   * 自动建了新分组（上游 `applyTagGroupRules` 的 getUnusedId + insert），
+   * 缓存不刷新的话 `maskFromNames` 找不到新组，书的分组掩码就算不对。
+   */
+  async reload(context: Context): Promise<BookGroup[]> {
+    this.loaded = false;
+    return this.load(context);
+  }
+
+  /**
    * 把 preferences 老数据搬进 DB，由 RdbMigration 在事务里调用。
    *
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管，

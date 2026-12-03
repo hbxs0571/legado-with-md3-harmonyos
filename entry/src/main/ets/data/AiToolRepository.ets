@@ -7,8 +7,8 @@ import { ReaderBookmark } from '../model/ReaderBookmark';
 import { BookRepository } from './BookRepository';
 import { BookGroupRepository } from './BookGroupRepository';
 import {
-  BookKnowledgeRepository, CharacterEvent, CharacterProfile, CharacterRelation,
-  KnowledgeEntry, OutlineNode, BK_STATUS_ACTIVE, BK_SOURCE_AI
+  BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile, BookCharacterRelation,
+  BookKnowledgeEntry, BookOutlineNode, BK_STATUS_ACTIVE, BK_SOURCE_AI
 } from './BookKnowledgeRepository';
 import { ReaderBookmarkRepository } from './ReaderBookmarkRepository';
 import { ReadRecordRepository } from './ReadRecordRepository';
@@ -1320,7 +1320,7 @@ export class AiToolRepository {
     const summary = summaryRaw.length > 0 ? summaryRaw : (existing !== undefined ? existing.summary : '');
     const confidence = this.argFloat(args, 'confidence',
       existing !== undefined ? existing.confidence : TOOL_DEFAULT_CONFIDENCE);
-    const profile: CharacterProfile = {
+    const profile: BookCharacterProfile = {
       id: id,
       bookUrl: bookUrl,
       name: name,
@@ -1370,7 +1370,7 @@ export class AiToolRepository {
     const chapterIndex = this.argInt(args, 'chapterIndex', -1);
     const sourceTextHashRaw = this.argString(args, 'sourceTextHash').trim();
     const evidenceJsonRaw = this.argString(args, 'evidenceJson');
-    const event: CharacterEvent = {
+    const event: BookCharacterEvent = {
       id: id,
       bookUrl: bookUrl,
       characterId: character.id,
@@ -1422,7 +1422,7 @@ export class AiToolRepository {
     }
     const chapterIndex = this.argInt(args, 'chapterIndex', -1);
     const evidenceJsonRaw = this.argString(args, 'evidenceJson');
-    const relation: CharacterRelation = {
+    const relation: BookCharacterRelation = {
       id: id,
       bookUrl: bookUrl,
       fromCharacterId: from.id,
@@ -1474,7 +1474,7 @@ export class AiToolRepository {
     const evidenceJsonRaw = this.argString(args, 'evidenceJson');
     const scopeStart = this.argInt(args, 'scopeStartChapter', -1);
     const scopeEnd = this.argInt(args, 'scopeEndChapter', -1);
-    const entry: KnowledgeEntry = {
+    const entry: BookKnowledgeEntry = {
       id: id,
       bookUrl: this.book.bookUrlOf(book),
       type: type,
@@ -1525,7 +1525,7 @@ export class AiToolRepository {
     const parentIdRaw = this.argString(args, 'parentId').trim();
     const startChapter = this.argInt(args, 'startChapterIndex', -1);
     const endChapter = this.argInt(args, 'endChapterIndex', -1);
-    const node: OutlineNode = {
+    const node: BookOutlineNode = {
       id: id,
       bookUrl: this.book.bookUrlOf(book),
       parentId: parentIdRaw.length > 0 ? parentIdRaw : undefined,
@@ -1619,7 +1619,7 @@ export class AiToolRepository {
   // ---------------- 角色解析（上游 `resolveCharacterForKnowledgeTool`） ----------------
 
   private async resolveCharacter(context: Context, bookUrl: string,
-    args: Record<string, Object>): Promise<CharacterProfile | undefined> {
+    args: Record<string, Object>): Promise<BookCharacterProfile | undefined> {
     const id = this.argString(args, 'characterId').trim();
     if (id.length > 0) {
       return await this.bookKnowledge.getCharacterProfile(context, bookUrl, id);
@@ -1633,7 +1633,7 @@ export class AiToolRepository {
 
   /** 关系两端：先试 `<side>CharacterId`，再试 `<side>CharacterName`。 */
   private async resolveCharacterSide(context: Context, bookUrl: string,
-    args: Record<string, Object>, side: string): Promise<CharacterProfile | undefined> {
+    args: Record<string, Object>, side: string): Promise<BookCharacterProfile | undefined> {
     const idKey = `${side}CharacterId`;
     const nameKey = `${side}CharacterName`;
     const id = this.argString(args, idKey).trim();
@@ -1670,7 +1670,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private characterProfileMap(profile: CharacterProfile): Record<string, Object> {
+  private characterProfileMap(profile: BookCharacterProfile): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = profile.id;
     map['bookUrl'] = profile.bookUrl;
@@ -1690,7 +1690,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private characterEventMap(event: CharacterEvent): Record<string, Object> {
+  private characterEventMap(event: BookCharacterEvent): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = event.id;
     map['characterId'] = event.characterId;
@@ -1707,7 +1707,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private characterRelationMap(relation: CharacterRelation): Record<string, Object> {
+  private characterRelationMap(relation: BookCharacterRelation): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = relation.id;
     map['fromCharacterId'] = relation.fromCharacterId;
@@ -1724,7 +1724,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private knowledgeEntryMap(entry: KnowledgeEntry): Record<string, Object> {
+  private knowledgeEntryMap(entry: BookKnowledgeEntry): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = entry.id;
     map['type'] = entry.type;
@@ -1741,7 +1741,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private outlineNodeMap(node: OutlineNode): Record<string, Object> {
+  private outlineNodeMap(node: BookOutlineNode): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = node.id;
     map['parentId'] = node.parentId ?? '';

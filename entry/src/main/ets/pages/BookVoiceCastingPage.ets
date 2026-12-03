@@ -16,7 +16,7 @@ import {
   BINDING_SOURCE_USER, BINDING_SUBJECT_CHARACTER, BINDING_SUBJECT_NARRATOR,
   BookVoiceBinding, BookVoiceBindingRepository, CastCharacter, CastCharacterRepository
 } from '../data/CastRepository';
-import { BookKnowledgeRepository, CharacterProfile } from '../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository, BookCharacterProfile } from '../data/BookKnowledgeRepository';
 import { CharacterAvatarCrop, CharacterAvatarStore } from '../data/CharacterAvatarStore';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
 import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
@@ -203,7 +203,7 @@ export struct BookVoiceCastingPage {
     this.loading = true;
     try {
       const castRows: BookCharacterRow[] = await BookCastStore.rowsForBook(context, this.bookId);
-      const profiles: CharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(context, this.bookId, 500);
+      const profiles: BookCharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(context, this.bookId, 500);
       const bindings: BookVoiceBinding[] = await appContainer().bookVoiceBinding.getBindings(context, this.bookId);
       const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
       const voiceById: Map<string, ReadAloudVoice> = new Map<string, ReadAloudVoice>();
@@ -213,7 +213,7 @@ export struct BookVoiceCastingPage {
           voiceById.set(voice.id, voice);
         }
       }
-      const profileByName: Map<string, CharacterProfile> = new Map<string, CharacterProfile>();
+      const profileByName: Map<string, BookCharacterProfile> = new Map<string, BookCharacterProfile>();
       for (let index = 0; index < profiles.length; index++) {
         const profile = profiles[index];
         if (profile !== undefined) {
@@ -960,7 +960,7 @@ export struct BookVoiceCastingPage {
       this.onToast('没有找到人物档案');
       return;
     }
-    const next: CharacterProfile = {
+    const next: BookCharacterProfile = {
       id: profile.id, bookUrl: profile.bookUrl, name: profile.name, aliasesJson: profile.aliasesJson,
       avatarUri: avatarUri.trim().length > 0 ? avatarUri.trim() : undefined,
       tagsJson: profile.tagsJson, role: profile.role, voiceGender: profile.voiceGender,

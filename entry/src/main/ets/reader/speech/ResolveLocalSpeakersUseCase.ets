@@ -28,7 +28,7 @@ import {
 } from '../../model/readaloud/ReadAloudSpeechModels';
 import { characterRevision } from '../../model/readaloud/SpeechIdentity';
 import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
-import { BookKnowledgeRepository, CharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository, BookCharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
 import { LOCAL_CHARACTER_RESOLVER_VERSION, LocalCharacterSpeakerResolver } from './LocalCharacterSpeakerResolver';
 import { appContainer } from '../../di/AppContainer';
 
@@ -44,13 +44,13 @@ export class ResolveLocalSpeakersUseCase {
     paragraphs: CanonicalSpeechParagraph[],
     now: number
   ): Promise<ChapterSpeechAnalysisResult> {
-    const profiles: CharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(
+    const profiles: BookCharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(
       context, analysisResult.analysis.bookUrl, PROFILE_LIMIT
     );
     const characters: SpeakerCharacter[] = [];
     const performances: CharacterPerformanceProfile[] = [];
     for (let i = 0; i < profiles.length; i++) {
-      const profile: CharacterProfile = profiles[i];
+      const profile: BookCharacterProfile = profiles[i];
       // 上游 `.filter { it.status == STATUS_ACTIVE }`：删除/待定的档案不参与解析。
       if (profile.status !== BK_STATUS_ACTIVE) {
         continue;

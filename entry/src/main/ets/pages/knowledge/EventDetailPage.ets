@@ -18,7 +18,7 @@ import {
   EventDetailUiState, emptyEventDetailUiState
 } from '../../data/KnowledgeContract';
 import {
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterEvent, CharacterProfile
+  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile
 } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 
@@ -73,9 +73,9 @@ export struct EventDetailPage {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, undefined, undefined, 200)
-      .then((events: CharacterEvent[]) => {
-        const found: CharacterEvent | undefined =
-          events.find((event: CharacterEvent): boolean => event.id === this.eventId);
+      .then((events: BookCharacterEvent[]) => {
+        const found: BookCharacterEvent | undefined =
+          events.find((event: BookCharacterEvent): boolean => event.id === this.eventId);
         if (found === undefined) {
           this.toast('事件不存在');
           const missing: EventDetailUiState = this.copyState();
@@ -84,9 +84,9 @@ export struct EventDetailPage {
           return;
         }
         return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
-          .then((profiles: CharacterProfile[]) => {
-            const owner: CharacterProfile | undefined =
-              profiles.find((profile: CharacterProfile): boolean => profile.id === found.characterId);
+          .then((profiles: BookCharacterProfile[]) => {
+            const owner: BookCharacterProfile | undefined =
+              profiles.find((profile: BookCharacterProfile): boolean => profile.id === found.characterId);
             const next: EventDetailUiState = emptyEventDetailUiState(this.bookUrl, found.id);
             next.characterName = owner !== undefined ? owner.name : '';
             next.chapterTitle = found.chapterTitle;
@@ -133,7 +133,7 @@ export struct EventDetailPage {
     resolveOwner
       .then((characterId: string) => {
         const now: number = Date.now();
-        const event: CharacterEvent = {
+        const event: BookCharacterEvent = {
           id: state.eventId.length > 0 ? state.eventId : EventDetailPage.newId(),
           bookUrl: this.bookUrl,
           characterId: characterId,
@@ -173,10 +173,10 @@ export struct EventDetailPage {
     const context = this.ctx();
     if (context === undefined) { return Promise.resolve(''); }
     return appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, name)
-      .then((existing: CharacterProfile | undefined) => {
+      .then((existing: BookCharacterProfile | undefined) => {
         if (existing !== undefined) { return existing.id; }
         const now: number = Date.now();
-        const created: CharacterProfile = {
+        const created: BookCharacterProfile = {
           id: EventDetailPage.newId(),
           bookUrl: this.bookUrl,
           name: name,

@@ -8,7 +8,7 @@
  */
 
 import {
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterProfile
+  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile
 } from '../../data/BookKnowledgeRepository';
 import { CastCharacter, CastCharacterRepository } from '../../data/CastRepository';
 import { VoicePoolStore } from './VoicePoolStore';
@@ -74,7 +74,7 @@ export class CastProfileMirror {
       if (sameIdentity && target.status === PROFILE_STATUS_ACTIVE) {
         return;
       }
-      const updated: CharacterProfile = {
+      const updated: BookCharacterProfile = {
         id: target.id,
         bookUrl: target.bookUrl,
         name: character.name,
@@ -97,7 +97,7 @@ export class CastProfileMirror {
       await appContainer().bookKnowledge.upsertCharacterProfile(context, updated);
       return;
     }
-    const created: CharacterProfile = {
+    const created: BookCharacterProfile = {
       id: character.id,
       bookUrl: bookUrl,
       name: character.name,

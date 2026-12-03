@@ -279,6 +279,47 @@ export class OnlineBookService implements OnlineBookProvider {
     BookImageService.clearImages(OnlineBookService.cacheDirOf(this.context, book));
   }
 
+  /**
+   * 清掉整个章节缓存根目录，对齐上游 `BookHelp.kt:119-121 clearCache()`
+   * （`deleteImageCacheDirectory(FileUtils.getPath(downloadDir, cacheFolderName))`）。
+   */
+  static clearAllCache(context: Context): void {
+    OnlineBookService.removeDirectoryRecursive(`${context.filesDir}/${CACHE_DIR}`);
+  }
+
+  /**
+   * 清掉一本书的整个缓存目录（正文 .nb + 图片），对齐上游 `BookHelp.kt:123-126 clearCache(book)`。
+   *
+   * 与 `clearBookCache(book)` 的区别：那个只删 `.nb` 与图片目录、保留外层目录本身
+   * （缓存管理页还要数文件数）；这里照上游直接删整个书目录。
+   */
+  static clearBookCacheDir(context: Context, book: Book): void {
+    OnlineBookService.removeDirectoryRecursive(OnlineBookService.cacheDirOf(context, book));
+  }
+
+  /** 递归删除目录，删不掉不抛（缓存清理是尽力而为）。 */
+  private static removeDirectoryRecursive(path: string): void {
+    try {
+      if (!fileIo.accessSync(path)) {
+        return;
+      }
+      const names: string[] = fileIo.listFileSync(path);
+      for (const name of names) {
+        const child = `${path}/${name}`;
+        try {
+          if (fileIo.lstatSync(child).isDirectory()) {
+            OnlineBookService.removeDirectoryRecursive(child);
+          } else {
+            fileIo.unlinkSync(child);
+          }
+        } catch (_) {
+        }
+      }
+      fileIo.rmdirSync(path);
+    } catch (_) {
+    }
+  }
+
   async getContent(book: Book, chapter: BookChapter, allowCache: boolean = true): Promise<string> {
     const file = this.chapterFile(book, chapter);
     // ① 缓存优先：对应上游 BookHelp.getContent 先读 cachedChapterContentFile。

@@ -87,13 +87,38 @@ export class AiPromptPresetDao {
   }
 
   /**
+   * 上游 `@Query("select * from ai_prompt_presets where taskType = :taskType and enabled = 1
+   * order by sortNumber, createdAt") fun getEnabledByTaskType(taskType: String): List<AiPromptPreset>`
+   *
+   * 同步形态：上游 `ReadAiDelegate.kt:1167` 与 `AiCastPresetStore.kt:435` 都在 UI 线程
+   * 直接取列表，拿到后立刻参与渲染与分支判断。
+   */
+  static getEnabledByTaskTypeSync(taskType: string): AiPromptPreset[] {
+    const sql: string = 'select * from ai_prompt_presets where taskType = ? and enabled = 1 order by sortNumber, createdAt';
+    const args: RdbValue[] = [taskType];
+    const resultSet = RdbQuery.querySync(sql, args);
+    try {
+      const rows: AiPromptPreset[] = [];
+      while (resultSet.goToNextRow()) {
+        rows.push(AiPromptPresetDao.readAiPromptPreset(resultSet));
+      }
+      return rows;
+    } finally {
+      resultSet.close();
+    }
+  }
+
+  /**
    * 上游 `@Query("select count(*) from ai_prompt_presets where taskType = :taskType")`
    * `fun countByTaskTypeSync(taskType: String): Int`
+   *
+   * 同步形态：上游 `ReadAiDelegate.kt:1160` 与 `AiCastPresetStore.kt:545` 都在 UI 线程
+   * 直接调它，返回值立即参与分支判断（== 0 则写入内置预设），不能等一个 Promise。
    */
-  static async countByTaskTypeSync(context: Context, taskType: string): Promise<number> {
+  static countByTaskTypeSync(taskType: string): number {
     const sql: string = 'select count(*) from ai_prompt_presets where taskType = ?';
     const args: RdbValue[] = [taskType];
-    const resultSet = await RdbQuery.query(context, sql, args);
+    const resultSet = RdbQuery.querySync(sql, args);
     try {
       if (!resultSet.goToFirstRow()) {
         return 0;
@@ -117,11 +142,13 @@ export class AiPromptPresetDao {
   /**
    * 上游 `@Query("delete from ai_prompt_presets where id = :id")`
    * `fun deleteSync(id: String)`
+   *
+   * 同步形态：上游 `ReadAiDelegate.kt:1128` 在 UI 线程直接调用。
    */
-  static async deleteSync(context: Context, id: string): Promise<void> {
+  static deleteSync(id: string): void {
     const sql: string = 'delete from ai_prompt_presets where id = ?';
     const args: RdbValue[] = [id];
-    await RdbQuery.execute(context, sql, args);
+    RdbQuery.executeSync(sql, args);
   }
 
   /**
@@ -168,10 +195,14 @@ export class AiPromptPresetDao {
 
   /**
    * 上游 `@Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertAllSync(presets: List<AiPromptPreset>)`
+   *
+   * 同步形态：上游 `ReadAiDelegate.kt:1161/1172` 在 UI 线程直接调用，
+   * 写完立刻读回（`getEnabledByTaskType`），所以必须是同步落库。
+   * 整批放在一个同步事务里，与上游 `@Insert` 的批量语义一致。
    */
-  static async upsertAllSync(context: Context, presets: AiPromptPreset[]): Promise<void> {
+  static upsertAllSync(presets: AiPromptPreset[]): void {
     const sql: string = 'insert or replace into `ai_prompt_presets` (`id`, `taskType`, `name`, `instruction`, `enabled`, `builtIn`, `sortNumber`, `createdAt`, `updatedAt`) values (?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    await RdbQuery.inTransaction(context, async () => {
+    RdbQuery.inTransactionSync(() => {
       for (const item of presets) {
         const args: RdbValue[] = [
           item.id,
@@ -184,7 +215,7 @@ export class AiPromptPresetDao {
           item.createdAt,
           item.updatedAt,
         ];
-        await RdbQuery.execute(context, sql, args);
+        RdbQuery.executeSync(sql, args);
       }
     });
   }

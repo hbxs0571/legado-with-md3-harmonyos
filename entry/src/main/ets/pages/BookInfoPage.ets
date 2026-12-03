@@ -56,7 +56,7 @@ import {
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { AppLog, AppLogEntry } from '../lib/AppLog';
 import {
-  BookKnowledgeRepository, CharacterEvent, CharacterProfile, KnowledgeEntry,
+  BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile, BookKnowledgeEntry,
   BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING
 } from '../data/BookKnowledgeRepository';
 import { WebDavSync } from '../lib/WebDavSync';
@@ -373,9 +373,9 @@ export struct BookInfoPage {
    * I-1：人物 / 世界知识 / 事记三组数据。对齐上游 `BookInfoContract.kt` 的
    * `characters` / `knowledgeEntries` / `recentEvents`，任一非空即渲染人物区。
    */
-  @State characters: CharacterProfile[] = [];
-  @State knowledgeEntries: KnowledgeEntry[] = [];
-  @State recentEvents: CharacterEvent[] = [];
+  @State characters: BookCharacterProfile[] = [];
+  @State knowledgeEntries: BookKnowledgeEntry[] = [];
+  @State recentEvents: BookCharacterEvent[] = [];
   /** I-2：四个入口按钮打开知识库面板，tab 决定落在哪个面板。 */
   private infoScroller: Scroller = new Scroller();
 
@@ -400,13 +400,13 @@ export struct BookInfoPage {
     this.recentEvents = [];
     if (context === undefined || bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 20)
-      .then((rows: CharacterProfile[]) => { this.characters = rows; })
+      .then((rows: BookCharacterProfile[]) => { this.characters = rows; })
       .catch(() => {});
     appContainer().bookKnowledge.searchKnowledgeEntries(context, bookUrl, '', undefined, undefined, 20)
-      .then((rows: KnowledgeEntry[]) => { this.knowledgeEntries = rows; })
+      .then((rows: BookKnowledgeEntry[]) => { this.knowledgeEntries = rows; })
       .catch(() => {});
     appContainer().bookKnowledge.getCharacterEvents(context, bookUrl, undefined, undefined, 20)
-      .then((rows: CharacterEvent[]) => { this.recentEvents = rows; })
+      .then((rows: BookCharacterEvent[]) => { this.recentEvents = rows; })
       .catch(() => {});
   }
 
@@ -2044,7 +2044,7 @@ export struct BookInfoPage {
   }
 
   /** I-3：`tagsJson` 是 JSON 数组字符串，这里只做展示用拼接（去括号引号，`·` 分隔）。 */
-  private characterTagsText(profile: CharacterProfile): string {
+  private characterTagsText(profile: BookCharacterProfile): string {
     const raw = profile.tagsJson ?? '';
     const cleaned = raw.replace(/[\[\]"]/g, ' ').trim();
     if (cleaned.length === 0) { return ''; }
@@ -2080,7 +2080,7 @@ export struct BookInfoPage {
    * + 角色 labelSmall/onSurfaceVariant；标签行 labelSmall/onSurfaceVariant 单行。
    */
   @Builder
-  private CharacterEntryCard(profile: CharacterProfile) {
+  private CharacterEntryCard(profile: BookCharacterProfile) {
     Column() {
       Row({ space: 8 }) {
         Stack({ alignContent: Alignment.Center }) {
@@ -2134,9 +2134,9 @@ export struct BookInfoPage {
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
-          ForEach(this.characters, (item: CharacterProfile) => {
+          ForEach(this.characters, (item: BookCharacterProfile) => {
             this.CharacterEntryCard(item)
-          }, (item: CharacterProfile) => item.id)
+          }, (item: BookCharacterProfile) => item.id)
         }.align(Alignment.Start)
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
         .align(Alignment.Start).padding({ left: 16, right: 16 })
@@ -2179,9 +2179,9 @@ export struct BookInfoPage {
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
-          ForEach(this.knowledgeEntries, (item: KnowledgeEntry) => {
+          ForEach(this.knowledgeEntries, (item: BookKnowledgeEntry) => {
             this.KnowledgeInfoCard(item.title, item.content)
-          }, (item: KnowledgeEntry) => item.id)
+          }, (item: BookKnowledgeEntry) => item.id)
         }.align(Alignment.Start)
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
         .align(Alignment.Start).padding({ left: 16, right: 16 })
@@ -2209,7 +2209,7 @@ export struct BookInfoPage {
   }
 
   /** I-7：事件卡标题 = 「人物名 · 章节名」，两段都空时用「事件详情」。 */
-  private eventTitleOf(event: CharacterEvent): string {
+  private eventTitleOf(event: BookCharacterEvent): string {
     const name = this.characterNameOf(event.characterId);
     const parts: string[] = [];
     if (name.length > 0) { parts.push(name); }
@@ -2239,9 +2239,9 @@ export struct BookInfoPage {
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
-          ForEach(this.recentEvents, (item: CharacterEvent) => {
+          ForEach(this.recentEvents, (item: BookCharacterEvent) => {
             this.EventInfoCard(this.eventTitleOf(item), item.content)
-          }, (item: CharacterEvent) => item.id)
+          }, (item: BookCharacterEvent) => item.id)
         }.align(Alignment.Start)
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
         .align(Alignment.Start).padding({ left: 16, right: 16 })

@@ -9,22 +9,22 @@ import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { RdbQuery, RdbValue } from '../RdbQuery';
 import { RdbCodec } from '../RdbCodec';
-import { CharacterEvent } from '../BookKnowledgeRepository';
-import { CharacterProfile } from '../BookKnowledgeRepository';
-import { CharacterRelation } from '../BookKnowledgeRepository';
-import { KnowledgeEntry } from '../BookKnowledgeRepository';
-import { OutlineNode } from '../BookKnowledgeRepository';
+import { BookCharacterEvent } from '../BookKnowledgeRepository';
+import { BookCharacterProfile } from '../BookKnowledgeRepository';
+import { BookCharacterRelation } from '../BookKnowledgeRepository';
+import { BookKnowledgeEntry } from '../BookKnowledgeRepository';
+import { BookOutlineNode } from '../BookKnowledgeRepository';
 
 export class BookKnowledgeDao {
   /**
    * 上游 `@Query("select * from book_character_profiles         where bookUrl = :bookUrl           and status != ${BookCharacterProfile.STATUS_DELETED}           and (:query = '' or name like '%' || :query || '%' or aliasesJson like '%' || :query || '%' or summary like '%' || :query || '%')         order by updatedAt desc         limit :limit")`
    * `suspend fun searchCharacterProfiles( bookUrl: String, query: String, limit: Int, ): List<BookCharacterProfile>`
    */
-  static async searchCharacterProfiles(context: Context, bookUrl: string, query: string, limit: number): Promise<CharacterProfile[]> {
+  static async searchCharacterProfiles(context: Context, bookUrl: string, query: string, limit: number): Promise<BookCharacterProfile[]> {
     const sql: string = 'select * from book_character_profiles\n        where bookUrl = ?\n          and status != 3\n          and (? = \'\' or name like \'%\' || ? || \'%\' or aliasesJson like \'%\' || ? || \'%\' or summary like \'%\' || ? || \'%\')\n        order by updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, query, query, query, query, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: CharacterProfile[] = [];
+    const list: BookCharacterProfile[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readCharacterProfile(resultSet));
@@ -39,11 +39,11 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_character_profiles         where bookUrl = :bookUrl           and status != ${BookCharacterProfile.STATUS_DELETED}         order by updatedAt desc         limit :limit")`
    * `suspend fun getCharacterProfiles( bookUrl: String, limit: Int, ): List<BookCharacterProfile>`
    */
-  static async getCharacterProfiles(context: Context, bookUrl: string, limit: number): Promise<CharacterProfile[]> {
+  static async getCharacterProfiles(context: Context, bookUrl: string, limit: number): Promise<BookCharacterProfile[]> {
     const sql: string = 'select * from book_character_profiles\n        where bookUrl = ?\n          and status != 3\n        order by updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: CharacterProfile[] = [];
+    const list: BookCharacterProfile[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readCharacterProfile(resultSet));
@@ -58,7 +58,7 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_character_profiles         where bookUrl = :bookUrl           and status != ${BookCharacterProfile.STATUS_DELETED}           and (id = :idOrName or name = :idOrName or aliasesJson like '%' || :idOrName || '%')         order by updatedAt desc         limit 1")`
    * `suspend fun getCharacterProfile(bookUrl: String, idOrName: String): BookCharacterProfile?`
    */
-  static async getCharacterProfile(context: Context, bookUrl: string, idOrName: string): Promise<CharacterProfile | undefined> {
+  static async getCharacterProfile(context: Context, bookUrl: string, idOrName: string): Promise<BookCharacterProfile | undefined> {
     const sql: string = 'select * from book_character_profiles\n        where bookUrl = ?\n          and status != 3\n          and (id = ? or name = ? or aliasesJson like \'%\' || ? || \'%\')\n        order by updatedAt desc\n        limit 1';
     const args: RdbValue[] = [bookUrl, idOrName, idOrName, idOrName];
     const resultSet = await RdbQuery.query(context, sql, args);
@@ -76,11 +76,11 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_character_events         where bookUrl = :bookUrl           and (:characterId is null or characterId = :characterId)           and (:maxChapterIndex is null or chapterIndex is null or chapterIndex <= :maxChapterIndex)         order by coalesce(chapterIndex, 2147483647), importance desc, updatedAt desc         limit :limit")`
    * `suspend fun getCharacterEvents( bookUrl: String, characterId: String?, maxChapterIndex: Int?, limit: Int, ): List<BookCharacterEvent>`
    */
-  static async getCharacterEvents(context: Context, bookUrl: string, characterId: string | undefined, maxChapterIndex: number | undefined, limit: number): Promise<CharacterEvent[]> {
+  static async getCharacterEvents(context: Context, bookUrl: string, characterId: string | undefined, maxChapterIndex: number | undefined, limit: number): Promise<BookCharacterEvent[]> {
     const sql: string = 'select * from book_character_events\n        where bookUrl = ?\n          and (? is null or characterId = ?)\n          and (? is null or chapterIndex is null or chapterIndex <= ?)\n        order by coalesce(chapterIndex, 2147483647), importance desc, updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, characterId ?? null, characterId ?? null, maxChapterIndex ?? null, maxChapterIndex ?? null, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: CharacterEvent[] = [];
+    const list: BookCharacterEvent[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readCharacterEvent(resultSet));
@@ -95,11 +95,11 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_character_relations         where bookUrl = :bookUrl           and status != ${BookCharacterProfile.STATUS_DELETED}           and (fromCharacterId = :characterId or toCharacterId = :characterId)         order by updatedAt desc         limit :limit")`
    * `suspend fun getCharacterRelations( bookUrl: String, characterId: String, limit: Int, ): List<BookCharacterRelation>`
    */
-  static async getCharacterRelations(context: Context, bookUrl: string, characterId: string, limit: number): Promise<CharacterRelation[]> {
+  static async getCharacterRelations(context: Context, bookUrl: string, characterId: string, limit: number): Promise<BookCharacterRelation[]> {
     const sql: string = 'select * from book_character_relations\n        where bookUrl = ?\n          and status != 3\n          and (fromCharacterId = ? or toCharacterId = ?)\n        order by updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, characterId, characterId, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: CharacterRelation[] = [];
+    const list: BookCharacterRelation[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readCharacterRelation(resultSet));
@@ -114,11 +114,11 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_character_relations         where bookUrl = :bookUrl           and status != ${BookCharacterProfile.STATUS_DELETED}         order by updatedAt desc         limit :limit")`
    * `suspend fun getBookCharacterRelations( bookUrl: String, limit: Int, ): List<BookCharacterRelation>`
    */
-  static async getBookCharacterRelations(context: Context, bookUrl: string, limit: number): Promise<CharacterRelation[]> {
+  static async getBookCharacterRelations(context: Context, bookUrl: string, limit: number): Promise<BookCharacterRelation[]> {
     const sql: string = 'select * from book_character_relations\n        where bookUrl = ?\n          and status != 3\n        order by updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: CharacterRelation[] = [];
+    const list: BookCharacterRelation[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readCharacterRelation(resultSet));
@@ -133,11 +133,11 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_knowledge_entries         where bookUrl = :bookUrl           and (:type is null or type = :type)           and (:chapterIndex is null                or (scopeStartChapter is null or scopeStartChapter <= :chapterIndex)                and (scopeEndChapter is null or scopeEndChapter >= :chapterIndex))           and (:query = '' or title like '%' || :query || '%' or keywordsJson like '%' || :query || '%' or content like '%' || :query || '%')         order by priority desc, updatedAt desc         limit :limit")`
    * `suspend fun searchKnowledgeEntries( bookUrl: String, query: String, type: String?, chapterIndex: Int?, limit: Int, ): List<BookKnowledgeEntry>`
    */
-  static async searchKnowledgeEntries(context: Context, bookUrl: string, query: string, type: string | undefined, chapterIndex: number | undefined, limit: number): Promise<KnowledgeEntry[]> {
+  static async searchKnowledgeEntries(context: Context, bookUrl: string, query: string, type: string | undefined, chapterIndex: number | undefined, limit: number): Promise<BookKnowledgeEntry[]> {
     const sql: string = 'select * from book_knowledge_entries\n        where bookUrl = ?\n          and (? is null or type = ?)\n          and (? is null\n               or (scopeStartChapter is null or scopeStartChapter <= ?)\n               and (scopeEndChapter is null or scopeEndChapter >= ?))\n          and (? = \'\' or title like \'%\' || ? || \'%\' or keywordsJson like \'%\' || ? || \'%\' or content like \'%\' || ? || \'%\')\n        order by priority desc, updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, type ?? null, type ?? null, chapterIndex ?? null, chapterIndex ?? null, chapterIndex ?? null, query, query, query, query, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: KnowledgeEntry[] = [];
+    const list: BookKnowledgeEntry[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readKnowledgeEntry(resultSet));
@@ -152,11 +152,11 @@ export class BookKnowledgeDao {
    * 上游 `@Query("select * from book_outline_nodes         where bookUrl = :bookUrl           and (:nodeType is null or nodeType = :nodeType)           and (:chapterIndex is null                or (startChapterIndex is null or startChapterIndex <= :chapterIndex)                and (endChapterIndex is null or endChapterIndex >= :chapterIndex))         order by coalesce(startChapterIndex, -1), `order`, updatedAt desc         limit :limit")`
    * `suspend fun getOutlineNodes( bookUrl: String, chapterIndex: Int?, nodeType: String?, limit: Int, ): List<BookOutlineNode>`
    */
-  static async getOutlineNodes(context: Context, bookUrl: string, chapterIndex: number | undefined, nodeType: string | undefined, limit: number): Promise<OutlineNode[]> {
+  static async getOutlineNodes(context: Context, bookUrl: string, chapterIndex: number | undefined, nodeType: string | undefined, limit: number): Promise<BookOutlineNode[]> {
     const sql: string = 'select * from book_outline_nodes\n        where bookUrl = ?\n          and (? is null or nodeType = ?)\n          and (? is null\n               or (startChapterIndex is null or startChapterIndex <= ?)\n               and (endChapterIndex is null or endChapterIndex >= ?))\n        order by coalesce(startChapterIndex, -1), `order`, updatedAt desc\n        limit ?';
     const args: RdbValue[] = [bookUrl, nodeType ?? null, nodeType ?? null, chapterIndex ?? null, chapterIndex ?? null, chapterIndex ?? null, limit];
     const resultSet = await RdbQuery.query(context, sql, args);
-    const list: OutlineNode[] = [];
+    const list: BookOutlineNode[] = [];
     try {
       while (resultSet.goToNextRow()) {
         list.push(BookKnowledgeDao.readOutlineNode(resultSet));
@@ -220,7 +220,7 @@ export class BookKnowledgeDao {
   /**
    * 上游 `@Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertCharacterProfile(profile: BookCharacterProfile)`
    */
-  static async upsertCharacterProfile(context: Context, profile: CharacterProfile): Promise<void> {
+  static async upsertCharacterProfile(context: Context, profile: BookCharacterProfile): Promise<void> {
     const sql: string = 'insert or replace into `book_character_profiles` (`id`, `bookUrl`, `name`, `aliasesJson`, `avatarUri`, `tagsJson`, `role`, `voiceGender`, `voiceAgeBand`, `personality`, `summary`, `status`, `source`, `confidence`, `schemaVersion`, `createdAt`, `updatedAt`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const args: RdbValue[] = [
       profile.id,
@@ -247,7 +247,7 @@ export class BookKnowledgeDao {
   /**
    * 上游 `@Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertCharacterEvent(event: BookCharacterEvent)`
    */
-  static async upsertCharacterEvent(context: Context, event: CharacterEvent): Promise<void> {
+  static async upsertCharacterEvent(context: Context, event: BookCharacterEvent): Promise<void> {
     const sql: string = 'insert or replace into `book_character_events` (`id`, `bookUrl`, `characterId`, `chapterIndex`, `chapterTitle`, `eventTimeText`, `content`, `importance`, `sourceTextHash`, `evidenceJson`, `source`, `confidence`, `schemaVersion`, `createdAt`, `updatedAt`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const args: RdbValue[] = [
       event.id,
@@ -272,7 +272,7 @@ export class BookKnowledgeDao {
   /**
    * 上游 `@Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertCharacterRelation(relation: BookCharacterRelation)`
    */
-  static async upsertCharacterRelation(context: Context, relation: CharacterRelation): Promise<void> {
+  static async upsertCharacterRelation(context: Context, relation: BookCharacterRelation): Promise<void> {
     const sql: string = 'insert or replace into `book_character_relations` (`id`, `bookUrl`, `fromCharacterId`, `toCharacterId`, `relationType`, `summary`, `attitude`, `evidenceJson`, `chapterIndex`, `status`, `source`, `confidence`, `schemaVersion`, `createdAt`, `updatedAt`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const args: RdbValue[] = [
       relation.id,
@@ -297,7 +297,7 @@ export class BookKnowledgeDao {
   /**
    * 上游 `@Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertKnowledgeEntry(entry: BookKnowledgeEntry)`
    */
-  static async upsertKnowledgeEntry(context: Context, entry: KnowledgeEntry): Promise<void> {
+  static async upsertKnowledgeEntry(context: Context, entry: BookKnowledgeEntry): Promise<void> {
     const sql: string = 'insert or replace into `book_knowledge_entries` (`id`, `bookUrl`, `type`, `title`, `keywordsJson`, `content`, `scopeStartChapter`, `scopeEndChapter`, `priority`, `source`, `confidence`, `evidenceJson`, `schemaVersion`, `createdAt`, `updatedAt`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const args: RdbValue[] = [
       entry.id,
@@ -322,7 +322,7 @@ export class BookKnowledgeDao {
   /**
    * 上游 `@Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertOutlineNode(node: BookOutlineNode)`
    */
-  static async upsertOutlineNode(context: Context, node: OutlineNode): Promise<void> {
+  static async upsertOutlineNode(context: Context, node: BookOutlineNode): Promise<void> {
     const sql: string = 'insert or replace into `book_outline_nodes` (`id`, `bookUrl`, `parentId`, `nodeType`, `title`, `summary`, `startChapterIndex`, `endChapterIndex`, `order`, `source`, `confidence`, `schemaVersion`, `createdAt`, `updatedAt`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const args: RdbValue[] = [
       node.id,
@@ -391,7 +391,7 @@ export class BookKnowledgeDao {
     });
   }
 
-  private static readCharacterEvent(resultSet: relationalStore.ResultSet): CharacterEvent {
+  private static readCharacterEvent(resultSet: relationalStore.ResultSet): BookCharacterEvent {
     return {
       id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id')),
       bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),
@@ -410,7 +410,7 @@ export class BookKnowledgeDao {
       updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt')),
     };
   }
-  private static readCharacterProfile(resultSet: relationalStore.ResultSet): CharacterProfile {
+  private static readCharacterProfile(resultSet: relationalStore.ResultSet): BookCharacterProfile {
     return {
       id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id')),
       bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),
@@ -431,7 +431,7 @@ export class BookKnowledgeDao {
       updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt')),
     };
   }
-  private static readCharacterRelation(resultSet: relationalStore.ResultSet): CharacterRelation {
+  private static readCharacterRelation(resultSet: relationalStore.ResultSet): BookCharacterRelation {
     return {
       id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id')),
       bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),
@@ -450,7 +450,7 @@ export class BookKnowledgeDao {
       updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt')),
     };
   }
-  private static readKnowledgeEntry(resultSet: relationalStore.ResultSet): KnowledgeEntry {
+  private static readKnowledgeEntry(resultSet: relationalStore.ResultSet): BookKnowledgeEntry {
     return {
       id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id')),
       bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),
@@ -469,7 +469,7 @@ export class BookKnowledgeDao {
       updatedAt: RdbCodec.integer(resultSet, RdbCodec.column(resultSet, 'updatedAt')),
     };
   }
-  private static readOutlineNode(resultSet: relationalStore.ResultSet): OutlineNode {
+  private static readOutlineNode(resultSet: relationalStore.ResultSet): BookOutlineNode {
     return {
       id: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'id')),
       bookUrl: RdbCodec.text(resultSet, RdbCodec.column(resultSet, 'bookUrl')),

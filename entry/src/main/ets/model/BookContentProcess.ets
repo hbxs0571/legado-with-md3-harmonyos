@@ -1,3 +1,7 @@
+import {
+  TextProcessAction, TextProcessAnchor
+} from '../domain/model/BookContentProcessModels';
+
 /** 与 Android book_content_processes 表字段对齐的本地正文处理记录。 */
 export interface BookContentProcess {
   id: string;
@@ -20,20 +24,13 @@ export interface BookContentProcess {
   updatedAt: number;
 }
 
-export interface TextProcessAnchor {
-  chapterIndex: number;
-  chapterPosition: number | null;
-  selectedText: string;
-  contextBefore: string;
-  contextAfter: string;
-  normalizedTextHash: string;
-}
-
-export interface TextProcessAction {
-  type: string;
-  replacement: string | null;
-  text: string | null;
-}
+/*
+ * `TextProcessAnchor` / `TextProcessAction` 上游定义在
+ * `app/src/main/java/io/legado/app/domain/model/BookContentProcessModels.kt`，
+ * 本地已落到 `domain/model/BookContentProcessModels.ets`（与 `TextProcessStyle`、
+ * `MarkingEffect` 同一份口径）。这里只做转出，保住既有 import 路径不动。
+ */
+export { TextProcessAction, TextProcessAnchor };
 
 export interface ContentProcessDisplayItem {
   id: string;

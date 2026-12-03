@@ -17,7 +17,7 @@ import {
   KNOWLEDGE_CARD_PADDING, KNOWLEDGE_CARD_RADIUS, KNOWLEDGE_EMPTY_TOP, KNOWLEDGE_LIST_BOTTOM
 } from '../../components/knowledge/KnowledgeShared';
 import { KnowledgeEntryUi, KnowledgeListUiState, emptyKnowledgeListUiState } from '../../data/KnowledgeContract';
-import { BookKnowledgeRepository, KnowledgeEntry } from '../../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository, BookKnowledgeEntry } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 
 @Component
@@ -68,10 +68,10 @@ export struct KnowledgeListPage {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 50)
-      .then((entries: KnowledgeEntry[]) => {
+      .then((entries: BookKnowledgeEntry[]) => {
         const next: KnowledgeListUiState = this.copyState();
         next.isLoading = false;
-        next.entries = entries.map((entry: KnowledgeEntry): KnowledgeEntryUi => {
+        next.entries = entries.map((entry: BookKnowledgeEntry): KnowledgeEntryUi => {
           return {
             id: entry.id,
             type: entry.type,

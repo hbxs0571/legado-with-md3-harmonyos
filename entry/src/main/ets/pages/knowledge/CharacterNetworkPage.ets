@@ -29,7 +29,7 @@ import {
   emptyCharacterNetworkUiState
 } from '../../data/KnowledgeContract';
 import {
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterProfile, CharacterRelation
+  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile, BookCharacterRelation
 } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 
@@ -67,9 +67,9 @@ export struct CharacterNetworkPage {
 
   private scroller: Scroller = new Scroller();
   /** 库里原始关系（上游 `relationMap`），保存时按 id 取原记录改写。 */
-  private relationMap: Map<string, CharacterRelation> = new Map<string, CharacterRelation>();
+  private relationMap: Map<string, BookCharacterRelation> = new Map<string, BookCharacterRelation>();
   /** 库里人物（上游 `profileMap`），用于建名字映射与「找不到就新建」。 */
-  private profileMap: Map<string, CharacterProfile> = new Map<string, CharacterProfile>();
+  private profileMap: Map<string, BookCharacterProfile> = new Map<string, BookCharacterProfile>();
 
   aboutToAppear(): void {
     const state: CharacterNetworkUiState = emptyCharacterNetworkUiState(this.bookUrl);
@@ -110,16 +110,16 @@ export struct CharacterNetworkPage {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 120)
-      .then((profiles: CharacterProfile[]) => {
+      .then((profiles: BookCharacterProfile[]) => {
         return appContainer().bookKnowledge.getBookCharacterRelations(context, this.bookUrl, 200)
-          .then((relations: CharacterRelation[]) => {
-            this.profileMap = new Map<string, CharacterProfile>();
+          .then((relations: BookCharacterRelation[]) => {
+            this.profileMap = new Map<string, BookCharacterProfile>();
             for (const profile of profiles) { this.profileMap.set(profile.id, profile); }
-            this.relationMap = new Map<string, CharacterRelation>();
+            this.relationMap = new Map<string, BookCharacterRelation>();
             for (const relation of relations) { this.relationMap.set(relation.id, relation); }
             const next: CharacterNetworkUiState = this.copyState();
             next.isLoading = false;
-            next.characters = profiles.map((profile: CharacterProfile): CharacterNodeUi => {
+            next.characters = profiles.map((profile: BookCharacterProfile): CharacterNodeUi => {
               return {
                 id: profile.id,
                 name: profile.name,
@@ -127,7 +127,7 @@ export struct CharacterNetworkPage {
                 summary: profile.summary
               };
             });
-            next.relations = relations.map((relation: CharacterRelation): CharacterRelationEditorUi => {
+            next.relations = relations.map((relation: BookCharacterRelation): CharacterRelationEditorUi => {
               return this.toEditorUi(relation);
             });
             this.uiState = next;
@@ -142,9 +142,9 @@ export struct CharacterNetworkPage {
   }
 
   /** 上游 `BookCharacterRelation.toEditorUi()`：名字查不到时显示「已删除人物」。 */
-  private toEditorUi(relation: CharacterRelation): CharacterRelationEditorUi {
-    const from: CharacterProfile | undefined = this.profileMap.get(relation.fromCharacterId);
-    const to: CharacterProfile | undefined = this.profileMap.get(relation.toCharacterId);
+  private toEditorUi(relation: BookCharacterRelation): CharacterRelationEditorUi {
+    const from: BookCharacterProfile | undefined = this.profileMap.get(relation.fromCharacterId);
+    const to: BookCharacterProfile | undefined = this.profileMap.get(relation.toCharacterId);
     return {
       id: relation.id,
       fromCharacterId: relation.fromCharacterId,
@@ -191,20 +191,20 @@ export struct CharacterNetworkPage {
   }
 
   /** 上游 `findOrCreateProfile(name)`：先查内存、再查库、都没有就新建一条。 */
-  private async findOrCreateProfile(name: string): Promise<CharacterProfile | undefined> {
+  private async findOrCreateProfile(name: string): Promise<BookCharacterProfile | undefined> {
     const context = this.ctx();
     if (context === undefined) { return undefined; }
     for (const profile of this.profileMap.values()) {
       if (profile.name === name) { return profile; }
     }
-    const existing: CharacterProfile | undefined =
+    const existing: BookCharacterProfile | undefined =
       await appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, name);
     if (existing !== undefined) {
       this.profileMap.set(existing.id, existing);
       return existing;
     }
     const now: number = Date.now();
-    const created: CharacterProfile = {
+    const created: BookCharacterProfile = {
       id: CharacterNetworkPage.newId(),
       bookUrl: this.bookUrl,
       name: name,
@@ -243,13 +243,13 @@ export struct CharacterNetworkPage {
     saving.isSaving = true;
     this.uiState = saving;
     this.findOrCreateProfile(fromName)
-      .then((fromProfile: CharacterProfile | undefined) => {
+      .then((fromProfile: BookCharacterProfile | undefined) => {
         if (fromProfile === undefined) { return Promise.reject(new Error('missing from')); }
         return this.findOrCreateProfile(toName)
-          .then((toProfile: CharacterProfile | undefined) => {
+          .then((toProfile: BookCharacterProfile | undefined) => {
             if (toProfile === undefined) { return Promise.reject(new Error('missing to')); }
             const now: number = Date.now();
-            const relation: CharacterRelation = {
+            const relation: BookCharacterRelation = {
               id: CharacterNetworkPage.newId(),
               bookUrl: this.bookUrl,
               fromCharacterId: fromProfile.id,
@@ -295,12 +295,12 @@ export struct CharacterNetworkPage {
     if (context === undefined) { return; }
     const editor: CharacterRelationEditorUi | undefined =
       this.uiState.relations.find((item: CharacterRelationEditorUi): boolean => item.id === relationId);
-    const existing: CharacterRelation | undefined = this.relationMap.get(relationId);
+    const existing: BookCharacterRelation | undefined = this.relationMap.get(relationId);
     if (editor === undefined || existing === undefined) { return; }
     const saving: CharacterNetworkUiState = this.copyState();
     saving.isSaving = true;
     this.uiState = saving;
-    const relation: CharacterRelation = {
+    const relation: BookCharacterRelation = {
       id: existing.id,
       bookUrl: existing.bookUrl,
       fromCharacterId: existing.fromCharacterId,

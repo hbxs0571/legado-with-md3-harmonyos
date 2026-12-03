@@ -16,6 +16,7 @@ import { OnlineBookService } from '../bookSource/OnlineBookService';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { CrashHandler } from '../lib/CrashHandler';
 import { appContainer } from '../di/AppContainer';
+import { setAppContext } from '../di/AppContext';
 
 /**
  * 系统栏底色：全屏布局下恒透明。
@@ -75,6 +76,9 @@ function applySystemBar(context: Context, isDark: boolean): void {
 
 export default class EntryAbility extends UIAbility {
   onCreate(): void {
+    // 应用上下文登记：domain/gateway 的实现类签名照上游写（不带 Context），
+    // 通过 `appContext()` 取环境；这里是全应用最早能拿到 UIAbilityContext 的位置。
+    setAppContext(this.context);
     // 安装书源引擎的运行时持久化：引擎自己不开库，登录态与书源读取都经这里。
     // 仓储缓存此时可能还没 load（首屏才 load），但 getBookSource 走 getAll 是同步快照，
     // 首次调用发生在用户点搜索之后，那时缓存已就绪。

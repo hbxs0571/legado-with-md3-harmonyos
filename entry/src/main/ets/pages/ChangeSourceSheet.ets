@@ -28,7 +28,8 @@ import { ScopeSelectSheet, ScopeSelection, ScopeSourceChoice } from '../componen
 import { AppGlyph } from '../components/AppGlyph';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import {
-  ChangeSourceSettings, ChangeSourceSettingsRepository, copyChangeSourceSettings
+  ChangeSourceSettings, ChangeSourceSettingsRepository, copyChangeSourceSettings,
+  DEFAULT_CHANGE_SOURCE_SETTINGS
 } from '../data/ChangeSourceSettingsRepository';
 import { BookSource } from '../model/BookSource';
 import {
@@ -87,9 +88,7 @@ export struct ChangeSourceSheet {
    * 换源设置的当前快照，对齐上游 `ChangeSourceSheet.kt:259-300` 右上 MoreVert 菜单里的
    * 四个开关。初值取仓储缓存（默认全 false），`aboutToAppear` 里再按偏好库刷新一次。
    */
-  @State settings: ChangeSourceSettings = copyChangeSourceSettings({
-    searchScope: '', checkAuthor: false, loadInfo: false, loadToc: false, loadWordCount: false
-  });
+  @State settings: ChangeSourceSettings = copyChangeSourceSettings(DEFAULT_CHANGE_SOURCE_SETTINGS);
   /** MoreVert 菜单显隐（上游 `showOptionsMenu`）。 */
   @State showOptionsMenu: boolean = false;
   /** 当前展开下拉菜单的候选源 URL（空串=没有菜单在开）。上游每项各自一个 `RoundDropdownMenu`。 */

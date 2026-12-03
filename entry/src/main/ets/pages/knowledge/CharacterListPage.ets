@@ -29,7 +29,7 @@ import {
 import {
   CharacterListItemUi, CharacterListUiState, characterRoleOrder, emptyCharacterListUiState, jsonArrayToList
 } from '../../data/KnowledgeContract';
-import { BookKnowledgeRepository, CharacterProfile } from '../../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository, BookCharacterProfile } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 
 /** 角色筛选 tab 的取值与文案，顺序照上游 `roleFilterLabels`（:64-70）：全部 / 男主 / 女主 / 男配 / 女配。 */
@@ -66,7 +66,7 @@ export struct CharacterListPage {
   /** 唯一一份页面状态（上游 `CharacterListUiState` 6 字段，其中 aiSheet/isAiSheetVisible 本地无能力，不保留）。 */
   @State private uiState: CharacterListUiState = emptyCharacterListUiState('');
   /** 全量人物档案（未过滤），`applyFilter()` 的输入。 */
-  @State private allProfiles: CharacterProfile[] = [];
+  @State private allProfiles: BookCharacterProfile[] = [];
   /** 顶栏折叠进度（本页无副标题，展开体 48vp）。 */
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
@@ -103,7 +103,7 @@ export struct CharacterListPage {
       return;
     }
     appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
-      .then((rows: CharacterProfile[]) => {
+      .then((rows: BookCharacterProfile[]) => {
         this.allProfiles = rows;
         this.applyFilter();
       })
@@ -122,15 +122,15 @@ export struct CharacterListPage {
    */
   private applyFilter(): void {
     const filter: string = this.uiState.roleFilter;
-    const matched: CharacterProfile[] = this.allProfiles
-      .filter((profile: CharacterProfile): boolean => filter.length === 0 || profile.role === filter);
-    matched.sort((left: CharacterProfile, right: CharacterProfile): number => {
+    const matched: BookCharacterProfile[] = this.allProfiles
+      .filter((profile: BookCharacterProfile): boolean => filter.length === 0 || profile.role === filter);
+    matched.sort((left: BookCharacterProfile, right: BookCharacterProfile): number => {
       const leftOrder: number = characterRoleOrder(left.role);
       const rightOrder: number = characterRoleOrder(right.role);
       if (leftOrder !== rightOrder) { return leftOrder - rightOrder; }
       return left.name.localeCompare(right.name);
     });
-    const items: CharacterListItemUi[] = matched.map((profile: CharacterProfile): CharacterListItemUi => {
+    const items: CharacterListItemUi[] = matched.map((profile: BookCharacterProfile): CharacterListItemUi => {
       return {
         id: profile.id,
         name: profile.name,

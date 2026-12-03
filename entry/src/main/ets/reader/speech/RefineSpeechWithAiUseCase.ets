@@ -45,7 +45,7 @@ import {
 } from '../../model/readaloud/ReadAloudSpeechModels';
 import { speechSegmentId } from '../../model/readaloud/SpeechIdentity';
 import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
-import { BookKnowledgeRepository, CharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository, BookCharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
 import { md5Hex32 } from '../../data/BackupCrypto';
 import { AiSpeechAtom, AiSpeechAtomizer } from './AiSpeechAtomizer';
 import { AiProfileRepository, AiTaskPresetConfig } from '../../ai/AiProfileRepository';
@@ -425,11 +425,11 @@ export class RefineSpeechWithAiUseCase {
     if (bookUrl.length === 0) {
       return [];
     }
-    const profiles: CharacterProfile[] =
+    const profiles: BookCharacterProfile[] =
       await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, PROFILE_LIMIT);
     const characters: SpeakerCharacter[] = [];
     for (let i = 0; i < profiles.length; i++) {
-      const profile: CharacterProfile = profiles[i];
+      const profile: BookCharacterProfile = profiles[i];
       if (profile.status !== BK_STATUS_ACTIVE) {
         continue;
       }

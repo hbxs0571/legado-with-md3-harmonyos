@@ -25,7 +25,7 @@ import {
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BK_TYPE_FACTION, BK_TYPE_LOCATION, BK_TYPE_OBJECT,
   BK_TYPE_TERMINOLOGY, BK_TYPE_THEME, BK_TYPE_TIMELINE, BK_TYPE_WORLD_RULE, BK_TYPE_STYLE,
-  BookKnowledgeRepository, KnowledgeEntry
+  BookKnowledgeRepository, BookKnowledgeEntry
 } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 
@@ -99,9 +99,9 @@ export struct KnowledgeDetailPage {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
     appContainer().bookKnowledge.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 200)
-      .then((entries: KnowledgeEntry[]) => {
-        const found: KnowledgeEntry | undefined =
-          entries.find((entry: KnowledgeEntry): boolean => entry.id === this.entryId);
+      .then((entries: BookKnowledgeEntry[]) => {
+        const found: BookKnowledgeEntry | undefined =
+          entries.find((entry: BookKnowledgeEntry): boolean => entry.id === this.entryId);
         if (found === undefined) {
           this.toast('知识条目不存在');
           const missing: KnowledgeDetailUiState = this.copyState();
@@ -163,7 +163,7 @@ export struct KnowledgeDetailPage {
       return;
     }
     const now: number = Date.now();
-    const entry: KnowledgeEntry = {
+    const entry: BookKnowledgeEntry = {
       id: state.entryId.length > 0 ? state.entryId : KnowledgeDetailPage.newId(),
       bookUrl: this.bookUrl,
       type: state.type,
