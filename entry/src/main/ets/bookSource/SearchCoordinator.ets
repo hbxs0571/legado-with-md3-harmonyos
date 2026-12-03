@@ -7,6 +7,7 @@ import { BookSourceRuntime, SourceSearchResult } from './BookSourceRuntime';
 import { SourceHttp } from './SourceHttp';
 import { MergedBook, SearchResultMerger } from './SearchResultMerger';
 import { SearchBookItem } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /** 单源完成后的进度，UI 用来做"边搜边出"与四态。 */
 export interface SearchProgress {
@@ -156,7 +157,7 @@ export class SearchCoordinator {
   static async searchSingle(
     sourceUrl: string, keyword: string, page: number, _exactMatch: boolean
   ): Promise<SingleSourceOutcome> {
-    const local = BookSourceRepository.getAll().find((item) => item.bookSourceUrl === sourceUrl);
+    const local = appContainer().bookSource.getAll().find((item) => item.bookSourceUrl === sourceUrl);
     if (local === undefined || !local.enabled) {
       return { books: [], error: '书源不存在或未启用', supportsNextPage: false };
     }
@@ -191,7 +192,7 @@ export class SearchCoordinator {
    */
   private static searchableSources(scope: SearchScopeFilter): BookSource[] {
     const result: BookSource[] = [];
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const local of all) {
       if (!local.enabled) { continue; }
       // 上游筛源不判类型为文本，类型过滤交给下面的 `scope.types`。

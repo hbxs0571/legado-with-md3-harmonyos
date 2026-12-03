@@ -14,6 +14,7 @@ import { AI_TASK_REWRITE_TEXT } from '../model/AiGeneration';
 import { AiRepository } from '../data/AiRepository';
 import { md5Hex32 } from '../data/BackupCrypto';
 import { AiRewritePresetUi, AiRewriteReferenceContext, emptyAiRewriteReferenceContext } from '../model/AiReadTextModels';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `AI_TEXT_CONTEXT_CHARS`：选区前后各取多少字作为上下文。 */
 export const AI_TEXT_CONTEXT_CHARS: number = 1000;
@@ -329,7 +330,7 @@ function toAiRewritePresetUi(preset: AiPromptPreset): AiRewritePresetUi {
 
 /** 上游 `loadAiRewritePresets()` 的本地落地。 */
 export async function loadAiRewritePresets(context: Context): Promise<AiRewritePresetUi[]> {
-  const existing = await AiRepository.countPromptPresets(context, AI_TASK_REWRITE_TEXT);
+  const existing = await appContainer().ai.countPromptPresets(context, AI_TASK_REWRITE_TEXT);
   if (existing === 0) {
     const now = Date.now();
     const seeds: AiPromptPreset[] = [];
@@ -348,9 +349,9 @@ export async function loadAiRewritePresets(context: Context): Promise<AiRewriteP
       };
       seeds.push(seed);
     }
-    await AiRepository.savePromptPresets(context, seeds);
+    await appContainer().ai.savePromptPresets(context, seeds);
   }
-  const rows = await AiRepository.loadEnabledPromptPresets(context, AI_TASK_REWRITE_TEXT);
+  const rows = await appContainer().ai.loadEnabledPromptPresets(context, AI_TASK_REWRITE_TEXT);
   const result: AiRewritePresetUi[] = [];
   for (let index = 0; index < rows.length; index++) {
     result.push(toAiRewritePresetUi(rows[index]));

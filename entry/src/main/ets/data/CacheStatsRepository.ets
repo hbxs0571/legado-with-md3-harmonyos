@@ -73,18 +73,18 @@ export class CacheStatsRepository {
    * 逐本算统计。章节数与缓存文件数都按磁盘实况取，
    * 下载相关四个计数取队列快照（对齐上游把 `downloadStateFlow` 合进 BookCacheBookItem 的做法）。
    */
-  static async load(context: Context, books: Book[]): Promise<Map<string, BookCacheStat>> {
+  async load(context: Context, books: Book[]): Promise<Map<string, BookCacheStat>> {
     const result: Map<string, BookCacheStat> = new Map<string, BookCacheStat>();
     for (let index = 0; index < books.length; index++) {
       const book = books[index];
       if (book === undefined) { continue; }
-      result.set(LocalBookRestorePlanner.bookUrlOf(book), CacheStatsRepository.statOf(context, book));
+      result.set(LocalBookRestorePlanner.bookUrlOf(book), this.statOf(context, book));
     }
     return result;
   }
 
   /** 单本统计；页面增量刷新（A-10 reloadBook）用它，避免整表重算。 */
-  static statOf(context: Context, book: Book): BookCacheStat {
+  statOf(context: Context, book: Book): BookCacheStat {
     const key = LocalBookRestorePlanner.bookUrlOf(book);
     const chapterCount = Number(book.chapterCount ?? '0');
     const totalCount = Number.isNaN(chapterCount) ? 0 : chapterCount;

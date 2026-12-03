@@ -1,5 +1,6 @@
 import { Book } from '../model/Book';
 import { BookRepository } from './BookRepository';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 导入本地文件时，判断能否复用书架里那条同名、但文件已经读不到的记录。
@@ -31,7 +32,7 @@ export function planLocalBookImportReuse(
     return undefined;
   }
   // 同路径：走「更新」分支，不是接回。
-  if (BookRepository.bookUrlOf(book) === importedBookUrl) {
+  if (appContainer().book.bookUrlOf(book) === importedBookUrl) {
     return undefined;
   }
   // 旧文件还能读：用户另有一份同名书，两份各自成书。
@@ -40,7 +41,7 @@ export function planLocalBookImportReuse(
   }
   // 比对用 parseNameAuthor：写库时 title 就是它解析出来的，用只去后缀的
   // localTitleFromFileName 会让「某某书 作者：某某人.txt」这类书名永远对不上。
-  const importedTitle = BookRepository.parseNameAuthor(importedFileName).title;
+  const importedTitle = appContainer().book.parseNameAuthor(importedFileName).title;
   if (book.title !== importedTitle) {
     return undefined;
   }

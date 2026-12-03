@@ -19,6 +19,7 @@ import { CacheManager } from '../data/CacheManager';
 import { BookSource } from '../model/BookSource';
 import { AppLog } from '../lib/AppLog';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
+import { appContainer } from '../di/AppContainer';
 
 /** 登录准备结果：决定 UI 走表单还是 WebView。 */
 export interface LoginPrepare {
@@ -263,7 +264,7 @@ export class BookSourceLoginCoordinator {
   // ---- 私有辅助 ----
 
   private static findLocal(sourceUrl: string): BookSource | undefined {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     return all.find((r: BookSource): boolean => r.bookSourceUrl === sourceUrl);
   }
 

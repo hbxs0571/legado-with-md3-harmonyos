@@ -7,6 +7,7 @@ import userAuth from '@ohos.userIAM.userAuth';
 import { Book } from '../model/Book';
 import { BookGroupRepository } from './BookGroupRepository';
 import { LocalPasswordStore } from '../lib/LocalPasswordStore';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 私密体系（批6，对应本表 :257 :294 :325 :147 :150 :151）。
@@ -150,23 +151,23 @@ function randomSalt(): Uint8Array {
 }
 
 export class PrivateAccessRepository {
-  private static readonly preferenceName: string = 'legado_private_access';
+  private readonly preferenceName: string = 'legado_private_access';
   /** 只存 salt 与校验值，不存明文密码。 */
-  private static readonly keySalt: string = 'PRIVATE_PASSWORD_SALT';
-  private static readonly keyVerifier: string = 'PRIVATE_PASSWORD_VERIFIER';
-  private static readonly keyEnabled: string = 'PRIVATE_ENABLED';
-  private static readonly keyUnlockScope: string = 'PRIVATE_UNLOCK_SCOPE';
+  private readonly keySalt: string = 'PRIVATE_PASSWORD_SALT';
+  private readonly keyVerifier: string = 'PRIVATE_PASSWORD_VERIFIER';
+  private readonly keyEnabled: string = 'PRIVATE_ENABLED';
+  private readonly keyUnlockScope: string = 'PRIVATE_UNLOCK_SCOPE';
   // 下列五个键的值照抄上游 LocalPreferences.kt（private_verify_on_* 等），便于备份互通。
-  private static readonly keyVerifyOnEnterGroup: string = 'private_verify_on_enter_group';
-  private static readonly keyVerifyOnOpenBook: string = 'private_verify_on_open_book';
-  private static readonly keyVerifyOnAppStart: string = 'private_verify_on_app_start';
-  private static readonly keyBackgroundGraceSeconds: string = 'private_background_grace_seconds';
-  private static readonly keyBiometricEnabled: string = 'private_biometric_enabled';
+  private readonly keyVerifyOnEnterGroup: string = 'private_verify_on_enter_group';
+  private readonly keyVerifyOnOpenBook: string = 'private_verify_on_open_book';
+  private readonly keyVerifyOnAppStart: string = 'private_verify_on_app_start';
+  private readonly keyBackgroundGraceSeconds: string = 'private_background_grace_seconds';
+  private readonly keyBiometricEnabled: string = 'private_biometric_enabled';
   /** 进入后台的时间戳（毫秒），仅进程内有效，宽限期判定用。 */
-  private static backgroundTimestamp: number = 0;
+  private backgroundTimestamp: number = 0;
 
   /** 把设置快照写进 AppStorage，页面用 @StorageProp 订阅。 */
-  private static publish(settings: PrivateAccessSettings): void {
+  private publish(settings: PrivateAccessSettings): void {
     AppStorage.setOrCreate(PRIVATE_STORE_ENABLED, settings.enabled);
     AppStorage.setOrCreate(PRIVATE_STORE_HAS_PASSWORD, settings.hasPassword);
     AppStorage.setOrCreate(PRIVATE_STORE_UNLOCK_SCOPE, settings.unlockScope);
@@ -184,7 +185,7 @@ export class PrivateAccessRepository {
   }
 
   /** 读当前设置快照（同步，来自 AppStorage）。 */
-  static get(): PrivateAccessSettings {
+  get(): PrivateAccessSettings {
     const enabled = AppStorage.get<boolean>(PRIVATE_STORE_ENABLED);
     const hasPassword = AppStorage.get<boolean>(PRIVATE_STORE_HAS_PASSWORD);
     const unlockScope = AppStorage.get<number>(PRIVATE_STORE_UNLOCK_SCOPE);
@@ -206,20 +207,20 @@ export class PrivateAccessRepository {
   }
 
   /** 从偏好读全部设置并发布到 AppStorage。启动时调一次。 */
-  static async load(context: Context): Promise<PrivateAccessSettings> {
+  async load(context: Context): Promise<PrivateAccessSettings> {
     const settings = DEFAULT_PRIVATE_ACCESS;
     try {
-      const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-      const salt = await store.get(PrivateAccessRepository.keySalt, '') as string;
-      const verifier = await store.get(PrivateAccessRepository.keyVerifier, '') as string;
-      const enabled = await store.get(PrivateAccessRepository.keyEnabled, false) as boolean;
-      const scope = await store.get(PrivateAccessRepository.keyUnlockScope,
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const salt = await store.get(this.keySalt, '') as string;
+      const verifier = await store.get(this.keyVerifier, '') as string;
+      const enabled = await store.get(this.keyEnabled, false) as boolean;
+      const scope = await store.get(this.keyUnlockScope,
         PRIVATE_UNLOCK_APP_SESSION) as number;
-      const verifyOnEnterGroup = await store.get(PrivateAccessRepository.keyVerifyOnEnterGroup, true) as boolean;
-      const verifyOnOpenBook = await store.get(PrivateAccessRepository.keyVerifyOnOpenBook, true) as boolean;
-      const verifyOnAppStart = await store.get(PrivateAccessRepository.keyVerifyOnAppStart, false) as boolean;
-      const grace = await store.get(PrivateAccessRepository.keyBackgroundGraceSeconds, 0) as number;
-      const biometricEnabled = await store.get(PrivateAccessRepository.keyBiometricEnabled, false) as boolean;
+      const verifyOnEnterGroup = await store.get(this.keyVerifyOnEnterGroup, true) as boolean;
+      const verifyOnOpenBook = await store.get(this.keyVerifyOnOpenBook, true) as boolean;
+      const verifyOnAppStart = await store.get(this.keyVerifyOnAppStart, false) as boolean;
+      const grace = await store.get(this.keyBackgroundGraceSeconds, 0) as number;
+      const biometricEnabled = await store.get(this.keyBiometricEnabled, false) as boolean;
       const next: PrivateAccessSettings = {
         enabled: enabled === true,
         hasPassword: salt.length > 0 && verifier.length > 0,
@@ -231,14 +232,14 @@ export class PrivateAccessRepository {
         verifyOnAppStart: verifyOnAppStart === true,
         backgroundGraceSeconds: Number.isFinite(grace) ? Math.max(0, Math.floor(grace)) : 0
       };
-      PrivateAccessRepository.publish(next);
+      this.publish(next);
       AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_ENABLED, biometricEnabled === true);
       AppStorage.setOrCreate(PRIVATE_STORE_APP_START_VERIFIED, false);
-      PrivateAccessRepository.backgroundTimestamp = 0;
+      this.backgroundTimestamp = 0;
       return next;
     } catch (error) {
       console.error(`[PrivateAccess] 私密设置读取失败：${error instanceof Error ? error.message : error}`);
-      PrivateAccessRepository.publish(settings);
+      this.publish(settings);
       return settings;
     }
   }
@@ -250,21 +251,21 @@ export class PrivateAccessRepository {
    * `help/storage/BackupAES.kt:9` 用它派生备份加密密钥。只存校验值会让备份恒用空密码，
    * 与 Android 端设过密码的备份互相解不开。
    */
-  static async setPassword(context: Context, password: string): Promise<void> {
+  async setPassword(context: Context, password: string): Promise<void> {
     const trimmed = password.trim();
     if (trimmed.length === 0) {
       throw new Error('密码不能为空');
     }
     const salt = randomSalt();
     const verifier = deriveVerifier(trimmed, salt);
-    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-    await store.put(PrivateAccessRepository.keySalt, bytesToHex(salt));
-    await store.put(PrivateAccessRepository.keyVerifier, bytesToHex(verifier));
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keySalt, bytesToHex(salt));
+    await store.put(this.keyVerifier, bytesToHex(verifier));
     await store.flush();
     // 上游 LocalPasswordRepository.setPassword 把明文与校验值放在同一次写入里。
     await LocalPasswordStore.save(context, trimmed);
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+    const current = this.get();
+    this.publish({
       enabled: current.enabled,
       hasPassword: true,
       unlockScope: current.unlockScope,
@@ -277,11 +278,11 @@ export class PrivateAccessRepository {
   }
 
   /** 校验密码。没设过密码一律返回 false，不区分「没设」与「不对」，避免泄露状态。 */
-  static async verifyPassword(context: Context, password: string): Promise<boolean> {
+  async verifyPassword(context: Context, password: string): Promise<boolean> {
     try {
-      const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-      const saltText = await store.get(PrivateAccessRepository.keySalt, '') as string;
-      const verifierText = await store.get(PrivateAccessRepository.keyVerifier, '') as string;
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const saltText = await store.get(this.keySalt, '') as string;
+      const verifierText = await store.get(this.keyVerifier, '') as string;
       if (saltText.length === 0 || verifierText.length === 0) {
         return false;
       }
@@ -295,12 +296,12 @@ export class PrivateAccessRepository {
   }
 
   /** 改总开关。关掉即整体休眠，但密码与标记都保留。 */
-  static async setEnabled(context: Context, enabled: boolean): Promise<void> {
-    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-    await store.put(PrivateAccessRepository.keyEnabled, enabled);
+  async setEnabled(context: Context, enabled: boolean): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyEnabled, enabled);
     await store.flush();
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+    const current = this.get();
+    this.publish({
       enabled: enabled,
       hasPassword: current.hasPassword,
       unlockScope: current.unlockScope,
@@ -313,12 +314,12 @@ export class PrivateAccessRepository {
   }
 
   /** 改解锁有效期。 */
-  static async setUnlockScope(context: Context, scope: number): Promise<void> {
-    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-    await store.put(PrivateAccessRepository.keyUnlockScope, scope);
+  async setUnlockScope(context: Context, scope: number): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyUnlockScope, scope);
     await store.flush();
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+    const current = this.get();
+    this.publish({
       enabled: current.enabled,
       hasPassword: current.hasPassword,
       unlockScope: scope,
@@ -333,17 +334,17 @@ export class PrivateAccessRepository {
   /**
    * 改四个验证时机字段中的一个并落盘。字段白名单避免拼错键名。
    */
-  static async setVerifyOption(context: Context, key: 'verifyOnEnterGroup' | 'verifyOnOpenBook' |
+  async setVerifyOption(context: Context, key: 'verifyOnEnterGroup' | 'verifyOnOpenBook' |
     'verifyOnAppStart' | 'backgroundGraceSeconds', value: boolean | number): Promise<void> {
-    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-    const prefKey = key === 'verifyOnEnterGroup' ? PrivateAccessRepository.keyVerifyOnEnterGroup
-      : key === 'verifyOnOpenBook' ? PrivateAccessRepository.keyVerifyOnOpenBook
-        : key === 'verifyOnAppStart' ? PrivateAccessRepository.keyVerifyOnAppStart
-          : PrivateAccessRepository.keyBackgroundGraceSeconds;
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    const prefKey = key === 'verifyOnEnterGroup' ? this.keyVerifyOnEnterGroup
+      : key === 'verifyOnOpenBook' ? this.keyVerifyOnOpenBook
+        : key === 'verifyOnAppStart' ? this.keyVerifyOnAppStart
+          : this.keyBackgroundGraceSeconds;
     await store.put(prefKey, value);
     await store.flush();
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+    const current = this.get();
+    this.publish({
       enabled: current.enabled,
       hasPassword: current.hasPassword,
       unlockScope: current.unlockScope,
@@ -356,25 +357,25 @@ export class PrivateAccessRepository {
   }
 
   /** 生物识别开关落盘（只记开关状态；能力可用性由 detectBiometricStatus 现查）。 */
-  static async setBiometricEnabled(context: Context, enabled: boolean): Promise<void> {
-    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-    await store.put(PrivateAccessRepository.keyBiometricEnabled, enabled);
+  async setBiometricEnabled(context: Context, enabled: boolean): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyBiometricEnabled, enabled);
     await store.flush();
     AppStorage.setOrCreate(PRIVATE_STORE_BIOMETRIC_ENABLED, enabled);
   }
 
   /** 生物识别开关当前值（来自 AppStorage）。 */
-  static isBiometricEnabled(): boolean {
+  isBiometricEnabled(): boolean {
     return AppStorage.get<boolean>(PRIVATE_STORE_BIOMETRIC_ENABLED) === true;
   }
 
   /** 启动验证门是否已过。 */
-  static isAppStartVerified(): boolean {
+  isAppStartVerified(): boolean {
     return AppStorage.get<boolean>(PRIVATE_STORE_APP_START_VERIFIED) === true;
   }
 
   /** 标记启动验证门通过。 */
-  static markAppStartVerified(): void {
+  markAppStartVerified(): void {
     AppStorage.setOrCreate(PRIVATE_STORE_APP_START_VERIFIED, true);
   }
 
@@ -383,8 +384,8 @@ export class PrivateAccessRepository {
    * UnsupportedSystem 那档是 Android 11 以下专属，鸿蒙基线 26.0.0 不可达（见 d.ts @since 10），
    * 故不产生该状态。
    */
-  static detectBiometricStatus(): PrivateBiometricStatus {
-    const settings = PrivateAccessRepository.get();
+  detectBiometricStatus(): PrivateBiometricStatus {
+    const settings = this.get();
     if (!settings.hasPassword) {
       return PrivateBiometricStatus.NOT_SET_PASSWORD;
     }
@@ -408,7 +409,7 @@ export class PrivateAccessRepository {
    * 这里只把「生物验证成功」这一事实通过回调返回，绝不因为验了生物就跳过密码校验。
    * 每个 UserAuthInstance 只能用一次，所以每次都新建。
    */
-  static authenticateBiometric(onSuccess: () => void, onFail: (message: string) => void): void {
+  authenticateBiometric(onSuccess: () => void, onFail: (message: string) => void): void {
     try {
       const challenge = cryptoFramework.createRandom().generateRandomSync(16).data;
       const authParam: userAuth.AuthParam = {
@@ -434,9 +435,9 @@ export class PrivateAccessRepository {
   }
 
   /** 解锁（本次会话或整个应用，取决于 unlockScope）。 */
-  static unlock(): void {
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+  unlock(): void {
+    const current = this.get();
+    this.publish({
       enabled: current.enabled,
       hasPassword: current.hasPassword,
       unlockScope: current.unlockScope,
@@ -454,13 +455,13 @@ export class PrivateAccessRepository {
    * 其它两档不动：每次都验证靠 grant 逐目标放行，应用会话内本来就该一直解锁。
    * （EntryAbility.onBackground 调。）
    */
-  static onBackground(): void {
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.backgroundTimestamp = Date.now();
+  onBackground(): void {
+    const current = this.get();
+    this.backgroundTimestamp = Date.now();
     if (current.unlockScope !== PRIVATE_UNLOCK_UNTIL_BACKGROUND) { return; }
     if (!current.unlocked) { return; }
     if (current.backgroundGraceSeconds <= 0) {
-      PrivateAccessRepository.lock();
+      this.lock();
     }
   }
 
@@ -468,22 +469,22 @@ export class PrivateAccessRepository {
    * 回前台时检查宽限期：离开时长未超过宽限期就不重锁；超过则锁。
    * （EntryAbility.onForeground 调。）
    */
-  static onForeground(): void {
-    const current = PrivateAccessRepository.get();
+  onForeground(): void {
+    const current = this.get();
     if (current.unlockScope !== PRIVATE_UNLOCK_UNTIL_BACKGROUND) { return; }
     if (!current.unlocked) { return; }
-    if (PrivateAccessRepository.backgroundTimestamp <= 0) { return; }
-    const elapsedSeconds = (Date.now() - PrivateAccessRepository.backgroundTimestamp) / 1000;
-    PrivateAccessRepository.backgroundTimestamp = 0;
+    if (this.backgroundTimestamp <= 0) { return; }
+    const elapsedSeconds = (Date.now() - this.backgroundTimestamp) / 1000;
+    this.backgroundTimestamp = 0;
     if (elapsedSeconds >= current.backgroundGraceSeconds) {
-      PrivateAccessRepository.lock();
+      this.lock();
     }
   }
 
   /** 回到锁定态。切后台、关总开关、会话结束时调。 */
-  static lock(): void {
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+  lock(): void {
+    const current = this.get();
+    this.publish({
       enabled: current.enabled,
       hasPassword: current.hasPassword,
       unlockScope: current.unlockScope,
@@ -501,7 +502,7 @@ export class PrivateAccessRepository {
    * 给单个目标（一本书或一个分组）授权，作用域为「每次都验证」时用。
    * 入参 bookKey 为空串表示只授权分组。
    */
-  static grant(bookKey: string, groupId: number): void {
+  grant(bookKey: string, groupId: number): void {
     const books = AppStorage.get<string[]>(PRIVATE_STORE_GRANTED_BOOK_KEYS) ?? [];
     const groups = AppStorage.get<number[]>(PRIVATE_STORE_GRANTED_GROUP_IDS) ?? [];
     if (bookKey.length > 0 && books.indexOf(bookKey) < 0) {
@@ -513,7 +514,7 @@ export class PrivateAccessRepository {
   }
 
   /** 该目标是否已单独授权。 */
-  static isGranted(bookKey: string, groupId: number): boolean {
+  isGranted(bookKey: string, groupId: number): boolean {
     const books = AppStorage.get<string[]>(PRIVATE_STORE_GRANTED_BOOK_KEYS) ?? [];
     const groups = AppStorage.get<number[]>(PRIVATE_STORE_GRANTED_GROUP_IDS) ?? [];
     if (bookKey.length > 0 && books.indexOf(bookKey) >= 0) { return true; }
@@ -527,7 +528,7 @@ export class PrivateAccessRepository {
    * `DisposableEffect(state.bookUrl) { onDispose { viewModel.revokeGrant(url) } }` 里撤销，
    * 回到书架时卡片要重新脱敏。本地由阅读器路由离开时调用同一个口径。
    */
-  static revoke(bookKey: string, groupId: number): void {
+  revoke(bookKey: string, groupId: number): void {
     const books = AppStorage.get<string[]>(PRIVATE_STORE_GRANTED_BOOK_KEYS) ?? [];
     const groups = AppStorage.get<number[]>(PRIVATE_STORE_GRANTED_GROUP_IDS) ?? [];
     if (bookKey.length > 0 && books.indexOf(bookKey) >= 0) {
@@ -549,19 +550,19 @@ export class PrivateAccessRepository {
    * `alwaysIgnoredPreferenceKeys`），所以这里不碰密码本身——恢复到新设备后
    * 私密开关会是「开着但没有密码」的状态，用户重设一次密码即可。
    */
-  static async applyRestoredSettings(context: Context, enabled: boolean,
+  async applyRestoredSettings(context: Context, enabled: boolean,
     unlockScope: number, verifyOnEnterGroup: boolean, verifyOnOpenBook: boolean,
     verifyOnAppStart: boolean, backgroundGraceSeconds: number): Promise<void> {
-    const store = await preferences.getPreferences(context, PrivateAccessRepository.preferenceName);
-    await store.put(PrivateAccessRepository.keyEnabled, enabled);
-    await store.put(PrivateAccessRepository.keyUnlockScope, unlockScope);
-    await store.put(PrivateAccessRepository.keyVerifyOnEnterGroup, verifyOnEnterGroup);
-    await store.put(PrivateAccessRepository.keyVerifyOnOpenBook, verifyOnOpenBook);
-    await store.put(PrivateAccessRepository.keyVerifyOnAppStart, verifyOnAppStart);
-    await store.put(PrivateAccessRepository.keyBackgroundGraceSeconds, backgroundGraceSeconds);
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyEnabled, enabled);
+    await store.put(this.keyUnlockScope, unlockScope);
+    await store.put(this.keyVerifyOnEnterGroup, verifyOnEnterGroup);
+    await store.put(this.keyVerifyOnOpenBook, verifyOnOpenBook);
+    await store.put(this.keyVerifyOnAppStart, verifyOnAppStart);
+    await store.put(this.keyBackgroundGraceSeconds, backgroundGraceSeconds);
     await store.flush();
-    const current = PrivateAccessRepository.get();
-    PrivateAccessRepository.publish({
+    const current = this.get();
+    this.publish({
       enabled: enabled,
       hasPassword: current.hasPassword,
       unlockScope: unlockScope,
@@ -604,7 +605,7 @@ export function privateUnlockScopeFromName(name: string): number | undefined {
 export function isPrivateBook(book: Book, privateGroupIds: number[]): boolean {
   if (book.isPrivate === true) { return true; }
   if (privateGroupIds.length === 0) { return false; }
-  const mask = BookGroupRepository.maskFromNames(book.groupNames ?? []);
+  const mask = appContainer().bookGroup.maskFromNames(book.groupNames ?? []);
   if (mask <= 0) { return false; }
   return privateGroupIds.some((groupId: number) => {
     if (groupId <= 0) { return false; }
@@ -622,14 +623,14 @@ export function isPrivateBook(book: Book, privateGroupIds: number[]): boolean {
  * * 离开应用前——同上，但 EntryAbility.onBackground 会把解锁态清掉。
  */
 export function requiresPrivateUnlock(bookKey: string, groupId: number): boolean {
-  const settings = PrivateAccessRepository.get();
+  const settings = appContainer().privateAccess.get();
   if (!settings.enabled) { return false; }
   // 总开关开着但还没设密码：上游这时不给解锁入口，只把内容锁住并引导去设密码
   // （PrivateGroupLockedPage 在 hasPassword 为 false 时给「设置本地密码」）。
   // 所以这里仍然返回 true，否则没密码的用户会看到私密分组直接敞开。
   if (!settings.hasPassword) { return true; }
   if (settings.unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
-    return !PrivateAccessRepository.isGranted(bookKey, groupId);
+    return !appContainer().privateAccess.isGranted(bookKey, groupId);
   }
   return !settings.unlocked;
 }

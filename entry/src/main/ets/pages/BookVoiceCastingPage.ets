@@ -24,6 +24,7 @@ import { BookCastStore, BookCharacterRow, CastEditBundle, CastVoiceCandidate } f
 import { CastMarkers } from '../reader/cast/CastMarkers';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 人物配音页（阅读菜单「配音表」/ 朗读设置「人物与角色配音」），对齐上游
@@ -202,9 +203,9 @@ export struct BookVoiceCastingPage {
     this.loading = true;
     try {
       const castRows: BookCharacterRow[] = await BookCastStore.rowsForBook(context, this.bookId);
-      const profiles: CharacterProfile[] = await BookKnowledgeRepository.getCharacterProfiles(context, this.bookId, 500);
-      const bindings: BookVoiceBinding[] = await BookVoiceBindingRepository.getBindings(context, this.bookId);
-      const voices: ReadAloudVoice[] = ReadAloudVoiceRepository.getAll();
+      const profiles: CharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(context, this.bookId, 500);
+      const bindings: BookVoiceBinding[] = await appContainer().bookVoiceBinding.getBindings(context, this.bookId);
+      const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
       const voiceById: Map<string, ReadAloudVoice> = new Map<string, ReadAloudVoice>();
       for (let index = 0; index < voices.length; index++) {
         const voice = voices[index];
@@ -684,7 +685,7 @@ export struct BookVoiceCastingPage {
       return;
     }
     if (this.editVoiceId.length === 0) {
-      await BookVoiceBindingRepository.deleteBinding(context, this.bookId, BINDING_SUBJECT_NARRATOR,
+      await appContainer().bookVoiceBinding.deleteBinding(context, this.bookId, BINDING_SUBJECT_NARRATOR,
         BINDING_SUBJECT_NARRATOR);
       this.editingId = '';
       this.onToast('已保存');
@@ -692,7 +693,7 @@ export struct BookVoiceCastingPage {
       return;
     }
     const now = Date.now();
-    const existing = await BookVoiceBindingRepository.getBinding(context, this.bookId,
+    const existing = await appContainer().bookVoiceBinding.getBinding(context, this.bookId,
       BINDING_SUBJECT_NARRATOR, BINDING_SUBJECT_NARRATOR);
     const binding: BookVoiceBinding = {
       bookUrl: this.bookId,
@@ -705,7 +706,7 @@ export struct BookVoiceCastingPage {
       createdAt: existing !== undefined ? existing.createdAt : now,
       updatedAt: now
     };
-    await BookVoiceBindingRepository.upsertBinding(context, binding);
+    await appContainer().bookVoiceBinding.upsertBinding(context, binding);
     this.editingId = '';
     this.onToast('已保存');
     await this.reload();
@@ -954,7 +955,7 @@ export struct BookVoiceCastingPage {
     if (row === undefined) {
       return;
     }
-    const profile = await BookKnowledgeRepository.getCharacterProfile(context, this.bookId, row.name);
+    const profile = await appContainer().bookKnowledge.getCharacterProfile(context, this.bookId, row.name);
     if (profile === undefined) {
       this.onToast('没有找到人物档案');
       return;
@@ -967,7 +968,7 @@ export struct BookVoiceCastingPage {
       status: profile.status, source: profile.source, confidence: profile.confidence,
       schemaVersion: profile.schemaVersion, createdAt: profile.createdAt, updatedAt: Date.now()
     };
-    await BookKnowledgeRepository.upsertCharacterProfile(context, next);
+    await appContainer().bookKnowledge.upsertCharacterProfile(context, next);
     await this.reload();
   }
 

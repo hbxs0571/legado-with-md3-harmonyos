@@ -73,58 +73,58 @@ export class BgmPoolRepository {
   // ===== bgm_tracks（配乐库，扁平） =====
 
   /** 上游 `getAll()`：按 order、名字排序。 */
-  static async getAll(context: Context): Promise<BgmTrack[]> {
+  async getAll(context: Context): Promise<BgmTrack[]> {
     return BgmPoolDao.getAll(context);
   }
 
   /** 上游 `getEnabled()`。 */
-  static async getEnabled(context: Context): Promise<BgmTrack[]> {
+  async getEnabled(context: Context): Promise<BgmTrack[]> {
     return BgmPoolDao.getEnabled(context);
   }
 
   /** 上游 `count()`。 */
-  static async count(context: Context): Promise<number> {
+  async count(context: Context): Promise<number> {
     return BgmPoolDao.count(context);
   }
 
   /** 上游 `getByName(name)`：名字有唯一索引，最多一条。 */
-  static async getByName(context: Context, name: string): Promise<BgmTrack | undefined> {
+  async getByName(context: Context, name: string): Promise<BgmTrack | undefined> {
     return BgmPoolDao.getByName(context, name);
   }
 
   /** 上游 `getTrack(id)`。 */
-  static async getTrack(context: Context, id: string): Promise<BgmTrack | undefined> {
+  async getTrack(context: Context, id: string): Promise<BgmTrack | undefined> {
     return BgmPoolDao.getTrack(context, id);
   }
 
   /** 上游 `insert(track)`：REPLACE 语义。 */
-  static async insert(context: Context, track: BgmTrack): Promise<void> {
+  async insert(context: Context, track: BgmTrack): Promise<void> {
     await BgmPoolDao.insert(context, track);
   }
 
   /** 上游 `@Update`：按主键整行覆盖。 */
-  static async update(context: Context, track: BgmTrack): Promise<void> {
+  async update(context: Context, track: BgmTrack): Promise<void> {
     await BgmPoolDao.update(context, track);
   }
 
   /** 上游 `setEnabled(id, enabled, now)`。 */
-  static async setEnabled(context: Context, id: string, enabled: boolean,
+  async setEnabled(context: Context, id: string, enabled: boolean,
     now: number): Promise<void> {
     await BgmPoolDao.setEnabled(context, id, enabled, now);
   }
 
   /** 上游 `setOrder(id, order)`。 */
-  static async setOrder(context: Context, id: string, order: number): Promise<void> {
+  async setOrder(context: Context, id: string, order: number): Promise<void> {
     await BgmPoolDao.setOrder(context, id, order);
   }
 
   /** 上游 `setVolume(id, volume, now)`。 */
-  static async setVolume(context: Context, id: string, volume: number, now: number): Promise<void> {
+  async setVolume(context: Context, id: string, volume: number, now: number): Promise<void> {
     await BgmPoolDao.setVolume(context, id, volume, now);
   }
 
   /** 上游 `setName(id, name, now)`。 */
-  static async setName(context: Context, id: string, name: string, now: number): Promise<void> {
+  async setName(context: Context, id: string, name: string, now: number): Promise<void> {
     await BgmPoolDao.setName(context, id, name, now);
   }
 
@@ -135,7 +135,7 @@ export class BgmPoolRepository {
    * 所以改配乐名必须连带把引用它的场景一起改掉，而且只能限在这些池里改。
    * 上游 `List<String>` 不会含 null；DAO 侧按 `optionalText` 取值，这里滤掉空值。
    */
-  static async getPoolNamesOfTrack(context: Context, trackId: string): Promise<string[]> {
+  async getPoolNamesOfTrack(context: Context, trackId: string): Promise<string[]> {
     const rows = await BgmPoolDao.getPoolNamesOfTrack(context, trackId);
     const result: string[] = [];
     for (const row of rows) {
@@ -147,49 +147,49 @@ export class BgmPoolRepository {
   }
 
   /** 上游 `@Delete`：删行。 */
-  static async delete(context: Context, id: string): Promise<void> {
+  async delete(context: Context, id: string): Promise<void> {
     await BgmPoolDao.deleteById(context, id);
   }
 
   // ===== bgm_pools =====
 
   /** 上游 `getPools()`：按 groupId、order、名字排序。 */
-  static async getPools(context: Context): Promise<BgmPool[]> {
+  async getPools(context: Context): Promise<BgmPool[]> {
     return BgmPoolDao.getPools(context);
   }
 
   /** 上游 `getPool(id)`。 */
-  static async getPool(context: Context, id: string): Promise<BgmPool | undefined> {
+  async getPool(context: Context, id: string): Promise<BgmPool | undefined> {
     return BgmPoolDao.getPool(context, id);
   }
 
   /** 上游 `getPoolByName(name)`：名字有唯一索引，最多一条。 */
-  static async getPoolByName(context: Context, name: string): Promise<BgmPool | undefined> {
+  async getPoolByName(context: Context, name: string): Promise<BgmPool | undefined> {
     return BgmPoolDao.getPoolByName(context, name);
   }
 
   /** 上游 `insertPool(pool)`：REPLACE 语义。 */
-  static async insertPool(context: Context, pool: BgmPool): Promise<void> {
+  async insertPool(context: Context, pool: BgmPool): Promise<void> {
     await BgmPoolDao.insertPool(context, pool);
   }
 
   /** 上游 `@Update`：按主键整行覆盖。 */
-  static async updatePool(context: Context, pool: BgmPool): Promise<void> {
+  async updatePool(context: Context, pool: BgmPool): Promise<void> {
     await BgmPoolDao.updatePool(context, pool);
   }
 
   /** 上游 `@Update` 批量版。 */
-  static async updatePools(context: Context, pools: BgmPool[]): Promise<void> {
+  async updatePools(context: Context, pools: BgmPool[]): Promise<void> {
     await BgmPoolDao.updatePools(context, pools);
   }
 
   /** 上游 `deletePoolById(id)`。 */
-  static async deletePoolById(context: Context, id: string): Promise<void> {
+  async deletePoolById(context: Context, id: string): Promise<void> {
     await BgmPoolDao.deletePoolById(context, id);
   }
 
   /** 上游 `setPoolSlot(id, groupId, order, now)`。 */
-  static async setPoolSlot(context: Context, id: string, groupId: string,
+  async setPoolSlot(context: Context, id: string, groupId: string,
     order: number, now: number): Promise<void> {
     await BgmPoolDao.setPoolSlot(context, id, groupId, order, now);
   }
@@ -197,37 +197,37 @@ export class BgmPoolRepository {
   // ===== bgm_pool_members =====
 
   /** 上游 `getAllMembers()`。 */
-  static async getAllMembers(context: Context): Promise<BgmPoolMember[]> {
+  async getAllMembers(context: Context): Promise<BgmPoolMember[]> {
     return BgmPoolDao.getAllMembers(context);
   }
 
   /** 上游 `getMembers(poolId)`。 */
-  static async getMembers(context: Context, poolId: string): Promise<BgmPoolMember[]> {
+  async getMembers(context: Context, poolId: string): Promise<BgmPoolMember[]> {
     return BgmPoolDao.getMembers(context, poolId);
   }
 
   /** 上游 `insertMembers(members)`：IGNORE 语义，已存在的不动（保住启用位）。 */
-  static async insertMembers(context: Context, members: BgmPoolMember[]): Promise<void> {
+  async insertMembers(context: Context, members: BgmPoolMember[]): Promise<void> {
     await BgmPoolDao.insertMembers(context, members);
   }
 
   /** 上游 `removeMembers(poolId, trackIds)`。 */
-  static async removeMembers(context: Context, poolId: string, trackIds: string[]): Promise<void> {
+  async removeMembers(context: Context, poolId: string, trackIds: string[]): Promise<void> {
     await BgmPoolDao.removeMembers(context, poolId, trackIds);
   }
 
   /** 上游 `clearMembers(poolId)`。 */
-  static async clearMembers(context: Context, poolId: string): Promise<void> {
+  async clearMembers(context: Context, poolId: string): Promise<void> {
     await BgmPoolDao.clearMembers(context, poolId);
   }
 
   /** 上游 `clearTrackMembership(trackId)`：配乐删掉后清掉它的归属行，否则池计数会出现「有数没项」。 */
-  static async clearTrackMembership(context: Context, trackId: string): Promise<void> {
+  async clearTrackMembership(context: Context, trackId: string): Promise<void> {
     await BgmPoolDao.clearTrackMembership(context, trackId);
   }
 
   /** 上游 `setMemberEnabled(poolId, trackId, enabled)`。 */
-  static async setMemberEnabled(context: Context, poolId: string, trackId: string,
+  async setMemberEnabled(context: Context, poolId: string, trackId: string,
     enabled: boolean): Promise<void> {
     await BgmPoolDao.setMemberEnabled(context, poolId, trackId, enabled);
   }
@@ -237,39 +237,39 @@ export class BgmPoolRepository {
    * 读现有成员 → 求差集 → 删多余的、插缺的。
    * **既有成员的启用位保留，新成员默认启用**（靠 INSERT OR IGNORE + 只删不加改实现）。
    */
-  static async setMembers(context: Context, poolId: string, trackIds: Set<string>): Promise<void> {
+  async setMembers(context: Context, poolId: string, trackIds: Set<string>): Promise<void> {
     await BgmPoolDao.setMembers(context, poolId, trackIds);
   }
 
   // ===== bgm_pool_groups =====
 
   /** 上游 `getGroups()`：按 parentId、order、名字排序。 */
-  static async getGroups(context: Context): Promise<BgmPoolGroup[]> {
+  async getGroups(context: Context): Promise<BgmPoolGroup[]> {
     return BgmPoolDao.getGroups(context);
   }
 
   /** 上游 `getGroup(id)`。 */
-  static async getGroup(context: Context, id: string): Promise<BgmPoolGroup | undefined> {
+  async getGroup(context: Context, id: string): Promise<BgmPoolGroup | undefined> {
     return BgmPoolDao.getGroup(context, id);
   }
 
   /** 上游 `insertGroup(group)`：REPLACE 语义。 */
-  static async insertGroup(context: Context, group: BgmPoolGroup): Promise<void> {
+  async insertGroup(context: Context, group: BgmPoolGroup): Promise<void> {
     await BgmPoolDao.insertGroup(context, group);
   }
 
   /** 上游 `updateGroups(groups)`（@Update 批量）。 */
-  static async updateGroups(context: Context, groups: BgmPoolGroup[]): Promise<void> {
+  async updateGroups(context: Context, groups: BgmPoolGroup[]): Promise<void> {
     await BgmPoolDao.updateGroups(context, groups);
   }
 
   /** 上游 `deleteGroupById(id)`。 */
-  static async deleteGroupById(context: Context, id: string): Promise<void> {
+  async deleteGroupById(context: Context, id: string): Promise<void> {
     await BgmPoolDao.deleteGroupById(context, id);
   }
 
   /** 上游 `setGroupParent(id, parentId, now)`。 */
-  static async setGroupParent(context: Context, id: string, parentId: string,
+  async setGroupParent(context: Context, id: string, parentId: string,
     now: number): Promise<void> {
     await BgmPoolDao.setGroupParent(context, id, parentId, now);
   }
@@ -281,7 +281,7 @@ export class BgmPoolRepository {
    * 槽位类型在仓储侧是 `PoolSlot`（`groupId`）/ `GroupSlot`（`parentId`），
    * DAO 侧统一成 `BgmSlotRow.parentId`，在这里转换。
    */
-  static async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[],
+  async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[],
     now: number): Promise<void> {
     const poolRows: BgmSlotRow[] = [];
     for (const slot of poolSlots) {

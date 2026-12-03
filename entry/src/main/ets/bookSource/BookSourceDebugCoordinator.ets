@@ -9,6 +9,7 @@ import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { RemoteChapter, SearchBookItem } from './SourceModels';
 import { DebugEntry, DebugEventKind, DebugTarget } from './BookSourceDebugModels';
+import { appContainer } from '../di/AppContainer';
 
 const MAX_LOG_ENTRIES: number = 1000;
 const MAX_MESSAGE_CHARS: number = 2000;
@@ -98,7 +99,7 @@ export interface DebugRunResult {
 export class BookSourceDebugCoordinator {
   /** 仓储按 URL 找源并投影成引擎源；与 P9 登录协调器同款。 */
   private static resolveEngine(sourceUrl: string): BookSource | null {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const local of all) {
       if (local.bookSourceUrl === sourceUrl) return LegadoSourceMapper.fromLocal(local);
     }

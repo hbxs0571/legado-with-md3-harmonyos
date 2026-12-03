@@ -68,27 +68,27 @@ export function platformLanguageOf(language: string): string {
 }
 
 export class AppLocaleRepository {
-  private static readonly preferenceName: string = 'legado_app_locale';
+  private readonly preferenceName: string = 'legado_app_locale';
   /** 与上游 `PreferKey.language` 同名，便于对照。 */
-  private static readonly keyLanguage: string = 'language';
-  private static cachedLanguage: string = APP_LANGUAGE_AUTO;
+  private readonly keyLanguage: string = 'language';
+  private cachedLanguage: string = APP_LANGUAGE_AUTO;
 
   /** 当前生效档位（未 load 过时给 `auto`）。 */
-  static get(): string {
-    return AppLocaleRepository.cachedLanguage;
+  get(): string {
+    return this.cachedLanguage;
   }
 
   /** 从偏好读一次并进缓存；读不到给 `auto`。 */
-  static async load(context: Context): Promise<string> {
+  async load(context: Context): Promise<string> {
     let language = APP_LANGUAGE_AUTO;
     try {
-      const store = await preferences.getPreferences(context, AppLocaleRepository.preferenceName);
-      const raw = store.getSync(AppLocaleRepository.keyLanguage, APP_LANGUAGE_AUTO) as string;
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const raw = store.getSync(this.keyLanguage, APP_LANGUAGE_AUTO) as string;
       language = normalizeAppLanguage(raw);
     } catch (error) {
       console.error(`[AppLocale] 读取语言偏好失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    AppLocaleRepository.cachedLanguage = language;
+    this.cachedLanguage = language;
     return language;
   }
 
@@ -96,20 +96,20 @@ export class AppLocaleRepository {
    * 设置语言：归一化 → 写偏好 → 调平台接口。
    * 对齐 `AppLocaleRepository.kt:49-56`（`publish` 只在值变化时落盘，这里同样先比再写）。
    */
-  static async setLanguage(context: Context, language: string): Promise<string> {
+  async setLanguage(context: Context, language: string): Promise<string> {
     const normalized = normalizeAppLanguage(language);
-    const changed = normalized !== AppLocaleRepository.cachedLanguage;
-    AppLocaleRepository.cachedLanguage = normalized;
+    const changed = normalized !== this.cachedLanguage;
+    this.cachedLanguage = normalized;
     if (changed) {
       try {
-        const store = await preferences.getPreferences(context, AppLocaleRepository.preferenceName);
-        await store.put(AppLocaleRepository.keyLanguage, normalized);
+        const store = await preferences.getPreferences(context, this.preferenceName);
+        await store.put(this.keyLanguage, normalized);
         await store.flush();
       } catch (error) {
         console.error(`[AppLocale] 写入语言偏好失败：${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    AppLocaleRepository.applyToPlatform(normalized);
+    this.applyToPlatform(normalized);
     return normalized;
   }
 
@@ -118,9 +118,9 @@ export class AppLocaleRepository {
    * 对应上游 `AppLocaleRepository` 初始化时用 `platform.getApplicationLocales()` 对齐状态
    * （`AppLocaleRepository.kt:37-44`）。
    */
-  static async applyPersisted(context: Context): Promise<string> {
-    const language = await AppLocaleRepository.load(context);
-    AppLocaleRepository.applyToPlatform(language);
+  async applyPersisted(context: Context): Promise<string> {
+    const language = await this.load(context);
+    this.applyToPlatform(language);
     return language;
   }
 
@@ -128,7 +128,7 @@ export class AppLocaleRepository {
    * 调平台接口。失败只记日志：语言切换属增强项，不应让调用方（含恢复流程）中断。
    * `setAppPreferredLanguage` 的 `@throws 401` / `@throws 890001` 见 `@ohos.i18n.d.ts:306-308`。
    */
-  private static applyToPlatform(language: string): void {
+  private applyToPlatform(language: string): void {
     try {
       i18n.System.setAppPreferredLanguage(platformLanguageOf(language));
     } catch (error) {

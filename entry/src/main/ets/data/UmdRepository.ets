@@ -73,22 +73,22 @@ class UmdByteSource {
 
 export class UmdRepository {
   /** 单本 UMD 读入内存的上限，超过直接拒绝，避免几十 MB 的书把内存打满。 */
-  private static readonly maximumFileBytes = 64 * 1024 * 1024;
-  private static readonly magic = 0xDE9A9B89;
+  private readonly maximumFileBytes = 64 * 1024 * 1024;
+  private readonly magic = 0xDE9A9B89;
 
-  static async importFromUri(context: Context, uri: string, fileName: string,
+  async importFromUri(context: Context, uri: string, fileName: string,
     bookId: string): Promise<UmdImportResult> {
     const booksDirectory = `${context.filesDir}/books`;
     const coversDirectory = `${context.filesDir}/covers`;
     const contentPath = `${booksDirectory}/${bookId}.txt`;
-    UmdRepository.ensureDirectory(booksDirectory);
-    UmdRepository.ensureDirectory(coversDirectory);
+    this.ensureDirectory(booksDirectory);
+    this.ensureDirectory(coversDirectory);
     try {
-      const bytes = UmdRepository.readAll(uri);
-      const segments = UmdRepository.parseSegments(bytes);
-      const contentBytes = await UmdRepository.inflateBlocks(segments.contentBlocks,
+      const bytes = this.readAll(uri);
+      const segments = this.parseSegments(bytes);
+      const contentBytes = await this.inflateBlocks(segments.contentBlocks,
         segments.totalContentLen);
-      const chapters = UmdRepository.buildChapters(segments, contentBytes);
+      const chapters = this.buildChapters(segments, contentBytes);
 
       // 封面原图字节直接落盘（上游 UmdFile.upBookCover 同路，不解码重编码）。
       let coverUri: string | undefined = undefined;
@@ -97,7 +97,7 @@ export class UmdRepository {
         const coverFile = fileIo.openSync(coverPath,
           fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
         try {
-          fileIo.writeSync(coverFile.fd, UmdRepository.toArrayBuffer(segments.cover));
+          fileIo.writeSync(coverFile.fd, this.toArrayBuffer(segments.cover));
         } finally {
           fileIo.closeSync(coverFile);
         }
@@ -131,7 +131,7 @@ export class UmdRepository {
 
       const book: Book = {
         id: bookId,
-        title: segments.title.length > 0 ? segments.title : UmdRepository.fileTitle(fileName),
+        title: segments.title.length > 0 ? segments.title : this.fileTitle(fileName),
         author: segments.author.length > 0 ? segments.author : '本地 UMD',
         category: segments.bookType.length > 0 ? segments.bookType : '本地',
         groupName: '本地未分组',
@@ -166,11 +166,11 @@ export class UmdRepository {
   }
 
   /** 一次读入整本 UMD（带上限保护）。未做惰性偏移读：SDK readSync 的 offset 语义存在相对/绝对歧义，正确性优先。 */
-  private static readAll(uri: string): Uint8Array {
+  private readAll(uri: string): Uint8Array {
     const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     try {
       const size = fileIo.statSync(source.fd).size;
-      if (size <= 0 || size > UmdRepository.maximumFileBytes) {
+      if (size <= 0 || size > this.maximumFileBytes) {
         throw new Error('UMD 文件为空或超过 64 MB');
       }
       const buffer = new ArrayBuffer(size);
@@ -183,11 +183,11 @@ export class UmdRepository {
   }
 
   /** 照上游 UmdReader.java 的段循环逐字移植：'#' 段 + '$' 附加段，0xf1/0x0a 继承上一有效段类型。 */
-  private static parseSegments(bytes: Uint8Array): UmdSegments {
+  private parseSegments(bytes: Uint8Array): UmdSegments {
     const src = new UmdByteSource(bytes);
     const decoder = util.TextDecoder.create('utf-16le');
     const magic = src.readI32() >>> 0;
-    if (magic !== UmdRepository.magic) {
+    if (magic !== this.magic) {
       throw new Error('UMD 文件头 magic 不对');
     }
     const result: UmdSegments = {
@@ -214,17 +214,17 @@ export class UmdRepository {
       if (segLen < 0 || src.position + segLen > src.size) { break; }
       const body = src.read(segLen);
       if (segType === 2) {
-        result.title = UmdRepository.decodeUtf16(decoder, body);
+        result.title = this.decodeUtf16(decoder, body);
       } else if (segType === 3) {
-        result.author = UmdRepository.decodeUtf16(decoder, body);
+        result.author = this.decodeUtf16(decoder, body);
       } else if (segType === 7) {
-        result.bookType = UmdRepository.decodeUtf16(decoder, body);
+        result.bookType = this.decodeUtf16(decoder, body);
       } else if (segType === 0x0b && body.length >= 4) {
-        result.totalContentLen = UmdRepository.i32At(body, 0);
+        result.totalContentLen = this.i32At(body, 0);
       } else if ((segType === 0x81 || segType === 0x83 || segType === 0x84) && body.length >= 4) {
-        check = UmdRepository.i32At(body, 0);
+        check = this.i32At(body, 0);
       } else if (segType === 0x82 && body.length >= 5) {
-        check = UmdRepository.i32At(body, 1);
+        check = this.i32At(body, 1);
       }
       // 241(0xf1)/10(0x0a) 继承上一有效段类型：两本真书的段序不同，靠这个归一。
       const effective = (segType === 0xf1 || segType === 0x0a) ? num1 : segType;
@@ -240,7 +240,7 @@ export class UmdRepository {
           const count = Math.floor(sub.length / 4);
           const offsets: number[] = [];
           for (let k = 0; k < count; k++) {
-            offsets.push(UmdRepository.i32At(sub, k * 4));
+            offsets.push(this.i32At(sub, k * 4));
           }
           result.contentOffsets = offsets;
         } else if (effective === 0x84) {
@@ -249,7 +249,7 @@ export class UmdRepository {
             result.contentBlocks.push(sub);
           } else {
             // acn 相等 = 章名表：每个章名一字节长度前缀 + UTF-16LE 名字。
-            result.titles = UmdRepository.parseChapterTitles(decoder, sub,
+            result.titles = this.parseChapterTitles(decoder, sub,
               result.contentOffsets.length > 0 ? result.contentOffsets.length : 1);
           }
         }
@@ -261,7 +261,7 @@ export class UmdRepository {
   }
 
   /** 章名表：长度前缀 + UTF-16LE 字节，逐条解出章名。 */
-  private static parseChapterTitles(decoder: util.TextDecoder, sub: Uint8Array,
+  private parseChapterTitles(decoder: util.TextDecoder, sub: Uint8Array,
     count: number): string[] {
     const titles: string[] = [];
     let p = 0;
@@ -271,20 +271,20 @@ export class UmdRepository {
       p += 1;
       const nameBytes = sub.subarray(p, Math.min(sub.length, p + titleLen));
       p += titleLen;
-      titles.push(UmdRepository.decodeUtf16(decoder, nameBytes));
+      titles.push(this.decodeUtf16(decoder, nameBytes));
     }
     return titles;
   }
 
   /** 逐块 uncompress（带 zlib 头）拼成完整正文，再按 TotalContentLen 截断、偶数对齐。 */
-  private static async inflateBlocks(blocks: Uint8Array[], totalContentLen: number): Promise<Uint8Array> {
+  private async inflateBlocks(blocks: Uint8Array[], totalContentLen: number): Promise<Uint8Array> {
     const zip = zlib.createZipSync();
     const parts: Uint8Array[] = [];
     let total = 0;
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       if (block === undefined) { continue; }
-      const source = UmdRepository.toArrayBuffer(block);
+      const source = this.toArrayBuffer(block);
       let destSize = 128 * 1024;
       let produced = 0;
       let out: Uint8Array = new Uint8Array(0);
@@ -328,10 +328,10 @@ export class UmdRepository {
   }
 
   /** 按章节字节偏移切 UTF-16LE 正文，(char)0x2029 换换行。 */
-  private static buildChapters(segments: UmdSegments, contentBytes: Uint8Array): UmdChapter[] {
+  private buildChapters(segments: UmdSegments, contentBytes: Uint8Array): UmdChapter[] {
     const decoder = util.TextDecoder.create('utf-16le');
     const chapters: UmdChapter[] = [];
-    const titles = segments.titles.length > 0 ? segments.titles : [UmdRepository.fileTitle('')];
+    const titles = segments.titles.length > 0 ? segments.titles : [this.fileTitle('')];
     for (let i = 0; i < titles.length; i++) {
       const title = titles[i] ?? `第${i + 1}章`;
       const start = i < segments.contentOffsets.length ? (segments.contentOffsets[i] ?? 0) : 0;
@@ -340,7 +340,7 @@ export class UmdRepository {
         : contentBytes.length;
       const safeStart = Math.min(Math.max(0, start), contentBytes.length);
       const safeEnd = Math.min(Math.max(safeStart, end), contentBytes.length);
-      const text = UmdRepository.decodeUtf16(decoder,
+      const text = this.decodeUtf16(decoder,
         contentBytes.subarray(safeStart, safeEnd)).replace(/\u2029/g, '\n');
       const row: UmdChapter = { title: title, text: text };
       chapters.push(row);
@@ -349,28 +349,28 @@ export class UmdRepository {
   }
 
   /** UTF-16LE 解码：奇数长度截掉末字节，避免 TextDecoder 报截断。 */
-  private static decodeUtf16(decoder: util.TextDecoder, bytes: Uint8Array): string {
+  private decodeUtf16(decoder: util.TextDecoder, bytes: Uint8Array): string {
     if (bytes.length === 0) { return ''; }
     const even = bytes.length % 2 === 0 ? bytes : bytes.subarray(0, bytes.length - 1);
     return decoder.decodeToString(even);
   }
 
-  private static i32At(b: Uint8Array, p: number): number {
+  private i32At(b: Uint8Array, p: number): number {
     return (b[p] ?? 0) | ((b[p + 1] ?? 0) << 8) | ((b[p + 2] ?? 0) << 16)
       | ((b[p + 3] ?? 0) << 24);
   }
 
-  private static toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  private toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   }
 
-  private static fileTitle(fileName: string): string {
+  private fileTitle(fileName: string): string {
     const base = fileName.includes('/') ? fileName.substring(fileName.lastIndexOf('/') + 1) : fileName;
     const dot = base.toLowerCase().lastIndexOf('.umd');
     return dot > 0 ? base.substring(0, dot) : base;
   }
 
-  private static ensureDirectory(path: string): void {
+  private ensureDirectory(path: string): void {
     try {
       fileIo.mkdirSync(path, true);
     } catch (_) {

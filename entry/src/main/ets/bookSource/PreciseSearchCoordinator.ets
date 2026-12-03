@@ -5,6 +5,7 @@ import { BookSourceRepository } from '../data/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { SearchBookItem } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 书单导入时的「按书源精确搜索补全」，对应上游
@@ -43,7 +44,7 @@ export class PreciseSearchCoordinator {
    */
   static async searchOne(name: string, author: string): Promise<Book | undefined> {
     if (name.length === 0) { return undefined; }
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     const targetSources: BookSource[] = all.filter((source: BookSource) =>
       source.enabled === true && source.bookSourceType === 0 && source.bookSourceUrl.length > 0);
     targetSources.sort((a: BookSource, b: BookSource) => a.customOrder - b.customOrder);
@@ -88,7 +89,7 @@ export class PreciseSearchCoordinator {
   static toBook(item: SearchBookItem, name: string, author: string): Book {
     const bookUrl: string = item.bookUrl;
     const book: Book = {
-      id: BookRepository.bookIdFromUrl(bookUrl),
+      id: appContainer().book.bookIdFromUrl(bookUrl),
       title: name.length > 0 ? name : item.name,
       author: author.length > 0 ? author : item.author,
       category: item.kind,

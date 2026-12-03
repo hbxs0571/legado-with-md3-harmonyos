@@ -51,37 +51,37 @@ export function copyVoiceEffectPreset(source: VoiceEffectPreset): VoiceEffectPre
 
 export class VoiceEffectRepository {
   /** 上游 `getAll()`：按 order、名字排序。 */
-  static async getAll(context: Context): Promise<VoiceEffectPreset[]> {
+  async getAll(context: Context): Promise<VoiceEffectPreset[]> {
     return VoiceEffectDao.getAll(context);
   }
 
   /** 上游 `getOne(name)`：主键查询，最多一条。 */
-  static async getOne(context: Context, name: string): Promise<VoiceEffectPreset | undefined> {
+  async getOne(context: Context, name: string): Promise<VoiceEffectPreset | undefined> {
     return VoiceEffectDao.getOne(context, name);
   }
 
   /** 上游 `count()`。 */
-  static async count(context: Context): Promise<number> {
+  async count(context: Context): Promise<number> {
     return VoiceEffectDao.count(context);
   }
 
   /** 上游 `insertIgnore`（OnConflictStrategy.IGNORE）：同名已存在就跳过。 */
-  static async insertIgnore(context: Context, preset: VoiceEffectPreset): Promise<void> {
+  async insertIgnore(context: Context, preset: VoiceEffectPreset): Promise<void> {
     await VoiceEffectDao.insertIgnore(context, preset);
   }
 
   /** 上游 `insert`（OnConflictStrategy.REPLACE）：同名覆盖。 */
-  static async insert(context: Context, preset: VoiceEffectPreset): Promise<void> {
+  async insert(context: Context, preset: VoiceEffectPreset): Promise<void> {
     await VoiceEffectDao.insert(context, preset);
   }
 
   /** 上游 `update`。 */
-  static async update(context: Context, preset: VoiceEffectPreset): Promise<void> {
+  async update(context: Context, preset: VoiceEffectPreset): Promise<void> {
     await VoiceEffectDao.update(context, preset);
   }
 
   /** 上游 `deleteByName(name)`。 */
-  static async deleteByName(context: Context, name: string): Promise<void> {
+  async deleteByName(context: Context, name: string): Promise<void> {
     await VoiceEffectDao.deleteByName(context, name);
   }
 }

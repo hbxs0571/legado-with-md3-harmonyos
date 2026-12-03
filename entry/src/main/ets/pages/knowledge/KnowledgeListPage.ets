@@ -18,6 +18,7 @@ import {
 } from '../../components/knowledge/KnowledgeShared';
 import { KnowledgeEntryUi, KnowledgeListUiState, emptyKnowledgeListUiState } from '../../data/KnowledgeContract';
 import { BookKnowledgeRepository, KnowledgeEntry } from '../../data/BookKnowledgeRepository';
+import { appContainer } from '../../di/AppContainer';
 
 @Component
 export struct KnowledgeListPage {
@@ -66,7 +67,7 @@ export struct KnowledgeListPage {
   private load(): void {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
-    BookKnowledgeRepository.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 50)
+    appContainer().bookKnowledge.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 50)
       .then((entries: KnowledgeEntry[]) => {
         const next: KnowledgeListUiState = this.copyState();
         next.isLoading = false;

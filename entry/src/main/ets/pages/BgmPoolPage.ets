@@ -20,6 +20,7 @@ import { BgmPoolStore } from '../reader/cast/BgmPoolStore';
 import { BgmPoolTransfer, BgmTransferSummary } from '../reader/cast/BgmPoolTransfer';
 import { BgmPreviewPlayer } from '../reader/cast/BgmPreviewPlayer';
 import { BgmPoolRepository, BgmTrack } from '../data/BgmPoolRepository';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 背景音乐池页，对齐上游 `ui/book/readaloud/cast/BgmPoolScreen.kt`（689 行）
@@ -296,7 +297,7 @@ export struct BgmPoolPage {
     if (context === undefined) {
       return;
     }
-    await BgmPoolRepository.setMemberEnabled(context, poolId, trackId, enabled);
+    await appContainer().bgmPool.setMemberEnabled(context, poolId, trackId, enabled);
     await this.reload();
   }
 
@@ -305,7 +306,7 @@ export struct BgmPoolPage {
     if (context === undefined) {
       return;
     }
-    await BgmPoolRepository.removeMembers(context, poolId, [trackId]);
+    await appContainer().bgmPool.removeMembers(context, poolId, [trackId]);
     await this.reload();
   }
 
@@ -346,7 +347,7 @@ export struct BgmPoolPage {
     }
     this.pickerPoolId = poolId;
     this.pickerQuery = '';
-    const members = await BgmPoolRepository.getMembers(context, poolId);
+    const members = await appContainer().bgmPool.getMembers(context, poolId);
     const selected: Set<string> = new Set<string>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -360,7 +361,7 @@ export struct BgmPoolPage {
   }
 
   private async refreshPickerCandidates(context: Context, poolId: string): Promise<void> {
-    const members = await BgmPoolRepository.getMembers(context, poolId);
+    const members = await appContainer().bgmPool.getMembers(context, poolId);
     const existing: Set<string> = new Set<string>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -430,7 +431,7 @@ export struct BgmPoolPage {
     if (context === undefined) {
       return;
     }
-    await BgmPoolRepository.setMembers(context, this.pickerPoolId, this.pickerSelected);
+    await appContainer().bgmPool.setMembers(context, this.pickerPoolId, this.pickerSelected);
     this.pickerVisible = false;
     await this.reload();
   }
@@ -1205,7 +1206,7 @@ export struct BgmPoolPage {
       this.playingId = '';
       return;
     }
-    const track = await BgmPoolRepository.getTrack(context, trackId);
+    const track = await appContainer().bgmPool.getTrack(context, trackId);
     if (track === undefined) {
       this.onToast('播放失败');
       return;

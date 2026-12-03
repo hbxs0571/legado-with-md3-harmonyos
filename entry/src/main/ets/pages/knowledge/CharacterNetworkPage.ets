@@ -31,6 +31,7 @@ import {
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterProfile, CharacterRelation
 } from '../../data/BookKnowledgeRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /** 人物 chip 上的头像边长（上游 `Modifier.size(32.dp)`）。 */
 const NODE_AVATAR_SIZE: number = 32;
@@ -108,9 +109,9 @@ export struct CharacterNetworkPage {
   private load(): void {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
-    BookKnowledgeRepository.getCharacterProfiles(context, this.bookUrl, 120)
+    appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 120)
       .then((profiles: CharacterProfile[]) => {
-        return BookKnowledgeRepository.getBookCharacterRelations(context, this.bookUrl, 200)
+        return appContainer().bookKnowledge.getBookCharacterRelations(context, this.bookUrl, 200)
           .then((relations: CharacterRelation[]) => {
             this.profileMap = new Map<string, CharacterProfile>();
             for (const profile of profiles) { this.profileMap.set(profile.id, profile); }
@@ -197,7 +198,7 @@ export struct CharacterNetworkPage {
       if (profile.name === name) { return profile; }
     }
     const existing: CharacterProfile | undefined =
-      await BookKnowledgeRepository.getCharacterProfile(context, this.bookUrl, name);
+      await appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, name);
     if (existing !== undefined) {
       this.profileMap.set(existing.id, existing);
       return existing;
@@ -222,7 +223,7 @@ export struct CharacterNetworkPage {
       createdAt: now,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertCharacterProfile(context, created);
+    await appContainer().bookKnowledge.upsertCharacterProfile(context, created);
     this.profileMap.set(created.id, created);
     return created;
   }
@@ -265,7 +266,7 @@ export struct CharacterNetworkPage {
               createdAt: now,
               updatedAt: now
             };
-            return BookKnowledgeRepository.upsertCharacterRelation(context, relation);
+            return appContainer().bookKnowledge.upsertCharacterRelation(context, relation);
           });
       })
       .then(() => {
@@ -316,7 +317,7 @@ export struct CharacterNetworkPage {
       createdAt: existing.createdAt,
       updatedAt: Date.now()
     };
-    BookKnowledgeRepository.upsertCharacterRelation(context, relation)
+    appContainer().bookKnowledge.upsertCharacterRelation(context, relation)
       .then(() => {
         this.relationMap.set(relation.id, relation);
         const done: CharacterNetworkUiState = this.copyState();
@@ -337,7 +338,7 @@ export struct CharacterNetworkPage {
     const context = this.ctx();
     if (context === undefined) { return; }
     if (!this.relationMap.has(relationId)) { return; }
-    BookKnowledgeRepository.deleteCharacterRelation(context, relationId)
+    appContainer().bookKnowledge.deleteCharacterRelation(context, relationId)
       .then(() => {
         this.load();
       })

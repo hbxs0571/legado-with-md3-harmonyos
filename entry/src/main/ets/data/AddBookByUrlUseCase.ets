@@ -14,6 +14,7 @@ import { WebBookService } from '../bookSource/WebBookService';
 import { RemoteBookDetail, RemoteChapter } from '../bookSource/SourceModels';
 import { AppLog } from '../lib/AppLog';
 import { Context } from '@kit.AbilityKit';
+import { appContainer } from '../di/AppContainer';
 
 /** 一次网址导入的汇总结果。 */
 export interface AddBookByUrlResult {
@@ -42,7 +43,7 @@ export class AddBookByUrlUseCase {
    */
   static sourceByBaseUrl(baseUrl: string): BookSource | undefined {
     if (baseUrl.length === 0) { return undefined; }
-    return BookSourceRepository.getAll().find((source: BookSource) =>
+    return appContainer().bookSource.getAll().find((source: BookSource) =>
       source.enabled === true && source.bookSourceUrl === baseUrl);
   }
 
@@ -51,7 +52,7 @@ export class AddBookByUrlUseCase {
    * 按 customOrder 升序遍历，第一条 `bookUrl.matches(pattern)` 命中的胜出。
    */
   static sourceByUrlPattern(bookUrl: string): BookSource | undefined {
-    const candidates = BookSourceRepository.getAll()
+    const candidates = appContainer().bookSource.getAll()
       .filter((source: BookSource): boolean => source.enabled === true)
       .sort((a: BookSource, b: BookSource): number => a.customOrder - b.customOrder);
     for (let index = 0; index < candidates.length; index++) {
@@ -70,7 +71,7 @@ export class AddBookByUrlUseCase {
 
   /** 上游 `bookSourceRepository.getBook(bookInfo.name, bookInfo.author)` 的同名同作者查重。 */
   static async findByTitleAuthor(context: Context, title: string, author: string): Promise<Book | undefined> {
-    const all = await BookRepository.loadImportedBooks(context);
+    const all = await appContainer().book.loadImportedBooks(context);
     return all.find((book: Book): boolean => book.title === title && book.author === author);
   }
 
@@ -104,7 +105,7 @@ export class AddBookByUrlUseCase {
   /** 上游 migrateTo：同书同作者时用新详情覆盖可变字段，保留阅读进度与分组。 */
   static mergeInto(existing: Book, detail: RemoteBookDetail): Book {
     // ArkTS 禁对象展开（arkts-no-spread），用仓储深拷贝后逐字段覆盖。
-    const next: Book = BookRepository.copyBook(existing);
+    const next: Book = appContainer().book.copyBook(existing);
     next.title = detail.name;
     next.author = detail.author;
     next.category = detail.kind;
@@ -162,7 +163,7 @@ export class AddBookByUrlUseCase {
       const bookUrl = urls[index].trim();
       if (bookUrl.length === 0) { continue; }
 
-      const existingByUrl = await BookRepository.getBookByUrl(context, bookUrl);
+      const existingByUrl = await appContainer().book.getBookByUrl(context, bookUrl);
       if (existingByUrl !== undefined && existingByUrl !== null) {
         successCount++;
         onProgress(successCount);
@@ -190,14 +191,14 @@ export class AddBookByUrlUseCase {
           const chapters: RemoteChapter[] = await WebBookService.getChapterList(
             engine, detail.tocUrl.length > 0 ? detail.tocUrl : bookUrl);
           const merged = AddBookByUrlUseCase.mergeInto(same, detail);
-          await BookRepository.saveImportedBooks(context, [merged]);
-          await BookRepository.saveChapters(context, merged.id,
+          await appContainer().book.saveImportedBooks(context, [merged]);
+          await appContainer().book.saveChapters(context, merged.id,
             AddBookByUrlUseCase.chapterRowsOf(merged.id, chapters));
           addedBooks.push(merged);
         } else {
-          const minOrder = await BookRepository.getMinOrder(context);
+          const minOrder = await appContainer().book.getMinOrder(context);
           const created = AddBookByUrlUseCase.bookOf(detail, minOrder - 1);
-          await BookRepository.saveImportedBooks(context, [created]);
+          await appContainer().book.saveImportedBooks(context, [created]);
           addedBooks.push(created);
         }
         successCount++;

@@ -17,6 +17,7 @@ import {
   AnalyzeUrl, BookSource, BookSourceStageWebRuntime, HttpClient, HttpBinaryResponse, HttpRequest,
   JsRuntime, SourceRuntimeStage, StageWebRuntimeRequest
 } from '@legado/sourceengine';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 批8：HTTP 朗读源的合成与播放（对齐上游 HttpTtsAudioSynthesizer + AVPlayer）。
@@ -355,7 +356,7 @@ export class HttpTtsPlayer {
     voice: ReadAloudVoice | null, rate: number, text: string, emotion: string = ''): string {
     const sourceKey = source === null ? '' : HttpTtsPlayer.cacheSourceKey(source, voice, emotion);
     const speechRate = source === null ? rate : HttpTtsPlayer.speakSpeed(source) + rate;
-    const titlePart = BookRepository.md5Encode16(chapterTitle);
+    const titlePart = appContainer().book.md5Encode16(chapterTitle);
     const bodyPart = md5Hex32(`${sourceKey}-|-${speechRate}-|-${text}`);
     return `${titlePart}_${bodyPart}`;
   }
@@ -373,7 +374,7 @@ export class HttpTtsPlayer {
       return '';
     }
     const fileName = HttpTtsPlayer.downloadFileName(chapterTitle, source, voice, rate, text, emotion);
-    return ReadAloudAudioRepository.downloadedFile(context, bookUrl, fileName);
+    return appContainer().readAloudAudio.downloadedFile(context, bookUrl, fileName);
   }
 
   /** 跨章预合成落盘的文件路径（`ReadAloudPreSynthesizer` 写的同一个名字）。 */
@@ -398,7 +399,7 @@ export class HttpTtsPlayer {
       const stat = fs.statSync(path);
       if (stat.size <= 0) { return ''; }
       // 静音占位不算命中（上游 `hasSpeakFile` 同样把占位排除在外）。
-      if (ReadAloudAudioRepository.isSilentPlaceholder(path)) { return ''; }
+      if (appContainer().readAloudAudio.isSilentPlaceholder(path)) { return ''; }
       return path;
     } catch (error) {
       return '';

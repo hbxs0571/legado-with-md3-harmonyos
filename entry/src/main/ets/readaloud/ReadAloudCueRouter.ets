@@ -33,6 +33,7 @@ import { routeSpeechVoice, SpeechEngineRoute, speechEngineRoute } from '../model
 import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
 import { buildSpeechPlanFromUnits } from './SpeechPlanBuilder';
 import { SpeechUnit } from './SpeechSegmenter';
+import { appContainer } from '../di/AppContainer';
 
 /** 文件路径（非流式）支持的引擎全集，顺序对齐上游 `voiceForCue` 的 `setOf(...)`。 */
 export const CUE_SUPPORTED_ALL_ENGINES: string[] = [
@@ -135,7 +136,7 @@ export async function buildCueQueue(
   let bindings: BookVoiceBinding[] = [];
   if (bookUrl.length > 0) {
     try {
-      bindings = await BookVoiceBindingRepository.getBindings(context, bookUrl);
+      bindings = await appContainer().bookVoiceBinding.getBindings(context, bookUrl);
     } catch (error) {
       console.warn(`[CueRouter] 读取角色音色绑定失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -143,7 +144,7 @@ export async function buildCueQueue(
   // 自己查库而不是读缓存：上游 `voiceGateway.getEnabledVoices()` 每次现取，
   // 缓存由谁在什么时机填是调用方的实现细节，靠它就是隐式依赖（真机上曾因缓存未填
   // 导致 cues 装配出来全是默认引擎）。
-  const voices: ReadAloudVoice[] = await ReadAloudVoiceRepository.load(context);
+  const voices: ReadAloudVoice[] = await appContainer().readAloudVoice.load(context);
   // 本地没有 book_cast_memory 表，角色演出档案恒为空，见文件头「已知差异 1」。
   const performances: Map<string, CharacterPerformanceProfile> = new Map<string, CharacterPerformanceProfile>();
   const cues: ReadAloudPlaybackCue[] = buildSpeechPlanFromUnits(

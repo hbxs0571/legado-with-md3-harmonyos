@@ -25,6 +25,7 @@ import { ChangeSourceMigrationOptionsSheet } from '../components/booksource/Chan
 import { BookSourcePickerSheet } from '../components/booksource/BookSourcePickerSheet';
 import { DEFAULT_CHANGE_SOURCE_SETTINGS } from '../data/ChangeSourceSettingsRepository';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 预览状态：对齐上游 BatchChangeSourcePreviewStatus（ChangeBookSourceUseCase.kt:65-69）。 */
 export const BATCH_PREVIEW_MATCHED: number = 0;
@@ -144,7 +145,7 @@ export struct BatchChangeSourceSheet {
       this.message = '无法读取书源列表';
       return;
     }
-    const all = await BookSourceRepository.load(context);
+    const all = await appContainer().bookSource.load(context);
     this.allSources = all;
     this.loading = false;
     let pickable: number = 0;

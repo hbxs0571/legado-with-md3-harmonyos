@@ -31,6 +31,7 @@ import { ServerRepository } from '../data/ServerRepository';
 import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
 import { DEFAULT_WEBDAV_ID } from '../lib/WebDavConfig';
 import { AppLog } from '../lib/AppLog';
+import { appContainer } from '../di/AppContainer';
 
 
 /** WebDAV 连接参数，序列化后存 servers.config（对齐上游 `Server.config` 列）。 */
@@ -140,7 +141,7 @@ export struct RemoteBookPage {
       return;
     }
     try {
-      this.servers = await ServerRepository.load(context);
+      this.servers = await appContainer().server.load(context);
     } catch (error) {
       AppLog.put(`[RemoteBook] 读取服务器列表失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -158,9 +159,9 @@ export struct RemoteBookPage {
       return;
     }
     try {
-      const settings = OtherSettingsRepository.get();
+      const settings = appContainer().otherSettings.get();
       const serverId = settings.remoteServerId;
-      const dav = await RemoteBookRepository.resolveDav(context, serverId);
+      const dav = await appContainer().remoteBook.resolveDav(context, serverId);
       this.dav = dav;
       this.selectedServerId = dav.serverId;
       this.dirStack = [];
@@ -182,7 +183,7 @@ export struct RemoteBookPage {
     }
     this.isLoading = true;
     try {
-      this.items = await RemoteBookRepository.loadBooks(context, dav, path, this.books);
+      this.items = await appContainer().remoteBook.loadBooks(context, dav, path, this.books);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       AppLog.put(`[RemoteBook] 获取 webDav 书籍出错：${message}`);
@@ -349,8 +350,8 @@ export struct RemoteBookPage {
         }
         let localPath = '';
         try {
-          localPath = await RemoteBookRepository.downloadBook(context, dav, book);
-          const origin = RemoteBookRepository.buildOrigin(book, dav.serverId);
+          localPath = await appContainer().remoteBook.downloadBook(context, dav, book);
+          const origin = appContainer().remoteBook.buildOrigin(book, dav.serverId);
           const ok = await this.onImportRemoteFile(localPath, origin, book.filename);
           if (ok) {
             success += 1;
@@ -362,7 +363,7 @@ export struct RemoteBookPage {
           const message = error instanceof Error ? error.message : String(error);
           AppLog.put(`[RemoteBook] 导入出错：${book.filename} → ${message}`);
         } finally {
-          RemoteBookRepository.removeTempFile(localPath);
+          appContainer().remoteBook.removeTempFile(localPath);
         }
       }
     } finally {
@@ -397,7 +398,7 @@ export struct RemoteBookPage {
       this.dialogMode = 'downloadArchive';
       return;
     }
-    const local = RemoteBookRepository.findBookByFileName(this.books, book.filename);
+    const local = appContainer().remoteBook.findBookByFileName(this.books, book.filename);
     if (local === undefined) {
       // 记录在架但取不到书（正文缺失）：按上游 `getLocalBook` 返回 null 的处理，什么都不做。
       return;
@@ -423,14 +424,14 @@ export struct RemoteBookPage {
       return;
     }
     try {
-      await OtherSettingsRepository.save(context, {
-        defaultBookTreeUri: OtherSettingsRepository.get().defaultBookTreeUri,
-        sourceEditMaxLine: OtherSettingsRepository.get().sourceEditMaxLine,
-        webPort: OtherSettingsRepository.get().webPort,
-        recordLog: OtherSettingsRepository.get().recordLog,
-        recordHeapDump: OtherSettingsRepository.get().recordHeapDump,
-        fontSort: OtherSettingsRepository.get().fontSort,
-        deleteBookOriginal: OtherSettingsRepository.get().deleteBookOriginal,
+      await appContainer().otherSettings.save(context, {
+        defaultBookTreeUri: appContainer().otherSettings.get().defaultBookTreeUri,
+        sourceEditMaxLine: appContainer().otherSettings.get().sourceEditMaxLine,
+        webPort: appContainer().otherSettings.get().webPort,
+        recordLog: appContainer().otherSettings.get().recordLog,
+        recordHeapDump: appContainer().otherSettings.get().recordHeapDump,
+        fontSort: appContainer().otherSettings.get().fontSort,
+        deleteBookOriginal: appContainer().otherSettings.get().deleteBookOriginal,
         remoteServerId: serverId
       });
     } catch (error) {
@@ -452,7 +453,7 @@ export struct RemoteBookPage {
     this.editingServer = server;
     if (server !== undefined) {
       this.serverName = server.name;
-      const parsed = RemoteBookRepository.parseConfigForEdit(server.config ?? '');
+      const parsed = appContainer().remoteBook.parseConfigForEdit(server.config ?? '');
       this.serverUrl = parsed.url;
       this.serverUsername = parsed.username;
       this.serverPassword = parsed.password;
@@ -486,22 +487,22 @@ export struct RemoteBookPage {
     const config = JSON.stringify(configObject);
     const existing = this.editingServer;
     const server: Server = {
-      id: existing !== undefined ? existing.id : ServerRepository.nextId(),
+      id: existing !== undefined ? existing.id : appContainer().server.nextId(),
       name: name,
       type: existing !== undefined ? existing.type : 'WEBDAV',
       config: config,
       sortNumber: existing !== undefined ? existing.sortNumber : this.servers.length
     };
     try {
-      await ServerRepository.saveOne(context, server);
+      await appContainer().server.saveOne(context, server);
     } catch (error) {
       this.onMessage(error instanceof Error ? error.message : '保存服务器失败');
       return;
     }
-    this.servers = ServerRepository.getAll();
+    this.servers = appContainer().server.getAll();
     this.editingServer = undefined;
     this.activeSheet = 'servers';
-    const current = OtherSettingsRepository.get().remoteServerId;
+    const current = appContainer().otherSettings.get().remoteServerId;
     if (current === server.id) {
       await this.initData();
     }
@@ -513,13 +514,13 @@ export struct RemoteBookPage {
       return;
     }
     try {
-      await ServerRepository.deleteOne(context, server);
+      await appContainer().server.deleteOne(context, server);
     } catch (error) {
       this.onMessage(error instanceof Error ? error.message : '删除服务器失败');
       return;
     }
-    this.servers = ServerRepository.getAll();
-    if (OtherSettingsRepository.get().remoteServerId === server.id) {
+    this.servers = appContainer().server.getAll();
+    if (appContainer().otherSettings.get().remoteServerId === server.id) {
       await this.selectServer(DEFAULT_WEBDAV_ID);
     }
   }
@@ -719,7 +720,7 @@ export struct RemoteBookPage {
             Row() {
               SelectionItemCard({
                 title: server.name,
-                subtitle: RemoteBookRepository.parseConfigForEdit(server.config ?? '').url,
+                subtitle: appContainer().remoteBook.parseConfigForEdit(server.config ?? '').url,
                 isSelected: this.selectedServerId === server.id,
                 onToggleSelection: () => {
                   this.selectServer(server.id);

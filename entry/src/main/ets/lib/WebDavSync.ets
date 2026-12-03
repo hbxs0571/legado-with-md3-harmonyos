@@ -15,6 +15,7 @@ import {
   isWebDavConfigured,
   DEFAULT_WEBDAV_ID
 } from './WebDavConfig';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * WebDAV 备份编排层：把 WebDavConfigStore（配置）与 WebDav（协议）拼起来给界面用。
@@ -411,7 +412,7 @@ export class WebDavSync {
         const remoteNewer = progress.durChapterIndex > localIndex ||
           (progress.durChapterIndex === localIndex && progress.durChapterPos > localPos);
         if (!remoteNewer) { continue; }
-        const next: Book = BookRepository.copyBook(book);
+        const next: Book = appContainer().book.copyBook(book);
         next.chapterIndex = progress.durChapterIndex;
         next.chapterProgress = progress.durChapterPos;
         if (progress.durChapterTitle.length > 0) { next.lastChapter = progress.durChapterTitle; }

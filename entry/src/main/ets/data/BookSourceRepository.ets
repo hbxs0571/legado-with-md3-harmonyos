@@ -32,11 +32,11 @@ export interface BookSourceImportKeep {
  * saveQueue 串行化写、事务包住整表重写。
  */
 export class BookSourceRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedRules: BookSource[] = [];
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedRules: BookSource[] = [];
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
-  static async load(context: Context): Promise<BookSource[]> {
+  async load(context: Context): Promise<BookSource[]> {
     let rules: BookSource[] = [];
     try {
       rules = await BookSourceDao.all(context);
@@ -44,13 +44,13 @@ export class BookSourceRepository {
       console.error(`书源读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
     }
-    BookSourceRepository.cachedRules = BookSourceRepository.copyRules(rules);
-    return BookSourceRepository.copyRules(BookSourceRepository.cachedRules);
+    this.cachedRules = this.copyRules(rules);
+    return this.copyRules(this.cachedRules);
   }
 
   /** 取当前缓存快照，供备份与界面同步读取；缓存只在 load() 后非空。 */
-  static getAll(): BookSource[] {
-    return BookSourceRepository.copyRules(BookSourceRepository.cachedRules);
+  getAll(): BookSource[] {
+    return this.copyRules(this.cachedRules);
   }
 
   /**
@@ -58,17 +58,17 @@ export class BookSourceRepository {
    * 上游 SQL 是 `update book_sources set customOrder = :customOrder where bookSourceUrl = :bookSourceUrl`，
    * 只动目标这一行，其余源的顺序原封不动。发现页「置顶」用它，不能整表重排。
    */
-  static async updateOrder(context: Context, bookSourceUrl: string, customOrder: number): Promise<void> {
-    const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
+  async updateOrder(context: Context, bookSourceUrl: string, customOrder: number): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       await BookSourceDao.upOrder(context, bookSourceUrl, customOrder);
-      for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
-        const rule = BookSourceRepository.cachedRules[index];
+      for (let index = 0; index < this.cachedRules.length; index++) {
+        const rule = this.cachedRules[index];
         if (rule !== undefined && rule.bookSourceUrl === bookSourceUrl) {
           rule.customOrder = customOrder;
         }
       }
     });
-    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -77,17 +77,17 @@ export class BookSourceRepository {
    * `source.enabled = false` 后 `bookSourceDao.update(source)`。换源面板的「禁用」用它，
    * 与「删除」不同 —— 源还在，只是不再参与搜索。
    */
-  static async disableOne(context: Context, bookSourceUrl: string): Promise<void> {
-    const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
+  async disableOne(context: Context, bookSourceUrl: string): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       await BookSourceDao.enable(context, bookSourceUrl, false);
-      for (let index = 0; index < BookSourceRepository.cachedRules.length; index++) {
-        const rule = BookSourceRepository.cachedRules[index];
+      for (let index = 0; index < this.cachedRules.length; index++) {
+        const rule = this.cachedRules[index];
         if (rule !== undefined && rule.bookSourceUrl === bookSourceUrl) {
           rule.enabled = false;
         }
       }
     });
-    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -95,13 +95,13 @@ export class BookSourceRepository {
    * 删除一条书源，对应上游 `SourceHelp.deleteBookSource(key)` 的第一步
    * （`bookSourceDao.delete(key)`）；源级变量的清理由调用方一并处理。
    */
-  static async deleteOne(context: Context, bookSourceUrl: string): Promise<void> {
-    const operation = BookSourceRepository.saveQueue.then(async (): Promise<void> => {
+  async deleteOne(context: Context, bookSourceUrl: string): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       await BookSourceDao.deleteByKey(context, bookSourceUrl);
-      BookSourceRepository.cachedRules = BookSourceRepository.cachedRules.filter(
+      this.cachedRules = this.cachedRules.filter(
         (rule: BookSource) => rule.bookSourceUrl !== bookSourceUrl);
     });
-    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -112,7 +112,7 @@ export class BookSourceRepository {
    * 必须查库而不是读缓存：置顶要拿「此刻」的最小值，缓存可能落后于别处写入，
    * 落后一步就会算出与现有行相同的顺序值。
    */
-  static async minOrder(context: Context): Promise<number> {
+  async minOrder(context: Context): Promise<number> {
     return await BookSourceDao.minOrder(context);
   }
 
@@ -123,7 +123,7 @@ export class BookSourceRepository {
    * 因此这里用 BookSourceCodec.stringify 逐条还原成上游形状，再拼成数组。
    * 输出用 2 空格缩进、逗号后换行，与 GSON 的 prettyPrinting 一致。
    */
-  static exportRules(rules: BookSource[]): string {
+  exportRules(rules: BookSource[]): string {
     if (rules.length === 0) { return '[]'; }
     const parts: string[] = [];
     for (let index = 0; index < rules.length; index++) {
@@ -140,20 +140,20 @@ export class BookSourceRepository {
    * 合并导入：同主键覆盖、其余新增，非法主键计 skipped 后跳过。
    * keep 为真时保留本地已有条目的对应字段（P6 导入对话框三开关），默认全部覆盖。
    */
-  static async importRules(context: Context, incoming: BookSource[], keep?: BookSourceImportKeep): Promise<BookSourceImportOutcome> {
-    const next: BookSource[] = BookSourceRepository.copyRules(BookSourceRepository.cachedRules);
+  async importRules(context: Context, incoming: BookSource[], keep?: BookSourceImportKeep): Promise<BookSourceImportOutcome> {
+    const next: BookSource[] = this.copyRules(this.cachedRules);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((rule: BookSource) => {
-      if (!BookSourceRepository.isRule(rule)) {
+      if (!this.isRule(rule)) {
         skipped += 1;
         return;
       }
       const existingIndex = next.findIndex((item: BookSource) => item.bookSourceUrl === rule.bookSourceUrl);
       if (existingIndex >= 0) {
         const existing = next[existingIndex];
-        const merged = BookSourceRepository.applyKeep(rule, existing, keep);
+        const merged = this.applyKeep(rule, existing, keep);
         next[existingIndex] = merged;
         updated += 1;
       } else {
@@ -164,7 +164,7 @@ export class BookSourceRepository {
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await BookSourceRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
@@ -172,9 +172,9 @@ export class BookSourceRepository {
    * 把本地已有值写回导入条目（对齐上游导入对话框保留项）。
    * 现在每个字段都是真列，保留就是逐字段覆盖，不需要再回写 JSON。
    */
-  private static applyKeep(incoming: BookSource, existing: BookSource, keep?: BookSourceImportKeep): BookSource {
+  private applyKeep(incoming: BookSource, existing: BookSource, keep?: BookSourceImportKeep): BookSource {
     if (keep === undefined) { return incoming; }
-    const result: BookSource = BookSourceRepository.copyRule(incoming);
+    const result: BookSource = this.copyRule(incoming);
     if (keep.keepName === true) {
       result.bookSourceName = existing.bookSourceName;
     }
@@ -190,8 +190,8 @@ export class BookSourceRepository {
   }
 
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
-  static save(context: Context, rules: BookSource[]): Promise<BookSource[]> {
-    const operation = BookSourceRepository.saveQueue.then(async (): Promise<BookSource[]> => {
+  save(context: Context, rules: BookSource[]): Promise<BookSource[]> {
+    const operation = this.saveQueue.then(async (): Promise<BookSource[]> => {
       try {
         await RdbQuery.inTransaction(context, async () => {
           await BookSourceDao.deleteAll(context);
@@ -201,15 +201,15 @@ export class BookSourceRepository {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`书源写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      BookSourceRepository.cachedRules = BookSourceRepository.copyRules(rules);
-      return BookSourceRepository.copyRules(rules);
+      this.cachedRules = this.copyRules(rules);
+      return this.copyRules(rules);
     });
-    BookSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。 */
-  private static copyRule(rule: BookSource): BookSource {
+  private copyRule(rule: BookSource): BookSource {
     return {
       bookSourceUrl: rule.bookSourceUrl,
       bookSourceName: rule.bookSourceName,
@@ -247,11 +247,11 @@ export class BookSourceRepository {
     };
   }
 
-  private static copyRules(rules: BookSource[]): BookSource[] {
-    return rules.map((rule: BookSource) => BookSourceRepository.copyRule(rule));
+  private copyRules(rules: BookSource[]): BookSource[] {
+    return rules.map((rule: BookSource) => this.copyRule(rule));
   }
 
-  private static isRule(value: BookSource): boolean {
+  private isRule(value: BookSource): boolean {
     return value !== null && value !== undefined && typeof value === 'object' && typeof value.bookSourceUrl === 'string' && value.bookSourceUrl.length > 0;
   }
 }

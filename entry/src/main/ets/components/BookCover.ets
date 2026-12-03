@@ -8,6 +8,7 @@ import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
 import { NetworkProbe } from '../lib/NetworkProbe';
 import { COVER_CACHE_VERSION_KEY, CoverCacheService } from '../data/CoverCacheService';
 import { LABEL_SMALL } from './typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 无封面文字的绘制上下文；每个 BookCover 各持一份，避免多本共享导致互相覆盖。 */
 const COVER_TEXT_CANVAS_SETTINGS: RenderingContextSettings = new RenderingContextSettings(true);
@@ -247,14 +248,14 @@ export struct BookCover {
       const seed = this.book.title.length > 0
         ? this.book.title
         : this.book.author.length > 0 ? this.book.author : this.book.contentPath ?? '';
-      return CoverAlbumRepository.defaultCoverPath(this.isNight, seed);
+      return appContainer().coverAlbum.defaultCoverPath(this.isNight, seed);
     }
     if (this.coverSettings.useDefaultCover) {
       // seed 口径照上游：书名优先，其次作者，最后封面路径（三者都空时是空串）。
       const seed = this.book.title.length > 0
         ? this.book.title
         : this.book.author.length > 0 ? this.book.author : (resolvedUri ?? '');
-      return CoverAlbumRepository.defaultCoverPath(this.isNight, seed);
+      return appContainer().coverAlbum.defaultCoverPath(this.isNight, seed);
     }
     const uri = resolvedUri;
     if (uri === undefined) { return ''; }
@@ -487,10 +488,10 @@ export struct BookCover {
           .blur(this.lockedBlur)
       }
       Column() {
-        if (this.showChapterBadge || BookRepository.isBodyMissing(this.book)
+        if (this.showChapterBadge || appContainer().book.isBodyMissing(this.book)
           || (this.badgeText.length === 0 && this.book.chapterCount !== undefined)) {
           Row() {
-            if (BookRepository.isBodyMissing(this.book)) {
+            if (appContainer().book.isBodyMissing(this.book)) {
               Text('缺正文').fontSize(LABEL_SMALL).fontColor('#FFE0DC')
                 .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                 .backgroundColor('#8B3A3A').borderRadius(5)

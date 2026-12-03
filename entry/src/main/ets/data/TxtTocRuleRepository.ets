@@ -33,35 +33,35 @@ export interface TxtTocRuleSelection {
  * - 规则按 serialNumber 升序参与匹配，命中数相等时低序号优先。
  */
 export class TxtTocRuleRepository {
-  private static readonly preferenceName: string = 'legado_txt_toc_rules';
-  private static readonly preferenceKey: string = 'rules_v1';
+  private readonly preferenceName: string = 'legado_txt_toc_rules';
+  private readonly preferenceKey: string = 'rules_v1';
   /** 认定一条规则命中所需要的最少章节样匹配数，与上游 MIN_TXT_TOC_CHAPTER_MATCHES 一致。 */
-  static readonly minimumChapterMatches: number = 2;
+  readonly minimumChapterMatches: number = 2;
   /** 相邻两次匹配之间至少相隔的字符数，与上游 countChapterLikeMatches 的 minGap 一致。 */
-  static readonly minimumMatchGap: number = 1000;
+  readonly minimumMatchGap: number = 1000;
   /** 导入文件大小上限，防止误选大文件占满内存。 */
-  private static readonly maximumImportBytes: number = 8 * 1024 * 1024;
-  private static cachedRules: TxtTocRule[] = [];
+  private readonly maximumImportBytes: number = 8 * 1024 * 1024;
+  private cachedRules: TxtTocRule[] = [];
 
-  static getAll(): TxtTocRule[] {
-    return TxtTocRuleRepository.cachedRules.map((rule: TxtTocRule) => TxtTocRuleRepository.copyRule(rule));
+  getAll(): TxtTocRule[] {
+    return this.cachedRules.map((rule: TxtTocRule) => this.copyRule(rule));
   }
 
   /** 按 id 取单条规则，供编辑页回填；找不到返回 undefined。 */
-  static findById(id: number): TxtTocRule | undefined {
-    const found = TxtTocRuleRepository.cachedRules.find((rule: TxtTocRule) => rule.id === id);
-    return found === undefined ? undefined : TxtTocRuleRepository.copyRule(found);
+  findById(id: number): TxtTocRule | undefined {
+    const found = this.cachedRules.find((rule: TxtTocRule) => rule.id === id);
+    return found === undefined ? undefined : this.copyRule(found);
   }
 
   /** 只取启用的规则，按 serialNumber 升序；匹配与阅读链路都用这一份。 */
-  static getEnabled(): TxtTocRule[] {
-    return TxtTocRuleRepository.cachedRules
+  getEnabled(): TxtTocRule[] {
+    return this.cachedRules
       .filter((rule: TxtTocRule) => rule.enable && rule.chapterRule.trim().length > 0)
-      .map((rule: TxtTocRule) => TxtTocRuleRepository.copyRule(rule));
+      .map((rule: TxtTocRule) => this.copyRule(rule));
   }
 
   /** 将 Android/Java 正则开头的 (?i)、(?m)、(?im) 转成 JS RegExp flags。 */
-  static compileRegex(pattern: string, baseFlags: string = 'm'): RegExp {
+  compileRegex(pattern: string, baseFlags: string = 'm'): RegExp {
     const inline = /^\(\?([ims]+)\)/.exec(pattern);
     let source = pattern;
     let flags = baseFlags;
@@ -76,9 +76,9 @@ export class TxtTocRuleRepository {
     return new RegExp(source, flags);
   }
 
-  static isValidRegex(pattern: string, flags: string = 'm'): boolean {
+  isValidRegex(pattern: string, flags: string = 'm'): boolean {
     try {
-      TxtTocRuleRepository.compileRegex(pattern, flags);
+      this.compileRegex(pattern, flags);
       return true;
     } catch (_) {
       return false;
@@ -90,50 +90,50 @@ export class TxtTocRuleRepository {
    * DB 读失败时缓存留空并记日志，不再回退 preferences 老键
    * （老数据已由 RdbCleanup 清掉，回退只会读到空）。
    */
-  static async load(context: Context): Promise<TxtTocRule[]> {
+  async load(context: Context): Promise<TxtTocRule[]> {
     try {
-      TxtTocRuleRepository.cachedRules = await TxtTocRuleDao.all(context);
+      this.cachedRules = await TxtTocRuleDao.all(context);
     } catch (error) {
       console.error(`目录规则读取失败：${error instanceof Error ? error.message : String(error)}`);
-      TxtTocRuleRepository.cachedRules = [];
+      this.cachedRules = [];
     }
     // 规则表为空时自动灌入内置规则库，对齐上游 TextFile.getTocRules()：
     // 用户把规则删空后，下一次开书仍按内置规则切章，而不是退回按字数硬切。
-    if (TxtTocRuleRepository.cachedRules.length === 0) {
-      await TxtTocRuleRepository.seedBuiltinRules(context);
+    if (this.cachedRules.length === 0) {
+      await this.seedBuiltinRules(context);
     }
-    return TxtTocRuleRepository.getAll();
+    return this.getAll();
   }
 
   /**
    * 表为空时灌内置规则，只在 load 读到空表时调用一次。
    * 灌完不弹提示：这是自愈行为，不是用户发起的导入。
    */
-  private static async seedBuiltinRules(context: Context): Promise<void> {
+  private async seedBuiltinRules(context: Context): Promise<void> {
     try {
-      const builtin = TxtTocRuleRepository.loadBuiltinRules(context);
+      const builtin = this.loadBuiltinRules(context);
       if (builtin.length === 0) { return; }
-      await TxtTocRuleRepository.importRules(context, builtin);
+      await this.importRules(context, builtin);
     } catch (error) {
       console.error(`内置目录规则灌入失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   /** 从 preferences 老键读一次，只作为搬迁来源与 DB 读失败时的兜底。 */
-  private static async loadFromPreferences(context: Context): Promise<void> {
+  private async loadFromPreferences(context: Context): Promise<void> {
     try {
-      const store = await preferences.getPreferences(context, TxtTocRuleRepository.preferenceName);
-      const raw = await store.get(TxtTocRuleRepository.preferenceKey, '[]');
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const raw = await store.get(this.preferenceKey, '[]');
       if (typeof raw !== 'string') {
-        TxtTocRuleRepository.cachedRules = [];
+        this.cachedRules = [];
       } else {
         const parsed: TxtTocRule[] = JSON.parse(raw);
-        TxtTocRuleRepository.cachedRules = parsed
-          .filter((item: TxtTocRule) => TxtTocRuleRepository.isRule(item))
-          .map((rule: TxtTocRule) => TxtTocRuleRepository.normalize(rule));
+        this.cachedRules = parsed
+          .filter((item: TxtTocRule) => this.isRule(item))
+          .map((rule: TxtTocRule) => this.normalize(rule));
       }
     } catch (_) {
-      TxtTocRuleRepository.cachedRules = [];
+      this.cachedRules = [];
     }
   }
 
@@ -142,24 +142,24 @@ export class TxtTocRuleRepository {
    * 搬迁是唯一会整批重排 serialNumber 的场景（对齐上游 updateAllOrders）。
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管。
    */
-  static async migrateFromPreferences(context: Context): Promise<void> {
-    await TxtTocRuleRepository.loadFromPreferences(context);
-    const legacy = TxtTocRuleRepository.cachedRules;
+  async migrateFromPreferences(context: Context): Promise<void> {
+    await this.loadFromPreferences(context);
+    const legacy = this.cachedRules;
     if (legacy.length === 0) { return; }
     await TxtTocRuleDao.deleteAll(context);
     const rows: TxtTocRule[] = [];
     for (let index = 0; index < legacy.length; index++) {
       const item = legacy[index];
       if (item === undefined) { continue; }
-      const copy = TxtTocRuleRepository.copyRule(item);
+      const copy = this.copyRule(item);
       copy.serialNumber = index;
       rows.push(copy);
     }
     if (rows.length > 0) {
       await TxtTocRuleDao.insert(context, rows);
     }
-    TxtTocRuleRepository.cachedRules = legacy.map((rule: TxtTocRule, index: number) => {
-      const copy = TxtTocRuleRepository.copyRule(rule);
+    this.cachedRules = legacy.map((rule: TxtTocRule, index: number) => {
+      const copy = this.copyRule(rule);
       copy.serialNumber = index;
       return copy;
     });
@@ -169,8 +169,8 @@ export class TxtTocRuleRepository {
    * 保存一条规则：同 id 覆盖，否则追加。
    * 正则语法错误直接抛错，由调用方提示，不静默存入一条永远无法生效的规则。
    */
-  static async save(context: Context, rule: TxtTocRule): Promise<void> {
-    if (!TxtTocRuleRepository.isRule(rule)) {
+  async save(context: Context, rule: TxtTocRule): Promise<void> {
+    if (!this.isRule(rule)) {
       throw new Error('TXT 目录规则无效');
     }
     const pattern = rule.chapterRule.trim();
@@ -178,55 +178,55 @@ export class TxtTocRuleRepository {
     if (pattern.length === 0 && !emptyDefaultRule) {
       throw new Error('章节正则不能为空');
     }
-    if (pattern.length > 0 && !TxtTocRuleRepository.isValidRegex(pattern, 'm')) {
+    if (pattern.length > 0 && !this.isValidRegex(pattern, 'm')) {
       throw new Error('章节正则格式无效');
     }
     const volumePattern = rule.volumeRule.trim();
     if (volumePattern.length > 0) {
-      if (!TxtTocRuleRepository.isValidRegex(volumePattern, 'm')) {
+      if (!this.isValidRegex(volumePattern, 'm')) {
         throw new Error('分卷正则格式无效');
       }
     }
-    const existingIndex = TxtTocRuleRepository.cachedRules.findIndex((item: TxtTocRule) => item.id === rule.id);
+    const existingIndex = this.cachedRules.findIndex((item: TxtTocRule) => item.id === rule.id);
     if (existingIndex >= 0) {
       // 同 id 覆盖：只写这一行，serialNumber 沿用原有排序位置。
-      const merged = TxtTocRuleRepository.normalize(rule);
-      merged.serialNumber = TxtTocRuleRepository.cachedRules[existingIndex].serialNumber;
+      const merged = this.normalize(rule);
+      merged.serialNumber = this.cachedRules[existingIndex].serialNumber;
       await TxtTocRuleDao.insert(context, [merged]);
-      const next = [...TxtTocRuleRepository.cachedRules];
+      const next = [...this.cachedRules];
       next[existingIndex] = merged;
-      TxtTocRuleRepository.cachedRules = next;
+      this.cachedRules = next;
     } else {
-      const added = TxtTocRuleRepository.normalize(rule);
-      added.serialNumber = TxtTocRuleRepository.cachedRules.length;
+      const added = this.normalize(rule);
+      added.serialNumber = this.cachedRules.length;
       await TxtTocRuleDao.insert(context, [added]);
-      TxtTocRuleRepository.cachedRules = [...TxtTocRuleRepository.cachedRules, added];
+      this.cachedRules = [...this.cachedRules, added];
     }
   }
 
-  static async remove(context: Context, id: number): Promise<void> {
-    const target = TxtTocRuleRepository.cachedRules.find((rule: TxtTocRule) => rule.id === id);
+  async remove(context: Context, id: number): Promise<void> {
+    const target = this.cachedRules.find((rule: TxtTocRule) => rule.id === id);
     if (target !== undefined) {
       await TxtTocRuleDao.delete(context, [target]);
     }
-    TxtTocRuleRepository.cachedRules =
-      TxtTocRuleRepository.cachedRules.filter((rule: TxtTocRule) => rule.id !== id);
+    this.cachedRules =
+      this.cachedRules.filter((rule: TxtTocRule) => rule.id !== id);
   }
 
   /**
    * 批量删除。
    * @returns 实际删除的条数，用于区分「没选中」与「选中项已不存在」。
    */
-  static async removeBatch(context: Context, ids: number[]): Promise<number> {
+  async removeBatch(context: Context, ids: number[]): Promise<number> {
     if (ids.length === 0) {
       return 0;
     }
-    const next = TxtTocRuleRepository.cachedRules.filter((rule: TxtTocRule) => !ids.includes(rule.id));
-    const removed = TxtTocRuleRepository.cachedRules.length - next.length;
+    const next = this.cachedRules.filter((rule: TxtTocRule) => !ids.includes(rule.id));
+    const removed = this.cachedRules.length - next.length;
     if (removed === 0) {
       return 0;
     }
-    const rows: TxtTocRule[] = TxtTocRuleRepository.cachedRules.filter((rule: TxtTocRule) => ids.includes(rule.id));
+    const rows: TxtTocRule[] = this.cachedRules.filter((rule: TxtTocRule) => ids.includes(rule.id));
     try {
       await RdbQuery.inTransaction(context, async () => {
         await TxtTocRuleDao.delete(context, rows);
@@ -234,17 +234,17 @@ export class TxtTocRuleRepository {
     } catch (error) {
       throw new Error(`TXT 目录规则删除失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    TxtTocRuleRepository.cachedRules = next;
+    this.cachedRules = next;
     return removed;
   }
 
-  static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
+  async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
     await TxtTocRuleDao.setEnabled(context, id, enabled);
-    TxtTocRuleRepository.cachedRules = TxtTocRuleRepository.cachedRules.map((rule: TxtTocRule) => {
+    this.cachedRules = this.cachedRules.map((rule: TxtTocRule) => {
       if (rule.id !== id) {
         return rule;
       }
-      const copy = TxtTocRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.enable = enabled;
       return copy;
     });
@@ -254,15 +254,15 @@ export class TxtTocRuleRepository {
    * 批量启用/停用。
    * @returns 实际改变的条数，避免把「本来就是这个状态」算作本次结果。
    */
-  static async setEnabledBatch(context: Context, ids: number[], enabled: boolean): Promise<number> {
+  async setEnabledBatch(context: Context, ids: number[], enabled: boolean): Promise<number> {
     if (ids.length === 0) {
       return 0;
     }
     const changedIds: number[] = [];
-    const next = TxtTocRuleRepository.cachedRules.map((rule: TxtTocRule) => {
+    const next = this.cachedRules.map((rule: TxtTocRule) => {
       if (ids.includes(rule.id) && rule.enable !== enabled) {
         changedIds.push(rule.id);
-        const copy = TxtTocRuleRepository.copyRule(rule);
+        const copy = this.copyRule(rule);
         copy.enable = enabled;
         return copy;
       }
@@ -280,7 +280,7 @@ export class TxtTocRuleRepository {
     } catch (error) {
       throw new Error(`TXT 目录规则启停失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    TxtTocRuleRepository.cachedRules = next;
+    this.cachedRules = next;
     return changedIds.length;
   }
 
@@ -288,35 +288,35 @@ export class TxtTocRuleRepository {
    * 把规则移动到指定位置，用于排序与拖拽。
    * 落位后重排 serialNumber，让存储顺序与匹配优先级保持一致。
    */
-  static async moveRule(context: Context, fromId: number, toIndex: number): Promise<void> {
-    const fromIndex = TxtTocRuleRepository.cachedRules.findIndex((rule: TxtTocRule) => rule.id === fromId);
+  async moveRule(context: Context, fromId: number, toIndex: number): Promise<void> {
+    const fromIndex = this.cachedRules.findIndex((rule: TxtTocRule) => rule.id === fromId);
     if (fromIndex < 0) {
       return;
     }
-    const next = [...TxtTocRuleRepository.cachedRules];
+    const next = [...this.cachedRules];
     const moved = next.splice(fromIndex, 1)[0];
     const target = Math.max(0, Math.min(next.length, toIndex));
     next.splice(target, 0, moved);
-    await TxtTocRuleRepository.writeOrders(context, next);
+    await this.writeOrders(context, next);
   }
 
   /**
    * 把规则移到列表最前或最后，对应上游条目下拉的置顶/置底。
    * 与 moveRule 一样重排 serialNumber。
    */
-  static async moveToEdge(context: Context, id: number, toTop: boolean): Promise<boolean> {
-    const index = TxtTocRuleRepository.cachedRules.findIndex((rule: TxtTocRule) => rule.id === id);
+  async moveToEdge(context: Context, id: number, toTop: boolean): Promise<boolean> {
+    const index = this.cachedRules.findIndex((rule: TxtTocRule) => rule.id === id);
     if (index < 0) {
       return false;
     }
-    const next = [...TxtTocRuleRepository.cachedRules];
+    const next = [...this.cachedRules];
     const moved = next.splice(index, 1)[0];
     if (toTop) {
       next.unshift(moved);
     } else {
       next.push(moved);
     }
-    await TxtTocRuleRepository.writeOrders(context, next);
+    await this.writeOrders(context, next);
     return true;
   }
 
@@ -324,20 +324,20 @@ export class TxtTocRuleRepository {
    * 批量导入：同 id 或同章节正则视为同一条，命中时保留已有 id 覆盖其余字段。
    * 非法正则条目计入 skipped 后跳过，不因为一条坏规则丢掉整份文件。
    */
-  static async importRules(context: Context, incoming: TxtTocRule[]): Promise<TxtTocRuleImportOutcome> {
-    const next = [...TxtTocRuleRepository.cachedRules];
+  async importRules(context: Context, incoming: TxtTocRule[]): Promise<TxtTocRuleImportOutcome> {
+    const next = [...this.cachedRules];
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((rule: TxtTocRule) => {
-      if (!TxtTocRuleRepository.isRule(rule)) {
+      if (!this.isRule(rule)) {
         skipped += 1;
         return;
       }
       const pattern = rule.chapterRule.trim();
       const emptyDefaultRule = pattern.length === 0 && rule.name.trim() === '默认分章规则';
       if ((pattern.length === 0 && !emptyDefaultRule) ||
-        (pattern.length > 0 && !TxtTocRuleRepository.isValidRegex(pattern, 'm'))) {
+        (pattern.length > 0 && !this.isValidRegex(pattern, 'm'))) {
         skipped += 1;
         return;
       }
@@ -345,13 +345,13 @@ export class TxtTocRuleRepository {
         (pattern.length > 0 && item.chapterRule.trim() === pattern) ||
         (emptyDefaultRule && item.chapterRule.trim().length === 0 && item.name.trim() === '默认分章规则'));
       if (existingIndex >= 0) {
-        const merged = TxtTocRuleRepository.normalize(rule);
+        const merged = this.normalize(rule);
         merged.id = next[existingIndex].id;
         merged.serialNumber = next[existingIndex].serialNumber;
         next[existingIndex] = merged;
         updated += 1;
       } else {
-        next.push(TxtTocRuleRepository.normalize(rule));
+        next.push(this.normalize(rule));
         added += 1;
       }
     });
@@ -374,7 +374,7 @@ export class TxtTocRuleRepository {
     } catch (error) {
       throw new Error(`TXT 目录规则导入失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    TxtTocRuleRepository.cachedRules = next;
+    this.cachedRules = next;
     return { added: added, updated: updated, skipped: skipped };
   }
 
@@ -382,9 +382,9 @@ export class TxtTocRuleRepository {
    * 按数组顺序重写 serialNumber，只更新序号真的变了的行。
    * 对齐上游 TxtTocRuleDao.updateAllOrders（逐条 updateOrder）。
    */
-  private static async writeOrders(context: Context, rules: TxtTocRule[]): Promise<void> {
+  private async writeOrders(context: Context, rules: TxtTocRule[]): Promise<void> {
     const ordered = rules.map((rule: TxtTocRule, index: number) => {
-      const copy = TxtTocRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.serialNumber = index;
       return copy;
     });
@@ -402,16 +402,16 @@ export class TxtTocRuleRepository {
     } catch (error) {
       throw new Error(`TXT 目录规则排序失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    TxtTocRuleRepository.cachedRules = ordered;
+    this.cachedRules = ordered;
   }
 
   /**
    * 导出为与上游 txtTocRule.json 一致的 JSON 数组。
    * 字段名用 chapterRule/volumeRule/example/serialNumber/enable，Android 端可直接读回。
    */
-  static exportRules(rules: TxtTocRule[]): string {
+  exportRules(rules: TxtTocRule[]): string {
     const ordered: TxtTocRule[] = rules.map((rule: TxtTocRule, index: number) => {
-      const copy = TxtTocRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.serialNumber = index;
       return copy;
     });
@@ -425,7 +425,7 @@ export class TxtTocRuleRepository {
    * 注意：选择器返回的是 docs:// 授权 URI，必须先 openSync 拿到 fd 再读，
    * 直接对 URI 调 readTextSync 在部分设备上会失败。
    */
-  static async pickImportFile(context: Context): Promise<string> {
+  async pickImportFile(context: Context): Promise<string> {
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['TXT 目录规则|.json', '文本规则|.txt'];
     options.maxSelectNumber = 1;
@@ -440,7 +440,7 @@ export class TxtTocRuleRepository {
       if (size <= 0) {
         throw new Error('规则文件为空');
       }
-      if (size > TxtTocRuleRepository.maximumImportBytes) {
+      if (size > this.maximumImportBytes) {
         throw new Error('规则文件超过 8 MB');
       }
       const buffer = new ArrayBuffer(size);
@@ -456,7 +456,7 @@ export class TxtTocRuleRepository {
    * 弹出保存对话框写入导出文本。
    * @returns 是否真的写入了文件；用户取消返回 false。
    */
-  static async saveExportFile(context: Context, content: string): Promise<boolean> {
+  async saveExportFile(context: Context, content: string): Promise<boolean> {
     const options = new picker.DocumentSaveOptions();
     options.newFileNames = [`txtTocRule-${Date.now()}.json`];
     options.fileSuffixChoices = ['JSON 规则|.json'];
@@ -483,12 +483,12 @@ export class TxtTocRuleRepository {
    * 上游在全部规则里找 chapterRule 完全相同的那条（含已禁用的）：分卷正则跟着章节正则走，
    * 书里只缓存章节正则，所以每次都要反查回来。找不到或正则非法时返回空串，表示不分卷。
    */
-  static resolveVolumeRule(chapterRule: string): string {
+  resolveVolumeRule(chapterRule: string): string {
     const pattern = chapterRule.trim();
     if (pattern.length === 0) {
       return '';
     }
-    const rules = TxtTocRuleRepository.getAll();
+    const rules = this.getAll();
     for (let index = 0; index < rules.length; index++) {
       const rule = rules[index];
       if (rule.chapterRule.trim() !== pattern) {
@@ -499,7 +499,7 @@ export class TxtTocRuleRepository {
         return '';
       }
       try {
-        TxtTocRuleRepository.compileRegex(volumeRule, 'm');
+        this.compileRegex(volumeRule, 'm');
       } catch (_) {
         // 分卷正则语法错误只影响分卷，不该让整条目录规则失效。
         return '';
@@ -516,7 +516,7 @@ export class TxtTocRuleRepository {
    * 它本身仍是章节（有起点、有正文），只是目录页把它当作卷头渲染。
    * 没有分卷正则时全部返回 false。
    */
-  static markVolumeTitles(titles: string[], volumeRule: string): boolean[] {
+  markVolumeTitles(titles: string[], volumeRule: string): boolean[] {
     const flags: boolean[] = [];
     const pattern = volumeRule.trim();
     if (pattern.length === 0) {
@@ -527,7 +527,7 @@ export class TxtTocRuleRepository {
     }
     let regex: RegExp;
     try {
-      regex = TxtTocRuleRepository.compileRegex(pattern, 'm');
+      regex = this.compileRegex(pattern, 'm');
     } catch (_) {
       for (let index = 0; index < titles.length; index++) {
         flags.push(false);
@@ -546,27 +546,27 @@ export class TxtTocRuleRepository {
    * 实现对齐上游 selectTxtTocRule：倒序遍历（低序号优先），命中数严格大于当前最大值才替换，
    * 因此命中数相等时先参与的高序号被后到的低序号覆盖。
    */
-  static selectForSample(sample: string): TxtTocRuleSelection {
+  selectForSample(sample: string): TxtTocRuleSelection {
     // 样本必须先统一行尾：ArkTS 的正则在多行模式下只把 \n 当作行终止符，
     // $ 不会匹配到 \r 之前，而 Windows 文本每行都以 \r\n 结尾。
     // 不归一的话，所有以 `.{0,30}$` 收尾的内置规则在 CRLF 文本上都会 0 命中，
     // 书会被误判成「没有可用目录规则」而退回按字数分章。
     // 章节切分本身不受影响：splitChapterStarts 逐行处理时已经去掉了行尾 \r。
     const normalized = sample.indexOf('\r') >= 0 ? sample.replace(/\r\n?/g, '\n') : sample;
-    const rules = TxtTocRuleRepository.getEnabled();
-    let maxMatches = TxtTocRuleRepository.minimumChapterMatches;
+    const rules = this.getEnabled();
+    let maxMatches = this.minimumChapterMatches;
     let best: TxtTocRule | undefined = undefined;
     let bestMatches = 0;
     for (let index = rules.length - 1; index >= 0; index--) {
       const rule = rules[index];
       let pattern: RegExp;
       try {
-        pattern = TxtTocRuleRepository.compileRegex(rule.chapterRule, 'gm');
+        pattern = this.compileRegex(rule.chapterRule, 'gm');
       } catch (_) {
         // 语法错误的规则直接跳过，不影响其余规则参与匹配。
         continue;
       }
-      const matches = TxtTocRuleRepository.countChapterLikeMatches(pattern, normalized);
+      const matches = this.countChapterLikeMatches(pattern, normalized);
       if (matches >= maxMatches) {
         maxMatches = matches;
         best = rule;
@@ -581,7 +581,7 @@ export class TxtTocRuleRepository {
    * 空匹配（如 (?=…) 或空正则）不构成章节，直接跳过；
    * 与上一处计数的间隔不超过 minimumMatchGap 的匹配也不计数。
    */
-  static countChapterLikeMatches(pattern: RegExp, sample: string): number {
+  countChapterLikeMatches(pattern: RegExp, sample: string): number {
     let start = 0;
     let count = 0;
     let match = pattern.exec(sample);
@@ -589,7 +589,7 @@ export class TxtTocRuleRepository {
       const value = match[0];
       if (value.length > 0) {
         const matchStart = match.index;
-        if (start === 0 || matchStart - start > TxtTocRuleRepository.minimumMatchGap) {
+        if (start === 0 || matchStart - start > this.minimumMatchGap) {
           count += 1;
           start = matchStart + value.length;
         }
@@ -616,14 +616,14 @@ export class TxtTocRuleRepository {
    * 内置规则「目录(去空白)」靠 (?<=[　\s]) 识别「　第1章」这类带缩进的标题，
    * trim 掉前导空白会让这条规则永远匹配不到。
    */
-  static splitChapterStarts(content: string, chapterRule: string): number[] {
+  splitChapterStarts(content: string, chapterRule: string): number[] {
     const pattern = chapterRule.trim();
     if (pattern.length === 0) {
       return [];
     }
     let regex: RegExp;
     try {
-      regex = TxtTocRuleRepository.compileRegex(pattern, 'm');
+      regex = this.compileRegex(pattern, 'm');
     } catch (_) {
       return [];
     }
@@ -651,14 +651,14 @@ export class TxtTocRuleRepository {
    * `line.trim().length > 0` 前置过滤），区别只是不要求整本正文在内存里。
    * 规则为空或编译失败时返回恒 false，与 `splitChapterStarts` 返回空数组等价。
    */
-  static compileTitleMatcher(chapterRule: string): (line: string) => boolean {
+  compileTitleMatcher(chapterRule: string): (line: string) => boolean {
     const pattern = chapterRule.trim();
     if (pattern.length === 0) {
       return (_line: string): boolean => false;
     }
     let regex: RegExp;
     try {
-      regex = TxtTocRuleRepository.compileRegex(pattern, 'm');
+      regex = this.compileRegex(pattern, 'm');
     } catch (_) {
       return (_line: string): boolean => false;
     }
@@ -675,20 +675,20 @@ export class TxtTocRuleRepository {
    * 读取打包在 rawfile 里的内置规则库。
    * 读不到或解析失败时返回空数组，由调用方提示，不阻断规则页其它操作。
    */
-  static loadBuiltinRules(context: Context): TxtTocRule[] {
+  loadBuiltinRules(context: Context): TxtTocRule[] {
     try {
       const bytes = context.resourceManager.getRawFileContentSync('txttoc/builtin-rules.json');
       const text = new util.TextDecoder('utf-8').decodeToString(bytes);
       const parsed: TxtTocRule[] = JSON.parse(text);
       return parsed
-        .filter((item: TxtTocRule) => TxtTocRuleRepository.isRule(item))
-        .map((rule: TxtTocRule) => TxtTocRuleRepository.normalize(rule));
+        .filter((item: TxtTocRule) => this.isRule(item))
+        .map((rule: TxtTocRule) => this.normalize(rule));
     } catch (_) {
       return [];
     }
   }
 
-  private static copyRule(rule: TxtTocRule): TxtTocRule {
+  private copyRule(rule: TxtTocRule): TxtTocRule {
     return {
       id: rule.id,
       name: rule.name,
@@ -701,7 +701,7 @@ export class TxtTocRuleRepository {
   }
 
   /** 补齐缺失字段并做类型收敛，避免旧数据或手工编辑的 JSON 把 undefined 带进匹配链路。 */
-  private static normalize(rule: TxtTocRule): TxtTocRule {
+  private normalize(rule: TxtTocRule): TxtTocRule {
     return {
       id: typeof rule.id === 'number' ? rule.id : Date.now(),
       name: typeof rule.name === 'string' ? rule.name : '',
@@ -713,7 +713,7 @@ export class TxtTocRuleRepository {
     };
   }
 
-  private static isRule(value: TxtTocRule): boolean {
+  private isRule(value: TxtTocRule): boolean {
     return value !== null && value !== undefined && typeof value.id === 'number' &&
       typeof value.name === 'string' && typeof value.chapterRule === 'string';
   }

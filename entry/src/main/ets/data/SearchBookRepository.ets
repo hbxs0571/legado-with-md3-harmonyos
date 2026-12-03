@@ -25,14 +25,14 @@ export class SearchBookRepository {
    * 正常链路里 type 由 `BookList.getSearchItem`（`BookList.kt:212`）按书源类型写好，
    * 图片源搜出来就是 64、音频源是 32，不再是「一律 8」。
    */
-  private static readonly typeText: number = 8;
+  private readonly typeText: number = 8;
   /** 上游 `init` 里的三个截断长度。 */
-  private static readonly kindLimit: number = 1000;
-  private static readonly introLimit: number = 5000;
-  private static readonly chapterTitleLimit: number = 200;
+  private readonly kindLimit: number = 1000;
+  private readonly introLimit: number = 5000;
+  private readonly chapterTitleLimit: number = 200;
 
   /** 串行化写入，避免同页多批结果互相覆盖。 */
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /**
    * 批量写入搜索结果（上游 `SaveSearchBooksUseCase.save(books)`）。
@@ -41,9 +41,9 @@ export class SearchBookRepository {
    * 与上游 `@Insert(onConflict = OnConflictStrategy.REPLACE)` 一致。
    * 没有 bookUrl 的条目直接跳过——它是主键，空值写进去会互相覆盖。
    */
-  static async save(context: Context, books: SearchBookItem[]): Promise<void> {
+  async save(context: Context, books: SearchBookItem[]): Promise<void> {
     if (books.length === 0) { return; }
-    const operation = SearchBookRepository.saveQueue.then(async (): Promise<void> => {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       const now = Date.now();
       const rows: SearchBook[] = [];
       for (let index = 0; index < books.length; index++) {
@@ -53,15 +53,15 @@ export class SearchBookRepository {
           bookUrl: book.bookUrl,
           origin: book.origin,
           originName: book.originName,
-          type: book.type === undefined ? SearchBookRepository.typeText : book.type,
+          type: book.type === undefined ? this.typeText : book.type,
           name: book.name,
           author: book.author,
-          kind: SearchBookRepository.clip(book.kind, SearchBookRepository.kindLimit),
+          kind: this.clip(book.kind, this.kindLimit),
           coverUrl: book.coverUrl,
-          intro: SearchBookRepository.clip(book.intro, SearchBookRepository.introLimit),
+          intro: this.clip(book.intro, this.introLimit),
           wordCount: book.wordCount,
           latestChapterTitle:
-            SearchBookRepository.clip(book.lastChapter, SearchBookRepository.chapterTitleLimit),
+            this.clip(book.lastChapter, this.chapterTitleLimit),
           tocUrl: book.tocUrl,
           time: now,
           // 搜索结果没有变量表与耗时数据，与上游新建实例的默认值一致
@@ -75,16 +75,16 @@ export class SearchBookRepository {
       if (rows.length === 0) { return; }
       await SearchBookDao.insert(context, rows);
     });
-    SearchBookRepository.saveQueue = operation.catch(() => {});
+    this.saveQueue = operation.catch(() => {});
     await operation;
   }
 
   /** 上游 `SearchBookDao.getSearchBook(bookUrl)`；没有返回 undefined。 */
-  static async get(context: Context, bookUrl: string): Promise<SearchBookItem | undefined> {
+  async get(context: Context, bookUrl: string): Promise<SearchBookItem | undefined> {
     if (bookUrl.length === 0) { return undefined; }
     try {
       const row = await SearchBookDao.getSearchBook(context, bookUrl);
-      return row === undefined ? undefined : SearchBookRepository.toItem(row);
+      return row === undefined ? undefined : this.toItem(row);
     } catch (error) {
       console.error(`搜索缓存读取失败：${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -92,12 +92,12 @@ export class SearchBookRepository {
   }
 
   /** 上游 `SearchBookDao.getFirstByNameAuthor`；没有返回 undefined。 */
-  static async firstByNameAuthor(
+  async firstByNameAuthor(
     context: Context, name: string, author: string
   ): Promise<SearchBookItem | undefined> {
     try {
       const row = await SearchBookDao.getFirstByNameAuthor(context, name, author);
-      return row === undefined ? undefined : SearchBookRepository.toItem(row);
+      return row === undefined ? undefined : this.toItem(row);
     } catch (error) {
       console.error(`搜索缓存读取失败：${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -105,7 +105,7 @@ export class SearchBookRepository {
   }
 
   /** 上游 `SearchBookDao.getEnableHasCover`：换封面面板用它列出候选封面。 */
-  static async enableHasCover(
+  async enableHasCover(
     context: Context, name: string, author: string
   ): Promise<SearchBookItem[]> {
     try {
@@ -114,7 +114,7 @@ export class SearchBookRepository {
       for (let index = 0; index < rows.length; index++) {
         const row = rows[index];
         if (row === undefined) { continue; }
-        books.push(SearchBookRepository.toItem(row));
+        books.push(this.toItem(row));
       }
       return books;
     } catch (error) {
@@ -127,22 +127,22 @@ export class SearchBookRepository {
    * 上游 `SearchBookDao.clearExpired(time)`。
    * 上游没有定时清理任务，只有备份恢复后按时间裁一次；本地同样只在需要时显式调用。
    */
-  static async clearExpired(context: Context, before: number): Promise<void> {
-    const operation = SearchBookRepository.saveQueue.then(async (): Promise<void> => {
+  async clearExpired(context: Context, before: number): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       await SearchBookDao.clearExpired(context, before);
     });
-    SearchBookRepository.saveQueue = operation.catch(() => {});
+    this.saveQueue = operation.catch(() => {});
     await operation;
   }
 
   /** 上游 `init` 的 `take(n)`；n <= 0 视为不截断（上游 take 对非正数返回空串，这里跟随）。 */
-  private static clip(value: string, limit: number): string {
+  private clip(value: string, limit: number): string {
     if (limit <= 0) { return ''; }
     return value.length > limit ? value.substring(0, limit) : value;
   }
 
   /** 把一行 searchBooks 读成 UI 层用的 SearchBookItem（字段名对齐 SourceModels）。 */
-  private static toItem(row: SearchBook): SearchBookItem {
+  private toItem(row: SearchBook): SearchBookItem {
     return {
       bookUrl: row.bookUrl,
       origin: row.origin,

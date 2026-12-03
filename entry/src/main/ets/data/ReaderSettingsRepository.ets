@@ -862,7 +862,7 @@ export function copyReaderBackgroundStyles(styles: ReaderBackgroundStyle[]): Rea
 }
 
 export class ReaderSettingsRepository {
-  private static readonly preferenceName: string = 'legado_reader_settings';
+  private readonly preferenceName: string = 'legado_reader_settings';
   /**
    * `adaptSpecialStyle` 的进程内快照，供拿不到 Context 的调用方同步读取。
    *
@@ -872,10 +872,10 @@ export class ReaderSettingsRepository {
    * 所以 `load`/`save` 各写一份到这里，读侧同步取——语义与上游单例一致，只是快照时机明确。
    * 默认 `true` 对齐上游 `ReadSettings.adaptSpecialStyle: Boolean = true`（`ReadSettings.kt:18`）。
    */
-  private static adaptSpecialStyleSnapshot: boolean = true;
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private adaptSpecialStyleSnapshot: boolean = true;
+  private saveQueue: Promise<void> = Promise.resolve();
 
-  static async load(context: Context): Promise<ReaderSettingsSnapshot> {
+  async load(context: Context): Promise<ReaderSettingsSnapshot> {
     const defaults: ReaderSettingsSnapshot = {
       paddingSettings: copyReaderPaddingSettings(DEFAULT_READER_PADDING_SETTINGS),
       headerMode: DEFAULT_READER_INFO_SETTINGS.headerMode,
@@ -1105,7 +1105,7 @@ export class ReaderSettingsRepository {
       eyeProtectionEndTime: '07:00'
     };
     try {
-      const store = await preferences.getPreferences(context, ReaderSettingsRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       const fontSizeValue = await store.get('fontSize', defaults.fontSize);
       const paragraphSpacingValue = await store.get('paragraphSpacing', defaults.paragraphSpacing);
       const lineSpacingValue = await store.get('lineSpacingExtra', defaults.lineSpacing);
@@ -1145,7 +1145,7 @@ export class ReaderSettingsRepository {
       const hasStoredPaperIndex = await store.has('paperIndex');
       const styleVersionValue = await store.get('paperStyleVersion', 0);
       const backgroundStylesValue = await store.get('backgroundStyles',
-        ReaderSettingsRepository.encodeBackgroundStyles(defaults.backgroundStyles));
+        this.encodeBackgroundStyles(defaults.backgroundStyles));
       const dayPaperIndexValue = await store.get('dayPaperIndex', paperIndexValue);
       const nightPaperIndexValue = await store.get('nightPaperIndex', paperIndexValue);
       const nightModeValue = await store.get('readerNightMode', defaults.readerNightMode);
@@ -1154,8 +1154,8 @@ export class ReaderSettingsRepository {
       const bottomIconStyleValue = await store.get('bottomIconStyle', defaults.bottomIconStyle);
       const bottomItemsPerRowValue = await store.get('bottomItemsPerRow', defaults.bottomItemsPerRow);
       const bottomRowCountValue = await store.get('bottomRowCount', defaults.bottomRowCount);
-      const bottomActionsValue = await store.get('bottomActions', ReaderSettingsRepository.encodeBottomActions(defaults.bottomActions));
-      const topActionsValue = await store.get('topActions', ReaderSettingsRepository.encodeTopActions(defaults.topActions));
+      const bottomActionsValue = await store.get('bottomActions', this.encodeBottomActions(defaults.bottomActions));
+      const topActionsValue = await store.get('topActions', this.encodeTopActions(defaults.topActions));
       const progressBehaviorValue = await store.get('progressBehavior', defaults.progressBehavior);
       const readSliderModeValue = await store.get('readSliderMode', defaults.readSliderMode);
       const pageTouchSlopValue = await store.get('pageTouchSlop', defaults.pageTouchSlop);
@@ -1239,7 +1239,7 @@ export class ReaderSettingsRepository {
     const readMenuFloatingIconLiquidGlassValue =
       await store.get('readMenuFloatingIconLiquidGlass', defaults.readMenuFloatingIconLiquidGlass);
     const floatingIconsValue =
-      await store.get('floatingIcons', ReaderSettingsRepository.encodeTopActions(defaults.floatingIcons));
+      await store.get('floatingIcons', this.encodeTopActions(defaults.floatingIcons));
     const titleBarCustomIconsValue = await store.get('titleBarCustomIcons', defaults.titleBarCustomIcons);
     const readMenuCustomIconsValue = await store.get('readMenuCustomIcons', defaults.readMenuCustomIcons);
     const readMenuLensRadiusValue = await store.get('readMenuLensRadius', defaults.readMenuLensRadius);
@@ -1338,10 +1338,10 @@ export class ReaderSettingsRepository {
       const paragraphIndent = typeof paragraphIndentValue === 'string' ? paragraphIndentValue : defaults.paragraphIndent;
       const textFont = typeof textFontValue === 'string' ? textFontValue : defaults.textFont;
       const titleFont = typeof titleFontValue === 'string' ? titleFontValue : defaults.titleFont;
-      const systemTypefaces = ReaderSettingsRepository.normalizeInteger(
+      const systemTypefaces = this.normalizeInteger(
         systemTypefacesValue, 0, 2, defaults.systemTypefaces);
       const textItalic = typeof textItalicValue === 'boolean' ? textItalicValue : defaults.textItalic;
-      const textBold = ReaderSettingsRepository.normalizeInteger(textBoldValue, 0, 1000, defaults.textBold);
+      const textBold = this.normalizeInteger(textBoldValue, 0, 1000, defaults.textBold);
       const textShadow = typeof textShadowValue === 'boolean' ? textShadowValue : defaults.textShadow;
       const shadowRadius = typeof shadowRadiusValue === 'number' && Number.isFinite(shadowRadiusValue)
         ? Math.max(0, Math.min(100, shadowRadiusValue)) : defaults.shadowRadius;
@@ -1349,44 +1349,44 @@ export class ReaderSettingsRepository {
         ? Math.max(-50, Math.min(50, shadowDxValue)) : defaults.shadowDx;
       const shadowDy = typeof shadowDyValue === 'number' && Number.isFinite(shadowDyValue)
         ? Math.max(-50, Math.min(50, shadowDyValue)) : defaults.shadowDy;
-      const textShadowColor = ReaderSettingsRepository.normalizeHexColor(
+      const textShadowColor = this.normalizeHexColor(
         textShadowColorValue, defaults.textShadowColor);
-      const textShadowColorN = ReaderSettingsRepository.normalizeHexColor(
+      const textShadowColorN = this.normalizeHexColor(
         textShadowColorNightValue, defaults.textShadowColorN);
       const underline = typeof underlineValue === 'boolean' ? underlineValue : defaults.underline;
       const dottedLine = typeof dottedLineValue === 'boolean' ? dottedLineValue : defaults.dottedLine;
-      const underlineColor = ReaderSettingsRepository.normalizeHexColor(
+      const underlineColor = this.normalizeHexColor(
         underlineColorValue, defaults.underlineColor);
-      const underlineColorNight = ReaderSettingsRepository.normalizeHexColor(
+      const underlineColorNight = this.normalizeHexColor(
         underlineColorNightValue, defaults.underlineColorNight);
       // 上游 UnderlineConfigSheet.kt:97-105 的线段高度上限是 20，本地原先只到 10。
-      const underlineHeight = ReaderSettingsRepository.normalizeInteger(
+      const underlineHeight = this.normalizeInteger(
         underlineHeightValue, 0, 20, defaults.underlineHeight);
-      const underlinePadding = ReaderSettingsRepository.normalizeInteger(
+      const underlinePadding = this.normalizeInteger(
         underlinePaddingValue, 0, 20, defaults.underlinePadding);
-      const dottedBase = ReaderSettingsRepository.normalizeInteger(
+      const dottedBase = this.normalizeInteger(
         dottedBaseValue, 0, 20, defaults.dottedBase);
-      const dottedRatio = ReaderSettingsRepository.normalizeInteger(
+      const dottedRatio = this.normalizeInteger(
         dottedRatioValue, 0, 20, defaults.dottedRatio);
       const textFullJustify = typeof textFullJustifyValue === 'boolean'
         ? textFullJustifyValue : defaults.textFullJustify;
       const textBottomJustify = typeof textBottomJustifyValue === 'boolean'
         ? textBottomJustifyValue : defaults.textBottomJustify;
-      const backgroundStyles = ReaderSettingsRepository.decodeBackgroundStyles(
+      const backgroundStyles = this.decodeBackgroundStyles(
         backgroundStylesValue, defaults.backgroundStyles);
       const storedPaperIndex = typeof paperIndexValue === 'number' && Number.isInteger(paperIndexValue)
         ? Math.max(0, Math.min(backgroundStyles.length - 1, paperIndexValue)) : defaults.paperIndex;
       const styleVersion = typeof styleVersionValue === 'number' ? styleVersionValue : 0;
       // 有旧数据（存过 paperIndex）且没做过迁移时才走旧索引映射；全新安装直接用默认下标。
       const initialPaperIndex = styleVersion >= 1 || !hasStoredPaperIndex
-        ? storedPaperIndex : ReaderSettingsRepository.migrateLegacyPaperIndex(storedPaperIndex);
+        ? storedPaperIndex : this.migrateLegacyPaperIndex(storedPaperIndex);
       const dayPaperIndex = styleVersion >= 1 && typeof dayPaperIndexValue === 'number' &&
         Number.isInteger(dayPaperIndexValue)
-        ? ReaderSettingsRepository.clampStyleIndex(dayPaperIndexValue, initialPaperIndex,
+        ? this.clampStyleIndex(dayPaperIndexValue, initialPaperIndex,
           backgroundStyles.length) : initialPaperIndex;
       const nightPaperIndex = styleVersion >= 1 && typeof nightPaperIndexValue === 'number' &&
         Number.isInteger(nightPaperIndexValue)
-        ? ReaderSettingsRepository.clampStyleIndex(nightPaperIndexValue, initialPaperIndex,
+        ? this.clampStyleIndex(nightPaperIndexValue, initialPaperIndex,
           backgroundStyles.length) : initialPaperIndex;
       const readerNightMode = typeof nightModeValue === 'boolean' ? nightModeValue : defaults.readerNightMode;
       const shareLayout = typeof shareLayoutValue === 'boolean' ? shareLayoutValue : defaults.shareLayout;
@@ -1403,18 +1403,18 @@ export class ReaderSettingsRepository {
       const snapshot: ReaderSettingsSnapshot = {
         backgroundStyles: backgroundStyles,
         paddingSettings: {
-          paddingTop: ReaderSettingsRepository.normalizeInteger(paddingTopValue, 0, 300, defaults.paddingSettings.paddingTop),
-          paddingBottom: ReaderSettingsRepository.normalizeInteger(paddingBottomValue, 0, 300, defaults.paddingSettings.paddingBottom),
-          paddingLeft: ReaderSettingsRepository.normalizeInteger(paddingLeftValue, 0, 300, defaults.paddingSettings.paddingLeft),
-          paddingRight: ReaderSettingsRepository.normalizeInteger(paddingRightValue, 0, 300, defaults.paddingSettings.paddingRight),
-          headerPaddingTop: ReaderSettingsRepository.normalizeInteger(headerPaddingTopValue, 0, 300, defaults.paddingSettings.headerPaddingTop),
-          headerPaddingBottom: ReaderSettingsRepository.normalizeInteger(headerPaddingBottomValue, 0, 300, defaults.paddingSettings.headerPaddingBottom),
-          headerPaddingLeft: ReaderSettingsRepository.normalizeInteger(headerPaddingLeftValue, 0, 300, defaults.paddingSettings.headerPaddingLeft),
-          headerPaddingRight: ReaderSettingsRepository.normalizeInteger(headerPaddingRightValue, 0, 300, defaults.paddingSettings.headerPaddingRight),
-          footerPaddingTop: ReaderSettingsRepository.normalizeInteger(footerPaddingTopValue, 0, 300, defaults.paddingSettings.footerPaddingTop),
-          footerPaddingBottom: ReaderSettingsRepository.normalizeInteger(footerPaddingBottomValue, 0, 300, defaults.paddingSettings.footerPaddingBottom),
-          footerPaddingLeft: ReaderSettingsRepository.normalizeInteger(footerPaddingLeftValue, 0, 300, defaults.paddingSettings.footerPaddingLeft),
-          footerPaddingRight: ReaderSettingsRepository.normalizeInteger(footerPaddingRightValue, 0, 300, defaults.paddingSettings.footerPaddingRight)
+          paddingTop: this.normalizeInteger(paddingTopValue, 0, 300, defaults.paddingSettings.paddingTop),
+          paddingBottom: this.normalizeInteger(paddingBottomValue, 0, 300, defaults.paddingSettings.paddingBottom),
+          paddingLeft: this.normalizeInteger(paddingLeftValue, 0, 300, defaults.paddingSettings.paddingLeft),
+          paddingRight: this.normalizeInteger(paddingRightValue, 0, 300, defaults.paddingSettings.paddingRight),
+          headerPaddingTop: this.normalizeInteger(headerPaddingTopValue, 0, 300, defaults.paddingSettings.headerPaddingTop),
+          headerPaddingBottom: this.normalizeInteger(headerPaddingBottomValue, 0, 300, defaults.paddingSettings.headerPaddingBottom),
+          headerPaddingLeft: this.normalizeInteger(headerPaddingLeftValue, 0, 300, defaults.paddingSettings.headerPaddingLeft),
+          headerPaddingRight: this.normalizeInteger(headerPaddingRightValue, 0, 300, defaults.paddingSettings.headerPaddingRight),
+          footerPaddingTop: this.normalizeInteger(footerPaddingTopValue, 0, 300, defaults.paddingSettings.footerPaddingTop),
+          footerPaddingBottom: this.normalizeInteger(footerPaddingBottomValue, 0, 300, defaults.paddingSettings.footerPaddingBottom),
+          footerPaddingLeft: this.normalizeInteger(footerPaddingLeftValue, 0, 300, defaults.paddingSettings.footerPaddingLeft),
+          footerPaddingRight: this.normalizeInteger(footerPaddingRightValue, 0, 300, defaults.paddingSettings.footerPaddingRight)
         },
         headerMode: typeof headerModeValue === 'number' && Number.isInteger(headerModeValue)
           ? Math.max(0, Math.min(2, headerModeValue)) : defaults.headerMode,
@@ -1422,12 +1422,12 @@ export class ReaderSettingsRepository {
           ? Math.max(0, Math.min(1, footerModeValue)) : defaults.footerMode,
         showHeaderLine: typeof showHeaderLineValue === 'boolean' ? showHeaderLineValue : defaults.showHeaderLine,
         showFooterLine: typeof showFooterLineValue === 'boolean' ? showFooterLineValue : defaults.showFooterLine,
-        tipHeaderLeft: ReaderSettingsRepository.normalizeTipValue(tipHeaderLeftValue, defaults.tipHeaderLeft),
-        tipHeaderMiddle: ReaderSettingsRepository.normalizeTipValue(tipHeaderMiddleValue, defaults.tipHeaderMiddle),
-        tipHeaderRight: ReaderSettingsRepository.normalizeTipValue(tipHeaderRightValue, defaults.tipHeaderRight),
-        tipFooterLeft: ReaderSettingsRepository.normalizeTipValue(tipFooterLeftValue, defaults.tipFooterLeft),
-        tipFooterMiddle: ReaderSettingsRepository.normalizeTipValue(tipFooterMiddleValue, defaults.tipFooterMiddle),
-        tipFooterRight: ReaderSettingsRepository.normalizeTipValue(tipFooterRightValue, defaults.tipFooterRight),
+        tipHeaderLeft: this.normalizeTipValue(tipHeaderLeftValue, defaults.tipHeaderLeft),
+        tipHeaderMiddle: this.normalizeTipValue(tipHeaderMiddleValue, defaults.tipHeaderMiddle),
+        tipHeaderRight: this.normalizeTipValue(tipHeaderRightValue, defaults.tipHeaderRight),
+        tipFooterLeft: this.normalizeTipValue(tipFooterLeftValue, defaults.tipFooterLeft),
+        tipFooterMiddle: this.normalizeTipValue(tipFooterMiddleValue, defaults.tipFooterMiddle),
+        tipFooterRight: this.normalizeTipValue(tipFooterRightValue, defaults.tipFooterRight),
         customTipHeaderLeft: typeof customTipHeaderLeftValue === 'string' ? customTipHeaderLeftValue : defaults.customTipHeaderLeft,
         customTipHeaderMiddle: typeof customTipHeaderMiddleValue === 'string' ? customTipHeaderMiddleValue : defaults.customTipHeaderMiddle,
         customTipHeaderRight: typeof customTipHeaderRightValue === 'string' ? customTipHeaderRightValue : defaults.customTipHeaderRight,
@@ -1436,14 +1436,14 @@ export class ReaderSettingsRepository {
         customTipFooterRight: typeof customTipFooterRightValue === 'string' ? customTipFooterRightValue : defaults.customTipFooterRight,
         headerFont: typeof headerFontValue === 'string' ? headerFontValue : defaults.headerFont,
         footerFont: typeof footerFontValue === 'string' ? footerFontValue : defaults.footerFont,
-        headerFontSize: ReaderSettingsRepository.normalizeInteger(headerFontSizeValue, 0, 100, defaults.headerFontSize),
-        footerFontSize: ReaderSettingsRepository.normalizeInteger(footerFontSizeValue, 0, 100, defaults.footerFontSize),
+        headerFontSize: this.normalizeInteger(headerFontSizeValue, 0, 100, defaults.headerFontSize),
+        footerFontSize: this.normalizeInteger(footerFontSizeValue, 0, 100, defaults.footerFontSize),
         applyHeaderStyle: typeof applyHeaderStyleValue === 'boolean' ? applyHeaderStyleValue : defaults.applyHeaderStyle,
-        tipHeaderColor: ReaderSettingsRepository.normalizeColor(tipHeaderColorValue, defaults.tipHeaderColor),
-        tipHeaderColorNight: ReaderSettingsRepository.normalizeColor(tipHeaderColorNightValue, defaults.tipHeaderColorNight),
-        tipFooterColor: ReaderSettingsRepository.normalizeColor(tipFooterColorValue, defaults.tipFooterColor),
-        tipFooterColorNight: ReaderSettingsRepository.normalizeColor(tipFooterColorNightValue, defaults.tipFooterColorNight),
-        tipDividerColor: ReaderSettingsRepository.normalizeColor(tipDividerColorValue, defaults.tipDividerColor),
+        tipHeaderColor: this.normalizeColor(tipHeaderColorValue, defaults.tipHeaderColor),
+        tipHeaderColorNight: this.normalizeColor(tipHeaderColorNightValue, defaults.tipHeaderColorNight),
+        tipFooterColor: this.normalizeColor(tipFooterColorValue, defaults.tipFooterColor),
+        tipFooterColorNight: this.normalizeColor(tipFooterColorNightValue, defaults.tipFooterColorNight),
+        tipDividerColor: this.normalizeColor(tipDividerColorValue, defaults.tipDividerColor),
         fontSize: fontSize,
         paragraphSpacing: paragraphSpacing,
         lineSpacing: lineSpacing,
@@ -1480,7 +1480,7 @@ export class ReaderSettingsRepository {
         textFullJustify: textFullJustify,
         textBottomJustify: textBottomJustify,
         paperIndex: paperIndex,
-        themeGridColumns: ReaderSettingsRepository.normalizeInteger(
+        themeGridColumns: this.normalizeInteger(
           themeGridColumnsValue, 2, 6, defaults.themeGridColumns),
         dayPaperIndex: dayPaperIndex,
         nightPaperIndex: nightPaperIndex,
@@ -1494,15 +1494,15 @@ export class ReaderSettingsRepository {
           ? Math.max(2, Math.min(8, Math.round(bottomItemsPerRowValue))) : defaults.bottomItemsPerRow,
         bottomRowCount: typeof bottomRowCountValue === 'number'
           ? Math.max(1, Math.min(2, Math.round(bottomRowCountValue))) : defaults.bottomRowCount,
-        bottomActions: ReaderSettingsRepository.normalizeBottomActions(
+        bottomActions: this.normalizeBottomActions(
           typeof bottomActionsValue === 'string' ? bottomActionsValue : ''
         ),
-        topActions: ReaderSettingsRepository.normalizeTopActions(
+        topActions: this.normalizeTopActions(
           typeof topActionsValue === 'string' ? topActionsValue : ''
         ),
         progressBehavior: progressBehaviorValue === 'chapter' ? 'chapter' : 'page',
         readSliderMode: readSliderModeValue === '1' ? '1' : '0',
-        pageTouchSlop: ReaderSettingsRepository.normalizeInteger(pageTouchSlopValue, 0, 1000, defaults.pageTouchSlop),
+        pageTouchSlop: this.normalizeInteger(pageTouchSlopValue, 0, 1000, defaults.pageTouchSlop),
         lastMarkingStyle: typeof lastMarkingStyleValue === 'string' ? lastMarkingStyleValue : defaults.lastMarkingStyle,
         tocUseReplace: typeof tocUseReplaceValue === 'boolean' ? tocUseReplaceValue : defaults.tocUseReplace,
         tocShowWordCount: typeof tocShowWordCountValue === 'boolean'
@@ -1510,7 +1510,7 @@ export class ReaderSettingsRepository {
         clickImageBehavior: typeof clickImageBehaviorValue === 'string' &&
           ['0', '1', '2', '3', '4'].includes(clickImageBehaviorValue)
           ? clickImageBehaviorValue : defaults.clickImageBehavior,
-        clickRegionActions: ReaderSettingsRepository.normalizeClickRegionActions(clickRegionActionsValue),
+        clickRegionActions: this.normalizeClickRegionActions(clickRegionActionsValue),
         hideStatusBar: typeof hideStatusBarValue === 'boolean' ? hideStatusBarValue : defaults.hideStatusBar,
         hideNavigationBar: typeof hideNavigationBarValue === 'boolean'
           ? hideNavigationBarValue : defaults.hideNavigationBar,
@@ -1534,21 +1534,21 @@ export class ReaderSettingsRepository {
           ? keyPageOnLongPressValue : defaults.keyPageOnLongPress,
         noAnimScrollPage: typeof noAnimScrollPageValue === 'boolean'
           ? noAnimScrollPageValue : defaults.noAnimScrollPage,
-        prevKeys: ReaderSettingsRepository.normalizeKeyCodes(prevKeysValue),
-        nextKeys: ReaderSettingsRepository.normalizeKeyCodes(nextKeysValue),
+        prevKeys: this.normalizeKeyCodes(prevKeysValue),
+        nextKeys: this.normalizeKeyCodes(nextKeysValue),
         mouseWheelPage: typeof mouseWheelPageValue === 'boolean' ? mouseWheelPageValue : defaults.mouseWheelPage,
         expandTextMenu: typeof expandTextMenuValue === 'boolean' ? expandTextMenuValue : defaults.expandTextMenu,
         showSelectMenuIcon: typeof showSelectMenuIconValue === 'boolean' ? showSelectMenuIconValue : defaults.showSelectMenuIcon,
         textSelectMenuConfig: typeof textSelectMenuConfigValue === 'string' ? textSelectMenuConfigValue : defaults.textSelectMenuConfig,
         // 只认上游那四档，其他值一律按全局单页（对齐 ReaderColumnMode.fromPreference 的 else 分支）。
-        doubleHorizontalPage: ReaderSettingsRepository.normalizeColumnMode(doubleHorizontalPageValue, defaults.doubleHorizontalPage),
+        doubleHorizontalPage: this.normalizeColumnMode(doubleHorizontalPageValue, defaults.doubleHorizontalPage),
       autoSuggestDayNight: typeof autoSuggestDayNightValue === 'boolean' ? autoSuggestDayNightValue : defaults.autoSuggestDayNight,
       disableReturnKey: typeof disableReturnKeyValue === 'boolean' ? disableReturnKeyValue : defaults.disableReturnKey,
       autoChangeSource: typeof autoChangeSourceValue === 'boolean' ? autoChangeSourceValue : defaults.autoChangeSource,
       defaultSourceChangeAll: typeof defaultSourceChangeAllValue === 'boolean' ? defaultSourceChangeAllValue : defaults.defaultSourceChangeAll,
       // 亮度夹 0..100：上游 `ReadSettingsRepository.kt:390 readBrightness = compatDsValue(Keys.ReadBrightness, 100)`
       // 不设下限，`ReadBookController.kt:3184 readBrightness / 100f` 允许 0（全黑）。
-      readBrightness: ReaderSettingsRepository.normalizeInteger(readBrightnessValue, 0, 100, defaults.readBrightness),
+      readBrightness: this.normalizeInteger(readBrightnessValue, 0, 100, defaults.readBrightness),
       showBrightnessView: typeof showBrightnessViewValue === 'string' &&
         (showBrightnessViewValue === '1' || showBrightnessViewValue === '2') ? showBrightnessViewValue : defaults.showBrightnessView,
       brightnessVwPos: typeof brightnessVwPosValue === 'string' && brightnessVwPosValue === '0' ? '0' : defaults.brightnessVwPos,
@@ -1557,17 +1557,17 @@ export class ReaderSettingsRepository {
       useZhLayout: typeof useZhLayoutValue === 'boolean' ? useZhLayoutValue : defaults.useZhLayout,
       paddingDisplayCutouts: typeof paddingDisplayCutoutsValue === 'boolean' ? paddingDisplayCutoutsValue : defaults.paddingDisplayCutouts,
       adaptSpecialStyle: typeof adaptSpecialStyleValue === 'boolean' ? adaptSpecialStyleValue : defaults.adaptSpecialStyle,
-          readMenuBottomCornerRadius: ReaderSettingsRepository.normalizeInteger(
+          readMenuBottomCornerRadius: this.normalizeInteger(
             readMenuBottomCornerRadiusValue, 0, 32, defaults.readMenuBottomCornerRadius),
           readMenuFloatingBottomBar: typeof readMenuFloatingBottomBarValue === 'boolean'
             ? readMenuFloatingBottomBarValue : defaults.readMenuFloatingBottomBar,
-          readMenuBottomBarBlurMode: ReaderSettingsRepository.normalizeInteger(
+          readMenuBottomBarBlurMode: this.normalizeInteger(
             readMenuBottomBarBlurModeValue, 0, 2, defaults.readMenuBottomBarBlurMode),
-          readMenuBottomBarBlurStyle: ReaderSettingsRepository.normalizeInteger(
+          readMenuBottomBarBlurStyle: this.normalizeInteger(
             readMenuBottomBarBlurStyleValue, 0, 1, defaults.readMenuBottomBarBlurStyle),
           readMenuBottomBarLiquidGlassButtons: typeof readMenuBottomBarLiquidGlassButtonsValue === 'boolean'
             ? readMenuBottomBarLiquidGlassButtonsValue : defaults.readMenuBottomBarLiquidGlassButtons,
-          readMenuBlurAlpha: ReaderSettingsRepository.normalizeInteger(
+          readMenuBlurAlpha: this.normalizeInteger(
             readMenuBlurAlphaValue, 0, 100, defaults.readMenuBlurAlpha),
           readMenuTopBarTitleCapsule: typeof readMenuTopBarTitleCapsuleValue === 'boolean'
             ? readMenuTopBarTitleCapsuleValue : defaults.readMenuTopBarTitleCapsule,
@@ -1577,48 +1577,48 @@ export class ReaderSettingsRepository {
             ? titleBarModeValue : defaults.titleBarMode,
           titleBarCompact: typeof titleBarCompactValue === 'boolean'
             ? titleBarCompactValue : defaults.titleBarCompact,
-          titleBarIconStyle: ReaderSettingsRepository.normalizeInteger(
+          titleBarIconStyle: this.normalizeInteger(
             titleBarIconStyleValue, 0, 2, defaults.titleBarIconStyle),
-          readMenuTopBarBlurMode: ReaderSettingsRepository.normalizeInteger(
+          readMenuTopBarBlurMode: this.normalizeInteger(
             readMenuTopBarBlurModeValue, 0, 2, defaults.readMenuTopBarBlurMode),
-          readMenuTopBarBlurStyle: ReaderSettingsRepository.normalizeInteger(
+          readMenuTopBarBlurStyle: this.normalizeInteger(
             readMenuTopBarBlurStyleValue, 0, 1, defaults.readMenuTopBarBlurStyle),
           readMenuTopBarLiquidGlassButtons: typeof readMenuTopBarLiquidGlassButtonsValue === 'boolean'
             ? readMenuTopBarLiquidGlassButtonsValue : defaults.readMenuTopBarLiquidGlassButtons,
           readMenuTopBarMergeButtons: typeof readMenuTopBarMergeButtonsValue === 'boolean'
             ? readMenuTopBarMergeButtonsValue : defaults.readMenuTopBarMergeButtons,
-          readBarStyle: ReaderSettingsRepository.normalizeInteger(
+          readBarStyle: this.normalizeInteger(
             readBarStyleValue, 0, 2, defaults.readBarStyle),
           // 空串「跟随系统」是合法值，非空时只认上游 paletteStyle_value 的九个取值。
-          readMenuPaletteStyle: ReaderSettingsRepository.normalizePaletteStyle(readMenuPaletteStyleValue),
-          readMenuColorMode: ReaderSettingsRepository.normalizeInteger(
+          readMenuPaletteStyle: this.normalizePaletteStyle(readMenuPaletteStyleValue),
+          readMenuColorMode: this.normalizeInteger(
             readMenuColorModeValue, 0, 1, defaults.readMenuColorMode),
-          readMenuBgColor: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuBgColorValue),
-          readMenuBgColorNight: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuBgColorNightValue),
-          readMenuContainerColor: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuContainerColorValue),
+          readMenuBgColor: this.normalizeOptionalHexColor(readMenuBgColorValue),
+          readMenuBgColorNight: this.normalizeOptionalHexColor(readMenuBgColorNightValue),
+          readMenuContainerColor: this.normalizeOptionalHexColor(readMenuContainerColorValue),
           readMenuContainerColorNight:
-            ReaderSettingsRepository.normalizeOptionalHexColor(readMenuContainerColorNightValue),
-          readMenuAccentColor: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuAccentColorValue),
-          readMenuAccentColorNight: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuAccentColorNightValue),
-          readMenuBorderWidth: ReaderSettingsRepository.normalizeInteger(readMenuBorderWidthValue, 0, 4, defaults.readMenuBorderWidth),
-          readMenuBorderColor: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuBorderColorValue),
-          readMenuBorderColorNight: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuBorderColorNightValue),
-          readMenuBlurRadius: ReaderSettingsRepository.normalizeInteger(readMenuBlurRadiusValue, 0, 32, defaults.readMenuBlurRadius),
-          readMenuTextColor: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuTextColorValue),
-          readMenuTextColorNight: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuTextColorNightValue),
-          readMenuBlurColor: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuBlurColorValue),
-          readMenuBlurColorNight: ReaderSettingsRepository.normalizeOptionalHexColor(readMenuBlurColorNightValue),
+            this.normalizeOptionalHexColor(readMenuContainerColorNightValue),
+          readMenuAccentColor: this.normalizeOptionalHexColor(readMenuAccentColorValue),
+          readMenuAccentColorNight: this.normalizeOptionalHexColor(readMenuAccentColorNightValue),
+          readMenuBorderWidth: this.normalizeInteger(readMenuBorderWidthValue, 0, 4, defaults.readMenuBorderWidth),
+          readMenuBorderColor: this.normalizeOptionalHexColor(readMenuBorderColorValue),
+          readMenuBorderColorNight: this.normalizeOptionalHexColor(readMenuBorderColorNightValue),
+          readMenuBlurRadius: this.normalizeInteger(readMenuBlurRadiusValue, 0, 32, defaults.readMenuBlurRadius),
+          readMenuTextColor: this.normalizeOptionalHexColor(readMenuTextColorValue),
+          readMenuTextColorNight: this.normalizeOptionalHexColor(readMenuTextColorNightValue),
+          readMenuBlurColor: this.normalizeOptionalHexColor(readMenuBlurColorValue),
+          readMenuBlurColorNight: this.normalizeOptionalHexColor(readMenuBlurColorNightValue),
           showTitleBarIcons: typeof showTitleBarIconsValue === 'boolean'
             ? showTitleBarIconsValue : defaults.showTitleBarIcons,
-          titleBarIconPosition: ReaderSettingsRepository.normalizeInteger(
+          titleBarIconPosition: this.normalizeInteger(
             titleBarIconPositionValue, 0, 3, defaults.titleBarIconPosition),
           readMenuFloatingIconLiquidGlass: typeof readMenuFloatingIconLiquidGlassValue === 'boolean'
             ? readMenuFloatingIconLiquidGlassValue : defaults.readMenuFloatingIconLiquidGlass,
-          floatingIcons: ReaderSettingsRepository.normalizeActions(
+          floatingIcons: this.normalizeActions(
             typeof floatingIconsValue === 'string' ? floatingIconsValue : '', defaults.floatingIcons),
-          titleBarCustomIcons: ReaderSettingsRepository.normalizeCustomIconMap(titleBarCustomIconsValue),
-          readMenuCustomIcons: ReaderSettingsRepository.normalizeCustomIconMap(readMenuCustomIconsValue),
-          readMenuLensRadius: ReaderSettingsRepository.normalizeInteger(
+          titleBarCustomIcons: this.normalizeCustomIconMap(titleBarCustomIconsValue),
+          readMenuCustomIcons: this.normalizeCustomIconMap(readMenuCustomIconsValue),
+          readMenuLensRadius: this.normalizeInteger(
             readMenuLensRadiusValue, 0, 48, defaults.readMenuLensRadius),
           readBarStyleFollowPage: typeof readBarStyleFollowPageValue === 'boolean'
             ? readBarStyleFollowPageValue : defaults.readBarStyleFollowPage,
@@ -1627,7 +1627,7 @@ export class ReaderSettingsRepository {
           showMenuIcon: typeof showMenuIconValue === 'boolean' ? showMenuIconValue : defaults.showMenuIcon,
           showReadTitleAddition: typeof showReadTitleAdditionValue === 'boolean'
             ? showReadTitleAdditionValue : defaults.showReadTitleAddition,
-          menuAlpha: ReaderSettingsRepository.normalizeInteger(menuAlphaValue, 0, 100, defaults.menuAlpha),
+          menuAlpha: this.normalizeInteger(menuAlphaValue, 0, 100, defaults.menuAlpha),
           readingAnchorEnabled: typeof readingAnchorEnabledValue === 'boolean'
             ? readingAnchorEnabledValue : defaults.readingAnchorEnabled,
           readAloudDetachReminderEnabled:
@@ -1642,43 +1642,43 @@ export class ReaderSettingsRepository {
             selectText: typeof selectTextValue === 'boolean' ? selectTextValue : defaults.selectText,
             sliderVibrator: typeof sliderVibratorValue === 'boolean' ? sliderVibratorValue : defaults.sliderVibrator,
             selectVibrator: typeof selectVibratorValue === 'boolean' ? selectVibratorValue : defaults.selectVibrator,
-          chineseConverterType: ReaderSettingsRepository.normalizeInteger(
+          chineseConverterType: this.normalizeInteger(
             chineseConverterTypeValue, 0, 2, defaults.chineseConverterType),
-          textColor: ReaderSettingsRepository.normalizeHexColor(textColorValue, defaults.textColor),
-          textColorNight: ReaderSettingsRepository.normalizeHexColor(textColorNightValue, defaults.textColorNight),
-          textAccentColor: ReaderSettingsRepository.normalizeHexColor(textAccentColorValue, defaults.textAccentColor),
-          textAccentColorNight: ReaderSettingsRepository.normalizeHexColor(
+          textColor: this.normalizeHexColor(textColorValue, defaults.textColor),
+          textColorNight: this.normalizeHexColor(textColorNightValue, defaults.textColorNight),
+          textAccentColor: this.normalizeHexColor(textAccentColorValue, defaults.textAccentColor),
+          textAccentColorNight: this.normalizeHexColor(
             textAccentColorNightValue, defaults.textAccentColorNight),
           // 背景色既可能是颜色串也可能是图片路径，空串表示「没有自定义」，
           // 因此不能走 normalizeHexColor（它会把空串判成非法并回落默认值）。
           bgStr: typeof bgStrValue === 'string' ? bgStrValue : defaults.bgStr,
           bgStrNight: typeof bgStrNightValue === 'string' ? bgStrNightValue : defaults.bgStrNight,
-          bgType: ReaderSettingsRepository.normalizeInteger(bgTypeValue, 0, 2, defaults.bgType),
-          bgTypeNight: ReaderSettingsRepository.normalizeInteger(bgTypeNightValue, 0, 2, defaults.bgTypeNight),
-          bgAlpha: ReaderSettingsRepository.normalizeInteger(bgAlphaValue, 0, 100, defaults.bgAlpha),
+          bgType: this.normalizeInteger(bgTypeValue, 0, 2, defaults.bgType),
+          bgTypeNight: this.normalizeInteger(bgTypeNightValue, 0, 2, defaults.bgTypeNight),
+          bgAlpha: this.normalizeInteger(bgAlphaValue, 0, 100, defaults.bgAlpha),
           darkStatusIcon: typeof darkStatusIconValue === 'boolean' ? darkStatusIconValue : defaults.darkStatusIcon,
           darkStatusIconNight: typeof darkStatusIconNightValue === 'boolean'
             ? darkStatusIconNightValue : defaults.darkStatusIconNight,
           // 标题排版：颜色用空串表示「回落正文色」，所以不能走 normalizeHexColor。
-          titleMode: ReaderSettingsRepository.normalizeInteger(titleModeValue, 0, 2, defaults.titleMode),
-          titleSize: ReaderSettingsRepository.normalizeInteger(titleSizeValue, 0, 100, defaults.titleSize),
+          titleMode: this.normalizeInteger(titleModeValue, 0, 2, defaults.titleMode),
+          titleSize: this.normalizeInteger(titleSizeValue, 0, 100, defaults.titleSize),
           titleSizeRelative: typeof titleSizeRelativeValue === 'boolean'
             ? titleSizeRelativeValue : defaults.titleSizeRelative,
-          titleTopSpacing: ReaderSettingsRepository.normalizeInteger(titleTopSpacingValue, 0, 100, defaults.titleTopSpacing),
-          titleBottomSpacing: ReaderSettingsRepository.normalizeInteger(
+          titleTopSpacing: this.normalizeInteger(titleTopSpacingValue, 0, 100, defaults.titleTopSpacing),
+          titleBottomSpacing: this.normalizeInteger(
             titleBottomSpacingValue, 0, 100, defaults.titleBottomSpacing),
-          titleColor: ReaderSettingsRepository.normalizeOptionalHexColor(titleColorValue),
-          titleColorNight: ReaderSettingsRepository.normalizeOptionalHexColor(titleColorNightValue),
-          titleBold: ReaderSettingsRepository.normalizeInteger(titleBoldValue, 0, 900, defaults.titleBold),
-          titleLineSpacingExtra: ReaderSettingsRepository.normalizeInteger(
+          titleColor: this.normalizeOptionalHexColor(titleColorValue),
+          titleColorNight: this.normalizeOptionalHexColor(titleColorNightValue),
+          titleBold: this.normalizeInteger(titleBoldValue, 0, 900, defaults.titleBold),
+          titleLineSpacingExtra: this.normalizeInteger(
             titleLineSpacingExtraValue, 0, 20, defaults.titleLineSpacingExtra),
-          titleLineSpacingSub: ReaderSettingsRepository.normalizeInteger(
+          titleLineSpacingSub: this.normalizeInteger(
             titleLineSpacingSubValue, 0, 20, defaults.titleLineSpacingSub),
-          titleSegType: ReaderSettingsRepository.normalizeInteger(titleSegTypeValue, 0, 3, defaults.titleSegType),
+          titleSegType: this.normalizeInteger(titleSegTypeValue, 0, 3, defaults.titleSegType),
           // 上游 titleSegScaling 负值非法回落 1、上限 2（ReadBookConfig.kt:283-286）。
-          titleSegScaling: ReaderSettingsRepository.normalizeFraction(
+          titleSegScaling: this.normalizeFraction(
             titleSegScalingValue, 1, 2, defaults.titleSegScaling),
-          titleSegDistance: ReaderSettingsRepository.normalizeInteger(
+          titleSegDistance: this.normalizeInteger(
             titleSegDistanceValue, 0, 100, defaults.titleSegDistance),
           titleSegFlag: typeof titleSegFlagValue === 'string' ? titleSegFlagValue : defaults.titleSegFlag,
           maxLengthWithNoToc: typeof maxLengthWithNoTocValue === 'number' && Number.isInteger(maxLengthWithNoTocValue)
@@ -1689,14 +1689,14 @@ export class ReaderSettingsRepository {
             ? eyeProtectionAutoNightValue : defaults.eyeProtectionAutoNight,
           eyeProtectionSchedule: typeof eyeProtectionScheduleValue === 'boolean'
             ? eyeProtectionScheduleValue : defaults.eyeProtectionSchedule,
-          eyeProtectionIntensity: ReaderSettingsRepository.normalizeInteger(
+          eyeProtectionIntensity: this.normalizeInteger(
             eyeProtectionIntensityValue, 0, 100, defaults.eyeProtectionIntensity),
-          eyeProtectionStartTime: ReaderSettingsRepository.normalizeTime(
+          eyeProtectionStartTime: this.normalizeTime(
             eyeProtectionStartTimeValue, defaults.eyeProtectionStartTime),
-          eyeProtectionEndTime: ReaderSettingsRepository.normalizeTime(
+          eyeProtectionEndTime: this.normalizeTime(
             eyeProtectionEndTimeValue, defaults.eyeProtectionEndTime)
       };
-      ReaderSettingsRepository.adaptSpecialStyleSnapshot = snapshot.adaptSpecialStyle;
+      this.adaptSpecialStyleSnapshot = snapshot.adaptSpecialStyle;
       return snapshot;
     } catch (_) {
       return defaults;
@@ -1707,13 +1707,13 @@ export class ReaderSettingsRepository {
    * 同步读「适配书籍自带特殊样式」，对齐上游 `readSettingsGateway.currentSettings.adaptSpecialStyle`。
    * 供没有 Context 的抓取侧（`WebBookService`）判定要不要保留 `<usehtml>` 富文本块。
    */
-  static adaptSpecialStyleEnabled(): boolean {
-    return ReaderSettingsRepository.adaptSpecialStyleSnapshot;
+  adaptSpecialStyleEnabled(): boolean {
+    return this.adaptSpecialStyleSnapshot;
   }
 
-  static save(context: Context, settings: ReaderSettingsSnapshot): Promise<void> {
-    const operation = ReaderSettingsRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, ReaderSettingsRepository.preferenceName);
+  save(context: Context, settings: ReaderSettingsSnapshot): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('fontSize', Math.max(5, Math.min(50, Math.round(settings.fontSize))));
       await store.put('paragraphSpacing', Math.max(0, Math.min(20, Math.round(settings.paragraphSpacing))));
       await store.put('lineSpacingExtra', Math.max(0, Math.min(20, Math.round(settings.lineSpacing))));
@@ -1724,20 +1724,20 @@ export class ReaderSettingsRepository {
       await store.put('system_typefaces', Math.max(0, Math.min(2, Math.round(settings.systemTypefaces))));
       await store.put('fontFolder', settings.fontFolder);
       await store.put('textItalic', settings.textItalic);
-      await store.put('textBold', ReaderSettingsRepository.normalizeInteger(settings.textBold, 0, 1000, 500));
+      await store.put('textBold', this.normalizeInteger(settings.textBold, 0, 1000, 500));
       await store.put('textShadow', settings.textShadow);
       await store.put('shadowRadius', Math.max(0, Math.min(100, settings.shadowRadius)));
       await store.put('shadowDx', Math.max(-50, Math.min(50, settings.shadowDx)));
       await store.put('shadowDy', Math.max(-50, Math.min(50, settings.shadowDy)));
-      await store.put('shadowColor', ReaderSettingsRepository.normalizeHexColor(
+      await store.put('shadowColor', this.normalizeHexColor(
         settings.textShadowColor, '#3E3D3B'));
-      await store.put('shadowColorN', ReaderSettingsRepository.normalizeHexColor(
+      await store.put('shadowColorN', this.normalizeHexColor(
         settings.textShadowColorN, '#3E3D3B'));
       await store.put('underline', settings.underline);
       await store.put('dottedLine', settings.underline && settings.dottedLine);
-      await store.put('underlineColor', ReaderSettingsRepository.normalizeHexColor(
+      await store.put('underlineColor', this.normalizeHexColor(
         settings.underlineColor, '#3E3D3B'));
-      await store.put('underlineColorNight', ReaderSettingsRepository.normalizeHexColor(
+      await store.put('underlineColorNight', this.normalizeHexColor(
         settings.underlineColorNight, '#ADADAD'));
       await store.put('underlineHeight', Math.max(0, Math.min(20, Math.round(settings.underlineHeight))));
       await store.put('underlinePadding', Math.max(0, Math.min(20, Math.round(settings.underlinePadding))));
@@ -1763,7 +1763,7 @@ export class ReaderSettingsRepository {
       await store.put('footerPaddingLeft', Math.max(0, Math.min(300, Math.round(settings.paddingSettings.footerPaddingLeft))));
       await store.put('footerPaddingRight', Math.max(0, Math.min(300, Math.round(settings.paddingSettings.footerPaddingRight))));
       await store.put('backgroundStyles',
-        ReaderSettingsRepository.encodeBackgroundStyles(settings.backgroundStyles));
+        this.encodeBackgroundStyles(settings.backgroundStyles));
       const styleUpperBound = Math.max(0, settings.backgroundStyles.length - 1);
       await store.put('paperIndex', Math.max(0, Math.min(styleUpperBound, Math.round(settings.paperIndex))));
       await store.put('themeGridColumns', Math.max(2, Math.min(6, Math.round(settings.themeGridColumns))));
@@ -1775,8 +1775,8 @@ export class ReaderSettingsRepository {
       await store.put('bottomIconStyle', Math.max(0, Math.min(2, Math.round(settings.bottomIconStyle))));
       await store.put('bottomItemsPerRow', Math.max(2, Math.min(8, Math.round(settings.bottomItemsPerRow))));
       await store.put('bottomRowCount', Math.max(1, Math.min(2, Math.round(settings.bottomRowCount))));
-      await store.put('bottomActions', ReaderSettingsRepository.encodeBottomActions(settings.bottomActions));
-      await store.put('topActions', ReaderSettingsRepository.encodeTopActions(settings.topActions));
+      await store.put('bottomActions', this.encodeBottomActions(settings.bottomActions));
+      await store.put('topActions', this.encodeTopActions(settings.topActions));
       await store.put('progressBehavior', settings.progressBehavior === 'chapter' ? 'chapter' : 'page');
       await store.put('readSliderMode', settings.readSliderMode === '1' ? '1' : '0');
       await store.put('pageTouchSlop', Math.max(0, Math.min(1000, Math.round(settings.pageTouchSlop))));
@@ -1786,7 +1786,7 @@ export class ReaderSettingsRepository {
       await store.put('clickImgWay', ['0', '1', '2', '3', '4'].includes(settings.clickImageBehavior)
         ? settings.clickImageBehavior : '2');
       await store.put('clickRegionActions', JSON.stringify(
-        ReaderSettingsRepository.normalizeClickRegionActions(JSON.stringify(settings.clickRegionActions))));
+        this.normalizeClickRegionActions(JSON.stringify(settings.clickRegionActions))));
       await store.put('hideStatusBar', settings.hideStatusBar);
       await store.put('hideNavigationBar', settings.hideNavigationBar);
       await store.put('paperStyleVersion', 1);
@@ -1803,13 +1803,13 @@ export class ReaderSettingsRepository {
       await store.put('volumeKeyPageOnPlay', settings.volumeKeyPageOnPlay === true);
       await store.put('keyPageOnLongPress', settings.keyPageOnLongPress);
       await store.put('noAnimScrollPage', settings.noAnimScrollPage);
-      await store.put('prevKeyCodes', ReaderSettingsRepository.normalizeKeyCodes(settings.prevKeys));
-      await store.put('nextKeyCodes', ReaderSettingsRepository.normalizeKeyCodes(settings.nextKeys));
+      await store.put('prevKeyCodes', this.normalizeKeyCodes(settings.prevKeys));
+      await store.put('nextKeyCodes', this.normalizeKeyCodes(settings.nextKeys));
       await store.put('mouseWheelPage', settings.mouseWheelPage === true);
       await store.put('expandTextMenu', settings.expandTextMenu === true);
       await store.put('showSelectMenuIcon', settings.showSelectMenuIcon !== false);
       await store.put('textSelectMenuConfig', typeof settings.textSelectMenuConfig === 'string' ? settings.textSelectMenuConfig : '');
-      await store.put('doubleHorizontalPage', ReaderSettingsRepository.normalizeColumnMode(settings.doubleHorizontalPage, '0'));
+      await store.put('doubleHorizontalPage', this.normalizeColumnMode(settings.doubleHorizontalPage, '0'));
       await store.put('autoSuggestDayNight', settings.autoSuggestDayNight === true);
       await store.put('disableReturnKey', settings.disableReturnKey === true);
       await store.put('autoChangeSource', settings.autoChangeSource !== false);
@@ -1824,7 +1824,7 @@ export class ReaderSettingsRepository {
       await store.put('paddingDisplayCutouts', settings.paddingDisplayCutouts === true);
       await store.put('adaptSpecialStyle', settings.adaptSpecialStyle !== false);
       // 抓取侧读的是快照，保存后立刻同步，避免「刚改完设置、下一章还按旧值净化」。
-      ReaderSettingsRepository.adaptSpecialStyleSnapshot = settings.adaptSpecialStyle !== false;
+      this.adaptSpecialStyleSnapshot = settings.adaptSpecialStyle !== false;
       await store.put('readMenuBottomCornerRadius',
         Math.max(0, Math.min(32, Math.round(settings.readMenuBottomCornerRadius))));
       await store.put('readMenuFloatingBottomBar', settings.readMenuFloatingBottomBar !== false);
@@ -1846,44 +1846,44 @@ export class ReaderSettingsRepository {
       await store.put('readMenuTopBarMergeButtons', settings.readMenuTopBarMergeButtons === true);
       await store.put('readBarStyle', Math.max(0, Math.min(2, Math.round(settings.readBarStyle))));
       await store.put('readMenuPaletteStyle',
-        ReaderSettingsRepository.normalizePaletteStyle(settings.readMenuPaletteStyle));
+        this.normalizePaletteStyle(settings.readMenuPaletteStyle));
       await store.put('readMenuColorMode', Math.max(0, Math.min(1, Math.round(settings.readMenuColorMode))));
-      await store.put('readMenuBgColor', ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuBgColor));
+      await store.put('readMenuBgColor', this.normalizeOptionalHexColor(settings.readMenuBgColor));
       await store.put('readMenuBgColorNight',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuBgColorNight));
+        this.normalizeOptionalHexColor(settings.readMenuBgColorNight));
       await store.put('readMenuContainerColor',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuContainerColor));
+        this.normalizeOptionalHexColor(settings.readMenuContainerColor));
       await store.put('readMenuContainerColorNight',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuContainerColorNight));
+        this.normalizeOptionalHexColor(settings.readMenuContainerColorNight));
       await store.put('readMenuAccentColor',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuAccentColor));
+        this.normalizeOptionalHexColor(settings.readMenuAccentColor));
       await store.put('readMenuAccentColorNight',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuAccentColorNight));
+        this.normalizeOptionalHexColor(settings.readMenuAccentColorNight));
       await store.put('readMenuBorderWidth',
         Math.max(0, Math.min(4, Math.round(settings.readMenuBorderWidth))));
       await store.put('readMenuBorderColor',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuBorderColor));
+        this.normalizeOptionalHexColor(settings.readMenuBorderColor));
       await store.put('readMenuBorderColorNight',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuBorderColorNight));
+        this.normalizeOptionalHexColor(settings.readMenuBorderColorNight));
       await store.put('readMenuBlurRadius',
         Math.max(0, Math.min(32, Math.round(settings.readMenuBlurRadius))));
       await store.put('readMenuTextColor',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuTextColor));
+        this.normalizeOptionalHexColor(settings.readMenuTextColor));
       await store.put('readMenuTextColorNight',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuTextColorNight));
+        this.normalizeOptionalHexColor(settings.readMenuTextColorNight));
       await store.put('readMenuBlurColor',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuBlurColor));
+        this.normalizeOptionalHexColor(settings.readMenuBlurColor));
       await store.put('readMenuBlurColorNight',
-        ReaderSettingsRepository.normalizeOptionalHexColor(settings.readMenuBlurColorNight));
+        this.normalizeOptionalHexColor(settings.readMenuBlurColorNight));
       await store.put('showTitleBarIcons', settings.showTitleBarIcons === true);
       await store.put('titleBarIconPosition',
         Math.max(0, Math.min(3, Math.round(settings.titleBarIconPosition))));
       await store.put('readMenuFloatingIconLiquidGlass', settings.readMenuFloatingIconLiquidGlass === true);
-      await store.put('floatingIcons', ReaderSettingsRepository.encodeTopActions(settings.floatingIcons));
+      await store.put('floatingIcons', this.encodeTopActions(settings.floatingIcons));
       await store.put('titleBarCustomIcons',
-        ReaderSettingsRepository.normalizeCustomIconMap(settings.titleBarCustomIcons));
+        this.normalizeCustomIconMap(settings.titleBarCustomIcons));
       await store.put('readMenuCustomIcons',
-        ReaderSettingsRepository.normalizeCustomIconMap(settings.readMenuCustomIcons));
+        this.normalizeCustomIconMap(settings.readMenuCustomIcons));
       await store.put('readMenuLensRadius',
         Math.max(0, Math.min(48, Math.round(settings.readMenuLensRadius))));
       await store.put('readBarStyleFollowPage', settings.readBarStyleFollowPage === true);
@@ -1931,9 +1931,9 @@ export class ReaderSettingsRepository {
       await store.put('eyeProtectionAutoNight', settings.eyeProtectionAutoNight);
       await store.put('eyeProtectionSchedule', settings.eyeProtectionSchedule);
       await store.put('eyeProtectionIntensity', Math.max(0, Math.min(100, Math.round(settings.eyeProtectionIntensity))));
-      await store.put('eyeProtectionStartTime', ReaderSettingsRepository.normalizeTime(
+      await store.put('eyeProtectionStartTime', this.normalizeTime(
         settings.eyeProtectionStartTime, '22:00'));
-      await store.put('eyeProtectionEndTime', ReaderSettingsRepository.normalizeTime(
+      await store.put('eyeProtectionEndTime', this.normalizeTime(
         settings.eyeProtectionEndTime, '07:00'));
       await store.put('headerMode', Math.max(0, Math.min(2, Math.round(settings.headerMode))));
       await store.put('footerMode', Math.max(0, Math.min(1, Math.round(settings.footerMode))));
@@ -1963,22 +1963,22 @@ export class ReaderSettingsRepository {
       await store.put('tipDividerColor', settings.tipDividerColor);
       await store.flush();
     });
-    ReaderSettingsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
-  private static migrateLegacyPaperIndex(index: number): number {
+  private migrateLegacyPaperIndex(index: number): number {
     if (index === 0) { return 1; }
     if (index === 1) { return 3; }
     if (index === 2) { return 0; }
     return 2;
   }
 
-  private static normalizeTipValue(value: number | boolean | string | bigint | Uint8Array | object, fallback: number): number {
+  private normalizeTipValue(value: number | boolean | string | bigint | Uint8Array | object, fallback: number): number {
     return typeof value === 'number' && Number.isInteger(value) ? Math.max(0, Math.min(20, value)) : fallback;
   }
 
-  private static normalizeClickRegionActions(value: number | boolean | string | bigint | Uint8Array | object): string[] {
+  private normalizeClickRegionActions(value: number | boolean | string | bigint | Uint8Array | object): string[] {
     let parsed: string[] = [];
     if (typeof value === 'string') {
       try {
@@ -1994,12 +1994,12 @@ export class ReaderSettingsRepository {
     });
   }
 
-  private static normalizeInteger(value: number | boolean | string | bigint | Uint8Array | object, minimum: number, maximum: number, fallback: number): number {
+  private normalizeInteger(value: number | boolean | string | bigint | Uint8Array | object, minimum: number, maximum: number, fallback: number): number {
     return typeof value === 'number' && Number.isInteger(value)
       ? Math.max(minimum, Math.min(maximum, value)) : fallback;
   }
 
-  private static normalizeTime(value: number | boolean | string | bigint | Uint8Array | object, fallback: string): string {
+  private normalizeTime(value: number | boolean | string | bigint | Uint8Array | object, fallback: string): string {
     if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) { return fallback; }
     const parts: string[] = value.split(':');
     const hour: number = Number(parts[0]);
@@ -2007,11 +2007,11 @@ export class ReaderSettingsRepository {
     return hour >= 0 && hour < 24 && minute >= 0 && minute < 60 ? value : fallback;
   }
 
-  private static normalizeColor(value: number | boolean | string | bigint | Uint8Array | object, fallback: number): number {
+  private normalizeColor(value: number | boolean | string | bigint | Uint8Array | object, fallback: number): number {
     return typeof value === 'number' && Number.isInteger(value) ? value : fallback;
   }
 
-  private static normalizeHexColor(value: number | boolean | string | bigint | Uint8Array | object, fallback: string): string {
+  private normalizeHexColor(value: number | boolean | string | bigint | Uint8Array | object, fallback: string): string {
     if (typeof value !== 'string') { return fallback; }
     const normalized = value.trim().toUpperCase();
     return /^#[0-9A-F]{6}$/.test(normalized) || /^#[0-9A-F]{8}$/.test(normalized)
@@ -2022,7 +2022,7 @@ export class ReaderSettingsRepository {
    * 可选颜色：空串是合法值（表示「未设置、回落正文色」），对齐上游 titleColor 默认 0 的语义。
    * 非空时必须是 #RRGGBB 或 #RRGGBBAA，否则回落到空串。
    */
-  private static normalizeOptionalHexColor(value: number | boolean | string | bigint | Uint8Array | object): string {
+  private normalizeOptionalHexColor(value: number | boolean | string | bigint | Uint8Array | object): string {
     if (typeof value !== 'string') { return ''; }
     const normalized = value.trim().toUpperCase();
     if (normalized.length === 0) { return ''; }
@@ -2034,7 +2034,7 @@ export class ReaderSettingsRepository {
    * 调色板样式归一：空串是合法值（上游默认 `""`，表示跟随系统）；
    * 非空时只保留 `array_values.xml:101-111` 列出的九个取值，脏数据一律回落空串。
    */
-  private static normalizePaletteStyle(value: number | boolean | string | bigint | Uint8Array | object): string {
+  private normalizePaletteStyle(value: number | boolean | string | bigint | Uint8Array | object): string {
     if (typeof value !== 'string') { return ''; }
     const normalized = value.trim();
     if (normalized.length === 0) { return ''; }
@@ -2050,7 +2050,7 @@ export class ReaderSettingsRepository {
    * `split(",").contains(keyCode.toString())` 比对）。这里只保留能解析成非负整数的项并去重，
    * 顺带把分隔符统一成全角逗号与空格都认的写法，避免脏数据让整串失效。
    */
-  private static normalizeKeyCodes(value: number | boolean | string | bigint | Uint8Array | object): string {
+  private normalizeKeyCodes(value: number | boolean | string | bigint | Uint8Array | object): string {
     if (typeof value !== 'string') { return ''; }
     const codes: number[] = [];
     for (const piece of value.split(',')) {
@@ -2067,20 +2067,20 @@ export class ReaderSettingsRepository {
    * 双页模式只认上游四档（`ReaderColumnMode.fromPreference`）：
    * `'1'` 全局双页、`'2'` 横屏双页、`'3'` 平板或横屏双页、其他一律 `'0'` 全局单页。
    */
-  private static normalizeColumnMode(value: number | boolean | string | bigint | Uint8Array | object,
+  private normalizeColumnMode(value: number | boolean | string | bigint | Uint8Array | object,
     fallback: string): string {
     if (typeof value !== 'string') { return fallback; }
     return value === '1' || value === '2' || value === '3' ? value : '0';
   }
 
-  private static normalizeFraction(value: number | boolean | string | bigint | Uint8Array | object,
+  private normalizeFraction(value: number | boolean | string | bigint | Uint8Array | object,
     lower: number, upper: number, fallback: number): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) { return fallback; }
     if (value < 0) { return 1; }
     return Math.max(lower, Math.min(upper, value));
   }
 
-  private static clampStyleIndex(value: number, fallback: number, styleCount: number): number {
+  private clampStyleIndex(value: number, fallback: number, styleCount: number): number {
     if (typeof value !== 'number' || !Number.isInteger(value)) { return fallback; }
     return Math.max(0, Math.min(Math.max(0, styleCount - 1), value));
   }
@@ -2089,7 +2089,7 @@ export class ReaderSettingsRepository {
    * 样式表编码成 preferences 字符串。用 JSON 而不是 `id,name,color;` 这种自造格式，
    * 是因为名字里可能出现任何字符（包括分隔符），JSON 不用管转义。
    */
-  private static encodeBackgroundStyles(styles: ReaderBackgroundStyle[]): string {
+  private encodeBackgroundStyles(styles: ReaderBackgroundStyle[]): string {
     return JSON.stringify(styles);
   }
 
@@ -2100,7 +2100,7 @@ export class ReaderSettingsRepository {
    * 落盘后 `READER_STYLE_PRESET_COUNT` 以内的条目理论上不会变，但为防外部改坏，
    * 这里只做「至少要有预设那么多条」的兜底补齐，不强行覆盖用户改名。
    */
-  private static decodeBackgroundStyles(
+  private decodeBackgroundStyles(
     value: number | boolean | string | bigint | Uint8Array | object,
     fallback: ReaderBackgroundStyle[]
   ): ReaderBackgroundStyle[] {
@@ -2123,13 +2123,13 @@ export class ReaderSettingsRepository {
       if (item === null || item === undefined) { continue; }
       const id = typeof item.id === 'string' && item.id.length > 0 ? item.id : `style-${index}`;
       const name = typeof item.name === 'string' ? item.name : '';
-      const dayColor = ReaderSettingsRepository.normalizeHexColor(item.dayColor,
+      const dayColor = this.normalizeHexColor(item.dayColor,
         READER_BACKGROUND_STYLES[0].dayColor);
-      const nightColor = ReaderSettingsRepository.normalizeHexColor(item.nightColor,
+      const nightColor = this.normalizeHexColor(item.nightColor,
         READER_BACKGROUND_STYLES[0].nightColor);
       const preset = READER_BACKGROUND_STYLES[Math.min(index, READER_BACKGROUND_STYLES.length - 1)];
-      const textColor = ReaderSettingsRepository.normalizeHexColor(item.textColor, preset.textColor);
-      const textColorNight = ReaderSettingsRepository.normalizeHexColor(item.textColorNight,
+      const textColor = this.normalizeHexColor(item.textColor, preset.textColor);
+      const textColorNight = this.normalizeHexColor(item.textColorNight,
         preset.textColorNight);
       styles.push({ id: id, name: name, dayColor: dayColor, nightColor: nightColor,
         textColor: textColor, textColorNight: textColorNight });
@@ -2153,7 +2153,7 @@ export class ReaderSettingsRepository {
    * 自定义图标路径表归一：上游 `ReadBookConfig.kt:146-150` 把偏好里的字符串解析成
    * `Map<String, String>`，这里保持同样的 `id,path;` 编码，只保留 id 合法且 path 非空的项。
    */
-  private static normalizeCustomIconMap(value: number | boolean | string | bigint | Uint8Array | object): string {
+  private normalizeCustomIconMap(value: number | boolean | string | bigint | Uint8Array | object): string {
     if (typeof value !== 'string') { return ''; }
     const allowed: string[] = READER_ACTION_OPTIONS.map((option: ReaderActionOption) => option.id as string);
     const entries: string[] = [];
@@ -2172,7 +2172,7 @@ export class ReaderSettingsRepository {
   }
 
   /** 自定义图标路径表的读取：`id,path;` 解成 Map 语义的键值对数组。 */
-  static decodeCustomIconMap(value: string): Map<string, string> {
+  decodeCustomIconMap(value: string): Map<string, string> {
     const result: Map<string, string> = new Map<string, string>();
     for (const piece of value.split(';')) {
       const trimmed = piece.trim();
@@ -2185,27 +2185,27 @@ export class ReaderSettingsRepository {
     return result;
   }
 
-  private static encodeBottomActions(items: ReaderBottomActionConfig[]): string {
-    return ReaderSettingsRepository.encodeActions(items);
+  private encodeBottomActions(items: ReaderBottomActionConfig[]): string {
+    return this.encodeActions(items);
   }
 
-  private static encodeTopActions(items: ReaderBottomActionConfig[]): string {
-    return ReaderSettingsRepository.encodeActions(items);
+  private encodeTopActions(items: ReaderBottomActionConfig[]): string {
+    return this.encodeActions(items);
   }
 
-  private static encodeActions(items: ReaderBottomActionConfig[]): string {
+  private encodeActions(items: ReaderBottomActionConfig[]): string {
     return items.map((item: ReaderBottomActionConfig) => `${item.id},${item.enabled}`).join(';');
   }
 
-  private static normalizeBottomActions(value: string): ReaderBottomActionConfig[] {
-    return ReaderSettingsRepository.normalizeActions(value, READER_LOCAL_BOTTOM_ACTION_DEFAULTS);
+  private normalizeBottomActions(value: string): ReaderBottomActionConfig[] {
+    return this.normalizeActions(value, READER_LOCAL_BOTTOM_ACTION_DEFAULTS);
   }
 
-  private static normalizeTopActions(value: string): ReaderBottomActionConfig[] {
-    return ReaderSettingsRepository.normalizeActions(value, READER_LOCAL_TOP_ACTION_DEFAULTS);
+  private normalizeTopActions(value: string): ReaderBottomActionConfig[] {
+    return this.normalizeActions(value, READER_LOCAL_TOP_ACTION_DEFAULTS);
   }
 
-  private static normalizeActions(value: string, defaults: ReaderBottomActionConfig[]): ReaderBottomActionConfig[] {
+  private normalizeActions(value: string, defaults: ReaderBottomActionConfig[]): ReaderBottomActionConfig[] {
     const allowed = defaults.map((item: ReaderBottomActionConfig) => item.id);
     const result: ReaderBottomActionConfig[] = [];
     value.split(';').forEach((entry: string) => {
@@ -2228,7 +2228,7 @@ export class ReaderSettingsRepository {
    * 把「更多」面板条目编码成上游 `moreActionsConfig` 的 `id,enabled;` 形式
    * （上游 `ReadButtonConfigDelegate.kt:75-84 saveMoreActions`）。
    */
-  static encodeMoreActions(items: ReaderMoreActionConfig[]): string {
+  encodeMoreActions(items: ReaderMoreActionConfig[]): string {
     return items.map((item: ReaderMoreActionConfig) => `${item.id},${item.enabled}`).join(';');
   }
 
@@ -2237,7 +2237,7 @@ export class ReaderSettingsRepository {
    * 空串表示全部默认开启；非空时按 `;` 拆、只保留默认池里的 id 且去重，
    * **未出现在串里的项补默认值（上游补 true）** —— 与顶栏/底栏「默认关闭」相反。
    */
-  static decodeMoreActions(value: string): ReaderMoreActionConfig[] {
+  decodeMoreActions(value: string): ReaderMoreActionConfig[] {
     const allowed = READER_MORE_ACTION_DEFAULTS.map((item: ReaderMoreActionConfig) => item.id);
     const result: ReaderMoreActionConfig[] = [];
     value.split(';').forEach((entry: string) => {

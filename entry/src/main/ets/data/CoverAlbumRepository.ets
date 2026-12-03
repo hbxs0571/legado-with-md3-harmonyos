@@ -69,25 +69,25 @@ interface StoredCoverAlbumIndex {
 }
 
 export class CoverAlbumRepository {
-  private static readonly directoryName: string = 'cover_albums';
-  private static readonly indexFileName: string = 'albums.json';
-  private static readonly selectionPreferenceName: string = 'legado_cover_album_selection';
-  private static readonly formatVersion: number = 2;
-  private static cachedAlbums: CoverAlbumItem[] = [];
-  private static cachedSelection: string = '';
-  private static sequence: number = 0;
+  private readonly directoryName: string = 'cover_albums';
+  private readonly indexFileName: string = 'albums.json';
+  private readonly selectionPreferenceName: string = 'legado_cover_album_selection';
+  private readonly formatVersion: number = 2;
+  private cachedAlbums: CoverAlbumItem[] = [];
+  private cachedSelection: string = '';
+  private sequence: number = 0;
 
   /** 同步读缓存：设置页 aboutToAppear 用，避免异步未回来时空白。 */
-  static getAlbums(): CoverAlbumItem[] {
-    return CoverAlbumRepository.cachedAlbums;
+  getAlbums(): CoverAlbumItem[] {
+    return this.cachedAlbums;
   }
 
-  static getSelection(): string {
-    return CoverAlbumRepository.cachedSelection;
+  getSelection(): string {
+    return this.cachedSelection;
   }
 
   /** 选择 sheet / 管理页卡片的预览图：白天优先，白天没有才用夜间（上游 :75-76、:240-241）。 */
-  static previewPath(album: CoverAlbumItem): string {
+  previewPath(album: CoverAlbumItem): string {
     if (album.lightImages.length > 0) { return album.lightImages[0].path; }
     if (album.darkImages.length > 0) { return album.darkImages[0].path; }
     return '';
@@ -106,8 +106,8 @@ export class CoverAlbumRepository {
    * 的消费方（web 服务 /cover、PhotoSheet、PhotoDialog 的 error 兜底）。
    * 本地同理：`BUILTIN_DEFAULT_COVER` 只给大图预览的加载失败兜底用，不在这里返回。
    */
-  static defaultCoverPath(isNight: boolean, seed: string = ''): string {
-    const paths = CoverAlbumRepository.selectedImagePaths(isNight);
+  defaultCoverPath(isNight: boolean, seed: string = ''): string {
+    const paths = this.selectedImagePaths(isNight);
     if (paths.length === 0) { return ''; }
     return paths[KotlinRandom.forSeed(seed).nextIntUntil(paths.length)];
   }
@@ -119,20 +119,20 @@ export class CoverAlbumRepository {
    * 回落逻辑在上游是调用方按 `defaultCover`/`defaultCoverDark` 两个键各取一次实现的，
    * 本地沿用同一口径：不在这里混两套，混了会让夜间档拿到白天图。
    */
-  static selectedImagePaths(isNight: boolean): string[] {
-    const selected = CoverAlbumRepository.cachedSelection;
+  selectedImagePaths(isNight: boolean): string[] {
+    const selected = this.cachedSelection;
     if (selected.length === 0) { return []; }
-    const album = CoverAlbumRepository.cachedAlbums.find((item: CoverAlbumItem) => item.id === selected);
+    const album = this.cachedAlbums.find((item: CoverAlbumItem) => item.id === selected);
     if (album === undefined) { return []; }
     const preferred = isNight ? album.darkImages : album.lightImages;
     return preferred.map((item: CoverAlbumImageItem) => item.path);
   }
 
-  private static rootDir(context: Context): string {
-    return `${context.filesDir}/${CoverAlbumRepository.directoryName}`;
+  private rootDir(context: Context): string {
+    return `${context.filesDir}/${this.directoryName}`;
   }
 
-  private static ensureDir(path: string): void {
+  private ensureDir(path: string): void {
     try { fileIo.mkdirSync(path, true); }
     catch (error) {
       try { if (fileIo.lstatSync(path).isDirectory()) { return; } } catch (_) {}
@@ -142,8 +142,8 @@ export class CoverAlbumRepository {
   }
 
   /** 读原始 JSON 并补齐缺字段；文件不存在或损坏都返回空列表，不让设置页打不开。 */
-  private static readStored(context: Context): StoredCoverAlbum[] {
-    const index = `${CoverAlbumRepository.rootDir(context)}/${CoverAlbumRepository.indexFileName}`;
+  private readStored(context: Context): StoredCoverAlbum[] {
+    const index = `${this.rootDir(context)}/${this.indexFileName}`;
     if (!fileIo.accessSync(index)) { return []; }
     try {
       const parsed = JSON.parse(fileIo.readTextSync(index)) as StoredCoverAlbumIndex;
@@ -162,13 +162,13 @@ export class CoverAlbumRepository {
   }
 
   /** 写索引：tmp + renameSync 近似上游的 ATOMIC_MOVE，崩溃窗口内可能丢索引但图片文件仍在。 */
-  private static persist(context: Context, albums: StoredCoverAlbum[]): void {
-    const root = CoverAlbumRepository.rootDir(context);
-    CoverAlbumRepository.ensureDir(root);
-    const index = `${root}/${CoverAlbumRepository.indexFileName}`;
-    const tmp = `${root}/${CoverAlbumRepository.indexFileName}.tmp`;
+  private persist(context: Context, albums: StoredCoverAlbum[]): void {
+    const root = this.rootDir(context);
+    this.ensureDir(root);
+    const index = `${root}/${this.indexFileName}`;
+    const tmp = `${root}/${this.indexFileName}.tmp`;
     const payload = JSON.stringify({
-      formatVersion: CoverAlbumRepository.formatVersion,
+      formatVersion: this.formatVersion,
       albums: albums
     } as StoredCoverAlbumIndex);
     const file = fileIo.openSync(tmp,
@@ -183,8 +183,8 @@ export class CoverAlbumRepository {
   }
 
   /** 把存的文件名拼成带 path 的 UI 项，并过滤掉磁盘上已不存在的图片。 */
-  private static toItem(context: Context, album: StoredCoverAlbum): CoverAlbumItem {
-    const dir = `${CoverAlbumRepository.rootDir(context)}/${album.id}`;
+  private toItem(context: Context, album: StoredCoverAlbum): CoverAlbumItem {
+    const dir = `${this.rootDir(context)}/${album.id}`;
     const legacy: string[] = Array.isArray(album.images) ? album.images : [];
     const lightNames: string[] = album.lightImages.concat(legacy);
     const toImages = (names: string[]): CoverAlbumImageItem[] => {
@@ -206,22 +206,22 @@ export class CoverAlbumRepository {
   }
 
   /** 从磁盘重建缓存；每个 CRUD 之后都调一次，保证 UI 拿到的是整份新数组。 */
-  static async load(context: Context): Promise<CoverAlbumItem[]> {
-    const stored = CoverAlbumRepository.readStored(context);
+  async load(context: Context): Promise<CoverAlbumItem[]> {
+    const stored = this.readStored(context);
     const items: CoverAlbumItem[] = [];
     for (const album of stored) {
-      items.push(CoverAlbumRepository.toItem(context, album));
+      items.push(this.toItem(context, album));
     }
-    CoverAlbumRepository.cachedAlbums = items;
+    this.cachedAlbums = items;
     return items;
   }
 
   /** 三键优先链；本地 preferences 用空串表示「未选择」，对应上游 selectAlbum(null)。 */
-  static async loadSelection(context: Context): Promise<string> {
+  async loadSelection(context: Context): Promise<string> {
     let selected = '';
     try {
       const store = await preferences.getPreferences(
-        context, CoverAlbumRepository.selectionPreferenceName);
+        context, this.selectionPreferenceName);
       const primary = await store.get('selected_cover_album_id', '');
       const light = await store.get('selected_light_cover_album_id', '');
       const dark = await store.get('selected_dark_cover_album_id', '');
@@ -232,46 +232,46 @@ export class CoverAlbumRepository {
     } catch (error) {
       console.error(`[CoverAlbumRepository] 读取相册选择失败: ${error}`);
     }
-    CoverAlbumRepository.cachedSelection = selected;
+    this.cachedSelection = selected;
     return selected;
   }
 
   /** 只写第一键（上游 persistSelection :286-292）；空串等于上游的 null。 */
-  static async setSelection(context: Context, albumId: string): Promise<void> {
+  async setSelection(context: Context, albumId: string): Promise<void> {
     const store = await preferences.getPreferences(
-      context, CoverAlbumRepository.selectionPreferenceName);
+      context, this.selectionPreferenceName);
     await store.put('selected_cover_album_id', albumId);
     await store.flush();
-    CoverAlbumRepository.cachedSelection = albumId;
+    this.cachedSelection = albumId;
   }
 
   /** 新建相册（上游 createAlbum :98 用 UUID；本地无 UUID 能力，用时间戳+序号，F9）。 */
-  static async createAlbum(context: Context, name: string): Promise<string> {
-    const albums = CoverAlbumRepository.readStored(context);
-    const id = `album-${Date.now()}-${CoverAlbumRepository.sequence++}`;
+  async createAlbum(context: Context, name: string): Promise<string> {
+    const albums = this.readStored(context);
+    const id = `album-${Date.now()}-${this.sequence++}`;
     albums.push({ id: id, name: name, lightImages: [], darkImages: [] });
-    CoverAlbumRepository.persist(context, albums);
-    CoverAlbumRepository.ensureDir(`${CoverAlbumRepository.rootDir(context)}/${id}`);
-    await CoverAlbumRepository.load(context);
+    this.persist(context, albums);
+    this.ensureDir(`${this.rootDir(context)}/${id}`);
+    await this.load(context);
     return id;
   }
 
   /** 改名（上游 renameAlbum :135）；与新建共用同一个名字输入框的保存动作。 */
-  static async renameAlbum(context: Context, albumId: string, name: string): Promise<void> {
-    const albums = CoverAlbumRepository.readStored(context);
+  async renameAlbum(context: Context, albumId: string, name: string): Promise<void> {
+    const albums = this.readStored(context);
     const album = albums.find((item: StoredCoverAlbum) => item.id === albumId);
     if (album === undefined) { return; }
     album.name = name;
-    CoverAlbumRepository.persist(context, albums);
-    await CoverAlbumRepository.load(context);
+    this.persist(context, albums);
+    await this.load(context);
   }
 
   /** 删相册（上游 deleteAlbum :148）：删目录、删图片，若它是当前选中则清空选择。 */
-  static async deleteAlbum(context: Context, albumId: string): Promise<void> {
-    const albums = CoverAlbumRepository.readStored(context)
+  async deleteAlbum(context: Context, albumId: string): Promise<void> {
+    const albums = this.readStored(context)
       .filter((item: StoredCoverAlbum) => item.id !== albumId);
-    CoverAlbumRepository.persist(context, albums);
-    const dir = `${CoverAlbumRepository.rootDir(context)}/${albumId}`;
+    this.persist(context, albums);
+    const dir = `${this.rootDir(context)}/${albumId}`;
     if (fileIo.accessSync(dir)) {
       for (const name of fileIo.listFileSync(dir)) {
         const path = `${dir}/${name}`;
@@ -279,14 +279,14 @@ export class CoverAlbumRepository {
       }
       fileIo.rmdirSync(dir);
     }
-    if (CoverAlbumRepository.cachedSelection === albumId) {
-      await CoverAlbumRepository.setSelection(context, '');
+    if (this.cachedSelection === albumId) {
+      await this.setSelection(context, '');
     }
-    await CoverAlbumRepository.load(context);
+    await this.load(context);
   }
 
   /** 图片扩展名：取 URI 最后一段，非法字符回落 img（上游 :303-342 的正则口径）。 */
-  private static extensionOf(uri: string): string {
+  private extensionOf(uri: string): string {
     const clean = uri.split('?')[0];
     const dot = clean.lastIndexOf('.');
     if (dot < 0) { return 'img'; }
@@ -295,7 +295,7 @@ export class CoverAlbumRepository {
   }
 
   /** 内容哈希作文件名：与上游 SHA-256 hex（:303-342）一致，同图加两次只留一份。 */
-  private static hashFile(path: string): string {
+  private hashFile(path: string): string {
     const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
     try {
       const size = fileIo.statSync(path).size;
@@ -312,7 +312,7 @@ export class CoverAlbumRepository {
     } catch (error) {
       // 该设备不支持 SHA256 时退回唯一串，避免整个添加流程崩掉；此时幂等性不成立，但文件名仍唯一。
       console.error(`[CoverAlbumRepository] 计算图片摘要失败: ${error}`);
-      return `file-${Date.now()}-${CoverAlbumRepository.sequence++}`;
+      return `file-${Date.now()}-${this.sequence++}`;
     } finally {
       fileIo.closeSync(file);
     }
@@ -322,23 +322,23 @@ export class CoverAlbumRepository {
    * 添加图片（上游 addImages :160）：picker 多选 → 复制进 `<albumId>/` → 内容哈希命名
    * → 追加到当前页签那一套（isDark 决定）。返回实际新增的文件数。
    */
-  static async addImages(context: Context, albumId: string, isDark: boolean): Promise<number> {
+  async addImages(context: Context, albumId: string, isDark: boolean): Promise<number> {
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['图片|.png', '图片|.jpg', '图片|.jpeg', '图片|.webp', '图片|.bmp'];
     options.maxSelectNumber = 9;
     const uris = await new picker.DocumentViewPicker(context).select(options);
     if (uris.length === 0) { return 0; }
 
-    const dir = `${CoverAlbumRepository.rootDir(context)}/${albumId}`;
-    CoverAlbumRepository.ensureDir(dir);
+    const dir = `${this.rootDir(context)}/${albumId}`;
+    this.ensureDir(dir);
     const names: string[] = [];
     for (const uri of uris) {
       const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
       try {
-        const ext = CoverAlbumRepository.extensionOf(uri);
-        const tmp = `${dir}/.${Date.now()}-${CoverAlbumRepository.sequence++}.tmp`;
+        const ext = this.extensionOf(uri);
+        const tmp = `${dir}/.${Date.now()}-${this.sequence++}.tmp`;
         fileIo.copyFileSync(source.fd, tmp);
-        const fileName = `${CoverAlbumRepository.hashFile(tmp)}.${ext}`;
+        const fileName = `${this.hashFile(tmp)}.${ext}`;
         const target = `${dir}/${fileName}`;
         if (fileIo.accessSync(target)) {
           fileIo.unlinkSync(tmp);
@@ -351,7 +351,7 @@ export class CoverAlbumRepository {
       }
     }
 
-    const albums = CoverAlbumRepository.readStored(context);
+    const albums = this.readStored(context);
     const album = albums.find((item: StoredCoverAlbum) => item.id === albumId);
     if (album === undefined) { return 0; }
     const target = isDark ? album.darkImages : album.lightImages;
@@ -359,16 +359,16 @@ export class CoverAlbumRepository {
     for (const name of names) {
       if (!target.includes(name)) { target.push(name); added++; }
     }
-    CoverAlbumRepository.persist(context, albums);
-    await CoverAlbumRepository.load(context);
+    this.persist(context, albums);
+    await this.load(context);
     return added;
   }
 
   /** 删除单图（上游 removeImage :189）：不弹确认，直接删索引里的项与磁盘文件。 */
-  static async removeImage(
+  async removeImage(
     context: Context, albumId: string, isDark: boolean, imageId: string
   ): Promise<void> {
-    const albums = CoverAlbumRepository.readStored(context);
+    const albums = this.readStored(context);
     const album = albums.find((item: StoredCoverAlbum) => item.id === albumId);
     if (album === undefined) { return; }
     if (isDark) {
@@ -376,9 +376,9 @@ export class CoverAlbumRepository {
     } else {
       album.lightImages = album.lightImages.filter((name: string) => name !== imageId);
     }
-    CoverAlbumRepository.persist(context, albums);
-    const path = `${CoverAlbumRepository.rootDir(context)}/${albumId}/${imageId}`;
+    this.persist(context, albums);
+    const path = `${this.rootDir(context)}/${albumId}/${imageId}`;
     if (fileIo.accessSync(path)) { fileIo.unlinkSync(path); }
-    await CoverAlbumRepository.load(context);
+    await this.load(context);
   }
 }

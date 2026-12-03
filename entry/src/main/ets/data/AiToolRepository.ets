@@ -60,15 +60,34 @@ const TOOL_ARTIFACT_TASK_TYPE: string = 'ai_note';
  *   上限」，两者语义等价。
  */
 export class AiToolRepository {
+  private readonly privateAccess: PrivateAccessRepository;
+  private readonly book: BookRepository;
+  private readonly bookGroup: BookGroupRepository;
+  private readonly readerBookmark: ReaderBookmarkRepository;
+  private readonly readRecord: ReadRecordRepository;
+  private readonly ai: AiRepository;
+  private readonly bookKnowledge: BookKnowledgeRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(privateAccess: PrivateAccessRepository, book: BookRepository, bookGroup: BookGroupRepository, readerBookmark: ReaderBookmarkRepository, readRecord: ReadRecordRepository, ai: AiRepository, bookKnowledge: BookKnowledgeRepository) {
+    this.privateAccess = privateAccess;
+    this.book = book;
+    this.bookGroup = bookGroup;
+    this.readerBookmark = readerBookmark;
+    this.readRecord = readRecord;
+    this.ai = ai;
+    this.bookKnowledge = bookKnowledge;
+  }
+
   // ---------------- 工具清单 ----------------
 
   /** 上游 `availableTools()`：返回全部 22 个工具定义。 */
-  static availableTools(): AiToolDefinition[] {
-    return AiToolRepository.buildTools();
+  availableTools(): AiToolDefinition[] {
+    return this.buildTools();
   }
 
   /** 上游 `requiresConfirmation(toolName)`：八个写工具需要用户确认。 */
-  static requiresConfirmation(toolName: string): boolean {
+  requiresConfirmation(toolName: string): boolean {
     return CONFIRMATION_REQUIRED_TOOLS.indexOf(toolName) >= 0;
   }
 
@@ -76,394 +95,394 @@ export class AiToolRepository {
    * 上游 `execute(call)`：按工具名分派，返回 `AiToolResult`。
    * 上游在 `Dispatchers.IO` 上执行；本地 `execute` 全异步，调用方 await 即可。
    */
-  static async execute(context: Context, call: AiToolCall): Promise<AiToolResult> {
-    const args = AiToolRepository.parseArgs(call.arguments);
+  async execute(context: Context, call: AiToolCall): Promise<AiToolResult> {
+    const args = this.parseArgs(call.arguments);
     let content: string = '';
     try {
       if (call.name === 'search_books') {
-        content = await AiToolRepository.searchBooks(context, args);
+        content = await this.searchBooks(context, args);
       } else if (call.name === 'get_book_detail') {
-        content = await AiToolRepository.getBookDetail(context, args);
+        content = await this.getBookDetail(context, args);
       } else if (call.name === 'list_book_chapters') {
-        content = await AiToolRepository.listBookChapters(context, args);
+        content = await this.listBookChapters(context, args);
       } else if (call.name === 'get_chapter_content') {
-        content = await AiToolRepository.getChapterContent(context, args);
+        content = await this.getChapterContent(context, args);
       } else if (call.name === 'get_chapter_window') {
-        content = await AiToolRepository.getChapterWindow(context, args);
+        content = await this.getChapterWindow(context, args);
       } else if (call.name === 'search_chapter_content') {
-        content = await AiToolRepository.searchChapterContent(context, args);
+        content = await this.searchChapterContent(context, args);
       } else if (call.name === 'search_bookmarks') {
-        content = await AiToolRepository.searchBookmarks(context, args);
+        content = await this.searchBookmarks(context, args);
       } else if (call.name === 'get_reading_stats') {
-        content = await AiToolRepository.getReadingStats(context, args);
+        content = await this.getReadingStats(context, args);
       } else if (call.name === 'get_ai_artifacts') {
-        content = await AiToolRepository.getAiArtifacts(context, args);
+        content = await this.getAiArtifacts(context, args);
       } else if (call.name === 'search_book_characters') {
-        content = await AiToolRepository.searchBookCharacters(context, args);
+        content = await this.searchBookCharacters(context, args);
       } else if (call.name === 'get_character_profile') {
-        content = await AiToolRepository.getCharacterProfile(context, args);
+        content = await this.getCharacterProfile(context, args);
       } else if (call.name === 'search_book_knowledge') {
-        content = await AiToolRepository.searchBookKnowledge(context, args);
+        content = await this.searchBookKnowledge(context, args);
       } else if (call.name === 'get_book_outline') {
-        content = await AiToolRepository.getBookOutline(context, args);
+        content = await this.getBookOutline(context, args);
       } else if (call.name === 'save_ai_artifact') {
-        content = await AiToolRepository.saveAiArtifact(context, args);
+        content = await this.saveAiArtifact(context, args);
       } else if (call.name === 'save_book_character_profile') {
-        content = await AiToolRepository.saveBookCharacterProfile(context, args);
+        content = await this.saveBookCharacterProfile(context, args);
       } else if (call.name === 'save_book_character_event') {
-        content = await AiToolRepository.saveBookCharacterEvent(context, args);
+        content = await this.saveBookCharacterEvent(context, args);
       } else if (call.name === 'save_book_character_relation') {
-        content = await AiToolRepository.saveBookCharacterRelation(context, args);
+        content = await this.saveBookCharacterRelation(context, args);
       } else if (call.name === 'save_book_knowledge_entry') {
-        content = await AiToolRepository.saveBookKnowledgeEntry(context, args);
+        content = await this.saveBookKnowledgeEntry(context, args);
       } else if (call.name === 'save_book_outline_node') {
-        content = await AiToolRepository.saveBookOutlineNode(context, args);
+        content = await this.saveBookOutlineNode(context, args);
       } else if (call.name === 'save_memory') {
-        content = await AiToolRepository.saveMemory(context, args);
+        content = await this.saveMemory(context, args);
       } else if (call.name === 'recall_memory') {
-        content = await AiToolRepository.recallMemory(context, args);
+        content = await this.recallMemory(context, args);
       } else if (call.name === 'delete_memory') {
-        content = await AiToolRepository.deleteMemory(context, args);
+        content = await this.deleteMemory(context, args);
       } else {
-        content = AiToolRepository.errorJson(`Unknown tool: ${call.name}`);
+        content = this.errorJson(`Unknown tool: ${call.name}`);
       }
     } catch (error) {
       // 上游没有这层兜底（异常直接抛给调用方）；本地加一层是为了让单个工具失败
       // 不会打断整轮对话，错误格式与工具自身的错误一致。
-      content = AiToolRepository.errorJson(`Tool failed: ${AiToolRepository.errorText(error)}`);
+      content = this.errorJson(`Tool failed: ${this.errorText(error)}`);
     }
     return { callId: call.id, name: call.name, content: content };
   }
 
   // ---------------- 22 个工具定义 ----------------
 
-  private static buildTools(): AiToolDefinition[] {
+  private buildTools(): AiToolDefinition[] {
     const tools: AiToolDefinition[] = [];
 
     const searchBooksProps: Record<string, Object> = {};
-    searchBooksProps['query'] = AiToolRepository.stringSchema(
+    searchBooksProps['query'] = this.stringSchema(
       'Search keyword. Leave empty to list recently read books.');
-    searchBooksProps['limit'] = AiToolRepository.intSchema('Maximum number of books to return.');
-    tools.push(AiToolRepository.def('search_books',
+    searchBooksProps['limit'] = this.intSchema('Maximum number of books to return.');
+    tools.push(this.def('search_books',
       'Search the local bookshelf by book title, author, or source name.',
-      AiToolRepository.objectSchema(searchBooksProps)));
+      this.objectSchema(searchBooksProps)));
 
     const bookDetailProps: Record<string, Object> = {};
-    bookDetailProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    bookDetailProps['bookName'] = AiToolRepository.stringSchema('Book title.');
-    bookDetailProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    tools.push(AiToolRepository.def('get_book_detail',
+    bookDetailProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    bookDetailProps['bookName'] = this.stringSchema('Book title.');
+    bookDetailProps['bookAuthor'] = this.stringSchema('Book author.');
+    tools.push(this.def('get_book_detail',
       'Get metadata and reading progress for one book. If no identifier is given, use the last read book.',
-      AiToolRepository.objectSchema(bookDetailProps)));
+      this.objectSchema(bookDetailProps)));
 
     const listChaptersProps: Record<string, Object> = {};
-    listChaptersProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    listChaptersProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    listChaptersProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    listChaptersProps['query'] = AiToolRepository.stringSchema('Optional chapter title keyword.');
-    listChaptersProps['start'] = AiToolRepository.intSchema('Zero-based offset for returned chapters.');
-    listChaptersProps['limit'] = AiToolRepository.intSchema('Maximum number of chapters to return.');
-    tools.push(AiToolRepository.def('list_book_chapters',
+    listChaptersProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    listChaptersProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    listChaptersProps['bookAuthor'] = this.stringSchema('Book author.');
+    listChaptersProps['query'] = this.stringSchema('Optional chapter title keyword.');
+    listChaptersProps['start'] = this.intSchema('Zero-based offset for returned chapters.');
+    listChaptersProps['limit'] = this.intSchema('Maximum number of chapters to return.');
+    tools.push(this.def('list_book_chapters',
       'List chapter metadata for a local bookshelf book.',
-      AiToolRepository.objectSchema(listChaptersProps)));
+      this.objectSchema(listChaptersProps)));
 
     const chapterContentProps: Record<string, Object> = {};
-    chapterContentProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    chapterContentProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    chapterContentProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    chapterContentProps['chapterIndex'] = AiToolRepository.intSchema(
+    chapterContentProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    chapterContentProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    chapterContentProps['bookAuthor'] = this.stringSchema('Book author.');
+    chapterContentProps['chapterIndex'] = this.intSchema(
       'Zero-based chapter index. Defaults to current reading chapter.');
-    chapterContentProps['maxChars'] = AiToolRepository.intSchema(
+    chapterContentProps['maxChars'] = this.intSchema(
       'Maximum characters to return, capped by the app.');
-    tools.push(AiToolRepository.def('get_chapter_content',
+    tools.push(this.def('get_chapter_content',
       'Read cached text content for a chapter. This never downloads network content.',
-      AiToolRepository.objectSchema(chapterContentProps)));
+      this.objectSchema(chapterContentProps)));
 
     const chapterWindowProps: Record<string, Object> = {};
-    chapterWindowProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    chapterWindowProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    chapterWindowProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    chapterWindowProps['chapterIndex'] = AiToolRepository.intSchema(
+    chapterWindowProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    chapterWindowProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    chapterWindowProps['bookAuthor'] = this.stringSchema('Book author.');
+    chapterWindowProps['chapterIndex'] = this.intSchema(
       'Zero-based center chapter index. Defaults to current reading chapter.');
-    chapterWindowProps['before'] = AiToolRepository.intSchema(
+    chapterWindowProps['before'] = this.intSchema(
       'How many previous chapters to include, capped by the app.');
-    chapterWindowProps['after'] = AiToolRepository.intSchema(
+    chapterWindowProps['after'] = this.intSchema(
       'How many following chapters to include, capped by the app.');
-    chapterWindowProps['maxCharsPerChapter'] = AiToolRepository.intSchema(
+    chapterWindowProps['maxCharsPerChapter'] = this.intSchema(
       'Maximum characters to return per chapter, capped by the app.');
-    tools.push(AiToolRepository.def('get_chapter_window',
+    tools.push(this.def('get_chapter_window',
       'Read cached text for a chapter and its neighboring chapters in one call. ' +
         'Useful for continuity checks before rewriting or summarizing. ' +
         'This never downloads network content.',
-      AiToolRepository.objectSchema(chapterWindowProps)));
+      this.objectSchema(chapterWindowProps)));
 
     const searchContentProps: Record<string, Object> = {};
-    searchContentProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    searchContentProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    searchContentProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    searchContentProps['query'] = AiToolRepository.stringSchema(
+    searchContentProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    searchContentProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    searchContentProps['bookAuthor'] = this.stringSchema('Book author.');
+    searchContentProps['query'] = this.stringSchema(
       'Character name, plot keyword, place, or phrase to search in cached chapter text.');
-    searchContentProps['aroundChapterIndex'] = AiToolRepository.intSchema(
+    searchContentProps['aroundChapterIndex'] = this.intSchema(
       'Prefer matches closest to this zero-based chapter index. Defaults to current reading chapter.');
-    searchContentProps['limit'] = AiToolRepository.intSchema(
+    searchContentProps['limit'] = this.intSchema(
       'Maximum number of matching chapters to return.');
-    searchContentProps['maxChars'] = AiToolRepository.intSchema(
+    searchContentProps['maxChars'] = this.intSchema(
       'Maximum excerpt characters per match, capped by the app.');
-    tools.push(AiToolRepository.def('search_chapter_content',
+    tools.push(this.def('search_chapter_content',
       'Search cached chapter text in a local bookshelf book by character name, plot keyword, place, or phrase. ' +
         'This never downloads network content.',
-      AiToolRepository.objectSchema(searchContentProps)));
+      this.objectSchema(searchContentProps)));
 
     const bookmarksProps: Record<string, Object> = {};
-    bookmarksProps['query'] = AiToolRepository.stringSchema(
+    bookmarksProps['query'] = this.stringSchema(
       'Keyword for bookmark text, note, book, or chapter.');
-    bookmarksProps['bookName'] = AiToolRepository.stringSchema('Optional book title filter.');
-    bookmarksProps['bookAuthor'] = AiToolRepository.stringSchema('Optional book author filter.');
-    bookmarksProps['limit'] = AiToolRepository.intSchema('Maximum number of bookmarks to return.');
-    tools.push(AiToolRepository.def('search_bookmarks',
+    bookmarksProps['bookName'] = this.stringSchema('Optional book title filter.');
+    bookmarksProps['bookAuthor'] = this.stringSchema('Optional book author filter.');
+    bookmarksProps['limit'] = this.intSchema('Maximum number of bookmarks to return.');
+    tools.push(this.def('search_bookmarks',
       'Search local bookmarks and notes across the bookshelf or within one book.',
-      AiToolRepository.objectSchema(bookmarksProps)));
+      this.objectSchema(bookmarksProps)));
 
     const statsProps: Record<string, Object> = {};
-    statsProps['query'] = AiToolRepository.stringSchema('Optional book title or author filter.');
-    statsProps['date'] = AiToolRepository.stringSchema(
+    statsProps['query'] = this.stringSchema('Optional book title or author filter.');
+    statsProps['date'] = this.stringSchema(
       'Optional date filter for daily records, format YYYY-MM-DD.');
-    statsProps['limit'] = AiToolRepository.intSchema('Maximum number of records to return.');
-    tools.push(AiToolRepository.def('get_reading_stats',
+    statsProps['limit'] = this.intSchema('Maximum number of records to return.');
+    tools.push(this.def('get_reading_stats',
       'Get local reading statistics, recent read books, and daily read records.',
-      AiToolRepository.objectSchema(statsProps)));
+      this.objectSchema(statsProps)));
 
     const artifactsProps: Record<string, Object> = {};
-    artifactsProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    artifactsProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    artifactsProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    artifactsProps['chapterIndex'] = AiToolRepository.intSchema('Optional zero-based chapter index.');
-    artifactsProps['taskType'] = AiToolRepository.stringSchema(
+    artifactsProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    artifactsProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    artifactsProps['bookAuthor'] = this.stringSchema('Book author.');
+    artifactsProps['chapterIndex'] = this.intSchema('Optional zero-based chapter index.');
+    artifactsProps['taskType'] = this.stringSchema(
       'Optional artifact task type, such as summarize_chapter.');
-    artifactsProps['limit'] = AiToolRepository.intSchema('Maximum number of artifacts to return.');
-    tools.push(AiToolRepository.def('get_ai_artifacts',
+    artifactsProps['limit'] = this.intSchema('Maximum number of artifacts to return.');
+    tools.push(this.def('get_ai_artifacts',
       'Read existing AI artifacts such as chapter summaries for a book or chapter.',
-      AiToolRepository.objectSchema(artifactsProps)));
+      this.objectSchema(artifactsProps)));
 
     const searchCharactersProps: Record<string, Object> = {};
-    searchCharactersProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    searchCharactersProps['bookName'] = AiToolRepository.stringSchema(
+    searchCharactersProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    searchCharactersProps['bookName'] = this.stringSchema(
       'Book title, used when bookUrl is unavailable.');
-    searchCharactersProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    searchCharactersProps['query'] = AiToolRepository.stringSchema(
+    searchCharactersProps['bookAuthor'] = this.stringSchema('Book author.');
+    searchCharactersProps['query'] = this.stringSchema(
       'Character name, alias, or profile keyword. Leave empty to list recently updated profiles.');
-    searchCharactersProps['limit'] = AiToolRepository.intSchema(
+    searchCharactersProps['limit'] = this.intSchema(
       'Maximum number of character profiles to return.');
-    tools.push(AiToolRepository.def('search_book_characters',
+    tools.push(this.def('search_book_characters',
       'Search saved character profiles for a local book. Use this to find character names, aliases, ' +
         'personality, and profile ids.',
-      AiToolRepository.objectSchema(searchCharactersProps)));
+      this.objectSchema(searchCharactersProps)));
 
     const characterProfileProps: Record<string, Object> = {};
-    characterProfileProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    characterProfileProps['bookName'] = AiToolRepository.stringSchema(
+    characterProfileProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    characterProfileProps['bookName'] = this.stringSchema(
       'Book title, used when bookUrl is unavailable.');
-    characterProfileProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    characterProfileProps['characterId'] = AiToolRepository.stringSchema('Character profile id.');
-    characterProfileProps['characterName'] = AiToolRepository.stringSchema(
+    characterProfileProps['bookAuthor'] = this.stringSchema('Book author.');
+    characterProfileProps['characterId'] = this.stringSchema('Character profile id.');
+    characterProfileProps['characterName'] = this.stringSchema(
       'Character name or alias when id is unavailable.');
-    characterProfileProps['maxChapterIndex'] = AiToolRepository.intSchema(
+    characterProfileProps['maxChapterIndex'] = this.intSchema(
       'Only include events at or before this zero-based chapter index.');
-    characterProfileProps['chapterIndex'] = AiToolRepository.intSchema('Alias for maxChapterIndex.');
-    characterProfileProps['limit'] = AiToolRepository.intSchema(
+    characterProfileProps['chapterIndex'] = this.intSchema('Alias for maxChapterIndex.');
+    characterProfileProps['limit'] = this.intSchema(
       'Maximum number of events and relations to return.');
-    tools.push(AiToolRepository.def('get_character_profile',
+    tools.push(this.def('get_character_profile',
       'Get one saved character profile with events and relationship notes. Events can be limited to ' +
         'chapters up to a specified index to avoid future spoilers.',
-      AiToolRepository.objectSchema(characterProfileProps)));
+      this.objectSchema(characterProfileProps)));
 
     const knowledgeProps: Record<string, Object> = {};
-    knowledgeProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    knowledgeProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    knowledgeProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    knowledgeProps['query'] = AiToolRepository.stringSchema(
+    knowledgeProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    knowledgeProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    knowledgeProps['bookAuthor'] = this.stringSchema('Book author.');
+    knowledgeProps['query'] = this.stringSchema(
       'Keyword for title, keywords, or content. Leave empty to list high-priority entries.');
-    knowledgeProps['type'] = AiToolRepository.stringSchema(
+    knowledgeProps['type'] = this.stringSchema(
       'Optional entry type, e.g. world_rule, location, faction, object, terminology, timeline, style, theme.');
-    knowledgeProps['chapterIndex'] = AiToolRepository.intSchema(
+    knowledgeProps['chapterIndex'] = this.intSchema(
       'Only include entries whose chapter scope contains this zero-based chapter index.');
-    knowledgeProps['limit'] = AiToolRepository.intSchema('Maximum number of entries to return.');
-    tools.push(AiToolRepository.def('search_book_knowledge',
+    knowledgeProps['limit'] = this.intSchema('Maximum number of entries to return.');
+    tools.push(this.def('search_book_knowledge',
       'Search saved world-book knowledge entries such as world rules, locations, factions, objects, ' +
         'terminology, timeline, style, or theme.',
-      AiToolRepository.objectSchema(knowledgeProps)));
+      this.objectSchema(knowledgeProps)));
 
     const outlineProps: Record<string, Object> = {};
-    outlineProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    outlineProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    outlineProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    outlineProps['chapterIndex'] = AiToolRepository.intSchema(
+    outlineProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    outlineProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    outlineProps['bookAuthor'] = this.stringSchema('Book author.');
+    outlineProps['chapterIndex'] = this.intSchema(
       'Optional zero-based chapter index; returns outline nodes covering this chapter.');
-    outlineProps['nodeType'] = AiToolRepository.stringSchema(
+    outlineProps['nodeType'] = this.stringSchema(
       'Optional node type, e.g. book, volume, arc, chapter, scene.');
-    outlineProps['limit'] = AiToolRepository.intSchema('Maximum number of outline nodes to return.');
-    tools.push(AiToolRepository.def('get_book_outline',
+    outlineProps['limit'] = this.intSchema('Maximum number of outline nodes to return.');
+    tools.push(this.def('get_book_outline',
       'Read saved outline nodes for a book, volume, arc, chapter, or scene. Can be scoped to the current chapter.',
-      AiToolRepository.objectSchema(outlineProps)));
+      this.objectSchema(outlineProps)));
 
     const saveArtifactProps: Record<string, Object> = {};
-    saveArtifactProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    saveArtifactProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    saveArtifactProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    saveArtifactProps['chapterIndex'] = AiToolRepository.intSchema('Optional zero-based chapter index.');
-    saveArtifactProps['taskType'] = AiToolRepository.stringSchema(
+    saveArtifactProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    saveArtifactProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    saveArtifactProps['bookAuthor'] = this.stringSchema('Book author.');
+    saveArtifactProps['chapterIndex'] = this.intSchema('Optional zero-based chapter index.');
+    saveArtifactProps['taskType'] = this.stringSchema(
       'Artifact task type, such as ai_note or summarize_chapter.');
-    saveArtifactProps['output'] = AiToolRepository.stringSchema('The note or summary content to save.');
-    tools.push(AiToolRepository.def('save_ai_artifact',
+    saveArtifactProps['output'] = this.stringSchema('The note or summary content to save.');
+    tools.push(this.def('save_ai_artifact',
       'Save a user-approved AI note or summary into local AI artifacts. ' +
         'Use only when the user explicitly asks to save content.',
-      AiToolRepository.objectSchema(saveArtifactProps)));
+      this.objectSchema(saveArtifactProps)));
 
     const saveProfileProps: Record<string, Object> = {};
-    saveProfileProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    saveProfileProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    saveProfileProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    saveProfileProps['id'] = AiToolRepository.stringSchema('Optional existing character id.');
-    saveProfileProps['name'] = AiToolRepository.stringSchema('Character name.');
-    saveProfileProps['aliasesJson'] = AiToolRepository.stringSchema(
+    saveProfileProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    saveProfileProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    saveProfileProps['bookAuthor'] = this.stringSchema('Book author.');
+    saveProfileProps['id'] = this.stringSchema('Optional existing character id.');
+    saveProfileProps['name'] = this.stringSchema('Character name.');
+    saveProfileProps['aliasesJson'] = this.stringSchema(
       'JSON string representing an array of aliases, e.g. ["别名1","别名2"]. Must be a string, not an array.');
-    saveProfileProps['avatarUri'] = AiToolRepository.stringSchema('Optional avatar uri or local path.');
-    saveProfileProps['tagsJson'] = AiToolRepository.stringSchema(
+    saveProfileProps['avatarUri'] = this.stringSchema('Optional avatar uri or local path.');
+    saveProfileProps['tagsJson'] = this.stringSchema(
       'JSON string representing an array of simple tags, e.g. ["修仙者","白衣","年轻"]. ' +
         'Must be a string, not an array.');
-    saveProfileProps['role'] = AiToolRepository.stringSchema(
+    saveProfileProps['role'] = this.stringSchema(
       'Character role: one of "male_lead", "female_lead", "male_supporting", "female_supporting", or empty.');
-    saveProfileProps['personality'] = AiToolRepository.stringSchema('Personality description.');
-    saveProfileProps['summary'] = AiToolRepository.stringSchema('Concise character summary.');
-    saveProfileProps['confidence'] = AiToolRepository.floatSchema('Confidence from 0 to 1.');
-    tools.push(AiToolRepository.def('save_book_character_profile',
+    saveProfileProps['personality'] = this.stringSchema('Personality description.');
+    saveProfileProps['summary'] = this.stringSchema('Concise character summary.');
+    saveProfileProps['confidence'] = this.floatSchema('Confidence from 0 to 1.');
+    tools.push(this.def('save_book_character_profile',
       'Save or update a user-approved character profile for a local book. Requires user confirmation.',
-      AiToolRepository.objectSchema(saveProfileProps)));
+      this.objectSchema(saveProfileProps)));
 
     const saveEventProps: Record<string, Object> = {};
-    saveEventProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    saveEventProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    saveEventProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    saveEventProps['characterId'] = AiToolRepository.stringSchema('Character profile id.');
-    saveEventProps['characterName'] = AiToolRepository.stringSchema(
+    saveEventProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    saveEventProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    saveEventProps['bookAuthor'] = this.stringSchema('Book author.');
+    saveEventProps['characterId'] = this.stringSchema('Character profile id.');
+    saveEventProps['characterName'] = this.stringSchema(
       'Character name when id is unavailable.');
-    saveEventProps['chapterIndex'] = AiToolRepository.intSchema(
+    saveEventProps['chapterIndex'] = this.intSchema(
       'Zero-based chapter index where the event appears.');
-    saveEventProps['chapterTitle'] = AiToolRepository.stringSchema('Chapter title.');
-    saveEventProps['eventTimeText'] = AiToolRepository.stringSchema('In-story time label if known.');
-    saveEventProps['content'] = AiToolRepository.stringSchema('Event content.');
-    saveEventProps['importance'] = AiToolRepository.intSchema('Importance score.');
-    saveEventProps['sourceTextHash'] = AiToolRepository.stringSchema('Optional hash of source excerpt.');
-    saveEventProps['evidenceJson'] = AiToolRepository.stringSchema(
+    saveEventProps['chapterTitle'] = this.stringSchema('Chapter title.');
+    saveEventProps['eventTimeText'] = this.stringSchema('In-story time label if known.');
+    saveEventProps['content'] = this.stringSchema('Event content.');
+    saveEventProps['importance'] = this.intSchema('Importance score.');
+    saveEventProps['sourceTextHash'] = this.stringSchema('Optional hash of source excerpt.');
+    saveEventProps['evidenceJson'] = this.stringSchema(
       'JSON array of evidence excerpts or references.');
-    saveEventProps['confidence'] = AiToolRepository.floatSchema('Confidence from 0 to 1.');
-    tools.push(AiToolRepository.def('save_book_character_event',
+    saveEventProps['confidence'] = this.floatSchema('Confidence from 0 to 1.');
+    tools.push(this.def('save_book_character_event',
       'Save a user-approved character event or timeline item for a local book. Requires user confirmation.',
-      AiToolRepository.objectSchema(saveEventProps)));
+      this.objectSchema(saveEventProps)));
 
     const saveRelationProps: Record<string, Object> = {};
-    saveRelationProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    saveRelationProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    saveRelationProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    saveRelationProps['fromCharacterId'] = AiToolRepository.stringSchema('Source character id.');
-    saveRelationProps['fromCharacterName'] = AiToolRepository.stringSchema(
+    saveRelationProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    saveRelationProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    saveRelationProps['bookAuthor'] = this.stringSchema('Book author.');
+    saveRelationProps['fromCharacterId'] = this.stringSchema('Source character id.');
+    saveRelationProps['fromCharacterName'] = this.stringSchema(
       'Source character name when id is unavailable.');
-    saveRelationProps['toCharacterId'] = AiToolRepository.stringSchema('Target character id.');
-    saveRelationProps['toCharacterName'] = AiToolRepository.stringSchema(
+    saveRelationProps['toCharacterId'] = this.stringSchema('Target character id.');
+    saveRelationProps['toCharacterName'] = this.stringSchema(
       'Target character name when id is unavailable.');
-    saveRelationProps['relationType'] = AiToolRepository.stringSchema(
+    saveRelationProps['relationType'] = this.stringSchema(
       'Relation type. Use a concise Chinese label describing the relationship, ' +
         'e.g. 恋人, 夫妻, 师徒, 同门, 兄弟, 姐妹, 主仆, 盟友, 敌对, 上下级, 知己, 情敌, 仇人, 亲属, 朋友.');
-    saveRelationProps['summary'] = AiToolRepository.stringSchema('Relation summary.');
-    saveRelationProps['attitude'] = AiToolRepository.stringSchema(
+    saveRelationProps['summary'] = this.stringSchema('Relation summary.');
+    saveRelationProps['attitude'] = this.stringSchema(
       "Source character's attitude toward target, e.g. 信任, 敌视, 尊敬, 嫉妒, 爱慕, 怀戒备, 利用.");
-    saveRelationProps['chapterIndex'] = AiToolRepository.intSchema(
+    saveRelationProps['chapterIndex'] = this.intSchema(
       'Chapter index where the relation is established or updated.');
-    saveRelationProps['evidenceJson'] = AiToolRepository.stringSchema(
+    saveRelationProps['evidenceJson'] = this.stringSchema(
       'JSON array of evidence excerpts or references.');
-    saveRelationProps['confidence'] = AiToolRepository.floatSchema('Confidence from 0 to 1.');
-    tools.push(AiToolRepository.def('save_book_character_relation',
+    saveRelationProps['confidence'] = this.floatSchema('Confidence from 0 to 1.');
+    tools.push(this.def('save_book_character_relation',
       'Save a user-approved directed relation between two character profiles. Requires user confirmation.',
-      AiToolRepository.objectSchema(saveRelationProps)));
+      this.objectSchema(saveRelationProps)));
 
     const saveEntryProps: Record<string, Object> = {};
-    saveEntryProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    saveEntryProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    saveEntryProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    saveEntryProps['type'] = AiToolRepository.stringSchema(
+    saveEntryProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    saveEntryProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    saveEntryProps['bookAuthor'] = this.stringSchema('Book author.');
+    saveEntryProps['type'] = this.stringSchema(
       'Entry type, e.g. world_rule, location, faction, object, terminology, timeline, style, theme.');
-    saveEntryProps['title'] = AiToolRepository.stringSchema('Entry title.');
-    saveEntryProps['keywordsJson'] = AiToolRepository.stringSchema('JSON array of trigger keywords.');
-    saveEntryProps['content'] = AiToolRepository.stringSchema('Entry content.');
-    saveEntryProps['scopeStartChapter'] = AiToolRepository.intSchema(
+    saveEntryProps['title'] = this.stringSchema('Entry title.');
+    saveEntryProps['keywordsJson'] = this.stringSchema('JSON array of trigger keywords.');
+    saveEntryProps['content'] = this.stringSchema('Entry content.');
+    saveEntryProps['scopeStartChapter'] = this.intSchema(
       'Optional first chapter index where this entry applies.');
-    saveEntryProps['scopeEndChapter'] = AiToolRepository.intSchema(
+    saveEntryProps['scopeEndChapter'] = this.intSchema(
       'Optional last chapter index where this entry applies.');
-    saveEntryProps['priority'] = AiToolRepository.intSchema(
+    saveEntryProps['priority'] = this.intSchema(
       'Higher priority entries are returned first.');
-    saveEntryProps['evidenceJson'] = AiToolRepository.stringSchema(
+    saveEntryProps['evidenceJson'] = this.stringSchema(
       'JSON array of evidence excerpts or references.');
-    saveEntryProps['confidence'] = AiToolRepository.floatSchema('Confidence from 0 to 1.');
-    tools.push(AiToolRepository.def('save_book_knowledge_entry',
+    saveEntryProps['confidence'] = this.floatSchema('Confidence from 0 to 1.');
+    tools.push(this.def('save_book_knowledge_entry',
       'Save a user-approved world-book knowledge entry for a local book. Requires user confirmation.',
-      AiToolRepository.objectSchema(saveEntryProps)));
+      this.objectSchema(saveEntryProps)));
 
     const saveOutlineProps: Record<string, Object> = {};
-    saveOutlineProps['bookUrl'] = AiToolRepository.stringSchema('Exact book URL/id from search_books.');
-    saveOutlineProps['bookName'] = AiToolRepository.stringSchema('Book title, used when bookUrl is unavailable.');
-    saveOutlineProps['bookAuthor'] = AiToolRepository.stringSchema('Book author.');
-    saveOutlineProps['id'] = AiToolRepository.stringSchema('Optional existing outline node id.');
-    saveOutlineProps['parentId'] = AiToolRepository.stringSchema('Optional parent outline node id.');
-    saveOutlineProps['nodeType'] = AiToolRepository.stringSchema(
+    saveOutlineProps['bookUrl'] = this.stringSchema('Exact book URL/id from search_books.');
+    saveOutlineProps['bookName'] = this.stringSchema('Book title, used when bookUrl is unavailable.');
+    saveOutlineProps['bookAuthor'] = this.stringSchema('Book author.');
+    saveOutlineProps['id'] = this.stringSchema('Optional existing outline node id.');
+    saveOutlineProps['parentId'] = this.stringSchema('Optional parent outline node id.');
+    saveOutlineProps['nodeType'] = this.stringSchema(
       'Node type, e.g. book, volume, arc, chapter, scene.');
-    saveOutlineProps['title'] = AiToolRepository.stringSchema('Outline node title.');
-    saveOutlineProps['summary'] = AiToolRepository.stringSchema('Outline node summary.');
-    saveOutlineProps['startChapterIndex'] = AiToolRepository.intSchema(
+    saveOutlineProps['title'] = this.stringSchema('Outline node title.');
+    saveOutlineProps['summary'] = this.stringSchema('Outline node summary.');
+    saveOutlineProps['startChapterIndex'] = this.intSchema(
       'Optional first chapter index covered by this node.');
-    saveOutlineProps['endChapterIndex'] = AiToolRepository.intSchema(
+    saveOutlineProps['endChapterIndex'] = this.intSchema(
       'Optional last chapter index covered by this node.');
-    saveOutlineProps['order'] = AiToolRepository.intSchema('Sort order among siblings.');
-    saveOutlineProps['confidence'] = AiToolRepository.floatSchema('Confidence from 0 to 1.');
-    tools.push(AiToolRepository.def('save_book_outline_node',
+    saveOutlineProps['order'] = this.intSchema('Sort order among siblings.');
+    saveOutlineProps['confidence'] = this.floatSchema('Confidence from 0 to 1.');
+    tools.push(this.def('save_book_outline_node',
       'Save a user-approved outline node for a book, volume, arc, chapter, or scene. ' +
         'Requires user confirmation.',
-      AiToolRepository.objectSchema(saveOutlineProps)));
+      this.objectSchema(saveOutlineProps)));
 
     const saveMemoryProps: Record<string, Object> = {};
-    saveMemoryProps['key'] = AiToolRepository.stringSchema(
+    saveMemoryProps['key'] = this.stringSchema(
       "Short label for the memory, e.g. 'favorite_genre', 'reading_goal'.");
-    saveMemoryProps['value'] = AiToolRepository.stringSchema('The fact or preference to remember.');
-    saveMemoryProps['conversationId'] = AiToolRepository.stringSchema(
+    saveMemoryProps['value'] = this.stringSchema('The fact or preference to remember.');
+    saveMemoryProps['conversationId'] = this.stringSchema(
       'Leave empty for global memory across all conversations, or pass current conversation id ' +
         'for scoped memory.');
-    tools.push(AiToolRepository.def('save_memory',
+    tools.push(this.def('save_memory',
       'Save a fact or preference about the user to long-term memory. Use when the user shares a ' +
         'preference, fact, or instruction you should remember for future conversations.',
-      AiToolRepository.objectSchema(saveMemoryProps)));
+      this.objectSchema(saveMemoryProps)));
 
     const recallMemoryProps: Record<string, Object> = {};
-    recallMemoryProps['conversationId'] = AiToolRepository.stringSchema(
+    recallMemoryProps['conversationId'] = this.stringSchema(
       'Leave empty to recall global memories, or pass current conversation id for scoped memories.');
-    tools.push(AiToolRepository.def('recall_memory', 'Recall saved memories about the user.',
-      AiToolRepository.objectSchema(recallMemoryProps)));
+    tools.push(this.def('recall_memory', 'Recall saved memories about the user.',
+      this.objectSchema(recallMemoryProps)));
 
     const deleteMemoryProps: Record<string, Object> = {};
-    deleteMemoryProps['key'] = AiToolRepository.stringSchema('The memory key to delete.');
-    deleteMemoryProps['conversationId'] = AiToolRepository.stringSchema(
+    deleteMemoryProps['key'] = this.stringSchema('The memory key to delete.');
+    deleteMemoryProps['conversationId'] = this.stringSchema(
       'Leave empty for global scope, or pass conversation id for scoped memory.');
-    tools.push(AiToolRepository.def('delete_memory', 'Delete a saved memory entry.',
-      AiToolRepository.objectSchema(deleteMemoryProps)));
+    tools.push(this.def('delete_memory', 'Delete a saved memory entry.',
+      this.objectSchema(deleteMemoryProps)));
 
     return tools;
   }
 
-  private static def(name: string, description: string,
+  private def(name: string, description: string,
     inputSchema: Record<string, Object>): AiToolDefinition {
     return { name: name, description: description, inputSchema: inputSchema };
   }
 
   /** 上游 `objectSchema(vararg properties)`。 */
-  private static objectSchema(properties: Record<string, Object>): Record<string, Object> {
+  private objectSchema(properties: Record<string, Object>): Record<string, Object> {
     const schema: Record<string, Object> = {};
     schema['type'] = 'object';
     schema['properties'] = properties;
@@ -471,21 +490,21 @@ export class AiToolRepository {
     return schema;
   }
 
-  private static stringSchema(description: string): Record<string, Object> {
+  private stringSchema(description: string): Record<string, Object> {
     const schema: Record<string, Object> = {};
     schema['type'] = 'string';
     schema['description'] = description;
     return schema;
   }
 
-  private static intSchema(description: string): Record<string, Object> {
+  private intSchema(description: string): Record<string, Object> {
     const schema: Record<string, Object> = {};
     schema['type'] = 'integer';
     schema['description'] = description;
     return schema;
   }
 
-  private static floatSchema(description: string): Record<string, Object> {
+  private floatSchema(description: string): Record<string, Object> {
     const schema: Record<string, Object> = {};
     schema['type'] = 'number';
     schema['description'] = description;
@@ -503,27 +522,27 @@ export class AiToolRepository {
    * 本地逐项对应：`settings.enabled` / `settings.unlocked` /
    * `PrivateAccessRepository.isGranted(bookKey, groupId)`（该函数内部同时查已授权书与已授权分组）。
    */
-  private static isReadable(book: Book): boolean {
-    const privateGroupIds = AiToolRepository.privateGroupIds();
+  private isReadable(book: Book): boolean {
+    const privateGroupIds = this.privateGroupIds();
     if (!isPrivateBook(book, privateGroupIds)) {
       return true;
     }
-    const settings = PrivateAccessRepository.get();
+    const settings = this.privateAccess.get();
     if (!settings.enabled) {
       return true;
     }
     if (settings.unlocked) {
       return true;
     }
-    const bookKey = BookRepository.bookUrlOf(book);
-    return PrivateAccessRepository.isGranted(bookKey, AiToolRepository.privateGroupIdOf(book, privateGroupIds));
+    const bookKey = this.book.bookUrlOf(book);
+    return this.privateAccess.isGranted(bookKey, this.privateGroupIdOf(book, privateGroupIds));
   }
 
   /**
    * 上游 `isReadable(name, author)`：书签、阅读统计只有书名+作者，按名作者反查一次再判定。
    * 查不到就当与私密无关（上游注释原话：「查不到就当与私密无关」）。
    */
-  private static isReadableByAuthor(name: string, author: string, books: Book[]): boolean {
+  private isReadableByAuthor(name: string, author: string, books: Book[]): boolean {
     if (name.length === 0 || author.length === 0) {
       return true;
     }
@@ -533,15 +552,15 @@ export class AiToolRepository {
         continue;
       }
       if (book.title === name && book.author === author) {
-        return AiToolRepository.isReadable(book);
+        return this.isReadable(book);
       }
     }
     return true;
   }
 
-  private static privateGroupIds(): number[] {
+  private privateGroupIds(): number[] {
     const ids: number[] = [];
-    const groups = BookGroupRepository.getAll();
+    const groups = this.bookGroup.getAll();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
       if (group !== undefined && group.isPrivate === true && group.groupId > 0) {
@@ -552,12 +571,12 @@ export class AiToolRepository {
   }
 
   /** 该书命中的第一个私密分组 id，无则 0（对齐 `Index.readerGateGroupId`）。 */
-  private static privateGroupIdOf(book: Book, privateGroupIds: number[]): number {
+  private privateGroupIdOf(book: Book, privateGroupIds: number[]): number {
     if (privateGroupIds.length === 0) {
       return 0;
     }
     const names = book.groupNames ?? [];
-    const groups = BookGroupRepository.getAll();
+    const groups = this.bookGroup.getAll();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
       if (group === undefined) {
@@ -576,27 +595,27 @@ export class AiToolRepository {
    * 唯一能吐正文的入口：解析出来的书必须仍然可读，否则一律按「找不到」处理。
    * 这道守卫必须在这里而不是各个工具里——工具是十来处，漏一个就漏一次正文。
    */
-  private static async resolveBook(context: Context, args: Record<string, Object>): Promise<Book | undefined> {
-    const book = await AiToolRepository.resolveBookIgnoringPrivacy(context, args);
+  private async resolveBook(context: Context, args: Record<string, Object>): Promise<Book | undefined> {
+    const book = await this.resolveBookIgnoringPrivacy(context, args);
     if (book === undefined) {
       return undefined;
     }
-    return AiToolRepository.isReadable(book) ? book : undefined;
+    return this.isReadable(book) ? book : undefined;
   }
 
   /** 上游 `resolveBookIgnoringPrivacy`：bookUrl → 书名+作者 → 书名 → 最近阅读。 */
-  private static async resolveBookIgnoringPrivacy(context: Context,
+  private async resolveBookIgnoringPrivacy(context: Context,
     args: Record<string, Object>): Promise<Book | undefined> {
-    const bookUrl = AiToolRepository.argString(args, 'bookUrl').trim();
+    const bookUrl = this.argString(args, 'bookUrl').trim();
     if (bookUrl.length > 0) {
-      const byUrl = await BookRepository.getBookByUrl(context, bookUrl);
+      const byUrl = await this.book.getBookByUrl(context, bookUrl);
       if (byUrl !== undefined) {
         return byUrl;
       }
     }
-    const name = AiToolRepository.argString(args, 'bookName').trim();
-    const author = AiToolRepository.argString(args, 'bookAuthor').trim();
-    const books = await BookRepository.loadImportedBooks(context);
+    const name = this.argString(args, 'bookName').trim();
+    const author = this.argString(args, 'bookAuthor').trim();
+    const books = await this.book.loadImportedBooks(context);
     if (name.length > 0 && author.length > 0) {
       for (let index = 0; index < books.length; index++) {
         const book = books[index];
@@ -621,10 +640,10 @@ export class AiToolRepository {
   // ---------------- 工具实现 ----------------
 
   /** 上游 `searchBooks`。 */
-  private static async searchBooks(context: Context, args: Record<string, Object>): Promise<string> {
-    const query = AiToolRepository.argString(args, 'query').trim();
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 8), 1, 20);
-    const books = await BookRepository.loadImportedBooks(context);
+  private async searchBooks(context: Context, args: Record<string, Object>): Promise<string> {
+    const query = this.argString(args, 'query').trim();
+    const limit = this.clamp(this.argInt(args, 'limit', 8), 1, 20);
+    const books = await this.book.loadImportedBooks(context);
     const lowered = query.toLowerCase();
     const rows: Object[] = [];
     for (let index = 0; index < books.length && rows.length < limit; index++) {
@@ -632,7 +651,7 @@ export class AiToolRepository {
       if (book === undefined) {
         continue;
       }
-      if (!AiToolRepository.isReadable(book)) {
+      if (!this.isReadable(book)) {
         continue;
       }
       if (lowered.length > 0) {
@@ -643,7 +662,7 @@ export class AiToolRepository {
           continue;
         }
       }
-      rows.push(AiToolRepository.bookSummaryMap(book));
+      rows.push(this.bookSummaryMap(book));
     }
     const out: Record<string, Object> = {};
     out['books'] = rows;
@@ -651,13 +670,13 @@ export class AiToolRepository {
   }
 
   /** 上游 `getBookDetail`。 */
-  private static async getBookDetail(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async getBookDetail(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const out: Record<string, Object> = AiToolRepository.bookSummaryMap(book);
-    out['bookUrl'] = BookRepository.bookUrlOf(book);
+    const out: Record<string, Object> = this.bookSummaryMap(book);
+    out['bookUrl'] = this.book.bookUrlOf(book);
     out['kind'] = book.kind ?? '';
     out['intro'] = displayIntroOf(book);
     out['remark'] = book.remark ?? '';
@@ -668,16 +687,16 @@ export class AiToolRepository {
   }
 
   /** 上游 `listBookChapters`。 */
-  private static async listBookChapters(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async listBookChapters(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const query = AiToolRepository.argString(args, 'query').trim();
-    const start = Math.max(0, AiToolRepository.argInt(args, 'start', 0));
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 20), 1, 80);
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const all = await BookRepository.getChapterList(context, bookUrl);
+    const query = this.argString(args, 'query').trim();
+    const start = Math.max(0, this.argInt(args, 'start', 0));
+    const limit = this.clamp(this.argInt(args, 'limit', 20), 1, 80);
+    const bookUrl = this.book.bookUrlOf(book);
+    const all = await this.book.getChapterList(context, bookUrl);
     let picked: BookChapter[] = [];
     if (query.length === 0) {
       // 上游 `bookChapterDao.getChapterList(bookUrl, start, start + limit - 1)` 按 index 区间取。
@@ -718,34 +737,34 @@ export class AiToolRepository {
       chapters.push(row);
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['chapters'] = chapters;
     return JSON.stringify(out);
   }
 
   /** 上游 `getChapterContent`。 */
-  private static async getChapterContent(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async getChapterContent(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
     const currentChapter = book.chapterIndex ?? 0;
-    const chapterIndex = Math.max(0, AiToolRepository.argInt(args, 'chapterIndex', currentChapter));
-    const maxChars = AiToolRepository.clamp(AiToolRepository.argInt(args, 'maxChars', 6000), 500, 12000);
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const chapters = await BookRepository.getChapterList(context, bookUrl);
-    const chapter = AiToolRepository.findChapter(chapters, chapterIndex);
+    const chapterIndex = Math.max(0, this.argInt(args, 'chapterIndex', currentChapter));
+    const maxChars = this.clamp(this.argInt(args, 'maxChars', 6000), 500, 12000);
+    const bookUrl = this.book.bookUrlOf(book);
+    const chapters = await this.book.getChapterList(context, bookUrl);
+    const chapter = this.findChapter(chapters, chapterIndex);
     if (chapter === undefined) {
-      return AiToolRepository.errorJson('Chapter not found');
+      return this.errorJson('Chapter not found');
     }
     // 上游 `BookHelp.getContent` 对在线书未缓存时返回 null；本地 readChapter 会走网络下载，
     // 所以先挡掉「在线书未缓存」，保证本工具不触发联网。
-    if (BookRepository.isOnlineBook(book) && !BookRepository.isChapterCached(book, chapter)) {
-      return AiToolRepository.errorJson('Chapter content is not cached locally');
+    if (this.book.isOnlineBook(book) && !this.book.isChapterCached(book, chapter)) {
+      return this.errorJson('Chapter content is not cached locally');
     }
-    const processed = await BookRepository.readChapter(book, chapter.title, chapter.index);
+    const processed = await this.book.readChapter(book, chapter.title, chapter.index);
     if (processed.length === 0) {
-      return AiToolRepository.errorJson('Chapter content is not cached locally');
+      return this.errorJson('Chapter content is not cached locally');
     }
     // 上游 truncated = 处理后长度 < 原文长度（内容处理把正文改短了）；
     // 本地拿不到原文，改判「处理结果超过上限被截断」，语义等价。
@@ -754,7 +773,7 @@ export class AiToolRepository {
     chapterRow['index'] = chapter.index;
     chapterRow['title'] = chapter.title;
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['chapter'] = chapterRow;
     out['truncated'] = truncated;
     out['content'] = processed.slice(0, maxChars);
@@ -762,21 +781,21 @@ export class AiToolRepository {
   }
 
   /** 上游 `getChapterWindow`。 */
-  private static async getChapterWindow(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async getChapterWindow(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
     const currentChapter = book.chapterIndex ?? 0;
-    const centerChapterIndex = Math.max(0, AiToolRepository.argInt(args, 'chapterIndex', currentChapter));
-    const before = AiToolRepository.clamp(AiToolRepository.argInt(args, 'before', 1), 0, 5);
-    const after = AiToolRepository.clamp(AiToolRepository.argInt(args, 'after', 1), 0, 5);
+    const centerChapterIndex = Math.max(0, this.argInt(args, 'chapterIndex', currentChapter));
+    const before = this.clamp(this.argInt(args, 'before', 1), 0, 5);
+    const after = this.clamp(this.argInt(args, 'after', 1), 0, 5);
     const maxCharsPerChapter =
-      AiToolRepository.clamp(AiToolRepository.argInt(args, 'maxCharsPerChapter', 2500), 300, 6000);
+      this.clamp(this.argInt(args, 'maxCharsPerChapter', 2500), 300, 6000);
     const start = Math.max(0, centerChapterIndex - before);
     const end = centerChapterIndex + after;
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const all = await BookRepository.getChapterList(context, bookUrl);
+    const bookUrl = this.book.bookUrlOf(book);
+    const all = await this.book.getChapterList(context, bookUrl);
     const window: BookChapter[] = [];
     for (let index = 0; index < all.length; index++) {
       const chapter = all[index];
@@ -795,9 +814,9 @@ export class AiToolRepository {
       }
       let content = '';
       let isCached = false;
-      const online = BookRepository.isOnlineBook(book);
-      if (!online || BookRepository.isChapterCached(book, chapter)) {
-        content = await BookRepository.readChapter(book, chapter.title, chapter.index);
+      const online = this.book.isOnlineBook(book);
+      if (!online || this.book.isChapterCached(book, chapter)) {
+        content = await this.book.readChapter(book, chapter.title, chapter.index);
         isCached = content.length > 0;
       }
       const row: Record<string, Object> = {};
@@ -810,28 +829,28 @@ export class AiToolRepository {
       rows.push(row);
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['centerChapterIndex'] = centerChapterIndex;
     out['chapters'] = rows;
     return JSON.stringify(out);
   }
 
   /** 上游 `searchChapterContent`。 */
-  private static async searchChapterContent(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async searchChapterContent(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const query = AiToolRepository.argString(args, 'query').trim();
+    const query = this.argString(args, 'query').trim();
     if (query.length === 0) {
-      return AiToolRepository.errorJson('query is required');
+      return this.errorJson('query is required');
     }
     const currentChapter = book.chapterIndex ?? 0;
-    const aroundChapterIndex = AiToolRepository.argInt(args, 'aroundChapterIndex', currentChapter);
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 6), 1, 20);
-    const maxChars = AiToolRepository.clamp(AiToolRepository.argInt(args, 'maxChars', 800), 200, 2000);
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const all = await BookRepository.getChapterList(context, bookUrl);
+    const aroundChapterIndex = this.argInt(args, 'aroundChapterIndex', currentChapter);
+    const limit = this.clamp(this.argInt(args, 'limit', 6), 1, 20);
+    const maxChars = this.clamp(this.argInt(args, 'maxChars', 800), 200, 2000);
+    const bookUrl = this.book.bookUrlOf(book);
+    const all = await this.book.getChapterList(context, bookUrl);
     // 上游按 |index - around| 升序、再按 index 升序。
     const sorted = all.slice();
     sorted.sort((left: BookChapter, right: BookChapter) => {
@@ -844,7 +863,7 @@ export class AiToolRepository {
     });
     const lowered = query.toLowerCase();
     const matches: Object[] = [];
-    const online = BookRepository.isOnlineBook(book);
+    const online = this.book.isOnlineBook(book);
     for (let index = 0; index < sorted.length; index++) {
       if (matches.length >= limit) {
         break;
@@ -853,10 +872,10 @@ export class AiToolRepository {
       if (chapter === undefined) {
         continue;
       }
-      if (online && !BookRepository.isChapterCached(book, chapter)) {
+      if (online && !this.book.isChapterCached(book, chapter)) {
         continue;
       }
-      const content = await BookRepository.readChapter(book, chapter.title, chapter.index);
+      const content = await this.book.readChapter(book, chapter.title, chapter.index);
       if (content.length === 0) {
         continue;
       }
@@ -866,7 +885,7 @@ export class AiToolRepository {
         continue;
       }
       const excerpt = contentIndex >= 0
-        ? AiToolRepository.excerptAround(content, contentIndex, maxChars)
+        ? this.excerptAround(content, contentIndex, maxChars)
         : content.slice(0, maxChars);
       const row: Record<string, Object> = {};
       row['index'] = chapter.index;
@@ -877,7 +896,7 @@ export class AiToolRepository {
       matches.push(row);
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['query'] = query;
     out['aroundChapterIndex'] = aroundChapterIndex;
     out['matches'] = matches;
@@ -885,13 +904,13 @@ export class AiToolRepository {
   }
 
   /** 上游 `searchBookmarks`。 */
-  private static async searchBookmarks(context: Context, args: Record<string, Object>): Promise<string> {
-    const query = AiToolRepository.argString(args, 'query').trim();
-    const bookName = AiToolRepository.argString(args, 'bookName').trim();
-    const bookAuthor = AiToolRepository.argString(args, 'bookAuthor').trim();
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 10), 1, 30);
-    const books = await BookRepository.loadImportedBooks(context);
-    const bookmarks = await ReaderBookmarkRepository.load(context);
+  private async searchBookmarks(context: Context, args: Record<string, Object>): Promise<string> {
+    const query = this.argString(args, 'query').trim();
+    const bookName = this.argString(args, 'bookName').trim();
+    const bookAuthor = this.argString(args, 'bookAuthor').trim();
+    const limit = this.clamp(this.argInt(args, 'limit', 10), 1, 30);
+    const books = await this.book.loadImportedBooks(context);
+    const bookmarks = await this.readerBookmark.load(context);
     const lowered = query.toLowerCase();
     const picked: ReaderBookmark[] = [];
     for (let index = 0; index < bookmarks.length; index++) {
@@ -899,7 +918,7 @@ export class AiToolRepository {
       if (bookmark === undefined) {
         continue;
       }
-      if (!AiToolRepository.isReadableByAuthor(bookmark.bookName, bookmark.bookAuthor, books)) {
+      if (!this.isReadableByAuthor(bookmark.bookName, bookmark.bookAuthor, books)) {
         continue;
       }
       // 上游用 `equals(bookName, ignoreCase = true)` 比较书名/作者，不是严格相等。
@@ -954,13 +973,13 @@ export class AiToolRepository {
   }
 
   /** 上游 `getReadingStats`。 */
-  private static async getReadingStats(context: Context, args: Record<string, Object>): Promise<string> {
-    const query = AiToolRepository.argString(args, 'query').trim();
-    const date = AiToolRepository.argString(args, 'date').trim();
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 10), 1, 30);
-    const books = await BookRepository.loadImportedBooks(context);
-    const summaries = await ReadRecordRepository.loadSummaries(context);
-    const details = await ReadRecordRepository.loadDetails(context);
+  private async getReadingStats(context: Context, args: Record<string, Object>): Promise<string> {
+    const query = this.argString(args, 'query').trim();
+    const date = this.argString(args, 'date').trim();
+    const limit = this.clamp(this.argInt(args, 'limit', 10), 1, 30);
+    const books = await this.book.loadImportedBooks(context);
+    const summaries = await this.readRecord.loadSummaries(context);
+    const details = await this.readRecord.loadDetails(context);
     const lowered = query.toLowerCase();
     let totalReadTimeMillis = 0;
     for (let index = 0; index < summaries.length; index++) {
@@ -975,7 +994,7 @@ export class AiToolRepository {
       if (summary === undefined) {
         continue;
       }
-      if (!AiToolRepository.isReadableByAuthor(summary.bookName, summary.bookAuthor, books)) {
+      if (!this.isReadableByAuthor(summary.bookName, summary.bookAuthor, books)) {
         continue;
       }
       if (lowered.length > 0) {
@@ -1010,7 +1029,7 @@ export class AiToolRepository {
       if (date.length > 0 && detail.date !== date) {
         continue;
       }
-      if (!AiToolRepository.isReadableByAuthor(detail.bookName, detail.bookAuthor, books)) {
+      if (!this.isReadableByAuthor(detail.bookName, detail.bookAuthor, books)) {
         continue;
       }
       if (lowered.length > 0) {
@@ -1052,13 +1071,13 @@ export class AiToolRepository {
   }
 
   /** 上游 `getAiArtifacts`：书可以为空（不按书过滤）。 */
-  private static async getAiArtifacts(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
-    const taskType = AiToolRepository.argString(args, 'taskType').trim();
-    const chapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 8), 1, 30);
-    const bookUrl = book === undefined ? undefined : BookRepository.bookUrlOf(book);
-    const artifacts = await AiRepository.queryArtifacts(context, bookUrl,
+  private async getAiArtifacts(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
+    const taskType = this.argString(args, 'taskType').trim();
+    const chapterIndex = this.argInt(args, 'chapterIndex', -1);
+    const limit = this.clamp(this.argInt(args, 'limit', 8), 1, 30);
+    const bookUrl = book === undefined ? undefined : this.book.bookUrlOf(book);
+    const artifacts = await this.ai.queryArtifacts(context, bookUrl,
       taskType.length > 0 ? taskType : undefined,
       chapterIndex >= 0 ? chapterIndex : undefined, limit);
     const rows: Object[] = [];
@@ -1082,78 +1101,78 @@ export class AiToolRepository {
       rows.push(row);
     }
     const out: Record<string, Object> = {};
-    out['book'] = book === undefined ? ({} as Record<string, Object>) : AiToolRepository.bookIdentityMap(book);
+    out['book'] = book === undefined ? ({} as Record<string, Object>) : this.bookIdentityMap(book);
     out['artifacts'] = rows;
     return JSON.stringify(out);
   }
 
   /** 上游 `searchBookCharacters`。 */
-  private static async searchBookCharacters(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async searchBookCharacters(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const query = AiToolRepository.argString(args, 'query').trim();
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 8), 1, 30);
-    const profiles = await BookKnowledgeRepository.searchCharacterProfiles(
-      context, BookRepository.bookUrlOf(book), query, limit);
+    const query = this.argString(args, 'query').trim();
+    const limit = this.clamp(this.argInt(args, 'limit', 8), 1, 30);
+    const profiles = await this.bookKnowledge.searchCharacterProfiles(
+      context, this.book.bookUrlOf(book), query, limit);
     const rows: Object[] = [];
     for (let index = 0; index < profiles.length; index++) {
       const profile = profiles[index];
       if (profile !== undefined) {
-        rows.push(AiToolRepository.characterProfileMap(profile));
+        rows.push(this.characterProfileMap(profile));
       }
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['query'] = query;
     out['characters'] = rows;
     return JSON.stringify(out);
   }
 
   /** 上游 `getCharacterProfile`。 */
-  private static async getCharacterProfile(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async getCharacterProfile(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    let idOrName = AiToolRepository.argString(args, 'characterId');
+    let idOrName = this.argString(args, 'characterId');
     if (idOrName.length === 0) {
-      idOrName = AiToolRepository.argString(args, 'characterName');
+      idOrName = this.argString(args, 'characterName');
     }
     if (idOrName.length === 0) {
-      return AiToolRepository.errorJson('characterId or characterName is required');
+      return this.errorJson('characterId or characterName is required');
     }
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const profile = await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, idOrName.trim());
+    const bookUrl = this.book.bookUrlOf(book);
+    const profile = await this.bookKnowledge.getCharacterProfile(context, bookUrl, idOrName.trim());
     if (profile === undefined) {
-      return AiToolRepository.errorJson('Character not found');
+      return this.errorJson('Character not found');
     }
-    let maxChapterIndex = AiToolRepository.argInt(args, 'maxChapterIndex', -1);
+    let maxChapterIndex = this.argInt(args, 'maxChapterIndex', -1);
     if (maxChapterIndex < 0) {
-      maxChapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
+      maxChapterIndex = this.argInt(args, 'chapterIndex', -1);
     }
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 20), 1, 60);
-    const events = await BookKnowledgeRepository.getCharacterEvents(context, bookUrl, profile.id,
+    const limit = this.clamp(this.argInt(args, 'limit', 20), 1, 60);
+    const events = await this.bookKnowledge.getCharacterEvents(context, bookUrl, profile.id,
       maxChapterIndex >= 0 ? maxChapterIndex : undefined, limit);
-    const relations = await BookKnowledgeRepository.getCharacterRelations(context, bookUrl, profile.id, limit);
+    const relations = await this.bookKnowledge.getCharacterRelations(context, bookUrl, profile.id, limit);
     const eventRows: Object[] = [];
     for (let index = 0; index < events.length; index++) {
       const event = events[index];
       if (event !== undefined) {
-        eventRows.push(AiToolRepository.characterEventMap(event));
+        eventRows.push(this.characterEventMap(event));
       }
     }
     const relationRows: Object[] = [];
     for (let index = 0; index < relations.length; index++) {
       const relation = relations[index];
       if (relation !== undefined) {
-        relationRows.push(AiToolRepository.characterRelationMap(relation));
+        relationRows.push(this.characterRelationMap(relation));
       }
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
-    out['character'] = AiToolRepository.characterProfileMap(profile);
+    out['book'] = this.bookIdentityMap(book);
+    out['character'] = this.characterProfileMap(profile);
     out['maxChapterIndex'] = maxChapterIndex >= 0 ? maxChapterIndex : -1;
     out['events'] = eventRows;
     out['relations'] = relationRows;
@@ -1161,27 +1180,27 @@ export class AiToolRepository {
   }
 
   /** 上游 `searchBookKnowledge`。 */
-  private static async searchBookKnowledge(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async searchBookKnowledge(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const query = AiToolRepository.argString(args, 'query').trim();
-    const type = AiToolRepository.argString(args, 'type').trim();
-    const chapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 12), 1, 50);
-    const entries = await BookKnowledgeRepository.searchKnowledgeEntries(context,
-      BookRepository.bookUrlOf(book), query, type.length > 0 ? type : undefined,
+    const query = this.argString(args, 'query').trim();
+    const type = this.argString(args, 'type').trim();
+    const chapterIndex = this.argInt(args, 'chapterIndex', -1);
+    const limit = this.clamp(this.argInt(args, 'limit', 12), 1, 50);
+    const entries = await this.bookKnowledge.searchKnowledgeEntries(context,
+      this.book.bookUrlOf(book), query, type.length > 0 ? type : undefined,
       chapterIndex >= 0 ? chapterIndex : undefined, limit);
     const rows: Object[] = [];
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       if (entry !== undefined) {
-        rows.push(AiToolRepository.knowledgeEntryMap(entry));
+        rows.push(this.knowledgeEntryMap(entry));
       }
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['query'] = query;
     out['type'] = type;
     out['chapterIndex'] = chapterIndex >= 0 ? chapterIndex : -1;
@@ -1190,26 +1209,26 @@ export class AiToolRepository {
   }
 
   /** 上游 `getBookOutline`。 */
-  private static async getBookOutline(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async getBookOutline(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const chapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
-    const nodeType = AiToolRepository.argString(args, 'nodeType').trim();
-    const limit = AiToolRepository.clamp(AiToolRepository.argInt(args, 'limit', 20), 1, 80);
-    const nodes = await BookKnowledgeRepository.getOutlineNodes(context,
-      BookRepository.bookUrlOf(book), chapterIndex >= 0 ? chapterIndex : undefined,
+    const chapterIndex = this.argInt(args, 'chapterIndex', -1);
+    const nodeType = this.argString(args, 'nodeType').trim();
+    const limit = this.clamp(this.argInt(args, 'limit', 20), 1, 80);
+    const nodes = await this.bookKnowledge.getOutlineNodes(context,
+      this.book.bookUrlOf(book), chapterIndex >= 0 ? chapterIndex : undefined,
       nodeType.length > 0 ? nodeType : undefined, limit);
     const rows: Object[] = [];
     for (let index = 0; index < nodes.length; index++) {
       const node = nodes[index];
       if (node !== undefined) {
-        rows.push(AiToolRepository.outlineNodeMap(node));
+        rows.push(this.outlineNodeMap(node));
       }
     }
     const out: Record<string, Object> = {};
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['chapterIndex'] = chapterIndex >= 0 ? chapterIndex : -1;
     out['nodeType'] = nodeType;
     out['outline'] = rows;
@@ -1217,22 +1236,22 @@ export class AiToolRepository {
   }
 
   /** 上游 `saveAiArtifact`。 */
-  private static async saveAiArtifact(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async saveAiArtifact(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const output = AiToolRepository.argString(args, 'output').trim();
+    const output = this.argString(args, 'output').trim();
     if (output.length === 0) {
-      return AiToolRepository.errorJson('output is required');
+      return this.errorJson('output is required');
     }
-    const taskTypeRaw = AiToolRepository.argString(args, 'taskType').trim();
+    const taskTypeRaw = this.argString(args, 'taskType').trim();
     const taskType = taskTypeRaw.length > 0 ? taskTypeRaw : TOOL_ARTIFACT_TASK_TYPE;
-    const chapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
+    const chapterIndex = this.argInt(args, 'chapterIndex', -1);
     const now = Date.now();
     const contentHash = md5Hex32(output);
     const promptHash = md5Hex32(`tool:save_ai_artifact:${taskType}`);
-    const bookUrl = BookRepository.bookUrlOf(book);
+    const bookUrl = this.book.bookUrlOf(book);
     const artifact: AiArtifact = {
       id: `tool_${bookUrl}_${chapterIndex >= 0 ? chapterIndex.toString() : 'book'}_${taskType}_${contentHash}`,
       taskType: taskType,
@@ -1247,11 +1266,11 @@ export class AiToolRepository {
       createdAt: now,
       updatedAt: now
     };
-    await AiRepository.saveArtifact(context, artifact);
+    await this.ai.saveArtifact(context, artifact);
     const out: Record<string, Object> = {};
     out['saved'] = true;
     out['artifactId'] = artifact.id;
-    out['book'] = AiToolRepository.bookIdentityMap(book);
+    out['book'] = this.bookIdentityMap(book);
     out['taskType'] = taskType;
     out['chapterIndex'] = chapterIndex >= 0 ? chapterIndex : -1;
     out['updatedAt'] = now;
@@ -1259,47 +1278,47 @@ export class AiToolRepository {
   }
 
   /** 上游 `saveBookCharacterProfile`。 */
-  private static async saveBookCharacterProfile(context: Context,
+  private async saveBookCharacterProfile(context: Context,
     args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const name = AiToolRepository.argString(args, 'name').trim();
+    const name = this.argString(args, 'name').trim();
     if (name.length === 0) {
-      return AiToolRepository.errorJson('name is required');
+      return this.errorJson('name is required');
     }
     const now = Date.now();
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const existing = await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, name);
-    let id = AiToolRepository.argString(args, 'id').trim();
+    const bookUrl = this.book.bookUrlOf(book);
+    const existing = await this.bookKnowledge.getCharacterProfile(context, bookUrl, name);
+    let id = this.argString(args, 'id').trim();
     if (id.length === 0 && existing !== undefined) {
       id = existing.id;
     }
     if (id.length === 0) {
       id = `character_${md5Hex32(`${bookUrl}:${name}`)}`;
     }
-    const aliasesJsonRaw = AiToolRepository.argString(args, 'aliasesJson');
+    const aliasesJsonRaw = this.argString(args, 'aliasesJson');
     const aliasesJson = aliasesJsonRaw.length > 0
       ? aliasesJsonRaw
       : (existing !== undefined ? existing.aliasesJson : '[]');
-    const tagsJsonRaw = AiToolRepository.argString(args, 'tagsJson');
+    const tagsJsonRaw = this.argString(args, 'tagsJson');
     const tagsJson = tagsJsonRaw.length > 0
       ? tagsJsonRaw
       : (existing !== undefined ? existing.tagsJson : '[]');
-    const avatarUriRaw = AiToolRepository.argString(args, 'avatarUri');
+    const avatarUriRaw = this.argString(args, 'avatarUri');
     const avatarUri = avatarUriRaw.length > 0
       ? avatarUriRaw
       : (existing !== undefined ? existing.avatarUri : undefined);
-    const roleRaw = AiToolRepository.argString(args, 'role');
+    const roleRaw = this.argString(args, 'role');
     const role = roleRaw.length > 0 ? roleRaw : (existing !== undefined ? existing.role : '');
-    const personalityRaw = AiToolRepository.argString(args, 'personality');
+    const personalityRaw = this.argString(args, 'personality');
     const personality = personalityRaw.length > 0
       ? personalityRaw
       : (existing !== undefined ? existing.personality : '');
-    const summaryRaw = AiToolRepository.argString(args, 'summary');
+    const summaryRaw = this.argString(args, 'summary');
     const summary = summaryRaw.length > 0 ? summaryRaw : (existing !== undefined ? existing.summary : '');
-    const confidence = AiToolRepository.argFloat(args, 'confidence',
+    const confidence = this.argFloat(args, 'confidence',
       existing !== undefined ? existing.confidence : TOOL_DEFAULT_CONFIDENCE);
     const profile: CharacterProfile = {
       id: id,
@@ -1320,234 +1339,234 @@ export class AiToolRepository {
       createdAt: existing !== undefined ? existing.createdAt : now,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertCharacterProfile(context, profile);
+    await this.bookKnowledge.upsertCharacterProfile(context, profile);
     const out: Record<string, Object> = {};
     out['saved'] = true;
-    out['book'] = AiToolRepository.bookIdentityMap(book);
-    out['character'] = AiToolRepository.characterProfileMap(profile);
+    out['book'] = this.bookIdentityMap(book);
+    out['character'] = this.characterProfileMap(profile);
     return JSON.stringify(out);
   }
 
   /** 上游 `saveBookCharacterEvent`。 */
-  private static async saveBookCharacterEvent(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async saveBookCharacterEvent(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const character = await AiToolRepository.resolveCharacter(context, bookUrl, args);
+    const bookUrl = this.book.bookUrlOf(book);
+    const character = await this.resolveCharacter(context, bookUrl, args);
     if (character === undefined) {
-      return AiToolRepository.errorJson('Character not found');
+      return this.errorJson('Character not found');
     }
-    const content = AiToolRepository.argString(args, 'content').trim();
+    const content = this.argString(args, 'content').trim();
     if (content.length === 0) {
-      return AiToolRepository.errorJson('content is required');
+      return this.errorJson('content is required');
     }
     const now = Date.now();
-    let id = AiToolRepository.argString(args, 'id').trim();
+    let id = this.argString(args, 'id').trim();
     if (id.length === 0) {
-      id = AiToolRepository.newId();
+      id = this.newId();
     }
-    const chapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
-    const sourceTextHashRaw = AiToolRepository.argString(args, 'sourceTextHash').trim();
-    const evidenceJsonRaw = AiToolRepository.argString(args, 'evidenceJson');
+    const chapterIndex = this.argInt(args, 'chapterIndex', -1);
+    const sourceTextHashRaw = this.argString(args, 'sourceTextHash').trim();
+    const evidenceJsonRaw = this.argString(args, 'evidenceJson');
     const event: CharacterEvent = {
       id: id,
       bookUrl: bookUrl,
       characterId: character.id,
       chapterIndex: chapterIndex >= 0 ? chapterIndex : undefined,
-      chapterTitle: AiToolRepository.argString(args, 'chapterTitle'),
-      eventTimeText: AiToolRepository.argString(args, 'eventTimeText'),
+      chapterTitle: this.argString(args, 'chapterTitle'),
+      eventTimeText: this.argString(args, 'eventTimeText'),
       content: content,
-      importance: AiToolRepository.argInt(args, 'importance', 0),
+      importance: this.argInt(args, 'importance', 0),
       sourceTextHash: sourceTextHashRaw.length > 0 ? sourceTextHashRaw : undefined,
       evidenceJson: evidenceJsonRaw.length > 0 ? evidenceJsonRaw : '[]',
       source: TOOL_SOURCE_AI,
-      confidence: AiToolRepository.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
+      confidence: this.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
       schemaVersion: 1,
       createdAt: now,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertCharacterEvent(context, event);
+    await this.bookKnowledge.upsertCharacterEvent(context, event);
     const out: Record<string, Object> = {};
     out['saved'] = true;
-    out['book'] = AiToolRepository.bookIdentityMap(book);
-    out['event'] = AiToolRepository.characterEventMap(event);
+    out['book'] = this.bookIdentityMap(book);
+    out['event'] = this.characterEventMap(event);
     return JSON.stringify(out);
   }
 
   /** 上游 `saveBookCharacterRelation`。 */
-  private static async saveBookCharacterRelation(context: Context,
+  private async saveBookCharacterRelation(context: Context,
     args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const bookUrl = BookRepository.bookUrlOf(book);
-    const from = await AiToolRepository.resolveCharacterSide(context, bookUrl, args, 'from');
+    const bookUrl = this.book.bookUrlOf(book);
+    const from = await this.resolveCharacterSide(context, bookUrl, args, 'from');
     if (from === undefined) {
-      return AiToolRepository.errorJson('fromCharacterId or fromCharacterName is required');
+      return this.errorJson('fromCharacterId or fromCharacterName is required');
     }
-    const to = await AiToolRepository.resolveCharacterSide(context, bookUrl, args, 'to');
+    const to = await this.resolveCharacterSide(context, bookUrl, args, 'to');
     if (to === undefined) {
-      return AiToolRepository.errorJson('toCharacterId or toCharacterName is required');
+      return this.errorJson('toCharacterId or toCharacterName is required');
     }
-    const relationType = AiToolRepository.argString(args, 'relationType').trim();
+    const relationType = this.argString(args, 'relationType').trim();
     if (relationType.length === 0) {
-      return AiToolRepository.errorJson('relationType is required');
+      return this.errorJson('relationType is required');
     }
     const now = Date.now();
-    let id = AiToolRepository.argString(args, 'id').trim();
+    let id = this.argString(args, 'id').trim();
     if (id.length === 0) {
       id = `relation_${md5Hex32(`${bookUrl}:${from.id}:${to.id}`)}`;
     }
-    const chapterIndex = AiToolRepository.argInt(args, 'chapterIndex', -1);
-    const evidenceJsonRaw = AiToolRepository.argString(args, 'evidenceJson');
+    const chapterIndex = this.argInt(args, 'chapterIndex', -1);
+    const evidenceJsonRaw = this.argString(args, 'evidenceJson');
     const relation: CharacterRelation = {
       id: id,
       bookUrl: bookUrl,
       fromCharacterId: from.id,
       toCharacterId: to.id,
       relationType: relationType,
-      summary: AiToolRepository.argString(args, 'summary'),
-      attitude: AiToolRepository.argString(args, 'attitude'),
+      summary: this.argString(args, 'summary'),
+      attitude: this.argString(args, 'attitude'),
       evidenceJson: evidenceJsonRaw.length > 0 ? evidenceJsonRaw : '[]',
       chapterIndex: chapterIndex >= 0 ? chapterIndex : undefined,
       status: BK_STATUS_ACTIVE,
       source: TOOL_SOURCE_AI,
-      confidence: AiToolRepository.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
+      confidence: this.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
       schemaVersion: 1,
       createdAt: now,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertCharacterRelation(context, relation);
+    await this.bookKnowledge.upsertCharacterRelation(context, relation);
     const out: Record<string, Object> = {};
     out['saved'] = true;
-    out['book'] = AiToolRepository.bookIdentityMap(book);
-    out['relation'] = AiToolRepository.characterRelationMap(relation);
+    out['book'] = this.bookIdentityMap(book);
+    out['relation'] = this.characterRelationMap(relation);
     return JSON.stringify(out);
   }
 
   /** 上游 `saveBookKnowledgeEntry`。 */
-  private static async saveBookKnowledgeEntry(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async saveBookKnowledgeEntry(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const type = AiToolRepository.argString(args, 'type').trim();
+    const type = this.argString(args, 'type').trim();
     if (type.length === 0) {
-      return AiToolRepository.errorJson('type is required');
+      return this.errorJson('type is required');
     }
-    const title = AiToolRepository.argString(args, 'title').trim();
+    const title = this.argString(args, 'title').trim();
     if (title.length === 0) {
-      return AiToolRepository.errorJson('title is required');
+      return this.errorJson('title is required');
     }
-    const content = AiToolRepository.argString(args, 'content').trim();
+    const content = this.argString(args, 'content').trim();
     if (content.length === 0) {
-      return AiToolRepository.errorJson('content is required');
+      return this.errorJson('content is required');
     }
     const now = Date.now();
-    let id = AiToolRepository.argString(args, 'id').trim();
+    let id = this.argString(args, 'id').trim();
     if (id.length === 0) {
-      id = AiToolRepository.newId();
+      id = this.newId();
     }
-    const keywordsJsonRaw = AiToolRepository.argString(args, 'keywordsJson');
-    const evidenceJsonRaw = AiToolRepository.argString(args, 'evidenceJson');
-    const scopeStart = AiToolRepository.argInt(args, 'scopeStartChapter', -1);
-    const scopeEnd = AiToolRepository.argInt(args, 'scopeEndChapter', -1);
+    const keywordsJsonRaw = this.argString(args, 'keywordsJson');
+    const evidenceJsonRaw = this.argString(args, 'evidenceJson');
+    const scopeStart = this.argInt(args, 'scopeStartChapter', -1);
+    const scopeEnd = this.argInt(args, 'scopeEndChapter', -1);
     const entry: KnowledgeEntry = {
       id: id,
-      bookUrl: BookRepository.bookUrlOf(book),
+      bookUrl: this.book.bookUrlOf(book),
       type: type,
       title: title,
       keywordsJson: keywordsJsonRaw.length > 0 ? keywordsJsonRaw : '[]',
       content: content,
       scopeStartChapter: scopeStart >= 0 ? scopeStart : undefined,
       scopeEndChapter: scopeEnd >= 0 ? scopeEnd : undefined,
-      priority: AiToolRepository.argInt(args, 'priority', 0),
+      priority: this.argInt(args, 'priority', 0),
       source: TOOL_SOURCE_AI,
-      confidence: AiToolRepository.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
+      confidence: this.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
       evidenceJson: evidenceJsonRaw.length > 0 ? evidenceJsonRaw : '[]',
       schemaVersion: 1,
       createdAt: now,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertKnowledgeEntry(context, entry);
+    await this.bookKnowledge.upsertKnowledgeEntry(context, entry);
     const out: Record<string, Object> = {};
     out['saved'] = true;
-    out['book'] = AiToolRepository.bookIdentityMap(book);
-    out['entry'] = AiToolRepository.knowledgeEntryMap(entry);
+    out['book'] = this.bookIdentityMap(book);
+    out['entry'] = this.knowledgeEntryMap(entry);
     return JSON.stringify(out);
   }
 
   /** 上游 `saveBookOutlineNode`。 */
-  private static async saveBookOutlineNode(context: Context, args: Record<string, Object>): Promise<string> {
-    const book = await AiToolRepository.resolveBook(context, args);
+  private async saveBookOutlineNode(context: Context, args: Record<string, Object>): Promise<string> {
+    const book = await this.resolveBook(context, args);
     if (book === undefined) {
-      return AiToolRepository.errorJson('Book not found');
+      return this.errorJson('Book not found');
     }
-    const nodeType = AiToolRepository.argString(args, 'nodeType').trim();
+    const nodeType = this.argString(args, 'nodeType').trim();
     if (nodeType.length === 0) {
-      return AiToolRepository.errorJson('nodeType is required');
+      return this.errorJson('nodeType is required');
     }
-    const title = AiToolRepository.argString(args, 'title').trim();
+    const title = this.argString(args, 'title').trim();
     if (title.length === 0) {
-      return AiToolRepository.errorJson('title is required');
+      return this.errorJson('title is required');
     }
-    const summary = AiToolRepository.argString(args, 'summary').trim();
+    const summary = this.argString(args, 'summary').trim();
     if (summary.length === 0) {
-      return AiToolRepository.errorJson('summary is required');
+      return this.errorJson('summary is required');
     }
     const now = Date.now();
-    let id = AiToolRepository.argString(args, 'id').trim();
+    let id = this.argString(args, 'id').trim();
     if (id.length === 0) {
-      id = AiToolRepository.newId();
+      id = this.newId();
     }
-    const parentIdRaw = AiToolRepository.argString(args, 'parentId').trim();
-    const startChapter = AiToolRepository.argInt(args, 'startChapterIndex', -1);
-    const endChapter = AiToolRepository.argInt(args, 'endChapterIndex', -1);
+    const parentIdRaw = this.argString(args, 'parentId').trim();
+    const startChapter = this.argInt(args, 'startChapterIndex', -1);
+    const endChapter = this.argInt(args, 'endChapterIndex', -1);
     const node: OutlineNode = {
       id: id,
-      bookUrl: BookRepository.bookUrlOf(book),
+      bookUrl: this.book.bookUrlOf(book),
       parentId: parentIdRaw.length > 0 ? parentIdRaw : undefined,
       nodeType: nodeType,
       title: title,
       summary: summary,
       startChapterIndex: startChapter >= 0 ? startChapter : undefined,
       endChapterIndex: endChapter >= 0 ? endChapter : undefined,
-      order: AiToolRepository.argInt(args, 'order', 0),
+      order: this.argInt(args, 'order', 0),
       source: TOOL_SOURCE_AI,
-      confidence: AiToolRepository.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
+      confidence: this.argFloat(args, 'confidence', TOOL_DEFAULT_CONFIDENCE),
       schemaVersion: 1,
       createdAt: now,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertOutlineNode(context, node);
+    await this.bookKnowledge.upsertOutlineNode(context, node);
     const out: Record<string, Object> = {};
     out['saved'] = true;
-    out['book'] = AiToolRepository.bookIdentityMap(book);
-    out['outlineNode'] = AiToolRepository.outlineNodeMap(node);
+    out['book'] = this.bookIdentityMap(book);
+    out['outlineNode'] = this.outlineNodeMap(node);
     return JSON.stringify(out);
   }
 
   /** 上游 `saveMemory`。 */
-  private static async saveMemory(context: Context, args: Record<string, Object>): Promise<string> {
-    const key = AiToolRepository.argString(args, 'key').trim();
+  private async saveMemory(context: Context, args: Record<string, Object>): Promise<string> {
+    const key = this.argString(args, 'key').trim();
     if (key.length === 0) {
-      return AiToolRepository.errorJson('key is required');
+      return this.errorJson('key is required');
     }
-    const value = AiToolRepository.argString(args, 'value').trim();
+    const value = this.argString(args, 'value').trim();
     if (value.length === 0) {
-      return AiToolRepository.errorJson('value is required');
+      return this.errorJson('value is required');
     }
-    const conversationId = AiToolRepository.argString(args, 'conversationId').trim();
+    const conversationId = this.argString(args, 'conversationId').trim();
     const memory: AiMemory = {
       conversationId: conversationId,
       key: key,
       value: value,
       updatedAt: Date.now()
     };
-    await AiRepository.upsertMemory(context, memory);
+    await this.ai.upsertMemory(context, memory);
     const out: Record<string, Object> = {};
     out['saved'] = true;
     out['key'] = key;
@@ -1559,23 +1578,23 @@ export class AiToolRepository {
    * 上游 `recallMemory`：`getForPrompt(conversationId)` = 全局记忆 + 该会话记忆。
    * 见上游 `AiMemoryRepository.kt:25-34`（`global + scoped`，`conversationId` 为空时只取全局）。
    */
-  private static async recallMemory(context: Context, args: Record<string, Object>): Promise<string> {
-    const conversationId = AiToolRepository.argString(args, 'conversationId').trim();
-    const global = await AiRepository.loadGlobalMemory(context);
+  private async recallMemory(context: Context, args: Record<string, Object>): Promise<string> {
+    const conversationId = this.argString(args, 'conversationId').trim();
+    const global = await this.ai.loadGlobalMemory(context);
     const scoped = conversationId.length > 0
-      ? await AiRepository.loadMemory(context, conversationId)
+      ? await this.ai.loadMemory(context, conversationId)
       : [];
     const rows: Object[] = [];
     for (let index = 0; index < global.length; index++) {
       const memory = global[index];
       if (memory !== undefined) {
-        rows.push(AiToolRepository.memoryMap(memory));
+        rows.push(this.memoryMap(memory));
       }
     }
     for (let index = 0; index < scoped.length; index++) {
       const memory = scoped[index];
       if (memory !== undefined) {
-        rows.push(AiToolRepository.memoryMap(memory));
+        rows.push(this.memoryMap(memory));
       }
     }
     const out: Record<string, Object> = {};
@@ -1584,13 +1603,13 @@ export class AiToolRepository {
   }
 
   /** 上游 `deleteMemory`。 */
-  private static async deleteMemory(context: Context, args: Record<string, Object>): Promise<string> {
-    const key = AiToolRepository.argString(args, 'key').trim();
+  private async deleteMemory(context: Context, args: Record<string, Object>): Promise<string> {
+    const key = this.argString(args, 'key').trim();
     if (key.length === 0) {
-      return AiToolRepository.errorJson('key is required');
+      return this.errorJson('key is required');
     }
-    const conversationId = AiToolRepository.argString(args, 'conversationId').trim();
-    await AiRepository.deleteMemory(context, conversationId, key);
+    const conversationId = this.argString(args, 'conversationId').trim();
+    await this.ai.deleteMemory(context, conversationId, key);
     const out: Record<string, Object> = {};
     out['deleted'] = true;
     out['key'] = key;
@@ -1599,47 +1618,47 @@ export class AiToolRepository {
 
   // ---------------- 角色解析（上游 `resolveCharacterForKnowledgeTool`） ----------------
 
-  private static async resolveCharacter(context: Context, bookUrl: string,
+  private async resolveCharacter(context: Context, bookUrl: string,
     args: Record<string, Object>): Promise<CharacterProfile | undefined> {
-    const id = AiToolRepository.argString(args, 'characterId').trim();
+    const id = this.argString(args, 'characterId').trim();
     if (id.length > 0) {
-      return await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, id);
+      return await this.bookKnowledge.getCharacterProfile(context, bookUrl, id);
     }
-    const name = AiToolRepository.argString(args, 'characterName').trim();
+    const name = this.argString(args, 'characterName').trim();
     if (name.length > 0) {
-      return await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, name);
+      return await this.bookKnowledge.getCharacterProfile(context, bookUrl, name);
     }
     return undefined;
   }
 
   /** 关系两端：先试 `<side>CharacterId`，再试 `<side>CharacterName`。 */
-  private static async resolveCharacterSide(context: Context, bookUrl: string,
+  private async resolveCharacterSide(context: Context, bookUrl: string,
     args: Record<string, Object>, side: string): Promise<CharacterProfile | undefined> {
     const idKey = `${side}CharacterId`;
     const nameKey = `${side}CharacterName`;
-    const id = AiToolRepository.argString(args, idKey).trim();
+    const id = this.argString(args, idKey).trim();
     if (id.length > 0) {
-      return await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, id);
+      return await this.bookKnowledge.getCharacterProfile(context, bookUrl, id);
     }
-    const name = AiToolRepository.argString(args, nameKey).trim();
+    const name = this.argString(args, nameKey).trim();
     if (name.length > 0) {
-      return await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, name);
+      return await this.bookKnowledge.getCharacterProfile(context, bookUrl, name);
     }
     return undefined;
   }
 
   // ---------------- 映射（上游五个 toToolMap + Book 两个） ----------------
 
-  private static bookIdentityMap(book: Book): Record<string, Object> {
+  private bookIdentityMap(book: Book): Record<string, Object> {
     const map: Record<string, Object> = {};
-    map['bookUrl'] = BookRepository.bookUrlOf(book);
+    map['bookUrl'] = this.book.bookUrlOf(book);
     map['name'] = book.title;
     map['author'] = book.author;
     return map;
   }
 
-  private static bookSummaryMap(book: Book): Record<string, Object> {
-    const map: Record<string, Object> = AiToolRepository.bookIdentityMap(book);
+  private bookSummaryMap(book: Book): Record<string, Object> {
+    const map: Record<string, Object> = this.bookIdentityMap(book);
     map['originName'] = book.originName ?? '';
     map['currentChapterIndex'] = book.chapterIndex ?? 0;
     map['currentChapterTitle'] = book.lastChapter;
@@ -1651,7 +1670,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private static characterProfileMap(profile: CharacterProfile): Record<string, Object> {
+  private characterProfileMap(profile: CharacterProfile): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = profile.id;
     map['bookUrl'] = profile.bookUrl;
@@ -1671,7 +1690,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private static characterEventMap(event: CharacterEvent): Record<string, Object> {
+  private characterEventMap(event: CharacterEvent): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = event.id;
     map['characterId'] = event.characterId;
@@ -1688,7 +1707,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private static characterRelationMap(relation: CharacterRelation): Record<string, Object> {
+  private characterRelationMap(relation: CharacterRelation): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = relation.id;
     map['fromCharacterId'] = relation.fromCharacterId;
@@ -1705,7 +1724,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private static knowledgeEntryMap(entry: KnowledgeEntry): Record<string, Object> {
+  private knowledgeEntryMap(entry: KnowledgeEntry): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = entry.id;
     map['type'] = entry.type;
@@ -1722,7 +1741,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private static outlineNodeMap(node: OutlineNode): Record<string, Object> {
+  private outlineNodeMap(node: OutlineNode): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['id'] = node.id;
     map['parentId'] = node.parentId ?? '';
@@ -1738,7 +1757,7 @@ export class AiToolRepository {
     return map;
   }
 
-  private static memoryMap(memory: AiMemory): Record<string, Object> {
+  private memoryMap(memory: AiMemory): Record<string, Object> {
     const map: Record<string, Object> = {};
     map['key'] = memory.key;
     map['value'] = memory.value;
@@ -1749,7 +1768,7 @@ export class AiToolRepository {
   // ---------------- 参数与文本辅助 ----------------
 
   /** 上游 `String.toJsonObject()`：解析失败当空对象（参数全部取默认值）。 */
-  private static parseArgs(raw: string): Record<string, Object> {
+  private parseArgs(raw: string): Record<string, Object> {
     if (raw.trim().length === 0) {
       return {};
     }
@@ -1761,7 +1780,7 @@ export class AiToolRepository {
   }
 
   /** 上游 `JsonObject.string(name)`：非字符串一律当空串。 */
-  private static argString(args: Record<string, Object>, name: string): string {
+  private argString(args: Record<string, Object>, name: string): string {
     const value = args[name];
     return typeof value === 'string' ? value : '';
   }
@@ -1770,7 +1789,7 @@ export class AiToolRepository {
    * 上游 `JsonObject.int(name, default)`：`runCatching { asInt }.getOrNull() ?: default`。
    * 数字字符串也接受（模型常把整数写成 "12"），与上游 `asInt` 的宽松解析一致。
    */
-  private static argInt(args: Record<string, Object>, name: string, fallback: number): number {
+  private argInt(args: Record<string, Object>, name: string, fallback: number): number {
     const value = args[name];
     if (typeof value === 'number' && Number.isFinite(value)) {
       return Math.trunc(value);
@@ -1782,7 +1801,7 @@ export class AiToolRepository {
     return fallback;
   }
 
-  private static argFloat(args: Record<string, Object>, name: string, fallback: number): number {
+  private argFloat(args: Record<string, Object>, name: string, fallback: number): number {
     const value = args[name];
     if (typeof value === 'number' && Number.isFinite(value)) {
       return value;
@@ -1795,7 +1814,7 @@ export class AiToolRepository {
   }
 
   /** 上游 `coerceIn(min, max)`。 */
-  private static clamp(value: number, min: number, max: number): number {
+  private clamp(value: number, min: number, max: number): number {
     if (value < min) {
       return min;
     }
@@ -1806,7 +1825,7 @@ export class AiToolRepository {
   }
 
   /** 上游 `String.excerptAround(index, maxChars)`。 */
-  private static excerptAround(content: string, index: number, maxChars: number): string {
+  private excerptAround(content: string, index: number, maxChars: number): string {
     if (content.length <= maxChars) {
       return content.trim();
     }
@@ -1815,7 +1834,7 @@ export class AiToolRepository {
     return content.slice(start, end).trim();
   }
 
-  private static findChapter(chapters: BookChapter[], index: number): BookChapter | undefined {
+  private findChapter(chapters: BookChapter[], index: number): BookChapter | undefined {
     for (let cursor = 0; cursor < chapters.length; cursor++) {
       const chapter = chapters[cursor];
       if (chapter !== undefined && chapter.index === index) {
@@ -1826,18 +1845,18 @@ export class AiToolRepository {
   }
 
   /** 上游 `Uuid.random()` 的本地对应物（与 `BookKnowledgeRepository.newBkId` 同式）。 */
-  private static newId(): string {
+  private newId(): string {
     return `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
   }
 
   /** 上游 `"""{"error":"..."}"""`：固定格式的错误体。 */
-  private static errorJson(message: string): string {
+  private errorJson(message: string): string {
     const out: Record<string, Object> = {};
     out['error'] = message;
     return JSON.stringify(out);
   }
 
-  private static errorText(error: Object): string {
+  private errorText(error: Object): string {
     return error instanceof Error ? error.message : String(error);
   }
 }

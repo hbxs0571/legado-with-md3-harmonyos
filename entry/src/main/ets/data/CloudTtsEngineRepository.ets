@@ -24,17 +24,17 @@ import { CloudTtsEngine } from '../model/CloudTtsModels';
  */
 export class CloudTtsEngineRepository {
   /** 上游 `getAll`：全表，启用优先、名称大小写不敏感升序。 */
-  static async getAll(context: Context): Promise<CloudTtsEngine[]> {
+  async getAll(context: Context): Promise<CloudTtsEngine[]> {
     const rows = await CloudTtsEngineDao.observeAll(context);
     const engines: CloudTtsEngine[] = [];
     // 逐行解密：解密是异步的，不能放在 query 的行映射里，故在拿到密文行后再走一遍。
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
-      const decrypted = await CloudTtsEngineRepository.toDomain(row);
+      const decrypted = await this.toDomain(row);
       if (!isEncryptedCloudTtsCredential(row.apiKey) && row.apiKey.length > 0) {
-        await CloudTtsEngineRepository.upsert(context, decrypted);
+        await this.upsert(context, decrypted);
       } else if (!isEncryptedCloudTtsCredential(row.secretKey) && row.secretKey.length > 0) {
-        await CloudTtsEngineRepository.upsert(context, decrypted);
+        await this.upsert(context, decrypted);
       }
       engines.push(decrypted);
     }
@@ -42,22 +42,22 @@ export class CloudTtsEngineRepository {
   }
 
   /** 上游 `get(id)`：按主键取一行，取不到返回 undefined。 */
-  static async get(context: Context, id: string): Promise<CloudTtsEngine | undefined> {
+  async get(context: Context, id: string): Promise<CloudTtsEngine | undefined> {
     const row = await CloudTtsEngineDao.get(context, id);
     if (row === undefined) {
       return undefined;
     }
-    const engine = await CloudTtsEngineRepository.toDomain(row);
+    const engine = await this.toDomain(row);
     if (!isEncryptedCloudTtsCredential(row.apiKey) && row.apiKey.length > 0) {
-      await CloudTtsEngineRepository.upsert(context, engine);
+      await this.upsert(context, engine);
     } else if (!isEncryptedCloudTtsCredential(row.secretKey) && row.secretKey.length > 0) {
-      await CloudTtsEngineRepository.upsert(context, engine);
+      await this.upsert(context, engine);
     }
     return engine;
   }
 
   /** 上游 `@Insert(onConflict = REPLACE) upsert`：主键冲突整行覆盖，凭证加密后落盘。 */
-  static async upsert(context: Context, engine: CloudTtsEngine): Promise<void> {
+  async upsert(context: Context, engine: CloudTtsEngine): Promise<void> {
     const apiKey = await encryptCloudTtsCredential(engine.apiKey);
     const secretKey = await encryptCloudTtsCredential(engine.secretKey);
     const stored: CloudTtsEngine = {
@@ -79,7 +79,7 @@ export class CloudTtsEngineRepository {
   }
 
   /** 上游 `@Delete delete`：按主键删一行。 */
-  static async delete(context: Context, id: string): Promise<void> {
+  async delete(context: Context, id: string): Promise<void> {
     await CloudTtsEngineDao.deleteById(context, id);
   }
 
@@ -88,7 +88,7 @@ export class CloudTtsEngineRepository {
    * provider 已由 DAO 的读取器走 `cloudTtsProviderFromStorage` 转好，认不出的存储值退 Mimo——
    * 与上游 `CloudTtsProviderType.fromStorage` 的兜底一致。
    */
-  private static async toDomain(row: CloudTtsEngine): Promise<CloudTtsEngine> {
+  private async toDomain(row: CloudTtsEngine): Promise<CloudTtsEngine> {
     return {
       id: row.id,
       name: row.name,

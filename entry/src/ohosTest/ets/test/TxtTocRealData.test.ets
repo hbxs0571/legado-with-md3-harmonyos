@@ -4,6 +4,7 @@ import { util } from '@kit.ArkTS';
 import { TxtTocRuleImporter, TxtTocRuleImportParse } from '../../../main/ets/data/TxtTocRuleImporter';
 import { TxtTocRuleRepository, TxtTocRuleImportOutcome } from '../../../main/ets/data/TxtTocRuleRepository';
 import { TXT_TOC_RULE_JSON_BASE64 } from './TxtTocRealDataFixture';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
  * 用真实备份里的 41 条 TXT 目录规则复现导入失败。
@@ -48,13 +49,13 @@ export default function txtTocRealDataTest(): void {
       const context = await resolveContext();
       const text = sampleText();
       const parsed: TxtTocRuleImportParse = TxtTocRuleImporter.parse(text);
-      await TxtTocRuleRepository.load(context);
+      await appContainer().txtTocRule.load(context);
       let message = '';
       let added = -1;
       let updated = -1;
       let skipped = -1;
       try {
-        const outcome: TxtTocRuleImportOutcome = await TxtTocRuleRepository.importRules(context, parsed.rules);
+        const outcome: TxtTocRuleImportOutcome = await appContainer().txtTocRule.importRules(context, parsed.rules);
         added = outcome.added;
         updated = outcome.updated;
         skipped = outcome.skipped;

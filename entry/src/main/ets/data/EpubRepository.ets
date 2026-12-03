@@ -117,29 +117,29 @@ interface EpubNavFrame {
 
 /** EPUB 本地解析器：抽取 spine 顺序中的 XHTML 章节，转成原生阅读器可用的纯文本。 */
 export class EpubRepository {
-  private static readonly maximumCompressedBytes: number = 128 * 1024 * 1024;
-  private static readonly maximumExpandedBytes: number = 256 * 1024 * 1024;
-  private static readonly maximumTextCharacters: number = 12000000;
-  private static readonly maximumChapters: number = 10000;
-  private static readonly maximumArchiveEntries: number = 20000;
-  private static readonly maximumCentralDirectoryBytes: number = 32 * 1024 * 1024;
+  private readonly maximumCompressedBytes: number = 128 * 1024 * 1024;
+  private readonly maximumExpandedBytes: number = 256 * 1024 * 1024;
+  private readonly maximumTextCharacters: number = 12000000;
+  private readonly maximumChapters: number = 10000;
+  private readonly maximumArchiveEntries: number = 20000;
+  private readonly maximumCentralDirectoryBytes: number = 32 * 1024 * 1024;
 
   /** 校验兼容备份 ZIP 后再调用系统解压，复用 EPUB 导入的路径与大小防护。 */
-  static validateBackupArchive(zipPath: string): void {
-    EpubRepository.validateZipEntries(zipPath);
+  validateBackupArchive(zipPath: string): void {
+    this.validateZipEntries(zipPath);
   }
 
   /** 清理备份导入、导出使用的应用沙箱临时目录。 */
-  static async removeBackupWorkDirectory(path: string): Promise<void> {
-    await EpubRepository.removeTreeAsync(path);
+  async removeBackupWorkDirectory(path: string): Promise<void> {
+    await this.removeTreeAsync(path);
   }
 
   /**
    * 清掉一本书落盘的 EPUB 内嵌图。删书、重导入两个时机调用；
    * 目录不存在时 removeTree 静默返回，对所有格式调用都安全。
    */
-  static clearAssets(context: Context, bookId: string): void {
-    EpubRepository.removeTree(`${context.filesDir}/epub-assets/${bookId}`);
+  clearAssets(context: Context, bookId: string): void {
+    this.removeTree(`${context.filesDir}/epub-assets/${bookId}`);
   }
 
   /**
@@ -148,7 +148,7 @@ export class EpubRepository {
    * 空集合不删任何东西——防止搬迁未完成时 books 读空把在用目录误删。
    * 走 removeTreeAsync 异步删除，不阻塞启动。
    */
-  static async clearOrphanAssets(context: Context, liveBookIds: string[]): Promise<void> {
+  async clearOrphanAssets(context: Context, liveBookIds: string[]): Promise<void> {
     if (liveBookIds.length === 0) { return; }
     const assetsRoot = `${context.filesDir}/epub-assets`;
     let names: string[] = [];
@@ -164,11 +164,11 @@ export class EpubRepository {
     for (const name of names) {
       const dirName = name.startsWith('/') ? name.substring(1) : name;
       if (dirName.length === 0 || live.has(dirName)) { continue; }
-      await EpubRepository.removeTreeAsync(`${assetsRoot}/${dirName}`);
+      await this.removeTreeAsync(`${assetsRoot}/${dirName}`);
     }
   }
 
-  static async importFromUri(context: Context, uri: string, fileName: string,
+  async importFromUri(context: Context, uri: string, fileName: string,
     bookId: string): Promise<EpubImportResult> {
     const stagingDirectory = `${context.filesDir}/epub-import/${bookId}`;
     const zipPath = `${stagingDirectory}/${bookId}.zip`;
@@ -180,13 +180,13 @@ export class EpubRepository {
 
     try {
       // 重复导入先清掉上一轮落盘的页图，避免 epub-assets/<bookId> 体积逐次叠加（批 5）。
-      EpubRepository.clearAssets(context, bookId);
-      EpubRepository.ensureDirectory(stagingDirectory);
-      EpubRepository.ensureDirectory(booksDirectory);
+      this.clearAssets(context, bookId);
+      this.ensureDirectory(stagingDirectory);
+      this.ensureDirectory(booksDirectory);
       const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
       try {
         compressedBytes = fileIo.statSync(source.fd).size;
-        if (compressedBytes <= 0 || compressedBytes > EpubRepository.maximumCompressedBytes) {
+        if (compressedBytes <= 0 || compressedBytes > this.maximumCompressedBytes) {
           throw new Error('EPUB 文件为空或超过 128 MB');
         }
         fileIo.copyFileSync(source.fd, zipPath);
@@ -194,9 +194,9 @@ export class EpubRepository {
         fileIo.closeSync(source);
       }
 
-      EpubRepository.validateZipEntries(zipPath);
+      this.validateZipEntries(zipPath);
       const expandedBytes = await zlib.getOriginalSize(zipPath);
-      if (expandedBytes <= 0 || expandedBytes > EpubRepository.maximumExpandedBytes) {
+      if (expandedBytes <= 0 || expandedBytes > this.maximumExpandedBytes) {
         throw new Error('EPUB 解压后超过 256 MB，已停止导入');
       }
 
@@ -205,22 +205,22 @@ export class EpubRepository {
 
       const containerPath = `${extractedDirectory}/META-INF/container.xml`;
       const containerText = fileIo.readTextSync(containerPath);
-      const packageRelativePath = EpubRepository.readAttributeValue(containerText, 'rootfile', 'full-path');
+      const packageRelativePath = this.readAttributeValue(containerText, 'rootfile', 'full-path');
       if (packageRelativePath.length === 0) {
         throw new Error('EPUB 缺少 package 文件路径');
       }
-      const packagePath = EpubRepository.resolveEpubPath(extractedDirectory, packageRelativePath);
+      const packagePath = this.resolveEpubPath(extractedDirectory, packageRelativePath);
       const packageText = fileIo.readTextSync(packagePath);
-      const packageDirectory = EpubRepository.dirname(packageRelativePath);
-      const title = EpubRepository.readTagValue(packageText, 'title') || EpubRepository.fileTitle(fileName);
-      const author = EpubRepository.readTagValue(packageText, 'creator') || '本地 EPUB';
+      const packageDirectory = this.dirname(packageRelativePath);
+      const title = this.readTagValue(packageText, 'title') || this.fileTitle(fileName);
+      const author = this.readTagValue(packageText, 'creator') || '本地 EPUB';
       let coverUri: string | undefined = undefined;
       try {
-        const coverResource = EpubRepository.findCoverResource(packageText, packageDirectory, extractedDirectory);
+        const coverResource = this.findCoverResource(packageText, packageDirectory, extractedDirectory);
         coverResourcePath = coverResource;
         if (coverResource.length > 0) {
           const coversDirectory = `${context.filesDir}/covers`;
-          EpubRepository.ensureDirectory(coversDirectory);
+          this.ensureDirectory(coversDirectory);
           const coverPath = `${coversDirectory}/${bookId}.img`;
           const coverFile = fileIo.openSync(coverResource, fileIo.OpenMode.READ_ONLY);
           try {
@@ -233,11 +233,11 @@ export class EpubRepository {
       } catch (_) {
         coverUri = undefined;
       }
-      const chapters = EpubRepository.readChapters(packageText, packageDirectory, extractedDirectory, context, bookId, coverResourcePath, coverUri);
+      const chapters = this.readChapters(packageText, packageDirectory, extractedDirectory, context, bookId, coverResourcePath, coverUri);
       if (chapters.length === 0) {
         throw new Error('EPUB 中没有可阅读的 XHTML 章节');
       }
-      if (chapters.length > EpubRepository.maximumChapters) {
+      if (chapters.length > this.maximumChapters) {
         throw new Error('EPUB 章节数超过支持上限');
       }
 
@@ -307,14 +307,14 @@ export class EpubRepository {
         lastChapter: chapterTitles[0] ?? '全文',
         progress: 0,
         coverUri: coverUri,
-        description: EpubRepository.readTagValue(packageText, 'description'),
+        description: this.readTagValue(packageText, 'description'),
         chapterCount: chapterTitles.length.toString(),
         contentPath: contentPath,
         format: 'epub',
         latestChapterTime: Date.now(),
         // 上游 `latestChapterTitle` 是最新章的标题，本地原来没设，详情页「最新 ·」
         // 就退回 `lastChapter`（第 0 章，EPUB 里常常是封面页）。这里取最后一个非卷章。
-        latestChapterTitle: EpubRepository.lastChapterTitleOf(chapterTitles, chapterVolumes),
+        latestChapterTitle: this.lastChapterTitleOf(chapterTitles, chapterVolumes),
         isLocal: true
       };
       return {
@@ -336,26 +336,26 @@ export class EpubRepository {
       }
       throw new Error('EPUB 文件损坏或格式不受支持');
     } finally {
-      EpubRepository.removeTree(stagingDirectory);
+      this.removeTree(stagingDirectory);
     }
   }
 
-  private static findCoverResource(packageText: string, packageDirectory: string, extractedDirectory: string): string {
+  private findCoverResource(packageText: string, packageDirectory: string, extractedDirectory: string): string {
     const coverMeta = packageText.match(/<meta\b(?=[^>]*\bname=["']cover["'])([^>]*)\/?\s*>/i);
-    const coverId = coverMeta === null ? '' : EpubRepository.readAttribute(coverMeta[1] ?? '', 'content');
+    const coverId = coverMeta === null ? '' : this.readAttribute(coverMeta[1] ?? '', 'content');
     const itemPattern: RegExp = /<item\b([^>]*?)\/?\s*>/gi;
     let itemMatch: RegExpExecArray | null = itemPattern.exec(packageText);
     while (itemMatch !== null) {
       const attributes = itemMatch[1] ?? '';
-      const id = EpubRepository.readAttribute(attributes, 'id');
-      const properties = EpubRepository.readAttribute(attributes, 'properties');
-      const mediaType = EpubRepository.readAttribute(attributes, 'media-type').toLowerCase();
+      const id = this.readAttribute(attributes, 'id');
+      const properties = this.readAttribute(attributes, 'properties');
+      const mediaType = this.readAttribute(attributes, 'media-type').toLowerCase();
       const isCover = (coverId.length > 0 && id === coverId) || properties.split(/\s+/).includes('cover-image');
       if (isCover && mediaType.startsWith('image/')) {
-        const href = EpubRepository.readAttribute(attributes, 'href');
+        const href = this.readAttribute(attributes, 'href');
         if (href.length > 0) {
-          return EpubRepository.resolveEpubPath(extractedDirectory,
-            EpubRepository.joinRelative(packageDirectory, href));
+          return this.resolveEpubPath(extractedDirectory,
+            this.joinRelative(packageDirectory, href));
         }
       }
       itemMatch = itemPattern.exec(packageText);
@@ -363,7 +363,7 @@ export class EpubRepository {
     return '';
   }
   /** 按 spine 顺序收集 XHTML 资源并转成纯文本，作为目录建章与退回平铺共用的正文来源。 */
-  private static buildSpineResources(packageText: string, packageDirectory: string,
+  private buildSpineResources(packageText: string, packageDirectory: string,
     extractedDirectory: string, context: Context, bookId: string,
     coverResourcePath: string, coverUri: string | undefined): EpubSpineResource[] {
     const manifest: Map<string, EpubManifestItem> = new Map<string, EpubManifestItem>();
@@ -371,9 +371,9 @@ export class EpubRepository {
     let itemMatch: RegExpExecArray | null = itemPattern.exec(packageText);
     while (itemMatch !== null) {
       const attributes = itemMatch[1] ?? '';
-      const id = EpubRepository.readAttribute(attributes, 'id');
-      const href = EpubRepository.readAttribute(attributes, 'href');
-      const mediaType = EpubRepository.readAttribute(attributes, 'media-type');
+      const id = this.readAttribute(attributes, 'id');
+      const href = this.readAttribute(attributes, 'href');
+      const mediaType = this.readAttribute(attributes, 'media-type');
       if (id.length > 0 && href.length > 0) {
         manifest.set(id, { id: id, href: href, mediaType: mediaType });
       }
@@ -393,17 +393,17 @@ export class EpubRepository {
     let imageIndex = 0;
     while (spineMatch !== null) {
       const attributes = spineMatch[1] ?? '';
-      const idRef = EpubRepository.readAttribute(attributes, 'idref');
-      const linear = EpubRepository.readAttribute(attributes, 'linear');
+      const idRef = this.readAttribute(attributes, 'idref');
+      const linear = this.readAttribute(attributes, 'linear');
       const item = manifest.get(idRef);
       if (idRef.length === 0 || item === undefined) {
         throw new Error('EPUB spine 引用了不存在的 manifest 章节');
       }
       if (linear.toLowerCase() !== 'no' &&
         (item.mediaType === 'application/xhtml+xml' || item.mediaType === 'text/html')) {
-        const chapterRelativePath = EpubRepository.joinRelative(packageDirectory, item.href);
-        const chapterPath = EpubRepository.resolveEpubPath(extractedDirectory, chapterRelativePath);
-        const chapterDirectory = EpubRepository.dirname(chapterRelativePath);
+        const chapterRelativePath = this.joinRelative(packageDirectory, item.href);
+        const chapterPath = this.resolveEpubPath(extractedDirectory, chapterRelativePath);
+        const chapterDirectory = this.dirname(chapterRelativePath);
         let markup: string;
         try {
           markup = fileIo.readTextSync(chapterPath);
@@ -417,24 +417,24 @@ export class EpubRepository {
           const coverMarkup = `[[EPUB_IMAGE:${coverUri}]]`;
           conversion = { text: coverMarkup, imageCount: 0, markup: coverMarkup };
         } else {
-          conversion = EpubRepository.htmlToReaderText(markup, chapterDirectory, extractedDirectory, context, bookId, coverResourcePath, coverUri, imageIndex);
+          conversion = this.htmlToReaderText(markup, chapterDirectory, extractedDirectory, context, bookId, coverResourcePath, coverUri, imageIndex);
         }
         imageIndex += conversion.imageCount;
         const text = conversion.text;
         if (text.length > 0) {
-          const nameFromMarkup = EpubRepository.readHeading(markup);
-          const pathName = EpubRepository.fileTitle(item.href);
+          const nameFromMarkup = this.readHeading(markup);
+          const pathName = this.fileTitle(item.href);
           // EPUB 里 href 叫 cover 的页面不是正文。上游目录不会把它当成一章，
           // 本地把它命名成纯「封面」时，若它恰好落在目录末尾就会被写成
           // `latestChapterTitle`，详情页「最新 · 」后面就显示出「封面」。
           // 这里加后缀区分，属权宜之计；根治要在算最新章时跳过这类非正文章节。
           const chapterTitle = pathName.toLowerCase() === 'cover' ? '封面（非正文）' : nameFromMarkup || pathName || `第${resources.length + 1}章`;
-          const chapterBody = EpubRepository.removeDuplicateHeading(text, chapterTitle);
+          const chapterBody = this.removeDuplicateHeading(text, chapterTitle);
           totalTextCharacters += chapterBody.length;
-          if (totalTextCharacters > EpubRepository.maximumTextCharacters) {
+          if (totalTextCharacters > this.maximumTextCharacters) {
             throw new Error('EPUB 正文过大，超过本地阅读处理上限');
           }
-          if (resources.length >= EpubRepository.maximumChapters) {
+          if (resources.length >= this.maximumChapters) {
             throw new Error('EPUB 章节数超过支持上限');
           }
           resources.push({
@@ -455,7 +455,7 @@ export class EpubRepository {
   }
 
   /** 取最后一个非卷章节作为「最新章」；全是卷时退回最后一项。 */
-  private static lastChapterTitleOf(titles: string[], volumes: boolean[]): string | undefined {
+  private lastChapterTitleOf(titles: string[], volumes: boolean[]): string | undefined {
     for (let index = titles.length - 1; index >= 0; index--) {
       if (volumes[index] !== true) { return titles[index]; }
     }
@@ -463,19 +463,19 @@ export class EpubRepository {
   }
 
   /** 目录优先：NCX/nav 解析成功就按树建章，失败才退回 spine 平铺。 */
-  private static readChapters(packageText: string, packageDirectory: string,
+  private readChapters(packageText: string, packageDirectory: string,
     extractedDirectory: string, context: Context, bookId: string,
     coverResourcePath: string, coverUri: string | undefined): EpubChapterText[] {
-    const resources = EpubRepository.buildSpineResources(packageText, packageDirectory,
+    const resources = this.buildSpineResources(packageText, packageDirectory,
       extractedDirectory, context, bookId, coverResourcePath, coverUri);
-    const toc = EpubRepository.parseTocEntries(packageText, packageDirectory, extractedDirectory);
+    const toc = this.parseTocEntries(packageText, packageDirectory, extractedDirectory);
     return toc.length > 0
-      ? EpubRepository.chaptersFromToc(toc, resources, packageDirectory, extractedDirectory)
-      : EpubRepository.chaptersFromSpine(resources);
+      ? this.chaptersFromToc(toc, resources, packageDirectory, extractedDirectory)
+      : this.chaptersFromSpine(resources);
   }
 
   /** spine 平铺：无目录（或目录解析失败）时，每个 XHTML 资源一章，无卷、层级全 0。 */
-  private static chaptersFromSpine(resources: EpubSpineResource[]): EpubChapterText[] {
+  private chaptersFromSpine(resources: EpubSpineResource[]): EpubChapterText[] {
     const chapters: EpubChapterText[] = [];
     for (const resource of resources) {
       chapters.push({
@@ -484,20 +484,20 @@ export class EpubRepository {
         resourceHref: resource.relativePath,
         isVolume: false,
         tocLevel: 0,
-        styles: EpubRepository.extractInlineStyles(resource.markup, resource.text)
+        styles: this.extractInlineStyles(resource.markup, resource.text)
       });
     }
     return chapters;
   }
 
   /** 取 href 的 # 之后部分（片段 id）；无片段返回空串。 */
-  private static fragmentOf(href: string): string {
+  private fragmentOf(href: string): string {
     const hash = href.indexOf('#');
     return hash < 0 ? '' : href.substring(hash + 1);
   }
 
   /** 找 id 为 targetId 的元素在 markup 里的起始下标；找不到返回 -1。属性顺序不固定，按 id 属性匹配。 */
-  private static findElementStartByFragment(html: string, targetId: string): number {
+  private findElementStartByFragment(html: string, targetId: string): number {
     if (targetId.length === 0) { return -1; }
     const pattern: RegExp = /<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?\bid\s*=\s*["']([^"']*)["'][^>]*>/g;
     let match: RegExpExecArray | null = pattern.exec(html);
@@ -509,7 +509,7 @@ export class EpubRepository {
   }
 
   /** 同一 markup 被多章引用时按 #片段 顺序切片；首章可无片段（从文件头 0 开始），任一定位失败返回空数组，由调用方退回整篇。 */
-  private static sliceMarkupByFragments(markup: string, fragments: string[]): string[] {
+  private sliceMarkupByFragments(markup: string, fragments: string[]): string[] {
     const positions: number[] = [];
     for (let i = 0; i < fragments.length; i++) {
       const fragment = fragments[i] ?? '';
@@ -518,7 +518,7 @@ export class EpubRepository {
         positions.push(0);
         continue;
       }
-      const pos = EpubRepository.findElementStartByFragment(markup, fragment);
+      const pos = this.findElementStartByFragment(markup, fragment);
       if (pos < 0) { return []; }
       positions.push(pos);
     }
@@ -535,10 +535,10 @@ export class EpubRepository {
   }
 
   /** 按目录树建章：卷首页 + 目录项，带 isVolume / tocLevel / 片段几何信息。 */
-  private static chaptersFromToc(toc: EpubTocEntry[], resources: EpubSpineResource[],
+  private chaptersFromToc(toc: EpubTocEntry[], resources: EpubSpineResource[],
     packageDirectory: string, extractedDirectory: string): EpubChapterText[] {
     const flat: EpubTocEntry[] = [];
-    EpubRepository.flattenToc(toc, flat);
+    this.flattenToc(toc, flat);
     const byPath: Map<string, EpubSpineResource> = new Map<string, EpubSpineResource>();
     for (const resource of resources) {
       byPath.set(resource.fullPath, resource);
@@ -546,14 +546,14 @@ export class EpubRepository {
     const matched: (EpubSpineResource | undefined)[] = [];
     const tocResourcePaths: Set<string> = new Set<string>();
     for (const entry of flat) {
-      const resource = EpubRepository.matchTocResource(entry.href, packageDirectory,
+      const resource = this.matchTocResource(entry.href, packageDirectory,
         extractedDirectory, byPath, resources);
       matched.push(resource);
       if (resource !== undefined) { tocResourcePaths.add(resource.fullPath); }
     }
     // 目录项一个都匹配不到 spine 资源时，按目录建章只会得到一堆空章，退回平铺更稳。
     if (tocResourcePaths.size === 0) {
-      return EpubRepository.chaptersFromSpine(resources);
+      return this.chaptersFromSpine(resources);
     }
     let firstTocIndex = -1;
     for (let index = 0; index < resources.length; index++) {
@@ -592,19 +592,19 @@ export class EpubRepository {
       if (resource === undefined) { continue; }
       const fragments: string[] = [];
       for (const idx of indices) {
-        fragments.push(EpubRepository.fragmentOf(flat[idx]?.href ?? ''));
+        fragments.push(this.fragmentOf(flat[idx]?.href ?? ''));
       }
-      const slices = EpubRepository.sliceMarkupByFragments(resource.markup, fragments);
+      const slices = this.sliceMarkupByFragments(resource.markup, fragments);
       // 任一片段定位失败就退回整篇：上游 getElementById 拿到 null 也是退化处理，不抛异常。
       if (slices.length !== indices.length) { continue; }
       for (let k = 0; k < indices.length; k++) {
         const idx = indices[k];
         const entry = flat[idx];
         const title = entry !== undefined && entry.title.length > 0 ? entry.title : resource.title;
-        const text = EpubRepository.removeDuplicateHeading(
-          EpubRepository.htmlToText(slices[k] ?? ''), title);
+        const text = this.removeDuplicateHeading(
+          this.htmlToText(slices[k] ?? ''), title);
         slicedText.set(idx, text);
-        slicedStyles.set(idx, EpubRepository.extractInlineStyles(slices[k] ?? '', text));
+        slicedStyles.set(idx, this.extractInlineStyles(slices[k] ?? '', text));
       }
     }
 
@@ -626,7 +626,7 @@ export class EpubRepository {
         isVolume: false,
         tocLevel: 0,
         nextUrl: firstHref.length > 0 ? firstHref : undefined,
-        styles: EpubRepository.extractInlineStyles(resource.markup, resource.text)
+        styles: this.extractInlineStyles(resource.markup, resource.text)
       });
       claimed.add(resource.fullPath);
     }
@@ -637,11 +637,11 @@ export class EpubRepository {
       const isVolume = entry.children.length > 0 || entry.href.length === 0;
       const title = entry.title.length > 0 ? entry.title
         : (resource !== undefined ? resource.title : '目录');
-      const startFragment = EpubRepository.fragmentOf(entry.href);
+      const startFragment = this.fragmentOf(entry.href);
       const startFragmentId = startFragment.length > 0 ? startFragment : undefined;
       const nextEntry = flat[index + 1];
       const nextHref = nextEntry?.href ?? '';
-      const nextFragment = EpubRepository.fragmentOf(nextHref);
+      const nextFragment = this.fragmentOf(nextHref);
       const endFragmentId = nextFragment.length > 0 ? nextFragment : undefined;
       const nextUrl = nextHref.length > 0 ? nextHref : undefined;
       let text = '';
@@ -653,8 +653,8 @@ export class EpubRepository {
         chapterStyles = slicedStyles.get(index) ?? [];
         resourceHref = resource !== undefined ? resource.relativePath : '';
       } else if (resource !== undefined && !claimed.has(resource.fullPath)) {
-        text = EpubRepository.removeDuplicateHeading(resource.text, title);
-        chapterStyles = EpubRepository.extractInlineStyles(resource.markup, text);
+        text = this.removeDuplicateHeading(resource.text, title);
+        chapterStyles = this.extractInlineStyles(resource.markup, text);
         resourceHref = resource.relativePath;
         claimed.add(resource.fullPath);
       }
@@ -674,24 +674,24 @@ export class EpubRepository {
   }
 
   /** 目录树深度优先展开，卷标题节点也保留成章。 */
-  private static flattenToc(entries: EpubTocEntry[], out: EpubTocEntry[]): void {
+  private flattenToc(entries: EpubTocEntry[], out: EpubTocEntry[]): void {
     for (const entry of entries) {
       out.push(entry);
       if (entry.children.length > 0) {
-        EpubRepository.flattenToc(entry.children, out);
+        this.flattenToc(entry.children, out);
       }
     }
   }
 
   /** 目录 href -> spine 资源：先按 OPF 相对路径精确匹配，再按文件名兜底。 */
-  private static matchTocResource(href: string, packageDirectory: string,
+  private matchTocResource(href: string, packageDirectory: string,
     extractedDirectory: string, byPath: Map<string, EpubSpineResource>,
     resources: EpubSpineResource[]): EpubSpineResource | undefined {
     if (href.length === 0) { return undefined; }
     const clean = href.split('#')[0] ?? href;
     try {
-      const full = EpubRepository.resolveEpubPath(extractedDirectory,
-        EpubRepository.joinRelative(packageDirectory, clean));
+      const full = this.resolveEpubPath(extractedDirectory,
+        this.joinRelative(packageDirectory, clean));
       const exact = byPath.get(full);
       if (exact !== undefined) { return exact; }
     } catch (_) {
@@ -706,20 +706,20 @@ export class EpubRepository {
   }
 
   /** 解析 NCX / nav.xhtml 成目录树；任何异常都返回空数组，交由调用方退回 spine 平铺。 */
-  private static parseTocEntries(packageText: string, packageDirectory: string,
+  private parseTocEntries(packageText: string, packageDirectory: string,
     extractedDirectory: string): EpubTocEntry[] {
     try {
       const itemPattern: RegExp = /<item\b([^>]*?)\/?\s*>/gi;
       let navHref = '';
       let ncxHref = '';
-      const tocId = EpubRepository.readAttributeValue(packageText, 'spine', 'toc');
+      const tocId = this.readAttributeValue(packageText, 'spine', 'toc');
       let itemMatch: RegExpExecArray | null = itemPattern.exec(packageText);
       while (itemMatch !== null) {
         const attributes = itemMatch[1] ?? '';
-        const id = EpubRepository.readAttribute(attributes, 'id');
-        const href = EpubRepository.readAttribute(attributes, 'href');
-        const mediaType = EpubRepository.readAttribute(attributes, 'media-type');
-        const properties = EpubRepository.readAttribute(attributes, 'properties');
+        const id = this.readAttribute(attributes, 'id');
+        const href = this.readAttribute(attributes, 'href');
+        const mediaType = this.readAttribute(attributes, 'media-type');
+        const properties = this.readAttribute(attributes, 'properties');
         if (properties.split(/\s+/).indexOf('nav') >= 0 && navHref.length === 0) {
           navHref = href;
         }
@@ -733,15 +733,15 @@ export class EpubRepository {
       }
       // EPUB3 的 nav.xhtml 优先；属性取值一律走 readAttribute，不假设顺序。
       if (navHref.length > 0) {
-        const navPath = EpubRepository.resolveEpubPath(extractedDirectory,
-          EpubRepository.joinRelative(packageDirectory, navHref));
-        const navEntries = EpubRepository.parseNav(fileIo.readTextSync(navPath));
+        const navPath = this.resolveEpubPath(extractedDirectory,
+          this.joinRelative(packageDirectory, navHref));
+        const navEntries = this.parseNav(fileIo.readTextSync(navPath));
         if (navEntries.length > 0) { return navEntries; }
       }
       if (ncxHref.length > 0) {
-        const ncxPath = EpubRepository.resolveEpubPath(extractedDirectory,
-          EpubRepository.joinRelative(packageDirectory, ncxHref));
-        const ncxEntries = EpubRepository.parseNcx(fileIo.readTextSync(ncxPath));
+        const ncxPath = this.resolveEpubPath(extractedDirectory,
+          this.joinRelative(packageDirectory, ncxHref));
+        const ncxEntries = this.parseNcx(fileIo.readTextSync(ncxPath));
         if (ncxEntries.length > 0) { return ncxEntries; }
       }
     } catch (_) {
@@ -750,7 +750,7 @@ export class EpubRepository {
   }
 
   /** EPUB2 NCX：扫描 navPoint 开闭标签用栈维护层级，navLabel 取标题、content 取 src。 */
-  private static parseNcx(ncxText: string): EpubTocEntry[] {
+  private parseNcx(ncxText: string): EpubTocEntry[] {
     const root: EpubTocEntry[] = [];
     const stack: EpubTocEntry[] = [];
     const tokenPattern: RegExp = /<navPoint\b[^>]*>|<\/navPoint\s*>|<navLabel\b[^>]*>([\s\S]*?)<\/navLabel\s*>|<content\b([^>]*?)\/?\s*>/gi;
@@ -768,12 +768,12 @@ export class EpubRepository {
       } else if (token.startsWith('<navlabel')) {
         const current = stack[stack.length - 1];
         if (current !== undefined) {
-          current.title = EpubRepository.htmlToText(match[1] ?? '').replace(/\s+/g, ' ').trim();
+          current.title = this.htmlToText(match[1] ?? '').replace(/\s+/g, ' ').trim();
         }
       } else if (token.startsWith('<content')) {
         const current = stack[stack.length - 1];
         if (current !== undefined) {
-          current.href = EpubRepository.readAttribute(match[2] ?? '', 'src');
+          current.href = this.readAttribute(match[2] ?? '', 'src');
         }
       }
       match = tokenPattern.exec(ncxText);
@@ -782,15 +782,15 @@ export class EpubRepository {
   }
 
   /** EPUB3 nav.xhtml：取 <nav epub:type="toc">，按 <ol>/<li> 栈维护层级，<a> 取标题与 href。 */
-  private static parseNav(navText: string): EpubTocEntry[] {
+  private parseNav(navText: string): EpubTocEntry[] {
     let inner = '';
     const navPattern: RegExp = /<nav\b([^>]*)>([\s\S]*?)<\/nav\s*>/gi;
     let navMatch: RegExpExecArray | null = navPattern.exec(navText);
     while (navMatch !== null) {
       if (inner.length === 0) { inner = navMatch[2] ?? ''; }
       const attributes = navMatch[1] ?? '';
-      if (EpubRepository.readAttribute(attributes, 'type').toLowerCase() === 'toc' ||
-        EpubRepository.readAttribute(attributes, 'epub:type').toLowerCase() === 'toc') {
+      if (this.readAttribute(attributes, 'type').toLowerCase() === 'toc' ||
+        this.readAttribute(attributes, 'epub:type').toLowerCase() === 'toc') {
         inner = navMatch[2] ?? '';
         break;
       }
@@ -830,8 +830,8 @@ export class EpubRepository {
         currentLi = undefined;
       } else if (token.startsWith('<a')) {
         if (currentLi !== undefined) {
-          currentLi.href = EpubRepository.readAttribute(match[1] ?? '', 'href');
-          currentLi.title = EpubRepository.htmlToText(match[2] ?? '').replace(/\s+/g, ' ').trim();
+          currentLi.href = this.readAttribute(match[1] ?? '', 'href');
+          currentLi.title = this.htmlToText(match[2] ?? '').replace(/\s+/g, ' ').trim();
         }
       }
       match = tokenPattern.exec(inner);
@@ -839,37 +839,37 @@ export class EpubRepository {
     return root;
   }
 
-  private static readAttribute(attributes: string, name: string): string {
+  private readAttribute(attributes: string, name: string): string {
     const escapedName = name.replace(/[-]/g, '\\-');
     const pattern = new RegExp(`(?:^|\\s)${escapedName}\\s*=\\s*["']([^"']*)["']`, 'i');
     const match = attributes.match(pattern);
-    return match === null ? '' : EpubRepository.decodeXml(match[1] ?? '').trim();
+    return match === null ? '' : this.decodeXml(match[1] ?? '').trim();
   }
 
-  private static readAttributeValue(xml: string, tagName: string, attributeName: string): string {
+  private readAttributeValue(xml: string, tagName: string, attributeName: string): string {
     const tagPattern = new RegExp(`<${tagName}\\b([^>]*?)\\/?\\s*>`, 'i');
     const match = xml.match(tagPattern);
-    return match === null ? '' : EpubRepository.readAttribute(match[1] ?? '', attributeName);
+    return match === null ? '' : this.readAttribute(match[1] ?? '', attributeName);
   }
 
-  private static readTagValue(xml: string, localName: string): string {
+  private readTagValue(xml: string, localName: string): string {
     const tagPattern = new RegExp(`<(?:[A-Za-z0-9_-]+:)?${localName}\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_-]+:)?${localName}\\s*>`, 'i');
     const match = xml.match(tagPattern);
-    return match === null ? '' : EpubRepository.decodeXml(match[1] ?? '').trim();
+    return match === null ? '' : this.decodeXml(match[1] ?? '').trim();
   }
 
-  private static readHeading(markup: string): string {
+  private readHeading(markup: string): string {
     for (const tagName of ['h1', 'h2', 'title']) {
       const heading = markup.match(new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}\\s*>`, 'i'));
       if (heading !== null) {
-        const title = EpubRepository.htmlToText(heading[1] ?? '').replace(/\s+/g, ' ').trim();
+        const title = this.htmlToText(heading[1] ?? '').replace(/\s+/g, ' ').trim();
         if (title.length > 0) { return title; }
       }
     }
     return '';
   }
 
-  static removeDuplicateHeading(text: string, title: string, maxLines: number = 3): string {
+  removeDuplicateHeading(text: string, title: string, maxLines: number = 3): string {
     const body = text.trim();
     const normalizedTitle = title.replace(/\s+/g, '');
     if (normalizedTitle.length === 0) { return body; }
@@ -890,7 +890,7 @@ export class EpubRepository {
     return body;
   }
 
-  private static htmlToReaderText(markup: string, chapterDirectory: string, extractedDirectory: string, context: Context, bookId: string, coverResourcePath: string, coverUri: string | undefined, startImageIndex: number): EpubMarkupConversion {
+  private htmlToReaderText(markup: string, chapterDirectory: string, extractedDirectory: string, context: Context, bookId: string, coverResourcePath: string, coverUri: string | undefined, startImageIndex: number): EpubMarkupConversion {
     // E9：Calibre 旧书用 <svg><image xlink:href="..."/></svg> 包图，本地只认 <img>。
     // 先把每个 <image> 改写成等价的 <img src="...">，直接复用下面的既有 <img> 循环，不另起一套逻辑。
     const svgPattern: RegExp = /<image\b([^>]*?)\/?\s*>/gi;
@@ -899,7 +899,7 @@ export class EpubRepository {
     let svgMatch: RegExpExecArray | null = svgPattern.exec(markup);
     while (svgMatch !== null) {
       normalized += markup.substring(svgCursor, svgMatch.index);
-      const href = EpubRepository.readAttribute(svgMatch[1] ?? '', 'xlink:href');
+      const href = this.readAttribute(svgMatch[1] ?? '', 'xlink:href');
       normalized += href.length > 0 ? `<img src="${href}"/>` : ' ';
       svgCursor = svgMatch.index + svgMatch[0].length;
       svgMatch = svgPattern.exec(markup);
@@ -915,7 +915,7 @@ export class EpubRepository {
     while (match !== null) {
       convertedMarkup += normalized.substring(cursor, match.index);
       const attributes = match[1] ?? '';
-      const source = EpubRepository.readAttribute(attributes, 'src');
+      const source = this.readAttribute(attributes, 'src');
       if (source.length > 0) {
         if (source.toLowerCase().includes('cover.jpeg')) {
           if (seenCover) {
@@ -926,12 +926,12 @@ export class EpubRepository {
           seenCover = true;
         }
         try {
-          const sourcePath = EpubRepository.resolveEpubPath(extractedDirectory,
-            EpubRepository.joinRelative(chapterDirectory, source));
+          const sourcePath = this.resolveEpubPath(extractedDirectory,
+            this.joinRelative(chapterDirectory, source));
           let imageUri = sourcePath === coverResourcePath ? (coverUri ?? '') : '';
           if (imageUri.length === 0) {
             const imageDirectory = `${context.filesDir}/epub-assets/${bookId}`;
-            EpubRepository.ensureDirectory(imageDirectory);
+            this.ensureDirectory(imageDirectory);
             const imagePath = `${imageDirectory}/${imageIndex}.img`;
             const imageFile = fileIo.openSync(sourcePath, fileIo.OpenMode.READ_ONLY);
             try {
@@ -952,7 +952,7 @@ export class EpubRepository {
     }
     convertedMarkup += normalized.substring(cursor);
     return {
-      text: EpubRepository.htmlToText(convertedMarkup),
+      text: this.htmlToText(convertedMarkup),
       imageCount: imageIndex - startImageIndex,
       markup: convertedMarkup
     };
@@ -963,13 +963,13 @@ export class EpubRepository {
    * anchorText 走与 htmlToText 相同的清洗口径，保证锚点能直接在章正文里找到；
    * 渲染端再用同一锚点在最终 localSemanticContent 里重定位，绕开替换规则造成的偏移。
    */
-  private static extractInlineStyles(markup: string, text: string): EpubInlineStyleRange[] {
+  private extractInlineStyles(markup: string, text: string): EpubInlineStyleRange[] {
     const raw: EpubInlineStyleRange[] = [];
     const tagPattern: RegExp = /<(b|strong|i|em|u)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     let m: RegExpExecArray | null = tagPattern.exec(markup);
     while (m !== null) {
       const tag = (m[1] ?? '').toLowerCase();
-      const anchor = EpubRepository.htmlToText(m[2] ?? '');
+      const anchor = this.htmlToText(m[2] ?? '');
       if (anchor.length > 0) {
         raw.push({
           startPosition: -1, endPosition: -1, anchorText: anchor, colorArgb: 0,
@@ -1001,7 +1001,7 @@ export class EpubRepository {
       if (/font-style\s*:\s*italic/i.test(style)) { italic = true; }
       if (/text-decoration[^;]*:\s*[^;]*underline/i.test(style)) { underline = true; }
       if (colorArgb !== 0 || bold || italic || underline) {
-        const anchor = EpubRepository.htmlToText(m[2] ?? '');
+        const anchor = this.htmlToText(m[2] ?? '');
         if (anchor.length > 0) {
           raw.push({
             startPosition: -1, endPosition: -1, anchorText: anchor, colorArgb: colorArgb,
@@ -1043,10 +1043,10 @@ export class EpubRepository {
     return merged;
   }
 
-  private static htmlToText(markup: string): string {
+  private htmlToText(markup: string): string {
     const bodyMatch = markup.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i);
     const body = bodyMatch === null ? markup : bodyMatch[1] ?? '';
-    return EpubRepository.decodeXml(body
+    return this.decodeXml(body
       .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
       // E5：删 <title> 元素与 display:none 块。后者是有意近似：只认「开标签带 style 属性、
@@ -1065,7 +1065,7 @@ export class EpubRepository {
       .trim();
   }
 
-  private static decodeXml(text: string): string {
+  private decodeXml(text: string): string {
     return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos|nbsp);/g, (entity: string, value: string) => {
       if (value === 'amp') { return '&'; }
       if (value === 'lt') { return '<'; }
@@ -1078,7 +1078,7 @@ export class EpubRepository {
     });
   }
 
-  private static resolveEpubPath(rootDirectory: string, relativePath: string): string {
+  private resolveEpubPath(rootDirectory: string, relativePath: string): string {
     const clean = decodeURIComponent(relativePath.split('#')[0]?.split('?')[0] ?? '').replace(/\\/g, '/');
     if (clean.startsWith('/') || /^[A-Za-z]:/.test(clean)) {
       throw new Error('EPUB 包含不安全的绝对路径');
@@ -1096,28 +1096,28 @@ export class EpubRepository {
     return `${rootDirectory}/${segments.join('/')}`;
   }
 
-  private static joinRelative(directory: string, fileName: string): string {
+  private joinRelative(directory: string, fileName: string): string {
     return directory.length === 0 ? fileName : `${directory}/${fileName}`;
   }
 
-  private static dirname(path: string): string {
+  private dirname(path: string): string {
     const slash = path.lastIndexOf('/');
     return slash < 0 ? '' : path.substring(0, slash);
   }
 
-  private static fileTitle(path: string): string {
+  private fileTitle(path: string): string {
     const name = path.substring(path.lastIndexOf('/') + 1);
     const dot = name.lastIndexOf('.');
     return dot > 0 ? name.substring(0, dot) : name;
   }
 
-  private static removeTree(path: string): void {
+  private removeTree(path: string): void {
     try {
       const info = fileIo.lstatSync(path);
       if (info.isDirectory()) {
         for (const name of fileIo.listFileSync(path)) {
           const childName = name.startsWith('/') ? name.substring(1) : name;
-          EpubRepository.removeTree(`${path}/${childName}`);
+          this.removeTree(`${path}/${childName}`);
         }
         fileIo.rmdirSync(path);
       } else {
@@ -1127,7 +1127,7 @@ export class EpubRepository {
     }
   }
 
-  private static async removeTreeAsync(path: string): Promise<void> {
+  private async removeTreeAsync(path: string): Promise<void> {
     try {
       const info = fileIo.lstatSync(path);
       if (info.isDirectory()) {
@@ -1136,7 +1136,7 @@ export class EpubRepository {
           const name = names[index];
           if (name !== undefined) {
             const childName = name.startsWith('/') ? name.substring(1) : name;
-            await EpubRepository.removeTreeAsync(`${path}/${childName}`);
+            await this.removeTreeAsync(`${path}/${childName}`);
           }
         }
         await fileIo.rmdir(path);
@@ -1147,7 +1147,7 @@ export class EpubRepository {
     }
   }
 
-  private static ensureDirectory(path: string): void {
+  private ensureDirectory(path: string): void {
     try {
       fileIo.mkdirSync(path, true);
     } catch (error) {
@@ -1160,7 +1160,7 @@ export class EpubRepository {
     }
   }
 
-  private static validateZipEntries(zipPath: string): void {
+  private validateZipEntries(zipPath: string): void {
     const archive = fileIo.openSync(zipPath, fileIo.OpenMode.READ_ONLY);
     try {
       const archiveSize = fileIo.statSync(archive.fd).size;
@@ -1206,8 +1206,8 @@ export class EpubRepository {
       if (entryCount === 0xFFFF || directorySize === 0xFFFFFFFF || directoryOffset === 0xFFFFFFFF) {
         throw new Error('暂不支持 ZIP64 EPUB');
       }
-      if (entryCount === 0 || entryCount > EpubRepository.maximumArchiveEntries ||
-        directorySize > EpubRepository.maximumCentralDirectoryBytes ||
+      if (entryCount === 0 || entryCount > this.maximumArchiveEntries ||
+        directorySize > this.maximumCentralDirectoryBytes ||
         directoryOffset + directorySize > endRecordPosition) {
         throw new Error('EPUB ZIP 条目数量或目录大小超出支持范围');
       }
@@ -1252,10 +1252,10 @@ export class EpubRepository {
         for (let byteIndex = 0; byteIndex < nameBytes.length; byteIndex++) {
           entryName += String.fromCharCode(nameBytes[byteIndex] ?? 0);
         }
-        EpubRepository.validateArchivePath(entryName);
+        this.validateArchivePath(entryName);
 
         expandedTotal += expandedSize;
-        if (expandedTotal > EpubRepository.maximumExpandedBytes) {
+        if (expandedTotal > this.maximumExpandedBytes) {
           throw new Error('EPUB 解压后超过 256 MB，已停止导入');
         }
         entryOffset += recordLength;
@@ -1268,7 +1268,7 @@ export class EpubRepository {
     }
   }
 
-  private static validateArchivePath(entryName: string): void {
+  private validateArchivePath(entryName: string): void {
     const normalized = entryName.replace(/\\/g, '/');
     if (normalized.length === 0 || normalized.includes('\u0000') || normalized.startsWith('/') ||
       /^[A-Za-z]:/.test(normalized)) {

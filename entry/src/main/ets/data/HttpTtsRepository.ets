@@ -28,11 +28,11 @@ export interface HttpTtsCatalogEntry {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class HttpTtsRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedSources: HttpTts[] = [];
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedSources: HttpTts[] = [];
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
-  static async load(context: Context): Promise<HttpTts[]> {
+  async load(context: Context): Promise<HttpTts[]> {
     let sources: HttpTts[] = [];
     try {
       sources = await HttpTTSDao.getAllSources(context);
@@ -40,13 +40,13 @@ export class HttpTtsRepository {
       console.error(`在线朗读源读取失败：${error instanceof Error ? error.message : String(error)}`);
       sources = [];
     }
-    HttpTtsRepository.cachedSources = HttpTtsRepository.copySources(sources);
-    return HttpTtsRepository.copySources(HttpTtsRepository.cachedSources);
+    this.cachedSources = this.copySources(sources);
+    return this.copySources(this.cachedSources);
   }
 
   /** 取当前缓存快照，供备份与界面同步读取；缓存只在 load() 后非空。 */
-  static getAll(): HttpTts[] {
-    return HttpTtsRepository.copySources(HttpTtsRepository.cachedSources);
+  getAll(): HttpTts[] {
+    return this.copySources(this.cachedSources);
   }
 
   /**
@@ -55,7 +55,7 @@ export class HttpTtsRepository {
    * （否则上游读到未知字段可能报错）；用显式字段构造，可选扩展字段不赋值，
    * JSON.stringify 会跳过 undefined 值。
    */
-  static exportSources(sources: HttpTts[]): string {
+  exportSources(sources: HttpTts[]): string {
     const exported: HttpTts[] = sources.map((source: HttpTts): HttpTts => ({
       id: source.id,
       name: source.name,
@@ -76,13 +76,13 @@ export class HttpTtsRepository {
   }
 
   /** 合并导入：同 id 覆盖、其余新增，非法主键计 skipped 后跳过。 */
-  static async importSources(context: Context, incoming: HttpTts[]): Promise<HttpTtsImportOutcome> {
-    const next: HttpTts[] = HttpTtsRepository.copySources(HttpTtsRepository.cachedSources);
+  async importSources(context: Context, incoming: HttpTts[]): Promise<HttpTtsImportOutcome> {
+    const next: HttpTts[] = this.copySources(this.cachedSources);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((source: HttpTts) => {
-      if (!HttpTtsRepository.isSource(source)) {
+      if (!this.isSource(source)) {
         skipped += 1;
         return;
       }
@@ -98,13 +98,13 @@ export class HttpTtsRepository {
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await HttpTtsRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
-  static save(context: Context, sources: HttpTts[]): Promise<HttpTts[]> {
-    const operation = HttpTtsRepository.saveQueue.then(async (): Promise<HttpTts[]> => {
+  save(context: Context, sources: HttpTts[]): Promise<HttpTts[]> {
+    const operation = this.saveQueue.then(async (): Promise<HttpTts[]> => {
       try {
         await RdbQuery.inTransaction(context, async (): Promise<void> => {
           await HttpTTSDao.deleteAll(context);
@@ -114,10 +114,10 @@ export class HttpTtsRepository {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`在线朗读源写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      HttpTtsRepository.cachedSources = HttpTtsRepository.copySources(sources);
-      return HttpTtsRepository.copySources(sources);
+      this.cachedSources = this.copySources(sources);
+      return this.copySources(sources);
     });
-    HttpTtsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -132,17 +132,17 @@ export class HttpTtsRepository {
    * `voices` 传 undefined 表示「旧备份没保存音色」：此时不动音色表，只靠目录同步结果
    * （上游 `Restore.kt:583-586` 用 `voicesFile.exists()` 区分这两种情况）。
    */
-  static restoreWithCatalogs(context: Context, entries: HttpTtsCatalogEntry[],
+  restoreWithCatalogs(context: Context, entries: HttpTtsCatalogEntry[],
     voices: ReadAloudVoice[] | undefined): Promise<HttpTts[]> {
-    const operation = HttpTtsRepository.saveQueue.then(async (): Promise<HttpTts[]> => {
-      const merged: HttpTts[] = HttpTtsRepository.copySources(HttpTtsRepository.cachedSources);
+    const operation = this.saveQueue.then(async (): Promise<HttpTts[]> => {
+      const merged: HttpTts[] = this.copySources(this.cachedSources);
       try {
         await RdbQuery.inTransaction(context, async (): Promise<void> => {
           for (let index = 0; index < entries.length; index++) {
             const entry = entries[index];
             if (entry === undefined) { continue; }
             const source = entry.source;
-            if (!HttpTtsRepository.isSource(source)) { continue; }
+            if (!this.isSource(source)) { continue; }
             await HttpTTSDao.insert(context, [source]);
             // 目录与源同一事务：中途失败整体回滚，不会留下「源在、目录半截」的状态
             await HttpTtsCatalogSync.syncCatalog(context, String(source.id), entry.draft, source.lastUpdateTime);
@@ -177,14 +177,14 @@ export class HttpTtsRepository {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`在线朗读源恢复失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      HttpTtsRepository.cachedSources = HttpTtsRepository.copySources(merged);
-      return HttpTtsRepository.copySources(merged);
+      this.cachedSources = this.copySources(merged);
+      return this.copySources(merged);
     });
-    HttpTtsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
-  private static copySource(source: HttpTts): HttpTts {
+  private copySource(source: HttpTts): HttpTts {
     return {
       id: source.id,
       name: source.name,
@@ -206,11 +206,11 @@ export class HttpTtsRepository {
     };
   }
 
-  private static copySources(sources: HttpTts[]): HttpTts[] {
-    return sources.map((source: HttpTts) => HttpTtsRepository.copySource(source));
+  private copySources(sources: HttpTts[]): HttpTts[] {
+    return sources.map((source: HttpTts) => this.copySource(source));
   }
 
-  private static isSource(value: HttpTts): boolean {
+  private isSource(value: HttpTts): boolean {
     return value !== null && value !== undefined && typeof value === 'object' &&
       typeof value.id === 'number' && value.id !== 0 &&
       typeof value.name === 'string' && value.name.length > 0;

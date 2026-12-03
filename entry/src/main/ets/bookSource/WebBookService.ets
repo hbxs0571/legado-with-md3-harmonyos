@@ -11,6 +11,7 @@ import { bookTypeOfSource } from '../model/Book';
 import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
 import { SourceHttp } from './SourceHttp';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /** fetch 的返回载体（ArkTS 不允许匿名对象字面量作类型）。 */
 interface FetchResult {
@@ -1032,7 +1033,7 @@ export class WebBookService {
     // ① 富文本占位。占位符与存值都照上游 `BookContent.kt:239-243` 原文：
     //    占位符是 `{usehtml_<序号>}`，存值是匹配到的整块原文（原样，不额外加换行）。
     const useHtmlMap: Map<string, string> = new Map<string, string>();
-    if (ReaderSettingsRepository.adaptSpecialStyleEnabled()) {
+    if (appContainer().readerSettings.adaptSpecialStyleEnabled()) {
       text = text.replace(/<usehtml>[\s\S]*?<\/usehtml>/g, (matched: string) => {
         const placeholder: string = `{usehtml_${useHtmlMap.size}}`;
         useHtmlMap.set(placeholder, matched);

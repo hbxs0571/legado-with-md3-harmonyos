@@ -18,6 +18,7 @@ import { AI_PROTOCOL_ANTHROPIC, AI_PROTOCOL_OPENAI_CHAT, AI_PROTOCOL_OPENAI_RESP
   aiReasoningEffort, aiReasoningFromEffort, aiDefaultGenerationParams } from '../model/AiGeneration';
 import { defaultAiProviderRegistry } from '../ai/AiProviderRegistry';
 import { BODY_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 const FAB_SIZE: number = 56;
 /** 上游 `AiReasoningLevel.modelConfigEntries` 五档，模型配置里只允许这五档。 */
@@ -173,7 +174,7 @@ export struct AiProviderEditPage {
       return;
     }
     try {
-      const provider: AiProviderProfile | undefined = await AiRepository.getProvider(context, this.providerId);
+      const provider: AiProviderProfile | undefined = await appContainer().ai.getProvider(context, this.providerId);
       if (provider === undefined) {
         return;
       }
@@ -183,7 +184,7 @@ export struct AiProviderEditPage {
       this.modelsUrl = provider.modelsUrl === undefined ? '' : provider.modelsUrl;
       this.apiKey = provider.apiKey;
       this.headerRows = this.toHeaderRows(provider.customHeadersJson);
-      const models: AiModelProfile[] = await AiRepository.loadModelsByProvider(context, this.providerId);
+      const models: AiModelProfile[] = await appContainer().ai.loadModelsByProvider(context, this.providerId);
       const rows: AiProviderModelRow[] = [];
       for (let index = 0; index < models.length; index++) {
         const model = models[index];
@@ -286,7 +287,7 @@ export struct AiProviderEditPage {
       return undefined;
     }
     try {
-      const saved = await AiProfileRepository.saveProvider(context, this.providerName, this.protocol,
+      const saved = await appContainer().aiProfile.saveProvider(context, this.providerName, this.protocol,
         this.baseUrl, this.apiKey, this.modelsUrl, this.headersFromRows(this.headerRows),
         this.providerId.length > 0 ? this.providerId : undefined);
       return saved;
@@ -382,7 +383,7 @@ export struct AiProviderEditPage {
         };
         return row;
       });
-      const imported: AiModelProfile[] = await AiProfileRepository.importProviderModels(context, saved.id, inputs);
+      const imported: AiModelProfile[] = await appContainer().aiProfile.importProviderModels(context, saved.id, inputs);
       if (imported.length === 0) {
         this.onToast('AI 供应商已保存，但未找到任何模型');
       } else {
@@ -448,7 +449,7 @@ export struct AiProviderEditPage {
       }
       const level = MODEL_REASONING_LEVELS.indexOf(this.editingReasoningLevel) >= 0
         ? this.editingReasoningLevel : AI_REASONING_MEDIUM;
-      await AiProfileRepository.saveModel(context, providerId, this.editingModelId,
+      await appContainer().aiProfile.saveModel(context, providerId, this.editingModelId,
         this.editingModelName, this.parseIntOr(this.editingContextWindow, 0),
         this.parseIntOr(this.editingMaxOutputTokens, 0),
         this.parseFloatOr(this.editingTemperature, 0.3), level,
@@ -472,7 +473,7 @@ export struct AiProviderEditPage {
       return;
     }
     try {
-      await AiProfileRepository.deleteProvider(context, this.providerId);
+      await appContainer().aiProfile.deleteProvider(context, this.providerId);
       this.onToast('AI 供应商已删除');
       this.onBack();
     } catch (error) {
@@ -486,7 +487,7 @@ export struct AiProviderEditPage {
       return;
     }
     try {
-      await AiProfileRepository.deleteModel(context, modelId);
+      await appContainer().aiProfile.deleteModel(context, modelId);
       this.onToast('AI 模型已删除');
       await this.reload();
     } catch (error) {

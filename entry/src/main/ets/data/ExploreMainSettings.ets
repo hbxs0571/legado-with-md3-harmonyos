@@ -1,5 +1,6 @@
 import { LocalPreferencesKeys, LocalPreferencesRepository } from './LocalPreferencesRepository';
 import { ExploreKind, ExploreKindParser } from '../bookSource/ExploreKind';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 发现主页（`pages/DiscoverPage.ets`）的偏好与纯函数层。
@@ -107,17 +108,17 @@ export class ExploreMainSettings {
   /** 读三个偏好键（调用前须已 `LocalPreferencesRepository.load`）。 */
   static load(): ExploreMainPreferences {
     return {
-      showContent: LocalPreferencesRepository.getBoolean(LocalPreferencesKeys.EXPLORE_MAIN_CONTENT, false),
-      savedSourceUrl: LocalPreferencesRepository.getString(LocalPreferencesKeys.EXPLORE_MAIN_SOURCE_URL, ''),
+      showContent: appContainer().localPreferences.getBoolean(LocalPreferencesKeys.EXPLORE_MAIN_CONTENT, false),
+      savedSourceUrl: appContainer().localPreferences.getString(LocalPreferencesKeys.EXPLORE_MAIN_SOURCE_URL, ''),
       kindSelections: ExploreMainSettings.parseExploreKindSelections(
-        LocalPreferencesRepository.getString(LocalPreferencesKeys.EXPLORE_MAIN_KIND, ''))
+        appContainer().localPreferences.getString(LocalPreferencesKeys.EXPLORE_MAIN_KIND, ''))
     };
   }
 
   /** 写「是否停在内容模式」（上游 `ShowContent` 分支的 `putBoolean`）。 */
   static async saveShowContent(context: Context, enabled: boolean): Promise<void> {
     try {
-      await LocalPreferencesRepository.putBoolean(context, LocalPreferencesKeys.EXPLORE_MAIN_CONTENT, enabled);
+      await appContainer().localPreferences.putBoolean(context, LocalPreferencesKeys.EXPLORE_MAIN_CONTENT, enabled);
     } catch (error) {
       console.error(`发现主页模式保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -126,7 +127,7 @@ export class ExploreMainSettings {
   /** 写选中书源（上游 `SelectSource` 分支的 `putString`）。 */
   static async saveSourceUrl(context: Context, sourceUrl: string): Promise<void> {
     try {
-      await LocalPreferencesRepository.putString(context, LocalPreferencesKeys.EXPLORE_MAIN_SOURCE_URL, sourceUrl);
+      await appContainer().localPreferences.putString(context, LocalPreferencesKeys.EXPLORE_MAIN_SOURCE_URL, sourceUrl);
     } catch (error) {
       console.error(`发现主页书源保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -135,7 +136,7 @@ export class ExploreMainSettings {
   /** 写分类选择映射（上游 `SelectKind` 分支的 `putString`）。 */
   static async saveKindSelections(context: Context, selections: Map<string, string>): Promise<void> {
     try {
-      await LocalPreferencesRepository.putString(context, LocalPreferencesKeys.EXPLORE_MAIN_KIND,
+      await appContainer().localPreferences.putString(context, LocalPreferencesKeys.EXPLORE_MAIN_KIND,
         ExploreMainSettings.encodeExploreKindSelections(selections));
     } catch (error) {
       console.error(`发现主页分类保存失败：${error instanceof Error ? error.message : String(error)}`);

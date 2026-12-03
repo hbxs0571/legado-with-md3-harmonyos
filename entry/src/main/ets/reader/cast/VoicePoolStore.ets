@@ -29,6 +29,7 @@ import { HttpTtsRepository } from '../../data/HttpTtsRepository';
 import { BookRepository } from '../../data/BookRepository';
 import { Book } from '../../model/Book';
 import { CastCharacterRepository, ChapterRoleAssignmentRepository } from '../../data/CastRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 角色声音池：种子、分组树、增删改与查询。
@@ -119,7 +120,7 @@ export class VoicePoolStore {
       if (entry === undefined) {
         continue;
       }
-      const existing = await VoicePoolRepository.getByName(context, entry.name);
+      const existing = await appContainer().voicePool.getByName(context, entry.name);
       if (existing !== undefined) {
         continue;
       }
@@ -134,7 +135,7 @@ export class VoicePoolStore {
         createdAt: now,
         updatedAt: now
       };
-      await VoicePoolRepository.insertIgnore(context, pool);
+      await appContainer().voicePool.insertIgnore(context, pool);
     }
     await store.put(VOICE_POOL_KEY_SEEDED, true);
     await store.flush();
@@ -153,11 +154,11 @@ export class VoicePoolStore {
       return;
     }
     await VoicePoolStore.ensureSeeded(context);
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     if (groups.length === 0) {
       const now = Date.now();
       const idByPath: Map<string, string> = new Map<string, string>();
-      const pools = await VoicePoolRepository.getAll(context);
+      const pools = await appContainer().voicePool.getAll(context);
       // 先按旧分组名 + 名字排序，保证迁移后的 order 稳定。
       const ordered = pools.slice();
       ordered.sort((left: VoicePool, right: VoicePool): number => {
@@ -195,7 +196,7 @@ export class VoicePoolStore {
         }
       }
       if (changed.length > 0) {
-        await VoicePoolRepository.updatePools(context, changed);
+        await appContainer().voicePool.updatePools(context, changed);
       }
     }
     await store.put(VOICE_POOL_KEY_GROUPS_SEEDED, true);
@@ -219,7 +220,7 @@ export class VoicePoolStore {
     if (parentPath.length > 0) {
       parentId = await VoicePoolStore.ensureGroupPath(context, idByPath, parentPath, now);
     }
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     const siblings = groups.filter((group: VoicePoolGroup): boolean => group.parentId === parentId);
     for (let index = 0; index < siblings.length; index++) {
       const sibling = siblings[index];
@@ -245,14 +246,14 @@ export class VoicePoolStore {
       createdAt: now,
       updatedAt: now
     };
-    await VoicePoolRepository.insertGroup(context, group);
+    await appContainer().voicePool.insertGroup(context, group);
     idByPath.set(path, id);
     return id;
   }
 
   /** 分组 id → 显示路径（根层是空串）。 */
   static async pathByGroupId(context: Context): Promise<Map<string, string>> {
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     const idSet: Set<string> = new Set<string>();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
@@ -293,7 +294,7 @@ export class VoicePoolStore {
   /** 上游 `listGroups()`：孤儿（parentId 不在表里）按根层处理，DFS 产出 depth / path / usable。 */
   static async listGroups(context: Context): Promise<CastGroupRow[]> {
     await VoicePoolStore.ensureGroups(context);
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     const idSet: Set<string> = new Set<string>();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
@@ -360,7 +361,7 @@ export class VoicePoolStore {
       pathByGroup.set(group.id, group.path);
       usableByGroup.set(group.id, group.usable);
     }
-    const voices = await ReadAloudVoiceRepository.getAll();
+    const voices = await appContainer().readAloudVoice.getAll();
     const alive: Set<string> = new Set<string>();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -368,7 +369,7 @@ export class VoicePoolStore {
         alive.add(voice.id);
       }
     }
-    const members = await VoicePoolRepository.getAllMembers(context);
+    const members = await appContainer().voicePool.getAllMembers(context);
     const totalByPool: Map<string, number> = new Map<string, number>();
     const enabledByPool: Map<string, number> = new Map<string, number>();
     for (let index = 0; index < members.length; index++) {
@@ -383,7 +384,7 @@ export class VoicePoolStore {
         enabledByPool.set(member.poolId, (enabled === undefined ? 0 : enabled) + 1);
       }
     }
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     const rows: CastPoolRow[] = [];
     for (let index = 0; index < pools.length; index++) {
       const pool = pools[index];
@@ -413,7 +414,7 @@ export class VoicePoolStore {
   /** 上游 `poolDetail()`：池 + 成员（含音色名与引擎名）。 */
   static async poolDetail(context: Context, poolId: string): Promise<CastPoolDetail | undefined> {
     await VoicePoolStore.ensureSeeded(context);
-    const voices = await ReadAloudVoiceRepository.getAll();
+    const voices = await appContainer().readAloudVoice.getAll();
     const aliveVoices: ReadAloudVoice[] = [];
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -422,7 +423,7 @@ export class VoicePoolStore {
       }
     }
     const engineNames = await VoicePoolStore.engineNames(context, aliveVoices);
-    const members = await VoicePoolRepository.getMembers(context, poolId);
+    const members = await appContainer().voicePool.getMembers(context, poolId);
     const memberByVoice: Map<string, VoicePoolMember> = new Map<string, VoicePoolMember>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -459,7 +460,7 @@ export class VoicePoolStore {
 
   /** 上游 `voiceEngineNames()`：音色 id → 引擎显示名。 */
   static async voiceEngineNames(context: Context): Promise<Map<string, string>> {
-    const voices = await ReadAloudVoiceRepository.getAll();
+    const voices = await appContainer().readAloudVoice.getAll();
     return VoicePoolStore.engineNames(context, voices);
   }
 
@@ -476,7 +477,7 @@ export class VoicePoolStore {
       }
     }
     const cloudNames: Map<string, string> = new Map<string, string>();
-    const engines = await CloudTtsEngineRepository.getAll(context);
+    const engines = await appContainer().cloudTtsEngine.getAll(context);
     for (let index = 0; index < engines.length; index++) {
       const engine = engines[index];
       if (engine !== undefined) {
@@ -484,7 +485,7 @@ export class VoicePoolStore {
       }
     }
     const httpNames: Map<string, string> = new Map<string, string>();
-    const sources = await HttpTtsRepository.load(context);
+    const sources = await appContainer().httpTts.load(context);
     for (let index = 0; index < sources.length; index++) {
       const source = sources[index];
       if (source !== undefined) {
@@ -555,7 +556,7 @@ export class VoicePoolStore {
     if (nameByPool.size === 0) {
       return result;
     }
-    const voices = await ReadAloudVoiceRepository.getAll();
+    const voices = await appContainer().readAloudVoice.getAll();
     const alive: Set<string> = new Set<string>();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -563,7 +564,7 @@ export class VoicePoolStore {
         alive.add(voice.id);
       }
     }
-    const members = await VoicePoolRepository.getAllMembers(context);
+    const members = await appContainer().voicePool.getAllMembers(context);
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
       if (member === undefined || !member.enabled || !alive.has(member.voiceId)) {
@@ -585,11 +586,11 @@ export class VoicePoolStore {
 
   /** 上游 `enabledVoiceIdsOfPool()`：池不存在或停用时返回空。 */
   static async enabledVoiceIdsOfPool(context: Context, poolName: string): Promise<string[]> {
-    const pool = await VoicePoolRepository.getByName(context, poolName);
+    const pool = await appContainer().voicePool.getByName(context, poolName);
     if (pool === undefined || !pool.enabled) {
       return [];
     }
-    const members = await VoicePoolRepository.getMembers(context, pool.id);
+    const members = await appContainer().voicePool.getMembers(context, pool.id);
     const memberIds: Set<string> = new Set<string>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -600,7 +601,7 @@ export class VoicePoolStore {
     if (memberIds.size === 0) {
       return [];
     }
-    const sources = await HttpTtsRepository.load(context);
+    const sources = await appContainer().httpTts.load(context);
     const sourceIds: string[] = [];
     for (let index = 0; index < sources.length; index++) {
       const source = sources[index];
@@ -608,7 +609,7 @@ export class VoicePoolStore {
         sourceIds.push(source.id.toString());
       }
     }
-    const voices = ReadAloudVoiceRepository.getEnabledVoices(sourceIds);
+    const voices = appContainer().readAloudVoice.getEnabledVoices(sourceIds);
     const result: string[] = [];
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -626,7 +627,7 @@ export class VoicePoolStore {
       return false;
     }
     await VoicePoolStore.ensureGroups(context);
-    const existing = await VoicePoolRepository.getByName(context, trimmed);
+    const existing = await appContainer().voicePool.getByName(context, trimmed);
     if (existing !== undefined) {
       return false;
     }
@@ -643,13 +644,13 @@ export class VoicePoolStore {
       createdAt: now,
       updatedAt: now
     };
-    await VoicePoolRepository.insert(context, pool);
+    await appContainer().voicePool.insert(context, pool);
     return true;
   }
 
   /** 上游 `updatePool()`：换组时重新取该组的末尾 order。 */
   static async updatePool(context: Context, id: string, name: string, groupId: string): Promise<boolean> {
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     let pool: VoicePool | undefined = undefined;
     for (let index = 0; index < pools.length; index++) {
       const row = pools[index];
@@ -665,7 +666,7 @@ export class VoicePoolStore {
     if (trimmed.length === 0 || trimmed.length > VOICE_POOL_MAX_NAME) {
       return false;
     }
-    const other = await VoicePoolRepository.getByName(context, trimmed);
+    const other = await appContainer().voicePool.getByName(context, trimmed);
     if (other !== undefined && other.id !== id) {
       return false;
     }
@@ -683,13 +684,13 @@ export class VoicePoolStore {
       createdAt: pool.createdAt,
       updatedAt: now
     };
-    await VoicePoolRepository.update(context, next);
+    await appContainer().voicePool.update(context, next);
     return true;
   }
 
   /** 上游 `nextPoolOrder()`：同组最大 order + 1。 */
   private static async nextPoolOrder(context: Context, groupId: string): Promise<number> {
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     let maxOrder = 0;
     for (let index = 0; index < pools.length; index++) {
       const pool = pools[index];
@@ -702,13 +703,13 @@ export class VoicePoolStore {
 
   /** 上游 `deletePool()`：先清成员再删池。 */
   static async deletePool(context: Context, id: string): Promise<void> {
-    await VoicePoolRepository.clearMembers(context, id);
-    await VoicePoolRepository.deleteById(context, id);
+    await appContainer().voicePool.clearMembers(context, id);
+    await appContainer().voicePool.deleteById(context, id);
   }
 
   /** 上游 `setEnabled()`。 */
   static async setEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     for (let index = 0; index < pools.length; index++) {
       const pool = pools[index];
       if (pool === undefined || pool.id !== id) {
@@ -725,14 +726,14 @@ export class VoicePoolStore {
         createdAt: pool.createdAt,
         updatedAt: Date.now()
       };
-      await VoicePoolRepository.update(context, next);
+      await appContainer().voicePool.update(context, next);
       return;
     }
   }
 
   /** 上游 `setGroupEnabled()`。 */
   static async setGroupEnabled(context: Context, groupId: string, enabled: boolean): Promise<void> {
-    const group = await VoicePoolRepository.getGroup(context, groupId);
+    const group = await appContainer().voicePool.getGroup(context, groupId);
     if (group === undefined) {
       return;
     }
@@ -745,7 +746,7 @@ export class VoicePoolStore {
       createdAt: group.createdAt,
       updatedAt: Date.now()
     };
-    await VoicePoolRepository.updateGroups(context, [next]);
+    await appContainer().voicePool.updateGroups(context, [next]);
   }
 
   /** 上游 `validGroupName()`：非空、不超 12 字、不含分隔符。 */
@@ -761,7 +762,7 @@ export class VoicePoolStore {
       return false;
     }
     await VoicePoolStore.ensureGroups(context);
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     const siblings = groups.filter((group: VoicePoolGroup): boolean => group.parentId === parentId);
     for (let index = 0; index < siblings.length; index++) {
       const sibling = siblings[index];
@@ -786,7 +787,7 @@ export class VoicePoolStore {
       createdAt: now,
       updatedAt: now
     };
-    await VoicePoolRepository.insertGroup(context, group);
+    await appContainer().voicePool.insertGroup(context, group);
     return true;
   }
 
@@ -796,11 +797,11 @@ export class VoicePoolStore {
     if (!VoicePoolStore.validGroupName(trimmed)) {
       return false;
     }
-    const group = await VoicePoolRepository.getGroup(context, groupId);
+    const group = await appContainer().voicePool.getGroup(context, groupId);
     if (group === undefined) {
       return false;
     }
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     for (let index = 0; index < groups.length; index++) {
       const sibling = groups[index];
       if (sibling !== undefined && sibling.parentId === group.parentId && sibling.name === trimmed &&
@@ -817,7 +818,7 @@ export class VoicePoolStore {
       createdAt: group.createdAt,
       updatedAt: Date.now()
     };
-    await VoicePoolRepository.updateGroups(context, [next]);
+    await appContainer().voicePool.updateGroups(context, [next]);
     return VoicePoolStore.syncGroupPaths(context);
   }
 
@@ -825,20 +826,20 @@ export class VoicePoolStore {
    * 上游 `dissolveGroup()`：解散分组时子组上提到父级，池按顺序接在父级已有池之后。
    */
   static async dissolveGroup(context: Context, groupId: string): Promise<boolean> {
-    const group = await VoicePoolRepository.getGroup(context, groupId);
+    const group = await appContainer().voicePool.getGroup(context, groupId);
     if (group === undefined) {
       return false;
     }
     const now = Date.now();
     const parentId = group.parentId;
-    const groups = await VoicePoolRepository.getGroups(context);
+    const groups = await appContainer().voicePool.getGroups(context);
     for (let index = 0; index < groups.length; index++) {
       const child = groups[index];
       if (child !== undefined && child.parentId === groupId) {
-        await VoicePoolRepository.setGroupParent(context, child.id, parentId, now);
+        await appContainer().voicePool.setGroupParent(context, child.id, parentId, now);
       }
     }
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     const moved: VoicePool[] = [];
     let order = 0;
     for (let index = 0; index < pools.length; index++) {
@@ -866,9 +867,9 @@ export class VoicePoolStore {
       });
     }
     if (moved.length > 0) {
-      await VoicePoolRepository.updatePools(context, moved);
+      await appContainer().voicePool.updatePools(context, moved);
     }
-    await VoicePoolRepository.deleteGroupById(context, groupId);
+    await appContainer().voicePool.deleteGroupById(context, groupId);
     return VoicePoolStore.syncGroupPaths(context);
   }
 
@@ -877,7 +878,7 @@ export class VoicePoolStore {
     if (groupId === parentId) {
       return false;
     }
-    const group = await VoicePoolRepository.getGroup(context, groupId);
+    const group = await appContainer().voicePool.getGroup(context, groupId);
     if (group === undefined) {
       return false;
     }
@@ -888,7 +889,7 @@ export class VoicePoolStore {
         if (cursor === groupId) {
           return false;
         }
-        const parent = await VoicePoolRepository.getGroup(context, cursor);
+        const parent = await appContainer().voicePool.getGroup(context, cursor);
         cursor = parent === undefined ? '' : parent.parentId;
         guard++;
       }
@@ -896,13 +897,13 @@ export class VoicePoolStore {
     if (group.parentId === parentId) {
       return true;
     }
-    await VoicePoolRepository.setGroupParent(context, groupId, parentId, Date.now());
+    await appContainer().voicePool.setGroupParent(context, groupId, parentId, Date.now());
     return VoicePoolStore.syncGroupPaths(context);
   }
 
   /** 上游 `movePoolToGroup()`。 */
   static async movePoolToGroup(context: Context, poolId: string, groupId: string): Promise<void> {
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     let pool: VoicePool | undefined = undefined;
     for (let index = 0; index < pools.length; index++) {
       const row = pools[index];
@@ -914,21 +915,21 @@ export class VoicePoolStore {
     if (pool === undefined || pool.groupId === groupId) {
       return;
     }
-    await VoicePoolRepository.setPoolSlot(context, poolId, groupId,
+    await appContainer().voicePool.setPoolSlot(context, poolId, groupId,
       await VoicePoolStore.nextPoolOrder(context, groupId), Date.now());
     await VoicePoolStore.syncGroupPaths(context);
   }
 
   /** 上游 `saveSlots()`：拖拽排序松手后一次落库。 */
   static async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[]): Promise<void> {
-    await VoicePoolRepository.saveSlots(context, poolSlots, groupSlots, Date.now());
+    await appContainer().voicePool.saveSlots(context, poolSlots, groupSlots, Date.now());
     await VoicePoolStore.syncGroupPaths(context);
   }
 
   /** 上游 `syncGroupPaths()`：把池的 groupName 快照刷成当前分组路径。 */
   static async syncGroupPaths(context: Context): Promise<boolean> {
     const paths = await VoicePoolStore.pathByGroupId(context);
-    const pools = await VoicePoolRepository.getAll(context);
+    const pools = await appContainer().voicePool.getAll(context);
     const changed: VoicePool[] = [];
     for (let index = 0; index < pools.length; index++) {
       const pool = pools[index];
@@ -952,19 +953,19 @@ export class VoicePoolStore {
       });
     }
     if (changed.length > 0) {
-      await VoicePoolRepository.updatePools(context, changed);
+      await appContainer().voicePool.updatePools(context, changed);
     }
     return true;
   }
 
   /** 上游 `setMembers()`：整组覆盖（保留既有成员的启用位）。 */
   static async setMembers(context: Context, poolId: string, voiceIds: Set<string>): Promise<void> {
-    await VoicePoolRepository.setMembers(context, poolId, voiceIds);
+    await appContainer().voicePool.setMembers(context, poolId, voiceIds);
   }
 
   /** 上游 `memberVoiceIds()`。 */
   static async memberVoiceIds(context: Context, poolId: string): Promise<Set<string>> {
-    const members = await VoicePoolRepository.getMembers(context, poolId);
+    const members = await appContainer().voicePool.getMembers(context, poolId);
     const result: Set<string> = new Set<string>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -995,13 +996,13 @@ export class VoicePoolStore {
     if (added === 0) {
       return 0;
     }
-    await VoicePoolRepository.setMembers(context, poolId, union);
+    await appContainer().voicePool.setMembers(context, poolId, union);
     return added;
   }
 
   /** 上游 `allVoicePairs()`：还在的音色的 (id, 显示名)。 */
   static async allVoicePairs(context: Context): Promise<string[][]> {
-    const voices = await ReadAloudVoiceRepository.getAll();
+    const voices = await appContainer().readAloudVoice.getAll();
     const result: string[][] = [];
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -1034,7 +1035,7 @@ export class VoicePoolStore {
 
   /** 上游 `assignmentRows()`：配音分配页的行（角色 → 池 → 音色 → 本书行数）。 */
   static async assignmentRows(context: Context): Promise<AssignmentRowData[]> {
-    const voices = await ReadAloudVoiceRepository.getAll();
+    const voices = await appContainer().readAloudVoice.getAll();
     const voiceNames: Map<string, string> = new Map<string, string>();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -1042,8 +1043,8 @@ export class VoicePoolStore {
         voiceNames.set(voice.id, voice.displayName);
       }
     }
-    const characters = await CastCharacterRepository.getAllGlobal(context);
-    const books: Book[] = await BookRepository.loadImportedBooks(context);
+    const characters = await appContainer().castCharacter.getAllGlobal(context);
+    const books: Book[] = await appContainer().book.loadImportedBooks(context);
     const bookNames: Map<string, string> = new Map<string, string>();
     for (let index = 0; index < books.length; index++) {
       const book = books[index];
@@ -1053,7 +1054,7 @@ export class VoicePoolStore {
     }
     // 上游 `VoicePoolStore.kt:499` 是一次取全表再按 characterId 查；
     // 角色 id 是全局唯一的随机串，所以这里同样只查一次，不必按书循环。
-    const counts = await ChapterRoleAssignmentRepository.countByCharacter(context);
+    const counts = await appContainer().chapterRoleAssignment.countByCharacter(context);
     const countByCharacter: Map<string, number> = new Map<string, number>();
     for (let cursor = 0; cursor < counts.length; cursor++) {
       const row = counts[cursor];
@@ -1082,11 +1083,11 @@ export class VoicePoolStore {
 
   /** 上游 `deleteCharacter()`：删角色连带清掉分配行与音色绑定。 */
   static async deleteCharacter(context: Context, characterId: string): Promise<void> {
-    const character = await CastCharacterRepository.getById(context, characterId);
+    const character = await appContainer().castCharacter.getById(context, characterId);
     if (character === undefined) {
       return;
     }
-    await ChapterRoleAssignmentRepository.deleteForCharacter(context, character.bookUrl, character.id);
-    await CastCharacterRepository.delete(context, character.id);
+    await appContainer().chapterRoleAssignment.deleteForCharacter(context, character.bookUrl, character.id);
+    await appContainer().castCharacter.delete(context, character.id);
   }
 }

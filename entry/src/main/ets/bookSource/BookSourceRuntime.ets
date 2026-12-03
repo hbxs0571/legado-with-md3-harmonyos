@@ -7,6 +7,7 @@ import { Book, BookChapter } from '../model/Book';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /** 单源搜索结果：带来源与耗时，供 P3 多源合并与结果四态使用。 */
 export interface SourceSearchResult {
@@ -20,7 +21,7 @@ export interface SourceSearchResult {
 export class BookSourceRuntime {
   /** 按 URL 从仓储取源并映射；找不到返回 null。 */
   private static resolveSource(sourceUrl: string): BookSource | null {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const local of all) {
       if (local.bookSourceUrl === sourceUrl) {
         return LegadoSourceMapper.fromLocal(local);

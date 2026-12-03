@@ -32,6 +32,7 @@ import {
   PrepareSpeechPlanResult
 } from '../reader/speech/PrepareChapterSpeechPlanUseCase';
 import { SpeechSegmenter, SpeechUnit } from './SpeechSegmenter';
+import { appContainer } from '../di/AppContainer';
 
 /** 一章朗读单元的完整产物：正文坐标、单元序列、角色分配（下载侧还要拿它算文件名）。 */
 export interface ReadAloudChapterUnits {
@@ -83,7 +84,7 @@ export class ReadAloudUnits {
         // 变声器快照必须先刷一次：VoiceEffectStore 只在版本号变化时重读，
         // 不刷的话 presets/effectsOfCharacter 是空的，ofSpeech 恒返回 undefined。
         await VoiceEffectStore.refresh(context);
-        const rows = await ChapterRoleAssignmentRepository.getForChapter(
+        const rows = await appContainer().chapterRoleAssignment.getForChapter(
           context, options.bookUrl, options.chapterIndex);
         for (let i = 0; i < rows.length; i++) {
           const row = rows[i];
@@ -94,7 +95,7 @@ export class ReadAloudUnits {
         }
       }
       if (options.bgmAssign) {
-        const marks = await BgmSceneRepository.getChapter(context, options.bookUrl, options.chapterIndex);
+        const marks = await appContainer().bgmScene.getChapter(context, options.bookUrl, options.chapterIndex);
         for (let i = 0; i < marks.length; i++) {
           const mark = marks[i];
           if (mark === undefined || !mark.enabled || mark.poolName.length === 0) { continue; }

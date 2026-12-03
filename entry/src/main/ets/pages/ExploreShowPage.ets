@@ -86,6 +86,7 @@ import {
   openBookInfoEffect,
   showMessageEffect
 } from '../bookSource/ExploreShowContract';
+import { appContainer } from '../di/AppContainer';
 
 /** 一页结果条数；上游没有显式常量，靠「本页是否为空」判断到底，本地沿用发现页的 20 条口径。 */
 const PAGE_SIZE: number = 20;
@@ -412,7 +413,7 @@ export struct ExploreShowPage {
     const heightVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().height);
     this.landscape = widthVp > heightVp;
     if (context === undefined) { return; }
-    ExploreLayoutSettingsRepository.load(context).then((settings: ExploreLayoutSettings): void => {
+    appContainer().exploreLayoutSettings.load(context).then((settings: ExploreLayoutSettings): void => {
       this.patchDisplay(undefined, settings.layoutMode, undefined, undefined);
       this.gridPortrait = settings.gridPortrait;
       this.gridLandscape = settings.gridLandscape;
@@ -428,7 +429,7 @@ export struct ExploreShowPage {
 
   /** 当前朝向该用的列数（上游 `gridCount`，横屏竖屏各存一份）。 */
   private gridCount(): number {
-    return ExploreLayoutSettingsRepository.gridCountFor({
+    return appContainer().exploreLayoutSettings.gridCountFor({
       layoutMode: this.layoutModeOf(),
       gridPortrait: this.gridPortrait,
       gridLandscape: this.gridLandscape
@@ -459,7 +460,7 @@ export struct ExploreShowPage {
 
   /** 取书源（上游 `repository.getBookSource(sourceUrl)`），转成引擎侧的 `BookSource`。 */
   private findSource(): BookSource | null {
-    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    const all: LocalBookSource[] = appContainer().bookSource.getAll();
     for (const source of all) {
       if (source.bookSourceUrl === this.sourceUrl) {
         return LegadoSourceMapper.fromLocal(source);
@@ -561,7 +562,7 @@ export struct ExploreShowPage {
     if (books.length === 0) { return; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    SearchBookRepository.save(context, books).catch((error: Error): void => {
+    appContainer().searchBook.save(context, books).catch((error: Error): void => {
       console.error(`探索结果落库失败：${error.message}`);
     });
   }
@@ -611,18 +612,18 @@ export struct ExploreShowPage {
     this.patchDisplay(undefined, next, undefined, undefined);
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    ExploreLayoutSettingsRepository.saveLayoutMode(context, next).catch((): void => {
+    appContainer().exploreLayoutSettings.saveLayoutMode(context, next).catch((): void => {
       // 落盘失败不影响本次切换，下次进来回到旧值。
     });
   }
 
   /** 改列数并落盘（上游 `saveGridCount`：按朝向选 key）。 */
   private saveGridCount(count: number): void {
-    const clamped = ExploreLayoutSettingsRepository.clampGridCount(count);
+    const clamped = appContainer().exploreLayoutSettings.clampGridCount(count);
     if (this.landscape) { this.gridLandscape = clamped; } else { this.gridPortrait = clamped; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    ExploreLayoutSettingsRepository.saveGridCount(context, clamped, this.landscape).catch((): void => {
+    appContainer().exploreLayoutSettings.saveGridCount(context, clamped, this.landscape).catch((): void => {
       // 同上。
     });
   }

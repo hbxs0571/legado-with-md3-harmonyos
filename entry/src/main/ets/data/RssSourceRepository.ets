@@ -22,11 +22,11 @@ export interface RssSourceImportOutcome {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class RssSourceRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedRules: RssSource[] = [];
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedRules: RssSource[] = [];
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
-  static async load(context: Context): Promise<RssSource[]> {
+  async load(context: Context): Promise<RssSource[]> {
     let rules: RssSource[] = [];
     try {
       rules = await RssSourceDao.all(context);
@@ -34,13 +34,13 @@ export class RssSourceRepository {
       console.error(`RSS 订阅源读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
     }
-    RssSourceRepository.cachedRules = RssSourceRepository.copyRules(rules);
-    return RssSourceRepository.copyRules(RssSourceRepository.cachedRules);
+    this.cachedRules = this.copyRules(rules);
+    return this.copyRules(this.cachedRules);
   }
 
   /** 取当前缓存快照，供备份与界面同步读取；缓存只在 load() 后非空。 */
-  static getAll(): RssSource[] {
-    return RssSourceRepository.copyRules(RssSourceRepository.cachedRules);
+  getAll(): RssSource[] {
+    return this.copyRules(this.cachedRules);
   }
 
   /**
@@ -49,7 +49,7 @@ export class RssSourceRepository {
    * 上游备份/导出走 GSON 序列化整个实体，45 个字段逐键输出、null 不输出；
    * 因此这里用 RssSourceCodec.stringify 逐条还原，再拼成数组（2 空格缩进对齐 GSON prettyPrinting）。
    */
-  static exportRules(rules: RssSource[]): string {
+  exportRules(rules: RssSource[]): string {
     if (rules.length === 0) { return '[]'; }
     const parts: string[] = [];
     for (let index = 0; index < rules.length; index++) {
@@ -63,13 +63,13 @@ export class RssSourceRepository {
   }
 
   /** 合并导入：同主键覆盖、其余新增，非法主键计 skipped 后跳过。 */
-  static async importRules(context: Context, incoming: RssSource[]): Promise<RssSourceImportOutcome> {
-    const next: RssSource[] = RssSourceRepository.copyRules(RssSourceRepository.cachedRules);
+  async importRules(context: Context, incoming: RssSource[]): Promise<RssSourceImportOutcome> {
+    const next: RssSource[] = this.copyRules(this.cachedRules);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((rule: RssSource) => {
-      if (!RssSourceRepository.isRule(rule)) {
+      if (!this.isRule(rule)) {
         skipped += 1;
         return;
       }
@@ -85,13 +85,13 @@ export class RssSourceRepository {
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await RssSourceRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，事务由 DAO 内部统一开。 */
-  static save(context: Context, rules: RssSource[]): Promise<RssSource[]> {
-    const operation = RssSourceRepository.saveQueue.then(async (): Promise<RssSource[]> => {
+  save(context: Context, rules: RssSource[]): Promise<RssSource[]> {
+    const operation = this.saveQueue.then(async (): Promise<RssSource[]> => {
       try {
         await RssSourceDao.deleteAll(context);
         await RssSourceDao.insert(context, rules);
@@ -99,10 +99,10 @@ export class RssSourceRepository {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`RSS 订阅源写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      RssSourceRepository.cachedRules = RssSourceRepository.copyRules(rules);
-      return RssSourceRepository.copyRules(rules);
+      this.cachedRules = this.copyRules(rules);
+      return this.copyRules(rules);
     });
-    RssSourceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -110,7 +110,7 @@ export class RssSourceRepository {
    * 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。
    * 批1 结构对齐后是上游 45 列，逐字段复制必须写全，漏一个会在写回时被写成列默认值。
    */
-  static copyRule(rule: RssSource): RssSource {
+  copyRule(rule: RssSource): RssSource {
     return {
       sourceUrl: rule.sourceUrl,
       sourceName: rule.sourceName,
@@ -160,11 +160,11 @@ export class RssSourceRepository {
     };
   }
 
-  private static copyRules(rules: RssSource[]): RssSource[] {
-    return rules.map((rule: RssSource) => RssSourceRepository.copyRule(rule));
+  private copyRules(rules: RssSource[]): RssSource[] {
+    return rules.map((rule: RssSource) => this.copyRule(rule));
   }
 
-  private static isRule(value: RssSource): boolean {
+  private isRule(value: RssSource): boolean {
     return value !== null && value !== undefined && typeof value === 'object' && typeof value.sourceUrl === 'string' && value.sourceUrl.length > 0;
   }
 }

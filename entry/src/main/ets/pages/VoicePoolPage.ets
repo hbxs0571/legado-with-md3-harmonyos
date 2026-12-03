@@ -15,6 +15,7 @@ import {
 } from '../reader/cast/CastPoolTree';
 import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
 import { VoicePoolRepository } from '../data/VoicePoolRepository';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 角色声音池页（多角色规则 → 声音池），对齐上游
@@ -271,7 +272,7 @@ export struct VoicePoolPage {
     if (context === undefined) {
       return;
     }
-    await VoicePoolRepository.setMemberEnabled(context, poolId, voiceId, enabled);
+    await appContainer().voicePool.setMemberEnabled(context, poolId, voiceId, enabled);
     await this.reload();
   }
 
@@ -280,7 +281,7 @@ export struct VoicePoolPage {
     if (context === undefined) {
       return;
     }
-    await VoicePoolRepository.removeMembers(context, poolId, [voiceId]);
+    await appContainer().voicePool.removeMembers(context, poolId, [voiceId]);
     await this.reload();
   }
 

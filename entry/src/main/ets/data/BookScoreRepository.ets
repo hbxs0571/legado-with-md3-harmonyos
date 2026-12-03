@@ -18,22 +18,29 @@ import { LocalPreferencesRepository } from './LocalPreferencesRepository';
 const BOOK_SCORE_PREFIX: string = 'bookScore_';
 
 export class BookScoreRepository {
+  private readonly localPreferences: LocalPreferencesRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(localPreferences: LocalPreferencesRepository) {
+    this.localPreferences = localPreferences;
+  }
+
   /** 上游 `bookScoreKey(origin, name, author)` = `"${origin}_${name}_${author}"`。 */
-  private static keyOf(origin: string, name: string, author: string): string {
+  private keyOf(origin: string, name: string, author: string): string {
     return `${BOOK_SCORE_PREFIX}${origin}_${name}_${author}`;
   }
 
   /** 读书评分；未设置过返回 0（上游 `sp.getInt(key, 0)`）。 */
-  static get(origin: string, name: string, author: string): number {
-    return LocalPreferencesRepository.getInt(
-      BookScoreRepository.keyOf(origin, name, author), 0);
+  get(origin: string, name: string, author: string): number {
+    return this.localPreferences.getInt(
+      this.keyOf(origin, name, author), 0);
   }
 
   /** 写书评分并落盘（上游 `setBookScore` → `SourceConfig.setBookScore` + 同步 StateFlow）。 */
-  static async set(context: Context, origin: string, name: string, author: string,
+  async set(context: Context, origin: string, name: string, author: string,
     score: number): Promise<void> {
-    await LocalPreferencesRepository.putInt(
-      context, BookScoreRepository.keyOf(origin, name, author), score);
+    await this.localPreferences.putInt(
+      context, this.keyOf(origin, name, author), score);
   }
 
   /**
@@ -41,22 +48,22 @@ export class BookScoreRepository {
    * `topSource(searchBook)`（= 写 1）之后再 `setBookScore(currentScore > 0 ? 0 : 1)`，
    * 净效果就是「当前为 0 则置 1，当前 >0 则清 0」。
    */
-  static async toggle(context: Context, origin: string, name: string,
+  async toggle(context: Context, origin: string, name: string,
     author: string): Promise<number> {
-    const current = BookScoreRepository.get(origin, name, author);
+    const current = this.get(origin, name, author);
     const next = current > 0 ? 0 : 1;
-    await BookScoreRepository.set(context, origin, name, author, next);
+    await this.set(context, origin, name, author, next);
     return next;
   }
 
   /** 置顶，上游 `ChangeSourceSearchUseCase.kt:360-362 topSource` = `setBookScore(…, 1)`。 */
-  static async top(context: Context, origin: string, name: string, author: string): Promise<void> {
-    await BookScoreRepository.set(context, origin, name, author, 1);
+  async top(context: Context, origin: string, name: string, author: string): Promise<void> {
+    await this.set(context, origin, name, author, 1);
   }
 
   /** 置底，上游 `ChangeSourceSearchUseCase.kt:364-366 bottomSource` = `setBookScore(…, 0)`。 */
-  static async bottom(context: Context, origin: string, name: string,
+  async bottom(context: Context, origin: string, name: string,
     author: string): Promise<void> {
-    await BookScoreRepository.set(context, origin, name, author, 0);
+    await this.set(context, origin, name, author, 0);
   }
 }

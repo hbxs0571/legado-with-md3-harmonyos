@@ -67,8 +67,8 @@ export class CrashLogRepository {
    * 3. 写 `backupPath/crash/<fileName>`（备份目录未配置时跳过，不抛错）；
    * 4. 写 `cacheDir/crash/<fileName>`，顺手删掉 7 天前的旧文件。
    */
-  static async saveCrashInfo(context: Context, error: Error): Promise<string> {
-    return CrashLogRepository.saveCrashInfoSync(context, error);
+  async saveCrashInfo(context: Context, error: Error): Promise<string> {
+    return this.saveCrashInfoSync(context, error);
   }
 
   /**
@@ -79,28 +79,28 @@ export class CrashLogRepository {
    * 微任务让位（SDK 文档 `:279-282` 明确要求「add a synchronous exit operation
    * after the callback function completes」）。落盘全部走 fileIo 的同步 API。
    */
-  static saveCrashInfoSync(context: Context, error: Error): string {
+  saveCrashInfoSync(context: Context, error: Error): string {
     const now = Date.now();
-    const fileName = `${CRASH_FILE_PREFIX}${CrashLogRepository.formatFileTime(now)}-${now}.log`;
-    const content = CrashLogRepository.buildCrashLog(context, error);
+    const fileName = `${CRASH_FILE_PREFIX}${this.formatFileTime(now)}-${now}.log`;
+    const content = this.buildCrashLog(context, error);
     // 备份目录那份失败不影响主流程：上游同样把这段包在 try/catch 里吞掉。
-    const backupPath = CrashLogRepository.backupFolderSync(context);
+    const backupPath = this.backupFolderSync(context);
     if (backupPath.length > 0) {
       try {
-        const folder = CrashLogRepository.childPath(backupPath, CRASH_FOLDER);
-        CrashLogRepository.ensureDirectory(folder);
-        CrashLogRepository.writeText(CrashLogRepository.childPath(folder, fileName), content);
+        const folder = this.childPath(backupPath, CRASH_FOLDER);
+        this.ensureDirectory(folder);
+        this.writeText(this.childPath(folder, fileName), content);
       } catch (writeError) {
-        AppLog.put(`写崩溃日志到备份目录失败\n${CrashLogRepository.describe(writeError)}`);
+        AppLog.put(`写崩溃日志到备份目录失败\n${this.describe(writeError)}`);
       }
     }
     try {
-      const folder = CrashLogRepository.childPath(context.cacheDir, CRASH_FOLDER);
-      CrashLogRepository.ensureDirectory(folder);
-      CrashLogRepository.purgeExpired(folder, now);
-      CrashLogRepository.writeText(CrashLogRepository.childPath(folder, fileName), content);
+      const folder = this.childPath(context.cacheDir, CRASH_FOLDER);
+      this.ensureDirectory(folder);
+      this.purgeExpired(folder, now);
+      this.writeText(this.childPath(folder, fileName), content);
     } catch (writeError) {
-      AppLog.put(`写崩溃日志到缓存目录失败\n${CrashLogRepository.describe(writeError)}`);
+      AppLog.put(`写崩溃日志到缓存目录失败\n${this.describe(writeError)}`);
     }
     return fileName;
   }
@@ -109,13 +109,13 @@ export class CrashLogRepository {
    * 列出全部崩溃日志，按文件名倒序（新在前），同名去重。
    * 对齐上游 `AboutViewModel.loadCrashLogFiles()`：缓存目录 + 备份目录合并。
    */
-  static async listCrashLogs(context: Context): Promise<CrashLogFile[]> {
+  async listCrashLogs(context: Context): Promise<CrashLogFile[]> {
     const collected: CrashLogFile[] = [];
-    const cacheFolder = CrashLogRepository.childPath(context.cacheDir, CRASH_FOLDER);
-    collected.push(...CrashLogRepository.listFolder(cacheFolder, false));
-    const backupPath = await CrashLogRepository.backupFolder(context);
+    const cacheFolder = this.childPath(context.cacheDir, CRASH_FOLDER);
+    collected.push(...this.listFolder(cacheFolder, false));
+    const backupPath = await this.backupFolder(context);
     if (backupPath.length > 0) {
-      collected.push(...CrashLogRepository.listFolder(CrashLogRepository.childPath(backupPath, CRASH_FOLDER), true));
+      collected.push(...this.listFolder(this.childPath(backupPath, CRASH_FOLDER), true));
     }
     // 上游 `sortedByDescending { it.name }.distinctBy { it.name }`：先按名字倒序，再按名字去重（保留第一个）。
     collected.sort((left: CrashLogFile, right: CrashLogFile): number => {
@@ -140,29 +140,29 @@ export class CrashLogRepository {
    * 读一份崩溃日志正文；`name` 为空时取最新一份。
    * 对齐上游 `CrashHandler.readCrashLog(fileName)`：只读缓存目录那一份。
    */
-  static async readCrashLog(context: Context, name: string): Promise<string> {
-    const folder = CrashLogRepository.childPath(context.cacheDir, CRASH_FOLDER);
+  async readCrashLog(context: Context, name: string): Promise<string> {
+    const folder = this.childPath(context.cacheDir, CRASH_FOLDER);
     let target = '';
     if (name.length > 0) {
-      const candidate = CrashLogRepository.childPath(folder, name);
+      const candidate = this.childPath(folder, name);
       if (fileIo.accessSync(candidate)) {
         target = candidate;
       }
     }
     if (target.length === 0) {
-      const files = CrashLogRepository.listFolder(folder, false);
+      const files = this.listFolder(folder, false);
       if (files.length > 0) {
         // listFolder 已按名字倒序，第一条就是最新一份。
-        target = CrashLogRepository.childPath(folder, files[0].name);
+        target = this.childPath(folder, files[0].name);
       }
     }
     if (target.length === 0) {
       return '';
     }
     try {
-      return CrashLogRepository.readText(target);
+      return this.readText(target);
     } catch (error) {
-      AppLog.put(`读崩溃日志失败\n${CrashLogRepository.describe(error)}`);
+      AppLog.put(`读崩溃日志失败\n${this.describe(error)}`);
       return '';
     }
   }
@@ -171,11 +171,11 @@ export class CrashLogRepository {
    * 清空全部崩溃日志：缓存目录与备份目录的 `crash` 子目录整体删除。
    * 对齐上游 `AboutViewModel.clearCrashLogs()`。
    */
-  static async clearCrashLogs(context: Context): Promise<void> {
-    CrashLogRepository.removeTree(CrashLogRepository.childPath(context.cacheDir, CRASH_FOLDER));
-    const backupPath = await CrashLogRepository.backupFolder(context);
+  async clearCrashLogs(context: Context): Promise<void> {
+    this.removeTree(this.childPath(context.cacheDir, CRASH_FOLDER));
+    const backupPath = await this.backupFolder(context);
     if (backupPath.length > 0) {
-      CrashLogRepository.removeTree(CrashLogRepository.childPath(backupPath, CRASH_FOLDER));
+      this.removeTree(this.childPath(backupPath, CRASH_FOLDER));
     }
   }
 
@@ -187,18 +187,18 @@ export class CrashLogRepository {
    * 应用内执行 `logcat` 的通道（`hdc` 才有），所以这一份用 `AppLog` 的内存
    * 缓冲代替 —— 它同样是运行期日志的全文快照，语义对齐、来源不同。
    */
-  static async exportLogs(context: Context): Promise<boolean> {
-    const backupPath = await CrashLogRepository.backupFolder(context);
+  async exportLogs(context: Context): Promise<boolean> {
+    const backupPath = await this.backupFolder(context);
     if (backupPath.length === 0) {
       return false;
     }
-    CrashLogRepository.ensureDirectory(backupPath);
+    this.ensureDirectory(backupPath);
     const cacheFolder = context.cacheDir;
-    const logsFolder = CrashLogRepository.childPath(cacheFolder, 'logs');
-    const crashFolder = CrashLogRepository.childPath(cacheFolder, CRASH_FOLDER);
-    const memoryLogFile = CrashLogRepository.childPath(cacheFolder, 'logcat.txt');
-    CrashLogRepository.writeText(memoryLogFile, CrashLogRepository.dumpMemoryLog());
-    const zipPath = CrashLogRepository.childPath(cacheFolder, LOG_ARCHIVE_NAME);
+    const logsFolder = this.childPath(cacheFolder, 'logs');
+    const crashFolder = this.childPath(cacheFolder, CRASH_FOLDER);
+    const memoryLogFile = this.childPath(cacheFolder, 'logcat.txt');
+    this.writeText(memoryLogFile, this.dumpMemoryLog());
+    const zipPath = this.childPath(cacheFolder, LOG_ARCHIVE_NAME);
     // 上游 zip 的是三个目录/文件；这里同样把 logs、crash 两个目录与 logcat.txt 收进同一个包。
     const sources: string[] = [];
     if (fileIo.accessSync(logsFolder)) {
@@ -214,15 +214,15 @@ export class CrashLogRepository {
       return false;
     }
     try {
-      CrashLogRepository.removeFile(zipPath);
+      this.removeFile(zipPath);
       await zlib.compressFiles(sources, zipPath, {});
-      const target = CrashLogRepository.childPath(backupPath, LOG_ARCHIVE_NAME);
-      CrashLogRepository.removeFile(target);
-      CrashLogRepository.copyFile(zipPath, target);
-      CrashLogRepository.removeFile(zipPath);
+      const target = this.childPath(backupPath, LOG_ARCHIVE_NAME);
+      this.removeFile(target);
+      this.copyFile(zipPath, target);
+      this.removeFile(zipPath);
       return true;
     } catch (error) {
-      AppLog.put(`打包日志失败\n${CrashLogRepository.describe(error)}`);
+      AppLog.put(`打包日志失败\n${this.describe(error)}`);
       return false;
     }
   }
@@ -231,8 +231,8 @@ export class CrashLogRepository {
    * 抓一份堆转储到缓存目录，返回落盘路径；失败返回空串。
    * 对齐上游 `CrashHandler.doHeapDump(manually)`：先清空目录再抓。
    */
-  static async createHeapDump(context: Context, manually: boolean): Promise<string> {
-    return CrashLogRepository.createHeapDumpSync(context, manually);
+  async createHeapDump(context: Context, manually: boolean): Promise<string> {
+    return this.createHeapDumpSync(context, manually);
   }
 
   /**
@@ -242,13 +242,13 @@ export class CrashLogRepository {
    * fileIo 同步调用 + `hidebug.dumpJsHeapData` 同步调用，本来就没有异步点，
    * 拆出同步入口只是为了在崩溃路径上不经过 Promise。
    */
-  static createHeapDumpSync(context: Context, manually: boolean): string {
-    const folder = CrashLogRepository.childPath(context.cacheDir, HEAP_DUMP_FOLDER);
+  createHeapDumpSync(context: Context, manually: boolean): string {
+    const folder = this.childPath(context.cacheDir, HEAP_DUMP_FOLDER);
     try {
-      CrashLogRepository.removeTree(folder);
-      CrashLogRepository.ensureDirectory(folder);
+      this.removeTree(folder);
+      this.ensureDirectory(folder);
     } catch (error) {
-      AppLog.put(`准备堆转储目录失败\n${CrashLogRepository.describe(error)}`);
+      AppLog.put(`准备堆转储目录失败\n${this.describe(error)}`);
       return '';
     }
     const fileName = manually
@@ -258,19 +258,19 @@ export class CrashLogRepository {
       // `dumpJsHeapData` 把 `<fileName>.heapsnapshot` 写在应用 files 目录。
       hidebug.dumpJsHeapData(fileName);
     } catch (error) {
-      AppLog.put(`抓堆转储失败\n${CrashLogRepository.describe(error)}`);
+      AppLog.put(`抓堆转储失败\n${this.describe(error)}`);
       return '';
     }
-    const produced = CrashLogRepository.childPath(context.filesDir, `${fileName}.heapsnapshot`);
+    const produced = this.childPath(context.filesDir, `${fileName}.heapsnapshot`);
     if (!fileIo.accessSync(produced)) {
       return '';
     }
-    const target = CrashLogRepository.childPath(folder, `${fileName}.heapsnapshot`);
+    const target = this.childPath(folder, `${fileName}.heapsnapshot`);
     try {
-      CrashLogRepository.copyFile(produced, target);
-      CrashLogRepository.removeFile(produced);
+      this.copyFile(produced, target);
+      this.removeFile(produced);
     } catch (error) {
-      AppLog.put(`搬运堆转储失败\n${CrashLogRepository.describe(error)}`);
+      AppLog.put(`搬运堆转储失败\n${this.describe(error)}`);
       return '';
     }
     return target;
@@ -280,32 +280,32 @@ export class CrashLogRepository {
    * 把缓存目录里的堆转储拷进备份目录的 `heapDump/` 子目录，返回是否成功。
    * 对齐上游 `AboutViewModel.copyHeapDump(doc)`：先删旧目录再重建。
    */
-  static async copyHeapDumpToBackup(context: Context): Promise<boolean> {
-    const backupPath = await CrashLogRepository.backupFolder(context);
+  async copyHeapDumpToBackup(context: Context): Promise<boolean> {
+    const backupPath = await this.backupFolder(context);
     if (backupPath.length === 0) {
       return false;
     }
-    const sourceFolder = CrashLogRepository.childPath(context.cacheDir, HEAP_DUMP_FOLDER);
-    const files = CrashLogRepository.listFolder(sourceFolder, false);
+    const sourceFolder = this.childPath(context.cacheDir, HEAP_DUMP_FOLDER);
+    const files = this.listFolder(sourceFolder, false);
     if (files.length === 0) {
       return false;
     }
-    const targetFolder = CrashLogRepository.childPath(backupPath, HEAP_DUMP_FOLDER);
+    const targetFolder = this.childPath(backupPath, HEAP_DUMP_FOLDER);
     try {
-      CrashLogRepository.removeTree(targetFolder);
-      CrashLogRepository.ensureDirectory(targetFolder);
-      CrashLogRepository.copyFile(CrashLogRepository.childPath(sourceFolder, files[0].name),
-        CrashLogRepository.childPath(targetFolder, files[0].name));
+      this.removeTree(targetFolder);
+      this.ensureDirectory(targetFolder);
+      this.copyFile(this.childPath(sourceFolder, files[0].name),
+        this.childPath(targetFolder, files[0].name));
       return true;
     } catch (error) {
-      AppLog.put(`复制堆转储失败\n${CrashLogRepository.describe(error)}`);
+      AppLog.put(`复制堆转储失败\n${this.describe(error)}`);
       return false;
     }
   }
 
   /** 当前备份目录；未配置返回空串（对齐上游 `backupPath ?: return` 的判据）。 */
-  static async backupFolder(context: Context): Promise<string> {
-    return CrashLogRepository.backupFolderSync(context);
+  async backupFolder(context: Context): Promise<string> {
+    return this.backupFolderSync(context);
   }
 
   /**
@@ -315,7 +315,7 @@ export class CrashLogRepository {
    * 的 `webdav` 键），用 `getPreferencesSync` + `getSync`，键名与存储形态都与
    * `WebDavConfigStore.load` 保持一致，所以两条路径读到的是同一份值。
    */
-  static backupFolderSync(context: Context): string {
+  backupFolderSync(context: Context): string {
     try {
       const options: preferences.Options = { name: CRASH_CONFIG_STORE_NAME };
       const store = preferences.getPreferencesSync(context, options);
@@ -332,12 +332,12 @@ export class CrashLogRepository {
   }
 
   /** 崩溃日志正文：头部 `key=value` + 异常栈 + cause 链。对齐上游 `saveCrashInfo2File`。 */
-  private static buildCrashLog(context: Context, error: Error): string {
+  private buildCrashLog(context: Context, error: Error): string {
     const lines: string[] = [];
     lines.push(`packageName=${context.applicationInfo.name}`);
-    lines.push(`versionName=${CrashLogRepository.versionName(context)}`);
-    lines.push(`MODEL=${CrashLogRepository.deviceModel()}`);
-    lines.push(`SDK_INT=${CrashLogRepository.sdkInt()}`);
+    lines.push(`versionName=${this.versionName(context)}`);
+    lines.push(`MODEL=${this.deviceModel()}`);
+    lines.push(`SDK_INT=${this.sdkInt()}`);
     lines.push(`timestamp=${Date.now()}`);
     let body = '';
     if (error.stack !== undefined && error.stack.length > 0) {
@@ -354,7 +354,7 @@ export class CrashLogRepository {
   }
 
   /** 内存日志全文，替代上游 `logcat -d` 的产物。 */
-  private static dumpMemoryLog(): string {
+  private dumpMemoryLog(): string {
     const entries = AppLog.getAll();
     const lines: string[] = [];
     for (const entry of entries) {
@@ -364,7 +364,7 @@ export class CrashLogRepository {
   }
 
   /** 文件名里的时间部分，格式对齐上游 `SimpleDateFormat("yyyy-MM-dd-HH-mm-ss")`。 */
-  private static formatFileTime(timestamp: number): string {
+  private formatFileTime(timestamp: number): string {
     const date = new Date(timestamp);
     const pad = (value: number, width: number): string => value.toString().padStart(width, '0');
     const year = pad(date.getFullYear(), 4);
@@ -377,7 +377,7 @@ export class CrashLogRepository {
   }
 
   /** 删掉目录里超过保留期的文件，对齐上游 `it.lastModified() < exceedTimeMillis`。 */
-  private static purgeExpired(folder: string, now: number): void {
+  private purgeExpired(folder: string, now: number): void {
     const deadline = now - CRASH_RETENTION_MS;
     let names: string[] = [];
     try {
@@ -386,7 +386,7 @@ export class CrashLogRepository {
       return;
     }
     for (const name of names) {
-      const path = CrashLogRepository.childPath(folder, name);
+      const path = this.childPath(folder, name);
       try {
         const stat = fileIo.statSync(path);
         if (stat.mtime * 1000 < deadline) {
@@ -399,7 +399,7 @@ export class CrashLogRepository {
   }
 
   /** 列目录下的普通文件，按名字倒序（新在前）。目录不存在返回空数组。 */
-  private static listFolder(folder: string, inBackupFolder: boolean): CrashLogFile[] {
+  private listFolder(folder: string, inBackupFolder: boolean): CrashLogFile[] {
     const result: CrashLogFile[] = [];
     if (!fileIo.accessSync(folder)) {
       return result;
@@ -411,7 +411,7 @@ export class CrashLogRepository {
       return result;
     }
     for (const name of names) {
-      const path = CrashLogRepository.childPath(folder, name);
+      const path = this.childPath(folder, name);
       try {
         const stat = fileIo.statSync(path);
         if (stat.isDirectory()) {
@@ -432,20 +432,20 @@ export class CrashLogRepository {
     return result;
   }
 
-  private static childPath(parent: string, name: string): string {
+  private childPath(parent: string, name: string): string {
     if (parent.endsWith('/')) {
       return `${parent}${name}`;
     }
     return `${parent}/${name}`;
   }
 
-  private static ensureDirectory(path: string): void {
+  private ensureDirectory(path: string): void {
     if (!fileIo.accessSync(path)) {
       fileIo.mkdirSync(path, true);
     }
   }
 
-  private static writeText(path: string, content: string): void {
+  private writeText(path: string, content: string): void {
     const file = fileIo.openSync(path, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
       fileIo.writeSync(file.fd, content);
@@ -454,7 +454,7 @@ export class CrashLogRepository {
     }
   }
 
-  private static readText(path: string): string {
+  private readText(path: string): string {
     const stat = fileIo.statSync(path);
     if (stat.size <= 0) {
       return '';
@@ -469,7 +469,7 @@ export class CrashLogRepository {
     return new util.TextDecoder().decodeToString(new Uint8Array(buffer));
   }
 
-  private static copyFile(source: string, target: string): void {
+  private copyFile(source: string, target: string): void {
     const input = fileIo.openSync(source, fileIo.OpenMode.READ_ONLY);
     try {
       const output = fileIo.openSync(target,
@@ -484,13 +484,13 @@ export class CrashLogRepository {
     }
   }
 
-  private static removeFile(path: string): void {
+  private removeFile(path: string): void {
     if (fileIo.accessSync(path)) {
       fileIo.unlinkSync(path);
     }
   }
 
-  private static removeTree(path: string): void {
+  private removeTree(path: string): void {
     if (!fileIo.accessSync(path)) {
       return;
     }
@@ -501,7 +501,7 @@ export class CrashLogRepository {
     }
   }
 
-  private static versionName(context: Context): string {
+  private versionName(context: Context): string {
     try {
       // 崩溃路径上不能 await，所以用同步版（`@ohos.bundle.bundleManager.d.ts:1041`）。
       const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
@@ -511,7 +511,7 @@ export class CrashLogRepository {
     }
   }
 
-  private static deviceModel(): string {
+  private deviceModel(): string {
     try {
       return deviceInfo.productModel;
     } catch (error) {
@@ -519,7 +519,7 @@ export class CrashLogRepository {
     }
   }
 
-  private static sdkInt(): number {
+  private sdkInt(): number {
     try {
       return deviceInfo.sdkApiVersion;
     } catch (error) {
@@ -527,7 +527,7 @@ export class CrashLogRepository {
     }
   }
 
-  private static describe(error: Object): string {
+  private describe(error: Object): string {
     if (error instanceof Error) {
       return `${error.name}: ${error.message}`;
     }

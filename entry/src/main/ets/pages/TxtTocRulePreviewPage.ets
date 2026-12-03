@@ -20,6 +20,7 @@ import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
 import { TocRulePreviewEngine } from '../data/TocRulePreviewEngine';
 import { SearchBar } from '../components/booksource/SearchBar';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 一条规则的预览条目：`totalCount < 0` 表示还没算出来。 */
 interface TocRulePreviewItem {
@@ -124,7 +125,7 @@ export struct TxtTocRulePreviewPage {
   /** 读整本正文 → 交给 worker 逐条规则扫，算出「这条规则能切出几章」。 */
   private loadItems(): void {
     this.loading = true;
-    const rules = TxtTocRuleRepository.getAll()
+    const rules = appContainer().txtTocRule.getAll()
       .filter((rule: TxtTocRule) => rule.chapterRule.trim().length > 0);
     // 先把所有规则以 -1 占位放进列表，让列表立刻能画出来；
     // 上游 `loadRules` 同样先铺 totalCount = -1，再在后台逐条 replace。
@@ -292,13 +293,13 @@ export struct TxtTocRulePreviewPage {
       this.closeRuleEditor();
       return;
     }
-    if (!TxtTocRuleRepository.isValidRegex(chapterRule, 'm')) {
+    if (!appContainer().txtTocRule.isValidRegex(chapterRule, 'm')) {
       this.onUnavailableAction('正则格式无效');
       this.closeRuleEditor();
       return;
     }
     const volumeRule = this.editVolumeRule.trim();
-    if (volumeRule.length > 0 && !TxtTocRuleRepository.isValidRegex(volumeRule, 'm')) {
+    if (volumeRule.length > 0 && !appContainer().txtTocRule.isValidRegex(volumeRule, 'm')) {
       this.onUnavailableAction('分卷正则格式无效');
       this.closeRuleEditor();
       return;
@@ -318,7 +319,7 @@ export struct TxtTocRulePreviewPage {
       enable: editing.enable
     };
     try {
-      await TxtTocRuleRepository.save(context, updated);
+      await appContainer().txtTocRule.save(context, updated);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '规则保存失败');
       return;
@@ -599,7 +600,7 @@ export struct TxtTocRulePreviewPage {
               .width('100%').padding({ left: 4, right: 4, top: 8, bottom: 8 })
           }
         }, (title: string, index: number) => `${index}-${title}`)
-        if (this.sheetChapterTitles.length >= BookRepository.previewChapterLimit) {
+        if (this.sheetChapterTitles.length >= appContainer().book.previewChapterLimit) {
           ListItem() {
             Text('仅预览前 500 章').fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
               .width('100%').padding({ left: 18, right: 18, top: 8, bottom: 8 })

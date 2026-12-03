@@ -28,6 +28,7 @@ import { AppLog } from '../lib/AppLog';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { appContainer } from '../di/AppContainer';
 
 /** 首页右上角菜单的宽度，与详情页溢出菜单同口径。 */
 const HOME_MENU_WIDTH: number = 260;
@@ -166,14 +167,14 @@ export struct HomePage {
       // 同步要遍历书源表，而 `BookSourceRepository` 的缓存只在 `load()` 后非空。
       // 首页是应用启动后的第一屏之一，用户可能从没进过发现页/搜索页，不在这里读一次
       // 就会拿到空列表，模块永远同步不进来。
-      await BookSourceRepository.load(context);
-      await HomepageModuleRepository.load(context);
+      await appContainer().bookSource.load(context);
+      await appContainer().homepageModule.load(context);
       await HomepageCoordinator.syncAllSources(context);
     } catch (error) {
       // 同步失败不该让首页整块空白：下面仍按库里已有的模块渲染。
       AppLog.put('首页模块同步失败：' + (error instanceof Error ? error.message : String(error)));
     }
-    const rows: HomepageModule[] = HomepageModuleRepository.getAll();
+    const rows: HomepageModule[] = appContainer().homepageModule.getAll();
     const states: Map<string, ModuleLoadState> = new Map<string, ModuleLoadState>();
     for (const module of this.homepageModules) {
       states.set(module.globalId, module.state);
@@ -385,7 +386,7 @@ export struct HomePage {
   }
 
   private getLocalBooks(): Book[] {
-    return this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+    return this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
   }
 
   /**
@@ -433,7 +434,7 @@ export struct HomePage {
   }
 
   private openBook(book: Book): void {
-    if (BookRepository.isBodyMissing(book)) {
+    if (appContainer().book.isBodyMissing(book)) {
       this.onOpenBookInfo(book);
     } else {
       this.onOpenBook(book);
@@ -500,7 +501,7 @@ export struct HomePage {
             Column() {
               Row() {
                 AppGlyph({ name: 'book', tint: this.themeColorAccent, glyphSize: 20 })
-                Text(BookRepository.isBodyMissing(this.getRecentBook()) ? '已恢复书目 · 缺少正文' : '最近阅读')
+                Text(appContainer().book.isBodyMissing(this.getRecentBook()) ? '已恢复书目 · 缺少正文' : '最近阅读')
                   .fontSize(BODY_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary).margin({ left: 10 })
               }.margin({ bottom: 10 })
               Row() {

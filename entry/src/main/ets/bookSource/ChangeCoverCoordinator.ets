@@ -14,6 +14,7 @@ import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { SearchBookItem } from './SourceModels';
 import { AppLog } from '../lib/AppLog';
+import { appContainer } from '../di/AppContainer';
 
 /** 默认封面项的 coverUrl 哨兵值，对齐上游 `ChangeCoverViewModel.defaultCover`。 */
 export const CHANGE_COVER_DEFAULT_URL: string = 'use_default_cover';
@@ -73,7 +74,7 @@ export class ChangeCoverCoordinator {
     });
     if (name.length === 0) { return result; }
 
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     const targetSources = all.filter((s) => s.enabled && s.bookSourceType === 0 && s.bookSourceUrl.length > 0);
     targetSources.sort((a, b) => a.customOrder - b.customOrder);
 

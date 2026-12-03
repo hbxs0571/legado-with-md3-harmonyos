@@ -21,10 +21,10 @@ export interface ReaderHighlightRuleImportOutcome {
  * 但会把 0.1 静默读成 0，表现是「规则能存能读，样式全丢」。
  */
 export class ReaderHighlightRuleRepository {
-  private static readonly preferenceName: string = 'legado_reader_highlight_rules';
-  private static readonly preferenceKey: string = 'rules_v1';
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedRules: ReaderHighlightRule[] = [];
+  private readonly preferenceName: string = 'legado_reader_highlight_rules';
+  private readonly preferenceKey: string = 'rules_v1';
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedRules: ReaderHighlightRule[] = [];
 
   /**
    * 从 DB 读全表进缓存。
@@ -32,7 +32,7 @@ export class ReaderHighlightRuleRepository {
    * 读取路径：只读 DB。老 preferences 键 rules_v1 已由 RdbCleanup 清掉，
    * 不再作为兜底来源。
    */
-  static async load(context: Context): Promise<ReaderHighlightRule[]> {
+  async load(context: Context): Promise<ReaderHighlightRule[]> {
     let rules: ReaderHighlightRule[] = [];
     try {
       rules = await HighlightRuleDao.getAll(context);
@@ -40,21 +40,21 @@ export class ReaderHighlightRuleRepository {
       console.error(`划线规则读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
     }
-    ReaderHighlightRuleRepository.cachedRules =
-      rules.map((rule: ReaderHighlightRule, index: number) => ReaderHighlightRuleRepository.normalize(rule, index));
-    return ReaderHighlightRuleRepository.copyRules(ReaderHighlightRuleRepository.cachedRules);
+    this.cachedRules =
+      rules.map((rule: ReaderHighlightRule, index: number) => this.normalize(rule, index));
+    return this.copyRules(this.cachedRules);
   }
 
   /** 读 preferences 老键；仅供 load 兜底与搬迁使用。 */
-  private static async loadFromPreferences(context: Context): Promise<ReaderHighlightRule[]> {
+  private async loadFromPreferences(context: Context): Promise<ReaderHighlightRule[]> {
     try {
-      const store = await preferences.getPreferences(context, ReaderHighlightRuleRepository.preferenceName);
-      const raw = await store.get(ReaderHighlightRuleRepository.preferenceKey, '[]');
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const raw = await store.get(this.preferenceKey, '[]');
       if (typeof raw !== 'string') { return []; }
       const parsed: ReaderHighlightRule[] = JSON.parse(raw);
       return parsed
-        .filter((rule: ReaderHighlightRule) => ReaderHighlightRuleRepository.isRule(rule))
-        .map((rule: ReaderHighlightRule, index: number) => ReaderHighlightRuleRepository.normalize(rule, index));
+        .filter((rule: ReaderHighlightRule) => this.isRule(rule))
+        .map((rule: ReaderHighlightRule, index: number) => this.normalize(rule, index));
     } catch (_) {
       return [];
     }
@@ -64,21 +64,21 @@ export class ReaderHighlightRuleRepository {
    * 把 preferences 老数据搬进 DB，由 RdbMigration 在事务里调用。
    * 不开事务、不写标记：事务与标记都由 RdbMigration 统一管。
    */
-  static async migrateFromPreferences(context: Context): Promise<void> {
-    const legacy = await ReaderHighlightRuleRepository.loadFromPreferences(context);
+  async migrateFromPreferences(context: Context): Promise<void> {
+    const legacy = await this.loadFromPreferences(context);
     if (legacy.length === 0) { return; }
     // 事务由 RdbMigration 统一管；DAO 内部再开事务会并入外层事务，不会重复提交。
     await HighlightRuleDao.deleteAll(context);
     await HighlightRuleDao.insertAll(context, legacy);
-    ReaderHighlightRuleRepository.cachedRules = ReaderHighlightRuleRepository.copyRules(legacy);
+    this.cachedRules = this.copyRules(legacy);
   }
 
   /**
    * 取当前缓存里的规则快照，供备份与界面同步读取。
    * 缓存只在 load() 之后才非空，备份链路必须先 await load()。
    */
-  static getAll(): ReaderHighlightRule[] {
-    return ReaderHighlightRuleRepository.copyRules(ReaderHighlightRuleRepository.cachedRules);
+  getAll(): ReaderHighlightRule[] {
+    return this.copyRules(this.cachedRules);
   }
 
   /**
@@ -87,9 +87,9 @@ export class ReaderHighlightRuleRepository {
    * 因此 Android 端可直接读回；borderColor/borderWidth/borderRadius
    * 三个边框字段本地已建模并随备份往返。
    */
-  static exportRules(rules: ReaderHighlightRule[]): string {
+  exportRules(rules: ReaderHighlightRule[]): string {
     const ordered: ReaderHighlightRule[] = rules.map((rule: ReaderHighlightRule, index: number) => {
-      const copy = ReaderHighlightRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.position = index;
       return copy;
     });
@@ -101,44 +101,44 @@ export class ReaderHighlightRuleRepository {
    * 其余新增。与上游 replaceAll 的全量替换不同，本地独有的规则会保留下来，
    * 避免「恢复一份旧备份就把新规则删光」的数据丢失。
    */
-  static async importRules(context: Context, incoming: ReaderHighlightRule[]):
+  async importRules(context: Context, incoming: ReaderHighlightRule[]):
     Promise<ReaderHighlightRuleImportOutcome> {
-    const next: ReaderHighlightRule[] = ReaderHighlightRuleRepository.copyRules(ReaderHighlightRuleRepository.cachedRules);
+    const next: ReaderHighlightRule[] = this.copyRules(this.cachedRules);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((rule: ReaderHighlightRule) => {
-      if (!ReaderHighlightRuleRepository.isRule(rule)) {
+      if (!this.isRule(rule)) {
         skipped += 1;
         return;
       }
       const pattern = typeof rule.pattern === 'string' ? rule.pattern.trim() : '';
       // 空正则会命中每个字符位置，等于给整本书刷一层样式，按无效规则跳过。
-      if (pattern.length === 0 || !ReaderHighlightRuleRepository.isValidRegex(pattern)) {
+      if (pattern.length === 0 || !this.isValidRegex(pattern)) {
         skipped += 1;
         return;
       }
       const existingIndex = next.findIndex((item: ReaderHighlightRule) => item.id === rule.id ||
         (typeof item.pattern === 'string' && item.pattern.trim() === pattern));
       if (existingIndex >= 0) {
-        const merged = ReaderHighlightRuleRepository.normalize(rule, next[existingIndex].position);
+        const merged = this.normalize(rule, next[existingIndex].position);
         merged.id = next[existingIndex].id;
         next[existingIndex] = merged;
         updated += 1;
       } else {
-        next.push(ReaderHighlightRuleRepository.normalize(rule, next.length));
+        next.push(this.normalize(rule, next.length));
         added += 1;
       }
     });
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await ReaderHighlightRuleRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
   /** 正则在本机能否编译；编译失败说明这条规则无法执行，导入时按无效跳过。 */
-  private static isValidRegex(pattern: string): boolean {
+  private isValidRegex(pattern: string): boolean {
     try {
       new RegExp(pattern, 'gu');
       return true;
@@ -154,10 +154,10 @@ export class ReaderHighlightRuleRepository {
    * 整体包在一个事务里，中途失败回滚，库里保持写入前的状态。
    * 失败态：写库失败时抛错给调用方，cachedRules 不更新（保持旧值）。
    */
-  static save(context: Context, rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> {
-    const operation = ReaderHighlightRuleRepository.saveQueue.then(async (): Promise<ReaderHighlightRule[]> => {
+  save(context: Context, rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> {
+    const operation = this.saveQueue.then(async (): Promise<ReaderHighlightRule[]> => {
       const ordered = rules.map((rule: ReaderHighlightRule, index: number) =>
-        ReaderHighlightRuleRepository.normalize(rule, index));
+        this.normalize(rule, index));
       try {
         await HighlightRuleDao.deleteAll(context);
         await HighlightRuleDao.insertAll(context, ordered);
@@ -165,14 +165,14 @@ export class ReaderHighlightRuleRepository {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`划线规则写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      ReaderHighlightRuleRepository.cachedRules = ordered;
-      return ReaderHighlightRuleRepository.copyRules(ordered);
+      this.cachedRules = ordered;
+      return this.copyRules(ordered);
     });
-    ReaderHighlightRuleRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
-  private static copyRule(rule: ReaderHighlightRule): ReaderHighlightRule {
+  private copyRule(rule: ReaderHighlightRule): ReaderHighlightRule {
     return {
       id: rule.id,
       name: rule.name,
@@ -213,13 +213,13 @@ export class ReaderHighlightRuleRepository {
     };
   }
 
-  private static copyRules(rules: ReaderHighlightRule[]): ReaderHighlightRule[] {
-    return rules.map((rule: ReaderHighlightRule) => ReaderHighlightRuleRepository.copyRule(rule));
+  private copyRules(rules: ReaderHighlightRule[]): ReaderHighlightRule[] {
+    return rules.map((rule: ReaderHighlightRule) => this.copyRule(rule));
   }
 
   /** 只收敛核心字段，其余 Android 样式字段按原值往返保存。 */
-  private static normalize(rule: ReaderHighlightRule, position: number): ReaderHighlightRule {
-    const copy = ReaderHighlightRuleRepository.copyRule(rule);
+  private normalize(rule: ReaderHighlightRule, position: number): ReaderHighlightRule {
+    const copy = this.copyRule(rule);
     copy.id = typeof rule.id === 'string' && rule.id.length > 0 ? rule.id : `highlight_${Date.now()}_${position}`;
     copy.name = typeof rule.name === 'string' ? rule.name : '';
     copy.pattern = typeof rule.pattern === 'string' ? rule.pattern : '';
@@ -232,7 +232,7 @@ export class ReaderHighlightRuleRepository {
     return copy;
   }
 
-  private static isRule(value: ReaderHighlightRule): boolean {
+  private isRule(value: ReaderHighlightRule): boolean {
     return value !== null && value !== undefined && typeof value === 'object' &&
       typeof value.name === 'string' && typeof value.pattern === 'string';
   }

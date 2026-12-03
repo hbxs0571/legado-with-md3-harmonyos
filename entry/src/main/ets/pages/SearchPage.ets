@@ -62,6 +62,7 @@ import {
 import {
   SPACE_12, SPACE_16, SPACE_24, SPACE_4, SPACE_8
 } from '../components/UiTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `SearchScreen.kt:187` 的 `debounce(200)`。 */
 /** 上游 `SearchScreen.kt:531` 的列表 `contentPadding(top = 48.dp, bottom = 8.dp)`。 */
@@ -262,9 +263,9 @@ export struct SearchPage {
   private restorePreferences(): void {
     const context = getContext(this);
     try {
-      const mode = LocalPreferencesRepository.getInt(LocalPreferencesKeys.SEARCH_LAYOUT_MODE, 0);
-      const scopeRaw = LocalPreferencesRepository.getString(LocalPreferencesKeys.SEARCH_SCOPE, '');
-      const exact = LocalPreferencesRepository.getBoolean(LocalPreferencesKeys.MATCH_MODE, false);
+      const mode = appContainer().localPreferences.getInt(LocalPreferencesKeys.SEARCH_LAYOUT_MODE, 0);
+      const scopeRaw = appContainer().localPreferences.getString(LocalPreferencesKeys.SEARCH_SCOPE, '');
+      const exact = appContainer().localPreferences.getBoolean(LocalPreferencesKeys.MATCH_MODE, false);
       this.applyLayoutMode(mode);
       // 上游 `initializeAfterScopeLoaded`：非空 `scopeRaw` 覆盖持久化范围且不落盘；
       // 空则回落到持久化值。本地进页即挂载，等价于「本次进入期间不落盘」。
@@ -498,7 +499,7 @@ export struct SearchPage {
     const keyword = this.state.query.trim();
     const shelf = keyword.length === 0
       ? []
-      : this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+      : this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
     let key = `${keyword}|${shelf.length}|${this.privateGroupIds().length}`;
     for (const book of shelf) {
       key += `|${book.id}:${book.title}:${book.author}`;
@@ -594,7 +595,7 @@ export struct SearchPage {
   private shelfBooksCache(): Book[] {
     if (this.shelfBooksSource !== this.books) {
       this.shelfBooksSource = this.books;
-      this.shelfBooksValue = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+      this.shelfBooksValue = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
     }
     return this.shelfBooksValue;
   }
@@ -613,7 +614,7 @@ export struct SearchPage {
 
   private async loadHistory(): Promise<void> {
     try {
-      const history = await SearchKeywordRepository.loadAll(getContext(this));
+      const history = await appContainer().searchKeyword.loadAll(getContext(this));
       this.patch((next: SearchUiState) => { next.history = history; });
     } catch (error) {
       console.error(`搜索历史读取失败：${error instanceof Error ? error.message : String(error)}`);
@@ -623,7 +624,7 @@ export struct SearchPage {
 
   private async rememberKeyword(keyword: string): Promise<void> {
     try {
-      await SearchKeywordRepository.saveKeyword(getContext(this), keyword);
+      await appContainer().searchKeyword.saveKeyword(getContext(this), keyword);
       await this.loadHistory();
     } catch (error) {
       console.error(`搜索历史写入失败：${error instanceof Error ? error.message : String(error)}`);
@@ -636,7 +637,7 @@ export struct SearchPage {
   private applyScope(scopeRaw: string): void {
     const groupNames = scopeGroupNames(scopeRaw);
     const sourceUrls = scopeSourceUrls(scopeRaw);
-    const allSources = BookSourceRepository.getAll();
+    const allSources = appContainer().bookSource.getAll();
     const enabled: BookSource[] = [];
     for (const source of allSources) {
       if (source.enabled) { enabled.push(source); }
@@ -675,7 +676,7 @@ export struct SearchPage {
 
   private async persistScope(scopeRaw: string): Promise<void> {
     try {
-      await LocalPreferencesRepository.putString(getContext(this), LocalPreferencesKeys.SEARCH_SCOPE, scopeRaw);
+      await appContainer().localPreferences.putString(getContext(this), LocalPreferencesKeys.SEARCH_SCOPE, scopeRaw);
     } catch (error) {
       console.error(`搜索范围保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -688,7 +689,7 @@ export struct SearchPage {
 
   private async persistLayoutMode(mode: number): Promise<void> {
     try {
-      await LocalPreferencesRepository.putInt(getContext(this), LocalPreferencesKeys.SEARCH_LAYOUT_MODE, mode);
+      await appContainer().localPreferences.putInt(getContext(this), LocalPreferencesKeys.SEARCH_LAYOUT_MODE, mode);
     } catch (error) {
       console.error(`搜索布局保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -696,7 +697,7 @@ export struct SearchPage {
 
   private async persistMatchMode(exact: boolean): Promise<void> {
     try {
-      await LocalPreferencesRepository.putBoolean(getContext(this), LocalPreferencesKeys.MATCH_MODE, exact);
+      await appContainer().localPreferences.putBoolean(getContext(this), LocalPreferencesKeys.MATCH_MODE, exact);
     } catch (error) {
       console.error(`精准搜索开关保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -754,7 +755,7 @@ export struct SearchPage {
       next.isManualStop = false;
     });
     try {
-      await BookSourceRepository.load(getContext(this));
+      await appContainer().bookSource.load(getContext(this));
     } catch (error) {
       if (generation !== this.generation) { return; }
       this.patch((next: SearchUiState) => { next.isSearching = false; });
@@ -796,7 +797,7 @@ export struct SearchPage {
     const pageBooks: SearchBookItem[] = [];
     for (const item of outcome.books) { pageBooks.push(item.book); }
     try {
-      await SearchBookRepository.save(getContext(this), pageBooks);
+      await appContainer().searchBook.save(getContext(this), pageBooks);
     } catch (error) {
       console.error(`搜索结果落库失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -1169,7 +1170,7 @@ export struct SearchPage {
 
   private async deleteHistory(keyword: string): Promise<void> {
     try {
-      await SearchKeywordRepository.deleteKeyword(getContext(this), keyword);
+      await appContainer().searchKeyword.deleteKeyword(getContext(this), keyword);
       await this.loadHistory();
     } catch (error) {
       console.error(`搜索历史删除失败：${error instanceof Error ? error.message : String(error)}`);
@@ -1178,7 +1179,7 @@ export struct SearchPage {
 
   private async clearHistory(): Promise<void> {
     try {
-      await SearchKeywordRepository.clearAll(getContext(this));
+      await appContainer().searchKeyword.clearAll(getContext(this));
       await this.loadHistory();
     } catch (error) {
       console.error(`搜索历史清空失败：${error instanceof Error ? error.message : String(error)}`);

@@ -15,6 +15,7 @@ import { CueEngineCatalog, buildCueQueue, defaultRouteOf, routeCueVoice,
   CUE_SUPPORTED_ALL_ENGINES } from './ReadAloudCueRouter';
 import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
 import { AudioDownloadService, DownloadRoute, PreparedChapter } from './AudioDownloadService';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 跨章音频预合成（对齐上游 `HttpReadAloudService.preDownloadAudios`，`:1100-1123`）。
@@ -100,11 +101,11 @@ export class ReadAloudPreSynthesizer {
     // 两道来源：先查 chapters 表（本地书、已落库的在线书都走这条）；表里为空、或表里的
     // 章节数覆盖不到「当前章 + 1」时，再向书源取一次最新目录 —— 在线书的目录是会变的，
     // 库里那份可能停在入架当天，不刷新就永远预合成不了新增章节。两个来源都拿不到才放弃。
-    let chapters: BookChapter[] = await BookRepository.getChapterList(context, bookUrl);
+    let chapters: BookChapter[] = await appContainer().book.getChapterList(context, bookUrl);
     const coversNext: boolean = chapters.some((row: BookChapter): boolean =>
       row.index === chapterIndex + 1);
     if (!coversNext) {
-      const fresh: BookChapter[] = await BookRepository.loadChapters(context, book);
+      const fresh: BookChapter[] = await appContainer().book.loadChapters(context, book);
       if (fresh.length > chapters.length) {
         chapters = fresh;
       }
@@ -352,7 +353,7 @@ export class ReadAloudPreSynthesizer {
     } catch (error) {
       return '';
     }
-    return ReadAloudAudioRepository.isSilentPlaceholder(path) ? '' : path;
+    return appContainer().readAloudAudio.isSilentPlaceholder(path) ? '' : path;
   }
 
   /**
@@ -366,7 +367,7 @@ export class ReadAloudPreSynthesizer {
       return;
     }
     try {
-      ReadAloudAudioRepository.writeSilentPlaceholder(path);
+      appContainer().readAloudAudio.writeSilentPlaceholder(path);
     } catch (error) {
       console.warn('[PreSynthesis] 写静音占位失败');
     }

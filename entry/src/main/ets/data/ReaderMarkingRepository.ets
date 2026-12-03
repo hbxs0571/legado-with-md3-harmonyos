@@ -39,20 +39,27 @@ const DEFAULT_COLOR: number = 0xFF63C37D;
  * 读出时用 chapterPosition + selectedText.length 推导。
  */
 export class ReaderMarkingRepository {
-  private static readonly preferenceName: string = 'legado_reader_markings';
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly book: BookRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(book: BookRepository) {
+    this.book = book;
+  }
+
+  private readonly preferenceName: string = 'legado_reader_markings';
+  private saveQueue: Promise<void> = Promise.resolve();
   /** 上游 MarkingEffect 的取值，本地已删除 double（上游没有对应枚举）。 */
-  private static readonly effects: ReaderMarkingEffect[] = [
+  private readonly effects: ReaderMarkingEffect[] = [
     'solid', 'dashed', 'wave', 'strike', 'highlight', 'background', 'text'
   ];
 
-  static async load(context: Context): Promise<ReaderMarking[]> {
+  async load(context: Context): Promise<ReaderMarking[]> {
     try {
       // 上游 BookMarkingDao.all 的排序：书名、作者按拼音，再按章节与创建时间。
       const rows = await BookMarkingDao.all(context);
       const records: ReaderMarking[] = [];
       for (const row of rows) {
-        const record = ReaderMarkingRepository.toModel(row);
+        const record = this.toModel(row);
         if (record !== undefined) {
           records.push(record);
         }
@@ -65,21 +72,21 @@ export class ReaderMarkingRepository {
     }
   }
 
-  static save(context: Context, records: ReaderMarking[]): Promise<void> {
-    const operation = ReaderMarkingRepository.saveQueue.then(async (): Promise<void> => {
-      await ReaderMarkingRepository.replaceAll(context, records);
+  save(context: Context, records: ReaderMarking[]): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      await this.replaceAll(context, records);
     });
-    ReaderMarkingRepository.saveQueue = operation.catch(() => {});
+    this.saveQueue = operation.catch(() => {});
     return operation;
   }
 
   /** 搬迁：由 RdbMigration 在它自己的事务里调用；DAO 写方法并入外层事务，不会死锁。 */
-  static async migrateFromPreferences(context: Context): Promise<void> {
-    const records = await ReaderMarkingRepository.loadFromPreferences(context);
-    await ReaderMarkingRepository.replaceAll(context, records);
+  async migrateFromPreferences(context: Context): Promise<void> {
+    const records = await this.loadFromPreferences(context);
+    await this.replaceAll(context, records);
   }
 
-  private static async replaceAll(context: Context, records: ReaderMarking[]): Promise<void> {
+  private async replaceAll(context: Context, records: ReaderMarking[]): Promise<void> {
     await BookMarkingDao.deleteAll(context);
     const rows: BookMarking[] = [];
     for (let index = 0; index < records.length; index++) {
@@ -91,8 +98,8 @@ export class ReaderMarkingRepository {
         bookName: record.bookName,
         bookAuthor: record.bookAuthor,
         chapterIndex: record.chapterIndex,
-        anchorJson: ReaderMarkingRepository.toAnchorJson(record),
-        styleJson: ReaderMarkingRepository.toStyleJson(record.effect, record.color),
+        anchorJson: this.toAnchorJson(record),
+        styleJson: this.toStyleJson(record.effect, record.color),
         note: record.note,
         chapterName: record.chapterName,
         enabled: record.enabled,
@@ -104,15 +111,15 @@ export class ReaderMarkingRepository {
   }
 
   /** 模型 → anchorJson，结构与上游 TextProcessAnchor 一致。 */
-  private static toAnchorJson(record: ReaderMarking): string {
+  private toAnchorJson(record: ReaderMarking): string {
     const anchor: MarkingAnchor = {
       chapterIndex: record.chapterIndex,
       chapterPosition: record.chapterPosition,
       selectedText: record.selectedText,
       contextBefore: record.contextBefore,
       contextAfter: record.contextAfter,
-      normalizedTextHash: ReaderMarkingRepository.md5Hex(
-        ReaderMarkingRepository.normalizeProcessText(record.selectedText))
+      normalizedTextHash: this.md5Hex(
+        this.normalizeProcessText(record.selectedText))
     };
     return JSON.stringify(anchor);
   }
@@ -123,21 +130,21 @@ export class ReaderMarkingRepository {
    * （ReadBookViewModel.kt:1519 `it.copy(lastMarkingStyle = GSON.toJson(intent.style))`），
    * 本地沿用同一份 JSON 形态，因此复用仓储里已有的两个转换函数，避免第三份口径。
    */
-  static encodeStyle(effect: ReaderMarkingEffect, color: string): string {
-    return ReaderMarkingRepository.toStyleJson(effect, color);
+  encodeStyle(effect: ReaderMarkingEffect, color: string): string {
+    return this.toStyleJson(effect, color);
   }
 
   /** styleJson → 本地 effect + color；解析失败回落默认实线下划线 + 默认绿。 */
-  static decodeStyle(styleJson: string): StyleResult {
-    return ReaderMarkingRepository.fromStyleJson(styleJson);
+  decodeStyle(styleJson: string): StyleResult {
+    return this.fromStyleJson(styleJson);
   }
 
   /**
    * 本地 effect + color → styleJson，逐条对齐上游 MarkingEffect.toStyle。
    * 本地已删除 'double'（上游没有该枚举值），存量 'double' 在搬迁时按 solid 处理。
    */
-  private static toStyleJson(effect: ReaderMarkingEffect, color: string): string {
-    const colorInt = ReaderMarkingRepository.colorToInt(color);
+  private toStyleJson(effect: ReaderMarkingEffect, color: string): string {
+    const colorInt = this.colorToInt(color);
     let style: MarkingStyle;
     if (effect === 'wave') {
       style = { underlineMode: 3, underlineColor: colorInt };
@@ -160,23 +167,23 @@ export class ReaderMarkingRepository {
   }
 
   /** styleJson → 本地 effect + color，是 toStyleJson 的逆运算。 */
-  private static fromStyleJson(styleJson: string): StyleResult {
+  private fromStyleJson(styleJson: string): StyleResult {
     let style: MarkingStyle = {};
     try {
       style = JSON.parse(styleJson) as MarkingStyle;
     } catch (_) {
-      return { effect: 'solid', color: ReaderMarkingRepository.intToColor(DEFAULT_COLOR) };
+      return { effect: 'solid', color: this.intToColor(DEFAULT_COLOR) };
     }
     // 与上游 fromStyle 同序判断：字体色优先，其次背景色，最后按下划线模式
     if (style.textColor !== undefined) {
-      return { effect: 'text', color: ReaderMarkingRepository.intToColor(style.textColor) };
+      return { effect: 'text', color: this.intToColor(style.textColor) };
     }
     if (style.bgColor !== undefined) {
-      return { effect: 'background', color: ReaderMarkingRepository.intToColor(style.bgColor | 0xFF000000) };
+      return { effect: 'background', color: this.intToColor(style.bgColor | 0xFF000000) };
     }
     const color = style.underlineColor !== undefined
-      ? ReaderMarkingRepository.intToColor(style.underlineColor)
-      : ReaderMarkingRepository.intToColor(DEFAULT_COLOR);
+      ? this.intToColor(style.underlineColor)
+      : this.intToColor(DEFAULT_COLOR);
     const mode = style.underlineMode ?? 1;
     if (mode === 3) { return { effect: 'wave', color: color }; }
     if (mode === 2) { return { effect: 'dashed', color: color }; }
@@ -186,7 +193,7 @@ export class ReaderMarkingRepository {
   }
 
   /** anchorJson → 锚点字段；解析失败返回空锚点，由调用方按无效记录跳过。 */
-  private static fromAnchorJson(anchorJson: string): MarkingAnchor | undefined {
+  private fromAnchorJson(anchorJson: string): MarkingAnchor | undefined {
     try {
       const anchor = JSON.parse(anchorJson) as MarkingAnchor;
       if (typeof anchor.chapterIndex !== 'number' || typeof anchor.selectedText !== 'string') {
@@ -199,14 +206,14 @@ export class ReaderMarkingRepository {
   }
 
   /** 表行 → 界面模型；锚点 JSON 解析失败时返回 undefined，由调用方跳过。 */
-  private static toModel(row: BookMarking): ReaderMarking | undefined {
-    const anchor = ReaderMarkingRepository.fromAnchorJson(row.anchorJson);
+  private toModel(row: BookMarking): ReaderMarking | undefined {
+    const anchor = this.fromAnchorJson(row.anchorJson);
     if (anchor === undefined) { return undefined; }
-    const style = ReaderMarkingRepository.fromStyleJson(row.styleJson ?? '');
+    const style = this.fromStyleJson(row.styleJson ?? '');
     const chapterPosition = anchor.chapterPosition ?? 0;
     return {
       id: row.id,
-      bookId: ReaderMarkingRepository.bookIdFromBookUrl(row.bookUrl),
+      bookId: this.bookIdFromBookUrl(row.bookUrl),
       bookName: row.bookName,
       bookAuthor: row.bookAuthor,
       bookUrl: row.bookUrl,
@@ -234,13 +241,13 @@ export class ReaderMarkingRepository {
    * `BookRepository.bookIdFromUrl`：取文件名末段、去掉最后一个 `.` 及之后。
    * 早先这里只去 `.txt`，epub/pdf 等书的划线 bookId 带着扩展名、与 `Book.id` 对不上。
    */
-  private static bookIdFromBookUrl(bookUrl: string): string {
+  private bookIdFromBookUrl(bookUrl: string): string {
     if (bookUrl.length === 0) { return ''; }
-    return BookRepository.bookIdFromUrl(bookUrl);
+    return this.book.bookIdFromUrl(bookUrl);
   }
 
   /** `#RRGGBB` / `#AARRGGBB` 转 ARGB 整数；解析失败回退默认绿色。 */
-  private static colorToInt(color: string): number {
+  private colorToInt(color: string): number {
     const hex = color.startsWith('#') ? color.substring(1) : color;
     if (hex.length === 6) {
       const parsed = Number.parseInt(hex, 16);
@@ -254,13 +261,13 @@ export class ReaderMarkingRepository {
   }
 
   /** ARGB 整数转 `#RRGGBB`（丢弃 alpha，与本地 color 的存储形态一致）。 */
-  private static intToColor(value: number): string {
+  private intToColor(value: number): string {
     const rgb = (value & 0x00FFFFFF) >>> 0;
     return `#${rgb.toString(16).padStart(6, '0').toUpperCase()}`;
   }
 
   /** 与上游 normalizeProcessText 同口径：逐行去首尾空白（含全角空格）后用 \n 连接。 */
-  private static normalizeProcessText(text: string): string {
+  private normalizeProcessText(text: string): string {
     return text.split('\n')
       .map((line: string) => line.replace(/^[\s\u3000]+|[\s\u3000]+$/g, ''))
       .join('\n')
@@ -268,7 +275,7 @@ export class ReaderMarkingRepository {
   }
 
   /** 上游 normalizedTextHash 用 MD5；匹配不依赖它，但字段需有值。 */
-  private static md5Hex(text: string): string {
+  private md5Hex(text: string): string {
     try {
       const md = cryptoFramework.createMd('MD5');
       md.updateSync({ data: new Uint8Array(new util.TextEncoder().encodeInto(text)) });
@@ -288,9 +295,9 @@ export class ReaderMarkingRepository {
    * 搬迁与 DB 回退共用；effect 不在白名单的（如已删除的 double）按 solid 收下，
    * 否则老数据会整条丢失。
    */
-  private static async loadFromPreferences(context: Context): Promise<ReaderMarking[]> {
+  private async loadFromPreferences(context: Context): Promise<ReaderMarking[]> {
     try {
-      const store = await preferences.getPreferences(context, ReaderMarkingRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       const value = await store.get('records', 'v1\n');
       if (typeof value !== 'string' || !value.startsWith('v1\n')) { return []; }
       const records: ReaderMarking[] = [];
@@ -312,7 +319,7 @@ export class ReaderMarkingRepository {
             !Number.isInteger(endPosition) || endPosition <= chapterPosition ||
             !Number.isFinite(createdAt) || createdAt <= 0 || !Number.isFinite(updatedAt)) { continue; }
           // 已删除的 'double' 按 solid 收下，避免老数据丢失
-          const effect: ReaderMarkingEffect = ReaderMarkingRepository.effects.includes(
+          const effect: ReaderMarkingEffect = this.effects.includes(
             rawEffect as ReaderMarkingEffect) ? rawEffect as ReaderMarkingEffect : 'solid';
           records.push({
             id: decodeURIComponent(fields[0]),

@@ -5,6 +5,7 @@ import { ReaderBookmark } from '../../../main/ets/model/ReaderBookmark';
 import { BookRepository } from '../../../main/ets/data/BookRepository';
 import { ReaderBookmarkImporter, BookmarkImportOutcome } from '../../../main/ets/data/ReaderBookmarkImporter';
 import { ReaderBookmarkRepository } from '../../../main/ets/data/ReaderBookmarkRepository';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
  * 备份导入书签链路的端到端验证（不点 UI）。
@@ -50,7 +51,7 @@ export default function readerBookmarkImportTest(): void {
   describe('ReaderBookmarkImport', (): void => {
     it('备份书签落库后能原样读回', 0, async (): Promise<void> => {
       const context = await resolveContext();
-      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      const books: Book[] = await appContainer().book.loadImportedBooks(context);
       if (books.length === 0) {
         console.info('ReaderBookmarkImport: 书库为空，跳过');
         return;
@@ -58,7 +59,7 @@ export default function readerBookmarkImportTest(): void {
       const book = books[0];
       if (book === undefined) { return; }
       // 备份前的现场，用例结束后还原
-      const original: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      const original: ReaderBookmark[] = await appContainer().readerBookmark.load(context);
 
       const json = bookmarkRecordJson(book.title, book.author, book.contentPath ?? '', 1700000000000);
       const outcome: BookmarkImportOutcome = { added: 0, updated: 0, skipped: 0 };
@@ -66,8 +67,8 @@ export default function readerBookmarkImportTest(): void {
       expect(outcome.added).assertEqual(1);
       expect(outcome.skipped).assertEqual(0);
 
-      await ReaderBookmarkRepository.save(context, merged);
-      const loaded: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      await appContainer().readerBookmark.save(context, merged);
+      const loaded: ReaderBookmark[] = await appContainer().readerBookmark.load(context);
       expect(loaded.length).assertEqual(1);
       const first = loaded[0];
       expect(first !== undefined).assertTrue();
@@ -79,19 +80,19 @@ export default function readerBookmarkImportTest(): void {
         expect(first.bookId.length > 0).assertTrue();
       }
       // 还原现场
-      await ReaderBookmarkRepository.save(context, original);
+      await appContainer().readerBookmark.save(context, original);
     });
 
     it('bookUrl 为空的备份记录落库后回填本地路径，bookId 不为空', 0, async (): Promise<void> => {
       const context = await resolveContext();
-      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      const books: Book[] = await appContainer().book.loadImportedBooks(context);
       if (books.length === 0) {
         console.info('ReaderBookmarkImport: 书库为空，跳过');
         return;
       }
       const book = books[0];
       if (book === undefined) { return; }
-      const original: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      const original: ReaderBookmark[] = await appContainer().readerBookmark.load(context);
 
       // Android 导出的 bookmark.json 里 bookUrl 就是空串
       const json = bookmarkRecordJson(book.title, book.author, '', 1700000001000);
@@ -99,8 +100,8 @@ export default function readerBookmarkImportTest(): void {
       const merged = ReaderBookmarkImporter.mergeBookmarks(json, books, [], outcome);
       expect(outcome.added).assertEqual(1);
 
-      await ReaderBookmarkRepository.save(context, merged);
-      const loaded: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      await appContainer().readerBookmark.save(context, merged);
+      const loaded: ReaderBookmark[] = await appContainer().readerBookmark.load(context);
       expect(loaded.length).assertEqual(1);
       const first = loaded[0];
       if (first !== undefined) {
@@ -109,12 +110,12 @@ export default function readerBookmarkImportTest(): void {
         expect(first.bookId).assertEqual(book.id);
         expect(first.bookUrl.length > 0).assertTrue();
       }
-      await ReaderBookmarkRepository.save(context, original);
+      await appContainer().readerBookmark.save(context, original);
     });
 
     it('匹配不到本地书的记录计入 skipped', 0, async (): Promise<void> => {
       const context = await resolveContext();
-      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      const books: Book[] = await appContainer().book.loadImportedBooks(context);
       const json = bookmarkRecordJson('这本本地绝对没有的书名', '未知作者', '', 1700000002000);
       const outcome: BookmarkImportOutcome = { added: 0, updated: 0, skipped: 0 };
       const merged = ReaderBookmarkImporter.mergeBookmarks(json, books, [], outcome);
@@ -125,29 +126,29 @@ export default function readerBookmarkImportTest(): void {
 
     it('非 txt 书的书签 bookId 不带扩展名，与 Book.id 一致', 0, async (): Promise<void> => {
       const context = await resolveContext();
-      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      const books: Book[] = await appContainer().book.loadImportedBooks(context);
       if (books.length === 0) {
         console.info('ReaderBookmarkImport: 书库为空，跳过');
         return;
       }
       const book = books[0];
       if (book === undefined) { return; }
-      const original: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      const original: ReaderBookmark[] = await appContainer().readerBookmark.load(context);
 
       // 无论这本书是 .txt 还是 .epub，导入器回填的 bookUrl 经 bookIdFromUrl
       // 反推后都必须等于 Book.id（后者同样走 bookIdFromUrl，口径统一）。
       const json = bookmarkRecordJson(book.title, book.author, '', 1700000003000);
       const outcome: BookmarkImportOutcome = { added: 0, updated: 0, skipped: 0 };
       const merged = ReaderBookmarkImporter.mergeBookmarks(json, books, [], outcome);
-      await ReaderBookmarkRepository.save(context, merged);
-      const loaded: ReaderBookmark[] = await ReaderBookmarkRepository.load(context);
+      await appContainer().readerBookmark.save(context, merged);
+      const loaded: ReaderBookmark[] = await appContainer().readerBookmark.load(context);
       const first = loaded[0];
       if (first !== undefined) {
         expect(first.bookId).assertEqual(book.id);
         // 交叉验证：bookId 里不该残留点号（即没把扩展名带进来）
         expect(first.bookId.indexOf('.') < 0).assertTrue();
       }
-      await ReaderBookmarkRepository.save(context, original);
+      await appContainer().readerBookmark.save(context, original);
     });
   });
 }

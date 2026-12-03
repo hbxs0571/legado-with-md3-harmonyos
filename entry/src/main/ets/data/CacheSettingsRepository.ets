@@ -84,42 +84,42 @@ export function copyCacheSettings(settings: CacheSettings): CacheSettings {
 }
 
 export class CacheSettingsRepository {
-  private static readonly preferenceName: string = 'legado_cache_settings';
-  private static cached: CacheSettings = copyCacheSettings(DEFAULT_CACHE_SETTINGS);
+  private readonly preferenceName: string = 'legado_cache_settings';
+  private cached: CacheSettings = copyCacheSettings(DEFAULT_CACHE_SETTINGS);
 
   /** 启动时读一次；BookRepository 的正文缓存上限依赖这里的 bookContentCacheBytes。 */
-  static async load(context: Context): Promise<CacheSettings> {
-    const store = await preferences.getPreferences(context, CacheSettingsRepository.preferenceName);
+  async load(context: Context): Promise<CacheSettings> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
     const next = copyCacheSettings(DEFAULT_CACHE_SETTINGS);
-    next.httpCacheSeconds = await CacheSettingsRepository.readInt(store, 'httpCacheSeconds', next.httpCacheSeconds);
-    next.preloadChapterCount = await CacheSettingsRepository.readInt(store, 'preloadChapterCount', next.preloadChapterCount);
-    next.coverCacheBytes = await CacheSettingsRepository.readInt(store, 'coverCacheBytes', next.coverCacheBytes);
-    next.imageCacheBytes = await CacheSettingsRepository.readInt(store, 'imageCacheBytes', next.imageCacheBytes);
-    next.clearCacheOnExit = await CacheSettingsRepository.readBoolean(store, 'clearCacheOnExit', next.clearCacheOnExit);
-    next.updateSearchThreads = await CacheSettingsRepository.readInt(store, 'updateSearchThreads', next.updateSearchThreads);
-    next.bookDownloadThreads = await CacheSettingsRepository.readInt(store, 'bookDownloadThreads', next.bookDownloadThreads);
-    next.preloadBehind = await CacheSettingsRepository.readInt(store, 'preloadBehind', next.preloadBehind);
-    next.preloadAhead = await CacheSettingsRepository.readInt(store, 'preloadAhead', next.preloadAhead);
-    next.imageDrawCacheMb = await CacheSettingsRepository.readInt(store, 'imageDrawCacheMb', next.imageDrawCacheMb);
-    next.comicKeepCount = await CacheSettingsRepository.readInt(store, 'comicKeepCount', next.comicKeepCount);
-    next.bookContentCacheMb = await CacheSettingsRepository.readInt(store, 'bookContentCacheMb', next.bookContentCacheMb);
-    next.userAgent = await CacheSettingsRepository.readString(store, 'userAgent', next.userAgent);
-    next.cronetEnabled = await CacheSettingsRepository.readBoolean(store, 'cronetEnabled', next.cronetEnabled);
+    next.httpCacheSeconds = await this.readInt(store, 'httpCacheSeconds', next.httpCacheSeconds);
+    next.preloadChapterCount = await this.readInt(store, 'preloadChapterCount', next.preloadChapterCount);
+    next.coverCacheBytes = await this.readInt(store, 'coverCacheBytes', next.coverCacheBytes);
+    next.imageCacheBytes = await this.readInt(store, 'imageCacheBytes', next.imageCacheBytes);
+    next.clearCacheOnExit = await this.readBoolean(store, 'clearCacheOnExit', next.clearCacheOnExit);
+    next.updateSearchThreads = await this.readInt(store, 'updateSearchThreads', next.updateSearchThreads);
+    next.bookDownloadThreads = await this.readInt(store, 'bookDownloadThreads', next.bookDownloadThreads);
+    next.preloadBehind = await this.readInt(store, 'preloadBehind', next.preloadBehind);
+    next.preloadAhead = await this.readInt(store, 'preloadAhead', next.preloadAhead);
+    next.imageDrawCacheMb = await this.readInt(store, 'imageDrawCacheMb', next.imageDrawCacheMb);
+    next.comicKeepCount = await this.readInt(store, 'comicKeepCount', next.comicKeepCount);
+    next.bookContentCacheMb = await this.readInt(store, 'bookContentCacheMb', next.bookContentCacheMb);
+    next.userAgent = await this.readString(store, 'userAgent', next.userAgent);
+    next.cronetEnabled = await this.readBoolean(store, 'cronetEnabled', next.cronetEnabled);
     // MB 是唯一权威滑块值，字节数由它换算；避免两个字段各存一份后不一致。
     next.bookContentCacheBytes = next.bookContentCacheMb * 1024 * 1024;
-    CacheSettingsRepository.cached = copyCacheSettings(next);
+    this.cached = copyCacheSettings(next);
     return copyCacheSettings(next);
   }
 
   /** 同步读缓存；BookRepository 的正文缓存判零在这里取上限。 */
-  static get(): CacheSettings {
-    return copyCacheSettings(CacheSettingsRepository.cached);
+  get(): CacheSettings {
+    return copyCacheSettings(this.cached);
   }
 
-  static async save(context: Context, settings: CacheSettings): Promise<void> {
+  async save(context: Context, settings: CacheSettings): Promise<void> {
     const next = copyCacheSettings(settings);
     next.bookContentCacheBytes = next.bookContentCacheMb * 1024 * 1024;
-    const store = await preferences.getPreferences(context, CacheSettingsRepository.preferenceName);
+    const store = await preferences.getPreferences(context, this.preferenceName);
     await store.put('httpCacheSeconds', next.httpCacheSeconds);
     await store.put('preloadChapterCount', next.preloadChapterCount);
     await store.put('coverCacheBytes', next.coverCacheBytes);
@@ -135,20 +135,20 @@ export class CacheSettingsRepository {
     await store.put('userAgent', next.userAgent);
     await store.put('cronetEnabled', next.cronetEnabled);
     await store.flush();
-    CacheSettingsRepository.cached = copyCacheSettings(next);
+    this.cached = copyCacheSettings(next);
   }
 
-  private static async readInt(store: preferences.Preferences, key: string, fallback: number): Promise<number> {
+  private async readInt(store: preferences.Preferences, key: string, fallback: number): Promise<number> {
     const value = await store.get(key, fallback);
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
-  private static async readBoolean(store: preferences.Preferences, key: string, fallback: boolean): Promise<boolean> {
+  private async readBoolean(store: preferences.Preferences, key: string, fallback: boolean): Promise<boolean> {
     const value = await store.get(key, fallback);
     return value === true;
   }
 
-  private static async readString(store: preferences.Preferences, key: string, fallback: string): Promise<string> {
+  private async readString(store: preferences.Preferences, key: string, fallback: string): Promise<string> {
     const value = await store.get(key, fallback);
     return typeof value === 'string' ? value : fallback;
   }

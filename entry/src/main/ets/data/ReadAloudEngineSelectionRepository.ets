@@ -32,14 +32,14 @@ export const EMPTY_READ_ALOUD_ENGINE_SELECTION: ReadAloudEngineSelection = {
 };
 
 export class ReadAloudEngineSelectionRepository {
-  private static readonly preferenceName: string = 'legado_read_aloud_engine_selection';
+  private readonly preferenceName: string = 'legado_read_aloud_engine_selection';
 
-  static async load(context: Context): Promise<ReadAloudEngineSelection> {
+  async load(context: Context): Promise<ReadAloudEngineSelection> {
     const selection: ReadAloudEngineSelection = {
       engineType: '', engineId: '', speakerId: '', displayName: ''
     };
     try {
-      const store = await preferences.getPreferences(context, ReadAloudEngineSelectionRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       selection.engineType = await store.get('engineType', '') as string;
       selection.engineId = await store.get('engineId', '') as string;
       selection.speakerId = await store.get('speakerId', '') as string;
@@ -50,9 +50,9 @@ export class ReadAloudEngineSelectionRepository {
     return selection;
   }
 
-  static async save(context: Context, selection: ReadAloudEngineSelection): Promise<void> {
+  async save(context: Context, selection: ReadAloudEngineSelection): Promise<void> {
     try {
-      const store = await preferences.getPreferences(context, ReadAloudEngineSelectionRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('engineType', selection.engineType);
       await store.put('engineId', selection.engineId);
       await store.put('speakerId', selection.speakerId);
@@ -68,7 +68,7 @@ export class ReadAloudEngineSelectionRepository {
    * - 系统引擎：engineId 为空时看 engineType 是否也为空；非空时比 engineId；
    * - HTTP / 云引擎：比 engineType 与 engineId 两个字段。
    */
-  static matches(selection: ReadAloudEngineSelection, engineType: string, engineId: string): boolean {
+  matches(selection: ReadAloudEngineSelection, engineType: string, engineId: string): boolean {
     if (engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
       if (engineId.length === 0) {
         return selection.engineType.length === 0;

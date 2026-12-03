@@ -42,6 +42,7 @@ import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterProfile
 } from '../../data/BookKnowledgeRepository';
 import { CharacterAvatarCrop, CharacterAvatarStore } from '../../data/CharacterAvatarStore';
+import { appContainer } from '../../di/AppContainer';
 
 /** 头像直径（上游 `Box(size = 72.dp)`）。 */
 const HEADER_AVATAR_SIZE: number = 72;
@@ -153,7 +154,7 @@ export struct CharacterDetailPage {
   private load(): void {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
-    BookKnowledgeRepository.getCharacterProfile(context, this.bookUrl, this.characterId)
+    appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, this.characterId)
       .then((profile: CharacterProfile | undefined) => {
         if (profile === undefined) {
           this.toast('加载人物失败');
@@ -172,7 +173,7 @@ export struct CharacterDetailPage {
         next.personality = profile.personality;
         next.summary = profile.summary;
         this.uiState = next;
-        return BookKnowledgeRepository.getCharacterEvents(context, this.bookUrl, profile.id, undefined, 30)
+        return appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, profile.id, undefined, 30)
           .then((events) => {
             const eventUi: CharacterEventUi[] = events.map((event): CharacterEventUi => {
               const title: string = CharacterDetailPage.joinNonBlank(' · ',
@@ -187,10 +188,10 @@ export struct CharacterDetailPage {
             withEvents.events = eventUi;
             withEvents.isLoading = false;
             this.uiState = withEvents;
-            return BookKnowledgeRepository.getCharacterRelations(context, this.bookUrl, profile.id, 80);
+            return appContainer().bookKnowledge.getCharacterRelations(context, this.bookUrl, profile.id, 80);
           })
           .then((relations) => {
-            return BookKnowledgeRepository.getCharacterProfiles(context, this.bookUrl, 80)
+            return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 80)
               .then((profiles: CharacterProfile[]) => {
                 const nameMap: Map<string, string> = new Map<string, string>();
                 for (const item of profiles) { nameMap.set(item.id, item.name); }
@@ -322,7 +323,7 @@ export struct CharacterDetailPage {
     const saving: CharacterDetailUiState = this.copyState();
     saving.isSaving = true;
     this.uiState = saving;
-    BookKnowledgeRepository.upsertCharacterProfile(context, profile)
+    appContainer().bookKnowledge.upsertCharacterProfile(context, profile)
       .then(() => {
         const done: CharacterDetailUiState = this.copyState();
         done.isSaving = false;
@@ -370,7 +371,7 @@ export struct CharacterDetailPage {
       createdAt: now,
       updatedAt: now
     };
-    BookKnowledgeRepository.upsertCharacterProfile(context, profile)
+    appContainer().bookKnowledge.upsertCharacterProfile(context, profile)
       .then(() => {
         const done: CharacterDetailUiState = this.copyState();
         done.characterId = profile.id;
@@ -386,15 +387,15 @@ export struct CharacterDetailPage {
     const characterId: string = this.uiState.characterId;
     if (characterId.length === 0) { return; }
     const avatarUri: string = this.uiState.avatarUri;
-    const chain: Promise<void> = BookKnowledgeRepository.deleteCharacterProfile(context, this.bookUrl, characterId);
+    const chain: Promise<void> = appContainer().bookKnowledge.deleteCharacterProfile(context, this.bookUrl, characterId);
     chain
       .then(() => {
         if (!this.deleteRelations) { return Promise.resolve(); }
-        return BookKnowledgeRepository.deleteRelationsForCharacter(context, characterId);
+        return appContainer().bookKnowledge.deleteRelationsForCharacter(context, characterId);
       })
       .then(() => {
         if (!this.deleteEvents) { return Promise.resolve(); }
-        return BookKnowledgeRepository.deleteEventsForCharacter(context, this.bookUrl, characterId);
+        return appContainer().bookKnowledge.deleteEventsForCharacter(context, this.bookUrl, characterId);
       })
       .then(() => {
         CharacterAvatarStore.delete(context, avatarUri);

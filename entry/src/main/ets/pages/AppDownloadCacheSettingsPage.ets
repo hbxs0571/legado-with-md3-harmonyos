@@ -11,6 +11,7 @@ import { Book } from '../model/Book';
 import { BookRepository } from '../data/BookRepository';
 import { CacheSettings, DEFAULT_CACHE_SETTINGS, copyCacheSettings, CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { RdbQuery } from '../data/RdbQuery';
+import { appContainer } from '../di/AppContainer';
 @Component
 export struct AppDownloadCacheSettingsPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
@@ -22,7 +23,7 @@ export struct AppDownloadCacheSettingsPage {
   /** 清理缓存要逐本丢掉应用内导入副本（:484）；由 Index 挂载处传入。 */
   @Prop books: Book[] = [];
   /** 7 个滑块与 1 个开关都从偏好读进来，改动即落盘。 */
-  @State cacheSettings: CacheSettings = CacheSettingsRepository.get();
+  @State cacheSettings: CacheSettings = appContainer().cacheSettings.get();
   @State collapsedHeader: boolean = false;
   /** 封面缓存目录大小（MB 文案），进页与清理后各算一次，由 build 直接读取。 */
   @State coverCacheSize: string = '0.0 MB';
@@ -30,14 +31,14 @@ export struct AppDownloadCacheSettingsPage {
 
   aboutToAppear(): void {
     // 启动恢复是异步的，进页时再取一次，保证滑块显示的是偏好里的当前值。
-    this.cacheSettings = CacheSettingsRepository.get();
+    this.cacheSettings = appContainer().cacheSettings.get();
     this.coverCacheSize = this.computeCoverCacheSizeMb();
   }
 
   private saveSettings(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    CacheSettingsRepository.save(context, this.cacheSettings);
+    appContainer().cacheSettings.save(context, this.cacheSettings);
   }
 
   /**
@@ -115,11 +116,11 @@ export struct AppDownloadCacheSettingsPage {
   /** 清理缓存：逐本删应用内导入副本 + 清内存章节行与当前书正文缓存；不删书目。 */
   private clearBookCache(): void {
     this.books.forEach((book: Book) => {
-      try { BookRepository.discardImportedCopy(book); } catch (error) {
+      try { appContainer().book.discardImportedCopy(book); } catch (error) {
         // 单本失败不打断整批；正文缺失的书下次可从原文件恢复。
       }
     });
-    BookRepository.clearChapterCache();
+    appContainer().book.clearChapterCache();
     this.onUnavailableAction('已清理应用内正文副本与章节缓存');
   }
 

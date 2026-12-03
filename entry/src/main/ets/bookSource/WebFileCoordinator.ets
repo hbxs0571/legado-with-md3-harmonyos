@@ -2,6 +2,7 @@ import { Book } from '../model/Book';
 import { BookRepository } from '../data/BookRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { RemoteBookDetail, SourceStageState } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 网页书（webFile）的下载文件清单与分类。
@@ -127,6 +128,6 @@ export class WebFileCoordinator {
       }
     }
     const trimmed = result.trim();
-    return trimmed.length > 0 ? trimmed : `web-file-${BookRepository.md5Encode16(name)}`;
+    return trimmed.length > 0 ? trimmed : `web-file-${appContainer().book.md5Encode16(name)}`;
   }
 }

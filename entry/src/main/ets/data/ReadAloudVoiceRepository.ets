@@ -16,11 +16,11 @@ export interface ReadAloudVoiceImportOutcome {
  * 首次使用返回空集，不自动生成默认数据。
  */
 export class ReadAloudVoiceRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedVoices: ReadAloudVoice[] = [];
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedVoices: ReadAloudVoice[] = [];
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
-  static async load(context: Context): Promise<ReadAloudVoice[]> {
+  async load(context: Context): Promise<ReadAloudVoice[]> {
     let voices: ReadAloudVoice[] = [];
     try {
       voices = await ReadAloudVoiceDao.getVoices(context);
@@ -28,13 +28,13 @@ export class ReadAloudVoiceRepository {
       console.error(`朗读音色读取失败：${error instanceof Error ? error.message : String(error)}`);
       voices = [];
     }
-    ReadAloudVoiceRepository.cachedVoices = ReadAloudVoiceRepository.copyVoices(voices);
-    return ReadAloudVoiceRepository.copyVoices(ReadAloudVoiceRepository.cachedVoices);
+    this.cachedVoices = this.copyVoices(voices);
+    return this.copyVoices(this.cachedVoices);
   }
 
   /** 取当前缓存快照；缓存只在 load() 后非空。 */
-  static getAll(): ReadAloudVoice[] {
-    return ReadAloudVoiceRepository.copyVoices(ReadAloudVoiceRepository.cachedVoices);
+  getAll(): ReadAloudVoice[] {
+    return this.copyVoices(this.cachedVoices);
   }
 
   /**
@@ -42,8 +42,8 @@ export class ReadAloudVoiceRepository {
    * `select count(*) from read_aloud_voices where excluded = 1`。
    * 云 TTS 页用它决定「恢复已排除音色」按钮是否出现（上游 CloudTtsViewModel.kt:167）。
    */
-  static countExcludedVoices(): number {
-    return ReadAloudVoiceRepository.cachedVoices.filter((voice: ReadAloudVoice): boolean =>
+  countExcludedVoices(): number {
+    return this.cachedVoices.filter((voice: ReadAloudVoice): boolean =>
       voice.excluded).length;
   }
 
@@ -53,8 +53,8 @@ export class ReadAloudVoiceRepository {
    * 且 http 音色必须仍能在 httpTTS 里找到对应源（孤儿不算）。
    * 从缓存读，调用方先 load()；`sourceIds` 传当前 httpTTS 的 id 集合。
    */
-  static getEnabledVoices(sourceIds: string[]): ReadAloudVoice[] {
-    const usable = ReadAloudVoiceRepository.cachedVoices.filter((voice: ReadAloudVoice): boolean => {
+  getEnabledVoices(sourceIds: string[]): ReadAloudVoice[] {
+    const usable = this.cachedVoices.filter((voice: ReadAloudVoice): boolean => {
       if (!voice.enabled || !voice.available || voice.excluded) {
         return false;
       }
@@ -63,7 +63,7 @@ export class ReadAloudVoiceRepository {
       }
       return sourceIds.indexOf(voice.engineId) >= 0;
     });
-    return ReadAloudVoiceRepository.copyVoices(usable);
+    return this.copyVoices(usable);
   }
 
   /**
@@ -77,10 +77,10 @@ export class ReadAloudVoiceRepository {
    * 从缓存读而非另开查询，是为了守住任务书给的签名（只有 sourceId、无 context），
    * 与 getAll() 同范式；调用方在批 8 使用前会先 load()。
    */
-  static async listBySource(sourceId: string): Promise<ReadAloudVoice[]> {
-    const voices = ReadAloudVoiceRepository.cachedVoices.filter((voice: ReadAloudVoice): boolean =>
+  async listBySource(sourceId: string): Promise<ReadAloudVoice[]> {
+    const voices = this.cachedVoices.filter((voice: ReadAloudVoice): boolean =>
       voice.engineType === 'http' && voice.engineId === sourceId && !voice.excluded);
-    return ReadAloudVoiceRepository.copyVoices(voices);
+    return this.copyVoices(voices);
   }
 
   /**
@@ -88,7 +88,7 @@ export class ReadAloudVoiceRepository {
    * excluded=1 的行必须读出来（导出要带上），这里不按 excluded 过滤；
    * 孤儿音色由 selectHttp 的子查询排除，避免新包里永远带着死源音色。
    */
-  static async loadHttpVoices(context: Context): Promise<ReadAloudVoice[]> {
+  async loadHttpVoices(context: Context): Promise<ReadAloudVoice[]> {
     let voices: ReadAloudVoice[] = [];
     try {
       voices = await ReadAloudVoiceDao.getHttpVoices(context);
@@ -96,23 +96,23 @@ export class ReadAloudVoiceRepository {
       console.error(`http 音色读取失败：${error instanceof Error ? error.message : String(error)}`);
       voices = [];
     }
-    ReadAloudVoiceRepository.cachedVoices = ReadAloudVoiceRepository.copyVoices(voices);
-    return ReadAloudVoiceRepository.copyVoices(voices);
+    this.cachedVoices = this.copyVoices(voices);
+    return this.copyVoices(voices);
   }
 
   /** 导出为与上游同名的 JSON 数组；字段名逐字对齐实体，不含本地扩展字段。 */
-  static exportVoices(voices: ReadAloudVoice[]): string {
+  exportVoices(voices: ReadAloudVoice[]): string {
     return JSON.stringify(voices, null, 2);
   }
 
   /** 合并导入：同 id 覆盖、其余新增，非法主键计 skipped 后跳过。 */
-  static async importVoices(context: Context, incoming: ReadAloudVoice[]): Promise<ReadAloudVoiceImportOutcome> {
-    const next: ReadAloudVoice[] = ReadAloudVoiceRepository.copyVoices(ReadAloudVoiceRepository.cachedVoices);
+  async importVoices(context: Context, incoming: ReadAloudVoice[]): Promise<ReadAloudVoiceImportOutcome> {
+    const next: ReadAloudVoice[] = this.copyVoices(this.cachedVoices);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((voice: ReadAloudVoice) => {
-      if (!ReadAloudVoiceRepository.isVoice(voice)) {
+      if (!this.isVoice(voice)) {
         skipped += 1;
         return;
       }
@@ -128,13 +128,13 @@ export class ReadAloudVoiceRepository {
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await ReadAloudVoiceRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
-  static save(context: Context, voices: ReadAloudVoice[]): Promise<ReadAloudVoice[]> {
-    const operation = ReadAloudVoiceRepository.saveQueue.then(async (): Promise<ReadAloudVoice[]> => {
+  save(context: Context, voices: ReadAloudVoice[]): Promise<ReadAloudVoice[]> {
+    const operation = this.saveQueue.then(async (): Promise<ReadAloudVoice[]> => {
       try {
         await RdbQuery.inTransaction(context, async (): Promise<void> => {
           await ReadAloudVoiceDao.deleteAll(context);
@@ -144,10 +144,10 @@ export class ReadAloudVoiceRepository {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`朗读音色写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      ReadAloudVoiceRepository.cachedVoices = ReadAloudVoiceRepository.copyVoices(voices);
-      return ReadAloudVoiceRepository.copyVoices(voices);
+      this.cachedVoices = this.copyVoices(voices);
+      return this.copyVoices(voices);
     });
-    ReadAloudVoiceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -159,15 +159,15 @@ export class ReadAloudVoiceRepository {
    *    行必须留着，否则下次导入同一个源会把它当成新音色重新插回来）；
    * ③ engineId 已不在 httpTTS 表里的孤儿行不再写回，避免导出永远带着死源音色。
    */
-  static replaceHttpVoices(context: Context, voices: ReadAloudVoice[]): Promise<void> {
-    const operation = ReadAloudVoiceRepository.saveQueue.then(async (): Promise<void> => {
+  replaceHttpVoices(context: Context, voices: ReadAloudVoice[]): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       try {
         const existing = await ReadAloudVoiceDao.getHttpVoices(context);
         const sourceIds = await ReadAloudVoiceDao.getSourceIds(context);
         const incomingIds: string[] = [];
         const merged: ReadAloudVoice[] = [];
         voices.forEach((voice: ReadAloudVoice) => {
-          if (!ReadAloudVoiceRepository.isVoice(voice)) { return; }
+          if (!this.isVoice(voice)) { return; }
           if (incomingIds.indexOf(voice.id) >= 0) { return; }
           incomingIds.push(voice.id);
           merged.push(voice);
@@ -185,13 +185,13 @@ export class ReadAloudVoiceRepository {
       } catch (error) {
         throw new Error(`http 音色写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      ReadAloudVoiceRepository.cachedVoices = [];
+      this.cachedVoices = [];
     });
-    ReadAloudVoiceRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
-  private static copyVoice(voice: ReadAloudVoice): ReadAloudVoice {
+  private copyVoice(voice: ReadAloudVoice): ReadAloudVoice {
     return {
       id: voice.id,
       engineType: voice.engineType,
@@ -210,11 +210,11 @@ export class ReadAloudVoiceRepository {
     };
   }
 
-  private static copyVoices(voices: ReadAloudVoice[]): ReadAloudVoice[] {
-    return voices.map((voice: ReadAloudVoice) => ReadAloudVoiceRepository.copyVoice(voice));
+  private copyVoices(voices: ReadAloudVoice[]): ReadAloudVoice[] {
+    return voices.map((voice: ReadAloudVoice) => this.copyVoice(voice));
   }
 
-  private static isVoice(value: ReadAloudVoice): boolean {
+  private isVoice(value: ReadAloudVoice): boolean {
     return value !== null && value !== undefined && typeof value === 'object' &&
       typeof value.id === 'string' && value.id.length > 0 &&
       typeof value.engineType === 'string' && value.engineType.length > 0;

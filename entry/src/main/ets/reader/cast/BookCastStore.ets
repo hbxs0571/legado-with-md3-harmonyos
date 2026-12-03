@@ -25,6 +25,7 @@ import { CastProfileMirror } from './CastProfileMirror';
 import { CastVoicePicker } from './CastVoicePicker';
 import { VoiceEffectStore } from './VoiceEffectStore';
 import { VoicePoolStore } from './VoicePoolStore';
+import { appContainer } from '../../di/AppContainer';
 
 /** 上游 `BookCastStore.BookCharacterRow`：配音页一行的展示数据。 */
 export interface BookCharacterRow {
@@ -100,7 +101,7 @@ export class BookCastStore {
     }
     // 进页面先把官方档案导进来（官方人物页建的角色，配音页要能看见）。
     await BookCastStore.migrateLegacyProfiles(context, bookUrl);
-    const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+    const characters = await appContainer().castCharacter.getByBook(context, bookUrl);
     const voiceNames: Map<string, string> = BookCastStore.voiceNameMap();
     // 每个角色补一次音色（没选过、池里有可用音色的自动挑一个）。
     const ensured: CastCharacter[] = [];
@@ -111,7 +112,7 @@ export class BookCastStore {
       }
       ensured.push(await CastVoicePicker.ensureVoice(context, character));
     }
-    const assignments = await ChapterRoleAssignmentRepository.getForBook(context, bookUrl);
+    const assignments = await appContainer().chapterRoleAssignment.getForBook(context, bookUrl);
     const chaptersByCharacter: Map<string, Set<number>> = new Map<string, Set<number>>();
     const linesByCharacter: Map<string, number> = new Map<string, number>();
     for (let index = 0; index < assignments.length; index++) {
@@ -164,16 +165,16 @@ export class BookCastStore {
       if (id === undefined) {
         continue;
       }
-      await CastCharacterRepository.setSortOrder(context, id, index + 1);
+      await appContainer().castCharacter.setSortOrder(context, id, index + 1);
     }
     const ordered: Set<string> = new Set<string>(characterIds);
-    const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+    const characters = await appContainer().castCharacter.getByBook(context, bookUrl);
     for (let index = 0; index < characters.length; index++) {
       const character = characters[index];
       if (character === undefined || ordered.has(character.id) || character.sortOrder === 0) {
         continue;
       }
-      await CastCharacterRepository.setSortOrder(context, character.id, 0);
+      await appContainer().castCharacter.setSortOrder(context, character.id, 0);
     }
   }
 
@@ -184,7 +185,7 @@ export class BookCastStore {
     // `voicePoolMap` 返回「音色 id -> 所属可用池名集合」（一个音色可以同时在多个池里），
     // 不是单个池名，所以这里必须是 Set 而不是 string。
     const poolOf: Map<string, Set<string>> = await VoicePoolStore.voicePoolMap(context);
-    const voices = ReadAloudVoiceRepository.getEnabledVoices(BookCastStore.httpSourceIds(context));
+    const voices = appContainer().readAloudVoice.getEnabledVoices(BookCastStore.httpSourceIds(context));
     const candidates: CastVoiceCandidate[] = [];
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -198,7 +199,7 @@ export class BookCastStore {
         poolNames: poolSet === undefined ? [] : Array.from(poolSet)
       });
     }
-    const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+    const characters = await appContainer().castCharacter.getByBook(context, bookUrl);
     const characterCandidates: CastEditBundleCharacter[] = [];
     for (let index = 0; index < characters.length; index++) {
       const character = characters[index];
@@ -224,7 +225,7 @@ export class BookCastStore {
    */
   static async updateCharacter(context: Context, bookUrl: string, characterId: string, name: string,
     poolLabel: string, voiceId: string, voiceEffect: string): Promise<boolean> {
-    const character = await CastCharacterRepository.getById(context, characterId);
+    const character = await appContainer().castCharacter.getById(context, characterId);
     if (character === undefined || character.bookUrl !== bookUrl) {
       return false;
     }
@@ -237,7 +238,7 @@ export class BookCastStore {
     if (trimmed !== character.name || pool !== character.poolLabel) {
       // 上游 `BookCastStore.kt:137` 用 `.any { it.id != characterId && it.poolLabel == pool }`
       // 判撞名；DAO 的 getByName 按上游返回同名列表，所以这里也按列表判。
-      const sameName = await CastCharacterRepository.getByName(context, bookUrl, trimmed);
+      const sameName = await appContainer().castCharacter.getByName(context, bookUrl, trimmed);
       if (sameName.some((item: CastCharacter) => item.id !== characterId && item.poolLabel === pool)) {
         return false;
       }
@@ -255,13 +256,13 @@ export class BookCastStore {
       updatedAt: now
     };
     const ensured = await CastVoicePicker.ensureVoice(context, next);
-    await CastCharacterRepository.update(context, ensured);
+    await appContainer().castCharacter.update(context, ensured);
     await CastProfileMirror.ensure(context, ensured);
     // 变声器变了要让朗读侧的字符快照失效，否则新变声要等重启。
     if (ensured.voiceEffect !== character.voiceEffect) {
       VoiceEffectStore.invalidateCharacters();
     }
-    await ChapterRoleAssignmentRepository.updateForCharacter(context, bookUrl, ensured.id, ensured.name,
+    await appContainer().chapterRoleAssignment.updateForCharacter(context, bookUrl, ensured.id, ensured.name,
       ensured.poolLabel, now);
     // 无条件把用户绑定拉回当前这一份（用户手选的音色以这里为准）。
     await CastVoicePicker.bindUserVoice(context, ensured);
@@ -276,7 +277,7 @@ export class BookCastStore {
   /** 上游 `BookCastStore.updateBubble`：改一个角色的气泡规则。 */
   static async updateBubble(context: Context, bookUrl: string, characterId: string,
     bubbleJson: string): Promise<boolean> {
-    const character = await CastCharacterRepository.getById(context, characterId);
+    const character = await appContainer().castCharacter.getById(context, characterId);
     if (character === undefined || character.bookUrl !== bookUrl) {
       return false;
     }
@@ -295,7 +296,7 @@ export class BookCastStore {
       createdAt: character.createdAt,
       updatedAt: Date.now()
     };
-    await CastCharacterRepository.update(context, next);
+    await appContainer().castCharacter.update(context, next);
     BookCastStore.revision += 1;
     return true;
   }
@@ -312,7 +313,7 @@ export class BookCastStore {
       return false;
     }
     const pool = poolLabel.trim().substring(0, 12);
-    const sameName = await CastCharacterRepository.getByNameAndPool(context, bookUrl, trimmed, pool);
+    const sameName = await appContainer().castCharacter.getByNameAndPool(context, bookUrl, trimmed, pool);
     if (sameName !== undefined) {
       return false;
     }
@@ -329,7 +330,7 @@ export class BookCastStore {
       createdAt: now,
       updatedAt: now
     };
-    await CastCharacterRepository.insertIgnore(context, character);
+    await appContainer().castCharacter.insertIgnore(context, character);
     const ensured = await CastVoicePicker.ensureVoice(context, character);
     await CastProfileMirror.ensure(context, ensured);
     await CastVoicePicker.bindUserVoice(context, ensured);
@@ -345,8 +346,8 @@ export class BookCastStore {
    */
   static async deleteCharacter(context: Context, bookUrl: string, characterId: string,
     name: string | undefined): Promise<void> {
-    const character = await CastCharacterRepository.getById(context, characterId);
-    const profileById = await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, characterId);
+    const character = await appContainer().castCharacter.getById(context, characterId);
+    const profileById = await appContainer().bookKnowledge.getCharacterProfile(context, bookUrl, characterId);
     const doomedName = name !== undefined && name.length > 0
       ? name
       : (character !== undefined ? character.name : (profileById !== undefined ? profileById.name : ''));
@@ -356,7 +357,7 @@ export class BookCastStore {
       profileIds.push(profileById.id);
     }
     if (doomedName.length > 0) {
-      const profiles = await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 500);
+      const profiles = await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 500);
       for (let index = 0; index < profiles.length; index++) {
         const profile = profiles[index];
         if (profile !== undefined && profile.bookUrl === bookUrl && profile.name === doomedName &&
@@ -370,9 +371,9 @@ export class BookCastStore {
       if (profileId === undefined) {
         continue;
       }
-      await BookKnowledgeRepository.deleteRelationsForCharacter(context, profileId);
-      await BookKnowledgeRepository.deleteEventsForCharacter(context, bookUrl, profileId);
-      await BookKnowledgeRepository.deleteCharacterProfile(context, bookUrl, profileId);
+      await appContainer().bookKnowledge.deleteRelationsForCharacter(context, profileId);
+      await appContainer().bookKnowledge.deleteEventsForCharacter(context, bookUrl, profileId);
+      await appContainer().bookKnowledge.deleteCharacterProfile(context, bookUrl, profileId);
     }
     // ② 音色绑定（角色行 id 与档案 id 两套都要清）。
     if (character !== undefined) {
@@ -398,14 +399,14 @@ export class BookCastStore {
     }
     // ④ 角色行本身，以及同书同名的其他行（旧数据里可能留了多份）。
     if (character !== undefined) {
-      await CastCharacterRepository.delete(context, character.id);
+      await appContainer().castCharacter.delete(context, character.id);
     }
     if (doomedName.length > 0) {
-      const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+      const characters = await appContainer().castCharacter.getByBook(context, bookUrl);
       for (let index = 0; index < characters.length; index++) {
         const row = characters[index];
         if (row !== undefined && row.name === doomedName && row.id !== characterId) {
-          await CastCharacterRepository.delete(context, row.id);
+          await appContainer().castCharacter.delete(context, row.id);
           VoiceEffectStore.forgetCharacter(row.id);
         }
       }
@@ -425,14 +426,14 @@ export class BookCastStore {
       return false;
     }
     const pool = poolLabel.trim().substring(0, 12);
-    const character = await CastCharacterRepository.getById(context, profileId);
+    const character = await appContainer().castCharacter.getById(context, profileId);
     if (character === undefined || character.bookUrl !== bookUrl) {
       return false;
     }
     if (character.name === trimmed && character.poolLabel === pool) {
       return false;
     }
-    const sameName = await CastCharacterRepository.getByName(context, bookUrl, trimmed);
+    const sameName = await appContainer().castCharacter.getByName(context, bookUrl, trimmed);
     if (sameName.some((item: CastCharacter) => item.id !== character.id && item.poolLabel === pool)) {
       return false;
     }
@@ -450,8 +451,8 @@ export class BookCastStore {
       updatedAt: now
     };
     const ensured = await CastVoicePicker.ensureVoice(context, next);
-    await CastCharacterRepository.update(context, ensured);
-    await ChapterRoleAssignmentRepository.updateForCharacter(context, bookUrl, ensured.id, ensured.name,
+    await appContainer().castCharacter.update(context, ensured);
+    await appContainer().chapterRoleAssignment.updateForCharacter(context, bookUrl, ensured.id, ensured.name,
       ensured.poolLabel, now);
     BookCastStore.revision += 1;
     return true;
@@ -467,7 +468,7 @@ export class BookCastStore {
     if (bookUrl.length === 0) {
       return;
     }
-    const profiles = await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 500);
+    const profiles = await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 500);
     const active: CharacterProfile[] = [];
     for (let index = 0; index < profiles.length; index++) {
       const profile = profiles[index];
@@ -478,7 +479,7 @@ export class BookCastStore {
     if (active.length === 0) {
       return;
     }
-    const existing = await CastCharacterRepository.getByBook(context, bookUrl);
+    const existing = await appContainer().castCharacter.getByBook(context, bookUrl);
     const byId: Map<string, CastCharacter> = new Map<string, CastCharacter>();
     for (let index = 0; index < existing.length; index++) {
       const row = existing[index];
@@ -497,7 +498,7 @@ export class BookCastStore {
       const row = byId.get(profile.id);
       if (row === undefined) {
         const voiceId = await BookCastStore.boundVoiceId(context, bookUrl, profile.id);
-        await CastCharacterRepository.insertIgnore(context, {
+        await appContainer().castCharacter.insertIgnore(context, {
           id: profile.id,
           bookUrl: bookUrl,
           name: profile.name,
@@ -519,11 +520,11 @@ export class BookCastStore {
       if (trimmed === row.name && pool === row.poolLabel) {
         continue;
       }
-      const clash = await CastCharacterRepository.getByName(context, bookUrl, trimmed);
+      const clash = await appContainer().castCharacter.getByName(context, bookUrl, trimmed);
       if (clash.some((item: CastCharacter) => item.id !== row.id && item.poolLabel === pool)) {
         continue;
       }
-      await CastCharacterRepository.update(context, {
+      await appContainer().castCharacter.update(context, {
         id: row.id,
         bookUrl: row.bookUrl,
         name: trimmed,
@@ -535,7 +536,7 @@ export class BookCastStore {
         createdAt: row.createdAt,
         updatedAt: now
       });
-      await ChapterRoleAssignmentRepository.updateForCharacter(context, bookUrl, row.id, trimmed, pool, now);
+      await appContainer().chapterRoleAssignment.updateForCharacter(context, bookUrl, row.id, trimmed, pool, now);
       changed = true;
     }
     await CastProfileMirror.backfillAll(context, bookUrl);
@@ -547,7 +548,7 @@ export class BookCastStore {
   /** 音色 id → 显示名（只取已启用的那批，与上游 `readAloudVoiceDao.getVoices()` 同口径）。 */
   private static voiceNameMap(): Map<string, string> {
     const names: Map<string, string> = new Map<string, string>();
-    const voices: ReadAloudVoice[] = ReadAloudVoiceRepository.getAll();
+    const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
       if (voice !== undefined) {
@@ -559,7 +560,7 @@ export class BookCastStore {
 
   /** 当前 httpTTS 源 id 集合（`getEnabledVoices` 用它剔掉孤儿音色）。 */
   private static httpSourceIds(context: Context): string[] {
-    const voices: ReadAloudVoice[] = ReadAloudVoiceRepository.getAll();
+    const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
     const ids: string[] = [];
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];

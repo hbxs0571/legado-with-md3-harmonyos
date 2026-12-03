@@ -7,6 +7,7 @@ import { AppGlyph } from '../AppGlyph';
 import { UiSwitchControl } from '../UiSwitchControl';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../typography/TypographyTokens';
+import { appContainer } from '../../di/AppContainer';
 
 const EDITOR_MENU_WIDTH: number = 220;
 
@@ -104,7 +105,7 @@ export struct GroupEditorSheet {
       return;
     }
     try {
-      const rules = await TagGroupRuleRepository.load(context);
+      const rules = await appContainer().tagGroupRule.load(context);
       const matched = rules.find((rule: TagGroupRule) => rule.groupName === groupName);
       if (matched !== undefined) {
         this.draftRuleEnabled = true;
@@ -169,7 +170,7 @@ export struct GroupEditorSheet {
       return;
     }
     try {
-      const rules = await TagGroupRuleRepository.load(context);
+      const rules = await appContainer().tagGroupRule.load(context);
       const index = rules.findIndex((rule: TagGroupRule) => rule.groupName === groupName);
       const next: TagGroupRule[] = rules.slice(0);
       if (this.draftRuleEnabled && pattern.length > 0) {
@@ -183,7 +184,7 @@ export struct GroupEditorSheet {
       } else {
         return;
       }
-      await TagGroupRuleRepository.save(context, next);
+      await appContainer().tagGroupRule.save(context, next);
     } catch (error) {
       this.onMessage('标签规则保存失败');
     }

@@ -12,6 +12,7 @@ import { GroupSlot, PoolSlot, VoicePoolRepository } from '../../data/VoicePoolRe
 import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
 import { CastGroupRow, CastPoolRow, castGroupRow, castPoolRow } from './CastPoolModels';
 import { VoiceEffectStore } from './VoiceEffectStore';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 正则角色（规则 + 分组树）的业务层，逐条对应上游
@@ -68,7 +69,7 @@ export class RegexCastStore {
    * - `usable = 父级 usable && 自己 enabled`，父级关掉等于整棵子树停用。
    */
   static async listGroups(context: Context): Promise<CastGroupRow[]> {
-    const groups = await RegexCastRepository.getGroups(context);
+    const groups = await appContainer().regexCast.getGroups(context);
     const byId: Map<string, RegexCastGroup> = new Map<string, RegexCastGroup>();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
@@ -184,7 +185,7 @@ export class RegexCastStore {
 
   /** 全部规则（按 order、id 排序）。 */
   static async all(context: Context): Promise<RegexCastRule[]> {
-    return RegexCastRepository.all(context);
+    return appContainer().regexCast.all(context);
   }
 
   // ===== 规则增删改 =====
@@ -206,22 +207,22 @@ export class RegexCastStore {
     if (trimmed.id === 0) {
       trimmed.createdAt = rule.createdAt > 0 ? rule.createdAt : now;
       trimmed.updatedAt = now;
-      return RegexCastRepository.insert(context, trimmed);
+      return appContainer().regexCast.insert(context, trimmed);
     }
     trimmed.createdAt = rule.createdAt;
     trimmed.updatedAt = now;
-    await RegexCastRepository.update(context, trimmed);
+    await appContainer().regexCast.update(context, trimmed);
     return trimmed.id;
   }
 
   /** 删除一条规则（上游 `delete`）。 */
   static async delete(context: Context, id: number): Promise<void> {
-    await RegexCastRepository.delete(context, id);
+    await appContainer().regexCast.delete(context, id);
   }
 
   /** 启用/停用一条规则（上游 `setEnabled`）。 */
   static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
-    await RegexCastRepository.setEnabled(context, id, enabled);
+    await appContainer().regexCast.setEnabled(context, id, enabled);
   }
 
   /**
@@ -232,7 +233,7 @@ export class RegexCastStore {
    */
   static async saveSlots(context: Context, ruleSlots: PoolSlot[],
     groupSlots: GroupSlot[]): Promise<void> {
-    await RegexCastRepository.saveSlots(context, ruleSlots, groupSlots);
+    await appContainer().regexCast.saveSlots(context, ruleSlots, groupSlots);
   }
 
   // ===== 分组增删改 =====
@@ -249,13 +250,13 @@ export class RegexCastStore {
     if (trimmed.length === 0) {
       return undefined;
     }
-    const existing = await RegexCastRepository.getGroupByName(context, parentId, trimmed);
+    const existing = await appContainer().regexCast.getGroupByName(context, parentId, trimmed);
     if (existing !== undefined) {
       return existing.id;
     }
     const now = Date.now();
     const id = RegexCastStore.newGroupId();
-    const groups = await RegexCastRepository.getGroups(context);
+    const groups = await appContainer().regexCast.getGroups(context);
     let maxOrder = 0;
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
@@ -263,7 +264,7 @@ export class RegexCastStore {
         maxOrder = group.order;
       }
     }
-    await RegexCastRepository.insertGroup(context, {
+    await appContainer().regexCast.insertGroup(context, {
       id: id,
       name: trimmed,
       parentId: parentId,
@@ -285,18 +286,18 @@ export class RegexCastStore {
     if (trimmed.length === 0) {
       return false;
     }
-    const group = await RegexCastRepository.getGroup(context, id);
+    const group = await appContainer().regexCast.getGroup(context, id);
     if (group === undefined) {
       return false;
     }
     if (group.name === trimmed) {
       return true;
     }
-    const sameName = await RegexCastRepository.getGroupByName(context, group.parentId, trimmed);
+    const sameName = await appContainer().regexCast.getGroupByName(context, group.parentId, trimmed);
     if (sameName !== undefined && sameName.id !== id) {
       return false;
     }
-    await RegexCastRepository.insertGroup(context, {
+    await appContainer().regexCast.insertGroup(context, {
       id: group.id,
       name: trimmed,
       parentId: group.parentId,
@@ -310,7 +311,7 @@ export class RegexCastStore {
 
   /** 启用/停用分组（上游 `setGroupEnabled`，关掉等于整棵子树停用）。 */
   static async setGroupEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
-    await RegexCastRepository.setGroupEnabled(context, id, enabled);
+    await appContainer().regexCast.setGroupEnabled(context, id, enabled);
   }
 
   /**
@@ -323,7 +324,7 @@ export class RegexCastStore {
     if (id === parentId) {
       return false;
     }
-    const groups = await RegexCastRepository.getGroups(context);
+    const groups = await appContainer().regexCast.getGroups(context);
     const byId: Map<string, RegexCastGroup> = new Map<string, RegexCastGroup>();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
@@ -354,7 +355,7 @@ export class RegexCastStore {
     if (guard >= 32) {
       return false;
     }
-    await RegexCastRepository.insertGroup(context, {
+    await appContainer().regexCast.insertGroup(context, {
       id: group.id,
       name: group.name,
       parentId: parentId,
@@ -373,13 +374,13 @@ export class RegexCastStore {
    * **规则本身不删**（用户只是不想要这层组织了）。
    */
   static async deleteGroup(context: Context, id: string): Promise<void> {
-    const group = await RegexCastRepository.getGroup(context, id);
+    const group = await appContainer().regexCast.getGroup(context, id);
     if (group === undefined) {
       return;
     }
-    await RegexCastRepository.moveRulesOutOfGroup(context, id, group.parentId);
-    await RegexCastRepository.moveChildGroupsOutOfGroup(context, id, group.parentId);
-    await RegexCastRepository.deleteGroupById(context, id);
+    await appContainer().regexCast.moveRulesOutOfGroup(context, id, group.parentId);
+    await appContainer().regexCast.moveChildGroupsOutOfGroup(context, id, group.parentId);
+    await appContainer().regexCast.deleteGroupById(context, id);
   }
 
   // ===== 名字索引（给列表副标题与导入导出用） =====
@@ -391,28 +392,28 @@ export class RegexCastStore {
   static async names(context: Context): Promise<RegexCastNames> {
     const poolNames: Map<string, string> = new Map<string, string>();
     const itemNames: Map<string, string> = new Map<string, string>();
-    const voicePools = await VoicePoolRepository.getAll(context);
+    const voicePools = await appContainer().voicePool.getAll(context);
     for (let index = 0; index < voicePools.length; index++) {
       const pool = voicePools[index];
       if (pool !== undefined) {
         poolNames.set(pool.id, pool.name);
       }
     }
-    const bgmPools = await BgmPoolRepository.getPools(context);
+    const bgmPools = await appContainer().bgmPool.getPools(context);
     for (let index = 0; index < bgmPools.length; index++) {
       const pool = bgmPools[index];
       if (pool !== undefined) {
         poolNames.set(pool.id, pool.name);
       }
     }
-    const voices = ReadAloudVoiceRepository.getAll();
+    const voices = appContainer().readAloudVoice.getAll();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
       if (voice !== undefined) {
         itemNames.set(voice.id, voice.displayName);
       }
     }
-    const tracks = await BgmPoolRepository.getAll(context);
+    const tracks = await appContainer().bgmPool.getAll(context);
     for (let index = 0; index < tracks.length; index++) {
       const track = tracks[index];
       if (track !== undefined) {
@@ -443,7 +444,7 @@ export class RegexCastStore {
   /** 这本书是否有启用的规则（上游 `hasRulesFor`）。 */
   static async hasRulesFor(context: Context, bookName: string,
     bookOrigin: string): Promise<boolean> {
-    const rules = await RegexCastRepository.findEnabledForBook(context, bookName, bookOrigin);
+    const rules = await appContainer().regexCast.findEnabledForBook(context, bookName, bookOrigin);
     return rules.length > 0;
   }
 
@@ -461,10 +462,10 @@ export class RegexCastStore {
     // 缓存没填时所有「换音色」规则都会被判成「音色目标在本机找不到」而静默跳过。
     // 朗读链路里 `effectsFor` 可能早于 `buildCueQueue` 那次 load 被调用，所以这里显式刷一次，
     // 不把「谁先 load」这种调用顺序当成隐式前提。
-    await ReadAloudVoiceRepository.load(context);
+    await appContainer().readAloudVoice.load(context);
     const groups = await RegexCastStore.listGroups(context);
     const usableById = RegexCastStore.usableByGroupId(groups);
-    const rules = await RegexCastRepository.findEnabledForBook(context, bookName, bookOrigin);
+    const rules = await appContainer().regexCast.findEnabledForBook(context, bookName, bookOrigin);
     const effects: RegexCastEffect[] = [];
     const skipped: RegexCastSkip[] = [];
     for (let index = 0; index < rules.length; index++) {
@@ -549,7 +550,7 @@ export class RegexCastStore {
   /** 解析配乐目标（上游 `resolveTrack`）：池内启用、文件还在的配乐里随机一条。 */
   private static async resolveTrack(context: Context,
     rule: RegexCastRule): Promise<string | undefined> {
-    const tracks = await BgmPoolRepository.getAll(context);
+    const tracks = await appContainer().bgmPool.getAll(context);
     const byId: Map<string, BgmTrack> = new Map<string, BgmTrack>();
     for (let index = 0; index < tracks.length; index++) {
       const track = tracks[index];
@@ -574,7 +575,7 @@ export class RegexCastStore {
     if (rule.poolId.length === 0) {
       return undefined;
     }
-    const members = await BgmPoolRepository.getMembers(context, rule.poolId);
+    const members = await appContainer().bgmPool.getMembers(context, rule.poolId);
     const candidates: string[] = [];
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -595,7 +596,7 @@ export class RegexCastStore {
   /** 解析音色目标（上游 `resolveVoice`）：`itemId` 非空直接用，否则池内启用成员里随机。 */
   private static async resolveVoice(context: Context,
     rule: RegexCastRule): Promise<string | undefined> {
-    const voices = ReadAloudVoiceRepository.getAll();
+    const voices = appContainer().readAloudVoice.getAll();
     const byId: Map<string, boolean> = new Map<string, boolean>();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
@@ -609,7 +610,7 @@ export class RegexCastStore {
     if (rule.poolId.length === 0) {
       return undefined;
     }
-    const members = await VoicePoolRepository.getMembers(context, rule.poolId);
+    const members = await appContainer().voicePool.getMembers(context, rule.poolId);
     const candidates: string[] = [];
     for (let index = 0; index < members.length; index++) {
       const member = members[index];

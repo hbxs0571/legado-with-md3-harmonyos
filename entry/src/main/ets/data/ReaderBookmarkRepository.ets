@@ -17,16 +17,23 @@ import { BookRepository } from './BookRepository';
  * preferences 的旧解析逻辑保留在这里：搬迁要用，DB 不可用时 load 也要回退到它。
  */
 export class ReaderBookmarkRepository {
-  private static readonly preferenceName: string = 'legado_reader_bookmarks';
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly book: BookRepository;
 
-  static async load(context: Context): Promise<ReaderBookmark[]> {
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(book: BookRepository) {
+    this.book = book;
+  }
+
+  private readonly preferenceName: string = 'legado_reader_bookmarks';
+  private saveQueue: Promise<void> = Promise.resolve();
+
+  async load(context: Context): Promise<ReaderBookmark[]> {
     try {
       // 上游 BookmarkDao.all 的排序：书名、作者按拼音，再按章节与章内位置。
       const rows = await BookmarkDao.all(context);
       const bookmarks: ReaderBookmark[] = [];
       for (const row of rows) {
-        bookmarks.push(ReaderBookmarkRepository.toModel(row));
+        bookmarks.push(this.toModel(row));
       }
       return bookmarks;
     } catch (error) {
@@ -37,11 +44,11 @@ export class ReaderBookmarkRepository {
     }
   }
 
-  static save(context: Context, bookmarks: ReaderBookmark[]): Promise<void> {
-    const operation = ReaderBookmarkRepository.saveQueue.then(async (): Promise<void> => {
-      await ReaderBookmarkRepository.replaceAll(context, bookmarks);
+  save(context: Context, bookmarks: ReaderBookmark[]): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      await this.replaceAll(context, bookmarks);
     });
-    ReaderBookmarkRepository.saveQueue = operation.catch(() => {});
+    this.saveQueue = operation.catch(() => {});
     return operation;
   }
 
@@ -49,13 +56,13 @@ export class ReaderBookmarkRepository {
    * 搬迁：把 preferences 里的老数据写入 DB。
    * 由 RdbMigration 在它自己的事务里调用；DAO 的写方法会并入外层事务，不会死锁。
    */
-  static async migrateFromPreferences(context: Context): Promise<void> {
-    const bookmarks = await ReaderBookmarkRepository.loadFromPreferences(context);
-    await ReaderBookmarkRepository.replaceAll(context, bookmarks);
+  async migrateFromPreferences(context: Context): Promise<void> {
+    const bookmarks = await this.loadFromPreferences(context);
+    await this.replaceAll(context, bookmarks);
   }
 
   /** 整表重写：先清空再逐条插入。 */
-  private static async replaceAll(context: Context, bookmarks: ReaderBookmark[]): Promise<void> {
+  private async replaceAll(context: Context, bookmarks: ReaderBookmark[]): Promise<void> {
     await BookmarkDao.deleteAll(context);
     // 主键 time 可能撞车（同毫秒创建），用已占用的集合递增消解
     const usedTimes: Set<number> = new Set<number>();
@@ -64,7 +71,7 @@ export class ReaderBookmarkRepository {
       const bookmark = bookmarks[index];
       if (bookmark === undefined) { continue; }
       rows.push({
-        time: ReaderBookmarkRepository.uniqueTime(usedTimes, bookmark.createdAt),
+        time: this.uniqueTime(usedTimes, bookmark.createdAt),
         bookName: bookmark.bookName,
         bookAuthor: bookmark.bookAuthor,
         bookUrl: bookmark.bookUrl,
@@ -79,7 +86,7 @@ export class ReaderBookmarkRepository {
   }
 
   /** 取一个未被占用的时间戳：撞车时 +1 直到空闲。 */
-  private static uniqueTime(usedTimes: Set<number>, candidate: number): number {
+  private uniqueTime(usedTimes: Set<number>, candidate: number): number {
     let time = Number.isFinite(candidate) && candidate > 0 ? Math.trunc(candidate) : Date.now();
     while (usedTimes.has(time)) {
       time += 1;
@@ -89,8 +96,8 @@ export class ReaderBookmarkRepository {
   }
 
   /** 表行 → 界面模型。id / bookId 由 bookUrl 与 time 反推（表里没有这两列）。 */
-  private static toModel(row: Bookmark): ReaderBookmark {
-    const bookId = ReaderBookmarkRepository.bookIdFromBookUrl(row.bookUrl);
+  private toModel(row: Bookmark): ReaderBookmark {
+    const bookId = this.bookIdFromBookUrl(row.bookUrl);
     return {
       id: `${bookId}-${row.time.toString()}`,
       bookId: bookId,
@@ -114,9 +121,9 @@ export class ReaderBookmarkRepository {
    * 去掉最后一个 `.` 及之后（`.txt` / `.epub` / `.pdf` 等一视同仁）。
    * 早先这里只去 `.txt`，导致 epub 等非 txt 书的书签 bookId 带着扩展名、永远匹配不上。
    */
-  private static bookIdFromBookUrl(bookUrl: string): string {
+  private bookIdFromBookUrl(bookUrl: string): string {
     if (bookUrl.length === 0) { return ''; }
-    return BookRepository.bookIdFromUrl(bookUrl);
+    return this.book.bookIdFromUrl(bookUrl);
   }
 
   /**
@@ -125,9 +132,9 @@ export class ReaderBookmarkRepository {
    * chapterPosition, bookText, content, createdAt]。
    * 搬迁与 DB 回退都用这份逻辑，保持与迁移前完全一致。
    */
-  private static async loadFromPreferences(context: Context): Promise<ReaderBookmark[]> {
+  private async loadFromPreferences(context: Context): Promise<ReaderBookmark[]> {
     try {
-      const store = await preferences.getPreferences(context, ReaderBookmarkRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       const value = await store.get('records', 'v1\n');
       if (typeof value !== 'string' || !value.startsWith('v1\n')) { return []; }
       const rows = value.substring(3).split('\n');

@@ -17,6 +17,7 @@ import {
   normalizeExportFileName,
   realAuthorOf
 } from './BookExportSettings';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 书籍导出执行层，对齐上游 `ExportBookService`（`service/ExportBookService.kt`）。
@@ -197,7 +198,7 @@ export class BookExporter {
    */
   static useReplaceRulesFor(book: Book, settings: BookExportSettings): boolean {
     if (!settings.exportUseReplace) { return false; }
-    return ReplaceRuleRepository.isBookEnabled(book);
+    return appContainer().replaceRule.isBookEnabled(book);
   }
 
   /**
@@ -231,10 +232,10 @@ export class BookExporter {
     const includeTitle = !settings.exportNoChapterName;
     const wantImages = settings.exportPictureFile;
     const images: TxtImageRef[] = [];
-    const chapters = await BookRepository.getChapterList(context, book.contentPath);
+    const chapters = await appContainer().book.getChapterList(context, book.contentPath);
     const titles: string[] = chapters.map((chapter: BookChapter) => chapter.title);
     let index = 0;
-    await BookRepository.forEachChapter(book, async (chapterContent: string, _chapterIndex: number): Promise<boolean> => {
+    await appContainer().book.forEachChapter(book, async (chapterContent: string, _chapterIndex: number): Promise<boolean> => {
       const title = titles[index] ?? '';
       index += 1;
       if (wantImages) {
@@ -320,7 +321,7 @@ export class BookExporter {
         continue;
       }
       if (bytes === undefined) { continue; }
-      const target = `${folder}/${one.lineIndex}-${BookRepository.md5Encode16(one.uri)}.jpg`;
+      const target = `${folder}/${one.lineIndex}-${appContainer().book.md5Encode16(one.uri)}.jpg`;
       try {
         if (fileIo.accessSync(target)) { fileIo.unlinkSync(target); }
       } catch (_) {

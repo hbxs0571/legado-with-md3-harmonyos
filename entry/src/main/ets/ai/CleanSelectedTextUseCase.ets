@@ -35,6 +35,7 @@ import { AiRepository } from '../data/AiRepository';
 import { AiTextGateway, aiTextGateway } from './AiTextGateway';
 import { AiToolAwareGeneration, AI_TOOL_AWARE_CACHE_PROMPT_VERSION } from './AiToolAwareGeneration';
 import { md5Hex32 } from '../data/BackupCrypto';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `CleanSelectedTextUseCase.companion` 三个常量。 */
 const MAX_SELECTED_TEXT_CHARS: number = 6000;
@@ -97,7 +98,7 @@ export class CleanSelectedTextUseCase {
   private static async resolvePreset(context: Context): Promise<AiTaskPresetConfig> {
     const chain: string[] = [AI_TASK_CLEAN_SELECTION, AI_TASK_SUMMARIZE_CHAPTER, AI_TASK_CHAT, AI_TASK_TRANSLATE_CHAPTER];
     for (let index = 0; index < chain.length; index++) {
-      const preset = await AiProfileRepository.getTaskPreset(context, chain[index]);
+      const preset = await appContainer().aiProfile.getTaskPreset(context, chain[index]);
       if (preset !== undefined) {
         return preset;
       }
@@ -151,7 +152,7 @@ export class CleanSelectedTextUseCase {
     const promptHash = md5Hex32(prompt + AI_TOOL_AWARE_CACHE_PROMPT_VERSION);
     const artifactId = CleanSelectedTextUseCase.buildArtifactId(bookUrl, chapterIndex, contentHash, preset.model.id);
 
-    const cached = await AiRepository.getCachedArtifact(context, bookUrl, chapterIndex,
+    const cached = await appContainer().ai.getCachedArtifact(context, bookUrl, chapterIndex,
       AI_TASK_CLEAN_SELECTION, contentHash, promptHash, preset.model.id);
     if (cached !== undefined && cached.output !== undefined && cached.output.length > 0) {
       handlers.onContent(cached.output);
@@ -215,7 +216,7 @@ export class CleanSelectedTextUseCase {
       createdAt: now,
       updatedAt: now
     };
-    await AiRepository.saveArtifact(context, artifact);
+    await appContainer().ai.saveArtifact(context, artifact);
     return { replacement: replacement, rawText: rawText, reasoning: reasoningParts.join('') };
   }
 }

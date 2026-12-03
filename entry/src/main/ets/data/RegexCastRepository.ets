@@ -116,7 +116,7 @@ export class RegexCastRepository {
   // ===== 规则 =====
 
   /** 上游 `all()`：全表按 order、id 排序（id 兜底保证同 order 时顺序稳定）。 */
-  static async all(context: Context): Promise<RegexCastRule[]> {
+  async all(context: Context): Promise<RegexCastRule[]> {
     return RegexCastRuleDao.all(context);
   }
 
@@ -127,13 +127,13 @@ export class RegexCastRepository {
    * - `scope` 为空不限；否则书名或书源名**包含** scope 串才生效；
    * - `excludeScope` 为空不限；否则书名与书源名都**不包含**它才生效。
    */
-  static async findEnabledForBook(context: Context, name: string,
+  async findEnabledForBook(context: Context, name: string,
     origin: string): Promise<RegexCastRule[]> {
     return RegexCastRuleDao.findEnabledForBook(context, name, origin);
   }
 
   /** 按主键取一条（上游 DAO 没有这条，本地给编辑回读用）。 */
-  static async getRule(context: Context, id: number): Promise<RegexCastRule | undefined> {
+  async getRule(context: Context, id: number): Promise<RegexCastRule | undefined> {
     return RegexCastRuleDao.getRule(context, id);
   }
 
@@ -143,59 +143,59 @@ export class RegexCastRepository {
    * id 为 0 时走自增插入并把新 id 回读出来（上游靠 Room 的 `@PrimaryKey` 自动生成，
    * 界面存完立刻要拿 id 做列表 key）。
    */
-  static async insert(context: Context, rule: RegexCastRule): Promise<number> {
-    return RegexCastRuleDao.insertReturningId(context, RegexCastRepository.normalize(rule));
+  async insert(context: Context, rule: RegexCastRule): Promise<number> {
+    return RegexCastRuleDao.insertReturningId(context, this.normalize(rule));
   }
 
   /** 上游 `update`：按 id 改一整行。 */
-  static async update(context: Context, rule: RegexCastRule): Promise<void> {
-    await RegexCastRuleDao.update(context, RegexCastRepository.normalize(rule));
+  async update(context: Context, rule: RegexCastRule): Promise<void> {
+    await RegexCastRuleDao.update(context, this.normalize(rule));
   }
 
   /** 上游 `updateRules(List)`：拖拽排序后整批回写（一个事务，避免半截顺序）。 */
-  static async updateRules(context: Context, rules: RegexCastRule[]): Promise<void> {
+  async updateRules(context: Context, rules: RegexCastRule[]): Promise<void> {
     if (rules.length === 0) {
       return;
     }
     await RegexCastRuleDao.updateRules(context, rules.map((rule: RegexCastRule) =>
-      RegexCastRepository.normalize(rule)));
+      this.normalize(rule)));
   }
 
   /** 按 id 删一条规则（上游 `delete(rule)` 收整条实体，本地入口只有 id）。 */
-  static async delete(context: Context, id: number): Promise<void> {
+  async delete(context: Context, id: number): Promise<void> {
     await RegexCastRuleDao.deleteById(context, id);
   }
 
   /** 上游 `setEnabled(id, enabled)`：只改开关，不动 `updatedAt`。 */
-  static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
+  async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
     await RegexCastRuleDao.setEnabled(context, id, enabled);
   }
 
   // ===== 分组 =====
 
   /** 上游 `getGroups()`：按 order、名字排序（不按 parentId 排，层级由 DFS 自己拉）。 */
-  static async getGroups(context: Context): Promise<RegexCastGroup[]> {
+  async getGroups(context: Context): Promise<RegexCastGroup[]> {
     return RegexCastRuleDao.getGroups(context);
   }
 
   /** 上游 `getGroup(id)`。 */
-  static async getGroup(context: Context, id: string): Promise<RegexCastGroup | undefined> {
+  async getGroup(context: Context, id: string): Promise<RegexCastGroup | undefined> {
     return RegexCastRuleDao.getGroup(context, id);
   }
 
   /** 上游 `getGroupByName(parentId, name)`：同父同名即同一个节点。 */
-  static async getGroupByName(context: Context, parentId: string,
+  async getGroupByName(context: Context, parentId: string,
     name: string): Promise<RegexCastGroup | undefined> {
     return RegexCastRuleDao.getGroupByName(context, parentId, name);
   }
 
   /** 上游 `insertGroup`（OnConflictStrategy.REPLACE）。 */
-  static async insertGroup(context: Context, group: RegexCastGroup): Promise<void> {
+  async insertGroup(context: Context, group: RegexCastGroup): Promise<void> {
     await RegexCastRuleDao.insertGroup(context, group);
   }
 
   /** 上游 `updateGroups(List)`：拖拽排序后整批回写（一个事务）。 */
-  static async updateGroups(context: Context, groups: RegexCastGroup[]): Promise<void> {
+  async updateGroups(context: Context, groups: RegexCastGroup[]): Promise<void> {
     if (groups.length === 0) {
       return;
     }
@@ -203,22 +203,22 @@ export class RegexCastRepository {
   }
 
   /** 上游 `setGroupEnabled(id, enabled)`：只改开关，不动 `updatedAt`。 */
-  static async setGroupEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
+  async setGroupEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
     await RegexCastRuleDao.setGroupEnabled(context, id, enabled);
   }
 
   /** 上游 `deleteGroupById(id)`。 */
-  static async deleteGroupById(context: Context, id: string): Promise<void> {
+  async deleteGroupById(context: Context, id: string): Promise<void> {
     await RegexCastRuleDao.deleteGroupById(context, id);
   }
 
   /** 上游 `moveRulesOutOfGroup(from, to)`：分组解散时把规则接到上一层（规则本身不删）。 */
-  static async moveRulesOutOfGroup(context: Context, from: string, to: string): Promise<void> {
+  async moveRulesOutOfGroup(context: Context, from: string, to: string): Promise<void> {
     await RegexCastRuleDao.moveRulesOutOfGroup(context, from, to);
   }
 
   /** 上游 `moveChildGroupsOutOfGroup(from, to)`：子分组上提一级。 */
-  static async moveChildGroupsOutOfGroup(context: Context, from: string,
+  async moveChildGroupsOutOfGroup(context: Context, from: string,
     to: string): Promise<void> {
     await RegexCastRuleDao.moveChildGroupsOutOfGroup(context, from, to);
   }
@@ -229,7 +229,7 @@ export class RegexCastRepository {
    * 与上游同一做法——取全表建 id 索引，按落点 copy 出新实体再整批 update；
    * 只认这次列表里出现的行，收起的子树原样不动。两表各一个事务。
    */
-  static async saveSlots(context: Context, ruleSlots: PoolSlot[],
+  async saveSlots(context: Context, ruleSlots: PoolSlot[],
     groupSlots: GroupSlot[]): Promise<void> {
     if (ruleSlots.length > 0) {
       const rules = await RegexCastRuleDao.all(context);
@@ -284,14 +284,14 @@ export class RegexCastRepository {
    * 上游 `RegexCastRule.scope` 是 `String?`，Room 原样存；本地历史上把空串折成 NULL，
    * 保持这个口径不变（老数据里两种写法都存在，读侧 `readNullableText` 也一并兜住）。
    */
-  private static normalize(rule: RegexCastRule): RegexCastRule {
+  private normalize(rule: RegexCastRule): RegexCastRule {
     const copy = copyRegexCastRule(rule);
-    copy.scope = RegexCastRepository.nullableText(rule.scope);
-    copy.excludeScope = RegexCastRepository.nullableText(rule.excludeScope);
+    copy.scope = this.nullableText(rule.scope);
+    copy.excludeScope = this.nullableText(rule.excludeScope);
     return copy;
   }
 
-  private static nullableText(text: string | undefined): string | undefined {
+  private nullableText(text: string | undefined): string | undefined {
     if (text === undefined) {
       return undefined;
     }

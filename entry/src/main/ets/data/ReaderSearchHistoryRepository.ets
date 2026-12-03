@@ -18,15 +18,15 @@ import { SearchContentHistoryDao } from './dao/SearchContentHistoryDao';
  * SQL 全部在 `SearchContentHistoryDao` 里；本仓储只做 id 的字符串化与空查询词过滤。
  */
 export class ReaderSearchHistoryRepository {
-  private static readonly preferenceName: string = 'legado_reader_search_history';
-  private static readonly preferenceKey: string = 'records_v1';
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly preferenceName: string = 'legado_reader_search_history';
+  private readonly preferenceKey: string = 'records_v1';
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /** 上游 SearchContentHistoryDao.getAll：按时间倒序。 */
-  static async load(context: Context): Promise<ReaderSearchHistoryEntry[]> {
+  async load(context: Context): Promise<ReaderSearchHistoryEntry[]> {
     try {
       const rows = await SearchContentHistoryDao.getAll(context);
-      return ReaderSearchHistoryRepository.toEntries(rows);
+      return this.toEntries(rows);
     } catch (error) {
       // 不再回退读 preferences：老数据已由 RdbCleanup 清掉，回退只会读到空
       console.error(`搜索历史读取失败：${error instanceof Error ? error.message : String(error)}`);
@@ -39,10 +39,10 @@ export class ReaderSearchHistoryRepository {
    * 上游靠 UNIQUE 索引 + onConflict=REPLACE 实现「同书同词只留一条」，
    * 这里同样走 `insert or replace`，冲突时 time 被更新成当前时间。
    */
-  static async saveQuery(context: Context, book: Book, query: string): Promise<ReaderSearchHistoryEntry[]> {
+  async saveQuery(context: Context, book: Book, query: string): Promise<ReaderSearchHistoryEntry[]> {
     const normalized = query.trim();
-    if (normalized.length === 0) { return ReaderSearchHistoryRepository.load(context); }
-    const operation = ReaderSearchHistoryRepository.saveQueue.then(async (): Promise<void> => {
+    if (normalized.length === 0) { return this.load(context); }
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       const row: SearchContentHistory = {
         id: 0,
         bookName: book.title,
@@ -52,21 +52,21 @@ export class ReaderSearchHistoryRepository {
       };
       await SearchContentHistoryDao.insert(context, row);
     });
-    ReaderSearchHistoryRepository.saveQueue = operation.catch(() => {});
+    this.saveQueue = operation.catch(() => {});
     await operation;
-    return ReaderSearchHistoryRepository.load(context);
+    return this.load(context);
   }
 
-  static async delete(context: Context, id: string): Promise<ReaderSearchHistoryEntry[]> {
+  async delete(context: Context, id: string): Promise<ReaderSearchHistoryEntry[]> {
     const numericId = Number.parseInt(id, 10);
     if (Number.isInteger(numericId)) {
-      const operation = ReaderSearchHistoryRepository.saveQueue.then(async (): Promise<void> => {
+      const operation = this.saveQueue.then(async (): Promise<void> => {
         await SearchContentHistoryDao.delete(context, numericId);
       });
-      ReaderSearchHistoryRepository.saveQueue = operation.catch(() => {});
+      this.saveQueue = operation.catch(() => {});
       await operation;
     }
-    return ReaderSearchHistoryRepository.load(context);
+    return this.load(context);
   }
 
   /**
@@ -74,27 +74,27 @@ export class ReaderSearchHistoryRepository {
    * 上游 deleteByBook 用 bookName + bookAuthor 定位，本方法签名与之对齐
    * （原签名是 bookId，因表里没有该列而不得不改；全项目仅 ReaderSearchPage 一处调用）。
    */
-  static async clear(
+  async clear(
     context: Context,
     bookName: string,
     bookAuthor: string,
     onlyThisBook: boolean
   ): Promise<ReaderSearchHistoryEntry[]> {
-    const operation = ReaderSearchHistoryRepository.saveQueue.then(async (): Promise<void> => {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       if (onlyThisBook) {
         await SearchContentHistoryDao.deleteByBook(context, bookName, bookAuthor);
       } else {
         await SearchContentHistoryDao.deleteAll(context);
       }
     });
-    ReaderSearchHistoryRepository.saveQueue = operation.catch(() => {});
+    this.saveQueue = operation.catch(() => {});
     await operation;
-    return ReaderSearchHistoryRepository.load(context);
+    return this.load(context);
   }
 
   /** 搬迁：由 RdbMigration 在它自己的事务里调用，DAO 内部的写操作会并入外层事务。 */
-  static async migrateFromPreferences(context: Context): Promise<void> {
-    const entries = await ReaderSearchHistoryRepository.loadFromPreferences(context);
+  async migrateFromPreferences(context: Context): Promise<void> {
+    const entries = await this.loadFromPreferences(context);
     await SearchContentHistoryDao.deleteAll(context);
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
@@ -114,7 +114,7 @@ export class ReaderSearchHistoryRepository {
    * 表行 → 界面模型。
    * 空查询词没有展示价值，与迁移前的过滤口径一致。
    */
-  private static toEntries(rows: SearchContentHistory[]): ReaderSearchHistoryEntry[] {
+  private toEntries(rows: SearchContentHistory[]): ReaderSearchHistoryEntry[] {
     const entries: ReaderSearchHistoryEntry[] = [];
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
@@ -136,10 +136,10 @@ export class ReaderSearchHistoryRepository {
    * 搬迁用；老数据的 bookId 字段直接丢弃——
    * 表结构对齐上游后没有这一列，而按书名 + 作者过滤与上游行为一致。
    */
-  private static async loadFromPreferences(context: Context): Promise<ReaderSearchHistoryEntry[]> {
+  private async loadFromPreferences(context: Context): Promise<ReaderSearchHistoryEntry[]> {
     try {
-      const store = await preferences.getPreferences(context, ReaderSearchHistoryRepository.preferenceName);
-      const saved = await store.get(ReaderSearchHistoryRepository.preferenceKey, '[]');
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const saved = await store.get(this.preferenceKey, '[]');
       if (typeof saved !== 'string') { return []; }
       const parsed: ReaderSearchHistoryEntry[] = JSON.parse(saved);
       const entries: ReaderSearchHistoryEntry[] = [];

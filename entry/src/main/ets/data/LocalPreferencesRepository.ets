@@ -87,45 +87,45 @@ export class LocalPreferencesKeys {
 }
 
 export class LocalPreferencesRepository {
-  private static store: preferences.Preferences | undefined = undefined;
-  private static migrating: Promise<void> | undefined = undefined;
+  private store: preferences.Preferences | undefined = undefined;
+  private migrating: Promise<void> | undefined = undefined;
 
   /** 取库句柄；未 load 过时返回 undefined（读侧退化为默认值，与上游 requireCore 前的行为一致）。 */
-  private static current(): preferences.Preferences | undefined {
-    return LocalPreferencesRepository.store;
+  private current(): preferences.Preferences | undefined {
+    return this.store;
   }
 
   /**
    * 打开库并完成一次性迁移。多次调用只真正执行一次；
    * 与 `load` 并发时复用同一个 Promise，避免重复迁移。
    */
-  static async load(context: Context): Promise<void> {
-    if (LocalPreferencesRepository.store !== undefined) { return; }
-    const running = LocalPreferencesRepository.migrating;
+  async load(context: Context): Promise<void> {
+    if (this.store !== undefined) { return; }
+    const running = this.migrating;
     if (running !== undefined) {
       await running;
       return;
     }
-    const task: Promise<void> = LocalPreferencesRepository.openAndMigrate(context);
-    LocalPreferencesRepository.migrating = task;
+    const task: Promise<void> = this.openAndMigrate(context);
+    this.migrating = task;
     try {
       await task;
     } finally {
-      LocalPreferencesRepository.migrating = undefined;
+      this.migrating = undefined;
     }
   }
 
-  private static async openAndMigrate(context: Context): Promise<void> {
+  private async openAndMigrate(context: Context): Promise<void> {
     const store = await preferences.getPreferences(context, LOCAL_PREFERENCES_NAME);
-    LocalPreferencesRepository.store = store;
-    await LocalPreferencesRepository.migrateLegacyExploreKeys(context, store);
+    this.store = store;
+    await this.migrateLegacyExploreKeys(context, store);
   }
 
   /**
    * 把早期 `legado_explore_layout` 库里的三个键搬进新库。
    * 语义对齐上游 `LocalUiStatusMigration`：已有值不覆盖、搬完置位标记。
    */
-  private static async migrateLegacyExploreKeys(context: Context,
+  private async migrateLegacyExploreKeys(context: Context,
     store: preferences.Preferences): Promise<void> {
     const migrated = store.getSync(LocalPreferencesKeys.MIGRATED_TO_SETTINGS, false) as boolean;
     if (migrated) { return; }
@@ -154,59 +154,59 @@ export class LocalPreferencesRepository {
   }
 
   /** 同步读 int；未 load 时返回默认值（对齐上游 `getPreference(key, default)` 的回落语义）。 */
-  static getInt(key: string, defaultValue: number): number {
-    const store = LocalPreferencesRepository.current();
+  getInt(key: string, defaultValue: number): number {
+    const store = this.current();
     if (store === undefined) { return defaultValue; }
     return store.getSync(key, defaultValue) as number;
   }
 
   /** 同步读 string。 */
-  static getString(key: string, defaultValue: string): string {
-    const store = LocalPreferencesRepository.current();
+  getString(key: string, defaultValue: string): string {
+    const store = this.current();
     if (store === undefined) { return defaultValue; }
     return store.getSync(key, defaultValue) as string;
   }
 
   /** 同步读 boolean。 */
-  static getBoolean(key: string, defaultValue: boolean): boolean {
-    const store = LocalPreferencesRepository.current();
+  getBoolean(key: string, defaultValue: boolean): boolean {
+    const store = this.current();
     if (store === undefined) { return defaultValue; }
     return store.getSync(key, defaultValue) as boolean;
   }
 
   /** 写 int 并落盘（对齐上游 `updatePreference`：先落盘再让读侧可见）。 */
-  static async putInt(context: Context, key: string, value: number): Promise<void> {
-    const store = await LocalPreferencesRepository.require(context);
+  async putInt(context: Context, key: string, value: number): Promise<void> {
+    const store = await this.require(context);
     await store.put(key, value);
     await store.flush();
   }
 
   /** 写 string 并落盘。 */
-  static async putString(context: Context, key: string, value: string): Promise<void> {
-    const store = await LocalPreferencesRepository.require(context);
+  async putString(context: Context, key: string, value: string): Promise<void> {
+    const store = await this.require(context);
     await store.put(key, value);
     await store.flush();
   }
 
   /** 写 boolean 并落盘。 */
-  static async putBoolean(context: Context, key: string, value: boolean): Promise<void> {
-    const store = await LocalPreferencesRepository.require(context);
+  async putBoolean(context: Context, key: string, value: boolean): Promise<void> {
+    const store = await this.require(context);
     await store.put(key, value);
     await store.flush();
   }
 
   /** 批量写多个 int 键，只 flush 一次（探索页「布局模式 + 列数」同批写入）。 */
-  static async putInts(context: Context, values: Map<string, number>): Promise<void> {
-    const store = await LocalPreferencesRepository.require(context);
+  async putInts(context: Context, values: Map<string, number>): Promise<void> {
+    const store = await this.require(context);
     values.forEach((value: number, key: string) => {
       store.putSync(key, value);
     });
     await store.flush();
   }
 
-  private static async require(context: Context): Promise<preferences.Preferences> {
-    await LocalPreferencesRepository.load(context);
-    const store = LocalPreferencesRepository.current();
+  private async require(context: Context): Promise<preferences.Preferences> {
+    await this.load(context);
+    const store = this.current();
     if (store === undefined) {
       throw new Error('LocalPreferencesRepository 未初始化');
     }

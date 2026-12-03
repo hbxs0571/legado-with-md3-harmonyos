@@ -6,6 +6,7 @@ import { extract as extractArchive } from 'liblegadoarchive.so';
 import { Book } from '../model/Book';
 import { BookRepository, CreatedLocalBook } from './BookRepository';
 import { EpubRepository } from './EpubRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 压缩包展开结果：可逐本落库的书 + 解析失败的书文件数。 */
 export interface ArchiveImportResult {
@@ -51,8 +52,8 @@ export class ArchiveImporter {
    * 不许各自复制一套解压逻辑。
    */
   private static async extract(context: Context, uri: string): Promise<ExtractedArchive> {
-    const archiveName = BookRepository.getFileName(uri);
-    const workDirectory = `${context.cacheDir}/archive-import/${BookRepository.archiveCacheKey(archiveName)}`;
+    const archiveName = appContainer().book.getFileName(uri);
+    const workDirectory = `${context.cacheDir}/archive-import/${appContainer().book.archiveCacheKey(archiveName)}`;
     const zipPath = `${workDirectory}/${archiveName}`;
     const extractedDirectory = `${workDirectory}/content`;
     const result: ExtractedArchive = {
@@ -134,7 +135,7 @@ export class ArchiveImporter {
   /** 条目在压缩包内的相对路径（列表展示与勾选都用它，绝对路径只在内部分配）。 */
   private static entryNameOf(extractedDirectory: string, filePath: string): string {
     const prefix = `${extractedDirectory}/`;
-    return filePath.startsWith(prefix) ? filePath.substring(prefix.length) : BookRepository.getFileName(filePath);
+    return filePath.startsWith(prefix) ? filePath.substring(prefix.length) : appContainer().book.getFileName(filePath);
   }
 
   /**
@@ -209,7 +210,7 @@ export class ArchiveImporter {
         continue;
       }
       try {
-        const created = await BookRepository.importSingleUri(context, bookFile);
+        const created = await appContainer().book.importSingleUri(context, bookFile);
         result.books.push(created);
       } catch (_) {
         result.failedCount += 1;
@@ -222,7 +223,7 @@ export class ArchiveImporter {
   private static async importComicArchive(context: Context, uri: string,
     archiveName: string, imageFiles: string[]): Promise<CreatedLocalBook> {
     imageFiles.sort();
-    const bookId = `local-${BookRepository.archiveCacheKey(uri)}`;
+    const bookId = `local-${appContainer().book.archiveCacheKey(uri)}`;
     let title = archiveName;
     const dot = title.lastIndexOf('.');
     if (dot > 0) {
@@ -232,7 +233,7 @@ export class ArchiveImporter {
     const imagesDirectory = `${context.filesDir}/book-images/${bookId}`;
     ArchiveImporter.ensureDirectory(booksDirectory);
     // 重导入先清旧图目录，避免 copyFileSync 目标已存在失败，也避免旧图残留。
-    await EpubRepository.removeBackupWorkDirectory(imagesDirectory);
+    await appContainer().epub.removeBackupWorkDirectory(imagesDirectory);
     ArchiveImporter.ensureDirectory(imagesDirectory);
 
     const titles: string[] = [];
@@ -252,7 +253,7 @@ export class ArchiveImporter {
       } finally {
         fileIo.closeSync(source);
       }
-      const baseName = BookRepository.getFileName(imageFile);
+      const baseName = appContainer().book.getFileName(imageFile);
       const nameDot = baseName.lastIndexOf('.');
       const chapterTitle = nameDot > 0 ? baseName.substring(0, nameDot) : baseName;
       const section = `${chapterTitle}\n\n[[EPUB_IMAGE:file://${imageTarget}]]\n\n`;
@@ -271,7 +272,7 @@ export class ArchiveImporter {
     } finally {
       fileIo.closeSync(contentFile);
     }
-    const chapters = BookRepository.buildChaptersForImport(contentPath, titles, offsets,
+    const chapters = appContainer().book.buildChaptersForImport(contentPath, titles, offsets,
       volumes, content, undefined);
     const lastTitle = titles.length > 0 ? (titles[titles.length - 1] ?? '全文') : '全文';
     const book: Book = {

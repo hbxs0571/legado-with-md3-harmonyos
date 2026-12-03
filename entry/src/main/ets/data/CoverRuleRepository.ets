@@ -73,49 +73,49 @@ export function isDefaultCoverRule(rule: CoverRule): boolean {
 }
 
 export class CoverRuleRepository {
-  private static readonly preferenceName: string = 'legado_cover_rule';
-  private static cached: CoverRule = copyCoverRule(DEFAULT_COVER_RULE);
-  private static loaded: boolean = false;
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly preferenceName: string = 'legado_cover_rule';
+  private cached: CoverRule = copyCoverRule(DEFAULT_COVER_RULE);
+  private loaded: boolean = false;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /** 读缓存；未 load 过时返回默认规则。 */
-  static get(): CoverRule {
-    return copyCoverRule(CoverRuleRepository.cached);
+  get(): CoverRule {
+    return copyCoverRule(this.cached);
   }
 
-  static isLoaded(): boolean {
-    return CoverRuleRepository.loaded;
+  isLoaded(): boolean {
+    return this.loaded;
   }
 
   /** 从 preferences 读取 9 个字段，缺项按默认值补齐。 */
-  static async load(context: Context): Promise<CoverRule> {
+  async load(context: Context): Promise<CoverRule> {
     const rule = copyCoverRule(DEFAULT_COVER_RULE);
     try {
-      const store = await preferences.getPreferences(context, CoverRuleRepository.preferenceName);
-      rule.enable = await CoverRuleRepository.readBoolean(store, 'enable', rule.enable);
-      rule.searchUrl = await CoverRuleRepository.readString(store, 'searchUrl', rule.searchUrl);
-      rule.coverRule = await CoverRuleRepository.readString(store, 'coverRule', rule.coverRule);
-      rule.concurrentRate = await CoverRuleRepository.readString(store, 'concurrentRate', rule.concurrentRate);
-      rule.loginUrl = await CoverRuleRepository.readString(store, 'loginUrl', rule.loginUrl);
-      rule.loginUi = await CoverRuleRepository.readString(store, 'loginUi', rule.loginUi);
-      rule.header = await CoverRuleRepository.readString(store, 'header', rule.header);
-      rule.jsLib = await CoverRuleRepository.readString(store, 'jsLib', rule.jsLib);
-      rule.enabledCookieJar = await CoverRuleRepository.readBoolean(
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      rule.enable = await this.readBoolean(store, 'enable', rule.enable);
+      rule.searchUrl = await this.readString(store, 'searchUrl', rule.searchUrl);
+      rule.coverRule = await this.readString(store, 'coverRule', rule.coverRule);
+      rule.concurrentRate = await this.readString(store, 'concurrentRate', rule.concurrentRate);
+      rule.loginUrl = await this.readString(store, 'loginUrl', rule.loginUrl);
+      rule.loginUi = await this.readString(store, 'loginUi', rule.loginUi);
+      rule.header = await this.readString(store, 'header', rule.header);
+      rule.jsLib = await this.readString(store, 'jsLib', rule.jsLib);
+      rule.enabledCookieJar = await this.readBoolean(
         store, 'enabledCookieJar', rule.enabledCookieJar);
     } catch (error) {
       // 读失败时回退到默认规则，不让设置页打不开。
       console.error(`[CoverRule] 读取封面规则失败: ${error}`);
     }
-    CoverRuleRepository.cached = copyCoverRule(rule);
-    CoverRuleRepository.loaded = true;
+    this.cached = copyCoverRule(rule);
+    this.loaded = true;
     return copyCoverRule(rule);
   }
 
   /** 覆盖保存整份规则，与 CoverSettingsRepository.save 一样串行化避免互相覆盖。 */
-  static async save(context: Context, rule: CoverRule): Promise<void> {
+  async save(context: Context, rule: CoverRule): Promise<void> {
     const snapshot = copyCoverRule(rule);
-    const operation = CoverRuleRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, CoverRuleRepository.preferenceName);
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('enable', snapshot.enable);
       await store.put('searchUrl', snapshot.searchUrl);
       await store.put('coverRule', snapshot.coverRule);
@@ -126,26 +126,26 @@ export class CoverRuleRepository {
       await store.put('jsLib', snapshot.jsLib);
       await store.put('enabledCookieJar', snapshot.enabledCookieJar);
       await store.flush();
-      CoverRuleRepository.cached = copyCoverRule(snapshot);
-      CoverRuleRepository.loaded = true;
+      this.cached = copyCoverRule(snapshot);
+      this.loaded = true;
     });
-    CoverRuleRepository.saveQueue = operation.then((): void => undefined, (): void => undefined);
+    this.saveQueue = operation.then((): void => undefined, (): void => undefined);
     await operation;
   }
 
   /** 上游 delCoverRule 删掉缓存让 getCoverRule() 回退默认；本地直接写回默认规则等价。 */
-  static async del(context: Context): Promise<void> {
-    await CoverRuleRepository.save(context, DEFAULT_COVER_RULE);
+  async del(context: Context): Promise<void> {
+    await this.save(context, DEFAULT_COVER_RULE);
   }
 
-  private static async readBoolean(
+  private async readBoolean(
     store: preferences.Preferences, key: string, fallback: boolean
   ): Promise<boolean> {
     const value = await store.get(key, fallback);
     return typeof value === 'boolean' ? value : fallback;
   }
 
-  private static async readString(
+  private async readString(
     store: preferences.Preferences, key: string, fallback: string
   ): Promise<string> {
     const value = await store.get(key, fallback);

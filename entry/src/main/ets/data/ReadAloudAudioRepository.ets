@@ -60,27 +60,34 @@ function emptyProgress(): ReadAloudAudioProgress {
 }
 
 export class ReadAloudAudioRepository {
+  private readonly book: BookRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(book: BookRepository) {
+    this.book = book;
+  }
+
   /** 进度状态（上游 `_progress: MutableStateFlow<Progress>`），内存单例。 */
-  private static progressValue: ReadAloudAudioProgress = emptyProgress();
+  private progressValue: ReadAloudAudioProgress = emptyProgress();
   /** 进度变化回调（上游 `progress: StateFlow<Progress>` 的订阅面）。 */
-  private static progressListener: ((progress: ReadAloudAudioProgress) => void) | null = null;
+  private progressListener: ((progress: ReadAloudAudioProgress) => void) | null = null;
 
   /** 当前进度快照。 */
-  static progress(): ReadAloudAudioProgress {
-    return ReadAloudAudioRepository.progressValue;
+  progress(): ReadAloudAudioProgress {
+    return this.progressValue;
   }
 
   /** 订阅进度；同一时刻只有一个订阅者（界面上只有一处下载面板）。 */
-  static observeProgress(listener: ((progress: ReadAloudAudioProgress) => void) | null): void {
-    ReadAloudAudioRepository.progressListener = listener;
+  observeProgress(listener: ((progress: ReadAloudAudioProgress) => void) | null): void {
+    this.progressListener = listener;
   }
 
   /**
    * 开一批下载：只写内存状态，界面点下按钮立刻就能看到「进行中」。
    * 对齐上游 `beginDownload(bookUrl, chapterTotal)`。
    */
-  static beginDownload(bookUrl: string, chapterTotal: number): void {
-    ReadAloudAudioRepository.progressValue = {
+  beginDownload(bookUrl: string, chapterTotal: number): void {
+    this.progressValue = {
       running: true,
       bookUrl: bookUrl,
       chapterTotal: Math.max(1, chapterTotal),
@@ -90,7 +97,7 @@ export class ReadAloudAudioRepository {
       sentenceDone: 0,
       failed: 0
     };
-    ReadAloudAudioRepository.notify();
+    this.notify();
   }
 
   /**
@@ -98,14 +105,14 @@ export class ReadAloudAudioRepository {
    * 与句级（每合成完一句）更新来自不同协程，「读 value 再 copy 回去」会互相覆盖。
    * 本地下载是单协程串行推进，但接口保留 transform 形态，调用点写法与上游一致。
    */
-  static updateProgress(transform: (progress: ReadAloudAudioProgress) => ReadAloudAudioProgress): void {
-    ReadAloudAudioRepository.progressValue = transform(ReadAloudAudioRepository.progressValue);
-    ReadAloudAudioRepository.notify();
+  updateProgress(transform: (progress: ReadAloudAudioProgress) => ReadAloudAudioProgress): void {
+    this.progressValue = transform(this.progressValue);
+    this.notify();
   }
 
   /** 收尾：只把 running 置回 false，进度数字留着给界面显示「上次下到哪」。 */
-  static finishProgress(): void {
-    ReadAloudAudioRepository.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
+  finishProgress(): void {
+    this.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
       const next: ReadAloudAudioProgress = {
         running: false, bookUrl: progress.bookUrl, chapterTotal: progress.chapterTotal,
         chapterDone: progress.chapterDone, currentChapter: progress.currentChapter,
@@ -116,16 +123,16 @@ export class ReadAloudAudioRepository {
     });
   }
 
-  private static notify(): void {
-    const listener = ReadAloudAudioRepository.progressListener;
+  private notify(): void {
+    const listener = this.progressListener;
     if (listener !== null) {
-      listener(ReadAloudAudioRepository.progressValue);
+      listener(this.progressValue);
     }
   }
 
   /** 这一本书的下载目录：`filesDir/readAloudAudio/<md5Encode16(bookUrl)>`。 */
-  static dirOf(context: Context, bookUrl: string): string {
-    return `${context.filesDir}/${AUDIO_DOWNLOAD_DIR}/${BookRepository.md5Encode16(bookUrl)}`;
+  dirOf(context: Context, bookUrl: string): string {
+    return `${context.filesDir}/${AUDIO_DOWNLOAD_DIR}/${this.book.md5Encode16(bookUrl)}`;
   }
 
   /**
@@ -133,7 +140,7 @@ export class ReadAloudAudioRepository {
    * 拷 `R.raw.silent_sound` 进缓存目录，字节数必须恰好等于 `SILENT_SOUND_BYTES`，
    * 否则 `isSilentPlaceholder` 认不出来、被当成真音频命中，那一句永远只有空白。
    */
-  static writeSilentPlaceholder(path: string): void {
+  writeSilentPlaceholder(path: string): void {
     if (path.length === 0) { return; }
     const buffer: ArrayBuffer = new ArrayBuffer(SILENT_SOUND_BYTES);
     const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
@@ -145,7 +152,7 @@ export class ReadAloudAudioRepository {
   }
 
   /** 这份文件是不是无声占位（不是真音频）。对齐上游 `isSilentPlaceholder`。 */
-  static isSilentPlaceholder(path: string): boolean {
+  isSilentPlaceholder(path: string): boolean {
     try {
       if (!fs.accessSync(path)) { return false; }
       return fs.statSync(path).size === SILENT_SOUND_BYTES;
@@ -158,16 +165,16 @@ export class ReadAloudAudioRepository {
    * 这一句已经下载好的音频路径；没有、半截文件、无声占位都返回空串。
    * 对齐上游 `downloadedFile(bookUrl, fileName): File?`。
    */
-  static downloadedFile(context: Context, bookUrl: string, fileName: string): string {
+  downloadedFile(context: Context, bookUrl: string, fileName: string): string {
     if (bookUrl.length === 0 || fileName.length === 0) { return ''; }
-    const path = `${ReadAloudAudioRepository.dirOf(context, bookUrl)}/${fileName}.mp3`;
+    const path = `${this.dirOf(context, bookUrl)}/${fileName}.mp3`;
     try {
       if (!fs.accessSync(path)) { return ''; }
       if (fs.statSync(path).size <= 0) { return ''; }
     } catch (error) {
       return '';
     }
-    if (ReadAloudAudioRepository.isSilentPlaceholder(path)) { return ''; }
+    if (this.isSilentPlaceholder(path)) { return ''; }
     return path;
   }
 
@@ -178,8 +185,8 @@ export class ReadAloudAudioRepository {
    * - 目标已存在且长度 > 0 → 直接返回（视为命中，不重复合成）；
    * - 源不存在或为空 → 返回空串。
    */
-  static saveFrom(context: Context, bookUrl: string, fileName: string, source: string): string {
-    const dir = ReadAloudAudioRepository.dirOf(context, bookUrl);
+  saveFrom(context: Context, bookUrl: string, fileName: string, source: string): string {
+    const dir = this.dirOf(context, bookUrl);
     try {
       // 上游 `File.mkdirs()` 递归建目录：`filesDir/readAloudAudio/<md5>` 的第一级
       // 在第一次下载时并不存在，非递归 mkdir 会直接失败。
@@ -188,7 +195,7 @@ export class ReadAloudAudioRepository {
       return '';
     }
     const target = `${dir}/${fileName}.mp3`;
-    if (ReadAloudAudioRepository.isSilentPlaceholder(target)) {
+    if (this.isSilentPlaceholder(target)) {
       try { fs.unlinkSync(target); } catch (error) { }
     } else {
       try {
@@ -209,19 +216,19 @@ export class ReadAloudAudioRepository {
   }
 
   /** 已下载的章节行（按章号升序），对齐上游 `list(bookUrl)`。 */
-  static async list(context: Context, bookUrl: string): Promise<ReadAloudAudioDownload[]> {
+  async list(context: Context, bookUrl: string): Promise<ReadAloudAudioDownload[]> {
     if (bookUrl.length === 0) { return []; }
     return await ReadAloudAudioDownloadDao.getForBook(context, bookUrl);
   }
 
   /** 已下载的章号集合，对齐上游 `downloadedChapters(bookUrl): Set<Int>`。 */
-  static async downloadedChapters(context: Context, bookUrl: string): Promise<number[]> {
-    const rows = await ReadAloudAudioRepository.list(context, bookUrl);
+  async downloadedChapters(context: Context, bookUrl: string): Promise<number[]> {
+    const rows = await this.list(context, bookUrl);
     return rows.map((row: ReadAloudAudioDownload): number => row.chapterIndex);
   }
 
   /** 单章下载记录，对齐上游 `readAloudAudioDownloadDao.getOne`。 */
-  static async getOne(context: Context, bookUrl: string, chapterIndex: number):
+  async getOne(context: Context, bookUrl: string, chapterIndex: number):
     Promise<ReadAloudAudioDownload | undefined> {
     if (bookUrl.length === 0) { return undefined; }
     return await ReadAloudAudioDownloadDao.getOne(context, bookUrl, chapterIndex);
@@ -232,7 +239,7 @@ export class ReadAloudAudioRepository {
    * `files` 只收非空文件名；空清单也照写一行（上游同样无条件 upsert），
    * 界面据此显示「本章已下载 0 句」而不是「还没下载过」。
    */
-  static async record(context: Context, bookUrl: string, chapterIndex: number,
+  async record(context: Context, bookUrl: string, chapterIndex: number,
     title: string, files: string[]): Promise<void> {
     if (bookUrl.length === 0) { return; }
     const names: string[] = files.filter((name: string): boolean => name.length > 0);
@@ -252,11 +259,11 @@ export class ReadAloudAudioRepository {
    * 删掉一章的下载音频与记录，返回删掉的句子数（上游 `delete`）。
    * 文件删失败不影响记录删除——留着一条指向不存在文件的记录比删不掉更糟。
    */
-  static async delete(context: Context, bookUrl: string, chapterIndex: number): Promise<number> {
-    const row = await ReadAloudAudioRepository.getOne(context, bookUrl, chapterIndex);
+  async delete(context: Context, bookUrl: string, chapterIndex: number): Promise<number> {
+    const row = await this.getOne(context, bookUrl, chapterIndex);
     if (row === undefined) { return 0; }
-    const dir = ReadAloudAudioRepository.dirOf(context, bookUrl);
-    const names = ReadAloudAudioRepository.fileNamesOf(row.files);
+    const dir = this.dirOf(context, bookUrl);
+    const names = this.fileNamesOf(row.files);
     for (let i = 0; i < names.length; i++) {
       try { fs.unlinkSync(`${dir}/${names[i]}.mp3`); } catch (error) { }
     }
@@ -265,22 +272,22 @@ export class ReadAloudAudioRepository {
   }
 
   /** 删掉若干章的下载音频，返回删掉的句子数（上游 `deleteChapters`，目录页多选菜单用）。 */
-  static async deleteChapters(context: Context, bookUrl: string, chapterIndices: number[]): Promise<number> {
+  async deleteChapters(context: Context, bookUrl: string, chapterIndices: number[]): Promise<number> {
     let total = 0;
     for (let i = 0; i < chapterIndices.length; i++) {
-      total += await ReadAloudAudioRepository.delete(context, bookUrl, chapterIndices[i]);
+      total += await this.delete(context, bookUrl, chapterIndices[i]);
     }
     return total;
   }
 
   /** 整本书的下载音频全清，返回删掉的句子数（上游 `deleteBook`）。 */
-  static async deleteBook(context: Context, bookUrl: string): Promise<number> {
+  async deleteBook(context: Context, bookUrl: string): Promise<number> {
     if (bookUrl.length === 0) { return 0; }
-    const rows = await ReadAloudAudioRepository.list(context, bookUrl);
-    const dir = ReadAloudAudioRepository.dirOf(context, bookUrl);
+    const rows = await this.list(context, bookUrl);
+    const dir = this.dirOf(context, bookUrl);
     let total = 0;
     for (let i = 0; i < rows.length; i++) {
-      const names = ReadAloudAudioRepository.fileNamesOf(rows[i].files);
+      const names = this.fileNamesOf(rows[i].files);
       for (let n = 0; n < names.length; n++) {
         try { fs.unlinkSync(`${dir}/${names[n]}.mp3`); } catch (error) { }
       }
@@ -291,13 +298,13 @@ export class ReadAloudAudioRepository {
   }
 
   /** `files` 字段按逗号拆成文件名清单（上游 `fileNames`）。 */
-  static fileNamesOf(files: string): string[] {
+  fileNamesOf(files: string): string[] {
     if (files.length === 0) { return []; }
     return files.split(',').filter((name: string): boolean => name.length > 0);
   }
 
   /** 一句数（上游 `sentenceCount`）：空清单是 0，否则就是逗号分隔项数。 */
-  static sentenceCountOf(files: string): number {
-    return ReadAloudAudioRepository.fileNamesOf(files).length;
+  sentenceCountOf(files: string): number {
+    return this.fileNamesOf(files).length;
   }
 }

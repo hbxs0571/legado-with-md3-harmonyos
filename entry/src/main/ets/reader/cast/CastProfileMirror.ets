@@ -12,6 +12,7 @@ import {
 } from '../../data/BookKnowledgeRepository';
 import { CastCharacter, CastCharacterRepository } from '../../data/CastRepository';
 import { VoicePoolStore } from './VoicePoolStore';
+import { appContainer } from '../../di/AppContainer';
 
 /** 上游 `BookCharacterProfile.STATUS_ACTIVE`，直接用仓储导出的常量。 */
 const PROFILE_STATUS_ACTIVE: number = BK_STATUS_ACTIVE;
@@ -29,7 +30,7 @@ export class CastProfileMirror {
     if (bookUrl.length === 0) {
       return;
     }
-    const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+    const characters = await appContainer().castCharacter.getByBook(context, bookUrl);
     for (let index = 0; index < characters.length; index++) {
       const character = characters[index];
       if (character !== undefined) {
@@ -51,12 +52,12 @@ export class CastProfileMirror {
       return;
     }
     const bookUrl = character.bookUrl;
-    let target = await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, character.id);
+    let target = await appContainer().bookKnowledge.getCharacterProfile(context, bookUrl, character.id);
     if (target !== undefined && target.bookUrl !== bookUrl) {
       target = undefined;
     }
     if (target === undefined) {
-      const profiles = await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 500);
+      const profiles = await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 500);
       for (let index = 0; index < profiles.length; index++) {
         const profile = profiles[index];
         if (profile !== undefined && profile.bookUrl === bookUrl &&
@@ -93,7 +94,7 @@ export class CastProfileMirror {
         createdAt: target.createdAt,
         updatedAt: now
       };
-      await BookKnowledgeRepository.upsertCharacterProfile(context, updated);
+      await appContainer().bookKnowledge.upsertCharacterProfile(context, updated);
       return;
     }
     const created: CharacterProfile = {
@@ -115,6 +116,6 @@ export class CastProfileMirror {
       createdAt: character.createdAt,
       updatedAt: now
     };
-    await BookKnowledgeRepository.upsertCharacterProfile(context, created);
+    await appContainer().bookKnowledge.upsertCharacterProfile(context, created);
   }
 }

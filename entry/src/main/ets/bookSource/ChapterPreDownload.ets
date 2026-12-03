@@ -26,6 +26,7 @@ import { CacheSettingsRepository, CacheSettings } from '../data/CacheSettingsRep
 import { BookRepository } from '../data/BookRepository';
 import { TocRefreshUseCase } from '../data/TocRefreshUseCase';
 import { ChapterDownloadQueue } from './ChapterDownloadQueue';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `ReadBook.kt:1938` / `:1950`：同一章失败三次后预下载不再碰它。 */
 const MAX_FAIL_COUNT: number = 3;
@@ -53,7 +54,7 @@ export class ChapterPreDownload {
     if (book.isLocal === true) {
       return;
     }
-    const settings: CacheSettings = CacheSettingsRepository.get();
+    const settings: CacheSettings = appContainer().cacheSettings.get();
     // 本地字段方向：`preloadBehind` = 上游 `preDownloadNum`（向后/当前章之后），
     // `preloadAhead` = 上游 `preDownloadNumPrev`（向前/当前章之前）。
     const backward: number = Math.max(0, Math.floor(settings.preloadBehind));
@@ -78,7 +79,7 @@ export class ChapterPreDownload {
       // 那是查库不是查内存。本地一次查整表再按下标取，语义等价（都是「按 index 取到那一章」），
       // 但省掉了每章一次查询；`cachedChapters` 只读内存缓存，目录没进内存时会是空的，
       // 不能拿它当唯一来源。
-      rows = await BookRepository.getChapterList(context, book.contentPath ?? '');
+      rows = await appContainer().book.getChapterList(context, book.contentPath ?? '');
     }
     if (rows.length === 0) {
       // 目录查不到：上游逐章 `getChapter(...) ?: return`，拿不到就整轮结束，不猜章节。

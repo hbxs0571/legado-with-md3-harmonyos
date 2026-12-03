@@ -27,6 +27,7 @@ import {
   BK_TYPE_TERMINOLOGY, BK_TYPE_THEME, BK_TYPE_TIMELINE, BK_TYPE_WORLD_RULE, BK_TYPE_STYLE,
   BookKnowledgeRepository, KnowledgeEntry
 } from '../../data/BookKnowledgeRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /** 类型下拉的取值与文案，顺序照上游 `KNOWLEDGE_TYPE_LABELS`（8 项）。 */
 const TYPE_VALUES: string[] = [
@@ -97,7 +98,7 @@ export struct KnowledgeDetailPage {
   private load(): void {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
-    BookKnowledgeRepository.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 200)
+    appContainer().bookKnowledge.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 200)
       .then((entries: KnowledgeEntry[]) => {
         const found: KnowledgeEntry | undefined =
           entries.find((entry: KnowledgeEntry): boolean => entry.id === this.entryId);
@@ -182,7 +183,7 @@ export struct KnowledgeDetailPage {
     const saving: KnowledgeDetailUiState = this.copyState();
     saving.isSaving = true;
     this.uiState = saving;
-    BookKnowledgeRepository.upsertKnowledgeEntry(context, entry)
+    appContainer().bookKnowledge.upsertKnowledgeEntry(context, entry)
       .then(() => {
         const done: KnowledgeDetailUiState = this.copyState();
         done.isSaving = false;
@@ -203,7 +204,7 @@ export struct KnowledgeDetailPage {
     if (context === undefined) { return; }
     const entryId: string = this.uiState.entryId;
     if (entryId.length === 0) { return; }
-    BookKnowledgeRepository.deleteKnowledgeEntry(context, entryId)
+    appContainer().bookKnowledge.deleteKnowledgeEntry(context, entryId)
       .then(() => { this.onBack(); })
       .catch(() => { this.toast('删除失败'); });
   }

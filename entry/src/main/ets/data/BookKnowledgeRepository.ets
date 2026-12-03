@@ -176,55 +176,55 @@ export interface NewCharacterEvent {
 export class BookKnowledgeRepository {
   // ===== 查询方法，SQL 全在 BookKnowledgeDao（逐条对应 BookKnowledgeDao.kt 的 @Query） =====
 
-  static async searchCharacterProfiles(context: Context, bookUrl: string, query: string,
+  async searchCharacterProfiles(context: Context, bookUrl: string, query: string,
     limit: number): Promise<CharacterProfile[]> {
     return BookKnowledgeDao.searchCharacterProfiles(context, bookUrl, query, limit);
   }
 
-  static async getCharacterProfiles(context: Context, bookUrl: string,
+  async getCharacterProfiles(context: Context, bookUrl: string,
     limit: number): Promise<CharacterProfile[]> {
     return BookKnowledgeDao.getCharacterProfiles(context, bookUrl, limit);
   }
 
-  static async getCharacterProfile(context: Context, bookUrl: string,
+  async getCharacterProfile(context: Context, bookUrl: string,
     idOrName: string): Promise<CharacterProfile | undefined> {
     return BookKnowledgeDao.getCharacterProfile(context, bookUrl, idOrName);
   }
 
-  static async getCharacterEvents(context: Context, bookUrl: string, characterId: string | undefined,
+  async getCharacterEvents(context: Context, bookUrl: string, characterId: string | undefined,
     maxChapterIndex: number | undefined, limit: number): Promise<CharacterEvent[]> {
     return BookKnowledgeDao.getCharacterEvents(context, bookUrl, characterId, maxChapterIndex, limit);
   }
 
-  static async getCharacterRelations(context: Context, bookUrl: string, characterId: string,
+  async getCharacterRelations(context: Context, bookUrl: string, characterId: string,
     limit: number): Promise<CharacterRelation[]> {
     return BookKnowledgeDao.getCharacterRelations(context, bookUrl, characterId, limit);
   }
 
-  static async getBookCharacterRelations(context: Context, bookUrl: string,
+  async getBookCharacterRelations(context: Context, bookUrl: string,
     limit: number): Promise<CharacterRelation[]> {
     return BookKnowledgeDao.getBookCharacterRelations(context, bookUrl, limit);
   }
 
-  static async searchKnowledgeEntries(context: Context, bookUrl: string, query: string,
+  async searchKnowledgeEntries(context: Context, bookUrl: string, query: string,
     type: string | undefined, chapterIndex: number | undefined, limit: number): Promise<KnowledgeEntry[]> {
     return BookKnowledgeDao.searchKnowledgeEntries(context, bookUrl, query, type, chapterIndex, limit);
   }
 
-  static async getOutlineNodes(context: Context, bookUrl: string, chapterIndex: number | undefined,
+  async getOutlineNodes(context: Context, bookUrl: string, chapterIndex: number | undefined,
     nodeType: string | undefined, limit: number): Promise<OutlineNode[]> {
     return BookKnowledgeDao.getOutlineNodes(context, bookUrl, chapterIndex, nodeType, limit);
   }
 
   /** 关系唯一性预检：上游 unique 索引是 (bookUrl, fromCharacterId, toCharacterId)，不含 relationType。 */
-  static async hasRelation(context: Context, bookUrl: string, fromId: string,
+  async hasRelation(context: Context, bookUrl: string, fromId: string,
     toId: string): Promise<boolean> {
     return BookKnowledgeDao.hasRelation(context, bookUrl, fromId, toId);
   }
 
   // ===== 工厂：填上游默认值 =====
 
-  static createProfile(bookUrl: string, input: NewCharacterProfile): CharacterProfile {
+  createProfile(bookUrl: string, input: NewCharacterProfile): CharacterProfile {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, name: input.name,
@@ -237,7 +237,7 @@ export class BookKnowledgeRepository {
     };
   }
 
-  static createRelation(bookUrl: string, input: NewCharacterRelation): CharacterRelation {
+  createRelation(bookUrl: string, input: NewCharacterRelation): CharacterRelation {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, fromCharacterId: input.fromCharacterId, toCharacterId: input.toCharacterId,
@@ -247,7 +247,7 @@ export class BookKnowledgeRepository {
     };
   }
 
-  static createEntry(bookUrl: string, input: NewKnowledgeEntry): KnowledgeEntry {
+  createEntry(bookUrl: string, input: NewKnowledgeEntry): KnowledgeEntry {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, type: input.type, title: input.title,
@@ -258,7 +258,7 @@ export class BookKnowledgeRepository {
     };
   }
 
-  static createEvent(bookUrl: string, input: NewCharacterEvent): CharacterEvent {
+  createEvent(bookUrl: string, input: NewCharacterEvent): CharacterEvent {
     const now = Date.now();
     return {
       id: newBkId(), bookUrl, characterId: input.characterId, chapterIndex: input.chapterIndex,
@@ -271,23 +271,23 @@ export class BookKnowledgeRepository {
 
   // ===== 写入（INSERT OR REPLACE，对齐 Room 的 OnConflictStrategy.REPLACE） =====
 
-  static async upsertCharacterProfile(context: Context, profile: CharacterProfile): Promise<void> {
+  async upsertCharacterProfile(context: Context, profile: CharacterProfile): Promise<void> {
     await BookKnowledgeDao.upsertCharacterProfile(context, profile);
   }
 
-  static async upsertCharacterEvent(context: Context, event: CharacterEvent): Promise<void> {
+  async upsertCharacterEvent(context: Context, event: CharacterEvent): Promise<void> {
     await BookKnowledgeDao.upsertCharacterEvent(context, event);
   }
 
-  static async upsertCharacterRelation(context: Context, relation: CharacterRelation): Promise<void> {
+  async upsertCharacterRelation(context: Context, relation: CharacterRelation): Promise<void> {
     await BookKnowledgeDao.upsertCharacterRelation(context, relation);
   }
 
-  static async upsertKnowledgeEntry(context: Context, entry: KnowledgeEntry): Promise<void> {
+  async upsertKnowledgeEntry(context: Context, entry: KnowledgeEntry): Promise<void> {
     await BookKnowledgeDao.upsertKnowledgeEntry(context, entry);
   }
 
-  static async upsertOutlineNode(context: Context, node: OutlineNode): Promise<void> {
+  async upsertOutlineNode(context: Context, node: OutlineNode): Promise<void> {
     await BookKnowledgeDao.upsertOutlineNode(context, node);
   }
 
@@ -298,28 +298,28 @@ export class BookKnowledgeRepository {
   // 的 deleteCharacterProfile 是 `delete from` 硬删，按用户长期偏好「任务书与上游不符按上游」，
   // 角色硬删；status=3 用在上游真正使用它的关系表，与上游源码一致。
 
-  static async deleteCharacterProfile(context: Context, bookUrl: string, characterId: string): Promise<void> {
+  async deleteCharacterProfile(context: Context, bookUrl: string, characterId: string): Promise<void> {
     await BookKnowledgeDao.deleteCharacterProfile(context, bookUrl, characterId);
   }
 
   /** 删单条事件（面板删除按钮用）；上游 DAO 只按角色批量删，本地面板要能删单条。 */
-  static async deleteCharacterEvent(context: Context, eventId: string): Promise<void> {
+  async deleteCharacterEvent(context: Context, eventId: string): Promise<void> {
     await BookKnowledgeDao.deleteCharacterEvent(context, eventId);
   }
 
-  static async deleteRelationsForCharacter(context: Context, characterId: string): Promise<void> {
+  async deleteRelationsForCharacter(context: Context, characterId: string): Promise<void> {
     await BookKnowledgeDao.deleteRelationsForCharacter(context, characterId);
   }
 
-  static async deleteEventsForCharacter(context: Context, bookUrl: string, characterId: string): Promise<void> {
+  async deleteEventsForCharacter(context: Context, bookUrl: string, characterId: string): Promise<void> {
     await BookKnowledgeDao.deleteEventsForCharacter(context, bookUrl, characterId);
   }
 
-  static async deleteCharacterRelation(context: Context, relationId: string): Promise<void> {
+  async deleteCharacterRelation(context: Context, relationId: string): Promise<void> {
     await BookKnowledgeDao.deleteCharacterRelation(context, relationId);
   }
 
-  static async deleteKnowledgeEntry(context: Context, entryId: string): Promise<void> {
+  async deleteKnowledgeEntry(context: Context, entryId: string): Promise<void> {
     await BookKnowledgeDao.deleteKnowledgeEntry(context, entryId);
   }
 
@@ -328,7 +328,7 @@ export class BookKnowledgeRepository {
    * 本地 relationalStore 外键 CASCADE 实测不生效，必须显式删，
    * 否则私密书的角色名还留在库里（数据泄漏）。
    */
-  static async deleteBookKnowledge(context: Context, bookUrl: string): Promise<void> {
+  async deleteBookKnowledge(context: Context, bookUrl: string): Promise<void> {
     await BookKnowledgeDao.deleteBookKnowledge(context, bookUrl);
   }
 }

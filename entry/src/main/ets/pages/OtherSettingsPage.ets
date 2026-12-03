@@ -16,6 +16,7 @@ import {
 import { OtherSettingsRepository, OtherSettings, DEFAULT_OTHER_SETTINGS } from '../data/OtherSettingsRepository';
 import { AppLocaleRepository, APP_LANGUAGE_VALUES, appLanguageLabel } from '../lib/AppLocaleRepository';
 import { HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const OTHER_SETTINGS_MENU_WIDTH: number = 260;
@@ -61,14 +62,14 @@ export struct OtherSettingsPage {
   @State directRuleSummary: string = '';
   @State directCompress: boolean = false;
   @State directLinkVisible: boolean = false;
-  @State otherSettings: OtherSettings = OtherSettingsRepository.get();
+  @State otherSettings: OtherSettings = appContainer().otherSettings.get();
   private settingsScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
     // 进页取一次偏好，保证书籍保存位置/两个输入框显示的是落盘值。
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      OtherSettingsRepository.load(context).then((settings: OtherSettings) => {
+      appContainer().otherSettings.load(context).then((settings: OtherSettings) => {
         this.otherSettings = settings;
         // 「记录日志」开关是落盘偏好，进页时把真实值同步到 @State，
         // 否则开关永远显示 false，用户以为没打开（对齐上游 recordLog 持久化）。
@@ -78,7 +79,7 @@ export struct OtherSettingsPage {
         this.recordHeapDump = settings.recordHeapDump;
       });
       // 语言是独立偏好（上游 PreferKey.language），进页读一次让下拉显示落盘值。
-      AppLocaleRepository.load(context).then((language: string) => {
+      appContainer().appLocale.load(context).then((language: string) => {
         this.language = language;
       });
       // 直链规则是独立一份偏好（上游 ACache 的 directLinkUploadRule.json），进页读一次
@@ -193,7 +194,7 @@ export struct OtherSettingsPage {
   private saveOtherSettings(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    OtherSettingsRepository.save(context, this.otherSettings);
+    appContainer().otherSettings.save(context, this.otherSettings);
   }
 
   /**
@@ -204,7 +205,7 @@ export struct OtherSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     this.language = value;
-    AppLocaleRepository.setLanguage(context, value).catch((error: Error) => {
+    appContainer().appLocale.setLanguage(context, value).catch((error: Error) => {
       this.onUnavailableAction(`切换语言失败：${error.message}`);
     });
   }

@@ -4,6 +4,7 @@ import { TxtTocRule } from '../../../main/ets/model/TxtTocRule';
 import { TxtTocRuleDao } from '../../../main/ets/data/dao/TxtTocRuleDao';
 import { TxtTocRuleRepository } from '../../../main/ets/data/TxtTocRuleRepository';
 import { RdbQuery, RdbValue } from '../../../main/ets/data/RdbQuery';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
  * 复现设备上备份导入时 `Capability not support.` 的现场。
@@ -101,12 +102,12 @@ export default function rdbBatchTest(): void {
       expect(message.length).assertEqual(0);
     });
 
-    it('TxtTocRuleRepository.importRules 空数组不报错', 0, async (): Promise<void> => {
+    it('appContainer().txtTocRule.importRules 空数组不报错', 0, async (): Promise<void> => {
       const context = await resolveContext();
       let message = '';
       try {
-        await TxtTocRuleRepository.load(context);
-        await TxtTocRuleRepository.importRules(context, []);
+        await appContainer().txtTocRule.load(context);
+        await appContainer().txtTocRule.importRules(context, []);
       } catch (error) {
         message = error instanceof Error ? error.message : String(error);
       }

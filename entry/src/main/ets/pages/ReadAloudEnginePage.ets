@@ -16,6 +16,7 @@ import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
 import { CastPoolRow } from '../reader/cast/CastPoolModels';
 import { BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, LABEL_LARGE, LABEL_MEDIUM,
   LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 朗读引擎与音色页，逐段对齐上游 `ui/book/readaloud/cloudtts/CloudTtsScreen.kt`：
@@ -305,7 +306,7 @@ export struct ReadAloudEnginePage {
     const rows: EngineRowUi[] = [];
     this.cloudEngines.forEach((engine: CloudTtsEngine): void => {
       const profile = cloudTtsProviderProfile(engine.provider);
-      const selected = ReadAloudEngineSelectionRepository.matches(
+      const selected = appContainer().readAloudEngineSelection.matches(
         this.engineSelection, READ_ALOUD_VOICE_ENGINE_CLOUD, engine.id);
       let summary = `${profile.displayName} · ${engine.model.length > 0 ? engine.model : profile.defaultModel}`;
       if (selected) {
@@ -331,7 +332,7 @@ export struct ReadAloudEnginePage {
     const rows: EngineRowUi[] = [];
     this.sources.forEach((source: HttpTts): void => {
       const engineId = String(source.id);
-      const selected = ReadAloudEngineSelectionRepository.matches(
+      const selected = appContainer().readAloudEngineSelection.matches(
         this.engineSelection, READ_ALOUD_VOICE_ENGINE_HTTP, engineId);
       let summary = source.url;
       if (selected) {
@@ -354,7 +355,7 @@ export struct ReadAloudEnginePage {
 
   /** 系统引擎行：平台无枚举能力，固定一行（engineId 空＝系统默认 TTS）。 */
   private systemEngineRows(): EngineRowUi[] {
-    const selected = ReadAloudEngineSelectionRepository.matches(
+    const selected = appContainer().readAloudEngineSelection.matches(
       this.engineSelection, READ_ALOUD_VOICE_ENGINE_SYSTEM, '');
     return [{
       key: 'system:',

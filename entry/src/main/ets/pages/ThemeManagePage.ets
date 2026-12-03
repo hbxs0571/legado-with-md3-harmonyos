@@ -7,6 +7,7 @@ import {
   ThemePackageRepository, ThemePackageSource, fromPortableConfig
 } from '../data/ThemePackageRepository';
 import { BODY_LARGE, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 主题包管理页，对应上游 `ui/config/themeManage/ThemeManageScreen.kt`（331 行）。
@@ -84,8 +85,8 @@ export struct ThemeManagePage {
     const context = this.hostContext();
     if (context === undefined) { return; }
     try {
-      this.savedThemes = ThemePackageRepository.loadSavedThemes(context);
-      this.hasLegacyThemes = ThemePackageRepository.hasLegacySavedThemes(context);
+      this.savedThemes = appContainer().themePackage.loadSavedThemes(context);
+      this.hasLegacyThemes = appContainer().themePackage.hasLegacySavedThemes(context);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '读取已保存主题失败');
     }
@@ -109,7 +110,7 @@ export struct ThemeManagePage {
     const context = this.hostContext();
     if (context === undefined) { return; }
     this.renamingDirectory = '';
-    this.pendingThemeName = ThemePackageRepository.uniqueSavedThemeName(context, '我的主题');
+    this.pendingThemeName = appContainer().themePackage.uniqueSavedThemeName(context, '我的主题');
     this.savingOpen = true;
   }
 
@@ -122,7 +123,7 @@ export struct ThemeManagePage {
       return;
     }
     try {
-      ThemePackageRepository.saveTheme(context, name, this.provideSource());
+      appContainer().themePackage.saveTheme(context, name, this.provideSource());
       this.savingOpen = false;
       this.pendingThemeName = '';
       this.refresh();
@@ -135,8 +136,8 @@ export struct ThemeManagePage {
   private exportCurrent(): void {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    const name = ThemePackageRepository.uniqueSavedThemeName(context, '当前主题');
-    ThemePackageRepository.exportCurrentTheme(context, name, this.provideSource())
+    const name = appContainer().themePackage.uniqueSavedThemeName(context, '当前主题');
+    appContainer().themePackage.exportCurrentTheme(context, name, this.provideSource())
       .then((saved: boolean) => {
         if (saved) { this.onUnavailableAction('主题导出成功'); }
       })
@@ -148,7 +149,7 @@ export struct ThemeManagePage {
   private importPackage(): void {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    ThemePackageRepository.importPackage(context)
+    appContainer().themePackage.importPackage(context)
       .then((result: ThemePackageImport | undefined) => {
         if (result === undefined) { return; }
         this.applyImport(result, '主题导入成功，部分设置需要重启生效');
@@ -161,7 +162,7 @@ export struct ThemeManagePage {
   private importLegacy(): void {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    ThemePackageRepository.importLegacyJson(context)
+    appContainer().themePackage.importLegacyJson(context)
       .then((result: ThemePackageImport | undefined) => {
         if (result === undefined) { return; }
         this.applyImport(result, '主题配置导入成功');
@@ -186,8 +187,8 @@ export struct ThemeManagePage {
     if (context !== undefined) {
       try {
         const baseName = result.name.length > 0 ? result.name : '导入的主题';
-        const name = ThemePackageRepository.uniqueSavedThemeName(context, baseName);
-        ThemePackageRepository.saveTheme(context, name, this.provideSource());
+        const name = appContainer().themePackage.uniqueSavedThemeName(context, baseName);
+        appContainer().themePackage.saveTheme(context, name, this.provideSource());
         this.refresh();
         savedNote = `，已存为「${name}」`;
       } catch (error) {
@@ -203,7 +204,7 @@ export struct ThemeManagePage {
     const context = this.hostContext();
     if (context === undefined) { return; }
     try {
-      const result: LegacyThemeMigrationResult = ThemePackageRepository.migrateLegacySavedThemes(context);
+      const result: LegacyThemeMigrationResult = appContainer().themePackage.migrateLegacySavedThemes(context);
       this.refresh();
       if (result.failedCount > 0) {
         this.onUnavailableAction(`已迁移 ${result.migratedCount} 个主题，${result.failedCount} 个迁移失败`);
@@ -229,7 +230,7 @@ export struct ThemeManagePage {
     const context = this.hostContext();
     if (context === undefined) { return; }
     try {
-      const result = ThemePackageRepository.readSavedTheme(context, entry.directoryName);
+      const result = appContainer().themePackage.readSavedTheme(context, entry.directoryName);
       if (result === undefined) {
         this.onUnavailableAction('主题目录已损坏，无法应用');
         return;
@@ -255,7 +256,7 @@ export struct ThemeManagePage {
     const context = this.hostContext();
     if (context === undefined) { return; }
     try {
-      ThemePackageRepository.deleteSavedTheme(context, entry.directoryName);
+      appContainer().themePackage.deleteSavedTheme(context, entry.directoryName);
       this.refresh();
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '主题删除失败');
@@ -265,7 +266,7 @@ export struct ThemeManagePage {
   private exportSaved(entry: SavedThemeEntry): void {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    ThemePackageRepository.exportSavedTheme(context, entry)
+    appContainer().themePackage.exportSavedTheme(context, entry)
       .then((saved: boolean) => {
         if (saved) { this.onUnavailableAction('主题导出成功'); }
       })
@@ -289,7 +290,7 @@ export struct ThemeManagePage {
       return;
     }
     try {
-      ThemePackageRepository.renameSavedTheme(context, this.renamingDirectory, nextName);
+      appContainer().themePackage.renameSavedTheme(context, this.renamingDirectory, nextName);
       this.renamingDirectory = '';
       this.renamingName = '';
       this.refresh();
@@ -318,9 +319,9 @@ export struct ThemeManagePage {
         Column() {
           Text(entry.name).fontSize(BODY_LARGE).fontColor(this.themeColorTextPrimary)
           Row() {
-            this.ColorDots(ThemePackageRepository.previewColors(entry.config, false))
+            this.ColorDots(appContainer().themePackage.previewColors(entry.config, false))
             Text('日间').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ left: 6, right: 12 })
-            this.ColorDots(ThemePackageRepository.previewColors(entry.config, true))
+            this.ColorDots(appContainer().themePackage.previewColors(entry.config, true))
             Text('夜间').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ left: 6 })
           }.margin({ top: 6 })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)

@@ -66,16 +66,16 @@ export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
 };
 
 export class OtherSettingsRepository {
-  private static readonly preferenceName: string = 'legado_other_settings';
-  private static readonly keyDefaultBookTreeUri: string = 'defaultBookTreeUri';
-  private static readonly keySourceEditMaxLine: string = 'sourceEditMaxLine';
-  private static readonly keyWebPort: string = 'webPort';
-  private static readonly keyRecordLog: string = 'recordLog';
-  private static readonly keyRecordHeapDump: string = 'recordHeapDump';
-  private static readonly keyFontSort: string = 'fontSort';
-  private static readonly keyDeleteBookOriginal: string = 'deleteBookOriginal';
-  private static readonly keyRemoteServerId: string = 'remoteServerId';
-  private static cached: OtherSettings = {
+  private readonly preferenceName: string = 'legado_other_settings';
+  private readonly keyDefaultBookTreeUri: string = 'defaultBookTreeUri';
+  private readonly keySourceEditMaxLine: string = 'sourceEditMaxLine';
+  private readonly keyWebPort: string = 'webPort';
+  private readonly keyRecordLog: string = 'recordLog';
+  private readonly keyRecordHeapDump: string = 'recordHeapDump';
+  private readonly keyFontSort: string = 'fontSort';
+  private readonly keyDeleteBookOriginal: string = 'deleteBookOriginal';
+  private readonly keyRemoteServerId: string = 'remoteServerId';
+  private cached: OtherSettings = {
     defaultBookTreeUri: '',
     sourceEditMaxLine: 2147483647,
     webPort: 1122,
@@ -86,8 +86,8 @@ export class OtherSettingsRepository {
     remoteServerId: DEFAULT_WEBDAV_ID
   };
 
-  private static publish(settings: OtherSettings): void {
-    OtherSettingsRepository.cached = {
+  private publish(settings: OtherSettings): void {
+    this.cached = {
       defaultBookTreeUri: settings.defaultBookTreeUri,
       sourceEditMaxLine: settings.sourceEditMaxLine,
       webPort: settings.webPort,
@@ -100,21 +100,21 @@ export class OtherSettingsRepository {
   }
 
   /** 同步取当前缓存；未 load 过时给默认值。 */
-  static get(): OtherSettings {
+  get(): OtherSettings {
     return {
-      defaultBookTreeUri: OtherSettingsRepository.cached.defaultBookTreeUri,
-      sourceEditMaxLine: OtherSettingsRepository.cached.sourceEditMaxLine,
-      webPort: OtherSettingsRepository.cached.webPort,
-      recordLog: OtherSettingsRepository.cached.recordLog,
-      recordHeapDump: OtherSettingsRepository.cached.recordHeapDump,
-      fontSort: OtherSettingsRepository.cached.fontSort,
-      deleteBookOriginal: OtherSettingsRepository.cached.deleteBookOriginal,
-      remoteServerId: OtherSettingsRepository.cached.remoteServerId
+      defaultBookTreeUri: this.cached.defaultBookTreeUri,
+      sourceEditMaxLine: this.cached.sourceEditMaxLine,
+      webPort: this.cached.webPort,
+      recordLog: this.cached.recordLog,
+      recordHeapDump: this.cached.recordHeapDump,
+      fontSort: this.cached.fontSort,
+      deleteBookOriginal: this.cached.deleteBookOriginal,
+      remoteServerId: this.cached.remoteServerId
     };
   }
 
   /** 从偏好读一次并进缓存。 */
-  static async load(context: Context): Promise<OtherSettings> {
+  async load(context: Context): Promise<OtherSettings> {
     let defaultBookTreeUri = DEFAULT_OTHER_SETTINGS.defaultBookTreeUri;
     let sourceEditMaxLine = DEFAULT_OTHER_SETTINGS.sourceEditMaxLine;
     let webPort = DEFAULT_OTHER_SETTINGS.webPort;
@@ -124,16 +124,16 @@ export class OtherSettingsRepository {
     let deleteBookOriginal = DEFAULT_OTHER_SETTINGS.deleteBookOriginal;
     let remoteServerId = DEFAULT_OTHER_SETTINGS.remoteServerId;
     try {
-      const store = await preferences.getPreferences(context, OtherSettingsRepository.preferenceName);
-      defaultBookTreeUri = store.getSync(OtherSettingsRepository.keyDefaultBookTreeUri, defaultBookTreeUri) as string;
-      sourceEditMaxLine = store.getSync(OtherSettingsRepository.keySourceEditMaxLine, sourceEditMaxLine) as number;
-      webPort = store.getSync(OtherSettingsRepository.keyWebPort, webPort) as number;
-      recordLog = store.getSync(OtherSettingsRepository.keyRecordLog, recordLog) as boolean;
-      recordHeapDump = store.getSync(OtherSettingsRepository.keyRecordHeapDump, recordHeapDump) as boolean;
-      fontSort = store.getSync(OtherSettingsRepository.keyFontSort, fontSort) as number;
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      defaultBookTreeUri = store.getSync(this.keyDefaultBookTreeUri, defaultBookTreeUri) as string;
+      sourceEditMaxLine = store.getSync(this.keySourceEditMaxLine, sourceEditMaxLine) as number;
+      webPort = store.getSync(this.keyWebPort, webPort) as number;
+      recordLog = store.getSync(this.keyRecordLog, recordLog) as boolean;
+      recordHeapDump = store.getSync(this.keyRecordHeapDump, recordHeapDump) as boolean;
+      fontSort = store.getSync(this.keyFontSort, fontSort) as number;
       deleteBookOriginal =
-        store.getSync(OtherSettingsRepository.keyDeleteBookOriginal, deleteBookOriginal) as boolean;
-      remoteServerId = store.getSync(OtherSettingsRepository.keyRemoteServerId, remoteServerId) as number;
+        store.getSync(this.keyDeleteBookOriginal, deleteBookOriginal) as boolean;
+      remoteServerId = store.getSync(this.keyRemoteServerId, remoteServerId) as number;
     } catch (error) {
       console.error(`其它设置读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -147,22 +147,22 @@ export class OtherSettingsRepository {
       deleteBookOriginal: deleteBookOriginal,
       remoteServerId: remoteServerId
     };
-    OtherSettingsRepository.publish(settings);
+    this.publish(settings);
     return settings;
   }
 
   /** 写回并刷新缓存。 */
-  static async save(context: Context, settings: OtherSettings): Promise<void> {
-    const store = await preferences.getPreferences(context, OtherSettingsRepository.preferenceName);
-    await store.put(OtherSettingsRepository.keyDefaultBookTreeUri, settings.defaultBookTreeUri);
-    await store.put(OtherSettingsRepository.keySourceEditMaxLine, settings.sourceEditMaxLine);
-    await store.put(OtherSettingsRepository.keyWebPort, settings.webPort);
-    await store.put(OtherSettingsRepository.keyRecordLog, settings.recordLog);
-    await store.put(OtherSettingsRepository.keyRecordHeapDump, settings.recordHeapDump);
-    await store.put(OtherSettingsRepository.keyFontSort, normalizeAppFontSort(settings.fontSort));
-    await store.put(OtherSettingsRepository.keyDeleteBookOriginal, settings.deleteBookOriginal);
-    await store.put(OtherSettingsRepository.keyRemoteServerId, settings.remoteServerId);
+  async save(context: Context, settings: OtherSettings): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyDefaultBookTreeUri, settings.defaultBookTreeUri);
+    await store.put(this.keySourceEditMaxLine, settings.sourceEditMaxLine);
+    await store.put(this.keyWebPort, settings.webPort);
+    await store.put(this.keyRecordLog, settings.recordLog);
+    await store.put(this.keyRecordHeapDump, settings.recordHeapDump);
+    await store.put(this.keyFontSort, normalizeAppFontSort(settings.fontSort));
+    await store.put(this.keyDeleteBookOriginal, settings.deleteBookOriginal);
+    await store.put(this.keyRemoteServerId, settings.remoteServerId);
     await store.flush();
-    OtherSettingsRepository.publish(settings);
+    this.publish(settings);
   }
 }

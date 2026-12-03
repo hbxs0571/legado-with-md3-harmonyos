@@ -24,6 +24,7 @@ import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueu
 import { CloudTtsAudioSynthesizer } from './CloudTtsAudioSynthesizer';
 import { SystemTtsFileSynthesizer } from './SystemTtsFileSynthesizer';
 import { systemTtsVoiceConfigFromJson } from '../model/readaloud/ReadAloudStartPosition';
+import { appContainer } from '../di/AppContainer';
 
 /** 单句合成上限（上游 `AUDIO_DOWNLOAD_SENTENCE_TIMEOUT_MS = 120_000L`，`HttpReadAloudService.kt:2143`）。 */
 const AUDIO_DOWNLOAD_SENTENCE_TIMEOUT_MS: number = 120000;
@@ -119,7 +120,7 @@ export class AudioDownloadService {
       if (AudioDownloadService.current === task) {
         AudioDownloadService.current = null;
         AudioDownloadService.running = false;
-        ReadAloudAudioRepository.finishProgress();
+        appContainer().readAloudAudio.finishProgress();
       }
     }
   }
@@ -133,8 +134,8 @@ export class AudioDownloadService {
     }
     const last: number = Math.max(start, end);
     // 上游 `beginDownload(bookUrl, last - start + 1)`：进度的总章数在这里定下来。
-    ReadAloudAudioRepository.beginDownload(bookUrl, last - start + 1);
-    const settings: ReadAloudSettingsSnapshot = await ReadAloudSettingsRepository.load(context);
+    appContainer().readAloudAudio.beginDownload(bookUrl, last - start + 1);
+    const settings: ReadAloudSettingsSnapshot = await appContainer().readAloudSettings.load(context);
     const route: DownloadRoute | null = await AudioDownloadService.resolveRoute(context);
     if (route === null) {
       onNotice('听书下载要用文件合成引擎：请选 HTTP/云端引擎，或打开多角色朗读');
@@ -143,8 +144,8 @@ export class AudioDownloadService {
     const rate: number = settings.ttsFollowSys ? 5 : settings.ttsSpeechRate;
     // cue 级引擎路由：整批下载与实时朗读同一套逐句路由（上游下载路径同样调 voiceForCue）。
     const catalog: CueEngineCatalog = await AudioDownloadService.downloadCatalog(context);
-    const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
-    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const selection: ReadAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
     let chapterDone: number = 0;
     let consecutiveFailures: number = 0;
     for (let index = start; index <= last; index++) {
@@ -189,8 +190,8 @@ export class AudioDownloadService {
   static async prepareChapter(context: Context, book: Book, chapter: BookChapter,
     settings: ReadAloudSettingsSnapshot): Promise<PreparedChapter | null> {
     try {
-      const readerSettings = await ReaderSettingsRepository.load(context);
-      const rawBody: string = await BookRepository.readChapter(book, chapter.title, chapter.index);
+      const readerSettings = await appContainer().readerSettings.load(context);
+      const rawBody: string = await appContainer().book.readChapter(book, chapter.title, chapter.index);
       if (rawBody.trim().length === 0) {
         return null;
       }
@@ -229,7 +230,7 @@ export class AudioDownloadService {
     const concurrency: number = Math.max(1, Math.min(8, Math.trunc(settings.preSynthesisConcurrency)));
     const total: number = prepared.units.length;
     // 上游 `updateProgress { chapterDone - 1, currentChapter, sentenceTotal, sentenceDone = 0 }`。
-    ReadAloudAudioRepository.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
+    appContainer().readAloudAudio.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
       const next: ReadAloudAudioProgress = {
         running: progress.running, bookUrl: progress.bookUrl, chapterTotal: progress.chapterTotal,
         chapterDone: chapterDone - 1, currentChapter: prepared.title,
@@ -263,7 +264,7 @@ export class AudioDownloadService {
             prepared.title, unit, unitRoute, cueVoice, rate, bindings);
           if (saved.length === 0) {
             failed++;
-            ReadAloudAudioRepository.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
+            appContainer().readAloudAudio.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
               const next: ReadAloudAudioProgress = {
                 running: progress.running, bookUrl: progress.bookUrl, chapterTotal: progress.chapterTotal,
                 chapterDone: progress.chapterDone, currentChapter: progress.currentChapter,
@@ -275,7 +276,7 @@ export class AudioDownloadService {
             return '';
           }
           sentenceDone++;
-          ReadAloudAudioRepository.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
+          appContainer().readAloudAudio.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
             const next: ReadAloudAudioProgress = {
               running: progress.running, bookUrl: progress.bookUrl, chapterTotal: progress.chapterTotal,
               chapterDone: progress.chapterDone, currentChapter: progress.currentChapter,
@@ -293,8 +294,8 @@ export class AudioDownloadService {
       }
       base = end;
     }
-    await ReadAloudAudioRepository.record(context, bookUrl, chapter.index, prepared.title, files);
-    ReadAloudAudioRepository.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
+    await appContainer().readAloudAudio.record(context, bookUrl, chapter.index, prepared.title, files);
+    appContainer().readAloudAudio.updateProgress((progress: ReadAloudAudioProgress): ReadAloudAudioProgress => {
       const next: ReadAloudAudioProgress = {
         running: progress.running, bookUrl: progress.bookUrl, chapterTotal: progress.chapterTotal,
         chapterDone: chapterDone, currentChapter: progress.currentChapter,
@@ -325,7 +326,7 @@ export class AudioDownloadService {
     const fileName: string = HttpTtsPlayer.downloadFileName(chapterTitle,
       route.source, voice, rate, content, '');
     // 上游：下载区已有这一句就直接算完成，不重复合成。
-    if (ReadAloudAudioRepository.downloadedFile(context, bookUrl, fileName).length > 0) {
+    if (appContainer().readAloudAudio.downloadedFile(context, bookUrl, fileName).length > 0) {
       return fileName;
     }
     const cacheFile: string = `${context.cacheDir}/dl_${fileName}.audio`;
@@ -338,7 +339,7 @@ export class AudioDownloadService {
       }
       // 上游 `saveFrom(bookUrl, fileName, getSpeakFileAsMd5(fileName))`：
       // 合成说成功、缓存里却没有完整文件时同样算失败。
-      const saved: string = ReadAloudAudioRepository.saveFrom(context, bookUrl, fileName, cacheFile);
+      const saved: string = appContainer().readAloudAudio.saveFrom(context, bookUrl, fileName, cacheFile);
       if (saved.length === 0) {
         console.warn(`[AudioDownload] 落进下载区失败：${chapterTitle}`);
         return '';
@@ -443,13 +444,13 @@ export class AudioDownloadService {
    * 都没有就算「没有文件合成引擎」。
    */
   private static async resolveRoute(context: Context): Promise<DownloadRoute | null> {
-    const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
-    await ReadAloudVoiceRepository.load(context);
+    const selection: ReadAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
+    await appContainer().readAloudVoice.load(context);
     // 上游 `SpeechVoiceRouter.route` 先认系统引擎：选中态是空串或显式 'system' 都算系统生效
     // （本地两种写法并存，见 `isReadAloudVoiceSelected` 的注释）。
     if (selection.engineType.length === 0 || selection.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
       const systemVoice: ReadAloudVoice | undefined =
-        ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+        appContainer().readAloudVoice.getAll().find((item: ReadAloudVoice): boolean =>
           item.engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM &&
           item.speakerId.length > 0 &&
           item.speakerId === selection.speakerId);
@@ -461,11 +462,11 @@ export class AudioDownloadService {
       };
     }
     if (selection.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
-      const engines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
+      const engines: CloudTtsEngine[] = await appContainer().cloudTtsEngine.getAll(context);
       const engine: CloudTtsEngine | undefined =
         engines.find((item: CloudTtsEngine): boolean => item.id === selection.engineId);
       if (engine !== undefined) {
-        const voice: ReadAloudVoice | undefined = ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+        const voice: ReadAloudVoice | undefined = appContainer().readAloudVoice.getAll().find((item: ReadAloudVoice): boolean =>
           item.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD &&
           item.engineId === selection.engineId &&
           item.speakerId === selection.speakerId);
@@ -477,14 +478,14 @@ export class AudioDownloadService {
         };
       }
     }
-    const httpSelection = await HttpTtsSelectionRepository.load(context);
-    await HttpTtsRepository.load(context);
-    const source: HttpTts | undefined = HttpTtsRepository.getAll().find((item: HttpTts): boolean =>
+    const httpSelection = await appContainer().httpTtsSelection.load(context);
+    await appContainer().httpTts.load(context);
+    const source: HttpTts | undefined = appContainer().httpTts.getAll().find((item: HttpTts): boolean =>
       item.id === httpSelection.sourceId);
     if (source === undefined || httpSelection.sourceId === 0) {
       return null;
     }
-    const voices: ReadAloudVoice[] = await ReadAloudVoiceRepository.listBySource(String(source.id));
+    const voices: ReadAloudVoice[] = await appContainer().readAloudVoice.listBySource(String(source.id));
     const voice: ReadAloudVoice | undefined = voices.find((item: ReadAloudVoice): boolean =>
       item.speakerId === httpSelection.speakerId);
     return {
@@ -502,10 +503,10 @@ export class AudioDownloadService {
    * 所以整批下载也必须按句路由，不能先用一个引擎跑完整本。
    */
   static async downloadCatalog(context: Context): Promise<CueEngineCatalog> {
-    await HttpTtsRepository.load(context);
-    const sources: HttpTts[] = HttpTtsRepository.getAll();
-    const engines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
-    const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+    await appContainer().httpTts.load(context);
+    const sources: HttpTts[] = appContainer().httpTts.getAll();
+    const engines: CloudTtsEngine[] = await appContainer().cloudTtsEngine.getAll(context);
+    const selection: ReadAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
     return {
       httpSources: indexHttpSources(sources),
       cloudEngines: indexCloudEngines(engines),
@@ -557,7 +558,7 @@ export class AudioDownloadService {
     if (voiceId.length === 0) {
       return route.voice;
     }
-    const bound: ReadAloudVoice | undefined = ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+    const bound: ReadAloudVoice | undefined = appContainer().readAloudVoice.getAll().find((item: ReadAloudVoice): boolean =>
       item.id === voiceId);
     if (bound === undefined || !bound.enabled || !bound.available) {
       return route.voice;
@@ -590,7 +591,7 @@ export class AudioDownloadService {
       return map;
     }
     try {
-      const rows: BookVoiceBinding[] = await BookVoiceBindingRepository.getBindings(context, bookUrl);
+      const rows: BookVoiceBinding[] = await appContainer().bookVoiceBinding.getBindings(context, bookUrl);
       for (let i = 0; i < rows.length; i++) {
         const row: BookVoiceBinding | undefined = rows[i];
         if (row !== undefined && row.voiceId.length > 0) {

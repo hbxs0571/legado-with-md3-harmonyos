@@ -12,6 +12,7 @@ import { scopeSourceUrls } from './SearchScopeCodec';
 import {
   ChangeSourceSettings, DEFAULT_CHANGE_SOURCE_SETTINGS
 } from '../data/ChangeSourceSettingsRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 一个候选源及其校验结果。 */
 export interface ChangeSourceCandidate {
@@ -126,7 +127,7 @@ export class ChangeSourceCoordinator {
   ): Promise<ChangeSourceCandidate[]> {
     // 上游 `:70`：范围决定候选源集合；范围为空时取全部启用源（`SearchScope.getBookSourceParts`）。
     const scopeUrls = scopeSourceUrls(settings.searchScope);
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     const targetSources = all.filter((s) => {
       if (!s.enabled || s.bookSourceType !== 0) { return false; }
       if (s.bookSourceUrl.length === 0 || s.bookSourceUrl === currentSourceUrl) { return false; }
@@ -231,7 +232,7 @@ export class ChangeSourceCoordinator {
     preciseAuthor: boolean, originOrder: number = 0
   ): Promise<ChangeSourceCandidate> {
     // 书评分按「源 + 书名 + 作者」三元组读（上游 `bookScoreKey(origin, name, author)`）。
-    const bookScore = BookScoreRepository.get(sourceUrl, title, author);
+    const bookScore = appContainer().bookScore.get(sourceUrl, title, author);
     const fail = (msg: string): ChangeSourceCandidate => ({
       sourceUrl, sourceName, book: null, chapters: [], chapterCount: 0, verified: false, message: msg,
       chapterWordCount: -1, chapterWordCountText: '', respondTime: -1,

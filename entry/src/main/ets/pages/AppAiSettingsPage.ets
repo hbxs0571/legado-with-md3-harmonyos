@@ -10,6 +10,7 @@ import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../model/AiAssi
 import { AiModelRow, AiProviderRow } from '../model/AiSettingsModels';
 import { AI_TASK_TRANSLATE_CHAPTER } from '../model/AiGeneration';
 import { BODY_MEDIUM, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * AI 设置页，逐条对齐上游 `ui/config/ai/AiConfigScreen.kt`（201 行）+ `AiConfigViewModel.kt`（107 行）：
@@ -85,9 +86,9 @@ export struct AppAiSettingsPage {
       return;
     }
     try {
-      const providers: AiProviderProfile[] = await AiRepository.loadProviders(context);
-      const models: AiModelProfile[] = await AiRepository.loadModels(context);
-      const presets: AiTaskPreset[] = await AiRepository.loadTaskPresets(context);
+      const providers: AiProviderProfile[] = await appContainer().ai.loadProviders(context);
+      const models: AiModelProfile[] = await appContainer().ai.loadModels(context);
+      const presets: AiTaskPreset[] = await appContainer().ai.loadTaskPresets(context);
       let currentId = '';
       for (let index = 0; index < presets.length; index++) {
         const preset = presets[index];
@@ -188,7 +189,7 @@ export struct AppAiSettingsPage {
     }
     this.showModelSheet = false;
     try {
-      await AiProfileRepository.setDefaultModel(context, modelProfileId);
+      await appContainer().aiProfile.setDefaultModel(context, modelProfileId);
       this.onToast('默认 AI 模型已保存');
       await this.reload();
     } catch (error) {

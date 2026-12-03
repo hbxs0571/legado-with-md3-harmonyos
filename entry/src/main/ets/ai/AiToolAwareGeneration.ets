@@ -21,6 +21,7 @@ import { AiGenerateRequest, AiMessage, AiStreamEvent, AiToolCallRef, AiToolConte
 import { AiToolCall, AiToolResult } from '../model/AiAssistant';
 import { AiTextGateway } from './AiTextGateway';
 import { ToolTraceBuilder } from './ToolTraceBuilder';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `AiToolAwareGenerationUseCase.CACHE_PROMPT_VERSION`。 */
 export const AI_TOOL_AWARE_CACHE_PROMPT_VERSION: string = 'tool-aware-generation-v1';
@@ -101,11 +102,11 @@ export function aiToolContextMessage(context: AiToolContext | undefined): string
  * 并在消息最前面插一条工具说明 + 一条阅读上下文。
  */
 export function aiWithReadOnlyTools(request: AiGenerateRequest): AiGenerateRequest {
-  const allTools = AiToolRepository.availableTools();
+  const allTools = appContainer().aiTool.availableTools();
   const readOnlyTools: AiToolDefinitionRef[] = [];
   for (let index = 0; index < allTools.length; index++) {
     const tool = allTools[index];
-    if (tool !== undefined && !AiToolRepository.requiresConfirmation(tool.name)) {
+    if (tool !== undefined && !appContainer().aiTool.requiresConfirmation(tool.name)) {
       readOnlyTools.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema });
     }
   }
@@ -189,7 +190,7 @@ export class AiToolAwareGeneration {
         if (toolCall === undefined) {
           continue;
         }
-        const result = await AiToolRepository.execute(context, toolCall);
+        const result = await appContainer().aiTool.execute(context, toolCall);
         const truncated = aiTruncateToolOutput(result.content);
         trace.appendResult(result.callId, truncated);
         toolResultMessages.push({

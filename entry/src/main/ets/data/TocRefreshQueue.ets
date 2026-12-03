@@ -8,6 +8,7 @@
 //   - 计数变化主动推给界面：上游走 UP_BOOKSHELF 事件 + postUpBooksCount，
 //     本地用 AppStorage 键 tocPendingCount，书架标题用 @StorageLink 订阅
 import { CacheSettingsRepository } from './CacheSettingsRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 单本书的刷新动作。实现方负责自己记失败日志，不要抛出来打断整批。 */
 export type TocRefreshHandler = (bookUrl: string) => Promise<void>;
@@ -31,7 +32,7 @@ export class TocRefreshQueue {
    * updateSearchThreads 对应上游「缓存/导出并发 threadCount」，不是下载线程数。
    */
   static concurrency(): number {
-    const configured = CacheSettingsRepository.get().updateSearchThreads;
+    const configured = appContainer().cacheSettings.get().updateSearchThreads;
     const usable = Number.isFinite(configured) ? Math.floor(configured) : 1;
     return Math.min(TocRefreshQueue.MAX_CONCURRENCY, Math.max(1, usable));
   }

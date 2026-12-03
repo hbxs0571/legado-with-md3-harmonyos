@@ -46,6 +46,15 @@ export interface RemoteBookDav {
  *    默认服务器回落到 `WebDavConfigStore`（备份页填的那套账号密码）。
  */
 export class RemoteBookRepository {
+  private readonly server: ServerRepository;
+  private readonly book: BookRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(server: ServerRepository, book: BookRepository) {
+    this.server = server;
+    this.book = book;
+  }
+
   /**
    * 解析当前要用的 WebDAV 配置，对齐上游 `RemoteBookRepository.kt:27-46 getWebDav`
    * 与 `RemoteBookViewModel.kt:126-152 initData`：
@@ -54,14 +63,14 @@ export class RemoteBookRepository {
    * `serverId` 为默认值但 WebDAV 账号密码没填时抛「webDav没有配置」——
    * 上游 `initData` 里 `getDefaultBookWebDav() ?: throw NoStackTraceException("webDav没有配置")` 同文案。
    */
-  static async resolveDav(context: Context, serverId: number): Promise<RemoteBookDav> {
+  async resolveDav(context: Context, serverId: number): Promise<RemoteBookDav> {
     if (serverId !== DEFAULT_WEBDAV_ID) {
-      const server = ServerRepository.get(serverId);
+      const server = this.server.get(serverId);
       if (server !== undefined && server.config !== undefined) {
-        const parsed = RemoteBookRepository.parseWebDavConfig(server.config ?? '');
+        const parsed = this.parseWebDavConfig(server.config ?? '');
         if (parsed !== undefined && parsed.url.trim().length > 0) {
           return {
-            rootBookUrl: RemoteBookRepository.ensureSlash(parsed.url.trim()),
+            rootBookUrl: this.ensureSlash(parsed.url.trim()),
             account: parsed.username,
             password: parsed.password,
             serverId: server.id,
@@ -85,7 +94,7 @@ export class RemoteBookRepository {
   }
 
   /** 默认服务器的书籍根目录（不发请求，供面包屑首段与空态文案用）。 */
-  static async defaultRootBookUrl(context: Context): Promise<string> {
+  async defaultRootBookUrl(context: Context): Promise<string> {
     const settings: WebDavSettings = await WebDavConfigStore.load(context);
     return buildExportsUrl(buildWebDavRootUrl(settings));
   }
@@ -97,7 +106,7 @@ export class RemoteBookRepository {
    * `path` 为空时列根目录；上游 `RemoteBookRepository.loadBooks` 也是
    * `path ?: webDav.rootBookUrl`。`listFiles` 已经排除自身条目（`WebDav.kt:190-197`）。
    */
-  static async loadBooks(context: Context, dav: RemoteBookDav, path: string,
+  async loadBooks(context: Context, dav: RemoteBookDav, path: string,
     localBooks: Book[]): Promise<RemoteBook[]> {
     const target = path.length > 0 ? path : dav.rootBookUrl;
     const client = new WebDav(dav.rootBookUrl, dav.account, dav.password);
@@ -105,7 +114,7 @@ export class RemoteBookRepository {
     try {
       entries = await client.listFiles(target);
     } catch (error) {
-      throw RemoteBookRepository.wrapError(error);
+      throw this.wrapError(error);
     } finally {
       client.close();
     }
@@ -123,10 +132,10 @@ export class RemoteBookRepository {
         path: entry.url,
         size: entry.size,
         lastModify: entry.lastModified,
-        contentType: entry.isDirectory ? 'folder' : RemoteBookRepository.contentTypeOf(entry.displayName),
+        contentType: entry.isDirectory ? 'folder' : this.contentTypeOf(entry.displayName),
         isOnBookShelf: entry.isDirectory
           ? false
-          : RemoteBookRepository.isFileNameOnShelf(localBooks, entry.displayName)
+          : this.isFileNameOnShelf(localBooks, entry.displayName)
       };
       books.push(remoteBook);
     }
@@ -145,7 +154,7 @@ export class RemoteBookRepository {
    * uri 稳定，`LocalBook.importFiles` 因此能按 bookUrl 判重走「更新」分支；
    * 本地 `importSingleUri` 的 bookId 由 uri 派生，路径带时间戳就会每次裂出一本新书。
    */
-  static async downloadBook(context: Context, dav: RemoteBookDav, remoteBook: RemoteBook): Promise<string> {
+  async downloadBook(context: Context, dav: RemoteBookDav, remoteBook: RemoteBook): Promise<string> {
     const fileName = remoteBook.filename.trim();
     if (fileName.length === 0) {
       throw new WebDavError('远程文件不存在', 0);
@@ -163,7 +172,7 @@ export class RemoteBookRepository {
     try {
       await client.downloadTo(remoteBook.path, localPath);
     } catch (error) {
-      throw RemoteBookRepository.wrapError(error);
+      throw this.wrapError(error);
     } finally {
       client.close();
     }
@@ -171,7 +180,7 @@ export class RemoteBookRepository {
   }
 
   /** 删除下载中转文件；失败只记日志，不影响导入结果。 */
-  static removeTempFile(localPath: string): void {
+  removeTempFile(localPath: string): void {
     if (localPath.length === 0) {
       return;
     }
@@ -193,18 +202,18 @@ export class RemoteBookRepository {
    * 不同答案。这里用 `originFileName`（本地导入时写入，`BookRepository.ets:911`）比对，
    * 缺失时退回 `contentPath` 的文件名，再退回书名 + 原后缀。
    */
-  static isFileNameOnShelf(localBooks: Book[], fileName: string): boolean {
-    return RemoteBookRepository.findBookByFileName(localBooks, fileName) !== undefined;
+  isFileNameOnShelf(localBooks: Book[], fileName: string): boolean {
+    return this.findBookByFileName(localBooks, fileName) !== undefined;
   }
 
   /** 按远端文件名找书架上的那本，对齐上游 `BookImportRepository.kt:18-20 findByFileName`。 */
-  static findBookByFileName(localBooks: Book[], fileName: string): Book | undefined {
+  findBookByFileName(localBooks: Book[], fileName: string): Book | undefined {
     const target = fileName.trim();
     if (target.length === 0) {
       return undefined;
     }
     return localBooks.find((book: Book) => {
-      if (!BookRepository.isPersistableBook(book)) {
+      if (!this.book.isPersistableBook(book)) {
         return false;
       }
       const originFileName = book.originFileName ?? '';
@@ -231,7 +240,7 @@ export class RemoteBookRepository {
    * 直接拼同一形态 —— `model/Book.ets` 的 `bookRemoteUrl` 按上游
    * `AnalyzeUrl.kt:799 Regex("\\s*,\\s*(?=\\{)")` 剥属性段，两边口径一致。
    */
-  static buildOrigin(remoteBook: RemoteBook, serverId: number): string {
+  buildOrigin(remoteBook: RemoteBook, serverId: number): string {
     return `webDav::${remoteBook.path},{"serverID":${serverId}}`;
   }
 
@@ -240,15 +249,15 @@ export class RemoteBookRepository {
    * 上游 `Server.kt getWebDavConfig()` 用 GSON 反序列化；本地手写取值，
    * 任何一段缺失都返回 undefined（宁可回落默认配置，也不要拼出半截地址）。
    */
-  static parseConfigForEdit(config: string | undefined): WebDavConfig {
+  parseConfigForEdit(config: string | undefined): WebDavConfig {
     if (config === undefined || config.length === 0) {
       return { url: '', username: '', password: '' };
     }
-    const parsed = RemoteBookRepository.parseWebDavConfig(config);
+    const parsed = this.parseWebDavConfig(config);
     return parsed !== undefined ? parsed : { url: '', username: '', password: '' };
   }
 
-  private static parseWebDavConfig(config: string): WebDavConfig | undefined {
+  private parseWebDavConfig(config: string): WebDavConfig | undefined {
     try {
       const parsed = JSON.parse(config) as WebDavConfig;
       if (parsed === null || parsed === undefined || typeof parsed !== 'object') {
@@ -264,12 +273,12 @@ export class RemoteBookRepository {
   }
 
   /** 上游 `displayName.substringAfterLast(".")`：没有 `.` 时返回整串（Kotlin 语义）。 */
-  private static contentTypeOf(fileName: string): string {
+  private contentTypeOf(fileName: string): string {
     const dot = fileName.lastIndexOf('.');
     return dot >= 0 && dot < fileName.length - 1 ? fileName.substring(dot + 1) : fileName;
   }
 
-  private static ensureSlash(value: string): string {
+  private ensureSlash(value: string): string {
     if (value.length === 0) {
       return value;
     }
@@ -277,7 +286,7 @@ export class RemoteBookRepository {
   }
 
   /** 统一错误形态：网络层抛的各种异常都转成面向用户的 `WebDavError`。 */
-  private static wrapError(error: ESObject): WebDavError {
+  private wrapError(error: ESObject): WebDavError {
     if (error instanceof WebDavError) {
       return error;
     }

@@ -21,6 +21,7 @@ import { AiToolCall } from '../model/AiAssistant';
 import { ToolTraceBuilder } from './ToolTraceBuilder';
 import { aiTruncateToolOutput } from './AiToolAwareGeneration';
 import { aiTextGateway } from './AiTextGateway';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `MAX_HISTORY_MESSAGES`：带进请求的历史消息条数上限。 */
 export const AI_MAX_HISTORY_MESSAGES: number = 12;
@@ -45,9 +46,9 @@ export class AiChatGenerationUseCase {
   static async buildRequest(context: Context, userContent: string,
     history: AiChatMessage[], reasoningLevel: string, conversationId?: string,
     readingContext?: AiReadingContext): Promise<AiGenerateRequest> {
-    let preset = await AiProfileRepository.getTaskPreset(context, AI_TASK_CHAT);
+    let preset = await appContainer().aiProfile.getTaskPreset(context, AI_TASK_CHAT);
     if (preset === undefined) {
-      preset = await AiProfileRepository.getTaskPreset(context, AI_TASK_TRANSLATE_CHAPTER);
+      preset = await appContainer().aiProfile.getTaskPreset(context, AI_TASK_TRANSLATE_CHAPTER);
     }
     if (preset === undefined) {
       throw new Error('Please configure a default AI model first');
@@ -61,7 +62,7 @@ export class AiChatGenerationUseCase {
       reasoningLevel: resolveModelDefault(reasoningLevel, preset.params.reasoningLevel)
     };
     const tools: AiToolCallRef[] = [];
-    const allTools = AiToolRepository.availableTools();
+    const allTools = appContainer().aiTool.availableTools();
     const toolDefs: AiToolDefinitionRef[] = [];
     for (let index = 0; index < allTools.length; index++) {
       const tool = allTools[index];
@@ -282,8 +283,8 @@ export class AiChatGenerationUseCase {
     if (conversationId === undefined || conversationId.length === 0) {
       return promptWithContext;
     }
-    const globalMemories = await AiRepository.loadGlobalMemory(context);
-    const scopedMemories = await AiRepository.loadMemory(context, conversationId);
+    const globalMemories = await appContainer().ai.loadGlobalMemory(context);
+    const scopedMemories = await appContainer().ai.loadMemory(context, conversationId);
     const lines: string[] = [];
     for (let index = 0; index < globalMemories.length; index++) {
       const memory = globalMemories[index];
@@ -318,7 +319,7 @@ export class AiChatGenerationUseCase {
       if (toolCall === undefined) {
         continue;
       }
-      const result = await AiToolRepository.execute(context, toolCall);
+      const result = await appContainer().aiTool.execute(context, toolCall);
       const truncated = aiTruncateToolOutput(result.content);
       trace.appendResult(result.callId, truncated);
       onToolTraceUpdate();
@@ -363,7 +364,7 @@ export class AiChatGenerationUseCase {
 
   /** 上游 `requiresConfirmation(toolName)`。 */
   static requiresConfirmation(toolName: string): boolean {
-    return AiToolRepository.requiresConfirmation(toolName);
+    return appContainer().aiTool.requiresConfirmation(toolName);
   }
 
   /**
@@ -403,7 +404,7 @@ export class AiChatGenerationUseCase {
   static async generateTitle(context: Context, userContent: string, assistantContent: string,
     reasoningLevel: string, conversationId?: string): Promise<string> {
     const preset: AiTaskPresetConfig | undefined =
-      await AiProfileRepository.getTaskPreset(context, AI_TASK_CHAT);
+      await appContainer().aiProfile.getTaskPreset(context, AI_TASK_CHAT);
     if (preset === undefined) {
       throw new Error('No AI model configured');
     }

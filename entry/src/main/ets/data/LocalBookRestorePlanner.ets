@@ -1,6 +1,7 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { Book } from '../model/Book';
 import { BookRepository } from './BookRepository';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 本地书在恢复期的位置状态，对应上游 BookRestorePlanner.kt:17 的 LocalBookLocationStatus。
@@ -338,13 +339,13 @@ export class LocalBookRestorePlanner {
    * 这里保留一层转调，避免既有 8 处调用点全改。
    */
   static bookUrlOf(book: Book): string {
-    return BookRepository.bookUrlOf(book);
+    return appContainer().book.bookUrlOf(book);
   }
 
   /** 取本地书的来源名（文件名，含扩展名），对应上游 Book.originName。 */
   static originNameOf(book: Book): string {
     const source = book.androidOriginalPath ?? book.contentPath ?? '';
-    return source.length > 0 ? BookRepository.getFileName(source) : '';
+    return source.length > 0 ? appContainer().book.getFileName(source) : '';
   }
 
   /**
@@ -352,7 +353,7 @@ export class LocalBookRestorePlanner {
    * ArkTS 不支持对象展开，所以逐字段拷贝后改 contentPath / androidOriginalPath。
    */
   private static withBookUrl(book: Book, bookUrl: string): Book {
-    const copied = BookRepository.copyBook(book);
+    const copied = appContainer().book.copyBook(book);
     if (bookUrl.length === 0) { return copied; }
     if (book.contentPath !== undefined) {
       copied.contentPath = bookUrl;

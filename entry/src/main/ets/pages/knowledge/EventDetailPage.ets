@@ -20,6 +20,7 @@ import {
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, CharacterEvent, CharacterProfile
 } from '../../data/BookKnowledgeRepository';
+import { appContainer } from '../../di/AppContainer';
 
 @Component
 export struct EventDetailPage {
@@ -71,7 +72,7 @@ export struct EventDetailPage {
   private load(): void {
     const context = this.ctx();
     if (context === undefined || this.bookUrl.length === 0) { return; }
-    BookKnowledgeRepository.getCharacterEvents(context, this.bookUrl, undefined, undefined, 200)
+    appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, undefined, undefined, 200)
       .then((events: CharacterEvent[]) => {
         const found: CharacterEvent | undefined =
           events.find((event: CharacterEvent): boolean => event.id === this.eventId);
@@ -82,7 +83,7 @@ export struct EventDetailPage {
           this.uiState = missing;
           return;
         }
-        return BookKnowledgeRepository.getCharacterProfiles(context, this.bookUrl, 200)
+        return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
           .then((profiles: CharacterProfile[]) => {
             const owner: CharacterProfile | undefined =
               profiles.find((profile: CharacterProfile): boolean => profile.id === found.characterId);
@@ -149,7 +150,7 @@ export struct EventDetailPage {
           createdAt: now,
           updatedAt: now
         };
-        return BookKnowledgeRepository.upsertCharacterEvent(context, event)
+        return appContainer().bookKnowledge.upsertCharacterEvent(context, event)
           .then(() => event.id);
       })
       .then((eventId: string) => {
@@ -171,7 +172,7 @@ export struct EventDetailPage {
   private findOrCreateProfileId(name: string): Promise<string> {
     const context = this.ctx();
     if (context === undefined) { return Promise.resolve(''); }
-    return BookKnowledgeRepository.getCharacterProfile(context, this.bookUrl, name)
+    return appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, name)
       .then((existing: CharacterProfile | undefined) => {
         if (existing !== undefined) { return existing.id; }
         const now: number = Date.now();
@@ -194,7 +195,7 @@ export struct EventDetailPage {
           createdAt: now,
           updatedAt: now
         };
-        return BookKnowledgeRepository.upsertCharacterProfile(context, created)
+        return appContainer().bookKnowledge.upsertCharacterProfile(context, created)
           .then(() => created.id);
       });
   }

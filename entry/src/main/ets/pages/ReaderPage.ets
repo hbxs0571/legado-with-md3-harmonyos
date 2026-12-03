@@ -164,6 +164,7 @@ import {
   CONTENT_PROCESS_STAGE_CONTENT, CONTENT_PROCESS_TARGET_SELECTION,
   CONTENT_PROCESS_SOURCE_AI, CONTENT_PROCESS_STATUS_ACTIVE, TextProcessAnchor, TextProcessAction
 } from '../model/BookContentProcess';
+import { appContainer } from '../di/AppContainer';
 
 interface ReaderMoreAction {
   id: string;
@@ -1644,7 +1645,7 @@ export struct ReaderPage {
     this.selectionMagnifier = null;
     // D-27：面板没关就退出阅读页时也要退订下载进度（上游 Compose 靠 collectAsState
     // 随组合销毁自动退订，本地是显式回调，必须自己断）。
-    ReadAloudAudioRepository.observeProgress(null);
+    appContainer().readAloudAudio.observeProgress(null);
     this.clearKeepLight();
     this.releaseVolumeKeys();
     // 滚轮 trailing 防抖定时器必须清掉，否则退出阅读页后仍会翻一次页。
@@ -2799,14 +2800,14 @@ export struct ReaderPage {
   private async loadChapterRows(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const before = BookRepository.cachedChapterTitles(this.book).length;
+    const before = appContainer().book.cachedChapterTitles(this.book).length;
     try {
-      await BookRepository.loadChapters(context, this.book);
+      await appContainer().book.loadChapters(context, this.book);
     } catch (error) {
       console.error(`[ReaderPage] 加载章节目录失败: ${error}`);
       return;
     }
-    if (before === 0 && BookRepository.cachedChapterTitles(this.book).length > 0) {
+    if (before === 0 && appContainer().book.cachedChapterTitles(this.book).length > 0) {
       this.rebuildReaderPages();
       this.refreshDisplayChapterTitle();
     }
@@ -2816,7 +2817,7 @@ export struct ReaderPage {
     const generation = ++this.titleGeneration;
     const title = this.chapterTitle;
     const bookId = this.book.id;
-    const displayTitle = await ReplaceRuleRepository.applyTitle(this.book, title);
+    const displayTitle = await appContainer().replaceRule.applyTitle(this.book, title);
     // 这里不再 onReplaceRulesRefresh()：它会经 Index 刷新 replaceRules，
     // 而 ReplaceRuleRepository.getAll() 每次都 map 出新数组引用，必然触发
     // @Prop @Watch('onReplaceRulesChanged') → 本方法，形成自激循环（从目录跳章卡死）。
@@ -2828,10 +2829,10 @@ export struct ReaderPage {
   private async refreshContentProcesses(): Promise<void> {
     const bookId = this.book.id;
     const chapterIndex = this.getChapterIndex();
-    await BookContentProcessRepository.waitUntilLoaded();
+    await appContainer().bookContentProcess.waitUntilLoaded();
     if (bookId === this.book.id && chapterIndex === this.getChapterIndex()) {
-      this.contentProcesses = BookContentProcessRepository.getForChapter(bookId, chapterIndex);
-      this.effectiveReplaceRuleIds = BookRepository.getEffectiveReplaceRuleIds(bookId, chapterIndex);
+      this.contentProcesses = appContainer().bookContentProcess.getForChapter(bookId, chapterIndex);
+      this.effectiveReplaceRuleIds = appContainer().book.getEffectiveReplaceRuleIds(bookId, chapterIndex);
     }
   }
   onDisplayChapterTitleChanged(): void {
@@ -2951,19 +2952,19 @@ export struct ReaderPage {
   private refreshReaderFontFamilies(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
-      this.readerBodyFontFamily = ReaderFontRepository.systemTypefaceFamily(this.systemTypefaces);
-      this.readerTitleFontFamily = ReaderFontRepository.systemTypefaceFamily(this.systemTypefaces);
+      this.readerBodyFontFamily = appContainer().readerFont.systemTypefaceFamily(this.systemTypefaces);
+      this.readerTitleFontFamily = appContainer().readerFont.systemTypefaceFamily(this.systemTypefaces);
       return;
     }
-    this.readerBodyFontFamily = ReaderFontRepository.resolveFamily(context, this.textFontPath, this.systemTypefaces);
-    this.readerTitleFontFamily = ReaderFontRepository.resolveFamily(context, this.titleFontPath, this.systemTypefaces);
+    this.readerBodyFontFamily = appContainer().readerFont.resolveFamily(context, this.textFontPath, this.systemTypefaces);
+    this.readerTitleFontFamily = appContainer().readerFont.resolveFamily(context, this.titleFontPath, this.systemTypefaces);
   }
 
   private readerInfoFontFamily(isHeader: boolean): string {
     const context = this.getUIContext().getHostContext();
     const path = isHeader ? this.infoSettings.headerFont : this.infoSettings.footerFont;
-    if (context === undefined) { return ReaderFontRepository.systemTypefaceFamily(this.systemTypefaces); }
-    return ReaderFontRepository.resolveFamily(context, path, this.systemTypefaces);
+    if (context === undefined) { return appContainer().readerFont.systemTypefaceFamily(this.systemTypefaces); }
+    return appContainer().readerFont.resolveFamily(context, path, this.systemTypefaces);
   }
 
   // 高亮规则自带的字体（上游 fontPath → family）：空路径返回空数组表示沿用正文
@@ -2971,7 +2972,7 @@ export struct ReaderPage {
     if (path === undefined || path === null || path.length === 0) { return []; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return []; }
-    return [ReaderFontRepository.resolveFamily(context, path, this.systemTypefaces)];
+    return [appContainer().readerFont.resolveFamily(context, path, this.systemTypefaces)];
   }
 
   onProgressBehaviorChanged(): void {
@@ -3449,7 +3450,7 @@ export struct ReaderPage {
     // 「向后 / 向前预下载」设置：该方向为 0 就不预取相邻章」（用在 `:1123`/`:1153`/`:1187`/
     // `:1387-1388`/`:1407-1408`/`:1433`/`:1436`/`:1830`）。本地字段方向：
     // `preloadBehind` = `preDownloadNum`（向后）、`preloadAhead` = `preDownloadNumPrev`（向前）。
-    const cacheSettings = CacheSettingsRepository.get();
+    const cacheSettings = appContainer().cacheSettings.get();
     const candidates: number[] = [];
     if (cacheSettings.preloadBehind > 0) {
       candidates.push(currentChapter + 1);
@@ -3548,7 +3549,7 @@ export struct ReaderPage {
     // `ReadBookConfig.textSize.toFloat().spToPx()`，没有任何放大系数。
     const fontSize = this.fontSize;
     const width = this.getBodyContentWidth();
-    const baseLineHeight = ReaderFontRepository.measureLineHeight(
+    const baseLineHeight = appContainer().readerFont.measureLineHeight(
       context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
     const infoHeaderReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
@@ -3587,14 +3588,14 @@ export struct ReaderPage {
       lineHeight,
       paragraphSpacing,
       (text: string): number => {
-        return ReaderFontRepository.measureTextWidthForPagination(
+        return appContainer().readerFont.measureTextWidthForPagination(
           context, text, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
           this.getReaderTextLetterSpacingWidth(text, fontSize);
       },
       adjacentImageSizes,
       this.effectiveImageStyle(),
       context.px2vp(80),
-      (ReaderFontRepository.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
+      (appContainer().readerFont.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
         this.getReaderLetterSpacingVp(fontSize)),
       0,
       this.textFullJustify,
@@ -3671,7 +3672,7 @@ export struct ReaderPage {
     // 字号直接取设置值，与上游 `LegacyReaderPaginationStyleFactory.kt:34` 一致（无放大系数）。
     const fontSize = this.fontSize;
     const width = this.getBodyContentWidth();
-    const baseLineHeight = ReaderFontRepository.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
+    const baseLineHeight = appContainer().readerFont.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
     const infoHeaderReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
     const infoFooterReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
@@ -3761,14 +3762,14 @@ export struct ReaderPage {
       lineHeight,
       paragraphSpacing,
       (text: string): number => {
-        return ReaderFontRepository.measureTextWidthForPagination(
+        return appContainer().readerFont.measureTextWidthForPagination(
           context, text, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
           this.getReaderTextLetterSpacingWidth(text, fontSize);
       },
       paginationImageSizes,
       this.effectiveImageStyle(),
       context.px2vp(80),
-      (ReaderFontRepository.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
+      (appContainer().readerFont.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
         this.getReaderLetterSpacingVp(fontSize)),
       // 标题已进流，首屏不再预留任何行。
       0,
@@ -4046,14 +4047,14 @@ export struct ReaderPage {
     void LocalReaderPaginator.paginateStreaming(
       document, width, pageHeight, lineHeight, paragraphSpacing,
       (value: string): number => {
-        return ReaderFontRepository.measureTextWidthForPagination(
+        return appContainer().readerFont.measureTextWidthForPagination(
           context, value, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
           this.getReaderTextLetterSpacingWidth(value, fontSize);
       },
       imageSizes,
       this.effectiveImageStyle(),
       context.px2vp(80),
-      (ReaderFontRepository.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
+      (appContainer().readerFont.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
         this.getReaderLetterSpacingVp(fontSize)),
       // 标题已进流，首屏不再预留任何行。
       0,
@@ -4507,7 +4508,7 @@ export struct ReaderPage {
       updated.capsuleOffsetX = this.capsuleX - halfW;
     }
     updated.capsuleOffsetY = this.viewportHeight - this.capsuleCenterFromBottom - this.capsuleY;
-    ReadAloudSettingsRepository.save(context, updated);
+    appContainer().readAloudSettings.save(context, updated);
   }
 
   /**
@@ -5643,7 +5644,7 @@ export struct ReaderPage {
 
   /** 真实章节数：原有逻辑原样搬过来，行为不变。 */
   private realChapterCount(): number {
-    const titles = BookRepository.cachedChapterTitles(this.book);
+    const titles = appContainer().book.cachedChapterTitles(this.book);
     if (titles.length > 0) {
       return titles.length;
     }
@@ -5690,7 +5691,7 @@ export struct ReaderPage {
     if (this.book.chapterIndex !== undefined) {
       return Math.max(0, Math.min(chapterCount - 1, this.book.chapterIndex));
     }
-    const titles = BookRepository.cachedChapterTitles(this.book);
+    const titles = appContainer().book.cachedChapterTitles(this.book);
     const index = titles.indexOf(this.chapterTitle);
     if (index >= 0) {
       return index;
@@ -6022,7 +6023,7 @@ export struct ReaderPage {
 
   /** 自定义图标的 `file://` URI；未自定义时返回空串，调用方回落到内置字形。 */
   private readerFloatingIconCustomUri(kind: string): string {
-    const icons: Map<string, string> = ReaderSettingsRepository.decodeCustomIconMap(this.titleBarCustomIcons);
+    const icons: Map<string, string> = appContainer().readerSettings.decodeCustomIconMap(this.titleBarCustomIcons);
     const path: string | undefined = icons.get(kind);
     if (path === undefined || path.length === 0) { return ''; }
     return path.startsWith('file://') ? path : `file://${path}`;
@@ -6148,7 +6149,7 @@ export struct ReaderPage {
       this.onUnavailableAction('离线缓存只对在线书籍有效');
       return;
     }
-    const chapters = BookRepository.cachedChapters(this.book);
+    const chapters = appContainer().book.cachedChapters(this.book);
     if (chapters.length === 0) {
       this.onUnavailableAction('目录还没加载完成，暂时无法离线缓存');
       return;
@@ -6682,14 +6683,14 @@ export struct ReaderPage {
    */
   private getPaginationLayoutKey(revision: number): string {
     const replaceKey = JSON.stringify([
-      ReplaceRuleRepository.isBookEnabled(this.book),
+      appContainer().replaceRule.isBookEnabled(this.book),
       this.replaceRules.map((rule: ReplaceRule) => [
         rule.id, rule.name, rule.pattern, rule.replacement, rule.scope,
         rule.scopeTitle, rule.scopeContent, rule.excludeScope, rule.isEnabled,
         rule.isRegex, rule.timeoutMillisecond, rule.order
       ])
     ]);
-    const processKey = JSON.stringify(BookContentProcessRepository.getAll()
+    const processKey = JSON.stringify(appContainer().bookContentProcess.getAll()
       .filter((process: BookContentProcess) => process.bookUrl === this.book.id)
       .sort((left: BookContentProcess, right: BookContentProcess) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
@@ -6699,8 +6700,8 @@ export struct ReaderPage {
         process.enabled, process.sortOrder, process.status, process.schemaVersion, process.updatedAt
       ]));
     const chapterKey = JSON.stringify([
-      BookRepository.cachedChapterTitles(this.book),
-      BookRepository.cachedChapterOffsets(this.book)
+      appContainer().book.cachedChapterTitles(this.book),
+      appContainer().book.cachedChapterOffsets(this.book)
     ]);
     return [
       this.book.id, this.book.contentPath ?? '', revision, this.fontSize,
@@ -6772,7 +6773,7 @@ export struct ReaderPage {
     // 字号直接取设置值，与上游 `LegacyReaderPaginationStyleFactory.kt:34` 一致（无放大系数）。
     const fontSize = this.fontSize;
     const width = this.getBodyContentWidth();
-    const baseLineHeight = ReaderFontRepository.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
+    const baseLineHeight = appContainer().readerFont.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
     const infoHeaderReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
     const infoFooterReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
@@ -6792,7 +6793,7 @@ export struct ReaderPage {
         const nextCursor = cursor + (codePoint !== undefined && codePoint > 0xFFFF ? 2 : 1);
         const glyph = text.substring(cursor, nextCursor);
         if (!glyphWidths.has(glyph)) {
-          const width = ReaderFontRepository.measureTextWidth(
+          const width = appContainer().readerFont.measureTextWidth(
             context, glyph, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight());
           glyphWidths.set(glyph, width + this.getReaderLetterSpacingVp(fontSize));
           measuredGlyphCount++;
@@ -6825,11 +6826,11 @@ export struct ReaderPage {
       }
       return totalWidth;
     };
-    const inlineImageWidth = ReaderFontRepository.measureTextWidth(
+    const inlineImageWidth = appContainer().readerFont.measureTextWidth(
       context, '袮', this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
       this.getReaderLetterSpacingVp(fontSize);
     const pageCounts: number[] = [];
-    await BookRepository.forEachChapter(this.book, async (
+    await appContainer().book.forEachChapter(this.book, async (
       chapterContent: string,
       chapterIndex: number
     ): Promise<boolean> => {
@@ -6838,10 +6839,10 @@ export struct ReaderPage {
         key !== this.getFullBookPaginationLayoutKey()) {
         return false;
       }
-      const chapterRows = BookRepository.cachedChapters(this.book);
+      const chapterRows = appContainer().book.cachedChapters(this.book);
       const rawTitle = chapterRows[chapterIndex]?.title ??
         (chapterIndex === this.getChapterIndex() ? this.chapterTitle : '');
-      const displayTitle = await ReplaceRuleRepository.applyTitle(this.book, rawTitle);
+      const displayTitle = await appContainer().replaceRule.applyTitle(this.book, rawTitle);
       // 全书页数必须与逐章排版同口径：胶囊会改行高与断行，不按章取标签就会少算页。
       const chapterCast = (multiRoleCast || bgmAssign)
         ? await this.fetchReaderCastOptions(chapterIndex, multiRoleCast, bgmAssign)
@@ -6888,7 +6889,7 @@ export struct ReaderPage {
       pageCounts.push(pageCount);
       return true;
     });
-    const expectedChapterCount = Math.max(1, BookRepository.cachedChapterTitles(this.book).length);
+    const expectedChapterCount = Math.max(1, appContainer().book.cachedChapterTitles(this.book).length);
     if (generation === this.fullBookPaginationGeneration && key === this.getFullBookPaginationLayoutKey() &&
       pageCounts.length === expectedChapterCount) {
       this.fullBookPageCounts = pageCounts;
@@ -7107,7 +7108,7 @@ export struct ReaderPage {
     this.pendingMarkingStart = -1;
     this.pendingMarkingEnd = -1;
     this.pendingMarkingText = '';
-    if (!this.book.isLocal || BookRepository.isBodyMissing(this.book)) {
+    if (!this.book.isLocal || appContainer().book.isBodyMissing(this.book)) {
       this.onUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
       return;
     }
@@ -7137,7 +7138,7 @@ export struct ReaderPage {
    * 命中就把它的样式与备注预填进来，点「应用」时走编辑而不是新建，避免同一段文字叠两条标记。
    */
   private openQuickMarkPanel(): void {
-    if (!this.book.isLocal || BookRepository.isBodyMissing(this.book)) {
+    if (!this.book.isLocal || appContainer().book.isBodyMissing(this.book)) {
       this.onUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
       return;
     }
@@ -7162,7 +7163,7 @@ export struct ReaderPage {
     this.quickMarkExistingId = existing === undefined ? '' : existing.id;
     this.quickMarkStyle = existing === undefined ? this.readerLastMarkingEffect() : existing.effect;
     this.quickMarkColor = existing === undefined
-      ? ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle).color
+      ? appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).color
       : existing.color;
     this.quickMarkNote = existing === undefined ? '' : existing.note;
     this.setQuickMarkVisible(true);
@@ -7209,7 +7210,7 @@ export struct ReaderPage {
 
   /** 上次用过的样式（上游「记住上次样式」）；没记过就按实线下划线（decodeStyle 自带默认回落）。 */
   private readerLastMarkingEffect(): ReaderMarkingEffect {
-    return ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle).effect;
+    return appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).effect;
   }
 
   /**
@@ -7274,7 +7275,7 @@ export struct ReaderPage {
         }
       }
     }
-    return ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle).color;
+    return appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).color;
   }
 
   private applyQuickMarking(): void {
@@ -7472,10 +7473,10 @@ export struct ReaderPage {
     for (let index = 0; index < segments.length; index++) {
       const segment = segments[index] as ReaderTitleSegment;
       const segmentSize = Math.max(1, baseSize * segment.fontSizeScale);
-      const segmentWidth = ReaderFontRepository.measureTextWidth(
+      const segmentWidth = appContainer().readerFont.measureTextWidth(
         context, segment.text, this.readerTitleFontFamily, segmentSize, this.resolveTitleWeight()) +
         this.getReaderTextLetterSpacingWidth(segment.text, segmentSize);
-      const baseHeight = ReaderFontRepository.measureLineHeight(
+      const baseHeight = appContainer().readerFont.measureLineHeight(
         context, this.readerTitleFontFamily, segmentSize);
       const spacedHeight = baseHeight * (1 + this.resolveTitleLineSpacingFactor(segment.isSubtitle));
       const lines = Math.max(1, Math.ceil(segmentWidth / Math.max(1, width)));
@@ -7495,7 +7496,7 @@ export struct ReaderPage {
    * 页表整表替换时必然错位。显示层的替换规则效果留在页眉，不进排版。
    */
   private resolvePaginationTitle(chapterIndex: number): string {
-    const titles = BookRepository.cachedChapterTitles(this.book);
+    const titles = appContainer().book.cachedChapterTitles(this.book);
     const cached = titles[chapterIndex];
     if (cached !== undefined && cached.length > 0) { return cached; }
     return this.displayChapterTitle;
@@ -7530,7 +7531,7 @@ export struct ReaderPage {
     for (let index = 0; index < segments.length; index++) {
       const segment = segments[index] as ReaderTitleSegment;
       const segmentSize = Math.max(1, baseSize * segment.fontSizeScale);
-      const baseHeight = ReaderFontRepository.measureLineHeight(context, this.readerTitleFontFamily, segmentSize);
+      const baseHeight = appContainer().readerFont.measureLineHeight(context, this.readerTitleFontFamily, segmentSize);
       const segmentLineHeight = Math.max(1, baseHeight * (1 + this.resolveTitleLineSpacingFactor(segment.isSubtitle)));
       // 段间距：上游 `processBlock` 里「下一段还是标题 → titleSegmentSpacingPx × titleSpacingScale」，
       // 这里下一段是副标题就用副标题段距，否则用正文段距的同等口径。
@@ -7559,7 +7560,7 @@ export struct ReaderPage {
       centerVertical: !hasBody || singleImage,
       measureWidth: (text: string, fontSizeScale: number): number => {
         const size = Math.max(1, baseSize * fontSizeScale);
-        return ReaderFontRepository.measureTextWidth(context, text, this.readerTitleFontFamily, size,
+        return appContainer().readerFont.measureTextWidth(context, text, this.readerTitleFontFamily, size,
           this.resolveTitleWeight()) + this.getReaderTextLetterSpacingWidth(text, size);
       },
       vpScalePx: context.vp2px(1),
@@ -7569,7 +7570,7 @@ export struct ReaderPage {
 
   /** 当前章是不是分卷标题行（上游 `chapter.isVolume`）。 */
   private isCurrentChapterVolume(): boolean {
-    const rows = BookRepository.cachedChapters(this.book);
+    const rows = appContainer().book.cachedChapters(this.book);
     const chapterIndex = this.getChapterIndex();
     const row = rows[chapterIndex];
     return row !== undefined && row.isVolume === true;
@@ -8249,8 +8250,8 @@ export struct ReaderPage {
    */
   private openAudioDownload(): void {
     this.audioDownloadVisible = true;
-    this.audioDownloadProgress = ReadAloudAudioRepository.progress();
-    ReadAloudAudioRepository.observeProgress((progress: ReadAloudAudioProgress): void => {
+    this.audioDownloadProgress = appContainer().readAloudAudio.progress();
+    appContainer().readAloudAudio.observeProgress((progress: ReadAloudAudioProgress): void => {
       this.audioDownloadProgress = progress;
       // 章一下载完列表就多一行，跟着刷新一次；整批停下时再刷一次，
       // 让最后那一章的句数落到界面上（只判章数会漏掉「同章句数变了」）。
@@ -8263,7 +8264,7 @@ export struct ReaderPage {
 
   /** 关面板：退订进度，对齐上游 `onDismissRequest`。 */
   private closeAudioDownload(): void {
-    ReadAloudAudioRepository.observeProgress(null);
+    appContainer().readAloudAudio.observeProgress(null);
     this.audioDownloadVisible = false;
   }
 
@@ -8280,12 +8281,12 @@ export struct ReaderPage {
       this.audioDownloadRows = [];
       return;
     }
-    ReadAloudAudioRepository.list(context, bookUrl).then((rows): void => {
+    appContainer().readAloudAudio.list(context, bookUrl).then((rows): void => {
       const mapped: AudioDownloadRow[] = rows.map((row): AudioDownloadRow => {
         return {
           chapterIndex: row.chapterIndex,
           title: row.title,
-          sentenceCount: ReadAloudAudioRepository.sentenceCountOf(row.files)
+          sentenceCount: appContainer().readAloudAudio.sentenceCountOf(row.files)
         };
       });
       this.audioDownloadRows = mapped;
@@ -8323,7 +8324,7 @@ export struct ReaderPage {
     if (context === undefined || bookUrl.length === 0) {
       return;
     }
-    ReadAloudAudioRepository.delete(context, bookUrl, chapterIndex).then((deleted: number): void => {
+    appContainer().readAloudAudio.delete(context, bookUrl, chapterIndex).then((deleted: number): void => {
       this.aiToast(`已删除 ${deleted} 句音频`);
       this.refreshAudioDownloadRows();
     }).catch((error: Error): void => {
@@ -8431,7 +8432,7 @@ export struct ReaderPage {
       return;
     }
     try {
-      await BgmSceneRepository.delete(context, this.book.id, this.getChapterIndex(), ordinal);
+      await appContainer().bgmScene.delete(context, this.book.id, this.getChapterIndex(), ordinal);
     } catch (error) {
       this.aiToast('删除背景音乐失败：' + String(error));
       return;
@@ -8617,7 +8618,7 @@ export struct ReaderPage {
     const selection = buildSelectionContext(this.localSemanticContent, text, chapterPosition);
     let chapterTitle = this.displayChapterTitle;
     try {
-      const chapters = await BookRepository.getChapterList(context, this.book.id);
+      const chapters = await appContainer().book.getChapterList(context, this.book.id);
       for (let index = 0; index < chapters.length; index++) {
         if (chapters[index].index === chapterIndex) {
           chapterTitle = chapters[index].title;
@@ -8685,7 +8686,7 @@ export struct ReaderPage {
     }
     let rows: AiArtifact[] = [];
     try {
-      rows = await AiRepository.queryArtifactsByContentHash(
+      rows = await appContainer().ai.queryArtifactsByContentHash(
         context, request.bookUrl, AI_TASK_REWRITE_TEXT, request.chapterIndex, request.sourceContentHash, 20
       );
     } catch (_) {
@@ -8848,7 +8849,7 @@ export struct ReaderPage {
     }
     let chapters: BookChapter[] = [];
     try {
-      chapters = await BookRepository.getChapterList(context, request.bookUrl);
+      chapters = await appContainer().book.getChapterList(context, request.bookUrl);
     } catch (_) {
       return emptyAiRewriteReferenceContext();
     }
@@ -8868,11 +8869,11 @@ export struct ReaderPage {
         continue;
       }
       // 上游 `BookHelp.getContent` 只读本地缓存；本地先判缓存，避免在线阅读触网。
-      if (!BookRepository.isChapterCached(this.book, chapter)) {
+      if (!appContainer().book.isChapterCached(this.book, chapter)) {
         continue;
       }
       try {
-        const content = await BookRepository.readChapter(this.book, chapter.title, chapter.index);
+        const content = await appContainer().book.readChapter(this.book, chapter.title, chapter.index);
         if (content.length === 0) {
           continue;
         }
@@ -8975,7 +8976,7 @@ export struct ReaderPage {
       replacement: replacementText.length === 0 ? null : replacementText,
       text: null
     };
-    const existing = BookContentProcessRepository.getForChapter(bookUrl, chapterIndex);
+    const existing = appContainer().bookContentProcess.getForChapter(bookUrl, chapterIndex);
     let maxOrder = 0;
     for (let index = 0; index < existing.length; index++) {
       if (existing[index].sortOrder > maxOrder) {
@@ -9004,7 +9005,7 @@ export struct ReaderPage {
       updatedAt: now
     };
     try {
-      await BookContentProcessRepository.upsert(context, process);
+      await appContainer().bookContentProcess.upsert(context, process);
     } catch (error) {
       this.aiToast('正文处理保存失败：' + aiErrorMessage(error as Object));
       return false;
@@ -9096,7 +9097,7 @@ export struct ReaderPage {
       updatedAt: now
     };
     try {
-      await AiRepository.savePromptPreset(context, preset);
+      await appContainer().ai.savePromptPreset(context, preset);
     } catch (error) {
       const next = this.copyAiRewritePresetConfigState(state);
       next.errorMessage = '保存失败：' + aiErrorMessage(error as Object);
@@ -9132,7 +9133,7 @@ export struct ReaderPage {
       return;
     }
     try {
-      await AiRepository.deletePromptPreset(context, preset.id);
+      await appContainer().ai.deletePromptPreset(context, preset.id);
     } catch (error) {
       const next = this.copyAiRewritePresetConfigState(state);
       next.errorMessage = '删除失败：' + aiErrorMessage(error as Object);
@@ -9352,7 +9353,7 @@ export struct ReaderPage {
     if (this.book.isLocal) {
       return;
     }
-    const chapters = BookRepository.cachedChapters(this.book);
+    const chapters = appContainer().book.cachedChapters(this.book);
     const index = this.getChapterIndex();
     let target = index >= 0 && index < chapters.length ? chapters[index].url : '';
     if (!WantLauncher.isHttpUrl(target)) {
@@ -9492,7 +9493,7 @@ export struct ReaderPage {
   private async loadReaderHighlightRules(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const rules = await ReaderHighlightRuleRepository.load(context);
+    const rules = await appContainer().readerHighlightRule.load(context);
     this.readerHighlightRules = rules;
     this.readerHighlightRanges = ReaderHighlightRuleEngine.findBodyRanges(
       this.localSemanticContent, rules, this.currentConfigName);
@@ -9509,7 +9510,7 @@ export struct ReaderPage {
     if (currentPage !== undefined && !currentPage.titleOnly) {
       this.pendingBookmarkTargetPosition = currentPage.startPosition;
     }
-    const saved = await ReaderHighlightRuleRepository.save(context, rules);
+    const saved = await appContainer().readerHighlightRule.save(context, rules);
     this.readerHighlightRules = saved;
     this.readerHighlightRanges = ReaderHighlightRuleEngine.findBodyRanges(
       this.localSemanticContent, saved, this.currentConfigName);
@@ -9950,7 +9951,7 @@ export struct ReaderPage {
     if (multiRoleCast) {
       try {
         await CastCapsuleStyleStore.load(context);
-        const rows = await ChapterRoleAssignmentRepository.getForChapter(context, bookUrl, chapterIndex);
+        const rows = await appContainer().chapterRoleAssignment.getForChapter(context, bookUrl, chapterIndex);
         for (let index = 0; index < rows.length; index++) {
           const row = rows[index];
           if (row === undefined || row.characterId.length === 0 || row.characterName.length === 0) {
@@ -9959,7 +9960,7 @@ export struct ReaderPage {
           const marker = CastMarkers.markerText(row.characterName, row.voicePoolLabel);
           if (marker !== undefined) { labels.set(row.quoteOrdinal, marker); }
         }
-        const characters = await CastCharacterRepository.getByBook(context, bookUrl);
+        const characters = await appContainer().castCharacter.getByBook(context, bookUrl);
         for (let index = 0; index < characters.length; index++) {
           const character = characters[index];
           if (character === undefined) { continue; }
@@ -9979,7 +9980,7 @@ export struct ReaderPage {
             }
           }
         }
-        const profiles = await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 500);
+        const profiles = await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 500);
         for (let index = 0; index < profiles.length; index++) {
           const profile = profiles[index];
           if (profile === undefined) { continue; }
@@ -9991,7 +9992,7 @@ export struct ReaderPage {
     }
     if (bgmAssign) {
       try {
-        const marks = await BgmSceneRepository.getChapter(context, bookUrl, chapterIndex);
+        const marks = await appContainer().bgmScene.getChapter(context, bookUrl, chapterIndex);
         for (let index = 0; index < marks.length; index++) {
           const mark = marks[index];
           if (mark === undefined || !mark.enabled || mark.poolName.length === 0) { continue; }
@@ -10026,7 +10027,7 @@ export struct ReaderPage {
     layout.tracker = new CastQuoteTracker();
     layout.fontSizeVp = fontSize;
     const capsuleFontSize = fontSize * CastCapsuleGeometry.TEXT_SCALE;
-    layout.measureLabel = (value: string): number => ReaderFontRepository.measureTextWidth(
+    layout.measureLabel = (value: string): number => appContainer().readerFont.measureTextWidth(
       context, value, this.readerBodyFontFamily, capsuleFontSize);
     layout.roleStyle = CastCapsuleStyleStore.current(CAST_STYLE_ROLE, isNight);
     layout.placeholderStyle = CastCapsuleStyleStore.current(CAST_STYLE_PLACEHOLDER, isNight);

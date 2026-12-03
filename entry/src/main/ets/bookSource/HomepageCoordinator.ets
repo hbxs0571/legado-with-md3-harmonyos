@@ -31,6 +31,7 @@ import {
   moduleGlobalIdOf
 } from '../data/HomepageContract';
 import { BookShelfState } from '../components/booksource/SearchBookItems';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `ExploreBooksUseCase.MAX_RANKING_BOOKS`。 */
 const MAX_RANKING_BOOKS: number = 20;
@@ -157,7 +158,7 @@ function homepageModulesJsonOf(sourceJson: string): string {
  * `rawSourceJson` 里现取（见 `homepageModulesJsonOf`）。
  */
 function findSource(sourceUrl: string): EngineBookSource | undefined {
-  for (const local of BookSourceRepository.getAll()) {
+  for (const local of appContainer().bookSource.getAll()) {
     if (local.bookSourceUrl === sourceUrl) {
       return LegadoSourceMapper.fromLocal(local);
     }
@@ -198,7 +199,7 @@ export class HomepageCoordinator {
       return false;
     }
     const newHash = jsonHashOf(json);
-    const existing = HomepageModuleRepository.getAll();
+    const existing = appContainer().homepageModule.getAll();
     const existingById: Map<string, HomepageModule> = new Map<string, HomepageModule>();
     for (const module of existing) {
       existingById.set(module.id, module);
@@ -283,7 +284,7 @@ export class HomepageCoordinator {
     if (!changed) {
       return false;
     }
-    await HomepageModuleRepository.save(context, kept);
+    await appContainer().homepageModule.save(context, kept);
     return true;
   }
 
@@ -293,7 +294,7 @@ export class HomepageCoordinator {
    */
   static async syncAllSources(context: Context): Promise<boolean> {
     let changed = false;
-    for (const source of BookSourceRepository.getAll()) {
+    for (const source of appContainer().bookSource.getAll()) {
       if (!source.enabled) {
         continue;
       }
@@ -610,7 +611,7 @@ export class HomepageCoordinator {
    * 界面只在 `HomepageModuleManageUi` 里用），所以这里回头从库里的行取。
    */
   private static argsOf(module: HomepageModuleUi): string {
-    for (const row of HomepageModuleRepository.getAll()) {
+    for (const row of appContainer().homepageModule.getAll()) {
       if (row.id === module.globalId) {
         return row.args !== undefined ? row.args : '';
       }

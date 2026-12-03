@@ -1,6 +1,7 @@
 import { preferences } from '@kit.ArkData';
 import { VoiceEffectPreset, VoiceEffectRepository, copyVoiceEffectPreset, voiceEffectPreset } from '../../data/VoiceEffectRepository';
 import { CastCharacterRepository } from '../../data/CastRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 变声器的读写出口，逐条对齐上游 `help/readaloud/effect/VoiceEffectStore.kt`（233 行）。
@@ -83,10 +84,10 @@ export class VoiceEffectStore {
 
   /** 全量读取；表为空时先补内置预设（对齐上游 `list()`）。 */
   static async list(context: Context): Promise<VoiceEffectPreset[]> {
-    if (await VoiceEffectRepository.count(context) === 0) {
+    if (await appContainer().voiceEffect.count(context) === 0) {
       await VoiceEffectStore.seedBuiltins(context);
     }
-    const rows = await VoiceEffectRepository.getAll(context);
+    const rows = await appContainer().voiceEffect.getAll(context);
     const next: Map<string, VoiceEffectPreset> = new Map<string, VoiceEffectPreset>();
     for (let index = 0; index < rows.length; index++) {
       const preset = rows[index];
@@ -134,13 +135,13 @@ export class VoiceEffectStore {
       const now = Date.now();
       row.createdAt = now;
       row.updatedAt = now;
-      await VoiceEffectRepository.insertIgnore(context, row);
+      await appContainer().voiceEffect.insertIgnore(context, row);
     }
   }
 
   /** 新建/改名保存：同名覆盖，重排顺序由管理页整体写回。 */
   static async save(context: Context, preset: VoiceEffectPreset): Promise<void> {
-    const old = await VoiceEffectRepository.getOne(context, preset.name);
+    const old = await appContainer().voiceEffect.getOne(context, preset.name);
     const now = Date.now();
     if (old === undefined) {
       const rows = await VoiceEffectStore.list(context);
@@ -155,30 +156,30 @@ export class VoiceEffectStore {
       next.order = maxOrder + 1;
       next.createdAt = now;
       next.updatedAt = now;
-      await VoiceEffectRepository.insert(context, next);
+      await appContainer().voiceEffect.insert(context, next);
     } else {
       // builtin 与 createdAt 由库里那份决定，不让编辑把内置标记洗掉。
       const next = copyVoiceEffectPreset(preset);
       next.builtin = old.builtin;
       next.createdAt = old.createdAt;
       next.updatedAt = now;
-      await VoiceEffectRepository.update(context, next);
+      await appContainer().voiceEffect.update(context, next);
     }
     VoiceEffectStore.bump();
   }
 
   static async setEnabled(context: Context, name: string, enabled: boolean): Promise<void> {
-    const old = await VoiceEffectRepository.getOne(context, name);
+    const old = await appContainer().voiceEffect.getOne(context, name);
     if (old !== undefined) {
       old.enabled = enabled;
       old.updatedAt = Date.now();
-      await VoiceEffectRepository.update(context, old);
+      await appContainer().voiceEffect.update(context, old);
     }
     VoiceEffectStore.bump();
   }
 
   static async delete(context: Context, name: string): Promise<void> {
-    await VoiceEffectRepository.deleteByName(context, name);
+    await appContainer().voiceEffect.deleteByName(context, name);
     VoiceEffectStore.bump();
   }
 
@@ -195,7 +196,7 @@ export class VoiceEffectStore {
       const now = Date.now();
       row.createdAt = now;
       row.updatedAt = now;
-      await VoiceEffectRepository.insertIgnore(context, row);
+      await appContainer().voiceEffect.insertIgnore(context, row);
     }
     VoiceEffectStore.bump();
   }
@@ -214,7 +215,7 @@ export class VoiceEffectStore {
       if (row !== undefined) {
         row.order = index;
         row.updatedAt = Date.now();
-        await VoiceEffectRepository.update(context, row);
+        await appContainer().voiceEffect.update(context, row);
       }
     }
     VoiceEffectStore.bump();
@@ -273,7 +274,7 @@ export class VoiceEffectStore {
       if (row === undefined) {
         continue;
       }
-      const old = await VoiceEffectRepository.getOne(context, row.name);
+      const old = await appContainer().voiceEffect.getOne(context, row.name);
       const next = copyVoiceEffectPreset(row);
       next.order = old !== undefined ? old.order : nextOrder;
       if (old === undefined) {
@@ -284,7 +285,7 @@ export class VoiceEffectStore {
         next.builtin = old.builtin;
       }
       next.updatedAt = now;
-      await VoiceEffectRepository.insert(context, next);
+      await appContainer().voiceEffect.insert(context, next);
     }
     VoiceEffectStore.bump();
     return rows.length;
@@ -298,7 +299,7 @@ export class VoiceEffectStore {
       VoiceEffectStore.effectsOfCharacter.size > 0) {
       return;
     }
-    const rows = await VoiceEffectRepository.getAll(context);
+    const rows = await appContainer().voiceEffect.getAll(context);
     const presets: Map<string, VoiceEffectPreset> = new Map<string, VoiceEffectPreset>();
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
@@ -308,7 +309,7 @@ export class VoiceEffectStore {
     }
     VoiceEffectStore.presets = presets;
 
-    const characters = await CastCharacterRepository.getAllGlobal(context);
+    const characters = await appContainer().castCharacter.getAllGlobal(context);
     const effects: Map<string, string> = new Map<string, string>();
     for (let index = 0; index < characters.length; index++) {
       const character = characters[index];

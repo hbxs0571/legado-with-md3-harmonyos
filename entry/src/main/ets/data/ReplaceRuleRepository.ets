@@ -41,73 +41,73 @@ export class ReplaceRuleRepository {
    * 简繁转换档位，与 BookRepository 同源注入（对齐上游 BookChapter.getDisplayTitle 的
    * chineseConverterType 参数）。0 = 不转换、1 = 繁转简、2 = 简转繁。
    */
-  private static chineseConverterType: number = 0;
+  private chineseConverterType: number = 0;
 
   /** 由页面注入当前简繁转换档位。 */
-  static setChineseConverterType(type: number): void {
-    ReplaceRuleRepository.chineseConverterType = ChineseTextConverter.normalizeType(type);
+  setChineseConverterType(type: number): void {
+    this.chineseConverterType = ChineseTextConverter.normalizeType(type);
   }
 
-  private static readonly preferenceName: string = 'legado_replace_rules';
+  private readonly preferenceName: string = 'legado_replace_rules';
   /** 老版本的规则 JSON 键，仅搬迁时读取。 */
-  private static readonly preferenceKey: string = 'rules_v1';
-  private static readonly defaultEnabledKey: string = 'default_enabled_v1';
-  private static readonly sortModeKey: string = 'sort_mode_v1';
+  private readonly preferenceKey: string = 'rules_v1';
+  private readonly defaultEnabledKey: string = 'default_enabled_v1';
+  private readonly sortModeKey: string = 'sort_mode_v1';
   /** 默认分组名，与 Android 的「默认」保持一致。 */
-  static readonly defaultGroup: string = '默认';
+  readonly defaultGroup: string = '默认';
   /** 导入文件大小上限，防止误选大文件占满内存。 */
-  private static readonly maximumImportBytes: number = 8 * 1024 * 1024;
+  private readonly maximumImportBytes: number = 8 * 1024 * 1024;
   /** 分组分隔符，与上游 AppPattern.splitGroupRegex 一致。 */
-  private static readonly splitGroupPattern: RegExp = /[,;，；]/;
+  private readonly splitGroupPattern: RegExp = /[,;，；]/;
   /** 重命名/删除分组时上游只用逗号拆分（ReplaceRuleRepository.kt:117/132），照抄这处不一致。 */
-  private static readonly commaPattern: RegExp = /,/;
-  private static cachedRules: ReplaceRule[] = [];
-  private static defaultEnabled: boolean = true;
-  private static sortMode: string = 'desc';
+  private readonly commaPattern: RegExp = /,/;
+  private cachedRules: ReplaceRule[] = [];
+  private defaultEnabled: boolean = true;
+  private sortMode: string = 'desc';
   /** 最近一次 load 拿到的 Context；超时规则要落库停用，正文管线是静态方法拿不到它。 */
-  private static injectedContext: Context | undefined = undefined;
+  private injectedContext: Context | undefined = undefined;
 
-  static getAll(): ReplaceRule[] {
-    return ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) => ReplaceRuleRepository.copyRule(rule));
+  getAll(): ReplaceRule[] {
+    return this.cachedRules.map((rule: ReplaceRule) => this.copyRule(rule));
   }
 
-  static async load(context: Context): Promise<ReplaceRule[]> {
-    ReplaceRuleRepository.injectedContext = context;
+  async load(context: Context): Promise<ReplaceRule[]> {
+    this.injectedContext = context;
     let needsMigrate = false;
     try {
       // 只有两个纯设置项留在 preferences：它们不是表数据，上游也放在 PreferKey 里。
       // 按书覆盖开关已搬进 books.readConfig.useReplaceRule（上游存 Book.config），不在这里。
-      const store = await preferences.getPreferences(context, ReplaceRuleRepository.preferenceName);
-      const savedDefault = await store.get(ReplaceRuleRepository.defaultEnabledKey, true);
-      ReplaceRuleRepository.defaultEnabled = typeof savedDefault === 'boolean' ? savedDefault : true;
-      const savedSortMode = await store.get(ReplaceRuleRepository.sortModeKey, 'desc');
-      ReplaceRuleRepository.sortMode = typeof savedSortMode === 'string' &&
-        ReplaceRuleRepository.isValidSortMode(savedSortMode) ? savedSortMode : 'desc';
-      const rules = await ReplaceRuleRepository.loadFromDb(context);
-      ReplaceRuleRepository.cachedRules = rules.map((rule: ReplaceRule) => {
-        if (ReplaceRuleRepository.needsScopeMigration(rule)) {
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const savedDefault = await store.get(this.defaultEnabledKey, true);
+      this.defaultEnabled = typeof savedDefault === 'boolean' ? savedDefault : true;
+      const savedSortMode = await store.get(this.sortModeKey, 'desc');
+      this.sortMode = typeof savedSortMode === 'string' &&
+        this.isValidSortMode(savedSortMode) ? savedSortMode : 'desc';
+      const rules = await this.loadFromDb(context);
+      this.cachedRules = rules.map((rule: ReplaceRule) => {
+        if (this.needsScopeMigration(rule)) {
           needsMigrate = true;
-          return ReplaceRuleRepository.withScopeContent(rule, true);
+          return this.withScopeContent(rule, true);
         }
         return rule;
       });
     } catch (_) {
-      ReplaceRuleRepository.cachedRules = [];
+      this.cachedRules = [];
       needsMigrate = false;
     }
     // 迁移结果写回存储，避免每次启动重复判断，也让其他读取路径看到一致的数据。
     if (needsMigrate) {
       try {
-        await ReplaceRuleRepository.writeAll(context, ReplaceRuleRepository.cachedRules);
+        await this.writeAll(context, this.cachedRules);
       } catch (_) {
         // 写回失败不影响本次已加载的规则，下次启动会再次尝试。
       }
     }
-    return ReplaceRuleRepository.getAll();
+    return this.getAll();
   }
 
   /** 整表覆盖写：只在设置项迁移这种一次性场景使用，常规写入走单行 DAO 方法。 */
-  private static async writeAll(context: Context, rules: ReplaceRule[]): Promise<void> {
+  private async writeAll(context: Context, rules: ReplaceRule[]): Promise<void> {
     try {
       await ReplaceRuleDao.insert(context, rules);
     } catch (error) {
@@ -119,16 +119,16 @@ export class ReplaceRuleRepository {
    * 按数组下标重写 sortOrder。
    * 与上游 updateAllOrders 一致，只更新序号真变了的行，避免无谓写入。
    */
-  private static async writeOrders(context: Context, rules: ReplaceRule[]): Promise<void> {
+  private async writeOrders(context: Context, rules: ReplaceRule[]): Promise<void> {
     const ordered = rules.map((rule: ReplaceRule, index: number) => {
-      const copy = ReplaceRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.order = index;
       return copy;
     });
     try {
       await RdbQuery.inTransaction(context, async () => {
         for (const item of ordered) {
-          const previous = ReplaceRuleRepository.cachedRules.find((rule: ReplaceRule) => rule.id === item.id);
+          const previous = this.cachedRules.find((rule: ReplaceRule) => rule.id === item.id);
           if (previous !== undefined && previous.order === item.order) {
             continue;
           }
@@ -138,45 +138,45 @@ export class ReplaceRuleRepository {
     } catch (error) {
       throw new Error(`替换规则排序失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    ReplaceRuleRepository.cachedRules = ordered;
+    this.cachedRules = ordered;
   }
 
   /** 从 DB 读整张 replace_rules 表。 */
-  private static async loadFromDb(context: Context): Promise<ReplaceRule[]> {
+  private async loadFromDb(context: Context): Promise<ReplaceRule[]> {
     return ReplaceRuleDao.all(context);
   }
 
   /** 从老 preferences 读规则，仅供搬迁使用。 */
-  private static async loadFromPreferences(context: Context): Promise<ReplaceRule[]> {
-    const store = await preferences.getPreferences(context, ReplaceRuleRepository.preferenceName);
-    const raw = await store.get(ReplaceRuleRepository.preferenceKey, '[]');
+  private async loadFromPreferences(context: Context): Promise<ReplaceRule[]> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    const raw = await store.get(this.preferenceKey, '[]');
     if (typeof raw !== 'string') {
       return [];
     }
     const parsed: ReplaceRule[] = JSON.parse(raw);
     return parsed
-      .filter((item: ReplaceRule) => ReplaceRuleRepository.isRule(item))
+      .filter((item: ReplaceRule) => this.isRule(item))
       .sort((left: ReplaceRule, right: ReplaceRule) => left.order - right.order || left.id - right.id)
-      .map((rule: ReplaceRule) => ReplaceRuleRepository.copyRule(rule));
+      .map((rule: ReplaceRule) => this.copyRule(rule));
   }
 
   /**
    * 把 preferences 里的老规则搬进 DB；由 RdbMigration 在事务内调用，这里不开事务、不写标记。
    * 只读不写：老数据在搬迁完成后仍原样保留（计划要求至少留一个大版本）。
    */
-  static async migrateFromPreferences(context: Context): Promise<void> {
-    const legacy = await ReplaceRuleRepository.loadFromPreferences(context);
+  async migrateFromPreferences(context: Context): Promise<void> {
+    const legacy = await this.loadFromPreferences(context);
     if (legacy.length === 0) {
       return;
     }
     const ordered = legacy.map((rule: ReplaceRule, index: number) => {
-      const copy = ReplaceRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.order = index;
       return copy;
     });
     await ReplaceRuleDao.deleteAll(context);
     await ReplaceRuleDao.insert(context, ordered);
-    ReplaceRuleRepository.cachedRules = ordered;
+    this.cachedRules = ordered;
   }
 
   /**
@@ -185,7 +185,7 @@ export class ReplaceRuleRepository {
    * 上游 ReplaceRule 的 scopeContent 默认为 true，因此标题与正文都不生效的规则
    * 视为上述历史缺陷遗留，加载时补成正文规则。
    */
-  private static needsScopeMigration(rule: ReplaceRule): boolean {
+  private needsScopeMigration(rule: ReplaceRule): boolean {
     return rule.scopeTitle === false && rule.scopeContent === false;
   }
 
@@ -199,10 +199,10 @@ export class ReplaceRuleRepository {
    * 这里不前置「默认」：上游 allGroups 也不前置，由各界面自己拼
    * （列表页拼「全部」+ 本结果，编辑页拼「默认」+ 本结果）。
    */
-  static getGroups(): string[] {
+  getGroups(): string[] {
     const collected: string[] = [];
-    ReplaceRuleRepository.cachedRules.forEach((rule: ReplaceRule) => {
-      ReplaceRuleRepository.splitGroups(rule.group).forEach((group: string) => {
+    this.cachedRules.forEach((rule: ReplaceRule) => {
+      this.splitGroups(rule.group).forEach((group: string) => {
         if (group.length > 0 && !collected.includes(group)) {
           collected.push(group);
         }
@@ -213,11 +213,11 @@ export class ReplaceRuleRepository {
   }
 
   /** 按上游 splitNotBlank 语义拆分多值分组串：拆分后逐项 trim 并丢掉空项。 */
-  static splitGroups(group: string): string[] {
+  splitGroups(group: string): string[] {
     if (typeof group !== 'string' || group.length === 0) {
       return [];
     }
-    const parts = group.split(ReplaceRuleRepository.splitGroupPattern);
+    const parts = group.split(this.splitGroupPattern);
     const result: string[] = [];
     parts.forEach((part: string) => {
       const trimmed = part.trim();
@@ -232,28 +232,28 @@ export class ReplaceRuleRepository {
    * 判断一条规则的 group 是否包含指定分组。
    * 界面按分组筛选时必须用这个，不能直接比较整串——group 是多值字段。
    */
-  static groupContains(group: string, target: string): boolean {
-    return ReplaceRuleRepository.splitGroups(group).includes(target);
+  groupContains(group: string, target: string): boolean {
+    return this.splitGroups(group).includes(target);
   }
 
-  static getSortMode(): string {
-    return ReplaceRuleRepository.sortMode;
+  getSortMode(): string {
+    return this.sortMode;
   }
 
-  static async setSortMode(context: Context, mode: string): Promise<void> {
-    if (!ReplaceRuleRepository.isValidSortMode(mode)) { return; }
-    const store = await preferences.getPreferences(context, ReplaceRuleRepository.preferenceName);
-    await store.put(ReplaceRuleRepository.sortModeKey, mode);
+  async setSortMode(context: Context, mode: string): Promise<void> {
+    if (!this.isValidSortMode(mode)) { return; }
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.sortModeKey, mode);
     await store.flush();
-    ReplaceRuleRepository.sortMode = mode;
+    this.sortMode = mode;
   }
 
-  private static isValidSortMode(mode: string): boolean {
+  private isValidSortMode(mode: string): boolean {
     return mode === 'asc' || mode === 'desc' || mode === 'name_asc' || mode === 'name_desc';
   }
 
-  static getDefaultEnabled(): boolean {
-    return ReplaceRuleRepository.defaultEnabled;
+  getDefaultEnabled(): boolean {
+    return this.defaultEnabled;
   }
 
   /**
@@ -267,30 +267,30 @@ export class ReplaceRuleRepository {
    *
    * 值是纯函数算的，不缓存：书对象改了立刻生效，不会出现「开关点了没反应」。
    */
-  static isBookEnabled(book: Book): boolean {
+  isBookEnabled(book: Book): boolean {
     if (book.useReplaceRule !== undefined) {
       return book.useReplaceRule;
     }
     if (bookHasType(book.type ?? 0, BOOK_TYPE_IMAGE) || book.format === 'epub') {
       return false;
     }
-    return ReplaceRuleRepository.defaultEnabled;
+    return this.defaultEnabled;
   }
 
   /** 该书是否跟随全局默认（没有显式覆盖）。 */
-  static isBookUsingDefault(book: Book): boolean {
+  isBookUsingDefault(book: Book): boolean {
     return book.useReplaceRule === undefined;
   }
 
-  static isRuleApplicableToBook(rule: ReplaceRule, book: Book): boolean {
-    return ReplaceRuleRepository.matchesBook(rule, book);
+  isRuleApplicableToBook(rule: ReplaceRule, book: Book): boolean {
+    return this.matchesBook(rule, book);
   }
 
-  static async setDefaultEnabled(context: Context, enabled: boolean): Promise<void> {
-    const store = await preferences.getPreferences(context, ReplaceRuleRepository.preferenceName);
-    await store.put(ReplaceRuleRepository.defaultEnabledKey, enabled);
+  async setDefaultEnabled(context: Context, enabled: boolean): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.defaultEnabledKey, enabled);
     await store.flush();
-    ReplaceRuleRepository.defaultEnabled = enabled;
+    this.defaultEnabled = enabled;
   }
 
   /**
@@ -300,17 +300,17 @@ export class ReplaceRuleRepository {
    * 本仓储不能 import BookRepository，那会形成循环依赖
    * （BookRepository 已经 import 了本仓储，用于读分组与目录规则）。
    */
-  static setBookEnabled(book: Book, enabled: boolean): void {
+  setBookEnabled(book: Book, enabled: boolean): void {
     book.useReplaceRule = enabled;
   }
 
   /** 清除按书覆盖，回到跟随全局默认。落库同样由调用方负责。 */
-  static clearBookEnabledOverride(book: Book): void {
+  clearBookEnabledOverride(book: Book): void {
     book.useReplaceRule = undefined;
   }
 
-  static async save(context: Context, rule: ReplaceRule): Promise<void> {
-    if (!ReplaceRuleRepository.isRule(rule) || rule.pattern.trim().length === 0) {
+  async save(context: Context, rule: ReplaceRule): Promise<void> {
+    if (!this.isRule(rule) || rule.pattern.trim().length === 0) {
       throw new Error('替换规则无效');
     }
     if (rule.isRegex) {
@@ -323,9 +323,9 @@ export class ReplaceRuleRepository {
         throw new Error('正则表达式无效');
       }
     }
-    const existingIndex = ReplaceRuleRepository.cachedRules.findIndex((item: ReplaceRule) => item.id === rule.id);
-    const next = [...ReplaceRuleRepository.cachedRules];
-    const target = ReplaceRuleRepository.copyRule(rule);
+    const existingIndex = this.cachedRules.findIndex((item: ReplaceRule) => item.id === rule.id);
+    const next = [...this.cachedRules];
+    const target = this.copyRule(rule);
     if (existingIndex >= 0) {
       // 编辑已有规则时保留原顺序，避免改一次名字就跳到列表末尾。
       target.order = next[existingIndex].order;
@@ -342,13 +342,13 @@ export class ReplaceRuleRepository {
       next.push(target);
     }
     await ReplaceRuleDao.insert(context, [target]);
-    ReplaceRuleRepository.cachedRules = next;
+    this.cachedRules = next;
   }
 
-  static async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
+  async setEnabled(context: Context, id: number, enabled: boolean): Promise<void> {
     await ReplaceRuleDao.updateEnabledByIds(context, id, enabled);
-    ReplaceRuleRepository.cachedRules = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) =>
-      rule.id === id ? ReplaceRuleRepository.withEnabled(rule, enabled) : rule);
+    this.cachedRules = this.cachedRules.map((rule: ReplaceRule) =>
+      rule.id === id ? this.withEnabled(rule, enabled) : rule);
   }
 
   /**
@@ -357,15 +357,15 @@ export class ReplaceRuleRepository {
    * 避免把「本来就已经启用」的规则算作本次操作的结果。
    * @returns 实际改变的条数。
    */
-  static async setEnabledBatch(context: Context, ids: number[], enabled: boolean): Promise<number> {
+  async setEnabledBatch(context: Context, ids: number[], enabled: boolean): Promise<number> {
     if (ids.length === 0) {
       return 0;
     }
     const changedIds: number[] = [];
-    const next = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) => {
+    const next = this.cachedRules.map((rule: ReplaceRule) => {
       if (ids.includes(rule.id) && rule.isEnabled !== enabled) {
         changedIds.push(rule.id);
-        return ReplaceRuleRepository.withEnabled(rule, enabled);
+        return this.withEnabled(rule, enabled);
       }
       return rule;
     });
@@ -373,7 +373,7 @@ export class ReplaceRuleRepository {
       return 0;
     }
     await ReplaceRuleDao.updateEnabledByIds_127(context, changedIds, enabled);
-    ReplaceRuleRepository.cachedRules = next;
+    this.cachedRules = next;
     return changedIds.length;
   }
 
@@ -381,56 +381,56 @@ export class ReplaceRuleRepository {
    * 批量删除。
    * @returns 实际删除的条数，用于区分「没选中」与「选中项已不存在」。
    */
-  static async removeBatch(context: Context, ids: number[]): Promise<number> {
+  async removeBatch(context: Context, ids: number[]): Promise<number> {
     if (ids.length === 0) {
       return 0;
     }
-    const next = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) => !ids.includes(rule.id));
-    const removed = ReplaceRuleRepository.cachedRules.length - next.length;
+    const next = this.cachedRules.filter((rule: ReplaceRule) => !ids.includes(rule.id));
+    const removed = this.cachedRules.length - next.length;
     if (removed === 0) {
       return 0;
     }
     await ReplaceRuleDao.deleteByIds(context, ids);
-    ReplaceRuleRepository.cachedRules = next;
+    this.cachedRules = next;
     return removed;
   }
 
   /** 批量移到当前排序下的最前或最后，方向规则同 moveToTop。 */
-  static async moveBatchToTop(context: Context, ids: number[]): Promise<number> {
-    return ReplaceRuleRepository.moveBatchToEdge(context, ids, true);
+  async moveBatchToTop(context: Context, ids: number[]): Promise<number> {
+    return this.moveBatchToEdge(context, ids, true);
   }
 
   /** 批量移到当前排序下的最后，方向规则同 moveToTop。 */
-  static async moveBatchToBottom(context: Context, ids: number[]): Promise<number> {
-    return ReplaceRuleRepository.moveBatchToEdge(context, ids, false);
+  async moveBatchToBottom(context: Context, ids: number[]): Promise<number> {
+    return this.moveBatchToEdge(context, ids, false);
   }
 
   /**
    * 把选中规则整体移到数组一端，选中项之间的相对顺序保持不变。
    * 与单条 moveToEdge 一致：desc 模式下数组尾部对应视觉顶部，故取反。
    */
-  static async moveBatchToEdge(context: Context, ids: number[], toTop: boolean): Promise<number> {
+  async moveBatchToEdge(context: Context, ids: number[], toTop: boolean): Promise<number> {
     if (ids.length === 0) {
       return 0;
     }
-    const selected = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) => ids.includes(rule.id));
+    const selected = this.cachedRules.filter((rule: ReplaceRule) => ids.includes(rule.id));
     if (selected.length === 0) {
       return 0;
     }
-    const rest = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) => !ids.includes(rule.id));
-    const toArrayHead = ReplaceRuleRepository.sortMode === 'desc' ? !toTop : toTop;
+    const rest = this.cachedRules.filter((rule: ReplaceRule) => !ids.includes(rule.id));
+    const toArrayHead = this.sortMode === 'desc' ? !toTop : toTop;
     const next = toArrayHead ? selected.concat(rest) : rest.concat(selected);
-    await ReplaceRuleRepository.writeOrders(context, next);
+    await this.writeOrders(context, next);
     return selected.length;
   }
 
-  static async remove(context: Context, id: number): Promise<void> {
-    const next = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) => rule.id !== id);
-    if (next.length === ReplaceRuleRepository.cachedRules.length) {
+  async remove(context: Context, id: number): Promise<void> {
+    const next = this.cachedRules.filter((rule: ReplaceRule) => rule.id !== id);
+    if (next.length === this.cachedRules.length) {
       return;
     }
     await ReplaceRuleDao.deleteByIds(context, [id]);
-    ReplaceRuleRepository.cachedRules = next;
+    this.cachedRules = next;
   }
 
   /**
@@ -440,9 +440,9 @@ export class ReplaceRuleRepository {
    * 所以「新建分组」实际是把当前所有无分组的规则批量归入该组。
    * 组里没有规则时分组自然不存在，这正是上游的行为。
    */
-  static async addGroup(context: Context, group: string): Promise<void> {
+  async addGroup(context: Context, group: string): Promise<void> {
     const name = group.trim();
-    if (name.length === 0 || name === ReplaceRuleRepository.defaultGroup) {
+    if (name.length === 0 || name === this.defaultGroup) {
       return;
     }
     const targets = await ReplaceRuleDao.noGroup(context);
@@ -450,7 +450,7 @@ export class ReplaceRuleRepository {
       return;
     }
     const updated: ReplaceRule[] = targets.map((item: ReplaceRule) => {
-      const copy = ReplaceRuleRepository.copyRule(item);
+      const copy = this.copyRule(item);
       copy.group = name;
       return copy;
     });
@@ -461,9 +461,9 @@ export class ReplaceRuleRepository {
     }
     const changed = new Map<number, string>();
     targets.forEach((item: ReplaceRule) => changed.set(item.id, name));
-    ReplaceRuleRepository.cachedRules = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) => {
+    this.cachedRules = this.cachedRules.map((rule: ReplaceRule) => {
       const nextGroup = changed.get(rule.id);
-      return nextGroup === undefined ? rule : ReplaceRuleRepository.withGroup(rule, nextGroup);
+      return nextGroup === undefined ? rule : this.withGroup(rule, nextGroup);
     });
   }
 
@@ -475,43 +475,43 @@ export class ReplaceRuleRepository {
    * 删旧名加新名后拼回。上游这里只用逗号拆分（`splitNotBlank(",")`），
    * 与 getGroups 用 [,;，；] 拆分并不一致，此处照抄。
    */
-  static async renameGroup(context: Context, oldName: string, newName: string): Promise<void> {
+  async renameGroup(context: Context, oldName: string, newName: string): Promise<void> {
     const from = oldName.trim();
     const to = newName.trim();
     if (from.length === 0 || to.length === 0 || from === to ||
-      from === ReplaceRuleRepository.defaultGroup || to === ReplaceRuleRepository.defaultGroup) {
+      from === this.defaultGroup || to === this.defaultGroup) {
       return;
     }
-    if (ReplaceRuleRepository.getGroups().includes(to)) {
+    if (this.getGroups().includes(to)) {
       throw new Error('分组名称已存在');
     }
-    await ReplaceRuleRepository.rewriteGroups(context, from, to);
+    await this.rewriteGroups(context, from, to);
   }
 
   /**
    * 删除分组：把该分组从规则的 group 字段里摘掉，其余分组保留。
    * 与上游 delGroup 一致，同样只按逗号拆分。
    */
-  static async removeGroup(context: Context, group: string): Promise<void> {
+  async removeGroup(context: Context, group: string): Promise<void> {
     const name = group.trim();
-    if (name.length === 0 || name === ReplaceRuleRepository.defaultGroup) {
+    if (name.length === 0 || name === this.defaultGroup) {
       return;
     }
-    await ReplaceRuleRepository.rewriteGroups(context, name, '');
+    await this.rewriteGroups(context, name, '');
   }
 
   /**
    * 把候选规则 group 里的 oldName 换成 newName（newName 为空表示删除该分组）。
    * 上游用 HashSet 去重后 TextUtils.join(",") 拼回，这里用数组去重再 join。
    */
-  private static async rewriteGroups(context: Context, oldName: string, newName: string): Promise<void> {
+  private async rewriteGroups(context: Context, oldName: string, newName: string): Promise<void> {
     const candidates = await ReplaceRuleDao.getByGroup(context, oldName);
     if (candidates.length === 0) {
       return;
     }
     const rewritten = new Map<number, string>();
     candidates.forEach((item: ReplaceRule) => {
-      const parts = item.group.split(ReplaceRuleRepository.commaPattern);
+      const parts = item.group.split(this.commaPattern);
       const kept: string[] = [];
       parts.forEach((part: string) => {
         const trimmed = part.trim();
@@ -533,7 +533,7 @@ export class ReplaceRuleRepository {
       if (next === undefined) {
         return;
       }
-      const copy = ReplaceRuleRepository.copyRule(item);
+      const copy = this.copyRule(item);
       copy.group = next;
       updated.push(copy);
     });
@@ -542,9 +542,9 @@ export class ReplaceRuleRepository {
     } catch (error) {
       throw new Error(`分组改写失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    ReplaceRuleRepository.cachedRules = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) => {
+    this.cachedRules = this.cachedRules.map((rule: ReplaceRule) => {
       const nextGroup = rewritten.get(rule.id);
-      return nextGroup === undefined ? rule : ReplaceRuleRepository.withGroup(rule, nextGroup);
+      return nextGroup === undefined ? rule : this.withGroup(rule, nextGroup);
     });
   }
 
@@ -552,13 +552,13 @@ export class ReplaceRuleRepository {
    * 把规则移到当前排序下的最前。
    * order 恒等于数组下标，因此「新的在前」（desc）模式下移到数组末尾才是视觉最前。
    */
-  static async moveToTop(context: Context, id: number): Promise<void> {
-    await ReplaceRuleRepository.moveToEdge(context, id, true);
+  async moveToTop(context: Context, id: number): Promise<void> {
+    await this.moveToEdge(context, id, true);
   }
 
   /** 把规则移到当前排序下的最后，方向规则同 moveToTop。 */
-  static async moveToBottom(context: Context, id: number): Promise<void> {
-    await ReplaceRuleRepository.moveToEdge(context, id, false);
+  async moveToBottom(context: Context, id: number): Promise<void> {
+    await this.moveToEdge(context, id, false);
   }
 
   /**
@@ -571,8 +571,8 @@ export class ReplaceRuleRepository {
    * 与上游 BaseRuleViewModel.moveItemInList() 语义一致：移除后插入，
    * 返回 false 表示下标越界或规则已不存在，界面不必刷新。
    */
-  static async moveRule(context: Context, fromId: number, toId: number): Promise<boolean> {
-    const rules = ReplaceRuleRepository.cachedRules;
+  async moveRule(context: Context, fromId: number, toId: number): Promise<boolean> {
+    const rules = this.cachedRules;
     const fromIndex = rules.findIndex((rule: ReplaceRule) => rule.id === fromId);
     const toIndex = rules.findIndex((rule: ReplaceRule) => rule.id === toId);
     if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) {
@@ -581,7 +581,7 @@ export class ReplaceRuleRepository {
     const next = [...rules];
     const moved = next.splice(fromIndex, 1)[0];
     next.splice(toIndex, 0, moved);
-    await ReplaceRuleRepository.writeOrders(context, next);
+    await this.writeOrders(context, next);
     return true;
   }
 
@@ -592,9 +592,9 @@ export class ReplaceRuleRepository {
    * 再在剩余列表里找 anchor 的下标，afterAnchor 为真插到 anchor 之后、否则插到之前，
    * 最后按下标重写 order。anchor 找不到时返回 false，界面不必刷新。
    */
-  static async moveByAnchor(context: Context, draggedId: number, anchorId: number,
+  async moveByAnchor(context: Context, draggedId: number, anchorId: number,
     afterAnchor: boolean): Promise<boolean> {
-    const rules = ReplaceRuleRepository.cachedRules;
+    const rules = this.cachedRules;
     const draggedIndex = rules.findIndex((rule: ReplaceRule) => rule.id === draggedId);
     if (draggedIndex < 0) {
       return false;
@@ -607,7 +607,7 @@ export class ReplaceRuleRepository {
     }
     const insertIndex = Math.min(Math.max(anchorIndex + (afterAnchor ? 1 : 0), 0), remaining.length);
     remaining.splice(insertIndex, 0, dragged);
-    await ReplaceRuleRepository.writeOrders(context, remaining);
+    await this.writeOrders(context, remaining);
     return true;
   }
 
@@ -617,11 +617,11 @@ export class ReplaceRuleRepository {
    * 传入的 id 只覆盖部分规则时，未列出的规则保持原相对顺序追加在后面。
    * 返回 false 表示最终顺序与原顺序一致，界面不必刷新。
    */
-  static async reorder(context: Context, orderedIds: number[]): Promise<boolean> {
+  async reorder(context: Context, orderedIds: number[]): Promise<boolean> {
     if (orderedIds.length === 0) {
       return false;
     }
-    const rules = ReplaceRuleRepository.cachedRules;
+    const rules = this.cachedRules;
     const next: ReplaceRule[] = [];
     orderedIds.forEach((id: number) => {
       const found = rules.find((rule: ReplaceRule) => rule.id === id);
@@ -638,7 +638,7 @@ export class ReplaceRuleRepository {
     if (!changed) {
       return false;
     }
-    await ReplaceRuleRepository.writeOrders(context, next);
+    await this.writeOrders(context, next);
     return true;
   }
 
@@ -648,14 +648,14 @@ export class ReplaceRuleRepository {
    * 全表最小 - 1（移到数组头部）或全表最大 + 1（移到数组尾部），
    * 其余规则的 order 保持不变，下次整表重排时再收敛。
    */
-  private static async moveToEdge(context: Context, id: number, toTop: boolean): Promise<void> {
-    const rules = ReplaceRuleRepository.cachedRules;
+  private async moveToEdge(context: Context, id: number, toTop: boolean): Promise<void> {
+    const rules = this.cachedRules;
     const index = rules.findIndex((rule: ReplaceRule) => rule.id === id);
     if (index < 0) {
       return;
     }
     // desc 模式下数组尾部对应视觉顶部，故取反。
-    const toArrayHead = ReplaceRuleRepository.sortMode === 'desc' ? !toTop : toTop;
+    const toArrayHead = this.sortMode === 'desc' ? !toTop : toTop;
     let minOrder = Number.MAX_SAFE_INTEGER;
     let maxOrder = Number.MIN_SAFE_INTEGER;
     rules.forEach((rule: ReplaceRule) => {
@@ -667,10 +667,10 @@ export class ReplaceRuleRepository {
       }
     });
     const targetOrder = toArrayHead ? minOrder - 1 : maxOrder + 1;
-    const moved = ReplaceRuleRepository.withOrder(rules[index], targetOrder);
+    const moved = this.withOrder(rules[index], targetOrder);
     const next = rules.map((rule: ReplaceRule) => rule.id === id ? moved : rule);
     await ReplaceRuleDao.updateOrder(context, id, targetOrder);
-    ReplaceRuleRepository.cachedRules = next;
+    this.cachedRules = next;
   }
 
   /**
@@ -682,24 +682,24 @@ export class ReplaceRuleRepository {
    *
    * @returns 新增条数与更新条数，供界面如实反馈。
    */
-  static async importRules(context: Context, incoming: ReplaceRule[]): Promise<ReplaceRuleImportOutcome> {
+  async importRules(context: Context, incoming: ReplaceRule[]): Promise<ReplaceRuleImportOutcome> {
     if (incoming.length === 0) {
       return { added: 0, updated: 0 };
     }
-    const next = [...ReplaceRuleRepository.cachedRules];
+    const next = [...this.cachedRules];
     let added: number = 0;
     let updated: number = 0;
     incoming.forEach((rule: ReplaceRule) => {
       const index = next.findIndex((item: ReplaceRule) => item.id === rule.id || item.pattern === rule.pattern);
       if (index >= 0) {
         const existing = next[index];
-        const merged = ReplaceRuleRepository.copyRule(rule);
+        const merged = this.copyRule(rule);
         merged.id = existing.id;
         merged.order = existing.order;
         next[index] = merged;
         updated += 1;
       } else {
-        const created = ReplaceRuleRepository.copyRule(rule);
+        const created = this.copyRule(rule);
         created.order = next.length;
         next.push(created);
         added += 1;
@@ -713,14 +713,14 @@ export class ReplaceRuleRepository {
     } catch (error) {
       throw new Error(`替换规则导入失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    ReplaceRuleRepository.cachedRules = next;
+    this.cachedRules = next;
     return { added: added, updated: updated };
   }
 
   /** 导出为与本项目导入格式一致的 JSON 文本；只导出给定规则。 */
-  static exportRules(rules: ReplaceRule[]): string {
+  exportRules(rules: ReplaceRule[]): string {
     const ordered = rules.map((rule: ReplaceRule, index: number) => {
-      const copy = ReplaceRuleRepository.copyRule(rule);
+      const copy = this.copyRule(rule);
       copy.order = index;
       return copy;
     });
@@ -734,7 +734,7 @@ export class ReplaceRuleRepository {
    * 注意：选择器返回的是 docs:// 授权 URI，必须先 openSync 拿到 fd 再读，
    * 直接对 URI 调 readTextSync 在部分设备上会失败。
    */
-  static async pickImportFile(context: Context): Promise<string> {
+  async pickImportFile(context: Context): Promise<string> {
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['替换规则|.json', '文本规则|.txt'];
     options.maxSelectNumber = 1;
@@ -749,7 +749,7 @@ export class ReplaceRuleRepository {
       if (size <= 0) {
         throw new Error('规则文件为空');
       }
-      if (size > ReplaceRuleRepository.maximumImportBytes) {
+      if (size > this.maximumImportBytes) {
         throw new Error('规则文件超过 8 MB');
       }
       const buffer = new ArrayBuffer(size);
@@ -765,7 +765,7 @@ export class ReplaceRuleRepository {
    * 弹出保存对话框写入导出文本。
    * @returns 是否真的写入了文件；用户取消返回 false。
    */
-  static async saveExportFile(context: Context, content: string): Promise<boolean> {
+  async saveExportFile(context: Context, content: string): Promise<boolean> {
     const options = new picker.DocumentSaveOptions();
     options.newFileNames = [`replaceRules-${Date.now()}.json`];
     options.fileSuffixChoices = ['JSON 规则|.json'];
@@ -784,12 +784,12 @@ export class ReplaceRuleRepository {
     return true;
   }
 
-  static applyContent(book: Book, chapterTitle: string, content: string): string {
+  applyContent(book: Book, chapterTitle: string, content: string): string {
     // 同步入口只跑非正则规则：正则要进 worker 计时，走 applyContentWithResultAsync。
-    if (!ReplaceRuleRepository.isBookEnabled(book)) {
+    if (!this.isBookEnabled(book)) {
       return content;
     }
-    return ReplaceRuleRepository.applyContentForLength(book, content);
+    return this.applyContentForLength(book, content);
   }
 
   /**
@@ -799,10 +799,10 @@ export class ReplaceRuleRepository {
    * 用书籍作用域过滤会让「为什么这条没生效」变得难以解释。
    * @returns 每条规则是否真的改变了文本，以及最终的文本。
    */
-  static previewContent(source: string): ReplaceRulePreviewResult {
-    let result = ReplaceRuleRepository.normalizeLines(source);
+  previewContent(source: string): ReplaceRulePreviewResult {
+    let result = this.normalizeLines(source);
     const lines: ReplaceRulePreviewLine[] = [];
-    ReplaceRuleRepository.cachedRules
+    this.cachedRules
       .filter((rule: ReplaceRule) => rule.isEnabled && rule.scopeContent && rule.pattern.length > 0)
       .forEach((rule: ReplaceRule) => {
         const before = result;
@@ -824,16 +824,16 @@ export class ReplaceRuleRepository {
   }
 
   /** 与 applyContent 相同的行归一化：逐行 trim 后用 \n 连接。 */
-  static normalizeLines(source: string): string {
+  normalizeLines(source: string): string {
     return source.split(/\r?\n/).map((line: string) => line.trim()).join('\n');
   }
 
-  static applyContentWithResult(book: Book, chapterTitle: string, content: string): ReplaceRuleApplyResult {
-    if (!ReplaceRuleRepository.isBookEnabled(book)) {
+  applyContentWithResult(book: Book, chapterTitle: string, content: string): ReplaceRuleApplyResult {
+    if (!this.isBookEnabled(book)) {
       return { text: content, effectiveRuleIds: [] };
     }
-    const rules = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) =>
-      rule.isEnabled && rule.scopeContent && ReplaceRuleRepository.matchesBook(rule, book));
+    const rules = this.cachedRules.filter((rule: ReplaceRule) =>
+      rule.isEnabled && rule.scopeContent && this.matchesBook(rule, book));
     let result = content.split(/\r?\n/).map((line: string) => line.trim()).join('\n');
     const effectiveRuleIds: number[] = [];
     for (const rule of rules) {
@@ -854,15 +854,15 @@ export class ReplaceRuleRepository {
     }
     return { text: result, effectiveRuleIds: effectiveRuleIds };
   }
-  static async applyContentWithResultAsync(book: Book, chapterTitle: string, content: string):
+  async applyContentWithResultAsync(book: Book, chapterTitle: string, content: string):
     Promise<ReplaceRuleApplyResult> {
-    if (!ReplaceRuleRepository.isBookEnabled(book)) {
+    if (!this.isBookEnabled(book)) {
       return { text: content, effectiveRuleIds: [] };
     }
-    const rules = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) =>
-      rule.isEnabled && rule.scopeContent && ReplaceRuleRepository.matchesBook(rule, book));
+    const rules = this.cachedRules.filter((rule: ReplaceRule) =>
+      rule.isEnabled && rule.scopeContent && this.matchesBook(rule, book));
     if (rules.length === 0) {
-      return { text: ReplaceRuleRepository.normalizeLines(content), effectiveRuleIds: [] };
+      return { text: this.normalizeLines(content), effectiveRuleIds: [] };
     }
     const payload: ReplaceRuleWorkerInput[] = rules.map((rule: ReplaceRule) => {
       const input: ReplaceRuleWorkerInput = {
@@ -882,39 +882,39 @@ export class ReplaceRuleRepository {
     } catch (error) {
       // worker 起不来（极旧设备或线程池打满）：退回同步口径，保证正文能显示。
       console.error(`[ReplaceRuleRepository] 替换净化 worker 执行失败: ${error}`);
-      return ReplaceRuleRepository.applyContentWithResult(book, chapterTitle, content);
+      return this.applyContentWithResult(book, chapterTitle, content);
     }
     if (outcome.timedOutRuleIds.length > 0) {
       // 超时的规则自动停用并落库，对齐上游 ContentProcessor.kt:206-210。
-      await ReplaceRuleRepository.disableTimedOutRules(outcome.timedOutRuleIds);
+      await this.disableTimedOutRules(outcome.timedOutRuleIds);
     }
     return { text: outcome.text, effectiveRuleIds: outcome.effectiveRuleIds };
   }
 
   /** 把超时规则停用并写库；没有注入 Context（如后台任务）时只改内存，下次启动按库里的旧值。 */
-  private static async disableTimedOutRules(ids: number[]): Promise<void> {
-    const context = ReplaceRuleRepository.injectedContext;
+  private async disableTimedOutRules(ids: number[]): Promise<void> {
+    const context = this.injectedContext;
     for (const id of ids) {
       if (context !== undefined) {
         try {
-          await ReplaceRuleRepository.setEnabled(context, id, false);
+          await this.setEnabled(context, id, false);
           continue;
         } catch (error) {
           console.error(`[ReplaceRuleRepository] 停用超时规则失败: ${error}`);
         }
       }
-      ReplaceRuleRepository.cachedRules = ReplaceRuleRepository.cachedRules.map((rule: ReplaceRule) =>
-        rule.id === id ? ReplaceRuleRepository.withEnabled(rule, false) : rule);
+      this.cachedRules = this.cachedRules.map((rule: ReplaceRule) =>
+        rule.id === id ? this.withEnabled(rule, false) : rule);
     }
   }
 
-  static applyContentForLength(book: Book, content: string): string {
-    if (!ReplaceRuleRepository.isBookEnabled(book)) {
+  applyContentForLength(book: Book, content: string): string {
+    if (!this.isBookEnabled(book)) {
       return content;
     }
     let result = content.split(/\r?\n/).map((line: string) => line.trim()).join('\n');
-    const rules = ReplaceRuleRepository.cachedRules.filter((rule: ReplaceRule) =>
-      rule.isEnabled && rule.scopeContent && !rule.isRegex && ReplaceRuleRepository.matchesBook(rule, book));
+    const rules = this.cachedRules.filter((rule: ReplaceRule) =>
+      rule.isEnabled && rule.scopeContent && !rule.isRegex && this.matchesBook(rule, book));
     for (const rule of rules) {
       if (rule.pattern.length > 0) {
         result = result.split(rule.pattern).join(rule.replacement);
@@ -922,16 +922,16 @@ export class ReplaceRuleRepository {
     }
     return result;
   }
-  static applyTitle(book: Book, title: string): string {
+  applyTitle(book: Book, title: string): string {
     let result = title.replace(/[\r\n]/g, '');
     // 章节标题的简繁转换放在净化之前：上游 BookChapter.getDisplayTitle 也是先
     // ChineseUtils.t2s/s2t 再逐条套替换规则（BookChapter.kt:110-116）。
-    result = ChineseTextConverter.convert(result, ReplaceRuleRepository.chineseConverterType);
-    if (!ReplaceRuleRepository.isBookEnabled(book)) {
+    result = ChineseTextConverter.convert(result, this.chineseConverterType);
+    if (!this.isBookEnabled(book)) {
       return result;
     }
-    for (const rule of ReplaceRuleRepository.cachedRules) {
-      if (!rule.isEnabled || !rule.scopeTitle || !ReplaceRuleRepository.matchesBook(rule, book) ||
+    for (const rule of this.cachedRules) {
+      if (!rule.isEnabled || !rule.scopeTitle || !this.matchesBook(rule, book) ||
         rule.pattern.length === 0) {
         continue;
       }
@@ -948,21 +948,21 @@ export class ReplaceRuleRepository {
     }
     return result;
   }
-  private static matchesBook(rule: ReplaceRule, book: Book): boolean {
+  private matchesBook(rule: ReplaceRule, book: Book): boolean {
     const scope = typeof rule.scope === 'string' ? rule.scope : '';
     const excludeScope = typeof rule.excludeScope === 'string' ? rule.excludeScope : '';
     const candidates: string[] = [book.title, book.isLocal ? 'loc_book' : ''];
     const inScope = scope.length === 0 || candidates.some((candidate: string) =>
-      candidate.length > 0 && ReplaceRuleRepository.sqliteLike(scope, `%${candidate}%`));
+      candidate.length > 0 && this.sqliteLike(scope, `%${candidate}%`));
     const excluded = excludeScope.length > 0 && candidates.some((candidate: string) =>
-      candidate.length > 0 && ReplaceRuleRepository.sqliteLike(excludeScope, `%${candidate}%`));
+      candidate.length > 0 && this.sqliteLike(excludeScope, `%${candidate}%`));
     return inScope && !excluded;
   }
 
   /** 模拟 Android SQLite LIKE：%/_ 保留通配语义，默认仅 ASCII 大小写不敏感。 */
-  private static sqliteLike(value: string, pattern: string): boolean {
+  private sqliteLike(value: string, pattern: string): boolean {
     let expression = '^';
-    const normalizedPattern = ReplaceRuleRepository.asciiLower(pattern);
+    const normalizedPattern = this.asciiLower(pattern);
     for (let index = 0; index < normalizedPattern.length; index++) {
       const character = normalizedPattern.charAt(index);
       if (character === '%') {
@@ -978,13 +978,13 @@ export class ReplaceRuleRepository {
     }
     expression += '$';
     try {
-      return new RegExp(expression).test(ReplaceRuleRepository.asciiLower(value));
+      return new RegExp(expression).test(this.asciiLower(value));
     } catch (_) {
       return false;
     }
   }
 
-  private static asciiLower(value: string): string {
+  private asciiLower(value: string): string {
     let result = '';
     for (let index = 0; index < value.length; index++) {
       const code = value.charCodeAt(index);
@@ -993,14 +993,14 @@ export class ReplaceRuleRepository {
     return result;
   }
 
-  private static isRule(value: ReplaceRule): boolean {
+  private isRule(value: ReplaceRule): boolean {
     return typeof value.id === 'number' && typeof value.name === 'string' &&
       typeof value.pattern === 'string' && typeof value.replacement === 'string' &&
       typeof value.scopeTitle === 'boolean' && typeof value.scopeContent === 'boolean' &&
       typeof value.isEnabled === 'boolean' && typeof value.isRegex === 'boolean';
   }
 
-  private static copyRule(rule: ReplaceRule): ReplaceRule {
+  private copyRule(rule: ReplaceRule): ReplaceRule {
     return {
       id: rule.id,
       name: rule.name,
@@ -1018,7 +1018,7 @@ export class ReplaceRuleRepository {
     };
   }
 
-  private static withEnabled(rule: ReplaceRule, enabled: boolean): ReplaceRule {
+  private withEnabled(rule: ReplaceRule, enabled: boolean): ReplaceRule {
     return {
       id: rule.id,
       name: rule.name,
@@ -1036,7 +1036,7 @@ export class ReplaceRuleRepository {
     };
   }
 
-  private static withGroup(rule: ReplaceRule, group: string): ReplaceRule {
+  private withGroup(rule: ReplaceRule, group: string): ReplaceRule {
     return {
       id: rule.id,
       name: rule.name,
@@ -1055,7 +1055,7 @@ export class ReplaceRuleRepository {
   }
 
   /** 复制规则并改写作用范围标志，供历史数据迁移使用。 */
-  private static withScopeContent(rule: ReplaceRule, scopeContent: boolean): ReplaceRule {
+  private withScopeContent(rule: ReplaceRule, scopeContent: boolean): ReplaceRule {
     return {
       id: rule.id,
       name: rule.name,
@@ -1074,7 +1074,7 @@ export class ReplaceRuleRepository {
   }
 
   /** 复制一条规则并把 order 换成给定值；用于排序类操作构造新对象。 */
-  private static withOrder(rule: ReplaceRule, order: number): ReplaceRule {
+  private withOrder(rule: ReplaceRule, order: number): ReplaceRule {
     return {
       id: rule.id,
       name: rule.name,

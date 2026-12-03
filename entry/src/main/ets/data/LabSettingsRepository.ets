@@ -21,18 +21,18 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
 };
 
 export class LabSettingsRepository {
-  private static readonly preferenceName: string = 'legado_lab';
-  private static readonly keyEnabled: string = 'enabled';
-  private static readonly keyEInkDisplay: string = 'eInkDisplay';
-  private static readonly keyEyeProtection: string = 'eyeProtection';
-  private static cached: LabSettings = {
+  private readonly preferenceName: string = 'legado_lab';
+  private readonly keyEnabled: string = 'enabled';
+  private readonly keyEInkDisplay: string = 'eInkDisplay';
+  private readonly keyEyeProtection: string = 'eyeProtection';
+  private cached: LabSettings = {
     enabled: DEFAULT_LAB_SETTINGS.enabled,
     eInkDisplay: DEFAULT_LAB_SETTINGS.eInkDisplay,
     eyeProtection: DEFAULT_LAB_SETTINGS.eyeProtection
   };
 
-  private static publish(settings: LabSettings): void {
-    LabSettingsRepository.cached = {
+  private publish(settings: LabSettings): void {
+    this.cached = {
       enabled: settings.enabled,
       eInkDisplay: settings.eInkDisplay,
       eyeProtection: settings.eyeProtection
@@ -40,39 +40,39 @@ export class LabSettingsRepository {
   }
 
   /** 同步取当前缓存；未 load 过时给默认值。 */
-  static get(): LabSettings {
+  get(): LabSettings {
     return {
-      enabled: LabSettingsRepository.cached.enabled,
-      eInkDisplay: LabSettingsRepository.cached.eInkDisplay,
-      eyeProtection: LabSettingsRepository.cached.eyeProtection
+      enabled: this.cached.enabled,
+      eInkDisplay: this.cached.eInkDisplay,
+      eyeProtection: this.cached.eyeProtection
     };
   }
 
   /** 从偏好读一次并进缓存。 */
-  static async load(context: Context): Promise<LabSettings> {
+  async load(context: Context): Promise<LabSettings> {
     let enabled = DEFAULT_LAB_SETTINGS.enabled;
     let eInkDisplay = DEFAULT_LAB_SETTINGS.eInkDisplay;
     let eyeProtection = DEFAULT_LAB_SETTINGS.eyeProtection;
     try {
-      const store = await preferences.getPreferences(context, LabSettingsRepository.preferenceName);
-      enabled = store.getSync(LabSettingsRepository.keyEnabled, enabled) as boolean;
-      eInkDisplay = store.getSync(LabSettingsRepository.keyEInkDisplay, eInkDisplay) as boolean;
-      eyeProtection = store.getSync(LabSettingsRepository.keyEyeProtection, eyeProtection) as boolean;
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      enabled = store.getSync(this.keyEnabled, enabled) as boolean;
+      eInkDisplay = store.getSync(this.keyEInkDisplay, eInkDisplay) as boolean;
+      eyeProtection = store.getSync(this.keyEyeProtection, eyeProtection) as boolean;
     } catch (error) {
       console.error(`实验室设置读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
     const settings: LabSettings = { enabled: enabled, eInkDisplay: eInkDisplay, eyeProtection: eyeProtection };
-    LabSettingsRepository.publish(settings);
+    this.publish(settings);
     return settings;
   }
 
   /** 写回并刷新缓存。 */
-  static async save(context: Context, settings: LabSettings): Promise<void> {
-    const store = await preferences.getPreferences(context, LabSettingsRepository.preferenceName);
-    await store.put(LabSettingsRepository.keyEnabled, settings.enabled);
-    await store.put(LabSettingsRepository.keyEInkDisplay, settings.eInkDisplay);
-    await store.put(LabSettingsRepository.keyEyeProtection, settings.eyeProtection);
+  async save(context: Context, settings: LabSettings): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyEnabled, settings.enabled);
+    await store.put(this.keyEInkDisplay, settings.eInkDisplay);
+    await store.put(this.keyEyeProtection, settings.eyeProtection);
     await store.flush();
-    LabSettingsRepository.publish(settings);
+    this.publish(settings);
   }
 }

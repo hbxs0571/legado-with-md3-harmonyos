@@ -75,6 +75,7 @@ import { SmallTonalIconButton } from '../components/booksource/SmallTonalIconBut
 // 取消在左描边、确认在右填充），本地 `showAlertDialog` 只能给系统样式，
 // 按钮主次与标题都对不上，故改用与上游同形态的 `AppAlertDialog` 承载。
 import { AppAlertDialog } from '../components/AppAlertDialog';
+import { appContainer } from '../di/AppContainer';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const PROFILE_MENU_WIDTH: number = 260;
@@ -319,8 +320,8 @@ export struct BookSourceManagePage {
   private async reloadSources(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await BookSourceRepository.load(context);
-    this.allSources = BookSourceRepository.getAll();
+    await appContainer().bookSource.load(context);
+    this.allSources = appContainer().bookSource.getAll();
     this.rebuildVisibleSources();
   }
 
@@ -329,7 +330,7 @@ export struct BookSourceManagePage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      this.allSources = await BookSourceRepository.save(context, next);
+      this.allSources = await appContainer().bookSource.save(context, next);
       this.rebuildVisibleSources();
     } catch (error) {
       this.onUnavailableAction('书源保存失败：' + (error instanceof Error ? error.message : String(error)));
@@ -727,7 +728,7 @@ export struct BookSourceManagePage {
   private async exportSelection(): Promise<void> {
     const selected = this.allSources.filter((item: BookSource) => this.selectedUrls.has(item.bookSourceUrl));
     if (selected.length === 0) { this.onUnavailableAction('请先选择要导出的书源'); return; }
-    const text = BookSourceRepository.exportRules(selected);
+    const text = appContainer().bookSource.exportRules(selected);
     try {
       const context = this.getUIContext().getHostContext();
       if (context === undefined) { return; }
@@ -822,7 +823,7 @@ export struct BookSourceManagePage {
       keepName: this.keepName, keepGroup: this.keepGroup, keepEnabled: this.keepEnabled
     };
     try {
-      const outcome = await BookSourceRepository.importRules(context, this.pendingImportRules, keep);
+      const outcome = await appContainer().bookSource.importRules(context, this.pendingImportRules, keep);
       this.onUnavailableAction(`导入完成：新增 ${outcome.added}、更新 ${outcome.updated}、跳过 ${outcome.skipped + this.pendingImportSkipped}`);
       await this.reloadSources();
     } catch (error) {
@@ -835,9 +836,9 @@ export struct BookSourceManagePage {
   private async exportAllSources(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     if (all.length === 0) { this.onUnavailableAction('没有可导出的书源'); return; }
-    const text = BookSourceRepository.exportRules(all);
+    const text = appContainer().bookSource.exportRules(all);
     try {
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = ['bookSource.json'];
@@ -2408,7 +2409,7 @@ export struct ReplaceRulesPage {
       // 一条规则可以属于多个分组（group 存的是逗号分隔的多值串），
       // 所以这里判断「包含」而不是整串相等。
       const matchesGroup = this.selectedGroup.length === 0 ||
-        ReplaceRuleRepository.groupContains(rule.group, this.selectedGroup);
+        appContainer().replaceRule.groupContains(rule.group, this.selectedGroup);
       const matchesQuery = query.length === 0 || rule.name.toLowerCase().includes(query) ||
         rule.pattern.toLowerCase().includes(query) || rule.replacement.toLowerCase().includes(query);
       return matchesGroup && matchesQuery;
@@ -2752,7 +2753,7 @@ export struct ReplaceRuleEditPage {
       this.testHasRun = true;
       return;
     }
-    const result = ReplaceRuleRepository.previewContent(this.testSource);
+    const result = appContainer().replaceRule.previewContent(this.testSource);
     this.testOutput = result.text;
     const changed = result.lines.filter((line: ReplaceRulePreviewLine) => line.changed).length;
     this.testError = result.lines.length === 0 ? '当前没有启用中的正文规则，样例文本未被改动'
@@ -3132,7 +3133,7 @@ export struct ReplaceRuleGroupSheet {
 
   /** 从仓储读最新分组；仓储已是内存缓存，直接读不会产生额外 IO。 */
   private reloadGroups(): void {
-    this.localGroups = ReplaceRuleRepository.getGroups();
+    this.localGroups = appContainer().replaceRule.getGroups();
   }
 
   /** 除「默认」之外的分组；默认分组不允许重命名或删除。 */
@@ -3606,7 +3607,7 @@ export struct TxtTocRulesPage {
       return;
     }
     try {
-      const regex = TxtTocRuleRepository.compileRegex(pattern, 'gm');
+      const regex = appContainer().txtTocRule.compileRegex(pattern, 'gm');
       const text = `\n${normalized}`;
       const ranges: TxtRuleMatchRange[] = [];
       let match = regex.exec(text);
@@ -3988,7 +3989,7 @@ export struct TxtTocRulesPage {
   }
 
   private isValidRegex(pattern: string): boolean {
-    return TxtTocRuleRepository.isValidRegex(pattern, 'm');
+    return appContainer().txtTocRule.isValidRegex(pattern, 'm');
   }
 }
 
@@ -4522,7 +4523,7 @@ export struct DictionaryRulesPage {
       return;
     }
     try {
-      const text = await DictRuleRepository.pickImportFile(context);
+      const text = await appContainer().dictRule.pickImportFile(context);
       if (text.length === 0) {
         return;
       }
@@ -6121,13 +6122,13 @@ export struct ReadRecordsPage {
   @State mergeSearchQuery: string = '';
 
   aboutToAppear(): void {
-    this.recordEnabled = ReadRecordRepository.isEnabled();
+    this.recordEnabled = appContainer().readRecord.isEnabled();
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      ReadRecordRepository.loadSkipDeleteConfirm(context).then((value: boolean) => {
+      appContainer().readRecord.loadSkipDeleteConfirm(context).then((value: boolean) => {
         this.skipDeleteConfirm = value;
       });
-      ReadRecordRepository.loadDisplayMode(context).then((mode: string) => {
+      appContainer().readRecord.loadDisplayMode(context).then((mode: string) => {
         this.displayMode = mode === 'TIMELINE' ? 1 : (mode === 'LATEST' ? 2 : 0);
       });
     }
@@ -6161,7 +6162,7 @@ export struct ReadRecordsPage {
    * 但 `maskFromNames` 与书架的 `getUserGroups()` 都不滤，混用会让隐藏的私密分组漏判。
    */
   private privateGroupIds(): number[] {
-    return BookGroupRepository.getAll()
+    return appContainer().bookGroup.getAll()
       .filter((group: BookGroup) => group.groupId > 0 && group.isPrivate === true)
       .map((group: BookGroup) => group.groupId);
   }
@@ -6186,7 +6187,7 @@ export struct ReadRecordsPage {
     // 阅读记录表里没有 bookUrl，单本授权项无从匹配，只能按分组粒度判
     // （上游 isTargetGranted(null, groupMask) 传的也是 null）
     if (this.privateUnlocked === true) { return false; }
-    const mask = BookGroupRepository.maskFromNames(book.groupNames ?? []);
+    const mask = appContainer().bookGroup.maskFromNames(book.groupNames ?? []);
     // mask 为 0 表示这本书只靠单本标记进私密（没挂私密分组）。此时没有任何分组授权能覆盖它，
     // 上游 isTargetGranted(null, 0L) 的 `group != 0L` 分支为 false 同样放行不了，所以照旧锁定。
     const granted = mask > 0 && this.privateGrantedGroupIds.some((groupId: number) =>
@@ -6199,7 +6200,7 @@ export struct ReadRecordsPage {
   @Builder
   private dateHeaderBuilder(dateKey: string, duration: string) {
     Row() {
-      Text(ReadRecordRepository.formatFriendlyDate(dateKey)).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary)
+      Text(appContainer().readRecord.formatFriendlyDate(dateKey)).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary)
       Blank()
       if (duration.length > 0) {
         Text(duration).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
@@ -6220,9 +6221,9 @@ export struct ReadRecordsPage {
     const date = this.currentVisibleDate();
     if (date.length === 0) { return ''; }
     if (this.displayMode === 0) {
-      return `${ReadRecordRepository.formatFriendlyDate(date)} · ${this.formatRecordDuration(this.getSummaryDurationForDate(date))}`;
+      return `${appContainer().readRecord.formatFriendlyDate(date)} · ${this.formatRecordDuration(this.getSummaryDurationForDate(date))}`;
     }
-    return ReadRecordRepository.formatFriendlyDate(date);
+    return appContainer().readRecord.formatFriendlyDate(date);
   }
 
   /** 首个可见项所属的日期：index 0 是「阅读总成就」卡，其后每个日期组占 1 个 header + N 个条目。 */
@@ -6254,7 +6255,7 @@ export struct ReadRecordsPage {
     const context = this.hostContext();
     if (context !== undefined) {
       const mode = this.displayMode === 1 ? 'TIMELINE' : (this.displayMode === 2 ? 'LATEST' : 'AGGREGATE');
-      ReadRecordRepository.setDisplayMode(context, mode);
+      appContainer().readRecord.setDisplayMode(context, mode);
     }
   }
 
@@ -6350,7 +6351,7 @@ export struct ReadRecordsPage {
     }
     // mergeContinuousSessions 要求输入按 startTime 升序；this.records 原是 endTime 倒序。
     sessions.sort((left: ReadRecordSession, right: ReadRecordSession) => left.startTime - right.startTime);
-    const merged = ReadRecordRepository.mergeContinuousSessions(sessions);
+    const merged = appContainer().readRecord.mergeContinuousSessions(sessions);
     const result: ReadTimeRecord[] = [];
     for (const session of merged) {
       const first = originals.find((item: ReadTimeRecord) =>
@@ -6382,7 +6383,7 @@ export struct ReadRecordsPage {
 
   /** 「最后阅读 <日期> <时间>」一行；有章名时拼在后面，没有章名不留多余的分隔符。 */
   private latestReadLineOf(record: ReadTimeRecord): string {
-    const timeText = `${ReadRecordRepository.formatFriendlyDate(this.getDateKey(record.endTime))} `
+    const timeText = `${appContainer().readRecord.formatFriendlyDate(this.getDateKey(record.endTime))} `
       + this.formatRecordDate(record.endTime).substring(11);
     const label = this.chapterLabelOf(record);
     return label.length > 0 ? `最后阅读 ${timeText} · ${label}` : `最后阅读 ${timeText}`;
@@ -6582,7 +6583,7 @@ export struct ReadRecordsPage {
     this.skipDeleteConfirmForPage = this.skipDeleteConfirmPageDraft || this.skipDeleteConfirmLongTermDraft;
     if (this.skipDeleteConfirmLongTermDraft) {
       const context = this.hostContext();
-      if (context !== undefined) { await ReadRecordRepository.setSkipDeleteConfirm(context, true); }
+      if (context !== undefined) { await appContainer().readRecord.setSkipDeleteConfirm(context, true); }
       this.skipDeleteConfirm = true;
     }
     await this.performDeleteSelected();
@@ -6599,7 +6600,7 @@ export struct ReadRecordsPage {
       if (parts[0] === 'D') {
         const hit = this.details.find((item: ReadRecordDetail) =>
           item.bookName === parts[1] && item.bookAuthor === parts[2] && item.date === parts[3]);
-        await ReadRecordRepository.deleteDetailByIdKey(context,
+        await appContainer().readRecord.deleteDetailByIdKey(context,
           hit !== undefined ? hit.deviceId : '', parts[1], parts[2], parts[3]);
       } else if (parts[0] === 'T') {
         const startTime = Number(parts[3]);
@@ -6612,10 +6613,10 @@ export struct ReadRecordsPage {
             deviceId: '', bookName: parts[1], bookAuthor: parts[2], bookUrl: hit.bookId,
             startTime: startTime, endTime: endTime, chapterIndex: 0
           };
-          await ReadRecordRepository.deleteSessionById(context, session);
+          await appContainer().readRecord.deleteSessionById(context, session);
         }
       } else if (parts[0] === 'L') {
-        await ReadRecordRepository.deleteSummaryByKey(context, parts[1], parts[2]);
+        await appContainer().readRecord.deleteSummaryByKey(context, parts[1], parts[2]);
       }
     }
     this.clearSelection();
@@ -6625,7 +6626,7 @@ export struct ReadRecordsPage {
   /** 动作单「恢复删除确认」：把长期档与临时档都清掉。 */
   private restoreDeleteConfirm(): void {
     const context = this.hostContext();
-    if (context !== undefined) { ReadRecordRepository.setSkipDeleteConfirm(context, false); }
+    if (context !== undefined) { appContainer().readRecord.setSkipDeleteConfirm(context, false); }
     this.skipDeleteConfirm = false;
     this.skipDeleteConfirmForPage = false;
     this.showActionsSheet = false;
@@ -6644,7 +6645,7 @@ export struct ReadRecordsPage {
         readTime: 0, lastRead: 0
       };
     }
-    const candidates = await ReadRecordRepository.loadMergeCandidates(context, target);
+    const candidates = await appContainer().readRecord.loadMergeCandidates(context, target);
     this.mergeTarget = target;
     this.mergeCandidates = candidates;
     // 默认预选所有同名候选（上游 mergeDialogData 初始 selectedMergeKeys）：
@@ -6684,7 +6685,7 @@ export struct ReadRecordsPage {
     const sources = this.mergeCandidates.filter((item: ReadRecordSummary) =>
       this.mergeSelectedKeys.has(this.mergeCandidateKey(item)));
     if (sources.length === 0) { return; }
-    await ReadRecordRepository.mergeReadRecords(context, target, sources);
+    await appContainer().readRecord.mergeReadRecords(context, target, sources);
     this.showMergeSheet = false;
     this.mergeTarget = undefined;
     this.onRecordsChanged();
@@ -6693,13 +6694,13 @@ export struct ReadRecordsPage {
   /** 清除归属决定：清掉 openBook 时「合并还是保留」记住的选择。 */
   private clearAliasDecisions(): void {
     const context = this.hostContext();
-    if (context !== undefined) { ReadRecordRepository.clearAliasDecisions(context); }
+    if (context !== undefined) { appContainer().readRecord.clearAliasDecisions(context); }
     this.showActionsSheet = false;
     this.onUnavailableAction('已清除归属决定');
   }
 
   private formatRecordDuration(durationMs: number): string {
-    return ReadRecordRepository.formatDuration(durationMs);
+    return appContainer().readRecord.formatDuration(durationMs);
   }
 
   private formatRecordDate(timestamp: number): string {
@@ -6724,8 +6725,8 @@ export struct ReadRecordsPage {
   private async toggleRecordEnabled(): Promise<void> {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    const enabled = !ReadRecordRepository.isEnabled();
-    await ReadRecordRepository.setEnabled(context, enabled);
+    const enabled = !appContainer().readRecord.isEnabled();
+    await appContainer().readRecord.setEnabled(context, enabled);
     this.recordEnabled = enabled;
     this.onUnavailableAction(enabled ? '已启用阅读记录，之后会继续记账' : '已停用阅读记录，期间不再记账');
   }
@@ -6782,7 +6783,7 @@ export struct ReadRecordsPage {
   private async runScanIssues(): Promise<void> {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    const report = await ReadRecordRepository.scanIssues(context);
+    const report = await appContainer().readRecord.scanIssues(context);
     // 扫描与修复共用上游三段格式；扫描阶段 mergedCount 表示可合并条数。
     this.openRepairReportDialog(
       `合并：${report.mergedCount}，异常：${report.exceptionCount}，字段完全相同的阅读时段记录：${report.duplicateSessionCount}`
@@ -6793,7 +6794,7 @@ export struct ReadRecordsPage {
   private async runRepair(): Promise<void> {
     const context = this.hostContext();
     if (context === undefined) { return; }
-    const report = await ReadRecordRepository.repair(context);
+    const report = await appContainer().readRecord.repair(context);
     this.openRepairReportDialog(
       `合并：${report.mergedCount}，异常：${report.exceptionCount}，字段完全相同的阅读时段记录：${report.duplicateSessionCount}`
     );
@@ -6803,7 +6804,7 @@ export struct ReadRecordsPage {
 
   /** 清空全部本地阅读记录（含当前未落库的会话），有确认面板。 */
   private requestClearAll(): void {
-    if (this.records.length === 0 && !ReadRecordRepository.isEnabled()) {
+    if (this.records.length === 0 && !appContainer().readRecord.isEnabled()) {
       this.onUnavailableAction('当前没有可清空的阅读记录');
       return;
     }
@@ -6818,7 +6819,7 @@ export struct ReadRecordsPage {
     this.showClearConfirm = false;
     const context = this.hostContext();
     if (context === undefined) { return; }
-    await ReadRecordRepository.clearAll(context);
+    await appContainer().readRecord.clearAll(context);
     this.onRecordsChanged();
     this.onUnavailableAction('阅读记录已清空');
   }
@@ -6914,7 +6915,7 @@ export struct ReadRecordsPage {
 
       if (this.selectedDateKey.length > 0) {
         Row() {
-          Text(`只看 ${ReadRecordRepository.formatFriendlyDate(this.selectedDateKey)} 的记录`)
+          Text(`只看 ${appContainer().readRecord.formatFriendlyDate(this.selectedDateKey)} 的记录`)
             .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
           Text('查看全部').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
             .onClick(() => { this.selectedDateKey = ''; })
@@ -7453,7 +7454,7 @@ export struct ReadRecordsPage {
       }.width('100%').padding({ left: 18, right: 18, top: 12, bottom: 14 })
       if (this.selectedDateKey.length > 0) {
         Row() {
-          Text(`只看 ${ReadRecordRepository.formatFriendlyDate(this.selectedDateKey)}`)
+          Text(`只看 ${appContainer().readRecord.formatFriendlyDate(this.selectedDateKey)}`)
             .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
           Text('查看全部').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
             .onClick(() => { this.selectedDateKey = ''; })
@@ -7945,7 +7946,7 @@ export struct CacheManagementPage {
     }
     this.refreshInFlight = true;
     try {
-      const stats = await CacheStatsRepository.load(context, this.books);
+      const stats = await appContainer().cacheStats.load(context, this.books);
       this.cacheStats = stats;
       const items = this.sortedItems(this.buildItems());
       const present: Set<string> = new Set<string>();
@@ -8008,7 +8009,7 @@ export struct CacheManagementPage {
     }
     try {
       const next = new Map<string, BookCacheStat>(this.cacheStats);
-      next.set(bookUrl, CacheStatsRepository.statOf(context, book));
+      next.set(bookUrl, appContainer().cacheStats.statOf(context, book));
       this.cacheStats = next;
       this.rebuildSections(true);
     } catch (_error) {
@@ -8057,7 +8058,7 @@ export struct CacheManagementPage {
     item.errorCount = stat.errorCount;
     item.isNotShelf = stat.isNotShelf;
     // 上游 `group: Long` 是位掩码；本地统计里存的是分组名数组，转成掩码。
-    item.group = BookGroupRepository.maskFromNames(stat.group);
+    item.group = appContainer().bookGroup.maskFromNames(stat.group);
     return item;
   }
 
@@ -8165,7 +8166,7 @@ export struct CacheManagementPage {
     for (const url of bookUrls) {
       const book = this.bookByUrl.get(url);
       if (book !== undefined) {
-        next.set(url, CacheStatsRepository.statOf(context, book));
+        next.set(url, appContainer().cacheStats.statOf(context, book));
       }
     }
     this.cacheStats = next;
@@ -8218,7 +8219,7 @@ export struct CacheManagementPage {
   }
 
   private isLocked(book: Book): boolean {
-    const settings = PrivateAccessRepository.get();
+    const settings = appContainer().privateAccess.get();
     if (!settings.verifyOnOpenBook) {
       return false;
     }
@@ -8230,9 +8231,9 @@ export struct CacheManagementPage {
       return false;
     }
     const key = this.bookKey(book);
-    const mask = BookGroupRepository.maskFromNames(book.groupNames ?? []);
+    const mask = appContainer().bookGroup.maskFromNames(book.groupNames ?? []);
     for (const groupId of ids) {
-      if (Math.floor(mask / groupId) % 2 === 1 && PrivateAccessRepository.isGranted(key, groupId)) {
+      if (Math.floor(mask / groupId) % 2 === 1 && appContainer().privateAccess.isGranted(key, groupId)) {
         return false;
       }
     }
@@ -8319,7 +8320,7 @@ export struct CacheManagementPage {
    */
   private async loadChapterRows(bookUrl: string): Promise<void> {
     const book = this.bookByUrl.get(bookUrl);
-    if (book === undefined || BookRepository.isOnlineBook(book) !== true) {
+    if (book === undefined || appContainer().book.isOnlineBook(book) !== true) {
       return;
     }
     if (this.chapterRowsByBook.get(bookUrl) !== undefined) {
@@ -8330,7 +8331,7 @@ export struct CacheManagementPage {
       return;
     }
     try {
-      const chapters = await BookRepository.loadChapters(context, book);
+      const chapters = await appContainer().book.loadChapters(context, book);
       this.chapterRowsByBook.set(bookUrl, chapters);
       const chaptersByBookUrl = new Map<string, CacheContractChapterItem[]>(this.uiState.chaptersByBookUrl);
       chaptersByBookUrl.set(bookUrl, chapters.map((chapter: BookChapter) => this.chapterItemOf(bookUrl, chapter)));
@@ -8364,7 +8365,7 @@ export struct CacheManagementPage {
     const isDownloading = state === 'running';
     // 上游 `:497-501`：下载中的章不算已缓存（正在覆盖写）。
     const cached = isVolume ? true
-      : (isDownloading ? false : (book !== undefined && BookRepository.isChapterCached(book, chapter)));
+      : (isDownloading ? false : (book !== undefined && appContainer().book.isChapterCached(book, chapter)));
     const progress = ChapterDownloadQueue.chapterProgressOf(bookUrl, chapter.index);
     let downloadProgress: number = -1;
     let progressLabel: string = '';
@@ -8413,7 +8414,7 @@ export struct CacheManagementPage {
       if (chapter.isVolume === true) {
         return false;
       }
-      if (BookRepository.isChapterCached(book, chapter)) {
+      if (appContainer().book.isChapterCached(book, chapter)) {
         return false;
       }
       const state = ChapterDownloadQueue.chapterState(bookUrl, chapter.index);
@@ -8431,7 +8432,7 @@ export struct CacheManagementPage {
     let count = 0;
     for (const item of this.visibleItems()) {
       const book = this.bookByUrl.get(item.bookUrl);
-      if (book === undefined || BookRepository.isOnlineBook(book) !== true) {
+      if (book === undefined || appContainer().book.isOnlineBook(book) !== true) {
         continue;
       }
       const pending = this.downloadableChapters(item.bookUrl);
@@ -8595,10 +8596,10 @@ export struct CacheManagementPage {
     // 成功提示「缓存已删除」，失败提示「删除缓存失败\n<原因>」（`:800`/`:802`）。
     try {
       ChapterDownloadQueue.stop(bookUrl);
-      if (BookRepository.isOnlineBook(book) === true) {
-        BookRepository.clearOnlineBookCache(book);
+      if (appContainer().book.isOnlineBook(book) === true) {
+        appContainer().book.clearOnlineBookCache(book);
       } else {
-        BookRepository.discardImportedCopy(book);
+        appContainer().book.discardImportedCopy(book);
       }
       this.chapterRowsByBook.delete(bookUrl);
       await this.reloadBook(bookUrl);
@@ -8688,7 +8689,7 @@ export struct CacheManagementPage {
     // 上游 `BookCacheManageViewModel.kt:833-857`：`BookHelp.delContent` 成功提示「章节缓存已删除」，
     // 失败提示「删除章节缓存失败\n<原因>」。本地 `deleteOnlineChapterCache` 返回是否真的删到了文件。
     try {
-      const deleted = BookRepository.deleteOnlineChapterCache(book, chapter);
+      const deleted = appContainer().book.deleteOnlineChapterCache(book, chapter);
       await this.reloadBook(bookUrl);
       this.emit(deleted ? '章节缓存已删除' : '这一章本来就没有缓存');
     } catch (error) {
@@ -8905,7 +8906,7 @@ export struct CacheManagementPage {
 
   private onlineOf(bookUrl: string): boolean {
     const book = this.bookByUrl.get(bookUrl);
-    return book !== undefined && BookRepository.isOnlineBook(book) === true;
+    return book !== undefined && appContainer().book.isOnlineBook(book) === true;
   }
 
   /** 从已算好的章节项里取一行（行渲染不该重算，`isChapterCached` 要读文件）。 */
@@ -9470,7 +9471,7 @@ export struct AboutAppPage {
     }
     this.crashLogTitle = '';
     this.crashLogContent = '';
-    this.crashLogFiles = await CrashLogRepository.listCrashLogs(context);
+    this.crashLogFiles = await appContainer().crashLog.listCrashLogs(context);
     this.showCrashLogs = true;
   }
 
@@ -9488,7 +9489,7 @@ export struct AboutAppPage {
       return;
     }
     try {
-      this.crashLogContent = await CrashLogRepository.readCrashLog(context, name);
+      this.crashLogContent = await appContainer().crashLog.readCrashLog(context, name);
       this.crashLogTitle = name;
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '读取崩溃日志失败');
@@ -9508,8 +9509,8 @@ export struct AboutAppPage {
       return;
     }
     try {
-      await CrashLogRepository.clearCrashLogs(context);
-      this.crashLogFiles = await CrashLogRepository.listCrashLogs(context);
+      await appContainer().crashLog.clearCrashLogs(context);
+      this.crashLogFiles = await appContainer().crashLog.listCrashLogs(context);
       this.crashLogTitle = '';
       this.crashLogContent = '';
       this.onUnavailableAction('已清空崩溃日志');
@@ -9531,16 +9532,16 @@ export struct AboutAppPage {
       this.onUnavailableAction('无法访问应用上下文，日志未保存');
       return;
     }
-    const backupPath = CrashLogRepository.backupFolderSync(context);
+    const backupPath = appContainer().crashLog.backupFolderSync(context);
     if (backupPath.length === 0) {
       this.onUnavailableAction('还没有设置备份目录，无法保存日志');
       return;
     }
-    if (!OtherSettingsRepository.get().recordLog) {
+    if (!appContainer().otherSettings.get().recordLog) {
       this.onUnavailableAction('日志记录已关闭，本次只导出当前已有的日志');
     }
     try {
-      const saved = await CrashLogRepository.exportLogs(context);
+      const saved = await appContainer().crashLog.exportLogs(context);
       this.onUnavailableAction(saved ? `日志已保存到备份目录` : '日志保存失败');
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? `日志保存失败：${error.message}` : '日志保存失败');
@@ -9561,21 +9562,21 @@ export struct AboutAppPage {
       this.onUnavailableAction('无法访问应用上下文，堆转储未创建');
       return;
     }
-    const backupPath = CrashLogRepository.backupFolderSync(context);
+    const backupPath = appContainer().crashLog.backupFolderSync(context);
     if (backupPath.length === 0) {
       this.onUnavailableAction('还没有设置备份目录，无法创建堆转储');
       return;
     }
-    if (!OtherSettingsRepository.get().recordHeapDump) {
+    if (!appContainer().otherSettings.get().recordHeapDump) {
       this.onUnavailableAction('堆转储记录已关闭，本次仍会创建一份');
     }
     try {
-      const dumped = CrashLogRepository.createHeapDumpSync(context, true);
+      const dumped = appContainer().crashLog.createHeapDumpSync(context, true);
       if (dumped.length === 0) {
         this.onUnavailableAction('没有生成堆转储文件');
         return;
       }
-      const copied = await CrashLogRepository.copyHeapDumpToBackup(context);
+      const copied = await appContainer().crashLog.copyHeapDumpToBackup(context);
       this.onUnavailableAction(copied ? '堆转储已保存到备份目录' : '没有找到堆转储文件');
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? `创建堆转储失败：${error.message}` : '创建堆转储失败');

@@ -94,6 +94,7 @@ import {
 import { MarkdownIntro } from '../components/MarkdownIntro';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
+import { appContainer } from '../di/AppContainer';
 
 /** 历史抽屉宽度占屏比，上游 `ModalDrawerSheet(width = 280.dp)`。 */
 const CHAT_DRAWER_WIDTH_RATIO: number = 0.82;
@@ -237,7 +238,7 @@ export struct AiChatPage {
   private async reloadAll(): Promise<void> {
     const context = this.getContext();
     await this.reloadModelName(context);
-    const rows = await AiChatRepository.loadConversations(context);
+    const rows = await appContainer().aiChat.loadConversations(context);
     const mapped: AiChatConversationUi[] = [];
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
@@ -266,13 +267,13 @@ export struct AiChatPage {
   private async reloadModelName(context: common.UIAbilityContext): Promise<void> {
     let preset: AiTaskPresetConfig | undefined = undefined;
     try {
-      preset = await AiProfileRepository.getTaskPreset(context, AI_TASK_CHAT);
+      preset = await appContainer().aiProfile.getTaskPreset(context, AI_TASK_CHAT);
     } catch (_) {
       preset = undefined;
     }
     if (preset === undefined) {
       try {
-        preset = await AiProfileRepository.getTaskPreset(context, AI_TASK_TRANSLATE_CHAPTER);
+        preset = await appContainer().aiProfile.getTaskPreset(context, AI_TASK_TRANSLATE_CHAPTER);
       } catch (_) {
         preset = undefined;
       }
@@ -293,10 +294,10 @@ export struct AiChatPage {
       this.rawMessages = [];
       return;
     }
-    const rows = await AiChatRepository.loadSelectedMessages(context, this.currentConversationId);
+    const rows = await appContainer().aiChat.loadSelectedMessages(context, this.currentConversationId);
     let counts: Map<string, number> = new Map<string, number>();
     try {
-      counts = await AiChatRepository.getBranchCounts(context, this.currentConversationId);
+      counts = await appContainer().aiChat.getBranchCounts(context, this.currentConversationId);
     } catch (_) {
       counts = new Map<string, number>();
     }
@@ -322,7 +323,7 @@ export struct AiChatPage {
   private async createConversation(): Promise<void> {
     const context = this.getContext();
     try {
-      const conversation = await AiChatRepository.createConversation(context);
+      const conversation = await appContainer().aiChat.createConversation(context);
       await this.selectConversation(conversation.id);
     } catch (error) {
       this.onUnavailableAction(`新建对话失败：${this.errorText(error, 'Failed to create chat')}`);
@@ -338,7 +339,7 @@ export struct AiChatPage {
     this.pendingConfirmation = undefined;
     this.isSending = false;
     const context = this.getContext();
-    const conversation: AiChatConversation | undefined = await AiChatRepository.getConversation(context, id);
+    const conversation: AiChatConversation | undefined = await appContainer().aiChat.getConversation(context, id);
     if (conversation !== undefined) {
       this.reasoningLevel = aiReasoningFromStorage(conversation.reasoningLevel, AI_REASONING_AUTO);
     }
@@ -362,7 +363,7 @@ export struct AiChatPage {
   private async deleteConversation(id: string): Promise<void> {
     const context = this.getContext();
     try {
-      await AiChatRepository.deleteConversation(context, id);
+      await appContainer().aiChat.deleteConversation(context, id);
       if (id === this.currentConversationId) {
         this.currentConversationId = '';
         this.messages = [];
@@ -383,7 +384,7 @@ export struct AiChatPage {
       return;
     }
     try {
-      await AiChatRepository.updateReasoningLevel(this.getContext(), this.currentConversationId, level);
+      await appContainer().aiChat.updateReasoningLevel(this.getContext(), this.currentConversationId, level);
     } catch (_) {
       // 落库失败不影响本次对话，下一轮仍用内存里的档位。
     }
@@ -415,12 +416,12 @@ export struct AiChatPage {
     let waitingForConfirmation = false;
     try {
       if (conversationId.length === 0) {
-        const conversation = await AiChatRepository.createConversation(context);
+        const conversation = await appContainer().aiChat.createConversation(context);
         conversationId = conversation.id;
         this.currentConversationId = conversationId;
       }
       const userParts: AiMessagePart[] = [aiPartText(content)];
-      const userMessage = await AiChatRepository.saveMessage(context, conversationId, AI_ROLE_USER, userParts);
+      const userMessage = await appContainer().aiChat.saveMessage(context, conversationId, AI_ROLE_USER, userParts);
       parentMessageId = userMessage.id;
       await this.reloadMessages(context);
       if (token !== this.runToken) {
@@ -723,7 +724,7 @@ export struct AiChatPage {
     }
     this.isSending = false;
     try {
-      await AiChatRepository.saveMessage(context, pending.conversationId, AI_ROLE_ASSISTANT, parts,
+      await appContainer().aiChat.saveMessage(context, pending.conversationId, AI_ROLE_ASSISTANT, parts,
         pending.parentMessageId, 0);
       await this.reloadMessages(context);
       this.scrollToBottom();
@@ -779,7 +780,7 @@ export struct AiChatPage {
         this.streamingMessage = undefined;
         if (assistantText !== undefined) {
           try {
-            await AiChatRepository.saveRegeneratedMessage(context, this.currentConversationId,
+            await appContainer().aiChat.saveRegeneratedMessage(context, this.currentConversationId,
               AI_ROLE_ASSISTANT, [aiPartText(assistantText)], parentId, 0);
           } catch (error) {
             this.onUnavailableAction(`保存失败：${this.errorText(error, 'Failed to save regenerated message')}`);
@@ -799,7 +800,7 @@ export struct AiChatPage {
       return;
     }
     try {
-      const siblings = await AiChatRepository.getBranches(context, target.parentMessageId);
+      const siblings = await appContainer().aiChat.getBranches(context, target.parentMessageId);
       if (siblings.length <= 1) {
         return;
       }
@@ -818,7 +819,7 @@ export struct AiChatPage {
       if (next === undefined) {
         return;
       }
-      await AiChatRepository.selectBranch(context, next.id);
+      await appContainer().aiChat.selectBranch(context, next.id);
       await this.reloadMessages(context);
     } catch (_) {
       // 分支切换失败保持原样。
@@ -834,7 +835,7 @@ export struct AiChatPage {
     parts.push(aiPartText(text));
     const duration = this.streamingMessage !== undefined ? this.streamingMessage.thinkingDuration : 0;
     try {
-      await AiChatRepository.saveMessage(context, conversationId, AI_ROLE_ASSISTANT, parts,
+      await appContainer().aiChat.saveMessage(context, conversationId, AI_ROLE_ASSISTANT, parts,
         parentMessageId.length > 0 ? parentMessageId : undefined, duration);
     } catch (error) {
       this.onUnavailableAction(`保存失败：${this.errorText(error, 'Failed to save assistant message')}`);
@@ -848,11 +849,11 @@ export struct AiChatPage {
       const title = await AiChatGenerationUseCase.generateTitle(context, userContent, assistantContent,
         this.reasoningLevel, conversationId);
       if (title.trim().length > 0) {
-        await AiChatRepository.updateConversationTitle(context, conversationId, title.trim());
+        await appContainer().aiChat.updateConversationTitle(context, conversationId, title.trim());
       }
     } catch (_) {
       try {
-        await AiChatRepository.updateConversationTitle(context, conversationId, userContent.substring(0, 20));
+        await appContainer().aiChat.updateConversationTitle(context, conversationId, userContent.substring(0, 20));
       } catch (_) {
         // 标题失败不影响对话本身。
       }

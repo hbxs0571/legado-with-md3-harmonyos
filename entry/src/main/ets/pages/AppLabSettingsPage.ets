@@ -3,6 +3,7 @@ import { UiSwitch } from '../components/settings/UiSwitch';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { DURATION_FADE, HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD, ROW_PADDING_H, SECTION_TITLE_BOTTOM, SECTION_TITLE_TOP } from '../components/UiTokens';import { LabSettings, LabSettingsRepository } from '../data/LabSettingsRepository';
 import { BODY_SMALL, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 @Component
 export struct AppLabSettingsPage {
@@ -15,20 +16,20 @@ export struct AppLabSettingsPage {
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  @State labSettings: LabSettings = LabSettingsRepository.get();
+  @State labSettings: LabSettings = appContainer().labSettings.get();
   @State collapsedHeader: boolean = false;
   private settingsScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    LabSettingsRepository.load(context).then((settings: LabSettings) => { this.labSettings = settings; });
+    appContainer().labSettings.load(context).then((settings: LabSettings) => { this.labSettings = settings; });
   }
 
   private saveSettings(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    LabSettingsRepository.save(context, this.labSettings);
+    appContainer().labSettings.save(context, this.labSettings);
   }
 
   private updateHeader(): void {

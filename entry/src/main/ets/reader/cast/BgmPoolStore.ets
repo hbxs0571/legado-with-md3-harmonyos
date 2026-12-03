@@ -19,6 +19,7 @@ import {
   castPoolRow
 } from './CastPoolModels';
 import { BgmSceneRepository } from '../../data/CastRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 背景音乐池：配乐库、分组树、池与成员的增删改查。
@@ -116,18 +117,18 @@ export class BgmPoolStore {
 
   /** 上游 `list()`。 */
   static async list(context: Context): Promise<BgmTrack[]> {
-    return BgmPoolRepository.getAll(context);
+    return appContainer().bgmPool.getAll(context);
   }
 
   /** 上游 `setEnabled(id, enabled)`。 */
   static async setEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
-    await BgmPoolRepository.setEnabled(context, id, enabled, Date.now());
+    await appContainer().bgmPool.setEnabled(context, id, enabled, Date.now());
   }
 
   /** 上游 `setTrackVolume(id, volume)`：曲目自身音量，夹在 0..1。 */
   static async setTrackVolume(context: Context, id: string, volume: number): Promise<void> {
     const next = Math.min(1, Math.max(0, volume));
-    await BgmPoolRepository.setVolume(context, id, next, Date.now());
+    await appContainer().bgmPool.setVolume(context, id, next, Date.now());
   }
 
   /**
@@ -141,21 +142,21 @@ export class BgmPoolStore {
     if (trimmed.length === 0) {
       return false;
     }
-    const track = await BgmPoolRepository.getTrack(context, id);
+    const track = await appContainer().bgmPool.getTrack(context, id);
     if (track === undefined) {
       return false;
     }
     if (track.name === trimmed) {
       return true;
     }
-    const existing = await BgmPoolRepository.getByName(context, trimmed);
+    const existing = await appContainer().bgmPool.getByName(context, trimmed);
     if (existing !== undefined && existing.id !== id) {
       return false;
     }
     const now = Date.now();
-    await BgmPoolRepository.setName(context, id, trimmed, now);
-    const poolNames = await BgmPoolRepository.getPoolNamesOfTrack(context, id);
-    await BgmSceneRepository.renameTrackInPools(context, track.name, trimmed, poolNames, now);
+    await appContainer().bgmPool.setName(context, id, trimmed, now);
+    const poolNames = await appContainer().bgmPool.getPoolNamesOfTrack(context, id);
+    await appContainer().bgmScene.renameTrackInPools(context, track.name, trimmed, poolNames, now);
     return true;
   }
 
@@ -166,14 +167,14 @@ export class BgmPoolStore {
       if (id === undefined) {
         continue;
       }
-      await BgmPoolRepository.setOrder(context, id, index);
+      await appContainer().bgmPool.setOrder(context, id, index);
     }
   }
 
   /** 上游 `delete(track)`：先清成员关系，再删行，最后删应用内副本文件。 */
   static async delete(context: Context, track: BgmTrack): Promise<void> {
-    await BgmPoolRepository.clearTrackMembership(context, track.id);
-    await BgmPoolRepository.delete(context, track.id);
+    await appContainer().bgmPool.clearTrackMembership(context, track.id);
+    await appContainer().bgmPool.delete(context, track.id);
     try {
       if (track.path.length > 0 && fileIo.accessSync(track.path)) {
         fileIo.unlinkSync(track.path);
@@ -202,7 +203,7 @@ export class BgmPoolStore {
     const directory = BgmPoolStore.directory(context);
     let added = 0;
     let skipped = 0;
-    let order = await BgmPoolRepository.count(context);
+    let order = await appContainer().bgmPool.count(context);
     for (let index = 0; index < uris.length; index++) {
       const uri = uris[index];
       if (uri === undefined || uri.length === 0) {
@@ -217,7 +218,7 @@ export class BgmPoolStore {
         skipped++;
         continue;
       }
-      const existing = await BgmPoolRepository.getByName(context, baseName);
+      const existing = await appContainer().bgmPool.getByName(context, baseName);
       if (existing !== undefined) {
         skipped++;
         continue;
@@ -268,7 +269,7 @@ export class BgmPoolStore {
         createdAt: now,
         updatedAt: now
       };
-      await BgmPoolRepository.insert(context, track);
+      await appContainer().bgmPool.insert(context, track);
       added++;
     }
     return { added: added, skipped: skipped };
@@ -320,7 +321,7 @@ export class BgmPoolStore {
 
   /** 分组 id → 显示路径（根层是空串），上溯守卫 32 层防坏数据成环。 */
   static async pathByGroupId(context: Context): Promise<Map<string, string>> {
-    const groups = await BgmPoolRepository.getGroups(context);
+    const groups = await appContainer().bgmPool.getGroups(context);
     const idSet: Set<string> = new Set<string>();
     const byId: Map<string, BgmPoolGroup> = new Map<string, BgmPoolGroup>();
     for (let index = 0; index < groups.length; index++) {
@@ -356,7 +357,7 @@ export class BgmPoolStore {
 
   /** 上游 `listGroups()`：孤儿（parentId 不在表里）按根层处理，DFS 产出 depth / path / usable。 */
   static async listGroups(context: Context): Promise<CastGroupRow[]> {
-    const groups = await BgmPoolRepository.getGroups(context);
+    const groups = await appContainer().bgmPool.getGroups(context);
     const idSet: Set<string> = new Set<string>();
     for (let index = 0; index < groups.length; index++) {
       const group = groups[index];
@@ -422,7 +423,7 @@ export class BgmPoolStore {
       pathByGroup.set(group.id, group.path);
       usableByGroup.set(group.id, group.usable);
     }
-    const tracks = await BgmPoolRepository.getAll(context);
+    const tracks = await appContainer().bgmPool.getAll(context);
     const alive: Set<string> = new Set<string>();
     for (let index = 0; index < tracks.length; index++) {
       const track = tracks[index];
@@ -430,7 +431,7 @@ export class BgmPoolStore {
         alive.add(track.id);
       }
     }
-    const members = await BgmPoolRepository.getAllMembers(context);
+    const members = await appContainer().bgmPool.getAllMembers(context);
     const totalByPool: Map<string, number> = new Map<string, number>();
     const enabledByPool: Map<string, number> = new Map<string, number>();
     for (let index = 0; index < members.length; index++) {
@@ -445,7 +446,7 @@ export class BgmPoolStore {
         enabledByPool.set(member.poolId, (enabled === undefined ? 0 : enabled) + 1);
       }
     }
-    const pools = await BgmPoolRepository.getPools(context);
+    const pools = await appContainer().bgmPool.getPools(context);
     const rows: CastPoolRow[] = [];
     for (let index = 0; index < pools.length; index++) {
       const pool = pools[index];
@@ -486,7 +487,7 @@ export class BgmPoolStore {
     if (pool === undefined) {
       return undefined;
     }
-    const members = await BgmPoolRepository.getMembers(context, poolId);
+    const members = await appContainer().bgmPool.getMembers(context, poolId);
     const enabledById: Map<string, boolean> = new Map<string, boolean>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -494,7 +495,7 @@ export class BgmPoolStore {
         enabledById.set(member.trackId, member.enabled);
       }
     }
-    const tracks = await BgmPoolRepository.getAll(context);
+    const tracks = await appContainer().bgmPool.getAll(context);
     const rows: CastMemberRow[] = [];
     for (let index = 0; index < tracks.length; index++) {
       const track = tracks[index];
@@ -530,11 +531,11 @@ export class BgmPoolStore {
    * （不能因为一条配乐被删就让整段朗读报错）。
    */
   static async playableTracksOfPool(context: Context, poolName: string): Promise<BgmTrack[]> {
-    const pool = await BgmPoolRepository.getPoolByName(context, poolName);
+    const pool = await appContainer().bgmPool.getPoolByName(context, poolName);
     if (pool === undefined || !pool.enabled) {
       return [];
     }
-    const members = await BgmPoolRepository.getMembers(context, pool.id);
+    const members = await appContainer().bgmPool.getMembers(context, pool.id);
     const enabledIds: Set<string> = new Set<string>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -545,7 +546,7 @@ export class BgmPoolStore {
     if (enabledIds.size === 0) {
       return [];
     }
-    const tracks = await BgmPoolRepository.getEnabled(context);
+    const tracks = await appContainer().bgmPool.getEnabled(context);
     const result: BgmTrack[] = [];
     for (let index = 0; index < tracks.length; index++) {
       const track = tracks[index];
@@ -573,7 +574,7 @@ export class BgmPoolStore {
     if (trimmed.length === 0 || trimmed.length > BGM_POOL_MAX_NAME) {
       return false;
     }
-    const existing = await BgmPoolRepository.getPoolByName(context, trimmed);
+    const existing = await appContainer().bgmPool.getPoolByName(context, trimmed);
     if (existing !== undefined) {
       return false;
     }
@@ -587,13 +588,13 @@ export class BgmPoolStore {
       createdAt: now,
       updatedAt: now
     };
-    await BgmPoolRepository.insertPool(context, pool);
+    await appContainer().bgmPool.insertPool(context, pool);
     return true;
   }
 
   /** 上游 `updatePool(id, name, groupId)`：换组时重新取该组的末尾 order。 */
   static async updatePool(context: Context, id: string, name: string, groupId: string): Promise<boolean> {
-    const pool = await BgmPoolRepository.getPool(context, id);
+    const pool = await appContainer().bgmPool.getPool(context, id);
     if (pool === undefined) {
       return false;
     }
@@ -601,7 +602,7 @@ export class BgmPoolStore {
     if (trimmed.length === 0 || trimmed.length > BGM_POOL_MAX_NAME) {
       return false;
     }
-    const other = await BgmPoolRepository.getPoolByName(context, trimmed);
+    const other = await appContainer().bgmPool.getPoolByName(context, trimmed);
     if (other !== undefined && other.id !== id) {
       return false;
     }
@@ -615,13 +616,13 @@ export class BgmPoolStore {
       createdAt: pool.createdAt,
       updatedAt: Date.now()
     };
-    await BgmPoolRepository.updatePool(context, next);
+    await appContainer().bgmPool.updatePool(context, next);
     return true;
   }
 
   /** 上游 `nextPoolOrder(groupId)`：同组最大 order + 1。 */
   private static async nextPoolOrder(context: Context, groupId: string): Promise<number> {
-    const pools = await BgmPoolRepository.getPools(context);
+    const pools = await appContainer().bgmPool.getPools(context);
     let maxOrder = 0;
     for (let index = 0; index < pools.length; index++) {
       const pool = pools[index];
@@ -634,13 +635,13 @@ export class BgmPoolStore {
 
   /** 上游 `deletePool(id)`：先清成员再删池，配乐本身留在库里。 */
   static async deletePool(context: Context, id: string): Promise<void> {
-    await BgmPoolRepository.clearMembers(context, id);
-    await BgmPoolRepository.deletePoolById(context, id);
+    await appContainer().bgmPool.clearMembers(context, id);
+    await appContainer().bgmPool.deletePoolById(context, id);
   }
 
   /** 上游 `setPoolEnabled(id, enabled)`。 */
   static async setPoolEnabled(context: Context, id: string, enabled: boolean): Promise<void> {
-    const pool = await BgmPoolRepository.getPool(context, id);
+    const pool = await appContainer().bgmPool.getPool(context, id);
     if (pool === undefined) {
       return;
     }
@@ -653,7 +654,7 @@ export class BgmPoolStore {
       createdAt: pool.createdAt,
       updatedAt: Date.now()
     };
-    await BgmPoolRepository.updatePool(context, next);
+    await appContainer().bgmPool.updatePool(context, next);
   }
 
   // ===== 分组的增删改 =====
@@ -670,7 +671,7 @@ export class BgmPoolStore {
     if (!BgmPoolStore.validGroupName(trimmed)) {
       return false;
     }
-    const groups = await BgmPoolRepository.getGroups(context);
+    const groups = await appContainer().bgmPool.getGroups(context);
     const siblings = groups.filter((group: BgmPoolGroup): boolean => group.parentId === parentId);
     let maxOrder = 0;
     for (let index = 0; index < siblings.length; index++) {
@@ -695,7 +696,7 @@ export class BgmPoolStore {
       createdAt: now,
       updatedAt: now
     };
-    await BgmPoolRepository.insertGroup(context, group);
+    await appContainer().bgmPool.insertGroup(context, group);
     return true;
   }
 
@@ -705,11 +706,11 @@ export class BgmPoolStore {
     if (!BgmPoolStore.validGroupName(trimmed)) {
       return false;
     }
-    const group = await BgmPoolRepository.getGroup(context, groupId);
+    const group = await appContainer().bgmPool.getGroup(context, groupId);
     if (group === undefined) {
       return false;
     }
-    const groups = await BgmPoolRepository.getGroups(context);
+    const groups = await appContainer().bgmPool.getGroups(context);
     for (let index = 0; index < groups.length; index++) {
       const sibling = groups[index];
       if (sibling !== undefined && sibling.parentId === group.parentId && sibling.name === trimmed &&
@@ -726,26 +727,26 @@ export class BgmPoolStore {
       createdAt: group.createdAt,
       updatedAt: Date.now()
     };
-    await BgmPoolRepository.updateGroups(context, [next]);
+    await appContainer().bgmPool.updateGroups(context, [next]);
     return true;
   }
 
   /** 上游 `dissolveGroup(groupId)`：子组上提到父级，池按顺序接在父级已有池之后。 */
   static async dissolveGroup(context: Context, groupId: string): Promise<boolean> {
-    const group = await BgmPoolRepository.getGroup(context, groupId);
+    const group = await appContainer().bgmPool.getGroup(context, groupId);
     if (group === undefined) {
       return false;
     }
     const now = Date.now();
     const parentId = group.parentId;
-    const groups = await BgmPoolRepository.getGroups(context);
+    const groups = await appContainer().bgmPool.getGroups(context);
     for (let index = 0; index < groups.length; index++) {
       const child = groups[index];
       if (child !== undefined && child.parentId === groupId) {
-        await BgmPoolRepository.setGroupParent(context, child.id, parentId, now);
+        await appContainer().bgmPool.setGroupParent(context, child.id, parentId, now);
       }
     }
-    const pools = await BgmPoolRepository.getPools(context);
+    const pools = await appContainer().bgmPool.getPools(context);
     const moved: BgmPool[] = [];
     let order = 0;
     for (let index = 0; index < pools.length; index++) {
@@ -771,15 +772,15 @@ export class BgmPoolStore {
       });
     }
     if (moved.length > 0) {
-      await BgmPoolRepository.updatePools(context, moved);
+      await appContainer().bgmPool.updatePools(context, moved);
     }
-    await BgmPoolRepository.deleteGroupById(context, groupId);
+    await appContainer().bgmPool.deleteGroupById(context, groupId);
     return true;
   }
 
   /** 上游 `setGroupEnabled(groupId, enabled)`。 */
   static async setGroupEnabled(context: Context, groupId: string, enabled: boolean): Promise<void> {
-    const group = await BgmPoolRepository.getGroup(context, groupId);
+    const group = await appContainer().bgmPool.getGroup(context, groupId);
     if (group === undefined) {
       return;
     }
@@ -792,7 +793,7 @@ export class BgmPoolStore {
       createdAt: group.createdAt,
       updatedAt: Date.now()
     };
-    await BgmPoolRepository.updateGroups(context, [next]);
+    await appContainer().bgmPool.updateGroups(context, [next]);
   }
 
   /** 上游 `moveGroupToParent(groupId, parentId)`：禁止挂到自身或子孙（上溯守卫 32 层）。 */
@@ -800,7 +801,7 @@ export class BgmPoolStore {
     if (groupId === parentId) {
       return false;
     }
-    const group = await BgmPoolRepository.getGroup(context, groupId);
+    const group = await appContainer().bgmPool.getGroup(context, groupId);
     if (group === undefined) {
       return false;
     }
@@ -811,7 +812,7 @@ export class BgmPoolStore {
         if (cursor === groupId) {
           return false;
         }
-        const parent = await BgmPoolRepository.getGroup(context, cursor);
+        const parent = await appContainer().bgmPool.getGroup(context, cursor);
         cursor = parent === undefined ? '' : parent.parentId;
         guard++;
       }
@@ -819,23 +820,23 @@ export class BgmPoolStore {
     if (group.parentId === parentId) {
       return true;
     }
-    await BgmPoolRepository.setGroupParent(context, groupId, parentId, Date.now());
+    await appContainer().bgmPool.setGroupParent(context, groupId, parentId, Date.now());
     return true;
   }
 
   /** 上游 `movePoolToGroup(poolId, groupId)`：同组直接返回。 */
   static async movePoolToGroup(context: Context, poolId: string, groupId: string): Promise<void> {
-    const pool = await BgmPoolRepository.getPool(context, poolId);
+    const pool = await appContainer().bgmPool.getPool(context, poolId);
     if (pool === undefined || pool.groupId === groupId) {
       return;
     }
-    await BgmPoolRepository.setPoolSlot(context, poolId, groupId,
+    await appContainer().bgmPool.setPoolSlot(context, poolId, groupId,
       await BgmPoolStore.nextPoolOrder(context, groupId), Date.now());
   }
 
   /** 上游 `saveSlots()`：拖拽排序松手后一次落库。 */
   static async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[]): Promise<void> {
-    await BgmPoolRepository.saveSlots(context, poolSlots, groupSlots, Date.now());
+    await appContainer().bgmPool.saveSlots(context, poolSlots, groupSlots, Date.now());
   }
 
   // ===== 成员 =====
@@ -843,17 +844,17 @@ export class BgmPoolStore {
   /** 上游 `setMemberEnabled(poolId, trackId, enabled)`。 */
   static async setMemberEnabled(context: Context, poolId: string, trackId: string,
     enabled: boolean): Promise<void> {
-    await BgmPoolRepository.setMemberEnabled(context, poolId, trackId, enabled);
+    await appContainer().bgmPool.setMemberEnabled(context, poolId, trackId, enabled);
   }
 
   /** 上游 `setMembers(poolId, trackIds)`：整组覆盖。 */
   static async setMembers(context: Context, poolId: string, trackIds: Set<string>): Promise<void> {
-    await BgmPoolRepository.setMembers(context, poolId, trackIds);
+    await appContainer().bgmPool.setMembers(context, poolId, trackIds);
   }
 
   /** 上游 `memberTrackIds(poolId)`。 */
   static async memberTrackIds(context: Context, poolId: string): Promise<Set<string>> {
-    const members = await BgmPoolRepository.getMembers(context, poolId);
+    const members = await appContainer().bgmPool.getMembers(context, poolId);
     const result: Set<string> = new Set<string>();
     for (let index = 0; index < members.length; index++) {
       const member = members[index];
@@ -866,7 +867,7 @@ export class BgmPoolStore {
 
   /** 上游 `allTrackPairs()`：库里所有配乐的 (id, 名字)，供成员选择器用。 */
   static async allTrackPairs(context: Context): Promise<string[][]> {
-    const tracks = await BgmPoolRepository.getAll(context);
+    const tracks = await appContainer().bgmPool.getAll(context);
     const result: string[][] = [];
     for (let index = 0; index < tracks.length; index++) {
       const track = tracks[index];

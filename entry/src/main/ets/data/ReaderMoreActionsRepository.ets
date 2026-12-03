@@ -40,14 +40,14 @@ export const READER_MORE_ACTION_DEFAULTS: ReaderMoreActionConfig[] = [
 ];
 
 export class ReaderMoreActionsRepository {
-  private static readonly preferenceName: string = 'legado_reader_more_actions';
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly preferenceName: string = 'legado_reader_more_actions';
+  private saveQueue: Promise<void> = Promise.resolve();
 
-  static async load(context: Context): Promise<ReaderMoreActionConfig[]> {
+  async load(context: Context): Promise<ReaderMoreActionConfig[]> {
     try {
-      const store = await preferences.getPreferences(context, ReaderMoreActionsRepository.preferenceName);
-      const value = await store.get('actions', ReaderMoreActionsRepository.encode(READER_MORE_ACTION_DEFAULTS));
-      return ReaderMoreActionsRepository.normalize(typeof value === 'string' ? value : '');
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const value = await store.get('actions', this.encode(READER_MORE_ACTION_DEFAULTS));
+      return this.normalize(typeof value === 'string' ? value : '');
     } catch (_) {
       return READER_MORE_ACTION_DEFAULTS.map((item: ReaderMoreActionConfig): ReaderMoreActionConfig => ({
         id: item.id, enabled: item.enabled
@@ -55,21 +55,21 @@ export class ReaderMoreActionsRepository {
     }
   }
 
-  static save(context: Context, items: ReaderMoreActionConfig[]): Promise<void> {
-    const operation = ReaderMoreActionsRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, ReaderMoreActionsRepository.preferenceName);
-      await store.put('actions', ReaderMoreActionsRepository.encode(items));
+  save(context: Context, items: ReaderMoreActionConfig[]): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      await store.put('actions', this.encode(items));
       await store.flush();
     });
-    ReaderMoreActionsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
-  private static encode(items: ReaderMoreActionConfig[]): string {
+  private encode(items: ReaderMoreActionConfig[]): string {
     return items.map((item: ReaderMoreActionConfig) => `${item.id},${item.enabled}`).join(';');
   }
 
-  private static normalize(value: string): ReaderMoreActionConfig[] {
+  private normalize(value: string): ReaderMoreActionConfig[] {
     const result: ReaderMoreActionConfig[] = [];
     const seen: string[] = [];
     const allowed = READER_MORE_ACTION_DEFAULTS.map((item: ReaderMoreActionConfig) => item.id);

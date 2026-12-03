@@ -10,6 +10,7 @@ import {
   BookSourceLoginCoordinator, LoginPrepare, LoginSubmitResult
 } from '../bookSource/BookSourceLoginCoordinator';
 import { LABEL_MEDIUM, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 表单项的本地可变副本（引擎 BookSourceLoginItem 字段只读投影到 state）。 */
 class FormItem {
@@ -57,7 +58,7 @@ export struct SourceLoginPage {
 
   /** 登录说明（对齐上游 MarkdownSheet(title=login_header)）。本地无 Markdown 渲染器，纯文本呈现。 */
   private loginHeader(): string {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const source of all) {
       if (source.bookSourceUrl === this.sourceUrl && source.sourceJson.length > 0) {
         try {

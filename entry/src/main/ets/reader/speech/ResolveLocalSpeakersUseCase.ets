@@ -30,6 +30,7 @@ import { characterRevision } from '../../model/readaloud/SpeechIdentity';
 import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
 import { BookKnowledgeRepository, CharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
 import { LOCAL_CHARACTER_RESOLVER_VERSION, LocalCharacterSpeakerResolver } from './LocalCharacterSpeakerResolver';
+import { appContainer } from '../../di/AppContainer';
 
 /** 角色档案里「本地规则定下的」置信上限（上游 `0.72f`）。 */
 const RULE_CONFIDENCE_CEILING: number = 0.72;
@@ -43,7 +44,7 @@ export class ResolveLocalSpeakersUseCase {
     paragraphs: CanonicalSpeechParagraph[],
     now: number
   ): Promise<ChapterSpeechAnalysisResult> {
-    const profiles: CharacterProfile[] = await BookKnowledgeRepository.getCharacterProfiles(
+    const profiles: CharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(
       context, analysisResult.analysis.bookUrl, PROFILE_LIMIT
     );
     const characters: SpeakerCharacter[] = [];
@@ -120,7 +121,7 @@ export class ResolveLocalSpeakersUseCase {
       createdAt: analysisResult.analysis.createdAt,
       updatedAt: now
     };
-    await ChapterSpeechRepository.saveAnalysis(context, analysis, resolved);
+    await appContainer().chapterSpeech.saveAnalysis(context, analysis, resolved);
     const result: ChapterSpeechAnalysisResult = {
       analysis: analysis,
       segments: resolved,

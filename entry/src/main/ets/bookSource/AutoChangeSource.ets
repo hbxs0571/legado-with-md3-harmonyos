@@ -15,6 +15,7 @@ import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { ChangeSourceCandidate } from './ChangeSourceCoordinator';
 import { SearchBookItem, RemoteChapter, SourceStageState } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /** 自动换源结果。candidate 为 null 表示没找到可用书源，reason 给出汇总原因。 */
 export interface AutoChangeSourceOutcome {
@@ -27,7 +28,7 @@ export class AutoChangeSource {
   private static readonly MAX_CONCURRENCY: number = 9;
 
   static concurrency(): number {
-    const configured = CacheSettingsRepository.get().updateSearchThreads;
+    const configured = appContainer().cacheSettings.get().updateSearchThreads;
     const usable = Number.isFinite(configured) ? Math.floor(configured) : 1;
     return Math.min(AutoChangeSource.MAX_CONCURRENCY, Math.max(1, usable));
   }
@@ -37,7 +38,7 @@ export class AutoChangeSource {
    * 不做取消：调用方是开书流程，这本书读完这一轮就够了，继续跑的探测器结果被丢弃。
    */
   static async find(title: string, author: string): Promise<AutoChangeSourceOutcome> {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     const sources: string[] = [];
     const names: string[] = [];
     for (const source of all) {

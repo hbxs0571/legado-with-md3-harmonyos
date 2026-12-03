@@ -20,6 +20,7 @@ import { HttpTts } from '../../../main/ets/model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP } from '../../../main/ets/model/ReadAloudVoice';
 import { HttpTtsSelection } from '../../../main/ets/data/HttpTtsSelectionRepository';
 import fs from '@ohos.file.fs';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
  * 听书下载（D-27）后端集成用例。
@@ -42,7 +43,7 @@ export default function readerAudioDownloadTest(): void {
       const context = await resolveModuleContext();
       console.info(`[D27Test] filesDir=${context.filesDir}`);
       console.info(`[D27Test] databaseDir=${context.databaseDir}`);
-      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      const books: Book[] = await appContainer().book.loadImportedBooks(context);
       console.info(`[D27Test] 书架 ${books.length} 本`);
       // 书架为空说明设备刚清装过、还没导入书，属环境未就绪而非代码缺陷：
       // 打一条带原因的字后跳过（与下方失败路径用例同一风格）。
@@ -54,12 +55,12 @@ export default function readerAudioDownloadTest(): void {
 
     it('盘点本地书与章节行', 0, async () => {
       const context = await resolveModuleContext();
-      const books: Book[] = await BookRepository.loadImportedBooks(context);
+      const books: Book[] = await appContainer().book.loadImportedBooks(context);
       const locals: Book[] = books.filter((row: Book): boolean => row.origin === 'loc_book');
       console.info(`[D27Test] 本地书 ${locals.length} 本`);
       for (let i = 0; i < locals.length; i++) {
         const book: Book = locals[i];
-        const rows: BookChapter[] = await BookRepository.loadChapters(context, book);
+        const rows: BookChapter[] = await appContainer().book.loadChapters(context, book);
         console.info(`[D27Test] #${i} id=${book.id} title=${book.title} origin=${book.origin ?? ''} ` +
           `contentPath=${book.contentPath ?? ''} format=${book.format ?? ''} 章节=${rows.length}`);
       }
@@ -71,11 +72,11 @@ export default function readerAudioDownloadTest(): void {
 
     it('引擎选中态指向一台可用的 HTTP 源', 0, async () => {
       const context = await resolveModuleContext();
-      const selection: ReadAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+      const selection: ReadAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
       console.info(`[D27Test] selection=${selection.engineType}/${selection.engineId}/${selection.speakerId}`);
-      const httpSelection = await HttpTtsSelectionRepository.load(context);
-      await HttpTtsRepository.load(context);
-      const sources = HttpTtsRepository.getAll();
+      const httpSelection = await appContainer().httpTtsSelection.load(context);
+      await appContainer().httpTts.load(context);
+      const sources = appContainer().httpTts.getAll();
       console.info(`[D27Test] HTTP 源 ${sources.length} 台，选中 sourceId=${httpSelection.sourceId}`);
       if (sources.length === 0) {
         console.info('[D27Test] 环境未就绪（没有 HTTP 朗读源），本用例跳过');
@@ -101,29 +102,29 @@ export default function readerAudioDownloadTest(): void {
       console.info(`[D27Test] 目标书 title=${setup.book.title} bookUrl=${bookUrl} ` +
         `源=${setup.source.name} 音色=${setup.voice === null ? '(无)' : setup.voice.displayName}`);
       // 先把上一次留下的痕迹清干净，保证这次是从零开始下。
-      await ReadAloudAudioRepository.deleteBook(context, bookUrl);
+      await appContainer().readAloudAudio.deleteBook(context, bookUrl);
       try {
         const notices: string[] = [];
         await AudioDownloadService.start(context, setup.book, 0, 0,
           (message: string): void => { notices.push(message); });
         console.info(`[D27Test] 下载结束，提示=${notices.join('/')}`);
         const fetched: ReadAloudAudioDownload | undefined =
-          await ReadAloudAudioRepository.getOne(context, bookUrl, 0);
+          await appContainer().readAloudAudio.getOne(context, bookUrl, 0);
         expect(fetched !== undefined).assertTrue();
         if (fetched === undefined) {
           return;
         }
         const row: ReadAloudAudioDownload = fetched;
-        const files: string[] = ReadAloudAudioRepository.fileNamesOf(row.files);
+        const files: string[] = appContainer().readAloudAudio.fileNamesOf(row.files);
         console.info(`[D27Test] 记录句数=${files.length} 章名=${row.title}`);
         expect(files.length > 0).assertTrue();
         // 每条记录都得有对应文件，且不能是无声占位（占位说明那句其实没合成成功）。
-        const dir: string = ReadAloudAudioRepository.dirOf(context, bookUrl);
+        const dir: string = appContainer().readAloudAudio.dirOf(context, bookUrl);
         let silent: number = 0;
         for (let i = 0; i < files.length; i++) {
           const path: string = `${dir}/${files[i]}.mp3`;
           expect(fs.accessSync(path)).assertTrue();
-          if (ReadAloudAudioRepository.isSilentPlaceholder(path)) {
+          if (appContainer().readAloudAudio.isSilentPlaceholder(path)) {
             silent++;
           }
         }
@@ -144,7 +145,7 @@ export default function readerAudioDownloadTest(): void {
         expect(hit.length > 0).assertTrue();
       } finally {
         // 测试痕迹清理：下载记录 + 磁盘音频，恢复成用例开始前的样子。
-        const removed: number = await ReadAloudAudioRepository.deleteBook(context, bookUrl);
+        const removed: number = await appContainer().readAloudAudio.deleteBook(context, bookUrl);
         console.info(`[D27Test] 已清理 ${removed} 章测试下载`);
         await restoreSources(context, setup.previousSources);
         await restoreSelection(context, setup.previousSelection);
@@ -160,21 +161,21 @@ export default function readerAudioDownloadTest(): void {
         return;
       }
       const bookUrl: string = setup.book.contentPath ?? '';
-      await ReadAloudAudioRepository.deleteBook(context, bookUrl);
+      await appContainer().readAloudAudio.deleteBook(context, bookUrl);
       try {
         await AudioDownloadService.start(context, setup.book, 0, 0);
         const fetched: ReadAloudAudioDownload | undefined =
-          await ReadAloudAudioRepository.getOne(context, bookUrl, 0);
+          await appContainer().readAloudAudio.getOne(context, bookUrl, 0);
         // 上游无条件 upsert 一行（哪怕 files 为空），界面才能显示「本章已下载 0 句」。
         expect(fetched !== undefined).assertTrue();
         if (fetched === undefined) {
           return;
         }
-        const files: string[] = ReadAloudAudioRepository.fileNamesOf(fetched.files);
+        const files: string[] = appContainer().readAloudAudio.fileNamesOf(fetched.files);
         console.info(`[D27Test] 失败路径记录句数=${files.length}`);
         // 关键断言：一句都不许落盘，尤其不许落无声占位。
         expect(files.length).assertEqual(0);
-        const dir: string = ReadAloudAudioRepository.dirOf(context, bookUrl);
+        const dir: string = appContainer().readAloudAudio.dirOf(context, bookUrl);
         expect(fs.accessSync(dir) === false || fs.listFileSync(dir).length === 0).assertTrue();
         // 播放侧不该命中下载区。
         const units: ReadAloudChapterUnits =
@@ -188,7 +189,7 @@ export default function readerAudioDownloadTest(): void {
           expect(hit.length).assertEqual(0);
         }
       } finally {
-        const removed: number = await ReadAloudAudioRepository.deleteBook(context, bookUrl);
+        const removed: number = await appContainer().readAloudAudio.deleteBook(context, bookUrl);
         console.info(`[D27Test] 已清理失败路径 ${removed} 章记录`);
         await restoreSources(context, setup.previousSources);
         await restoreSelection(context, setup.previousSelection);
@@ -215,11 +216,11 @@ interface DownloadSetup {
  */
 async function prepareDownload(context: Context,
   probeUrl: string = DOWNLOAD_PROBE_URL): Promise<DownloadSetup | null> {
-  const books: Book[] = await BookRepository.loadImportedBooks(context);
+  const books: Book[] = await appContainer().book.loadImportedBooks(context);
   const locals: Book[] = books.filter((row: Book): boolean =>
     row.origin === 'loc_book' && row.contentPath !== undefined && row.contentPath.length > 0);
-  await HttpTtsRepository.load(context);
-  const sources: HttpTts[] = HttpTtsRepository.getAll();
+  await appContainer().httpTts.load(context);
+  const sources: HttpTts[] = appContainer().httpTts.getAll();
   if (locals.length === 0 || sources.length === 0) {
     return null;
   }
@@ -228,7 +229,7 @@ async function prepareDownload(context: Context,
   let book: Book = locals[0];
   let best: number = Number.MAX_VALUE;
   for (let i = 0; i < locals.length; i++) {
-    const rows: BookChapter[] = await BookRepository.loadChapters(context, locals[i]);
+    const rows: BookChapter[] = await appContainer().book.loadChapters(context, locals[i]);
     if (rows.length === 0) {
       continue;
     }
@@ -246,20 +247,20 @@ async function prepareDownload(context: Context,
   if (best === Number.MAX_VALUE) {
     return null;
   }
-  const previousSelection: HttpTtsSelection = await HttpTtsSelectionRepository.load(context);
-  const previousSources: HttpTts[] = HttpTtsRepository.getAll().map((item: HttpTts): HttpTts => {
+  const previousSelection: HttpTtsSelection = await appContainer().httpTtsSelection.load(context);
+  const previousSources: HttpTts[] = appContainer().httpTts.getAll().map((item: HttpTts): HttpTts => {
     return item;
   });
   // 音色仓储是「先 load 再 listBySource」两段式，不 load 拿到的是空表。
-  await ReadAloudVoiceRepository.load(context);
-  const voices: ReadAloudVoice[] = await ReadAloudVoiceRepository.listBySource(String(source.id));
+  await appContainer().readAloudVoice.load(context);
+  const voices: ReadAloudVoice[] = await appContainer().readAloudVoice.listBySource(String(source.id));
   const usable: ReadAloudVoice | undefined = voices.find((item: ReadAloudVoice): boolean =>
     item.enabled && item.available && item.engineType === READ_ALOUD_VOICE_ENGINE_HTTP);
   const next: HttpTtsSelection = {
     sourceId: source.id,
     speakerId: usable === undefined ? '' : usable.speakerId
   };
-  await HttpTtsSelectionRepository.save(context, next);
+  await appContainer().httpTtsSelection.save(context, next);
   // ohosTest 进程没有 ArkWeb 宿主，loginCheckJs 会一直等宿主超时（每句 120 秒）。
   // 临时把源改成「测试服务器恒返音频」的形态，测完复原（见 restoreSources）。
   if (probeUrl.length > 0) {
@@ -288,15 +289,15 @@ async function prepareDownload(context: Context,
       };
       return copy;
     });
-    await HttpTtsRepository.save(context, patched);
-    await HttpTtsRepository.load(context);
-    const reloaded: HttpTts | undefined = HttpTtsRepository.getAll().find((item: HttpTts): boolean =>
+    await appContainer().httpTts.save(context, patched);
+    await appContainer().httpTts.load(context);
+    const reloaded: HttpTts | undefined = appContainer().httpTts.getAll().find((item: HttpTts): boolean =>
       item.id === source.id);
     if (reloaded !== undefined) {
       source = reloaded;
     }
   }
-  const settings: ReadAloudSettingsSnapshot = await ReadAloudSettingsRepository.load(context);
+  const settings: ReadAloudSettingsSnapshot = await appContainer().readAloudSettings.load(context);
   return {
     book: book,
     source: source,
@@ -311,8 +312,8 @@ async function prepareDownload(context: Context,
 /** 按下载/朗读同一套参数重建某一章的朗读单元。 */
 async function buildUnits(context: Context, book: Book, chapterTitle: string, chapterIndex: number,
   settings: ReadAloudSettingsSnapshot): Promise<ReadAloudChapterUnits> {
-  const readerSettings: ReaderSettingsSnapshot = await ReaderSettingsRepository.load(context);
-  const rawBody: string = await BookRepository.readChapter(book, chapterTitle, chapterIndex);
+  const readerSettings: ReaderSettingsSnapshot = await appContainer().readerSettings.load(context);
+  const rawBody: string = await appContainer().book.readChapter(book, chapterTitle, chapterIndex);
   return await ReadAloudUnits.build(context, {
     rawBody: rawBody,
     paragraphIndent: readerSettings.paragraphIndent,
@@ -353,14 +354,14 @@ const DOWNLOAD_FAIL_URL: string = 'http://127.0.0.1:18080/x/json';
 
 /** 复原源列表（用例临时改过 URL 与 loginCheckJs）。 */
 async function restoreSources(context: Context, sources: HttpTts[]): Promise<void> {
-  await HttpTtsRepository.save(context, sources);
-  await HttpTtsRepository.load(context);
+  await appContainer().httpTts.save(context, sources);
+  await appContainer().httpTts.load(context);
   console.info(`[D27Test] 已复原 ${sources.length} 台 HTTP 源`);
 }
 
 /** 复原 HTTP 选中态（用例改过它）。 */
 async function restoreSelection(context: Context, selection: HttpTtsSelection): Promise<void> {
-  await HttpTtsSelectionRepository.save(context, selection);
+  await appContainer().httpTtsSelection.save(context, selection);
   console.info(`[D27Test] 已复原选中态 sourceId=${selection.sourceId}`);
 }
 

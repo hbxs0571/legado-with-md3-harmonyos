@@ -6,6 +6,7 @@ import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepo
 import { BookRepository } from '../data/BookRepository';
 import { LABEL_MEDIUM, TITLE_MEDIUM } from './typography/TypographyTokens';
 import { SPACE_8 } from './UiTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 关联书籍横向条每本的封面宽度，对齐上游 `BannerModule.kt:73` 的 `width(96.dp)`。 */
 const BANNER_COVER_WIDTH: number = 96;
@@ -44,7 +45,7 @@ export struct RelatedBooksBanner {
   /** 把在线书条目转成本地 `Book`，只为复用 `BookCover` 的封面渲染。 */
   private toBook(item: SearchBookItem): Book {
     return {
-      id: BookRepository.bookIdFromUrl(item.bookUrl),
+      id: appContainer().book.bookIdFromUrl(item.bookUrl),
       title: item.name,
       author: item.author,
       category: item.kind ?? '',

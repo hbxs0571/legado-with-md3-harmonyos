@@ -15,6 +15,7 @@ import { BookSourceRuntimePersistenceImpl } from '../bookSource/BookSourceRuntim
 import { OnlineBookService } from '../bookSource/OnlineBookService';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { CrashHandler } from '../lib/CrashHandler';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 系统栏底色：全屏布局下恒透明。
@@ -86,7 +87,7 @@ export default class EntryAbility extends UIAbility {
     // 批2（:455）：同一个实例也装进下载队列 —— 队列判「这章缓存在不在」与阅读时读缓存
     // 必须是同一份路径规则，两个实例各建目录名只会互相看不见。
     const onlineBookProvider = new OnlineBookService(this.context);
-    BookRepository.installOnlineProvider(onlineBookProvider);
+    appContainer().book.installOnlineProvider(onlineBookProvider);
     ChapterDownloadQueue.install(onlineBookProvider);
     // 首帧之前把落盘的主题色同步灌进 AppStorage（批 1，对齐用户「概率性白闪」的反馈）：
     // Index 的 @StorageProp 默认值是浅色，真值要到 restoreOnboarding 的一串 await 之后才广播，
@@ -114,7 +115,7 @@ export default class EntryAbility extends UIAbility {
     // 存量搬迁不在这里做：它必须和首屏加载串行，见 onWindowStageCreate。
     // 启动清扫 epub-assets 与 pdf-pages 两个目录下的孤儿目录（批 5 / 批 7）：fire-and-forget，不阻塞首屏；
     // 读不到在架书（搬迁未完）时 clearOrphanLocalAssets 内部空集合会直接返回，不会误删在用的图。
-    BookRepository.clearOrphanLocalAssets(this.context).catch(() => {});
+    appContainer().book.clearOrphanLocalAssets(this.context).catch(() => {});
   }
 
   onBackground(): void {
@@ -123,13 +124,13 @@ export default class EntryAbility extends UIAbility {
     // 退到后台是这两处的公共点。是否真要备份由监听方按「距上次超过 1 天」自行判断。
     this.context.eventHub.emit('autoBackup');
     // 「离开应用前有效」档：grace=0 立即锁、grace>0 记时间戳，回前台按宽限期判定（批5，对齐上游 PrivateUnlockScope.UntilBackground）。
-    PrivateAccessRepository.onBackground();
+    appContainer().privateAccess.onBackground();
   }
 
   onForeground(): void {
     this.context.eventHub.emit('resumeReadSession');
     // 回前台检查宽限期是否已过，过了就回锁定态。
-    PrivateAccessRepository.onForeground();
+    appContainer().privateAccess.onForeground();
   }
 
   onDestroy(): void {
@@ -159,7 +160,7 @@ export default class EntryAbility extends UIAbility {
     }
     // 启动窗口底色尽早设：它在应用主题生效前就画完了，只能靠这里写进去的值。
     // 与下面的存量搬迁并行，不进入那条串行链（搬迁可能要几秒）。
-    ThemeSettingsRepository.load(this.context)
+    appContainer().themeSettings.load(this.context)
       .then((snapshot) => {
         applyStartWindowBackgroundColor(
           ThemeModeResolver.isDarkTheme(snapshot.themeMode, ThemeModeResolver.isSystemDark(this.context))
@@ -193,7 +194,7 @@ export default class EntryAbility extends UIAbility {
    * 它让系统按 `resources/dark` 重新解析资源。
    */
   private applyStoredThemeMode(): void {
-    ThemeSettingsRepository.load(this.context).then((snapshot) => {
+    appContainer().themeSettings.load(this.context).then((snapshot) => {
       this.setColorModeSafe(ThemeModeResolver.toColorMode(snapshot.themeMode));
       this.syncSystemBar(snapshot.themeMode);
       this.watchEnvironmentChange();

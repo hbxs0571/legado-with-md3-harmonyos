@@ -71,6 +71,7 @@ import {
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../components/UiTokens';
 import { Book } from '../model/Book';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 分类条目占的列数上限，对齐上游 `calculateExploreKindRows(kinds, 6)`。 */
 const KIND_MAX_SPAN: number = 6;
@@ -548,13 +549,13 @@ export struct DiscoverPage {
   private async bootstrap(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await BookSourceRepository.load(context);
+    await appContainer().bookSource.load(context);
     // 偏好读不到就按默认值走（上游 DataStore 读失败同样回落默认）。
     let preferences: ExploreMainPreferences = {
       showContent: false, savedSourceUrl: '', kindSelections: new Map<string, string>()
     };
     try {
-      await LocalPreferencesRepository.load(context);
+      await appContainer().localPreferences.load(context);
       preferences = ExploreMainSettings.load();
     } catch (error) {
       console.error(`发现主页偏好读取失败：${error instanceof Error ? error.message : String(error)}`);
@@ -580,9 +581,9 @@ export struct DiscoverPage {
   private loadLayoutSettings(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    ExploreLayoutSettingsRepository.load(context).then((settings: ExploreLayoutSettings): void => {
+    appContainer().exploreLayoutSettings.load(context).then((settings: ExploreLayoutSettings): void => {
       this.layoutMode = settings.layoutMode;
-      this.gridCount = ExploreLayoutSettingsRepository.gridCountFor(settings, this.landscape);
+      this.gridCount = appContainer().exploreLayoutSettings.gridCountFor(settings, this.landscape);
     }).catch((): void => {
       // 读失败就用默认值，界面不因此中断。
     });
@@ -825,12 +826,12 @@ export struct DiscoverPage {
   private async topSource(sourceUrl: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     const target = all.find((item: BookSource) => item.bookSourceUrl === sourceUrl);
     if (target === undefined) { return; }
-    const minOrder = await BookSourceRepository.minOrder(context);
+    const minOrder = await appContainer().bookSource.minOrder(context);
     try {
-      await BookSourceRepository.updateOrder(context, sourceUrl, minOrder - 1);
+      await appContainer().bookSource.updateOrder(context, sourceUrl, minOrder - 1);
       this.allSources = ExploreCoordinator.getLocalExploreSources();
       this.groups = this.computeGroups();
       this.onMessage(`已将「${target.bookSourceName}」置顶`);
@@ -847,14 +848,14 @@ export struct DiscoverPage {
   private async deleteSource(sourceUrl: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     const target = all.find((item: BookSource) => item.bookSourceUrl === sourceUrl);
     if (target === undefined) {
       this.onMessage('该书源已不存在');
       return;
     }
     try {
-      await BookSourceRepository.deleteOne(context, sourceUrl);
+      await appContainer().bookSource.deleteOne(context, sourceUrl);
       await ExploreKindAction.removeSource(context, sourceUrl);
       this.allSources = ExploreCoordinator.getLocalExploreSources();
       this.groups = this.computeGroups();
@@ -916,7 +917,7 @@ export struct DiscoverPage {
     // 通知已挂载的分类页立即重排（上游是同一个 ViewModel，改完就生效）。
     this.layoutRevision++;
     try {
-      await ExploreLayoutSettingsRepository.saveLayoutMode(context, next);
+      await appContainer().exploreLayoutSettings.saveLayoutMode(context, next);
     } catch (error) {
       console.error(`布局模式保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -926,11 +927,11 @@ export struct DiscoverPage {
   private async saveGridCount(count: number): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const clamped = ExploreLayoutSettingsRepository.clampGridCount(count);
+    const clamped = appContainer().exploreLayoutSettings.clampGridCount(count);
     this.gridCount = clamped;
     this.layoutRevision++;
     try {
-      await ExploreLayoutSettingsRepository.saveGridCount(context, clamped, this.landscape);
+      await appContainer().exploreLayoutSettings.saveGridCount(context, clamped, this.landscape);
     } catch (error) {
       console.error(`列数保存失败：${error instanceof Error ? error.message : String(error)}`);
     }

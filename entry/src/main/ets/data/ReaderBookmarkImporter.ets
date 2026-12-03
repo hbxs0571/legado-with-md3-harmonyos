@@ -2,6 +2,7 @@ import { Book } from '../model/Book';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
 import { BookRepository } from './BookRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 一次导入的结果：新增、覆盖、跳过（匹配不到书或字段非法）。 */
 export interface BookmarkImportOutcome {
@@ -168,7 +169,7 @@ export class ReaderBookmarkImporter {
   private static localBookUrl(book: Book, record: Record<string, Object>): string {
     const fromBackup = ReaderBookmarkImporter.readString(record, 'bookUrl');
     if (fromBackup.length > 0) { return fromBackup; }
-    return BookRepository.bookUrlOf(book);
+    return appContainer().book.bookUrlOf(book);
   }
 
   /**

@@ -45,6 +45,7 @@ import {
   regexCastRule
 } from '../data/RegexCastRepository';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
+import { appContainer } from '../di/AppContainer';
 
 /** 下拉项（上游 `CastOption`：key 与显示文案分开，因为分组名要带缩进）。 */
 interface CastOption {
@@ -329,7 +330,7 @@ export struct RegexCastRulePage {
       }
     }
     if (kind === POOL_KIND_BGM) {
-      const tracks = await BgmPoolRepository.getAll(context);
+      const tracks = await appContainer().bgmPool.getAll(context);
       for (let index = 0; index < tracks.length; index++) {
         const track = tracks[index];
         if (track !== undefined) {
@@ -337,7 +338,7 @@ export struct RegexCastRulePage {
         }
       }
     } else {
-      const voices = ReadAloudVoiceRepository.getAll();
+      const voices = appContainer().readAloudVoice.getAll();
       for (let index = 0; index < voices.length; index++) {
         const voice = voices[index];
         if (voice !== undefined) {

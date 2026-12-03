@@ -28,6 +28,7 @@ import { SpeechUnit } from '../../readaloud/SpeechSegmenter';
 import { CastMarkers } from './CastMarkers';
 import { RegexCastEffect, RegexCastStore } from './RegexCastStore';
 import { RegexCastPart, RegexCastSplitResult, RegexCastSplitter } from './RegexCastSplitter';
+import { appContainer } from '../../di/AppContainer';
 
 /** 覆盖结果：新单元序列 + 统计（进日志，便于真机排查「规则写了却没生效」）。 */
 export interface CastOverlayResult {
@@ -58,7 +59,7 @@ export class CastSpeechOverlay {
       return [];
     }
     try {
-      const book = await BookRepository.getBookByUrl(context, bookUrl);
+      const book = await appContainer().book.getBookByUrl(context, bookUrl);
       if (book === undefined) {
         return [];
       }

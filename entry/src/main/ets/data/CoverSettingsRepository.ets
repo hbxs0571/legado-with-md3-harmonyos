@@ -109,66 +109,66 @@ export function copyCoverSettings(settings: CoverSettings): CoverSettings {
 
 /** 封面设置仓储，preferences 名与本地裸字段名对应。 */
 export class CoverSettingsRepository {
-  private static readonly preferenceName: string = 'legado_cover_settings';
-  private static cached: CoverSettings = copyCoverSettings(DEFAULT_COVER_SETTINGS);
-  private static loaded: boolean = false;
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly preferenceName: string = 'legado_cover_settings';
+  private cached: CoverSettings = copyCoverSettings(DEFAULT_COVER_SETTINGS);
+  private loaded: boolean = false;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /** 读缓存；未 load 过时返回默认值。 */
-  static get(): CoverSettings {
-    return copyCoverSettings(CoverSettingsRepository.cached);
+  get(): CoverSettings {
+    return copyCoverSettings(this.cached);
   }
 
-  static isLoaded(): boolean {
-    return CoverSettingsRepository.loaded;
+  isLoaded(): boolean {
+    return this.loaded;
   }
 
   /** 从 preferences 读取全部字段，缺项按默认值补齐。 */
-  static async load(context: Context): Promise<CoverSettings> {
+  async load(context: Context): Promise<CoverSettings> {
     const settings = copyCoverSettings(DEFAULT_COVER_SETTINGS);
     try {
-      const store = await preferences.getPreferences(context, CoverSettingsRepository.preferenceName);
-      settings.showName = await CoverSettingsRepository.readBoolean(store, 'showName', settings.showName);
-      settings.showAuthor = await CoverSettingsRepository.readBoolean(store, 'showAuthor', settings.showAuthor);
-      settings.showNameDark = await CoverSettingsRepository.readBoolean(store, 'showNameDark', settings.showNameDark);
-      settings.showAuthorDark = await CoverSettingsRepository.readBoolean(store, 'showAuthorDark', settings.showAuthorDark);
-      settings.useDefaultColor = await CoverSettingsRepository.readBoolean(
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      settings.showName = await this.readBoolean(store, 'showName', settings.showName);
+      settings.showAuthor = await this.readBoolean(store, 'showAuthor', settings.showAuthor);
+      settings.showNameDark = await this.readBoolean(store, 'showNameDark', settings.showNameDark);
+      settings.showAuthorDark = await this.readBoolean(store, 'showAuthorDark', settings.showAuthorDark);
+      settings.useDefaultColor = await this.readBoolean(
         store, 'useDefaultColor', settings.useDefaultColor);
-      settings.showStroke = await CoverSettingsRepository.readBoolean(store, 'showStroke', settings.showStroke);
-      settings.showShadow = await CoverSettingsRepository.readBoolean(store, 'showShadow', settings.showShadow);
-      settings.textColor = await CoverSettingsRepository.readColor(store, 'textColor', settings.textColor);
-      settings.textColorDark = await CoverSettingsRepository.readColor(store, 'textColorDark', settings.textColorDark);
-      settings.shadowColor = await CoverSettingsRepository.readColor(store, 'shadowColor', settings.shadowColor);
-      settings.shadowColorDark = await CoverSettingsRepository.readColor(
+      settings.showStroke = await this.readBoolean(store, 'showStroke', settings.showStroke);
+      settings.showShadow = await this.readBoolean(store, 'showShadow', settings.showShadow);
+      settings.textColor = await this.readColor(store, 'textColor', settings.textColor);
+      settings.textColorDark = await this.readColor(store, 'textColorDark', settings.textColorDark);
+      settings.shadowColor = await this.readColor(store, 'shadowColor', settings.shadowColor);
+      settings.shadowColorDark = await this.readColor(
         store, 'shadowColorDark', settings.shadowColorDark);
       const orientation = await store.get('infoOrientation', settings.infoOrientation);
       settings.infoOrientation = typeof orientation === 'string' && orientation.length > 0
         ? orientation : settings.infoOrientation;
-      settings.loadOnlyOnWifi = await CoverSettingsRepository.readBoolean(
+      settings.loadOnlyOnWifi = await this.readBoolean(
         store, 'loadOnlyOnWifi', settings.loadOnlyOnWifi);
-      settings.useDefaultCover = await CoverSettingsRepository.readBoolean(
+      settings.useDefaultCover = await this.readBoolean(
         store, 'useDefaultCover', settings.useDefaultCover);
-      settings.restrictCoverRatio = await CoverSettingsRepository.readBoolean(
+      settings.restrictCoverRatio = await this.readBoolean(
         store, 'restrictCoverRatio', settings.restrictCoverRatio);
-      settings.exploreFilterState = await CoverSettingsRepository.readInt(
+      settings.exploreFilterState = await this.readInt(
         store, 'exploreFilterState', settings.exploreFilterState);
-      settings.defaultCover = await CoverSettingsRepository.readString(store, 'defaultCover', settings.defaultCover);
-      settings.defaultCoverDark = await CoverSettingsRepository.readString(
+      settings.defaultCover = await this.readString(store, 'defaultCover', settings.defaultCover);
+      settings.defaultCoverDark = await this.readString(
         store, 'defaultCoverDark', settings.defaultCoverDark);
     } catch (error) {
       // 读失败时保持默认值：封面画得朴素一点比启动中断更重要。
       console.error(`[CoverSettings] 读取封面设置失败: ${error}`);
     }
-    CoverSettingsRepository.cached = copyCoverSettings(settings);
-    CoverSettingsRepository.loaded = true;
+    this.cached = copyCoverSettings(settings);
+    this.loaded = true;
     return copyCoverSettings(settings);
   }
 
   /** 覆盖保存整份设置，并按字段写回 preferences。 */
-  static async save(context: Context, settings: CoverSettings): Promise<void> {
+  async save(context: Context, settings: CoverSettings): Promise<void> {
     const snapshot = copyCoverSettings(settings);
-    const operation = CoverSettingsRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, CoverSettingsRepository.preferenceName);
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('showName', snapshot.showName);
       await store.put('showAuthor', snapshot.showAuthor);
       await store.put('showNameDark', snapshot.showNameDark);
@@ -188,35 +188,35 @@ export class CoverSettingsRepository {
       await store.put('defaultCover', snapshot.defaultCover);
       await store.put('defaultCoverDark', snapshot.defaultCoverDark);
       await store.flush();
-      CoverSettingsRepository.cached = copyCoverSettings(snapshot);
-      CoverSettingsRepository.loaded = true;
+      this.cached = copyCoverSettings(snapshot);
+      this.loaded = true;
     });
-    CoverSettingsRepository.saveQueue = operation.then((): void => undefined, (): void => undefined);
+    this.saveQueue = operation.then((): void => undefined, (): void => undefined);
     await operation;
   }
 
-  private static async readBoolean(
+  private async readBoolean(
     store: preferences.Preferences, key: string, fallback: boolean
   ): Promise<boolean> {
     const value = await store.get(key, fallback);
     return typeof value === 'boolean' ? value : fallback;
   }
 
-  private static async readColor(
+  private async readColor(
     store: preferences.Preferences, key: string, fallback: string
   ): Promise<string> {
     const value = await store.get(key, fallback);
     return typeof value === 'string' && value.length > 0 ? value : fallback;
   }
 
-  private static async readString(
+  private async readString(
     store: preferences.Preferences, key: string, fallback: string
   ): Promise<string> {
     const value = await store.get(key, fallback);
     return typeof value === 'string' ? value : fallback;
   }
 
-  private static async readInt(
+  private async readInt(
     store: preferences.Preferences, key: string, fallback: number
   ): Promise<number> {
     const value = await store.get(key, fallback);

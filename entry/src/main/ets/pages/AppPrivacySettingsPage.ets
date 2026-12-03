@@ -9,6 +9,7 @@ import { UiChoice } from '../components/settings/UiChoice';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { PrivateAccessRepository, PrivateBiometricStatus } from '../data/PrivateAccessRepository';
 import { BODY_SMALL, LABEL_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 离开后重新验证五档的秒数，对齐上游 private_background_grace_* 格式串取值。 */
 const GRACE_OPTION_SECONDS: number[] = [0, 30, 120, 180, 300];
@@ -49,7 +50,7 @@ export struct AppPrivacySettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await PrivateAccessRepository.setEnabled(context, enabled);
+      await appContainer().privateAccess.setEnabled(context, enabled);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '私密开关保存失败');
     }
@@ -59,7 +60,7 @@ export struct AppPrivacySettingsPage {
   aboutToAppear(): void {
     const scope = AppStorage.get<number>('privateUnlockScope');
     this.unlockScopeIndex = scope === undefined ? 1 : scope;
-    this.biometricStatus = PrivateAccessRepository.detectBiometricStatus();
+    this.biometricStatus = appContainer().privateAccess.detectBiometricStatus();
   }
 
   /** 写一个验证时机字段并落盘（三个开关共用）。 */
@@ -67,7 +68,7 @@ export struct AppPrivacySettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await PrivateAccessRepository.setVerifyOption(context, key, value);
+      await appContainer().privateAccess.setVerifyOption(context, key, value);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '验证设置保存失败');
     }
@@ -79,7 +80,7 @@ export struct AppPrivacySettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await PrivateAccessRepository.setUnlockScope(context, index);
+      await appContainer().privateAccess.setUnlockScope(context, index);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '验证频率保存失败');
     }
@@ -98,7 +99,7 @@ export struct AppPrivacySettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await PrivateAccessRepository.setVerifyOption(context, 'backgroundGraceSeconds', seconds);
+      await appContainer().privateAccess.setVerifyOption(context, 'backgroundGraceSeconds', seconds);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '宽限期保存失败');
     }
@@ -132,9 +133,9 @@ export struct AppPrivacySettingsPage {
     if (!enabled || !this.biometricUsable()) { return; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    PrivateAccessRepository.authenticateBiometric(async () => {
+    appContainer().privateAccess.authenticateBiometric(async () => {
       try {
-        await PrivateAccessRepository.setBiometricEnabled(context, true);
+        await appContainer().privateAccess.setBiometricEnabled(context, true);
       } catch (error) {
         this.onUnavailableAction(error instanceof Error ? error.message : '生物识别开关保存失败');
       }
@@ -170,20 +171,20 @@ export struct AppPrivacySettingsPage {
       return;
     }
     if (this.privateHasPassword) {
-      const oldOk = await PrivateAccessRepository.verifyPassword(context, this.currentPasswordInput.trim());
+      const oldOk = await appContainer().privateAccess.verifyPassword(context, this.currentPasswordInput.trim());
       if (!oldOk) {
         this.passwordMessage = '当前密码不正确';
         return;
       }
     }
     try {
-      await PrivateAccessRepository.setPassword(context, password);
-      await PrivateAccessRepository.setEnabled(context, true);
+      await appContainer().privateAccess.setPassword(context, password);
+      await appContainer().privateAccess.setEnabled(context, true);
       this.passwordPanelVisible = false;
       this.currentPasswordInput = '';
       this.passwordInput = '';
       this.passwordMessage = '';
-      this.biometricStatus = PrivateAccessRepository.detectBiometricStatus();
+      this.biometricStatus = appContainer().privateAccess.detectBiometricStatus();
       this.onUnavailableAction('本地密码已保存');
     } catch (error) {
       this.passwordMessage = error instanceof Error ? error.message : '密码保存失败';

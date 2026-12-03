@@ -41,6 +41,7 @@ import { readCardStyleSnapshot, resolveCardCornerRadius } from '../data/ThemeCar
 import curves from '@ohos.curves';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 下拉面板宽，与 `components/settings/UiDropdown.ets` 的 DROPDOWN_MENU_WIDTH 同口径。 */
 const DROPDOWN_MENU_WIDTH: number = 260;
@@ -1208,7 +1209,7 @@ export struct ReaderSettingsPage {
   private async openHighlightRuleSheet(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      this.highlightRules = await ReaderHighlightRuleRepository.load(context);
+      this.highlightRules = await appContainer().readerHighlightRule.load(context);
     }
     this.highlightRuleSheetVisible = true;
   }
@@ -1216,7 +1217,7 @@ export struct ReaderSettingsPage {
   private async saveHighlightRulesFromSettings(rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return rules; }
-    return await ReaderHighlightRuleRepository.save(context, rules);
+    return await appContainer().readerHighlightRule.save(context, rules);
   }
 
   @Builder
@@ -2649,7 +2650,7 @@ export struct ReaderSettingsPage {
   private async loadReaderFontEntries(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    this.fontEntries = ReaderFontRepository.listFonts(context);
+    this.fontEntries = appContainer().readerFont.listFonts(context);
   }
 
   /** 2..6 列的选择，对齐上游 gridColumns.coerceIn(2, 6)。 */
@@ -2973,10 +2974,10 @@ export struct ReaderSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.onUnavailableAction('无法访问本地字体文件'); return; }
     try {
-      const imported = await ReaderFontRepository.importFont(context);
+      const imported = await appContainer().readerFont.importFont(context);
       if (imported === undefined) { return; }
-      this.fontEntries = ReaderFontRepository.listFonts(context);
-      ReaderFontRepository.resolveFamily(context, imported.path, this.systemTypefaces);
+      this.fontEntries = appContainer().readerFont.listFonts(context);
+      appContainer().readerFont.resolveFamily(context, imported.path, this.systemTypefaces);
       this.onUnavailableAction(`已导入字体：${imported.displayName}`);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : '导入字体失败');
@@ -2987,8 +2988,8 @@ export struct ReaderSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.onUnavailableAction('无法访问本地字体文件'); return; }
     try {
-      const importedCount = await ReaderFontRepository.importFontFolder(context);
-      this.fontEntries = ReaderFontRepository.listFonts(context);
+      const importedCount = await appContainer().readerFont.importFontFolder(context);
+      this.fontEntries = appContainer().readerFont.listFonts(context);
       this.onUnavailableAction(importedCount > 0
         ? `已导入 ${importedCount} 个字体文件`
         : '所选目录没有 TTF 或 OTF 字体文件');
@@ -3005,8 +3006,8 @@ export struct ReaderSettingsPage {
 
   private chooseReaderFont(font: ReaderFontEntry): void {
     const context = this.getUIContext().getHostContext();
-    if (context === undefined || ReaderFontRepository.resolveFamily(context, font.path, this.systemTypefaces) ===
-      ReaderFontRepository.systemTypefaceFamily(this.systemTypefaces)) {
+    if (context === undefined || appContainer().readerFont.resolveFamily(context, font.path, this.systemTypefaces) ===
+      appContainer().readerFont.systemTypefaceFamily(this.systemTypefaces)) {
       this.onUnavailableAction('字体文件无法加载，请重新导入');
       return;
     }
@@ -4486,7 +4487,7 @@ export struct ReaderSettingsPage {
   /** 该按钮是否已设置自定义图标（上游 ConfigListEntry.hasCustomIcon）。 */
   private hasButtonCustomIcon(id: string): boolean {
     const icons: Map<string, string> =
-      ReaderSettingsRepository.decodeCustomIconMap(this.titleBarCustomIcons);
+      appContainer().readerSettings.decodeCustomIconMap(this.titleBarCustomIcons);
     const path: string | undefined = icons.get(id);
     return path !== undefined && path.length > 0;
   }
@@ -4536,7 +4537,7 @@ export struct ReaderSettingsPage {
   /** 把某个按钮的自定义图标写回 `id,path;` 编码串（上游 titleBarCustomIcons）。 */
   private applyButtonCustomIcon(id: string, path: string): void {
     const icons: Map<string, string> =
-      ReaderSettingsRepository.decodeCustomIconMap(this.titleBarCustomIcons);
+      appContainer().readerSettings.decodeCustomIconMap(this.titleBarCustomIcons);
     if (path.length === 0) {
       icons.delete(id);
     } else {

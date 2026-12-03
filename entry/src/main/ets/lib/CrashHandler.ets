@@ -3,6 +3,7 @@ import { process } from '@kit.ArkTS';
 import { AppLog } from './AppLog';
 import { CrashLogRepository } from '../data/CrashLogRepository';
 import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 全局未捕获异常的落盘与退出，对应上游 `help/CrashHandler.kt`。
@@ -77,7 +78,7 @@ export class CrashHandler {
     try {
       const crashFileName = CrashHandler.saveCrashInfo(context, reason);
       // 上游 `CrashHandler.kt:105-107`：OOM 且开关打开时额外抓一份堆转储。
-      if (CrashHandler.isOutOfMemory(reason) && OtherSettingsRepository.get().recordHeapDump) {
+      if (CrashHandler.isOutOfMemory(reason) && appContainer().otherSettings.get().recordHeapDump) {
         CrashHandler.dumpHeapSafely(context);
       }
       AppLog.put(`发生未捕获的异常，已写入 ${crashFileName}`, reason);
@@ -91,7 +92,7 @@ export class CrashHandler {
   /** 写崩溃日志，失败返回空串。上游 `saveCrashInfo2File` 的调用点。 */
   private static saveCrashInfo(context: Context, reason: Error): string {
     try {
-      return CrashLogRepository.saveCrashInfoSync(context, reason);
+      return appContainer().crashLog.saveCrashInfoSync(context, reason);
     } catch (error) {
       return '';
     }
@@ -105,7 +106,7 @@ export class CrashHandler {
    */
   private static dumpHeapSafely(context: Context): void {
     try {
-      CrashLogRepository.createHeapDumpSync(context, false);
+      appContainer().crashLog.createHeapDumpSync(context, false);
     } catch (error) {
       // 堆转储失败不影响崩溃日志已经落盘这个事实。
     }

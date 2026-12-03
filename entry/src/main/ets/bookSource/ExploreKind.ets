@@ -20,6 +20,7 @@ import { BookSource as LocalBookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { AppLog } from '../lib/AppLog';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `ExploreKind.Type`（ExploreKind.kt 的 object Type）。 */
 export const EXPLORE_KIND_TYPE_URL: string = 'url';
@@ -327,7 +328,7 @@ export class ExploreKindParser {
 
   /** 取某个书源的分类列表；书源不存在或没配 exploreUrl 时返回空数组。 */
   static parseForSource(sourceUrl: string): ExploreKind[] {
-    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    const all: LocalBookSource[] = appContainer().bookSource.getAll();
     for (const local of all) {
       if (local.bookSourceUrl !== sourceUrl) { continue; }
       const exploreUrl = ExploreKindParser.exploreUrlOf(local.exploreUrl);
@@ -349,7 +350,7 @@ export class ExploreKindParser {
    * 异步版给发现主页/探索结果页这类需要真跑脚本的场景。
    */
   static async parseForSourceAsync(sourceUrl: string): Promise<ExploreKind[]> {
-    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    const all: LocalBookSource[] = appContainer().bookSource.getAll();
     for (const local of all) {
       if (local.bookSourceUrl !== sourceUrl) { continue; }
       const exploreUrl = ExploreKindParser.exploreUrlOf(local.exploreUrl);

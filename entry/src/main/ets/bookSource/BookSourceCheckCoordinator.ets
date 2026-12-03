@@ -31,6 +31,7 @@ import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { SourceHttp } from './SourceHttp';
 import { WebBookService } from './WebBookService';
 import { RemoteChapter, RemoteBookDetail, SearchBookItem } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 /** 单源校验状态，对齐上游 BookSourceCheckStatus（isTerminal 用 canTerminal 判定）。 */
 export type BookSourceCheckStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Cancelled';
@@ -353,7 +354,7 @@ export class BookSourceCheckCoordinator {
     const pending: Map<string, BookSourceCheckMarking> = BookSourceCheckCoordinator.pendingMarkings;
     BookSourceCheckCoordinator.pendingMarkings = new Map<string, BookSourceCheckMarking>();
     if (context === undefined) return;
-    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    const all: LocalBookSource[] = appContainer().bookSource.getAll();
     let changed: boolean = false;
     const next: LocalBookSource[] = [];
     for (const source of all) {
@@ -367,7 +368,7 @@ export class BookSourceCheckCoordinator {
     }
     if (!changed) return;
     try {
-      await BookSourceRepository.save(context, next);
+      await appContainer().bookSource.save(context, next);
     } catch (error) {
       // 写回失败不回滚校验结果：用户看到的是校验结论，标记只是给人工清理用的旁注。
       const message: string = error instanceof Error ? error.message : String(error);
@@ -376,7 +377,7 @@ export class BookSourceCheckCoordinator {
   }
 
   private static findLocal(url: string): LocalBookSource | undefined {
-    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    const all: LocalBookSource[] = appContainer().bookSource.getAll();
     for (const source of all) {
       if (source.bookSourceUrl === url) return source;
     }

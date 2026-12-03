@@ -29,6 +29,7 @@ import { RssService, RssArticlesResult } from '../../bookSource/RssService';
 import { RssSortItem, RssSortParser } from '../../bookSource/RssSortParser';
 import { RssSourceRules, RssSourceRulesParser } from '../../bookSource/RssSourceRules';
 import { AppLog } from '../../lib/AppLog';
+import { appContainer } from '../../di/AppContainer';
 
 /** 卡片圆角；上游 `GlassCard(cornerRadius = 12.dp)`。 */
 const ARTICLE_CARD_RADIUS: number = 12;
@@ -122,9 +123,9 @@ export struct RssArticleListPage {
       this.isRefreshing = false;
       return;
     }
-    RssSourceRepository.load(context)
+    appContainer().rssSource.load(context)
       .then(() => {
-        const all: RssSource[] = RssSourceRepository.getAll();
+        const all: RssSource[] = appContainer().rssSource.getAll();
         let found: RssSource | undefined = undefined;
         for (let index = 0; index < all.length; index++) {
           if (all[index].sourceUrl === this.sourceUrl) {
@@ -281,13 +282,13 @@ export struct RssArticleListPage {
     }
     const sortName = this.sortTitleOf(sort);
     const task = replace
-      ? RssArticleRepository.insert(context, articles)
-      : RssArticleRepository.append(context, articles);
+      ? appContainer().rssArticle.insert(context, articles)
+      : appContainer().rssArticle.append(context, articles);
     task.then(() => {
       // 上游：`ruleNextPage` 非空时清理旧数据，避免无限累积。
       const ruleNextPage = this.rules.ruleNextPage ?? '';
       if (replace && ruleNextPage.length > 0) {
-        return RssArticleRepository.clearOld(context, this.sourceUrl, sortName, this.order);
+        return appContainer().rssArticle.clearOld(context, this.sourceUrl, sortName, this.order);
       }
       return undefined;
     }).catch((error: Error) => {
@@ -305,7 +306,7 @@ export struct RssArticleListPage {
     if (sort === undefined) {
       return;
     }
-    RssArticleRepository.listByOriginSort(context, this.sourceUrl, this.sortTitleOf(sort))
+    appContainer().rssArticle.listByOriginSort(context, this.sourceUrl, this.sortTitleOf(sort))
       .then((rows: RssArticle[]) => {
         this.articles = rows;
       })
@@ -362,7 +363,7 @@ export struct RssArticleListPage {
       record.title = article.title;
       if (article.image !== undefined && article.image !== null) { record.image = article.image; }
       if (article.pubDate !== undefined && article.pubDate !== null) { record.pubDate = article.pubDate; }
-      RssReadRecordRepository.insertRecord(context, record)
+      appContainer().rssReadRecord.insertRecord(context, record)
         .catch((error: Error) => AppLog.put('RSS 阅读记录写入失败', error));
     }
     this.onOpenRead(article.title, article.origin, article.link, '');
@@ -373,7 +374,7 @@ export struct RssArticleListPage {
     if (context === undefined) {
       return;
     }
-    RssReadRecordRepository.getRecords(context)
+    appContainer().rssReadRecord.getRecords(context)
       .then((rows: RssReadRecord[]) => { this.records = rows; })
       .catch((error: Error) => AppLog.put('RSS 阅读记录读取失败', error));
   }
@@ -383,7 +384,7 @@ export struct RssArticleListPage {
     if (context === undefined) {
       return;
     }
-    RssReadRecordRepository.deleteAllRecord(context)
+    appContainer().rssReadRecord.deleteAllRecord(context)
       .then(() => { this.records = []; })
       .catch((error: Error) => AppLog.put('RSS 阅读记录清空失败', error));
   }
@@ -649,7 +650,7 @@ export struct RssArticleListPage {
         const context = this.ctx();
         const sort = this.currentSort();
         if (context === undefined || sort === undefined) { return; }
-        RssArticleRepository.deleteByOrigin(context, this.sourceUrl)
+        appContainer().rssArticle.deleteByOrigin(context, this.sourceUrl)
           .then(() => { this.articles = []; })
           .catch((error: Error) => AppLog.put('RSS 清空文章失败', error));
       })

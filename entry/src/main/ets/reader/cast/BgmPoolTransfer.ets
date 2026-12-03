@@ -12,6 +12,7 @@ import {
   BGM_POOL_MAX_GROUP_NAME,
   BGM_POOL_MAX_NAME
 } from './BgmPoolStore';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 背景音乐池的导入导出包，对齐上游 `help/readaloud/cast/BgmPoolTransfer.kt`（406 行）。
@@ -312,8 +313,8 @@ export class BgmPoolTransfer {
     const summary = emptySummary();
     const groups = await BgmPoolStore.listGroups(context);
     const pools = await BgmPoolStore.listPools(context);
-    const tracks = await BgmPoolRepository.getAll(context);
-    const members = await BgmPoolRepository.getAllMembers(context);
+    const tracks = await appContainer().bgmPool.getAll(context);
+    const members = await appContainer().bgmPool.getAllMembers(context);
 
     const poolNameById: Map<string, string> = new Map<string, string>();
     for (let index = 0; index < pools.length; index++) {
@@ -634,7 +635,7 @@ export class BgmPoolTransfer {
           groupIdMap.set(group.id, known);
         } else {
           await BgmPoolStore.createGroup(context, group.name, parentId);
-          const created = await BgmPoolRepository.getGroups(context);
+          const created = await appContainer().bgmPool.getGroups(context);
           let newId = '';
           for (let scan = 0; scan < created.length; scan++) {
             const candidate = created[scan];
@@ -668,7 +669,7 @@ export class BgmPoolTransfer {
         continue;
       }
       await BgmPoolStore.createGroup(context, group.name, '');
-      const created = await BgmPoolRepository.getGroups(context);
+      const created = await appContainer().bgmPool.getGroups(context);
       for (let scan = 0; scan < created.length; scan++) {
         const candidate = created[scan];
         if (candidate !== undefined && candidate.parentId.length === 0 && candidate.name === group.name) {
@@ -700,7 +701,7 @@ export class BgmPoolTransfer {
       }
       const groupId = pool.groupId.length > 0 ? (groupIdMap.get(pool.groupId) ?? '') : '';
       await BgmPoolStore.createPool(context, pool.name, groupId);
-      const created = await BgmPoolRepository.getPools(context);
+      const created = await appContainer().bgmPool.getPools(context);
       for (let scan = 0; scan < created.length; scan++) {
         const candidate = created[scan];
         if (candidate !== undefined && candidate.name === pool.name) {
@@ -721,7 +722,7 @@ export class BgmPoolTransfer {
       }
       const audioPath = BgmPoolTransfer.resolveAudioEntry(root, track.entryName);
       let trackId = '';
-      const existing = await BgmPoolRepository.getByName(context, track.name);
+      const existing = await appContainer().bgmPool.getByName(context, track.name);
       if (existing !== undefined) {
         trackId = existing.id;
       } else {
@@ -760,7 +761,7 @@ export class BgmPoolTransfer {
           createdAt: now,
           updatedAt: now
         };
-        await BgmPoolRepository.insert(context, row);
+        await appContainer().bgmPool.insert(context, row);
         trackId = row.id;
         summary.tracks++;
       }
@@ -779,7 +780,7 @@ export class BgmPoolTransfer {
 
     // ④ 归属：增量插行（ON CONFLICT IGNORE），不能走全量替换。
     if (members.length > 0) {
-      await BgmPoolRepository.insertMembers(context, members);
+      await appContainer().bgmPool.insertMembers(context, members);
     }
     return summary;
   }

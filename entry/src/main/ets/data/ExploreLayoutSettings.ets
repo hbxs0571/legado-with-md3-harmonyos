@@ -43,34 +43,41 @@ export const DEFAULT_EXPLORE_LAYOUT_SETTINGS: ExploreLayoutSettings = {
 };
 
 export class ExploreLayoutSettingsRepository {
-  private static cached: ExploreLayoutSettings = {
+  private readonly localPreferences: LocalPreferencesRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(localPreferences: LocalPreferencesRepository) {
+    this.localPreferences = localPreferences;
+  }
+
+  private cached: ExploreLayoutSettings = {
     layoutMode: EXPLORE_LAYOUT_MODE_LIST,
     gridPortrait: EXPLORE_GRID_PORTRAIT_DEFAULT,
     gridLandscape: EXPLORE_GRID_LANDSCAPE_DEFAULT
   };
 
   /** 列数夹在 1..10，对齐上游 `it.toInt().coerceIn(1, 10)`。 */
-  static clampGridCount(count: number): number {
+  clampGridCount(count: number): number {
     if (!Number.isFinite(count)) { return EXPLORE_GRID_PORTRAIT_DEFAULT; }
     return Math.min(Math.max(Math.round(count), EXPLORE_GRID_COUNT_MIN), EXPLORE_GRID_COUNT_MAX);
   }
 
   /** 布局模式只认 0/1，其余回落列表。 */
-  static clampLayoutMode(mode: number): number {
+  clampLayoutMode(mode: number): number {
     return mode === EXPLORE_LAYOUT_MODE_GRID ? EXPLORE_LAYOUT_MODE_GRID : EXPLORE_LAYOUT_MODE_LIST;
   }
 
-  private static publish(settings: ExploreLayoutSettings): void {
-    ExploreLayoutSettingsRepository.cached = {
-      layoutMode: ExploreLayoutSettingsRepository.clampLayoutMode(settings.layoutMode),
-      gridPortrait: ExploreLayoutSettingsRepository.clampGridCount(settings.gridPortrait),
-      gridLandscape: ExploreLayoutSettingsRepository.clampGridCount(settings.gridLandscape)
+  private publish(settings: ExploreLayoutSettings): void {
+    this.cached = {
+      layoutMode: this.clampLayoutMode(settings.layoutMode),
+      gridPortrait: this.clampGridCount(settings.gridPortrait),
+      gridLandscape: this.clampGridCount(settings.gridLandscape)
     };
   }
 
   /** 同步取当前缓存；未 load 过时给默认值。 */
-  static get(): ExploreLayoutSettings {
-    const snapshot = ExploreLayoutSettingsRepository.cached;
+  get(): ExploreLayoutSettings {
+    const snapshot = this.cached;
     return {
       layoutMode: snapshot.layoutMode,
       gridPortrait: snapshot.gridPortrait,
@@ -79,61 +86,61 @@ export class ExploreLayoutSettingsRepository {
   }
 
   /** 按当前朝向取该用的列数。 */
-  static gridCountFor(settings: ExploreLayoutSettings, landscape: boolean): number {
+  gridCountFor(settings: ExploreLayoutSettings, landscape: boolean): number {
     return landscape ? settings.gridLandscape : settings.gridPortrait;
   }
 
   /** 从通用 UI 状态偏好读一次并进缓存。 */
-  static async load(context: Context): Promise<ExploreLayoutSettings> {
+  async load(context: Context): Promise<ExploreLayoutSettings> {
     let layoutMode = DEFAULT_EXPLORE_LAYOUT_SETTINGS.layoutMode;
     let gridPortrait = DEFAULT_EXPLORE_LAYOUT_SETTINGS.gridPortrait;
     let gridLandscape = DEFAULT_EXPLORE_LAYOUT_SETTINGS.gridLandscape;
     try {
-      await LocalPreferencesRepository.load(context);
-      layoutMode = LocalPreferencesRepository.getInt(LocalPreferencesKeys.EXPLORE_LAYOUT_MODE, layoutMode);
-      gridPortrait = LocalPreferencesRepository.getInt(LocalPreferencesKeys.EXPLORE_LAYOUT_GRID_PORTRAIT, gridPortrait);
-      gridLandscape = LocalPreferencesRepository.getInt(LocalPreferencesKeys.EXPLORE_LAYOUT_GRID_LANDSCAPE, gridLandscape);
+      await this.localPreferences.load(context);
+      layoutMode = this.localPreferences.getInt(LocalPreferencesKeys.EXPLORE_LAYOUT_MODE, layoutMode);
+      gridPortrait = this.localPreferences.getInt(LocalPreferencesKeys.EXPLORE_LAYOUT_GRID_PORTRAIT, gridPortrait);
+      gridLandscape = this.localPreferences.getInt(LocalPreferencesKeys.EXPLORE_LAYOUT_GRID_LANDSCAPE, gridLandscape);
     } catch (error) {
       console.error(`探索页布局设置读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
     const settings: ExploreLayoutSettings = {
-      layoutMode: ExploreLayoutSettingsRepository.clampLayoutMode(layoutMode),
-      gridPortrait: ExploreLayoutSettingsRepository.clampGridCount(gridPortrait),
-      gridLandscape: ExploreLayoutSettingsRepository.clampGridCount(gridLandscape)
+      layoutMode: this.clampLayoutMode(layoutMode),
+      gridPortrait: this.clampGridCount(gridPortrait),
+      gridLandscape: this.clampGridCount(gridLandscape)
     };
-    ExploreLayoutSettingsRepository.publish(settings);
+    this.publish(settings);
     return settings;
   }
 
   /** 写布局模式（上游 `toggleLayout`：切一下立刻落盘）。 */
-  static async saveLayoutMode(context: Context, mode: number): Promise<void> {
-    const next = ExploreLayoutSettingsRepository.get();
-    next.layoutMode = ExploreLayoutSettingsRepository.clampLayoutMode(mode);
-    await ExploreLayoutSettingsRepository.write(context, next);
+  async saveLayoutMode(context: Context, mode: number): Promise<void> {
+    const next = this.get();
+    next.layoutMode = this.clampLayoutMode(mode);
+    await this.write(context, next);
   }
 
   /**
    * 写列数。上游 `saveGridCount`（ExploreShowViewModel.kt:347-360）按当前朝向选 key：
    * 横屏写 landscape、竖屏写 portrait，另一个保持不变。
    */
-  static async saveGridCount(context: Context, count: number, landscape: boolean): Promise<void> {
-    const next = ExploreLayoutSettingsRepository.get();
-    const clamped = ExploreLayoutSettingsRepository.clampGridCount(count);
+  async saveGridCount(context: Context, count: number, landscape: boolean): Promise<void> {
+    const next = this.get();
+    const clamped = this.clampGridCount(count);
     if (landscape) {
       next.gridLandscape = clamped;
     } else {
       next.gridPortrait = clamped;
     }
-    await ExploreLayoutSettingsRepository.write(context, next);
+    await this.write(context, next);
   }
 
   /** 三个键同批写入，只 flush 一次。 */
-  private static async write(context: Context, settings: ExploreLayoutSettings): Promise<void> {
+  private async write(context: Context, settings: ExploreLayoutSettings): Promise<void> {
     const values: Map<string, number> = new Map<string, number>();
     values.set(LocalPreferencesKeys.EXPLORE_LAYOUT_MODE, settings.layoutMode);
     values.set(LocalPreferencesKeys.EXPLORE_LAYOUT_GRID_PORTRAIT, settings.gridPortrait);
     values.set(LocalPreferencesKeys.EXPLORE_LAYOUT_GRID_LANDSCAPE, settings.gridLandscape);
-    await LocalPreferencesRepository.putInts(context, values);
-    ExploreLayoutSettingsRepository.publish(settings);
+    await this.localPreferences.putInts(context, values);
+    this.publish(settings);
   }
 }

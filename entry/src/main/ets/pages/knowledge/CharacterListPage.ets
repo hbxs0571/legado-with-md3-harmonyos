@@ -30,6 +30,7 @@ import {
   CharacterListItemUi, CharacterListUiState, characterRoleOrder, emptyCharacterListUiState, jsonArrayToList
 } from '../../data/KnowledgeContract';
 import { BookKnowledgeRepository, CharacterProfile } from '../../data/BookKnowledgeRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /** 角色筛选 tab 的取值与文案，顺序照上游 `roleFilterLabels`（:64-70）：全部 / 男主 / 女主 / 男配 / 女配。 */
 const ROLE_FILTER_VALUES: string[] = ['', 'male_lead', 'female_lead', 'male_supporting', 'female_supporting'];
@@ -101,7 +102,7 @@ export struct CharacterListPage {
       this.uiState = empty;
       return;
     }
-    BookKnowledgeRepository.getCharacterProfiles(context, this.bookUrl, 200)
+    appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
       .then((rows: CharacterProfile[]) => {
         this.allProfiles = rows;
         this.applyFilter();

@@ -12,147 +12,147 @@ import {
  * 这样备份 config.xml 时可以直接按同名键读写，不需要额外映射表。
  */
 export class BookshelfLayoutRepository {
-  private static readonly preferenceName: string = 'legado_bookshelf_layout';
-  private static cached: BookshelfLayoutSettings = copyBookshelfLayout(DEFAULT_BOOKSHELF_LAYOUT);
-  private static loaded: boolean = false;
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly preferenceName: string = 'legado_bookshelf_layout';
+  private cached: BookshelfLayoutSettings = copyBookshelfLayout(DEFAULT_BOOKSHELF_LAYOUT);
+  private loaded: boolean = false;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /** 读缓存；未 load 过时返回默认值。 */
-  static get(): BookshelfLayoutSettings {
-    return copyBookshelfLayout(BookshelfLayoutRepository.cached);
+  get(): BookshelfLayoutSettings {
+    return copyBookshelfLayout(this.cached);
   }
 
-  static isLoaded(): boolean {
-    return BookshelfLayoutRepository.loaded;
+  isLoaded(): boolean {
+    return this.loaded;
   }
 
   /** 从 preferences 读取全部字段，缺项按默认值补齐。 */
-  static async load(context: Context): Promise<BookshelfLayoutSettings> {
+  async load(context: Context): Promise<BookshelfLayoutSettings> {
     const settings = copyBookshelfLayout(DEFAULT_BOOKSHELF_LAYOUT);
     try {
-      const store = await preferences.getPreferences(context, BookshelfLayoutRepository.preferenceName);
-      settings.bookGroupStyle = await BookshelfLayoutRepository.readInt(
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      settings.bookGroupStyle = await this.readInt(
         store, 'bookGroupStyle', settings.bookGroupStyle);
-      settings.hideEmptyGroups = await BookshelfLayoutRepository.readBoolean(
+      settings.hideEmptyGroups = await this.readBoolean(
         store, 'hideEmptyGroups', settings.hideEmptyGroups);
-      settings.bookshelfSort = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfSort = await this.readInt(
         store, 'bookshelfSort', settings.bookshelfSort);
-      settings.bookshelfSortOrder = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfSortOrder = await this.readInt(
         store, 'bookshelfSortOrder', settings.bookshelfSortOrder);
-      settings.bookshelfLayoutModePortrait = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfLayoutModePortrait = await this.readInt(
         store, 'bookshelfLayoutPortrait', settings.bookshelfLayoutModePortrait);
-      settings.bookshelfLayoutGridPortrait = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfLayoutGridPortrait = await this.readInt(
         store, 'bookshelfLayoutGridPortrait', settings.bookshelfLayoutGridPortrait);
-      settings.bookshelfLayoutListPortrait = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfLayoutListPortrait = await this.readInt(
         store, 'bookshelfLayoutListPortrait', settings.bookshelfLayoutListPortrait);
-      settings.bookshelfTitleMaxLines = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfTitleMaxLines = await this.readInt(
         store, 'bookshelfTitleMaxLines', settings.bookshelfTitleMaxLines);
-      settings.bookshelfCoverShadow = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfCoverShadow = await this.readBoolean(
         store, 'bookshelfCoverShadow', settings.bookshelfCoverShadow);
-      settings.bookshelfTitleCenter = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfTitleCenter = await this.readBoolean(
         store, 'bookshelfTitleCenter', settings.bookshelfTitleCenter);
-      settings.bookshelfTitleSmallFont = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfTitleSmallFont = await this.readBoolean(
         store, 'bookshelfTitleSmallFont', settings.bookshelfTitleSmallFont);
-      settings.bookshelfGridCoverWidth = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfGridCoverWidth = await this.readInt(
         store, 'bookshelfGridCoverWidth', settings.bookshelfGridCoverWidth);
-      settings.bookshelfListCoverWidth = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfListCoverWidth = await this.readInt(
         store, 'bookshelfListCoverWidth', settings.bookshelfListCoverWidth);
-      settings.bookshelfGridLayout = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfGridLayout = await this.readInt(
         store, 'bookshelfGridLayout', settings.bookshelfGridLayout);
-      settings.bookshelfLayoutCompact = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfLayoutCompact = await this.readBoolean(
         store, 'bookshelfLayoutCompact', settings.bookshelfLayoutCompact);
-      settings.bookshelfCardColor = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfCardColor = await this.readInt(
         store, 'bookshelfCardColor', settings.bookshelfCardColor);
-      settings.bookshelfCardColorDark = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfCardColorDark = await this.readInt(
         store, 'bookshelfCardColorDark', settings.bookshelfCardColorDark);
-      settings.bookshelfShowDivider = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowDivider = await this.readBoolean(
         store, 'bookshelfShowDivider', settings.bookshelfShowDivider);
-      settings.bookshelfListCoverCenter = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfListCoverCenter = await this.readBoolean(
         store, 'bookshelfListCoverCenter', settings.bookshelfListCoverCenter);
-      settings.bookshelfListIntroBelowContent = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfListIntroBelowContent = await this.readBoolean(
         store, 'bookshelfListIntroBelowContent', settings.bookshelfListIntroBelowContent);
-      settings.bookshelfShowIntro = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowIntro = await this.readBoolean(
         store, 'bookshelfShowIntro', settings.bookshelfShowIntro);
-      settings.bookshelfShowLatestChapter = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowLatestChapter = await this.readBoolean(
         store, 'bookshelfShowLatestChapter', settings.bookshelfShowLatestChapter);
-      settings.bookshelfIntroMaxLines = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfIntroMaxLines = await this.readInt(
         store, 'bookshelfIntroMaxLines', settings.bookshelfIntroMaxLines);
-      settings.showBookIntro = await BookshelfLayoutRepository.readBoolean(
+      settings.showBookIntro = await this.readBoolean(
         store, 'showBookIntro', settings.showBookIntro);
-      settings.bookshelfSearchActionDirectToSearch = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfSearchActionDirectToSearch = await this.readBoolean(
         store, 'bookshelfSearchActionDirectToSearch', settings.bookshelfSearchActionDirectToSearch);
-      settings.showBookshelfFastScroller = await BookshelfLayoutRepository.readBoolean(
+      settings.showBookshelfFastScroller = await this.readBoolean(
         store, 'showBookshelfFastScroller', settings.showBookshelfFastScroller);
-      settings.autoRefreshBook = await BookshelfLayoutRepository.readBoolean(
+      settings.autoRefreshBook = await this.readBoolean(
         store, 'auto_refresh', settings.autoRefreshBook);
-      settings.saveTabPosition = await BookshelfLayoutRepository.readString(
+      settings.saveTabPosition = await this.readString(
         store, 'bookshelfSelectedGroupId', settings.saveTabPosition);
-      settings.bookshelfLayoutModeLandscape = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfLayoutModeLandscape = await this.readInt(
         store, 'bookshelf_layout_landscape', settings.bookshelfLayoutModeLandscape);
-      settings.bookshelfLayoutGridLandscape = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfLayoutGridLandscape = await this.readInt(
         store, 'bookshelfLayoutGridLandscape', settings.bookshelfLayoutGridLandscape);
-      settings.bookshelfLayoutListLandscape = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfLayoutListLandscape = await this.readInt(
         store, 'bookshelfLayoutListLandscape', settings.bookshelfLayoutListLandscape);
-      settings.bookshelfFolderLayoutModePortrait = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfFolderLayoutModePortrait = await this.readInt(
         store, 'bookshelfFolderLayoutModePortrait', settings.bookshelfFolderLayoutModePortrait);
-      settings.bookshelfFolderLayoutModeLandscape = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfFolderLayoutModeLandscape = await this.readInt(
         store, 'bookshelfFolderLayoutModeLandscape', settings.bookshelfFolderLayoutModeLandscape);
-      settings.bookshelfFolderLayoutGridPortrait = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfFolderLayoutGridPortrait = await this.readInt(
         store, 'bookshelfFolderLayoutGridPortrait', settings.bookshelfFolderLayoutGridPortrait);
-      settings.bookshelfFolderLayoutGridLandscape = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfFolderLayoutGridLandscape = await this.readInt(
         store, 'bookshelfFolderLayoutGridLandscape', settings.bookshelfFolderLayoutGridLandscape);
-      settings.bookshelfFolderLayoutListPortrait = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfFolderLayoutListPortrait = await this.readInt(
         store, 'bookshelfFolderLayoutListPortrait', settings.bookshelfFolderLayoutListPortrait);
-      settings.bookshelfFolderLayoutListLandscape = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfFolderLayoutListLandscape = await this.readInt(
         store, 'bookshelfFolderLayoutListLandscape', settings.bookshelfFolderLayoutListLandscape);
-      settings.bookshelfGroupListStyle = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfGroupListStyle = await this.readInt(
         store, 'bookshelfGroupListStyle', settings.bookshelfGroupListStyle);
-      settings.bookshelfGroupCoverCount = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfGroupCoverCount = await this.readInt(
         store, 'bookshelfGroupCoverCount', settings.bookshelfGroupCoverCount);
-      settings.bookshelfRefreshingLimit = await BookshelfLayoutRepository.readInt(
+      settings.bookshelfRefreshingLimit = await this.readInt(
         store, 'bookshelfRefreshingLimit', settings.bookshelfRefreshingLimit);
       // 回退值来自 DEFAULT_BOOKSHELF_LAYOUT（现为 false，对齐 BookshelfSettingsRepository.kt:54 的 `?: false`），
       // 所以改默认值只需改 BookshelfLayout.ets 一处，这里不用再写常量。
-      settings.showBookshelfTabMenu = await BookshelfLayoutRepository.readBoolean(
+      settings.showBookshelfTabMenu = await this.readBoolean(
         store, 'shouldShowExpandButton', settings.showBookshelfTabMenu);
-      settings.bookshelfShowTag = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowTag = await this.readBoolean(
         store, 'bookshelfShowTag', settings.bookshelfShowTag);
-      settings.bookshelfShowCustomTags = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowCustomTags = await this.readBoolean(
         store, 'bookshelfShowCustomTags', settings.bookshelfShowCustomTags);
-      settings.bookshelfShowSourceTags = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowSourceTags = await this.readBoolean(
         store, 'bookshelfShowSourceTags', settings.bookshelfShowSourceTags);
-      settings.bookshelfShowWordCount = await BookshelfLayoutRepository.readBoolean(
+      settings.bookshelfShowWordCount = await this.readBoolean(
         store, 'bookshelfShowWordCount', settings.bookshelfShowWordCount);
-      settings.showUnread = await BookshelfLayoutRepository.readBoolean(
+      settings.showUnread = await this.readBoolean(
         store, 'showUnread', settings.showUnread);
-      settings.showUnreadNew = await BookshelfLayoutRepository.readBoolean(
+      settings.showUnreadNew = await this.readBoolean(
         store, 'showUnreadNew', settings.showUnreadNew);
-      settings.showWaitUpCount = await BookshelfLayoutRepository.readBoolean(
+      settings.showWaitUpCount = await this.readBoolean(
         store, 'showWaitUpCount', settings.showWaitUpCount);
-      settings.showBookCount = await BookshelfLayoutRepository.readBoolean(
+      settings.showBookCount = await this.readBoolean(
         store, 'showBookCount', settings.showBookCount);
-      settings.showLastUpdateTime = await BookshelfLayoutRepository.readBoolean(
+      settings.showLastUpdateTime = await this.readBoolean(
         store, 'showLastUpdateTime', settings.showLastUpdateTime);
-      settings.showTip = await BookshelfLayoutRepository.readBoolean(
+      settings.showTip = await this.readBoolean(
         store, 'showTip', settings.showTip);
-      settings.customTagColorsJson = await BookshelfLayoutRepository.readString(
+      settings.customTagColorsJson = await this.readString(
         store, 'customTagColors', settings.customTagColorsJson);
-      settings.enableCustomTagColors = await BookshelfLayoutRepository.readBoolean(
+      settings.enableCustomTagColors = await this.readBoolean(
         store, 'enableCustomTagColors', settings.enableCustomTagColors);
     } catch (_) {
       // 读失败时保持默认值：书架能用比抛错中断启动更重要。
     }
-    BookshelfLayoutRepository.cached = copyBookshelfLayout(settings);
-    BookshelfLayoutRepository.loaded = true;
+    this.cached = copyBookshelfLayout(settings);
+    this.loaded = true;
     return copyBookshelfLayout(settings);
   }
 
   /** 覆盖保存整份设置，并按字段写回 preferences。 */
-  static async save(context: Context, settings: BookshelfLayoutSettings): Promise<void> {
+  async save(context: Context, settings: BookshelfLayoutSettings): Promise<void> {
     const snapshot = copyBookshelfLayout(settings);
     // 串行写入，并将错误交给界面反馈；写入成功后再更新缓存。
-    const operation = BookshelfLayoutRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, BookshelfLayoutRepository.preferenceName);
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('bookGroupStyle', snapshot.bookGroupStyle);
       await store.put('hideEmptyGroups', snapshot.hideEmptyGroups);
       await store.put('bookshelfSort', snapshot.bookshelfSort);
@@ -207,10 +207,10 @@ export class BookshelfLayoutRepository {
       await store.put('customTagColors', snapshot.customTagColorsJson);
       await store.put('enableCustomTagColors', snapshot.enableCustomTagColors);
       await store.flush();
-      BookshelfLayoutRepository.cached = copyBookshelfLayout(snapshot);
-      BookshelfLayoutRepository.loaded = true;
+      this.cached = copyBookshelfLayout(snapshot);
+      this.loaded = true;
     });
-    BookshelfLayoutRepository.saveQueue = operation.then((): void => undefined, (): void => undefined);
+    this.saveQueue = operation.then((): void => undefined, (): void => undefined);
     await operation;
   }
 
@@ -220,124 +220,124 @@ export class BookshelfLayoutRepository {
    * 供备份恢复使用：只覆盖 xml 中确实存在的键，缺失的保持当前值，
    * 与上游恢复时逐项 readPreference 的语义一致。
    */
-  static mergeFromAndroidValues(
+  mergeFromAndroidValues(
     current: BookshelfLayoutSettings,
     values: Map<string, string>
   ): BookshelfLayoutSettings {
     const merged = copyBookshelfLayout(current);
-    const groupStyle = BookshelfLayoutRepository.parseAndroidInt(values.get('bookGroupStyle'));
+    const groupStyle = this.parseAndroidInt(values.get('bookGroupStyle'));
     if (groupStyle !== undefined) { merged.bookGroupStyle = groupStyle; }
-    const hideEmpty = BookshelfLayoutRepository.parseAndroidBoolean(values.get('hideEmptyGroups'));
+    const hideEmpty = this.parseAndroidBoolean(values.get('hideEmptyGroups'));
     if (hideEmpty !== undefined) { merged.hideEmptyGroups = hideEmpty; }
-    const sort = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfSort'));
+    const sort = this.parseAndroidInt(values.get('bookshelfSort'));
     if (sort !== undefined) { merged.bookshelfSort = sort; }
-    const sortOrder = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfSortOrder'));
+    const sortOrder = this.parseAndroidInt(values.get('bookshelfSortOrder'));
     if (sortOrder !== undefined) { merged.bookshelfSortOrder = sortOrder; }
-    const mode = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfLayoutPortrait'));
+    const mode = this.parseAndroidInt(values.get('bookshelfLayoutPortrait'));
     if (mode !== undefined) { merged.bookshelfLayoutModePortrait = mode; }
-    const grid = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfLayoutGridPortrait'));
+    const grid = this.parseAndroidInt(values.get('bookshelfLayoutGridPortrait'));
     if (grid !== undefined) { merged.bookshelfLayoutGridPortrait = grid; }
-    const list = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfLayoutListPortrait'));
+    const list = this.parseAndroidInt(values.get('bookshelfLayoutListPortrait'));
     if (list !== undefined) { merged.bookshelfLayoutListPortrait = list; }
-    const titleLines = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfTitleMaxLines'));
+    const titleLines = this.parseAndroidInt(values.get('bookshelfTitleMaxLines'));
     if (titleLines !== undefined) { merged.bookshelfTitleMaxLines = titleLines; }
-    const shadow = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfCoverShadow'));
+    const shadow = this.parseAndroidBoolean(values.get('bookshelfCoverShadow'));
     if (shadow !== undefined) { merged.bookshelfCoverShadow = shadow; }
-    const titleCenter = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfTitleCenter'));
+    const titleCenter = this.parseAndroidBoolean(values.get('bookshelfTitleCenter'));
     if (titleCenter !== undefined) { merged.bookshelfTitleCenter = titleCenter; }
-    const titleSmallFont = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfTitleSmallFont'));
+    const titleSmallFont = this.parseAndroidBoolean(values.get('bookshelfTitleSmallFont'));
     if (titleSmallFont !== undefined) { merged.bookshelfTitleSmallFont = titleSmallFont; }
-    const gridCoverWidth = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfGridCoverWidth'));
+    const gridCoverWidth = this.parseAndroidInt(values.get('bookshelfGridCoverWidth'));
     if (gridCoverWidth !== undefined) { merged.bookshelfGridCoverWidth = gridCoverWidth; }
-    const listCoverWidth = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfListCoverWidth'));
+    const listCoverWidth = this.parseAndroidInt(values.get('bookshelfListCoverWidth'));
     if (listCoverWidth !== undefined) { merged.bookshelfListCoverWidth = listCoverWidth; }
-    const bookshelfGridLayout = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfGridLayout'));
+    const bookshelfGridLayout = this.parseAndroidInt(values.get('bookshelfGridLayout'));
     if (bookshelfGridLayout !== undefined) { merged.bookshelfGridLayout = bookshelfGridLayout; }
-    const bookshelfLayoutCompact = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfLayoutCompact'));
+    const bookshelfLayoutCompact = this.parseAndroidBoolean(values.get('bookshelfLayoutCompact'));
     if (bookshelfLayoutCompact !== undefined) { merged.bookshelfLayoutCompact = bookshelfLayoutCompact; }
-    const bookshelfCardColor = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfCardColor'));
+    const bookshelfCardColor = this.parseAndroidInt(values.get('bookshelfCardColor'));
     if (bookshelfCardColor !== undefined) { merged.bookshelfCardColor = bookshelfCardColor; }
-    const bookshelfCardColorDark = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfCardColorDark'));
+    const bookshelfCardColorDark = this.parseAndroidInt(values.get('bookshelfCardColorDark'));
     if (bookshelfCardColorDark !== undefined) { merged.bookshelfCardColorDark = bookshelfCardColorDark; }
-    const bookshelfShowDivider = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowDivider'));
+    const bookshelfShowDivider = this.parseAndroidBoolean(values.get('bookshelfShowDivider'));
     if (bookshelfShowDivider !== undefined) { merged.bookshelfShowDivider = bookshelfShowDivider; }
-    const bookshelfListCoverCenter = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfListCoverCenter'));
+    const bookshelfListCoverCenter = this.parseAndroidBoolean(values.get('bookshelfListCoverCenter'));
     if (bookshelfListCoverCenter !== undefined) { merged.bookshelfListCoverCenter = bookshelfListCoverCenter; }
-    const bookshelfListIntroBelowContent = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfListIntroBelowContent'));
+    const bookshelfListIntroBelowContent = this.parseAndroidBoolean(values.get('bookshelfListIntroBelowContent'));
     if (bookshelfListIntroBelowContent !== undefined) { merged.bookshelfListIntroBelowContent = bookshelfListIntroBelowContent; }
-    const bookshelfShowIntro = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowIntro'));
+    const bookshelfShowIntro = this.parseAndroidBoolean(values.get('bookshelfShowIntro'));
     if (bookshelfShowIntro !== undefined) { merged.bookshelfShowIntro = bookshelfShowIntro; }
-    const bookshelfShowLatestChapter = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowLatestChapter'));
+    const bookshelfShowLatestChapter = this.parseAndroidBoolean(values.get('bookshelfShowLatestChapter'));
     if (bookshelfShowLatestChapter !== undefined) { merged.bookshelfShowLatestChapter = bookshelfShowLatestChapter; }
-    const bookshelfIntroMaxLines = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfIntroMaxLines'));
+    const bookshelfIntroMaxLines = this.parseAndroidInt(values.get('bookshelfIntroMaxLines'));
     if (bookshelfIntroMaxLines !== undefined) { merged.bookshelfIntroMaxLines = bookshelfIntroMaxLines; }
-    const showBookIntro = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showBookIntro'));
+    const showBookIntro = this.parseAndroidBoolean(values.get('showBookIntro'));
     if (showBookIntro !== undefined) { merged.showBookIntro = showBookIntro; }
-    const bookshelfSearchActionDirectToSearch = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfSearchActionDirectToSearch'));
+    const bookshelfSearchActionDirectToSearch = this.parseAndroidBoolean(values.get('bookshelfSearchActionDirectToSearch'));
     if (bookshelfSearchActionDirectToSearch !== undefined) { merged.bookshelfSearchActionDirectToSearch = bookshelfSearchActionDirectToSearch; }
-    const showBookshelfFastScroller = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showBookshelfFastScroller'));
+    const showBookshelfFastScroller = this.parseAndroidBoolean(values.get('showBookshelfFastScroller'));
     if (showBookshelfFastScroller !== undefined) { merged.showBookshelfFastScroller = showBookshelfFastScroller; }
-    const autoRefreshBook = BookshelfLayoutRepository.parseAndroidBoolean(values.get('auto_refresh'));
+    const autoRefreshBook = this.parseAndroidBoolean(values.get('auto_refresh'));
     if (autoRefreshBook !== undefined) { merged.autoRefreshBook = autoRefreshBook; }
     const saveTabPosition = values.get('bookshelfSelectedGroupId');
     if (saveTabPosition !== undefined) { merged.saveTabPosition = saveTabPosition; }
-    const bookshelfLayoutModeLandscape = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelf_layout_landscape'));
+    const bookshelfLayoutModeLandscape = this.parseAndroidInt(values.get('bookshelf_layout_landscape'));
     if (bookshelfLayoutModeLandscape !== undefined) { merged.bookshelfLayoutModeLandscape = bookshelfLayoutModeLandscape; }
-    const bookshelfLayoutGridLandscape = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfLayoutGridLandscape'));
+    const bookshelfLayoutGridLandscape = this.parseAndroidInt(values.get('bookshelfLayoutGridLandscape'));
     if (bookshelfLayoutGridLandscape !== undefined) { merged.bookshelfLayoutGridLandscape = bookshelfLayoutGridLandscape; }
-    const bookshelfLayoutListLandscape = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfLayoutListLandscape'));
+    const bookshelfLayoutListLandscape = this.parseAndroidInt(values.get('bookshelfLayoutListLandscape'));
     if (bookshelfLayoutListLandscape !== undefined) { merged.bookshelfLayoutListLandscape = bookshelfLayoutListLandscape; }
-    const bookshelfFolderLayoutModePortrait = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfFolderLayoutModePortrait'));
+    const bookshelfFolderLayoutModePortrait = this.parseAndroidInt(values.get('bookshelfFolderLayoutModePortrait'));
     if (bookshelfFolderLayoutModePortrait !== undefined) { merged.bookshelfFolderLayoutModePortrait = bookshelfFolderLayoutModePortrait; }
-    const bookshelfFolderLayoutModeLandscape = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfFolderLayoutModeLandscape'));
+    const bookshelfFolderLayoutModeLandscape = this.parseAndroidInt(values.get('bookshelfFolderLayoutModeLandscape'));
     if (bookshelfFolderLayoutModeLandscape !== undefined) { merged.bookshelfFolderLayoutModeLandscape = bookshelfFolderLayoutModeLandscape; }
-    const bookshelfFolderLayoutGridPortrait = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfFolderLayoutGridPortrait'));
+    const bookshelfFolderLayoutGridPortrait = this.parseAndroidInt(values.get('bookshelfFolderLayoutGridPortrait'));
     if (bookshelfFolderLayoutGridPortrait !== undefined) { merged.bookshelfFolderLayoutGridPortrait = bookshelfFolderLayoutGridPortrait; }
-    const bookshelfFolderLayoutGridLandscape = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfFolderLayoutGridLandscape'));
+    const bookshelfFolderLayoutGridLandscape = this.parseAndroidInt(values.get('bookshelfFolderLayoutGridLandscape'));
     if (bookshelfFolderLayoutGridLandscape !== undefined) { merged.bookshelfFolderLayoutGridLandscape = bookshelfFolderLayoutGridLandscape; }
-    const bookshelfFolderLayoutListPortrait = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfFolderLayoutListPortrait'));
+    const bookshelfFolderLayoutListPortrait = this.parseAndroidInt(values.get('bookshelfFolderLayoutListPortrait'));
     if (bookshelfFolderLayoutListPortrait !== undefined) { merged.bookshelfFolderLayoutListPortrait = bookshelfFolderLayoutListPortrait; }
-    const bookshelfFolderLayoutListLandscape = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfFolderLayoutListLandscape'));
+    const bookshelfFolderLayoutListLandscape = this.parseAndroidInt(values.get('bookshelfFolderLayoutListLandscape'));
     if (bookshelfFolderLayoutListLandscape !== undefined) { merged.bookshelfFolderLayoutListLandscape = bookshelfFolderLayoutListLandscape; }
-    const bookshelfGroupListStyle = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfGroupListStyle'));
+    const bookshelfGroupListStyle = this.parseAndroidInt(values.get('bookshelfGroupListStyle'));
     if (bookshelfGroupListStyle !== undefined) { merged.bookshelfGroupListStyle = bookshelfGroupListStyle; }
-    const bookshelfGroupCoverCount = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfGroupCoverCount'));
+    const bookshelfGroupCoverCount = this.parseAndroidInt(values.get('bookshelfGroupCoverCount'));
     if (bookshelfGroupCoverCount !== undefined) { merged.bookshelfGroupCoverCount = bookshelfGroupCoverCount; }
-    const bookshelfRefreshingLimit = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfRefreshingLimit'));
+    const bookshelfRefreshingLimit = this.parseAndroidInt(values.get('bookshelfRefreshingLimit'));
     if (bookshelfRefreshingLimit !== undefined) { merged.bookshelfRefreshingLimit = bookshelfRefreshingLimit; }
-    const shouldShowExpandButton = BookshelfLayoutRepository.parseAndroidBoolean(values.get('shouldShowExpandButton'));
+    const shouldShowExpandButton = this.parseAndroidBoolean(values.get('shouldShowExpandButton'));
     if (shouldShowExpandButton !== undefined) { merged.showBookshelfTabMenu = shouldShowExpandButton; }
-    const bookshelfShowTag = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowTag'));
+    const bookshelfShowTag = this.parseAndroidBoolean(values.get('bookshelfShowTag'));
     if (bookshelfShowTag !== undefined) { merged.bookshelfShowTag = bookshelfShowTag; }
-    const bookshelfShowCustomTags = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowCustomTags'));
+    const bookshelfShowCustomTags = this.parseAndroidBoolean(values.get('bookshelfShowCustomTags'));
     if (bookshelfShowCustomTags !== undefined) { merged.bookshelfShowCustomTags = bookshelfShowCustomTags; }
-    const bookshelfShowSourceTags = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowSourceTags'));
+    const bookshelfShowSourceTags = this.parseAndroidBoolean(values.get('bookshelfShowSourceTags'));
     if (bookshelfShowSourceTags !== undefined) { merged.bookshelfShowSourceTags = bookshelfShowSourceTags; }
-    const bookshelfShowWordCount = BookshelfLayoutRepository.parseAndroidBoolean(values.get('bookshelfShowWordCount'));
+    const bookshelfShowWordCount = this.parseAndroidBoolean(values.get('bookshelfShowWordCount'));
     if (bookshelfShowWordCount !== undefined) { merged.bookshelfShowWordCount = bookshelfShowWordCount; }
-    const showUnread = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showUnread'));
+    const showUnread = this.parseAndroidBoolean(values.get('showUnread'));
     if (showUnread !== undefined) { merged.showUnread = showUnread; }
-    const showUnreadNew = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showUnreadNew'));
+    const showUnreadNew = this.parseAndroidBoolean(values.get('showUnreadNew'));
     if (showUnreadNew !== undefined) { merged.showUnreadNew = showUnreadNew; }
-    const showWaitUpCount = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showWaitUpCount'));
+    const showWaitUpCount = this.parseAndroidBoolean(values.get('showWaitUpCount'));
     if (showWaitUpCount !== undefined) { merged.showWaitUpCount = showWaitUpCount; }
-    const showBookCount = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showBookCount'));
+    const showBookCount = this.parseAndroidBoolean(values.get('showBookCount'));
     if (showBookCount !== undefined) { merged.showBookCount = showBookCount; }
-    const showLastUpdateTime = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showLastUpdateTime'));
+    const showLastUpdateTime = this.parseAndroidBoolean(values.get('showLastUpdateTime'));
     if (showLastUpdateTime !== undefined) { merged.showLastUpdateTime = showLastUpdateTime; }
-    const showTip = BookshelfLayoutRepository.parseAndroidBoolean(values.get('showTip'));
+    const showTip = this.parseAndroidBoolean(values.get('showTip'));
     if (showTip !== undefined) { merged.showTip = showTip; }
     const customTagColors = values.get('customTagColors');
     if (customTagColors !== undefined) { merged.customTagColorsJson = customTagColors; }
-    const enableCustomTagColors = BookshelfLayoutRepository.parseAndroidBoolean(values.get('enableCustomTagColors'));
+    const enableCustomTagColors = this.parseAndroidBoolean(values.get('enableCustomTagColors'));
     if (enableCustomTagColors !== undefined) { merged.enableCustomTagColors = enableCustomTagColors; }
-    const bookshelfUpdateLimit = BookshelfLayoutRepository.parseAndroidInt(values.get('bookshelfUpdateLimit'));
+    const bookshelfUpdateLimit = this.parseAndroidInt(values.get('bookshelfUpdateLimit'));
     if (bookshelfUpdateLimit !== undefined) { merged.bookshelfRefreshingLimit = bookshelfUpdateLimit; }
     return merged;
   }
 
   /** 把当前设置转成写进 config.xml 的键值对，供备份使用。 */
-  static toAndroidValues(settings: BookshelfLayoutSettings): Map<string, string> {
+  toAndroidValues(settings: BookshelfLayoutSettings): Map<string, string> {
     const values = new Map<string, string>();
     values.set('bookGroupStyle', `${settings.bookGroupStyle}`);
     values.set('hideEmptyGroups', `${settings.hideEmptyGroups}`);
@@ -396,34 +396,34 @@ export class BookshelfLayoutRepository {
     return values;
   }
 
-  private static async readInt(
+  private async readInt(
     store: preferences.Preferences, key: string, fallback: number
   ): Promise<number> {
     const value = await store.get(key, fallback);
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
-  private static async readBoolean(
+  private async readBoolean(
     store: preferences.Preferences, key: string, fallback: boolean
   ): Promise<boolean> {
     const value = await store.get(key, fallback);
     return typeof value === 'boolean' ? value : fallback;
   }
 
-  private static async readString(
+  private async readString(
     store: preferences.Preferences, key: string, fallback: string
   ): Promise<string> {
     const value = await store.get(key, fallback);
     return typeof value === 'string' ? value : fallback;
   }
 
-  private static parseAndroidInt(raw: string | undefined): number | undefined {
+  private parseAndroidInt(raw: string | undefined): number | undefined {
     if (raw === undefined) { return undefined; }
     const value = Number(raw);
     return Number.isInteger(value) ? value : undefined;
   }
 
-  private static parseAndroidBoolean(raw: string | undefined): boolean | undefined {
+  private parseAndroidBoolean(raw: string | undefined): boolean | undefined {
     if (raw === undefined) { return undefined; }
     const value = raw.toLowerCase();
     if (value === 'true') { return true; }

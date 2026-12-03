@@ -3,6 +3,7 @@ import { BookGroup } from '../model/BookGroup';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { BookGroupRepository } from './BookGroupRepository';
 import { BookRepository } from './BookRepository';
+import { appContainer } from '../di/AppContainer';
 
 interface CompiledTagRule {
   groupName: string;
@@ -30,7 +31,7 @@ interface CompiledTagRule {
 export class TagGroupRuleSync {
   static async apply(books: Book[], rules: TagGroupRule[]): Promise<Book[]> {
     if (rules.length === 0) { return []; }
-    const known = BookGroupRepository.getAll();
+    const known = appContainer().bookGroup.getAll();
     const compiled: CompiledTagRule[] = [];
     for (const rule of rules) {
       if (!known.some((group: BookGroup) => group.groupName === rule.groupName)) { continue; }
@@ -58,7 +59,7 @@ export class TagGroupRuleSync {
       // 只加不减：保留手动分组，只把命中的分组追加进去。上游同款注释：
       // "Tag rules only add matching groups; manually assigned groups are preserved."
       const nextNames = current.concat(added);
-      const next = BookRepository.copyBook(book);
+      const next = appContainer().book.copyBook(book);
       next.groupNames = nextNames;
       next.groupName = nextNames.join('、');
       changed.push(next);

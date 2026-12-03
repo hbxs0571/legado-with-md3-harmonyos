@@ -15,6 +15,7 @@ import { BookSourceRuntime } from './BookSourceRuntime';
 import { SearchBookItem } from './SourceModels';
 import { WebBookService } from './WebBookService';
 import { AppLog } from '../lib/AppLog';
+import { appContainer } from '../di/AppContainer';
 
 /** 一个关联书籍模块，对齐上游 `RelatedBooks.Module`。 */
 export interface RelatedBooksModule {
@@ -59,7 +60,7 @@ export class RelatedBooksService {
    * 本地引擎投影会丢掉这个字段，所以直接读实体列（批1 起 `ruleBookInfo` 是独立列，存 JSON 文本）。
    */
   static relatedBooksJson(sourceUrl: string): string {
-    const all: LocalBookSource[] = BookSourceRepository.getAll();
+    const all: LocalBookSource[] = appContainer().bookSource.getAll();
     for (const local of all) {
       if (local.bookSourceUrl !== sourceUrl) {
         continue;

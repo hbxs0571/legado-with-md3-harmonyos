@@ -12,6 +12,7 @@ import { VoicePoolRepository, VoicePool } from '../../data/VoicePoolRepository';
 import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 import { RegexCastStore } from './RegexCastStore';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 正则角色的 JSON 导入导出，逐条对应上游
@@ -153,8 +154,8 @@ export async function saveRegexCastText(context: Context, text: string): Promise
 
 /** 把本机全部规则与分组序列化成 JSON（上游 `exportJson()`）。 */
 export async function exportRegexCastJson(context: Context): Promise<string> {
-  const groups = await RegexCastRepository.getGroups(context);
-  const rules = await RegexCastRepository.all(context);
+  const groups = await appContainer().regexCast.getGroups(context);
+  const rules = await appContainer().regexCast.all(context);
   const names = await RegexCastStore.names(context);
   const groupDtos: TransferGroup[] = [];
   for (let index = 0; index < groups.length; index++) {
@@ -255,7 +256,7 @@ export async function importRegexCastJson(context: Context,
   }
   const targets = await readLocalTargets(context);
   const groupMap = await importGroups(context, groupDtos);
-  const localRules = await RegexCastRepository.all(context);
+  const localRules = await appContainer().regexCast.all(context);
   let nextOrder = 1;
   const taken: Set<string> = new Set<string>();
   for (let index = 0; index < localRules.length; index++) {
@@ -313,7 +314,7 @@ export async function importRegexCastJson(context: Context,
           // 音色名不唯一：优先取「在这个池里」的那个，找不到才退回全局第一个。
           let picked = candidates[0];
           if (poolId.length > 0) {
-            const members = await VoicePoolRepository.getMembers(context, poolId);
+            const members = await appContainer().voicePool.getMembers(context, poolId);
             for (let cursor = 0; cursor < candidates.length; cursor++) {
               const candidate = candidates[cursor];
               let hit = false;
@@ -355,7 +356,7 @@ export async function importRegexCastJson(context: Context,
       updatedAt: now
     };
     nextOrder++;
-    await RegexCastRepository.insert(context, rule);
+    await appContainer().regexCast.insert(context, rule);
     rulesAdded++;
   }
   return {
@@ -379,7 +380,7 @@ async function importGroups(context: Context,
   if (dtos.length === 0) {
     return result;
   }
-  const library = await RegexCastRepository.getGroups(context);
+  const library = await appContainer().regexCast.getGroups(context);
   const byParentName: Map<string, string> = new Map<string, string>();
   for (let index = 0; index < library.length; index++) {
     const group = library[index];
@@ -444,7 +445,7 @@ async function importGroups(context: Context,
 /** 读本机声音目标索引（上游 `readLocalTargets()`）。 */
 async function readLocalTargets(context: Context): Promise<LocalTargets> {
   const voiceIdsByName: Map<string, string[]> = new Map<string, string[]>();
-  const voices: ReadAloudVoice[] = ReadAloudVoiceRepository.getAll();
+  const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
   for (let index = 0; index < voices.length; index++) {
     const voice = voices[index];
     if (voice === undefined) {
@@ -458,7 +459,7 @@ async function readLocalTargets(context: Context): Promise<LocalTargets> {
     }
   }
   const rolePoolIds: Map<string, string> = new Map<string, string>();
-  const voicePools: VoicePool[] = await VoicePoolRepository.getAll(context);
+  const voicePools: VoicePool[] = await appContainer().voicePool.getAll(context);
   for (let index = 0; index < voicePools.length; index++) {
     const pool = voicePools[index];
     if (pool !== undefined) {
@@ -466,7 +467,7 @@ async function readLocalTargets(context: Context): Promise<LocalTargets> {
     }
   }
   const bgmPoolIds: Map<string, string> = new Map<string, string>();
-  const bgmPools = await BgmPoolRepository.getPools(context);
+  const bgmPools = await appContainer().bgmPool.getPools(context);
   for (let index = 0; index < bgmPools.length; index++) {
     const pool = bgmPools[index];
     if (pool !== undefined) {
@@ -474,7 +475,7 @@ async function readLocalTargets(context: Context): Promise<LocalTargets> {
     }
   }
   const trackIds: Map<string, string> = new Map<string, string>();
-  const tracks: BgmTrack[] = await BgmPoolRepository.getAll(context);
+  const tracks: BgmTrack[] = await appContainer().bgmPool.getAll(context);
   for (let index = 0; index < tracks.length; index++) {
     const track = tracks[index];
     if (track !== undefined) {

@@ -26,6 +26,7 @@ import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { MarkdownIntro } from '../MarkdownIntro';
 import { AppLog, AppLogEntry } from '../../lib/AppLog';
+import { appContainer } from '../../di/AppContainer';
 
 /** 表单项的本地可变副本（引擎 BookSourceLoginItem 字段只读投影到 state）。 */
 class FormItem {
@@ -329,7 +330,7 @@ export struct SourceLoginSheet {
    */
   private readItemStyles(): Map<string, FormItemStyle> {
     const result = new Map<string, FormItemStyle>();
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     let loginUi = '';
     for (const source of all) {
       if (source.bookSourceUrl === this.sourceUrl) {

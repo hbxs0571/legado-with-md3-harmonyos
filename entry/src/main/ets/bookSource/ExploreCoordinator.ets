@@ -7,6 +7,7 @@ import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { ExploreMenuParser, ExploreMenu } from './ExploreMenuParser';
 import { SearchBookItem } from './SourceModels';
+import { appContainer } from '../di/AppContainer';
 
 export interface ExploreOutcome {
   sourceUrl: string;
@@ -18,7 +19,7 @@ export class ExploreCoordinator {
   /** 有发现能力的源：启用发现 + exploreUrl 非空（上游 enabledExplore && exploreUrl）。 */
   static getExploreSources(): BookSource[] {
     const result: BookSource[] = [];
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const local of all) {
       if (!local.enabledExplore) { continue; }
       const src = LegadoSourceMapper.fromLocal(local);
@@ -37,7 +38,7 @@ export class ExploreCoordinator {
    */
   static getLocalExploreSources(): LocalBookSource[] {
     const result: LocalBookSource[] = [];
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const local of all) {
       if (!local.enabledExplore) { continue; }
       const src = LegadoSourceMapper.fromLocal(local);

@@ -18,6 +18,7 @@ import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../model/AiAssi
 import { AiGenerationParams, AiModelConfig, AiProviderConfig, AI_CAPABILITY_STREAMING,
   AI_CAPABILITY_TOOLS, AI_CAPABILITY_REASONING, AI_CAPABILITY_VISION, AI_REASONING_MEDIUM,
   aiDefaultGenerationParams, aiMergeGenerationParams } from '../model/AiGeneration';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游三个固定预设行的 id（`AiProfileRepository` 的 companion object）。 */
 export const AI_DEFAULT_TRANSLATE_PRESET_ID: string = 'default_translate_chapter';
@@ -285,11 +286,11 @@ function toModelConfig(model: AiModelProfile, provider: AiProviderProfile): AiMo
 
 /** 上游 `AiTaskPreset.toConfig()`：模型 + 服务商 + 三级参数合并。 */
 async function toPresetConfig(context: Context, preset: AiTaskPreset): Promise<AiTaskPresetConfig | undefined> {
-  const model = await AiRepository.getModel(context, preset.modelProfileId);
+  const model = await appContainer().ai.getModel(context, preset.modelProfileId);
   if (model === undefined) {
     return undefined;
   }
-  const provider = await AiRepository.getProvider(context, model.providerId);
+  const provider = await appContainer().ai.getProvider(context, model.providerId);
   if (provider === undefined) {
     return undefined;
   }
@@ -317,7 +318,7 @@ async function followCurrentDefaultModel(context: Context,
     preset.id === AI_DEFAULT_CHAT_PRESET_ID) {
     return preset;
   }
-  const current = await AiRepository.getTaskPreset(context, AI_DEFAULT_TRANSLATE_PRESET_ID);
+  const current = await appContainer().ai.getTaskPreset(context, AI_DEFAULT_TRANSLATE_PRESET_ID);
   const currentModelId = current === undefined ? '' : current.modelProfileId;
   if (currentModelId.length === 0 || preset.modelProfileId === currentModelId) {
     return preset;
@@ -336,15 +337,22 @@ async function followCurrentDefaultModel(context: Context,
     createdAt: preset.createdAt,
     updatedAt: Date.now()
   };
-  await AiRepository.saveTaskPreset(context, updated);
+  await appContainer().ai.saveTaskPreset(context, updated);
   return updated;
 }
 
 /** AI 配置仓储：对齐上游 `AiProfileRepository` 的公开方法面。 */
 export class AiProfileRepository {
+  private readonly ai: AiRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(ai: AiRepository) {
+    this.ai = ai;
+  }
+
   /** 上游 `getTaskPreset(taskType)`：取该任务类型的默认预设并组装成请求形状。 */
-  static async getTaskPreset(context: Context, taskType: string): Promise<AiTaskPresetConfig | undefined> {
-    const preset = await AiRepository.getDefaultTaskPreset(context, taskType);
+  async getTaskPreset(context: Context, taskType: string): Promise<AiTaskPresetConfig | undefined> {
+    const preset = await this.ai.getDefaultTaskPreset(context, taskType);
     if (preset === undefined) {
       return undefined;
     }
@@ -353,13 +361,13 @@ export class AiProfileRepository {
   }
 
   /** 上游 `getProviderApiKey(providerId)`。 */
-  static async getProviderApiKey(context: Context, providerId: string): Promise<string> {
-    const provider = await AiRepository.getProvider(context, providerId);
+  async getProviderApiKey(context: Context, providerId: string): Promise<string> {
+    const provider = await this.ai.getProvider(context, providerId);
     return provider === undefined ? '' : provider.apiKey;
   }
 
   /** 上游 `saveProvider(draft)`：空 apiKey 表示「不改」，沿用库里已有的 key。 */
-  static async saveProvider(context: Context, providerName: string, protocol: string, baseUrl: string,
+  async saveProvider(context: Context, providerName: string, protocol: string, baseUrl: string,
     apiKey: string, modelsUrl: string | undefined, customHeaders: Record<string, string>,
     providerId?: string): Promise<AiProviderProfile> {
     if (providerName.trim().length === 0) {
@@ -370,7 +378,7 @@ export class AiProfileRepository {
     }
     const resolvedId = providerId !== undefined && providerId.trim().length > 0
       ? providerId : newAiId('provider');
-    const existing = await AiRepository.getProvider(context, resolvedId);
+    const existing = await this.ai.getProvider(context, resolvedId);
     const resolvedApiKey = apiKey.trim().length > 0 ? apiKey : (existing === undefined ? '' : existing.apiKey);
     const now = Date.now();
     const provider: AiProviderProfile = {
@@ -392,12 +400,12 @@ export class AiProfileRepository {
       createdAt: existing === undefined ? now : existing.createdAt,
       updatedAt: now
     };
-    await AiRepository.saveProvider(context, provider);
+    await this.ai.saveProvider(context, provider);
     return provider;
   }
 
   /** 上游 `saveModel(draft)`：主键按「服务商 + 模型 id」稳定生成，重复保存不新增行。 */
-  static async saveModel(context: Context, providerId: string, modelId: string, modelName: string,
+  async saveModel(context: Context, providerId: string, modelId: string, modelName: string,
     contextWindow: number, maxOutputTokens: number, temperature: number | undefined,
     reasoningLevel: string, modelProfileId?: string): Promise<AiModelProfile> {
     if (providerId.trim().length === 0) {
@@ -406,13 +414,13 @@ export class AiProfileRepository {
     if (modelId.trim().length === 0) {
       throw new Error('Model is required');
     }
-    const provider = await AiRepository.getProvider(context, providerId);
+    const provider = await this.ai.getProvider(context, providerId);
     if (provider === undefined) {
       throw new Error('Provider is required');
     }
     const resolvedId = modelProfileId !== undefined && modelProfileId.trim().length > 0
       ? modelProfileId : aiStableModelId(providerId, modelId);
-    const existing = await AiRepository.getModel(context, resolvedId);
+    const existing = await this.ai.getModel(context, resolvedId);
     const now = Date.now();
     const params: AiGenerationParams = {
       temperature: temperature,
@@ -432,14 +440,14 @@ export class AiProfileRepository {
       createdAt: existing === undefined ? now : existing.createdAt,
       updatedAt: now
     };
-    await AiRepository.saveModel(context, model);
+    await this.ai.saveModel(context, model);
     return model;
   }
 
   /** 上游 `importProviderModels(providerId, models)`：拉到的模型逐个落库，已存在的保留原有配置。 */
-  static async importProviderModels(context: Context, providerId: string,
+  async importProviderModels(context: Context, providerId: string,
     models: AiAvailableModelInput[]): Promise<AiModelProfile[]> {
-    const provider = await AiRepository.getProvider(context, providerId);
+    const provider = await this.ai.getProvider(context, providerId);
     if (provider === undefined) {
       throw new Error('Provider is required');
     }
@@ -453,7 +461,7 @@ export class AiProfileRepository {
       }
       seen.push(available.id);
       const modelProfileId = aiStableModelId(providerId, available.id);
-      const existing = await AiRepository.getModel(context, modelProfileId);
+      const existing = await this.ai.getModel(context, modelProfileId);
       const defaultParams: AiGenerationParams = existing === undefined
         ? { reasoningLevel: AI_REASONING_MEDIUM }
         : aiParseGenerationParams(existing.defaultParamsJson);
@@ -475,27 +483,27 @@ export class AiProfileRepository {
         createdAt: existing === undefined ? now : existing.createdAt,
         updatedAt: now
       };
-      await AiRepository.saveModel(context, model);
+      await this.ai.saveModel(context, model);
       saved.push(model);
     }
     return saved;
   }
 
   /** 上游 `setDefaultModel(modelProfileId)`：写三个 canonical 预设 + 其余预设跟随。 */
-  static async setDefaultModel(context: Context, modelProfileId: string): Promise<void> {
-    const model = await AiRepository.getModel(context, modelProfileId);
+  async setDefaultModel(context: Context, modelProfileId: string): Promise<void> {
+    const model = await this.ai.getModel(context, modelProfileId);
     if (model === undefined) {
       throw new Error('Model is required');
     }
     const params = aiParseGenerationParams(model.defaultParamsJson);
-    await AiProfileRepository.saveDefaultPresets(context, modelProfileId, params);
+    await this.saveDefaultPresets(context, modelProfileId, params);
   }
 
   /** 上游 `saveDefaultPresets`：三行 canonical 预设 + 其余行跟随当前模型。 */
-  static async saveDefaultPresets(context: Context, modelProfileId: string,
+  async saveDefaultPresets(context: Context, modelProfileId: string,
     params: AiGenerationParams): Promise<void> {
     const now = Date.now();
-    const existingTranslate = await AiRepository.getTaskPreset(context, AI_DEFAULT_TRANSLATE_PRESET_ID);
+    const existingTranslate = await this.ai.getTaskPreset(context, AI_DEFAULT_TRANSLATE_PRESET_ID);
     const translatePreset: AiTaskPreset = {
       id: AI_DEFAULT_TRANSLATE_PRESET_ID,
       taskType: 'translate_chapter',
@@ -510,9 +518,9 @@ export class AiProfileRepository {
       createdAt: existingTranslate === undefined ? now : existingTranslate.createdAt,
       updatedAt: now
     };
-    await AiRepository.saveTaskPreset(context, translatePreset);
+    await this.ai.saveTaskPreset(context, translatePreset);
 
-    const existingSummary = await AiRepository.getTaskPreset(context, AI_DEFAULT_SUMMARY_PRESET_ID);
+    const existingSummary = await this.ai.getTaskPreset(context, AI_DEFAULT_SUMMARY_PRESET_ID);
     const summaryPreset: AiTaskPreset = {
       id: AI_DEFAULT_SUMMARY_PRESET_ID,
       taskType: 'summarize_chapter',
@@ -530,9 +538,9 @@ export class AiProfileRepository {
       createdAt: existingSummary === undefined ? now : existingSummary.createdAt,
       updatedAt: now
     };
-    await AiRepository.saveTaskPreset(context, summaryPreset);
+    await this.ai.saveTaskPreset(context, summaryPreset);
 
-    const existingChat = await AiRepository.getTaskPreset(context, AI_DEFAULT_CHAT_PRESET_ID);
+    const existingChat = await this.ai.getTaskPreset(context, AI_DEFAULT_CHAT_PRESET_ID);
     const chatPreset: AiTaskPreset = {
       id: AI_DEFAULT_CHAT_PRESET_ID,
       taskType: 'chat',
@@ -547,11 +555,11 @@ export class AiProfileRepository {
       createdAt: existingChat === undefined ? now : existingChat.createdAt,
       updatedAt: now
     };
-    await AiRepository.saveTaskPreset(context, chatPreset);
+    await this.ai.saveTaskPreset(context, chatPreset);
 
     // 「我选的 AI」是全局选择：其余任务类型没有各自的模型选择界面，
     // 这里把它们全部对齐到当前模型，否则会永远停在第一次落库时的快照上。
-    const allPresets = await AiRepository.loadTaskPresets(context);
+    const allPresets = await this.ai.loadTaskPresets(context);
     for (let index = 0; index < allPresets.length; index++) {
       const preset = allPresets[index];
       if (preset === undefined) {
@@ -575,14 +583,14 @@ export class AiProfileRepository {
         createdAt: preset.createdAt,
         updatedAt: now
       };
-      await AiRepository.saveTaskPreset(context, updated);
+      await this.ai.saveTaskPreset(context, updated);
     }
   }
 
   /** 上游 `saveTaskPreset(taskType, promptTemplate, temperature, maxOutputTokens)`。 */
-  static async saveTaskPreset(context: Context, taskType: string, promptTemplate: string,
+  async saveTaskPreset(context: Context, taskType: string, promptTemplate: string,
     temperature: number, maxOutputTokens: number): Promise<void> {
-    const existing = await AiRepository.getDefaultTaskPreset(context, taskType);
+    const existing = await this.ai.getDefaultTaskPreset(context, taskType);
     let presetId = existing === undefined ? '' : existing.id;
     if (presetId.length === 0) {
       if (taskType === 'translate_chapter') {
@@ -595,7 +603,7 @@ export class AiProfileRepository {
         presetId = newAiId('preset');
       }
     }
-    const models = await AiRepository.loadModels(context);
+    const models = await this.ai.loadModels(context);
     const firstModelId = models.length > 0 ? models[0].id : '';
     const modelProfileId = existing !== undefined && existing.modelProfileId.length > 0
       ? existing.modelProfileId : firstModelId;
@@ -621,18 +629,18 @@ export class AiProfileRepository {
       createdAt: existing === undefined ? now : existing.createdAt,
       updatedAt: now
     };
-    await AiRepository.saveTaskPreset(context, preset);
+    await this.ai.saveTaskPreset(context, preset);
   }
 
   /** 上游 `deleteProvider(providerId)`：先删该服务商下的模型，再删服务商。 */
-  static async deleteProvider(context: Context, providerId: string): Promise<void> {
-    await AiRepository.deleteModelsByProvider(context, providerId);
-    await AiRepository.deleteProvider(context, providerId);
+  async deleteProvider(context: Context, providerId: string): Promise<void> {
+    await this.ai.deleteModelsByProvider(context, providerId);
+    await this.ai.deleteProvider(context, providerId);
   }
 
   /** 上游 `deleteModel(modelId)`。 */
-  static async deleteModel(context: Context, modelId: string): Promise<void> {
-    await AiRepository.deleteModel(context, modelId);
+  async deleteModel(context: Context, modelId: string): Promise<void> {
+    await this.ai.deleteModel(context, modelId);
   }
 }
 

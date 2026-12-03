@@ -6,6 +6,7 @@ import { HttpTts } from '../../../main/ets/model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP } from '../../../main/ets/model/ReadAloudVoice';
 import { ReadAloudAudioRepository } from '../../../main/ets/data/ReadAloudAudioRepository';
 import { HttpTtsPlayer } from '../../../main/ets/readaloud/HttpTtsPlayer';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
  * 跨章音频预合成（`audioPreDownloadNum`）的缓存链校验。
@@ -145,7 +146,7 @@ export default function readAloudPreSynthesisTest(): void {
       try {
         // 上游 `hasSpeakFile` 有意把 2160 字节的占位排除在外：合成失败留下的空壳
         // 一旦被当成命中，那一句就永远只有空白，而且不会重试。
-        ReadAloudAudioRepository.writeSilentPlaceholder(path);
+        appContainer().readAloudAudio.writeSilentPlaceholder(path);
         expect(fs.statSync(path).size).assertEqual(2160);
         expect(HttpTtsPlayer.preloadedAudio(context, source, voice, TEST_RATE, TEST_TEXT)).assertEqual('');
         console.info('[PreSynthTest] 占位被正确拒绝');

@@ -13,6 +13,7 @@
  * 另补 `putDebug`（上游 AppLog.kt:66-70）：受「记录日志」开关门控，供调试类日志使用。
  */
 import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 一条日志。字段与上游 Triple<Long, String, Throwable?> 一一对应。 */
 export class AppLogEntry {
@@ -64,7 +65,7 @@ export class AppLog {
    * 开关落盘在 OtherSettingsRepository（键 recordLog，上游 PreferKey.kt:70）。
    */
   static putDebug(message: string, throwable?: Error): void {
-    if (!OtherSettingsRepository.get().recordLog) {
+    if (!appContainer().otherSettings.get().recordLog) {
       return;
     }
     AppLog.put(message, throwable);

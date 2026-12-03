@@ -20,6 +20,7 @@ import { AppGlyph } from '../components/AppGlyph';
 import { MarkdownIntro } from '../components/MarkdownIntro';
 // fadingEdge 的渐变宽度用 LengthMetrics.vp(16) 传，对齐上游 gradientWidth = 16.dp。
 import { LengthMetrics } from '@kit.ArkUI';
+import { appContainer } from '../di/AppContainer';
 
 /** 示例项（具名接口，ArkTS 禁匿名对象字面量）。 */
 interface DebugExample {
@@ -154,7 +155,7 @@ export struct BookSourceDebugPage {
    * 导致进页后 FAB 只弹「调试内容不能为空」。
    */
   private loadSource(): void {
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     let src: BookSource | undefined = undefined;
     for (const item of all) {
       if (item.bookSourceUrl === this.sourceUrl) {

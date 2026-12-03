@@ -17,6 +17,7 @@ import {
   CoverAlbumItem, CoverAlbumImageItem, CoverAlbumRepository
 } from '../data/CoverAlbumRepository';
 import { BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 封面设置页。
@@ -83,11 +84,11 @@ export struct AppCoverSettingsPage {
   private settingsScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    this.settings = copyCoverSettings(CoverSettingsRepository.get());
-    this.loadRuleIntoDraft(CoverRuleRepository.get());
+    this.settings = copyCoverSettings(appContainer().coverSettings.get());
+    this.loadRuleIntoDraft(appContainer().coverRule.get());
     // 缓存先给一帧，再异步从磁盘刷新（Index 启动时也会先灌一次缓存）。
-    this.albums = CoverAlbumRepository.getAlbums();
-    this.selectedAlbumId = CoverAlbumRepository.getSelection();
+    this.albums = appContainer().coverAlbum.getAlbums();
+    this.selectedAlbumId = appContainer().coverAlbum.getSelection();
     this.refreshAlbums();
   }
 
@@ -152,7 +153,7 @@ export struct AppCoverSettingsPage {
 
   /** 打开规则 sheet：把仓储里的当前值复制进草稿，编辑不落库。 */
   private openRuleSheet(): void {
-    this.loadRuleIntoDraft(CoverRuleRepository.get());
+    this.loadRuleIntoDraft(appContainer().coverRule.get());
     this.activeSheet = 'rule';
   }
 
@@ -183,9 +184,9 @@ export struct AppCoverSettingsPage {
     draft.searchUrl = this.ruleSearchUrl;
     draft.coverRule = this.ruleExpression;
     if (isDefaultCoverRule(draft)) {
-      await CoverRuleRepository.del(context);
+      await appContainer().coverRule.del(context);
     } else {
-      await CoverRuleRepository.save(context, draft);
+      await appContainer().coverRule.save(context, draft);
     }
     this.activeSheet = '';
   }
@@ -194,8 +195,8 @@ export struct AppCoverSettingsPage {
   private async refreshAlbums(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const items = await CoverAlbumRepository.load(context);
-    const selection = await CoverAlbumRepository.loadSelection(context);
+    const items = await appContainer().coverAlbum.load(context);
+    const selection = await appContainer().coverAlbum.loadSelection(context);
     this.albums = items;
     this.selectedAlbumId = selection;
   }
@@ -217,7 +218,7 @@ export struct AppCoverSettingsPage {
   private async selectAlbum(albumId: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await CoverAlbumRepository.setSelection(context, albumId);
+    await appContainer().coverAlbum.setSelection(context, albumId);
     await this.refreshAlbums();
     this.activeSheet = '';
   }
@@ -239,9 +240,9 @@ export struct AppCoverSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     if (this.nameDialogMode === 'rename') {
-      await CoverAlbumRepository.renameAlbum(context, this.editingAlbumId, name);
+      await appContainer().coverAlbum.renameAlbum(context, this.editingAlbumId, name);
     } else {
-      await CoverAlbumRepository.createAlbum(context, name);
+      await appContainer().coverAlbum.createAlbum(context, name);
     }
     await this.refreshAlbums();
     this.albumView = 'manage';
@@ -261,7 +262,7 @@ export struct AppCoverSettingsPage {
   private async doDeleteAlbum(albumId: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await CoverAlbumRepository.deleteAlbum(context, albumId);
+    await appContainer().coverAlbum.deleteAlbum(context, albumId);
     await this.refreshAlbums();
   }
 
@@ -287,7 +288,7 @@ export struct AppCoverSettingsPage {
   private async addEditorImages(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await CoverAlbumRepository.addImages(context, this.editingAlbumId, this.editorTab === 1);
+    await appContainer().coverAlbum.addImages(context, this.editingAlbumId, this.editorTab === 1);
     await this.refreshAlbums();
   }
 
@@ -295,7 +296,7 @@ export struct AppCoverSettingsPage {
   private async removeEditorImage(imageId: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await CoverAlbumRepository.removeImage(
+    await appContainer().coverAlbum.removeImage(
       context, this.editingAlbumId, this.editorTab === 1, imageId);
     await this.refreshAlbums();
   }
@@ -525,7 +526,7 @@ export struct AppCoverSettingsPage {
               // B2 相册项：44×60 缩略图 + 名称 + 日夜计数 + 选中勾；B14 空相册照样列出。
               ForEach(this.albums, (album: CoverAlbumItem) => {
                 Row() {
-                  CoverAlbumThumb({ path: CoverAlbumRepository.previewPath(album), w: 44, h: 60 })
+                  CoverAlbumThumb({ path: appContainer().coverAlbum.previewPath(album), w: 44, h: 60 })
                   Column() {
                     Text(album.name.length > 0 ? album.name : '未命名相册').fontSize(TITLE_MEDIUM)
                       .fontColor(this.themeColorTextPrimary).maxLines(1)
@@ -569,7 +570,7 @@ export struct AppCoverSettingsPage {
                 ForEach(this.albums, (album: CoverAlbumItem) => {
                   // B5 管理页卡片：缩略图 64×88（与选择 sheet 的 44×60 是上游实测的两套尺寸）。
                   Row() {
-                    CoverAlbumThumb({ path: CoverAlbumRepository.previewPath(album), w: 64, h: 88 })
+                    CoverAlbumThumb({ path: appContainer().coverAlbum.previewPath(album), w: 64, h: 88 })
                     Column() {
                       Text(album.name.length > 0 ? album.name : '未命名相册').fontSize(TITLE_MEDIUM)
                         .fontColor(this.themeColorTextPrimary).maxLines(1)

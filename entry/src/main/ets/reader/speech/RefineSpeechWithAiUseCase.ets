@@ -51,6 +51,7 @@ import { AiSpeechAtom, AiSpeechAtomizer } from './AiSpeechAtomizer';
 import { AiProfileRepository, AiTaskPresetConfig } from '../../ai/AiProfileRepository';
 import { AiTextGateway, aiTextGateway } from '../../ai/AiTextGateway';
 import { AiToolAwareGeneration } from '../../ai/AiToolAwareGeneration';
+import { appContainer } from '../../di/AppContainer';
 
 /** 本 usecase 的版本号（上游 `VERSION = "ai-speech-analysis-v1"`）。 */
 export const AI_SPEECH_ANALYSIS_VERSION: string = 'ai-speech-analysis-v1';
@@ -180,7 +181,7 @@ export class RefineSpeechWithAiUseCase {
       createdAt: analysisResult.analysis.createdAt,
       updatedAt: now
     };
-    await ChapterSpeechRepository.saveAnalysis(context, analysis, segments);
+    await appContainer().chapterSpeech.saveAnalysis(context, analysis, segments);
     const result: ChapterSpeechAnalysisResult = {
       analysis: analysis,
       segments: segments,
@@ -411,11 +412,11 @@ export class RefineSpeechWithAiUseCase {
   /** 上游 `resolvePreset()`：先找 `analyze_speech` 预设，退回 `chat`。 */
   private static async resolvePreset(context: Context): Promise<AiTaskPresetConfig | undefined> {
     const speech: AiTaskPresetConfig | undefined =
-      await AiProfileRepository.getTaskPreset(context, AI_TASK_ANALYZE_SPEECH);
+      await appContainer().aiProfile.getTaskPreset(context, AI_TASK_ANALYZE_SPEECH);
     if (speech !== undefined) {
       return speech;
     }
-    return await AiProfileRepository.getTaskPreset(context, AI_TASK_CHAT);
+    return await appContainer().aiProfile.getTaskPreset(context, AI_TASK_CHAT);
   }
 
   /** 取本书的活跃角色（供提示词与校验用）。 */
@@ -425,7 +426,7 @@ export class RefineSpeechWithAiUseCase {
       return [];
     }
     const profiles: CharacterProfile[] =
-      await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, PROFILE_LIMIT);
+      await appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, PROFILE_LIMIT);
     const characters: SpeakerCharacter[] = [];
     for (let i = 0; i < profiles.length; i++) {
       const profile: CharacterProfile = profiles[i];

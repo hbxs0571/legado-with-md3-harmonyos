@@ -12,10 +12,10 @@ import { RdbQuery } from './RdbQuery';
  * 写操作串行化；SQL 全部在 `SearchKeywordDao` 里，本仓储只做串行化与备份 JSON 的编解码。
  */
 export class SearchKeywordRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /** 全表读取，按最近使用时间倒序（对齐上游 flowByTime）。 */
-  static async loadAll(context: Context): Promise<SearchKeyword[]> {
+  async loadAll(context: Context): Promise<SearchKeyword[]> {
     try {
       return await SearchKeywordDao.flowByTime(context);
     } catch (error) {
@@ -25,7 +25,7 @@ export class SearchKeywordRepository {
   }
 
   /** 按使用次数倒序读取（对齐上游 flowByUsage）。 */
-  static async loadByUsage(context: Context): Promise<SearchKeyword[]> {
+  async loadByUsage(context: Context): Promise<SearchKeyword[]> {
     try {
       return await SearchKeywordDao.flowByUsage(context);
     } catch (error) {
@@ -35,10 +35,10 @@ export class SearchKeywordRepository {
   }
 
   /** 按关键字模糊查（对齐上游 flowSearch 的 `word like '%'||:key||'%'`，同样按 usage 倒序）。 */
-  static async search(context: Context, key: string): Promise<SearchKeyword[]> {
+  async search(context: Context, key: string): Promise<SearchKeyword[]> {
     const needle = key.trim();
     if (needle.length === 0) {
-      return SearchKeywordRepository.loadAll(context);
+      return this.loadAll(context);
     }
     try {
       return await SearchKeywordDao.flowSearch(context, needle);
@@ -52,37 +52,37 @@ export class SearchKeywordRepository {
    * 记录一次搜索：已存在则 usage+1 并刷新 lastUseTime，否则插入 usage=1。
    * 逐字对齐上游 `data/repository/SearchRepository.kt:76-93` 的 saveSearchKeyword。
    */
-  static async saveKeyword(context: Context, keyword: string): Promise<void> {
+  async saveKeyword(context: Context, keyword: string): Promise<void> {
     const word = keyword.trim();
     if (word.length === 0) {
       return;
     }
-    const operation = SearchKeywordRepository.saveQueue.then(async (): Promise<void> => {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       const existing = await SearchKeywordDao.get(context, word);
       const next: SearchKeyword = existing === undefined
         ? { word: word, usage: 1, lastUseTime: Date.now() }
         : { word: word, usage: existing.usage + 1, lastUseTime: Date.now() };
       await SearchKeywordDao.insert(context, [next]);
     });
-    SearchKeywordRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 删除单个关键词（对齐上游 deleteSearchKeyword）。 */
-  static async deleteKeyword(context: Context, keyword: string): Promise<void> {
-    const operation = SearchKeywordRepository.saveQueue.then(async (): Promise<void> => {
+  async deleteKeyword(context: Context, keyword: string): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       await SearchKeywordDao.delete(context, [{ word: keyword, usage: 0, lastUseTime: 0 }]);
     });
-    SearchKeywordRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 清空全部关键词（对齐上游 clearSearchKeywords 的 deleteAll）。 */
-  static async clearAll(context: Context): Promise<void> {
-    const operation = SearchKeywordRepository.saveQueue.then(async (): Promise<void> => {
+  async clearAll(context: Context): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
       await SearchKeywordDao.deleteAll(context);
     });
-    SearchKeywordRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
@@ -91,12 +91,12 @@ export class SearchKeywordRepository {
    * 并逐条吞掉 `SQLiteConstraintException`，这里等价处理：整批包一个外层事务，
    * 单条失败就地吞掉继续写下一条，不影响其余关键词。
    */
-  static async importKeywords(context: Context, incoming: SearchKeyword[]): Promise<number> {
+  async importKeywords(context: Context, incoming: SearchKeyword[]): Promise<number> {
     const valid = incoming.filter((item: SearchKeyword) => item.word.trim().length > 0);
     if (valid.length === 0) {
       return 0;
     }
-    const operation = SearchKeywordRepository.saveQueue.then(async (): Promise<number> => {
+    const operation = this.saveQueue.then(async (): Promise<number> => {
       await RdbQuery.inTransaction(context, async (): Promise<void> => {
         for (let index = 0; index < valid.length; index++) {
           const item = valid[index];
@@ -110,12 +110,12 @@ export class SearchKeywordRepository {
       });
       return valid.length;
     });
-    SearchKeywordRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 导出为上游同形的 JSON 数组，供备份写 searchHistory.json。 */
-  static exportKeywords(keywords: SearchKeyword[]): string {
+  exportKeywords(keywords: SearchKeyword[]): string {
     if (keywords.length === 0) {
       return '[]';
     }
@@ -124,7 +124,7 @@ export class SearchKeywordRepository {
   }
 
   /** 解析备份里的 searchHistory.json；字段缺失按上游默认值补。 */
-  static parseKeywords(text: string): SearchKeyword[] {
+  parseKeywords(text: string): SearchKeyword[] {
     const trimmed = text.trim();
     if (trimmed.length === 0) {
       return [];

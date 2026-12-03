@@ -24,6 +24,7 @@ import { chapterContentHash, speechAnalysisId, speechSegmentId } from '../../mod
 import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
 import { RuleBasedSpeechSegmenter } from './RuleBasedSpeechSegmenter';
 import { SpeechSegmentDraft } from '../../model/readaloud/ReadAloudSpeechModels';
+import { appContainer } from '../../di/AppContainer';
 
 export class AnalyzeChapterSpeechUseCase {
   /**
@@ -40,12 +41,12 @@ export class AnalyzeChapterSpeechUseCase {
     now: number
   ): Promise<ChapterSpeechAnalysisResult> {
     const contentHash: string = chapterContentHash(paragraphs);
-    const cached: ChapterSpeechAnalysis | null = await ChapterSpeechRepository.getAnalysis(
+    const cached: ChapterSpeechAnalysis | null = await appContainer().chapterSpeech.getAnalysis(
       context, bookUrl, chapterIndex, contentHash, resolverVersion
     );
     if (cached !== null
       && (cached.status === SPEECH_ANALYSIS_STATUS_SUCCESS || cached.status === SPEECH_ANALYSIS_STATUS_PARTIAL)) {
-      const segments: ChapterSpeechSegment[] = await ChapterSpeechRepository.getSegments(context, cached.id);
+      const segments: ChapterSpeechSegment[] = await appContainer().chapterSpeech.getSegments(context, cached.id);
       const fromCache: ChapterSpeechAnalysisResult = {
         analysis: cached,
         segments: segments,
@@ -103,7 +104,7 @@ export class AnalyzeChapterSpeechUseCase {
       createdAt: cached === null ? now : cached.createdAt,
       updatedAt: now
     };
-    await ChapterSpeechRepository.saveAnalysis(context, analysis, segments);
+    await appContainer().chapterSpeech.saveAnalysis(context, analysis, segments);
     const fresh: ChapterSpeechAnalysisResult = {
       analysis: analysis,
       segments: segments,

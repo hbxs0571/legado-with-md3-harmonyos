@@ -16,11 +16,11 @@ export interface HomepageModuleImportOutcome {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class HomepageModuleRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedRules: HomepageModule[] = [];
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedRules: HomepageModule[] = [];
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
-  static async load(context: Context): Promise<HomepageModule[]> {
+  async load(context: Context): Promise<HomepageModule[]> {
     let rules: HomepageModule[] = [];
     try {
       rules = await HomepageModuleDao.getAll(context);
@@ -28,28 +28,28 @@ export class HomepageModuleRepository {
       console.error(`首页模块读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
     }
-    HomepageModuleRepository.cachedRules = HomepageModuleRepository.copyRules(rules);
-    return HomepageModuleRepository.copyRules(HomepageModuleRepository.cachedRules);
+    this.cachedRules = this.copyRules(rules);
+    return this.copyRules(this.cachedRules);
   }
 
   /** 取当前缓存快照，供备份与界面同步读取；缓存只在 load() 后非空。 */
-  static getAll(): HomepageModule[] {
-    return HomepageModuleRepository.copyRules(HomepageModuleRepository.cachedRules);
+  getAll(): HomepageModule[] {
+    return this.copyRules(this.cachedRules);
   }
 
   /** 导出为与上游同名的 JSON 数组；字段名逐字对齐实体，不含本地扩展字段。 */
-  static exportRules(rules: HomepageModule[]): string {
+  exportRules(rules: HomepageModule[]): string {
     return JSON.stringify(rules, null, 2);
   }
 
   /** 合并导入：同主键覆盖、其余新增，非法主键计 skipped 后跳过。 */
-  static async importRules(context: Context, incoming: HomepageModule[]): Promise<HomepageModuleImportOutcome> {
-    const next: HomepageModule[] = HomepageModuleRepository.copyRules(HomepageModuleRepository.cachedRules);
+  async importRules(context: Context, incoming: HomepageModule[]): Promise<HomepageModuleImportOutcome> {
+    const next: HomepageModule[] = this.copyRules(this.cachedRules);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((rule: HomepageModule) => {
-      if (!HomepageModuleRepository.isRule(rule)) {
+      if (!this.isRule(rule)) {
         skipped += 1;
         return;
       }
@@ -65,33 +65,33 @@ export class HomepageModuleRepository {
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await HomepageModuleRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
-  static save(context: Context, rules: HomepageModule[]): Promise<HomepageModule[]> {
-    const operation = HomepageModuleRepository.saveQueue.then(async (): Promise<HomepageModule[]> => {
+  save(context: Context, rules: HomepageModule[]): Promise<HomepageModule[]> {
+    const operation = this.saveQueue.then(async (): Promise<HomepageModule[]> => {
       try {
-        await HomepageModuleRepository.replaceAll(context, rules);
+        await this.replaceAll(context, rules);
       } catch (error) {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`首页模块写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      HomepageModuleRepository.cachedRules = HomepageModuleRepository.copyRules(rules);
-      return HomepageModuleRepository.copyRules(rules);
+      this.cachedRules = this.copyRules(rules);
+      return this.copyRules(rules);
     });
-    HomepageModuleRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 整表重写；事务由 DAO 内部统一开，嵌套调用并入外层事务。 */
-  private static async replaceAll(context: Context, rules: HomepageModule[]): Promise<void> {
+  private async replaceAll(context: Context, rules: HomepageModule[]): Promise<void> {
     await HomepageModuleDao.deleteAll(context);
     await HomepageModuleDao.upsertAll(context, rules);
   }
 
-  private static copyRule(rule: HomepageModule): HomepageModule {
+  private copyRule(rule: HomepageModule): HomepageModule {
     return {
       id: rule.id,
       sourceUrl: rule.sourceUrl,
@@ -112,11 +112,11 @@ export class HomepageModuleRepository {
     };
   }
 
-  private static copyRules(rules: HomepageModule[]): HomepageModule[] {
-    return rules.map((rule: HomepageModule) => HomepageModuleRepository.copyRule(rule));
+  private copyRules(rules: HomepageModule[]): HomepageModule[] {
+    return rules.map((rule: HomepageModule) => this.copyRule(rule));
   }
 
-  private static isRule(value: HomepageModule): boolean {
+  private isRule(value: HomepageModule): boolean {
     return value !== null && value !== undefined && typeof value === 'object' && typeof value.id === 'string' && value.id.length > 0;
   }
 }

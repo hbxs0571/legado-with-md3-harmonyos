@@ -41,6 +41,7 @@ import {
   MANAGE_EXPORT_TYPES,
   manageIntent
 } from '../data/BookshelfManageState';
+import { appContainer } from '../di/AppContainer';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const MANAGE_MENU_WIDTH: number = 260;
@@ -288,8 +289,8 @@ export struct BookshelfManagePage {
    */
   private groupNameForId(groupId: number): string {
     if (groupId === -1) { return ''; }
-    if (groupId === BookGroupRepository.LOCAL_NONE_GROUP_ID) {
-      return BookGroupRepository.LOCAL_NONE_GROUP_NAME;
+    if (groupId === appContainer().bookGroup.LOCAL_NONE_GROUP_ID) {
+      return appContainer().bookGroup.LOCAL_NONE_GROUP_NAME;
     }
     const group = this.groups.find((item: BookGroup) => item.groupId === groupId);
     return group !== undefined ? group.groupName : '';
@@ -472,7 +473,7 @@ export struct BookshelfManagePage {
   /** A-1：上游 `Initialize(groupId)` —— 装分组、书单、书源、导出配置、删除默认值。 */
   private handleInitialize(): void {
     const groupSort = this.currentGroupSort();
-    const sources: BookSource[] = BookSourceRepository.getAll();
+    const sources: BookSource[] = appContainer().bookSource.getAll();
     this.uiState = this.nextState({
       groupId: this.currentGroupId(),
       groupName: this.currentGroupName.length > 0 ? this.currentGroupName : null,
@@ -619,7 +620,7 @@ export struct BookshelfManagePage {
     if (moved === undefined) { return; }
     ordered.splice(toIndex, 0, moved);
     try {
-      await BookRepository.saveBookOrder(context, ordered, this.uiState.bookSortOrder > 0);
+      await appContainer().book.saveBookOrder(context, ordered, this.uiState.bookSortOrder > 0);
       await this.onLibraryChanged();
     } catch (error) {
       this.emitEffect({
@@ -636,7 +637,7 @@ export struct BookshelfManagePage {
     const targets = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
     if (targets.length === 0) { return; }
     try {
-      await BookRepository.deleteBooks(context, targets, deleteOriginal);
+      await appContainer().book.deleteBooks(context, targets, deleteOriginal);
       await this.onLibraryChanged();
       this.clearSelection();
       this.emitEffect({
@@ -660,7 +661,7 @@ export struct BookshelfManagePage {
     const targets = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
     if (targets.length === 0) { return; }
     try {
-      await BookRepository.setBooksGroup(context, targets.map((book: Book) => this.bookKey(book)), groupName);
+      await appContainer().book.setBooksGroup(context, targets.map((book: Book) => this.bookKey(book)), groupName);
       await this.onLibraryChanged();
       this.clearSelection();
       this.emitEffect({
@@ -723,7 +724,7 @@ export struct BookshelfManagePage {
     // 读一次 cacheVersion，让 @State 依赖成立、版本变化时重算。
     const version = this.uiState.cacheVersion;
     if (version < 0) { return 0; }
-    return BookRepository.cachedChapterTitles(book).length;
+    return appContainer().book.cachedChapterTitles(book).length;
   }
 
   /**
@@ -994,7 +995,7 @@ export struct BookshelfManagePage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      const books = await BookRepository.getBooksByUrls(context, urls);
+      const books = await appContainer().book.getBooksByUrls(context, urls);
       const existing = new Set<string>(books.map((book: Book) => this.bookKey(book)));
       const nextKeys = new Set<string>();
       this.selectedBookKeys.forEach((key: string) => {
@@ -1447,7 +1448,7 @@ export struct BookshelfManagePage {
   private requestDelete(keys: string[]): void {
     if (keys.length === 0) { return; }
     this.pendingDeleteKeys = keys;
-    this.deleteOriginalFile = OtherSettingsRepository.get().deleteBookOriginal;
+    this.deleteOriginalFile = appContainer().otherSettings.get().deleteBookOriginal;
     this.uiState = this.nextState({ deleteBookOriginal: this.deleteOriginalFile });
     this.showDeleteConfirm = true;
   }
@@ -1466,12 +1467,12 @@ export struct BookshelfManagePage {
     try {
       // 复用批5 的 deleteBooks：逐本 deleteBook（清章节表与书目）+ 可选清应用内导入副本。
       // 它是窄 DELETE，不会把刚删的书又 upsert 回去，因此这里不需要再 saveImportedBooks。
-      await BookRepository.deleteBooks(context, targets, this.deleteOriginalFile);
+      await appContainer().book.deleteBooks(context, targets, this.deleteOriginalFile);
       // H-3：用户这次的选择写回全局，下次进删除框按它给初值
       // （上游 `BookshelfManageScreenViewModel.kt:729 LocalConfig.deleteBookOriginal = deleteOriginal`）。
-      const settings = OtherSettingsRepository.get();
+      const settings = appContainer().otherSettings.get();
       settings.deleteBookOriginal = this.deleteOriginalFile;
-      await OtherSettingsRepository.save(context, settings);
+      await appContainer().otherSettings.save(context, settings);
       await this.onLibraryChanged();
       this.clearSelection();
       this.onUnavailableAction(`已删除 ${targets.length} 本书`);
@@ -1567,7 +1568,7 @@ export struct BookshelfManagePage {
     const targets = this.books.filter((book: Book) => keys.includes(this.rowKey(book)));
     if (targets.length === 0) { return; }
     try {
-      await BookRepository.setBooksGroups(context, targets.map((book: Book) => this.bookKey(book)), names);
+      await appContainer().book.setBooksGroups(context, targets.map((book: Book) => this.bookKey(book)), names);
       await this.onLibraryChanged();
       this.clearSelection();
       this.onUnavailableAction(names.length === 0
@@ -1732,7 +1733,7 @@ export struct BookshelfManagePage {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        if (BookRepository.isOnlineBook(book)) {
+        if (appContainer().book.isOnlineBook(book)) {
           Text(`${this.cacheCountOf(book)}/${this.totalChapterNumOf(book)}`).fontSize(LABEL_SMALL)
             .fontColor(this.themeColorTextSecondary)
             .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(8)
@@ -1756,7 +1757,7 @@ export struct BookshelfManagePage {
       }.width('100%')
       // C-8：按钮组顺序对齐上游 —— 下载/停止 → 导出 → 分组 → 更多，之间加竖分隔线。
       Row() {
-        if (BookRepository.isOnlineBook(book)) {
+        if (appContainer().book.isOnlineBook(book)) {
           this.RowActionButton(this.isDownloadBusy(book) ? '停止' : '下载',
             () => this.dispatch(manageIntent(ManageIntentType.ToggleBookDownload, { book: book })))
           Divider().vertical(true).height(16).color('#3A3D48').margin({ left: 4, right: 4 })

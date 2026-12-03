@@ -6,6 +6,7 @@ import {
 } from './CustomThemeColors';
 import { THEME_MODE_DARK, THEME_MODE_FOLLOW_SYSTEM, THEME_MODE_LIGHT, ThemeSnapshot } from './ThemeSettingsRepository';
 import { THEME_PALETTE_MAX, THEME_PALETTE_MIN } from './ThemePalette';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 主题包管理，对应上游 `help/config/ThemePackageManager.kt`（1254 行）。
@@ -698,21 +699,21 @@ function collectFiles(root: string, prefix: string, out: string[]): void {
  */
 export class ThemePackageRepository {
   /** 已存主题根目录。 */
-  private static rootDirectory(context: Context): string {
+  private rootDirectory(context: Context): string {
     const root = `${context.filesDir}/${SAVED_THEME_DIR}`;
     if (!fileIo.accessSync(root)) { fileIo.mkdirSync(root, true); }
     return root;
   }
 
   /** 缓存目录（导入解包 / 导出打包的临时区）。 */
-  private static workDirectory(context: Context): string {
+  private workDirectory(context: Context): string {
     const root = `${context.cacheDir}/theme-package-work`;
     if (!fileIo.accessSync(root)) { fileIo.mkdirSync(root, true); }
     return root;
   }
 
   /** 当前设置里的资产条目（6 张背景图 + 1 个字体），对齐上游 `assetSources`。 */
-  private static assetSources(snapshot: ThemeSnapshot): AssetSource[] {
+  private assetSources(snapshot: ThemeSnapshot): AssetSource[] {
     return [
       { key: ASSET_BACKGROUND_LIGHT, path: snapshot.backgroundImage, entryBase: 'assets/background/light' },
       { key: ASSET_BACKGROUND_DARK, path: snapshot.backgroundImageNight, entryBase: 'assets/background/dark' },
@@ -737,16 +738,16 @@ export class ThemePackageRepository {
   }
 
   /** 清单里的 `assets` 为空对象。 */
-  private static emptyAssets(): Record<string, string> {
+  private emptyAssets(): Record<string, string> {
     return {};
   }
 
   /** 把资产文件复制进目标目录，返回 key → 目录内相对路径。 */
-  private static copyAssetsInto(
+  private copyAssetsInto(
     snapshot: ThemeSnapshot, targetRoot: string, relative: boolean
   ): Record<string, string> {
-    const assets = ThemePackageRepository.emptyAssets();
-    const sources = ThemePackageRepository.assetSources(snapshot);
+    const assets = this.emptyAssets();
+    const sources = this.assetSources(snapshot);
     for (let index = 0; index < sources.length; index++) {
       const source = sources[index];
       if (source.path.length === 0 || !fileIo.accessSync(source.path)) { continue; }
@@ -761,8 +762,8 @@ export class ThemePackageRepository {
   }
 
   /** 清单里的资产相对路径 → 沙箱绝对路径（用于「应用」）。 */
-  private static resolveAssetPaths(rootPath: string, assets: Record<string, string>): Record<string, string> {
-    const resolved = ThemePackageRepository.emptyAssets();
+  private resolveAssetPaths(rootPath: string, assets: Record<string, string>): Record<string, string> {
+    const resolved = this.emptyAssets();
     const keys = Object.keys(assets);
     for (let index = 0; index < keys.length; index++) {
       const key = keys[index];
@@ -775,7 +776,7 @@ export class ThemePackageRepository {
   }
 
   /** 生成清单文本。 */
-  private static manifestText(name: string, config: ThemePortableConfig,
+  private manifestText(name: string, config: ThemePortableConfig,
     assets: Record<string, string>): string {
     const manifest: ThemePackageManifest = {
       formatVersion: THEME_PACKAGE_FORMAT_VERSION,
@@ -787,7 +788,7 @@ export class ThemePackageRepository {
   }
 
   /** 读清单；缺失或坏 JSON 返回 undefined。 */
-  private static readManifest(rootPath: string): ThemePackageManifest | undefined {
+  private readManifest(rootPath: string): ThemePackageManifest | undefined {
     const path = `${rootPath}/${THEME_MANIFEST_PATH}`;
     if (!fileIo.accessSync(path)) { return undefined; }
     const raw = fileIo.readTextSync(path);
@@ -809,7 +810,7 @@ export class ThemePackageRepository {
     const nameValue = parsed['name'];
     const name = typeof nameValue === 'string' ? nameValue : '';
     const assetsValue = parsed['assets'];
-    const assets = ThemePackageRepository.emptyAssets();
+    const assets = this.emptyAssets();
     if (typeof assetsValue === 'object' && assetsValue !== null) {
       const record = assetsValue as Record<string, Object>;
       const keys = Object.keys(record);
@@ -823,8 +824,8 @@ export class ThemePackageRepository {
   }
 
   /** 已存主题列表（按名字升序）。 */
-  static loadSavedThemes(context: Context): SavedThemeEntry[] {
-    const root = ThemePackageRepository.rootDirectory(context);
+  loadSavedThemes(context: Context): SavedThemeEntry[] {
+    const root = this.rootDirectory(context);
     const names = fileIo.listFileSync(root).sort();
     const result: SavedThemeEntry[] = [];
     for (let index = 0; index < names.length; index++) {
@@ -833,13 +834,13 @@ export class ThemePackageRepository {
       const rootPath = `${root}/${directoryName}`;
       const stat = fileIo.statSync(rootPath);
       if (!stat.isDirectory()) { continue; }
-      const manifest = ThemePackageRepository.readManifest(rootPath);
+      const manifest = this.readManifest(rootPath);
       if (manifest === undefined) { continue; }
       result.push({
         directoryName: directoryName,
         name: manifest.name.length > 0 ? manifest.name : savedThemeDisplayName(directoryName),
         config: manifest.config,
-        assets: ThemePackageRepository.resolveAssetPaths(rootPath, manifest.assets),
+        assets: this.resolveAssetPaths(rootPath, manifest.assets),
         rootPath: rootPath
       });
     }
@@ -847,8 +848,8 @@ export class ThemePackageRepository {
   }
 
   /** 已存主题里是否存在同名（去重比较用）。 */
-  static savedThemeExists(context: Context, name: string): boolean {
-    const target = `${ThemePackageRepository.rootDirectory(context)}/${savedThemeDirectoryName(name)}`;
+  savedThemeExists(context: Context, name: string): boolean {
+    const target = `${this.rootDirectory(context)}/${savedThemeDirectoryName(name)}`;
     return fileIo.accessSync(target);
   }
 
@@ -858,18 +859,18 @@ export class ThemePackageRepository {
    * 先写 `theme_<名>_<时间>.tmp` 临时目录，写完再整体替换目标目录，
    * 避免中途失败留下半个主题。
    */
-  static saveTheme(context: Context, name: string, source: ThemePackageSource): void {
-    const root = ThemePackageRepository.rootDirectory(context);
+  saveTheme(context: Context, name: string, source: ThemePackageSource): void {
+    const root = this.rootDirectory(context);
     const directoryName = savedThemeDirectoryName(name);
     const target = `${root}/${directoryName}`;
     const temporary = `${root}/${directoryName}_${Date.now()}.tmp`;
     if (fileIo.accessSync(temporary)) { removeDirectory(temporary); }
     fileIo.mkdirSync(temporary, true);
     try {
-      const assets = ThemePackageRepository.copyAssetsInto(source.snapshot, temporary, true);
+      const assets = this.copyAssetsInto(source.snapshot, temporary, true);
       const config = toPortableConfig(source);
       writeTextFile(`${temporary}/${THEME_MANIFEST_PATH}`,
-        ThemePackageRepository.manifestText(name.trim(), config, assets));
+        this.manifestText(name.trim(), config, assets));
       if (fileIo.accessSync(target)) { removeDirectory(target); }
       fileIo.renameSync(temporary, target);
       // 上游 `saveThemeFolder` 末尾会删掉同名的旧版 `.json`，本地同样处理。
@@ -882,8 +883,8 @@ export class ThemePackageRepository {
   }
 
   /** 删除已存主题，对齐上游 `deleteSavedTheme`。 */
-  static deleteSavedTheme(context: Context, directoryName: string): void {
-    const target = `${ThemePackageRepository.rootDirectory(context)}/${directoryName}`;
+  deleteSavedTheme(context: Context, directoryName: string): void {
+    const target = `${this.rootDirectory(context)}/${directoryName}`;
     if (!fileIo.accessSync(target)) { return; }
     removeDirectory(target);
   }
@@ -894,17 +895,17 @@ export class ThemePackageRepository {
    * 上游 `EditThemeSheet` 的改名走 `saveTheme(newName)` 再删旧目录；这里同样按
    * 「写新目录 → 删旧目录」做，保证中途失败时旧主题还在。
    */
-  static renameSavedTheme(context: Context, directoryName: string, nextName: string): void {
-    const root = ThemePackageRepository.rootDirectory(context);
+  renameSavedTheme(context: Context, directoryName: string, nextName: string): void {
+    const root = this.rootDirectory(context);
     const sourceRoot = `${root}/${directoryName}`;
-    const manifest = ThemePackageRepository.readManifest(sourceRoot);
+    const manifest = this.readManifest(sourceRoot);
     if (manifest === undefined) { throw new Error('主题目录已损坏，无法重命名'); }
     const trimmed = nextName.trim();
     if (trimmed.length === 0) { throw new Error('主题名称不能为空'); }
     const nextDirectory = savedThemeDirectoryName(trimmed);
     if (nextDirectory === directoryName) {
       writeTextFile(`${sourceRoot}/${THEME_MANIFEST_PATH}`,
-        ThemePackageRepository.manifestText(trimmed, manifest.config, manifest.assets));
+        this.manifestText(trimmed, manifest.config, manifest.assets));
       return;
     }
     const targetRoot = `${root}/${nextDirectory}`;
@@ -923,7 +924,7 @@ export class ThemePackageRepository {
         fileIo.copyFileSync(`${sourceRoot}/${entry}`, destination);
       }
       writeTextFile(`${temporary}/${THEME_MANIFEST_PATH}`,
-        ThemePackageRepository.manifestText(trimmed, manifest.config, manifest.assets));
+        this.manifestText(trimmed, manifest.config, manifest.assets));
       if (fileIo.accessSync(targetRoot)) { removeDirectory(targetRoot); }
       fileIo.renameSync(temporary, targetRoot);
       removeDirectory(sourceRoot);
@@ -934,22 +935,22 @@ export class ThemePackageRepository {
   }
 
   /** 读一个已存主题的配置与资产路径，供「应用」使用。 */
-  static readSavedTheme(context: Context, directoryName: string): ThemePackageImport | undefined {
-    const rootPath = `${ThemePackageRepository.rootDirectory(context)}/${directoryName}`;
-    const manifest = ThemePackageRepository.readManifest(rootPath);
+  readSavedTheme(context: Context, directoryName: string): ThemePackageImport | undefined {
+    const rootPath = `${this.rootDirectory(context)}/${directoryName}`;
+    const manifest = this.readManifest(rootPath);
     if (manifest === undefined) { return undefined; }
     return {
       name: manifest.name.length > 0 ? manifest.name : savedThemeDisplayName(directoryName),
       config: manifest.config,
-      assets: ThemePackageRepository.resolveAssetPaths(rootPath, manifest.assets),
+      assets: this.resolveAssetPaths(rootPath, manifest.assets),
       ignoredAssetCount: 0
     };
   }
 
   /** 把目录打成 zip 并让用户选保存位置，返回是否保存成功。 */
-  private static async saveZipToUser(context: Context, directory: string,
+  private async saveZipToUser(context: Context, directory: string,
     suggestedName: string): Promise<boolean> {
-    const work = ThemePackageRepository.workDirectory(context);
+    const work = this.workDirectory(context);
     const zipPath = `${work}/${suggestedName.replace(/[\\/:*?"<>|]/g, '_')}.zip`;
     if (fileIo.accessSync(zipPath)) { fileIo.unlinkSync(zipPath); }
     const relative: string[] = [];
@@ -985,17 +986,17 @@ export class ThemePackageRepository {
   }
 
   /** 导出当前主题为 zip，对齐上游 `exportPackage`（走 `exportAssets` 分支）。 */
-  static async exportCurrentTheme(context: Context, name: string,
+  async exportCurrentTheme(context: Context, name: string,
     source: ThemePackageSource): Promise<boolean> {
-    const work = ThemePackageRepository.workDirectory(context);
+    const work = appContainer().themePackage.workDirectory(context);
     const staging = `${work}/export-${Date.now()}`;
     fileIo.mkdirSync(staging, true);
     try {
-      const assets = ThemePackageRepository.copyAssetsInto(source.snapshot, staging, true);
+      const assets = appContainer().themePackage.copyAssetsInto(source.snapshot, staging, true);
       const config = toPortableConfig(source);
       writeTextFile(`${staging}/${THEME_MANIFEST_PATH}`,
-        ThemePackageRepository.manifestText(name.trim(), config, assets));
-      return await ThemePackageRepository.saveZipToUser(context, staging,
+        appContainer().themePackage.manifestText(name.trim(), config, assets));
+      return await appContainer().themePackage.saveZipToUser(context, staging,
         name.trim().length > 0 ? name.trim() : 'theme');
     } finally {
       if (fileIo.accessSync(staging)) { removeDirectory(staging); }
@@ -1003,12 +1004,12 @@ export class ThemePackageRepository {
   }
 
   /** 导出已存主题，对齐上游 `exportSavedThemeFolder`（整目录打包）。 */
-  static async exportSavedTheme(context: Context, entry: SavedThemeEntry): Promise<boolean> {
-    return ThemePackageRepository.saveZipToUser(context, entry.rootPath, entry.name);
+  async exportSavedTheme(context: Context, entry: SavedThemeEntry): Promise<boolean> {
+    return appContainer().themePackage.saveZipToUser(context, entry.rootPath, entry.name);
   }
 
   /** 校验解包目录里的条目数与体积，对齐上游 `extractPackage` 的限额检查。 */
-  private static validateExtracted(root: string): void {
+  private validateExtracted(root: string): void {
     const relative: string[] = [];
     collectFiles(root, '', relative);
     if (relative.length > MAX_THEME_ENTRY_COUNT) {
@@ -1030,10 +1031,10 @@ export class ThemePackageRepository {
   }
 
   /** 把包内资产复制到私有目录，返回 key → 沙箱绝对路径。 */
-  private static importAssetsInto(context: Context, extracted: string,
+  private importAssetsInto(context: Context, extracted: string,
     assets: Record<string, string>): Record<string, string> {
     const directory = `${context.filesDir}/theme-package-assets/${Date.now()}`;
-    const imported = ThemePackageRepository.emptyAssets();
+    const imported = appContainer().themePackage.emptyAssets();
     let created: boolean = false;
     const keys = Object.keys(assets);
     for (let index = 0; index < keys.length; index++) {
@@ -1054,14 +1055,14 @@ export class ThemePackageRepository {
   }
 
   /** 导入主题包 zip，对齐上游 `importPackage`。 */
-  static async importPackage(context: Context): Promise<ThemePackageImport | undefined> {
+  async importPackage(context: Context): Promise<ThemePackageImport | undefined> {
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['Legado 主题包|.zip'];
     options.maxSelectNumber = 1;
     const uris = await new picker.DocumentViewPicker(context).select(options);
     const uri = uris[0];
     if (uri === undefined) { return undefined; }
-    const work = ThemePackageRepository.workDirectory(context);
+    const work = appContainer().themePackage.workDirectory(context);
     const staging = `${work}/import-${Date.now()}`;
     const zipPath = `${work}/import-${Date.now()}.zip`;
     fileIo.mkdirSync(staging, true);
@@ -1073,15 +1074,15 @@ export class ThemePackageRepository {
         fileIo.closeSync(source);
       }
       await zlib.decompressFile(zipPath, staging);
-      ThemePackageRepository.validateExtracted(staging);
-      const manifest = ThemePackageRepository.readManifest(staging);
+      appContainer().themePackage.validateExtracted(staging);
+      const manifest = appContainer().themePackage.readManifest(staging);
       if (manifest === undefined) {
         throw new Error('主题包缺少 manifest.json 或格式不正确');
       }
       if (manifest.formatVersion > THEME_PACKAGE_FORMAT_VERSION) {
         throw new Error('主题包格式版本高于当前应用支持');
       }
-      const imported = ThemePackageRepository.importAssetsInto(context, staging, manifest.assets);
+      const imported = appContainer().themePackage.importAssetsInto(context, staging, manifest.assets);
       // 上游资产共 17 类，本地只认 7 类；其余计数后如实提示，不静默吞掉。
       const ignoredAssetCount = Object.keys(manifest.assets).length - Object.keys(imported).length;
       return {
@@ -1097,7 +1098,7 @@ export class ThemePackageRepository {
   }
 
   /** 导入旧版 JSON 配置，对齐上游 `importLegacyJson`。 */
-  static async importLegacyJson(context: Context): Promise<ThemePackageImport | undefined> {
+  async importLegacyJson(context: Context): Promise<ThemePackageImport | undefined> {
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['主题配置文件|.json'];
     options.maxSelectNumber = 1;
@@ -1105,7 +1106,7 @@ export class ThemePackageRepository {
     const uri = uris[0];
     if (uri === undefined) { return undefined; }
     // 选择器给的是 file uri，`readTextSync` 只认沙箱路径，所以先落到缓存再读。
-    const work = ThemePackageRepository.workDirectory(context);
+    const work = appContainer().themePackage.workDirectory(context);
     const tempPath = `${work}/legacy-${Date.now()}.json`;
     let raw: string = '';
     try {
@@ -1128,14 +1129,14 @@ export class ThemePackageRepository {
     return {
       name: '',
       config: config,
-      assets: ThemePackageRepository.emptyAssets(),
+      assets: appContainer().themePackage.emptyAssets(),
       ignoredAssetCount: 0
     };
   }
 
   /** 是否存在旧版已存主题（`saved_themes/*.json`），对齐上游 `hasLegacySavedThemes`。 */
-  static hasLegacySavedThemes(context: Context): boolean {
-    const root = ThemePackageRepository.rootDirectory(context);
+  hasLegacySavedThemes(context: Context): boolean {
+    const root = appContainer().themePackage.rootDirectory(context);
     const names = fileIo.listFileSync(root);
     for (let index = 0; index < names.length; index++) {
       const name = names[index];
@@ -1146,8 +1147,8 @@ export class ThemePackageRepository {
   }
 
   /** 迁移旧版已存主题，对齐上游 `migrateLegacySavedThemes`。 */
-  static migrateLegacySavedThemes(context: Context): LegacyThemeMigrationResult {
-    const root = ThemePackageRepository.rootDirectory(context);
+  migrateLegacySavedThemes(context: Context): LegacyThemeMigrationResult {
+    const root = appContainer().themePackage.rootDirectory(context);
     const names = fileIo.listFileSync(root).sort();
     let migratedCount: number = 0;
     let failedCount: number = 0;
@@ -1169,8 +1170,8 @@ export class ThemePackageRepository {
         if (fileIo.accessSync(target)) { removeDirectory(target); }
         fileIo.mkdirSync(target, true);
         writeTextFile(`${target}/${THEME_MANIFEST_PATH}`,
-          ThemePackageRepository.manifestText(displayName, config,
-            ThemePackageRepository.emptyAssets()));
+          appContainer().themePackage.manifestText(displayName, config,
+            appContainer().themePackage.emptyAssets()));
         fileIo.unlinkSync(path);
         migratedCount += 1;
       } catch (_) {
@@ -1186,7 +1187,7 @@ export class ThemePackageRepository {
    * 上游 `prepareForApply` 会把包内资产解出来回填到 `bgImageLight` 等字段，
    * 本地同样只回填能对应上的 7 类。
    */
-  static applyAssetsToSnapshot(snapshot: ThemeSnapshot, assets: Record<string, string>): void {
+  applyAssetsToSnapshot(snapshot: ThemeSnapshot, assets: Record<string, string>): void {
     const take = (key: string): string => {
       const value = assets[key];
       return typeof value === 'string' ? value : '';
@@ -1209,7 +1210,7 @@ export class ThemePackageRepository {
   }
 
   /** 便携配置里的三个自定义配色下拉取值是否在合法域内（导入时归一用）。 */
-  static normalizePortableEnums(config: ThemePortableConfig): ThemePortableConfig {
+  normalizePortableEnums(config: ThemePortableConfig): ThemePortableConfig {
     if (!CUSTOM_PALETTE_STYLES.includes(config.paletteStyle)) { config.paletteStyle = 'tonalSpot'; }
     if (!CUSTOM_CONTRASTS.includes(config.customContrast)) { config.customContrast = 'Default'; }
     if (!CUSTOM_MATERIAL_VERSIONS.includes(config.materialVersion)) {
@@ -1219,7 +1220,7 @@ export class ThemePackageRepository {
   }
 
   /** 日/夜色点预览用：取清单里 6 个色位的前三个（对齐上游 `ThemeColorGroup` 的 3 个圆点）。 */
-  static previewColors(config: ThemePortableConfig, isNight: boolean): string[] {
+  previewColors(config: ThemePortableConfig, isNight: boolean): string[] {
     if (isNight) {
       return [
         colorFromArgbInt(config.themeColorNight),
@@ -1235,11 +1236,11 @@ export class ThemePackageRepository {
   }
 
   /** 同目录名去重：重名时追加「 2」「 3」，对齐上游 `uniqueSavedThemeName`。 */
-  static uniqueSavedThemeName(context: Context, name: string): string {
+  uniqueSavedThemeName(context: Context, name: string): string {
     const base = name.trim().length > 0 ? name.trim() : '未命名主题';
-    if (!ThemePackageRepository.savedThemeExists(context, base)) { return base; }
+    if (!appContainer().themePackage.savedThemeExists(context, base)) { return base; }
     let index: number = 2;
-    while (ThemePackageRepository.savedThemeExists(context, `${base} ${index}`)) { index += 1; }
+    while (appContainer().themePackage.savedThemeExists(context, `${base} ${index}`)) { index += 1; }
     return `${base} ${index}`;
   }
 }

@@ -34,6 +34,7 @@ import { SourceHttp } from '../bookSource/SourceHttp';
 import {
   BODY_MEDIUM, BODY_SMALL, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM
 } from './typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 加载态占位高度，对齐上游 `height(200.dp)`。 */
 const DICT_LOADING_HEIGHT: number = 200;
@@ -129,7 +130,7 @@ export struct DictSheet {
     }
     let loaded: DictRule[] = [];
     try {
-      loaded = await DictRuleRepository.load(context as Context);
+      loaded = await appContainer().dictRule.load(context as Context);
     } catch (_) {
       loaded = [];
     }

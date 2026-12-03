@@ -17,38 +17,38 @@ export const DEFAULT_BOOK_INFO_SETTINGS: BookInfoSettings = {
 };
 
 export class BookInfoSettingsRepository {
-  private static readonly preferenceName: string = 'legado_book_info';
-  private static readonly keyDeleteAlert: string = 'bookInfoDeleteAlert';
-  private static cached: BookInfoSettings = { deleteAlert: true };
+  private readonly preferenceName: string = 'legado_book_info';
+  private readonly keyDeleteAlert: string = 'bookInfoDeleteAlert';
+  private cached: BookInfoSettings = { deleteAlert: true };
 
-  private static publish(settings: BookInfoSettings): void {
-    BookInfoSettingsRepository.cached = { deleteAlert: settings.deleteAlert };
+  private publish(settings: BookInfoSettings): void {
+    this.cached = { deleteAlert: settings.deleteAlert };
   }
 
   /** 同步取当前缓存；未 load 过时给默认值。 */
-  static get(): BookInfoSettings {
-    return { deleteAlert: BookInfoSettingsRepository.cached.deleteAlert };
+  get(): BookInfoSettings {
+    return { deleteAlert: this.cached.deleteAlert };
   }
 
   /** 从偏好读一次并进缓存。 */
-  static async load(context: Context): Promise<BookInfoSettings> {
+  async load(context: Context): Promise<BookInfoSettings> {
     let deleteAlert = DEFAULT_BOOK_INFO_SETTINGS.deleteAlert;
     try {
-      const store = await preferences.getPreferences(context, BookInfoSettingsRepository.preferenceName);
-      deleteAlert = store.getSync(BookInfoSettingsRepository.keyDeleteAlert, deleteAlert) as boolean;
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      deleteAlert = store.getSync(this.keyDeleteAlert, deleteAlert) as boolean;
     } catch (error) {
       console.error(`书籍详情设置读取失败：${error instanceof Error ? error.message : String(error)}`);
     }
     const settings: BookInfoSettings = { deleteAlert: deleteAlert };
-    BookInfoSettingsRepository.publish(settings);
+    this.publish(settings);
     return settings;
   }
 
   /** 写回并刷新缓存。 */
-  static async save(context: Context, settings: BookInfoSettings): Promise<void> {
-    const store = await preferences.getPreferences(context, BookInfoSettingsRepository.preferenceName);
-    await store.put(BookInfoSettingsRepository.keyDeleteAlert, settings.deleteAlert);
+  async save(context: Context, settings: BookInfoSettings): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.keyDeleteAlert, settings.deleteAlert);
     await store.flush();
-    BookInfoSettingsRepository.publish(settings);
+    this.publish(settings);
   }
 }

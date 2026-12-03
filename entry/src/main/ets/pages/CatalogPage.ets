@@ -13,6 +13,7 @@ import { formatReadableText } from '../lib/HtmlFormatter';
 import { TocRefreshOutcome, TocRefreshUseCase } from '../data/TocRefreshUseCase';
 import { AppLog } from '../lib/AppLog';
 import { BODY_SMALL, BODY_SMALL_LINE_HEIGHT, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const CATALOG_MENU_WIDTH: number = 260;
@@ -277,7 +278,7 @@ export struct CatalogPage {
 
   /** 批2（TXT:343）：把队列里每章的档位摊成 Map，整表换新才触发列表刷新。 */
   private refreshChapterDownloadStates(): void {
-    if (!BookRepository.isOnlineBook(this.book)) {
+    if (!appContainer().book.isOnlineBook(this.book)) {
       if (this.chapterDownloadStates.size > 0) {
         this.chapterDownloadStates = new Map<number, DownloadState>();
       }
@@ -358,7 +359,7 @@ export struct CatalogPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      this.chapterRows = await BookRepository.loadChapters(context, this.book);
+      this.chapterRows = await appContainer().book.loadChapters(context, this.book);
     } catch (error) {
       this.chapterRows = [];
       this.onUnavailableAction(`目录加载失败：${error instanceof Error ? error.message : `${error}`}`);
@@ -366,8 +367,8 @@ export struct CatalogPage {
     }
     // 在线目录失败时 loadChapters 静默返回空数组，靠 lastTocError 区分「加载失败」
     // 与「真的没有目录」，避免把网络错误误报成「这本书没有目录」（:314）。
-    if (BookRepository.lastTocError.length > 0) {
-      this.onUnavailableAction(`目录加载失败：${BookRepository.lastTocError}`);
+    if (appContainer().book.lastTocError.length > 0) {
+      this.onUnavailableAction(`目录加载失败：${appContainer().book.lastTocError}`);
     }
     // 章节行整批换新，按标题反查出来的当前章下标作废。
     this.resolvedChapterIndex = -1;
@@ -459,7 +460,7 @@ export struct CatalogPage {
         if (isVolume) { insideCollapsedVolume = this.collapsedVolumes.has(index); }
         else if (insideCollapsedVolume) { continue; }
       }
-      const displayTitle = this.useTitleReplacement ? ReplaceRuleRepository.applyTitle(this.book, row.title) : row.title;
+      const displayTitle = this.useTitleReplacement ? appContainer().replaceRule.applyTitle(this.book, row.title) : row.title;
       // 搜索时卷名永远保留（上游 TocViewModel.filterData：`it.displayTitle.contains(key, true) || it.chapter.isVolume`），
       // 否则搜卷内某一章时，结果里看不出这章属于哪一卷。
       // 忽略大小写同样对齐上游的 `contains(key, true)`，英文书名/章节名才搜得到。
@@ -1492,7 +1493,7 @@ export struct CatalogPage {
                   // 「下载章节：/重试下载章节：」，其余状态 `clearAndSetSemantics { }` 不可点。
                   // 本地在图标上直接挂 onClick + `hitTestBehavior(HitTestMode.None)` 的兄弟层不成立，
                   // 改用「可点态挂 onClick、不可点态不挂」的等价写法。
-                  if (!BookRepository.isOnlineBook(this.book)) {
+                  if (!appContainer().book.isOnlineBook(this.book)) {
                     // 本地书对应上游 StatusIcon 的 "EMPTY" 分支：
                     // `TocScreen.kt:1195` 的 `"EMPTY" -> Box(Modifier.size(24.dp))` —— 是 24dp 空占位，
                     // 不是整块不渲染；上游每行都留这个槽位，本地书恒为空占位。

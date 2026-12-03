@@ -32,7 +32,7 @@ export class ChapterSpeechRepository {
    * 上游返回 `ChapterSpeechAnalysisEntity?`，本地调用方按 `null` 判空，这里把
    * DAO 的 `undefined` 统一换成 `null`（与既有调用点保持一致，不改调用方）。
    */
-  static async getAnalysis(
+  async getAnalysis(
     context: Context,
     bookUrl: string,
     chapterIndex: number,
@@ -45,7 +45,7 @@ export class ChapterSpeechRepository {
   }
 
   /** 上游 `upsertAnalysis`：只写分析头，不动片段。 */
-  static async upsertAnalysis(context: Context, analysis: ChapterSpeechAnalysis): Promise<void> {
+  async upsertAnalysis(context: Context, analysis: ChapterSpeechAnalysis): Promise<void> {
     await ChapterSpeechDao.upsertAnalysis(context, analysis);
   }
 
@@ -54,7 +54,7 @@ export class ChapterSpeechRepository {
    * 上游用 `@Transaction` 包住 `upsertAnalysis` + `replaceSegments`，
    * 避免「头写了片段没写」留下一条永远 Partial 的记录。
    */
-  static async saveAnalysis(
+  async saveAnalysis(
     context: Context,
     analysis: ChapterSpeechAnalysis,
     segments: ChapterSpeechSegment[]
@@ -74,12 +74,12 @@ export class ChapterSpeechRepository {
   }
 
   /** 上游 `getSegments`：`order by paragraphIndex, start, end`。 */
-  static async getSegments(context: Context, analysisId: string): Promise<ChapterSpeechSegment[]> {
+  async getSegments(context: Context, analysisId: string): Promise<ChapterSpeechSegment[]> {
     return await ChapterSpeechDao.getSegments(context, analysisId);
   }
 
   /** 上游 `replaceSegments`：删了再整批写，同一事务。 */
-  static async replaceSegments(
+  async replaceSegments(
     context: Context,
     analysisId: string,
     segments: ChapterSpeechSegment[]
@@ -98,7 +98,7 @@ export class ChapterSpeechRepository {
   }
 
   /** 上游 `deleteChapter`：先删片段再删分析头（顺序与上游一致）。 */
-  static async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
+  async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
     await RdbQuery.inTransaction(context, async () => {
       await ChapterSpeechDao.deleteChapterSegments(context, bookUrl, chapterIndex);
       await ChapterSpeechDao.deleteChapterAnalyses(context, bookUrl, chapterIndex);

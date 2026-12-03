@@ -60,29 +60,36 @@ export function copyChangeSourceSettings(settings: ChangeSourceSettings): Change
 }
 
 export class ChangeSourceSettingsRepository {
-  private static cached: ChangeSourceSettings = DEFAULT_CHANGE_SOURCE_SETTINGS;
+  private readonly localPreferences: LocalPreferencesRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(localPreferences: LocalPreferencesRepository) {
+    this.localPreferences = localPreferences;
+  }
+
+  private cached: ChangeSourceSettings = DEFAULT_CHANGE_SOURCE_SETTINGS;
 
   /**
    * 读当前设置。未 load 过时返回默认值，与上游 `AppConfigStore.preferences` 在
    * 首次访问前给出空 Preferences 的行为一致。
    */
-  static current(): ChangeSourceSettings {
-    return ChangeSourceSettingsRepository.cached;
+  current(): ChangeSourceSettings {
+    return this.cached;
   }
 
   /** 打开偏好库并把五个键读进内存缓存。多次调用幂等。 */
-  static async load(context: Context): Promise<void> {
-    await LocalPreferencesRepository.load(context);
-    ChangeSourceSettingsRepository.cached = {
-      searchScope: LocalPreferencesRepository.getString(
+  async load(context: Context): Promise<void> {
+    await this.localPreferences.load(context);
+    this.cached = {
+      searchScope: this.localPreferences.getString(
         LocalPreferencesKeys.CHANGE_SOURCE_SEARCH_SCOPE, ''),
-      checkAuthor: LocalPreferencesRepository.getBoolean(
+      checkAuthor: this.localPreferences.getBoolean(
         LocalPreferencesKeys.CHANGE_SOURCE_CHECK_AUTHOR, false),
-      loadInfo: LocalPreferencesRepository.getBoolean(
+      loadInfo: this.localPreferences.getBoolean(
         LocalPreferencesKeys.CHANGE_SOURCE_LOAD_INFO, false),
-      loadToc: LocalPreferencesRepository.getBoolean(
+      loadToc: this.localPreferences.getBoolean(
         LocalPreferencesKeys.CHANGE_SOURCE_LOAD_TOC, false),
-      loadWordCount: LocalPreferencesRepository.getBoolean(
+      loadWordCount: this.localPreferences.getBoolean(
         LocalPreferencesKeys.CHANGE_SOURCE_LOAD_WORD_COUNT, false)
     };
   }
@@ -91,31 +98,31 @@ export class ChangeSourceSettingsRepository {
    * 改一个字段并落盘，对齐上游 `ChangeSourceSettingsRepository.update(transform)`：
    * 先算新值、写入偏好、再更新内存缓存，这样调用方拿到的 `current()` 立刻是新值。
    */
-  static async update(
+  async update(
     context: Context, transform: (settings: ChangeSourceSettings) => ChangeSourceSettings
   ): Promise<ChangeSourceSettings> {
-    const next = transform(copyChangeSourceSettings(ChangeSourceSettingsRepository.cached));
-    await ChangeSourceSettingsRepository.write(context, next);
-    ChangeSourceSettingsRepository.cached = next;
+    const next = transform(copyChangeSourceSettings(this.cached));
+    await this.write(context, next);
+    this.cached = next;
     return next;
   }
 
   /** 直接写一整份设置（备份还原用）。 */
-  static async save(context: Context, settings: ChangeSourceSettings): Promise<void> {
-    await ChangeSourceSettingsRepository.write(context, settings);
-    ChangeSourceSettingsRepository.cached = copyChangeSourceSettings(settings);
+  async save(context: Context, settings: ChangeSourceSettings): Promise<void> {
+    await this.write(context, settings);
+    this.cached = copyChangeSourceSettings(settings);
   }
 
-  private static async write(context: Context, settings: ChangeSourceSettings): Promise<void> {
-    await LocalPreferencesRepository.putString(
+  private async write(context: Context, settings: ChangeSourceSettings): Promise<void> {
+    await this.localPreferences.putString(
       context, LocalPreferencesKeys.CHANGE_SOURCE_SEARCH_SCOPE, settings.searchScope);
-    await LocalPreferencesRepository.putBoolean(
+    await this.localPreferences.putBoolean(
       context, LocalPreferencesKeys.CHANGE_SOURCE_CHECK_AUTHOR, settings.checkAuthor);
-    await LocalPreferencesRepository.putBoolean(
+    await this.localPreferences.putBoolean(
       context, LocalPreferencesKeys.CHANGE_SOURCE_LOAD_INFO, settings.loadInfo);
-    await LocalPreferencesRepository.putBoolean(
+    await this.localPreferences.putBoolean(
       context, LocalPreferencesKeys.CHANGE_SOURCE_LOAD_TOC, settings.loadToc);
-    await LocalPreferencesRepository.putBoolean(
+    await this.localPreferences.putBoolean(
       context, LocalPreferencesKeys.CHANGE_SOURCE_LOAD_WORD_COUNT, settings.loadWordCount);
   }
 }

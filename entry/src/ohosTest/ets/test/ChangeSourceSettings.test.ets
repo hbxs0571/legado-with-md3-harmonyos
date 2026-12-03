@@ -9,6 +9,7 @@ import {
 import { LocalPreferencesKeys } from '../../../main/ets/data/LocalPreferencesRepository';
 import { BookSourceRepository } from '../../../main/ets/data/BookSourceRepository';
 import { ChangeSourceCoordinator, ChangeSourceCandidate } from '../../../main/ets/bookSource/ChangeSourceCoordinator';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**
  * K-20 换源设置（五项键）真实链路验证。
@@ -67,19 +68,19 @@ export default function changeSourceSettingsTest(): void {
 
     it('四个开关改完真落盘，重新 load 后值还在', 0, async () => {
       const context = await resolveModuleContext();
-      await ChangeSourceSettingsRepository.load(context);
-      const previous = copyChangeSourceSettings(ChangeSourceSettingsRepository.current());
+      await appContainer().changeSourceSettings.load(context);
+      const previous = copyChangeSourceSettings(appContainer().changeSourceSettings.current());
       try {
         // 逐项打开，每次都走 update（与面板里点菜单项同一条路径）。
-        await ChangeSourceSettingsRepository.update(
+        await appContainer().changeSourceSettings.update(
           context, (current: ChangeSourceSettings) => withFlag(current, 'checkAuthor', true));
-        await ChangeSourceSettingsRepository.update(
+        await appContainer().changeSourceSettings.update(
           context, (current: ChangeSourceSettings) => withFlag(current, 'loadInfo', true));
-        await ChangeSourceSettingsRepository.update(
+        await appContainer().changeSourceSettings.update(
           context, (current: ChangeSourceSettings) => withFlag(current, 'loadToc', true));
-        await ChangeSourceSettingsRepository.update(
+        await appContainer().changeSourceSettings.update(
           context, (current: ChangeSourceSettings) => withFlag(current, 'loadWordCount', true));
-        await ChangeSourceSettingsRepository.update(
+        await appContainer().changeSourceSettings.update(
           context, (current: ChangeSourceSettings) => {
             const next = copyChangeSourceSettings(current);
             next.searchScope = '{"type":"group","groups":["测试组"]}';
@@ -87,7 +88,7 @@ export default function changeSourceSettingsTest(): void {
           });
 
         // 内存缓存立刻是新值。
-        const cached = ChangeSourceSettingsRepository.current();
+        const cached = appContainer().changeSourceSettings.current();
         expect(cached.checkAuthor).assertTrue();
         expect(cached.loadInfo).assertTrue();
         expect(cached.loadToc).assertTrue();
@@ -108,14 +109,14 @@ export default function changeSourceSettingsTest(): void {
 
         // 「杀进程重进」等价物：先把缓存和磁盘都清成默认值，再写回新值并重新 load，
         // 证明 load 真的从磁盘读、不是拿内存里的旧缓存。
-        await ChangeSourceSettingsRepository.save(context, DEFAULT_CHANGE_SOURCE_SETTINGS);
-        expect(ChangeSourceSettingsRepository.current().checkAuthor).assertFalse();
-        await ChangeSourceSettingsRepository.save(context, {
+        await appContainer().changeSourceSettings.save(context, DEFAULT_CHANGE_SOURCE_SETTINGS);
+        expect(appContainer().changeSourceSettings.current().checkAuthor).assertFalse();
+        await appContainer().changeSourceSettings.save(context, {
           searchScope: '{"type":"group","groups":["测试组"]}',
           checkAuthor: true, loadInfo: true, loadToc: true, loadWordCount: true
         });
-        await ChangeSourceSettingsRepository.load(context);
-        const reloaded = ChangeSourceSettingsRepository.current();
+        await appContainer().changeSourceSettings.load(context);
+        const reloaded = appContainer().changeSourceSettings.current();
         expect(reloaded.checkAuthor).assertTrue();
         expect(reloaded.loadInfo).assertTrue();
         expect(reloaded.loadToc).assertTrue();
@@ -123,14 +124,14 @@ export default function changeSourceSettingsTest(): void {
         expect(reloaded.searchScope).assertEqual('{"type":"group","groups":["测试组"]}');
         console.info('[K20Test] 五项键落盘复核通过');
       } finally {
-        await ChangeSourceSettingsRepository.save(context, previous);
+        await appContainer().changeSourceSettings.save(context, previous);
         console.info('[K20Test] 已复原换源设置');
       }
     });
 
     it('失败路径：候选源被范围筛空时返回空候选且不抛错', 0, async () => {
       const context = await resolveModuleContext();
-      await BookSourceRepository.load(context);
+      await appContainer().bookSource.load(context);
       // 用一个绝不会匹配的搜索范围把候选源筛空（等价上游「启用书源为空」的边界）。
       const emptyScope: ChangeSourceSettings = {
         searchScope: '{"type":"source","sources":[{"name":"不存在的源","url":"k20://none"}]}',
@@ -145,8 +146,8 @@ export default function changeSourceSettingsTest(): void {
 
     it('checkAuthor 与 preciseAuthor 的作者判据不同', 0, async () => {
       const context = await resolveModuleContext();
-      await BookSourceRepository.load(context);
-      const all = BookSourceRepository.getAll();
+      await appContainer().bookSource.load(context);
+      const all = appContainer().bookSource.getAll();
       let enabledTextSources = 0;
       for (let index = 0; index < all.length; index++) {
         const source = all[index];

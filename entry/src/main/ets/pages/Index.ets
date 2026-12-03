@@ -331,6 +331,7 @@ import { BookReadRecordDay, BookReadRecordPanel, BookReadRecordSession, ReadReco
 import { ReadRecordRepository } from '../data/ReadRecordRepository';
 import { applyStartWindowBackgroundColor } from '../data/StartWindowBackground';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 const EMPTY_BOOK: Book = {
   id: '',
@@ -935,7 +936,7 @@ struct Index {
   @State backupDbIgnoreKeys: string[] = [];
   @State restoreIgnoreKeys: string[] = [];
   @State restoreDbIgnoreKeys: string[] = [];
-  @State backupCategoryOptions: BackupCategoryOption[] = BackupRepository.categoryOptionsList();
+  @State backupCategoryOptions: BackupCategoryOption[] = appContainer().backup.categoryOptionsList();
   @State webDavSettings: WebDavSettings = defaultWebDavSettings();
   @State webDavTesting: boolean = false;
   @State webDavBackupNames: string[] = [];
@@ -1482,7 +1483,7 @@ struct Index {
     this.restoreOnboarding(context);
     // 语言：上游 AppLocaleRepository 在依赖注入时就把已持久化的语言对齐给平台
     // （AppLocaleRepository.kt:36-44），本地在这一步重放，让系统按偏好语言加载资源。
-    AppLocaleRepository.applyPersisted(context);
+    appContainer().appLocale.applyPersisted(context);
     this.restoreReadTimeRecords(context);
     this.restoreHomeDashboardSettings(context);
     // :368（批6，r360）：书架标题要等首屏数据到位后才逐字淡入，所以这里据实驱动加载态。
@@ -1506,7 +1507,7 @@ struct Index {
     this.restoreDictRules(context);
     // 批8 C 组（:922）：首次打开且 keyboardAssists 表为空时灌 32 条默认快捷符号。
     // 不 await——它内部自己开事务，与首帧书架渲染无关；对齐上游 AppDatabase 建库回调灌库。
-    KeyboardAssistRepository.ensureDefaults(context);
+    appContainer().keyboardAssist.ensureDefaults(context);
     this.restoreBookContentProcesses(context);
     this.restoreBackupIgnoreLists(context);
     this.restoreWebDavSettings(context);
@@ -1535,7 +1536,7 @@ struct Index {
    */
   private async alignAllBookProgress(context: Context): Promise<void> {
     if (!this.webDavSettings.syncBookProgress || !isWebDavConfigured(this.webDavSettings)) { return; }
-    const books = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+    const books = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
     if (books.length === 0) { return; }
     let updated: Book[] = [];
     try {
@@ -1549,7 +1550,7 @@ struct Index {
     updated.forEach((book: Book) => { changed.set(book.id, book); });
     const nextBooks: Book[] = this.books.map((book: Book) => changed.get(book.id) ?? book);
     try {
-      await BookRepository.saveImportedBooks(context, nextBooks);
+      await appContainer().book.saveImportedBooks(context, nextBooks);
     } catch (error) {
       console.error(`[Index] 保存对齐后的阅读进度失败: ${error}`);
       return;
@@ -1579,30 +1580,30 @@ struct Index {
   }
 
   private async restoreBookshelfLayout(context: Context): Promise<void> {
-    this.bookshelfLayout = await BookshelfLayoutRepository.load(context);
+    this.bookshelfLayout = await appContainer().bookshelfLayout.load(context);
     // 封面文字设置与书架布局一起恢复：书架首帧就要按它决定画书名还是首字
-    this.coverSettings = await CoverSettingsRepository.load(context);
+    this.coverSettings = await appContainer().coverSettings.load(context);
     // 封面规则单独一份 preferences，进设置页前先灌进缓存（aboutToAppear 从 get() 读）
-    await CoverRuleRepository.load(context);
+    await appContainer().coverRule.load(context);
     // 相册索引与选择态也先灌缓存：设置页 A4 摘要与选择 sheet 首帧读 getAlbums()/getSelection()
-    await CoverAlbumRepository.load(context);
-    await CoverAlbumRepository.loadSelection(context);
+    await appContainer().coverAlbum.load(context);
+    await appContainer().coverAlbum.loadSelection(context);
   }
 
   private async restoreReadTimeRecords(context: Context): Promise<void> {
     // 老格式记录（legado_read_time_records）的搬迁已挪到 RdbMigration 第三批，
     // 必须在 RdbCleanup 删老键之前完成，所以这里只读权威会话层。
-    await ReadRecordRepository.loadEnabled(context);
+    await appContainer().readRecord.loadEnabled(context);
     await this.reloadReadRecordData(context);
   }
 
   private async reloadReadRecordData(context: Context): Promise<void> {
-    const sessions = await ReadRecordRepository.loadSessions(context);
-    this.readTimeRecords = ReadRecordRepository.toTimelineRecords(sessions);
-    this.readRecordDetails = await ReadRecordRepository.loadDetails(context);
-    this.readRecordSummaries = await ReadRecordRepository.loadSummaries(context);
+    const sessions = await appContainer().readRecord.loadSessions(context);
+    this.readTimeRecords = appContainer().readRecord.toTimelineRecords(sessions);
+    this.readRecordDetails = await appContainer().readRecord.loadDetails(context);
+    this.readRecordSummaries = await appContainer().readRecord.loadSummaries(context);
     // 首页今日目标分钟数与阅读记录同口径（明细表按本地日期聚合），任何 reload 都同步刷新。
-    this.homeTodayReadMinutes = Math.floor(await ReadRecordRepository.todayReadMillis(context) / 60000);
+    this.homeTodayReadMinutes = Math.floor(await appContainer().readRecord.todayReadMillis(context) / 60000);
   }
 
   /** 详情页面板数据：调批 0 两个方法取汇总与按天会话，在 Index 侧格式化好再下发。 */
@@ -1610,8 +1611,8 @@ struct Index {
     const empty: BookReadRecordPanel = { totalLabel: '0秒', days: [] };
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return empty; }
-    const summary = await ReadRecordRepository.loadBookSummaries(context, book.title, book.author);
-    const groups = await ReadRecordRepository.loadBookTimelineDays(context, book.id, book.title, book.author);
+    const summary = await appContainer().readRecord.loadBookSummaries(context, book.title, book.author);
+    const groups = await appContainer().readRecord.loadBookTimelineDays(context, book.id, book.title, book.author);
     const days: BookReadRecordDay[] = [];
     for (const group of groups) {
       const rows: BookReadRecordSession[] = [];
@@ -1620,19 +1621,19 @@ struct Index {
         const clock = `${end.getHours().toString().padStart(2, '0')}:${end.getMinutes().toString().padStart(2, '0')}`;
         const row: BookReadRecordSession = {
           timeLabel: clock,
-          durationLabel: ReadRecordRepository.formatDuration(session.endTime - session.startTime),
+          durationLabel: appContainer().readRecord.formatDuration(session.endTime - session.startTime),
           // 与阅读记录页同一口径：chapterIndex 是 0 基，显示要 +1；0 按「未知」留空。
           chapterLabel: session.chapterIndex > 0 ? `第 ${session.chapterIndex + 1} 章` : ''
         };
         rows.push(row);
       }
       const dateLabel = group.length > 0
-        ? ReadRecordRepository.formatFriendlyDate(ReadRecordRepository.toDateKey(group[0].startTime)) : '';
+        ? appContainer().readRecord.formatFriendlyDate(appContainer().readRecord.toDateKey(group[0].startTime)) : '';
       const day: BookReadRecordDay = { dateLabel: dateLabel, sessions: rows };
       days.push(day);
     }
     const panel: BookReadRecordPanel = {
-      totalLabel: ReadRecordRepository.formatDuration(summary.readTime), days: days
+      totalLabel: appContainer().readRecord.formatDuration(summary.readTime), days: days
     };
     return panel;
   }
@@ -1646,8 +1647,8 @@ struct Index {
     }
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
     try {
-      await BookRepository.setDisableReadRecord(context, bookUrl, disabled);
-      const updatedBook: Book = BookRepository.copyBook(book);
+      await appContainer().book.setDisableReadRecord(context, bookUrl, disabled);
+      const updatedBook: Book = appContainer().book.copyBook(book);
       updatedBook.disableReadRecord = disabled;
       this.selectedBook = updatedBook;
       this.books = this.books.map((item: Book) => item.id === updatedBook.id ? updatedBook : item);
@@ -1664,7 +1665,7 @@ struct Index {
    * 少了这一步，同一次会话里重开变量面板读到的仍是旧值（冷启动才恢复）。
    */
   private syncSelectedBookVariable(variable: string): void {
-    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    const updatedBook: Book = appContainer().book.copyBook(this.selectedBook);
     updatedBook.variable = variable;
     this.selectedBook = updatedBook;
     this.books = this.books.map((item: Book) => item.id === updatedBook.id ? updatedBook : item);
@@ -1677,7 +1678,7 @@ struct Index {
   private async startReaderSession(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || this.selectedBook.id.length === 0) { return; }
-    await ReadRecordRepository.start(context, this.selectedBook, this.selectedBook.chapterIndex ?? 0);
+    await appContainer().readRecord.start(context, this.selectedBook, this.selectedBook.chapterIndex ?? 0);
     this.readerSessionPaused = false;
     this.readerSessionLastSaveTime = Date.now();
     this.scheduleReaderBackup();
@@ -1745,13 +1746,13 @@ struct Index {
     // 五个调用点全在翻页与 `commitManualReaderPage` 路径上，本地统一收在这个心跳里）。
     this.scheduleReaderBackup();
     const chapterIndex = this.selectedBook.chapterIndex ?? 0;
-    ReadRecordRepository.touch(chapterIndex);
+    appContainer().readRecord.touch(chapterIndex);
     const context = this.getUIContext().getHostContext();
     if (context === undefined ||
-      Date.now() - this.readerSessionLastSaveTime < ReadRecordRepository.autoSaveIntervalMs) { return; }
+      Date.now() - this.readerSessionLastSaveTime < appContainer().readRecord.autoSaveIntervalMs) { return; }
     // 自动保存后立即开始下一段会话，避免计时空窗。
-    await ReadRecordRepository.commit(context);
-    await ReadRecordRepository.start(context, this.selectedBook, chapterIndex);
+    await appContainer().readRecord.commit(context);
+    await appContainer().readRecord.start(context, this.selectedBook, chapterIndex);
     this.readerSessionLastSaveTime = Date.now();
     await this.reloadReadRecordData(context);
   }
@@ -1760,10 +1761,10 @@ struct Index {
     this.readerSessionPaused = true;
     // 离开阅读页就停掉静置定时器，否则它会在书架/设置页上到点触发一次上传。
     this.clearReaderBackupTimer();
-    ReadRecordRepository.touch(this.selectedBook.chapterIndex ?? 0);
+    appContainer().readRecord.touch(this.selectedBook.chapterIndex ?? 0);
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await ReadRecordRepository.commit(context);
+    await appContainer().readRecord.commit(context);
     await this.reloadReadRecordData(context);
     const remote = await this.pushBookProgress(this.selectedBook, context);
     // 远端更靠后时提示是否跳转（上游 `syncProgress` 的 `newProgressAction`）。
@@ -1805,15 +1806,15 @@ struct Index {
 
   /** 把远端进度写回本地书目并落库，对应上游 `ReadBook.setProgress(progress)` 那一支。 */
   private async applyRemoteProgress(context: Context, book: Book, remote: BookProgress): Promise<void> {
-    const next: Book = BookRepository.copyBook(book);
+    const next: Book = appContainer().book.copyBook(book);
     next.chapterIndex = remote.durChapterIndex;
     next.chapterProgress = remote.durChapterPos;
     next.lastChapter = remote.durChapterTitle.length > 0 ? remote.durChapterTitle : next.lastChapter;
     next.syncTime = Date.now();
-    const bookUrl = BookRepository.bookUrlOf(next);
+    const bookUrl = appContainer().book.bookUrlOf(next);
     if (bookUrl.length === 0) { return; }
     try {
-      await BookRepository.saveImportedBooks(context, [next]);
+      await appContainer().book.saveImportedBooks(context, [next]);
     } catch (error) {
       console.error(`[Index] 保存远端进度失败: ${error}`);
       return;
@@ -1892,31 +1893,31 @@ struct Index {
   private async markProgressUploaded(book: Book, context: Context): Promise<void> {
     const syncTime = Date.now();
     book.syncTime = syncTime;
-    const bookUrl = BookRepository.bookUrlOf(book);
+    const bookUrl = appContainer().book.bookUrlOf(book);
     if (bookUrl.length === 0) { return; }
     try {
-      await BookRepository.updateBookSyncTime(context, bookUrl, syncTime);
+      await appContainer().book.updateBookSyncTime(context, bookUrl, syncTime);
     } catch (error) {
       console.error(`[Index] 回写进度同步时刻失败: ${error}`);
     }
   }
 
   private async restoreReplaceRules(context: Context): Promise<void> {
-    this.replaceRules = await ReplaceRuleRepository.load(context);
-    this.replaceRuleSortMode = ReplaceRuleRepository.getSortMode();
-    this.replaceEnableDefault = ReplaceRuleRepository.getDefaultEnabled();
-    this.readerReplaceEnabled = ReplaceRuleRepository.isBookEnabled(this.selectedBook);
-    this.readerReplaceUsesDefault = ReplaceRuleRepository.isBookUsingDefault(this.selectedBook);
+    this.replaceRules = await appContainer().replaceRule.load(context);
+    this.replaceRuleSortMode = appContainer().replaceRule.getSortMode();
+    this.replaceEnableDefault = appContainer().replaceRule.getDefaultEnabled();
+    this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(this.selectedBook);
+    this.readerReplaceUsesDefault = appContainer().replaceRule.isBookUsingDefault(this.selectedBook);
   }
 
 
   private async restoreTxtTocRules(context: Context): Promise<void> {
-    this.txtTocRules = await TxtTocRuleRepository.load(context);
+    this.txtTocRules = await appContainer().txtTocRule.load(context);
   }
 
   /** 载入字典规则；划词「字典」查词读的也是这份仓储，配好规则后即可查出内容。 */
   private async restoreDictRules(context: Context): Promise<void> {
-    this.dictRules = await DictRuleRepository.load(context);
+    this.dictRules = await appContainer().dictRule.load(context);
   }
 
   /**
@@ -1930,11 +1931,11 @@ struct Index {
     }
     try {
       if (isNew) {
-        this.dictRules = await DictRuleRepository.upsert(context, rule);
+        this.dictRules = await appContainer().dictRule.upsert(context, rule);
       } else if (originalName.length > 0 && originalName !== rule.name) {
-        this.dictRules = await DictRuleRepository.replacePrimaryKey(context, originalName, rule);
+        this.dictRules = await appContainer().dictRule.replacePrimaryKey(context, originalName, rule);
       } else {
-        this.dictRules = await DictRuleRepository.upsert(context, rule);
+        this.dictRules = await appContainer().dictRule.upsert(context, rule);
       }
       this.showUnavailableAction('规则已保存');
     } catch (_) {
@@ -1949,7 +1950,7 @@ struct Index {
       return;
     }
     try {
-      this.dictRules = await DictRuleRepository.deleteByIds(context, names);
+      this.dictRules = await appContainer().dictRule.deleteByIds(context, names);
       this.showUnavailableAction('已删除');
     } catch (_) {
       this.showUnavailableAction('删除字典规则失败');
@@ -1963,7 +1964,7 @@ struct Index {
       return;
     }
     try {
-      this.dictRules = await DictRuleRepository.setEnabledByIds(context, [name], enabled);
+      this.dictRules = await appContainer().dictRule.setEnabledByIds(context, [name], enabled);
     } catch (_) {
       this.showUnavailableAction('切换字典规则状态失败');
     }
@@ -1976,7 +1977,7 @@ struct Index {
       return;
     }
     try {
-      this.dictRules = await DictRuleRepository.setEnabledByIds(context, names, enabled);
+      this.dictRules = await appContainer().dictRule.setEnabledByIds(context, names, enabled);
     } catch (_) {
       this.showUnavailableAction('批量切换字典规则状态失败');
     }
@@ -2001,7 +2002,7 @@ struct Index {
     list[index] = list[next];
     list[next] = item;
     try {
-      this.dictRules = await DictRuleRepository.moveOrder(context, list);
+      this.dictRules = await appContainer().dictRule.moveOrder(context, list);
     } catch (_) {
       this.showUnavailableAction('调整字典规则顺序失败');
     }
@@ -2026,7 +2027,7 @@ struct Index {
       list.push(item);
     }
     try {
-      this.dictRules = await DictRuleRepository.moveOrder(context, list);
+      this.dictRules = await appContainer().dictRule.moveOrder(context, list);
     } catch (_) {
       this.showUnavailableAction('调整字典规则顺序失败');
     }
@@ -2048,7 +2049,7 @@ struct Index {
           next.push(rule);
         }
       }
-      this.dictRules = await DictRuleRepository.save(context, next);
+      this.dictRules = await appContainer().dictRule.save(context, next);
       this.showUnavailableAction(`已导入 ${rules.length} 条字典规则`);
     } catch (_) {
       this.showUnavailableAction('导入字典规则失败');
@@ -2066,7 +2067,7 @@ struct Index {
       return;
     }
     try {
-      const saved = await DictRuleRepository.saveExportFile(context, JSON.stringify(rules, null, 2));
+      const saved = await appContainer().dictRule.saveExportFile(context, JSON.stringify(rules, null, 2));
       this.showUnavailableAction(saved ? '导出成功' : '已取消导出');
     } catch (_) {
       this.showUnavailableAction('导出字典规则失败');
@@ -2075,14 +2076,14 @@ struct Index {
 
 
   private async restoreBookContentProcesses(context: Context): Promise<void> {
-    await BookContentProcessRepository.load(context);
+    await appContainer().bookContentProcess.load(context);
   }
 
   private async setReaderContentProcessEnabled(id: string, enabled: boolean): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || this.selectedBook.id.length === 0) { return; }
     try {
-      await BookContentProcessRepository.setEnabled(context, id, enabled);
+      await appContainer().bookContentProcess.setEnabled(context, id, enabled);
       await this.reloadSelectedChapter();
     } catch (_) {
       this.showUnavailableAction('正文处理记录启用状态保存失败');
@@ -2093,7 +2094,7 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || this.selectedBook.id.length === 0) { return; }
     try {
-      await BookContentProcessRepository.markDeleted(context, id);
+      await appContainer().bookContentProcess.markDeleted(context, id);
       await this.reloadSelectedChapter();
     } catch (_) {
       this.showUnavailableAction('正文处理记录删除失败');
@@ -2103,10 +2104,10 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await ReplaceRuleRepository.setDefaultEnabled(context, enabled);
+      await appContainer().replaceRule.setDefaultEnabled(context, enabled);
       this.replaceEnableDefault = enabled;
-      this.readerReplaceEnabled = ReplaceRuleRepository.isBookEnabled(this.selectedBook);
-      this.readerReplaceUsesDefault = ReplaceRuleRepository.isBookUsingDefault(this.selectedBook);
+      this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(this.selectedBook);
+      this.readerReplaceUsesDefault = appContainer().replaceRule.isBookUsingDefault(this.selectedBook);
       if (this.route === AppRoute.READER) {
         await this.reloadSelectedChapter();
       }
@@ -2122,8 +2123,8 @@ struct Index {
       // 先改内存里的书对象，再整体 upsert 落库：
       // 按书开关存在 books.readConfig.useReplaceRule 里（与上游 Book.config 一致），
       // 而 BookRepository 只有整行 upsert，没有单列更新。
-      ReplaceRuleRepository.setBookEnabled(this.selectedBook, enabled);
-      await BookRepository.saveImportedBooks(context, this.books);
+      appContainer().replaceRule.setBookEnabled(this.selectedBook, enabled);
+      await appContainer().book.saveImportedBooks(context, this.books);
       this.readerReplaceEnabled = enabled;
       this.readerReplaceUsesDefault = false;
       await this.reloadSelectedChapter();
@@ -2136,11 +2137,11 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || this.selectedBook.id.length === 0) { return; }
     try {
-      ReplaceRuleRepository.clearBookEnabledOverride(this.selectedBook);
-      await BookRepository.saveImportedBooks(context, this.books);
+      appContainer().replaceRule.clearBookEnabledOverride(this.selectedBook);
+      await appContainer().book.saveImportedBooks(context, this.books);
       this.readerReplaceUsesDefault = true;
       // 图片类与 epub 本地书即使跟随默认也是关闭净化，取值要走同一个判定
-      this.readerReplaceEnabled = ReplaceRuleRepository.isBookEnabled(this.selectedBook);
+      this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(this.selectedBook);
       await this.reloadSelectedChapter();
     } catch (_) {
       this.showUnavailableAction('恢复默认替换净化设置失败');
@@ -2155,8 +2156,8 @@ struct Index {
   private async reloadSelectedChapterForTransform(): Promise<void> {
     if (this.selectedBook.contentPath === undefined) { return; }
     try {
-      this.readerContent = await BookRepository.readChapter(this.selectedBook, this.selectedChapter);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      this.readerContent = await appContainer().book.readChapter(this.selectedBook, this.selectedChapter);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('重新读取本章失败');
     }
@@ -2165,15 +2166,15 @@ struct Index {
   private async reloadSelectedChapter(): Promise<void> {
     if (this.selectedBook.contentPath === undefined || this.route !== AppRoute.READER) { return; }
     try {
-      this.readerContent = await BookRepository.readChapter(this.selectedBook, this.selectedChapter);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      this.readerContent = await appContainer().book.readChapter(this.selectedBook, this.selectedChapter);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('重新读取本章失败');
     }
   }
 
   private replaceRuleGroups(): string[] {
-    return ReplaceRuleRepository.getGroups();
+    return appContainer().replaceRule.getGroups();
   }
 
   /** 打开已有规则的编辑页。 */
@@ -2219,11 +2220,11 @@ struct Index {
    * 只入队尚未缓存的章节（`ChapterDownloadQueue.enqueue` 内部已按缓存与在队状态去重）。
    */
   private downloadAllChapters(): void {
-    if (!BookRepository.isOnlineBook(this.selectedBook)) {
+    if (!appContainer().book.isOnlineBook(this.selectedBook)) {
       this.showUnavailableAction('本地书籍无需下载');
       return;
     }
-    const chapters: BookChapter[] = BookRepository.cachedChapters(this.selectedBook);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(this.selectedBook);
     if (chapters.length === 0) {
       this.showUnavailableAction('目录尚未加载，无法下载');
       return;
@@ -2237,7 +2238,7 @@ struct Index {
    * 按章号取章节对象入队，成功提示 `start_downloading_chapters`，然后清空多选。
    */
   private downloadSelectedChapters(chapterIndexes: number[]): void {
-    if (!BookRepository.isOnlineBook(this.selectedBook)) {
+    if (!appContainer().book.isOnlineBook(this.selectedBook)) {
       this.showUnavailableAction('本地书籍无需下载');
       return;
     }
@@ -2245,7 +2246,7 @@ struct Index {
       this.showUnavailableAction('请选择章节');
       return;
     }
-    const all: BookChapter[] = BookRepository.cachedChapters(this.selectedBook);
+    const all: BookChapter[] = appContainer().book.cachedChapters(this.selectedBook);
     const picked: BookChapter[] = [];
     chapterIndexes.forEach((chapterIndex: number) => {
       const row = all.find((chapter: BookChapter) => chapter.index === chapterIndex);
@@ -2278,7 +2279,7 @@ struct Index {
       for (let i = 0; i < chapterIndexes.length; i++) {
         const chapterIndex = chapterIndexes[i];
         if (chapterIndex === undefined) { continue; }
-        await ChapterRoleAssignmentRepository.deleteChapter(context, bookUrl, chapterIndex);
+        await appContainer().chapterRoleAssignment.deleteChapter(context, bookUrl, chapterIndex);
       }
       this.showUnavailableAction(`已删除角色分配：${chapterIndexes.length} 章`);
     } catch (error) {
@@ -2310,7 +2311,7 @@ struct Index {
       for (let i = 0; i < chapterIndexes.length; i++) {
         const chapterIndex = chapterIndexes[i];
         if (chapterIndex === undefined) { continue; }
-        deleted += await ReadAloudAudioRepository.delete(context, bookUrl, chapterIndex);
+        deleted += await appContainer().readAloudAudio.delete(context, bookUrl, chapterIndex);
       }
       this.showUnavailableAction(`已删除 ${chapterIndexes.length} 章的听书音频`);
     } catch (error) {
@@ -2326,11 +2327,11 @@ struct Index {
     }
     try {
       if (toTop) {
-        await ReplaceRuleRepository.moveToTop(context, id);
+        await appContainer().replaceRule.moveToTop(context, id);
       } else {
-        await ReplaceRuleRepository.moveToBottom(context, id);
+        await appContainer().replaceRule.moveToBottom(context, id);
       }
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      this.replaceRules = appContainer().replaceRule.getAll();
       if (this.route === AppRoute.READER) {
         await this.reloadSelectedChapter();
       }
@@ -2346,8 +2347,8 @@ struct Index {
       return;
     }
     try {
-      await ReplaceRuleRepository.renameGroup(context, oldName, newName);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      await appContainer().replaceRule.renameGroup(context, oldName, newName);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '重命名分组失败');
     }
@@ -2360,8 +2361,8 @@ struct Index {
       return;
     }
     try {
-      await ReplaceRuleRepository.removeGroup(context, name);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      await appContainer().replaceRule.removeGroup(context, name);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('删除分组失败');
     }
@@ -2373,8 +2374,8 @@ struct Index {
       return;
     }
     try {
-      await ReplaceRuleRepository.setSortMode(context, mode);
-      this.replaceRuleSortMode = ReplaceRuleRepository.getSortMode();
+      await appContainer().replaceRule.setSortMode(context, mode);
+      this.replaceRuleSortMode = appContainer().replaceRule.getSortMode();
     } catch (_) {
       this.showUnavailableAction('排序方式保存失败');
     }
@@ -2398,8 +2399,8 @@ struct Index {
       return;
     }
     try {
-      await ReplaceRuleRepository.save(context, rule);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      await appContainer().replaceRule.save(context, rule);
+      this.replaceRules = appContainer().replaceRule.getAll();
       this.profileSubpage = ProfileRoute.REPLACE_RULES;
       this.showUnavailableAction('替换规则已保存');
     } catch (error) {
@@ -2417,8 +2418,8 @@ struct Index {
       return;
     }
     try {
-      const applied: boolean = await ReplaceRuleRepository.moveByAnchor(context, draggedId, anchorId, afterAnchor);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      const applied: boolean = await appContainer().replaceRule.moveByAnchor(context, draggedId, anchorId, afterAnchor);
+      this.replaceRules = appContainer().replaceRule.getAll();
       if (applied && this.route === AppRoute.READER) {
         await this.reloadSelectedChapter();
       }
@@ -2437,8 +2438,8 @@ struct Index {
       return;
     }
     try {
-      const applied: boolean = await ReplaceRuleRepository.reorder(context, orderedIds);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      const applied: boolean = await appContainer().replaceRule.reorder(context, orderedIds);
+      this.replaceRules = appContainer().replaceRule.getAll();
       if (applied && this.route === AppRoute.READER) {
         await this.reloadSelectedChapter();
       }
@@ -2453,8 +2454,8 @@ struct Index {
       return;
     }
     try {
-      await ReplaceRuleRepository.setEnabled(context, id, enabled);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      await appContainer().replaceRule.setEnabled(context, id, enabled);
+      this.replaceRules = appContainer().replaceRule.getAll();
       if (this.route === AppRoute.READER) {
         await this.reloadSelectedChapter();
       }
@@ -2469,8 +2470,8 @@ struct Index {
       return;
     }
     try {
-      await ReplaceRuleRepository.remove(context, id);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      await appContainer().replaceRule.remove(context, id);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('替换规则删除失败');
     }
@@ -2483,8 +2484,8 @@ struct Index {
       return;
     }
     try {
-      const changed = await ReplaceRuleRepository.setEnabledBatch(context, ids, enabled);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      const changed = await appContainer().replaceRule.setEnabledBatch(context, ids, enabled);
+      this.replaceRules = appContainer().replaceRule.getAll();
       this.showUnavailableAction(changed === 0
         ? `所选规则已经是${enabled ? '启用' : '停用'}状态`
         : `已${enabled ? '启用' : '停用'} ${changed} 条规则`);
@@ -2503,8 +2504,8 @@ struct Index {
       return;
     }
     try {
-      const removed = await ReplaceRuleRepository.removeBatch(context, ids);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      const removed = await appContainer().replaceRule.removeBatch(context, ids);
+      this.replaceRules = appContainer().replaceRule.getAll();
       this.showUnavailableAction(removed === 0 ? '所选规则已不存在' : `已删除 ${removed} 条规则`);
     } catch (_) {
       this.showUnavailableAction('批量删除替换规则失败');
@@ -2518,8 +2519,8 @@ struct Index {
       return;
     }
     try {
-      const moved = await ReplaceRuleRepository.moveBatchToEdge(context, ids, toTop);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      const moved = await appContainer().replaceRule.moveBatchToEdge(context, ids, toTop);
+      this.replaceRules = appContainer().replaceRule.getAll();
       this.showUnavailableAction(moved === 0 ? '所选规则已不存在' : `已${toTop ? '置顶' : '置底'} ${moved} 条规则`);
     } catch (_) {
       this.showUnavailableAction('批量调整替换规则顺序失败');
@@ -2536,12 +2537,12 @@ struct Index {
       return;
     }
     try {
-      const moved = await ReplaceRuleRepository.moveRule(context, fromId, toId);
+      const moved = await appContainer().replaceRule.moveRule(context, fromId, toId);
       if (!moved) {
         this.showUnavailableAction('规则顺序未变化');
         return;
       }
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('调整替换规则顺序失败');
     }
@@ -2557,8 +2558,8 @@ struct Index {
       return;
     }
     try {
-      await TxtTocRuleRepository.save(context, rule);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      await appContainer().txtTocRule.save(context, rule);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       this.showUnavailableAction('规则已保存');
     } catch (_) {
       this.showUnavailableAction('保存目录规则失败');
@@ -2572,8 +2573,8 @@ struct Index {
       return;
     }
     try {
-      await TxtTocRuleRepository.setEnabled(context, id, enabled);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      await appContainer().txtTocRule.setEnabled(context, id, enabled);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
     } catch (_) {
       this.showUnavailableAction('切换目录规则状态失败');
     }
@@ -2591,8 +2592,8 @@ struct Index {
       return;
     }
     try {
-      await TxtTocRuleRepository.remove(context, id);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      await appContainer().txtTocRule.remove(context, id);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       this.showUnavailableAction('规则已删除');
     } catch (_) {
       this.showUnavailableAction('删除目录规则失败');
@@ -2606,8 +2607,8 @@ struct Index {
       return;
     }
     try {
-      const removed = await TxtTocRuleRepository.removeBatch(context, ids);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      const removed = await appContainer().txtTocRule.removeBatch(context, ids);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       this.showUnavailableAction(removed === 0 ? '所选规则已不存在' : `已删除 ${removed} 条规则`);
     } catch (_) {
       this.showUnavailableAction('批量删除目录规则失败');
@@ -2631,8 +2632,8 @@ struct Index {
       return;
     }
     try {
-      await TxtTocRuleRepository.moveRule(context, id, toIndex);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      await appContainer().txtTocRule.moveRule(context, id, toIndex);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
     } catch (_) {
       this.showUnavailableAction('调整目录规则顺序失败');
     }
@@ -2652,8 +2653,8 @@ struct Index {
       return;
     }
     try {
-      const changed = await TxtTocRuleRepository.setEnabledBatch(context, ids, enabled);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      const changed = await appContainer().txtTocRule.setEnabledBatch(context, ids, enabled);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       if (changed === 0) {
         this.showUnavailableAction(`所选规则已经是${enabled ? '启用' : '停用'}状态`);
       } else {
@@ -2671,12 +2672,12 @@ struct Index {
       return;
     }
     try {
-      const moved = await TxtTocRuleRepository.moveToEdge(context, id, toTop);
+      const moved = await appContainer().txtTocRule.moveToEdge(context, id, toTop);
       if (!moved) {
         this.showUnavailableAction('该规则已不存在');
         return;
       }
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      this.txtTocRules = appContainer().txtTocRule.getAll();
     } catch (_) {
       this.showUnavailableAction('调整目录规则顺序失败');
     }
@@ -2689,13 +2690,13 @@ struct Index {
       return;
     }
     try {
-      const builtin = TxtTocRuleRepository.loadBuiltinRules(context);
+      const builtin = appContainer().txtTocRule.loadBuiltinRules(context);
       if (builtin.length === 0) {
         this.showUnavailableAction('内置规则库为空');
         return;
       }
-      const outcome = await TxtTocRuleRepository.importRules(context, builtin);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      const outcome = await appContainer().txtTocRule.importRules(context, builtin);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       this.showUnavailableAction(outcome.added === 0 && outcome.updated === 0
         ? '内置规则已全部存在' : `已导入 ${outcome.added} 条、更新 ${outcome.updated} 条内置规则`);
     } catch (_) {
@@ -2714,7 +2715,7 @@ struct Index {
     }
     let content: string;
     try {
-      content = await TxtTocRuleRepository.pickImportFile(context);
+      content = await appContainer().txtTocRule.pickImportFile(context);
     } catch (_) {
       this.showUnavailableAction('读取规则文件失败');
       return;
@@ -2728,8 +2729,8 @@ struct Index {
       return;
     }
     try {
-      const outcome = await TxtTocRuleRepository.importRules(context, parsed.rules);
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      const outcome = await appContainer().txtTocRule.importRules(context, parsed.rules);
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       const skipped = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条无效规则` : '';
       this.showUnavailableAction(`新增 ${outcome.added} 条，更新 ${outcome.updated} 条${skipped}`);
     } catch (_) {
@@ -2748,7 +2749,7 @@ struct Index {
       return;
     }
     try {
-      const saved = await TxtTocRuleRepository.saveExportFile(context, TxtTocRuleRepository.exportRules(rules));
+      const saved = await appContainer().txtTocRule.saveExportFile(context, appContainer().txtTocRule.exportRules(rules));
       this.showUnavailableAction(saved ? `已导出 ${rules.length} 条目录规则` : '未选择保存位置');
     } catch (_) {
       this.showUnavailableAction('导出目录规则失败');
@@ -2768,7 +2769,7 @@ struct Index {
     let content = text;
     if (source === 'file') {
       try {
-        content = await ReplaceRuleRepository.pickImportFile(context);
+        content = await appContainer().replaceRule.pickImportFile(context);
       } catch (_) {
         this.showUnavailableAction('读取规则文件失败');
         return;
@@ -2783,8 +2784,8 @@ struct Index {
       return;
     }
     try {
-      const outcome = await ReplaceRuleRepository.importRules(context, parsed.rules);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      const outcome = await appContainer().replaceRule.importRules(context, parsed.rules);
+      this.replaceRules = appContainer().replaceRule.getAll();
       const skipped = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条` : '';
       this.showUnavailableAction(`新增 ${outcome.added} 条，更新 ${outcome.updated} 条${skipped}`);
     } catch (_) {
@@ -2803,7 +2804,7 @@ struct Index {
       return;
     }
     try {
-      const saved = await ReplaceRuleRepository.saveExportFile(context, ReplaceRuleRepository.exportRules(rules));
+      const saved = await appContainer().replaceRule.saveExportFile(context, appContainer().replaceRule.exportRules(rules));
       this.showUnavailableAction(saved ? `已导出 ${rules.length} 条规则` : '未选择保存位置');
     } catch (_) {
       this.showUnavailableAction('替换规则导出失败');
@@ -2871,7 +2872,7 @@ struct Index {
 
   /** 批5（:153）方向偏好只在启动时读一次，之后由 toggleBookmarkSortDescending 维护。 */
   private async restoreBookmarkListSettings(context: Context): Promise<void> {
-    this.bookmarkSortDescending = await BookmarkListSettingsRepository.loadSortDescending(context);
+    this.bookmarkSortDescending = await appContainer().bookmarkListSettings.loadSortDescending(context);
   }
 
   /** 批5（:153）切换排列方向：先翻状态，再落盘；写盘失败只提示，不回滚（下次进页面还按当前方向）。 */
@@ -2881,7 +2882,7 @@ struct Index {
     if (context === undefined) {
       return;
     }
-    BookmarkListSettingsRepository.saveSortDescending(context, this.bookmarkSortDescending).catch(() => {
+    appContainer().bookmarkListSettings.saveSortDescending(context, this.bookmarkSortDescending).catch(() => {
       this.showUnavailableAction('排序方向保存失败，请重试');
     });
   }
@@ -2904,11 +2905,11 @@ struct Index {
       (this.readerMarkings.length - nextMarkings.length);
     try {
       if (nextBookmarks.length !== this.readerBookmarks.length) {
-        await ReaderBookmarkRepository.save(context, nextBookmarks);
+        await appContainer().readerBookmark.save(context, nextBookmarks);
         this.readerBookmarks = nextBookmarks;
       }
       if (nextMarkings.length !== this.readerMarkings.length) {
-        await ReaderMarkingRepository.save(context, nextMarkings);
+        await appContainer().readerMarking.save(context, nextMarkings);
         this.readerMarkings = nextMarkings;
       }
       if (removed > 0) {
@@ -2953,8 +2954,8 @@ struct Index {
   }
 
   private async restoreHomeDashboardSettings(context: Context): Promise<void> {
-    this.homeDashboardSections = await HomeDashboardSettingsRepository.load(context);
-    this.homeGoalMinutes = await HomeDashboardSettingsRepository.loadReadingGoal(context);
+    this.homeDashboardSections = await appContainer().homeDashboardSettings.load(context);
+    this.homeGoalMinutes = await appContainer().homeDashboardSettings.loadReadingGoal(context);
     this.refreshLatestBackup(context);
   }
 
@@ -3125,7 +3126,7 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
       try {
-        await HomeDashboardSettingsRepository.saveReadingGoal(context, minutes);
+        await appContainer().homeDashboardSettings.saveReadingGoal(context, minutes);
       } catch (error) {
         console.error(`[Index] 保存阅读目标失败: ${error}`);
       }
@@ -3141,7 +3142,7 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
       try {
-        await HomeDashboardSettingsRepository.save(context, this.homeDashboardSections);
+        await appContainer().homeDashboardSettings.save(context, this.homeDashboardSections);
       } catch (_) {
         this.showUnavailableAction('首页组件设置保存失败');
       }
@@ -3149,21 +3150,21 @@ struct Index {
   }
 
   private async restoreReaderBookmarks(context: Context): Promise<void> {
-    this.readerBookmarks = await ReaderBookmarkRepository.load(context);
+    this.readerBookmarks = await appContainer().readerBookmark.load(context);
   }
 
   private async restoreReaderMarkings(context: Context): Promise<void> {
-    this.readerMarkings = await ReaderMarkingRepository.load(context);
+    this.readerMarkings = await appContainer().readerMarking.load(context);
   }
 
   private requestCreateReaderMarking(chapterPosition: number, endPosition: number, selectedText: string): void {
     if (!this.selectedBook.isLocal || this.selectedBook.contentPath === undefined ||
-      BookRepository.isBodyMissing(this.selectedBook)) {
+      appContainer().book.isBodyMissing(this.selectedBook)) {
       this.showUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
       return;
     }
     const chapterIndex = Math.max(0, this.selectedBook.chapterIndex ??
-      BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter));
+      appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter));
     const semanticContent = LocalTextSemantics.fromRawBody(this.readerContent);
     const start = Math.max(0, Math.min(semanticContent.length, Math.trunc(chapterPosition)));
     const end = Math.max(start, Math.min(semanticContent.length, Math.trunc(endPosition)));
@@ -3243,11 +3244,11 @@ struct Index {
       return;
     }
     try {
-      await ReaderMarkingRepository.save(context, next);
+      await appContainer().readerMarking.save(context, next);
       this.readerMarkings = next;
       // 对齐上游 ReadBookViewModel.kt:1519：每次应用样式都把它记成「上次用的样式」，
       // 供下一次新建标记预选。存 TextProcessStyle 的 JSON，与上游同形态。
-      this.setReaderLastMarkingStyle(ReaderMarkingRepository.encodeStyle(effect, color));
+      this.setReaderLastMarkingStyle(appContainer().readerMarking.encodeStyle(effect, color));
       this.markingEditor = undefined;
       this.showUnavailableAction('标记已保存');
     } catch (_) {
@@ -3265,7 +3266,7 @@ struct Index {
       return;
     }
     try {
-      await ReaderMarkingRepository.save(context, next);
+      await appContainer().readerMarking.save(context, next);
       this.readerMarkings = next;
       this.markingEditor = undefined;
       this.showUnavailableAction('标记已删除');
@@ -3280,12 +3281,12 @@ struct Index {
     selectedText: string, effect: ReaderMarkingEffect, color: string, note: string,
     existingId: string): Promise<void> {
     if (!this.selectedBook.isLocal || this.selectedBook.contentPath === undefined ||
-      BookRepository.isBodyMissing(this.selectedBook)) {
+      appContainer().book.isBodyMissing(this.selectedBook)) {
       this.showUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
       return;
     }
     const chapterIndex = Math.max(0, this.selectedBook.chapterIndex ??
-      BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter));
+      appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter));
     const semanticContent = LocalTextSemantics.fromRawBody(this.readerContent);
     const start = Math.max(0, Math.min(semanticContent.length, Math.trunc(chapterPosition)));
     const end = Math.max(start, Math.min(semanticContent.length, Math.trunc(endPosition)));
@@ -3326,9 +3327,9 @@ struct Index {
       return;
     }
     try {
-      await ReaderMarkingRepository.save(context, next);
+      await appContainer().readerMarking.save(context, next);
       this.readerMarkings = next;
-      this.setReaderLastMarkingStyle(ReaderMarkingRepository.encodeStyle(effect, saved.color));
+      this.setReaderLastMarkingStyle(appContainer().readerMarking.encodeStyle(effect, saved.color));
       this.showUnavailableAction(existing === undefined ? '标记已添加' : '标记已更新');
     } catch (_) {
       this.showUnavailableAction('标记保存失败，请重试');
@@ -3345,7 +3346,7 @@ struct Index {
       return;
     }
     try {
-      await ReaderMarkingRepository.save(context, next);
+      await appContainer().readerMarking.save(context, next);
       this.readerMarkings = next;
       this.showUnavailableAction('标记已删除');
     } catch (_) {
@@ -3354,7 +3355,7 @@ struct Index {
   }
 
   private requestAddReaderBookmark(chapterPosition: number, pageText: string): void {
-    const chapterTitles: string[] = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapterTitles: string[] = appContainer().book.cachedChapterTitles(this.selectedBook);
     const chapterIndex = Math.max(0, this.selectedBook.chapterIndex ?? chapterTitles.indexOf(this.selectedChapter));
     const record: ReaderBookmark = {
       id: this.selectedBook.id + '-' + Date.now().toString(),
@@ -3385,7 +3386,7 @@ struct Index {
       this.showUnavailableAction('无法访问书签存储');
       return;
     }
-    const titles: string[] = BookRepository.cachedChapterTitles(this.selectedBook);
+    const titles: string[] = appContainer().book.cachedChapterTitles(this.selectedBook);
     const bookUrl = this.selectedBook.androidOriginalPath ?? this.selectedBook.contentPath ?? this.selectedBook.id;
     const now = Date.now();
     const added: ReaderBookmark[] = [];
@@ -3408,7 +3409,7 @@ struct Index {
     }
     const nextBookmarks = added.concat(this.readerBookmarks);
     try {
-      await ReaderBookmarkRepository.save(context, nextBookmarks);
+      await appContainer().readerBookmark.save(context, nextBookmarks);
       this.readerBookmarks = nextBookmarks;
       this.showUnavailableAction(`已为 ${added.length} 章添加书签`);
     } catch (_) {
@@ -3420,7 +3421,7 @@ struct Index {
       // 上游 `ReadBookmarkDelegate.kt:98-138 toggleForCurrentPage` 不判书源类型：
       // 本地书和在线书都用同一套「按章内位置区间查重 → 有则删、无则加」。
       // 本地原先在这里加了 `!isLocal` 早退，在线书永远加不上书签，属自造限制。
-      const chapterTitles: string[] = BookRepository.cachedChapterTitles(this.selectedBook);
+      const chapterTitles: string[] = appContainer().book.cachedChapterTitles(this.selectedBook);
       const chapterIndex = Math.max(0, this.selectedBook.chapterIndex ??
         chapterTitles.indexOf(this.selectedChapter));
       const rangeEnd = Math.max(startPosition + 1, endPosition);
@@ -3470,7 +3471,7 @@ struct Index {
         return;
       }
       try {
-        await ReaderBookmarkRepository.save(context, nextBookmarks);
+        await appContainer().readerBookmark.save(context, nextBookmarks);
         this.readerBookmarks = nextBookmarks;
         this.showUnavailableAction(statusMessage);
       } catch (_) {
@@ -3511,7 +3512,7 @@ struct Index {
       return;
     }
     try {
-      await ReaderBookmarkRepository.save(context, next);
+      await appContainer().readerBookmark.save(context, next);
       this.readerBookmarks = next;
       this.bookmarkEditor = undefined;
     } catch (_) {
@@ -3551,7 +3552,7 @@ struct Index {
       return;
     }
     try {
-      await ReaderBookmarkRepository.save(context, next);
+      await appContainer().readerBookmark.save(context, next);
       this.readerBookmarks = next;
       this.bookmarkEditor = undefined;
     } catch (_) {
@@ -3570,11 +3571,11 @@ struct Index {
     chapterPosition: number,
     errorPrefix: string
   ): Promise<boolean> {
-    const chapterTitles: string[] = BookRepository.cachedChapterTitles(targetBook);
+    const chapterTitles: string[] = appContainer().book.cachedChapterTitles(targetBook);
     let content: string;
     try {
-      content = await BookRepository.readChapter(targetBook, chapterTitle, chapterIndex);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      content = await appContainer().book.readChapter(targetBook, chapterTitle, chapterIndex);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction(`无法读取${errorPrefix}对应章节`);
       return false;
@@ -3583,7 +3584,7 @@ struct Index {
     const position = Math.max(0, Math.min(semanticLength, Math.trunc(chapterPosition)));
     const chapterProgress = semanticLength > 0 ? position / semanticLength * 100 : 0;
     const chapterCount = Math.max(1, chapterTitles.length);
-    const updatedBook: Book = BookRepository.copyBook(targetBook);
+    const updatedBook: Book = appContainer().book.copyBook(targetBook);
     updatedBook.chapterIndex = chapterIndex;
     updatedBook.chapterProgress = chapterProgress;
     updatedBook.lastChapter = chapterTitle;
@@ -3596,8 +3597,8 @@ struct Index {
       return false;
     }
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction(`${errorPrefix}位置保存失败，已保留原阅读位置`);
       return false;
@@ -3660,7 +3661,7 @@ struct Index {
    */
   private async offerStoredTargetJump(targetBook: Book, target: PendingBookmarkTarget): Promise<void> {
     const kind = target.isMarking ? '笔记' : '书签';
-    const chapterTitle = BookRepository.cachedChapterTitles(targetBook)[target.chapterIndex];
+    const chapterTitle = appContainer().book.cachedChapterTitles(targetBook)[target.chapterIndex];
     if (chapterTitle === undefined) {
       this.showUnavailableAction(`${kind}章节不在当前目录中`);
       return;
@@ -3684,7 +3685,7 @@ struct Index {
     // 严格对齐上游 navigateToBookmark：先校验，通过直接跳；不通过一律交给用户确认（书签不做重定位）。
     const verdict = ReaderBookmarkTarget.verify(
       this.bookmarkTargetFingerprint(targetBook),
-      BookRepository.cachedChapterTitles(targetBook)[bookmark.chapterIndex],
+      appContainer().book.cachedChapterTitles(targetBook)[bookmark.chapterIndex],
       bookmark.bookUrl,
       bookmark.chapterName
     );
@@ -3699,7 +3700,7 @@ struct Index {
       await this.offerStoredTargetJump(targetBook, target);
       return;
     }
-    const chapterTitle = BookRepository.cachedChapterTitles(targetBook)[bookmark.chapterIndex];
+    const chapterTitle = appContainer().book.cachedChapterTitles(targetBook)[bookmark.chapterIndex];
     if (chapterTitle === undefined) {
       this.showUnavailableAction('书签章节不在当前目录中');
       return;
@@ -3721,7 +3722,7 @@ struct Index {
     anchorChapterIndex: number,
     anchor: MarkingRelocateAnchor
   ): Promise<MarkingRelocateTarget | undefined> {
-    const chapterTitles: string[] = BookRepository.cachedChapterTitles(targetBook);
+    const chapterTitles: string[] = appContainer().book.cachedChapterTitles(targetBook);
     const candidates: MarkingRelocateCandidate[] = [];
     for (let index = 0; index < chapterTitles.length; index++) {
       const title = chapterTitles[index];
@@ -3730,7 +3731,7 @@ struct Index {
         continue;
       }
       try {
-        const raw = await BookRepository.readChapter(targetBook, title, index);
+        const raw = await appContainer().book.readChapter(targetBook, title, index);
         candidates.push({ chapterIndex: index, content: LocalTextSemantics.fromRawBody(raw) });
       } catch (_) {
         // 单章读不出来就跳过，不因为候选缺失就放弃整次重定位。
@@ -3745,7 +3746,7 @@ struct Index {
     if (marking === undefined) { return; }
     const targetBook = this.books.find((book: Book) => book.id === marking.bookId);
     if (targetBook === undefined || targetBook.contentPath === undefined ||
-      BookRepository.isBodyMissing(targetBook)) {
+      appContainer().book.isBodyMissing(targetBook)) {
       this.showUnavailableAction('这条笔记对应的本地正文不可用');
       return;
     }
@@ -3757,7 +3758,7 @@ struct Index {
     // 严格对齐上游 navigateToMarking：校验通过直接跳，不通过先试重定位，再退到确认框。
     const verdict = ReaderBookmarkTarget.verify(
       this.bookmarkTargetFingerprint(targetBook),
-      BookRepository.cachedChapterTitles(targetBook)[marking.chapterIndex],
+      appContainer().book.cachedChapterTitles(targetBook)[marking.chapterIndex],
       marking.bookUrl,
       marking.chapterName
     );
@@ -3780,7 +3781,7 @@ struct Index {
         return;
       }
     }
-    const chapterTitle = BookRepository.cachedChapterTitles(targetBook)[chapterIndex];
+    const chapterTitle = appContainer().book.cachedChapterTitles(targetBook)[chapterIndex];
     if (chapterTitle === undefined) {
       this.showUnavailableAction('笔记章节不在当前目录中');
       return;
@@ -3802,7 +3803,7 @@ struct Index {
       this.showUnavailableAction('这本书没有可搜索的本地正文');
       return;
     }
-    const chapterTitles: string[] = BookRepository.cachedChapterTitles(targetBook);
+    const chapterTitles: string[] = appContainer().book.cachedChapterTitles(targetBook);
     const chapterTitle = chapterTitles[chapterIndex];
     if (chapterTitle === undefined) {
       this.showUnavailableAction('搜索结果章节已不在当前目录中');
@@ -3810,8 +3811,8 @@ struct Index {
     }
     let content: string;
     try {
-      content = await BookRepository.readChapter(targetBook, chapterTitle, chapterIndex);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      content = await appContainer().book.readChapter(targetBook, chapterTitle, chapterIndex);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('无法读取搜索结果对应章节');
       return;
@@ -3822,7 +3823,7 @@ struct Index {
     const chapterProgress = semanticDocument.sourceLength > 0
       ? androidPosition / semanticDocument.sourceLength * 100 : 0;
     const chapterCount = Math.max(1, chapterTitles.length);
-    const updatedBook: Book = BookRepository.copyBook(targetBook);
+    const updatedBook: Book = appContainer().book.copyBook(targetBook);
     updatedBook.chapterIndex = chapterIndex;
     updatedBook.chapterProgress = chapterProgress;
     updatedBook.lastChapter = chapterTitle;
@@ -3835,8 +3836,8 @@ struct Index {
       return;
     }
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction('搜索结果位置保存失败，已保留原阅读位置');
       return;
@@ -4205,17 +4206,17 @@ struct Index {
     if (context === undefined) {
       return;
     }
-    this.applyThemeMode(context, ThemeSettingsRepository.fromModeNumber(themeMode), this.themePaletteIndex, true);
+    this.applyThemeMode(context, appContainer().themeSettings.fromModeNumber(themeMode), this.themePaletteIndex, true);
   }
 
   private async restoreOnboarding(context: Context): Promise<void> {
-    const state = await OnboardingRepository.load(context);
+    const state = await appContainer().onboarding.load(context);
     this.onboardingComplete = state.completed;
     this.onboardingLoaded = true;
     // 向导里选的深色模式要接进全局状态，否则「首次启动选了深色」等于没选。
     // 已显式存过全局值时以全局为准：向导只在首启用一次，之后用户在主题设置页的改动不能被它冲掉。
-    const theme = await ThemeSettingsRepository.load(context);
-    const hasStored = await ThemeSettingsRepository.hasStoredThemeMode(context);
+    const theme = await appContainer().themeSettings.load(context);
+    const hasStored = await appContainer().themeSettings.hasStoredThemeMode(context);
     // 字号与两个布尔开关先落到全局状态，再应用（与 themeMode 同一次启动读取，避免两次读盘）。
     this.themeFontScale = theme.fontScale;
     this.themeShowStatusBar = theme.showStatusBar;
@@ -4296,7 +4297,7 @@ struct Index {
     // 本地等价于冷启动读回 launcherIconId 后立刻向系统重放，系统清数据/换机后才不会退回默认图标。
     this.applyThemeLauncherIcon();
     if (!hasStored && state.completed) {
-      const mode = ThemeSettingsRepository.fromModeNumber(state.themeMode);
+      const mode = appContainer().themeSettings.fromModeNumber(state.themeMode);
       await this.applyThemeMode(context, mode, state.paletteIndex, true);
     } else {
       await this.applyThemeMode(context, theme.themeMode, theme.paletteIndex, false);
@@ -5408,7 +5409,7 @@ struct Index {
    * 的 `toPrefMap()`），所以这里也整份写，避免「只写 themeMode、字号与两个开关丢」。
    */
   private async saveThemeSettings(context: Context): Promise<void> {
-    await ThemeSettingsRepository.save(context, {
+    await appContainer().themeSettings.save(context, {
       themeMode: this.themeMode,
       paletteIndex: this.themePaletteIndex,
       fontScale: this.themeFontScale,
@@ -5701,7 +5702,7 @@ struct Index {
   private changeReaderFontFolder(context: Context, path: string): void {
     this.readerFontFolder = path;
     const snapshot = this.getCurrentReaderSettingsSnapshot();
-    ReaderSettingsRepository.save(context, snapshot).catch(() => {});
+    appContainer().readerSettings.save(context, snapshot).catch(() => {});
   }
 
   /** 槽位名 → 当前路径，写回用。 */
@@ -5901,11 +5902,11 @@ struct Index {
       return;
     }
     try {
-      await OnboardingRepository.complete(context, themeMode, paletteIndex);
+      await appContainer().onboarding.complete(context, themeMode, paletteIndex);
       this.onboardingComplete = true;
       // 向导里选的深色模式要立刻生效并接进全局状态（上游 OnboardingViewModel.kt:120-123
       // 的 SetThemeMode 也是当场写 appShellSettingsGateway，不是只记下来）。
-      await this.applyThemeMode(context, ThemeSettingsRepository.fromModeNumber(themeMode), paletteIndex, true);
+      await this.applyThemeMode(context, appContainer().themeSettings.fromModeNumber(themeMode), paletteIndex, true);
     } catch (_) {
       this.showUnavailableAction('设置保存失败，请重试完成向导');
     }
@@ -6036,7 +6037,7 @@ struct Index {
 
   private async restoreReaderSettings(context: Context): Promise<void> {
     const initialRevision = this.readerSettingsRevision;
-    const settings = await ReaderSettingsRepository.load(context);
+    const settings = await appContainer().readerSettings.load(context);
     const infoSettings = this.getReaderInfoSettingsFromSnapshot(settings);
     if (initialRevision === this.readerSettingsRevision) {
       this.readerFontSize = settings.fontSize;
@@ -6196,8 +6197,8 @@ struct Index {
       this.readerTitleSegScaling = settings.titleSegScaling;
       this.readerTitleSegDistance = settings.titleSegDistance;
       this.readerTitleSegFlag = settings.titleSegFlag;
-      BookRepository.setChineseConverterType(settings.chineseConverterType);
-      ReplaceRuleRepository.setChineseConverterType(settings.chineseConverterType);
+      appContainer().book.setChineseConverterType(settings.chineseConverterType);
+      appContainer().replaceRule.setChineseConverterType(settings.chineseConverterType);
       this.readerMaxLengthWithNoToc = settings.maxLengthWithNoToc;
       this.eyeProtectionEnabled = settings.eyeProtectionEnabled;
       this.eyeProtectionAutoNight = settings.eyeProtectionAutoNight;
@@ -6224,7 +6225,7 @@ struct Index {
   }
 
   private async restoreReaderMoreActions(context: Context): Promise<void> {
-    this.readerMoreActions = await ReaderMoreActionsRepository.load(context);
+    this.readerMoreActions = await appContainer().readerMoreActions.load(context);
   }
 
   private async setReaderMoreActions(actions: ReaderMoreActionConfig[]): Promise<void> {
@@ -6235,7 +6236,7 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await ReaderMoreActionsRepository.save(context, this.readerMoreActions);
+      await appContainer().readerMoreActions.save(context, this.readerMoreActions);
       // 「更多」面板条目在快照里以 moreActionsConfig 的形式参与备份（上游 ReadSettings.kt:121），
       // 仓储写完要立刻回写一次阅读设置，否则 config.xml 导出拿到的还是上一次的旧串。
       await this.persistReaderSettings();
@@ -6245,7 +6246,7 @@ struct Index {
   }
 
   private async restoreBackupIgnoreLists(context: Context): Promise<void> {
-    const options = await BackupRepository.loadIgnoreLists(context);
+    const options = await appContainer().backup.loadIgnoreLists(context);
     this.backupIgnoreKeys = options.backupIgnore;
     this.backupDbIgnoreKeys = options.backupDbIgnore;
     this.restoreIgnoreKeys = options.restoreIgnore;
@@ -6278,7 +6279,7 @@ struct Index {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await ReaderSettingsRepository.save(context, this.getCurrentReaderSettingsSnapshot());
+      await appContainer().readerSettings.save(context, this.getCurrentReaderSettingsSnapshot());
     } catch (_) {
       this.showUnavailableAction('阅读设置保存失败');
     }
@@ -6343,7 +6344,7 @@ struct Index {
         menuAlpha: this.readerMenuAlpha,
         // 「更多」面板条目的备份投影：运行时真源是 ReaderMoreActionsRepository，
         // 这里按上游 moreActionsConfig 的 `id,enabled;` 格式编码进快照，供 config.xml 导出。
-        moreActionsConfig: ReaderSettingsRepository.encodeMoreActions(this.readerMoreActions),
+        moreActionsConfig: appContainer().readerSettings.encodeMoreActions(this.readerMoreActions),
         adaptSpecialStyle: this.readerAdaptSpecialStyle,
         fontSize: this.readerFontSize,
         paragraphSpacing: this.readerParagraphSpacing,
@@ -7110,7 +7111,7 @@ struct Index {
     updated.multiRoleCast = !updated.multiRoleCast;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
     this.showUnavailableAction(updated.multiRoleCast ? '已开启多角色分配' : '已关闭多角色分配');
   }
 
@@ -7757,7 +7758,7 @@ struct Index {
     if (context === undefined) { return; }
     let picked: string | undefined = undefined;
     try {
-      picked = await ReaderBookmarkBadgeRepository.chooseImage(context);
+      picked = await appContainer().readerBookmarkBadge.chooseImage(context);
     } catch (error) {
       const message = error instanceof Error ? error.message : '选择书签角标图片失败';
       this.showUnavailableAction(message);
@@ -7769,7 +7770,7 @@ struct Index {
     this.readerSettingsRevision += 1;
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
     if (previous.length > 0 && previous !== picked) {
-      ReaderBookmarkBadgeRepository.removeImage(previous);
+      appContainer().readerBookmarkBadge.removeImage(previous);
     }
   }
   /** 选择日间/夜间背景图片；换图时删掉上一张副本。 */
@@ -7778,7 +7779,7 @@ struct Index {
     if (context === undefined) { return; }
     let picked: string | undefined = undefined;
     try {
-      picked = await ReaderBackgroundImageRepository.chooseImage(context);
+      picked = await appContainer().readerBackgroundImage.chooseImage(context);
     } catch (error) {
       const message = error instanceof Error ? error.message : '选择背景图片失败';
       this.showUnavailableAction(message);
@@ -7790,7 +7791,7 @@ struct Index {
     this.setReaderBackgroundImage(picked, night);
     // 只有上一张也是本仓储的图片副本时才删；如果上一张是纯色就没什么可删。
     if (previousType !== 0 && previous.length > 0 && previous !== picked) {
-      ReaderBackgroundImageRepository.removeImage(previous);
+      appContainer().readerBackgroundImage.removeImage(previous);
     }
   }
   /** 恢复默认书签角标：清空设置并删掉私有目录里的图片副本。 */
@@ -7799,7 +7800,7 @@ struct Index {
     this.readerBookmarkBadgeImage = '';
     this.readerSettingsRevision += 1;
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
-    if (previous.length > 0) { ReaderBookmarkBadgeRepository.removeImage(previous); }
+    if (previous.length > 0) { appContainer().readerBookmarkBadge.removeImage(previous); }
   }
   private setReaderSelectText(enabled: boolean): void {
     this.readerSelectText = enabled;
@@ -7819,8 +7820,8 @@ struct Index {
   private setReaderChineseConverterType(value: number): void {
     this.readerChineseConverterType = value === 1 ? 1 : (value === 2 ? 2 : 0);
     // 正文管线是静态方法，注入后需要重读当前章节才会体现，由调用方负责刷新。
-    BookRepository.setChineseConverterType(this.readerChineseConverterType);
-    ReplaceRuleRepository.setChineseConverterType(this.readerChineseConverterType);
+    appContainer().book.setChineseConverterType(this.readerChineseConverterType);
+    appContainer().replaceRule.setChineseConverterType(this.readerChineseConverterType);
     this.readerSettingsRevision += 1;
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
     // 正文是按已转换结果缓存的，档位变了必须重读，否则要等下次翻页才生效。
@@ -7829,7 +7830,7 @@ struct Index {
   /** 移除重复标题：写 BookRepository 的按章节缓存并重读当前章，正文首行即时变化。 */
   private setRemoveRepeatedTitle(enabled: boolean): void {
     const chapterIndex = Math.max(0, this.selectedBook.chapterIndex ?? 0);
-    BookRepository.setRemoveRepeatedTitle(this.selectedBook.id, chapterIndex, enabled);
+    appContainer().book.setRemoveRepeatedTitle(this.selectedBook.id, chapterIndex, enabled);
     this.readerRemoveRepeatedTitle = enabled;
     // 开关是正文管线的输入，必须重读当前章才体现（同简繁转换）。
     this.reloadSelectedChapterForTransform();
@@ -7981,8 +7982,8 @@ struct Index {
   }
 
   private async restoreImportedBooks(context: Context): Promise<void> {
-    this.bookGroups = await BookGroupRepository.load(context);
-    const importedBooks = await BookRepository.loadImportedBooks(context);
+    this.bookGroups = await appContainer().bookGroup.load(context);
+    const importedBooks = await appContainer().book.loadImportedBooks(context);
     let needsMigration = false;
     const groupNames = this.bookGroups.filter((group: BookGroup) => group.groupId > 0)
       .map((group: BookGroup) => group.groupName);
@@ -7994,7 +7995,7 @@ struct Index {
       // v12 曾把 Android customTag 放在 groupName；未知名称迁回独立自定义标签。
       const customTag = matched.length > 0 || legacyName.length === 0 || legacyName === '本地未分组'
         ? book.customTag : (book.customTag?.trim().length ? book.customTag : legacyName);
-      return BookRepository.withShelfMetadata(book, matched,
+      return appContainer().book.withShelfMetadata(book, matched,
         matched.length > 0 ? matched.join('、') : '本地未分组', customTag);
     });
     // 批8（r362）：按 notShelf 位（type & 1024）把未上架的书分流出来，
@@ -8003,7 +8004,7 @@ struct Index {
     this.books = migratedBooks.filter((book: Book) => book.notShelf !== true);
     if (needsMigration) {
       try {
-        await BookRepository.saveImportedBooks(context, migratedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+        await appContainer().book.saveImportedBooks(context, migratedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
       } catch (_) {
         this.showUnavailableAction('书架分组兼容字段迁移失败；现有书目仍已加载');
       }
@@ -8080,13 +8081,13 @@ struct Index {
     let zipPath = '';
     let savedLocally = false;
     // 提到 try 外：finally 里的上传与清理要用同一个名字，避免跨零点算出两个文件名。
-    const fileName = BackupRepository.backupFileName(this.webDavSettings.onlyLatestBackup,
+    const fileName = appContainer().backup.backupFileName(this.webDavSettings.onlyLatestBackup,
       this.webDavSettings.deviceName);
     try {
-      const localBooks = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
-      const settings = await ReaderSettingsRepository.load(context);
-      const bookshelfLayout = await BookshelfLayoutRepository.load(context);
-      zipPath = await BackupRepository.buildBackupArchive(context, localBooks, settings,
+      const localBooks = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
+      const settings = await appContainer().readerSettings.load(context);
+      const bookshelfLayout = await appContainer().bookshelfLayout.load(context);
+      zipPath = await appContainer().backup.buildBackupArchive(context, localBooks, settings,
         bookshelfLayout, this.backupIgnoreScope(), this.themeMode, this.themePaletteIndex, this.themeCustomColors);
       // 已记住备份目录时直接写进去，不再弹系统保存框（对齐上游固定备份路径）。
       const backupDir = this.webDavSettings.backupPath.trim();
@@ -8214,12 +8215,12 @@ struct Index {
     await this.markBackupDone(context);
     let zipPath = '';
     try {
-      const localBooks = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
-      const settings = await ReaderSettingsRepository.load(context);
-      const bookshelfLayout = await BookshelfLayoutRepository.load(context);
-      zipPath = await BackupRepository.buildBackupArchive(context, localBooks, settings,
+      const localBooks = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
+      const settings = await appContainer().readerSettings.load(context);
+      const bookshelfLayout = await appContainer().bookshelfLayout.load(context);
+      zipPath = await appContainer().backup.buildBackupArchive(context, localBooks, settings,
         bookshelfLayout, this.backupIgnoreScope(), this.themeMode, this.themePaletteIndex, this.themeCustomColors);
-      const fileName = BackupRepository.backupFileName(this.webDavSettings.onlyLatestBackup,
+      const fileName = appContainer().backup.backupFileName(this.webDavSettings.onlyLatestBackup,
         this.webDavSettings.deviceName);
       // 已配置 WebDAV 且远端已有同名包时只刷新本地记录，不重复上传（上游同款分支）。
       if (isWebDavConfigured(this.webDavSettings)) {
@@ -8493,8 +8494,8 @@ private canWriteInto(dir: string): boolean {
       }
       this.backupStatusMessage = this.describeOldDataOutcome(outcome);
       if (outcome.books > 0) { await this.reloadBooksAfterImport(); }
-      if (outcome.sources > 0) { await BookSourceRepository.load(context); }
-      if (outcome.rules > 0) { await ReplaceRuleRepository.load(context); }
+      if (outcome.sources > 0) { await appContainer().bookSource.load(context); }
+      if (outcome.rules > 0) { await appContainer().replaceRule.load(context); }
     } catch (error) {
       this.backupStatusMessage = error instanceof Error ? `导入旧版数据失败：${error.message}` : '导入旧版数据失败';
     } finally {
@@ -8550,12 +8551,12 @@ private canWriteInto(dir: string): boolean {
       try {
         const text = fileIo.readTextSync(shelfPath);
         const existing = new Set<string>();
-        const current = await BookRepository.loadImportedBooks(context);
-        for (const book of current) { existing.add(BookRepository.bookUrlOf(book)); }
+        const current = await appContainer().book.loadImportedBooks(context);
+        for (const book of current) { existing.add(appContainer().book.bookUrlOf(book)); }
         const parsed = OldBookShelfImporter.parse(text, existing);
         outcome.bookSkipped = parsed.skipped;
         if (parsed.books.length > 0) {
-          await BookRepository.saveImportedBooks(context, current.concat(parsed.books));
+          await appContainer().book.saveImportedBooks(context, current.concat(parsed.books));
           outcome.books = parsed.books.length;
         }
       } catch (error) {
@@ -8568,8 +8569,8 @@ private canWriteInto(dir: string): boolean {
       try {
         const text = fileIo.readTextSync(sourcePath);
         const parsed = OldDataImporter.parseOldSources(text);
-        await BookSourceRepository.load(context);
-        const imported = await BookSourceRepository.importRules(context, parsed.sources);
+        await appContainer().bookSource.load(context);
+        const imported = await appContainer().bookSource.importRules(context, parsed.sources);
         outcome.sources = imported.added + imported.updated;
         outcome.sourceSkipped = parsed.skipped + imported.skipped;
       } catch (error) {
@@ -8582,8 +8583,8 @@ private canWriteInto(dir: string): boolean {
       try {
         const text = fileIo.readTextSync(rulePath);
         const parsed = OldDataImporter.parseOldReplaceRules(text);
-        await ReplaceRuleRepository.load(context);
-        const imported = await ReplaceRuleRepository.importRules(context, parsed.rules);
+        await appContainer().replaceRule.load(context);
+        const imported = await appContainer().replaceRule.importRules(context, parsed.rules);
         outcome.rules = imported.added + imported.updated;
         outcome.ruleSkipped = parsed.skipped;
       } catch (error) {
@@ -8692,13 +8693,13 @@ private canWriteInto(dir: string): boolean {
       });
     });
     if (!jump) { return undefined; }
-    const next: Book = BookRepository.copyBook(book);
+    const next: Book = appContainer().book.copyBook(book);
     next.chapterIndex = remote.durChapterIndex;
     next.chapterProgress = remote.durChapterPos;
     if (remote.durChapterTitle.length > 0) { next.lastChapter = remote.durChapterTitle; }
     try {
       const books = this.books.map((item: Book) => item.id === next.id ? next : item);
-      await BookRepository.saveImportedBooks(context, books);
+      await appContainer().book.saveImportedBooks(context, books);
       this.books = books;
     } catch (error) {
       // 写回失败不阻断阅读：跳转至少这次生效，下次会再问一次
@@ -8746,7 +8747,7 @@ private canWriteInto(dir: string): boolean {
     try {
       zipPath = `${context.cacheDir}/legado-webdav-restore-${Date.now()}.zip`;
       await WebDavSync.downloadBackup(context, name, zipPath);
-      selection = await BackupRepository.selectBackupFromPath(context, zipPath);
+      selection = await appContainer().backup.selectBackupFromPath(context, zipPath);
       this.pendingBackup = selection;
       this.backupStatusMessage = `已下载 ${name}，正在导入。`;
     } catch (error) {
@@ -8795,12 +8796,12 @@ private canWriteInto(dir: string): boolean {
     await this.markBackupDone(context);
     let zipPath = '';
     try {
-      const localBooks = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
-      const settings = await ReaderSettingsRepository.load(context);
-      const bookshelfLayout = await BookshelfLayoutRepository.load(context);
-      zipPath = await BackupRepository.buildBackupArchive(context, localBooks, settings,
+      const localBooks = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
+      const settings = await appContainer().readerSettings.load(context);
+      const bookshelfLayout = await appContainer().bookshelfLayout.load(context);
+      zipPath = await appContainer().backup.buildBackupArchive(context, localBooks, settings,
         bookshelfLayout, this.backupIgnoreScope(), this.themeMode, this.themePaletteIndex, this.themeCustomColors);
-      const fileName = BackupRepository.backupFileName(this.webDavSettings.onlyLatestBackup,
+      const fileName = appContainer().backup.backupFileName(this.webDavSettings.onlyLatestBackup,
         this.webDavSettings.deviceName);
       await WebDavSync.uploadBackup(context, zipPath, fileName);
       await this.markBackupDone(context);
@@ -8839,7 +8840,7 @@ private canWriteInto(dir: string): boolean {
       }
       zipPath = `${context.cacheDir}/legado-webdav-restore-${Date.now()}.zip`;
       await WebDavSync.downloadBackup(context, latest.name, zipPath);
-      selection = await BackupRepository.selectBackupFromPath(context, zipPath);
+      selection = await appContainer().backup.selectBackupFromPath(context, zipPath);
       this.pendingBackup = selection;
       this.backupStatusMessage = `已下载 ${latest.name}，正在导入。`;
     } catch (error) {
@@ -8870,14 +8871,14 @@ private canWriteInto(dir: string): boolean {
     this.pendingBackup = undefined;
     let selection: BackupSelection | undefined = undefined;
     try {
-      selection = await BackupRepository.selectBackup(context);
+      selection = await appContainer().backup.selectBackup(context);
       if (selection !== undefined) { this.pendingBackup = selection; }
     } catch (error) {
       // 解析失败时清掉可能的临时 staging，避免残留（原 cancel 路径已随预览块删除）。
       if (this.pendingBackup !== undefined) {
         const stale = this.pendingBackup;
         this.pendingBackup = undefined;
-        BackupRepository.discardSelection(stale).catch(() => {});
+        appContainer().backup.discardSelection(stale).catch(() => {});
       }
       this.backupStatusMessage = error instanceof Error ? `读取备份失败：${error.message}` : '读取备份失败';
     } finally {
@@ -8901,14 +8902,14 @@ private canWriteInto(dir: string): boolean {
     this.backupBusy = true;
     this.backupStatusMessage = '';
     try {
-      const localBooks = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+      const localBooks = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
       const currentSettings = this.getCurrentReaderSettingsSnapshot();
-      const currentBookshelfLayout = await BookshelfLayoutRepository.load(context);
-      const result = await BackupRepository.restore(
+      const currentBookshelfLayout = await appContainer().bookshelfLayout.load(context);
+      const result = await appContainer().backup.restore(
         context, selection, localBooks, currentSettings, currentBookshelfLayout, this.restoreIgnoreScope()
       );
       this.books = result.books;
-      this.bookGroups = BookGroupRepository.getAll();
+      this.bookGroups = appContainer().bookGroup.getAll();
       this.bookshelfLayout = copyBookshelfLayout(result.bookshelfLayout);
       // 封面设置随 config.xml 的 coverConfig 键组恢复，刷回 @State 后下发各页。
       this.coverSettings = copyCoverSettings(result.coverSettings);
@@ -9005,8 +9006,8 @@ private canWriteInto(dir: string): boolean {
       this.readerTitleSegScaling = result.settings.titleSegScaling;
       this.readerTitleSegDistance = result.settings.titleSegDistance;
       this.readerTitleSegFlag = result.settings.titleSegFlag;
-      BookRepository.setChineseConverterType(result.settings.chineseConverterType);
-      ReplaceRuleRepository.setChineseConverterType(result.settings.chineseConverterType);
+      appContainer().book.setChineseConverterType(result.settings.chineseConverterType);
+      appContainer().replaceRule.setChineseConverterType(result.settings.chineseConverterType);
       this.readerPageTouchSlop = result.settings.pageTouchSlop;
       this.readerLastMarkingStyle = result.settings.lastMarkingStyle;
       this.readerPrevKeys = result.settings.prevKeys;
@@ -9077,16 +9078,16 @@ private canWriteInto(dir: string): boolean {
       // 「更多」面板条目的运行时真源是 ReaderMoreActionsRepository（独立 prefs），
       // 快照里的 moreActionsConfig 只是它的备份投影；恢复时把串解码回仓储并落盘，
       // 否则备份里改过的「更多」条目在重启后会被旧仓储值覆盖回去。
-      this.readerMoreActions = ReaderSettingsRepository.decodeMoreActions(result.settings.moreActionsConfig);
-      await ReaderMoreActionsRepository.save(context, this.readerMoreActions);
+      this.readerMoreActions = appContainer().readerSettings.decodeMoreActions(result.settings.moreActionsConfig);
+      await appContainer().readerMoreActions.save(context, this.readerMoreActions);
       this.readerSettingsLoaded = true;
       this.readerSettingsRevision += 1;
       // 恢复可能写入了替换净化规则，重新读一次让规则页和阅读页都看到最新结果。
-      this.replaceRules = ReplaceRuleRepository.getAll();
-      this.txtTocRules = TxtTocRuleRepository.getAll();
+      this.replaceRules = appContainer().replaceRule.getAll();
+      this.txtTocRules = appContainer().txtTocRule.getAll();
       // 恢复可能写入了书签与笔记，重新读一次让「所有书签」页与阅读页看到最新结果。
-      this.readerBookmarks = await ReaderBookmarkRepository.load(context);
-      this.readerMarkings = await ReaderMarkingRepository.load(context);
+      this.readerBookmarks = await appContainer().readerBookmark.load(context);
+      this.readerMarkings = await appContainer().readerMarking.load(context);
       const restoreSummary = `导入完成：保留 ${result.preservedEntryCount} 个 Android 条目；更新 ${result.updatedLocalBookCount} 本已有正文书籍的进度，并创建 ${result.createdMissingBodyBookCount} 本缺正文书目；清理 ${result.deletedDuplicateLocalBookCount} 本重复书目`;
       const details: string[] = [];
       const replaceRuleSummary = this.describeReplaceRuleRestore(
@@ -9139,7 +9140,7 @@ private canWriteInto(dir: string): boolean {
       // ThemeConfigStore.applyDayNight → 上面 themeMode 变化时已走 applyThemeMode，
       // 未变化时 readerNightMode 也已按 ThemeModeResolver 重算，昼夜投影不缺。
       this.applyThemeLauncherIcon();
-      await BackupRepository.discardSelection(selection);
+      await appContainer().backup.discardSelection(selection);
       this.pendingBackup = undefined;
     } catch (error) {
       this.backupStatusMessage = error instanceof Error ? `恢复失败：${error.message}` : '恢复失败';
@@ -9249,7 +9250,7 @@ private canWriteInto(dir: string): boolean {
         restoreIgnore: this.restoreIgnoreKeys,
         dbIgnore: this.restoreDbIgnoreKeys
       };
-      await BackupRepository.saveIgnoreLists(context, lists);
+      await appContainer().backup.saveIgnoreLists(context, lists);
     } catch (_) {
       this.backupStatusMessage = '排除项保存失败';
     }
@@ -9293,7 +9294,7 @@ private canWriteInto(dir: string): boolean {
     this.localBookArchiveTitle = '';
     let uris: string[] = [];
     try {
-      uris = await BookRepository.pickLocalBookUris(context);
+      uris = await appContainer().book.pickLocalBookUris(context);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `选择文件失败：${error.message}` : '选择文件失败');
       return undefined;
@@ -9307,12 +9308,12 @@ private canWriteInto(dir: string): boolean {
       if (uri === undefined) {
         continue;
       }
-      const fileName = BookRepository.getFileName(uri);
+      const fileName = appContainer().book.getFileName(uri);
       const candidate: ImportCandidate = {
         uri: uri,
         fileName: fileName,
         sizeLabel: '',
-        onShelf: BookRepository.isFileOnShelf(this.books, fileName),
+        onShelf: appContainer().book.isFileOnShelf(this.books, fileName),
         selected: true
       };
       candidates.push(candidate);
@@ -9368,14 +9369,14 @@ private canWriteInto(dir: string): boolean {
                 uri: entryName,
                 fileName: entryName,
                 sizeLabel: '',
-                onShelf: BookRepository.isFileOnShelf(this.books, BookRepository.getFileName(entryName)),
+                onShelf: appContainer().book.isFileOnShelf(this.books, appContainer().book.getFileName(entryName)),
                 selected: true
               };
               archiveCandidates.push(candidate);
             }
             this.localBookImportCandidates = archiveCandidates;
             this.localBookArchiveUri = uri;
-            this.localBookArchiveTitle = BookRepository.getFileName(uri);
+            this.localBookArchiveTitle = appContainer().book.getFileName(uri);
             this.route = AppRoute.LOCAL_BOOK_IMPORT;
             // 交给确认页：勾完再走 importArchiveEntries，本轮不再继续下面的落库循环。
             return;
@@ -9458,9 +9459,9 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      const reloaded = await BookRepository.loadImportedBooks(context);
+      const reloaded = await appContainer().book.loadImportedBooks(context);
       this.books = reloaded
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => appContainer().book.isPersistableBook(book))
         // 批8（:1153）：未上架（notShelf 位）的书不进书架，重载后同样按位过滤。
         .filter((book: Book) => book.notShelf !== true);
     } catch (error) {
@@ -9498,7 +9499,7 @@ private canWriteInto(dir: string): boolean {
           }
         }
       } else {
-        const created = await BookRepository.importSingleUri(context, localPath, this.readerMaxLengthWithNoToc);
+        const created = await appContainer().book.importSingleUri(context, localPath, this.readerMaxLengthWithNoToc);
         const persisted = await this.persistCreatedBook(created, localPath);
         if (persisted !== undefined) {
           imported.push(persisted);
@@ -9510,18 +9511,18 @@ private canWriteInto(dir: string): boolean {
       return false;
     } finally {
       // 中转文件用完即删；导入器已把正文复制进 files/books/。
-      RemoteBookRepository.removeTempFile(localPath);
+      appContainer().remoteBook.removeTempFile(localPath);
     }
     if (imported.length === 0) {
       return false;
     }
     try {
       const withOrigin: Book[] = imported.map((book: Book) => {
-        const updated: Book = BookRepository.copyBook(book);
+        const updated: Book = appContainer().book.copyBook(book);
         updated.origin = origin;
         return updated;
       });
-      await BookRepository.saveImportedBooks(context, withOrigin);
+      await appContainer().book.saveImportedBooks(context, withOrigin);
     } catch (error) {
       AppLog.put(`[Index] 远程导入写 origin 失败：${fileName} → ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -9605,7 +9606,7 @@ private canWriteInto(dir: string): boolean {
     }
     let created: CreatedLocalBook | undefined;
     try {
-      created = await BookRepository.importSingleUri(context, uri, this.readerMaxLengthWithNoToc);
+      created = await appContainer().book.importSingleUri(context, uri, this.readerMaxLengthWithNoToc);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : '导入失败：文件格式不受支持');
       return undefined;
@@ -9624,7 +9625,7 @@ private canWriteInto(dir: string): boolean {
     }
     const importedBook = created.book;
     const importedChapters = created.chapters;
-    const importedBooks = await BookRepository.loadImportedBooks(context);
+    const importedBooks = await appContainer().book.loadImportedBooks(context);
     const importedBookUrl = importedBook.contentPath ?? '';
     // 判重键是 bookUrl（本地书就是正文文件路径），对应上游 LocalBook.kt:259
     // `appDb.bookDao.getBook(bookUrl)`。上游同一 bookUrl 再导入走的是「更新」分支
@@ -9633,11 +9634,11 @@ private canWriteInto(dir: string): boolean {
     // 结果是「同名同作者的另一本书加不进书架」——正是 KI-REL4。
     const existing = importedBookUrl.length > 0
       ? [...this.books, ...importedBooks].find((item: Book) =>
-        BookRepository.isPersistableBook(item) && (item.contentPath ?? '') === importedBookUrl)
+        appContainer().book.isPersistableBook(item) && (item.contentPath ?? '') === importedBookUrl)
       : undefined;
     if (existing !== undefined) {
       // 书目行沿用原记录（id、分组、阅读进度、书签归属都不动），只把目录换成这次解析的结果。
-      const updatedBook: Book = BookRepository.copyBook(existing);
+      const updatedBook: Book = appContainer().book.copyBook(existing);
       updatedBook.chapterCount = importedBook.chapterCount;
       updatedBook.lastChapter = importedBook.lastChapter;
       // 「最新 ·」取自 latestChapterTitle，之前更新分支没刷新它，旧值会一直留在书架上。
@@ -9653,11 +9654,11 @@ private canWriteInto(dir: string): boolean {
       updatedBook.latestChapterTime = 0;
       const booksToSave = this.books
         .map((item: Book) => (item.contentPath ?? '') === importedBookUrl ? updatedBook : item)
-        .filter((item: Book) => BookRepository.isPersistableBook(item));
+        .filter((item: Book) => appContainer().book.isPersistableBook(item));
       try {
-        await BookRepository.saveImportedBooks(context, booksToSave);
+        await appContainer().book.saveImportedBooks(context, booksToSave);
         // 同一 bookUrl 的旧章节行整本重建（上游 `delByBook` + 重新解析）。
-        await BookRepository.saveChapters(context, importedBookUrl, importedChapters);
+        await appContainer().book.saveChapters(context, importedBookUrl, importedChapters);
       } catch (error) {
         this.showUnavailableAction(error instanceof Error ? error.message : '更新书目失败');
         return undefined;
@@ -9674,22 +9675,22 @@ private canWriteInto(dir: string): boolean {
     // 接回（批 10 的 :551）：源文件被外部删掉后重新导入同名文件时，书架里那条记录
     // 只是文件位置失效；直接新增会再裂出一条同名书——旧记录读不了、新记录没有进度。
     // 判据见 data/LocalBookImportPlanner.planLocalBookImportReuse。
-    const importedFileName = created.fileName ?? BookRepository.getFileName(uri);
+    const importedFileName = created.fileName ?? appContainer().book.getFileName(uri);
     const reusable = this.books.find((item: Book) => {
-      if (!BookRepository.isPersistableBook(item)) {
+      if (!appContainer().book.isPersistableBook(item)) {
         return false;
       }
-      const readable = !BookRepository.isBodyMissing(item);
+      const readable = !appContainer().book.isBodyMissing(item);
       return planLocalBookImportReuse(item, readable, importedFileName, importedBookUrl) !== undefined;
     });
     if (reusable !== undefined) {
       // 旧主键下的章节行随记录一起废弃，避免留下查不到的脏行。
-      const oldBookUrl = BookRepository.bookUrlOf(reusable);
+      const oldBookUrl = appContainer().book.bookUrlOf(reusable);
       try {
         if (oldBookUrl.length > 0) {
-          await BookRepository.deleteChapters(context, oldBookUrl);
+          await appContainer().book.deleteChapters(context, oldBookUrl);
         }
-        const rebound: Book = BookRepository.copyBook(reusable);
+        const rebound: Book = appContainer().book.copyBook(reusable);
         rebound.contentPath = importedBook.contentPath;
         rebound.format = importedBook.format;
         rebound.title = importedBook.title;
@@ -9708,12 +9709,12 @@ private canWriteInto(dir: string): boolean {
         rebound.androidCharacterPosition = 0;
         rebound.latestChapterTime = 0;
         // 主键变了，派生的 id 必须跟着重算（book.id 由 bookUrl 派生）。
-        rebound.id = BookRepository.bookIdFromUrl(BookRepository.bookUrlOf(rebound));
+        rebound.id = appContainer().book.bookIdFromUrl(appContainer().book.bookUrlOf(rebound));
         const booksToSave = this.books
-          .map((item: Book) => BookRepository.bookUrlOf(item) === oldBookUrl ? rebound : item)
-          .filter((item: Book) => BookRepository.isPersistableBook(item));
-        await BookRepository.saveImportedBooks(context, booksToSave);
-        await BookRepository.saveChapters(context, BookRepository.bookUrlOf(rebound), created.chapters);
+          .map((item: Book) => appContainer().book.bookUrlOf(item) === oldBookUrl ? rebound : item)
+          .filter((item: Book) => appContainer().book.isPersistableBook(item));
+        await appContainer().book.saveImportedBooks(context, booksToSave);
+        await appContainer().book.saveChapters(context, appContainer().book.bookUrlOf(rebound), created.chapters);
         this.books = booksToSave;
         this.showUnavailableAction(`已把《${rebound.title}》接回新文件，原分组与进度保留`);
         return rebound;
@@ -9723,14 +9724,14 @@ private canWriteInto(dir: string): boolean {
       }
     }
     const booksToSave = [...this.books, importedBook]
-      .filter((item: Book) => BookRepository.isPersistableBook(item));
+      .filter((item: Book) => appContainer().book.isPersistableBook(item));
     try {
-      await BookRepository.saveImportedBooks(context, booksToSave);
+      await appContainer().book.saveImportedBooks(context, booksToSave);
       // 书目落库后单独写章节行：books 与 chapters 是两张表，导入时一起写。
-      await BookRepository.saveChapters(context, importedBook.contentPath ?? '', importedChapters);
+      await appContainer().book.saveChapters(context, importedBook.contentPath ?? '', importedChapters);
     } catch (error) {
       try {
-        BookRepository.discardImportedCopy(importedBook);
+        appContainer().book.discardImportedCopy(importedBook);
       } catch (_) {
         this.showUnavailableAction('书架数据保存失败，且无法清理本次导入副本');
         return undefined;
@@ -9750,9 +9751,9 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     const booksToSave = [...this.books, ...books]
-      .filter((item: Book) => BookRepository.isPersistableBook(item));
+      .filter((item: Book) => appContainer().book.isPersistableBook(item));
     try {
-      await BookRepository.saveImportedBooks(context, booksToSave);
+      await appContainer().book.saveImportedBooks(context, booksToSave);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '导出书单失败');
       return;
@@ -9795,7 +9796,7 @@ private canWriteInto(dir: string): boolean {
 
       // ② 构造新书：替换来源与目录，再按勾选项逐段迁移（对齐上游
       //    `domain/usecase/BookMigration.kt:19-77 Book.migrateInto`，只搬勾选的部分）。
-      const newBook: Book = BookRepository.copyBook(oldBook);
+      const newBook: Book = appContainer().book.copyBook(oldBook);
       newBook.origin = candidate.sourceUrl;
       newBook.originName = candidate.sourceName;
       newBook.contentPath = candidate.book.bookUrl;   // 在线书逻辑主键 = 详情页 URL
@@ -9865,7 +9866,7 @@ private canWriteInto(dir: string): boolean {
       // 删除已下载章节（`ChangeBookSourceUseCase.kt:104-108`）：勾了就清旧书缓存目录，
       // 否则把旧缓存目录搬到新目录（书名没变时目录名不变，等价空操作）。
       if (options.deleteDownloadedChapters) {
-        BookRepository.clearOnlineBookCache(oldBook);
+        appContainer().book.clearOnlineBookCache(oldBook);
       } else {
         OnlineBookService.moveCacheFolder(context, oldBook, newBook);
       }
@@ -9873,7 +9874,7 @@ private canWriteInto(dir: string): boolean {
       // ③ 单事务落库：删旧书主键+旧章节、插新书（对齐上游 changeTo），失败整体回滚。
       //    新目录由 provider 按新 origin/tocUrl 异步重拉，不在此写章节行。
       const oldBookUrl = oldBook.contentPath ?? oldBook.androidOriginalPath ?? '';
-      await BookRepository.changeSourceBook(context, oldBookUrl, newBook);
+      await appContainer().book.changeSourceBook(context, oldBookUrl, newBook);
 
       // ④ 成功后才更新内存状态（换源可能改变主键，必须按旧主键替换）。
       const nextBooks = this.books.map((b: Book) =>
@@ -10035,7 +10036,7 @@ private canWriteInto(dir: string): boolean {
     const bookUrl = source.bookUrl;
     const origin = item.origins.length > 0 ? item.origins[0] : source.origin;
     return {
-      id: BookRepository.bookIdFromUrl(bookUrl),
+      id: appContainer().book.bookIdFromUrl(bookUrl),
       title: source.name,
       author: source.author,
       category: source.kind ?? '',
@@ -10080,7 +10081,7 @@ private canWriteInto(dir: string): boolean {
     }
     const author = this.normalizeBookKey(book.author);
     return this.books.filter((item: Book) => {
-      if (BookRepository.isSameBook(item, book)) {
+      if (appContainer().book.isSameBook(item, book)) {
         return false;
       }
       if (this.normalizeBookKey(item.title) !== name) {
@@ -10130,15 +10131,15 @@ private canWriteInto(dir: string): boolean {
       this.openBookInfo(fallback);
       return;
     }
-    SearchBookRepository.get(context, bookUrl).then((cached: SearchBookItem | undefined) => {
+    appContainer().searchBook.get(context, bookUrl).then((cached: SearchBookItem | undefined) => {
       // 缓存命中就用缓存那份（字段齐全）；未命中退回入口参数构造的那本，
       // 此时 type 取 `onlineBookFromSearch` 的缺省 `BookType.text`，与上游 fallback 分支同口径。
       const target: Book = cached !== undefined
         ? this.onlineBookFromSearch({ book: cached, origins: [cached.origin], originCount: 1 }, true)
         : fallback;
       this.notShelfBooks = [...this.notShelfBooks, target];
-      const persist = BookRepository.saveImportedBooks(context, [target]
-        .filter((book: Book) => BookRepository.isPersistableBook(book)));
+      const persist = appContainer().book.saveImportedBooks(context, [target]
+        .filter((book: Book) => appContainer().book.isPersistableBook(book)));
       persist.catch((error: Error) => {
         // 落库失败不挡用户看详情，只是重启后不再出现在未上架列表里。
         AppLog.put('未上架书目落库失败：' + error.message);
@@ -10203,13 +10204,13 @@ private canWriteInto(dir: string): boolean {
     if (context === undefined) {
       throw new Error('当前上下文不可用，无法保存书架');
     }
-    const nextBook = BookRepository.copyBook(candidate);
+    const nextBook = appContainer().book.copyBook(candidate);
     nextBook.notShelf = false;
     nextBook.order = Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1;
-    await BookRepository.saveImportedBooks(context, [nextBook]
-      .filter((book: Book) => BookRepository.isPersistableBook(book)));
+    await appContainer().book.saveImportedBooks(context, [nextBook]
+      .filter((book: Book) => appContainer().book.isPersistableBook(book)));
     this.books = [...this.books, nextBook];
-    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !BookRepository.isSameBook(book, nextBook));
+    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !appContainer().book.isSameBook(book, nextBook));
     return [];
   }
 
@@ -10278,7 +10279,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('这本书没有可用的地址，无法加入书架');
       return;
     }
-    if (this.books.some((item: Book) => BookRepository.isSameBook(item, incoming))) {
+    if (this.books.some((item: Book) => appContainer().book.isSameBook(item, incoming))) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -10301,7 +10302,7 @@ private canWriteInto(dir: string): boolean {
    * 于是 tocUrl 被钉在详情页地址、chapters 表 0 行，点「阅读」必报「在线目录为空」。
    */
   private async addOnlineBookToShelfWithToc(context: Context, incoming: Book): Promise<void> {
-    let nextBook = BookRepository.copyBook(incoming);
+    let nextBook = appContainer().book.copyBook(incoming);
     nextBook.notShelf = false;
     if ((nextBook.order ?? 0) === 0) {
       nextBook.order = Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1;
@@ -10326,13 +10327,13 @@ private canWriteInto(dir: string): boolean {
         }
       }
     }
-    await BookRepository.saveImportedBooks(context, [nextBook]
-      .filter((book: Book) => BookRepository.isPersistableBook(book)));
+    await appContainer().book.saveImportedBooks(context, [nextBook]
+      .filter((book: Book) => appContainer().book.isPersistableBook(book)));
     if (rows.length > 0) {
-      await BookRepository.saveChapters(context, nextBook.contentPath ?? '', rows);
+      await appContainer().book.saveChapters(context, nextBook.contentPath ?? '', rows);
     }
     this.books = [...this.books, nextBook];
-    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !BookRepository.isSameBook(book, nextBook));
+    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !appContainer().book.isSameBook(book, nextBook));
     this.selectedBook = nextBook;
     this.showUnavailableAction('书籍已添加到书架');
   }
@@ -10364,7 +10365,7 @@ private canWriteInto(dir: string): boolean {
    * **不覆盖用户可能已经改过的书名/作者**（本地没有 ruleBookInfo.canReName，一律不改名）。
    */
   private applyOnlineBookDetail(book: Book, detail: RemoteBookDetail): Book {
-    const merged = BookRepository.copyBook(book);
+    const merged = appContainer().book.copyBook(book);
     // 上游 BookInfo.kt:163-165：tocUrl 取 ruleBookInfo.tocUrl 的解析结果，解析不到才回退 baseUrl；
     // WebBookService.getBookInfo 已按同一口径做过 resolve + 回退。
     if (detail.tocUrl.length > 0) {
@@ -10485,19 +10486,19 @@ private canWriteInto(dir: string): boolean {
       // `@put:` 写入的变量（七猫的 bid）与 tocUrl 是两件事，丢了任何一个正文都读不了。
       const next = this.applyOnlineBookDetail(book, detail);
       const updated = this.books.map((item: Book) =>
-        BookRepository.isSameBook(item, book) ? next : item);
+        appContainer().book.isSameBook(item, book) ? next : item);
       this.books = updated;
       this.notShelfBooks = this.notShelfBooks.map((item: Book) =>
-        BookRepository.isSameBook(item, book) ? next : item);
-      if (BookRepository.isSameBook(this.selectedBook, book)) {
+        appContainer().book.isSameBook(item, book) ? next : item);
+      if (appContainer().book.isSameBook(this.selectedBook, book)) {
         this.selectedBook = next;
       }
       const context = this.getUIContext().getHostContext();
       if (context === undefined) {
         return;
       }
-      BookRepository.saveImportedBooks(context, [next]
-        .filter((item: Book) => BookRepository.isPersistableBook(item))).catch((error: Error) => {
+      appContainer().book.saveImportedBooks(context, [next]
+        .filter((item: Book) => appContainer().book.isPersistableBook(item))).catch((error: Error) => {
         AppLog.put('回写在线书目录地址失败：' + error.message);
       });
     }).catch((error: Error) => {
@@ -10521,7 +10522,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('当前上下文不可用，无法保存书架');
       return;
     }
-    const nextBook = BookRepository.copyBook(incoming);
+    const nextBook = appContainer().book.copyBook(incoming);
     nextBook.notShelf = false;
     nextBook.order = Math.min(0, ...this.books.map((book: Book) => book.order ?? 0)) - 1;
     // 只复制可用元信息字段，进度/章节/阅读记录保持新书自己的（无进度）。
@@ -10534,11 +10535,11 @@ private canWriteInto(dir: string): boolean {
     if (existing.category.length > 0) {
       nextBook.category = existing.category;
     }
-    const saved = BookRepository.saveImportedBooks(context, [nextBook]
-      .filter((book: Book) => BookRepository.isPersistableBook(book)));
+    const saved = appContainer().book.saveImportedBooks(context, [nextBook]
+      .filter((book: Book) => appContainer().book.isPersistableBook(book)));
     saved.then(() => {
       this.books = [...this.books, nextBook];
-      this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !BookRepository.isSameBook(book, nextBook));
+      this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !appContainer().book.isSameBook(book, nextBook));
       this.selectedBook = nextBook;
       this.showUnavailableAction('已加入书架（与原书共存）');
     }).catch((error: Error) => {
@@ -10618,7 +10619,7 @@ private canWriteInto(dir: string): boolean {
     await this.applyChangeSource(candidate, defaultMigrationOptions());
     // 迁移完成后新书已由 applyChangeSource 落库并成为 selectedBook（继承旧书的在架位与进度），
     // 这里只把当初从详情页落库的未上架副本清掉。
-    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !BookRepository.isSameBook(book, previousSelected));
+    this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !appContainer().book.isSameBook(book, previousSelected));
   }
 
   private onAddOnlineBook(item: MergedBook): void {
@@ -10646,7 +10647,7 @@ private canWriteInto(dir: string): boolean {
     }
     const origin = item.origins.length > 0 ? item.origins[0] : source.origin;
     const onlineBook: Book = {
-      id: BookRepository.bookIdFromUrl(bookUrl),
+      id: appContainer().book.bookIdFromUrl(bookUrl),
       title: source.name,
       author: source.author,
       category: source.kind ?? '',
@@ -10671,8 +10672,8 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法访问本地书架，加入失败');
       return;
     }
-    BookRepository.saveImportedBooks(context, [...this.books, onlineBook]
-      .filter((book: Book) => BookRepository.isPersistableBook(book)))
+    appContainer().book.saveImportedBooks(context, [...this.books, onlineBook]
+      .filter((book: Book) => appContainer().book.isPersistableBook(book)))
       .then(() => {
         this.books = [...this.books, onlineBook];
         this.openBook(onlineBook);
@@ -10719,10 +10720,10 @@ private canWriteInto(dir: string): boolean {
       const refreshingKey = book.contentPath ?? book.androidOriginalPath ?? '';
       this.refreshingBookIds = [...this.refreshingBookIds, refreshingKey];
       try {
-        const result = await BookRepository.refreshToc(book, this.readerMaxLengthWithNoToc);
+        const result = await appContainer().book.refreshToc(book, this.readerMaxLengthWithNoToc);
         if (result.changed) {
           // 目录重算会重建整份章节行；books 行本来就在，先把 chapters 表覆盖掉。
-          await BookRepository.saveChapters(context, result.book.contentPath ?? '', result.chapters);
+          await appContainer().book.saveChapters(context, result.book.contentPath ?? '', result.chapters);
           updatedBooks.push(result.book);
           updatedCount += 1;
           if (this.selectedBook.id === result.book.id) {
@@ -10745,8 +10746,8 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction('目录已更新，但保存失败，重新打开后可能回到旧目录');
       return;
@@ -10943,7 +10944,7 @@ private canWriteInto(dir: string): boolean {
     }
     let result: TocRefreshResult;
     try {
-      result = await BookRepository.refreshToc(book, this.readerMaxLengthWithNoToc);
+      result = await appContainer().book.refreshToc(book, this.readerMaxLengthWithNoToc);
     } catch (_) {
       this.showUnavailableAction('读取正文失败，目录未更新');
       return false;
@@ -10955,10 +10956,10 @@ private canWriteInto(dir: string): boolean {
     const nextBook = result.book;
     const updatedBooks = this.books.map((item: Book) => item.id === nextBook.id ? nextBook : item);
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((item: Book) => BookRepository.isPersistableBook(item)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((item: Book) => appContainer().book.isPersistableBook(item)));
       // 目录重算会重建整份章节行；books 行本来就在，先把 chapters 表覆盖掉。
-      await BookRepository.saveChapters(context, nextBook.contentPath ?? '', result.chapters);
+      await appContainer().book.saveChapters(context, nextBook.contentPath ?? '', result.chapters);
     } catch (_) {
       this.showUnavailableAction('目录已更新，但保存失败，重新打开后可能回到旧目录');
       return false;
@@ -10978,14 +10979,14 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookRepository.topBook(context, book);
+      await appContainer().book.topBook(context, book);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '置顶失败');
       return;
     }
-    const reloaded = await BookRepository.loadImportedBooks(context);
+    const reloaded = await appContainer().book.loadImportedBooks(context);
     this.books = reloaded
-      .filter((item: Book) => BookRepository.isPersistableBook(item))
+      .filter((item: Book) => appContainer().book.isPersistableBook(item))
       // 批8（:1153）：未上架的书不进书架，重载后同样按 notShelf 位过滤。
       .filter((item: Book) => item.notShelf !== true);
     const updated = this.books.find((item: Book) => item.id === book.id);
@@ -10999,7 +11000,7 @@ private canWriteInto(dir: string): boolean {
     if (context === undefined) { return; }
     const next: boolean = !this.bookInfoDeleteAlert;
     try {
-      await BookInfoSettingsRepository.save(context, { deleteAlert: next });
+      await appContainer().bookInfoSettings.save(context, { deleteAlert: next });
     } catch (_) {
       this.showUnavailableAction('删除确认设置保存失败');
       return;
@@ -11037,7 +11038,7 @@ private canWriteInto(dir: string): boolean {
     }
     let result: TocRefreshResult;
     try {
-      result = await BookRepository.refreshToc(book, this.readerMaxLengthWithNoToc, [], chapterRule);
+      result = await appContainer().book.refreshToc(book, this.readerMaxLengthWithNoToc, [], chapterRule);
     } catch (_) {
       this.showUnavailableAction('读取正文失败，规则未应用');
       return;
@@ -11045,10 +11046,10 @@ private canWriteInto(dir: string): boolean {
     const nextBook = result.book;
     const updatedBooks = this.books.map((item: Book) => item.id === nextBook.id ? nextBook : item);
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((item: Book) => BookRepository.isPersistableBook(item)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((item: Book) => appContainer().book.isPersistableBook(item)));
       if (result.changed) {
-        await BookRepository.saveChapters(context, nextBook.contentPath ?? '', result.chapters);
+        await appContainer().book.saveChapters(context, nextBook.contentPath ?? '', result.chapters);
       }
     } catch (_) {
       this.showUnavailableAction('规则已应用，但保存失败，重新打开后可能回到旧目录');
@@ -11072,11 +11073,11 @@ private canWriteInto(dir: string): boolean {
   private checkReadRecordAlias(book: Book): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || book.author.trim().length === 0) { return; }
-    ReadRecordRepository.loadUnknownAuthorRecords(context, book.title).then(
+    appContainer().readRecord.loadUnknownAuthorRecords(context, book.title).then(
       async (sources: ReadRecordSummary[]): Promise<void> => {
         if (sources.length === 0) { return; }
-        const key = ReadRecordRepository.aliasKey(book.title, book.author);
-        const decision = await ReadRecordRepository.loadAliasDecision(context, key);
+        const key = appContainer().readRecord.aliasKey(book.title, book.author);
+        const decision = await appContainer().readRecord.loadAliasDecision(context, key);
         const shelfCopies = this.books.filter((item: Book) =>
           item.title === book.title && item.author === book.author).length;
         const ambiguous = shelfCopies > 1;
@@ -11086,19 +11087,19 @@ private canWriteInto(dir: string): boolean {
             deviceId: '', bookName: book.title, bookAuthor: book.author,
             readTime: 0, lastRead: 0
           };
-          await ReadRecordRepository.mergeReadRecords(context, target, sources);
+          await appContainer().readRecord.mergeReadRecords(context, target, sources);
           await this.reloadReadRecordData(context);
           return;
         }
         const totalMs = sources.reduce((total: number, item: ReadRecordSummary) => total + item.readTime, 0);
-        const merge = await this.askReadRecordAlias(book.title, ReadRecordRepository.formatDuration(totalMs));
-        await ReadRecordRepository.saveAliasDecision(context, key, merge);
+        const merge = await this.askReadRecordAlias(book.title, appContainer().readRecord.formatDuration(totalMs));
+        await appContainer().readRecord.saveAliasDecision(context, key, merge);
         if (merge) {
           const target: ReadRecordSummary = {
             deviceId: '', bookName: book.title, bookAuthor: book.author,
             readTime: 0, lastRead: 0
           };
-          await ReadRecordRepository.mergeReadRecords(context, target, sources);
+          await appContainer().readRecord.mergeReadRecords(context, target, sources);
           await this.reloadReadRecordData(context);
         }
       });
@@ -11124,10 +11125,10 @@ private canWriteInto(dir: string): boolean {
    * 会在 BookRepository.lastTocError 留原因并返回空目录，这里用「有错误 或 目录为空」判。
    */
   private shouldAutoChangeSource(book: Book): boolean {
-    if (!BookRepository.isOnlineBook(book)) { return false; }
+    if (!appContainer().book.isOnlineBook(book)) { return false; }
     if (!this.readerAutoChangeSource) { return false; }
-    if (BookRepository.lastTocError.length > 0) { return true; }
-    return BookRepository.cachedChapterTitles(book).length === 0;
+    if (appContainer().book.lastTocError.length > 0) { return true; }
+    return appContainer().book.cachedChapterTitles(book).length === 0;
   }
 
   /**
@@ -11171,23 +11172,23 @@ private canWriteInto(dir: string): boolean {
     const progressSynced = await this.warnNewerRemoteProgress(book);
     if (progressSynced !== undefined) { book = progressSynced; }
     // 在线书（P3-E）：contentPath 存的是详情页 URL，不是本地文件路径，按在线链加载。
-    const isOnline = BookRepository.isOnlineBook(book);
+    const isOnline = appContainer().book.isOnlineBook(book);
     if (!isOnline && book.contentPath === undefined) {
-      this.showUnavailableAction(BookRepository.isBodyMissing(book)
+      this.showUnavailableAction(appContainer().book.isBodyMissing(book)
         ? '已恢复书目和阅读位置；备份不含正文，请重新选择原书文件后阅读'
         : '此书暂时没有可用正文');
       return;
     }
     let openedBook: Book = book;
     let content: string = '';
-    this.replaceRules = ReplaceRuleRepository.getAll();
+    this.replaceRules = appContainer().replaceRule.getAll();
     try {
       if (isOnline) {
         // 对应上游 ReadBookLoadDelegate.initBook：先按 origin 解析书源（提供器内部），
         // 拉目录进缓存，再读当前章正文（缓存优先 + 网络兜底）。
         const chapterContext = this.getUIContext().getHostContext();
         if (chapterContext !== undefined) {
-          await BookRepository.loadChapters(chapterContext, book);
+          await appContainer().book.loadChapters(chapterContext, book);
         }
         // 批10（:527）：上游 ReadBookLoadDelegate.kt:210-213 在「书源取不到」时自动换源。
         // 换源成功后按新书重拉一次目录，后续流程（进度钳位/读正文）完全走同一条路径。
@@ -11198,31 +11199,31 @@ private canWriteInto(dir: string): boolean {
             current = changed;
             const retryContext = this.getUIContext().getHostContext();
             if (retryContext !== undefined) {
-              await BookRepository.loadChapters(retryContext, current);
+              await appContainer().book.loadChapters(retryContext, current);
             }
           }
         }
-        const titles = BookRepository.cachedChapterTitles(current);
+        const titles = appContainer().book.cachedChapterTitles(current);
         const chapterIndex = Math.max(0, Math.min(current.chapterIndex ?? 0, Math.max(0, titles.length - 1)));
         const chapterTitle = titles[chapterIndex] ?? current.lastChapter;
-        content = await BookRepository.readChapter(current, chapterTitle, chapterIndex);
+        content = await appContainer().book.readChapter(current, chapterTitle, chapterIndex);
         if (titles.length > 0) {
-          const refreshed: Book = BookRepository.copyBook(current);
+          const refreshed: Book = appContainer().book.copyBook(current);
           refreshed.chapterIndex = chapterIndex;
           refreshed.lastChapter = chapterTitle;
           refreshed.chapterCount = titles.length.toString();
           openedBook = refreshed;
         }
       } else {
-      const noTocRefresh = await BookRepository.refreshNoTocBook(book, this.readerMaxLengthWithNoToc);
+      const noTocRefresh = await appContainer().book.refreshNoTocBook(book, this.readerMaxLengthWithNoToc);
       openedBook = noTocRefresh.book;
       // 先把章节行读进缓存再取正文：readChapter 拿不到章节行时会退化成「整本重切一遍」，
       // 几 MB 的书要两秒以上，主线程会被 watchdog 判成 THREAD_BLOCK_6S。
       const chapterContext = this.getUIContext().getHostContext();
       if (chapterContext !== undefined) {
-        await BookRepository.loadChapters(chapterContext, openedBook);
+        await appContainer().book.loadChapters(chapterContext, openedBook);
       }
-      content = await BookRepository.readChapter(openedBook, openedBook.lastChapter,
+      content = await appContainer().book.readChapter(openedBook, openedBook.lastChapter,
         openedBook.chapterIndex, noTocRefresh.content.length > 0 ? noTocRefresh.content : undefined);
       if (noTocRefresh.changed) {
         const context = this.getUIContext().getHostContext();
@@ -11233,11 +11234,11 @@ private canWriteInto(dir: string): boolean {
         const updatedBooks = this.books.map((item: Book) =>
           item.id === openedBook.id ? openedBook : item);
         try {
-          await BookRepository.saveImportedBooks(context,
-            updatedBooks.filter((item: Book) => BookRepository.isPersistableBook(item)));
+          await appContainer().book.saveImportedBooks(context,
+            updatedBooks.filter((item: Book) => appContainer().book.isPersistableBook(item)));
           // 无目录分段会重排章节行，跟着一起覆盖。
           if (noTocRefresh.chapters.length > 0) {
-            await BookRepository.saveChapters(context, openedBook.contentPath ?? '',
+            await appContainer().book.saveChapters(context, openedBook.contentPath ?? '',
               noTocRefresh.chapters);
           }
         } catch (error) {
@@ -11256,13 +11257,13 @@ private canWriteInto(dir: string): boolean {
     if ((openedBook.lastCheckCount ?? 0) > 0) {
       const clearContext = this.getUIContext().getHostContext();
       if (clearContext !== undefined) {
-        const cleared: Book = BookRepository.copyBook(openedBook);
+        const cleared: Book = appContainer().book.copyBook(openedBook);
         cleared.lastCheckCount = 0;
         openedBook = cleared;
         try {
-          await BookRepository.saveImportedBooks(clearContext,
+          await appContainer().book.saveImportedBooks(clearContext,
             this.books.map((item: Book) => item.id === cleared.id ? cleared : item)
-              .filter((item: Book) => BookRepository.isPersistableBook(item)));
+              .filter((item: Book) => appContainer().book.isPersistableBook(item)));
           this.books = this.books.map((item: Book) => item.id === cleared.id ? cleared : item);
         } catch (_) {
           // 清零落库失败不妨碍阅读，红点下次刷新会重新计算。
@@ -11276,8 +11277,8 @@ private canWriteInto(dir: string): boolean {
     // 完全忽略 book.androidCharacterPosition 里存的阅读位置。
     this.readerStartAtChapterBeginning = false;
     this.selectedBook = openedBook;
-    this.readerReplaceEnabled = ReplaceRuleRepository.isBookEnabled(openedBook);
-    this.readerReplaceUsesDefault = ReplaceRuleRepository.isBookUsingDefault(openedBook);
+    this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(openedBook);
+    this.readerReplaceUsesDefault = appContainer().replaceRule.isBookUsingDefault(openedBook);
     this.selectedChapter = openedBook.lastChapter;
     this.readerContent = content;
     // 共享元素键随这次导航走（上游 MainNavGraph.kt:976 `sharedCoverKey = route.sharedCoverKey`）。
@@ -11293,8 +11294,8 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.showUnavailableAction('无法访问书架分组存储'); return; }
     try {
-      await BookGroupRepository.add(context, name);
-      this.bookGroups = BookGroupRepository.getAll();
+      await appContainer().bookGroup.add(context, name);
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '新增分组失败');
     }
@@ -11311,13 +11312,13 @@ private canWriteInto(dir: string): boolean {
       const names = book.groupNames ?? [];
       if (!names.includes(oldName)) { return book; }
       const updatedNames = names.map((name: string) => name === oldName ? nextName : name);
-      return BookRepository.withShelfMetadata(book, updatedNames, updatedNames.join('、'), book.customTag);
+      return appContainer().book.withShelfMetadata(book, updatedNames, updatedNames.join('、'), book.customTag);
     });
     try {
-      await BookRepository.saveImportedBooks(context, nextBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
-      await BookGroupRepository.rename(context, groupId, nextName);
+      await appContainer().book.saveImportedBooks(context, nextBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
+      await appContainer().bookGroup.rename(context, groupId, nextName);
       this.books = nextBooks;
-      this.bookGroups = BookGroupRepository.getAll();
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '重命名分组失败');
     }
@@ -11327,8 +11328,8 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await BookGroupRepository.setVisible(context, groupId, visible);
-      this.bookGroups = BookGroupRepository.getAll();
+      await appContainer().bookGroup.setVisible(context, groupId, visible);
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (_) {
       this.showUnavailableAction('分组显示状态保存失败');
     }
@@ -11336,19 +11337,19 @@ private canWriteInto(dir: string): boolean {
 
   /** 启动时读私密设置（批6）。解锁态本来就不落盘，load 出来恒为锁定。 */
   private async restoreBookInfoSettings(context: Context): Promise<void> {
-    this.bookInfoDeleteAlert = (await BookInfoSettingsRepository.load(context)).deleteAlert;
+    this.bookInfoDeleteAlert = (await appContainer().bookInfoSettings.load(context)).deleteAlert;
   }
 
   private async restoreHighlightTagRules(context: Context): Promise<void> {
-    this.highlightTagRules = await HighlightTagRuleRepository.load(context);
+    this.highlightTagRules = await appContainer().highlightTagRule.load(context);
   }
 
   private async restorePrivateAccess(context: Context): Promise<void> {
     try {
-      const settings = await PrivateAccessRepository.load(context);
+      const settings = await appContainer().privateAccess.load(context);
       // 启动门只证明「进得来」：设了密码、开了启动验证、尚未验证过时盖住全屏。
       if (settings.enabled && settings.hasPassword && settings.verifyOnAppStart
-        && !settings.unlocked && !PrivateAccessRepository.isAppStartVerified()) {
+        && !settings.unlocked && !appContainer().privateAccess.isAppStartVerified()) {
         this.showAppStartGate = true;
       }
     } finally {
@@ -11361,16 +11362,16 @@ private canWriteInto(dir: string): boolean {
   private async submitAppStartPassword(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const ok = await PrivateAccessRepository.verifyPassword(context, this.appStartPassword);
+    const ok = await appContainer().privateAccess.verifyPassword(context, this.appStartPassword);
     if (!ok) {
       this.appStartPasswordError = '密码错误';
       return;
     }
     // 每次验证档：启动门只证明进得来，具体内容仍逐项验证，不整会话解锁。
-    if (PrivateAccessRepository.get().unlockScope !== PRIVATE_UNLOCK_EVERY_TIME) {
-      PrivateAccessRepository.unlock();
+    if (appContainer().privateAccess.get().unlockScope !== PRIVATE_UNLOCK_EVERY_TIME) {
+      appContainer().privateAccess.unlock();
     }
-    PrivateAccessRepository.markAppStartVerified();
+    appContainer().privateAccess.markAppStartVerified();
     this.showAppStartGate = false;
     this.appStartPassword = '';
     this.appStartPasswordError = '';
@@ -11414,13 +11415,13 @@ private canWriteInto(dir: string): boolean {
     if (bookUrl.length === 0) { return; }
     // 没设过本地密码就标私密，这本书会立刻被锁住又没有解锁入口（上游的私密按钮
     // 同样只在 hasPassword 时出现）。这里挡在前面给提示，不留一个锁死的书。
-    if (isPrivate && PrivateAccessRepository.get().hasPassword !== true) {
+    if (isPrivate && appContainer().privateAccess.get().hasPassword !== true) {
       this.showUnavailableAction('请先到「我的 → 设置 → 隐私设置」设置本地密码');
       return;
     }
     try {
-      await BookRepository.setBooksPrivate(context, [bookUrl], isPrivate);
-      const updated = BookRepository.copyBook(book);
+      await appContainer().book.setBooksPrivate(context, [bookUrl], isPrivate);
+      const updated = appContainer().book.copyBook(book);
       updated.isPrivate = isPrivate;
       this.books = this.books.map((item: Book) => item.id === book.id ? updated : item);
       if (this.selectedBook.id === book.id) { this.selectedBook = updated; }
@@ -11438,15 +11439,15 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     if (bookKeys.length === 0) { return; }
-    if (isPrivate && PrivateAccessRepository.get().hasPassword !== true) {
+    if (isPrivate && appContainer().privateAccess.get().hasPassword !== true) {
       this.showUnavailableAction('请先到「我的 → 设置 → 隐私设置」设置本地密码');
       return;
     }
     try {
-      await BookRepository.setBooksPrivate(context, bookKeys, isPrivate);
-      const reloaded = await BookRepository.loadImportedBooks(context);
+      await appContainer().book.setBooksPrivate(context, bookKeys, isPrivate);
+      const reloaded = await appContainer().book.loadImportedBooks(context);
       this.books = reloaded
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => appContainer().book.isPersistableBook(book))
         // 批8（:1153）：未上架（notShelf 位）的书不进书架，重载后同样按位过滤。
         .filter((book: Book) => book.notShelf !== true);
       this.showUnavailableAction(isPrivate ? `已把 ${bookKeys.length} 本设为私密` : `已取消 ${bookKeys.length} 本的私密标记`);
@@ -11519,7 +11520,7 @@ private canWriteInto(dir: string): boolean {
     }
     let created: CreatedLocalBook | undefined = undefined;
     try {
-      created = await BookRepository.importSingleUri(context, localPath, this.readerMaxLengthWithNoToc);
+      created = await appContainer().book.importSingleUri(context, localPath, this.readerMaxLengthWithNoToc);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `同步失败：${error.message}` : '同步失败：文件无法解析');
       return;
@@ -11545,26 +11546,26 @@ private canWriteInto(dir: string): boolean {
     newBook.groupNames = book.groupNames;
     // 新书沿用旧书的远端地址：正文换了，远端标识不能丢，否则同步一次就再也认不回来。
     newBook.origin = book.origin;
-    const oldBookUrl = BookRepository.bookUrlOf(book);
+    const oldBookUrl = appContainer().book.bookUrlOf(book);
     try {
       // 先落新书再删旧书：上游顺序相反，但本地 `deleteBook` 会连带删 chapters，
       // 而新书的正文路径与旧书不同，互不影响；反过来若删完再落库失败，用户的书就没了。
-      await BookRepository.saveImportedBooks(context, [newBook]);
-      await BookRepository.saveChapters(context, BookRepository.bookUrlOf(newBook), created.chapters);
-      if (oldBookUrl.length > 0 && oldBookUrl !== BookRepository.bookUrlOf(newBook)) {
-        await BookRepository.deleteBook(context, book);
+      await appContainer().book.saveImportedBooks(context, [newBook]);
+      await appContainer().book.saveChapters(context, appContainer().book.bookUrlOf(newBook), created.chapters);
+      if (oldBookUrl.length > 0 && oldBookUrl !== appContainer().book.bookUrlOf(newBook)) {
+        await appContainer().book.deleteBook(context, book);
       }
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `同步失败：${error.message}` : '同步失败');
       return;
     }
-    this.books = await BookRepository.loadImportedBooks(context);
+    this.books = await appContainer().book.loadImportedBooks(context);
     const refreshed = this.books.find((item: Book) =>
-      BookRepository.bookUrlOf(item) === BookRepository.bookUrlOf(newBook));
+      appContainer().book.bookUrlOf(item) === appContainer().book.bookUrlOf(newBook));
     if (refreshed !== undefined) {
-      this.selectedBook = BookRepository.copyBook(refreshed);
+      this.selectedBook = appContainer().book.copyBook(refreshed);
     }
-    AppLog.put(`[Index] 同步到远端完成：${BookRepository.bookUrlOf(newBook)}`);
+    AppLog.put(`[Index] 同步到远端完成：${appContainer().book.bookUrlOf(newBook)}`);
     this.showUnavailableAction('同步完成');
   }
 
@@ -11576,27 +11577,27 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     const current = this.selectedBook;
-    const updated: Book = BookRepository.copyBook(current);
+    const updated: Book = appContainer().book.copyBook(current);
     updated.origin = remoteOrigin;
     try {
-      await BookRepository.saveImportedBooks(context, [updated]);
+      await appContainer().book.saveImportedBooks(context, [updated]);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `保存远端地址失败：${error.message}` : '保存远端地址失败');
       return;
     }
     this.books = this.books.map((book: Book) =>
-      BookRepository.bookUrlOf(book) === BookRepository.bookUrlOf(updated) ? updated : book);
-    this.selectedBook = BookRepository.copyBook(updated);
+      appContainer().book.bookUrlOf(book) === appContainer().book.bookUrlOf(updated) ? updated : book);
+    this.selectedBook = appContainer().book.copyBook(updated);
   }
 
   private async applyTagGroupRules(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      const rules = await TagGroupRuleRepository.load(context);
+      const rules = await appContainer().tagGroupRule.load(context);
       const changed = await TagGroupRuleSync.apply(this.books, rules);
       if (changed.length > 0) {
-        await BookRepository.saveImportedBooks(context, changed);
+        await appContainer().book.saveImportedBooks(context, changed);
         this.books = this.books.map((book: Book): Book => {
           const key = book.contentPath ?? book.androidOriginalPath ?? '';
           const hit = changed.find((item: Book) =>
@@ -11618,10 +11619,10 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookRepository.setBooksGroup(context, bookKeys, groupName);
-      const reloaded = await BookRepository.loadImportedBooks(context);
+      await appContainer().book.setBooksGroup(context, bookKeys, groupName);
+      const reloaded = await appContainer().book.loadImportedBooks(context);
       this.books = reloaded
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => appContainer().book.isPersistableBook(book))
         // 批8（:1153）：未上架（notShelf 位）的书不进书架，重载后同样按位过滤。
         .filter((book: Book) => book.notShelf !== true);
     } catch (error) {
@@ -11640,10 +11641,10 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookRepository.setBooksGroups(context, bookKeys, groupNames);
-      const reloaded = await BookRepository.loadImportedBooks(context);
+      await appContainer().book.setBooksGroups(context, bookKeys, groupNames);
+      const reloaded = await appContainer().book.loadImportedBooks(context);
       this.books = reloaded
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => appContainer().book.isPersistableBook(book))
         .filter((book: Book) => book.notShelf !== true);
       // 详情页的分组多选面板走这条通道（BOOKSHELF.md L340）：落库后要把 `selectedBook`
       // 换成新对象，否则 `BookInfoPage.book` 仍带着旧 groupNames，重开面板勾选态会消失。
@@ -11652,11 +11653,11 @@ private canWriteInto(dir: string): boolean {
       // 比对必须用 bookUrl 而不是 `book.id`：传进来的 key 就是 bookUrl（完整路径），
       // 而 `id` 是去掉后缀的文件名派生值，两者永不相等。上游同样按 bookUrl 判
       // （`BookInfoViewModel.kt:358 getBook(bookUrl)`）。
-      const selectedKey = BookRepository.bookUrlOf(this.selectedBook);
+      const selectedKey = appContainer().book.bookUrlOf(this.selectedBook);
       if (bookKeys.indexOf(selectedKey) >= 0) {
-        const refreshed = this.books.find((book: Book) => BookRepository.bookUrlOf(book) === selectedKey);
+        const refreshed = this.books.find((book: Book) => appContainer().book.bookUrlOf(book) === selectedKey);
         if (refreshed !== undefined) {
-          this.selectedBook = BookRepository.copyBook(refreshed);
+          this.selectedBook = appContainer().book.copyBook(refreshed);
         }
       }
     } catch (error) {
@@ -11673,7 +11674,7 @@ private canWriteInto(dir: string): boolean {
     }
     if (books.length === 0) { return; }
     try {
-      await BookRepository.deleteBooks(context, books, deleteSource);
+      await appContainer().book.deleteBooks(context, books, deleteSource);
       const removed: Set<string> = new Set<string>();
       books.forEach((book: Book) => { removed.add(book.contentPath ?? book.androidOriginalPath ?? ''); });
       this.books = this.books.filter((book: Book) =>
@@ -11696,10 +11697,10 @@ private canWriteInto(dir: string): boolean {
     }
     try {
       const descending = this.bookshelfLayout.bookshelfSortOrder === 1;
-      await BookRepository.saveBookOrder(context, ordered, descending);
-      const reloaded = await BookRepository.loadImportedBooks(context);
+      await appContainer().book.saveBookOrder(context, ordered, descending);
+      const reloaded = await appContainer().book.loadImportedBooks(context);
       this.books = reloaded
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => appContainer().book.isPersistableBook(book))
         // 批8（:1153）：未上架（notShelf 位）的书不进书架，重载后同样按位过滤。
         .filter((book: Book) => book.notShelf !== true);
     } catch (error) {
@@ -11714,21 +11715,21 @@ private canWriteInto(dir: string): boolean {
     const nextBooks = this.books.map((book: Book): Book => {
       const names = (book.groupNames ?? []).filter((name: string) => name !== group.groupName);
       return names.length === (book.groupNames ?? []).length ? book
-        : BookRepository.withShelfMetadata(book, names, names.join('、') || '本地未分组', book.customTag);
+        : appContainer().book.withShelfMetadata(book, names, names.join('、') || '本地未分组', book.customTag);
     });
     try {
-      await BookRepository.saveImportedBooks(context, nextBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
-      await BookGroupRepository.remove(context, groupId);
+      await appContainer().book.saveImportedBooks(context, nextBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
+      await appContainer().bookGroup.remove(context, groupId);
       // 删分组时把绑定该分组名的规则一并删掉（上游 BookGroupMutationRepository:85-91）。
       try {
-        const rules = await TagGroupRuleRepository.load(context);
+        const rules = await appContainer().tagGroupRule.load(context);
         const kept = rules.filter((rule: TagGroupRule) => rule.groupName !== group.groupName);
-        if (kept.length !== rules.length) { await TagGroupRuleRepository.save(context, kept); }
+        if (kept.length !== rules.length) { await appContainer().tagGroupRule.save(context, kept); }
       } catch (ruleError) {
         console.error(`[Index] 删除分组同步标签规则失败: ${ruleError}`);
       }
       this.books = nextBooks;
-      this.bookGroups = BookGroupRepository.getAll();
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '删除分组失败');
     }
@@ -11742,7 +11743,7 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await CoverSettingsRepository.save(context, settings);
+      await appContainer().coverSettings.save(context, settings);
       this.coverSettings = copyCoverSettings(settings);
     } catch (error) {
       console.error(`[Index] 保存封面设置失败: ${error}`);
@@ -11758,7 +11759,7 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookshelfLayoutRepository.save(context, settings);
+      await appContainer().bookshelfLayout.save(context, settings);
       this.bookshelfLayout = copyBookshelfLayout(settings);
     } catch (_) {
       this.showUnavailableAction('书架布局设置保存失败，当前值未更改');
@@ -11770,8 +11771,8 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.showUnavailableAction('无法访问书架分组存储'); return; }
     try {
-      await BookGroupRepository.addWithDraft(context, draft);
-      this.bookGroups = BookGroupRepository.getAll();
+      await appContainer().bookGroup.addWithDraft(context, draft);
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '新增分组失败');
     }
@@ -11789,11 +11790,11 @@ private canWriteInto(dir: string): boolean {
         const names = book.groupNames ?? [];
         if (!names.includes(oldName)) { return book; }
         const updatedNames = names.map((name: string) => name === oldName ? nextName : name);
-        return BookRepository.withShelfMetadata(book, updatedNames, updatedNames.join('、'), book.customTag);
+        return appContainer().book.withShelfMetadata(book, updatedNames, updatedNames.join('、'), book.customTag);
       });
       try {
-        await BookRepository.saveImportedBooks(context,
-          nextBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+        await appContainer().book.saveImportedBooks(context,
+          nextBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
         this.books = nextBooks;
       } catch (error) {
         this.showUnavailableAction(error instanceof Error ? error.message : '重命名分组失败');
@@ -11804,21 +11805,21 @@ private canWriteInto(dir: string): boolean {
     // 上游 BookGroupMutationRepository.saveGroup / deleteGroup 同款联动）。
     if (nextName !== oldName) {
       try {
-        const rules = await TagGroupRuleRepository.load(context);
+        const rules = await appContainer().tagGroupRule.load(context);
         let renamed = false;
         const nextRules = rules.map((rule: TagGroupRule): TagGroupRule => {
           if (rule.groupName !== oldName) { return rule; }
           renamed = true;
           return { id: rule.id, pattern: rule.pattern, groupName: nextName, order: rule.order };
         });
-        if (renamed) { await TagGroupRuleRepository.save(context, nextRules); }
+        if (renamed) { await appContainer().tagGroupRule.save(context, nextRules); }
       } catch (ruleError) {
         console.error(`[Index] 分组改名同步标签规则失败: ${ruleError}`);
       }
     }
     try {
-      await BookGroupRepository.updateSettings(context, groupId, draft);
-      this.bookGroups = BookGroupRepository.getAll();
+      await appContainer().bookGroup.updateSettings(context, groupId, draft);
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '保存分组设置失败');
     }
@@ -11829,8 +11830,8 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return ''; }
     try {
-      const group = await BookGroupRepository.chooseCover(context, groupId);
-      this.bookGroups = BookGroupRepository.getAll();
+      const group = await appContainer().bookGroup.chooseCover(context, groupId);
+      this.bookGroups = appContainer().bookGroup.getAll();
       return group?.cover ?? '';
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '设置分组封面失败');
@@ -11843,7 +11844,7 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return ''; }
     try {
-      return await BookGroupRepository.chooseCoverDraft(context);
+      return await appContainer().bookGroup.chooseCoverDraft(context);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '选择分组封面失败');
       return '';
@@ -11855,8 +11856,8 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await BookGroupRepository.clearCover(context, groupId);
-      this.bookGroups = BookGroupRepository.getAll();
+      await appContainer().bookGroup.clearCover(context, groupId);
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (_) {
       this.showUnavailableAction('清除分组封面失败');
     }
@@ -11867,8 +11868,8 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await BookGroupRepository.move(context, fromId, toId);
-      this.bookGroups = BookGroupRepository.getAll();
+      await appContainer().bookGroup.move(context, fromId, toId);
+      this.bookGroups = appContainer().bookGroup.getAll();
     } catch (_) {
       this.showUnavailableAction('分组排序保存失败');
     }
@@ -11884,14 +11885,14 @@ private canWriteInto(dir: string): boolean {
     // 匹配键也不能用 `id`：在线书的 `id` 由 `BookRepository.bookIdFromUrl` 从 URL 末段派生，
     // 末段为空的 URL（例如 `http://www.yetianlian.info/yt98739/`）会得到空串，
     // 空串相等会把别的在线书误认成目标书。改用 `bookUrlOf`，与删书、排序、接回同口径。
-    const currentBookUrl: string = BookRepository.bookUrlOf(this.selectedBook);
+    const currentBookUrl: string = appContainer().book.bookUrlOf(this.selectedBook);
     const currentBook = this.books.find((book: Book) =>
-      BookRepository.bookUrlOf(book) === currentBookUrl);
+      appContainer().book.bookUrlOf(book) === currentBookUrl);
     if (currentBook === undefined) {
       this.showUnavailableAction('当前书籍不在本地书架，未保存书籍信息');
       return false;
     }
-    const updatedBook: Book = BookRepository.copyBook(currentBook);
+    const updatedBook: Book = appContainer().book.copyBook(currentBook);
     updatedBook.title = title;
     updatedBook.author = author;
     updatedBook.category = category;
@@ -11938,7 +11939,7 @@ private canWriteInto(dir: string): boolean {
       return false;
     }
     try {
-      const rules = await TagGroupRuleRepository.load(context);
+      const rules = await appContainer().tagGroupRule.load(context);
       if (rules.length > 0) {
         const changed = await TagGroupRuleSync.apply([updatedBook], rules);
         if (changed.length > 0) {
@@ -11953,9 +11954,9 @@ private canWriteInto(dir: string): boolean {
     // 本地 `books` 表对 (name, author) 只有普通索引（`RdbSchema.ets:323`，非 unique），
     // 写库不会抛约束错误，所以必须在保存前主动查一次同名同作者的另一本，
     // 否则这条提示永远不会出现。
-    const finalBookUrl: string = BookRepository.bookUrlOf(finalBook);
+    const finalBookUrl: string = appContainer().book.bookUrlOf(finalBook);
     const duplicated = this.books.find((book: Book) =>
-      BookRepository.bookUrlOf(book) !== finalBookUrl
+      appContainer().book.bookUrlOf(book) !== finalBookUrl
         && book.title === finalBook.title && book.author === finalBook.author);
     if (duplicated !== undefined) {
       this.showUnavailableAction('书籍信息保存失败，存在相同书名作者书籍');
@@ -11965,10 +11966,10 @@ private canWriteInto(dir: string): boolean {
     // 书名变了，在线书的章节缓存目录名也跟着变，把旧目录搬到新名字下。
     OnlineBookService.moveCacheFolder(context, currentBook, finalBook);
     const updatedBooks = this.books.map((book: Book) =>
-      BookRepository.bookUrlOf(book) === finalBookUrl ? finalBook : book);
+      appContainer().book.bookUrlOf(book) === finalBookUrl ? finalBook : book);
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
       this.books = updatedBooks;
       this.selectedBook = finalBook;
       return true;
@@ -11989,22 +11990,22 @@ private canWriteInto(dir: string): boolean {
   private async persistCoverUpdate(updatedBook: Book, oldCoverPath: string | undefined): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
-      BookRepository.removeCustomCover(updatedBook.customCoverUri);
+      appContainer().book.removeCustomCover(updatedBook.customCoverUri);
       this.showUnavailableAction('无法访问本地书架，封面未保存');
       return;
     }
     const updatedBooks = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
       this.books = updatedBooks;
       this.selectedBook = updatedBook;
       if (oldCoverPath !== updatedBook.customCoverUri) {
-        BookRepository.removeCustomCover(oldCoverPath);
+        appContainer().book.removeCustomCover(oldCoverPath);
       }
     } catch (error) {
       if (oldCoverPath !== updatedBook.customCoverUri) {
-        BookRepository.removeCustomCover(updatedBook.customCoverUri);
+        appContainer().book.removeCustomCover(updatedBook.customCoverUri);
       }
       this.showUnavailableAction(error instanceof Error ? error.message : '封面保存失败，原封面已保留');
     }
@@ -12018,7 +12019,7 @@ private canWriteInto(dir: string): boolean {
    */
   private async applyBookCoverUrl(coverUrl: string): Promise<void> {
     const oldCoverPath = this.selectedBook.customCoverUri;
-    const updatedBook = BookRepository.applyCoverUrl(this.selectedBook, coverUrl);
+    const updatedBook = appContainer().book.applyCoverUrl(this.selectedBook, coverUrl);
     await this.persistCoverUpdate(updatedBook, oldCoverPath);
   }
 
@@ -12030,7 +12031,7 @@ private canWriteInto(dir: string): boolean {
     }
     const oldCoverPath = this.selectedBook.customCoverUri;
     try {
-      const updatedBook = await BookRepository.chooseCustomCover(context, this.selectedBook);
+      const updatedBook = await appContainer().book.chooseCustomCover(context, this.selectedBook);
       if (updatedBook !== undefined) {
         await this.persistCoverUpdate(updatedBook, oldCoverPath);
       }
@@ -12046,12 +12047,12 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     const oldCoverPath = this.selectedBook.customCoverUri;
-    const updatedBook = BookRepository.restoreEmbeddedCover(context, this.selectedBook);
+    const updatedBook = appContainer().book.restoreEmbeddedCover(context, this.selectedBook);
     await this.persistCoverUpdate(updatedBook, oldCoverPath);
   }
 
   private async removeLocalBookFromShelf(book: Book, deleteSource: boolean = true): Promise<void> {
-    if (book.contentPath === undefined && !BookRepository.isBodyMissing(book)) {
+    if (book.contentPath === undefined && !appContainer().book.isBodyMissing(book)) {
       this.showUnavailableAction('这本书没有可清理的本地导入副本');
       return;
     }
@@ -12061,14 +12062,14 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     const remainingBooks = this.books.filter((item: Book) => item.id !== book.id);
-    const booksToSave = remainingBooks.filter((item: Book) => BookRepository.isPersistableBook(item));
+    const booksToSave = remainingBooks.filter((item: Book) => appContainer().book.isPersistableBook(item));
     try {
       // 上游 BookInfoViewModel.kt:1490-1499 deleteBook：删书前先让书源跑一次 delBookShelf 回调。
       // 回调内部按「源地址为空 / 查不到源」短路，本地书与无源书自然跳过。
       BookSourceCallback.callBackBook(CALLBACK_EVENT_DEL_BOOK_SHELF, book.origin ?? '', book);
       // saveImportedBooks 只做 upsert，不会清掉缺席的书：照上游显式删章节行与 books 行。
-      await BookRepository.deleteBook(context, book);
-      await BookRepository.saveImportedBooks(context, booksToSave);
+      await appContainer().book.deleteBook(context, book);
+      await appContainer().book.saveImportedBooks(context, booksToSave);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '移出书架失败，原书籍仍保留');
       return;
@@ -12078,7 +12079,7 @@ private canWriteInto(dir: string): boolean {
     // deleteSource 未勾选时保留应用内副本（批 7 的 `:339`）；原始文件两种情况都不动。
     if (deleteSource && book.contentPath !== undefined) {
       try {
-        BookRepository.discardImportedCopy(book);
+        appContainer().book.discardImportedCopy(book);
       } catch (_) {
         this.showUnavailableAction('已从书架移除，但应用内副本清理失败');
       }
@@ -12098,9 +12099,9 @@ private canWriteInto(dir: string): boolean {
     if (book === undefined) {
       return '';
     }
-    if (BookRepository.isOnlineBook(book)) {
+    if (appContainer().book.isOnlineBook(book)) {
       const origin: string = book.origin ?? '';
-      const source = BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
+      const source = appContainer().bookSource.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
       return source === undefined ? '' : origin;
     }
     const path: string = book.contentPath ?? '';
@@ -12111,7 +12112,7 @@ private canWriteInto(dir: string): boolean {
   /** 批7（:1164）：简介里 onclick 脚本要的书源 URL；本地书（origin=loc_book）返回空串。 */
   private bookInfoIntroSourceUrl(): string {
     const book: Book | undefined = this.selectedBook;
-    if (book === undefined || !BookRepository.isOnlineBook(book)) {
+    if (book === undefined || !appContainer().book.isOnlineBook(book)) {
       return '';
     }
     const origin: string = book.origin ?? '';
@@ -12126,14 +12127,14 @@ private canWriteInto(dir: string): boolean {
    */
   private bookInfoSourceName(): string {
     const book: Book | undefined = this.selectedBook;
-    if (book === undefined || !BookRepository.isOnlineBook(book)) {
+    if (book === undefined || !appContainer().book.isOnlineBook(book)) {
       return '';
     }
     const origin: string = book.origin ?? '';
     if (origin.length === 0) {
       return book.originName ?? '';
     }
-    const source = BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
+    const source = appContainer().bookSource.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
     if (source !== undefined && source.bookSourceName.length > 0) {
       return source.bookSourceName;
     }
@@ -12152,14 +12153,14 @@ private canWriteInto(dir: string): boolean {
    */
   private readerBookSource(): BookSource | undefined {
     const book: Book | undefined = this.selectedBook;
-    if (book === undefined || !BookRepository.isOnlineBook(book)) {
+    if (book === undefined || !appContainer().book.isOnlineBook(book)) {
       return undefined;
     }
     const origin: string = book.origin ?? '';
     if (origin.length === 0) {
       return undefined;
     }
-    return BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
+    return appContainer().bookSource.getAll().find((item: BookSource) => item.bookSourceUrl === origin);
   }
 
   /** 上游 `state.bookSource?.loginUrl.isNullOrBlank()` 取反：书源配了登录地址才算有。 */
@@ -12206,7 +12207,7 @@ private canWriteInto(dir: string): boolean {
     if (payAction.length === 0) {
       return false;
     }
-    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
     const chapterIndex: number = this.readerChapterIndex();
     const chapter: BookChapter | undefined = chapters[chapterIndex];
     if (chapter === undefined) {
@@ -12218,7 +12219,7 @@ private canWriteInto(dir: string): boolean {
   /** 阅读页当前章序号：与 `requestAddReaderBookmark` 同一套取值（先看 chapterIndex，再按标题找）。 */
   private readerChapterIndex(): number {
     const book: Book = this.selectedBook;
-    const chapterTitles: string[] = BookRepository.cachedChapterTitles(book);
+    const chapterTitles: string[] = appContainer().book.cachedChapterTitles(book);
     const byTitle: number = chapterTitles.indexOf(this.selectedChapter);
     if (book.chapterIndex !== undefined && book.chapterIndex !== null) {
       return Math.max(0, book.chapterIndex);
@@ -12317,7 +12318,7 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     const chapterIndex: number = this.readerChapterIndex();
-    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
     const chapter: BookChapter | undefined = chapters[chapterIndex];
     if (chapter === undefined) {
       this.showUnavailableAction('没有找到当前章节');
@@ -12337,7 +12338,7 @@ private canWriteInto(dir: string): boolean {
         // 上游 `BookHelp.kt:949-955 delContent(book, chapter)`：删掉本章正文缓存，
         // 下次打开重新拉一次。本地在线书正文缓存在 `online_book_cache`，
         // 对应 `BookRepository.deleteOnlineChapterCache`（`BookRepository.ets:284`）。
-        BookRepository.deleteOnlineChapterCache(book, chapter);
+        appContainer().book.deleteOnlineChapterCache(book, chapter);
         await this.refreshReaderToc();
         return;
       }
@@ -12373,7 +12374,7 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      const all: BookSource[] = BookSourceRepository.getAll();
+      const all: BookSource[] = appContainer().bookSource.getAll();
       const next: BookSource[] = all.map((item: BookSource): BookSource => {
         if (item.bookSourceUrl !== source.bookSourceUrl) {
           return item;
@@ -12418,7 +12419,7 @@ private canWriteInto(dir: string): boolean {
         };
         return disabled;
       });
-      await BookSourceRepository.save(context, next);
+      await appContainer().bookSource.save(context, next);
       this.showUnavailableAction('已禁用书源：' + source.bookSourceName);
     } catch (error) {
       this.showUnavailableAction('禁用书源失败：' + (error instanceof Error ? error.message : String(error)));
@@ -12450,7 +12451,7 @@ private canWriteInto(dir: string): boolean {
     if (sourceUrl.length === 0) {
       return;
     }
-    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
     const chapter: BookChapter | undefined = chapters[this.readerChapterIndex()];
     const event: string = longClick
       ? CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON : CALLBACK_EVENT_CLICK_CUSTOM_BUTTON;
@@ -12583,7 +12584,7 @@ private canWriteInto(dir: string): boolean {
         this.showUnavailableAction(`未解析到有效书源（跳过 ${parsed.skipped} 条）`);
         return false;
       }
-      const outcome = await BookSourceRepository.importRules(context, parsed.rules);
+      const outcome = await appContainer().bookSource.importRules(context, parsed.rules);
       this.showUnavailableAction(
         `导入完成：新增 ${outcome.added}、更新 ${outcome.updated}、跳过 ${outcome.skipped + parsed.skipped}`);
       return true;
@@ -12649,7 +12650,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法访问应用上下文');
       return;
     }
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     const target = all.find((item: BookSource): boolean => item.bookSourceUrl === sourceUrl);
     if (target === undefined) {
       this.showUnavailableAction('该书源已不存在');
@@ -12697,7 +12698,7 @@ private canWriteInto(dir: string): boolean {
         };
         return disabled;
       });
-      await BookSourceRepository.save(context, next);
+      await appContainer().bookSource.save(context, next);
       this.showUnavailableAction('已禁用书源：' + target.bookSourceName);
     } catch (error) {
       this.showUnavailableAction('禁用书源失败：' + (error instanceof Error ? error.message : String(error)));
@@ -12715,7 +12716,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法访问应用上下文');
       return;
     }
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     const target = all.find((item: BookSource): boolean => item.bookSourceUrl === sourceUrl);
     if (target === undefined) {
       this.showUnavailableAction('该书源已不存在');
@@ -12723,7 +12724,7 @@ private canWriteInto(dir: string): boolean {
     }
     try {
       const next: BookSource[] = all.filter((item: BookSource): boolean => item.bookSourceUrl !== sourceUrl);
-      await BookSourceRepository.save(context, next);
+      await appContainer().bookSource.save(context, next);
       this.showUnavailableAction('已删除书源：' + target.bookSourceName);
     } catch (error) {
       this.showUnavailableAction('删除书源失败：' + (error instanceof Error ? error.message : String(error)));
@@ -12743,7 +12744,7 @@ private canWriteInto(dir: string): boolean {
     if (book === undefined) {
       return;
     }
-    if (!BookRepository.isOnlineBook(book)) {
+    if (!appContainer().book.isOnlineBook(book)) {
       this.showUnavailableAction('刷新目录只对在线书籍有效');
       return;
     }
@@ -12753,7 +12754,7 @@ private canWriteInto(dir: string): boolean {
     }
     try {
       const outcome: TocRefreshOutcome = await TocRefreshUseCase.execute(
-        context, BookRepository.bookUrlOf(book));
+        context, appContainer().book.bookUrlOf(book));
       const chapters = outcome.chapters;
       book.chapterCount = String(chapters.length);
       book.lastCheckTime = Date.now();
@@ -12776,15 +12777,15 @@ private canWriteInto(dir: string): boolean {
     if (book === undefined) {
       return;
     }
-    if (!BookRepository.isOnlineBook(book)) {
+    if (!appContainer().book.isOnlineBook(book)) {
       this.showUnavailableAction('刷新后续只对在线书籍有效');
       return;
     }
-    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
     const index: number = Math.max(0, book.chapterIndex ?? 0);
     let cleared = 0;
     for (let i = index + 1; i < chapters.length; i++) {
-      BookRepository.deleteOnlineChapterCache(book, chapters[i]);
+      appContainer().book.deleteOnlineChapterCache(book, chapters[i]);
       cleared++;
     }
     AppLog.put('[Reader] 刷新后续：清除 ' + cleared + ' 章缓存');
@@ -12803,7 +12804,7 @@ private canWriteInto(dir: string): boolean {
     if (book === undefined) {
       return;
     }
-    if (!BookRepository.isOnlineBook(book)) {
+    if (!appContainer().book.isOnlineBook(book)) {
       this.showUnavailableAction('刷新本章只对在线书籍有效');
       return;
     }
@@ -12811,25 +12812,25 @@ private canWriteInto(dir: string): boolean {
     if (context === undefined) {
       return;
     }
-    const chapters: BookChapter[] = BookRepository.cachedChapters(book);
+    const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
     const index: number = Math.max(0, book.chapterIndex ?? 0);
     const chapter: BookChapter | undefined = chapters[index];
     if (chapter !== undefined) {
-      BookRepository.deleteOnlineChapterCache(book, chapter);
+      appContainer().book.deleteOnlineChapterCache(book, chapter);
     }
     try {
-      await BookRepository.loadChapters(context, book);
-      if (BookRepository.lastTocError.length > 0) {
-        this.showUnavailableAction(`刷新本章失败：${BookRepository.lastTocError}`);
+      await appContainer().book.loadChapters(context, book);
+      if (appContainer().book.lastTocError.length > 0) {
+        this.showUnavailableAction(`刷新本章失败：${appContainer().book.lastTocError}`);
         return;
       }
-      const titles: string[] = BookRepository.cachedChapterTitles(book);
+      const titles: string[] = appContainer().book.cachedChapterTitles(book);
       const title: string | undefined = titles[index];
       if (title === undefined) {
         this.showUnavailableAction('刷新本章失败：目录里找不到当前章');
         return;
       }
-      this.readerContent = await BookRepository.readChapter(book, title, index);
+      this.readerContent = await appContainer().book.readChapter(book, title, index);
       this.showUnavailableAction('已刷新本章');
     } catch (error) {
       const message: string = error instanceof Error ? error.message : String(error);
@@ -12860,10 +12861,10 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     const enabled = current.splitLongChapter === false;
-    const next: Book = BookRepository.copyBook(current);
+    const next: Book = appContainer().book.copyBook(current);
     next.splitLongChapter = enabled;
     try {
-      await BookRepository.saveImportedBooks(context, [next]);
+      await appContainer().book.saveImportedBooks(context, [next]);
     } catch (error) {
       this.showUnavailableAction('设置失败：' + (error instanceof Error ? error.message : `${error}`));
       return;
@@ -12892,10 +12893,10 @@ private canWriteInto(dir: string): boolean {
     if ((current.reverseToc === true) === reverse) {
       return;
     }
-    const next: Book = BookRepository.copyBook(current);
+    const next: Book = appContainer().book.copyBook(current);
     next.reverseToc = reverse;
     try {
-      await BookRepository.saveImportedBooks(context, [next]);
+      await appContainer().book.saveImportedBooks(context, [next]);
     } catch (error) {
       this.showUnavailableAction('设置失败：' + (error instanceof Error ? error.message : `${error}`));
       return;
@@ -12910,13 +12911,13 @@ private canWriteInto(dir: string): boolean {
     const bookUrl = this.selectedBook.contentPath ?? this.selectedBook.androidOriginalPath ?? '';
     if (bookUrl.length === 0) { return; }
     try {
-      await BookRepository.setBookCanUpdate(context, bookUrl, canUpdate);
-      const updatedSelected: Book = BookRepository.copyBook(this.selectedBook);
+      await appContainer().book.setBookCanUpdate(context, bookUrl, canUpdate);
+      const updatedSelected: Book = appContainer().book.copyBook(this.selectedBook);
       updatedSelected.canUpdate = canUpdate;
       this.selectedBook = updatedSelected;
       this.books = this.books.map((item: Book): Book => {
         if ((item.contentPath ?? item.androidOriginalPath ?? '') !== bookUrl) { return item; }
-        const refreshed: Book = BookRepository.copyBook(item);
+        const refreshed: Book = appContainer().book.copyBook(item);
         refreshed.canUpdate = canUpdate;
         return refreshed;
       });
@@ -12930,24 +12931,24 @@ private canWriteInto(dir: string): boolean {
     // :314 在线书目录加载失败要报「目录加载失败：…」，不能退化成「没有本地目录」。
     // 详情页入口原本只读本地缓存（cachedChapterTitles），缓存为空时在线书需要先触发一次在线加载，
     // 失败信息由 BookRepository.loadChapters 记在 lastTocError 里。
-    if (BookRepository.isOnlineBook(this.selectedBook)) {
-      BookRepository.lastTocError = '';
+    if (appContainer().book.isOnlineBook(this.selectedBook)) {
+      appContainer().book.lastTocError = '';
       const context = this.getUIContext().getHostContext();
       if (context !== undefined) {
         try {
-          await BookRepository.loadChapters(context, this.selectedBook);
+          await appContainer().book.loadChapters(context, this.selectedBook);
         } catch (_) {
           // 错误已由 loadChapters 记入 lastTocError，这里只兜底，不重复提示。
         }
       }
-      if (BookRepository.lastTocError.length > 0) {
-        this.showUnavailableAction(`目录加载失败：${BookRepository.lastTocError}`);
+      if (appContainer().book.lastTocError.length > 0) {
+        this.showUnavailableAction(`目录加载失败：${appContainer().book.lastTocError}`);
         return;
       }
     }
-    const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapters = appContainer().book.cachedChapterTitles(this.selectedBook);
     if (this.selectedBook.contentPath === undefined || chapters.length === 0) {
-      this.showUnavailableAction(BookRepository.isBodyMissing(this.selectedBook)
+      this.showUnavailableAction(appContainer().book.isBodyMissing(this.selectedBook)
         ? 'Android 备份不含章节目录或正文，请重新导入原书文件后查看'
         : '这本书暂时没有可查看的本地目录');
       return;
@@ -13045,7 +13046,7 @@ private canWriteInto(dir: string): boolean {
   private openBookSourceEdit(sourceUrl: string): void {
     this.editingBookSource = undefined;
     if (sourceUrl.length > 0) {
-      const found = BookSourceRepository.getAll().find((item: BookSource) => item.bookSourceUrl === sourceUrl);
+      const found = appContainer().bookSource.getAll().find((item: BookSource) => item.bookSourceUrl === sourceUrl);
       this.editingBookSource = found;
     }
     this.profileSubpage = ProfileRoute.BOOK_SOURCE_EDIT;
@@ -13062,7 +13063,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法访问本地书源存储');
       return;
     }
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     const idx = all.findIndex((item: BookSource) => item.bookSourceUrl === source.bookSourceUrl);
     if (idx >= 0) {
       all[idx] = source;
@@ -13070,7 +13071,7 @@ private canWriteInto(dir: string): boolean {
       all.push(source);
     }
     try {
-      await BookSourceRepository.save(context, all);
+      await appContainer().bookSource.save(context, all);
       this.showUnavailableAction(`已保存书源「${source.bookSourceName || source.bookSourceUrl}」`);
       if (exitAfter) {
         this.editingBookSource = undefined;
@@ -13094,7 +13095,7 @@ private canWriteInto(dir: string): boolean {
   private async openReadAloudSettings(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      this.readAloudSettings = await ReadAloudSettingsRepository.load(context);
+      this.readAloudSettings = await appContainer().readAloudSettings.load(context);
       // 背景音乐总音量存在配乐自己的 prefs 里（上游 `ReadAloudDelegate.kt:128`
       // `bgmVolume = BgmPoolStore.volume()`），不在朗读设置模型中，所以单独取一次。
       this.aloudBgmVolume = await BgmPoolStore.volume(context);
@@ -13180,9 +13181,9 @@ private canWriteInto(dir: string): boolean {
   private async configureCueRouting(context: Context, settings: ReadAloudSettingsSnapshot,
     bookUrl: string, units: SpeechUnit[]): Promise<void> {
     try {
-      await HttpTtsRepository.load(context);
-      const httpSources: HttpTts[] = HttpTtsRepository.getAll();
-      const cloudEngines: CloudTtsEngine[] = await CloudTtsEngineRepository.getAll(context);
+      await appContainer().httpTts.load(context);
+      const httpSources: HttpTts[] = appContainer().httpTts.getAll();
+      const cloudEngines: CloudTtsEngine[] = await appContainer().cloudTtsEngine.getAll(context);
       // 发声开关取 `useMultiSpeaker`（上游 `BaseReadAloudService.kt:630` 的 `multiSpeakerOn`）。
       // 「多角色分配」(`multiRoleCast`) 只管正文胶囊，不参与决定用谁的声音念——
       // 上游注释原话：「『多角色朗读』是唯一的发声开关……『多角色分配』只管正文胶囊」。
@@ -13218,15 +13219,15 @@ private canWriteInto(dir: string): boolean {
     // 系统 TTS 与云引擎各自走自己的播放器，不受影响。放在这里是因为它同时覆盖
     // 「开始朗读」与「切音色重配引擎」两条入口。
     HttpTtsPlayer.getInstance().setStreamReadAloud(this.readAloudSettings.streamReadAloudAudio);
-    this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
-    await ReadAloudVoiceRepository.load(context);
+    this.readAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
+    await appContainer().readAloudVoice.load(context);
     // ① 云引擎分支：引擎必须存在，音色按 speakerId 找回（缺音色时门面会报错停下）。
     if (this.readAloudEngineSelection.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
-      const engines = await CloudTtsEngineRepository.getAll(context);
+      const engines = await appContainer().cloudTtsEngine.getAll(context);
       const engine = engines.find((item: CloudTtsEngine): boolean =>
         item.id === this.readAloudEngineSelection.engineId);
       if (engine !== undefined) {
-        const cloudVoice = ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+        const cloudVoice = appContainer().readAloudVoice.getAll().find((item: ReadAloudVoice): boolean =>
           item.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD &&
           item.engineId === this.readAloudEngineSelection.engineId &&
           item.speakerId === this.readAloudEngineSelection.speakerId);
@@ -13236,15 +13237,15 @@ private canWriteInto(dir: string): boolean {
       }
     }
     // ② HTTP 源分支。
-    this.httpTtsSelection = await HttpTtsSelectionRepository.load(context);
-    await HttpTtsRepository.load(context);
-    const sources = HttpTtsRepository.getAll();
+    this.httpTtsSelection = await appContainer().httpTtsSelection.load(context);
+    await appContainer().httpTts.load(context);
+    const sources = appContainer().httpTts.getAll();
     const source = sources.find((s: HttpTts): boolean => s.id === this.httpTtsSelection.sourceId);
     if (source === undefined || this.httpTtsSelection.sourceId === 0) {
       this.readAloudPlayer.configureHttp(null, null, null, rate);
       return;
     }
-    const voices = await ReadAloudVoiceRepository.listBySource(String(source.id));
+    const voices = await appContainer().readAloudVoice.listBySource(String(source.id));
     const voice = voices.find((v: ReadAloudVoice): boolean => v.speakerId === this.httpTtsSelection.speakerId);
     this.readAloudPlayer.configureHttp(context, source, voice ?? null, rate);
     console.info(`[HttpTts] 使用源 ${source.name} 音色 ${voice === undefined ? "默认" : voice.displayName}`);
@@ -13258,13 +13259,13 @@ private canWriteInto(dir: string): boolean {
   private async openAloudEnginePage(returnTo: ProfileRoute = ProfileRoute.APP_ALOUD_SETTINGS): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      await HttpTtsRepository.load(context);
-      await ReadAloudVoiceRepository.load(context);
-      this.httpTtsSources = HttpTtsRepository.getAll();
-      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
-      this.httpTtsSelection = await HttpTtsSelectionRepository.load(context);
-      this.cloudTtsEngines = await CloudTtsEngineRepository.getAll(context);
-      this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+      await appContainer().httpTts.load(context);
+      await appContainer().readAloudVoice.load(context);
+      this.httpTtsSources = appContainer().httpTts.getAll();
+      this.httpTtsVoices = appContainer().readAloudVoice.getAll();
+      this.httpTtsSelection = await appContainer().httpTtsSelection.load(context);
+      this.cloudTtsEngines = await appContainer().cloudTtsEngine.getAll(context);
+      this.readAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
     }
     this.profileSettingsReturn = returnTo;
     this.profileSubpage = ProfileRoute.ALOUD_ENGINE;
@@ -13313,7 +13314,7 @@ private canWriteInto(dir: string): boolean {
    */
   /** 从阅读页打开 AI 对话，带上当前书与章节（上游 `ReadAiDelegate.kt:163-176 openAiChat`）。 */
   private openReaderAiChat(): void {
-    this.aiChatBookUrl = BookRepository.bookUrlOf(this.selectedBook);
+    this.aiChatBookUrl = appContainer().book.bookUrlOf(this.selectedBook);
     this.aiChatBookName = this.selectedBook.title;
     this.aiChatBookAuthor = this.selectedBook.author;
     this.aiChatChapterIndex = Math.max(0, this.selectedBook.chapterIndex ?? 0);
@@ -13337,7 +13338,7 @@ private canWriteInto(dir: string): boolean {
     if (bookUrl.length === 0) {
       return;
     }
-    const book = this.books.find((item: Book) => BookRepository.bookUrlOf(item) === bookUrl);
+    const book = this.books.find((item: Book) => appContainer().book.bookUrlOf(item) === bookUrl);
     if (book !== undefined) {
       this.openBookInfo(book);
     }
@@ -13365,10 +13366,10 @@ private canWriteInto(dir: string): boolean {
   private async saveHttpSource(source: HttpTts): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const next = HttpTtsRepository.getAll().filter((s: HttpTts): boolean => s.id !== source.id);
+    const next = appContainer().httpTts.getAll().filter((s: HttpTts): boolean => s.id !== source.id);
     next.push(source);
-    await HttpTtsRepository.save(context, next);
-    this.httpTtsSources = HttpTtsRepository.getAll();
+    await appContainer().httpTts.save(context, next);
+    this.httpTtsSources = appContainer().httpTts.getAll();
     this.showUnavailableAction("已保存朗读引擎");
   }
 
@@ -13376,13 +13377,13 @@ private canWriteInto(dir: string): boolean {
   private async deleteHttpSource(id: number): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const next = HttpTtsRepository.getAll().filter((s: HttpTts): boolean => s.id !== id);
-    await HttpTtsRepository.save(context, next);
+    const next = appContainer().httpTts.getAll().filter((s: HttpTts): boolean => s.id !== id);
+    await appContainer().httpTts.save(context, next);
     if (this.httpTtsSelection.sourceId === id) {
       this.httpTtsSelection = EMPTY_HTTP_TTS_SELECTION;
-      await HttpTtsSelectionRepository.save(context, this.httpTtsSelection);
+      await appContainer().httpTtsSelection.save(context, this.httpTtsSelection);
     }
-    this.httpTtsSources = HttpTtsRepository.getAll();
+    this.httpTtsSources = appContainer().httpTts.getAll();
     this.showUnavailableAction("已删除朗读引擎");
   }
 
@@ -13391,7 +13392,7 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     this.httpTtsSelection = { sourceId: id, speakerId: "" };
-    await HttpTtsSelectionRepository.save(context, this.httpTtsSelection);
+    await appContainer().httpTtsSelection.save(context, this.httpTtsSelection);
     this.showUnavailableAction(id === 0 ? "已切回系统朗读" : "已设为当前朗读引擎");
   }
 
@@ -13399,7 +13400,7 @@ private canWriteInto(dir: string): boolean {
   private async toggleHttpVoiceExcluded(voice: ReadAloudVoice): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const next = ReadAloudVoiceRepository.getAll().map((v: ReadAloudVoice): ReadAloudVoice => {
+    const next = appContainer().readAloudVoice.getAll().map((v: ReadAloudVoice): ReadAloudVoice => {
       if (v.id === voice.id) {
         const updated = copyReadAloudVoice(v);
         updated.excluded = !v.excluded;
@@ -13407,8 +13408,8 @@ private canWriteInto(dir: string): boolean {
       }
       return v;
     });
-    await ReadAloudVoiceRepository.save(context, next);
-    this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+    await appContainer().readAloudVoice.save(context, next);
+    this.httpTtsVoices = appContainer().readAloudVoice.getAll();
   }
 
   /** 批8：选中音色，落盘。 */
@@ -13416,15 +13417,15 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     this.httpTtsSelection = { sourceId: Number(voice.engineId), speakerId: voice.speakerId };
-    await HttpTtsSelectionRepository.save(context, this.httpTtsSelection);
+    await appContainer().httpTtsSelection.save(context, this.httpTtsSelection);
     this.showUnavailableAction(`已选音色：${voice.displayName}`);
   }
   // ─────────────────────── 云 TTS（对齐上游 CloudTtsViewModel） ───────────────────────
 
   /** 刷新云引擎与默认选择两个 @State；页面每次增删改后调用。 */
   private async refreshCloudTtsState(context: Context): Promise<void> {
-    this.cloudTtsEngines = await CloudTtsEngineRepository.getAll(context);
-    this.readAloudEngineSelection = await ReadAloudEngineSelectionRepository.load(context);
+    this.cloudTtsEngines = await appContainer().cloudTtsEngine.getAll(context);
+    this.readAloudEngineSelection = await appContainer().readAloudEngineSelection.load(context);
   }
 
   /** 保存（新增/覆盖）一个云引擎，对齐上游 `saveEngine()`。 */
@@ -13432,7 +13433,7 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await CloudTtsEngineRepository.upsert(context, engine);
+      await appContainer().cloudTtsEngine.upsert(context, engine);
       await this.refreshCloudTtsState(context);
       this.showUnavailableAction('云 TTS 引擎已保存');
     } catch (error) {
@@ -13445,18 +13446,18 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      await CloudTtsEngineRepository.delete(context, id);
+      await appContainer().cloudTtsEngine.delete(context, id);
       // 上游 pruneAndPublish：云引擎消失后其音色成为孤儿，整行删。
-      const remaining = ReadAloudVoiceRepository.getAll().filter((voice: ReadAloudVoice): boolean =>
+      const remaining = appContainer().readAloudVoice.getAll().filter((voice: ReadAloudVoice): boolean =>
         !(voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD && voice.engineId === id));
-      await ReadAloudVoiceRepository.save(context, remaining);
-      if (ReadAloudEngineSelectionRepository.matches(this.readAloudEngineSelection,
+      await appContainer().readAloudVoice.save(context, remaining);
+      if (appContainer().readAloudEngineSelection.matches(this.readAloudEngineSelection,
         READ_ALOUD_VOICE_ENGINE_CLOUD, id)) {
         this.readAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
-        await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+        await appContainer().readAloudEngineSelection.save(context, this.readAloudEngineSelection);
       }
       await this.refreshCloudTtsState(context);
-      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+      this.httpTtsVoices = appContainer().readAloudVoice.getAll();
       this.showUnavailableAction('云 TTS 引擎已删除');
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '云 TTS 引擎删除失败');
@@ -13473,7 +13474,7 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     if (engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
-      const usable = ReadAloudVoiceRepository.getAll().find((voice: ReadAloudVoice): boolean =>
+      const usable = appContainer().readAloudVoice.getAll().find((voice: ReadAloudVoice): boolean =>
         voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD && voice.engineId === engineId &&
         voice.enabled && voice.available);
       if (usable === undefined) {
@@ -13489,14 +13490,14 @@ private canWriteInto(dir: string): boolean {
         engineType: engineType, engineId: '', speakerId: '', displayName: '系统 TTS'
       };
     } else {
-      const source = HttpTtsRepository.getAll().find((item: HttpTts): boolean =>
+      const source = appContainer().httpTts.getAll().find((item: HttpTts): boolean =>
         String(item.id) === engineId);
       this.readAloudEngineSelection = {
         engineType: engineType, engineId: engineId, speakerId: '',
         displayName: source === undefined ? engineId : source.name
       };
     }
-    await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+    await appContainer().readAloudEngineSelection.save(context, this.readAloudEngineSelection);
     this.showUnavailableAction('默认朗读引擎已更新');
   }
 
@@ -13505,11 +13506,11 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      const next = ReadAloudVoiceRepository.getAll().filter((item: ReadAloudVoice): boolean =>
+      const next = appContainer().readAloudVoice.getAll().filter((item: ReadAloudVoice): boolean =>
         item.id !== voice.id);
       next.push(voice);
-      await ReadAloudVoiceRepository.save(context, next);
-      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+      await appContainer().readAloudVoice.save(context, next);
+      this.httpTtsVoices = appContainer().readAloudVoice.getAll();
       this.showUnavailableAction('音色预设已保存');
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '音色预设保存失败');
@@ -13537,10 +13538,10 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     try {
-      const next = ReadAloudVoiceRepository.getAll().filter((voice: ReadAloudVoice): boolean =>
+      const next = appContainer().readAloudVoice.getAll().filter((voice: ReadAloudVoice): boolean =>
         ids.indexOf(voice.id) < 0);
-      await ReadAloudVoiceRepository.save(context, next);
-      this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+      await appContainer().readAloudVoice.save(context, next);
+      this.httpTtsVoices = appContainer().readAloudVoice.getAll();
       this.showUnavailableAction(ids.length > 1 ? `已删除 ${ids.length} 个音色` : '音色已删除');
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '音色删除失败');
@@ -13552,7 +13553,7 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     let restored = 0;
-    const next = ReadAloudVoiceRepository.getAll().map((voice: ReadAloudVoice): ReadAloudVoice => {
+    const next = appContainer().readAloudVoice.getAll().map((voice: ReadAloudVoice): ReadAloudVoice => {
       if (!voice.excluded) { return voice; }
       restored += 1;
       const updated = copyReadAloudVoice(voice);
@@ -13564,8 +13565,8 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('没有已排除的音色');
       return;
     }
-    await ReadAloudVoiceRepository.save(context, next);
-    this.httpTtsVoices = ReadAloudVoiceRepository.getAll();
+    await appContainer().readAloudVoice.save(context, next);
+    this.httpTtsVoices = appContainer().readAloudVoice.getAll();
     this.showUnavailableAction(`已恢复 ${restored} 个音色`);
   }
 
@@ -13575,7 +13576,7 @@ private canWriteInto(dir: string): boolean {
     if (context === undefined) { return []; }
     if (engineType !== READ_ALOUD_VOICE_ENGINE_CLOUD) { return []; }
     try {
-      const engines = await CloudTtsEngineRepository.getAll(context);
+      const engines = await appContainer().cloudTtsEngine.getAll(context);
       const engine = engines.find((item: CloudTtsEngine): boolean => item.id === engineId);
       return await this.cloudTtsSynthesizer.fetchVoices(engine);
     } catch (error) {
@@ -13613,7 +13614,7 @@ private canWriteInto(dir: string): boolean {
     const content = text.trim().length > 0 ? text.trim() : '欢迎使用云端多角色朗读，这是当前音色的试听效果。';
     if (voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
       try {
-        const engines = await CloudTtsEngineRepository.getAll(context);
+        const engines = await appContainer().cloudTtsEngine.getAll(context);
         const engine = engines.find((item: CloudTtsEngine): boolean => item.id === voice.engineId);
         if (engine === undefined) {
           this.showUnavailableAction('云 TTS 引擎不存在');
@@ -13659,8 +13660,8 @@ private canWriteInto(dir: string): boolean {
       // 上游 CloudTtsViewModel.kt:596-610 的 ENGINE_HTTP 分支：按 voice 自己的源与音色合成一句
       // 到 cacheDir，再交给 PlayPreview 播一次；失败文案直接来自合成异常。
       try {
-        await HttpTtsRepository.load(context);
-        const source = HttpTtsRepository.getAll().find(
+        await appContainer().httpTts.load(context);
+        const source = appContainer().httpTts.getAll().find(
           (item: HttpTts): boolean => item.id.toString() === voice.engineId);
         if (source === undefined) {
           this.showUnavailableAction(`HTTP TTS 引擎不存在：${voice.engineId}`);
@@ -13720,8 +13721,8 @@ private canWriteInto(dir: string): boolean {
         this.showUnavailableAction('格式错误：没有解析到任何朗读源');
         return;
       }
-      const outcome = await HttpTtsRepository.importSources(context, parsed.sources);
-      this.httpTtsSources = HttpTtsRepository.getAll();
+      const outcome = await appContainer().httpTts.importSources(context, parsed.sources);
+      this.httpTtsSources = appContainer().httpTts.getAll();
       this.showUnavailableAction(
         `导入完成：新增 ${outcome.added}，更新 ${outcome.updated}，跳过 ${outcome.skipped}`);
     } catch (error) {
@@ -13733,7 +13734,7 @@ private canWriteInto(dir: string): boolean {
   private async exportHttpTtsSource(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const json = HttpTtsRepository.exportSources(HttpTtsRepository.getAll());
+    const json = appContainer().httpTts.exportSources(appContainer().httpTts.getAll());
     try {
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = ['httpTTS.json'];
@@ -13763,7 +13764,7 @@ private canWriteInto(dir: string): boolean {
     if (context === undefined) { return; }
     try {
       const rule: DirectLinkRule = await DirectLinkUploadStore.loadRule(context);
-      const json = HttpTtsRepository.exportSources(HttpTtsRepository.getAll());
+      const json = appContainer().httpTts.exportSources(appContainer().httpTts.getAll());
       const url = await DirectLinkUpload.upload(context, 'httpTTS.json', json, 'application/json', rule);
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
       await pasteboard.getSystemPasteboard().setData(data);
@@ -13794,7 +13795,7 @@ private canWriteInto(dir: string): boolean {
    * 开 WebView，登录态由 CookieJar 接管。本地复用既有 `sourceWebUrl` 通用 WebView 页。
    */
   private openHttpTtsLogin(engineId: string): void {
-    const source = HttpTtsRepository.getAll().find((item: HttpTts): boolean =>
+    const source = appContainer().httpTts.getAll().find((item: HttpTts): boolean =>
       String(item.id) === engineId);
     const loginUrl = source === undefined ? undefined : source.loginUrl;
     if (loginUrl === undefined || loginUrl.trim().length === 0) {
@@ -13835,7 +13836,7 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      const settings = await ReadAloudSettingsRepository.load(context);
+      const settings = await appContainer().readAloudSettings.load(context);
       this.readAloudSettings = settings;
       // 上游 ReadBookViewModel.kt:895 ToggleReadAloud：朗读未运行时先按 defaultInterface 开界面，再启动朗读。
       if (settings.defaultInterface === 'player') {
@@ -13882,7 +13883,7 @@ private canWriteInto(dir: string): boolean {
     try {
       const aloudBookUrl: string = this.selectedBook.contentPath ?? '';
       const aloudChapterIndex: number = this.selectedBook.chapterIndex ??
-        BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
+        appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
       const built = await ReadAloudUnits.build(context, {
         rawBody: this.readerContent,
         paragraphIndent: this.readerParagraphIndent,
@@ -14079,7 +14080,7 @@ private canWriteInto(dir: string): boolean {
       this.onAloudStop();
       return;
     }
-    const chapters: string[] = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapters: string[] = appContainer().book.cachedChapterTitles(this.selectedBook);
     const currentIndex: number = this.selectedBook.chapterIndex ?? chapters.indexOf(this.selectedChapter);
     const targetIndex: number = currentIndex + 1;
     const targetTitle: string | undefined = chapters[targetIndex];
@@ -14242,7 +14243,7 @@ private canWriteInto(dir: string): boolean {
       return -1;
     }
     const currentChapter: number = this.selectedBook.chapterIndex ??
-      BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
+      appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
     if (position.chapterIndex !== currentChapter) {
       return -1;
     }
@@ -14279,7 +14280,7 @@ private canWriteInto(dir: string): boolean {
       this.aloudChaptersRead++;
       if (this.aloudChaptersRead >= s.timerChapters) { return; }
     }
-    const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapters = appContainer().book.cachedChapterTitles(this.selectedBook);
     const currentIndex = this.selectedBook.chapterIndex ?? chapters.indexOf(this.selectedChapter);
     const targetIndex = currentIndex + delta;
     const targetTitle = chapters[targetIndex];
@@ -14298,7 +14299,7 @@ private canWriteInto(dir: string): boolean {
     updated.ttsSpeechRate = clamped;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
     // HTTP 源下 setPlaybackRate 真生效——正在播放则即时改 AVPlayer 倍率；系统 TTS 无此 API。
     if (this.readAloudPlayer.isHttpMode() && this.readAloudActive) {
       HttpTtsPlayer.getInstance().applyRate(clamped);
@@ -14311,7 +14312,7 @@ private canWriteInto(dir: string): boolean {
     updated.ttsFollowSys = follow;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
     if (this.readAloudPlayer.isHttpMode() && this.readAloudActive) {
       HttpTtsPlayer.getInstance().applyRate(follow ? 5 : this.readAloudSettings.ttsSpeechRate);
     }
@@ -14332,7 +14333,7 @@ private canWriteInto(dir: string): boolean {
     updated.finishCurrentChapterAfterTimer = finishAfterChapter;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
     this.scheduleAloudTimer();
   }
 
@@ -14358,7 +14359,7 @@ private canWriteInto(dir: string): boolean {
     updated.playerBgMode = mode;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
   }
 
   private voiceNameFor(person: number): string {
@@ -14405,7 +14406,7 @@ private canWriteInto(dir: string): boolean {
    */
   private playerVoiceGroups(): ReadAloudVoiceGroupUi[] {
     const merged: ReadAloudVoice[] = this.systemVoiceRows();
-    ReadAloudVoiceRepository.getAll().forEach((voice: ReadAloudVoice): void => {
+    appContainer().readAloudVoice.getAll().forEach((voice: ReadAloudVoice): void => {
       merged.push(voice);
     });
     return groupReadAloudVoices(merged, undefined, this.readAloudEngineSelection, this.currentVoicePerson);
@@ -14421,7 +14422,7 @@ private canWriteInto(dir: string): boolean {
    */
   private async onPlayerSelectVoice(person: number, voiceId: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
-    const voice = ReadAloudVoiceRepository.getAll().find((item: ReadAloudVoice): boolean =>
+    const voice = appContainer().readAloudVoice.getAll().find((item: ReadAloudVoice): boolean =>
       item.id === voiceId);
     if (voice === undefined) {
       // 系统音色（不在 read_aloud_voices 表里）：写系统引擎 + person。
@@ -14433,7 +14434,7 @@ private canWriteInto(dir: string): boolean {
           engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM, engineId: '',
           speakerId: '', displayName: '系统 TTS'
         };
-        await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+        await appContainer().readAloudEngineSelection.save(context, this.readAloudEngineSelection);
       }
       if (this.readAloudActive) { this.readAloudPlayer.play(); }
       return;
@@ -14448,7 +14449,7 @@ private canWriteInto(dir: string): boolean {
       displayName: this.aloudVoiceName
     };
     if (context !== undefined) {
-      await ReadAloudEngineSelectionRepository.save(context, this.readAloudEngineSelection);
+      await appContainer().readAloudEngineSelection.save(context, this.readAloudEngineSelection);
       await this.configureHttpSource(context, this.readAloudSettings.ttsSpeechRate);
     }
     if (this.readAloudActive) { this.readAloudPlayer.play(); }
@@ -14458,7 +14459,7 @@ private canWriteInto(dir: string): boolean {
   /** 听书页目录行：对齐上游 PlayerChapterUi(index, title, isVolume, tocLevel)。 */
   private playerChapterRows(): PlayerChapterRow[] {
     const rows: PlayerChapterRow[] = [];
-    const chapters = BookRepository.cachedChapters(this.selectedBook);
+    const chapters = appContainer().book.cachedChapters(this.selectedBook);
     for (const chapter of chapters) {
       rows.push({ index: chapter.index, title: chapter.title, isVolume: chapter.isVolume, tocLevel: chapter.tocLevel });
     }
@@ -14488,7 +14489,7 @@ private canWriteInto(dir: string): boolean {
 
   /** 目录选章：按绝对章序换算成相对 delta，复用已有的换章链路。 */
   private onPlayerSelectChapter(index: number): void {
-    const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapters = appContainer().book.cachedChapterTitles(this.selectedBook);
     const current = this.selectedBook.chapterIndex ?? chapters.indexOf(this.selectedChapter);
     if (index === current) { return; }
     this.turnReadAloudChapter(index - current);
@@ -14504,7 +14505,7 @@ private canWriteInto(dir: string): boolean {
   private async openPlayerConfig(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      this.readAloudSettings = await ReadAloudSettingsRepository.load(context);
+      this.readAloudSettings = await appContainer().readAloudSettings.load(context);
     }
     this.showAloudConfig = true;
   }
@@ -14516,7 +14517,7 @@ private canWriteInto(dir: string): boolean {
     updated.capsuleOffsetY = 0;
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, updated); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
   }
 
   private async onAloudSettingsChange(settings: ReadAloudSettingsSnapshot): Promise<void> {
@@ -14540,7 +14541,7 @@ private canWriteInto(dir: string): boolean {
       }
     }
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) { await ReadAloudSettingsRepository.save(context, settings); }
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, settings); }
   }
 
   private async updateReadingProgress(
@@ -14548,13 +14549,13 @@ private canWriteInto(dir: string): boolean {
     chapterPosition: number,
     androidCoordinate: boolean = false
   ): Promise<void> {
-    const chapterTitles = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapterTitles = appContainer().book.cachedChapterTitles(this.selectedBook);
     const effectiveTitles = chapterTitles.length > 0 ? chapterTitles : [this.selectedChapter];
     const chapterIndex = Math.max(0, Math.min(effectiveTitles.length - 1,
       this.selectedBook.chapterIndex ?? effectiveTitles.indexOf(this.selectedChapter)));
     const chapterCount = Math.max(1, effectiveTitles.length);
     const safeChapterProgress = Math.max(0, Math.min(100, chapterProgress));
-    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    const updatedBook: Book = appContainer().book.copyBook(this.selectedBook);
     updatedBook.chapterIndex = chapterIndex;
     updatedBook.chapterProgress = safeChapterProgress;
     updatedBook.lastChapter = this.selectedChapter;
@@ -14571,9 +14572,9 @@ private canWriteInto(dir: string): boolean {
     }
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      const importedBooks = this.books.filter((book: Book) => BookRepository.isPersistableBook(book));
+      const importedBooks = this.books.filter((book: Book) => appContainer().book.isPersistableBook(book));
       try {
-        await BookRepository.saveImportedBooks(context, importedBooks);
+        await appContainer().book.saveImportedBooks(context, importedBooks);
       } catch (_) {
         this.showUnavailableAction('阅读进度保存失败，重新打开后可能回到上次位置');
       }
@@ -14584,15 +14585,15 @@ private canWriteInto(dir: string): boolean {
     // 菜单侧另有 LEFT / RIGHT 只走书级配置（`LegacyReaderChapterPaginator.kt:154-159`）。
     const allowedStyles: string[] = ['DEFAULT', 'FULL', 'TEXT', 'SINGLE', 'STANDALONE', 'LEFT', 'RIGHT'];
     if (!allowedStyles.includes(imageStyle) || this.selectedBook.imageStyle === imageStyle) { return; }
-    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    const updatedBook: Book = appContainer().book.copyBook(this.selectedBook);
     updatedBook.imageStyle = imageStyle;
     this.selectedBook = updatedBook;
     this.books = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
     const context = this.getUIContext().getHostContext();
-    if (context === undefined || !BookRepository.isPersistableBook(updatedBook)) { return; }
+    if (context === undefined || !appContainer().book.isPersistableBook(updatedBook)) { return; }
     try {
-      await BookRepository.saveImportedBooks(context,
-        this.books.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        this.books.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction('图片样式保存失败，重新打开后可能恢复默认样式');
     }
@@ -14602,15 +14603,15 @@ private canWriteInto(dir: string): boolean {
     // -1 = 显式「默认」档（回落全局），0..5 = 本书显式动画，与上游 Book.config.pageAnim 同值。
     const value = Math.max(-1, Math.min(5, Math.round(anim)));
     if (this.selectedBook.pageAnim === value) { return; }
-    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    const updatedBook: Book = appContainer().book.copyBook(this.selectedBook);
     updatedBook.pageAnim = value;
     this.selectedBook = updatedBook;
     this.books = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
     const context = this.getUIContext().getHostContext();
-    if (context === undefined || !BookRepository.isPersistableBook(updatedBook)) { return; }
+    if (context === undefined || !appContainer().book.isPersistableBook(updatedBook)) { return; }
     try {
-      await BookRepository.saveImportedBooks(context,
-        this.books.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        this.books.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction('翻页动画保存失败，重新打开后可能恢复默认动画');
     }
@@ -14629,7 +14630,7 @@ private canWriteInto(dir: string): boolean {
     }
     const startCh = Math.max(0, Math.round(startChapter));
     const daily = Math.max(0, Math.round(dailyChapters));
-    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    const updatedBook: Book = appContainer().book.copyBook(this.selectedBook);
     updatedBook.readSimulating = enabled;
     updatedBook.startDate = date.length > 0 ? date : undefined;
     updatedBook.startChapter = startCh;
@@ -14637,7 +14638,7 @@ private canWriteInto(dir: string): boolean {
     // 模拟追读开启后只允许读到解锁章：把当前章夹到可读范围并重载那一章正文，
     // 与上游 ReadBook.kt:1993-1994 一致（夹 durChapterIndex 后 loadContent）。
     // 只夹显示层 getChapterIndex() 会让「页表按章 N 排、正文仍是旧章」。
-    const chapterTitles = BookRepository.cachedChapterTitles(updatedBook);
+    const chapterTitles = appContainer().book.cachedChapterTitles(updatedBook);
     const realCount = chapterTitles.length;
     let clampedIndex = Math.max(0,
       updatedBook.chapterIndex ?? chapterTitles.indexOf(this.selectedChapter));
@@ -14668,7 +14669,7 @@ private canWriteInto(dir: string): boolean {
     let reloadedContent: string | undefined = undefined;
     if (needReload) {
       try {
-        reloadedContent = await BookRepository.readChapter(updatedBook, chapterTitle, clampedIndex);
+        reloadedContent = await appContainer().book.readChapter(updatedBook, chapterTitle, clampedIndex);
       } catch (_) {
         // 重载失败不影响设置落库，下一次换章会按夹过的章号重取正文。
       }
@@ -14681,7 +14682,7 @@ private canWriteInto(dir: string): boolean {
       if (realCount > 0) { updatedBook.progress = clampedIndex / realCount * 100; }
     }
     const context = this.getUIContext().getHostContext();
-    if (context === undefined || !BookRepository.isPersistableBook(updatedBook)) { return; }
+    if (context === undefined || !appContainer().book.isPersistableBook(updatedBook)) { return; }
     this.selectedBook = updatedBook;
     this.books = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
     if (needReload) {
@@ -14689,8 +14690,8 @@ private canWriteInto(dir: string): boolean {
       if (reloadedContent !== undefined) { this.readerContent = reloadedContent; }
     }
     try {
-      await BookRepository.saveImportedBooks(context,
-        this.books.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        this.books.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction('模拟追读保存失败，重新打开后可能恢复默认设置');
     }
@@ -14703,23 +14704,23 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法保存重分段设置');
       return;
     }
-    const updatedBook = BookRepository.withReSegment(this.selectedBook, enabled);
-    const chapterTitles = BookRepository.cachedChapterTitles(updatedBook);
+    const updatedBook = appContainer().book.withReSegment(this.selectedBook, enabled);
+    const chapterTitles = appContainer().book.cachedChapterTitles(updatedBook);
     const chapterIndex = Math.max(0, Math.min(Math.max(0, chapterTitles.length - 1),
       updatedBook.chapterIndex ?? chapterTitles.indexOf(this.selectedChapter)));
     const chapterTitle = chapterTitles[chapterIndex] ?? this.selectedChapter;
     let updatedContent: string;
     try {
-      updatedContent = await BookRepository.readChapter(updatedBook, chapterTitle, chapterIndex);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      updatedContent = await appContainer().book.readChapter(updatedBook, chapterTitle, chapterIndex);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `重新分段失败：${error.message}` : '重新分段失败');
       return;
     }
     const updatedBooks = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '重分段设置保存失败');
       return;
@@ -14740,23 +14741,23 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法保存正文净化设置');
       return;
     }
-    const updatedBook = BookRepository.withDelTag(this.selectedBook, tag, enabled);
-    const chapterTitles = BookRepository.cachedChapterTitles(updatedBook);
+    const updatedBook = appContainer().book.withDelTag(this.selectedBook, tag, enabled);
+    const chapterTitles = appContainer().book.cachedChapterTitles(updatedBook);
     const chapterIndex = Math.max(0, Math.min(Math.max(0, chapterTitles.length - 1),
       updatedBook.chapterIndex ?? chapterTitles.indexOf(this.selectedChapter)));
     const chapterTitle = chapterTitles[chapterIndex] ?? this.selectedChapter;
     let updatedContent: string;
     try {
-      updatedContent = await BookRepository.readChapter(updatedBook, chapterTitle, chapterIndex);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      updatedContent = await appContainer().book.readChapter(updatedBook, chapterTitle, chapterIndex);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `正文净化失败：${error.message}` : '正文净化失败');
       return;
     }
     const updatedBooks = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '正文净化设置保存失败');
       return;
@@ -14778,14 +14779,14 @@ private canWriteInto(dir: string): boolean {
     let content: string;
     let chapterTitle: string;
     try {
-      const converted = await BookRepository.withCharset(this.selectedBook, charset, this.readerMaxLengthWithNoToc);
+      const converted = await appContainer().book.withCharset(this.selectedBook, charset, this.readerMaxLengthWithNoToc);
       updatedBook = converted.book;
       updatedChapters = converted.chapters;
-      const titles = BookRepository.cachedChapterTitles(updatedBook);
+      const titles = appContainer().book.cachedChapterTitles(updatedBook);
       const chapterIndex = Math.max(0, Math.min(Math.max(0, titles.length - 1), updatedBook.chapterIndex ?? 0));
       chapterTitle = titles[chapterIndex] ?? updatedBook.lastChapter;
-      content = await BookRepository.readChapter(updatedBook, chapterTitle);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      content = await appContainer().book.readChapter(updatedBook, chapterTitle);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `字符集读取失败：${error.message}` : '无法使用该字符集读取本书');
       return;
@@ -14797,11 +14798,11 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
       // 换字符集会重算章节字节偏移，章节行必须跟着覆盖。
       if (updatedChapters.length > 0) {
-        await BookRepository.saveChapters(context, updatedBook.contentPath ?? '', updatedChapters);
+        await appContainer().book.saveChapters(context, updatedBook.contentPath ?? '', updatedChapters);
       }
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '字符集设置保存失败');
@@ -14817,7 +14818,7 @@ private canWriteInto(dir: string): boolean {
     if (!this.readerReadingAnchorEnabled || !this.selectedBook.isLocal || this.selectedBook.contentPath === undefined) {
       return;
     }
-    const chapterTitles = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapterTitles = appContainer().book.cachedChapterTitles(this.selectedBook);
     const effectiveTitles = chapterTitles.length > 0 ? chapterTitles : [this.selectedChapter];
     const currentChapterIndex = this.selectedBook.chapterIndex ?? effectiveTitles.indexOf(this.selectedChapter);
     if (targetChapterIndex === currentChapterIndex) { return; }
@@ -14838,13 +14839,13 @@ private canWriteInto(dir: string): boolean {
   private async restoreReaderAnchor(): Promise<void> {
     const originBook = this.readerAnchorOriginBook;
     if (originBook === undefined) { return; }
-    const chapterTitles = BookRepository.cachedChapterTitles(originBook);
+    const chapterTitles = appContainer().book.cachedChapterTitles(originBook);
     const chapterIndex = Math.max(0, originBook.chapterIndex ??
       chapterTitles.indexOf(this.readerAnchorOriginChapter));
     const chapterTitle = chapterTitles[chapterIndex] ?? this.readerAnchorOriginChapter ?? originBook.lastChapter;
     let content: string = '';
     try {
-      content = await BookRepository.readChapter(originBook, chapterTitle, chapterIndex);
+      content = await appContainer().book.readChapter(originBook, chapterTitle, chapterIndex);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? '恢复阅读位置失败：' + error.message : '无法恢复原阅读位置');
       return;
@@ -14858,8 +14859,8 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
     } catch (_) {
       this.showUnavailableAction('原阅读位置保存失败，请重试');
       return;
@@ -14873,7 +14874,7 @@ private canWriteInto(dir: string): boolean {
   }
   private async selectChapter(title: string, requestedIndex?: number, initialProgress: number = 0): Promise<void> {
     const selectStartedAt = Date.now();
-    const cachedTitles = BookRepository.cachedChapterTitles(this.selectedBook);
+    const cachedTitles = appContainer().book.cachedChapterTitles(this.selectedBook);
     const chapterTitles = cachedTitles.length > 0 ? cachedTitles : [title];
     const titleIndex = chapterTitles.indexOf(title);
     const chapterIndex = requestedIndex !== undefined && requestedIndex >= 0 && requestedIndex < chapterTitles.length
@@ -14901,7 +14902,7 @@ private canWriteInto(dir: string): boolean {
       this.route = AppRoute.READER;
     }
     const chapterCount = Math.max(1, chapterTitles.length);
-    const updatedBook: Book = BookRepository.copyBook(this.selectedBook);
+    const updatedBook: Book = appContainer().book.copyBook(this.selectedBook);
     updatedBook.chapterIndex = chapterIndex;
     updatedBook.chapterProgress = Math.max(0, Math.min(100, initialProgress));
     updatedBook.lastChapter = title;
@@ -14911,8 +14912,8 @@ private canWriteInto(dir: string): boolean {
     let content: string = '';
     const readStartedAt = Date.now();
     try {
-      content = await BookRepository.readChapter(updatedBook, title);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      content = await appContainer().book.readChapter(updatedBook, title);
+      this.replaceRules = appContainer().replaceRule.getAll();
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `读取章节失败：${error.message}` : '章节文件无法读取');
       return;
@@ -14925,8 +14926,8 @@ private canWriteInto(dir: string): boolean {
         return;
       }
       try {
-        await BookRepository.saveImportedBooks(context,
-          updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+        await appContainer().book.saveImportedBooks(context,
+          updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
       } catch (_) {
         this.showUnavailableAction('章节进度保存失败，已保留原阅读位置');
         return;
@@ -14975,14 +14976,14 @@ private canWriteInto(dir: string): boolean {
       this.readerAdjacentChapterPending.clear();
     }
     if (this.readerAdjacentChapterPending.has(chapterIndex)) { return; }
-    const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
+    const chapters = appContainer().book.cachedChapterTitles(this.selectedBook);
     const title = chapters[chapterIndex];
     if (title === undefined) { return; }
     this.readerAdjacentChapterPending.add(chapterIndex);
     const startedAt = Date.now();
     let content = '';
     try {
-      content = await BookRepository.readChapter(this.selectedBook, title, chapterIndex);
+      content = await appContainer().book.readChapter(this.selectedBook, title, chapterIndex);
     } catch (_) {
       // 邻章读不到不影响本章阅读，静默放弃；下次重排会再试。
       this.readerAdjacentChapterPending.delete(chapterIndex);
@@ -15004,17 +15005,17 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     try {
-      const replaced = await BookRepository.replaceLocalChapter(this.selectedBook, chapterIndex, title, body,
-        BookRepository.cachedChapters(this.selectedBook));
+      const replaced = await appContainer().book.replaceLocalChapter(this.selectedBook, chapterIndex, title, body,
+        appContainer().book.cachedChapters(this.selectedBook));
       const updatedBook = replaced.book;
       const updatedBooks = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
-      await BookRepository.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => BookRepository.isPersistableBook(book)));
+      await appContainer().book.saveImportedBooks(context,
+        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
       // 改章节正文会重排后续章节的字节偏移，章节行跟着覆盖。
-      await BookRepository.saveChapters(context, updatedBook.contentPath ?? '', replaced.chapters);
-      const chapterTitle = BookRepository.cachedChapterTitles(updatedBook)[chapterIndex] ?? title;
-      const updatedContent = await BookRepository.readChapter(updatedBook, chapterTitle, chapterIndex);
-      this.replaceRules = ReplaceRuleRepository.getAll();
+      await appContainer().book.saveChapters(context, updatedBook.contentPath ?? '', replaced.chapters);
+      const chapterTitle = appContainer().book.cachedChapterTitles(updatedBook)[chapterIndex] ?? title;
+      const updatedContent = await appContainer().book.readChapter(updatedBook, chapterTitle, chapterIndex);
+      this.replaceRules = appContainer().replaceRule.getAll();
       this.selectedBook = updatedBook;
       this.books = updatedBooks;
       this.selectedChapter = chapterTitle;
@@ -15046,9 +15047,9 @@ private canWriteInto(dir: string): boolean {
   private async reloadLibraryAfterBulkChange(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.showUnavailableAction('无法访问本地书架'); return; }
-    const reloaded = await BookRepository.loadImportedBooks(context);
+    const reloaded = await appContainer().book.loadImportedBooks(context);
     this.books = reloaded
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => appContainer().book.isPersistableBook(book))
         // 批8（:1153）：未上架（notShelf 位）的书不进书架，重载后同样按位过滤。
         .filter((book: Book) => book.notShelf !== true);
   }
@@ -15064,7 +15065,7 @@ private canWriteInto(dir: string): boolean {
   private async downloadBooks(books: Book[]): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { this.showUnavailableAction('无法访问本地书架'); return; }
-    const targets = books.filter((book: Book) => BookRepository.isOnlineBook(book));
+    const targets = books.filter((book: Book) => appContainer().book.isOnlineBook(book));
     if (targets.length === 0) {
       this.showUnavailableAction('选中的都是本地书，没有需要下载的章节');
       return;
@@ -15079,12 +15080,12 @@ private canWriteInto(dir: string): boolean {
       try {
         // 在线书的章节表可能还没落库（只拉过目录元信息），这里先按目录刷新一次，
         // 否则「拿不到章节」会被误判成「都已经缓存好了」。
-        let chapters = await BookRepository.getChapterList(context, bookUrl);
+        let chapters = await appContainer().book.getChapterList(context, bookUrl);
         if (chapters.length === 0) {
           const outcome = await TocRefreshUseCase.execute(context, bookUrl);
           chapters = outcome.chapters;
         }
-        const missing = chapters.filter((chapter: BookChapter) => !BookRepository.isChapterCached(book, chapter));
+        const missing = chapters.filter((chapter: BookChapter) => !appContainer().book.isChapterCached(book, chapter));
         if (missing.length === 0) {
           if (chapters.length === 0) {
             this.showUnavailableAction(`《${book.title}》还没有目录，先更新目录再下载`);
@@ -15134,10 +15135,10 @@ private canWriteInto(dir: string): boolean {
   private async clearBookCaches(books: Book[]): Promise<void> {
     let cleared = 0;
     for (const book of books) {
-      if (BookRepository.isOnlineBook(book)) {
-        BookRepository.clearOnlineBookCache(book);
+      if (appContainer().book.isOnlineBook(book)) {
+        appContainer().book.clearOnlineBookCache(book);
       }
-      BookRepository.clearChapterCache();
+      appContainer().book.clearChapterCache();
       cleared += 1;
     }
     this.showUnavailableAction(`已清除 ${cleared} 本书的阅读缓存`);
@@ -15145,7 +15146,7 @@ private canWriteInto(dir: string): boolean {
 
   /** 下载与缓存设置（:484）：启动时把偏好读进内存，供 BookRepository 的正文缓存上限取值。 */
   private async restoreCacheSettings(context: Context): Promise<void> {
-    await CacheSettingsRepository.load(context);
+    await appContainer().cacheSettings.load(context);
   }
 
   /**
@@ -15182,7 +15183,7 @@ private canWriteInto(dir: string): boolean {
     if (!isPrivateBook(book, this.privateGroupIds())) { return false; }
     const bookKey = this.readerGateBookKey();
     if (bookKey.length === 0) { return false; }
-    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
       // 读一下订阅到的授权集合，让 grant() 之后能触发重绘。
       const groupId = this.readerGateGroupId();
       const granted = this.privateGrantedBookKeys.indexOf(bookKey) >= 0
@@ -15195,7 +15196,7 @@ private canWriteInto(dir: string): boolean {
 
   /** 闸门判定用的书籍标识，与书架同一个口径（`BookRepository.bookUrlOf`）。 */
   private readerGateBookKey(): string {
-    return BookRepository.bookUrlOf(this.selectedBook);
+    return appContainer().book.bookUrlOf(this.selectedBook);
   }
 
   /** 当前私密分组的 id 列表。 */
@@ -15214,8 +15215,8 @@ private canWriteInto(dir: string): boolean {
   }
 
   private readerCanUseBiometricShortcut(): boolean {
-    return PrivateAccessRepository.isBiometricEnabled()
-      && PrivateAccessRepository.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
+    return appContainer().privateAccess.isBiometricEnabled()
+      && appContainer().privateAccess.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
   }
 
   /**
@@ -15229,7 +15230,7 @@ private canWriteInto(dir: string): boolean {
     }
     this.readerPasswordError = '';
     if (this.readerCanUseBiometricShortcut()) {
-      PrivateAccessRepository.authenticateBiometric(
+      appContainer().privateAccess.authenticateBiometric(
         () => { this.completeReaderUnlock(); },
         (_message: string) => { this.openReaderPasswordDialog(); },
       );
@@ -15243,7 +15244,7 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     if (this.readerPasswordInput.length === 0) { return; }
-    const ok = await PrivateAccessRepository.verifyPassword(context, this.readerPasswordInput);
+    const ok = await appContainer().privateAccess.verifyPassword(context, this.readerPasswordInput);
     if (!ok) {
       this.readerPasswordError = '密码错误';
       this.closeReaderPasswordDialog();
@@ -15256,10 +15257,10 @@ private canWriteInto(dir: string): boolean {
 
   /** 上游 `completeUnlock`：「每次都验证」档只给这一本书/分组授权，其余档解锁整个会话。 */
   private completeReaderUnlock(): void {
-    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
-      PrivateAccessRepository.grant(this.readerGateBookKey(), this.readerGateGroupId());
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+      appContainer().privateAccess.grant(this.readerGateBookKey(), this.readerGateGroupId());
     } else {
-      PrivateAccessRepository.unlock();
+      appContainer().privateAccess.unlock();
     }
     this.readerPasswordInput = '';
     this.readerPasswordError = '';
@@ -15272,7 +15273,7 @@ private canWriteInto(dir: string): boolean {
   private revokeReaderGrant(): void {
     const bookKey = this.readerGateBookKey();
     if (bookKey.length === 0) { return; }
-    PrivateAccessRepository.revoke(bookKey, this.readerGateGroupId());
+    appContainer().privateAccess.revoke(bookKey, this.readerGateGroupId());
   }
 
   private isReaderFamilyRoute(route: AppRoute): boolean {
@@ -15401,7 +15402,7 @@ private canWriteInto(dir: string): boolean {
    */
   private openKnowledgeRoute(route: AppRoute, characterId: string = '', entryId: string = '',
     eventId: string = ''): void {
-    this.knowledgeBookUrl = this.selectedBook !== undefined ? BookRepository.bookUrlOf(this.selectedBook) : '';
+    this.knowledgeBookUrl = this.selectedBook !== undefined ? appContainer().book.bookUrlOf(this.selectedBook) : '';
     this.knowledgeCharacterId = characterId;
     this.knowledgeEntryId = entryId;
     this.knowledgeEventId = eventId;
@@ -15661,7 +15662,7 @@ private canWriteInto(dir: string): boolean {
   private acceptReaderProgress(bookId: string, chapterIndex: number, chapterProgress: number,
     chapterPosition: number, androidCoordinate: boolean): void {
     const currentChapterIndex = this.selectedBook.chapterIndex ??
-      BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
+      appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
     if (this.selectedBook.id !== bookId || currentChapterIndex !== chapterIndex) { return; }
     this.updateReadingProgress(chapterProgress, chapterPosition, androidCoordinate);
   }
@@ -16063,7 +16064,7 @@ private canWriteInto(dir: string): boolean {
             markings: this.readerMarkings.filter((marking: ReaderMarking) =>
               marking.bookId === this.selectedBook.id && marking.chapterIndex ===
                 Math.max(0, this.selectedBook.chapterIndex ??
-                  BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter))),
+                  appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter))),
             chapterTitle: this.selectedChapter,
             replaceRules: this.replaceRules,
             content: this.readerContent,
@@ -16326,7 +16327,7 @@ private canWriteInto(dir: string): boolean {
             onToggleDelTag: (tag: number, enabled: boolean) => this.setReaderDelTag(tag, enabled),
             onOpenReplaceRules: () => this.openProfileDetail(ProfileRoute.REPLACE_RULES),
             onOpenReplaceRulesWithPattern: (pattern: string) => this.openReplaceRuleEditorWithPattern(pattern),
-            onReplaceRulesRefresh: () => this.replaceRules = ReplaceRuleRepository.getAll(),
+            onReplaceRulesRefresh: () => this.replaceRules = appContainer().replaceRule.getAll(),
             replaceEnabled: this.readerReplaceEnabled,
             replaceUsesDefault: this.readerReplaceUsesDefault,
             onReplaceEnabledChange: (enabled: boolean) => this.setReaderReplaceEnabled(enabled),
@@ -16339,7 +16340,7 @@ private canWriteInto(dir: string): boolean {
             bookmarkTargetRevision: this.readerBookmarkTargetRevision,
             onBookmarkTargetConsumed: () => this.readerBookmarkTargetPosition = -1,
             onSelectChapterIndex: (chapterIndex: number) => {
-              const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
+              const chapters = appContainer().book.cachedChapterTitles(this.selectedBook);
               const title = chapters[chapterIndex];
               if (title !== undefined) {
                 this.selectChapter(title, chapterIndex);
@@ -16349,7 +16350,7 @@ private canWriteInto(dir: string): boolean {
               }
             },
             onTurnChapterBoundary: (delta: number) => {
-              const chapters = BookRepository.cachedChapterTitles(this.selectedBook);
+              const chapters = appContainer().book.cachedChapterTitles(this.selectedBook);
               const currentIndex = this.selectedBook.chapterIndex ?? chapters.indexOf(this.selectedChapter);
               const targetIndex = currentIndex + delta;
               const targetTitle = chapters[targetIndex];
@@ -16428,7 +16429,7 @@ private canWriteInto(dir: string): boolean {
               onToggleSplitLongChapter: (): void => { void this.toggleSplitLongChapter(); },
               onDownloadAllChapters: (): void => { this.downloadAllChapters(); },
               onSelectChapter: (chapterIndex: number) => {
-              const chapterTitle = BookRepository.cachedChapterTitles(this.selectedBook)[chapterIndex];
+              const chapterTitle = appContainer().book.cachedChapterTitles(this.selectedBook)[chapterIndex];
               if (chapterTitle !== undefined) {
                 this.selectChapter(chapterTitle, chapterIndex);
               }
@@ -16523,7 +16524,7 @@ private canWriteInto(dir: string): boolean {
           book: this.selectedBook,
           bookTitle: this.selectedBook.title,
           initialQuery: this.readerSearchQuery,
-          onReplaceRulesChanged: () => this.replaceRules = ReplaceRuleRepository.getAll(),
+          onReplaceRulesChanged: () => this.replaceRules = appContainer().replaceRule.getAll(),
           onBack: () => this.route = AppRoute.READER,
           onOpenResult: (chapterIndex: number, position: number,
             items: ReaderSearchNavItem[], index: number) =>
@@ -17667,7 +17668,7 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.APP_BACKUP_SETTINGS) {
           AppBackupSettingsPage({
             onBack: () => this.profileSubpage = this.profileSettingsReturn,
-            localBookCount: this.books.filter((book: Book) => BookRepository.isPersistableBook(book)).length,
+            localBookCount: this.books.filter((book: Book) => appContainer().book.isPersistableBook(book)).length,
             categoryOptions: this.backupCategoryOptions,
             backupIgnoreKeys: this.backupIgnoreKeys,
             backupDbIgnoreKeys: this.backupDbIgnoreKeys,
@@ -19012,9 +19013,9 @@ private canWriteInto(dir: string): boolean {
           currentText: this.aloudCurrentText,
           nextText: this.aloudNextText,
           texts: this.aloudTexts,
-          chapters: BookRepository.cachedChapterTitles(this.selectedBook),
+          chapters: appContainer().book.cachedChapterTitles(this.selectedBook),
           chapterRows: this.playerChapterRows(),
-          currentChapterIndex: this.selectedBook.chapterIndex ?? BookRepository.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter),
+          currentChapterIndex: this.selectedBook.chapterIndex ?? appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter),
           unitStarts: this.aloudUnitStarts,
           chapterLength: this.aloudChapterLength,
           speedValue: this.readAloudSettings.ttsSpeechRate,

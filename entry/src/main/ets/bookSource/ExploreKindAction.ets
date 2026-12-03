@@ -28,6 +28,7 @@ import { BookSourceRepository } from '../data/BookSourceRepository';
 import { BookSource } from '../model/BookSource';
 import { AppLog } from '../lib/AppLog';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
+import { appContainer } from '../di/AppContainer';
 
 /** 分类按钮 action 的执行结果。 */
 export interface ExploreKindActionOutcome {
@@ -198,7 +199,7 @@ export class ExploreKindAction {
   }
 
   private static findLocal(sourceUrl: string): BookSource | undefined {
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     return all.find((row: BookSource): boolean => row.bookSourceUrl === sourceUrl);
   }
 

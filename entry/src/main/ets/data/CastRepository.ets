@@ -148,58 +148,58 @@ export const BINDING_SOURCE_IMPORT: string = 'import';
 
 export class ChapterRoleAssignmentRepository {
   /** 上游 `getForChapter`：本章全部分配，按引号序号升序。 */
-  static async getForChapter(context: Context, bookUrl: string,
+  async getForChapter(context: Context, bookUrl: string,
     chapterIndex: number): Promise<ChapterRoleAssignment[]> {
     return ChapterRoleAssignmentDao.getForChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `getForBook`：全书分配，按章、再按引号序号升序。 */
-  static async getForBook(context: Context, bookUrl: string): Promise<ChapterRoleAssignment[]> {
+  async getForBook(context: Context, bookUrl: string): Promise<ChapterRoleAssignment[]> {
     return ChapterRoleAssignmentDao.getForBook(context, bookUrl);
   }
 
   /** 上游 `getAssignedChapters`：已分配过的章号去重列表。 */
-  static async getAssignedChapters(context: Context, bookUrl: string): Promise<number[]> {
+  async getAssignedChapters(context: Context, bookUrl: string): Promise<number[]> {
     return ChapterRoleAssignmentDao.getAssignedChapters(context, bookUrl);
   }
 
   /** 上游 `getLastSeenBefore`：每个角色在本章之前最后一次出现的章号。 */
-  static async getLastSeenBefore(context: Context, bookUrl: string,
+  async getLastSeenBefore(context: Context, bookUrl: string,
     chapterIndex: number): Promise<CastLastSeen[]> {
     return ChapterRoleAssignmentDao.getLastSeenBefore(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `getOne`：单句分配。 */
-  static async getOne(context: Context, bookUrl: string, chapterIndex: number,
+  async getOne(context: Context, bookUrl: string, chapterIndex: number,
     quoteOrdinal: number): Promise<ChapterRoleAssignment | undefined> {
     return ChapterRoleAssignmentDao.getOne(context, bookUrl, chapterIndex, quoteOrdinal);
   }
 
   /** 上游 `@Upsert upsert`：主键冲突就整行覆盖。 */
-  static async upsert(context: Context, assignment: ChapterRoleAssignment): Promise<void> {
+  async upsert(context: Context, assignment: ChapterRoleAssignment): Promise<void> {
     await ChapterRoleAssignmentDao.upsert(context, assignment);
   }
 
   /** 上游 `updateForCharacter`：角色改名/换池后，把全书旧记录里的冗余字段刷一遍。 */
-  static async updateForCharacter(context: Context, bookUrl: string, characterId: string,
+  async updateForCharacter(context: Context, bookUrl: string, characterId: string,
     characterName: string, voicePoolLabel: string, now: number): Promise<void> {
     await ChapterRoleAssignmentDao.updateForCharacter(
       context, bookUrl, characterId, characterName, voicePoolLabel, now);
   }
 
   /** 上游 `deleteChapter`。 */
-  static async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
+  async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
     await ChapterRoleAssignmentDao.deleteChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `deleteOne`。 */
-  static async deleteOne(context: Context, bookUrl: string, chapterIndex: number,
+  async deleteOne(context: Context, bookUrl: string, chapterIndex: number,
     quoteOrdinal: number): Promise<void> {
     await ChapterRoleAssignmentDao.deleteOne(context, bookUrl, chapterIndex, quoteOrdinal);
   }
 
   /** 上游 `deleteForCharacter`：删掉一个角色的全部分配。 */
-  static async deleteForCharacter(context: Context, bookUrl: string,
+  async deleteForCharacter(context: Context, bookUrl: string,
     characterId: string): Promise<void> {
     await ChapterRoleAssignmentDao.deleteForCharacter(context, bookUrl, characterId);
   }
@@ -210,17 +210,17 @@ export class ChapterRoleAssignmentRepository {
    * 上游 `ChapterRoleAssignmentDao.kt:124` 的 SQL 没有 WHERE，调用方
    * `VoicePoolStore.kt:499` 也是一次取全表再按 characterId 查，所以这里同样不收 bookUrl。
    */
-  static async countByCharacter(context: Context): Promise<CharacterAssignmentCount[]> {
+  async countByCharacter(context: Context): Promise<CharacterAssignmentCount[]> {
     return ChapterRoleAssignmentDao.countByCharacter(context);
   }
 
   /** 上游 `getCastRefsForBook`：本书出现过的角色去重列表。 */
-  static async getCastRefsForBook(context: Context, bookUrl: string): Promise<CastRef[]> {
+  async getCastRefsForBook(context: Context, bookUrl: string): Promise<CastRef[]> {
     return ChapterRoleAssignmentDao.getCastRefsForBook(context, bookUrl);
   }
 
   /** 删书时清掉本书全部分配；上游靠逐角色删，本地补一条按书清理的扩展语句。 */
-  static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
+  async deleteForBook(context: Context, bookUrl: string): Promise<void> {
     await ChapterRoleAssignmentDao.deleteForBook(context, bookUrl);
   }
 }
@@ -229,12 +229,12 @@ export class ChapterRoleAssignmentRepository {
 
 export class CastCharacterRepository {
   /** 上游 `getByBook`：按名字不区分大小写、再按更新时间排序。 */
-  static async getByBook(context: Context, bookUrl: string): Promise<CastCharacter[]> {
+  async getByBook(context: Context, bookUrl: string): Promise<CastCharacter[]> {
     return CastCharacterDao.getByBook(context, bookUrl);
   }
 
   /** 上游 `getById`。 */
-  static async getById(context: Context, id: string): Promise<CastCharacter | undefined> {
+  async getById(context: Context, id: string): Promise<CastCharacter | undefined> {
     return CastCharacterDao.getById(context, id);
   }
 
@@ -244,53 +244,53 @@ export class CastCharacterRepository {
    * 上游 `CastCharacterDao.kt` 返回 `List<CastCharacter>`，调用方用 `.any { ... }`
    * 判撞名；本地照此返回数组，调用方自己判空。
    */
-  static async getByName(context: Context, bookUrl: string, name: string): Promise<CastCharacter[]> {
+  async getByName(context: Context, bookUrl: string, name: string): Promise<CastCharacter[]> {
     return CastCharacterDao.getByName(context, bookUrl, name);
   }
 
   /** 上游 `getAllGlobal`：全书所有角色（配音表页用），按名字不区分大小写排序。 */
-  static async getAllGlobal(context: Context): Promise<CastCharacter[]> {
+  async getAllGlobal(context: Context): Promise<CastCharacter[]> {
     return CastCharacterDao.getAllGlobal(context);
   }
 
   /** 上游 `getBubbleRefs`：所有非空气泡规则 JSON，给底图垃圾回收用。 */
-  static async getBubbleRefs(context: Context): Promise<(string | undefined)[]> {
+  async getBubbleRefs(context: Context): Promise<(string | undefined)[]> {
     return CastCharacterDao.getBubbleRefs(context);
   }
 
   /** 上游 `getByNameAndPool`：同名不同池是两条记录。 */
-  static async getByNameAndPool(context: Context, bookUrl: string, name: string,
+  async getByNameAndPool(context: Context, bookUrl: string, name: string,
     poolLabel: string): Promise<CastCharacter | undefined> {
     return CastCharacterDao.getByNameAndPool(context, bookUrl, name, poolLabel);
   }
 
   /** 上游 `@Insert(onConflict = IGNORE) insertIgnore`：已存在就静默跳过。 */
-  static async insertIgnore(context: Context, character: CastCharacter): Promise<void> {
+  async insertIgnore(context: Context, character: CastCharacter): Promise<void> {
     await CastCharacterDao.insertIgnore(context, character);
   }
 
   /** 上游 `@Update update`：整行按主键覆盖。 */
-  static async update(context: Context, character: CastCharacter): Promise<void> {
+  async update(context: Context, character: CastCharacter): Promise<void> {
     await CastCharacterDao.update(context, character);
   }
 
   /** 上游 `setSortOrder`：配音表拖拽排序（上游只改 sortOrder，不动 updatedAt）。 */
-  static async setSortOrder(context: Context, id: string, sortOrder: number): Promise<void> {
+  async setSortOrder(context: Context, id: string, sortOrder: number): Promise<void> {
     await CastCharacterDao.setSortOrder(context, id, sortOrder);
   }
 
   /** 上游 `delete`。 */
-  static async delete(context: Context, id: string): Promise<void> {
+  async delete(context: Context, id: string): Promise<void> {
     await CastCharacterDao.delete(context, id);
   }
 
   /** 删书时清掉本书全部角色；上游靠逐角色删，本地补一条按书清理的扩展语句。 */
-  static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
+  async deleteForBook(context: Context, bookUrl: string): Promise<void> {
     await CastCharacterDao.deleteForBook(context, bookUrl);
   }
 
   /** 新建一条角色记录：主键与时间戳在这里生成，调用方只给内容。 */
-  static async create(context: Context, bookUrl: string, name: string, poolLabel: string): Promise<string> {
+  async create(context: Context, bookUrl: string, name: string, poolLabel: string): Promise<string> {
     const now = Date.now();
     const id = newCastId();
     const character: CastCharacter = {
@@ -306,34 +306,34 @@ export class CastCharacterRepository {
 
 export class BgmSceneRepository {
   /** 上游 `getChapter`：本章全部配乐标记，按段落序号升序。 */
-  static async getChapter(context: Context, bookUrl: string,
+  async getChapter(context: Context, bookUrl: string,
     chapterIndex: number): Promise<BgmSceneMark[]> {
     return BgmSceneDao.getChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `countForBook`。 */
-  static async countForBook(context: Context, bookUrl: string): Promise<number> {
+  async countForBook(context: Context, bookUrl: string): Promise<number> {
     return BgmSceneDao.countForBook(context, bookUrl);
   }
 
   /** 上游 `@Insert(onConflict = REPLACE) put`。 */
-  static async put(context: Context, mark: BgmSceneMark): Promise<void> {
+  async put(context: Context, mark: BgmSceneMark): Promise<void> {
     await BgmSceneDao.put(context, mark);
   }
 
   /** 上游 `delete(bookUrl, chapterIndex, ordinal)`。 */
-  static async delete(context: Context, bookUrl: string, chapterIndex: number,
+  async delete(context: Context, bookUrl: string, chapterIndex: number,
     paragraphOrdinal: number): Promise<void> {
     await BgmSceneDao.delete(context, bookUrl, chapterIndex, paragraphOrdinal);
   }
 
   /** 上游 `deleteChapter`。 */
-  static async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
+  async deleteChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
     await BgmSceneDao.deleteChapter(context, bookUrl, chapterIndex);
   }
 
   /** 上游 `deleteForBook`。 */
-  static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
+  async deleteForBook(context: Context, bookUrl: string): Promise<void> {
     await BgmSceneDao.deleteForBook(context, bookUrl);
   }
 
@@ -341,7 +341,7 @@ export class BgmSceneRepository {
    * 上游 `renameTrackInPools(oldName, newName, poolNames, now)`：曲目改名后把引用同步过去。
    * 上游按 poolNames 拼 `IN` 更新；空列表时上游会拼出非法 SQL，本地照旧提前返回。
    */
-  static async renameTrackInPools(context: Context, oldName: string, newName: string,
+  async renameTrackInPools(context: Context, oldName: string, newName: string,
     poolNames: string[], now: number): Promise<void> {
     if (poolNames.length === 0) {
       return;
@@ -360,24 +360,31 @@ export class BgmSceneRepository {
  * 调用方在写完之后自己重读（与 `CastRepository.ets` 里其余三个仓储同口径）。
  */
 export class BookVoiceBindingRepository {
+  private readonly bookKnowledge: BookKnowledgeRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(bookKnowledge: BookKnowledgeRepository) {
+    this.bookKnowledge = bookKnowledge;
+  }
+
   /** 上游 `getBindings(bookUrl)`：全书绑定，按主体类型、主体 id 升序。 */
-  static async getBindings(context: Context, bookUrl: string): Promise<BookVoiceBinding[]> {
+  async getBindings(context: Context, bookUrl: string): Promise<BookVoiceBinding[]> {
     return ReadAloudVoiceDao.getBindings(context, bookUrl);
   }
 
   /** 上游 `getBinding(bookUrl, subjectType, subjectId)`：单条，取不到返回 undefined。 */
-  static async getBinding(context: Context, bookUrl: string, subjectType: string,
+  async getBinding(context: Context, bookUrl: string, subjectType: string,
     subjectId: string): Promise<BookVoiceBinding | undefined> {
     return ReadAloudVoiceDao.getBinding(context, bookUrl, subjectType, subjectId);
   }
 
   /** 上游 `@Insert(onConflict = REPLACE) upsertBinding`：主键冲突就整行覆盖。 */
-  static async upsertBinding(context: Context, binding: BookVoiceBinding): Promise<void> {
+  async upsertBinding(context: Context, binding: BookVoiceBinding): Promise<void> {
     await ReadAloudVoiceDao.upsertBinding(context, binding);
   }
 
   /** 上游 `@Delete deleteBinding`：按三列主键删一行。 */
-  static async deleteBinding(context: Context, bookUrl: string, subjectType: string,
+  async deleteBinding(context: Context, bookUrl: string, subjectType: string,
     subjectId: string): Promise<void> {
     const binding: BookVoiceBinding = {
       bookUrl: bookUrl, subjectType: subjectType, subjectId: subjectId,
@@ -394,12 +401,12 @@ export class BookVoiceBindingRepository {
    * 不被覆盖，`force` 例外（那条音色已经被删掉了）。
    * 上游没有档案就 `return`，本地返回 false 表示「没写」。
    */
-  static async syncCharacterBinding(context: Context, bookUrl: string, characterId: string,
+  async syncCharacterBinding(context: Context, bookUrl: string, characterId: string,
     characterName: string, voiceId: string, force: boolean, now: number): Promise<boolean> {
     if (bookUrl.length === 0 || characterName.length === 0) {
       return false;
     }
-    const profile = await BookKnowledgeRepository.getCharacterProfile(context, bookUrl, characterName);
+    const profile = await this.bookKnowledge.getCharacterProfile(context, bookUrl, characterName);
     if (profile === undefined) {
       return false;
     }
@@ -431,14 +438,14 @@ export class BookVoiceBindingRepository {
    * 空 voiceId 删绑定；同值且已锁定则跳过；否则写 locked = true 的绑定。
    * subjectIds 取角色 id 加上该书同名档案的全部 id（上游同一个 filter 去重）。
    */
-  static async lockCharacterVoice(context: Context, bookUrl: string, characterId: string,
+  async lockCharacterVoice(context: Context, bookUrl: string, characterId: string,
     characterName: string, voiceId: string, now: number): Promise<void> {
     if (bookUrl.length === 0 || characterId.length === 0) {
       return;
     }
     const subjectIds: string[] = [characterId];
     if (characterName.length > 0) {
-      const profiles = await BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 500);
+      const profiles = await this.bookKnowledge.getCharacterProfiles(context, bookUrl, 500);
       for (let index = 0; index < profiles.length; index++) {
         const profile = profiles[index];
         if (profile !== undefined && profile.bookUrl === bookUrl && profile.name === characterName &&
@@ -456,7 +463,7 @@ export class BookVoiceBindingRepository {
         context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
       if (voiceId.length === 0) {
         if (existing !== undefined) {
-          await BookVoiceBindingRepository.deleteBinding(
+          await this.deleteBinding(
             context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
         }
         continue;
@@ -480,7 +487,7 @@ export class BookVoiceBindingRepository {
   }
 
   /** 整本书的绑定全删；上游没有同名方法，书删除时随书清理用（与其余三表的 deleteForBook 同口径）。 */
-  static async deleteForBook(context: Context, bookUrl: string): Promise<void> {
+  async deleteForBook(context: Context, bookUrl: string): Promise<void> {
     await ReadAloudVoiceDao.deleteBindingsForBook(context, bookUrl);
   }
 }

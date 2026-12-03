@@ -13,12 +13,12 @@ export interface HttpTtsSelection {
 export const EMPTY_HTTP_TTS_SELECTION: HttpTtsSelection = { sourceId: 0, speakerId: '' };
 
 export class HttpTtsSelectionRepository {
-  private static readonly preferenceName: string = 'legado_http_tts_selection';
+  private readonly preferenceName: string = 'legado_http_tts_selection';
 
-  static async load(context: Context): Promise<HttpTtsSelection> {
+  async load(context: Context): Promise<HttpTtsSelection> {
     const selection: HttpTtsSelection = { sourceId: 0, speakerId: '' };
     try {
-      const store = await preferences.getPreferences(context, HttpTtsSelectionRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       selection.sourceId = await store.get('sourceId', 0) as number;
       selection.speakerId = await store.get('speakerId', '') as string;
     } catch (error) {
@@ -27,9 +27,9 @@ export class HttpTtsSelectionRepository {
     return selection;
   }
 
-  static async save(context: Context, selection: HttpTtsSelection): Promise<void> {
+  async save(context: Context, selection: HttpTtsSelection): Promise<void> {
     try {
-      const store = await preferences.getPreferences(context, HttpTtsSelectionRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('sourceId', selection.sourceId);
       await store.put('speakerId', selection.speakerId);
       await store.flush();

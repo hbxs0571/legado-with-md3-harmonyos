@@ -5,6 +5,7 @@ import { Book, BookChapter } from '../model/Book';
 import { BookRepository } from './BookRepository';
 import { EpubWriter, EpubZipEntry } from './EpubWriter';
 import { AppLog } from '../lib/AppLog';
+import { appContainer } from '../di/AppContainer';
 
 /** 导出时一张图在包里的最终形态。 */
 interface ExportImage {
@@ -102,7 +103,7 @@ export class EpubExporter {
     if (!bodyExists) {
       throw new Error('本地正文文件不在了，无法导出；重新导入原书文件后再试');
     }
-    return await BookRepository.getChapterList(context, bookUrl);
+    return await appContainer().book.getChapterList(context, bookUrl);
   }
 
   /**
@@ -167,7 +168,7 @@ export class EpubExporter {
         navLines.push(`      <li><span>${EpubExporter.escapeXml(chapter.title)}</span></li>`);
         continue;
       }
-      const body = await BookRepository.readChapter(book, chapter.title, chapter.index, undefined, allChapters);
+      const body = await appContainer().book.readChapter(book, chapter.title, chapter.index, undefined, allChapters);
       chapterFileIndex += 1;
       const fileName = `text/chapter-${chapterFileIndex}.xhtml`;
       chapterEntries.push({

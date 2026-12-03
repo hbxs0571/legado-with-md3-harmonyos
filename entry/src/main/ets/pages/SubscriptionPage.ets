@@ -7,6 +7,7 @@ import { BODY_SMALL, LABEL_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../component
 import { RssSource } from '../model/RssSource';
 import { RssSourceRepository } from '../data/RssSourceRepository';
 import { RssSourceRulesParser } from '../bookSource/RssSourceRules';
+import { appContainer } from '../di/AppContainer';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const SUBSCRIPTION_MENU_WIDTH: number = 260;
@@ -95,8 +96,8 @@ export struct SubscriptionPage {
   /** 加载订阅源，对齐上游 `RssViewModel` 初始化时读全表。 */
   private async loadRssSources(): Promise<void> {
     try {
-      await RssSourceRepository.load(this.getUIContext().getHostContext() as Context);
-      this.rssSources = RssSourceRepository.getAll();
+      await appContainer().rssSource.load(this.getUIContext().getHostContext() as Context);
+      this.rssSources = appContainer().rssSource.getAll();
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? error.message : String(error));
     }

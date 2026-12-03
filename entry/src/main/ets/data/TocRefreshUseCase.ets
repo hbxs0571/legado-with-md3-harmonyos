@@ -23,6 +23,7 @@ import { BookGroupRepository } from './BookGroupRepository';
 import { BookRepository } from './BookRepository';
 import { TagGroupRuleRepository } from './TagGroupRuleRepository';
 import { TagGroupRuleSync } from './TagGroupRuleSync';
+import { appContainer } from '../di/AppContainer';
 
 /** 一次刷新的结果。book 为 undefined 表示书已被删除，没写回。 */
 export interface TocRefreshOutcome {
@@ -47,7 +48,7 @@ export class TocRefreshUseCase {
 
   /** 按 bookUrl 刷新一本书的目录并落库。失败会打 updateError 位然后抛出。 */
   static async execute(context: Context, bookUrl: string): Promise<TocRefreshOutcome> {
-    const current = await BookRepository.getBookByUrl(context, bookUrl);
+    const current = await appContainer().book.getBookByUrl(context, bookUrl);
     if (current === undefined) {
       throw new Error('Book not found');
     }
@@ -61,8 +62,8 @@ export class TocRefreshUseCase {
       throw new Error('Source not found');
     }
     // ③ 刷新前的快照，给 ⑧ 的 sync 当兜底（库里那一行才是权威）。
-    const oldBook = BookRepository.copyBook(current);
-    let next = BookRepository.copyBook(current);
+    const oldBook = appContainer().book.copyBook(current);
+    let next = appContainer().book.copyBook(current);
     try {
       // ④ 目录地址为空时先取详情（上游 WebBook.getBookInfoAwait）。
       if ((next.tocUrl ?? '').length === 0) {
@@ -109,22 +110,22 @@ export class TocRefreshUseCase {
       // ⑩ 标签分组规则：本地 TagGroupRuleSync 只在分组已存在时生效，
       //    而上游对缺组会 getUnusedId 自动建组，所以先把缺的组补出来再 apply。
       await TocRefreshUseCase.ensureRuleGroups(context);
-      const ruleApplied = await TagGroupRuleSync.apply([next], TagGroupRuleRepository.getAll());
+      const ruleApplied = await TagGroupRuleSync.apply([next], appContainer().tagGroupRule.getAll());
       if (ruleApplied.length > 0 && ruleApplied[0] !== undefined) {
         next = ruleApplied[0];
       }
       // ⑪ 写回书行（上游 repo.update；本地 bookUrl 不会变，没有 replace 分支）。
-      if (BookRepository.isPersistableBook(next)) {
-        await BookRepository.saveImportedBooks(context, [next]);
+      if (appContainer().book.isPersistableBook(next)) {
+        await appContainer().book.saveImportedBooks(context, [next]);
       }
       // ⑫⑬ 先删旧章再写新章（上游 deleteChaptersByBook → insertChapters）。
-      await BookRepository.deleteChapters(context, bookUrl);
-      await BookRepository.saveChapters(context, bookUrl, rows);
+      await appContainer().book.deleteChapters(context, bookUrl);
+      await appContainer().book.saveChapters(context, bookUrl, rows);
       return { book: next, chapters: rows };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       // 上游 onFailure：书还在就打 updateError 位，然后向上抛（由调用方记日志）。
-      const stillThere = await BookRepository.getBookByUrl(context, bookUrl);
+      const stillThere = await appContainer().book.getBookByUrl(context, bookUrl);
       if (stillThere !== undefined && stillThere.upError !== true) {
         await TocRefreshUseCase.writeUpError(context, stillThere, true);
       }
@@ -163,7 +164,7 @@ export class TocRefreshUseCase {
    */
   private static syncWithDatabaseRow(next: Book, fallback: Book, rows: BookChapter[]): Book {
     const source = fallback;
-    const merged = BookRepository.copyBook(next);
+    const merged = appContainer().book.copyBook(next);
     merged.durChapterTime = source.durChapterTime;
     merged.androidCharacterPosition = source.androidCharacterPosition;
     merged.chapterProgress = source.chapterProgress;
@@ -191,9 +192,9 @@ export class TocRefreshUseCase {
 
   /** 上游 getUnusedId 自动建组：规则里的分组名本地不存在就先建出来。 */
   private static async ensureRuleGroups(context: Context): Promise<void> {
-    const rules: TagGroupRule[] = TagGroupRuleRepository.getAll();
+    const rules: TagGroupRule[] = appContainer().tagGroupRule.getAll();
     if (rules.length === 0) { return; }
-    const known: BookGroup[] = BookGroupRepository.getAll();
+    const known: BookGroup[] = appContainer().bookGroup.getAll();
     const missing: string[] = [];
     for (const rule of rules) {
       const name = rule.groupName.trim();
@@ -203,7 +204,7 @@ export class TocRefreshUseCase {
     }
     for (const name of missing) {
       try {
-        await BookGroupRepository.add(context, name);
+        await appContainer().bookGroup.add(context, name);
       } catch (e) {
         // 并发下可能已被别的书建过，忽略即可（上游同样只关心最终存在）。
         AppLog.put(`自动建分组失败：${name} ${e instanceof Error ? e.message : String(e)}`);
@@ -214,10 +215,10 @@ export class TocRefreshUseCase {
   /** 打/清 updateError 位。入参必须是刚从库里读出的那一行（整行 upsert，别拿旧对象冲掉别人的列）。 */
   private static async writeUpError(context: Context, book: Book, upError: boolean): Promise<void> {
     try {
-      const updated = BookRepository.copyBook(book);
+      const updated = appContainer().book.copyBook(book);
       updated.upError = upError;
-      if (BookRepository.isPersistableBook(updated)) {
-        await BookRepository.saveImportedBooks(context, [updated]);
+      if (appContainer().book.isPersistableBook(updated)) {
+        await appContainer().book.saveImportedBooks(context, [updated]);
       }
     } catch (e) {
       AppLog.put(`写入更新出错标记失败：${e instanceof Error ? e.message : String(e)}`);

@@ -7,6 +7,7 @@ import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_2, SPACE_4, SPACE_8 } from '../UiTokens';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 字体选择面板，对齐上游 `ui/widget/components/FontSelectSheet.kt` + `FontSelectGrid.kt`。
@@ -66,7 +67,7 @@ export struct AppFontSheet {
   @State sortMenuVisible: boolean = false;
 
   aboutToAppear(): void {
-    this.sortIndex = normalizeAppFontSort(OtherSettingsRepository.get().fontSort);
+    this.sortIndex = normalizeAppFontSort(appContainer().otherSettings.get().fontSort);
     this.reload();
   }
 
@@ -134,9 +135,9 @@ export struct AppFontSheet {
     this.sortIndex = normalizeAppFontSort(Number.isNaN(value) ? 0 : value);
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
-      const current = OtherSettingsRepository.get();
+      const current = appContainer().otherSettings.get();
       current.fontSort = this.sortIndex;
-      OtherSettingsRepository.save(context, current).catch(() => {
+      appContainer().otherSettings.save(context, current).catch(() => {
       });
     }
     this.fonts = AppFontLibrary.sort(this.fonts, this.sortIndex);

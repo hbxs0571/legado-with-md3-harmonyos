@@ -17,18 +17,18 @@ export interface KeyboardAssist {
 
 export class KeyboardAssistRepository {
   /** 与 rawfile 读法一致（照 TxtTocRuleRepository.loadBuiltinRules）。 */
-  private static readonly builtinPath: string = 'keyboardassist/builtin-assists.json';
+  private readonly builtinPath: string = 'keyboardassist/builtin-assists.json';
 
   /**
    * 表为空时灌入内置 32 条默认符号；非空时一字不动。
    * 读 rawfile 或解析失败时只记日志、不阻断启动（上游 getOrThrow 在本地要降级，
    * 否则一份损坏的内置 JSON 会让整个 app 起不来）。
    */
-  static async ensureDefaults(context: Context): Promise<void> {
+  async ensureDefaults(context: Context): Promise<void> {
     try {
       const count = await KeyboardAssistsDao.countAll(context);
       if (count > 0) { return; }
-      const builtin = KeyboardAssistRepository.loadBuiltin(context);
+      const builtin = this.loadBuiltin(context);
       if (builtin.length === 0) { return; }
       try {
         await KeyboardAssistsDao.insert(context, builtin);
@@ -41,9 +41,9 @@ export class KeyboardAssistRepository {
   }
 
   /** 读打包在 rawfile 里的 32 条默认符号；上游 JSON 无 type 字段，这里补默认 0。 */
-  static loadBuiltin(context: Context): KeyboardAssist[] {
+  loadBuiltin(context: Context): KeyboardAssist[] {
     try {
-      const bytes = context.resourceManager.getRawFileContentSync(KeyboardAssistRepository.builtinPath);
+      const bytes = context.resourceManager.getRawFileContentSync(this.builtinPath);
       const text = new util.TextDecoder('utf-8').decodeToString(bytes);
       const raw: RawKeyboardAssist[] = JSON.parse(text);
       const result: KeyboardAssist[] = [];
@@ -64,7 +64,7 @@ export class KeyboardAssistRepository {
   }
 
   /** 按 serialNo 升序读全表；读取失败时返回空数组，不让备份/界面链路崩掉。 */
-  static async loadAll(context: Context): Promise<KeyboardAssist[]> {
+  async loadAll(context: Context): Promise<KeyboardAssist[]> {
     try {
       return await KeyboardAssistsDao.all(context);
     } catch (error) {
@@ -74,7 +74,7 @@ export class KeyboardAssistRepository {
   }
 
   /** 清表后逐条 upsert（:382 恢复语义，对齐主键 (type,key)）。 */
-  static async replaceAll(context: Context, items: KeyboardAssist[]): Promise<number> {
+  async replaceAll(context: Context, items: KeyboardAssist[]): Promise<number> {
     try {
       await KeyboardAssistsDao.deleteAll(context);
       await KeyboardAssistsDao.insert(context, items);

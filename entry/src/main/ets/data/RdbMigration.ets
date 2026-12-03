@@ -11,6 +11,7 @@ import { TxtTocRuleRepository } from './TxtTocRuleRepository';
 import { ReplaceRuleRepository } from './ReplaceRuleRepository';
 import { BookRepository } from './BookRepository';
 import { ReadRecordRepository } from './ReadRecordRepository';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 存量数据搬迁骨架。
@@ -67,9 +68,9 @@ export class RdbMigration {
       // 走 RdbQuery.inTransaction：它会把 depth 置上，仓储里那些自带事务的 DAO
       // 写方法才会并入外层事务，而不是在外层事务上再 begin 一次。
       await RdbQuery.inTransaction(context, async (): Promise<void> => {
-        await ReaderBookmarkRepository.migrateFromPreferences(context);
-        await ReaderMarkingRepository.migrateFromPreferences(context);
-        await ReaderSearchHistoryRepository.migrateFromPreferences(context);
+        await appContainer().readerBookmark.migrateFromPreferences(context);
+        await appContainer().readerMarking.migrateFromPreferences(context);
+        await appContainer().readerSearchHistory.migrateFromPreferences(context);
       });
       await RdbMigration.writeMarker(context, RdbMigration.markerKeyV1);
       return true;
@@ -88,11 +89,11 @@ export class RdbMigration {
     }
     try {
       await RdbQuery.inTransaction(context, async (): Promise<void> => {
-        await BookGroupRepository.migrateFromPreferences(context);
-        await ReaderHighlightRuleRepository.migrateFromPreferences(context);
-        await BookContentProcessRepository.migrateFromPreferences(context);
-        await TxtTocRuleRepository.migrateFromPreferences(context);
-        await ReplaceRuleRepository.migrateFromPreferences(context);
+        await appContainer().bookGroup.migrateFromPreferences(context);
+        await appContainer().readerHighlightRule.migrateFromPreferences(context);
+        await appContainer().bookContentProcess.migrateFromPreferences(context);
+        await appContainer().txtTocRule.migrateFromPreferences(context);
+        await appContainer().replaceRule.migrateFromPreferences(context);
       });
       await RdbMigration.writeMarker(context, RdbMigration.markerKeyV2);
       return true;
@@ -120,9 +121,9 @@ export class RdbMigration {
     }
     try {
       await RdbQuery.inTransaction(context, async (): Promise<void> => {
-        await ReadRecordRepository.migrateFromPreferences(context);
-        await ReadRecordRepository.migrateLegacyInto(context);
-        await BookRepository.migrateFromPreferences(context);
+        await appContainer().readRecord.migrateFromPreferences(context);
+        await appContainer().readRecord.migrateLegacyInto(context);
+        await appContainer().book.migrateFromPreferences(context);
       });
       await RdbMigration.writeMarker(context, RdbMigration.markerKeyV3);
       return true;

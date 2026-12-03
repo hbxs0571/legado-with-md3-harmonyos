@@ -30,27 +30,34 @@ function newChatId(prefix: string): string {
  *   本地 `AiRepository.saveMessage` 是 `INSERT OR REPLACE`，语义相同。
  */
 export class AiChatRepository {
+  private readonly ai: AiRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(ai: AiRepository) {
+    this.ai = ai;
+  }
+
   /** 上游 `AiChatGateway.observeConversations`：按 updatedAt 降序。 */
-  static async loadConversations(context: Context): Promise<AiChatConversation[]> {
-    return AiRepository.loadConversations(context);
+  async loadConversations(context: Context): Promise<AiChatConversation[]> {
+    return this.ai.loadConversations(context);
   }
 
   /** 上游 `AiChatGateway.observeMessages`：全部消息，含未选中的分支。 */
-  static async loadMessages(context: Context, conversationId: string): Promise<AiChatMessage[]> {
-    return AiRepository.loadMessages(context, conversationId);
+  async loadMessages(context: Context, conversationId: string): Promise<AiChatMessage[]> {
+    return this.ai.loadMessages(context, conversationId);
   }
 
   /** 上游 `AiChatGateway.observeSelectedMessages`：只取当前选中的分支。 */
-  static async loadSelectedMessages(context: Context, conversationId: string): Promise<AiChatMessage[]> {
-    return AiRepository.loadSelectedMessages(context, conversationId);
+  async loadSelectedMessages(context: Context, conversationId: string): Promise<AiChatMessage[]> {
+    return this.ai.loadSelectedMessages(context, conversationId);
   }
 
-  static async getConversation(context: Context, id: string): Promise<AiChatConversation | undefined> {
-    return AiRepository.getConversation(context, id);
+  async getConversation(context: Context, id: string): Promise<AiChatConversation | undefined> {
+    return this.ai.getConversation(context, id);
   }
 
   /** 上游 `createConversation(title = "New Chat")`。 */
-  static async createConversation(context: Context,
+  async createConversation(context: Context,
     title: string = AI_CHAT_DEFAULT_TITLE): Promise<AiChatConversation> {
     const now = Date.now();
     const conversation: AiChatConversation = {
@@ -61,7 +68,7 @@ export class AiChatRepository {
       createdAt: now,
       updatedAt: now
     };
-    await AiRepository.saveConversation(context, conversation);
+    await this.ai.saveConversation(context, conversation);
     return conversation;
   }
 
@@ -69,7 +76,7 @@ export class AiChatRepository {
    * 上游 `saveMessage(conversationId, role, parts, parentMessageId, thinkingDuration)`：
    * 新消息固定 `branchIndex = 0`、`isSelected = true`，写完顺手把会话的 updatedAt 推到当前。
    */
-  static async saveMessage(context: Context, conversationId: string, role: string,
+  async saveMessage(context: Context, conversationId: string, role: string,
     parts: AiMessagePart[], parentMessageId?: string,
     thinkingDuration: number = 0): Promise<AiChatMessage> {
     const now = Date.now();
@@ -84,8 +91,8 @@ export class AiChatRepository {
       parentMessageId: parentMessageId,
       thinkingDuration: thinkingDuration
     };
-    await AiRepository.saveMessage(context, message);
-    await AiRepository.touchConversation(context, conversationId, now);
+    await this.ai.saveMessage(context, message);
+    await this.ai.touchConversation(context, conversationId, now);
     return message;
   }
 
@@ -93,12 +100,12 @@ export class AiChatRepository {
    * 上游 `saveRegeneratedMessage`：重新生成时不是覆盖旧回答，而是把它作为同一父消息下的新分支
    * （`branchIndex = 已有分支数`），并把旧分支全部取消选中。
    */
-  static async saveRegeneratedMessage(context: Context, conversationId: string, role: string,
+  async saveRegeneratedMessage(context: Context, conversationId: string, role: string,
     parts: AiMessagePart[], parentMessageId: string,
     thinkingDuration: number = 0): Promise<AiChatMessage> {
-    const branchCount = await AiRepository.countBranches(context, parentMessageId);
+    const branchCount = await this.ai.countBranches(context, parentMessageId);
     const now = Date.now();
-    const siblings = await AiRepository.getBranches(context, parentMessageId);
+    const siblings = await this.ai.getBranches(context, parentMessageId);
     for (let index = 0; index < siblings.length; index++) {
       const sibling = siblings[index];
       if (sibling === undefined) {
@@ -115,7 +122,7 @@ export class AiChatRepository {
         parentMessageId: sibling.parentMessageId,
         thinkingDuration: sibling.thinkingDuration
       };
-      await AiRepository.saveMessage(context, deselected);
+      await this.ai.saveMessage(context, deselected);
     }
     const message: AiChatMessage = {
       id: newChatId('message'),
@@ -128,14 +135,14 @@ export class AiChatRepository {
       parentMessageId: parentMessageId,
       thinkingDuration: thinkingDuration
     };
-    await AiRepository.saveMessage(context, message);
-    await AiRepository.touchConversation(context, conversationId, now);
+    await this.ai.saveMessage(context, message);
+    await this.ai.touchConversation(context, conversationId, now);
     return message;
   }
 
   /** 上游 `selectBranch`：先取消同父的全部兄弟，再选中这一条。 */
-  static async selectBranch(context: Context, messageId: string): Promise<void> {
-    const message = await AiRepository.getMessage(context, messageId);
+  async selectBranch(context: Context, messageId: string): Promise<void> {
+    const message = await this.ai.getMessage(context, messageId);
     if (message === undefined) {
       return;
     }
@@ -143,7 +150,7 @@ export class AiChatRepository {
     if (parentId === undefined || parentId.length === 0) {
       return;
     }
-    const siblings = await AiRepository.getBranches(context, parentId);
+    const siblings = await this.ai.getBranches(context, parentId);
     for (let index = 0; index < siblings.length; index++) {
       const sibling = siblings[index];
       if (sibling === undefined) {
@@ -160,18 +167,18 @@ export class AiChatRepository {
         parentMessageId: sibling.parentMessageId,
         thinkingDuration: sibling.thinkingDuration
       };
-      await AiRepository.saveMessage(context, deselected);
+      await this.ai.saveMessage(context, deselected);
     }
-    await AiRepository.selectBranch(context, messageId);
+    await this.ai.selectBranch(context, messageId);
   }
 
-  static async getBranches(context: Context, parentMessageId: string): Promise<AiChatMessage[]> {
-    return AiRepository.getBranches(context, parentMessageId);
+  async getBranches(context: Context, parentMessageId: string): Promise<AiChatMessage[]> {
+    return this.ai.getBranches(context, parentMessageId);
   }
 
   /** 上游返回 `Map<String, Int>`，本地 `AiRepository` 返回数组，这里转成 Map。 */
-  static async getBranchCounts(context: Context, conversationId: string): Promise<Map<string, number>> {
-    const rows = await AiRepository.getBranchCounts(context, conversationId);
+  async getBranchCounts(context: Context, conversationId: string): Promise<Map<string, number>> {
+    const rows = await this.ai.getBranchCounts(context, conversationId);
     const counts: Map<string, number> = new Map<string, number>();
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
@@ -183,18 +190,18 @@ export class AiChatRepository {
     return counts;
   }
 
-  static async updateConversationTitle(context: Context, conversationId: string, title: string): Promise<void> {
-    await AiRepository.updateConversationTitle(context, conversationId, title, Date.now());
+  async updateConversationTitle(context: Context, conversationId: string, title: string): Promise<void> {
+    await this.ai.updateConversationTitle(context, conversationId, title, Date.now());
   }
 
-  static async updateReasoningLevel(context: Context, conversationId: string,
+  async updateReasoningLevel(context: Context, conversationId: string,
     reasoningLevel: string): Promise<void> {
-    await AiRepository.updateConversationReasoningLevel(context, conversationId, reasoningLevel, Date.now());
+    await this.ai.updateConversationReasoningLevel(context, conversationId, reasoningLevel, Date.now());
   }
 
   /** 上游 `deleteConversation`：先删消息再删会话（本地没有外键级联）。 */
-  static async deleteConversation(context: Context, conversationId: string): Promise<void> {
-    await AiRepository.deleteMessagesByConversation(context, conversationId);
-    await AiRepository.deleteConversation(context, conversationId);
+  async deleteConversation(context: Context, conversationId: string): Promise<void> {
+    await this.ai.deleteMessagesByConversation(context, conversationId);
+    await this.ai.deleteConversation(context, conversationId);
   }
 }

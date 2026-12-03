@@ -40,6 +40,7 @@ import { AiToolAwareGeneration } from './AiToolAwareGeneration';
 import { ContentChunker } from '../model/ContentChunker';
 import { TextChunk } from '../model/AiReadTextModels';
 import { md5Hex32 } from '../data/BackupCrypto';
+import { appContainer } from '../di/AppContainer';
 
 /** 上游 `AiTextFactoryUseCase.DEFAULT_MAX_CHARS_PER_CHUNK`。 */
 const DEFAULT_MAX_CHARS_PER_CHUNK: number = 8000;
@@ -91,7 +92,7 @@ export class AiTextFactoryUseCase {
         continue;
       }
       seen.add(key);
-      const preset = await AiProfileRepository.getTaskPreset(context, key);
+      const preset = await appContainer().aiProfile.getTaskPreset(context, key);
       if (preset !== undefined) {
         return preset;
       }
@@ -190,7 +191,7 @@ export class AiTextFactoryUseCase {
       ? request.artifactContentHash : md5Hex32(request.inputText);
 
     if (!request.skipCache) {
-      const cached = await AiRepository.getCachedArtifact(context, request.bookUrl, request.chapterIndex,
+      const cached = await appContainer().ai.getCachedArtifact(context, request.bookUrl, request.chapterIndex,
         request.taskType, contentHash, md5Hex32(systemPrompt), preset.model.id);
       if (cached !== undefined && cached.output !== undefined && cached.output.length > 0) {
         handlers.onContent(cached.output);
@@ -257,7 +258,7 @@ export class AiTextFactoryUseCase {
       createdAt: now,
       updatedAt: now
     };
-    await AiRepository.saveArtifact(context, artifact);
+    await appContainer().ai.saveArtifact(context, artifact);
     return { output: finalOutput, reasoning: reasoningParts.join('') };
   }
 

@@ -62,6 +62,7 @@ import {
 import { WebDavSync } from '../lib/WebDavSync';
 import { RichIntro } from '../components/RichIntro';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 溢出菜单面板宽度。上游宽度由内容驱动，本地给固定宽并让长文案省略。 */
 const OVERFLOW_MENU_WIDTH: number = 220;
@@ -398,13 +399,13 @@ export struct BookInfoPage {
     this.knowledgeEntries = [];
     this.recentEvents = [];
     if (context === undefined || bookUrl.length === 0) { return; }
-    BookKnowledgeRepository.getCharacterProfiles(context, bookUrl, 20)
+    appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 20)
       .then((rows: CharacterProfile[]) => { this.characters = rows; })
       .catch(() => {});
-    BookKnowledgeRepository.searchKnowledgeEntries(context, bookUrl, '', undefined, undefined, 20)
+    appContainer().bookKnowledge.searchKnowledgeEntries(context, bookUrl, '', undefined, undefined, 20)
       .then((rows: KnowledgeEntry[]) => { this.knowledgeEntries = rows; })
       .catch(() => {});
-    BookKnowledgeRepository.getCharacterEvents(context, bookUrl, undefined, undefined, 20)
+    appContainer().bookKnowledge.getCharacterEvents(context, bookUrl, undefined, undefined, 20)
       .then((rows: CharacterEvent[]) => { this.recentEvents = rows; })
       .catch(() => {});
   }
@@ -441,7 +442,7 @@ export struct BookInfoPage {
    * 不能按派生 id 判：在线书 URL 多以「/」结尾，id 取末段成空串，会大面积误判在架。
    */
   private inBookshelf(): boolean {
-    return this.books.some((item: Book) => BookRepository.isSameBook(item, this.book));
+    return this.books.some((item: Book) => appContainer().book.isSameBook(item, this.book));
   }
 
   /**
@@ -601,7 +602,7 @@ export struct BookInfoPage {
    */
   private coverSourceUri(): string {
     if (this.usesDefaultCover()) {
-      return CoverAlbumRepository.defaultCoverPath(this.isNight, this.book.title);
+      return appContainer().coverAlbum.defaultCoverPath(this.isNight, this.book.title);
     }
     const coverUri = this.book.coverUri;
     return coverUri === undefined ? '' : coverUri;
@@ -927,7 +928,7 @@ export struct BookInfoPage {
 
   /** 第三行左段：状态。本地没有书源，这段永远不点击（:298）。 */
   private statusLabel(): string {
-    if (BookRepository.isBodyMissing(this.book)) { return 'Android 备份 · 正文缺失'; }
+    if (appContainer().book.isBodyMissing(this.book)) { return 'Android 备份 · 正文缺失'; }
     return this.book.isLocal ? '本地书籍' : '书籍详情';
   }
 
@@ -958,7 +959,7 @@ export struct BookInfoPage {
     const original = this.book.androidOriginalPath ?? '';
     if (original.length > 0) { return original; }
     const bookUrl = this.book.contentPath ?? '';
-    return bookUrl.length > 0 ? BookRepository.getFileName(bookUrl) : '';
+    return bookUrl.length > 0 ? appContainer().book.getFileName(bookUrl) : '';
   }
 
   /**
@@ -998,7 +999,7 @@ export struct BookInfoPage {
   /** 同名副本（:338）。上游按书名+作者判冲突，本地书目没有稳定的 bookUrl 分组，按书名比对。 */
   private sameNameCopies(): Book[] {
     return this.books.filter((item: Book) =>
-      !BookRepository.isSameBook(item, this.book) && item.title === this.book.title);
+      !appContainer().book.isSameBook(item, this.book) && item.title === this.book.title);
   }
 
   /** 传给 Index 定位书的稳定键：在线书用 contentPath(=bookUrl)，本地书用文件路径，兜底才用 id。 */
@@ -1774,7 +1775,7 @@ export struct BookInfoPage {
       this.onUnavailableAction('这本书没有关联书源');
       return;
     }
-    const matched = BookSourceRepository.getAll()
+    const matched = appContainer().bookSource.getAll()
       .find((item: BookSource) => item.bookSourceUrl === sourceUrl);
     if (matched === undefined) {
       this.onUnavailableAction('找不到这本书的书源');
@@ -1831,7 +1832,7 @@ export struct BookInfoPage {
     this.isBusy = true;
     try {
       if (key === sourceUrl && sourceUrl.length > 0) {
-        const found = BookSourceRepository.getAll()
+        const found = appContainer().bookSource.getAll()
           .find((item: BookSource) => item.bookSourceUrl === sourceUrl);
         if (found === undefined) {
           this.onUnavailableAction('找不到这本书的书源');
@@ -1848,9 +1849,9 @@ export struct BookInfoPage {
           }
         }
         parsed['custom'] = variable;
-        const updated: Book = BookRepository.copyBook(this.book);
+        const updated: Book = appContainer().book.copyBook(this.book);
         updated.variable = JSON.stringify(parsed);
-        await BookRepository.saveImportedBooks(context, [updated]);
+        await appContainer().book.saveImportedBooks(context, [updated]);
         // 与上游 `BookInfoViewModel.kt:751-760` 的 `saveBook(it)` 一致：落库后立刻把新 variable
         // 交回 Index 同步 selectedBook，否则同一次会话里重开面板读到的还是旧值。
         this.onBookVariableSaved(updated.variable);
@@ -2022,7 +2023,7 @@ export struct BookInfoPage {
   private clearBookCache(): void {
     // 上游 `BookInfoViewModel.kt:1621-1628 ClearCache -> RunSourceCallback(CLICK_CLEAR_CACHE, ClearCache)`。
     this.runCallbackThen(CALLBACK_EVENT_CLICK_CLEAR_CACHE, '', () => {
-      BookRepository.clearChapterCache();
+      appContainer().book.clearChapterCache();
       this.onUnavailableAction('已清理缓存');
     });
   }
@@ -2516,7 +2517,7 @@ export struct BookInfoPage {
             // 往下滚时它就变成一张浮在正文上的卡片 —— 与上游的一整片底色不是一回事。
             .padding({ left: 16, right: 16, top: 8, bottom: 16 })
 
-          if (BookRepository.isBodyMissing(this.book)) {
+          if (appContainer().book.isBodyMissing(this.book)) {
             Column() {
               Text('已恢复书目与阅读位置，缺少正文文件')
                 .fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#F0B2A8')
@@ -2660,7 +2661,7 @@ export struct BookInfoPage {
             glyphSize: 17,
             tint: this.themeColorOnPrimaryContainer
           })
-          Text(BookRepository.isBodyMissing(this.book) ? '缺少正文' : '阅读')
+          Text(appContainer().book.isBodyMissing(this.book) ? '缺少正文' : '阅读')
             .fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium).margin({ left: 7 })
             .fontColor(this.themeColorOnPrimaryContainer)
         }

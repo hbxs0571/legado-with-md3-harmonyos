@@ -1,5 +1,6 @@
 import { TxtTocRule } from '../model/TxtTocRule';
 import { TxtTocRuleRepository } from './TxtTocRuleRepository';
+import { appContainer } from '../di/AppContainer';
 
 /** 导入解析结果。skipped 记录无法解析或不合法的条目数，供界面如实反馈。 */
 export interface TxtTocRuleImportParse {
@@ -94,7 +95,7 @@ export class TxtTocRuleImporter {
       return undefined;
     }
     // 兼容 Android/Java 的 (?m)/(?im) 行内标志，并与阅读链路共用编译器。
-    if (chapterRule.length > 0 && !TxtTocRuleRepository.isValidRegex(chapterRule, 'gm')) {
+    if (chapterRule.length > 0 && !appContainer().txtTocRule.isValidRegex(chapterRule, 'gm')) {
       return undefined;
     }
     const sourceId = typeof raw.id === 'number' && raw.id > 0 ? raw.id : 0;

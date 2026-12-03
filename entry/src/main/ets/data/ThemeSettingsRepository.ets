@@ -313,9 +313,9 @@ export function parseCustomThemeSnapshot(raw: string): CustomThemeSnapshot {
  * 存储键与上游 `constant/PreferKey.kt:9 const val themeMode = "themeMode"` 同名。
  */
 export class ThemeSettingsRepository {
-  private static readonly preferenceName: string = 'legado_theme';
+  private readonly preferenceName: string = 'legado_theme';
 
-  private static normalizeThemeMode(value: string): string {
+  private normalizeThemeMode(value: string): string {
     if (value === THEME_MODE_LIGHT || value === THEME_MODE_DARK) { return value; }
     return THEME_MODE_FOLLOW_SYSTEM;
   }
@@ -327,11 +327,11 @@ export class ThemeSettingsRepository {
    * 空串表示「用内置矢量图标」。这里不再校验文件是否存在：文件被外部清掉时
    * 渲染端按空串处理即可，读偏好时做 IO 会把启动路径拖慢。
    */
-  private static normalizeNavIconPath(value: string, fallback: string): string {
+  private normalizeNavIconPath(value: string, fallback: string): string {
     return value.length > 0 ? value : fallback;
   }
 
-  static async load(context: Context): Promise<ThemeSnapshot> {
+  async load(context: Context): Promise<ThemeSnapshot> {
     const defaults: ThemeSnapshot = {
       themeMode: THEME_MODE_FOLLOW_SYSTEM,
       paletteIndex: 0,
@@ -406,7 +406,7 @@ export class ThemeSettingsRepository {
       customTheme: defaultCustomThemeSnapshot()
     };
     try {
-      const store = await preferences.getPreferences(context, ThemeSettingsRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       const themeMode = await store.get('themeMode', defaults.themeMode);
       const paletteIndex = await store.get('paletteIndex', defaults.paletteIndex);
       const fontScale = await store.get('fontScale', defaults.fontScale);
@@ -481,7 +481,7 @@ export class ThemeSettingsRepository {
       const launcherIconId = await store.get('launcherIconId', defaults.launcherIconId);
       const customThemeRaw = await store.get('customTheme', '');
       return {
-        themeMode: typeof themeMode === 'string' ? ThemeSettingsRepository.normalizeThemeMode(themeMode) : defaults.themeMode,
+        themeMode: typeof themeMode === 'string' ? this.normalizeThemeMode(themeMode) : defaults.themeMode,
         paletteIndex: typeof paletteIndex === 'number' ? Math.max(THEME_PALETTE_MIN, Math.min(THEME_PALETTE_MAX, paletteIndex)) : defaults.paletteIndex,
         fontScale: typeof fontScale === 'number' ? normalizeFontScale(fontScale) : defaults.fontScale,
         showStatusBar: typeof showStatusBar === 'boolean' ? showStatusBar : defaults.showStatusBar,
@@ -585,29 +585,29 @@ export class ThemeSettingsRepository {
         bottomBarOpacity: normalizeBottomBarOpacity(
           typeof bottomBarOpacity === 'number' ? bottomBarOpacity : defaults.bottomBarOpacity),
         appFontPath: normalizeAppFontPath(typeof appFontPath === 'string' ? appFontPath : defaults.appFontPath),
-        navIconHome: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconHome: this.normalizeNavIconPath(
           typeof navIconHome === 'string' ? navIconHome : defaults.navIconHome, defaults.navIconHome),
-        navIconBookshelf: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconBookshelf: this.normalizeNavIconPath(
           typeof navIconBookshelf === 'string' ? navIconBookshelf : defaults.navIconBookshelf, defaults.navIconBookshelf),
-        navIconExplore: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconExplore: this.normalizeNavIconPath(
           typeof navIconExplore === 'string' ? navIconExplore : defaults.navIconExplore, defaults.navIconExplore),
-        navIconRss: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconRss: this.normalizeNavIconPath(
           typeof navIconRss === 'string' ? navIconRss : defaults.navIconRss, defaults.navIconRss),
-        navIconMy: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconMy: this.normalizeNavIconPath(
           typeof navIconMy === 'string' ? navIconMy : defaults.navIconMy, defaults.navIconMy),
-        navIconHomeSelected: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconHomeSelected: this.normalizeNavIconPath(
           typeof navIconHomeSelected === 'string' ? navIconHomeSelected : defaults.navIconHomeSelected,
           defaults.navIconHomeSelected),
-        navIconBookshelfSelected: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconBookshelfSelected: this.normalizeNavIconPath(
           typeof navIconBookshelfSelected === 'string' ? navIconBookshelfSelected : defaults.navIconBookshelfSelected,
           defaults.navIconBookshelfSelected),
-        navIconExploreSelected: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconExploreSelected: this.normalizeNavIconPath(
           typeof navIconExploreSelected === 'string' ? navIconExploreSelected : defaults.navIconExploreSelected,
           defaults.navIconExploreSelected),
-        navIconRssSelected: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconRssSelected: this.normalizeNavIconPath(
           typeof navIconRssSelected === 'string' ? navIconRssSelected : defaults.navIconRssSelected,
           defaults.navIconRssSelected),
-        navIconMySelected: ThemeSettingsRepository.normalizeNavIconPath(
+        navIconMySelected: this.normalizeNavIconPath(
           typeof navIconMySelected === 'string' ? navIconMySelected : defaults.navIconMySelected,
           defaults.navIconMySelected),
         launcherIconId: typeof launcherIconId === 'string' ? launcherIconId : defaults.launcherIconId,
@@ -624,18 +624,18 @@ export class ThemeSettingsRepository {
    * 首次启动时没有这条记录，`restoreOnboarding` 需要据此决定「用向导里选的值」还是「用已存的全局值」，
    * 否则每次冷启动都会把用户在主题设置页改过的值冲回向导里的旧值。
    */
-  static async hasStoredThemeMode(context: Context): Promise<boolean> {
+  async hasStoredThemeMode(context: Context): Promise<boolean> {
     try {
-      const store = await preferences.getPreferences(context, ThemeSettingsRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       return await store.has('themeMode');
     } catch (_) {
       return false;
     }
   }
 
-  static async save(context: Context, snapshot: ThemeSnapshot): Promise<void> {
-    const store = await preferences.getPreferences(context, ThemeSettingsRepository.preferenceName);
-    await store.put('themeMode', ThemeSettingsRepository.normalizeThemeMode(snapshot.themeMode));
+  async save(context: Context, snapshot: ThemeSnapshot): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put('themeMode', this.normalizeThemeMode(snapshot.themeMode));
     await store.put('paletteIndex', Math.max(THEME_PALETTE_MIN, Math.min(THEME_PALETTE_MAX, snapshot.paletteIndex)));
     await store.put('fontScale', normalizeFontScale(snapshot.fontScale));
     await store.put('showStatusBar', snapshot.showStatusBar);
@@ -697,30 +697,30 @@ export class ThemeSettingsRepository {
     await store.put('topBarOpacity', normalizeTopBarOpacity(snapshot.topBarOpacity));
     await store.put('bottomBarOpacity', normalizeBottomBarOpacity(snapshot.bottomBarOpacity));
     await store.put('appFontPath', normalizeAppFontPath(snapshot.appFontPath));
-    await store.put('navIconHome', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconHome, ''));
-    await store.put('navIconBookshelf', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconBookshelf, ''));
-    await store.put('navIconExplore', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconExplore, ''));
-    await store.put('navIconRss', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconRss, ''));
-    await store.put('navIconMy', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconMy, ''));
-    await store.put('navIconHomeSelected', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconHomeSelected, ''));
-    await store.put('navIconBookshelfSelected', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconBookshelfSelected, ''));
-    await store.put('navIconExploreSelected', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconExploreSelected, ''));
-    await store.put('navIconRssSelected', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconRssSelected, ''));
-    await store.put('navIconMySelected', ThemeSettingsRepository.normalizeNavIconPath(snapshot.navIconMySelected, ''));
+    await store.put('navIconHome', this.normalizeNavIconPath(snapshot.navIconHome, ''));
+    await store.put('navIconBookshelf', this.normalizeNavIconPath(snapshot.navIconBookshelf, ''));
+    await store.put('navIconExplore', this.normalizeNavIconPath(snapshot.navIconExplore, ''));
+    await store.put('navIconRss', this.normalizeNavIconPath(snapshot.navIconRss, ''));
+    await store.put('navIconMy', this.normalizeNavIconPath(snapshot.navIconMy, ''));
+    await store.put('navIconHomeSelected', this.normalizeNavIconPath(snapshot.navIconHomeSelected, ''));
+    await store.put('navIconBookshelfSelected', this.normalizeNavIconPath(snapshot.navIconBookshelfSelected, ''));
+    await store.put('navIconExploreSelected', this.normalizeNavIconPath(snapshot.navIconExploreSelected, ''));
+    await store.put('navIconRssSelected', this.normalizeNavIconPath(snapshot.navIconRssSelected, ''));
+    await store.put('navIconMySelected', this.normalizeNavIconPath(snapshot.navIconMySelected, ''));
     await store.put('launcherIconId', snapshot.launcherIconId);
     await store.put('customTheme', JSON.stringify(normalizeCustomThemeSnapshot(snapshot.customTheme)));
     await store.flush();
   }
 
   /** number 0/1/2（向导与主题页用的形态）转成上游的字符串三值。 */
-  static fromModeNumber(value: number): string {
+  fromModeNumber(value: number): string {
     if (value === 1) { return THEME_MODE_LIGHT; }
     if (value === 2) { return THEME_MODE_DARK; }
     return THEME_MODE_FOLLOW_SYSTEM;
   }
 
   /** 字符串三值转回 number 0/1/2，供仍是数字口径的界面使用。 */
-  static toModeNumber(value: string): number {
+  toModeNumber(value: string): number {
     if (value === THEME_MODE_LIGHT) { return 1; }
     if (value === THEME_MODE_DARK) { return 2; }
     return 0;

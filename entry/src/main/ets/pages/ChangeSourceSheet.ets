@@ -39,6 +39,7 @@ import { SPACE_12, SPACE_4, SPACE_8 } from '../components/UiTokens';
 import {
   BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM
 } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 @Component
 export struct ChangeSourceSheet {
@@ -121,8 +122,8 @@ export struct ChangeSourceSheet {
   private async loadSettings(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    await ChangeSourceSettingsRepository.load(context);
-    this.settings = copyChangeSourceSettings(ChangeSourceSettingsRepository.current());
+    await appContainer().changeSourceSettings.load(context);
+    this.settings = copyChangeSourceSettings(appContainer().changeSourceSettings.current());
   }
 
   /**
@@ -147,7 +148,7 @@ export struct ChangeSourceSheet {
     } else {
       return;
     }
-    this.settings = await ChangeSourceSettingsRepository.update(
+    this.settings = await appContainer().changeSourceSettings.update(
       context, (_current: ChangeSourceSettings) => next
     );
     // 上游 `:411-435` 四个 setter 改完都重新搜一遍，本地同样重跑候选搜索。
@@ -209,13 +210,13 @@ export struct ChangeSourceSheet {
     const title = this.book !== null ? this.book.title : '';
     const author = this.book !== null ? this.book.author : '';
     if (key === 'top') {
-      await BookScoreRepository.top(context, item.sourceUrl, title, author);
+      await appContainer().bookScore.top(context, item.sourceUrl, title, author);
     } else if (key === 'bottom') {
-      await BookScoreRepository.bottom(context, item.sourceUrl, title, author);
+      await appContainer().bookScore.bottom(context, item.sourceUrl, title, author);
     } else if (key === 'disable') {
-      await BookSourceRepository.disableOne(context, item.sourceUrl);
+      await appContainer().bookSource.disableOne(context, item.sourceUrl);
     } else if (key === 'delete') {
-      await BookSourceRepository.deleteOne(context, item.sourceUrl);
+      await appContainer().bookSource.deleteOne(context, item.sourceUrl);
     } else {
       return;
     }
@@ -232,13 +233,13 @@ export struct ChangeSourceSheet {
     if (context === undefined) { return; }
     const title = this.book !== null ? this.book.title : '';
     const author = this.book !== null ? this.book.author : '';
-    await BookScoreRepository.toggle(context, item.sourceUrl, title, author);
+    await appContainer().bookScore.toggle(context, item.sourceUrl, title, author);
     await this.runSearch();
   }
 
   /** 加载筛选面板需要的分组与书源清单（上游 `enabledGroups` / `enabledSources`）。 */
   private refreshScopeChoices(): void {
-    const all: BookSource[] = BookSourceRepository.getAll();
+    const all: BookSource[] = appContainer().bookSource.getAll();
     const groups: string[] = [];
     const sources: ScopeSourceChoice[] = [];
     for (const source of all) {
@@ -273,7 +274,7 @@ export struct ChangeSourceSheet {
     const raw: string = selection.isSourceScope
       ? encodeSources(scopeItems)
       : (selection.groupNames.length > 0 ? selection.groupNames.join(',') : '');
-    this.settings = await ChangeSourceSettingsRepository.update(
+    this.settings = await appContainer().changeSourceSettings.update(
       context, (current: ChangeSourceSettings) => {
         const next = copyChangeSourceSettings(current);
         next.searchScope = raw;
@@ -310,7 +311,7 @@ export struct ChangeSourceSheet {
     this.resultMessage = '';
     this.progressCompleted = 0;
     this.progressTotal = 0;
-    await BookSourceRepository.load(context);
+    await appContainer().bookSource.load(context);
     if (token.cancelled) { return; }
     const list = await ChangeSourceCoordinator.searchCandidates(
       this.book.title, this.book.author, this.book.origin ?? '', this.settings, this.book, false, false,

@@ -10,7 +10,7 @@ import { MobiImportResult } from './MobiEntities';
  */
 export class MobiRepository {
   /** 按文件头世代分派（G2）：KF8/AZW3 走骨架/片段拼装，KF6 走 pagebreak 分章；不建第二入口。 */
-  static async importFromUri(context: Context, uri: string, fileName: string,
+  async importFromUri(context: Context, uri: string, fileName: string,
     bookId: string): Promise<MobiImportResult> {
     const pdb = new PdbFile(uri);
     const info = MobiReader.readMobi(pdb);
@@ -20,18 +20,18 @@ export class MobiRepository {
     return Kf6Book.importFromUri(context, uri, fileName, bookId);
   }
 
-  static async debugMobi(context: Context, uri: string, stem: string): Promise<string> {
+  async debugMobi(context: Context, uri: string, stem: string): Promise<string> {
     const pdb = new PdbFile(uri);
     const info = MobiReader.readMobi(pdb);
     const data = MobiReader.buildDebugData(pdb, info, stem);
     const dir = `${context.filesDir}/mobi-debug`;
-    MobiRepository.ensureDirectory(dir);
-    MobiRepository.writeText(`${dir}/${stem}.meta.txt`, data.meta);
-    MobiRepository.writeBytes(`${dir}/${stem}.text.bin`, data.text);
+    this.ensureDirectory(dir);
+    this.writeText(`${dir}/${stem}.meta.txt`, data.meta);
+    this.writeBytes(`${dir}/${stem}.text.bin`, data.text);
     return dir;
   }
 
-  private static writeText(path: string, text: string): void {
+  private writeText(path: string, text: string): void {
     const file = fileIo.openSync(path,
       fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
@@ -41,7 +41,7 @@ export class MobiRepository {
     }
   }
 
-  private static writeBytes(path: string, bytes: Uint8Array): void {
+  private writeBytes(path: string, bytes: Uint8Array): void {
     const file = fileIo.openSync(path,
       fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
@@ -53,7 +53,7 @@ export class MobiRepository {
     }
   }
 
-  private static ensureDirectory(path: string): void {
+  private ensureDirectory(path: string): void {
     try {
       fileIo.mkdirSync(path, true);
     } catch (_) {

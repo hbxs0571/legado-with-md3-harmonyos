@@ -16,6 +16,7 @@ import {
 import { BookSourceRepository } from '../data/BookSourceRepository';
 import { CacheManager } from '../data/CacheManager';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
+import { appContainer } from '../di/AppContainer';
 
 export class BookSourceRuntimePersistenceImpl implements BookSourceRuntimePersistence {
   private readonly context: Context;
@@ -25,7 +26,7 @@ export class BookSourceRuntimePersistenceImpl implements BookSourceRuntimePersis
   }
 
   async getBookSource(bookSourceUrl: string): Promise<EngineBookSource | null> {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     for (const local of all) {
       if (local.bookSourceUrl === bookSourceUrl) {
         const engine = LegadoSourceMapper.fromLocal(local);
@@ -42,7 +43,7 @@ export class BookSourceRuntimePersistenceImpl implements BookSourceRuntimePersis
 
   async updateBookSourceLoginRuntime(bookSourceUrl: string, variable: string, loginHeader: string,
     loginInfo: string): Promise<void> {
-    const all = BookSourceRepository.getAll();
+    const all = appContainer().bookSource.getAll();
     const exists = all.some((r): boolean => r.bookSourceUrl === bookSourceUrl);
     if (!exists) {
       return;

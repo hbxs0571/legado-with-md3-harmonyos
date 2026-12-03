@@ -20,11 +20,11 @@ export interface RssStarImportOutcome {
  * 避免「恢复一份旧备份就把新数据删光」。
  */
 export class RssStarRepository {
-  private static saveQueue: Promise<void> = Promise.resolve();
-  private static cachedRules: RssStar[] = [];
+  private saveQueue: Promise<void> = Promise.resolve();
+  private cachedRules: RssStar[] = [];
 
   /** 从关系库读全表进缓存；读取失败时留空缓存，不让备份链路崩掉。 */
-  static async load(context: Context): Promise<RssStar[]> {
+  async load(context: Context): Promise<RssStar[]> {
     let rules: RssStar[] = [];
     try {
       rules = await RssStarDao.all(context);
@@ -32,13 +32,13 @@ export class RssStarRepository {
       console.error(`RSS 收藏读取失败：${error instanceof Error ? error.message : String(error)}`);
       rules = [];
     }
-    RssStarRepository.cachedRules = RssStarRepository.copyRules(rules);
-    return RssStarRepository.copyRules(RssStarRepository.cachedRules);
+    this.cachedRules = this.copyRules(rules);
+    return this.copyRules(this.cachedRules);
   }
 
   /** 取当前缓存快照，供备份与界面同步读取；缓存只在 load() 后非空。 */
-  static getAll(): RssStar[] {
-    return RssStarRepository.copyRules(RssStarRepository.cachedRules);
+  getAll(): RssStar[] {
+    return this.copyRules(this.cachedRules);
   }
 
   /**
@@ -47,7 +47,7 @@ export class RssStarRepository {
    * 上游备份走 GSON 序列化整个实体，13 个字段逐键输出、null 不输出；
    * 这里按上游 `RssStar.kt` 的字段声明序重建，再拼成数组（2 空格缩进对齐 GSON prettyPrinting）。
    */
-  static exportRules(rules: RssStar[]): string {
+  exportRules(rules: RssStar[]): string {
     if (rules.length === 0) { return '[]'; }
     const parts: string[] = [];
     for (let index = 0; index < rules.length; index++) {
@@ -61,13 +61,13 @@ export class RssStarRepository {
   }
 
   /** 合并导入：同主键覆盖、其余新增，非法主键计 skipped 后跳过。 */
-  static async importRules(context: Context, incoming: RssStar[]): Promise<RssStarImportOutcome> {
-    const next: RssStar[] = RssStarRepository.copyRules(RssStarRepository.cachedRules);
+  async importRules(context: Context, incoming: RssStar[]): Promise<RssStarImportOutcome> {
+    const next: RssStar[] = this.copyRules(this.cachedRules);
     let added = 0;
     let updated = 0;
     let skipped = 0;
     incoming.forEach((rule: RssStar) => {
-      if (!RssStarRepository.isRule(rule)) {
+      if (!this.isRule(rule)) {
         skipped += 1;
         return;
       }
@@ -83,34 +83,34 @@ export class RssStarRepository {
     if (added === 0 && updated === 0) {
       return { added: added, updated: updated, skipped: skipped };
     }
-    await RssStarRepository.save(context, next);
+    await this.save(context, next);
     return { added: added, updated: updated, skipped: skipped };
   }
 
   /** 整表写回：串行队列内 DELETE + 逐行 INSERT OR REPLACE，整体包在事务里。 */
-  static save(context: Context, rules: RssStar[]): Promise<RssStar[]> {
-    const operation = RssStarRepository.saveQueue.then(async (): Promise<RssStar[]> => {
+  save(context: Context, rules: RssStar[]): Promise<RssStar[]> {
+    const operation = this.saveQueue.then(async (): Promise<RssStar[]> => {
       try {
-        await RssStarRepository.replaceAll(context, rules);
+        await this.replaceAll(context, rules);
       } catch (error) {
         // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
         throw new Error(`RSS 收藏写入失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      RssStarRepository.cachedRules = RssStarRepository.copyRules(rules);
-      return RssStarRepository.copyRules(rules);
+      this.cachedRules = this.copyRules(rules);
+      return this.copyRules(rules);
     });
-    RssStarRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 整表重写；事务由 DAO 内部统一开，嵌套调用并入外层事务。 */
-  private static async replaceAll(context: Context, rules: RssStar[]): Promise<void> {
+  private async replaceAll(context: Context, rules: RssStar[]): Promise<void> {
     await RssStarDao.deleteAll(context);
     await RssStarDao.insert(context, rules);
   }
 
   /** 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。 */
-  private static copyRule(rule: RssStar): RssStar {
+  private copyRule(rule: RssStar): RssStar {
     return {
       origin: rule.origin,
       sort: rule.sort,
@@ -128,11 +128,11 @@ export class RssStarRepository {
     };
   }
 
-  private static copyRules(rules: RssStar[]): RssStar[] {
-    return rules.map((rule: RssStar) => RssStarRepository.copyRule(rule));
+  private copyRules(rules: RssStar[]): RssStar[] {
+    return rules.map((rule: RssStar) => this.copyRule(rule));
   }
 
-  private static isRule(value: RssStar): boolean {
+  private isRule(value: RssStar): boolean {
     return value !== null && value !== undefined && typeof value === 'object' && typeof value.origin === 'string' && value.origin.length > 0 && typeof value.link === 'string' && value.link.length > 0;
   }
 }

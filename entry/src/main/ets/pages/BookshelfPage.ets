@@ -67,6 +67,7 @@ import {
   AutoGroupPhase,
   AutoGroupPlan
 } from '../data/AutoGroupEngine';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 卡片式菜单的统一宽度，与详情页溢出菜单同口径。
@@ -557,7 +558,7 @@ export struct BookshelfPage {
     // 列表模式卡片会展示最新章节名与简介，这两个字段变化时也要让卡片重建。
     // 后两位是私密标记与当前锁定态（:325）：ArkUI 的 ForEach 在 key 不变时直接复用旧节点，
     // 把这两项漏在 key 外面，改「设为私密」或重启后解锁态变化都不会重画锁遮罩。
-    return `${book.id}_${book.chapterCount ?? ''}_${book.chapterIndex ?? 0}_${book.chapterProgress ?? 0}_${bookCoverMark(book)}_${BookRepository.isBodyMissing(book) ? 1 : 0}_${book.lastChapter}_${book.description ?? ''}_${book.isPrivate === true ? 1 : 0}_${this.isBookLocked(book) ? 1 : 0}`;
+    return `${book.id}_${book.chapterCount ?? ''}_${book.chapterIndex ?? 0}_${book.chapterProgress ?? 0}_${bookCoverMark(book)}_${appContainer().book.isBodyMissing(book) ? 1 : 0}_${book.lastChapter}_${book.description ?? ''}_${book.isPrivate === true ? 1 : 0}_${this.isBookLocked(book) ? 1 : 0}`;
   }
 
   /** A-22：底栏重复点「书架」→ 当前视图滚到首项（上游 animateScrollToItem(0)）。 */
@@ -649,7 +650,7 @@ export struct BookshelfPage {
     // 对齐上游：AppDatabase.kt:433 插入时 show = 0，BookGroupDao.kt:24 只取 show > 0，
     // 所以未手动打开前它不出现在页签上（此前本地是「有未分组书就无条件显示」）。
     if (this.isLocalNoneGroupVisible() && this.books.some((book: Book) => (book.groupNames ?? []).length === 0)) {
-      names.push(BookGroupRepository.LOCAL_NONE_GROUP_NAME);
+      names.push(appContainer().bookGroup.LOCAL_NONE_GROUP_NAME);
     }
     userGroups.filter((group: BookGroup) => group.show)
       .sort((left: BookGroup, right: BookGroup) => left.order - right.order)
@@ -671,7 +672,7 @@ export struct BookshelfPage {
   /** 「本地未分组」内置分组的当前显示态；库里缺这一行时按上游默认（false）处理。 */
   private isLocalNoneGroupVisible(): boolean {
     const builtin = this.groups.find((group: BookGroup) =>
-      group.groupId === BookGroupRepository.LOCAL_NONE_GROUP_ID);
+      group.groupId === appContainer().bookGroup.LOCAL_NONE_GROUP_ID);
     return builtin !== undefined && builtin.show;
   }
 
@@ -709,8 +710,8 @@ export struct BookshelfPage {
   private activeGroupId(): number {
     const name = this.activeFilter();
     if (name === '全部') { return -1; }
-    if (name === BookGroupRepository.LOCAL_NONE_GROUP_NAME) {
-      return BookGroupRepository.LOCAL_NONE_GROUP_ID;
+    if (name === appContainer().bookGroup.LOCAL_NONE_GROUP_NAME) {
+      return appContainer().bookGroup.LOCAL_NONE_GROUP_ID;
     }
     const group = this.groups.find((item: BookGroup) => item.groupName === name);
     return group !== undefined ? group.groupId : -1;
@@ -932,7 +933,7 @@ export struct BookshelfPage {
   /** 未读章节数角标文字：showUnread 且未读>0 才有值（上游 BookItem.kt:752）。 */
   private unreadTextOf(book: Book): string {
     if (!this.layout.showUnread) { return ''; }
-    const unread = BookRepository.unreadOf(book);
+    const unread = appContainer().book.unreadOf(book);
     return unread > 0 ? `${unread}` : '';
   }
 
@@ -990,7 +991,7 @@ export struct BookshelfPage {
   private authorLineOf(book: Book): string {
     const author = book.author.length > 0 ? book.author : '作者未知';
     if (this.layout.bookshelfLayoutCompact) {
-      const unread = BookRepository.unreadOf(book);
+      const unread = appContainer().book.unreadOf(book);
       return unread > 0 ? `${author} • ${unread}章未读` : author;
     }
     return author;
@@ -1568,7 +1569,7 @@ export struct BookshelfPage {
     if (this.privateEnabled !== true) { return false; }
     if (!this.privateVerifyOnOpenBook) { return false; }
     if (!isPrivateBook(book, this.privateGroupIds())) { return false; }
-    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
       // 读一下订阅到的授权集合，让 grant() 之后能触发重绘。
       const key = this.bookKey(book);
       const groupId = this.privateGroupIdOf(book);
@@ -1587,7 +1588,7 @@ export struct BookshelfPage {
     if (groupName === '全部' || groupName === '本地未分组') { return false; }
     const group = this.getUserGroups().find((item: BookGroup) => item.groupName === groupName);
     if (group === undefined || group.isPrivate !== true) { return false; }
-    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
       const granted = this.privateGrantedGroupIds.indexOf(group.groupId) >= 0;
       return !granted;
     }
@@ -1604,16 +1605,16 @@ export struct BookshelfPage {
   /** 能否直接弹系统生物验证框（上游 PrivateAccess.kt:70-72
    *  `canUseBiometricShortcut = biometricEnabled && biometricStatus == Available`）。 */
   private canUseBiometricShortcut(): boolean {
-    return PrivateAccessRepository.isBiometricEnabled() &&
-      PrivateAccessRepository.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
+    return appContainer().privateAccess.isBiometricEnabled() &&
+      appContainer().privateAccess.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
   }
 
   /** 解锁成功后的统一收尾：按解锁有效期授权并清空挂起目标（密码与生物两条路共用）。 */
   private completeUnlock(): void {
-    if (PrivateAccessRepository.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
-      PrivateAccessRepository.grant(this.pendingUnlockBookKey, this.pendingUnlockGroupId);
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+      appContainer().privateAccess.grant(this.pendingUnlockBookKey, this.pendingUnlockGroupId);
     } else {
-      PrivateAccessRepository.unlock();
+      appContainer().privateAccess.unlock();
     }
     this.closePasswordDialog();
     this.pendingUnlockGroupId = 0;
@@ -1635,7 +1636,7 @@ export struct BookshelfPage {
     // H-13：能弹系统生物验证框就先弹（上游 :865-869 → Screen:261-282）。
     // 取消/失败回落密码面板，与上游 onFallback → ShowOverlay(PrivatePassword(target)) 一致。
     if (this.canUseBiometricShortcut()) {
-      PrivateAccessRepository.authenticateBiometric(
+      appContainer().privateAccess.authenticateBiometric(
         () => { this.completeUnlock(); },
         (_message: string) => { this.openPasswordDialog(); }
       );
@@ -1648,7 +1649,7 @@ export struct BookshelfPage {
   private async submitPassword(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const ok = await PrivateAccessRepository.verifyPassword(context, this.passwordInput);
+    const ok = await appContainer().privateAccess.verifyPassword(context, this.passwordInput);
     if (!ok) {
       // 失败只报「密码错误」，不区分「没设过」与「不对」，避免泄露状态。
       // 上游走 snackbar（BookshelfViewModel.kt:872-887），这里先关框再提示，避免被对话框遮住。
@@ -1771,7 +1772,7 @@ export struct BookshelfPage {
   private getManageGroups(): BookGroup[] {
     const manage = this.getUserGroups();
     const builtin = this.groups.find((group: BookGroup) =>
-      group.groupId === BookGroupRepository.LOCAL_NONE_GROUP_ID);
+      group.groupId === appContainer().bookGroup.LOCAL_NONE_GROUP_ID);
     if (builtin !== undefined) { manage.unshift(builtin); }
     return manage;
   }
@@ -2312,7 +2313,7 @@ export struct BookshelfPage {
     }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const rules = await TagGroupRuleRepository.load(context);
+    const rules = await appContainer().tagGroupRule.load(context);
     const isNew = this.editingTagRuleId <= 0;
     if (isNew) {
       // 上游 id: Long = System.currentTimeMillis()，order 取当前条数。
@@ -2326,7 +2327,7 @@ export struct BookshelfPage {
         rules.push({ id: this.editingTagRuleId, pattern: pattern, groupName: name, order: rules.length });
       }
     }
-    await TagGroupRuleRepository.save(context, rules);
+    await appContainer().tagGroupRule.save(context, rules);
     this.showTagRuleEdit = false;
     await this.onApplyTagGroupRules();
   }
@@ -4787,7 +4788,7 @@ export struct BookshelfPage {
                     this.requestPrivateUnlock(this.privateGroupIdOf(book), this.bookKey(book));
                     return;
                   }
-                  if (BookRepository.isBodyMissing(book)) {
+                  if (appContainer().book.isBodyMissing(book)) {
                     this.onOpenBookInfo(book);
                   } else {
                     // 带上共享元素键：上游 BookshelfScreen.kt:1778 算完键后一路传到阅读页。

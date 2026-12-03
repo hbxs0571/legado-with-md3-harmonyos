@@ -76,27 +76,27 @@ export class VoicePoolRepository {
   // ===== voice_pools =====
 
   /** 上游 `getAll()`：按 groupId、order、名字排序。 */
-  static async getAll(context: Context): Promise<VoicePool[]> {
+  async getAll(context: Context): Promise<VoicePool[]> {
     return VoicePoolDao.getAll(context);
   }
 
   /** 上游 `getEnabled()`。 */
-  static async getEnabled(context: Context): Promise<VoicePool[]> {
+  async getEnabled(context: Context): Promise<VoicePool[]> {
     return VoicePoolDao.getEnabled(context);
   }
 
   /** 上游 `count()`。 */
-  static async count(context: Context): Promise<number> {
+  async count(context: Context): Promise<number> {
     return VoicePoolDao.count(context);
   }
 
   /** 上游 `getByName(name)`：名字有唯一索引，最多一条。 */
-  static async getByName(context: Context, name: string): Promise<VoicePool | undefined> {
+  async getByName(context: Context, name: string): Promise<VoicePool | undefined> {
     return VoicePoolDao.getByName(context, name);
   }
 
   /** 上游 `insertIgnore(pool)`：主键或名字冲突时静默跳过，返回是否真写入。 */
-  static async insertIgnore(context: Context, pool: VoicePool): Promise<boolean> {
+  async insertIgnore(context: Context, pool: VoicePool): Promise<boolean> {
     await VoicePoolDao.insertIgnore(context, pool);
     // ArkTS 的 `executeSql` 返回 void（上游 Room 的 `@Insert` 才回影响行数），
     // 「是否真写入」改由调用方复查名字判定（与改造前同一口径）。
@@ -104,27 +104,27 @@ export class VoicePoolRepository {
   }
 
   /** 上游 `insert(pool)`：REPLACE 语义。 */
-  static async insert(context: Context, pool: VoicePool): Promise<void> {
+  async insert(context: Context, pool: VoicePool): Promise<void> {
     await VoicePoolDao.insert(context, pool);
   }
 
   /** 上游 `@Update`：按主键整行覆盖。 */
-  static async update(context: Context, pool: VoicePool): Promise<void> {
+  async update(context: Context, pool: VoicePool): Promise<void> {
     await VoicePoolDao.update(context, pool);
   }
 
   /** 上游 `@Update` 批量版。 */
-  static async updatePools(context: Context, pools: VoicePool[]): Promise<void> {
+  async updatePools(context: Context, pools: VoicePool[]): Promise<void> {
     await VoicePoolDao.updatePools(context, pools);
   }
 
   /** 上游 `deleteById(id)`。 */
-  static async deleteById(context: Context, id: string): Promise<void> {
+  async deleteById(context: Context, id: string): Promise<void> {
     await VoicePoolDao.deleteById(context, id);
   }
 
   /** 上游 `setPoolSlot(id, groupId, order, now)`。 */
-  static async setPoolSlot(context: Context, id: string, groupId: string,
+  async setPoolSlot(context: Context, id: string, groupId: string,
     order: number, now: number): Promise<void> {
     await VoicePoolDao.setPoolSlot(context, id, groupId, order, now);
   }
@@ -132,32 +132,32 @@ export class VoicePoolRepository {
   // ===== voice_pool_members =====
 
   /** 上游 `getAllMembers()`。 */
-  static async getAllMembers(context: Context): Promise<VoicePoolMember[]> {
+  async getAllMembers(context: Context): Promise<VoicePoolMember[]> {
     return VoicePoolDao.getAllMembers(context);
   }
 
   /** 上游 `getMembers(poolId)`。 */
-  static async getMembers(context: Context, poolId: string): Promise<VoicePoolMember[]> {
+  async getMembers(context: Context, poolId: string): Promise<VoicePoolMember[]> {
     return VoicePoolDao.getMembers(context, poolId);
   }
 
   /** 上游 `insertMembers(members)`：IGNORE 语义，已存在的不动（保住启用位）。 */
-  static async insertMembers(context: Context, members: VoicePoolMember[]): Promise<void> {
+  async insertMembers(context: Context, members: VoicePoolMember[]): Promise<void> {
     await VoicePoolDao.insertMembers(context, members);
   }
 
   /** 上游 `removeMembers(poolId, voiceIds)`。 */
-  static async removeMembers(context: Context, poolId: string, voiceIds: string[]): Promise<void> {
+  async removeMembers(context: Context, poolId: string, voiceIds: string[]): Promise<void> {
     await VoicePoolDao.removeMembers(context, poolId, voiceIds);
   }
 
   /** 上游 `clearMembers(poolId)`。 */
-  static async clearMembers(context: Context, poolId: string): Promise<void> {
+  async clearMembers(context: Context, poolId: string): Promise<void> {
     await VoicePoolDao.clearMembers(context, poolId);
   }
 
   /** 上游 `setMemberEnabled(poolId, voiceId, enabled)`。 */
-  static async setMemberEnabled(context: Context, poolId: string, voiceId: string,
+  async setMemberEnabled(context: Context, poolId: string, voiceId: string,
     enabled: boolean): Promise<void> {
     await VoicePoolDao.setMemberEnabled(context, poolId, voiceId, enabled);
   }
@@ -167,51 +167,51 @@ export class VoicePoolRepository {
    * 读现有成员 → 求差集 → 删多余的、插缺的。
    * **既有成员的启用位保留，新成员默认启用**（靠 INSERT OR IGNORE + 只删不加改实现）。
    */
-  static async setMembers(context: Context, poolId: string, voiceIds: Set<string>): Promise<void> {
+  async setMembers(context: Context, poolId: string, voiceIds: Set<string>): Promise<void> {
     await VoicePoolDao.setMembers(context, poolId, voiceIds);
   }
 
   // ===== voice_pool_groups =====
 
   /** 上游 `getGroups()`：按 parentId、order、名字排序。 */
-  static async getGroups(context: Context): Promise<VoicePoolGroup[]> {
+  async getGroups(context: Context): Promise<VoicePoolGroup[]> {
     return VoicePoolDao.getGroups(context);
   }
 
   /** 上游 `getGroup(id)`。 */
-  static async getGroup(context: Context, id: string): Promise<VoicePoolGroup | undefined> {
+  async getGroup(context: Context, id: string): Promise<VoicePoolGroup | undefined> {
     return VoicePoolDao.getGroup(context, id);
   }
 
   /** 上游 `countChildren(parentId)`。 */
-  static async countChildren(context: Context, parentId: string): Promise<number> {
+  async countChildren(context: Context, parentId: string): Promise<number> {
     return VoicePoolDao.countChildren(context, parentId);
   }
 
   /** 上游 `insertGroupIgnore(group)`：同父下重名静默跳过，返回是否真写入。 */
-  static async insertGroupIgnore(context: Context, group: VoicePoolGroup): Promise<boolean> {
+  async insertGroupIgnore(context: Context, group: VoicePoolGroup): Promise<boolean> {
     await VoicePoolDao.insertGroupIgnore(context, group);
     // 同 insertIgnore：影响行数拿不到，返回 true 由调用方复查名字判定。
     return true;
   }
 
   /** 上游 `insertGroup(group)`：REPLACE 语义。 */
-  static async insertGroup(context: Context, group: VoicePoolGroup): Promise<void> {
+  async insertGroup(context: Context, group: VoicePoolGroup): Promise<void> {
     await VoicePoolDao.insertGroup(context, group);
   }
 
   /** 上游 `updateGroups(groups)`（@Update 批量）。 */
-  static async updateGroups(context: Context, groups: VoicePoolGroup[]): Promise<void> {
+  async updateGroups(context: Context, groups: VoicePoolGroup[]): Promise<void> {
     await VoicePoolDao.updateGroups(context, groups);
   }
 
   /** 上游 `deleteGroupById(id)`。 */
-  static async deleteGroupById(context: Context, id: string): Promise<void> {
+  async deleteGroupById(context: Context, id: string): Promise<void> {
     await VoicePoolDao.deleteGroupById(context, id);
   }
 
   /** 上游 `setGroupParent(id, parentId, now)`。 */
-  static async setGroupParent(context: Context, id: string, parentId: string,
+  async setGroupParent(context: Context, id: string, parentId: string,
     now: number): Promise<void> {
     await VoicePoolDao.setGroupParent(context, id, parentId, now);
   }
@@ -223,7 +223,7 @@ export class VoicePoolRepository {
    * 槽位类型在仓储侧是 `PoolSlot`（`groupId`）/ `GroupSlot`（`parentId`），
    * DAO 侧统一成 `SlotRow.parentId`，在这里转换。
    */
-  static async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[],
+  async saveSlots(context: Context, poolSlots: PoolSlot[], groupSlots: GroupSlot[],
     now: number): Promise<void> {
     const poolRows: SlotRow[] = [];
     for (const slot of poolSlots) {

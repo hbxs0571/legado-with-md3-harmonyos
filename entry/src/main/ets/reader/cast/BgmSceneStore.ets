@@ -5,6 +5,7 @@ import { BgmPoolStore } from './BgmPoolStore';
 import { BgmTrack } from '../../data/BgmPoolRepository';
 import { Book } from '../../model/Book';
 import { BookRepository } from '../../data/BookRepository';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 正文背景音乐场景标记的读写出口，逐条对齐上游
@@ -102,7 +103,7 @@ export class BgmSceneStore {
 
   /** 本章全部标记（按段落序号升序）。 */
   static async marks(context: Context, bookUrl: string, chapterIndex: number): Promise<BgmSceneMark[]> {
-    return BgmSceneRepository.getChapter(context, bookUrl, chapterIndex);
+    return appContainer().bgmScene.getChapter(context, bookUrl, chapterIndex);
   }
 
   /**
@@ -111,7 +112,7 @@ export class BgmSceneStore {
    */
   static async labelsForChapter(context: Context, bookUrl: string,
     chapterIndex: number): Promise<Map<number, [string, string]>> {
-    const marks = await BgmSceneRepository.getChapter(context, bookUrl, chapterIndex);
+    const marks = await appContainer().bgmScene.getChapter(context, bookUrl, chapterIndex);
     const result: Map<number, [string, string]> = new Map<number, [string, string]>();
     for (let index = 0; index < marks.length; index++) {
       const mark = marks[index];
@@ -126,7 +127,7 @@ export class BgmSceneStore {
   /** 段前胶囊要显示的当前值（没有标记给 undefined）。 */
   static async markAt(context: Context, bookUrl: string, chapterIndex: number,
     ordinal: number): Promise<BgmSceneMark | undefined> {
-    const marks = await BgmSceneRepository.getChapter(context, bookUrl, chapterIndex);
+    const marks = await appContainer().bgmScene.getChapter(context, bookUrl, chapterIndex);
     for (let index = 0; index < marks.length; index++) {
       const mark = marks[index];
       if (mark !== undefined && mark.paragraphOrdinal === ordinal) {
@@ -145,7 +146,7 @@ export class BgmSceneStore {
    */
   static async overview(context: Context, book: Book, chapterIndex: number,
     chapterTitle: string): Promise<BgmOverviewRow[]> {
-    const all = await BgmSceneRepository.getChapter(context, book.id, chapterIndex);
+    const all = await appContainer().bgmScene.getChapter(context, book.id, chapterIndex);
     const marked: BgmSceneMark[] = [];
     for (let index = 0; index < all.length; index++) {
       const mark = all[index];
@@ -197,7 +198,7 @@ export class BgmSceneStore {
     const result: Map<number, string> = new Map<number, string>();
     let content = '';
     try {
-      content = await BookRepository.readChapter(book, chapterTitle, chapterIndex);
+      content = await appContainer().book.readChapter(book, chapterTitle, chapterIndex);
     } catch (error) {
       // 章节正文读不到时 preview 留空，池/曲目/音量照样能看能改（上游 `?: return emptyMap()`）。
       return result;
@@ -241,13 +242,13 @@ export class BgmSceneStore {
       createdAt: existing !== undefined ? existing.createdAt : now,
       updatedAt: now
     };
-    await BgmSceneRepository.put(context, mark);
+    await appContainer().bgmScene.put(context, mark);
     BgmSceneStore.version += 1;
   }
 
   static async clear(context: Context, bookUrl: string, chapterIndex: number,
     ordinal: number): Promise<void> {
-    await BgmSceneRepository.delete(context, bookUrl, chapterIndex, ordinal);
+    await appContainer().bgmScene.delete(context, bookUrl, chapterIndex, ordinal);
     BgmSceneStore.version += 1;
   }
 
@@ -257,7 +258,7 @@ export class BgmSceneStore {
    * 弹层都靠 `version` 判断「手上的还是不是新的」。
    */
   static async clearChapter(context: Context, bookUrl: string, chapterIndex: number): Promise<void> {
-    await BgmSceneRepository.deleteChapter(context, bookUrl, chapterIndex);
+    await appContainer().bgmScene.deleteChapter(context, bookUrl, chapterIndex);
     BgmSceneStore.version += 1;
   }
 
@@ -362,7 +363,7 @@ export class BgmSceneStore {
   /** 朗读时用当前段落序号找「最近一个不晚于它的标记」，跨章延续由调用方负责。 */
   static async activeMark(context: Context, bookUrl: string, chapterIndex: number,
     ordinal: number): Promise<BgmSceneMark | undefined> {
-    const marks = await BgmSceneRepository.getChapter(context, bookUrl, chapterIndex);
+    const marks = await appContainer().bgmScene.getChapter(context, bookUrl, chapterIndex);
     let found: BgmSceneMark | undefined = undefined;
     for (let index = 0; index < marks.length; index++) {
       const mark = marks[index];

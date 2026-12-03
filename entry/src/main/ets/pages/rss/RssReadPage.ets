@@ -36,6 +36,7 @@ import {
   rssRedirectPolicyTitle
 } from '../../bookSource/RssRedirectPolicy';
 import { AppLog } from '../../lib/AppLog';
+import { appContainer } from '../../di/AppContainer';
 
 /** 上游 `BLANK_HTML`。 */
 const BLANK_HTML: string = 'about:blank';
@@ -174,8 +175,8 @@ export struct RssReadPage {
       this.loadError = '缺少订阅源';
       return;
     }
-    RssSourceRepository.load(context).then(() => {
-      const all: RssSource[] = RssSourceRepository.getAll();
+    appContainer().rssSource.load(context).then(() => {
+      const all: RssSource[] = appContainer().rssSource.getAll();
       let found: RssSource | undefined = undefined;
       for (let index = 0; index < all.length; index++) {
         if (all[index].sourceUrl === this.origin) {
@@ -238,7 +239,7 @@ export struct RssReadPage {
     if (context === undefined) {
       return;
     }
-    RssArticleRepository.findByLink(context, this.origin, this.link)
+    appContainer().rssArticle.findByLink(context, this.origin, this.link)
       .then((stored: RssArticle | undefined) => {
         if (stored === undefined) {
           // 库里没有：造临时文章，走正文规则或直接加载。
@@ -304,7 +305,7 @@ export struct RssReadPage {
           if (article.description !== undefined) { updated.description = article.description; }
           if (article.image !== undefined) { updated.image = article.image; }
           if (article.variable !== undefined) { updated.variable = article.variable; }
-          RssArticleRepository.update(context, updated)
+          appContainer().rssArticle.update(context, updated)
             .catch((error: Error) => AppLog.put('RSS 正文回写失败', error));
         }
         this.content = this.clHtml(body);
@@ -465,7 +466,7 @@ export struct RssReadPage {
     // RssArticle 的这两列可空（上游 Room 列可空），RssReadRecord 用 undefined 表示没有。
     if (article.image !== undefined && article.image !== null) { record.image = article.image; }
     if (article.pubDate !== undefined && article.pubDate !== null) { record.pubDate = article.pubDate; }
-    RssReadRecordRepository.upsertRecord(context, record)
+    appContainer().rssReadRecord.upsertRecord(context, record)
       .then(() => { this.starred = true; })
       .catch((error: Error) => AppLog.put('RSS 收藏失败', error));
   }
@@ -544,7 +545,7 @@ export struct RssReadPage {
     if (context === undefined) {
       return;
     }
-    const all: RssSource[] = RssSourceRepository.getAll();
+    const all: RssSource[] = appContainer().rssSource.getAll();
     const next: RssSource[] = [];
     for (let index = 0; index < all.length; index++) {
       const item = all[index];
@@ -554,11 +555,11 @@ export struct RssReadPage {
       }
       // 批1 结构对齐后 redirectPolicy 是 rssSources 的独立列，直接改这一列，
       // 其余 44 列原样带过去（逐字段复制必须写全，否则会被写成列默认值）。
-      const updated: RssSource = RssSourceRepository.copyRule(item);
+      const updated: RssSource = appContainer().rssSource.copyRule(item);
       updated.redirectPolicy = policy;
       next.push(updated);
     }
-    RssSourceRepository.save(context, next)
+    appContainer().rssSource.save(context, next)
       .then(() => { this.toast('重定向策略已更新'); })
       .catch((error: Error) => AppLog.put('RSS 重定向策略保存失败', error));
   }

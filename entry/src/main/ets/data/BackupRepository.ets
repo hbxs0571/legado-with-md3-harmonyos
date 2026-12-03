@@ -485,31 +485,98 @@ function parseKeyboardAssists(text: string): KeyboardAssist[] {
 }
 
 export class BackupRepository {
-  private static readonly preferenceName: string = 'legado_android_backup_options';
-  private static readonly maximumCompressedBytes: number = 64 * 1024 * 1024;
-  private static readonly maximumExpandedBytes: number = 256 * 1024 * 1024;
-  private static readonly maximumArchiveEntries: number = 2000;
-  private static readonly maximumJsonTextBytes: number = 32 * 1024 * 1024;
-  private static readonly legacyDirectoryName: string = 'android-backup-entries';
-  private static readonly alwaysIgnoredPreferenceKeys: Set<string> = new Set<string>([
+  private readonly themeSettings: ThemeSettingsRepository;
+  private readonly bookGroup: BookGroupRepository;
+  private readonly book: BookRepository;
+  private readonly bookSource: BookSourceRepository;
+  private readonly rssSource: RssSourceRepository;
+  private readonly rssStar: RssStarRepository;
+  private readonly ruleSub: RuleSubRepository;
+  private readonly server: ServerRepository;
+  private readonly keyboardAssist: KeyboardAssistRepository;
+  private readonly coverSettings: CoverSettingsRepository;
+  private readonly privateAccess: PrivateAccessRepository;
+  private readonly replaceRule: ReplaceRuleRepository;
+  private readonly txtTocRule: TxtTocRuleRepository;
+  private readonly readerHighlightRule: ReaderHighlightRuleRepository;
+  private readonly dictRule: DictRuleRepository;
+  private readonly homepageModule: HomepageModuleRepository;
+  private readonly homepageCustomSet: HomepageCustomSetRepository;
+  private readonly highlightTagRule: HighlightTagRuleRepository;
+  private readonly tagGroupRule: TagGroupRuleRepository;
+  private readonly readerBookmark: ReaderBookmarkRepository;
+  private readonly readerMarking: ReaderMarkingRepository;
+  private readonly searchKeyword: SearchKeywordRepository;
+  private readonly readRecord: ReadRecordRepository;
+  private readonly coverRule: CoverRuleRepository;
+  private readonly appLocale: AppLocaleRepository;
+  private readonly readAloudSettings: ReadAloudSettingsRepository;
+  private readonly httpTts: HttpTtsRepository;
+  private readonly readAloudVoice: ReadAloudVoiceRepository;
+  private readonly epub: EpubRepository;
+  private readonly readerSettings: ReaderSettingsRepository;
+  private readonly bookshelfLayout: BookshelfLayoutRepository;
+
+  /** 构造注入：依赖由 `di/AppContainer` 装配（对齐上游 Koin `single { XxxRepository(get()) }`）。 */
+  constructor(themeSettings: ThemeSettingsRepository, bookGroup: BookGroupRepository, book: BookRepository, bookSource: BookSourceRepository, rssSource: RssSourceRepository, rssStar: RssStarRepository, ruleSub: RuleSubRepository, server: ServerRepository, keyboardAssist: KeyboardAssistRepository, coverSettings: CoverSettingsRepository, privateAccess: PrivateAccessRepository, replaceRule: ReplaceRuleRepository, txtTocRule: TxtTocRuleRepository, readerHighlightRule: ReaderHighlightRuleRepository, dictRule: DictRuleRepository, homepageModule: HomepageModuleRepository, homepageCustomSet: HomepageCustomSetRepository, highlightTagRule: HighlightTagRuleRepository, tagGroupRule: TagGroupRuleRepository, readerBookmark: ReaderBookmarkRepository, readerMarking: ReaderMarkingRepository, searchKeyword: SearchKeywordRepository, readRecord: ReadRecordRepository, coverRule: CoverRuleRepository, appLocale: AppLocaleRepository, readAloudSettings: ReadAloudSettingsRepository, httpTts: HttpTtsRepository, readAloudVoice: ReadAloudVoiceRepository, epub: EpubRepository, readerSettings: ReaderSettingsRepository, bookshelfLayout: BookshelfLayoutRepository) {
+    this.themeSettings = themeSettings;
+    this.bookGroup = bookGroup;
+    this.book = book;
+    this.bookSource = bookSource;
+    this.rssSource = rssSource;
+    this.rssStar = rssStar;
+    this.ruleSub = ruleSub;
+    this.server = server;
+    this.keyboardAssist = keyboardAssist;
+    this.coverSettings = coverSettings;
+    this.privateAccess = privateAccess;
+    this.replaceRule = replaceRule;
+    this.txtTocRule = txtTocRule;
+    this.readerHighlightRule = readerHighlightRule;
+    this.dictRule = dictRule;
+    this.homepageModule = homepageModule;
+    this.homepageCustomSet = homepageCustomSet;
+    this.highlightTagRule = highlightTagRule;
+    this.tagGroupRule = tagGroupRule;
+    this.readerBookmark = readerBookmark;
+    this.readerMarking = readerMarking;
+    this.searchKeyword = searchKeyword;
+    this.readRecord = readRecord;
+    this.coverRule = coverRule;
+    this.appLocale = appLocale;
+    this.readAloudSettings = readAloudSettings;
+    this.httpTts = httpTts;
+    this.readAloudVoice = readAloudVoice;
+    this.epub = epub;
+    this.readerSettings = readerSettings;
+    this.bookshelfLayout = bookshelfLayout;
+  }
+
+  private readonly preferenceName: string = 'legado_android_backup_options';
+  private readonly maximumCompressedBytes: number = 64 * 1024 * 1024;
+  private readonly maximumExpandedBytes: number = 256 * 1024 * 1024;
+  private readonly maximumArchiveEntries: number = 2000;
+  private readonly maximumJsonTextBytes: number = 32 * 1024 * 1024;
+  private readonly legacyDirectoryName: string = 'android-backup-entries';
+  private readonly alwaysIgnoredPreferenceKeys: Set<string> = new Set<string>([
     'defaultCover', 'defaultCoverDark', 'backupUri', 'defaultBookTreeUri', 'webDavDeviceName',
     'launcherIcon', 'bitmapCacheSize', 'webServiceWakeLock', 'readAloudWakeLock', 'audioPlayWakeLock',
     'PASSWORD', 'MIGRATED_TO_SETTINGS', 'PRIVATE_PASSWORD_SALT', 'PRIVATE_PASSWORD_VERIFIER',
     'PRIVATE_BIOMETRIC_ENABLED', 'PRIVATE_BIOMETRIC_ENVELOPE', 'PRIVATE_BIOMETRIC_IV'
   ]);
   /** 透传缓存专用 preferences store，与 ignoreLists 分仓，避免互相污染。 */
-  private static readonly passthroughPreferenceName: string = 'legado_backup_passthrough';
-  private static readonly passthroughCacheKey: string = 'androidConfigPassthrough';
+  private readonly passthroughPreferenceName: string = 'legado_backup_passthrough';
+  private readonly passthroughCacheKey: string = 'androidConfigPassthrough';
   /** 透传缓存业务闸门：2000 键 / 1 MB（preferences 单值上限 16 MB，按业务量自设，字符串长度近似字节）。 */
-  private static readonly maximumPassthroughKeys: number = 2000;
-  private static readonly maximumPassthroughBytes: number = 1024 * 1024;
+  private readonly maximumPassthroughKeys: number = 2000;
+  private readonly maximumPassthroughBytes: number = 1024 * 1024;
   /**
    * 已知写出键集 = upsertAndroidPreference 的 91 个 config.xml 字面量键
    * + coverSettingsToAndroid 的 14 个封面键 = 105 键（两集合无交集）。
    * 做成常量数组，不「遍历 XML 看有没有」：那份 XML 是 copyPreservedEntries 带进来的，
    * 会出现「上次写过所以这次跳过」，一旦用户删了某项就永远写不回去。
    */
-  private static readonly writtenPreferenceKeys: Set<string> = new Set<string>([
+  private readonly writtenPreferenceKeys: Set<string> = new Set<string>([
     'adaptSpecialStyle', 'autoChangeSource', 'autoSuggestDayNight', 'auto_refresh', 'bookGroupStyle',
     'bookmarkBadgeImage', 'bookmarkBadgeSize', 'bookshelfCardColor', 'bookshelfCardColorDark',
     'bookshelfCoverShadow', 'bookshelfFolderLayoutGridLandscape', 'bookshelfFolderLayoutGridPortrait', 'bookshelfFolderLayoutListLandscape',
@@ -567,7 +634,7 @@ export class BackupRepository {
    * 写出前用 coverColorToAndroidInt 转 int（单独标一种，不与 int 混用）。
    * 本地 128 个自有键与 PreferKey 零撞名，故判据只需「在不在本表里」。
    */
-  private static readonly missingPreferenceTypes: Map<string, string> = new Map<string, string>([
+  private readonly missingPreferenceTypes: Map<string, string> = new Map<string, string>([
     ['shareLayout', 'boolean'], ['hideStatusBar', 'boolean'], ['hideNavigationBar', 'boolean'],
     ['readMenuFloatingBottomBar', 'boolean'], ['readMenuBottomBarLiquidGlassButtons', 'boolean'], ['readMenuTopBarTitleCapsule', 'boolean'],
     ['readMenuTopBarLiquidGlassButtons', 'boolean'], ['readMenuTopBarMergeButtons', 'boolean'], ['showTitleBarIcons', 'boolean'],
@@ -606,7 +673,7 @@ export class BackupRepository {
     ['backgroundImageNight', 'string'], ['keep_light', 'string'], ['titleBarCustomIcons', 'string'],
     ['readMenuCustomIcons', 'string']
   ]);
-  private static readonly preferenceKeysByCategory: AndroidPreferenceKeyGroups = {
+  private readonly preferenceKeysByCategory: AndroidPreferenceKeyGroups = {
     // 与上游 BackupConfig.kt:197-262 的 readPrefKeys 逐键一致（60 个）。
     // 上游 keyIsNotIgnore(:413) 对不在任何类别数组里的键落 else -> true，「取消该类别勾选」
     // 并不影响它们；这类键不能收进本数组，否则本地取消勾选会剔掉上游不剔的键。
@@ -684,7 +751,7 @@ export class BackupRepository {
     showRss: ['showRss'],
     threadCount: ['threadCount']
   };
-  private static readonly fileNames: string[] = [
+  private readonly fileNames: string[] = [
     'bookshelf.json', 'bookmark.json', 'bookMarking.json', 'bookGroup.json', 'bookSource.json',
     'rssSources.json', 'rssStar.json', 'replaceRule.json', 'readRecord.json',
     'readRecordDetail.json', 'readRecordSession.json', 'searchHistory.json', 'sourceSub.json',
@@ -694,16 +761,16 @@ export class BackupRepository {
     'readConfig.json', 'shareReadConfig.json', 'themeConfig.json', 'coverRule.json', 'config.xml'
   ];
 
-  private static readonly categoryOptions: BackupCategoryOption[] = [
+  private readonly categoryOptions: BackupCategoryOption[] = [
     { key: 'localBook', title: '本地书架记录', files: ['bookshelf.json'] },
-    { key: 'readConfig', title: '阅读配置', files: ['readConfig.json', 'shareReadConfig.json', 'config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.readConfig },
-    { key: 'themeMode', title: '深色模式', files: ['config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.themeMode },
-    { key: 'themeConfig', title: '主题配置', files: ['themeConfig.json', 'config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.themeConfig },
-    { key: 'coverConfig', title: '封面配置', files: ['coverRule.json', 'config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.coverConfig },
-    { key: 'bookshelfLayout', title: '书架布局', files: ['config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.bookshelfLayout },
-    { key: 'showRss', title: '显示订阅', files: ['config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.showRss },
-    { key: 'threadCount', title: '线程数', files: ['config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.threadCount },
-    { key: 'mangaConfig', title: '漫画配置', files: ['config.xml'], preferenceKeys: BackupRepository.preferenceKeysByCategory.mangaConfig },
+    { key: 'readConfig', title: '阅读配置', files: ['readConfig.json', 'shareReadConfig.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.readConfig },
+    { key: 'themeMode', title: '深色模式', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.themeMode },
+    { key: 'themeConfig', title: '主题配置', files: ['themeConfig.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.themeConfig },
+    { key: 'coverConfig', title: '封面配置', files: ['coverRule.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.coverConfig },
+    { key: 'bookshelfLayout', title: '书架布局', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.bookshelfLayout },
+    { key: 'showRss', title: '显示订阅', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.showRss },
+    { key: 'threadCount', title: '线程数', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.threadCount },
+    { key: 'mangaConfig', title: '漫画配置', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.mangaConfig },
     { key: 'bookmark', title: '书签、划线与笔记', files: ['bookmark.json', 'bookMarking.json'] },
     { key: 'bookGroup', title: '书架分组', files: ['bookGroup.json'] },
     { key: 'bookSource', title: '书源', files: ['bookSource.json'] },
@@ -725,8 +792,8 @@ export class BackupRepository {
     { key: 'server', title: '服务器配置', files: ['servers.json'] }
   ];
 
-  static categoryOptionsList(): BackupCategoryOption[] {
-    return BackupRepository.categoryOptions;
+  categoryOptionsList(): BackupCategoryOption[] {
+    return this.categoryOptions;
   }
 
   /**
@@ -735,11 +802,11 @@ export class BackupRepository {
    * 上游 `AppShellSettings.kt:4` 存的就是字符串 `"0"`/`"1"`/`"2"`，直接原样写；
    * 万一拿到的是旧口径的 number（向导早期版本存过 0/1/2），按同一映射换算，不写出非法值。
    */
-  private static normalizeThemeModeForBackup(value: string): string {
+  private normalizeThemeModeForBackup(value: string): string {
     if (value === '1' || value === '2' || value === '0') { return value; }
     const numeric = Number(value);
-    if (Number.isFinite(numeric)) { return ThemeSettingsRepository.fromModeNumber(numeric); }
-    return ThemeSettingsRepository.fromModeNumber(0);
+    if (Number.isFinite(numeric)) { return this.themeSettings.fromModeNumber(numeric); }
+    return this.themeSettings.fromModeNumber(0);
   }
 
   /**
@@ -748,13 +815,13 @@ export class BackupRepository {
    * 与上游 `BackupConfig.keyIsNotIgnore` 对齐：`themeMode` 属于 `themeMode` 类别，
    * 该类被忽略时整键不恢复（返回 undefined，调用方保留当前值）。
    */
-  private static restoreThemeMode(
+  private restoreThemeMode(
     directory: string,
     scope: BackupIgnoreScope
   ): string | undefined {
-    if (BackupRepository.isCategoryIgnored('themeMode', scope)) { return undefined; }
+    if (this.isCategoryIgnored('themeMode', scope)) { return undefined; }
     const path = `${directory}/config.xml`;
-    const raw = BackupRepository.readXmlString(path, 'themeMode');
+    const raw = this.readXmlString(path, 'themeMode');
     if (raw === undefined) { return undefined; }
     const trimmed = raw.trim();
     if (trimmed === '0' || trimmed === '1' || trimmed === '2') { return trimmed; }
@@ -767,40 +834,40 @@ export class BackupRepository {
    * 上游 `BackupConfig.keyIsNotIgnore` 对 `showRss` 是单键门控；本地按类别整组剔键，
    * 勾了忽略（或归档里根本没有该键）就返回 undefined，让调用方保留当前值，不硬造默认值。
    */
-  private static restoreShowRss(
+  private restoreShowRss(
     directory: string,
     scope: BackupIgnoreScope
   ): boolean | undefined {
-    if (BackupRepository.isCategoryIgnored('showRss', scope)) { return undefined; }
-    return BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'showRss');
+    if (this.isCategoryIgnored('showRss', scope)) { return undefined; }
+    return this.readXmlBoolean(`${directory}/config.xml`, 'showRss');
   }
 
-  private static preferenceKeysForCategory(key: string): string[] | undefined {
-    if (key === 'readConfig') { return BackupRepository.preferenceKeysByCategory.readConfig; }
-    if (key === 'themeConfig') { return BackupRepository.preferenceKeysByCategory.themeConfig; }
-    if (key === 'bookshelfLayout') { return BackupRepository.preferenceKeysByCategory.bookshelfLayout; }
-    if (key === 'mangaConfig') { return BackupRepository.preferenceKeysByCategory.mangaConfig; }
-    if (key === 'coverConfig') { return BackupRepository.preferenceKeysByCategory.coverConfig; }
-    if (key === 'themeMode') { return BackupRepository.preferenceKeysByCategory.themeMode; }
-    if (key === 'showRss') { return BackupRepository.preferenceKeysByCategory.showRss; }
-    if (key === 'threadCount') { return BackupRepository.preferenceKeysByCategory.threadCount; }
+  private preferenceKeysForCategory(key: string): string[] | undefined {
+    if (key === 'readConfig') { return this.preferenceKeysByCategory.readConfig; }
+    if (key === 'themeConfig') { return this.preferenceKeysByCategory.themeConfig; }
+    if (key === 'bookshelfLayout') { return this.preferenceKeysByCategory.bookshelfLayout; }
+    if (key === 'mangaConfig') { return this.preferenceKeysByCategory.mangaConfig; }
+    if (key === 'coverConfig') { return this.preferenceKeysByCategory.coverConfig; }
+    if (key === 'themeMode') { return this.preferenceKeysByCategory.themeMode; }
+    if (key === 'showRss') { return this.preferenceKeysByCategory.showRss; }
+    if (key === 'threadCount') { return this.preferenceKeysByCategory.threadCount; }
     return undefined;
   }
 
-  static async loadIgnoreLists(context: Context): Promise<BackupIgnoreLists> {
+  async loadIgnoreLists(context: Context): Promise<BackupIgnoreLists> {
     const defaults: BackupIgnoreLists = { restoreIgnore: [], backupIgnore: [], dbIgnore: [], backupDbIgnore: [] };
     try {
-      const store = await preferences.getPreferences(context, BackupRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       // 四份分别落在与上游同名的四个偏好键上（上游写四个 json 文件，见 BackupConfig.kt:41-67）。
       const restoreValue = await store.get('restoreIgnore', '');
       const backupValue = await store.get('backupIgnore', '');
       const dbValue = await store.get('dbIgnore', '');
       const backupDbValue = await store.get('backupDbIgnore', '');
       return {
-        restoreIgnore: typeof restoreValue === 'string' ? BackupRepository.parseIgnoreList(restoreValue) : [],
-        backupIgnore: typeof backupValue === 'string' ? BackupRepository.parseIgnoreList(backupValue) : [],
-        dbIgnore: typeof dbValue === 'string' ? BackupRepository.parseIgnoreList(dbValue) : [],
-        backupDbIgnore: typeof backupDbValue === 'string' ? BackupRepository.parseIgnoreList(backupDbValue) : []
+        restoreIgnore: typeof restoreValue === 'string' ? this.parseIgnoreList(restoreValue) : [],
+        backupIgnore: typeof backupValue === 'string' ? this.parseIgnoreList(backupValue) : [],
+        dbIgnore: typeof dbValue === 'string' ? this.parseIgnoreList(dbValue) : [],
+        backupDbIgnore: typeof backupDbValue === 'string' ? this.parseIgnoreList(backupDbValue) : []
       };
     } catch (error) {
       console.error(`[BackupRepository] 读取忽略名单失败: ${error}`);
@@ -808,8 +875,8 @@ export class BackupRepository {
     }
   }
 
-  static async saveIgnoreLists(context: Context, value: BackupIgnoreLists): Promise<void> {
-    const store = await preferences.getPreferences(context, BackupRepository.preferenceName);
+  async saveIgnoreLists(context: Context, value: BackupIgnoreLists): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
     await store.put('restoreIgnore', value.restoreIgnore.join('\n'));
     await store.put('backupIgnore', value.backupIgnore.join('\n'));
     await store.put('dbIgnore', value.dbIgnore.join('\n'));
@@ -821,7 +888,7 @@ export class BackupRepository {
    * 取某一侧生效的忽略名单：备份侧取 backupIgnore/backupDbIgnore，恢复侧取 restoreIgnore/dbIgnore。
    * 对应上游 BackupConfig.keyIsNotIgnore(key, isBackup) 与 dbIsNotIgnored(key, isBackup) 的两支。
    */
-  static ignoreScopeOf(lists: BackupIgnoreLists, backupSide: boolean): BackupIgnoreScope {
+  ignoreScopeOf(lists: BackupIgnoreLists, backupSide: boolean): BackupIgnoreScope {
     return {
       preferences: backupSide ? lists.backupIgnore : lists.restoreIgnore,
       databases: backupSide ? lists.backupDbIgnore : lists.dbIgnore
@@ -829,13 +896,13 @@ export class BackupRepository {
   }
 
   /** 偏好层类别（上游 ignoreKeys 9 项，BackupConfig.kt:145-155）。 */
-  private static readonly preferenceIgnoreKeys: string[] = [
+  private readonly preferenceIgnoreKeys: string[] = [
     'readConfig', 'themeMode', 'themeConfig', 'coverConfig', 'bookshelfLayout',
     'showRss', 'threadCount', 'localBook', 'mangaConfig'
   ];
 
   /** 数据库层类别（上游 dbIgnoreKeys 19 项，BackupConfig.kt:96-102）。 */
-  private static readonly databaseIgnoreKeys: string[] = [
+  private readonly databaseIgnoreKeys: string[] = [
     'bookmark', 'bookGroup', 'bookSource', 'rssSource', 'rssStar', 'replaceRule',
     'readRecord', 'searchHistory', 'sourceSub', 'txtTocRule', 'httpTTS', 'keyboardAssists',
     'dictRule', 'homepageModules', 'homepageCustomSets', 'highlightRule', 'highlightTagRule',
@@ -846,11 +913,11 @@ export class BackupRepository {
    * 判断某个类别在给定一侧是否被忽略。
    * 类别归属按上游分两层查：偏好层查 scope.preferences，数据库层查 scope.databases。
    */
-  private static isCategoryIgnored(key: string, scope: BackupIgnoreScope): boolean {
-    if (BackupRepository.preferenceIgnoreKeys.includes(key)) {
+  private isCategoryIgnored(key: string, scope: BackupIgnoreScope): boolean {
+    if (this.preferenceIgnoreKeys.includes(key)) {
       return scope.preferences.includes(key);
     }
-    if (BackupRepository.databaseIgnoreKeys.includes(key)) {
+    if (this.databaseIgnoreKeys.includes(key)) {
       return scope.databases.includes(key);
     }
     // 不在两张表里的类别（如 coverText 之类）按未忽略处理，与上游 keyIsNotIgnore 的 else -> true 一致。
@@ -862,7 +929,7 @@ export class BackupRepository {
    * 「生成」与「picker」分离，是为了让 WebDAV 备份复用同一份归档（见 buildBackupArchive）。
    * 用户取消 picker 时返回 false，不抛异常。
    */
-  static async createBackup(
+  async createBackup(
     context: Context,
     books: Book[],
     settings: ReaderSettingsSnapshot,
@@ -873,11 +940,11 @@ export class BackupRepository {
     customTheme: CustomThemeSnapshot,
     onlyLatest: boolean = false
   ): Promise<boolean> {
-    const zipPath = await BackupRepository.buildBackupArchive(context, books, settings,
+    const zipPath = await this.buildBackupArchive(context, books, settings,
       bookshelfLayout, scope, themeMode, paletteIndex, customTheme);
     try {
       const options = new picker.DocumentSaveOptions();
-      options.newFileNames = [BackupRepository.backupFileName(onlyLatest)];
+      options.newFileNames = [this.backupFileName(onlyLatest)];
       options.fileSuffixChoices = ['Legado Android 兼容备份|.zip'];
       const uris = await new picker.DocumentViewPicker(context).save(options);
       const uri = uris[0];
@@ -905,7 +972,7 @@ export class BackupRepository {
    * staging 工作目录在本方法内部清理。生成失败时未交出的临时 zip 也在这里兜底删除。
    * 公开（非 private）以便 pages/Index.ets 的 WebDAV 备份路径直接调用。
    */
-  static async buildBackupArchive(
+  async buildBackupArchive(
     context: Context,
     books: Book[],
     settings: ReaderSettingsSnapshot,
@@ -917,61 +984,61 @@ export class BackupRepository {
   ): Promise<string> {
     const stagingDirectory = `${context.cacheDir}/legado-android-backup-${Date.now()}`;
     const zipPath = `${context.cacheDir}/legado-android-backup-${Date.now()}.zip`;
-    BackupRepository.ensureDirectory(stagingDirectory);
+    this.ensureDirectory(stagingDirectory);
     let handedOff = false;
     try {
-      await BookGroupRepository.load(context);
-      await BackupRepository.copyPreservedEntries(context, stagingDirectory, scope);
+      await this.bookGroup.load(context);
+      await this.copyPreservedEntries(context, stagingDirectory, scope);
       // 与上游 Backup.kt:150-154 一致：bookshelf.json 总是写，忽略 localBook 时只滤掉本地书，
       // 其余书照写；滤完为空才不写（上游 writeListToJson 只在 list.isNotEmpty() 时落盘）。
-      const ignoreLocalBook = BackupRepository.isCategoryIgnored('localBook', scope);
+      const ignoreLocalBook = this.isCategoryIgnored('localBook', scope);
       const shelfBooks = books
-        .filter((book: Book) => BookRepository.isPersistableBook(book))
+        .filter((book: Book) => this.book.isPersistableBook(book))
         .filter((book: Book) => !(ignoreLocalBook && book.isLocal));
       if (shelfBooks.length > 0) {
         const records = shelfBooks.map((book: Book, index: number) =>
-          BackupRepository.toAndroidBookRecord(book, index));
+          this.toAndroidBookRecord(book, index));
         const generated = JSON.stringify(records);
         const oldPath = `${stagingDirectory}/bookshelf.json`;
         const combined = fileIo.accessSync(oldPath)
-          ? BackupRepository.mergeAndroidBookshelf(fileIo.readTextSync(oldPath), generated)
+          ? this.mergeAndroidBookshelf(fileIo.readTextSync(oldPath), generated)
           : generated;
-        BackupRepository.writeTextFile(oldPath, combined);
+        this.writeTextFile(oldPath, combined);
       }
 
-      if (!BackupRepository.isCategoryIgnored('bookGroup', scope)) {
-        BackupRepository.writeTextFile(`${stagingDirectory}/bookGroup.json`, BookGroupRepository.exportAndroidGroups());
+      if (!this.isCategoryIgnored('bookGroup', scope)) {
+        this.writeTextFile(`${stagingDirectory}/bookGroup.json`, this.bookGroup.exportAndroidGroups());
       }
       // 书源：上游 Backup.kt:163-164 的 writeListToJson 只在 list 非空时建文件，本地照抄。
-      if (!BackupRepository.isCategoryIgnored('bookSource', scope)) {
-        const rules = await BookSourceRepository.load(context);
+      if (!this.isCategoryIgnored('bookSource', scope)) {
+        const rules = await this.bookSource.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/bookSource.json`,
-            BookSourceRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/bookSource.json`,
+            this.bookSource.exportRules(rules));
         }
       }
       // RSS 订阅源：同上。
-      if (!BackupRepository.isCategoryIgnored('rssSource', scope)) {
-        const rules = await RssSourceRepository.load(context);
+      if (!this.isCategoryIgnored('rssSource', scope)) {
+        const rules = await this.rssSource.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/rssSources.json`,
-            RssSourceRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/rssSources.json`,
+            this.rssSource.exportRules(rules));
         }
       }
       // RSS 收藏：同上。
-      if (!BackupRepository.isCategoryIgnored('rssStar', scope)) {
-        const rules = await RssStarRepository.load(context);
+      if (!this.isCategoryIgnored('rssStar', scope)) {
+        const rules = await this.rssStar.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/rssStar.json`,
-            RssStarRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/rssStar.json`,
+            this.rssStar.exportRules(rules));
         }
       }
       // 规则订阅：上游 Backup.kt:183-185 写出 sourceSub.json，内容来自 ruleSubs 表。
-      if (!BackupRepository.isCategoryIgnored('sourceSub', scope)) {
-        const rules = await RuleSubRepository.load(context);
+      if (!this.isCategoryIgnored('sourceSub', scope)) {
+        const rules = await this.ruleSub.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/sourceSub.json`,
-            RuleSubRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/sourceSub.json`,
+            this.ruleSub.exportRules(rules));
         }
       }
 
@@ -980,10 +1047,10 @@ export class BackupRepository {
       // aes.runCatching { encryptBase64(it) }.getOrDefault(it)，语义就是「加密环境坏了也别丢备份」。
       // 注意：copyPreservedEntries 会先把保留目录里的旧 servers.json 拷进 staging，
       // 这里表非空时用 writeTextFile(TRUNC) 覆盖；表空则不写，让旧密文原样带走。
-      if (!BackupRepository.isCategoryIgnored('server', scope)) {
-        const servers = await ServerRepository.load(context);
+      if (!this.isCategoryIgnored('server', scope)) {
+        const servers = await this.server.load(context);
         if (servers.length > 0) {
-          const plain = ServerRepository.exportServers(servers);
+          const plain = this.server.exportServers(servers);
           let payload = plain;
           try {
             // 上游 BackupAES.kt:9 的密钥来自应用访问密码（LocalConfig.password），不是空串。
@@ -992,35 +1059,35 @@ export class BackupRepository {
           } catch (error) {
             console.error(`[BackupRepository] 服务器配置加密失败，回退明文写出: ${error}`);
           }
-          BackupRepository.writeTextFile(`${stagingDirectory}/servers.json`, payload);
+          this.writeTextFile(`${stagingDirectory}/servers.json`, payload);
         }
       }
 
       // 批8 C 组（:383）：按键映射全表序列化。上游 Backup.kt:195-197 的 writeListToJson
       // 只在 list 非空时建文件——空表不写，让 copyPreservedEntries 带进来的旧副本原样带走。
-      if (!BackupRepository.isCategoryIgnored('keyboardAssists', scope)) {
-        const assists = await KeyboardAssistRepository.loadAll(context);
+      if (!this.isCategoryIgnored('keyboardAssists', scope)) {
+        const assists = await this.keyboardAssist.loadAll(context);
         if (assists.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/keyboardAssists.json`,
+          this.writeTextFile(`${stagingDirectory}/keyboardAssists.json`,
             toKeyboardAssistJson(assists));
         }
       }
 
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
-        const config = BackupRepository.toAndroidReadConfig(settings);
+      if (!this.isCategoryIgnored('readConfig', scope)) {
+        const config = this.toAndroidReadConfig(settings);
         const readerConfigPath = `${stagingDirectory}/readConfig.json`;
         const sharedConfigPath = `${stagingDirectory}/shareReadConfig.json`;
         if (!fileIo.accessSync(readerConfigPath)) {
-          BackupRepository.writeTextFile(readerConfigPath, JSON.stringify([config]));
+          this.writeTextFile(readerConfigPath, JSON.stringify([config]));
         }
         if (!fileIo.accessSync(sharedConfigPath)) {
-          BackupRepository.writeTextFile(sharedConfigPath, JSON.stringify(config));
+          this.writeTextFile(sharedConfigPath, JSON.stringify(config));
         }
       }
 
       const configPath = `${stagingDirectory}/config.xml`;
       if (!fileIo.accessSync(configPath)) {
-        BackupRepository.writeTextFile(configPath,
+        this.writeTextFile(configPath,
           "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n</map>");
       }
 
@@ -1028,186 +1095,186 @@ export class BackupRepository {
       // 走 keyIsNotIgnore 的 else -> true，不受任何类别开关控制（KI-SL-A11 / KI-SL-B1）。
       // coverRestrictRatio / explore_filter_state 同理：不在 14 个 coverPrefKeys 里、也不在
       // alwaysIgnoredPreferenceKeys，所以随 config.xml 无条件导出（ZIP-COVER E2 / E3 判 `—`）。
-      const coverSettings = CoverSettingsRepository.get();
+      const coverSettings = this.coverSettings.get();
       let unconditionalText = fileIo.readTextSync(configPath);
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'int', 'bookGroupStyle', `${bookshelfLayout.bookGroupStyle}`);
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'boolean', 'hideEmptyGroups', `${bookshelfLayout.hideEmptyGroups}`);
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'boolean', 'showBookIntro', `${bookshelfLayout.showBookIntro}`);
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'boolean', 'coverRestrictRatio', `${coverSettings.restrictCoverRatio}`);
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText, 'int', 'explore_filter_state', `${coverSettings.exploreFilterState}`);
+      unconditionalText = this.upsertAndroidPreference(unconditionalText, 'int', 'bookGroupStyle', `${bookshelfLayout.bookGroupStyle}`);
+      unconditionalText = this.upsertAndroidPreference(unconditionalText, 'boolean', 'hideEmptyGroups', `${bookshelfLayout.hideEmptyGroups}`);
+      unconditionalText = this.upsertAndroidPreference(unconditionalText, 'boolean', 'showBookIntro', `${bookshelfLayout.showBookIntro}`);
+      unconditionalText = this.upsertAndroidPreference(unconditionalText, 'boolean', 'coverRestrictRatio', `${coverSettings.restrictCoverRatio}`);
+      unconditionalText = this.upsertAndroidPreference(unconditionalText, 'int', 'explore_filter_state', `${coverSettings.exploreFilterState}`);
       // 私密内容解锁的六个非凭据键：上游 `BackupConfig.kt:11-33` 只排除 salt / verifier /
       // 生物信封三处五键，`private_enabled` / `private_unlock_scope` / 三个
       // `private_verify_on_*` / `private_background_grace_seconds` 都随 config.xml 导出。
       // 它们也不在任何 category 忽略清单里（`keyIsNotIgnore` 的 else 分支），故无条件写。
-      const privateAccess = PrivateAccessRepository.get();
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+      const privateAccess = this.privateAccess.get();
+      unconditionalText = this.upsertAndroidPreference(unconditionalText,
         'boolean', 'private_enabled', privateAccess.enabled ? 'true' : 'false');
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+      unconditionalText = this.upsertAndroidPreference(unconditionalText,
         'string', 'private_unlock_scope', privateUnlockScopeName(privateAccess.unlockScope));
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+      unconditionalText = this.upsertAndroidPreference(unconditionalText,
         'boolean', 'private_verify_on_enter_group',
         privateAccess.verifyOnEnterGroup ? 'true' : 'false');
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+      unconditionalText = this.upsertAndroidPreference(unconditionalText,
         'boolean', 'private_verify_on_open_book',
         privateAccess.verifyOnOpenBook ? 'true' : 'false');
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+      unconditionalText = this.upsertAndroidPreference(unconditionalText,
         'boolean', 'private_verify_on_app_start',
         privateAccess.verifyOnAppStart ? 'true' : 'false');
-      unconditionalText = BackupRepository.upsertAndroidPreference(unconditionalText,
+      unconditionalText = this.upsertAndroidPreference(unconditionalText,
         'int', 'private_background_grace_seconds', `${privateAccess.backgroundGraceSeconds}`);
-      BackupRepository.writeTextFile(configPath, unconditionalText);
+      this.writeTextFile(configPath, unconditionalText);
 
-      if (!BackupRepository.isCategoryIgnored('bookshelfLayout', scope)) {
+      if (!this.isCategoryIgnored('bookshelfLayout', scope)) {
         let configText = fileIo.readTextSync(configPath);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfSort', `${bookshelfLayout.bookshelfSort}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfSortOrder', `${bookshelfLayout.bookshelfSortOrder}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutPortrait', `${bookshelfLayout.bookshelfLayoutModePortrait}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutGridPortrait', `${bookshelfLayout.bookshelfLayoutGridPortrait}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutListPortrait', `${bookshelfLayout.bookshelfLayoutListPortrait}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfTitleMaxLines', `${bookshelfLayout.bookshelfTitleMaxLines}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfCoverShadow', `${bookshelfLayout.bookshelfCoverShadow}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfTitleCenter', `${bookshelfLayout.bookshelfTitleCenter}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfTitleSmallFont', `${bookshelfLayout.bookshelfTitleSmallFont}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfGridCoverWidth', `${bookshelfLayout.bookshelfGridCoverWidth}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfListCoverWidth', `${bookshelfLayout.bookshelfListCoverWidth}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfGridLayout', `${bookshelfLayout.bookshelfGridLayout}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfLayoutCompact', `${bookshelfLayout.bookshelfLayoutCompact}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfCardColor', `${bookshelfLayout.bookshelfCardColor}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfCardColorDark', `${bookshelfLayout.bookshelfCardColorDark}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowDivider', `${bookshelfLayout.bookshelfShowDivider}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfListCoverCenter', `${bookshelfLayout.bookshelfListCoverCenter}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfListIntroBelowContent', `${bookshelfLayout.bookshelfListIntroBelowContent}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowIntro', `${bookshelfLayout.bookshelfShowIntro}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowLatestChapter', `${bookshelfLayout.bookshelfShowLatestChapter}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfIntroMaxLines', `${bookshelfLayout.bookshelfIntroMaxLines}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfSearchActionDirectToSearch', `${bookshelfLayout.bookshelfSearchActionDirectToSearch}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showBookshelfFastScroller', `${bookshelfLayout.showBookshelfFastScroller}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'auto_refresh', `${bookshelfLayout.autoRefreshBook}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'long', 'bookshelfSelectedGroupId', `${bookshelfLayout.saveTabPosition}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelf_layout_landscape', `${bookshelfLayout.bookshelfLayoutModeLandscape}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutGridLandscape', `${bookshelfLayout.bookshelfLayoutGridLandscape}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutListLandscape', `${bookshelfLayout.bookshelfLayoutListLandscape}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutModePortrait', `${bookshelfLayout.bookshelfFolderLayoutModePortrait}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutModeLandscape', `${bookshelfLayout.bookshelfFolderLayoutModeLandscape}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutGridPortrait', `${bookshelfLayout.bookshelfFolderLayoutGridPortrait}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutGridLandscape', `${bookshelfLayout.bookshelfFolderLayoutGridLandscape}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutListPortrait', `${bookshelfLayout.bookshelfFolderLayoutListPortrait}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutListLandscape', `${bookshelfLayout.bookshelfFolderLayoutListLandscape}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfGroupListStyle', `${bookshelfLayout.bookshelfGroupListStyle}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfGroupCoverCount', `${bookshelfLayout.bookshelfGroupCoverCount}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfRefreshingLimit', `${bookshelfLayout.bookshelfRefreshingLimit}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'shouldShowExpandButton', `${bookshelfLayout.showBookshelfTabMenu}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowTag', `${bookshelfLayout.bookshelfShowTag}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowCustomTags', `${bookshelfLayout.bookshelfShowCustomTags}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowSourceTags', `${bookshelfLayout.bookshelfShowSourceTags}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowWordCount', `${bookshelfLayout.bookshelfShowWordCount}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showUnread', `${bookshelfLayout.showUnread}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showUnreadNew', `${bookshelfLayout.showUnreadNew}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showWaitUpCount', `${bookshelfLayout.showWaitUpCount}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showBookCount', `${bookshelfLayout.showBookCount}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showLastUpdateTime', `${bookshelfLayout.showLastUpdateTime}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'showTip', `${bookshelfLayout.showTip}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'int', 'bookshelfUpdateLimit', `${bookshelfLayout.bookshelfRefreshingLimit}`);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'string', 'customTagColors', bookshelfLayout.customTagColorsJson);
-        configText = BackupRepository.upsertAndroidPreference(configText, 'boolean', 'enableCustomTagColors', `${bookshelfLayout.enableCustomTagColors}`);
-        BackupRepository.writeTextFile(configPath, configText);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfSort', `${bookshelfLayout.bookshelfSort}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfSortOrder', `${bookshelfLayout.bookshelfSortOrder}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutPortrait', `${bookshelfLayout.bookshelfLayoutModePortrait}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutGridPortrait', `${bookshelfLayout.bookshelfLayoutGridPortrait}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutListPortrait', `${bookshelfLayout.bookshelfLayoutListPortrait}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfTitleMaxLines', `${bookshelfLayout.bookshelfTitleMaxLines}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfCoverShadow', `${bookshelfLayout.bookshelfCoverShadow}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfTitleCenter', `${bookshelfLayout.bookshelfTitleCenter}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfTitleSmallFont', `${bookshelfLayout.bookshelfTitleSmallFont}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfGridCoverWidth', `${bookshelfLayout.bookshelfGridCoverWidth}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfListCoverWidth', `${bookshelfLayout.bookshelfListCoverWidth}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfGridLayout', `${bookshelfLayout.bookshelfGridLayout}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfLayoutCompact', `${bookshelfLayout.bookshelfLayoutCompact}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfCardColor', `${bookshelfLayout.bookshelfCardColor}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfCardColorDark', `${bookshelfLayout.bookshelfCardColorDark}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowDivider', `${bookshelfLayout.bookshelfShowDivider}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfListCoverCenter', `${bookshelfLayout.bookshelfListCoverCenter}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfListIntroBelowContent', `${bookshelfLayout.bookshelfListIntroBelowContent}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowIntro', `${bookshelfLayout.bookshelfShowIntro}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowLatestChapter', `${bookshelfLayout.bookshelfShowLatestChapter}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfIntroMaxLines', `${bookshelfLayout.bookshelfIntroMaxLines}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfSearchActionDirectToSearch', `${bookshelfLayout.bookshelfSearchActionDirectToSearch}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showBookshelfFastScroller', `${bookshelfLayout.showBookshelfFastScroller}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'auto_refresh', `${bookshelfLayout.autoRefreshBook}`);
+        configText = this.upsertAndroidPreference(configText, 'long', 'bookshelfSelectedGroupId', `${bookshelfLayout.saveTabPosition}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelf_layout_landscape', `${bookshelfLayout.bookshelfLayoutModeLandscape}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutGridLandscape', `${bookshelfLayout.bookshelfLayoutGridLandscape}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfLayoutListLandscape', `${bookshelfLayout.bookshelfLayoutListLandscape}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutModePortrait', `${bookshelfLayout.bookshelfFolderLayoutModePortrait}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutModeLandscape', `${bookshelfLayout.bookshelfFolderLayoutModeLandscape}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutGridPortrait', `${bookshelfLayout.bookshelfFolderLayoutGridPortrait}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutGridLandscape', `${bookshelfLayout.bookshelfFolderLayoutGridLandscape}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutListPortrait', `${bookshelfLayout.bookshelfFolderLayoutListPortrait}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfFolderLayoutListLandscape', `${bookshelfLayout.bookshelfFolderLayoutListLandscape}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfGroupListStyle', `${bookshelfLayout.bookshelfGroupListStyle}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfGroupCoverCount', `${bookshelfLayout.bookshelfGroupCoverCount}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfRefreshingLimit', `${bookshelfLayout.bookshelfRefreshingLimit}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'shouldShowExpandButton', `${bookshelfLayout.showBookshelfTabMenu}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowTag', `${bookshelfLayout.bookshelfShowTag}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowCustomTags', `${bookshelfLayout.bookshelfShowCustomTags}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowSourceTags', `${bookshelfLayout.bookshelfShowSourceTags}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'bookshelfShowWordCount', `${bookshelfLayout.bookshelfShowWordCount}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showUnread', `${bookshelfLayout.showUnread}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showUnreadNew', `${bookshelfLayout.showUnreadNew}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showWaitUpCount', `${bookshelfLayout.showWaitUpCount}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showBookCount', `${bookshelfLayout.showBookCount}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showLastUpdateTime', `${bookshelfLayout.showLastUpdateTime}`);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'showTip', `${bookshelfLayout.showTip}`);
+        configText = this.upsertAndroidPreference(configText, 'int', 'bookshelfUpdateLimit', `${bookshelfLayout.bookshelfRefreshingLimit}`);
+        configText = this.upsertAndroidPreference(configText, 'string', 'customTagColors', bookshelfLayout.customTagColorsJson);
+        configText = this.upsertAndroidPreference(configText, 'boolean', 'enableCustomTagColors', `${bookshelfLayout.enableCustomTagColors}`);
+        this.writeTextFile(configPath, configText);
       }
 
       // 替换净化规则是本地权威数据（存在 preferences 里），归档目录里不会有，
       // 所以未忽略该分类时由这里生成，格式与上游 replaceRule.json 一致，可被 Android 直接读回。
       // 始终写出当前规则快照，包括空数组，避免旧归档残留已删除规则。
-      if (!BackupRepository.isCategoryIgnored('replaceRule', scope)) {
-        const rules = ReplaceRuleRepository.getAll();
-        BackupRepository.writeTextFile(`${stagingDirectory}/replaceRule.json`,
-          ReplaceRuleRepository.exportRules(rules));
+      if (!this.isCategoryIgnored('replaceRule', scope)) {
+        const rules = this.replaceRule.getAll();
+        this.writeTextFile(`${stagingDirectory}/replaceRule.json`,
+          this.replaceRule.exportRules(rules));
       }
-      if (!BackupRepository.isCategoryIgnored('txtTocRule', scope)) {
-        const rules = TxtTocRuleRepository.getAll();
-        BackupRepository.writeTextFile(`${stagingDirectory}/txtTocRule.json`,
-          TxtTocRuleRepository.exportRules(rules));
+      if (!this.isCategoryIgnored('txtTocRule', scope)) {
+        const rules = this.txtTocRule.getAll();
+        this.writeTextFile(`${stagingDirectory}/txtTocRule.json`,
+          this.txtTocRule.exportRules(rules));
       }
       // 高亮规则同样只存在 preferences 里。缓存要先进过阅读页才会填充，
       // 备份前必须 await load()，否则没读过书的用户会导出一份空数组。
-      if (!BackupRepository.isCategoryIgnored('highlightRule', scope)) {
-        const highlightRules = await ReaderHighlightRuleRepository.load(context);
-        BackupRepository.writeTextFile(`${stagingDirectory}/highlightRule.json`,
-          ReaderHighlightRuleRepository.exportRules(highlightRules));
+      if (!this.isCategoryIgnored('highlightRule', scope)) {
+        const highlightRules = await this.readerHighlightRule.load(context);
+        this.writeTextFile(`${stagingDirectory}/highlightRule.json`,
+          this.readerHighlightRule.exportRules(highlightRules));
       }
       // G2 字典规则：上游 Backup.kt 的 writeListToJson 只在 list 非空时建文件，
       // 本地照抄——空表不写，避免多产一个自己没内容的空文件，也让上次透传件原样带走。
-      if (!BackupRepository.isCategoryIgnored('dictRule', scope)) {
-        const rules = await DictRuleRepository.load(context);
+      if (!this.isCategoryIgnored('dictRule', scope)) {
+        const rules = await this.dictRule.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/dictRule.json`,
-            DictRuleRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/dictRule.json`,
+            this.dictRule.exportRules(rules));
         }
       }
       // G2 首页模块：上游 Backup.kt 的 writeListToJson 只在 list 非空时建文件，
       // 本地照抄——空表不写，避免多产一个自己没内容的空文件，也让上次透传件原样带走。
-      if (!BackupRepository.isCategoryIgnored('homepageModules', scope)) {
-        const rules = await HomepageModuleRepository.load(context);
+      if (!this.isCategoryIgnored('homepageModules', scope)) {
+        const rules = await this.homepageModule.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/homepageModules.json`,
-            HomepageModuleRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/homepageModules.json`,
+            this.homepageModule.exportRules(rules));
         }
       }
       // G2 首页自定义集：上游 Backup.kt 的 writeListToJson 只在 list 非空时建文件，
       // 本地照抄——空表不写，避免多产一个自己没内容的空文件，也让上次透传件原样带走。
-      if (!BackupRepository.isCategoryIgnored('homepageCustomSets', scope)) {
-        const rules = await HomepageCustomSetRepository.load(context);
+      if (!this.isCategoryIgnored('homepageCustomSets', scope)) {
+        const rules = await this.homepageCustomSet.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/homepageCustomSets.json`,
-            HomepageCustomSetRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/homepageCustomSets.json`,
+            this.homepageCustomSet.exportRules(rules));
         }
       }
       // G2 标签高亮规则：上游 Backup.kt 的 writeListToJson 只在 list 非空时建文件，
       // 本地照抄——空表不写，避免多产一个自己没内容的空文件，也让上次透传件原样带走。
-      if (!BackupRepository.isCategoryIgnored('highlightTagRule', scope)) {
-        const rules = await HighlightTagRuleRepository.load(context);
+      if (!this.isCategoryIgnored('highlightTagRule', scope)) {
+        const rules = await this.highlightTagRule.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/highlightTagRule.json`,
-            HighlightTagRuleRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/highlightTagRule.json`,
+            this.highlightTagRule.exportRules(rules));
         }
       }
       // G2 标签分组规则：上游 Backup.kt 的 writeListToJson 只在 list 非空时建文件，
       // 本地照抄——空表不写，避免多产一个自己没内容的空文件，也让上次透传件原样带走。
-      if (!BackupRepository.isCategoryIgnored('tagGroupRule', scope)) {
-        const rules = await TagGroupRuleRepository.load(context);
+      if (!this.isCategoryIgnored('tagGroupRule', scope)) {
+        const rules = await this.tagGroupRule.load(context);
         if (rules.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/tagGroupRule.json`,
-            TagGroupRuleRepository.exportRules(rules));
+          this.writeTextFile(`${stagingDirectory}/tagGroupRule.json`,
+            this.tagGroupRule.exportRules(rules));
         }
       }
       // 书签与笔记同样只存在 preferences 里。上游 Backup.kt 在 bookmark 分类下
       // 一次写出 bookmark.json 与 bookMarking.json 两份，这里保持同名同结构，
       // 让 Android 版恢复时能直接 insert 进 bookmarks / book_marks 两张表。
-      if (!BackupRepository.isCategoryIgnored('bookmark', scope)) {
-        const bookmarks = await ReaderBookmarkRepository.load(context);
-        const markings = await ReaderMarkingRepository.load(context);
-        BackupRepository.writeTextFile(`${stagingDirectory}/bookmark.json`,
+      if (!this.isCategoryIgnored('bookmark', scope)) {
+        const bookmarks = await this.readerBookmark.load(context);
+        const markings = await this.readerMarking.load(context);
+        this.writeTextFile(`${stagingDirectory}/bookmark.json`,
           ReaderBookmarkExporter.toAndroidBookmarkArray(bookmarks));
-        BackupRepository.writeTextFile(`${stagingDirectory}/bookMarking.json`,
+        this.writeTextFile(`${stagingDirectory}/bookMarking.json`,
           ReaderBookmarkExporter.toAndroidMarkingArray(markings));
       }
 
       // 搜索关键词：上游 Backup.kt:180-181
       // `if (BackupConfig.dbIsNotIgnored("searchHistory", true)) { writeListToJson(appDb.searchKeywordDao.all, "searchHistory.json", backupPath) }`。
       // writeListToJson 只在 list 非空时建文件，这里同样只在有关键词时写。
-      if (!BackupRepository.isCategoryIgnored('searchHistory', scope)) {
-        const keywords = await SearchKeywordRepository.loadAll(context);
+      if (!this.isCategoryIgnored('searchHistory', scope)) {
+        const keywords = await this.searchKeyword.loadAll(context);
         if (keywords.length > 0) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/searchHistory.json`,
-            SearchKeywordRepository.exportKeywords(keywords));
+          this.writeTextFile(`${stagingDirectory}/searchHistory.json`,
+            this.searchKeyword.exportKeywords(keywords));
         }
       }
 
       // 阅读记录三张表：字段名与上游 Room 实体一致，会话的 words 对应本地 chapterIndex。
       // 三个 load* 都是 async，所以这一段要 await；分类被忽略时整段不写。
-      if (!BackupRepository.isCategoryIgnored('readRecord', scope)) {
-        const snapshot = await ReadRecordRepository.exportForBackup(context);
-        BackupRepository.writeTextFile(`${stagingDirectory}/readRecord.json`,
+      if (!this.isCategoryIgnored('readRecord', scope)) {
+        const snapshot = await this.readRecord.exportForBackup(context);
+        this.writeTextFile(`${stagingDirectory}/readRecord.json`,
           JSON.stringify(snapshot.summaries));
-        BackupRepository.writeTextFile(`${stagingDirectory}/readRecordDetail.json`,
+        this.writeTextFile(`${stagingDirectory}/readRecordDetail.json`,
           JSON.stringify(snapshot.details));
         const sessionLines: AndroidReadRecordSessionRecord[] = [];
         for (const item of snapshot.sessions) {
@@ -1218,163 +1285,163 @@ export class BackupRepository {
           };
           sessionLines.push(row);
         }
-        BackupRepository.writeTextFile(`${stagingDirectory}/readRecordSession.json`,
+        this.writeTextFile(`${stagingDirectory}/readRecordSession.json`,
           JSON.stringify(sessionLines));
       }
 
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
+      if (!this.isCategoryIgnored('readConfig', scope)) {
         let configText = fileIo.readTextSync(configPath);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'system_typefaces', `${settings.systemTypefaces}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'textFullJustify', `${settings.textFullJustify}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'textBottomJustify', `${settings.textBottomJustify}`);
         // 文字样式（textBold / textItalic / textShadow / shadow* / underline* / dottedLine 共 13 项）
         // 不写进 config.xml：上游这些不是 PreferKey 常量，属 ReadBookConfig 的字段域，
         // 它们的家是上面 readConfig.json 的 toAndroidReadConfig。
         // 恢复侧仍然双读（JSON 优先、config.xml 兜底），删这里不丢能力。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'underlinePadding', `${settings.underlinePadding}`);
         // 主题列表网格列数：上游 intPreferencesKey(PreferKey.themeGridColumns)，
         // 不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件导出。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'themeGridColumns',
           `${Math.max(2, Math.min(6, Math.round(settings.themeGridColumns)))}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'underlineExtend', settings.underlineExtend ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'useUnderline', settings.useUnderline ? 'true' : 'false');
         // 上游把 readUrlInBrowser 放在 "settings" DataStore，BackupConfig 的忽略清单里没有它，
         // 所以它和 useUnderline 一样随备份导出。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'readUrlInBrowser', settings.readUrlInBrowser ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'useNewTocSheet', settings.useNewTocSheet ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'optimizeRender', settings.optimizeRender ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'readAloudDetachReminderEnabled',
           settings.readAloudDetachReminderEnabled ? 'true' : 'false');
         // 自定义翻页按键与滚轮翻页：上游这几个键不在 BackupConfig.readPrefKeys
         // 忽略清单里，随 config.xml 无条件备份。存储键用 prevKeyCodes/nextKeyCodes。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'prevKeyCodes', settings.prevKeys);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'nextKeyCodes', settings.nextKeys);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'mouseWheelPage', settings.mouseWheelPage ? 'true' : 'false');
         // 划词菜单三项：上游同样不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件备份。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'expandTextMenu', settings.expandTextMenu ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'showSelectMenuIcon', settings.showSelectMenuIcon ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'textSelectMenuConfig', settings.textSelectMenuConfig);
         // 横屏双页：上游不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件备份。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'doubleHorizontalPage', settings.doubleHorizontalPage);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'autoSuggestDayNight', settings.autoSuggestDayNight ? 'true' : 'false');
         // 禁用返回键：上游不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件备份。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'disableReturnKey', settings.disableReturnKey ? 'true' : 'false');
         // 两个换源开关：上游不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件备份。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'autoChangeSource', settings.autoChangeSource ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'defaultSourceChangeAll', settings.defaultSourceChangeAll ? 'true' : 'false');
         // 阅读亮度：亮度与自动亮度不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 备份；
         // 亮度条形态与位置在忽略清单里（ReadSettingsRepository 的 readBrightnessMode/readBrightnessControlPosition），不导出。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'brightness', `${Math.max(1, Math.min(100, Math.round(settings.readBrightness)))}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'brightnessAuto', settings.brightnessAuto ? 'true' : 'false');
     // 正文渲染适配四项：上游四个键都不在 BackupConfig.readPrefKeys 忽略清单里，随 config.xml 无条件备份。
-    configText = BackupRepository.upsertAndroidPreference(
+    configText = this.upsertAndroidPreference(
           configText, 'boolean', 'readBodyToLh', settings.readBodyToLh ? 'true' : 'false');
-    configText = BackupRepository.upsertAndroidPreference(
+    configText = this.upsertAndroidPreference(
           configText, 'boolean', 'useZhLayout', settings.useZhLayout ? 'true' : 'false');
-    configText = BackupRepository.upsertAndroidPreference(
+    configText = this.upsertAndroidPreference(
           configText, 'boolean', 'paddingDisplayCutouts', settings.paddingDisplayCutouts ? 'true' : 'false');
-    configText = BackupRepository.upsertAndroidPreference(
+    configText = this.upsertAndroidPreference(
           configText, 'boolean', 'adaptSpecialStyle', settings.adaptSpecialStyle ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'float', 'dottedBase', `${settings.dottedBase}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'float', 'dottedRatio', `${settings.dottedRatio}`);
         // underlineColor / underlineColorNight 同属上面 13 项文字样式，家在 readConfig.json，不写进 config.xml。
         // 上游把书签角标的两项存在 AppConfigStore 偏好里，随 config.xml 一起备份。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'readingAnchorEnabled', `${settings.readingAnchorEnabled}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'swipeToAddBookmark', `${settings.swipeToAddBookmark}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'bookmarkBadgeSize', `${Math.max(0, Math.min(50, Math.round(settings.bookmarkBadgeSize)))}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'bookmarkBadgeImage', settings.bookmarkBadgeImage);
         // 上游 PreferKey.read_slider_mode（带下划线）/ pageTouchSlop 不在
         // BackupConfig.readPrefKeys 忽略清单里，属于「无条件随 config.xml 备份」的键，
         // 这里按同样口径导出。本地 preferences 内部字段仍叫 readSliderMode，不改键名。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'read_slider_mode', settings.readSliderMode === '1' ? '1' : '0');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'pageTouchSlop', `${Math.max(0, Math.min(1000, Math.round(settings.pageTouchSlop)))}`);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'lastMarkingStyle', settings.lastMarkingStyle);
         // 两个触感开关同样不在 readPrefKeys 忽略清单里，随 config.xml 无条件导出。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'sliderVibrator', String(settings.sliderVibrator));
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'selectVibrator', String(settings.selectVibrator));
         // 简繁转换档位同样不在 readPrefKeys 忽略清单里，随 config.xml 无条件导出。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'chineseConverterType',
           `${Math.max(0, Math.min(2, Math.round(settings.chineseConverterType)))}`);
         // 标题栏精简：上游 BackupConfig.readPrefKeys（BackupConfig.kt:197-261）没有列 titleBarCompact，
         // 因此它随 config.xml 无条件备份；同组的另外七项都在忽略清单里，不导出。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'titleBarCompact', settings.titleBarCompact ? 'true' : 'false');
         // 更多操作配置：上游 readPrefKeys 里同样没有 moreActionsConfig，随 config.xml 无条件备份。
         // 值形如 `id,enabled;id,enabled`（上游 ReadButtonConfigDelegate.kt:75-84 saveMoreActions）。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'moreActionsConfig', settings.moreActionsConfig);
         // 「展示顶部工具栏附加区域」与「菜单不透明度」：上游 readPrefKeys 同样没有列这两项，
         // 随 config.xml 无条件备份（showMenuIcon 在忽略清单 BackupConfig.kt:258 里，故不导出）。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'showReadTitleAddition', settings.showReadTitleAddition ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'menuAlpha', `${Math.max(0, Math.min(100, Math.round(settings.menuAlpha)))}`);
         // 补写 5 个 config.xml 键：progressBarBehavior / tocUiUseReplace / tocCountWords /
         // clickImgWay / maxLengthWithNoToc。恢复侧只读这些键，写出侧此前未写。
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'progressBarBehavior', settings.progressBehavior);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'tocUiUseReplace', settings.tocUseReplace ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'tocCountWords', settings.tocShowWordCount ? 'true' : 'false');
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'clickImgWay', settings.clickImageBehavior);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'maxLengthWithNoToc',
           `${Math.max(3000, Math.min(100000, Math.round(settings.maxLengthWithNoToc)))}`);
-        BackupRepository.writeTextFile(configPath, configText);
+        this.writeTextFile(configPath, configText);
       }
       // coverConfig 的 14 个 coverPrefKeys 受 coverConfig 忽略开关控制
       // （上游 BackupConfig.kt:419 if (!backupIgnoreCoverConfig)），值按唯一映射表转成上游键名与类型。
-      if (!BackupRepository.isCategoryIgnored('coverConfig', scope)) {
+      if (!this.isCategoryIgnored('coverConfig', scope)) {
         let coverText = fileIo.readTextSync(configPath);
         for (const preference of coverSettingsToAndroid(coverSettings)) {
-          coverText = BackupRepository.upsertAndroidPreference(
+          coverText = this.upsertAndroidPreference(
             coverText, preference.type, preference.key, preference.value);
         }
-        BackupRepository.writeTextFile(configPath, coverText);
+        this.writeTextFile(configPath, coverText);
         // 上游 Backup.kt:251-256 在同一个 `if (!backupIgnoreCoverConfig)` 里写 coverRule.json，
         // 但用 `BookCover.getConfig()?.let` 包着——没改过规则就不出这个文件。
         // 本地等价口径：与默认规则完全一致时不写，避免给上游塞一份它本来不会产出的文件。
-        const coverRule: CoverRule = await CoverRuleRepository.load(context);
+        const coverRule: CoverRule = await this.coverRule.load(context);
         if (!isDefaultCoverRule(coverRule)) {
-          BackupRepository.writeTextFile(`${stagingDirectory}/coverRule.json`,
+          this.writeTextFile(`${stagingDirectory}/coverRule.json`,
             JSON.stringify(coverRule));
         }
       }
@@ -1382,45 +1449,45 @@ export class BackupRepository {
       // 本地口径：与默认规则第一条完全一致时不写（与 coverRule 同一处理，避免给上游塞
       // 一份它本来不会产出的文件），用户改过才出文件。
       const directLinkRule: DirectLinkRule = await DirectLinkUploadStore.loadRule(context);
-      if (!BackupRepository.isDefaultDirectLinkRule(directLinkRule)) {
-        BackupRepository.writeTextFile(`${stagingDirectory}/${DIRECT_LINK_RULE_FILE_NAME}`,
+      if (!this.isDefaultDirectLinkRule(directLinkRule)) {
+        this.writeTextFile(`${stagingDirectory}/${DIRECT_LINK_RULE_FILE_NAME}`,
           JSON.stringify(directLinkRule));
       }
-      if (!BackupRepository.isCategoryIgnored('themeConfig', scope)) {
+      if (!this.isCategoryIgnored('themeConfig', scope)) {
         let configText = fileIo.readTextSync(configPath);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'eyeProtectionEnabled', String(settings.eyeProtectionEnabled));
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'eyeProtectionAutoNight', String(settings.eyeProtectionAutoNight));
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'eyeProtectionSchedule', String(settings.eyeProtectionSchedule));
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'int', 'colorTemperature',
           String(Math.max(0, Math.min(100, Math.round(settings.eyeProtectionIntensity)))));
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'eyeProtectionStartTime', settings.eyeProtectionStartTime);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'string', 'eyeProtectionEndTime', settings.eyeProtectionEndTime);
-        BackupRepository.writeTextFile(configPath, configText);
+        this.writeTextFile(configPath, configText);
       }
       // 全局深色模式：上游 `Backup.kt:257` 把整个 preferences 全量导出成 config.xml，
       // 再由 `BackupConfig.keyIsNotIgnore`（BackupConfig.kt:413-439）按
       // `PreferKey.themeMode == key && backupIgnoreThemeMode` 剔掉。
       // 本地是白名单式逐键写出，所以这里显式补一条，忽略门控与上游同向。
-      if (!BackupRepository.isCategoryIgnored('themeMode', scope)) {
+      if (!this.isCategoryIgnored('themeMode', scope)) {
         let configText = fileIo.readTextSync(configPath);
-        configText = BackupRepository.upsertAndroidPreference(
-          configText, 'string', 'themeMode', BackupRepository.normalizeThemeModeForBackup(themeMode));
-        BackupRepository.writeTextFile(configPath, configText);
+        configText = this.upsertAndroidPreference(
+          configText, 'string', 'themeMode', this.normalizeThemeModeForBackup(themeMode));
+        this.writeTextFile(configPath, configText);
       }
       // 订阅入口开关：上游 `keyIsNotIgnore` 对 `showRss` 单键门控，本地白名单式逐键写出，
       // 所以显式补一条。真值取运行时主题设置而非写死默认值——用户改过开关后写死值会把旧状态带出去。
-      if (!BackupRepository.isCategoryIgnored('showRss', scope)) {
-        const themeSnapshot = await ThemeSettingsRepository.load(context);
+      if (!this.isCategoryIgnored('showRss', scope)) {
+        const themeSnapshot = await this.themeSettings.load(context);
         let configText = fileIo.readTextSync(configPath);
-        configText = BackupRepository.upsertAndroidPreference(
+        configText = this.upsertAndroidPreference(
           configText, 'boolean', 'showRss', themeSnapshot.showRss ? 'true' : 'false');
-        BackupRepository.writeTextFile(configPath, configText);
+        this.writeTextFile(configPath, configText);
       }
       // WebDAV 九键：上游把整个 preferences 全量导出（Backup.kt:258-303），WebDAV 设置
       // （PreferKey.kt:87-90/126-127/191/338-339）也在其中，只有 web_dav_password
@@ -1428,28 +1495,28 @@ export class BackupRepository {
       // （lib/WebDavConfig.ets 的 legado_webdav_settings），这里按上游键名映射写出，
       // 让 Android 端读得回本机配的 WebDAV。排在透传之前，本地真值必须赢。
       // webDavDeviceName 与 backupUri 属 alwaysIgnoredPreferenceKeys，上游同样不导出。
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
+      if (!this.isCategoryIgnored('readConfig', scope)) {
         try {
           const webDav = await WebDavConfigStore.load(context);
           const backupPassword = await LocalPasswordStore.load(context);
           let configText = fileIo.readTextSync(configPath);
-          configText = BackupRepository.upsertAndroidPreference(configText, 'string', 'web_dav_url', webDav.url);
-          configText = BackupRepository.upsertAndroidPreference(
+          configText = this.upsertAndroidPreference(configText, 'string', 'web_dav_url', webDav.url);
+          configText = this.upsertAndroidPreference(
             configText, 'string', 'web_dav_account', webDav.account);
-          configText = BackupRepository.upsertAndroidPreference(configText, 'string', 'web_dav_password',
+          configText = this.upsertAndroidPreference(configText, 'string', 'web_dav_password',
             aesEcbEncryptToBase64(webDav.password, aesEcKeyFromPassword(backupPassword)));
-          configText = BackupRepository.upsertAndroidPreference(configText, 'string', 'webDavDir', webDav.dir);
-          configText = BackupRepository.upsertAndroidPreference(
+          configText = this.upsertAndroidPreference(configText, 'string', 'webDavDir', webDav.dir);
+          configText = this.upsertAndroidPreference(
             configText, 'boolean', 'syncBookProgress', webDav.syncBookProgress ? 'true' : 'false');
-          configText = BackupRepository.upsertAndroidPreference(
+          configText = this.upsertAndroidPreference(
             configText, 'boolean', 'syncBookProgressPlus', webDav.syncBookProgressPlus ? 'true' : 'false');
-          configText = BackupRepository.upsertAndroidPreference(
+          configText = this.upsertAndroidPreference(
             configText, 'boolean', 'autoCheckNewBackup', webDav.autoCheckNewBackup ? 'true' : 'false');
-          configText = BackupRepository.upsertAndroidPreference(
+          configText = this.upsertAndroidPreference(
             configText, 'boolean', 'onlyLatestBackup', webDav.onlyLatestBackup ? 'true' : 'false');
-          configText = BackupRepository.upsertAndroidPreference(
+          configText = this.upsertAndroidPreference(
             configText, 'string', 'backupSyncMode', webDav.backupSyncMode);
-          BackupRepository.writeTextFile(configPath, configText);
+          this.writeTextFile(configPath, configText);
         } catch (error) {
           console.error(`[BackupRepository] 写出 config.xml 的 WebDAV 键失败，已跳过: ${error}`);
         }
@@ -1458,12 +1525,12 @@ export class BackupRepository {
       // `PreferKey.language`），且 `language` 不在 alwaysIgnoredPreferenceKeys 里
       // （BackupConfig.kt:10-30），所以它随 config.xml 一起走。本地存在独立 preferences
       // （lib/AppLocaleRepository.ets 的 legado_app_locale），这里按上游键名映射写出。
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
+      if (!this.isCategoryIgnored('readConfig', scope)) {
         try {
-          const appLanguage = await AppLocaleRepository.load(context);
+          const appLanguage = await this.appLocale.load(context);
           let languageText = fileIo.readTextSync(configPath);
-          languageText = BackupRepository.upsertAndroidPreference(languageText, 'string', 'language', appLanguage);
-          BackupRepository.writeTextFile(configPath, languageText);
+          languageText = this.upsertAndroidPreference(languageText, 'string', 'language', appLanguage);
+          this.writeTextFile(configPath, languageText);
         } catch (error) {
           console.error(`[BackupRepository] 写出 config.xml 的语言键失败，已跳过: ${error}`);
         }
@@ -1472,11 +1539,11 @@ export class BackupRepository {
       // 声明的 XML 类型写进 config.xml。必须排在透传之前——透传缓存里可能存着同一键的旧值，
       // 本地改了设置后本地值必须赢（两处判据已额外排除 missingPreferenceTypes）。
       // 整段 try/catch：读 preferences 失败只记日志，不拖垮整次备份（与 loadIgnoreLists 同姿态）。
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
+      if (!this.isCategoryIgnored('readConfig', scope)) {
         try {
           let missingText = fileIo.readTextSync(configPath);
-          missingText = await BackupRepository.applyMissingPreferences(context, missingText);
-          BackupRepository.writeTextFile(configPath, missingText);
+          missingText = await this.applyMissingPreferences(context, missingText);
+          this.writeTextFile(configPath, missingText);
         } catch (error) {
           console.error(`[BackupRepository] 补写 config.xml 本地真值键失败，已跳过: ${error}`);
         }
@@ -1485,16 +1552,16 @@ export class BackupRepository {
       // 全部随 config.xml 导出（上游唯一的例外 readAloudWakeLock 不在其中）。键名即上游 PreferKey，标签类型取自
       // READ_ALOUD_SETTINGS_ANDROID_TYPES（capsuleOffsetX/Y 是 float）。排在透传之前，
       // 让本地真值覆盖透传缓存里可能存在的旧值。
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
+      if (!this.isCategoryIgnored('readConfig', scope)) {
         try {
-          const aloudSettings: ReadAloudSettingsSnapshot = await ReadAloudSettingsRepository.load(context);
-          const aloudValues = ReadAloudSettingsRepository.toAndroidValues(aloudSettings);
+          const aloudSettings: ReadAloudSettingsSnapshot = await this.readAloudSettings.load(context);
+          const aloudValues = this.readAloudSettings.toAndroidValues(aloudSettings);
           let aloudText = fileIo.readTextSync(configPath);
           aloudValues.forEach((value: string, key: string): void => {
             const declaredType = READ_ALOUD_SETTINGS_ANDROID_TYPES.get(key) ?? 'string';
-            aloudText = BackupRepository.upsertXmlPreference(aloudText, key, { type: declaredType, value: value });
+            aloudText = this.upsertXmlPreference(aloudText, key, { type: declaredType, value: value });
           });
-          BackupRepository.writeTextFile(configPath, aloudText);
+          this.writeTextFile(configPath, aloudText);
         } catch (error) {
           console.error(`[BackupRepository] 写入朗读偏好到 config.xml 失败，已跳过: ${error}`);
         }
@@ -1509,52 +1576,52 @@ export class BackupRepository {
       // 上游 Backup.kt:266-275 的 3 个旧键回填逻辑（bookshelfSelectedGroupId ← saveTabPosition、
       // readBrightnessMode ← showBrightnessView、readBrightnessControlPosition ← brightnessVwPos）
       // 本地没有对应旧键，不实现。
-      if (!BackupRepository.isCategoryIgnored('readConfig', scope)) {
+      if (!this.isCategoryIgnored('readConfig', scope)) {
         let passthroughText = fileIo.readTextSync(configPath);
-        passthroughText = await BackupRepository.applyPassthroughPreferences(
+        passthroughText = await this.applyPassthroughPreferences(
           context, passthroughText, scope);
-        BackupRepository.writeTextFile(configPath, passthroughText);
+        this.writeTextFile(configPath, passthroughText);
       }
       // 主题配色清单：上游 `Backup.kt:241-246` 在未忽略 themeConfig 时把
       // `ThemeConfigStore.configList` 整份 GSON 写进 `themeConfig.json`。
       // 本地没有内存清单，按当前调色板/自定义配色现算日/夜两套再写，
       // 与 `getDurConfig` 取的是同一批键，所以 Android 读回去能直接生效。
-      if (!BackupRepository.isCategoryIgnored('themeConfig', scope)) {
+      if (!this.isCategoryIgnored('themeConfig', scope)) {
         const generated: ThemeConfigEntry[] = buildCurrentThemeConfigs(paletteIndex, customTheme);
-        BackupRepository.writeTextFile(`${stagingDirectory}/${THEME_CONFIG_FILE_NAME}`,
+        this.writeTextFile(`${stagingDirectory}/${THEME_CONFIG_FILE_NAME}`,
           themeConfigsToJson(generated));
       }
       // 上游 Backup.kt:359 的 writeListToJson 里是 if (list.isNotEmpty())，
       // 源为空时根本不建文件；httpTtsVoices.json 相反，Backup.kt:193 无条件写，
       // 注释原文「空数组也要写出，用来区分旧备份未保存音色与确实没有音色」。
       // 两份条目的空判因此不能合并成一个条件。
-      if (!BackupRepository.isCategoryIgnored('httpTTS', scope)) {
-        const sources = await HttpTtsRepository.load(context);
+      if (!this.isCategoryIgnored('httpTTS', scope)) {
+        const sources = await this.httpTts.load(context);
         if (sources.length > 0) {
           // 本地真值，要覆盖 copyPreservedEntries 带进来的透传件，所以不加 !accessSync。
-          BackupRepository.writeTextFile(`${stagingDirectory}/httpTTS.json`,
-            HttpTtsRepository.exportSources(sources));
+          this.writeTextFile(`${stagingDirectory}/httpTTS.json`,
+            this.httpTts.exportSources(sources));
         }
-        const voices = await ReadAloudVoiceRepository.loadHttpVoices(context);
+        const voices = await this.readAloudVoice.loadHttpVoices(context);
         const voicesPath = `${stagingDirectory}/httpTtsVoices.json`;
         // 这一侧保留 !accessSync：copyPreservedEntries（定义 :2573、调用 :629）刚把上次
         // 从 Android 导进来的真音色拷进来，本地还读不懂它的新版 schema 时覆盖会丢数据。
         // 与上面的 httpTTS.json 不对称是刻意的，不是漏写。
         if (!fileIo.accessSync(voicesPath)) {
-          BackupRepository.writeTextFile(voicesPath, ReadAloudVoiceRepository.exportVoices(voices));
+          this.writeTextFile(voicesPath, this.readAloudVoice.exportVoices(voices));
         }
       }
       const files = fileIo.listFileSync(stagingDirectory)
-        .filter((name: string) => BackupRepository.isSafeRootEntry(name))
+        .filter((name: string) => this.isSafeRootEntry(name))
         .map((name: string) => `${stagingDirectory}/${name}`);
-      if (files.length === 0 || files.length > BackupRepository.maximumArchiveEntries) {
+      if (files.length === 0 || files.length > this.maximumArchiveEntries) {
         throw new Error('Android 兼容备份没有可写入条目或条目数量过多');
       }
       await zlib.compressFiles(files, zipPath, {});
       handedOff = true;
       return zipPath;
     } finally {
-      await EpubRepository.removeBackupWorkDirectory(stagingDirectory);
+      await this.epub.removeBackupWorkDirectory(stagingDirectory);
       if (!handedOff) {
         try { fileIo.unlinkSync(zipPath); } catch (error) { console.error(`[BackupRepository] 删除备份临时包失败: ${error}`); }
       }
@@ -1562,7 +1629,7 @@ export class BackupRepository {
   }
 
   /** 本地选择：picker 选一个 zip 拷到缓存，再交给 prepareBackupArchive。取消返回 undefined。 */
-  static async selectBackup(context: Context): Promise<BackupSelection | undefined> {
+  async selectBackup(context: Context): Promise<BackupSelection | undefined> {
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['Legado Android 备份|.zip'];
     options.maxSelectNumber = 1;
@@ -1586,7 +1653,7 @@ export class BackupRepository {
         const detail = error instanceof Error ? error.message : '未知错误';
         throw new Error(`Android ZIP 备份校验失败：${detail}`);
       }
-      return await BackupRepository.prepareBackupArchive(context, zipPath);
+      return await this.prepareBackupArchive(context, zipPath);
     } finally {
       try { fileIo.unlinkSync(zipPath); } catch (error) { console.error(`[BackupRepository] 删除备份临时包失败: ${error}`); }
     }
@@ -1596,30 +1663,30 @@ export class BackupRepository {
    * 校验并解压一份已经落到本地的备份 ZIP，返回可供 restore 使用的工作目录与根条目清单。
    * 调用方负责删除传入的 zipPath；staging 由 restore 结束时清理（与原行为一致）。
    */
-  static async prepareBackupArchive(
+  async prepareBackupArchive(
     context: Context,
     zipPath: string
   ): Promise<BackupSelection> {
     const stagingDirectory = `${context.cacheDir}/legado-android-restore-${Date.now()}`;
-    BackupRepository.ensureDirectory(stagingDirectory);
+    this.ensureDirectory(stagingDirectory);
     try {
       const source = fileIo.openSync(zipPath, fileIo.OpenMode.READ_ONLY);
       try {
         const compressedSize = fileIo.statSync(source.fd).size;
-        if (compressedSize <= 0 || compressedSize > BackupRepository.maximumCompressedBytes) {
+        if (compressedSize <= 0 || compressedSize > this.maximumCompressedBytes) {
           throw new Error('ZIP 备份为空或超过 64 MB');
         }
       } finally {
         fileIo.closeSync(source);
       }
-      EpubRepository.validateBackupArchive(zipPath);
+      this.epub.validateBackupArchive(zipPath);
       const expandedSize = await zlib.getOriginalSize(zipPath);
-      if (expandedSize <= 0 || expandedSize > BackupRepository.maximumExpandedBytes) {
+      if (expandedSize <= 0 || expandedSize > this.maximumExpandedBytes) {
         throw new Error('ZIP 解压内容超过 256 MB');
       }
       await zlib.decompressFile(zipPath, stagingDirectory);
-      const entries = BackupRepository.readArchiveEntries(stagingDirectory);
-      if (entries.length === 0 || entries.length > BackupRepository.maximumArchiveEntries) {
+      const entries = this.readArchiveEntries(stagingDirectory);
+      if (entries.length === 0 || entries.length > this.maximumArchiveEntries) {
         throw new Error('备份 ZIP 中没有可识别的条目或条目数量超过 2000');
       }
       return {
@@ -1627,18 +1694,18 @@ export class BackupRepository {
         entries: entries
       };
     } catch (error) {
-      await EpubRepository.removeBackupWorkDirectory(stagingDirectory);
+      await this.epub.removeBackupWorkDirectory(stagingDirectory);
       const detail = error instanceof Error ? error.message : '未知错误';
       throw new Error(`Android ZIP 备份校验失败：${detail}`);
     }
   }
 
   /** WebDAV 选择：zip 已经在缓存目录，直接交给 prepareBackupArchive。 */
-  static async selectBackupFromPath(context: Context, zipPath: string): Promise<BackupSelection> {
-    return await BackupRepository.prepareBackupArchive(context, zipPath);
+  async selectBackupFromPath(context: Context, zipPath: string): Promise<BackupSelection> {
+    return await this.prepareBackupArchive(context, zipPath);
   }
 
-  static async restore(
+  async restore(
     context: Context,
     selection: BackupSelection,
     currentBooks: Book[],
@@ -1646,8 +1713,8 @@ export class BackupRepository {
     currentBookshelfLayout: BookshelfLayoutSettings,
     scope: BackupIgnoreScope
   ): Promise<RestoreResult> {
-    const targetDirectory = `${context.filesDir}/${BackupRepository.legacyDirectoryName}`;
-    BackupRepository.ensureDirectory(targetDirectory);
+    const targetDirectory = `${context.filesDir}/${this.legacyDirectoryName}`;
+    this.ensureDirectory(targetDirectory);
     const entries = selection.entries;
     let preservedEntryCount: number = 0;
     let replaceRuleAdded: number = 0;
@@ -1711,39 +1778,39 @@ export class BackupRepository {
     const bookmarkOutcome: BookmarkImportOutcome = { added: 0, updated: 0, skipped: 0 };
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
-      if (entry === undefined || BackupRepository.isIgnored(entry.name, scope)) { continue; }
+      if (entry === undefined || this.isIgnored(entry.name, scope)) { continue; }
       const sourcePath = `${selection.stagingDirectory}/${entry.name}`;
       const targetPath = `${targetDirectory}/${entry.name}`;
       if (entry.name === 'bookshelf.json') {
         let content = fileIo.readTextSync(sourcePath);
-        if (content.length > BackupRepository.maximumJsonTextBytes) {
+        if (content.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复书架条目`);
         }
-        if (BackupRepository.isCategoryIgnored('localBook', scope)) {
-          content = BackupRepository.filterLocalBooks(content);
+        if (this.isCategoryIgnored('localBook', scope)) {
+          content = this.filterLocalBooks(content);
         }
         if (fileIo.accessSync(targetPath)) {
           const existing = fileIo.readTextSync(targetPath);
           if (existing !== content) {
-            BackupRepository.writeTextFile(targetPath, BackupRepository.mergeAndroidBookshelf(existing, content));
+            this.writeTextFile(targetPath, this.mergeAndroidBookshelf(existing, content));
           }
         } else {
-          BackupRepository.writeTextFile(targetPath, content);
+          this.writeTextFile(targetPath, content);
         }
         preservedEntryCount += 1;
         continue;
       }
       if (entry.name === 'config.xml') {
-        const content = await BackupRepository.filterAndroidConfigXml(
+        const content = await this.filterAndroidConfigXml(
           context, fileIo.readTextSync(sourcePath), scope
         );
-        if (content.length > BackupRepository.maximumJsonTextBytes) {
+        if (content.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复该配置`);
         }
-        BackupRepository.writeTextFile(targetPath, content);
+        this.writeTextFile(targetPath, content);
         // 把 config.xml 里本地不认识的键存进透传缓存，供下次备份原样带出。
         // 新增键数只用于日志，不进 RestoreResult（界面不需要多一个数字）。
-        const passthroughAdded = await BackupRepository.savePassthroughFromConfigXml(
+        const passthroughAdded = await this.savePassthroughFromConfigXml(
           context, content, scope);
         console.info(`[BackupRepository] config.xml 透传缓存新增 ${passthroughAdded} 键`);
         preservedEntryCount += 1;
@@ -1751,17 +1818,17 @@ export class BackupRepository {
       }
       if (entry.name === 'bookGroup.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复书架分组`);
         }
         await fileIo.copyFile(sourcePath, targetPath);
-        await BookGroupRepository.importAndroidFile(context, targetPath);
+        await this.bookGroup.importAndroidFile(context, targetPath);
         preservedEntryCount += 1;
         continue;
       }
       if (entry.name === 'bookSource.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复书源`);
         }
         const parsed = BookSourceImporter.parse(text);
@@ -1779,8 +1846,8 @@ export class BackupRepository {
         }
         // 先从库里读出本地已有条目，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await BookSourceRepository.load(context);
-        const outcome = await BookSourceRepository.importRules(context, rules);
+        await this.bookSource.load(context);
+        const outcome = await this.bookSource.importRules(context, rules);
         bookSourceAdded += outcome.added;
         bookSourceUpdated += outcome.updated;
         bookSourceSkipped += skipped + outcome.skipped;
@@ -1791,14 +1858,14 @@ export class BackupRepository {
       }
       if (entry.name === 'rssSources.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复RSS 订阅源`);
         }
         const parsed = RssSourceImporter.parse(text);
         // 先从库里读出本地已有条目，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await RssSourceRepository.load(context);
-        const outcome = await RssSourceRepository.importRules(context, parsed.rules);
+        await this.rssSource.load(context);
+        const outcome = await this.rssSource.importRules(context, parsed.rules);
         rssSourceAdded += outcome.added;
         rssSourceUpdated += outcome.updated;
         rssSourceSkipped += parsed.skipped + outcome.skipped;
@@ -1809,14 +1876,14 @@ export class BackupRepository {
       }
       if (entry.name === 'rssStar.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复RSS 收藏`);
         }
         const parsed = RssStarImporter.parse(text);
         // 先从库里读出本地已有条目，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await RssStarRepository.load(context);
-        const outcome = await RssStarRepository.importRules(context, parsed.rules);
+        await this.rssStar.load(context);
+        const outcome = await this.rssStar.importRules(context, parsed.rules);
         rssStarAdded += outcome.added;
         rssStarUpdated += outcome.updated;
         rssStarSkipped += parsed.skipped + outcome.skipped;
@@ -1827,14 +1894,14 @@ export class BackupRepository {
       }
       if (entry.name === 'sourceSub.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复规则订阅`);
         }
         const parsed = RuleSubImporter.parse(text);
         // 先从库里读出本地已有条目，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await RuleSubRepository.load(context);
-        const outcome = await RuleSubRepository.importRules(context, parsed.rules);
+        await this.ruleSub.load(context);
+        const outcome = await this.ruleSub.importRules(context, parsed.rules);
         sourceSubAdded += outcome.added;
         sourceSubUpdated += outcome.updated;
         sourceSubSkipped += parsed.skipped + outcome.skipped;
@@ -1845,7 +1912,7 @@ export class BackupRepository {
       }
       if (entry.name === 'servers.json') {
         const text = fileIo.readTextSync(sourcePath).trim();
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复服务器配置`);
         }
         // 上游 Restore.kt:301-316 的判据：先看是不是 JSON 数组，不是就当密文解。
@@ -1871,9 +1938,9 @@ export class BackupRepository {
           serverSkipped += 1;
           continue;
         }
-        const parsed = ServerRepository.parseServers(plain);
-        await ServerRepository.load(context);
-        const outcome = await ServerRepository.importServers(context, parsed.servers);
+        const parsed = this.server.parseServers(plain);
+        await this.server.load(context);
+        const outcome = await this.server.importServers(context, parsed.servers);
         serverAdded += outcome.added;
         serverUpdated += outcome.updated;
         serverSkipped += parsed.skipped + outcome.skipped;
@@ -1884,11 +1951,11 @@ export class BackupRepository {
       // 批8 C 组（:382）：恢复按键映射——解析 JSON → 清表后逐条 insert（对齐主键 (type,key)）。
       if (entry.name === 'keyboardAssists.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复按键映射`);
         }
         const assists = parseKeyboardAssists(text);
-        keyboardAssistRestored = await KeyboardAssistRepository.replaceAll(context, assists);
+        keyboardAssistRestored = await this.keyboardAssist.replaceAll(context, assists);
         console.info(`[BackupRepository] 恢复按键映射 ${keyboardAssistRestored} 条`);
         await fileIo.copyFile(sourcePath, targetPath);
         preservedEntryCount += 1;
@@ -1896,7 +1963,7 @@ export class BackupRepository {
       }
       if (entry.name === 'replaceRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复替换净化规则`);
         }
         // 逐条解析并导入；非法正则的条目由 ReplaceRuleImporter 计入 skipped 后跳过，
@@ -1904,8 +1971,8 @@ export class BackupRepository {
         const parsed = ReplaceRuleImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉（与 dictRule 分支同理）。
-        await ReplaceRuleRepository.load(context);
-        const outcome = await ReplaceRuleRepository.importRules(context, parsed.rules);
+        await this.replaceRule.load(context);
+        const outcome = await this.replaceRule.importRules(context, parsed.rules);
         replaceRuleAdded += outcome.added;
         replaceRuleUpdated += outcome.updated;
         replaceRuleSkipped += parsed.skipped;
@@ -1916,14 +1983,14 @@ export class BackupRepository {
       }
       if (entry.name === 'txtTocRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复 TXT 目录规则`);
         }
         const parsed = TxtTocRuleImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉（与 dictRule 分支同理）。
-        await TxtTocRuleRepository.load(context);
-        const outcome = await TxtTocRuleRepository.importRules(context, parsed.rules);
+        await this.txtTocRule.load(context);
+        const outcome = await this.txtTocRule.importRules(context, parsed.rules);
         txtTocRuleAdded += outcome.added;
         txtTocRuleUpdated += outcome.updated;
         txtTocRuleSkipped += parsed.skipped;
@@ -1933,14 +2000,14 @@ export class BackupRepository {
       }
       if (entry.name === 'highlightRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复高亮规则`);
         }
-        const parsed = BackupRepository.parseHighlightRules(text);
+        const parsed = this.parseHighlightRules(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉（与 dictRule 分支同理）。
-        await ReaderHighlightRuleRepository.load(context);
-        const outcome = await ReaderHighlightRuleRepository.importRules(context, parsed.rules);
+        await this.readerHighlightRule.load(context);
+        const outcome = await this.readerHighlightRule.importRules(context, parsed.rules);
         highlightRuleAdded += outcome.added;
         highlightRuleUpdated += outcome.updated;
         highlightRuleSkipped += parsed.skipped + outcome.skipped;
@@ -1950,14 +2017,14 @@ export class BackupRepository {
       }
       if (entry.name === 'dictRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复字典规则`);
         }
         const parsed = DictRuleImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await DictRuleRepository.load(context);
-        const outcome = await DictRuleRepository.importRules(context, parsed.rules);
+        await this.dictRule.load(context);
+        const outcome = await this.dictRule.importRules(context, parsed.rules);
         dictRuleAdded += outcome.added;
         dictRuleUpdated += outcome.updated;
         dictRuleSkipped += parsed.skipped + outcome.skipped;
@@ -1968,7 +2035,7 @@ export class BackupRepository {
       }
       if (entry.name === 'httpTTS.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复在线朗读源`);
         }
         const parsed = HttpTtsImporter.parseSources(text);
@@ -2017,13 +2084,13 @@ export class BackupRepository {
         }
         // 先读出本地已有源，合并语义才有真实基线；
         // 否则空缓存会让整表重写时把上一次恢复的数据抹掉。
-        await HttpTtsRepository.load(context);
+        await this.httpTts.load(context);
         const existingIds = new Set<number>();
-        const existingSources = HttpTtsRepository.getAll();
+        const existingSources = this.httpTts.getAll();
         for (let index = 0; index < existingSources.length; index++) {
           existingIds.add(existingSources[index].id);
         }
-        await HttpTtsRepository.restoreWithCatalogs(context, catalogEntries, voices);
+        await this.httpTts.restoreWithCatalogs(context, catalogEntries, voices);
         for (let index = 0; index < catalogEntries.length; index++) {
           const source = catalogEntries[index].source;
           if (existingIds.has(source.id)) {
@@ -2043,14 +2110,14 @@ export class BackupRepository {
       }
       if (entry.name === 'homepageModules.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复首页模块`);
         }
         const parsed = HomepageModuleImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await HomepageModuleRepository.load(context);
-        const outcome = await HomepageModuleRepository.importRules(context, parsed.rules);
+        await this.homepageModule.load(context);
+        const outcome = await this.homepageModule.importRules(context, parsed.rules);
         homepageModulesAdded += outcome.added;
         homepageModulesUpdated += outcome.updated;
         homepageModulesSkipped += parsed.skipped + outcome.skipped;
@@ -2061,14 +2128,14 @@ export class BackupRepository {
       }
       if (entry.name === 'homepageCustomSets.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复首页自定义集`);
         }
         const parsed = HomepageCustomSetImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await HomepageCustomSetRepository.load(context);
-        const outcome = await HomepageCustomSetRepository.importRules(context, parsed.rules);
+        await this.homepageCustomSet.load(context);
+        const outcome = await this.homepageCustomSet.importRules(context, parsed.rules);
         homepageCustomSetsAdded += outcome.added;
         homepageCustomSetsUpdated += outcome.updated;
         homepageCustomSetsSkipped += parsed.skipped + outcome.skipped;
@@ -2079,14 +2146,14 @@ export class BackupRepository {
       }
       if (entry.name === 'highlightTagRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复标签高亮规则`);
         }
         const parsed = HighlightTagRuleImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await HighlightTagRuleRepository.load(context);
-        const outcome = await HighlightTagRuleRepository.importRules(context, parsed.rules);
+        await this.highlightTagRule.load(context);
+        const outcome = await this.highlightTagRule.importRules(context, parsed.rules);
         highlightTagRuleAdded += outcome.added;
         highlightTagRuleUpdated += outcome.updated;
         highlightTagRuleSkipped += parsed.skipped + outcome.skipped;
@@ -2097,14 +2164,14 @@ export class BackupRepository {
       }
       if (entry.name === 'tagGroupRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复标签分组规则`);
         }
         const parsed = TagGroupRuleImporter.parse(text);
         // 先从库里读出本地已有规则，importRules 的合并语义才有真实基线；
         // 否则空缓存会让 save() 整表重写时把上一次恢复的数据抹掉。
-        await TagGroupRuleRepository.load(context);
-        const outcome = await TagGroupRuleRepository.importRules(context, parsed.rules);
+        await this.tagGroupRule.load(context);
+        const outcome = await this.tagGroupRule.importRules(context, parsed.rules);
         tagGroupRuleAdded += outcome.added;
         tagGroupRuleUpdated += outcome.updated;
         tagGroupRuleSkipped += parsed.skipped + outcome.skipped;
@@ -2115,15 +2182,15 @@ export class BackupRepository {
       }
       if (entry.name === 'bookmark.json' || entry.name === 'bookMarking.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复书签与笔记`);
         }
         // 两份文件共用一个 outcome，先把两份都合并完，循环结束后统一落盘。
         if (pendingBookmarks === undefined) {
-          pendingBookmarks = await ReaderBookmarkRepository.load(context);
+          pendingBookmarks = await this.readerBookmark.load(context);
         }
         if (pendingMarkings === undefined) {
-          pendingMarkings = await ReaderMarkingRepository.load(context);
+          pendingMarkings = await this.readerMarking.load(context);
         }
         if (entry.name === 'bookmark.json') {
           pendingBookmarks = ReaderBookmarkImporter.mergeBookmarks(
@@ -2138,7 +2205,7 @@ export class BackupRepository {
       }
       if (entry.name === THEME_CONFIG_FILE_NAME) {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复主题配色清单`);
         }
         // 上游是整份覆盖：归档里的清单先解析成合法条目（坏条目在 parseThemeConfigs
@@ -2153,17 +2220,17 @@ export class BackupRepository {
       if (entry.name === 'readRecord.json' || entry.name === 'readRecordDetail.json' ||
         entry.name === 'readRecordSession.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复阅读记录`);
         }
         // 三个文件逐份暂存，循环结束后统一写库，避免单文件分支互相覆盖。
-        const parsed = BackupRepository.parseReadRecordArray(text);
+        const parsed = this.parseReadRecordArray(text);
         if (entry.name === 'readRecord.json') {
-          pendingSummaries = BackupRepository.toReadRecordSummaries(parsed);
+          pendingSummaries = this.toReadRecordSummaries(parsed);
         } else if (entry.name === 'readRecordDetail.json') {
-          pendingDetails = BackupRepository.toReadRecordDetails(parsed);
+          pendingDetails = this.toReadRecordDetails(parsed);
         } else {
-          pendingSessions = BackupRepository.toReadRecordSessions(parsed);
+          pendingSessions = this.toReadRecordSessions(parsed);
         }
         await fileIo.copyFile(sourcePath, targetPath);
         preservedEntryCount += 1;
@@ -2171,14 +2238,14 @@ export class BackupRepository {
       }
       if (entry.name === 'searchHistory.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复搜索历史`);
         }
         // 上游 Restore.kt:213-220：`insert(onConflict = REPLACE)` 并逐条吞掉约束冲突，
         // 关键词按 word 覆盖、其余保留，所以这里走 importKeywords 的合并语义。
-        if (!BackupRepository.isCategoryIgnored('searchHistory', scope)) {
-          const keywords = SearchKeywordRepository.parseKeywords(text);
-          await SearchKeywordRepository.importKeywords(context, keywords);
+        if (!this.isCategoryIgnored('searchHistory', scope)) {
+          const keywords = this.searchKeyword.parseKeywords(text);
+          await this.searchKeyword.importKeywords(context, keywords);
         }
         await fileIo.copyFile(sourcePath, targetPath);
         preservedEntryCount += 1;
@@ -2186,7 +2253,7 @@ export class BackupRepository {
       }
       if (entry.name === DIRECT_LINK_RULE_FILE_NAME) {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复直链上传规则`);
         }
         // 上游 Restore.kt:318-325 把文件内容原样塞进 ACache，读的时候再解析；
@@ -2201,14 +2268,14 @@ export class BackupRepository {
       }
       if (entry.name === 'coverRule.json') {
         const text = fileIo.readTextSync(sourcePath);
-        if (text.length > BackupRepository.maximumJsonTextBytes) {
+        if (text.length > this.maximumJsonTextBytes) {
           throw new Error(`${entry.name} 超过 32 MB，未恢复封面规则`);
         }
         // 上游 Restore.kt:337-342 把整段字符串直接塞进 saveCoverRule，不做结构校验；
         // 本地 CoverRuleRepository.save 要结构体，所以这里解析后按 9 个字段补齐默认值，
         // 坏 JSON 不抛错、回退默认（对齐上游 runCatching 的容错姿态）。
-        const parsed: CoverRule = BackupRepository.parseCoverRule(text);
-        await CoverRuleRepository.save(context, parsed);
+        const parsed: CoverRule = this.parseCoverRule(text);
+        await this.coverRule.save(context, parsed);
         await fileIo.copyFile(sourcePath, targetPath);
         preservedEntryCount += 1;
         continue;
@@ -2219,16 +2286,16 @@ export class BackupRepository {
 
     // 三份 JSON 全部收齐之后，按会话重算明细与汇总，再写进关系库。
     if (pendingSummaries !== undefined || pendingDetails !== undefined || pendingSessions !== undefined) {
-      await ReadRecordRepository.restoreFromBackup(context,
+      await this.readRecord.restoreFromBackup(context,
         pendingSummaries ?? [], pendingDetails ?? [], pendingSessions ?? []);
       // 上游 `Restore.kt:295` 在恢复完阅读记录后立刻调 `reconcileReadRecordAliases()`：
       // 备份里作者为空的历史行，若书库里同名的书只有一个作者，就直接认领到那个作者名下。
       // 多个作者时不猜，留给用户在记录页手动合并（`loadUnknownAuthorRecords` + 归属决定）。
-      await ReadRecordRepository.reconcileAliases(context, currentBooks);
+      await this.readRecord.reconcileAliases(context, currentBooks);
       // 上游 `Restore.kt:295-298` 在别名认领之后还调 `reconcileRestoredReadRecordTotals()`：
       // 以会话为权威把汇总与每日明细重算一遍，并与库里已有值取较大者 ——
       // 同一份备份重复导入不会让时长翻倍，旧版备份里只有汇总没有会话的历史时长也不会被抹掉。
-      await ReadRecordRepository.reconcileRestoredReadRecordTotals(context);
+      await this.readRecord.reconcileRestoredReadRecordTotals(context);
     }
 
     // 归档里的 themeConfig.json 已经落进私有目录，这里补一次装载，
@@ -2240,64 +2307,64 @@ export class BackupRepository {
     // 书签与笔记都合并完再各写一次，避免两份文件互相覆盖对方的合并结果。
     // 计数来自同一个 outcome：两份文件的新增/覆盖/跳过合并成一个总数报给用户。
     if (pendingBookmarks !== undefined) {
-      await ReaderBookmarkRepository.save(context, pendingBookmarks);
+      await this.readerBookmark.save(context, pendingBookmarks);
     }
     if (pendingMarkings !== undefined) {
-      await ReaderMarkingRepository.save(context, pendingMarkings);
+      await this.readerMarking.save(context, pendingMarkings);
     }
     bookmarkAdded += bookmarkOutcome.added;
     bookmarkUpdated += bookmarkOutcome.updated;
     bookmarkSkipped += bookmarkOutcome.skipped;
 
-    const restoredReadSettings = BackupRepository.restoreReaderSettings(
+    const restoredReadSettings = this.restoreReaderSettings(
       selection.stagingDirectory,
       currentSettings,
       scope
     );
-    const settings = BackupRepository.applyEyeProtection(
+    const settings = this.applyEyeProtection(
       selection.stagingDirectory, restoredReadSettings, scope
     );
-    await ReaderSettingsRepository.save(context, settings);
+    await this.readerSettings.save(context, settings);
     // 朗读偏好 14 键：与写出侧对称，从 config.xml 反读后合并进当前快照并落盘。
     // 与阅读设置分开存（legado_read_aloud_settings），所以单独 save。
-    await BackupRepository.restoreReadAloudSettings(context, selection.stagingDirectory, scope);
+    await this.restoreReadAloudSettings(context, selection.stagingDirectory, scope);
     // 全局深色模式与阅读设置分开存（`legado_theme`），所以单独读、单独回传，
     // 由调用方 `Index.ets` 走 `applyThemeMode` 应用，与上游 Restore.kt:326-335 同序。
-    const restoredThemeMode = BackupRepository.restoreThemeMode(
+    const restoredThemeMode = this.restoreThemeMode(
       selection.stagingDirectory, scope
     );
     // showRss 与 themeMode 同属 config.xml 派生设置：单独读、单独回传，落盘交给 Index.ets
     // 的 saveThemeSettings 整份写，避免与随后 applyThemeMode 的整份写互相覆盖。
-    const restoredShowRss = BackupRepository.restoreShowRss(
+    const restoredShowRss = this.restoreShowRss(
       selection.stagingDirectory, scope
     );
-    const bookshelfLayout = BackupRepository.restoreBookshelfLayout(
+    const bookshelfLayout = this.restoreBookshelfLayout(
       selection.stagingDirectory, currentBookshelfLayout, scope
     );
-    await BookshelfLayoutRepository.save(context, bookshelfLayout);
+    await this.bookshelfLayout.save(context, bookshelfLayout);
     // coverConfig 的 14 键 + 2 个无条件键从 config.xml 反向映射回本地封面设置，
     // 与写出侧 coverSettingsToAndroid / 无条件区一一对应。
-    const coverSettings = BackupRepository.restoreCoverSettings(
-      selection.stagingDirectory, CoverSettingsRepository.get(), scope
+    const coverSettings = this.restoreCoverSettings(
+      selection.stagingDirectory, this.coverSettings.get(), scope
     );
-    await CoverSettingsRepository.save(context, coverSettings);
+    await this.coverSettings.save(context, coverSettings);
     // WebDAV 九键：与写出侧对称，从 config.xml 反读后合并进本地 WebDAV 设置并落盘。
     // web_dav_password 在 filterAndroidConfigXml 里已经按上游 RestoreConfigNormalizer 的
     // 口径解密成明文，这里直接当普通 string 读。
-    await BackupRepository.restoreWebDavSettings(context, selection.stagingDirectory, scope);
+    await this.restoreWebDavSettings(context, selection.stagingDirectory, scope);
     // 语言：与写出侧对称，从 config.xml 读回并交给平台（下一次冷启动按新语言加载资源）。
-    await BackupRepository.restoreLanguage(context, selection.stagingDirectory, scope);
+    await this.restoreLanguage(context, selection.stagingDirectory, scope);
     // 私密六键：与写出侧对称。上游 `Restore.kt:380-383` 的 `applyConfigMap` 把整份
     // configMap 逐键写回 `AppConfigStore`，私密六键在其中，故恢复备份会带回它们。
-    await BackupRepository.restorePrivateAccessSettings(context, selection.stagingDirectory, scope);
-    const updated = await BackupRepository.restoreMatchingLocalProgress(
+    await this.restorePrivateAccessSettings(context, selection.stagingDirectory, scope);
+    const updated = await this.restoreMatchingLocalProgress(
       context,
       selection.stagingDirectory,
       currentBooks,
       scope
     );
-    const localBooks = updated.books.filter((book: Book) => BookRepository.isPersistableBook(book));
-    await BookRepository.saveImportedBooks(context, localBooks);
+    const localBooks = updated.books.filter((book: Book) => this.book.isPersistableBook(book));
+    await this.book.saveImportedBooks(context, localBooks);
     return {
       books: updated.books,
       settings: settings,
@@ -2359,20 +2426,20 @@ export class BackupRepository {
     };
   }
 
-  static async discardSelection(selection: BackupSelection): Promise<void> {
-    await EpubRepository.removeBackupWorkDirectory(selection.stagingDirectory);
+  async discardSelection(selection: BackupSelection): Promise<void> {
+    await this.epub.removeBackupWorkDirectory(selection.stagingDirectory);
   }
 
   /**
    * 上游 originName 是本地书的文件名（含扩展名），见 LocalBook.kt:273 的 originName = fileName；
    * 目录导入时则是目录名（LocalBook.kt:351）。本地没有独立字段，按 androidOriginalPath 再退 contentPath 取末段。
    */
-  private static localBookOriginName(book: Book, androidBookUrl: string): string {
+  private localBookOriginName(book: Book, androidBookUrl: string): string {
     const source = book.androidOriginalPath ?? androidBookUrl;
-    return source.length > 0 ? BookRepository.getFileName(source) : book.title;
+    return source.length > 0 ? this.book.getFileName(source) : book.title;
   }
 
-  private static toAndroidBookRecord(book: Book, order: number): AndroidBookBackupRecord {
+  private toAndroidBookRecord(book: Book, order: number): AndroidBookBackupRecord {
     // 备份导出直接读 books 行的字段，与上游 Backup 一致：不 join chapters 表，
     // 章节数取 totalChapterNum，章内位置取 durChapterPos。
     const savedChapterCount = Number(book.chapterCount ?? '0');
@@ -2385,7 +2452,7 @@ export class BackupRepository {
       origin: 'loc_book',
       // 上游 originName 是文件名（含扩展名，见 LocalBook.kt:273 的 fileName），
       // name 才是去掉扩展名后拆出来的书名，两者不能都取书名。
-      originName: BackupRepository.localBookOriginName(book, androidBookUrl),
+      originName: this.localBookOriginName(book, androidBookUrl),
       name: book.title,
       author: book.author,
       kind: book.category,
@@ -2396,8 +2463,8 @@ export class BackupRepository {
       customIntro: null,
       remark: book.remark ?? null,
       charset: book.charset ?? null,
-      type: BookRepository.bookTypeMask(book),
-      group: BookGroupRepository.maskFromNames(book.groupNames ?? []),
+      type: this.book.bookTypeMask(book),
+      group: this.bookGroup.maskFromNames(book.groupNames ?? []),
       isPrivate: false,
       latestChapterTitle: book.lastChapter,
       latestChapterTime: book.latestChapterTime ?? 0,
@@ -2420,7 +2487,7 @@ export class BackupRepository {
     };
   }
 
-  private static toAndroidReadConfig(settings: ReaderSettingsSnapshot): AndroidReadConfigBackupRecord {
+  private toAndroidReadConfig(settings: ReaderSettingsSnapshot): AndroidReadConfigBackupRecord {
     // 样式表可增删，下标上界跟着表长度走；表至少会补齐到预设条数，所以不会是空数组。
     const styles = settings.backgroundStyles;
     const lastIndex = Math.max(0, styles.length - 1);
@@ -2549,15 +2616,15 @@ export class BackupRepository {
     };
   }
 
-  private static restoreBookshelfLayout(
+  private restoreBookshelfLayout(
     directory: string,
     current: BookshelfLayoutSettings,
     scope: BackupIgnoreScope
   ): BookshelfLayoutSettings {
     // showBookIntro 不在上游 bookshelfPrefKeys 39 键内，走 keyIsNotIgnore 的 else -> true，
     // 取消 bookshelfLayout 勾选也照样恢复，所以在忽略判断之前单独读（KI-SL-B1）。
-    const unconditionalIntro = BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'showBookIntro');
-    if (BackupRepository.isCategoryIgnored('bookshelfLayout', scope)) {
+    const unconditionalIntro = this.readXmlBoolean(`${directory}/config.xml`, 'showBookIntro');
+    if (this.isCategoryIgnored('bookshelfLayout', scope)) {
       const unchanged = copyBookshelfLayout(current);
       if (unconditionalIntro !== undefined) { unchanged.showBookIntro = unconditionalIntro; }
       return unchanged;
@@ -2572,7 +2639,7 @@ export class BackupRepository {
     for (let index = 0; index < integerKeys.length; index++) {
       const key = integerKeys[index];
       if (key === undefined) { continue; }
-      const value = BackupRepository.readXmlInteger(`${directory}/config.xml`, key);
+      const value = this.readXmlInteger(`${directory}/config.xml`, key);
       if (value !== undefined) { values.set(key, value.toString()); }
     }
     const booleanKeys = ['hideEmptyGroups', 'bookshelfCoverShadow', 'bookshelfTitleCenter', 'bookshelfTitleSmallFont',
@@ -2580,15 +2647,15 @@ export class BackupRepository {
     for (let index = 0; index < booleanKeys.length; index++) {
       const key = booleanKeys[index];
       if (key === undefined) { continue; }
-      const value = BackupRepository.readXmlBoolean(`${directory}/config.xml`, key);
+      const value = this.readXmlBoolean(`${directory}/config.xml`, key);
       if (value !== undefined) { values.set(key, value.toString()); }
     }
-    const saveTabPositionValue = BackupRepository.readXmlLong(`${directory}/config.xml`, 'bookshelfSelectedGroupId');
+    const saveTabPositionValue = this.readXmlLong(`${directory}/config.xml`, 'bookshelfSelectedGroupId');
     if (saveTabPositionValue !== undefined) { values.set('bookshelfSelectedGroupId', saveTabPositionValue); }
     if (unconditionalIntro !== undefined) { values.set('showBookIntro', unconditionalIntro.toString()); }
-    const customTagColors = BackupRepository.readXmlString(`${directory}/config.xml`, 'customTagColors');
+    const customTagColors = this.readXmlString(`${directory}/config.xml`, 'customTagColors');
     if (customTagColors !== undefined) { values.set('customTagColors', customTagColors); }
-    return BookshelfLayoutRepository.mergeFromAndroidValues(current, values);
+    return this.bookshelfLayout.mergeFromAndroidValues(current, values);
   }
 
   /**
@@ -2597,16 +2664,16 @@ export class BackupRepository {
    * 14 个 coverPrefKeys 受 coverConfig 忽略开关控制；coverRestrictRatio / explore_filter_state
    * 属无条件键，取消 coverConfig 勾选也照样恢复（ZIP-COVER E2 / E3 判 `—`）。
    */
-  private static restoreCoverSettings(
+  private restoreCoverSettings(
     directory: string,
     current: CoverSettings,
     scope: BackupIgnoreScope
   ): CoverSettings {
     const merged = copyCoverSettings(current);
     const configPath = `${directory}/config.xml`;
-    const unconditionalRatio = BackupRepository.readXmlBoolean(configPath, 'coverRestrictRatio');
-    const unconditionalFilter = BackupRepository.readXmlInteger(configPath, 'explore_filter_state');
-    if (BackupRepository.isCategoryIgnored('coverConfig', scope)) {
+    const unconditionalRatio = this.readXmlBoolean(configPath, 'coverRestrictRatio');
+    const unconditionalFilter = this.readXmlInteger(configPath, 'explore_filter_state');
+    if (this.isCategoryIgnored('coverConfig', scope)) {
       if (unconditionalRatio !== undefined) { merged.restrictCoverRatio = unconditionalRatio; }
       if (unconditionalFilter !== undefined) { merged.exploreFilterState = unconditionalFilter; }
       return merged;
@@ -2616,13 +2683,13 @@ export class BackupRepository {
     for (const preference of coverSettingsToAndroid(current)) {
       let value: string | undefined;
       if (preference.type === 'boolean') {
-        const parsed = BackupRepository.readXmlBoolean(configPath, preference.key);
+        const parsed = this.readXmlBoolean(configPath, preference.key);
         value = parsed === undefined ? undefined : `${parsed}`;
       } else if (preference.type === 'int') {
-        const parsed = BackupRepository.readXmlInteger(configPath, preference.key);
+        const parsed = this.readXmlInteger(configPath, preference.key);
         value = parsed === undefined ? undefined : `${parsed}`;
       } else {
-        value = BackupRepository.readXmlString(configPath, preference.key);
+        value = this.readXmlString(configPath, preference.key);
       }
       if (value !== undefined) { values.set(preference.key, value); }
     }
@@ -2637,34 +2704,34 @@ export class BackupRepository {
    * 填进 Map 交给 ReadAloudSettingsRepository.mergeAndroidValues，缺失的保持当前值。
    * 门控取 readConfig——与写出侧一致，config.xml 首要归属阅读配置。
    */
-  private static async restoreReadAloudSettings(
+  private async restoreReadAloudSettings(
     context: Context,
     directory: string,
     scope: BackupIgnoreScope
   ): Promise<void> {
-    if (BackupRepository.isCategoryIgnored('readConfig', scope)) { return; }
+    if (this.isCategoryIgnored('readConfig', scope)) { return; }
     const path = directory + '/config.xml';
     if (!fileIo.accessSync(path)) { return; }
-    const current = await ReadAloudSettingsRepository.load(context);
+    const current = await this.readAloudSettings.load(context);
     const values = new Map<string, string>();
     READ_ALOUD_SETTINGS_ANDROID_TYPES.forEach((declaredType: string, key: string): void => {
       let raw: string | undefined = undefined;
       if (declaredType === 'boolean') {
-        const bool = BackupRepository.readXmlBoolean(path, key);
+        const bool = this.readXmlBoolean(path, key);
         raw = bool === undefined ? undefined : `${bool}`;
       } else if (declaredType === 'float') {
-        const num = BackupRepository.readXmlFloat(path, key);
+        const num = this.readXmlFloat(path, key);
         raw = num === undefined ? undefined : `${num}`;
       } else if (declaredType === 'int') {
-        const num = BackupRepository.readXmlInteger(path, key);
+        const num = this.readXmlInteger(path, key);
         raw = num === undefined ? undefined : `${num}`;
       } else {
-        raw = BackupRepository.readXmlString(path, key);
+        raw = this.readXmlString(path, key);
       }
       if (raw !== undefined) { values.set(key, raw); }
     });
-    const merged = ReadAloudSettingsRepository.mergeAndroidValues(current, values);
-    await ReadAloudSettingsRepository.save(context, merged);
+    const merged = this.readAloudSettings.mergeAndroidValues(current, values);
+    await this.readAloudSettings.save(context, merged);
   }
 
   /**
@@ -2677,32 +2744,32 @@ export class BackupRepository {
    * 口径解密成明文，当普通 string 读。webDavDeviceName 与 backupUri 属上游
    * alwaysIgnoredPreferenceKeys，不进备份，也不在这里读。
    */
-  private static async restoreWebDavSettings(
+  private async restoreWebDavSettings(
     context: Context,
     directory: string,
     scope: BackupIgnoreScope
   ): Promise<void> {
-    if (BackupRepository.isCategoryIgnored('readConfig', scope)) { return; }
+    if (this.isCategoryIgnored('readConfig', scope)) { return; }
     const path = directory + '/config.xml';
     if (!fileIo.accessSync(path)) { return; }
     const next = cloneWebDavSettings(await WebDavConfigStore.load(context));
-    const url = BackupRepository.readXmlString(path, 'web_dav_url');
+    const url = this.readXmlString(path, 'web_dav_url');
     if (url !== undefined) { next.url = url; }
-    const account = BackupRepository.readXmlString(path, 'web_dav_account');
+    const account = this.readXmlString(path, 'web_dav_account');
     if (account !== undefined) { next.account = account; }
-    const password = BackupRepository.readXmlString(path, 'web_dav_password');
+    const password = this.readXmlString(path, 'web_dav_password');
     if (password !== undefined) { next.password = password; }
-    const dir = BackupRepository.readXmlString(path, 'webDavDir');
+    const dir = this.readXmlString(path, 'webDavDir');
     if (dir !== undefined) { next.dir = dir; }
-    const syncBookProgress = BackupRepository.readXmlBoolean(path, 'syncBookProgress');
+    const syncBookProgress = this.readXmlBoolean(path, 'syncBookProgress');
     if (syncBookProgress !== undefined) { next.syncBookProgress = syncBookProgress; }
-    const syncBookProgressPlus = BackupRepository.readXmlBoolean(path, 'syncBookProgressPlus');
+    const syncBookProgressPlus = this.readXmlBoolean(path, 'syncBookProgressPlus');
     if (syncBookProgressPlus !== undefined) { next.syncBookProgressPlus = syncBookProgressPlus; }
-    const autoCheckNewBackup = BackupRepository.readXmlBoolean(path, 'autoCheckNewBackup');
+    const autoCheckNewBackup = this.readXmlBoolean(path, 'autoCheckNewBackup');
     if (autoCheckNewBackup !== undefined) { next.autoCheckNewBackup = autoCheckNewBackup; }
-    const onlyLatestBackup = BackupRepository.readXmlBoolean(path, 'onlyLatestBackup');
+    const onlyLatestBackup = this.readXmlBoolean(path, 'onlyLatestBackup');
     if (onlyLatestBackup !== undefined) { next.onlyLatestBackup = onlyLatestBackup; }
-    const backupSyncMode = BackupRepository.readXmlString(path, 'backupSyncMode');
+    const backupSyncMode = this.readXmlString(path, 'backupSyncMode');
     if (backupSyncMode !== undefined) { next.backupSyncMode = backupSyncMode; }
     await WebDavConfigStore.save(context, next);
   }
@@ -2713,17 +2780,17 @@ export class BackupRepository {
    * 所以会跟着回来；恢复收尾再重放一次（`Restore.kt:392`）。
    * 本地语言存在独立 preferences（`lib/AppLocaleRepository.ets`），这里按上游键名读回。
    */
-  private static async restoreLanguage(
+  private async restoreLanguage(
     context: Context,
     directory: string,
     scope: BackupIgnoreScope
   ): Promise<void> {
-    if (BackupRepository.isCategoryIgnored('readConfig', scope)) { return; }
+    if (this.isCategoryIgnored('readConfig', scope)) { return; }
     const path = directory + '/config.xml';
     if (!fileIo.accessSync(path)) { return; }
-    const language = BackupRepository.readXmlString(path, 'language');
+    const language = this.readXmlString(path, 'language');
     if (language === undefined) { return; }
-    await AppLocaleRepository.setLanguage(context, language);
+    await this.appLocale.setLanguage(context, language);
   }
 
   /**
@@ -2735,29 +2802,29 @@ export class BackupRepository {
    * 与上游在新设备上恢复备份后的状态一致（上游也是 `hasPassword` 由 PASSWORD 键决定，
    * 而 PASSWORD 在 alwaysIgnored 名单里）。
    */
-  private static async restorePrivateAccessSettings(
+  private async restorePrivateAccessSettings(
     context: Context,
     directory: string,
     scope: BackupIgnoreScope
   ): Promise<void> {
     const path = directory + '/config.xml';
     if (!fileIo.accessSync(path)) { return; }
-    const current = PrivateAccessRepository.get();
-    const enabled = BackupRepository.readXmlBoolean(path, 'private_enabled');
-    const scopeName = BackupRepository.readXmlString(path, 'private_unlock_scope');
+    const current = this.privateAccess.get();
+    const enabled = this.readXmlBoolean(path, 'private_enabled');
+    const scopeName = this.readXmlString(path, 'private_unlock_scope');
     const unlockScope = scopeName === undefined ? undefined
       : privateUnlockScopeFromName(scopeName);
-    const verifyOnEnterGroup = BackupRepository.readXmlBoolean(path, 'private_verify_on_enter_group');
-    const verifyOnOpenBook = BackupRepository.readXmlBoolean(path, 'private_verify_on_open_book');
-    const verifyOnAppStart = BackupRepository.readXmlBoolean(path, 'private_verify_on_app_start');
-    const grace = BackupRepository.readXmlInteger(path, 'private_background_grace_seconds');
+    const verifyOnEnterGroup = this.readXmlBoolean(path, 'private_verify_on_enter_group');
+    const verifyOnOpenBook = this.readXmlBoolean(path, 'private_verify_on_open_book');
+    const verifyOnAppStart = this.readXmlBoolean(path, 'private_verify_on_app_start');
+    const grace = this.readXmlInteger(path, 'private_background_grace_seconds');
     // 六个键全缺（Android 老版本备份、或本机自己导出的包被忽略清单剔过）时什么都不写，
     // 避免把本机私密设置清成默认值。
     if (enabled === undefined && unlockScope === undefined && verifyOnEnterGroup === undefined &&
       verifyOnOpenBook === undefined && verifyOnAppStart === undefined && grace === undefined) {
       return;
     }
-    await PrivateAccessRepository.applyRestoredSettings(
+    await this.privateAccess.applyRestoredSettings(
       context,
       enabled === undefined ? current.enabled : enabled,
       unlockScope === undefined ? current.unlockScope : unlockScope,
@@ -2767,48 +2834,48 @@ export class BackupRepository {
       grace === undefined ? current.backgroundGraceSeconds : Math.max(0, Math.floor(grace)));
   }
 
-  private static applyEyeProtection(
+  private applyEyeProtection(
     directory: string,
     current: ReaderSettingsSnapshot,
     scope: BackupIgnoreScope
   ): ReaderSettingsSnapshot {
-    if (BackupRepository.isCategoryIgnored('themeConfig', scope)) { return current; }
+    if (this.isCategoryIgnored('themeConfig', scope)) { return current; }
     const path = directory + '/config.xml';
     if (!fileIo.accessSync(path)) { return current; }
     const updated: ReaderSettingsSnapshot = JSON.parse(JSON.stringify(current));
-    updated.eyeProtectionEnabled = BackupRepository.readXmlBoolean(path, 'eyeProtectionEnabled') ??
+    updated.eyeProtectionEnabled = this.readXmlBoolean(path, 'eyeProtectionEnabled') ??
       current.eyeProtectionEnabled;
-    updated.eyeProtectionAutoNight = BackupRepository.readXmlBoolean(path, 'eyeProtectionAutoNight') ??
+    updated.eyeProtectionAutoNight = this.readXmlBoolean(path, 'eyeProtectionAutoNight') ??
       current.eyeProtectionAutoNight;
-    updated.eyeProtectionSchedule = BackupRepository.readXmlBoolean(path, 'eyeProtectionSchedule') ??
+    updated.eyeProtectionSchedule = this.readXmlBoolean(path, 'eyeProtectionSchedule') ??
       current.eyeProtectionSchedule;
     updated.eyeProtectionIntensity = Math.max(0, Math.min(100,
-      BackupRepository.readXmlInteger(path, 'colorTemperature') ?? current.eyeProtectionIntensity));
-    updated.eyeProtectionStartTime = BackupRepository.readXmlString(path, 'eyeProtectionStartTime') ??
+      this.readXmlInteger(path, 'colorTemperature') ?? current.eyeProtectionIntensity));
+    updated.eyeProtectionStartTime = this.readXmlString(path, 'eyeProtectionStartTime') ??
       current.eyeProtectionStartTime;
-    updated.eyeProtectionEndTime = BackupRepository.readXmlString(path, 'eyeProtectionEndTime') ??
+    updated.eyeProtectionEndTime = this.readXmlString(path, 'eyeProtectionEndTime') ??
       current.eyeProtectionEndTime;
     return updated;
   }
-  private static restoreReaderSettings(
+  private restoreReaderSettings(
     directory: string,
     current: ReaderSettingsSnapshot,
     scope: BackupIgnoreScope
   ): ReaderSettingsSnapshot {
-    if (BackupRepository.isCategoryIgnored('readConfig', scope)) { return current; }
+    if (this.isCategoryIgnored('readConfig', scope)) { return current; }
     const path = `${directory}/readConfig.json`;
     if (!fileIo.accessSync(path)) { return current; }
     const text = fileIo.readTextSync(path);
-    const records = BackupRepository.splitJsonArray(text);
+    const records = this.splitJsonArray(text);
     if (records.length === 0) { return current; }
     // 上游 `Restore.kt:346-376` 把 readConfig.json 与 shareReadConfig.json 整份覆盖到配置存储，
     // 再 `refresh()` 重新装载——等于备份里的样式表整体替换本机样式表
     // （`ReadBookStyleConfigRepository.kt:305-307` 的 `exportConfigsJson` 就是全部样式、
     // `exportShareConfigJson` 是共享那一份）。本地没有「配置文件即真源」的结构，
     // 等价做法是按数组重建样式表。
-    const restoredStyles = BackupRepository.stylesFromAndroidReadConfig(records, current.backgroundStyles);
-    const index = BackupRepository.readXmlInteger(`${directory}/config.xml`, 'readStyleSelect') ?? 0;
-    const shareLayout = BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'shareLayout') ??
+    const restoredStyles = this.stylesFromAndroidReadConfig(records, current.backgroundStyles);
+    const index = this.readXmlInteger(`${directory}/config.xml`, 'readStyleSelect') ?? 0;
+    const shareLayout = this.readXmlBoolean(`${directory}/config.xml`, 'shareLayout') ??
       current.shareLayout;
     // 上游 `ReadBookConfig.kt:196` 的 `config get() = if (shareLayout) shareConfig else durConfig`：
     // 共享排版开着时生效的是 shareReadConfig.json 那一份，不看 readStyleSelect 下标。
@@ -2820,195 +2887,195 @@ export class BackupRepository {
         if (sharedText.startsWith('{')) { selected = sharedText; }
       }
     }
-    const fontSizeValue = BackupRepository.readJsonNumber(selected, 'textSize');
-    const dayPaperIndex = BackupRepository.paperIndexFromAndroidConfig(
-      BackupRepository.readJsonNumber(selected, 'bgType') ?? 0,
-      BackupRepository.readJsonString(selected, 'bgStr') ?? '',
+    const fontSizeValue = this.readJsonNumber(selected, 'textSize');
+    const dayPaperIndex = this.paperIndexFromAndroidConfig(
+      this.readJsonNumber(selected, 'bgType') ?? 0,
+      this.readJsonString(selected, 'bgStr') ?? '',
       restoredStyles
     );
-    const nightPaperIndex = BackupRepository.paperIndexFromAndroidConfig(
-      BackupRepository.readJsonNumber(selected, 'bgTypeNight') ?? 0,
-      BackupRepository.readJsonString(selected, 'bgStrNight') ?? '',
+    const nightPaperIndex = this.paperIndexFromAndroidConfig(
+      this.readJsonNumber(selected, 'bgTypeNight') ?? 0,
+      this.readJsonString(selected, 'bgStrNight') ?? '',
       restoredStyles
     );
     const paperIndex = current.readerNightMode ? nightPaperIndex : dayPaperIndex;
     return {
       paddingSettings: {
-        paddingTop: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'paddingTop') ?? current.paddingSettings.paddingTop)),
-        paddingBottom: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'paddingBottom') ?? current.paddingSettings.paddingBottom)),
-        paddingLeft: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'paddingLeft') ?? current.paddingSettings.paddingLeft)),
-        paddingRight: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'paddingRight') ?? current.paddingSettings.paddingRight)),
-        headerPaddingTop: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'headerPaddingTop') ?? current.paddingSettings.headerPaddingTop)),
-        headerPaddingBottom: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'headerPaddingBottom') ?? current.paddingSettings.headerPaddingBottom)),
-        headerPaddingLeft: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'headerPaddingLeft') ?? current.paddingSettings.headerPaddingLeft)),
-        headerPaddingRight: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'headerPaddingRight') ?? current.paddingSettings.headerPaddingRight)),
-        footerPaddingTop: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'footerPaddingTop') ?? current.paddingSettings.footerPaddingTop)),
-        footerPaddingBottom: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'footerPaddingBottom') ?? current.paddingSettings.footerPaddingBottom)),
-        footerPaddingLeft: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'footerPaddingLeft') ?? current.paddingSettings.footerPaddingLeft)),
-        footerPaddingRight: Math.max(0, Math.min(300, BackupRepository.readJsonNumber(selected, 'footerPaddingRight') ?? current.paddingSettings.footerPaddingRight))
+        paddingTop: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'paddingTop') ?? current.paddingSettings.paddingTop)),
+        paddingBottom: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'paddingBottom') ?? current.paddingSettings.paddingBottom)),
+        paddingLeft: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'paddingLeft') ?? current.paddingSettings.paddingLeft)),
+        paddingRight: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'paddingRight') ?? current.paddingSettings.paddingRight)),
+        headerPaddingTop: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'headerPaddingTop') ?? current.paddingSettings.headerPaddingTop)),
+        headerPaddingBottom: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'headerPaddingBottom') ?? current.paddingSettings.headerPaddingBottom)),
+        headerPaddingLeft: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'headerPaddingLeft') ?? current.paddingSettings.headerPaddingLeft)),
+        headerPaddingRight: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'headerPaddingRight') ?? current.paddingSettings.headerPaddingRight)),
+        footerPaddingTop: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'footerPaddingTop') ?? current.paddingSettings.footerPaddingTop)),
+        footerPaddingBottom: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'footerPaddingBottom') ?? current.paddingSettings.footerPaddingBottom)),
+        footerPaddingLeft: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'footerPaddingLeft') ?? current.paddingSettings.footerPaddingLeft)),
+        footerPaddingRight: Math.max(0, Math.min(300, this.readJsonNumber(selected, 'footerPaddingRight') ?? current.paddingSettings.footerPaddingRight))
       },
       fontSize: fontSizeValue === undefined ? current.fontSize : Math.max(15, Math.min(30, Math.round(fontSizeValue))),
-      letterSpacing: Math.round(Math.max(-0.5, Math.min(0.5, BackupRepository.readJsonNumber(selected, 'letterSpacing') ?? current.letterSpacing)) * 100) / 100,
-      paragraphIndent: BackupRepository.readJsonString(selected, 'paragraphIndent') ?? current.paragraphIndent,
+      letterSpacing: Math.round(Math.max(-0.5, Math.min(0.5, this.readJsonNumber(selected, 'letterSpacing') ?? current.letterSpacing)) * 100) / 100,
+      paragraphIndent: this.readJsonString(selected, 'paragraphIndent') ?? current.paragraphIndent,
       paperIndex: paperIndex,
       dayPaperIndex: dayPaperIndex,
       nightPaperIndex: nightPaperIndex,
       // 自定义背景与文字颜色：上游这些字段都在 readConfig.json 里（ReadBookConfig.kt:731-746），
       // 老备份没有这些键时保持当前值。
-      bgType: Math.max(0, Math.min(2, Math.round(BackupRepository.readJsonNumber(selected, 'bgType') ?? current.bgType))),
-      bgStr: BackupRepository.readJsonString(selected, 'bgStr') ?? current.bgStr,
-      bgTypeNight: Math.max(0, Math.min(2, Math.round(BackupRepository.readJsonNumber(selected, 'bgTypeNight') ?? current.bgTypeNight))),
-      bgStrNight: BackupRepository.readJsonString(selected, 'bgStrNight') ?? current.bgStrNight,
-      bgAlpha: Math.max(0, Math.min(100, Math.round(BackupRepository.readJsonNumber(selected, 'bgAlpha') ?? current.bgAlpha))),
-      textColor: BackupRepository.readJsonString(selected, 'textColor') ?? current.textColor,
-      textColorNight: BackupRepository.readJsonString(selected, 'textColorNight') ?? current.textColorNight,
-      textAccentColor: BackupRepository.readJsonString(selected, 'textAccentColor') ?? current.textAccentColor,
-      textAccentColorNight: BackupRepository.readJsonString(selected, 'textAccentColorNight') ?? current.textAccentColorNight,
-      darkStatusIcon: BackupRepository.readJsonBoolean(selected, 'darkStatusIcon') ?? current.darkStatusIcon,
-      darkStatusIconNight: BackupRepository.readJsonBoolean(selected, 'darkStatusIconNight') ?? current.darkStatusIconNight,
+      bgType: Math.max(0, Math.min(2, Math.round(this.readJsonNumber(selected, 'bgType') ?? current.bgType))),
+      bgStr: this.readJsonString(selected, 'bgStr') ?? current.bgStr,
+      bgTypeNight: Math.max(0, Math.min(2, Math.round(this.readJsonNumber(selected, 'bgTypeNight') ?? current.bgTypeNight))),
+      bgStrNight: this.readJsonString(selected, 'bgStrNight') ?? current.bgStrNight,
+      bgAlpha: Math.max(0, Math.min(100, Math.round(this.readJsonNumber(selected, 'bgAlpha') ?? current.bgAlpha))),
+      textColor: this.readJsonString(selected, 'textColor') ?? current.textColor,
+      textColorNight: this.readJsonString(selected, 'textColorNight') ?? current.textColorNight,
+      textAccentColor: this.readJsonString(selected, 'textAccentColor') ?? current.textAccentColor,
+      textAccentColorNight: this.readJsonString(selected, 'textAccentColorNight') ?? current.textAccentColorNight,
+      darkStatusIcon: this.readJsonBoolean(selected, 'darkStatusIcon') ?? current.darkStatusIcon,
+      darkStatusIconNight: this.readJsonBoolean(selected, 'darkStatusIconNight') ?? current.darkStatusIconNight,
       // 标题排版十四个字段，读 readConfig.json；缺键时保留本机现值。
       titleMode: Math.max(0, Math.min(2,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleMode') ?? current.titleMode))),
+        Math.round(this.readJsonNumber(selected, 'titleMode') ?? current.titleMode))),
       titleSize: Math.max(0, Math.min(100,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleSize') ?? current.titleSize))),
-      titleSizeRelative: BackupRepository.readJsonBoolean(selected, 'titleSizeRelative') ?? current.titleSizeRelative,
+        Math.round(this.readJsonNumber(selected, 'titleSize') ?? current.titleSize))),
+      titleSizeRelative: this.readJsonBoolean(selected, 'titleSizeRelative') ?? current.titleSizeRelative,
       titleTopSpacing: Math.max(0, Math.min(100,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleTopSpacing') ?? current.titleTopSpacing))),
+        Math.round(this.readJsonNumber(selected, 'titleTopSpacing') ?? current.titleTopSpacing))),
       titleBottomSpacing: Math.max(0, Math.min(100,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleBottomSpacing') ?? current.titleBottomSpacing))),
-      titleColor: BackupRepository.readJsonString(selected, 'titleColor') ?? current.titleColor,
-      titleColorNight: BackupRepository.readJsonString(selected, 'titleColorNight') ?? current.titleColorNight,
+        Math.round(this.readJsonNumber(selected, 'titleBottomSpacing') ?? current.titleBottomSpacing))),
+      titleColor: this.readJsonString(selected, 'titleColor') ?? current.titleColor,
+      titleColorNight: this.readJsonString(selected, 'titleColorNight') ?? current.titleColorNight,
       titleBold: Math.max(0, Math.min(900,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleBold') ?? current.titleBold))),
+        Math.round(this.readJsonNumber(selected, 'titleBold') ?? current.titleBold))),
       titleLineSpacingExtra: Math.max(0, Math.min(20,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleLineSpacingExtra') ?? current.titleLineSpacingExtra))),
+        Math.round(this.readJsonNumber(selected, 'titleLineSpacingExtra') ?? current.titleLineSpacingExtra))),
       titleLineSpacingSub: Math.max(0, Math.min(20,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleLineSpacingSub') ?? current.titleLineSpacingSub))),
+        Math.round(this.readJsonNumber(selected, 'titleLineSpacingSub') ?? current.titleLineSpacingSub))),
       titleSegType: Math.max(0, Math.min(3,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleSegType') ?? current.titleSegType))),
+        Math.round(this.readJsonNumber(selected, 'titleSegType') ?? current.titleSegType))),
       titleSegScaling: Math.max(1, Math.min(2,
-        BackupRepository.readJsonNumber(selected, 'titleSegScaling') ?? current.titleSegScaling)),
+        this.readJsonNumber(selected, 'titleSegScaling') ?? current.titleSegScaling)),
       titleSegDistance: Math.max(0, Math.min(100,
-        Math.round(BackupRepository.readJsonNumber(selected, 'titleSegDistance') ?? current.titleSegDistance))),
-      titleSegFlag: BackupRepository.readJsonString(selected, 'titleSegFlag') ?? current.titleSegFlag,
+        Math.round(this.readJsonNumber(selected, 'titleSegDistance') ?? current.titleSegDistance))),
+      titleSegFlag: this.readJsonString(selected, 'titleSegFlag') ?? current.titleSegFlag,
       readerNightMode: current.readerNightMode,
       shareLayout: shareLayout,
       // Android 备份里 readConfig.json 的每条就是一份样式（上游 ReadStyleState.items），
       // 恢复时按数组整份重建，对齐上游把 readConfig.json 覆盖到配置存储的做法。
       backgroundStyles: restoredStyles,
       systemTypefaces: Math.max(0, Math.min(2,
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'system_typefaces') ?? current.systemTypefaces)),
+        this.readXmlInteger(`${directory}/config.xml`, 'system_typefaces') ?? current.systemTypefaces)),
       // Android 字体路径属于 Android 私有目录；没有随 ZIP 附带可验证字体文件时保留本机选择。
       textFont: current.textFont,
       titleFont: current.titleFont,
       // 字体文件夹同理：Android 侧是 SAF tree URI，跨设备无效，保留本机选择。
       fontFolder: current.fontFolder,
-      textFullJustify: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'textFullJustify') ?? current.textFullJustify,
-      textBottomJustify: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'textBottomJustify') ?? current.textBottomJustify,
-      textItalic: BackupRepository.readJsonBoolean(selected, 'textItalic') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'textItalic') ?? current.textItalic,
-      textBold: BackupRepository.readJsonNumber(selected, 'textBold') ??
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'textBold') ?? current.textBold,
-      textShadow: BackupRepository.readJsonBoolean(selected, 'textShadow') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'textShadow') ?? current.textShadow,
-      shadowRadius: BackupRepository.readJsonNumber(selected, 'shadowRadius') ??
-        BackupRepository.readXmlFloat(`${directory}/config.xml`, 'shadowRadius') ?? current.shadowRadius,
-      shadowDx: BackupRepository.readJsonNumber(selected, 'shadowDx') ??
-        BackupRepository.readXmlFloat(`${directory}/config.xml`, 'shadowDx') ?? current.shadowDx,
-      shadowDy: BackupRepository.readJsonNumber(selected, 'shadowDy') ??
-        BackupRepository.readXmlFloat(`${directory}/config.xml`, 'shadowDy') ?? current.shadowDy,
-      textShadowColor: BackupRepository.readJsonString(selected, 'shadowColor') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'shadowColor') ?? current.textShadowColor,
-      textShadowColorN: BackupRepository.readJsonString(selected, 'shadowColorN') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'shadowColorN') ?? current.textShadowColorN,
-      underline: BackupRepository.readJsonBoolean(selected, 'underline') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'underline') ?? current.underline,
-      dottedLine: BackupRepository.readJsonBoolean(selected, 'dottedLine') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'dottedLine') ?? current.dottedLine,
-      underlineHeight: BackupRepository.readJsonNumber(selected, 'underlineHeight') ??
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'underlineHeight') ?? current.underlineHeight,
+      textFullJustify: this.readXmlBoolean(`${directory}/config.xml`, 'textFullJustify') ?? current.textFullJustify,
+      textBottomJustify: this.readXmlBoolean(`${directory}/config.xml`, 'textBottomJustify') ?? current.textBottomJustify,
+      textItalic: this.readJsonBoolean(selected, 'textItalic') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'textItalic') ?? current.textItalic,
+      textBold: this.readJsonNumber(selected, 'textBold') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'textBold') ?? current.textBold,
+      textShadow: this.readJsonBoolean(selected, 'textShadow') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'textShadow') ?? current.textShadow,
+      shadowRadius: this.readJsonNumber(selected, 'shadowRadius') ??
+        this.readXmlFloat(`${directory}/config.xml`, 'shadowRadius') ?? current.shadowRadius,
+      shadowDx: this.readJsonNumber(selected, 'shadowDx') ??
+        this.readXmlFloat(`${directory}/config.xml`, 'shadowDx') ?? current.shadowDx,
+      shadowDy: this.readJsonNumber(selected, 'shadowDy') ??
+        this.readXmlFloat(`${directory}/config.xml`, 'shadowDy') ?? current.shadowDy,
+      textShadowColor: this.readJsonString(selected, 'shadowColor') ??
+        this.readXmlString(`${directory}/config.xml`, 'shadowColor') ?? current.textShadowColor,
+      textShadowColorN: this.readJsonString(selected, 'shadowColorN') ??
+        this.readXmlString(`${directory}/config.xml`, 'shadowColorN') ?? current.textShadowColorN,
+      underline: this.readJsonBoolean(selected, 'underline') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'underline') ?? current.underline,
+      dottedLine: this.readJsonBoolean(selected, 'dottedLine') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'dottedLine') ?? current.dottedLine,
+      underlineHeight: this.readJsonNumber(selected, 'underlineHeight') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'underlineHeight') ?? current.underlineHeight,
       underlinePadding: Math.max(0, Math.min(20, Math.round(
-        BackupRepository.readJsonNumber(selected, 'underlinePadding') ??
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'underlinePadding') ??
+        this.readJsonNumber(selected, 'underlinePadding') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'underlinePadding') ??
         current.underlinePadding))),
-      underlineExtend: BackupRepository.readJsonBoolean(selected, 'underlineExtend') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'underlineExtend') ?? current.underlineExtend,
+      underlineExtend: this.readJsonBoolean(selected, 'underlineExtend') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'underlineExtend') ?? current.underlineExtend,
       themeGridColumns: Math.max(2, Math.min(6,
-        BackupRepository.readJsonNumber(selected, 'themeGridColumns') ??
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'themeGridColumns') ??
+        this.readJsonNumber(selected, 'themeGridColumns') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'themeGridColumns') ??
         current.themeGridColumns)),
-      useUnderline: BackupRepository.readJsonBoolean(selected, 'useUnderline') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'useUnderline') ?? current.useUnderline,
-      readUrlInBrowser: BackupRepository.readJsonBoolean(selected, 'readUrlInBrowser') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readUrlInBrowser') ??
+      useUnderline: this.readJsonBoolean(selected, 'useUnderline') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'useUnderline') ?? current.useUnderline,
+      readUrlInBrowser: this.readJsonBoolean(selected, 'readUrlInBrowser') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'readUrlInBrowser') ??
         current.readUrlInBrowser,
-      useNewTocSheet: BackupRepository.readJsonBoolean(selected, 'useNewTocSheet') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'useNewTocSheet') ??
+      useNewTocSheet: this.readJsonBoolean(selected, 'useNewTocSheet') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'useNewTocSheet') ??
         current.useNewTocSheet,
-      optimizeRender: BackupRepository.readJsonBoolean(selected, 'optimizeRender') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'optimizeRender') ??
+      optimizeRender: this.readJsonBoolean(selected, 'optimizeRender') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'optimizeRender') ??
         current.optimizeRender,
       readAloudDetachReminderEnabled:
-        BackupRepository.readJsonBoolean(selected, 'readAloudDetachReminderEnabled') ??
-          BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readAloudDetachReminderEnabled') ??
+        this.readJsonBoolean(selected, 'readAloudDetachReminderEnabled') ??
+          this.readXmlBoolean(`${directory}/config.xml`, 'readAloudDetachReminderEnabled') ??
           current.readAloudDetachReminderEnabled,
       // 上游把这两串存在 prevKeyCodes/nextKeyCodes 里（PreferKey.kt:48-49），
       // 缺键时保留本机现值，避免恢复把已配置的按键清空。
-      prevKeys: BackupRepository.readJsonString(selected, 'prevKeyCodes') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'prevKeyCodes') ?? current.prevKeys,
-      nextKeys: BackupRepository.readJsonString(selected, 'nextKeyCodes') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'nextKeyCodes') ?? current.nextKeys,
-      mouseWheelPage: BackupRepository.readJsonBoolean(selected, 'mouseWheelPage') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'mouseWheelPage') ?? current.mouseWheelPage,
+      prevKeys: this.readJsonString(selected, 'prevKeyCodes') ??
+        this.readXmlString(`${directory}/config.xml`, 'prevKeyCodes') ?? current.prevKeys,
+      nextKeys: this.readJsonString(selected, 'nextKeyCodes') ??
+        this.readXmlString(`${directory}/config.xml`, 'nextKeyCodes') ?? current.nextKeys,
+      mouseWheelPage: this.readJsonBoolean(selected, 'mouseWheelPage') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'mouseWheelPage') ?? current.mouseWheelPage,
       // 划词菜单三项；配置串缺键时保留本机现值，避免恢复把已排好的顺序清空。
-      expandTextMenu: BackupRepository.readJsonBoolean(selected, 'expandTextMenu') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'expandTextMenu') ?? current.expandTextMenu,
-      showSelectMenuIcon: BackupRepository.readJsonBoolean(selected, 'showSelectMenuIcon') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'showSelectMenuIcon') ?? current.showSelectMenuIcon,
-      textSelectMenuConfig: BackupRepository.readJsonString(selected, 'textSelectMenuConfig') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'textSelectMenuConfig') ?? current.textSelectMenuConfig,
+      expandTextMenu: this.readJsonBoolean(selected, 'expandTextMenu') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'expandTextMenu') ?? current.expandTextMenu,
+      showSelectMenuIcon: this.readJsonBoolean(selected, 'showSelectMenuIcon') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'showSelectMenuIcon') ?? current.showSelectMenuIcon,
+      textSelectMenuConfig: this.readJsonString(selected, 'textSelectMenuConfig') ??
+        this.readXmlString(`${directory}/config.xml`, 'textSelectMenuConfig') ?? current.textSelectMenuConfig,
       // 横屏双页档位：缺键或缺省成未知值时保留本机现值（四档以外一律回落 current）。
       doubleHorizontalPage: (() => {
-        const mode = BackupRepository.readJsonString(selected, 'doubleHorizontalPage') ??
-          BackupRepository.readXmlString(`${directory}/config.xml`, 'doubleHorizontalPage');
+        const mode = this.readJsonString(selected, 'doubleHorizontalPage') ??
+          this.readXmlString(`${directory}/config.xml`, 'doubleHorizontalPage');
         if (mode === undefined || (mode !== '0' && mode !== '1' && mode !== '2' && mode !== '3')) {
           return current.doubleHorizontalPage;
         }
         return mode;
       })(),
       // 环境光日夜提醒开关：缺键时保留本机现值。
-      autoSuggestDayNight: BackupRepository.readJsonBoolean(selected, 'autoSuggestDayNight') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'autoSuggestDayNight') ?? current.autoSuggestDayNight,
-      disableReturnKey: BackupRepository.readJsonBoolean(selected, 'disableReturnKey') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'disableReturnKey') ?? current.disableReturnKey,
-      autoChangeSource: BackupRepository.readJsonBoolean(selected, 'autoChangeSource') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'autoChangeSource') ?? current.autoChangeSource,
-      defaultSourceChangeAll: BackupRepository.readJsonBoolean(selected, 'defaultSourceChangeAll') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'defaultSourceChangeAll') ??
+      autoSuggestDayNight: this.readJsonBoolean(selected, 'autoSuggestDayNight') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'autoSuggestDayNight') ?? current.autoSuggestDayNight,
+      disableReturnKey: this.readJsonBoolean(selected, 'disableReturnKey') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'disableReturnKey') ?? current.disableReturnKey,
+      autoChangeSource: this.readJsonBoolean(selected, 'autoChangeSource') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'autoChangeSource') ?? current.autoChangeSource,
+      defaultSourceChangeAll: this.readJsonBoolean(selected, 'defaultSourceChangeAll') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'defaultSourceChangeAll') ??
         current.defaultSourceChangeAll,
       readBrightness: Math.max(1, Math.min(100, Math.round(
-        BackupRepository.readJsonNumber(selected, 'readBrightness') ??
-          BackupRepository.readXmlInteger(`${directory}/config.xml`, 'brightness') ?? current.readBrightness))),
+        this.readJsonNumber(selected, 'readBrightness') ??
+          this.readXmlInteger(`${directory}/config.xml`, 'brightness') ?? current.readBrightness))),
       showBrightnessView: (() => {
-        const raw = BackupRepository.readJsonString(selected, 'showBrightnessView');
+        const raw = this.readJsonString(selected, 'showBrightnessView');
         if (raw === undefined) { return current.showBrightnessView; }
         return raw === '1' || raw === '2' ? raw : '0';
       })(),
       brightnessVwPos: (() => {
-        const raw = BackupRepository.readJsonString(selected, 'brightnessVwPos');
+        const raw = this.readJsonString(selected, 'brightnessVwPos');
         if (raw === undefined) { return current.brightnessVwPos; }
         return raw === '0' ? '0' : '1';
       })(),
-      brightnessAuto: BackupRepository.readJsonBoolean(selected, 'brightnessAuto') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'brightnessAuto') ?? current.brightnessAuto,
-      readBodyToLh: BackupRepository.readJsonBoolean(selected, 'readBodyToLh') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readBodyToLh') ?? current.readBodyToLh,
-      useZhLayout: BackupRepository.readJsonBoolean(selected, 'useZhLayout') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'useZhLayout') ?? current.useZhLayout,
-      paddingDisplayCutouts: BackupRepository.readJsonBoolean(selected, 'paddingDisplayCutouts') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'paddingDisplayCutouts') ?? current.paddingDisplayCutouts,
-      adaptSpecialStyle: BackupRepository.readJsonBoolean(selected, 'adaptSpecialStyle') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'adaptSpecialStyle') ?? current.adaptSpecialStyle,
+      brightnessAuto: this.readJsonBoolean(selected, 'brightnessAuto') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'brightnessAuto') ?? current.brightnessAuto,
+      readBodyToLh: this.readJsonBoolean(selected, 'readBodyToLh') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'readBodyToLh') ?? current.readBodyToLh,
+      useZhLayout: this.readJsonBoolean(selected, 'useZhLayout') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'useZhLayout') ?? current.useZhLayout,
+      paddingDisplayCutouts: this.readJsonBoolean(selected, 'paddingDisplayCutouts') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'paddingDisplayCutouts') ?? current.paddingDisplayCutouts,
+      adaptSpecialStyle: this.readJsonBoolean(selected, 'adaptSpecialStyle') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'adaptSpecialStyle') ?? current.adaptSpecialStyle,
       // 底栏外观六项：上游 BackupConfig.readPrefKeys 把 readMenuBottomCornerRadius /
       // readMenuFloatingBottomBar / readMenuBottomBarBlurMode / readMenuBottomBarBlurStyle /
       // readMenuBottomBarLiquidGlassButtons / readMenuBlurAlpha 全部列进忽略清单
@@ -3027,7 +3094,7 @@ export class BackupRepository {
       // 因此只有它读备份，其余七项一律保留本机现值。
       readMenuTopBarTitleCapsule: current.readMenuTopBarTitleCapsule,
       titleBarMode: current.titleBarMode,
-      titleBarCompact: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'titleBarCompact') ??
+      titleBarCompact: this.readXmlBoolean(`${directory}/config.xml`, 'titleBarCompact') ??
         current.titleBarCompact,
       titleBarIconStyle: current.titleBarIconStyle,
       readMenuTopBarBlurMode: current.readMenuTopBarBlurMode,
@@ -3074,66 +3141,66 @@ export class BackupRepository {
       readMenuLensRadius: current.readMenuLensRadius,
       readBarStyleFollowPage: current.readBarStyleFollowPage,
       // moreActionsConfig 不在忽略清单里，优先读 config.xml；读不到（旧备份）就保留本机现值。
-      moreActionsConfig: BackupRepository.readXmlString(`${directory}/config.xml`, 'moreActionsConfig') ??
+      moreActionsConfig: this.readXmlString(`${directory}/config.xml`, 'moreActionsConfig') ??
         current.moreActionsConfig,
       // showMenuIcon 在忽略清单（BackupConfig.kt:258）里，恢复一律保留本机现值；
       // 另两项不在清单里，优先取 config.xml 的备份值。
       showMenuIcon: current.showMenuIcon,
-      showReadTitleAddition: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'showReadTitleAddition') ??
+      showReadTitleAddition: this.readXmlBoolean(`${directory}/config.xml`, 'showReadTitleAddition') ??
         current.showReadTitleAddition,
-      menuAlpha: BackupRepository.readXmlInteger(`${directory}/config.xml`, 'menuAlpha') ?? current.menuAlpha,
+      menuAlpha: this.readXmlInteger(`${directory}/config.xml`, 'menuAlpha') ?? current.menuAlpha,
       dottedBase: Math.max(0, Math.min(20, Math.round(
-        BackupRepository.readJsonNumber(selected, 'dottedBase') ??
-        BackupRepository.readXmlFloat(`${directory}/config.xml`, 'dottedBase') ?? current.dottedBase))),
+        this.readJsonNumber(selected, 'dottedBase') ??
+        this.readXmlFloat(`${directory}/config.xml`, 'dottedBase') ?? current.dottedBase))),
       dottedRatio: Math.max(0, Math.min(20, Math.round(
-        BackupRepository.readJsonNumber(selected, 'dottedRatio') ??
-        BackupRepository.readXmlFloat(`${directory}/config.xml`, 'dottedRatio') ?? current.dottedRatio))),
-      underlineColor: BackupRepository.readJsonString(selected, 'underlineColor') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'underlineColor') ?? current.underlineColor,
-      underlineColorNight: BackupRepository.readJsonString(selected, 'underlineColorNight') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'underlineColorNight') ?? current.underlineColorNight,
-      showBottomActionText: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readMenuIconShowText') ??
+        this.readJsonNumber(selected, 'dottedRatio') ??
+        this.readXmlFloat(`${directory}/config.xml`, 'dottedRatio') ?? current.dottedRatio))),
+      underlineColor: this.readJsonString(selected, 'underlineColor') ??
+        this.readXmlString(`${directory}/config.xml`, 'underlineColor') ?? current.underlineColor,
+      underlineColorNight: this.readJsonString(selected, 'underlineColorNight') ??
+        this.readXmlString(`${directory}/config.xml`, 'underlineColorNight') ?? current.underlineColorNight,
+      showBottomActionText: this.readXmlBoolean(`${directory}/config.xml`, 'readMenuIconShowText') ??
         current.showBottomActionText,
       bottomIconStyle: Math.max(0, Math.min(2,
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'readMenuIconStyle') ?? current.bottomIconStyle)),
+        this.readXmlInteger(`${directory}/config.xml`, 'readMenuIconStyle') ?? current.bottomIconStyle)),
       bottomItemsPerRow: Math.max(2, Math.min(8,
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'readMenuIconItemsPerRow') ?? current.bottomItemsPerRow)),
+        this.readXmlInteger(`${directory}/config.xml`, 'readMenuIconItemsPerRow') ?? current.bottomItemsPerRow)),
       bottomRowCount: Math.max(1, Math.min(2,
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'readMenuIconRowCount') ?? current.bottomRowCount)),
+        this.readXmlInteger(`${directory}/config.xml`, 'readMenuIconRowCount') ?? current.bottomRowCount)),
       bottomActions: current.bottomActions,
       topActions: current.topActions,
-      progressBehavior: BackupRepository.readXmlString(`${directory}/config.xml`, 'progressBarBehavior') === 'chapter'
+      progressBehavior: this.readXmlString(`${directory}/config.xml`, 'progressBarBehavior') === 'chapter'
         ? 'chapter' : 'page',
       readSliderMode: (() => {
         // 备份里没有这个键就保留当前值，有则按 "1"/"0" 归一
         // readConfig.json 通道字段仍叫 readSliderMode（本地既有口径不动，且
         // toAndroidReadConfig 本就不写该字段）；config.xml 里上游键名是 read_slider_mode。
-        const rawMode = BackupRepository.readJsonString(selected, 'readSliderMode') ??
-          BackupRepository.readXmlString(`${directory}/config.xml`, 'read_slider_mode');
+        const rawMode = this.readJsonString(selected, 'readSliderMode') ??
+          this.readXmlString(`${directory}/config.xml`, 'read_slider_mode');
         if (rawMode === undefined) { return current.readSliderMode; }
         return rawMode === '1' ? '1' : '0';
       })(),
       pageTouchSlop: Math.max(0, Math.min(1000,
-        BackupRepository.readJsonNumber(selected, 'pageTouchSlop') ??
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'pageTouchSlop') ?? current.pageTouchSlop)),
-      lastMarkingStyle: BackupRepository.readJsonString(selected, 'lastMarkingStyle') ??
-        BackupRepository.readXmlString(`${directory}/config.xml`, 'lastMarkingStyle') ?? current.lastMarkingStyle,
-      tocUseReplace: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'tocUiUseReplace') ??
+        this.readJsonNumber(selected, 'pageTouchSlop') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'pageTouchSlop') ?? current.pageTouchSlop)),
+      lastMarkingStyle: this.readJsonString(selected, 'lastMarkingStyle') ??
+        this.readXmlString(`${directory}/config.xml`, 'lastMarkingStyle') ?? current.lastMarkingStyle,
+      tocUseReplace: this.readXmlBoolean(`${directory}/config.xml`, 'tocUiUseReplace') ??
         current.tocUseReplace,
-      tocShowWordCount: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'tocCountWords') ??
+      tocShowWordCount: this.readXmlBoolean(`${directory}/config.xml`, 'tocCountWords') ??
         current.tocShowWordCount,
-      clickImageBehavior: BackupRepository.readXmlString(`${directory}/config.xml`, 'clickImgWay') ??
+      clickImageBehavior: this.readXmlString(`${directory}/config.xml`, 'clickImgWay') ??
         current.clickImageBehavior,
       clickRegionActions: [
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionTopLeft'), current.clickRegionActions[0] ?? '上一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionTopCenter'), current.clickRegionActions[1] ?? '上一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionTopRight'), current.clickRegionActions[2] ?? '下一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionMiddleLeft'), current.clickRegionActions[3] ?? '上一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionMiddleCenter'), current.clickRegionActions[4] ?? '菜单'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionMiddleRight'), current.clickRegionActions[5] ?? '下一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionBottomLeft'), current.clickRegionActions[6] ?? '上一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionBottomCenter'), current.clickRegionActions[7] ?? '下一页'),
-        BackupRepository.androidClickActionLabel(BackupRepository.readXmlInteger(`${directory}/config.xml`, 'clickActionBottomRight'), current.clickRegionActions[8] ?? '下一页')
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionTopLeft'), current.clickRegionActions[0] ?? '上一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionTopCenter'), current.clickRegionActions[1] ?? '上一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionTopRight'), current.clickRegionActions[2] ?? '下一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionMiddleLeft'), current.clickRegionActions[3] ?? '上一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionMiddleCenter'), current.clickRegionActions[4] ?? '菜单'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionMiddleRight'), current.clickRegionActions[5] ?? '下一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionBottomLeft'), current.clickRegionActions[6] ?? '上一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionBottomCenter'), current.clickRegionActions[7] ?? '下一页'),
+        this.androidClickActionLabel(this.readXmlInteger(`${directory}/config.xml`, 'clickActionBottomRight'), current.clickRegionActions[8] ?? '下一页')
       ],
       screenOrientation: current.screenOrientation,
       keepLight: current.keepLight,
@@ -3148,18 +3215,18 @@ export class BackupRepository {
       eyeProtectionIntensity: current.eyeProtectionIntensity,
       eyeProtectionStartTime: current.eyeProtectionStartTime,
       eyeProtectionEndTime: current.eyeProtectionEndTime,
-      readingAnchorEnabled: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'readingAnchorEnabled') ??
+      readingAnchorEnabled: this.readXmlBoolean(`${directory}/config.xml`, 'readingAnchorEnabled') ??
         current.readingAnchorEnabled,
-      swipeToAddBookmark: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'swipeToAddBookmark') ??
+      swipeToAddBookmark: this.readXmlBoolean(`${directory}/config.xml`, 'swipeToAddBookmark') ??
         current.swipeToAddBookmark,
       // 上游把角标大小写在 config.xml 的 bookmarkBadgeSize 里，缺失时保留当前值。
       bookmarkBadgeSize: Math.max(0, Math.min(50,
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'bookmarkBadgeSize') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'bookmarkBadgeSize') ??
           current.bookmarkBadgeSize)),
       // Android 记录的角标图片路径属 Android 私有目录，恢复过来指向不存在的文件；
       // 只有当那个路径在本机沙箱里确实存在时才采用，否则保留本机选择。
       bookmarkBadgeImage: ((): string => {
-        const restoredBadgeImage = BackupRepository.readXmlString(`${directory}/config.xml`, 'bookmarkBadgeImage');
+        const restoredBadgeImage = this.readXmlString(`${directory}/config.xml`, 'bookmarkBadgeImage');
         if (restoredBadgeImage === undefined || restoredBadgeImage.length === 0) { return ''; }
         try {
           return fileIo.accessSync(restoredBadgeImage) ? restoredBadgeImage : current.bookmarkBadgeImage;
@@ -3169,76 +3236,76 @@ export class BackupRepository {
         }
       })(),
       selectText: current.selectText,
-      sliderVibrator: BackupRepository.readJsonBoolean(selected, 'sliderVibrator') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'sliderVibrator') ?? current.sliderVibrator,
-      selectVibrator: BackupRepository.readJsonBoolean(selected, 'selectVibrator') ??
-        BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'selectVibrator') ?? current.selectVibrator,
+      sliderVibrator: this.readJsonBoolean(selected, 'sliderVibrator') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'sliderVibrator') ?? current.sliderVibrator,
+      selectVibrator: this.readJsonBoolean(selected, 'selectVibrator') ??
+        this.readXmlBoolean(`${directory}/config.xml`, 'selectVibrator') ?? current.selectVibrator,
       chineseConverterType: Math.max(0, Math.min(2,
-        Math.round(BackupRepository.readJsonNumber(selected, 'chineseConverterType') ??
-          BackupRepository.readXmlInteger(`${directory}/config.xml`, 'chineseConverterType') ??
+        Math.round(this.readJsonNumber(selected, 'chineseConverterType') ??
+          this.readXmlInteger(`${directory}/config.xml`, 'chineseConverterType') ??
           current.chineseConverterType))),
-      paragraphSpacing: Math.max(0, Math.min(20, Math.round(BackupRepository.readJsonNumber(selected, 'paragraphSpacing') ?? BackupRepository.readXmlInteger(`${directory}/config.xml`, 'paragraphSpacing') ?? current.paragraphSpacing))),
-      lineSpacing: Math.max(0, Math.min(20, Math.round(BackupRepository.readJsonNumber(selected, 'lineSpacingExtra') ?? BackupRepository.readXmlInteger(`${directory}/config.xml`, 'lineSpacingExtra') ?? current.lineSpacing))),
+      paragraphSpacing: Math.max(0, Math.min(20, Math.round(this.readJsonNumber(selected, 'paragraphSpacing') ?? this.readXmlInteger(`${directory}/config.xml`, 'paragraphSpacing') ?? current.paragraphSpacing))),
+      lineSpacing: Math.max(0, Math.min(20, Math.round(this.readJsonNumber(selected, 'lineSpacingExtra') ?? this.readXmlInteger(`${directory}/config.xml`, 'lineSpacingExtra') ?? current.lineSpacing))),
       maxLengthWithNoToc: Math.max(3000, Math.min(100000,
-        BackupRepository.readXmlInteger(`${directory}/config.xml`, 'maxLengthWithNoToc') ??
+        this.readXmlInteger(`${directory}/config.xml`, 'maxLengthWithNoToc') ??
           current.maxLengthWithNoToc)),
-      hideStatusBar: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'hideStatusBar') ??
+      hideStatusBar: this.readXmlBoolean(`${directory}/config.xml`, 'hideStatusBar') ??
         current.hideStatusBar,
-      hideNavigationBar: BackupRepository.readXmlBoolean(`${directory}/config.xml`, 'hideNavigationBar') ??
+      hideNavigationBar: this.readXmlBoolean(`${directory}/config.xml`, 'hideNavigationBar') ??
         current.hideNavigationBar,
       showQuickActions: current.showQuickActions,
       autoReadSpeed: current.autoReadSpeed,
       pageAnimation: Math.max(0, Math.min(5,
-        BackupRepository.readJsonNumber(selected, 'pageAnim') ?? current.pageAnimation)),
+        this.readJsonNumber(selected, 'pageAnim') ?? current.pageAnimation)),
       pageAnimationEInk: Math.max(0, Math.min(5,
-        BackupRepository.readJsonNumber(selected, 'pageAnimEInk') ?? current.pageAnimationEInk)),
+        this.readJsonNumber(selected, 'pageAnimEInk') ?? current.pageAnimationEInk)),
       animationSpeed: Math.max(0, Math.min(3,
-        BackupRepository.readJsonNumber(selected, 'pageAnimSpeed') ?? current.animationSpeed)),
+        this.readJsonNumber(selected, 'pageAnimSpeed') ?? current.animationSpeed)),
       headerMode: Math.max(0, Math.min(2,
-        BackupRepository.readJsonNumber(selected, 'headerMode') ?? current.headerMode)),
+        this.readJsonNumber(selected, 'headerMode') ?? current.headerMode)),
       footerMode: Math.max(0, Math.min(1,
-        BackupRepository.readJsonNumber(selected, 'footerMode') ?? current.footerMode)),
-      showHeaderLine: BackupRepository.readJsonBoolean(selected, 'showHeaderLine') ?? current.showHeaderLine,
-      showFooterLine: BackupRepository.readJsonBoolean(selected, 'showFooterLine') ?? current.showFooterLine,
-      tipHeaderLeft: BackupRepository.readJsonNumber(selected, 'tipHeaderLeft') ?? current.tipHeaderLeft,
-      tipHeaderMiddle: BackupRepository.readJsonNumber(selected, 'tipHeaderMiddle') ?? current.tipHeaderMiddle,
-      tipHeaderRight: BackupRepository.readJsonNumber(selected, 'tipHeaderRight') ?? current.tipHeaderRight,
-      tipFooterLeft: BackupRepository.readJsonNumber(selected, 'tipFooterLeft') ?? current.tipFooterLeft,
-      tipFooterMiddle: BackupRepository.readJsonNumber(selected, 'tipFooterMiddle') ?? current.tipFooterMiddle,
-      tipFooterRight: BackupRepository.readJsonNumber(selected, 'tipFooterRight') ?? current.tipFooterRight,
-      customTipHeaderLeft: BackupRepository.readJsonString(selected, 'customTipHeaderLeft') ?? current.customTipHeaderLeft,
-      customTipHeaderMiddle: BackupRepository.readJsonString(selected, 'customTipHeaderMiddle') ?? current.customTipHeaderMiddle,
-      customTipHeaderRight: BackupRepository.readJsonString(selected, 'customTipHeaderRight') ?? current.customTipHeaderRight,
-      customTipFooterLeft: BackupRepository.readJsonString(selected, 'customTipFooterLeft') ?? current.customTipFooterLeft,
-      customTipFooterMiddle: BackupRepository.readJsonString(selected, 'customTipFooterMiddle') ?? current.customTipFooterMiddle,
-      customTipFooterRight: BackupRepository.readJsonString(selected, 'customTipFooterRight') ?? current.customTipFooterRight,
-      headerFont: BackupRepository.readJsonString(selected, 'headerFont') ?? current.headerFont,
-      footerFont: BackupRepository.readJsonString(selected, 'footerFont') ?? current.footerFont,
-      headerFontSize: BackupRepository.readJsonNumber(selected, 'headerFontSize') ?? current.headerFontSize,
-      footerFontSize: BackupRepository.readJsonNumber(selected, 'footerFontSize') ?? current.footerFontSize,
-      applyHeaderStyle: BackupRepository.readJsonBoolean(selected, 'applyHeaderStyle') ?? current.applyHeaderStyle,
-      tipHeaderColor: BackupRepository.readJsonNumber(selected, 'tipHeaderColor') ?? current.tipHeaderColor,
-      tipHeaderColorNight: BackupRepository.readJsonNumber(selected, 'tipHeaderColorNight') ?? current.tipHeaderColorNight,
-      tipFooterColor: BackupRepository.readJsonNumber(selected, 'tipFooterColor') ?? current.tipFooterColor,
-      tipFooterColorNight: BackupRepository.readJsonNumber(selected, 'tipFooterColorNight') ?? current.tipFooterColorNight,
-      tipDividerColor: BackupRepository.readJsonNumber(selected, 'tipDividerColor') ?? current.tipDividerColor
+        this.readJsonNumber(selected, 'footerMode') ?? current.footerMode)),
+      showHeaderLine: this.readJsonBoolean(selected, 'showHeaderLine') ?? current.showHeaderLine,
+      showFooterLine: this.readJsonBoolean(selected, 'showFooterLine') ?? current.showFooterLine,
+      tipHeaderLeft: this.readJsonNumber(selected, 'tipHeaderLeft') ?? current.tipHeaderLeft,
+      tipHeaderMiddle: this.readJsonNumber(selected, 'tipHeaderMiddle') ?? current.tipHeaderMiddle,
+      tipHeaderRight: this.readJsonNumber(selected, 'tipHeaderRight') ?? current.tipHeaderRight,
+      tipFooterLeft: this.readJsonNumber(selected, 'tipFooterLeft') ?? current.tipFooterLeft,
+      tipFooterMiddle: this.readJsonNumber(selected, 'tipFooterMiddle') ?? current.tipFooterMiddle,
+      tipFooterRight: this.readJsonNumber(selected, 'tipFooterRight') ?? current.tipFooterRight,
+      customTipHeaderLeft: this.readJsonString(selected, 'customTipHeaderLeft') ?? current.customTipHeaderLeft,
+      customTipHeaderMiddle: this.readJsonString(selected, 'customTipHeaderMiddle') ?? current.customTipHeaderMiddle,
+      customTipHeaderRight: this.readJsonString(selected, 'customTipHeaderRight') ?? current.customTipHeaderRight,
+      customTipFooterLeft: this.readJsonString(selected, 'customTipFooterLeft') ?? current.customTipFooterLeft,
+      customTipFooterMiddle: this.readJsonString(selected, 'customTipFooterMiddle') ?? current.customTipFooterMiddle,
+      customTipFooterRight: this.readJsonString(selected, 'customTipFooterRight') ?? current.customTipFooterRight,
+      headerFont: this.readJsonString(selected, 'headerFont') ?? current.headerFont,
+      footerFont: this.readJsonString(selected, 'footerFont') ?? current.footerFont,
+      headerFontSize: this.readJsonNumber(selected, 'headerFontSize') ?? current.headerFontSize,
+      footerFontSize: this.readJsonNumber(selected, 'footerFontSize') ?? current.footerFontSize,
+      applyHeaderStyle: this.readJsonBoolean(selected, 'applyHeaderStyle') ?? current.applyHeaderStyle,
+      tipHeaderColor: this.readJsonNumber(selected, 'tipHeaderColor') ?? current.tipHeaderColor,
+      tipHeaderColorNight: this.readJsonNumber(selected, 'tipHeaderColorNight') ?? current.tipHeaderColorNight,
+      tipFooterColor: this.readJsonNumber(selected, 'tipFooterColor') ?? current.tipFooterColor,
+      tipFooterColorNight: this.readJsonNumber(selected, 'tipFooterColorNight') ?? current.tipFooterColorNight,
+      tipDividerColor: this.readJsonNumber(selected, 'tipDividerColor') ?? current.tipDividerColor
     };
   }
 
-  private static async restoreMatchingLocalProgress(
+  private async restoreMatchingLocalProgress(
     context: Context,
     directory: string,
     currentBooks: Book[],
     scope: BackupIgnoreScope
   ): Promise<RestoredBookProgress> {
-    if (BackupRepository.isCategoryIgnored('localBook', scope)) {
+    if (this.isCategoryIgnored('localBook', scope)) {
       return { books: currentBooks, updatedCount: 0, createdMissingBodyCount: 0, deletedDuplicateCount: 0 };
     }
     const path = `${directory}/bookshelf.json`;
     if (!fileIo.accessSync(path)) {
       return { books: currentBooks, updatedCount: 0, createdMissingBodyCount: 0, deletedDuplicateCount: 0 };
     }
-    const records = BackupRepository.splitJsonArray(fileIo.readTextSync(path));
+    const records = this.splitJsonArray(fileIo.readTextSync(path));
     let result: Book[] = currentBooks;
     let updatedCount: number = 0;
     let createdMissingBodyCount: number = 0;
@@ -3249,10 +3316,10 @@ export class BackupRepository {
     const restoredLocalBooks: Book[] = [];
     for (let recordIndex = 0; recordIndex < records.length; recordIndex++) {
       const record = records[recordIndex] ?? '';
-      if (!BackupRepository.isLocalAndroidBook(record)) { continue; }
-      const originalPath = BackupRepository.readJsonString(record, 'bookUrl') ?? '';
+      if (!this.isLocalAndroidBook(record)) { continue; }
+      const originalPath = this.readJsonString(record, 'bookUrl') ?? '';
       if (originalPath.length === 0) { continue; }
-      restoredLocalBooks.push(BackupRepository.createMissingBodyBook(record, originalPath));
+      restoredLocalBooks.push(this.createMissingBodyBook(record, originalPath));
     }
     const plan = LocalBookRestorePlanner.planBookRestore(
       restoredLocalBooks,
@@ -3265,46 +3332,46 @@ export class BackupRepository {
       if (book === undefined || book.contentPath === undefined) { continue; }
       for (let recordIndex = 0; recordIndex < records.length; recordIndex++) {
         const record = records[recordIndex] ?? '';
-        const recordUrl = BackupRepository.readJsonString(record, 'bookUrl') ?? '';
+        const recordUrl = this.readJsonString(record, 'bookUrl') ?? '';
         // 重定位的书：备份里的原始路径已被规划到本地另一条路径，按落点匹配才能合并进度。
         const targetUrl = plan.resolvedTargets.get(recordUrl) ?? recordUrl;
         if (targetUrl !== book.contentPath) { continue; }
-        const index = BackupRepository.readJsonNumber(record, 'durChapterIndex');
-        const position = BackupRepository.readJsonNumber(record, 'durChapterPos');
-        const savedCharset = BackupRepository.readJsonString(record, 'charset');
+        const index = this.readJsonNumber(record, 'durChapterIndex');
+        const position = this.readJsonNumber(record, 'durChapterPos');
+        const savedCharset = this.readJsonString(record, 'charset');
         let bookWithCharset = book;
         if (book.format === 'txt' && savedCharset !== undefined && savedCharset.length > 0 &&
           savedCharset !== book.charset) {
           try {
             // withCharset 会顺带重算目录，这里只要书本身，章节行在保存书目后统一重写。
-            bookWithCharset = (await BookRepository.withCharset(book, savedCharset)).book;
+            bookWithCharset = (await this.book.withCharset(book, savedCharset)).book;
           } catch (error) {
             console.error(`[BackupRepository] 按保存的编码重算书目失败: ${error}`);
           }
         }
-        const restoredProgress = await BookRepository.restoreAndroidProgress(bookWithCharset,
+        const restoredProgress = await this.book.restoreAndroidProgress(bookWithCharset,
           index === undefined ? book.chapterIndex ?? 0 : index,
           position === undefined ? 0 : position);
-        let updated = BookRepository.withShelfMetadata(restoredProgress,
+        let updated = this.book.withShelfMetadata(restoredProgress,
           restoredProgress.groupNames ?? [], restoredProgress.groupName ?? '', restoredProgress.customTag,
           restoredProgress.title, restoredProgress.author, restoredProgress.category,
           restoredProgress.description, restoredProgress.remark);
-        updated.latestChapterTime = Math.max(0, Math.trunc(BackupRepository.readJsonNumber(record, 'latestChapterTime') ?? restoredProgress.latestChapterTime ?? 0));
-        updated.durChapterTime = Math.max(0, Math.trunc(BackupRepository.readJsonNumber(record, 'durChapterTime') ?? restoredProgress.durChapterTime ?? 0));
-        updated.order = Math.trunc(BackupRepository.readJsonNumber(record, 'order') ?? restoredProgress.order ?? 0);
-        if (!BackupRepository.isCategoryIgnored('bookGroup', scope)) {
-          const groupMask = BackupRepository.readJsonNumber(record, 'group') ?? 0;
-          const groupNames = BookGroupRepository.namesFromMask(groupMask);
-          const backupIntro = BackupRepository.readJsonString(record, 'customIntro') ??
-            BackupRepository.readJsonString(record, 'intro');
-          const groupedBook = BookRepository.withShelfMetadata(
+        updated.latestChapterTime = Math.max(0, Math.trunc(this.readJsonNumber(record, 'latestChapterTime') ?? restoredProgress.latestChapterTime ?? 0));
+        updated.durChapterTime = Math.max(0, Math.trunc(this.readJsonNumber(record, 'durChapterTime') ?? restoredProgress.durChapterTime ?? 0));
+        updated.order = Math.trunc(this.readJsonNumber(record, 'order') ?? restoredProgress.order ?? 0);
+        if (!this.isCategoryIgnored('bookGroup', scope)) {
+          const groupMask = this.readJsonNumber(record, 'group') ?? 0;
+          const groupNames = this.bookGroup.namesFromMask(groupMask);
+          const backupIntro = this.readJsonString(record, 'customIntro') ??
+            this.readJsonString(record, 'intro');
+          const groupedBook = this.book.withShelfMetadata(
             updated, groupNames, groupNames.length > 0 ? groupNames.join('、') : '本地未分组',
-            BackupRepository.readJsonString(record, 'customTag') ?? restoredProgress.customTag,
-            BackupRepository.readJsonString(record, 'name') ?? restoredProgress.title,
-            BackupRepository.readJsonString(record, 'author') ?? restoredProgress.author,
-            BackupRepository.readJsonString(record, 'kind') ?? restoredProgress.category,
+            this.readJsonString(record, 'customTag') ?? restoredProgress.customTag,
+            this.readJsonString(record, 'name') ?? restoredProgress.title,
+            this.readJsonString(record, 'author') ?? restoredProgress.author,
+            this.readJsonString(record, 'kind') ?? restoredProgress.category,
             backupIntro ?? restoredProgress.description,
-            BackupRepository.readJsonString(record, 'remark') ?? updated.remark
+            this.readJsonString(record, 'remark') ?? updated.remark
           );
           groupedBook.latestChapterTime = updated.latestChapterTime;
           groupedBook.durChapterTime = updated.durChapterTime;
@@ -3319,7 +3386,7 @@ export class BackupRepository {
     for (let index = 0; index < plan.booksToDelete.length; index++) {
       const duplicate = plan.booksToDelete[index];
       if (duplicate === undefined) { continue; }
-      await BookRepository.deleteBook(context, duplicate);
+      await this.book.deleteBook(context, duplicate);
       result = result.filter((book: Book) => book.id !== duplicate.id);
       deletedDuplicateCount += 1;
     }
@@ -3340,7 +3407,7 @@ export class BackupRepository {
     };
   }
 
-  private static androidClickActionValue(action: string): number {
+  private androidClickActionValue(action: string): number {
     if (action === '菜单') { return 0; }
     if (action === '下一页') { return 1; }
     if (action === '上一页') { return 2; }
@@ -3358,7 +3425,7 @@ export class BackupRepository {
     return -1;
   }
 
-  private static androidClickActionLabel(value: number | undefined, fallback: string): string {
+  private androidClickActionLabel(value: number | undefined, fallback: string): string {
     if (value === undefined) { return fallback; }
     if (value === -1) { return '无操作'; }
     const actions: string[] = [
@@ -3368,51 +3435,51 @@ export class BackupRepository {
     return actions[value] ?? fallback;
   }
 
-  private static createMissingBodyBook(record: string, originalPath: string): Book {
-    const title = BackupRepository.readJsonString(record, 'name') ?? '未命名本地书籍';
-    const author = BackupRepository.readJsonString(record, 'author') ?? '';
-    const chapterIndexValue = BackupRepository.readJsonNumber(record, 'durChapterIndex') ?? 0;
-    const characterPosition = BackupRepository.readJsonNumber(record, 'durChapterPos') ?? 0;
-    const totalChapters = Math.max(0, Math.trunc(BackupRepository.readJsonNumber(record, 'totalChapterNum') ?? 0));
+  private createMissingBodyBook(record: string, originalPath: string): Book {
+    const title = this.readJsonString(record, 'name') ?? '未命名本地书籍';
+    const author = this.readJsonString(record, 'author') ?? '';
+    const chapterIndexValue = this.readJsonNumber(record, 'durChapterIndex') ?? 0;
+    const characterPosition = this.readJsonNumber(record, 'durChapterPos') ?? 0;
+    const totalChapters = Math.max(0, Math.trunc(this.readJsonNumber(record, 'totalChapterNum') ?? 0));
     const chapterCount = Math.max(totalChapters, Math.trunc(chapterIndexValue) + 1);
     const chapterIndex = Math.max(0, Math.trunc(chapterIndexValue));
     const progress = chapterCount > 0 ? Math.min(100, chapterIndex / chapterCount * 100) : 0;
-    const latestChapter = BackupRepository.readJsonString(record, 'durChapterTitle') ??
-      BackupRepository.readJsonString(record, 'latestChapterTitle') ?? '';
-    const customIntro = BackupRepository.readJsonString(record, 'customIntro') ?? '';
-    const intro = BackupRepository.readJsonString(record, 'intro') ?? '';
-    const customTag = BackupRepository.readJsonString(record, 'customTag') ?? '';
-    const groupMask = BackupRepository.readJsonNumber(record, 'group') ?? 0;
-    const groupNames = BookGroupRepository.namesFromMask(groupMask);
+    const latestChapter = this.readJsonString(record, 'durChapterTitle') ??
+      this.readJsonString(record, 'latestChapterTitle') ?? '';
+    const customIntro = this.readJsonString(record, 'customIntro') ?? '';
+    const intro = this.readJsonString(record, 'intro') ?? '';
+    const customTag = this.readJsonString(record, 'customTag') ?? '';
+    const groupMask = this.readJsonNumber(record, 'group') ?? 0;
+    const groupNames = this.bookGroup.namesFromMask(groupMask);
     const placeholder: Book = {
-      id: BackupRepository.missingBodyBookId(originalPath),
+      id: this.missingBodyBookId(originalPath),
       title: title,
       author: author,
-      category: BackupRepository.readJsonString(record, 'kind') ?? '本地',
+      category: this.readJsonString(record, 'kind') ?? '本地',
       groupName: groupNames.length > 0 ? groupNames.join('、') : '本地未分组',
       groupNames: groupNames,
       chapterIndex: chapterIndex,
       chapterProgress: 0,
       lastChapter: latestChapter,
-      latestChapterTime: Math.max(0, Math.trunc(BackupRepository.readJsonNumber(record, 'latestChapterTime') ?? 0)),
-      durChapterTime: Math.max(0, Math.trunc(BackupRepository.readJsonNumber(record, 'durChapterTime') ?? 0)),
-      order: Math.trunc(BackupRepository.readJsonNumber(record, 'order') ?? 0),
+      latestChapterTime: Math.max(0, Math.trunc(this.readJsonNumber(record, 'latestChapterTime') ?? 0)),
+      durChapterTime: Math.max(0, Math.trunc(this.readJsonNumber(record, 'durChapterTime') ?? 0)),
+      order: Math.trunc(this.readJsonNumber(record, 'order') ?? 0),
       progress: progress,
       chapterCount: totalChapters.toString(),
       description: customIntro.length > 0 ? customIntro : intro,
-      remark: BackupRepository.readJsonString(record, 'remark') ?? undefined,
+      remark: this.readJsonString(record, 'remark') ?? undefined,
       customTag: customTag.length > 0 ? customTag : undefined,
       // 缺正文占位书：没有 contentPath，只有原始路径，正文缺失由 BookRepository.isBodyMissing 判定。
       androidOriginalPath: originalPath,
       androidCharacterPosition: Math.max(0, Math.trunc(characterPosition)),
       format: originalPath.toLowerCase().endsWith('.epub') ? 'epub' : 'txt',
-      charset: BackupRepository.readJsonString(record, 'charset') ?? undefined,
+      charset: this.readJsonString(record, 'charset') ?? undefined,
       isLocal: true
     };
     return placeholder;
   }
 
-  private static missingBodyBookId(originalPath: string): string {
+  private missingBodyBookId(originalPath: string): string {
     let hash = 2166136261;
     for (let index = 0; index < originalPath.length; index++) {
       hash ^= originalPath.charCodeAt(index);
@@ -3422,13 +3489,13 @@ export class BackupRepository {
   }
 
   /** 读取 ZIP 根目录里可识别的条目名，供恢复引擎逐条处理。 */
-  private static readArchiveEntries(directory: string): BackupArchiveEntry[] {
+  private readArchiveEntries(directory: string): BackupArchiveEntry[] {
     let names: string[] = [];
     try { names = fileIo.listFileSync(directory); } catch (error) { console.error(`[BackupRepository] 列出备份目录失败: ${error}`); return []; }
     const entries: BackupArchiveEntry[] = [];
     for (let index = 0; index < names.length; index++) {
       const name = names[index];
-      if (name === undefined || !BackupRepository.isSafeRootEntry(name)) { continue; }
+      if (name === undefined || !this.isSafeRootEntry(name)) { continue; }
       const path = `${directory}/${name}`;
       try {
         if (fileIo.lstatSync(path).isFile()) { entries.push({ name: name }); }
@@ -3440,40 +3507,40 @@ export class BackupRepository {
   }
 
   /** 与上游 BookExtensions.kt:66-73 的 Book.isLocal 同语义：type 为 0（老数据无类型位）时按 origin 前缀判。 */
-  private static isLocalAndroidBook(record: string): boolean {
-    const origin = BackupRepository.readJsonString(record, 'origin') ?? '';
-    const type = Math.trunc(BackupRepository.readJsonNumber(record, 'type') ?? 0);
+  private isLocalAndroidBook(record: string): boolean {
+    const origin = this.readJsonString(record, 'origin') ?? '';
+    const type = Math.trunc(this.readJsonNumber(record, 'type') ?? 0);
     if (type === 0) {
       return origin === 'loc_book' || origin.startsWith('webDav::');
     }
     return (type & 256) !== 0;
   }
 
-  private static filterLocalBooks(text: string): string {
-    const records = BackupRepository.splitJsonArray(text)
-      .filter((record: string) => !BackupRepository.isLocalAndroidBook(record));
+  private filterLocalBooks(text: string): string {
+    const records = this.splitJsonArray(text)
+      .filter((record: string) => !this.isLocalAndroidBook(record));
     return `[${records.join(',')}]`;
   }
 
-  private static async copyPreservedEntries(context: Context, targetDirectory: string, scope: BackupIgnoreScope): Promise<void> {
-    const sourceDirectory = `${context.filesDir}/${BackupRepository.legacyDirectoryName}`;
+  private async copyPreservedEntries(context: Context, targetDirectory: string, scope: BackupIgnoreScope): Promise<void> {
+    const sourceDirectory = `${context.filesDir}/${this.legacyDirectoryName}`;
     let names: string[] = [];
     try { names = fileIo.listFileSync(sourceDirectory); } catch (error) { console.error(`[BackupRepository] 列出待保留条目目录失败: ${error}`); return; }
     for (let index = 0; index < names.length; index++) {
       const name = names[index];
-      if (name === undefined || !BackupRepository.isSafeRootEntry(name) ||
-        BackupRepository.isIgnored(name, scope)) { continue; }
+      if (name === undefined || !this.isSafeRootEntry(name) ||
+        this.isIgnored(name, scope)) { continue; }
       const sourcePath = `${sourceDirectory}/${name}`;
       const targetPath = `${targetDirectory}/${name}`;
       try {
         if (!fileIo.lstatSync(sourcePath).isFile()) { continue; }
-        if (name === 'bookshelf.json' && BackupRepository.isCategoryIgnored('localBook', scope)) {
-          const remaining = BackupRepository.filterLocalBooks(fileIo.readTextSync(sourcePath));
-          if (remaining.length > 2) { BackupRepository.writeTextFile(targetPath, remaining); }
+        if (name === 'bookshelf.json' && this.isCategoryIgnored('localBook', scope)) {
+          const remaining = this.filterLocalBooks(fileIo.readTextSync(sourcePath));
+          if (remaining.length > 2) { this.writeTextFile(targetPath, remaining); }
         } else if (name === 'config.xml') {
-          const content = await BackupRepository.filterAndroidConfigXml(
+          const content = await this.filterAndroidConfigXml(
             context, fileIo.readTextSync(sourcePath), scope);
-          BackupRepository.writeTextFile(targetPath, content);
+          this.writeTextFile(targetPath, content);
         } else {
           await fileIo.copyFile(sourcePath, targetPath);
         }
@@ -3485,7 +3552,7 @@ export class BackupRepository {
   }
 
   /** 解析阅读记录 JSON 数组：坏文件按空数组处理，不中断整包导入。 */
-  private static parseReadRecordArray(text: string): Object[] {
+  private parseReadRecordArray(text: string): Object[] {
     try {
       const parsed = JSON.parse(text) as Object;
       if (Array.isArray(parsed)) { return parsed as Object[]; }
@@ -3496,16 +3563,16 @@ export class BackupRepository {
   }
 
   /** 上游 readRecord.json 逐字段转成本地 ReadRecordSummary。 */
-  private static toReadRecordSummaries(rows: Object[]): ReadRecordSummary[] {
+  private toReadRecordSummaries(rows: Object[]): ReadRecordSummary[] {
     const result: ReadRecordSummary[] = [];
     for (const row of rows) {
       const record = row as Record<string, Object>;
       const item: ReadRecordSummary = {
-        deviceId: BackupRepository.readString(record, 'deviceId'),
-        bookName: BackupRepository.readString(record, 'bookName'),
-        bookAuthor: BackupRepository.readString(record, 'bookAuthor'),
-        readTime: BackupRepository.readNumber(record, 'readTime', 0),
-        lastRead: BackupRepository.readNumber(record, 'lastRead', 0)
+        deviceId: this.readString(record, 'deviceId'),
+        bookName: this.readString(record, 'bookName'),
+        bookAuthor: this.readString(record, 'bookAuthor'),
+        readTime: this.readNumber(record, 'readTime', 0),
+        lastRead: this.readNumber(record, 'lastRead', 0)
       };
       result.push(item);
     }
@@ -3513,19 +3580,19 @@ export class BackupRepository {
   }
 
   /** 上游 readRecordDetail.json 逐字段转成本地 ReadRecordDetail。 */
-  private static toReadRecordDetails(rows: Object[]): ReadRecordDetail[] {
+  private toReadRecordDetails(rows: Object[]): ReadRecordDetail[] {
     const result: ReadRecordDetail[] = [];
     for (const row of rows) {
       const record = row as Record<string, Object>;
       const item: ReadRecordDetail = {
-        deviceId: BackupRepository.readString(record, 'deviceId'),
-        bookName: BackupRepository.readString(record, 'bookName'),
-        bookAuthor: BackupRepository.readString(record, 'bookAuthor'),
-        date: BackupRepository.readString(record, 'date'),
-        readTime: BackupRepository.readNumber(record, 'readTime', 0),
-        readWords: BackupRepository.readNumber(record, 'readWords', 0),
-        firstReadTime: BackupRepository.readNumber(record, 'firstReadTime', 0),
-        lastReadTime: BackupRepository.readNumber(record, 'lastReadTime', 0)
+        deviceId: this.readString(record, 'deviceId'),
+        bookName: this.readString(record, 'bookName'),
+        bookAuthor: this.readString(record, 'bookAuthor'),
+        date: this.readString(record, 'date'),
+        readTime: this.readNumber(record, 'readTime', 0),
+        readWords: this.readNumber(record, 'readWords', 0),
+        firstReadTime: this.readNumber(record, 'firstReadTime', 0),
+        lastReadTime: this.readNumber(record, 'lastReadTime', 0)
       };
       result.push(item);
     }
@@ -3533,18 +3600,18 @@ export class BackupRepository {
   }
 
   /** 上游 readRecordSession.json 的 words 改名成本地 chapterIndex。 */
-  private static toReadRecordSessions(rows: Object[]): ReadRecordSession[] {
+  private toReadRecordSessions(rows: Object[]): ReadRecordSession[] {
     const result: ReadRecordSession[] = [];
     for (const row of rows) {
       const record = row as Record<string, Object>;
       const item: ReadRecordSession = {
-        deviceId: BackupRepository.readString(record, 'deviceId'),
-        bookName: BackupRepository.readString(record, 'bookName'),
-        bookAuthor: BackupRepository.readString(record, 'bookAuthor'),
-        bookUrl: BackupRepository.readString(record, 'bookUrl'),
-        startTime: BackupRepository.readNumber(record, 'startTime', 0),
-        endTime: BackupRepository.readNumber(record, 'endTime', 0),
-        chapterIndex: BackupRepository.readNumber(record, 'words', 0)
+        deviceId: this.readString(record, 'deviceId'),
+        bookName: this.readString(record, 'bookName'),
+        bookAuthor: this.readString(record, 'bookAuthor'),
+        bookUrl: this.readString(record, 'bookUrl'),
+        startTime: this.readNumber(record, 'startTime', 0),
+        endTime: this.readNumber(record, 'endTime', 0),
+        chapterIndex: this.readNumber(record, 'words', 0)
       };
       result.push(item);
     }
@@ -3556,7 +3623,7 @@ export class BackupRepository {
    * 上游 Backup.kt:249-253 无条件写这个文件，但上游的默认规则来自 assets，
    * 用户没改过时写出来的就是默认内容；本地不写这一份，避免给上游塞重复数据。
    */
-  private static isDefaultDirectLinkRule(rule: DirectLinkRule): boolean {
+  private isDefaultDirectLinkRule(rule: DirectLinkRule): boolean {
     if (DEFAULT_DIRECT_LINK_RULES.length === 0) {
       return false;
     }
@@ -3572,7 +3639,7 @@ export class BackupRepository {
    * 上游恢复是整段字符串直塞，本地要结构体，所以逐字段取、缺项补默认；
    * 坏 JSON 回退默认规则，不抛错（对齐上游 runCatching 的容错姿态）。
    */
-  private static parseCoverRule(text: string): CoverRule {
+  private parseCoverRule(text: string): CoverRule {
     const rule: CoverRule = copyCoverRule(DEFAULT_COVER_RULE);
     try {
       const raw = JSON.parse(text) as Record<string, Object>;
@@ -3593,23 +3660,23 @@ export class BackupRepository {
     return rule;
   }
 
-  private static isIgnored(fileName: string, scope: BackupIgnoreScope): boolean {
+  private isIgnored(fileName: string, scope: BackupIgnoreScope): boolean {
     if (fileName === 'bookshelf.json' || fileName === 'config.xml') { return false; }
-    for (let index = 0; index < BackupRepository.categoryOptions.length; index++) {
-      const option = BackupRepository.categoryOptions[index];
+    for (let index = 0; index < this.categoryOptions.length; index++) {
+      const option = this.categoryOptions[index];
       if (option !== undefined && option.files.includes(fileName) &&
-        BackupRepository.isCategoryIgnored(option.key, scope)) { return true; }
+        this.isCategoryIgnored(option.key, scope)) { return true; }
     }
     return false;
   }
 
-  private static async filterAndroidConfigXml(context: Context, text: string,
+  private async filterAndroidConfigXml(context: Context, text: string,
     scope: BackupIgnoreScope): Promise<string> {
-    const excludedKeys: Set<string> = new Set<string>(BackupRepository.alwaysIgnoredPreferenceKeys);
+    const excludedKeys: Set<string> = new Set<string>(this.alwaysIgnoredPreferenceKeys);
     // 只按偏好层的忽略名单剔键：config.xml 里装的全是偏好项，数据库层的类别在这里没有对应键。
     for (let index = 0; index < scope.preferences.length; index++) {
       const key = scope.preferences[index] ?? '';
-      const preferenceKeys = BackupRepository.preferenceKeysForCategory(key);
+      const preferenceKeys = this.preferenceKeysForCategory(key);
       if (preferenceKeys !== undefined) {
         for (let keyIndex = 0; keyIndex < preferenceKeys.length; keyIndex++) {
           const preferenceKey = preferenceKeys[keyIndex];
@@ -3619,7 +3686,7 @@ export class BackupRepository {
     }
     // 上游 RestoreConfigNormalizer.kt:21 把这两个旧亮度键整条丢弃（只拿来回填新键），
     // 本地同样不写进 config.xml，免得上游读到两份互相矛盾的亮度状态。
-    const original = BackupRepository.parseAndroidConfigXml(text);
+    const original = this.parseAndroidConfigXml(text);
     excludedKeys.add('showBrightnessView');
     excludedKeys.add('brightnessVwPos');
     const pattern = /<(string|int|long|float|boolean|set)\b[^>]*\bname=["']([^"']+)["'][^>]*(?:\/>|>[\s\S]*?<\/\1>)/gi;
@@ -3635,7 +3702,7 @@ export class BackupRepository {
       match = pattern.exec(text);
     }
     const filtered = result + text.substring(cursor);
-    return await BackupRepository.normalizeAndroidConfigXml(
+    return await this.normalizeAndroidConfigXml(
       context, filtered.replace(/\r?\n[ \t]*\r?\n/g, '\n'), original, excludedKeys);
   }
 
@@ -3653,7 +3720,7 @@ export class BackupRepository {
    * 本地已经有 WebDAV 密码就丢弃该键（对应上游 hasLocalWebDavPassword == true），
    * 本地没有就保留原文（对应 false）。
    */
-  private static async normalizeAndroidConfigXml(
+  private async normalizeAndroidConfigXml(
     context: Context,
     text: string,
     original: Map<string, XmlPreferenceEntry>,
@@ -3675,7 +3742,7 @@ export class BackupRepository {
         ? (legacy.value === 'true' ? '1' : '0')
         : legacy.value;
       const entry: XmlPreferenceEntry = { type: 'string', value: value };
-      result = BackupRepository.upsertXmlPreference(result, newKey, entry);
+      result = this.upsertXmlPreference(result, newKey, entry);
     }
     const legacyBlur = original.get('bookInfoBackgroundBlur');
     if (legacyBlur !== undefined && !excludedKeys.has('bookInfoBackgroundBlur')) {
@@ -3684,7 +3751,7 @@ export class BackupRepository {
         const target = targets[index] ?? '';
         if (original.has(target) || excludedKeys.has(target)) { continue; }
         const entry: XmlPreferenceEntry = { type: 'string', value: legacyBlur.value };
-        result = BackupRepository.upsertXmlPreference(result, target, entry);
+        result = this.upsertXmlPreference(result, target, entry);
       }
     }
     // webDavPassword：上游单独 AES 加密后写进 config.xml（Backup.kt:291-293），恢复时解密。
@@ -3700,11 +3767,11 @@ export class BackupRepository {
       }
       if (decrypted !== undefined && decrypted.length > 0) {
         const entry: XmlPreferenceEntry = { type: 'string', value: decrypted };
-        result = BackupRepository.upsertXmlPreference(result, 'web_dav_password', entry);
+        result = this.upsertXmlPreference(result, 'web_dav_password', entry);
       } else {
         const localSettings = await WebDavConfigStore.load(context);
         if (localSettings.password.length > 0) {
-          result = BackupRepository.removeXmlPreference(result, 'web_dav_password');
+          result = this.removeXmlPreference(result, 'web_dav_password');
         }
       }
     }
@@ -3712,7 +3779,7 @@ export class BackupRepository {
   }
 
   /** 从 config.xml 文本里整条删掉一个键，正则与 parseAndroidConfigXml 同源。 */
-  private static removeXmlPreference(text: string, key: string): string {
+  private removeXmlPreference(text: string, key: string): string {
     const pattern = /<(string|int|long|float|boolean|set)\b[^>]*\bname=["']([^"']+)["'][^>]*(?:\/>|>[\s\S]*?<\/\1>)/gi;
     let result: string = '';
     let cursor: number = 0;
@@ -3735,7 +3802,7 @@ export class BackupRepository {
    * 自闭合标签取 value 属性文本；成对标签取开闭标签之间的原文，不 .trim()、不反转义；
    * set 标签取整段内层 XML，原样存进 value。
    */
-  private static parseAndroidConfigXml(text: string): Map<string, XmlPreferenceEntry> {
+  private parseAndroidConfigXml(text: string): Map<string, XmlPreferenceEntry> {
     const result: Map<string, XmlPreferenceEntry> = new Map<string, XmlPreferenceEntry>();
     const pattern = /<(string|int|long|float|boolean|set)\b[^>]*\bname=["']([^"']+)["'][^>]*(?:\/>|>[\s\S]*?<\/\1>)/gi;
     let match: RegExpExecArray | null = pattern.exec(text);
@@ -3768,7 +3835,7 @@ export class BackupRepository {
    * 缩进 4 空格，与上游 Backup.kt:299-306 对齐（本地旧方法 2 空格是历史问题）。
    * 覆盖同名的任意类型标签，避免同键出现两个类型标签让上游按标签名分派时取错。
    */
-  private static upsertXmlPreference(xml: string, key: string, entry: XmlPreferenceEntry): string {
+  private upsertXmlPreference(xml: string, key: string, entry: XmlPreferenceEntry): string {
     const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pattern = new RegExp(
       `<(string|int|long|float|boolean|set)\\b[^>]*\\bname=["']${escapedKey}["'][^>]*(?:\\/>|>[\\s\\S]*?<\\/\\1>)`, 'i');
@@ -3791,11 +3858,11 @@ export class BackupRepository {
    * 从 preferences 读透传缓存。坏 JSON / 非字符串按「空缓存」回退（与 loadIgnoreLists 同姿态）。
    * 已知边界：全新安装、从未从 Android 恢复过的设备缓存为空，此时透传无键可带出。
    */
-  private static async loadPassthrough(context: Context): Promise<Map<string, XmlPreferenceEntry>> {
+  private async loadPassthrough(context: Context): Promise<Map<string, XmlPreferenceEntry>> {
     const empty: Map<string, XmlPreferenceEntry> = new Map<string, XmlPreferenceEntry>();
     try {
-      const store = await preferences.getPreferences(context, BackupRepository.passthroughPreferenceName);
-      const raw = await store.get(BackupRepository.passthroughCacheKey, '');
+      const store = await preferences.getPreferences(context, this.passthroughPreferenceName);
+      const raw = await store.get(this.passthroughCacheKey, '');
       if (typeof raw !== 'string' || raw.length === 0) { return empty; }
       const parsed = JSON.parse(raw) as Record<string, Object>;
       const keys = Object.keys(parsed);
@@ -3825,7 +3892,7 @@ export class BackupRepository {
    * 用字符串拼接 + JSON.stringify(string) 生成（与 replaceJsonString 同款），避开 ArkTS 对
    * 「无明确 interface 类型的对象字面量」的限制。按 2000 键 / 1 MB 截断并 warn，不抛异常。
    */
-  private static async savePassthrough(
+  private async savePassthrough(
     context: Context,
     value: Map<string, XmlPreferenceEntry>
   ): Promise<void> {
@@ -3840,11 +3907,11 @@ export class BackupRepository {
       if (key === undefined) { continue; }
       const entry = value.get(key);
       if (entry === undefined) { continue; }
-      if (kept >= BackupRepository.maximumPassthroughKeys) { dropped += 1; continue; }
+      if (kept >= this.maximumPassthroughKeys) { dropped += 1; continue; }
       const fragment = `${JSON.stringify(key)}:{"t":${JSON.stringify(entry.type)},"v":${JSON.stringify(entry.value)}}`;
       // 用字符串长度近似字节数（中文按 UTF-16 高估，留足余量，不会让实际值超 16 MB 单值上限）。
       const comma = kept > 0 ? 1 : 0;
-      if (estimated + comma + fragment.length > BackupRepository.maximumPassthroughBytes) {
+      if (estimated + comma + fragment.length > this.maximumPassthroughBytes) {
         dropped += 1;
         continue;
       }
@@ -3857,8 +3924,8 @@ export class BackupRepository {
     if (dropped > 0) {
       console.warn(`[BackupRepository] config.xml 透传缓存超出上限，截断丢弃 ${dropped} 键`);
     }
-    const store = await preferences.getPreferences(context, BackupRepository.passthroughPreferenceName);
-    await store.put(BackupRepository.passthroughCacheKey, json);
+    const store = await preferences.getPreferences(context, this.passthroughPreferenceName);
+    await store.put(this.passthroughCacheKey, json);
     await store.flush();
   }
 
@@ -3866,17 +3933,17 @@ export class BackupRepository {
    * 备份侧：把缓存里「已知写出键集 / alwaysIgnored / scope」之外的全部键 upsert 进 config.xml。
    * 判据与上游 BackupConfig.kt:412 keyIsNotIgnore 的 else -> true 等价；类别展开复用 preferenceKeysForCategory。
    */
-  private static async applyPassthroughPreferences(
+  private async applyPassthroughPreferences(
     context: Context,
     xml: string,
     scope: BackupIgnoreScope
   ): Promise<string> {
-    const cached = await BackupRepository.loadPassthrough(context);
+    const cached = await this.loadPassthrough(context);
     if (cached.size === 0) { return xml; }
-    const excludedKeys: Set<string> = new Set<string>(BackupRepository.alwaysIgnoredPreferenceKeys);
+    const excludedKeys: Set<string> = new Set<string>(this.alwaysIgnoredPreferenceKeys);
     // 透传缓存里装的都是偏好项，只按偏好层的忽略名单剔键。
     for (let index = 0; index < scope.preferences.length; index++) {
-      const preferenceKeys = BackupRepository.preferenceKeysForCategory(scope.preferences[index] ?? '');
+      const preferenceKeys = this.preferenceKeysForCategory(scope.preferences[index] ?? '');
       if (preferenceKeys !== undefined) {
         for (let keyIndex = 0; keyIndex < preferenceKeys.length; keyIndex++) {
           const preferenceKey = preferenceKeys[keyIndex];
@@ -3887,9 +3954,9 @@ export class BackupRepository {
     let result = xml;
     cached.forEach((entry: XmlPreferenceEntry, key: string) => {
       // 本地真值键由 applyMissingPreferences（排在透传之前）写出，透传缓存旧值必须让位。
-      if (!BackupRepository.writtenPreferenceKeys.has(key) &&
-        !BackupRepository.missingPreferenceTypes.has(key) && !excludedKeys.has(key)) {
-        result = BackupRepository.upsertXmlPreference(result, key, entry);
+      if (!this.writtenPreferenceKeys.has(key) &&
+        !this.missingPreferenceTypes.has(key) && !excludedKeys.has(key)) {
+        result = this.upsertXmlPreference(result, key, entry);
       }
     });
     return result;
@@ -3901,16 +3968,16 @@ export class BackupRepository {
    * 与旧缓存合并而不是覆盖：用户可能连续恢复两个不同来源的包。
    * 返回本次新增键数，只供日志用，不进 RestoreResult（界面不需要多一个数字）。
    */
-  private static async savePassthroughFromConfigXml(
+  private async savePassthroughFromConfigXml(
     context: Context,
     text: string,
     scope: BackupIgnoreScope
   ): Promise<number> {
-    const parsed = BackupRepository.parseAndroidConfigXml(text);
-    const excludedKeys: Set<string> = new Set<string>(BackupRepository.alwaysIgnoredPreferenceKeys);
+    const parsed = this.parseAndroidConfigXml(text);
+    const excludedKeys: Set<string> = new Set<string>(this.alwaysIgnoredPreferenceKeys);
     // 透传缓存里装的都是偏好项，只按偏好层的忽略名单剔键。
     for (let index = 0; index < scope.preferences.length; index++) {
-      const preferenceKeys = BackupRepository.preferenceKeysForCategory(scope.preferences[index] ?? '');
+      const preferenceKeys = this.preferenceKeysForCategory(scope.preferences[index] ?? '');
       if (preferenceKeys !== undefined) {
         for (let keyIndex = 0; keyIndex < preferenceKeys.length; keyIndex++) {
           const preferenceKey = preferenceKeys[keyIndex];
@@ -3918,18 +3985,18 @@ export class BackupRepository {
         }
       }
     }
-    const existing = await BackupRepository.loadPassthrough(context);
+    const existing = await this.loadPassthrough(context);
     const merged: Map<string, XmlPreferenceEntry> = new Map<string, XmlPreferenceEntry>(existing);
     let added = 0;
     parsed.forEach((entry: XmlPreferenceEntry, key: string) => {
       // 本地真值键由 applyMissingPreferences（排在透传之前）写出，透传缓存旧值必须让位。
-      if (!BackupRepository.writtenPreferenceKeys.has(key) &&
-        !BackupRepository.missingPreferenceTypes.has(key) && !excludedKeys.has(key)) {
+      if (!this.writtenPreferenceKeys.has(key) &&
+        !this.missingPreferenceTypes.has(key) && !excludedKeys.has(key)) {
         if (!existing.has(key)) { added += 1; }
         merged.set(key, entry);
       }
     });
-    await BackupRepository.savePassthrough(context, merged);
+    await this.savePassthrough(context, merged);
     return added;
   }
 
@@ -3939,7 +4006,7 @@ export class BackupRepository {
    * 「这个键在不在 missingPreferenceTypes 里」——本地自有键与 PreferKey 零撞名，天然不在表里。
    * 顺序上排在透传之前：透传缓存里可能存着同一键的旧值，本地改了设置后本地值必须赢。
    */
-  private static async applyMissingPreferences(context: Context, xml: string): Promise<string> {
+  private async applyMissingPreferences(context: Context, xml: string): Promise<string> {
     const storeNames: string[] = [
       'legado_reader_settings', 'legado_theme', 'legado_bookshelf_layout', 'legado_cover_settings'
     ];
@@ -3955,7 +4022,7 @@ export class BackupRepository {
       }
     }
     let result = xml;
-    BackupRepository.missingPreferenceTypes.forEach((declaredType: string, key: string) => {
+    this.missingPreferenceTypes.forEach((declaredType: string, key: string) => {
       const value = allValues.get(key);
       let textValue: string | undefined = undefined;
       if (typeof value === 'boolean') {
@@ -3971,27 +4038,27 @@ export class BackupRepository {
       if (textValue !== undefined) {
         const type = declaredType === 'color' ? 'int' : declaredType;
         const entry: XmlPreferenceEntry = { type: type, value: textValue };
-        result = BackupRepository.upsertXmlPreference(result, key, entry);
+        result = this.upsertXmlPreference(result, key, entry);
       }
     });
     return result;
   }
 
-  private static mergeAndroidBookshelf(existingJson: string, importedJson: string): string {
-    const existingRows = BackupRepository.splitJsonArray(existingJson);
-    const importedRows = BackupRepository.splitJsonArray(importedJson);
+  private mergeAndroidBookshelf(existingJson: string, importedJson: string): string {
+    const existingRows = this.splitJsonArray(existingJson);
+    const importedRows = this.splitJsonArray(importedJson);
     if (!existingJson.trim().startsWith('[') || !importedJson.trim().startsWith('[')) {
       return importedJson;
     }
     const mergedRows: string[] = [...existingRows];
     for (let importedIndex = 0; importedIndex < importedRows.length; importedIndex++) {
       const imported = importedRows[importedIndex] ?? '';
-      const bookUrl = BackupRepository.readJsonString(imported, 'bookUrl') ?? '';
+      const bookUrl = this.readJsonString(imported, 'bookUrl') ?? '';
       let matchedIndex: number = -1;
       if (bookUrl.length > 0) {
         for (let existingIndex = 0; existingIndex < mergedRows.length; existingIndex++) {
           const existing = mergedRows[existingIndex] ?? '';
-          if ((BackupRepository.readJsonString(existing, 'bookUrl') ?? '') === bookUrl) {
+          if ((this.readJsonString(existing, 'bookUrl') ?? '') === bookUrl) {
             matchedIndex = existingIndex;
             break;
           }
@@ -4001,42 +4068,42 @@ export class BackupRepository {
         if (!mergedRows.includes(imported)) { mergedRows.push(imported); }
       } else {
         const current = mergedRows[matchedIndex] ?? '';
-        mergedRows[matchedIndex] = BackupRepository.updateAndroidBookProgress(current, imported);
+        mergedRows[matchedIndex] = this.updateAndroidBookProgress(current, imported);
       }
     }
     return `[${mergedRows.join(',')}]`;
   }
 
-  private static updateAndroidBookProgress(existing: string, imported: string): string {
+  private updateAndroidBookProgress(existing: string, imported: string): string {
     let result: string = existing;
-    const chapterIndex = BackupRepository.readJsonNumber(imported, 'durChapterIndex');
-    const characterPosition = BackupRepository.readJsonNumber(imported, 'durChapterPos');
-    const chapterTitle = BackupRepository.readJsonString(imported, 'durChapterTitle');
+    const chapterIndex = this.readJsonNumber(imported, 'durChapterIndex');
+    const characterPosition = this.readJsonNumber(imported, 'durChapterPos');
+    const chapterTitle = this.readJsonString(imported, 'durChapterTitle');
     if (chapterIndex !== undefined) {
-      result = BackupRepository.replaceJsonNumber(result, 'durChapterIndex', chapterIndex);
+      result = this.replaceJsonNumber(result, 'durChapterIndex', chapterIndex);
     }
     if (characterPosition !== undefined) {
-      result = BackupRepository.replaceJsonNumber(result, 'durChapterPos', characterPosition);
+      result = this.replaceJsonNumber(result, 'durChapterPos', characterPosition);
     }
     if (chapterTitle !== undefined) {
-      result = BackupRepository.replaceJsonString(result, 'durChapterTitle', chapterTitle);
+      result = this.replaceJsonString(result, 'durChapterTitle', chapterTitle);
     }
     return result;
   }
 
-  private static replaceJsonNumber(json: string, field: string, value: number): string {
+  private replaceJsonNumber(json: string, field: string, value: number): string {
     const key = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pattern = new RegExp(`("${key}"\\s*:\\s*)-?(?:0|[1-9]\\d*)(?:\\.\\d+)?`);
     return json.replace(pattern, `$1${Math.trunc(value)}`);
   }
 
-  private static replaceJsonString(json: string, field: string, value: string): string {
+  private replaceJsonString(json: string, field: string, value: string): string {
     const key = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pattern = new RegExp(`("${key}"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`);
     return json.replace(pattern, (_matched: string, prefix: string) => `${prefix}${JSON.stringify(value)}`);
   }
 
-  private static splitJsonArray(text: string): string[] {
+  private splitJsonArray(text: string): string[] {
     const trimmed = text.trim();
     if (!trimmed.startsWith('[')) { return []; }
     const rows: string[] = [];
@@ -4074,16 +4141,16 @@ export class BackupRepository {
     return rows;
   }
 
-  private static readJsonString(json: string, field: string): string | undefined {
+  private readJsonString(json: string, field: string): string | undefined {
     const expression = new RegExp(`"${field}"\\s*:\\s*("(?:\\\\.|[^"\\\\])*")`);
     const match = expression.exec(json);
     const token = match?.[1];
     if (token === undefined) { return undefined; }
-    const parsed = BackupRepository.decodeJsonStringToken(token);
+    const parsed = this.decodeJsonStringToken(token);
     return parsed;
   }
 
-  private static readJsonNumber(json: string, field: string): number | undefined {
+  private readJsonNumber(json: string, field: string): number | undefined {
     const expression = new RegExp(`"${field}"\\s*:\\s*(-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)`);
     const value = expression.exec(json)?.[1];
     if (value === undefined) { return undefined; }
@@ -4091,14 +4158,14 @@ export class BackupRepository {
     return Number.isFinite(number) ? number : undefined;
   }
 
-  private static readJsonBoolean(json: string, field: string): boolean | undefined {
+  private readJsonBoolean(json: string, field: string): boolean | undefined {
     const value = new RegExp(`"${field}"\\s*:\\s*(true|false)`).exec(json)?.[1];
     if (value === 'true') { return true; }
     if (value === 'false') { return false; }
     return undefined;
   }
 
-  private static decodeJsonStringToken(token: string): string {
+  private decodeJsonStringToken(token: string): string {
     let result: string = '';
     for (let index = 1; index < token.length - 1; index++) {
       const character = token[index] ?? '';
@@ -4120,7 +4187,7 @@ export class BackupRepository {
     return result;
   }
 
-  private static readXmlInteger(path: string, key: string): number | undefined {
+  private readXmlInteger(path: string, key: string): number | undefined {
     if (!fileIo.accessSync(path)) { return undefined; }
     const text = fileIo.readTextSync(path);
     const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4130,7 +4197,7 @@ export class BackupRepository {
     return Number.isInteger(value) ? value : undefined;
   }
 
-  private static readXmlFloat(path: string, key: string): number | undefined {
+  private readXmlFloat(path: string, key: string): number | undefined {
     if (!fileIo.accessSync(path)) { return undefined; }
     const text = fileIo.readTextSync(path);
     const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4141,7 +4208,7 @@ export class BackupRepository {
     return Number.isFinite(value) ? value : undefined;
   }
 
-  private static upsertAndroidPreference(
+  private upsertAndroidPreference(
     xml: string,
     type: 'boolean' | 'int' | 'float' | 'string' | 'long',
     key: string,
@@ -4160,7 +4227,7 @@ export class BackupRepository {
     return `${xml.substring(0, mapEnd)}  ${element}\n${xml.substring(mapEnd)}`;
   }
 
-  private static readXmlBoolean(path: string, key: string): boolean | undefined {
+  private readXmlBoolean(path: string, key: string): boolean | undefined {
     if (!fileIo.accessSync(path)) { return undefined; }
     const text = fileIo.readTextSync(path);
     const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4174,7 +4241,7 @@ export class BackupRepository {
    * 读回 <long name="K" value="V" /> 的原始文本，不做数值转换（本地 saveTabPosition 是 string）。
    * 存量备份里若仍是旧的 <string> 标签，这里读不到，值保持本地当前值——重新备份后才有 long。
    */
-  private static readXmlLong(path: string, key: string): string | undefined {
+  private readXmlLong(path: string, key: string): string | undefined {
     if (!fileIo.accessSync(path)) { return undefined; }
     const text = fileIo.readTextSync(path);
     const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4183,7 +4250,7 @@ export class BackupRepository {
     return valueMatch;
   }
 
-  private static readXmlString(path: string, key: string): string | undefined {
+  private readXmlString(path: string, key: string): string | undefined {
     if (!fileIo.accessSync(path)) { return undefined; }
     const text = fileIo.readTextSync(path);
     const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4208,18 +4275,18 @@ export class BackupRepository {
    * 背景类型非 0（图片背景）时，颜色位没有可比的值，沿用本机同下标的样式色，
    * 图片路径本身由 `bgType`/`bgStr` 单独承载（见 `toAndroidReadConfig` 的注释）。
    */
-  private static stylesFromAndroidReadConfig(records: string[],
+  private stylesFromAndroidReadConfig(records: string[],
     current: ReaderBackgroundStyle[]): ReaderBackgroundStyle[] {
     const styles: ReaderBackgroundStyle[] = [];
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
       const preset = index < READER_BACKGROUND_STYLES.length ? READER_BACKGROUND_STYLES[index] : undefined;
       const fallback = index < current.length ? current[index] : preset;
-      const bgType = BackupRepository.readJsonNumber(record, 'bgType') ?? 0;
-      const bgTypeNight = BackupRepository.readJsonNumber(record, 'bgTypeNight') ?? 0;
-      const dayColor = bgType === 0 ? BackupRepository.readJsonString(record, 'bgStr') : undefined;
-      const nightColor = bgTypeNight === 0 ? BackupRepository.readJsonString(record, 'bgStrNight') : undefined;
-      const name = BackupRepository.readJsonString(record, 'name');
+      const bgType = this.readJsonNumber(record, 'bgType') ?? 0;
+      const bgTypeNight = this.readJsonNumber(record, 'bgTypeNight') ?? 0;
+      const dayColor = bgType === 0 ? this.readJsonString(record, 'bgStr') : undefined;
+      const nightColor = bgTypeNight === 0 ? this.readJsonString(record, 'bgStrNight') : undefined;
+      const name = this.readJsonString(record, 'name');
       const sameAsPreset = preset !== undefined && name !== undefined && name === preset.name;
       styles.push({
         id: sameAsPreset ? preset.id : `backup-style-${index}`,
@@ -4227,9 +4294,9 @@ export class BackupRepository {
         dayColor: dayColor !== undefined && dayColor.length > 0 ? dayColor : (fallback?.dayColor ?? '#EEEEEE'),
         nightColor: nightColor !== undefined && nightColor.length > 0 ? nightColor
           : (fallback?.nightColor ?? '#000000'),
-        textColor: BackupRepository.readJsonString(record, 'textColor') ??
+        textColor: this.readJsonString(record, 'textColor') ??
           (fallback?.textColor ?? '#3E3D3B'),
-        textColorNight: BackupRepository.readJsonString(record, 'textColorNight') ??
+        textColorNight: this.readJsonString(record, 'textColorNight') ??
           (fallback?.textColorNight ?? '#ADADAD')
       });
     }
@@ -4240,7 +4307,7 @@ export class BackupRepository {
     return styles;
   }
 
-  private static paperIndexFromAndroidConfig(type: number, background: string,
+  private paperIndexFromAndroidConfig(type: number, background: string,
     styles: ReaderBackgroundStyle[]): number {
     if (type !== 0) { return 0; }
     const value = background.toLowerCase();
@@ -4253,7 +4320,7 @@ export class BackupRepository {
     return 0;
   }
 
-  private static ensureDirectory(path: string): void {
+  private ensureDirectory(path: string): void {
     try { fileIo.mkdirSync(path, true); }
     catch (error) {
       try { if (fileIo.lstatSync(path).isDirectory()) { return; } } catch (probeError) { console.error(`[BackupRepository] 检查目录是否已存在失败: ${probeError}`); }
@@ -4262,7 +4329,7 @@ export class BackupRepository {
     }
   }
 
-  private static writeTextFile(path: string, content: string): void {
+  private writeTextFile(path: string, content: string): void {
     const file = fileIo.openSync(path,
       fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
@@ -4278,7 +4345,7 @@ export class BackupRepository {
    * 上游写的就是一个 JSON 数组；容忍单个对象与带 rules 包装两种变体，
    * 其余形态按全部跳过处理，不抛异常——恢复流程里一条坏文件不该中断整包导入。
    */
-  private static parseHighlightRules(text: string): HighlightRuleParseOutcome {
+  private parseHighlightRules(text: string): HighlightRuleParseOutcome {
     const rules: ReaderHighlightRule[] = [];
     let skipped = 0;
     let parsed: Object;
@@ -4300,7 +4367,7 @@ export class BackupRepository {
         skipped += 1;
         return;
       }
-      const rule = BackupRepository.toHighlightRule(candidate as Record<string, Object>);
+      const rule = this.toHighlightRule(candidate as Record<string, Object>);
       if (rule === undefined) {
         skipped += 1;
         return;
@@ -4315,83 +4382,83 @@ export class BackupRepository {
    * 只用字段名对应取值，不整体强转，缺字段留空由仓储的 normalize 补默认值。
    * pattern 为空的条目返回 undefined，由调用方计入跳过。
    */
-  private static toHighlightRule(record: Record<string, Object>): ReaderHighlightRule | undefined {
+  private toHighlightRule(record: Record<string, Object>): ReaderHighlightRule | undefined {
     const pattern = record['pattern'];
     if (typeof pattern !== 'string' || pattern.trim().length === 0) { return undefined; }
     const rule: ReaderHighlightRule = {
-      id: BackupRepository.readString(record, 'id'),
-      name: BackupRepository.readString(record, 'name'),
+      id: this.readString(record, 'id'),
+      name: this.readString(record, 'name'),
       pattern: pattern,
-      sampleText: BackupRepository.readString(record, 'sampleText'),
-      targetScope: BackupRepository.readNumber(record, 'targetScope', 0),
-      enabled: BackupRepository.readBoolean(record, 'enabled', true),
-      position: BackupRepository.readNumber(record, 'position', 0),
-      textColor: BackupRepository.readNullableNumber(record, 'textColor'),
-      bgColor: BackupRepository.readNullableNumber(record, 'bgColor'),
-      underlineMode: BackupRepository.readNumber(record, 'underlineMode', 0),
-      underlineColor: BackupRepository.readNullableNumber(record, 'underlineColor'),
-      underlineWidth: BackupRepository.readNumber(record, 'underlineWidth', 1),
-      underlineOffset: BackupRepository.readNumber(record, 'underlineOffset', 2),
-      underlineSvgPath: BackupRepository.readNullableString(record, 'underlineSvgPath'),
-      bgImage: BackupRepository.readNullableString(record, 'bgImage'),
-      bgImageFit: BackupRepository.readNumber(record, 'bgImageFit', 0),
-      bgImageScale: BackupRepository.readNumber(record, 'bgImageScale', 1),
-      configName: BackupRepository.readNullableString(record, 'configName'),
-      fontPath: BackupRepository.readNullableString(record, 'fontPath'),
-      fontWeight: BackupRepository.readNumber(record, 'fontWeight', 400),
-      isItalic: BackupRepository.readBoolean(record, 'isItalic', false),
-      fontSizeOffset: BackupRepository.readNumber(record, 'fontSizeOffset', 0),
-      npLeft: BackupRepository.readNumber(record, 'npLeft', 0.1),
-      npRight: BackupRepository.readNumber(record, 'npRight', 0.1),
-      npTop: BackupRepository.readNumber(record, 'npTop', 0.1),
-      npBottom: BackupRepository.readNumber(record, 'npBottom', 0.1),
-      manualNineSlice: BackupRepository.readBoolean(record, 'manualNineSlice', true),
-      letterSpacingBefore: BackupRepository.readNumber(record, 'letterSpacingBefore', 0),
-      letterSpacingAfter: BackupRepository.readNumber(record, 'letterSpacingAfter', 0),
-      lineSpacingTop: BackupRepository.readNumber(record, 'lineSpacingTop', 0),
-      lineSpacingBottom: BackupRepository.readNumber(record, 'lineSpacingBottom', 0),
-      bgLengthOffsetLeft: BackupRepository.readNumber(record, 'bgLengthOffsetLeft', 0),
-      bgLengthOffsetRight: BackupRepository.readNumber(record, 'bgLengthOffsetRight', 0),
-      borderColor: BackupRepository.readNullableNumber(record, 'borderColor'),
-      borderWidth: BackupRepository.readNumber(record, 'borderWidth', 1),
-      borderRadius: BackupRepository.readNumber(record, 'borderRadius', 4)
+      sampleText: this.readString(record, 'sampleText'),
+      targetScope: this.readNumber(record, 'targetScope', 0),
+      enabled: this.readBoolean(record, 'enabled', true),
+      position: this.readNumber(record, 'position', 0),
+      textColor: this.readNullableNumber(record, 'textColor'),
+      bgColor: this.readNullableNumber(record, 'bgColor'),
+      underlineMode: this.readNumber(record, 'underlineMode', 0),
+      underlineColor: this.readNullableNumber(record, 'underlineColor'),
+      underlineWidth: this.readNumber(record, 'underlineWidth', 1),
+      underlineOffset: this.readNumber(record, 'underlineOffset', 2),
+      underlineSvgPath: this.readNullableString(record, 'underlineSvgPath'),
+      bgImage: this.readNullableString(record, 'bgImage'),
+      bgImageFit: this.readNumber(record, 'bgImageFit', 0),
+      bgImageScale: this.readNumber(record, 'bgImageScale', 1),
+      configName: this.readNullableString(record, 'configName'),
+      fontPath: this.readNullableString(record, 'fontPath'),
+      fontWeight: this.readNumber(record, 'fontWeight', 400),
+      isItalic: this.readBoolean(record, 'isItalic', false),
+      fontSizeOffset: this.readNumber(record, 'fontSizeOffset', 0),
+      npLeft: this.readNumber(record, 'npLeft', 0.1),
+      npRight: this.readNumber(record, 'npRight', 0.1),
+      npTop: this.readNumber(record, 'npTop', 0.1),
+      npBottom: this.readNumber(record, 'npBottom', 0.1),
+      manualNineSlice: this.readBoolean(record, 'manualNineSlice', true),
+      letterSpacingBefore: this.readNumber(record, 'letterSpacingBefore', 0),
+      letterSpacingAfter: this.readNumber(record, 'letterSpacingAfter', 0),
+      lineSpacingTop: this.readNumber(record, 'lineSpacingTop', 0),
+      lineSpacingBottom: this.readNumber(record, 'lineSpacingBottom', 0),
+      bgLengthOffsetLeft: this.readNumber(record, 'bgLengthOffsetLeft', 0),
+      bgLengthOffsetRight: this.readNumber(record, 'bgLengthOffsetRight', 0),
+      borderColor: this.readNullableNumber(record, 'borderColor'),
+      borderWidth: this.readNumber(record, 'borderWidth', 1),
+      borderRadius: this.readNumber(record, 'borderRadius', 4)
     };
     return rule;
   }
 
-  private static readString(record: Record<string, Object>, key: string): string {
+  private readString(record: Record<string, Object>, key: string): string {
     const value = record[key];
     return typeof value === 'string' ? value : '';
   }
 
-  private static readNullableString(record: Record<string, Object>, key: string): string | null {
+  private readNullableString(record: Record<string, Object>, key: string): string | null {
     const value = record[key];
     return typeof value === 'string' ? value : null;
   }
 
-  private static readNumber(record: Record<string, Object>, key: string, fallback: number): number {
+  private readNumber(record: Record<string, Object>, key: string, fallback: number): number {
     const value = record[key];
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
-  private static readNullableNumber(record: Record<string, Object>, key: string): number | null {
+  private readNullableNumber(record: Record<string, Object>, key: string): number | null {
     const value = record[key];
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
   }
 
-  private static readBoolean(record: Record<string, Object>, key: string, fallback: boolean): boolean {
+  private readBoolean(record: Record<string, Object>, key: string, fallback: boolean): boolean {
     const value = record[key];
     return typeof value === 'boolean' ? value : fallback;
   }
 
-  private static isSafeRootEntry(name: string): boolean {
+  private isSafeRootEntry(name: string): boolean {
     return name.length > 0 && name !== '.' && name !== '..' && !name.includes('/') &&
       !name.includes('\\') && !name.includes('\u0000') &&
       (name.endsWith('.json') || name.endsWith('.xml'));
   }
 
-  private static parseIgnoreList(value: string): string[] {
-    const options = BackupRepository.categoryOptions.map((item: BackupCategoryOption) => item.key);
+  private parseIgnoreList(value: string): string[] {
+    const options = this.categoryOptions.map((item: BackupCategoryOption) => item.key);
     return value.split('\n').filter((item: string) => options.includes(item));
   }
 
@@ -4403,18 +4470,18 @@ export class BackupRepository {
    * 这样同一个 WebDAV 目录里能分清是哪台设备传的。
    * 注意系统保存框对同名文件会自动加序号，覆盖只在固定目录下才真正成立。
    */
-  static backupFileName(onlyLatest: boolean, deviceName: string = ''): string {
+  backupFileName(onlyLatest: boolean, deviceName: string = ''): string {
     if (onlyLatest) {
       return 'backup.zip';
     }
     const trimmed = deviceName.trim();
     const raw = trimmed.length > 0
-      ? `backup${BackupRepository.currentDate()}-${trimmed}.zip`
-      : `backup${BackupRepository.currentDate()}.zip`;
+      ? `backup${this.currentDate()}-${trimmed}.zip`
+      : `backup${this.currentDate()}.zip`;
     return normalizeFileName(raw);
   }
 
-  static currentDate(): string {
+  currentDate(): string {
     const date = new Date();
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
     const day = date.getDate().toString().padStart(2, '0');

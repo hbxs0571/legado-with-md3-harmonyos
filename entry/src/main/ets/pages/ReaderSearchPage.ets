@@ -8,6 +8,7 @@ import { ReaderSearchRegex } from '../data/ReaderSearchRegex';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
 import { AppGlyph } from '../components/AppGlyph';
 import { BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 空态颜文字列表，逐字照抄上游 EmptyMessage.kt:40-43 的 faces 默认值。
@@ -124,7 +125,7 @@ export struct ReaderSearchPage {
 
   private async loadChapterRows(context: Context): Promise<void> {
     try {
-      this.chapterRows = await BookRepository.loadChapters(context, this.book);
+      this.chapterRows = await appContainer().book.loadChapters(context, this.book);
     } catch (_) {
       this.chapterRows = [];
     }
@@ -168,7 +169,7 @@ export struct ReaderSearchPage {
     const context = this.historyContext;
     const generation = ++this.historyGeneration;
     if (context === undefined) { return; }
-    const entries = await ReaderSearchHistoryRepository.load(context);
+    const entries = await appContainer().readerSearchHistory.load(context);
     if (generation === this.historyGeneration) {
       this.searchHistory = entries;
     }
@@ -181,7 +182,7 @@ export struct ReaderSearchPage {
     const context = this.historyContext;
     if (context === undefined) { return; }
     try {
-      const entries = await ReaderSearchHistoryRepository.saveQuery(context, this.book, keyword);
+      const entries = await appContainer().readerSearchHistory.saveQuery(context, this.book, keyword);
       this.searchHistory = entries;
     } catch (_) {
       this.onUnavailableAction('搜索历史保存失败');
@@ -192,7 +193,7 @@ export struct ReaderSearchPage {
     const context = this.historyContext;
     if (context === undefined) { return; }
     try {
-      this.searchHistory = await ReaderSearchHistoryRepository.delete(context, entry.id);
+      this.searchHistory = await appContainer().readerSearchHistory.delete(context, entry.id);
     } catch (_) {
       this.onUnavailableAction('删除搜索历史失败');
     }
@@ -202,7 +203,7 @@ export struct ReaderSearchPage {
     const context = this.historyContext;
     if (context === undefined) { return; }
     try {
-      this.searchHistory = await ReaderSearchHistoryRepository.clear(
+      this.searchHistory = await appContainer().readerSearchHistory.clear(
         context, this.book.title, this.book.author, this.historyOnlyThisBook
       );
     } catch (_) {
@@ -275,7 +276,7 @@ export struct ReaderSearchPage {
     const results: ReaderSearchMatch[] = [];
     const chapterCount = this.chapterRows.length;
     try {
-      await BookRepository.forEachChapter(this.book,
+      await appContainer().book.forEachChapter(this.book,
         async (content: string, chapterIndex: number): Promise<boolean> => {
           if (generation !== this.searchGeneration) { return false; }
           const chapterTitle = this.chapterRows[chapterIndex]?.title ?? this.book.lastChapter;

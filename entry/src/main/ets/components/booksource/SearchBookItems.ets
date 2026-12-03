@@ -14,6 +14,7 @@ import {
   TITLE_SMALL_LINE_HEIGHT
 } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_2, SPACE_4, SPACE_8 } from '../UiTokens';
+import { appContainer } from '../../di/AppContainer';
 
 /**
  * 在线书条目（列表 / 网格 / 标签 chip），对齐上游
@@ -112,7 +113,7 @@ export function searchBookToBook(item: SearchBookItem): Book {
     return cached;
   }
   const book: Book = {
-    id: BookRepository.bookIdFromUrl(item.bookUrl),
+    id: appContainer().book.bookIdFromUrl(item.bookUrl),
     title: item.name,
     author: item.author,
     category: item.kind ?? '',

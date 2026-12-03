@@ -285,14 +285,14 @@ export function copyReadAloudSettings(settings: ReadAloudSettingsSnapshot): Read
 }
 
 export class ReadAloudSettingsRepository {
-  private static readonly preferenceName: string = 'legado_read_aloud_settings';
-  private static saveQueue: Promise<void> = Promise.resolve();
+  private readonly preferenceName: string = 'legado_read_aloud_settings';
+  private saveQueue: Promise<void> = Promise.resolve();
 
   /** 从偏好 store 读 32 键；任一读取异常都不覆盖已经读到的值，返回当前快照。 */
-  static async load(context: Context): Promise<ReadAloudSettingsSnapshot> {
+  async load(context: Context): Promise<ReadAloudSettingsSnapshot> {
     const settings: ReadAloudSettingsSnapshot = copyReadAloudSettings(DEFAULT_READ_ALOUD_SETTINGS);
     try {
-      const store = await preferences.getPreferences(context, ReadAloudSettingsRepository.preferenceName);
+      const store = await preferences.getPreferences(context, this.preferenceName);
       settings.ttsSpeechRate = await store.get('ttsSpeechRate', DEFAULT_READ_ALOUD_SETTINGS.ttsSpeechRate) as number;
       settings.ttsFollowSys = await store.get('ttsFollowSys', DEFAULT_READ_ALOUD_SETTINGS.ttsFollowSys) as boolean;
       settings.ttsParagraphInterval = await store.get('ttsParagraphInterval', DEFAULT_READ_ALOUD_SETTINGS.ttsParagraphInterval) as number;
@@ -334,9 +334,9 @@ export class ReadAloudSettingsRepository {
   }
 
   /** 写 32 键，串行队列 + flush，范式与 ReaderSettingsRepository.save 一致。 */
-  static save(context: Context, settings: ReadAloudSettingsSnapshot): Promise<void> {
-    const operation = ReadAloudSettingsRepository.saveQueue.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, ReadAloudSettingsRepository.preferenceName);
+  save(context: Context, settings: ReadAloudSettingsSnapshot): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, this.preferenceName);
       await store.put('ttsSpeechRate', settings.ttsSpeechRate);
       await store.put('ttsFollowSys', settings.ttsFollowSys);
       await store.put('ttsParagraphInterval', settings.ttsParagraphInterval);
@@ -373,12 +373,12 @@ export class ReadAloudSettingsRepository {
       await store.put('appTtsEngine', settings.ttsEngine);
       await store.flush();
     });
-    ReadAloudSettingsRepository.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
   }
 
   /** 备份写出：转成 config.xml 键值对，键名即上游 PreferKey。 */
-  static toAndroidValues(settings: ReadAloudSettingsSnapshot): Map<string, string> {
+  toAndroidValues(settings: ReadAloudSettingsSnapshot): Map<string, string> {
     const values = new Map<string, string>();
     values.set('ttsSpeechRate', `${settings.ttsSpeechRate}`);
     values.set('ttsFollowSys', `${settings.ttsFollowSys}`);
@@ -421,74 +421,74 @@ export class ReadAloudSettingsRepository {
    * 备份恢复：只覆盖 values 里确实存在的键，缺失的保持当前值，
    * 与上游恢复时逐项 readPreference 的语义、BookshelfLayoutRepository 范式一致。
    */
-  static mergeAndroidValues(
+  mergeAndroidValues(
     current: ReadAloudSettingsSnapshot,
     values: Map<string, string>
   ): ReadAloudSettingsSnapshot {
     const merged = copyReadAloudSettings(current);
-    const rate = ReadAloudSettingsRepository.parseAndroidInt(values.get('ttsSpeechRate'));
+    const rate = this.parseAndroidInt(values.get('ttsSpeechRate'));
     if (rate !== undefined) { merged.ttsSpeechRate = rate; }
-    const followSys = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('ttsFollowSys'));
+    const followSys = this.parseAndroidBoolean(values.get('ttsFollowSys'));
     if (followSys !== undefined) { merged.ttsFollowSys = followSys; }
-    const interval = ReadAloudSettingsRepository.parseAndroidInt(values.get('ttsParagraphInterval'));
+    const interval = this.parseAndroidInt(values.get('ttsParagraphInterval'));
     if (interval !== undefined) { merged.ttsParagraphInterval = interval; }
     const splitMode = values.get('readAloudContentSplitMode');
     if (splitMode !== undefined) { merged.contentSplitMode = splitMode; }
     const splitSymbols = values.get('readAloudContentSplitSymbols');
     if (splitSymbols !== undefined) { merged.contentSplitSymbols = splitSymbols; }
-    const multiSpeaker = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('useMultiSpeaker'));
+    const multiSpeaker = this.parseAndroidBoolean(values.get('useMultiSpeaker'));
     if (multiSpeaker !== undefined) { merged.useMultiSpeaker = multiSpeaker; }
-    const capsule = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('showReadAloudCapsule'));
+    const capsule = this.parseAndroidBoolean(values.get('showReadAloudCapsule'));
     if (capsule !== undefined) { merged.showReadAloudCapsule = capsule; }
-    const autoCollapse = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('capsuleAutoCollapse'));
+    const autoCollapse = this.parseAndroidBoolean(values.get('capsuleAutoCollapse'));
     if (autoCollapse !== undefined) { merged.capsuleAutoCollapse = autoCollapse; }
-    const offsetX = ReadAloudSettingsRepository.parseAndroidFloat(values.get('read_aloud_capsule_offset_x'));
+    const offsetX = this.parseAndroidFloat(values.get('read_aloud_capsule_offset_x'));
     if (offsetX !== undefined) { merged.capsuleOffsetX = offsetX; }
-    const offsetY = ReadAloudSettingsRepository.parseAndroidFloat(values.get('read_aloud_capsule_offset_y'));
+    const offsetY = this.parseAndroidFloat(values.get('read_aloud_capsule_offset_y'));
     if (offsetY !== undefined) { merged.capsuleOffsetY = offsetY; }
-    const timer = ReadAloudSettingsRepository.parseAndroidInt(values.get('ttsTimer'));
+    const timer = this.parseAndroidInt(values.get('ttsTimer'));
     if (timer !== undefined) { merged.ttsTimer = timer; }
     const timerMode = values.get('readAloudTimerMode');
     if (timerMode !== undefined) { merged.timerMode = timerMode; }
-    const timerChapters = ReadAloudSettingsRepository.parseAndroidInt(values.get('readAloudTimerChapters'));
+    const timerChapters = this.parseAndroidInt(values.get('readAloudTimerChapters'));
     if (timerChapters !== undefined) { merged.timerChapters = timerChapters; }
-    const finishChapter = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('finishCurrentChapterAfterTimer'));
+    const finishChapter = this.parseAndroidBoolean(values.get('finishCurrentChapterAfterTimer'));
     if (finishChapter !== undefined) { merged.finishCurrentChapterAfterTimer = finishChapter; }
     const defaultInterface = values.get('defaultReadAloudInterface');
     if (defaultInterface !== undefined) { merged.defaultInterface = defaultInterface; }
-    const concurrency = ReadAloudSettingsRepository.parseAndroidInt(values.get('ttsPreSynthesisConcurrency'));
+    const concurrency = this.parseAndroidInt(values.get('ttsPreSynthesisConcurrency'));
     if (concurrency !== undefined) { merged.preSynthesisConcurrency = concurrency; }
-    const cleanTime = ReadAloudSettingsRepository.parseAndroidInt(values.get('audioCacheCleanTime'));
+    const cleanTime = this.parseAndroidInt(values.get('audioCacheCleanTime'));
     if (cleanTime !== undefined) { merged.audioCacheCleanTime = cleanTime; }
-    const bgMode = ReadAloudSettingsRepository.parseAndroidInt(values.get('readAloudPlayerBgMode'));
+    const bgMode = this.parseAndroidInt(values.get('readAloudPlayerBgMode'));
     if (bgMode !== undefined) { merged.playerBgMode = bgMode; }
-    const multiRoleCast = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('multiRoleCast'));
+    const multiRoleCast = this.parseAndroidBoolean(values.get('multiRoleCast'));
     if (multiRoleCast !== undefined) { merged.multiRoleCast = multiRoleCast; }
-    const bgmAssign = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('bgmAssign'));
+    const bgmAssign = this.parseAndroidBoolean(values.get('bgmAssign'));
     if (bgmAssign !== undefined) { merged.bgmAssign = bgmAssign; }
-    const preDownloadNum = ReadAloudSettingsRepository.parseAndroidInt(values.get('preDownloadNum'));
+    const preDownloadNum = this.parseAndroidInt(values.get('preDownloadNum'));
     if (preDownloadNum !== undefined) { merged.preDownloadNum = preDownloadNum; }
-    const audioPreDownloadNum = ReadAloudSettingsRepository.parseAndroidInt(values.get('audioPreDownloadNum'));
+    const audioPreDownloadNum = this.parseAndroidInt(values.get('audioPreDownloadNum'));
     if (audioPreDownloadNum !== undefined) { merged.audioPreDownloadNum = audioPreDownloadNum; }
     const speechAnalysisMode = values.get('speechAnalysisMode');
     if (speechAnalysisMode !== undefined) { merged.speechAnalysisMode = speechAnalysisMode; }
     const speechAnalysisReasoningLevel = values.get('speechAnalysisReasoningLevel');
     if (speechAnalysisReasoningLevel !== undefined) { merged.speechAnalysisReasoningLevel = speechAnalysisReasoningLevel; }
-    const ignoreAudioFocus = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('ignoreAudioFocus'));
+    const ignoreAudioFocus = this.parseAndroidBoolean(values.get('ignoreAudioFocus'));
     if (ignoreAudioFocus !== undefined) { merged.ignoreAudioFocus = ignoreAudioFocus; }
-    const pauseOnCall = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('pauseReadAloudWhilePhoneCalls'));
+    const pauseOnCall = this.parseAndroidBoolean(values.get('pauseReadAloudWhilePhoneCalls'));
     if (pauseOnCall !== undefined) { merged.pauseReadAloudWhilePhoneCalls = pauseOnCall; }
-    const wakeLock = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('readAloudWakeLock'));
+    const wakeLock = this.parseAndroidBoolean(values.get('readAloudWakeLock'));
     if (wakeLock !== undefined) { merged.readAloudWakeLock = wakeLock; }
-    const keepOnExit = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('keepReadAloudOnExit'));
+    const keepOnExit = this.parseAndroidBoolean(values.get('keepReadAloudOnExit'));
     if (keepOnExit !== undefined) { merged.keepReadAloudOnExit = keepOnExit; }
-    const mediaPerNext = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('mediaButtonPerNext'));
+    const mediaPerNext = this.parseAndroidBoolean(values.get('mediaButtonPerNext'));
     if (mediaPerNext !== undefined) { merged.mediaButtonPerNext = mediaPerNext; }
-    const streamAudio = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('streamReadAloudAudio'));
+    const streamAudio = this.parseAndroidBoolean(values.get('streamReadAloudAudio'));
     if (streamAudio !== undefined) { merged.streamReadAloudAudio = streamAudio; }
-    const androidMedia = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('readAloudAndroidMediaControl'));
+    const androidMedia = this.parseAndroidBoolean(values.get('readAloudAndroidMediaControl'));
     if (androidMedia !== undefined) { merged.androidMediaControlEnabled = androidMedia; }
-    const mediaCompat = ReadAloudSettingsRepository.parseAndroidBoolean(values.get('systemMediaControlCompatibilityChange'));
+    const mediaCompat = this.parseAndroidBoolean(values.get('systemMediaControlCompatibilityChange'));
     if (mediaCompat !== undefined) { merged.systemMediaControlCompatibilityChange = mediaCompat; }
     const previewText = values.get('voicePreviewText');
     if (previewText !== undefined) { merged.voicePreviewText = previewText; }
@@ -497,19 +497,19 @@ export class ReadAloudSettingsRepository {
     return merged;
   }
 
-  private static parseAndroidInt(raw: string | undefined): number | undefined {
+  private parseAndroidInt(raw: string | undefined): number | undefined {
     if (raw === undefined) { return undefined; }
     const value = Number.parseInt(raw, 10);
     return Number.isNaN(value) ? undefined : value;
   }
 
-  private static parseAndroidFloat(raw: string | undefined): number | undefined {
+  private parseAndroidFloat(raw: string | undefined): number | undefined {
     if (raw === undefined) { return undefined; }
     const value = Number.parseFloat(raw);
     return Number.isNaN(value) ? undefined : value;
   }
 
-  private static parseAndroidBoolean(raw: string | undefined): boolean | undefined {
+  private parseAndroidBoolean(raw: string | undefined): boolean | undefined {
     if (raw === undefined) { return undefined; }
     if (raw === 'true') { return true; }
     if (raw === 'false') { return false; }

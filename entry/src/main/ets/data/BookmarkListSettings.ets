@@ -14,13 +14,13 @@ import { preferences } from '@kit.ArkData';
 export const BOOKMARK_SORT_DEFAULT_DESCENDING: boolean = false;
 
 export class BookmarkListSettingsRepository {
-  private static readonly preferenceName: string = 'legado_bookmark_list';
-  private static readonly sortDescendingKey: string = 'sortDescending';
+  private readonly preferenceName: string = 'legado_bookmark_list';
+  private readonly sortDescendingKey: string = 'sortDescending';
 
-  static async loadSortDescending(context: Context): Promise<boolean> {
+  async loadSortDescending(context: Context): Promise<boolean> {
     try {
-      const store = await preferences.getPreferences(context, BookmarkListSettingsRepository.preferenceName);
-      const value = await store.get(BookmarkListSettingsRepository.sortDescendingKey,
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const value = await store.get(this.sortDescendingKey,
         BOOKMARK_SORT_DEFAULT_DESCENDING);
       return typeof value === 'boolean' ? value : BOOKMARK_SORT_DEFAULT_DESCENDING;
     } catch (_) {
@@ -28,9 +28,9 @@ export class BookmarkListSettingsRepository {
     }
   }
 
-  static async saveSortDescending(context: Context, descending: boolean): Promise<void> {
-    const store = await preferences.getPreferences(context, BookmarkListSettingsRepository.preferenceName);
-    await store.put(BookmarkListSettingsRepository.sortDescendingKey, descending);
+  async saveSortDescending(context: Context, descending: boolean): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put(this.sortDescendingKey, descending);
     await store.flush();
   }
 }

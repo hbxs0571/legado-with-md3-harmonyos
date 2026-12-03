@@ -5,6 +5,7 @@ import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRuleRepository } from '../data/ReaderHighlightRuleRepository';
 import { configNamesOf } from '../data/ReaderHighlightRuleEngine';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
 
 /** 标记编辑器的样式来源菜单宽度。 */
 const MARKING_MENU_WIDTH: number = 220;
@@ -280,7 +281,7 @@ export struct ReaderMarkingEditor {
     if (!this.isNew || this.lastMarkingStyle.length === 0) {
       return;
     }
-    const stored: StyleResult = ReaderMarkingRepository.decodeStyle(this.lastMarkingStyle);
+    const stored: StyleResult = appContainer().readerMarking.decodeStyle(this.lastMarkingStyle);
     this.effect = stored.effect;
     this.pickColor(stored.color);
   }
@@ -292,7 +293,7 @@ export struct ReaderMarkingEditor {
       return;
     }
     try {
-      this.highlightRules = await ReaderHighlightRuleRepository.load(context);
+      this.highlightRules = await appContainer().readerHighlightRule.load(context);
     } catch (_) {
       this.highlightRules = [];
     }

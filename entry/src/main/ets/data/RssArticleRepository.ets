@@ -17,17 +17,17 @@ import { RssArticleDao } from './dao/RssArticleDao';
  */
 export class RssArticleRepository {
   /** 按 (origin, sort) 取文章列表，带 read 标记；对齐上游 flowByOriginSort。 */
-  static async listByOriginSort(context: Context, origin: string, sort: string): Promise<RssArticle[]> {
+  async listByOriginSort(context: Context, origin: string, sort: string): Promise<RssArticle[]> {
     return await RssArticleDao.flowByOriginSort(context, origin, sort);
   }
 
   /** 按 (origin, link) 取单篇；对齐上游 getByLink，找不到返回 undefined。 */
-  static async findByLink(context: Context, origin: string, link: string): Promise<RssArticle | undefined> {
+  async findByLink(context: Context, origin: string, link: string): Promise<RssArticle | undefined> {
     return await RssArticleDao.getByLink(context, origin, link);
   }
 
   /** 按 (origin, link) 批量查是否已在库；本地扩展，语义同上游「查首末两条」但一次问清。 */
-  static async existingLinks(context: Context, origin: string, links: string[]): Promise<Set<string>> {
+  async existingLinks(context: Context, origin: string, links: string[]): Promise<Set<string>> {
     const found: Set<string> = new Set<string>();
     const hits: string[] = await RssArticleDao.existingLinks(context, origin, links);
     hits.forEach((link: string) => {
@@ -37,7 +37,7 @@ export class RssArticleRepository {
   }
 
   /** 覆盖写入；对齐上游 insert（OnConflictStrategy.REPLACE）。 */
-  static async insert(context: Context, articles: RssArticle[]): Promise<void> {
+  async insert(context: Context, articles: RssArticle[]): Promise<void> {
     if (articles.length === 0) {
       return;
     }
@@ -45,7 +45,7 @@ export class RssArticleRepository {
   }
 
   /** 只补新增；对齐上游 append（OnConflictStrategy.IGNORE），用于「加载更多」。 */
-  static async append(context: Context, articles: RssArticle[]): Promise<void> {
+  async append(context: Context, articles: RssArticle[]): Promise<void> {
     if (articles.length === 0) {
       return;
     }
@@ -53,22 +53,22 @@ export class RssArticleRepository {
   }
 
   /** 清理比给定 order 更旧的文章；对齐上游 clearOld。 */
-  static async clearOld(context: Context, origin: string, sort: string, order: number): Promise<void> {
+  async clearOld(context: Context, origin: string, sort: string, order: number): Promise<void> {
     await RssArticleDao.clearOld(context, origin, sort, order);
   }
 
   /** 更新单篇；对齐上游 update。 */
-  static async update(context: Context, article: RssArticle): Promise<void> {
+  async update(context: Context, article: RssArticle): Promise<void> {
     await RssArticleDao.update(context, [article]);
   }
 
   /** 源地址变更时整体改 origin；对齐上游 updateOrigin。 */
-  static async updateOrigin(context: Context, origin: string, oldOrigin: string): Promise<void> {
+  async updateOrigin(context: Context, origin: string, oldOrigin: string): Promise<void> {
     await RssArticleDao.updateOrigin(context, origin, oldOrigin);
   }
 
   /** 删掉某个源的全部文章；对齐上游 delete(origin)。 */
-  static async deleteByOrigin(context: Context, origin: string): Promise<void> {
+  async deleteByOrigin(context: Context, origin: string): Promise<void> {
     await RssArticleDao.delete(context, origin);
   }
 }

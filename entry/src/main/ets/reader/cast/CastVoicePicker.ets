@@ -22,6 +22,7 @@ import {
 import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 import { VoicePoolStore } from './VoicePoolStore';
+import { appContainer } from '../../di/AppContainer';
 
 export class CastVoicePicker {
   /**
@@ -42,7 +43,7 @@ export class CastVoicePicker {
         return character;
       }
     }
-    const settings: ReadAloudSettingsSnapshot = await ReadAloudSettingsRepository.load(context);
+    const settings: ReadAloudSettingsSnapshot = await appContainer().readAloudSettings.load(context);
     if (!settings.useMultiSpeaker && !settings.multiRoleCast) {
       return character;
     }
@@ -52,7 +53,7 @@ export class CastVoicePicker {
     }
     // 同书其他角色已经占用了哪些音色：挑用得最少的那个，避免整池角色同一个声音。
     const usage: Map<string, number> = new Map<string, number>();
-    const siblings = await CastCharacterRepository.getByBook(context, character.bookUrl);
+    const siblings = await appContainer().castCharacter.getByBook(context, character.bookUrl);
     for (let index = 0; index < siblings.length; index++) {
       const sibling = siblings[index];
       if (sibling === undefined || sibling.id === character.id || sibling.voiceId.length === 0) {
@@ -75,7 +76,7 @@ export class CastVoicePicker {
       createdAt: character.createdAt,
       updatedAt: Date.now()
     };
-    await CastCharacterRepository.update(context, updated);
+    await appContainer().castCharacter.update(context, updated);
     await CastVoicePicker.syncBinding(context, updated, stale);
     return updated;
   }
@@ -118,7 +119,7 @@ export class CastVoicePicker {
    */
   static async bindUserVoice(context: Context, character: CastCharacter): Promise<void> {
     const subjectIds: string[] = [character.id];
-    const profiles = await BookKnowledgeRepository.getCharacterProfiles(
+    const profiles = await appContainer().bookKnowledge.getCharacterProfiles(
       context, character.bookUrl, 500);
     for (let index = 0; index < profiles.length; index++) {
       const profile = profiles[index];
@@ -142,7 +143,7 @@ export class CastVoicePicker {
     if (character.voiceId.length === 0) {
       return;
     }
-    const profiles = await BookKnowledgeRepository.getCharacterProfiles(
+    const profiles = await appContainer().bookKnowledge.getCharacterProfiles(
       context, character.bookUrl, 500);
     const subjectIds: string[] = [];
     for (let index = 0; index < profiles.length; index++) {
@@ -161,7 +162,7 @@ export class CastVoicePicker {
 
   /** 读一行音色（上游 `readAloudVoiceDao.getVoice(id)`；本地目录是内存快照，按 id 找即可）。 */
   private static voiceOf(voiceId: string): ReadAloudVoice | undefined {
-    const voices: ReadAloudVoice[] = ReadAloudVoiceRepository.getAll();
+    const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
     for (let index = 0; index < voices.length; index++) {
       const voice = voices[index];
       if (voice !== undefined && voice.id === voiceId) {
@@ -185,11 +186,11 @@ export class CastVoicePicker {
       if (subjectId === undefined) {
         continue;
       }
-      const existing = await BookVoiceBindingRepository.getBinding(
+      const existing = await appContainer().bookVoiceBinding.getBinding(
         context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
       if (voiceId.length === 0) {
         if (existing !== undefined) {
-          await BookVoiceBindingRepository.deleteBinding(
+          await appContainer().bookVoiceBinding.deleteBinding(
             context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
         }
         continue;
@@ -211,7 +212,7 @@ export class CastVoicePicker {
         createdAt: existing !== undefined ? existing.createdAt : now,
         updatedAt: now
       };
-      await BookVoiceBindingRepository.upsertBinding(context, binding);
+      await appContainer().bookVoiceBinding.upsertBinding(context, binding);
     }
   }
 
@@ -220,12 +221,12 @@ export class CastVoicePicker {
    * `forgetVoiceBinding`）：删除角色时把角色行 id 与档案 id 两套都清一遍。
    */
   static async forgetVoiceBinding(context: Context, bookUrl: string, subjectId: string): Promise<void> {
-    await BookVoiceBindingRepository.deleteBinding(context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
+    await appContainer().bookVoiceBinding.deleteBinding(context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
   }
 
   /** 取某主体已绑定的音色 id，没有绑定返回空串（上游 `getBinding(...)?.voiceId.orEmpty()`）。 */
   static async boundVoiceId(context: Context, bookUrl: string, subjectId: string): Promise<string> {
-    const binding = await BookVoiceBindingRepository.getBinding(
+    const binding = await appContainer().bookVoiceBinding.getBinding(
       context, bookUrl, BINDING_SUBJECT_CHARACTER, subjectId);
     return binding === undefined ? '' : binding.voiceId;
   }
