@@ -312,6 +312,9 @@ import { ReplaceRuleRepository } from '../../../main/ets/data/ReplaceRuleReposit
 import { RssSourceRepository } from '../../../main/ets/data/RssSourceRepository';
 import { ImportHttpTtsViewModel } from '../../../main/ets/viewmodel/ImportHttpTtsViewModel';
 import { appContainer } from '../../../main/ets/di/AppContainer';
+import { appContext } from '../../../main/ets/di/AppContext';
+import { FileAssociationViewModel, FileAssociationOutcomeKind } from '../../../main/ets/viewmodel/FileAssociationViewModel';
+import { OnLineImportViewModel, OnLineImportEffectKind, onLineImportEffect } from '../../../main/ets/viewmodel/OnLineImportViewModel';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -1267,6 +1270,29 @@ export default function contractCompileTest() {
       httpts.onIntent(importRulesIntentCancel());
       expect(httpts.currentState().finished).assertEqual(true);
       httpts.dispose();
+
+      // 文件关联分派：三个纯判定 + 文件名提取（不依赖 Context）。
+      expect(FileAssociationViewModel.isBookFile('a.TXT')).assertEqual(true);
+      expect(FileAssociationViewModel.isBookFile('a.epub')).assertEqual(true);
+      expect(FileAssociationViewModel.isBookFile('a.jpg')).assertEqual(false);
+      expect(FileAssociationViewModel.isArchiveFile('a.ZIP')).assertEqual(true);
+      expect(FileAssociationViewModel.isArchiveFile('a.txt')).assertEqual(false);
+      expect(FileAssociationViewModel.fileNameOf('file:///a/b/x%20y.txt')).assertEqual('x y.txt');
+      expect(FileAssociationViewModel.fileNameOf('content://x/y/z.json?v=1')).assertEqual('z.json');
+
+      // 在线导入容器：效果工厂与初始 sink。
+      expect(onLineImportEffect(OnLineImportEffectKind.Failed, '坏了').message).assertEqual('坏了');
+      expect(onLineImportEffect(OnLineImportEffectKind.ImportJson, 'file:///x').kind)
+        .assertEqual(OnLineImportEffectKind.ImportJson);
+      const online = new OnLineImportViewModel(appContainer().readStyleGateway);
+      let onlineKind = '';
+      online.bindEffectSink((effect) => {
+        onlineKind = effect.kind;
+      });
+      // 空地址直接落 Failed，不发请求。
+      online.determineType(appContext(), '   ');
+      expect(onlineKind).assertEqual(OnLineImportEffectKind.Failed);
+      online.dispose();
 
       console.info('[ContractCompile] 批量导入容器护栏通过');
     });
