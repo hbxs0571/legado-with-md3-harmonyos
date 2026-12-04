@@ -17,6 +17,16 @@ import { BookCover } from '../components/BookCover';
 import { bookCoverSharedElementKey, bookshelfSharedCoverSourceId } from '../data/BookCoverSharedElement';
 import { BookGroupCard } from '../components/BookGroupCard';
 import { GroupEditorSheet } from '../components/booksource/GroupEditorSheet';
+// 批5：分组编辑面板的草稿态与落库搬进 `GroupEditorViewModel`（对齐上游 `GroupEditSheet.kt`
+// 的 `remember` 局部态 + `GroupViewModel.kt` 的八个写方法），本页只负责开面板与处理 Effect。
+import { GroupEditorViewModel, GroupEditorUiStateModel } from '../viewmodel/GroupEditorViewModel';
+import {
+  GroupEditorEffect,
+  GroupEditorIntent,
+  GroupEditorUiState,
+  emptyGroupEditorUiState,
+  groupEditorIntentSetCover
+} from '../domain/contract/GroupEditorContract';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppTopBar, TopBarButton } from '../components/TopBar';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
@@ -309,6 +319,10 @@ export struct BookshelfPage {
    */
   @State showGroupEditor: boolean = false;
   @State editingGroup: BookGroup | undefined = undefined;
+  /** 批5：分组编辑面板状态，由 `GroupEditorViewModel` 推送。 */
+  @State groupEditorState: GroupEditorUiState = emptyGroupEditorUiState();
+  /** 批5：分组编辑容器，`aboutToAppear` 建、`aboutToDisappear` 释放。 */
+  private groupEditorModel: GroupEditorViewModel | undefined = undefined;
   @State showSearch: boolean = false;
   @State @Watch('onBookshelfDataDirty') searchQuery: string = '';
   @State collapsedHeader: boolean = false;
@@ -481,18 +495,12 @@ export struct BookshelfPage {
   onAddGroup: (name: string) => void = (_name: string) => {};
   onRenameGroup: (id: number, name: string) => void = (_id: number, _name: string) => {};
   onSetGroupVisible: (id: number, visible: boolean) => void = (_id: number, _visible: boolean) => {};
-  onRemoveGroup: (id: number) => void = (_id: number) => {};
-  /** 按完整草稿新建分组，供分组编辑面板提交。 */
+  /** 按完整草稿新建分组，供 AI 自动分组提交。 */
   onAddGroupDraft: (draft: BookGroupDraft) => Promise<void> = async (_draft: BookGroupDraft) => {};
-  /** 保存编辑后的分组属性。 */
-  onUpdateGroup: (id: number, draft: BookGroupDraft) => Promise<void> =
-    async (_id: number, _draft: BookGroupDraft) => {};
   /** 选择分组封面，返回新的封面路径；用户取消时返回空串。 */
   onChooseGroupCover: (id: number) => Promise<string> = async (_id: number) => '';
   /** 为「尚未保存」的分组选封面：只复制副本并返回路径，不写分组表（上游 coverPath 草稿态）。 */
   onChooseGroupCoverDraft: () => Promise<string> = async () => '';
-  /** 清除分组封面。 */
-  onClearGroupCover: (id: number) => Promise<void> = async (_id: number) => {};
   /** 把分组拖到另一个分组的位置。 */
   onMoveGroup: (fromId: number, toId: number) => Promise<void> = async (_fromId: number, _toId: number) => {};
   /** 保存书架布局设置。 */
@@ -503,6 +511,12 @@ export struct BookshelfPage {
   onImportBookList: (books: Book[]) => Promise<void> = async (_books: Book[]) => {};
   /** 全量应用标签匹配规则，交给 Index 落库并刷新书架（:241）。 */
   onApplyTagGroupRules: () => Promise<void> = async () => {};
+  /**
+   * 批5：分组增删改走 `GroupEditorViewModel` → `BookGroupMutationGateway` 之后，
+   * 分组表变了但 Index 的 `bookGroups` 状态不会自己刷新（旧路径是宿主回调里重读）。
+   * 这里由宿主回调重读，等价上游 `BookGroupRepository` 的 Flow 自动推送。
+   */
+  onReloadGroups: () => void = () => {};
   /** 把若干本书挪到指定分组（:146）；走替换语义，空串表示移回未分组。 */
   onSetBooksGroup: (bookKeys: string[], groupName: string) => Promise<void> =
     async (_bookKeys: string[], _groupName: string) => {};
@@ -581,6 +595,8 @@ export struct BookshelfPage {
     AppLog.put(`书架已显示 ${this.books.length} 本书`);
     this.refreshCachedTagColors();
     this.onBookshelfDataDirty();
+    // 批5：分组编辑容器在页面出现时建好并绑两个 sink。
+    this.bindGroupEditorModel();
     // 初始值就是「加载中」时 @Watch 不会触发，这里补一次。
     if (this.bookshelfLoading) { this.titleCharMode = true; }
   }
@@ -590,6 +606,109 @@ export struct BookshelfPage {
       this.bookshelfWindow.off('windowSizeChange', this.windowSizeListener);
       this.bookshelfWindow = undefined;
     }
+    if (this.groupEditorModel !== undefined) {
+      this.groupEditorModel.dispose();
+      this.groupEditorModel = undefined;
+    }
+  }
+
+  /**
+   * 批5：建分组编辑容器并绑两个 sink。
+   *
+   * 上游 `GroupEditSheet` 用 `koinViewModel()` 取 `GroupViewModel`，页面级一个容器即可；
+   * 编辑目标在 `openGroupEditor()` 时通过 `LoadDraft` 灌进去
+   * （对应上游 `remember(group)` 每次换目标就重灌）。
+   */
+  private bindGroupEditorModel(): void {
+    if (this.groupEditorModel !== undefined) { return; }
+    const model = new GroupEditorViewModel(
+      appContainer().bookGroupMutationGateway, appContainer().bookGroup, appContainer().tagGroupRule);
+    model.bindStateSink((state: GroupEditorUiStateModel): void => {
+      this.groupEditorState = state;
+    });
+    model.bindEffectSink((effect: GroupEditorEffect): void => {
+      this.onGroupEditorEffect(effect);
+    });
+    this.groupEditorModel = model;
+  }
+
+  /** 批5：分组编辑容器结果七支。 */
+  private onGroupEditorEffect(effect: GroupEditorEffect): void {
+    switch (effect.kind) {
+      case 'RequestCover':
+        void this.chooseGroupCoverForEditor();
+        return;
+      case 'ApplyTagGroupRules':
+        void this.onApplyTagGroupRules();
+        return;
+      case 'Dismiss':
+        this.closeGroupEditor();
+        return;
+      case 'Saved':
+        this.onGroupEditorSaved();
+        return;
+      case 'Removed':
+        this.onGroupEditorRemoved();
+        return;
+      case 'CoverCleared':
+        this.onUnavailableAction(effect.message);
+        return;
+      case 'Message':
+        this.onUnavailableAction(effect.message);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** 批5：把面板动作转给容器。 */
+  private onGroupEditorIntent(intent: GroupEditorIntent): void {
+    const model = this.groupEditorModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.onIntent(context, intent);
+  }
+
+  /**
+   * 批5：选封面。已保存的分组直接落库（上游 `GroupEditSheet.kt:121-140` 的
+   * `viewModel.setCover` 分支），未保存的只取草稿路径。
+   */
+  private async chooseGroupCoverForEditor(): Promise<void> {
+    if (this.groupEditorState.editingGroupId > 0) {
+      const path: string = await this.onChooseGroupCover(this.groupEditorState.editingGroupId);
+      if (path.length > 0) { this.onGroupEditorIntent(groupEditorIntentSetCover(path)); }
+      return;
+    }
+    const draft: string = await this.onChooseGroupCoverDraft();
+    if (draft.length > 0) { this.onGroupEditorIntent(groupEditorIntentSetCover(draft)); }
+  }
+
+  /** 批5：保存成功后关面板，并把「当前筛选正好是这个组」时跟着改名。 */
+  private onGroupEditorSaved(): void {
+    const previous = this.editingGroup;
+    if (previous !== undefined && this.selectedFilter === previous.groupName
+      && this.selectedFilter !== this.groupEditorState.groupName.trim()) {
+      this.selectedFilter = this.groupEditorState.groupName.trim();
+    }
+    this.closeGroupEditor();
+    // 分组表已由 gateway 落库，Index 侧状态要重读才会把新名字推下来。
+    this.onReloadGroups();
+  }
+
+  /** 批5：删除成功后关面板，并清掉指向该组的筛选。 */
+  private onGroupEditorRemoved(): void {
+    const removed = this.editingGroup;
+    if (removed !== undefined && this.selectedFilter === removed.groupName) {
+      this.selectedFilter = '全部';
+    }
+    this.closeGroupEditor();
+    this.onReloadGroups();
+  }
+
+  /** 批5：关面板（上游 `onDismissRequest` 同时清 showAddGroup 与 editingGroup）。 */
+  private closeGroupEditor(): void {
+    this.showGroupEditor = false;
+    this.editingGroup = undefined;
   }
 
   /**
@@ -1826,31 +1945,18 @@ export struct BookshelfPage {
     return `${group.groupId}_${group.groupName}_${group.show ? 1 : 0}_${group.order}_${group.bookSort}_${group.isPrivate ? 1 : 0}_${group.cover ?? ''}`;
   }
 
-  /** 打开分组编辑面板；表单本身由 GroupEditorSheet 自管草稿态。 */
+  /** 打开分组编辑面板；草稿态由 `GroupEditorViewModel.loadDraft` 灌（上游 `remember(group)`）。 */
   private openGroupEditor(group: BookGroup | undefined): void {
     this.editingGroup = group;
     // 长按文件夹视图的分组卡也会走到这里，此时分组管理面板还没打开；
     // bindSheet 的开关条件是 showGroupManager，所以要一并置真，否则面板不弹出。
     this.showGroupManager = true;
     this.showGroupEditor = true;
-  }
-
-  /**
-   * 分组保存：`groupId > 0` 走更新，`-1` 走新建。
-   *
-   * 第十表 H-4：表单与规则落库搬进 GroupEditorSheet 后，本页只保留落库分派，
-   * 以及「当前筛选正好是这个组」时跟着改名，避免筛选器指向已不存在的组名。
-   */
-  private async saveGroupDraft(groupId: number, draft: BookGroupDraft): Promise<void> {
-    if (groupId > 0) {
-      const previous = this.groups.find((group: BookGroup) => group.groupId === groupId);
-      await this.onUpdateGroup(groupId, draft);
-      if (previous !== undefined && this.selectedFilter === previous.groupName
-        && this.selectedFilter !== draft.groupName) {
-        this.selectedFilter = draft.groupName;
-      }
-    } else {
-      await this.onAddGroupDraft(draft);
+    this.bindGroupEditorModel();
+    const model = this.groupEditorModel;
+    const context = this.getUIContext().getHostContext();
+    if (model !== undefined && context !== undefined) {
+      void model.loadDraft(context, group);
     }
   }
 
@@ -2882,23 +2988,11 @@ export struct BookshelfPage {
       this.TagRuleEditContent()
     } else if (this.showGroupEditor) {
       // 编辑表单是公共组件，书架管理页用同一份实现（上游 BookInfoSheets.kt:108-190）。
+      // 批5：表单只画 + 发 Intent，草稿态与落库在 `GroupEditorViewModel`。
       GroupEditorSheet({
-        editingGroup: this.editingGroup,
+        state: this.groupEditorState,
         books: this.books,
-        onSave: (groupId: number, draft: BookGroupDraft) => this.saveGroupDraft(groupId, draft),
-        onChooseCover: (groupId: number) => this.onChooseGroupCover(groupId),
-        onChooseCoverDraft: () => this.onChooseGroupCoverDraft(),
-        onClearCover: (groupId: number) => this.onClearGroupCover(groupId),
-        onRemove: (groupId: number) => {
-          this.onRemoveGroup(groupId);
-          if (this.editingGroup !== undefined && this.selectedFilter === this.editingGroup.groupName) {
-            this.selectedFilter = '全部';
-          }
-          this.showGroupEditor = false;
-        },
-        onCancel: () => this.showGroupEditor = false,
-        onMessage: (message: string) => this.onUnavailableAction(message),
-        onApplyTagGroupRules: () => this.onApplyTagGroupRules()
+        onIntent: (intent: GroupEditorIntent) => this.onGroupEditorIntent(intent)
       }).width('100%').height('100%')
     } else {
       this.GroupManagerGrid()

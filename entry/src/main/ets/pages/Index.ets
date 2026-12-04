@@ -12827,31 +12827,17 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
-  private async removeBookshelfGroup(groupId: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    const group = this.bookGroups.find((item: BookGroup) => item.groupId === groupId);
-    if (context === undefined || group === undefined) { return; }
-    const nextBooks = this.books.map((book: Book): Book => {
-      const names = (book.groupNames ?? []).filter((name: string) => name !== group.groupName);
-      return names.length === (book.groupNames ?? []).length ? book
-        : appContainer().book.withShelfMetadata(book, names, names.join('、') || '本地未分组', book.customTag);
-    });
-    try {
-      await appContainer().book.saveImportedBooks(context, nextBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
-      await appContainer().bookGroup.remove(context, groupId);
-      // 删分组时把绑定该分组名的规则一并删掉（上游 BookGroupMutationRepository:85-91）。
-      try {
-        const rules = await appContainer().tagGroupRule.load(context);
-        const kept = rules.filter((rule: TagGroupRule) => rule.groupName !== group.groupName);
-        if (kept.length !== rules.length) { await appContainer().tagGroupRule.save(context, kept); }
-      } catch (ruleError) {
-        console.error(`[Index] 删除分组同步标签规则失败: ${ruleError}`);
-      }
-      this.books = nextBooks;
-      this.bookGroups = appContainer().bookGroup.getAll();
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? error.message : '删除分组失败');
-    }
+  /**
+   * 批5：分组表被 `GroupEditorViewModel` 改完后重读。
+   *
+   * 上游 `BookGroupRepository` 是 Flow，写库后自动推给所有消费者；本地是显式状态，
+   * 所以三个挂载点（书架页 / 书架管理页 / 详情页）都通过 `onReloadGroups` 回到这里重读。
+   */
+  private reloadBookshelfGroups(): void {
+    this.bookGroups = appContainer().bookGroup.getAll();
+    // 分组名或分组的存在性变了，书上的 `groupNames` 是掩码派生的字符串，必须重读书目
+    // 才会跟着变（上游 `Book.getGroupNames()` 每次现算掩码，没有这份缓存）。
+    void this.reloadBooksAfterImport();
   }
 
   /** 保存封面文字设置。 */
@@ -12897,53 +12883,6 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
-  /** 保存分组编辑面板的属性；名称变更需要同步改写书籍上的分组名。 */
-  private async updateBookshelfGroup(groupId: number, draft: BookGroupDraft): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    const group = this.bookGroups.find((item: BookGroup) => item.groupId === groupId);
-    if (context === undefined || group === undefined) { return; }
-    const oldName = group.groupName;
-    const nextName = draft.groupName.trim();
-    if (nextName !== oldName) {
-      const nextBooks = this.books.map((book: Book): Book => {
-        const names = book.groupNames ?? [];
-        if (!names.includes(oldName)) { return book; }
-        const updatedNames = names.map((name: string) => name === oldName ? nextName : name);
-        return appContainer().book.withShelfMetadata(book, updatedNames, updatedNames.join('、'), book.customTag);
-      });
-      try {
-        await appContainer().book.saveImportedBooks(context,
-          nextBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
-        this.books = nextBooks;
-      } catch (error) {
-        this.showUnavailableAction(error instanceof Error ? error.message : '重命名分组失败');
-        return;
-      }
-    }
-    // 规则按分组名关联：分组改名时把绑定旧名的规则一并改成新名（4d 硬约束，
-    // 上游 BookGroupMutationRepository.saveGroup / deleteGroup 同款联动）。
-    if (nextName !== oldName) {
-      try {
-        const rules = await appContainer().tagGroupRule.load(context);
-        let renamed = false;
-        const nextRules = rules.map((rule: TagGroupRule): TagGroupRule => {
-          if (rule.groupName !== oldName) { return rule; }
-          renamed = true;
-          return { id: rule.id, pattern: rule.pattern, groupName: nextName, order: rule.order };
-        });
-        if (renamed) { await appContainer().tagGroupRule.save(context, nextRules); }
-      } catch (ruleError) {
-        console.error(`[Index] 分组改名同步标签规则失败: ${ruleError}`);
-      }
-    }
-    try {
-      await appContainer().bookGroup.updateSettings(context, groupId, draft);
-      this.bookGroups = appContainer().bookGroup.getAll();
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? error.message : '保存分组设置失败');
-    }
-  }
-
   /** 选择分组封面，返回新的封面路径；用户取消或失败时返回空串。 */
   private async chooseBookshelfGroupCover(groupId: number): Promise<string> {
     const context = this.getUIContext().getHostContext();
@@ -12967,18 +12906,6 @@ private canWriteInto(dir: string): boolean {
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '选择分组封面失败');
       return '';
-    }
-  }
-
-  /** 清除分组封面。 */
-  private async clearBookshelfGroupCover(groupId: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      await appContainer().bookGroup.clearCover(context, groupId);
-      this.bookGroups = appContainer().bookGroup.getAll();
-    } catch (_) {
-      this.showUnavailableAction('清除分组封面失败');
     }
   }
 
@@ -16984,12 +16911,9 @@ private canWriteInto(dir: string): boolean {
           onAddGroup: (name: string) => this.addBookshelfGroup(name),
           onRenameGroup: (id: number, name: string) => this.renameBookshelfGroup(id, name),
           onSetGroupVisible: (id: number, visible: boolean) => this.setBookshelfGroupVisible(id, visible),
-          onRemoveGroup: (id: number) => this.removeBookshelfGroup(id),
           onAddGroupDraft: (draft: BookGroupDraft) => this.addBookshelfGroupDraft(draft),
-          onUpdateGroup: (id: number, draft: BookGroupDraft) => this.updateBookshelfGroup(id, draft),
           onChooseGroupCover: (id: number) => this.chooseBookshelfGroupCover(id),
           onChooseGroupCoverDraft: () => this.chooseBookshelfGroupCoverDraft(),
-          onClearGroupCover: (id: number) => this.clearBookshelfGroupCover(id),
           onMoveGroup: (fromId: number, toId: number) => this.moveBookshelfGroup(fromId, toId),
           // 书架卡片把共享元素键一起传出来（上游 BookshelfScreen.kt:1778 → MainNavGraph.kt:976）。
           onOpenBook: (book: Book, sharedCoverKey: string) => this.openBook(book, sharedCoverKey),
@@ -17001,6 +16925,7 @@ private canWriteInto(dir: string): boolean {
           onDownloadBooks: (books: Book[]) => { this.downloadBooks(books); },
           onPullRefresh: (groupName: string) => this.refreshBookshelfFromPull(groupName),
           onApplyTagGroupRules: () => this.applyTagGroupRules(),
+          onReloadGroups: () => this.reloadBookshelfGroups(),
           onSetBooksGroup: (bookKeys: string[], groupName: string) => this.setBooksGroupByKeys(bookKeys, groupName),
           onSetBooksGroupsByNames: (bookKeys: string[], groupNames: string[]) =>
             this.setBooksGroupsByKeys(bookKeys, groupNames),
@@ -17067,13 +16992,11 @@ private canWriteInto(dir: string): boolean {
           onSetBooksGroups: (bookKeys: string[], groupNames: string[]) =>
             this.setBooksGroupsByKeys(bookKeys, groupNames),
           // 分组多选面板内嵌的分组编辑表单，与书架页共用同一批落库方法。
-          onAddGroupDraft: (draft: BookGroupDraft) => this.addBookshelfGroupDraft(draft),
-          onUpdateGroup: (groupId: number, draft: BookGroupDraft) => this.updateBookshelfGroup(groupId, draft),
+          // 批5 起增删改由 `GroupEditorViewModel` 直接落库，这里只留选封面与规则同步。
           onChooseGroupCover: (groupId: number) => this.chooseBookshelfGroupCover(groupId),
           onChooseGroupCoverDraft: () => this.chooseBookshelfGroupCoverDraft(),
-          onClearGroupCover: (groupId: number) => this.clearBookshelfGroupCover(groupId),
-          onRemoveGroup: (groupId: number) => this.removeBookshelfGroup(groupId),
           onApplyTagGroupRules: () => this.applyTagGroupRules(),
+          onReloadGroups: () => this.reloadBookshelfGroups(),
           // BOOKSHELF.md L279「同步到远端」：上游 `BookInfoViewModel.kt:790-811 syncFromRemote()`。
           onSyncFromRemote: (book: Book) => { this.syncBookFromRemote(book); },
           // 上传 WebDAV 成功后写回 `origin`（上游 `RemoteBookWebDav.kt:77-93`）。
@@ -18035,14 +17958,11 @@ private canWriteInto(dir: string): boolean {
             // G-1：行内「更多 → 换源」走单本 ChangeSourceSheet（自动搜候选），
             // 与批量向导是两条链（上游 BookshelfManageScreen.kt:770-788 / :790-817）。
             onOpenChangeSource: (book: Book) => { this.changeSourceBook = book; },
-            // 第十表 H-4：管理页选组面板的「新建分组 / 编辑」复用书架页的分组落库链路。
-            onAddGroupDraft: (draft: BookGroupDraft) => this.addBookshelfGroupDraft(draft),
-            onUpdateGroup: (groupId: number, draft: BookGroupDraft) => this.updateBookshelfGroup(groupId, draft),
+            // 第十表 H-4：管理页选组面板的分组增删改由 `GroupEditorViewModel` 直接落库。
             onChooseGroupCover: (groupId: number) => this.chooseBookshelfGroupCover(groupId),
             onChooseGroupCoverDraft: () => this.chooseBookshelfGroupCoverDraft(),
-            onClearGroupCover: (groupId: number) => this.clearBookshelfGroupCover(groupId),
-            onRemoveGroup: (groupId: number) => this.removeBookshelfGroup(groupId),
-            onApplyTagGroupRules: () => this.applyTagGroupRules()
+            onApplyTagGroupRules: () => this.applyTagGroupRules(),
+            onReloadGroups: () => this.reloadBookshelfGroups()
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.FILE_MANAGER) {

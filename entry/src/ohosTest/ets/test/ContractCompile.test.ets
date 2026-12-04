@@ -327,6 +327,24 @@ import {
   changeCoverIntentToggleSearch, changeCoverIntentDismiss,
   changeCoverEffectSelected, changeCoverEffectDismissed, changeCoverEffectFailed
 } from '../../../main/ets/domain/contract/ChangeCoverContract';
+import { GroupEditorViewModel } from '../../../main/ets/viewmodel/GroupEditorViewModel';
+import {
+  GROUP_EDITOR_NEW_ID, GroupEditorEffect,
+  emptyGroupEditorUiState, groupEditorUiStateOf, groupEditorCanDelete,
+  groupEditorCanSetPrivate, groupEditorTitle, tagGroupRulePlanOf,
+  groupEditorIntentLoadDraft, groupEditorIntentSetName, groupEditorIntentSetSort,
+  groupEditorIntentSetRefresh, groupEditorIntentSetPrivate, groupEditorIntentSetCover,
+  groupEditorIntentSetRuleEnabled, groupEditorIntentSetRulePattern, groupEditorIntentSubmit,
+  groupEditorIntentClearCover, groupEditorIntentRequestDelete, groupEditorIntentConfirmDelete,
+  groupEditorIntentCancelDelete, groupEditorIntentConfirmDisablePrivate,
+  groupEditorIntentCancelDisablePrivate, groupEditorIntentRequestCover,
+  groupEditorIntentApplyTagGroupRules, groupEditorIntentDismiss,
+  groupEditorEffectSaved, groupEditorEffectRemoved, groupEditorEffectCoverCleared,
+  groupEditorEffectMessage, groupEditorEffectRequestCover,
+  groupEditorEffectApplyTagGroupRules, groupEditorEffectDismiss
+} from '../../../main/ets/domain/contract/GroupEditorContract';
+import { BookGroup } from '../../../main/ets/model/BookGroup';
+import { TagGroupRule } from '../../../main/ets/model/TagGroupRule';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -1387,6 +1405,135 @@ export default function contractCompileTest() {
 
       vm.dispose();
       console.info('[ContractCompile] 换封面容器护栏通过');
+    });
+
+    it('分组编辑容器可构造且意图派发对齐上游', 0, () => {
+      // 空状态：新建分组时上游 `group == null`，排序 -1、下拉刷新 true。
+      const empty = emptyGroupEditorUiState();
+      expect(empty.editingGroupId).assertEqual(GROUP_EDITOR_NEW_ID);
+      expect(empty.bookSort).assertEqual(-1);
+      expect(empty.enableRefresh).assertEqual(true);
+      expect(empty.saving).assertEqual(false);
+      expect(empty.pendingDeleteGroupId).assertEqual(-1);
+
+      // 灌草稿：已有分组按字段回填，未传则保持新建初值。
+      expect(groupEditorUiStateOf(undefined).editingGroupId).assertEqual(GROUP_EDITOR_NEW_ID);
+      const existing: BookGroup = {
+        groupId: 7, groupName: '玄幻', order: 1, show: true,
+        enableRefresh: false, bookSort: 2, isPrivate: true, cover: 'c.jpg'
+      };
+      const seeded = groupEditorUiStateOf(existing);
+      expect(seeded.editingGroupId).assertEqual(7);
+      expect(seeded.groupName).assertEqual('玄幻');
+      expect(seeded.bookSort).assertEqual(2);
+      expect(seeded.enableRefresh).assertEqual(false);
+      expect(seeded.isPrivate).assertEqual(true);
+      expect(seeded.cover).assertEqual('c.jpg');
+
+      // 三个派生量：内置分组（id <= 0）不可删、可设私密；新建可设私密。
+      expect(groupEditorCanDelete(seeded)).assertEqual(true);
+      expect(groupEditorCanDelete(empty)).assertEqual(false);
+      expect(groupEditorCanSetPrivate(empty)).assertEqual(true);
+      expect(groupEditorCanSetPrivate(seeded)).assertEqual(true);
+      expect(groupEditorTitle(empty)).assertEqual('新建分组');
+      expect(groupEditorTitle(seeded)).assertEqual('编辑分组');
+
+      // 十五支 Intent 工厂的槽位。
+      expect(groupEditorIntentSetName('n').textValue).assertEqual('n');
+      expect(groupEditorIntentSetSort(3).numberValue).assertEqual(3);
+      expect(groupEditorIntentSetRefresh(false).boolValue).assertEqual(false);
+      expect(groupEditorIntentSetPrivate(true).boolValue).assertEqual(true);
+      expect(groupEditorIntentSetCover('p').textValue).assertEqual('p');
+      expect(groupEditorIntentSetRuleEnabled(true).boolValue).assertEqual(true);
+      expect(groupEditorIntentSetRulePattern('.*').textValue).assertEqual('.*');
+      expect(groupEditorIntentSubmit().kind).assertEqual('Submit');
+      expect(groupEditorIntentClearCover().kind).assertEqual('ClearCover');
+      expect(groupEditorIntentRequestDelete().kind).assertEqual('RequestDelete');
+      expect(groupEditorIntentConfirmDelete().kind).assertEqual('ConfirmDelete');
+      expect(groupEditorIntentCancelDelete().kind).assertEqual('CancelDelete');
+      expect(groupEditorIntentConfirmDisablePrivate().kind).assertEqual('ConfirmDisablePrivate');
+      expect(groupEditorIntentCancelDisablePrivate().kind).assertEqual('CancelDisablePrivate');
+      expect(groupEditorIntentLoadDraft(existing).group?.groupId).assertEqual(7);
+
+      // 四支 Effect 工厂的载荷。
+      expect(groupEditorEffectSaved().kind).assertEqual('Saved');
+      expect(groupEditorEffectRemoved().kind).assertEqual('Removed');
+      expect(groupEditorEffectCoverCleared().message).assertEqual('封面已重置');
+      expect(groupEditorEffectMessage('坏了').message).assertEqual('坏了');
+
+      // 规则落库计划三分支：新建 / 覆盖同名 / 删除原规则。
+      const ruleA: TagGroupRule = { id: 11, pattern: '旧', groupName: '玄幻', order: 0 };
+      const enabledState = emptyGroupEditorUiState();
+      enabledState.groupName = '玄幻';
+      enabledState.ruleEnabled = true;
+      enabledState.rulePattern = '新';
+      const planNew = tagGroupRulePlanOf(enabledState, undefined);
+      expect(planNew.ruleToSave?.pattern).assertEqual('新');
+      expect(planNew.ruleIdToDelete).assertEqual(undefined);
+      const planKeep = tagGroupRulePlanOf(enabledState, ruleA);
+      expect(planKeep.ruleToSave?.id).assertEqual(11);
+      expect(planKeep.ruleToSave?.pattern).assertEqual('新');
+      const disabledState = emptyGroupEditorUiState();
+      disabledState.groupName = '玄幻';
+      const planDelete = tagGroupRulePlanOf(disabledState, ruleA);
+      expect(planDelete.ruleToSave).assertEqual(undefined);
+      expect(planDelete.ruleIdToDelete).assertEqual(11);
+
+      // 容器：空名字提交直接报错，不进写链。
+      const vm = new GroupEditorViewModel(
+        appContainer().bookGroupMutationGateway, appContainer().bookGroup, appContainer().tagGroupRule);
+      let messages: string[] = [];
+      vm.bindEffectSink((effect: GroupEditorEffect): void => {
+        if (effect.kind === 'Message') { messages.push(effect.message); }
+      });
+      vm.onIntent(appContext(), groupEditorIntentSubmit());
+      expect(messages.length).assertEqual(1);
+      expect(messages[0]).assertEqual('分组名称不能为空');
+
+      // 非法正则同样在保存前拦下。
+      vm.onIntent(appContext(), groupEditorIntentSetName('玄幻'));
+      vm.onIntent(appContext(), groupEditorIntentSetRuleEnabled(true));
+      vm.onIntent(appContext(), groupEditorIntentSetRulePattern('['));
+      vm.onIntent(appContext(), groupEditorIntentSubmit());
+      expect(messages.length).assertEqual(2);
+      expect(messages[1]).assertEqual('正则表达式不合法');
+
+      // 关闭「原本就是私密」的分组要二次确认；新建分组不需要。
+      vm.onIntent(appContext(), groupEditorIntentLoadDraft(existing));
+      vm.onIntent(appContext(), groupEditorIntentSetPrivate(false));
+      expect(vm.currentState().showDisablePrivateConfirm).assertEqual(true);
+      expect(vm.currentState().isPrivate).assertEqual(true);
+      vm.onIntent(appContext(), groupEditorIntentConfirmDisablePrivate());
+      expect(vm.currentState().isPrivate).assertEqual(false);
+      expect(vm.currentState().showDisablePrivateConfirm).assertEqual(false);
+
+      // 三支「需要系统能力」的意图：容器只发 Effect，动作由宿主执行。
+      const effects: string[] = [];
+      vm.bindEffectSink((effect: GroupEditorEffect): void => {
+        effects.push(effect.kind);
+      });
+      expect(groupEditorIntentRequestCover().kind).assertEqual('RequestCover');
+      expect(groupEditorIntentApplyTagGroupRules().kind).assertEqual('ApplyTagGroupRules');
+      expect(groupEditorIntentDismiss().kind).assertEqual('Dismiss');
+      expect(groupEditorEffectRequestCover().kind).assertEqual('RequestCover');
+      expect(groupEditorEffectApplyTagGroupRules().kind).assertEqual('ApplyTagGroupRules');
+      expect(groupEditorEffectDismiss().kind).assertEqual('Dismiss');
+      vm.onIntent(appContext(), groupEditorIntentRequestCover());
+      vm.onIntent(appContext(), groupEditorIntentApplyTagGroupRules());
+      vm.onIntent(appContext(), groupEditorIntentDismiss());
+      expect(effects.length).assertEqual(3);
+      expect(effects[0]).assertEqual('RequestCover');
+      expect(effects[1]).assertEqual('ApplyTagGroupRules');
+      expect(effects[2]).assertEqual('Dismiss');
+
+      // 删除确认态按 id 记，取消后归位。
+      vm.onIntent(appContext(), groupEditorIntentRequestDelete());
+      expect(vm.currentState().pendingDeleteGroupId).assertEqual(7);
+      vm.onIntent(appContext(), groupEditorIntentCancelDelete());
+      expect(vm.currentState().pendingDeleteGroupId).assertEqual(-1);
+
+      vm.dispose();
+      console.info('[ContractCompile] 分组编辑容器护栏通过');
     });
   });
 }

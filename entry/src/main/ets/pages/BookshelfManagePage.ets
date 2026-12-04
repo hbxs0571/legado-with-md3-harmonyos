@@ -2,6 +2,14 @@ import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { UiDropdown } from '../components/settings/UiDropdown';
 import { GroupEditorSheet } from '../components/booksource/GroupEditorSheet';
+import { GroupEditorViewModel, GroupEditorUiStateModel } from '../viewmodel/GroupEditorViewModel';
+import {
+  GroupEditorEffect,
+  GroupEditorIntent,
+  GroupEditorUiState,
+  emptyGroupEditorUiState,
+  groupEditorIntentSetCover
+} from '../domain/contract/GroupEditorContract';
 import { Book } from '../model/Book';
 import { BookGroup, BookGroupDraft } from '../model/BookGroup';
 import { BookRepository } from '../data/BookRepository';
@@ -97,6 +105,8 @@ export struct BookshelfManagePage {
   onOpenBookInfo: (book: Book) => void = (_book: Book) => {};
   /** 批量改动后通知 Index 重载书架。 */
   onLibraryChanged: () => Promise<void> = async () => {};
+  /** 批5：分组编辑容器落库后，Index 侧的 `bookGroups` 要重读才会推下来。 */
+  onReloadGroups: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** 批2（:455）：顶栏「更多 → 下载全部」；只下没缓存过的章节，由 Index 统一入队。 */
   onDownloadAll: (books: Book[]) => void = (_books: Book[]) => {};
@@ -119,14 +129,10 @@ export struct BookshelfManagePage {
   /**
    * 第十表 H-4：选组面板里的「新建分组 / 编辑」走 `GroupEditorSheet`，
    * 与书架页共用同一份表单；落库与选封面由 Index 统一提供。
+   * 批5 起增删改由 `GroupEditorViewModel` 直接落库，宿主只提供选封面与规则同步。
    */
-  onAddGroupDraft: (draft: BookGroupDraft) => Promise<void> = async (_draft: BookGroupDraft) => {};
-  onUpdateGroup: (groupId: number, draft: BookGroupDraft) => Promise<void> =
-    async (_groupId: number, _draft: BookGroupDraft) => {};
   onChooseGroupCover: (groupId: number) => Promise<string> = async (_groupId: number) => '';
   onChooseGroupCoverDraft: () => Promise<string> = async () => '';
-  onClearGroupCover: (groupId: number) => Promise<void> = async (_groupId: number) => {};
-  onRemoveGroup: (groupId: number) => void = (_groupId: number) => {};
   onApplyTagGroupRules: () => Promise<void> = async () => {};
 
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
@@ -232,6 +238,9 @@ export struct BookshelfManagePage {
   /** 打开选组面板时要编辑的分组（「新建分组 / 每行编辑」共用同一个编辑面板）。 */
   @State groupEditing: BookGroup | undefined = undefined;
   @State showGroupEditor: boolean = false;
+  /** 批5：分组编辑容器的状态（上游 `GroupEditSheet` 里那些 remember 的等价物）。 */
+  @State groupEditorState: GroupEditorUiState = emptyGroupEditorUiState();
+  private groupEditorModel: GroupEditorViewModel | undefined = undefined;
   @State rowMenuKey: string = '';
   /** 日志面板显隐；面板内容由公共组件 AppLogSheet 自己从 AppLog 取。 */
   @State showLogSheet: boolean = false;
@@ -300,6 +309,10 @@ export struct BookshelfManagePage {
     if (this.downloadUnsubscribe !== undefined) {
       this.downloadUnsubscribe();
       this.downloadUnsubscribe = undefined;
+    }
+    if (this.groupEditorModel !== undefined) {
+      this.groupEditorModel.dispose();
+      this.groupEditorModel = undefined;
     }
   }
 
@@ -1537,28 +1550,118 @@ export struct BookshelfManagePage {
   private openGroupEditor(group: BookGroup | undefined): void {
     this.groupEditing = group;
     this.showGroupEditor = true;
+    this.bindGroupEditorModel();
+    const model = this.groupEditorModel;
+    const context = this.getUIContext().getHostContext();
+    if (model !== undefined && context !== undefined) {
+      void model.loadDraft(context, group);
+    }
   }
 
   /**
-   * 分组保存：`groupId > 0` 更新、`-1` 新建。
-   * 改名时同步「当前分组筛选」与「选组面板里已选中的名字」，否则它们会指向旧名。
+   * 批5：建分组编辑容器并绑两个 sink。
+   *
+   * 上游 `GroupEditSheet` 用 `koinViewModel()` 取 `GroupViewModel`，页面级一个容器即可；
+   * 编辑目标在 `openGroupEditor()` 时通过 `LoadDraft` 灌进去。
    */
-  private async saveGroupDraft(groupId: number, draft: BookGroupDraft): Promise<void> {
-    if (groupId > 0) {
-      const previous = this.groups.find((group: BookGroup) => group.groupId === groupId);
-      await this.onUpdateGroup(groupId, draft);
-      if (previous !== undefined) {
-        if (this.currentGroupName === previous.groupName) { this.currentGroupName = draft.groupName; }
-        const index = this.selectedGroupNames.indexOf(previous.groupName);
-        if (index >= 0) {
-          const next = this.selectedGroupNames.slice(0);
-          next[index] = draft.groupName;
-          this.selectedGroupNames = next;
-        }
-      }
-    } else {
-      await this.onAddGroupDraft(draft);
+  private bindGroupEditorModel(): void {
+    if (this.groupEditorModel !== undefined) { return; }
+    const model = new GroupEditorViewModel(
+      appContainer().bookGroupMutationGateway, appContainer().bookGroup, appContainer().tagGroupRule);
+    model.bindStateSink((state: GroupEditorUiStateModel): void => {
+      this.groupEditorState = state;
+    });
+    model.bindEffectSink((effect: GroupEditorEffect): void => {
+      this.onGroupEditorEffect(effect);
+    });
+    this.groupEditorModel = model;
+  }
+
+  /** 批5：分组编辑容器结果七支。 */
+  private onGroupEditorEffect(effect: GroupEditorEffect): void {
+    switch (effect.kind) {
+      case 'RequestCover':
+        void this.chooseGroupCoverForEditor();
+        return;
+      case 'ApplyTagGroupRules':
+        void this.onApplyTagGroupRules();
+        return;
+      case 'Dismiss':
+        this.closeGroupEditor();
+        return;
+      case 'Saved':
+        this.onGroupEditorSaved();
+        return;
+      case 'Removed':
+        this.onGroupEditorRemoved();
+        return;
+      case 'CoverCleared':
+        this.onUnavailableAction(effect.message);
+        return;
+      case 'Message':
+        this.onUnavailableAction(effect.message);
+        return;
+      default:
+        return;
     }
+  }
+
+  /** 批5：把面板动作转给容器。 */
+  private onGroupEditorIntent(intent: GroupEditorIntent): void {
+    const model = this.groupEditorModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.onIntent(context, intent);
+  }
+
+  /** 批5：选封面。已保存的分组直接落库，未保存的只取草稿路径（同上游两分支）。 */
+  private async chooseGroupCoverForEditor(): Promise<void> {
+    if (this.groupEditorState.editingGroupId > 0) {
+      const path: string = await this.onChooseGroupCover(this.groupEditorState.editingGroupId);
+      if (path.length > 0) { this.onGroupEditorIntent(groupEditorIntentSetCover(path)); }
+      return;
+    }
+    const draft: string = await this.onChooseGroupCoverDraft();
+    if (draft.length > 0) { this.onGroupEditorIntent(groupEditorIntentSetCover(draft)); }
+  }
+
+  /** 批5：保存成功后关面板；改名要同步「当前分组筛选」与「已选中的组名」。 */
+  private onGroupEditorSaved(): void {
+    const previous = this.groupEditing;
+    const nextName: string = this.groupEditorState.groupName.trim();
+    if (previous !== undefined && nextName.length > 0) {
+      if (this.currentGroupName === previous.groupName) { this.currentGroupName = nextName; }
+      const index = this.selectedGroupNames.indexOf(previous.groupName);
+      if (index >= 0) {
+        const next = this.selectedGroupNames.slice(0);
+        next[index] = nextName;
+        this.selectedGroupNames = next;
+      }
+    }
+    this.closeGroupEditor();
+    this.onReloadGroups();
+  }
+
+  /** 批5：删除成功后关面板，并把被删组名从筛选与已选中集合里摘掉。 */
+  private onGroupEditorRemoved(): void {
+    const removed = this.groupEditing;
+    if (removed !== undefined) {
+      if (this.currentGroupName === removed.groupName) { this.currentGroupName = ''; }
+      const index = this.selectedGroupNames.indexOf(removed.groupName);
+      if (index >= 0) {
+        const next = this.selectedGroupNames.slice(0);
+        next.splice(index, 1);
+        this.selectedGroupNames = next;
+      }
+    }
+    this.closeGroupEditor();
+    this.onReloadGroups();
+  }
+
+  /** 批5：关面板（上游 `onDismissRequest` 同时清 showAddGroup 与 editingGroup）。 */
+  private closeGroupEditor(): void {
+    this.showGroupEditor = false;
+    this.groupEditing = undefined;
   }
 
   private async applyGroupSelection(): Promise<void> {
@@ -2264,30 +2367,11 @@ export struct BookshelfManagePage {
         this.ExportSheetContent()
       } else if (this.showGroupEditor) {
         // 第十表 H-4：分组编辑表单与书架页共用同一个组件（上游 GroupSelectSheet → GroupEditSheet）。
+        // 批5：表单只画 + 发 Intent，草稿态与落库在 `GroupEditorViewModel`。
         GroupEditorSheet({
-          editingGroup: this.groupEditing,
+          state: this.groupEditorState,
           books: this.books,
-          onSave: (groupId: number, draft: BookGroupDraft) => this.saveGroupDraft(groupId, draft),
-          onChooseCover: (groupId: number) => this.onChooseGroupCover(groupId),
-          onChooseCoverDraft: () => this.onChooseGroupCoverDraft(),
-          onClearCover: (groupId: number) => this.onClearGroupCover(groupId),
-          onRemove: (groupId: number) => {
-            this.onRemoveGroup(groupId);
-            const removed = this.groupEditing;
-            if (removed !== undefined) {
-              if (this.currentGroupName === removed.groupName) { this.currentGroupName = ''; }
-              const index = this.selectedGroupNames.indexOf(removed.groupName);
-              if (index >= 0) {
-                const next = this.selectedGroupNames.slice(0);
-                next.splice(index, 1);
-                this.selectedGroupNames = next;
-              }
-            }
-            this.showGroupEditor = false;
-          },
-          onCancel: () => this.showGroupEditor = false,
-          onMessage: (message: string) => this.onUnavailableAction(message),
-          onApplyTagGroupRules: () => this.onApplyTagGroupRules()
+          onIntent: (intent: GroupEditorIntent) => this.onGroupEditorIntent(intent)
         }).width('100%').height('100%')
       } else if (this.showGroupSelect) {
         this.GroupSelectContent()

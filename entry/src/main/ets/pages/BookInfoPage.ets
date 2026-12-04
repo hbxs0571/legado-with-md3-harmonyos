@@ -278,15 +278,15 @@ export struct BookInfoPage {
    */
   onSetBooksGroups: (bookKeys: string[], groupNames: string[]) => void =
     (_bookKeys: string[], _groupNames: string[]) => {};
-  /** 分组增删改：上游 `GroupSelectSheet` 内嵌的 `GroupEditSheet` 自带 ViewModel，本地由宿主提供通道。 */
-  onAddGroupDraft: (draft: BookGroupDraft) => Promise<void> = async (_draft: BookGroupDraft) => {};
-  onUpdateGroup: (groupId: number, draft: BookGroupDraft) => Promise<void> =
-    async (_groupId: number, _draft: BookGroupDraft) => {};
+  /**
+   * 分组增删改：上游 `GroupSelectSheet` 内嵌的 `GroupEditSheet` 自带 ViewModel。
+   * 批5 起本地同样由 `GroupEditorViewModel` 直接落库，宿主只提供选封面与规则同步。
+   */
   onChooseGroupCover: (groupId: number) => Promise<string> = async (_groupId: number) => '';
   onChooseGroupCoverDraft: () => Promise<string> = async () => '';
-  onClearGroupCover: (groupId: number) => Promise<void> = async (_groupId: number) => {};
-  onRemoveGroup: (groupId: number) => void = (_groupId: number) => {};
   onApplyTagGroupRules: () => Promise<void> = async () => {};
+  /** 批5：分组编辑容器落库后，Index 侧的 `bookGroups` 要重读才会推下来。 */
+  onReloadGroups: () => void = () => {};
   /**
    * BOOKSHELF.md L279「同步到远端」：把远端书拉回、重导入、替换书架记录。
    * 对齐上游 `BookInfoViewModel.kt:790-811 syncFromRemote()`，具体动作在宿主 `Index.syncBookFromRemote`。
@@ -1426,13 +1426,10 @@ export struct BookInfoPage {
       },
       onCancel: () => { this.groupSheetVisible = false; },
       onMessage: (message: string) => this.onUnavailableAction(message),
-      onAddGroupDraft: (draft: BookGroupDraft) => this.onAddGroupDraft(draft),
-      onUpdateGroup: (groupId: number, draft: BookGroupDraft) => this.onUpdateGroup(groupId, draft),
       onChooseGroupCover: (groupId: number) => this.onChooseGroupCover(groupId),
       onChooseGroupCoverDraft: () => this.onChooseGroupCoverDraft(),
-      onClearGroupCover: (groupId: number) => this.onClearGroupCover(groupId),
-      onRemoveGroup: (groupId: number) => this.onRemoveGroup(groupId),
-      onApplyTagGroupRules: () => this.onApplyTagGroupRules()
+      onApplyTagGroupRules: () => this.onApplyTagGroupRules(),
+      onReloadGroups: () => this.onReloadGroups()
     })
   }
 
