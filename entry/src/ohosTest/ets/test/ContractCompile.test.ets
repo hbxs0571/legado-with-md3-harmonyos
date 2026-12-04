@@ -51,7 +51,9 @@ import {
   emptyCharacterNetworkUiState, characterNetworkIntentAddRelation
 } from '../../../main/ets/domain/contract/BookKnowledgeContract';
 import {
-  emptyOnboardingUiState, onboardingIntentNext, onboardingEffectNavigateHome
+  emptyOnboardingUiState, onboardingIntentNext, onboardingEffectNavigateHome,
+  onboardingIntentUpdateWebDavUrl, onboardingIntentSelectTheme, onboardingEffectShowToast,
+  OnboardingIntent
 } from '../../../main/ets/domain/contract/OnboardingContract';
 import {
   emptyVoiceEffectUiState, voiceEffectIntentRefresh, voiceEffectEffectOpenImporter
@@ -156,6 +158,9 @@ import {
   readerSettingsIntentBottomActionsChanged, readerSettingsIntentEyeProtectionToggle
 } from '../../../main/ets/domain/contract/ReaderSettingsContract';
 import { BaseViewModel } from '../../../main/ets/viewmodel/BaseViewModel';
+import {
+  OnboardingViewModel, OnboardingUiStateModel
+} from '../../../main/ets/viewmodel/OnboardingViewModel';
 import {
   BaseAssociationViewModel, AssociationRuleType, AssociationImportResult,
   ASSOCIATION_FORMAT_ERROR
@@ -1000,6 +1005,60 @@ export default function contractCompileTest() {
       expect(failed.type).assertEqual(AssociationRuleType.NONE);
       expect(failed.message).assertEqual(ASSOCIATION_FORMAT_ERROR);
       console.info('[ContractCompile] ViewModel 基类护栏通过');
+    });
+
+    /**
+     * 欢迎引导容器的护栏。
+     *
+     * 上游 `feature/onboarding/OnboardingViewModel.kt`（272 行）：`onIntent` 18 支、
+     * 第 0 页离开即记隐私同意、透明主题需先有背景图。
+     * 这里断言的是纯逻辑部分（默认值、intent 派发、守卫），不碰网络与磁盘。
+     */
+    it('欢迎引导容器可构造且意图派发对齐上游', 0, () => {
+      // 契约默认值：上游 `OnboardingUiState()` 是 page 0 / pageCount 4 / themeMode "0"。
+      const empty = emptyOnboardingUiState();
+      expect(empty.page).assertEqual(0);
+      expect(empty.pageCount).assertEqual(4);
+      expect(empty.themeMode).assertEqual('0');
+      expect(empty.backupNames).assertUndefined();
+
+      // 状态副本可 clone，且数组是独立副本（否则页面 ForEach diff 认不出变化）。
+      const model = new OnboardingUiStateModel();
+      model.backupNames = ['a.zip'];
+      const copied = model.clone();
+      expect(copied.page).assertEqual(0);
+      expect(copied.backupNames !== undefined).assertTrue();
+      copied.backupNames![0] = 'b.zip';
+      expect(model.backupNames![0]).assertEqual('a.zip');
+
+      // 容器可构造，且初值取自网关（页面未挂载时也能读到主题快照）。
+      const viewModel = new OnboardingViewModel();
+      const initial = viewModel.currentState();
+      expect(initial.page).assertEqual(0);
+      expect(initial.pageCount).assertEqual(4);
+
+      // intent 工厂与派发：UpdateWebDavUrl 只改状态，不落盘、不发 effect。
+      viewModel.onIntent(onboardingIntentUpdateWebDavUrl('https://example.com/dav/'));
+      expect(viewModel.currentState().webDavUrl).assertEqual('https://example.com/dav/');
+
+      // Next 推进一页。
+      viewModel.onIntent(onboardingIntentNext());
+      expect(viewModel.currentState().page).assertEqual(1);
+
+      // 透明主题（"13"）在缺背景图时被拦下并出 ShowToast，不改 appTheme。
+      const beforeTheme: string | undefined = viewModel.currentState().theme.appTheme;
+      let toastKey: string = '';
+      viewModel.bindEffectSink((effect) => {
+        if (effect.kind === 'ShowToast') {
+          toastKey = effect.textValue;
+        }
+      });
+      viewModel.onIntent(onboardingIntentSelectTheme('13'));
+      expect(toastKey).assertEqual('transparentThemeAlarm');
+      expect(viewModel.currentState().theme.appTheme).assertEqual(beforeTheme);
+
+      viewModel.dispose();
+      console.info('[ContractCompile] 欢迎引导容器护栏通过');
     });
   });
 }

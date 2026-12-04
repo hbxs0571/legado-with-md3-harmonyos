@@ -184,34 +184,41 @@ export interface OnboardingEffect {
   kind: string;
   /** `ShowToast` 的资源语义键。 */
   textValue: string;
+  /**
+   * `ShowToast` 的格式化参数。
+   *
+   * 上游三条提示都带 `%1$s`（`onboarding_webdav_test_error` / `onboarding_webdav_restore_error` /
+   * `onboarding_local_restore_error`），只传键会把错误原文丢掉，所以这里一并带出。
+   */
+  message: string;
 }
 
 /** 上游 `NavigateHome`。 */
 export function onboardingEffectNavigateHome(): OnboardingEffect {
-  return { kind: 'NavigateHome', textValue: '' };
+  return { kind: 'NavigateHome', textValue: '', message: '' };
 }
 
 /** 上游 `Finish`：首页按返回键时直接结束引导，不进入主界面。 */
 export function onboardingEffectFinish(): OnboardingEffect {
-  return { kind: 'Finish', textValue: '' };
+  return { kind: 'Finish', textValue: '', message: '' };
 }
 
 /** 上游 `OpenBookFolderPicker`。 */
 export function onboardingEffectOpenBookFolderPicker(): OnboardingEffect {
-  return { kind: 'OpenBookFolderPicker', textValue: '' };
+  return { kind: 'OpenBookFolderPicker', textValue: '', message: '' };
 }
 
 /** 上游 `OpenRestoreFilePicker`。 */
 export function onboardingEffectOpenRestoreFilePicker(): OnboardingEffect {
-  return { kind: 'OpenRestoreFilePicker', textValue: '' };
+  return { kind: 'OpenRestoreFilePicker', textValue: '', message: '' };
 }
 
 /** 上游 `ApplyDayNight`。 */
 export function onboardingEffectApplyDayNight(): OnboardingEffect {
-  return { kind: 'ApplyDayNight', textValue: '' };
+  return { kind: 'ApplyDayNight', textValue: '', message: '' };
 }
 
-/** 上游 `ShowToast(resId)`；本地传资源语义键。 */
-export function onboardingEffectShowToast(key: string): OnboardingEffect {
-  return { kind: 'ShowToast', textValue: key };
+/** 上游 `ShowToast(resId)`；本地传资源语义键，`message` 填 `%1$s` 的实参。 */
+export function onboardingEffectShowToast(key: string, message: string = ''): OnboardingEffect {
+  return { kind: 'ShowToast', textValue: key, message: message };
 }

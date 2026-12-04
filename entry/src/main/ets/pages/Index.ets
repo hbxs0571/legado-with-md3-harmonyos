@@ -244,6 +244,12 @@ import {
 import {
   ReaderSettingsUiState, ReaderSettingsIntent, ReaderSettingsIntentKind
 } from '../domain/contract/ReaderSettingsContract';
+import {
+  OnboardingUiState, OnboardingIntent, OnboardingEffect,
+  emptyOnboardingUiState, onboardingIntentPrev, onboardingIntentSelectBookFolder
+} from '../domain/contract/OnboardingContract';
+import { OnboardingViewModel, OnboardingUiStateModel } from '../viewmodel/OnboardingViewModel';
+import { appThemeToPaletteIndex } from '../di/gateway/ThemeSettingsGatewayImpl';
 import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
@@ -970,20 +976,13 @@ struct Index {
   @State webDavTesting: boolean = false;
   @State webDavBackupNames: string[] = [];
   /**
-   * 向导第 2 页（备份与恢复）的输入态，对齐上游 `OnboardingViewModel.kt:40-49` 的 UiState：
-   * 三项 WebDAV 取当前配置、`onboardingAppPassword` 取本地明文密码（上游 `LocalConfig.password ?: ""`）。
-   * 输入值只在本页与这里之间流动，点「保存」或「恢复」才写盘（上游 `saveWebDavConfig()`）。
+   * 向导页状态快照，对齐上游 `OnboardingViewModel` 的 `StateFlow<OnboardingUiState>`。
+   *
+   * 上游 `OnboardingScreen(state, onIntent)` 只有两个参数；本地多两个形态参数
+   * （`localBooksPath` 是宿主注入的目录字符串、`readerNightMode` 供调色板预览取日夜值）。
    */
-  @State onboardingWebDavUrl: string = '';
-  @State onboardingWebDavAccount: string = '';
-  @State onboardingWebDavPassword: string = '';
-  @State onboardingAppPassword: string = '';
-  /** 忙碌提示（空串不显示），对齐上游 `BusyDialog(state.busyText)`。 */
-  @State onboardingBusyText: string = '';
-  /** 远端备份名列表（空数组不显示选择框），对齐上游 `BackupSelectorDialog(state.backupNames)`。 */
-  @State onboardingBackupNames: string[] = [];
-  /** 恢复失败文案（空串不显示），对齐上游 `RestoreErrorDialog(state.restoreErrorMessage)`。 */
-  @State onboardingRestoreError: string = '';
+  @State onboardingUiState: OnboardingUiState = emptyOnboardingUiState();
+  private onboardingViewModel: OnboardingViewModel | undefined = undefined;
   @State onboardingLoaded: boolean = false;
   /**
    * 主题真值是否已广播进 AppStorage。
@@ -1361,6 +1360,22 @@ struct Index {
   private notifyMainUnsubscribe: EventUnsubscribe | undefined = undefined;
 
   aboutToAppear(): void {
+    // 向导页的状态容器：上游 `OnboardingRouteScreen.kt:18` 用 `koinViewModel()` 取，
+    // 本地在宿主建一次并绑定两个 sink —— 状态回写走 `onboardingUiState`，
+    // 一次性动作（跳转/选目录/选文件/切日夜/toast）走 `onOnboardingEffect`。
+    if (this.onboardingViewModel === undefined) {
+      const model = new OnboardingViewModel();
+      model.bindStateSink((state: OnboardingUiStateModel): void => {
+        this.onboardingUiState = state;
+      });
+      model.bindEffectSink((effect: OnboardingEffect): void => {
+        this.onOnboardingEffect(effect);
+      });
+      this.onboardingViewModel = model;
+      // 上游 `init { }` 里读两份文档 + 订阅主题；本地读文档与密码是异步的，挂载时发起。
+      model.initialize();
+      model.refreshFromGateways();
+    }
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
     // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
     // 上游对应 `JsExtensions.openUrl` / `getVerificationCode` 在 IO 线程拉起 DialogFragment。
@@ -1684,6 +1699,12 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    // 向导容器随宿主页销毁：解绑 sink 并让在途任务失效（上游靠 viewModelScope 自动回收）。
+    const onboardingModel = this.onboardingViewModel;
+    if (onboardingModel !== undefined) {
+      onboardingModel.dispose();
+      this.onboardingViewModel = undefined;
+    }
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
     // 书源脚本的三个刷新事件订阅也要摘（上游随 `viewModelScope` 一起取消）。
@@ -4354,19 +4375,6 @@ struct Index {
     };
   }
 
-  /**
-   * 首次启动向导第 4 页深色模式回调。上游 `OnboardingViewModel.kt:120-123`
-   * 的 `SetThemeMode`：点一下就写 `themeMode` 网关 + `ApplyDayNight`，
-   * 所以这里立刻走与主题设置页同一条 `applyThemeMode` 写入路径，不等「完成」。
-   */
-  private selectOnboardingThemeMode(themeMode: number): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    this.applyThemeMode(context, appContainer().themeSettings.fromModeNumber(themeMode), this.themePaletteIndex, true);
-  }
-
   private async restoreOnboarding(context: Context): Promise<void> {
     const state = await appContainer().onboarding.load(context);
     this.onboardingComplete = state.completed;
@@ -6069,6 +6077,105 @@ struct Index {
     }
   }
 
+  /**
+   * 向导页的意图入口，对应上游 `OnboardingRouteScreen.kt:53` 的 `onIntent = viewModel::onIntent`。
+   *
+   * 页面只发意图，具体动作全在 `OnboardingViewModel` 里；宿主这一层只负责转发。
+   */
+  private onOnboardingIntent(intent: OnboardingIntent): void {
+    const model = this.onboardingViewModel;
+    if (model === undefined) { return; }
+    model.onIntent(intent);
+  }
+
+  /**
+   * 向导页的一次性副作用，对应上游 `OnboardingRouteScreen.kt:44-52` 的 `effects.collectLatest`。
+   *
+   * 六个分支一一对应：`NavigateHome`/`Finish` 收尾进主界面、两个选择器拉起系统面板、
+   * `ApplyDayNight` 立刻套用当前日夜模式、`ShowToast` 弹提示（上游带 `resId`，
+   * 本地按语义键映射中文文案，`message` 填 `%1$s` 的实参）。
+   */
+  private onOnboardingEffect(effect: OnboardingEffect): void {
+    const context = this.getUIContext().getHostContext();
+    if (effect.kind === 'NavigateHome' || effect.kind === 'Finish') {
+      const themeMode: number = appContainer().themeSettings.toModeNumber(this.onboardingUiState.themeMode);
+      const paletteIndex: number = appThemeToPaletteIndex(this.onboardingUiState.theme.appTheme);
+      this.finishOnboarding(themeMode, paletteIndex);
+      return;
+    }
+    if (effect.kind === 'ApplyDayNight') {
+      if (context === undefined) { return; }
+      // 上游 `ThemeConfigStore.applyDayNightLive()` 是按**存储里的** themeMode 重新套一次；
+      // 本地对应读容器刚写进网关的那一份（`onboardingUiState` 已随 sink 更新），
+      // 不能用 `this.themeMode` —— 容器写的是 appShellSettingsGateway，宿主的 @State 还没跟上。
+      const mode: string = appContainer().themeSettings.fromModeNumber(
+        appContainer().themeSettings.toModeNumber(this.onboardingUiState.themeMode));
+      const palette: number = appThemeToPaletteIndex(this.onboardingUiState.theme.appTheme);
+      this.applyThemeMode(context, mode, palette, true).catch(() => {});
+      return;
+    }
+    if (effect.kind === 'OpenBookFolderPicker') {
+      if (context === undefined) { return; }
+      this.pickOnboardingBookFolder(context);
+      return;
+    }
+    if (effect.kind === 'OpenRestoreFilePicker') {
+      this.selectLocalBackup().catch(() => {});
+      return;
+    }
+    if (effect.kind === 'ShowToast') {
+      this.showUnavailableAction(this.onboardingToastText(effect.textValue, effect.message));
+    }
+  }
+
+  /**
+   * 上游 `ShowToast(resId)` 的文案映射。
+   *
+   * 文案逐条照抄 `app/src/main/res/values-zh-rCN/strings.xml`：
+   * `onboarding_jianguoyun_limit`(:1828)、`onboarding_restore_error_dialog`(:1829)、
+   * `onboarding_webdav_restore_error`(:1830)、`onboarding_webdav_test_error`(:1831)、
+   * `onboarding_local_restore_error`(:1832)、`transparent_theme_alarm`(:1890)。
+   * `settingsSaveFailed` 是本地兜底键（上游这类失败只写 AppLog，不提示），文案自拟。
+   */
+  private onboardingToastText(key: string, message: string): string {
+    if (key === 'onboardingWebdavTestError') { return `WebDavError\n${message}`; }
+    if (key === 'onboardingWebdavRestoreError') { return `WebDav恢复出错\n${message}`; }
+    if (key === 'onboardingLocalRestoreError') { return `本地恢复出错\n${message}`; }
+    if (key === 'onboardingJianguoyunLimit') {
+      return '由于坚果云限制列出文件数量，部分备份可能未显示，请及时清理旧备份';
+    }
+    if (key === 'transparentThemeAlarm') { return '透明主题请于设置背景图片后设置'; }
+    if (key === 'settingsSaveFailed') { return '设置保存失败'; }
+    return message.length > 0 ? message : key;
+  }
+
+  /**
+   * 上游 `OnboardingRouteScreen.kt:26-34` 的 `OpenDocumentTree`：选目录后
+   * `takePersistablePermissionSafely` 再回灌 `SelectBookFolder(uri)`。
+   */
+  private async pickOnboardingBookFolder(context: Context): Promise<void> {
+    try {
+      const options = new picker.DocumentSelectOptions();
+      options.selectMode = picker.DocumentSelectMode.FOLDER;
+      options.maxSelectNumber = 1;
+      const uris = await new picker.DocumentViewPicker(context).select(options);
+      const uri = uris[0];
+      if (uri === undefined) { return; }
+      try {
+        await fileShare.persistPermission([{
+          uri: uri,
+          operationMode: fileShare.OperationMode.READ_MODE | fileShare.OperationMode.WRITE_MODE
+        }]);
+      } catch (error) {
+        // 授权失败仍可本次使用，只是重启后失效；不阻断用户（上游同一个语义）。
+        console.error(`[Index] 记住书籍目录授权失败: ${error}`);
+      }
+      this.onOnboardingIntent(onboardingIntentSelectBookFolder(uri));
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `选择文件夹失败：${error.message}` : '选择文件夹失败');
+    }
+  }
+
   private async finishOnboarding(themeMode: number, paletteIndex: number): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
@@ -6083,129 +6190,6 @@ struct Index {
       await this.applyThemeMode(context, appContainer().themeSettings.fromModeNumber(themeMode), paletteIndex, true);
     } catch (_) {
       this.showUnavailableAction('设置保存失败，请重试完成向导');
-    }
-  }
-
-  /**
-   * 向导第 2 页把三个 WebDAV 输入写进配置，对齐上游 `OnboardingViewModel.saveWebDavConfig()`：
-   * `backupSettingsGateway.update { copy(webDavUrl, webDavAccount, webDavPassword) }`。
-   * 上游这里不 trim、不校验，保存与测试是两个独立动作。
-   */
-  private async persistOnboardingWebDav(context: Context): Promise<void> {
-    const next: WebDavSettings = cloneWebDavSettings(this.webDavSettings);
-    next.url = this.onboardingWebDavUrl;
-    next.account = this.onboardingWebDavAccount;
-    next.password = this.onboardingWebDavPassword;
-    this.webDavSettings = next;
-    await WebDavConfigStore.save(context, next);
-  }
-
-  /**
-   * 「保存」按钮，对齐上游 `OnboardingViewModel.SaveAndTestWebDav`：
-   * 先 `saveWebDavConfig()`，再 `runCatching { test() }` —— 测试失败只提示，不回滚已保存的配置。
-   */
-  private async saveAndTestOnboardingWebDav(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      await this.persistOnboardingWebDav(context);
-    } catch (error) {
-      this.showUnavailableAction(`WebDAV 设置保存失败：${error instanceof Error ? error.message : String(error)}`);
-      return;
-    }
-    try {
-      const result = await WebDavSync.test(context);
-      this.showUnavailableAction(result.ok ? 'WebDav 配置正确' : 'WebDav 配置错误');
-    } catch (error) {
-      // 上游 `onboarding_webdav_test_error`（strings.xml:1886）：「WebDavError\n%1$s」。
-      this.showUnavailableAction(`WebDavError\n${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  /**
-   * 「恢复」按钮，对齐上游 `OnboardingViewModel.FetchBackups`：
-   * 存配置 → `refreshConfig()`（本地每次 `WebDavSync` 调用都重新读配置，无需显式刷新）→
-   * `getBackupNames()` → 坚果云超过 700 个时提示上限 → 空列表抛错 → 否则弹选择框。
-   * 失败时把文案写进 `onboardingRestoreError`（上游 `onboarding_restore_error_dialog`：
-   * 「WebDavError\n%1$s\nWill restore from local backup.」）。
-   */
-  private async fetchOnboardingBackups(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    this.onboardingBusyText = '加载中…';
-    this.onboardingRestoreError = '';
-    try {
-      await this.persistOnboardingWebDav(context);
-      const names = await WebDavSync.listBackups(context);
-      // 上游 `AppWebDav.isJianGuoYun`（`help/AppWebDav.kt:109`）：
-      // `rootWebDavUrl.startsWith(defaultWebDavUrl, true)`。
-      const isJianGuoYun = buildWebDavRootUrl(this.webDavSettings).toLowerCase()
-        .startsWith(WEBDAV_DEFAULT_URL.toLowerCase());
-      if (isJianGuoYun && names.length > 700) {
-        this.showUnavailableAction('坚果云 WebDAV 一次最多列出 700 个文件，已超出上限。');
-      }
-      if (names.length === 0) {
-        throw new Error('WebDAV 上没有找到备份文件');
-      }
-      this.onboardingBackupNames = names;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.onboardingRestoreError = `WebDavError\n${message}\n将从本地备份恢复。`;
-    } finally {
-      this.onboardingBusyText = '';
-    }
-  }
-
-  /**
-   * 选中某个远端备份恢复，对齐上游 `OnboardingViewModel.restoreWebDav(name)`：
-   * busyText 换成「正在恢复…」，走与设置页同一个带锁恢复入口。
-   */
-  private async restoreOnboardingBackup(name: string): Promise<void> {
-    this.onboardingBackupNames = [];
-    this.onboardingBusyText = '正在恢复…';
-    try {
-      await this.restoreNetwork(name);
-    } finally {
-      this.onboardingBusyText = '';
-    }
-  }
-
-  /** 关掉选择框，对齐上游 `DismissBackupSelector`。 */
-  private dismissOnboardingBackupSelector(): void {
-    this.onboardingBackupNames = [];
-  }
-
-  /**
-   * 错误框的「确定」：改从本地文件恢复，对齐上游 `RestoreErrorDialog.onConfirm = StartLocalRestore`。
-   */
-  private async restoreOnboardingLocal(): Promise<void> {
-    this.onboardingRestoreError = '';
-    this.onboardingBusyText = '正在恢复…';
-    try {
-      await this.selectLocalBackup();
-    } finally {
-      this.onboardingBusyText = '';
-    }
-  }
-
-  /** 关掉错误框，对齐上游 `DismissRestoreError`。 */
-  private dismissOnboardingRestoreError(): void {
-    this.onboardingRestoreError = '';
-  }
-
-  /**
-   * 本地密码输入，对齐上游 `OnboardingViewModel.UpdateAppAccessPassword`：
-   * `LocalConfig.password = intent.value` —— **每次输入即落盘**，不是等点保存。
-   * 同时写本地校验值那一侧，保证「我的 - 隐私」里的访问密码与备份密码一致。
-   */
-  private async updateOnboardingAppPassword(value: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    this.onboardingAppPassword = value;
-    if (context === undefined) { return; }
-    try {
-      await LocalPasswordStore.save(context, value);
-    } catch (error) {
-      console.error(`[Index] 保存本地密码失败: ${error}`);
     }
   }
 
@@ -6441,12 +6425,25 @@ struct Index {
    * `LocalConfig.password ?: ""`。上游这些值在构造 ViewModel 时一次性取，之后由 intent 改写；
    * 本地在设置读盘完成后灌一次即可 —— 向导只在首启用一次，此后用户改的是设置页。
    */
+  /**
+   * 把已恢复的 WebDAV 三项与本地明文密码灌进向导的输入态。
+   *
+   * 对齐上游 `OnboardingViewModel.kt:40-49`：初始 UiState 的 `webDavUrl`/`webDavAccount`/
+   * `webDavPassword` 取 `backupSettingsGateway.currentSettings`、`appAccessPassword` 取
+   * `LocalConfig.password ?: ""`。上游这些值在构造 ViewModel 时一次性取，之后由 intent 改写；
+   * 本地在设置读盘完成后灌一次即可 —— 向导只在首启用一次，此后用户改的是设置页。
+   *
+   * 为什么还要单独推一次：本地两套 WebDAV 存储（网关写 `AppSettingsStore`、
+   * `WebDavSync` 读 `WebDavConfigStore`），容器构造读的是前者，这里把后者的值推过去，
+   * 保证向导显示的就是真正连的那份。
+   */
   private async syncOnboardingInputs(context: Context): Promise<void> {
     const settings = this.webDavSettings;
-    this.onboardingWebDavUrl = settings.url;
-    this.onboardingWebDavAccount = settings.account;
-    this.onboardingWebDavPassword = settings.password;
-    this.onboardingAppPassword = await LocalPasswordStore.load(context);
+    // 本地密码由容器 `initialize()` 从 `LocalPasswordStore` 读，这里只推 WebDAV 三项。
+    const model = this.onboardingViewModel;
+    if (model !== undefined) {
+      model.applyStoredWebDav(settings.url, settings.account, settings.password);
+    }
   }
 
   private async persistReaderSettings(): Promise<void> {
@@ -16785,6 +16782,15 @@ private canWriteInto(dir: string): boolean {
   }
 
   onBackPress(): boolean {
+    // 向导未完成时返回键 = 上一页（上游 `OnboardingScreen.kt` 的 `BackHandler { onIntent(Prev) }`）。
+    // ArkUI 的 onBackPress 只挂在 @Entry 页面上，向导 struct 自己收不到，所以在这里转发。
+    if (!this.onboardingComplete) {
+      const model = this.onboardingViewModel;
+      if (model !== undefined) {
+        model.onIntent(onboardingIntentPrev());
+        return true;
+      }
+    }
     return this.handleSystemBack();
   }
 
@@ -18692,29 +18698,13 @@ private canWriteInto(dir: string): boolean {
           LoadingProgress().width(28).height(28).color(this.themeColorAccent)
         }.width('100%').height('100%').justifyContent(FlexAlign.Center)
       } else if (!this.onboardingComplete) {
+        // 上游 `OnboardingScreen(state, onIntent)` 只有两个参数；本地多两个形态参数
+        // （`localBooksPath` 是宿主注入的目录字符串、`readerNightMode` 供调色板预览取日夜值）。
         OnboardingPage({
+          state: this.onboardingUiState,
+          onIntent: (intent: OnboardingIntent): void => this.onOnboardingIntent(intent),
           localBooksPath: `${this.getAppFilesDirectory()}/books`,
-          readerNightMode: this.readerNightMode,
-          webDavUrl: this.onboardingWebDavUrl,
-          webDavAccount: this.onboardingWebDavAccount,
-          webDavPassword: this.onboardingWebDavPassword,
-          appAccessPassword: this.onboardingAppPassword,
-          busyText: this.onboardingBusyText,
-          backupNames: this.onboardingBackupNames,
-          restoreErrorMessage: this.onboardingRestoreError,
-          onChangeWebDavUrl: (value: string) => { this.onboardingWebDavUrl = value; },
-          onChangeWebDavAccount: (value: string) => { this.onboardingWebDavAccount = value; },
-          onChangeWebDavPassword: (value: string) => { this.onboardingWebDavPassword = value; },
-          onChangeAppAccessPassword: (value: string) => { this.updateOnboardingAppPassword(value); },
-          onSaveAndTestWebDav: () => { this.saveAndTestOnboardingWebDav(); },
-          onFetchBackups: () => { this.fetchOnboardingBackups(); },
-          onRestoreBackup: (name: string) => { this.restoreOnboardingBackup(name); },
-          onDismissBackupSelector: () => this.dismissOnboardingBackupSelector(),
-          onRestoreLocalFile: () => { this.restoreOnboardingLocal(); },
-          onDismissRestoreError: () => this.dismissOnboardingRestoreError(),
-          onThemeModeChange: (themeMode: number) => this.selectOnboardingThemeMode(themeMode),
-          onPaletteChange: (paletteIndex: number) => this.selectThemePalette(paletteIndex),
-          onComplete: (themeMode: number, paletteIndex: number) => this.finishOnboarding(themeMode, paletteIndex)
+          readerNightMode: this.readerNightMode
         })
       } else {
       // 平板界面（批6 :385）：侧栏与内容并排。上游在 rail 档位把底栏整个换成左侧 NavigationRail

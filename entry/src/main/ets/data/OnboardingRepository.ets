@@ -26,6 +26,30 @@ export class OnboardingRepository {
     }
   }
 
+  /**
+   * 记录「已同意隐私政策」，对齐上游 `LocalConfig.privacyPolicyOk`
+   * （`data/local/preferences/LocalConfig.kt:54-65`，键 `privacy_policy_ok`）。
+   *
+   * 上游只在 `OnboardingViewModel.kt:138` 的 `nextPage()` 里写、**没有任何读方**；
+   * 本地照写同一个语义标记，但不伪造消费点。
+   */
+  async markPrivacyPolicyAccepted(context: Context): Promise<void> {
+    const store = await preferences.getPreferences(context, this.preferenceName);
+    await store.put('privacy_policy_ok', true);
+    await store.flush();
+  }
+
+  /** 读「已同意隐私政策」标记；没写过返回 false（与上游 `LocalConfig.privacyPolicyOk` 默认值同）。 */
+  async isPrivacyPolicyAccepted(context: Context): Promise<boolean> {
+    try {
+      const store = await preferences.getPreferences(context, this.preferenceName);
+      const value = await store.get('privacy_policy_ok', false);
+      return typeof value === 'boolean' ? value : false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async complete(context: Context, themeMode: number, paletteIndex: number): Promise<void> {
     const store = await preferences.getPreferences(context, this.preferenceName);
     await store.put('themeMode', Math.max(0, Math.min(2, themeMode)));

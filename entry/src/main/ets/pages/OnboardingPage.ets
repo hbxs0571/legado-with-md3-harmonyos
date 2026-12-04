@@ -1,6 +1,48 @@
+/**
+ * 欢迎引导页，逐项对齐上游 `feature/onboarding/OnboardingScreen.kt`（400 行）。
+ *
+ * 状态与动作边界（本仓已确立的形态，见 `pages/ReaderSettingsPage.ets`）：
+ * - 业务状态全部来自 `@Prop state`（`OnboardingUiState`），本页只读不改；
+ * - 业务动作一律发 `onIntent(...)`，由 `viewmodel/OnboardingViewModel.ets` 处理；
+ * - 形态参数（`localBooksPath`/`readerNightMode`）与环境（主题色、状态栏高度）仍是独立 `@Prop`。
+ *
+ * 与上游一致的三处结构：
+ * - `BackHandler { onIntent(Prev) }` —— 返回键是「上一页」，不是「下一步」；
+ * - 三个弹窗（忙碌 / 远端备份选择 / 恢复失败）都是真正的 dialog，不是页内遮罩；
+ * - 第 0 页正文是随包 Markdown 原文渲染（`privacyPolicy.md` / `disclaimer.md`），不是手写文案。
+ */
 import { AppGlyph } from '../components/AppGlyph';
+import { MarkdownIntro } from '../components/MarkdownIntro';
 import { ThemeColorSelector, ThemeModeSelector } from '../components/ThemeSelectors';
-import { BODY_MEDIUM, BODY_MEDIUM_LINE_HEIGHT, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, LABEL_SMALL_LINE_HEIGHT, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
+import {
+  BODY_MEDIUM, BODY_MEDIUM_LINE_HEIGHT, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE,
+  HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL,
+  LABEL_SMALL_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT
+} from '../components/typography/TypographyTokens';
+import {
+  OnboardingIntent,
+  OnboardingUiState,
+  emptyOnboardingUiState,
+  onboardingIntentDismissBackupSelector,
+  onboardingIntentDismissRestoreError,
+  onboardingIntentFetchBackups,
+  onboardingIntentNext,
+  onboardingIntentRestoreBackup,
+  onboardingIntentRestoreLocalFile,
+  onboardingIntentSaveAndTestWebDav,
+  onboardingIntentSelectFolder,
+  onboardingIntentSelectTheme,
+  onboardingIntentSetThemeMode,
+  onboardingIntentStartLocalRestore,
+  onboardingIntentUpdateAppAccessPassword,
+  onboardingIntentUpdateWebDavAccount,
+  onboardingIntentUpdateWebDavPassword,
+  onboardingIntentUpdateWebDavUrl
+} from '../domain/contract/OnboardingContract';
+
+/** 上游 `ThemeColorSelector` 的调色板取值区间（`data/ThemePalette.ets:95-96`）。 */
+const PALETTE_MIN: number = 0;
+const PALETTE_MAX: number = 13;
 
 @Component
 export struct OnboardingPage {
@@ -22,54 +64,23 @@ export struct OnboardingPage {
    * 本地等价做法就是读这个既有广播键（仓库口径，见 `BookInfoPage.ets`）。
    */
   @StorageProp('appTopInset') appTopInset: number = 0;
+
+  /**
+   * 唯一业务状态。
+   *
+   * `@Watch('onStateChanged')` 是因为三个弹窗的开合由 `busyText` / `backupNames` /
+   * `restoreErrorMessage` 三个字段驱动（上游是 `BusyDialog(state.busyText)` 等三个
+   * 「有值就渲染」的 Composable）。ArkTS 里 `@Watch` 只能挂在被观察的变量上，
+   * 所以观察整个 `state`，在回调里统一 `syncDialogs()`。
+   */
+  @Prop @Watch('onStateChanged') state: OnboardingUiState = emptyOnboardingUiState();
+  /** 唯一业务入口。 */
+  onIntent: (intent: OnboardingIntent) => void = (_intent: OnboardingIntent): void => {};
+  /** 本地书籍目录（宿主注入的路径字符串，不是业务状态）。 */
   @Prop localBooksPath: string = '';
-  onComplete: (themeMode: number, paletteIndex: number) => void = (_mode: number, _palette: number) => {};
-  /**
-   * 向导第 2 页（备份与恢复）的 WebDAV 三项与本地密码。
-   *
-   * 对齐上游 `OnboardingViewModel.kt:40-49` 的初始值：三项都取自 `BackupSettingsGateway.currentSettings`，
-   * `appAccessPassword` 取自 `LocalConfig.password`。上游这三个输入框是**可编辑**的，
-   * 输入值先进 UiState，点「保存」或「恢复」才写网关（`saveWebDavConfig()`）。
-   * 本地照此：值由父组件持有，本页只回传改动。
-   */
-  @Prop webDavUrl: string = '';
-  @Prop webDavAccount: string = '';
-  @Prop webDavPassword: string = '';
-  @Prop appAccessPassword: string = '';
-  /** 忙碌提示文案（空串表示不显示），对齐上游 `BusyDialog(state.busyText)`。 */
-  @Prop @Watch('onBusyTextChanged') busyText: string = '';
-  /** 远端备份文件名列表（空数组表示不显示选择框），对齐上游 `BackupSelectorDialog(state.backupNames)`。 */
-  @Prop @Watch('onBackupNamesChanged') backupNames: string[] = [];
-  /** 恢复失败文案（空串表示不显示），对齐上游 `RestoreErrorDialog(state.restoreErrorMessage)`。 */
-  @Prop @Watch('onRestoreErrorChanged') restoreErrorMessage: string = '';
-  onChangeWebDavUrl: (value: string) => void = (_value: string) => {};
-  onChangeWebDavAccount: (value: string) => void = (_value: string) => {};
-  onChangeWebDavPassword: (value: string) => void = (_value: string) => {};
-  onChangeAppAccessPassword: (value: string) => void = (_value: string) => {};
-  /** 「保存」：写 WebDAV 三项后串一次连接测试，对齐上游 `SaveAndTestWebDav`。 */
-  onSaveAndTestWebDav: () => void = () => {};
-  /** 「恢复」：先存三项、刷新配置、拉远端备份名，对齐上游 `FetchBackups`。 */
-  onFetchBackups: () => void = () => {};
-  onRestoreBackup: (name: string) => void = (_name: string) => {};
-  onDismissBackupSelector: () => void = () => {};
-  /** 本地 ZIP 恢复，对齐上游 `StartLocalRestore`（→ `OpenRestoreFilePicker`）。 */
-  onRestoreLocalFile: () => void = () => {};
-  onDismissRestoreError: () => void = () => {};
-  /**
-   * 向导第 4 页点选深色模式三选项。
-   *
-   * 对齐上游 `OnboardingViewModel.kt:120-123`：点一下就写 `themeMode` 网关并
-   * `ApplyDayNight`，不是「等走完向导再一起存」。所以这里在改本页 @State 的同时
-   * 立刻回调父组件，由父组件走同一条 `applyThemeMode` 写入路径（与主题设置页 A1 共用）。
-   */
-  onThemeModeChange: (themeMode: number) => void = (_themeMode: number) => {};
-  /** 向导第 4 页点选调色板，语义同 `onThemeModeChange`（上游 `SetThemeColor`）。 */
-  onPaletteChange: (paletteIndex: number) => void = (_paletteIndex: number) => {};
-  @State page: number = 0;
-  @State themeMode: number = 0;
-  @State paletteIndex: number = 0;
   /** 当前是否深色，由 Index 传入（`ThemeModeResolver.isDarkTheme` 派生），调色板预览据此取日/夜色值。 */
   @Prop readerNightMode: boolean = false;
+
   /** 备份选择框的 dialog id（-1 表示未打开），与 `syncDialogs()` 配对。 */
   private selectorDialogId: number = -1;
   /** 恢复失败框的 dialog id（-1 表示未打开）。 */
@@ -77,26 +88,117 @@ export struct OnboardingPage {
   private selectorDialogBuilder: () => void = () => {};
   private errorDialogBuilder: () => void = () => {};
 
+  // ---- 状态读取器（body 里沿用原 `this.xxx` 写法，不需要改引用） ----
+
+  page(): number {
+    return this.state.page;
+  }
+
+  pageCount(): number {
+    return this.state.pageCount;
+  }
+
+  webDavUrl(): string {
+    return this.state.webDavUrl;
+  }
+
+  webDavAccount(): string {
+    return this.state.webDavAccount;
+  }
+
+  webDavPassword(): string {
+    return this.state.webDavPassword;
+  }
+
+  appAccessPassword(): string {
+    return this.state.appAccessPassword;
+  }
+
+  bookFolderUri(): string | undefined {
+    return this.state.bookFolderUri;
+  }
+
+  /** 文件夹一栏的显示文本：未选时用上游 `welcome_book_folder_not_selected`。 */
+  private bookFolderText(): string {
+    const uri: string | undefined = this.state.bookFolderUri;
+    if (uri === undefined || uri.length === 0) {
+      return '未选择文件夹';
+    }
+    return uri;
+  }
+
+  privacyPolicy(): string {
+    return this.state.privacyPolicy;
+  }
+
+  disclaimer(): string {
+    return this.state.disclaimer;
+  }
+
+  /** 忙碌提示（`undefined` 表示不显示），对齐上游 `BusyDialog(state.busyText)`。 */
+  busyText(): string | undefined {
+    return this.state.busyText;
+  }
+
+  /** 远端备份文件名列表（`undefined` 表示不显示），对齐上游 `BackupSelectorDialog(state.backupNames)`。 */
+  backupNames(): string[] | undefined {
+    return this.state.backupNames;
+  }
+
+  /** 恢复失败文案（`undefined` 表示不显示），对齐上游 `RestoreErrorDialog(state.restoreErrorMessage)`。 */
+  restoreErrorMessage(): string | undefined {
+    return this.state.restoreErrorMessage;
+  }
+
+  /**
+   * 日夜模式三档，从 `state.themeMode`（字符串 `"0"/"1"/"2"`）转成本地
+   * `ThemeModeSelector` 要的数字。非法值回落 0（跟随系统）。
+   */
+  themeModeIndex(): number {
+    const parsed: number = Number.parseInt(this.state.themeMode, 10);
+    if (!Number.isFinite(parsed)) {
+      return 0;
+    }
+    return Math.max(0, Math.min(2, parsed));
+  }
+
+  /**
+   * 调色板序号，从 `state.theme.appTheme`（字符串 `"0".."13"`）转成本地
+   * `ThemeColorSelector` 要的数字。非法值回落 0。
+   */
+  paletteIndex(): number {
+    const raw: string | undefined = this.state.theme.appTheme;
+    if (raw === undefined || raw.length === 0) {
+      return PALETTE_MIN;
+    }
+    const parsed: number = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) {
+      return PALETTE_MIN;
+    }
+    return Math.max(PALETTE_MIN, Math.min(PALETTE_MAX, parsed));
+  }
+
+  /** 上游 `pageTitle(page)` 的四条文案（`values-zh-rCN/strings.xml:1816-1819`）。 */
   private pageTitle(): string {
-    if (this.page === 0) { return '欢迎'; }
-    if (this.page === 1) { return '备份与恢复'; }
-    if (this.page === 2) { return '书籍文件夹'; }
+    if (this.page() === 0) { return '欢迎'; }
+    if (this.page() === 1) { return '备份与恢复'; }
+    if (this.page() === 2) { return '书籍文件夹'; }
     return '主题样式';
   }
 
+  /** 上游 `pageSummary(page)` 的四条文案（`values-zh-rCN/strings.xml:1820-1823`）。 */
   private pageSummary(): string {
-    if (this.page === 0) { return '请先阅读应用说明与用户协议。'; }
-    if (this.page === 1) { return '了解本地备份与恢复设置。'; }
-    if (this.page === 2) { return '本地书籍会保存在应用目录中。'; }
+    if (this.page() === 0) { return '请先阅读应用的服务条款与用户协议。'; }
+    if (this.page() === 1) { return '此处可设置云同步与恢复应用备份。'; }
+    if (this.page() === 2) { return '请选择保存本地书籍的文件夹。'; }
     return '在这里设置您喜爱的样式。';
   }
 
-  private next(): void {
-    if (this.page < 3) {
-      animateTo({ duration: 300, curve: Curve.EaseInOut }, () => this.page += 1);
-    } else {
-      this.onComplete(this.themeMode, this.paletteIndex);
-    }
+  /** 上游 `nextButtonText(page, pageCount)`（`:1824-1826`）。 */
+  private nextButtonText(): string {
+    if (this.page() === 0) { return '阅读并同意'; }
+    if (this.page() >= this.pageCount() - 1) { return '完成'; }
+    return '下一步';
   }
 
   /**
@@ -107,7 +209,10 @@ export struct OnboardingPage {
    * 已验证这个 SDK 版本下 `openCustomDialog` 的 builder 能挂载。
    */
   private syncDialogs(): void {
-    const wantSelector: boolean = this.backupNames.length > 0 && this.restoreErrorMessage.length === 0;
+    const names: string[] | undefined = this.backupNames();
+    const errorText: string | undefined = this.restoreErrorMessage();
+    const wantSelector: boolean = names !== undefined && names.length > 0
+      && (errorText === undefined || errorText.length === 0);
     if (!wantSelector && this.selectorDialogId >= 0) {
       this.getUIContext().getPromptAction().closeCustomDialog(this.selectorDialogId);
       this.selectorDialogId = -1;
@@ -120,7 +225,7 @@ export struct OnboardingPage {
         alignment: DialogAlignment.Center,
         onWillDismiss: () => {
           this.selectorDialogId = -1;
-          this.onDismissBackupSelector();
+          this.onIntent(onboardingIntentDismissBackupSelector());
         }
       }).then((id: number) => {
         this.selectorDialogId = id;
@@ -128,7 +233,7 @@ export struct OnboardingPage {
         console.warn('打开备份选择对话框失败:', error);
       });
     }
-    const wantError: boolean = this.restoreErrorMessage.length > 0;
+    const wantError: boolean = errorText !== undefined && errorText.length > 0;
     if (!wantError && this.errorDialogId >= 0) {
       this.getUIContext().getPromptAction().closeCustomDialog(this.errorDialogId);
       this.errorDialogId = -1;
@@ -141,7 +246,7 @@ export struct OnboardingPage {
         alignment: DialogAlignment.Center,
         onWillDismiss: () => {
           this.errorDialogId = -1;
-          this.onDismissRestoreError();
+          this.onIntent(onboardingIntentDismissRestoreError());
         }
       }).then((id: number) => {
         this.errorDialogId = id;
@@ -162,15 +267,12 @@ export struct OnboardingPage {
     }
   }
 
-  onBusyTextChanged(): void {
+  onStateChanged(): void {
     this.syncDialogs();
   }
 
-  onBackupNamesChanged(): void {
-    this.syncDialogs();
-  }
-
-  onRestoreErrorChanged(): void {
+  aboutToAppear(): void {
+    // 首帧就要把已存在的对话框状态对齐（例如页面重建时 busyText 仍有值）。
     this.syncDialogs();
   }
 
@@ -179,10 +281,23 @@ export struct OnboardingPage {
   }
 
   /**
+   * 忙碌弹窗，对齐上游 `OnboardingScreen.kt:220-230 BusyDialog`：
+   * 转圈 + 一行文案，`onDismissRequest = CancelBusy`（可取消）。
+   */
+  @Builder
+  private BusyContent() {
+    Row({ space: 16 }) {
+      LoadingProgress().width(28).height(28).color(this.themeColorAccent)
+      Text(this.busyText() ?? '').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .lineHeight(BODY_MEDIUM_LINE_HEIGHT).layoutWeight(1)
+    }.width(280).padding(24).borderRadius(28)
+      .backgroundColor(this.themeColorSurfaceElevated)
+      .alignItems(VerticalAlign.Center)
+  }
+
+  /**
    * 远端备份选择框，对齐上游 `OnboardingScreen.kt:232-252 BackupSelectorDialog`：
    * 标题「选择恢复文件」，列表逐条可点，点中即 `RestoreBackup(name)`。
-   * 上游每条 `AppText(name, maxLines 2, Ellipsis, fillMaxWidth, clip RoundedCornerShape(8.dp),
-   * clickable, padding vertical 10 horizontal 4)`。
    */
   @Builder
   private BackupSelectorContent() {
@@ -191,11 +306,11 @@ export struct OnboardingPage {
         .alignSelf(ItemAlign.Start)
       Scroll() {
         Column() {
-          ForEach(this.backupNames, (name: string) => {
+          ForEach(this.backupNames() ?? [], (name: string) => {
             Text(name).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%').padding({ left: 4, right: 4, top: 10, bottom: 10 })
-              .borderRadius(8).onClick(() => this.onRestoreBackup(name))
+              .borderRadius(8).onClick(() => this.onIntent(onboardingIntentRestoreBackup(name)))
           }, (name: string) => name)
         }.width('100%').alignItems(HorizontalAlign.Start)
       }.width('100%').constraintSize({ maxHeight: 360 }).scrollBar(BarState.Off)
@@ -204,7 +319,7 @@ export struct OnboardingPage {
         Blank()
         Button('取消').type(ButtonType.Normal).height(40).borderRadius(20)
           .backgroundColor(this.themeColorSurfaceTertiary).fontColor(this.themeColorAccent)
-          .onClick(() => this.onDismissBackupSelector())
+          .onClick(() => this.onIntent(onboardingIntentDismissBackupSelector()))
       }.width('100%').margin({ top: 12 })
     }
     .width(312).padding(24).borderRadius(28)
@@ -221,15 +336,15 @@ export struct OnboardingPage {
     Column() {
       Text('恢复').fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
         .alignSelf(ItemAlign.Start)
-      Text(this.restoreErrorMessage).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
+      Text(this.restoreErrorMessage() ?? '').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
         .lineHeight(BODY_MEDIUM_LINE_HEIGHT).width('100%').margin({ top: 12 })
       Row() {
         Button('取消').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .backgroundColor(this.themeColorSurfaceTertiary).fontColor(this.themeColorAccent)
-          .onClick(() => this.onDismissRestoreError())
+          .onClick(() => this.onIntent(onboardingIntentDismissRestoreError()))
         Button('确定').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .backgroundColor(this.themeColorAccent).fontColor(this.themeColorSurfacePrimary)
-          .margin({ left: 12 }).onClick(() => this.onRestoreLocalFile())
+          .margin({ left: 12 }).onClick(() => this.onIntent(onboardingIntentStartLocalRestore()))
       }.width('100%').margin({ top: 20 })
     }
     .width(312).padding(24).borderRadius(28)
@@ -239,106 +354,126 @@ export struct OnboardingPage {
 
   @Builder
   private pageContent() {
-    if (this.page === 0) {
+    if (this.page() === 0) {
+      // 上游 `OnboardingScreen.kt:150-160 PrivacyPage`：
+      // `Column(verticalScroll, padding 16)` → 标题「用户隐私与协议」(titleMedium, secondary 色) →
+      // `MarkdownBlock(state.privacyPolicy)` → 标题「免责声明」→ `MarkdownBlock(state.disclaimer)`。
+      // 两份正文是随包资源原文（`resources/rawfile/privacyPolicy.md` / `disclaimer.md`），
+      // 与上游 `assets/` 下同名文件逐字节一致，不在页面里手写。
       Scroll() {
         Column() {
-          Text('隐私与应用说明').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
-            .alignSelf(ItemAlign.Start).margin({ bottom: 10 })
-          Text('本 HarmonyOS 版本不包含自有服务端与 Firebase 统计；书籍和阅读进度保存在本机应用空间。在线书源抓取、WebDAV 备份同步与在线朗读只在你主动配置并使用对应功能时才发起请求，且直接发往你填写的目标地址。导入、导出文件时由你通过系统文件选择器选择文件。')
-            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).lineHeight(TITLE_SMALL_LINE_HEIGHT).width('100%')
-          Text('用户协议与免责声明').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
-            .alignSelf(ItemAlign.Start).margin({ top: 26, bottom: 12 })
-          Text('一、软件性质\n本软件提供本地书籍管理、文本解析与阅读排版功能。在线书源抓取、WebDAV 备份与在线朗读由你自行配置后使用；本软件不提供内容运营、内容存储或内容分发服务，不内置任何书源规则。\n\n二、用户内容\n请确保导入、阅读、备份和分享的书籍及数据来源合法，并遵守适用法律和权利人的要求。\n\n三、本地数据与备份\n书籍正文保存在设备本地。Android 兼容备份不会包含 TXT/EPUB 正文；恢复未匹配的本地书目时会建立缺正文记录。备份文件可能包含个人阅读数据，请妥善保管。\n\n四、开源软件\n本软件为开源项目。第三方规则或脚本由用户自行选择和使用，其来源、合法性与适用性由用户自行判断并承担责任。书源规则中的 JavaScript 经内置引擎执行，可能发起网络请求；备份恢复本身只解析数据，不执行其中的脚本。\n\n五、免责声明\n本软件按现有功能提供。因设备故障、用户操作或第三方内容造成的数据损失及权利争议，请相关责任方依法处理。')
-            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).lineHeight(TITLE_SMALL_LINE_HEIGHT).width('100%')
-          Text('点击“阅读并同意”继续，即表示你已阅读并接受以上说明。')
-            .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).lineHeight(LABEL_MEDIUM_LINE_HEIGHT).width('100%').margin({ top: 18 })
+          Text('用户隐私与协议').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+            .fontColor(this.themeColorAccent)
+            .alignSelf(ItemAlign.Start).margin({ bottom: 8 })
+          MarkdownIntro({
+            source: this.privacyPolicy(),
+            textColor: this.themeColorTextSecondary,
+            bodySize: TITLE_SMALL,
+            bodyLineHeight: TITLE_SMALL_LINE_HEIGHT
+          })
+          Text('免责声明').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+            .fontColor(this.themeColorAccent)
+            .alignSelf(ItemAlign.Start).margin({ top: 16, bottom: 8 })
+          MarkdownIntro({
+            source: this.disclaimer(),
+            textColor: this.themeColorTextSecondary,
+            bodySize: TITLE_SMALL,
+            bodyLineHeight: TITLE_SMALL_LINE_HEIGHT
+          })
         }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).scrollBar(BarState.Off)
         .transition(TransitionEffect.OPACITY.animation({ duration: 300, curve: Curve.EaseInOut }))
-    } else if (this.page === 1) {
-      // 上游 `OnboardingScreen.kt:161-217` `WebDavPage`：`Column(verticalScroll, padding 16, spacedBy 8)`
+    } else if (this.page() === 1) {
+      // 上游 `OnboardingScreen.kt:161-217 WebDavPage`：`Column(verticalScroll, padding 16, spacedBy 8)`
       // 内依次是三个可编辑的 `AppTextField`（服务器 / 账号 / 密码）、
       // `Row(spacedBy 12, padding top 4)` 里两个 `MediumTonalButton`（「恢复」= FetchBackups、
       // 「保存」= SaveAndTestWebDav）、`AppText(set_local_password_summary, labelSmall)`、
       // 最后一个 `AppTextField(appAccessPassword, label = set_local_password)`。
-      // 本页不再只作说明：三项输入与密码都真的会写盘（见 pages/Index.ets 的同名回调）。
       Scroll() {
         Column({ space: 8 }) {
-          TextInput({ text: this.webDavUrl, placeholder: 'WebDAV 服务器地址' })
+          TextInput({ text: this.webDavUrl(), placeholder: 'WebDav 服务器地址' })
             .width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
-            .onChange((value: string) => this.onChangeWebDavUrl(value))
-          TextInput({ text: this.webDavAccount, placeholder: 'WebDAV 账号' })
+            .onChange((value: string) => this.onIntent(onboardingIntentUpdateWebDavUrl(value)))
+          TextInput({ text: this.webDavAccount(), placeholder: 'WebDav 账号' })
             .width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
-            .onChange((value: string) => this.onChangeWebDavAccount(value))
-          TextInput({ text: this.webDavPassword, placeholder: 'WebDAV 密码' })
+            .onChange((value: string) => this.onIntent(onboardingIntentUpdateWebDavAccount(value)))
+          TextInput({ text: this.webDavPassword(), placeholder: 'WebDav 密码' })
             .type(InputType.Password).width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
-            .onChange((value: string) => this.onChangeWebDavPassword(value))
+            .onChange((value: string) => this.onIntent(onboardingIntentUpdateWebDavPassword(value)))
           // 上游两个按钮同排、等宽（`Modifier.weight(1f)`），文案分别是「恢复」与「保存」。
           Row({ space: 12 }) {
             Button('恢复').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
               .backgroundColor(this.themeColorSurfaceTertiary).fontColor(this.themeColorAccent)
-              .onClick(() => this.onFetchBackups())
+              .onClick(() => this.onIntent(onboardingIntentFetchBackups()))
             Button('保存').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
               .backgroundColor(this.themeColorAccent).fontColor(this.themeColorSurfacePrimary)
-              .onClick(() => this.onSaveAndTestWebDav())
+              .onClick(() => this.onIntent(onboardingIntentSaveAndTestWebDav()))
           }.width('100%').margin({ top: 4 })
-          Text('本地密码用于加密与解密备份中的敏感信息；若要在多台设备间同步，各设备的本地密码需保持一致。')
+          // 上游 `set_local_password_summary`（`values-zh-rCN/strings.xml:1546`），一字不改。
+          Text('本地密码用来对备份的敏感信息加密和解密，如需在不同设备之间同步，本地密码需一致。')
             .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(LABEL_SMALL_LINE_HEIGHT)
             .width('100%').margin({ top: 8 })
-          TextInput({ text: this.appAccessPassword, placeholder: '设置本地密码' })
+          TextInput({ text: this.appAccessPassword(), placeholder: '设置本地密码' })
             .type(InputType.Password).width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
-            .onChange((value: string) => this.onChangeAppAccessPassword(value))
-          // 上游 `OnboardingScreen.kt:189-196` 还有一个「从本地文件恢复」入口（`StartLocalRestore`），
-          // 排在 WebDAV 三项之下。上游这个按钮在 WebDavPage 里没有出现，只在 `RestoreErrorDialog`
-          // 的 `onConfirm` 里被触发，所以本地同样只把它接到错误对话框的确认动作上。
+            .onChange((value: string) => this.onIntent(onboardingIntentUpdateAppAccessPassword(value)))
         }.width('100%').alignItems(HorizontalAlign.Start)
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 16 })
       .scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
       .transition(TransitionEffect.OPACITY.animation({ duration: 300, curve: Curve.EaseInOut }))
-    } else if (this.page === 2) {
-      Column() {
-        Text('本地书籍保存位置').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
-          .alignSelf(ItemAlign.Start).margin({ bottom: 8 })
-        Text('导入的 TXT/EPUB 会复制到应用私有空间，卸载应用可能会删除这些文件。当前版本暂不支持选择外部书籍目录；你仍可通过系统文件选择器导入书籍。')
-          .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(TITLE_SMALL_LINE_HEIGHT).width('100%')
-        Text('当前应用目录').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).margin({ top: 24, bottom: 8 })
-          .alignSelf(ItemAlign.Start)
-        Text(this.localBooksPath.length > 0 ? this.localBooksPath : '应用私有文件目录 /books')
-          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).lineHeight(LABEL_MEDIUM_LINE_HEIGHT).width('100%')
-          .padding(12).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(8)
-        Text('目录选择会在后续适配系统文件授权后开放。')
-          .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 12 }).alignSelf(ItemAlign.Start)
-      }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
+    } else if (this.page() === 2) {
+      // 上游 `OnboardingScreen.kt:290-324 BookFolderPage`：
+      // `Column(verticalScroll, padding 16)` →
+      // `AppText(welcome_book_folder_tip, bodySmall, onSurfaceVariant)` →
+      // `AppText(select_book_folder, titleMedium, padding top 12)` →
+      // `AppText(state.bookFolderUri ?: welcome_book_folder_not_selected, bodySmall, onSurfaceVariant,
+      //   maxLines 3, Ellipsis, padding top 8)` →
+      // `MediumTonalButton(SelectFolder, text = select_folder, padding top 12)`。
+      // 本地原来这一页是「暂不支持选择外部书籍目录」的说明，与上游不符，这里按上游补上真正的选择入口。
+      Scroll() {
+        Column() {
+          Text('设置本地书籍保存目录，后续也可在设置中修改。')
+            .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(BODY_SMALL_LINE_HEIGHT)
+            .width('100%')
+          Text('选择保存书籍的文件夹').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .alignSelf(ItemAlign.Start).margin({ top: 12 })
+          Text(this.bookFolderText())
+            .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(BODY_SMALL_LINE_HEIGHT)
+            .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%').margin({ top: 8 })
+          Button('选择文件夹').type(ButtonType.Normal).height(40).borderRadius(20)
+            .backgroundColor(this.themeColorSurfaceTertiary).fontColor(this.themeColorAccent)
+            .padding({ left: 20, right: 20 }).margin({ top: 12 })
+            .onClick(() => this.onIntent(onboardingIntentSelectFolder()))
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
+      }.scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
         .transition(TransitionEffect.OPACITY.animation({ duration: 300, curve: Curve.EaseInOut }))
     } else {
-      // 上游 `OnboardingScreen.kt:326-359` `ThemePage` 只有两个节点：
+      // 上游 `OnboardingScreen.kt:326-359 ThemePage` 只有两个节点：
       // `ThemeModeSelector`（:339-344）与 `padding(top = 16.dp)` 包裹的 `ThemeColorSelector`（:345-357）。
       // 没有预览卡、没有分组标题、没有说明文字，本地照此只留这两个组件。
       Column() {
         ThemeModeSelector({
-          selectedMode: this.themeMode,
+          selectedMode: this.themeModeIndex(),
           onModeSelected: (mode: number) => {
-            // 先改本页 @State 再回调父组件：只回调的话，父组件重渲染前本页选中态不更新
-            // （与上游 `OnboardingViewModel.kt:120-123` 点一下即写网关的时序对应）。
-            this.themeMode = mode;
-            this.onThemeModeChange(mode);
+            // 上游 `SetThemeMode(value)` 的 value 是字符串三档，本地组件给的是数字，这里转回字符串。
+            this.onIntent(onboardingIntentSetThemeMode(`${mode}`));
           }
         })
         // 上游 `Box(Modifier.padding(top = 16.dp))`。用独立 Blank 而不是 margin，
         // 否则会与父 Column 的默认排布叠加。
         Blank().height(16)
         ThemeColorSelector({
-          selectedIndex: this.paletteIndex,
+          selectedIndex: this.paletteIndex(),
           isDark: this.readerNightMode,
           onPaletteSelected: (index: number) => {
-            this.paletteIndex = index;
-            this.onPaletteChange(index);
+            // 上游 `SelectTheme(value)` 的 value 是 `appTheme` 字符串（"0".."13"）。
+            this.onIntent(onboardingIntentSelectTheme(`${index}`));
           }
         })
       }.width('100%').alignItems(HorizontalAlign.Start).padding(16)
@@ -355,18 +490,14 @@ export struct OnboardingPage {
         .margin({ top: 16, bottom: 8 })
       Text(this.pageTitle()).fontSize(HEADLINE_LARGE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
       Text(this.pageSummary()).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 4, bottom: 12 })
-      Progress({ value: this.page, total: 4, type: ProgressType.Linear })
+      Progress({ value: this.page(), total: this.pageCount(), type: ProgressType.Linear })
         .width('calc(100% - 32vp)').height(4).color(this.themeColorAccent)
         .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
         .margin({ left: 16, right: 16, bottom: 10 })
         .animation({ duration: 300, curve: Curve.EaseInOut })
       // 卡片拆成两层：外层只占位（layoutWeight），内层才是卡片、高度随内容。
       // 上游 `OnboardingScreen.kt:109-114` 是 `Box(fillMaxSize())` 里放 `GlassCard(fillMaxWidth())`——
-      // 卡片高度随内容、贴顶，短页下方留白。本地原来把两层合成一个带 layoutWeight 的 Column，
-      // 卡片会被拉满到按钮上方。底色取 `surfaceContainer` 而不是 `surface`：
-      // `GlassCard.kt:133`/`:95` 默认 `LegadoTheme.colorScheme.surfaceContainer`，
-      // 本地对应键是 `themeColorSurfaceTertiary`（`data/ThemePalette.ets:520`）。
-      // `clip(true)` 必留：第 1 页内容是 Scroll，会顶出圆角。`alignItems(Start)` 让卡片贴顶。
+      // 卡片高度随内容、贴顶，短页下方留白。
       Column() {
         Column() {
           this.pageContent()
@@ -380,19 +511,23 @@ export struct OnboardingPage {
       Row() {
         Blank()
         // 上游 `OnboardingScreen.kt:138-141` 是 `MediumTonalButton { Text(...); Icon(ArrowForward) }`，
-        // 文案与箭头是两个节点。本地原来用全角「　→」拼在按钮文字里，箭头随字号缩放且对不齐，
-        // 这里拆成 Text + AppGlyph 两段。
+        // 文案与箭头是两个节点。
         Button() {
           Row() {
-            Text(this.page === 0 ? '阅读并同意' : this.page === 3 ? '完成' : '下一步')
-              .fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary)
+            Text(this.nextButtonText()).fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary)
             AppGlyph({ name: 'arrowForward', glyphSize: 18, tint: this.themeColorSurfacePrimary })
               .margin({ left: 8 })
           }.alignItems(VerticalAlign.Center)
         }
         .backgroundColor(this.themeColorAccent).borderRadius(28)
-        .padding({ left: 22, right: 18, top: 12, bottom: 12 }).onClick(() => this.next())
+        .padding({ left: 22, right: 18, top: 12, bottom: 12 })
+        .onClick(() => this.onIntent(onboardingIntentNext()))
       }.width('100%').padding({ left: 20, right: 20, top: 14, bottom: 18 })
     }.width('100%').height('100%').padding({ top: this.appTopInset }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).justifyContent(FlexAlign.Start)
+    // 上游 `OnboardingScreen.kt:74-77 BackHandler { onIntent(Prev) }`：返回键是「上一页」，
+    // 第 0 页再返回就退出向导（`PreviousPage` 里发 `Finish`）。
+    // ArkUI 的 `onBackPress` 只挂在 `@Entry` 页面上、自定义 struct 收不到返回键
+    // （见 `components/ReaderSheetShell.ets:21` 的同一说明），所以这个动作由
+    // `pages/Index.ets` 的 `onBackPress` 在 `!onboardingComplete` 分支里转发。
   }
 }
