@@ -1,10 +1,29 @@
 import curves from '@ohos.curves';
 import { UiSwitch } from '../components/settings/UiSwitch';
+import { UiAction } from '../components/settings/UiAction';
+import { UiSection } from '../components/settings/UiSection';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
-import { DURATION_FADE, HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD, ROW_PADDING_H, SECTION_TITLE_BOTTOM, SECTION_TITLE_TOP } from '../components/UiTokens';import { LabSettings, LabSettingsRepository } from '../data/LabSettingsRepository';
-import { BODY_SMALL, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
-import { appContainer } from '../di/AppContainer';
+import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
+import { BODY_SMALL } from '../components/typography/TypographyTokens';
+import {
+  LabConfigIntent,
+  LabConfigUiState,
+  emptyLabConfigUiState,
+  labConfigIntentExportPageEstimateDiagnostics,
+  labConfigIntentSetEInkDisplay,
+  labConfigIntentSetEnabled
+} from '../domain/contract/LabConfigContract';
 
+/**
+ * 实验室设置页，对齐上游 `ui/config/labConfig/LabConfigScreen.kt`。
+ *
+ * 上游形态是 `LabConfigScreen(state: LabConfigUiState, onIntent: (LabConfigIntent) -> Unit, onBackClick: () -> Unit)`
+ * —— 页面不持有业务状态、不直连网关，两个开关与「导出诊断」都只发 Intent，
+ * 由 `LabConfigViewModel` 写 `LabSettingsGateway` 并发 `SharePageEstimateDiagnostics` Effect。
+ *
+ * 本地差异只有布局层：上游用 `AppScaffold` + `GlassMediumFlexibleTopAppBar` + `LazyColumn`，
+ * 本地设置子页统一用 `CollapsingSettingsHeader` + `Scroll`（与其余 15 个设置子页同一套样板）。
+ */
 @Component
 export struct AppLabSettingsPage {
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
@@ -14,23 +33,15 @@ export struct AppLabSettingsPage {
   @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
+
+  /** 唯一业务状态，对应上游 `LabConfigViewModel.uiState`。 */
+  @Prop state: LabConfigUiState = emptyLabConfigUiState();
+  /** 唯一业务入口，对应上游 `onIntent = viewModel::onIntent`。 */
+  onIntent: (intent: LabConfigIntent) => void = (_intent: LabConfigIntent): void => {};
   onBack: () => void = () => {};
-  onUnavailableAction: (message: string) => void = (_message: string) => {};
-  @State labSettings: LabSettings = appContainer().labSettings.get();
+
   @State collapsedHeader: boolean = false;
   private settingsScroller: Scroller = new Scroller();
-
-  aboutToAppear(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    appContainer().labSettings.load(context).then((settings: LabSettings) => { this.labSettings = settings; });
-  }
-
-  private saveSettings(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    appContainer().labSettings.save(context, this.labSettings);
-  }
 
   private updateHeader(): void {
     const offset = this.settingsScroller.currentOffset().yOffset;
@@ -43,48 +54,54 @@ export struct AppLabSettingsPage {
     }
   }
 
-  @StorageProp('themeCardRadius') themeCardRadius: number = 16;
-  @StorageProp('themeCardBorderWidth') themeCardBorderWidth: number = 0;
-  @StorageProp('themeCardBorderColor') themeCardBorderColor: string = '#6A6D77';
-  @StorageProp('themeCardBackground') themeCardBackground: string = '';
-  @StorageProp('themeContainerBackground') themeContainerBackground: string = '';
   build() {
     Column() {
       CollapsingSettingsHeader({ title: '实验室', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
-          Column() {
-            UiSwitch({ title: '启用实验室', detail: '开启后显示实验性功能，可能不稳定', value: this.labSettings.enabled, onChange: (value: boolean) => { this.labSettings = { enabled: value, eInkDisplay: this.labSettings.eInkDisplay, eyeProtection: this.labSettings.eyeProtection }; this.saveSettings(); } })
-          }.margin({ left: 16, right: 16, top: 12 }).backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary).borderRadius(this.themeCardRadius).border({ width: this.themeCardBorderWidth, color: this.themeCardBorderColor }).backgroundImage(this.themeContainerBackground.length > 0 ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
-
-          if (this.labSettings.enabled) {
-            Text('显示').fontSize(LABEL_LARGE_EMPHASIZED).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
-              .alignSelf(ItemAlign.Start).padding({ left: ROW_PADDING_H, top: SECTION_TITLE_TOP, bottom: SECTION_TITLE_BOTTOM })
-            Column() {
-              UiSwitch({ title: '墨水屏显示', detail: '在平板界面显示墨水屏选项', value: this.labSettings.eInkDisplay, onChange: (value: boolean) => { this.labSettings = { enabled: this.labSettings.enabled, eInkDisplay: value, eyeProtection: this.labSettings.eyeProtection }; this.saveSettings(); } })
-              if (this.labSettings.eInkDisplay) {
-                Text('可在“主题 → 显示”中调整墨水屏设置')
-                  .fontSize(BODY_SMALL).fontColor(this.themeColorAccent).padding({ left: 14, right: 14, bottom: 12 })
-              }
-            }.margin({ left: 16, right: 16 }).backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary).borderRadius(this.themeCardRadius).border({ width: this.themeCardBorderWidth, color: this.themeCardBorderColor }).backgroundImage(this.themeContainerBackground.length > 0 ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
-              .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE, curve: Curve.EaseInOut }))
+          // 上游第一块：`SwitchSettingItem(lab_enabled_title, lab_enabled_summary, checked = settings.enabled)`
+          UiSection() {
+            UiSwitch({
+              title: '启用实验室',
+              detail: '开启后显示实验性功能，可能不稳定',
+              value: this.state.settings.enabled === true,
+              onChange: (value: boolean) => this.onIntent(labConfigIntentSetEnabled(value))
+            })
           }
 
-          Text('诊断').fontSize(LABEL_LARGE_EMPHASIZED).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
-            .alignSelf(ItemAlign.Start).padding({ left: ROW_PADDING_H, top: SECTION_TITLE_TOP, bottom: SECTION_TITLE_BOTTOM })
-          Row() {
-            Column() {
-              Text('导出全文页码诊断').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
-              Text('分享本机最近的估算与校正记录，不会自动上传。')
-                .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-            Text('0 条').fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
-            Image($r('app.media.reader_next')).width(15).height(15).fillColor(this.themeColorTextTertiary).margin({ left: 6 })
-          }.padding({ left: 14, right: 14, top: 13, bottom: 13 }).margin({ left: 16, right: 16 })
-            .backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary).borderRadius(this.themeCardRadius).border({ width: this.themeCardBorderWidth, color: this.themeCardBorderColor }).backgroundImage(this.themeContainerBackground.length > 0 ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
-            .onClick(() => this.onUnavailableAction('全文页码诊断导出尚未迁移'))
-        }.width('100%').padding({ top: 6 })
+          // 上游第二块：`AnimatedVisibility(visible = settings.enabled) { SplicedColumnGroup(title = lab_display) { ... } }`
+          if (this.state.settings.enabled === true) {
+            UiSection({ title: '显示' }) {
+              UiSwitch({
+                title: '墨水屏显示',
+                detail: '在平板界面显示墨水屏选项',
+                value: this.state.settings.eInkDisplay === true,
+                onChange: (value: boolean) => this.onIntent(labConfigIntentSetEInkDisplay(value))
+              })
+              // 上游 `HintText(lab_eink_display_hint)`：强调色小字，横向 16vp、纵向 4vp。
+              if (this.state.settings.eInkDisplay === true) {
+                Text('可在 主题 → 显示 中调整墨水屏设置')
+                  .fontSize(BODY_SMALL)
+                  .fontColor(this.themeColorAccent)
+                  .width('100%')
+                  .padding({ left: 16, right: 16, top: 4, bottom: 4 })
+              }
+            }
+          }
+
+          // 上游第三块：`ClickableSettingItem(lab_page_estimate_diagnostics_title,
+          // lab_page_estimate_diagnostics_summary, option = stringResource(count, state.pageEstimateDiagnosticCount))`
+          UiSection({ title: '诊断' }) {
+            UiAction({
+              title: '导出全文页码诊断',
+              detail: '分享本机最近的估算与校正记录，不会自动上传。',
+              option: `${this.state.pageEstimateDiagnosticCount} 条`,
+              showDivider: false,
+              onSelect: () => this.onIntent(labConfigIntentExportPageEstimateDiagnostics())
+            })
+          }
+        }.width('100%').padding({ top: 6, bottom: 24 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }

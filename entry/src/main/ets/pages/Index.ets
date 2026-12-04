@@ -268,6 +268,11 @@ import {
   aboutEffectStartDownload, emptyAboutUiState
 } from '../domain/contract/AboutContract';
 import { AboutViewModel } from '../viewmodel/AboutViewModel';
+import {
+  LabConfigEffect, LabConfigIntent, LabConfigUiState, emptyLabConfigUiState
+} from '../domain/contract/LabConfigContract';
+import { LabConfigViewModel } from '../viewmodel/LabConfigViewModel';
+import { sharePlainText } from '../lib/SystemShare';
 import { appThemeToPaletteIndex } from '../di/gateway/ThemeSettingsGatewayImpl';
 import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
 import {
@@ -1015,6 +1020,15 @@ struct Index {
    */
   @State aboutUiState: AboutUiState = emptyAboutUiState();
   private aboutViewModel: AboutViewModel | undefined = undefined;
+  /**
+   * 实验室设置页的状态容器（上游 `LabConfigScreen.kt` 的 `koinViewModel<LabConfigViewModel>()`）。
+   *
+   * 与关于页同一套接法：状态回写走 `labConfigUiState`，一次性动作
+   * （`SharePageEstimateDiagnostics`）走 `onLabConfigEffect` —— 上游那里是
+   * `Intent.ACTION_SEND` + `createChooser`，本地换成 Share Kit（`lib/SystemShare.ets`）。
+   */
+  @State labConfigUiState: LabConfigUiState = emptyLabConfigUiState();
+  private labConfigViewModel: LabConfigViewModel | undefined = undefined;
   @State onboardingLoaded: boolean = false;
   /**
    * 主题真值是否已广播进 AppStorage。
@@ -1420,6 +1434,18 @@ struct Index {
       });
       this.aboutViewModel = about;
     }
+    // 实验室页容器：上游 `LabConfigScreen.kt` 的 `koinViewModel<LabConfigViewModel>()`。
+    // 建在宿主同样是为了让 `SharePageEstimateDiagnostics` 这个一次性动作有 UI 上下文可用。
+    if (this.labConfigViewModel === undefined) {
+      const lab = new LabConfigViewModel();
+      lab.bindStateSink((state: LabConfigUiState): void => {
+        this.labConfigUiState = state;
+      });
+      lab.bindEffectSink((effect: LabConfigEffect): void => {
+        this.onLabConfigEffect(effect);
+      });
+      this.labConfigViewModel = lab;
+    }
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
     // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
     // 上游对应 `JsExtensions.openUrl` / `getVerificationCode` 在 IO 线程拉起 DialogFragment。
@@ -1781,6 +1807,12 @@ struct Index {
     if (aboutModel !== undefined) {
       aboutModel.dispose();
       this.aboutViewModel = undefined;
+    }
+    // 实验室页容器同理（上游 `koinViewModel<LabConfigViewModel>()` 随 NavBackStackEntry 一起清）。
+    const labModel = this.labConfigViewModel;
+    if (labModel !== undefined) {
+      labModel.dispose();
+      this.labConfigViewModel = undefined;
     }
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
@@ -6202,6 +6234,54 @@ struct Index {
         }
       });
     }
+  }
+
+  /**
+   * 实验室页的意图入口，对应上游 `LabConfigScreen.kt` 的 `onIntent = viewModel::onIntent`。
+   *
+   * 页面只发意图（两个开关 + 导出诊断），写盘与导出全在 `LabConfigViewModel` 里。
+   */
+  private onLabConfigIntent(intent: LabConfigIntent): void {
+    const model = this.labConfigViewModel;
+    if (model === undefined) { return; }
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      model.initialize(context);
+    }
+    model.onIntent(intent);
+  }
+
+  /**
+   * 实验室页的一次性副作用，对应上游 `LabConfigRouteScreen` 里 `effects.collectLatest` 的唯一一支。
+   *
+   * 上游 `SharePageEstimateDiagnostics(text)` → `Intent.ACTION_SEND` +
+   * `putExtra(EXTRA_TEXT, effect.text)` + `type = "text/plain"` + `createChooser(sendIntent, shareTitle)`。
+   * 本地对等物是 Share Kit（`lib/SystemShare.ets` 的 `sharePlainText`）；面板拉不起来时
+   * 退到剪贴板并明确告知，不静默吞掉（与 `BookInfoPage` / `ReaderPage` 的分享降级同一口径）。
+   */
+  private onLabConfigEffect(effect: LabConfigEffect): void {
+    if (effect.kind !== 'SharePageEstimateDiagnostics') { return; }
+    const text = effect.text;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (context !== undefined) {
+      sharePlainText(context, text, '分享全文页码诊断').then((shown: boolean): void => {
+        if (!shown) {
+          this.copyDiagnosticsFallback(text);
+        }
+      });
+      return;
+    }
+    this.copyDiagnosticsFallback(text);
+  }
+
+  /** 诊断导出的分享降级：写剪贴板并明确告知。 */
+  private copyDiagnosticsFallback(text: string): void {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    pasteboard.getSystemPasteboard().setData(data).then(() => {
+      this.showUnavailableAction('已复制页码诊断到剪贴板');
+    }).catch(() => {
+      this.showUnavailableAction('无法分享页码诊断');
+    });
   }
 
   /**
@@ -18560,8 +18640,9 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_LAB_SETTINGS) {
           AppLabSettingsPage({
-            onBack: () => this.profileSubpage = this.profileSettingsReturn,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+            state: this.labConfigUiState,
+            onIntent: (intent: LabConfigIntent): void => this.onLabConfigIntent(intent),
+            onBack: () => this.profileSubpage = this.profileSettingsReturn
           })
         .transition(this.routeTransition())
         } else {

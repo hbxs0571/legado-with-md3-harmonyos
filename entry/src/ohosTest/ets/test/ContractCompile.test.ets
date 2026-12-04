@@ -1,7 +1,13 @@
 import { describe, it, expect } from '@ohos/hypium';
 import {
-  emptyLabConfigUiState, labConfigIntentSetEnabled, labConfigEffectSharePageEstimateDiagnostics
+  LabConfigEffect, LabConfigUiState,
+  emptyLabConfigUiState, labConfigIntentSetEnabled, labConfigIntentSetEInkDisplay,
+  labConfigIntentExportPageEstimateDiagnostics, labConfigEffectSharePageEstimateDiagnostics
 } from '../../../main/ets/domain/contract/LabConfigContract';
+import { LabConfigViewModel } from '../../../main/ets/viewmodel/LabConfigViewModel';
+import {
+  LocalPageEstimateMetrics, pageEstimateCalibrationDefault, pageEstimateCompleted
+} from '../../../main/ets/reader/PageEstimateMetrics';
 import {
   emptyTranslationConfigUiState, translationConfigIntentSetProvider
 } from '../../../main/ets/domain/contract/TranslationConfigContract';
@@ -1534,6 +1540,47 @@ export default function contractCompileTest() {
 
       vm.dispose();
       console.info('[ContractCompile] 分组编辑容器护栏通过');
+    });
+
+    it('实验室容器可构造且诊断导出对齐上游', 0, () => {
+      // 上游 `LocalPageEstimateMetrics` 是进程级单例，测试先清空再断言，
+      // 避免其它用例留下的记录让条数不确定。
+      LocalPageEstimateMetrics.clear();
+      expect(LocalPageEstimateMetrics.size()).assertEqual(0);
+
+      const vm = new LabConfigViewModel();
+      const effects: LabConfigEffect[] = [];
+      vm.bindEffectSink((effect: LabConfigEffect): void => {
+        effects.push(effect);
+      });
+
+      // 空库时导出仍应给出表头三行（上游 `export()` 无条件写表头）。
+      vm.onIntent(labConfigIntentExportPageEstimateDiagnostics());
+      expect(effects.length).assertEqual(1);
+      expect(effects[0].kind).assertEqual('SharePageEstimateDiagnostics');
+      expect(effects[0].text.indexOf('Legado whole-book page diagnostics') === 0).assertTrue();
+      expect(effects[0].text.indexOf('localOnly=true\tentryCount=0') >= 0).assertTrue();
+
+      // 记一条估算记录后，条数与导出内容同步变化。
+      LocalPageEstimateMetrics.record(pageEstimateCompleted(
+        7, 4294967295, pageEstimateCalibrationDefault(), 120, 30, 2400, 1234));
+      expect(LocalPageEstimateMetrics.size()).assertEqual(1);
+      vm.onIntent(labConfigIntentExportPageEstimateDiagnostics());
+      expect(effects.length).assertEqual(2);
+      expect(effects[1].text.indexOf('localOnly=true\tentryCount=1') >= 0).assertTrue();
+      expect(effects[1].text.indexOf('estimate\t7\tffffffff\t') >= 0).assertTrue();
+      expect(effects[1].text.indexOf('chapters=120') >= 0).assertTrue();
+
+      // 两个开关意图走的是写链，不进 Effect；`initialize` 幂等，重复调不会重复读盘。
+      vm.initialize(appContext());
+      vm.initialize(appContext());
+      vm.onIntent(labConfigIntentSetEnabled(true));
+      vm.onIntent(labConfigIntentSetEInkDisplay(false));
+      expect(effects.length).assertEqual(2);
+
+      vm.dispose();
+      LocalPageEstimateMetrics.clear();
+      console.info('[ContractCompile] 实验室容器护栏通过');
     });
   });
 }
