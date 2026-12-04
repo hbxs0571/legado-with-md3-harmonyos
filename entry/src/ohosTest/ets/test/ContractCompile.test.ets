@@ -30,7 +30,8 @@ import {
   interactionStateDefault, importStateIdle, IMPORT_STATE_IDLE
 } from '../../../main/ets/domain/contract/UiStateBasics';
 import {
-  emptyAboutUiState, aboutIntentCheckUpdate, aboutEffectOpenUrl, UpdateMode
+  emptyAboutUiState, aboutIntentCheckUpdate, aboutIntentDismissSheet, aboutIntentOpenUrl,
+  aboutIntentStartDownload, aboutSheetUpdate, aboutEffectOpenUrl, UpdateMode
 } from '../../../main/ets/domain/contract/AboutContract';
 import {
   emptyAiChatUiState, aiChatIntentNewConversation, aiChatEffectShowMessage
@@ -314,6 +315,8 @@ import { ImportHttpTtsViewModel } from '../../../main/ets/viewmodel/ImportHttpTt
 import { appContainer } from '../../../main/ets/di/AppContainer';
 import { appContext } from '../../../main/ets/di/AppContext';
 import { FileAssociationViewModel, FileAssociationOutcomeKind } from '../../../main/ets/viewmodel/FileAssociationViewModel';
+import { AboutViewModel } from '../../../main/ets/viewmodel/AboutViewModel';
+import { AppUpdateRepository, versionCompare, formatRateLimitReset, githubApiException, selectCompatibleAssets } from '../../../main/ets/data/AppUpdateRepository';
 import { ExploreMainViewModel } from '../../../main/ets/viewmodel/ExploreMainViewModel';
 import { ExploreMainEffectKind, ExploreMainIntentKind, emptyExploreMainUiState, exploreMainIntentSelectSource, exploreMainIntentSelectKind, exploreMainIntentShowContent, exploreMainIntentRetryKinds, exploreMainEffectClearCategory } from '../../../main/ets/domain/contract/ExploreMainContract';
 import { OnLineImportViewModel, OnLineImportEffectKind, onLineImportEffect } from '../../../main/ets/viewmodel/OnLineImportViewModel';
