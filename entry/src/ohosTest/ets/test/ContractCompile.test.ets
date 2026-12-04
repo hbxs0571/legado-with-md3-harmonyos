@@ -155,6 +155,11 @@ import {
   readerSettingsIntentTextShadowColorChanged, readerSettingsIntentTitleSpacingChanged,
   readerSettingsIntentBottomActionsChanged, readerSettingsIntentEyeProtectionToggle
 } from '../../../main/ets/domain/contract/ReaderSettingsContract';
+import { BaseViewModel } from '../../../main/ets/viewmodel/BaseViewModel';
+import {
+  BaseAssociationViewModel, AssociationRuleType, AssociationImportResult,
+  ASSOCIATION_FORMAT_ERROR
+} from '../../../main/ets/viewmodel/BaseAssociationViewModel';
 import {
   emptyRegexCastRuleUiState, regexCastRuleIntentRefresh, regexCastRuleIntentShowEdit,
   regexCastRuleEffectShowToast, regexCastRuleHolder
@@ -957,5 +962,48 @@ export default function contractCompileTest() {
       expect(toggle.kind).assertEqual(ReaderSettingsIntentKind.EyeProtectionToggle);
       console.info('[ContractCompile] 阅读设置页契约护栏通过');
     });
+
+    /**
+     * 三个 ViewModel 基类的护栏。
+     *
+     * 基类没有任何页面挂载点，ArkTS 不会编译不可达模块——不在这里 import 并实例化，
+     * `assembleHap` 的 `EXIT=0` 就是假绿。断言的是「基类可构造 + 关键行为与上游一致」。
+     */
+    it('ViewModel 基类可构造且行为对齐上游', 0, () => {
+      // BaseViewModel：dispose 后不再执行。
+      const base = new BaseViewModel();
+      expect(base.isDisposed()).assertFalse();
+      base.dispose();
+      expect(base.isDisposed()).assertTrue();
+
+      // BaseAssociationViewModel 是抽象类，用最小具体子类验识别逻辑。
+      const association: ProbeAssociationViewModel = new ProbeAssociationViewModel();
+      expect(association.detect('{"bookSourceUrl":"x"}').type)
+        .assertEqual(AssociationRuleType.BOOK_SOURCE);
+      expect(association.detect('{"sourceUrl":"x"}').type)
+        .assertEqual(AssociationRuleType.RSS_SOURCE);
+      expect(association.detect('{"pattern":"x"}').type)
+        .assertEqual(AssociationRuleType.REPLACE_RULE);
+      expect(association.detect('{"themeName":"x"}').type)
+        .assertEqual(AssociationRuleType.THEME);
+      expect(association.detect('{"showRule":"x"}').type)
+        .assertEqual(AssociationRuleType.DICT_RULE);
+      expect(association.detect('{"name":"x","rule":"y"}').type)
+        .assertEqual(AssociationRuleType.TXT_RULE);
+      expect(association.detect('{"name":"x","url":"y"}').type)
+        .assertEqual(AssociationRuleType.HTTP_TTS);
+      // 数组取首元素（上游先试 `$[0]`）。
+      expect(association.detect('[{"bookSourceUrl":"x"}]').type)
+        .assertEqual(AssociationRuleType.BOOK_SOURCE);
+      // 认不出时文案固定为「格式不对」（上游一字不改）。
+      const failed: AssociationImportResult = association.detect('{"foo":"bar"}');
+      expect(failed.type).assertEqual(AssociationRuleType.NONE);
+      expect(failed.message).assertEqual(ASSOCIATION_FORMAT_ERROR);
+      console.info('[ContractCompile] ViewModel 基类护栏通过');
+    });
   });
+}
+
+/** 探针子类：BaseAssociationViewModel 是抽象类，测试要具体类型才能实例化。 */
+class ProbeAssociationViewModel extends BaseAssociationViewModel {
 }
