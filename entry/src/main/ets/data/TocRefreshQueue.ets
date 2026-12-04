@@ -8,6 +8,7 @@
 //   - 计数变化主动推给界面：上游走 UP_BOOKSHELF 事件 + postUpBooksCount，
 //     本地用 AppStorage 键 tocPendingCount，书架标题用 @StorageLink 订阅
 import { CacheSettingsRepository } from './CacheSettingsRepository';
+import { TOC_PENDING_COUNT } from '../lib/AppStateKeys';
 import { appContainer } from '../di/AppContainer';
 
 /** 单本书的刷新动作。实现方负责自己记失败日志，不要抛出来打断整批。 */
@@ -15,7 +16,7 @@ export type TocRefreshHandler = (bookUrl: string) => Promise<void>;
 
 export class TocRefreshQueue {
   /** 界面订阅这个 AppStorage 键，值变化即重算标题尾巴。 */
-  static readonly PENDING_COUNT_KEY: string = 'tocPendingCount';
+  static readonly PENDING_COUNT_KEY: string = TOC_PENDING_COUNT;
 
   /** 上游 AppConst.MAX_THREAD = 9。 */
   private static readonly MAX_CONCURRENCY: number = 9;

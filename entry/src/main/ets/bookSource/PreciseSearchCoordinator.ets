@@ -16,11 +16,16 @@ import { appContainer } from '../di/AppContainer';
  * 不入库，只 toast「没有搜索到<书名><作者>」。本地照此实现——不再像以前那样落一条
  * 「缺正文」的本地书目记录冒充导入成功。
  *
- * 并发口径：上游用 `Semaphore(threadCount)` 让「多本书」并行，单本书内部是按书源
- * 顺序串行、命中即 break。本地没有 threadCount 设置，固定 8 路，与
- * ChangeSourceSearchUseCase / ChangeCoverCoordinator 同口径。
+ * 并发口径：上游用 `Semaphore(downloadCacheSettingsGateway.currentSettings.threadCount)`
+ * 让「多本书」并行（`ChangeSourceSearchUseCase.kt:74` / `:130` 两处同式），单本书内部
+ * 是按书源顺序串行、命中即 break。本地同口径读 `downloadCacheSettings.current().threadCount`，
+ * 不再写死 8 路。
  */
-export const PRECISE_SEARCH_CONCURRENCY: number = 8;
+export function preciseSearchConcurrency(): number {
+  const configured: number = appContainer().downloadCacheSettings.current().threadCount ?? 1;
+  const usable: number = Number.isFinite(configured) ? Math.floor(configured) : 1;
+  return Math.max(1, usable);
+}
 
 /** 一条书单条目的补全结果。 */
 export interface PreciseSearchOutcome {
@@ -157,7 +162,8 @@ export class PreciseSearchCoordinator {
       }
     };
     const workers: Promise<void>[] = [];
-    for (let index = 0; index < PRECISE_SEARCH_CONCURRENCY && index < total; index++) {
+    const concurrency: number = preciseSearchConcurrency();
+    for (let index = 0; index < concurrency && index < total; index++) {
       workers.push(worker());
     }
     await Promise.all(workers);

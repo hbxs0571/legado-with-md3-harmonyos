@@ -51,6 +51,7 @@ import { ExploreLayoutSettingsRepository } from '../data/ExploreLayoutSettings';
 import { HighlightTagRuleRepository } from '../data/HighlightTagRuleRepository';
 import { HomeDashboardSettingsRepository } from '../data/HomeDashboardSettingsRepository';
 import { HomepageSettingsRepository } from '../data/HomepageSettingsRepository';
+import { AudioPlaySettingsRepository } from '../data/AudioPlaySettingsRepository';
 import { HomepageCustomSetRepository } from '../data/HomepageCustomSetRepository';
 import { HomepageModuleRepository } from '../data/HomepageModuleRepository';
 import { HttpTtsRepository } from '../data/HttpTtsRepository';
@@ -887,6 +888,20 @@ export class AppContainer {
     return this.homepageSettingsRepo;
   }
 
+  private audioPlaySettingsRepo: AudioPlaySettingsRepository | undefined = undefined;
+
+  /**
+   * 有声书播放页的两个外观设置（`audioPlayBgMode` / `audioPlayCoverRatio`）。
+   * 上游没有对应 Repository，由 `AudioPlayViewModel` 直接读写 `AppConfigStore`；
+   * 本地统一收进容器，避免页面自己 new。
+   */
+  get audioPlaySettings(): AudioPlaySettingsRepository {
+    if (this.audioPlaySettingsRepo === undefined) {
+      this.audioPlaySettingsRepo = new AudioPlaySettingsRepository();
+    }
+    return this.audioPlaySettingsRepo;
+  }
+
   private httpTtsSelectionRepo: HttpTtsSelectionRepository | undefined = undefined;
 
   get httpTtsSelection(): HttpTtsSelectionRepository {
@@ -1398,7 +1413,12 @@ export class AppContainer {
 
   get playbackCapsuleGateway(): PlaybackCapsuleGateway {
     if (this.playbackCapsuleGatewayInstance === undefined) {
-      this.playbackCapsuleGatewayInstance = new PlaybackCapsuleGatewayImpl();
+      const gateway: PlaybackCapsuleGatewayImpl = new PlaybackCapsuleGatewayImpl();
+      // 上游适配器在 `init` 里就建 `events: callbackFlow` 订阅六个播放事件
+      // （`PlaybackCapsuleGatewayAdapter.kt:44-53`）。本地没有 Flow 的自动生命周期，
+      // 由容器在首次取用时显式开订——胶囊是常驻的，订阅也常驻，退订只在 `reset()`。
+      gateway.startListening();
+      this.playbackCapsuleGatewayInstance = gateway;
     }
     return this.playbackCapsuleGatewayInstance;
   }
@@ -2128,6 +2148,10 @@ export class AppContainer {
     this.readingProgressGatewayInstance = undefined;
     this.translationSettingsGatewayInstance = undefined;
     this.readStyleGatewayInstance = undefined;
+    // 胶囊网关常驻订阅六个播放事件，重建实例前必须先退订，否则旧实例会被事件一直拉着。
+    if (this.playbackCapsuleGatewayInstance !== undefined) {
+      (this.playbackCapsuleGatewayInstance as PlaybackCapsuleGatewayImpl).dispose();
+    }
     this.playbackCapsuleGatewayInstance = undefined;
     this.mangaReaderDataGatewayInstance = undefined;
     this.mangaReaderSessionInstance = undefined;

@@ -8,6 +8,7 @@
  * worker 里那次匹配会自己跑完再被丢弃，不影响主线程。
  */
 import { taskpool } from '@kit.ArkTS';
+import { TaskHandle } from '../lib/TaskHandle';
 
 /** 一条命中：起始下标与长度，字段与上游 `ReaderSearchMatch` 同口径。 */
 export interface ReaderRegexHit {
@@ -59,16 +60,17 @@ export class ReaderSearchRegex {
       throw new ReaderRegexInvalidError('正则表达式无效');
     }
     const task = new taskpool.Task(matchInWorker, content, pattern, limit);
+    const handle = TaskHandle.start<ReaderRegexHit[]>(task);
     let timer: number = -1;
     const timeout = new Promise<ReaderRegexResult>((resolve: (value: ReaderRegexResult) => void) => {
       timer = setTimeout(() => {
         // 超时后取消任务；worker 已经在跑的匹配无法中断，但它不在主线程，界面不受影响。
-        try { taskpool.cancel(task); } catch (_) { }
+        handle.cancel();
         resolve({ hits: [], timedOut: true } as ReaderRegexResult);
       }, ReaderSearchRegex.MATCH_TIMEOUT_MILLIS);
     });
-    const matched = taskpool.execute(task).then((value: Object): ReaderRegexResult => {
-      return { hits: value as ReaderRegexHit[], timedOut: false } as ReaderRegexResult;
+    const matched = handle.await().then((value: ReaderRegexHit[]): ReaderRegexResult => {
+      return { hits: value, timedOut: false } as ReaderRegexResult;
     }).catch((_error: Error): ReaderRegexResult => {
       return { hits: [], timedOut: true } as ReaderRegexResult;
     });

@@ -2,6 +2,7 @@ import {
   ReaderBackgroundStyle, READER_BACKGROUND_STYLES, READER_STYLE_PRESET_COUNT
 } from '../data/ReaderSettingsRepository';
 import { ReaderFontEntry, ReaderFontRepository } from '../data/ReaderFontRepository';
+import { READER_MENU_SLIDER_DRAGGING } from '../lib/AppStateKeys';
 import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { Context } from '@kit.AbilityKit';
@@ -4907,9 +4908,9 @@ struct MenuSettingSlider {
             // 让用户能看见背后正文的实时变化（上游 `LocalSliderDragState` 同口径）。
             .onTouch((event: TouchEvent) => {
               if (event.type === TouchType.Down) {
-                AppStorage.setOrCreate('readerMenuSliderDragging', true);
+                AppStorage.setOrCreate(READER_MENU_SLIDER_DRAGGING, true);
               } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-                AppStorage.setOrCreate('readerMenuSliderDragging', false);
+                AppStorage.setOrCreate(READER_MENU_SLIDER_DRAGGING, false);
               }
             })
             // 拖动中只更新预览，松手才写设置：拖动中每帧写设置会与 value 回流打架、滑块来回跳

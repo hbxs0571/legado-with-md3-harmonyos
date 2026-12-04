@@ -13,6 +13,7 @@ import {
   ReplaceRuleWorkerInput,
   ReplaceRuleWorkerResult
 } from './ReplaceRuleEngine';
+import { TaskHandle, TaskCancelledError } from '../lib/TaskHandle';
 
 interface ReplaceRuleApplyResult {
   text: string;
@@ -37,6 +38,26 @@ export interface ReplaceRulePreviewResult {
 
 /** 持久化替换规则并提供与本地章节读取共用的有序执行入口。 */
 export class ReplaceRuleRepository {
+  /**
+   * 当前在跑的替换净化任务。
+   *
+   * 上游 `ContentProcessor.getContent()` 跑在 `BaseViewModel.execute {}`（`Dispatchers.IO`）里，
+   * 换书 / 离开阅读页时随 `viewModelScope` 一起取消；`ContentProcessor.kt:209` 专门
+   * `catch (_: CancellationException) {}`——被取消时**不**当成规则出错，静默跳过。
+   * 本地留住句柄，供 `cancelActive()` 与调用方判断用。
+   */
+  private static activeHandle: TaskHandle<ReplaceRuleWorkerResult> | undefined = undefined;
+
+  /** 取消正在跑的替换净化。没有任务时是空操作（对齐上游 `job?.cancel()`）。 */
+  static cancelActive(): void {
+    const running = ReplaceRuleRepository.activeHandle;
+    if (running === undefined) {
+      return;
+    }
+    ReplaceRuleRepository.activeHandle = undefined;
+    running.cancel();
+  }
+
   /**
    * 简繁转换档位，与 BookRepository 同源注入（对齐上游 BookChapter.getDisplayTitle 的
    * chineseConverterType 参数）。0 = 不转换、1 = 繁转简、2 = 简转繁。
@@ -876,15 +897,25 @@ export class ReplaceRuleRepository {
       return input;
     });
     let outcome: ReplaceRuleWorkerResult;
+    const task = new taskpool.Task(applyReplaceRulesInWorker, content, payload);
+    const handle = TaskHandle.start<ReplaceRuleWorkerResult>(task);
+    ReplaceRuleRepository.activeHandle = handle;
     try {
-      const task = new taskpool.Task(applyReplaceRulesInWorker, content, payload);
-      outcome = await taskpool.execute(task) as ReplaceRuleWorkerResult;
+      outcome = await handle.await();
     } catch (error) {
+      if (error instanceof TaskCancelledError) {
+        // 上游 `ContentProcessor.kt:209 catch (_: CancellationException) {}`：
+        // 被取消不是规则出错，静默返回原文，不写日志、不停用规则、不弹提示。
+        return { text: content, effectiveRuleIds: [] };
+      }
       // worker 起不来（极旧设备或线程池打满）：退回同步口径，保证正文能显示。
       console.error(`[ReplaceRuleRepository] 替换净化 worker 执行失败: ${error}`);
       return this.applyContentWithResult(book, chapterTitle, content);
-    }
-    if (outcome.timedOutRuleIds.length > 0) {
+    } finally {
+      if (ReplaceRuleRepository.activeHandle === handle) {
+        ReplaceRuleRepository.activeHandle = undefined;
+      }
+    }    if (outcome.timedOutRuleIds.length > 0) {
       // 超时的规则自动停用并落库，对齐上游 ContentProcessor.kt:206-210。
       await this.disableTimedOutRules(outcome.timedOutRuleIds);
     }

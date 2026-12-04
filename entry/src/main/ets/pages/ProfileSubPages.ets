@@ -67,6 +67,7 @@ import { AppFab } from '../components/booksource/AppFab';
 import {
   BookSourceCheckCoordinator, BookSourceCheckState, defaultCheckOptions
 } from '../bookSource/BookSourceCheckCoordinator';
+import { BookSourceCheckService } from '../background/BookSourceCheckService';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiAction } from '../components/settings/UiAction';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
@@ -312,7 +313,14 @@ export struct BookSourceManagePage {
     this.onUnavailableAction('开始校验 ' + targets.length + ' 个书源');
     // 校验结束后要把失效分组 / 错误注释 / respondTime 写回库，Repository 需要 Context。
     const context = this.getUIContext().getHostContext();
-    await BookSourceCheckCoordinator.check(this.checkTargetUrls, keyword, this.checkOptions, context);
+    if (context !== undefined) {
+      // 上游 `BookSourceViewModel.kt:295-308` 投的是 `BookSourceCheckService.start(context, ids, keyword)`，
+      // 由前台 Service 持 PARTIAL_WAKE_LOCK 跑校验；本地对应 `background/BookSourceCheckService.ets`
+      // （长时任务 + 通知），直接调协调器会跳过长时任务申请，锁屏后被挂起。
+      await BookSourceCheckService.start(context, this.checkTargetUrls, keyword, this.checkOptions);
+    } else {
+      await BookSourceCheckCoordinator.check(this.checkTargetUrls, keyword, this.checkOptions, context);
+    }
     // 写回发生在 check() 内部收尾，这里再读一次库，让分组筛选与行上副标题立刻反映新标记。
     await this.reloadSources();
   }

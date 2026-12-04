@@ -9,7 +9,7 @@ import { BookGroupRepository } from '../data/BookGroupRepository';
 import { LocalBookRestorePlanner } from '../data/LocalBookRestorePlanner';
 import { BookExporter, ExportTarget } from '../data/BookExporter';
 // 第十表 F-12：导出的后台长时任务，对齐上游 `ExportBookService` 前台 Service。
-import { ExportBackgroundTask } from '../data/ExportBackgroundTask';
+import { ExportBookService } from '../background/ExportBookService';
 import {
   BookExportSettings,
   BookExportSettingsStore,
@@ -1318,7 +1318,8 @@ export struct BookshelfManagePage {
    *
    * 第十表 F-12：上游把导出交给 `ExportBookService`（前台 Service，`BookshelfManageScreen.kt:1332-1343`
    * `startService<ExportBookService> { action = start; putExtra("bookUrl" / "exportType" / "exportPath") }`），
-   * 用户切走应用也继续导。本地用 `ExportBackgroundTask` 申请 DATA_TRANSFER 长时任务承载同一语义：
+   * 用户切走应用也继续导。本地用 `background/ExportBookService`（内转发 `ExportBackgroundTask`
+   * 的 DATA_TRANSFER 长时任务）承载同一语义：
    * 每本开始前刷新一次通知（既给用户看进度，也满足系统「持续更新否则取消」的要求），
    * 全部结束才释放。申请失败时 `ExportBackgroundTask` 内部降级为前台导出，不影响落盘。
    */
@@ -1326,14 +1327,14 @@ export struct BookshelfManagePage {
     scopeSpec: string = '', chaptersPerVolume: number = 1): Promise<void> {
     const target = this.exportTarget();
     const total = books.length;
-    await ExportBackgroundTask.begin(context);
+    await ExportBookService.start(context);
     try {
       for (let i = 0; i < total; i++) {
         const book = books[i];
         if (book === undefined) { continue; }
         const key = this.rowKey(book);
         this.putExportMsg(key, `第 ${i + 1} / 共 ${total} 本，正在导出…`);
-        await ExportBackgroundTask.updateProgress(book.title, i + 1, total);
+        await ExportBookService.updateProgress(book.title, i + 1, total);
         let message = '已导出';
         try {
           if (segmented) {
@@ -1346,10 +1347,11 @@ export struct BookshelfManagePage {
           message = error instanceof Error ? `导出失败：${error.message}` : '导出失败';
         }
         this.putExportMsg(key, message);
+        ExportBookService.notifyBookExported(this.bookKey(book));
       }
     } finally {
       // 无论成功、失败还是中途抛错，都要释放长时任务，否则通知条会一直挂着。
-      await ExportBackgroundTask.end();
+      await ExportBookService.stop();
     }
   }
 

@@ -234,6 +234,33 @@ import {
   TranslationChapterStatus, ReaderBookSheetTab, ReadAloudSubPage
 } from '../../../main/ets/domain/contract/ReadBookContract';
 import { regexCastRule } from '../../../main/ets/data/RegexCastRepository';
+// 有声书引擎（上游 `model/AudioPlay.kt` + `service/AudioPlayService.kt`）。
+// 这两个文件同样没有页面消费（播放页 `AudioPlayPage` 还没接），必须在此 import 才进编译图。
+import {
+  AudioPlay, AudioPlayCallback, simulatedTotalChapterNum, isAudioBook
+} from '../../../main/ets/model/AudioPlay';
+import { AudioPlayService } from '../../../main/ets/background/AudioPlayService';
+// 有声书播放页状态层（上游 `ui/book/audio/AudioPlayCoordinator.kt` + `AudioPlayViewModel.kt`）。
+// 播放页 `pages/AudioPlayPage.ets` 尚未建，这两个文件没有别的消费者，必须在此 import 才进编译图。
+import {
+  AudioPlayCoordinator, AudioPlayBookState, AudioPlaySourceState, bookUrlOfBook,
+  displayCoverOf, lyricOfChapter
+} from '../../../main/ets/viewmodel/AudioPlayCoordinator';
+import {
+  AudioPlayViewModel, parseAudioLyrics, playModeContentDescription, playerBgModeLabel
+} from '../../../main/ets/viewmodel/AudioPlayViewModel';
+
+/** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
+class AudioPlayCallbackStub implements AudioPlayCallback {
+  upLoading(_loading: boolean): void {
+  }
+
+  upLyric(_lyric: string | undefined): void {
+  }
+
+  upLyricP(_position: number): void {
+  }
+}
 
 /**
  * 契约层编译护栏。
@@ -744,6 +771,85 @@ export default function contractCompileTest() {
       expect(ReaderBookSheetTab.Info).assertEqual(0);
       expect(ReadAloudSubPage.VoicePool).assertEqual(0);
       console.info('[ContractCompile] 枚举与常量校验通过');
+    });
+
+    /**
+     * 有声书引擎护栏：强制 `model/AudioPlay.ets` 与 `background/AudioPlayService.ets`
+     * 进编译图。断言的是「能读到初始值」，不是业务正确性（业务正确性在上机验证里）。
+     */
+    it('有声书引擎可构造且初始状态对齐上游', 0, () => {
+      // 上游 `AudioPlay.playMode` 初值 LIST_END_STOP、`speed` 初值 1f、`status` 初值 STOP。
+      expect(AudioPlay.playMode()).assertEqual(AudioPlayMode.LIST_END_STOP);
+      expect(AudioPlay.speed()).assertEqual(1);
+      expect(AudioPlay.status()).assertEqual(PlayStatus.STOP);
+      expect(AudioPlay.chapterSize()).assertEqual(0);
+      expect(AudioPlay.simulatedChapterSize()).assertEqual(0);
+      expect(AudioPlay.durChapterIndex()).assertEqual(0);
+      expect(AudioPlay.durChapterPos()).assertEqual(0);
+      expect(AudioPlay.durPlayUrl()).assertEqual('');
+      expect(AudioPlay.durAudioSize()).assertEqual(0);
+      expect(AudioPlay.inBookshelf()).assertFalse();
+      // 上游 `isPlayToEnd() = durChapterIndex + 1 == simulatedChapterSize && durChapterPos == durAudioSize`：
+      // 初始 0+1 != 0，所以为假。
+      expect(AudioPlay.isPlayToEnd()).assertFalse();
+      // 上游 `AudioPlayService.pause` 初值 true（服务刚起、还没开始播）。
+      expect(AudioPlayService.isPaused()).assertTrue();
+      expect(AudioPlayService.isRun()).assertFalse();
+      expect(AudioPlayService.timeMinute()).assertEqual(0);
+      expect(AudioPlayService.currentUrl()).assertEqual('');
+      // 回调可注册可清空（上游 `AudioPlay.callback` 是公开 var）。
+      // ArkTS 不允许无类型对象字面量，用一个具名类实现接口。
+      AudioPlay.setCallback(new AudioPlayCallbackStub());
+      AudioPlay.setCallback(undefined);
+      console.info('[ContractCompile] 有声书引擎护栏通过');
+    });
+
+    /**
+     * 有声书播放页状态层护栏：强制 `viewmodel/AudioPlayCoordinator.ets` 与
+     * `viewmodel/AudioPlayViewModel.ets` 进编译图。
+     *
+     * 断言的是纯函数与初始快照，不是播放正确性（那要上机）。
+     */
+    it('有声书播放页状态层可构造且歌词解析对齐上游', 0, () => {
+      // 上游 `AudioPlayViewModel.kt:363 parseAudioLyrics`：毫秒按小数位长度换算。
+      const lines = parseAudioLyrics('[00:01.5]第一句\n[00:12.34]第二句\n[01:02.345]第三句');
+      expect(lines.length).assertEqual(3);
+      expect(lines[0].timestampMs).assertEqual(1500);
+      expect(lines[0].text).assertEqual('第一句');
+      expect(lines[1].timestampMs).assertEqual(12340);
+      expect(lines[2].timestampMs).assertEqual(62345);
+      // 一句带多个时间标签时取最后一个标签之后的文本（上游 `matches.last()`）。
+      const multi = parseAudioLyrics('[00:01.00][00:31.00]重复句');
+      expect(multi.length).assertEqual(2);
+      expect(multi[0].text).assertEqual('重复句');
+      expect(multi[1].timestampMs).assertEqual(31000);
+      // 无时间标签的行与空歌词都返回空表。
+      expect(parseAudioLyrics('没有标签').length).assertEqual(0);
+      expect(parseAudioLyrics(undefined).length).assertEqual(0);
+      // 上游 `AudioPlayScreen.kt` 的文案映射。
+      expect(playModeContentDescription(AudioPlayMode.LIST_END_STOP)).assertEqual('顺序播放');
+      expect(playModeContentDescription(AudioPlayMode.SINGLE_LOOP)).assertEqual('单曲循环');
+      expect(playModeContentDescription(AudioPlayMode.RANDOM)).assertEqual('随机播放');
+      expect(playModeContentDescription(AudioPlayMode.LIST_LOOP)).assertEqual('列表循环');
+      expect(playerBgModeLabel(ReadAloudBgMode.Solid)).assertEqual('纯色背景');
+      expect(playerBgModeLabel(ReadAloudBgMode.Blur)).assertEqual('模糊背景');
+      expect(playerBgModeLabel(ReadAloudBgMode.FlowingLight)).assertEqual('流光背景');
+      expect(playerBgModeLabel(ReadAloudBgMode.Transparent)).assertEqual('透明背景');
+      // 协调器初始快照：上游 `snapshot()` 里 chapters 为空、书字段全空串。
+      const coordinator = new AudioPlayCoordinator();
+      const snapshot: AudioPlaySourceState = coordinator.snapshot();
+      expect(snapshot.book.bookUrl).assertEqual('');
+      expect(snapshot.book.status).assertEqual(PlayStatus.STOP);
+      expect(snapshot.book.canPrevious).assertFalse();
+      expect(snapshot.chapters.length).assertEqual(0);
+      expect(coordinator.isLoading()).assertFalse();
+      // ViewModel 初始状态对齐上游 `emptyAudioPlayUiState()`。
+      const viewModel = new AudioPlayViewModel(coordinator);
+      expect(viewModel.currentState().bookUrl).assertEqual('');
+      expect(viewModel.currentState().bgMode).assertEqual(ReadAloudBgMode.Blur);
+      expect(viewModel.currentState().coverRatio).assertEqual(CoverRatio.Unrestricted);
+      viewModel.dispose();
+      console.info('[ContractCompile] 有声书播放页状态层护栏通过');
     });
   });
 }

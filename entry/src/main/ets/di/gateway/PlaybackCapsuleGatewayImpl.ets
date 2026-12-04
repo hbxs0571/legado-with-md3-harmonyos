@@ -20,11 +20,10 @@
  *
  * ## 本地差异（如实记录，不伪造）
  *
- * 1. **有声书侧恒不可用**。本地没有音频播放引擎（`grep -rn "AudioPlay" entry/src/main/ets`
- *    零命中），`PlaybackCapsuleSource.AudioBook` 分支按上游语义返回「没有会话」：
- *    `setSessionAvailable(AudioBook, true)` 会照上游记下 prepared 书 URL，但
- *    `audioBookSnapshot()` 在拿不到播放状态时返回空状态。等本地接入音频播放后，
- *    只需把 `audioBookSnapshot()` 里的三处读点接上真实引擎，接口与调用方都不用改。
+ * 1. **有声书侧读 `model/AudioPlay`**（批4 接入）。上游适配器读
+ *    `AudioPlay.book?.bookUrl` / `AudioPlay.status` / `AudioPlay.durChapter` 等；
+ *    本地对应物就是 `model/AudioPlay.ets`（上游 `model/AudioPlay.kt` 481 行的移植），
+ *    播放动作转发到 `background/AudioPlayService.ets`（AVPlayer 承载）。
  *
  * 2. **朗读侧的事实来源是 `ReadAloudSessionStore`**（本轮新建，对齐上游
  *    `model/ReadAloudSessionStore.kt`）。上游适配器读的是 `BaseReadAloudService.isRun` 与
@@ -49,6 +48,19 @@ import {
 import { ReadAloudPlaybackInfo } from '../../model/readaloud/ReadAloudPlaybackQueue';
 import { READ_ALOUD_SESSION_PAUSED, READ_ALOUD_SESSION_PLAYING } from '../../model/readaloud/ReadAloudSessionState';
 import { AppLog } from '../../lib/AppLog';
+import { AudioPlay } from '../../model/AudioPlay';
+import { AudioPlayService } from '../../background/AudioPlayService';
+import { PlayStatus } from '../../domain/contract/AudioPlayContract';
+import { Book, BookChapter } from '../../model/Book';
+import { EventBus, EventUnsubscribe } from '../../help/event/EventBusChannel';
+import {
+  ALOUD_STATE,
+  AUDIO_PROGRESS,
+  AUDIO_SIZE,
+  AUDIO_STATE,
+  AUDIO_SUB_TITLE,
+  TTS_PROGRESS
+} from '../../constant/EventBus';
 
 /** 状态订阅者。 */
 export type PlaybackCapsuleListener = (state: PlaybackCapsuleState) => void;
@@ -70,6 +82,48 @@ export class PlaybackCapsuleGatewayImpl implements PlaybackCapsuleGateway {
   private current: PlaybackCapsuleState = defaultPlaybackCapsuleState();
 
   private readonly listeners: PlaybackCapsuleListener[] = [];
+
+  /**
+   * 上游 `PlaybackCapsuleGatewayAdapter.kt:44-53` 的 `events: callbackFlow`：
+   * 订阅六个 tag，**任一变化都重新合成一次状态**。
+   *
+   * ```kotlin
+   * val keys = listOf(
+   *     EventBus.AUDIO_STATE, EventBus.AUDIO_PROGRESS, EventBus.AUDIO_SIZE,
+   *     EventBus.AUDIO_SUB_TITLE, EventBus.ALOUD_STATE, EventBus.TTS_PROGRESS
+   * )
+   * keys.forEach { LiveEventBus.get<Any>(it).observeForever(observer) }
+   * ```
+   *
+   * 为什么必须有这一条：胶囊的封面/标题/进度全来自 `AudioPlay` 与 `ReadAloudSessionStore`
+   * 的**当前值**，只有引擎广播时它们才变；没有订阅就只能在页面主动 `refreshFromReadAloud()`
+   * 时才更新，锁屏/后台切章时胶囊会停在旧标题。
+   */
+  private eventUnsubscribes: EventUnsubscribe[] = [];
+
+  /** 订阅六个播放事件（幂等）。 */
+  startListening(): void {
+    if (this.eventUnsubscribes.length > 0) {
+      return;
+    }
+    const tags: string[] = [
+      AUDIO_STATE, AUDIO_PROGRESS, AUDIO_SIZE, AUDIO_SUB_TITLE, ALOUD_STATE, TTS_PROGRESS
+    ];
+    for (let index = 0; index < tags.length; index++) {
+      this.eventUnsubscribes.push(EventBus.observe(tags[index], (): void => {
+        this.publish();
+      }));
+    }
+  }
+
+  /** 退订六个播放事件。 */
+  dispose(): void {
+    const unsubscribes: EventUnsubscribe[] = this.eventUnsubscribes;
+    this.eventUnsubscribes = [];
+    for (let index = 0; index < unsubscribes.length; index++) {
+      unsubscribes[index]();
+    }
+  }
 
   /** 上游 `override val state`：一次性快照。 */
   get state(): Promise<PlaybackCapsuleState> {
@@ -96,10 +150,9 @@ export class PlaybackCapsuleGatewayImpl implements PlaybackCapsuleGateway {
   setSessionAvailable(source: PlaybackCapsuleSource, available: boolean): void {
     if (source === PlaybackCapsuleSource.AudioBook) {
       if (available) {
-        const book: ReadAloudBookContext | undefined = ReadAloudSessionStore.bookContext();
-        // 上游记的是 `AudioPlay.book?.bookUrl`（音频引擎持有的那本），本地没有音频引擎，
-        // 拿不到就保持 undefined —— 语义上等价于「音频服务没有书」。
-        this.serviceAudioBookUrl = book === undefined ? undefined : undefined;
+        // 上游记的是 `AudioPlay.book?.bookUrl`（音频引擎持有的那本）。
+        const book: Book | undefined = AudioPlay.book();
+        this.serviceAudioBookUrl = book === undefined ? undefined : book.contentPath;
       } else {
         const prepared: string | undefined = this.serviceAudioBookUrl;
         this.serviceAudioBookUrl = undefined;
@@ -152,8 +205,13 @@ export class PlaybackCapsuleGatewayImpl implements PlaybackCapsuleGateway {
       }
       return;
     }
-    // 有声书：本地没有音频引擎，这里如实不做动作（上游是 pause/resume/loadOrUpPlayUrl 三分支）。
-    AppLog.put('有声书胶囊：本地未接入音频播放引擎，togglePause 无动作');
+    // 有声书：上游三分支 —— 已暂停则 `AudioPlay.resume(context)`，否则 `AudioPlay.pause(context)`。
+    // 暂停/续播都走 `AudioPlay`（它再转发到 `AudioPlayService`），与朗读侧同形。
+    if (AudioPlayService.isPaused()) {
+      AudioPlay.resume();
+    } else {
+      AudioPlay.pause();
+    }
   }
 
   /** 上游 `stop(source)`：同样只对当前展示的那一路生效。 */
@@ -172,7 +230,8 @@ export class PlaybackCapsuleGatewayImpl implements PlaybackCapsuleGateway {
     if (prepared !== undefined) {
       this.clearPreparedAudioBook(prepared);
     }
-    AppLog.put('有声书胶囊：本地未接入音频播放引擎，stop 只清 prepared 状态');
+    // 上游 `stop(source)` 的有声书分支：`AudioPlay.stop()` 停服务并落进度。
+    AudioPlay.stop();
   }
 
   /**
@@ -217,9 +276,10 @@ export class PlaybackCapsuleGatewayImpl implements PlaybackCapsuleGateway {
   }
 
   /**
-   * 上游 `audioBookSnapshot()`：本地没有音频引擎，恒返回空状态。
+   * 上游 `audioBookSnapshot()`：从音频引擎读当前会话。
+   *
    * 上游那条 `!availability.second && preparedAudioBookUrl != book.bookUrl → 空` 的判据
-   * 在本地退化成「audioBookAvailable 为真且 prepared 匹配才可能有值」，仍按同一形状写。
+   * 在这里照原样：服务持有书与 prepared 不匹配时返回空状态，否则按 `AudioPlay` 的真实字段拼。
    */
   private audioBookSnapshot(): PlaybackCapsuleState {
     if (!this.audioBookAvailable) {
@@ -229,8 +289,27 @@ export class PlaybackCapsuleGatewayImpl implements PlaybackCapsuleGateway {
       || this.preparedAudioBookUrl !== this.serviceAudioBookUrl) {
       return defaultPlaybackCapsuleState();
     }
-    // 本地无音频引擎：即使 prepared 匹配，也拿不到播放状态/进度/章节，如实返回空。
-    return defaultPlaybackCapsuleState();
+    const book: Book | undefined = AudioPlay.book();
+    if (book === undefined) {
+      return defaultPlaybackCapsuleState();
+    }
+    const chapter: BookChapter | undefined = AudioPlay.durChapter();
+    const audioSize: number = AudioPlay.durAudioSize();
+    const position: number = AudioPlay.durChapterPos();
+    return {
+      source: PlaybackCapsuleSource.AudioBook,
+      bookUrl: book.contentPath,
+      bookName: book.title,
+      author: book.author,
+      coverPath: book.coverUri,
+      sourceOrigin: book.origin,
+      isPaused: AudioPlay.status() !== PlayStatus.PLAY,
+      // 上游 `progress` 是 0..1 的播放比例；音频大小未知时按 0 处理（与上游 `durAudioSize == 0` 同）。
+      progress: audioSize <= 0 ? 0 : Math.max(0, Math.min(1, position / audioSize)),
+      inBookshelf: AudioPlay.inBookshelf(),
+      chapterTitle: chapter === undefined ? book.lastChapter : chapter.title,
+      chapterIndex: AudioPlay.durChapterIndex()
+    };
   }
 
   /**

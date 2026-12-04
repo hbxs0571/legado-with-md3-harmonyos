@@ -52,6 +52,11 @@ import { common, Want } from '@kit.AbilityKit';
 import { WantLauncher } from '../lib/WantLauncher';
 import { sharePlainText } from '../lib/SystemShare';
 import { AppLog } from '../lib/AppLog';
+// 批4：页眉页脚的时间/电量改成事件驱动（上游 `TimeBatteryReceiver` +
+// `ReadBookViewModel.collectEventBus()` 的 `TIME_CHANGED`/`BATTERY_CHANGED` 两支）。
+import { TimeBatteryEvents } from '../lib/TimeBatteryEvents';
+import { BATTERY_CHANGED, TIME_CHANGED } from '../constant/EventBus';
+import { EventBus, EventUnsubscribe } from '../help/event/EventBusChannel';
 import { AppLogSheet } from '../components/AppLogSheet';
 import { AnimatorResult, window } from '@kit.ArkUI';
 import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
@@ -72,6 +77,15 @@ import {
 } from '../data/ReadAloudSettingsRepository';
 import { ReaderTextLayoutStyle } from '../reader/ReaderTextLayoutEngine';
 import { ReaderChapterPageCache } from '../reader/ReaderChapterPageCache';
+// 朗读会话要用阅读页的排版结果（上游 `ReadAloudBookSession.syncReaderInput()` 读
+// `ReadBook.readerChapterInputFor` / `readerPagination`）。本地阅读器状态在组件内，
+// 组件外拿不到，所以把「排版环境」与「章页快照」各登记一份到进程级壳里，
+// 由朗读侧按 `owns(bookUrl) + 章号相等` 取用；退出阅读页即清空。
+import {
+  ReaderPaginationEnvironment, ReaderPaginationEnvironmentStore,
+  ReaderPaginationSnapshotEntry, ReaderPaginationSnapshotStore
+} from '../reader/ReaderPaginationEnvironment';
+import { buildPaginationSnapshot } from '../reader/ReaderChapterPaginationSnapshot';
 // 角色演出（b 表 B-38~B-43）：排版层把已分配的引号换成行内胶囊，画布按胶囊绘制。
 // 数据来自三张 cast 表，开关来自朗读设置的 multiRoleCast / bgmAssign
 // （上游 ReadConfig.kt:109-110）。
@@ -1574,6 +1588,10 @@ export struct ReaderPage {
   onReadSessionPulse: () => void = () => {};
   onReadSessionStop: () => void = () => {};
   private readSessionTimer: number = -1;
+  // 批4：`TIME_CHANGED` / `BATTERY_CHANGED` 的退订函数（上游 `ReadBookViewModel.collectEventBus()`
+  // 在 `viewModelScope` 里订阅，页面销毁随作用域取消；本地是显式回调，必须自己断）。
+  private timeChangedUnsubscribe: EventUnsubscribe | undefined = undefined;
+  private batteryChangedUnsubscribe: EventUnsubscribe | undefined = undefined;
   onStartAtChapterBeginningResolved: () => void = () => {};
 
   aboutToAppear(): void {
@@ -1604,6 +1622,17 @@ export struct ReaderPage {
     }
     this.onReadSessionStart();
     this.readSessionTimer = setInterval(() => this.onReadSessionPulse(), 30000);
+    // 批4：时间/电量改事件驱动。上游 `ReadBookController.onResume()` 调
+    // `registerTimeBatteryReceiver()`，收到事件后 `ReadBookEffect.UpTime` / `UpBattery`
+    // 在 `ReadBookController.kt:2432` 都落到「重发阅读窗口」——因为这两项是烘进
+    // 页眉页脚 decoration 的动态信息，不重画就还是旧值。本地等价物是重画画布。
+    TimeBatteryEvents.start();
+    this.timeChangedUnsubscribe = EventBus.observe(TIME_CHANGED, (_value: Object): void => {
+      this.onReaderTimeOrBatteryChanged();
+    });
+    this.batteryChangedUnsubscribe = EventBus.observe(BATTERY_CHANGED, (_value: Object): void => {
+      this.onReaderTimeOrBatteryChanged();
+    });
     this.activeImageStyle = this.imageStyle;
     this.readerProgress = this.startPositionPending ? 0 : (this.book.chapterProgress ?? 0);
     this.lastReportedProgress = this.readerProgress;
@@ -1640,6 +1669,22 @@ export struct ReaderPage {
 
   aboutToDisappear(): void {
     this.readerWindowActive = false;
+    // 批4：退订时间/电量事件并停止系统公共事件订阅（上游 `onPause` 的
+    // `unregisterTimeBatteryReceiver()`）。缓存值保留，下次进阅读页首帧仍有值。
+    if (this.timeChangedUnsubscribe !== undefined) {
+      this.timeChangedUnsubscribe();
+      this.timeChangedUnsubscribe = undefined;
+    }
+    if (this.batteryChangedUnsubscribe !== undefined) {
+      this.batteryChangedUnsubscribe();
+      this.batteryChangedUnsubscribe = undefined;
+    }
+    TimeBatteryEvents.stop();
+    // 批4 子步五：退出阅读页时取消在跑的替换净化。
+    // 上游替换净化跑在 `BaseViewModel.execute {}`（`Dispatchers.IO`）里，随 `viewModelScope`
+    // 自动取消，`ContentProcessor.kt:209` 专门 `catch (_: CancellationException) {}` 静默吞掉；
+    // 本地 taskpool 任务不挂在 scope 上，必须显式取消，否则换书/退出后 worker 仍在扫上一本的正文。
+    ReplaceRuleRepository.cancelActive();
     // F-66：退出阅读页解绑放大镜，否则组件下树后仍持有绑定。
     this.hideSelectionMagnifier();
     this.selectionMagnifier = null;
@@ -1661,6 +1706,11 @@ export struct ReaderPage {
     this.fullBookPaginationGeneration++;
     // 批5：关阅读页释放章页快照（内存缓存不跨进程，退出即清）。
     ReaderChapterPageCache.clear();
+    // 朗读会话的章页快照要清：页面下树就等于「阅读器不在前台」，
+    // 朗读侧的 `isReaderUiActive()` 正是靠它判断该由谁写进度（上游 `ReadBook.isUiActive`）。
+    // 排版环境**不清**：朗读退到后台后换章仍要用同一套参数重排，
+    // 上游 `ReadBook` 是进程单例，环境一直留着（`ReadBook.kt:143-163`）。
+    ReaderPaginationSnapshotStore.clear();
     this.stopAutoPageTimer();
     if (this.capsuleCollapseTimer >= 0) {
       clearTimeout(this.capsuleCollapseTimer);
@@ -3645,6 +3695,143 @@ export struct ReaderPage {
     return this.currentChapterPosition()?.pageCount ?? this.localReaderPages.length;
   }
 
+  /**
+   * 单章分页的唯一实参清单（#1013 抽出 `LocalReaderPaginator.paginate` 的调用点）。
+   *
+   * 抽出来有两个用处：
+   * ① `rebuildReaderPages` 与朗读会话的重排（`ReaderPaginationEnvironment.paginate`）
+   *    必须逐项同参，否则同一章会排出两套页数；
+   * ② 上游把「怎么排」收在 `ReaderAndroidPaginationStyle` 里由环境携带，本地收在这个方法里。
+   */
+  private paginateChapterPages(document: LocalSemanticDocument, chapterIndex: number,
+    imageSizes: Map<string, ReaderIntrinsicImageSize>,
+    titleBlock: LocalReaderTitleBlock | undefined,
+    width: number, pageHeight: number, lineHeight: number,
+    paragraphSpacing: number, fontSize: number): LocalReaderPage[] {
+    const context = this.getUIContext();
+    return LocalReaderPaginator.paginate(
+      document,
+      width,
+      pageHeight,
+      lineHeight,
+      paragraphSpacing,
+      (text: string): number => {
+        return appContainer().readerFont.measureTextWidthForPagination(
+          context, text, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
+          this.getReaderTextLetterSpacingWidth(text, fontSize);
+      },
+      imageSizes,
+      this.effectiveImageStyle(),
+      context.px2vp(80),
+      (appContainer().readerFont.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
+        this.getReaderLetterSpacingVp(fontSize)),
+      // 标题已进流，首屏不再预留任何行。
+      0,
+      this.textFullJustify,
+      this.resolveReaderColumnCount(),
+      this.readerSizeOffsets,
+      titleBlock,
+      // 断行交给系统原生文本引擎，样式必须与绘制正文同一套。
+      this.buildReaderTextLayoutStyle(fontSize),
+      // 页身份的章号（页层批次 3）：单章页表只填字段、不改行为。
+      chapterIndex,
+      this.textBottomJustify,
+      this.usesCanvasScroll(),
+      this.buildReaderPageUnderline(),
+      this.buildReaderCastLayout(fontSize),
+      // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
+      this.paragraphSpacing, this.lineSpacing / 10,
+      this.resolveImageAlignment(),
+      // 段落级富文本的 margin 来自 AOSP span（px），分页器全链路是 vp，
+      // 用 px2vp(1) 作换算系数（上游 `ReaderPaginator.kt:722-745` 直接用 px 扣宽）。
+      context.px2vp(1)
+    );
+  }
+
+  /**
+   * 把本轮实测的排版参数登记给朗读会话（上游 `ReadBook.paginationEnvironment`）。
+   *
+   * 为什么必须在这里登记而不是让朗读侧自己算：页高是「公式值」与「画布实测值」的较小者
+   * （见 `readerCanvasBodyHeightVp` 的注释），只有阅读页知道画布量到多少；行高、段距、
+   * 列数、图片样式同理。朗读会话在阅读页退到后台后要重排同一章，必须用同一套参数，
+   * 否则会排出与屏幕上不同的页数，朗读进度和页位置就对不上。
+   */
+  private registerReaderPaginationEnvironment(width: number, pageHeight: number,
+    lineHeight: number, paragraphSpacing: number, fontSize: number,
+    headerExtent: number, footerExtent: number): void {
+    const environment: ReaderPaginationEnvironment = {
+      contentWidth: width,
+      contentHeight: pageHeight,
+      lineHeight: lineHeight,
+      paragraphSpacing: paragraphSpacing,
+      fontSize: fontSize,
+      imageStyle: this.effectiveImageStyle(),
+      columnCount: this.resolveReaderColumnCount(),
+      titleMode: this.titleMode,
+      paragraphIndent: this.paragraphIndent,
+      adaptSpecialStyle: this.adaptSpecialStyle,
+      textFullJustify: this.textFullJustify,
+      styleName: this.currentConfigName,
+      headerExtent: headerExtent,
+      footerExtent: footerExtent,
+      paginate: (document: LocalSemanticDocument, chapterIndex: number): LocalReaderPage[] => {
+        // 图片尺寸：朗读侧重排的章可能不是当前章，非当前章一律按行高占位
+        // （与 `paginateAdjacentChapter` 同一口径；当前章用已量到的真实尺寸）。
+        const imageSizes = new Map<string, ReaderIntrinsicImageSize>();
+        const placeholderExtent = Math.max(1, lineHeight);
+        const useMeasured = chapterIndex === this.getChapterIndex();
+        for (let paragraphIndex = 0; paragraphIndex < document.paragraphs.length; paragraphIndex++) {
+          const paragraph = document.paragraphs[paragraphIndex];
+          if (paragraph === undefined) { continue; }
+          for (let partIndex = 0; partIndex < paragraph.parts.length; partIndex++) {
+            const part = paragraph.parts[partIndex];
+            if (part?.kind !== 'image' || imageSizes.has(part.value)) { continue; }
+            const measured = useMeasured ? this.imageSizes.get(part.value) : undefined;
+            imageSizes.set(part.value, measured !== undefined ? measured
+              : { width: placeholderExtent, height: placeholderExtent });
+          }
+        }
+        // 标题块按目标章自己的标题建：换章后标题不同，块宽/行数不同，页数就不同
+        // （`rebuildReaderPages` 与 `paginateAdjacentChapter` 都已按这个口径做）。
+        const titleBlock = this.buildReaderTitleBlock(this.getUIContext(), width, lineHeight,
+          document.content.length, this.effectiveImageStyle() === 'SINGLE',
+          this.resolvePaginationTitle(chapterIndex));
+        return this.paginateChapterPages(document, chapterIndex, imageSizes, titleBlock,
+          width, pageHeight, lineHeight, paragraphSpacing, fontSize);
+      }
+    };
+    ReaderPaginationEnvironmentStore.register(environment);
+  }
+
+  /**
+   * 把本章页表登记给朗读会话（上游 `ReadBook.readerPagination(index)`）。
+   *
+   * 只在页表定型后登记（`finishReaderPagination`），流式分页中途不登记——
+   * 半张页表算出来的页起点会把朗读进度定位到错误的位置。
+   */
+  private registerReaderPaginationSnapshot(): void {
+    const chapterIndex = this.getChapterIndex();
+    const chapterPages: LocalReaderPage[] = [];
+    for (let index = 0; index < this.localReaderPages.length; index++) {
+      const page = this.localReaderPages[index];
+      if (page === undefined) { continue; }
+      if ((page.chapterIndex ?? chapterIndex) === chapterIndex) { chapterPages.push(page); }
+    }
+    if (chapterPages.length === 0) {
+      ReaderPaginationSnapshotStore.register(undefined);
+      return;
+    }
+    const entry: ReaderPaginationSnapshotEntry = {
+      bookUrl: this.book.contentPath ?? '',
+      chapterIndex: chapterIndex,
+      snapshot: buildPaginationSnapshot(chapterPages, chapterIndex,
+        this.localSemanticContent.length, this.readerContentRevision),
+      pages: chapterPages,
+      body: this.localSemanticContent
+    };
+    ReaderPaginationSnapshotStore.register(entry);
+  }
+
   private rebuildReaderPages(forceProgressCommit: boolean = false,
     onlyImageSizesChanged: boolean = false): void {
     const startedAt = Date.now();
@@ -3683,6 +3870,12 @@ export struct ReaderPage {
       : Math.max(lineHeight, formulaPageHeight);
     // Android 段距范围为 0–20，每一档按行高的十分之一计算。
     const paragraphSpacing = baseLineHeight * this.paragraphSpacing / 10;
+    // 朗读会话的排版环境（上游 `ReadBook.paginationEnvironment`）：把本轮实测的字号 /
+    // 行高 / 页高 / 段距与一个分页闭包登记到进程级壳，供
+    // `ReadAloudBookSession.prepareChapter()` 在阅读页不在前台时按同一套参数排版。
+    // 参数直接捕获上面这几个 const，保证与内联分页逐项同参，不另算一遍。
+    this.registerReaderPaginationEnvironment(width, pageHeight, lineHeight, paragraphSpacing,
+      fontSize, infoHeaderReserve, infoFooterReserve);
     // 只有图片尺寸到齐时，语义解析与高亮匹配的输入完全没变，直接复用上一轮结果。
     // 复用的前提是上一轮真的解析过（paragraphs 非空），否则退回全量。
     const semanticsStartedAt = Date.now();
@@ -3755,43 +3948,9 @@ export struct ReaderPage {
         forceProgressCommit);
       return;
     }
-    const paginatedPages = cachedPages ?? LocalReaderPaginator.paginate(
-      document,
-      width,
-      pageHeight,
-      lineHeight,
-      paragraphSpacing,
-      (text: string): number => {
-        return appContainer().readerFont.measureTextWidthForPagination(
-          context, text, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
-          this.getReaderTextLetterSpacingWidth(text, fontSize);
-      },
-      paginationImageSizes,
-      this.effectiveImageStyle(),
-      context.px2vp(80),
-      (appContainer().readerFont.measureTextWidth(context, '袮', this.readerBodyFontFamily, fontSize) +
-        this.getReaderLetterSpacingVp(fontSize)),
-      // 标题已进流，首屏不再预留任何行。
-      0,
-      this.textFullJustify,
-      this.resolveReaderColumnCount(),
-      this.readerSizeOffsets,
-      titleBlock,
-      // 断行交给系统原生文本引擎，样式必须与绘制正文同一套。
-      this.buildReaderTextLayoutStyle(fontSize),
-      // 页身份的章号（页层批次 3）：单章页表只填字段、不改行为。
-      this.getChapterIndex(),
-      this.textBottomJustify,
-      this.usesCanvasScroll(),
-      this.buildReaderPageUnderline(),
-      this.buildReaderCastLayout(fontSize),
-      // HTML 富文本块的额外行距用原始设置值（上游 `LegacyReaderChapterPaginator.kt:280-281`）。
-      this.paragraphSpacing, this.lineSpacing / 10,
-      this.resolveImageAlignment(),
-      // 段落级富文本的 margin 来自 AOSP span（px），分页器全链路是 vp，
-      // 用 px2vp(1) 作换算系数（上游 `ReaderPaginator.kt:722-745` 直接用 px 扣宽）。
-      context.px2vp(1)
-    );
+    const paginatedPages = cachedPages ?? this.paginateChapterPages(document,
+      this.getChapterIndex(), paginationImageSizes, titleBlock,
+      width, pageHeight, lineHeight, paragraphSpacing, fontSize);
     const positionStartedAt = this.applyReaderPages(paginatedPages, cachedPages,
       paginationCacheKey, onlyImageSizesChanged, pageHeight, lineHeight);
     // 批 1 计时：只取时间戳 + 打日志，不改任何分支。positionMs 含定位/钳位/预解图/重绘，
@@ -3981,6 +4140,8 @@ export struct ReaderPage {
       this.syncProgressIndexFromPosition();
     }
     this.requestFullBookPagination();
+    // 页表已定型，登记给朗读会话（上游 `ReadBook.readerPagination` 在每次换页表后更新）。
+    this.registerReaderPaginationSnapshot();
     if (consumedBookmarkTarget) { this.onBookmarkTargetConsumed(); }
     // 页表定型后预取本章出现的头像（上游 CastRenderOptions.kt:56-59 在 load 时就预热）。
     this.prefetchReaderCastAvatars();
@@ -11934,6 +12095,29 @@ export struct ReaderPage {
     return `#${hexColor.substring(2)}`;
   }
 
+  /**
+   * 时间/电量变化后重画阅读窗口。
+   *
+   * 上游 `ReadBookController.kt:2432`：
+   * ```kotlin
+   * is ReadBookEffect.UpTime, is ReadBookEffect.UpBattery -> {
+   *     // 时间/电量是烘进页眉页脚 decoration 的动态信息（`directReaderWindow` 里现建），
+   *     // 必须重发窗口才会刷新；页表还没落地（装载期整窗占位）时也要强制重建。
+   *     val index = directReaderPageIndex
+   *     if (index != null && directReaderPages.isNotEmpty()) {
+   *         publishDirectReaderWindow(index)
+   *     } else {
+   *         publishLoadingReaderWindow(force = true)
+   *     }
+   * }
+   * ```
+   * 本地页眉页脚同样在绘制期现建（`buildReaderHeaderDecoration` /
+   * `buildReaderFooterDecoration`），所以重画一帧即可；不重排——时间/电量不参与分页。
+   */
+  private onReaderTimeOrBatteryChanged(): void {
+    this.invalidateReaderCanvas();
+  }
+
   private getReaderInfoValue(type: number, customTemplate: string): string {
     const currentPage = this.localReaderPages[this.currentPageIndex];
     const chapterCount = this.getChapterCount();
@@ -11941,9 +12125,10 @@ export struct ReaderPage {
     const pageCount = this.currentChapterPageCount();
     const localPageIndex = this.currentChapterPageIndex() + 1;
     const chapterTitle = this.displayChapterTitle;
-    const time = new Date();
-    const timeText = `${time.getHours().toString().padStart(2, '0')}:${time.getMinutes().toString().padStart(2, '0')}`;
-    const batteryPercent = Math.max(0, Math.min(100, batteryInfo.batterySOC));
+    // 批4：时间与电量改读事件驱动缓存（上游 `ReadBookViewModel.pageTime` /
+    // `pageBatteryPercent`，由 `TimeBatteryReceiver` 的广播刷新），不再每帧现算。
+    const timeText = TimeBatteryEvents.currentTimeText();
+    const batteryPercent = TimeBatteryEvents.currentBatteryPercent();
     const progressText = `${this.getWholeBookProgress().toFixed(1)}%`;
     const fullPageIndex = this.getWholeBookPageIndex();
     const fullPageCount = this.getWholeBookPageCount();
@@ -12097,7 +12282,7 @@ export struct ReaderPage {
   }
 
   private readerInfoBatteryPercent(): number {
-    return Math.max(0, Math.min(100, batteryInfo.batterySOC));
+    return TimeBatteryEvents.currentBatteryPercent();
   }
 
   @Builder

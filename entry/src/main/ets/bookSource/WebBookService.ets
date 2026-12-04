@@ -27,11 +27,25 @@ interface FetchResult {
   ruleUrl: string;
 }
 
-/** 一页正文的解析结果：净化后的文本、该页给出的后续页地址、该页的有效 baseUrl。 */
+/** 一章正文的完整结果：正文文本 + 音频书歌词（非音频书歌词恒为空串）。 */
+export interface ChapterContentResult {
+  text: string;
+  lyric: string;
+}
+
+/** 一页正文的解析结果：净化后的文本、该页给出的后续页地址、该页的有效 baseUrl、该页的歌词。 */
 interface ContentPage {
   text: string;
   nextUrls: string[];
   base: string;
+  /**
+   * 音频书的歌词（上游 `BookContent.kt:141` 的 `subContent` 求值结果）。
+   *
+   * 非音频书恒为空串。上游把结果 `bookChapter.putVariable("lyric", subContent)` 写进章节变量，
+   * 由 `AudioPlay.contentLoadFinish` 读 `chapter.getVariable("lyric")` 取用；本地 `BookChapter`
+   * 是 interface，写变量只能整串 JSON 覆盖，所以这里先把歌词带出来，由调用方落盘。
+   */
+  lyric: string;
 }
 
 /**
@@ -906,12 +920,28 @@ export class WebBookService {
    * `OnlineBookService.getContent`）尚未把下一章地址传下来，所以默认不启用该保护；
    * 接线不在本提交范围内。
    *
-   * 任务书 6.4 坑 3：ruleContent.webJs / subContent 引擎没有，有这些字段的源返回部分结果。
+   * 任务书 6.4 坑 3：ruleContent.webJs 引擎没有，有该字段的源返回部分结果。
+   * （批4 已把 `subContent` 补进引擎 `ContentRule`，音频书歌词不再丢。）
    */
   static async getContent(source: BookSource, chapterUrl: string,
     nextChapterUrl?: string, bookUrl: string = '', chapterTitle: string = '',
     chapterIndex: number = 0, variables: SourceStageState | null = null,
-    tocHtml: string = ''): Promise<string> {
+    tocHtml: string = '', isAudio: boolean = false): Promise<string> {
+    const result = await WebBookService.getChapterContent(source, chapterUrl, nextChapterUrl, bookUrl,
+      chapterTitle, chapterIndex, variables, tocHtml, isAudio);
+    return result.text;
+  }
+
+  /**
+   * 取一章正文，并把音频书歌词一并带出（上游 `BookContent.kt:141` 的 `subContent` 求值）。
+   *
+   * `getContent` 只返回字符串，而音频书的歌词要落到 `chapter.variable["lyric"]`；
+   * 调用方（`OnlineBookService.getContent`）需要歌词才能写章节变量，所以单开这个入口。
+   */
+  static async getChapterContent(source: BookSource, chapterUrl: string,
+    nextChapterUrl?: string, bookUrl: string = '', chapterTitle: string = '',
+    chapterIndex: number = 0, variables: SourceStageState | null = null,
+    tocHtml: string = '', isAudio: boolean = false): Promise<ChapterContentResult> {
     const cr = source.contentRule;
     if (!cr.content) throw new Error('源缺少 ruleContent.content');
     // 上游 BookContent.analyzeContent 用 `AnalyzeRule(book, bookSource)` 并持有 chapter
@@ -929,7 +959,7 @@ export class WebBookService {
     // 都是 `bookChapter.getAbsoluteURL()`。
     const reuseFirst = tocHtml.length > 0 && chapterUrl === engineBook.bookUrl;
     const first = await WebBookService.fetchContentPage(source, chapterUrl, engineBook, engineChapter,
-      carried, reuseFirst ? tocHtml : '');
+      carried, reuseFirst ? tocHtml : '', isAudio);
     visited.push(chapterUrl);
     segments.push(first.text);
     // 上游 `:253-262` 只在「要取下一页」时解析 nextContentUrl；取到的可能是多个地址。
@@ -944,7 +974,8 @@ export class WebBookService {
           break;
         }
         visited.push(currentUrl);
-        const page = await WebBookService.fetchContentPage(source, currentUrl, engineBook, engineChapter, carried);
+        const page = await WebBookService.fetchContentPage(source, currentUrl, engineBook, engineChapter, carried,
+          '', isAudio);
         segments.push(page.text);
         currentUrl = page.nextUrls.length > 0 ? page.nextUrls[0] : '';
       }
@@ -956,7 +987,8 @@ export class WebBookService {
           continue;
         }
         visited.push(target);
-        const page = await WebBookService.fetchContentPage(source, target, engineBook, engineChapter, carried);
+        const page = await WebBookService.fetchContentPage(source, target, engineBook, engineChapter, carried,
+          '', isAudio);
         segments.push(page.text);
       }
     }
@@ -967,12 +999,44 @@ export class WebBookService {
         engineBook, engineChapter, carried);
     }
     const trimmed: string = content.trim();
-    return trimmed;
+    // 歌词只取第一页求出的那份：上游 `subContent` 在 `analyzeContent` 里只求值一次，
+    // 用的是正文首页的规则上下文，翻页不再重算。
+    //
+    // 上游 `BookContent.kt:141` 三分支：`book.isOnLineTxt` → 追加到正文；
+    // `book.isAudio` → 落 `chapter.variable["lyric"]`。本函数只负责把求值结果交出去，
+    // 「追加」与「落变量」由调用方按书的类型分派（在线文本走 `appendSubContent`，
+    // 音频走 `OnlineBookService.withLyricVariable`）。
+    const result: ChapterContentResult = {
+      text: isAudio || first.lyric.length === 0
+        ? trimmed
+        : WebBookService.appendSubContent(trimmed, first.lyric),
+      lyric: first.lyric
+    };
+    return result;
+  }
+
+  /**
+   * 上游 `BookContent.kt:141` 的 `appendContent(subContent)` 分支（在线文本书）。
+   *
+   * 上游 `appendContent` 把副文当作正文的后续段落追加，并沿用同一套行 trim + 缩进；
+   * 这里在已净化的正文后另起一段，段间空一行——与上游 `StringBuilder.append("\n")`
+   * 后接整段文本的形状一致。
+   */
+  private static appendSubContent(text: string, subContent: string): string {
+    const extra: string = subContent.trim();
+    if (extra.length === 0) {
+      return text;
+    }
+    if (text.length === 0) {
+      return extra;
+    }
+    return text + '\n\n' + extra;
   }
 
   /** 抓一页正文并净化，同时按该页解析 nextContentUrl（上游 `analyzeContent` 的返回值）。 */
   private static async fetchContentPage(source: BookSource, url: string, book: Book,
-    chapter: BookChapter, variables: SourceStageState, reuseBody: string = ''): Promise<ContentPage> {
+    chapter: BookChapter, variables: SourceStageState, reuseBody: string = '',
+    isAudio: boolean = false): Promise<ContentPage> {
     const cr = source.contentRule;
     // 上游 `WebBook.kt:410-418` 的 tocHtml 复用分支：不再发请求，base 就是本章地址本身。
     let base: string = url;
@@ -987,6 +1051,11 @@ export class WebBookService {
       // 上游 `:257` 用 getStringList 而不是 getString：一页可以给出多个后续页地址。
       new RuleFieldRequest('nextContentUrl', cr.nextContentUrl, false, true)
     ];
+    // 上游 `BookContent.kt:141`：`subContent` 只在正文阶段求值，且与 content 同一批。
+    // 音频书的结果是歌词（落 `chapter.variable["lyric"]`），在线文本书的结果追加到正文。
+    if (cr.subContent.length > 0) {
+      fields.push(new RuleFieldRequest('subContent', cr.subContent, false, true));
+    }
     const batch = await WebBookService.evalFieldsDetailed(
       source, SourceRuntimeStage.CONTENT, base, [body], fields, book, chapter, variables);
     const row: Record<string, string> = batch.rows.length > 0 ? batch.rows[0] : {};
@@ -994,7 +1063,11 @@ export class WebBookService {
       AppLog.put(`规则求值告警 ${source.bookSourceName} content：${batch.errors.join(' | ')}`);
     }
     const parts = WebBookService.stringListOf(row, 'content');
-    const text = WebBookService.purifyContent(parts.join('\n').trim(), base);
+    // 上游 `BookContent.kt:235`：`if (!book.isAudio && !book.isVideo)` 才做 HTML 净化。
+    // 音频书的「正文」是资源地址（mp3/m4a 链接），套 formatKeepImg/decodeEntities 会把
+    // 地址里的 `&` 转义成 `&amp;`、把 `?` 后的参数当文本处理，播不出来。这里按上游跳过净化。
+    const joined: string = parts.join('\n').trim();
+    const text = isAudio ? joined : WebBookService.purifyContent(joined, base);
     const nextUrls: string[] = [];
     const nextParts = WebBookService.stringListOf(row, 'nextContentUrl');
     for (let index = 0; index < nextParts.length; index++) {
@@ -1003,7 +1076,26 @@ export class WebBookService {
         nextUrls.push(resolved);
       }
     }
-    const page: ContentPage = { text: text, nextUrls: nextUrls, base: base };
+    // 上游 `BookContent.kt:141`：`subContent` 求值后若是 http(s) 地址，还要再抓一次拿到真正内容
+    // （歌词源常见「先给一个 txt 地址」的写法）。
+    let lyric: string = '';
+    if (cr.subContent.length > 0) {
+      const rawSub: string = WebBookService.fieldOf(row, 'subContent').trim();
+      if (rawSub.length > 0) {
+        if (rawSub.toLowerCase().startsWith('http')) {
+          try {
+            const fetchedSub = await WebBookService.fetch(source, rawSub, '', 1);
+            lyric = fetchedSub.resp.body.trim();
+          } catch (error) {
+            AppLog.put(`歌词地址抓取失败 ${source.bookSourceName}：` +
+              `${error instanceof Error ? error.message : String(error)}`);
+          }
+        } else {
+          lyric = rawSub;
+        }
+      }
+    }
+    const page: ContentPage = { text: text, nextUrls: nextUrls, base: base, lyric: lyric };
     return page;
   }
 

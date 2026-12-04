@@ -17,6 +17,8 @@
 
 import { Book, BookChapter } from '../model/Book';
 import { ImageSaveProgress, OnlineBookProvider } from '../data/OnlineBookProvider';
+import { EventBus } from '../help/event/EventBusChannel';
+import { UP_DOWNLOAD, UP_DOWNLOAD_STATE } from '../constant/EventBus';
 
 export type DownloadState = 'idle' | 'queued' | 'running' | 'paused' | 'done' | 'failed';
 
@@ -645,12 +647,18 @@ export class ChapterDownloadQueue {
 
   private static publish(): void {
     const listeners = ChapterDownloadQueue.listeners;
+    const snapshot: DownloadSnapshot = ChapterDownloadQueue.snapshot('');
     for (let index = 0; index < listeners.length; index++) {
       try {
-        listeners[index](ChapterDownloadQueue.snapshot(''));
+        listeners[index](snapshot);
       } catch (_) {
       }
     }
+    // 上游 `CacheBookService.kt` 每次队列变化都 `postEvent(EventBus.UP_DOWNLOAD_STATE, ...)`
+    // （下载状态）与 `postEvent(EventBus.UP_DOWNLOAD, ...)`（进度）。本地队列是同一份状态源，
+    // 在这里一并广播，供非订阅 `subscribe()` 的界面（如书架卡片的角标）取用。
+    EventBus.post(UP_DOWNLOAD_STATE, snapshot);
+    EventBus.post(UP_DOWNLOAD, snapshot);
   }
 
   /** 队列里用的书键：与 BookRepository 的 bookUrl 口径一致。 */

@@ -32,6 +32,11 @@ export class ExportBackgroundTask {
   /** 申请失败（无权限 / 系统拒绝）后本次会话不再重试，避免每本书都弹一次失败日志。 */
   private static unavailable: boolean = false;
 
+  /** 是否正在导出（对齐上游 `ExportBookService.isRun`）。 */
+  static isRunning(): boolean {
+    return ExportBackgroundTask.running;
+  }
+
   /** 开始导出：申请 DATA_TRANSFER 长时任务。失败不抛，调用方按前台导出继续。 */
   static async begin(context: Context): Promise<void> {
     if (ExportBackgroundTask.running || ExportBackgroundTask.unavailable) {

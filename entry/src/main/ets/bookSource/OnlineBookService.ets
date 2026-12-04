@@ -7,6 +7,9 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Book, BookChapter } from '../model/Book';
+import { isAudioBook } from '../model/AudioPlay';
+import { AppLog } from '../lib/AppLog';
+import { BookChapterDao } from '../data/dao/BookChapterDao';
 import { ImageProgressListener, OnlineBookProvider } from '../data/OnlineBookProvider';
 import { BookImageService } from './BookImageService';
 import { BookSourceRuntime } from './BookSourceRuntime';
@@ -342,10 +345,27 @@ export class OnlineBookService implements OnlineBookProvider {
     const state = new SourceStageState();
     state.bookVariable = book.variable ?? '';
     state.chapterVariable = chapter.variable ?? '';
-    const raw = await BookSourceRuntime.content(origin, chapter.url, state,
-      book.contentPath ?? '', chapter.title, chapter.index, book.tocHtml ?? '');
+    const audio: boolean = isAudioBook(book);
+    const result = await BookSourceRuntime.contentWithLyric(origin, chapter.url, state,
+      book.contentPath ?? '', chapter.title, chapter.index, book.tocHtml ?? '', audio);
+    const raw: string = result.text;
     if (raw.length === 0) {
       throw new Error('在线正文为空');
+    }
+    // 上游 `BookContent.kt:141`：音频书的 `subContent` 结果写进 `chapter.variable["lyric"]`，
+    // 由 `AudioPlay.contentLoadFinish` 读 `chapter.getVariable("lyric")` 取歌词。
+    // 本地 `BookChapter.variable` 是整串 JSON，所以合进已有键再整串写回。
+    if (audio && result.lyric.length > 0) {
+      const merged: string = OnlineBookService.withLyricVariable(chapter.variable, result.lyric);
+      if (merged !== (chapter.variable ?? '')) {
+        chapter.variable = merged;
+        try {
+          await BookChapterDao.update(this.context, [chapter]);
+        } catch (error) {
+          AppLog.put(`歌词落盘失败 ${chapter.title}：` +
+            `${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
     }
     // ③ 落缓存：对应上游 BookHelp.saveContent/saveText。
     // 批2（:455）：队列被停止后不许再写缓存文件，所以这一句要看 allowCache。
@@ -362,5 +382,28 @@ export class OnlineBookService implements OnlineBookProvider {
     } catch (_) {
     }
     return raw;
+  }
+
+  /**
+   * 把歌词合进章节变量串（上游 `bookChapter.putVariable("lyric", subContent)`）。
+   *
+   * 本地 `BookChapter.variable` 是整串 JSON（与上游 `variable: String?` 同形），
+   * 上游 `putVariable` 是「读整串 → 解析成 map → 放键 → 序列化回串」，
+   * 这里照同一语义做，保留其余键。空串或坏 JSON 当空 map 处理（与上游 `getVariable` 一致）。
+   */
+  private static withLyricVariable(variable: string | undefined, lyric: string): string {
+    const text: string = variable ?? '';
+    let map: Record<string, Object> = {};
+    if (text.length > 0 && text !== 'null') {
+      try {
+        const parsed: Object = JSON.parse(text);
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          map = parsed as Record<string, Object>;
+        }
+      } catch (_) {
+      }
+    }
+    map['lyric'] = lyric;
+    return JSON.stringify(map);
   }
 }

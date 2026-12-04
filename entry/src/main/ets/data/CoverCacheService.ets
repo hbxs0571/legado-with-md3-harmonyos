@@ -3,6 +3,12 @@ import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppLog } from '../lib/AppLog';
 import { BookImageService } from '../bookSource/BookImageService';
+import { COVER_CACHE_VERSION } from '../lib/AppStateKeys';
+
+/** 缓存版本号在 `AppStorage` 里的键，`BookCover` 用 `@StorageProp` 订阅它。 */
+// 键名统一收在 `lib/AppStateKeys.ets`，避免同一字符串两处定义后改一处漏一处。
+// 旧名字 `COVER_CACHE_VERSION_KEY` 保留为对外别名，调用点不必逐个改。
+export const COVER_CACHE_VERSION_KEY: string = COVER_CACHE_VERSION;
 
 /**
  * 封面落盘缓存。
@@ -35,7 +41,8 @@ const ALIAS_PREFIX: string = 'bk_';
 const ALIAS_SUFFIX: string = '.lnk';
 const IMAGE_SUFFIX: string = '.img';
 /** 缓存版本号在 `AppStorage` 里的键，`BookCover` 用 `@StorageProp` 订阅它。 */
-export const COVER_CACHE_VERSION_KEY: string = 'coverCacheVersion';
+// 键名统一收在 `lib/AppStateKeys.ets`，避免同一字符串两处定义后改一处漏一处。
+// 旧名字 `COVER_CACHE_VERSION_KEY` 保留为对外别名，调用点不必逐个改。
 
 export class CoverCacheService {
   /** 上次修剪时间（毫秒），对齐上游 `@Volatile private var lastTrimTime`。 */

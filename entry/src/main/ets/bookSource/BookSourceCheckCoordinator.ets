@@ -14,8 +14,8 @@
 // 本文件负责在 checkOne 里调它、在整批结束时一次性 save。
 //
 // 本地取舍（写在代码里，不藏在报告里）：
-// ①并发度取上游 downloadCacheSettings.threadCount 的等价物——本地没有下载缓存设置，
-//   固定 4 路并发（Entry 单进程 RDB 写入本身串行，再高只会互相排队）。
+// ①并发度对齐上游 `downloadCacheSettings.threadCount`（`BookSourceCheckRepository.kt:50`），
+//   读 `downloadCacheSettings.current().threadCount`，用户可在下载缓存设置里改。
 // ②写回时机：上游逐源 updateSources，本地攒到整批结束一次性 save。本地 save 是整表
 //   DELETE + 逐行 INSERT（904 行），逐源调用会把校验拖成分钟级；代价是校验中途杀进程
 //   会丢本批标记。这条差异写进报告。
@@ -80,8 +80,17 @@ export function defaultCheckOptions(): BookSourceCheckOptions {
 /** 关键字默认值，对齐上游 book_source_check_default_keyword。 */
 export const CHECK_DEFAULT_KEYWORD: string = '我的';
 
-/** 本地并发度（上游是 downloadCacheSettings.threadCount）。 */
-const CHECK_CONCURRENCY: number = 4;
+/**
+ * 并发度：上游 `BookSourceCheckRepository.kt:50`
+ * `downloadCacheSettingsGateway.currentSettings.threadCount.coerceAtLeast(1)`。
+ * 本地同口径取 `downloadCacheSettings.current().threadCount`（默认 16，用户可在
+ * 「下载缓存设置」里改）。此前写死 4 是本地取舍，批4 子步四按上游改回读配置。
+ */
+function checkConcurrency(): number {
+  const configured: number = appContainer().downloadCacheSettings.current().threadCount ?? 1;
+  const usable: number = Number.isFinite(configured) ? Math.floor(configured) : 1;
+  return Math.max(1, usable);
+}
 
 /** 上游 BookSourceCheckStatus.isTerminal 的三态。 */
 function canTerminal(status: BookSourceCheckStatus): boolean {
@@ -217,9 +226,11 @@ export class BookSourceCheckCoordinator {
     BookSourceCheckCoordinator.notify();
 
     const word: string = keyword.trim().length > 0 ? keyword.trim() : CHECK_DEFAULT_KEYWORD;
-    // 固定并发度分批跑。上游用 awaitAll 一次投递全部，这里分批是为了不动 Promise 池。
-    for (let start = 0; start < sourceUrls.length; start += CHECK_CONCURRENCY) {
-      const batch: string[] = sourceUrls.slice(start, start + CHECK_CONCURRENCY);
+    // 并发度读「下载缓存设置 → 线程数」（上游 `threadCount`）。上游用 awaitAll 一次投递全部，
+    // 这里按同一并发度分批跑，是为了不动 Promise 池。
+    const concurrency: number = checkConcurrency();
+    for (let start = 0; start < sourceUrls.length; start += concurrency) {
+      const batch: string[] = sourceUrls.slice(start, start + concurrency);
       const tasks: Promise<void>[] = [];
       for (const url of batch) {
         tasks.push(BookSourceCheckCoordinator.checkOne(url, word, options));

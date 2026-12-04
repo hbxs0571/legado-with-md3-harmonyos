@@ -9,6 +9,7 @@
 import { taskpool } from '@kit.ArkTS';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
+import { TaskHandle, TaskCancelledError } from '../lib/TaskHandle';
 
 /** 一条规则的预览结果：`totalCount` 全书命中数，`chapterTitles` 前 N 条样本。 */
 export interface TocRulePreviewCount {
@@ -172,45 +173,42 @@ export class TocRulePreviewEngine {
    * 当前在跑的扫描任务。上游 `computeChaptersLazy` 用 `lazyComputeJob?.cancel()` 取消上一轮，
    * 这里对应地把 taskpool 任务留住，新一轮起来前先 `cancelActive()`。
    */
-  private static activeTask: taskpool.Task | undefined = undefined;
+  private static activeHandle: TaskHandle<TocRulePreviewCount[]> | undefined = undefined;
 
   /** 取消正在跑的扫描（对齐上游 `lazyComputeJob?.cancel()`）。没有任务时是空操作。 */
   static cancelActive(): void {
-    const running = TocRulePreviewEngine.activeTask;
+    const running = TocRulePreviewEngine.activeHandle;
     if (running === undefined) {
       return;
     }
-    TocRulePreviewEngine.activeTask = undefined;
-    try {
-      taskpool.cancel(running);
-    } catch (error) {
-      // 任务已经结束或已被取消，取消失败无需上报。
-      console.info(`[TocRulePreviewEngine] 取消扫描忽略: ${error}`);
-    }
+    TocRulePreviewEngine.activeHandle = undefined;
+    running.cancel();
   }
 
   static async scan(path: string, encoding: string, patterns: string[]): Promise<TocRulePreviewCount[]> {
     if (path.length === 0 || patterns.length === 0) {
       return [];
     }
+    const task = new taskpool.Task(scanTocPreviewInWorker, path, encoding, patterns,
+      TocRulePreviewEngine.chapterSampleLimit);
+    const handle = TaskHandle.start<TocRulePreviewCount[]>(task);
+    TocRulePreviewEngine.activeHandle = handle;
     try {
-      const task = new taskpool.Task(scanTocPreviewInWorker, path, encoding, patterns,
-        TocRulePreviewEngine.chapterSampleLimit);
-      TocRulePreviewEngine.activeTask = task;
-      try {
-        const value = await taskpool.execute(task);
-        return value as TocRulePreviewCount[];
-      } finally {
-        // 只有还是自己这一轮时才清空，避免把后起任务的引用擦掉。
-        if (TocRulePreviewEngine.activeTask === task) {
-          TocRulePreviewEngine.activeTask = undefined;
-        }
-      }
+      return await handle.await();
     } catch (error) {
-      // 被 cancelActive() 取消时 taskpool 会以异常结束，这里按「没有结果」返回，
-      // 调用方靠自己的序号判断要不要丢弃，不会把空数组当成 0 章写回。
+      // 被 cancelActive() 取消时按「没有结果」返回，调用方靠自己的序号判断要不要丢弃，
+      // 不会把空数组当成 0 章写回（对齐上游协程取消不当作错误）。
+      if (error instanceof TaskCancelledError) {
+        console.info('[TocRulePreviewEngine] 目录规则预览扫描已取消');
+        return [];
+      }
       console.info(`[TocRulePreviewEngine] 目录规则预览扫描未完成: ${error}`);
       return [];
+    } finally {
+      // 只有还是自己这一轮时才清空，避免把后起任务的引用擦掉。
+      if (TocRulePreviewEngine.activeHandle === handle) {
+        TocRulePreviewEngine.activeHandle = undefined;
+      }
     }
   }
 }

@@ -15,9 +15,10 @@
  * `PlayerChapterUi` 复用 `pages/ReadAloudPlayerPage.ets:45` 的 `PlayerChapterRow`
  * （字段同名同义），与 `ReadAloudPlayerContract.ets` 保持同一个类型。
  *
- * 本地没有音频播放引擎（`grep AudioPlay` 全仓只命中本契约与
- * `di/gateway/PlaybackCapsuleGatewayImpl.ets`），所以这份契约当前没有 ViewModel 消费；
- * 它照上游写全，是为了页面移植时状态形状已经就位，而不是伪造一个能播的实现。
+ * 播放引擎已落地（批4）：`model/AudioPlay.ets`（上游 `model/AudioPlay.kt` 481 行移植）+
+ * `background/AudioPlayService.ets`（上游 `service/AudioPlayService.kt` 755 行移植，
+ * 鸿蒙侧用 AVPlayer 替代 ExoPlayer）。这份契约目前仍没有 ViewModel 消费——播放页
+ * 尚未接线，状态形状按上游写全，接线时直接复用。
  */
 import { PlayerChapterRow } from '../../pages/ReadAloudPlayerPage';
 
@@ -173,14 +174,41 @@ export function audioPlayIsPlaying(state: AudioPlayUiState): boolean {
   return state.status === PlayStatus.PLAY;
 }
 
-/** 上游 `AudioPlayContract.kt:61-88 AudioPlayIntent`（26 支）。 */
-export type AudioPlayIntentKind =
-  'Init' | 'Refresh' | 'TogglePlay' | 'Stop' | 'PreviousChapter' | 'NextChapter' |
-  'SelectChapter' | 'SeekTo' | 'ChangePlayMode' | 'SetSpeed' | 'SetTimer' |
-  'SetOpenCredits' | 'SetCloseCredits' | 'SetAudioGain' | 'CycleBgMode' |
-  'SetCoverRatio' | 'OpenSheet' | 'DismissSheet' | 'ChangeSource' | 'Login' |
-  'CopyPlayUrl' | 'EditSource' | 'ToggleWakeLock' | 'ToggleMediaControl' |
-  'SourceEdited' | 'BackPressed';
+/**
+ * 上游 `AudioPlayContract.kt:61-88 AudioPlayIntent`（26 支）。
+ *
+ * 这里用 enum 而不是字符串字面量联合：ArkTS 里字面量联合类型只能当类型用，
+ * `switch (intent.kind) { case AudioPlayIntentKind.Init: … }` 会报
+ * `only refers to a type, but is being used as a value here`。
+ */
+export enum AudioPlayIntentKind {
+  Init = 'Init',
+  Refresh = 'Refresh',
+  TogglePlay = 'TogglePlay',
+  Stop = 'Stop',
+  PreviousChapter = 'PreviousChapter',
+  NextChapter = 'NextChapter',
+  SelectChapter = 'SelectChapter',
+  SeekTo = 'SeekTo',
+  ChangePlayMode = 'ChangePlayMode',
+  SetSpeed = 'SetSpeed',
+  SetTimer = 'SetTimer',
+  SetOpenCredits = 'SetOpenCredits',
+  SetCloseCredits = 'SetCloseCredits',
+  SetAudioGain = 'SetAudioGain',
+  CycleBgMode = 'CycleBgMode',
+  SetCoverRatio = 'SetCoverRatio',
+  OpenSheet = 'OpenSheet',
+  DismissSheet = 'DismissSheet',
+  ChangeSource = 'ChangeSource',
+  Login = 'Login',
+  CopyPlayUrl = 'CopyPlayUrl',
+  EditSource = 'EditSource',
+  ToggleWakeLock = 'ToggleWakeLock',
+  ToggleMediaControl = 'ToggleMediaControl',
+  SourceEdited = 'SourceEdited',
+  BackPressed = 'BackPressed'
+}
 
 export interface AudioPlayIntent {
   kind: AudioPlayIntentKind;
@@ -210,128 +238,128 @@ function audioPlayIntent(kind: AudioPlayIntentKind): AudioPlayIntent {
 }
 
 export function audioPlayIntentInit(bookUrl: string, inBookshelf: boolean): AudioPlayIntent {
-  const it = audioPlayIntent('Init');
+  const it = audioPlayIntent(AudioPlayIntentKind.Init);
   it.textValue = bookUrl;
   it.boolValue = inBookshelf;
   return it;
 }
 
 export function audioPlayIntentRefresh(): AudioPlayIntent {
-  return audioPlayIntent('Refresh');
+  return audioPlayIntent(AudioPlayIntentKind.Refresh);
 }
 
 export function audioPlayIntentTogglePlay(): AudioPlayIntent {
-  return audioPlayIntent('TogglePlay');
+  return audioPlayIntent(AudioPlayIntentKind.TogglePlay);
 }
 
 export function audioPlayIntentStop(): AudioPlayIntent {
-  return audioPlayIntent('Stop');
+  return audioPlayIntent(AudioPlayIntentKind.Stop);
 }
 
 export function audioPlayIntentPreviousChapter(): AudioPlayIntent {
-  return audioPlayIntent('PreviousChapter');
+  return audioPlayIntent(AudioPlayIntentKind.PreviousChapter);
 }
 
 export function audioPlayIntentNextChapter(): AudioPlayIntent {
-  return audioPlayIntent('NextChapter');
+  return audioPlayIntent(AudioPlayIntentKind.NextChapter);
 }
 
 export function audioPlayIntentSelectChapter(index: number): AudioPlayIntent {
-  const it = audioPlayIntent('SelectChapter');
+  const it = audioPlayIntent(AudioPlayIntentKind.SelectChapter);
   it.numberValue = index;
   return it;
 }
 
 export function audioPlayIntentSeekTo(positionMs: number): AudioPlayIntent {
-  const it = audioPlayIntent('SeekTo');
+  const it = audioPlayIntent(AudioPlayIntentKind.SeekTo);
   it.numberValue = positionMs;
   return it;
 }
 
 export function audioPlayIntentChangePlayMode(): AudioPlayIntent {
-  return audioPlayIntent('ChangePlayMode');
+  return audioPlayIntent(AudioPlayIntentKind.ChangePlayMode);
 }
 
 export function audioPlayIntentSetSpeed(value: number): AudioPlayIntent {
-  const it = audioPlayIntent('SetSpeed');
+  const it = audioPlayIntent(AudioPlayIntentKind.SetSpeed);
   it.speedValue = value;
   return it;
 }
 
 export function audioPlayIntentSetTimer(minutes: number): AudioPlayIntent {
-  const it = audioPlayIntent('SetTimer');
+  const it = audioPlayIntent(AudioPlayIntentKind.SetTimer);
   it.numberValue = minutes;
   return it;
 }
 
 export function audioPlayIntentSetOpenCredits(seconds: number): AudioPlayIntent {
-  const it = audioPlayIntent('SetOpenCredits');
+  const it = audioPlayIntent(AudioPlayIntentKind.SetOpenCredits);
   it.numberValue = seconds;
   return it;
 }
 
 export function audioPlayIntentSetCloseCredits(seconds: number): AudioPlayIntent {
-  const it = audioPlayIntent('SetCloseCredits');
+  const it = audioPlayIntent(AudioPlayIntentKind.SetCloseCredits);
   it.numberValue = seconds;
   return it;
 }
 
 export function audioPlayIntentSetAudioGain(gainMb: number): AudioPlayIntent {
-  const it = audioPlayIntent('SetAudioGain');
+  const it = audioPlayIntent(AudioPlayIntentKind.SetAudioGain);
   it.numberValue = gainMb;
   return it;
 }
 
 export function audioPlayIntentCycleBgMode(): AudioPlayIntent {
-  return audioPlayIntent('CycleBgMode');
+  return audioPlayIntent(AudioPlayIntentKind.CycleBgMode);
 }
 
 export function audioPlayIntentSetCoverRatio(value: number): AudioPlayIntent {
-  const it = audioPlayIntent('SetCoverRatio');
+  const it = audioPlayIntent(AudioPlayIntentKind.SetCoverRatio);
   it.numberValue = value;
   return it;
 }
 
 export function audioPlayIntentOpenSheet(sheet: AudioPlaySheet): AudioPlayIntent {
-  const it = audioPlayIntent('OpenSheet');
+  const it = audioPlayIntent(AudioPlayIntentKind.OpenSheet);
   it.sheet = sheet;
   return it;
 }
 
 export function audioPlayIntentDismissSheet(): AudioPlayIntent {
-  return audioPlayIntent('DismissSheet');
+  return audioPlayIntent(AudioPlayIntentKind.DismissSheet);
 }
 
 export function audioPlayIntentChangeSource(): AudioPlayIntent {
-  return audioPlayIntent('ChangeSource');
+  return audioPlayIntent(AudioPlayIntentKind.ChangeSource);
 }
 
 export function audioPlayIntentLogin(): AudioPlayIntent {
-  return audioPlayIntent('Login');
+  return audioPlayIntent(AudioPlayIntentKind.Login);
 }
 
 export function audioPlayIntentCopyPlayUrl(): AudioPlayIntent {
-  return audioPlayIntent('CopyPlayUrl');
+  return audioPlayIntent(AudioPlayIntentKind.CopyPlayUrl);
 }
 
 export function audioPlayIntentEditSource(): AudioPlayIntent {
-  return audioPlayIntent('EditSource');
+  return audioPlayIntent(AudioPlayIntentKind.EditSource);
 }
 
 export function audioPlayIntentToggleWakeLock(): AudioPlayIntent {
-  return audioPlayIntent('ToggleWakeLock');
+  return audioPlayIntent(AudioPlayIntentKind.ToggleWakeLock);
 }
 
 export function audioPlayIntentToggleMediaControl(): AudioPlayIntent {
-  return audioPlayIntent('ToggleMediaControl');
+  return audioPlayIntent(AudioPlayIntentKind.ToggleMediaControl);
 }
 
 export function audioPlayIntentSourceEdited(): AudioPlayIntent {
-  return audioPlayIntent('SourceEdited');
+  return audioPlayIntent(AudioPlayIntentKind.SourceEdited);
 }
 
 export function audioPlayIntentBackPressed(): AudioPlayIntent {
-  return audioPlayIntent('BackPressed');
+  return audioPlayIntent(AudioPlayIntentKind.BackPressed);
 }
 
 /** 上游 `AudioPlayContract.kt:90-98 AudioPlayEffect`（7 支）。 */

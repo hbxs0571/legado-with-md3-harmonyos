@@ -498,6 +498,15 @@ export class ContentRule {
   sourceRegex: string = '';
   /** Dedicated media-address rule of an audio source; preferred over `content` when present. */
   audioUrl: string = '';
+  /**
+   * Sub-content rule (upstream `ContentRule.subContent`, `Book.ts:493-506` 之外的一项).
+   *
+   * Upstream `BookContent.kt:141` evaluates it in the content stage: for an audio book the
+   * result is the lyric and is stored into `chapter.variable["lyric"]`; for an online text
+   * book it is appended to the body. The engine previously had no field for it, so
+   * `LegadoSourceMapper` silently dropped the rule and audio lyrics were never resolved.
+   */
+  subContent: string = '';
   nextContentUrl: string = '';
   replaceRegex: string = '';
   imageDecode: string = '';

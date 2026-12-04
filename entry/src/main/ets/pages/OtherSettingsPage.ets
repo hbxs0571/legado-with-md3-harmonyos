@@ -17,6 +17,7 @@ import { OtherSettingsRepository, OtherSettings, DEFAULT_OTHER_SETTINGS, copyOth
 import { AppLocaleRepository, APP_LANGUAGE_VALUES, appLanguageLabel } from '../lib/AppLocaleRepository';
 import { HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { WebService } from '../background/WebService';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const OTHER_SETTINGS_MENU_WIDTH: number = 260;
@@ -222,10 +223,20 @@ export struct OtherSettingsPage {
     const value = parseInt(text, 10);
     const port = (isNaN(value) || value < 1 || value > 65535)
       ? DEFAULT_OTHER_SETTINGS.webPort : value;
+    const previous: number = this.otherSettings.webPort;
     const next: OtherSettings = copyOtherSettings(this.otherSettings);
     next.webPort = port;
     this.otherSettings = next;
     this.saveOtherSettings();
+    // 上游 `OtherConfigRouteScreen.kt:58-63` 的 `OtherConfigEffect.RestartWebService`：
+    // 端口变了且服务正在跑，就 stop 再 start，让监听端口跟着换。
+    if (port !== previous && WebService.isRun()) {
+      WebService.stop()
+        .then((): Promise<boolean> => WebService.start(port))
+        .catch((error: Error) => {
+          this.onUnavailableAction(`重启 Web 服务失败：${error.message}`);
+        });
+    }
   }
 
   /** 「记录日志」开关：写回偏好（上游 PreferKey.recordLog），AppLog.putDebug 按它门控。 */

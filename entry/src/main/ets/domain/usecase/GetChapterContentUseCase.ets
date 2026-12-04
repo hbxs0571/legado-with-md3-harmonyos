@@ -41,6 +41,7 @@ import { WebBookService } from '../../bookSource/WebBookService';
 import { ChapterLike, getDurChapter } from '../../bookSource/ChangeSourceProgress';
 import { RemoteChapter, SourceStageState } from '../../bookSource/SourceModels';
 import { Book, BookChapter } from '../../model/Book';
+import { isAudioBook } from '../../model/AudioPlay';
 
 /** 上游 `Pair<List<BookChapter>, BookSource>` 的本地形状。 */
 export interface TocAndSource {
@@ -108,8 +109,12 @@ export class GetChapterContentUseCase {
       throw new Error('书源不存在');
     }
     const bookUrl = this.bookUrlOf(book);
+    // 上游 `BookContent.kt:141/235`：音频书的正文是资源地址、歌词在 `subContent`，
+    // 既不能净化也不能当正文追加。本地 `getContent` 返回字符串，歌词落盘由
+    // `OnlineBookService` 负责；这条直连路径只按书类型决定是否净化与追加副文。
     return await WebBookService.getContent(src, chapter.url, nextChapterUrl, bookUrl,
-      chapter.title, chapter.index, contentState, book.tocHtml !== undefined ? book.tocHtml : '');
+      chapter.title, chapter.index, contentState, book.tocHtml !== undefined ? book.tocHtml : '',
+      isAudioBook(book));
   }
 
   /**

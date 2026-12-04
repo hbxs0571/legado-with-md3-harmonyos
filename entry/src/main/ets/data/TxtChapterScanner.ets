@@ -1,5 +1,6 @@
 import { taskpool, util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
+import { TaskHandle } from '../lib/TaskHandle';
 
 /**
  * TXT 目录流式扫描器（worker 版）。
@@ -663,13 +664,42 @@ export function scanTextChaptersInWorker(request: TxtScanRequest): ChapterScanRe
  */
 export class TxtChapterScanner {
   /**
+   * 当前在跑的扫描任务。
+   *
+   * 上游 `TextFile.analyze()` 跑在 `BaseViewModel.execute {}` 里（`Dispatchers.IO`），
+   * 换书 / 离开导入页时随 `viewModelScope` 一起取消；本地留住句柄，供 `cancelActive()` 用。
+   */
+  private static activeHandle: TaskHandle<ChapterScanResult> | undefined = undefined;
+
+  /**
    * 扫出全书章节。结果与 `BookRepository.splitChapters` 逐项相等。
+   *
+   * 可取消：换书或离开导入页时调 `cancelActive()`，本方法以 `TaskCancelledError` reject，
+   * 调用方据此静默退出（对齐上游「协程取消不当作错误」的语义）。
    *
    * @param request 扫描参数（路径、编码、正则源码、阈值），不含正文本身。
    */
   static async scan(request: TxtScanRequest): Promise<ChapterScanResult> {
     const task = new taskpool.Task(scanTextChaptersInWorker, request);
-    const value = await taskpool.execute(task);
-    return value as ChapterScanResult;
+    const handle = TaskHandle.start<ChapterScanResult>(task);
+    TxtChapterScanner.activeHandle = handle;
+    try {
+      return await handle.await();
+    } finally {
+      // 只有还是自己这一轮时才清空，避免把后起任务的引用擦掉。
+      if (TxtChapterScanner.activeHandle === handle) {
+        TxtChapterScanner.activeHandle = undefined;
+      }
+    }
+  }
+
+  /** 取消正在跑的扫描。没有任务时是空操作（对齐上游 `job?.cancel()`）。 */
+  static cancelActive(): void {
+    const running = TxtChapterScanner.activeHandle;
+    if (running === undefined) {
+      return;
+    }
+    TxtChapterScanner.activeHandle = undefined;
+    running.cancel();
   }
 }

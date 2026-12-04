@@ -272,6 +272,17 @@ export interface Book {
    * 已知字段（delTag / originFileName / sourceSize）后再落库，避免丢未知键。
    */
   variable?: string;
+  /**
+   * 音频片头跳过秒数（上游 `Book.config.openCredits`，`data/entities/Book.kt:500`）。
+   * 只在「从头播放」时生效，见上游 `AudioPlayService.kt:262-265`。
+   */
+  openCredits?: number;
+  /** 音频片尾跳过秒数（上游 `Book.config.closeCredits`，`Book.kt:501`）。 */
+  closeCredits?: number;
+  /** 音频播放模式（上游 `Book.config.playMode`，`Book.kt:502`），取值见 `AudioPlayMode`。 */
+  playMode?: number;
+  /** 音频增益 mB（上游 `Book.config.audioGain`，`Book.kt:503`），范围 -6000..6000。 */
+  audioGain?: number;
 }
 
 /**

@@ -127,8 +127,17 @@ const SEARCH_PAGE_GROUP_PATTERN: RegExp = /<[^<>]+>/;
 
 /** 上游 `class SearchBooksUseCase(gateway: BookSearchGateway)`。 */
 export class SearchBooksUseCase {
-  /** 并发上限：904 条源全并发会打爆模拟器网络栈，取 8（对齐任务书 7.2）。 */
-  private static readonly CONCURRENCY: number = 8;
+  /**
+   * 并发上限：上游 `SearchViewModel.kt:651` 传
+   * `downloadCacheSettingsGateway.currentSettings.threadCount` 给搜索，
+   * 由 `WebBook.searchBookAwait` 里的 `Semaphore` 限流。本地同口径读该设置，
+   * 不再写死 8。
+   */
+  private static concurrency(): number {
+    const configured: number = appContainer().downloadCacheSettings.current().threadCount ?? 1;
+    const usable: number = Number.isFinite(configured) ? Math.floor(configured) : 1;
+    return Math.max(1, usable);
+  }
 
   /**
    * 上游 `BookSource.supportsSearchPage()`（SearchBooksUseCase.kt:381-391）：
@@ -207,7 +216,7 @@ export class SearchBooksUseCase {
       }
     };
 
-    const workerCount = Math.min(SearchBooksUseCase.CONCURRENCY, candidates.length);
+    const workerCount = Math.min(SearchBooksUseCase.concurrency(), candidates.length);
     const workers: Promise<void>[] = [];
     for (let i = 0; i < workerCount; i++) { workers.push(worker()); }
     await Promise.all(workers);

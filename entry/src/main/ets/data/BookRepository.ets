@@ -86,6 +86,16 @@ interface StoredReadConfig {
    * undefined = 跟随全局 `webtoonSidePaddingDp`。
    */
   webtoonSidePaddingDp?: number;
+  /**
+   * 音频片头/片尾跳过秒数与播放模式、增益（上游 `Book.config` 的
+   * `openCredits`/`closeCredits`/`playMode`/`audioGain`，`Book.kt:500-503`）。
+   * 上游 `ReadConfig` 是整块 JSON 落在 books.readConfig 列，本地同一列，
+   * 所以这四项也随阅读配置一起存，不新开列。
+   */
+  openCredits?: number;
+  closeCredits?: number;
+  playMode?: number;
+  audioGain?: number;
 }
 
 interface ChapterTextRange {
@@ -665,6 +675,12 @@ export class BookRepository {
       dailyChapters: book.dailyChapters,
       mangaScrollMode: book.mangaScrollMode,
       webtoonSidePaddingDp: book.webtoonSidePaddingDp,
+      // 有声书四项：copyBook 漏字段会让「改倍速/增益/片头」在下次读回时丢，
+      // 与 P3-E 在线字段同一类问题。
+      openCredits: book.openCredits,
+      closeCredits: book.closeCredits,
+      playMode: book.playMode,
+      audioGain: book.audioGain,
       reSegment: book.reSegment,
       charset: book.charset,
       description: book.description,
@@ -1292,6 +1308,11 @@ private copyWithCover(book: Book, coverUri: string | undefined, customCoverUri: 
       dailyChapters: config.dailyChapters,
       mangaScrollMode: config.mangaScrollMode,
       webtoonSidePaddingDp: config.webtoonSidePaddingDp,
+      // 有声书四项：上游 ReadConfig 默认全 0（Book.kt:500-503）。
+      openCredits: config.openCredits ?? 0,
+      closeCredits: config.closeCredits ?? 0,
+      playMode: config.playMode ?? 0,
+      audioGain: config.audioGain ?? 0,
       reSegment: config.reSegment === true,
       // 上游默认 true，所以只有显式 false 才算关；undefined 按开处理（Book.kt:485）。
       splitLongChapter: config.splitLongChapter !== false,
@@ -1671,6 +1692,27 @@ saveImportedBooks(context: Context, books: Book[]): Promise<void> {
         }
         throw new Error('本地书架数据保存失败');
       }
+    });
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    return operation;
+  }
+
+  /**
+   * 整本写回一本书的元数据行（上游 `book.update()`，Room 的 `@Update` 整行覆盖）。
+   *
+   * 为什么需要它：有声书播放会改 `chapterIndex` / `chapterProgress` / `lastChapter` /
+   * `durChapterTime` / `playMode` / `audioGain` / `openCredits` / `closeCredits` 这些字段，
+   * 上游在 `AudioPlay.saveRead()` 里直接 `book.update()` 落库；本地原先只有
+   * `saveImportedBooks`（走 insert）与 `BookDao.upReadProgress`（只更四列），
+   * 没有「整行按 bookUrl 覆盖」的入口，`AudioPlay` 与阅读页都缺这一条。
+   *
+   * 走 `BookDao.update` 而不是 `insert`：insert 是 `insert or replace` 语义，
+   * 会把没写进 ValuesBucket 的列重置为默认值；update 只覆盖 `toBookEntity` 给出的列。
+   */
+  async updateBook(context: Context, book: Book): Promise<void> {
+    if (!this.isPersistableBook(book)) { return; }
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      await BookDao.update(context, [this.toBookEntity(book)]);
     });
     this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
     return operation;
@@ -2081,7 +2123,13 @@ saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       reverseToc: book.reverseToc === true ? true : undefined,
       // undefined 时 JSON.stringify 丢掉该键，正好表达上游「null = 跟随全局」。
       mangaScrollMode: book.mangaScrollMode,
-      webtoonSidePaddingDp: book.webtoonSidePaddingDp
+      webtoonSidePaddingDp: book.webtoonSidePaddingDp,
+      // 有声书四项（上游 Book.config 同名字段）。undefined 时 JSON.stringify 丢键，
+      // 读回时按 0 处理，与上游 ReadConfig 默认值一致（Book.kt:500-503）。
+      openCredits: book.openCredits,
+      closeCredits: book.closeCredits,
+      playMode: book.playMode,
+      audioGain: book.audioGain
     };
     const totalChapterNum = Number(book.chapterCount ?? '0');
     const lastChapter = book.lastChapter.length > 0 ? book.lastChapter : null;

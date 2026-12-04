@@ -56,6 +56,14 @@ export enum AppRoute {
    * `onNavigateToRemoteImport = { onNavigateToRoute(MainRouteImportRemote) }`）。
    * 入口是书架「更多」菜单第一项「远程书籍」（BookshelfScreen.kt:695）。
    */
-  REMOTE_BOOK = 'remoteBook'
+  REMOTE_BOOK = 'remoteBook',
+  /**
+   * 有声书播放页（上游 `MainRouteAudioPlay`，`MainIntent.kt:257` /
+   * `MainActivity.createAudioPlayIntent`）。
+   *
+   * 入口是「书架上点开一本音频书」（上游 `ContextExtensions.kt:77/96`、
+   * `FragmentExtensions.kt:60`：`book.isAudio -> createAudioPlayIntent`）。
+   */
+  AUDIO_PLAY = 'audioPlay'
 }
 

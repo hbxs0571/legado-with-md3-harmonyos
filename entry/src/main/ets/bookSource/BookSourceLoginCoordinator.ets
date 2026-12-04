@@ -11,6 +11,7 @@ import {
   BookSourceLoginItem,
   BookSourceStageWebRuntime,
   StageWebRuntimeRequest,
+  StageWebRuntimeResult,
   SourceRuntimeStage,
   CookieStore
 } from '@legado/sourceengine';
@@ -20,6 +21,7 @@ import { BookSource } from '../model/BookSource';
 import { AppLog } from '../lib/AppLog';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { appContainer } from '../di/AppContainer';
+import { postBookSourceRefreshEvents } from './BookSourceRefreshEvents';
 
 /** 登录准备结果：决定 UI 走表单还是 WebView。 */
 export interface LoginPrepare {
@@ -126,6 +128,7 @@ export class BookSourceLoginCoordinator {
       const result = await BookSourceStageWebRuntime.get().execute(req);
       resultValue = result.value || '';
       errorMessage = result.errorMessage || '';
+      BookSourceLoginCoordinator.postRefreshEvents(result);
     } catch (error) {
       return BookSourceLoginCoordinator.fail('登录脚本执行失败：' +
         (error instanceof Error ? error.message : String(error)));
@@ -160,10 +163,24 @@ export class BookSourceLoginCoordinator {
     req.ownerId = 'login-action:' + sourceUrl;
     try {
       const result = await BookSourceStageWebRuntime.get().execute(req);
+      BookSourceLoginCoordinator.postRefreshEvents(result);
       return result.errorMessage || result.value || result.toastMessage || '操作已执行';
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
+  }
+
+  /**
+   * 把登录脚本里 `java.refreshBookInfo()` / `java.refreshBookToc()` / `java.refreshContent()`
+   * 的调用翻成 EventBus 事件。
+   *
+   * 对齐上游 `ui/login/SourceLoginJsExtensions.kt:61/65/69`：三个 JS 桥方法各自
+   * `postEvent(EventBus.REFRESH_BOOK_*, true)`，接收方是书详情页（`BookInfoViewModel.kt:194/201`）
+   * 与阅读页（`ReadBookViewModel.kt:1873`）。注入脚本在 WebView 里发不了事件，引擎只把动作
+   * 置成标志位回传，宿主在这里补发。
+   */
+  private static postRefreshEvents(result: StageWebRuntimeResult): void {
+    postBookSourceRefreshEvents(result);
   }
 
   /**

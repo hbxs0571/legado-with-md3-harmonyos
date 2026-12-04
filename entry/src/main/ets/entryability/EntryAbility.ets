@@ -15,8 +15,16 @@ import { BookSourceRuntimePersistenceImpl } from '../bookSource/BookSourceRuntim
 import { OnlineBookService } from '../bookSource/OnlineBookService';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { CrashHandler } from '../lib/CrashHandler';
+import { AppVisibility } from '../lib/AppVisibility';
 import { appContainer } from '../di/AppContainer';
 import { setAppContext } from '../di/AppContext';
+import { EventBus } from '../help/event/EventBusChannel';
+import {
+  APP_AUTO_BACKUP,
+  APP_EXIT_REQUEST,
+  APP_PAUSE_READ_SESSION,
+  APP_RESUME_READ_SESSION
+} from '../constant/AppLifecycleEvents';
 
 /**
  * 系统栏底色：全屏布局下恒透明。
@@ -123,16 +131,20 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
-    this.context.eventHub.emit('pauseReadSession');
+    // 上游 `LifecycleHelp` 用 ActivityLifecycleCallbacks 数 started 的 Activity，
+    // 归零即应用不可见；本地等价物就是 UIAbility 的 onBackground（批4 子步三）。
+    AppVisibility.setVisible(false);
+    EventBus.post(APP_PAUSE_READ_SESSION, true);
     // 每日自动备份：上游在 MainActivity.onDestroy 与阅读页 onPause 都调 Backup.autoBack，
     // 退到后台是这两处的公共点。是否真要备份由监听方按「距上次超过 1 天」自行判断。
-    this.context.eventHub.emit('autoBackup');
+    EventBus.post(APP_AUTO_BACKUP, true);
     // 「离开应用前有效」档：grace=0 立即锁、grace>0 记时间戳，回前台按宽限期判定（批5，对齐上游 PrivateUnlockScope.UntilBackground）。
     appContainer().privateAccess.onBackground();
   }
 
   onForeground(): void {
-    this.context.eventHub.emit('resumeReadSession');
+    AppVisibility.setVisible(true);
+    EventBus.post(APP_RESUME_READ_SESSION, true);
     // 回前台检查宽限期是否已过，过了就回锁定态。
     appContainer().privateAccess.onForeground();
   }
@@ -141,12 +153,14 @@ export default class EntryAbility extends UIAbility {
     // 上游 `MainActivity.kt:1208-1215 onDestroy()` 在退出应用时再调一次 `Backup.autoBack(this)`。
     // 这里同样发一次事件：退到后台时通常已经发过一次，重复触发会被「距上次超过 1 天」的判断挡掉，
     // 但如果用户是直接从后台划掉进程（onBackground 之后没再回前台），这是唯一能补上的一次机会。
-    this.context.eventHub.emit('pauseReadSession');
-    this.context.eventHub.emit('autoBackup');
+    EventBus.post(APP_PAUSE_READ_SESSION, true);
+    EventBus.post(APP_AUTO_BACKUP, true);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    this.context.eventHub.on('exitApplication', () => {
+    // 页面发「退出应用」请求，宿主在这里真正退出。上游 `utils/ContextExtensions.kt:266` 是
+    // 直接 `exitProcess(0)`，鸿蒙侧页面拿不到 UIAbility，只能发事件由这里终止。
+    EventBus.observe(APP_EXIT_REQUEST, () => {
       this.context.terminateSelf().catch(() => {});
     });
     try {

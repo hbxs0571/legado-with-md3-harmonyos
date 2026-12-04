@@ -4,6 +4,8 @@ import { wantAgent, Want, common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { ReadAloudState } from './SystemTtsPlayer';
+import { EventBus } from '../help/event/EventBusChannel';
+import { ALOUD_STATE } from '../constant/EventBus';
 
 /** 朗读常驻通知的固定 id（更新同一条而不是堆叠）。 */
 const NOTIFICATION_ID: number = 9001;
@@ -34,19 +36,6 @@ export interface ReadAloudControlHandlers {
    * 避免在公共场合突然放声。
    */
   onAudioBecomingNoisy: () => void;
-}
-
-/**
- * 上游 `ReadAloudOverlayWindow.kt:284-291` 的 `shouldShowExternalCapsule`：
- * 悬浮胶囊只在「开关开着 + 应用不在前台 + 有悬浮权限 + 当前播放源就是本应用」时显示。
- *
- * 本地没有跨应用悬浮窗（鸿蒙的 `window.createWindow` 只能在本应用窗口栈里画），
- * 这个纯函数保留下来是给「应用内胶囊是否显示」用的：`appVisible` 恒真时恒为假，
- * 与上游「前台不画悬浮胶囊」一致。
- */
-export function shouldShowExternalCapsule(enabled: boolean, appVisible: boolean,
-  permissionGranted: boolean, ownerSource: string | null, selectedSource: string | null): boolean {
-  return enabled && !appVisible && permissionGranted && ownerSource === selectedSource;
 }
 
 export class ReadAloudBackgroundTask {
@@ -106,6 +95,10 @@ export class ReadAloudBackgroundTask {
 
   /** 播放状态同步到 AVSession 控制条：播放/暂停/停止。 */
   static async updateState(state: ReadAloudState): Promise<void> {
+    // 上游 `BaseReadAloudService.kt:385/743/766` 三处 `postEvent(EventBus.ALOUD_STATE, Status.*)`：
+    // 停止/播放/暂停各发一次。本地 AVSession 是唯一的「播放状态」出口，在这里一并广播，
+    // 供胶囊、播放页等不直接持有播放器的界面取用。
+    EventBus.post(ALOUD_STATE, state);
     const session = ReadAloudBackgroundTask.session;
     if (session === null) {
       return;

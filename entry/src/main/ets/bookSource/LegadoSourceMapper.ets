@@ -91,8 +91,10 @@ export class LegadoSourceMapper {
 
     const rc = LegadoSourceMapper.ruleObject(local.ruleContent);
     LegadoSourceMapper.copyRule(src.contentRule, rc,
-      ['content', 'title', 'sourceRegex', 'replaceRegex', 'imageDecode', 'imageStyle', 'payAction', 'nextContentUrl']);
-    // subContent / webJs / callBackJs 引擎无，静默跳过。
+      ['content', 'title', 'sourceRegex', 'replaceRegex', 'imageDecode', 'imageStyle', 'payAction', 'nextContentUrl',
+        // 批4：引擎 ContentRule 补 subContent 后，音频书歌词规则不再静默丢。
+        'subContent']);
+    // webJs / callBackJs 引擎无，静默跳过。
 
     // ruleReview：引擎没有 ReviewRule 类，整块跳过。
     // coverDecodeJs / exploreScreen / homepageModules：引擎无对应字段，跳过。

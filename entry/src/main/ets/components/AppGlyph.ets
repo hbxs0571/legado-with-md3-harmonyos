@@ -1,4 +1,4 @@
-export type AppGlyphName = 'home' | 'bookshelf' | 'discover' | 'subscription' | 'profile' | 'search' | 'searchPrecisionOn' | 'searchPrecisionOff' | 'more' | 'settings' | 'swap' | 'add' | 'remove' | 'login' | 'goal' | 'book' | 'bookmark' | 'cloud' | 'cloudSync' | 'cloudUpload' | 'cloudDownload' | 'edit' | 'pencil' | 'delete' | 'share' | 'star' | 'ruleSubscription' | 'favoriteStar' | 'navHomeFilled' | 'navHomeOutlined' | 'navBookshelfFilled' | 'navBookshelfOutlined' | 'navExploreFilled' | 'navExploreOutlined' | 'navRss' | 'navProfileFilled' | 'navProfileOutlined' | 'profileWeb' | 'profileSource' | 'profileFindReplace' | 'profileRule' | 'profileSell' | 'profileAutoAwesome' | 'profileSettings' | 'profileBookmark' | 'profileHistory' | 'profileDownload' | 'profileFolder' | 'profileInfo' | 'profileExitToApp' | 'profileClose' | 'profileNoteAdd' | 'profileContentPaste' | 'profileRunningWithErrors' | 'profileSave' | 'profileCheck' | 'lock' | 'profileExpandMore' | 'keyboardArrowRight' | 'profileTimeline' | 'profileFilterAlt' | 'menuOpen' | 'profileRefresh' | 'selectAll' | 'clock' | 'accessTime' | 'chart' | 'folder' | 'tag' | 'label' | 'list' | 'download' | 'info' | 'sparkles' | 'logout' | 'web' | 'locate' | 'arrowForward' | 'wifi' | 'grid' | 'carousel' | 'link' | 'uploadFile' | 'shuffle' | 'group' | 'brightness_medium' | 'light_mode' | 'dark_mode' | 'visibility' | 'visibilityOff' | 'bugReport' | 'clearAll' | 'deleteSweep' | 'playArrow' | 'stop' | 'replay' | 'unfoldMore' | 'verticalAlignTop' | 'verticalAlignBottom' | 'recordVoiceOver' | 'playlistAdd' | 'tune' | 'folderOpen' | 'pause';
+export type AppGlyphName = 'home' | 'bookshelf' | 'discover' | 'subscription' | 'profile' | 'search' | 'searchPrecisionOn' | 'searchPrecisionOff' | 'more' | 'settings' | 'swap' | 'add' | 'remove' | 'login' | 'goal' | 'book' | 'bookmark' | 'cloud' | 'cloudSync' | 'cloudUpload' | 'cloudDownload' | 'edit' | 'pencil' | 'delete' | 'share' | 'star' | 'ruleSubscription' | 'favoriteStar' | 'navHomeFilled' | 'navHomeOutlined' | 'navBookshelfFilled' | 'navBookshelfOutlined' | 'navExploreFilled' | 'navExploreOutlined' | 'navRss' | 'navProfileFilled' | 'navProfileOutlined' | 'profileWeb' | 'profileSource' | 'profileFindReplace' | 'profileRule' | 'profileSell' | 'profileAutoAwesome' | 'profileSettings' | 'profileBookmark' | 'profileHistory' | 'profileDownload' | 'profileFolder' | 'profileInfo' | 'profileExitToApp' | 'profileClose' | 'profileNoteAdd' | 'profileContentPaste' | 'profileRunningWithErrors' | 'profileSave' | 'profileCheck' | 'lock' | 'profileExpandMore' | 'keyboardArrowRight' | 'profileTimeline' | 'profileFilterAlt' | 'menuOpen' | 'profileRefresh' | 'selectAll' | 'clock' | 'accessTime' | 'chart' | 'folder' | 'tag' | 'label' | 'list' | 'download' | 'info' | 'sparkles' | 'logout' | 'web' | 'locate' | 'arrowForward' | 'wifi' | 'grid' | 'carousel' | 'link' | 'uploadFile' | 'shuffle' | 'group' | 'brightness_medium' | 'light_mode' | 'dark_mode' | 'visibility' | 'visibilityOff' | 'bugReport' | 'clearAll' | 'deleteSweep' | 'playArrow' | 'stop' | 'replay' | 'unfoldMore' | 'verticalAlignTop' | 'verticalAlignBottom' | 'recordVoiceOver' | 'playlistAdd' | 'tune' | 'folderOpen' | 'pause' | 'skipNext' | 'skipPrevious' | 'repeat' | 'repeatOne' | 'speed' | 'timer' | 'crop' | 'cropSquare' | 'cropFree' | 'radioButtonUnchecked' | 'headphones' | 'fastForward' | 'wbTwilight' | 'playlistPlay' | 'contentCopy' | 'volumeUp';
 
 @Component
 export struct AppGlyph {
@@ -265,6 +265,54 @@ export struct AppGlyph {
       // 上游 Icons.Default.Pause（BgmPoolScreen.kt 试听按钮的播放中态）。
       // 本地新增 reader_menu_pause.svg，pathData 取自 Material Icons Filled.Pause。
       Image($r('app.media.reader_menu_pause')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'skipNext') {
+      // 上游 `Icons.Default.SkipNext`（AudioPlayScreen.kt 底栏「下一章」）。
+      Image($r('app.media.app_skip_next')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'skipPrevious') {
+      // 上游 `Icons.Default.SkipPrevious`（AudioPlayScreen.kt 底栏「上一章」）。
+      Image($r('app.media.app_skip_previous')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'repeat') {
+      // 上游 `Icons.Default.Repeat`（AudioPlayScreen.kt 播放模式「列表循环」）。
+      Image($r('app.media.app_repeat')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'repeatOne') {
+      // 上游 `Icons.Default.RepeatOne`（AudioPlayScreen.kt 播放模式「单曲循环」）。
+      Image($r('app.media.app_repeat_one')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'speed') {
+      // 上游 `Icons.Default.Speed`（AudioPlayScreen.kt 底栏「播放速度」）。
+      Image($r('app.media.app_speed')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'timer') {
+      // 上游 `Icons.Default.Timer`（AudioPlayScreen.kt 底栏「定时」）。
+      Image($r('app.media.app_timer')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'crop') {
+      // 上游 `Icons.Default.Crop`（AudioPlayScreen.kt 菜单「封面比例」）。
+      Image($r('app.media.app_crop')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'cropSquare') {
+      // 上游 `Icons.Default.CropSquare`（AudioCoverRatioSheet「正方形」选项）。
+      Image($r('app.media.app_crop_square')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'cropFree') {
+      // 上游 `Icons.Default.CropFree`（AudioCoverRatioSheet「不限制」选项）。
+      Image($r('app.media.app_crop_free')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'radioButtonUnchecked') {
+      // 上游 `Icons.Default.RadioButtonUnchecked`（AudioCoverRatioSheet「圆形」选项）。
+      Image($r('app.media.app_radio_button_unchecked')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'headphones') {
+      // 上游 `Icons.Default.Headphones`（AudioPlayScreen.kt 菜单「系统媒体控制兼容」）。
+      Image($r('app.media.app_headphones')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'fastForward') {
+      // 上游 `Icons.Default.FastForward`（AudioPlayScreen.kt 菜单「跳过片头片尾」）。
+      Image($r('app.media.app_fast_forward')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'wbTwilight') {
+      // 上游 `Icons.Default.WbTwilight`（AudioPlayScreen.kt 底栏「背景模式」）。
+      Image($r('app.media.app_wb_twilight')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'playlistPlay') {
+      // 上游 `Icons.Default.PlaylistPlay`（AudioPlayScreen.kt 播放模式「顺序播放」）。
+      Image($r('app.media.app_playlist_play')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'contentCopy') {
+      // 上游 `Icons.Default.ContentCopy`（AudioPlayScreen.kt「拷贝播放 URL」菜单项）。
+      Image($r('app.media.app_content_copy')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
+    } else if (this.name === 'volumeUp') {
+      // 上游 `Icons.AutoMirrored.Default.VolumeUp`（AudioPlayScreen.kt「音频增益」菜单项）。
+      Image($r('app.media.app_volume_up')).width(this.glyphSize).height(this.glyphSize).fillColor(this.tint)
     } else {
       // 兜底：联合类型新增成员却忘了写分支时会落到这里。
       // 渲染成网页图标而不是空白，便于在界面上看见；覆盖度由 scripts/icon-glyph-coverage.py 守。

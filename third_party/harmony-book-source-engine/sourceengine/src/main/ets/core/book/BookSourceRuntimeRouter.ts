@@ -71,7 +71,10 @@ export class BookSourceRuntimeRouter {
     'getWebViewUA', 'timeFormat', 'timeFormatUTC', 'strToBytes', 'bytesToStr', 'evalJS',
     'createSymmetricCrypto', 'aesBase64DecodeToString', 'aesDecodeToString', 'aesEncodeToBase64String',
     'aesDecodeArgsBase64Str', 'aesEncodeArgsBase64Str', 'tripleDESDecodeStr', 'tripleDESEncodeBase64Str',
-    'tripleDESDecodeArgsBase64Str', 'tripleDESEncodeArgsBase64Str', 'reLoginView', 'refreshExplore', 'refreshBookToc', 'refreshContent',
+    'tripleDESDecodeArgsBase64Str', 'tripleDESEncodeArgsBase64Str', 'reLoginView', 'refreshExplore',
+    // 上游 `SourceLoginJsExtensions.kt:61/65/69` 的三个 JS 桥方法，缺 refreshBookInfo 会让
+    // 登录脚本里的 `java.refreshBookInfo()` 落到「方法不存在」分支。
+    'refreshBookInfo', 'refreshBookToc', 'refreshContent',
     'searchBook', 'upConfig', 'upLoginData', 'webView', 'emitSearch'
   ];
 

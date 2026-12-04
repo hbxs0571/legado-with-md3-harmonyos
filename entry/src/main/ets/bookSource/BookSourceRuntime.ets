@@ -5,7 +5,7 @@ import { BookSourceRepository } from '../data/BookSourceRepository';
 import { AppLog } from '../lib/AppLog';
 import { Book, BookChapter } from '../model/Book';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
-import { WebBookService } from './WebBookService';
+import { ChapterContentResult, WebBookService } from './WebBookService';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
 import { appContainer } from '../di/AppContainer';
 
@@ -107,11 +107,25 @@ export class BookSourceRuntime {
   static async content(sourceUrl: string, chapterUrl: string,
     variables: SourceStageState | null = null, bookUrl: string = '',
     chapterTitle: string = '', chapterIndex: number = 0,
-    tocHtml: string = ''): Promise<string> {
+    tocHtml: string = '', isAudio: boolean = false): Promise<string> {
     const src = BookSourceRuntime.resolveSource(sourceUrl);
     if (src === null) throw new Error('书源不存在：' + sourceUrl);
     return WebBookService.getContent(src, chapterUrl, undefined, bookUrl, chapterTitle,
-      chapterIndex, variables, tocHtml);
+      chapterIndex, variables, tocHtml, isAudio);
+  }
+
+  /**
+   * 正文 + 歌词。音频书要拿 `subContent` 求出的歌词写进 `chapter.variable["lyric"]`，
+   * 所以单开一个带结果的入口；其余场景与 `content()` 完全等价。
+   */
+  static async contentWithLyric(sourceUrl: string, chapterUrl: string,
+    variables: SourceStageState | null = null, bookUrl: string = '',
+    chapterTitle: string = '', chapterIndex: number = 0,
+    tocHtml: string = '', isAudio: boolean = false): Promise<ChapterContentResult> {
+    const src = BookSourceRuntime.resolveSource(sourceUrl);
+    if (src === null) throw new Error('书源不存在：' + sourceUrl);
+    return WebBookService.getChapterContent(src, chapterUrl, undefined, bookUrl, chapterTitle,
+      chapterIndex, variables, tocHtml, isAudio);
   }
 
   /**

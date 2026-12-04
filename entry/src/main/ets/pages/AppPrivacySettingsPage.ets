@@ -7,7 +7,7 @@ import { UiSwitch } from '../components/settings/UiSwitch';
 import { UiAction } from '../components/settings/UiAction';
 import { UiChoice } from '../components/settings/UiChoice';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
-import { PrivateAccessRepository, PrivateBiometricStatus } from '../data/PrivateAccessRepository';
+import { PrivateAccessRepository, PrivateBiometricStatus, PRIVATE_STORE_UNLOCK_SCOPE } from '../data/PrivateAccessRepository';
 import { BODY_SMALL, LABEL_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 
@@ -58,7 +58,7 @@ export struct AppPrivacySettingsPage {
 
   /** 进入页面时对齐验证频率档位，并现查生物识别能力（模拟器应为无硬件）。 */
   aboutToAppear(): void {
-    const scope = AppStorage.get<number>('privateUnlockScope');
+    const scope = AppStorage.get<number>(PRIVATE_STORE_UNLOCK_SCOPE);
     this.unlockScopeIndex = scope === undefined ? 1 : scope;
     this.biometricStatus = appContainer().privateAccess.detectBiometricStatus();
   }

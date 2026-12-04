@@ -22,6 +22,7 @@ import {
 import { AppLog } from '../lib/AppLog';
 import { Book, BookChapter } from '../model/Book';
 import { BookSourceRuntime } from './BookSourceRuntime';
+import { postBookSourceRefreshEvents } from './BookSourceRefreshEvents';
 
 /** 上游 `SourceCallBack` 的事件常量里本地会用到的那几个。 */
 export const CALLBACK_EVENT_DEL_BOOK_SHELF: string = 'delBookShelf';
@@ -44,6 +45,20 @@ export const CALLBACK_EVENT_CLICK_SHARE_BOOK: string = 'clickShareBook';
 export const CALLBACK_EVENT_CLICK_CLEAR_CACHE: string = 'clickClearCache';
 export const CALLBACK_EVENT_CLICK_COPY_BOOK_URL: string = 'clickCopyBookUrl';
 export const CALLBACK_EVENT_CLICK_COPY_TOC_URL: string = 'clickCopyTocUrl';
+export const CALLBACK_EVENT_CLICK_COPY_PLAY_URL: string = 'clickCopyPlayUrl';
+/**
+ * 阅读 / 书架刷新四个事件（逐字对齐上游 `model/SourceCallBack.kt:35-39`）。
+ *
+ * `SAVE_READ` 是朗读侧唯一的进度回调节点：上游 `ReadAloudBookSession.updateProgress`
+ * 在章号变化后调 `SourceCallBack.callBackBook(SAVE_READ, source, book, chapter)`，
+ * 书源据此把自己的阅读进度同步到远端。本地朗读侧此前完全没有这个回调，
+ * 迁移 `ReadAloudBookSession` 时一并补上。
+ */
+export const CALLBACK_EVENT_SAVE_READ: string = 'saveRead';
+export const CALLBACK_EVENT_START_READ: string = 'startRead';
+export const CALLBACK_EVENT_END_READ: string = 'endRead';
+export const CALLBACK_EVENT_START_SHELF_REFRESH: string = 'startShelfRefresh';
+export const CALLBACK_EVENT_END_SHELF_REFRESH: string = 'endShelfRefresh';
 
 /**
  * `callBackBtn` 跑完后宿主还要做的事。
@@ -84,17 +99,23 @@ export class BookSourceCallback {
    * 书源为空 / 书为空 / 没开 eventListener / 没填 callBackJs 时静默返回；
    * 脚本出错只记日志，不向调用方抛（删书主流程不能因为回调失败而失败）。
    */
-  static callBackBook(event: string, sourceUrl: string, book: Book | undefined): void {
+  static callBackBook(event: string, sourceUrl: string, book: Book | undefined,
+    chapter: BookChapter | undefined = undefined): void {
     if (sourceUrl.length === 0 || book === undefined) { return; }
     const source: BookSource | null = BookSourceRuntime.resolve(sourceUrl);
     if (source === null || source.eventListener !== true) { return; }
     const code = BookSourceCallback.callBackJsOf(source);
     if (code.length === 0) { return; }
-    // 上游把事件名 / 结果 / 书 / 章节都放进执行环境；本地没有章节上下文，chapter 固定 null。
+    // 上游把事件名 / 结果 / 书 / 章节都放进执行环境（`SourceCallBack.kt:99-104`
+    // 的 `put("event"/"result"/"book"/"chapter")`）。章节在删书、加书架这类事件里是
+    // null，只有 `saveRead` 这类阅读进度事件才带——所以默认 undefined，由调用方按需传。
     const bindings: Record<string, string> = {};
     bindings['event'] = event;
     bindings['result'] = '';
-    const prefix = `var book = ${BookSourceCallback.bookJson(book)};\nvar chapter = null;\n`;
+    const chapterLiteral: string = chapter === undefined
+      ? 'null'
+      : BookSourceCallback.chapterJson(chapter);
+    const prefix = `var book = ${BookSourceCallback.bookJson(book)};\nvar chapter = ${chapterLiteral};\n`;
     try {
       BookSourceScriptRunner.runRawScript(source, `${prefix}${code}`, bindings);
     } catch (error) {
@@ -146,6 +167,9 @@ export class BookSourceCallback {
 
     try {
       const result = await BookSourceStageWebRuntime.get().execute(req);
+      // 脚本里可能调了 java.refreshBookInfo / refreshBookToc / refreshContent
+      // （上游 `SourceCallBack.kt:60` 注入的就是 SourceLoginJsExtensions，三个方法都在）。
+      postBookSourceRefreshEvents(result);
       return {
         ok: result.errorMessage.length === 0,
         // 上游 `SourceCallBack.kt:71` 用 `result.isTrue()` 判「脚本自己处理了」。
@@ -223,6 +247,9 @@ export class BookSourceCallback {
 
     try {
       const result = await BookSourceStageWebRuntime.get().execute(req);
+      // 简介脚本同样能调三个 refresh（上游 `BookInfoRouteScreen.kt:322` 注入的也是
+      // SourceLoginJsExtensions）。
+      postBookSourceRefreshEvents(result);
       return {
         ok: result.errorMessage.length === 0,
         handled: BookSourceCallback.isTrueValue(result.value),
@@ -329,6 +356,41 @@ export class BookSourceCallback {
     payload['durChapterPos'] = book.chapterProgress ?? 0;
     payload['totalChapterNum'] = Number.parseInt(book.chapterCount ?? '0', 10) || 0;
     payload['group'] = 0;
+    return JSON.stringify(payload);
+  }
+
+  /**
+   * 把本地 `BookChapter` 拍成上游 `data.entities.BookChapter` 的字段名。
+   *
+   * 与 `bookJson` 同理由：书源的 `callBackJs` 按上游实体写（`chapter.url` /
+   * `chapter.title` / `chapter.index` / `chapter.isVip` …），本地 `BookChapter`
+   * 字段名基本同形，但 `index` 之外还有 `isVolume` / `tocLevel` / `resourceUrl`
+   * 这些上游没有的，所以只挑上游有的一一映射，不直接 `JSON.stringify`。
+   *
+   * 上游 `BookChapter.kt` 的字段清单（:12-61）：`url` / `title` / `isVolume` /
+   * `baseUrl` / `bookUrl` / `index` / `resourceUrl` / `startFragmentId` /
+   * `endFragmentId` / `start` / `end` / `variable` / `tag` / `wordCount` /
+   * `isVip` / `isPay` / `reviewImg`。
+   */
+  private static chapterJson(chapter: BookChapter): string {
+    const payload: Record<string, string | number | boolean> = {};
+    payload['url'] = chapter.url;
+    payload['title'] = chapter.title;
+    payload['isVolume'] = chapter.isVolume;
+    payload['baseUrl'] = chapter.baseUrl ?? '';
+    payload['bookUrl'] = chapter.bookUrl;
+    payload['index'] = chapter.index;
+    payload['resourceUrl'] = chapter.resourceUrl ?? '';
+    payload['startFragmentId'] = chapter.startFragmentId ?? '';
+    payload['endFragmentId'] = chapter.endFragmentId ?? '';
+    payload['start'] = chapter.start ?? -1;
+    payload['end'] = chapter.end ?? -1;
+    payload['variable'] = chapter.variable ?? '';
+    payload['tag'] = chapter.tag ?? '';
+    payload['wordCount'] = chapter.wordCount ?? '';
+    payload['isVip'] = chapter.isVip === true;
+    payload['isPay'] = chapter.isPay === true;
+    payload['reviewImg'] = chapter.reviewImg ?? '';
     return JSON.stringify(payload);
   }
 }

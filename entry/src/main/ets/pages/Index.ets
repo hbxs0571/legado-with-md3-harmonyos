@@ -1,7 +1,8 @@
 import { DURATION_FADE } from '../components/UiTokens';
+import { APP_BOTTOM_INSET, APP_LEFT_INSET, APP_RIGHT_INSET, APP_TOP_INSET, TOC_AUTO_REFRESHED_THIS_LAUNCH } from '../lib/AppStateKeys';
 import { Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType,
-  bookRemoteUrl, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_TEXT,
-  BOOK_TYPE_WEB_FILE } from '../model/Book';
+  bookRemoteUrl, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_LOCAL_TAG,
+  BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { AppRoute } from '../model/AppRoute';
 import { ProfileRoute } from '../model/ProfileRoute';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
@@ -122,6 +123,7 @@ import {
   SourceOpenUrlConfirmDialog, SourceVerificationCodeDialog
 } from '../components/booksource/SourceInteractionDialogs';
 import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
+import { TxtChapterScanner } from '../data/TxtChapterScanner';
 // 批3（r359）：自动刷新目录的队列与单本用例（照上游 BookshelfViewModel.upAllBookToc 一系）。
 import { TocRefreshQueue } from '../data/TocRefreshQueue';
 import { RefreshTocUseCase, TocRefreshOutcome } from '../domain/usecase/RefreshTocUseCase';
@@ -149,6 +151,7 @@ import { TagGroupRule } from '../model/TagGroupRule';
 import { TagGroupRuleSync } from '../data/TagGroupRuleSync';
 // 第九表 J-10：保存书籍信息后要搬在线书章节缓存目录（对齐上游 BookHelp.updateCacheFolder）。
 import { OnlineBookService } from '../bookSource/OnlineBookService';
+import { mergeOnlineBookDetail } from '../bookSource/OnlineBookDetailMerger';
 import { CoverSettings, DEFAULT_COVER_SETTINGS, copyCoverSettings, CoverSettingsRepository } from '../data/CoverSettingsRepository';
 import { CoverRuleRepository } from '../data/CoverRuleRepository';
 import { CoverAlbumRepository } from '../data/CoverAlbumRepository';
@@ -248,11 +251,21 @@ import { ReadAloudUnits } from '../readaloud/ReadAloudUnits';
 import { SystemTtsPlayer, ReadAloudState, ReadAloudSpan, EMPTY_READ_ALOUD_SPAN } from '../readaloud/SystemTtsPlayer';
 import { ReadAloudPlatformHooks } from '../readaloud/ReadAloudPlatformHooks';
 import { ReadAloudBackgroundTask, ReadAloudControlHandlers } from '../readaloud/ReadAloudBackgroundTask';
+import {
+  ReadAloudBookSession,
+  ReadAloudSessionSnapshot,
+  defaultReadAloudSessionSnapshot
+} from '../background/ReadAloudBookSession';
+import { CacheBookService } from '../background/CacheBookService';
 import { HttpTtsPlayer } from '../readaloud/HttpTtsPlayer';
 import { ReadAloudBgmPlayer } from '../readaloud/ReadAloudBgmPlayer';
 import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
 import { BgmPoolStore } from '../reader/cast/BgmPoolStore';
 import { PlayerChapterRow, ReadAloudPlayerPage } from './ReadAloudPlayerPage';
+import { AudioPlayPage } from './AudioPlayPage';
+// 音频书判定（上游 `BookExtensions.kt:57` 的 `Book.isAudio`），打开书时决定走播放页还是阅读页；
+// `AudioPlay.book()` 用于换源面板取当前播放的书（上游 `OpenChangeSource` 拿 `AudioPlay.book`）。
+import { AudioPlay, isAudioBook } from '../model/AudioPlay';
 import { coerceReadAloudSpeed } from '../readaloud/PlaybackTimer';
 import { ReadAloudEnginePage } from './ReadAloudEnginePage';
 import { TtsCachePage } from './TtsCachePage';
@@ -335,6 +348,16 @@ import { ReadRecordRepository } from '../data/ReadRecordRepository';
 import { applyStartWindowBackgroundColor } from '../data/StartWindowBackground';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { EventBus, EventUnsubscribe } from '../help/event/EventBusChannel';
+import {
+  APP_AUTO_BACKUP,
+  APP_EXIT_REQUEST,
+  APP_PAUSE_READ_SESSION,
+  APP_RESUME_READ_SESSION
+} from '../constant/AppLifecycleEvents';
+import { REFRESH_BOOK_CONTENT, REFRESH_BOOK_INFO, REFRESH_BOOK_TOC, READ_ALOUD_DS,
+  TTS_PROGRESS, UP_ALL_BOOK_TOC, UPDATE_READ_ACTION_BAR, UP_SEEK_BAR, NOTIFY_MAIN } from '../constant/EventBus';
+import { ReadAloudSessionStore } from '../readaloud/ReadAloudSessionStore';
 
 const EMPTY_BOOK: Book = {
   id: '',
@@ -1249,6 +1272,20 @@ struct Index {
   @State aloudCurrentText: string = '';
   @State aloudNextText: string = '';
   @State aloudTexts: string[] = [];
+  /**
+   * 有声书播放页全屏浮层显隐。
+   *
+   * 上游同样不是导航栈里的一页：`MainNavGraph.kt:1176` 的 `entry<MainRouteAudioPlay>` 只是
+   * 「兼容已保存的导航栈」的壳，注释原文「新入口在 MainActivity 直接打开同窗口播放浮层」，
+   * 壳里 `ReadAloudPlayerOverlayBus.request(...)` 后立刻 `onNavigateBack()`。所以本地照听书页
+   * 的写法挂根级浮层，不占 `routeContent` 的分支。
+   */
+  @State showAudioPlayPage: boolean = false;
+  /** 播放页要播的书（主键路径）；空串表示沿用引擎里当前这本（上游 `bookUrl.ifBlank { AudioPlay.book?.bookUrl }`）。 */
+  @State audioPlayBookUrl: string = '';
+  /** 是否从书架进入（上游 `createAudioPlayIntent(context, bookUrl, inBookshelf = true)`）。 */
+  @State audioPlayInBookshelf: boolean = true;
+
   /** 听书页全屏浮层显隐（上游 Activity 级 morph 浮层的本地近似）。 */
   @State showReadAloudPlayer: boolean = false;
   /**
@@ -1274,6 +1311,16 @@ struct Index {
   private currentVoicePerson: number = 13;
   /** 批5：定时到点定时器；章节档的已读章节计数。 */
   private readAloudTimerId: number = -1;
+  /**
+   * 朗读定时的**逐分钟**倒计时句柄（上游 `BaseReadAloudService.kt:1236-1275 doDs()`）。
+   *
+   * 上游不是「一次性 setTimeout 到点」：它每 60 秒醒一次，**暂停时不递减**，
+   * 每次变化都 `postEvent(EventBus.READ_ALOUD_DS, timeMinute)` 让界面上的剩余分钟跟着走。
+   * 本地照同一形态，`readAloudTimerId` 保留给「章节档」等其它一次性计时。
+   */
+  private aloudDsTimerId: number = -1;
+  /** 当前剩余分钟（对齐上游 `BaseReadAloudService.timeMinute`，读给 `READ_ALOUD_DS` 用）。 */
+  private aloudDsMinutes: number = 0;
   private aloudChaptersRead: number = 0;
   /** 每句在整章正文里的起始字符位置（听书页底栏进度条按字符位置呈现，对齐上游 chapterPosition）。 */
   @State aloudUnitStarts: number[] = [];
@@ -1291,6 +1338,24 @@ struct Index {
   private readerBackupTimerId: number = -1;
   /** 网络可用性回调只注册一次。 */
   private networkListenerRegistered: boolean = false;
+  /**
+   * `REFRESH_BOOK_INFO` / `REFRESH_BOOK_TOC` 的退订函数。
+   *
+   * 上游订阅方是书详情页的 ViewModel（`BookInfoViewModel.kt:193-205 collectEventBus()`），
+   * 页面销毁时随 `viewModelScope` 取消。本地书详情是 `Index` 里的一层路由渲染，没有独立
+   * ViewModel 生命周期，只能在宿主这里常驻订阅、按「当前是否停在书详情」决定要不要处理。
+   */
+  private refreshBookInfoUnsubscribe: EventUnsubscribe | undefined = undefined;
+  private refreshBookTocUnsubscribe: EventUnsubscribe | undefined = undefined;
+  private refreshBookContentUnsubscribe: EventUnsubscribe | undefined = undefined;
+  /** 上游 `BookshelfViewModel.kt:756-760` 的 `UP_ALL_BOOK_TOC` 订阅。 */
+  private upAllBookTocUnsubscribe: EventUnsubscribe | undefined = undefined;
+  /** 上游 `ReadBookViewModel.kt:1867-1870` 的 `UP_SEEK_BAR` 订阅。 */
+  private upSeekBarUnsubscribe: EventUnsubscribe | undefined = undefined;
+  /** 上游 `ReadAloudPlayerCoordinator.kt:481-486` 的 `UPDATE_READ_ACTION_BAR` 订阅。 */
+  private updateReadActionBarUnsubscribe: EventUnsubscribe | undefined = undefined;
+  /** 上游 `BaseComposeActivity.kt:197-201` 的 `NOTIFY_MAIN` 订阅（收到就重设系统栏）。 */
+  private notifyMainUnsubscribe: EventUnsubscribe | undefined = undefined;
 
   aboutToAppear(): void {
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
@@ -1325,13 +1390,13 @@ struct Index {
     }
     if (context !== undefined) {
       if (!this.readerLifecycleEventsRegistered) {
-        context.eventHub.on('pauseReadSession', () => this.stopReaderSession());
+        EventBus.observe(APP_PAUSE_READ_SESSION, () => this.stopReaderSession());
         // 上游在 MainActivity.onDestroy 与阅读页 onPause 都调 Backup.autoBack，
         // 本地统一挂在「退到后台」这一个点上，等价覆盖这两处。
-        context.eventHub.on('autoBackup', () => {
+        EventBus.observe(APP_AUTO_BACKUP, () => {
           this.autoBackupIfDue();
         });
-        context.eventHub.on('resumeReadSession', () => {
+        EventBus.observe(APP_RESUME_READ_SESSION, () => {
           if (this.route === AppRoute.READER || this.route === AppRoute.CATALOG ||
             this.route === AppRoute.CATALOG_FULLSCREEN || this.route === AppRoute.READ_ALOUD_SETTINGS ||
             (this.route === AppRoute.READER_SETTINGS && this.settingsReturnRoute === AppRoute.READER)) {
@@ -1339,6 +1404,55 @@ struct Index {
           }
         });
         this.readerLifecycleEventsRegistered = true;
+      }
+      if (this.refreshBookInfoUnsubscribe === undefined) {
+        // 上游 `BookInfoViewModel.kt:193-205 collectEventBus()`：登录脚本调
+        // `java.refreshBookInfo()` 时重载书信息、调 `java.refreshBookToc()` 时重载目录。
+        // 本地书详情不是独立 ViewModel，订阅挂在宿主；处理时按「当前停在书详情」过滤，
+        // 与上游 `currentBook?.let { ... }` 的语义一致——不在详情页就没有 currentBook。
+        this.refreshBookInfoUnsubscribe = EventBus.observe(REFRESH_BOOK_INFO, () => {
+          this.onRefreshBookInfoRequested();
+        });
+        this.refreshBookTocUnsubscribe = EventBus.observe(REFRESH_BOOK_TOC, () => {
+          this.onRefreshBookTocRequested();
+        });
+        // 上游 `ReadBookViewModel.kt:1871-1875`：`java.refreshContent()` 时
+        // `_effects.tryEmit(ReadBookEffect.RefreshBookContent)`，消费在
+        // `ReadBookController.kt:2489` 的 `ReadBook.clearTextChapter(); viewModel.refreshContentDur(book)`。
+        // 本地正文状态在宿主 Index 里（`readerContent`），所以订阅也挂这里。
+        this.refreshBookContentUnsubscribe = EventBus.observe(REFRESH_BOOK_CONTENT, () => {
+          this.onRefreshBookContentRequested();
+        });
+        // 上游 `BookshelfViewModel.kt:756-760`：`FlowEventBus.with<Unit>(UP_ALL_BOOK_TOC)` → `upAllBookToc()`。
+        // 发送侧是 `MainActivity.kt:411-417`（启动时按偏好发一次），本地在 `maybeAutoRefreshOnlineToc`。
+        this.upAllBookTocUnsubscribe = EventBus.observe(UP_ALL_BOOK_TOC, () => {
+          this.onUpAllBookTocRequested();
+        });
+        // 上游 `ReadBookViewModel.kt:1867-1870`：`UP_SEEK_BAR` → `refreshFromReadBook()` +
+        // `ReadBookEffect.UpSeekBar`，来源是 `ApplyReadSettingUseCase.kt:34` 的
+        // `ReadConfigIntent.ProgressBarBehaviorChanged`。本地进度条档位在阅读设置页改，
+        // 宿主把它落到 `readerProgressBehavior` 后发事件，`ReaderPage` 收下重算滑块刻度。
+        this.upSeekBarUnsubscribe = EventBus.observe(UP_SEEK_BAR, () => {
+          this.onUpSeekBarRequested();
+        });
+        // 上游 `ReadAloudPlayerCoordinator.kt:481-486` 的 `EVENT_KEYS` 里有 `UPDATE_READ_ACTION_BAR`，
+        // 来源是 14 处阅读菜单项变更（`ReadConfigUpdateDelegate` / `ReadStyleDelegate` /
+        // `ApplyReadSettingUseCase.kt:25` / `ReadBook.kt:725`），值恒为 `true`。
+        // 上游听书播放页靠它重建快照；本地听书页的属性由宿主直接下发，这里补一个
+        // 转发给 `ReaderPage` 的通道，保证「改完菜单项立刻生效」与上游同路径。
+        this.updateReadActionBarUnsubscribe = EventBus.observe(UPDATE_READ_ACTION_BAR, () => {
+          this.onUpdateReadActionBarRequested();
+        });
+        // 上游 `BaseComposeActivity.kt:197-201 observeLiveBus()`：`observeEvent<Boolean>(NOTIFY_MAIN)`
+        // → `setupSystemBar()`。发送方是 `ThemeConfigRouteScreen.kt:93`（主题页的
+        // `ThemeConfigEffect.NotifyMain`，来自 `SetShowStatusBar` 与 `resetDefaults`）。
+        // 本地系统栏重设逻辑就是 `applyThemeStatusBar`，收到事件后按当前状态再应用一次。
+        this.notifyMainUnsubscribe = EventBus.observe(NOTIFY_MAIN, () => {
+          const hostContext = this.getUIContext().getHostContext();
+          if (hostContext !== undefined) {
+            this.applyThemeStatusBar(hostContext);
+          }
+        });
       }
       this.restoreStartupState(context);
     }
@@ -1401,9 +1515,9 @@ struct Index {
     window.getLastWindow(this.getUIContext().getHostContext()).then((w: window.Window) => {
       const area: window.AvoidArea = w.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
       const topPx: number = area.visible ? area.topRect.height : 0;
-      AppStorage.setOrCreate('appTopInset', this.getUIContext().px2vp(topPx));
+      AppStorage.setOrCreate(APP_TOP_INSET, this.getUIContext().px2vp(topPx));
     }).catch(() => {
-      AppStorage.setOrCreate('appTopInset', 0);
+      AppStorage.setOrCreate(APP_TOP_INSET, 0);
     });
   }
 
@@ -1435,11 +1549,11 @@ struct Index {
         systemArea.visible ? systemArea.rightRect.width : 0,
         cutoutVisible ? cutoutArea!.rightRect.width : 0
       );
-      AppStorage.setOrCreate('appLeftInset', this.getUIContext().px2vp(leftPx));
-      AppStorage.setOrCreate('appRightInset', this.getUIContext().px2vp(rightPx));
+      AppStorage.setOrCreate(APP_LEFT_INSET, this.getUIContext().px2vp(leftPx));
+      AppStorage.setOrCreate(APP_RIGHT_INSET, this.getUIContext().px2vp(rightPx));
     }).catch(() => {
-      AppStorage.setOrCreate('appLeftInset', 0);
-      AppStorage.setOrCreate('appRightInset', 0);
+      AppStorage.setOrCreate(APP_LEFT_INSET, 0);
+      AppStorage.setOrCreate(APP_RIGHT_INSET, 0);
     });
   }
 
@@ -1467,10 +1581,10 @@ struct Index {
       }
       const bottomPx: number = Math.max(systemBottom, indicatorBottom);
       this.appBottomInset = this.getUIContext().px2vp(bottomPx);
-      AppStorage.setOrCreate('appBottomInset', this.appBottomInset);
+      AppStorage.setOrCreate(APP_BOTTOM_INSET, this.appBottomInset);
     }).catch(() => {
       this.appBottomInset = 0;
-      AppStorage.setOrCreate('appBottomInset', 0);
+      AppStorage.setOrCreate(APP_BOTTOM_INSET, 0);
     });
   }
 
@@ -1569,6 +1683,40 @@ struct Index {
   aboutToDisappear(): void {
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
+    // 书源脚本的三个刷新事件订阅也要摘（上游随 `viewModelScope` 一起取消）。
+    if (this.refreshBookInfoUnsubscribe !== undefined) {
+      this.refreshBookInfoUnsubscribe();
+      this.refreshBookInfoUnsubscribe = undefined;
+    }
+    if (this.refreshBookTocUnsubscribe !== undefined) {
+      this.refreshBookTocUnsubscribe();
+      this.refreshBookTocUnsubscribe = undefined;
+    }
+    if (this.refreshBookContentUnsubscribe !== undefined) {
+      this.refreshBookContentUnsubscribe();
+      this.refreshBookContentUnsubscribe = undefined;
+    }
+    if (this.upAllBookTocUnsubscribe !== undefined) {
+      this.upAllBookTocUnsubscribe();
+      this.upAllBookTocUnsubscribe = undefined;
+    }
+    if (this.upSeekBarUnsubscribe !== undefined) {
+      this.upSeekBarUnsubscribe();
+      this.upSeekBarUnsubscribe = undefined;
+    }
+    if (this.updateReadActionBarUnsubscribe !== undefined) {
+      this.updateReadActionBarUnsubscribe();
+      this.updateReadActionBarUnsubscribe = undefined;
+    }
+    if (this.notifyMainUnsubscribe !== undefined) {
+      this.notifyMainUnsubscribe();
+      this.notifyMainUnsubscribe = undefined;
+    }
+    // 批4 子步五：页面销毁时取消在跑的 TXT 切章扫描。
+    // 上游没有这一步，因为切章跑在 `BaseViewModel.execute {}`（`Dispatchers.IO`）里，
+    // 随 `viewModelScope` 自动取消；本地 taskpool 任务不挂在任何 scope 上，
+    // 不显式取消就会在用户「进目录更新→立刻返回」之后继续占满线程池。
+    TxtChapterScanner.cancelActive();
     if (this.eyeProtectionTimerId >= 0) {
       clearInterval(this.eyeProtectionTimerId);
       this.eyeProtectionTimerId = -1;
@@ -4324,6 +4472,13 @@ struct Index {
   private selectThemeShowStatusBar(context: Context, visible: boolean): void {
     this.themeShowStatusBar = visible;
     this.applyThemeStatusBar(context);
+    // 上游 `ThemeConfigViewModel.kt:115-119`：`SetShowStatusBar` 的 `updateAppShell` 带
+    // `effect = ThemeConfigEffect.NotifyMain`，由 `ThemeConfigRouteScreen.kt:93`
+    // `postEvent(EventBus.NOTIFY_MAIN, true)`；接收方 `BaseComposeActivity.kt:197-201`
+    // 收到后 `setupSystemBar()` 重设系统栏。
+    // 本地系统栏的设置在 `applyThemeStatusBar` 里已经做了，发这个事件是为了让「重置主题」
+    // 那条路径（上游 `ThemeConfigViewModel.kt:236` 也发它）保持同一条通道，不各写各的。
+    EventBus.post(NOTIFY_MAIN, true);
     this.saveThemeSettings(context).catch(() => {
       this.showUnavailableAction('状态栏设置保存失败，请重试');
     });
@@ -4602,7 +4757,7 @@ struct Index {
     .width(88)
     .height('100%')
     // 顶部让出状态栏：侧栏贴着窗口左边，标题栏的内边距不会传给这里。
-    .padding({ top: 12 + (AppStorage.get<number>('appTopInset') ?? 0), left: 4, right: 4 })
+    .padding({ top: 12 + (AppStorage.get<number>(APP_TOP_INSET) ?? 0), left: 4, right: 4 })
     .backgroundColor(this.themeColorSurfacePrimary)
   }
 
@@ -5359,6 +5514,11 @@ struct Index {
     this.themeCustomColors = defaultCustomThemeSnapshot();
     this.applyThemeFontScale(context);
     this.applyThemeStatusBar(context);
+    // 上游 `ThemeConfigViewModel.kt:236`：`resetDefaults()` 里除了 `ApplyDayNight`
+    // 还会 `_effects.tryEmit(ThemeConfigEffect.NotifyMain)`，由
+    // `ThemeConfigRouteScreen.kt:93` 发 `NOTIFY_MAIN` → `BaseComposeActivity.setupSystemBar()`。
+    // 本地与 `selectThemeShowStatusBar` 同一条通道，避免「重置」与「单项改」走两条路。
+    EventBus.post(NOTIFY_MAIN, true);
     this.publishThemeCardStyle();
     this.saveThemeSettings(context).then(() => {
       this.showUnavailableAction('已恢复默认主题配置');
@@ -7171,12 +7331,17 @@ struct Index {
   private setReaderProgressBehavior(value: string): void {
     this.readerProgressBehavior = value === 'chapter' ? 'chapter' : 'page';
     this.readerSettingsRevision += 1;
+    // 上游 `ApplyReadSettingUseCase.kt:32-35`：`ReadConfigIntent.ProgressBarBehaviorChanged`
+    // → `postEvent(EventBus.UP_SEEK_BAR, true)`（接收方 `ReadBookViewModel.kt:1867-1870`）。
+    EventBus.post(UP_SEEK_BAR, true);
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
   }
 
   private setReaderReadSliderMode(value: string): void {
     this.readerReadSliderMode = value === '1' ? '1' : '0';
     this.readerSettingsRevision += 1;
+    // 同 `setReaderReadMenuBlurAlpha`：上游 `ReadSliderModeChanged` 也发 `UPDATE_READ_ACTION_BAR`。
+    EventBus.post(UPDATE_READ_ACTION_BAR, true);
     if (this.readerSettingsLoaded) { this.persistReaderSettings(); }
   }
 
@@ -7439,6 +7604,10 @@ struct Index {
   private setReaderReadMenuBlurAlpha(value: number): void {
     this.readerReadMenuBlurAlpha = Math.max(0, Math.min(100, Math.round(value)));
     this.readerSettingsRevision += 1;
+    // 上游 `ApplyReadSettingUseCase.kt:20-26`：`ReadConfigIntent.ReadMenuBlurAlphaChanged`
+    // 与 `ReadSliderModeChanged` / `ShowReadTitleAdditionChanged` / `ShowMenuIconChanged`
+    // 四个意图都发 `postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)`。
+    EventBus.post(UPDATE_READ_ACTION_BAR, true);
     if (this.readerSettingsLoaded) {
       this.persistReaderSettings();
     }
@@ -7520,6 +7689,8 @@ struct Index {
   private setReaderShowMenuIcon(enabled: boolean): void {
     this.readerShowMenuIcon = enabled === true;
     this.readerSettingsRevision += 1;
+    // 同 `setReaderReadMenuBlurAlpha`：上游这四个意图都发 `UPDATE_READ_ACTION_BAR`。
+    EventBus.post(UPDATE_READ_ACTION_BAR, true);
     if (this.readerSettingsLoaded) {
       this.persistReaderSettings();
     }
@@ -7528,6 +7699,7 @@ struct Index {
   private setReaderShowReadTitleAddition(enabled: boolean): void {
     this.readerShowReadTitleAddition = enabled === true;
     this.readerSettingsRevision += 1;
+    EventBus.post(UPDATE_READ_ACTION_BAR, true);
     if (this.readerSettingsLoaded) {
       this.persistReaderSettings();
     }
@@ -8026,18 +8198,42 @@ struct Index {
   }
 
   /**
-   * 批3（r359）：自动刷新目录的入场。
-   * 门有两道：偏好 autoRefreshBook（上游 BookshelfViewModel.kt:783）与「同一次启动只刷一次」
-   * （上游 MainActivity.kt:411-417 + onSaveInstanceState:1116-1119 的 savedInstanceState 门）。
-   * 后者在本地用 AppStorage 布尔键表示：进程被杀掉前一直存在，重启即消失，与 savedInstanceState 同寿命。
+   * 批3（r359）：自动刷新目录的**发送侧**。
+   *
+   * 上游把这件事拆成两半：
+   * - 发送侧 `ui/main/MainActivity.kt:411-417`：`if (otherSettingsGateway.currentSettings.autoRefresh
+   *   && !isAutoRefreshedBook) viewModel.upAllBookToc()`，其中 `isAutoRefreshedBook` 取自
+   *   `savedInstanceState?.getBoolean("isAutoRefreshedBook")`（`MainActivity.kt:1116-1119` 回存），
+   *   寿命等同「本次启动」；
+   * - 接收侧 `ui/main/bookshelf/BookshelfViewModel.kt:756-760`：`FlowEventBus.with<Unit>(UP_ALL_BOOK_TOC)`
+   *   → `upAllBookToc()`（`:1158`）→ `addToWaitUp(bookRepository.getHasUpdateBooks())`。
+   *
+   * 本地没有「Activity 重建」这层，`AppStorage` 布尔键的寿命与 `savedInstanceState` 等价，
+   * 所以门放在这里；候选集的筛选与入队留在接收侧 `onUpAllBookTocRequested()`。
+   *
+   * 注意门用的是 `bookshelfLayout.autoRefreshBook` 而不是 `otherSettings.autoRefresh`：
+   * 上游 `autoRefresh` 是「书架自动刷新目录」开关（`BookshelfSettings.autoRefreshBook` 的同源键），
+   * 本地把它落在 `BookshelfLayout` 里，见 `model/BookshelfLayout.ets:59`。
    */
   private maybeAutoRefreshOnlineToc(context: Context): void {
     if (!this.bookshelfLayout.autoRefreshBook) { return; }
-    if (AppStorage.get<boolean>('tocAutoRefreshedForThisLaunch') === true) { return; }
-    AppStorage.setOrCreate('tocAutoRefreshedForThisLaunch', true);
+    if (AppStorage.get<boolean>(TOC_AUTO_REFRESHED_THIS_LAUNCH) === true) { return; }
+    AppStorage.setOrCreate(TOC_AUTO_REFRESHED_THIS_LAUNCH, true);
+    // 上游这里是 `viewModel.upAllBookToc()`，即**只发事件**，由书架侧决定候选集。
+    EventBus.post(UP_ALL_BOOK_TOC, true);
+  }
+
+  /**
+   * 批4（r372）：`UP_ALL_BOOK_TOC` 的**接收侧**，对齐上游 `BookshelfViewModel.upAllBookToc()`。
+   *
+   * 候选集 = 上游 `BookDao.getHasUpdateBooks()`：非本地书 + 允许更新 + 距上次检查超过 10 分钟
+   * （本地 `RefreshTocUseCase.needsCheck` 是同口径）。
+   */
+  private onUpAllBookTocRequested(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
     const candidates: string[] = [];
     for (const book of this.books) {
-      // 候选集 = 上游 BookDao.getHasUpdateBooks：非本地书 + 允许更新 + 距上次检查超过 10 分钟。
       if (!RefreshTocUseCase.needsCheck(book)) { continue; }
       const key = book.contentPath ?? '';
       if (key.length > 0) { candidates.push(key); }
@@ -10311,51 +10507,15 @@ private canWriteInto(dir: string): boolean {
    * 把详情结果并回书对象。只搬上游 `BookInfo.analyzeBookInfo` 会改的那几项，
    * **不覆盖用户可能已经改过的书名/作者**（本地没有 ruleBookInfo.canReName，一律不改名）。
    */
+  /**
+   * 合并在线书详情。
+   *
+   * 具体规则搬到了 `bookSource/OnlineBookDetailMerger.ets`：有声书播放页的
+   * `loadBookInfo` 要用同一套口径（上游两处都调 `WebBook.getBookInfoAwait`，
+   * 它内部改 book 实例），两份实现会漂。
+   */
   private applyOnlineBookDetail(book: Book, detail: RemoteBookDetail): Book {
-    const merged = appContainer().book.copyBook(book);
-    // 上游 BookInfo.kt:163-165：tocUrl 取 ruleBookInfo.tocUrl 的解析结果，解析不到才回退 baseUrl；
-    // WebBookService.getBookInfo 已按同一口径做过 resolve + 回退。
-    if (detail.tocUrl.length > 0) {
-      merged.tocUrl = detail.tocUrl;
-    }
-    if (merged.author.length === 0 && detail.author.length > 0) {
-      merged.author = detail.author;
-    }
-    if (detail.kind.length > 0) {
-      merged.kind = detail.kind;
-    }
-    if (detail.coverUrl.length > 0 && (merged.coverUri ?? '').length === 0) {
-      merged.coverUri = detail.coverUrl;
-    }
-    if (detail.intro.length > 0) {
-      merged.description = detail.intro;
-    }
-    if (detail.lastChapter.length > 0) {
-      merged.latestChapterTitle = detail.lastChapter;
-    }
-    if (detail.wordCount.length > 0) {
-      merged.wordCount = detail.wordCount;
-    }
-    // 上游 `WebBook.kt:246-250`：`if (!book.config.fixedType) { removeAllBookType(); addType(getBookType()) }`
-    // —— 用户没固定类型时，媒体位以书源类型为准（图片源拿到的书就是漫画书）。
-    // 本仓的对应物是 `fixedType`，缺省 false 与上游默认一致。
-    if (merged.fixedType !== true && detail.type !== undefined) {
-      const localBit: number = merged.isLocal ? BOOK_TYPE_LOCAL : 0;
-      const nonMedia: number = (merged.type ?? 0) &
-        ~(BOOK_TYPE_TEXT | BOOK_TYPE_IMAGE | BOOK_TYPE_AUDIO | BOOK_TYPE_WEB_FILE);
-      merged.type = nonMedia | detail.type | localBit;
-    }
-    // 变量链：详情阶段 `@put:` 写进去的键（七猫的 bid）必须落库，
-    // 否则目录/正文阶段的 `java.get` 读不到（上游 Book.variable，`BaseBook.kt:14-25`）。
-    if (detail.variable.length > 0) {
-      merged.variable = detail.variable;
-    }
-    // 上游 `BookInfo.kt:167-168`：tocUrl 与当前页同址时把这一页存进 tocHtml（@Ignore 不落库），
-    // 目录/正文阶段看到它就不再重复抓同一页（`WebBook.kt:330-338` / `:410-418`）。
-    if (detail.tocHtml !== undefined && detail.tocHtml.length > 0) {
-      merged.tocHtml = detail.tocHtml;
-    }
-    return merged;
+    return mergeOnlineBookDetail(book, detail);
   }
 
   /** 按书上的 tocUrl 取目录（上游 `WebBook.getChapterListAwait`），失败返回空数组。 */
@@ -10918,6 +11078,209 @@ private canWriteInto(dir: string): boolean {
     return true;
   }
 
+  /**
+   * 书源登录脚本调了 `java.refreshBookInfo()`（上游 `SourceLoginJsExtensions.kt:61`
+   * → `BookInfoViewModel.kt:193-198`）。
+   *
+   * 上游订阅方是书详情页的 ViewModel，`currentBook?.let { refreshBook(book) }`——
+   * 只有在详情页才有 currentBook，别的页面收到事件什么都不做。本地同一口径：
+   * 不在书详情路由上就直接返回。
+   *
+   * 上游 `refreshBook(book)`（`BookInfoViewModel.kt:1119-1143`）的动作：
+   * ① 本地书 → `book.tocUrl = ""` 后 `remoteBookRepository.refreshLocalBook(book)`；
+   * ② 在线书 → 书源名与 `book.originName` 不一致时改回书源名；
+   * ③ 失败：`ObjectNotFoundException` 把 `book.origin` 置成 `BookType.localTag`，其余只记日志；
+   * ④ 无论如何 `onFinally` 都走 `loadBookInfo(book, canReName = false)`（即重取详情 + 重取目录）。
+   * 本地 `refreshBookInfo(book)` 走的是本地 TXT 的目录重算（对应 ① 那支），
+   * 在线书的 ②③④ 由下面的 `refreshOnlineBookAfterSourceLogin` 承接。
+   */
+  private onRefreshBookInfoRequested(): void {
+    if (this.route !== AppRoute.BOOK_INFO) {
+      return;
+    }
+    const book: Book | undefined = this.selectedBook;
+    if (book === undefined) {
+      return;
+    }
+    if (book.isLocal) {
+      this.refreshBookInfo(book).catch((error: Error) => {
+        AppLog.put('书源脚本刷新书信息失败：' + error.message);
+      });
+      return;
+    }
+    this.refreshOnlineBookAfterSourceLogin(book).catch((error: Error) => {
+      AppLog.put('书源脚本刷新书信息失败：' + error.message);
+    });
+  }
+
+  /**
+   * 书源登录脚本调了 `java.refreshBookToc()`（上游 `SourceLoginJsExtensions.kt:65`
+   * → `BookInfoViewModel.kt:199-204` 的 `loadChapter(book)`）。
+   *
+   * 上游 `loadChapter`（`BookInfoViewModel.kt:1326`）对在线书走
+   * `WebBook.getChapterList` 重取目录并覆盖章节行。本地对应的完整链路是
+   * `RefreshTocUseCase.execute`（它自己处理「tocUrl 为空先取详情」「书源不存在打 updateError 位」
+   * 「写回五个计数」「清 updateError 位」「删旧章写新章」），直接复用它而不是另写一份。
+   */
+  private onRefreshBookTocRequested(): void {
+    if (this.route !== AppRoute.BOOK_INFO) {
+      return;
+    }
+    const book: Book | undefined = this.selectedBook;
+    if (book === undefined) {
+      return;
+    }
+    if (book.isLocal) {
+      this.refreshBookInfo(book).catch((error: Error) => {
+        AppLog.put('书源脚本刷新目录失败：' + error.message);
+      });
+      return;
+    }
+    this.reloadOnlineBookTocAfterSourceLogin(book).catch((error: Error) => {
+      AppLog.put('书源脚本刷新目录失败：' + error.message);
+    });
+  }
+
+  /**
+   * 书源登录脚本调了 `java.refreshContent()`（上游 `SourceLoginJsExtensions.kt:69`
+   * → `ReadBookViewModel.kt:1871-1875` 的 `_effects.tryEmit(ReadBookEffect.RefreshBookContent)`）。
+   *
+   * 上游消费在 `ReadBookController.kt:2489`：
+   * `ReadBook.clearTextChapter(); ReadBook.book?.let { viewModel.refreshContentDur(it) }`——
+   * 清掉当前章的正文缓存后按当前进度重读一次。本地同一口径：
+   * 只在阅读器路由上处理（上游也只有 ReadBookViewModel 订阅），复用
+   * `refreshReaderCurrentChapter()` 的「删本章缓存 → 重取正文」链路。
+   */
+  private onRefreshBookContentRequested(): void {
+    if (this.route !== AppRoute.READER) {
+      return;
+    }
+    this.refreshReaderCurrentChapter().catch((error: Error) => {
+      AppLog.put('书源脚本刷新正文失败：' + error.message);
+    });
+  }
+
+  /**
+   * 批4（r372）：`UP_SEEK_BAR` 的接收侧。
+   *
+   * 上游 `ReadBookViewModel.kt:1867-1870`：
+   * ```kotlin
+   * eventFlow<Boolean>(EventBus.UP_SEEK_BAR).collect {
+   *     refreshFromReadBook()
+   *     _effects.tryEmit(ReadBookEffect.UpSeekBar)
+   * }
+   * ```
+   * 发送点是 `ApplyReadSettingUseCase.kt:34`（`ReadConfigIntent.ProgressBarBehaviorChanged`）。
+   *
+   * 本地滑块刻度由 `ReaderPage` 按 `progressBehavior` 现算（`getProgressSliderMaximum`），
+   * 宿主这一侧只需把「设置已变」这件事推给阅读页：`readerSettingsRevision` 递增会让
+   * 阅读页重建一次，等价于上游的 `UpSeekBar` effect。
+   */
+  private onUpSeekBarRequested(): void {
+    if (this.route !== AppRoute.READER) {
+      return;
+    }
+    this.readerSettingsRevision += 1;
+  }
+
+  /**
+   * 批4（r372）：`UPDATE_READ_ACTION_BAR` 的接收侧。
+   *
+   * 上游该 tag 有 14 处发送（`ReadConfigUpdateDelegate.kt` 十处、`ReadStyleDelegate.kt` 三处、
+   * `ApplyReadSettingUseCase.kt:25`、`ReadBook.kt:725`），值恒为 `true`；订阅方是
+   * `ReadAloudPlayerCoordinator.kt:481-486` 的 `EVENT_KEYS`，作用是让听书面板重建快照
+   * （菜单项改动会影响正文分段/动作栏配置）。
+   *
+   * 本地听书页的文本/章节由宿主 `@Prop` 下发，所以这里递增 `readerSettingsRevision`
+   * 让阅读页与听书浮层都重取一次设置快照，等价于上游「重合成状态」。
+   */
+  private onUpdateReadActionBarRequested(): void {
+    this.readerSettingsRevision += 1;
+  }
+
+  /**
+   * 在线书在书源脚本要求刷新后的「重取详情 + 重取目录」。
+   *
+   * 对齐上游 `BookInfoViewModel.refreshBook` 的 `onFinally { loadBookInfo(book, canReName = false) }`：
+   * 先按详情口径重取一次（本地是 `fetchOnlineBookDetail` + `applyOnlineBookDetail`），
+   * 再走 `RefreshTocUseCase` 重取目录。两步都不改书名/作者（`canReName = false` 的含义）。
+   */
+  private async refreshOnlineBookAfterSourceLogin(book: Book): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const sourceUrl = book.origin ?? '';
+    if (sourceUrl.length === 0) {
+      return;
+    }
+    // 上游 ②：`if (book.originName != bs.bookSourceName) book.originName = bs.bookSourceName`。
+    const sourceName = appContainer().bookSource.getAll()
+      .find((item: BookSource) => item.bookSourceUrl === sourceUrl)?.bookSourceName ?? '';
+    let next = appContainer().book.copyBook(book);
+    if (sourceName.length > 0 && (next.originName ?? '') !== sourceName) {
+      next.originName = sourceName;
+    }
+    // 上游 ④ 的详情半段：`loadBookInfo` → `WebBook.getBookInfo`。
+    const detail = await this.fetchOnlineBookDetail(next);
+    if (detail !== undefined) {
+      next = this.applyOnlineBookDetail(next, detail);
+    } else {
+      // 上游 ③ 的 `ObjectNotFoundException` 分支：书源没了就把 origin 打回本地标记，
+      // 让这本书退化成「无源可更」而不是每次打开都再试一次网络。
+      if (sourceName.length === 0) {
+        next.origin = BOOK_TYPE_LOCAL_TAG;
+      } else {
+        AppLog.put(`下载远程书籍<${next.title}>失败`);
+      }
+    }
+    await this.persistRefreshedOnlineBook(context, next);
+    // 上游 ④ 的目录半段：`loadChapter(book)`。
+    await this.reloadOnlineBookTocAfterSourceLogin(next);
+  }
+
+  /** 在线书重取目录并落库（`RefreshTocUseCase` 已含全部写回步骤，这里只负责同步内存）。 */
+  private async reloadOnlineBookTocAfterSourceLogin(book: Book): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const bookUrl = appContainer().book.bookUrlOf(book);
+    if (bookUrl.length === 0) {
+      return;
+    }
+    try {
+      const outcome: TocRefreshOutcome = await RefreshTocUseCase.execute(context, bookUrl);
+      const next = outcome.book;
+      if (next === undefined) {
+        return;
+      }
+      const chapterCount = outcome.chapters.length;
+      next.chapterCount = String(chapterCount);
+      if (chapterCount > 0) {
+        next.latestChapterTitle = outcome.chapters[chapterCount - 1].title;
+      }
+      await this.persistRefreshedOnlineBook(context, next);
+      this.showUnavailableAction('目录已刷新：共 ' + chapterCount + ' 章');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showUnavailableAction('目录刷新失败：' + message);
+    }
+  }
+
+  /** 把重取后的书行写回内存与库（书架、未上架列表、当前选中三处同步）。 */
+  private async persistRefreshedOnlineBook(context: Context, next: Book): Promise<void> {
+    this.books = this.books.map((item: Book) =>
+      appContainer().book.isSameBook(item, next) ? next : item);
+    this.notShelfBooks = this.notShelfBooks.map((item: Book) =>
+      appContainer().book.isSameBook(item, next) ? next : item);
+    if (appContainer().book.isSameBook(this.selectedBook, next)) {
+      this.selectedBook = next;
+    }
+    await appContainer().book.saveImportedBooks(context, [next]
+      .filter((item: Book) => appContainer().book.isPersistableBook(item)));
+  }
+
   /** 置顶（批 7 的 `:284`）：order 落到最小值的更前一位。 */
   private async topSelectedBook(book: Book): Promise<void> {
     const context = this.getUIContext().getHostContext();
@@ -11116,6 +11479,14 @@ private canWriteInto(dir: string): boolean {
    */
   private async openBook(book: Book, sharedCoverKey: string = ''): Promise<void> {
     this.checkReadRecordAlias(book);
+    // 音频书走播放页，不读正文（上游 `ContextExtensions.kt:77/96`、`FragmentExtensions.kt:60`：
+    // `book.isAudio -> MainActivity.createAudioPlayIntent(this, book.bookUrl)`）。
+    // 判定必须放在 `warnNewerRemoteProgress` 与「此书暂时没有可用正文」之前——音频书的
+    // contentPath 是资源地址，走阅读链会被当成本地文件读，先提示「没有可用正文」。
+    if (isAudioBook(book)) {
+      this.openAudioPlayPage(book);
+      return;
+    }
     const progressSynced = await this.warnNewerRemoteProgress(book);
     if (progressSynced !== undefined) { book = progressSynced; }
     // 在线书（P3-E）：contentPath 存的是详情页 URL，不是本地文件路径，按在线链加载。
@@ -11235,6 +11606,27 @@ private canWriteInto(dir: string): boolean {
     this.bookInfoReturnRoute = this.route;
     this.selectedBook = book;
     this.route = AppRoute.BOOK_INFO;
+  }
+
+  /**
+   * 打开有声书播放页（上游 `MainActivity.createAudioPlayIntent(this, book.bookUrl)`）。
+   *
+   * `inBookshelf` 决定「播完/退出时要不要回写阅读进度」：上游 `MainRouteAudioPlay.inBookshelf`
+   * 默认 `true`（`MainNavKey.kt:178`），书架的 `onOpenBookshelfBook` 不传（`MainNavGraph.kt:547`）；
+   * 书详情页走 `onOpenAudioPlay(bookUrl, inBookshelf)` 显式传（`MainNavGraph.kt:1453`）。
+   * 本地取 `!book.notShelf`（上游 `BookType.notShelf` 位的本地对应物）作为默认，
+   * 从书详情进来时按「是否已在书架」再判一次。
+   */
+  private openAudioPlayPage(book: Book, inBookshelf?: boolean): void {
+    this.audioPlayBookUrl = appContainer().book.bookUrlOf(book);
+    this.audioPlayInBookshelf = inBookshelf ?? !(book.notShelf ?? false);
+    this.showAudioPlayPage = true;
+  }
+
+  /** 收起有声书播放页（上游 `AudioPlayEffect.Finish` → `finishAudioPlay()`）。 */
+  private closeAudioPlayPage(): void {
+    this.showAudioPlayPage = false;
+    this.audioPlayBookUrl = '';
   }
 
   private async addBookshelfGroup(name: string): Promise<void> {
@@ -13291,6 +13683,31 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
+  /**
+   * 按 bookUrl 直接开书（上游 `startActivity(createReadBookIntent(this, bookUrl))`）。
+   *
+   * 与 `openBookInfoByUrl` 的区别：那个开详情页，这个直接进阅读链。内存里找不到时
+   * 回库取一次（换源后主键变了，`this.books` 里已经是新书，正常命中）。
+   */
+  private async openBookByUrl(bookUrl: string): Promise<void> {
+    if (bookUrl.length === 0) {
+      return;
+    }
+    const cached = this.books.find((item: Book) => appContainer().book.bookUrlOf(item) === bookUrl);
+    if (cached !== undefined) {
+      await this.openBook(cached);
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const stored = await appContainer().book.getBookByUrl(context, bookUrl);
+    if (stored !== undefined) {
+      await this.openBook(stored);
+    }
+  }
+
   private openBookVoiceCastingPage(): void {
     this.profileSettingsReturn = ProfileRoute.APP_ALOUD_SETTINGS;
     this.profileSubpage = ProfileRoute.BOOK_VOICE_CASTING;
@@ -13812,6 +14229,31 @@ private canWriteInto(dir: string): boolean {
       HttpTtsPlayer.getInstance().setIgnoreAudioFocus(settings.ignoreAudioFocus);
       // 批9c①：起手清扫上次会话残留缓存（即听即焚模式全删，保留模式不动）。
       this.applyHttpCacheRetention(true);
+      // 上游 `ReadAloud.play(context, fromReader = true)`：先从阅读页抓一份快照
+      // （`ReadAloudBookSession.captureReader()`），再 `playRequest` → `bookSession.adopt(request)`。
+      // 本地阅读页把环境与页快照写在两个静态壳里，`captureReader()` 读它们；
+      // 上游 `captureReader()` 顺手带上 `ReadBook.book` / `ReadBook.bookSource`，
+      // 本地壳里没有书对象，所以在这里补齐（书与书源只有页面知道）。
+      const captured: ReadAloudSessionSnapshot =
+        ReadAloudBookSession.captureReader() ?? defaultReadAloudSessionSnapshot();
+      const request: ReadAloudSessionSnapshot = {
+        book: this.selectedBook,
+        bookSource: this.readerBookSource(),
+        chapterIndex: this.selectedBook.chapterIndex ??
+          appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter),
+        chapterPosition: startPosition >= 0 ? startPosition : 0,
+        input: captured.input,
+        pagination: captured.pagination,
+        environment: captured.environment,
+        generation: captured.generation,
+        titleMode: captured.titleMode,
+        paragraphIndent: captured.paragraphIndent,
+        textFullJustify: captured.textFullJustify,
+        styleName: captured.styleName,
+        headerExtent: captured.headerExtent,
+        footerExtent: captured.footerExtent
+      };
+      ReadAloudBookSession.adopt(request);
       await this.runAloudChapter(context, settings, startPosition);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `朗读启动失败：${error.message}` : '朗读启动失败');
@@ -13831,6 +14273,18 @@ private canWriteInto(dir: string): boolean {
       const aloudBookUrl: string = this.selectedBook.contentPath ?? '';
       const aloudChapterIndex: number = this.selectedBook.chapterIndex ??
         appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter);
+      // 上游 `BaseReadAloudService.newReadAloud()` 起手三步：
+      // ①`bookSession.syncReaderInput()` —— 阅读页正显示同一章时直接复用它排好的页表；
+      // ②章号不一致则 `bookSession.selectChapter(index)`（上游 `switchChapter` 同款）；
+      // ③`bookSession.prepareChapter()` —— 取正文、解析语义、按同一套排版参数重排一版页，
+      //   把 `input` / `pagination` 写回会话状态，后续进度与时长都挂在这份状态上。
+      // 阅读页不在前台时两个静态壳为空，`prepareChapter()` 抛「朗读分页环境未就绪」，
+      // 与上游 `requireNotNull(request.environment)` 同口径。
+      ReadAloudBookSession.syncReaderInput();
+      if (ReadAloudBookSession.chapterIndex() !== aloudChapterIndex) {
+        ReadAloudBookSession.selectChapter(aloudChapterIndex);
+      }
+      await ReadAloudBookSession.prepareChapter();
       const built = await ReadAloudUnits.build(context, {
         rawBody: this.readerContent,
         paragraphIndent: this.readerParagraphIndent,
@@ -13875,6 +14329,18 @@ private canWriteInto(dir: string): boolean {
         // 挂在这里而不是 onUnitAdvance：`emitSpan` 是「进入新段、马上要发声」的权威上报点，
         // 手动跳句/续章都经过它，位置坐标就是 `unit.start`。
         this.syncReadAloudBgmAt(span.start);
+        // 上游 `BaseReadAloudService.upTtsProgress(progress)`：
+        // `bookSession.upReadTime()` → `bookSession.updateProgress(newProgress, expectedChapterIndex = currentChapterIndex)`。
+        // 会话内部自己按 1 秒节流、并在阅读器前台时让位给阅读器存盘，这里只负责喂位置。
+        if (span.start >= 0) {
+          ReadAloudBookSession.upReadTime();
+          ReadAloudBookSession.updateProgress(span.start);
+          // 上游 `BaseReadAloudService.kt:811`：`upTtsProgress(progress)` 末尾
+          // `postEvent(EventBus.TTS_PROGRESS, progress)`，载荷是章内字符位置。
+          // 接收方 `ReadBookViewModel.kt:1886-1889` 用 sticky 订阅，晚挂的界面也能拿到当前位置；
+          // 本地 `EventBus.postSticky` 是同语义（见 `help/event/EventBusChannel.ets:93`）。
+          EventBus.postSticky(TTS_PROGRESS, span.start);
+        }
       };
       // 批5：状态/句序回调同步给面板（单例播放器，回调每次启动重设）。
       this.readAloudPlayer.onStateChange = (state: ReadAloudState): void => {
@@ -13887,8 +14353,18 @@ private canWriteInto(dir: string): boolean {
         // `:751 pauseReadAloud() → pause()`、`:442 stopReadAloudService() → pause()`。
         if (state === ReadAloudState.PLAYING) {
           this.resumeReadAloudBgm();
+          // 上游 `BaseReadAloudService.play()` / `resumeReadAloudInternal()` 都在起播后
+          // 调一次 `bookSession.upReadTime()`，让朗读时长从这一刻开始计。
+          ReadAloudBookSession.upReadTime();
         } else {
           this.pauseReadAloudBgm();
+          // 上游 `BaseReadAloudService.pauseReadAloud(abandonFocus = true)` 的落盘序列：
+          // `upReadTime()` → `updateProgress(forceSave = true)` → `uploadProgress()` → `finishReadTime()`。
+          // 暂停是「用户离开了」的强信号，所以强制落盘并结算时长，不等 1 秒节流。
+          ReadAloudBookSession.upReadTime();
+          ReadAloudBookSession.updateProgress(this.readAloudSpan.start, true);
+          ReadAloudBookSession.uploadProgress();
+          ReadAloudBookSession.finishReadTime();
         }
         if (state === ReadAloudState.IDLE) {
           // 章末不再走 stop（见 `SystemTtsPlayer.advance`），所以这里的 IDLE 只剩两种来源：
@@ -14038,6 +14514,10 @@ private canWriteInto(dir: string): boolean {
     }
     this.aloudChaptersRead = this.aloudChaptersRead + 1;
     try {
+      // 上游 `BaseReadAloudService.switchChapter(index, true)`：换章前先强制落盘本章进度，
+      // 再 `bookSession.selectChapter(index)`，最后 `newReadAloud(play = true, ...)`。
+      ReadAloudBookSession.updateProgress(this.readAloudSpan.start, true);
+      ReadAloudBookSession.selectChapter(targetIndex);
       await this.selectChapter(targetTitle, targetIndex, 0);
       await this.runAloudChapter(context, this.readAloudSettings, -1);
     } catch (error) {
@@ -14051,6 +14531,15 @@ private canWriteInto(dir: string): boolean {
     if (this.readAloudTimerId >= 0) {
       clearTimeout(this.readAloudTimerId);
       this.readAloudTimerId = -1;
+    }
+    this.clearAloudDsTimer();
+  }
+
+  /** 清掉逐分钟倒计时（上游 `doDs()` 里 `dsJob?.cancel()`）。 */
+  private clearAloudDsTimer(): void {
+    if (this.aloudDsTimerId >= 0) {
+      clearInterval(this.aloudDsTimerId);
+      this.aloudDsTimerId = -1;
     }
   }
 
@@ -14133,20 +14622,37 @@ private canWriteInto(dir: string): boolean {
     this.aloudFinishChapterArmed = false;
     const s = this.readAloudSettings;
     if (s.timerMode === 'minute' && s.ttsTimer > 0) {
-      this.readAloudTimerId = setTimeout((): void => {
-        this.readAloudTimerId = -1;
-        if (s.finishCurrentChapterAfterTimer) {
-          // 上游 `BaseReadAloudService.kt:1236-1275 doDs()`：到点只装臂标
-          // （`finishChapterAtIndex = currentChapterIndex`），不立刻停；
-          // 等 `completeCurrentChapter()` 念完本章时再按 `decideChapterCompletion` 收尾。
-          this.aloudFinishChapterArmed = true;
+      // 上游 `BaseReadAloudService.kt:1236-1275 doDs()` 逐项：
+      // ① `sessionStore.updateTimer(timeMinute)` ② `postEvent(READ_ALOUD_DS, timeMinute)`
+      // ③ `upReadAloudNotification()` ④ 取消旧 job ⑤ 每 60 秒醒一次，**只在 `!pause` 时递减**，
+      // 到 0 时若 `finishCurrentChapterAfterTimer` 为真就装臂标（等本章读完再停），否则立刻停。
+      this.aloudDsMinutes = s.ttsTimer;
+      ReadAloudSessionStore.updateTimer(this.aloudDsMinutes);
+      EventBus.post(READ_ALOUD_DS, this.aloudDsMinutes);
+      this.aloudDsTimerId = setInterval((): void => {
+        if (this.aloudDsMinutes <= 0) {
+          this.clearAloudDsTimer();
           return;
         }
-        this.readAloudPlayer.stop();
-        ReadAloudBackgroundTask.end();
-        this.readAloudActive = false;
-        this.aloudStateNum = ReadAloudState.IDLE;
-      }, s.ttsTimer * 60 * 1000);
+        // 上游 `if (!pause) { timeMinute--; ... }` —— 暂停期间不递减。
+        if (this.readAloudPlayer.state() === ReadAloudState.PLAYING) {
+          this.aloudDsMinutes -= 1;
+          if (this.aloudDsMinutes === 0 && s.finishCurrentChapterAfterTimer) {
+            // 上游 `finishChapterAtIndex = currentChapterIndex`：到点只装臂标，
+            // 等 `completeCurrentChapter()` 念完本章时再按 `decideChapterCompletion` 收尾。
+            this.aloudFinishChapterArmed = true;
+          }
+          ReadAloudSessionStore.updateTimer(this.aloudDsMinutes);
+          EventBus.post(READ_ALOUD_DS, this.aloudDsMinutes);
+          if (this.aloudDsMinutes === 0 && !s.finishCurrentChapterAfterTimer) {
+            this.clearAloudDsTimer();
+            this.readAloudPlayer.stop();
+            ReadAloudBackgroundTask.end();
+            this.readAloudActive = false;
+            this.aloudStateNum = ReadAloudState.IDLE;
+          }
+        }
+      }, 60 * 1000);
     }
   }
 
@@ -14202,6 +14708,13 @@ private canWriteInto(dir: string): boolean {
     this.readAloudPlayer.stop();
     ReadAloudBackgroundTask.end();
     ReadAloudPlatformHooks.release().catch((_error: Error): void => {});
+    // 上游 `BaseReadAloudService.onDestroy()` 的收尾序列：
+    // `upReadTime()` → `updateProgress(forceSave = true)` → `uploadProgress()` → `finishReadTime()`。
+    // 停止是会话终点，必须先结算再复位，否则这一段的进度与时长都丢了。
+    ReadAloudBookSession.upReadTime();
+    ReadAloudBookSession.updateProgress(this.readAloudSpan.start, true);
+    ReadAloudBookSession.uploadProgress();
+    ReadAloudBookSession.finishReadTime();
     this.readAloudActive = false;
     this.aloudStateNum = ReadAloudState.IDLE;
     this.clearAloudTimer();
@@ -14236,6 +14749,11 @@ private canWriteInto(dir: string): boolean {
       return;
     }
     await this.selectChapter(targetTitle, targetIndex, delta < 0 ? 100 : 0);
+    // 上游 `BaseReadAloudService.switchChapter(index, play)`：换章前先把本章进度强制落盘
+    // （`updateProgress(currentProgress, forceSave = true)`），再 `bookSession.selectChapter(index)`，
+    // 然后才 `newReadAloud`。不先落盘的话，本章最后一段位置会被下一章覆盖掉。
+    ReadAloudBookSession.updateProgress(this.readAloudSpan.start, true);
+    ReadAloudBookSession.selectChapter(targetIndex);
     this.toggleReadAloud();
   }
 
@@ -15039,7 +15557,11 @@ private canWriteInto(dir: string): boolean {
           }
           continue;
         }
-        ChapterDownloadQueue.enqueue(book, missing);
+        // 上游 `CacheBook.start(context, request)` 起的是 `CacheBookService`（`model/CacheBook.kt:305-320`
+        // → `startCacheBookService`），由 Service 持长时任务再驱动抓取。本地抓取逻辑在
+        // `ChapterDownloadQueue`，`CacheBookService` 是它外面那层 Service 壳（长时任务 + 通知）。
+        // 直接调队列会跳过长时任务申请，锁屏后系统可以挂起抓取——这正是批4 判据④要验的场景。
+        await CacheBookService.start(context, book, missing);
         queuedBooks += 1;
         queuedChapters += missing.length;
       } catch (error) {
@@ -15399,10 +15921,7 @@ private canWriteInto(dir: string): boolean {
     this.route = AppRoute.PROFILE_SUBPAGE;
   }
   private exitApplication(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context !== undefined) {
-      context.eventHub.emit('exitApplication');
-    }
+    EventBus.post(APP_EXIT_REQUEST, true);
   }
   private showUnavailableAction(message: string): void {
     try {
@@ -15442,6 +15961,13 @@ private canWriteInto(dir: string): boolean {
   }
 
   private handleSystemBack(): boolean {
+    // 有声书播放页与听书页同级，都是 Activity 级浮层：打开时先关它。
+    // 上游 `MainActivity.kt:561/573` 把 `MainRouteAudioPlay` 与 `MainRouteReadAloudPlayer`
+    // 放在同一个判定里（两个浮层同级），所以放在听书浮层同一位置处理。
+    if (this.showAudioPlayPage) {
+      this.closeAudioPlayPage();
+      return true;
+    }
     // 播放页是 Activity 级 morph 浮层，不在导航栈上，但上游照样接管返回键：
     // `PlayerMorphHost.kt:106` 的 `backEnabled: Boolean = true` +
     // `:153` 的 `PredictiveBackHandler(enabled = hostPresent && backEnabled)`，且它
@@ -19026,6 +19552,34 @@ private canWriteInto(dir: string): boolean {
           })
         }
       }.width('100%').height('100%')
+    }
+    // 有声书播放页：上游同样是「同窗口播放浮层」（`MainNavGraph.kt:1176` 的注释原文
+    // 「新入口在 MainActivity 直接打开同窗口播放浮层」），所以照听书页挂根级全屏浮层，
+    // 不占 routeContent 的分支。背景由页面自己画（没有形变宿主接管视觉面）。
+    if (this.showAudioPlayPage) {
+      AudioPlayPage({
+        bookUrl: this.audioPlayBookUrl,
+        inBookshelf: this.audioPlayInBookshelf,
+        showBackground: true,
+        onDismiss: () => this.closeAudioPlayPage(),
+        onChangeSource: (_bookName: string, _author: string) => {
+          // 上游 `OpenChangeSource` 只置 `showAudioChangeSource = true` 打开换源面板，
+          // 面板的 onReplace 再调 `audioPlayViewModel.changeTo(...)`。本地换源面板
+          // （`ChangeSourceSheet`）按 book 实例搜索候选，所以要先拿到当前播放的书。
+          const current = AudioPlay.book();
+          if (current !== undefined) {
+            this.changeSourceBook = current;
+          }
+        },
+        onLogin: (sourceUrl: string) => this.openSourceLogin(sourceUrl),
+        onEditSource: (sourceUrl: string) => this.openBookSourceEdit(sourceUrl),
+        onOpenBookReader: (bookUrl: string) => {
+          // 上游 `OpenBookReader` → `startActivity(createReadBookIntent(...))` + `onDismiss()`：
+          // 换源后这本书已经不是音频书，关掉播放页再按阅读链打开。
+          this.closeAudioPlayPage();
+          this.openBookByUrl(bookUrl);
+        }
+      })
     }
     // P8 换源面板：条件覆盖层，非空即显示；搜索/校验在面板内完成，落库由此处回调执行。
     // 必须挂在根级：早前误挂在听书浮层 Stack 内，只有听书界面打开时才会渲染，换源点了没反应。

@@ -158,6 +158,16 @@ export class StageWebRuntimeResult {
   // 'true' when the script called java.refreshExplore() / source.refreshExplore().
   refreshExploreRequested: string = '';
   /**
+   * 'true' when the script called `java.refreshBookInfo()` / `java.refreshBookToc()` /
+   * `java.refreshContent()`。上游这三个方法在 `ui/login/SourceLoginJsExtensions.kt:61/65/69`
+   * 里各发一个 EventBus 事件（REFRESH_BOOK_INFO / REFRESH_BOOK_TOC / REFRESH_BOOK_CONTENT），
+   * 由书详情页与阅读页订阅后重载书信息 / 目录 / 正文。注入脚本跑在 WebView 里发不了事件，
+   * 只能把动作回传宿主。
+   */
+  refreshBookInfoRequested: string = '';
+  refreshBookTocRequested: string = '';
+  refreshContentRequested: string = '';
+  /**
    * 脚本最后真正解析出响应体的那个 spec（注入脚本的 lastSpec）。调用方据此判断脚本是否重发过请求：
    * 等于 seedSpec 表示沿用调用方给的响应，否则本次抓取到的字节在 binaryBody 里。
    */
@@ -1326,7 +1336,7 @@ export class BookSourceStageWebRuntime {
       // 改为标准的 base64 → 字节 → UTF-8 解码，与下方 b64d() 同一写法。
       `function dec(v){try{const s=atob(String(v??''));const a=[];for(let i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);` +
       `return new TextDecoder().decode(new Uint8Array(a));}catch(e){return '';}}` +
-      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,searchBatches=[],pendingClipboard='',openName='',openUrl='',openTitle='',openOrigin='',pendingOpenUrl='',pendingVerification='';` +
+      `const S=JSON.parse(dec('${stateBase64}'));let pending='',lastSpec=String(S.seedSpec||''),pendingHeaders='{}',pendingCookie='',pendingCrypto='',pendingStringRules=[],url='',browserHtml='',toast='',error='',logs=[],refreshExploreRequested=false,refreshBookInfoRequested=false,refreshBookTocRequested=false,refreshContentRequested=false,searchBatches=[],pendingClipboard='',openName='',openUrl='',openTitle='',openOrigin='',pendingOpenUrl='',pendingVerification='';` +
       `const cookieOps=[];const sourceData=Object.assign({},S.sourceState||{});` +
       `const cacheData=Object.assign({},S.cache||{});` +
       `const infoMap=Object.create(null);` +
@@ -1641,11 +1651,15 @@ export class BookSourceStageWebRuntime {
       `webView:function(){throw new Error('java.webView仅登录动作可用');},` +
       `getWebViewUA:function(){return 'Mozilla/5.0 (Linux; HarmonyOS) AppleWebKit/537.36 Mobile Safari/537.36';},` +
       `getAppVariant:function(){return 'harmony';},` +
-      `refreshExplore:function(){refreshExploreRequested=true;return true;},refreshBookToc:function(){return true;},` +
+      `refreshExplore:function(){refreshExploreRequested=true;return true;},` +
+      // 上游 `SourceLoginJsExtensions.kt:61/65/69` 的三个 JS 桥方法：登录脚本里调了就让宿主去重载。
+      // 本地与 refreshExplore 同口径，只置标志位，由宿主读完结果后发对应 EventBus 事件。
+      `refreshBookInfo:function(){refreshBookInfoRequested=true;return true;},` +
+      `refreshBookToc:function(){refreshBookTocRequested=true;return true;},` +
       // A batch emitted after this pass asked the host for something was computed from a placeholder and is
       // marked speculative; the native side only delivers the settled prefix (see deliverSearchBatches).
       `emitSearch:function(v){searchBatches.push({text:text(v),speculative:!!(pending||pendingCookie||pendingCrypto||pendingStringRules.length||pendingOpenUrl||pendingVerification)});return true;},` +
-      `refreshContent:function(){return true;},upConfig:function(){return true;},searchBook:function(){return true;}};` +
+      `refreshContent:function(){refreshContentRequested=true;return true;},upConfig:function(){return true;},searchBook:function(){return true;}};` +
       // 上游书源大量直接调用 Rhino 暴露的 Java 类（`Packages.javax.crypto.*`、`Packages.java.util.*`、
       // `Packages.cn.hutool.*`）。ArkWeb 里没有 Java 运行时，这里按书源真实用到的子集补一套纯 JS 实现；
       // 对称加密与摘要在注入脚本内就地同步实现（STAGE_CRYPTO_SOURCE），不走宿主桥：
@@ -1949,6 +1963,9 @@ export class BookSourceStageWebRuntime {
       `bookDurChapterIndex:String(book.durChapterIndex??''),bookImageStyle:String(book.imageStyle??''),` +
       `cacheState:JSON.stringify(cacheData),javaState:JSON.stringify(javaData),sourceState:JSON.stringify(sourceData),logs:JSON.stringify(logs),` +
       `refreshExploreRequested:refreshExploreRequested?'true':'false',searchBatches:JSON.stringify(searchBatches),` +
+      `refreshBookInfoRequested:refreshBookInfoRequested?'true':'false',` +
+      `refreshBookTocRequested:refreshBookTocRequested?'true':'false',` +
+      `refreshContentRequested:refreshContentRequested?'true':'false',` +
       `value:value,requestedUrl:url,requestedHtml:browserHtml,toastMessage:toast,errorMessage:error,` +
       `pendingClipboard:pendingClipboard,openName:openName,openUrl:openUrl,openTitle:openTitle,openOrigin:openOrigin,` +
       `pendingOpenUrl:pendingOpenUrl,pendingVerification:pendingVerification,` +
@@ -2069,6 +2086,9 @@ export class BookSourceStageWebRuntime {
       step.openTitle = String(record['openTitle'] || '');
       step.openOrigin = String(record['openOrigin'] || '');
       step.refreshExploreRequested = String(record['refreshExploreRequested'] || '');
+      step.refreshBookInfoRequested = String(record['refreshBookInfoRequested'] || '');
+      step.refreshBookTocRequested = String(record['refreshBookTocRequested'] || '');
+      step.refreshContentRequested = String(record['refreshContentRequested'] || '');
       step.searchBatches = String(record['searchBatches'] || '[]');
       step.lastResponseSpec = String(record['lastResponseSpec'] || '');
       return step;

@@ -23,6 +23,8 @@ import { BookRepository } from '../../data/BookRepository';
 import { OnlineBookService } from '../../bookSource/OnlineBookService';
 import { ChangeSourceMigrationOptions } from './ChangeSourceSearchUseCase';
 import { migrateInto } from './BookMigration';
+import { EventBus } from '../../help/event/EventBusChannel';
+import { SOURCE_CHANGED } from '../../constant/EventBus';
 
 /** 上游 `data class ChangeBookSourceResult(val oldBookUrl: String, val book: Book)`。 */
 export interface ChangeBookSourceResult {
@@ -73,6 +75,10 @@ export class ChangeBookSourceUseCase {
     // ③ 单事务落库。`migrateChapters` 为假时不写章节行（等价上游 `if (options.migrateChapters)`）。
     const chapterRows: BookChapter[] = options.migrateChapters ? chapters : [];
     await this.books.changeSourceBook(context, oldBookUrl, newBook, chapterRows, true);
+
+    // ④ 换源会改写书名/作者/目录，书架卡与详情页要重读。上游 `BookInfoViewModel.kt:1230`
+    // 在换源收尾 `postEvent(EventBus.SOURCE_CHANGED, book.bookUrl)`；本地同一处广播。
+    EventBus.post(SOURCE_CHANGED, newBookUrl);
 
     return { oldBookUrl: oldBookUrl, book: newBook };
   }
