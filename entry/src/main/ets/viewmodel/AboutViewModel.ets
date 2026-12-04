@@ -247,16 +247,16 @@ export class AboutViewModel {
     }
     const backupPath = appContainer().crashLog.backupFolderSync(context);
     if (backupPath.length === 0) {
-      this.emit(aboutEffectShowToast('还没有设置备份目录，无法保存日志'));
+      this.emit(aboutEffectShowToast('未设置备份目录'));
       return;
     }
     const other = appContainer().otherSettingsGateway.currentSettings;
     if (other.recordLog !== true) {
-      this.emit(aboutEffectShowToast('日志记录已关闭，本次只导出当前已有的日志'));
+      this.emit(aboutEffectShowToast('未开启日志记录，请去其他设置里打开记录日志'));
     }
     try {
       const saved = await appContainer().crashLog.exportLogs(context);
-      this.emit(aboutEffectShowToast(saved ? '日志已保存到备份目录' : '日志保存失败'));
+      this.emit(aboutEffectShowToast(saved ? '已保存至备份目录' : '日志保存失败'));
     } catch (error) {
       AppLog.put(`保存日志出错\n${error instanceof Error ? error.message : String(error)}`,
         error instanceof Error ? error : undefined);
@@ -276,22 +276,22 @@ export class AboutViewModel {
     }
     const backupPath = appContainer().crashLog.backupFolderSync(context);
     if (backupPath.length === 0) {
-      this.emit(aboutEffectShowToast('还没有设置备份目录，无法创建堆转储'));
+      this.emit(aboutEffectShowToast('未设置备份目录'));
       return;
     }
     const other = appContainer().otherSettingsGateway.currentSettings;
     if (other.recordHeapDump !== true) {
-      this.emit(aboutEffectShowToast('堆转储记录已关闭，本次仍会创建一份'));
+      this.emit(aboutEffectShowToast('未开启堆转储记录，请去其他设置里打开记录堆转储'));
     }
-    this.emit(aboutEffectShowToast('正在创建堆转储'));
+    this.emit(aboutEffectShowToast('开始创建堆转储'));
     try {
       const dumped = appContainer().crashLog.createHeapDumpSync(context, true);
       if (dumped.length === 0) {
-        this.emit(aboutEffectShowToast('没有生成堆转储文件'));
+        this.emit(aboutEffectShowToast('未找到堆转储文件'));
         return;
       }
       const copied = await appContainer().crashLog.copyHeapDumpToBackup(context);
-      this.emit(aboutEffectShowToast(copied ? '堆转储已保存到备份目录' : '没有找到堆转储文件'));
+      this.emit(aboutEffectShowToast(copied ? '已保存至备份目录' : '未找到堆转储文件'));
     } catch (error) {
       AppLog.put(`保存堆转储失败\n${error instanceof Error ? error.message : String(error)}`,
         error instanceof Error ? error : undefined);

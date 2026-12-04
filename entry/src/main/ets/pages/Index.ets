@@ -263,6 +263,11 @@ import {
   emptyOnboardingUiState, onboardingIntentPrev, onboardingIntentSelectBookFolder
 } from '../domain/contract/OnboardingContract';
 import { OnboardingViewModel, OnboardingUiStateModel } from '../viewmodel/OnboardingViewModel';
+import {
+  AboutEffect, AboutIntent, AboutUiState, aboutEffectOpenUrl, aboutEffectShowToast,
+  aboutEffectStartDownload, emptyAboutUiState
+} from '../domain/contract/AboutContract';
+import { AboutViewModel } from '../viewmodel/AboutViewModel';
 import { appThemeToPaletteIndex } from '../di/gateway/ThemeSettingsGatewayImpl';
 import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
 import {
@@ -1001,6 +1006,15 @@ struct Index {
    */
   @State onboardingUiState: OnboardingUiState = emptyOnboardingUiState();
   private onboardingViewModel: OnboardingViewModel | undefined = undefined;
+  /**
+   * 关于页的状态容器（上游 `MainNavGraph.kt:1835` 的 `koinViewModel<AboutViewModel>()`）。
+   *
+   * 与向导页同一套接法：状态回写走 `aboutUiState`，一次性动作（打开链接/提示/下载）
+   * 走 `onAboutEffect`。`aboutVersionName` 由容器在 `initialize` 时读出并写回，
+   * 页面只读它渲染版本号 chip（上游 `AboutScreen` 的 `versionName` 参数默认取 `appInfo.versionName`）。
+   */
+  @State aboutUiState: AboutUiState = emptyAboutUiState();
+  private aboutViewModel: AboutViewModel | undefined = undefined;
   @State onboardingLoaded: boolean = false;
   /**
    * 主题真值是否已广播进 AppStorage。
@@ -1394,6 +1408,18 @@ struct Index {
       model.initialize();
       model.refreshFromGateways();
     }
+    // 关于页容器：上游 `MainNavGraph.kt:1835` 的 `koinViewModel<AboutViewModel>()`。
+    // 建在宿主是为了让 `OpenUrl` / `StartDownload` 这类一次性动作有 UI 上下文可用。
+    if (this.aboutViewModel === undefined) {
+      const about = new AboutViewModel();
+      about.bindStateSink((state: AboutUiState): void => {
+        this.aboutUiState = state;
+      });
+      about.bindEffectSink((effect: AboutEffect): void => {
+        this.onAboutEffect(effect);
+      });
+      this.aboutViewModel = about;
+    }
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
     // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
     // 上游对应 `JsExtensions.openUrl` / `getVerificationCode` 在 IO 线程拉起 DialogFragment。
@@ -1749,6 +1775,12 @@ struct Index {
     if (onboardingModel !== undefined) {
       onboardingModel.dispose();
       this.onboardingViewModel = undefined;
+    }
+    // 关于页容器同理（上游 `koinViewModel<AboutViewModel>()` 随 NavBackStackEntry 一起清）。
+    const aboutModel = this.aboutViewModel;
+    if (aboutModel !== undefined) {
+      aboutModel.dispose();
+      this.aboutViewModel = undefined;
     }
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
@@ -6119,6 +6151,56 @@ struct Index {
         win.setSpecificSystemBarEnabled('status', this.themeShowStatusBar, false).catch(() => {});
       }).catch(() => {});
     } catch (_) {
+    }
+  }
+
+  /**
+   * 关于页的意图入口，对应上游 `MainNavGraph.kt:1852` 的 `onIntent = viewModel::onIntent`。
+   *
+   * 页面只发意图，具体动作（读 assets、列崩溃日志、检查更新）全在 `AboutViewModel` 里。
+   */
+  private onAboutIntent(intent: AboutIntent): void {
+    const model = this.aboutViewModel;
+    if (model === undefined) { return; }
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      model.initialize(context);
+    }
+    model.onIntent(intent);
+  }
+
+  /**
+   * 关于页的一次性副作用，对应上游 `MainNavGraph.kt:1840-1846` 的三支。
+   *
+   * `OpenUrl` → `context.openUrl`（本地 `WantLauncher.openUrl`，与书源脚本的跳转同一入口）；
+   * `ShowToast` → `toastOnUi`（本地 `showUnavailableAction` 就是 toast）；
+   * `StartDownload` → 上游 `Download.start` 拉起 `DownloadService` 下载 APK 后由系统安装，
+   *   鸿蒙侧**没有等价能力**：SDK 里 `bundleManager` 29 个方法无安装接口，
+   *   唯一带 `install` 的是 `@ohos.enterprise.bundleManager`（要 `ohos.permission.ENTERPRISE_INSTALL_BUNDLE`，
+   *   只有 MDM 设备管理员能申请）。所以这里把下载地址交给浏览器，
+   *   由用户自行下载安装 —— 这是平台差异，不是「没做」。
+   */
+  private onAboutEffect(effect: AboutEffect): void {
+    if (effect.kind === 'OpenUrl') {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      WantLauncher.openUrl(context, effect.url).then((opened: boolean): void => {
+        if (!opened) {
+          this.showUnavailableAction('无法打开');
+        }
+      });
+      return;
+    }
+    if (effect.kind === 'ShowToast') {
+      this.showUnavailableAction(effect.message);
+      return;
+    }
+    if (effect.kind === 'StartDownload') {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      WantLauncher.openUrl(context, effect.url).then((opened: boolean): void => {
+        if (!opened) {
+          this.showUnavailableAction('无法打开下载地址');
+        }
+      });
     }
   }
 
@@ -17979,11 +18061,14 @@ private canWriteInto(dir: string): boolean {
           OpenSourceLicensePage({ onBack: () => this.profileSubpage = ProfileRoute.ABOUT })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.ABOUT) {
+          // 上游 `MainNavGraph.kt:1835-1852`：`koinViewModel<AboutViewModel>()` + effects 三支
+          // （`OpenUrl` → `context.openUrl`、`ShowToast` → `toastOnUi`、`StartDownload` → `Download.start`）。
+          // 本地容器在宿主建一次，状态回写走 `aboutUiState`，一次性动作走 `onAboutEffect`。
+          // `onBack` 是页面形态参数（上游 `AboutScreen(state, onIntent, onBack)` 的第三个参数）。
           AboutAppPage({
-            onBack: () => this.route = this.profileDetailReturnRoute,
-            onOpenPrivacyNotice: () => this.profileSubpage = ProfileRoute.PRIVACY_NOTICE,
-            onOpenLicense: () => this.profileSubpage = ProfileRoute.OPEN_SOURCE_LICENSE,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+            state: this.aboutUiState,
+            onIntent: (intent: AboutIntent): void => this.onAboutIntent(intent),
+            onBack: () => this.route = this.profileDetailReturnRoute
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.AI_CHAT) {

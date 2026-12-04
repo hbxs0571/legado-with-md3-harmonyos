@@ -70,7 +70,7 @@ import {
 import { BookSourceCheckService } from '../background/BookSourceCheckService';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiAction } from '../components/settings/UiAction';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { SmallTonalIconButton } from '../components/booksource/SmallTonalIconButton';
 // 第十一表 H-1/H-3/H-5：缓存页的两个删除确认框。上游 `BookCacheManageScreen.kt:651-685`
 // 用的是 `AppAlertDialog`（Material3 `AlertDialog`：标题 `stringResource(R.string.delete)`、
@@ -78,9 +78,21 @@ import { SmallTonalIconButton } from '../components/booksource/SmallTonalIconBut
 // 按钮主次与标题都对不上，故改用与上游同形态的 `AppAlertDialog` 承载。
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { appContainer } from '../di/AppContainer';
+import { MarkdownIntro } from '../components/MarkdownIntro';
+import {
+  AboutIntent, AboutSheetUpdateInfo, AboutUiState, UpdateMode, aboutIntentCheckUpdate,
+  aboutIntentClearCrashLogs, aboutIntentCreateHeapDump, aboutIntentDismissDialog,
+  aboutIntentDismissSheet, aboutIntentOpenUrl, aboutIntentReadCrashFile, aboutIntentSaveLog,
+  aboutIntentShowCrashLogs, aboutIntentShowMdFile, aboutIntentStartDownload, emptyAboutUiState
+} from '../domain/contract/AboutContract';
+import { AppUpdateRepository } from '../data/AppUpdateRepository';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const PROFILE_MENU_WIDTH: number = 260;
+/** 上游 `AboutScreen.kt:151/157/178` 的仓库地址；本仓是鸿蒙移植，跟随更新检查的仓库。 */
+const ABOUT_GITHUB_URL: string = 'https://github.com/hbxs0571/legado-with-md3-harmonyos';
+/** 上游 `about_open_project_homepage`：项目主页与 GitHub 同址（上游两处也同址）。 */
+const ABOUT_PROJECT_URL: string = ABOUT_GITHUB_URL;
 
 /**
  * P4 书源行的派生数据：源本体 + 列表展示所需的三个派生字段。
@@ -9419,25 +9431,113 @@ export struct AboutAppPage {
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#E7E8EC';
+  /** 返回：页面形态参数，不进业务状态（上游 `AboutScreen(onBack)` 同口径）。 */
   onBack: () => void = () => {};
-  onOpenPrivacyNotice: () => void = () => {};
-  onOpenLicense: () => void = () => {};
-  onUnavailableAction: (message: string) => void = (_message: string) => {};
-  @State versionName: string = '';
-  @State collapsedHeader: boolean = false;
-  /** 崩溃日志面板开关，对应上游 `AboutSheet.CrashLogs`（`AboutScreen.kt:254-260`）。 */
-  @State showCrashLogs: boolean = false;
-  /** 崩溃日志列表，对应上游 `state.crashLogFiles`。 */
-  @State crashLogFiles: CrashLogFile[] = [];
+  /** 业务状态：对齐上游 `AboutScreen(state = state, onIntent = onIntent)`。 */
+  @Prop @Watch('onStateChanged') state: AboutUiState = emptyAboutUiState();
+  onIntent: (intent: AboutIntent) => void = (_intent: AboutIntent) => {};
   /**
-   * 正在查看的那份崩溃日志正文。
-   *
-   * 上游读文件成功后把 sheet 换成 `AboutSheet.Markdown(name, content)`（`AboutViewModel.kt:123-131`），
-   * 这里用「同一个 bindSheet 的第二档内容」表达同一件事 —— ArkUI 一个节点只能挂一个 bindSheet。
+   * 版本号。上游是 `AboutScreen(versionName: String = appInfo.versionName)`，
+   * 默认值取自应用自身；本地同样在 `aboutToAppear` 里读 `bundleManager`，
+   * 宿主不需要传。
    */
-  @State crashLogTitle: string = '';
-  @State crashLogContent: string = '';
+  @Prop versionName: string = '';
+  @State collapsedHeader: boolean = false;
+  /**
+   * 三个弹层的显隐。
+   *
+   * 上游 `AboutOverlays` 用一个 `renderedSheet` 状态 + `delay(300)` 延迟清空，
+   * 因为 Compose 的 ModalBottomSheet 需要旧内容播关闭动画。ArkUI 的 `bindSheet`
+   * 由平台负责收场动画，所以这里按 `state.sheet.kind` 拆成三个独立布尔量，
+   * 各挂一个 bindSheet —— 一个节点只能挂一个 bindSheet，拆分是平台约束。
+   */
+  @State showMarkdownSheet: boolean = false;
+  @State showCrashLogsSheet: boolean = false;
+  @State showUpdateSheet: boolean = false;
+  /** Markdown 弹层内容（`AboutSheet.Markdown`）。 */
+  @State markdownTitle: string = '';
+  @State markdownContent: string = '';
+  /** 「检查更新中」对话框 id（-1 表示未打开），对齐上游 `AboutDialog.CheckingUpdate`。 */
+  private checkingDialogId: number = -1;
+  private checkingDialogBuilder: (() => void) | undefined = undefined;
   private aboutScroller: Scroller = new Scroller();
+
+  aboutToAppear(): void {
+    this.loadVersionName();
+    this.onStateChanged();
+  }
+
+  aboutToDisappear(): void {
+    this.closeCheckingDialog();
+  }
+
+  private async loadVersionName(): Promise<void> {
+    if (this.versionName.length > 0) {
+      return;
+    }
+    try {
+      const bundleInfo = await bundleManager.getBundleInfoForSelf(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION
+      );
+      this.versionName = bundleInfo.versionName;
+    } catch (_) {
+      this.versionName = '版本信息不可用';
+    }
+  }
+
+  /**
+   * 把 `state.sheet` / `state.dialog` 的判别值同步到本地的显隐开关。
+   *
+   * 上游 `AboutOverlays` 用 `LaunchedEffect(currentSheet)` 做同一件事；本地
+   * `@Watch` 收到的是整个 state（容器每次 mutate 都推新对象），所以直接按
+   * `kind` 重算三个布尔量，不做增量比较。
+   */
+  private onStateChanged(): void {
+    const kind: string = this.state.sheet.kind;
+    this.showMarkdownSheet = kind === 'Markdown';
+    this.showCrashLogsSheet = kind === 'CrashLogs';
+    this.showUpdateSheet = kind === 'Update';
+    if (kind === 'Markdown') {
+      this.markdownTitle = this.state.sheet.title;
+      this.markdownContent = this.state.sheet.content;
+    } else {
+      // 离开 Markdown 档就把正文清掉：崩溃日志面板的「第二档」靠 `markdownTitle` 非空判断，
+      // 不清会残留上一次读到的内容（实测点「免责声明」再点「崩溃日志」，弹层标题仍是「免责声明」）。
+      this.markdownTitle = '';
+      this.markdownContent = '';
+    }
+    const wantChecking: boolean = this.state.dialog !== undefined && this.state.dialog.kind === 'CheckingUpdate';
+    if (wantChecking && this.checkingDialogId < 0) {
+      this.openCheckingDialog();
+    } else if (!wantChecking && this.checkingDialogId >= 0) {
+      this.closeCheckingDialog();
+    }
+  }
+
+  /** 上游 `AboutOverlays` 末尾的 `AppAlertDialog(show = state.dialog is CheckingUpdate)`。 */
+  private openCheckingDialog(): void {
+    this.checkingDialogBuilder = (): void => { this.CheckingContent(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.checkingDialogBuilder,
+      autoCancel: false,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => {
+        this.checkingDialogId = -1;
+        this.onIntent(aboutIntentDismissDialog());
+      }
+    }).then((id: number) => {
+      this.checkingDialogId = id;
+    }).catch((error: Error) => {
+      console.warn('打开检查更新对话框失败:', error);
+    });
+  }
+
+  private closeCheckingDialog(): void {
+    if (this.checkingDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.checkingDialogId);
+      this.checkingDialogId = -1;
+    }
+  }
 
   private updateHeader(): void {
     const offset = this.aboutScroller.currentOffset().yOffset;
@@ -9450,146 +9550,85 @@ export struct AboutAppPage {
     }
   }
 
-  aboutToAppear(): void {
-    this.loadVersionName();
+  /** 当前更新弹层里的信息（`AboutSheet.Update` 才有）。 */
+  private updateInfo(): AboutSheetUpdateInfo | undefined {
+    return this.state.sheet.kind === 'Update' ? this.state.sheet.updateInfo : undefined;
   }
 
-  private async loadVersionName(): Promise<void> {
-    try {
-      const bundleInfo = await bundleManager.getBundleInfoForSelf(
-        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION
-      );
-      this.versionName = bundleInfo.versionName;
-    } catch (_) {
-      this.versionName = '版本信息不可用';
-    }
+  private updateMode(): UpdateMode {
+    return this.state.sheet.mode;
   }
 
-  /**
-   * 打开崩溃日志面板，对应上游 `AboutViewModel.showCrashLogs`（`:110-121`）。
-   *
-   * 上游是 `execute { loadCrashLogFiles() }` 成功后再把 sheet 置成 `CrashLogs`；
-   * 这里同样先读列表再开面板，读完是空列表也照样打开 —— 上游靠 `CrashLogSheet`
-   * 内部的 `EmptyMessage(no_crash_logs)` 表达「没有日志」，不是干脆不弹。
-   */
-  private async showCrashLogsPanel(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法访问应用上下文，崩溃日志未读取');
-      return;
-    }
-    this.crashLogTitle = '';
-    this.crashLogContent = '';
-    this.crashLogFiles = await appContainer().crashLog.listCrashLogs(context);
-    this.showCrashLogs = true;
+  /** 上游 `UpdateSheet` 的标题：`UPDATE -> check_update`、`VIEW_LOG -> about_installed_version_title`。 */
+  private updateSheetTitle(): string {
+    return this.updateMode() === UpdateMode.VIEW_LOG ? '当前版本' : '检查更新';
   }
 
-  /**
-   * 读单份崩溃日志，对应上游 `AboutViewModel.readCrashFile`（`:123-131`）。
-   *
-   * 上游成功后把 sheet 切成 `AboutSheet.Markdown(fileDoc.name, content)`，失败 toast
-   * 异常消息。本地在同一个 bindSheet 内切到第二档内容（标题 + 正文滚动区），
-   * 失败同样用 `onUnavailableAction` 报出来。
-   */
-  private async readCrashLogFile(name: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法访问应用上下文，崩溃日志未读取');
-      return;
+  /** 上游 `Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"`。 */
+  private primaryAbi(): string {
+    const abis = AppUpdateRepository.supportedAbis();
+    return abis.length > 0 ? abis[0] : 'unknown';
+  }
+
+  @Builder
+  private CheckingContent() {
+    Row() {
+      LoadingProgress().width(28).height(28).color(this.themeColorTextSecondary)
     }
-    try {
-      this.crashLogContent = await appContainer().crashLog.readCrashLog(context, name);
-      this.crashLogTitle = name;
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? error.message : '读取崩溃日志失败');
+    .width(96).height(96).justifyContent(FlexAlign.Center)
+    .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(16)
+  }
+
+  @Builder
+  private InfoRow(label: string, value: string, accent: boolean) {
+    Row() {
+      Text(label).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
+      Blank().width(8)
+      Text(value).fontSize(BODY_MEDIUM)
+        .fontColor(accent ? '#7FA6FF' : this.themeColorTextTertiary)
     }
+    .width('100%').padding({ bottom: 4 })
   }
 
   /**
-   * 清空崩溃日志，对应上游 `AboutViewModel.clearCrashLogs`（`:133-154`）。
+   * 更新弹层，对齐上游 `ui/about/AboutSheets.kt:64 UpdateSheet`。
    *
-   * 上游删两处目录后 `.onFinally` 重新读列表刷新面板；这里同样在删完后重读，
-   * 面板保持打开，用户能立刻看到列表变空。
+   * `UPDATE` 模式：当前版本 / 新版本 / ABI / 渠道 四行 + 更新日志 + 底部「更新」按钮；
+   * `VIEW_LOG` 模式：只有大号版本号 + 更新日志，没有按钮。
    */
-  private async clearCrashLogs(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法访问应用上下文，崩溃日志未清空');
-      return;
-    }
-    try {
-      await appContainer().crashLog.clearCrashLogs(context);
-      this.crashLogFiles = await appContainer().crashLog.listCrashLogs(context);
-      this.crashLogTitle = '';
-      this.crashLogContent = '';
-      this.onUnavailableAction('已清空崩溃日志');
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? error.message : '清空崩溃日志失败');
-    }
-  }
-
-  /**
-   * 保存日志，对应上游 `AboutViewModel.saveLog`（`:173-190`）。
-   *
-   * 上游两条前置判断都只是 toast，**不中断**：备份目录为空才 return；
-   * `recordLog` 关闭只提示一句然后照常保存（`delay(3000)` 只是为了让人看清提示）。
-   * 本地没有 delay 的必要 —— 提示走 `onUnavailableAction`，保存照常进行。
-   */
-  private async saveLog(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法访问应用上下文，日志未保存');
-      return;
-    }
-    const backupPath = appContainer().crashLog.backupFolderSync(context);
-    if (backupPath.length === 0) {
-      this.onUnavailableAction('还没有设置备份目录，无法保存日志');
-      return;
-    }
-    if (!appContainer().otherSettings.get().recordLog) {
-      this.onUnavailableAction('日志记录已关闭，本次只导出当前已有的日志');
-    }
-    try {
-      const saved = await appContainer().crashLog.exportLogs(context);
-      this.onUnavailableAction(saved ? `日志已保存到备份目录` : '日志保存失败');
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? `日志保存失败：${error.message}` : '日志保存失败');
-    }
-  }
-
-  /**
-   * 创建堆转储，对应上游 `AboutViewModel.createHeapDump`（`:192-214`）。
-   *
-   * 上游：备份目录为空 → toast 并 return；`recordHeapDump` 关闭 → toast 但**不 return**；
-   * toast「正在创建」；`System.gc()`；`CrashHandler.doHeapDump(true)`；拷贝失败提示
-   * `about_heap_dump_not_found`，成功提示已保存到备份目录。ArkTS 没有 `System.gc()`，
-   * 这一步在本地没有对应动作（`dumpJsHeapData` 自己会触发回收）。
-   */
-  private async createHeapDump(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法访问应用上下文，堆转储未创建');
-      return;
-    }
-    const backupPath = appContainer().crashLog.backupFolderSync(context);
-    if (backupPath.length === 0) {
-      this.onUnavailableAction('还没有设置备份目录，无法创建堆转储');
-      return;
-    }
-    if (!appContainer().otherSettings.get().recordHeapDump) {
-      this.onUnavailableAction('堆转储记录已关闭，本次仍会创建一份');
-    }
-    try {
-      const dumped = appContainer().crashLog.createHeapDumpSync(context, true);
-      if (dumped.length === 0) {
-        this.onUnavailableAction('没有生成堆转储文件');
-        return;
+  @Builder
+  private UpdateSheetContent() {
+    Column() {
+      if (this.updateMode() === UpdateMode.UPDATE) {
+        this.InfoRow('当前版本', this.versionName, false)
+        this.InfoRow('新版本', this.updateInfo() === undefined ? '' : (this.updateInfo() as AboutSheetUpdateInfo).versionName, true)
+        this.InfoRow('ABI', this.primaryAbi(), false)
+        this.InfoRow('渠道', this.state.updateToVariant, false)
+        Blank().height(4)
+      } else {
+        Text(this.versionName).fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).width('100%').padding({ bottom: 16 })
       }
-      const copied = await appContainer().crashLog.copyHeapDumpToBackup(context);
-      this.onUnavailableAction(copied ? '堆转储已保存到备份目录' : '没有找到堆转储文件');
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? `创建堆转储失败：${error.message}` : '创建堆转储失败');
-    }
+      Scroll() {
+        Column() {
+          MarkdownIntro({
+            source: this.updateInfo() === undefined ? '' : (this.updateInfo() as AboutSheetUpdateInfo).changelog,
+            textColor: this.themeColorTextSecondary,
+            bodySize: BODY_LARGE,
+            bodyLineHeight: BODY_LARGE_LINE_HEIGHT
+          })
+          Blank().height(8)
+        }.width('100%')
+      }
+      .width('100%').scrollBar(BarState.Auto).constraintSize({ maxHeight: 480 })
+      if (this.updateMode() === UpdateMode.UPDATE) {
+        Blank().height(16)
+        Text('更新').fontSize(LABEL_LARGE_EMPHASIZED).fontColor(this.themeColorSurfaceSecondary)
+          .textAlign(TextAlign.Center).width('100%').height(44)
+          .backgroundColor(this.themeColorTextPrimary).borderRadius(22)
+          .onClick(() => this.onIntent(aboutIntentStartDownload()))
+      }
+    }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
   }
 
   build() {
@@ -9610,34 +9649,112 @@ export struct AboutAppPage {
           }.width('100%').padding({ top: 4, bottom: 8 }).alignItems(HorizontalAlign.Center)
 
           Row() {
-            AboutQuickAction({ icon: 'about_web', description: '项目主页', onSelect: () => this.onUnavailableAction('项目主页尚未接入外部链接') })
-            AboutQuickAction({ icon: 'about_github', description: 'GitHub', onSelect: () => this.onUnavailableAction('GitHub 尚未接入外部链接') })
-            AboutQuickAction({ icon: 'about_update', description: '检查更新', onSelect: () => this.onUnavailableAction('更新检查尚未迁移') })
+            AboutQuickAction({
+              icon: 'about_web', description: '项目主页',
+              onSelect: () => this.onIntent(aboutIntentOpenUrl(ABOUT_PROJECT_URL))
+            })
+            AboutQuickAction({
+              icon: 'about_github', description: 'GitHub',
+              onSelect: () => this.onIntent(aboutIntentOpenUrl(ABOUT_GITHUB_URL))
+            })
+            AboutQuickAction({
+              icon: 'about_update', description: '检查更新',
+              onSelect: () => this.onIntent(aboutIntentCheckUpdate())
+            })
           }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
 
           Column() {
-            AboutActionRow({ title: '开发人员', onSelect: () => this.onUnavailableAction('开发人员页面尚未迁移') })
-            AboutActionRow({ title: '用户隐私与协议', onSelect: () => this.onOpenPrivacyNotice() })
-            AboutActionRow({ title: '开源许可', onSelect: () => this.onOpenLicense() })
-            AboutActionRow({ title: '免责声明', onSelect: () => this.onUnavailableAction('免责声明页面尚未迁移') })
-            AboutActionRow({ title: '崩溃日志', onSelect: () => { this.showCrashLogsPanel(); } })
-            AboutActionRow({ title: '保存日志', onSelect: () => { this.saveLog(); } })
-            AboutActionRow({ title: '创建堆转储', last: true, onSelect: () => { this.createHeapDump(); } })
+            AboutActionRow({
+              title: '开发人员',
+              onSelect: () => this.onIntent(aboutIntentOpenUrl(ABOUT_GITHUB_URL))
+            })
+            AboutActionRow({
+              title: '用户隐私与协议',
+              onSelect: () => this.onIntent(aboutIntentShowMdFile('隐私政策', 'privacyPolicy.md'))
+            })
+            AboutActionRow({
+              title: '开源许可',
+              onSelect: () => this.onIntent(aboutIntentShowMdFile('许可证', 'LICENSE.md'))
+            })
+            AboutActionRow({
+              title: '免责声明',
+              onSelect: () => this.onIntent(aboutIntentShowMdFile('免责声明', 'disclaimer.md'))
+            })
+            AboutActionRow({ title: '崩溃日志', onSelect: () => this.onIntent(aboutIntentShowCrashLogs()) })
+            AboutActionRow({ title: '保存日志', onSelect: () => this.onIntent(aboutIntentSaveLog()) })
+            AboutActionRow({ title: '创建堆转储', last: true, onSelect: () => this.onIntent(aboutIntentCreateHeapDump()) })
           }.width('100%').padding({ top: 2, bottom: 2 }).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
         }.padding({ left: 16, right: 16, top: 4, bottom: 18 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())
+
+      // Markdown 弹层（隐私政策 / 许可证 / 免责声明 / 崩溃日志正文），
+      // 对齐上游 `AboutSheets.kt:33 MarkdownSheet`：标题 + 可滚动 Markdown 正文。
+      Row().width(0).height(0)
+        .bindSheet(this.showMarkdownSheet, this.MarkdownSheetContent(), {
+          height: SheetSize.FIT_CONTENT,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.themeColorSurfaceTertiary,
+          onDisappear: () => {
+            this.showMarkdownSheet = false;
+            this.onIntent(aboutIntentDismissSheet());
+          }
+        })
+      // 崩溃日志弹层，对齐上游 `ui/widget/components/log/CrashLogSheet.kt`。
+      Row().width(0).height(0)
+        .bindSheet(this.showCrashLogsSheet, this.CrashLogSheet(), {
+          height: SheetSize.FIT_CONTENT,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.themeColorSurfaceTertiary,
+          onDisappear: () => {
+            this.showCrashLogsSheet = false;
+            this.onIntent(aboutIntentDismissSheet());
+          }
+        })
+      // 更新弹层，对齐上游 `AboutSheets.kt:64 UpdateSheet`。
+      Row().width(0).height(0)
+        .bindSheet(this.showUpdateSheet, this.UpdateSheetContent(), {
+          height: SheetSize.FIT_CONTENT,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.themeColorSurfaceTertiary,
+          onDisappear: () => {
+            this.showUpdateSheet = false;
+            this.onIntent(aboutIntentDismissSheet());
+          }
+        })
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      .bindSheet(this.showCrashLogs, this.CrashLogSheet(), {
-        height: SheetSize.FIT_CONTENT,
-        dragBar: true,
-        showClose: false,
-        backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => {
-          this.showCrashLogs = false;
-          this.crashLogTitle = '';
-          this.crashLogContent = '';
-        }
-      })
+  }
+
+  /**
+   * Markdown 弹层，对齐上游 `AboutSheets.kt:33 MarkdownSheet`。
+   *
+   * 上游结构：`AppModalBottomSheet(title, endAction = null)` 内容为
+   * `SelectionContainer { Column(verticalScroll) { MarkdownBlock(content); Spacer(heightIn(min=16.dp)) } }`。
+   * 本地用 `MarkdownIntro` 渲染同一份 Markdown（它只认标题/粗斜/图片/链接/代码块五类，
+   * 表格原样等宽输出 —— 见该组件头注释）。
+   */
+  @Builder
+  private MarkdownSheetContent() {
+    Column() {
+      Text(this.markdownTitle)
+        .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%').textAlign(TextAlign.Center).padding({ bottom: 16 })
+      Scroll() {
+        Column() {
+          MarkdownIntro({
+            source: this.markdownContent,
+            textColor: this.themeColorTextSecondary,
+            bodySize: BODY_LARGE,
+            bodyLineHeight: BODY_LARGE_LINE_HEIGHT
+          })
+          Blank().height(16)
+        }.width('100%')
+      }
+      .width('100%').scrollBar(BarState.Auto).constraintSize({ maxHeight: 520 })
+    }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
   }
 
   /**
@@ -9652,48 +9769,48 @@ export struct AboutAppPage {
   @Builder
   private CrashLogSheet() {
     Column() {
-      // 头部：标题居中 + 右侧清空按钮，与 `AppModalBottomSheet` 的 `endAction` 同位。
       Stack({ alignContent: Alignment.Center }) {
-        Text(this.crashLogTitle.length > 0 ? this.crashLogTitle : '崩溃日志')
+        Text(this.markdownTitle.length > 0 ? this.markdownTitle : '崩溃日志')
           .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .padding({ left: 56, right: 56 })
         Row() {
           Blank()
-          if (this.crashLogTitle.length > 0) {
+          if (this.markdownTitle.length > 0) {
             // 第二档：返回列表。上游 MarkdownSheet 的返回是关面板，这里退回到列表更顺手。
             Text('返回').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
               .padding({ left: 12, right: 12, top: 4, bottom: 4 })
               .onClick(() => {
-                this.crashLogTitle = '';
-                this.crashLogContent = '';
+                this.markdownTitle = '';
+                this.markdownContent = '';
+                this.onIntent(aboutIntentShowCrashLogs());
               })
           } else {
             Text('清空').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
               .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-              .onClick(() => { this.clearCrashLogs(); })
+              .onClick(() => this.onIntent(aboutIntentClearCrashLogs()))
           }
         }.width('100%')
       }.width('100%').padding({ bottom: 16 })
 
-      if (this.crashLogTitle.length > 0) {
+      if (this.markdownTitle.length > 0) {
         Scroll() {
-          Text(this.crashLogContent)
+          Text(this.markdownContent)
             .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
             .width('100%').textAlign(TextAlign.Start)
         }
         .width('100%').scrollBar(BarState.Auto).constraintSize({ maxHeight: 420 })
-      } else if (this.crashLogFiles.length === 0) {
-        Text('没有崩溃日志').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
+      } else if (this.state.crashLogFiles.length === 0) {
+        Text('暂无崩溃日志').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').textAlign(TextAlign.Center).padding({ top: 32, bottom: 32 })
       } else {
         Scroll() {
           Column() {
-            ForEach(this.crashLogFiles, (item: CrashLogFile) => {
+            ForEach(this.state.crashLogFiles, (item: CrashLogFile) => {
               Text(item.name).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
                 .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                 .padding({ left: 4, right: 4, top: 16, bottom: 16 })
-                .onClick(() => { this.readCrashLogFile(item.name); })
+                .onClick(() => this.onIntent(aboutIntentReadCrashFile(item)))
             }, (item: CrashLogFile) => item.name)
           }.width('100%')
         }
