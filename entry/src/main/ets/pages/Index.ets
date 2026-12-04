@@ -120,6 +120,20 @@ import {
   SourceInteractionHost, SourceOpenUrlRequest, SourceVerificationRequest
 } from '../bookSource/SourceInteractionHost';
 import {
+  OpenUrlConfirmViewModel
+} from '../viewmodel/OpenUrlConfirmViewModel';
+import {
+  VerificationCodeViewModel
+} from '../viewmodel/VerificationCodeViewModel';
+import {
+  openUrlConfirmUiStateOf, verificationCodeUiStateOf,
+  openUrlConfirmIntentCancel, openUrlConfirmIntentDisableSource,
+  openUrlConfirmIntentDeleteSource,
+  verificationCodeIntentSubmitCode, verificationCodeIntentDisableSource,
+  verificationCodeIntentDeleteSource, SOURCE_TYPE_BOOK,
+  OpenUrlConfirmEffect, VerificationCodeEffect
+} from '../domain/contract/SourceInteractionContract';
+import {
   SourceOpenUrlConfirmDialog, SourceVerificationCodeDialog
 } from '../components/booksource/SourceInteractionDialogs';
 import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
@@ -551,6 +565,10 @@ struct Index {
    * 非空即显示确认对话框；用户操作后由 `resolveSourceOpenUrl` 回填结果并清空。
    */
   @State pendingSourceOpenUrl: SourceOpenUrlRequest | null = null;
+  /** 跳转确认对话框的状态容器（上游 `OpenUrlConfirmViewModel`，41 行）。 */
+  private sourceOpenUrlViewModel: OpenUrlConfirmViewModel | undefined = undefined;
+  /** 验证码对话框的状态容器（上游 `VerificationCodeViewModel`，37 行）。 */
+  private verificationCodeViewModel: VerificationCodeViewModel | undefined = undefined;
   /** 书源脚本要求图片验证码时的待处理请求（上游 `getVerificationCode` → `VerificationCodeActivity`）。 */
   @State pendingSourceVerification: SourceVerificationRequest | null = null;
   @State readerStartAtChapterBeginning: boolean = false;
@@ -1383,8 +1401,35 @@ struct Index {
     SourceInteractionHost.setListener((request: SourceOpenUrlRequest | SourceVerificationRequest): void => {
       if (request instanceof SourceOpenUrlRequest) {
         this.pendingSourceOpenUrl = request;
+        // 上游 `OpenUrlConfirmActivity` 用 Bundle 把参数交给 ViewModel，本地在这里灌进容器。
+        const model = new OpenUrlConfirmViewModel();
+        model.bindStateSink((_state): void => {});
+        model.bindEffectSink((effect: OpenUrlConfirmEffect): void => {
+          this.onSourceInteractionEffect(effect.kind, effect.message);
+        });
+        model.bindCloseAction((): void => { this.cancelSourceOpenUrl(); });
+        model.initialize(openUrlConfirmUiStateOf(request));
+        this.sourceOpenUrlViewModel = model;
       } else if (request instanceof SourceVerificationRequest) {
         this.pendingSourceVerification = request;
+        const model = new VerificationCodeViewModel();
+        model.bindStateSink((_state): void => {});
+        model.bindEffectSink((effect: VerificationCodeEffect): void => {
+          if (effect.kind === 'SubmitCode') {
+            // 上游 `SourceVerificationHelp.setResult(sourceOrigin, verificationCode)`：
+            // 把用户输入交回引擎挂起的 Promise。
+            const pending = this.pendingSourceVerification;
+            this.pendingSourceVerification = null;
+            if (pending !== null) {
+              pending.resolve(effect.value);
+            }
+            return;
+          }
+          this.onSourceInteractionEffect(effect.kind, effect.value);
+        });
+        model.bindCloseAction((): void => { this.cancelSourceVerification(); });
+        model.initialize(verificationCodeUiStateOf(request), SOURCE_TYPE_BOOK);
+        this.verificationCodeViewModel = model;
       }
     });
     // `EntryAbility.onCreate` 的 `preloadInitialThemeColors` 已经把真值灌进 AppStorage，
@@ -13481,12 +13526,31 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
+   * 两个书源交互容器的副作用统一出口。
+   *
+   * 上游在 `block()` 里关框、失败时 `AppLog.put`；本地容器已经打过日志，
+   * 这里只负责「动作完成后的界面收尾」与失败提示。
+   */
+  private onSourceInteractionEffect(kind: string, message: string): void {
+    if (kind === 'SourceActionFailed') {
+      this.showUnavailableAction(message.length > 0 ? message : '操作失败');
+      return;
+    }
+    // SourceDisabled / SourceDeleted 由容器的 close 动作关框，这里不重复处理。
+  }
+
+  /**
    * 跳转确认对话框的「取消」：上游 `OpenUrlConfirmDialog.btnNegative` 只 dismiss，
    * 脚本拿到 false 继续走它自己的分支。
    */
   private cancelSourceOpenUrl(): void {
     const request = this.pendingSourceOpenUrl;
     this.pendingSourceOpenUrl = null;
+    const model = this.sourceOpenUrlViewModel;
+    if (model !== undefined) {
+      model.dispose();
+      this.sourceOpenUrlViewModel = undefined;
+    }
     if (request !== null) {
       request.resolve(false);
     }
@@ -13618,6 +13682,11 @@ private canWriteInto(dir: string): boolean {
   private cancelSourceVerification(): void {
     const request = this.pendingSourceVerification;
     this.pendingSourceVerification = null;
+    const model = this.verificationCodeViewModel;
+    if (model !== undefined) {
+      model.dispose();
+      this.verificationCodeViewModel = undefined;
+    }
     if (request !== null) {
       request.resolve('');
     }
@@ -13627,99 +13696,66 @@ private canWriteInto(dir: string): boolean {
   private confirmSourceVerification(code: string): void {
     const request = this.pendingSourceVerification;
     this.pendingSourceVerification = null;
+    const model = this.verificationCodeViewModel;
+    if (model !== undefined) {
+      model.dispose();
+      this.verificationCodeViewModel = undefined;
+    }
     if (request !== null) {
       request.resolve(code);
     }
   }
 
   /**
-   * 对话框菜单里的「禁用源」（上游 `SourceHelp.enableSource(key, type, false)`）。
-   * 与 `disableReaderBookSource` 的区别：这里按 URL 定位，不依赖当前阅读的书。
+   * 两个对话框的「禁用源」菜单（上游 `SourceHelp.enableSource(key, type, false)`）。
+   *
+   * 动作本身已交给容器（`OpenUrlConfirmViewModel` / `VerificationCodeViewModel`），
+   * 这里只把意图转过去；容器成功后通过 `bindCloseAction` 关框、失败发
+   * `SourceActionFailed` 由 `onSourceInteractionEffect` 提示。
    */
-  private async disableSourceByUrl(sourceUrl: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问应用上下文');
+  private disablePendingSource(): void {
+    const openUrlModel = this.sourceOpenUrlViewModel;
+    if (openUrlModel !== undefined) {
+      openUrlModel.onIntent(openUrlConfirmIntentDisableSource());
       return;
     }
-    const all: BookSource[] = appContainer().bookSource.getAll();
-    const target = all.find((item: BookSource): boolean => item.bookSourceUrl === sourceUrl);
-    if (target === undefined) {
-      this.showUnavailableAction('该书源已不存在');
-      return;
-    }
-    try {
-      const next: BookSource[] = all.map((item: BookSource): BookSource => {
-        if (item.bookSourceUrl !== sourceUrl) {
-          return item;
-        }
-        const disabled: BookSource = {
-          bookSourceUrl: item.bookSourceUrl,
-          bookSourceName: item.bookSourceName,
-          bookSourceGroup: item.bookSourceGroup,
-          bookSourceType: item.bookSourceType,
-          bookUrlPattern: item.bookUrlPattern,
-          customOrder: item.customOrder,
-          enabled: false,
-          enabledExplore: item.enabledExplore,
-          jsLib: item.jsLib,
-          enabledCookieJar: item.enabledCookieJar,
-          concurrentRate: item.concurrentRate,
-          header: item.header,
-          loginUrl: item.loginUrl,
-          loginUi: item.loginUi,
-          loginCheckJs: item.loginCheckJs,
-          coverDecodeJs: item.coverDecodeJs,
-          bookSourceComment: item.bookSourceComment,
-          variableComment: item.variableComment,
-          lastUpdateTime: item.lastUpdateTime,
-          respondTime: item.respondTime,
-          weight: item.weight,
-          exploreUrl: item.exploreUrl,
-          exploreScreen: item.exploreScreen,
-          ruleExplore: item.ruleExplore,
-          searchUrl: item.searchUrl,
-          ruleSearch: item.ruleSearch,
-          ruleBookInfo: item.ruleBookInfo,
-          ruleToc: item.ruleToc,
-          ruleContent: item.ruleContent,
-          ruleReview: item.ruleReview,
-          eventListener: item.eventListener,
-          customButton: item.customButton,
-          homepageModules: item.homepageModules
-        };
-        return disabled;
-      });
-      await appContainer().bookSource.save(context, next);
-      this.showUnavailableAction('已禁用书源：' + target.bookSourceName);
-    } catch (error) {
-      this.showUnavailableAction('禁用书源失败：' + (error instanceof Error ? error.message : String(error)));
+    const verifyModel = this.verificationCodeViewModel;
+    if (verifyModel !== undefined) {
+      verifyModel.onIntent(verificationCodeIntentDisableSource());
     }
   }
 
   /**
-   * 对话框菜单里的「删除源」（上游 `SourceHelp.deleteSource` → `deleteBookSource`）。
-   * 上游会同时清该书源的变量缓存（`AppCacheManager.clearSourceVariables`），本地没有等价缓存，
-   * 只删书源行。
+   * 两个对话框的「删除源」菜单。
+   *
+   * 上游先弹二次确认（`OpenUrlConfirmDialog.kt:115-123` / `VerificationCodeDialog.kt:136-144`）：
+   * 标题「提醒」、正文「是否确认删除?\n<书源名>」、按钮「取消」「确认」。
    */
-  private async deleteSourceByUrl(sourceUrl: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问应用上下文');
+  private confirmDeletePendingSource(): void {
+    const sourceName = this.pendingSourceOpenUrl !== null
+      ? this.pendingSourceOpenUrl.sourceName
+      : (this.pendingSourceVerification !== null ? this.pendingSourceVerification.sourceName : '');
+    this.getUIContext().showAlertDialog({
+      title: '提醒',
+      message: `是否确认删除?\n${sourceName}`,
+      autoCancel: true,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: {
+        value: '确认',
+        action: (): void => { this.deletePendingSource(); }
+      }
+    });
+  }
+
+  private deletePendingSource(): void {
+    const openUrlModel = this.sourceOpenUrlViewModel;
+    if (openUrlModel !== undefined) {
+      openUrlModel.onIntent(openUrlConfirmIntentDeleteSource());
       return;
     }
-    const all: BookSource[] = appContainer().bookSource.getAll();
-    const target = all.find((item: BookSource): boolean => item.bookSourceUrl === sourceUrl);
-    if (target === undefined) {
-      this.showUnavailableAction('该书源已不存在');
-      return;
-    }
-    try {
-      const next: BookSource[] = all.filter((item: BookSource): boolean => item.bookSourceUrl !== sourceUrl);
-      await appContainer().bookSource.save(context, next);
-      this.showUnavailableAction('已删除书源：' + target.bookSourceName);
-    } catch (error) {
-      this.showUnavailableAction('删除书源失败：' + (error instanceof Error ? error.message : String(error)));
+    const verifyModel = this.verificationCodeViewModel;
+    if (verifyModel !== undefined) {
+      verifyModel.onIntent(verificationCodeIntentDeleteSource());
     }
   }
 
@@ -19055,16 +19091,8 @@ private canWriteInto(dir: string): boolean {
             url: this.pendingSourceOpenUrl.url,
             onCancel: () => { this.cancelSourceOpenUrl(); },
             onConfirm: () => { this.confirmSourceOpenUrl(); },
-            onDisableSource: () => {
-              const sourceUrl = this.pendingSourceOpenUrl?.sourceUrl ?? '';
-              this.cancelSourceOpenUrl();
-              this.disableSourceByUrl(sourceUrl);
-            },
-            onDeleteSource: () => {
-              const sourceUrl = this.pendingSourceOpenUrl?.sourceUrl ?? '';
-              this.cancelSourceOpenUrl();
-              this.deleteSourceByUrl(sourceUrl);
-            }
+            onDisableSource: () => { this.disablePendingSource(); },
+            onDeleteSource: () => { this.confirmDeletePendingSource(); }
           })
         }
         .width('100%').height('100%')
@@ -19082,16 +19110,8 @@ private canWriteInto(dir: string): boolean {
             sourceUrl: this.pendingSourceVerification.sourceUrl,
             onCancel: () => { this.cancelSourceVerification(); },
             onConfirm: (code: string) => { this.confirmSourceVerification(code); },
-            onDisableSource: () => {
-              const sourceUrl = this.pendingSourceVerification?.sourceUrl ?? '';
-              this.cancelSourceVerification();
-              this.disableSourceByUrl(sourceUrl);
-            },
-            onDeleteSource: () => {
-              const sourceUrl = this.pendingSourceVerification?.sourceUrl ?? '';
-              this.cancelSourceVerification();
-              this.deleteSourceByUrl(sourceUrl);
-            }
+            onDisableSource: () => { this.disablePendingSource(); },
+            onDeleteSource: () => { this.confirmDeletePendingSource(); }
           })
         }
         .width('100%').height('100%')

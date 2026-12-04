@@ -162,6 +162,24 @@ import {
   OnboardingViewModel, OnboardingUiStateModel
 } from '../../../main/ets/viewmodel/OnboardingViewModel';
 import {
+  OpenUrlConfirmViewModel
+} from '../../../main/ets/viewmodel/OpenUrlConfirmViewModel';
+import {
+  VerificationCodeViewModel
+} from '../../../main/ets/viewmodel/VerificationCodeViewModel';
+import {
+  OpenUrlConfirmUiState, VerificationCodeUiState, SOURCE_TYPE_BOOK,
+  emptyOpenUrlConfirmUiState, emptyVerificationCodeUiState,
+  openUrlConfirmUiStateOf, verificationCodeUiStateOf,
+  openUrlConfirmIntentCancel, openUrlConfirmIntentDisableSource,
+  openUrlConfirmIntentDeleteSource,
+  verificationCodeIntentSubmitCode, verificationCodeIntentCancel,
+  verificationCodeIntentDisableSource, verificationCodeIntentDeleteSource
+} from '../../../main/ets/domain/contract/SourceInteractionContract';
+import {
+  SourceOpenUrlRequest, SourceVerificationRequest
+} from '../../../main/ets/bookSource/SourceInteractionHost';
+import {
   BaseAssociationViewModel, AssociationRuleType, AssociationImportResult,
   ASSOCIATION_FORMAT_ERROR
 } from '../../../main/ets/viewmodel/BaseAssociationViewModel';
@@ -1060,9 +1078,79 @@ export default function contractCompileTest() {
       viewModel.dispose();
       console.info('[ContractCompile] 欢迎引导容器护栏通过');
     });
+
+    it('书源交互两个容器可构造且意图派发对齐上游', 0, () => {
+      // 上游两个 ViewModel 都是「只读请求参数 + 两个动作」，这里核对初始状态与派发。
+      const openUrl = new OpenUrlConfirmViewModel();
+      let openUrlClosed: boolean = false;
+      let openUrlEffect: string = '';
+      openUrl.bindStateSink(() => {});
+      openUrl.bindEffectSink((effect) => { openUrlEffect = effect.kind; });
+      openUrl.bindCloseAction(() => { openUrlClosed = true; });
+
+      openUrl.initialize(openUrlConfirmUiStateOf(requestOf('http://a.example', '源甲', 'https://t.example/x', 'text/html')));
+      expect(openUrl.currentState().sourceName).assertEqual('源甲');
+      expect(openUrl.currentState().sourceOrigin).assertEqual('http://a.example');
+      expect(openUrl.currentState().uri).assertEqual('https://t.example/x');
+      expect(openUrl.currentState().sourceType).assertEqual(SOURCE_TYPE_BOOK);
+
+      // 取消只关框，不动书源。
+      openUrl.onIntent(openUrlConfirmIntentCancel());
+      expect(openUrlClosed).assertTrue();
+      expect(openUrlEffect).assertEqual('');
+
+      openUrl.dispose();
+
+      const verify = new VerificationCodeViewModel();
+      let verifyEffect: string = '';
+      let verifyValue: string = '';
+      verify.bindStateSink(() => {});
+      verify.bindEffectSink((effect) => {
+        verifyEffect = effect.kind;
+        verifyValue = effect.value;
+      });
+
+      verify.initialize(verificationCodeUiStateOf(verifyRequestOf('http://a.example', '源甲', 'data:image/png;base64,AA')), SOURCE_TYPE_BOOK);
+      expect(verify.currentState().imageUrl).assertEqual('data:image/png;base64,AA');
+
+      verify.onIntent(verificationCodeIntentSubmitCode('1234'));
+      expect(verifyEffect).assertEqual('SubmitCode');
+      expect(verifyValue).assertEqual('1234');
+
+      // 取消按上游语义交回空串（`VerificationCodeDialog` 的 onCancel → callBack("")）。
+      verify.onIntent(verificationCodeIntentCancel());
+      expect(verifyEffect).assertEqual('SubmitCode');
+      expect(verifyValue).assertEqual('');
+
+      verify.dispose();
+      console.info('[ContractCompile] 书源交互容器护栏通过');
+    });
   });
 }
 
 /** 探针子类：BaseAssociationViewModel 是抽象类，测试要具体类型才能实例化。 */
 class ProbeAssociationViewModel extends BaseAssociationViewModel {
+}
+
+/** 造一份跳转确认请求（替代上游 `initData(arguments)` 的 Bundle）。 */
+function requestOf(sourceUrl: string, sourceName: string, url: string,
+  mimeType: string): SourceOpenUrlRequest {
+  const request = new SourceOpenUrlRequest();
+  request.sourceUrl = sourceUrl;
+  request.sourceName = sourceName;
+  request.url = url;
+  request.mimeType = mimeType;
+  request.resolve = (_opened: boolean): void => {};
+  return request;
+}
+
+/** 造一份验证码请求。 */
+function verifyRequestOf(sourceUrl: string, sourceName: string,
+  imageUrl: string): SourceVerificationRequest {
+  const request = new SourceVerificationRequest();
+  request.sourceUrl = sourceUrl;
+  request.sourceName = sourceName;
+  request.imageUrl = imageUrl;
+  request.resolve = (_code: string): void => {};
+  return request;
 }
