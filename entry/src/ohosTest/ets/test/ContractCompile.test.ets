@@ -314,6 +314,8 @@ import { ImportHttpTtsViewModel } from '../../../main/ets/viewmodel/ImportHttpTt
 import { appContainer } from '../../../main/ets/di/AppContainer';
 import { appContext } from '../../../main/ets/di/AppContext';
 import { FileAssociationViewModel, FileAssociationOutcomeKind } from '../../../main/ets/viewmodel/FileAssociationViewModel';
+import { ExploreMainViewModel } from '../../../main/ets/viewmodel/ExploreMainViewModel';
+import { ExploreMainEffectKind, ExploreMainIntentKind, emptyExploreMainUiState, exploreMainIntentSelectSource, exploreMainIntentSelectKind, exploreMainIntentShowContent, exploreMainIntentRetryKinds, exploreMainEffectClearCategory } from '../../../main/ets/domain/contract/ExploreMainContract';
 import { OnLineImportViewModel, OnLineImportEffectKind, onLineImportEffect } from '../../../main/ets/viewmodel/OnLineImportViewModel';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
@@ -1293,6 +1295,32 @@ export default function contractCompileTest() {
       online.determineType(appContext(), '   ');
       expect(onlineKind).assertEqual(OnLineImportEffectKind.Failed);
       online.dispose();
+
+      // 发现主页：状态默认值、Intent 槽位、空源下的选源/选分类/清分类 Effect。
+      const exploreEmpty = emptyExploreMainUiState();
+      expect(exploreEmpty.ready).assertFalse();
+      expect(exploreEmpty.sources.length).assertEqual(0);
+      expect(exploreEmpty.selectedSourceUrl).assertEqual('');
+      expect(exploreMainIntentSelectSource('u').kind).assertEqual(ExploreMainIntentKind.SelectSource);
+      expect(exploreMainIntentSelectSource('u').textValue).assertEqual('u');
+      expect(exploreMainIntentSelectKind('k').textValue).assertEqual('k');
+      expect(exploreMainIntentShowContent(true).boolValue).assertTrue();
+      expect(exploreMainIntentRetryKinds().kind).assertEqual(ExploreMainIntentKind.RetryKinds);
+      expect(exploreMainEffectClearCategory('u').sourceUrl).assertEqual('u');
+      const explore = new ExploreMainViewModel();
+      let exploreEffects = 0;
+      explore.bindEffectSink((effect) => {
+        if (effect.kind === ExploreMainEffectKind.ClearCategory) {
+          exploreEffects += 1;
+        }
+      });
+      // 空源时选源被忽略（上游 `sources.none { it.url == intent.sourceUrl } -> return`）。
+      explore.onIntent(appContext(), exploreMainIntentSelectSource('missing'));
+      expect(explore.currentState().selectedSourceUrl).assertEqual('');
+      // 无选中源时选分类被忽略。
+      explore.onIntent(appContext(), exploreMainIntentSelectKind('k'));
+      expect(explore.currentState().selectedKindKey).assertEqual('');
+      explore.dispose();
 
       console.info('[ContractCompile] 批量导入容器护栏通过');
     });
