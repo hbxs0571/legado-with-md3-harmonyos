@@ -241,6 +241,9 @@ import {
   ReaderInfoSettings, DEFAULT_READER_INFO_SETTINGS, copyReaderInfoSettings, updateReaderInfoSettings,
   ReaderPaddingSettings, DEFAULT_READER_PADDING_SETTINGS, copyReaderPaddingSettings
 } from '../data/ReaderSettingsRepository';
+import {
+  ReaderSettingsUiState, ReaderSettingsIntent, ReaderSettingsIntentKind
+} from '../domain/contract/ReaderSettingsContract';
 import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
@@ -6453,6 +6456,659 @@ struct Index {
       await appContainer().readerSettings.save(context, this.getCurrentReaderSettingsSnapshot());
     } catch (_) {
       this.showUnavailableAction('阅读设置保存失败');
+    }
+  }
+
+  private readerSettingsUiState(): ReaderSettingsUiState {
+    // 逐字段照抄改造前挂载点传的值（`pages/Index.ets` 改造前 :17654 起的实参表），
+    // 保证设置页拿到的值与原来一致；新增字段时这里和契约同步补。
+    return {
+      fontSize: this.readerFontSize,
+      paragraphSpacing: this.readerParagraphSpacing,
+      lineSpacing: this.readerLineSpacing,
+      letterSpacing: this.readerLetterSpacing,
+      paragraphIndent: this.readerParagraphIndent,
+      textFont: this.readerTextFont,
+      titleFont: this.readerTitleFont,
+      systemTypefaces: this.readerSystemTypefaces,
+      textItalic: this.readerTextItalic,
+      textBold: this.readerTextBold,
+      textShadow: this.readerTextShadow,
+      shadowRadius: this.readerShadowRadius,
+      shadowDx: this.readerShadowDx,
+      shadowDy: this.readerShadowDy,
+      underline: this.readerUnderline,
+      dottedLine: this.readerDottedLine,
+      textShadowColor: this.readerTextShadowColor,
+      textShadowColorN: this.readerTextShadowColorN,
+      underlineColor: this.readerUnderlineColor,
+      underlineColorNight: this.readerUnderlineColorNight,
+      underlineHeight: this.readerUnderlineHeight,
+      underlinePadding: this.readerUnderlinePadding,
+      underlineExtend: this.readerUnderlineExtend,
+      useUnderline: this.readerUseUnderline,
+      useNewTocSheet: this.readerUseNewTocSheet,
+      optimizeRender: this.readerOptimizeRender,
+      readUrlInBrowser: this.readerReadUrlInBrowser,
+      themeGridColumns: this.readerThemeGridColumns,
+      dottedBase: this.readerDottedBase,
+      dottedRatio: this.readerDottedRatio,
+      textFullJustify: this.readerTextFullJustify,
+      textBottomJustify: this.readerTextBottomJustify,
+      paperIndex: this.paperIndex,
+      backgroundStyles: this.backgroundStyles,
+      shareLayout: this.shareReaderStyleLayout,
+      readerNightMode: this.readerNightMode,
+      eyeProtectionActive: this.isEyeProtectionActive(),
+      eyeProtectionEnabled: this.eyeProtectionEnabled,
+      eyeProtectionAutoNight: this.eyeProtectionAutoNight,
+      eyeProtectionSchedule: this.eyeProtectionSchedule,
+      eyeProtectionIntensity: this.eyeProtectionIntensity,
+      eyeProtectionStartTime: this.eyeProtectionStartTime,
+      eyeProtectionEndTime: this.eyeProtectionEndTime,
+      showBottomActionText: this.showReaderBottomActionText,
+      bottomIconStyle: this.readerBottomIconStyle,
+      bottomItemsPerRow: this.readerBottomItemsPerRow,
+      bottomRowCount: this.readerBottomRowCount,
+      bottomActions: this.readerBottomActions,
+      topActions: this.readerTopActions,
+      progressBehavior: this.readerProgressBehavior,
+      paddingSettings: this.readerPaddingSettings,
+      screenOrientation: this.readerScreenOrientation,
+      keepLight: this.readerKeepLight,
+      volumeKeyPage: this.readerVolumeKeyPage,
+      volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
+      keyPageOnLongPress: this.readerKeyPageOnLongPress,
+      noAnimScrollPage: this.readerNoAnimScrollPage,
+      prevKeys: this.readerPrevKeys,
+      nextKeys: this.readerNextKeys,
+      mouseWheelPage: this.readerMouseWheelPage,
+      expandTextMenu: this.readerExpandTextMenu,
+      showSelectMenuIcon: this.readerShowSelectMenuIcon,
+      textSelectMenuConfig: this.readerTextSelectMenuConfig,
+      doubleHorizontalPage: this.readerDoubleHorizontalPage,
+      autoSuggestDayNight: this.readerAutoSuggestDayNight,
+      disableReturnKey: this.readerDisableReturnKey,
+      autoChangeSource: this.readerAutoChangeSource,
+      defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
+      readingAnchorEnabled: this.readerReadingAnchorEnabled,
+      readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
+      swipeToAddBookmark: this.readerSwipeToAddBookmark,
+      bookmarkBadgeSize: this.readerBookmarkBadgeSize,
+      bookmarkBadgeImage: this.readerBookmarkBadgeImage,
+      selectText: this.readerSelectText,
+      sliderVibrator: this.readerSliderVibrator,
+      selectVibrator: this.readerSelectVibrator,
+      chineseConverterType: this.readerChineseConverterType,
+      maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
+      readBrightness: this.readerReadBrightness,
+      showBrightnessView: this.readerShowBrightnessView,
+      brightnessVwPos: this.readerBrightnessVwPos,
+      brightnessAuto: this.readerBrightnessAuto,
+      readBodyToLh: this.readerReadBodyToLh,
+      useZhLayout: this.readerUseZhLayout,
+      paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
+      readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
+      readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
+      readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
+      readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
+      readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
+      readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
+      readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
+      titleBarMode: this.readerTitleBarMode,
+      titleBarCompact: this.readerTitleBarCompact,
+      titleBarIconStyle: this.readerTitleBarIconStyle,
+      readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
+      readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
+      readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
+      readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
+      readBarStyle: this.readerReadBarStyle,
+      readMenuPaletteStyle: this.readerMenuPaletteStyle,
+      readMenuColorMode: this.readerMenuColorMode,
+      readMenuBgColor: this.readerMenuBgColor,
+      readMenuBgColorNight: this.readerMenuBgColorNight,
+      readMenuContainerColor: this.readerMenuContainerColor,
+      readMenuContainerColorNight: this.readerMenuContainerColorNight,
+      readMenuAccentColor: this.readerMenuAccentColor,
+      readMenuAccentColorNight: this.readerMenuAccentColorNight,
+      readMenuBorderWidth: this.readerMenuBorderWidth,
+      readMenuBorderColor: this.readerMenuBorderColor,
+      readMenuBorderColorNight: this.readerMenuBorderColorNight,
+      readMenuBlurRadius: this.readerMenuBlurRadius,
+      readMenuTextColor: this.readerMenuTextColor,
+      readMenuTextColorNight: this.readerMenuTextColorNight,
+      readMenuBlurColor: this.readerMenuBlurColor,
+      readMenuBlurColorNight: this.readerMenuBlurColorNight,
+      showTitleBarIcons: this.readerShowTitleBarIcons,
+      titleBarIconPosition: this.readerTitleBarIconPosition,
+      readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
+      floatingIcons: this.readerFloatingIcons,
+      titleBarCustomIcons: this.readerTitleBarCustomIcons,
+      readMenuCustomIcons: this.readerReadMenuCustomIcons,
+      showMenuIcon: this.readerShowMenuIcon,
+      showReadTitleAddition: this.readerShowReadTitleAddition,
+      menuAlpha: this.readerMenuAlpha,
+      adaptSpecialStyle: this.readerAdaptSpecialStyle,
+      textColor: this.readerTextColor,
+      textColorNight: this.readerTextColorNight,
+      textAccentColor: this.readerTextAccentColor,
+      textAccentColorNight: this.readerTextAccentColorNight,
+      bgStr: this.readerBgStr,
+      bgStrNight: this.readerBgStrNight,
+      bgType: this.readerBgType,
+      bgTypeNight: this.readerBgTypeNight,
+      bgAlpha: this.readerBgAlpha,
+      darkStatusIcon: this.readerDarkStatusIcon,
+      darkStatusIconNight: this.readerDarkStatusIconNight,
+      titleMode: this.readerTitleMode,
+      titleSize: this.readerTitleSize,
+      titleSizeRelative: this.readerTitleSizeRelative,
+      titleTopSpacing: this.readerTitleTopSpacing,
+      titleBottomSpacing: this.readerTitleBottomSpacing,
+      titleColor: this.readerTitleColor,
+      titleColorNight: this.readerTitleColorNight,
+      titleBold: this.readerTitleBold,
+      titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
+      titleLineSpacingSub: this.readerTitleLineSpacingSub,
+      titleSegType: this.readerTitleSegType,
+      titleSegScaling: this.readerTitleSegScaling,
+      titleSegDistance: this.readerTitleSegDistance,
+      titleSegFlag: this.readerTitleSegFlag,
+      removeRepeatedTitle: this.readerRemoveRepeatedTitle,
+      clickRegionActions: this.readerClickRegionActions,
+      clickImageBehavior: this.readerClickImageBehavior,
+      hideStatusBar: this.readerHideStatusBar,
+      hideNavigationBar: this.readerHideNavigationBar,
+      infoSettings: this.readerInfoSettings,
+      pageAnimationIndex: this.readerPageAnimation,
+      pageAnimationEInkIndex: this.readerPageAnimationEInk,
+      animationSpeedIndex: this.readerAnimationSpeed,
+      readSliderMode: this.readerReadSliderMode,
+      pageTouchSlop: this.readerPageTouchSlop,
+    };
+  }
+
+  private onReaderSettingsIntent(intent: ReaderSettingsIntent): void {
+    // 156 支逐条转到既有 setter（分支体照抄改造前挂载点里的回调实现）。
+    // 只有 `asSheet`/`onBack`/`embedded`/`openBottomActionConfigOnAppear` 不在此列：
+    // 它们是页面形态参数，仍由四个挂载点各自传。
+    switch (intent.kind) {
+      case ReaderSettingsIntentKind.PaddingSettingsChanged:
+        this.setReaderPaddingSettings(intent.paddingSettings);
+        break;
+      case ReaderSettingsIntentKind.ScreenOrientationChanged:
+        this.setReaderScreenOrientation(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.KeepLightChanged:
+        this.setReaderKeepLight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.VolumeKeyPageChanged:
+        this.setReaderVolumeKeyPage(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.VolumeKeyPageOnPlayChanged:
+        this.setReaderVolumeKeyPageOnPlay(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.KeyPageOnLongPressChanged:
+        this.setReaderKeyPageOnLongPress(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.NoAnimScrollPageChanged:
+        this.setReaderNoAnimScrollPage(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.PrevKeysChanged:
+        this.setReaderPrevKeys(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.NextKeysChanged:
+        this.setReaderNextKeys(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.MouseWheelPageChanged:
+        this.setReaderMouseWheelPage(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ExpandTextMenuChanged:
+        this.setReaderExpandTextMenu(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ShowSelectMenuIconChanged:
+        this.setReaderShowSelectMenuIcon(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.DoubleHorizontalPageChanged:
+        this.setReaderDoubleHorizontalPage(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.AutoSuggestDayNightChanged:
+        this.setReaderAutoSuggestDayNight(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.AutoChangeSourceChanged:
+        this.setReaderAutoChangeSource(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.DefaultSourceChangeAllChanged:
+        this.setReaderDefaultSourceChangeAll(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.DisableReturnKeyChanged:
+        this.setReaderDisableReturnKey(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadUrlInBrowserChanged:
+        this.setReaderReadUrlInBrowser(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.UseNewTocSheetChanged:
+        this.setReaderUseNewTocSheet(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.OptimizeRenderChanged:
+        this.setReaderOptimizeRender(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadBrightnessChanged:
+        this.setReaderReadBrightness(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ShowBrightnessViewChanged:
+        this.setReaderShowBrightnessView(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.BrightnessVwPosChanged:
+        this.setReaderBrightnessVwPos(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.BrightnessAutoChanged:
+        this.setReaderBrightnessAuto(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadBodyToLhChanged:
+        this.setReaderReadBodyToLh(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.UseZhLayoutChanged:
+        this.setReaderUseZhLayout(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.PaddingDisplayCutoutsChanged:
+        this.setReaderPaddingDisplayCutouts(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.AdaptSpecialStyleChanged:
+        this.setReaderAdaptSpecialStyle(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBottomCornerRadiusChanged:
+        this.setReaderReadMenuBottomCornerRadius(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuFloatingBottomBarChanged:
+        this.setReaderReadMenuFloatingBottomBar(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBottomBarBlurModeChanged:
+        this.setReaderReadMenuBottomBarBlurMode(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBottomBarBlurStyleChanged:
+        this.setReaderReadMenuBottomBarBlurStyle(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBottomBarLiquidGlassButtonsChanged:
+        this.setReaderReadMenuBottomBarLiquidGlassButtons(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBlurAlphaChanged:
+        this.setReaderReadMenuBlurAlpha(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTopBarTitleCapsuleChanged:
+        this.setReaderReadMenuTopBarTitleCapsule(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TitleBarModeChanged:
+        this.setReaderTitleBarMode(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.TitleBarCompactChanged:
+        this.setReaderTitleBarCompact(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TitleBarIconStyleChanged:
+        this.setReaderTitleBarIconStyle(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTopBarBlurModeChanged:
+        this.setReaderReadMenuTopBarBlurMode(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTopBarBlurStyleChanged:
+        this.setReaderReadMenuTopBarBlurStyle(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTopBarLiquidGlassButtonsChanged:
+        this.setReaderReadMenuTopBarLiquidGlassButtons(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTopBarMergeButtonsChanged:
+        this.setReaderReadMenuTopBarMergeButtons(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadBarStyleChanged:
+        this.setReaderReadBarStyle(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuPaletteStyleChanged:
+        this.setReaderReadMenuPaletteStyle(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuColorModeChanged:
+        this.setReaderReadMenuColorMode(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBgColorChanged:
+        this.setReaderReadMenuBgColor(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBgColorNightChanged:
+        this.setReaderReadMenuBgColorNight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuContainerColorChanged:
+        this.setReaderReadMenuContainerColor(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuContainerColorNightChanged:
+        this.setReaderReadMenuContainerColorNight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuAccentColorChanged:
+        this.setReaderReadMenuAccentColor(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuAccentColorNightChanged:
+        this.setReaderReadMenuAccentColorNight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBorderWidthChanged:
+        this.setReaderReadMenuBorderWidth(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBorderColorChanged:
+        this.setReaderReadMenuBorderColor(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBorderColorNightChanged:
+        this.setReaderReadMenuBorderColorNight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBlurRadiusChanged:
+        this.setReaderReadMenuBlurRadius(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTextColorChanged:
+        this.setReaderReadMenuTextColor(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuTextColorNightChanged:
+        this.setReaderReadMenuTextColorNight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBlurColorChanged:
+        this.setReaderReadMenuBlurColor(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuBlurColorNightChanged:
+        this.setReaderReadMenuBlurColorNight(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ShowTitleBarIconsChanged:
+        this.setReaderShowTitleBarIcons(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TitleBarIconPositionChanged:
+        this.setReaderTitleBarIconPosition(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuFloatingIconLiquidGlassChanged:
+        this.setReaderReadMenuFloatingIconLiquidGlass(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.FloatingIconsChanged:
+        this.setReaderFloatingIcons(intent.items);
+        break;
+      case ReaderSettingsIntentKind.TitleBarCustomIconsChanged:
+        this.setReaderTitleBarCustomIcons(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadMenuCustomIconsChanged:
+        this.setReaderReadMenuCustomIcons(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ShowMenuIconChanged:
+        this.setReaderShowMenuIcon(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ShowReadTitleAdditionChanged:
+        this.setReaderShowReadTitleAddition(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.MenuAlphaChanged:
+        this.setReaderMenuAlpha(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TextSelectMenuConfigChanged:
+        this.setReaderTextSelectMenuConfig(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadingAnchorEnabledChanged:
+        this.setReaderReadingAnchorEnabled(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ReadAloudDetachReminderEnabledChanged:
+        this.setReaderReadAloudDetachReminderEnabled(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.SwipeToAddBookmarkChanged:
+        this.setReaderSwipeToAddBookmark(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.BookmarkBadgeSizeChanged:
+        this.setReaderBookmarkBadgeSize(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.PickBookmarkBadgeImage:
+        this.pickReaderBookmarkBadgeImage();
+        break;
+      case ReaderSettingsIntentKind.ResetBookmarkBadgeImage:
+        this.resetReaderBookmarkBadgeImage();
+        break;
+      case ReaderSettingsIntentKind.SelectTextChanged:
+        this.setReaderSelectText(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.SliderVibratorChanged:
+        this.setReaderSliderVibrator(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.SelectVibratorChanged:
+        this.setReaderSelectVibrator(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ChineseConverterTypeChanged:
+        this.setReaderChineseConverterType(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TextColorChanged:
+        this.setReaderTextColor(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TextAccentColorChanged:
+        this.setReaderTextAccentColor(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.BackgroundColorChanged:
+        this.setReaderBackgroundColor(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.BackgroundImageChanged:
+        this.setReaderBackgroundImage(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.BgAlphaChanged:
+        this.setReaderBgAlpha(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.DarkStatusIconChanged:
+        this.setReaderDarkStatusIcon(intent.boolValue, intent.secondBool);
+        break;
+      case ReaderSettingsIntentKind.PickBackgroundImage:
+        this.pickReaderBackgroundImage(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TitleModeChanged:
+        this.setReaderTitleMode(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TitleSizeChanged:
+        this.setReaderTitleSize(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TitleSizeRelativeChanged:
+        this.setReaderTitleSizeRelative(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TitleSpacingChanged:
+        this.setReaderTitleSpacing(intent.numberValue, intent.secondNumber);
+        break;
+      case ReaderSettingsIntentKind.TitleColorChanged:
+        this.setReaderTitleColor(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TitleBoldChanged:
+        this.setReaderTitleBold(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TitleLineSpacingChanged:
+        this.setReaderTitleLineSpacing(intent.numberValue, intent.secondNumber);
+        break;
+      case ReaderSettingsIntentKind.TitleSegTypeChanged:
+        this.setReaderTitleSegType(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TitleSegScalingChanged:
+        this.setReaderTitleSegScaling(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TitleSegDistanceChanged:
+        this.setReaderTitleSegDistance(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TitleSegFlagChanged:
+        this.setReaderTitleSegFlag(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.RemoveSameTitleChanged:
+        this.setRemoveRepeatedTitle(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.MaxLengthWithNoTocChanged:
+        this.setReaderMaxLengthWithNoToc(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ClickRegionActionsChanged:
+        this.setReaderClickRegionActions(intent.strings);
+        break;
+      case ReaderSettingsIntentKind.ClickImageBehaviorChanged:
+        this.setReaderClickImageBehavior(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.HideStatusBarChanged:
+        this.setReaderHideStatusBar(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.HideNavigationBarChanged:
+        this.setReaderHideNavigationBar(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.InfoSettingsChanged:
+        this.setReaderInfoSettings(intent.infoSettings);
+        break;
+      case ReaderSettingsIntentKind.BottomIconStyleChanged:
+        this.setReaderBottomIconStyle(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.BottomItemsPerRowChanged:
+        this.setReaderBottomItemsPerRow(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.BottomRowCountChanged:
+        this.setReaderBottomRowCount(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.BottomActionsChanged:
+        this.setReaderBottomActions(intent.items);
+        break;
+      case ReaderSettingsIntentKind.TopActionsChanged:
+        this.setReaderTopActions(intent.items);
+        break;
+      case ReaderSettingsIntentKind.ProgressBehaviorChanged:
+        this.setReaderProgressBehavior(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.ReadSliderModeChanged:
+        this.setReaderReadSliderMode(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.PageTouchSlopChanged:
+        this.setReaderPageTouchSlop(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.PageAnimationChanged:
+        this.setReaderPageAnimation(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.PageAnimationEInkChanged:
+        this.setReaderPageAnimationEInk(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.AnimationSpeedChanged:
+        this.setReaderAnimationSpeed(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.BottomActionTextChanged:
+        this.setReaderBottomActionText(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ShareLayoutChanged:
+        this.setReaderShareLayout(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ToggleNightMode:
+        this.toggleReaderNightMode();
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionToggle:
+        this.toggleEyeProtection();
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionEnabledChanged:
+        this.setEyeProtectionEnabled(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionAutoNightChanged:
+        this.setEyeProtectionAutoNight(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionScheduleChanged:
+        this.setEyeProtectionSchedule(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionIntensityChanged:
+        this.setEyeProtectionIntensity(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionStartTimeChanged:
+        this.setEyeProtectionStartTime(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.EyeProtectionEndTimeChanged:
+        this.setEyeProtectionEndTime(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.UnavailableAction:
+        this.showUnavailableAction(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.FontSizeChanged:
+        this.setReaderFontSize(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TextItalicChanged:
+        this.setReaderTextItalic(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TextBoldChanged:
+        this.setReaderTextBold(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TextShadowChanged:
+        this.setReaderTextShadow(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ShadowRadiusChanged:
+        this.setReaderShadowRadius(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ShadowDxChanged:
+        this.setReaderShadowDx(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ShadowDyChanged:
+        this.setReaderShadowDy(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.UnderlineChanged:
+        this.setReaderUnderline(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.DottedLineChanged:
+        this.setReaderDottedLine(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TextShadowColorChanged:
+        this.setReaderTextShadowColor(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.UnderlineColorChanged:
+        this.setReaderUnderlineColor(intent.textValue, intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.UnderlineHeightChanged:
+        this.setReaderUnderlineHeight(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.UnderlinePaddingChanged:
+        this.setReaderUnderlinePadding(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.UnderlineExtendChanged:
+        this.setReaderUnderlineExtend(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.UseUnderlineChanged:
+        this.setReaderUseUnderline(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ThemeGridColumnsChanged:
+        this.setReaderThemeGridColumns(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.DottedBaseChanged:
+        this.setReaderDottedBase(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.DottedRatioChanged:
+        this.setReaderDottedRatio(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TextFontChanged:
+        this.setReaderTextFont(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.TitleFontChanged:
+        this.setReaderTitleFont(intent.textValue);
+        break;
+      case ReaderSettingsIntentKind.SystemTypefacesChanged:
+        this.setReaderSystemTypefaces(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.TextFullJustifyChanged:
+        this.setReaderTextFullJustify(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.TextBottomJustifyChanged:
+        this.setReaderTextBottomJustify(intent.boolValue);
+        break;
+      case ReaderSettingsIntentKind.ParagraphSpacingChanged:
+        this.setReaderParagraphSpacing(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.LineSpacingChanged:
+        this.setReaderLineSpacing(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.LetterSpacingChanged:
+        this.setReaderLetterSpacing(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.ParagraphIndentCountChanged:
+        this.setReaderParagraphIndentCount(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.PaperChanged:
+        this.setReaderPaperIndex(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.AddBackgroundStyle:
+        this.addReaderBackgroundStyle();
+        break;
+      case ReaderSettingsIntentKind.UpdateBackgroundStyle:
+        this.updateReaderBackgroundStyle(intent.numberValue, intent.textValue, intent.secondText, intent.thirdText);
+        break;
+      case ReaderSettingsIntentKind.RemoveBackgroundStyle:
+        this.removeReaderBackgroundStyle(intent.numberValue);
+        break;
+      case ReaderSettingsIntentKind.MoveBackgroundStyle:
+        this.moveReaderBackgroundStyle(intent.numberValue, intent.secondNumber);
+        break;
+      default:
+        break;
     }
   }
 
@@ -17652,330 +18308,12 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_READ_SETTINGS) {
           ReaderSettingsPage({
-            fontSize: this.readerFontSize,
-        paragraphSpacing: this.readerParagraphSpacing,
-        lineSpacing: this.readerLineSpacing,
-        letterSpacing: this.readerLetterSpacing,
-        paragraphIndent: this.readerParagraphIndent,
-              textFont: this.readerTextFont,
-              titleFont: this.readerTitleFont,
-              systemTypefaces: this.readerSystemTypefaces,
-              textItalic: this.readerTextItalic,
-              textBold: this.readerTextBold,
-              textShadow: this.readerTextShadow,
-              shadowRadius: this.readerShadowRadius,
-              shadowDx: this.readerShadowDx,
-              shadowDy: this.readerShadowDy,
-              underline: this.readerUnderline,
-              dottedLine: this.readerDottedLine,
-              textShadowColor: this.readerTextShadowColor,
-              textShadowColorN: this.readerTextShadowColorN,
-              underlineColor: this.readerUnderlineColor,
-              underlineColorNight: this.readerUnderlineColorNight,
-              underlineHeight: this.readerUnderlineHeight,
-              underlinePadding: this.readerUnderlinePadding,
-              underlineExtend: this.readerUnderlineExtend,
-              useUnderline: this.readerUseUnderline,
-            useNewTocSheet: this.readerUseNewTocSheet,
-            optimizeRender: this.readerOptimizeRender,
-              readUrlInBrowser: this.readerReadUrlInBrowser,
-              themeGridColumns: this.readerThemeGridColumns,
-              dottedBase: this.readerDottedBase,
-              dottedRatio: this.readerDottedRatio,
-        textFullJustify: this.readerTextFullJustify,
-        textBottomJustify: this.readerTextBottomJustify,
-            paperIndex: this.paperIndex,
-            backgroundStyles: this.backgroundStyles,
-            shareLayout: this.shareReaderStyleLayout,
-            readerNightMode: this.readerNightMode,
-            eyeProtectionActive: this.isEyeProtectionActive(),
-            eyeProtectionEnabled: this.eyeProtectionEnabled,
-            eyeProtectionAutoNight: this.eyeProtectionAutoNight,
-            eyeProtectionSchedule: this.eyeProtectionSchedule,
-            eyeProtectionIntensity: this.eyeProtectionIntensity,
-            eyeProtectionStartTime: this.eyeProtectionStartTime,
-            eyeProtectionEndTime: this.eyeProtectionEndTime,
-            showBottomActionText: this.showReaderBottomActionText,
-            bottomIconStyle: this.readerBottomIconStyle,
-            bottomItemsPerRow: this.readerBottomItemsPerRow,
-            bottomRowCount: this.readerBottomRowCount,
-            bottomActions: this.readerBottomActions,
-            topActions: this.readerTopActions,
-            progressBehavior: this.readerProgressBehavior,
-            paddingSettings: this.readerPaddingSettings,
-            onPaddingSettingsChange: (settings: ReaderPaddingSettings) => this.setReaderPaddingSettings(settings),
-            screenOrientation: this.readerScreenOrientation,
-            onScreenOrientationChange: (orientation: string) => this.setReaderScreenOrientation(orientation),
-            keepLight: this.readerKeepLight,
-            onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
-            volumeKeyPage: this.readerVolumeKeyPage,
-            onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
-            volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
-            onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
-            keyPageOnLongPress: this.readerKeyPageOnLongPress,
-            onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
-            noAnimScrollPage: this.readerNoAnimScrollPage,
-            prevKeys: this.readerPrevKeys,
-            nextKeys: this.readerNextKeys,
-            mouseWheelPage: this.readerMouseWheelPage,
-            expandTextMenu: this.readerExpandTextMenu,
-            showSelectMenuIcon: this.readerShowSelectMenuIcon,
-            textSelectMenuConfig: this.readerTextSelectMenuConfig,
-            doubleHorizontalPage: this.readerDoubleHorizontalPage,
-            autoSuggestDayNight: this.readerAutoSuggestDayNight,
-            disableReturnKey: this.readerDisableReturnKey,
-            autoChangeSource: this.readerAutoChangeSource,
-            defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
-            readingAnchorEnabled: this.readerReadingAnchorEnabled,
-            readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
-        swipeToAddBookmark: this.readerSwipeToAddBookmark,
-        bookmarkBadgeSize: this.readerBookmarkBadgeSize,
-        bookmarkBadgeImage: this.readerBookmarkBadgeImage,
-        selectText: this.readerSelectText,
-        sliderVibrator: this.readerSliderVibrator,
-        selectVibrator: this.readerSelectVibrator,
-        chineseConverterType: this.readerChineseConverterType,
-        maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
-            onNoAnimScrollPageChange: (enabled: boolean) => this.setReaderNoAnimScrollPage(enabled),
-            onPrevKeysChange: (value: string) => this.setReaderPrevKeys(value),
-            onNextKeysChange: (value: string) => this.setReaderNextKeys(value),
-            onMouseWheelPageChange: (enabled: boolean) => this.setReaderMouseWheelPage(enabled),
-            onExpandTextMenuChange: (enabled: boolean) => this.setReaderExpandTextMenu(enabled),
-            onShowSelectMenuIconChange: (enabled: boolean) => this.setReaderShowSelectMenuIcon(enabled),
-            onDoubleHorizontalPageChange: (value: string) => this.setReaderDoubleHorizontalPage(value),
-            onAutoSuggestDayNightChange: (enabled: boolean) => this.setReaderAutoSuggestDayNight(enabled),
-            onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
-            onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
-            onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
-              onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
-              onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
-            readBrightness: this.readerReadBrightness,
-            onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
-            showBrightnessView: this.readerShowBrightnessView,
-            onShowBrightnessViewChange: (value: string) => this.setReaderShowBrightnessView(value),
-            brightnessVwPos: this.readerBrightnessVwPos,
-            onBrightnessVwPosChange: (value: string) => this.setReaderBrightnessVwPos(value),
-            brightnessAuto: this.readerBrightnessAuto,
-            readBodyToLh: this.readerReadBodyToLh,
-            useZhLayout: this.readerUseZhLayout,
-            paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
-            readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
-            readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
-            readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
-            readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
-            readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
-            readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
-            readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
-            titleBarMode: this.readerTitleBarMode,
-            titleBarCompact: this.readerTitleBarCompact,
-            titleBarIconStyle: this.readerTitleBarIconStyle,
-            readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
-            readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
-            readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
-            readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
-            readBarStyle: this.readerReadBarStyle,
-            readMenuPaletteStyle: this.readerMenuPaletteStyle,
-            readMenuColorMode: this.readerMenuColorMode,
-            readMenuBgColor: this.readerMenuBgColor,
-            readMenuBgColorNight: this.readerMenuBgColorNight,
-            readMenuContainerColor: this.readerMenuContainerColor,
-            readMenuContainerColorNight: this.readerMenuContainerColorNight,
-            readMenuAccentColor: this.readerMenuAccentColor,
-            readMenuAccentColorNight: this.readerMenuAccentColorNight,
-            readMenuBorderWidth: this.readerMenuBorderWidth,
-            readMenuBorderColor: this.readerMenuBorderColor,
-            readMenuBorderColorNight: this.readerMenuBorderColorNight,
-            readMenuBlurRadius: this.readerMenuBlurRadius,
-            readMenuTextColor: this.readerMenuTextColor,
-            readMenuTextColorNight: this.readerMenuTextColorNight,
-            readMenuBlurColor: this.readerMenuBlurColor,
-            readMenuBlurColorNight: this.readerMenuBlurColorNight,
-            showTitleBarIcons: this.readerShowTitleBarIcons,
-            titleBarIconPosition: this.readerTitleBarIconPosition,
-            readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
-            floatingIcons: this.readerFloatingIcons,
-            titleBarCustomIcons: this.readerTitleBarCustomIcons,
-            readMenuCustomIcons: this.readerReadMenuCustomIcons,
-            showMenuIcon: this.readerShowMenuIcon,
-            showReadTitleAddition: this.readerShowReadTitleAddition,
-            menuAlpha: this.readerMenuAlpha,
-            adaptSpecialStyle: this.readerAdaptSpecialStyle,
-            onBrightnessAutoChange: (enabled: boolean) => this.setReaderBrightnessAuto(enabled),
-            onReadBodyToLhChange: (enabled: boolean) => this.setReaderReadBodyToLh(enabled),
-            onUseZhLayoutChange: (enabled: boolean) => this.setReaderUseZhLayout(enabled),
-            onPaddingDisplayCutoutsChange: (enabled: boolean) => this.setReaderPaddingDisplayCutouts(enabled),
-            onAdaptSpecialStyleChange: (enabled: boolean) => this.setReaderAdaptSpecialStyle(enabled),
-            onReadMenuBottomCornerRadiusChange: (value: number) => this.setReaderReadMenuBottomCornerRadius(value),
-            onReadMenuFloatingBottomBarChange: (enabled: boolean) => this.setReaderReadMenuFloatingBottomBar(enabled),
-            onReadMenuBottomBarBlurModeChange: (value: number) => this.setReaderReadMenuBottomBarBlurMode(value),
-            onReadMenuBottomBarBlurStyleChange: (value: number) => this.setReaderReadMenuBottomBarBlurStyle(value),
-            onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuBottomBarLiquidGlassButtons(enabled),
-            onReadMenuBlurAlphaChange: (value: number) => this.setReaderReadMenuBlurAlpha(value),
-            onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => this.setReaderReadMenuTopBarTitleCapsule(enabled),
-            onTitleBarModeChange: (value: string) => this.setReaderTitleBarMode(value),
-            onTitleBarCompactChange: (enabled: boolean) => this.setReaderTitleBarCompact(enabled),
-            onTitleBarIconStyleChange: (value: number) => this.setReaderTitleBarIconStyle(value),
-            onReadMenuTopBarBlurModeChange: (value: number) => this.setReaderReadMenuTopBarBlurMode(value),
-            onReadMenuTopBarBlurStyleChange: (value: number) => this.setReaderReadMenuTopBarBlurStyle(value),
-            onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarLiquidGlassButtons(enabled),
-            onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarMergeButtons(enabled),
-            onReadBarStyleChange: (value: number) => this.setReaderReadBarStyle(value),
-            onReadMenuPaletteStyleChange: (value: string) => this.setReaderReadMenuPaletteStyle(value),
-            onReadMenuColorModeChange: (value: number) => this.setReaderReadMenuColorMode(value),
-            onReadMenuBgColorChange: (value: string) => this.setReaderReadMenuBgColor(value),
-            onReadMenuBgColorNightChange: (value: string) => this.setReaderReadMenuBgColorNight(value),
-            onReadMenuContainerColorChange: (value: string) => this.setReaderReadMenuContainerColor(value),
-            onReadMenuContainerColorNightChange: (value: string) => this.setReaderReadMenuContainerColorNight(value),
-            onReadMenuAccentColorChange: (value: string) => this.setReaderReadMenuAccentColor(value),
-            onReadMenuAccentColorNightChange: (value: string) => this.setReaderReadMenuAccentColorNight(value),
-            onReadMenuBorderWidthChange: (value: number) => this.setReaderReadMenuBorderWidth(value),
-            onReadMenuBorderColorChange: (value: string) => this.setReaderReadMenuBorderColor(value),
-            onReadMenuBorderColorNightChange: (value: string) => this.setReaderReadMenuBorderColorNight(value),
-            onReadMenuBlurRadiusChange: (value: number) => this.setReaderReadMenuBlurRadius(value),
-            onReadMenuTextColorChange: (value: string) => this.setReaderReadMenuTextColor(value),
-            onReadMenuTextColorNightChange: (value: string) => this.setReaderReadMenuTextColorNight(value),
-            onReadMenuBlurColorChange: (value: string) => this.setReaderReadMenuBlurColor(value),
-            onReadMenuBlurColorNightChange: (value: string) => this.setReaderReadMenuBlurColorNight(value),
-            onShowTitleBarIconsChange: (value: boolean) => this.setReaderShowTitleBarIcons(value),
-            onTitleBarIconPositionChange: (value: number) => this.setReaderTitleBarIconPosition(value),
-            onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => this.setReaderReadMenuFloatingIconLiquidGlass(value),
-            onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => this.setReaderFloatingIcons(value),
-            onTitleBarCustomIconsChange: (value: string) => this.setReaderTitleBarCustomIcons(value),
-            onReadMenuCustomIconsChange: (value: string) => this.setReaderReadMenuCustomIcons(value),
-            onShowMenuIconChange: (enabled: boolean) => this.setReaderShowMenuIcon(enabled),
-            onShowReadTitleAdditionChange: (enabled: boolean) => this.setReaderShowReadTitleAddition(enabled),
-            onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
-            onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
-            onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
-            onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
-              onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
-              onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
-              onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
-              onResetBookmarkBadgeImage: (): void => this.resetReaderBookmarkBadgeImage(),
-              onSelectTextChange: (enabled: boolean) => this.setReaderSelectText(enabled),
-              onSliderVibratorChange: (enabled: boolean) => this.setReaderSliderVibrator(enabled),
-              onSelectVibratorChange: (enabled: boolean) => this.setReaderSelectVibrator(enabled),
-              onChineseConverterTypeChange: (value: number) => this.setReaderChineseConverterType(value),
-              textColor: this.readerTextColor,
-              textColorNight: this.readerTextColorNight,
-              textAccentColor: this.readerTextAccentColor,
-              textAccentColorNight: this.readerTextAccentColorNight,
-              bgStr: this.readerBgStr,
-              bgStrNight: this.readerBgStrNight,
-              bgType: this.readerBgType,
-              bgTypeNight: this.readerBgTypeNight,
-              bgAlpha: this.readerBgAlpha,
-              darkStatusIcon: this.readerDarkStatusIcon,
-              darkStatusIconNight: this.readerDarkStatusIconNight,
-              titleMode: this.readerTitleMode,
-              titleSize: this.readerTitleSize,
-              titleSizeRelative: this.readerTitleSizeRelative,
-              titleTopSpacing: this.readerTitleTopSpacing,
-              titleBottomSpacing: this.readerTitleBottomSpacing,
-              titleColor: this.readerTitleColor,
-              titleColorNight: this.readerTitleColorNight,
-              titleBold: this.readerTitleBold,
-              titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
-              titleLineSpacingSub: this.readerTitleLineSpacingSub,
-              titleSegType: this.readerTitleSegType,
-              titleSegScaling: this.readerTitleSegScaling,
-              titleSegDistance: this.readerTitleSegDistance,
-              titleSegFlag: this.readerTitleSegFlag,
-              removeRepeatedTitle: this.readerRemoveRepeatedTitle,
-              onTextColorChange: (value: string, night: boolean) => this.setReaderTextColor(value, night),
-              onTextAccentColorChange: (value: string, night: boolean) => this.setReaderTextAccentColor(value, night),
-              onBackgroundColorChange: (value: string, night: boolean) => this.setReaderBackgroundColor(value, night),
-              onBackgroundImageChange: (path: string, night: boolean) => this.setReaderBackgroundImage(path, night),
-              onBgAlphaChange: (value: number) => this.setReaderBgAlpha(value),
-              onDarkStatusIconChange: (enabled: boolean, night: boolean) => this.setReaderDarkStatusIcon(enabled, night),
-              onPickBackgroundImage: (night: boolean): void => { this.pickReaderBackgroundImage(night); },
-              onTitleModeChange: (value: number) => this.setReaderTitleMode(value),
-              onTitleSizeChange: (value: number) => this.setReaderTitleSize(value),
-              onTitleSizeRelativeChange: (relative: boolean) => this.setReaderTitleSizeRelative(relative),
-              onTitleSpacingChange: (top: number, bottom: number) => this.setReaderTitleSpacing(top, bottom),
-              onTitleColorChange: (value: string, night: boolean) => this.setReaderTitleColor(value, night),
-              onTitleBoldChange: (value: number) => this.setReaderTitleBold(value),
-              onTitleLineSpacingChange: (extra: number, sub: number) => this.setReaderTitleLineSpacing(extra, sub),
-              onTitleSegTypeChange: (value: number) => this.setReaderTitleSegType(value),
-              onTitleSegScalingChange: (value: number) => this.setReaderTitleSegScaling(value),
-              onTitleSegDistanceChange: (value: number) => this.setReaderTitleSegDistance(value),
-              onTitleSegFlagChange: (value: string) => this.setReaderTitleSegFlag(value),
-              onRemoveSameTitleChange: (enabled: boolean) => this.setRemoveRepeatedTitle(enabled),
-              onMaxLengthWithNoTocChange: (value: number) => this.setReaderMaxLengthWithNoToc(value),
-            clickRegionActions: this.readerClickRegionActions,
-            onClickRegionActionsChange: (actions: string[]) => this.setReaderClickRegionActions(actions),
-            clickImageBehavior: this.readerClickImageBehavior,
-            onClickImageBehaviorChange: (value: string) => this.setReaderClickImageBehavior(value),
-            hideStatusBar: this.readerHideStatusBar,
-            hideNavigationBar: this.readerHideNavigationBar,
-            onHideStatusBarChange: (enabled: boolean) => this.setReaderHideStatusBar(enabled),
-            onHideNavigationBarChange: (enabled: boolean) => this.setReaderHideNavigationBar(enabled),
-            infoSettings: this.readerInfoSettings,
-            onInfoSettingsChange: (settings: ReaderInfoSettings) => this.setReaderInfoSettings(settings),
-            pageAnimationIndex: this.readerPageAnimation,
-            pageAnimationEInkIndex: this.readerPageAnimationEInk,
-            animationSpeedIndex: this.readerAnimationSpeed,
-            onBottomIconStyleChange: (style: number) => this.setReaderBottomIconStyle(style),
-            onBottomItemsPerRowChange: (count: number) => this.setReaderBottomItemsPerRow(count),
-            onBottomRowCountChange: (count: number) => this.setReaderBottomRowCount(count),
-            onBottomActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderBottomActions(actions),
-            onTopActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderTopActions(actions),
-            onProgressBehaviorChange: (value: string) => this.setReaderProgressBehavior(value),
-            readSliderMode: this.readerReadSliderMode,
-            onReadSliderModeChange: (value: string) => this.setReaderReadSliderMode(value),
-            pageTouchSlop: this.readerPageTouchSlop,
-            onPageTouchSlopChange: (value: number) => this.setReaderPageTouchSlop(value),
-            onPageAnimationChange: (animation: number) => this.setReaderPageAnimation(animation),
-            onPageAnimationEInkChange: (animation: number) => this.setReaderPageAnimationEInk(animation),
-            onAnimationSpeedChange: (speed: number) => this.setReaderAnimationSpeed(speed),
-            onBottomActionTextChange: (enabled: boolean) => this.setReaderBottomActionText(enabled),
-            onShareLayoutChange: (enabled: boolean) => this.setReaderShareLayout(enabled),
-            onToggleNightMode: () => this.toggleReaderNightMode(),
-            onEyeProtectionToggle: () => this.toggleEyeProtection(),
-            onEyeProtectionEnabledChange: (enabled: boolean) => this.setEyeProtectionEnabled(enabled),
-            onEyeProtectionAutoNightChange: (enabled: boolean) => this.setEyeProtectionAutoNight(enabled),
-            onEyeProtectionScheduleChange: (enabled: boolean) => this.setEyeProtectionSchedule(enabled),
-            onEyeProtectionIntensityChange: (value: number) => this.setEyeProtectionIntensity(value),
-            onEyeProtectionStartTimeChange: (value: string) => this.setEyeProtectionStartTime(value),
-            onEyeProtectionEndTimeChange: (value: string) => this.setEyeProtectionEndTime(value),
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-            asSheet: false,
-            onBack: () => this.profileSubpage = this.profileSettingsReturn,
-            onFontSizeChange: (fontSize: number) => this.setReaderFontSize(fontSize),
-              onTextItalicChange: (enabled: boolean) => this.setReaderTextItalic(enabled),
-              onTextBoldChange: (weight: number) => this.setReaderTextBold(weight),
-              onTextShadowChange: (enabled: boolean) => this.setReaderTextShadow(enabled),
-              onShadowRadiusChange: (value: number) => this.setReaderShadowRadius(value),
-              onShadowDxChange: (value: number) => this.setReaderShadowDx(value),
-              onShadowDyChange: (value: number) => this.setReaderShadowDy(value),
-              onUnderlineChange: (enabled: boolean) => this.setReaderUnderline(enabled),
-              onDottedLineChange: (enabled: boolean) => this.setReaderDottedLine(enabled),
-              onTextShadowColorChange: (value: string, night: boolean) => this.setReaderTextShadowColor(value, night),
-              onUnderlineColorChange: (value: string, night: boolean) => this.setReaderUnderlineColor(value, night),
-              onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
-              onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
-              onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
-              onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
-              onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
-              onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
-              onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
-              onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
-              onTitleFontChange: (fontPath: string) => this.setReaderTitleFont(fontPath),
-              onSystemTypefacesChange: (index: number) => this.setReaderSystemTypefaces(index),
-              onTextFullJustifyChange: (enabled: boolean) => this.setReaderTextFullJustify(enabled),
-              onTextBottomJustifyChange: (enabled: boolean) => this.setReaderTextBottomJustify(enabled),
-            onParagraphSpacingChange: (value: number) => this.setReaderParagraphSpacing(value),
-            onLineSpacingChange: (value: number) => this.setReaderLineSpacing(value),
-            onLetterSpacingChange: (value: number) => this.setReaderLetterSpacing(value),
-            onParagraphIndentCountChange: (count: number) => this.setReaderParagraphIndentCount(count),
-            onPaperChange: (paperIndex: number) => this.setReaderPaperIndex(paperIndex),
-            onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
-            onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string): void =>
-              this.updateReaderBackgroundStyle(index, name, dayColor, nightColor),
-            onRemoveBackgroundStyle: (index: number): void => this.removeReaderBackgroundStyle(index),
-            onMoveBackgroundStyle: (from: number, to: number): void => this.moveReaderBackgroundStyle(from, to)
-          })
+        state: this.readerSettingsUiState(),
+        asSheet: false,
+        onBack: () => this.profileSubpage = this.profileSettingsReturn,
+        onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
+        onIntent: (intent: ReaderSettingsIntent): void => this.onReaderSettingsIntent(intent)
+      })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_ALOUD_SETTINGS) {
           AppReadAloudSettingsPage({
@@ -18181,632 +18519,22 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else {
           ReaderSettingsPage({
-            fontSize: this.readerFontSize,
-        paragraphSpacing: this.readerParagraphSpacing,
-        lineSpacing: this.readerLineSpacing,
-        letterSpacing: this.readerLetterSpacing,
-        paragraphIndent: this.readerParagraphIndent,
-              textFont: this.readerTextFont,
-              titleFont: this.readerTitleFont,
-              systemTypefaces: this.readerSystemTypefaces,
-              textItalic: this.readerTextItalic,
-              textBold: this.readerTextBold,
-              textShadow: this.readerTextShadow,
-              shadowRadius: this.readerShadowRadius,
-              shadowDx: this.readerShadowDx,
-              shadowDy: this.readerShadowDy,
-              underline: this.readerUnderline,
-              dottedLine: this.readerDottedLine,
-              textShadowColor: this.readerTextShadowColor,
-              textShadowColorN: this.readerTextShadowColorN,
-              underlineColor: this.readerUnderlineColor,
-              underlineColorNight: this.readerUnderlineColorNight,
-              underlineHeight: this.readerUnderlineHeight,
-              underlinePadding: this.readerUnderlinePadding,
-              underlineExtend: this.readerUnderlineExtend,
-              useUnderline: this.readerUseUnderline,
-            useNewTocSheet: this.readerUseNewTocSheet,
-            optimizeRender: this.readerOptimizeRender,
-              readUrlInBrowser: this.readerReadUrlInBrowser,
-              themeGridColumns: this.readerThemeGridColumns,
-              dottedBase: this.readerDottedBase,
-              dottedRatio: this.readerDottedRatio,
-        textFullJustify: this.readerTextFullJustify,
-        textBottomJustify: this.readerTextBottomJustify,
-            paperIndex: this.paperIndex,
-            backgroundStyles: this.backgroundStyles,
-            shareLayout: this.shareReaderStyleLayout,
-            readerNightMode: this.readerNightMode,
-            eyeProtectionActive: this.isEyeProtectionActive(),
-            eyeProtectionEnabled: this.eyeProtectionEnabled,
-            eyeProtectionAutoNight: this.eyeProtectionAutoNight,
-            eyeProtectionSchedule: this.eyeProtectionSchedule,
-            eyeProtectionIntensity: this.eyeProtectionIntensity,
-            eyeProtectionStartTime: this.eyeProtectionStartTime,
-            eyeProtectionEndTime: this.eyeProtectionEndTime,
-            showBottomActionText: this.showReaderBottomActionText,
-            progressBehavior: this.readerProgressBehavior,
-            paddingSettings: this.readerPaddingSettings,
-            onPaddingSettingsChange: (settings: ReaderPaddingSettings) => this.setReaderPaddingSettings(settings),
-            screenOrientation: this.readerScreenOrientation,
-            onScreenOrientationChange: (orientation: string) => this.setReaderScreenOrientation(orientation),
-            keepLight: this.readerKeepLight,
-            onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
-            volumeKeyPage: this.readerVolumeKeyPage,
-            onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
-            volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
-            onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
-            keyPageOnLongPress: this.readerKeyPageOnLongPress,
-            onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
-            noAnimScrollPage: this.readerNoAnimScrollPage,
-            prevKeys: this.readerPrevKeys,
-            nextKeys: this.readerNextKeys,
-            mouseWheelPage: this.readerMouseWheelPage,
-            expandTextMenu: this.readerExpandTextMenu,
-            showSelectMenuIcon: this.readerShowSelectMenuIcon,
-            textSelectMenuConfig: this.readerTextSelectMenuConfig,
-            doubleHorizontalPage: this.readerDoubleHorizontalPage,
-            autoSuggestDayNight: this.readerAutoSuggestDayNight,
-            disableReturnKey: this.readerDisableReturnKey,
-            autoChangeSource: this.readerAutoChangeSource,
-            defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
-            readingAnchorEnabled: this.readerReadingAnchorEnabled,
-            readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
-        swipeToAddBookmark: this.readerSwipeToAddBookmark,
-        bookmarkBadgeSize: this.readerBookmarkBadgeSize,
-        bookmarkBadgeImage: this.readerBookmarkBadgeImage,
-        selectText: this.readerSelectText,
-        sliderVibrator: this.readerSliderVibrator,
-        selectVibrator: this.readerSelectVibrator,
-        chineseConverterType: this.readerChineseConverterType,
-        maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
-            onNoAnimScrollPageChange: (enabled: boolean) => this.setReaderNoAnimScrollPage(enabled),
-            onPrevKeysChange: (value: string) => this.setReaderPrevKeys(value),
-            onNextKeysChange: (value: string) => this.setReaderNextKeys(value),
-            onMouseWheelPageChange: (enabled: boolean) => this.setReaderMouseWheelPage(enabled),
-            onExpandTextMenuChange: (enabled: boolean) => this.setReaderExpandTextMenu(enabled),
-            onShowSelectMenuIconChange: (enabled: boolean) => this.setReaderShowSelectMenuIcon(enabled),
-            onDoubleHorizontalPageChange: (value: string) => this.setReaderDoubleHorizontalPage(value),
-            onAutoSuggestDayNightChange: (enabled: boolean) => this.setReaderAutoSuggestDayNight(enabled),
-            onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
-            onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
-            onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
-              onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
-              onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
-            readBrightness: this.readerReadBrightness,
-            onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
-            showBrightnessView: this.readerShowBrightnessView,
-            onShowBrightnessViewChange: (value: string) => this.setReaderShowBrightnessView(value),
-            brightnessVwPos: this.readerBrightnessVwPos,
-            onBrightnessVwPosChange: (value: string) => this.setReaderBrightnessVwPos(value),
-            brightnessAuto: this.readerBrightnessAuto,
-            readBodyToLh: this.readerReadBodyToLh,
-            useZhLayout: this.readerUseZhLayout,
-            paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
-            readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
-            readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
-            readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
-            readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
-            readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
-            readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
-            readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
-            titleBarMode: this.readerTitleBarMode,
-            titleBarCompact: this.readerTitleBarCompact,
-            titleBarIconStyle: this.readerTitleBarIconStyle,
-            readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
-            readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
-            readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
-            readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
-            readBarStyle: this.readerReadBarStyle,
-            readMenuPaletteStyle: this.readerMenuPaletteStyle,
-            readMenuColorMode: this.readerMenuColorMode,
-            readMenuBgColor: this.readerMenuBgColor,
-            readMenuBgColorNight: this.readerMenuBgColorNight,
-            readMenuContainerColor: this.readerMenuContainerColor,
-            readMenuContainerColorNight: this.readerMenuContainerColorNight,
-            readMenuAccentColor: this.readerMenuAccentColor,
-            readMenuAccentColorNight: this.readerMenuAccentColorNight,
-            readMenuBorderWidth: this.readerMenuBorderWidth,
-            readMenuBorderColor: this.readerMenuBorderColor,
-            readMenuBorderColorNight: this.readerMenuBorderColorNight,
-            readMenuBlurRadius: this.readerMenuBlurRadius,
-            readMenuTextColor: this.readerMenuTextColor,
-            readMenuTextColorNight: this.readerMenuTextColorNight,
-            readMenuBlurColor: this.readerMenuBlurColor,
-            readMenuBlurColorNight: this.readerMenuBlurColorNight,
-            showTitleBarIcons: this.readerShowTitleBarIcons,
-            titleBarIconPosition: this.readerTitleBarIconPosition,
-            readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
-            floatingIcons: this.readerFloatingIcons,
-            titleBarCustomIcons: this.readerTitleBarCustomIcons,
-            readMenuCustomIcons: this.readerReadMenuCustomIcons,
-            showMenuIcon: this.readerShowMenuIcon,
-            showReadTitleAddition: this.readerShowReadTitleAddition,
-            menuAlpha: this.readerMenuAlpha,
-            adaptSpecialStyle: this.readerAdaptSpecialStyle,
-            onBrightnessAutoChange: (enabled: boolean) => this.setReaderBrightnessAuto(enabled),
-            onReadBodyToLhChange: (enabled: boolean) => this.setReaderReadBodyToLh(enabled),
-            onUseZhLayoutChange: (enabled: boolean) => this.setReaderUseZhLayout(enabled),
-            onPaddingDisplayCutoutsChange: (enabled: boolean) => this.setReaderPaddingDisplayCutouts(enabled),
-            onAdaptSpecialStyleChange: (enabled: boolean) => this.setReaderAdaptSpecialStyle(enabled),
-            onReadMenuBottomCornerRadiusChange: (value: number) => this.setReaderReadMenuBottomCornerRadius(value),
-            onReadMenuFloatingBottomBarChange: (enabled: boolean) => this.setReaderReadMenuFloatingBottomBar(enabled),
-            onReadMenuBottomBarBlurModeChange: (value: number) => this.setReaderReadMenuBottomBarBlurMode(value),
-            onReadMenuBottomBarBlurStyleChange: (value: number) => this.setReaderReadMenuBottomBarBlurStyle(value),
-            onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuBottomBarLiquidGlassButtons(enabled),
-            onReadMenuBlurAlphaChange: (value: number) => this.setReaderReadMenuBlurAlpha(value),
-            onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => this.setReaderReadMenuTopBarTitleCapsule(enabled),
-            onTitleBarModeChange: (value: string) => this.setReaderTitleBarMode(value),
-            onTitleBarCompactChange: (enabled: boolean) => this.setReaderTitleBarCompact(enabled),
-            onTitleBarIconStyleChange: (value: number) => this.setReaderTitleBarIconStyle(value),
-            onReadMenuTopBarBlurModeChange: (value: number) => this.setReaderReadMenuTopBarBlurMode(value),
-            onReadMenuTopBarBlurStyleChange: (value: number) => this.setReaderReadMenuTopBarBlurStyle(value),
-            onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarLiquidGlassButtons(enabled),
-            onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarMergeButtons(enabled),
-            onReadBarStyleChange: (value: number) => this.setReaderReadBarStyle(value),
-            onReadMenuPaletteStyleChange: (value: string) => this.setReaderReadMenuPaletteStyle(value),
-            onReadMenuColorModeChange: (value: number) => this.setReaderReadMenuColorMode(value),
-            onReadMenuBgColorChange: (value: string) => this.setReaderReadMenuBgColor(value),
-            onReadMenuBgColorNightChange: (value: string) => this.setReaderReadMenuBgColorNight(value),
-            onReadMenuContainerColorChange: (value: string) => this.setReaderReadMenuContainerColor(value),
-            onReadMenuContainerColorNightChange: (value: string) => this.setReaderReadMenuContainerColorNight(value),
-            onReadMenuAccentColorChange: (value: string) => this.setReaderReadMenuAccentColor(value),
-            onReadMenuAccentColorNightChange: (value: string) => this.setReaderReadMenuAccentColorNight(value),
-            onReadMenuBorderWidthChange: (value: number) => this.setReaderReadMenuBorderWidth(value),
-            onReadMenuBorderColorChange: (value: string) => this.setReaderReadMenuBorderColor(value),
-            onReadMenuBorderColorNightChange: (value: string) => this.setReaderReadMenuBorderColorNight(value),
-            onReadMenuBlurRadiusChange: (value: number) => this.setReaderReadMenuBlurRadius(value),
-            onReadMenuTextColorChange: (value: string) => this.setReaderReadMenuTextColor(value),
-            onReadMenuTextColorNightChange: (value: string) => this.setReaderReadMenuTextColorNight(value),
-            onReadMenuBlurColorChange: (value: string) => this.setReaderReadMenuBlurColor(value),
-            onReadMenuBlurColorNightChange: (value: string) => this.setReaderReadMenuBlurColorNight(value),
-            onShowTitleBarIconsChange: (value: boolean) => this.setReaderShowTitleBarIcons(value),
-            onTitleBarIconPositionChange: (value: number) => this.setReaderTitleBarIconPosition(value),
-            onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => this.setReaderReadMenuFloatingIconLiquidGlass(value),
-            onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => this.setReaderFloatingIcons(value),
-            onTitleBarCustomIconsChange: (value: string) => this.setReaderTitleBarCustomIcons(value),
-            onReadMenuCustomIconsChange: (value: string) => this.setReaderReadMenuCustomIcons(value),
-            onShowMenuIconChange: (enabled: boolean) => this.setReaderShowMenuIcon(enabled),
-            onShowReadTitleAdditionChange: (enabled: boolean) => this.setReaderShowReadTitleAddition(enabled),
-            onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
-            onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
-            onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
-            onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
-              onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
-              onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
-              onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
-              onResetBookmarkBadgeImage: (): void => this.resetReaderBookmarkBadgeImage(),
-              onSelectTextChange: (enabled: boolean) => this.setReaderSelectText(enabled),
-              onSliderVibratorChange: (enabled: boolean) => this.setReaderSliderVibrator(enabled),
-              onSelectVibratorChange: (enabled: boolean) => this.setReaderSelectVibrator(enabled),
-              onChineseConverterTypeChange: (value: number) => this.setReaderChineseConverterType(value),
-              textColor: this.readerTextColor,
-              textColorNight: this.readerTextColorNight,
-              textAccentColor: this.readerTextAccentColor,
-              textAccentColorNight: this.readerTextAccentColorNight,
-              bgStr: this.readerBgStr,
-              bgStrNight: this.readerBgStrNight,
-              bgType: this.readerBgType,
-              bgTypeNight: this.readerBgTypeNight,
-              bgAlpha: this.readerBgAlpha,
-              darkStatusIcon: this.readerDarkStatusIcon,
-              darkStatusIconNight: this.readerDarkStatusIconNight,
-              titleMode: this.readerTitleMode,
-              titleSize: this.readerTitleSize,
-              titleSizeRelative: this.readerTitleSizeRelative,
-              titleTopSpacing: this.readerTitleTopSpacing,
-              titleBottomSpacing: this.readerTitleBottomSpacing,
-              titleColor: this.readerTitleColor,
-              titleColorNight: this.readerTitleColorNight,
-              titleBold: this.readerTitleBold,
-              titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
-              titleLineSpacingSub: this.readerTitleLineSpacingSub,
-              titleSegType: this.readerTitleSegType,
-              titleSegScaling: this.readerTitleSegScaling,
-              titleSegDistance: this.readerTitleSegDistance,
-              titleSegFlag: this.readerTitleSegFlag,
-              removeRepeatedTitle: this.readerRemoveRepeatedTitle,
-              onTextColorChange: (value: string, night: boolean) => this.setReaderTextColor(value, night),
-              onTextAccentColorChange: (value: string, night: boolean) => this.setReaderTextAccentColor(value, night),
-              onBackgroundColorChange: (value: string, night: boolean) => this.setReaderBackgroundColor(value, night),
-              onBackgroundImageChange: (path: string, night: boolean) => this.setReaderBackgroundImage(path, night),
-              onBgAlphaChange: (value: number) => this.setReaderBgAlpha(value),
-              onDarkStatusIconChange: (enabled: boolean, night: boolean) => this.setReaderDarkStatusIcon(enabled, night),
-              onPickBackgroundImage: (night: boolean): void => { this.pickReaderBackgroundImage(night); },
-              onTitleModeChange: (value: number) => this.setReaderTitleMode(value),
-              onTitleSizeChange: (value: number) => this.setReaderTitleSize(value),
-              onTitleSizeRelativeChange: (relative: boolean) => this.setReaderTitleSizeRelative(relative),
-              onTitleSpacingChange: (top: number, bottom: number) => this.setReaderTitleSpacing(top, bottom),
-              onTitleColorChange: (value: string, night: boolean) => this.setReaderTitleColor(value, night),
-              onTitleBoldChange: (value: number) => this.setReaderTitleBold(value),
-              onTitleLineSpacingChange: (extra: number, sub: number) => this.setReaderTitleLineSpacing(extra, sub),
-              onTitleSegTypeChange: (value: number) => this.setReaderTitleSegType(value),
-              onTitleSegScalingChange: (value: number) => this.setReaderTitleSegScaling(value),
-              onTitleSegDistanceChange: (value: number) => this.setReaderTitleSegDistance(value),
-              onTitleSegFlagChange: (value: string) => this.setReaderTitleSegFlag(value),
-              onRemoveSameTitleChange: (enabled: boolean) => this.setRemoveRepeatedTitle(enabled),
-              onMaxLengthWithNoTocChange: (value: number) => this.setReaderMaxLengthWithNoToc(value),
-            clickRegionActions: this.readerClickRegionActions,
-            onClickRegionActionsChange: (actions: string[]) => this.setReaderClickRegionActions(actions),
-            clickImageBehavior: this.readerClickImageBehavior,
-            onClickImageBehaviorChange: (value: string) => this.setReaderClickImageBehavior(value),
-            infoSettings: this.readerInfoSettings,
-            hideStatusBar: this.readerHideStatusBar,
-            hideNavigationBar: this.readerHideNavigationBar,
-            onHideStatusBarChange: (enabled: boolean) => this.setReaderHideStatusBar(enabled),
-            onHideNavigationBarChange: (enabled: boolean) => this.setReaderHideNavigationBar(enabled),
-            onInfoSettingsChange: (settings: ReaderInfoSettings) => this.setReaderInfoSettings(settings),
-            pageAnimationIndex: this.readerPageAnimation,
-            pageAnimationEInkIndex: this.readerPageAnimationEInk,
-            animationSpeedIndex: this.readerAnimationSpeed,
-            onProgressBehaviorChange: (value: string) => this.setReaderProgressBehavior(value),
-            readSliderMode: this.readerReadSliderMode,
-            onReadSliderModeChange: (value: string) => this.setReaderReadSliderMode(value),
-            pageTouchSlop: this.readerPageTouchSlop,
-            onPageTouchSlopChange: (value: number) => this.setReaderPageTouchSlop(value),
-            onPageAnimationChange: (animation: number) => this.setReaderPageAnimation(animation),
-            onPageAnimationEInkChange: (animation: number) => this.setReaderPageAnimationEInk(animation),
-            onAnimationSpeedChange: (speed: number) => this.setReaderAnimationSpeed(speed),
-            onBottomActionTextChange: (enabled: boolean) => this.setReaderBottomActionText(enabled),
-            onShareLayoutChange: (enabled: boolean) => this.setReaderShareLayout(enabled),
-            onToggleNightMode: () => this.toggleReaderNightMode(),
-            onEyeProtectionToggle: () => this.toggleEyeProtection(),
-            onEyeProtectionEnabledChange: (enabled: boolean) => this.setEyeProtectionEnabled(enabled),
-            onEyeProtectionAutoNightChange: (enabled: boolean) => this.setEyeProtectionAutoNight(enabled),
-            onEyeProtectionScheduleChange: (enabled: boolean) => this.setEyeProtectionSchedule(enabled),
-            onEyeProtectionIntensityChange: (value: number) => this.setEyeProtectionIntensity(value),
-            onEyeProtectionStartTimeChange: (value: string) => this.setEyeProtectionStartTime(value),
-            onEyeProtectionEndTimeChange: (value: string) => this.setEyeProtectionEndTime(value),
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-            asSheet: false,
-            onBack: () => this.route = this.profileDetailReturnRoute,
-            onFontSizeChange: (fontSize: number) => this.setReaderFontSize(fontSize),
-              onTextItalicChange: (enabled: boolean) => this.setReaderTextItalic(enabled),
-              onTextBoldChange: (weight: number) => this.setReaderTextBold(weight),
-              onTextShadowChange: (enabled: boolean) => this.setReaderTextShadow(enabled),
-              onShadowRadiusChange: (value: number) => this.setReaderShadowRadius(value),
-              onShadowDxChange: (value: number) => this.setReaderShadowDx(value),
-              onShadowDyChange: (value: number) => this.setReaderShadowDy(value),
-              onUnderlineChange: (enabled: boolean) => this.setReaderUnderline(enabled),
-              onDottedLineChange: (enabled: boolean) => this.setReaderDottedLine(enabled),
-              onTextShadowColorChange: (value: string, night: boolean) => this.setReaderTextShadowColor(value, night),
-              onUnderlineColorChange: (value: string, night: boolean) => this.setReaderUnderlineColor(value, night),
-              onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
-              onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
-              onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
-              onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
-              onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
-              onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
-              onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
-              onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
-              onTitleFontChange: (fontPath: string) => this.setReaderTitleFont(fontPath),
-              onSystemTypefacesChange: (index: number) => this.setReaderSystemTypefaces(index),
-              onTextFullJustifyChange: (enabled: boolean) => this.setReaderTextFullJustify(enabled),
-              onTextBottomJustifyChange: (enabled: boolean) => this.setReaderTextBottomJustify(enabled),
-            onParagraphSpacingChange: (value: number) => this.setReaderParagraphSpacing(value),
-            onLineSpacingChange: (value: number) => this.setReaderLineSpacing(value),
-            onLetterSpacingChange: (value: number) => this.setReaderLetterSpacing(value),
-            onParagraphIndentCountChange: (count: number) => this.setReaderParagraphIndentCount(count),
-            onPaperChange: (paperIndex: number) => this.setReaderPaperIndex(paperIndex),
-            onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
-            onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string): void =>
-              this.updateReaderBackgroundStyle(index, name, dayColor, nightColor),
-            onRemoveBackgroundStyle: (index: number): void => this.removeReaderBackgroundStyle(index),
-            onMoveBackgroundStyle: (from: number, to: number): void => this.moveReaderBackgroundStyle(from, to)
-          })
+        state: this.readerSettingsUiState(),
+        asSheet: false,
+        onBack: () => this.route = this.profileDetailReturnRoute,
+        onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
+        onIntent: (intent: ReaderSettingsIntent): void => this.onReaderSettingsIntent(intent)
+      })
         .transition(this.routeTransition())
         }
         } else {
         ReaderSettingsPage({
-          fontSize: this.readerFontSize,
-        paragraphSpacing: this.readerParagraphSpacing,
-        lineSpacing: this.readerLineSpacing,
-        letterSpacing: this.readerLetterSpacing,
-        paragraphIndent: this.readerParagraphIndent,
-              textFont: this.readerTextFont,
-              titleFont: this.readerTitleFont,
-              systemTypefaces: this.readerSystemTypefaces,
-              textItalic: this.readerTextItalic,
-              textBold: this.readerTextBold,
-              textShadow: this.readerTextShadow,
-              shadowRadius: this.readerShadowRadius,
-              shadowDx: this.readerShadowDx,
-              shadowDy: this.readerShadowDy,
-              underline: this.readerUnderline,
-              dottedLine: this.readerDottedLine,
-              textShadowColor: this.readerTextShadowColor,
-              textShadowColorN: this.readerTextShadowColorN,
-              underlineColor: this.readerUnderlineColor,
-              underlineColorNight: this.readerUnderlineColorNight,
-              underlineHeight: this.readerUnderlineHeight,
-              underlinePadding: this.readerUnderlinePadding,
-              underlineExtend: this.readerUnderlineExtend,
-              useUnderline: this.readerUseUnderline,
-          useNewTocSheet: this.readerUseNewTocSheet,
-          optimizeRender: this.readerOptimizeRender,
-              readUrlInBrowser: this.readerReadUrlInBrowser,
-              themeGridColumns: this.readerThemeGridColumns,
-              dottedBase: this.readerDottedBase,
-              dottedRatio: this.readerDottedRatio,
-        textFullJustify: this.readerTextFullJustify,
-        textBottomJustify: this.readerTextBottomJustify,
-          paperIndex: this.paperIndex,
-          backgroundStyles: this.backgroundStyles,
-          shareLayout: this.shareReaderStyleLayout,
-          readerNightMode: this.readerNightMode,
-          eyeProtectionActive: this.isEyeProtectionActive(),
-          eyeProtectionEnabled: this.eyeProtectionEnabled,
-          eyeProtectionAutoNight: this.eyeProtectionAutoNight,
-          eyeProtectionSchedule: this.eyeProtectionSchedule,
-          eyeProtectionIntensity: this.eyeProtectionIntensity,
-          eyeProtectionStartTime: this.eyeProtectionStartTime,
-          eyeProtectionEndTime: this.eyeProtectionEndTime,
-          showBottomActionText: this.showReaderBottomActionText,
-          progressBehavior: this.readerProgressBehavior,
-          paddingSettings: this.readerPaddingSettings,
-          onPaddingSettingsChange: (settings: ReaderPaddingSettings) => this.setReaderPaddingSettings(settings),
-          screenOrientation: this.readerScreenOrientation,
-          onScreenOrientationChange: (orientation: string) => this.setReaderScreenOrientation(orientation),
-          keepLight: this.readerKeepLight,
-          onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
-          volumeKeyPage: this.readerVolumeKeyPage,
-          onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
-          volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
-          onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
-          keyPageOnLongPress: this.readerKeyPageOnLongPress,
-          onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
-          noAnimScrollPage: this.readerNoAnimScrollPage,
-          prevKeys: this.readerPrevKeys,
-          nextKeys: this.readerNextKeys,
-          mouseWheelPage: this.readerMouseWheelPage,
-          expandTextMenu: this.readerExpandTextMenu,
-          showSelectMenuIcon: this.readerShowSelectMenuIcon,
-          textSelectMenuConfig: this.readerTextSelectMenuConfig,
-          doubleHorizontalPage: this.readerDoubleHorizontalPage,
-          autoSuggestDayNight: this.readerAutoSuggestDayNight,
-          disableReturnKey: this.readerDisableReturnKey,
-          autoChangeSource: this.readerAutoChangeSource,
-          defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
-          readingAnchorEnabled: this.readerReadingAnchorEnabled,
-          readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
-        swipeToAddBookmark: this.readerSwipeToAddBookmark,
-        bookmarkBadgeSize: this.readerBookmarkBadgeSize,
-        bookmarkBadgeImage: this.readerBookmarkBadgeImage,
-        selectText: this.readerSelectText,
-        sliderVibrator: this.readerSliderVibrator,
-        selectVibrator: this.readerSelectVibrator,
-        chineseConverterType: this.readerChineseConverterType,
-        maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
-          onNoAnimScrollPageChange: (enabled: boolean) => this.setReaderNoAnimScrollPage(enabled),
-          onPrevKeysChange: (value: string) => this.setReaderPrevKeys(value),
-          onNextKeysChange: (value: string) => this.setReaderNextKeys(value),
-          onMouseWheelPageChange: (enabled: boolean) => this.setReaderMouseWheelPage(enabled),
-          onExpandTextMenuChange: (enabled: boolean) => this.setReaderExpandTextMenu(enabled),
-          onShowSelectMenuIconChange: (enabled: boolean) => this.setReaderShowSelectMenuIcon(enabled),
-          onDoubleHorizontalPageChange: (value: string) => this.setReaderDoubleHorizontalPage(value),
-          onAutoSuggestDayNightChange: (enabled: boolean) => this.setReaderAutoSuggestDayNight(enabled),
-          onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
-          onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
-          onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-              onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
-              onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
-              onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
-          readBrightness: this.readerReadBrightness,
-          onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
-          showBrightnessView: this.readerShowBrightnessView,
-          onShowBrightnessViewChange: (value: string) => this.setReaderShowBrightnessView(value),
-          brightnessVwPos: this.readerBrightnessVwPos,
-          onBrightnessVwPosChange: (value: string) => this.setReaderBrightnessVwPos(value),
-          brightnessAuto: this.readerBrightnessAuto,
-          readBodyToLh: this.readerReadBodyToLh,
-          useZhLayout: this.readerUseZhLayout,
-          paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
-          readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
-          readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
-          readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
-          readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
-          readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
-          readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
-          readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
-          titleBarMode: this.readerTitleBarMode,
-          titleBarCompact: this.readerTitleBarCompact,
-          titleBarIconStyle: this.readerTitleBarIconStyle,
-          readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
-          readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
-          readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
-          readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
-          readBarStyle: this.readerReadBarStyle,
-          readMenuPaletteStyle: this.readerMenuPaletteStyle,
-          readMenuColorMode: this.readerMenuColorMode,
-          readMenuBgColor: this.readerMenuBgColor,
-          readMenuBgColorNight: this.readerMenuBgColorNight,
-          readMenuContainerColor: this.readerMenuContainerColor,
-          readMenuContainerColorNight: this.readerMenuContainerColorNight,
-          readMenuAccentColor: this.readerMenuAccentColor,
-          readMenuAccentColorNight: this.readerMenuAccentColorNight,
-          readMenuBorderWidth: this.readerMenuBorderWidth,
-          readMenuBorderColor: this.readerMenuBorderColor,
-          readMenuBorderColorNight: this.readerMenuBorderColorNight,
-          readMenuBlurRadius: this.readerMenuBlurRadius,
-          readMenuTextColor: this.readerMenuTextColor,
-          readMenuTextColorNight: this.readerMenuTextColorNight,
-          readMenuBlurColor: this.readerMenuBlurColor,
-          readMenuBlurColorNight: this.readerMenuBlurColorNight,
-          showTitleBarIcons: this.readerShowTitleBarIcons,
-          titleBarIconPosition: this.readerTitleBarIconPosition,
-          readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
-          floatingIcons: this.readerFloatingIcons,
-          titleBarCustomIcons: this.readerTitleBarCustomIcons,
-          readMenuCustomIcons: this.readerReadMenuCustomIcons,
-          showMenuIcon: this.readerShowMenuIcon,
-          showReadTitleAddition: this.readerShowReadTitleAddition,
-          menuAlpha: this.readerMenuAlpha,
-          adaptSpecialStyle: this.readerAdaptSpecialStyle,
-          onBrightnessAutoChange: (enabled: boolean) => this.setReaderBrightnessAuto(enabled),
-          onReadBodyToLhChange: (enabled: boolean) => this.setReaderReadBodyToLh(enabled),
-          onUseZhLayoutChange: (enabled: boolean) => this.setReaderUseZhLayout(enabled),
-          onPaddingDisplayCutoutsChange: (enabled: boolean) => this.setReaderPaddingDisplayCutouts(enabled),
-          onAdaptSpecialStyleChange: (enabled: boolean) => this.setReaderAdaptSpecialStyle(enabled),
-          onReadMenuBottomCornerRadiusChange: (value: number) => this.setReaderReadMenuBottomCornerRadius(value),
-          onReadMenuFloatingBottomBarChange: (enabled: boolean) => this.setReaderReadMenuFloatingBottomBar(enabled),
-          onReadMenuBottomBarBlurModeChange: (value: number) => this.setReaderReadMenuBottomBarBlurMode(value),
-          onReadMenuBottomBarBlurStyleChange: (value: number) => this.setReaderReadMenuBottomBarBlurStyle(value),
-          onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuBottomBarLiquidGlassButtons(enabled),
-          onReadMenuBlurAlphaChange: (value: number) => this.setReaderReadMenuBlurAlpha(value),
-          onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => this.setReaderReadMenuTopBarTitleCapsule(enabled),
-          onTitleBarModeChange: (value: string) => this.setReaderTitleBarMode(value),
-          onTitleBarCompactChange: (enabled: boolean) => this.setReaderTitleBarCompact(enabled),
-          onTitleBarIconStyleChange: (value: number) => this.setReaderTitleBarIconStyle(value),
-          onReadMenuTopBarBlurModeChange: (value: number) => this.setReaderReadMenuTopBarBlurMode(value),
-          onReadMenuTopBarBlurStyleChange: (value: number) => this.setReaderReadMenuTopBarBlurStyle(value),
-          onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarLiquidGlassButtons(enabled),
-          onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarMergeButtons(enabled),
-          onReadBarStyleChange: (value: number) => this.setReaderReadBarStyle(value),
-          onReadMenuPaletteStyleChange: (value: string) => this.setReaderReadMenuPaletteStyle(value),
-          onReadMenuColorModeChange: (value: number) => this.setReaderReadMenuColorMode(value),
-          onReadMenuBgColorChange: (value: string) => this.setReaderReadMenuBgColor(value),
-          onReadMenuBgColorNightChange: (value: string) => this.setReaderReadMenuBgColorNight(value),
-          onReadMenuContainerColorChange: (value: string) => this.setReaderReadMenuContainerColor(value),
-          onReadMenuContainerColorNightChange: (value: string) => this.setReaderReadMenuContainerColorNight(value),
-          onReadMenuAccentColorChange: (value: string) => this.setReaderReadMenuAccentColor(value),
-          onReadMenuAccentColorNightChange: (value: string) => this.setReaderReadMenuAccentColorNight(value),
-          onReadMenuBorderWidthChange: (value: number) => this.setReaderReadMenuBorderWidth(value),
-          onReadMenuBorderColorChange: (value: string) => this.setReaderReadMenuBorderColor(value),
-          onReadMenuBorderColorNightChange: (value: string) => this.setReaderReadMenuBorderColorNight(value),
-          onReadMenuBlurRadiusChange: (value: number) => this.setReaderReadMenuBlurRadius(value),
-          onReadMenuTextColorChange: (value: string) => this.setReaderReadMenuTextColor(value),
-          onReadMenuTextColorNightChange: (value: string) => this.setReaderReadMenuTextColorNight(value),
-          onReadMenuBlurColorChange: (value: string) => this.setReaderReadMenuBlurColor(value),
-          onReadMenuBlurColorNightChange: (value: string) => this.setReaderReadMenuBlurColorNight(value),
-          onShowTitleBarIconsChange: (value: boolean) => this.setReaderShowTitleBarIcons(value),
-          onTitleBarIconPositionChange: (value: number) => this.setReaderTitleBarIconPosition(value),
-          onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => this.setReaderReadMenuFloatingIconLiquidGlass(value),
-          onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => this.setReaderFloatingIcons(value),
-          onTitleBarCustomIconsChange: (value: string) => this.setReaderTitleBarCustomIcons(value),
-          onReadMenuCustomIconsChange: (value: string) => this.setReaderReadMenuCustomIcons(value),
-          onShowMenuIconChange: (enabled: boolean) => this.setReaderShowMenuIcon(enabled),
-          onShowReadTitleAdditionChange: (enabled: boolean) => this.setReaderShowReadTitleAddition(enabled),
-          onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
-          onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
-          onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
-          onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
-              onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
-              onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
-              onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
-              onResetBookmarkBadgeImage: (): void => this.resetReaderBookmarkBadgeImage(),
-              onSelectTextChange: (enabled: boolean) => this.setReaderSelectText(enabled),
-              onSliderVibratorChange: (enabled: boolean) => this.setReaderSliderVibrator(enabled),
-              onSelectVibratorChange: (enabled: boolean) => this.setReaderSelectVibrator(enabled),
-              onChineseConverterTypeChange: (value: number) => this.setReaderChineseConverterType(value),
-              textColor: this.readerTextColor,
-              textColorNight: this.readerTextColorNight,
-              textAccentColor: this.readerTextAccentColor,
-              textAccentColorNight: this.readerTextAccentColorNight,
-              bgStr: this.readerBgStr,
-              bgStrNight: this.readerBgStrNight,
-              bgType: this.readerBgType,
-              bgTypeNight: this.readerBgTypeNight,
-              bgAlpha: this.readerBgAlpha,
-              darkStatusIcon: this.readerDarkStatusIcon,
-              darkStatusIconNight: this.readerDarkStatusIconNight,
-              titleMode: this.readerTitleMode,
-              titleSize: this.readerTitleSize,
-              titleSizeRelative: this.readerTitleSizeRelative,
-              titleTopSpacing: this.readerTitleTopSpacing,
-              titleBottomSpacing: this.readerTitleBottomSpacing,
-              titleColor: this.readerTitleColor,
-              titleColorNight: this.readerTitleColorNight,
-              titleBold: this.readerTitleBold,
-              titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
-              titleLineSpacingSub: this.readerTitleLineSpacingSub,
-              titleSegType: this.readerTitleSegType,
-              titleSegScaling: this.readerTitleSegScaling,
-              titleSegDistance: this.readerTitleSegDistance,
-              titleSegFlag: this.readerTitleSegFlag,
-              removeRepeatedTitle: this.readerRemoveRepeatedTitle,
-              onTextColorChange: (value: string, night: boolean) => this.setReaderTextColor(value, night),
-              onTextAccentColorChange: (value: string, night: boolean) => this.setReaderTextAccentColor(value, night),
-              onBackgroundColorChange: (value: string, night: boolean) => this.setReaderBackgroundColor(value, night),
-              onBackgroundImageChange: (path: string, night: boolean) => this.setReaderBackgroundImage(path, night),
-              onBgAlphaChange: (value: number) => this.setReaderBgAlpha(value),
-              onDarkStatusIconChange: (enabled: boolean, night: boolean) => this.setReaderDarkStatusIcon(enabled, night),
-              onPickBackgroundImage: (night: boolean): void => { this.pickReaderBackgroundImage(night); },
-              onTitleModeChange: (value: number) => this.setReaderTitleMode(value),
-              onTitleSizeChange: (value: number) => this.setReaderTitleSize(value),
-              onTitleSizeRelativeChange: (relative: boolean) => this.setReaderTitleSizeRelative(relative),
-              onTitleSpacingChange: (top: number, bottom: number) => this.setReaderTitleSpacing(top, bottom),
-              onTitleColorChange: (value: string, night: boolean) => this.setReaderTitleColor(value, night),
-              onTitleBoldChange: (value: number) => this.setReaderTitleBold(value),
-              onTitleLineSpacingChange: (extra: number, sub: number) => this.setReaderTitleLineSpacing(extra, sub),
-              onTitleSegTypeChange: (value: number) => this.setReaderTitleSegType(value),
-              onTitleSegScalingChange: (value: number) => this.setReaderTitleSegScaling(value),
-              onTitleSegDistanceChange: (value: number) => this.setReaderTitleSegDistance(value),
-              onTitleSegFlagChange: (value: string) => this.setReaderTitleSegFlag(value),
-              onRemoveSameTitleChange: (enabled: boolean) => this.setRemoveRepeatedTitle(enabled),
-              onMaxLengthWithNoTocChange: (value: number) => this.setReaderMaxLengthWithNoToc(value),
-          clickRegionActions: this.readerClickRegionActions,
-          onClickRegionActionsChange: (actions: string[]) => this.setReaderClickRegionActions(actions),
-          clickImageBehavior: this.readerClickImageBehavior,
-          onClickImageBehaviorChange: (value: string) => this.setReaderClickImageBehavior(value),
-          hideStatusBar: this.readerHideStatusBar,
-          hideNavigationBar: this.readerHideNavigationBar,
-          onHideStatusBarChange: (enabled: boolean) => this.setReaderHideStatusBar(enabled),
-          onHideNavigationBarChange: (enabled: boolean) => this.setReaderHideNavigationBar(enabled),
-          infoSettings: this.readerInfoSettings,
-          onInfoSettingsChange: (settings: ReaderInfoSettings) => this.setReaderInfoSettings(settings),
-          onProgressBehaviorChange: (value: string) => this.setReaderProgressBehavior(value),
-          readSliderMode: this.readerReadSliderMode,
-          onReadSliderModeChange: (value: string) => this.setReaderReadSliderMode(value),
-          pageTouchSlop: this.readerPageTouchSlop,
-          onPageTouchSlopChange: (value: number) => this.setReaderPageTouchSlop(value),
-          onBottomActionTextChange: (enabled: boolean) => this.setReaderBottomActionText(enabled),
-          onShareLayoutChange: (enabled: boolean) => this.setReaderShareLayout(enabled),
-          onToggleNightMode: () => this.toggleReaderNightMode(),
-          onEyeProtectionToggle: () => this.toggleEyeProtection(),
-          onEyeProtectionEnabledChange: (enabled: boolean) => this.setEyeProtectionEnabled(enabled),
-          onEyeProtectionAutoNightChange: (enabled: boolean) => this.setEyeProtectionAutoNight(enabled),
-          onEyeProtectionScheduleChange: (enabled: boolean) => this.setEyeProtectionSchedule(enabled),
-          onEyeProtectionIntensityChange: (value: number) => this.setEyeProtectionIntensity(value),
-          onEyeProtectionStartTimeChange: (value: string) => this.setEyeProtectionStartTime(value),
-          onEyeProtectionEndTimeChange: (value: string) => this.setEyeProtectionEndTime(value),
-          onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-          asSheet: false,
-          onBack: () => this.route = this.settingsReturnRoute,
-          onFontSizeChange: (fontSize: number) => this.setReaderFontSize(fontSize),
-              onTextItalicChange: (enabled: boolean) => this.setReaderTextItalic(enabled),
-              onTextBoldChange: (weight: number) => this.setReaderTextBold(weight),
-              onTextShadowChange: (enabled: boolean) => this.setReaderTextShadow(enabled),
-              onShadowRadiusChange: (value: number) => this.setReaderShadowRadius(value),
-              onShadowDxChange: (value: number) => this.setReaderShadowDx(value),
-              onShadowDyChange: (value: number) => this.setReaderShadowDy(value),
-              onUnderlineChange: (enabled: boolean) => this.setReaderUnderline(enabled),
-              onDottedLineChange: (enabled: boolean) => this.setReaderDottedLine(enabled),
-              onTextShadowColorChange: (value: string, night: boolean) => this.setReaderTextShadowColor(value, night),
-              onUnderlineColorChange: (value: string, night: boolean) => this.setReaderUnderlineColor(value, night),
-              onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
-              onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
-              onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
-              onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
-              onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
-              onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
-              onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
-              onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
-              onTitleFontChange: (fontPath: string) => this.setReaderTitleFont(fontPath),
-              onSystemTypefacesChange: (index: number) => this.setReaderSystemTypefaces(index),
-              onTextFullJustifyChange: (enabled: boolean) => this.setReaderTextFullJustify(enabled),
-              onTextBottomJustifyChange: (enabled: boolean) => this.setReaderTextBottomJustify(enabled),
-          onParagraphSpacingChange: (value: number) => this.setReaderParagraphSpacing(value),
-          onLineSpacingChange: (value: number) => this.setReaderLineSpacing(value),
-          onLetterSpacingChange: (value: number) => this.setReaderLetterSpacing(value),
-          onParagraphIndentCountChange: (count: number) => this.setReaderParagraphIndentCount(count),
-          onPaperChange: (paperIndex: number) => this.setReaderPaperIndex(paperIndex),
-          onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
-          onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string): void =>
-            this.updateReaderBackgroundStyle(index, name, dayColor, nightColor),
-          onRemoveBackgroundStyle: (index: number): void => this.removeReaderBackgroundStyle(index),
-          onMoveBackgroundStyle: (from: number, to: number): void => this.moveReaderBackgroundStyle(from, to)
-        })
+        state: this.readerSettingsUiState(),
+        asSheet: false,
+        onBack: () => this.route = this.settingsReturnRoute,
+        onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
+        onIntent: (intent: ReaderSettingsIntent): void => this.onReaderSettingsIntent(intent)
+      })
         }
   }
 
@@ -18933,332 +18661,12 @@ private canWriteInto(dir: string): boolean {
   @Builder
   private readerSettingsSlot() {
         ReaderSettingsPage({
-          fontSize: this.readerFontSize,
-    paragraphSpacing: this.readerParagraphSpacing,
-    lineSpacing: this.readerLineSpacing,
-    letterSpacing: this.readerLetterSpacing,
-    paragraphIndent: this.readerParagraphIndent,
-          textFont: this.readerTextFont,
-          titleFont: this.readerTitleFont,
-          systemTypefaces: this.readerSystemTypefaces,
-          textItalic: this.readerTextItalic,
-          textBold: this.readerTextBold,
-          textShadow: this.readerTextShadow,
-          shadowRadius: this.readerShadowRadius,
-          shadowDx: this.readerShadowDx,
-          shadowDy: this.readerShadowDy,
-          underline: this.readerUnderline,
-          dottedLine: this.readerDottedLine,
-          textShadowColor: this.readerTextShadowColor,
-          textShadowColorN: this.readerTextShadowColorN,
-          underlineColor: this.readerUnderlineColor,
-          underlineColorNight: this.readerUnderlineColorNight,
-          underlineHeight: this.readerUnderlineHeight,
-          underlinePadding: this.readerUnderlinePadding,
-          underlineExtend: this.readerUnderlineExtend,
-          useUnderline: this.readerUseUnderline,
-          useNewTocSheet: this.readerUseNewTocSheet,
-          optimizeRender: this.readerOptimizeRender,
-          readUrlInBrowser: this.readerReadUrlInBrowser,
-          themeGridColumns: this.readerThemeGridColumns,
-          dottedBase: this.readerDottedBase,
-          dottedRatio: this.readerDottedRatio,
-    textFullJustify: this.readerTextFullJustify,
-    textBottomJustify: this.readerTextBottomJustify,
-          paperIndex: this.paperIndex,
-          backgroundStyles: this.backgroundStyles,
-          shareLayout: this.shareReaderStyleLayout,
-          readerNightMode: this.readerNightMode,
-          eyeProtectionActive: this.isEyeProtectionActive(),
-          eyeProtectionEnabled: this.eyeProtectionEnabled,
-          eyeProtectionAutoNight: this.eyeProtectionAutoNight,
-          eyeProtectionSchedule: this.eyeProtectionSchedule,
-          eyeProtectionIntensity: this.eyeProtectionIntensity,
-          eyeProtectionStartTime: this.eyeProtectionStartTime,
-          eyeProtectionEndTime: this.eyeProtectionEndTime,
-          showBottomActionText: this.showReaderBottomActionText,
-          bottomIconStyle: this.readerBottomIconStyle,
-          bottomItemsPerRow: this.readerBottomItemsPerRow,
-          bottomRowCount: this.readerBottomRowCount,
-          bottomActions: this.readerBottomActions,
-          topActions: this.readerTopActions,
-          progressBehavior: this.readerProgressBehavior,
-          paddingSettings: this.readerPaddingSettings,
-          onPaddingSettingsChange: (settings: ReaderPaddingSettings) => this.setReaderPaddingSettings(settings),
-          screenOrientation: this.readerScreenOrientation,
-          onScreenOrientationChange: (orientation: string) => this.setReaderScreenOrientation(orientation),
-          keepLight: this.readerKeepLight,
-          onKeepLightChange: (value: string) => this.setReaderKeepLight(value),
-          volumeKeyPage: this.readerVolumeKeyPage,
-          onVolumeKeyPageChange: (enabled: boolean) => this.setReaderVolumeKeyPage(enabled),
-          volumeKeyPageOnPlay: this.readerVolumeKeyPageOnPlay,
-          onVolumeKeyPageOnPlayChange: (enabled: boolean) => this.setReaderVolumeKeyPageOnPlay(enabled),
-          keyPageOnLongPress: this.readerKeyPageOnLongPress,
-          onKeyPageOnLongPressChange: (enabled: boolean) => this.setReaderKeyPageOnLongPress(enabled),
-          noAnimScrollPage: this.readerNoAnimScrollPage,
-          prevKeys: this.readerPrevKeys,
-          nextKeys: this.readerNextKeys,
-          mouseWheelPage: this.readerMouseWheelPage,
-          expandTextMenu: this.readerExpandTextMenu,
-          showSelectMenuIcon: this.readerShowSelectMenuIcon,
-          textSelectMenuConfig: this.readerTextSelectMenuConfig,
-          doubleHorizontalPage: this.readerDoubleHorizontalPage,
-          autoSuggestDayNight: this.readerAutoSuggestDayNight,
-          disableReturnKey: this.readerDisableReturnKey,
-          autoChangeSource: this.readerAutoChangeSource,
-          defaultSourceChangeAll: this.readerDefaultSourceChangeAll,
-          readingAnchorEnabled: this.readerReadingAnchorEnabled,
-          readAloudDetachReminderEnabled: this.readerReadAloudDetachReminderEnabled,
-    swipeToAddBookmark: this.readerSwipeToAddBookmark,
-    bookmarkBadgeSize: this.readerBookmarkBadgeSize,
-    bookmarkBadgeImage: this.readerBookmarkBadgeImage,
-    selectText: this.readerSelectText,
-    sliderVibrator: this.readerSliderVibrator,
-    selectVibrator: this.readerSelectVibrator,
-    chineseConverterType: this.readerChineseConverterType,
-    maxLengthWithNoToc: this.readerMaxLengthWithNoToc,
-          onNoAnimScrollPageChange: (enabled: boolean) => this.setReaderNoAnimScrollPage(enabled),
-          onPrevKeysChange: (value: string) => this.setReaderPrevKeys(value),
-          onNextKeysChange: (value: string) => this.setReaderNextKeys(value),
-          onMouseWheelPageChange: (enabled: boolean) => this.setReaderMouseWheelPage(enabled),
-          onExpandTextMenuChange: (enabled: boolean) => this.setReaderExpandTextMenu(enabled),
-          onShowSelectMenuIconChange: (enabled: boolean) => this.setReaderShowSelectMenuIcon(enabled),
-          onDoubleHorizontalPageChange: (value: string) => this.setReaderDoubleHorizontalPage(value),
-          onAutoSuggestDayNightChange: (enabled: boolean) => this.setReaderAutoSuggestDayNight(enabled),
-          onAutoChangeSourceChange: (enabled: boolean) => this.setReaderAutoChangeSource(enabled),
-          onDefaultSourceChangeAllChange: (enabled: boolean) => this.setReaderDefaultSourceChangeAll(enabled),
-          onDisableReturnKeyChange: (enabled: boolean) => this.setReaderDisableReturnKey(enabled),
-          onReadUrlInBrowserChange: (enabled: boolean) => this.setReaderReadUrlInBrowser(enabled),
-          onUseNewTocSheetChange: (enabled: boolean) => this.setReaderUseNewTocSheet(enabled),
-          onOptimizeRenderChange: (enabled: boolean) => this.setReaderOptimizeRender(enabled),
-          readBrightness: this.readerReadBrightness,
-          onReadBrightnessChange: (value: number) => this.setReaderReadBrightness(value),
-          showBrightnessView: this.readerShowBrightnessView,
-          onShowBrightnessViewChange: (value: string) => this.setReaderShowBrightnessView(value),
-          brightnessVwPos: this.readerBrightnessVwPos,
-          onBrightnessVwPosChange: (value: string) => this.setReaderBrightnessVwPos(value),
-          brightnessAuto: this.readerBrightnessAuto,
-          readBodyToLh: this.readerReadBodyToLh,
-          useZhLayout: this.readerUseZhLayout,
-          paddingDisplayCutouts: this.readerPaddingDisplayCutouts,
-          readMenuBottomCornerRadius: this.readerReadMenuBottomCornerRadius,
-          readMenuFloatingBottomBar: this.readerReadMenuFloatingBottomBar,
-          readMenuBottomBarBlurMode: this.readerReadMenuBottomBarBlurMode,
-          readMenuBottomBarBlurStyle: this.readerReadMenuBottomBarBlurStyle,
-          readMenuBottomBarLiquidGlassButtons: this.readerReadMenuBottomBarLiquidGlassButtons,
-          readMenuBlurAlpha: this.readerReadMenuBlurAlpha,
-          readMenuTopBarTitleCapsule: this.readerReadMenuTopBarTitleCapsule,
-          titleBarMode: this.readerTitleBarMode,
-          titleBarCompact: this.readerTitleBarCompact,
-          titleBarIconStyle: this.readerTitleBarIconStyle,
-          readMenuTopBarBlurMode: this.readerReadMenuTopBarBlurMode,
-          readMenuTopBarBlurStyle: this.readerReadMenuTopBarBlurStyle,
-          readMenuTopBarLiquidGlassButtons: this.readerReadMenuTopBarLiquidGlassButtons,
-          readMenuTopBarMergeButtons: this.readerReadMenuTopBarMergeButtons,
-          readBarStyle: this.readerReadBarStyle,
-          readMenuPaletteStyle: this.readerMenuPaletteStyle,
-          readMenuColorMode: this.readerMenuColorMode,
-          readMenuBgColor: this.readerMenuBgColor,
-          readMenuBgColorNight: this.readerMenuBgColorNight,
-          readMenuContainerColor: this.readerMenuContainerColor,
-          readMenuContainerColorNight: this.readerMenuContainerColorNight,
-          readMenuAccentColor: this.readerMenuAccentColor,
-          readMenuAccentColorNight: this.readerMenuAccentColorNight,
-          readMenuBorderWidth: this.readerMenuBorderWidth,
-          readMenuBorderColor: this.readerMenuBorderColor,
-          readMenuBorderColorNight: this.readerMenuBorderColorNight,
-          readMenuBlurRadius: this.readerMenuBlurRadius,
-          readMenuTextColor: this.readerMenuTextColor,
-          readMenuTextColorNight: this.readerMenuTextColorNight,
-          readMenuBlurColor: this.readerMenuBlurColor,
-          readMenuBlurColorNight: this.readerMenuBlurColorNight,
-          showTitleBarIcons: this.readerShowTitleBarIcons,
-          titleBarIconPosition: this.readerTitleBarIconPosition,
-          readMenuFloatingIconLiquidGlass: this.readerReadMenuFloatingIconLiquidGlass,
-          floatingIcons: this.readerFloatingIcons,
-          titleBarCustomIcons: this.readerTitleBarCustomIcons,
-          readMenuCustomIcons: this.readerReadMenuCustomIcons,
-          showMenuIcon: this.readerShowMenuIcon,
-          showReadTitleAddition: this.readerShowReadTitleAddition,
-          menuAlpha: this.readerMenuAlpha,
-          adaptSpecialStyle: this.readerAdaptSpecialStyle,
-          onBrightnessAutoChange: (enabled: boolean) => this.setReaderBrightnessAuto(enabled),
-          onReadBodyToLhChange: (enabled: boolean) => this.setReaderReadBodyToLh(enabled),
-          onUseZhLayoutChange: (enabled: boolean) => this.setReaderUseZhLayout(enabled),
-          onPaddingDisplayCutoutsChange: (enabled: boolean) => this.setReaderPaddingDisplayCutouts(enabled),
-          onAdaptSpecialStyleChange: (enabled: boolean) => this.setReaderAdaptSpecialStyle(enabled),
-          onReadMenuBottomCornerRadiusChange: (value: number) => this.setReaderReadMenuBottomCornerRadius(value),
-          onReadMenuFloatingBottomBarChange: (enabled: boolean) => this.setReaderReadMenuFloatingBottomBar(enabled),
-          onReadMenuBottomBarBlurModeChange: (value: number) => this.setReaderReadMenuBottomBarBlurMode(value),
-          onReadMenuBottomBarBlurStyleChange: (value: number) => this.setReaderReadMenuBottomBarBlurStyle(value),
-          onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuBottomBarLiquidGlassButtons(enabled),
-          onReadMenuBlurAlphaChange: (value: number) => this.setReaderReadMenuBlurAlpha(value),
-          onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => this.setReaderReadMenuTopBarTitleCapsule(enabled),
-          onTitleBarModeChange: (value: string) => this.setReaderTitleBarMode(value),
-          onTitleBarCompactChange: (enabled: boolean) => this.setReaderTitleBarCompact(enabled),
-          onTitleBarIconStyleChange: (value: number) => this.setReaderTitleBarIconStyle(value),
-          onReadMenuTopBarBlurModeChange: (value: number) => this.setReaderReadMenuTopBarBlurMode(value),
-          onReadMenuTopBarBlurStyleChange: (value: number) => this.setReaderReadMenuTopBarBlurStyle(value),
-          onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarLiquidGlassButtons(enabled),
-          onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => this.setReaderReadMenuTopBarMergeButtons(enabled),
-          onReadBarStyleChange: (value: number) => this.setReaderReadBarStyle(value),
-          onReadMenuPaletteStyleChange: (value: string) => this.setReaderReadMenuPaletteStyle(value),
-          onReadMenuColorModeChange: (value: number) => this.setReaderReadMenuColorMode(value),
-          onReadMenuBgColorChange: (value: string) => this.setReaderReadMenuBgColor(value),
-          onReadMenuBgColorNightChange: (value: string) => this.setReaderReadMenuBgColorNight(value),
-          onReadMenuContainerColorChange: (value: string) => this.setReaderReadMenuContainerColor(value),
-          onReadMenuContainerColorNightChange: (value: string) => this.setReaderReadMenuContainerColorNight(value),
-          onReadMenuAccentColorChange: (value: string) => this.setReaderReadMenuAccentColor(value),
-          onReadMenuAccentColorNightChange: (value: string) => this.setReaderReadMenuAccentColorNight(value),
-          onReadMenuBorderWidthChange: (value: number) => this.setReaderReadMenuBorderWidth(value),
-          onReadMenuBorderColorChange: (value: string) => this.setReaderReadMenuBorderColor(value),
-          onReadMenuBorderColorNightChange: (value: string) => this.setReaderReadMenuBorderColorNight(value),
-          onReadMenuBlurRadiusChange: (value: number) => this.setReaderReadMenuBlurRadius(value),
-          onReadMenuTextColorChange: (value: string) => this.setReaderReadMenuTextColor(value),
-          onReadMenuTextColorNightChange: (value: string) => this.setReaderReadMenuTextColorNight(value),
-          onReadMenuBlurColorChange: (value: string) => this.setReaderReadMenuBlurColor(value),
-          onReadMenuBlurColorNightChange: (value: string) => this.setReaderReadMenuBlurColorNight(value),
-          onShowTitleBarIconsChange: (value: boolean) => this.setReaderShowTitleBarIcons(value),
-          onTitleBarIconPositionChange: (value: number) => this.setReaderTitleBarIconPosition(value),
-          onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => this.setReaderReadMenuFloatingIconLiquidGlass(value),
-          onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => this.setReaderFloatingIcons(value),
-          onTitleBarCustomIconsChange: (value: string) => this.setReaderTitleBarCustomIcons(value),
-          onReadMenuCustomIconsChange: (value: string) => this.setReaderReadMenuCustomIcons(value),
-          onShowMenuIconChange: (enabled: boolean) => this.setReaderShowMenuIcon(enabled),
-          onShowReadTitleAdditionChange: (enabled: boolean) => this.setReaderShowReadTitleAddition(enabled),
-          onMenuAlphaChange: (value: number) => this.setReaderMenuAlpha(value),
-          onTextSelectMenuConfigChange: (value: string) => this.setReaderTextSelectMenuConfig(value),
-          onReadingAnchorEnabledChange: (enabled: boolean) => this.setReaderReadingAnchorEnabled(enabled),
-          onReadAloudDetachReminderEnabledChange: (enabled: boolean) => this.setReaderReadAloudDetachReminderEnabled(enabled),
-          onSwipeToAddBookmarkChange: (enabled: boolean) => this.setReaderSwipeToAddBookmark(enabled),
-          onBookmarkBadgeSizeChange: (value: number) => this.setReaderBookmarkBadgeSize(value),
-          onPickBookmarkBadgeImage: (): void => { this.pickReaderBookmarkBadgeImage(); },
-          onResetBookmarkBadgeImage: (): void => this.resetReaderBookmarkBadgeImage(),
-          onSelectTextChange: (enabled: boolean) => this.setReaderSelectText(enabled),
-          onSliderVibratorChange: (enabled: boolean) => this.setReaderSliderVibrator(enabled),
-          onSelectVibratorChange: (enabled: boolean) => this.setReaderSelectVibrator(enabled),
-          onChineseConverterTypeChange: (value: number) => this.setReaderChineseConverterType(value),
-          textColor: this.readerTextColor,
-          textColorNight: this.readerTextColorNight,
-          textAccentColor: this.readerTextAccentColor,
-          textAccentColorNight: this.readerTextAccentColorNight,
-          bgStr: this.readerBgStr,
-          bgStrNight: this.readerBgStrNight,
-          bgType: this.readerBgType,
-          bgTypeNight: this.readerBgTypeNight,
-          bgAlpha: this.readerBgAlpha,
-          darkStatusIcon: this.readerDarkStatusIcon,
-          darkStatusIconNight: this.readerDarkStatusIconNight,
-          titleMode: this.readerTitleMode,
-          titleSize: this.readerTitleSize,
-          titleSizeRelative: this.readerTitleSizeRelative,
-          titleTopSpacing: this.readerTitleTopSpacing,
-          titleBottomSpacing: this.readerTitleBottomSpacing,
-          titleColor: this.readerTitleColor,
-          titleColorNight: this.readerTitleColorNight,
-          titleBold: this.readerTitleBold,
-          titleLineSpacingExtra: this.readerTitleLineSpacingExtra,
-          titleLineSpacingSub: this.readerTitleLineSpacingSub,
-          titleSegType: this.readerTitleSegType,
-          titleSegScaling: this.readerTitleSegScaling,
-          titleSegDistance: this.readerTitleSegDistance,
-          titleSegFlag: this.readerTitleSegFlag,
-          removeRepeatedTitle: this.readerRemoveRepeatedTitle,
-          onTextColorChange: (value: string, night: boolean) => this.setReaderTextColor(value, night),
-          onTextAccentColorChange: (value: string, night: boolean) => this.setReaderTextAccentColor(value, night),
-          onBackgroundColorChange: (value: string, night: boolean) => this.setReaderBackgroundColor(value, night),
-          onBackgroundImageChange: (path: string, night: boolean) => this.setReaderBackgroundImage(path, night),
-          onBgAlphaChange: (value: number) => this.setReaderBgAlpha(value),
-          onDarkStatusIconChange: (enabled: boolean, night: boolean) => this.setReaderDarkStatusIcon(enabled, night),
-          onPickBackgroundImage: (night: boolean): void => { this.pickReaderBackgroundImage(night); },
-          onTitleModeChange: (value: number) => this.setReaderTitleMode(value),
-          onTitleSizeChange: (value: number) => this.setReaderTitleSize(value),
-          onTitleSizeRelativeChange: (relative: boolean) => this.setReaderTitleSizeRelative(relative),
-          onTitleSpacingChange: (top: number, bottom: number) => this.setReaderTitleSpacing(top, bottom),
-          onTitleColorChange: (value: string, night: boolean) => this.setReaderTitleColor(value, night),
-          onTitleBoldChange: (value: number) => this.setReaderTitleBold(value),
-          onTitleLineSpacingChange: (extra: number, sub: number) => this.setReaderTitleLineSpacing(extra, sub),
-          onTitleSegTypeChange: (value: number) => this.setReaderTitleSegType(value),
-          onTitleSegScalingChange: (value: number) => this.setReaderTitleSegScaling(value),
-          onTitleSegDistanceChange: (value: number) => this.setReaderTitleSegDistance(value),
-          onTitleSegFlagChange: (value: string) => this.setReaderTitleSegFlag(value),
-          onRemoveSameTitleChange: (enabled: boolean) => this.setRemoveRepeatedTitle(enabled),
-          onMaxLengthWithNoTocChange: (value: number) => this.setReaderMaxLengthWithNoToc(value),
-          clickRegionActions: this.readerClickRegionActions,
-          onClickRegionActionsChange: (actions: string[]) => this.setReaderClickRegionActions(actions),
-          clickImageBehavior: this.readerClickImageBehavior,
-          onClickImageBehaviorChange: (value: string) => this.setReaderClickImageBehavior(value),
-          hideStatusBar: this.readerHideStatusBar,
-          hideNavigationBar: this.readerHideNavigationBar,
-          onHideStatusBarChange: (enabled: boolean) => this.setReaderHideStatusBar(enabled),
-          onHideNavigationBarChange: (enabled: boolean) => this.setReaderHideNavigationBar(enabled),
-          infoSettings: this.readerInfoSettings,
-          onInfoSettingsChange: (settings: ReaderInfoSettings) => this.setReaderInfoSettings(settings),
-          pageAnimationIndex: this.readerPageAnimation,
-          pageAnimationEInkIndex: this.readerPageAnimationEInk,
-          animationSpeedIndex: this.readerAnimationSpeed,
-          onBottomIconStyleChange: (style: number) => this.setReaderBottomIconStyle(style),
-          onBottomItemsPerRowChange: (count: number) => this.setReaderBottomItemsPerRow(count),
-          onBottomRowCountChange: (count: number) => this.setReaderBottomRowCount(count),
-          onBottomActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderBottomActions(actions),
-          onTopActionsChange: (actions: ReaderBottomActionConfig[]) => this.setReaderTopActions(actions),
-          onProgressBehaviorChange: (value: string) => this.setReaderProgressBehavior(value),
-          readSliderMode: this.readerReadSliderMode,
-          onReadSliderModeChange: (value: string) => this.setReaderReadSliderMode(value),
-          pageTouchSlop: this.readerPageTouchSlop,
-          onPageTouchSlopChange: (value: number) => this.setReaderPageTouchSlop(value),
-          onPageAnimationChange: (animation: number) => this.setReaderPageAnimation(animation),
-          onPageAnimationEInkChange: (animation: number) => this.setReaderPageAnimationEInk(animation),
-          onAnimationSpeedChange: (speed: number) => this.setReaderAnimationSpeed(speed),
-          onBottomActionTextChange: (enabled: boolean) => this.setReaderBottomActionText(enabled),
-          onShareLayoutChange: (enabled: boolean) => this.setReaderShareLayout(enabled),
-          onToggleNightMode: () => this.toggleReaderNightMode(),
-          onEyeProtectionToggle: () => this.toggleEyeProtection(),
-          onEyeProtectionEnabledChange: (enabled: boolean) => this.setEyeProtectionEnabled(enabled),
-          onEyeProtectionAutoNightChange: (enabled: boolean) => this.setEyeProtectionAutoNight(enabled),
-          onEyeProtectionScheduleChange: (enabled: boolean) => this.setEyeProtectionSchedule(enabled),
-          onEyeProtectionIntensityChange: (value: number) => this.setEyeProtectionIntensity(value),
-          onEyeProtectionStartTimeChange: (value: string) => this.setEyeProtectionStartTime(value),
-          onEyeProtectionEndTimeChange: (value: string) => this.setEyeProtectionEndTime(value),
-          onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-          embedded: true,
-          openBottomActionConfigOnAppear: this.readerSettingsOpenBottomActionConfig,
-          // 内嵌形态没有独立路由可退：收起底栏展开态即回到 Main（上游 ReadMenuBack）。
-          onBack: () => this.closeReaderMenuRoute(),
-          onFontSizeChange: (fontSize: number) => this.setReaderFontSize(fontSize),
-          onTextItalicChange: (enabled: boolean) => this.setReaderTextItalic(enabled),
-          onTextBoldChange: (weight: number) => this.setReaderTextBold(weight),
-          onTextShadowChange: (enabled: boolean) => this.setReaderTextShadow(enabled),
-          onShadowRadiusChange: (value: number) => this.setReaderShadowRadius(value),
-          onShadowDxChange: (value: number) => this.setReaderShadowDx(value),
-          onShadowDyChange: (value: number) => this.setReaderShadowDy(value),
-          onUnderlineChange: (enabled: boolean) => this.setReaderUnderline(enabled),
-          onDottedLineChange: (enabled: boolean) => this.setReaderDottedLine(enabled),
-          onTextShadowColorChange: (value: string, night: boolean) => this.setReaderTextShadowColor(value, night),
-          onUnderlineColorChange: (value: string, night: boolean) => this.setReaderUnderlineColor(value, night),
-          onUnderlineHeightChange: (value: number) => this.setReaderUnderlineHeight(value),
-          onUnderlinePaddingChange: (value: number) => this.setReaderUnderlinePadding(value),
-          onUnderlineExtendChange: (enabled: boolean) => this.setReaderUnderlineExtend(enabled),
-          onUseUnderlineChange: (enabled: boolean) => this.setReaderUseUnderline(enabled),
-          onThemeGridColumnsChange: (columns: number) => this.setReaderThemeGridColumns(columns),
-          onDottedBaseChange: (value: number) => this.setReaderDottedBase(value),
-          onDottedRatioChange: (value: number) => this.setReaderDottedRatio(value),
-          onTextFontChange: (fontPath: string) => this.setReaderTextFont(fontPath),
-          onTitleFontChange: (fontPath: string) => this.setReaderTitleFont(fontPath),
-          onSystemTypefacesChange: (index: number) => this.setReaderSystemTypefaces(index),
-          onTextFullJustifyChange: (enabled: boolean) => this.setReaderTextFullJustify(enabled),
-          onTextBottomJustifyChange: (enabled: boolean) => this.setReaderTextBottomJustify(enabled),
-          onParagraphSpacingChange: (value: number) => this.setReaderParagraphSpacing(value),
-          onLineSpacingChange: (value: number) => this.setReaderLineSpacing(value),
-          onLetterSpacingChange: (value: number) => this.setReaderLetterSpacing(value),
-          onParagraphIndentCountChange: (count: number) => this.setReaderParagraphIndentCount(count),
-          onPaperChange: (paperIndex: number) => this.setReaderPaperIndex(paperIndex),
-          onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
-          onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string): void =>
-            this.updateReaderBackgroundStyle(index, name, dayColor, nightColor),
-          onRemoveBackgroundStyle: (index: number): void => this.removeReaderBackgroundStyle(index),
-          onMoveBackgroundStyle: (from: number, to: number): void => this.moveReaderBackgroundStyle(from, to)
-        })
+        state: this.readerSettingsUiState(),
+        embedded: true,
+        openBottomActionConfigOnAppear: this.readerSettingsOpenBottomActionConfig,
+        onAddBackgroundStyle: (): number => this.addReaderBackgroundStyle(),
+        onIntent: (intent: ReaderSettingsIntent): void => this.onReaderSettingsIntent(intent)
+      })
   }
 
   build() {

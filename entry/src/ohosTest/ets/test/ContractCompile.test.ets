@@ -150,6 +150,12 @@ import {
   audioPlayModeNext, PlayStatus, AudioPlayMode, ReadAloudBgMode, CoverRatio
 } from '../../../main/ets/domain/contract/AudioPlayContract';
 import {
+  ReaderSettingsUiState, ReaderSettingsIntent, ReaderSettingsIntentKind,
+  defaultReaderSettingsUiState, readerSettingsIntentFontSizeChanged,
+  readerSettingsIntentTextShadowColorChanged, readerSettingsIntentTitleSpacingChanged,
+  readerSettingsIntentBottomActionsChanged, readerSettingsIntentEyeProtectionToggle
+} from '../../../main/ets/domain/contract/ReaderSettingsContract';
+import {
   emptyRegexCastRuleUiState, regexCastRuleIntentRefresh, regexCastRuleIntentShowEdit,
   regexCastRuleEffectShowToast, regexCastRuleHolder
 } from '../../../main/ets/domain/contract/RegexCastRuleContract';
@@ -249,6 +255,12 @@ import {
 import {
   AudioPlayViewModel, parseAudioLyrics, playModeContentDescription, playerBgModeLabel
 } from '../../../main/ets/viewmodel/AudioPlayViewModel';
+// 阅读设置页状态层（上游 `ui/config/readConfig/ReadConfigViewModel.kt`）。
+// 页面 `pages/ReaderSettingsPage.ets` 尚未改签名，本文件没有别的消费者，必须在此 import 才进编译图。
+import {
+  ReadConfigViewModel, ReadConfigUiStateModel, cloneReadSettings, cloneThemeSettings,
+  eyeProtectionUiStateOf, readConfigUiStateOf
+} from '../../../main/ets/viewmodel/ReadConfigViewModel';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -850,6 +862,100 @@ export default function contractCompileTest() {
       expect(viewModel.currentState().coverRatio).assertEqual(CoverRatio.Unrestricted);
       viewModel.dispose();
       console.info('[ContractCompile] 有声书播放页状态层护栏通过');
+    });
+
+    /**
+     * 阅读设置页状态层护栏：强制 `viewmodel/ReadConfigViewModel.ets` 进编译图。
+     *
+     * 断言的是纯函数与默认值，不是设置读写正确性（那要上机）。
+     */
+    it('阅读设置页状态层可构造且默认值对齐上游 ReadSettings', 0, () => {
+      // 上游 `ReadSettings.kt` 默认值：夹取前原样带出（clone 只复制，不填默认）。
+      const readSettings = cloneReadSettings({});
+      expect(readSettings.maxLengthWithNoToc).assertUndefined();
+      expect(readSettings.pageTouchSlop).assertUndefined();
+      // 上游 `ThemeSettings.kt` 护眼六项默认值。
+      const themeSettings = cloneThemeSettings({});
+      expect(themeSettings.eyeProtectionEnabled).assertUndefined();
+      // 护眼六项缺省回落（`eyeProtectionUiStateOf` 的 `??` 兜底）。
+      const eye = eyeProtectionUiStateOf(themeSettings);
+      expect(eye.enabled).assertFalse();
+      expect(eye.intensity).assertEqual(50);
+      expect(eye.autoNight).assertFalse();
+      expect(eye.schedule).assertFalse();
+      expect(eye.startTime).assertEqual('22:00');
+      expect(eye.endTime).assertEqual('07:00');
+      // 有值时按设置带出。
+      const eyeSet = eyeProtectionUiStateOf({
+        eyeProtectionEnabled: true,
+        colorTemperature: 33,
+        eyeProtectionAutoNight: true,
+        eyeProtectionSchedule: true,
+        eyeProtectionStartTime: '21:30',
+        eyeProtectionEndTime: '06:30'
+      });
+      expect(eyeSet.enabled).assertTrue();
+      expect(eyeSet.intensity).assertEqual(33);
+      expect(eyeSet.startTime).assertEqual('21:30');
+      // `readConfigUiStateOf` 把 ReadSettings 铺进 UiState，缺字段按上游默认值补。
+      const uiState = readConfigUiStateOf({ maxLengthWithNoToc: 8000, pageTouchSlop: 12 }, undefined, eye);
+      expect(uiState.maxLengthWithNoToc).assertEqual(8000);
+      expect(uiState.pageTouchSlop).assertEqual(12);
+      expect(uiState.eyeProtection.intensity).assertEqual(50);
+      expect(uiState.activeSheet).assertUndefined();
+      // 上游 `ReadSettings.kt` 的默认值：未设置时按这些值展示。
+      const defaults = readConfigUiStateOf({}, undefined, eye);
+      expect(defaults.screenOrientation).assertEqual('0');
+      expect(defaults.titleBarMode).assertEqual('1');
+      expect(defaults.progressBarBehavior).assertEqual('page');
+      expect(defaults.maxLengthWithNoToc).assertEqual(3000);
+      expect(defaults.readBodyToLh).assertTrue();
+      expect(defaults.textFullJustify).assertTrue();
+      expect(defaults.autoReadSpeed).assertEqual(10);
+      // ViewModel 初始状态（两份 gateway 都未初始化，走各自仓储默认快照）。
+      const viewModel = new ReadConfigViewModel();
+      expect(viewModel.currentState().maxLengthWithNoToc).assertEqual(3000);
+      expect(viewModel.currentState().eyeProtection.intensity).assertEqual(50);
+      expect(viewModel.currentState().activeSheet).assertUndefined();
+      viewModel.dispose();
+      console.info('[ContractCompile] 阅读设置页状态层护栏通过');
+    });
+
+    /**
+     * 阅读设置页契约护栏：字段数、默认值、Intent 槽位。
+     *
+     * 断言的是「契约与页面 @Prop 声明一致」，不是设置读写正确性（那要上机）。
+     */
+    it('阅读设置页契约字段与默认值对齐页面 @Prop 声明', 0, () => {
+      const state: ReaderSettingsUiState = defaultReaderSettingsUiState();
+      // 页面原 @Prop 的初始值，逐项抽查（覆盖首/中/尾三段）。
+      expect(state.fontSize).assertEqual(24);
+      expect(state.paragraphIndent).assertEqual('　　');
+      expect(state.textShadowColor).assertEqual('#3E3D3B');
+      expect(state.eyeProtectionIntensity).assertEqual(50);
+      expect(state.eyeProtectionStartTime).assertEqual('22:00');
+      expect(state.maxLengthWithNoToc).assertEqual(3000);
+      expect(state.themeGridColumns).assertEqual(4);
+      expect(state.pageAnimationEInkIndex).assertEqual(4);
+      expect(state.animationSpeedIndex).assertEqual(2);
+      // 单参 Intent：值进对应槽位。
+      const size = readerSettingsIntentFontSizeChanged(30);
+      expect(size.kind).assertEqual(ReaderSettingsIntentKind.FontSizeChanged);
+      expect(size.numberValue).assertEqual(30);
+      // 双参 Intent：第二个同类型参数进 second* 槽，不同类型的进各自首槽。
+      const spacing = readerSettingsIntentTitleSpacingChanged(8, 12);
+      expect(spacing.numberValue).assertEqual(8);
+      expect(spacing.secondNumber).assertEqual(12);
+      const shadowColor = readerSettingsIntentTextShadowColorChanged('#112233', true);
+      expect(shadowColor.textValue).assertEqual('#112233');
+      expect(shadowColor.boolValue).assertTrue();
+      // 数组槽位。
+      const actions = readerSettingsIntentBottomActionsChanged([]);
+      expect(actions.items.length).assertEqual(0);
+      // 无参 Intent。
+      const toggle: ReaderSettingsIntent = readerSettingsIntentEyeProtectionToggle();
+      expect(toggle.kind).assertEqual(ReaderSettingsIntentKind.EyeProtectionToggle);
+      console.info('[ContractCompile] 阅读设置页契约护栏通过');
     });
   });
 }

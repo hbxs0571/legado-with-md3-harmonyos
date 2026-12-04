@@ -43,6 +43,61 @@ import curves from '@ohos.curves';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import {
+  ReaderSettingsUiState, ReaderSettingsIntent, ReaderSettingsIntentKind,
+  defaultReaderSettingsUiState, readerSettingsIntentAdaptSpecialStyleChanged, readerSettingsIntentAnimationSpeedChanged,
+  readerSettingsIntentAutoChangeSourceChanged, readerSettingsIntentAutoSuggestDayNightChanged, readerSettingsIntentBackgroundColorChanged,
+  readerSettingsIntentBackgroundImageChanged, readerSettingsIntentBgAlphaChanged, readerSettingsIntentBookmarkBadgeSizeChanged,
+  readerSettingsIntentBottomActionTextChanged, readerSettingsIntentBottomActionsChanged, readerSettingsIntentBottomIconStyleChanged,
+  readerSettingsIntentBottomItemsPerRowChanged, readerSettingsIntentBottomRowCountChanged, readerSettingsIntentBrightnessVwPosChanged,
+  readerSettingsIntentChineseConverterTypeChanged, readerSettingsIntentClickImageBehaviorChanged, readerSettingsIntentClickRegionActionsChanged,
+  readerSettingsIntentDarkStatusIconChanged, readerSettingsIntentDefaultSourceChangeAllChanged, readerSettingsIntentDisableReturnKeyChanged,
+  readerSettingsIntentDottedBaseChanged, readerSettingsIntentDottedLineChanged, readerSettingsIntentDottedRatioChanged,
+  readerSettingsIntentDoubleHorizontalPageChanged, readerSettingsIntentExpandTextMenuChanged, readerSettingsIntentEyeProtectionAutoNightChanged,
+  readerSettingsIntentEyeProtectionEnabledChanged, readerSettingsIntentEyeProtectionEndTimeChanged, readerSettingsIntentEyeProtectionIntensityChanged,
+  readerSettingsIntentEyeProtectionScheduleChanged, readerSettingsIntentEyeProtectionStartTimeChanged, readerSettingsIntentEyeProtectionToggle,
+  readerSettingsIntentFloatingIconsChanged, readerSettingsIntentFontSizeChanged, readerSettingsIntentHideNavigationBarChanged,
+  readerSettingsIntentHideStatusBarChanged, readerSettingsIntentInfoSettingsChanged, readerSettingsIntentKeepLightChanged,
+  readerSettingsIntentKeyPageOnLongPressChanged, readerSettingsIntentLetterSpacingChanged, readerSettingsIntentLineSpacingChanged,
+  readerSettingsIntentMaxLengthWithNoTocChanged, readerSettingsIntentMenuAlphaChanged, readerSettingsIntentMouseWheelPageChanged,
+  readerSettingsIntentMoveBackgroundStyle, readerSettingsIntentNextKeysChanged, readerSettingsIntentNoAnimScrollPageChanged,
+  readerSettingsIntentOptimizeRenderChanged, readerSettingsIntentPaddingDisplayCutoutsChanged, readerSettingsIntentPaddingSettingsChanged,
+  readerSettingsIntentPageAnimationChanged, readerSettingsIntentPageAnimationEInkChanged, readerSettingsIntentPageTouchSlopChanged,
+  readerSettingsIntentPaperChanged, readerSettingsIntentParagraphIndentCountChanged, readerSettingsIntentParagraphSpacingChanged,
+  readerSettingsIntentPickBackgroundImage, readerSettingsIntentPickBookmarkBadgeImage, readerSettingsIntentPrevKeysChanged,
+  readerSettingsIntentProgressBehaviorChanged, readerSettingsIntentReadAloudDetachReminderEnabledChanged, readerSettingsIntentReadBarStyleChanged,
+  readerSettingsIntentReadBodyToLhChanged, readerSettingsIntentReadMenuAccentColorChanged, readerSettingsIntentReadMenuAccentColorNightChanged,
+  readerSettingsIntentReadMenuBgColorChanged, readerSettingsIntentReadMenuBgColorNightChanged, readerSettingsIntentReadMenuBlurAlphaChanged,
+  readerSettingsIntentReadMenuBlurColorChanged, readerSettingsIntentReadMenuBlurColorNightChanged, readerSettingsIntentReadMenuBlurRadiusChanged,
+  readerSettingsIntentReadMenuBorderColorChanged, readerSettingsIntentReadMenuBorderColorNightChanged, readerSettingsIntentReadMenuBorderWidthChanged,
+  readerSettingsIntentReadMenuBottomBarBlurModeChanged, readerSettingsIntentReadMenuBottomBarBlurStyleChanged, readerSettingsIntentReadMenuBottomBarLiquidGlassButtonsChanged,
+  readerSettingsIntentReadMenuBottomCornerRadiusChanged, readerSettingsIntentReadMenuColorModeChanged, readerSettingsIntentReadMenuContainerColorChanged,
+  readerSettingsIntentReadMenuContainerColorNightChanged, readerSettingsIntentReadMenuFloatingBottomBarChanged, readerSettingsIntentReadMenuFloatingIconLiquidGlassChanged,
+  readerSettingsIntentReadMenuPaletteStyleChanged, readerSettingsIntentReadMenuTextColorChanged, readerSettingsIntentReadMenuTextColorNightChanged,
+  readerSettingsIntentReadMenuTopBarBlurModeChanged, readerSettingsIntentReadMenuTopBarBlurStyleChanged, readerSettingsIntentReadMenuTopBarLiquidGlassButtonsChanged,
+  readerSettingsIntentReadMenuTopBarMergeButtonsChanged, readerSettingsIntentReadMenuTopBarTitleCapsuleChanged, readerSettingsIntentReadSliderModeChanged,
+  readerSettingsIntentReadUrlInBrowserChanged, readerSettingsIntentReadingAnchorEnabledChanged, readerSettingsIntentRemoveBackgroundStyle,
+  readerSettingsIntentRemoveSameTitleChanged, readerSettingsIntentResetBookmarkBadgeImage, readerSettingsIntentScreenOrientationChanged,
+  readerSettingsIntentSelectTextChanged, readerSettingsIntentSelectVibratorChanged, readerSettingsIntentShadowDxChanged,
+  readerSettingsIntentShadowDyChanged, readerSettingsIntentShadowRadiusChanged, readerSettingsIntentShareLayoutChanged,
+  readerSettingsIntentShowBrightnessViewChanged, readerSettingsIntentShowMenuIconChanged, readerSettingsIntentShowReadTitleAdditionChanged,
+  readerSettingsIntentShowSelectMenuIconChanged, readerSettingsIntentShowTitleBarIconsChanged, readerSettingsIntentSliderVibratorChanged,
+  readerSettingsIntentSwipeToAddBookmarkChanged, readerSettingsIntentSystemTypefacesChanged, readerSettingsIntentTextAccentColorChanged,
+  readerSettingsIntentTextBoldChanged, readerSettingsIntentTextBottomJustifyChanged, readerSettingsIntentTextColorChanged,
+  readerSettingsIntentTextFontChanged, readerSettingsIntentTextFullJustifyChanged, readerSettingsIntentTextItalicChanged,
+  readerSettingsIntentTextSelectMenuConfigChanged, readerSettingsIntentTextShadowChanged, readerSettingsIntentTextShadowColorChanged,
+  readerSettingsIntentThemeGridColumnsChanged, readerSettingsIntentTitleBarCompactChanged, readerSettingsIntentTitleBarCustomIconsChanged,
+  readerSettingsIntentTitleBarIconPositionChanged, readerSettingsIntentTitleBarIconStyleChanged, readerSettingsIntentTitleBarModeChanged,
+  readerSettingsIntentTitleBoldChanged, readerSettingsIntentTitleColorChanged, readerSettingsIntentTitleFontChanged,
+  readerSettingsIntentTitleLineSpacingChanged, readerSettingsIntentTitleModeChanged, readerSettingsIntentTitleSegDistanceChanged,
+  readerSettingsIntentTitleSegFlagChanged, readerSettingsIntentTitleSegScalingChanged, readerSettingsIntentTitleSegTypeChanged,
+  readerSettingsIntentTitleSizeChanged, readerSettingsIntentTitleSizeRelativeChanged, readerSettingsIntentTitleSpacingChanged,
+  readerSettingsIntentToggleNightMode, readerSettingsIntentTopActionsChanged, readerSettingsIntentUnavailableAction,
+  readerSettingsIntentUnderlineChanged, readerSettingsIntentUnderlineColorChanged, readerSettingsIntentUnderlineExtendChanged,
+  readerSettingsIntentUnderlineHeightChanged, readerSettingsIntentUnderlinePaddingChanged, readerSettingsIntentUpdateBackgroundStyle,
+  readerSettingsIntentUseNewTocSheetChanged, readerSettingsIntentUseUnderlineChanged, readerSettingsIntentUseZhLayoutChanged,
+  readerSettingsIntentVolumeKeyPageChanged, readerSettingsIntentVolumeKeyPageOnPlayChanged
+} from '../domain/contract/ReaderSettingsContract';
 
 /** 下拉面板宽，与 `components/settings/UiDropdown.ets` 的 DROPDOWN_MENU_WIDTH 同口径。 */
 const DROPDOWN_MENU_WIDTH: number = 260;
@@ -152,262 +207,264 @@ export struct ReaderSettingsPage {
   // 借它的变化触发本组件重渲染；cardRadius() 再读回完整快照做逐处解析。
   @StorageProp('themeCardRadius') themeCardRadius: number = 16;
   // 正文排版声明默认对齐上游「无数据」层 readConfig.json[0]，实例化时由 Index.ets 显式传值覆盖。
-  @Prop fontSize: number = 24;
-  @Prop paragraphSpacing: number = 6;
-  @Prop lineSpacing: number = 10;
-  @Prop letterSpacing: number = 0;
-  @Prop paragraphIndent: string = '　　';
-  @Prop textFont: string = '';
-  @Prop titleFont: string = '';
-  @Prop systemTypefaces: number = 0;
-  @Prop textItalic: boolean = false;
-  @Prop textBold: number = 0;
-  @Prop textShadow: boolean = false;
-  @Prop shadowRadius: number = 16;
-  @Prop shadowDx: number = 1;
-  @Prop shadowDy: number = 1;
-  @Prop textShadowColor: string = '#3E3D3B';
-  @Prop textShadowColorN: string = '#3E3D3B';
-  @Prop underline: boolean = false;
-  @Prop dottedLine: boolean = false;
-  @Prop underlineColor: string = '#3E3D3B';
-  @Prop underlineColorNight: string = '#ADADAD';
-  @Prop underlineHeight: number = 1;
-  @Prop underlinePadding: number = 10;
-  @Prop underlineExtend: boolean = false;
-  @Prop useUnderline: boolean = false;
+  /**
+   * 本页全部业务状态（162 字段）。
+   *
+   * 改造前这里是 165 个 `@Prop`（每个字段一份入参，四个挂载点各传 300+ 实参）；
+   * 现在收成一份快照，body 里 `this.fontSize` 这类读法由下面 162 个 getter 转发，
+   * 所以页面内部一处读法都没改。
+   *
+   * 为什么用 getter 而不是把 body 里的 `this.xxx` 全改成 `this.state.xxx`：
+   * 674 处引用逐条改会引入大量无关 diff，且新增字段时容易漏改一处；getter 让
+   * 「页面读什么」与「快照有什么」保持同名对应。
+   */
+  @Prop state: ReaderSettingsUiState = defaultReaderSettingsUiState();
+  get fontSize(): number { return this.state.fontSize; }
+  get paragraphSpacing(): number { return this.state.paragraphSpacing; }
+  get lineSpacing(): number { return this.state.lineSpacing; }
+  get letterSpacing(): number { return this.state.letterSpacing; }
+  get paragraphIndent(): string { return this.state.paragraphIndent; }
+  get textFont(): string { return this.state.textFont; }
+  get titleFont(): string { return this.state.titleFont; }
+  get systemTypefaces(): number { return this.state.systemTypefaces; }
+  get textItalic(): boolean { return this.state.textItalic; }
+  get textBold(): number { return this.state.textBold; }
+  get textShadow(): boolean { return this.state.textShadow; }
+  get shadowRadius(): number { return this.state.shadowRadius; }
+  get shadowDx(): number { return this.state.shadowDx; }
+  get shadowDy(): number { return this.state.shadowDy; }
+  get textShadowColor(): string { return this.state.textShadowColor; }
+  get textShadowColorN(): string { return this.state.textShadowColorN; }
+  get underline(): boolean { return this.state.underline; }
+  get dottedLine(): boolean { return this.state.dottedLine; }
+  get underlineColor(): string { return this.state.underlineColor; }
+  get underlineColorNight(): string { return this.state.underlineColorNight; }
+  get underlineHeight(): number { return this.state.underlineHeight; }
+  get underlinePadding(): number { return this.state.underlinePadding; }
+  get underlineExtend(): boolean { return this.state.underlineExtend; }
+  get useUnderline(): boolean { return this.state.useUnderline; }
+  get readUrlInBrowser(): boolean { return this.state.readUrlInBrowser; }
+  get useNewTocSheet(): boolean { return this.state.useNewTocSheet; }
+  get optimizeRender(): boolean { return this.state.optimizeRender; }
+  get dottedBase(): number { return this.state.dottedBase; }
+  get dottedRatio(): number { return this.state.dottedRatio; }
+  get textFullJustify(): boolean { return this.state.textFullJustify; }
+  get textBottomJustify(): boolean { return this.state.textBottomJustify; }
+  get paperIndex(): number { return this.state.paperIndex; }
+  get backgroundStyles(): ReaderBackgroundStyle[] { return this.state.backgroundStyles; }
+  get shareLayout(): boolean { return this.state.shareLayout; }
+  get readerNightMode(): boolean { return this.state.readerNightMode; }
+  get eyeProtectionActive(): boolean { return this.state.eyeProtectionActive; }
+  get eyeProtectionEnabled(): boolean { return this.state.eyeProtectionEnabled; }
+  get eyeProtectionAutoNight(): boolean { return this.state.eyeProtectionAutoNight; }
+  get eyeProtectionSchedule(): boolean { return this.state.eyeProtectionSchedule; }
+  get eyeProtectionIntensity(): number { return this.state.eyeProtectionIntensity; }
+  get eyeProtectionStartTime(): string { return this.state.eyeProtectionStartTime; }
+  get eyeProtectionEndTime(): string { return this.state.eyeProtectionEndTime; }
+  get showBottomActionText(): boolean { return this.state.showBottomActionText; }
+  get bottomIconStyle(): number { return this.state.bottomIconStyle; }
+  get bottomItemsPerRow(): number { return this.state.bottomItemsPerRow; }
+  get bottomRowCount(): number { return this.state.bottomRowCount; }
+  get bottomActions(): ReaderBottomActionConfig[] { return this.state.bottomActions; }
+  get topActions(): ReaderBottomActionConfig[] { return this.state.topActions; }
+  get progressBehavior(): string { return this.state.progressBehavior; }
+  get readSliderMode(): string { return this.state.readSliderMode; }
+  get pageTouchSlop(): number { return this.state.pageTouchSlop; }
+  get screenOrientation(): string { return this.state.screenOrientation; }
+  get keepLight(): string { return this.state.keepLight; }
+  get volumeKeyPage(): boolean { return this.state.volumeKeyPage; }
+  get volumeKeyPageOnPlay(): boolean { return this.state.volumeKeyPageOnPlay; }
+  get keyPageOnLongPress(): boolean { return this.state.keyPageOnLongPress; }
+  get noAnimScrollPage(): boolean { return this.state.noAnimScrollPage; }
+  get prevKeys(): string { return this.state.prevKeys; }
+  get nextKeys(): string { return this.state.nextKeys; }
+  get mouseWheelPage(): boolean { return this.state.mouseWheelPage; }
+  get readingAnchorEnabled(): boolean { return this.state.readingAnchorEnabled; }
+  get readAloudDetachReminderEnabled(): boolean { return this.state.readAloudDetachReminderEnabled; }
+  get swipeToAddBookmark(): boolean { return this.state.swipeToAddBookmark; }
+  get bookmarkBadgeSize(): number { return this.state.bookmarkBadgeSize; }
+  get bookmarkBadgeImage(): string { return this.state.bookmarkBadgeImage; }
+  get selectText(): boolean { return this.state.selectText; }
+  get sliderVibrator(): boolean { return this.state.sliderVibrator; }
+  get selectVibrator(): boolean { return this.state.selectVibrator; }
+  get chineseConverterType(): number { return this.state.chineseConverterType; }
+  get textColor(): string { return this.state.textColor; }
+  get textColorNight(): string { return this.state.textColorNight; }
+  get textAccentColor(): string { return this.state.textAccentColor; }
+  get textAccentColorNight(): string { return this.state.textAccentColorNight; }
+  get bgStr(): string { return this.state.bgStr; }
+  get bgStrNight(): string { return this.state.bgStrNight; }
+  get bgType(): number { return this.state.bgType; }
+  get bgTypeNight(): number { return this.state.bgTypeNight; }
+  get bgAlpha(): number { return this.state.bgAlpha; }
+  get darkStatusIcon(): boolean { return this.state.darkStatusIcon; }
+  get darkStatusIconNight(): boolean { return this.state.darkStatusIconNight; }
+  get titleMode(): number { return this.state.titleMode; }
+  get titleSize(): number { return this.state.titleSize; }
+  get titleSizeRelative(): boolean { return this.state.titleSizeRelative; }
+  get titleTopSpacing(): number { return this.state.titleTopSpacing; }
+  get titleBottomSpacing(): number { return this.state.titleBottomSpacing; }
+  get titleColor(): string { return this.state.titleColor; }
+  get titleColorNight(): string { return this.state.titleColorNight; }
+  get titleBold(): number { return this.state.titleBold; }
+  get titleLineSpacingExtra(): number { return this.state.titleLineSpacingExtra; }
+  get titleLineSpacingSub(): number { return this.state.titleLineSpacingSub; }
+  get titleSegType(): number { return this.state.titleSegType; }
+  get titleSegScaling(): number { return this.state.titleSegScaling; }
+  get titleSegDistance(): number { return this.state.titleSegDistance; }
+  get titleSegFlag(): string { return this.state.titleSegFlag; }
+  get removeRepeatedTitle(): boolean { return this.state.removeRepeatedTitle; }
+  get expandTextMenu(): boolean { return this.state.expandTextMenu; }
+  get showSelectMenuIcon(): boolean { return this.state.showSelectMenuIcon; }
+  get doubleHorizontalPage(): string { return this.state.doubleHorizontalPage; }
+  get autoSuggestDayNight(): boolean { return this.state.autoSuggestDayNight; }
+  get disableReturnKey(): boolean { return this.state.disableReturnKey; }
+  get autoChangeSource(): boolean { return this.state.autoChangeSource; }
+  get defaultSourceChangeAll(): boolean { return this.state.defaultSourceChangeAll; }
+  get readBrightness(): number { return this.state.readBrightness; }
+  get showBrightnessView(): string { return this.state.showBrightnessView; }
+  get brightnessVwPos(): string { return this.state.brightnessVwPos; }
+  get brightnessAuto(): boolean { return this.state.brightnessAuto; }
+  get readBodyToLh(): boolean { return this.state.readBodyToLh; }
+  get useZhLayout(): boolean { return this.state.useZhLayout; }
+  get paddingDisplayCutouts(): boolean { return this.state.paddingDisplayCutouts; }
+  get adaptSpecialStyle(): boolean { return this.state.adaptSpecialStyle; }
+  get readMenuBottomCornerRadius(): number { return this.state.readMenuBottomCornerRadius; }
+  get readMenuFloatingBottomBar(): boolean { return this.state.readMenuFloatingBottomBar; }
+  get readMenuBottomBarBlurMode(): number { return this.state.readMenuBottomBarBlurMode; }
+  get readMenuBottomBarBlurStyle(): number { return this.state.readMenuBottomBarBlurStyle; }
+  get readMenuBottomBarLiquidGlassButtons(): boolean { return this.state.readMenuBottomBarLiquidGlassButtons; }
+  get readMenuBlurAlpha(): number { return this.state.readMenuBlurAlpha; }
+  get readMenuTopBarTitleCapsule(): boolean { return this.state.readMenuTopBarTitleCapsule; }
+  get titleBarMode(): string { return this.state.titleBarMode; }
+  get titleBarCompact(): boolean { return this.state.titleBarCompact; }
+  get titleBarIconStyle(): number { return this.state.titleBarIconStyle; }
+  get readMenuTopBarBlurMode(): number { return this.state.readMenuTopBarBlurMode; }
+  get readMenuTopBarBlurStyle(): number { return this.state.readMenuTopBarBlurStyle; }
+  get readMenuTopBarLiquidGlassButtons(): boolean { return this.state.readMenuTopBarLiquidGlassButtons; }
+  get readMenuTopBarMergeButtons(): boolean { return this.state.readMenuTopBarMergeButtons; }
+  get readBarStyle(): number { return this.state.readBarStyle; }
+  get readMenuPaletteStyle(): string { return this.state.readMenuPaletteStyle; }
+  get readMenuColorMode(): number { return this.state.readMenuColorMode; }
+  get readMenuBgColor(): string { return this.state.readMenuBgColor; }
+  get readMenuBgColorNight(): string { return this.state.readMenuBgColorNight; }
+  get readMenuContainerColor(): string { return this.state.readMenuContainerColor; }
+  get readMenuContainerColorNight(): string { return this.state.readMenuContainerColorNight; }
+  get readMenuAccentColor(): string { return this.state.readMenuAccentColor; }
+  get readMenuAccentColorNight(): string { return this.state.readMenuAccentColorNight; }
+  get readMenuBorderWidth(): number { return this.state.readMenuBorderWidth; }
+  get readMenuBorderColor(): string { return this.state.readMenuBorderColor; }
+  get readMenuBorderColorNight(): string { return this.state.readMenuBorderColorNight; }
+  get readMenuBlurRadius(): number { return this.state.readMenuBlurRadius; }
+  get readMenuTextColor(): string { return this.state.readMenuTextColor; }
+  get readMenuTextColorNight(): string { return this.state.readMenuTextColorNight; }
+  get readMenuBlurColor(): string { return this.state.readMenuBlurColor; }
+  get readMenuBlurColorNight(): string { return this.state.readMenuBlurColorNight; }
+  get showTitleBarIcons(): boolean { return this.state.showTitleBarIcons; }
+  get titleBarIconPosition(): number { return this.state.titleBarIconPosition; }
+  get readMenuFloatingIconLiquidGlass(): boolean { return this.state.readMenuFloatingIconLiquidGlass; }
+  get floatingIcons(): ReaderBottomActionConfig[] { return this.state.floatingIcons; }
+  get titleBarCustomIcons(): string { return this.state.titleBarCustomIcons; }
+  get readMenuCustomIcons(): string { return this.state.readMenuCustomIcons; }
+  get showMenuIcon(): boolean { return this.state.showMenuIcon; }
+  get showReadTitleAddition(): boolean { return this.state.showReadTitleAddition; }
+  get menuAlpha(): number { return this.state.menuAlpha; }
+  get textSelectMenuConfig(): string { return this.state.textSelectMenuConfig; }
+  get maxLengthWithNoToc(): number { return this.state.maxLengthWithNoToc; }
+  get clickImageBehavior(): string { return this.state.clickImageBehavior; }
+  get clickRegionActions(): string[] { return this.state.clickRegionActions; }
+  get hideStatusBar(): boolean { return this.state.hideStatusBar; }
+  get hideNavigationBar(): boolean { return this.state.hideNavigationBar; }
+  get infoSettings(): ReaderInfoSettings { return this.state.infoSettings; }
+  get paddingSettings(): ReaderPaddingSettings { return this.state.paddingSettings; }
+  get themeGridColumns(): number { return this.state.themeGridColumns; }
+  get pageAnimationIndex(): number { return this.state.pageAnimationIndex; }
+  get pageAnimationEInkIndex(): number { return this.state.pageAnimationEInkIndex; }
+  get animationSpeedIndex(): number { return this.state.animationSpeedIndex; }
+
+  /** 用户动作统一入口：156 支逐条转到宿主既有 setter（见 `pages/Index.ets`）。 */
+  onIntent: (intent: ReaderSettingsIntent) => void = (_intent: ReaderSettingsIntent) => {};
+  // onAddBackgroundStyle 有返回值（新增样式的下标，调用方据此切过去），Intent 不返回值，
+  // 所以保留为独立回调，不走 onIntent。上游 ReadConfigScreen 同样由宿主返回新下标。
+  onAddBackgroundStyle: () => number = () => 0;
   /** 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）。 */
-  @Prop readUrlInBrowser: boolean = false;
   /** 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：目录/书籍信息开阅读页内 Sheet 还是全屏页。 */
-  @Prop useNewTocSheet: boolean = true;
   // 上游 optimizeRender（PreferKey.kt:211，默认 false）：入口见 ReadConfigScreen.kt:390
   // 与 MoreConfigSheet.kt:429，两处写同一个键。
-  @Prop optimizeRender: boolean = false;
-  @Prop dottedBase: number = 6;
-  @Prop dottedRatio: number = 6;
-  onTextItalicChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onTextBoldChange: (weight: number) => void = (_weight: number) => {};
-  onTextShadowChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onShadowRadiusChange: (value: number) => void = (_value: number) => {};
-  onShadowDxChange: (value: number) => void = (_value: number) => {};
-  onShadowDyChange: (value: number) => void = (_value: number) => {};
-  onTextShadowColorChange: (value: string, night: boolean) => void = (_value: string, _night: boolean) => {};
-  onUnderlineChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onDottedLineChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onUnderlineColorChange: (value: string, night: boolean) => void = (_value: string, _night: boolean) => {};
-  onUnderlineHeightChange: (value: number) => void = (_value: number) => {};
-  onUnderlinePaddingChange: (value: number) => void = (_value: number) => {};
-  onUnderlineExtendChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onUseUnderlineChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadUrlInBrowserChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onUseNewTocSheetChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onOptimizeRenderChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onThemeGridColumnsChange: (columns: number) => void = (_columns: number) => {};
-  onDottedBaseChange: (value: number) => void = (_value: number) => {};
-  onDottedRatioChange: (value: number) => void = (_value: number) => {};
-  @Prop textFullJustify: boolean = true;
-  @Prop textBottomJustify: boolean = true;
-  @Prop paperIndex: number = 0;
   /** 背景样式表，前 READER_STYLE_PRESET_COUNT 份是内置预设、其后是自建；paperIndex 是它的下标。 */
-  @Prop backgroundStyles: ReaderBackgroundStyle[] = READER_BACKGROUND_STYLES;
-  @Prop shareLayout: boolean = false;
-  @Prop readerNightMode: boolean = true;
-  @Prop eyeProtectionActive: boolean = false;
-  @Prop eyeProtectionEnabled: boolean = false;
-  @Prop eyeProtectionAutoNight: boolean = false;
-  @Prop eyeProtectionSchedule: boolean = false;
-  @Prop eyeProtectionIntensity: number = 50;
-  @Prop eyeProtectionStartTime: string = '22:00';
-  @Prop eyeProtectionEndTime: string = '07:00';
-  @Prop showBottomActionText: boolean = true;
-  @Prop bottomIconStyle: number = 1;
-  @Prop bottomItemsPerRow: number = 5;
-  @Prop bottomRowCount: number = 1;
-  @Prop bottomActions: ReaderBottomActionConfig[] = READER_LOCAL_BOTTOM_ACTION_DEFAULTS;
-  @Prop topActions: ReaderBottomActionConfig[] = READER_LOCAL_TOP_ACTION_DEFAULTS;
-  @Prop progressBehavior: string = 'page';
   // 上游 readSliderMode："0" 常驻 / "1" 不显示
-  @Prop readSliderMode: string = '0';
   // 上游 pageTouchSlop：0 = 系统默认阈值，范围 0–1000
-  @Prop pageTouchSlop: number = 0;
-  @Prop screenOrientation: string = '0';
-  @Prop keepLight: string = '0';
-  @Prop volumeKeyPage: boolean = true;
   /** 朗读期间是否允许音量键翻页，对齐上游 volumeKeyPageOnPlay（ReadSettings.kt:30）。 */
-  @Prop volumeKeyPageOnPlay: boolean = true;
-  @Prop keyPageOnLongPress: boolean = false;
-  @Prop noAnimScrollPage: boolean = false;
   /** 自定义「上一页」按键串，对齐上游 prevKeys（ReadSettings.kt:60）。 */
-  @Prop prevKeys: string = '';
   /** 自定义「下一页」按键串，对齐上游 nextKeys（ReadSettings.kt:61）。 */
-  @Prop nextKeys: string = '';
   /** 鼠标滚轮翻页开关，对齐上游 mouseWheelPage（ReadSettings.kt:28）。 */
-  @Prop mouseWheelPage: boolean = true;
-  @Prop readingAnchorEnabled: boolean = true;
   /** 朗读脱离提示；上游 PreferKey.kt:122 的 readAloudDetachReminderEnabled，默认 false。 */
-  @Prop readAloudDetachReminderEnabled: boolean = false;
-  @Prop swipeToAddBookmark: boolean = false;
-  @Prop bookmarkBadgeSize: number = 10;
   /** 自定义书签角标图片路径；空串表示默认丝带。 */
-  @Prop bookmarkBadgeImage: string = '';
-  @Prop selectText: boolean = true;
   /** 滑动进度条时震动；上游 ReadSettings.kt:36 sliderVibrator。 */
-  @Prop sliderVibrator: boolean = false;
   /** 选择正文时震动；上游 ReadSettings.kt:41 selectVibrator。 */
-  @Prop selectVibrator: boolean = false;
   /** 中文简繁体转换档位：0 = 不转换、1 = 繁转简、2 = 简转繁。上游 ReadSettings.kt:118。 */
-  @Prop chineseConverterType: number = 0;
   /** 正文日间/夜间颜色；上游 ReadBookConfig.kt:55-56 textColor / textColorNight，默认取 readConfig.json[0]。 */
-  @Prop textColor: string = '#ff0b0b0b';
-  @Prop textColorNight: string = '#ADADAD';
   /** 正文强调色；上游 ReadBookConfig.kt:62 textAccentColor。 */
-  @Prop textAccentColor: string = '#834E00';
-  @Prop textAccentColorNight: string = '#FE4D55';
   /**
    * 自定义背景；上游 ReadBookConfig.kt:537-551。bgType=0 且非空时 bgStr 本身就是颜色值
    * （上游「无数据」层 readConfig.json[0] 即 #ffc0edc6 / #000000），优先于 paperIndex。
    * 声明默认对齐该层，实例化时由 Index.ets 显式传值覆盖。
    */
-  @Prop bgStr: string = '#ffc0edc6';
-  @Prop bgStrNight: string = '#000000';
-  @Prop bgType: number = 0;
-  @Prop bgTypeNight: number = 0;
-  @Prop bgAlpha: number = 100;
-  @Prop darkStatusIcon: boolean = true;
-  @Prop darkStatusIconNight: boolean = false;
   // 标题排版十四个字段，对齐上游 help/config/ReadBookConfig.kt:596-608。
-  @Prop titleMode: number = 0;
-  @Prop titleSize: number = 4;
-  @Prop titleSizeRelative: boolean = true;
-  @Prop titleTopSpacing: number = 0;
-  @Prop titleBottomSpacing: number = 0;
-  @Prop titleColor: string = '';
-  @Prop titleColorNight: string = '';
-  @Prop titleBold: number = 500;
-  @Prop titleLineSpacingExtra: number = 12;
-  @Prop titleLineSpacingSub: number = 12;
-  @Prop titleSegType: number = 0;
-  @Prop titleSegScaling: number = 1;
-  @Prop titleSegDistance: number = 4;
-  @Prop titleSegFlag: string = '';
   /** 「移除重复标题」按章节开关；对齐上游 MenuSameTitleRemoved，非持久化。 */
-  @Prop removeRepeatedTitle: boolean = true;
   /** 划词菜单是否展开成多行，对齐上游 expandTextMenu（ReadSettings.kt:51）。 */
-  @Prop expandTextMenu: boolean = false;
   /** 划词菜单是否显示图标，对齐上游 showSelectMenuIcon（ReadSettings.kt:52）。 */
-  @Prop showSelectMenuIcon: boolean = true;
   /** 平板/横屏双页档位，对齐上游 doubleHorizontalPage（ReadSettings.kt:26），四档 '0'..'3'。 */
-  @Prop doubleHorizontalPage: string = '0';
   /** 环境光日夜提醒开关；上游 `autoSuggestDayNight`（`ReadSettings.kt:43`）。 */
-  @Prop autoSuggestDayNight: boolean = false;
   /** 禁用返回键；上游 `disableReturnKey`（`ReadSettings.kt:50`）。 */
-  @Prop disableReturnKey: boolean = false;
   /** 当前书源失效时自动换源；上游 `autoChangeSource`（`ReadSettings.kt:42`，默认 true）。 */
-  @Prop autoChangeSource: boolean = true;
   /** 换源按钮默认整书换源；上游 `defaultSourceChangeAll`（`ReadSettings.kt:15`，默认 true）。 */
-  @Prop defaultSourceChangeAll: boolean = true;
   /** 阅读亮度 1..100；上游 `readBrightness`（`ReadSettings.kt:22`，默认 100）。 */
-  @Prop readBrightness: number = 100;
   /** 亮度条形态；上游 `showBrightnessView`（`ReadSettings.kt:20`），"0" 关闭 / "1" 横排 / "2" 竖排。 */
-  @Prop showBrightnessView: string = '0';
   /** 竖排亮度条贴哪一侧；上游 `brightnessVwPos`（`ReadSettings.kt:21`），"0" 左 / "1" 右。 */
-  @Prop brightnessVwPos: string = '1';
   /** 亮度是否跟随系统；上游 `brightnessAuto`（`ReadSettings.kt:23`，默认 true）。 */
-  @Prop brightnessAuto: boolean = true;
   /** 正文行高适配；上游 `readBodyToLh`（默认 true）。上游只有配置没有渲染消费点，本地同样只落库。 */
-  @Prop readBodyToLh: boolean = true;
   /** 自定义中文分行；上游 `useZhLayout`（默认 false），只参与分页签名。 */
-  @Prop useZhLayout: boolean = false;
   /** 填充刘海区域；上游 `paddingDisplayCutouts`（默认 false），见 `ReaderContentAvoidancePolicy`。 */
-  @Prop paddingDisplayCutouts: boolean = false;
   /** 适配特殊样式；上游 `adaptSpecialStyle`（默认 true），控制 `[newpage]`/`<usehtml>` 的解释。 */
-  @Prop adaptSpecialStyle: boolean = true;
   /** 底栏圆角（vp）；上游 `readMenuBottomCornerRadius`（`ReadSettings.kt:94`，默认 32，夹 0-32）。 */
-  @Prop readMenuBottomCornerRadius: number = 32;
   /** 底栏是否悬浮；上游 `readMenuFloatingBottomBar`（`ReadSettings.kt:95`，默认 true）。 */
-  @Prop readMenuFloatingBottomBar: boolean = true;
   /** 底栏模糊模式；0 关闭 / 1 液态玻璃 / 2 雾化（`ReadSettings.kt:97`、`PreferKey.kt:498`）。 */
-  @Prop readMenuBottomBarBlurMode: number = 0;
   /** 底栏模糊样式；0 填充 / 1 渐变（`ReadSettings.kt:104`、`PreferKey.kt:504`）。 */
-  @Prop readMenuBottomBarBlurStyle: number = 0;
   /** 底栏按钮液态玻璃；上游 `readMenuBottomBarLiquidGlassButtons`（`ReadSettings.kt:101`）。 */
-  @Prop readMenuBottomBarLiquidGlassButtons: boolean = false;
   /** 菜单不透明度 0-100；底栏与顶栏共用上游 `readMenuBlurAlpha`（`ReadSettings.kt:106`，默认 85）。 */
-  @Prop readMenuBlurAlpha: number = 85;
   /** 标题栏胶囊；上游 `readMenuTopBarTitleCapsule`（`ReadSettings.kt:100`）。 */
-  @Prop readMenuTopBarTitleCapsule: boolean = false;
   /** 标题栏显示方式，上游四值 "0"-"3"（`ReadSettings.kt:12`）。 */
-  @Prop titleBarMode: string = '1';
   /** 标题栏精简；上游 `titleBarCompact`（`ReadSettings.kt:120`）。 */
-  @Prop titleBarCompact: boolean = false;
   /** 标题栏图标样式 0 纯色 / 1 色调 / 2 描边；上游 `titleBarIconStyle`（`ReadSettings.kt:91`）。 */
-  @Prop titleBarIconStyle: number = 0;
   /** 顶栏模糊模式 0/1/2；上游 `readMenuTopBarBlurMode`（`ReadSettings.kt:96`）。 */
-  @Prop readMenuTopBarBlurMode: number = 0;
   /** 顶栏模糊样式 0 填充 / 1 渐变；上游 `readMenuTopBarBlurStyle`（`ReadSettings.kt:103`）。 */
-  @Prop readMenuTopBarBlurStyle: number = 0;
   /** 顶栏按钮液态玻璃；上游 `readMenuTopBarLiquidGlassButtons`（`ReadSettings.kt:98`）。 */
-  @Prop readMenuTopBarLiquidGlassButtons: boolean = false;
   /** 顶栏按钮合并；上游 `readMenuTopBarMergeButtons`（`ReadSettings.kt:99`）。 */
-  @Prop readMenuTopBarMergeButtons: boolean = false;
   /** 菜单工具栏样式 0 跟随系统 / 1 跟随阅读背景 / 2 自定义；上游 `readBarStyle`（`ReadSettings.kt:69`）。 */
-  @Prop readBarStyle: number = 1;
   /** 菜单调色板样式，空串表示跟随系统；上游 `readMenuPaletteStyle`（`ReadSettings.kt:109`）。 */
-  @Prop readMenuPaletteStyle: string = '';
   /** 菜单色板来源 0 种子色 / 1 自定义颜色；上游 `readMenuColorMode`（`ReadSettings.kt:88`）。 */
-  @Prop readMenuColorMode: number = 1;
   /** 菜单背景色，空串表示未设置；上游 `readMenuBgColor`/`readMenuBgColorNight`（`ReadSettings.kt:80`/`:83`）。 */
-  @Prop readMenuBgColor: string = '';
-  @Prop readMenuBgColorNight: string = '';
   /** 菜单容器色，空串表示未设置；上游 `readMenuContainerColor`/`Night`（`ReadSettings.kt:82`/`:85`）。 */
-  @Prop readMenuContainerColor: string = '';
-  @Prop readMenuContainerColorNight: string = '';
   /** 菜单强调色，与「种子色」共用；上游 `readMenuAccentColor`/`Night`（`ReadSettings.kt:81`/`:84`）。 */
-  @Prop readMenuAccentColor: string = '';
-  @Prop readMenuAccentColorNight: string = '';
   /** 菜单栏边框宽度 0–4，0 = 无边框（上游 readMenuBorderWidth，夹 0–4）。 */
-  @Prop readMenuBorderWidth: number = 1;
   /** 菜单栏边框颜色（日间），空串 = 未设置（上游 readMenuBorderColor）。 */
-  @Prop readMenuBorderColor: string = '';
   /** 菜单栏边框颜色（夜间）（上游 readMenuBorderColorNight）。 */
-  @Prop readMenuBorderColorNight: string = '';
   /** 菜单模糊半径 0–32（上游 readMenuBlurRadius，默认 24）。 */
-  @Prop readMenuBlurRadius: number = 24;
   /** 菜单文字与图标颜色（日间），空串 = 未设置（上游 readMenuTextColor）。 */
-  @Prop readMenuTextColor: string = '';
   /** 菜单文字与图标颜色（夜间）（上游 readMenuTextColorNight）。 */
-  @Prop readMenuTextColorNight: string = '';
   /** 菜单模糊层着色（日间），空串 = 未设置（上游 readMenuBlurColor）。 */
-  @Prop readMenuBlurColor: string = '';
   /** 菜单模糊层着色（夜间）（上游 readMenuBlurColorNight）。 */
-  @Prop readMenuBlurColorNight: string = '';
   /** 显示浮动图标行（上游 showTitleBarIcons，ReadSettings.kt:117，默认 false）。 */
-  @Prop showTitleBarIcons: boolean = false;
   /** 浮动图标位置 0 左上 / 1 右上 / 2 左下 / 3 右下（上游 titleBarIconPosition，默认 3）。 */
-  @Prop titleBarIconPosition: number = 3;
   /** 浮动图标液态玻璃按钮（上游 readMenuFloatingIconLiquidGlass，默认 false）。 */
-  @Prop readMenuFloatingIconLiquidGlass: boolean = false;
   /** 浮动图标行的按钮池；上游与顶栏操作按钮同池（ReadBookMenuBarFloating.kt:411）。 */
-  @Prop floatingIcons: ReaderBottomActionConfig[] = READER_LOCAL_BOTTOM_ACTION_DEFAULTS;
   /** 浮动图标自定义图标路径表（`id,path;` 编码），上游 titleBarCustomIcons。 */
-  @Prop titleBarCustomIcons: string = '';
   /** 底栏菜单自定义图标路径表（`id,path;` 编码），上游 readMenuCustomIcons（ReadSettings.kt:114）。 */
-  @Prop readMenuCustomIcons: string = '';
   /** 「更多」下拉菜单是否显示每项前置图标，上游 `showMenuIcon`（ReadSettings.kt:119，默认 false）。 */
-  @Prop showMenuIcon: boolean = false;
   /** 顶部工具栏附加区域，上游 `showReadTitleAddition`（ReadSettings.kt:55，默认 true）；上游无渲染消费点，只落库。 */
-  @Prop showReadTitleAddition: boolean = true;
   /** 菜单不透明度 0-100，上游 `menuAlpha`（ReadSettings.kt:13，默认 100）；上游无渲染消费点，只落库。 */
-  @Prop menuAlpha: number = 100;
   /** 划词菜单条目配置串，对齐上游 textSelectMenuConfig（ReadSettings.kt:53）。 */
-  @Prop textSelectMenuConfig: string = '';
-  @Prop maxLengthWithNoToc: number = 3000;
-  @Prop clickImageBehavior: string = '2';
-  @Prop clickRegionActions: string[] = READER_CLICK_REGION_DEFAULTS;
-  @Prop hideStatusBar: boolean = false;
-  @Prop hideNavigationBar: boolean = false;
-  @Prop infoSettings: ReaderInfoSettings = DEFAULT_READER_INFO_SETTINGS;
-  @Prop paddingSettings: ReaderPaddingSettings = DEFAULT_READER_PADDING_SETTINGS;
   @Prop @Watch('onAsSheetChanged') asSheet: boolean = false;
   /**
    * 内嵌形态（C-32）：设置面板作为底栏 Surface 内部的 route 页渲染。
@@ -473,7 +530,6 @@ export struct ReaderSettingsPage {
   /** 菜单原地翻页到列数列表（上游 ThemeListContent.kt:369 themeMenuShowsColumns）。 */
   @State themeMenuShowsColumns: boolean = false;
   /** 主题列表网格列数；上游 PreferKey.kt:448 的 themeGridColumns，默认 4，界面按 2..6 夹取。 */
-  @Prop themeGridColumns: number = 4;
   /** 主题列表管理态：进入后卡片可多选，改走批量动作。 */
   @State themeManageMode: boolean = false;
   /** 管理态已选中的样式下标集合。 */
@@ -492,10 +548,7 @@ export struct ReaderSettingsPage {
     (item: ReaderTextMenuEntry): ReaderTextMenuEntry => ({ id: item.id, title: item.title, group: item.group })
   );
   private detailInfoSlot: ReaderInfoSlot | undefined = undefined;
-  @Prop pageAnimationIndex: number = 0;
   /** 电子书主题独立的翻页动画档（上游 pageAnimEInk，默认 4 = 淡入淡出）。 */
-  @Prop pageAnimationEInkIndex: number = 4;
-  @Prop animationSpeedIndex: number = 2;
   @State infoSubTab: number = 0;
   @State moreSubTab: number = 0;
   @State draftBottomActions: ReaderBottomActionConfig[] = READER_LOCAL_BOTTOM_ACTION_DEFAULTS.map(
@@ -573,155 +626,16 @@ export struct ReaderSettingsPage {
   }
 
   onBack: () => void = () => {};
-  onFontSizeChange: (fontSize: number) => void = () => {};
-  onTextFontChange: (path: string) => void = (_path: string) => {};
-  onTitleFontChange: (path: string) => void = (_path: string) => {};
-  onSystemTypefacesChange: (index: number) => void = (_index: number) => {};
-  onTextFullJustifyChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onTextBottomJustifyChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onParagraphSpacingChange: (value: number) => void = (_value: number) => {};
-  onLineSpacingChange: (value: number) => void = (_value: number) => {};
-  onLetterSpacingChange: (value: number) => void = (_value: number) => {};
-  onParagraphIndentCountChange: (count: number) => void = (_count: number) => {};
-  onPaperChange: (paperIndex: number) => void = () => {};
   /** 新增样式，返回新下标（调用方据此切过去）。 */
-  onAddBackgroundStyle: () => number = () => 0;
   /** 改某个样式的名字与日/夜背景色。 */
-  onUpdateBackgroundStyle: (index: number, name: string, dayColor: string, nightColor: string) => void =
-    (_index: number, _name: string, _dayColor: string, _nightColor: string) => {};
   /** 删掉一个自建样式。 */
-  onRemoveBackgroundStyle: (index: number) => void = (_index: number) => {};
   /** 把自建样式从 from 挪到 to。 */
-  onMoveBackgroundStyle: (from: number, to: number) => void = (_from: number, _to: number) => {};
-  onShareLayoutChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onToggleNightMode: () => void = () => {};
-  onEyeProtectionToggle: () => void = () => {};
-  onEyeProtectionEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onEyeProtectionAutoNightChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onEyeProtectionScheduleChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onEyeProtectionIntensityChange: (value: number) => void = (_value: number) => {};
-  onEyeProtectionStartTimeChange: (value: string) => void = (_value: string) => {};
-  onEyeProtectionEndTimeChange: (value: string) => void = (_value: string) => {};
-  onBottomActionTextChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onBottomIconStyleChange: (style: number) => void = (_style: number) => {};
-  onBottomItemsPerRowChange: (count: number) => void = (_count: number) => {};
-  onBottomRowCountChange: (count: number) => void = (_count: number) => {};
-  onBottomActionsChange: (actions: ReaderBottomActionConfig[]) => void = (_actions: ReaderBottomActionConfig[]) => {};
-  onTopActionsChange: (actions: ReaderBottomActionConfig[]) => void = (_actions: ReaderBottomActionConfig[]) => {};
-  onProgressBehaviorChange: (value: string) => void = (_value: string) => {};
-  onReadSliderModeChange: (value: string) => void = (_value: string) => {};
-  onPageTouchSlopChange: (value: number) => void = (_value: number) => {};
-  onScreenOrientationChange: (value: string) => void = (_value: string) => {};
-  onKeepLightChange: (value: string) => void = (_value: string) => {};
-  onVolumeKeyPageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onVolumeKeyPageOnPlayChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onKeyPageOnLongPressChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onNoAnimScrollPageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onPrevKeysChange: (value: string) => void = (_value: string) => {};
-  onNextKeysChange: (value: string) => void = (_value: string) => {};
-  onMouseWheelPageChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadingAnchorEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadAloudDetachReminderEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onSwipeToAddBookmarkChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   /** 书签角标宽度（dp）；0 表示不显示角标。 */
-  onBookmarkBadgeSizeChange: (value: number) => void = (_value: number) => {};
   /** 选择自定义角标图片；成功后由上层写入 `bookmarkBadgeImage`。 */
-  onPickBookmarkBadgeImage: () => void = () => {};
   /** 恢复默认角标（清空自定义图片）。 */
-  onResetBookmarkBadgeImage: () => void = () => {};
-  onMaxLengthWithNoTocChange: (value: number) => void = (_value: number) => {};
-  onClickImageBehaviorChange: (value: string) => void = (_value: string) => {};
-  onClickRegionActionsChange: (actions: string[]) => void = (_actions: string[]) => {};
-  onHideStatusBarChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onHideNavigationBarChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onPageAnimationChange: (animation: number) => void = (_animation: number) => {};
-  onPageAnimationEInkChange: (animation: number) => void = (_animation: number) => {};
-  onAnimationSpeedChange: (speed: number) => void = (_speed: number) => {};
-  onInfoSettingsChange: (settings: ReaderInfoSettings) => void = (_settings: ReaderInfoSettings) => {};
-  onPaddingSettingsChange: (settings: ReaderPaddingSettings) => void = (_settings: ReaderPaddingSettings) => {};
-  onUnavailableAction: (message: string) => void = (_message: string) => {};
-  onSelectTextChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onSliderVibratorChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onSelectVibratorChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onChineseConverterTypeChange: (value: number) => void = (_value: number) => {};
-  onTextColorChange: (value: string, night: boolean) => void = (_value: string, _night: boolean) => {};
-  onTextAccentColorChange: (value: string, night: boolean) => void = (_value: string, _night: boolean) => {};
-  onBackgroundColorChange: (value: string, night: boolean) => void = (_value: string, _night: boolean) => {};
-  onBackgroundImageChange: (path: string, night: boolean) => void = (_path: string, _night: boolean) => {};
-  onBgAlphaChange: (value: number) => void = (_value: number) => {};
-  onDarkStatusIconChange: (enabled: boolean, night: boolean) => void = (_enabled: boolean, _night: boolean) => {};
-  onPickBackgroundImage: (night: boolean) => void = (_night: boolean) => {};
-  onTitleModeChange: (value: number) => void = (_value: number) => {};
-  onTitleSizeChange: (value: number) => void = (_value: number) => {};
-  onTitleSizeRelativeChange: (relative: boolean) => void = (_relative: boolean) => {};
-  onTitleSpacingChange: (top: number, bottom: number) => void = (_top: number, _bottom: number) => {};
-  onTitleColorChange: (value: string, night: boolean) => void = (_value: string, _night: boolean) => {};
-  onTitleBoldChange: (value: number) => void = (_value: number) => {};
-  onTitleLineSpacingChange: (extra: number, sub: number) => void = (_extra: number, _sub: number) => {};
-  onTitleSegTypeChange: (value: number) => void = (_value: number) => {};
-  onTitleSegScalingChange: (value: number) => void = (_value: number) => {};
-  onTitleSegDistanceChange: (value: number) => void = (_value: number) => {};
-  onTitleSegFlagChange: (value: string) => void = (_value: string) => {};
   /** 移除重复标题：改本章缓存状态并重载正文，对齐上游发 ReadBookIntent.MenuSameTitleRemoved。 */
-  onRemoveSameTitleChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onExpandTextMenuChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onShowSelectMenuIconChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onDoubleHorizontalPageChange: (value: string) => void = (_value: string) => {};
-  onAutoSuggestDayNightChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   /** 自动换源开关变化；上游键 `autoChangeSource`（`PreferKey.kt:119`）。 */
-  onAutoChangeSourceChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   /** 整书换源开关变化；上游键 `defaultSourceChangeAll`（`PreferKey.kt:432`）。 */
-  onDefaultSourceChangeAllChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onDisableReturnKeyChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadBrightnessChange: (value: number) => void = (_value: number) => {};
-  onShowBrightnessViewChange: (value: string) => void = (_value: string) => {};
-  onBrightnessVwPosChange: (value: string) => void = (_value: string) => {};
-  onBrightnessAutoChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadBodyToLhChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onUseZhLayoutChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onPaddingDisplayCutoutsChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onAdaptSpecialStyleChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadMenuBottomCornerRadiusChange: (value: number) => void = (_value: number) => {};
-  onReadMenuFloatingBottomBarChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadMenuBottomBarBlurModeChange: (value: number) => void = (_value: number) => {};
-  onReadMenuBottomBarBlurStyleChange: (value: number) => void = (_value: number) => {};
-  onReadMenuBottomBarLiquidGlassButtonsChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadMenuBlurAlphaChange: (value: number) => void = (_value: number) => {};
-  onReadMenuTopBarTitleCapsuleChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onTitleBarModeChange: (value: string) => void = (_value: string) => {};
-  onTitleBarCompactChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onTitleBarIconStyleChange: (value: number) => void = (_value: number) => {};
-  onReadMenuTopBarBlurModeChange: (value: number) => void = (_value: number) => {};
-  onReadMenuTopBarBlurStyleChange: (value: number) => void = (_value: number) => {};
-  onReadMenuTopBarLiquidGlassButtonsChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadMenuTopBarMergeButtonsChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onReadBarStyleChange: (value: number) => void = (_value: number) => {};
-  onReadMenuPaletteStyleChange: (value: string) => void = (_value: string) => {};
-  onReadMenuColorModeChange: (value: number) => void = (_value: number) => {};
-  onReadMenuBgColorChange: (value: string) => void = (_value: string) => {};
-  onReadMenuBgColorNightChange: (value: string) => void = (_value: string) => {};
-  onReadMenuContainerColorChange: (value: string) => void = (_value: string) => {};
-  onReadMenuContainerColorNightChange: (value: string) => void = (_value: string) => {};
-  onReadMenuAccentColorChange: (value: string) => void = (_value: string) => {};
-  onReadMenuAccentColorNightChange: (value: string) => void = (_value: string) => {};
-  onReadMenuBorderWidthChange: (value: number) => void = (_value: number) => {};
-  onReadMenuBorderColorChange: (value: string) => void = (_value: string) => {};
-  onReadMenuBorderColorNightChange: (value: string) => void = (_value: string) => {};
-  onReadMenuBlurRadiusChange: (value: number) => void = (_value: number) => {};
-  onReadMenuTextColorChange: (value: string) => void = (_value: string) => {};
-  onReadMenuTextColorNightChange: (value: string) => void = (_value: string) => {};
-  onReadMenuBlurColorChange: (value: string) => void = (_value: string) => {};
-  onReadMenuBlurColorNightChange: (value: string) => void = (_value: string) => {};
-  onShowTitleBarIconsChange: (value: boolean) => void = (_value: boolean) => {};
-  onTitleBarIconPositionChange: (value: number) => void = (_value: number) => {};
-  onReadMenuFloatingIconLiquidGlassChange: (value: boolean) => void = (_value: boolean) => {};
-  onFloatingIconsChange: (value: ReaderBottomActionConfig[]) => void = (_value: ReaderBottomActionConfig[]) => {};
-  onTitleBarCustomIconsChange: (value: string) => void = (_value: string) => {};
-  onReadMenuCustomIconsChange: (value: string) => void = (_value: string) => {};
-  onShowMenuIconChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onShowReadTitleAdditionChange: (enabled: boolean) => void = (_enabled: boolean) => {};
-  onMenuAlphaChange: (value: number) => void = (_value: number) => {};
-  onTextSelectMenuConfigChange: (value: string) => void = (_value: string) => {};
 
   /** 某一组的背景图片路径；空串表示这一组没有自定义图片（bgType 为 0 时 bgStr 是纯色）。 */
   private getBackgroundImageOf(night: boolean): string {
@@ -741,12 +655,12 @@ export struct ReaderSettingsPage {
       Text('选择').fontSize(LABEL_SMALL).fontColor(this.rsetAccent)
         .padding({ left: 12, right: 12, top: 7, bottom: 7 })
         .backgroundColor(this.rsetInnerBg).borderRadius(8)
-        .onClick(() => this.onPickBackgroundImage(night))
+        .onClick(() => this.onIntent(readerSettingsIntentPickBackgroundImage(night)))
       if (this.getBackgroundImageOf(night).length > 0) {
         Text('清除').fontSize(LABEL_SMALL).fontColor(this.rsetAccent)
           .padding({ left: 12, right: 12, top: 7, bottom: 7 })
           .backgroundColor(this.rsetInnerBg).borderRadius(8).margin({ left: 8 })
-          .onClick(() => this.onBackgroundImageChange('', night))
+          .onClick(() => this.onIntent(readerSettingsIntentBackgroundImageChanged('', night)))
       }
     }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
   }
@@ -787,15 +701,15 @@ export struct ReaderSettingsPage {
       if (this.getTitleWeightIndex() === 3) {
         MenuSettingSlider({
           title: '自定义字重', value: this.titleBold, minValue: 100, maxValue: 900, stepValue: 1,
-          onChange: (value: number) => this.onTitleBoldChange(value)
+          onChange: (value: number) => this.onIntent(readerSettingsIntentTitleBoldChanged(value))
         })
       }
       // 颜色：上游是一个 TinyColorModeSettingItem（日夜双色点），本地合成一行。
       UiColorModeRow({
         title: '颜色', dayColor: this.titleColor, nightColor: this.titleColorNight,
         colors: READER_TITLE_COLORS, showFollow: true,
-        onDayChange: (color: string) => this.onTitleColorChange(color, false),
-        onNightChange: (color: string) => this.onTitleColorChange(color, true)
+        onDayChange: (color: string) => this.onIntent(readerSettingsIntentTitleColorChanged(color, false)),
+        onNightChange: (color: string) => this.onIntent(readerSettingsIntentTitleColorChanged(color, true))
       })
       // 字号/字号偏移：括号里的动态值移到右侧 value 位（MenuSettingSlider 自带）。
       MenuSettingSlider({
@@ -804,63 +718,63 @@ export struct ReaderSettingsPage {
         minValue: this.titleSizeRelative ? 0 : 5,
         maxValue: this.titleSizeRelative ? 40 : 60,
         stepValue: 1,
-        onChange: (value: number) => this.onTitleSizeChange(value)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentTitleSizeChanged(value))
       })
       MenuSettingSwitch({
         title: '相对正文字号', detail: '兼容其他版本',
         checked: this.titleSizeRelative,
-        onChange: (enabled: boolean) => this.onTitleSizeRelativeChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTitleSizeRelativeChanged(enabled))
       })
 
       // 分组「样式」。
       MenuSettingSection({ title: '样式' })
       this.TitleChoiceRow('标题位置', ['靠左', '居中', '隐藏'],
-        Math.max(0, Math.min(2, this.titleMode)), (index: number) => this.onTitleModeChange(index))
+        Math.max(0, Math.min(2, this.titleMode)), (index: number) => this.onIntent(readerSettingsIntentTitleModeChanged(index)))
       this.TitleChoiceRow('分段模式', ['关闭', '按位置分段', '按标记分段', '正则分段'],
-        Math.max(0, Math.min(3, this.titleSegType)), (index: number) => this.onTitleSegTypeChange(index))
+        Math.max(0, Math.min(3, this.titleSegType)), (index: number) => this.onIntent(readerSettingsIntentTitleSegTypeChanged(index)))
       if (this.titleSegType === 1) {
         MenuSettingSlider({
           title: '分段位置', value: this.titleSegDistance, minValue: 1, maxValue: 40, stepValue: 1,
-          onChange: (value: number) => this.onTitleSegDistanceChange(value)
+          onChange: (value: number) => this.onIntent(readerSettingsIntentTitleSegDistanceChanged(value))
         })
       } else if (this.titleSegType !== 0) {
         TextInput({ text: this.titleSegFlag, placeholder: this.titleSegType === 2 ? '分隔符，多个用英文逗号分隔' : '正则表达式' })
           .width('100%').height(44).backgroundColor(this.rsetCardBg).borderRadius(12)
           .fontSize(BODY_SMALL).fontColor(this.rsetTextPrimary).margin({ bottom: 8 })
-          .onChange((value: string) => this.onTitleSegFlagChange(value))
+          .onChange((value: string) => this.onIntent(readerSettingsIntentTitleSegFlagChanged(value)))
       }
       if (this.titleSegType !== 0) {
         MenuSettingSlider({
           title: '次行缩放', value: this.titleSegScaling, minValue: 1, maxValue: 2, stepValue: 0.1,
-          onChange: (value: number) => this.onTitleSegScalingChange(value)
+          onChange: (value: number) => this.onIntent(readerSettingsIntentTitleSegScalingChanged(value))
         })
       }
       MenuSettingSwitch({
         title: '移除重复标题', detail: '去掉章节正文开头重复的章节标题',
         checked: this.removeRepeatedTitle,
-        onChange: (enabled: boolean) => this.onRemoveSameTitleChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentRemoveSameTitleChanged(enabled))
       })
 
       // 分组「间距」。
       MenuSettingSection({ title: '间距' })
       MenuSettingSlider({
         title: '标题段距', value: this.titleLineSpacingExtra, minValue: 0, maxValue: 20, stepValue: 1,
-        onChange: (value: number) => this.onTitleLineSpacingChange(value, this.titleLineSpacingSub)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentTitleLineSpacingChanged(value, this.titleLineSpacingSub))
       })
       MenuSettingSlider({
         title: '次行距离', value: this.titleLineSpacingSub, minValue: 0, maxValue: 20, stepValue: 1,
-        onChange: (value: number) => this.onTitleLineSpacingChange(this.titleLineSpacingExtra, value)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentTitleLineSpacingChanged(this.titleLineSpacingExtra, value))
       })
 
       // 分组「标题边距」。
       MenuSettingSection({ title: '标题边距' })
       MenuSettingSlider({
         title: '上边距', value: this.titleTopSpacing, minValue: 0, maxValue: 60, stepValue: 1,
-        onChange: (value: number) => this.onTitleSpacingChange(value, this.titleBottomSpacing)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentTitleSpacingChanged(value, this.titleBottomSpacing))
       })
       MenuSettingSlider({
         title: '下边距', value: this.titleBottomSpacing, minValue: 0, maxValue: 60, stepValue: 1,
-        onChange: (value: number) => this.onTitleSpacingChange(this.titleTopSpacing, value)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentTitleSpacingChanged(this.titleTopSpacing, value))
       })
     }.width('100%').padding({ bottom: 16 })
     }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).width('100%').scrollBar(BarState.Off)
@@ -998,7 +912,7 @@ export struct ReaderSettingsPage {
               .onChange((value: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click ||
                   mode === SliderChangeMode.End) {
-                  this.onFontSizeChange(Math.round(value))
+                  this.onIntent(readerSettingsIntentFontSizeChanged(Math.round(value)))
                 }
               })
           }
@@ -1029,7 +943,7 @@ export struct ReaderSettingsPage {
             .onClick(() => this.openDetailSheet('自定义阅读背景', '背景图片、背景颜色与文字颜色设置'))
           Image($r('app.media.app_visibility')).width(18).height(18)
             .fillColor(this.eyeProtectionActive ? this.rsetAccent : this.rsetTextSecondary).margin({ left: 10 })
-            .onClick(() => this.onEyeProtectionToggle())
+            .onClick(() => this.onIntent(readerSettingsIntentEyeProtectionToggle()))
             // 上游取 GlobalThemePage.kt:179 eye_protection
             .accessibilityText('护眼模式')
             .gesture(LongPressGesture({ duration: 500 }).onAction(() => {
@@ -1037,7 +951,7 @@ export struct ReaderSettingsPage {
             }))
           Image(this.readerNightMode ? $r('app.media.app_moon') : $r('app.media.app_daynight'))
             .width(18).height(18).fillColor(this.rsetTextSecondary).margin({ left: 9 })
-            .onClick(() => this.onToggleNightMode())
+            .onClick(() => this.onIntent(readerSettingsIntentToggleNightMode()))
             // 上游取 GlobalThemePage.kt:188 theme_mode
             .accessibilityText('深色模式')
         }.margin({ top: 13, bottom: 8 })
@@ -1045,7 +959,7 @@ export struct ReaderSettingsPage {
         Scroll(this.backgroundScroller) {
           Row() {
             BackgroundShareOption({ selected: this.shareLayout })
-              .margin({ right: 8 }).onClick(() => this.onShareLayoutChange(!this.shareLayout))
+              .margin({ right: 8 }).onClick(() => this.onIntent(readerSettingsIntentShareLayoutChanged(!this.shareLayout)))
               // 上游取 GlobalThemePage.kt:247 share_layout
               .accessibilityText('共用布局')
             ForEach(this.backgroundStyles, (style: ReaderBackgroundStyle, styleIndex: number) => {
@@ -1055,7 +969,7 @@ export struct ReaderSettingsPage {
                 textColor: this.readerNightMode ? style.textColorNight : style.textColor,
                 selected: this.paperIndex === styleIndex
               }).margin({ right: 8 })
-                .onClick(() => this.onPaperChange(styleIndex))
+                .onClick(() => this.onIntent(readerSettingsIntentPaperChanged(styleIndex)))
                 .gesture(LongPressGesture({ duration: 500 }).onAction(() => {
                   // 长按进「改这一份样式」，对齐上游 StyleCard 的 onLongClick → onOpenBgTextConfig。
                   this.editingStyleIndex = styleIndex;
@@ -1152,7 +1066,7 @@ export struct ReaderSettingsPage {
         MenuSettingOption({ title: '选择字体', detail: this.getCurrentFontDisplayName() })
           .onClick(() => this.openFontSelection())
         MenuSettingSwitch({ title: '斜体', detail: '', checked: this.textItalic,
-          onChange: (enabled: boolean) => this.onTextItalicChange(enabled) })
+          onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextItalicChanged(enabled)) })
         MenuSettingOption({ title: '字重', detail: this.getBodyWeightLabel() })
           .onClick(() => this.openDetailSheet('文字效果', '配置文字效果'))
         MenuSettingOption({ title: '中文简繁体转换', detail: this.getChineseConverterLabel() })
@@ -1188,9 +1102,9 @@ export struct ReaderSettingsPage {
         // 分组「对齐」——两端/底部对齐拆两行开关，真接线。
         MenuSettingSection({ title: '对齐' })
         MenuSettingSwitch({ title: '文字两端对齐', detail: '', checked: this.textFullJustify,
-          onChange: (enabled: boolean) => this.onTextFullJustifyChange(enabled) })
+          onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextFullJustifyChanged(enabled)) })
         MenuSettingSwitch({ title: '文字底部对齐', detail: '', checked: this.textBottomJustify,
-          onChange: (enabled: boolean) => this.onTextBottomJustifyChange(enabled) })
+          onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextBottomJustifyChanged(enabled)) })
       }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
     }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).width('100%').scrollBar(BarState.Off)
   }
@@ -1296,7 +1210,7 @@ export struct ReaderSettingsPage {
               detail: '底栏是否显示进度滑动条',
               choices: this.getDetailChoices('滑动条显示样式'),
               selectedIndex: this.readSliderMode === '1' ? 1 : 0,
-              onSelectChoice: (index: number) => this.onReadSliderModeChange(index === 1 ? '1' : '0')
+              onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentReadSliderModeChanged(index === 1 ? '1' : '0'))
             }).margin({ left: 14, right: 14, bottom: 8 })
             // 上游 `SystemMenuPage.kt:589` 的 `SectionTitle(read_menu_icon_style)`「图标样式」
             // 就在 `read_menu_show_icon_text` 之前，本地原先漏了这个分组。
@@ -1305,7 +1219,7 @@ export struct ReaderSettingsPage {
               title: '显示图标文字',
               detail: '在阅读操作图标下显示文字',
               checked: this.showBottomActionText,
-              onChange: (enabled: boolean) => this.onBottomActionTextChange(enabled)
+              onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentBottomActionTextChanged(enabled))
             }).margin({ left: 14, right: 14, bottom: 8 })
             // 上游 `SystemMenuPage.kt:590-600` 是 `TinyDropdownSettingItem(read_menu_icon_container_style,
             // [plain, tonal, outlined], ["0","1","2"])`——下拉三项，不是三段并排按钮。
@@ -1313,14 +1227,14 @@ export struct ReaderSettingsPage {
               title: '图标容器样式',
               choices: ['无容器', '色调', '描边'],
               selectedIndex: this.bottomIconStyle,
-              onSelect: (index: number) => this.onBottomIconStyleChange(index)
+              onSelect: (index: number) => this.onIntent(readerSettingsIntentBottomIconStyleChanged(index))
             }).margin({ left: 14, right: 14, bottom: 8 })
             // 上游 TinySettingItems.kt:310、:324-364 是步进器行：行内只显示「− 数值 ＋」，
             // 点整行才展开滑杆。这里按同口径实现。
             this.MenuStepperRow('每行图标数', this.bottomItemsPerRow, 2, 8,
-              (count: number) => this.onBottomItemsPerRowChange(count))
+              (count: number) => this.onIntent(readerSettingsIntentBottomItemsPerRowChanged(count)))
             this.MenuStepperRow('图标行数', this.bottomRowCount, 1, 2,
-              (count: number) => this.onBottomRowCountChange(count))
+              (count: number) => this.onIntent(readerSettingsIntentBottomRowCountChanged(count)))
           }
           ForEach(this.getMenuSettingsEntries(tab), (entry: ReaderMenuSettingsEntry) => {
             this.menuSettingsEntry(entry)
@@ -1375,29 +1289,29 @@ export struct ReaderSettingsPage {
         onChange: (enabled: boolean) => {
           if (entry.title === '菜单栏边框') {
             // 打开时给上游默认宽度 1，关闭时写 0（SystemMenuPage.kt:401-406 的 BorderWidth(if (it) 1 else 0)）。
-            this.onReadMenuBorderWidthChange(enabled ? 1 : 0);
+            this.onIntent(readerSettingsIntentReadMenuBorderWidthChanged(enabled ? 1 : 0));
           }
-          else if (entry.title === '显示标题栏图标') { this.onShowTitleBarIconsChange(enabled); }
-          else if (entry.title === '悬浮图标液态玻璃按钮') { this.onReadMenuFloatingIconLiquidGlassChange(enabled); }
-          else if (entry.title === '底栏悬浮') { this.onReadMenuFloatingBottomBarChange(enabled); }
+          else if (entry.title === '显示标题栏图标') { this.onIntent(readerSettingsIntentShowTitleBarIconsChanged(enabled)); }
+          else if (entry.title === '悬浮图标液态玻璃按钮') { this.onIntent(readerSettingsIntentReadMenuFloatingIconLiquidGlassChanged(enabled)); }
+          else if (entry.title === '底栏悬浮') { this.onIntent(readerSettingsIntentReadMenuFloatingBottomBarChanged(enabled)); }
           else if (entry.title === '底栏模糊') {
             // 打开写 Haze(2)、关闭写 None(0)，与上游开关的两个取值一致。
-            this.onReadMenuBottomBarBlurModeChange(enabled ? 2 : 0);
+            this.onIntent(readerSettingsIntentReadMenuBottomBarBlurModeChanged(enabled ? 2 : 0));
           }
           else if (entry.title === '底栏液态玻璃') {
             // 上游：勾选写 LiquidGlass(1)；取消时若当前不是 None 就退回 Haze(2)，否则 None(0)。
             const next = enabled ? 1 : (this.effectiveBottomBarBlurMode() !== 0 ? 2 : 0);
-            this.onReadMenuBottomBarBlurModeChange(next);
+            this.onIntent(readerSettingsIntentReadMenuBottomBarBlurModeChanged(next));
           }
-          else if (entry.title === '底栏按钮液态玻璃') { this.onReadMenuBottomBarLiquidGlassButtonsChange(enabled); }
-          else if (entry.title === '标题栏胶囊') { this.onReadMenuTopBarTitleCapsuleChange(enabled); }
-          else if (entry.title === '标题栏紧凑') { this.onTitleBarCompactChange(enabled); }
+          else if (entry.title === '底栏按钮液态玻璃') { this.onIntent(readerSettingsIntentReadMenuBottomBarLiquidGlassButtonsChanged(enabled)); }
+          else if (entry.title === '标题栏胶囊') { this.onIntent(readerSettingsIntentReadMenuTopBarTitleCapsuleChanged(enabled)); }
+          else if (entry.title === '标题栏紧凑') { this.onIntent(readerSettingsIntentTitleBarCompactChanged(enabled)); }
           else if (entry.title === '顶栏模糊') {
             // 上游：开写 Haze(2)、关写 None(0)，样式取当前值（SystemMenuPage.kt:790-805）。
-            this.onReadMenuTopBarBlurModeChange(enabled ? 2 : 0);
+            this.onIntent(readerSettingsIntentReadMenuTopBarBlurModeChanged(enabled ? 2 : 0));
           }
-          else if (entry.title === '顶栏液态玻璃按钮') { this.onReadMenuTopBarLiquidGlassButtonsChange(enabled); }
-          else if (entry.title === '合并标题栏按钮') { this.onReadMenuTopBarMergeButtonsChange(enabled); }
+          else if (entry.title === '顶栏液态玻璃按钮') { this.onIntent(readerSettingsIntentReadMenuTopBarLiquidGlassButtonsChanged(enabled)); }
+          else if (entry.title === '合并标题栏按钮') { this.onIntent(readerSettingsIntentReadMenuTopBarMergeButtonsChanged(enabled)); }
         }
       })
     } else if (this.isMenuSlider(entry.title)) {
@@ -1407,12 +1321,12 @@ export struct ReaderSettingsPage {
         minValue: this.menuSliderMinimum(entry.title),
         maxValue: this.menuSliderMaximum(entry.title),
         onChange: (value: number) => {
-          if (entry.title === '底栏圆角') { this.onReadMenuBottomCornerRadiusChange(value); }
-          else if (entry.title === '菜单栏边框宽度') { this.onReadMenuBorderWidthChange(value); }
-          else if (entry.title === '菜单模糊半径') { this.onReadMenuBlurRadiusChange(value); }
+          if (entry.title === '底栏圆角') { this.onIntent(readerSettingsIntentReadMenuBottomCornerRadiusChanged(value)); }
+          else if (entry.title === '菜单栏边框宽度') { this.onIntent(readerSettingsIntentReadMenuBorderWidthChanged(value)); }
+          else if (entry.title === '菜单模糊半径') { this.onIntent(readerSettingsIntentReadMenuBlurRadiusChanged(value)); }
           // 上游只有 read_menu_blur_alpha 一个字段，菜单栏 tab 与底栏 tab 共用同一项（SystemMenuPage.kt:448-456），
           // 因此这里与「底栏模糊透明度」写同一个回调。
-          else if (entry.title === '菜单模糊透明度') { this.onReadMenuBlurAlphaChange(value); }
+          else if (entry.title === '菜单模糊透明度') { this.onIntent(readerSettingsIntentReadMenuBlurAlphaChanged(value)); }
         }
       })
     } else if (this.getMenuChoices(entry.title).length > 0) {
@@ -1421,15 +1335,15 @@ export struct ReaderSettingsPage {
         choices: this.getMenuChoices(entry.title),
         selectedIndex: this.getMenuSelectedIndex(entry.title),
         onSelect: (index: number) => {
-          if (entry.title === '工具栏样式') { this.onReadBarStyleChange(index); }
-          if (entry.title === '菜单颜色来源') { this.onReadMenuColorModeChange(index); }
-          if (entry.title === '调色板风格') { this.onReadMenuPaletteStyleChange(MENU_PALETTE_VALUES[index] ?? ''); }
-          if (entry.title === '显示亮度视图') { this.onShowBrightnessViewChange(['0', '1', '2'][index] ?? '0'); }
-          if (entry.title === '亮度条位置') { this.onBrightnessVwPosChange(index === 0 ? '0' : '1'); }
-          if (entry.title === '标题栏模式') { this.onTitleBarModeChange(['0', '1', '2', '3'][index] ?? '1'); }
-          if (entry.title === '标题栏悬浮图标位置') { this.onTitleBarIconPositionChange(index); }
-          if (entry.title === '标题栏图标样式') { this.onTitleBarIconStyleChange(index); }
-          if (entry.title === '顶栏模糊样式') { this.onReadMenuTopBarBlurStyleChange(index === 1 ? 1 : 0); }
+          if (entry.title === '工具栏样式') { this.onIntent(readerSettingsIntentReadBarStyleChanged(index)); }
+          if (entry.title === '菜单颜色来源') { this.onIntent(readerSettingsIntentReadMenuColorModeChanged(index)); }
+          if (entry.title === '调色板风格') { this.onIntent(readerSettingsIntentReadMenuPaletteStyleChanged(MENU_PALETTE_VALUES[index] ?? '')); }
+          if (entry.title === '显示亮度视图') { this.onIntent(readerSettingsIntentShowBrightnessViewChanged(['0', '1', '2'][index] ?? '0')); }
+          if (entry.title === '亮度条位置') { this.onIntent(readerSettingsIntentBrightnessVwPosChanged(index === 0 ? '0' : '1')); }
+          if (entry.title === '标题栏模式') { this.onIntent(readerSettingsIntentTitleBarModeChanged(['0', '1', '2', '3'][index] ?? '1')); }
+          if (entry.title === '标题栏悬浮图标位置') { this.onIntent(readerSettingsIntentTitleBarIconPositionChanged(index)); }
+          if (entry.title === '标题栏图标样式') { this.onIntent(readerSettingsIntentTitleBarIconStyleChanged(index)); }
+          if (entry.title === '顶栏模糊样式') { this.onIntent(readerSettingsIntentReadMenuTopBarBlurStyleChanged(index === 1 ? 1 : 0)); }
           // 上游 TinyDropdownSettingItem 选完只写值、不叠开详情面板，这里同样不叠。
         }
       })
@@ -1572,26 +1486,26 @@ export struct ReaderSettingsPage {
     const current = night ? this.menuColorNight(title) : this.menuColorDay(title);
     const next = current.toUpperCase() === color.toUpperCase() ? '' : color;
     if (title === '菜单背景颜色') {
-      if (night) { this.onReadMenuBgColorNightChange(next); } else { this.onReadMenuBgColorChange(next); }
+      if (night) { this.onIntent(readerSettingsIntentReadMenuBgColorNightChanged(next)); } else { this.onIntent(readerSettingsIntentReadMenuBgColorChanged(next)); }
       return;
     }
     if (title === '菜单容器颜色') {
-      if (night) { this.onReadMenuContainerColorNightChange(next); } else { this.onReadMenuContainerColorChange(next); }
+      if (night) { this.onIntent(readerSettingsIntentReadMenuContainerColorNightChanged(next)); } else { this.onIntent(readerSettingsIntentReadMenuContainerColorChanged(next)); }
       return;
     }
     if (title === '菜单栏边框颜色') {
-      if (night) { this.onReadMenuBorderColorNightChange(next); } else { this.onReadMenuBorderColorChange(next); }
+      if (night) { this.onIntent(readerSettingsIntentReadMenuBorderColorNightChanged(next)); } else { this.onIntent(readerSettingsIntentReadMenuBorderColorChanged(next)); }
       return;
     }
     if (title === '菜单文字颜色') {
-      if (night) { this.onReadMenuTextColorNightChange(next); } else { this.onReadMenuTextColorChange(next); }
+      if (night) { this.onIntent(readerSettingsIntentReadMenuTextColorNightChanged(next)); } else { this.onIntent(readerSettingsIntentReadMenuTextColorChanged(next)); }
       return;
     }
     if (title === '菜单模糊颜色') {
-      if (night) { this.onReadMenuBlurColorNightChange(next); } else { this.onReadMenuBlurColorChange(next); }
+      if (night) { this.onIntent(readerSettingsIntentReadMenuBlurColorNightChanged(next)); } else { this.onIntent(readerSettingsIntentReadMenuBlurColorChanged(next)); }
       return;
     }
-    if (night) { this.onReadMenuAccentColorNightChange(next); } else { this.onReadMenuAccentColorChange(next); }
+    if (night) { this.onIntent(readerSettingsIntentReadMenuAccentColorNightChanged(next)); } else { this.onIntent(readerSettingsIntentReadMenuAccentColorChanged(next)); }
   }
 
   /**
@@ -1659,10 +1573,10 @@ export struct ReaderSettingsPage {
     const choices = this.getDetailChoices(this.detailSheetTitle);
     const choiceIndex = choices.indexOf(choice);
     if (this.detailSheetTitle === '显示模式' && choiceIndex >= 0) {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
         headerMode: this.infoSubTab === 0 ? choiceIndex : this.infoSettings.headerMode,
         footerMode: this.infoSubTab === 1 ? (choiceIndex === 1 ? 1 : 0) : this.infoSettings.footerMode
-      }));
+      })));
     }
     if (this.detailInfoSlot !== undefined && this.detailSheetTitle.endsWith('显示内容') && choiceIndex >= 0) {
       const tipValue = READ_INFO_TIP_VALUES[choiceIndex] ?? 0;
@@ -1673,83 +1587,83 @@ export struct ReaderSettingsPage {
       }
     }
     if (this.detailSheetTitle === '工具栏样式' && choiceIndex >= 0) {
-      this.onReadBarStyleChange(choiceIndex);
+      this.onIntent(readerSettingsIntentReadBarStyleChanged(choiceIndex));
     }
     if (this.detailSheetTitle === '菜单颜色来源' && choiceIndex >= 0) {
-      this.onReadMenuColorModeChange(choiceIndex);
+      this.onIntent(readerSettingsIntentReadMenuColorModeChanged(choiceIndex));
     }
     if (this.detailSheetTitle === '调色板风格' && choiceIndex >= 0) {
-      this.onReadMenuPaletteStyleChange(MENU_PALETTE_VALUES[choiceIndex] ?? '');
+      this.onIntent(readerSettingsIntentReadMenuPaletteStyleChanged(MENU_PALETTE_VALUES[choiceIndex] ?? ''));
     }
     if (this.detailSheetTitle === '显示亮度视图' && choiceIndex >= 0) {
-      this.onShowBrightnessViewChange(['0', '1', '2'][choiceIndex] ?? '0');
+      this.onIntent(readerSettingsIntentShowBrightnessViewChanged(['0', '1', '2'][choiceIndex] ?? '0'));
     }
     if (this.detailSheetTitle === '亮度条位置' && choiceIndex >= 0) {
-      this.onBrightnessVwPosChange(choiceIndex === 0 ? '0' : '1');
+      this.onIntent(readerSettingsIntentBrightnessVwPosChanged(choiceIndex === 0 ? '0' : '1'));
     }
     if (this.detailSheetTitle === '底栏模糊样式' && choiceIndex >= 0) {
-      this.onReadMenuBottomBarBlurStyleChange(choiceIndex === 1 ? 1 : 0);
+      this.onIntent(readerSettingsIntentReadMenuBottomBarBlurStyleChanged(choiceIndex === 1 ? 1 : 0));
     }
     if (this.detailSheetTitle === '标题栏模式' && choiceIndex >= 0) {
-      this.onTitleBarModeChange(['0', '1', '2', '3'][choiceIndex] ?? '1');
+      this.onIntent(readerSettingsIntentTitleBarModeChanged(['0', '1', '2', '3'][choiceIndex] ?? '1'));
     }
     if (this.detailSheetTitle === '标题栏图标样式' && choiceIndex >= 0) {
-      this.onTitleBarIconStyleChange(choiceIndex);
+      this.onIntent(readerSettingsIntentTitleBarIconStyleChanged(choiceIndex));
     }
     // 浮动图标位置四值（上游 title_bar_icon_position，SystemMenuPage.kt:512-520）。
     if (this.detailSheetTitle === '标题栏悬浮图标位置' && choiceIndex >= 0) {
-      this.onTitleBarIconPositionChange(choiceIndex);
+      this.onIntent(readerSettingsIntentTitleBarIconPositionChanged(choiceIndex));
     }
     if (this.detailSheetTitle === '顶栏模糊样式' && choiceIndex >= 0) {
-      this.onReadMenuTopBarBlurStyleChange(choiceIndex === 1 ? 1 : 0);
+      this.onIntent(readerSettingsIntentReadMenuTopBarBlurStyleChanged(choiceIndex === 1 ? 1 : 0));
     }
     if (this.detailSheetTitle === '中文简繁体转换' && choiceIndex >= 0) {
-      this.onChineseConverterTypeChange(choiceIndex);
+      this.onIntent(readerSettingsIntentChineseConverterTypeChanged(choiceIndex));
     }
-    if (this.detailSheetTitle === '翻页动画' && choiceIndex >= 0) { this.onPageAnimationChange(choiceIndex); }
-    if (this.detailSheetTitle === '电子书翻页动画' && choiceIndex >= 0) { this.onPageAnimationEInkChange(choiceIndex); }
-    if (this.detailSheetTitle === '翻页动画速度' && choiceIndex >= 0) { this.onAnimationSpeedChange(choiceIndex); }
-    if (this.detailSheetTitle === '屏幕方向' && choiceIndex >= 0) { this.onScreenOrientationChange(choiceIndex.toString()); }
+    if (this.detailSheetTitle === '翻页动画' && choiceIndex >= 0) { this.onIntent(readerSettingsIntentPageAnimationChanged(choiceIndex)); }
+    if (this.detailSheetTitle === '电子书翻页动画' && choiceIndex >= 0) { this.onIntent(readerSettingsIntentPageAnimationEInkChanged(choiceIndex)); }
+    if (this.detailSheetTitle === '翻页动画速度' && choiceIndex >= 0) { this.onIntent(readerSettingsIntentAnimationSpeedChanged(choiceIndex)); }
+    if (this.detailSheetTitle === '屏幕方向' && choiceIndex >= 0) { this.onIntent(readerSettingsIntentScreenOrientationChanged(choiceIndex.toString())); }
     if (this.detailSheetTitle === '屏幕超时' && choiceIndex >= 0) {
-      this.onKeepLightChange(['0', '60', '300', '600', '-1'][choiceIndex] ?? '0');
+      this.onIntent(readerSettingsIntentKeepLightChanged(['0', '60', '300', '600', '-1'][choiceIndex] ?? '0'));
     }
     if (this.detailSheetTitle === '平板/横屏双页' && choiceIndex >= 0) {
-      this.onDoubleHorizontalPageChange(['0', '1', '2', '3'][choiceIndex] ?? '0');
+      this.onIntent(readerSettingsIntentDoubleHorizontalPageChanged(['0', '1', '2', '3'][choiceIndex] ?? '0'));
     }
     if (this.detailSheetTitle === '进度条行为' && choiceIndex >= 0) {
-      this.onProgressBehaviorChange(choiceIndex === 1 ? 'chapter' : 'page');
+      this.onIntent(readerSettingsIntentProgressBehaviorChanged(choiceIndex === 1 ? 'chapter' : 'page'));
     }
     if (this.detailSheetTitle === '滑动条显示样式' && choiceIndex >= 0) {
-      this.onReadSliderModeChange(choiceIndex === 1 ? '1' : '0');
+      this.onIntent(readerSettingsIntentReadSliderModeChanged(choiceIndex === 1 ? '1' : '0'));
     }
     if (this.detailSheetTitle === '点击图片行为' && choiceIndex >= 0) {
-      this.onClickImageBehaviorChange(choiceIndex.toString());
+      this.onIntent(readerSettingsIntentClickImageBehaviorChanged(choiceIndex.toString()));
     }
     if (choiceIndex >= 0 && this.detailSheetTitle === '页眉日间文字颜色') {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
         tipHeaderColor: READER_INFO_COLOR_VALUES[choiceIndex] ?? 0
-      }));
+      })));
     }
     if (choiceIndex >= 0 && this.detailSheetTitle === '页眉夜间文字颜色') {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
         tipHeaderColorNight: READER_INFO_COLOR_VALUES[choiceIndex] ?? 0
-      }));
+      })));
     }
     if (choiceIndex >= 0 && this.detailSheetTitle === '页脚日间文字颜色') {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
         tipFooterColor: READER_INFO_COLOR_VALUES[choiceIndex] ?? 0
-      }));
+      })));
     }
     if (choiceIndex >= 0 && this.detailSheetTitle === '页脚夜间文字颜色') {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
         tipFooterColorNight: READER_INFO_COLOR_VALUES[choiceIndex] ?? 0
-      }));
+      })));
     }
     if (choiceIndex >= 0 && this.detailSheetTitle === '分割线颜色') {
       const dividerColors: number[] = [-1, 0, -16777216, -8355712, -1, -65536, -16711936, -16776961];
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
         tipDividerColor: dividerColors[choiceIndex] ?? -1
-      }));
+      })));
     }
   }
 
@@ -1836,7 +1750,7 @@ export struct ReaderSettingsPage {
     }
     next = this.setInfoTipValue(next, slot, value);
     if (value === 18) { next = this.setInfoTipTemplate(next, slot, template); }
-    this.onInfoSettingsChange(next);
+    this.onIntent(readerSettingsIntentInfoSettingsChanged(next));
   }
 
   private openInfoTipSheet(position: string, custom: boolean = false): void {
@@ -1896,10 +1810,10 @@ export struct ReaderSettingsPage {
             selectedIndex: this.infoSubTab === 0
               ? Math.max(0, Math.min(2, this.infoSettings.headerMode))
               : Math.max(0, Math.min(1, this.infoSettings.footerMode)),
-            onSelectChoice: (index: number) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+            onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
               headerMode: this.infoSubTab === 0 ? index : this.infoSettings.headerMode,
               footerMode: this.infoSubTab === 1 ? index : this.infoSettings.footerMode
-            }))
+            })))
           })
           // 上游 `TypographyTabs.kt:745-790`：三个 `TipPositionDropdown(label = left|middle|right,
           // tipNames = R.array.read_tip, imageVector = AlignHorizontalLeft|Center|Right)`。
@@ -1936,10 +1850,10 @@ export struct ReaderSettingsPage {
             icon: $r('app.media.reader_info_minimize'),
             title: '显示分隔线',
             checked: this.infoSubTab === 0 ? this.infoSettings.showHeaderLine : this.infoSettings.showFooterLine,
-            onChange: (enabled: boolean) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
               showHeaderLine: this.infoSubTab === 0 ? enabled : this.infoSettings.showHeaderLine,
               showFooterLine: this.infoSubTab === 1 ? enabled : this.infoSettings.showFooterLine
-            }))
+            })))
           })
           // 上游 `TypographyTabs.kt:835-860`：`TinyColorSettingItem(tip_divider_color,
           // description = tip_divider_color_shared_desc「页眉与页脚共用」, imageVector = Palette)`。
@@ -1950,16 +1864,16 @@ export struct ReaderSettingsPage {
               ? '' : this.infoColorToHex(this.infoSettings.tipDividerColor),
             onPick: () => this.openColorPicker('分隔线', this.infoSettings.tipDividerColor === -1
               ? '#00000000' : this.infoColorToHex(this.infoSettings.tipDividerColor),
-              (color: string) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+              (color: string) => this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
                 tipDividerColor: color.length === 0 ? -1 : this.infoHexToColorValue(color)
-              })))
+              }))))
           })
           MenuSettingSection({ title: '字体样式' })
           if (this.infoSubTab === 1) {
             MenuSettingSwitch({
               title: '应用页眉字体样式', checked: this.infoSettings.applyHeaderStyle,
-              onChange: (enabled: boolean) => this.onInfoSettingsChange(
-                updateReaderInfoSettings(this.infoSettings, { applyHeaderStyle: enabled }))
+              onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentInfoSettingsChanged(
+                updateReaderInfoSettings(this.infoSettings, { applyHeaderStyle: enabled })))
             })
           }
           if (this.infoSubTab === 0 || !this.infoSettings.applyHeaderStyle) {
@@ -1977,10 +1891,10 @@ export struct ReaderSettingsPage {
               title: '字号',
               value: this.infoSubTab === 0 ? this.infoSettings.headerFontSize : this.infoSettings.footerFontSize,
               minValue: 0, maxValue: 100,
-              onChange: (value: number) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+              onChange: (value: number) => this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
                 headerFontSize: this.infoSubTab === 0 ? value : this.infoSettings.headerFontSize,
                 footerFontSize: this.infoSubTab === 1 ? value : this.infoSettings.footerFontSize
-              }))
+              })))
             })
             UiColorModeRow({
               title: '颜色',
@@ -1990,18 +1904,18 @@ export struct ReaderSettingsPage {
                 ? this.infoSettings.tipHeaderColorNight : this.infoSettings.tipFooterColorNight),
               colors: READER_INFO_COLOR_HEX,
               showFollow: true,
-              onDayChange: (hex: string) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+              onDayChange: (hex: string) => this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
                 tipHeaderColor: this.infoSubTab === 0
                   ? this.infoHexToColorValue(hex) : this.infoSettings.tipHeaderColor,
                 tipFooterColor: this.infoSubTab === 1
                   ? this.infoHexToColorValue(hex) : this.infoSettings.tipFooterColor
-              })),
-              onNightChange: (hex: string) => this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, {
+              }))),
+              onNightChange: (hex: string) => this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, {
                 tipHeaderColorNight: this.infoSubTab === 0
                   ? this.infoHexToColorValue(hex) : this.infoSettings.tipHeaderColorNight,
                 tipFooterColorNight: this.infoSubTab === 1
                   ? this.infoHexToColorValue(hex) : this.infoSettings.tipFooterColorNight
-              }))
+              })))
             })
           }
         }.width('100%').padding({ left: 14, right: 14, bottom: 12 })
@@ -2044,7 +1958,7 @@ export struct ReaderSettingsPage {
         options: ['0', '1', '2', '3', '4', '5'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('屏幕方向'), ['0', '1', '2', '3', '4', '5'], value),
-        onSelect: (value: string) => this.onScreenOrientationChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentScreenOrientationChanged(value))
       })
       UiDropdown({
         title: '屏幕超时',
@@ -2052,22 +1966,22 @@ export struct ReaderSettingsPage {
         options: ['0', '60', '300', '600', '-1'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('屏幕超时'), ['0', '60', '300', '600', '-1'], value),
-        onSelect: (value: string) => this.onKeepLightChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentKeepLightChanged(value))
       })
       UiSwitch({
         title: '隐藏状态栏',
         value: this.hideStatusBar,
-        onChange: (enabled: boolean) => this.onHideStatusBarChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentHideStatusBarChanged(enabled))
       })
       UiSwitch({
         title: '隐藏导航栏',
         value: this.hideNavigationBar,
-        onChange: (enabled: boolean) => this.onHideNavigationBarChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentHideNavigationBarChanged(enabled))
       })
       UiSwitch({
         title: '填充刘海区域',
         value: this.paddingDisplayCutouts,
-        onChange: (enabled: boolean) => this.onPaddingDisplayCutoutsChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentPaddingDisplayCutoutsChanged(enabled))
       })
       UiDropdown({
         title: '菜单标题显示方式',
@@ -2075,7 +1989,7 @@ export struct ReaderSettingsPage {
         options: ['0', '1', '2', '3'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('标题栏模式'), ['0', '1', '2', '3'], value),
-        onSelect: (value: string) => this.onTitleBarModeChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentTitleBarModeChanged(value))
       })
       // 上游 menu_alpha：description = menu_alpha_sum（「当前 %d%%」），默认 60，范围 0..100。
       UiSlider({
@@ -2085,38 +1999,38 @@ export struct ReaderSettingsPage {
         minValue: 0,
         maxValue: 100,
         stepValue: 1,
-        onChange: (value: number) => this.onMenuAlphaChange(value)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentMenuAlphaChanged(value))
       })
       UiSwitch({
         title: '扩展到刘海',
         value: this.readBodyToLh,
-        onChange: (enabled: boolean) => this.onReadBodyToLhChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadBodyToLhChanged(enabled))
       })
       UiSwitch({
         title: '换源按钮默认弹出整书换源',
         detail: '反之则默认弹出单章换源',
         value: this.defaultSourceChangeAll,
-        onChange: (enabled: boolean) => this.onDefaultSourceChangeAllChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDefaultSourceChangeAllChanged(enabled))
       })
       UiSwitch({
         title: '文字两端对齐',
         value: this.textFullJustify,
-        onChange: (enabled: boolean) => this.onTextFullJustifyChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextFullJustifyChanged(enabled))
       })
       UiSwitch({
         title: '文字底部对齐',
         value: this.textBottomJustify,
-        onChange: (enabled: boolean) => this.onTextBottomJustifyChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextBottomJustifyChanged(enabled))
       })
       UiSwitch({
         title: '适配特殊样式',
         value: this.adaptSpecialStyle,
-        onChange: (enabled: boolean) => this.onAdaptSpecialStyleChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAdaptSpecialStyleChanged(enabled))
       })
       UiSwitch({
         title: '使用自定义中文分行',
         value: this.useZhLayout,
-        onChange: (enabled: boolean) => this.onUseZhLayoutChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseZhLayoutChanged(enabled))
       })
       UiAction({
         title: '护眼模式',
@@ -2129,7 +2043,7 @@ export struct ReaderSettingsPage {
         options: ['0', '1', '2'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('显示亮度视图'), ['0', '1', '2'], value),
-        onSelect: (value: string) => this.onShowBrightnessViewChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentShowBrightnessViewChanged(value))
       })
       // 上游 ReadConfigScreen.kt:191 的 brightness_bar_position 外层是 if (settings.showBrightnessView == "2")，
       // 只有亮度条选「竖排」时才出现位置选项。
@@ -2140,14 +2054,14 @@ export struct ReaderSettingsPage {
           options: ['0', '1'],
           labelOf: (value: string) => this.appReadChoiceLabel(
             this.getDetailChoices('亮度条位置'), ['0', '1'], value),
-          onSelect: (value: string) => this.onBrightnessVwPosChange(value)
+          onSelect: (value: string) => this.onIntent(readerSettingsIntentBrightnessVwPosChanged(value))
         })
       }
       UiSwitch({
         title: '总是使用下划线表示强调文本',
         value: this.useUnderline,
         showDivider: false,
-        onChange: (enabled: boolean) => this.onUseUnderlineChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseUnderlineChanged(enabled))
       })
     }
   }
@@ -2162,7 +2076,7 @@ export struct ReaderSettingsPage {
         options: ['0', '1'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('滑动条显示样式'), ['0', '1'], value),
-        onSelect: (value: string) => this.onReadSliderModeChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentReadSliderModeChanged(value))
       })
       UiDropdown({
         title: '平板/横屏双页',
@@ -2170,7 +2084,7 @@ export struct ReaderSettingsPage {
         options: ['0', '1', '2', '3'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           READER_COLUMN_MODE_TITLES as string[], ['0', '1', '2', '3'], value),
-        onSelect: (value: string) => this.onDoubleHorizontalPageChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentDoubleHorizontalPageChanged(value))
       })
       UiDropdown({
         title: '进度条行为',
@@ -2178,27 +2092,27 @@ export struct ReaderSettingsPage {
         options: ['page', 'chapter'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('进度条行为'), ['page', 'chapter'], value),
-        onSelect: (value: string) => this.onProgressBehaviorChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentProgressBehaviorChanged(value))
       })
       UiSwitch({
         title: '鼠标滚轮翻页',
         value: this.mouseWheelPage,
-        onChange: (enabled: boolean) => this.onMouseWheelPageChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentMouseWheelPageChanged(enabled))
       })
       UiSwitch({
         title: '音量键翻页',
         value: this.volumeKeyPage,
-        onChange: (enabled: boolean) => this.onVolumeKeyPageChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentVolumeKeyPageChanged(enabled))
       })
       UiSwitch({
         title: '朗读时音量键翻页',
         value: this.volumeKeyPageOnPlay,
-        onChange: (enabled: boolean) => this.onVolumeKeyPageOnPlayChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentVolumeKeyPageOnPlayChanged(enabled))
       })
       UiSwitch({
         title: '按键长按翻页',
         value: this.keyPageOnLongPress,
-        onChange: (enabled: boolean) => this.onKeyPageOnLongPressChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentKeyPageOnLongPressChanged(enabled))
       })
       // 上游 page_touch_slop_title：description = page_touch_slop_summary(pageTouchSlop)，默认 0，范围 0..1000。
       UiSlider({
@@ -2209,7 +2123,7 @@ export struct ReaderSettingsPage {
         maxValue: 1000,
         stepValue: 1,
         showDivider: false,
-        onChange: (value: number) => this.onPageTouchSlopChange(value)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentPageTouchSlopChanged(value))
       })
     }
   }
@@ -2221,13 +2135,13 @@ export struct ReaderSettingsPage {
       UiSwitch({
         title: '滑动进度条时震动',
         value: this.sliderVibrator,
-        onChange: (enabled: boolean) => this.onSliderVibratorChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSliderVibratorChanged(enabled))
       })
       UiSwitch({
         title: '使用新版目录',
         detail: '开启时目录与书籍信息以底部弹层呈现，关闭时打开全屏目录页',
         value: this.useNewTocSheet,
-        onChange: (enabled: boolean) => this.onUseNewTocSheetChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseNewTocSheetChanged(enabled))
       })
       // 上游 no_toc_split_length_title：description = no_toc_split_length_summary(maxLengthWithNoToc)，
       // 默认 3000，范围 3000..100000。
@@ -2238,45 +2152,45 @@ export struct ReaderSettingsPage {
         minValue: 3000,
         maxValue: 100000,
         stepValue: 100,
-        onChange: (value: number) => this.onMaxLengthWithNoTocChange(value)
+        onChange: (value: number) => this.onIntent(readerSettingsIntentMaxLengthWithNoTocChanged(value))
       })
       UiSwitch({
         title: '选择文本时震动',
         value: this.selectVibrator,
-        onChange: (enabled: boolean) => this.onSelectVibratorChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSelectVibratorChanged(enabled))
       })
       UiSwitch({
         title: '自动换源',
         value: this.autoChangeSource,
-        onChange: (enabled: boolean) => this.onAutoChangeSourceChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAutoChangeSourceChanged(enabled))
       })
       UiSwitch({
         title: '主题模式切换提醒',
         detail: '根据环境光提醒切换浅色/深色模式',
         value: this.autoSuggestDayNight,
-        onChange: (enabled: boolean) => this.onAutoSuggestDayNightChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAutoSuggestDayNightChanged(enabled))
       })
       UiSwitch({
         title: '阅读锚点',
         detail: '跳转章节两次及以上后，显示返回原阅读位置的悬浮按钮',
         value: this.readingAnchorEnabled,
-        onChange: (enabled: boolean) => this.onReadingAnchorEnabledChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadingAnchorEnabledChanged(enabled))
       })
       UiSwitch({
         title: '朗读脱离提示',
         detail: '开启时朗读位置离开当前页会显示「回到朗读位置」悬浮按钮；关闭时手动翻页后朗读跟随新页面',
         value: this.readAloudDetachReminderEnabled,
-        onChange: (enabled: boolean) => this.onReadAloudDetachReminderEnabledChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadAloudDetachReminderEnabledChanged(enabled))
       })
       UiSwitch({
         title: '长按选择文本',
         value: this.selectText,
-        onChange: (enabled: boolean) => this.onSelectTextChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSelectTextChanged(enabled))
       })
       UiSwitch({
         title: '禁用滚动点击动画',
         value: this.noAnimScrollPage,
-        onChange: (enabled: boolean) => this.onNoAnimScrollPageChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentNoAnimScrollPageChanged(enabled))
       })
       UiDropdown({
         title: '点击图片行为',
@@ -2284,7 +2198,7 @@ export struct ReaderSettingsPage {
         options: ['0', '1', '2', '3', '4'],
         labelOf: (value: string) => this.appReadChoiceLabel(
           this.getDetailChoices('点击图片行为'), ['0', '1', '2', '3', '4'], value),
-        onSelect: (value: string) => this.onClickImageBehaviorChange(value)
+        onSelect: (value: string) => this.onIntent(readerSettingsIntentClickImageBehaviorChanged(value))
       })
       // 上游 enable_optimize_render（ReadConfigScreen.kt:390）：写 PreferKey.kt:211 的 optimizeRender，
       // 默认 false；消费点只有 LegacyReaderPaginationStyleFactory.kt:49 的 linearText，本地 SDK 无
@@ -2292,7 +2206,7 @@ export struct ReaderSettingsPage {
       UiSwitch({
         title: '启用绘制优化',
         value: this.optimizeRender,
-        onChange: (enabled: boolean) => this.onOptimizeRenderChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentOptimizeRenderChanged(enabled))
       })
       UiAction({
         title: '点击区域设置',
@@ -2301,7 +2215,7 @@ export struct ReaderSettingsPage {
       UiSwitch({
         title: '禁用返回键',
         value: this.disableReturnKey,
-        onChange: (enabled: boolean) => this.onDisableReturnKeyChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDisableReturnKeyChanged(enabled))
       })
       UiAction({
         title: '自定义翻页按键',
@@ -2311,14 +2225,14 @@ export struct ReaderSettingsPage {
       UiSwitch({
         title: '展示顶部工具栏附加区域',
         value: this.showReadTitleAddition,
-        onChange: (enabled: boolean) => this.onShowReadTitleAdditionChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentShowReadTitleAdditionChanged(enabled))
       })
       UiSwitch({
         title: '展示菜单项图标',
         detail: '在「更多」面板中显示每项图标',
         value: this.showMenuIcon,
         showDivider: false,
-        onChange: (enabled: boolean) => this.onShowMenuIconChange(enabled)
+        onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentShowMenuIconChanged(enabled))
       })
     }
   }
@@ -2364,27 +2278,27 @@ export struct ReaderSettingsPage {
             detail: '跟随系统 / 竖屏 / 横屏',
             choices: this.getDetailChoices('屏幕方向'),
             selectedIndex: Math.max(0, ['0', '1', '2', '3', '4', '5'].indexOf(this.screenOrientation)),
-            onSelectChoice: (index: number) => this.onScreenOrientationChange(index.toString())
+            onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentScreenOrientationChanged(index.toString()))
           })
           MenuSettingOption({
             title: '屏幕超时',
             detail: '阅读期间的屏幕超时',
             choices: this.getDetailChoices('屏幕超时'),
             selectedIndex: Math.max(0, ['0', '60', '300', '600', '-1'].indexOf(this.keepLight)),
-            onSelectChoice: (index: number) => this.onKeepLightChange(['0', '60', '300', '600', '-1'][index] ?? '0')
+            onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentKeepLightChanged(['0', '60', '300', '600', '-1'][index] ?? '0'))
           })
           MenuSettingSwitch({ title: '隐藏状态栏', detail: '沉浸式阅读', checked: this.hideStatusBar,
-            onChange: (enabled: boolean) => this.onHideStatusBarChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentHideStatusBarChanged(enabled)) })
           MenuSettingSwitch({ title: '隐藏导航栏', detail: '沉浸式阅读', checked: this.hideNavigationBar,
-            onChange: (enabled: boolean) => this.onHideNavigationBarChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentHideNavigationBarChanged(enabled)) })
           MenuSettingSwitch({ title: '填充刘海区域', detail: '把显示缺口算进正文可用区', checked: this.paddingDisplayCutouts,
-            onChange: (enabled: boolean) => this.onPaddingDisplayCutoutsChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentPaddingDisplayCutoutsChanged(enabled)) })
           MenuSettingSwitch({ title: '扩展到刘海', checked: this.readBodyToLh,
-            onChange: (enabled: boolean) => this.onReadBodyToLhChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadBodyToLhChanged(enabled)) })
           MenuSettingSwitch({ title: '适配特殊样式', detail: '按标记解释正文里的分段与富文本', checked: this.adaptSpecialStyle,
-            onChange: (enabled: boolean) => this.onAdaptSpecialStyleChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAdaptSpecialStyleChanged(enabled)) })
           MenuSettingSwitch({ title: '使用自定义中文分行', detail: '改后重新计算分页', checked: this.useZhLayout,
-            onChange: (enabled: boolean) => this.onUseZhLayoutChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseZhLayoutChanged(enabled)) })
           MenuSettingOption({ title: '护眼模式', detail: this.eyeProtectionSummary() })
             .onClick(() => this.openDetailSheet('护眼模式', '配置护眼模式、色温与日夜参数'))
           MenuSettingSection({ title: '翻页控制' })
@@ -2397,60 +2311,60 @@ export struct ReaderSettingsPage {
             maxValue: 1000,
             stepValue: 10,
             description: `当前阈值 ${this.pageTouchSlop}（0 = 系统默认值）`,
-            onChange: (value: number) => this.onPageTouchSlopChange(value)
+            onChange: (value: number) => this.onIntent(readerSettingsIntentPageTouchSlopChanged(value))
           })
           MenuSettingOption({
             title: '平板/横屏双页',
             detail: '选择单页、双页以及双页生效的屏幕形态',
             choices: this.getDetailChoices('平板/横屏双页'),
             selectedIndex: Math.max(0, ['0', '1', '2', '3'].indexOf(this.doubleHorizontalPage)),
-            onSelectChoice: (index: number) => this.onDoubleHorizontalPageChange(['0', '1', '2', '3'][index] ?? '0')
+            onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentDoubleHorizontalPageChanged(['0', '1', '2', '3'][index] ?? '0'))
           })
           MenuSettingOption({
             title: '进度条行为',
             detail: '设置拖动进度条的定位方式',
             choices: this.getDetailChoices('进度条行为'),
             selectedIndex: this.progressBehavior === 'chapter' ? 1 : 0,
-            onSelectChoice: (index: number) => this.onProgressBehaviorChange(index === 1 ? 'chapter' : 'page')
+            onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentProgressBehaviorChanged(index === 1 ? 'chapter' : 'page'))
           })
           MenuSettingSwitch({ title: '鼠标滚轮翻页', detail: '分页模式下用滚轮翻页', checked: this.mouseWheelPage,
-            onChange: (enabled: boolean) => this.onMouseWheelPageChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentMouseWheelPageChanged(enabled)) })
           MenuSettingSwitch({ title: '音量键翻页', detail: '按音量键切换页面', checked: this.volumeKeyPage,
-            onChange: (enabled: boolean) => this.onVolumeKeyPageChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentVolumeKeyPageChanged(enabled)) })
           MenuSettingSwitch({ title: '朗读时音量键翻页', detail: '朗读期间使用音量键翻页', checked: this.volumeKeyPageOnPlay,
-            onChange: (enabled: boolean) => this.onVolumeKeyPageOnPlayChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentVolumeKeyPageOnPlayChanged(enabled)) })
           MenuSettingSwitch({ title: '按键长按翻页', detail: '长按音量键连续翻页', checked: this.keyPageOnLongPress,
-            onChange: (enabled: boolean) => this.onKeyPageOnLongPressChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentKeyPageOnLongPressChanged(enabled)) })
           MenuSettingSwitch({ title: '下滑添加书签', detail: '下滑翻动当前页以添加或取消书签', checked: this.swipeToAddBookmark,
-            onChange: (enabled: boolean) => this.onSwipeToAddBookmarkChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSwipeToAddBookmarkChanged(enabled)) })
           MenuSettingOption({ title: '书签角标', detail: this.bookmarkBadgeImage.length > 0 ? '自定义图片' : '默认' })
             .onClick(() => this.openDetailSheet('书签角标', '选择书签角标图片或恢复默认'))
           MenuSettingSlider({
             title: '角标大小', value: this.bookmarkBadgeSize, minValue: 0, maxValue: 50,
-            onChange: (value: number) => this.onBookmarkBadgeSizeChange(value)
+            onChange: (value: number) => this.onIntent(readerSettingsIntentBookmarkBadgeSizeChanged(value))
           })
           MenuSettingSection({ title: '其他' })
           MenuSettingSwitch({ title: '滑动进度条时震动', detail: '拖动时提供触觉反馈', checked: this.sliderVibrator,
-            onChange: (enabled: boolean) => this.onSliderVibratorChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSliderVibratorChanged(enabled)) })
           // 上游 useNewTocSheet（ReadSettings.kt:37，默认 true）：开时目录/书籍信息在阅读页内开
           // Sheet，关时走全屏目录页（ReadBookViewModel.kt:190-207 的 openBookNavigation 二分支）。
           MenuSettingSwitch({
             title: '使用新版目录',
             detail: '开启时目录与书籍信息以底部弹层呈现，关闭时打开全屏目录页',
             checked: this.useNewTocSheet,
-            onChange: (enabled: boolean) => this.onUseNewTocSheetChange(enabled)
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseNewTocSheetChanged(enabled))
           })
           MenuSettingSlider({ title: '无规则匹配时章节分割字数', value: this.maxLengthWithNoToc, minValue: 3000, maxValue: 100000, stepValue: 100,
-            onChange: (value: number) => this.onMaxLengthWithNoTocChange(value) })
+            onChange: (value: number) => this.onIntent(readerSettingsIntentMaxLengthWithNoTocChanged(value)) })
           MenuSettingSwitch({ title: '选择文本时震动', detail: '选择正文时提供触觉反馈', checked: this.selectVibrator,
-            onChange: (enabled: boolean) => this.onSelectVibratorChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSelectVibratorChanged(enabled)) })
           MenuSettingSwitch({ title: '自动换源', detail: '当前书源失效时尝试其它书源', checked: this.autoChangeSource,
-            onChange: (enabled: boolean) => this.onAutoChangeSourceChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAutoChangeSourceChanged(enabled)) })
           MenuSettingSwitch({ title: '换源按钮默认弹出整书换源', detail: '反之则默认弹出单章换源', checked: this.defaultSourceChangeAll,
-            onChange: (enabled: boolean) => this.onDefaultSourceChangeAllChange(enabled) })
-          MenuSettingSwitch({ title: '主题模式切换提醒', detail: '根据环境光提醒切换浅色/深色模式', checked: this.autoSuggestDayNight, onChange: (enabled: boolean) => this.onAutoSuggestDayNightChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDefaultSourceChangeAllChanged(enabled)) })
+          MenuSettingSwitch({ title: '主题模式切换提醒', detail: '根据环境光提醒切换浅色/深色模式', checked: this.autoSuggestDayNight, onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAutoSuggestDayNightChanged(enabled)) })
           MenuSettingSwitch({ title: '阅读锚点', detail: '跳转章节两次及以上后可返回原阅读位置', checked: this.readingAnchorEnabled,
-            onChange: (enabled: boolean) => this.onReadingAnchorEnabledChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadingAnchorEnabledChanged(enabled)) })
           // 上游 readAloudDetachReminderEnabled（PreferKey.kt:122，默认 false）：
           // 开启时朗读位置离开当前页会显示「回到朗读位置」悬浮条；关闭时手动翻页后朗读跟随新页面
           // （ReadBook.kt:1031-1069 的 prepareManualNavigation / followReadAloudAfterManualNavigation）。
@@ -2458,13 +2372,13 @@ export struct ReaderSettingsPage {
             title: '朗读脱离提示',
             detail: '开启时朗读位置离开当前页会显示「回到朗读位置」悬浮条；关闭时手动翻页后朗读跟随新页面',
             checked: this.readAloudDetachReminderEnabled,
-            onChange: (enabled: boolean) => this.onReadAloudDetachReminderEnabledChange(enabled)
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadAloudDetachReminderEnabledChanged(enabled))
           })
           MenuSettingSwitch({ title: '长按选择文本', detail: '长按正文显示选择菜单', checked: this.selectText,
-            onChange: (enabled: boolean) => this.onSelectTextChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSelectTextChanged(enabled)) })
           MenuSettingSwitch({ title: '禁用滚动点击动画', detail: '关闭滚动翻页过渡动画',
             checked: this.noAnimScrollPage,
-            onChange: (enabled: boolean) => this.onNoAnimScrollPageChange(enabled) })
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentNoAnimScrollPageChanged(enabled)) })
           // 上游 enable_optimize_render（MoreConfigSheet.kt:429 checked = preferences.optimizeRender，
           // ReadConfigScreen.kt:390 应用级页也有同一项）：写 PreferKey.kt:211 的 optimizeRender，默认 false。
           // 上游消费点只有 LegacyReaderPaginationStyleFactory.kt:49 的 linearText；本地 SDK 的
@@ -2472,17 +2386,17 @@ export struct ReaderSettingsPage {
           MenuSettingSwitch({
             title: '启用绘制优化',
             checked: this.optimizeRender,
-            onChange: (enabled: boolean) => this.onOptimizeRenderChange(enabled)
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentOptimizeRenderChanged(enabled))
           })
           MenuSettingOption({
             title: '点击图片行为',
             detail: '选择正文图片的点击行为',
             choices: this.getDetailChoices('点击图片行为'),
             selectedIndex: Math.max(0, ['0', '1', '2', '3', '4'].indexOf(this.clickImageBehavior)),
-            onSelectChoice: (index: number) => this.onClickImageBehaviorChange(index.toString())
+            onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentClickImageBehaviorChanged(index.toString()))
           })
           MenuSettingOption({ title: '点击区域设置', detail: '设置屏幕各区域的触摸动作' }).onClick(() => this.openDetailSheet('点击区域设置', '配置九宫格点按动作，并应用到阅读界面。'))
-          MenuSettingSwitch({ title: '禁用返回键', detail: '阻止阅读时返回键退出', checked: this.disableReturnKey, onChange: (enabled: boolean) => this.onDisableReturnKeyChange(enabled) })
+          MenuSettingSwitch({ title: '禁用返回键', detail: '阻止阅读时返回键退出', checked: this.disableReturnKey, onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDisableReturnKeyChanged(enabled)) })
           MenuSettingOption({ title: '自定义翻页按键', detail: this.getPageKeysLabel() }).onClick(() => this.openDetailSheet('自定义翻页按键', '录制物理按键作为上一页/下一页'))
           MenuSettingOption({ title: '编辑选择菜单', detail: '配置文本选择后的操作' }).onClick(() => this.openDetailSheet('编辑选择菜单', '排序、分组与图标开关，保存后随备份同步'))
           // 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）：打开当前章源网页时，
@@ -2494,21 +2408,21 @@ export struct ReaderSettingsPage {
             title: '在浏览器打开',
             detail: '点击章节名时用系统浏览器打开源网页',
             checked: this.readUrlInBrowser,
-            onChange: (enabled: boolean) => this.onReadUrlInBrowserChange(enabled)
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentReadUrlInBrowserChanged(enabled))
           })
           // 「展示顶部工具栏附加区域」上游 showReadTitleAddition（ReadSettings.kt:55，默认 true）：
           // 上游只有字段与设置界面（MoreConfigSheet.kt:458 / ReadConfigScreen.kt:418）、没有渲染消费点，本地只落库。
           MenuSettingSwitch({
             title: '展示顶部工具栏附加区域',
             checked: this.showReadTitleAddition,
-            onChange: (enabled: boolean) => this.onShowReadTitleAdditionChange(enabled)
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentShowReadTitleAdditionChanged(enabled))
           })
           // 「展示菜单项图标」上游 showMenuIcon（ReadSettings.kt:119，默认 false）：
           // 消费点 ReadBookMenuBarFloating.kt:174-186 的 OverflowDropdownMenu，本地对应「更多」网格面板的图标。
           MenuSettingSwitch({
             title: '展示菜单项图标', detail: '在「更多」面板中显示每项图标',
             checked: this.showMenuIcon,
-            onChange: (enabled: boolean) => this.onShowMenuIconChange(enabled)
+            onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentShowMenuIconChanged(enabled))
           })
         }.width('100%').padding({ left: 14, right: 14, bottom: 12 })
         // 批4：更多页内容高记到页签 3。
@@ -2535,7 +2449,7 @@ export struct ReaderSettingsPage {
     const items: ReaderSelectionMenuItem[] = this.textMenuEntries.map(
       (item: ReaderTextMenuEntry): ReaderSelectionMenuItem => ({ id: item.id, title: item.title, group: item.group })
     );
-    this.onTextSelectMenuConfigChange(serializeReaderSelectionMenuConfig(items));
+    this.onIntent(readerSettingsIntentTextSelectMenuConfigChanged(serializeReaderSelectionMenuConfig(items)));
   }
 
   private getTextMenuEntries(group: number): ReaderTextMenuEntry[] {
@@ -2699,7 +2613,7 @@ export struct ReaderSettingsPage {
     }
     const columns = Number.parseInt(key, 10);
     if (!Number.isNaN(columns)) {
-      this.onThemeGridColumnsChange(columns);
+      this.onIntent(readerSettingsIntentThemeGridColumnsChanged(columns));
     }
   }
 
@@ -2714,7 +2628,7 @@ export struct ReaderSettingsPage {
 
   private onThemeCardTap(styleIndex: number): void {
     if (!this.themeManageMode) {
-      this.onPaperChange(styleIndex);
+      this.onIntent(readerSettingsIntentPaperChanged(styleIndex));
       return;
     }
     // 管理态下按「上游只允许选自建」处理：预设 5 份带锁，点它不选中。
@@ -2746,7 +2660,7 @@ export struct ReaderSettingsPage {
   private themeDeleteSelected(): void {
     const targets = this.themeSelected.slice().sort((left: number, right: number) => right - left);
     for (const index of targets) {
-      this.onRemoveBackgroundStyle(index);
+      this.onIntent(readerSettingsIntentRemoveBackgroundStyle(index));
     }
     this.themeSelected = [];
     this.themeManageMode = false;
@@ -2759,11 +2673,11 @@ export struct ReaderSettingsPage {
     if (toTop) {
       // 从大到小依次前移，最后一次落在自建区首位。
       for (const index of targets) {
-        this.onMoveBackgroundStyle(index, READER_STYLE_PRESET_COUNT);
+        this.onIntent(readerSettingsIntentMoveBackgroundStyle(index, READER_STYLE_PRESET_COUNT));
       }
     } else {
       for (const index of targets) {
-        this.onMoveBackgroundStyle(index, this.backgroundStyles.length - 1);
+        this.onIntent(readerSettingsIntentMoveBackgroundStyle(index, this.backgroundStyles.length - 1));
       }
     }
     this.themeSelected = [];
@@ -2777,13 +2691,13 @@ export struct ReaderSettingsPage {
       .map((index: number) => this.backgroundStyles[index])
       .filter((style: ReaderBackgroundStyle | undefined) => style !== undefined);
     if (picked.length === 0) {
-      this.onUnavailableAction('先选中要导出的样式');
+      this.onIntent(readerSettingsIntentUnavailableAction('先选中要导出的样式'));
       return;
     }
     const rows: string[] = picked.map((style: ReaderBackgroundStyle) =>
       `${style.name} | ${style.dayColor} | ${style.nightColor}`);
     const header: string = `已导出 ${picked.length} 份样式：`;
-    this.onUnavailableAction(header + '\n' + rows.join('\n'));
+    this.onIntent(readerSettingsIntentUnavailableAction(header + '\n' + rows.join('\n')));
   }
 
   private exitThemeManage(): void {
@@ -2905,10 +2819,10 @@ export struct ReaderSettingsPage {
 
   /** 标题字重选档：细体 300 / 常规 400 / 粗体 900；自定义档沿用当前值或退到 900。 */
   private onTitleWeightChoice(index: number): void {
-    if (index === 0) { this.onTitleBoldChange(300); }
-    else if (index === 1) { this.onTitleBoldChange(400); }
-    else if (index === 2) { this.onTitleBoldChange(900); }
-    else if (this.getTitleWeightIndex() !== 3) { this.onTitleBoldChange(900); }
+    if (index === 0) { this.onIntent(readerSettingsIntentTitleBoldChanged(300)); }
+    else if (index === 1) { this.onIntent(readerSettingsIntentTitleBoldChanged(400)); }
+    else if (index === 2) { this.onIntent(readerSettingsIntentTitleBoldChanged(900)); }
+    else if (this.getTitleWeightIndex() !== 3) { this.onIntent(readerSettingsIntentTitleBoldChanged(900)); }
   }
 
   /** 标题页「选择字体」入口：直接锁定 fontTarget 为 title，不走详情面板的 option 判定。 */
@@ -2950,13 +2864,13 @@ export struct ReaderSettingsPage {
 
   private setFontPathForCurrentTarget(path: string): void {
     if (this.fontTarget === 'title') {
-      this.onTitleFontChange(path);
+      this.onIntent(readerSettingsIntentTitleFontChanged(path));
     } else if (this.fontTarget === 'header') {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, { headerFont: path }));
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, { headerFont: path })));
     } else if (this.fontTarget === 'footer') {
-      this.onInfoSettingsChange(updateReaderInfoSettings(this.infoSettings, { footerFont: path }));
+      this.onIntent(readerSettingsIntentInfoSettingsChanged(updateReaderInfoSettings(this.infoSettings, { footerFont: path })));
     } else {
-      this.onTextFontChange(path);
+      this.onIntent(readerSettingsIntentTextFontChanged(path));
     }
   }
 
@@ -2973,34 +2887,34 @@ export struct ReaderSettingsPage {
 
   private async importReaderFontFile(): Promise<void> {
     const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问本地字体文件'); return; }
+    if (context === undefined) { this.onIntent(readerSettingsIntentUnavailableAction('无法访问本地字体文件')); return; }
     try {
       const imported = await appContainer().readerFont.importFont(context);
       if (imported === undefined) { return; }
       this.fontEntries = appContainer().readerFont.listFonts(context);
       appContainer().readerFont.resolveFamily(context, imported.path, this.systemTypefaces);
-      this.onUnavailableAction(`已导入字体：${imported.displayName}`);
+      this.onIntent(readerSettingsIntentUnavailableAction(`已导入字体：${imported.displayName}`));
     } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? error.message : '导入字体失败');
+      this.onIntent(readerSettingsIntentUnavailableAction(error instanceof Error ? error.message : '导入字体失败'));
     }
   }
 
   private async importReaderFontFolder(): Promise<void> {
     const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问本地字体文件'); return; }
+    if (context === undefined) { this.onIntent(readerSettingsIntentUnavailableAction('无法访问本地字体文件')); return; }
     try {
       const importedCount = await appContainer().readerFont.importFontFolder(context);
       this.fontEntries = appContainer().readerFont.listFonts(context);
-      this.onUnavailableAction(importedCount > 0
+      this.onIntent(readerSettingsIntentUnavailableAction(importedCount > 0
         ? `已导入 ${importedCount} 个字体文件`
-        : '所选目录没有 TTF 或 OTF 字体文件');
+        : '所选目录没有 TTF 或 OTF 字体文件'));
     } catch (_) {
-      this.onUnavailableAction('此设备不能选择字体目录，请改用“导入字体文件”');
+      this.onIntent(readerSettingsIntentUnavailableAction('此设备不能选择字体目录，请改用“导入字体文件”'));
     }
   }
 
   private chooseSystemTypeface(index: number): void {
-    this.onSystemTypefacesChange(index);
+    this.onIntent(readerSettingsIntentSystemTypefacesChanged(index));
     this.setFontPathForCurrentTarget('');
     this.returnToTypographyFromFontPicker();
   }
@@ -3009,7 +2923,7 @@ export struct ReaderSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || appContainer().readerFont.resolveFamily(context, font.path, this.systemTypefaces) ===
       appContainer().readerFont.systemTypefaceFamily(this.systemTypefaces)) {
-      this.onUnavailableAction('字体文件无法加载，请重新导入');
+      this.onIntent(readerSettingsIntentUnavailableAction('字体文件无法加载，请重新导入'));
       return;
     }
     this.setFontPathForCurrentTarget(font.path);
@@ -3161,9 +3075,9 @@ export struct ReaderSettingsPage {
         const minuteText = value.minute < 10 ? `0${value.minute}` : `${value.minute}`;
         const time = `${hourText}:${minuteText}`;
         if (isStart) {
-          this.onEyeProtectionStartTimeChange(time);
+          this.onIntent(readerSettingsIntentEyeProtectionStartTimeChanged(time));
         } else {
-          this.onEyeProtectionEndTimeChange(time);
+          this.onIntent(readerSettingsIntentEyeProtectionEndTimeChanged(time));
         }
       }
     });
@@ -3321,7 +3235,7 @@ export struct ReaderSettingsPage {
       else if (side === '左') { next.paddingLeft = value; }
       else { next.paddingRight = value; }
     }
-    this.onPaddingSettingsChange(next);
+    this.onIntent(readerSettingsIntentPaddingSettingsChanged(next));
   }
 
   private getInfoTipChoices(): string[] {
@@ -3383,13 +3297,13 @@ export struct ReaderSettingsPage {
                 title: '日间背景颜色',
                 selectedColor: this.bgType === 0 ? this.bgStr : '',
                 onPick: () => this.openColorPicker('日间背景颜色', this.bgType === 0 ? this.bgStr : '',
-                  (color: string) => this.onBackgroundColorChange(color, false))
+                  (color: string) => this.onIntent(readerSettingsIntentBackgroundColorChanged(color, false)))
               })
               MenuSettingPalette({
                 title: '夜间背景颜色',
                 selectedColor: this.bgTypeNight === 0 ? this.bgStrNight : '',
                 onPick: () => this.openColorPicker('夜间背景颜色', this.bgTypeNight === 0 ? this.bgStrNight : '',
-                  (color: string) => this.onBackgroundColorChange(color, true))
+                  (color: string) => this.onIntent(readerSettingsIntentBackgroundColorChanged(color, true)))
               })
               this.BackgroundImageRow('日间背景图片', false)
               this.BackgroundImageRow('夜间背景图片', true)
@@ -3399,43 +3313,43 @@ export struct ReaderSettingsPage {
                 minValue: 0,
                 maxValue: 100,
                 stepValue: 5,
-                onChange: (value: number) => this.onBgAlphaChange(value)
+                onChange: (value: number) => this.onIntent(readerSettingsIntentBgAlphaChanged(value))
               })
               MenuSettingSwitch({
                 title: '日间深色状态栏图标',
                 detail: '状态栏图标改用深色，浅色背景更清楚',
                 checked: this.darkStatusIcon,
-                onChange: (enabled: boolean) => this.onDarkStatusIconChange(enabled, false)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDarkStatusIconChanged(enabled, false))
               })
               MenuSettingSwitch({
                 title: '夜间深色状态栏图标',
                 detail: '状态栏图标改用深色，浅色背景更清楚',
                 checked: this.darkStatusIconNight,
-                onChange: (enabled: boolean) => this.onDarkStatusIconChange(enabled, true)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDarkStatusIconChanged(enabled, true))
               })
               MenuSettingPalette({
                 title: '日间文字颜色',
                 selectedColor: this.textColor,
                 onPick: () => this.openColorPicker('日间文字颜色', this.textColor,
-                  (color: string) => this.onTextColorChange(color, false))
+                  (color: string) => this.onIntent(readerSettingsIntentTextColorChanged(color, false)))
               })
               MenuSettingPalette({
                 title: '夜间文字颜色',
                 selectedColor: this.textColorNight,
                 onPick: () => this.openColorPicker('夜间文字颜色', this.textColorNight,
-                  (color: string) => this.onTextColorChange(color, true))
+                  (color: string) => this.onIntent(readerSettingsIntentTextColorChanged(color, true)))
               })
               MenuSettingPalette({
                 title: '日间强调色',
                 selectedColor: this.textAccentColor,
                 onPick: () => this.openColorPicker('日间强调色', this.textAccentColor,
-                  (color: string) => this.onTextAccentColorChange(color, false))
+                  (color: string) => this.onIntent(readerSettingsIntentTextAccentColorChanged(color, false)))
               })
               MenuSettingPalette({
                 title: '夜间强调色',
                 selectedColor: this.textAccentColorNight,
                 onPick: () => this.openColorPicker('夜间强调色', this.textAccentColorNight,
-                  (color: string) => this.onTextAccentColorChange(color, true))
+                  (color: string) => this.onIntent(readerSettingsIntentTextAccentColorChanged(color, true)))
               })
               Text('强调色用于链接、搜索结果与朗读中的段落；背景透明度只作用于背景图片。')
                 .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').padding(10)
@@ -3467,8 +3381,8 @@ export struct ReaderSettingsPage {
                 .width('100%').padding({ top: 11, bottom: 11 })
                 .backgroundColor(this.themeColorAccent).borderRadius(10)
                 .onClick(() => {
-                  this.onUpdateBackgroundStyle(this.editingStyleIndex, this.editingStyleName,
-                    this.editingStyleDayColor, this.editingStyleNightColor);
+                  this.onIntent(readerSettingsIntentUpdateBackgroundStyle(this.editingStyleIndex, this.editingStyleName,
+                    this.editingStyleDayColor, this.editingStyleNightColor));
                   this.detailSheetVisible = false;
                 })
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
@@ -3645,7 +3559,7 @@ export struct ReaderSettingsPage {
             Column() {
               MenuSettingSwitch({
                 title: '斜体', detail: '正文使用斜体字形', checked: this.textItalic,
-                onChange: (enabled: boolean) => this.onTextItalicChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextItalicChanged(enabled))
               })
               Column() {
                 Text('字重').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).width('100%').margin({ bottom: 8 })
@@ -3654,13 +3568,13 @@ export struct ReaderSettingsPage {
                     Text(label).fontSize(LABEL_SMALL).fontColor(this.textBold === (READER_BODY_WEIGHT_VALUES[index] ?? 500) ? this.rsetSelectedText : this.rsetTextTertiary)
                       .layoutWeight(1).textAlign(TextAlign.Center).padding(8)
                       .backgroundColor(this.textBold === (READER_BODY_WEIGHT_VALUES[index] ?? 500) ? this.rsetSelectedBg : this.rsetChipBg).borderRadius(8)
-                      .margin({ right: 4 }).onClick(() => this.onTextBoldChange(READER_BODY_WEIGHT_VALUES[index] ?? 500))
+                      .margin({ right: 4 }).onClick(() => this.onIntent(readerSettingsIntentTextBoldChanged(READER_BODY_WEIGHT_VALUES[index] ?? 500)))
                   }, (label: string) => label)
                 }.width('100%')
               }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
               MenuSettingSwitch({
                 title: '文字阴影', detail: '为正文绘制阴影', checked: this.textShadow,
-                onChange: (enabled: boolean) => this.onTextShadowChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextShadowChanged(enabled))
               })
               if (this.textShadow) {
                 MenuSettingPalette({
@@ -3668,14 +3582,14 @@ export struct ReaderSettingsPage {
                   selectedColor: this.readerNightMode ? this.textShadowColorN : this.textShadowColor,
                   onPick: () => this.openColorPicker(this.readerNightMode ? '夜间阴影颜色' : '日间阴影颜色',
                     this.readerNightMode ? this.textShadowColorN : this.textShadowColor,
-                    (color: string) => this.onTextShadowColorChange(color, this.readerNightMode))
+                    (color: string) => this.onIntent(readerSettingsIntentTextShadowColorChanged(color, this.readerNightMode)))
                 })
                 MenuSettingSlider({ title: '阴影半径', value: this.shadowRadius, minValue: 0, maxValue: 100,
-                  onChange: (value: number) => this.onShadowRadiusChange(value) })
+                  onChange: (value: number) => this.onIntent(readerSettingsIntentShadowRadiusChanged(value)) })
                 MenuSettingSlider({ title: '阴影横向偏移', value: this.shadowDx, minValue: -50, maxValue: 50,
-                  onChange: (value: number) => this.onShadowDxChange(value) })
+                  onChange: (value: number) => this.onIntent(readerSettingsIntentShadowDxChanged(value)) })
                 MenuSettingSlider({ title: '阴影纵向偏移', value: this.shadowDy, minValue: -50, maxValue: 50,
-                  onChange: (value: number) => this.onShadowDyChange(value) })
+                  onChange: (value: number) => this.onIntent(readerSettingsIntentShadowDyChanged(value)) })
               }
               // 下划线细调搬进独立面板（上游 UnderlineConfigSheet.kt），这里只留入口。
               MenuSettingOption({
@@ -3690,40 +3604,40 @@ export struct ReaderSettingsPage {
             Column() {
               MenuSettingSwitch({
                 title: '文字下划线', detail: '对每行正文添加下划线', checked: this.underline,
-                onChange: (enabled: boolean) => this.onUnderlineChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUnderlineChanged(enabled))
               })
               MenuSettingPalette({
                 title: this.readerNightMode ? '夜间下划线颜色' : '日间下划线颜色',
                 selectedColor: this.readerNightMode ? this.underlineColorNight : this.underlineColor,
                 onPick: () => this.openColorPicker(this.readerNightMode ? '夜间下划线颜色' : '日间下划线颜色',
                   this.readerNightMode ? this.underlineColorNight : this.underlineColor,
-                  (color: string) => this.onUnderlineColorChange(color, this.readerNightMode))
+                  (color: string) => this.onIntent(readerSettingsIntentUnderlineColorChanged(color, this.readerNightMode)))
               })
               MenuSettingSwitch({
                 title: '虚线下划线', detail: '将正文下划线显示为虚线', checked: this.dottedLine,
-                onChange: (enabled: boolean) => this.onDottedLineChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDottedLineChanged(enabled))
               })
               MenuSettingSwitch({
                 title: '撑满整行', detail: '下划线延伸到页面左右边距',
                 checked: this.underlineExtend,
-                onChange: (enabled: boolean) => this.onUnderlineExtendChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUnderlineExtendChanged(enabled))
               })
               MenuSettingSwitch({
                 title: '总是使用下划线表示强调文本',
                 detail: '朗读中与搜索命中的行整行画一条下划线',
                 checked: this.useUnderline,
-                onChange: (enabled: boolean) => this.onUseUnderlineChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseUnderlineChanged(enabled))
               })
               MenuSettingSlider({ title: '线段高度', value: this.underlineHeight, minValue: 0, maxValue: 20,
-                onChange: (value: number) => this.onUnderlineHeightChange(value) })
+                onChange: (value: number) => this.onIntent(readerSettingsIntentUnderlineHeightChanged(value)) })
               MenuSettingSlider({ title: '离字间距', value: this.underlinePadding, minValue: 0, maxValue: 20,
-                onChange: (value: number) => this.onUnderlinePaddingChange(value) })
+                onChange: (value: number) => this.onIntent(readerSettingsIntentUnderlinePaddingChanged(value)) })
               Text('下划虚线').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
                 .width('100%').textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
               MenuSettingSlider({ title: '实线段长', value: this.dottedBase, minValue: 0, maxValue: 20,
-                onChange: (value: number) => this.onDottedBaseChange(value) })
+                onChange: (value: number) => this.onIntent(readerSettingsIntentDottedBaseChanged(value)) })
               MenuSettingSlider({ title: '空隙长度', value: this.dottedRatio, minValue: 0, maxValue: 20,
-                onChange: (value: number) => this.onDottedRatioChange(value) })
+                onChange: (value: number) => this.onIntent(readerSettingsIntentDottedRatioChanged(value)) })
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).height(440).scrollBar(BarState.Off)
         } else if (this.detailSheetTitle === '文字对齐') {
@@ -3732,13 +3646,13 @@ export struct ReaderSettingsPage {
               title: '两端对齐',
               detail: '将换行行的文字间距拉伸至正文宽度',
               checked: this.textFullJustify,
-              onChange: (enabled: boolean) => this.onTextFullJustifyChange(enabled)
+              onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextFullJustifyChanged(enabled))
             })
             MenuSettingSwitch({
               title: '底部对齐',
               detail: '将适量的页底留白分配到各行之间',
               checked: this.textBottomJustify,
-              onChange: (enabled: boolean) => this.onTextBottomJustifyChange(enabled)
+              onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextBottomJustifyChanged(enabled))
             })
             Text('设置会立即保存并应用。两端对齐改变行内间距；底部对齐只移动本页文字，不改章节位置。')
               .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').padding(12)
@@ -3749,12 +3663,12 @@ export struct ReaderSettingsPage {
               MenuSettingSwitch({
                 title: '展开文字菜单', detail: '折叠菜单项是否与一级菜单同排展开',
                 checked: this.expandTextMenu,
-                onChange: (enabled: boolean) => this.onExpandTextMenuChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentExpandTextMenuChanged(enabled))
               })
               MenuSettingSwitch({
                 title: '显示菜单图标', detail: '在文字菜单操作项旁显示图标',
                 checked: this.showSelectMenuIcon,
-                onChange: (enabled: boolean) => this.onShowSelectMenuIconChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentShowSelectMenuIconChanged(enabled))
               })
               Row() {
                 Text('主菜单').fontSize(LABEL_MEDIUM).fontColor(this.rsetTextPrimary).layoutWeight(1)
@@ -3953,7 +3867,7 @@ export struct ReaderSettingsPage {
                   const nextActions: string[] = this.clickRegionActions.map((current: string, index: number) =>
                     index === this.selectedClickRegionIndex ? action : current
                   );
-                  this.onClickRegionActionsChange(nextActions);
+                  this.onIntent(readerSettingsIntentClickRegionActionsChanged(nextActions));
                 })
               }, (action: string) => action)
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
@@ -3983,8 +3897,8 @@ export struct ReaderSettingsPage {
                 Text('确定').fontSize(LABEL_MEDIUM).fontColor(this.rsetSelectedText).padding({ left: 20, right: 20, top: 10, bottom: 10 })
                   .backgroundColor(this.rsetAccent).borderRadius(18)
                   .onClick(() => {
-                    this.onPrevKeysChange(this.previousPageKeys);
-                    this.onNextKeysChange(this.nextPageKeys);
+                    this.onIntent(readerSettingsIntentPrevKeysChanged(this.previousPageKeys));
+                    this.onIntent(readerSettingsIntentNextKeysChanged(this.nextPageKeys));
                     this.detailSheetVisible = false;
                   })
               }.width('100%')
@@ -3996,22 +3910,22 @@ export struct ReaderSettingsPage {
               MenuSettingSwitch({
                 title: '启用护眼模式', detail: '使用暖色调降低蓝光',
                 checked: this.eyeProtectionEnabled,
-                onChange: (enabled: boolean) => this.onEyeProtectionEnabledChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentEyeProtectionEnabledChanged(enabled))
               })
               MenuSettingSwitch({
                 title: '深色模式时自动开启', detail: '跟随阅读界面的深色/浅色模式自动切换',
                 checked: this.eyeProtectionAutoNight,
-                onChange: (enabled: boolean) => this.onEyeProtectionAutoNightChange(enabled)
+                onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentEyeProtectionAutoNightChanged(enabled))
               })
               if (this.eyeProtectionEnabled || this.eyeProtectionAutoNight) {
                 MenuSettingSlider({
                   title: '护眼强度', value: this.eyeProtectionIntensity, minValue: 0, maxValue: 100,
-                  onChange: (value: number) => this.onEyeProtectionIntensityChange(value)
+                  onChange: (value: number) => this.onIntent(readerSettingsIntentEyeProtectionIntensityChanged(value))
                 })
                 MenuSettingSwitch({
                   title: '定时开启', detail: '仅在设定的时间段内生效',
                   checked: this.eyeProtectionSchedule,
-                  onChange: (enabled: boolean) => this.onEyeProtectionScheduleChange(enabled)
+                  onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentEyeProtectionScheduleChanged(enabled))
                 })
                 if (this.eyeProtectionSchedule) {
                   Row() {
@@ -4057,14 +3971,14 @@ export struct ReaderSettingsPage {
               Blank()
             }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
             MenuSettingOption({ title: '选择书签角标图片', detail: '使用本地图片作为阅读页角标' })
-              .onClick(() => this.onPickBookmarkBadgeImage())
+              .onClick(() => this.onIntent(readerSettingsIntentPickBookmarkBadgeImage()))
             if (this.bookmarkBadgeImage.length > 0) {
               MenuSettingOption({ title: '恢复默认', detail: '移除自定义角标图片' })
-                .onClick(() => this.onResetBookmarkBadgeImage())
+                .onClick(() => this.onIntent(readerSettingsIntentResetBookmarkBadgeImage()))
             }
             MenuSettingSlider({
               title: '角标大小（dp）', value: this.bookmarkBadgeSize, minValue: 0, maxValue: 50,
-              onChange: (value: number) => this.onBookmarkBadgeSizeChange(value)
+              onChange: (value: number) => this.onIntent(readerSettingsIntentBookmarkBadgeSizeChanged(value))
             })
             Text('角标大小会立即保存并应用到阅读页右上角；0 表示不显示角标。自定义图片保存在应用内，可随时恢复默认。')
               .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%').padding(12)
@@ -4102,7 +4016,7 @@ export struct ReaderSettingsPage {
               .width('100%').selectedColor(this.themeColorAccent).trackColor(this.rsetTrack).blockColor(this.themeColorAccent)
               .onChange((value: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-                  this.onParagraphIndentCountChange(Math.max(0, Math.min(4, Math.round(value))));
+                  this.onIntent(readerSettingsIntentParagraphIndentCountChanged(Math.max(0, Math.min(4, Math.round(value)))));
                 }
               })
             Row() {
@@ -4113,7 +4027,7 @@ export struct ReaderSettingsPage {
               .width('100%').selectedColor(this.themeColorAccent).trackColor(this.rsetTrack).blockColor(this.themeColorAccent)
               .onChange((value: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-                  this.onLetterSpacingChange((Math.round(value) - 50) / 100);
+                  this.onIntent(readerSettingsIntentLetterSpacingChanged((Math.round(value) - 50) / 100));
                 }
               })
             Row() {
@@ -4124,7 +4038,7 @@ export struct ReaderSettingsPage {
               .width('100%').selectedColor(this.themeColorAccent).trackColor(this.rsetTrack).blockColor(this.themeColorAccent)
               .onChange((value: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-                  this.onParagraphSpacingChange(Math.max(0, Math.min(20, Math.round(value))));
+                  this.onIntent(readerSettingsIntentParagraphSpacingChanged(Math.max(0, Math.min(20, Math.round(value)))));
                 }
               })
             Row() {
@@ -4135,7 +4049,7 @@ export struct ReaderSettingsPage {
               .width('100%').selectedColor(this.themeColorAccent).trackColor(this.rsetTrack).blockColor(this.themeColorAccent)
               .onChange((value: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-                  this.onLineSpacingChange(Math.max(0, Math.min(20, Math.round(value))));
+                  this.onIntent(readerSettingsIntentLineSpacingChanged(Math.max(0, Math.min(20, Math.round(value)))));
                 }
               })
           }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
@@ -4364,9 +4278,9 @@ export struct ReaderSettingsPage {
             .onClick(() => this.bottomActionConfigVisible = false)
           Text('保存').fontSize(LABEL_MEDIUM).fontColor(this.rsetAccent)
             .onClick(() => {
-              this.onBottomActionsChange(this.draftBottomActions.map(
+              this.onIntent(readerSettingsIntentBottomActionsChanged(this.draftBottomActions.map(
                 (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
-              ));
+              )));
               this.bottomActionConfigVisible = false;
             })
         }.width('100%').padding({ left: 18, right: 18, bottom: 12 })
@@ -4509,7 +4423,7 @@ export struct ReaderSettingsPage {
       if (uri.length === 0) { return; }
       this.applyButtonCustomIcon(id, uri);
     } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? error.message : '选择图标失败');
+      this.onIntent(readerSettingsIntentUnavailableAction(error instanceof Error ? error.message : '选择图标失败'));
     }
   }
 
@@ -4546,7 +4460,7 @@ export struct ReaderSettingsPage {
     }
     const pieces: string[] = [];
     icons.forEach((value: string, key: string) => { pieces.push(`${key},${value}`); });
-    this.onTitleBarCustomIconsChange(pieces.join(';'));
+    this.onIntent(readerSettingsIntentTitleBarCustomIconsChanged(pieces.join(';')));
   }
 
   /** 关闭按钮配置面板：顶栏操作按钮与浮动图标共用一个 sheet，两个标志一起复位。 */
@@ -4576,9 +4490,9 @@ export struct ReaderSettingsPage {
                 (item: ReaderBottomActionConfig): ReaderBottomActionConfig => ({ id: item.id, enabled: item.enabled })
               );
               if (this.floatingIconConfigVisible) {
-                this.onFloatingIconsChange(saved);
+                this.onIntent(readerSettingsIntentFloatingIconsChanged(saved));
               } else {
-                this.onTopActionsChange(saved);
+                this.onIntent(readerSettingsIntentTopActionsChanged(saved));
               }
               this.closeButtonConfigSheet();
             })
