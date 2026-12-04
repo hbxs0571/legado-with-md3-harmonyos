@@ -10,16 +10,27 @@
 //   4. `DisposableEffect(show) { onDispose { viewModel.stopSearch() } }`：面板关闭即停搜。
 //   5. 只有 `show = true` 才收集数据流自动搜索（否则每次进编辑页都会触发全部书源搜索）。
 //
-// 本地落点：BookInfoPage（详情页换封面）与 BookInfoEditPage（编辑页换封面）共用本组件，
-// 搜索逻辑走 `ChangeCoverCoordinator.searchCovers`（并发 8、首项固定「默认封面」）。
-import { ChangeCoverCandidate, ChangeCoverCoordinator, CHANGE_COVER_DEFAULT_URL } from '../../bookSource/ChangeCoverCoordinator';
+// 本地落点：BookInfoPage（详情页换封面）与 BookInfoEditPage（编辑页换封面）共用本组件。
+// 状态与搜索全部在 `viewmodel/ChangeCoverViewModel`（批5 收敛），本组件只画 + 发 Intent：
+//   - `aboutToAppear` 发 `Open`（上游 `show = true` 开始收集 `dataFlow`）；
+//   - `aboutToDisappear` 发 `Dismiss`（上游 `onDispose { viewModel.stopSearch() }`）；
+//   - 右上按钮发 `ToggleSearch`（上游 `startOrStopSearch()`）；
+//   - 点候选发 `Select`（上游 `onSelect(item.coverUrl.orEmpty())`）。
 import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../../data/CoverAlbumRepository';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
 import { Book } from '../../model/Book';
 import { BookCover } from '../BookCover';
-import { realAuthorOf } from '../../data/BookExportSettings';
 import { AppGlyph } from '../AppGlyph';
 import { BODY_MEDIUM, LABEL_SMALL, TITLE_LARGE } from '../typography/TypographyTokens';
+import {
+  ChangeCoverIntent,
+  ChangeCoverItem,
+  ChangeCoverUiState,
+  changeCoverIntentDismiss,
+  changeCoverIntentSelect,
+  changeCoverIntentToggleSearch,
+  emptyChangeCoverUiState
+} from '../../domain/contract/ChangeCoverContract';
 
 /** 网格列间距 / 行间距，上游 `spacedBy(12.dp)`。 */
 const GRID_GAP: number = 12;
@@ -55,16 +66,21 @@ const COVER_HEIGHT_VP: number = 157;
 /**
  * 换封面面板内容。
  *
- * 只负责「画 + 搜索 + 选中回调」，面板容器（bottom sheet 外壳）由调用方提供：
+ * 只负责「画 + 发 Intent」，面板容器（bottom sheet 外壳）由调用方提供：
  * 上游 `AppModalBottomSheet` 在本地对应 `ReaderSheetShell` / 页面自绘 sheet，
  * 两个调用页各自已有外壳，组件本身不再套一层。
  */
 @Component
 export struct ChangeCoverSheet {
-  /** 书名（搜索关键词左半），上游 `name`。 */
-  @Prop bookName: string = '';
-  /** 作者（搜索关键词右半，会先去掉「作者：」前缀），上游 `author`。 */
-  @Prop author: string = '';
+  /**
+   * 面板状态（候选列表 + 搜索中），由宿主从 `ChangeCoverViewModel` 取来。
+   *
+   * 上游同一个 composable 直接读 `viewModel.dataFlow` / `viewModel.isSearching`；
+   * 本地按批5 统一范式收成一个 `@Prop state`，宿主负责订阅容器。
+   */
+  @Prop state: ChangeCoverUiState = emptyChangeCoverUiState();
+  /** 面板动作。上游 `onSelect` / `onDismissRequest` / `startOrStopSearch` 三个入口合并成一支 Intent。 */
+  onIntent: (intent: ChangeCoverIntent) => void = () => {};
   /** 夜间模式，用于内置默认封面的取色。 */
   @Prop isNight: boolean = false;
   /**
@@ -74,68 +90,23 @@ export struct ChangeCoverSheet {
    * 与书架、详情页同一份配置；本地对应 `CoverSettingsRepository.get()`，由调用页传下来。
    */
   @Prop coverSettings: CoverSettings = DEFAULT_COVER_SETTINGS;
-  /** 选中封面回调；默认封面项传回 `CHANGE_COVER_DEFAULT_URL`。 */
-  onSelect: (coverUrl: string) => void = () => {};
-  /** 搜索失败时提示，上游走 `AppLog` + toast，本地交给调用方的统一提示。 */
-  onMessage: (message: string) => void = () => {};
 
   @StorageProp('themeColorTextPrimary') private themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') private themeColorTextSecondary: string = '#4A4C55';
   @StorageProp('themeColorAccent') private themeColorAccent: string = '#3F5BD9';
 
-  @State private candidates: ChangeCoverCandidate[] = [];
-  @State private searching: boolean = false;
-
-  /** 搜索令牌：自增即作废在途结果，等价上游 `stopSearch()` 的协程取消。 */
-  private searchToken: number = 0;
-
-  aboutToAppear(): void {
-    // 上游只有 `show = true` 才自动搜索；本组件只在面板可见时被挂载，因此直接开搜。
-    this.runSearch();
-  }
-
+  /**
+   * 组件不在这里发 `Open`。
+   *
+   * 上游 `remember(show) { if (show) viewModel.dataFlow else flowOf(emptyList()) }` 的收集动作
+   * 会跑 `callbackFlow` 的开头（读库 → 不足两条自动开搜）。本地这一段的等价物是
+   * `ChangeCoverViewModel.open(context, name, author)`，由宿主在**打开面板之前**调用
+   * （它需要书名与作者两个参数，Intent 只有一个字符串槽，放不进 `Open`）。
+   * 若这里再发一次 `Open`，会重复读库并重复开搜，所以本组件只负责关闭时停搜。
+   */
   aboutToDisappear(): void {
     // 上游 `DisposableEffect(show) { onDispose { viewModel.stopSearch() } }`：关闭即停搜。
-    this.searchToken += 1;
-    this.searching = false;
-  }
-
-  /** 开始搜索；搜索中再点即停止（上游 `startOrStopSearch`）。 */
-  private runSearch(): void {
-    if (this.searching) {
-      this.searchToken += 1;
-      this.searching = false;
-      return;
-    }
-    this.searchToken += 1;
-    const token = this.searchToken;
-    this.searching = true;
-    this.candidates = [];
-    const name = this.bookName;
-    const author = realAuthorOf(this.author);
-    // 流式回填：上游 `ChangeCoverViewModel.kt:65-72` 每搜到一本就 trySend 一次，
-    // 界面立刻长出一项；本地书源数百个，等全部跑完才显示要几分钟。
-    ChangeCoverCoordinator.searchCovers(name, author, (list: ChangeCoverCandidate[]) => {
-      if (token !== this.searchToken) { return; }
-      this.candidates = list;
-    })
-      .then((list: ChangeCoverCandidate[]) => {
-        if (token !== this.searchToken) { return; }
-        this.candidates = list;
-        this.searching = false;
-      })
-      .catch(() => {
-        if (token !== this.searchToken) { return; }
-        this.searching = false;
-        this.onMessage('封面搜索失败');
-      });
-  }
-
-  /** 选中一项：默认封面走内置封面，其余直接回传 coverUrl（上游 `onSelect(item.coverUrl.orEmpty())`）。 */
-  private choose(coverUrl: string): void {
-    this.searchToken += 1;
-    this.searching = false;
-    this.onSelect(coverUrl);
+    this.onIntent(changeCoverIntentDismiss());
   }
 
   /**
@@ -146,11 +117,11 @@ export struct ChangeCoverSheet {
    * 「默认封面」项的 `coverUrl` 是 `use_default_cover` 哨兵，`BookCover.effectiveCoverUri`
    * 已经认识它（走相册内置封面、池空回落书本图标 + 书名），不需要在这里替换成别的地址。
    */
-  private candidateBook(candidate: ChangeCoverCandidate): Book {
+  private candidateBook(candidate: ChangeCoverItem): Book {
     return {
       id: '',
-      title: this.bookName,
-      author: this.author,
+      title: candidate.name,
+      author: candidate.author,
       category: '',
       lastChapter: '',
       progress: 0,
@@ -167,29 +138,29 @@ export struct ChangeCoverSheet {
         // 上游 endAction：搜索中是 MoreVert（more_menu），空闲是 Refresh（refresh）。
         Row() {
           AppGlyph({
-            name: this.searching ? 'more' : 'profileRefresh',
+            name: this.state.searching ? 'more' : 'profileRefresh',
             glyphSize: 20, tint: this.themeColorTextPrimary
           })
         }
           .width(ACTION_SIZE).height(ACTION_SIZE).justifyContent(FlexAlign.Center)
-          .accessibilityText(this.searching ? '更多菜单' : '重新搜索')
-          .onClick(() => this.runSearch())
+          .accessibilityText(this.state.searching ? '更多菜单' : '重新搜索')
+          .onClick(() => this.onIntent(changeCoverIntentToggleSearch()))
       }.width('100%').padding({ bottom: HEADER_BOTTOM })
 
-      if (this.searching) {
+      if (this.state.searching) {
         // 上游 `AppLinearProgressIndicator(Modifier.fillMaxWidth())` + `Spacer(12.dp)`。
         Progress({ value: 50, total: 100, type: ProgressType.Linear })
           .width('100%').height(PROGRESS_HEIGHT).color(this.themeColorAccent)
         Blank().height(HEADER_BOTTOM)
       }
 
-      if (this.candidates.length === 0) {
-        Text(this.searching ? '正在搜索封面…' : '没有搜到可用封面')
+      if (this.state.candidates.length === 0) {
+        Text(this.state.searching ? '正在搜索封面…' : '没有搜到可用封面')
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
           .width('100%').textAlign(TextAlign.Center).padding({ top: 32, bottom: 32 })
       } else {
         Grid() {
-          ForEach(this.candidates, (candidate: ChangeCoverCandidate) => {
+          ForEach(this.state.candidates, (candidate: ChangeCoverItem) => {
             GridItem() {
               Column({ space: 4 }) {
                 // 上游这里是 `CoilBookCover(name = item.name, author = item.author, path = item.coverUrl)`：
@@ -210,9 +181,9 @@ export struct ChangeCoverSheet {
                   .fontColor(this.themeColorTextSecondary).maxLines(2)
                   .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
               }.width('100%').padding(CARD_PADDING).borderRadius(CARD_RADIUS)
-                .onClick(() => this.choose(candidate.coverUrl))
+                .onClick(() => this.onIntent(changeCoverIntentSelect(candidate.coverUrl)))
             }
-          }, (candidate: ChangeCoverCandidate) => `${candidate.sourceUrl}-${candidate.coverUrl}`)
+          }, (candidate: ChangeCoverItem) => `${candidate.origin}-${candidate.coverUrl}`)
         }
         .columnsTemplate('1fr 1fr 1fr').columnsGap(GRID_GAP).rowsGap(GRID_GAP)
         .width('100%')

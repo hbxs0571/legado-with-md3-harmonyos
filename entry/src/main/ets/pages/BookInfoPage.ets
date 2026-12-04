@@ -27,6 +27,13 @@ import { SearchBookItem } from '../bookSource/SourceModels';
 // H2-1：换封面面板走公共组件，与编辑页共用同一份实现
 // （上游 `BookInfoScreen.kt:524` 与 `BookInfoEditScreen.kt:150` 调的是同一个 `ChangeCoverSheet`）。
 import { ChangeCoverSheet } from '../components/booksource/ChangeCoverSheet';
+// H2-1：换封面面板的状态与搜索在容器里（对齐上游 `ChangeCoverViewModel.kt` 186 行），
+// 页面只负责「把容器状态传给组件」+「处理容器发来的 Selected/Dismissed/Failed」。
+import { ChangeCoverViewModel } from '../viewmodel/ChangeCoverViewModel';
+import {
+  ChangeCoverEffect, ChangeCoverEffectKind, ChangeCoverIntent, ChangeCoverUiState,
+  emptyChangeCoverUiState
+} from '../domain/contract/ChangeCoverContract';
 // H2-6/H2-7/H2-8：网页书的下载文件清单与后缀三判据（对齐上游 `BookInfoWebFile`）。
 import { BookInfoWebFile, WebFileCoordinator } from '../bookSource/WebFileCoordinator';
 // H2-8：压缩包条目列举与按条目导入。
@@ -321,6 +328,10 @@ export struct BookInfoPage {
   @State photoPreviewVisible: boolean = false;
   /** H2-1：换封面面板是否打开（上游 `BookInfoSheet.CoverPicker`）。 */
   @State coverSheetVisible: boolean = false;
+  /** H2-1：换封面面板状态，由 `ChangeCoverViewModel` 推送（上游 `dataFlow` + `isSearching`）。 */
+  @State changeCoverState: ChangeCoverUiState = emptyChangeCoverUiState();
+  /** H2-1：换封面容器，页面 `aboutToAppear` 建、`aboutToDisappear` 释放。 */
+  private changeCoverModel: ChangeCoverViewModel | undefined = undefined;
   /** H3-5：全屏忙碌指示器（上游 `state.isBusy`）。 */
   @State isBusy: boolean = false;
   /** H3-1：编辑备注对话框是否打开。 */
@@ -385,6 +396,49 @@ export struct BookInfoPage {
     this.refreshHighlightedTags();
     this.scheduleRelatedBooksLoad();
     this.scheduleKnowledgeLoad();
+    this.bindChangeCoverModel();
+  }
+
+  /**
+   * H2-1：建换封面容器并绑两个 sink。
+   *
+   * 上游 `ChangeCoverSheet` 用 `koinViewModel(key = "cover-$name-$author")` 按书名作者取容器；
+   * 本地页面只可能给一本书换封面，所以页面级一个容器即可，
+   * 书名作者在 `openCoverSheet()` 时通过 `open(context, name, author)` 灌进去
+   * （对应上游 `LaunchedEffect(name, author) { viewModel.initData(name, author) }`）。
+   */
+  private bindChangeCoverModel(): void {
+    if (this.changeCoverModel !== undefined) { return; }
+    const model = new ChangeCoverViewModel(appContainer().searchBook);
+    model.bindStateSink((state: ChangeCoverUiState): void => {
+      this.changeCoverState = state;
+    });
+    model.bindEffectSink((effect: ChangeCoverEffect): void => {
+      this.onChangeCoverEffect(effect);
+    });
+    this.changeCoverModel = model;
+  }
+
+  /** H2-1：容器结果三支。 */
+  private onChangeCoverEffect(effect: ChangeCoverEffect): void {
+    if (effect.kind === ChangeCoverEffectKind.Selected) {
+      this.chooseCoverCandidate(effect.coverUrl);
+      return;
+    }
+    if (effect.kind === ChangeCoverEffectKind.Dismissed) {
+      this.coverSheetVisible = false;
+      return;
+    }
+    // Failed：上游 `.catch { AppLog.put("封面换源搜索出错\n...") }` 不弹提示，
+    // 失败原因已在日志面板里；这里只把状态回落到「未搜索」，界面自然显示空态文案。
+  }
+
+  /** H2-1：把面板动作转给容器（上游三个入口合并成一支 Intent）。 */
+  private onChangeCoverIntent(intent: ChangeCoverIntent): void {
+    const model = this.changeCoverModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.onIntent(context, intent);
   }
 
   /**
@@ -1041,6 +1095,16 @@ export struct BookInfoPage {
    */
   private openCoverSheet(): void {
     this.coverSheetVisible = true;
+    // 上游 `LaunchedEffect(name, author) { viewModel.initData(name, author) }` +
+    // `remember(show) { if (show) viewModel.dataFlow else flowOf(emptyList()) }`：
+    // 打开面板才把书名作者灌进容器并开始读库/自动搜索。
+    this.bindChangeCoverModel();
+    const model = this.changeCoverModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.open(context, this.book.title, this.book.author).catch((error: Object) => {
+      AppLog.put(`封面换源搜索出错\n${error instanceof Error ? error.message : String(error)}`);
+    });
   }
 
   /** H2-1：选中某个候选，回写封面并关面板（上游 `SelectCover -> updateCover`）。 */
@@ -3100,12 +3164,10 @@ export struct BookInfoPage {
       // 走公共组件，与编辑页 `BookInfoEditPage` 共用同一份实现
       // （上游 `BookInfoScreen.kt:524` 与 `BookInfoEditScreen.kt:150` 调的是同一个 composable）。
       ChangeCoverSheet({
-        bookName: this.book.title,
-        author: this.book.author,
+        state: this.changeCoverState,
+        onIntent: (intent: ChangeCoverIntent): void => this.onChangeCoverIntent(intent),
         isNight: this.isNight,
-        coverSettings: this.coverSettings,
-        onSelect: (coverUrl: string) => this.chooseCoverCandidate(coverUrl),
-        onMessage: (message: string) => this.onUnavailableAction(message)
+        coverSettings: this.coverSettings
       })
     } else if (this.logSheetVisible) {
       this.LogSheet()

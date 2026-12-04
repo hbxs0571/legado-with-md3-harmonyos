@@ -320,6 +320,13 @@ import { AppUpdateRepository, versionCompare, formatRateLimitReset, githubApiExc
 import { ExploreMainViewModel } from '../../../main/ets/viewmodel/ExploreMainViewModel';
 import { ExploreMainEffectKind, ExploreMainIntentKind, emptyExploreMainUiState, exploreMainIntentSelectSource, exploreMainIntentSelectKind, exploreMainIntentShowContent, exploreMainIntentRetryKinds, exploreMainEffectClearCategory } from '../../../main/ets/domain/contract/ExploreMainContract';
 import { OnLineImportViewModel, OnLineImportEffectKind, onLineImportEffect } from '../../../main/ets/viewmodel/OnLineImportViewModel';
+import { ChangeCoverViewModel } from '../../../main/ets/viewmodel/ChangeCoverViewModel';
+import {
+  ChangeCoverEffect, ChangeCoverEffectKind, ChangeCoverIntentKind, ChangeCoverUiStateModel,
+  emptyChangeCoverUiState, changeCoverIntentOpen, changeCoverIntentSelect,
+  changeCoverIntentToggleSearch, changeCoverIntentDismiss,
+  changeCoverEffectSelected, changeCoverEffectDismissed, changeCoverEffectFailed
+} from '../../../main/ets/domain/contract/ChangeCoverContract';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -1326,6 +1333,60 @@ export default function contractCompileTest() {
       explore.dispose();
 
       console.info('[ContractCompile] 批量导入容器护栏通过');
+    });
+
+    it('换封面容器可构造且意图派发对齐上游', 0, () => {
+      // 空状态：上游初值只有默认封面（本地 `emptyChangeCoverUiState()` 是空列表，
+      // 默认封面由 `open()`/`startSearch()` 补上，与上游 `defaultCover` 在 `trySend` 时才拼一致）。
+      const empty = emptyChangeCoverUiState();
+      expect(empty.candidates.length).assertEqual(0);
+      expect(empty.searching).assertEqual(false);
+
+      // clone 深拷贝：改副本不影响原对象（候选是对象数组，浅拷贝会串改）。
+      const model = new ChangeCoverUiStateModel();
+      model.candidates = [{ coverUrl: 'a', name: 'n', author: 'x', origin: 'o', originName: 's' }];
+      model.searching = true;
+      const copy = model.clone();
+      copy.candidates[0].coverUrl = 'b';
+      copy.searching = false;
+      expect(model.candidates[0].coverUrl).assertEqual('a');
+      expect(model.searching).assertEqual(true);
+
+      // 四支 Intent 工厂的槽位。
+      expect(changeCoverIntentOpen().kind).assertEqual(ChangeCoverIntentKind.Open);
+      expect(changeCoverIntentSelect('u').textValue).assertEqual('u');
+      expect(changeCoverIntentToggleSearch().kind).assertEqual(ChangeCoverIntentKind.ToggleSearch);
+      expect(changeCoverIntentDismiss().kind).assertEqual(ChangeCoverIntentKind.Dismiss);
+
+      // 三支 Effect 工厂的载荷。
+      expect(changeCoverEffectSelected('u').coverUrl).assertEqual('u');
+      expect(changeCoverEffectDismissed().kind).assertEqual(ChangeCoverEffectKind.Dismissed);
+      expect(changeCoverEffectFailed('坏了').message).assertEqual('坏了');
+
+      // 容器初始状态 + 空书名时 prepare 直接返回（上游 `if (name.length === 0) return`）。
+      const vm = new ChangeCoverViewModel(appContainer().searchBook);
+      expect(vm.currentState().candidates.length).assertEqual(0);
+      expect(vm.currentState().searching).assertEqual(false);
+
+      // 关闭面板：发 Dismissed Effect 并停搜。
+      let dismissed: boolean = false;
+      vm.bindEffectSink((effect: ChangeCoverEffect): void => {
+        if (effect.kind === ChangeCoverEffectKind.Dismissed) { dismissed = true; }
+      });
+      vm.onIntent(appContext(), changeCoverIntentDismiss());
+      expect(dismissed).assertEqual(true);
+      expect(vm.currentState().searching).assertEqual(false);
+
+      // 选中封面：发 Selected Effect 带回 coverUrl。
+      let selected: string = '';
+      vm.bindEffectSink((effect: ChangeCoverEffect): void => {
+        if (effect.kind === ChangeCoverEffectKind.Selected) { selected = effect.coverUrl; }
+      });
+      vm.onIntent(appContext(), changeCoverIntentSelect('use_default_cover'));
+      expect(selected).assertEqual('use_default_cover');
+
+      vm.dispose();
+      console.info('[ContractCompile] 换封面容器护栏通过');
     });
   });
 }

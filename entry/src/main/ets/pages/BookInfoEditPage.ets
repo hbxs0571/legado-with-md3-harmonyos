@@ -15,6 +15,15 @@ import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD, SPACE_8, SPACE_12, SPACE_16 } from '../components/UiTokens';
 import { BODY_MEDIUM, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TYPE_SCALE_BODY_LARGE } from '../components/typography/TypographyTokens';
 import { ChangeCoverSheet } from '../components/booksource/ChangeCoverSheet';
+// B-9：换封面面板的状态与搜索在容器里（对齐上游 `ChangeCoverViewModel.kt` 186 行），
+// 页面只负责「把容器状态传给组件」+「处理容器发来的 Selected/Dismissed」。
+import { ChangeCoverViewModel } from '../viewmodel/ChangeCoverViewModel';
+import {
+  ChangeCoverEffect, ChangeCoverEffectKind, ChangeCoverIntent, ChangeCoverUiState,
+  emptyChangeCoverUiState
+} from '../domain/contract/ChangeCoverContract';
+import { appContainer } from '../di/AppContainer';
+import { AppLog } from '../lib/AppLog';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { UiHaptics } from '../data/UiHaptics';
 import { curves, window } from '@kit.ArkUI';
@@ -156,6 +165,10 @@ export struct BookInfoEditPage {
   @State private saving: boolean = false;
   /** 换封面面板（B-9）：上游 `showChangeCoverSheet`，点「刷新封面」打开。 */
   @State private changeCoverVisible: boolean = false;
+  /** 换封面面板状态，由 `ChangeCoverViewModel` 推送（上游 `dataFlow` + `isSearching`）。 */
+  @State private changeCoverState: ChangeCoverUiState = emptyChangeCoverUiState();
+  /** 换封面容器，页面 `aboutToAppear` 建、`aboutToDisappear` 释放。 */
+  private changeCoverModel: ChangeCoverViewModel | undefined = undefined;
 
   /** 顶栏随滚动折叠（A-5）：`collapsed` 两态 + `collapseFraction` 连续进度。 */
   @State private collapsedHeader: boolean = false;
@@ -174,6 +187,58 @@ export struct BookInfoEditPage {
   aboutToAppear(): void {
     this.resetFromBook();
     this.bindKeyboardAvoidance();
+    this.bindChangeCoverModel();
+  }
+
+  /**
+   * B-9：建换封面容器并绑两个 sink（与详情页同一份实现）。
+   *
+   * 上游两个页面用的是同一个 `ChangeCoverSheet` composable，各自
+   * `koinViewModel(key = "cover-$name-$author")` 取容器；本地每页一个容器。
+   */
+  private bindChangeCoverModel(): void {
+    if (this.changeCoverModel !== undefined) { return; }
+    const model = new ChangeCoverViewModel(appContainer().searchBook);
+    model.bindStateSink((state: ChangeCoverUiState): void => {
+      this.changeCoverState = state;
+    });
+    model.bindEffectSink((effect: ChangeCoverEffect): void => {
+      this.onChangeCoverEffect(effect);
+    });
+    this.changeCoverModel = model;
+  }
+
+  /** B-9：容器结果三支。 */
+  private onChangeCoverEffect(effect: ChangeCoverEffect): void {
+    if (effect.kind === ChangeCoverEffectKind.Selected) {
+      this.setCoverUrl(effect.coverUrl);
+      this.changeCoverVisible = false;
+      return;
+    }
+    if (effect.kind === ChangeCoverEffectKind.Dismissed) {
+      this.changeCoverVisible = false;
+    }
+    // Failed：失败原因在日志面板，界面自然回落空态文案。
+  }
+
+  /** B-9：把面板动作转给容器。 */
+  private onChangeCoverIntent(intent: ChangeCoverIntent): void {
+    const model = this.changeCoverModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.onIntent(context, intent);
+  }
+
+  /** B-9：打开换封面面板时把书名作者灌进容器并开搜（上游 `LaunchedEffect(name, author)`）。 */
+  private openChangeCover(): void {
+    this.changeCoverVisible = true;
+    this.bindChangeCoverModel();
+    const model = this.changeCoverModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.open(context, this.uiState.name, this.uiState.author).catch((error: Object) => {
+      AppLog.put(`封面换源搜索出错\n${error instanceof Error ? error.message : String(error)}`);
+    });
   }
 
   aboutToDisappear(): void {
@@ -829,15 +894,10 @@ export struct BookInfoEditPage {
   @Builder
   changeCoverContent() {
     ChangeCoverSheet({
-      bookName: this.uiState.name,
-      author: this.uiState.author,
+      state: this.changeCoverState,
+      onIntent: (intent: ChangeCoverIntent): void => this.onChangeCoverIntent(intent),
       isNight: false,
-      coverSettings: this.coverSettings,
-      onSelect: (coverUrl: string) => {
-        this.setCoverUrl(coverUrl);
-        this.changeCoverVisible = false;
-      },
-      onMessage: (message: string) => { this.onUnavailableAction(message); }
+      coverSettings: this.coverSettings
     })
   }
 
@@ -874,7 +934,7 @@ export struct BookInfoEditPage {
                 Column({ space: SPACE_8 }) {
                   Row({ space: SPACE_12 }) {
                     // B-9：上游 `onClick = { showChangeCoverSheet = true }`，接换封面面板。
-                    this.coverIconAction('profileRefresh', '刷新封面', () => { this.changeCoverVisible = true; })
+                    this.coverIconAction('profileRefresh', '刷新封面', () => { this.openChangeCover(); })
                     this.coverIconAction('profileFolder', '选择文件夹', () => this.onChooseCover())
                     this.coverIconAction('replay', '封面已重置', () => this.onRestoreCover())
                   }.justifyContent(FlexAlign.Center)

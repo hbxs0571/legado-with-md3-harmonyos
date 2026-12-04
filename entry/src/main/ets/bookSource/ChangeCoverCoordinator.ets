@@ -6,7 +6,8 @@
 //   3. 搜到第一本后要求 `searchBook.name == name && searchBook.author == author && coverUrl 非空` 才收；
 //   4. 单源 `withTimeout(60000L)`（上游 `:139`），超时按无结果处理，不让一个慢源拖死整轮；
 //   5. 列表首项永远是「默认封面」（coverUrl = 'use_default_cover'），由页面按该项还原内置封面；
-//   6. 并发度对齐上游 `threadCount`（本仓固定 8，与 ChangeSourceSearchUseCase 同口径）。
+//   6. 并发度对齐上游 `ChangeCoverViewModel.kt:48 downloadCacheSettingsGateway.currentSettings.threadCount`，
+//      读 `downloadCacheSettings.current().threadCount`（用户可在下载缓存设置里改）。
 // 与 ChangeSourceSearchUseCase 的区别：换源要校验目录，换封面只要封面 URL，故不取目录、不做校验。
 import { BookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/BookSourceRepository';
@@ -97,7 +98,11 @@ export class ChangeCoverCoordinator {
       }
     };
     const workers: Promise<void>[] = [];
-    for (let i = 0; i < 8 && i < targetSources.length; i++) { workers.push(worker()); }
+    // 并发度对齐上游 `ChangeCoverViewModel.kt:48`：读下载缓存设置里的 threadCount，
+    // 不再固定 8（用户可在「下载缓存」里改，书源多的用户调大能显著缩短一轮搜索）。
+    const configured: number = appContainer().downloadCacheSettings.current().threadCount ?? 1;
+    const concurrency: number = configured > 0 ? configured : 1;
+    for (let i = 0; i < concurrency && i < targetSources.length; i++) { workers.push(worker()); }
     await Promise.all(workers);
     for (const item of found) { result.push(item); }
     AppLog.put(`封面换源汇总《${name}》/「${author}」 源${targetSources.length} 无封面规则${stats.noRule} 搜索异常${stats.searchError} 零结果${stats.emptyResult} 作者不符${stats.authorMismatch} 封面空${stats.noCover} 命中${found.length}`);
