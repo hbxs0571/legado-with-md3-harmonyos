@@ -289,6 +289,29 @@ import {
   ReadConfigViewModel, ReadConfigUiStateModel, cloneReadSettings, cloneThemeSettings,
   eyeProtectionUiStateOf, readConfigUiStateOf
 } from '../../../main/ets/viewmodel/ReadConfigViewModel';
+// 批量导入容器（上游 `ui/association/Import*ViewModel.kt` 五个同形实现）。
+// 五个页面（字典规则 / TXT 目录规则 / 替换规则 / 主题 / 订阅源）尚未改签名，
+// 这些文件没有别的消费者，必须在此 import 才进编译图。
+import {
+  ImportRulesUiStateModel, ImportRulesIntentKind, emptyImportRulesUiState,
+  importRulesIntentToggle, importRulesIntentToggleAll, importRulesIntentConfirm,
+  importRulesIntentCancel, importRulesIntentSetGroupName, importRulesIntentSetAddGroup,
+  importRulesIsSelectAll, importRulesSelectedCount, importRulesToggleAllLabel,
+  importRulesEffectImported, importRulesEffectFailed
+} from '../../../main/ets/domain/contract/ImportRulesContract';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../../../main/ets/data/ImportTextSource';
+import { ImportDictRuleViewModel } from '../../../main/ets/viewmodel/ImportDictRuleViewModel';
+import { ImportTxtTocRuleViewModel } from '../../../main/ets/viewmodel/ImportTxtTocRuleViewModel';
+import { ImportReplaceRuleViewModel } from '../../../main/ets/viewmodel/ImportReplaceRuleViewModel';
+import { ImportThemeViewModel } from '../../../main/ets/viewmodel/ImportThemeViewModel';
+import { ImportRssSourceViewModel } from '../../../main/ets/viewmodel/ImportRssSourceViewModel';
+// 护栏里要构造五个容器，需要它们各自的仓储类型。
+import { DictRuleRepository } from '../../../main/ets/data/DictRuleRepository';
+import { TxtTocRuleRepository } from '../../../main/ets/data/TxtTocRuleRepository';
+import { ReplaceRuleRepository } from '../../../main/ets/data/ReplaceRuleRepository';
+import { RssSourceRepository } from '../../../main/ets/data/RssSourceRepository';
+import { ImportHttpTtsViewModel } from '../../../main/ets/viewmodel/ImportHttpTtsViewModel';
+import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -1124,6 +1147,128 @@ export default function contractCompileTest() {
 
       verify.dispose();
       console.info('[ContractCompile] 书源交互容器护栏通过');
+    });
+
+    it('批量导入共享契约与文本分类对齐上游', 0, () => {
+      // 空状态：没有候选、没有错误、未完成。
+      const empty = emptyImportRulesUiState();
+      expect(empty.candidates.length).assertEqual(0);
+      expect(empty.selected.length).assertEqual(0);
+      expect(empty.loading).assertEqual(false);
+      expect(empty.errorMessage).assertEqual('');
+      expect(empty.successCount).assertEqual(0);
+      expect(empty.finished).assertEqual(false);
+
+      // 模型 clone 后数组是独立副本。
+      const model = new ImportRulesUiStateModel();
+      model.candidates = [{ key: 'a', title: 'A', subtitle: '', exists: false }];
+      model.selected = [true];
+      const copy = model.clone();
+      copy.selected[0] = false;
+      expect(model.selected[0]).assertEqual(true);
+      expect(copy.selected[0]).assertEqual(false);
+
+      // 派生量：上游 isSelectAll 任一 false 即为 false；selectCount 数 true。
+      expect(importRulesIsSelectAll([])).assertEqual(true);
+      expect(importRulesIsSelectAll([true, true])).assertEqual(true);
+      expect(importRulesIsSelectAll([true, false])).assertEqual(false);
+      expect(importRulesSelectedCount([true, false, true])).assertEqual(2);
+
+      // 底部一键切换文案：全选态显示「取消全选」，非全选显示「全选」。
+      const state = new ImportRulesUiStateModel();
+      state.candidates = [
+        { key: 'a', title: 'A', subtitle: '', exists: false },
+        { key: 'b', title: 'B', subtitle: '', exists: true }
+      ];
+      state.selected = [true, true];
+      expect(importRulesToggleAllLabel(state)).assertEqual('取消全选（2/2）');
+      state.selected = [true, false];
+      expect(importRulesToggleAllLabel(state)).assertEqual('全选（1/2）');
+
+      // 意图工厂：六支各自携带正确的槽位。
+      expect(importRulesIntentToggle(3).index).assertEqual(3);
+      expect(importRulesIntentToggleAll().kind).assertEqual(ImportRulesIntentKind.ToggleAll);
+      expect(importRulesIntentConfirm().kind).assertEqual(ImportRulesIntentKind.Confirm);
+      expect(importRulesIntentCancel().kind).assertEqual(ImportRulesIntentKind.Cancel);
+      expect(importRulesIntentSetGroupName('组甲').textValue).assertEqual('组甲');
+      expect(importRulesIntentSetAddGroup(true).boolValue).assertEqual(true);
+
+      // 效果工厂。
+      expect(importRulesEffectImported(7).message).assertEqual('7');
+      expect(importRulesEffectFailed('坏了').message).assertEqual('坏了');
+
+      // 文本分类：与上游 when 分支顺序一致（对象 → 数组 → URL → URI）。
+      expect(ImportTextSource.isJsonObject('{"a":1}')).assertEqual(true);
+      expect(ImportTextSource.isJsonObject(' [1] ')).assertEqual(false);
+      expect(ImportTextSource.isJsonArray('[1,2]')).assertEqual(true);
+      expect(ImportTextSource.isJsonArray('{}')).assertEqual(false);
+      expect(ImportTextSource.isAbsUrl('https://a.example/x')).assertEqual(true);
+      expect(ImportTextSource.isAbsUrl('ftp://a.example/x')).assertEqual(false);
+      expect(ImportTextSource.isUri('file:///a.txt')).assertEqual(true);
+      expect(ImportTextSource.isUri('content://a/b')).assertEqual(true);
+      expect(ImportTextSource.isUri('a.txt')).assertEqual(false);
+      expect(ImportTextSource.classify('{"a":1}')).assertEqual(ImportTextKind.JsonObject);
+      expect(ImportTextSource.classify('[1]')).assertEqual(ImportTextKind.JsonArray);
+      expect(ImportTextSource.classify('http://a.example')).assertEqual(ImportTextKind.Url);
+      expect(ImportTextSource.classify('file:///a')).assertEqual(ImportTextKind.Uri);
+      expect(ImportTextSource.classify('乱码')).assertEqual(ImportTextKind.Unknown);
+      expect(WRONG_FORMAT).assertEqual('格式不对');
+
+      console.info('[ContractCompile] 批量导入共享契约护栏通过');
+    });
+
+    it('五个批量导入容器可构造且初始状态一致', 0, () => {
+      // 五个容器的构造参数不同（四个要仓储、主题容器不要），这里只验「能构造 + 初始状态干净 +
+      // dispose 不抛」。解析与落库路径需要真 Context 与数据库，留给上机验证。
+      const dict = new ImportDictRuleViewModel(new DictRuleRepository());
+      let dictState = dict.currentState();
+      expect(dictState.candidates.length).assertEqual(0);
+      expect(dictState.loading).assertEqual(false);
+      expect(dictState.finished).assertEqual(false);
+      dict.bindStateSink(() => {});
+      dict.bindEffectSink(() => {});
+      dict.onIntent(importRulesIntentCancel());
+      dictState = dict.currentState();
+      expect(dictState.finished).assertEqual(true);
+      dict.dispose();
+
+      const txtToc = new ImportTxtTocRuleViewModel(new TxtTocRuleRepository());
+      expect(txtToc.currentState().candidates.length).assertEqual(0);
+      txtToc.onIntent(importRulesIntentCancel());
+      expect(txtToc.currentState().finished).assertEqual(true);
+      txtToc.dispose();
+
+      const replace = new ImportReplaceRuleViewModel(new ReplaceRuleRepository());
+      expect(replace.currentState().candidates.length).assertEqual(0);
+      // 分组槽位只有这个容器消费。
+      replace.onIntent(importRulesIntentSetGroupName('组乙'));
+      expect(replace.currentGroupName()).assertEqual('组乙');
+      replace.onIntent(importRulesIntentSetAddGroup(true));
+      expect(replace.isAddGroup()).assertEqual(true);
+      replace.dispose();
+
+      const theme = new ImportThemeViewModel();
+      expect(theme.currentState().candidates.length).assertEqual(0);
+      theme.onIntent(importRulesIntentCancel());
+      expect(theme.currentState().finished).assertEqual(true);
+      theme.dispose();
+
+      const rss = new ImportRssSourceViewModel(new RssSourceRepository());
+      expect(rss.currentState().candidates.length).assertEqual(0);
+      rss.setMergeSwitches(true, false, true);
+      rss.onIntent(importRulesIntentSetGroupName('组丙'));
+      expect(rss.currentGroupName()).assertEqual('组丙');
+      rss.dispose();
+
+      // HttpTtsRepository 需要 SyncHttpTtsCatalogUseCase，后者又要 SyncReadAloudVoicesUseCase，
+      // 链条末端是 ReadAloudVoiceGateway —— 护栏里用 AppContainer 的现成单例，不重复搭链。
+      const httpts = new ImportHttpTtsViewModel(appContainer().httpTts);
+      expect(httpts.currentState().candidates.length).assertEqual(0);
+      httpts.onIntent(importRulesIntentCancel());
+      expect(httpts.currentState().finished).assertEqual(true);
+      httpts.dispose();
+
+      console.info('[ContractCompile] 批量导入容器护栏通过');
     });
   });
 }
