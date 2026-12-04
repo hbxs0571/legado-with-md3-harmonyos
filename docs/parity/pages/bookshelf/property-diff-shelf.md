@@ -1,7 +1,7 @@
 # 书架主页面 · 前后端对照表
 
 > 上游 = 基础包 core（`ui/main/bookshelf/`：`BookshelfScreen.kt`（1872 行）/ `BookshelfUiState.kt`（186 行）/ `BookshelfViewModel.kt`（1436 行）/ `BookItem.kt`（1069 行））
-> 本地 = legado-with-md3-harmonyos（`pages/BookshelfPage.ets`（3119 行，2 个 @Component）/ `components/BookCover.ets`（428 行）/ `data/BookshelfRepository.ets`（1803+ 行））
+> 本地 = legado-with-md3-harmonyos（`pages/BookshelfPage.ets`（3119 行，2 个 @Component）/ `components/BookCover.ets`（428 行）/ `data/BookRepository.ets`（4101 行，书架读取实际落点））
 > 基线：上游 bba5c64 / 本地 b962c43（2026-11-23）；行号为快照值，用前 `grep -n` 现取
 > 数据来源：由原有 `property-diff-shelf.md`（前端逐属性表）与 `action-diff-backend.md` 第二、三节（后端动作台账）汇总，不新增取证
 
@@ -31,11 +31,11 @@
 | --- | --- | --- |
 | 入口文件 | `ui/main/bookshelf/BookshelfScreen.kt`（1872 行）+ `BookshelfUiState.kt`（186 行） | `pages/BookshelfPage.ets`（3119 行，2 个 @Component） |
 | 同批文件 | `BookshelfViewModel.kt`（1436）/ `BookshelfCoverPreloader.kt`（288）/ `ui/main/bookshelf/BookItem.kt`（1069） | `pages/BookshelfPage.ets`（2 个 @Component）/ `components/BookCover.ets`（428）/ `components/BookGroupCard.ets`（145） |
-| 数据层 | `BookshelfRepository` / `BookshelfViewModel` | `data/BookshelfRepository.ets`（1803+）/ `data/BookshelfLayoutRepository.ets`（433）/ `data/BookGroupRepository.ets`（562） |
+| 数据层 | `BookshelfRepository` / `BookshelfViewModel` | `data/BookRepository.ets`（4101）/ `data/BookshelfLayoutRepository.ets`（433）/ `data/BookGroupRepository.ets`（562） |
 | 基线 | `bba5c64`（2026-10-26） | `b962c43`（2026-11-23） |
-| 汇总范围 | 前端 8 区域（原 property-diff 表 A–H）+ 后端 2 区段（原 action-diff-backend 书架部分） | 前端 89 行 + 后端 30 行 = 119 行 |
+| 汇总范围 | 前端 8 区域（原 property-diff 表 A–H）+ 后端 2 区段（原 action-diff-backend 书架部分） | 前端 95 行 + 后端 30 行 = 125 行 |
 
-- 区域切法：顶栏 → 工具栏 → 网格容器 → 空态 → 选择态 → 下拉刷新与折叠 → 编辑态与更多菜单 → 浮层。跟着手指从上往下滑就是这个顺序。
+- 区域切法：顶栏 → 工具栏 → 网格容器（含分组页签栏）→ 空态 → 选择态 → 下拉刷新与折叠 → 编辑态与更多菜单 → 浮层。跟着手指从上往下滑就是这个顺序。
 - 本表**不比**：书源解析、阅读器本体、AI 自动分组（不在本任务书范围）。
 
 ---
@@ -70,7 +70,7 @@
 | B-7 | 选择工具条全选 | `BookshelfViewModel:1012 selectAllVisible` | `BookshelfPage.ets:2592-2593` `Text('全选').onClick(selectAllVisible)` | — | ✓ |
 | B-8 | 选择工具条反选 | `BookshelfViewModel:1016 invertVisibleSelection` | `BookshelfPage.ets:2594-2595` `Text('反选').onClick(invertVisibleSelection)` | — | ✓ |
 
-### C、网格容器（列数 / 间距 / 滚动）
+### C、网格容器与分组页签栏（列数 / 间距 / 滚动 / 页签指示条）
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -84,7 +84,13 @@
 | C-8 | 列表态与网格态切换 | `:1716` `isGridMode = layoutMode != 0` | `BookshelfPage.ets:2020` `if (activeDraftLayoutMode() === 1)` 网格 / else 列表 | — | ✓ |
 | C-9 | 快速滚动条 | `:1723`/`:1774` `showFastScroll = settings.showBookshelfFastScroller` | `BookshelfPage.ets:2187-2189` 开关 + Grid 的 scrollBar | — | ✓ |
 | C-10 | 文件夹根层网格列 | `:988` `GridCells.Fixed(folderColumns)` | `BookshelfPage.ets:2746` `.columnsTemplate(this.folderColumnsTemplate())` | — | ✓ |
-| C-11 | 分组 tab 栏水平内边距 | `BookshelfScreen.kt:788` `.adaptiveHorizontalPaddingTab()`（`AdaptivePadding.kt:18-21` `val start = if (isMiuixEngine) 12.dp else 0.dp` / `val end = if (isMiuixEngine) 12.dp else 16.dp`；M3 引擎下 **start 0 / end 16**） | `entry/src/main/ets/pages/BookshelfPage.ets:4297` `}.width('100%').padding({ left: 0, right: 16, bottom: 14 })`（每项 8 由 `ShelfFilter` 自己出） | — | ✓ start 0 / end 16 与上游 M3 引擎分支完全一致；上游首项文字本就比顶栏标题少 8dp，本地不额外补 |
+| C-11 | 分组 tab 栏水平内边距 | `BookshelfScreen.kt:788` `.adaptiveHorizontalPaddingTab()`（`AdaptivePadding.kt:18-21` `val start = if (isMiuixEngine) 12.dp else 0.dp` / `val end = if (isMiuixEngine) 12.dp else 16.dp`；M3 引擎下 **start 0 / end 16**） | `entry/src/main/ets/pages/BookshelfPage.ets:4438` `}.width('100%').padding({ left: 0, right: 16, bottom: 14 })`（每项 8 由 `ShelfFilter` 自己出） | — | ✓ start 0 / end 16 与上游 M3 引擎分支完全一致；上游首项文字本就比顶栏标题少 8dp，本地不额外补 |
+| C-12 | 分组页签指示条的运动方式 | `AppTabRow.kt:41-46` 走 `PrimaryScrollableTabRow(selectedTabIndex, edgePadding = 0.dp, divider = { }, containerColor = Color.Transparent, minTabWidth = 0.dp)`；默认指示器 `TabRow.kt:261-267` = `TabRowDefaults.PrimaryIndicator(Modifier.tabIndicatorOffset(selectedTabIndex, matchContentSize = true), width = Dp.Unspecified)`；`TabRow.kt:682-754 TabIndicatorOffsetNode` 持有两个独立 `Animatable<Dp, AnimationVector1D>`（`offsetAnimatable` / `widthAnimatable`），`:716` 与 `:732` 各起一个 `coroutineScope.launch { animateTo(..., animationSpec) }`，`:406` spec = `MotionSchemeKeyTokens.DefaultSpatial.value<Dp>()` → `MotionScheme.kt:199-205` `spring(dampingRatio = 0.8f, stiffness = 380f)` ⇒ 位置与宽度各跑一条弹簧，切页签时指示条边滑边变宽 | `BookshelfPage.ets:4991-4995` 每个页签画自己的底边 `.border({ width: { bottom: 2 }, color: this.selected ? this.themeColorAccent : Color.Transparent })` + `.animation({ duration: 180, curve: Curve.EaseInOut })`；`grep -rn 'interpolatingSpring' entry/src/main/ets` 0 命中 | 偏差 | ⚠ 两处独立缺陷：①没有位移——旧页签的底边淡出、新页签的底边淡入，中间不存在一条连续移动的指示条；②即使补出位移，`duration: 180` 的固定 EaseInOut 也不是上游那条临界阻尼弹簧（`spring(0.8f, 380f)` 换算到 ArkUI 是 `curves.interpolatingSpring(0, 1, 380, 2*0.8*sqrt(380))`，阻尼系数约 31.18） |
+| C-13 | 分组页签指示条的形状与尺寸 | `TabRow.kt:1053-1070 PrimaryIndicator(... height = PrimaryNavigationTabTokens.ActiveIndicatorHeight, shape = PrimaryNavigationTabTokens.ActiveIndicatorShape)` → `Spacer(modifier.requiredHeight(height).requiredWidth(width).background(color = color, shape = shape))`；`tokens/PrimaryNavigationTabTokens.kt:29-30 ActiveIndicatorHeight get() = 3.0.dp`、`:32 val ActiveIndicatorShape = RoundedCornerShape(3.0.dp)`；宽度由 `TabRow.kt:874-883` `contentWidth = minOf(it.maxIntrinsicWidth(placeable.height), placeable.width).toDp() - HorizontalTextPadding * 2`（`Tab.kt:423-424 HorizontalTextPadding get() = 16.dp`）经 `:699-708 currentTabWidth = if (followContentSize) ...contentWidth` 取得 | `BookshelfPage.ets:4991-4994` `.border({ width: { bottom: 2 }, ... })`——高 2vp、直角（`.border` 未传 radius）；宽 = 文字宽 + 左右各 8（`:4986` `.padding({ left: 8, right: 8, ... })`） | 偏差 | ⚠ 高度 2vp vs 上游 3dp、无圆角 vs 上游 3dp 圆角；宽度口径一致（两边都是文字宽 + 16） |
+| C-14 | 分组页签最小宽度 | `AppTabRow.kt:41-46` 显式传 `minTabWidth = 0.dp`，覆盖 `TabRow.kt:981 public val ScrollableTabRowMinTabWidth: Dp = 90.dp` ⇒ 页签宽 = 文字宽 + 2×16，无下限 | `BookshelfPage.ets:4990` `.constraintSize({ minWidth: 72 })`；`:4987-4989` 注释自述「material3 的 Tab 在可滚动 TabRow 里有 ScrollableTabMinWidth = 72.dp 的下限」 | 自造 | ⚠ 本地给页签凭空加了 72vp 最小宽；上游传的是 0.dp（连 androidx 默认的 90dp 都被覆盖掉）。注释引用的 72 在 `TabRow.kt` 全文件 `grep 72` 0 命中，androidx `Tab.kt:419-420 LargeTabHeight get() = 72.dp` 是含图标页签的高度，不是最小宽 |
+| C-15 | 分组页签高度与文字垂直位置 | `Tab.kt:417-418 private val SmallTabHeight get() = PrimaryNavigationTabTokens.ContainerHeight`；`tokens/PrimaryNavigationTabTokens.kt:39-40 ContainerHeight get() = 48.0.dp`；`Tab.kt:320-337 tabHeight = max(specHeight, iconH + textH + IconDistanceFromBaseline)`；`Tab.kt:361-368 placeTextOrIcon` 里 `val contentY = (tabHeight - textOrIconPlaceable.height) / 2` 垂直居中 | `BookshelfPage.ets:4986` `.padding({ left: 8, right: 8, top: 7, bottom: 7 })`，字号 14 且未设 lineHeight，文字块高约 20 ⇒ 页签盒高约 34vp | 偏差 | ⚠ 页签比上游矮约 14vp（34 vs 48）；指示条因此贴在 34vp 的底边上。本地盒高是推算值（未上机量取），上游 48dp 是源码常量 |
+| C-16 | 分组页签与内容区的分页联动 | `BookshelfScreen.kt:406 rememberPagerState(`、`:1098 HorizontalPager(state = pagerState, beyondViewportPageCount = 0, key = { if (it < uiState.groups.size) uiState.groups[it].groupId else it })`、`:792 val selectedTabIndex = pagerState.currentPage.coerceIn(0, uiState.groups.size - 1)`、`:797 AppTabRow(... onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } })` ⇒ 点页签调 `animateScrollToPage`，左右拖内容区反过来改 `selectedTabIndex`；另有 `TabRow.kt:1133-1156 ScrollableTabData.onLaidOut` → `scrollState.animateScrollTo(calculatedOffset, animationSpec)` 与 `:1168 calculateTabOffset` 把选中页签滚到可视区中央 | `BookshelfPage.ets:4404-4411` `Scroll() { Row() { ForEach(this.getGroupNames(), ...) } }.layoutWeight(1).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)` 只是横向滚动容器，`Swiper(` 全仓 0 命中；`:464` 的 `bookshelfScroller` 只给 `:4541 Grid` 用，分组栏这个 `Scroll()` 未绑定 Scroller | 遗漏 | ⚠ 没有「左右拖内容区换分组」这层，指示条也就没有被动跟随的来源；点页签换组后，选中页签若在视口外不会自动滚入（分组栏无 Scroller 可用） |
+| C-17 | 分组页签文字字重 | `AppTabRow.kt:86-93 AppText(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = LegadoTheme.typography.labelLargeEmphasized, color = if (selected) LegadoTheme.colorScheme.primary else LegadoTheme.colorScheme.onSurfaceVariant)` ⇒ 选中与未选中同一套字重（Medium），只换颜色 | `BookshelfPage.ets:4980` `.fontSize(LABEL_LARGE)`（=14）、`:4981` `.fontWeight(this.selected ? FontWeight.Medium : FontWeight.Normal)` ⇒ 未选中是 Normal，字重与颜色一起变 | 偏差 | ⚠* 未选中页签比上游细一个档（Normal vs Medium），字号一致；`:4972-4973` 注释自己写的正是「labelLargeEmphasized = 14sp Medium」，实现却按选中态分叉 |
 
 ### D、空态
 
@@ -233,21 +239,21 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | A、顶栏 | 10 | 10 | 0 | 0 | 0 | 0 | 100.0% |
 | B、工具栏（排序 / 分组筛选 / 布局 / 更多） | 8 | 8 | 0 | 0 | 0 | 0 | 100.0% |
-| C、网格容器（列数 / 间距 / 滚动） | 11 | 11 | 0 | 0 | 0 | 0 | 100.0% |
+| C、网格容器与分组页签栏（列数 / 间距 / 滚动 / 页签指示条） | 17 | 11 | 6 | 0 | 0 | 0 | 64.7% |
 | D、空态 | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
 | E、选择态（进入 / 底栏 / 全选反选） | 12 | 12 | 0 | 0 | 0 | 0 | 100.0% |
 | F、下拉刷新与滚动折叠 | 7 | 7 | 0 | 0 | 0 | 0 | 100.0% |
 | G、顶栏编辑态动作与更多菜单（第 3 轮遗漏扫描新增） | 21 | 21 | 0 | 0 | 0 | 0 | 100.0% |
 | H、浮层与对话框（第 3 轮遗漏扫描新增，上游 11 个 Overlay） | 13 | 13 | 0 | 0 | 0 | 0 | 100.0% |
-| **前端小计** | **89** | **89** | **0** | **0** | **0** | **0** | **100.0%** |
+| **前端小计** | **95** | **89** | **6** | **0** | **0** | **0** | **93.7%** |
 | I、书架主 ViewModel 动作（1–15：切组 / 搜索 / 选择态 / 移动 / 排序） | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
 | I、书架主 ViewModel 动作（16–30：缓存 / 删除 / 排序落库 / 导入导出） | 15 | 15 | 0 | 0 | 0 | 0 | 100.0% |
 | **后端小计** | **30** | **30** | **0** | **0** | **0** | **0** | **100.0%** |
-| **合计** | **119** | **119** | **0** | **0** | **0** | **0** | **100.0%** |
+| **合计** | **125** | **119** | **6** | **0** | **0** | **0** | **95.2%** |
 
-三类形态：遗漏 **0** / 自造 **0** / 偏差 **0** / 待确认 **0**
+三类形态：遗漏 **1** / 自造 **1** / 偏差 **4** / 待确认 **0**
 
-进 2.4 闸门：**0** 行（= ⚠ + ⚠* + ❓ + 🚫）
+进 2.4 闸门：**6** 行（= ⚠ + ⚠* + ❓ + 🚫）
 
 ---
 
@@ -267,7 +273,7 @@
 
 ### 5.2 沿革：原表收口与复查记录（原文照录）
 
-以下为原表「H、收尾」H.1–H.5 全文照录（原表 89 行口径，未按合并后的 119 行更新；合并后现算见第四节）。
+以下为原表「H、收尾」H.1–H.5 全文照录（原表 89 行口径，未按合并后的 125 行更新；合并后现算见第四节）。
 
 #### H.1 统计
 
@@ -324,6 +330,13 @@
 - **并发改动备注（第二轮复查发现）**：阶段 A 出表期间另一会话改写了 `entry/src/main/ets/pages/BookshelfPage.ets`（3009→3046 行）与 `entry/src/main/ets/components/BookCover.ets`（406→420 行），本表对这两份文件的本地行号是出表时现取值，现已漂移。阶段 B 每批开工前必须对该文件重新 `grep`/`read` 现取行号再动代码（任务书第 5 节）。本次复查只核行号越界（0 处），未逐行回填漂移值，原因：并发会话仍在同一工作区活动。
 - 待确认核实（2026-11-23）：AddUrlDialog 条原❓已核实——本地 BookshelfPage.ets:2476-2477 落「网址导入尚未迁移」占位、无输入框、全项目 addBookByUrl 0 命中，定为 ⚠。
 - 符号口径更新（2026-11-23 11:14）：按用户最新口径收紧 —— 🚫 仅当本地列能给出 SDK 声明文件的具体缺口行号时才可用，给不出行号的一律写 ⚠（本地没做），「未移植」不等于「平台做不到」；❓ 限「查到一半拿不准或需上机定」。本表判定列实测 ❓0 / 🚫0，无需改符号，仅统一图例定义文字。
+
+- **分组页签栏指示条专项复查（2026-12-04）**：C 区新增 C-12..C-17 六行（形态 偏差 4 / 自造 1 / 遗漏 1，结论全 ⚠），C 区 11 行 → 17 行；前端 89 → 95、后端仍 30、合计 119 → 125，合计一致率 100.0% → 95.2%。复查口径：上游读 `ui/widget/components/tabRow/AppTabRow.kt`（95 行全文）与 `BookshelfScreen.kt:783-834` 页签段；M3 读仓库内副本 `tmp/refs/material3/commonMain/androidx/compose/material3/`（`TabRow.kt` 1426 行 / `Tab.kt` 442 行 / `MotionScheme.kt` 287 行 / `tokens/PrimaryNavigationTabTokens.kt` 101 行 / `tokens/ExpressiveMotionTokens.kt` 34 行）；本地读 `pages/BookshelfPage.ets:4401-4438` 与 `:4966-4997`。
+  - 六条一句话：①指示条没有位移，是相邻两片底边各自淡入淡出；②高 2vp 直角 vs 上游 3dp、圆角 3dp；③本地自加 `minWidth: 72`，上游 `AppTabRow.kt:41-46` 传的是 `minTabWidth = 0.dp`；④页签盒高约 34vp vs 上游 48dp；⑤没有「左右拖内容区换分组」这层（`Swiper(` 全仓 0 命中，分组栏 `Scroll()` 未绑 Scroller，`:464` 的 `bookshelfScroller` 只给 `:4541 Grid` 用）；⑥未选中页签字重 Normal，上游选中未选中同为 Medium。
+  - `ShelfFilter` 的 `:4987-4989` 注释断言「material3 的 Tab 在可滚动 TabRow 里有 ScrollableTabMinWidth = 72.dp 的下限」——`TabRow.kt` 全文件搜 `72` 与 `ScrollableTabMinWidth` 均 0 命中，72 只出现在 `Tab.kt:419-420 LargeTabHeight get() = 72.dp`（含图标页签的高度），该注释不成立，已记入 C-14。
+- **基线表行数已漂移（2026-12-04 实测）**：`pages/BookshelfPage.ets` 3119 → **5172** 行（顶层 struct 4 个、`@Component` 6 处）；`components/BookCover.ets` 428 → **681**；`components/BookGroupCard.ets` 145 → **314**；`data/BookGroupRepository.ets` 562 → **527**；`data/BookshelfLayoutRepository.ets` 433 不变；上游 `BookItem.kt` 1069 → **1090**。基线表 `:35` 的历史基线号 `b962c43` 保留不改，行数漂移以本行为准。
+- **`data/BookshelfRepository.ets` 全仓不存在**（`git log --oneline -- <该路径>` 无输出 ⇒ 从未被跟踪，不是被删）；实际承载书架读取的是 `data/BookRepository.ets`（4101 行）。表头 `:4` 与基线表 `:34` 的引用已按此改正。
+- **本轮没做**：没有上机量取页签盒高（34vp 由 `:4986` 上下各 7 + 字号 14 推算）；没有实现任何一处差距，只入表；组件表（`COMPONENT-CATALOG-UI.md`）尚未收录 `AppTabRow` / `PlayerCardTabRow` 这两个页签组件，另开一轮补。
 
 #### H.5 没做的事
 
