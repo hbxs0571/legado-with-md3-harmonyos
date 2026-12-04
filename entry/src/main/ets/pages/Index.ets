@@ -272,6 +272,10 @@ import {
   LabConfigEffect, LabConfigIntent, LabConfigUiState, emptyLabConfigUiState
 } from '../domain/contract/LabConfigContract';
 import { LabConfigViewModel } from '../viewmodel/LabConfigViewModel';
+import {
+  TranslationConfigIntent, TranslationConfigUiState, emptyTranslationConfigUiState
+} from '../domain/contract/TranslationConfigContract';
+import { TranslationConfigViewModel } from '../viewmodel/TranslationConfigViewModel';
 import { sharePlainText } from '../lib/SystemShare';
 import { appThemeToPaletteIndex } from '../di/gateway/ThemeSettingsGatewayImpl';
 import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
@@ -1029,6 +1033,13 @@ struct Index {
    */
   @State labConfigUiState: LabConfigUiState = emptyLabConfigUiState();
   private labConfigViewModel: LabConfigViewModel | undefined = undefined;
+  /**
+   * 翻译设置页的状态容器（上游 `TranslationConfigScreen.kt` 的 `koinViewModel<TranslationConfigViewModel>()`）。
+   *
+   * 上游 `TranslationConfigEffect` 是空接口，所以只接状态 sink，不接 Effect sink。
+   */
+  @State translationConfigUiState: TranslationConfigUiState = emptyTranslationConfigUiState();
+  private translationConfigViewModel: TranslationConfigViewModel | undefined = undefined;
   @State onboardingLoaded: boolean = false;
   /**
    * 主题真值是否已广播进 AppStorage。
@@ -1446,6 +1457,15 @@ struct Index {
       });
       this.labConfigViewModel = lab;
     }
+    // 翻译设置页容器：上游 `TranslationConfigScreen.kt` 的 `koinViewModel<TranslationConfigViewModel>()`。
+    // 上游 Effect 是空接口，只绑状态 sink。
+    if (this.translationConfigViewModel === undefined) {
+      const translation = new TranslationConfigViewModel();
+      translation.bindStateSink((state: TranslationConfigUiState): void => {
+        this.translationConfigUiState = state;
+      });
+      this.translationConfigViewModel = translation;
+    }
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
     // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
     // 上游对应 `JsExtensions.openUrl` / `getVerificationCode` 在 IO 线程拉起 DialogFragment。
@@ -1813,6 +1833,12 @@ struct Index {
     if (labModel !== undefined) {
       labModel.dispose();
       this.labConfigViewModel = undefined;
+    }
+    // 翻译设置页容器同理。
+    const translationModel = this.translationConfigViewModel;
+    if (translationModel !== undefined) {
+      translationModel.dispose();
+      this.translationConfigViewModel = undefined;
     }
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
@@ -6234,6 +6260,22 @@ struct Index {
         }
       });
     }
+  }
+
+  /**
+   * 翻译设置页的意图入口，对应上游 `TranslationConfigScreen.kt` 的 `onIntent = viewModel::onIntent`。
+   *
+   * 三个控件（提供商 / 目标语言 / 每块最大字符数）都只发意图，写盘全在
+   * `TranslationConfigViewModel` 里；上游 Effect 是空接口，这里不需要 Effect 入口。
+   */
+  private onTranslationConfigIntent(intent: TranslationConfigIntent): void {
+    const model = this.translationConfigViewModel;
+    if (model === undefined) { return; }
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      model.initialize(context);
+    }
+    model.onIntent(intent);
   }
 
   /**
@@ -18593,8 +18635,10 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_TRANSLATION_SETTINGS) {
           AppTranslationSettingsPage({
+            state: this.translationConfigUiState,
+            onIntent: (intent: TranslationConfigIntent): void => this.onTranslationConfigIntent(intent),
             onBack: () => this.profileSubpage = ProfileRoute.APP_SETTINGS,
-            onOpenAiSettings: () => this.openSettingsCategory(ProfileRoute.APP_AI_SETTINGS)
+            onNavigateToAi: () => this.openSettingsCategory(ProfileRoute.APP_AI_SETTINGS)
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_PRIVACY_SETTINGS) {

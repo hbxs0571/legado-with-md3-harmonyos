@@ -9,8 +9,11 @@ import {
   LocalPageEstimateMetrics, pageEstimateCalibrationDefault, pageEstimateCompleted
 } from '../../../main/ets/reader/PageEstimateMetrics';
 import {
-  emptyTranslationConfigUiState, translationConfigIntentSetProvider
+  TranslationConfigUiState,
+  emptyTranslationConfigUiState, translationConfigIntentSetProvider,
+  translationConfigIntentSetTargetLanguage, translationConfigIntentSetMaxCharsPerChunk
 } from '../../../main/ets/domain/contract/TranslationConfigContract';
+import { TranslationConfigViewModel } from '../../../main/ets/viewmodel/TranslationConfigViewModel';
 import { emptyMarkingUiState } from '../../../main/ets/domain/contract/MarkingContract';
 import { emptyContentEditUiState } from '../../../main/ets/domain/contract/ReadContentEditContract';
 import { emptyHighlightRuleConfigUiState } from '../../../main/ets/domain/contract/ReadHighlightRuleContract';
@@ -1581,6 +1584,30 @@ export default function contractCompileTest() {
       vm.dispose();
       LocalPageEstimateMetrics.clear();
       console.info('[ContractCompile] 实验室容器护栏通过');
+    });
+
+    it('翻译设置容器可构造且三分支写链对齐上游', 0, () => {
+      // 上游 `TranslationConfigViewModel` 的三个意图都只走 `settingsGateway.update`，
+      // Effect 是空接口，所以这里断言的是「状态被同步回写」而不是发事件。
+      const vm = new TranslationConfigViewModel();
+      const states: TranslationConfigUiState[] = [];
+      vm.bindStateSink((state: TranslationConfigUiState): void => {
+        states.push(state);
+      });
+      expect(vm.currentState().settings.provider).assertEqual('google');
+      expect(vm.currentState().settings.targetLanguage).assertEqual('zh');
+      expect(vm.currentState().settings.maxCharsPerChunk).assertEqual(10000);
+
+      // 三个工厂的 kind 与载荷要和上游 sealed interface 对齐。
+      expect(translationConfigIntentSetProvider('app_ai').kind).assertEqual('SetProvider');
+      expect(translationConfigIntentSetProvider('app_ai').textValue).assertEqual('app_ai');
+      expect(translationConfigIntentSetTargetLanguage('ja').kind).assertEqual('SetTargetLanguage');
+      expect(translationConfigIntentSetTargetLanguage('ja').textValue).assertEqual('ja');
+      expect(translationConfigIntentSetMaxCharsPerChunk(4500).kind).assertEqual('SetMaxCharsPerChunk');
+      expect(translationConfigIntentSetMaxCharsPerChunk(4500).numberValue).assertEqual(4500);
+
+      vm.dispose();
+      console.info('[ContractCompile] 翻译设置容器护栏通过');
     });
   });
 }

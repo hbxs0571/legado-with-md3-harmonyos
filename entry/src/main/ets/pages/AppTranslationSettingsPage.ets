@@ -4,7 +4,29 @@ import curves from '@ohos.curves';
 import { UiSection } from '../components/settings/UiSection';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { BODY_SMALL, HEADLINE_SMALL, LABEL_MEDIUM, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
+import {
+  TranslationConfigIntent,
+  TranslationConfigUiState,
+  emptyTranslationConfigUiState,
+  translationConfigIntentSetMaxCharsPerChunk,
+  translationConfigIntentSetProvider,
+  translationConfigIntentSetTargetLanguage
+} from '../domain/contract/TranslationConfigContract';
+import {
+  PROVIDER_APP_AI, PROVIDER_DISPLAY_NAMES, PROVIDER_VALUES, TARGET_LANGUAGES
+} from '../domain/model/TranslationConstants';
 
+/**
+ * 翻译设置页，对齐上游 `ui/config/translation/TranslationConfigScreen.kt`。
+ *
+ * 上游形态 `TranslationConfigScreen(state, onIntent, onBackClick, onNavigateToAi)`
+ * —— 页面不持有业务状态、不直连网关：三个控件都只发 Intent，由
+ * `TranslationConfigViewModel` 走 `TranslationSettingsGateway.update` 写盘。
+ * `onNavigateToAi` 是上游 Screen 的独立参数（不是 Effect），本地同样由宿主回调承担。
+ *
+ * 本地差异只有布局层：上游 `AppScaffold` + `GlassMediumFlexibleTopAppBar` + `LazyColumn`，
+ * 本地设置子页统一用 `CollapsingSettingsHeader` + `Scroll`。
+ */
 @Component
 export struct AppTranslationSettingsPage {
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
@@ -13,15 +35,45 @@ export struct AppTranslationSettingsPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
+
+  /** 唯一业务状态，对应上游 `TranslationConfigViewModel.uiState`。 */
+  @Prop state: TranslationConfigUiState = emptyTranslationConfigUiState();
+  /** 唯一业务入口，对应上游 `onIntent = viewModel::onIntent`。 */
+  onIntent: (intent: TranslationConfigIntent) => void = (_intent: TranslationConfigIntent): void => {};
   onBack: () => void = () => {};
-  onOpenAiSettings: () => void = () => {};
-  @State providerIndex: number = 0;
-  @State languageIndex: number = 0;
-  @State maxChars: number = 10000;
+  /** 上游 Screen 的独立参数 `onNavigateToAi`。 */
+  onNavigateToAi: () => void = () => {};
+
   @State collapsedHeader: boolean = false;
   private settingsScroller: Scroller = new Scroller();
-  private readonly providers: string[] = ['Google Translate', '应用 AI 接口'];
-  private readonly languages: string[] = ['简体中文', 'English', '日本語', '한국어', 'Français', 'Deutsch', 'Español', 'Русский', 'العربية'];
+
+  /** 上游 `TranslationConstants.providerDisplayNames`，与 `providerValues` 同下标。 */
+  private readonly providers: string[] = PROVIDER_DISPLAY_NAMES;
+  /** 上游 `targetLanguages.map { it.second }`。 */
+  private readonly languages: string[] = TARGET_LANGUAGES.map((item) => item.label);
+
+  /** 上游 `settings.provider` 存的是值（`google` / `app_ai`），下拉要显示下标。 */
+  private providerIndex(): number {
+    const current = this.state.settings.provider;
+    const index = PROVIDER_VALUES.indexOf(current === undefined ? '' : current);
+    return index < 0 ? 0 : index;
+  }
+
+  /** 上游 `settings.targetLanguage` 存的是语言码，下拉要显示下标。 */
+  private languageIndex(): number {
+    const current = this.state.settings.targetLanguage;
+    for (let index = 0; index < TARGET_LANGUAGES.length; index++) {
+      if (TARGET_LANGUAGES[index].code === current) {
+        return index;
+      }
+    }
+    return 0;
+  }
+
+  private maxCharsPerChunk(): number {
+    const value = this.state.settings.maxCharsPerChunk;
+    return value === undefined ? 10000 : value;
+  }
 
   private updateHeader(): void {
     const offset = this.settingsScroller.currentOffset().yOffset;
@@ -40,25 +92,50 @@ export struct AppTranslationSettingsPage {
 
       Scroll(this.settingsScroller) {
         Column() {
+          // 上游第一块：`SplicedColumnGroup(title = translation_provider) { DropdownListSettingItem(provider) }`
           UiSection({ title: '翻译提供商' }) {
-            TranslationSettingsChoice({ title: '提供商', options: this.providers, selected: this.providerIndex, disabled: true, onSelect: (index: number) => this.providerIndex = index })
+            TranslationSettingsChoice({
+              title: '提供商',
+              options: this.providers,
+              selected: this.providerIndex(),
+              onSelect: (index: number) => {
+                const value = PROVIDER_VALUES[index];
+                if (value !== undefined) {
+                  this.onIntent(translationConfigIntentSetProvider(value));
+                }
+              }
+            })
           }
 
+          // 上游第二块：`SplicedColumnGroup(title = translation_options) { DropdownListSettingItem(targetLanguage)
+          // SliderSettingItem(maxCharsPerChunk, 1000..10000, steps = 17) }`
           UiSection({ title: '翻译选项' }) {
-            TranslationSettingsChoice({ title: '目标语言', options: this.languages, selected: this.languageIndex, disabled: true, onSelect: (index: number) => this.languageIndex = index })
+            TranslationSettingsChoice({
+              title: '目标语言',
+              options: this.languages,
+              selected: this.languageIndex(),
+              onSelect: (index: number) => {
+                const item = TARGET_LANGUAGES[index];
+                if (item !== undefined) {
+                  this.onIntent(translationConfigIntentSetTargetLanguage(item.code));
+                }
+              }
+            })
             ThemeItemDivider()
             Column() {
               Row() {
                 Text('每块最大字符数').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-                Text(`${Math.round(this.maxChars)}`).fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
+                Text(`${Math.round(this.maxCharsPerChunk())}`).fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
               }
-              Slider({ value: this.maxChars, min: 1000, max: 10000, step: 500 })
-                .selectedColor(this.themeColorAccent).trackColor('#454750').enabled(false)
-                .onChange((value: number) => this.maxChars = value)
+              // 上游 `valueRange = 1000f..10000f` + `steps = 17`：18 段、步长 500。
+              Slider({ value: this.maxCharsPerChunk(), min: 1000, max: 10000, step: 500 })
+                .selectedColor(this.themeColorAccent).trackColor('#454750')
+                .onChange((value: number) => this.onIntent(translationConfigIntentSetMaxCharsPerChunk(Math.round(value))))
             }.padding({ left: 14, right: 14, top: 9, bottom: 9 })
           }
 
-          if (this.providerIndex === 1) {
+          // 上游第三块：`if (settings.provider == PROVIDER_APP_AI) { SplicedColumnGroup(title = ai_config) { ... } }`
+          if (this.state.settings.provider === PROVIDER_APP_AI) {
             Column() {
               UiSection({ title: '应用 AI 接口' }) {
                 Row() {
@@ -67,7 +144,7 @@ export struct AppTranslationSettingsPage {
                     Text('模型、API Key 和协议在 AI 设置中配置。').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                   Image($r('app.media.reader_next')).width(15).height(15).fillColor(this.themeColorTextTertiary)
-                }.padding({ left: 14, right: 14, top: 13, bottom: 13 }).onClick(() => this.onOpenAiSettings())
+                }.padding({ left: 14, right: 14, top: 13, bottom: 13 }).onClick(() => this.onNavigateToAi())
               }
             }.transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE, curve: Curve.EaseInOut }))
           }
@@ -88,6 +165,7 @@ struct TranslationSettingsChoice {
   @Prop title: string = '';
   @Prop options: string[] = [];
   @Prop selected: number = 0;
+  /** 上游 `DropdownListSettingItem` 没有禁用态；保留入参供未接线的页面沿用。 */
   @Prop disabled: boolean = false;
   @State showOptions: boolean = false;
   onSelect: (index: number) => void = (_index: number) => {};
