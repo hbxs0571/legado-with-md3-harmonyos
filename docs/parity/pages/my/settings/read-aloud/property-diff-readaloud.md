@@ -154,6 +154,7 @@
 | E-22 | 五传输按钮 | `ReadAloudPlayerScreen.kt:286-322` 上一句 :293-297 / 上一章 :298-303 / 播放暂停 :304-310 / 下一章 :311-316 / 下一句 :317-321 | `pages/ReadAloudPlayerPage.ets:768-774` 五 Transport | — | ✓ |
 | E-23 | 五功能按钮 | `ReadAloudPlayerScreen.kt:323-375` 切换经典 :329-336 / 背景模式 :337-344 / 音色 :345-354 / 语速 :355-364 / 定时 :365-374 | `pages/ReadAloudPlayerPage.ets:777-783` 五功能：切换经典 :778 / 背景模式 :779 / 音色 :780 / 语速 :781 / 定时 :782 | — | ✓ |
 | E-24 | 三个设置弹层（音色 / 语速 / 定时） | `ReadAloudPlayerScreen.kt` 播放器内设置弹层未在材料记行 | `pages/ReadAloudPlayerPage.ets:1114-1116` `VoiceSheet` / `SpeedSheet` / `TimerSheet` | 待确认 | ❓ |
+| E-25 | 播放器形变（胶囊 ↔ 播放器） | `ui/book/readaloud/morph/ReadAloudMorphState.kt:277 suspend fun animateTo(target: Float, initialVelocity: Float = 0f)`、`:283-289` 用 `SETTLE_SPEC` + `computeMorphSettleVelocity`、`:298-299 val SETTLE_SPEC = spring<Float>(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = 0.0001f)`；帧函数 `ui/book/readaloud/morph/PlayerMorphFrames.kt:112 morphPositionEase`/`:117 morphSizeEase`/`:135 computePanelMorphFrame`/`:201 computeCoverMorphFrame`；预测性返回 `core/ui/player/PlayerMorphHost.kt:153 PredictiveBackHandler` + `PlayerMorphFrames.kt:260-261 computePredictiveMorphProgress` | `components/ReadAloudMorphHost.ets`（宿主，`pages/Index.ets:19022-19036` 挂着它再包 `ReadAloudPlayerPage`）；`:297 private animateTo(target, initialVelocity)`、`:301 computeMorphSettleVelocity`、`:304 baseDuration = 380`、`:305 speedBoost = Math.min(220, Math.abs(velocity) * 90)`、`:306 duration = Math.max(120, Math.round(baseDuration - speedBoost))`、`:309 easing: cubic-bezier(0.2, 0, 0, 1)`、`:317 createAnimator`；帧函数 `readaloud/PlayerMorphFrames.ets:112`/`:117`/`:135`/`:181`/`:201`；三层结构 `:466-482` 视觉面 + `:486-494` 内容层 + `:497 FlyingCover() | 偏差 | ⚠ 几何与帧函数逐条对齐（两套缓动分开、角度折到 (-180,180]、临界阻尼的速度限制都有），但**弹簧是折算的**：把初速度换算成「时长 380 减掉 speedBoost（最多减 220，最低 120ms）」配固定 `cubic-bezier(0.2,0,0,1)`，而上游是同一条 `spring(dampingRatio = 1f, stiffness = 260f)` 的临界阻尼动画——`@ohos.animator` 的 `easing` 只吃字符串（`api/@ohos.animator.d.ts:51`），吃不到 `ICurve`，`interpolatingSpring` 全仓 0 命中。另缺预测性返回（见 L-5 与 PLATFORM-GAPS 第一节第 18 条） |
 
 ### F. 七个子页（只核页面与入口，内部未逐项比对）
 
@@ -302,7 +303,7 @@
 | L-2 | 跨应用悬浮窗（朗读胶囊） | `CastCapsuleStyleScreen.kt:99` 胶囊样式页 | `readaloud-impl-prompt.md:29-61` 记录「跨应用悬浮窗 SDK 未查到」 | 待确认 | ❓ 只有任务书记录，未附 SDK 行号 |
 | L-3 | 播放侧音频效果（变声器） | `VoiceEffectScreen.kt` 全文 468 行 | `readaloud-impl-prompt.md:29-61` 记录「变声器平台无播放侧音频效果」 | 待确认 | ❓ 同上 |
 | L-4 | 流式朗读音频 | `ReadAloudSettings.kt:72` `streamReadAloudAudio` | 报告 9.1 第 4 条「做不到」 | 遗漏 | ⚠ 报告未给平台依据 |
-| L-5 | 后台焦点 / 退出保留 / 听书 morph | 上游 `ReadAloudSettings.kt:53/:59`；播放器 morph 宿主 | 报告 9.1 第 16 条与平台依据 7 行列「后台焦点/退出保留/听书 morph」不接 | 待确认 | ❓ 任务书列了边界，表内不裁 |
+| L-5 | 后台焦点 / 退出保留 | 上游 `ReadAloudSettings.kt:53` `readAloudByMediaButton`、`:59` `readAloudByPage` | 报告 9.1 第 16 条与平台依据 7 行列「后台焦点/退出保留」不接 | 待确认 | ❓ 任务书列了边界，表内不裁。原该行还含「听书 morph」，已拆到 E-25 单独判 ⚠ |
 
 ## 四、汇总
 
@@ -312,9 +313,9 @@
 | B 经典朗读面板 | 16 | 15 | 0 | 0 | 1 | 0 | 93.8% |
 | C 朗读设置配置面板 | 36 | 29 | 4 | 1 | 2 | 0 | 80.6% |
 | D 朗读引擎与音色页 | 15 | 0 | 0 | 0 | 15 | 0 | 0.0% |
-| E 听书播放界面 | 24 | 20 | 0 | 0 | 4 | 0 | 83.3% |
+| E 听书播放界面 | 25 | 20 | 1 | 0 | 4 | 0 | 80.0% |
 | F 七个子页 | 7 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| **前端小计** | **105** | **71** | **4** | **1** | **29** | **0** | **67.6%** |
+| **前端小计** | **106** | **71** | **5** | **1** | **29** | **0** | **67.0%** |
 | G 设置字段全集 | 38 | 33 | 4 | 1 | 0 | 0 | 86.8% |
 | H 设置持久化与备份 | 8 | 3 | 1 | 2 | 2 | 0 | 37.5% |
 | I 合成、播放与缓存链路 | 18 | 13 | 3 | 1 | 1 | 0 | 72.2% |
@@ -322,7 +323,7 @@
 | K HTTP / 云 TTS provider | 10 | 2 | 1 | 0 | 7 | 0 | 20.0% |
 | L 平台边界 | 5 | 0 | 2 | 0 | 3 | 0 | 0.0% |
 | **后端小计** | **99** | **70** | **12** | **4** | **13** | **0** | **70.7%** |
-| **合计** | **204** | **141** | **16** | **5** | **42** | **0** | **69.1%** |
+| **合计** | **205** | **141** | **17** | **5** | **42** | **0** | **68.8%** |
 
 说明：一致率 = ✓ 行数 ÷ 本区行数；❓ 计入分母，因为它代表「材料不足以判定」而不是「一致」。D、F 两个区全部为 ❓，因为来源材料只给了页面级行数与入口，没有逐项本地实现原文；不把「页面存在」写成「已对齐」。
 

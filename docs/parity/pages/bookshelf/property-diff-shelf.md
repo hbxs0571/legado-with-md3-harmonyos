@@ -158,6 +158,8 @@
 ### H、浮层与对话框（第 3 轮遗漏扫描新增，上游 11 个 Overlay）
 
 > 上游 `BookshelfOverlay` 共 11 个类型（`:1413-1573`）；本地对应面板开关见 `ShelfSheetContent`（`:2245-2255`）与各 bindSheet。
+>
+> **封面这一端已挂共享元素**：书卡在 `BookshelfPage.ets:4583`/`:4729` 传 `sharedKey`（由 `:1124-1129 sharedCoverKeyOf(book)` 生成），`components/BookCover.ets:630` 挂 `.geometryTransition(this.sharedKey)`。**本表不新增转场行**——转场本体、四条与上游的实质差距（无 `ContentScale.None`、无源端圆角缓存、读不到设备圆角、不是同一条弹簧）记在 `reader/property-diff-reader.md` 的 B-5，避免同一件事两处计数。
 
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
 | --- | --- | --- | --- | --- | --- |

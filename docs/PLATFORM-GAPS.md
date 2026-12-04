@@ -28,6 +28,7 @@
 | HTTP 源的 AnalyzeUrl 模板 / JS、`loginCheckJs`、`jsLib` | `FEATURES.md:204` | 这三项都依赖 JS 引擎执行任意脚本，鸿蒙无对应物 | 字段保留但不执行；HTTP 朗读源只支持纯 URL |
 | 扫码 | `FEATURES.md:491` | 平台无对应扫码 API | 导入环节的扫码保留提示，弹真实说明，不伪造 |
 | Android 12+ 的 stretch 回弹档位 | `VALIDATION.md:2208`；上游 `StretchingOverscrollEffect` | `enums.d.ts:1494-1526` 的 `declare enum EdgeEffect` 只有 `Spring` / `Fade` / `None`，`StretchingOverscrollEffect` 在 `ets/` 全目录 0 命中 | 回弹用 `Spring`（视觉接近但机制不同） |
+| 预测性返回的连续进度回调 | `parity/ZIP-THEME.md` A9（`:78`）；上游 `base/BaseActivity.kt:111` 的 `registerOnBackInvokedCallback`、`core/ui/player/PlayerMorphHost.kt:153` 的 `PredictiveBackHandler` 拿逐事件 `event.progress` 驱动 `computePredictiveMorphProgress`（`ui/book/readaloud/morph/PlayerMorphFrames.kt:260-261`） | 全 SDK 搜 `predictiveBack` / `PredictiveBack` / `sideGesture` 均 0 命中（`grep -rn ... --include=*.d.ts`）。唯二近似声明都不够用：`api/@ohos.window.d.ts:6239 setDialogBackGestureEnabled(enabled: boolean): Promise<void>` 只管对话框窗口、无进度；`component/nav_destination.d.ts:720 onBackPressed(callback: () => boolean)` 只回布尔，且只在 Navigation 路由栈内触发（本地不走 Navigation） | 退回手势没有跟手预览：朗读播放器的形变只能等松手后一次性收起，不能随手指拖动回缩 |
 
 ## 二、框架语义不对等（能搭替代方案，但不能用来判「不适用」）
 
@@ -45,6 +46,7 @@
 | `produceState` / `rememberUpdatedState` | 无对应 | 上游 29 / 125 处 | `COMPOSE-ARKUI-MAP.md:47` |
 | Koin 依赖注入 | 无 DI | 本地仓储是静态方法，没有需要注入的东西 | `COMPOSE-ARKUI-MAP.md:50` |
 | `em` 单位 | `fp` 预乘成绝对像素 | ArkUI 无 `em`；`fp` 吃全局 `setFontSizeScale`，响应式不丢 | `CURRENT.md:85` |
+| `Modifier.sharedBounds(..., resizeMode = ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopStart))` | `geometryTransition(id)` | 上游要的是「正文那块面只被裁剪、不缩放，文字一个像素都不拉伸」；ArkUI 的共享元素只能绑一个 id，两端几何整体插值，没有「只动裁剪框、内容保持最终布局」这个旋钮。`GeometryTransitionOptions` 唯一字段是 `follow?: boolean`（只对 if 语法常驻组件生效），没有 resizeMode / ContentScale 对应物 | `component/common.d.ts:21406`（文档原文「One ID can be bound to only two components, which function as in and out components」）、`:21421`（带 options 重载）、`:3820`（`GeometryTransitionOptions` 定义）；`grep -n ResizeMode component/common.d.ts` 零命中，`grep -rn ContentScale $SDK --include=*.d.ts` 零命中 |
 
 ## 三、平台机制不同，行为等价
 

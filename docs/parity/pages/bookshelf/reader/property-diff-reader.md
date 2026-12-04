@@ -58,6 +58,7 @@
 | B-2 | 顶部缺口规则 | `ReaderContentAvoidancePolicy.kt:42-43` 状态栏占位消失时才让顶部缺口 | `ReaderPage.ets:1235-1239` 注释「顶部不在这里避让：状态栏占位已盖住顶部缺口」；但阅读页无状态栏占位（见 A-3） | 偏差 | ⚠ 实现成了「顶部永不避让」 |
 | B-3 | 多窗分支 | `ReaderContentAvoidancePolicy.kt:37-38` `inMultiWindow` 时分屏占位失效 | 本地无分屏判断 | 遗漏 | ⚠ 分屏形态下无对应处理 |
 | B-4 | 缺口生效判据 | 上游依赖 `paddingDisplayCutouts` 开关 + 具体 inset 值 | `ReaderPage.ets:1252-1256` `area.visible !== true` 时三方向归零 | 偏差 | ⚠* 判据不同，边界形态可能归零 |
+| B-5 | 转场期的裁剪面与圆角 | `ui/main/ReaderSharedBounds.kt:64` `sharedBounds(sharedContentState, animatedVisibilityScope, enter = fadeIn(tween(140)), exit = fadeOut(tween(600)), boundsTransform = BoundsTransform { _, _ -> readerBoundsSpring }, resizeMode = ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopStart), zIndexInOverlay = 1f, clipInOverlayDuringTransition = OverlayClip(clipShape))`；同文件 `:30-38` 注释原文「把正文当成一块只被裁剪、不缩放的面，从封面那一格长到满屏」「`ContentScale.None` 让它保持最终布局，只有裁剪框在动；文字因此一个像素都不会被拉伸」；`:51-61` 起始圆角取 `sharedCoverSourceRadius(sharedCoverKey)`、目标圆角取 `displayCornerRadiusPx / density`，`animateFloat` 插值后包成 `AnimatedCornerShape` 交给 `OverlayClip`；`:100-101 private val readerBoundsSpring: FiniteAnimationSpec<Rect> = spring(dampingRatio = 1f, stiffness = 260f)`（注释 `:99`「与 `ReadAloudMorphState.SETTLE_SPEC` 同一条弹簧」）；调用点 `ui/book/read/ReadBookRouteScreen.kt:655-667` | `pages/ReaderPage.ets:14075` `.geometryTransition(this.sharedCoverKey)`（注释 `:14073-14074`「共享元素入端：整块阅读面板从书架封面那一格长到满屏」），源端 `components/BookCover.ets:630` `.geometryTransition(this.sharedKey)`，键由 `data/BookCoverSharedElement.ets:37 bookCoverSharedElementKey` 生成；外层转场 `pages/Index.ets:4947-4954 readerRouteTransition()` 只有 OPACITY（开关开：进 140ms / 出 600ms；关：`DURATION_FADE` 单档），`:4935-4946` 注释自陈缩放已不参与 | 偏差 | ⚠ 两端已接通，但缺四样：①无「只裁剪不缩放」档——`geometryTransition` 只能绑一个 id、两端几何整体插值，`GeometryTransitionOptions` 唯一字段 `follow?: boolean`（`component/common.d.ts:3820`），SDK 搜 `ResizeMode`/`ContentScale` 均 0 命中，转场期正文被非等比拉伸；②无源端圆角缓存——`SourceRadius`/`sharedCoverRadiusCache` 全仓 0 命中；③读不到设备圆角——`components/ReadAloudMorphHost.ets:452` 直接 `reportScreenCorners(ZERO_CORNER_RADII)`，`api/@ohos.display.d.ts:1547 getRoundedCorner`（@since 23，本地 target 26.0.0 可用）零使用，`getRoundedCorner` 在 `entry/src/main/ets` 仅命中 `ReadAloudMorphHost.ets:18` 一句注释；④转场不是同一条弹簧——`TransitionEffect` 时长与曲线是固定档、读不到速度，做不出「松手速度接续」 |
 
 ### C、顶栏与底栏背景视觉
 | # | 属性 | 上游（行号 + 代码原文） | 本地（行号 + 代码原文） | 形态 | 结论 |
@@ -95,7 +96,7 @@
 | F-1 | 容器高度 | `AppNavigationBar.kt:45-109` 无 `.height`，由 `ShortNavigationBar`/`MiuixNavigationBar` 决定；Miuix item `:204-215` `height(64.dp)` | `Index.ets:10206` `padding({ top: 7, bottom: 6 })` + item 内容（32 指示器 + 2 间距 + 10vp 文字 `:10242-10243`）撑开 | — | ✓ 实现路径不同，结果等效 |
 | F-2 | 背景算法 | `AppNavigationBar.kt:76-81`/`:94-99` + `GlassDefaults.kt:38` `TransparentAlpha = 0f` ⇒ 默认容器 alpha = 0 全透明 | `TopBottomBarSettings.ets:134` `effective = enableBlur ? blurAlpha * opacity : opacity`；关模糊（默认）`effective = 1.0` 回落 `themeColorSurfaceElevated` 不透明（`Index.ets:10209-10210`） | 偏差 | ⚠ 两档都不是上游的「全透明 + 组件自绘底」 |
 | F-3 | 图标尺寸 | `AppIcon.kt:82-86` Material 图标默认 24dp | `Index.ets:10241` `glyphSize: 20` | 偏差 | ⚠ 小 4vp |
-| F-4 | 文字字号与显示规则 | `AppNavigationBar.kt:217-225` Miuix 12sp 选中加粗；`:176-188` M3 按 `m3ShowLabel && (m3AlwaysShowLabel || selected)` | `Index.ets:10243` 写死 10vp，恒为「仅选中显示」 | 偏差 | ⚠ 无 `alwaysShowLabel` 全显档 |
+| F-4 | 文字字号与显示规则 | `AppNavigationBar.kt:217-225` Miuix 12sp 选中加粗；`:176-188` M3 按 `m3ShowLabel && (m3AlwaysShowLabel \|\| selected)` | `Index.ets:10243` 写死 10vp，恒为「仅选中显示」 | 偏差 | ⚠ 无 `alwaysShowLabel` 全显档 |
 | F-5 | 选中指示器 | `AppNavigationBar.kt:148-156` 64×32dp 圆角 16 胶囊，`m3IndicatorColor` = secondaryContainer α0.72（`MainScreen.kt:505-508`） | `Index.ets:10242` 50×32、圆角 18、颜色写死 `'#3A4054'` | 偏差 | ⚠ 宽度少 14vp、圆角多 2vp、颜色不跟主题 |
 | F-6 | 手势条避让 | 非悬浮档 `MainScreen.kt:519` `contentWindowInsets = mainAdaptiveInsets.only(WindowInsetsSides.Bottom)`；悬浮档 `FloatingNavigationContainer.kt:27` `windowInsetsPadding(navigationBarInsets...)` | `Index.ets:10212` 只有 `expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])`（延伸绘制，不是内缩）；`:10206` bottom 6；无 `TYPE_NAVIGATION_INDICATOR` 读数 | 遗漏 | ⚠ 非悬浮档内容底边距物理底边仅 6vp，手势条会压住下沿 |
 | F-7 | 文字间距与最小宽 | `AppNavigationBar.kt:204-215` Column 居中；`MainScreen.kt:125` `MainNavigationTabMinWidth = 76.dp` | `Index.ets:10243` `.margin({ top: 2 })`；无最小宽，靠 `layoutWeight(1)` 均分 | 偏差 | ⚠* 项多时会窄于 76vp |
@@ -258,7 +259,7 @@
 | 区域 | 行数 | ✓ | ⚠ | ⚠* | ❓ | 🚫 |
 | --- | --- | --- | --- | --- | --- | --- |
 | A 顶栏与状态栏 | 4 | 0 | 4 | 0 | 0 | 0 |
-| B 切角与系统栏避让 | 4 | 0 | 4 | 0 | 0 | 0 |
+| B 切角与系统栏避让 | 5 | 0 | 5 | 0 | 0 | 0 |
 | C 顶栏与底栏背景视觉 | 5 | 0 | 5 | 0 | 0 | 0 |
 | D 底栏阅读进度条 | 6 | 1 | 2 | 3 | 0 | 0 |
 | E 底栏按钮行 | 7 | 3 | 3 | 1 | 0 | 0 |
@@ -268,7 +269,7 @@
 | I 阅读设置 · 四页内容 | 15 | 1 | 7 | 7 | 0 | 0 |
 | J 阅读设置 · 目录列表项 | 18 | 0 | 5 | 13 | 0 | 0 |
 | K 设置页设计语言 | 9 | 0 | 7 | 2 | 0 | 0 |
-| **前端小计** | **95** | **9** | **54** | **32** | **0** | **0** |
+| **前端小计** | **96** | **9** | **55** | **32** | **0** | **0** |
 | L 阅读会话与朗读 | 5 | 0 | 5 | 0 | 0 | 0 |
 | M 内容解析 | 2 | 0 | 2 | 0 | 0 | 0 |
 | N 分页与缓存 | 9 | 0 | 8 | 1 | 0 | 0 |
@@ -276,9 +277,9 @@
 | P 界面行为 | 3 | 0 | 3 | 0 | 0 | 0 |
 | Q 页模型与滚动 | 16 | 5 | 2 | 6 | 3 | 0 |
 | **后端小计** | **41** | **5** | **24** | **9** | **3** | **0** |
-| **合计** | **136** | **14** | **78** | **41** | **3** | **0** |
+| **合计** | **137** | **14** | **79** | **41** | **3** | **0** |
 
-- 一致率（✓ / 合计）：**14 / 136 = 10.3%**。前端 9 / 95 = 9.5%；后端 5 / 41 = 12.2%。
+- 一致率（✓ / 合计）：**14 / 137 = 10.2%**。前端 9 / 96 = 9.4%；后端 5 / 41 = 12.2%。
 - 三处 ❓ 全在 Q（跨页选区页范围 / 跨章开关 / 标题正文坐标系），都是原材料明写「待补强」的项，未清空前不许当 0。
 - 本表**不判优先级、不估工作量**，只把事实排成行。
 
