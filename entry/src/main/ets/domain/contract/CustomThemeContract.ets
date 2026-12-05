@@ -165,3 +165,80 @@ export function customThemeEffectApplyLegacyPrimarySeed(color: number): CustomTh
 export function customThemeEffectSettingsUpdateFailed(message: string): CustomThemeEffect {
   return { kind: 'SettingsUpdateFailed', message: message, color: 0 };
 }
+
+/**
+ * 上游 `CustomThemeScreen.kt:216-219 formatColorOption`：`0` 是「未设置」返回 `undefined`，
+ * 其余转成 `#AARRGGBB`（大写，含 alpha）。本地界面拿它决定显示色块还是「点击选择」。
+ */
+export function customThemeColorOption(colorValue: number): string | undefined {
+  if (colorValue === 0) {
+    return undefined;
+  }
+  const unsigned = colorValue >>> 0;
+  return `#${unsigned.toString(16).toUpperCase().padStart(8, '0')}`;
+}
+
+/**
+ * 颜色 Int → `#RRGGBB`（忽略 alpha），`0` 给空串。
+ *
+ * 本地色位编辑面板是 hex 输入框（ArkUI 没有取色环，见 `pages/CustomThemePage.ets` 头注释），
+ * 打开面板时要用它把状态里的 Int 还原成输入框初值。与
+ * `di/gateway/ThemeSettingsGatewayImpl.ets` 的 `colorToLocal` 同一口径。
+ */
+export function customThemeColorHex(colorValue: number): string {
+  if (colorValue === 0) {
+    return '';
+  }
+  const rgb = colorValue & 0x00FFFFFF;
+  return `#${rgb.toString(16).toUpperCase().padStart(6, '0')}`;
+}
+
+/**
+ * `#RRGGBB` → 颜色 Int（补不透明 alpha）；空串或非法一律给 `0`（= 未设置）。
+ *
+ * 与 `data/CoverSettingsRepository.ets` 的 `coverColorToAndroidInt` 同一口径，
+ * 但非法输入返回 0 而不是纯黑，否则「重置」会把「未设置」写成「显式纯黑」。
+ */
+export function customThemeColorFromHex(hex: string): number {
+  const trimmed = hex.trim().toUpperCase();
+  if (!/^#([0-9A-F]{6}|[0-9A-F]{8})$/.test(trimmed)) {
+    return 0;
+  }
+  const body = trimmed.slice(1);
+  const rgb = Number.parseInt(body.length === 8 ? body.slice(2) : body, 16);
+  if (isNaN(rgb)) {
+    return 0;
+  }
+  return 0xFF000000 | rgb;
+}
+
+/**
+ * 上游 `CustomThemeScreen.kt:229-269 CustomThemeUiState.colorForPicker`：
+ * 色板编辑面板打开时用它取初值，`activePicker` 为空时给 0。
+ */
+export function customThemeColorForPicker(state: CustomThemeUiState): number {
+  const picker = state.activePicker;
+  if (picker === undefined) {
+    return 0;
+  }
+  if (picker.kind === 'DaySeed') {
+    return state.primarySeedColor;
+  }
+  if (picker.kind === 'NightSeed') {
+    return state.nightPrimarySeedColor;
+  }
+  switch (picker.slot) {
+    case CustomThemeColorSlot.Primary: return state.themeColor;
+    case CustomThemeColorSlot.Secondary: return state.secondaryThemeColor;
+    case CustomThemeColorSlot.PrimaryText: return state.primaryTextColor;
+    case CustomThemeColorSlot.SecondaryText: return state.secondaryTextColor;
+    case CustomThemeColorSlot.Background: return state.themeBackgroundColor;
+    case CustomThemeColorSlot.LabelContainer: return state.labelContainerColor;
+    case CustomThemeColorSlot.PrimaryNight: return state.themeColorNight;
+    case CustomThemeColorSlot.SecondaryNight: return state.secondaryThemeColorNight;
+    case CustomThemeColorSlot.PrimaryTextNight: return state.primaryTextColorNight;
+    case CustomThemeColorSlot.SecondaryTextNight: return state.secondaryTextColorNight;
+    case CustomThemeColorSlot.BackgroundNight: return state.themeBackgroundColorNight;
+    default: return state.labelContainerColorNight;
+  }
+}

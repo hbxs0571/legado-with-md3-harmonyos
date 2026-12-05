@@ -775,6 +775,15 @@ export class ThemeSettingsRepository {
     await store.put('launcherIconId', snapshot.launcherIconId);
     await store.put('customTheme', JSON.stringify(normalizeCustomThemeSnapshot(snapshot.customTheme)));
     await store.flush();
+    // 写盘后把同步缓存对齐到刚落盘的值。
+    //
+    // 上游 `themeSettingsGateway.currentSettings` 读的是 DataStore 的当前值，写完立刻可见；
+    // 本地 `currentSettings()` 走 `cachedSnapshot`，而 `save` 以前不更新它，
+    // 于是「写一次 → 立刻 `currentSettings()`」会拿到写之前的旧值
+    // （自定义颜色页改一项后界面不刷新就是这么来的）。
+    // 这里重读一次盘而不是直接塞 `snapshot`，因为 `save` 对多个字段做了 normalize，
+    // 塞原始入参会与「下次启动读到的值」不一致。
+    await this.load(context);
   }
 
   /** number 0/1/2（向导与主题页用的形态）转成上游的字符串三值。 */

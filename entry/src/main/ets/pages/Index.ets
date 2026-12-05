@@ -4369,19 +4369,34 @@ struct Index {
   }
 
   /**
-   * 自定义主题配色页的回调：改一项就写一次，对齐上游 `CustomThemeViewModel`
-   * 每次 intent 都直接写 `ThemeSettingsGateway` 的行为。
+   * 自定义配色容器写盘之后，把宿主这份快照对齐并重算整套主题色。
    *
-   * 写完立刻重跑 `applyThemeMode`，否则要等下次换日夜才看得到新颜色。
+   * 上游由 `ThemeEngine` 收集 `themeSettingsGateway.settings` 自动重算，本地没有 Flow，
+   * 所以由 `CustomThemePage` 在「设置真变了」时回调这里。
+   *
+   * 这里**从网关重读**而不是接收页面传来的快照：写盘动作已经由容器完成，
+   * 宿主只做「读回落盘结果 → 重算 → 广播」这一步，避免两份快照各写一半。
    */
-  private saveCustomTheme(next: CustomThemeSnapshot): void {
+  private refreshCustomThemeFromGateway(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       this.showUnavailableAction('无法保存自定义配色，请重试');
       return;
     }
-    this.themeCustomColors = normalizeCustomThemeSnapshot(next);
-    this.applyThemeMode(context, this.themeMode, this.themePaletteIndex, true);
+    this.themeCustomColors = normalizeCustomThemeSnapshot(appContainer().themeSettings.currentSettings().customTheme);
+    // 落盘已由容器完成，这里只重算与广播。
+    this.applyThemeMode(context, this.themeMode, this.themePaletteIndex, false);
+  }
+
+  /**
+   * 上游 `CustomThemeViewModel` 的 `ApplyLegacyPrimarySeed` 效果：把日间种子色写进
+   * `ThemeStore.editTheme(context).primaryColor(color)` 那套遗留 View 主题。
+   *
+   * 本地没有第二套主题系统：阅读器与各页取色都走 `resolveCustomPaletteColors(themeCustomColors, ...)`，
+   * 种子色已经由 `refreshCustomThemeFromGateway` 带进重算，所以这里没有额外动作。
+   * 保留这个方法是为了让页面的 effect 分支有落点（与上游 effect 一一对应），不静默吞掉。
+   */
+  private applyLegacyPrimarySeed(_color: number): void {
   }
 
   /**
@@ -18517,8 +18532,8 @@ private canWriteInto(dir: string): boolean {
           CustomThemePage({
             onBack: () => this.profileSubpage = ProfileRoute.APP_THEME_SETTINGS,
             onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-            customTheme: this.themeCustomColors,
-            onChange: (snapshot: CustomThemeSnapshot) => this.saveCustomTheme(snapshot)
+            onThemeSettingsChanged: () => this.refreshCustomThemeFromGateway(),
+            onApplyPrimarySeed: (color: number) => this.applyLegacyPrimarySeed(color)
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_THEME_MANAGE) {

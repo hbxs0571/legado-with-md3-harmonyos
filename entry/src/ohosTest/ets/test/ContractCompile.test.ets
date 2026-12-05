@@ -191,7 +191,13 @@ import {
 } from '../../../main/ets/domain/contract/ReadAloudPlayerContract';
 import {
   emptyCustomThemeUiState, customThemeIntentOpenPicker, customThemePickerDeepColor,
-  customThemeEffectApplyLegacyPrimarySeed, CustomThemeColorSlot
+  customThemeEffectApplyLegacyPrimarySeed, CustomThemeColorSlot,
+  CustomThemeEffect, CustomThemeUiState, customThemeColorFromHex, customThemeColorHex,
+  customThemeColorForPicker, customThemeColorOption, customThemeEffectSettingsUpdateFailed,
+  customThemeIntentColorSelected, customThemeIntentCustomContrastChanged,
+  customThemeIntentDeepPersonalizationChanged, customThemeIntentDismissPicker,
+  customThemeIntentMaterialVersionChanged, customThemeIntentPaletteStyleChanged,
+  customThemePickerDaySeed, customThemePickerNightSeed
 } from '../../../main/ets/domain/contract/CustomThemeContract';
 import {
   emptyTagGroupRuleUiState, tagGroupRuleIntentSelectAll, tagGroupRuleUiIsSearch,
@@ -450,6 +456,9 @@ import {
   readRecordOverviewIntentSetPeriod, shiftReferenceDate, todayReferenceDate
 } from '../../../main/ets/domain/contract/ReadRecordOverviewContract';
 import { ReadRecordOverviewViewModel } from '../../../main/ets/viewmodel/ReadRecordOverviewViewModel';
+import { CustomThemeViewModel } from '../../../main/ets/viewmodel/CustomThemeViewModel';
+import { ThemeSettingsGateway } from '../../../main/ets/domain/gateway/ThemeSettingsGateway';
+import { ThemeSettings } from '../../../main/ets/domain/model/settings/ThemeSettings';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -2769,7 +2778,164 @@ export default function contractCompileTest() {
       model.dispose();
       console.info('[ContractCompile] 阅读器私密闸门容器护栏通过');
     });
+
+    it('自定义主题容器可构造且取色/种子色/写盘对齐上游', 0, async () => {
+      // 契约层：颜色工具对齐上游 `CustomThemeScreen.kt:216 formatColorOption` 与
+      // `CustomThemeScreen.kt:229-269 colorForPicker`。
+      expect(customThemeColorOption(0) === undefined).assertTrue();
+      expect(customThemeColorOption(0xFF5722)).assertEqual('#00FF5722');
+      expect(customThemeColorHex(0)).assertEqual('');
+      expect(customThemeColorHex(0xFF5722)).assertEqual('#FF5722');
+      // 8 位只取后 6 位，6 位补不透明 alpha；结果是有符号 32 位（与上游 Kotlin Int 同域）。
+      // 非法输入回 0 而不是纯黑，否则「重置」会把「未设置」写成「显式纯黑」。
+      expect(customThemeColorFromHex('#FFFF5722')).assertEqual(0xFFFF5722 | 0);
+      expect(customThemeColorFromHex('#FF5722')).assertEqual(0xFFFF5722 | 0);
+      expect(customThemeColorFromHex('')).assertEqual(0);
+      expect(customThemeColorFromHex('红色')).assertEqual(0);
+      expect(customThemeColorFromHex('#12345')).assertEqual(0);
+
+      // 取色面板初值：12 个深色槽按日/夜分别取，两个种子色取 `customPrimary`/`customNightPrimary`。
+      const pickerState = emptyCustomThemeUiState();
+      pickerState.themeColor = 0x112233;
+      pickerState.themeColorNight = 0x445566;
+      pickerState.primarySeedColor = 0x778899;
+      pickerState.nightPrimarySeedColor = 0xAABBCC;
+      expect(customThemeColorForPicker(pickerState)).assertEqual(0);
+      pickerState.activePicker = customThemePickerDeepColor(CustomThemeColorSlot.Primary);
+      expect(customThemeColorForPicker(pickerState)).assertEqual(0x112233);
+      pickerState.activePicker = customThemePickerDeepColor(CustomThemeColorSlot.PrimaryNight);
+      expect(customThemeColorForPicker(pickerState)).assertEqual(0x445566);
+      pickerState.activePicker = customThemePickerDaySeed();
+      expect(customThemeColorForPicker(pickerState)).assertEqual(0x778899);
+      pickerState.activePicker = customThemePickerNightSeed();
+      expect(customThemeColorForPicker(pickerState)).assertEqual(0xAABBCC);
+
+      // 工厂载荷。
+      expect(customThemeIntentDeepPersonalizationChanged(true).boolValue).assertTrue();
+      expect(customThemeIntentPaletteStyleChanged('vibrant').textValue).assertEqual('vibrant');
+      expect(customThemeIntentCustomContrastChanged('High').textValue).assertEqual('High');
+      expect(customThemeIntentMaterialVersionChanged('material2').textValue).assertEqual('material2');
+      expect(customThemeIntentOpenPicker(customThemePickerDaySeed()).picker?.kind).assertEqual('DaySeed');
+      expect(customThemeIntentDismissPicker().kind).assertEqual('DismissPicker');
+      expect(customThemeIntentColorSelected(0x123456).numberValue).assertEqual(0x123456);
+      expect(customThemeEffectApplyLegacyPrimarySeed(0x654321).color).assertEqual(0x654321);
+      expect(customThemeEffectSettingsUpdateFailed('坏了').message).assertEqual('坏了');
+
+      // 容器：整份映射 → 打开面板不动盘 → 选色写盘并关面板 → 种子色额外发 effect。
+      const gateway = new ThemeSettingsGatewayStub();
+      const model = new CustomThemeViewModel(gateway);
+      const states: CustomThemeUiState[] = [];
+      const effects: CustomThemeEffect[] = [];
+      model.bindStateSink((state: CustomThemeUiState) => {
+        states.push(state);
+      });
+      model.bindEffectSink((effect: CustomThemeEffect) => {
+        effects.push(effect);
+      });
+      model.initialize();
+      await waitUntil(async () => states.length > 0);
+
+      // 上游 `toUiState` 的兜底：网关没给的字段按默认值落地，不能是 undefined。
+      expect(model.currentState().paletteStyle).assertEqual('tonalSpot');
+      expect(model.currentState().customContrast).assertEqual('Default');
+      expect(model.currentState().materialVersion).assertEqual('material3');
+      expect(model.currentState().enableDeepPersonalization).assertFalse();
+
+      // 打开取色面板：只动本地状态，不写盘。
+      const writesBefore = gateway.writes;
+      model.onIntent(customThemeIntentOpenPicker(customThemePickerDeepColor(CustomThemeColorSlot.Primary)));
+      await waitUntil(async () => model.currentState().activePicker !== undefined);
+      expect(model.currentState().activePicker?.kind).assertEqual('DeepColor');
+      expect(gateway.writes).assertEqual(writesBefore);
+
+      // 选色：写进 `themeColor`，并把 activePicker 清空（上游 `selectColor` 末尾）。
+      model.onIntent(customThemeIntentColorSelected(0x0A0B0C));
+      await waitUntil(async () => model.currentState().themeColor === 0x0A0B0C);
+      expect(gateway.saved.themeColor).assertEqual(0x0A0B0C);
+      expect(model.currentState().activePicker === undefined).assertTrue();
+
+      // 日间种子色：写 `customPrimary` 并额外发 `ApplyLegacyPrimarySeed`。
+      model.onIntent(customThemeIntentOpenPicker(customThemePickerDaySeed()));
+      await waitUntil(async () => model.currentState().activePicker !== undefined);
+      const effectsBefore = effects.length;
+      model.onIntent(customThemeIntentColorSelected(0x135724));
+      await waitUntil(async () => gateway.saved.customPrimary === 0x135724);
+      expect(model.currentState().primarySeedColor).assertEqual(0x135724);
+      const seedEffects = effects.filter((effect: CustomThemeEffect) => effect.kind === 'ApplyLegacyPrimarySeed');
+      expect(effects.length > effectsBefore).assertTrue();
+      expect(seedEffects[seedEffects.length - 1].color).assertEqual(0x135724);
+
+      // 夜间种子色：只写 `customNightPrimary`，不发 effect（上游同）。
+      model.onIntent(customThemeIntentOpenPicker(customThemePickerNightSeed()));
+      await waitUntil(async () => model.currentState().activePicker !== undefined);
+      const seedCountBefore = effects.filter((e: CustomThemeEffect) => e.kind === 'ApplyLegacyPrimarySeed').length;
+      model.onIntent(customThemeIntentColorSelected(0x246813));
+      await waitUntil(async () => gateway.saved.customNightPrimary === 0x246813);
+      expect(model.currentState().nightPrimarySeedColor).assertEqual(0x246813);
+      expect(effects.filter((e: CustomThemeEffect) => e.kind === 'ApplyLegacyPrimarySeed').length)
+        .assertEqual(seedCountBefore);
+
+      // 四个直接写盘的 intent。
+      model.onIntent(customThemeIntentDeepPersonalizationChanged(true));
+      await waitUntil(async () => gateway.saved.enableDeepPersonalization === true);
+      expect(model.currentState().enableDeepPersonalization).assertTrue();
+      model.onIntent(customThemeIntentPaletteStyleChanged('vibrant'));
+      await waitUntil(async () => gateway.saved.paletteStyle === 'vibrant');
+      expect(model.currentState().paletteStyle).assertEqual('vibrant');
+      model.onIntent(customThemeIntentCustomContrastChanged('High'));
+      await waitUntil(async () => gateway.saved.customContrast === 'High');
+      expect(model.currentState().customContrast).assertEqual('High');
+      model.onIntent(customThemeIntentMaterialVersionChanged('material2'));
+      await waitUntil(async () => gateway.saved.materialVersion === 'material2');
+      expect(model.currentState().materialVersion).assertEqual('material2');
+
+      // 写盘失败发 `SettingsUpdateFailed`，且本地状态不跟着变。
+      gateway.failNext = true;
+      const paletteBefore = model.currentState().paletteStyle;
+      model.onIntent(customThemeIntentPaletteStyleChanged('rainbow'));
+      await waitUntil(async () => effects.some((effect: CustomThemeEffect) => effect.kind === 'SettingsUpdateFailed'));
+      expect(effects[effects.length - 1].kind).assertEqual('SettingsUpdateFailed');
+      expect(model.currentState().paletteStyle).assertEqual(paletteBefore);
+
+      // 关面板。
+      model.onIntent(customThemeIntentOpenPicker(customThemePickerDaySeed()));
+      await waitUntil(async () => model.currentState().activePicker !== undefined);
+      model.onIntent(customThemeIntentDismissPicker());
+      await waitUntil(async () => model.currentState().activePicker === undefined);
+      expect(model.currentState().activePicker === undefined).assertTrue();
+
+      model.dispose();
+      console.info('[ContractCompile] 自定义主题容器护栏通过');
+    });
   });
+}
+
+/**
+ * `ThemeSettingsGateway` 的内存桩：`saved` 当落盘值，`update` 把变换结果写进去并计数。
+ * `failNext` 打开后下一次 `update` 抛错，用来验证容器把失败转成 `SettingsUpdateFailed`。
+ */
+class ThemeSettingsGatewayStub implements ThemeSettingsGateway {
+  saved: ThemeSettings = {};
+  writes: number = 0;
+  failNext: boolean = false;
+
+  get currentSettings(): ThemeSettings {
+    return this.saved;
+  }
+
+  get settings(): Promise<ThemeSettings> {
+    return Promise.resolve<ThemeSettings>(this.saved);
+  }
+
+  update(transform: (value: ThemeSettings) => ThemeSettings): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      return Promise.reject(new Error('网关拒绝写入'));
+    }
+    this.saved = transform(this.saved);
+    this.writes += 1;
+    return Promise.resolve();
+  }
 }
 
 /** 递归删一棵测试目录树（用例自己造的，删不干净会污染下一次运行）。 */

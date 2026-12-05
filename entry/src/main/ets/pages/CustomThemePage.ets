@@ -11,11 +11,30 @@ import {
   CUSTOM_MATERIAL_VERSIONS,
   CUSTOM_MATERIAL_VERSION_LABELS,
   CUSTOM_PALETTE_STYLES,
-  CUSTOM_PALETTE_STYLE_LABELS,
-  CustomThemeColorSet,
-  CustomThemeSnapshot,
-  normalizeCustomColor
+  CUSTOM_PALETTE_STYLE_LABELS
 } from '../data/CustomThemeColors';
+import {
+  CustomThemeColorSlot,
+  CustomThemeEffect,
+  CustomThemeIntent,
+  CustomThemePicker,
+  CustomThemeUiState,
+  customThemeColorHex,
+  customThemeColorFromHex,
+  customThemeIntentColorSelected,
+  customThemeIntentCustomContrastChanged,
+  customThemeIntentDeepPersonalizationChanged,
+  customThemeIntentDismissPicker,
+  customThemeIntentMaterialVersionChanged,
+  customThemeIntentOpenPicker,
+  customThemeIntentPaletteStyleChanged,
+  customThemePickerDaySeed,
+  customThemePickerDeepColor,
+  customThemePickerNightSeed,
+  emptyCustomThemeUiState
+} from '../domain/contract/CustomThemeContract';
+import { CustomThemeViewModel } from '../viewmodel/CustomThemeViewModel';
+import { appContainer } from '../di/AppContainer';
 import { BODY_SMALL, LABEL_LARGE, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
@@ -28,6 +47,9 @@ const CUSTOM_THEME_MENU_WIDTH: number = 260;
  * ① 顶部「使用色板生成颜色」开关（上游是取反的 `enableDeepPersonalization`）；
  * ② 开关打开（= 深度个性化开）→ 「白天」「夜间」两组，各 6 个色位；
  * ③ 开关关闭 → 「种子色（日间）」「种子色（夜间）」+ 色板风格 / 对比度 / Material 版本三个下拉。
+ *
+ * 批6 改造后：页面只管画，状态与写盘全归 `CustomThemeViewModel`（上游 `CustomThemeViewModel.kt`）。
+ * 色位编辑面板的显隐由 `uiState.activePicker` 决定，与上游 `state.activePicker` 同一份真相。
  *
  * 与上游的一处差异：上游点色位弹 `ColorPickerSheet`（Miuix 的 `ColorPalette` 色环 + hex 输入），
  * 本地 ArkUI 没有 ColorPicker 组件（`ets/component` 下零命中），所以色位点开是
@@ -52,19 +74,19 @@ export struct CustomThemePage {
   @StorageProp('themeContainerBackground') themeContainerBackground: string = '';
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  /** 当前快照，由 Index 传入；每次改动都通过 `onChange` 整份写回。 */
-  @Prop customTheme: CustomThemeSnapshot = {
-    enableDeepPersonalization: false,
-    paletteStyle: 'tonalSpot',
-    customContrast: 'Default',
-    materialVersion: 'material3',
-    seedColorDay: '',
-    seedColorNight: '',
-    day: { primary: '', secondary: '', primaryText: '', secondaryText: '', background: '', labelContainer: '' },
-    night: { primary: '', secondary: '', primaryText: '', secondaryText: '', background: '', labelContainer: '' }
-  };
-  /** 整份快照回调，对齐上游 `CustomThemeViewModel` 每次 intent 都写一次网关。 */
-  onChange: (snapshot: CustomThemeSnapshot) => void = (_snapshot: CustomThemeSnapshot) => {};
+  /** 容器状态，由本页在 `aboutToAppear` 绑 sink 后刷新。 */
+  @State uiState: CustomThemeUiState = emptyCustomThemeUiState();
+  /**
+   * 配色写进网关后通知宿主重算整套主题色。
+   *
+   * 上游由 `ThemeEngine` 收集 `themeSettingsGateway.settings` 这条 Flow 自动重算，
+   * 本地没有 Flow，按本项目其余设置页的既有做法（写网关 → 回调宿主 `applyThemeMode`）
+   * 用回调补上这一步，否则改完颜色要等下次换日夜才看得到。
+   */
+  onThemeSettingsChanged: () => void = () => {};
+  /** 上游 `ApplyLegacyPrimarySeed` 的宿主侧消费（`ThemeStore.editTheme(...).primaryColor(...)`）。 */
+  onApplyPrimarySeed: (color: number) => void = (_color: number) => {};
+  private model: CustomThemeViewModel | undefined = undefined;
   @State collapsedHeader: boolean = false;
   // 下拉行共用一个卡片式菜单：点开前记住本行的选项与回调。
   // 三行下拉共用一份待选数据，但显隐必须按行区分：
@@ -74,11 +96,66 @@ export struct CustomThemePage {
   @State pendingOptions: string[] = [];
   // 当前点开的那一行的回调，只在渲染用不到，不需要观察。
   private pendingPick: (value: string) => void = (_value: string) => {};
-  /** 正在编辑的色位：-1 未开面板，0..5 是日间六项，6..11 是夜间六项。 */
-  @State editingSlot: number = -1;
-  /** 编辑面板里的 hex 文本（含 `#`）。 */
+  /** 编辑面板里的 hex 文本（含 `#`）。面板显隐看 `uiState.activePicker`。 */
   @State editingHex: string = '';
+  /** 上一次通知宿主时的设置签名，用来判断「设置真变了」而不是「只是开了取色面板」。 */
+  private lastThemeSignature: string | undefined = undefined;
   private settingsScroller: Scroller = new Scroller();
+
+  aboutToAppear(): void {
+    const model = new CustomThemeViewModel(appContainer().themeSettingsGateway);
+    model.bindStateSink((state: CustomThemeUiState) => {
+      this.uiState = state;
+      this.notifyThemeChangedOnce(state);
+    });
+    model.bindEffectSink((effect: CustomThemeEffect) => this.onEffect(effect));
+    this.model = model;
+    model.initialize();
+  }
+
+  /**
+   * 设置真变了才通知宿主重算配色。
+   *
+   * 上游 `ThemeEngine` 收的是 `settings` 这条 Flow，`activePicker` 不在里面，所以开/关取色面板
+   * 不会触发重算；本地没有 Flow，用「除 `activePicker` 外 18 项拼签名比对」还原这个语义。
+   * 首次 sink 与 `initialize()` 重读拿到的是同一份值，签名不变，因此不会在进页面时白跑一次。
+   */
+  private notifyThemeChangedOnce(state: CustomThemeUiState): void {
+    const signature = [
+      state.enableDeepPersonalization ? '1' : '0', state.themeColor, state.secondaryThemeColor,
+      state.primaryTextColor, state.secondaryTextColor, state.themeBackgroundColor, state.labelContainerColor,
+      state.themeColorNight, state.secondaryThemeColorNight, state.primaryTextColorNight,
+      state.secondaryTextColorNight, state.themeBackgroundColorNight, state.labelContainerColorNight,
+      state.primarySeedColor, state.nightPrimarySeedColor,
+      state.paletteStyle, state.customContrast, state.materialVersion
+    ].join('|');
+    if (this.lastThemeSignature === undefined) {
+      this.lastThemeSignature = signature;
+      return;
+    }
+    if (this.lastThemeSignature === signature) {
+      return;
+    }
+    this.lastThemeSignature = signature;
+    this.onThemeSettingsChanged();
+  }
+
+  aboutToDisappear(): void {
+    this.model?.dispose();
+    this.model = undefined;
+  }
+
+  private onEffect(effect: CustomThemeEffect): void {
+    if (effect.kind === 'ApplyLegacyPrimarySeed') {
+      this.onApplyPrimarySeed(effect.color);
+    } else {
+      this.onUnavailableAction(effect.message);
+    }
+  }
+
+  private send(intent: CustomThemeIntent): void {
+    this.model?.onIntent(intent);
+  }
 
   private updateHeader(): void {
     const offset = this.settingsScroller.currentOffset().yOffset;
@@ -91,43 +168,24 @@ export struct CustomThemePage {
     }
   }
 
-  /** 复制一份快照再改，避免直接改 `@Prop` 传进来的对象。 */
-  private cloneSnapshot(): CustomThemeSnapshot {
-    const cloneSet = (set: CustomThemeColorSet): CustomThemeColorSet => {
-      return {
-        primary: set.primary, secondary: set.secondary, primaryText: set.primaryText,
-        secondaryText: set.secondaryText, background: set.background, labelContainer: set.labelContainer
-      };
-    };
-    return {
-      enableDeepPersonalization: this.customTheme.enableDeepPersonalization,
-      paletteStyle: this.customTheme.paletteStyle,
-      customContrast: this.customTheme.customContrast,
-      materialVersion: this.customTheme.materialVersion,
-      seedColorDay: this.customTheme.seedColorDay,
-      seedColorNight: this.customTheme.seedColorNight,
-      day: cloneSet(this.customTheme.day),
-      night: cloneSet(this.customTheme.night)
-    };
-  }
-
   /**
-   * 取第 slot 个色位的当前值。
+   * 取第 slot 个色位的当前值（`#RRGGBB`，空串 = 未设置）。
    *
    * 0..5 是日间六项、6..11 是夜间六项；12/13 是种子色模式下的日间/夜间种子色
    * （上游 `customPrimary` / `customNightPrimary`，与六项颜色是两组不同的键）。
+   * 12 项颜色统一从 `uiState` 的 Int 取，经 `customThemeColorHex` 转成本地 hex 口径。
    */
   private slotValue(slot: number): string {
-    if (slot === 12) { return this.customTheme.seedColorDay; }
-    if (slot === 13) { return this.customTheme.seedColorNight; }
-    const set = slot < 6 ? this.customTheme.day : this.customTheme.night;
+    if (slot === 12) { return customThemeColorHex(this.uiState.primarySeedColor); }
+    if (slot === 13) { return customThemeColorHex(this.uiState.nightPrimarySeedColor); }
+    const day = slot < 6;
     switch (slot % 6) {
-      case 0: return set.primary;
-      case 1: return set.secondary;
-      case 2: return set.primaryText;
-      case 3: return set.secondaryText;
-      case 4: return set.background;
-      default: return set.labelContainer;
+      case 0: return customThemeColorHex(day ? this.uiState.themeColor : this.uiState.themeColorNight);
+      case 1: return customThemeColorHex(day ? this.uiState.secondaryThemeColor : this.uiState.secondaryThemeColorNight);
+      case 2: return customThemeColorHex(day ? this.uiState.primaryTextColor : this.uiState.primaryTextColorNight);
+      case 3: return customThemeColorHex(day ? this.uiState.secondaryTextColor : this.uiState.secondaryTextColorNight);
+      case 4: return customThemeColorHex(day ? this.uiState.themeBackgroundColor : this.uiState.themeBackgroundColorNight);
+      default: return customThemeColorHex(day ? this.uiState.labelContainerColor : this.uiState.labelContainerColorNight);
     }
   }
 
@@ -137,34 +195,44 @@ export struct CustomThemePage {
     return `${slot < 6 ? '白天' : '夜间'} · ${CUSTOM_COLOR_SLOT_LABELS[slot % 6]}`;
   }
 
-  private writeSlot(snapshot: CustomThemeSnapshot, slot: number, value: string): void {
-    if (slot === 12) { snapshot.seedColorDay = value; return; }
-    if (slot === 13) { snapshot.seedColorNight = value; return; }
-    const set = slot < 6 ? snapshot.day : snapshot.night;
+  /** 本地槽位号 → 上游 `CustomThemePicker`（12/13 是种子色，其余按日/夜映射到 12 个色槽）。 */
+  private pickerOf(slot: number): CustomThemePicker {
+    if (slot === 12) { return customThemePickerDaySeed(); }
+    if (slot === 13) { return customThemePickerNightSeed(); }
+    const day = slot < 6;
     switch (slot % 6) {
-      case 0: set.primary = value; break;
-      case 1: set.secondary = value; break;
-      case 2: set.primaryText = value; break;
-      case 3: set.secondaryText = value; break;
-      case 4: set.background = value; break;
-      default: set.labelContainer = value; break;
+      case 0: return customThemePickerDeepColor(day ? CustomThemeColorSlot.Primary : CustomThemeColorSlot.PrimaryNight);
+      case 1:
+        return customThemePickerDeepColor(day ? CustomThemeColorSlot.Secondary : CustomThemeColorSlot.SecondaryNight);
+      case 2:
+        return customThemePickerDeepColor(day ? CustomThemeColorSlot.PrimaryText : CustomThemeColorSlot.PrimaryTextNight);
+      case 3:
+        return customThemePickerDeepColor(
+          day ? CustomThemeColorSlot.SecondaryText : CustomThemeColorSlot.SecondaryTextNight);
+      case 4:
+        return customThemePickerDeepColor(day ? CustomThemeColorSlot.Background : CustomThemeColorSlot.BackgroundNight);
+      default:
+        return customThemePickerDeepColor(
+          day ? CustomThemeColorSlot.LabelContainer : CustomThemeColorSlot.LabelContainerNight);
     }
   }
 
-  /** 打开某个色位的编辑面板。 */
+  /** 打开某个色位的编辑面板：上游 `onIntent(OpenPicker(DeepColor(slot)))`。 */
   private openSlot(slot: number): void {
-    this.editingSlot = slot;
     this.editingHex = this.slotValue(slot);
+    this.send(customThemeIntentOpenPicker(this.pickerOf(slot)));
   }
 
-  /** 保存当前编辑的色位；空串表示「未设置」，等价上游 `Color.Transparent`。 */
-  private commitSlot(value: string): void {
-    if (this.editingSlot < 0) { return; }
-    const snapshot = this.cloneSnapshot();
-    this.writeSlot(snapshot, this.editingSlot, normalizeCustomColor(value));
-    this.editingSlot = -1;
+  /** 关掉编辑面板：上游 `onIntent(DismissPicker)`。 */
+  private closeSlot(): void {
     this.editingHex = '';
-    this.onChange(snapshot);
+    this.send(customThemeIntentDismissPicker());
+  }
+
+  /** 保存当前编辑的色位：上游 `onIntent(ColorSelected(color))`。空串等价「未设置」（Int 0）。 */
+  private commitSlot(value: string): void {
+    this.send(customThemeIntentColorSelected(customThemeColorFromHex(value)));
+    this.editingHex = '';
   }
 
   private styleLabel(value: string): string {
@@ -302,20 +370,16 @@ export struct CustomThemePage {
                   .fontColor(this.themeColorTextTertiary).margin({ top: 3 })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
               UiSwitchControl({
-                checked: !this.customTheme.enableDeepPersonalization,
+                checked: !this.uiState.enableDeepPersonalization,
                 interactive: false,
                 onChange: (enabled: boolean) => {
-                  const snapshot = this.cloneSnapshot();
-                  snapshot.enableDeepPersonalization = !enabled;
-                  this.onChange(snapshot);
+                  this.send(customThemeIntentDeepPersonalizationChanged(!enabled));
                 }
               })
             }.padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => {
                 // 上游 checked = !enableDeepPersonalization，取反关系必须保留。
-                const snapshot = this.cloneSnapshot();
-                snapshot.enableDeepPersonalization = !snapshot.enableDeepPersonalization;
-                this.onChange(snapshot);
+                this.send(customThemeIntentDeepPersonalizationChanged(!this.uiState.enableDeepPersonalization));
               })
           }.width('calc(100% - 32vp)').margin({ left: 16, right: 16, top: 12 })
             .backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary)
@@ -324,7 +388,7 @@ export struct CustomThemePage {
             .backgroundImage(this.themeContainerBackground.length > 0
               ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
 
-          if (this.customTheme.enableDeepPersonalization) {
+          if (this.uiState.enableDeepPersonalization) {
             // ② 深度个性化开：日/夜各 6 个色位，顺序对齐 `strings.xml:1729-1734`。
             Text('白天').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
               .alignSelf(ItemAlign.Start).padding({ left: 18, top: 20, bottom: 8 })
@@ -363,28 +427,22 @@ export struct CustomThemePage {
               ThemeItemDivider()
               this.SlotRow(13)
               ThemeItemDivider()
-              this.DropdownRow(0, '色板风格', this.styleLabel(this.customTheme.paletteStyle),
+              this.DropdownRow(0, '色板风格', this.styleLabel(this.uiState.paletteStyle),
                 CUSTOM_PALETTE_STYLE_LABELS, (value: string) => {
                   const index = CUSTOM_PALETTE_STYLE_LABELS.indexOf(value);
-                  const snapshot = this.cloneSnapshot();
-                  snapshot.paletteStyle = index >= 0 ? CUSTOM_PALETTE_STYLES[index] : 'tonalSpot';
-                  this.onChange(snapshot);
+                  this.send(customThemeIntentPaletteStyleChanged(index >= 0 ? CUSTOM_PALETTE_STYLES[index] : 'tonalSpot'));
                 })
               ThemeItemDivider()
-              this.DropdownRow(1, '对比度', this.contrastLabel(this.customTheme.customContrast),
+              this.DropdownRow(1, '对比度', this.contrastLabel(this.uiState.customContrast),
                 CUSTOM_CONTRAST_LABELS, (value: string) => {
                   const index = CUSTOM_CONTRAST_LABELS.indexOf(value);
-                  const snapshot = this.cloneSnapshot();
-                  snapshot.customContrast = index >= 0 ? CUSTOM_CONTRASTS[index] : 'Default';
-                  this.onChange(snapshot);
+                  this.send(customThemeIntentCustomContrastChanged(index >= 0 ? CUSTOM_CONTRASTS[index] : 'Default'));
                 })
               ThemeItemDivider()
-              this.DropdownRow(2, 'Material 版本', this.materialLabel(this.customTheme.materialVersion),
+              this.DropdownRow(2, 'Material 版本', this.materialLabel(this.uiState.materialVersion),
                 CUSTOM_MATERIAL_VERSION_LABELS, (value: string) => {
                   const index = CUSTOM_MATERIAL_VERSION_LABELS.indexOf(value);
-                  const snapshot = this.cloneSnapshot();
-                  snapshot.materialVersion = index >= 0 ? CUSTOM_MATERIAL_VERSIONS[index] : 'material3';
-                  this.onChange(snapshot);
+                  this.send(customThemeIntentMaterialVersionChanged(index >= 0 ? CUSTOM_MATERIAL_VERSIONS[index] : 'material3'));
                 })
             }.width('calc(100% - 32vp)').margin({ left: 16, right: 16 })
               .backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary)
@@ -400,7 +458,7 @@ export struct CustomThemePage {
         .onDidScroll(() => this.updateHeader())
 
       // 色位编辑面板：上游是 `ColorPickerSheet`（底部弹层），这里用底部固定面板对齐。
-      if (this.editingSlot >= 0) {
+      if (this.uiState.activePicker !== undefined) {
         this.ColorEditor()
       }
     }.width('100%').height('100%')
