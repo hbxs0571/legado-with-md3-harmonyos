@@ -4,13 +4,11 @@ import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader
 import { UiSection } from '../components/settings/UiSection';
 import { UiAction } from '../components/settings/UiAction';
 import { AppGlyph } from '../components/AppGlyph';
-import { AiRepository } from '../data/AiRepository';
-import { AiProfileRepository, AI_DEFAULT_TRANSLATE_PRESET_ID } from '../ai/AiProfileRepository';
-import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../model/AiAssistant';
 import { AiModelRow, AiProviderRow } from '../model/AiSettingsModels';
-import { AI_TASK_TRANSLATE_CHAPTER } from '../model/AiGeneration';
 import { BODY_MEDIUM, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { AiConfigEffect, AiConfigUiState, aiConfigIntentSetDefaultModel } from '../domain/contract/AiConfigContract';
+import { AiConfigUiStateModel, AiConfigViewModel } from '../viewmodel/AiConfigViewModel';
 
 /**
  * AI 设置页，逐条对齐上游 `ui/config/ai/AiConfigScreen.kt`（201 行）+ `AiConfigViewModel.kt`（107 行）：
@@ -50,22 +48,86 @@ export struct AppAiSettingsPage {
   onToast: (message: string) => void = (_message: string) => {};
 
   @State collapsedHeader: boolean = false;
-  @State providerRows: AiProviderRow[] = [];
-  @State modelRows: AiModelRow[] = [];
-  @State currentModelProfileId: string = '';
-  @State currentModelName: string = '';
+  @State configState: AiConfigUiStateModel = new AiConfigUiStateModel();
   @State showModelSheet: boolean = false;
   @State loading: boolean = true;
 
   private settingsScroller: Scroller = new Scroller();
+  private model: AiConfigViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    this.reload();
+    this.bindModel();
+    this.model?.initialize();
   }
 
   onPageShow(): void {
     // 从服务商编辑页返回时数据可能已变（新增供应商/模型、切换默认模型），每次显示都重读。
-    this.reload();
+    this.model?.refresh();
+  }
+
+  aboutToDisappear(): void {
+    this.model?.dispose();
+    this.model = undefined;
+  }
+
+  /** 上游 `AiConfigViewModel` 由 Koin 注入；本地在页面里建一次并绑两个出口。 */
+  private bindModel(): void {
+    if (this.model !== undefined) {
+      return;
+    }
+    const model = new AiConfigViewModel(appContainer().aiProfileGateway);
+    model.bindStateSink((state: AiConfigUiState) => {
+      this.configState = new AiConfigUiStateModel(state);
+      this.loading = false;
+    });
+    model.bindEffectSink((effect: AiConfigEffect) => {
+      if (effect.kind === 'ShowMessage') {
+        this.onToast(effect.message);
+      }
+    });
+    this.model = model;
+  }
+
+  /** 供应商行：容器已按上游口径摊平，这里只做形状转换。 */
+  private providerRows(): AiProviderRow[] {
+    const rows: AiProviderRow[] = [];
+    const providers = this.configState.providers;
+    for (let index = 0; index < providers.length; index++) {
+      const provider = providers[index];
+      if (provider === undefined) {
+        continue;
+      }
+      const own: AiModelRow[] = [];
+      for (let inner = 0; inner < provider.models.length; inner++) {
+        const item = provider.models[inner];
+        if (item !== undefined) {
+          // ArkTS 不支持结构化类型：逐字段转成页面用的行形状。
+          own.push({
+            providerId: item.providerId,
+            modelProfileId: item.modelProfileId,
+            providerName: item.providerName,
+            protocol: item.protocol,
+            baseUrl: item.baseUrl,
+            modelName: item.modelName,
+            modelId: item.modelId,
+            contextWindow: item.contextWindow,
+            maxOutputTokens: item.maxOutputTokens,
+            enabled: item.enabled,
+            isCurrent: item.isCurrent
+          });
+        }
+      }
+      rows.push({
+        providerId: provider.providerId,
+        providerName: provider.providerName,
+        protocol: provider.protocol,
+        baseUrl: provider.baseUrl,
+        modelCount: provider.modelCount,
+        enabled: provider.enabled,
+        models: own
+      });
+    }
+    return rows;
   }
 
   private updateHeader(): void {
@@ -78,123 +140,18 @@ export struct AppAiSettingsPage {
     }
   }
 
-  /** 照 `AiConfigViewModel.kt:70-78` 重算当前模型，并把供应商/模型摊平成行。 */
-  private async reload(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.loading = false;
-      return;
-    }
-    try {
-      const providers: AiProviderProfile[] = await appContainer().ai.loadProviders(context);
-      const models: AiModelProfile[] = await appContainer().ai.loadModels(context);
-      const presets: AiTaskPreset[] = await appContainer().ai.loadTaskPresets(context);
-      let currentId = '';
-      for (let index = 0; index < presets.length; index++) {
-        const preset = presets[index];
-        if (preset === undefined) {
-          continue;
-        }
-        if (preset.taskType === AI_TASK_TRANSLATE_CHAPTER && preset.isDefault) {
-          currentId = preset.modelProfileId;
-          break;
-        }
-      }
-      // 上游取不到默认翻译预设的模型时退到第一个模型（`models.firstOrNull()?.id`）。
-      if (currentId.length === 0 && models.length > 0) {
-        currentId = models[0].id;
-      }
-      const providerById: Map<string, AiProviderProfile> = new Map<string, AiProviderProfile>();
-      for (let index = 0; index < providers.length; index++) {
-        const provider = providers[index];
-        if (provider !== undefined) {
-          providerById.set(provider.id, provider);
-        }
-      }
-      const rows: AiModelRow[] = [];
-      let currentName = '';
-      for (let index = 0; index < models.length; index++) {
-        const model = models[index];
-        if (model === undefined) {
-          continue;
-        }
-        const provider = providerById.get(model.providerId);
-        const row: AiModelRow = {
-          providerId: model.providerId,
-          modelProfileId: model.id,
-          providerName: provider === undefined ? '' : provider.name,
-          protocol: provider === undefined ? '' : provider.protocol,
-          baseUrl: provider === undefined ? '' : provider.baseUrl,
-          modelName: model.displayName,
-          modelId: model.modelId,
-          contextWindow: model.contextWindow,
-          maxOutputTokens: model.maxOutputTokens,
-          // 上游 `enabled = provider.enabled && model.enabled`。
-          enabled: (provider === undefined ? false : provider.enabled) && model.enabled,
-          isCurrent: model.id === currentId
-        };
-        if (row.isCurrent) {
-          currentName = model.displayName;
-        }
-        rows.push(row);
-      }
-      const providerRows: AiProviderRow[] = [];
-      for (let index = 0; index < providers.length; index++) {
-        const provider = providers[index];
-        if (provider === undefined) {
-          continue;
-        }
-        const own: AiModelRow[] = [];
-        for (let inner = 0; inner < rows.length; inner++) {
-          const row = rows[inner];
-          if (row !== undefined && row.providerId === provider.id) {
-            own.push(row);
-          }
-        }
-        const providerRow: AiProviderRow = {
-          providerId: provider.id,
-          providerName: provider.name,
-          protocol: provider.protocol,
-          baseUrl: provider.baseUrl,
-          modelCount: own.length,
-          enabled: provider.enabled,
-          models: own
-        };
-        providerRows.push(providerRow);
-      }
-      this.providerRows = providerRows;
-      this.modelRows = rows;
-      this.currentModelProfileId = currentId;
-      this.currentModelName = currentName;
-      this.loading = false;
-    } catch (error) {
-      this.loading = false;
-      this.onUnavailableAction('读取 AI 配置失败：' + String(error));
-    }
-  }
-
   /** 上游 `AiConfigScreen.kt:120-130`：模型为空直接去新建供应商，否则开模型选择弹层。 */
   private openModelPicker(): void {
-    if (this.modelRows.length === 0) {
+    if (this.configState.models.length === 0) {
       this.onOpenProviderEdit('');
       return;
     }
     this.showModelSheet = true;
   }
 
-  private async selectModel(modelProfileId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
+  private selectModel(modelProfileId: string): void {
     this.showModelSheet = false;
-    try {
-      await appContainer().aiProfile.setDefaultModel(context, modelProfileId);
-      this.onToast('默认 AI 模型已保存');
-      await this.reload();
-    } catch (error) {
-      this.onUnavailableAction('保存默认 AI 模型失败：' + String(error));
-    }
+    this.model?.onIntent(aiConfigIntentSetDefaultModel(modelProfileId));
   }
 
   /** 上游 `AiConfigScreen.kt:170-200` 的模型选择弹层内容。 */
@@ -205,7 +162,7 @@ export struct AppAiSettingsPage {
         .width('100%').padding({ left: 18, right: 18, top: 14, bottom: 10 })
       Scroll() {
         Column() {
-          ForEach(this.providerRows, (provider: AiProviderRow) => {
+          ForEach(this.providerRows(), (provider: AiProviderRow) => {
             Text(provider.providerName).fontSize(LABEL_SMALL).fontColor(this.themeColorAccent)
               .width('100%').padding({ left: 18, right: 18, top: 12, bottom: 6 })
             if (provider.models.length === 0) {
@@ -250,7 +207,7 @@ export struct AppAiSettingsPage {
       Scroll(this.settingsScroller) {
         Column() {
           UiSection({ title: '供应商' }) {
-            ForEach(this.providerRows, (provider: AiProviderRow) => {
+            ForEach(this.providerRows(), (provider: AiProviderRow) => {
               UiAction({
                 title: provider.providerName,
                 detail: provider.baseUrl,
@@ -269,7 +226,7 @@ export struct AppAiSettingsPage {
             UiAction({
               showDivider: false,
               title: '当前模型',
-              detail: this.currentModelName.length > 0 ? this.currentModelName : '未配置模型',
+              detail: this.configState.currentModelName.length > 0 ? this.configState.currentModelName : '未配置模型',
               onSelect: () => this.openModelPicker()
             })
           }

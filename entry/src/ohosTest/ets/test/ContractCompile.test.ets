@@ -387,6 +387,13 @@ import {
 } from '../../../main/ets/domain/contract/GroupEditorContract';
 import { BookGroup } from '../../../main/ets/model/BookGroup';
 import { TagGroupRule } from '../../../main/ets/model/TagGroupRule';
+import { AiConfigUiState, AiConfigEffect } from '../../../main/ets/domain/contract/AiConfigContract';
+import { AiConfigViewModel } from '../../../main/ets/viewmodel/AiConfigViewModel';
+import { AiProfileGateway } from '../../../main/ets/domain/gateway/AiProfileGateway';
+import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../../../main/ets/model/AiAssistant';
+import { AiAvailableModel, AiModelConfig, AiModelDraft, AiProfileDraft, AiProviderDraft,
+  AI_TASK_TRANSLATE_CHAPTER } from '../../../main/ets/model/AiGeneration';
+import { AiTaskPresetConfig } from '../../../main/ets/ai/AiProfileRepository';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -398,6 +405,125 @@ class AudioPlayCallbackStub implements AudioPlayCallback {
 
   upLyricP(_position: number): void {
   }
+}
+
+/**
+ * `AiProfileGateway` 的内存桩：固定两个供应商 + 三个模型（其中 `m-orphan` 的
+ * `providerId` 不在供应商表里，用来验证上游 `mapNotNull` 的丢弃分支）+
+ * 一个默认翻译预设。`failNext` 打开后下一次 `setDefaultModel` 抛错。
+ */
+class AiProfileGatewayStub implements AiProfileGateway {
+  lastDefaultModelId: string = '';
+  failNext: boolean = false;
+
+  observeProviders(): Promise<AiProviderProfile[]> {
+    return Promise.resolve<AiProviderProfile[]>([
+      stubProvider('p-alpha', 'Alpha', true),
+      stubProvider('p-beta', 'Beta', false)
+    ]);
+  }
+
+  observeModels(): Promise<AiModelProfile[]> {
+    return Promise.resolve<AiModelProfile[]>([
+      stubModel('m-alpha', 'p-alpha', 'Alpha 模型', true),
+      stubModel('m-beta', 'p-beta', 'Beta 模型', true),
+      stubModel('m-orphan', 'p-missing', '孤儿模型', true)
+    ]);
+  }
+
+  observePresets(): Promise<AiTaskPreset[]> {
+    return Promise.resolve<AiTaskPreset[]>([{
+      id: 'preset-1', taskType: AI_TASK_TRANSLATE_CHAPTER, name: '翻译',
+      modelProfileId: 'm-beta', promptTemplate: '', enabled: true, isDefault: true,
+      sortNumber: 0, createdAt: 0, updatedAt: 0
+    }]);
+  }
+
+  getProvider(_id: string): Promise<AiProviderProfile | undefined> {
+    return Promise.resolve<AiProviderProfile | undefined>(undefined);
+  }
+
+  getModel(_id: string): Promise<AiModelProfile | undefined> {
+    return Promise.resolve<AiModelProfile | undefined>(undefined);
+  }
+
+  getTaskPreset(_taskType: string): Promise<AiTaskPresetConfig | undefined> {
+    return Promise.resolve<AiTaskPresetConfig | undefined>(undefined);
+  }
+
+  getProviderApiKey(_providerId: string): Promise<string> {
+    return Promise.resolve('');
+  }
+
+  saveProvider(_draft: AiProviderDraft): Promise<AiProviderProfile> {
+    return Promise.reject(new Error('桩未实现 saveProvider'));
+  }
+
+  saveModel(_draft: AiModelDraft): Promise<AiModelProfile> {
+    return Promise.reject(new Error('桩未实现 saveModel'));
+  }
+
+  importProviderModels(_providerId: string, _models: AiAvailableModel[]): Promise<AiModelProfile[]> {
+    return Promise.resolve<AiModelProfile[]>([]);
+  }
+
+  setDefaultModel(modelProfileId: string): Promise<AiTaskPresetConfig> {
+    if (this.failNext) {
+      this.failNext = false;
+      return Promise.reject(new Error('网关拒绝写入'));
+    }
+    this.lastDefaultModelId = modelProfileId;
+    return Promise.resolve<AiTaskPresetConfig>({
+      id: 'preset-1', taskType: AI_TASK_TRANSLATE_CHAPTER, name: '翻译',
+      model: stubModelConfig(modelProfileId), promptTemplate: '',
+      params: { reasoningLevel: 'medium' }
+    });
+  }
+
+  saveDefaultChatProfile(_draft: AiProfileDraft): Promise<AiTaskPresetConfig> {
+    return Promise.reject(new Error('桩未实现 saveDefaultChatProfile'));
+  }
+
+  saveTaskPreset(_taskType: string, _promptTemplate: string, _temperature: number,
+    _maxOutputTokens: number): Promise<AiTaskPresetConfig> {
+    return Promise.reject(new Error('桩未实现 saveTaskPreset'));
+  }
+
+  deleteProvider(_providerId: string): Promise<void> {
+    return Promise.resolve();
+  }
+
+  deleteModel(_modelId: string): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+function stubProvider(id: string, name: string, enabled: boolean): AiProviderProfile {
+  return {
+    id: id, name: name, protocol: 'openai-chat', baseUrl: `https://${id}.example.com`,
+    apiKey: '', authType: 'bearer', enabled: enabled, createdAt: 0, updatedAt: 0
+  };
+}
+
+function stubModel(id: string, providerId: string, displayName: string, enabled: boolean): AiModelProfile {
+  return {
+    id: id, providerId: providerId, displayName: displayName, modelId: `raw-${id}`,
+    contextWindow: 128000, maxOutputTokens: 4096, capabilities: '', enabled: enabled,
+    sortNumber: 0, createdAt: 0, updatedAt: 0
+  };
+}
+
+function stubModelConfig(id: string): AiModelConfig {
+  return {
+    id: id,
+    provider: {
+      id: 'p-beta', name: 'Beta', protocol: 'openai-chat', baseUrl: 'https://p-beta.example.com',
+      apiKey: '', headers: {}, chatPath: '/chat', responsesPath: '/responses',
+      messagesPath: '/messages', customHeaders: {}
+    },
+    displayName: 'Beta 模型', modelId: 'raw-m-beta', contextWindow: 128000,
+    maxOutputTokens: 4096, capabilities: [], defaultParams: { reasoningLevel: 'medium' }
+  };
 }
 
 /**
@@ -1958,6 +2084,72 @@ export default function contractCompileTest() {
       await repository.deleteCharacterProfile(ctx, bookUrl, profile.id);
       vm.dispose();
       console.info('[ContractCompile] 事件列表容器护栏通过');
+    });
+
+    it('AI 配置容器可构造且供应商/模型摊平与当前模型口径对齐上游', 0, async () => {
+      // 上游 `AiConfigViewModel.kt:26-88`：combine 三个来源后按固定顺序摊平——
+      //   providerMap → 默认翻译预设的 modelProfileId（取不到退第一个模型）
+      //   → modelItems（供应商缺失的模型直接丢弃）→ 按供应商分组
+      //   → providerItems（内嵌自己的模型）→ currentModelName。
+      // `SetDefaultModel` 只调网关并把结果转成一条 ShowMessage。
+      const gateway = new AiProfileGatewayStub();
+
+      // 契约层：默认值与两支工厂。
+      const empty = emptyAiConfigUiState();
+      expect(empty.providers.length).assertEqual(0);
+      expect(empty.currentModelProfileId === undefined).assertTrue();
+      expect(aiConfigIntentSetDefaultModel('m1').kind).assertEqual('SetDefaultModel');
+      expect(aiConfigEffectShowMessage('x').kind).assertEqual('ShowMessage');
+
+      const vm = new AiConfigViewModel(gateway);
+      const effects: AiConfigEffect[] = [];
+      let latest: AiConfigUiState = emptyAiConfigUiState();
+      vm.bindStateSink((state: AiConfigUiState): void => {
+        latest = state;
+      });
+      vm.bindEffectSink((effect: AiConfigEffect): void => {
+        effects.push(effect);
+      });
+      vm.initialize();
+      await waitUntil((): Promise<boolean> => Promise.resolve(latest.modelCount === 3));
+
+      // 两个供应商、三个模型；`m-orphan` 的 providerId 不在表里 → 必须被丢弃。
+      expect(latest.providerCount).assertEqual(2);
+      expect(latest.modelCount).assertEqual(3);
+      expect(latest.presetCount).assertEqual(1);
+      expect(latest.models.length).assertEqual(2);
+      expect(latest.providers.length).assertEqual(2);
+      // 默认翻译预设指向 `m-beta`，它就是当前模型。
+      expect(latest.currentModelProfileId).assertEqual('m-beta');
+      expect(latest.currentModelName).assertEqual('Beta 模型');
+      // 供应商行内嵌自己的模型，且 `enabled = provider.enabled && model.enabled`。
+      const alpha = latest.providers[0];
+      expect(alpha.providerId).assertEqual('p-alpha');
+      expect(alpha.modelCount).assertEqual(1);
+      expect(alpha.models.length).assertEqual(1);
+      expect(alpha.models[0].isCurrent).assertFalse();
+      const beta = latest.providers[1];
+      expect(beta.providerId).assertEqual('p-beta');
+      // p-beta 自己 enabled=false，所以即便 m-beta enabled=true，行上仍是 false。
+      expect(beta.enabled).assertFalse();
+      expect(beta.models[0].enabled).assertFalse();
+      expect(beta.models[0].isCurrent).assertTrue();
+
+      // `SetDefaultModel` 成功 → 一条「已保存」提示，且网关收到同一个 id。
+      vm.onIntent(aiConfigIntentSetDefaultModel('m-alpha'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 0));
+      expect(effects[0].kind).assertEqual('ShowMessage');
+      expect(effects[0].message).assertEqual('默认 AI 模型已保存');
+      expect(gateway.lastDefaultModelId).assertEqual('m-alpha');
+
+      // 网关失败 → 提示改用网关给的消息，不是写死的文案。
+      gateway.failNext = true;
+      vm.onIntent(aiConfigIntentSetDefaultModel('m-beta'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 1));
+      expect(effects[1].message).assertEqual('网关拒绝写入');
+
+      vm.dispose();
+      console.info('[ContractCompile] AI 配置容器护栏通过');
     });
   });
 }
