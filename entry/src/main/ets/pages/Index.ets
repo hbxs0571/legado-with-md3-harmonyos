@@ -161,6 +161,20 @@ import {
 } from '../data/PrivateAccessRepository';
 import { BookInfoSettingsRepository } from '../data/BookInfoSettings';
 import { HighlightTagRuleRepository } from '../data/HighlightTagRuleRepository';
+// 批6：阅读器私密闸门容器（上游 `PrivateReadGateViewModel.kt`）。
+import {
+  PrivateReadGateEffect,
+  PrivateReadGateUiState,
+  emptyPrivateReadGateUiState,
+  privateReadGateIntentOpenLocalPasswordSettings,
+  privateReadGateIntentResolve,
+  privateReadGateIntentRevokeGrant,
+  privateReadGateIntentSubmitPassword,
+  privateReadGateIsLocked
+} from '../domain/contract/PrivateReadGateContract';
+import { PrivateReadGateUiStateModel, PrivateReadGateViewModel } from '../viewmodel/PrivateReadGateViewModel';
+import { canUseBiometricShortcut } from '../domain/model/PrivateAccess';
+import { unlockByBiometric } from '../help/security/BiometricUnlockLauncher';
 import { HighlightTagRule } from '../model/HighlightTagRule';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { TagGroupRuleSync } from '../data/TagGroupRuleSync';
@@ -445,15 +459,12 @@ struct Index {
    * （阅读记录、通知栏继续阅读、深链、导入完成…）都能在未授权状态下读到正文。这里把它收敛到
    * 「进阅读器」这一处唯一闸门，而不是给每个入口各打一个补丁。
    *
-   * 下面六个 @StorageProp 必须真的在 build 里读一次：`requiresPrivateUnlock` 读的是 AppStorage
-   * 静态快照，那次读取不会被 ArkUI 当成重绘依赖；少了订阅，输对密码后闸门不会换成正文。
+   * 批6 起判定与解锁全部走 `PrivateReadGateViewModel`（上游同名容器）：本地页面只消费
+   * `readerGateUiState`（上游 `PrivateReadGateUiState`）并派发 Intent，不再自己读 AppStorage
+   * 拼判定式——两份判定式必然漂移。
    */
-  @StorageProp('privateEnabled') privateEnabled: boolean = false;
-  @StorageProp('privateHasPassword') privateHasPassword: boolean = false;
-  @StorageProp('privateUnlocked') privateUnlocked: boolean = false;
-  @StorageProp('privateVerifyOnOpenBook') privateVerifyOnOpenBook: boolean = true;
-  @StorageProp('privateGrantedBookKeys') privateGrantedBookKeys: string[] = [];
-  @StorageProp('privateGrantedGroupIds') privateGrantedGroupIds: number[] = [];
+  @State readerGateUiState: PrivateReadGateUiState = emptyPrivateReadGateUiState();
+  private readerGateModel: PrivateReadGateViewModel | undefined = undefined;
   /** 锁定态只自动弹一次验证（上游 `autoUnlockLaunched`）；离开阅读器时复位。 */
   @State readerAutoUnlockLaunched: boolean = false;
   @State readerPasswordInput: string = '';
@@ -1477,6 +1488,35 @@ struct Index {
       });
       this.translationConfigViewModel = translation;
     }
+    // 阅读器私密闸门容器：上游 `PrivateReadGate.kt` 的
+    // `koinViewModel<PrivateReadGateViewModel>(key = "PrivateReadGate:...")`。
+    // 本地建在宿主（阅读器路由就在本页），key 的语义由 `resolve(bookUrl)` 的去重承担。
+    if (this.readerGateModel === undefined) {
+      const gate = new PrivateReadGateViewModel();
+      gate.bindStateSink((state: PrivateReadGateUiState): void => {
+        const wasChecking = this.readerGateUiState.isChecking;
+        this.readerGateUiState = state;
+        // 上游 `LaunchedEffect(state.isLocked) { if (isLocked && !autoUnlockLaunched) ... }`：
+        // 判定完成那一刻 isLocked 才可能翻真，自动弹框挂在这里而不是挂进页面的那一次回调——
+        // resolve 是异步的，进页面时 isChecking 还是 true，挂在那里会永远等不到。
+        if (wasChecking && !state.isChecking) {
+          this.maybeAutoUnlockReader();
+        }
+      });
+      gate.bindEffectSink((effect: PrivateReadGateEffect): void => {
+        this.onReaderGateEffect(effect);
+      });
+      this.readerGateModel = gate;
+      const gateContext = this.getUIContext().getHostContext();
+      if (gateContext !== undefined) {
+        gate.initialize(
+          gateContext,
+          appContainer().privateAccessGateway,
+          appContainer().privateContentGateway,
+          appContainer().book,
+        );
+      }
+    }
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
     // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
     // 上游对应 `JsExtensions.openUrl` / `getVerificationCode` 在 IO 线程拉起 DialogFragment。
@@ -1850,6 +1890,12 @@ struct Index {
     if (translationModel !== undefined) {
       translationModel.dispose();
       this.translationConfigViewModel = undefined;
+    }
+    // 阅读器私密闸门容器同理。
+    const gateModel = this.readerGateModel;
+    if (gateModel !== undefined) {
+      gateModel.dispose();
+      this.readerGateModel = undefined;
     }
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
@@ -8058,6 +8104,9 @@ struct Index {
     this.syncPaneExpansion();
     if (this.route === AppRoute.READER) {
       this.startReaderAmbientLightWatch();
+      // 上游 `LaunchedEffect(bookUrl) { viewModel.resolve(bookUrl) }`：进阅读器先判定这本书。
+      // 容器内部按 bookUrl 去重，同一本书反复进出不会重复查库。
+      this.readerGateModel?.onIntent(privateReadGateIntentResolve(this.readerGateBookKey()));
       // 每进一次阅读器允许自动弹一次验证（上游 `rememberSaveable autoUnlockLaunched` 随组合重建复位）。
       this.readerAutoUnlockLaunched = false;
       this.maybeAutoUnlockReader();
@@ -12596,6 +12645,12 @@ private canWriteInto(dir: string): boolean {
     } finally {
       // 无论读取成功与否都放行正文渲染，绝不让首帧卡在 loading。
       this.privateReady = true;
+      // 私密闸门容器在 aboutToAppear 里就 `reload()` 过一次，那时本方法还没读完偏好，
+      // AppStorage 里的 enabled 仍是默认 false。而上游 `isTargetGranted` 在 `!isEnabled`
+      // 时短路返回 true（`PrivateAccess.kt:83-88`），于是一本私密书会被判成「不需要解锁」。
+      // 上游靠 `state: Flow` 在设置变化后重发解决；本地是「现拼快照」，没有 Flow，
+      // 必须在设置真正就绪后补一次重取，否则闸门形同虚设。
+      this.readerGateModel?.refresh();
     }
   }
 
@@ -16447,28 +16502,15 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
-   * 私密闸门（i 表 I-27）。判定式照抄上游 `PrivateReadGateUiState.isLocked`：
-   * 未授权、这本书是私密内容、且「打开书籍时验证」开关开着，才拦。
+   * 私密闸门（i 表 I-27）。判定交给容器：上游 `PrivateReadGateUiState.isLocked` 是**派生**属性，
+   * 本地同口径由 `privateReadGateIsLocked(state)` 算——解锁成功后 `access` 变化，判定自然翻假，
+   * 「验证成功后自动进阅读器」不需要额外的回调管道。
    *
-   * 上游 `isLocked` 是**派生**的而不是一次判定的结果：解锁成功后 access 会变化，状态自然翻到
-   * 未锁定，「验证成功后自动进阅读器」因此不需要额外的回调管道。本地同样每次 build 重算。
+   * 改造前这里自己读六个 `@StorageProp` 拼判定式，与容器的判定式是两份实现；两份必然漂移，
+   * 所以批6 起只保留容器那一份。
    */
   private readerGateLocked(): boolean {
-    if (this.privateEnabled !== true) { return false; }
-    if (!this.privateVerifyOnOpenBook) { return false; }
-    const book = this.selectedBook;
-    if (!isPrivateBook(book, this.privateGroupIds())) { return false; }
-    const bookKey = this.readerGateBookKey();
-    if (bookKey.length === 0) { return false; }
-    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
-      // 读一下订阅到的授权集合，让 grant() 之后能触发重绘。
-      const groupId = this.readerGateGroupId();
-      const granted = this.privateGrantedBookKeys.indexOf(bookKey) >= 0
-        || (groupId > 0 && this.privateGrantedGroupIds.indexOf(groupId) >= 0);
-      return !granted;
-    }
-    if (this.privateUnlocked) { return false; }
-    return requiresPrivateUnlock(bookKey, this.readerGateGroupId());
+    return privateReadGateIsLocked(this.readerGateUiState);
   }
 
   /** 闸门判定用的书籍标识，与书架同一个口径（`BookRepository.bookUrlOf`）。 */
@@ -16476,81 +16518,106 @@ private canWriteInto(dir: string): boolean {
     return appContainer().book.bookUrlOf(this.selectedBook);
   }
 
-  /** 当前私密分组的 id 列表。 */
-  private privateGroupIds(): number[] {
-    return this.bookGroups
-      .filter((group: BookGroup) => group.isPrivate === true)
-      .map((group: BookGroup) => group.groupId);
-  }
-
-  /** 这本书命中的第一个私密分组 id，没有则 0。 */
-  private readerGateGroupId(): number {
-    const names = this.selectedBook.groupNames ?? [];
-    const hit = this.bookGroups.find((group: BookGroup) =>
-      group.isPrivate === true && names.includes(group.groupName));
-    return hit === undefined ? 0 : hit.groupId;
-  }
-
-  private readerCanUseBiometricShortcut(): boolean {
-    return appContainer().privateAccess.isBiometricEnabled()
-      && appContainer().privateAccess.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
-  }
 
   /**
    * 上游 `requestUnlock()`：没设密码先去设密码；能用生物识别就走生物识别；
    * 否则弹密码对话框。
+   *
+   * 「有没有密码」「能不能走生物快捷」都从容器状态取（上游 `state.access.hasPassword` /
+   * `state.access.canUseBiometricShortcut`），不再直读 AppStorage / 仓储。
    */
   private requestReaderUnlock(): void {
-    if (!this.privateHasPassword) {
+    const access = this.readerGateUiState.access;
+    if (!access.hasPassword) {
+      this.readerGateModel?.onIntent(privateReadGateIntentOpenLocalPasswordSettings());
       this.openProfileDetail(ProfileRoute.APP_PRIVACY_SETTINGS);
       return;
     }
     this.readerPasswordError = '';
-    if (this.readerCanUseBiometricShortcut()) {
-      appContainer().privateAccess.authenticateBiometric(
-        () => { this.completeReaderUnlock(); },
-        (_message: string) => { this.openReaderPasswordDialog(); },
-      );
+    if (canUseBiometricShortcut(access)) {
+      // 上游 `BiometricUnlockLauncher.launch(..., onPassword = viewModel::submitPassword)`：
+      // 生物验证通过后信封被解开、拿到的**是密码**，再走一次 `submitPassword`。
+      // 不是「验证通过就直接授权」——授权永远由容器按 `unlockScope` 决定。
+      this.unlockReaderByBiometric();
       return;
     }
     this.openReaderPasswordDialog();
   }
 
-  /** 上游 `submitPassword`：校验通过即翻到未锁定，闸门自然放行。 */
-  private async submitReaderPassword(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    if (this.readerPasswordInput.length === 0) { return; }
-    const ok = await appContainer().privateAccess.verifyPassword(context, this.readerPasswordInput);
-    if (!ok) {
-      this.readerPasswordError = '密码错误';
-      this.closeReaderPasswordDialog();
-      this.showUnavailableAction('密码错误');
+  /**
+   * 生物快捷解锁：解信封拿密码 → 交容器校验授权。
+   *
+   * 四档结果的处理照抄上游 `BiometricUnlockLauncher`：
+   * `Password` → 直接提交；`Fallback` → 回落密码框（`credentialCleared` 时顺手关掉开关，
+   * 否则开关会一直亮着而每次都在这里静默回退）；`Canceled` → 用户明确放弃，退出阅读器；
+   * `Error` → 提示原因。
+   */
+  private async unlockReaderByBiometric(): Promise<void> {
+    const envelope = await appContainer().privateAccessGateway.readBiometricEnvelope();
+    const outcome = await unlockByBiometric(envelope[0], envelope[1], '私密内容', '验证后继续');
+    if (outcome.kind === 'Password') {
+      this.readerGateModel?.onIntent(privateReadGateIntentSubmitPassword(outcome.password));
       return;
     }
-    this.closeReaderPasswordDialog();
-    this.completeReaderUnlock();
+    if (outcome.kind === 'Canceled') {
+      this.exitReaderOnUnlockCancel();
+      return;
+    }
+    if (outcome.kind === 'Error') {
+      this.showUnavailableAction(outcome.message);
+      this.openReaderPasswordDialog();
+      return;
+    }
+    if (outcome.credentialCleared) {
+      await appContainer().privateAccessGateway.disableBiometricShortcut();
+    }
+    this.openReaderPasswordDialog();
   }
 
-  /** 上游 `completeUnlock`：「每次都验证」档只给这一本书/分组授权，其余档解锁整个会话。 */
-  private completeReaderUnlock(): void {
-    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
-      appContainer().privateAccess.grant(this.readerGateBookKey(), this.readerGateGroupId());
-    } else {
-      appContainer().privateAccess.unlock();
-    }
-    this.readerPasswordInput = '';
-    this.readerPasswordError = '';
+  /** 上游 `onCancel = onExit`：用户在生物框上点了「使用密码」以外的放弃，就不进这本书。 */
+  private exitReaderOnUnlockCancel(): void {
+    this.revokeReaderGrant();
+    this.route = this.readerReturnRoute;
   }
 
   /**
-   * 离开阅读器即撤销本次授权，对应上游 `DisposableEffect(state.bookUrl) { onDispose { revokeGrant } }`。
+   * 上游 `submitPassword(password)`：交给容器校验。
+   *
+   * 容器校验成功后会重取 access，`readerGateLocked()` 随之翻假；失败发
+   * `ShowMessage('密码错误')` 由 `onReaderGateEffect` 处理。这里不再自己调仓储。
+   */
+  private submitReaderPassword(): void {
+    // 先把密码取到局部变量：下面 `closeReaderPasswordDialog()` 会清空 `readerPasswordInput`，
+    // 直接在内联位置读它会把空串交给容器，`submitPassword` 的长度检查一进门就 return，
+    // 表现为「点了确认没反应、也没报密码错误」。
+    const password = this.readerPasswordInput;
+    if (password.length === 0) { return; }
+    const model = this.readerGateModel;
+    if (model === undefined) { return; }
+    this.closeReaderPasswordDialog();
+    model.onIntent(privateReadGateIntentSubmitPassword(password));
+  }
+
+  /** 上游 `PrivateReadGateEffect` 的两支：提示、去本地密码设置页。 */
+  private onReaderGateEffect(effect: PrivateReadGateEffect): void {
+    if (effect.kind === 'ShowMessage') {
+      this.showUnavailableAction(effect.message);
+      return;
+    }
+    this.openProfileDetail(ProfileRoute.APP_PRIVACY_SETTINGS);
+  }
+
+  /**
+   * 上游 `DisposableEffect(state.bookUrl) { onDispose { revokeGrant } }`。
    * 授权范围是「这一次阅读」而不是「这个会话」，回到书架时卡片要重新脱敏。
+   *
+   * 撤销目标取容器判定出的 `bookUrl`（上游 `state.bookUrl`）：阅读器可能在没传 bookUrl 时
+   * 按「最近阅读」解析出目标，撤销必须与放行的是同一本书，否则撤错了对象。
    */
   private revokeReaderGrant(): void {
-    const bookKey = this.readerGateBookKey();
-    if (bookKey.length === 0) { return; }
-    appContainer().privateAccess.revoke(bookKey, this.readerGateGroupId());
+    const bookUrl = this.readerGateUiState.bookUrl;
+    if (bookUrl.length === 0) { return; }
+    this.readerGateModel?.onIntent(privateReadGateIntentRevokeGrant(bookUrl));
   }
 
   private isReaderFamilyRoute(route: AppRoute): boolean {
@@ -16619,10 +16686,10 @@ private canWriteInto(dir: string): boolean {
       Text('该书已隐藏')
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
         .textAlign(TextAlign.Center).margin({ top: 12 })
-      Text(this.privateHasPassword ? '验证后打开这本书。' : '请先设置本地密码，才能使用私密分组与私密书籍。')
+      Text(this.readerGateUiState.access.hasPassword ? '验证后打开这本书。' : '请先设置本地密码，才能使用私密分组与私密书籍。')
         .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
         .textAlign(TextAlign.Center).margin({ top: 8 })
-      Text(this.privateHasPassword ? '验证' : '设置本地密码')
+      Text(this.readerGateUiState.access.hasPassword ? '验证' : '设置本地密码')
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
         .backgroundColor(this.themeColorSurfaceElevated)
         .borderRadius(16)

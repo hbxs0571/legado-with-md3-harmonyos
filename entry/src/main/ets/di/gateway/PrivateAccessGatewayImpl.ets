@@ -288,6 +288,15 @@ export class PrivateAccessGatewayImpl implements PrivateAccessGateway {
     return appContainer().privateAccess.storeBiometricEnvelope(this.context(), ciphertext, iv);
   }
 
+  /**
+   * 读回信封，对应上游 `BiometricUnlockLauncher.launch` 里那段 prefs 读取。
+   * 上游读的是 `BiometricEnvelopeStore`，本地同一份数据在 `data/PrivateAccessRepository`。
+   * 放在网关上是为了让界面层不必直连 `data/` 仓储（`docs/CODE-CONVENTIONS.md` 的依赖方向）。
+   */
+  async readBiometricEnvelope(): Promise<string[]> {
+    return appContainer().privateAccess.readBiometricEnvelope(this.context());
+  }
+
   /** 重新探测生物识别能力，对应上游 `refreshBiometricStatus`。 */
   refreshBiometricStatus(): void {
     appContainer().privateAccess.refreshBiometricStatus();

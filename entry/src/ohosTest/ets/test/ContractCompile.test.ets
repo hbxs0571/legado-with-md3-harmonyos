@@ -57,6 +57,23 @@ import {
   DOWNLOAD_CACHE_COVER_CLEARED, downloadCacheEffectMessage
 } from '../../../main/ets/domain/contract/DownloadCacheConfigContract';
 import { DownloadCacheConfigViewModel } from '../../../main/ets/viewmodel/DownloadCacheConfigViewModel';
+import {
+  PrivateReadGateEffect, PrivateReadGateUiState,
+  emptyPrivateReadGateUiState, privateReadGateIsLocked, privateReadGateTarget,
+  privateReadGateIntentResolve, privateReadGateIntentSubmitPassword,
+  privateReadGateIntentOpenLocalPasswordSettings, privateReadGateIntentRevokeGrant,
+  privateReadGateEffectShowMessage, privateReadGateEffectNavigateToLocalPasswordSettings,
+  PRIVATE_UNLOCK_PASSWORD_ERROR
+} from '../../../main/ets/domain/contract/PrivateReadGateContract';
+import { PrivateReadGateViewModel } from '../../../main/ets/viewmodel/PrivateReadGateViewModel';
+import {
+  PrivateAccessState, PrivateBiometricStatus, PrivateBookFacts,
+  PrivateUnlockBookTarget, PrivateUnlockScope, PrivateUnlockTarget
+} from '../../../main/ets/domain/model/PrivateAccess';
+import { PrivateAccessSettings, defaultPrivateAccessSettings }
+  from '../../../main/ets/domain/model/settings/PrivateAccessSettings';
+import { PrivateAccessGateway } from '../../../main/ets/domain/gateway/PrivateAccessGateway';
+import { PrivateContentGateway } from '../../../main/ets/domain/gateway/PrivateContentGateway';
 import { DownloadCacheSettings } from '../../../main/ets/domain/model/settings/DownloadCacheSettings';
 import { DownloadCacheSettingsGateway } from '../../../main/ets/domain/gateway/DownloadCacheSettingsGateway';
 import { ClearBookCacheUseCase } from '../../../main/ets/domain/usecase/ClearBookCacheUseCase';
@@ -2593,6 +2610,165 @@ export default function contractCompileTest() {
       model.dispose();
       console.info('[ContractCompile] 下载缓存容器护栏通过');
     });
+
+    it('阅读器私密闸门容器可构造且判定/解锁/撤销对齐上游', 0, async () => {
+      // 契约层：判定式逐条对齐上游 `PrivateReadGate.kt:67-71`。
+      const empty = emptyPrivateReadGateUiState();
+      expect(empty.isChecking).assertTrue();
+      expect(empty.bookUrl).assertEqual('');
+      expect(empty.facts.isPrivate).assertFalse();
+      expect(privateReadGateIsLocked(empty)).assertFalse();
+      expect(privateReadGateTarget(empty) === undefined).assertTrue();
+
+      const gateSettings = defaultPrivateAccessSettings();
+      expect(gateSettings.verifyOnOpenBook).assertTrue();
+      expect(gateSettings.verifyOnEnterGroup).assertTrue();
+      expect(gateSettings.verifyOnAppStart).assertFalse();
+
+      // 判定：判定中不锁（绝不能先渲染再遮住）、非私密不锁、开关关不锁。
+      // 注意 access.isEnabled 必须为真，否则 isTargetGranted 恒真（上游 PrivateAccess.kt:83-88），
+      // 判定会被「私密总开关关着」这一条短路掉，测不出闸门本身。
+      const checking = emptyPrivateReadGateUiState();
+      checking.facts = { isPrivate: true, groupMask: 0 };
+      expect(privateReadGateIsLocked(checking)).assertFalse();
+
+      const resolved = emptyPrivateReadGateUiState();
+      resolved.isChecking = false;
+      resolved.bookUrl = 'bk://gate/1';
+      resolved.facts = { isPrivate: true, groupMask: 0 };
+      resolved.access = {
+        isUnlocked: false,
+        hasPassword: true,
+        isAppStartVerified: false,
+        biometricStatus: PrivateBiometricStatus.Unavailable,
+        biometricEnabled: false,
+        grantedBookUrls: new Set<string>(),
+        grantedGroupIds: new Set<number>(),
+        isEnabled: true
+      };
+      expect(privateReadGateIsLocked(resolved)).assertTrue();
+
+      const notPrivate = emptyPrivateReadGateUiState();
+      notPrivate.isChecking = false;
+      notPrivate.bookUrl = 'bk://gate/1';
+      notPrivate.facts = { isPrivate: false, groupMask: 0 };
+      notPrivate.access = resolved.access;
+      expect(privateReadGateIsLocked(notPrivate)).assertFalse();
+
+      const verifyOff = emptyPrivateReadGateUiState();
+      verifyOff.isChecking = false;
+      verifyOff.bookUrl = 'bk://gate/1';
+      verifyOff.facts = { isPrivate: true, groupMask: 0 };
+      verifyOff.access = resolved.access;
+      verifyOff.settings = {
+        verifyOnEnterGroup: true,
+        verifyOnOpenBook: false,
+        verifyOnAppStart: false,
+        unlockScope: PrivateUnlockScope.AppSession,
+        enabled: true,
+        backgroundGraceSeconds: 0
+      };
+      expect(privateReadGateIsLocked(verifyOff)).assertFalse();
+
+      // 已授权（EveryTime 档的单本授权）就不再拦。
+      const granted = emptyPrivateReadGateUiState();
+      granted.isChecking = false;
+      granted.bookUrl = 'bk://gate/1';
+      granted.facts = { isPrivate: true, groupMask: 0 };
+      granted.settings = {
+        verifyOnEnterGroup: true,
+        verifyOnOpenBook: true,
+        verifyOnAppStart: false,
+        unlockScope: PrivateUnlockScope.EveryTime,
+        enabled: true,
+        backgroundGraceSeconds: 0
+      };
+      granted.access = {
+        isUnlocked: false,
+        hasPassword: true,
+        isAppStartVerified: false,
+        biometricStatus: PrivateBiometricStatus.Available,
+        biometricEnabled: false,
+        grantedBookUrls: new Set<string>(['bk://gate/1']),
+        grantedGroupIds: new Set<number>(),
+        isEnabled: true
+      };
+      expect(privateReadGateIsLocked(granted)).assertFalse();
+      // 换一本没授权的就重新拦。
+      const otherBook = emptyPrivateReadGateUiState();
+      otherBook.isChecking = false;
+      otherBook.bookUrl = 'bk://gate/2';
+      otherBook.facts = { isPrivate: true, groupMask: 0 };
+      otherBook.settings = granted.settings;
+      otherBook.access = granted.access;
+      expect(privateReadGateIsLocked(otherBook)).assertTrue();
+
+      // 工厂载荷。
+      expect(privateReadGateIntentResolve('bk://a').kind).assertEqual('Resolve');
+      expect(privateReadGateIntentResolve('bk://a').bookUrl).assertEqual('bk://a');
+      expect(privateReadGateIntentSubmitPassword('p').password).assertEqual('p');
+      expect(privateReadGateIntentOpenLocalPasswordSettings().kind).assertEqual('OpenLocalPasswordSettings');
+      expect(privateReadGateIntentRevokeGrant('bk://r').revokeBookUrl).assertEqual('bk://r');
+      expect(privateReadGateEffectShowMessage(PRIVATE_UNLOCK_PASSWORD_ERROR).message)
+        .assertEqual(PRIVATE_UNLOCK_PASSWORD_ERROR);
+      expect(privateReadGateEffectNavigateToLocalPasswordSettings().kind)
+        .assertEqual('NavigateToLocalPasswordSettings');
+
+      // 容器：resolve 判定 → 密码错发提示 → 密码对翻解锁 → 撤销回锁定。
+      const access = new PrivateAccessGatewayStub();
+      const content = new PrivateContentGatewayStub();
+      content.facts = { isPrivate: true, groupMask: 0 };
+      const model = new PrivateReadGateViewModel();
+      const effects: PrivateReadGateEffect[] = [];
+      model.bindEffectSink((effect: PrivateReadGateEffect) => {
+        effects.push(effect);
+      });
+      model.initialize(appContext(), access, content, appContainer().book);
+      expect(model.currentState().isChecking).assertTrue();
+
+      model.onIntent(privateReadGateIntentResolve('bk://gate/1'));
+      await waitUntil(async () => !model.currentState().isChecking);
+      expect(model.currentState().bookUrl).assertEqual('bk://gate/1');
+      expect(model.currentState().facts.isPrivate).assertTrue();
+      expect(privateReadGateIsLocked(model.currentState())).assertTrue();
+      expect(content.lastFactsUrl).assertEqual('bk://gate/1');
+
+      // 同一本书再 resolve 一次不重复查库（上游 `resolvedKey` 去重）。
+      const queriesBefore = content.factsCalls;
+      model.onIntent(privateReadGateIntentResolve('bk://gate/1'));
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 200); });
+      expect(content.factsCalls).assertEqual(queriesBefore);
+
+      // 密码错：只发 ShowMessage，不授予。
+      model.onIntent(privateReadGateIntentSubmitPassword('wrong'));
+      await waitUntil(async () => effects.length > 0);
+      expect(effects[effects.length - 1].kind).assertEqual('ShowMessage');
+      expect(effects[effects.length - 1].message).assertEqual(PRIVATE_UNLOCK_PASSWORD_ERROR);
+      expect(access.verifyCalls).assertEqual(1);
+      expect(privateReadGateIsLocked(model.currentState())).assertTrue();
+
+      // 密码对：网关授予后重取 access，判定自然翻假。
+      model.onIntent(privateReadGateIntentSubmitPassword('right'));
+      await waitUntil(async () => !privateReadGateIsLocked(model.currentState()));
+      expect(access.verifyCalls).assertEqual(2);
+      expect(access.lastTargetBookUrl).assertEqual('bk://gate/1');
+      expect(privateReadGateIsLocked(model.currentState())).assertFalse();
+
+      // 撤销：回到锁定态（授权范围是「这一次阅读」）。
+      model.onIntent(privateReadGateIntentRevokeGrant('bk://gate/1'));
+      await waitUntil(async () => privateReadGateIsLocked(model.currentState()));
+      expect(access.revokedBookUrls.length).assertEqual(1);
+      expect(access.revokedBookUrls[0]).assertEqual('bk://gate/1');
+      expect(privateReadGateIsLocked(model.currentState())).assertTrue();
+
+      // 去设置密码：发跳转 Effect。
+      model.onIntent(privateReadGateIntentOpenLocalPasswordSettings());
+      await waitUntil(async () => effects[effects.length - 1].kind === 'NavigateToLocalPasswordSettings');
+      expect(effects[effects.length - 1].kind).assertEqual('NavigateToLocalPasswordSettings');
+
+      model.dispose();
+      console.info('[ContractCompile] 阅读器私密闸门容器护栏通过');
+    });
   });
 }
 
@@ -2677,6 +2853,130 @@ class BookCacheCleanupGatewayStub implements BookCacheCleanupGateway {
 /** `DatabaseMaintenanceGateway` 的桩：`VACUUM` 视为成功。 */
 class DatabaseMaintenanceGatewayStub implements DatabaseMaintenanceGateway {
   shrink(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+/**
+ * `PrivateAccessGateway` 的桩：只实现闸门用到的成员。
+ *
+ * 关键语义照抄真实实现：`verifyPassword(password, target)` **通过时就把目标授权写进
+ * `grantedBookUrls`**（上游 `PrivateAccessRepository.kt:270-300` 的分派），否则
+ * 「密码对 → isLocked 翻假」这条链路在测试里断掉，测不出真问题。
+ */
+class PrivateAccessGatewayStub implements PrivateAccessGateway {
+  verifyCalls: number = 0;
+  lastTargetBookUrl: string = '';
+  readonly revokedBookUrls: string[] = [];
+  private readonly password: string = 'right';
+  private readonly grantedBookUrls: Set<string> = new Set<string>();
+  private unlocked: boolean = false;
+
+  get state(): Promise<PrivateAccessState> {
+    const state: PrivateAccessState = {
+      isUnlocked: this.unlocked,
+      hasPassword: true,
+      isAppStartVerified: false,
+      biometricStatus: PrivateBiometricStatus.Unavailable,
+      biometricEnabled: false,
+      grantedBookUrls: new Set<string>(Array.from(this.grantedBookUrls)),
+      grantedGroupIds: new Set<number>(),
+      isEnabled: true
+    };
+    return Promise.resolve(state);
+  }
+
+  get settings(): Promise<PrivateAccessSettings> {
+    return Promise.resolve(defaultPrivateAccessSettings());
+  }
+
+  updateSettings(transform: (value: PrivateAccessSettings) => PrivateAccessSettings): Promise<void> {
+    void transform;
+    return Promise.resolve();
+  }
+
+  verifyPassword(password: string, target?: PrivateUnlockTarget | undefined): Promise<boolean> {
+    this.verifyCalls += 1;
+    if (password !== this.password) {
+      return Promise.resolve(false);
+    }
+    if (target !== undefined && target.kind === 'Book') {
+      this.lastTargetBookUrl = (target as PrivateUnlockBookTarget).bookUrl;
+      this.grantedBookUrls.add((target as PrivateUnlockBookTarget).bookUrl);
+    }
+    return Promise.resolve(true);
+  }
+
+  verifyPasswordOnly(password: string): Promise<boolean> {
+    return Promise.resolve(password === this.password);
+  }
+
+  revoke(target: PrivateUnlockTarget): void {
+    if (target.kind === 'Book') {
+      this.revokedBookUrls.push((target as PrivateUnlockBookTarget).bookUrl);
+      this.grantedBookUrls.delete((target as PrivateUnlockBookTarget).bookUrl);
+    }
+  }
+
+  isGrantedNow(bookUrl: string, group: number): boolean {
+    void group;
+    return this.unlocked || this.grantedBookUrls.has(bookUrl);
+  }
+
+  disableBiometricShortcut(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  storeBiometricEnvelope(ciphertext: string, iv: string): Promise<boolean> {
+    return Promise.resolve(ciphertext.length > 0 && iv.length > 0);
+  }
+
+  readBiometricEnvelope(): Promise<string[]> {
+    return Promise.resolve<string[]>(['', '']);
+  }
+
+  refreshBiometricStatus(): void {
+  }
+
+  lock(): void {
+    this.unlocked = false;
+    this.grantedBookUrls.clear();
+  }
+
+  onAppBackground(): void {
+  }
+}
+
+/** `PrivateContentGateway` 的桩：`factsOf` 记调用次数，供「resolve 去重」断言。 */
+class PrivateContentGatewayStub implements PrivateContentGateway {
+  facts: PrivateBookFacts = { isPrivate: false, groupMask: 0 };
+  factsCalls: number = 0;
+  lastFactsUrl: string = '';
+
+  flowPrivateBookUrls(): Promise<string[]> {
+    return Promise.resolve<string[]>([]);
+  }
+
+  factsOf(bookUrl: string): Promise<PrivateBookFacts> {
+    this.factsCalls += 1;
+    this.lastFactsUrl = bookUrl;
+    return Promise.resolve(this.facts);
+  }
+
+  factsOfByName(name: string, author: string): Promise<PrivateBookFacts | undefined> {
+    void name;
+    void author;
+    return Promise.resolve(undefined);
+  }
+
+  isBookPrivate(bookUrl: string): Promise<boolean> {
+    void bookUrl;
+    return Promise.resolve(this.facts.isPrivate);
+  }
+
+  setBooksPrivate(bookUrls: string[], isPrivate: boolean): Promise<void> {
+    void bookUrls;
+    void isPrivate;
     return Promise.resolve();
   }
 }

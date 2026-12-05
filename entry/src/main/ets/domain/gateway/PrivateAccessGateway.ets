@@ -63,6 +63,14 @@ export interface PrivateAccessGateway {
    */
   storeBiometricEnvelope(ciphertext: string, iv: string): Promise<boolean>;
   /**
+   * 读回生物信封（密文 + iv），供 `help/security/BiometricUnlockLauncher.unlockByBiometric` 使用。
+   * 返回两个空串表示没开过——调用方据此直接回退到密码输入，而不是报错。
+   *
+   * 上游读信封发生在 `BiometricUnlockLauncher.launch(activity, ...)` 内部（直接读 prefs），
+   * 本地由宿主经网关取、再交给同一个 launcher 函数：界面层不直连 `data/` 仓储。
+   */
+  readBiometricEnvelope(): Promise<string[]>;
+  /**
    * 重新探测设备生物识别能力（从设置页返回、录入新指纹后调用）。
    */
   refreshBiometricStatus(): void;
