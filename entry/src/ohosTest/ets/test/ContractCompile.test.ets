@@ -402,6 +402,19 @@ import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../../../main/e
 import { AiAvailableModel, AiModelConfig, AiModelDraft, AiProfileDraft, AiProviderDraft,
   AI_TASK_TRANSLATE_CHAPTER } from '../../../main/ets/model/AiGeneration';
 import { AiTaskPresetConfig } from '../../../main/ets/ai/AiProfileRepository';
+import {
+  emptyMyUiState,
+  myEffectRequestLocalNetworkPermission,
+  myEffectShowMessage,
+  myIntentOfPrefClick,
+  myIntentStartWebService,
+  myIntentToggleWebService
+} from '../../../main/ets/domain/contract/MyContract';
+import { MyViewModel } from '../../../main/ets/viewmodel/MyViewModel';
+import { prefClickEventToggleWebService } from '../../../main/ets/domain/contract/MainContract';
+import { WEB_SERVICE } from '../../../main/ets/constant/EventBus';
+import { EventBus } from '../../../main/ets/help/event/EventBusChannel';
+import { WebService } from '../../../main/ets/background/WebService';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -2368,6 +2381,62 @@ export default function contractCompileTest() {
 
       await RssSourceDao.deleteByUrl(ctx, sourceUrl);
       console.info('[ContractCompile] RSS 源调试容器护栏通过');
+    });
+
+    it('「我的」容器可构造且 Web 服务开关与事件刷新对齐上游', 0, async () => {
+      const ctx = appContext();
+      // 上游 MyUiState 默认两字段。
+      const empty = emptyMyUiState();
+      expect(empty.isWebServiceRun).assertFalse();
+      expect(empty.webServiceAddress).assertEqual('');
+
+      // 上游 MyIntent 两支 + 工厂。
+      expect(myIntentToggleWebService().kind).assertEqual('ToggleWebService');
+      expect(myIntentStartWebService().kind).assertEqual('StartWebService');
+
+      // 上游 MyEffect 一支 + 本地补的 ShowMessage。
+      expect(myEffectRequestLocalNetworkPermission().kind).assertEqual('RequestLocalNetworkPermission');
+      expect(myEffectShowMessage('x').message).assertEqual('x');
+
+      // PrefClickEvent 到 MyIntent 的映射：只有 ToggleWebService 走容器，其余返回 undefined。
+      expect(myIntentOfPrefClick(prefClickEventToggleWebService())?.kind).assertEqual('ToggleWebService');
+      expect(myIntentOfPrefClick(prefClickEventOpenAbout()) === undefined).assertTrue();
+
+      // 容器：初始态从服务现读；启动后状态与地址跟着服务走；停止后回到默认。
+      await WebService.stop();
+      const model = new MyViewModel();
+      let state = model.currentState();
+      expect(state.isWebServiceRun).assertFalse();
+      expect(state.webServiceAddress).assertEqual('');
+
+      const settings = appContainer().otherSettingsGateway;
+      model.initialize(settings);
+      state = model.currentState();
+      expect(state.isWebServiceRun).assertFalse();
+
+      // 直接调 WebService 起服务，再靠 WEB_SERVICE 事件刷新（不手动写状态）。
+      const port = settings.currentSettings.webPort === undefined ? 1122 : settings.currentSettings.webPort;
+      const started = await WebService.start(port);
+      expect(started).assertTrue();
+      EventBus.post(WEB_SERVICE, WebService.hostAddress());
+      state = model.currentState();
+      expect(state.isWebServiceRun).assertTrue();
+      expect(state.webServiceAddress.length > 0).assertTrue();
+      expect(state.webServiceAddress).assertEqual(WebService.hostAddress());
+
+      // 停止后再发一次事件，地址必须清空（上游 `if (running) hostAddress else ""`）。
+      await WebService.stop();
+      EventBus.post(WEB_SERVICE, '');
+      state = model.currentState();
+      expect(state.isWebServiceRun).assertFalse();
+      expect(state.webServiceAddress).assertEqual('');
+
+      model.dispose();
+      // 注销后事件不再影响状态。
+      const before = model.currentState().isWebServiceRun;
+      EventBus.post(WEB_SERVICE, 'ignored');
+      expect(model.currentState().isWebServiceRun).assertEqual(before);
+      console.info('[ContractCompile] 「我的」容器护栏通过');
     });
   });
 }

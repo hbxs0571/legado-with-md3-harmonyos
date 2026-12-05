@@ -10,6 +10,18 @@ import {
 import { ProfileRoute } from '../model/ProfileRoute';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { BODY_SMALL } from '../components/typography/TypographyTokens';
+import { appContainer } from '../di/AppContainer';
+import { MyUiStateModel, MyViewModel } from '../viewmodel/MyViewModel';
+import {
+  MyEffect,
+  MyIntent,
+  MyUiState,
+  emptyMyUiState,
+  myIntentToggleWebService
+} from '../domain/contract/MyContract';
+import { WantLauncher } from '../lib/WantLauncher';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { common } from '@kit.AbilityKit';
 
 @Component
 export struct ProfilePage {
@@ -25,7 +37,68 @@ export struct ProfilePage {
   onExit: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   @State collapsedHeader: boolean = false;
+  @State myState: MyUiStateModel = new MyUiStateModel(emptyMyUiState());
+  private model: MyViewModel | undefined = undefined;
   private profileScroller: Scroller = new Scroller();
+
+  aboutToAppear(): void {
+    const model = new MyViewModel();
+    model.bindStateSink((state: MyUiState): void => {
+      this.myState = new MyUiStateModel(state);
+    });
+    model.bindEffectSink((effect: MyEffect): void => {
+      if (effect.kind === 'ShowMessage') {
+        this.onUnavailableAction(effect.message);
+      }
+      // RequestLocalNetworkPermission 在鸿蒙没有发送点（见 MyContract 文件头）。
+    });
+    model.initialize(appContainer().otherSettingsGateway);
+    this.model = model;
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
+    }
+  }
+
+  /** 上游 `onIntent(MyIntent.ToggleWebService)`：开关被点。 */
+  private toggleWebService(): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.onIntent(myIntentToggleWebService());
+    }
+  }
+
+  /** 上游 `PrefClickEvent.CopyUrl(webServiceAddress)`。 */
+  private copyAddress(): void {
+    const address = this.myState.webServiceAddress;
+    if (address.length === 0) {
+      return;
+    }
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, address);
+    pasteboard.getSystemPasteboard().setData(data).then((): void => {
+      this.onUnavailableAction('已拷贝 Web 服务地址');
+    }).catch((): void => {
+      this.onUnavailableAction('拷贝失败');
+    });
+  }
+
+  /** 上游 `PrefClickEvent.OpenUrl(webServiceAddress)`。 */
+  private openAddress(): void {
+    const address = this.myState.webServiceAddress;
+    if (address.length === 0) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    WantLauncher.openUrl(context, address).then((opened: boolean): void => {
+      if (!opened) {
+        this.onUnavailableAction('没有可打开该地址的应用');
+      }
+    });
+  }
 
   build() {
     Column() {
@@ -40,27 +113,32 @@ export struct ProfilePage {
               Stack({ alignContent: Alignment.Center }) { AppGlyph({ name: 'profileWeb', tint: '#C5C7D0', glyphSize: 20 }) }.width(26).height(26)
               Column() {
                 Text('Web 服务').fontSize(PROFILE_ROW_TITLE_SIZE).fontColor(this.themeColorTextSecondary)
-                Text('用浏览器写源或看书').fontSize(PROFILE_ROW_DETAIL_SIZE).fontColor('#AEB0BA').margin({ top: 4 })
+                Text(this.myState.isWebServiceRun ? this.myState.webServiceAddress : '用浏览器写源或看书')
+                  .fontSize(PROFILE_ROW_DETAIL_SIZE)
+                  .fontColor('#AEB0BA')
+                  .margin({ top: 4 })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
               UiSwitchControl({
-                checked: false,
-                onChange: (_enabled: boolean) => this.onUnavailableAction('Web 服务尚未迁移')
+                checked: this.myState.isWebServiceRun,
+                onChange: (_enabled: boolean) => this.toggleWebService()
               })
             }.width('100%').padding(10)
-            Column() {
-              Row() {
+            if (this.myState.isWebServiceRun) {
+              Column() {
                 Row() {
-                  AppGlyph({ name: 'profileContentPaste', glyphSize: 16, tint: '#C5C7D0' })
-                  Text('拷贝 URL').fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
-                }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .onClick(() => this.onUnavailableAction('Web 服务尚未迁移'))
-                Row() {
-                  AppGlyph({ name: 'web', glyphSize: 16, tint: '#C5C7D0' })
-                  Text('浏览器打开').fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
-                }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .onClick(() => this.onUnavailableAction('Web 服务尚未迁移'))
-              }.width('100%').justifyContent(FlexAlign.End)
-            }.width('100%').padding({ left: 10, right: 10, bottom: 8 })
+                  Row() {
+                    AppGlyph({ name: 'profileContentPaste', glyphSize: 16, tint: '#C5C7D0' })
+                    Text('拷贝 URL').fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
+                  }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                    .onClick(() => this.copyAddress())
+                  Row() {
+                    AppGlyph({ name: 'web', glyphSize: 16, tint: '#C5C7D0' })
+                    Text('浏览器打开').fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
+                  }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                    .onClick(() => this.openAddress())
+                }.width('100%').justifyContent(FlexAlign.End)
+              }.width('100%').padding({ left: 10, right: 10, bottom: 8 })
+            }
           }.width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(14).margin({ bottom: 13 }).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
           Text('规则').fontSize(PROFILE_SECTION_TITLE_SIZE).fontColor(this.themeColorAccent).alignSelf(ItemAlign.Start).margin({ left: 12, bottom: 8 })
           Column() {
