@@ -17,6 +17,17 @@ import {
   translationConfigIntentSetTargetLanguage, translationConfigIntentSetMaxCharsPerChunk
 } from '../../../main/ets/domain/contract/TranslationConfigContract';
 import { TranslationConfigViewModel } from '../../../main/ets/viewmodel/TranslationConfigViewModel';
+import {
+  ServersEffect, emptyServersUiState, serversEffectDeleted, serversEffectMessage, serversIntentDelete
+} from '../../../main/ets/domain/contract/ServersContract';
+import { ServersViewModel } from '../../../main/ets/viewmodel/ServersViewModel';
+import {
+  ServerConfigEffect, emptyServerConfigUiState, serverConfigEffectMessage, serverConfigEffectSaved,
+  serverConfigIntentInit, serverConfigIntentSave
+} from '../../../main/ets/domain/contract/ServerConfigContract';
+import { ServerConfigViewModel } from '../../../main/ets/viewmodel/ServerConfigViewModel';
+import { Server } from '../../../main/ets/model/Server';
+import { ServerDao } from '../../../main/ets/data/dao/ServerDao';
 import { emptyMarkingUiState } from '../../../main/ets/domain/contract/MarkingContract';
 import { emptyContentEditUiState } from '../../../main/ets/domain/contract/ReadContentEditContract';
 import { emptyHighlightRuleConfigUiState } from '../../../main/ets/domain/contract/ReadHighlightRuleContract';
@@ -1627,6 +1638,84 @@ export default function contractCompileTest() {
       vm.dispose();
       console.info('[ContractCompile] 翻译设置容器护栏通过');
     });
+
+    it('服务器列表容器可构造且删除走真写链对齐上游', 0, async () => {
+      // 上游 `ServersViewModel.kt` 只有 `flowServers()` 与 `delete(server)`。
+      // 这里造一条服务器，经容器删掉，再直接查 DAO 确认真的没了 —— 断言的是写链，不是界面。
+      const ctx = appContext();
+      const server: Server = {
+        id: 8001, name: '契约护栏服务器', type: 'WEBDAV',
+        config: '{"url":"http://127.0.0.1","username":"u","password":"p"}', sortNumber: 0
+      };
+      await ServerDao.insert(ctx, [server]);
+      expect((await ServerDao.get(ctx, 8001)) !== undefined).assertTrue();
+
+      const vm = new ServersViewModel();
+      const effects: ServersEffect[] = [];
+      vm.bindEffectSink((effect: ServersEffect): void => {
+        effects.push(effect);
+      });
+      // 两个工厂的 kind 与载荷。
+      expect(serversIntentDelete(server).kind).assertEqual('Delete');
+      expect(serversIntentDelete(server).server?.id).assertEqual(8001);
+      expect(serversEffectMessage('坏了').message).assertEqual('坏了');
+      expect(serversEffectDeleted().kind).assertEqual('Deleted');
+      expect(emptyServersUiState().servers.length).assertEqual(0);
+
+      vm.initialize(ctx);
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().servers.length > 0));
+      vm.onIntent(serversIntentDelete(server));
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 0));
+      expect(effects[0].kind).assertEqual('Deleted');
+      expect((await ServerDao.get(ctx, 8001)) === undefined).assertTrue();
+      vm.dispose();
+      console.info('[ContractCompile] 服务器列表容器护栏通过');
+    });
+
+    it('服务器配置容器可构造且保存走真写链对齐上游', 0, async () => {
+      // 上游 `ServerConfigViewModel.kt`：`init` 只灌一次，`save` 先删旧的再存新的。
+      const ctx = appContext();
+      const vm = new ServerConfigViewModel();
+      const effects: ServerConfigEffect[] = [];
+      vm.bindEffectSink((effect: ServerConfigEffect): void => {
+        effects.push(effect);
+      });
+      expect(emptyServerConfigUiState().initialized).assertEqual(false);
+      expect(serverConfigIntentInit(8002).serverId).assertEqual(8002);
+      expect(serverConfigIntentInit(undefined).serverId).assertEqual(undefined);
+      expect(serverConfigEffectSaved().kind).assertEqual('Saved');
+      expect(serverConfigEffectMessage('保存出错\n坏了').message).assertEqual('保存出错\n坏了');
+
+      // 新建：id 传 undefined 时给一个空服务器，且 type 默认 WEBDAV。
+      vm.onIntent(ctx, serverConfigIntentInit(undefined));
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 0));
+      expect(effects[0].kind).assertEqual('Initialized');
+      expect(vm.currentState().initialized).assertTrue();
+      const created: Server | undefined = vm.currentState().server;
+      expect(created !== undefined).assertTrue();
+      expect(created?.type).assertEqual('WEBDAV');
+      expect(created?.name).assertEqual('');
+
+      // 上游 `if (mServer != null) return`：再 init 一次不会重读（这里断言 effect 不增加）。
+      vm.onIntent(ctx, serverConfigIntentInit(undefined));
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 200); });
+      expect(effects.length).assertEqual(1);
+
+      // 保存：把上面那个服务器改名后存下去，直接查 DAO 确认落库。
+      const target: Server = {
+        id: created !== undefined ? created.id : 8003, name: '契约护栏服务器B', type: 'WEBDAV',
+        config: null, sortNumber: 0
+      };
+      vm.onIntent(ctx, serverConfigIntentSave(target));
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 1));
+      expect(effects[1].kind).assertEqual('Saved');
+      const stored = await ServerDao.get(ctx, target.id);
+      expect(stored !== undefined).assertTrue();
+      expect(stored?.name).assertEqual('契约护栏服务器B');
+      await ServerDao.deleteById(ctx, target.id);
+      vm.dispose();
+      console.info('[ContractCompile] 服务器配置容器护栏通过');
+    });
   });
 }
 
@@ -1644,6 +1733,24 @@ function requestOf(sourceUrl: string, sourceName: string, url: string,
   request.mimeType = mimeType;
   request.resolve = (_opened: boolean): void => {};
   return request;
+}
+
+/**
+ * 轮询等待条件成立（最多 3 秒）。
+ *
+ * 容器把异步动作排进串行 `taskChain`，`onIntent` 返回时写盘还没完成，
+ * 所以断言落库结果前必须等，不能立刻查。
+ */
+async function waitUntil(check: () => Promise<boolean>): Promise<boolean> {
+  for (let i = 0; i < 30; i++) {
+    if (await check()) {
+      return true;
+    }
+    await new Promise<void>((resolve: () => void): void => {
+      setTimeout(resolve, 100);
+    });
+  }
+  return false;
 }
 
 /** 造一份验证码请求。 */
