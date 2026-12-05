@@ -112,8 +112,29 @@ export function downloadCacheIntentConfirmDialog(): DownloadCacheConfigIntent {
 /**
  * 上游 `:35 sealed interface DownloadCacheConfigEffect` —— **空接口**。
  *
- * 按「上游没有 Effect 的不建」口径只留占位类型。
+ * 本地补一支 `Message`：上游 `confirmDialog()` 里 `viewModelScope.launch(Dispatchers.IO)`
+ * 没有 try/catch，清理失败时异常直接抛到协程作用域、界面毫无反馈；本地要告诉用户
+ * 「已清理 / 清理失败」。属 `docs/CODE-CONVENTIONS.md` 第十节允许的错误处理文案，
+ * 不改上游任何字段与语义。
  */
+export type DownloadCacheConfigEffectKind = 'Message';
+
 export interface DownloadCacheConfigEffect {
-  kind: string;
+  kind: DownloadCacheConfigEffectKind;
+  message: string;
 }
+
+/** 本地提示工厂（上游无对应物）。 */
+export function downloadCacheEffectMessage(message: string): DownloadCacheConfigEffect {
+  return { kind: 'Message', message: message };
+}
+
+/** 清理与压缩动作的结果文案，集中定义避免散落页面。 */
+export const DOWNLOAD_CACHE_COVER_CLEARED: string = '封面缓存已清理';
+export const DOWNLOAD_CACHE_COVER_CLEAR_FAILED: string = '封面缓存清理失败';
+export const DOWNLOAD_CACHE_MANGA_CLEARED: string = '漫画缓存已清理';
+export const DOWNLOAD_CACHE_MANGA_CLEAR_FAILED: string = '漫画缓存清理失败';
+export const DOWNLOAD_CACHE_BOOK_CLEARED: string = '已清理应用内正文副本与章节缓存';
+export const DOWNLOAD_CACHE_BOOK_CLEAR_FAILED: string = '清理缓存失败';
+export const DOWNLOAD_CACHE_SHRUNK: string = '数据库已压缩';
+export const DOWNLOAD_CACHE_SHRINK_FAILED: string = '数据库压缩失败';

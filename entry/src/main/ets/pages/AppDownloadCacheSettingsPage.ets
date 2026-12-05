@@ -1,17 +1,48 @@
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
 import curves from '@ohos.curves';
-import { fileIo } from '@kit.CoreFileKit';
 import { UiSection } from '../components/settings/UiSection';
 import { UiAction } from '../components/settings/UiAction';
 import { UiSlider } from '../components/settings/UiSlider';
 import { UiSwitch } from '../components/settings/UiSwitch';
 import { UiInput } from '../components/settings/UiInput';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
+import { AppAlertDialog } from '../components/AppAlertDialog';
 import { Book } from '../model/Book';
-import { BookRepository } from '../data/BookRepository';
 import { CacheSettings, DEFAULT_CACHE_SETTINGS, copyCacheSettings, CacheSettingsRepository } from '../data/CacheSettingsRepository';
-import { RdbQuery } from '../data/RdbQuery';
 import { appContainer } from '../di/AppContainer';
+import {
+  DownloadCacheConfigDialog,
+  DownloadCacheConfigEffect,
+  DownloadCacheConfigIntent,
+  DownloadCacheConfigUiState,
+  downloadCacheIntentConfirmDialog,
+  downloadCacheIntentDismissDialog,
+  downloadCacheIntentSetBitmapCacheSize,
+  downloadCacheIntentSetCacheBookThreadCount,
+  downloadCacheIntentSetCronetEnabled,
+  downloadCacheIntentSetImageRetainNum,
+  downloadCacheIntentSetPreDownloadNum,
+  downloadCacheIntentSetPreDownloadNumPrev,
+  downloadCacheIntentSetThreadCount,
+  downloadCacheIntentSetUserAgent,
+  downloadCacheIntentShowDialog,
+  emptyDownloadCacheConfigUiState
+} from '../domain/contract/DownloadCacheConfigContract';
+import { DownloadCacheConfigViewModel, localBookContentCacheMb } from '../viewmodel/DownloadCacheConfigViewModel';
+
+/**
+ * 下载与缓存设置页。逐项对齐上游 `ui/config/downloadCacheConfig/DownloadCacheConfigScreen.kt`。
+ *
+ * 容器化（批6 第 14 个容器）：八个设置项与四处清理动作全部走
+ * `DownloadCacheConfigViewModel`，页面只画 UI + 发 Intent。
+ *
+ * 与上游的两处差异（都由平台能力决定，不是省事）：
+ * 1. Cronet 开关**保留原位置**，点击弹「当前平台无法适配」（`docs/CODE-CONVENTIONS.md`
+ *    第十节第 2 小节已登记该条证据）。上游 `DownloadCacheConfigScreen.kt` 有这一行，
+ *    删掉就是「做少了」。
+ * 2. 「整本正文内存缓存上限」是本地独有字段（`CacheSettings.bookContentCacheMb`，
+ *    `data/BookRepository.ets:2351` 有真实消费者），上游没有，保留。
+ */
 @Component
 export struct AppDownloadCacheSettingsPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
@@ -22,117 +53,70 @@ export struct AppDownloadCacheSettingsPage {
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** 清理缓存要逐本丢掉应用内导入副本（:484）；由 Index 挂载处传入。 */
   @Prop books: Book[] = [];
-  /** 7 个滑块与 1 个开关都从偏好读进来，改动即落盘。 */
-  @State cacheSettings: CacheSettings = appContainer().cacheSettings.get();
+  /** 容器状态：八个上游字段 + 两个缓存占用 + 待确认对话框。 */
+  @State uiState: DownloadCacheConfigUiState = emptyDownloadCacheConfigUiState();
   @State collapsedHeader: boolean = false;
-  /** 封面缓存目录大小（MB 文案），进页与清理后各算一次，由 build 直接读取。 */
-  @State coverCacheSize: string = '0.0 MB';
+  /** 本地独有字段（上游无），直接读本地仓储。 */
+  @State bookContentCacheMb: number = 0;
+  private model: DownloadCacheConfigViewModel | undefined = undefined;
   private settingsScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    // 启动恢复是异步的，进页时再取一次，保证滑块显示的是偏好里的当前值。
-    this.cacheSettings = appContainer().cacheSettings.get();
-    this.coverCacheSize = this.computeCoverCacheSizeMb();
-  }
-
-  private saveSettings(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    appContainer().cacheSettings.save(context, this.cacheSettings);
-  }
-
-  /**
-   * 封面缓存真算：本地封面落盘在 ${filesDir}/covers（BookRepository / EpubRepository
-   * / PdfRepository / UmdRepository 都在写），遍历目录累加字节数，不显示假数字。
-   */
-  private computeCoverCacheSizeMb(): string {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return '0.0 MB'; }
-    try {
-      const dir = `${context.filesDir}/covers`;
-      if (!fileIo.accessSync(dir)) { return '0.0 MB'; }
-      let total = 0;
-      const names = fileIo.listFileSync(dir);
-      for (const name of names) {
-        try { total += fileIo.statSync(`${dir}/${name}`).size; } catch (error) { /* 跳过已消失的文件 */ }
-      }
-      return `${(total / 1024 / 1024).toFixed(1)} MB`;
-    } catch (error) {
-      return '0.0 MB';
-    }
-  }
-
-  /** 封面缓存二次确认，确认后清空 covers 目录下所有文件。 */
-  private confirmClearCoverCache(): void {
-    this.getUIContext().showAlertDialog({
-      title: '封面缓存',
-      message: '是否确认删除?',
-      autoCancel: true,
-      primaryButton: { value: '删除', action: () => { this.doClearCoverCache(); } },
-      secondaryButton: { value: '取消', fontColor: this.themeColorTextTertiary, action: () => {} }
+    this.bookContentCacheMb = localBookContentCacheMb();
+    const model = new DownloadCacheConfigViewModel();
+    this.model = model;
+    model.bindStateSink((state: DownloadCacheConfigUiState) => {
+      this.uiState = state;
     });
+    model.bindEffectSink((effect: DownloadCacheConfigEffect) => {
+      this.onUnavailableAction(effect.message);
+    });
+    model.initialize(context, appContainer().downloadCacheSettingsGateway,
+      appContainer().clearBookCache, appContainer().shrinkDatabase);
   }
 
-  private doClearCoverCache(): void {
+  onPageShow(): void {
+    // 别处清过缓存后回来，数字要跟上（上游靠 init 一次，本地加这一跳）。
+    this.model?.refreshCacheSizes();
+  }
+
+  aboutToDisappear(): void {
+    this.model?.dispose();
+    this.model = undefined;
+  }
+
+  private dispatch(intent: DownloadCacheConfigIntent): void {
+    this.model?.onIntent(intent);
+  }
+
+  /** 上游 `ClickableSettingItem(onClick = ShowDialog(...))`。 */
+  private showDialog(dialog: DownloadCacheConfigDialog): void {
+    this.dispatch(downloadCacheIntentShowDialog(dialog));
+  }
+
+  private confirmDialog(): void {
+    this.dispatch(downloadCacheIntentConfirmDialog());
+  }
+
+  private dismissDialog(): void {
+    this.dispatch(downloadCacheIntentDismissDialog());
+  }
+
+  /** 上游 `R.string.cache_size_mb` = `%1$.1f MB`。 */
+  private sizeText(mb: number): string {
+    return `${mb.toFixed(1)} MB`;
+  }
+
+  /** 本地独有：整本正文内存缓存上限，仍写本地仓储（上游无此字段）。 */
+  private saveBookContentCacheMb(value: number): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    try {
-      const dir = `${context.filesDir}/covers`;
-      if (fileIo.accessSync(dir)) {
-        const names = fileIo.listFileSync(dir);
-        for (const name of names) {
-          try { fileIo.unlinkSync(`${dir}/${name}`); } catch (error) { /* 单文件失败不打断整批 */ }
-        }
-      }
-      this.coverCacheSize = this.computeCoverCacheSizeMb();
-      this.onUnavailableAction('封面缓存已清理');
-    } catch (error) {
-      this.onUnavailableAction('封面缓存清理失败');
-    }
-  }
-
-  /** 清理缓存二次确认（上游 sure_del）。 */
-  private confirmClearBookCache(): void {
-    this.getUIContext().showAlertDialog({
-      title: '清理缓存',
-      message: '是否确认删除?',
-      autoCancel: true,
-      primaryButton: { value: '删除', action: () => { this.clearBookCache(); } },
-      secondaryButton: { value: '取消', fontColor: this.themeColorTextTertiary, action: () => {} }
-    });
-  }
-
-  /** 压缩数据库二次确认（上游 sure）。 */
-  private confirmVacuumDatabase(): void {
-    this.getUIContext().showAlertDialog({
-      title: '压缩数据库',
-      message: '确认',
-      autoCancel: true,
-      primaryButton: { value: '确认', action: () => { this.vacuumDatabase(); } },
-      secondaryButton: { value: '取消', fontColor: this.themeColorTextTertiary, action: () => {} }
-    });
-  }
-
-  /** 清理缓存：逐本删应用内导入副本 + 清内存章节行与当前书正文缓存；不删书目。 */
-  private clearBookCache(): void {
-    this.books.forEach((book: Book) => {
-      try { appContainer().book.discardImportedCopy(book); } catch (error) {
-        // 单本失败不打断整批；正文缺失的书下次可从原文件恢复。
-      }
-    });
-    appContainer().book.clearChapterCache();
-    this.onUnavailableAction('已清理应用内正文副本与章节缓存');
-  }
-
-  private async vacuumDatabase(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问数据库'); return; }
-    try {
-      await RdbQuery.execute(context, 'VACUUM');
-      this.onUnavailableAction('数据库已压缩');
-    } catch (error) {
-      this.onUnavailableAction('数据库压缩失败');
-    }
+    const next: CacheSettings = copyCacheSettings(appContainer().cacheSettings.get());
+    next.bookContentCacheMb = value;
+    this.bookContentCacheMb = value;
+    appContainer().cacheSettings.save(context, next);
   }
 
   private updateHeader(): void {
@@ -152,37 +136,167 @@ export struct AppDownloadCacheSettingsPage {
 
       Scroll(this.settingsScroller) {
         Column() {
+          // 上游 `SplicedColumnGroup(R.string.http_cache)`：封面缓存 / 漫画缓存两行，
+          // description 都是 `cache_size_mb`（`%1$.1f MB`）。
           UiSection({ title: 'HTTP缓存' }) {
-            UiAction({showDivider: false, title: '封面缓存', detail: `当前 ${this.coverCacheSize}`, onSelect: () => this.confirmClearCoverCache() })
-          }
-          UiSection({ title: '下载' }) {
-            UiSlider({ title: '更新和搜索线程', detail: '控制更新和搜索线程的并发数量。数值越高越不稳定', value: this.cacheSettings.updateSearchThreads, minValue: 1, maxValue: 256, onChange: (v: number) => { this.cacheSettings.updateSearchThreads = v; this.saveSettings(); } })
-            UiSlider({ title: '书籍缓存下载线程', detail: '控制离线缓存章节下载的并发数量。数值越高越不稳定', value: this.cacheSettings.bookDownloadThreads, minValue: 1, maxValue: 8, onChange: (v: number) => { this.cacheSettings.bookDownloadThreads = v; this.saveSettings(); } })
-            // 上游 `DownloadCacheConfigScreen.kt:127-154` 两项都在「下载」组，description 是
-            // `pre_download_s`「预先下载向后 %s 章正文」/`pre_download_prev_s`「预先下载向前 %s 章正文」
-            // （`values-zh-rCN/strings.xml:1139-1143`），0 视为关闭。
-            UiSlider({ title: '向后预下载', detail: `预先下载向后 ${this.cacheSettings.preloadBehind} 章正文`, value: this.cacheSettings.preloadBehind, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.preloadBehind = v; this.saveSettings(); } })
-            UiSlider({ title: '向前预下载', detail: `预先下载向前 ${this.cacheSettings.preloadAhead} 章正文`, value: this.cacheSettings.preloadAhead, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.preloadAhead = v; this.saveSettings(); } })
-            // 上游无此字段，本地架构差异（整本正文缓存策略）引入；detail 为本地可读说明。
-            UiSlider({showDivider: false, title: '整本正文内存缓存上限', detail: '单位 MB；超过就不缓存整本正文', value: this.cacheSettings.bookContentCacheMb, minValue: 1, maxValue: 512, onChange: (v: number) => { this.cacheSettings.bookContentCacheMb = v; this.saveSettings(); } })
-          }
-          UiSection({ title: '图片缓存' }) {
-            UiSlider({ title: '图片绘制缓存', detail: `当前最大缓存 ${this.cacheSettings.imageDrawCacheMb} MB`, value: this.cacheSettings.imageDrawCacheMb, minValue: 1, maxValue: 2047, onChange: (v: number) => { this.cacheSettings.imageDrawCacheMb = v; this.saveSettings(); } })
-            UiSlider({showDivider: false, title: '漫画保留数量', detail: `保留已读章节数量 ${this.cacheSettings.comicKeepCount}`, value: this.cacheSettings.comicKeepCount, minValue: 0, maxValue: 100, onChange: (v: number) => { this.cacheSettings.comicKeepCount = v; this.saveSettings(); } })
-          }
-          UiSection({ title: '网络' }) {
-            UiInput({showDivider: false,
-              title: '用户代理', value: this.cacheSettings.userAgent, defaultValue: '',
-              onConfirm: (v: string) => { this.cacheSettings.userAgent = v; this.saveSettings(); }
+            UiAction({
+              title: '封面缓存',
+              detail: this.sizeText(this.uiState.coverCacheSizeMb),
+              onSelect: () => this.showDialog(DownloadCacheConfigDialog.ClearCoverCache)
             })
-            // 上游 pref_cronet_summary「使用 Cronet 网络组件」：Cronet 是 Chromium 网络栈，鸿蒙平台无此能力，整行删。
+            UiAction({
+              showDivider: false,
+              title: '漫画缓存',
+              detail: this.sizeText(this.uiState.mangaCacheSizeMb),
+              onSelect: () => this.showDialog(DownloadCacheConfigDialog.ClearMangaCache)
+            })
           }
+          // 上游 `SplicedColumnGroup(R.string.download_setting)`：四个滑块。
+          UiSection({ title: '下载' }) {
+            UiSlider({
+              title: '更新和搜索线程',
+              detail: '控制更新和搜索线程的并发数量。数值越高越不稳定',
+              value: this.uiState.settings.threadCount ?? 16,
+              minValue: 1,
+              maxValue: 256,
+              onChange: (v: number) => this.dispatch(downloadCacheIntentSetThreadCount(v))
+            })
+            UiSlider({
+              title: '书籍缓存下载线程',
+              detail: '控制离线缓存章节下载的并发数量。数值越高越不稳定',
+              value: this.uiState.settings.cacheBookThreadCount ?? 16,
+              minValue: 1,
+              maxValue: 8,
+              onChange: (v: number) => this.dispatch(downloadCacheIntentSetCacheBookThreadCount(v))
+            })
+            // 上游 `pre_download_s`「预先下载向后 %s 章正文」/`pre_download_prev_s`「预先下载向前 %s 章正文」
+            // （`values-zh-rCN/strings.xml:1139-1143`），0 视为关闭。
+            UiSlider({
+              title: '向后预下载',
+              detail: `预先下载向后 ${this.uiState.settings.preDownloadNum ?? 10} 章正文`,
+              value: this.uiState.settings.preDownloadNum ?? 10,
+              minValue: 0,
+              maxValue: 100,
+              onChange: (v: number) => this.dispatch(downloadCacheIntentSetPreDownloadNum(v))
+            })
+            // 上游无此字段，本地架构差异（整本正文缓存策略）引入；detail 为本地可读说明。
+            UiSlider({
+              title: '向前预下载',
+              detail: `预先下载向前 ${this.uiState.settings.preDownloadNumPrev ?? 0} 章正文`,
+              value: this.uiState.settings.preDownloadNumPrev ?? 0,
+              minValue: 0,
+              maxValue: 100,
+              onChange: (v: number) => this.dispatch(downloadCacheIntentSetPreDownloadNumPrev(v))
+            })
+            UiSlider({
+              showDivider: false,
+              title: '整本正文内存缓存上限',
+              detail: '单位 MB；超过就不缓存整本正文',
+              value: this.bookContentCacheMb,
+              minValue: 1,
+              maxValue: 512,
+              onChange: (v: number) => this.saveBookContentCacheMb(v)
+            })
+          }
+          // 上游 `SplicedColumnGroup(R.string.image_cache)`：图片绘制缓存 / 漫画保留数量。
+          UiSection({ title: '图片缓存' }) {
+            UiSlider({
+              title: '图片绘制缓存',
+              detail: `当前最大缓存 ${this.uiState.settings.bitmapCacheSize ?? 50} MB`,
+              value: this.uiState.settings.bitmapCacheSize ?? 50,
+              minValue: 1,
+              maxValue: 2047,
+              onChange: (v: number) => this.dispatch(downloadCacheIntentSetBitmapCacheSize(v))
+            })
+            UiSlider({
+              showDivider: false,
+              title: '漫画保留数量',
+              detail: `保留已读章节数量 ${this.uiState.settings.imageRetainNum ?? 0}`,
+              value: this.uiState.settings.imageRetainNum ?? 0,
+              minValue: 0,
+              maxValue: 100,
+              onChange: (v: number) => this.dispatch(downloadCacheIntentSetImageRetainNum(v))
+            })
+          }
+          // 上游 `SplicedColumnGroup(R.string.network)`：用户代理 Input + Cronet Switch。
+          UiSection({ title: '网络' }) {
+            UiInput({
+              title: '用户代理',
+              value: this.uiState.settings.userAgent ?? '',
+              defaultValue: '',
+              onConfirm: (v: string) => this.dispatch(downloadCacheIntentSetUserAgent(v))
+            })
+            // 上游 `SwitchSettingItem("Cronet", pref_cronet_summary)`。Cronet 是 Chromium 网络栈，
+            // 鸿蒙平台无此能力（`docs/CODE-CONVENTIONS.md` 第十节第 2 小节已登记该条证据）：
+            // 控件保留原位置、原文案，点击弹「当前平台无法适配」，不落库、不伪造开关态。
+            UiSwitch({
+              showDivider: false,
+              title: 'Cronet',
+              detail: '使用 Cronet 网络组件',
+              value: this.uiState.settings.cronetEnabled ?? false,
+              onChange: (_enabled: boolean) => {
+                this.onUnavailableAction('「Cronet」当前平台无法适配：鸿蒙平台无 Chromium 网络栈');
+              }
+            })
+          }
+          // 上游 `SplicedColumnGroup(R.string.other_setting)`：清理缓存 / 压缩数据库。
           UiSection({ title: '高级' }) {
-            UiAction({ title: '清理缓存', detail: '清除已下载书籍和字体缓存', onSelect: () => this.confirmClearBookCache() })
-            UiAction({showDivider: false, title: '压缩数据库', detail: '减小数据库文件的大小', onSelect: () => this.confirmVacuumDatabase() })
+            UiAction({
+              title: '清理缓存',
+              detail: '清除已下载书籍和字体缓存',
+              onSelect: () => this.showDialog(DownloadCacheConfigDialog.ClearBookCache)
+            })
+            UiAction({
+              showDivider: false,
+              title: '压缩数据库',
+              detail: '减小数据库文件的大小',
+              onSelect: () => this.showDialog(DownloadCacheConfigDialog.ShrinkDatabase)
+            })
           }
         }.width('100%').padding({ top: 6 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())
+
+      // 上游四个 AppAlertDialog：前三处正文 `sure_del`「是否确认删除?」，压缩数据库是 `sure`「确认」。
+      if (this.uiState.dialog === DownloadCacheConfigDialog.ClearCoverCache) {
+        AppAlertDialog({
+          title: '封面缓存',
+          text: '是否确认删除?',
+          confirmText: '确认',
+          dismissText: '取消',
+          onConfirm: () => this.confirmDialog(),
+          onDismiss: () => this.dismissDialog()
+        })
+      }
+      if (this.uiState.dialog === DownloadCacheConfigDialog.ClearMangaCache) {
+        AppAlertDialog({
+          title: '漫画缓存',
+          text: '是否确认删除?',
+          confirmText: '确认',
+          dismissText: '取消',
+          onConfirm: () => this.confirmDialog(),
+          onDismiss: () => this.dismissDialog()
+        })
+      }
+      if (this.uiState.dialog === DownloadCacheConfigDialog.ClearBookCache) {
+        AppAlertDialog({
+          title: '清理缓存',
+          text: '是否确认删除?',
+          confirmText: '确认',
+          dismissText: '取消',
+          onConfirm: () => this.confirmDialog(),
+          onDismiss: () => this.dismissDialog()
+        })
+      }
+      if (this.uiState.dialog === DownloadCacheConfigDialog.ShrinkDatabase) {
+        AppAlertDialog({
+          title: '压缩数据库',
+          text: '确认',
+          confirmText: '确认',
+          dismissText: '取消',
+          onConfirm: () => this.confirmDialog(),
+          onDismiss: () => this.dismissDialog()
+        })
+      }
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }
 }

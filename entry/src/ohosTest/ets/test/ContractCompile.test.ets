@@ -49,8 +49,20 @@ import { emptyMarkingUiState } from '../../../main/ets/domain/contract/MarkingCo
 import { emptyContentEditUiState } from '../../../main/ets/domain/contract/ReadContentEditContract';
 import { emptyHighlightRuleConfigUiState } from '../../../main/ets/domain/contract/ReadHighlightRuleContract';
 import {
-  emptyDownloadCacheConfigUiState, downloadCacheIntentSetThreadCount
+  emptyDownloadCacheConfigUiState, downloadCacheIntentSetThreadCount,
+  DownloadCacheConfigDialog, DownloadCacheConfigEffect, DownloadCacheConfigUiState,
+  downloadCacheIntentSetCacheBookThreadCount, downloadCacheIntentSetPreDownloadNum,
+  downloadCacheIntentSetUserAgent, downloadCacheIntentShowDialog,
+  downloadCacheIntentDismissDialog, downloadCacheIntentConfirmDialog,
+  DOWNLOAD_CACHE_COVER_CLEARED, downloadCacheEffectMessage
 } from '../../../main/ets/domain/contract/DownloadCacheConfigContract';
+import { DownloadCacheConfigViewModel } from '../../../main/ets/viewmodel/DownloadCacheConfigViewModel';
+import { DownloadCacheSettings } from '../../../main/ets/domain/model/settings/DownloadCacheSettings';
+import { DownloadCacheSettingsGateway } from '../../../main/ets/domain/gateway/DownloadCacheSettingsGateway';
+import { ClearBookCacheUseCase } from '../../../main/ets/domain/usecase/ClearBookCacheUseCase';
+import { ShrinkDatabaseUseCase } from '../../../main/ets/domain/usecase/ShrinkDatabaseUseCase';
+import { BookCacheCleanupGateway } from '../../../main/ets/domain/gateway/BookCacheCleanupGateway';
+import { DatabaseMaintenanceGateway } from '../../../main/ets/domain/gateway/DatabaseMaintenanceGateway';
 import {
   emptyAiSummaryConfigUiState, aiSummaryConfigIntentUpdatePrompt
 } from '../../../main/ets/domain/contract/AiSummaryConfigContract';
@@ -2503,6 +2515,84 @@ export default function contractCompileTest() {
       model.dispose();
       console.info('[ContractCompile] 阅读总览容器护栏通过');
     });
+
+    it('下载缓存容器可构造且八个设置项/四个确认对话框对齐上游', 0, async () => {
+      // 契约层：四个对话框枚举、默认态、工厂载荷。
+      expect(DownloadCacheConfigDialog.ClearCoverCache).assertEqual(0);
+      expect(DownloadCacheConfigDialog.ClearMangaCache).assertEqual(1);
+      expect(DownloadCacheConfigDialog.ClearBookCache).assertEqual(2);
+      expect(DownloadCacheConfigDialog.ShrinkDatabase).assertEqual(3);
+      const empty = emptyDownloadCacheConfigUiState();
+      expect(empty.dialog === undefined).assertTrue();
+      expect(empty.coverCacheSizeMb).assertEqual(0);
+      expect(empty.mangaCacheSizeMb).assertEqual(0);
+      expect(downloadCacheIntentSetCacheBookThreadCount(4).kind).assertEqual('SetCacheBookThreadCount');
+      expect(downloadCacheIntentSetCacheBookThreadCount(4).numberValue).assertEqual(4);
+      expect(downloadCacheIntentSetPreDownloadNum(7).numberValue).assertEqual(7);
+      expect(downloadCacheIntentSetUserAgent('UA/1').textValue).assertEqual('UA/1');
+      expect(downloadCacheIntentShowDialog(DownloadCacheConfigDialog.ShrinkDatabase).dialog)
+        .assertEqual(DownloadCacheConfigDialog.ShrinkDatabase);
+      expect(downloadCacheIntentDismissDialog().kind).assertEqual('DismissDialog');
+      expect(downloadCacheIntentConfirmDialog().kind).assertEqual('ConfirmDialog');
+      expect(downloadCacheEffectMessage(DOWNLOAD_CACHE_COVER_CLEARED).message)
+        .assertEqual(DOWNLOAD_CACHE_COVER_CLEARED);
+
+      // 容器：写盘后必须回读到新值（本地无 Flow，靠 applySetting 显式回读）。
+      const gateway = new DownloadCacheSettingsGatewayStub();
+      const cleared: string[] = [];
+      const model = new DownloadCacheConfigViewModel();
+      const effects: DownloadCacheConfigEffect[] = [];
+      model.bindEffectSink((effect: DownloadCacheConfigEffect) => {
+        effects.push(effect);
+      });
+      model.initialize(appContext(), gateway,
+        new ClearBookCacheUseCase(new BookCacheCleanupGatewayStub(cleared)),
+        new ShrinkDatabaseUseCase(new DatabaseMaintenanceGatewayStub()));
+      expect(model.currentState().settings.threadCount).assertEqual(16);
+      expect(model.currentState().dialog === undefined).assertTrue();
+
+      model.onIntent(downloadCacheIntentSetThreadCount(24));
+      await waitUntil(async () => model.currentState().settings.threadCount === 24);
+      expect(model.currentState().settings.threadCount).assertEqual(24);
+      expect(gateway.saved.threadCount).assertEqual(24);
+
+      // 上游 `coerceIn(1, CacheBook.maxDownloadConcurrency = 8)`。
+      model.onIntent(downloadCacheIntentSetCacheBookThreadCount(99));
+      await waitUntil(async () => model.currentState().settings.cacheBookThreadCount === 8);
+      expect(model.currentState().settings.cacheBookThreadCount).assertEqual(8);
+      model.onIntent(downloadCacheIntentSetCacheBookThreadCount(0));
+      await waitUntil(async () => model.currentState().settings.cacheBookThreadCount === 1);
+      expect(model.currentState().settings.cacheBookThreadCount).assertEqual(1);
+
+      model.onIntent(downloadCacheIntentSetUserAgent('UA/1'));
+      await waitUntil(async () => model.currentState().settings.userAgent === 'UA/1');
+      expect(model.currentState().settings.userAgent).assertEqual('UA/1');
+
+      // 对话框：Show 只改 dialog，Dismiss 清掉，Confirm 清掉并真的执行清理。
+      model.onIntent(downloadCacheIntentShowDialog(DownloadCacheConfigDialog.ClearCoverCache));
+      await waitUntil(async () => model.currentState().dialog === DownloadCacheConfigDialog.ClearCoverCache);
+      expect(model.currentState().dialog).assertEqual(DownloadCacheConfigDialog.ClearCoverCache);
+      model.onIntent(downloadCacheIntentDismissDialog());
+      await waitUntil(async () => model.currentState().dialog === undefined);
+      expect(model.currentState().dialog === undefined).assertTrue();
+
+      model.onIntent(downloadCacheIntentShowDialog(DownloadCacheConfigDialog.ClearCoverCache));
+      await waitUntil(async () => model.currentState().dialog === DownloadCacheConfigDialog.ClearCoverCache);
+      model.onIntent(downloadCacheIntentConfirmDialog());
+      await waitUntil(async () => effects.length > 0);
+      expect(model.currentState().dialog === undefined).assertTrue();
+      expect(effects[effects.length - 1].message).assertEqual(DOWNLOAD_CACHE_COVER_CLEARED);
+
+      // 清理缓存要落到 use case（逐本丢副本走 executeAll）。
+      model.onIntent(downloadCacheIntentShowDialog(DownloadCacheConfigDialog.ClearBookCache));
+      await waitUntil(async () => model.currentState().dialog === DownloadCacheConfigDialog.ClearBookCache);
+      model.onIntent(downloadCacheIntentConfirmDialog());
+      await waitUntil(async () => cleared.length > 0);
+      expect(cleared.length > 0).assertTrue();
+
+      model.dispose();
+      console.info('[ContractCompile] 下载缓存容器护栏通过');
+    });
   });
 }
 
@@ -2540,6 +2630,55 @@ function entryOf(path: string, name: string, isDirectory: boolean, size: number)
 
 /** 探针子类：BaseAssociationViewModel 是抽象类，测试要具体类型才能实例化。 */
 class ProbeAssociationViewModel extends BaseAssociationViewModel {
+}
+
+/**
+ * `DownloadCacheSettingsGateway` 的内存桩：初值取上游 `DownloadCacheSettings()` 的默认值，
+ * `update` 把变换结果记进 `saved` 并当成新的「落盘值」回读给容器。
+ */
+class DownloadCacheSettingsGatewayStub implements DownloadCacheSettingsGateway {
+  saved: DownloadCacheSettings = {
+    bitmapCacheSize: 50, imageRetainNum: 0, preDownloadNum: 10, preDownloadNumPrev: 0,
+    threadCount: 16, cacheBookThreadCount: 16, userAgent: '', cronetEnabled: false
+  };
+
+  get currentSettings(): DownloadCacheSettings {
+    return this.saved;
+  }
+
+  get settings(): Promise<DownloadCacheSettings> {
+    return Promise.resolve<DownloadCacheSettings>(this.saved);
+  }
+
+  update(transform: (value: DownloadCacheSettings) => DownloadCacheSettings): Promise<void> {
+    this.saved = transform(this.saved);
+    return Promise.resolve();
+  }
+}
+
+/** `BookCacheCleanupGateway` 的桩：`clearAll` 记一笔，`clear` 恒成功。 */
+class BookCacheCleanupGatewayStub implements BookCacheCleanupGateway {
+  private readonly cleared: string[];
+
+  constructor(cleared: string[]) {
+    this.cleared = cleared;
+  }
+
+  clearAll(): void {
+    this.cleared.push('all');
+  }
+
+  clear(bookUrl: string): Promise<boolean> {
+    this.cleared.push(bookUrl);
+    return Promise.resolve(true);
+  }
+}
+
+/** `DatabaseMaintenanceGateway` 的桩：`VACUUM` 视为成功。 */
+class DatabaseMaintenanceGatewayStub implements DatabaseMaintenanceGateway {
+  shrink(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 /** 造一份跳转确认请求（替代上游 `initData(arguments)` 的 Bundle）。 */
