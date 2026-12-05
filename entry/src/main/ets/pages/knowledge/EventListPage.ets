@@ -15,9 +15,11 @@ import {
   KNOWLEDGE_CARD_PADDING, KNOWLEDGE_CARD_RADIUS, KNOWLEDGE_EMPTY_TOP, KNOWLEDGE_LIST_BOTTOM
 } from '../../components/knowledge/KnowledgeShared';
 import {
-  EventListItemUi, EventListUiState, emptyEventListUiState, eventHeaderText, eventListItemsOf
-} from '../../data/KnowledgeContract';
-import { BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile } from '../../data/BookKnowledgeRepository';
+  EventListEffect, EventListItemUi, EventListUiState,
+  emptyEventListUiState, eventListIntentAddEvent, eventListIntentOpenEvent
+} from '../../domain/contract/BookEventListContract';
+import { BookEventListViewModel } from '../../viewmodel/BookEventListViewModel';
+import { eventHeaderText } from '../../data/KnowledgeContract';
 import { appContainer } from '../../di/AppContainer';
 
 @Component
@@ -34,53 +36,54 @@ export struct EventListPage {
   onBack: () => void = () => {};
   /** 打开详情；空串表示新建。 */
   onOpenEvent: (eventId: string) => void = (_eventId: string) => {};
+  /** Toast（上游 `context.toastOnUi(effect.message)`）。 */
+  onToast: (message: string) => void = (_message: string) => {};
 
-  @State private uiState: EventListUiState = emptyEventListUiState('');
+  @State private uiState: EventListUiState = emptyEventListUiState();
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
 
   private scroller: Scroller = new Scroller();
+  private model: BookEventListViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    this.uiState = emptyEventListUiState(this.bookUrl);
-    this.load();
+    const context = this.ctx();
+    if (context === undefined || this.bookUrl.length === 0) { return; }
+    const model = new BookEventListViewModel();
+    model.bindStateSink((state: EventListUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: EventListEffect): void => {
+      if (effect.kind === 'OpenEventDetail') {
+        this.onOpenEvent(effect.eventId);
+        return;
+      }
+      if (effect.kind === 'ShowToast') {
+        this.onToast(effect.message);
+      }
+    });
+    this.model = model;
+    model.initialize(context, this.bookUrl, appContainer().bookKnowledge);
   }
 
+  /** 上游 `DisposableEffect` 里的 `ON_RESUME → onRefresh()`。 */
   onPageShow(): void {
-    this.load();
+    const model = this.model;
+    if (model !== undefined) {
+      model.refresh();
+    }
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
+    }
   }
 
   private ctx(): Context | undefined {
     return this.getUIContext().getHostContext() ?? undefined;
-  }
-
-  private copyState(): EventListUiState {
-    const source: EventListUiState = this.uiState;
-    const next: EventListUiState = emptyEventListUiState(source.bookUrl);
-    next.isLoading = source.isLoading;
-    next.entries = source.entries.slice();
-    return next;
-  }
-
-  /** 上游 `load()`：`getCharacterEvents(bookUrl, null, null, 200)` + 反查人物名。 */
-  private load(): void {
-    const context = this.ctx();
-    if (context === undefined || this.bookUrl.length === 0) { return; }
-    appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, undefined, undefined, 200)
-      .then((events: BookCharacterEvent[]) => {
-        return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
-          .then((profiles: BookCharacterProfile[]) => {
-            const next: EventListUiState = this.copyState();
-            next.isLoading = false;
-            next.entries = eventListItemsOf(events, profiles);
-            this.uiState = next;
-          });
-      })
-      .catch(() => {
-        const failed: EventListUiState = this.copyState();
-        failed.isLoading = false;
-        this.uiState = failed;
-      });
   }
 
   private updateHeader(): void {
@@ -115,7 +118,12 @@ export struct EventListPage {
     .borderRadius(KNOWLEDGE_CARD_RADIUS)
     .backgroundColor(this.themeColorSurfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
-    .onClick(() => this.onOpenEvent(entry.id))
+    .onClick(() => {
+      const model = this.model;
+      if (model !== undefined) {
+        model.onIntent(eventListIntentOpenEvent(entry.id));
+      }
+    })
   }
 
   build() {
@@ -166,7 +174,12 @@ export struct EventListPage {
       AppFab({
         icon: 'add',
         fabAccessibilityText: '新增事件',
-        onFabClick: () => this.onOpenEvent('')
+        onFabClick: () => {
+          const model = this.model;
+          if (model !== undefined) {
+            model.onIntent(eventListIntentAddEvent());
+          }
+        }
       })
         .margin({ right: SPACE_16, bottom: SPACE_16 })
     }

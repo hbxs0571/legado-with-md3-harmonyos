@@ -81,8 +81,10 @@ import {
 } from '../../../main/ets/domain/contract/BookCharacterListContract';
 import {
   emptyEventListUiState, eventListIntentAddEvent, emptyEventDetailUiState,
-  eventDetailIntentSave
+  eventDetailIntentSave, EventListEffect, EventListUiState, eventListIntentOpenEvent
 } from '../../../main/ets/domain/contract/BookEventListContract';
+import { BookEventListViewModel } from '../../../main/ets/viewmodel/BookEventListViewModel';
+import { BookKnowledgeRepository } from '../../../main/ets/data/BookKnowledgeRepository';
 import {
   emptyKnowledgeListUiState, knowledgeListIntentAddEntry,
   emptyKnowledgeDetailUiState, knowledgeDetailIntentSave
@@ -1879,6 +1881,83 @@ export default function contractCompileTest() {
 
       vm.dispose();
       console.info('[ContractCompile] 多角色识别容器护栏通过');
+    });
+
+    it('事件列表容器可构造且人物名反查/打开意图对齐上游', 0, async () => {
+      // 上游 `BookEventListViewModel.kt`：`init { load() }` 拉
+      // `getCharacterEvents(bookUrl, null, null, 100)` + `getCharacterProfiles(bookUrl, 200)`，
+      // 用 `profiles.associate { it.id to it.name }` 反查人物名；
+      // `OpenEvent(eventId)` / `AddEvent` 两支都只发 `OpenEventDetail(bookUrl, eventId)`。
+      const ctx = appContext();
+      const repository = new BookKnowledgeRepository();
+      const bookUrl = `bk-test://event-list/${Date.now()}`;
+
+      // 契约层：默认值与两支工厂。
+      const empty = emptyEventListUiState();
+      expect(empty.isLoading).assertFalse();
+      expect(empty.entries.length).assertEqual(0);
+      expect(eventListIntentOpenEvent('e1').kind).assertEqual('OpenEvent');
+      expect(eventListIntentOpenEvent('e1').textValue).assertEqual('e1');
+      expect(eventListIntentAddEvent().textValue).assertEqual('');
+
+      // 造数据：一个角色 + 两条事件（一条挂角色、一条不挂）。
+      const profile = repository.createProfile(bookUrl, { name: '林三' });
+      await repository.upsertCharacterProfile(ctx, profile);
+      const first = repository.createEvent(bookUrl, {
+        characterId: profile.id, chapterIndex: 1, chapterTitle: '第一章',
+        eventTimeText: '三年前', content: '林三拜入宗门', importance: 4
+      });
+      const second = repository.createEvent(bookUrl, {
+        characterId: '', chapterIndex: 2, chapterTitle: '第二章',
+        eventTimeText: '', content: '宗门大比', importance: 2
+      });
+      await repository.upsertCharacterEvent(ctx, first);
+      await repository.upsertCharacterEvent(ctx, second);
+
+      const vm = new BookEventListViewModel();
+      const effects: EventListEffect[] = [];
+      let latest: EventListUiState = emptyEventListUiState();
+      vm.bindStateSink((state: EventListUiState): void => {
+        latest = state;
+      });
+      vm.bindEffectSink((effect: EventListEffect): void => {
+        effects.push(effect);
+      });
+      vm.initialize(ctx, bookUrl, repository);
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        !latest.isLoading && latest.entries.length === 2));
+
+      expect(latest.isLoading).assertFalse();
+      expect(latest.entries.length).assertEqual(2);
+      // 人物名反查：挂角色的那条带「林三」，不挂的是空串（上游 `orEmpty()`）。
+      let named = 0;
+      let unnamed = 0;
+      for (let index = 0; index < latest.entries.length; index++) {
+        if (latest.entries[index].characterName === '林三') {
+          named += 1;
+        } else if (latest.entries[index].characterName === '') {
+          unnamed += 1;
+        }
+      }
+      expect(named).assertEqual(1);
+      expect(unnamed).assertEqual(1);
+
+      // `OpenEvent` → `OpenEventDetail(bookUrl, eventId)`。
+      vm.onIntent(eventListIntentOpenEvent('evt-42'));
+      expect(effects[effects.length - 1].kind).assertEqual('OpenEventDetail');
+      expect(effects[effects.length - 1].eventId).assertEqual('evt-42');
+      expect(effects[effects.length - 1].bookUrl).assertEqual(bookUrl);
+      // `AddEvent` → `OpenEventDetail(bookUrl, null)`（本地空串）。
+      vm.onIntent(eventListIntentAddEvent());
+      expect(effects[effects.length - 1].kind).assertEqual('OpenEventDetail');
+      expect(effects[effects.length - 1].eventId).assertEqual('');
+
+      // 清场：事件与角色都删掉，避免污染后续用例。
+      await repository.deleteCharacterEvent(ctx, first.id);
+      await repository.deleteCharacterEvent(ctx, second.id);
+      await repository.deleteCharacterProfile(ctx, bookUrl, profile.id);
+      vm.dispose();
+      console.info('[ContractCompile] 事件列表容器护栏通过');
     });
   });
 }

@@ -56,15 +56,28 @@ export function eventListIntentAddEvent(): EventListIntent {
   return { kind: 'AddEvent', textValue: '' };
 }
 
-/** 上游 `:25-27 EventListEffect`：只有 `ShowToast`。 */
+/**
+ * 上游 `:25-27 EventListEffect` 两支：
+ * - `OpenEventDetail(bookUrl, eventId)`：`eventId` 为空表示新建（上游 `eventId: String?`）；
+ * - `ShowToast(message)`：加载失败时带 `event_list_load_failed` 或异常文案。
+ */
 export interface EventListEffect {
   kind: string;
+  /** `OpenEventDetail` 用。 */
+  bookUrl: string;
+  /** `OpenEventDetail` 用；空串 = 新建。 */
+  eventId: string;
   message: string;
+}
+
+/** 上游 `OpenEventDetail(bookUrl, eventId)`。 */
+export function eventListEffectOpenEventDetail(bookUrl: string, eventId: string): EventListEffect {
+  return { kind: 'OpenEventDetail', bookUrl: bookUrl, eventId: eventId, message: '' };
 }
 
 /** 上游 `ShowToast(message)`。 */
 export function eventListEffectShowToast(message: string): EventListEffect {
-  return { kind: 'ShowToast', message: message };
+  return { kind: 'ShowToast', bookUrl: '', eventId: '', message: message };
 }
 
 /**
