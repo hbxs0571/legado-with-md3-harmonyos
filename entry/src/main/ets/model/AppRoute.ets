@@ -52,6 +52,14 @@ export enum AppRoute {
   /** RSS 阅读页（上游 MainRouteRssRead，RssReadRouteScreen.kt）。 */
   RSS_READ = 'rssRead',
   /**
+   * RSS 源调试页（上游 `MainRouteRssSourceDebug`，`MainNavKey.kt:68`
+   * `data class MainRouteRssSourceDebug(val sourceUrl: String? = null)`）。
+   *
+   * 入口是订阅源编辑页顶栏的「调试」动作（`RssSourceEditScreen.kt:68` 的 `SaveDebug` →
+   * `RssSourceEditEffect.Debug` → `MainNavGraph.kt:486` `onDebug`）。
+   */
+  RSS_SOURCE_DEBUG = 'rssSourceDebug',
+  /**
    * 远程书籍导入页（上游 MainRouteImportRemote，MainNavGraph.kt:532 的
    * `onNavigateToRemoteImport = { onNavigateToRoute(MainRouteImportRemote) }`）。
    * 入口是书架「更多」菜单第一项「远程书籍」（BookshelfScreen.kt:695）。

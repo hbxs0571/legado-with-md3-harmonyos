@@ -48,6 +48,7 @@ import { EventListPage } from './knowledge/EventListPage';
 import { EventDetailPage } from './knowledge/EventDetailPage';
 import { RssArticleListPage } from './rss/RssArticleListPage';
 import { RssReadPage } from './rss/RssReadPage';
+import { RssSourceDebugPage } from './rss/RssSourceDebugPage';
 import { ChangeSourceSheet } from './ChangeSourceSheet';
 import {
   BatchChangeSourceSheet, BatchChangeSourcePreviewItem, BatchChangeSourceResult, BATCH_PREVIEW_MATCHED
@@ -566,6 +567,16 @@ struct Index {
   @State loginSheetVisible: boolean = false;
   /** P10 书源调试页：非空的书源 URL 即显示调试覆盖层。 */
   @State debugSourceUrl: string = '';
+  /**
+   * RSS 源调试页：非空的订阅源 URL 即显示调试覆盖层。
+   *
+   * 上游入口是订阅源编辑页顶栏的「调试」动作（`RssSourceEditScreen.kt:68` 的 `SaveDebug`
+   * → `RssSourceEditEffect.Debug` → `MainNavGraph.kt:486 onDebug`）。本地订阅源编辑页尚未迁移
+   * （`SubscriptionSubPages.ets:334` 仍是「订阅源编辑页尚未迁移」占位），所以这个状态目前
+   * 没有 UI 写入点 —— 挂载与路由先就位，等 `RssSourceEditViewModel` 那个容器落地时接上，
+   * 不在这里另造一个上游没有的入口。
+   */
+  @State rssDebugSourceUrl: string = '';
   /** P9 通用 WebView 页 URL；非空即显示。 */
   @State sourceWebUrl: string = '';
   /**
@@ -19189,6 +19200,16 @@ private canWriteInto(dir: string): boolean {
       BookSourceDebugPage({
         sourceUrl: this.debugSourceUrl,
         onBack: () => { this.debugSourceUrl = ''; },
+        onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+      })
+    }
+    // RSS 源调试页：条件覆盖层，非空的订阅源 URL 即显示。
+    // 上游是独立路由（MainRouteRssSourceDebug），本地按书源调试页的既有做法用覆盖层，
+    // 这样不引入第二个页面栈，返回键行为与书源调试一致。
+    if (this.rssDebugSourceUrl.length > 0) {
+      RssSourceDebugPage({
+        sourceUrl: this.rssDebugSourceUrl,
+        onBack: () => { this.rssDebugSourceUrl = ''; },
         onUnavailableAction: (message: string) => this.showUnavailableAction(message)
       })
     }

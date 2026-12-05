@@ -55,8 +55,14 @@ import {
   emptyAiSummaryConfigUiState, aiSummaryConfigIntentUpdatePrompt
 } from '../../../main/ets/domain/contract/AiSummaryConfigContract';
 import {
-  emptyRssSourceDebugUiState, rssSourceDebugIntentSetQuery, RssSourceDebugTarget
+  emptyRssSourceDebugUiState, rssSourceDebugIntentSetQuery, RssSourceDebugTarget,
+  rssSourceDebugIntentLoad, rssSourceDebugIntentStart, rssSourceDebugIntentStop,
+  RssSourceDebugEffect
 } from '../../../main/ets/domain/contract/RssSourceDebugContract';
+import { RssSourceDebugViewModel } from '../../../main/ets/viewmodel/RssSourceDebugViewModel';
+import { RssSourceSortUrls } from '../../../main/ets/bookSource/RssSourceSortUrls';
+import { RssSource } from '../../../main/ets/model/RssSource';
+import { RssSourceDao } from '../../../main/ets/data/dao/RssSourceDao';
 import {
   emptyDictUiState, dictIntentLoad, emptyDictPageUiState
 } from '../../../main/ets/domain/contract/DictContract';
@@ -2248,6 +2254,120 @@ export default function contractCompileTest() {
 
       vm.dispose();
       console.info('[ContractCompile] AI 配置容器护栏通过');
+    });
+
+    it('RSS 源调试容器可构造且分类切分/示例枚举对齐上游', 0, async () => {
+      // 上游 `RssSourceDebugViewModel.kt:30-96`：
+      //   `load` 找源 → 示例 = 我的(Search) + 系统(Search) + 各分类(Sort) → distinctBy(target, value)；
+      //   找不到源 → status=Failed + ShowMessage("未获取到订阅源")；
+      //   `start` 在 query 为空时只发 ShowMessage("调试内容不能为空")，不转 Running。
+      // 分类切分对齐上游 `help/source/RssSourceExtensions.kt:38-45`：
+      //   按 `(&&|\n)+` 切、按 `::` 拆、地址为空的丢弃、一条不剩时退回 ("", sourceUrl)。
+      const ctx = appContext();
+      const sourceUrl = 'rss-debug-test://contract/' + Date.now();
+
+      // 契约层：默认值与工厂。
+      const empty = emptyRssSourceDebugUiState();
+      expect(empty.status).assertEqual('Loading');
+      expect(empty.filter).assertEqual('All');
+      expect(empty.target).assertEqual(RssSourceDebugTarget.Search);
+      expect(rssSourceDebugIntentSetQuery('x').textValue).assertEqual('x');
+      expect(RssSourceDebugTarget.Search).assertEqual(0);
+      expect(RssSourceDebugTarget.Sort).assertEqual(1);
+      expect(RssSourceDebugTarget.Content).assertEqual(2);
+
+      // 纯函数：`&&` 切分 + `::` 拆分 + 空地址丢弃。
+      const pairs = RssSourceSortUrls.split('科技::https://a.example.com/tech&&生活::https://b.example.com/life');
+      expect(pairs.length).assertEqual(2);
+      expect(pairs[0].name).assertEqual('科技');
+      expect(pairs[0].url).assertEqual('https://a.example.com/tech');
+      expect(pairs[1].name).assertEqual('生活');
+      expect(pairs[1].url).assertEqual('https://b.example.com/life');
+      // 换行也是分隔符。
+      expect(RssSourceSortUrls.split('甲::u1\n乙::u2').length).assertEqual(2);
+      // 没有 `::` 的整段地址被丢弃（上游 substringAfter 得到空串）。
+      expect(RssSourceSortUrls.split('https://only.example.com').length).assertEqual(0);
+      // 空串 → 空数组（由 resolve 负责退回单条）。
+      expect(RssSourceSortUrls.split('').length).assertEqual(0);
+
+      // 造一条订阅源：sortUrl 带两条分类。
+      const source: RssSource = {
+        sourceUrl: sourceUrl,
+        sourceName: '契约护栏订阅源',
+        sourceIcon: '',
+        enabled: true,
+        singleUrl: false,
+        articleStyle: 0,
+        enableJs: true,
+        loadWithBaseUrl: true,
+        showWebLog: false,
+        lastUpdateTime: 0,
+        customOrder: 0,
+        type: 0,
+        preload: false,
+        cacheFirst: false,
+        redirectPolicy: 'ASK_CROSS_ORIGIN',
+        sortUrl: '科技::https://a.example.com/tech&&生活::https://b.example.com/life'
+      };
+      await RssSourceDao.insert(ctx, [source]);
+      await appContainer().rssSource.load(ctx);
+
+      const vm = new RssSourceDebugViewModel();
+      const effects: RssSourceDebugEffect[] = [];
+      let latest = emptyRssSourceDebugUiState();
+      vm.bindStateSink((state) => {
+        latest = state;
+      });
+      vm.bindEffectSink((effect) => {
+        effects.push(effect);
+      });
+      vm.initialize(ctx, sourceUrl);
+      await waitUntil((): Promise<boolean> => Promise.resolve(latest.status === 'Idle'));
+
+      // 源名灌进状态，默认查询词是「我的」。
+      expect(latest.sourceName).assertEqual('契约护栏订阅源');
+      expect(latest.query).assertEqual('我的');
+      // 示例：我的、系统两条搜索 + 两条分类。
+      expect(latest.examples.length).assertEqual(4);
+      expect(latest.examples[0].value).assertEqual('我的');
+      expect(latest.examples[0].target).assertEqual(RssSourceDebugTarget.Search);
+      expect(latest.examples[1].value).assertEqual('系统');
+      expect(latest.examples[2].target).assertEqual(RssSourceDebugTarget.Sort);
+      expect(latest.examples[2].value).assertEqual('https://a.example.com/tech');
+      expect(latest.examples[3].value).assertEqual('https://b.example.com/life');
+
+      // 空查询词 → 只发提示，状态不转 Running。
+      vm.onIntent(rssSourceDebugIntentSetQuery('   '));
+      vm.onIntent(rssSourceDebugIntentStart());
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 0));
+      expect(effects[0].kind).assertEqual('ShowMessage');
+      expect(effects[0].value).assertEqual('调试内容不能为空');
+      expect(latest.status).assertEqual('Idle');
+
+      // 停止：只有 Running 才转 Cancelled，Idle 保持。
+      vm.onIntent(rssSourceDebugIntentStop());
+      expect(latest.status).assertEqual('Idle');
+
+      vm.dispose();
+
+      // 找不到源 → Failed + 提示。
+      const missing = new RssSourceDebugViewModel();
+      const missingEffects: RssSourceDebugEffect[] = [];
+      let missingState = emptyRssSourceDebugUiState();
+      missing.bindStateSink((state) => {
+        missingState = state;
+      });
+      missing.bindEffectSink((effect) => {
+        missingEffects.push(effect);
+      });
+      missing.initialize(ctx, 'rss-debug-test://contract/__不存在__');
+      await waitUntil((): Promise<boolean> => Promise.resolve(missingEffects.length > 0));
+      expect(missingState.status).assertEqual('Failed');
+      expect(missingEffects[0].value).assertEqual('未获取到订阅源');
+      missing.dispose();
+
+      await RssSourceDao.deleteByUrl(ctx, sourceUrl);
+      console.info('[ContractCompile] RSS 源调试容器护栏通过');
     });
   });
 }
