@@ -26,6 +26,14 @@ import {
   serverConfigIntentInit, serverConfigIntentSave
 } from '../../../main/ets/domain/contract/ServerConfigContract';
 import { ServerConfigViewModel } from '../../../main/ets/viewmodel/ServerConfigViewModel';
+import {
+  FileManageEffect, FileManageUiState, ManagedFileEntry,
+  emptyFileManageUiState, fileManageEffectMessage,
+  fileManageIntentUpFiles, fileManageIntentDelete, fileManageIntentEnterDir,
+  fileManageIntentBackToParent, fileManageIntentBackToRoot
+} from '../../../main/ets/domain/contract/FileManageContract';
+import { FileManageViewModel } from '../../../main/ets/viewmodel/FileManageViewModel';
+import { fileIo } from '@kit.CoreFileKit';
 import { Server } from '../../../main/ets/model/Server';
 import { ServerDao } from '../../../main/ets/data/dao/ServerDao';
 import { emptyMarkingUiState } from '../../../main/ets/domain/contract/MarkingContract';
@@ -1716,7 +1724,111 @@ export default function contractCompileTest() {
       vm.dispose();
       console.info('[ContractCompile] 服务器配置容器护栏通过');
     });
+
+    it('文件管理容器可构造且列目录/删除走真文件系统对齐上游', 0, async () => {
+      // 上游 `FileManageViewModel.kt`：`upFiles` 排序是 `compareBy({ it.isFile }, { it.name })`
+      // —— 目录在前、同类按名；非根目录时列表头插父目录自身。这里造一棵真实目录树来断言。
+      const ctx = appContext();
+      const root = `${ctx.filesDir}/fm-test-root`;
+      const sub = `${root}/sub`;
+      await removeTree(root);
+      await fileIo.mkdir(sub, true);
+      await writeTextFile(`${sub}/b.txt`, 'b');
+      await writeTextFile(`${sub}/a.txt`, 'a');
+      await fileIo.mkdir(`${sub}/zzz-dir`, false);
+
+      const vm = new FileManageViewModel();
+      const states: FileManageUiState[] = [];
+      const effects: FileManageEffect[] = [];
+      vm.bindStateSink((state: FileManageUiState): void => {
+        states.push(state);
+      });
+      vm.bindEffectSink((effect: FileManageEffect): void => {
+        effects.push(effect);
+      });
+      expect(emptyFileManageUiState().files.length).assertEqual(0);
+      expect(fileManageIntentUpFiles(undefined).kind).assertEqual('UpFiles');
+      expect(fileManageIntentDelete(entryOf('/x', 'x', false, 0)).kind).assertEqual('Delete');
+      expect(fileManageIntentEnterDir('/x').path).assertEqual('/x');
+      expect(fileManageIntentBackToParent().kind).assertEqual('BackToParent');
+      expect(fileManageIntentBackToRoot().kind).assertEqual('BackToRoot');
+      expect(fileManageEffectMessage('坏了').message).assertEqual('坏了');
+
+      // 根目录：只列子项，不头插父目录。
+      vm.initialize(root);
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().files.length > 0));
+      const rootFiles = vm.currentState().files;
+      expect(rootFiles.length).assertEqual(1);
+      expect(rootFiles[0].name).assertEqual('sub');
+      expect(rootFiles[0].isDirectory).assertTrue();
+
+      // 进子目录：目录在前（zzz-dir），其余按名字（a.txt、b.txt）；首项是父目录自身。
+      vm.onIntent(fileManageIntentEnterDir(sub));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().files.length >= 4));
+      const subFiles = vm.currentState().files;
+      expect(subFiles[0].isDirectory).assertTrue();
+      expect(subFiles[1].name).assertEqual('zzz-dir');
+      expect(subFiles[2].name).assertEqual('a.txt');
+      expect(subFiles[3].name).assertEqual('b.txt');
+      expect(vm.currentState().pathStack.length).assertEqual(1);
+
+      // 删除一个文件：落盘消失且列表重列。
+      const target = subFiles[3];
+      vm.onIntent(fileManageIntentDelete(target));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().files.length === 3));
+      expect(vm.currentState().files.length).assertEqual(3);
+      let stillThere = true;
+      try {
+        await fileIo.lstat(`${sub}/b.txt`);
+      } catch (_error) {
+        stillThere = false;
+      }
+      expect(stillThere).assertFalse();
+
+      // 返回上一级：栈清空，回到根目录的列表。
+      vm.onIntent(fileManageIntentBackToParent());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().pathStack.length === 0));
+      expect(vm.currentState().pathStack.length).assertEqual(0);
+      expect(vm.currentState().files[0].name).assertEqual('sub');
+      expect(effects.length).assertEqual(0);
+
+      vm.dispose();
+      await removeTree(root);
+      console.info('[ContractCompile] 文件管理容器护栏通过');
+    });
   });
+}
+
+/** 递归删一棵测试目录树（用例自己造的，删不干净会污染下一次运行）。 */
+async function removeTree(path: string): Promise<void> {
+  let names: string[] = [];
+  try {
+    names = await fileIo.listFile(path);
+  } catch (_error) {
+    return;
+  }
+  for (let index = 0; index < names.length; index++) {
+    const child = `${path}/${names[index]}`;
+    const stat = await fileIo.lstat(child);
+    if (stat.isDirectory()) {
+      await removeTree(child);
+    } else {
+      await fileIo.unlink(child);
+    }
+  }
+  await fileIo.rmdir(path);
+}
+
+/** 写一个小文本文件。 */
+async function writeTextFile(path: string, content: string): Promise<void> {
+  const file = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
+  await fileIo.write(file.fd, content);
+  await fileIo.close(file);
+}
+
+/** 造一条目录项（用例里只为验工厂载荷）。 */
+function entryOf(path: string, name: string, isDirectory: boolean, size: number): ManagedFileEntry {
+  return { name: name, path: path, isDirectory: isDirectory, size: size };
 }
 
 /** 探针子类：BaseAssociationViewModel 是抽象类，测试要具体类型才能实例化。 */
