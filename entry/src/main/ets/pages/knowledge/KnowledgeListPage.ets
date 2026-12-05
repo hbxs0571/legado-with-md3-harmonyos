@@ -6,8 +6,9 @@
  * `LazyColumn(spacedBy 8, bottom 120dp)`、空态在 `padding(top 64)` 居中、卡片是
  * `GlassCard(surfaceContainerLow)` + 标题（空则「标题」）+ 摘要（空则「内容」，maxLines 2）。
  *
- * 与上游一致的细节：`load()` 用 `searchKnowledgeEntries(bookUrl, "", typeFilter, null, 50)`，
- * 摘要取 `content.take(100)`；点卡片与 FAB 都跳详情（FAB 传空 entryId 表示新建）。
+ * 页面只管画：取数与状态归 `BookKnowledgeListViewModel`（上游 `load()` 的
+ * `searchKnowledgeEntries(bookUrl, "", typeFilter, null, 50)` 与摘要 `content.take(100)`
+ * 都在容器里）。Effect 两支：`OpenKnowledgeDetail` 跳详情、`ShowToast` 弹提示。
  */
 import { AppTopBar, TopBarBackButton } from '../../components/TopBar';
 import { AppFab } from '../../components/booksource/AppFab';
@@ -16,8 +17,11 @@ import { BODY_SMALL, TITLE_SMALL } from '../../components/typography/TypographyT
 import {
   KNOWLEDGE_CARD_PADDING, KNOWLEDGE_CARD_RADIUS, KNOWLEDGE_EMPTY_TOP, KNOWLEDGE_LIST_BOTTOM
 } from '../../components/knowledge/KnowledgeShared';
-import { KnowledgeEntryUi, KnowledgeListUiState, emptyKnowledgeListUiState } from '../../data/KnowledgeContract';
-import { BookKnowledgeRepository, BookKnowledgeEntry } from '../../data/BookKnowledgeRepository';
+import {
+  KnowledgeEntryUi, KnowledgeListEffect, KnowledgeListUiState,
+  emptyKnowledgeListUiState, knowledgeListIntentAddEntry, knowledgeListIntentOpenEntry
+} from '../../domain/contract/BookKnowledgeListContract';
+import { BookKnowledgeListViewModel } from '../../viewmodel/BookKnowledgeListViewModel';
 import { appContainer } from '../../di/AppContainer';
 
 @Component
@@ -34,59 +38,52 @@ export struct KnowledgeListPage {
   onBack: () => void = () => {};
   /** 打开详情；空串表示新建。 */
   onOpenEntry: (entryId: string) => void = (_entryId: string) => {};
+  onToast: (message: string) => void = (_message: string) => {};
 
-  @State private uiState: KnowledgeListUiState = emptyKnowledgeListUiState('');
+  @State private uiState: KnowledgeListUiState = emptyKnowledgeListUiState();
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
 
   private scroller: Scroller = new Scroller();
+  private model: BookKnowledgeListViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    this.uiState = emptyKnowledgeListUiState(this.bookUrl);
-    this.load();
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined || context === null) { return; }
+    const model = new BookKnowledgeListViewModel();
+    model.bindStateSink((state: KnowledgeListUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: KnowledgeListEffect): void => {
+      this.onEffect(effect);
+    });
+    this.model = model;
+    model.initialize(context, this.bookUrl, appContainer().bookKnowledge);
   }
 
   onPageShow(): void {
-    this.load();
+    const model = this.model;
+    if (model !== undefined) { model.refresh(); }
   }
 
-  private ctx(): Context | undefined {
-    return this.getUIContext().getHostContext() ?? undefined;
+  aboutToDisappear(): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.dispose();
+      this.model = undefined;
+    }
   }
 
-  private copyState(): KnowledgeListUiState {
-    const source: KnowledgeListUiState = this.uiState;
-    const next: KnowledgeListUiState = emptyKnowledgeListUiState(source.bookUrl);
-    next.isLoading = source.isLoading;
-    next.typeFilter = source.typeFilter;
-    next.entries = source.entries.slice();
-    return next;
-  }
-
-  /** 上游 `load()`：`searchKnowledgeEntries(bookUrl, "", typeFilter, null, 50)` + 摘要 `content.take(100)`。 */
-  private load(): void {
-    const context = this.ctx();
-    if (context === undefined || this.bookUrl.length === 0) { return; }
-    appContainer().bookKnowledge.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 50)
-      .then((entries: BookKnowledgeEntry[]) => {
-        const next: KnowledgeListUiState = this.copyState();
-        next.isLoading = false;
-        next.entries = entries.map((entry: BookKnowledgeEntry): KnowledgeEntryUi => {
-          return {
-            id: entry.id,
-            type: entry.type,
-            title: entry.title,
-            summary: entry.content.slice(0, 100),
-            source: entry.source
-          };
-        });
-        this.uiState = next;
-      })
-      .catch(() => {
-        const failed: KnowledgeListUiState = this.copyState();
-        failed.isLoading = false;
-        this.uiState = failed;
-      });
+  /** 上游 `LaunchedEffect(effects)` 的两支。 */
+  private onEffect(effect: KnowledgeListEffect): void {
+    if (effect.kind === 'OpenKnowledgeDetail') {
+      const entryId: string | undefined = effect.entryId;
+      this.onOpenEntry(entryId === undefined ? '' : entryId);
+      return;
+    }
+    if (effect.kind === 'ShowToast') {
+      this.onToast(effect.message);
+    }
   }
 
   private updateHeader(): void {
@@ -121,7 +118,10 @@ export struct KnowledgeListPage {
     .borderRadius(KNOWLEDGE_CARD_RADIUS)
     .backgroundColor(this.themeColorSurfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
-    .onClick(() => this.onOpenEntry(entry.id))
+    .onClick(() => {
+      const model = this.model;
+      if (model !== undefined) { model.onIntent(knowledgeListIntentOpenEntry(entry.id)); }
+    })
   }
 
   build() {
@@ -171,7 +171,10 @@ export struct KnowledgeListPage {
       AppFab({
         icon: 'add',
         fabAccessibilityText: '新增知识',
-        onFabClick: () => this.onOpenEntry('')
+        onFabClick: () => {
+          const model = this.model;
+          if (model !== undefined) { model.onIntent(knowledgeListIntentAddEntry()); }
+        }
       })
         .margin({ right: SPACE_16, bottom: SPACE_16 })
     }

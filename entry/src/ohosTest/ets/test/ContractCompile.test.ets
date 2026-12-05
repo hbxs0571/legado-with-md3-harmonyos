@@ -86,9 +86,11 @@ import {
 import { BookEventListViewModel } from '../../../main/ets/viewmodel/BookEventListViewModel';
 import { BookKnowledgeRepository } from '../../../main/ets/data/BookKnowledgeRepository';
 import {
-  emptyKnowledgeListUiState, knowledgeListIntentAddEntry,
+  emptyKnowledgeListUiState, knowledgeListIntentAddEntry, knowledgeListIntentSetTypeFilter,
+  knowledgeListIntentOpenEntry, KnowledgeListEffect, KnowledgeListUiState,
   emptyKnowledgeDetailUiState, knowledgeDetailIntentSave
 } from '../../../main/ets/domain/contract/BookKnowledgeListContract';
+import { BookKnowledgeListViewModel } from '../../../main/ets/viewmodel/BookKnowledgeListViewModel';
 import {
   emptyCharacterDetailUiState, characterDetailIntentSave,
   emptyCharacterNetworkUiState, characterNetworkIntentAddRelation
@@ -2084,6 +2086,102 @@ export default function contractCompileTest() {
       await repository.deleteCharacterProfile(ctx, bookUrl, profile.id);
       vm.dispose();
       console.info('[ContractCompile] 事件列表容器护栏通过');
+    });
+
+    it('知识列表容器可构造且类型过滤透传/摘要截断对齐上游', 0, async () => {
+      // 上游 `BookKnowledgeListViewModel.kt`：`init { load() }` 拉
+      // `searchKnowledgeEntries(bookUrl, "", typeFilter, null, 50)`，摘要取 `content.take(100)`；
+      // `SetTypeFilter(type)` 先写 typeFilter 再重新加载（这一支是页面原来漏掉的，
+      // 页面把 typeFilter 硬编码成 undefined 传给仓储，过滤链路走不通）；
+      // `OpenEntry` / `AddEntry` 两支只发 `OpenKnowledgeDetail`。
+      const ctx = appContext();
+      const repository = new BookKnowledgeRepository();
+      const bookUrl = `bk-test://knowledge-list/${Date.now()}`;
+
+      // 契约层：默认值与工厂。
+      const empty = emptyKnowledgeListUiState();
+      expect(empty.isLoading).assertFalse();
+      expect(empty.typeFilter === undefined).assertTrue();
+      expect(empty.entries.length).assertEqual(0);
+      expect(knowledgeListIntentSetTypeFilter('world_rule').kind).assertEqual('SetTypeFilter');
+      expect(knowledgeListIntentSetTypeFilter('world_rule').hasTextValue).assertTrue();
+      expect(knowledgeListIntentSetTypeFilter(undefined).hasTextValue).assertFalse();
+      expect(knowledgeListIntentOpenEntry('e1').textValue).assertEqual('e1');
+      expect(knowledgeListIntentAddEntry().kind).assertEqual('AddEntry');
+
+      // 造数据：两条世界设定（正文都超过 100 字）+ 一条人物设定。
+      const longContent = '规则'.repeat(80);
+      const worldA = repository.createEntry(bookUrl,
+        { type: 'world_rule', title: '灵气规则', content: longContent });
+      const worldB = repository.createEntry(bookUrl,
+        { type: 'world_rule', title: '宗门体系', content: '三大宗门鼎立' });
+      const character = repository.createEntry(bookUrl,
+        { type: 'character', title: '林三', content: '主角' });
+      await repository.upsertKnowledgeEntry(ctx, worldA);
+      await repository.upsertKnowledgeEntry(ctx, worldB);
+      await repository.upsertKnowledgeEntry(ctx, character);
+
+      const vm = new BookKnowledgeListViewModel();
+      const effects: KnowledgeListEffect[] = [];
+      let latest: KnowledgeListUiState = emptyKnowledgeListUiState();
+      vm.bindStateSink((state: KnowledgeListUiState): void => {
+        latest = state;
+      });
+      vm.bindEffectSink((effect: KnowledgeListEffect): void => {
+        effects.push(effect);
+      });
+      vm.initialize(ctx, bookUrl, repository);
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        !latest.isLoading && latest.entries.length === 3));
+
+      // 不过滤时三条都在；摘要按 `content.take(100)` 截断。
+      expect(latest.entries.length).assertEqual(3);
+      let truncated = 0;
+      for (let index = 0; index < latest.entries.length; index++) {
+        const entry = latest.entries[index];
+        if (entry.title === '灵气规则') {
+          expect(entry.summary.length).assertEqual(100);
+          truncated += 1;
+        }
+      }
+      expect(truncated).assertEqual(1);
+
+      // `SetTypeFilter('world_rule')` → 只留两条世界设定。
+      vm.onIntent(knowledgeListIntentSetTypeFilter('world_rule'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        !latest.isLoading && latest.entries.length === 2));
+      expect(latest.typeFilter).assertEqual('world_rule');
+      expect(latest.entries.length).assertEqual(2);
+      let worldCount = 0;
+      for (let index = 0; index < latest.entries.length; index++) {
+        if (latest.entries[index].type === 'world_rule') {
+          worldCount += 1;
+        }
+      }
+      expect(worldCount).assertEqual(2);
+
+      // `SetTypeFilter(undefined)` → 恢复不过滤。
+      vm.onIntent(knowledgeListIntentSetTypeFilter(undefined));
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        !latest.isLoading && latest.entries.length === 3));
+      expect(latest.typeFilter === undefined).assertTrue();
+      expect(latest.entries.length).assertEqual(3);
+
+      // `OpenEntry` / `AddEntry` 两支。
+      vm.onIntent(knowledgeListIntentOpenEntry('entry-7'));
+      expect(effects[effects.length - 1].kind).assertEqual('OpenKnowledgeDetail');
+      expect(effects[effects.length - 1].entryId).assertEqual('entry-7');
+      expect(effects[effects.length - 1].bookUrl).assertEqual(bookUrl);
+      vm.onIntent(knowledgeListIntentAddEntry());
+      expect(effects[effects.length - 1].kind).assertEqual('OpenKnowledgeDetail');
+      expect(effects[effects.length - 1].entryId === undefined).assertTrue();
+
+      // 清场。
+      await repository.deleteKnowledgeEntry(ctx, worldA.id);
+      await repository.deleteKnowledgeEntry(ctx, worldB.id);
+      await repository.deleteKnowledgeEntry(ctx, character.id);
+      vm.dispose();
+      console.info('[ContractCompile] 知识列表容器护栏通过');
     });
 
     it('AI 配置容器可构造且供应商/模型摊平与当前模型口径对齐上游', 0, async () => {

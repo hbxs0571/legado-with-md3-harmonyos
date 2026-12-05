@@ -17218,7 +17218,10 @@ private canWriteInto(dir: string): boolean {
           bookUrl: this.knowledgeBookUrl,
           onBack: () => { this.route = this.knowledgeReturnRoute; },
           onOpenEntry: (entryId: string) =>
-            this.openKnowledgeRoute(AppRoute.BOOK_KNOWLEDGE_DETAIL, '', entryId)
+            this.openKnowledgeRoute(AppRoute.BOOK_KNOWLEDGE_DETAIL, '', entryId),
+          onToast: (message: string) => {
+            this.getUIContext().getPromptAction().showToast({ message: message });
+          }
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.BOOK_KNOWLEDGE_DETAIL) {
