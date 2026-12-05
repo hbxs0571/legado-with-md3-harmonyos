@@ -3,10 +3,12 @@ import { AppGlyph } from '../components/AppGlyph';
 import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
 import { UiInput } from '../components/settings/UiInput';
 import { BODY_SMALL, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
-import {
-  CastSyntaxConfig, CastSyntaxStore, CastSyntaxValidationError, defaultCastSyntaxConfig, withCastSymbol
-} from '../data/CastSyntaxStore';
 import { CastSyntax } from '../reader/cast/CastSyntax';
+import {
+  MultiRoleRecognitionEffect, MultiRoleRecognitionUiState,
+  emptyMultiRoleRecognitionUiState, multiRoleIntentReset, multiRoleIntentSetSymbol
+} from '../domain/contract/MultiRoleRecognitionContract';
+import { MultiRoleRecognitionViewModel, castSymbolFieldOf } from '../viewmodel/MultiRoleRecognitionViewModel';
 
 /**
  * 多角色识别页（多角色规则 → 多角色识别），对齐上游
@@ -31,66 +33,52 @@ export struct MultiRoleRecognitionPage {
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
 
-  @State config: CastSyntaxConfig = defaultCastSyntaxConfig();
-  @State preview: string = '';
-  /** 最近一次保存失败的原因，空串表示无错误（上游 `errorRes == 0`）。 */
-  @State errorText: string = '';
+  /** 容器回灌的页面状态（`config` / `preview` / `errorText`）。 */
+  @State uiState: MultiRoleRecognitionUiState = emptyMultiRoleRecognitionUiState();
+  private model: MultiRoleRecognitionViewModel | undefined = undefined;
 
   onBack: () => void = () => {};
 
   aboutToAppear(): void {
-    this.reload();
-  }
-
-  private reload(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return;
     }
-    CastSyntaxStore.config(context).then((config: CastSyntaxConfig): void => {
-      this.config = config;
-      this.preview = CastSyntaxStore.preview(config);
+    const model = new MultiRoleRecognitionViewModel();
+    model.bindStateSink((state: MultiRoleRecognitionUiState): void => {
+      this.uiState = state;
     });
+    model.bindEffectSink((_effect: MultiRoleRecognitionEffect): void => {
+      // 上游把 `errorRes` 直接放进 UiState，页面只读状态；Effect 在这里没有额外副作用。
+    });
+    this.model = model;
+    model.initialize(context);
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
+    }
   }
 
   /** 改一位：与当前配置合并后整组校验，合法才落库（上游 `onIntent(SetSymbol)`）。 */
   private setSymbol(field: string, value: string): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
+    const model = this.model;
+    if (model === undefined) {
       return;
     }
-    const next = withCastSymbol(this.config, field, value);
-    CastSyntaxStore.save(context, next).then((error: CastSyntaxValidationError): void => {
-      if (error === 'none') {
-        CastSyntaxStore.config(context).then((saved: CastSyntaxConfig): void => {
-          this.config = saved;
-          this.preview = CastSyntaxStore.preview(saved);
-          this.errorText = '';
-        });
-        return;
-      }
-      this.errorText = CastSyntaxStore.errorText(error);
-    });
+    model.onIntent(multiRoleIntentSetSymbol(castSymbolFieldOf(field), value));
   }
 
   /** 恢复默认四个符号（上游 `onIntent(Reset)`）。 */
   private restoreDefault(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
+    const model = this.model;
+    if (model === undefined) {
       return;
     }
-    CastSyntaxStore.save(context, defaultCastSyntaxConfig())
-      .then((error: CastSyntaxValidationError): void => {
-        if (error === 'none') {
-          CastSyntaxStore.config(context).then((saved: CastSyntaxConfig): void => {
-            this.config = saved;
-            this.preview = CastSyntaxStore.preview(saved);
-            this.errorText = '';
-          });
-          return;
-        }
-        this.errorText = CastSyntaxStore.errorText(error);
-      });
+    model.onIntent(multiRoleIntentReset());
   }
 
   @Builder
@@ -131,7 +119,7 @@ export struct MultiRoleRecognitionPage {
             ThemeGroupItem({ first: true }) {
               UiInput({
                 title: '前包裹符号',
-                value: this.config.markStart,
+                value: this.uiState.config.markStart,
                 defaultValue: CastSyntax.DEFAULT_MARK_START,
                 showDivider: false,
                 onConfirm: (text: string) => this.setSymbol('markStart', text)
@@ -140,7 +128,7 @@ export struct MultiRoleRecognitionPage {
             ThemeGroupItem({}) {
               UiInput({
                 title: '后包裹符号',
-                value: this.config.markEnd,
+                value: this.uiState.config.markEnd,
                 defaultValue: CastSyntax.DEFAULT_MARK_END,
                 showDivider: false,
                 onConfirm: (text: string) => this.setSymbol('markEnd', text)
@@ -149,7 +137,7 @@ export struct MultiRoleRecognitionPage {
             ThemeGroupItem({}) {
               UiInput({
                 title: '声音池前符号',
-                value: this.config.poolStart,
+                value: this.uiState.config.poolStart,
                 defaultValue: CastSyntax.DEFAULT_POOL_START,
                 showDivider: false,
                 onConfirm: (text: string) => this.setSymbol('poolStart', text)
@@ -158,7 +146,7 @@ export struct MultiRoleRecognitionPage {
             ThemeGroupItem({}) {
               UiInput({
                 title: '声音池后符号',
-                value: this.config.poolEnd,
+                value: this.uiState.config.poolEnd,
                 defaultValue: CastSyntax.DEFAULT_POOL_END,
                 showDivider: false,
                 onConfirm: (text: string) => this.setSymbol('poolEnd', text)
@@ -166,10 +154,10 @@ export struct MultiRoleRecognitionPage {
             }
           }
 
-          if (this.errorText.length > 0) {
-            this.hint(this.errorText, true)
+          if (this.uiState.errorText.length > 0) {
+            this.hint(this.uiState.errorText, true)
           } else {
-            this.hint(`预览：${this.preview}`, false)
+            this.hint(`预览：${this.uiState.preview}`, false)
           }
 
           ThemeGroupColumn({ title: '' }) {

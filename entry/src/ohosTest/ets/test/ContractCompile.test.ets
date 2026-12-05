@@ -33,6 +33,15 @@ import {
   fileManageIntentBackToParent, fileManageIntentBackToRoot
 } from '../../../main/ets/domain/contract/FileManageContract';
 import { FileManageViewModel } from '../../../main/ets/viewmodel/FileManageViewModel';
+import {
+  MultiRoleRecognitionEffect, MultiRoleRecognitionUiState, castErrorText,
+  emptyMultiRoleRecognitionUiState, multiRoleEffectRejected, multiRoleEffectSaved,
+  multiRoleIntentReset, multiRoleIntentSetSymbol
+} from '../../../main/ets/domain/contract/MultiRoleRecognitionContract';
+import {
+  MultiRoleRecognitionViewModel, castSymbolFieldOf
+} from '../../../main/ets/viewmodel/MultiRoleRecognitionViewModel';
+import { CastSyntaxStore, defaultCastSyntaxConfig } from '../../../main/ets/data/CastSyntaxStore';
 import { fileIo } from '@kit.CoreFileKit';
 import { Server } from '../../../main/ets/model/Server';
 import { ServerDao } from '../../../main/ets/data/dao/ServerDao';
@@ -1795,6 +1804,81 @@ export default function contractCompileTest() {
       vm.dispose();
       await removeTree(root);
       console.info('[ContractCompile] 文件管理容器护栏通过');
+    });
+
+    it('多角色识别容器可构造且整组校验/落库对齐上游', 0, async () => {
+      // 上游 `MultiRoleRecognitionViewModel.kt`：改一位 → `config.with(field, value)` →
+      // `CastSyntaxStore.save(config)`；校验通过才刷新 `config`/`preview`，
+      // 非法只回填 `errorRes`（本地 `errorText`）且**配置保持原值**。
+      const ctx = appContext();
+      const vm = new MultiRoleRecognitionViewModel();
+      const states: MultiRoleRecognitionUiState[] = [];
+      const effects: MultiRoleRecognitionEffect[] = [];
+      vm.bindStateSink((state: MultiRoleRecognitionUiState): void => {
+        states.push(state);
+      });
+      vm.bindEffectSink((effect: MultiRoleRecognitionEffect): void => {
+        effects.push(effect);
+      });
+
+      // 契约层：默认值、工厂、错误文案映射。
+      const empty = emptyMultiRoleRecognitionUiState();
+      expect(empty.errorText).assertEqual('');
+      expect(empty.config.markStart).assertEqual(defaultCastSyntaxConfig().markStart);
+      expect(multiRoleIntentSetSymbol('poolEnd', '##').kind).assertEqual('SetSymbol');
+      expect(multiRoleIntentSetSymbol('poolEnd', '##').field).assertEqual('poolEnd');
+      expect(multiRoleIntentReset().kind).assertEqual('Reset');
+      expect(multiRoleEffectSaved().kind).assertEqual('Saved');
+      expect(multiRoleEffectRejected('x').message).assertEqual('x');
+      expect(castErrorText('none')).assertEqual('');
+      expect(castErrorText('empty')).assertEqual('符号不能为空');
+      expect(castErrorText('too_long')).assertEqual('单个符号最多 4 个字符');
+      expect(castErrorText('duplicated').length > 0).assertTrue();
+      expect(castSymbolFieldOf('poolStart')).assertEqual('poolStart');
+      expect(castSymbolFieldOf('不认识')).assertEqual('markStart');
+
+      // 初始状态：读盘后的四个符号与预览。
+      vm.initialize(ctx);
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().preview.length > 0));
+      const initial = vm.currentState();
+      expect(initial.errorText).assertEqual('');
+      expect(initial.preview.length > 0).assertTrue();
+      const baseline = defaultCastSyntaxConfig();
+      expect(initial.config.markStart).assertEqual(baseline.markStart);
+
+      // 改一位合法值：落库成功、预览随之刷新、无错误。
+      vm.onIntent(multiRoleIntentSetSymbol('poolEnd', '##'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        vm.currentState().config.poolEnd === '##' && effects.length > 0));
+      expect(vm.currentState().config.poolEnd).assertEqual('##');
+      expect(vm.currentState().errorText).assertEqual('');
+      expect(effects[effects.length - 1].kind).assertEqual('Saved');
+      // 真落库：绕过容器直接读 Store。
+      const persisted = await CastSyntaxStore.config(ctx);
+      expect(persisted.poolEnd).assertEqual('##');
+
+      // 改一位非法值（与 markStart 相同）：拒绝、配置不动、回填错误文案。
+      const before = vm.currentState().config.poolStart;
+      const markStartNow = vm.currentState().config.markStart;
+      vm.onIntent(multiRoleIntentSetSymbol('poolStart', markStartNow));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().errorText.length > 0));
+      expect(vm.currentState().errorText.length > 0).assertTrue();
+      expect(vm.currentState().config.poolStart).assertEqual(before);
+      expect(effects[effects.length - 1].kind).assertEqual('Rejected');
+      // 非法时不写盘：Store 里仍是旧值。
+      const afterReject = await CastSyntaxStore.config(ctx);
+      expect(afterReject.poolStart).assertEqual(before);
+
+      // 恢复默认：四符号回到默认值，错误清空。
+      vm.onIntent(multiRoleIntentReset());
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        vm.currentState().config.poolEnd === baseline.poolEnd && vm.currentState().errorText === ''));
+      expect(vm.currentState().config.poolEnd).assertEqual(baseline.poolEnd);
+      expect(vm.currentState().errorText).assertEqual('');
+      expect(effects[effects.length - 1].kind).assertEqual('Saved');
+
+      vm.dispose();
+      console.info('[ContractCompile] 多角色识别容器护栏通过');
     });
   });
 }
