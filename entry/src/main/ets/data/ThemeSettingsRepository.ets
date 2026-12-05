@@ -229,6 +229,20 @@ export interface ThemeSnapshot {
    */
   launcherIconId: string;
   /**
+   * 渲染引擎档位，对齐上游 `AppShellSettings.kt:5 composeEngine`（默认 `"material"`）。
+   *
+   * 上游它是壳层设置的一项，随主题包导出/导入走（`ThemeExportData.composeEngine`）；
+   * 本地没有 miuix 引擎，只落盘不驱动渲染。
+   */
+  composeEngine: string;
+  /**
+   * 宽屏导航栏是否展开，对齐上游 `AppShellSettings.kt:19 navExtended`（默认 false）。
+   *
+   * 上游由 `MainViewModel.setNavExtended` 在宽屏下点折叠按钮时写入，是纯壳层状态；
+   * 本地把它和其它壳层字段一起放在 `legado_theme`，见本文件头注释。
+   */
+  navExtended: boolean;
+  /**
    * 自定义主题配色（上游 `appTheme == "12"` 那套 16 个键）。
    *
    * 上游是 16 个平铺键（`ThemeSettings.kt` 的 6 个颜色 + 6 个 `*Night` + 4 个开关/枚举），
@@ -412,6 +426,8 @@ export function defaultThemeSnapshot(): ThemeSnapshot {
     navIconRssSelected: '',
     navIconMySelected: '',
     launcherIconId: '',
+    composeEngine: 'material',
+    navExtended: false,
     customTheme: defaultCustomThemeSnapshot()
   };
 }
@@ -522,6 +538,8 @@ export class ThemeSettingsRepository {
       const navIconRssSelected = await store.get('navIconRssSelected', defaults.navIconRssSelected);
       const navIconMySelected = await store.get('navIconMySelected', defaults.navIconMySelected);
       const launcherIconId = await store.get('launcherIconId', defaults.launcherIconId);
+      const composeEngine = await store.get('composeEngine', defaults.composeEngine);
+      const navExtended = await store.get('navExtended', defaults.navExtended);
       const customThemeRaw = await store.get('customTheme', '');
       const snapshot: ThemeSnapshot = {
         themeMode: typeof themeMode === 'string' ? this.normalizeThemeMode(themeMode) : defaults.themeMode,
@@ -657,6 +675,9 @@ export class ThemeSettingsRepository {
           typeof navIconMySelected === 'string' ? navIconMySelected : defaults.navIconMySelected,
           defaults.navIconMySelected),
         launcherIconId: typeof launcherIconId === 'string' ? launcherIconId : defaults.launcherIconId,
+        composeEngine: typeof composeEngine === 'string' && composeEngine.length > 0
+          ? composeEngine : defaults.composeEngine,
+        navExtended: typeof navExtended === 'boolean' ? navExtended : defaults.navExtended,
         customTheme: parseCustomThemeSnapshot(typeof customThemeRaw === 'string' ? customThemeRaw : '')
       };
       this.cachedSnapshot = snapshot;
@@ -773,6 +794,8 @@ export class ThemeSettingsRepository {
     await store.put('navIconRssSelected', this.normalizeNavIconPath(snapshot.navIconRssSelected, ''));
     await store.put('navIconMySelected', this.normalizeNavIconPath(snapshot.navIconMySelected, ''));
     await store.put('launcherIconId', snapshot.launcherIconId);
+    await store.put('composeEngine', snapshot.composeEngine.length > 0 ? snapshot.composeEngine : 'material');
+    await store.put('navExtended', snapshot.navExtended);
     await store.put('customTheme', JSON.stringify(normalizeCustomThemeSnapshot(snapshot.customTheme)));
     await store.flush();
     // 写盘后把同步缓存对齐到刚落盘的值。

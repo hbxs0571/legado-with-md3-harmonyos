@@ -419,6 +419,8 @@ export class ThemeSettingsGatewayImpl implements ThemeSettingsGateway {
       navIconRssSelected: fallback.navIconRssSelected,
       navIconMySelected: fallback.navIconMySelected,
       launcherIconId: fallback.launcherIconId,
+      composeEngine: fallback.composeEngine,
+      navExtended: fallback.navExtended,
       customTheme: base
     };
   }

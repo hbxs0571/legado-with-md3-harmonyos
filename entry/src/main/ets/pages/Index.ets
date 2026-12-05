@@ -4577,6 +4577,8 @@ struct Index {
         navIconRssSelected: this.themeNavIconRssSelected,
         navIconMySelected: this.themeNavIconMySelected,
         launcherIconId: this.themeLauncherIconId,
+        composeEngine: themeBase.composeEngine,
+        navExtended: themeBase.navExtended,
         customTheme: this.themeCustomColors
       },
       themeMode: this.themeMode
@@ -5870,6 +5872,8 @@ struct Index {
       navIconRssSelected: this.themeNavIconRssSelected,
       navIconMySelected: this.themeNavIconMySelected,
       launcherIconId: this.themeLauncherIconId,
+      composeEngine: themeBase.composeEngine,
+      navExtended: themeBase.navExtended,
       customTheme: this.themeCustomColors
     });
   }

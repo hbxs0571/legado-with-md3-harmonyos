@@ -405,6 +405,12 @@ import { ReplaceRuleRepository } from '../../../main/ets/data/ReplaceRuleReposit
 import { RssSourceRepository } from '../../../main/ets/data/RssSourceRepository';
 import { ImportHttpTtsViewModel } from '../../../main/ets/viewmodel/ImportHttpTtsViewModel';
 import { appContainer } from '../../../main/ets/di/AppContainer';
+import { AppShellSettings } from '../../../main/ets/domain/model/settings/AppShellSettings';
+import {
+  APP_SHELL_COMPOSE_ENGINE_DEFAULT, appShellSettingsFromThemeSnapshot,
+  applyAppShellSettingsToThemeSnapshot
+} from '../../../main/ets/di/gateway/AppShellSettingsGatewayImpl';
+import { defaultThemeSnapshot } from '../../../main/ets/data/ThemeSettingsRepository';
 import { appContext } from '../../../main/ets/di/AppContext';
 import { FileAssociationViewModel, FileAssociationOutcomeKind } from '../../../main/ets/viewmodel/FileAssociationViewModel';
 import { AboutViewModel } from '../../../main/ets/viewmodel/AboutViewModel';
@@ -3060,6 +3066,139 @@ export default function contractCompileTest() {
 
       model.dispose();
       console.info('[ContractCompile] 自定义主题容器护栏通过');
+    });
+
+    it('壳层设置网关映射到主题快照的 30 项且只碰壳层字段', 0, async () => {
+      // 上游 `AppShellSettings` 与 `ThemeSettings` 共用一份 DataStore；本地壳层字段实际落在
+      // `legado_theme`（`ThemeSettingsRepository`）。本用例守的是两者之间的映射表：
+      // 读（快照 → AppShellSettings）与写（AppShellSettings → 快照）必须逐项对上，
+      // 且写回时不能碰主题自己的字段（上游 `toPrefMap()` 只写壳层键）。
+      const snapshot = defaultThemeSnapshot();
+
+      // 新增的两个壳层键默认值（`AppShellSettings.kt:5` / `:19`）。
+      expect(snapshot.composeEngine).assertEqual(APP_SHELL_COMPOSE_ENGINE_DEFAULT);
+      expect(snapshot.navExtended).assertFalse();
+
+      // 读：快照 → AppShellSettings，逐项断言。
+      const shell = appShellSettingsFromThemeSnapshot(snapshot);
+      expect(shell.themeMode).assertEqual(snapshot.themeMode);
+      expect(shell.fontScale).assertEqual(snapshot.fontScale);
+      expect(shell.composeEngine).assertEqual(snapshot.composeEngine);
+      expect(shell.showHome).assertEqual(snapshot.showHome);
+      expect(shell.showDiscovery).assertEqual(snapshot.showDiscovery);
+      expect(shell.showRss).assertEqual(snapshot.showRss);
+      expect(shell.showStatusBar).assertEqual(snapshot.showStatusBar);
+      expect(shell.swipeAnimation).assertEqual(snapshot.swipeAnimation);
+      // 两个改名项：上游 `predictiveBackEnabled` / `readerSharedElementEnabled`。
+      expect(shell.predictiveBackEnabled).assertEqual(snapshot.predictiveBack);
+      expect(shell.readerSharedElementEnabled).assertEqual(snapshot.readerSharedElement);
+      expect(shell.showBottomView).assertEqual(snapshot.showBottomView);
+      expect(shell.useFloatingBottomBar).assertEqual(snapshot.useFloatingBottomBar);
+      expect(shell.useFloatingBottomBarLiquidGlass).assertEqual(snapshot.useFloatingBottomBarLiquidGlass);
+      expect(shell.tabletInterface).assertEqual(snapshot.tabletInterface);
+      expect(shell.multiPaneMode).assertEqual(snapshot.multiPaneMode);
+      expect(shell.labelVisibilityMode).assertEqual(snapshot.labelVisibilityMode);
+      expect(shell.defaultHomePage).assertEqual(snapshot.defaultHomePage);
+      expect(shell.mainNavigationOrder).assertEqual(snapshot.mainNavigationOrder);
+      expect(shell.navExtended).assertEqual(snapshot.navExtended);
+      expect(shell.navIconHome).assertEqual(snapshot.navIconHome);
+      expect(shell.navIconBookshelf).assertEqual(snapshot.navIconBookshelf);
+      expect(shell.navIconExplore).assertEqual(snapshot.navIconExplore);
+      expect(shell.navIconRss).assertEqual(snapshot.navIconRss);
+      expect(shell.navIconMy).assertEqual(snapshot.navIconMy);
+      expect(shell.navIconHomeSelected).assertEqual(snapshot.navIconHomeSelected);
+      expect(shell.navIconBookshelfSelected).assertEqual(snapshot.navIconBookshelfSelected);
+      expect(shell.navIconExploreSelected).assertEqual(snapshot.navIconExploreSelected);
+      expect(shell.navIconRssSelected).assertEqual(snapshot.navIconRssSelected);
+      expect(shell.navIconMySelected).assertEqual(snapshot.navIconMySelected);
+      // 默认值口径：本地 `launcherIconId` 空串 = 用内置图标，对应上游默认 `"ic_launcher"`。
+      expect(shell.launcherIcon).assertEqual('ic_launcher');
+
+      // 显式设了图标名就原样带出。
+      snapshot.launcherIconId = 'custom_icon';
+      expect(appShellSettingsFromThemeSnapshot(snapshot).launcherIcon).assertEqual('custom_icon');
+
+      // 写：AppShellSettings → 快照。主题字段必须原样保留。
+      const paletteBefore = snapshot.paletteIndex;
+      const opacityBefore = snapshot.containerOpacity;
+      const themeModeBefore = snapshot.themeMode;
+      const next: AppShellSettings = {
+        themeMode: '1',
+        fontScale: 14,
+        composeEngine: 'miuix',
+        showHome: false,
+        showDiscovery: false,
+        showRss: false,
+        showStatusBar: false,
+        swipeAnimation: false,
+        predictiveBackEnabled: false,
+        readerSharedElementEnabled: false,
+        showBottomView: false,
+        useFloatingBottomBar: true,
+        useFloatingBottomBarLiquidGlass: true,
+        tabletInterface: 'on',
+        multiPaneMode: 'two',
+        labelVisibilityMode: 'labeled',
+        defaultHomePage: 'home',
+        mainNavigationOrder: 'my,rss,explore,bookshelf,home',
+        navExtended: true,
+        navIconHome: 'h1',
+        navIconBookshelf: 'b1',
+        navIconExplore: 'e1',
+        navIconRss: 'r1',
+        navIconMy: 'm1',
+        navIconHomeSelected: 'h2',
+        navIconBookshelfSelected: 'b2',
+        navIconExploreSelected: 'e2',
+        navIconRssSelected: 'r2',
+        navIconMySelected: 'm2',
+        launcherIcon: 'ic_launcher'
+      };
+      applyAppShellSettingsToThemeSnapshot(snapshot, next);
+      expect(snapshot.themeMode).assertEqual('1');
+      expect(snapshot.fontScale).assertEqual(14);
+      expect(snapshot.composeEngine).assertEqual('miuix');
+      expect(snapshot.showHome).assertFalse();
+      expect(snapshot.showDiscovery).assertFalse();
+      expect(snapshot.showRss).assertFalse();
+      expect(snapshot.showStatusBar).assertFalse();
+      expect(snapshot.swipeAnimation).assertFalse();
+      expect(snapshot.predictiveBack).assertFalse();
+      expect(snapshot.readerSharedElement).assertFalse();
+      expect(snapshot.showBottomView).assertFalse();
+      expect(snapshot.useFloatingBottomBar).assertTrue();
+      expect(snapshot.useFloatingBottomBarLiquidGlass).assertTrue();
+      expect(snapshot.tabletInterface).assertEqual('on');
+      expect(snapshot.multiPaneMode).assertEqual('two');
+      expect(snapshot.labelVisibilityMode).assertEqual('labeled');
+      expect(snapshot.defaultHomePage).assertEqual('home');
+      expect(snapshot.mainNavigationOrder).assertEqual('my,rss,explore,bookshelf,home');
+      expect(snapshot.navExtended).assertTrue();
+      expect(snapshot.navIconHome).assertEqual('h1');
+      expect(snapshot.navIconBookshelf).assertEqual('b1');
+      expect(snapshot.navIconExplore).assertEqual('e1');
+      expect(snapshot.navIconRss).assertEqual('r1');
+      expect(snapshot.navIconMy).assertEqual('m1');
+      expect(snapshot.navIconHomeSelected).assertEqual('h2');
+      expect(snapshot.navIconBookshelfSelected).assertEqual('b2');
+      expect(snapshot.navIconExploreSelected).assertEqual('e2');
+      expect(snapshot.navIconRssSelected).assertEqual('r2');
+      expect(snapshot.navIconMySelected).assertEqual('m2');
+      // `ic_launcher` 写回成空串（本地「空串 = 内置图标」口径）。
+      expect(snapshot.launcherIconId).assertEqual('');
+      // 主题自己的字段一个都不能被写动。
+      expect(snapshot.paletteIndex).assertEqual(paletteBefore);
+      expect(snapshot.containerOpacity).assertEqual(opacityBefore);
+      expect(themeModeBefore === snapshot.themeMode).assertFalse();
+
+      // 只给部分字段时，未给的字段保持原值（`undefined` 守卫）。
+      const partial: AppShellSettings = { navExtended: false };
+      applyAppShellSettingsToThemeSnapshot(snapshot, partial);
+      expect(snapshot.navExtended).assertFalse();
+      expect(snapshot.composeEngine).assertEqual('miuix');
+      expect(snapshot.defaultHomePage).assertEqual('home');
+
+      console.info('[ContractCompile] 壳层设置映射护栏通过');
     });
   });
 }
