@@ -415,6 +415,12 @@ import { prefClickEventToggleWebService } from '../../../main/ets/domain/contrac
 import { WEB_SERVICE } from '../../../main/ets/constant/EventBus';
 import { EventBus } from '../../../main/ets/help/event/EventBusChannel';
 import { WebService } from '../../../main/ets/background/WebService';
+import { ReadPeriod } from '../../../main/ets/data/ReadRecordOverview';
+import {
+  readRecordOverviewIntentNextDate, readRecordOverviewIntentPreviousDate,
+  readRecordOverviewIntentSetPeriod, shiftReferenceDate, todayReferenceDate
+} from '../../../main/ets/domain/contract/ReadRecordOverviewContract';
+import { ReadRecordOverviewViewModel } from '../../../main/ets/viewmodel/ReadRecordOverviewViewModel';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -2437,6 +2443,65 @@ export default function contractCompileTest() {
       EventBus.post(WEB_SERVICE, 'ignored');
       expect(model.currentState().isWebServiceRun).assertEqual(before);
       console.info('[ContractCompile] 「我的」容器护栏通过');
+    });
+
+    it('阅读总览容器可构造且周期/日期推进对齐上游', 0, async () => {
+      // 契约层：三支 Intent 工厂、默认态、周期加减。
+      expect(readRecordOverviewIntentSetPeriod(ReadPeriod.WEEK).kind).assertEqual('SetPeriod');
+      expect(readRecordOverviewIntentSetPeriod(ReadPeriod.WEEK).period).assertEqual(ReadPeriod.WEEK);
+      expect(readRecordOverviewIntentNextDate().kind).assertEqual('NextDate');
+      expect(readRecordOverviewIntentPreviousDate().kind).assertEqual('PreviousDate');
+
+      // DAY：加减一天；跨月要正确进位。
+      expect(shiftReferenceDate('2026-01-31', ReadPeriod.DAY, 1)).assertEqual('2026-02-01');
+      expect(shiftReferenceDate('2026-03-01', ReadPeriod.DAY, -1)).assertEqual('2026-02-28');
+      // WEEK：加减一周。
+      expect(shiftReferenceDate('2026-01-01', ReadPeriod.WEEK, 1)).assertEqual('2026-01-08');
+      // MONTH：月末夹取（1-31 加一月 → 2-28，不能溢出到 3 月）。
+      expect(shiftReferenceDate('2026-01-31', ReadPeriod.MONTH, 1)).assertEqual('2026-02-28');
+      expect(shiftReferenceDate('2026-03-31', ReadPeriod.MONTH, -1)).assertEqual('2026-02-28');
+      // YEAR：闰日夹取（2024-02-29 加一年 → 2025-02-28）。
+      expect(shiftReferenceDate('2024-02-29', ReadPeriod.YEAR, 1)).assertEqual('2025-02-28');
+      // ALL：原样不动（上游 `ReadPeriod.ALL -> current`）。
+      expect(shiftReferenceDate('2026-01-31', ReadPeriod.ALL, 1)).assertEqual('2026-01-31');
+
+      // 容器：初始 period=DAY、referenceDate=今天。
+      const model = new ReadRecordOverviewViewModel();
+      let state = model.currentState();
+      expect(state.period).assertEqual(ReadPeriod.DAY);
+      expect(state.referenceDate).assertEqual(todayReferenceDate());
+      expect(state.totalTime).assertEqual(0);
+      expect(state.topBooks.length).assertEqual(0);
+
+      // 改周期只改 period，referenceDate 不动（上游 setPeriod 只写 _period）。
+      const anchorDate = state.referenceDate;
+      model.onIntent(readRecordOverviewIntentSetPeriod(ReadPeriod.WEEK));
+      await waitUntil(async () => model.currentState().period === ReadPeriod.WEEK);
+      state = model.currentState();
+      expect(state.period).assertEqual(ReadPeriod.WEEK);
+      expect(state.referenceDate).assertEqual(anchorDate);
+
+      // NextDate 按当前档位推进一周。
+      model.onIntent(readRecordOverviewIntentNextDate());
+      await waitUntil(async () => model.currentState().referenceDate !== anchorDate);
+      expect(model.currentState().referenceDate)
+        .assertEqual(shiftReferenceDate(anchorDate, ReadPeriod.WEEK, 1));
+
+      // PreviousDate 退回。
+      model.onIntent(readRecordOverviewIntentPreviousDate());
+      await waitUntil(async () => model.currentState().referenceDate === anchorDate);
+      expect(model.currentState().referenceDate).assertEqual(anchorDate);
+
+      // ALL 档下 NextDate 不动日期。
+      model.onIntent(readRecordOverviewIntentSetPeriod(ReadPeriod.ALL));
+      await waitUntil(async () => model.currentState().period === ReadPeriod.ALL);
+      const allDate = model.currentState().referenceDate;
+      model.onIntent(readRecordOverviewIntentNextDate());
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 200); });
+      expect(model.currentState().referenceDate).assertEqual(allDate);
+
+      model.dispose();
+      console.info('[ContractCompile] 阅读总览容器护栏通过');
     });
   });
 }

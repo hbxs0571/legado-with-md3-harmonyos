@@ -15,11 +15,21 @@ import {
   ReadRecordOverviewState,
   DailyTimePoint,
   ReadBookRanking,
-  OverviewBookProgress,
   hourMinuteLabel,
-  roundedMaxTime,
-  computeReadRecordOverview
+  roundedMaxTime
 } from '../data/ReadRecordOverview';
+import { appContainer } from '../di/AppContainer';
+import {
+  ReadRecordOverviewIntent,
+  readRecordOverviewIntentNextDate,
+  readRecordOverviewIntentPreviousDate,
+  readRecordOverviewIntentSetPeriod
+} from '../domain/contract/ReadRecordOverviewContract';
+import {
+  ReadRecordOverviewSources,
+  ReadRecordOverviewUiStateModel,
+  ReadRecordOverviewViewModel
+} from '../viewmodel/ReadRecordOverviewViewModel';
 import { BODY_LARGE, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 
 /** 周期选择器的一个档位。 */
@@ -349,8 +359,8 @@ export struct ReadRecordOverviewPage {
   @Prop books: Book[] = [];
   onBack: () => void = () => {};
   onOpenBook: (bookName: string, bookAuthor: string) => void = () => {};
-  @State period: ReadPeriod = ReadPeriod.DAY;
-  @State referenceDate: string = '';
+  @State overview: ReadRecordOverviewUiStateModel = new ReadRecordOverviewUiStateModel();
+  private model: ReadRecordOverviewViewModel | undefined = undefined;
 
   private tabs: PeriodTab[] = [
     { index: ReadPeriod.DAY, label: '日' },
@@ -361,16 +371,47 @@ export struct ReadRecordOverviewPage {
   ];
 
   aboutToAppear(): void {
-    this.referenceDate = this.todayKey();
+    const model = new ReadRecordOverviewViewModel();
+    this.model = model;
+    model.bindStateSink((state: ReadRecordOverviewState) => {
+      this.overview = new ReadRecordOverviewUiStateModel(state);
+    });
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      model.initialize(context, appContainer().readRecord, appContainer().book);
+    }
+    // 宿主已加载过明细 / 汇总 / 书列表，先直接算一次，避免首帧空白。
+    const sources: ReadRecordOverviewSources = {
+      details: this.details, summaries: this.summaries, books: this.books
+    };
+    model.applySources(sources);
   }
 
-  private todayKey(): string {
-    const now = new Date();
-    return `${now.getFullYear().toString()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
+  aboutToDisappear(): void {
+    this.model?.dispose();
+    this.model = undefined;
+  }
+
+  onPageShow(): void {
+    this.model?.refresh();
+  }
+
+  private emit(intent: ReadRecordOverviewIntent): void {
+    this.model?.onIntent(intent);
+  }
+
+
+  private setPeriod(index: ReadPeriod): void {
+    this.emit(readRecordOverviewIntentSetPeriod(index));
+  }
+
+  /** 上一档/下一档：按档位加减 1 天 / 1 周 / 1 月 / 1 年。 */
+  private shiftDate(delta: number): void {
+    this.emit(delta > 0 ? readRecordOverviewIntentNextDate() : readRecordOverviewIntentPreviousDate());
   }
 
   private refDate(): Date {
-    const parts = this.referenceDate.split('-');
+    const parts = this.overview.referenceDate.split('-');
     const year = Number(parts[0]);
     const month = Number(parts[1]) - 1;
     const day = Number(parts[2]);
@@ -380,43 +421,9 @@ export struct ReadRecordOverviewPage {
     return new Date(year, month, day);
   }
 
-  private toKey(date: Date): string {
-    return `${date.getFullYear().toString()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getDate().toString().padStart(2, '0')}`;
-  }
-
-  private bookProgress(): OverviewBookProgress[] {
-    const result: OverviewBookProgress[] = [];
-    for (const book of this.books) {
-      const chapterCount = Number(book.chapterCount ?? '0');
-      result.push({
-        bookName: book.title,
-        bookAuthor: book.author,
-        totalChapterNum: chapterCount,
-        durChapterIndex: book.chapterIndex ?? 0,
-        durChapterPos: book.chapterProgress ?? 0
-      });
-    }
-    return result;
-  }
-
-  /** 每次 build 重算：入参即数据、不查库，对应上游 invoke。 */
-  private overview(): ReadRecordOverviewState {
-    return computeReadRecordOverview(this.period, this.refDate(), this.details,
-      this.summaries, this.bookProgress());
-  }
-
-  private setPeriod(index: ReadPeriod): void {
-    this.period = index;
-  }
-
-  /** 上一档/下一档：按档位加减 1 天 / 1 周 / 1 月 / 1 年。 */
-  private shiftDate(delta: number): void {
-    const date = this.refDate();
-    if (this.period === ReadPeriod.DAY) { date.setDate(date.getDate() + delta); }
-    else if (this.period === ReadPeriod.WEEK) { date.setDate(date.getDate() + delta * 7); }
-    else if (this.period === ReadPeriod.MONTH) { date.setDate(1); date.setMonth(date.getMonth() + delta); }
-    else if (this.period === ReadPeriod.YEAR) { date.setFullYear(date.getFullYear() + delta); }
-    this.referenceDate = this.toKey(date);
+  private todayKey(): string {
+    const now = new Date();
+    return `${now.getFullYear().toString()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
   }
 
   private dateLabel(): string {
@@ -424,8 +431,8 @@ export struct ReadRecordOverviewPage {
     const year = date.getFullYear();
     const month = date.getMonth() + 1;
     const day = date.getDate();
-    if (this.period === ReadPeriod.DAY) { return `${year}年${month}月${day}日`; }
-    if (this.period === ReadPeriod.WEEK) {
+    if (this.overview.period === ReadPeriod.DAY) { return `${year}年${month}月${day}日`; }
+    if (this.overview.period === ReadPeriod.WEEK) {
       const weekday = date.getDay();
       const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
       const start = new Date(date.getTime());
@@ -434,7 +441,7 @@ export struct ReadRecordOverviewPage {
       end.setDate(end.getDate() + 6);
       return `${start.getMonth() + 1}.${start.getDate()} - ${end.getMonth() + 1}.${end.getDate()}`;
     }
-    if (this.period === ReadPeriod.MONTH) { return `${year}年${month}月`; }
+    if (this.overview.period === ReadPeriod.MONTH) { return `${year}年${month}月`; }
     return `${year}年`;
   }
 
@@ -453,17 +460,17 @@ export struct ReadRecordOverviewPage {
       Row() {
         ForEach(this.tabs, (tab: PeriodTab) => {
           Text(tab.label).fontSize(LABEL_LARGE_EMPHASIZED)
-            .fontWeight(this.period === tab.index ? FontWeight.Bold : FontWeight.Normal)
-            .fontColor(this.period === tab.index ? this.themeColorAccent : this.themeColorTextTertiary)
+            .fontWeight(this.overview.period === tab.index ? FontWeight.Bold : FontWeight.Normal)
+            .fontColor(this.overview.period === tab.index ? this.themeColorAccent : this.themeColorTextTertiary)
             .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
-            .backgroundColor(this.period === tab.index ? this.themeColorSurfaceElevated : Color.Transparent)
+            .backgroundColor(this.overview.period === tab.index ? this.themeColorSurfaceElevated : Color.Transparent)
             .borderRadius(10)
             .onClick(() => this.setPeriod(tab.index))
         }, (tab: PeriodTab) => tab.label)
       }.width('100%').padding({ left: 12, right: 12 })
 
       // 日期导航：ALL 档整块不渲染。
-      if (this.period !== ReadPeriod.ALL) {
+      if (this.overview.period !== ReadPeriod.ALL) {
         Row() {
           Text('‹').fontSize(HEADLINE_SMALL).fontColor(this.themeColorAccent).width(40)
             .textAlign(TextAlign.Center).onClick(() => this.shiftDate(-1))
@@ -477,40 +484,40 @@ export struct ReadRecordOverviewPage {
       Scroll() {
         Column() {
           // 柱状图：ALL 档整卡不渲染。
-          if (this.period !== ReadPeriod.ALL && this.overview().dailyTimeData.length > 0) {
-            ReadTimeBarChartCard({ data: this.overview().dailyTimeData, period: this.period })
+          if (this.overview.period !== ReadPeriod.ALL && this.overview.dailyTimeData.length > 0) {
+            ReadTimeBarChartCard({ data: this.overview.dailyTimeData, period: this.overview.period })
               .margin({ bottom: 12 })
           }
           StatsGridCard({
-            totalTime: this.overview().totalTime,
-            readingDays: this.overview().readingDays,
-            totalBooks: this.overview().totalBooks,
-            finishedBooks: this.overview().finishedBooks,
-            readingBooks: this.overview().readingBooks
+            totalTime: this.overview.totalTime,
+            readingDays: this.overview.readingDays,
+            totalBooks: this.overview.totalBooks,
+            finishedBooks: this.overview.finishedBooks,
+            readingBooks: this.overview.readingBooks
           }).margin({ bottom: 12 })
           // 跨书热力图：时长模式、不可点，数据用全部明细聚合值。
           Column() {
             Text('阅读热力图').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
               .fontColor(this.themeColorTextPrimary).width('100%').margin({ bottom: 10 })
             ReadRecordHeatmap({
-              dailyReadCounts: this.overview().allReadCounts,
-              dailyReadTimes: this.overview().allReadTimes,
+              dailyReadCounts: this.overview.allReadCounts,
+              dailyReadTimes: this.overview.allReadTimes,
               selectedDate: '',
               mode: 1,
               onDateSelected: (_date: string) => {}
             })
           }.width('100%').padding(14).backgroundColor(this.themeColorSurfaceElevated)
             .borderRadius(16).margin({ bottom: 12 })
-          if (this.overview().topBooks.length > 0) {
+          if (this.overview.topBooks.length > 0) {
             TopReadingListCard({
-              topBooks: this.overview().topBooks,
+              topBooks: this.overview.topBooks,
               books: this.books,
               onOpenBook: (name: string, author: string) => this.onOpenBook(name, author)
             }).margin({ bottom: 12 })
           }
           ReadingCalendarCard({
-            referenceDate: this.referenceDate.length > 0 ? this.referenceDate : this.todayKey(),
-            dailyTopBook: this.overview().dailyTopBook,
+            referenceDate: this.overview.referenceDate.length > 0 ? this.overview.referenceDate : this.todayKey(),
+            dailyTopBook: this.overview.dailyTopBook,
             books: this.books
           }).margin({ bottom: 16 })
         }.width('100%').padding({ left: 12, right: 12, top: 8 })

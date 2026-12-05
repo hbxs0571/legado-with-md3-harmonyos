@@ -18035,7 +18035,11 @@ private canWriteInto(dir: string): boolean {
             details: this.readRecordDetails,
             summaries: this.readRecordSummaries,
             books: this.books,
-            onBack: () => this.route = this.profileDetailReturnRoute,
+            // 上游 `MainNavigator.kt:387-395` 把总览页压在同一条回退栈上（READ_RECORD → 总览），
+            // 返回应回到阅读记录页。原来写的是 `this.route = this.profileDetailReturnRoute`，
+            // 而进入总览时 `openProfileDetail` 已把它设成 `PROFILE_SUBPAGE`（就是当前路由），
+            // 等于原地不动 —— 这是既有 bug，不是本次容器改造引入。
+            onBack: () => this.profileSubpage = ProfileRoute.READ_RECORDS,
             onOpenBook: (name: string, author: string) => {
               const hit = this.books.find((item: Book) => item.title === name && item.author === author);
               if (hit !== undefined) { this.openBook(hit); }
