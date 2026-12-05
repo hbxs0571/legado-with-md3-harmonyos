@@ -81,8 +81,15 @@ import { ShrinkDatabaseUseCase } from '../../../main/ets/domain/usecase/ShrinkDa
 import { BookCacheCleanupGateway } from '../../../main/ets/domain/gateway/BookCacheCleanupGateway';
 import { DatabaseMaintenanceGateway } from '../../../main/ets/domain/gateway/DatabaseMaintenanceGateway';
 import {
-  emptyAiSummaryConfigUiState, aiSummaryConfigIntentUpdatePrompt
+  AiSummaryConfigEffect, AiSummaryConfigUiState,
+  aiSummaryConfigIntentCloseDialog, aiSummaryConfigIntentOpenPromptDialog,
+  aiSummaryConfigIntentResetPrompt, aiSummaryConfigIntentSave,
+  aiSummaryConfigIntentUpdateDialogPrompt, aiSummaryConfigIntentUpdateMaxOutputTokens,
+  aiSummaryConfigIntentUpdatePrompt, aiSummaryConfigIntentUpdateTemperature,
+  emptyAiSummaryConfigUiState
 } from '../../../main/ets/domain/contract/AiSummaryConfigContract';
+import { AiSummaryConfigViewModel } from '../../../main/ets/viewmodel/AiSummaryConfigViewModel';
+import { AI_PROMPT_DEFAULT_CHAPTER_SUMMARY, AI_TASK_SUMMARIZE_CHAPTER } from '../../../main/ets/model/AiGeneration';
 import {
   emptyRssSourceDebugUiState, rssSourceDebugIntentSetQuery, RssSourceDebugTarget,
   rssSourceDebugIntentLoad, rssSourceDebugIntentStart, rssSourceDebugIntentStop,
@@ -480,6 +487,14 @@ class AudioPlayCallbackStub implements AudioPlayCallback {
 class AiProfileGatewayStub implements AiProfileGateway {
   lastDefaultModelId: string = '';
   failNext: boolean = false;
+  /** 章节摘要容器用：`getTaskPreset` 的返回值（默认 undefined = 没有配置）。 */
+  summaryPreset: AiTaskPresetConfig | undefined = undefined;
+  /** 章节摘要容器用：`saveTaskPreset` 收到的入参快照。 */
+  savedPromptTemplate: string = '';
+  savedTemperature: number = -1;
+  savedMaxOutputTokens: number = -1;
+  /** 章节摘要容器用：`saveTaskPreset` 是否拒绝。 */
+  failSaveTaskPreset: boolean = false;
 
   observeProviders(): Promise<AiProviderProfile[]> {
     return Promise.resolve<AiProviderProfile[]>([
@@ -513,7 +528,7 @@ class AiProfileGatewayStub implements AiProfileGateway {
   }
 
   getTaskPreset(_taskType: string): Promise<AiTaskPresetConfig | undefined> {
-    return Promise.resolve<AiTaskPresetConfig | undefined>(undefined);
+    return Promise.resolve<AiTaskPresetConfig | undefined>(this.summaryPreset);
   }
 
   getProviderApiKey(_providerId: string): Promise<string> {
@@ -549,9 +564,20 @@ class AiProfileGatewayStub implements AiProfileGateway {
     return Promise.reject(new Error('桩未实现 saveDefaultChatProfile'));
   }
 
-  saveTaskPreset(_taskType: string, _promptTemplate: string, _temperature: number,
-    _maxOutputTokens: number): Promise<AiTaskPresetConfig> {
-    return Promise.reject(new Error('桩未实现 saveTaskPreset'));
+  saveTaskPreset(_taskType: string, promptTemplate: string, temperature: number,
+    maxOutputTokens: number): Promise<AiTaskPresetConfig> {
+    if (this.failSaveTaskPreset) {
+      this.failSaveTaskPreset = false;
+      return Promise.reject(new Error('摘要保存被拒绝'));
+    }
+    this.savedPromptTemplate = promptTemplate;
+    this.savedTemperature = temperature;
+    this.savedMaxOutputTokens = maxOutputTokens;
+    return Promise.resolve<AiTaskPresetConfig>({
+      id: 'preset-summary', taskType: _taskType, name: '章节摘要',
+      model: stubModelConfig('m-beta'), promptTemplate: promptTemplate,
+      params: { reasoningLevel: 'medium', temperature: temperature, maxOutputTokens: maxOutputTokens }
+    });
   }
 
   deleteProvider(_providerId: string): Promise<void> {
@@ -2311,6 +2337,134 @@ export default function contractCompileTest() {
 
       vm.dispose();
       console.info('[ContractCompile] AI 配置容器护栏通过');
+    });
+
+    it('章节摘要容器可构造且读配置/改草稿/保存对齐上游', 0, async () => {
+      // 上游 `AiSummaryConfigViewModel.kt`（107 行）：
+      //   init 读 `SUMMARIZE_CHAPTER` 预设 → promptTemplate / temperature / maxOutputTokens；
+      //   读不到就落内置默认提示词 + DEFAULT_TEMPERATURE + 0，并置 initialized；
+      //   七个 Intent 只改内存（OpenPromptDialog 记草稿、UpdateDialogPrompt 改草稿、
+      //   UpdatePrompt 提交并关面板、CloseDialog 只关、ResetPrompt 回默认并发一条提示）；
+      //   Save 走网关，成功用返回值回填后连发「已保存」+「返回」两个 Effect。
+      const gateway = new AiProfileGatewayStub();
+
+      // 契约层：默认值与工厂。
+      const empty = emptyAiSummaryConfigUiState();
+      expect(empty.loading).assertTrue();
+      expect(empty.temperature).assertEqual(0.7);
+      expect(empty.maxOutputTokens).assertEqual(0);
+      expect(empty.initialized).assertFalse();
+      expect(empty.activeDialog === undefined).assertTrue();
+      expect(aiSummaryConfigIntentUpdatePrompt('p').textValue).assertEqual('p');
+      expect(aiSummaryConfigIntentUpdatePrompt('p').kind).assertEqual('UpdatePrompt');
+
+      // 没有配置：落默认值 + initialized，且不发任何 Effect（上游成功分支没有 Effect）。
+      const vm = new AiSummaryConfigViewModel(gateway);
+      const effects: AiSummaryConfigEffect[] = [];
+      let latest: AiSummaryConfigUiState = emptyAiSummaryConfigUiState();
+      vm.bindStateSink((state: AiSummaryConfigUiState): void => {
+        latest = state;
+      });
+      vm.bindEffectSink((effect: AiSummaryConfigEffect): void => {
+        effects.push(effect);
+      });
+      vm.initialize();
+      await waitUntil((): Promise<boolean> => Promise.resolve(latest.initialized));
+      expect(latest.loading).assertFalse();
+      expect(latest.maxOutputTokens).assertEqual(0);
+      expect(latest.promptTemplate.length > 0).assertTrue();
+      expect(effects.length).assertEqual(0);
+
+      // 有配置：三个值都从预设读出来（含 params 里的两项）。
+      gateway.summaryPreset = {
+        id: 'preset-summary', taskType: AI_TASK_SUMMARIZE_CHAPTER, name: '章节摘要',
+        model: stubModelConfig('m-beta'), promptTemplate: '自定义摘要提示词',
+        params: { reasoningLevel: 'medium', temperature: 1.25, maxOutputTokens: 2048 }
+      };
+      const vm2 = new AiSummaryConfigViewModel(gateway);
+      let latest2: AiSummaryConfigUiState = emptyAiSummaryConfigUiState();
+      vm2.bindStateSink((state: AiSummaryConfigUiState): void => {
+        latest2 = state;
+      });
+      vm2.initialize();
+      await waitUntil((): Promise<boolean> => Promise.resolve(latest2.initialized));
+      expect(latest2.promptTemplate).assertEqual('自定义摘要提示词');
+      expect(latest2.temperature).assertEqual(1.25);
+      expect(latest2.maxOutputTokens).assertEqual(2048);
+      expect(latest2.defaultPrompt).assertEqual(AI_PROMPT_DEFAULT_CHAPTER_SUMMARY);
+
+      // 打开对话框 → 草稿 = 当前提示词；改草稿不改正式值。
+      vm2.onIntent(aiSummaryConfigIntentOpenPromptDialog(latest2.promptTemplate));
+      await waitUntil((): Promise<boolean> => {
+        const dialog = latest2.activeDialog;
+        return Promise.resolve(dialog !== undefined);
+      });
+      expect(latest2.promptTemplate).assertEqual('自定义摘要提示词');
+      const opened = latest2.activeDialog;
+      expect(opened === undefined ? '' : opened.currentPrompt).assertEqual('自定义摘要提示词');
+      vm2.onIntent(aiSummaryConfigIntentUpdateDialogPrompt('草稿里的新提示词'));
+      await waitUntil((): Promise<boolean> => {
+        const dialog = latest2.activeDialog;
+        return Promise.resolve(dialog !== undefined && dialog.currentPrompt === '草稿里的新提示词');
+      });
+      // 上游 `UpdateDialogPrompt` 只改对话框里的副本，正式提示词仍是旧值。
+      expect(latest2.promptTemplate).assertEqual('自定义摘要提示词');
+
+      // 确认 → 草稿成为正式值，同时面板关闭。
+      vm2.onIntent(aiSummaryConfigIntentUpdatePrompt('草稿里的新提示词'));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(latest2.promptTemplate === '草稿里的新提示词' &&
+          latest2.activeDialog === undefined);
+      });
+      expect(latest2.promptTemplate).assertEqual('草稿里的新提示词');
+
+      // 参数两项直接改内存。
+      vm2.onIntent(aiSummaryConfigIntentUpdateTemperature(0.3));
+      vm2.onIntent(aiSummaryConfigIntentUpdateMaxOutputTokens(4096));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(latest2.temperature === 0.3 && latest2.maxOutputTokens === 4096);
+      });
+      expect(latest2.temperature).assertEqual(0.3);
+      expect(latest2.maxOutputTokens).assertEqual(4096);
+
+      // ResetPrompt：提示词回内置默认 + 一条「已恢复默认」提示。
+      vm2.onIntent(aiSummaryConfigIntentResetPrompt());
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(latest2.promptTemplate === AI_PROMPT_DEFAULT_CHAPTER_SUMMARY);
+      });
+      expect(latest2.promptTemplate).assertEqual(AI_PROMPT_DEFAULT_CHAPTER_SUMMARY);
+
+      // Save：网关收到当前三项，成功后回填 + 连发两条 Effect（已保存、返回）。
+      const effects2: AiSummaryConfigEffect[] = [];
+      vm2.bindEffectSink((effect: AiSummaryConfigEffect): void => {
+        effects2.push(effect);
+      });
+      vm2.onIntent(aiSummaryConfigIntentSave());
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects2.length >= 2));
+      expect(gateway.savedPromptTemplate).assertEqual(AI_PROMPT_DEFAULT_CHAPTER_SUMMARY);
+      expect(gateway.savedTemperature).assertEqual(0.3);
+      expect(gateway.savedMaxOutputTokens).assertEqual(4096);
+      expect(effects2[0].kind).assertEqual('ShowMessage');
+      expect(effects2[0].message).assertEqual('章节摘要配置已保存');
+      expect(effects2[1].kind).assertEqual('NavigateBack');
+
+      // 保存失败：只发一条提示，不返回。
+      gateway.failSaveTaskPreset = true;
+      vm2.onIntent(aiSummaryConfigIntentSave());
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects2.length >= 3));
+      expect(effects2[2].message).assertEqual('摘要保存被拒绝');
+      expect(effects2.length).assertEqual(3);
+
+      // CloseDialog 只关面板。
+      vm2.onIntent(aiSummaryConfigIntentOpenPromptDialog('x'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(latest2.activeDialog !== undefined));
+      vm2.onIntent(aiSummaryConfigIntentCloseDialog());
+      await waitUntil((): Promise<boolean> => Promise.resolve(latest2.activeDialog === undefined));
+      expect(latest2.activeDialog === undefined).assertTrue();
+
+      vm.dispose();
+      vm2.dispose();
+      console.info('[ContractCompile] 章节摘要容器护栏通过');
     });
 
     it('RSS 源调试容器可构造且分类切分/示例枚举对齐上游', 0, async () => {

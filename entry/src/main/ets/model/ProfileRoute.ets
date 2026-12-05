@@ -49,6 +49,8 @@ export enum ProfileRoute {
   APP_AI_SETTINGS = 'appAiSettings',
   /** AI 服务商配置页（上游 AiProviderEditRouteScreen）。 */
   AI_PROVIDER_EDIT = 'aiProviderEdit',
+  /** 章节摘要配置页（上游 MainRouteAiSummaryConfig -> AiSummaryConfigRouteScreen）。 */
+  APP_AI_SUMMARY_CONFIG = 'appAiSummaryConfig',
   APP_TRANSLATION_SETTINGS = 'appTranslationSettings',
   APP_PRIVACY_SETTINGS = 'appPrivacySettings',
   APP_LAB_SETTINGS = 'appLabSettings',
