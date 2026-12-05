@@ -215,6 +215,9 @@ import {
   DEFAULT_HOME_PAGE_DEFAULT,
   LABEL_VISIBILITY_DEFAULT,
   MAIN_NAVIGATION_ORDER_DEFAULT,
+  MAIN_PANE_MIN_WIDTH,
+  RAIL_COLLAPSED_WIDTH,
+  RAIL_EXPANDED_WIDTH,
   joinMainNavigation,
   mainNavigationLabel,
   moveNavigationDown,
@@ -292,6 +295,11 @@ import {
   TranslationConfigIntent, TranslationConfigUiState, emptyTranslationConfigUiState
 } from '../domain/contract/TranslationConfigContract';
 import { TranslationConfigViewModel } from '../viewmodel/TranslationConfigViewModel';
+// 批6：主壳容器（上游 `MainViewModel.kt`）。侧栏展开态、偏好点击转发都由它承接。
+import {
+  MainEffect, MainUiIntent, MainUiState, emptyMainUiState, mainUiIntentSetNavigationRailExpanded
+} from '../domain/contract/MainContract';
+import { MainUiStateModel, MainViewModel } from '../viewmodel/MainViewModel';
 import { sharePlainText } from '../lib/SystemShare';
 import { appThemeToPaletteIndex } from '../di/gateway/ThemeSettingsGatewayImpl';
 import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
@@ -466,6 +474,9 @@ struct Index {
    */
   @State readerGateUiState: PrivateReadGateUiState = emptyPrivateReadGateUiState();
   private readerGateModel: PrivateReadGateViewModel | undefined = undefined;
+  /** 主壳容器状态（上游 `MainViewModel.kt`）；侧栏展开态由它写回 `themeNavExtended`。 */
+  @State mainUiState: MainUiState = emptyMainUiState();
+  private mainModel: MainViewModel | undefined = undefined;
   /** 锁定态只自动弹一次验证（上游 `autoUnlockLaunched`）；离开阅读器时复位。 */
   @State readerAutoUnlockLaunched: boolean = false;
   @State readerPasswordInput: string = '';
@@ -1187,6 +1198,12 @@ struct Index {
   /** 导航标签模式；上游 `AppShellSettings.kt:19 labelVisibilityMode`。 */
   @State themeLabelVisibilityMode: string = LABEL_VISIBILITY_DEFAULT;
   /**
+   * 侧栏是否展开；上游 `AppShellSettings.kt:19 navExtended`。
+   * 由主壳容器 `MainViewModel` 写（`MainScreen.kt:283-295` 的 `SetNavigationRailExpanded`），
+   * 展开态宽度 220vp、折叠态 96vp，见 `MainActivity.kt:517-523`。
+   */
+  @State themeNavExtended: boolean = false;
+  /**
    * 平板界面导航方式（auto/always/landscape/off），上游 `PreferKey.kt:363 tabletInterface`。
    * 判据在 `data/MainNavigationSettings.ets` 的 `shouldUseNavigationRail()`。
    */
@@ -1517,6 +1534,26 @@ struct Index {
           appContainer().book,
         );
       }
+    }
+    // 主壳容器：上游 `MainViewModel.kt`（`koinViewModel<MainViewModel>()` 挂在 MainScreen）。
+    // 它只做三件事：把 `appShellSettings` + `themeSettings` 合成导航壳状态、转发偏好点击、
+    // 启动时清一次不在书架的书。侧栏展开态写回 `themeNavExtended` 供 `NavigationRail()` 用。
+    if (this.mainModel === undefined) {
+      const shell = new MainViewModel();
+      shell.bindStateSink((state: MainUiState): void => {
+        this.mainUiState = state;
+        this.themeNavExtended = state.navExtended;
+      });
+      shell.bindEffectSink((effect: MainEffect): void => {
+        this.onMainEffect(effect);
+      });
+      this.mainModel = shell;
+      shell.initialize(
+        appContainer().appShellSettingsGateway,
+        appContainer().themeSettingsGateway,
+        appContainer().appStartupMaintenance,
+        appContainer().webDavBackup,
+      );
     }
     // 书源脚本的两种交互请求（跳转确认 / 图片验证码）在这里接上：引擎侧
     // `SourceEngineHost.userInteraction()` 没有界面上下文，只能由本页这个有 UI 的宿主承接。
@@ -1897,6 +1934,12 @@ struct Index {
     if (gateModel !== undefined) {
       gateModel.dispose();
       this.readerGateModel = undefined;
+    }
+    // 主壳容器同理（上游随 `viewModelScope` 一起取消）。
+    const shellModel = this.mainModel;
+    if (shellModel !== undefined) {
+      shellModel.dispose();
+      this.mainModel = undefined;
     }
     // 页面销毁时摘掉交互监听，避免引擎回调打到已失效的 this。
     SourceInteractionHost.setListener(null);
@@ -4578,7 +4621,7 @@ struct Index {
         navIconMySelected: this.themeNavIconMySelected,
         launcherIconId: this.themeLauncherIconId,
         composeEngine: themeBase.composeEngine,
-        navExtended: themeBase.navExtended,
+        navExtended: this.themeNavExtended,
         customTheme: this.themeCustomColors
       },
       themeMode: this.themeMode
@@ -4631,6 +4674,7 @@ struct Index {
     this.themeDefaultHomePage = theme.defaultHomePage;
     this.themeMainNavigationOrder = theme.mainNavigationOrder;
     this.themeLabelVisibilityMode = theme.labelVisibilityMode;
+    this.themeNavExtended = theme.navExtended;
     this.themeTabletInterface = theme.tabletInterface;
     this.themeMultiPaneMode = theme.multiPaneMode;
     this.themePredictiveBack = theme.predictiveBack;
@@ -4678,6 +4722,10 @@ struct Index {
     } else {
       await this.applyThemeMode(context, theme.themeMode, theme.paletteIndex, false);
     }
+    // 主壳容器在 `aboutToAppear` 就 `initialize()` 过一次，那时主题还没读完，
+    // 它拼出来的 `navExtended` 是默认 false。上游靠 `combine(...)` 的 Flow 在写盘后重发；
+    // 本地是现拼快照，主题读完必须补一次重取，否则「点折叠」会因容器认为已是 false 而早退。
+    this.mainModel?.refresh();
   }
 
   /** 主题设置页字体大小回调。上游 `ThemeConfigScreen.kt:309-320` 的 `SetFontScale`。 */
@@ -4934,6 +4982,50 @@ struct Index {
   @Builder
   private NavigationRail() {
     Column() {
+      // header：上游 `MainScreen.kt:379-410` 的 `WideNavigationRail(header = Column { MediumTonalButton(...) ; Spacer(8.dp) ; ExtendedFloatingActionButton(...) })`。
+      // 折叠按钮点一下翻转展开态，展开时图标换成 MenuOpen、描述换成「折叠」；搜索按钮展开态带文字。
+      Row() {
+        Row() {
+          AppGlyph({
+            name: this.themeNavExtended ? 'menuOpen' : 'menu',
+            tint: this.themeColorTextPrimary,
+            glyphSize: 24
+          })
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(20)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.themeColorSurfaceElevated)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+        .accessibilityText(this.themeNavExtended ? '折叠' : '展开')
+        .onClick(() => this.mainModel?.onIntent(mainUiIntentSetNavigationRailExpanded(!this.themeNavExtended)))
+      }
+      .width('100%')
+      .padding({ left: this.themeNavExtended ? 24 : 4, right: 4 })
+      .justifyContent(this.themeNavExtended ? FlexAlign.Start : FlexAlign.Center)
+
+      Row() {
+        AppGlyph({ name: 'search', tint: this.themeColorTextPrimary, glyphSize: 22 })
+        if (this.themeNavExtended) {
+          Text('搜索')
+            .fontSize(BODY_SMALL)
+            .fontColor(this.themeColorTextPrimary)
+            .margin({ left: 10 })
+        }
+      }
+      .width(this.themeNavExtended ? undefined : 40)
+      .height(40)
+      .padding({ left: this.themeNavExtended ? 14 : 0, right: this.themeNavExtended ? 14 : 0 })
+      .margin({ top: 8 })
+      .borderRadius(20)
+      .justifyContent(this.themeNavExtended ? FlexAlign.Start : FlexAlign.Center)
+      .backgroundColor(this.themeColorSurfaceElevated)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+      .accessibilityText('搜索')
+      .onClick(() => this.openSearch())
+      .alignSelf(this.themeNavExtended ? ItemAlign.Start : ItemAlign.Center)
+
       ForEach(this.visibleNavigationRoutes(), (navRoute: string) => {
         Row() {
           if (this.navigationTabIconPath(navRoute).length > 0) {
@@ -4975,7 +5067,7 @@ struct Index {
         .onClick(() => this.selectTab(this.navigationRouteTabIndex(navRoute)))
       }, (navRoute: string) => navRoute)
     }
-    .width(88)
+    .width(this.themeNavExtended ? RAIL_EXPANDED_WIDTH : RAIL_COLLAPSED_WIDTH)
     .height('100%')
     // 顶部让出状态栏：侧栏贴着窗口左边，标题栏的内边距不会传给这里。
     .padding({ top: 12 + (AppStorage.get<number>(APP_TOP_INSET) ?? 0), left: 4, right: 4 })
@@ -4985,9 +5077,18 @@ struct Index {
   /**
    * 是否走平板侧栏。判据与阈值全部在 `data/MainNavigationSettings.ets`，
    * 这里只负责把当前窗口尺寸与设置值喂进去（上游同一处判定，见 `AppAdaptiveNavigation.kt:33-53`）。
+   *
+   * 上游 `MainActivity.kt:525` 还有一道空间闸：`useRail = requestedUseRail &&
+   * navigationRegion.width >= MainPaneMinWidth + navigationRailWidth`，侧栏吃掉宽度后
+   * 内容区不足 `MainPaneMinWidth`（`MainAdaptiveLayout.kt:28` = 360vp）就退回单栏。
+   * 本地 `navigatorWidthVp` 是整窗宽，正好对上游的 `navigationRegion.width`。
    */
   private shouldUseRail(): boolean {
-    return shouldUseNavigationRail(this.themeTabletInterface, this.navigatorWidthVp, this.navigatorHeightVp);
+    if (!shouldUseNavigationRail(this.themeTabletInterface, this.navigatorWidthVp, this.navigatorHeightVp)) {
+      return false;
+    }
+    const railWidth = this.themeNavExtended ? RAIL_EXPANDED_WIDTH : RAIL_COLLAPSED_WIDTH;
+    return this.navigatorWidthVp >= MAIN_PANE_MIN_WIDTH + railWidth;
   }
 
   /**
@@ -5873,9 +5974,12 @@ struct Index {
       navIconMySelected: this.themeNavIconMySelected,
       launcherIconId: this.themeLauncherIconId,
       composeEngine: themeBase.composeEngine,
-      navExtended: themeBase.navExtended,
+      navExtended: this.themeNavExtended,
       customTheme: this.themeCustomColors
     });
+    // 上游 `appShellSettingsGateway.settings` 是 Flow，`combine` 会在写盘后自动重发；
+    // 本地是现拼快照，写盘后必须显式让主壳容器重取一次，否则 `navExtended` 改了不生效。
+    this.mainModel?.refresh();
   }
 
   /** 当前卡片外观快照，供 `ThemeCardStyle` 的解析函数使用。 */
@@ -16817,6 +16921,48 @@ private canWriteInto(dir: string): boolean {
   }
   private exitApplication(): void {
     EventBus.post(APP_EXIT_REQUEST, true);
+  }
+
+  /**
+   * 主壳容器的 Effect 落点，对齐上游 `MainScreen.kt:188-206`：
+   * `OpenUrl` → 系统浏览器、`CopyUrl` → 剪贴板、`ExitApp` → 退出、三个 Navigate* → 对应页。
+   * 上游的 `StartActivity(destination)` 是拉起 Android Activity，鸿蒙没有等价物，
+   * 本地这条 Effect 不产生动作（`PrefClickEvent.StartActivity` 在本地也没有发出方）。
+   */
+  private onMainEffect(effect: MainEffect): void {
+    if (effect.kind === 'OpenUrl') {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      WantLauncher.openUrl(context, effect.textValue).then((opened: boolean): void => {
+        if (!opened) {
+          this.showUnavailableAction('没有可打开该链接的应用');
+        }
+      });
+      return;
+    }
+    if (effect.kind === 'CopyUrl') {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, effect.textValue);
+      pasteboard.getSystemPasteboard().setData(data).then(() => {
+        this.showUnavailableAction('已复制');
+      }).catch(() => {
+        this.showUnavailableAction('复制失败');
+      });
+      return;
+    }
+    if (effect.kind === 'ExitApp') {
+      this.exitApplication();
+      return;
+    }
+    if (effect.kind === 'NavigateToReadRecord') {
+      this.openProfileDetail(ProfileRoute.READ_RECORD_OVERVIEW);
+      return;
+    }
+    if (effect.kind === 'NavigateToHighlightTagRule') {
+      this.openProfileDetail(ProfileRoute.HIGHLIGHT_TAG_RULES);
+      return;
+    }
+    if (effect.kind === 'NavigateToAbout') {
+      this.openProfileDetail(ProfileRoute.ABOUT);
+    }
   }
   private showUnavailableAction(message: string): void {
     try {

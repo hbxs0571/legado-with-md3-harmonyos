@@ -27,6 +27,18 @@ export const MAIN_NAVIGATION_ORDER_DEFAULT: string = 'home,bookshelf,explore,rss
 /** 默认主页面，对齐上游 `defaultHomePage` 的默认值。 */
 export const DEFAULT_HOME_PAGE_DEFAULT: string = 'bookshelf';
 
+/**
+ * 内容区最小宽度，对齐上游 `ui/main/MainAdaptiveLayout.kt:28` 的 `MainPaneMinWidth = 360f`。
+ * 侧栏吃掉宽度后剩余不足这个值就退回单栏（`MainActivity.kt:525`）。
+ */
+export const MAIN_PANE_MIN_WIDTH: number = 360;
+
+/** 侧栏折叠态宽度，对齐上游 `MainActivity.kt:521` 的 `96.dp`。 */
+export const RAIL_COLLAPSED_WIDTH: number = 96;
+
+/** 侧栏展开态宽度，对齐上游 `MainActivity.kt:521` 的 `220.dp`。 */
+export const RAIL_EXPANDED_WIDTH: number = 220;
+
 /** 导航标签模式的可选值，对齐上游 `R.array.label_vis_mode_value`。 */
 export const LABEL_VISIBILITY_VALUES: string[] = ['auto', 'selected', 'labeled', 'unlabeled'];
 
