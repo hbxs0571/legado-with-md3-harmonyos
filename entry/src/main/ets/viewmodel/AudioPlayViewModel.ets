@@ -53,8 +53,9 @@ const CREDITS_MAX_SECONDS: number = 180;
  * 解析 LRC 歌词，逐行对齐上游 `AudioPlayViewModel.kt:363-370`。
  *
  * 上游规则：每行取**最后一个**时间标签之后的文本作为歌词（一句歌词可能带多个时间标签，
- * 前面几个是同一句的重复出现时刻，上游只取最后一个标签后面的部分，即「文本只解析一次」），
- * 毫秒部分按小数位长度换算：0 位→0、1 位→×100、2 位→×10、3 位及以上→取前三位。
+ * 前面几个是同一句的重复出现时刻，文本只在最后一个标签之后切一次），然后为**每个**标签
+ * 各生成一条记录 —— 即 `[00:01.00][00:31.00]重复句` 产出两条。毫秒部分按小数位长度换算：
+ * 0 位→0、1 位→×100、2 位→×10、3 位及以上→取前三位。
  * 最后按时间升序排序（上游 `sortedBy { it.timestampMs }`）。
  */
 export function parseAudioLyrics(lyric: string | undefined): AudioLyricLine[] {
@@ -69,29 +70,38 @@ export function parseAudioLyrics(lyric: string | undefined): AudioLyricLine[] {
       continue;
     }
     LYRIC_TIME_PATTERN.lastIndex = 0;
-    let lastMatch: RegExpExecArray | null = null;
+    // 上游 `parseAudioLyrics` 先收集本行全部时间标签，再用**最后一个**标签的末尾切出歌词文本，
+    // 然后为**每个**标签各生成一条记录（`matches.asSequence().mapNotNull`）——一句带多个标签
+    // 就是同一句在多个时刻重复出现，不是只保留最后一次。这里必须同样处理。
+    const matches: RegExpExecArray[] = [];
     let match: RegExpExecArray | null = LYRIC_TIME_PATTERN.exec(line);
     while (match !== null) {
-      lastMatch = match;
+      matches.push(match);
       match = LYRIC_TIME_PATTERN.exec(line);
     }
-    if (lastMatch === null) {
+    if (matches.length === 0) {
       continue;
     }
-    const minutes: number = parseInt(lastMatch[1], 10);
-    const seconds: number = parseInt(lastMatch[2], 10);
-    const fraction: string = lastMatch[3] ?? '';
-    let millis: number = 0;
-    if (fraction.length === 1) {
-      millis = parseInt(fraction, 10) * 100;
-    } else if (fraction.length === 2) {
-      millis = parseInt(fraction, 10) * 10;
-    } else if (fraction.length >= 3) {
-      millis = parseInt(fraction.substring(0, 3), 10);
-    }
+    const lastMatch: RegExpExecArray = matches[matches.length - 1];
     const textStart: number = lastMatch.index + lastMatch[0].length;
     const text: string = line.substring(textStart).trim();
-    result.push({ timestampMs: (minutes * 60 + seconds) * 1000 + millis, text: text });
+    if (text.length === 0) {
+      continue;
+    }
+    for (const one of matches) {
+      const minutes: number = parseInt(one[1], 10);
+      const seconds: number = parseInt(one[2], 10);
+      const fraction: string = one[3] ?? '';
+      let millis: number = 0;
+      if (fraction.length === 1) {
+        millis = parseInt(fraction, 10) * 100;
+      } else if (fraction.length === 2) {
+        millis = parseInt(fraction, 10) * 10;
+      } else if (fraction.length >= 3) {
+        millis = parseInt(fraction.substring(0, 3), 10);
+      }
+      result.push({ timestampMs: (minutes * 60 + seconds) * 1000 + millis, text: text });
+    }
   }
   result.sort((a: AudioLyricLine, b: AudioLyricLine): number => a.timestampMs - b.timestampMs);
   return result;

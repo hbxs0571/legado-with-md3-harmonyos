@@ -76,13 +76,16 @@ export const AI_REASONING_LEVEL_OFF_STORAGE: string = 'off';
 // 翻译章节状态（上游 `model/translation/TranslationChapterState.kt:15`，本地无对应物）
 // ---------------------------------------------------------------------------
 
-/** 单章翻译状态。取值与上游枚举声明顺序一致。 */
+/**
+ * 单章翻译状态。上游 `TranslationChapterState.kt:15` 是无值枚举，Kotlin 按声明顺序取 0..4，
+ * 这里必须用数字枚举保持同序（`TranslationManager` 把它当任务键的一部分比较，字符串值无法与之对齐）。
+ */
 export enum TranslationChapterStatus {
-  Idle = 'idle',
-  Translating = 'translating',
-  Thinking = 'thinking',
-  Translated = 'translated',
-  Failed = 'failed'
+  Idle = 0,
+  Translating = 1,
+  Thinking = 2,
+  Translated = 3,
+  Failed = 4
 }
 
 // ---------------------------------------------------------------------------

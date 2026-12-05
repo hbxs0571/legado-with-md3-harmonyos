@@ -12565,17 +12565,6 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
-  private async setBookshelfGroupVisible(groupId: number, visible: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      await appContainer().bookGroup.setVisible(context, groupId, visible);
-      this.bookGroups = appContainer().bookGroup.getAll();
-    } catch (_) {
-      this.showUnavailableAction('分组显示状态保存失败');
-    }
-  }
-
   /** 启动时读私密设置（批6）。解锁态本来就不落盘，load 出来恒为锁定。 */
   private async restoreBookInfoSettings(context: Context): Promise<void> {
     this.bookInfoDeleteAlert = (await appContainer().bookInfoSettings.load(context)).deleteAlert;
@@ -13028,18 +13017,6 @@ private canWriteInto(dir: string): boolean {
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '选择分组封面失败');
       return '';
-    }
-  }
-
-  /** 拖拽后重排分组顺序。 */
-  private async moveBookshelfGroup(fromId: number, toId: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      await appContainer().bookGroup.move(context, fromId, toId);
-      this.bookGroups = appContainer().bookGroup.getAll();
-    } catch (_) {
-      this.showUnavailableAction('分组排序保存失败');
     }
   }
 
@@ -17032,11 +17009,9 @@ private canWriteInto(dir: string): boolean {
           onSaveLayout: (settings: BookshelfLayoutSettings) => this.saveBookshelfLayout(settings),
           onAddGroup: (name: string) => this.addBookshelfGroup(name),
           onRenameGroup: (id: number, name: string) => this.renameBookshelfGroup(id, name),
-          onSetGroupVisible: (id: number, visible: boolean) => this.setBookshelfGroupVisible(id, visible),
           onAddGroupDraft: (draft: BookGroupDraft) => this.addBookshelfGroupDraft(draft),
           onChooseGroupCover: (id: number) => this.chooseBookshelfGroupCover(id),
           onChooseGroupCoverDraft: () => this.chooseBookshelfGroupCoverDraft(),
-          onMoveGroup: (fromId: number, toId: number) => this.moveBookshelfGroup(fromId, toId),
           // 书架卡片把共享元素键一起传出来（上游 BookshelfScreen.kt:1778 → MainNavGraph.kt:976）。
           onOpenBook: (book: Book, sharedCoverKey: string) => this.openBook(book, sharedCoverKey),
           onOpenBookInfo: (book: Book) => this.openBookInfo(book),

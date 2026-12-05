@@ -27,6 +27,10 @@ import {
   emptyGroupEditorUiState,
   groupEditorIntentSetCover
 } from '../domain/contract/GroupEditorContract';
+// 批6：分组显隐与拖拽排序走 `GroupViewModel`（上游 `GroupViewModel.kt` 的 `upGroup`，
+// 由 `GroupManageSheet.kt:242` 拖拽结束、`:248` 切显隐两处驱动）。
+import { GroupUiStateModel, GroupViewModel } from '../viewmodel/GroupViewModel';
+import { GroupEffect, GroupIntent, groupIntentQueryTagRule, groupIntentUpGroup } from '../domain/contract/GroupContract';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppTopBar, TopBarButton } from '../components/TopBar';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
@@ -323,6 +327,10 @@ export struct BookshelfPage {
   @State groupEditorState: GroupEditorUiState = emptyGroupEditorUiState();
   /** 批5：分组编辑容器，`aboutToAppear` 建、`aboutToDisappear` 释放。 */
   private groupEditorModel: GroupEditorViewModel | undefined = undefined;
+  /** 批6：分组管理容器状态（显隐 / 排序 / 标签规则查询），由 `GroupViewModel` 推送。 */
+  @State groupUiState: GroupUiStateModel = new GroupUiStateModel();
+  /** 批6：分组管理容器，`aboutToAppear` 建、`aboutToDisappear` 释放。 */
+  private groupModel: GroupViewModel | undefined = undefined;
   @State showSearch: boolean = false;
   @State @Watch('onBookshelfDataDirty') searchQuery: string = '';
   @State collapsedHeader: boolean = false;
@@ -494,15 +502,12 @@ export struct BookshelfPage {
   onPullRefresh: (groupName: string) => Promise<void> = async (_groupName: string) => {};
   onAddGroup: (name: string) => void = (_name: string) => {};
   onRenameGroup: (id: number, name: string) => void = (_id: number, _name: string) => {};
-  onSetGroupVisible: (id: number, visible: boolean) => void = (_id: number, _visible: boolean) => {};
   /** 按完整草稿新建分组，供 AI 自动分组提交。 */
   onAddGroupDraft: (draft: BookGroupDraft) => Promise<void> = async (_draft: BookGroupDraft) => {};
   /** 选择分组封面，返回新的封面路径；用户取消时返回空串。 */
   onChooseGroupCover: (id: number) => Promise<string> = async (_id: number) => '';
   /** 为「尚未保存」的分组选封面：只复制副本并返回路径，不写分组表（上游 coverPath 草稿态）。 */
   onChooseGroupCoverDraft: () => Promise<string> = async () => '';
-  /** 把分组拖到另一个分组的位置。 */
-  onMoveGroup: (fromId: number, toId: number) => Promise<void> = async (_fromId: number, _toId: number) => {};
   /** 保存书架布局设置。 */
   onSaveLayout: (settings: BookshelfLayoutSettings) => Promise<void> =
     async (_settings: BookshelfLayoutSettings) => {};
@@ -597,6 +602,8 @@ export struct BookshelfPage {
     this.onBookshelfDataDirty();
     // 批5：分组编辑容器在页面出现时建好并绑两个 sink。
     this.bindGroupEditorModel();
+    // 批6：分组管理容器同理。
+    this.bindGroupModel();
     // 初始值就是「加载中」时 @Watch 不会触发，这里补一次。
     if (this.bookshelfLoading) { this.titleCharMode = true; }
   }
@@ -610,6 +617,58 @@ export struct BookshelfPage {
       this.groupEditorModel.dispose();
       this.groupEditorModel = undefined;
     }
+    if (this.groupModel !== undefined) {
+      this.groupModel.dispose();
+      this.groupModel = undefined;
+    }
+  }
+
+  /**
+   * 批6：建分组管理容器并绑两个 sink。
+   *
+   * 上游 `GroupManageSheet.kt:81` 用 `koinViewModel()` 取 `GroupViewModel`，页面级一个容器即可。
+   * 它不管分组列表（列表来自 `bookshelfViewModel.allGroupsFlow`，本地是宿主的 `bookGroups`），
+   * 只负责写：`upGroup` 改写行、`getTagGroupRule` 查标签规则。
+   */
+  private bindGroupModel(): void {
+    if (this.groupModel !== undefined) { return; }
+    const model = new GroupViewModel(
+      appContainer().bookGroupMutationGateway, appContainer().bookGroup, appContainer().tagGroupRule);
+    model.bindStateSink((state: GroupUiStateModel): void => {
+      this.groupUiState = state;
+    });
+    model.bindEffectSink((effect: GroupEffect): void => {
+      this.onGroupEffect(effect);
+    });
+    this.groupModel = model;
+  }
+
+  /** 批6：分组管理容器结果五支（对应上游 `finally` / `onError` 回调落点）。 */
+  private onGroupEffect(effect: GroupEffect): void {
+    switch (effect.kind) {
+      case 'Saved':
+      case 'Removed':
+      case 'CoverCleared':
+        // 写成功：分组表已落库，宿主状态要重读才会把新顺序/新显隐推下来
+        // （等价上游 `BookGroupRepository.flowAll()` 自动回流）。
+        this.onReloadGroups();
+        return;
+      case 'TagRule':
+        return;
+      case 'Message':
+        this.onUnavailableAction(effect.message);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** 批6：把分组管理动作转给容器。 */
+  private onGroupIntent(intent: GroupIntent): void {
+    const model = this.groupModel;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    model.onIntent(context, intent);
   }
 
   /**
@@ -1945,6 +2004,34 @@ export struct BookshelfPage {
     return `${group.groupId}_${group.groupName}_${group.show ? 1 : 0}_${group.order}_${group.bookSort}_${group.isPrivate ? 1 : 0}_${group.cover ?? ''}`;
   }
 
+  /** 上游 `group.copy(show = it)`：只换显隐，其余字段原样（`GroupManageSheet.kt:248`）。 */
+  private withGroupShow(group: BookGroup, show: boolean): BookGroup {
+    return {
+      groupId: group.groupId,
+      groupName: group.groupName,
+      order: group.order,
+      show: show,
+      enableRefresh: group.enableRefresh,
+      bookSort: group.bookSort,
+      isPrivate: group.isPrivate,
+      cover: group.cover
+    };
+  }
+
+  /** 上游 `group.copy(order = index)`：拖拽结束后按新位置整批重编 order（`GroupManageSheet.kt:126`）。 */
+  private withGroupOrder(group: BookGroup, order: number): BookGroup {
+    return {
+      groupId: group.groupId,
+      groupName: group.groupName,
+      order: order,
+      show: group.show,
+      enableRefresh: group.enableRefresh,
+      bookSort: group.bookSort,
+      isPrivate: group.isPrivate,
+      cover: group.cover
+    };
+  }
+
   /** 打开分组编辑面板；草稿态由 `GroupEditorViewModel.loadDraft` 灌（上游 `remember(group)`）。 */
   private openGroupEditor(group: BookGroup | undefined): void {
     this.editingGroup = group;
@@ -1956,7 +2043,7 @@ export struct BookshelfPage {
     const model = this.groupEditorModel;
     const context = this.getUIContext().getHostContext();
     if (model !== undefined && context !== undefined) {
-      void model.loadDraft(context, group);
+      model.loadDraft(context, group);
     }
   }
 
@@ -2915,7 +3002,9 @@ export struct BookshelfPage {
                   UiSwitchControl({
                     checked: group.show,
                     onChange: (visible: boolean) => {
-                      this.onSetGroupVisible(group.groupId, visible);
+                      // 上游 GroupManageSheet.kt:248 `onEnabledChange = { viewModel.upGroup(group.copy(show = it)) }`：
+                      // 单行改写，走 GroupViewModel 的 upGroup（本地补在 BookGroupRepository.update）。
+                      this.onGroupIntent(groupIntentUpGroup([this.withGroupShow(group, visible)]));
                       if (!visible && this.selectedFilter === group.groupName) { this.selectedFilter = '全部'; }
                     }
                   })
@@ -2951,12 +3040,16 @@ export struct BookshelfPage {
             }
           }, (group: BookGroup) => this.groupCardKey(group))
             .onMove((from: number, to: number) => {
-              // 网格里第一格是内置的「本地未分组」，不参与排序；
-              // 所以按同一份列表取，涉及内置行的拖动直接忽略。
+              // 上游 GroupManageSheet.kt:118-127 + :123-130：拖拽结束（isAnyItemDragging 变假）时
+              // 把整份 listData 重排后 `mapIndexed { index, group -> group.copy(order = index) }`
+              // 整批 `viewModel.upGroup(*...)`。本地照此：先按 from/to 挪一格，再整批重编 order。
               const managed = this.getManageGroups();
               if (from < 0 || to < 0 || from >= managed.length || to >= managed.length) { return; }
-              if (this.isBuiltinGroup(managed[from]) || this.isBuiltinGroup(managed[to])) { return; }
-              this.onMoveGroup(managed[from].groupId, managed[to].groupId);
+              const reordered = managed.slice();
+              const moved = reordered.splice(from, 1);
+              reordered.splice(to, 0, moved[0]);
+              this.onGroupIntent(groupIntentUpGroup(reordered.map((group: BookGroup, index: number) =>
+                this.withGroupOrder(group, index))));
             }, {
               // B-4：上游 GroupManageSheet.kt:322-327 在 longPressDraggableHandle 的
               // onDragStarted / onDragStopped 里发 GestureThresholdActivate / GestureEnd 两档震动。

@@ -342,6 +342,43 @@ export class BookGroupRepository {
     await this.persist(context, remaining);
   }
 
+  /**
+   * 上游 `BookGroupRepository.kt:21 update(vararg bookGroup)`：按主键整行 UPDATE，不增不删。
+   *
+   * 用于 `GroupViewModel.upGroup(vararg)`（分组拖拽后整批改 order/show 等字段）。
+   * 上游走 `bookGroupDao.update(*bookGroup)`，本地 `BookGroupDao.update` 逐行 UPDATE，
+   * 语义一致；这里写后同步刷新内存缓存，避免 `maskFromNames` 读到旧值。
+   * 与 `persist()` 的区别：`persist` 是「整表重写」，会补内置行、重编 order，用于增删；
+   * 本方法只改传入的那些行，不动其余行，也不做 normalize —— 上游 `update` 就是这个语义。
+   */
+  async update(context: Context, groups: BookGroup[]): Promise<void> {
+    if (groups.length === 0) {
+      return;
+    }
+    const rows = groups.map((group: BookGroup) => this.copyGroup(group));
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      try {
+        await BookGroupDao.update(context, rows);
+      } catch (error) {
+        // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
+        throw new Error(`分组更新失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    await operation;
+    const merged: BookGroup[] = this.groups.map((group: BookGroup) => {
+      const hit = rows.find((row: BookGroup) => row.groupId === group.groupId);
+      return hit !== undefined ? this.copyGroup(hit) : this.copyGroup(group);
+    });
+    rows.forEach((row: BookGroup) => {
+      if (!merged.some((group: BookGroup) => group.groupId === row.groupId)) {
+        merged.push(this.copyGroup(row));
+      }
+    });
+    this.groups = merged.sort((left: BookGroup, right: BookGroup) => left.order - right.order);
+    this.loaded = true;
+  }
+
   namesFromMask(mask: number): string[] {
     if (!Number.isSafeInteger(mask) || mask <= 0) { return []; }
     return this.groups

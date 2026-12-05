@@ -91,6 +91,110 @@ export class TagGroupRuleRepository {
     await TagGroupRuleDao.insert(context, rules);
   }
 
+  /**
+   * 上游 `TagGroupRuleRepository.kt:13 flowAll()`：上游是 `Flow`，本地落成一次性读取
+   * （平台没有 Room 的 Flow 对应物，调用方需要持续观察时自己重查，与 `TagGroupRuleDao` 同口径）。
+   */
+  async flowAll(context: Context): Promise<TagGroupRule[]> {
+    const rules = await TagGroupRuleDao.flowAll(context);
+    this.cachedRules = this.copyRules(rules);
+    return this.copyRules(rules);
+  }
+
+  /**
+   * 上游 `:21 insert(vararg rule)`：逐条 REPLACE 写入。
+   * 本地写后重读整表刷新缓存，避免手工维护顺序与数据库不一致。
+   */
+  async insert(context: Context, rules: TagGroupRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    await TagGroupRuleDao.insert(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `:27 delete(vararg rule)`。 */
+  async delete(context: Context, rules: TagGroupRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    await TagGroupRuleDao.delete(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /**
+   * 上游 `:33 getByGroupName(groupName)`：同组名只取一条（DAO 侧 `LIMIT 1`）。
+   * 走数据库而不是缓存 —— 缓存只在 `load()` 后非空，新建分组时可能还没读过表。
+   */
+  async getByGroupName(context: Context, groupName: string): Promise<TagGroupRule | undefined> {
+    return TagGroupRuleDao.getByGroupName(context, groupName);
+  }
+
+  /** 上游 `:37 update(vararg rule)`。 */
+  async update(context: Context, rules: TagGroupRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    await TagGroupRuleDao.update(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `:43 findById(id)`。 */
+  async findById(context: Context, id: number): Promise<TagGroupRule | undefined> {
+    return TagGroupRuleDao.getById(context, id);
+  }
+
+  /** 上游 `:47 getByIds(ids)`：空集合直接返回空表，不打数据库。 */
+  async getByIds(context: Context, ids: number[]): Promise<TagGroupRule[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    return TagGroupRuleDao.getByIds(context, ids);
+  }
+
+  /**
+   * 上游 `:52 deleteByIds(ids)`：先按 id 取行，再逐行删除。
+   * 上游写法如此（`dao.getByIds(ids)` 后 `dao.delete(*rules)`），照抄不改成 `DELETE ... IN (...)`。
+   */
+  async deleteByIds(context: Context, ids: number[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    const rules = await TagGroupRuleDao.getByIds(context, ids);
+    if (rules.length === 0) {
+      return;
+    }
+    await TagGroupRuleDao.delete(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `:58 moveOrder(rules)`：按传入顺序把 `order` 重编成 0..n-1 再整批更新。 */
+  async moveOrder(context: Context, rules: TagGroupRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    const updated: TagGroupRule[] = rules.map((rule: TagGroupRule, index: number): TagGroupRule => {
+      return { id: rule.id, pattern: rule.pattern, groupName: rule.groupName, order: index };
+    });
+    await TagGroupRuleDao.update(context, updated);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `:65 getMaxOrder()`：表为空时 DAO 返回 -1，与上游 `COALESCE(MAX(order), -1)` 一致。 */
+  async getMaxOrder(context: Context): Promise<number> {
+    return TagGroupRuleDao.maxOrder(context);
+  }
+
+  /** 写操作后重读整表刷新缓存（本地缓存存在的目的是让备份与界面能同步读）。 */
+  private async reloadCache(context: Context): Promise<void> {
+    try {
+      const rules = await TagGroupRuleDao.getAll(context);
+      this.cachedRules = this.copyRules(rules);
+    } catch (error) {
+      console.error(`标签分组规则缓存刷新失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   private copyRule(rule: TagGroupRule): TagGroupRule {
     return {
       id: rule.id,

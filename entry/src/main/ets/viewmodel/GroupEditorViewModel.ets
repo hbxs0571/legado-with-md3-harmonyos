@@ -123,24 +123,18 @@ export class GroupEditorViewModel {
   }
 
   /**
-   * 灌草稿。上游是 `remember(group)`：编辑目标一变就重灌。
+   * 灌草稿。上游是 `remember(group)`：编辑目标一变就**同步**重灌。
    *
-   * 顺带读该分组名下的标签规则（上游 `GroupManageSheet.kt:113-117` 的
-   * `LaunchedEffect(editingGroup) { viewModel.getTagGroupRule(group.groupName) }`）。
+   * 上游 `GroupEditSheet.kt` 里草稿字段（名称/排序/刷新/隐私/封面）来自 `remember(group)`，
+   * 是同步生效的；只有标签规则是另一个异步动作（`GroupManageSheet.kt:113-117` 的
+   * `LaunchedEffect(editingGroup) { viewModel.getTagGroupRule(...) }`）。
+   * 这里同样拆成两段：本方法同步灌草稿并把规则先置空，规则由 `loadTagRule` 异步回填。
+   * 早前把两件事塞进一个 async 方法，会让「编辑态」在 await 之后才生效——用户点开面板
+   * 瞬间的字段是上一次的残留。
    */
-  async loadDraft(context: Context, group: BookGroup | undefined): Promise<void> {
+  loadDraft(context: Context, group: BookGroup | undefined): void {
+    this.existingRule = undefined;
     const seeded: GroupEditorUiState = groupEditorUiStateOf(group);
-    let rule: TagGroupRule | undefined = undefined;
-    if (group !== undefined) {
-      try {
-        const all: TagGroupRule[] = await this.rules.load(context);
-        rule = all.find((item: TagGroupRule) => item.groupName === group.groupName);
-      } catch (error) {
-        // 规则读不出来只影响回填，不影响编辑其它字段。
-        AppLog.put(`[GroupEditor] 读取标签规则失败：${errorText(error)}`);
-      }
-    }
-    this.existingRule = rule;
     this.mutate((state: GroupEditorUiStateModel): void => {
       state.editingGroupId = seeded.editingGroupId;
       state.groupName = seeded.groupName;
@@ -148,18 +142,42 @@ export class GroupEditorViewModel {
       state.enableRefresh = seeded.enableRefresh;
       state.isPrivate = seeded.isPrivate;
       state.cover = seeded.cover;
-      state.ruleEnabled = rule !== undefined;
-      state.rulePattern = rule !== undefined ? rule.pattern : '';
+      state.ruleEnabled = false;
+      state.rulePattern = '';
       state.saving = false;
       state.showDisablePrivateConfirm = false;
       state.pendingDeleteGroupId = -1;
+    });
+    this.loadTagRule(context, group);
+  }
+
+  /** 读该分组名下的标签规则并回填（上游 `GroupManageSheet.kt:113-117`）。 */
+  private loadTagRule(context: Context, group: BookGroup | undefined): void {
+    if (group === undefined) {
+      return;
+    }
+    const groupName: string = group.groupName;
+    void this.rules.load(context).then((all: TagGroupRule[]): void => {
+      // 期间又换了编辑目标就不再回填，避免把旧分组的规则灌进新草稿。
+      if (this.state.groupName !== groupName) {
+        return;
+      }
+      const rule: TagGroupRule | undefined = all.find((item: TagGroupRule) => item.groupName === groupName);
+      this.existingRule = rule;
+      this.mutate((state: GroupEditorUiStateModel): void => {
+        state.ruleEnabled = rule !== undefined;
+        state.rulePattern = rule !== undefined ? rule.pattern : '';
+      });
+    }).catch((error: Error): void => {
+      // 规则读不出来只影响回填，不影响编辑其它字段。
+      AppLog.put(`[GroupEditor] 读取标签规则失败：${errorText(error)}`);
     });
   }
 
   onIntent(context: Context, intent: GroupEditorIntent): void {
     switch (intent.kind) {
       case 'LoadDraft':
-        void this.loadDraft(context, intent.group);
+        this.loadDraft(context, intent.group);
         return;
       case 'SetName':
         this.mutate((state: GroupEditorUiStateModel): void => {

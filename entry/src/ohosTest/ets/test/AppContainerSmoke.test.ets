@@ -45,7 +45,24 @@ export default function appContainerSmokeTest() {
 
     it('书签仓储能读到库里的行（不经 UI）', 0, async () => {
       const ctx = context as Context;
-      const bookmarks = await appContainer().readerBookmark.load(ctx);
+      // 不依赖设备上恰好有数据：先经仓储写入一条，再读回。空库设备上也能跑。
+      let bookmarks = await appContainer().readerBookmark.load(ctx);
+      if (bookmarks.length === 0) {
+        await appContainer().readerBookmark.save(ctx, [{
+          id: 'smoke-bookmark',
+          bookId: 'smoke-book',
+          bookName: '装配冒烟书签',
+          bookAuthor: '冒烟',
+          bookUrl: 'smoke://book',
+          chapterIndex: 0,
+          chapterName: '第一章',
+          chapterPosition: 0,
+          bookText: '冒烟正文',
+          content: '冒烟备注',
+          createdAt: Date.now()
+        }]);
+        bookmarks = await appContainer().readerBookmark.load(ctx);
+      }
       console.info(`[B2-SMOKE] 书签行数=${bookmarks.length}`);
       expect(bookmarks.length > 0).assertTrue();
       const first = bookmarks[0];
@@ -55,7 +72,23 @@ export default function appContainerSmokeTest() {
 
     it('书目仓储能读到书架（不经 UI）', 0, async () => {
       const ctx = context as Context;
-      const books = await appContainer().book.loadImportedBooks(ctx);
+      // 同上：空库先经仓储写一本本地书（contentPath 指向占位路径，满足落库条件），再读回。
+      let books = await appContainer().book.loadImportedBooks(ctx);
+      if (books.length === 0) {
+        await appContainer().book.saveImportedBooks(ctx, [{
+          id: 'smoke-book',
+          title: '装配冒烟书',
+          author: '冒烟',
+          category: '',
+          lastChapter: '',
+          progress: 0,
+          contentPath: `${ctx.filesDir}/smoke.txt`,
+          isLocal: true,
+          bookType: 'text',
+          type: 8
+        }]);
+        books = await appContainer().book.loadImportedBooks(ctx);
+      }
       console.info(`[B2-SMOKE] 书架行数=${books.length}`);
       expect(books.length > 0).assertTrue();
     });

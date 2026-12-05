@@ -250,7 +250,7 @@ export struct GroupSelectSheet {
     const model = this.groupEditorModel;
     const context = this.getUIContext().getHostContext();
     if (model !== undefined && context !== undefined) {
-      void model.loadDraft(context, group);
+      model.loadDraft(context, group);
     }
   }
 

@@ -1,4 +1,7 @@
-import { describe, it, expect } from '@ohos/hypium';
+import { describe, beforeAll, it, expect } from '@ohos/hypium';
+import { abilityDelegatorRegistry } from '@kit.TestKit';
+import { Context } from '@kit.AbilityKit';
+import { hasAppContext, setAppContext } from '../../../main/ets/di/AppContext';
 import {
   LabConfigEffect, LabConfigUiState,
   emptyLabConfigUiState, labConfigIntentSetEnabled, labConfigIntentSetEInkDisplay,
@@ -382,6 +385,21 @@ class AudioPlayCallbackStub implements AudioPlayCallback {
  */
 export default function contractCompileTest() {
   describe('契约层编译护栏', () => {
+    // 部分容器（如 OnboardingViewModel.nextPage）会写盘，测试进程里必须先把
+    // AppContext 装上，否则 appContext() 抛「AppContext 尚未初始化」。
+    // 这是护栏自身的准备工作，不是被测代码的问题。
+    beforeAll(async () => {
+      if (!hasAppContext()) {
+        const delegator = abilityDelegatorRegistry.getAbilityDelegator();
+        await delegator.startAbility({ bundleName: 'io.legado.harmony', abilityName: 'EntryAbility' });
+        await new Promise<void>((resolve: () => void): void => {
+          setTimeout(resolve, 3000);
+        });
+        const ability = await delegator.getCurrentTopAbility();
+        setAppContext(ability.context as Context);
+      }
+    });
+
     it('所有契约的默认状态工厂可调用', 0, () => {
       expect(emptyLabConfigUiState() !== undefined).assertTrue();
       expect(emptyTranslationConfigUiState() !== undefined).assertTrue();
