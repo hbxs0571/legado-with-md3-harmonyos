@@ -109,7 +109,8 @@ import {
   emptyReplaceEditUiState, replaceEditIntentSave, ActiveField
 } from '../../../main/ets/domain/contract/ReplaceEditContract';
 import {
-  interactionStateDefault, importStateIdle, IMPORT_STATE_IDLE
+  interactionStateDefault, importStateIdle, IMPORT_STATE_IDLE,
+  IMPORT_STATE_SUCCESS, IMPORT_STATE_ERROR, BaseImportUiState
 } from '../../../main/ets/domain/contract/UiStateBasics';
 import {
   emptyAboutUiState, aboutIntentCheckUpdate, aboutIntentDismissSheet, aboutIntentOpenUrl,
@@ -164,8 +165,18 @@ import {
   emptyBookVoiceCastingUiState, bookVoiceCastingIntentRefresh, CastingSubjectKind
 } from '../../../main/ets/domain/contract/BookVoiceCastingContract';
 import {
-  emptyTxtTocRuleUiState, txtTocRuleIntentSelectAll, txtTocRuleIsSearch
+  emptyTxtTocRuleUiState, txtTocRuleIntentSelectAll, txtTocRuleIsSearch,
+  txtTocRuleIntentSetSearchMode, txtTocRuleIntentUpdateSearchQuery,
+  txtTocRuleIntentClearSelection, txtTocRuleIntentInvertSelection,
+  txtTocRuleIntentSetSelection, txtTocRuleIntentToggleSelection,
+  txtTocRuleIntentDeleteSelection, txtTocRuleIntentMoveItem, txtTocRuleIntentSaveSortOrder,
+  txtTocRuleIntentSaveRule, txtTocRuleIntentSetRuleEnabled,
+  txtTocRuleIntentImportSource, txtTocRuleIntentCancelImport,
+  txtTocRuleIntentToggleImportSelection, txtTocRuleIntentToggleImportAll,
+  txtTocRuleIntentSaveImportedRules, TxtTocRuleEffect, TxtTocRuleUiState, TxtTocRuleItemUi
 } from '../../../main/ets/domain/contract/TxtTocRuleContract';
+import { TxtTocRuleViewModel } from '../../../main/ets/viewmodel/TxtTocRuleViewModel';
+import { TxtTocRule } from '../../../main/ets/model/TxtTocRule';
 import {
   emptyAiConfigUiState, aiConfigIntentSetDefaultModel, aiConfigEffectShowMessage
 } from '../../../main/ets/domain/contract/AiConfigContract';
@@ -4658,6 +4669,213 @@ export default function contractCompileTest() {
       vm.onIntent(ttsCacheIntentSelectTab(TtsCacheTab.LOGS));
       expect(sinkCalls).assertEqual(afterDispose);
       console.info('[ContractCompile] 朗读缓存容器护栏通过');
+    });
+
+    it('TXT 目录规则容器可构造且搜索/选中/导入/排序对齐上游', 0, async () => {
+      const ctx: Context = appContext();
+      const repo = appContainer().txtTocRule;
+      const stamp: number = Date.now();
+      const nameA: string = `legado_toc_probe_a_${stamp}`;
+      const nameB: string = `legado_toc_probe_b_${stamp}`;
+      const nameC: string = `legado_toc_probe_c_${stamp}`;
+      const createdIds: number[] = [];
+      // 三条真实规则：章节正则各不相同，名字带时间戳，避免与库里已有规则撞名。
+      const seedA: TxtTocRule = {
+        id: stamp + 1, name: nameA, chapterRule: '^第.{1,5}章',
+        volumeRule: '', serialNumber: -1, enable: true
+      };
+      const seedB: TxtTocRule = {
+        id: stamp + 2, name: nameB, chapterRule: '^第.{1,5}节',
+        volumeRule: '', serialNumber: -1, enable: true
+      };
+      const seedC: TxtTocRule = {
+        id: stamp + 3, name: nameC, chapterRule: '^\\s*\\d+\\s*$',
+        volumeRule: '', serialNumber: -1, enable: true
+      };
+      await repo.save(ctx, seedA);
+      await repo.save(ctx, seedB);
+      await repo.save(ctx, seedC);
+      createdIds.push(seedA.id, seedB.id, seedC.id);
+      await repo.load(ctx);
+      const baseline: number = repo.getAll().length;
+
+      // 容器：构造 → 首帧 isLoading（上游 InteractionState(isLoading = true)）。
+      const vm: TxtTocRuleViewModel = new TxtTocRuleViewModel();
+      let sinkCalls: number = 0;
+      const effects: TxtTocRuleEffect[] = [];
+      const imports: BaseImportUiState<TxtTocRule>[] = [];
+      vm.bindStateSink((_state: TxtTocRuleUiState): void => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: TxtTocRuleEffect): void => {
+        effects.push(effect);
+      });
+      vm.bindImportSink((state: BaseImportUiState<TxtTocRule>): void => {
+        imports.push(state);
+      });
+      // 两个 sink 绑定即各回推一次（页面首帧就要拿到值）。
+      expect(sinkCalls).assertEqual(1);
+      expect(imports.length).assertEqual(1);
+      expect(imports[0].kind).assertEqual(IMPORT_STATE_IDLE);
+      expect(vm.currentState().interaction.isLoading).assertTrue();
+
+      vm.initialize(ctx);
+      const loadedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.currentState().interaction.isLoading === false;
+      });
+      expect(loadedOk).assertTrue();
+      expect(vm.currentState().items.length).assertEqual(baseline);
+
+      // 搜索：进搜索态 → 按名字过滤 → 退出搜索态清空搜索键（上游 setSearchMode(false) 顺带清键）。
+      vm.onIntent(txtTocRuleIntentSetSearchMode(true));
+      expect(txtTocRuleIsSearch(vm.currentState())).assertTrue();
+      vm.onIntent(txtTocRuleIntentUpdateSearchQuery(`probe_b_${stamp}`));
+      expect(vm.currentState().items.length).assertEqual(1);
+      expect(vm.currentState().items[0].name).assertEqual(nameB);
+      vm.onIntent(txtTocRuleIntentSetSearchMode(false));
+      expect(vm.currentState().searchKey).assertEqual('');
+      expect(vm.currentState().items.length).assertEqual(baseline);
+
+      // 选中：全选 → 单条反选 → 再反选回来 → 反转（items - selected）→ 清空。
+      vm.onIntent(txtTocRuleIntentSelectAll());
+      expect(vm.currentState().selectedIds.length).assertEqual(baseline);
+      vm.onIntent(txtTocRuleIntentToggleSelection(seedB.id));
+      expect(vm.currentState().selectedIds.length).assertEqual(baseline - 1);
+      vm.onIntent(txtTocRuleIntentToggleSelection(seedB.id));
+      expect(vm.currentState().selectedIds.length).assertEqual(baseline);
+      vm.onIntent(txtTocRuleIntentInvertSelection());
+      expect(vm.currentState().selectedIds.length).assertEqual(0);
+      vm.onIntent(txtTocRuleIntentSelectAll());
+      vm.onIntent(txtTocRuleIntentClearSelection());
+      expect(vm.currentState().selectedIds.length).assertEqual(0);
+
+      // 单条开关：SetRuleEnabled 落库后列表里的 isEnabled 跟着变。
+      vm.onIntent(txtTocRuleIntentSetRuleEnabled(seedA, false));
+      const disabledOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        const found: TxtTocRuleItemUi | undefined =
+          vm.currentState().items.find((item: TxtTocRuleItemUi): boolean => item.id === seedA.id);
+        return found !== undefined && found.isEnabled === false;
+      });
+      expect(disabledOk).assertTrue();
+      expect(repo.findById(seedA.id)?.enable).assertFalse();
+
+      // 新建：SaveRule 走仓储按 id 分流；空章节正则的非法规则转成 ShowMessage，不落库。
+      const created: TxtTocRule = {
+        id: stamp + 4, name: `legado_toc_probe_d_${stamp}`, chapterRule: '^序章',
+        volumeRule: '', serialNumber: -1, enable: true
+      };
+      vm.onIntent(txtTocRuleIntentSaveRule(created, true));
+      const createdOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return repo.findById(created.id) !== undefined;
+      });
+      expect(createdOk).assertTrue();
+      createdIds.push(created.id);
+
+      const effectBefore: number = effects.length;
+      const invalid: TxtTocRule = {
+        id: stamp + 9, name: 'legado_toc_bad', chapterRule: '',
+        volumeRule: '', serialNumber: -1, enable: true
+      };
+      vm.onIntent(txtTocRuleIntentSaveRule(invalid, true));
+      const failedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return effects.length > effectBefore;
+      });
+      expect(failedOk).assertTrue();
+      expect(effects[effects.length - 1].message).assertEqual('章节正则不能为空');
+      expect(repo.findById(invalid.id) === undefined).assertTrue();
+
+      // 批量删除：先选中一条 → DeleteSelection 删完清空选中（上游 setSelection(emptySet())）。
+      vm.onIntent(txtTocRuleIntentSetSelection([seedC.id]));
+      expect(vm.currentState().selectedIds.length).assertEqual(1);
+      vm.onIntent(txtTocRuleIntentDeleteSelection());
+      const removedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return repo.findById(seedC.id) === undefined && vm.currentState().selectedIds.length === 0;
+      });
+      expect(removedOk).assertTrue();
+      createdIds.splice(createdIds.indexOf(seedC.id), 1);
+
+      // 导入：JSON 数组 → Success；全不选时确认不落库；勾选后确认才落库。
+      const importBefore: number = imports.length;
+      vm.onIntent(txtTocRuleIntentImportSource(
+        `[{"name":"legado_toc_imp_${stamp}","chapterRule":"^第.{1,5}回"}]`));
+      const importOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        const last: BaseImportUiState<TxtTocRule> | undefined = imports[imports.length - 1];
+        return imports.length > importBefore && last !== undefined &&
+          last.kind === IMPORT_STATE_SUCCESS;
+      });
+      expect(importOk).assertTrue();
+      expect(vm.importState().items.length).assertEqual(1);
+      // 上游 `findOldRule` 恒返回 null，所以新导入项默认勾选。
+      expect(vm.importState().items[0].isSelected).assertTrue();
+      vm.onIntent(txtTocRuleIntentToggleImportAll(false));
+      expect(vm.importState().items[0].isSelected).assertFalse();
+      const countBeforeConfirm: number = repo.getAll().length;
+      vm.onIntent(txtTocRuleIntentSaveImportedRules());
+      const idleOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.importState().kind === IMPORT_STATE_IDLE;
+      });
+      expect(idleOk).assertTrue();
+      expect(repo.getAll().length).assertEqual(countBeforeConfirm);
+
+      // 再导一次，单条勾选往返后确认，必须落库。
+      const importName: string = `legado_toc_imp2_${stamp}`;
+      vm.onIntent(txtTocRuleIntentImportSource(
+        `[{"name":"${importName}","chapterRule":"^第.{1,5}回"}]`));
+      await waitUntil(async (): Promise<boolean> => {
+        return vm.importState().kind === IMPORT_STATE_SUCCESS;
+      });
+      vm.onIntent(txtTocRuleIntentToggleImportSelection(0));
+      expect(vm.importState().items[0].isSelected).assertFalse();
+      vm.onIntent(txtTocRuleIntentToggleImportSelection(0));
+      expect(vm.importState().items[0].isSelected).assertTrue();
+      vm.onIntent(txtTocRuleIntentSaveImportedRules());
+      const importedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return repo.getAll().some((rule: TxtTocRule): boolean => rule.name === importName);
+      });
+      expect(importedOk).assertTrue();
+
+      // 解析失败：Error 态带「格式不正确」（上游 invalid_format），取消后回 Idle。
+      vm.onIntent(txtTocRuleIntentImportSource('这不是 JSON'));
+      const errorOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.importState().kind === IMPORT_STATE_ERROR;
+      });
+      expect(errorOk).assertTrue();
+      expect(vm.importState().msg).assertEqual('格式不正确');
+      vm.onIntent(txtTocRuleIntentCancelImport());
+      expect(vm.importState().kind).assertEqual(IMPORT_STATE_IDLE);
+
+      // 拖拽排序：MoveItem 只动内存顺序，SaveSortOrder 才一次性写序号。
+      const orderBefore: number[] =
+        vm.currentState().items.map((item: TxtTocRuleItemUi): number => item.id);
+      vm.onIntent(txtTocRuleIntentMoveItem(0, 2));
+      expect(vm.currentState().items[2].id).assertEqual(orderBefore[0]);
+      expect(repo.getAll()[0].id).assertEqual(orderBefore[0]);
+      vm.onIntent(txtTocRuleIntentSaveSortOrder());
+      const sortedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return repo.getAll()[2].id === orderBefore[0];
+      });
+      expect(sortedOk).assertTrue();
+
+      // dispose 之后不再推帧。
+      const afterDispose: number = sinkCalls;
+      vm.dispose();
+      vm.onIntent(txtTocRuleIntentSelectAll());
+      expect(sinkCalls).assertEqual(afterDispose);
+
+      // 清理：只删本次造出来的规则，不碰库里原有数据。
+      // `ImportBuiltInRules` 故意不测：它按「同章节正则视为同一条」覆盖库中已有规则，
+      // 在测试机上会改坏用户数据，而它的落库路径与上面 ImportSource 完全同一套。
+      await repo.load(ctx);
+      const leftovers: number[] = repo.getAll()
+        .filter((rule: TxtTocRule): boolean => createdIds.includes(rule.id))
+        .map((rule: TxtTocRule): number => rule.id);
+      const importedLeftover: TxtTocRule[] = repo.getAll()
+        .filter((rule: TxtTocRule): boolean => rule.name === importName);
+      for (let i = 0; i < importedLeftover.length; i++) {
+        leftovers.push(importedLeftover[i].id);
+      }
+      await repo.removeBatch(ctx, leftovers);
+      console.info('[ContractCompile] TXT 目录规则容器护栏通过');
     });
 
   });

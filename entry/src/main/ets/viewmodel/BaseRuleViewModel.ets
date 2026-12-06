@@ -145,6 +145,21 @@ export abstract class BaseRuleViewModel<T extends SelectableItem<string>, E>
     return this.groupFilterValue;
   }
 
+  /**
+   * 上游 `_localItems.value`：拖拽产生的临时顺序，`undefined` 表示没有待落库的改动。
+   *
+   * 子类在拖拽结束时用它落库（上游 `saveSortOrder()` 里 `_localItems.value ?: return`），
+   * 落完要调 [clearLocalItems] 把临时顺序清掉，否则下次搜索/过滤前会一直用旧顺序。
+   */
+  localItems(): T[] | undefined {
+    return this.localItemsValue;
+  }
+
+  /** 上游 `_localItems.value = null`。 */
+  clearLocalItems(): void {
+    this.localItemsValue = undefined;
+  }
+
   /** 从数据层重取原始数据（页面 `aboutToAppear` 或刷新时调）。 */
   async refresh(): Promise<void> {
     const data: E[] = await this.adapter.loadRawData();

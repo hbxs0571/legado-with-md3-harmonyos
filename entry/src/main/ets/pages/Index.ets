@@ -391,12 +391,9 @@ import { ReplaceRuleImporter } from '../data/ReplaceRuleImporter';
 import { HttpTtsImporter } from '../data/HttpTtsImporter';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
 import { DictRule } from '../model/DictRule';
 import { DictRuleRepository } from '../data/DictRuleRepository';
-import { TxtTocRuleImporter } from '../data/TxtTocRuleImporter';
 import { KeyboardAssistRepository } from '../data/KeyboardAssistRepository';
-import { TxtTocRule } from '../model/TxtTocRule';
 import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
 import { ReplaceRule } from '../model/ReplaceRule';
 import { LocalTextSemantics } from '../data/LocalTextSemantics';
@@ -656,7 +653,6 @@ struct Index {
   @State bookmarkSortDescending: boolean = false;
   @State replaceRules: ReplaceRule[] = [];
   /** TXT 目录规则列表，与仓储缓存同步。 */
-  @State txtTocRules: TxtTocRule[] = [];
   /** 字典规则列表，字典规则页与划词「字典」查词共用同一份快照。 */
   @State dictRules: DictRule[] = [];
   /** 高亮标签规则，启动时 load 一次；详情页按 @Prop 拿快照自己算匹配（:299）。 */
@@ -2334,8 +2330,12 @@ struct Index {
   }
 
 
+  /**
+   * 启动时载入目录规则。`load()` 在表为空时会补种内置规则，
+   * 所以这一步不能省；规则清单本身由 `TxtTocRuleViewModel` 自己拉，页面不再持有副本。
+   */
   private async restoreTxtTocRules(context: Context): Promise<void> {
-    this.txtTocRules = await appContainer().txtTocRule.load(context);
+    await appContainer().txtTocRule.load(context);
   }
 
   /** 载入字典规则；划词「字典」查词读的也是这份仓储，配好规则后即可查出内容。 */
@@ -2968,214 +2968,6 @@ struct Index {
       this.replaceRules = appContainer().replaceRule.getAll();
     } catch (_) {
       this.showUnavailableAction('调整替换规则顺序失败');
-    }
-  }
-
-  /**
-   * 保存一条 TXT 目录规则（新建或编辑）。
-   * 保存后刷新列表；已导入书籍的目录不受影响，因为切章用的正则已固定在 Book.tocRule 上。
-   */
-  private async saveTxtTocRule(rule: TxtTocRule): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      await appContainer().txtTocRule.save(context, rule);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-      this.showUnavailableAction('规则已保存');
-    } catch (_) {
-      this.showUnavailableAction('保存目录规则失败');
-    }
-  }
-
-  /** 启用/停用一条 TXT 目录规则。 */
-  private async setTxtTocRuleEnabled(id: number, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      await appContainer().txtTocRule.setEnabled(context, id, enabled);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-    } catch (_) {
-      this.showUnavailableAction('切换目录规则状态失败');
-    }
-  }
-
-  /** 删除一条 TXT 目录规则。 */
-  private async removeTxtTocRule(id: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const exists = this.txtTocRules.some((rule: TxtTocRule) => rule.id === id);
-    if (!exists) {
-      this.showUnavailableAction('该规则已不存在');
-      return;
-    }
-    try {
-      await appContainer().txtTocRule.remove(context, id);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-      this.showUnavailableAction('规则已删除');
-    } catch (_) {
-      this.showUnavailableAction('删除目录规则失败');
-    }
-  }
-
-  /** 批量删除 TXT 目录规则。 */
-  private async removeTxtTocRuleBatch(ids: number[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const removed = await appContainer().txtTocRule.removeBatch(context, ids);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-      this.showUnavailableAction(removed === 0 ? '所选规则已不存在' : `已删除 ${removed} 条规则`);
-    } catch (_) {
-      this.showUnavailableAction('批量删除目录规则失败');
-    }
-  }
-
-  /** 调整一条 TXT 目录规则的顺序；direction 为 -1 上移、1 下移。 */
-  private async moveTxtTocRule(id: number, direction: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const fromIndex = this.txtTocRules.findIndex((rule: TxtTocRule) => rule.id === id);
-    if (fromIndex < 0) {
-      this.showUnavailableAction('该规则已不存在');
-      return;
-    }
-    const toIndex = fromIndex + direction;
-    if (toIndex < 0 || toIndex >= this.txtTocRules.length) {
-      this.showUnavailableAction('已经在最' + (direction < 0 ? '前' : '后') + '面了');
-      return;
-    }
-    try {
-      await appContainer().txtTocRule.moveRule(context, id, toIndex);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-    } catch (_) {
-      this.showUnavailableAction('调整目录规则顺序失败');
-    }
-  }
-
-  /**
-   * 批量启用/停用 TXT 目录规则。
-   * 与单条一致走仓储，提示里报出真正改变的条数，避免「本来就是这状态」被算成本次结果。
-   */
-  private async setTxtTocRuleEnabledBatch(ids: number[], enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (ids.length === 0) {
-      this.showUnavailableAction('请先选择规则');
-      return;
-    }
-    try {
-      const changed = await appContainer().txtTocRule.setEnabledBatch(context, ids, enabled);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-      if (changed === 0) {
-        this.showUnavailableAction(`所选规则已经是${enabled ? '启用' : '停用'}状态`);
-      } else {
-        this.showUnavailableAction(`已${enabled ? '启用' : '停用'} ${changed} 条规则`);
-      }
-    } catch (_) {
-      this.showUnavailableAction('批量切换目录规则状态失败');
-    }
-  }
-
-  /** 把一条 TXT 目录规则移到最前或最后，对应条目菜单的置顶/置底。 */
-  private async moveTxtTocRuleToEdge(id: number, toTop: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const moved = await appContainer().txtTocRule.moveToEdge(context, id, toTop);
-      if (!moved) {
-        this.showUnavailableAction('该规则已不存在');
-        return;
-      }
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-    } catch (_) {
-      this.showUnavailableAction('调整目录规则顺序失败');
-    }
-  }
-
-  /** 导入内置目录规则库，跳过已存在的同名规则。 */
-  private async importBuiltinTxtTocRules(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const builtin = appContainer().txtTocRule.loadBuiltinRules(context);
-      if (builtin.length === 0) {
-        this.showUnavailableAction('内置规则库为空');
-        return;
-      }
-      const outcome = await appContainer().txtTocRule.importRules(context, builtin);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-      this.showUnavailableAction(outcome.added === 0 && outcome.updated === 0
-        ? '内置规则已全部存在' : `已导入 ${outcome.added} 条、更新 ${outcome.updated} 条内置规则`);
-    } catch (_) {
-      this.showUnavailableAction('导入内置目录规则失败');
-    }
-  }
-
-  /**
-   * 从用户选择的文件导入 TXT 目录规则。
-   * 用户取消选择时不提示，与替换规则的导入口径一致。
-   */
-  private async importTxtTocRules(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    let content: string;
-    try {
-      content = await appContainer().txtTocRule.pickImportFile(context);
-    } catch (_) {
-      this.showUnavailableAction('读取规则文件失败');
-      return;
-    }
-    if (content.length === 0) {
-      return;
-    }
-    const parsed = TxtTocRuleImporter.parse(content);
-    if (parsed.rules.length === 0) {
-      this.showUnavailableAction(parsed.skipped > 0 ? '规则格式不正确，未导入任何数据' : '没有可导入的规则');
-      return;
-    }
-    try {
-      const outcome = await appContainer().txtTocRule.importRules(context, parsed.rules);
-      this.txtTocRules = appContainer().txtTocRule.getAll();
-      const skipped = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条无效规则` : '';
-      this.showUnavailableAction(`新增 ${outcome.added} 条，更新 ${outcome.updated} 条${skipped}`);
-    } catch (_) {
-      this.showUnavailableAction('TXT 目录规则导入失败');
-    }
-  }
-
-  /** 导出 TXT 目录规则到用户选择的文件。 */
-  private async exportTxtTocRules(rules: TxtTocRule[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (rules.length === 0) {
-      this.showUnavailableAction('没有可导出的目录规则');
-      return;
-    }
-    try {
-      const saved = await appContainer().txtTocRule.saveExportFile(context, appContainer().txtTocRule.exportRules(rules));
-      this.showUnavailableAction(saved ? `已导出 ${rules.length} 条目录规则` : '未选择保存位置');
-    } catch (_) {
-      this.showUnavailableAction('导出目录规则失败');
     }
   }
 
@@ -10389,7 +10181,6 @@ private canWriteInto(dir: string): boolean {
       this.readerSettingsRevision += 1;
       // 恢复可能写入了替换净化规则，重新读一次让规则页和阅读页都看到最新结果。
       this.replaceRules = appContainer().replaceRule.getAll();
-      this.txtTocRules = appContainer().txtTocRule.getAll();
       // 恢复可能写入了书签与笔记，重新读一次让「所有书签」页与阅读页看到最新结果。
       this.readerBookmarks = await appContainer().readerBookmark.load(context);
       this.readerMarkings = await appContainer().readerMarking.load(context);
@@ -18199,23 +17990,10 @@ private canWriteInto(dir: string): boolean {
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.TXT_TOC_RULES) {
+          // 目录规则的读写全部收进 TxtTocRuleViewModel，页面只留返回与提示两个出口。
           TxtTocRulesPage({
             onBack: () => this.route = this.profileDetailReturnRoute,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-            rules: this.txtTocRules.map((rule: TxtTocRule): RuleListEntry => ({
-              id: `${rule.id}`, title: rule.name, detail: rule.chapterRule, enabled: rule.enable
-            })),
-            sourceRules: this.txtTocRules,
-            onSaveRule: (rule: TxtTocRule) => this.saveTxtTocRule(rule),
-            onRemoveRule: (id: number) => this.removeTxtTocRule(id),
-            onRemoveBatch: (ids: number[]) => this.removeTxtTocRuleBatch(ids),
-            onToggleRule: (id: number, enabled: boolean) => this.setTxtTocRuleEnabled(id, enabled),
-            onMoveRule: (id: number, direction: number) => this.moveTxtTocRule(id, direction),
-            onMoveRuleToEdge: (id: number, toTop: boolean) => this.moveTxtTocRuleToEdge(id, toTop),
-            onSetEnabledBatch: (ids: number[], enabled: boolean) => this.setTxtTocRuleEnabledBatch(ids, enabled),
-            onImportBuiltin: () => this.importBuiltinTxtTocRules(),
-            onImportRules: () => this.importTxtTocRules(),
-            onExportRules: (rules: TxtTocRule[]) => this.exportTxtTocRules(rules)
+            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULES) {

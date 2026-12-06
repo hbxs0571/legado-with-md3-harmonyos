@@ -59,6 +59,45 @@ import { ReadRecordDetail, ReadRecordSession, ReadRecordSummary, ReadTimeRecord 
 import { ReadRecordRepository } from '../data/ReadRecordRepository';
 import { TxtTocRule } from '../model/TxtTocRule';
 import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
+import { util } from '@kit.ArkTS';
+import {
+  BaseImportUiState,
+  IMPORT_STATE_ERROR,
+  IMPORT_STATE_LOADING,
+  IMPORT_STATE_SUCCESS,
+  ImportItemWrapper,
+  importStateIdle
+} from '../domain/contract/UiStateBasics';
+import {
+  TxtTocRuleEffect,
+  TxtTocRuleIntent,
+  TxtTocRuleItemUi,
+  TxtTocRuleUiState,
+  emptyTxtTocRuleUiState,
+  txtTocRuleIntentCancelImport,
+  txtTocRuleIntentClearSelection,
+  txtTocRuleIntentDeleteRule,
+  txtTocRuleIntentDeleteSelection,
+  txtTocRuleIntentDisableSelection,
+  txtTocRuleIntentEnableSelection,
+  txtTocRuleIntentExportSelection,
+  txtTocRuleIntentImportBuiltInRules,
+  txtTocRuleIntentImportSource,
+  txtTocRuleIntentInvertSelection,
+  txtTocRuleIntentMoveItem,
+  txtTocRuleIntentSaveImportedRules,
+  txtTocRuleIntentSaveRule,
+  txtTocRuleIntentSaveSortOrder,
+  txtTocRuleIntentSelectAll,
+  txtTocRuleIntentSetRuleEnabled,
+  txtTocRuleIntentSetSearchMode,
+  txtTocRuleIntentSetSelection,
+  txtTocRuleIntentToggleImportAll,
+  txtTocRuleIntentToggleImportSelection,
+  txtTocRuleIntentToggleSelection,
+  txtTocRuleIntentUpdateSearchQuery
+} from '../domain/contract/TxtTocRuleContract';
+import { TxtTocRuleViewModel } from '../viewmodel/TxtTocRuleViewModel';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { SourceCheckSheet, SourceCheckOptions } from '../components/booksource/SourceCheckSheet';
 import { SourceCheckRunSheet } from '../components/booksource/SourceCheckRunSheet';
@@ -3407,8 +3446,14 @@ struct RuleListBody {
 
 @Component
 export struct TxtTocRulesPage {
+  @State uiState: TxtTocRuleUiState = emptyTxtTocRuleUiState();
+  @State importState: BaseImportUiState<TxtTocRule> = importStateIdle<TxtTocRule>();
   @State editMoreMenuVisible: boolean = false;
   @State importMenuVisible: boolean = false;
+  @State sortMode: boolean = false;
+  // 行内「更多」菜单必须按行记录。用单个布尔值会让所有行共用一个开关，
+  // 点一行就把每一行的菜单都弹出来（上机实测 tree 里 8 行同时出现置顶/置底/删除）。
+  @State rowMenuKey: string = '';
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
@@ -3416,44 +3461,14 @@ export struct TxtTocRulesPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
+  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#E3E5F5';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  /** 当前规则列表，由 Index 持有并随仓储刷新。 */
-  @Prop rules: RuleListEntry[] = [];
-  /** 当前规则原始数据，供编辑时回填正则；与 rules 一一对应。 */
-  @Prop sourceRules: TxtTocRule[] = [];
-  onSaveRule: (rule: TxtTocRule) => Promise<void> = async (_rule: TxtTocRule) => {};
-  onRemoveRule: (id: number) => Promise<void> = async (_id: number) => {};
-  onRemoveBatch: (ids: number[]) => Promise<void> = async (_ids: number[]) => {};
-  onToggleRule: (id: number, enabled: boolean) => Promise<void> = async (_id: number, _enabled: boolean) => {};
-  onMoveRule: (id: number, direction: number) => Promise<void> = async (_id: number, _direction: number) => {};
-  /** 条目菜单的置顶/置底：toTop 为 true 时移到最前。 */
-  onMoveRuleToEdge: (id: number, toTop: boolean) => Promise<void> = async (_id: number, _toTop: boolean) => {};
-  /** 选择模式下的批量启用/停用。 */
-  onSetEnabledBatch: (ids: number[], enabled: boolean) => Promise<void> = async (_ids: number[], _enabled: boolean) => {};
-  onImportBuiltin: () => Promise<void> = async () => {};
-  /** 从用户选择的规则文件导入。 */
-  onImportRules: () => Promise<void> = async () => {};
-  /** 导出给定的规则；空数组表示没有可导出内容。 */
-  onExportRules: (rules: TxtTocRule[]) => Promise<void> = async (_rules: TxtTocRule[]) => {};
-  @State showSearch: boolean = false;
-  @State searchQuery: string = '';
-  @State selectionMode: boolean = false;
-  @State selectedRuleIds: string[] = [];
-  @State sortMode: boolean = false;
-  @State showAddRule: boolean = false;
-  /** 是否显示粘贴按钮；剪贴板读取需要 PasteButton 授权，不能直接调用。 */
-  @State showPasteAuthorization: boolean = false;
-  @State ruleName: string = '';
-  @State chapterRegex: string = '';
-  @State exampleText: string = '';
-  @State volumeRegex: string = '';
-  @State testError: string = '';
-  @State testResults: TxtRuleTestLine[] = [];
-  @State testHasRun: boolean = false;
-  /** 正在编辑的规则 id；为空表示新建。 */
+
+  // ---- 编辑面板草稿：只在弹层里活着，点保存才交给容器（对齐上游 RuleEditSheet 的 remember 草稿） ----
+  @State editorOpen: boolean = false;
   @State editingRuleId: number = -1;
   /**
    * 是否处于编辑态。
@@ -3461,112 +3476,229 @@ export struct TxtTocRulesPage {
    * 用数值范围判断会把内置规则误认成新建。
    */
   @State editingExisting: boolean = false;
-  /** 待确认删除的规则 id；与替换净化页一致，确认前不动数据。 */
+  @State ruleName: string = '';
+  @State chapterRegex: string = '';
+  @State exampleText: string = '';
+  @State volumeRegex: string = '';
+  @State testError: string = '';
+  @State testResults: TxtRuleTestLine[] = [];
+  @State testHasRun: boolean = false;
+  /** 是否显示粘贴按钮；剪贴板读取需要 PasteButton 授权，不能直接调用。 */
+  @State showPasteAuthorization: boolean = false;
+  /** 待确认删除的规则 id；确认前不动数据。 */
   @State pendingDeleteIds: number[] = [];
-  /** 当前打开的确认/编辑面板标识，空串表示未打开。 */
-  @State confirmSheet: string = '';
 
-  /** 切换单条规则的选中状态。 */
-  private toggleSelectedRule(id: string): void {
-    this.selectedRuleIds = this.selectedRuleIds.includes(id) ?
-      this.selectedRuleIds.filter((selectedId: string) => selectedId !== id) : [...this.selectedRuleIds, id];
-  }
+  private model: TxtTocRuleViewModel | undefined = undefined;
+  private listScroller: Scroller = new Scroller();
+  private dragRowKey: string = '';
+  /** 导入态居中对话框（上游 `BatchImportDialog` 的 Loading / Error 两个分支）。 */
+  private importDialogId: number = -1;
+  private importDialogBuilder: CustomBuilder | undefined = undefined;
 
-  /** 全选当前筛选结果：筛选态下「全选」应与用户眼前的列表范围一致。 */
-  private selectAllVisible(): void {
-    this.selectedRuleIds = this.rules.map((rule: RuleListEntry) => rule.id);
-  }
-
-  /**
-   * 反选：在当前筛选结果内取差集，与上游 invertSelection() 一致。
-   * 用筛选结果而不是全部规则，保证「反选」与用户眼前的列表范围一致。
-   */
-  private invertSelection(): void {
-    const visible = this.rules.map((rule: RuleListEntry) => rule.id);
-    this.selectedRuleIds = visible.filter((id: string) => !this.selectedRuleIds.includes(id));
-  }
-
-  /** 退出选择模式并清空选中，避免下次进入时残留上一次的选择。 */
-  private exitSelection(): void {
-    this.selectionMode = false;
-    this.selectedRuleIds = [];
-  }
-
-  /** 选中的 id 转成数字数组；非法 id 直接丢弃。 */
-  private selectedNumericIds(): number[] {
-    return this.selectedRuleIds.map((id: string) => Number(id))
-      .filter((id: number) => Number.isInteger(id));
-  }
-
-  /** 请求删除：只记录待删对象并打开确认面板，不直接删。 */
-  private requestDelete(ids: number[]): void {
-    if (ids.length === 0) {
+  aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
       return;
     }
-    this.pendingDeleteIds = ids;
-    this.confirmSheet = 'confirmDelete';
+    const model: TxtTocRuleViewModel = new TxtTocRuleViewModel();
+    this.model = model;
+    model.bindStateSink((state: TxtTocRuleUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: TxtTocRuleEffect): void => {
+      this.handleEffect(effect);
+    });
+    // 导入态走独立通道（上游 `importState` 也是独立 StateFlow，不在 `ListUiState` 里）。
+    model.bindImportSink((state: BaseImportUiState<TxtTocRule>): void => {
+      this.importState = state;
+      this.syncImportDialog();
+    });
+    model.initialize(context);
   }
 
-  /** 确认删除：单条走单条回调，多条走批量回调，然后退出选择模式。 */
-  private async confirmDelete(): Promise<void> {
-    const ids = this.pendingDeleteIds;
-    this.pendingDeleteIds = [];
-    this.confirmSheet = '';
-    if (ids.length === 1) {
-      await this.onRemoveRule(ids[0]);
-      this.selectedRuleIds = this.selectedRuleIds.filter((id: string) => Number(id) !== ids[0]);
-      return;
+  aboutToDisappear(): void {
+    this.closeImportDialog();
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
     }
-    await this.onRemoveBatch(ids);
-    this.exitSelection();
   }
 
-  /** 取消删除：只关面板，不动选择模式，用户可以继续操作已选规则。 */
-  private cancelDelete(): void {
-    this.pendingDeleteIds = [];
-    this.confirmSheet = '';
-  }
-
-  /** 批量启用/停用：未选中时提示而不是静默无反应。 */
-  private async submitBatchEnabled(enabled: boolean): Promise<void> {
-    const ids = this.selectedNumericIds();
-    if (ids.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
+  private dispatch(intent: TxtTocRuleIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
     }
-    await this.onSetEnabledBatch(ids, enabled);
   }
 
-  /** 批量导出选中规则；空选中直接提示。 */
-  private submitBatchExport(): void {
-    const ids = this.selectedNumericIds();
-    if (ids.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
+  private handleEffect(effect: TxtTocRuleEffect): void {
+    if (effect.kind === 'ShowMessage') {
+      this.onUnavailableAction(effect.message);
     }
-    const selected = this.sourceRules.filter((rule: TxtTocRule) => ids.includes(rule.id));
-    if (selected.length === 0) {
-      this.onUnavailableAction('所选规则已不存在');
-      return;
-    }
-    this.onExportRules(selected);
   }
 
-  private buildClipboardRule(): string {
-    return JSON.stringify({
-      id: Date.now(),
-      name: this.ruleName,
-      chapterRule: this.chapterRegex,
-      volumeRule: this.volumeRegex,
-      example: this.exampleText,
-      serialNumber: -1,
-      enable: true
+  // ---- 状态派生 ----
+
+  private searchActive(): boolean {
+    return this.uiState.interaction.isSearchMode;
+  }
+
+  private selectionMode(): boolean {
+    return this.uiState.selectedIds.length > 0;
+  }
+
+  private selectedIdStrings(): string[] {
+    return this.uiState.selectedIds.map((id: number): string => `${id}`);
+  }
+
+  /** 列表行：与上游 `TxtTocRuleItemUi` 一一对应，标题取名称、副标题取章节正则。 */
+  private listEntries(): RuleListEntry[] {
+    return this.uiState.items.map((item: TxtTocRuleItemUi): RuleListEntry => {
+      return { id: `${item.id}`, title: item.name, detail: item.rule.chapterRule, enabled: item.isEnabled };
     });
   }
 
-  private async copyRuleToClipboard(): Promise<void> {
+  private ruleOfId(id: string): TxtTocRule | undefined {
+    const numericId: number = Number(id);
+    if (!Number.isInteger(numericId)) {
+      return undefined;
+    }
+    for (let i = 0; i < this.uiState.items.length; i++) {
+      if (this.uiState.items[i].id === numericId) {
+        return this.uiState.items[i].rule;
+      }
+    }
+    return undefined;
+  }
+
+  private indexOfId(id: string): number {
+    for (let i = 0; i < this.uiState.items.length; i++) {
+      if (`${this.uiState.items[i].id}` === id) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // ---- 菜单 ----
+
+  @Builder
+  private ImportMenu() {
+    UiMenuPanel({
+      items: this.tocImportItems(),
+      panelWidth: PROFILE_MENU_WIDTH,
+      onSelect: (key: string) => { this.importMenuVisible = false; this.onTocImportSelect(key); }
+    })
+  }
+
+  private tocImportItems(): UiMenuItem[] {
+    return [
+      { key: 'sort', title: '排序' },
+      { key: 'selection', title: '选择模式' },
+      { key: 'import', title: '导入' },
+      { key: 'export', title: '导出' },
+      { key: 'import_builtin', title: '导入内置规则' }
+    ];
+  }
+
+  private onTocImportSelect(key: string): void {
+    if (key === 'sort') {
+      this.sortMode = !this.sortMode;
+    } else if (key === 'selection') {
+      // 上游「选择模式」是选中集合非空的派生状态，这里用「全选」进入、清空退出。
+      if (this.selectionMode()) {
+        this.dispatch(txtTocRuleIntentClearSelection());
+      } else {
+        this.dispatch(txtTocRuleIntentSelectAll());
+      }
+    } else if (key === 'import') {
+      this.pickImportFile();
+    } else if (key === 'export') {
+      this.pickExportFile();
+    } else if (key === 'import_builtin') {
+      this.dispatch(txtTocRuleIntentImportBuiltInRules());
+    }
+  }
+
+  @Builder
+  private EditMoreMenu() {
+    UiMenuPanel({
+      items: this.tocEditMoreItems(),
+      panelWidth: PROFILE_MENU_WIDTH,
+      onSelect: (key: string) => { this.editMoreMenuVisible = false; this.onTocEditMoreSelect(key); }
+    })
+  }
+
+  private tocEditMoreItems(): UiMenuItem[] {
+    return [
+      { key: 'copy', title: '复制规则' },
+      { key: 'paste', title: '粘贴规则' }
+    ];
+  }
+
+  private onTocEditMoreSelect(key: string): void {
+    if (key === 'copy') {
+      this.copyDraftRule();
+    } else if (key === 'paste') {
+      this.showPasteAuthorization = true;
+    }
+  }
+
+  // ---- 导入导出：页面只负责选文件，内容与落盘在容器 ----
+
+  private async pickImportFile(): Promise<void> {
     try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.buildClipboardRule());
+      const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+      options.fileSuffixFilters = ['TXT 目录规则|.json', '文本规则|.txt'];
+      options.maxSelectNumber = 1;
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      const uris: string[] = await new picker.DocumentViewPicker(context).select(options);
+      if (uris.length === 0) {
+        return;
+      }
+      const file = fileIo.openSync(uris[0], fileIo.OpenMode.READ_ONLY);
+      try {
+        const stat = fileIo.statSync(file.fd);
+        const buffer = new ArrayBuffer(stat.size);
+        fileIo.readSync(file.fd, buffer);
+        const text = new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buffer));
+        this.dispatch(txtTocRuleIntentImportSource(text));
+      } finally {
+        fileIo.closeSync(file);
+      }
+    } catch (error) {
+      this.onUnavailableAction('读取规则文件失败');
+    }
+  }
+
+  private async pickExportFile(): Promise<void> {
+    try {
+      const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      options.newFileNames = [`txtTocRule-${Date.now()}.json`];
+      options.fileSuffixChoices = ['JSON 规则|.json'];
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      const uris: string[] = await new picker.DocumentViewPicker(context).save(options);
+      if (uris.length === 0) {
+        return;
+      }
+      this.dispatch(txtTocRuleIntentExportSelection(uris[0]));
+    } catch (error) {
+      this.onUnavailableAction('选择保存位置失败');
+    }
+  }
+
+  // ---- 剪贴板 ----
+
+  /** 上游 `copyRule(rule) = GSON.toJson(rule)`：整条规则原样序列化，不做字段改写。 */
+  private async copyDraftRule(): Promise<void> {
+    const rule: TxtTocRule = this.buildDraftRule();
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, JSON.stringify(rule));
       await pasteboard.getSystemPasteboard().setData(data);
       this.onUnavailableAction('规则已复制到剪贴板');
     } catch (_error) {
@@ -3606,12 +3738,15 @@ export struct TxtTocRulesPage {
     }
   }
 
+  // ---- 编辑面板 ----
+
   private clearRuleTest(): void {
     this.testError = '';
     this.testResults = [];
     this.testHasRun = false;
   }
 
+  /** 上游 `RuleEditSheet.onTest`：逐行判断是否被章节正则命中。 */
   private runRuleTest(): void {
     const pattern = this.chapterRegex.trim();
     const normalized = this.exampleText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -3661,62 +3796,74 @@ export struct TxtTocRulesPage {
     }
   }
 
-  @Builder
-  private ImportMenu() {
-    UiMenuPanel({
-      items: this.tocImportItems(),
-      panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.importMenuVisible = false; this.onTocImportSelect(key); }
-    })
-  }
-
-  private tocImportItems(): UiMenuItem[] {
-    return [
-      { key: 'sort', title: '排序' },
-      { key: 'selection', title: '选择模式' },
-      { key: 'import', title: '导入' },
-      { key: 'export', title: '导出' },
-      { key: 'import_builtin', title: '导入内置规则' }
-    ];
-  }
-
-  private onTocImportSelect(key: string): void {
-    if (key === 'sort') {
-      this.sortMode = !this.sortMode;
-    } else if (key === 'selection') {
-      this.selectionMode = !this.selectionMode;
-      this.selectedRuleIds = [];
-    } else if (key === 'import') {
-      this.onImportRules();
-    } else if (key === 'export') {
-      this.onExportRules(this.sourceRules);
-    } else if (key === 'import_builtin') {
-      this.onImportBuiltin();
+  private buildDraftRule(): TxtTocRule {
+    let serialNumber: number = -1;
+    let enable: boolean = true;
+    if (this.editingExisting) {
+      for (let i = 0; i < this.uiState.items.length; i++) {
+        if (this.uiState.items[i].id === this.editingRuleId) {
+          serialNumber = this.uiState.items[i].rule.serialNumber;
+          enable = this.uiState.items[i].rule.enable;
+          break;
+        }
+      }
     }
+    return {
+      id: this.editingExisting ? this.editingRuleId : Date.now(),
+      name: this.ruleName.trim(),
+      chapterRule: this.chapterRegex.trim(),
+      volumeRule: this.volumeRegex.trim(),
+      example: this.exampleText.length > 0 ? this.exampleText : undefined,
+      // 编辑已有规则时沿用原序号，新建的排在末尾由仓储重排。
+      serialNumber: serialNumber,
+      enable: enable
+    };
   }
 
-  @Builder
-  private EditMoreMenu() {
-    UiMenuPanel({
-      items: this.tocEditMoreItems(),
-      panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.editMoreMenuVisible = false; this.onTocEditMoreSelect(key); }
-    })
-  }
-
-  private tocEditMoreItems(): UiMenuItem[] {
-    return [
-      { key: 'copy', title: '复制规则' },
-      { key: 'paste', title: '粘贴规则' }
-    ];
-  }
-
-  private onTocEditMoreSelect(key: string): void {
-    if (key === 'copy') {
-      this.copyRuleToClipboard();
-    } else if (key === 'paste') {
-      this.showPasteAuthorization = true;
+  private submitDraft(): void {
+    const emptyDefaultRule = this.ruleName.trim() === '默认分章规则' && this.chapterRegex.trim().length === 0;
+    if (this.ruleName.trim().length === 0 || (this.chapterRegex.trim().length === 0 && !emptyDefaultRule)) {
+      this.onUnavailableAction('名称和章节正则不能为空');
+      return;
     }
+    if (!appContainer().txtTocRule.isValidRegex(this.chapterRegex, 'm')) {
+      this.onUnavailableAction('正则格式无效，规则未保存');
+      return;
+    }
+    if (this.volumeRegex.trim().length > 0 && !appContainer().txtTocRule.isValidRegex(this.volumeRegex, 'm')) {
+      this.onUnavailableAction('分卷正则格式无效，规则未保存');
+      return;
+    }
+    this.dispatch(txtTocRuleIntentSaveRule(this.buildDraftRule(), !this.editingExisting));
+    this.editorOpen = false;
+  }
+
+  /** 上游 `onClickEdit`：点铅笔打开编辑面板并回填已有规则。 */
+  private openEditor(id: string): void {
+    const rule: TxtTocRule | undefined = this.ruleOfId(id);
+    if (rule === undefined) {
+      this.onUnavailableAction('该规则已不存在');
+      return;
+    }
+    this.editingRuleId = rule.id;
+    this.editingExisting = true;
+    this.ruleName = rule.name;
+    this.chapterRegex = rule.chapterRule;
+    this.exampleText = rule.example ?? '';
+    this.volumeRegex = rule.volumeRule;
+    this.clearRuleTest();
+    this.editorOpen = true;
+  }
+
+  private openCreator(): void {
+    this.editingRuleId = -1;
+    this.editingExisting = false;
+    this.ruleName = '';
+    this.chapterRegex = '';
+    this.exampleText = '';
+    this.volumeRegex = '';
+    this.clearRuleTest();
+    this.editorOpen = true;
   }
 
   @Builder
@@ -3724,7 +3871,7 @@ export struct TxtTocRulesPage {
     Column() {
       Row() {
         AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary }).padding({ right: 12 })
-          .onClick(() => this.showAddRule = false)
+          .onClick(() => this.editorOpen = false)
           .accessibilityText('关闭')
         Text(this.editingExisting ? '编辑目录规则' : 'TXT 目录规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
@@ -3796,198 +3943,40 @@ export struct TxtTocRulesPage {
         Row() {
           AppGlyph({ name: 'profileSave', glyphSize: 18, tint: this.themeColorTextPrimary })
         }.width(44).height(44).justifyContent(FlexAlign.Center).backgroundColor(this.themeColorAccent).borderRadius(22)
-          .onClick(async () => {
-            const emptyDefaultRule = this.ruleName.trim() === '默认分章规则' && this.chapterRegex.trim().length === 0;
-            if (this.ruleName.trim().length === 0 || (this.chapterRegex.trim().length === 0 && !emptyDefaultRule)) {
-              this.onUnavailableAction('名称和章节正则不能为空');
-            } else if (!this.isValidRegex(this.chapterRegex)) {
-              this.onUnavailableAction('正则格式无效，规则未保存');
-            } else if (this.volumeRegex.trim().length > 0 && !this.isValidRegex(this.volumeRegex)) {
-              this.onUnavailableAction('分卷正则格式无效，规则未保存');
-            } else {
-              const existing: TxtTocRule | undefined = this.editingExisting
-                ? this.sourceRules.find((rule: TxtTocRule) => rule.id === this.editingRuleId) : undefined;
-              await this.onSaveRule({
-                id: this.editingExisting ? this.editingRuleId : Date.now(),
-                name: this.ruleName.trim(),
-                chapterRule: this.chapterRegex.trim(),
-                volumeRule: this.volumeRegex.trim(),
-                example: this.exampleText.length > 0 ? this.exampleText : undefined,
-                // 编辑已有规则时沿用原序号，新建的排在末尾由仓储重排。
-                serialNumber: existing?.serialNumber ?? -1,
-                enable: existing?.enable ?? true
-              });
-              this.showAddRule = false;
-            }
-          })
+          .onClick(() => this.submitDraft())
           // 上游取 RuleEditSheet.kt:159 保存键
           .accessibilityText('保存')
       }.width('100%').justifyContent(FlexAlign.End).padding({ left: 16, right: 16, top: 10, bottom: 18 })
     }.width('100%').height('100%')
   }
 
-  /** 打开编辑面板并回填已有规则；id 无效时按新建处理。 */
-  private openEditor(id: string): void {
-    const numericId = Number(id);
-    const rule: TxtTocRule | undefined = Number.isInteger(numericId)
-      ? this.sourceRules.find((item: TxtTocRule) => item.id === numericId) : undefined;
-    if (rule === undefined) {
-      this.onUnavailableAction('该规则已不存在');
+  // ---- 删除确认 ----
+
+  private requestDelete(ids: number[]): void {
+    if (ids.length === 0) {
       return;
     }
-    this.editingRuleId = rule.id;
-    this.editingExisting = true;
-    this.ruleName = rule.name;
-    this.chapterRegex = rule.chapterRule;
-    this.exampleText = rule.example ?? '';
-    this.volumeRegex = rule.volumeRule;
-    this.clearRuleTest();
-    this.showAddRule = true;
+    this.pendingDeleteIds = ids;
   }
 
-  /** 打开新建面板，清空编辑态。 */
-  private openCreator(): void {
-    this.editingRuleId = -1;
-    this.editingExisting = false;
-    this.ruleName = '';
-    this.chapterRegex = '';
-    this.exampleText = '';
-    this.volumeRegex = '';
-    this.clearRuleTest();
-    this.showAddRule = true;
-  }
-
-  build() {
-    Column() {
-      Blank().height(32)
-      Row() {
-        Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
-          .width(36).onClick(() => this.onBack())
-        Blank().layoutWeight(1)
-        AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary }).padding({ left: 8, right: 8 })
-          .onClick(() => {
-            this.showSearch = !this.showSearch;
-            if (!this.showSearch) { this.searchQuery = ''; }
-          })
-          .accessibilityText('搜索')
-        AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 8 })
-          .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
-          .accessibilityText('更多菜单')
-.bindPopup(this.importMenuVisible, {
-  builder: this.ImportMenu,
-  placement: Placement.BottomRight,
-  popupColor: '#00000000',
-  enableArrow: false,
-  autoCancel: true,
-  width: PROFILE_MENU_WIDTH,
-  onStateChange: (event: PopupStateChangeParam) => { this.importMenuVisible = event.isVisible; }
-})
-      }.width('100%').height(40).padding({ left: 18, right: 18 })
-      Row() {
-        Text(this.selectionMode ? `已选择 ${this.selectedRuleIds.length} 项` : 'TXT 目录规则')
-          .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
-      }.width('100%').padding({ left: 18, right: 18, top: 12 })
-
-      if (this.showSearch) {
-        Row() {
-          AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索 TXT 目录规则', text: this.searchQuery })
-            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
-            .backgroundColor(Color.Transparent).layoutWeight(1)
-            .id('my_txt_toc_search')
-            .onAppear(() => focusControl.requestFocus('my_txt_toc_search'))
-            .onChange((value: string) => this.searchQuery = value)
-        }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
-          .margin({ left: 16, right: 16, top: 8, bottom: 4 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
+  private confirmDelete(): void {
+    const ids: number[] = this.pendingDeleteIds;
+    this.pendingDeleteIds = [];
+    if (ids.length === 1) {
+      const rule: TxtTocRule | undefined = this.ruleOfId(`${ids[0]}`);
+      if (rule !== undefined) {
+        this.dispatch(txtTocRuleIntentDeleteRule(rule));
       }
-
-      if (this.selectionMode) {
-        Row() {
-          Text(this.selectedRuleIds.length === 0 ? '取消' : `已选择 ${this.selectedRuleIds.length} 项`)
-            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-            .onClick(() => this.exitSelection())
-          Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
-            .onClick(() => this.selectAllVisible())
-          Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
-            .onClick(() => this.invertSelection())
-        }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 4 })
-        Row() {
-          Text('启用').fontSize(TITLE_SMALL)
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchEnabled(true))
-          Text('停用').fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchEnabled(false))
-          Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchExport())
-          Blank().layoutWeight(1)
-          Text('删除').fontSize(TITLE_SMALL)
-            .fontColor(this.selectedRuleIds.length > 0 ? '#D99AA5' : '#5C5E68')
-            .onClick(() => this.requestDelete(this.selectedNumericIds()))
-        }.width('100%').padding({ left: 18, right: 18, top: 2, bottom: 10 })
-      }
-      RuleListBody({
-        rules: this.rules, query: this.searchQuery, selectedIds: this.selectedRuleIds,
-        selectionMode: this.selectionMode, sortMode: this.sortMode, emptyMessage: '暂无 TXT 目录规则',
-        onOpen: (id: string) => this.openEditor(id),
-        onToggle: (id: string) => this.toggleSelectedRule(id),
-        onLongSelect: (id: string) => { this.selectionMode = true; this.selectedRuleIds = [id]; },
-        onMove: (id: string, direction: number) => {
-          const numericId = Number(id);
-          if (Number.isInteger(numericId)) {
-            this.onMoveRule(numericId, direction);
-          }
-        },
-        onEnabledChange: (id: string, enabled: boolean) => {
-          const numericId = Number(id);
-          if (Number.isInteger(numericId)) {
-            this.onToggleRule(numericId, enabled);
-          }
-        },
-        onMoveToEdge: (id: string, toTop: boolean) => {
-          const numericId = Number(id);
-          if (Number.isInteger(numericId)) {
-            this.onMoveRuleToEdge(numericId, toTop);
-          }
-        },
-        onDelete: (id: string) => {
-          const numericId = Number(id);
-          if (Number.isInteger(numericId)) {
-            this.requestDelete([numericId]);
-          }
-        }
-      }).layoutWeight(1)
-      Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          AppGlyph({ name: 'add', glyphSize: 24, tint: this.themeColorTextPrimary })
-        }.width(56).height(56).backgroundColor(this.themeColorAccent).borderRadius(28)
-          .onClick(() => this.openCreator())
-          // 上游取 RuleListScaffold.kt 默认 FAB add
-          .accessibilityText('添加')
-      }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
-    }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      .bindSheet(this.showAddRule, this.ruleEditorSheet(), {
-        height: 620,
-        dragBar: true,
-        showClose: false,
-        backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => this.showAddRule = false
-      })
-      .bindSheet(this.confirmSheet === 'confirmDelete', this.DeleteConfirmSheet(), {
-        // 删除确认只有几行文字，用内容自适应高度，避免半屏空白。
-        height: SheetSize.FIT_CONTENT,
-        dragBar: true,
-        showClose: false,
-        backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => this.confirmSheet = ''
-      })
+      return;
+    }
+    this.dispatch(txtTocRuleIntentSetSelection(ids));
+    this.dispatch(txtTocRuleIntentDeleteSelection());
   }
 
-  /**
-   * 删除确认面板：批量删除与条目菜单的单条删除共用，确认前不动数据。
-   * 与上游 RuleListScaffold.kt:75-86 的 AppAlertDialog 语义一致。
-   */
+  private cancelDelete(): void {
+    this.pendingDeleteIds = [];
+  }
+
   @Builder
   private DeleteConfirmSheet() {
     Column() {
@@ -4009,8 +3998,443 @@ export struct TxtTocRulesPage {
     }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
   }
 
-  private isValidRegex(pattern: string): boolean {
-    return appContainer().txtTocRule.isValidRegex(pattern, 'm');
+  // ---- 导入预览：对齐上游 BatchImportDialog 的 Loading / Error / Success 三态 ----
+
+  private importSelectedCount(): number {
+    let count: number = 0;
+    for (let i = 0; i < this.importState.items.length; i++) {
+      if (this.importState.items[i].isSelected) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private importAllSelected(): boolean {
+    return this.importState.items.length > 0 && this.importSelectedCount() === this.importState.items.length;
+  }
+
+  /**
+   * 导入态的居中对话框。
+   *
+   * 上游 `BatchImportDialog`（`ImportComponents.kt:111`）有三个分支：`Loading` 走
+   * `AppAlertDialog(title = loading)` + 进度圈，`Error` 走 `AppAlertDialog(title = error)`
+   * + `AppText(error.msg)`，`Success` 才切到半模态列表。本地列表那支用 bindSheet 承载，
+   * 前两支没有对应的半模态形态，改用 `openCustomDialog` 承载 `AppAlertDialog`。
+   */
+  private syncImportDialog(): void {
+    const kind: string = this.importState.kind;
+    const needDialog: boolean = kind === IMPORT_STATE_LOADING || kind === IMPORT_STATE_ERROR;
+    if (!needDialog) {
+      this.closeImportDialog();
+      return;
+    }
+    if (this.importDialogId >= 0) {
+      // 已经在显示：内容跟着 importState 走，不用重开。
+      return;
+    }
+    this.importDialogBuilder = (): void => { this.ImportStateDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.importDialogBuilder,
+      autoCancel: false,
+      alignment: DialogAlignment.Center
+    }).then((dialogId: number) => {
+      this.importDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开导入状态对话框失败:', error);
+    });
+  }
+
+  private closeImportDialog(): void {
+    if (this.importDialogId >= 0) {
+      // 同 ProfileSubPages 里其它 closeCustomDialog 调用点：对话框已被系统回收时会抛
+      // 100001，关一个不存在的对话框对用户没有可感知后果，吞掉即可。
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(this.importDialogId);
+      } catch (error) {
+        console.warn('关闭导入状态对话框失败:', error);
+      }
+      this.importDialogId = -1;
+    }
+  }
+
+  @Builder
+  private ImportStateDialog() {
+    AppAlertDialog({
+      title: this.importState.kind === IMPORT_STATE_ERROR ? '错误' : '加载中…',
+      text: this.importState.kind === IMPORT_STATE_ERROR ? this.importState.msg : '',
+      confirmText: '确认',
+      showDismiss: false,
+      onConfirm: () => {
+        this.closeImportDialog();
+        this.dispatch(txtTocRuleIntentCancelImport());
+      }
+    })
+  }
+
+  @Builder
+  private BatchImportSheet() {
+    Column() {
+      Row() {
+        Text(this.importSelectedCount() > 0
+          ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : '导入 TXT 目录规则')
+          .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.importSelectedCount() > 0 ? this.themeColorAccent : this.themeColorTextTertiary })
+          .onClick(() => {
+            if (this.importSelectedCount() > 0) {
+              this.dispatch(txtTocRuleIntentSaveImportedRules());
+            }
+          })
+          .accessibilityText('导入')
+      }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
+      Row() {
+        Text(this.importAllSelected() ? '全不选' : '全选')
+          .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
+          .onClick(() => this.dispatch(txtTocRuleIntentToggleImportAll(!this.importAllSelected())))
+        Text('取消').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
+          .onClick(() => this.dispatch(txtTocRuleIntentCancelImport()))
+      }.width('100%').padding({ left: 18, right: 18, bottom: 8 })
+      List({ space: 8 }) {
+        ForEach(this.importState.items, (wrapper: ImportItemWrapper<TxtTocRule>, index: number) => {
+          ListItem() {
+            Row() {
+              AppGlyph({ name: wrapper.isSelected ? 'profileCheck' : 'profileClose', glyphSize: 20,
+                tint: wrapper.isSelected ? this.themeColorAccent : this.themeColorTextTertiary }).margin({ right: 12 })
+              Column() {
+                Text(wrapper.data.name).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary).maxLines(1)
+                if (wrapper.data.chapterRule.length > 0) {
+                  Text(wrapper.data.chapterRule).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+                    .margin({ top: 4 }).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            }.width('100%').padding(14).backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
+              .onClick(() => this.dispatch(txtTocRuleIntentToggleImportSelection(index)))
+          }
+        }, (wrapper: ImportItemWrapper<TxtTocRule>, index: number) => `toc_import_${index}_${wrapper.isSelected ? 1 : 0}`)
+      }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .padding({ left: 16, right: 16, bottom: 16 })
+    }.width('100%').height('100%')
+  }
+
+  // ---- 列表行：对齐上游 `SelectionItemCard` + 可拖拽排序 ----
+
+  @Builder
+  private ruleRow(entry: RuleListEntry) {
+    Row() {
+      if (this.selectionMode()) {
+        AppGlyph({ name: this.selectedIdStrings().includes(entry.id) ? 'profileCheck' : 'profileClose',
+          glyphSize: 20, tint: this.selectedIdStrings().includes(entry.id) ? this.themeColorAccent : this.themeColorTextTertiary })
+          .margin({ right: 12 })
+      }
+      Column() {
+        Text(entry.title).fontSize(BODY_MEDIUM)
+          .fontColor(entry.enabled ? this.themeColorTextPrimary : this.themeColorTextTertiary).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(entry.detail).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 4 }).maxLines(2)
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minWidth: 0 })
+      if (this.sortMode) {
+        Image($r('app.media.reader_reorder_up')).width(18).height(18).fillColor(this.themeColorAccent)
+          .margin({ right: 12 }).onClick(() => this.moveByOffset(entry.id, -1))
+          // 上游取 strings.xml:2760 a11y_move_up
+          .accessibilityText('上移')
+        Image($r('app.media.reader_reorder_down')).width(18).height(18).fillColor(this.themeColorAccent)
+          .onClick(() => this.moveByOffset(entry.id, 1))
+          // 上游取 strings.xml:2761 a11y_move_down
+          .accessibilityText('下移')
+      } else if (!this.selectionMode()) {
+        // 开关、编辑与更多图标并排；key 里带上 enabled，避免 ArkUI 复用节点导致开关不刷新。
+        UiSwitchControl({
+          checked: entry.enabled,
+          onChange: (enabled: boolean) => {
+            const rule: TxtTocRule | undefined = this.ruleOfId(entry.id);
+            if (rule !== undefined) {
+              this.dispatch(txtTocRuleIntentSetRuleEnabled(rule, enabled));
+            }
+          }
+        })
+        AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ left: 8 })
+          .onClick(() => this.openEditor(entry.id))
+          .accessibilityText(`编辑 ${entry.title}`)
+        Stack({ alignContent: Alignment.Center }) {
+          AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
+        }.width(32).height(32).margin({ left: 4 })
+          .onClick(() => { this.rowMenuKey = this.rowMenuKey === entry.id ? '' : entry.id; })
+.bindPopup(this.rowMenuKey === entry.id, {
+  builder: () => { this.RowMenu(entry) },
+  placement: Placement.BottomRight,
+  popupColor: '#00000000',
+  enableArrow: false,
+  autoCancel: true,
+  width: PROFILE_MENU_WIDTH,
+  onStateChange: (event: PopupStateChangeParam) => {
+    if (!event.isVisible && this.rowMenuKey === entry.id) {
+      this.rowMenuKey = '';
+    }
+  }
+})
+      }
+    }.width('100%').padding(16)
+      .backgroundColor(this.selectedIdStrings().includes(entry.id) ? this.themeColorSecondaryContainer : this.themeColorSurfaceElevated)
+      .borderRadius(12)
+      .onClick(() => this.dispatch(txtTocRuleIntentToggleSelection(Number(entry.id))))
+  }
+
+  @Builder
+  private RowMenu(entry: RuleListEntry) {
+    UiMenuPanel({
+      items: this.ruleListMenuItems(),
+      panelWidth: PROFILE_MENU_WIDTH,
+      onSelect: (key: string) => { this.rowMenuKey = ''; this.onRuleListMenuSelect(entry, key); }
+    })
+  }
+
+  private ruleListMenuItems(): UiMenuItem[] {
+    return [
+      { key: 'top', title: '置顶' },
+      { key: 'bottom', title: '置底' },
+      { key: 'delete', title: '删除' }
+    ];
+  }
+
+  private onRuleListMenuSelect(entry: RuleListEntry, key: string): void {
+    if (key === 'top') {
+      this.moveToEdge(entry.id, true);
+    } else if (key === 'bottom') {
+      this.moveToEdge(entry.id, false);
+    } else if (key === 'delete') {
+      this.requestDelete([Number(entry.id)]);
+    }
+  }
+
+  private moveByOffset(id: string, offset: number): void {
+    const from: number = this.indexOfId(id);
+    if (from < 0) {
+      return;
+    }
+    const to: number = from + offset;
+    if (to < 0 || to >= this.uiState.items.length) {
+      this.onUnavailableAction(offset < 0 ? '已经在最前面了' : '已经在最后面了');
+      return;
+    }
+    this.dispatch(txtTocRuleIntentMoveItem(from, to));
+    this.dispatch(txtTocRuleIntentSaveSortOrder());
+  }
+
+  private moveToEdge(id: string, toTop: boolean): void {
+    const from: number = this.indexOfId(id);
+    if (from < 0) {
+      this.onUnavailableAction('该规则已不存在');
+      return;
+    }
+    const to: number = toTop ? 0 : this.uiState.items.length - 1;
+    if (from === to) {
+      return;
+    }
+    this.dispatch(txtTocRuleIntentMoveItem(from, to));
+    this.dispatch(txtTocRuleIntentSaveSortOrder());
+  }
+
+  @Builder
+  private dragFollowPreview(entry: RuleListEntry) {
+    Text(entry.title).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
+  }
+
+  private beginRowDrag(id: string): void {
+    this.dragRowKey = id;
+  }
+
+  private endRowDrag(): void {
+    this.dragRowKey = '';
+  }
+
+  /** 拖拽落点：把源行搬到 insertIndex 处，再一次性落库（对齐上游 `MoveItem` + `SaveSortOrder`）。 */
+  private commitRowDrop(insertIndex: number): void {
+    const from: number = this.indexOfId(this.dragRowKey);
+    this.endRowDrag();
+    if (from < 0) {
+      return;
+    }
+    let to: number = insertIndex;
+    if (to > from) {
+      to -= 1;
+    }
+    if (to < 0) {
+      to = 0;
+    }
+    if (to >= this.uiState.items.length) {
+      to = this.uiState.items.length - 1;
+    }
+    if (to === from) {
+      return;
+    }
+    this.dispatch(txtTocRuleIntentMoveItem(from, to));
+    this.dispatch(txtTocRuleIntentSaveSortOrder());
+  }
+
+  @Builder
+  private ruleList() {
+    List({ space: 8, scroller: this.listScroller }) {
+      ForEach(this.listEntries(), (entry: RuleListEntry) => {
+        ListItem() {
+          this.ruleRow(entry)
+        }
+        .onDragStart(() => {
+          if (this.searchActive() || this.sortMode || this.selectionMode()) {
+            return;
+          }
+          this.beginRowDrag(entry.id);
+        })
+      }, (entry: RuleListEntry) => `${entry.id}_${entry.enabled ? 1 : 0}_${this.selectedIdStrings().includes(entry.id) ? 1 : 0}`)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: 16, right: 16, top: 8, bottom: 120 })
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+    .editMode(true)
+    .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
+      const entries: RuleListEntry[] = this.listEntries();
+      if (itemIndex < 0 || itemIndex >= entries.length) {
+        return undefined;
+      }
+      if (this.searchActive() || this.sortMode || this.selectionMode()) {
+        return undefined;
+      }
+      this.beginRowDrag(entries[itemIndex].id);
+      return this.dragFollowPreview(entries[itemIndex]);
+    })
+    .onItemDrop((_event: ItemDragInfo, _itemIndex: number, insertIndex: number, isSuccess: boolean) => {
+      if (isSuccess) {
+        this.commitRowDrop(insertIndex);
+      } else {
+        this.endRowDrag();
+      }
+    })
+  }
+
+  build() {
+    Column() {
+      Blank().height(32)
+      Row() {
+        Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
+          .width(36).onClick(() => this.onBack())
+        Blank().layoutWeight(1)
+        AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary }).padding({ left: 8, right: 8 })
+          .onClick(() => this.dispatch(txtTocRuleIntentSetSearchMode(!this.searchActive())))
+          .accessibilityText('搜索')
+        AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 8 })
+          .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
+          .accessibilityText('更多菜单')
+.bindPopup(this.importMenuVisible, {
+  builder: this.ImportMenu,
+  placement: Placement.BottomRight,
+  popupColor: '#00000000',
+  enableArrow: false,
+  autoCancel: true,
+  width: PROFILE_MENU_WIDTH,
+  onStateChange: (event: PopupStateChangeParam) => { this.importMenuVisible = event.isVisible; }
+})
+      }.width('100%').height(40).padding({ left: 18, right: 18 })
+      Row() {
+        Text(this.selectionMode() ? `已选择 ${this.uiState.selectedIds.length} 项` : 'TXT 目录规则')
+          .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
+      }.width('100%').padding({ left: 18, right: 18, top: 12 })
+
+      if (this.searchActive()) {
+        Row() {
+          AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
+          TextInput({ placeholder: '搜索 TXT 目录规则', text: this.uiState.searchKey })
+            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
+            .backgroundColor(Color.Transparent).layoutWeight(1)
+            .id('my_txt_toc_search')
+            .onAppear(() => focusControl.requestFocus('my_txt_toc_search'))
+            .onChange((value: string) => this.dispatch(txtTocRuleIntentUpdateSearchQuery(value)))
+        }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
+          .margin({ left: 16, right: 16, top: 8, bottom: 4 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
+      }
+
+      if (this.selectionMode()) {
+        Row() {
+          Text(this.uiState.selectedIds.length === 0 ? '取消' : `已选择 ${this.uiState.selectedIds.length} 项`)
+            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+            .onClick(() => this.dispatch(txtTocRuleIntentClearSelection()))
+          Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
+            .onClick(() => this.dispatch(txtTocRuleIntentSelectAll()))
+          Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
+            .onClick(() => this.dispatch(txtTocRuleIntentInvertSelection()))
+        }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 4 })
+        Row() {
+          Text('启用').fontSize(TITLE_SMALL)
+            .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
+            .onClick(() => this.dispatch(txtTocRuleIntentEnableSelection()))
+          Text('停用').fontSize(TITLE_SMALL).margin({ left: 18 })
+            .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
+            .onClick(() => this.dispatch(txtTocRuleIntentDisableSelection()))
+          Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
+            .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
+            .onClick(() => this.pickExportFile())
+          Blank().layoutWeight(1)
+          Text('删除').fontSize(TITLE_SMALL)
+            .fontColor(this.uiState.selectedIds.length > 0 ? '#D99AA5' : '#5C5E68')
+            .onClick(() => this.requestDelete(this.uiState.selectedIds))
+        }.width('100%').padding({ left: 18, right: 18, top: 2, bottom: 10 })
+      }
+
+      if (this.listEntries().length === 0) {
+        Column() {
+          Text('(；′⌒`)').fontSize(HEADLINE_LARGE).fontColor(this.themeColorTextPrimary)
+          Text(this.uiState.searchKey.length > 0 ? '没有匹配的规则' : '暂无 TXT 目录规则')
+            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).margin({ top: 8 })
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      } else {
+        this.ruleList()
+      }
+
+      Row() {
+        Stack({ alignContent: Alignment.Center }) {
+          AppGlyph({ name: 'add', glyphSize: 24, tint: this.themeColorTextPrimary })
+        }.width(56).height(56).backgroundColor(this.themeColorAccent).borderRadius(28)
+          .onClick(() => this.openCreator())
+          // 上游取 RuleListScaffold.kt 默认 FAB add
+          .accessibilityText('添加')
+      }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
+
+      // ArkUI 一个组件只能绑定一个半模态：同一组件上后挂的 bindSheet 会覆盖前一个、两个都弹不出来
+      // （`SourceLoginSheet.ets` 的 build() 注释里有上机实测记录）。所以三个弹层各挂一个 1×1 兄弟节点。
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.editorOpen, this.ruleEditorSheet(), {
+        height: 620,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => this.editorOpen = false
+      })
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.pendingDeleteIds.length > 0, this.DeleteConfirmSheet(), {
+        // 删除确认只有几行文字，用内容自适应高度，避免半屏空白。
+        height: SheetSize.FIT_CONTENT,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => this.cancelDelete()
+      })
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.importState.kind === IMPORT_STATE_SUCCESS, this.BatchImportSheet(), {
+        height: 620,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => this.dispatch(txtTocRuleIntentCancelImport())
+      })
+    }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }
 }
 

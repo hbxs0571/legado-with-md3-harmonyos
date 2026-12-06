@@ -301,6 +301,17 @@ export class TxtTocRuleRepository {
   }
 
   /**
+   * 按给定顺序整体落库，对应上游 `TxtTocRuleRepository.saveOrder(rules)`。
+   *
+   * 上游在拖拽结束时调它：`_localItems` 只存在于内存，松手才一次性写序号。
+   * 本地 `writeOrders` 是私有的，这里开一个与上游同名的公开入口，
+   * 让容器不必逐条 `moveRule`（那样中间态会落盘，拖到一半崩溃就乱序）。
+   */
+  async saveOrder(context: Context, rules: TxtTocRule[]): Promise<void> {
+    await this.writeOrders(context, rules);
+  }
+
+  /**
    * 把规则移到列表最前或最后，对应上游条目下拉的置顶/置底。
    * 与 moveRule 一样重排 serialNumber。
    */
