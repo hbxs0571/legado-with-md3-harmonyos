@@ -11,6 +11,7 @@ import { HttpTtsRepository } from '../data/HttpTtsRepository';
 import { CastMarkers } from '../reader/cast/CastMarkers';
 import { SpeechUnit } from './SpeechSegmenter';
 import { HttpTtsPlayer } from './HttpTtsPlayer';
+import { TtsCacheTextIndex } from './TtsCacheTextIndex';
 import { CueEngineCatalog, buildCueQueue, defaultRouteOf, routeCueVoice,
   CUE_SUPPORTED_ALL_ENGINES } from './ReadAloudCueRouter';
 import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
@@ -286,6 +287,9 @@ export class ReadAloudPreSynthesizer {
             fs.unlinkSync(target);
           }
           fs.renameSync(output, target);
+          // 上游 `HttpReadAloudService.kt:1249` 预合成成功后同样写索引，
+          // 这样缓存管理页里预合成产物也能显示「合成的是哪段话」。
+          TtsCacheTextIndex.put(context, ReadAloudPreSynthesizer.baseNameOf(target), content);
           return true;
         } catch (error) {
           console.warn(`[PreSynthesis] 落缓存失败 ${chapterTitle}: `
@@ -334,6 +338,14 @@ export class ReadAloudPreSynthesizer {
     content: string, rate: number): string {
     const target: string = ReadAloudPreSynthesizer.cachePath(context, route, voice, content, rate);
     return target.length === 0 ? '' : `${target}.part`;
+  }
+
+  /** 缓存文件名去掉目录与扩展名（与 `TtsCacheTextIndex` 的键口径一致）。 */
+  private static baseNameOf(path: string): string {
+    const slash: number = path.lastIndexOf('/');
+    const name: string = slash >= 0 ? path.substring(slash + 1) : path;
+    const dot: number = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
   }
 
   /** 已有完整缓存就返回路径；没有、半截、无声占位都返回空串（对齐上游 `hasSpeakFile`）。 */

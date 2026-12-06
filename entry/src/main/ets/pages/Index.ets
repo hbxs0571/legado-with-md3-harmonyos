@@ -18778,7 +18778,8 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.TTS_CACHE) {
           TtsCachePage({
-            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; }
+            onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.MULTI_ROLE_RECOGNITION) {

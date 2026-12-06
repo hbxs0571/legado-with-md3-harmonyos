@@ -13,6 +13,7 @@ import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
 import { transformToWav as transformAudioPitch } from 'liblegadosonic.so';
 import { HttpTtsEmotionMapper, HTTP_TTS_EMOTION_VERSION } from './HttpTtsEmotionMapper';
 import { HttpTtsLoginStore, HttpTtsLoginState } from './HttpTtsLoginStore';
+import { TtsCacheTextIndex } from './TtsCacheTextIndex';
 import {
   AnalyzeUrl, BookSource, BookSourceStageWebRuntime, HttpClient, HttpBinaryResponse, HttpRequest,
   JsRuntime, SourceRuntimeStage, StageWebRuntimeRequest
@@ -527,6 +528,17 @@ export class HttpTtsPlayer {
       }
     }
     HttpTtsPlayer.writeBytes(file, audio.data);
+    // 试听与预合成也走这条落盘路径，索引同样要写：上游
+    // `HttpReadAloudService.kt:990/1249` 在实时与预合成两处都调 `writeTextIndexEntry`。
+    TtsCacheTextIndex.put(context, HttpTtsPlayer.baseNameOf(file), text);
+  }
+
+  /** 缓存文件名去掉目录与扩展名（索引的键口径，与缓存管理页查表一致）。 */
+  private static baseNameOf(path: string): string {
+    const slash: number = path.lastIndexOf('/');
+    const name: string = slash >= 0 ? path.substring(slash + 1) : path;
+    const dot: number = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
   }
 
   /**
@@ -820,6 +832,9 @@ export class HttpTtsPlayer {
           return;
         }
         HttpTtsPlayer.writeBytes(file, audio.data);
+        // 上游 `HttpReadAloudService.kt:785` 的 `if (synthesized) writeTextIndexEntry(fileName, speakText)`：
+        // 合成成功才把「文件名 → 分片文字」写进索引，缓存管理页据此显示这段合成的是哪句话。
+        TtsCacheTextIndex.put(context, HttpTtsPlayer.baseNameOf(file), text);
       }
       const stat = fs.statSync(file);
       if (stat.size <= 0) {
@@ -1162,6 +1177,9 @@ export class HttpTtsPlayer {
     const path = `${context.cacheDir}/${name}`;
     try {
       HttpTtsPlayer.safeUnlink(path);
+      // 上游 `deleteFile` 删完文件还要 `removeFromTextIndex(name)`（TtsCacheViewModel.kt:150-160），
+      // 否则索引里留下指向已删文件的孤儿条目。
+      TtsCacheTextIndex.remove(context, HttpTtsPlayer.baseNameOf(name));
       return true;
     } catch (_) {
       return false;
@@ -1179,6 +1197,8 @@ export class HttpTtsPlayer {
     } catch (_) {
       // 缓存目录不可读时忽略
     }
+    // 上游 `clearAll` 在删完目录内容后还有 `textIndexFile?.delete()`（TtsCacheViewModel.kt:170-180）。
+    TtsCacheTextIndex.clear(context);
     this.audioCache.clear();
   }
 

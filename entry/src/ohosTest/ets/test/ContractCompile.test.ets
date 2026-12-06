@@ -152,8 +152,14 @@ import {
   VoiceEffectEffect, VoiceEffectUiState, VoiceEffectRow
 } from '../../../main/ets/domain/contract/VoiceEffectContract';
 import {
-  emptyTtsCacheUiState, ttsCacheIntentLoadCache, ttsCacheDialogClearAll, TtsCacheTab
+  emptyTtsCacheUiState, ttsCacheIntentLoadCache, ttsCacheIntentLoadLogs, ttsCacheIntentSelectTab,
+  ttsCacheIntentDeleteFile, ttsCacheIntentClearAll, ttsCacheIntentShowClearAllDialog,
+  ttsCacheIntentDismissDialog, ttsCacheIntentShowFileDetail, ttsCacheIntentShowLogDetail,
+  ttsCacheIntentDismissDetail, ttsCacheDialogClearAll, TtsCacheEffect, TtsCacheDialog,
+  TtsCacheFileUi, TtsCacheUiState, TtsCacheTab
 } from '../../../main/ets/domain/contract/TtsCacheContract';
+import { TtsCacheViewModel } from '../../../main/ets/viewmodel/TtsCacheViewModel';
+import { TtsCacheTextIndex } from '../../../main/ets/readaloud/TtsCacheTextIndex';
 import {
   emptyBookVoiceCastingUiState, bookVoiceCastingIntentRefresh, CastingSubjectKind
 } from '../../../main/ets/domain/contract/BookVoiceCastingContract';
@@ -4472,6 +4478,186 @@ export default function contractCompileTest() {
       await appContainer().bookSource.load(ctx);
 
       console.info('[ContractCompile] 书源登录容器护栏通过');
+    });
+
+    it('朗读缓存容器可构造且索引读写/删文件/清空对齐上游', 0, async () => {
+      const ctx: Context = appContext();
+      // 索引层：写两条 → 读回 → 删一条 → 清空。键是「去目录去扩展名的文件名」，
+      // 与缓存管理页查表口径一致（上游 TtsCacheViewModel.kt:128-146）。
+      const probeA: string = `legado_tts_probe_a_${Date.now()}`;
+      const probeB: string = `legado_preload_probe_b_${Date.now()}`;
+      TtsCacheTextIndex.put(ctx, probeA, '第一段合成的原文');
+      TtsCacheTextIndex.put(ctx, probeB, '第二段合成的原文');
+      const loaded: Map<string, string> = TtsCacheTextIndex.load(ctx);
+      expect(loaded.get(probeA)).assertEqual('第一段合成的原文');
+      expect(loaded.get(probeB)).assertEqual('第二段合成的原文');
+      // 转义：换行必须能往返（上游 `buildIndexJson` 把 `\n` 写成 `\\n`，
+      // `loadTextIndex` 再换回来，正则 `[^"]*` 能完整匹配不含引号的值）。
+      const probeC: string = `legado_tts_probe_c_${Date.now()}`;
+      TtsCacheTextIndex.put(ctx, probeC, '第一行\n第二行');
+      const reloaded: Map<string, string> = TtsCacheTextIndex.load(ctx);
+      expect(reloaded.get(probeC)).assertEqual('第一行\n第二行');
+      // 裸引号无法往返：上游 `loadTextIndex` 的正则是 `"([^"]+)":"([^"]*)"`，
+      // 值里的 `\"` 会在引号处被截断。这里如实断言当前行为，不擅自改上游语义。
+      const probeD: string = `legado_tts_probe_d_${Date.now()}`;
+      TtsCacheTextIndex.put(ctx, probeD, '带"引号"');
+      const quoted: Map<string, string> = TtsCacheTextIndex.load(ctx);
+      expect(quoted.get(probeD) !== '带"引号"').assertTrue();
+      TtsCacheTextIndex.remove(ctx, probeA);
+      expect(TtsCacheTextIndex.load(ctx).has(probeA)).assertFalse();
+      expect(TtsCacheTextIndex.load(ctx).has(probeB)).assertTrue();
+      TtsCacheTextIndex.remove(ctx, probeB);
+      TtsCacheTextIndex.remove(ctx, probeC);
+      TtsCacheTextIndex.remove(ctx, probeD);
+
+      // 容器：格式化函数与上游三档口径。
+      expect(TtsCacheViewModel.formatSize(512)).assertEqual('512 B');
+      expect(TtsCacheViewModel.formatSize(2048)).assertEqual('2 KB');
+      expect(TtsCacheViewModel.formatSize(3 * 1024 * 1024)).assertEqual('3.0 MB');
+      expect(TtsCacheViewModel.formatDetailDate(0).length).assertEqual(19);
+      expect(TtsCacheViewModel.formatShortDate(0).length).assertEqual(11);
+
+      // 造两个真实缓存文件，验证「文件行显示索引文字」这条端到端链路：
+      // 上游 `loadCache` 先用「去扩展名的文件名」查索引，再拼成 `TtsCacheFileUi`。
+      const stamp: number = Date.now();
+      const cacheDir: string = ctx.cacheDir;
+      const nameA: string = `legado_tts_seed_${stamp}`;
+      const nameB: string = `legado_preload_seed_${stamp}`;
+      const handleA: fileIo.File = fileIo.openSync(`${cacheDir}/${nameA}.audio`,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      fileIo.writeSync(handleA.fd, '0123456789');
+      fileIo.closeSync(handleA);
+      const handleB: fileIo.File = fileIo.openSync(`${cacheDir}/${nameB}.audio`,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      fileIo.writeSync(handleB.fd, '0123456789012345678901234567890123456789');
+      fileIo.closeSync(handleB);
+      TtsCacheTextIndex.put(ctx, nameA, '第一段合成文字');
+      TtsCacheTextIndex.put(ctx, nameB, '第二段合成文字');
+
+      // 容器：初始化 → 拉缓存清单与日志 → 切页签 → 弹清空框 → 取消 → 关详情。
+      const vm: TtsCacheViewModel = new TtsCacheViewModel();
+      let sinkCalls: number = 0;
+      const effects: TtsCacheEffect[] = [];
+      vm.bindStateSink((state: TtsCacheUiState): void => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: TtsCacheEffect): void => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      expect(vm.currentState().loading).assertTrue();
+      vm.initialize(ctx);
+      const loadedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.currentState().loading === false;
+      });
+      expect(loadedOk).assertTrue();
+      // 总量等于各行字节和（上游 `files.sumOf { it.sizeBytes }`）。
+      const stateAfterLoad: TtsCacheUiState = vm.currentState();
+      let sum: number = 0;
+      for (let i = 0; i < stateAfterLoad.files.length; i++) {
+        sum += stateAfterLoad.files[i].sizeBytes;
+      }
+      expect(stateAfterLoad.totalSizeBytes).assertEqual(sum);
+      // 每行的 text 必须来自索引（缺失时为空串，页面渲染成「未知文本」）。
+      let rowA: TtsCacheFileUi | undefined = undefined;
+      let rowB: TtsCacheFileUi | undefined = undefined;
+      for (let i = 0; i < stateAfterLoad.files.length; i++) {
+        const row: TtsCacheFileUi = stateAfterLoad.files[i];
+        if (row.name === nameA) {
+          rowA = row;
+        } else if (row.name === nameB) {
+          rowB = row;
+        }
+      }
+      expect(rowA !== undefined).assertTrue();
+      expect(rowB !== undefined).assertTrue();
+      // name 是去掉扩展名的口径（上游 `file.nameWithoutExtension`）。
+      expect((rowA as TtsCacheFileUi).text).assertEqual('第一段合成文字');
+      expect((rowB as TtsCacheFileUi).text).assertEqual('第二段合成文字');
+      expect((rowA as TtsCacheFileUi).sizeBytes).assertEqual(10);
+      expect((rowB as TtsCacheFileUi).sizeBytes).assertEqual(40);
+      // 倒序：两个文件在同一毫秒内写出时 mtime 相同，排序不稳定（上游
+      // `sortedByDescending { it.lastModified }` 对相同值也不保证相对顺序），
+      // 所以只在 mtime 严格更大时才断言先后。
+      expect((rowB as TtsCacheFileUi).lastModified >= (rowA as TtsCacheFileUi).lastModified).assertTrue();
+      if ((rowB as TtsCacheFileUi).lastModified > (rowA as TtsCacheFileUi).lastModified) {
+        const indexA: number = stateAfterLoad.files.findIndex((row: TtsCacheFileUi): boolean => row.name === nameA);
+        const indexB: number = stateAfterLoad.files.findIndex((row: TtsCacheFileUi): boolean => row.name === nameB);
+        expect(indexB < indexA).assertTrue();
+      }
+
+      vm.onIntent(ttsCacheIntentSelectTab(TtsCacheTab.LOGS));
+      expect(vm.currentState().selectedTab).assertEqual(TtsCacheTab.LOGS);
+      vm.onIntent(ttsCacheIntentSelectTab(TtsCacheTab.FILES));
+      expect(vm.currentState().selectedTab).assertEqual(TtsCacheTab.FILES);
+
+      vm.onIntent(ttsCacheIntentShowClearAllDialog());
+      expect(vm.currentState().activeDialog !== undefined).assertTrue();
+      expect((vm.currentState().activeDialog as TtsCacheDialog).kind).assertEqual('ClearAll');
+      vm.onIntent(ttsCacheIntentDismissDialog());
+      expect(vm.currentState().activeDialog === undefined).assertTrue();
+
+      // 详情：文件详情的四段文案顺序必须与上游一致（TtsCacheViewModel.kt:73-84）。
+      vm.onIntent(ttsCacheIntentShowFileDetail('probe', '分片原文', 2048, 0));
+      const detail: TtsCacheUiState = vm.currentState();
+      expect(detail.showDetail).assertTrue();
+      expect(detail.detailTitle).assertEqual('probe');
+      expect(detail.detailContent.indexOf('分片文字:\n分片原文')).assertEqual(0);
+      expect(detail.detailContent.indexOf('文件大小: 2 KB') > 0).assertTrue();
+      expect(detail.detailContent.indexOf('文件名: probe.mp3') > 0).assertTrue();
+      vm.onIntent(ttsCacheIntentDismissDetail());
+      expect(vm.currentState().showDetail).assertFalse();
+
+      // 日志详情：标题是 yyyy-MM-dd HH:mm:ss，正文是 fullContent。
+      vm.onIntent(ttsCacheIntentShowLogDetail(0, '日志全文'));
+      expect(vm.currentState().detailContent).assertEqual('日志全文');
+      expect(vm.currentState().detailTitle.length).assertEqual(19);
+      vm.onIntent(ttsCacheIntentDismissDetail());
+
+      // 重载两路（上游 LoadCache / LoadLogs 两个独立 intent）。
+      vm.onIntent(ttsCacheIntentLoadCache());
+      vm.onIntent(ttsCacheIntentLoadLogs());
+      const reloadOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return sinkCalls >= 8;
+      });
+      expect(reloadOk).assertTrue();
+
+      // 删一个不存在的文件：不该 toast（上游 `if (file.exists() && file.delete())` 才继续）。
+      const beforeDelete: number = effects.length;
+      vm.onIntent(ttsCacheIntentDeleteFile('legado_tts_not_exists_probe.audio'));
+      await waitUntil(async (): Promise<boolean> => {
+        return sinkCalls >= 8;
+      });
+      expect(effects.length).assertEqual(beforeDelete);
+
+      // 删真实文件：必须 toast「已删除」、清单少一条、索引条目同步清掉。
+      const filesBeforeDelete: number = vm.currentState().files.length;
+      vm.onIntent(ttsCacheIntentDeleteFile(`${nameA}.audio`));
+      const deletedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.currentState().files.length === filesBeforeDelete - 1;
+      });
+      expect(deletedOk).assertTrue();
+      expect(effects[effects.length - 1].message).assertEqual('已删除');
+      expect(TtsCacheTextIndex.load(ctx).has(nameA)).assertFalse();
+      expect(vm.currentState().totalSizeBytes).assertEqual(40);
+
+      // 清空：弹框 → ClearAll → 目录清空 → toast「缓存已清除」。
+      vm.onIntent(ttsCacheIntentShowClearAllDialog());
+      vm.onIntent(ttsCacheIntentClearAll());
+      const clearedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.currentState().files.length === 0 && vm.currentState().totalSizeBytes === 0;
+      });
+      expect(clearedOk).assertTrue();
+      expect(effects[effects.length - 1].message).assertEqual('缓存已清除');
+      expect(vm.currentState().activeDialog === undefined).assertTrue();
+      expect(TtsCacheTextIndex.load(ctx).size).assertEqual(0);
+
+      // dispose 之后不再推帧。
+      const afterDispose: number = sinkCalls;
+      vm.dispose();
+      vm.onIntent(ttsCacheIntentSelectTab(TtsCacheTab.LOGS));
+      expect(sinkCalls).assertEqual(afterDispose);
+      console.info('[ContractCompile] 朗读缓存容器护栏通过');
     });
 
   });

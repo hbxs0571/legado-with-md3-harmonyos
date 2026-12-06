@@ -2,22 +2,42 @@ import { AppTopBar } from '../components/TopBar';
 import { AppTabRow } from '../components/AppTabRow';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
-import { HttpTtsCacheFile, HttpTtsPlayer } from '../readaloud/HttpTtsPlayer';
-import { AppLog, AppLogEntry } from '../lib/AppLog';
-import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import {
+  TtsCacheEffect,
+  TtsCacheFileUi,
+  TtsCacheIntent,
+  TtsCacheTab,
+  TtsCacheUiState,
+  TtsLogEntryUi,
+  emptyTtsCacheUiState,
+  ttsCacheIntentClearAll,
+  ttsCacheIntentDeleteFile,
+  ttsCacheIntentDismissDetail,
+  ttsCacheIntentDismissDialog,
+  ttsCacheIntentLoadCache,
+  ttsCacheIntentLoadLogs,
+  ttsCacheIntentSelectTab,
+  ttsCacheIntentShowClearAllDialog,
+  ttsCacheIntentShowFileDetail,
+  ttsCacheIntentShowLogDetail
+} from '../domain/contract/TtsCacheContract';
+import { TtsCacheViewModel } from '../viewmodel/TtsCacheViewModel';
+import { LABEL_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 
 /**
- * 朗读缓存管理页，对应上游 ui/book/readaloud/cache/：
- *   - TtsCacheScreen.kt：顶栏「朗读缓存」+ 两个页签（缓存文件 / 操作日志）+ 缓存文件页的清除全部 FAB；
- *   - TtsCacheContract.kt：TtsCacheTab{Files,Logs}、TtsCacheFileUi(name,text,sizeBytes,lastModified)、
- *     TtsCacheLogEntry(timestamp,message,hasError,fullContent)；
- *   - TtsCacheViewModel.kt：loadCache 按 lastModified 倒序、loadLogs 用关键词表过滤 AppLog、
- *     formatSize 三档（B / KB / 一位小数 MB）。
+ * 朗读缓存管理页，对应上游 `ui/book/readaloud/cache/TtsCacheScreen.kt`（200 行）。
  *
- * 本地差异（平台边界，非实现取舍）：
- *   - 上游缓存落在 `httpTTS/<md5>.mp3` 并另存 `tts_cache_index.json` 记录每个分片的原文；
- *     本地 HttpTtsPlayer 直接把音频写到 `cacheDir/legado_*.audio`，没有文字索引，
- *     因此文件行的标题退化为文件名（上游为分片文字，缺失时同样退化为「未知文本」）。
+ * 页面只做两件事：把用户动作翻成 Intent、把 `uiState` 画出来。
+ * 所有读盘、删文件、清索引、格式化都在 `viewmodel/TtsCacheViewModel.ets`。
+ *
+ * 与上游逐条对齐：
+ * 1. 顶栏「朗读缓存」+ 底部两个页签（缓存文件 / 操作日志），`isScrollable = false`。
+ * 2. FAB「清除所有」只在「缓存文件」页且清单非空时出现。
+ * 3. 文件页首行「缓存总量」+ `<大小> · <N> 个文件>`；空态文案两条。
+ * 4. 文件行标题取索引里的分片文字，缺失时「未知文本」；描述 `<大小> · <MM-dd HH:mm>`。
+ * 5. 日志页空态两条；日志行标题 `<MM-dd HH:mm>`、描述是 message。
+ * 6. 清空确认框标题「清除全部朗读缓存」、正文「是否确认删除?」。
+ * 7. 详情浮层用 AppAlertDialog 承载（上游 `LogDetailSheet` 就是 `AppAlertDialog` + 可滚动正文）。
  */
 
 const ROW_PADDING_H: number = 16;
@@ -25,147 +45,57 @@ const ROW_PADDING_V: number = 12;
 const ROW_MIN_HEIGHT: number = 56;
 const ROW_CORNER: number = 12;
 const ROW_GAP: number = 4;
-const ROW_ICON_SIZE: number = 20;
 const FAB_SIZE: number = 56;
-
-/** 上游 TtsCacheViewModel.kt:loadLogs 的关键词表，逐项照抄。 */
-const LOG_KEYWORDS: string[] = ['TTS', '预合成', '预下载', '朗读', '听书', 'httpTTS', '朗读下载'];
 
 @Component
 export struct TtsCachePage {
   @StorageProp('themeColorSurfacePrimary') surfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceSecondary') surfaceSecondary: string = '#FFFFFF';
-  @StorageProp('themeColorSurfaceTertiary') surfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorTextPrimary') textPrimary: string = '#1B1C22';
-  @StorageProp('themeColorTextSecondary') textSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') textTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') accent: string = '#3F5BD9';
 
-  @State selectedTab: number = 0;
-  @State files: HttpTtsCacheFile[] = [];
-  @State logs: AppLogEntry[] = [];
-  @State totalSizeBytes: number = 0;
-  @State detailTitle: string = '';
-  @State detailContent: string = '';
-  @State showDetail: boolean = false;
-  @State showClearAll: boolean = false;
+  @State uiState: TtsCacheUiState = emptyTtsCacheUiState();
 
   onBack: () => void = () => {};
+  /** 吐司回调：宿主统一弹（与其它页面同一口径）。 */
+  onToast: (message: string) => void = () => {};
+
+  private model: TtsCacheViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    this.reload();
-  }
-
-  private reload(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return;
     }
-    this.files = HttpTtsPlayer.listCacheFiles(context);
-    let total = 0;
-    for (let index = 0; index < this.files.length; index++) {
-      const file = this.files[index];
-      if (file !== undefined) {
-        total += file.sizeBytes;
-      }
+    const model: TtsCacheViewModel = new TtsCacheViewModel();
+    this.model = model;
+    model.bindStateSink((state: TtsCacheUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: TtsCacheEffect): void => {
+      this.handleEffect(effect);
+    });
+    model.initialize(context);
+  }
+
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
     }
-    this.totalSizeBytes = total;
-    this.logs = this.filterLogs(AppLog.getAll());
   }
 
-  /** 上游 loadLogs 的关键词过滤：任一关键词命中 message 即保留。 */
-  private filterLogs(entries: AppLogEntry[]): AppLogEntry[] {
-    const result: AppLogEntry[] = [];
-    for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index];
-      if (entry === undefined) {
-        continue;
-      }
-      let hit = false;
-      for (let k = 0; k < LOG_KEYWORDS.length; k++) {
-        const keyword = LOG_KEYWORDS[k];
-        if (keyword !== undefined && entry.message.indexOf(keyword) >= 0) {
-          hit = true;
-          break;
-        }
-      }
-      if (hit) {
-        result.push(entry);
-      }
+  private dispatch(intent: TtsCacheIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
     }
-    return result;
   }
 
-  /** 上游 TtsCacheViewModel.formatSize：<1KB 用 B、<1MB 用整 KB、否则一位小数 MB。 */
-  private formatSize(bytes: number): string {
-    if (bytes < 1024) {
-      return `${bytes} B`;
+  private handleEffect(effect: TtsCacheEffect): void {
+    if (effect.kind === 'ShowToast') {
+      this.onToast(effect.message);
     }
-    if (bytes < 1024 * 1024) {
-      return `${Math.trunc(bytes / 1024)} KB`;
-    }
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
-  /** 上游 SimpleDateFormat("MM-dd HH:mm") 的等价实现。 */
-  private formatShortDate(timestamp: number): string {
-    const date = new Date(timestamp);
-    const month = `${date.getMonth() + 1}`.padStart(2, '0');
-    const day = `${date.getDate()}`.padStart(2, '0');
-    const hour = `${date.getHours()}`.padStart(2, '0');
-    const minute = `${date.getMinutes()}`.padStart(2, '0');
-    return `${month}-${day} ${hour}:${minute}`;
-  }
-
-  /** 上游 yyyy-MM-dd HH:mm:ss（详情面板里的创建时间）。 */
-  private formatFullDate(timestamp: number): string {
-    const date = new Date(timestamp);
-    const year = `${date.getFullYear()}`;
-    return `${year}-${this.formatShortDate(timestamp)}:${`${date.getSeconds()}`.padStart(2, '0')}`;
-  }
-
-  /**
-   * 文件显示名。上游取 tts_cache_index.json 里的分片文字，缺失时用「未知文本」；
-   * 本地没有文字索引，用去掉前缀与扩展名的文件名代替，避免整列都是同一句话。
-   */
-  private fileNameTitle(file: HttpTtsCacheFile): string {
-    let name = file.name;
-    if (name.startsWith('legado_preload_')) {
-      name = name.substring('legado_preload_'.length);
-    } else if (name.startsWith('legado_tts_')) {
-      name = name.substring('legado_tts_'.length);
-    } else if (name.startsWith('legado_catalog_')) {
-      name = name.substring('legado_catalog_'.length);
-    }
-    const dot = name.lastIndexOf('.');
-    if (dot > 0) {
-      name = name.substring(0, dot);
-    }
-    return name.length > 0 ? name : '未知文本';
-  }
-
-  private showFileDetail(file: HttpTtsCacheFile): void {
-    // 上游 detailContent 的字段顺序：分片文字 / 文件大小 / 创建时间 / 文件名。
-    this.detailTitle = '缓存详情';
-    this.detailContent = `分片文字:\n本地未保存分片文字索引\n\n文件大小: ${this.formatSize(file.sizeBytes)}`
-      + `\n创建时间: ${this.formatFullDate(file.mtime)}\n文件名: ${file.name}`;
-    this.showDetail = true;
-  }
-
-  private showLogDetail(entry: AppLogEntry): void {
-    this.detailTitle = AppLog.formatTime(entry.timestamp);
-    this.detailContent = entry.content();
-    this.showDetail = true;
-  }
-
-  private clearAll(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    HttpTtsPlayer.getInstance().clearCache(context);
-    this.reload();
-    this.getUIContext().getPromptAction().showToast({ message: '缓存已清除' });
   }
 
   @Builder
@@ -199,20 +129,24 @@ export struct TtsCachePage {
   filesPage() {
     List() {
       ListItem() {
-        this.summaryRow('缓存总量', `${this.formatSize(this.totalSizeBytes)} · ${this.files.length} 个文件`)
+        this.summaryRow('缓存总量',
+          `${TtsCacheViewModel.formatSize(this.uiState.totalSizeBytes)} · `
+            + `${this.uiState.files.length} 个文件`)
       }
-      if (this.files.length === 0) {
+      if (this.uiState.files.length === 0 && !this.uiState.loading) {
         ListItem() {
           this.summaryRow('暂无缓存音频', '朗读过程中会自动缓存音频到这里')
         }
       }
-      ForEach(this.files, (file: HttpTtsCacheFile) => {
+      ForEach(this.uiState.files, (file: TtsCacheFileUi) => {
         ListItem() {
           Row() {
             Column() {
-              Text(this.fileNameTitle(file)).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary)
+              Text(file.text.length > 0 ? file.text : '未知文本')
+                .fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(`${this.formatSize(file.sizeBytes)} · ${this.formatShortDate(file.mtime)}`)
+              Text(`${TtsCacheViewModel.formatSize(file.sizeBytes)} · `
+                + `${TtsCacheViewModel.formatShortDate(file.lastModified)}`)
                 .fontSize(LABEL_SMALL).fontColor(this.textTertiary).maxLines(1).margin({ top: 2 })
             }
             .layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -223,9 +157,12 @@ export struct TtsCachePage {
           .backgroundColor(this.surfaceSecondary)
           .borderRadius(ROW_CORNER)
           .margin({ bottom: ROW_GAP })
-          .onClick(() => this.showFileDetail(file))
+          .onClick(() => {
+            this.dispatch(ttsCacheIntentShowFileDetail(file.name, file.text, file.sizeBytes,
+              file.lastModified));
+          })
         }
-      }, (file: HttpTtsCacheFile) => file.name)
+      }, (file: TtsCacheFileUi) => file.name)
     }
     .width('100%')
     .layoutWeight(1)
@@ -236,16 +173,17 @@ export struct TtsCachePage {
   @Builder
   logsPage() {
     List() {
-      if (this.logs.length === 0) {
+      if (this.uiState.logs.length === 0) {
         ListItem() {
           this.summaryRow('暂无朗读日志', '朗读合成和预下载的日志会显示在这里')
         }
       }
-      ForEach(this.logs, (entry: AppLogEntry) => {
+      ForEach(this.uiState.logs, (entry: TtsLogEntryUi) => {
         ListItem() {
           Row() {
             Column() {
-              Text(AppLog.formatTime(entry.timestamp)).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary).maxLines(1)
+              Text(TtsCacheViewModel.formatShortDate(entry.timestamp))
+                .fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary).maxLines(1)
               Text(entry.message).fontSize(LABEL_SMALL).fontColor(this.textTertiary).maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
             }
@@ -257,9 +195,11 @@ export struct TtsCachePage {
           .backgroundColor(this.surfaceSecondary)
           .borderRadius(ROW_CORNER)
           .margin({ bottom: ROW_GAP })
-          .onClick(() => this.showLogDetail(entry))
+          .onClick(() => {
+            this.dispatch(ttsCacheIntentShowLogDetail(entry.timestamp, entry.fullContent));
+          })
         }
-      }, (entry: AppLogEntry, index: number) => `${entry.timestamp}-${index}`)
+      }, (entry: TtsLogEntryUi, index: number) => `${entry.timestamp}-${index}`)
     }
     .width('100%')
     .layoutWeight(1)
@@ -275,9 +215,9 @@ export struct TtsCachePage {
     .width(FAB_SIZE).height(FAB_SIZE).borderRadius(16)
     .backgroundColor(this.accent)
     .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
-    .accessibilityText('全部清除')
+    .accessibilityText('清除所有')
     .onClick(() => {
-      this.showClearAll = true;
+      this.dispatch(ttsCacheIntentShowClearAllDialog());
     });
   }
 
@@ -292,12 +232,12 @@ export struct TtsCachePage {
         })
         AppTabRow({
           titles: ['缓存文件', '操作日志'],
-          selectedIndex: this.selectedTab,
+          selectedIndex: this.uiState.selectedTab,
           onSelect: (index: number) => {
-            this.selectedTab = index;
+            this.dispatch(ttsCacheIntentSelectTab(index === 1 ? TtsCacheTab.LOGS : TtsCacheTab.FILES));
           }
         })
-        if (this.selectedTab === 0) {
+        if (this.uiState.selectedTab === TtsCacheTab.FILES) {
           this.filesPage()
         } else {
           this.logsPage()
@@ -305,36 +245,36 @@ export struct TtsCachePage {
       }
       .width('100%').height('100%').backgroundColor(this.surfacePrimary);
 
-      // 上游 FAB 只在「缓存文件」页且非空时出现（TtsCacheScreen.kt 的 floatingActionButton）。
-      if (this.selectedTab === 0 && this.files.length > 0) {
+      // 上游 `if (state.selectedTab == TtsCacheTab.Files && state.files.isNotEmpty())`。
+      if (this.uiState.selectedTab === TtsCacheTab.FILES && this.uiState.files.length > 0) {
         Column() {
           this.fabButton()
         }.margin({ right: 16, bottom: 24 });
       }
 
-      if (this.showDetail) {
+      if (this.uiState.showDetail) {
         AppAlertDialog({
-          title: this.detailTitle,
-          text: this.detailContent,
-          confirmText: '关闭',
+          title: this.uiState.detailTitle,
+          text: this.uiState.detailContent,
+          confirmText: '确定',
           onConfirm: () => {
-            this.showDetail = false;
+            this.dispatch(ttsCacheIntentDismissDetail());
           }
         });
       }
 
-      if (this.showClearAll) {
+      if (this.uiState.activeDialog !== undefined
+        && this.uiState.activeDialog.kind === 'ClearAll') {
         AppAlertDialog({
           title: '清除全部朗读缓存',
-          text: '确定删除全部朗读缓存文件？',
+          text: '是否确认删除?',
           confirmText: '删除',
           dismissText: '取消',
           onConfirm: () => {
-            this.showClearAll = false;
-            this.clearAll();
+            this.dispatch(ttsCacheIntentClearAll());
           },
           onDismiss: () => {
-            this.showClearAll = false;
+            this.dispatch(ttsCacheIntentDismissDialog());
           }
         });
       }
