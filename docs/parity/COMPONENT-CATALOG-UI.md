@@ -471,8 +471,8 @@
 最快的一次全量复算，四条命令：
 
 ```bash
-cd N:/HarmonyProjects/tmp && python _cat_scan.py && python _cat_comp.py && python _cat_call3.py
-cd N:/HarmonyProjects/legado-with-md3-harmonyos && grep -rc '@Component' entry/src/main/ets/components/ | head
+cd <workspace>/tmp && python _cat_scan.py && python _cat_comp.py && python _cat_call3.py
+cd <workspace>/legado-with-md3-harmonyos && grep -rc '@Component' entry/src/main/ets/components/ | head
 ```
 
 ### 14.3 什么时候本文件会失效

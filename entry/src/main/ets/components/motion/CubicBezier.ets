@@ -4,7 +4,7 @@
  * 存在理由：上游 M3 顶栏的收起行标题透明度不是线性插值，而是
  * `TopTitleAlphaEasing = CubicBezierEasing(.8f, 0f, .8f, .15f)`
  * （androidx compose/material3 AppBar.kt:3609，本机副本见
- *  N:/HarmonyProjects/tmp/booksource-uicheck/AppBar.kt:3609）。
+ *  <workspace>/tmp/booksource-uicheck/AppBar.kt:3609）。
  * ArkUI 的 `curves.cubicBezierCurve()` 只能作为动画曲线交给 animateTo，拿不到
  * 「给定 fraction 求输出值」的能力；顶栏折叠是随滚动连续驱动的，没有动画可挂，
  * 所以必须自己算。
