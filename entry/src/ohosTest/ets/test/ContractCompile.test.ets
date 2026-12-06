@@ -337,8 +337,15 @@ import {
 import {
   emptySourceLoginUiState, sourceLoginIntentInitialize, sourceLoginIntentValueChanged,
   sourceLoginEffectShowMessage, sourceLoginSheetLog, loginRowLayoutUiDefault, loginRowUiText,
-  SourceLoginType, SourceLoginMode
+  SourceLoginType, SourceLoginMode, SourceLoginEffect, SourceLoginUiState,
+  sourceLoginIntentValueCommitted, sourceLoginIntentRunAction, sourceLoginIntentWebProgressChanged,
+  sourceLoginIntentWebPageStarted, sourceLoginIntentWebPageFinished, sourceLoginIntentConfirm,
+  sourceLoginIntentShowLoginHeader, sourceLoginIntentDeleteLoginHeader, sourceLoginIntentShowLog,
+  sourceLoginIntentCopyLoginHeader, sourceLoginIntentDismissSheet, sourceLoginIntentBack
 } from '../../../main/ets/domain/contract/SourceLoginContract';
+import { SourceLoginViewModel } from '../../../main/ets/viewmodel/SourceLoginViewModel';
+// 登录三载体落在 CacheManager（`getLoginInfo` / `putLoginInfo` / `removeLoginInfo`），用例要核对真落盘值。
+import { CacheManager } from '../../../main/ets/data/CacheManager';
 import {
   emptyReplaceRuleUiState, replaceRuleIntentSetSearchMode, replaceRuleIntentMoveItem,
   replaceRuleEffectOpenReplaceEditor, replaceRuleItemUiToEntity, contentProcessConfigUiStateDefault,
@@ -4254,6 +4261,217 @@ export default function contractCompileTest() {
       expect(sinkCalls).assertEqual(beforeDispose);
 
       console.info('[ContractCompile] 变声器容器护栏通过');
+    });
+
+    it('书源登录容器可构造且表单/网页两模式与提交护栏对齐上游', 0, async () => {
+      // 上游 `ui/login/SourceLoginViewModel.kt`（363 行）：
+      //   - `initialize` 幂等，失败发 `ShowMessage` + `Finish`；
+      //   - `loginUi` 为空 → Web 模式（`webUrl` 是 `getAbsoluteURL(key, loginUrl)`）；
+      //     非空 → Form 模式（`activeSheet = Form`），`select`/`toggle` 空值填默认并置 `hasChanges`；
+      //   - Form 模式 `Confirm`：没有登录脚本就直接算成功（`ShowMessage('成功')` + `Finish`），
+      //     有脚本则求值，失败**不发** `Finish`；
+      //   - Web 模式 `Confirm` 只置 `checkingCookie = true`，真正的 `Finish` 在 `WebPageFinished`；
+      //   - `Back` → `finish(saveDraft = true)` → `Finish`。
+      const ctx = appContext();
+
+      // ---- 1. Form 模式 ----
+      const formUrl = 'login-src-form://' + Date.now();
+      const formSource: BookSource = {
+        bookSourceUrl: formUrl,
+        bookSourceName: '表单源',
+        bookSourceType: 0,
+        customOrder: 0,
+        enabled: true,
+        enabledExplore: true,
+        lastUpdateTime: 0,
+        respondTime: 180000,
+        weight: 0,
+        eventListener: false,
+        customButton: false,
+        // 上游 `BaseSource.getLoginJs()`（:70-76）是从 **loginUrl** 剥壳的：
+        // `null -> null`、`@js:` -> substring(4)、`<js>` -> 去标签、else 原样。
+        // 所以「没有登录脚本」= loginUrl 为空；这里不设 loginUrl，走的正是
+        // `confirm()` 里 `val loginJs = getLoginJs() ?: return@launch` 那条「直接算成功」。
+        // `viewName` 用上游支持的引号字面量（长度 3..19 且首尾单引号 → 直接剥引号，不求值）；
+        // 两字裸中文会走 `evaluate()` 跑引擎脚本，测试里没必要为标题付这个代价。
+        loginUi: '[{"name":"账号","type":"text","viewName":"\'账号\'"},' +
+          '{"name":"密码","type":"password","viewName":"\'密码\'"},' +
+          '{"name":"线路","type":"select","viewName":"\'线路\'","chars":["一","二"],"default":"二"}]'
+      } as BookSource;
+      await BookSourceDao.deleteByKey(ctx, formUrl);
+      await BookSourceDao.insert(ctx, [formSource]);
+      await appContainer().bookSource.load(ctx);
+
+      const vm = new SourceLoginViewModel();
+      vm.setContext(ctx);
+      let sinkCalls = 0;
+      const effects: SourceLoginEffect[] = [];
+      vm.bindStateSink((_state: SourceLoginUiState) => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: SourceLoginEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      // 上游 `SourceLoginUiState()` 默认 `loading = true`。
+      expect(vm.currentState().loading).assertTrue();
+
+      vm.onIntent(sourceLoginIntentInitialize(SourceLoginType.BookSource, formUrl, undefined));
+      // 上游 `initialize` 先 `copy(loading = false, …)` 再 `buildForm()`，所以「loading 落下」
+      // 与「rows 到位」不是同一时刻；这里等到两件事都成立再断言（与上游 UI 的重组节奏一致）。
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(vm.currentState().loading === false && vm.currentState().rows.length === 3);
+      });
+
+      const formState = vm.currentState();
+      expect(formState.loading).assertFalse();
+      // 上游 `getString(R.string.login_source, tag)` = 「登录 %s」。
+      expect(formState.title).assertEqual('登录 表单源');
+      expect(formState.mode).assertEqual(SourceLoginMode.Form);
+      expect(formState.rows.length).assertEqual(3);
+      // 浮层进表单：上游 `activeSheet = SourceLoginSheet.Form`。
+      expect(formState.activeSheet !== undefined).assertTrue();
+      if (formState.activeSheet !== undefined) {
+        expect(formState.activeSheet.kind).assertEqual('Form');
+      }
+      // `select` 空值自动填默认值（上游 `default ?: options.firstOrNull()`）。
+      expect(formState.values.get('线路')).assertEqual('二');
+      // 行类型与标题按上游 `RowUi.toUi` 四分支。
+      expect(formState.rows[0].kind).assertEqual('Text');
+      expect(formState.rows[1].password).assertTrue();
+      expect(formState.rows[2].kind).assertEqual('Select');
+      expect(formState.rows[2].options.length).assertEqual(2);
+
+      // 改值：进 `values` 与内部 loginInfo。
+      vm.onIntent(sourceLoginIntentValueChanged('账号', 'tester'));
+      expect(vm.currentState().values.get('账号')).assertEqual('tester');
+
+      // 提交：本源没有登录脚本 → 直接成功 + Finish。
+      const beforeConfirm = effects.length;
+      vm.onIntent(sourceLoginIntentConfirm());
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(effects.length >= beforeConfirm + 2);
+      });
+      expect(effects[beforeConfirm].kind).assertEqual('ShowMessage');
+      expect(effects[beforeConfirm].message).assertEqual('成功');
+      expect(effects[beforeConfirm + 1].kind).assertEqual('Finish');
+      // 三载体落库：账号确实写进了 preferences（`CacheManager.putLoginInfo` 走 AES）。
+      // 键序是 Map 的插入序：`buildForm()` 先给 `select` 填默认值（线路=二），再是用户改的账号；
+      // 上游 `GSON.toJson(loginInfo)` 走 LinkedHashMap，顺序相同。
+      expect(await CacheManager.getLoginInfo(ctx, formUrl)).assertEqual('{"线路":"二","账号":"tester"}');
+
+      // `Back` → `finish(saveDraft = true)` → Finish；已提交过就不再拿草稿覆盖。
+      const beforeBack = effects.length;
+      vm.onIntent(sourceLoginIntentBack());
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > beforeBack));
+      expect(effects[effects.length - 1].kind).assertEqual('Finish');
+      expect(await CacheManager.getLoginInfo(ctx, formUrl)).assertEqual('{"线路":"二","账号":"tester"}');
+
+      vm.dispose();
+
+      // ---- 2. Web 模式 ----
+      const webUrl = 'login-src-web://' + Date.now();
+      const webSource: BookSource = {
+        bookSourceUrl: webUrl,
+        bookSourceName: '网页源',
+        bookSourceType: 0,
+        customOrder: 0,
+        enabled: true,
+        enabledExplore: true,
+        lastUpdateTime: 0,
+        respondTime: 180000,
+        weight: 0,
+        eventListener: false,
+        customButton: false,
+        loginUrl: 'http://127.0.0.1:18092/login.html'
+      } as BookSource;
+      await BookSourceDao.deleteByKey(ctx, webUrl);
+      await BookSourceDao.insert(ctx, [webSource]);
+      await appContainer().bookSource.load(ctx);
+
+      const webVm = new SourceLoginViewModel();
+      webVm.setContext(ctx);
+      const webEffects: SourceLoginEffect[] = [];
+      webVm.bindStateSink((_state: SourceLoginUiState) => {
+        // 只收集状态，断言在下面按需读 currentState。
+      });
+      webVm.bindEffectSink((effect: SourceLoginEffect) => {
+        webEffects.push(effect);
+      });
+      webVm.onIntent(sourceLoginIntentInitialize(SourceLoginType.BookSource, webUrl, undefined));
+      await waitUntil((): Promise<boolean> => Promise.resolve(webVm.currentState().loading === false));
+
+      const webState = webVm.currentState();
+      expect(webState.mode).assertEqual(SourceLoginMode.Web);
+      expect(webState.rows.length).assertEqual(0);
+      // `loginUi` 为空时上游把 `activeSheet` 置空（只有网页，没有表单浮层）。
+      expect(webState.activeSheet === undefined).assertTrue();
+      expect(webState.webUrl).assertEqual('http://127.0.0.1:18092/login.html');
+      expect(webState.title).assertEqual('登录 网页源');
+      // UA 由容器补：上游 `getHeaderMap(userAgent, true)` 里「无 UA 才补」。
+      expect((webState.headers.get('User-Agent') ?? '').length > 0).assertTrue();
+
+      // 网页模式 `Confirm` 只置 `checkingCookie`，不发 Finish（判定在页面加载完成时）。
+      webVm.onIntent(sourceLoginIntentConfirm());
+      expect(webVm.currentState().checkingCookie).assertTrue();
+      expect(webEffects.length).assertEqual(0);
+
+      // 进度回调落到 state。
+      webVm.onIntent(sourceLoginIntentWebProgressChanged(42));
+      expect(webVm.currentState().webProgress).assertEqual(42);
+
+      // 页面加载完成 → 因为 checkingCookie 为真，发 Finish。
+      webVm.onIntent(sourceLoginIntentWebPageStarted('http://127.0.0.1:18092/login.html'));
+      webVm.onIntent(sourceLoginIntentWebPageFinished('http://127.0.0.1:18092/login.html'));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(webEffects.length >= 1);
+      });
+      expect(webEffects[0].kind).assertEqual('Finish');
+
+      // 日志浮层与关闭浮层。
+      webVm.onIntent(sourceLoginIntentShowLog());
+      const logSheet = webVm.currentState().activeSheet;
+      expect(logSheet !== undefined).assertTrue();
+      if (logSheet !== undefined) {
+        expect(logSheet.kind).assertEqual('Log');
+      }
+      webVm.onIntent(sourceLoginIntentDismissSheet());
+      // 网页模式关浮层后上游置 `null`（表单模式才会回到 Form）。
+      expect(webVm.currentState().activeSheet === undefined).assertTrue();
+
+      // 登录头：`CopyLoginHeader` 把内容作为一次性 effect 抛给页面。
+      webVm.onIntent(sourceLoginIntentCopyLoginHeader('Cookie: a=1'));
+      expect(webEffects[webEffects.length - 1].kind).assertEqual('CopyText');
+      expect(webEffects[webEffects.length - 1].text).assertEqual('Cookie: a=1');
+
+      webVm.dispose();
+
+      // ---- 3. 源不存在 ----
+      const missingVm = new SourceLoginViewModel();
+      missingVm.setContext(ctx);
+      const missingEffects: SourceLoginEffect[] = [];
+      missingVm.bindStateSink((_state: SourceLoginUiState) => {
+      });
+      missingVm.bindEffectSink((effect: SourceLoginEffect) => {
+        missingEffects.push(effect);
+      });
+      missingVm.onIntent(sourceLoginIntentInitialize(SourceLoginType.BookSource,
+        'login-src-missing://nope', undefined));
+      await waitUntil((): Promise<boolean> => Promise.resolve(missingEffects.length >= 2));
+      expect(missingEffects[0].kind).assertEqual('ShowMessage');
+      expect(missingEffects[0].message).assertEqual('登录源不存在');
+      expect(missingEffects[1].kind).assertEqual('Finish');
+      expect(missingVm.currentState().loading).assertFalse();
+      missingVm.dispose();
+
+      // 清场。
+      await BookSourceDao.deleteByKey(ctx, formUrl);
+      await BookSourceDao.deleteByKey(ctx, webUrl);
+      await CacheManager.removeLoginInfo(ctx, formUrl);
+      await CacheManager.removeLoginInfo(ctx, webUrl);
+      await appContainer().bookSource.load(ctx);
+
+      console.info('[ContractCompile] 书源登录容器护栏通过');
     });
 
   });

@@ -63,6 +63,8 @@ import { SourceLoginSheet } from '../components/booksource/SourceLoginSheet';
 import { SourceWebPage } from './SourceWebPage';
 import { BookSourceDebugPage } from './BookSourceDebugPage';
 import { BookSourceLoginCoordinator } from '../bookSource/BookSourceLoginCoordinator';
+// 登录弹层要按上游 `MainRouteSourceLogin.type` 区分书源 / RSS / HTTP TTS / 正在读的书 / 有声书。
+import { SourceLoginType } from '../domain/contract/SourceLoginContract';
 import { encodeSource as encodeScopeSource } from '../bookSource/SearchScopeCodec';
 import { BookSourceStageRuntimeHost } from '../components/BookSourceStageRuntimeHost';
 import { ThemeSettingsPage } from './ThemeSettingsPage';
@@ -584,6 +586,15 @@ struct Index {
   @State batchSourceConfirmSignal: number = 0;
   /** P9 正在登录的书源 URL；非空即显示登录弹层。 */
   @State loginSourceUrl: string = '';
+  /**
+   * 登录源类型，对齐上游 `MainRouteSourceLogin.type`：
+   * BookSource=0 / RssSource=1 / HttpTts=2 / ReadingBook=3 / AudioBook=4。
+   */
+  @State loginType: number = SourceLoginType.BookSource;
+  /** 登录源键：RSS 用 sourceUrl、HTTP TTS 用 id 字符串、书源用 bookSourceUrl。 */
+  @State loginSourceKey: string = '';
+  /** ReadingBook / AudioBook 分支要带的书址（上游读 `ReadBook.book` / `AudioPlay.book`）。 */
+  @State loginBookUrl: string = '';
   /** P9 登录弹层显隐（bindSheet 双向绑定；对齐上游 modalOverlay 的进出）。 */
   // 初值必须 false：SourceLoginSheet 按 loginSourceUrl 条件挂载，bindSheet 只在绑定值
   // 由 false 翻 true 时弹出；首次 build 即为 true 则不弹（曾表现为点「登录」只切回列表页、
@@ -13549,7 +13560,8 @@ private canWriteInto(dir: string): boolean {
 
   /**
    * 书源下拉「登录」：上游 `ReadBookEffect.ShowLogin` → 书源登录弹层。
-   * 复用书架/详情页同一个 `openSourceLogin`，入口一致。
+   * 上游这一支的 type 是 `SourceLoginType.ReadingBook`（`ReadBookRouteScreen.kt:379`），
+   * 容器据此去读正在读的书与章，而不是只按书源 URL 定位。
    */
   private openReaderSourceLogin(): void {
     const source: BookSource | undefined = this.readerBookSource();
@@ -13557,7 +13569,10 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('这本书的书源已删除，无法登录');
       return;
     }
-    this.openSourceLogin(source.bookSourceUrl);
+    const book: Book | undefined = this.selectedBook;
+    this.openSourceLogin(source.bookSourceUrl, SourceLoginType.ReadingBook,
+      source.bookSourceUrl,
+      book === undefined ? '' : appContainer().book.bookUrlOf(book));
   }
 
   /**
@@ -14323,10 +14338,20 @@ private canWriteInto(dir: string): boolean {
     this.openSearch();
   }
 
-  /** P9 打开书源登录页。 */
-  private openSourceLogin(sourceUrl: string): void {
+  /**
+   * 打开登录弹层。上游 `MainRouteSourceLogin(type, sourceKey, bookUrl)` 三参数，
+   * 本地同样把三者一起落下来：`sourceUrl` 只用于换源重建与展示，真正的源定位靠
+   * `loginType` + `loginSourceKey`（RSS 用 sourceUrl、HTTP TTS 用 id 字符串）。
+   */
+  private openSourceLogin(sourceUrl: string,
+    loginType: number = SourceLoginType.BookSource,
+    sourceKey: string = '',
+    bookUrl: string = ''): void {
     // 先落 URL：SourceLoginSheet 按 loginSourceUrl 非空条件挂载。
     this.loginSourceUrl = sourceUrl;
+    this.loginType = loginType;
+    this.loginSourceKey = sourceKey.length > 0 ? sourceKey : sourceUrl;
+    this.loginBookUrl = bookUrl;
     // bindSheet 只在绑定值 false→true 时弹出。组件与本次赋值同帧挂载时若已是 true 则不弹，
     // 所以本帧先置 false，下一帧再翻 true（跨帧才构成一次真实的状态跃迁）。
     this.loginSheetVisible = false;
@@ -19425,6 +19450,9 @@ private canWriteInto(dir: string): boolean {
     SourceLoginSheet({
       visible: $loginSheetVisible,
       sourceUrl: this.loginSourceUrl,
+      loginType: this.loginType,
+      loginSourceKey: this.loginSourceKey,
+      loginBookUrl: this.loginBookUrl,
       onClose: () => { this.loginSourceUrl = ''; },
       onOpenWeb: (url: string) => this.openSourceWeb(url),
       onUnavailableAction: (message: string) => this.showUnavailableAction(message)

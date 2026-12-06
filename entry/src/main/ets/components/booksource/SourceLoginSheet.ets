@@ -11,57 +11,57 @@
 //   标题文案 state.title = getString(R.string.login_source, tag)（SourceLoginViewModel.kt:154），
 //   中文为「登录 %s」（values-zh-rCN/strings.xml）。
 //
+// 本文件是**纯视图**：状态全部来自 `SourceLoginViewModel`（`viewmodel/SourceLoginViewModel.ets`），
+// 交互只发 `SourceLoginIntent`。唯一留在页面的是两样东西：
+//   1. 行内 span 排版（上游 `SourceLoginSheets.kt:145-170` 的 calculateFlexRows 也在 UI 层算）；
+//   2. WebView 的 SDK 属性设置（上游在 `SourceLoginWebView` 里直接设 WebSettings）。
+//
 // 本地用 bindSheet 承载同一条壳：bindSheet 的 dragBar 即上游 BottomSheetDefaults.DragHandle，
-// 标题与两侧动作用 build 里自绘的 header（ArkUI 的 SheetOptions 只有 title 文案位，没有 action 槽位）。
+// 标题与两侧动作用自绘的 header（ArkUI 的 SheetOptions 只有 title 文案位，没有 action 槽位）。
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { BookSourceLoginItem, CookieStore } from '@legado/sourceengine';
-import { BookSourceRepository } from '../../data/BookSourceRepository';
 import { CacheManager } from '../../data/CacheManager';
-import {
-  BookSourceLoginCoordinator, LoginPrepare, LoginSubmitResult
-} from '../../bookSource/BookSourceLoginCoordinator';
+import { BookSourceLoginCoordinator } from '../../bookSource/BookSourceLoginCoordinator';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { MarkdownIntro } from '../MarkdownIntro';
 import { AppLog, AppLogEntry } from '../../lib/AppLog';
 import { appContainer } from '../../di/AppContainer';
+import { Book, BookChapter } from '../../model/Book';
+import {
+  LoginRowUi,
+  SourceLoginEffect,
+  SourceLoginIntent,
+  SourceLoginMode,
+  SourceLoginSheet as SourceLoginSheetState,
+  SourceLoginType,
+  SourceLoginUiState,
+  emptySourceLoginUiState,
+  sourceLoginIntentBack,
+  sourceLoginIntentConfirm,
+  sourceLoginIntentDeleteLoginHeader,
+  sourceLoginIntentDismissSheet,
+  sourceLoginIntentInitialize,
+  sourceLoginIntentRunAction,
+  sourceLoginIntentShowLoginHeader,
+  sourceLoginIntentShowLog,
+  sourceLoginIntentValueChanged,
+  sourceLoginIntentValueCommitted,
+  sourceLoginIntentWebPageFinished,
+  sourceLoginIntentWebPageStarted,
+  sourceLoginIntentWebProgressChanged
+} from '../../domain/contract/SourceLoginContract';
+import { SourceLoginViewModel } from '../../viewmodel/SourceLoginViewModel';
 
-/** 表单项的本地可变副本（引擎 BookSourceLoginItem 字段只读投影到 state）。 */
-class FormItem {
-  name: string = '';
-  type: string = '';
-  action: string = '';
-  viewName: string = '';
-  defaultValue: string = '';
-  chars: string[] = [];
-  value: string = '';
-  /** 上游 LoginRowLayoutUi 三项 + justify，取自源 loginUi 每项的 style（见 ExploreKindLayout.kt）。 */
-  flexGrow: number = 0;
-  basisPercent: number = -1;
-  wrapBefore: boolean = false;
-  justify: string = 'auto';
-  /** 由 calculateFlexRows 填：这一行里该控件占的列数（1..6），用于 layoutWeight。 */
-  span: number = 2;
-  constructor(name: string, type: string, viewName: string, def: string, action: string, chars: string[]) {
-    this.name = name; this.type = type; this.viewName = viewName;
-    this.defaultValue = def; this.value = def; this.action = action; this.chars = chars;
+/** 一行的排版结果：这一行有哪些控件、各自占几列（列数和恒为 6）。 */
+class SpanRow {
+  items: LoginRowUi[] = [];
+  spans: number[] = [];
+  constructor(items: LoginRowUi[], spans: number[]) {
+    this.items = items;
+    this.spans = spans;
   }
-}
-
-/** 一行表单项（上游 calculateFlexRows 返回 List<List<Pair<T, Int>>> 的本地形态）。 */
-class FormRow {
-  items: FormItem[] = [];
-  constructor(items: FormItem[]) { this.items = items; }
-}
-
-/** loginUi 每项 style 里的布局参数（上游 LoginRowLayoutUi，见 SourceLoginContract.kt:23-28）。 */
-class FormItemStyle {
-  flexGrow: number = 0;
-  basisPercent: number = -1;
-  wrapBefore: boolean = false;
-  justify: string = 'auto';
 }
 
 /**
@@ -175,37 +175,38 @@ export struct SourceLoginSheet {
 
   /** 显隐由调用方（Index）持有，与上游 modalOverlay 的进出一一对应。 */
   @Link visible: boolean;
-  /** 换源时要重跑 prepare，否则沿用上一次的表单项与模式。 */
+  /** 换源时要重跑 initialize，否则沿用上一次的表单项与模式。 */
   @Prop @Watch('onSourceUrlChanged') sourceUrl: string = '';
+  /** 上游 `MainRouteSourceLogin.type`：书源 / RSS / HTTP 朗读 / 正在读的书 / 有声书。 */
+  @Prop @Watch('onSourceUrlChanged') loginType: number = SourceLoginType.BookSource;
+  /** 上游 `MainRouteSourceLogin.sourceKey`（RSS 的 url、TTS 的 id 字符串）。 */
+  @Prop @Watch('onSourceUrlChanged') loginSourceKey: string = '';
+  /** 上游 `MainRouteSourceLogin.bookUrl`：ReadingBook / AudioBook 分支兜底取书用。 */
+  @Prop @Watch('onSourceUrlChanged') loginBookUrl: string = '';
   /** 弹层关闭：上游 onDismissRequest → SourceLoginIntent.Back。 */
   onClose: () => void = () => {};
   /** 按钮 action 是外部 URL 时交给 Index 打开通用 WebView（验证码页）。 */
   onOpenWeb: (url: string) => void = (_url: string) => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
 
-  // 三态照上游：loading（准备中）/ web（loginUi 为空走 WebView）/ form（loginUi 非空）/
-  // error（本地扩展，prepare 失败时复用 loading 壳显示原因）。
-  @State private mode: string = 'form';
-  @State private sheetLoading: boolean = true;
-  @State private sourceName: string = '';
-  @State private items: FormItem[] = [];
-  /** 按上游 calculateFlexRows 排好的行（每行内各控件用 span/6 做 layoutWeight）。 */
-  @State private rows: FormRow[] = [];
-  @State private entryUrl: string = '';
-  @State private resultMessage: string = '';
-  @State private submitting: boolean = false;
+  /** 容器推来的完整状态（唯一数据源）。 */
+  @State private uiState: SourceLoginUiState = emptySourceLoginUiState();
+  /** 主弹层 / 登录头 / 日志三个 bindSheet 的显隐（由 `uiState.activeSheet` 派生）。 */
+  @State private mainSheetVisible: boolean = false;
+  @State private headerSheetVisible: boolean = false;
+  @State private logSheetVisible: boolean = false;
   /** startAction 的 MoreVert 菜单（上游 :118-137 三项）。 */
   @State private menuVisible: boolean = false;
-  /** 登录头 MarkdownSheet（上游 :88-101，标题 login_header + endAction ContentCopy）。 */
-  @State private headerSheetVisible: boolean = false;
-  /** 日志弹层（上游 :102-105 的 AppLogSheet：标题 log「日志」+ endAction 清除 + 空态 no_logs）。 */
-  @State private logSheetVisible: boolean = false;
   /** 当前读到的日志行（打开弹层时从 AppLog.getAll() 取一次，清除后置空）。 */
   @State private logLines: AppLogEntry[] = [];
   /** 点某条日志弹出的详情文本（上游 LogDetailSheet 的 showDetail；空串表示不显示）。 */
   @State private logDetail: string = '';
-  /** 登录头文本（`CacheManager` 的 `loginHeader_<key>`，上游 BaseSource.kt:137-141），prepare 时读一次。 */
-  @State private loginHeaderText: string = '';
+  /** 行内 span 排版结果：`uiState.rows` 变化时重算一次。 */
+  @State private spanRows: SpanRow[] = [];
+
+  private model: SourceLoginViewModel | undefined = undefined;
+  /** 上一帧的 activeSheet.kind，用来判断是否需要重算 span 行。 */
+  private lastRowsSignature: string = '';
   /**
    * 日志详情的对话框 id：上游 LogDetailSheet.kt:23-43 用 AppAlertDialog（**居中对话框**，
    * 不是底部半模态），ArkUI 的 bindSheet 只能做半模态，形态对不上，
@@ -222,245 +223,122 @@ export struct SourceLoginSheet {
   private webController: webview.WebviewController = new webview.WebviewController();
 
   aboutToAppear(): void {
-    this.prepare();
+    this.startContainer();
   }
 
-  /** 换源（同一弹层实例复用到另一个书源）时重置为 loading 并重跑 prepare。 */
+  aboutToDisappear(): void {
+    this.model?.dispose();
+    this.model = undefined;
+  }
+
+  /** 换源（同一弹层实例复用到另一个源）时重建容器。 */
   onSourceUrlChanged(): void {
-    this.sheetLoading = true;
     this.menuVisible = false;
     this.headerSheetVisible = false;
     this.logSheetVisible = false;
     this.logDetail = '';
     this.logLines = [];
-    this.prepare();
+    this.lastRowsSignature = '';
+    this.startContainer();
   }
 
-  /**
-   * 登录说明（上游 MarkdownSheet(title=login_header, content=header.content)）。
-   *
-   * 上游存在 `CacheManager` 的 `loginHeader_<key>` 键里（`BaseSource.kt:137-141`），不在书源实体上。
-   * 本地同口径：`prepare()` 里读一次放进 `loginHeaderText`，渲染期不再查库。
-   */
-  private loginHeader(): string {
-    return this.loginHeaderText;
+  /** 建容器、绑两个 sink、注入运行态书与章、发 Initialize。 */
+  private async startContainer(): Promise<void> {
+    const hostContext = this.getUIContext().getHostContext();
+    if (hostContext === undefined) { return; }
+    this.model?.dispose();
+    const model = new SourceLoginViewModel();
+    model.setContext(hostContext);
+    // 上游 ReadingBook 分支读 `ReadBook.book` / `ReadBook.durChapterIndex` 两个单例；
+    // 本地没有 ReadBook，书与章由 Index 在打开登录时按 bookUrl / 章节下标交给这里。
+    if (this.loginBookUrl.length > 0) {
+      const book: Book | undefined = await appContainer().book.getBookByUrl(hostContext, this.loginBookUrl);
+      if (book !== undefined) {
+        const chapters: BookChapter[] = appContainer().book.cachedChapters(book);
+        const chapterIndex = book.chapterIndex ?? -1;
+        const chapter: BookChapter | undefined =
+          chapters.find((item: BookChapter): boolean => item.index === chapterIndex);
+        model.setReadingBook(book, chapter);
+      }
+    }
+    model.bindEffectSink((effect: SourceLoginEffect): void => { this.handleEffect(effect); });
+    model.bindStateSink((state: SourceLoginUiState): void => { this.applyState(state); });
+    this.model = model;
+    this.dispatch(sourceLoginIntentInitialize(
+      this.loginType, this.loginSourceKey, this.loginBookUrl));
   }
 
-  /** 上游 :94-100 endAction MediumTonalButton(ContentCopy) → CopyLoginHeader。 */
-  private async copyLoginHeader(): Promise<void> {
+  private dispatch(intent: SourceLoginIntent): void {
+    this.model?.onIntent(intent);
+  }
+
+  /** 状态到达：同步 span 行与三个弹层的显隐。 */
+  private applyState(state: SourceLoginUiState): void {
+    this.uiState = state;
+    const signature = state.rows.map((row: LoginRowUi): string => `${row.key}:${row.kind}:${row.title}`
+      + `:${row.layout.flexGrow}:${row.layout.basisPercent}:${row.layout.wrapBefore}`
+      + `:${row.layout.justify}:${row.options.length}`).join('|');
+    if (signature !== this.lastRowsSignature) {
+      this.lastRowsSignature = signature;
+      this.spanRows = SourceLoginSheet.layoutRows(state.rows);
+    }
+    // kind 的字面值来自契约工厂 `sourceLoginSheetForm/LoginHeader/Log`，
+    // 是首字母大写的 'Form' / 'LoginHeader' / 'Log'（与上游 sealed class 名一致）。
+    const kind = state.activeSheet === undefined ? '' : state.activeSheet.kind;
+    if (kind === 'Form') {
+      this.mainSheetVisible = true;
+      this.headerSheetVisible = false;
+      this.logSheetVisible = false;
+    } else if (kind === 'LoginHeader') {
+      this.suppressClose = true;
+      this.mainSheetVisible = false;
+      this.headerSheetVisible = true;
+      this.logSheetVisible = false;
+    } else if (kind === 'Log') {
+      this.suppressClose = true;
+      this.mainSheetVisible = false;
+      this.headerSheetVisible = false;
+      this.logLines = AppLog.getAll();
+      this.logSheetVisible = true;
+    } else if (!this.suppressClose) {
+      this.mainSheetVisible = false;
+    }
+  }
+
+  private handleEffect(effect: SourceLoginEffect): void {
+    if (effect.kind === 'Finish') {
+      this.mainSheetVisible = false;
+      this.visible = false;
+      this.onClose();
+      return;
+    }
+    if (effect.kind === 'ShowMessage') {
+      this.onUnavailableAction(effect.message);
+      return;
+    }
+    if (effect.kind === 'OpenExternalUrl') {
+      this.onOpenWeb(effect.url);
+      return;
+    }
+    if (effect.kind === 'CopyText') {
+      this.copyText(effect.text);
+    }
+  }
+
+  private async copyText(text: string): Promise<void> {
     try {
       await pasteboard.getSystemPasteboard().setData(
-        pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.loginHeader()));
+        pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
       this.onUnavailableAction('已复制');
-    } catch (_) {
+    } catch (_error) {
       this.onUnavailableAction('复制失败');
     }
   }
 
-  /** 上游 :92 DeleteLoginHeader → source.removeLoginHeader()。 */
-  private async deleteLoginHeader(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    this.resultMessage = await BookSourceLoginCoordinator.removeLoginHeader(context, this.sourceUrl);
-  }
-
-  /**
-   * 上游 SourceLoginViewModel.kt:238-244 resolveTitle：viewName 为空用 name；
-   * 长度 3..19 且首尾都是单引号时去掉引号（源里写成 `'标题'` 的 JS 字面量）；
-   * 其余情况交给 evaluate(viewName) 求值，结果为空则回落 row.name（:275-282）。
-   */
-  private async resolveTitle(item: BookSourceLoginItem): Promise<string> {
-    const viewName = item.viewName;
-    if (viewName.length === 0) { return item.name; }
-    if (viewName.length >= 3 && viewName.length <= 19
-      && viewName.charAt(0) === "'" && viewName.charAt(viewName.length - 1) === "'") {
-      return viewName.substring(1, viewName.length - 1);
-    }
-    // 上游 `evaluate(viewName).takeUnless { it.isNullOrEmpty() } ?: row.name`：
-    // 求值失败/空串回落控件名（evaluateViewName 内部已按上游记 AppLog）。
-    const evaluated = await BookSourceLoginCoordinator.evaluateViewName(this.sourceUrl, viewName);
-    return evaluated.length > 0 ? evaluated : item.name;
-  }
-
-  private async prepare(): Promise<void> {
-    const info: LoginPrepare = BookSourceLoginCoordinator.prepare(this.sourceUrl);
-    this.sourceName = info.sourceName;
-    this.entryUrl = info.entryUrl;
-    this.resultMessage = info.message;
-    // 登录头存在 caches 表（上游 BaseSource.kt:137-141），异步读一次。
-    const hostContext = this.getUIContext().getHostContext();
-    this.loginHeaderText = hostContext === undefined ? '' :
-      await CacheManager.getLoginHeader(hostContext, this.sourceUrl);
-    const styles = this.readItemStyles();
-    const formItems: FormItem[] = [];
-    for (const item of info.items) {
-      // 上游 SourceLoginViewModel.kt:220-232：select/toggle 型在 loginInfo 无值时取
-      // `row.default ?: options.firstOrNull()` 作为初值；其余类型沿用 default/value。
-      let initial = item.defaultValue.length > 0 ? item.defaultValue : item.value;
-      if (initial.length === 0 && (item.type === 'select' || item.type === 'toggle')
-        && item.chars.length > 0) {
-        initial = item.chars[0];
-      }
-      const formItem = new FormItem(item.name, item.type,
-        await this.resolveTitle(item), initial, item.action, item.chars.slice());
-      const style = styles.get(item.name);
-      if (style !== undefined) {
-        formItem.flexGrow = style.flexGrow;
-        formItem.basisPercent = style.basisPercent;
-        formItem.wrapBefore = style.wrapBefore;
-        formItem.justify = style.justify;
-      }
-      formItems.push(formItem);
-    }
-    this.items = formItems;
-    this.rows = this.calculateFlexRows(formItems);
-    this.mode = info.mode;
-    if (info.mode === 'error') { this.resultMessage = info.message || '无法登录'; }
-    // prepare 完成即退出 loading 态（上游 state.loading 为准备中）。
-    this.sheetLoading = false;
-  }
-
-  /**
-   * 从源的 `loginUi` 列里按 name 取每项的 style（layout_flexGrow / layout_flexBasisPercent /
-   * layout_wrapBefore / layout_justifySelf）。引擎的 BookSourceLoginItem 不投影 style，
-   * 而上游排版完全依赖这三个值（SourceLoginViewModel.kt:339-342），所以这里单独读一次原始文本。
-   *
-   * 批1 结构对齐后 `loginUi` 是 `book_sources` 的独立列（上游 133.json 同名列），
-   * 不再从 sourceJson 里挖。
-   */
-  private readItemStyles(): Map<string, FormItemStyle> {
-    const result = new Map<string, FormItemStyle>();
-    const all = appContainer().bookSource.getAll();
-    let loginUi = '';
-    for (const source of all) {
-      if (source.bookSourceUrl === this.sourceUrl) {
-        loginUi = (source.loginUi ?? '').trim();
-        break;
-      }
-    }
-    if (loginUi.length === 0 || loginUi[0] !== '[') { return result; }
-    let parsed: Object;
-    try {
-      parsed = JSON.parse(loginUi) as Object;
-    } catch (_) {
-      return result;
-    }
-    if (!Array.isArray(parsed)) { return result; }
-    for (const entry of parsed as Object[]) {
-      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) { continue; }
-      const record = entry as Record<string, Object>;
-      const name = typeof record['name'] === 'string' ? (record['name'] as string).trim() : '';
-      if (name.length === 0) { continue; }
-      const styleValue = record['style'];
-      if (styleValue === null || typeof styleValue !== 'object' || Array.isArray(styleValue)) { continue; }
-      const styleRecord = styleValue as Record<string, Object>;
-      const style = new FormItemStyle();
-      const grow = styleRecord['layout_flexGrow'];
-      if (typeof grow === 'number') { style.flexGrow = grow as number; }
-      const basis = styleRecord['layout_flexBasisPercent'];
-      if (typeof basis === 'number') { style.basisPercent = basis as number; }
-      const wrap = styleRecord['layout_wrapBefore'];
-      if (typeof wrap === 'boolean') { style.wrapBefore = wrap as boolean; }
-      const justify = styleRecord['layout_justifySelf'];
-      if (typeof justify === 'string') { style.justify = (justify as string).trim(); }
-      result.set(name, style);
-    }
-    return result;
-  }
-
-  /**
-   * 逐字照搬上游 ExploreKindLayout.kt:28-91 的 calculateFlexRows（maxSpan=6）：
-   * Text 行恒占满一行；有 basisPercent 的按比例取列数；只给 flexGrow 的占 3 列；都没有占 2 列。
-   * 每行末尾把剩余列数均摊补齐，保证一行内各控件 layoutWeight 之和恒为 6。
-   */
-  private calculateFlexRows(items: FormItem[]): FormRow[] {
-    const maxSpan = 6;
-    const rows: FormRow[] = [];
-    let current: FormItem[] = [];
-    let currentSpan = 0;
-    const fillTail = () => {
-      if (current.length === 0) { return; }
-      const remain = maxSpan - currentSpan;
-      if (remain <= 0) { return; }
-      const spans: number[] = current.map((item: FormItem) => item.span);
-      const allSame = spans.every((span: number) => span === spans[0]);
-      if (allSame && current.length > 1) {
-        const addEach = Math.floor(remain / current.length);
-        let extra = remain % current.length;
-        for (let index = 0; index < current.length; index++) {
-          let add = addEach;
-          if (extra > 0) { extra -= 1; add += 1; }
-          current[index].span = current[index].span + add;
-        }
-      } else {
-        current[current.length - 1].span = current[current.length - 1].span + remain;
-      }
-      currentSpan += remain;
-    };
-    for (const item of items) {
-      let span = 2;
-      if (item.type === 'button' || item.type === 'select' || item.type === 'toggle') {
-        if (item.wrapBefore || item.basisPercent >= 1.0) {
-          span = maxSpan;
-        } else if (item.basisPercent > 0) {
-          span = Math.round(maxSpan * item.basisPercent);
-          span = Math.min(Math.max(span, 1), maxSpan);
-        } else if (item.flexGrow > 0) {
-          span = 3;
-        }
-      } else {
-        // 文本行（text / password）上游恒 basisPercent=1 + wrapBefore=true，独占一行。
-        span = maxSpan;
-      }
-      item.span = span;
-      const wrap = (item.wrapBefore && current.length > 0) || (currentSpan + span > maxSpan);
-      if (wrap) {
-        fillTail();
-        rows.push(new FormRow(current));
-        current = [];
-        currentSpan = 0;
-      }
-      current.push(item);
-      currentSpan += span;
-      if (currentSpan >= maxSpan) {
-        rows.push(new FormRow(current));
-        current = [];
-        currentSpan = 0;
-      }
-    }
-    if (current.length > 0) {
-      fillTail();
-      rows.push(new FormRow(current));
-    }
-    return rows;
-  }
-
-  private async submit(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.resultMessage = '无法获取应用上下文'; return; }
-    this.submitting = true;
-    this.resultMessage = '正在提交登录…';
-    const values: Record<string, string> = {};
-    for (const item of this.items) {
-      if (item.type === 'button') { continue; }
-      values[item.name] = item.value;
-    }
-    const result: LoginSubmitResult = await BookSourceLoginCoordinator.submit(
-      context, this.sourceUrl, values);
-    this.submitting = false;
-    this.resultMessage = result.message;
-    if (result.ok) {
-      this.onUnavailableAction('登录完成：' + result.message);
-    }
-  }
-
-  private async runItemAction(item: FormItem): Promise<void> {
-    if (item.action.trim().length === 0) { return; }
-    if (/^https?:\/\//i.test(item.action.trim())) {
-      this.onOpenWeb(item.action.trim());
-      return;
-    }
-    this.resultMessage = await BookSourceLoginCoordinator.runAction(this.sourceUrl, item.action);
+  /** 取某个控件当前值（`uiState.values` 是唯一来源）。 */
+  private rowValue(key: string): string {
+    const value = this.uiState.values.get(key);
+    return value === undefined ? '' : value;
   }
 
   /** 上游 :126-134 RoundDropdownMenu 三项。 */
@@ -472,64 +350,142 @@ export struct SourceLoginSheet {
     return items;
   }
 
-  /** 上游 :114-191 SourceLoginFormSheet 的标题 = state.title。 */
-  private sheetTitle(): string {
-    return this.sheetLoading ? '登录' : '登录 · ' + this.sourceName;
+  // ---- 行内排版（上游 SourceLoginSheets.kt:145-170 + ExploreKindLayout.kt:28-91） ----
+
+  /**
+   * 逐字照搬上游 ExploreKindLayout.kt:28-91 的 calculateFlexRows（maxSpan=6）：
+   * Text 行恒占满一行；有 basisPercent 的按比例取列数；只给 flexGrow 的占 3 列；都没有占 2 列。
+   * 每行末尾把剩余列数均摊补齐，保证一行内各控件 layoutWeight 之和恒为 6。
+   */
+  private static layoutRows(rows: LoginRowUi[]): SpanRow[] {
+    const maxSpan = 6;
+    const result: SpanRow[] = [];
+    let current: LoginRowUi[] = [];
+    let currentSpans: number[] = [];
+    let currentSpan = 0;
+    const fillTail = (): void => {
+      if (current.length === 0) { return; }
+      const remain = maxSpan - currentSpan;
+      if (remain <= 0) { return; }
+      const allSame = currentSpans.every((span: number): boolean => span === currentSpans[0]);
+      if (allSame && current.length > 1) {
+        const addEach = Math.floor(remain / current.length);
+        let extra = remain % current.length;
+        for (let index = 0; index < currentSpans.length; index++) {
+          let add = addEach;
+          if (extra > 0) { extra -= 1; add += 1; }
+          currentSpans[index] = currentSpans[index] + add;
+        }
+      } else {
+        currentSpans[currentSpans.length - 1] = currentSpans[currentSpans.length - 1] + remain;
+      }
+      currentSpan += remain;
+    };
+    for (const row of rows) {
+      let span = 2;
+      if (row.kind === 'Button' || row.kind === 'Select' || row.kind === 'Toggle') {
+        if (row.layout.wrapBefore || row.layout.basisPercent >= 1.0) {
+          span = maxSpan;
+        } else if (row.layout.basisPercent > 0) {
+          span = Math.round(maxSpan * row.layout.basisPercent);
+          span = Math.min(Math.max(span, 1), maxSpan);
+        } else if (row.layout.flexGrow > 0) {
+          span = 3;
+        }
+      } else {
+        // 文本行（text / password）上游恒 basisPercent=1 + wrapBefore=true，独占一行。
+        span = maxSpan;
+      }
+      const wrap = (row.layout.wrapBefore && current.length > 0) || (currentSpan + span > maxSpan);
+      if (wrap) {
+        fillTail();
+        result.push(new SpanRow(current, currentSpans));
+        current = [];
+        currentSpans = [];
+        currentSpan = 0;
+      }
+      current.push(row);
+      currentSpans.push(span);
+      currentSpan += span;
+      if (currentSpan >= maxSpan) {
+        result.push(new SpanRow(current, currentSpans));
+        current = [];
+        currentSpans = [];
+        currentSpan = 0;
+      }
+    }
+    if (current.length > 0) {
+      fillTail();
+      result.push(new SpanRow(current, currentSpans));
+    }
+    return result;
   }
 
-  @Builder ControlView(item: FormItem, index: number) {
+  // ---- 控件 ----
+
+  @Builder ControlView(row: LoginRowUi) {
     Column() {
-      if (item.type === 'button') {
+      if (row.kind === 'Button') {
         // 上游 SourceLoginSheets.kt:223-242 把 button 交给 ExploreKindMultiTypeItem，
         // 后者（ExploreKindItem.kt:46-145）是 GlassCard 圆角 12 + surface 底 + 居中
         // labelMediumEmphasized + 右侧 KeyboardArrowRight——不是 Material Button 大胶囊。
         LoginKindItem({
-          label: item.viewName,
+          label: row.title,
           glyphName: 'arrowForward',
-          alignEnd: item.justify === 'right',
-          itemEnabled: !this.submitting,
-          onItemClick: () => { this.runItemAction(item); }
+          alignEnd: row.layout.justify === 'right',
+          itemEnabled: !this.uiState.loading,
+          onItemClick: () => { this.dispatch(sourceLoginIntentRunAction(row.key, false)); }
         })
-      } else if (item.type === 'select') {
+      } else if (row.kind === 'Select') {
         // 上游 SelectTypeItem：文字是「标题 当前值」，点击弹 RoundDropdownMenu 选项。
         // 尾部图标对齐上游 ExploreKindMultiTypeItem.kt:384-393 的 Icons.Default.UnfoldMore。
         LoginKindItem({
-          label: item.viewName + ' ' + (item.value.length > 0 ? item.value :
-            (item.chars.length > 0 ? item.chars[0] : '')),
+          label: row.title + ' ' + (this.rowValue(row.key).length > 0 ? this.rowValue(row.key) :
+            (row.options.length > 0 ? row.options[0] : '')),
           glyphName: 'unfoldMore',
-          alignEnd: item.justify === 'right',
-          itemEnabled: !this.submitting,
-          options: item.chars,
+          alignEnd: row.layout.justify === 'right',
+          itemEnabled: !this.uiState.loading,
+          options: row.options,
           onItemClick: () => {},
           onOptionPick: (option: string) => {
-            this.items[index].value = option;
-            this.runItemAction(item);
+            this.dispatch(sourceLoginIntentValueChanged(row.key, option));
+            this.dispatch(sourceLoginIntentRunAction(row.key, false));
           }
         })
-      } else if (item.type === 'toggle') {
+      } else if (row.kind === 'Toggle') {
         // 上游 ToggleTypeItem：文字是「char + 标题」（justifySelf === 'right' 时反过来），
         // 点击在 chars 之间循环并执行 action，右侧 Refresh 图标提示「可切换」。
         LoginKindItem({
-          label: item.justify === 'right' ? item.viewName + item.value : item.value + item.viewName,
+          label: row.layout.justify === 'right' ? row.title + this.rowValue(row.key) :
+            this.rowValue(row.key) + row.title,
           glyphName: 'profileRefresh',
-          alignEnd: item.justify === 'right',
-          itemEnabled: !this.submitting,
-          onItemClick: () => { this.cycleToggle(item, index); }
+          alignEnd: row.layout.justify === 'right',
+          itemEnabled: !this.uiState.loading,
+          onItemClick: () => { this.cycleToggle(row); }
         })
       } else {
         // 上游 LoginRowUi.Text → AppTextField(label=row.title, singleLine)，是 M3 filled 文本框：
         // label 在框内、聚焦时上浮到框上方。ArkUI 的 TextInput 没有 floating label 能力，
         // 这里把 label 放在输入框上方（等价于聚焦态的位置），顺序与上游一致。
-        Text(item.viewName).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+        Text(row.title).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').margin({ bottom: 4 })
-        TextInput({ text: item.value })
-          .type(item.type === 'password' ? InputType.Password : InputType.Normal)
+        TextInput({ text: this.rowValue(row.key) })
+          .type(row.password ? InputType.Password : InputType.Normal)
           .placeholderColor(this.themeColorTextTertiary)
           .fontColor(this.themeColorTextPrimary)
           .backgroundColor(this.themeColorSurfaceTertiary)
           .borderRadius({ topLeft: 4, topRight: 4 })
           .border({ width: { bottom: 1 }, color: this.themeColorTextTertiary })
-          .onChange((value: string) => { this.items[index].value = value; })
+          .onChange((value: string) => {
+            this.dispatch(sourceLoginIntentValueChanged(row.key, value));
+          })
+          // 上游 `modifier.onFocusChanged { if (hadFocus && !focus.isFocused) onCommit() }`：
+          // 失焦即提交（执行该行 action）。ArkUI 用 onEditChange(false) 表达失焦。
+          .onEditChange((isEditing: boolean) => {
+            if (!isEditing) { this.dispatch(sourceLoginIntentValueCommitted(row.key)); }
+          })
+          // 上游 `KeyboardActions(onDone = { onCommit() })`。
+          .onSubmit(() => { this.dispatch(sourceLoginIntentValueCommitted(row.key)); })
       }
     }.width('100%')
   }
@@ -538,34 +494,26 @@ export struct SourceLoginSheet {
    * 上游 ToggleTypeItem 的 internalOnClick：在 chars 里找当前值，切到下一个（越界回 0），
    * 写回后执行该行的 action。
    */
-  private cycleToggle(item: FormItem, index: number): void {
-    const chars = item.chars.length > 0 ? item.chars : ['chars', 'is null'];
-    const current = chars.indexOf(item.value);
+  private cycleToggle(row: LoginRowUi): void {
+    const chars = row.options.length > 0 ? row.options : ['chars', 'is null'];
+    const current = chars.indexOf(this.rowValue(row.key));
     const next = current < 0 ? 0 : (current + 1) % chars.length;
-    this.items[index].value = chars[next];
-    this.runItemAction(item);
+    this.dispatch(sourceLoginIntentValueChanged(row.key, chars[next]));
+    this.dispatch(sourceLoginIntentRunAction(row.key, false));
   }
 
   /**
    * 一行表单项：照上游 SourceLoginSheets.kt:152-170 的 Row(fillMaxWidth, spacedBy 8) +
-   * 每项 weight = span/maxSpan。span 由 calculateFlexRows 算出（和恒为 6）。
+   * 每项 weight = span/maxSpan。span 由 layoutRows 算出（和恒为 6）。
    */
-  @Builder FormRowView(row: FormRow) {
+  @Builder FormRowView(row: SpanRow) {
     Row({ space: 8 }) {
-      ForEach(row.items, (item: FormItem) => {
+      ForEach(row.items, (item: LoginRowUi, index: number) => {
         Column() {
-          this.ControlView(item, this.indexOfItem(item))
-        }.layoutWeight(item.span)
-      }, (item: FormItem): string => item.name)
+          this.ControlView(item)
+        }.layoutWeight(row.spans[index])
+      }, (item: LoginRowUi): string => item.key)
     }.width('100%').alignItems(VerticalAlign.Top)
-  }
-
-  /** ControlView 里改值时按下标写回 this.items，所以要能反查。 */
-  private indexOfItem(item: FormItem): number {
-    for (let index = 0; index < this.items.length; index++) {
-      if (this.items[index].name === item.name) { return index; }
-    }
-    return 0;
   }
 
   /**
@@ -574,7 +522,7 @@ export struct SourceLoginSheet {
    */
   @Builder SheetHeader() {
     Stack() {
-      Text(this.sheetTitle())
+      Text(this.uiState.title.length > 0 ? this.uiState.title : '登录')
         .fontSize(TITLE_MEDIUM)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
@@ -583,7 +531,7 @@ export struct SourceLoginSheet {
         .textAlign(TextAlign.Center)
         .padding({ left: 56, right: 56 })
       // startAction：仅表单态有（上游 form sheet 的 MoreVert 菜单）。
-      if (!this.sheetLoading && this.mode !== 'web') {
+      if (!this.uiState.loading && this.uiState.mode === SourceLoginMode.Form) {
         Row() {
           AppGlyph({ name: 'more', glyphSize: 22, tint: this.themeColorTextTertiary })
         }
@@ -591,6 +539,7 @@ export struct SourceLoginSheet {
         .borderRadius(20)
         .justifyContent(FlexAlign.Center)
         .position({ x: 0, y: 0 })
+        .accessibilityText('菜单')
         .onClick(() => { this.menuVisible = !this.menuVisible; })
       }
       // endAction：Check（上游 form :138-144 与 web :280-286 都是「确认」）。
@@ -602,17 +551,10 @@ export struct SourceLoginSheet {
       .justifyContent(FlexAlign.Center)
       .position({ x: '100%', y: 0 })
       .markAnchor({ x: 40, y: 0 })
+      .accessibilityText('确认')
       .onClick(() => {
-        if (this.sheetLoading) { return; }
-        if (this.mode === 'web') {
-          // 上游 Web 态 Confirm：检查登录态是否已生效。
-          BookSourceLoginCoordinator.checkLogin(this.sourceUrl).then((r) => {
-            this.resultMessage = r.ok ? '登录已生效' : r.message;
-            if (r.ok) { this.onUnavailableAction('登录已生效'); }
-          });
-        } else {
-          this.submit();
-        }
+        if (this.uiState.loading) { return; }
+        this.dispatch(sourceLoginIntentConfirm());
       })
     }
     .width('100%')
@@ -627,23 +569,23 @@ export struct SourceLoginSheet {
       onSelect: (key: string) => {
         this.menuVisible = false;
         if (key === 'show_header') {
-          // 两个 bindSheet 无法叠加（见 build() 注释），所以先收起主弹层再开登录头。
-          // suppressClose 防止主弹层的 onDisappear 把整个组件关掉。
-          this.suppressClose = true;
-          this.visible = false;
-          this.headerSheetVisible = true;
+          this.dispatch(sourceLoginIntentShowLoginHeader());
         } else if (key === 'del_header') {
-          this.deleteLoginHeader();
+          this.dispatch(sourceLoginIntentDeleteLoginHeader());
         } else {
-          // 上游 :102-105 打开 AppLogSheet。本地 AppLog（lib/AppLog.ets）已有同一份内存日志，
-          // 这里同样先收起主弹层再开日志弹层——一个组件只能绑一个半模态（见 build() 注释）。
-          this.suppressClose = true;
-          this.visible = false;
-          this.logLines = AppLog.getAll();
-          this.logSheetVisible = true;
+          this.dispatch(sourceLoginIntentShowLog());
         }
       }
     })
+  }
+
+  /** WebView 请求头：`WebHeader[]` 形态（`loadUrl(url, headers)` 的入参）。 */
+  private webHeaders(): Array<webview.WebHeader> {
+    const result: Array<webview.WebHeader> = [];
+    this.uiState.headers.forEach((value: string, key: string) => {
+      result.push({ headerKey: key, headerValue: value });
+    });
+    return result;
   }
 
   @Builder SheetContent() {
@@ -663,43 +605,74 @@ export struct SourceLoginSheet {
         }
       })
 
-      if (this.sheetLoading) {
+      if (this.uiState.loading) {
         // 上游 :66-77：Box(fillMaxWidth, heightIn(min 160), Center) + CircularProgressIndicator。
         Column() {
           LoadingProgress().width(48).height(48).color(this.themeColorAccent)
-          if (this.resultMessage.length > 0) {
-            Text(this.resultMessage)
-              .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 12 })
-          }
         }
         .width('100%').height(160)
         .justifyContent(FlexAlign.Center)
-      } else if (this.mode === 'web') {
+      } else if (this.uiState.mode === SourceLoginMode.Web) {
         // 上游 :276-302 SourceLoginWebSheet：contentPaddingEnabled=false、高度下限 520。
-        // WebView 手势要留给网页本身，所以这个 sheet 不让内容区随手势拖拽（SheetType/滚动交给内容）。
-        Web({ src: this.entryUrl, controller: this.webController })
-          .javaScriptAccess(true).domStorageAccess(true)
-          .width('100%').height(520)
-          .onPageEnd(() => {
-            const cookie = CookieStore.forSource(this.sourceUrl).getCookie(this.entryUrl);
-            if (cookie.trim().length > 0) {
-              BookSourceLoginCoordinator.checkLogin(this.sourceUrl).then((r) => {
-                this.resultMessage = r.ok ? '登录已生效' : r.message;
-              });
-            }
-          })
+        // WebView 手势要留给网页本身，所以这个 sheet 不让内容区随手势拖拽。
+        Stack({ alignContent: Alignment.Top }) {
+          Web({ src: this.uiState.webUrl ?? '', controller: this.webController })
+            .javaScriptAccess(true)
+            .domStorageAccess(true)
+            // 上游 `mixedContentMode = MIXED_CONTENT_ALWAYS_ALLOW`。
+            .mixedMode(MixedMode.All)
+            // 上游 `useWideViewPort = true` / `loadWithOverviewMode = true` / `builtInZoomControls = true`。
+            .zoomAccess(true)
+            .width('100%').height(520)
+            .onControllerAttached(() => {
+              // 上游 `state.headers[AppConst.UA_NAME]?.let { userAgentString = it }`。
+              const ua = this.uiState.headers.get('User-Agent') ?? this.uiState.headers.get('user-agent');
+              if (ua !== undefined && ua.length > 0) {
+                this.webController.setCustomUserAgent(ua);
+              }
+              // 上游 `loadUrl(state.webUrl, state.headers)`：入口页带请求头加载。
+              const headers = this.webHeaders();
+              const url = this.uiState.webUrl ?? '';
+              if (url.length > 0 && headers.length > 0) {
+                this.webController.loadUrl(url, headers);
+              }
+            })
+            .onPageBegin((event) => {
+              this.dispatch(sourceLoginIntentWebPageStarted(event.url));
+            })
+            .onPageEnd((event) => {
+              this.dispatch(sourceLoginIntentWebPageFinished(event.url));
+            })
+            .onProgressChange((event) => {
+              this.dispatch(sourceLoginIntentWebProgressChanged(event.newProgress));
+            })
+            // 上游 `shouldOverrideUrlLoading`：http(s) 放行，其余交外部打开。
+            .onLoadIntercept((event) => {
+              const url = event.data.getRequestUrl();
+              if (/^https?:\/\//i.test(url)) { return false; }
+              this.onOpenWeb(url);
+              return true;
+            })
+            // 上游 `onReceivedSslError { handler?.proceed() }`。
+            .onSslErrorEventReceive((event) => {
+              event.handler.handleConfirm();
+            })
+          // 上游 `if (webProgress in 0..99) LinearProgressIndicator(progress = webProgress/100f,
+          // fillMaxWidth, align TopCenter)`。
+          if (this.uiState.webProgress >= 0 && this.uiState.webProgress <= 99) {
+            Progress({ value: this.uiState.webProgress, total: 100, type: ProgressType.Linear })
+              .width('100%').height(3).color(this.themeColorAccent)
+          }
+        }
+        .width('100%').height(520)
       } else {
         // 上游 :145-190 SourceLoginFormSheet 内容：verticalScroll + bottom 24 + spacedBy 8，
         // 行内按 calculateFlexRows 的 span 分列（SourceLoginSheets.kt:147-170）。
         Scroll() {
           Column({ space: 8 }) {
-            ForEach(this.rows, (row: FormRow) => {
+            ForEach(this.spanRows, (row: SpanRow) => {
               this.FormRowView(row)
-            }, (row: FormRow): string => row.items.map((item: FormItem) => item.name).join('|'))
-            if (this.resultMessage.length > 0) {
-              Text(this.resultMessage).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-                .margin({ top: 12 }).width('100%')
-            }
+            }, (row: SpanRow): string => row.items.map((item: LoginRowUi): string => item.key).join('|'))
           }
           .width('100%')
           .padding({ bottom: 24 })
@@ -721,7 +694,7 @@ export struct SourceLoginSheet {
   /**
    * 上游 :88-101 登录头是独立的 MarkdownSheet(title=login_header「登录头」, content=header,
    * endAction=MediumTonalButton(ContentCopy))，与 form/web 弹层**同时**显示、各自独立关闭
-   * （Host 里两个 AppModalBottomSheet 并列 show）。所以这里也是两个弹层叠加，不做内容替换。
+   * （Host 里两个 AppModalBottomSheet 并列 show）。
    */
   @Builder LoginHeaderSheet() {
     Column() {
@@ -740,11 +713,14 @@ export struct SourceLoginSheet {
         .justifyContent(FlexAlign.Center)
         .position({ x: '100%', y: 0 })
         .markAnchor({ x: 40, y: 0 })
-        .accessibilityText('复制')
-        .onClick(() => { this.copyLoginHeader(); })
+        .accessibilityText('拷贝内容')
+        .onClick(() => {
+          const content = this.uiState.activeSheet === undefined ? '' : this.uiState.activeSheet.content;
+          this.copyText(content);
+        })
       }
       .width('100%').height(40).margin({ bottom: 16 })
-      if (this.loginHeader().length === 0) {
+      if (this.headerText().length === 0) {
         // 上游把登录头存在 CacheManager（BaseSource.kt:137-140），由书源 JS 调
         // source.putLoginHeader 写入。本地 Stage 运行时不提供该桥接，登录头恒为空，
         // 直接留白会让人以为界面坏了，所以给一行说明（本地扩展，上游无此文案）。
@@ -755,7 +731,7 @@ export struct SourceLoginSheet {
       } else {
         Scroll() {
           Column() {
-            MarkdownIntro({ source: this.loginHeader(), textColor: this.themeColorTextPrimary })
+            MarkdownIntro({ source: this.headerText(), textColor: this.themeColorTextPrimary })
             Row().height(16)
           }.width('100%')
         }
@@ -765,6 +741,11 @@ export struct SourceLoginSheet {
     .width('100%')
     .padding({ left: 16, right: 16, bottom: 16 })
     .backgroundColor(this.themePureBlack ? '#17181E' : this.themeColorSurfaceElevated)
+  }
+
+  private headerText(): string {
+    const sheet: SourceLoginSheetState | undefined = this.uiState.activeSheet;
+    return sheet === undefined ? '' : sheet.content;
   }
 
   /**
@@ -845,9 +826,6 @@ export struct SourceLoginSheet {
    * `AppAlertDialog(show, onDismissRequest, title = "Log", content = { SelectionContainer {
    *   Column(heightIn(max = 400.dp).verticalScroll(...)) { AppText(content, bodySmall) } } },
    *   confirmText = stringResource(android.R.string.ok), onConfirm = onDismissRequest)`。
-   * AppAlertDialog 的 M3 分支（AppAlertDialog.kt:100-151）= Material3 AlertDialog：
-   * containerColor=surfaceContainer、titleContentColor=onSurface、textContentColor=onSurfaceVariant、
-   * 确认按钮 PrimaryButton(filled, labelLarge)。
    * 用 openCustomDialog 承载，容器/标题/按钮重排成 M3 Dialog 形态。
    */
   @Builder LogDetailSheet() {
@@ -922,8 +900,9 @@ export struct SourceLoginSheet {
       Stack() {
       }
       .width(1).height(1)
-      .bindSheet($$this.visible, this.SheetContent(), {
-        height: this.mode === 'web' && !this.sheetLoading ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
+      .bindSheet($$this.mainSheetVisible, this.SheetContent(), {
+        height: this.uiState.mode === SourceLoginMode.Web && !this.uiState.loading
+          ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
         dragBar: true,
         // 上游 SourceLoginSheets.kt 三个弹层都走 AppModalBottomSheet，其 M3 分支
         // （AppModalBottomSheet.kt:145-153）只画 DragHandle、无右上关闭按钮。
@@ -932,13 +911,14 @@ export struct SourceLoginSheet {
         enableOutsideInteractive: false,
         backgroundColor: this.themeColorSurfaceTertiary,
         onDisappear: () => {
-          this.visible = false;
+          this.mainSheetVisible = false;
           if (this.suppressClose) {
-            // 正在切到登录头弹层：不清源、不通知关闭。
+            // 正在切到登录头/日志弹层：不清源、不通知关闭。
             this.suppressClose = false;
-          } else {
-            this.onClose();
+            return;
           }
+          // 上游 form/web 弹层的 onDismissRequest 是 `Back`（`finish(saveDraft = true)`）。
+          this.dispatch(sourceLoginIntentBack());
         }
       })
       // 登录头弹层：与主弹层互斥显示（两个 bindSheet 无法叠加，见 build() 开头注释）。
@@ -956,10 +936,11 @@ export struct SourceLoginSheet {
         enableOutsideInteractive: false,
         backgroundColor: this.themeColorSurfaceTertiary,
         // 上游 SourceLoginViewModel.kt:99-102 DismissSheet：关掉登录头后
-        // activeSheet 回到 Form（form 模式）或 null（web 模式）。这里同样回到主弹层。
+        // activeSheet 回到 Form（form 模式）或 null（web 模式）。
         onDisappear: () => {
           this.headerSheetVisible = false;
-          if (this.mode === 'form') { this.visible = true; }
+          this.suppressClose = false;
+          this.dispatch(sourceLoginIntentDismissSheet());
         }
       })
       // 日志弹层（上游 :102-105 AppLogSheet）：同样与主弹层互斥，关掉后回主弹层。
@@ -975,8 +956,8 @@ export struct SourceLoginSheet {
         backgroundColor: this.themeColorSurfaceTertiary,
         onDisappear: () => {
           this.logSheetVisible = false;
-          // 上游 SourceLoginViewModel.kt:99-102 DismissSheet：form 模式回到表单。
-          if (this.mode === 'form') { this.visible = true; }
+          this.suppressClose = false;
+          this.dispatch(sourceLoginIntentDismissSheet());
         }
       })
       // 日志详情不再是半模态：上游 LogDetailSheet.kt:23 是 AppAlertDialog（居中对话框），
