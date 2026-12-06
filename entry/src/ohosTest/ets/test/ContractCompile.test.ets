@@ -304,7 +304,14 @@ import {
 } from '../../../main/ets/domain/contract/BgmPoolContract';
 import {
   emptyCoverConfigUiState, coverConfigIntentSetLoadOnlyOnWifi, coverConfigIntentSetTextColor,
-  coverConfigSheetColor, coverConfigEffectShowToast, CoverColorField
+  coverConfigSheetColor, coverConfigEffectShowToast, CoverColorField,
+  coverConfigIntentDismissSheet, coverConfigIntentRestoreDefaultRule,
+  coverConfigIntentSaveRule, coverConfigIntentSelectAlbum,
+  coverConfigIntentSetInfoOrientation, coverConfigIntentSetRestrictCoverRatio,
+  coverConfigIntentSetRuleEnabled, coverConfigIntentSetRuleExpression,
+  coverConfigIntentSetRuleSearchUrl, coverConfigIntentSetShowShadow,
+  coverConfigIntentShowSheet, coverConfigSheetAlbum, coverConfigSheetRule,
+  CoverConfigEffect, CoverConfigUiState
 } from '../../../main/ets/domain/contract/CoverConfigContract';
 import {
   emptyAiAutoGroupUiState, aiAutoGroupIntentStartSession, aiAutoGroupIntentRenameGroup,
@@ -514,6 +521,15 @@ import { RssSourceRulesParser } from '../../../main/ets/bookSource/RssSourceRule
 import { BookSourceDao } from '../../../main/ets/data/dao/BookSourceDao';
 import { BookSource } from '../../../main/ets/model/BookSource';
 import { BookSourceDebugViewModel } from '../../../main/ets/viewmodel/BookSourceDebugViewModel';
+import { CoverConfigViewModel } from '../../../main/ets/viewmodel/CoverConfigViewModel';
+import { CoverSettingsGateway } from '../../../main/ets/domain/gateway/CoverSettingsGateway';
+import { CoverAlbumGateway } from '../../../main/ets/domain/gateway/CoverAlbumGateway';
+import { CoverAlbumUseCase } from '../../../main/ets/domain/usecase/CoverAlbumUseCase';
+import { CoverSettings } from '../../../main/ets/domain/model/settings/CoverSettings';
+import { CoverAlbum, CoverAlbumImageInput, CoverAlbumSelection } from '../../../main/ets/domain/model/CoverAlbum';
+import {
+  CoverRule, CoverRuleRepository, DEFAULT_COVER_RULE
+} from '../../../main/ets/data/CoverRuleRepository';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -3841,6 +3857,169 @@ export default function contractCompileTest() {
       console.info('[ContractCompile] 书源调试容器护栏通过');
     });
 
+    it('封面配置容器可构造且设置写盘/规则护栏/相册选中对齐上游', 0, async () => {
+      // 上游 `ui/config/coverConfig/CoverConfigViewModel.kt`（150 行）：
+      //   - 16 个 SetXxx 走 `settingsGateway.update { it.copy(field = value) }`；
+      //   - `ShowSheet(Rule)` 额外读一次规则；`RestoreDefaultRule` 只改草稿不落库；
+      //   - `SaveRule`：searchUrl 或 coverRule 为空白 → 提示 `cover_rule_fields_required` 并 return；
+      //     否则与默认规则相同 → 删缓存（本地 `del` 写回默认），不同 → 保存，成功后关浮层；
+      //   - `SelectAlbum(null)` 落成「不选相册」。
+      const ctx = appContext();
+
+      const vm = new CoverConfigViewModel();
+      let sinkCalls = 0;
+      const effects: CoverConfigEffect[] = [];
+      vm.bindStateSink((_state: CoverConfigUiState) => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: CoverConfigEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+
+      const settingsStub = new CoverSettingsGatewayStub();
+      settingsStub.saved = {
+        loadOnlyOnWifi: false,
+        restrictCoverRatio: true,
+        showShadow: false,
+        infoOrientation: '0'
+      };
+      const albumStub = new CoverAlbumGatewayStub();
+      albumStub.albumsValue = [
+        {
+          id: 'a1',
+          name: '相册一',
+          lightImages: [{ id: 'i1', fileName: 'f1.jpg', path: '/p/f1.jpg' }],
+          darkImages: []
+        },
+        { id: 'a2', name: '相册二', lightImages: [], darkImages: [] }
+      ];
+      albumStub.selectedValue = 'a1';
+      const albumUseCase = new CoverAlbumUseCase(albumStub);
+      const ruleRepository = new CoverRuleRepository();
+
+      vm.initialize(ctx, settingsStub, albumUseCase, ruleRepository);
+
+      // 首次初始化：设置与相册都拉到。
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(vm.currentState().albumSelection.albums.length === 2);
+      });
+      expect(vm.currentState().settings.restrictCoverRatio).assertTrue();
+      expect(vm.currentState().albumSelection.selectedAlbumId).assertEqual('a1');
+      expect(vm.currentState().albumSelection.albums[0].lightImages.length).assertEqual(1);
+
+      // 16 个 SetXxx 之一：走网关整份写回，且能读回。
+      vm.onIntent(coverConfigIntentSetLoadOnlyOnWifi(true));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(settingsStub.saved.loadOnlyOnWifi === true);
+      });
+      expect(settingsStub.saved.loadOnlyOnWifi).assertTrue();
+      expect(settingsStub.writes).assertEqual(1);
+
+      // `restrictCoverRatio` 必须真往返（此前网关漏映射，改了不落盘）。
+      vm.onIntent(coverConfigIntentSetRestrictCoverRatio(false));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(settingsStub.saved.restrictCoverRatio === false);
+      });
+      expect(settingsStub.saved.restrictCoverRatio).assertFalse();
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(vm.currentState().settings.restrictCoverRatio === false);
+      });
+      expect(vm.currentState().settings.restrictCoverRatio).assertFalse();
+
+      vm.onIntent(coverConfigIntentSetInfoOrientation('1'));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(settingsStub.saved.infoOrientation === '1');
+      });
+      expect(settingsStub.saved.infoOrientation).assertEqual('1');
+
+      vm.onIntent(coverConfigIntentSetShowShadow(true));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(settingsStub.saved.showShadow === true);
+      });
+      expect(settingsStub.saved.showShadow).assertTrue();
+
+      // 打开规则浮层：会读一次规则（未改过 → 默认值）。
+      vm.onIntent(coverConfigIntentShowSheet(coverConfigSheetRule()));
+      expect(vm.currentState().activeSheet?.kind).assertEqual('Rule');
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(vm.currentState().rule.searchUrl === DEFAULT_COVER_RULE.searchUrl);
+      });
+      expect(vm.currentState().rule.enabled).assertEqual(DEFAULT_COVER_RULE.enable);
+
+      // 恢复默认：只改草稿并提示，不落库。
+      const writesBeforeRestore = settingsStub.writes;
+      vm.onIntent(coverConfigIntentRestoreDefaultRule());
+      expect(effects.length).assertEqual(1);
+      expect(effects[0].stringResKey).assertEqual('restore_default');
+      expect(settingsStub.writes).assertEqual(writesBeforeRestore);
+
+      // 空值护栏：searchUrl 为空白 → 提示并保持浮层打开。
+      vm.onIntent(coverConfigIntentSetRuleSearchUrl('   '));
+      vm.onIntent(coverConfigIntentSetRuleExpression('//div'));
+      vm.onIntent(coverConfigIntentSaveRule());
+      expect(effects.length).assertEqual(2);
+      expect(effects[1].stringResKey).assertEqual('cover_rule_fields_required');
+      expect(vm.currentState().activeSheet?.kind).assertEqual('Rule');
+
+      // 改成非默认规则 → 保存成功并关浮层。
+      vm.onIntent(coverConfigIntentSetRuleEnabled(false));
+      vm.onIntent(coverConfigIntentSetRuleSearchUrl('https://x/search?q='));
+      vm.onIntent(coverConfigIntentSetRuleExpression('//li/a'));
+      vm.onIntent(coverConfigIntentSaveRule());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().activeSheet === undefined));
+      expect(vm.currentState().activeSheet).assertUndefined();
+      const savedRule: CoverRule = await ruleRepository.load(ctx);
+      expect(savedRule.enable).assertFalse();
+      expect(savedRule.searchUrl).assertEqual('https://x/search?q=');
+      expect(savedRule.coverRule).assertEqual('//li/a');
+
+      // 与默认规则相同 → 走 del（写回默认），不是存一份和默认一样的。
+      vm.onIntent(coverConfigIntentShowSheet(coverConfigSheetRule()));
+      vm.onIntent(coverConfigIntentSetRuleEnabled(DEFAULT_COVER_RULE.enable));
+      vm.onIntent(coverConfigIntentSetRuleSearchUrl(DEFAULT_COVER_RULE.searchUrl));
+      vm.onIntent(coverConfigIntentSetRuleExpression(DEFAULT_COVER_RULE.coverRule));
+      vm.onIntent(coverConfigIntentSaveRule());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().activeSheet === undefined));
+      const resetRule: CoverRule = await ruleRepository.load(ctx);
+      expect(resetRule.searchUrl).assertEqual(DEFAULT_COVER_RULE.searchUrl);
+      expect(resetRule.coverRule).assertEqual(DEFAULT_COVER_RULE.coverRule);
+
+      // 相册：选 a2 → 网关收到 a2；选空串 → 网关收到 undefined。
+      vm.onIntent(coverConfigIntentSelectAlbum('a2'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(albumStub.selectedValue === 'a2'));
+      expect(albumStub.selectedValue).assertEqual('a2');
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(vm.currentState().albumSelection.selectedAlbumId === 'a2');
+      });
+      expect(vm.currentState().albumSelection.selectedAlbumId).assertEqual('a2');
+
+      vm.onIntent(coverConfigIntentSelectAlbum(undefined));
+      await waitUntil((): Promise<boolean> => Promise.resolve(albumStub.selectedValue === undefined));
+      expect(albumStub.selectedValue).assertUndefined();
+
+      // 颜色浮层：kind 与 field 都要透传。
+      vm.onIntent(coverConfigIntentShowSheet(coverConfigSheetColor(CoverColorField.ShadowDark)));
+      expect(vm.currentState().activeSheet?.kind).assertEqual('Color');
+      expect(vm.currentState().activeSheet?.field).assertEqual(CoverColorField.ShadowDark);
+      vm.onIntent(coverConfigIntentDismissSheet());
+      expect(vm.currentState().activeSheet).assertUndefined();
+
+      // 相册浮层同理。
+      vm.onIntent(coverConfigIntentShowSheet(coverConfigSheetAlbum()));
+      expect(vm.currentState().activeSheet?.kind).assertEqual('Album');
+
+      // dispose 之后不再推送。
+      vm.dispose();
+      const before = sinkCalls;
+      vm.onIntent(coverConfigIntentDismissSheet());
+      expect(sinkCalls).assertEqual(before);
+
+      // 清场：规则写回默认，避免污染后续用例。
+      await ruleRepository.del(ctx);
+      console.info('[ContractCompile] 封面配置容器护栏通过');
+    });
+
   });
 }
 
@@ -3868,6 +4047,82 @@ class ThemeSettingsGatewayStub implements ThemeSettingsGateway {
     }
     this.saved = transform(this.saved);
     this.writes += 1;
+    return Promise.resolve();
+  }
+}
+
+/**
+ * `CoverSettingsGateway` 的内存桩：`saved` 当落盘值，`update` 把变换结果写进去并计数。
+ *
+ * 上游 `CoverSettingsRepository.update` 是 `AppConfigStore.atomicUpdate(read, toPrefMap, transform)`，
+ * 语义就是「读全量 → 交给 transform → 整份写回」，这里逐条对应。
+ */
+class CoverSettingsGatewayStub implements CoverSettingsGateway {
+  saved: CoverSettings = {};
+  writes: number = 0;
+
+  get currentSettings(): CoverSettings {
+    return this.saved;
+  }
+
+  get settings(): Promise<CoverSettings> {
+    return Promise.resolve<CoverSettings>(this.saved);
+  }
+
+  update(transform: (value: CoverSettings) => CoverSettings): Promise<void> {
+    this.saved = transform(this.saved);
+    this.writes += 1;
+    return Promise.resolve();
+  }
+}
+
+/** `CoverAlbumGateway` 的内存桩：固定两个相册 + 一个可改的选中项。 */
+class CoverAlbumGatewayStub implements CoverAlbumGateway {
+  albumsValue: CoverAlbum[] = [];
+  selectedValue: string | undefined = undefined;
+  selectCalls: number = 0;
+
+  get albums(): Promise<CoverAlbum[]> {
+    return Promise.resolve<CoverAlbum[]>(this.albumsValue);
+  }
+
+  get selection(): Promise<CoverAlbumSelection> {
+    return Promise.resolve<CoverAlbumSelection>({ albumId: this.selectedValue });
+  }
+
+  selectedImagePaths(_isDark: boolean): string[] {
+    return [];
+  }
+
+  createAlbum(_name: string): Promise<string> {
+    return Promise.resolve('');
+  }
+
+  importAlbum(_name: string, _lightImages: CoverAlbumImageInput[],
+    _darkImages: CoverAlbumImageInput[]): Promise<string> {
+    return Promise.resolve('');
+  }
+
+  renameAlbum(_albumId: string, _name: string): Promise<void> {
+    return Promise.resolve();
+  }
+
+  deleteAlbum(_albumId: string): Promise<void> {
+    return Promise.resolve();
+  }
+
+  addImages(_albumId: string, _isDark: boolean,
+    _images: CoverAlbumImageInput[]): Promise<void> {
+    return Promise.resolve();
+  }
+
+  removeImage(_albumId: string, _isDark: boolean, _imageId: string): Promise<void> {
+    return Promise.resolve();
+  }
+
+  selectAlbum(albumId: string | undefined): Promise<void> {
+    this.selectedValue = albumId;
+    this.selectCalls += 1;
     return Promise.resolve();
   }
 }

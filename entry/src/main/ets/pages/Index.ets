@@ -13142,22 +13142,6 @@ private canWriteInto(dir: string): boolean {
     void this.reloadBooksAfterImport();
   }
 
-  /** 保存封面文字设置。 */
-  private async saveCoverSettings(settings: CoverSettings): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('封面设置保存失败');
-      return;
-    }
-    try {
-      await appContainer().coverSettings.save(context, settings);
-      this.coverSettings = copyCoverSettings(settings);
-    } catch (error) {
-      console.error(`[Index] 保存封面设置失败: ${error}`);
-      this.showUnavailableAction('封面设置保存失败，当前值未更改');
-    }
-  }
-
   /** 保存书架布局设置。 */
   private async saveBookshelfLayout(settings: BookshelfLayoutSettings): Promise<void> {
     const context = this.getUIContext().getHostContext();
@@ -18832,9 +18816,12 @@ private canWriteInto(dir: string): boolean {
           AppCoverSettingsPage({
             onBack: () => this.profileSubpage = this.profileSettingsReturn,
             onChange: (settings: CoverSettings) => {
-              // 页面改一项就通知一次：书架与封面设置页同步，返回时无需再读盘
-              this.coverSettings = settings;
-              this.saveCoverSettings(settings);
+              // 落盘由页面内的 CoverConfigViewModel 经 CoverSettingsGateway 完成
+              // （对齐上游：CoverConfigViewModel 直写网关，宿主从 Flow 读）。
+              // 这里只更新宿主快照，供书架等仍持本地副本的页面同步显示；
+              // 再 save 一次会重复写盘，且会把容器里 undefined 的 defaultCover
+              // 兜底成空串覆盖掉原值。
+              this.coverSettings = copyCoverSettings(settings);
             },
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)
           })

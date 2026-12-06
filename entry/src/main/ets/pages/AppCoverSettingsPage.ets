@@ -8,28 +8,47 @@ import { UiColorSheet } from '../components/settings/UiColorSheet';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { AppGlyph } from '../components/AppGlyph';
 import {
-  CoverSettings, DEFAULT_COVER_SETTINGS, copyCoverSettings, CoverSettingsRepository
+  CoverSettings, DEFAULT_COVER_SETTINGS, androidIntToCoverColor, coverColorToAndroidInt
 } from '../data/CoverSettingsRepository';
+import { CoverAlbumImageUi, CoverAlbumItemUi } from '../domain/contract/CoverAlbumContract';
 import {
-  CoverRule, DEFAULT_COVER_RULE, copyCoverRule, isDefaultCoverRule, CoverRuleRepository
-} from '../data/CoverRuleRepository';
-import {
-  CoverAlbumItem, CoverAlbumImageItem, CoverAlbumRepository
-} from '../data/CoverAlbumRepository';
+  CoverColorField, CoverConfigEffect, CoverConfigIntent, CoverConfigUiState,
+  coverConfigIntentDismissSheet, coverConfigIntentRestoreDefaultRule,
+  coverConfigIntentSaveRule, coverConfigIntentSelectAlbum,
+  coverConfigIntentSetExploreFilterState, coverConfigIntentSetInfoOrientation,
+  coverConfigIntentSetLoadOnlyOnWifi, coverConfigIntentSetRestrictCoverRatio,
+  coverConfigIntentSetRuleEnabled, coverConfigIntentSetRuleExpression,
+  coverConfigIntentSetRuleSearchUrl, coverConfigIntentSetShadowColor,
+  coverConfigIntentSetShadowColorDark, coverConfigIntentSetShowAuthor,
+  coverConfigIntentSetShowAuthorDark, coverConfigIntentSetShowName,
+  coverConfigIntentSetShowNameDark, coverConfigIntentSetShowShadow,
+  coverConfigIntentSetShowStroke, coverConfigIntentSetTextColor,
+  coverConfigIntentSetTextColorDark, coverConfigIntentSetUseDefaultColor,
+  coverConfigIntentSetUseDefaultCover, coverConfigIntentShowSheet,
+  coverConfigSheetAlbum, coverConfigSheetColor, coverConfigSheetRule,
+  emptyCoverConfigUiState
+} from '../domain/contract/CoverConfigContract';
+import { CoverConfigUiStateModel, CoverConfigViewModel } from '../viewmodel/CoverConfigViewModel';
 import { BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 
+/** 上游 `CoverSettings()` 的颜色默认值（ARGB Int），用作取色面板的「重置」目标。 */
+const DEFAULT_TEXT_COLOR: number = -16777216;
+const DEFAULT_TEXT_COLOR_DARK: number = -1;
+
 /**
- * 封面设置页。
+ * 封面设置页，对齐上游 `ui/config/coverConfig/CoverConfigScreen.kt`（372 行）。
  *
- * 文字封面那几项（显示书名/作者、描边、阴影、默认颜色、文字色、信息方向）
- * 改完立即落盘并同步给书架；封面规则单独用一个 bindSheet 编辑，
- * 走 CoverRuleRepository 的 9 字段存储（对齐上游 CacheManager 里的 CoverRule）。
- * 默认封面相册也挂在同一个 bindSheet 上：选择 sheet / 管理页 / 图片编辑器 /
- * 名称输入四个视图用 albumView 切换，数据落 CoverAlbumRepository 的
- * cover_albums/albums.json（对应上游 CoverAlbumRepository.kt）。
- * 其余上游项（网络封面、网络书籍角标）本轮尚未迁移，
- * 仍按「未迁移」提示处理，避免出现看起来能改、实际不生效的开关。
+ * 上游形态 `CoverConfigScreen(state, onIntent, onNavigateToCoverAlbums, onBack)`：
+ * 页面不持有业务状态、不直连网关，所有开关与取色都只发 Intent，落盘由
+ * `CoverConfigViewModel` 经 `CoverSettingsGateway` 完成。
+ *
+ * 本地两处平台差异：
+ * - 上游三个 sheet（规则 / 相册选择 / 取色）各自独立；本地 ArkUI 同一节点叠多个
+ *   `bindSheet` 只有最后一个生效，所以收成一个 `bindSheet`，按 `activeSheet.kind` 分支。
+ * - 上游相册管理是独立页面（`CoverAlbumManageScreen`），本地塞进同一个 sheet 的
+ *   `albumView` 分支里（选择 → 管理 → 编辑器 → 名称输入），管理动作仍走
+ *   `CoverAlbumRepository`，做完调容器的 `refresh()` 重取。
  */
 @Component
 export struct AppCoverSettingsPage {
@@ -45,27 +64,16 @@ export struct AppCoverSettingsPage {
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  /** 设置变化回调，由 Index 负责落盘并同步给书架。 */
+  /** 设置变化回调，由 Index 同步给书架等仍持本地快照的页面。 */
   onChange: (settings: CoverSettings) => void = (_settings: CoverSettings) => {};
   @State collapsedHeader: boolean = false;
-  /** 当前生效的封面设置；改动后立即落盘并同步给书架。 */
-  @State settings: CoverSettings = copyCoverSettings(DEFAULT_COVER_SETTINGS);
-  /**
-   * 同一节点只挂一个 bindSheet，用 activeSheet 分支切内容（项目踩过多个
-   * bindSheet 只生效最后一个的坑）。'rule' 是封面规则、'album' 是相册那一组视图。
-   */
-  @State activeSheet: string = '';
+  @State uiState: CoverConfigUiState = emptyCoverConfigUiState();
   /**
    * 相册 sheet 内部再用 albumView 分四层：select（选择）/ manage（管理页）/
-   * editor（图片编辑器）/ name（新建·改名输入）。切换时 activeSheet 保持 'album'
+   * editor（图片编辑器）/ name（新建·改名输入）。切换时 activeSheet 保持 Album
    * 不变，bindSheet 的 isShow 就一直为 true，不会因为分支切换被 onDisappear 关掉。
    */
   @State albumView: string = 'select';
-  /** 取色面板正在改的字段名，对应上游 CoverConfigSheet.Color(field)。 */
-  @State colorField: string = '';
-  /** 相册列表整份替换刷新：ArkUI V1 的 @State 观察不到数组就地 push。 */
-  @State albums: CoverAlbumItem[] = [];
-  @State selectedAlbumId: string = '';
   /** 'create' | 'rename'，与上游 CoverAlbumDialog.Create / Rename 对应。 */
   @State nameDialogMode: string = '';
   @State nameDraft: string = '';
@@ -73,154 +81,206 @@ export struct AppCoverSettingsPage {
   @State editingAlbumId: string = '';
   /** 编辑器页签：0 白天、1 夜间，对应上游 selectedTab（CoverAlbumManageScreen.kt:306-307）。 */
   @State editorTab: number = 0;
-  /**
-   * 规则 sheet 的三项输入草稿拆成 @State 基本类型：ArkUI V1 的 @State 观察不到
-   * 普通对象内部属性的就地修改，照项目既有做法（applyChange 整份替换）用标量。
-   * 其余 6 个 BaseSource 字段不在 sheet 上编辑，保存时按默认值重建。
-   */
-  @State ruleEnabled: boolean = DEFAULT_COVER_RULE.enable;
-  @State ruleSearchUrl: string = DEFAULT_COVER_RULE.searchUrl;
-  @State ruleExpression: string = DEFAULT_COVER_RULE.coverRule;
   private settingsScroller: Scroller = new Scroller();
+  private model: CoverConfigViewModel | undefined = undefined;
+  /** 上一次交给 onChange 的设置签名，用来避免相册刷新也触发一次无意义的落盘。 */
+  private lastNotifiedSignature: string = '';
 
   aboutToAppear(): void {
-    this.settings = copyCoverSettings(appContainer().coverSettings.get());
-    this.loadRuleIntoDraft(appContainer().coverRule.get());
-    // 缓存先给一帧，再异步从磁盘刷新（Index 启动时也会先灌一次缓存）。
-    this.albums = appContainer().coverAlbum.getAlbums();
-    this.selectedAlbumId = appContainer().coverAlbum.getSelection();
-    this.refreshAlbums();
+    this.bindModel();
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.onUnavailableAction('封面设置加载失败');
+      return;
+    }
+    this.model?.initialize(context, appContainer().coverSettingsGateway,
+      appContainer().coverAlbumUseCase, appContainer().coverRule);
   }
 
-  /** 把仓储里的规则拆进三项草稿，编辑不落库。 */
-  private loadRuleIntoDraft(rule: CoverRule): void {
-    this.ruleEnabled = rule.enable;
-    this.ruleSearchUrl = rule.searchUrl;
-    this.ruleExpression = rule.coverRule;
+  aboutToDisappear(): void {
+    this.model?.dispose();
+    this.model = undefined;
   }
 
-  /** 用 UIContext 的 promptAction 弹一条短提示；未查到独立 toast 工具函数。 */
+  /** 上游 `CoverConfigViewModel` 由 Koin 注入；本地在页面里建一次并绑两个出口。 */
+  private bindModel(): void {
+    if (this.model !== undefined) {
+      return;
+    }
+    const model = new CoverConfigViewModel();
+    model.bindStateSink((state: CoverConfigUiState) => {
+      this.uiState = new CoverConfigUiStateModel(state);
+      this.notifySettings();
+    });
+    model.bindEffectSink((effect: CoverConfigEffect) => this.onEffect(effect));
+    this.model = model;
+  }
+
+  /** 上游 `effects.collectLatest`：`ShowToast(stringRes)` 换成资源语义键，这里映射成中文。 */
+  private onEffect(effect: CoverConfigEffect): void {
+    if (effect.kind !== 'ShowToast') {
+      return;
+    }
+    if (effect.stringResKey === 'restore_default') {
+      this.showToast('已恢复默认规则，点保存后生效');
+      return;
+    }
+    if (effect.stringResKey === 'cover_rule_fields_required') {
+      this.showToast('搜索 URL 和封面规则不能为空');
+    }
+  }
+
+  /**
+   * 把容器里的设置转成本地字符串形态交给 Index。
+   *
+   * 只在与上次不同时才回调：容器每次写操作都会重取全量，相册刷新也会推一帧，
+   * 不判重会让 Index 反复落盘同一份设置。
+   */
+  private notifySettings(): void {
+    const settings = this.localSettings();
+    const signature = `${settings.loadOnlyOnWifi}|${settings.useDefaultCover}|${settings.restrictCoverRatio}`
+      + `|${settings.showShadow}|${settings.showStroke}|${settings.useDefaultColor}`
+      + `|${settings.textColor}|${settings.shadowColor}|${settings.showName}|${settings.showAuthor}`
+      + `|${settings.textColorDark}|${settings.shadowColorDark}|${settings.showNameDark}|${settings.showAuthorDark}`
+      + `|${settings.infoOrientation}|${settings.exploreFilterState}`;
+    if (signature === this.lastNotifiedSignature) {
+      return;
+    }
+    this.lastNotifiedSignature = signature;
+    this.onChange(settings);
+  }
+
+  /** 上游 `CoverSettings`（ARGB Int）→ 本地 `CoverSettings`（'#RRGGBB'）。 */
+  private localSettings(): CoverSettings {
+    const state = this.uiState.settings;
+    return {
+      loadOnlyOnWifi: state.loadOnlyOnWifi ?? false,
+      useDefaultCover: state.useDefaultCover ?? false,
+      restrictCoverRatio: state.restrictCoverRatio ?? true,
+      showShadow: state.showShadow ?? false,
+      showStroke: state.showStroke ?? true,
+      useDefaultColor: state.useDefaultColor ?? true,
+      textColor: androidIntToCoverColor(state.textColor ?? DEFAULT_TEXT_COLOR),
+      shadowColor: androidIntToCoverColor(state.shadowColor ?? DEFAULT_TEXT_COLOR),
+      showName: state.showName ?? true,
+      showAuthor: state.showAuthor ?? true,
+      textColorDark: androidIntToCoverColor(state.textColorDark ?? DEFAULT_TEXT_COLOR_DARK),
+      shadowColorDark: androidIntToCoverColor(state.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK),
+      showNameDark: state.showNameDark ?? true,
+      showAuthorDark: state.showAuthorDark ?? true,
+      infoOrientation: state.infoOrientation ?? '0',
+      exploreFilterState: state.exploreFilterState ?? 0,
+      defaultCover: state.defaultCover ?? '',
+      defaultCoverDark: state.defaultCoverDark ?? ''
+    };
+  }
+
+  private dispatch(intent: CoverConfigIntent): void {
+    this.model?.onIntent(intent);
+  }
+
   private showToast(message: string): void {
     try {
       this.getUIContext().getPromptAction().showToast({ message: message });
     } catch (_) {}
   }
 
-  /**
-   * 打开取色 sheet。activeSheet 沿用同一个 bindSheet，取值是 'color'，
-   * 具体改哪个字段由 colorField 记着（对应上游 CoverConfigSheet.Color(field)）。
-   */
-  private openColorSheet(field: string): void {
-    this.colorField = field;
-    this.activeSheet = 'color';
+  /** 当前打开的 sheet 类型：'' / 'Rule' / 'Album' / 'Color'。 */
+  private activeSheetKind(): string {
+    const sheet = this.uiState.activeSheet;
+    return sheet === undefined ? '' : sheet.kind;
   }
 
-  /** 取色面板的当前值：按 colorField 从 settings 里取，取不到给黑色。 */
+  private activeColorField(): CoverColorField {
+    const sheet = this.uiState.activeSheet;
+    return sheet === undefined ? CoverColorField.Text : sheet.field;
+  }
+
+  private openColorSheet(field: CoverColorField): void {
+    this.dispatch(coverConfigIntentShowSheet(coverConfigSheetColor(field)));
+  }
+
+  /** 取色面板的当前值：按 activeSheet.field 从设置里取。 */
   private colorFieldValue(): string {
-    if (this.colorField === 'textColor') { return this.settings.textColor; }
-    if (this.colorField === 'shadowColor') { return this.settings.shadowColor; }
-    if (this.colorField === 'textColorDark') { return this.settings.textColorDark; }
-    if (this.colorField === 'shadowColorDark') { return this.settings.shadowColorDark; }
-    return '#000000';
+    const field = this.activeColorField();
+    if (field === CoverColorField.Text) { return androidIntToCoverColor(this.uiState.settings.textColor ?? DEFAULT_TEXT_COLOR); }
+    if (field === CoverColorField.Shadow) { return androidIntToCoverColor(this.uiState.settings.shadowColor ?? DEFAULT_TEXT_COLOR); }
+    if (field === CoverColorField.TextDark) { return androidIntToCoverColor(this.uiState.settings.textColorDark ?? DEFAULT_TEXT_COLOR_DARK); }
+    return androidIntToCoverColor(this.uiState.settings.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK);
   }
 
   /** 取色面板的「重置」目标值，取上游这几个键的默认值。 */
   private colorFieldDefault(): string {
-    if (this.colorField === 'textColor') { return DEFAULT_COVER_SETTINGS.textColor; }
-    if (this.colorField === 'shadowColor') { return DEFAULT_COVER_SETTINGS.shadowColor; }
-    if (this.colorField === 'textColorDark') { return DEFAULT_COVER_SETTINGS.textColorDark; }
-    if (this.colorField === 'shadowColorDark') { return DEFAULT_COVER_SETTINGS.shadowColorDark; }
-    return '#000000';
+    const field = this.activeColorField();
+    if (field === CoverColorField.Text) { return androidIntToCoverColor(DEFAULT_TEXT_COLOR); }
+    if (field === CoverColorField.Shadow) { return androidIntToCoverColor(DEFAULT_TEXT_COLOR); }
+    if (field === CoverColorField.TextDark) { return androidIntToCoverColor(DEFAULT_TEXT_COLOR_DARK); }
+    return androidIntToCoverColor(DEFAULT_TEXT_COLOR_DARK);
   }
 
   /** 取色面板的标题，用界面上的行名，与上游 ColorField 的文案一致。 */
   private colorFieldTitle(): string {
-    if (this.colorField === 'textColor' || this.colorField === 'textColorDark') { return '正文'; }
+    const field = this.activeColorField();
+    if (field === CoverColorField.Text || field === CoverColorField.TextDark) { return '正文'; }
     return '阴影';
   }
 
-  /** 取色确认：按 colorField 写回对应字段。 */
-  private applyColor(color: string): void {
-    const field = this.colorField;
-    this.activeSheet = '';
-    this.applyChange((draft: CoverSettings) => {
-      if (field === 'textColor') { draft.textColor = color; }
-      else if (field === 'shadowColor') { draft.shadowColor = color; }
-      else if (field === 'textColorDark') { draft.textColorDark = color; }
-      else if (field === 'shadowColorDark') { draft.shadowColorDark = color; }
-    });
-  }
-
-  /** 打开规则 sheet：把仓储里的当前值复制进草稿，编辑不落库。 */
-  private openRuleSheet(): void {
-    this.loadRuleIntoDraft(appContainer().coverRule.get());
-    this.activeSheet = 'rule';
-  }
-
-  /** 上游「恢复默认」只改 UI 状态、不落库（CoverConfigViewModel.kt:102-110）。 */
-  private restoreDefaultRule(): void {
-    this.loadRuleIntoDraft(DEFAULT_COVER_RULE);
-    this.showToast('已恢复默认规则，点保存后生效');
-  }
-
   /**
-   * 保存：先做空值校验（CoverConfigViewModel.kt:130-133），不通过则 toast 且不关 sheet；
-   * 与默认规则相同就删缓存回退默认（delCoverRule），否则整份写库（saveCoverRule）。
-   * 对齐上游 CoverConfigViewModel.kt:135：用 3 个 UI 字段构造全新 CoverRule，
-   * 其余 6 个 BaseSource 字段不带入编辑态，按默认重建。
+   * 取色确认：先发对应的 Set，再关 sheet。
+   *
+   * 上游 `CoverConfigScreen.kt:352-371` 的顺序就是 `onColorSelected` 里先
+   * `SetXxxColor` 后 `DismissSheet`，这里照抄。
    */
-  private async saveRule(): Promise<void> {
-    if (this.ruleSearchUrl.trim().length === 0 || this.ruleExpression.trim().length === 0) {
-      this.showToast('搜索 URL 与规则不能为空');
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('封面规则保存失败，当前值未更改');
-      return;
-    }
-    const draft = copyCoverRule(DEFAULT_COVER_RULE);
-    draft.enable = this.ruleEnabled;
-    draft.searchUrl = this.ruleSearchUrl;
-    draft.coverRule = this.ruleExpression;
-    if (isDefaultCoverRule(draft)) {
-      await appContainer().coverRule.del(context);
+  private applyColor(color: string): void {
+    const value = coverColorToAndroidInt(color);
+    const field = this.activeColorField();
+    if (field === CoverColorField.Text) {
+      this.dispatch(coverConfigIntentSetTextColor(value));
+    } else if (field === CoverColorField.Shadow) {
+      this.dispatch(coverConfigIntentSetShadowColor(value));
+    } else if (field === CoverColorField.TextDark) {
+      this.dispatch(coverConfigIntentSetTextColorDark(value));
     } else {
-      await appContainer().coverRule.save(context, draft);
+      this.dispatch(coverConfigIntentSetShadowColorDark(value));
     }
-    this.activeSheet = '';
+    this.dispatch(coverConfigIntentDismissSheet());
   }
 
-  /** 从磁盘重建相册缓存与选择态，整份赋给 @State 触发刷新。 */
-  private async refreshAlbums(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const items = await appContainer().coverAlbum.load(context);
-    const selection = await appContainer().coverAlbum.loadSelection(context);
-    this.albums = items;
-    this.selectedAlbumId = selection;
+  /** 打开规则 sheet：容器在 ShowSheet(Rule) 时会顺带重读一次封面规则。 */
+  private openRuleSheet(): void {
+    this.dispatch(coverConfigIntentShowSheet(coverConfigSheetRule()));
   }
 
-  /** 摘要行：上游 cover_album_day_night_count「日间 N · 夜间 M」，未选为 cover_album_none。 */
+  /** 摘要行：上游 `cover_album_day_night_count`「日间 N · 夜间 M」，未选为 `cover_album_none`。 */
   private albumSummary(): string {
-    const album = this.albums.find((item: CoverAlbumItem) => item.id === this.selectedAlbumId);
+    const selection = this.uiState.albumSelection;
+    const album = selection.albums.find((item: CoverAlbumItemUi) => item.id === selection.selectedAlbumId);
     if (album === undefined) { return '应用内置封面'; }
     return `${album.name} · 日间 ${album.lightImages.length} · 夜间 ${album.darkImages.length}`;
   }
 
+  /** 上游 `CoverAlbumSelectSheet`：白天优先，取不到再取夜间。 */
+  private albumPreviewPath(album: CoverAlbumItemUi): string {
+    if (album.lightImages.length > 0) { return album.lightImages[0].path; }
+    if (album.darkImages.length > 0) { return album.darkImages[0].path; }
+    return '';
+  }
+
   private openAlbumSelect(): void {
     this.albumView = 'select';
-    this.activeSheet = 'album';
-    this.refreshAlbums();
+    this.dispatch(coverConfigIntentShowSheet(coverConfigSheetAlbum()));
   }
 
   /** B1/B2：空串表示「无」（上游 onSelect(null)），非空串表示选中某相册。 */
-  private async selectAlbum(albumId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await appContainer().coverAlbum.setSelection(context, albumId);
-    await this.refreshAlbums();
-    this.activeSheet = '';
+  private selectAlbum(albumId: string): void {
+    this.dispatch(coverConfigIntentSelectAlbum(albumId.length === 0 ? undefined : albumId));
+    // 上游 CoverAlbumSelectSheet 的 onClick 是 onSelect 后紧跟 onDismissRequest。
+    this.dispatch(coverConfigIntentDismissSheet());
+  }
+
+  /** 相册管理动作做完重取一次容器里的相册列表。 */
+  private refreshAlbums(): void {
+    this.model?.refresh();
   }
 
   /** B3/B6：新建与改名共用同一个名字输入视图（上游共用 saveName）。 */
@@ -244,7 +304,7 @@ export struct AppCoverSettingsPage {
     } else {
       await appContainer().coverAlbum.createAlbum(context, name);
     }
-    await this.refreshAlbums();
+    this.refreshAlbums();
     this.albumView = 'manage';
   }
 
@@ -263,7 +323,7 @@ export struct AppCoverSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     await appContainer().coverAlbum.deleteAlbum(context, albumId);
-    await this.refreshAlbums();
+    this.refreshAlbums();
   }
 
   /** B5 点卡片进 B8 编辑器：默认停在白天页签。 */
@@ -273,12 +333,13 @@ export struct AppCoverSettingsPage {
     this.albumView = 'editor';
   }
 
-  private currentEditorAlbum(): CoverAlbumItem | undefined {
-    return this.albums.find((item: CoverAlbumItem) => item.id === this.editingAlbumId);
+  private currentEditorAlbum(): CoverAlbumItemUi | undefined {
+    return this.uiState.albumSelection.albums.find(
+      (item: CoverAlbumItemUi) => item.id === this.editingAlbumId);
   }
 
   /** B8：按当前页签取那一套图（isDark = selectedTab == 1，上游 :328）。 */
-  private editorImages(): CoverAlbumImageItem[] {
+  private editorImages(): CoverAlbumImageUi[] {
     const album = this.currentEditorAlbum();
     if (album === undefined) { return []; }
     return this.editorTab === 1 ? album.darkImages : album.lightImages;
@@ -289,7 +350,7 @@ export struct AppCoverSettingsPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     await appContainer().coverAlbum.addImages(context, this.editingAlbumId, this.editorTab === 1);
-    await this.refreshAlbums();
+    this.refreshAlbums();
   }
 
   /** B10：删除单图不弹确认（与 B7 删相册不同，上游 :358-376）。 */
@@ -298,7 +359,7 @@ export struct AppCoverSettingsPage {
     if (context === undefined) { return; }
     await appContainer().coverAlbum.removeImage(
       context, this.editingAlbumId, this.editorTab === 1, imageId);
-    await this.refreshAlbums();
+    this.refreshAlbums();
   }
 
   private updateHeader(): void {
@@ -310,14 +371,6 @@ export struct AppCoverSettingsPage {
         this.collapsedHeader = shouldCollapse;
       });
     }
-  }
-
-  /** 改一项就整份交出去，由 Index 落盘；页面本身只持有显示用的副本。 */
-  private applyChange(update: (draft: CoverSettings) => void): void {
-    const draft = copyCoverSettings(this.settings);
-    update(draft);
-    this.settings = draft;
-    this.onChange(draft);
   }
 
   /**
@@ -339,164 +392,168 @@ export struct AppCoverSettingsPage {
           UiSection({ title: '' }) {
             UiSwitch({
               title: '仅 WiFi', detail: '仅在 WiFi 下加载网络封面',
-              value: this.settings.loadOnlyOnWifi,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.loadOnlyOnWifi = value; })
+              value: this.uiState.settings.loadOnlyOnWifi ?? false,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetLoadOnlyOnWifi(value))
             })
             UiAction({ title: '封面规则', detail: '进入详情页时使用封面规则重新获取封面', onSelect: () => this.openRuleSheet() })
             UiSwitch({
               title: '总是使用默认封面', detail: '总是显示默认封面（不显示网络封面）',
-              value: this.settings.useDefaultCover,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.useDefaultCover = value; })
+              value: this.uiState.settings.useDefaultCover ?? false,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetUseDefaultCover(value))
             })
             UiAction({ title: '默认封面', detail: this.albumSummary(), onSelect: () => this.openAlbumSelect() })
             UiSwitch({
               title: '显示字体阴影',
-              value: this.settings.showShadow,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.showShadow = value; })
+              value: this.uiState.settings.showShadow ?? false,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowShadow(value))
             })
             UiSwitch({
               title: '显示字体描边',
-              value: this.settings.showStroke,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.showStroke = value; })
+              value: this.uiState.settings.showStroke ?? true,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowStroke(value))
             })
             UiSwitch({
               title: '使用默认字体颜色',
-              value: this.settings.useDefaultColor,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.useDefaultColor = value; })
+              value: this.uiState.settings.useDefaultColor ?? true,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetUseDefaultColor(value))
             })
             UiSwitch({showDivider: false,
               title: '限制封面比例', detail: '开启时封面固定 5:7 显示；关闭后搜索、发现与书籍详情页封面按原图宽高比自适应',
-              value: this.settings.restrictCoverRatio,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.restrictCoverRatio = value; })
+              value: this.uiState.settings.restrictCoverRatio ?? true,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetRestrictCoverRatio(value))
             })
           }
 
           UiSection({ title: '' }) {
             UiChoice({
               title: '封面信息方向', options: ['竖向', '横向'],
-              selectedIndex: this.settings.infoOrientation === '1' ? 1 : 0,
-              onSelect: (index: number) => this.applyChange((draft: CoverSettings) => {
-                draft.infoOrientation = index === 1 ? '1' : '0';
-              })
+              selectedIndex: (this.uiState.settings.infoOrientation ?? '0') === '1' ? 1 : 0,
+              onSelect: (index: number) => this.dispatch(coverConfigIntentSetInfoOrientation(index === 1 ? '1' : '0'))
             })
             UiChoice({showDivider: false,
               title: '网络书籍角标设置', options: ['全部显示', '隐藏已在书架的同源书籍', '隐藏已在书架的非同源书籍', '只显示不在书架的书籍'],
-              selectedIndex: this.settings.exploreFilterState,
-              onSelect: (index: number) => this.applyChange((draft: CoverSettings) => {
-                draft.exploreFilterState = index;
-              })
+              selectedIndex: this.uiState.settings.exploreFilterState ?? 0,
+              onSelect: (index: number) => this.dispatch(coverConfigIntentSetExploreFilterState(index))
             })
           }
 
           UiSection({ title: '白天' }) {
             UiAction({
-              title: '正文', option: this.colorOption(this.settings.textColor),
-              swatchColor: this.settings.textColor, swatchDisabled: this.settings.useDefaultColor,
-              onSelect: () => this.openColorSheet('textColor')
+              title: '正文', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.textColor ?? DEFAULT_TEXT_COLOR)),
+              swatchColor: androidIntToCoverColor(this.uiState.settings.textColor ?? DEFAULT_TEXT_COLOR),
+              swatchDisabled: this.uiState.settings.useDefaultColor ?? true,
+              onSelect: () => this.openColorSheet(CoverColorField.Text)
             })
             UiAction({
-              title: '阴影', option: this.colorOption(this.settings.shadowColor),
-              swatchColor: this.settings.shadowColor, swatchDisabled: !this.settings.showShadow,
-              onSelect: () => this.openColorSheet('shadowColor')
+              title: '阴影', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.shadowColor ?? DEFAULT_TEXT_COLOR)),
+              swatchColor: androidIntToCoverColor(this.uiState.settings.shadowColor ?? DEFAULT_TEXT_COLOR),
+              swatchDisabled: !(this.uiState.settings.showShadow ?? false),
+              onSelect: () => this.openColorSheet(CoverColorField.Shadow)
             })
             UiSwitch({
-              title: '显示书名', detail: '封面上显示书名', value: this.settings.showName,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.showName = value; })
+              title: '显示书名', detail: '封面上显示书名',
+              value: this.uiState.settings.showName ?? true,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowName(value))
             })
             UiSwitch({showDivider: false,
               title: '显示作者', detail: '封面上显示作者',
-              value: this.settings.showAuthor, disabled: !this.settings.showName,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.showAuthor = value; })
+              value: this.uiState.settings.showAuthor ?? true,
+              disabled: !(this.uiState.settings.showName ?? true),
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowAuthor(value))
             })
           }
 
           UiSection({ title: '夜间' }) {
             UiAction({
-              title: '正文', option: this.colorOption(this.settings.textColorDark),
-              swatchColor: this.settings.textColorDark, swatchDisabled: this.settings.useDefaultColor,
-              onSelect: () => this.openColorSheet('textColorDark')
+              title: '正文', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.textColorDark ?? DEFAULT_TEXT_COLOR_DARK)),
+              swatchColor: androidIntToCoverColor(this.uiState.settings.textColorDark ?? DEFAULT_TEXT_COLOR_DARK),
+              swatchDisabled: this.uiState.settings.useDefaultColor ?? true,
+              onSelect: () => this.openColorSheet(CoverColorField.TextDark)
             })
             UiAction({
-              title: '阴影', option: this.colorOption(this.settings.shadowColorDark),
-              swatchColor: this.settings.shadowColorDark, swatchDisabled: !this.settings.showShadow,
-              onSelect: () => this.openColorSheet('shadowColorDark')
+              title: '阴影', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK)),
+              swatchColor: androidIntToCoverColor(this.uiState.settings.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK),
+              swatchDisabled: !(this.uiState.settings.showShadow ?? false),
+              onSelect: () => this.openColorSheet(CoverColorField.ShadowDark)
             })
             UiSwitch({
-              title: '显示书名', detail: '封面上显示书名', value: this.settings.showNameDark,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.showNameDark = value; })
+              title: '显示书名', detail: '封面上显示书名',
+              value: this.uiState.settings.showNameDark ?? true,
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowNameDark(value))
             })
             UiSwitch({showDivider: false,
               title: '显示作者', detail: '封面上显示作者',
-              value: this.settings.showAuthorDark, disabled: !this.settings.showNameDark,
-              onChange: (value: boolean) => this.applyChange((draft: CoverSettings) => { draft.showAuthorDark = value; })
+              value: this.uiState.settings.showAuthorDark ?? true,
+              disabled: !(this.uiState.settings.showNameDark ?? true),
+              onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowAuthorDark(value))
             })
           }
         }.width('100%').padding({ top: 6 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      .bindSheet(this.activeSheet.length > 0, this.CoverSettingsSheetContent(), {
+      .bindSheet(this.activeSheetKind().length > 0, this.CoverSettingsSheetContent(), {
         height: 620,
         dragBar: true,
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => this.activeSheet = ''
+        onDisappear: () => this.dispatch(coverConfigIntentDismissSheet())
       })
   }
 
-  /** 一个 bindSheet 承载所有设置页 sheet：'rule' 是封面规则，'album' 里再按 albumView 分四层。 */
+  /** 一个 bindSheet 承载所有设置页 sheet：按 activeSheet.kind 分支。 */
   @Builder
   private CoverSettingsSheetContent() {
     Column() {
-      if (this.activeSheet === 'color') {
+      if (this.activeSheetKind() === 'Color') {
         // 取色面板：对应上游 ColorPickerSheet。四行色共用这一个分支，
-        // 改哪个字段由 colorField 决定。
+        // 改哪个字段由 activeSheet.field 决定。
         UiColorSheet({
           title: this.colorFieldTitle(),
           initialColor: this.colorFieldValue(),
           resetColor: this.colorFieldDefault(),
-          onCancel: () => { this.activeSheet = ''; },
+          onCancel: () => this.dispatch(coverConfigIntentDismissSheet()),
           onConfirm: (color: string) => this.applyColor(color)
         })
-      } else if (this.activeSheet === 'rule') {
+      } else if (this.activeSheetKind() === 'Rule') {
         Row() {
           Text('封面规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorTextPrimary).layoutWeight(1)
           Text('恢复默认').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-            .onClick(() => this.restoreDefaultRule())
+            .onClick(() => this.dispatch(coverConfigIntentRestoreDefaultRule()))
           Text('保存').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).margin({ left: 18 })
-            .onClick(() => { this.saveRule(); })
+            .onClick(() => this.dispatch(coverConfigIntentSaveRule()))
         }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
 
         Scroll() {
           Column() {
             Row() {
               Text('启用').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-              Toggle({ type: ToggleType.Checkbox, isOn: this.ruleEnabled })
-                .onChange((value: boolean) => this.ruleEnabled = value)
+              Toggle({ type: ToggleType.Checkbox, isOn: this.uiState.rule.enabled })
+                .onChange((value: boolean) => this.dispatch(coverConfigIntentSetRuleEnabled(value)))
             }.width('100%').padding({ top: 8, bottom: 8 })
 
             Column() {
               Text('搜索 URL').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
                 .alignSelf(ItemAlign.Start).margin({ bottom: 6 })
-              TextInput({ text: this.ruleSearchUrl, placeholder: '搜索 URL' })
+              TextInput({ text: this.uiState.rule.searchUrl, placeholder: '搜索 URL' })
                 .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
                 .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : this.themeColorSurfacePrimary)
                 .borderRadius(8).padding(10)
-                .onChange((value: string) => this.ruleSearchUrl = value)
+                .onChange((value: string) => this.dispatch(coverConfigIntentSetRuleSearchUrl(value)))
             }.width('100%').margin({ bottom: 12 })
 
             Column() {
               Text('规则表达式').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
                 .alignSelf(ItemAlign.Start).margin({ bottom: 6 })
-              TextArea({ text: this.ruleExpression, placeholder: '规则表达式' })
+              TextArea({ text: this.uiState.rule.coverRule, placeholder: '规则表达式' })
                 .width('100%').height(300).fontSize(BODY_SMALL).fontColor(this.themeColorTextPrimary)
                 .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : this.themeColorSurfacePrimary)
                 .borderRadius(8).padding(10)
-                .onChange((value: string) => this.ruleExpression = value)
+                .onChange((value: string) => this.dispatch(coverConfigIntentSetRuleExpression(value)))
             }.width('100%')
           }.width('100%').padding({ left: 16, right: 16, top: 4 })
         }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-      } else if (this.activeSheet === 'album') {
+      } else if (this.activeSheetKind() === 'Album') {
         if (this.albumView === 'select') {
           // B1/B2：选择 sheet。顶栏「管理相册」进管理页，对应上游 onManage。
           Row() {
@@ -516,7 +573,7 @@ export struct AppCoverSettingsPage {
                   Text('不使用相册，回落到随机默认封面').fontSize(BODY_SMALL)
                     .fontColor(this.themeColorTextTertiary).margin({ top: 4 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-                if (this.selectedAlbumId.length === 0) {
+                if ((this.uiState.albumSelection.selectedAlbumId ?? '').length === 0) {
                   AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: this.themeColorAccent })
                 }
               }.width('100%').padding(10).margin({ bottom: 8 })
@@ -524,22 +581,22 @@ export struct AppCoverSettingsPage {
                 .onClick(() => { this.selectAlbum(''); })
 
               // B2 相册项：44×60 缩略图 + 名称 + 日夜计数 + 选中勾；B14 空相册照样列出。
-              ForEach(this.albums, (album: CoverAlbumItem) => {
+              ForEach(this.uiState.albumSelection.albums, (album: CoverAlbumItemUi) => {
                 Row() {
-                  CoverAlbumThumb({ path: appContainer().coverAlbum.previewPath(album), w: 44, h: 60 })
+                  CoverAlbumThumb({ path: this.albumPreviewPath(album), w: 44, h: 60 })
                   Column() {
                     Text(album.name.length > 0 ? album.name : '未命名相册').fontSize(TITLE_MEDIUM)
                       .fontColor(this.themeColorTextPrimary).maxLines(1)
                     Text(`日间 ${album.lightImages.length} · 夜间 ${album.darkImages.length}`)
                       .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-                  if (this.selectedAlbumId === album.id) {
+                  if (this.uiState.albumSelection.selectedAlbumId === album.id) {
                     AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: this.themeColorAccent })
                   }
                 }.width('100%').padding(10).margin({ bottom: 8 })
                   .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12)
                   .onClick(() => { this.selectAlbum(album.id); })
-              }, (album: CoverAlbumItem) => album.id)
+              }, (album: CoverAlbumItemUi) => album.id)
             }.width('100%').padding({ left: 16, right: 16, top: 4 })
           }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
         } else if (this.albumView === 'manage') {
@@ -557,7 +614,7 @@ export struct AppCoverSettingsPage {
               .accessibilityText('新建封面图集')
           }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
 
-          if (this.albums.length === 0) {
+          if (this.uiState.albumSelection.albums.length === 0) {
             // B4 空态：仅整个列表为空时出现，居中集合图标 + 一行提示。
             Column() {
               AppGlyph({ name: 'folder', glyphSize: 48, tint: this.themeColorTextTertiary })
@@ -567,16 +624,16 @@ export struct AppCoverSettingsPage {
           } else {
             Scroll() {
               Column() {
-                ForEach(this.albums, (album: CoverAlbumItem) => {
+                ForEach(this.uiState.albumSelection.albums, (album: CoverAlbumItemUi) => {
                   // B5 管理页卡片：缩略图 64×88（与选择 sheet 的 44×60 是上游实测的两套尺寸）。
                   Row() {
-                    CoverAlbumThumb({ path: appContainer().coverAlbum.previewPath(album), w: 64, h: 88 })
+                    CoverAlbumThumb({ path: this.albumPreviewPath(album), w: 64, h: 88 })
                     Column() {
                       Text(album.name.length > 0 ? album.name : '未命名相册').fontSize(TITLE_MEDIUM)
                         .fontColor(this.themeColorTextPrimary).maxLines(1)
                       Text(`日间 ${album.lightImages.length} · 夜间 ${album.darkImages.length}`)
                         .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
-                      if (this.selectedAlbumId === album.id) {
+                      if (this.uiState.albumSelection.selectedAlbumId === album.id) {
                         Text('使用中').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).margin({ top: 4 })
                       }
                     }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
@@ -595,7 +652,7 @@ export struct AppCoverSettingsPage {
                     }.width(32).height(32).margin({ left: 8 })
                       .onClick(() => this.confirmDeleteAlbum(album.id, album.name))
                   }.width('100%').justifyContent(FlexAlign.End).margin({ bottom: 16 })
-                }, (album: CoverAlbumItem) => album.id)
+                }, (album: CoverAlbumItemUi) => album.id)
               }.width('100%').padding({ left: 16, right: 16, top: 4 })
             }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
           }
@@ -625,7 +682,7 @@ export struct AppCoverSettingsPage {
 
           Scroll() {
             Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(this.editorImages(), (image: CoverAlbumImageItem) => {
+              ForEach(this.editorImages(), (image: CoverAlbumImageUi) => {
                 Stack({ alignContent: Alignment.TopEnd }) {
                   Image(image.path).width(76).aspectRatio(5 / 7).objectFit(ImageFit.Cover)
                     .borderRadius(8)
@@ -635,7 +692,7 @@ export struct AppCoverSettingsPage {
                   }.width(22).height(22).borderRadius(11).backgroundColor('#66000000')
                     .onClick(() => { this.removeEditorImage(image.id); })
                 }.width(76).margin({ right: 8, bottom: 8 })
-              }, (image: CoverAlbumImageItem) => image.id)
+              }, (image: CoverAlbumImageUi) => image.id)
               Text('添加图片').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
                 .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .onClick(() => { this.addEditorImages(); })
@@ -685,4 +742,3 @@ struct CoverAlbumThumb {
     }.width(this.w).height(this.h).borderRadius(8).backgroundColor('#2A2B32').clip(true)
   }
 }
-

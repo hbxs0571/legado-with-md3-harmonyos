@@ -11,11 +11,9 @@
  * 本地对应（`data/CoverSettingsRepository.ets`）：`get()` / `load(context)` / `save(context, x)`。
  *
  * **类型差异（必须映射，不能直接转发）**：本地 `data/CoverSettingsRepository.ets` 的
- * `CoverSettings` 与上游 `domain/model/settings/CoverSettings.kt` 不是同一个形状：
- * - 四个颜色字段本地是 `'#RRGGBB'` 字符串、上游是 ARGB `Int`
- *   （本地读写 preferences 时已经用 `coverColorToAndroidInt` / `androidIntToCoverColor` 互转）
- * - 本地多一个 `restrictCoverRatio`（对应上游 `PreferKey.coverRestrictRatio`，
- *   `domain/model/settings/CoverSettings.kt` 里没有这个字段，属于本地扩展）
+ * `CoverSettings` 与上游 `domain/model/settings/CoverSettings.kt` 字段名一一对应，
+ * 但四个颜色字段的表示不同：本地是 `'#RRGGBB'` 字符串、上游是 ARGB `Int`
+ * （本地读写 preferences 时已经用 `coverColorToAndroidInt` / `androidIntToCoverColor` 互转）。
  *
  * 所以这里在 `update` 里做双向映射：进 `transform` 前把本地形态转成上游形态，
  * 出 `transform` 后转回本地形态。
@@ -33,6 +31,7 @@ function toDomainSettings(local: CoverSettings): DomainCoverSettings {
   return {
     loadOnlyOnWifi: local.loadOnlyOnWifi,
     useDefaultCover: local.useDefaultCover,
+    restrictCoverRatio: local.restrictCoverRatio,
     showShadow: local.showShadow,
     showStroke: local.showStroke,
     useDefaultColor: local.useDefaultColor,
@@ -71,8 +70,7 @@ function toLocalSettings(domain: DomainCoverSettings, fallback: CoverSettings): 
     infoOrientation: domain.infoOrientation ?? fallback.infoOrientation,
     loadOnlyOnWifi: domain.loadOnlyOnWifi ?? fallback.loadOnlyOnWifi,
     useDefaultCover: domain.useDefaultCover ?? fallback.useDefaultCover,
-    // 上游没有这个字段，保留本地现值。
-    restrictCoverRatio: fallback.restrictCoverRatio,
+    restrictCoverRatio: domain.restrictCoverRatio ?? fallback.restrictCoverRatio,
     exploreFilterState: domain.exploreFilterState ?? fallback.exploreFilterState,
     defaultCover: domain.defaultCover ?? fallback.defaultCover,
     defaultCoverDark: domain.defaultCoverDark ?? fallback.defaultCoverDark
