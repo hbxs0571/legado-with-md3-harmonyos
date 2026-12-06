@@ -1,7 +1,7 @@
 # 阅读记录（Read Record）全链路取证材料清单
 
 本文为静态取证产出。全文只记录文件路径、行数、grep 命中数与命中行、字段名与类型、函数签名、SQL 语句原文、字符串资源原文、git 输出与脚本输出。
-所有相对路径以各自仓库根为准：上游 /n/HarmonyProjects/legado-with-MD3，本地 /n/HarmonyProjects/legado-with-md3-harmonyos。
+所有相对路径以各自仓库根为准：上游 <workspace>/legado-with-MD3，本地 <workspace>/legado-with-md3-harmonyos。
 
 本任务不需要设备。全部 12 项均为静态取证（读代码、读文档、跑统计命令）；未发现必须跑设备才能回答的子问题。
 
@@ -29,7 +29,7 @@
 
 ### 0.1 基线
 
-本地仓库 `N:\HarmonyProjects\legado-with-md3-harmonyos`：
+本地仓库 `<workspace>\legado-with-md3-harmonyos`：
 - `git log --oneline -5` 输出（5 行，逐字）：
 ```
 4ee01e6 feat(readaloud): 两朗读面板视觉对齐上游 Material3 磨砂玻璃 + ValueStepper + 三tab
@@ -41,7 +41,7 @@ c9ea69d fix(readaloud): 补上游设置项 + 修正滚动跟随与上游按页�
 - `git status --short` 输出：空（命令无任何输出）
 - `git rev-parse HEAD` 输出：`4ee01e66895885536f5adf262a889779b30ca0fe`
 
-上游仓库 `N:\HarmonyProjects\legado-with-MD3`：
+上游仓库 `<workspace>\legado-with-MD3`：
 - `git log --oneline -5` 输出（5 行，逐字）：
 ```
 bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)
@@ -74,7 +74,7 @@ c225821 fix(book-info): 简介纯文本分支二次转义，& < > 显示为 HTML
 188:补完后六类覆盖证明的实际变化：`bookmark` 63→64、`bookGroup` 40→41、`localBook` 27→28、`readRecord` 63→64 全部仍通过（新纳入的 `Backup.kt` / `BackupConfig.kt` 已在表格里被其他行提到）；`readConfig` 76→78 暴露 1 个未分配（`ui/config/ConfigTag.kt`，其 `READ_CONFIG = \"readConfig\"` 只是页面路由标签，不是备份逻辑，已写进该表的「已排除」节）；`bookshelfLayout` 10→10 不变。
 ```
 
-上游接触面四口径复算，工作目录 `/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app`：
+上游接触面四口径复算，工作目录 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app`：
 - A) `grep -rl 'ReadRecord\|readRecord\|ReadTimeRecord' --include=*.kt . | wc -l` → `68`
 - A) `grep -rl 'ReadRecord\|readRecord\|ReadTimeRecord' --include=*.kt . | xargs wc -l | tail -1` → `34464 total`
 - B) `find ui/book/readRecord -name '*.kt' | wc -l` → `7`；`find ui/book/readRecord -name '*.kt' | xargs wc -l | tail -1` → `3009 total`
@@ -86,25 +86,25 @@ c225821 fix(book-info): 简介纯文本分支二次转义，& < > 显示为 HTML
 
 **本项命令与原始输出摘录**
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -5 && git status --short && git rev-parse HEAD
+$ cd <workspace>/legado-with-md3-harmonyos && git log --oneline -5 && git status --short && git rev-parse HEAD
 4ee01e6 feat(readaloud): 两朗读面板视觉对齐上游 Material3 磨砂玻璃 + ValueStepper + 三tab
 79ff647 fix(readaloud): 批9c 接活两个死控件——默认朗读界面分流 + 缓存保留时间清理
 a235e29 docs(readaloud): 9.3 判定按控件真实行为重算 + 登记两处空控件 + 背景档位与 useMultiSpeaker 语义订正
 6997585 fix(readaloud): 页首定位严格对齐上游 pageStart（排除标题坐标）
 c9ea69d fix(readaloud): 补上游设置项 + 修正滚动跟随与上游按页机制对齐
 4ee01e66895885536f5adf262a889779b30ca0fe
-$ cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -5 && git status --short && git rev-parse HEAD
+$ cd <workspace>/legado-with-MD3 && git log --oneline -5 && git status --short && git rev-parse HEAD
 bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)
 c679865 feat(explore): 发现顶栏改为单书源搜索入口，书源选择改为可筛选底部 sheet
 ce1c0f4 fix(manga): 整章拼接超长条漫图拆段渲染，修复 Constraints 尺寸溢出崩溃 (#2475)
 c225821 fix(book-info): 简介纯文本分支二次转义，& < > 显示为 HTML 实体 (#2466)
 0685ad0 fix(reader): 开标点连同 Latin 单词整体换行，不再拆词
 bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && grep -n 'readRecord\|ReadRecord' docs/parity/KEYWORDS.md
+$ cd <workspace>/legado-with-md3-harmonyos && grep -n 'readRecord\|ReadRecord' docs/parity/KEYWORDS.md
 43:| `readRecord` | `ReadRecord\|ReadRecordDao\|\"readRecord\"` | 64 | `data/entities/readRecord/` |
 174:| `localBook` | 27 | 28 | `readRecord` | 63 | 64 |
 188:补完后六类覆盖证明的实际变化：... (同上文完整行)
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app && grep -rl 'ReadRecord\|readRecord\|ReadTimeRecord' --include=*.kt . | wc -l
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app && grep -rl 'ReadRecord\|readRecord\|ReadTimeRecord' --include=*.kt . | wc -l
 68
 $ ... | xargs wc -l | tail -1
   34464 total
@@ -125,8 +125,8 @@ $ wc -l data/dao/ReadRecordDao.kt data/repository/ReadRecordRepository.kt domain
 # 第1项：三张表的真实结构与派生关系（静态只读采集）
 
 采集方式：ops_bash（Bash）只读命令 + 文件读取；采集时间 2026-11-19（Asia/Shanghai）。
-上游仓库根：N:\HarmonyProjects\legado-with-MD3
-本地仓库根：N:\HarmonyProjects\legado-with-md3-harmonyos
+上游仓库根：<workspace>\legado-with-MD3
+本地仓库根：<workspace>\legado-with-md3-harmonyos
 
 ---
 
@@ -134,9 +134,9 @@ $ wc -l data/dao/ReadRecordDao.kt data/repository/ReadRecordRepository.kt domain
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt
-cd /n/HarmonyProjects/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordDetail.kt
-cd /n/HarmonyProjects/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt
+cd <workspace>/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt
+cd <workspace>/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordDetail.kt
+cd <workspace>/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt
 ```
 
 ### legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt:1-16
@@ -277,8 +277,8 @@ cd /n/HarmonyProjects/legado-with-MD3 && cat -n app/src/main/java/io/legado/app/
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'version' app/src/main/java/io/legado/app/data/AppDatabase.kt
-cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'version = 133' app/src/main/java/io/legado/app/data/AppDatabase.kt
+cd <workspace>/legado-with-MD3 && grep -n 'version' app/src/main/java/io/legado/app/data/AppDatabase.kt
+cd <workspace>/legado-with-MD3 && grep -n 'version = 133' app/src/main/java/io/legado/app/data/AppDatabase.kt
 ```
 
 输出：
@@ -304,7 +304,7 @@ cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'version = 133' app/src/main/ja
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'CREATE TABLE' app/src/main/java/io/legado/app/data/AppDatabase.kt
+cd <workspace>/legado-with-MD3 && grep -n 'CREATE TABLE' app/src/main/java/io/legado/app/data/AppDatabase.kt
 ```
 
 输出（grep 命中数 1）：
@@ -319,18 +319,18 @@ cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'CREATE TABLE' app/src/main/jav
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3 && find app/schemas -type f | wc -l
-cd /n/HarmonyProjects/legado-with-MD3 && ls -la app/schemas/io.legado.app.data.AppDatabase/133.json
-cd /n/HarmonyProjects/legado-with-MD3 && grep -n '"tableName"' app/schemas/io.legado.app.data.AppDatabase/133.json | grep -i 'readrecord'
-cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'CREATE TABLE IF NOT EXISTS `deviceId`' app/schemas/io.legado.app.data.AppDatabase/133.json
-cd /n/HarmonyProjects/legado-with-MD3 && sed -n '1604,1607p' app/schemas/io.legado.app.data.AppDatabase/133.json
-cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'AUTOINCREMENT NOT NULL, `deviceId`' app/schemas/io.legado.app.data.AppDatabase/133.json
+cd <workspace>/legado-with-MD3 && find app/schemas -type f | wc -l
+cd <workspace>/legado-with-MD3 && ls -la app/schemas/io.legado.app.data.AppDatabase/133.json
+cd <workspace>/legado-with-MD3 && grep -n '"tableName"' app/schemas/io.legado.app.data.AppDatabase/133.json | grep -i 'readrecord'
+cd <workspace>/legado-with-MD3 && grep -n 'CREATE TABLE IF NOT EXISTS `deviceId`' app/schemas/io.legado.app.data.AppDatabase/133.json
+cd <workspace>/legado-with-MD3 && sed -n '1604,1607p' app/schemas/io.legado.app.data.AppDatabase/133.json
+cd <workspace>/legado-with-MD3 && grep -n 'AUTOINCREMENT NOT NULL, `deviceId`' app/schemas/io.legado.app.data.AppDatabase/133.json
 ```
 
 输出：
 ```
 133
--rw-r--r-- 1 Frigirea 197609 198207 Oct 27 16:23 app/schemas/io.legado.app.data.AppDatabase/133.json
+-rw-r--r-- 1 <本机用户> 197609 198207 Oct 27 16:23 app/schemas/io.legado.app.data.AppDatabase/133.json
 1454:        "tableName": "rssReadRecords",
 1537:        "tableName": "readRecordDetail",
 1605:        "tableName": "readRecordSession",
@@ -747,7 +747,7 @@ DAO 调用行：行649 `dao.getSessionsByBook(...)` 读 readRecordSession；行6
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'rebuildDetailsAndSummaries' app/src/main
+cd <workspace>/legado-with-MD3 && grep -rn 'rebuildDetailsAndSummaries' app/src/main
 ```
 
 输出：未查到（命令执行完毕，grep 无输出，退出码 1）。
@@ -861,7 +861,7 @@ cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'rebuildDetailsAndSummaries' a
 
 ### 4.2 RdbSchema.version 当前值
 
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos && grep -n 'version' entry/src/main/ets/data/RdbSchema.ets`
+命令：`cd <workspace>/legado-with-md3-harmonyos && grep -n 'version' entry/src/main/ets/data/RdbSchema.ets`
 输出命中行：16（注释）、17（值）。
 
 原文（同文件:16-17）：
@@ -873,7 +873,7 @@ cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'rebuildDetailsAndSummaries' a
 ### 4.3 ReadRecord.ets 三个 interface 完整定义（带行号）
 
 文件：legado-with-md3-harmonyos/entry/src/main/ets/model/ReadRecord.ets（`wc -l` = 106 行）
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos && cat -n entry/src/main/ets/model/ReadRecord.ets`
+命令：`cd <workspace>/legado-with-md3-harmonyos && cat -n entry/src/main/ets/model/ReadRecord.ets`
 
 同文件:9-19：
 ```ets
@@ -993,7 +993,7 @@ interface 声明名差异：上游 `data class ReadRecord`（ReadRecord.kt:7）�
 
 命令与输出：
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -- entry/src/main/ets/data/RdbSchema.ets
+$ cd <workspace>/legado-with-md3-harmonyos && git log --oneline -- entry/src/main/ets/data/RdbSchema.ets
 8129f26 feat(readaloud): 批8 HTTP TTS源与音色目录
 434e8c7 feat(reader): 高亮规则补边框三字段，色带支持圆角与描边
 930774c feat(backup): server 类 servers.json AES 读写 + WebDAV 客户端
@@ -1033,7 +1033,7 @@ $ git log -1 --format='%H %s'
 ```
 
 版本 1 检索：
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log -p --follow -- entry/src/main/ets/data/RdbSchema.ets | grep -nE 'version: number = 1;'`
+命令：`cd <workspace>/legado-with-md3-harmonyos && git log -p --follow -- entry/src/main/ets/data/RdbSchema.ets | grep -nE 'version: number = 1;'`
 输出：未查到（grep 退出码 1，无输出）。
 
 ### 5.2 三张表在哪版加入（只读 git 命令输出）
@@ -1055,7 +1055,7 @@ $ git show 76faf51:entry/src/main/ets/data/RdbSchema.ets | grep -n 'CREATE TABLE
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && grep -rni 'ALTER TABLE' entry/src/main/ets/ | grep -i readrecord
+cd <workspace>/legado-with-md3-harmonyos && grep -rni 'ALTER TABLE' entry/src/main/ets/ | grep -i readrecord
 ```
 输出：未查到（grep 无输出）。
 
@@ -1211,8 +1211,8 @@ entry/src/main/ets/data/RdbMigration.ets（163 行）——数据搬迁原文（
 # 第2项：记账时序三个常量 —— 静态只读采集原文材料
 
 采集方式：ops_bash（Bash）只读命令；未执行任何仓库写操作、git add/commit/checkout/stash。
-上游前缀 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/
-本地前缀 /n/HarmonyProjects/legado-with-md3-harmonyos/
+上游前缀 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/
+本地前缀 <workspace>/legado-with-md3-harmonyos/
 
 ====================================================================
 
@@ -1220,7 +1220,7 @@ entry/src/main/ets/data/RdbMigration.ets（163 行）——数据搬迁原文（
 ====================================================================
 
 ### AUTO_SAVE_INTERVAL
-- 锚点：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/ReadBook.kt:223
+- 锚点：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/ReadBook.kt:223
 - 定义行原文：
 ```
  223	    private const val AUTO_SAVE_INTERVAL = 120 * 1000L
@@ -1228,7 +1228,7 @@ entry/src/main/ets/data/RdbMigration.ets（163 行）——数据搬迁原文（
 - 字段名：AUTO_SAVE_INTERVAL；类型：private const val（Long，字面量 120 * 1000L）
 
 ### MIN_READ_DURATION
-- 锚点：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/ReadBook.kt:225
+- 锚点：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/ReadBook.kt:225
 - 定义行原文：
 ```
  225	    private const val MIN_READ_DURATION = 10 * 1000L
@@ -1236,7 +1236,7 @@ entry/src/main/ets/data/RdbMigration.ets（163 行）——数据搬迁原文（
 - 字段名：MIN_READ_DURATION；类型：private const val（Long，字面量 10 * 1000L）
 
 ### CONTINUOUS_READ_SESSION_GAP_MILLIS
-- 锚点：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt:7
+- 锚点：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt:7
 - 定义行原文：
 ```
    7	internal const val CONTINUOUS_READ_SESSION_GAP_MILLIS = 20 * 60 * 1000L
@@ -1248,7 +1248,7 @@ entry/src/main/ets/data/RdbMigration.ets（163 行）——数据搬迁原文（
 ## 2) 每个常量 grep -rn 完整结果 + 每使用点上下文
 ====================================================================
 
-命令与输出（cwd=/n/HarmonyProjects/legado-with-MD3）：
+命令与输出（cwd=<workspace>/legado-with-MD3）：
 
 ### grep -rn 'AUTO_SAVE_INTERVAL' . --include=*.kt
 ```
@@ -1357,7 +1357,7 @@ entry/src/main/ets/data/RdbMigration.ets（163 行）——数据搬迁原文（
 
 ## 3) ReadBook.kt 八个函数完整函数体（带行号）
 ====================================================================
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/ReadBook.kt
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/ReadBook.kt
 
 命令：awk 'NR>=878 && NR<=1025 {printf "%4d\t%s\n", NR, $0}' app/src/main/java/io/legado/app/model/ReadBook.kt
 
@@ -1803,7 +1803,7 @@ grep -rn 'saveSessionToDb' . --include=*.kt
 
 ## 5) 本地对照（legado-with-md3-harmonyos）
 ====================================================================
-文件：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets
+文件：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets
 
 ### 5.1 三个常量定义行 + 数值（原文 88-99）
 - minimumReadDurationMs：锚点 entry/src/main/ets/data/ReadRecordRepository.ets:93
@@ -2079,8 +2079,8 @@ entry/src/main/ets/pages/ReaderPage.ets:1017:    this.readSessionTimer = setInte
 
 采集方式：ops_bash（Bash）；所有行号来自 `nl -ba` / `grep -n`。材料均为逐字原文，未改写。
 
-- 上游前缀：`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/`
-- 本地前缀：`/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/`
+- 上游前缀：`<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/`
+- 本地前缀：`<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/`
 - 上游仓库文件：`data/repository/ReadRecordRepository.kt`（49935 字节）
 - 本地仓库文件：`ReadRecordRepository.ets`（64412 字节）
 
@@ -2089,7 +2089,7 @@ entry/src/main/ets/pages/ReaderPage.ets:1017:    this.readSessionTimer = setInte
 ## 1) saveReadSession() 完整函数体原文
 
 锚点：`data/repository/ReadRecordRepository.kt:359` 至 `:418`。
-命令：`cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ && nl -ba data/repository/ReadRecordRepository.kt | sed -n '359,432p'`
+命令：`cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ && nl -ba data/repository/ReadRecordRepository.kt | sed -n '359,432p'`
 
 ```
    359	    suspend fun saveReadSession(newSession: ReadRecordSession) {
@@ -2188,7 +2188,7 @@ entry/src/main/ets/pages/ReaderPage.ets:1017:    this.readSessionTimer = setInte
     54	    val ENABLE_READ_RECORD = booleanPreferencesKey("enableReadRecord")
 ```
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'ENABLE_READ_RECORD' --include='*.kt' .`
+命令：`cd <workspace>/legado-with-MD3 && grep -rn 'ENABLE_READ_RECORD' --include='*.kt' .`
 命中数：5。命中行：
 ```
 ./app/src/main/java/io/legado/app/data/entities/Book.kt:120:    // 单独为本书关闭阅读记录：为 true 时只有这本书不写入阅读会话（全局开关见 LocalPreferences.ENABLE_READ_RECORD）
@@ -2239,7 +2239,7 @@ entry/src/main/ets/pages/ReaderPage.ets:1017:    this.readSessionTimer = setInte
     39	    @Query("UPDATE books SET disableReadRecord = :disabled WHERE bookUrl = :bookUrl")
 ```
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ && grep -rn 'disableReadRecord' --include='*.kt' .`
+命令：`cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ && grep -rn 'disableReadRecord' --include='*.kt' .`
 命中数：14。命中行：
 ```
 ./data/AppDatabase.kt:279:        // books 新增 disableReadRecord 列：单独为本书关闭阅读记录，默认 0 = 照常记录
@@ -2369,7 +2369,7 @@ DAO SQL 原文 `data/dao/ReadRecordDao.kt:296-317`
    377	                !hasKeepAliasDecision(normalizedSession.bookName, normalizedSession.bookAuthor)
 ```
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'READ_RECORD_ALIAS_DECISIONS' --include='*.kt' .`
+命令：`cd <workspace>/legado-with-MD3 && grep -rn 'READ_RECORD_ALIAS_DECISIONS' --include='*.kt' .`
 命中数：6。命中行：
 ```
 ./app/src/main/java/io/legado/app/data/local/preferences/LocalPreferences.kt:59:    val READ_RECORD_ALIAS_DECISIONS = stringPreferencesKey("readRecordAliasDecisions")
@@ -2497,7 +2497,7 @@ DAO SQL 原文 `data/dao/ReadRecordDao.kt:296-317`
    843	            val sessions = newSessions.filter { it.startTime.toDateString() == date }
 ```
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3 && grep -n 'startTime.toDateString() == date' app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt`
+命令：`cd <workspace>/legado-with-MD3 && grep -n 'startTime.toDateString() == date' app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt`
 命中数：2。命中行：
 ```
 779:            val sessionWords = sessions.filter { it.startTime.toDateString() == date }.sumOf { it.words }
@@ -2595,7 +2595,7 @@ DAO SQL 原文 `data/dao/ReadRecordDao.kt:296-317`
    641	    }
 ```
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'minPositive' --include='*.kt' .`
+命令：`cd <workspace>/legado-with-MD3 && grep -rn 'minPositive' --include='*.kt' .`
 命中数：6。命中行：
 ```
 ./app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt:471:            existingDetail.firstReadTime = minPositive(existingDetail.firstReadTime, segmentStart)
@@ -2688,11 +2688,11 @@ DAO SQL 原文 `data/dao/ReadRecordDao.kt:296-317`
 
 ## 6) 本地对照：ReadRecordRepository.ets
 
-锚点文件：`/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets`
+锚点文件：`<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets`
 
 ### 6.1 saveSession 完整函数体（签名在 :573）
 
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ && nl -ba ReadRecordRepository.ets | sed -n '573,617p'`
+命令：`cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ && nl -ba ReadRecordRepository.ets | sed -n '573,617p'`
 
 `ReadRecordRepository.ets:573-607`
 ```
@@ -2782,7 +2782,7 @@ DAO SQL 原文 `data/dao/ReadRecordDao.kt:296-317`
 
 ### 6.2 逐门对照（有 / 没有 / 本地零命中）
 
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ && for t in readRecordEnabled disableReadRecord hasKeepAliasDecision mergeSingleReadRecordInto getSession ReadRecordIdentity ReadRecordAliasDecision normalize; do echo -n "$t: "; grep -c "$t" ReadRecordRepository.ets; done`
+命令：`cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ && for t in readRecordEnabled disableReadRecord hasKeepAliasDecision mergeSingleReadRecordInto getSession ReadRecordIdentity ReadRecordAliasDecision normalize; do echo -n "$t: "; grep -c "$t" ReadRecordRepository.ets; done`
 
 输出（grep 命中数）：
 ```
@@ -2796,7 +2796,7 @@ ReadRecordAliasDecision: 1
 normalize: 27
 ```
 
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ && grep -nE 'readRecordEnabled|disableReadRecord|hasKeepAliasDecision|mergeSingleReadRecordInto|getSession|ReadRecordIdentity|ReadRecordAliasDecision' ReadRecordRepository.ets`
+命令：`cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ && grep -nE 'readRecordEnabled|disableReadRecord|hasKeepAliasDecision|mergeSingleReadRecordInto|getSession|ReadRecordIdentity|ReadRecordAliasDecision' ReadRecordRepository.ets`
 输出（命中行）：
 ```
 45:  /** 归属决定里 key 与 MERGE/KEEP 的分隔符，与上游 ReadRecordAliasDecision.SEPARATOR 一致。 */
@@ -2962,32 +2962,32 @@ normalize: 27
 
 - `ReadRecordIdentity.kt` 中 `normalize` 的逐字原文：查到，见 `data/entities/readRecord/ReadRecordIdentity.kt:20-21`（`value.replace(WHITESPACE, " ").trim()`）。
 - 本地 `ReadRecordRepository.ets` 中 `hasKeepAliasDecision` 与 `mergeSingleReadRecordInto`：未查到。
-  - 命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ && grep -c "hasKeepAliasDecision" ReadRecordRepository.ets` → 输出 `0`。
-  - 命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ && grep -c "mergeSingleReadRecordInto" ReadRecordRepository.ets` → 输出 `0`。
+  - 命令：`cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ && grep -c "hasKeepAliasDecision" ReadRecordRepository.ets` → 输出 `0`。
+  - 命令：`cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ && grep -c "mergeSingleReadRecordInto" ReadRecordRepository.ets` → 输出 `0`。
 
 
 **本项命令与原始输出摘录**
 （各节内已逐条列出命令与原始输出；此处为汇总入口，命令清单见各节“命令”行。）
 
 # 第4项：三视图条目构成与 selectionKey — 原始材料
-采集方式：ops_bash（Bash，/n/HarmonyProjects 挂载）。默认 cwd=/n/HarmonyProjects。以下为静态只读采集的命令与输出，逐字抄录，带 文件:行 锚点。
+采集方式：ops_bash（Bash，<workspace> 挂载）。默认 cwd=<workspace>。以下为静态只读采集的命令与输出，逐字抄录，带 文件:行 锚点。
 
 ## 0. 采集对象与行数
 
 命令：
 ~~~
-wc -l /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
-wc -l /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
+wc -l <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+wc -l <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
 ~~~
 输出：
 ~~~
-1663 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
-393 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
+1663 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+393 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
 ~~~
 另一次独立命令与输出：
 ~~~
-wc -l /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
-5105 /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+wc -l <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+5105 <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 ~~~
 ReadRecordViewModel.kt 与 ReadRecordRepository.kt 的行数：未查到（未单独执行 wc -l；下方 sed 取样范围覆盖到所需函数，行号见各段）。
 
@@ -2997,15 +2997,15 @@ ReadRecordViewModel.kt 与 ReadRecordRepository.kt 的行数：未查到（未�
 
 ### 1.1 枚举定义（上游）
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:57-61
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:57-61
 
 命令：
 ~~~
-grep -rn 'enum class DisplayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/
+grep -rn 'enum class DisplayMode' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/
 ~~~
 输出：
 ~~~
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:57:enum class DisplayMode {
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:57:enum class DisplayMode {
 ~~~
 文件内容（sed -n '57,61p'，带行号）：
 ~~~
@@ -3018,11 +3018,11 @@ grep -rn 'enum class DisplayMode' /n/HarmonyProjects/legado-with-MD3/app/src/mai
 
 ### 1.2 默认值声明（上游）
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:51、70-71
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:51、70-71
 
 命令：
 ~~~
-grep -n 'displayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+grep -n 'displayMode' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
 ~~~
 输出：
 ~~~
@@ -3040,7 +3040,7 @@ grep -n 'displayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/le
 
 命令：
 ~~~
-grep -n 'DisplayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+grep -n 'DisplayMode' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出（命中 20 行）：
 ~~~
@@ -3068,7 +3068,7 @@ grep -n 'DisplayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/le
 
 命令：
 ~~~
-grep -n 'displayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt | grep -i 'remember\|mutableState\|by'
+grep -n 'displayMode' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt | grep -i 'remember\|mutableState\|by'
 ~~~
 输出：
 ~~~
@@ -3081,11 +3081,11 @@ grep -n 'displayMode' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/le
 
 ## 2. renderListByMode 完整函数体
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:939-1140
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:939-1140
 
 命令：
 ~~~
-awk 'NR>=939 && NR<=1140 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=939 && NR<=1140 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出：
 ~~~
@@ -3293,7 +3293,7 @@ awk 'NR>=939 && NR<=1140 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-w
 1140:}
 ~~~
 
-调用点：文件 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:405
+调用点：文件 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:405
 命令与输出：
 ~~~
 405:                            renderListByMode(
@@ -3304,11 +3304,11 @@ awk 'NR>=939 && NR<=1140 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-w
 
 ## 3. mergeKey() 与三个 selectionKey() 完整定义
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:755-769
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:755-769
 
 命令：
 ~~~
-awk 'NR>=755 && NR<=769 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=755 && NR<=769 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出：
 ~~~
@@ -3354,11 +3354,11 @@ mergeKey / selectionKey 命中行（命令输出）：
 
 ### 4.1 deleteSelectedReadRecords（上游）
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:771-785
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:771-785
 
 命令：
 ~~~
-awk 'NR>=771 && NR<=785 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=771 && NR<=785 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出：
 ~~~
@@ -3392,11 +3392,11 @@ awk 'NR>=771 && NR<=785 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-wi
 
 ### 4.2 ViewModel 分发处理
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:178-195
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:178-195
 
 命令：
 ~~~
-awk 'NR>=178 && NR<=195 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+awk 'NR>=178 && NR<=195 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
 ~~~
 输出：
 ~~~
@@ -3441,11 +3441,11 @@ Intent 定义（同文件 366-380 行，grep 命中输出）：
 
 ### 4.3 ViewModel 三个删除函数体
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:235-257
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt:235-257
 
 命令：
 ~~~
-awk 'NR>=235 && NR<=257 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+awk 'NR>=235 && NR<=257 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
 ~~~
 输出：
 ~~~
@@ -3476,11 +3476,11 @@ awk 'NR>=235 && NR<=257 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-wi
 
 ### 4.4 Repository 三个删除函数体（DAO 调用落点）
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
 
 命令：
 ~~~
-grep -n 'fun deleteDetail\|fun deleteSession\|fun deleteReadRecord\|suspend fun delete' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
+grep -n 'fun deleteDetail\|fun deleteSession\|fun deleteReadRecord\|suspend fun delete' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
 ~~~
 输出：
 ~~~
@@ -3624,11 +3624,11 @@ deleteReadRecord（680-690）：
 
 ### 4.5 DAO 方法与 SQL 原文
 
-文件：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
+文件：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
 
 命令：
 ~~~
-grep -n 'fun deleteDetail\|fun deleteSession\|fun deleteRecord\|DeleteDetail\|DeleteSession\|DeleteRecord' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
+grep -n 'fun deleteDetail\|fun deleteSession\|fun deleteRecord\|DeleteDetail\|DeleteSession\|DeleteRecord' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt
 ~~~
 输出（命中行）：
 ~~~
@@ -3753,7 +3753,7 @@ Composable 边界（grep 命令输出）：
 
 命令：
 ~~~
-awk 'NR>=1143 && NR<=1251 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1143 && NR<=1251 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出：
 ~~~
@@ -3872,7 +3872,7 @@ awk 'NR>=1143 && NR<=1251 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-
 
 命令：
 ~~~
-awk 'NR>=1254 && NR<=1405 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1254 && NR<=1405 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出：
 ~~~
@@ -4034,7 +4034,7 @@ awk 'NR>=1254 && NR<=1405 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-
 
 命令：
 ~~~
-awk 'NR>=1408 && NR<=1501 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1408 && NR<=1501 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 输出：
 ~~~
@@ -4138,8 +4138,8 @@ awk 'NR>=1408 && NR<=1501 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-
 
 命令：
 ~~~
-grep -n 'fun formatDuring\|formatDuring' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
-awk 'NR>=1661 && NR<=1663 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+grep -n 'fun formatDuring\|formatDuring' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1661 && NR<=1663 {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 ~~~
 函数体输出：
 ~~~
@@ -4152,14 +4152,14 @@ awk 'NR>=1661 && NR<=1663 {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-
 
 ## 6. 本地对照：ProfileSubPages.ets 的 ReadRecordsPage
 
-文件：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+文件：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 
 ### 6.1 @Component 定位与 struct 真实起止行
 
 命令：
 ~~~
-grep -n '^@Component' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
-grep -n 'ReadRecordsPage' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+grep -n '^@Component' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+grep -n 'ReadRecordsPage' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 ~~~
 @组件 全文件命中行输出：
 ~~~
@@ -4215,7 +4215,7 @@ struct 真实起止行（下一个 @Component 在 4333；结构体闭合行 4331
 
 命令：
 ~~~
-grep -n -- 'displayMode' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | awk -F: '$1>=3437 && $1<=4332'
+grep -n -- 'displayMode' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | awk -F: '$1>=3437 && $1<=4332'
 ~~~
 输出（struct 内命中 7 行）：
 ~~~
@@ -4255,7 +4255,7 @@ grep -n -- 'displayMode' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/
 
 三个 key 函数（本地 selectionKey 拼接格式，文件 3703-3716 行）。命令：
 ~~~
-grep -n -- 'selectionKey\|aggregateKey\|timelineKey\|latestKey' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | awk -F: '$1>=3437 && $1<=4332'
+grep -n -- 'selectionKey\|aggregateKey\|timelineKey\|latestKey' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | awk -F: '$1>=3437 && $1<=4332'
 ~~~
 输出：
 ~~~
@@ -4372,7 +4372,7 @@ performDeleteSelected 完整函数体（文件 3771-3802 行）：
 
 命令：
 ~~~
-grep -n -- 'LongPressGesture' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | awk -F: '$1>=3437 && $1<=4332'
+grep -n -- 'LongPressGesture' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | awk -F: '$1>=3437 && $1<=4332'
 ~~~
 输出（struct 内命中 3 行）：
 ~~~
@@ -4409,7 +4409,7 @@ grep -n -- 'LongPressGesture' /n/HarmonyProjects/legado-with-md3-harmonyos/entry
 
 命令：
 ~~~
-for p in 'BookCover' 'Image('; do echo "--- $p ---"; sed -n '3437,4331p' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -n -- "$p"; done
+for p in 'BookCover' 'Image('; do echo "--- $p ---"; sed -n '3437,4331p' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -n -- "$p"; done
 ~~~
 输出（struct 范围内）：
 ~~~
@@ -4420,7 +4420,7 @@ for p in 'BookCover' 'Image('; do echo "--- $p ---"; sed -n '3437,4331p' /n/Harm
 ~~~
 计数命令：
 ~~~
-for p in 'BookCover' 'Image('; do n=$(sed -n '3437,4331p' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -c -- "$p"); echo "$p : $n"; done
+for p in 'BookCover' 'Image('; do n=$(sed -n '3437,4331p' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -c -- "$p"); echo "$p : $n"; done
 ~~~
 输出：
 ~~~
@@ -4439,7 +4439,7 @@ Image( : 1
 
 命令：
 ~~~
-for p in 'sticky' 'Sticky' 'floating' 'Floating'; do n=$(sed -n '3437,4331p' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -c -- "$p"); echo "$p : $n"; done
+for p in 'sticky' 'Sticky' 'floating' 'Floating'; do n=$(sed -n '3437,4331p' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -c -- "$p"); echo "$p : $n"; done
 ~~~
 输出（struct 内命中数）：
 ~~~
@@ -4454,8 +4454,8 @@ Floating : 0
 
 命令：
 ~~~
-for p in 'AppTopBar' 'TopBar'; do n=$(sed -n '3437,4331p' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -c -- "$p"); echo "$p : $n"; done
-grep -nE -- 'AppTopBar|TopBar' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+for p in 'AppTopBar' 'TopBar'; do n=$(sed -n '3437,4331p' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets | grep -c -- "$p"); echo "$p : $n"; done
+grep -nE -- 'AppTopBar|TopBar' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 ~~~
 struct 内（3437-4331）命中数输出：
 ~~~
@@ -4476,8 +4476,8 @@ struct 内命中行：未查到。命令与输出同上。
 ---
 
 ## 7. 采集命令清单（逐条）
-- ls -la /n/HarmonyProjects/
-- ls -la /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/
+- ls -la <workspace>/
+- ls -la <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/
 - wc -l <各文件>
 - grep -n 'DisplayMode' <ReadRecordScreen.kt>
 - grep -rn 'enum class DisplayMode' <readRecord 目录>
@@ -4499,11 +4499,11 @@ struct 内命中行：未查到。命令与输出同上。
 # 第5项：批处理与合并链路（静态只读采集原文）
 
 采集范围：
-- 上游：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt（共 990 行）
-- 上游报告类：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordRepairReport.kt（共 13 行）
-- 本地：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets（共 1345 行）
-- 本地报告接口：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/model/ReadRecord.ets
-- 本地界面：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets（共 5105 行）
+- 上游：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt（共 990 行）
+- 上游报告类：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordRepairReport.kt（共 13 行）
+- 本地：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets（共 1345 行）
+- 本地报告接口：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/model/ReadRecord.ets
+- 本地界面：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets（共 5105 行）
 
 ======================================================================
 1) deleteDetail / deleteSession / deleteReadRecord / clearReadRecords
@@ -5084,7 +5084,7 @@ minPositive 定义 ReadRecordRepository.kt:637-641：
 - 类别变量 normalized（L943-946）：比较列 = bookName != ReadRecordIdentity.bookName(bookName) 或 bookAuthor != ReadRecordIdentity.author(bookAuthor)，L944-945。
 - 报告赋值行：L948 duplicateSessionCount = duplicateSessions；L949 mergedCount = duplicateRecords + duplicateDetails；L950 normalizedRecordCount = normalized。
 
---- 5.4 上游 ReadRecordRepairReport 完整字段定义 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordRepairReport.kt:1-13 ---
+--- 5.4 上游 ReadRecordRepairReport 完整字段定义 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordRepairReport.kt:1-13 ---
 ```kotlin
  1	package io.legado.app.data.entities.readRecord
  2	
@@ -5325,7 +5325,7 @@ minPositive 定义 ReadRecordRepository.kt:637-641：
 ```
 合并后字段赋值行：L862 deviceId: item.deviceId, bookName: target.bookName, bookAuthor: target.bookAuthor；L863 bookUrl: item.bookUrl, startTime: item.startTime, endTime: item.endTime；L864 chapterIndex: item.chapterIndex。
 
---- 6.8 本地 ReadRecordRepairReport 字段定义 /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/model/ReadRecord.ets:56-64 ---
+--- 6.8 本地 ReadRecordRepairReport 字段定义 <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/model/ReadRecord.ets:56-64 ---
 ```typescript
 56	/** 阅读记录修复报告，对应上游 ReadRecordRepairReport。 */
 57	export interface ReadRecordRepairReport {
@@ -5341,7 +5341,7 @@ minPositive 定义 ReadRecordRepository.kt:637-641：
 
 --- 6.9 上游函数名在本地 ETS 源码的 grep 输出 ---
 
-命令：for name in deleteDetail deleteSession deleteReadRecord clearReadRecords rebuildDetailsAfterSessionMutation mergeIndependentReadRecordsInto mergeIndependentReadRecords rebuildMergedDetails repairDuplicateSessions repairReadRecordIdentities scanReadRecordIssues; do grep -rn "$name" /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets; done
+命令：for name in deleteDetail deleteSession deleteReadRecord clearReadRecords rebuildDetailsAfterSessionMutation mergeIndependentReadRecordsInto mergeIndependentReadRecords rebuildMergedDetails repairDuplicateSessions repairReadRecordIdentities scanReadRecordIssues; do grep -rn "$name" <workspace>/legado-with-md3-harmonyos/entry/src/main/ets; done
 
 完整输出（逐函数名）：
 - deleteDetail：
@@ -5363,7 +5363,7 @@ minPositive 定义 ReadRecordRepository.kt:637-641：
 - scanReadRecordIssues：
   ReadRecordRepository.ets:970   * 只读扫描问题，不改数据，对应上游 scanReadRecordIssues。
 
-命令：grep -rn 'exceptionCount' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ 2>&1; echo "exit=$?"
+命令：grep -rn 'exceptionCount' <workspace>/legado-with-md3-harmonyos/entry/src/main/ 2>&1; echo "exit=$?"
 输出：exit=1（无匹配行）
 对照上游字段 ReadRecordRepairReport.kt:8：val exceptionCount: Int = 0
 
@@ -5371,13 +5371,13 @@ minPositive 定义 ReadRecordRepository.kt:637-641：
 7) 本地界面 ReadRecordsPage 相关
 ======================================================================
 
-文件：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+文件：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 struct 定义：ProfileSubPages.ets:3438 export struct ReadRecordsPage {
 
 --- 7.1 "合并同名记录" 字样 grep ---
-命令：grep -rn '合并同名记录' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ 2>&1
+命令：grep -rn '合并同名记录' <workspace>/legado-with-md3-harmonyos/entry/src/main/ 2>&1
 输出：未查到（exit=1，无匹配行）
-命令：grep -rn '合并同名记录' /n/HarmonyProjects/legado-with-MD3/app/src/main/java 2>&1 | head
+命令：grep -rn '合并同名记录' <workspace>/legado-with-MD3/app/src/main/java 2>&1 | head
 输出：无匹配行
 
 含"合并"字样的本地命中行（命令：grep -n -E '合并|同名|mergeReadRecords|loadMergeCandidates|alias|clearAliasDecisions|阅读总览|归属决定' ProfileSubPages.ets）：
@@ -5533,7 +5533,7 @@ Sheet 挂载/profile 行 ProfileSubPages.ets:4142、4149、4176：
 3453	  /** 顶栏更多菜单里的「阅读总览」入口，由 Index 切到总览页。 */
 3454	  onOpenOverview: () => void = () => {};
 ```
-接线 /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/Index.ets:9879：
+接线 <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/Index.ets:9879：
   9879	            onOpenOverview: () => this.openProfileDetail(ProfileRoute.READ_RECORD_OVERVIEW),
 其他命中：ProfileSubPages.ets:3453、4327；ReadRecordOverviewPage.ets:446 Text('阅读总览').fontSize(18).fontWeight(FontWeight.Bold)
 
@@ -5547,8 +5547,8 @@ Sheet 挂载/profile 行 ProfileSubPages.ets:4142、4149、4176：
 - grep -n -E 'deleteSessionsAndRebuild|deleteSessionById|deleteDetailByIdKey|deleteSummaryByKey|scanIssues|repair|mergeReadRecords|ReadRecordRepairReport' <本地 ReadRecordRepository.ets>
 - sed -n '395,460p;840,975p;974,1120p;67,86p' <本地 ReadRecordRepository.ets> | nl -ba
 - grep -n 'ReadRecordRepairReport' <本地 model/ReadRecord.ets>
-- grep -rn '<函数名>' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
-- grep -rn '合并同名记录' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ 与 /n/HarmonyProjects/legado-with-MD3/app/src/main/java
+- grep -rn '<函数名>' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
+- grep -rn '合并同名记录' <workspace>/legado-with-md3-harmonyos/entry/src/main/ 与 <workspace>/legado-with-MD3/app/src/main/java
 - grep -n -E '合并|同名|mergeReadRecords|loadMergeCandidates|alias|clearAliasDecisions|阅读总览|归属决定' <ProfileSubPages.ets>
 - sed -n '3440,3500p;3805,3880p;4095,4130p;4180,4235p;4318,4332p' <ProfileSubPages.ets> | nl -ba
 - grep -rn 'onOpenOverview' <Index.ets>
@@ -5558,20 +5558,20 @@ Sheet 挂载/profile 行 ProfileSubPages.ets:4142、4149、4176：
 
 # 第6项：章名反查链与封面取值 — 原始材料
 
-采集团命令执行环境：Bash，cwd=/n/HarmonyProjects，未执行任何写仓库操作。
-上游前缀：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/
-本地前缀：/n/HarmonyProjects/legado-with-md3-harmonyos/
+采集团命令执行环境：Bash，cwd=<workspace>，未执行任何写仓库操作。
+上游前缀：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/
+本地前缀：<workspace>/legado-with-md3-harmonyos/
 
 ## 1) 上游函数体与 SQL
 
 命令：
-grep -n -E 'fun getChapterTitle|fun getBookCoverByNameAndAuthor' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/BookRepository.kt
+grep -n -E 'fun getChapterTitle|fun getBookCoverByNameAndAuthor' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/BookRepository.kt
 输出：
 data/repository/BookRepository.kt:38:    suspend fun getBookCoverByNameAndAuthor(bookName: String, bookAuthor: String): String? {
 data/repository/BookRepository.kt:44:    suspend fun getChapterTitle(bookName: String, bookAuthor: String, chapterIndex: Int): String? {
 
 命令：
-awk 'NR>=38 && NR<=52 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/BookRepository.kt
+awk 'NR>=38 && NR<=52 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/BookRepository.kt
 输出（data/repository/BookRepository.kt:38-52）：
 38	    suspend fun getBookCoverByNameAndAuthor(bookName: String, bookAuthor: String): String? {
 39	        return withContext(Dispatchers.IO) {
@@ -5590,22 +5590,22 @@ awk 'NR>=38 && NR<=52 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-wit
 52	    }
 
 命令：
-grep -n 'getDisplayCover' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/Book.kt
+grep -n 'getDisplayCover' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/Book.kt
 输出：
 data/entities/Book.kt:183:    fun getDisplayCover() = if (customCoverUrl.isNullOrEmpty()) coverUrl else customCoverUrl
 
 命令：
-awk 'NR==183 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/Book.kt
+awk 'NR==183 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/Book.kt
 输出（data/entities/Book.kt:183）：
 183	    fun getDisplayCover() = if (customCoverUrl.isNullOrEmpty()) coverUrl else customCoverUrl
 
 命令：
-grep -n 'getChapterTitleByUrlAndIndex' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookChapterDao.kt
+grep -n 'getChapterTitleByUrlAndIndex' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookChapterDao.kt
 输出：
 data/dao/BookChapterDao.kt:68:    suspend fun getChapterTitleByUrlAndIndex(bookUrl: String, chapterIndex: Int): String?
 
 命令：
-awk 'NR>=60 && NR<=72 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookChapterDao.kt
+awk 'NR>=60 && NR<=72 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookChapterDao.kt
 输出（data/dao/BookChapterDao.kt:60-69）：
 60	    /**
 61	     * 根据书籍的唯一标识 bookUrl 和章节索引 index 查找章节标题。
@@ -5621,20 +5621,20 @@ awk 'NR>=60 && NR<=72 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-wit
 ## 2) 回落文案与传参
 
 命令：
-grep -n 'chapter_index_format' /n/HarmonyProjects/legado-with-MD3/app/src/main/res/values/strings.xml /n/HarmonyProjects/legado-with-MD3/app/src/main/res/values-zh-rCN/strings.xml
+grep -n 'chapter_index_format' <workspace>/legado-with-MD3/app/src/main/res/values/strings.xml <workspace>/legado-with-MD3/app/src/main/res/values-zh-rCN/strings.xml
 输出：
 app/src/main/res/values/strings.xml:2869:    <string name="chapter_index_format">Chapter %1$d</string>
 app/src/main/res/values-zh-rCN/strings.xml:2865:    <string name="chapter_index_format">第 %1$d 章</string>
 
 命令：
-find /n/HarmonyProjects/legado-with-MD3/app/src/main/java -name 'ReadRecordScreen.kt' -exec grep -n 'session.words' {} ;
+find <workspace>/legado-with-MD3/app/src/main/java -name 'ReadRecordScreen.kt' -exec grep -n 'session.words' {} ;
 输出：
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:1267:    val fallbackChapterTitle = stringResource(R.string.chapter_index_format, session.words)
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:1270:    LaunchedEffect(session.bookName, session.bookAuthor, session.words, fallbackChapterTitle) {
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:1272:        val title = loadChapterTitle(session.bookName, session.bookAuthor, session.words)
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:1267:    val fallbackChapterTitle = stringResource(R.string.chapter_index_format, session.words)
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:1270:    LaunchedEffect(session.bookName, session.bookAuthor, session.words, fallbackChapterTitle) {
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:1272:        val title = loadChapterTitle(session.bookName, session.bookAuthor, session.words)
 
 命令：
-awk 'NR>=1253 && NR<=1274 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1253 && NR<=1274 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 输出（ui/book/readRecord/ReadRecordScreen.kt:1253-1274）：
 1253	@Composable
 1254	fun TimelineSessionItem(
@@ -5660,7 +5660,7 @@ awk 'NR>=1253 && NR<=1274 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado
 1274	    }
 
 命令：
-grep -rn 'name="loading"' /n/HarmonyProjects/legado-with-MD3/app/src/main/res/values/strings.xml /n/HarmonyProjects/legado-with-MD3/app/src/main/res/values-zh-rCN/strings.xml
+grep -rn 'name="loading"' <workspace>/legado-with-MD3/app/src/main/res/values/strings.xml <workspace>/legado-with-MD3/app/src/main/res/values-zh-rCN/strings.xml
 输出：
 app/src/main/res/values/strings.xml:387:    <string name="loading">Loading…</string>
 app/src/main/res/values-zh-rCN/strings.xml:357:    <string name="loading">加载中…</string>
@@ -5668,7 +5668,7 @@ app/src/main/res/values-zh-rCN/strings.xml:357:    <string name="loading">加载
 ## 3) 上游 null 时 UI 取值与 ViewModel 函数体
 
 命令：
-awk 'NR>=1380 && NR<=1400 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1380 && NR<=1400 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 输出（ui/book/readRecord/ReadRecordScreen.kt:1380-1400）：
 1380	                    AppText(
 1381	                        text = if (locked) "" else session.bookName,
@@ -5693,7 +5693,7 @@ awk 'NR>=1380 && NR<=1400 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado
 1400	                    )
 
 命令：
-awk 'NR>=1358 && NR<=1376 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
+awk 'NR>=1358 && NR<=1376 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt
 输出（ui/book/readRecord/ReadRecordScreen.kt:1358-1376）：
 1358	                verticalAlignment = Alignment.CenterVertically
 1359	            ) {
@@ -5716,7 +5716,7 @@ awk 'NR>=1358 && NR<=1376 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado
 1376	                }
 
 命令：
-awk 'NR>=305 && NR<=323 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+awk 'NR>=305 && NR<=323 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
 输出（ui/book/readRecord/ReadRecordViewModel.kt:316-322）：
 316	    suspend fun getChapterTitle(bookName: String, bookAuthor: String, chapterIndexLong: Long): String? {
 317	        return bookRepository.getChapterTitle(bookName, bookAuthor, chapterIndexLong.toInt())
@@ -5727,7 +5727,7 @@ awk 'NR>=305 && NR<=323 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-w
 322	    }
 
 命令：
-awk 'NR>=275 && NR<=326 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/image/cover/CoilBookCover.kt
+awk 'NR>=275 && NR<=326 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/image/cover/CoilBookCover.kt
 输出（ui/widget/components/image/cover/CoilBookCover.kt:275-326，节选）：
 275	fun CoilBookCover(
 276	    name: String?,
@@ -5783,7 +5783,7 @@ awk 'NR>=275 && NR<=326 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-w
 326	    }
 
 命令：
-awk 'NR>=92 && NR<=96 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/image/cover/CoilBookCover.kt
+awk 'NR>=92 && NR<=96 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/image/cover/CoilBookCover.kt
 输出（ui/widget/components/image/cover/CoilBookCover.kt:92-96）：
 92	 * 与 [usesDefaultBookCover] 的区别：这里只看地址本身，不读 Compose 配置，
 93	 * 因此预热这类非组合场景也能复用同一判定。
@@ -5794,7 +5794,7 @@ awk 'NR>=92 && NR<=96 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-wit
 ## 4) 本地对照
 
 命令：
-grep -n -E 'chapterLabelOf|latestReadLineOf' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+grep -n -E 'chapterLabelOf|latestReadLineOf' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：
 entry/src/main/ets/pages/ProfileSubPages.ets:3615:  private chapterLabelOf(record: ReadTimeRecord): string {
 entry/src/main/ets/pages/ProfileSubPages.ets:3621:  private latestReadLineOf(record: ReadTimeRecord): string {
@@ -5804,7 +5804,7 @@ entry/src/main/ets/pages/ProfileSubPages.ets:4091:                          Text
 entry/src/main/ets/pages/ProfileSubPages.ets:4122:                  Text(this.latestReadLineOf(record))
 
 命令：
-awk 'NR>=3605 && NR<=3627 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=3605 && NR<=3627 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出（entry/src/main/ets/pages/ProfileSubPages.ets:3605-3627）：
 3605	
 3606	  /**
@@ -5831,15 +5831,15 @@ awk 'NR>=3605 && NR<=3627 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado
 3627	
 
 命令：
-grep -n 'getBookByNameAndAuthor' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BookRepository.ets
+grep -n 'getBookByNameAndAuthor' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BookRepository.ets
 输出：零命中
 
 命令：
-grep -n 'getChapterTitle' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BookRepository.ets
+grep -n 'getChapterTitle' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BookRepository.ets
 输出：零命中
 
 命令：
-grep -n 'cover' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BookRepository.ets | head -30
+grep -n 'cover' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BookRepository.ets | head -30
 输出（15 条）：
 entry/src/main/ets/data/BookRepository.ets:236:    '`charset`, `coverUrl`, `customCoverUrl`, `type`, `readConfig`, `latestChapterTime`, ' +
 entry/src/main/ets/data/BookRepository.ets:242:    '`kind`, `customTag`, `coverUrl`, `customCoverUrl`, `intro`, `customIntro`, `remark`, `charset`, ' +
@@ -5861,13 +5861,13 @@ entry/src/main/ets/data/BookRepository.ets:1711:      book.coverUri === undefine
 
 struct 锚点：
 命令：
-grep -rn 'struct ReadRecordsPage' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+grep -rn 'struct ReadRecordsPage' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 输出：
 entry/src/main/ets/pages/ProfileSubPages.ets:3438:export struct ReadRecordsPage {
 
 三视图分支原文：
 命令：
-awk 'NR>=3496 && NR<=3501 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=3496 && NR<=3501 {printf "%d\t%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：
 3496	
 3497	  private getModeLabel(): string {
@@ -5878,33 +5878,33 @@ awk 'NR>=3496 && NR<=3501 {printf "%d\t%s\n", NR, $0}' /n/HarmonyProjects/legado
 
 汇总视图（entry/src/main/ets/pages/ProfileSubPages.ets:4047-4077）：
 命令：
-awk 'NR>=4047 && NR<=4077 && /chapter/ {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=4047 && NR<=4077 && /chapter/ {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：零命中
 命令：
-awk 'NR>=4047 && NR<=4077 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=4047 && NR<=4077 && /第 / {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：零命中
 
 时间线视图（entry/src/main/ets/pages/ProfileSubPages.ets:4078-4107）：
 命令：
-awk 'NR>=4078 && NR<=4107 && /chapter/ {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=4078 && NR<=4107 && /chapter/ {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出（2 条）：
 4090:                        if (this.chapterLabelOf(record).length > 0) {
 4091:                          Text(this.chapterLabelOf(record)).fontSize(11).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
 命令：
-awk 'NR>=4078 && NR<=4107 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=4078 && NR<=4107 && /第 / {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：零命中
 
 最后阅读视图（entry/src/main/ets/pages/ProfileSubPages.ets:4108-4132）：
 命令：
-awk 'NR>=4108 && NR<=4132 && /chapter/ {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=4108 && NR<=4132 && /chapter/ {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：零命中
 命令：
-awk 'NR>=4108 && NR<=4132 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=4108 && NR<=4132 && /第 / {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出：零命中
 
 补充：ReadRecordsPage struct 全范围（entry/src/main/ets/pages/ProfileSubPages.ets:3438-4332）grep：
 命令：
-awk 'NR>=3438 && NR<=4332 && /chapter/ {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=3438 && NR<=4332 && /chapter/ {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出（10 条）：
 3584:        chapterIndex: record.chapterIndex ?? 0
 3600:        chapterIndex: first.chapterIndex
@@ -5918,7 +5918,7 @@ awk 'NR>=3438 && NR<=4332 && /chapter/ {printf "%d:%s\n", NR, $0}' /n/HarmonyPro
 4090:                        if (this.chapterLabelOf(record).length > 0) {
 4091:                          Text(this.chapterLabelOf(record)).fontSize(11).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
 命令：
-awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
+awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets
 输出（3 条）：
 3608:   * 章号文案。与上游 ReadRecordScreen 的 chapter_index_format 同口径，但本地固定用「第 N 章」，
 3612:   * chapterIndex 为 0 时按「未知」返回空串而不是「第 1 章」：0 是「第一章」与「未知」共用的值，
@@ -5931,9 +5931,9 @@ awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjec
 
 ## 第1项 ui/widget/components/privacy/PrivateListMasking.kt 全文
 
-上游前缀：/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/
+上游前缀：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/
 
-命令：`grep -n '' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt`
+命令：`grep -n '' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt`
 
 ```
 1:package io.legado.app.ui.widget.components.privacy
@@ -6040,7 +6040,7 @@ awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjec
 
 文件：domain/model/PrivateAccess.kt
 
-命令：`awk 'NR>=100 && NR<=130 {print NR":"$0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/domain/model/PrivateAccess.kt`
+命令：`awk 'NR>=100 && NR<=130 {print NR":"$0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/domain/model/PrivateAccess.kt`
 
 ```
 100:): Boolean = bookUrl in privateBookUrls ||
@@ -6075,7 +6075,7 @@ awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjec
 
 实现文件：data/repository/PrivateContentRepository.kt
 
-命令：`grep -n '' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt`
+命令：`grep -n '' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt`
 
 ```
 1:package io.legado.app.data.repository
@@ -6125,7 +6125,7 @@ awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjec
 
 文件：data/dao/BookDao.kt
 
-命令：`awk 'NR>=755 && NR<=759 {print NR":"$0}' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookDao.kt`
+命令：`awk 'NR>=755 && NR<=759 {print NR":"$0}' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookDao.kt`
 
 ```
 755:    @Query("SELECT * FROM books WHERE bookUrl = :bookUrl")
@@ -6188,35 +6188,35 @@ awk 'NR>=3438 && NR<=4332 && /第 / {printf "%d:%s\n", NR, $0}' /n/HarmonyProjec
 
 ### 2.6 PrivateBookFacts 全部引用 grep
 
-命令：`grep -rn 'PrivateBookFacts' --include=*.kt /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/`
+命令：`grep -rn 'PrivateBookFacts' --include=*.kt <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/`
 
 ```
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookDao.kt:16:import io.legado.app.domain.model.PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookDao.kt:1210:    fun privateFacts(bookUrl: String): PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt:5:import io.legado.app.domain.model.PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt:28:    override suspend fun factsOf(bookUrl: String): PrivateBookFacts =
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt:31:    override suspend fun factsOfByName(name: String, author: String): PrivateBookFacts? =
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/domain/gateway/PrivateContentGateway.kt:3:import io.legado.app.domain.model.PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/domain/gateway/PrivateContentGateway.kt:24:    suspend fun factsOf(bookUrl: String): PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/domain/gateway/PrivateContentGateway.kt:32:    suspend fun factsOfByName(name: String, author: String): PrivateBookFacts?
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/domain/model/PrivateAccess.kt:110:data class PrivateBookFacts(
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt:11:import io.legado.app.domain.model.PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt:34:    val facts by produceState<Map<String, PrivateBookFacts>>(
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt:75:    val facts by produceState<Map<PrivateRecordKey, PrivateBookFacts>>(
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGate.kt:24:import io.legado.app.domain.model.PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGate.kt:44:    val facts: PrivateBookFacts = PrivateBookFacts(isPrivate = false, groupMask = 0L),
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGateViewModel.kt:9:import io.legado.app.domain.model.PrivateBookFacts
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGateViewModel.kt:70:                ?: PrivateBookFacts(isPrivate = false, groupMask = 0L)
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookDao.kt:16:import io.legado.app.domain.model.PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/BookDao.kt:1210:    fun privateFacts(bookUrl: String): PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt:5:import io.legado.app.domain.model.PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt:28:    override suspend fun factsOf(bookUrl: String): PrivateBookFacts =
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/PrivateContentRepository.kt:31:    override suspend fun factsOfByName(name: String, author: String): PrivateBookFacts? =
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/domain/gateway/PrivateContentGateway.kt:3:import io.legado.app.domain.model.PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/domain/gateway/PrivateContentGateway.kt:24:    suspend fun factsOf(bookUrl: String): PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/domain/gateway/PrivateContentGateway.kt:32:    suspend fun factsOfByName(name: String, author: String): PrivateBookFacts?
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/domain/model/PrivateAccess.kt:110:data class PrivateBookFacts(
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt:11:import io.legado.app.domain.model.PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt:34:    val facts by produceState<Map<String, PrivateBookFacts>>(
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateListMasking.kt:75:    val facts by produceState<Map<PrivateRecordKey, PrivateBookFacts>>(
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGate.kt:24:import io.legado.app.domain.model.PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGate.kt:44:    val facts: PrivateBookFacts = PrivateBookFacts(isPrivate = false, groupMask = 0L),
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGateViewModel.kt:9:import io.legado.app.domain.model.PrivateBookFacts
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/privacy/PrivateReadGateViewModel.kt:70:                ?: PrivateBookFacts(isPrivate = false, groupMask = 0L)
 ```
 
 
 ## 第3项 全部消费点 grep（含上下文）
 
-上游 cwd：`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/`
+上游 cwd：`<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/`
 
 ### 3.1 grep -rn 'rememberPrivateLockedRecords' --include=*.kt .
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ && grep -rn 'rememberPrivateLockedRecords' --include=*.kt .`
+命令：`cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ && grep -rn 'rememberPrivateLockedRecords' --include=*.kt .`
 
 命中数：7
 
@@ -6295,7 +6295,7 @@ PrivateListMasking.kt:69（定义）：
 
 ### 3.2 grep -rn 'PrivateRecordKey' --include=*.kt .
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ && grep -rn 'PrivateRecordKey' --include=*.kt .`
+命令：`cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ && grep -rn 'PrivateRecordKey' --include=*.kt .`
 
 命中数：9
 
@@ -6347,7 +6347,7 @@ PrivateListMasking.kt:69-76：见 3.1 同段与第1项全文。
 
 ## 第4项 阅读记录页 locked 分支原文
 
-上游 cwd：`/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/`
+上游 cwd：`<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/`
 
 ### 4.1 grep -n 'locked' 命中行
 
@@ -6708,11 +6708,11 @@ PrivateListMasking.kt:69-76：见 3.1 同段与第1项全文。
 
 ## 第5项 本地对照 PrivateAccessRepository.ets
 
-本地前缀：`N:\HarmonyProjects\legado-with-md3-harmonyos`，Bash 路径 `/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/`
+本地前缀：`<workspace>\legado-with-md3-harmonyos`，Bash 路径 `<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/`
 
 ### 5.1 完整公开方法列表（签名 + 一行说明）
 
-命令：`grep -n '^  static \|^export function ' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/PrivateAccessRepository.ets`
+命令：`grep -n '^  static \|^export function ' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/PrivateAccessRepository.ets`
 
 方法签名（文件 PrivateAccessRepository.ets）：
 ```
@@ -6804,32 +6804,32 @@ PrivateListMasking.kt:69-76：见 3.1 同段与第1项全文。
 
 ### 5.4 grep -rn 'isPrivateBook' entry/src/main/ets/ 完整结果
 
-命令：`grep -rn 'isPrivateBook' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/`
+命令：`grep -rn 'isPrivateBook' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/`
 
 ```
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/PrivateAccessRepository.ets:525:export function isPrivateBook(book: Book, privateGroupIds: number[]): boolean {
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/model/Book.ets:88:   * 分组级私密标记在 BookGroup 上，两者取并集判定，见 PrivateAccessRepository.isPrivateBook。
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:33:  PRIVATE_UNLOCK_EVERY_TIME, PrivateAccessRepository, isPrivateBook, requiresPrivateUnlock
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:907:    if (!isPrivateBook(book, this.privateGroupIds())) { return false; }
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/PrivateAccessRepository.ets:525:export function isPrivateBook(book: Book, privateGroupIds: number[]): boolean {
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/model/Book.ets:88:   * 分组级私密标记在 BookGroup 上，两者取并集判定，见 PrivateAccessRepository.isPrivateBook。
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:33:  PRIVATE_UNLOCK_EVERY_TIME, PrivateAccessRepository, isPrivateBook, requiresPrivateUnlock
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:907:    if (!isPrivateBook(book, this.privateGroupIds())) { return false; }
 ```
 
 ### 5.5 grep -rn 'requiresPrivateUnlock' entry/src/main/ets/ 完整结果
 
-命令：`grep -rn 'requiresPrivateUnlock' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/`
+命令：`grep -rn 'requiresPrivateUnlock' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/`
 
 ```
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/PrivateAccessRepository.ets:545:export function requiresPrivateUnlock(bookKey: string, groupId: number): boolean {
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:33:  PRIVATE_UNLOCK_EVERY_TIME, PrivateAccessRepository, isPrivateBook, requiresPrivateUnlock
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:900:   * 这里必须真的读一下 privateEnabled / privateUnlocked：`requiresPrivateUnlock` 读的是
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:917:    return requiresPrivateUnlock(this.bookKey(book), this.privateGroupIdOf(book));
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:932:    return requiresPrivateUnlock('', group.groupId);
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/PrivateAccessRepository.ets:545:export function requiresPrivateUnlock(bookKey: string, groupId: number): boolean {
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:33:  PRIVATE_UNLOCK_EVERY_TIME, PrivateAccessRepository, isPrivateBook, requiresPrivateUnlock
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:900:   * 这里必须真的读一下 privateEnabled / privateUnlocked：`requiresPrivateUnlock` 读的是
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:917:    return requiresPrivateUnlock(this.bookKey(book), this.privateGroupIdOf(book));
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/BookshelfPage.ets:932:    return requiresPrivateUnlock('', group.groupId);
 ```
 
 ### 5.6 ReadRecordsPage struct 范围内 grep 'Private'/'isPrivate'/'脱敏'/'locked'
 
 struct 范围：`export struct ReadRecordsPage` 在 ProfileSubPages.ets:3438，闭合 `}` 在 4331（命令：`grep -n 'struct ReadRecordsPage\|^}' .../ProfileSubPages.ets`）。
 
-命令：`awk 'NR>=3438 && NR<=4331 && (/Private/ || /isPrivate/ || /脱敏/ || /locked/) {print NR":"$0}' /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets`
+命令：`awk 'NR>=3438 && NR<=4331 && (/Private/ || /isPrivate/ || /脱敏/ || /locked/) {print NR":"$0}' <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets`
 
 结果：零命中（计数命令 `... | wc -l` 输出 `0`）。
 
@@ -6855,8 +6855,8 @@ struct 范围：`export struct ReadRecordsPage` 在 ProfileSubPages.ets:3438，�
 # 第8项：四个偏好键持久化 — 静态只读取证材料
 
 路径前缀约定（下文文件:行中的目录部分用前缀表示）：
-- A = /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/
-- L = /n/HarmonyProjects/legado-with-md3-harmonyos/
+- A = <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/
+- L = <workspace>/legado-with-md3-harmonyos/
 
 ---
 
@@ -6888,12 +6888,12 @@ A/data/local/preferences/LocalPreferences.kt:53-59
 
 ---
 
-## 2. 每个键 grep -rn '<键名>' --include=*.kt . 全部命中、命中数与命中行（cwd = /n/HarmonyProjects/legado-with-MD3/app/src/main/java）
+## 2. 每个键 grep -rn '<键名>' --include=*.kt . 全部命中、命中数与命中行（cwd = <workspace>/legado-with-MD3/app/src/main/java）
 
 ### 2.1 ENABLE_READ_RECORD
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "ENABLE_READ_RECORD" --include=*.kt .
+cd <workspace>/legado-with-MD3/app/src/main/java && grep -rn "ENABLE_READ_RECORD" --include=*.kt .
 ```
 命中数：5
 ```
@@ -6930,7 +6930,7 @@ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "ENABLE_READ
 ### 2.2 READ_RECORD_DISPLAY_MODE
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD_DISPLAY_MODE" --include=*.kt .
+cd <workspace>/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD_DISPLAY_MODE" --include=*.kt .
 ```
 命中数：3
 ```
@@ -6946,7 +6946,7 @@ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD
 ### 2.3 READ_RECORD_SKIP_DELETE_CONFIRM
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD_SKIP_DELETE_CONFIRM" --include=*.kt .
+cd <workspace>/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD_SKIP_DELETE_CONFIRM" --include=*.kt .
 ```
 命中数：3
 ```
@@ -6962,7 +6962,7 @@ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD
 ### 2.4 READ_RECORD_ALIAS_DECISIONS
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD_ALIAS_DECISIONS" --include=*.kt .
+cd <workspace>/legado-with-MD3/app/src/main/java && grep -rn "READ_RECORD_ALIAS_DECISIONS" --include=*.kt .
 ```
 命中数：6
 ```
@@ -7087,15 +7087,15 @@ DisplayMode.valueOf(saved) 失败兜底原文（逐字）：A/ui/book/readRecord
 ### 4.1 给定路径 help/config/BackupConfig.kt
 命令与输出原文：
 ```
-$ ls -l /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/config/BackupConfig.kt 2>&1
-ls: cannot access '/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/config/BackupConfig.kt': No such file or directory
+$ ls -l <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/config/BackupConfig.kt 2>&1
+ls: cannot access '<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/config/BackupConfig.kt': No such file or directory
 ```
 未查到（该路径文件）。该文件名在本仓库的 find 结果：
 命令与输出原文：
 ```
-$ find /n/HarmonyProjects/legado-with-MD3 -name 'BackupConfig.kt' 2>/dev/null
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/backupConfig/BackupConfig.kt
+$ find <workspace>/legado-with-MD3 -name 'BackupConfig.kt' 2>/dev/null
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/backupConfig/BackupConfig.kt
 ```
 
 ### 4.2 四键名与 camelCase 形式 grep（三个实际存在的文件）
@@ -7108,20 +7108,20 @@ $ find /n/HarmonyProjects/legado-with-MD3 -name 'BackupConfig.kt' 2>/dev/null
 原始输出：
 ```
 === BackupConfig (help/storage) 4 keys + camelCase ===
-489 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
+489 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
 rc=1
 === BackupConfig (ui/config) 4 keys + camelCase ===
-20 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/backupConfig/BackupConfig.kt
+20 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/backupConfig/BackupConfig.kt
 rc=1
 === Backup.kt 4 keys + camelCase ===
-406 /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt
+406 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt
 rc=1
 ```
 
 ### 4.3 dbIgnoreKeys / backupIgnoreKeys 数组命中
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn -iE 'dbIgnoreKeys|backupIgnoreKeys' --include=*.kt .
+cd <workspace>/legado-with-MD3/app/src/main/java && grep -rn -iE 'dbIgnoreKeys|backupIgnoreKeys' --include=*.kt .
 ```
 命中数：6
 ```
@@ -7159,25 +7159,25 @@ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java && grep -rn -iE 'dbIgnor
 
 ---
 
-## 5. 本地对照四条命令完整结果（cwd = /n/HarmonyProjects/legado-with-md3-harmonyos）
+## 5. 本地对照四条命令完整结果（cwd = <workspace>/legado-with-md3-harmonyos）
 
 ### 5.1 grep -rn 'readRecordDisplayMode' entry/src/main/ets/
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos; grep -rn 'readRecordDisplayMode' entry/src/main/ets/
+$ cd <workspace>/legado-with-md3-harmonyos; grep -rn 'readRecordDisplayMode' entry/src/main/ets/
 [rc=1]
 ```
 零命中，无输出行。
 
 ### 5.2 grep -rn 'enableReadRecord' entry/src/main/ets/
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos; grep -rn 'enableReadRecord' entry/src/main/ets/
+$ cd <workspace>/legado-with-md3-harmonyos; grep -rn 'enableReadRecord' entry/src/main/ets/
 [rc=1]
 ```
 零命中，无输出行。
 
 ### 5.3 grep -rn 'readRecordSkipDeleteConfirm' entry/src/main/ets/
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos; grep -rn 'readRecordSkipDeleteConfirm' entry/src/main/ets/
+$ cd <workspace>/legado-with-md3-harmonyos; grep -rn 'readRecordSkipDeleteConfirm' entry/src/main/ets/
 entry/src/main/ets/data/ReadRecordRepository.ets:42:  private static readonly skipDeleteConfirmKey: string = 'readRecordSkipDeleteConfirm';
 [rc=0]
 ```
@@ -7185,7 +7185,7 @@ entry/src/main/ets/data/ReadRecordRepository.ets:42:  private static readonly sk
 
 ### 5.4 grep -rn 'readRecordAliasDecisions' entry/src/main/ets/
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos; grep -rn 'readRecordAliasDecisions' entry/src/main/ets/
+$ cd <workspace>/legado-with-md3-harmonyos; grep -rn 'readRecordAliasDecisions' entry/src/main/ets/
 entry/src/main/ets/data/ReadRecordRepository.ets:44:  private static readonly aliasDecisionsKey: string = 'readRecordAliasDecisions';
 entry/src/main/ets/pages/Index.ets:7122:   * 决定持久化在 readRecordAliasDecisions；同名多副本时不沿用旧决定，重新确认。
 [rc=0]
@@ -7198,7 +7198,7 @@ entry/src/main/ets/pages/Index.ets:7122:   * 决定持久化在 readRecordAliasD
 
 命令与输出原文：
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos; grep -rnE 'displayMode|DisplayMode|AGGREGATE|display_mode' entry/src/main/ets/ | head -80; echo "[count all] $(grep -rnE 'displayMode|DisplayMode|AGGREGATE|display_mode' entry/src/main/ets/ | wc -l)"
+$ cd <workspace>/legado-with-md3-harmonyos; grep -rnE 'displayMode|DisplayMode|AGGREGATE|display_mode' entry/src/main/ets/ | head -80; echo "[count all] $(grep -rnE 'displayMode|DisplayMode|AGGREGATE|display_mode' entry/src/main/ets/ | wc -l)"
 entry/src/main/ets/pages/ProfileSubPages.ets:3459:  @State displayMode: number = 0;
 entry/src/main/ets/pages/ProfileSubPages.ets:3498:    if (this.displayMode === 1) { return '时间线视图'; }
 entry/src/main/ets/pages/ProfileSubPages.ets:3499:    if (this.displayMode === 2) { return '最后阅读视图'; }
@@ -7237,7 +7237,7 @@ L/pages/ProfileSubPages.ets:3990-3991 原文：
 定向检索 displayMode 的赋值/读偏好函数：
 命令与输出原文：
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos; grep -nE 'displayMode[[:space:]]*=|loadDisplayMode|saveDisplayMode|displayModeKey' entry/src/main/ets/pages/ProfileSubPages.ets entry/src/main/ets/data/ReadRecordRepository.ets
+$ cd <workspace>/legado-with-md3-harmonyos; grep -nE 'displayMode[[:space:]]*=|loadDisplayMode|saveDisplayMode|displayModeKey' entry/src/main/ets/pages/ProfileSubPages.ets entry/src/main/ets/data/ReadRecordRepository.ets
 entry/src/main/ets/pages/ProfileSubPages.ets:3498:    if (this.displayMode === 1) { return '时间线视图'; }
 entry/src/main/ets/pages/ProfileSubPages.ets:3499:    if (this.displayMode === 2) { return '最后阅读视图'; }
 entry/src/main/ets/pages/ProfileSubPages.ets:3504:    this.displayMode = (this.displayMode + 1) % 3;
@@ -7384,14 +7384,14 @@ entry/src/main/ets/pages/ProfileSubPages.ets:4078:            } else if (this.di
 ## 8. 采集命令汇总（便于复核）
 
 ```
-cat -n /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/local/preferences/LocalPreferences.kt
-sed -n '65,90p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
-sed -n '215,235p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
-sed -n '48,64p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
-sed -n '70,95p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
-sed -n '415,435p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
-sed -n '25,100p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/ReadRecordAliasDelegate.kt
-sed -n '90,205p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
+cat -n <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/local/preferences/LocalPreferences.kt
+sed -n '65,90p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+sed -n '215,235p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+sed -n '48,64p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt
+sed -n '70,95p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
+sed -n '415,435p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt
+sed -n '25,100p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/ReadRecordAliasDelegate.kt
+sed -n '90,205p' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
 ```
 
 **本项命令与原始输出摘录**
@@ -7399,7 +7399,7 @@ sed -n '90,205p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/
 
 # 第9项 取证材料：备份三文件字段与 deviceId 口径
 
-采集方式：静态只读。上游仓库 /n/HarmonyProjects/legado-with-MD3（前缀 app/src/main/java/io/legado/app/），本地仓库 /n/HarmonyProjects/legado-with-md3-harmonyos（前缀 entry/src/main/ets/data/）。下列各段 raw 输出经 nl -ba 编号，行号为文件原始行号。
+采集方式：静态只读。上游仓库 <workspace>/legado-with-MD3（前缀 app/src/main/java/io/legado/app/），本地仓库 <workspace>/legado-with-md3-harmonyos（前缀 entry/src/main/ets/data/）。下列各段 raw 输出经 nl -ba 编号，行号为文件原始行号。
 
 ---
 
@@ -7409,7 +7409,7 @@ sed -n '90,205p' /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/
 字段名/类型：private val backupFileNames by lazy { arrayOf(...) }，元素为字符串常量。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '65,95p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '65,95p'
 ```
 
 原始输出：
@@ -7451,7 +7451,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 原文含 if (BackupConfig.dbIsNotIgnored("readRecord", true))；数据源：readRecordDao.all / allDetail / allSession。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '160,190p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '160,190p'
 ```
 
 原始输出：
@@ -7493,7 +7493,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 SQLiteConstraintException 被吞写法：catch (_: SQLiteConstraintException) { }（空 catch 体），见 :286 / :289 / :292；调用顺序 appDb.withTransaction 三表逐行恢复 → :295 reconcileReadRecordAliases() → :298 reconcileRestoredReadRecordTotals()。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '270,310p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '270,310p'
 ```
 
 原始输出：
@@ -7544,9 +7544,9 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 **本项命令与原始输出摘录**
 本项命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '65,95p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '160,190p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '270,310p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '65,95p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Backup.kt | sed -n '160,190p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '270,310p'
 ```
 原始输出摘录：
 ```
@@ -7573,7 +7573,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 文件: 上游 data/repository/ReadRecordRepository.kt:954-988；函数签名: suspend fun reconcileRestoredReadRecordTotals()（:961）。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '940,1040p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '940,1040p'
 ```
 
 原始输出（含上方注释 :954-960 与函数体 :961-988）：
@@ -7636,7 +7636,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/r
 **本项命令与原始输出摘录**
 本项命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '940,1040p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '940,1040p'
 ```
 原始输出摘录：
 ```
@@ -7674,7 +7674,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/r
 会话去重键（getSession 七实参顺序，:475-483）：deviceId, bookName, bookAuthor, bookUrl, startTime, endTime, words。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '415,520p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '415,520p'
 ```
 
 原始输出：
@@ -7790,7 +7790,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 **本项命令与原始输出摘录**
 本项命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '415,520p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '415,520p'
 ```
 原始输出摘录：
 ```
@@ -7818,7 +7818,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 函数签名: private fun getCurrentDeviceId(): String = ""（返回空串）。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '30,60p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '30,60p'
 ```
 
 原始输出：
@@ -7859,7 +7859,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/r
 ### 9-4-B 本地分区常量 LOCAL_READ_RECORD_DEVICE_ID（上游 Restore.kt:89）
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '85,92p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '85,92p'
 ```
 
 原始输出：
@@ -7878,7 +7878,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 ReadRecord（汇总表）文件: 上游 data/entities/readRecord/ReadRecord.kt:6-16；主键 ["deviceId","bookName","bookAuthor"]（:6，含 deviceId）。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt | sed -n '1,40p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt | sed -n '1,40p'
 ```
 
 原始输出：
@@ -7904,7 +7904,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/e
 ReadRecordDetail（明细表）文件: 上游 data/entities/readRecord/ReadRecordDetail.kt:6-30；主键 ["deviceId","bookName","bookAuthor","date"]（:8，含 deviceId）。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordDetail.kt | sed -n '1,40p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordDetail.kt | sed -n '1,40p'
 ```
 
 原始输出：
@@ -7944,7 +7944,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/e
 ReadRecordSession（会话表）文件: 上游 data/entities/readRecord/ReadRecordSession.kt:9-38；主键为 @PrimaryKey(autoGenerate=true) id（:11-12），deviceId（:14）为普通字段，参与 getSession 查询条件。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt | sed -n '1,40p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt | sed -n '1,40p'
 ```
 
 原始输出：
@@ -7995,7 +7995,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/e
 函数签名: private inline fun <reified T> fileToListT(path: String, fileName: String): List<T>?。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '589,612p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '589,612p'
 ```
 
 原始输出：
@@ -8026,20 +8026,20 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 **本项命令与原始输出摘录**
 本项命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '30,60p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '85,92p'
-grep -rn "LOCAL_READ_RECORD_DEVICE_ID" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ | head -20
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt | sed -n '1,40p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordDetail.kt | sed -n '1,40p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt | sed -n '1,40p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '589,612p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/repository/ReadRecordRepository.kt | sed -n '30,60p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '85,92p'
+grep -rn "LOCAL_READ_RECORD_DEVICE_ID" <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ | head -20
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecord.kt | sed -n '1,40p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordDetail.kt | sed -n '1,40p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/readRecord/ReadRecordSession.kt | sed -n '1,40p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt | sed -n '589,612p'
 ```
 原始输出摘录（grep 命中行完整列出）：
 ```
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:89:    private const val LOCAL_READ_RECORD_DEVICE_ID = ""
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:428:            deviceId = LOCAL_READ_RECORD_DEVICE_ID,
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:448:            deviceId = LOCAL_READ_RECORD_DEVICE_ID,
-/n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:471:            deviceId = LOCAL_READ_RECORD_DEVICE_ID,
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:89:    private const val LOCAL_READ_RECORD_DEVICE_ID = ""
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:428:            deviceId = LOCAL_READ_RECORD_DEVICE_ID,
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:448:            deviceId = LOCAL_READ_RECORD_DEVICE_ID,
+<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/storage/Restore.kt:471:            deviceId = LOCAL_READ_RECORD_DEVICE_ID,
     39	    private fun getCurrentDeviceId(): String = ""
     89	    private const val LOCAL_READ_RECORD_DEVICE_ID = ""
      6	@Entity(tableName = "readRecord", primaryKeys = ["deviceId", "bookName", "bookAuthor"])
@@ -8056,7 +8056,7 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/s
 ### 9-5-A 写出段（本地 BackupRepository.ets:1044-1063）
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1035,1075p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1035,1075p'
 ```
 
 原始输出：
@@ -8109,7 +8109,7 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Back
 ### 9-5-B 恢复段（本地 BackupRepository.ets:1878-1919）
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1860,1930p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1860,1930p'
 ```
 
 原始输出：
@@ -8190,7 +8190,7 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Back
 ### 9-5-C parseReadRecordArray / toReadRecordSummaries / toReadRecordDetails / toReadRecordSessions（本地 BackupRepository.ets:3089-3154）
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '3075,3165p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '3075,3165p'
 ```
 
 原始输出：
@@ -8295,7 +8295,7 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Back
 函数签名: static async restoreFromBackup(context: Context, summaries: ReadRecordSummary[], details: ReadRecordDetail[], sessions: ReadRecordSession[]): Promise<void>（:1081-1086）。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '1070,1225p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '1070,1225p'
 ```
 
 原始输出：
@@ -8463,7 +8463,7 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Read
 上游 getSession（上游 ReadRecordDao.kt:296-317）：SQL WHERE 与函数参数顺序 deviceId, bookName, bookAuthor, bookUrl, startTime, endTime, words。
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt | sed -n '285,318p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt | sed -n '285,318p'
 ```
 
 原始输出：
@@ -8507,20 +8507,20 @@ nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/d
 ### 9-5-G grep -n deviceId: '' 命中行
 命令：
 ```
-grep -n "deviceId: ''" /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets || echo NO_MATCH
+grep -n "deviceId: ''" <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets || echo NO_MATCH
 ```
 
 原始输出：
 ```
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:368:    return { deviceId: '', bookName: bookName, bookAuthor: bookAuthor, readTime: 0, lastRead: 0 };
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:548:      deviceId: '',
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:1268:          deviceId: '',
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:368:    return { deviceId: '', bookName: bookName, bookAuthor: bookAuthor, readTime: 0, lastRead: 0 };
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:548:      deviceId: '',
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:1268:          deviceId: '',
 ```
 
 BackupRepository.ets：未查到 deviceId: '' 命中行（grep 输出仅含 ReadRecordRepository.ets 三行）。三条命中上下文：
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '360,372p;542,552p;1262,1272p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '360,372p;542,552p;1262,1272p'
 ```
 
 原始输出：
@@ -8569,7 +8569,7 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Read
 本地 computeDerived 原文（ReadRecordRepository.ets:610-666）：
 命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '610,700p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '610,700p'
 ```
 
 原始输出：
@@ -8670,14 +8670,14 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Read
 **本项命令与原始输出摘录**
 本项命令：
 ```
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1035,1075p'
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1860,1930p'
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '3075,3165p'
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '1070,1225p'
-nl -ba /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt | sed -n '285,318p'
-grep -n "deviceId: ''" /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets || echo NO_MATCH
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '360,372p;542,552p;1262,1272p'
-nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '610,700p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1035,1075p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '1860,1930p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets | sed -n '3075,3165p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '1070,1225p'
+nl -ba <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/dao/ReadRecordDao.kt | sed -n '285,318p'
+grep -n "deviceId: ''" <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets || echo NO_MATCH
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '360,372p;542,552p;1262,1272p'
+nl -ba <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets | sed -n '610,700p'
 ```
 原始输出摘录：
 ```
@@ -8702,9 +8702,9 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Read
    309	    suspend fun getSession(
    310	        deviceId: String,
    316	        words: Long
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:368:    return { deviceId: '', bookName: bookName, bookAuthor: bookAuthor, readTime: 0, lastRead: 0 };
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:548:      deviceId: '',
-/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:1268:          deviceId: '',
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:368:    return { deviceId: '', bookName: bookName, bookAuthor: bookAuthor, readTime: 0, lastRead: 0 };
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:548:      deviceId: '',
+<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/ReadRecordRepository.ets:1268:          deviceId: '',
 ```
 
 ---
@@ -8713,9 +8713,9 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Read
 
 # 第10项：本地相关文件现状逐项（只读取证原文材料）
 
-仓库：N:\HarmonyProjects\legado-with-md3-harmonyos（Bash 挂载 /n/HarmonyProjects/legado-with-md3-harmonyos）
+仓库：<workspace>\legado-with-md3-harmonyos（Bash 挂载 <workspace>/legado-with-md3-harmonyos）
 前缀：entry/src/main/ets/
-全文命令 cwd：/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+全文命令 cwd：<workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 
 ---
 
@@ -8742,7 +8742,7 @@ nl -ba /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/Read
 
 命令：
 ```
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 for f in components/ReadRecordHeatmap.ets data/ReadRecordOverview.ets data/ReadRecordRepository.ets model/ReadRecord.ets pages/ReadRecordOverviewPage.ets pages/ProfileSubPages.ets pages/BookInfoPage.ets pages/HomePage.ets pages/Index.ets data/RdbSchema.ets data/BackupRepository.ets data/BookRepository.ets data/RdbCleanup.ets data/RdbMigration.ets; do
   if [ -f "$f" ]; then printf '%-45s ' "$f"; wc -l < "$f"; else echo "$f :: NOT FOUND"; fi
 done
@@ -9692,8 +9692,8 @@ sed -n '1028,1110p' pages/BookInfoPage.ets | awk '{printf "%d\t%s\n", NR+1027, $
 # 第11项：本地与上游字段与语义差异（只读取证材料）
 
 取证对象：
-- 上游仓库 N:\HarmonyProjects\legado-with-MD3（Bash /n/HarmonyProjects/legado-with-MD3），前缀 app/src/main/java/io/legado/app/
-- 本地仓库 N:\HarmonyProjects\legado-with-md3-harmonyos（Bash /n/HarmonyProjects/legado-with-md3-harmonyos），前缀 entry/src/main/ets/
+- 上游仓库 <workspace>\legado-with-MD3（Bash <workspace>/legado-with-MD3），前缀 app/src/main/java/io/legado/app/
+- 本地仓库 <workspace>\legado-with-md3-harmonyos（Bash <workspace>/legado-with-md3-harmonyos），前缀 entry/src/main/ets/
 - 全部命令经 tools.ops_bash 只读执行；未改动任何仓库文件。
 
 ## 1) 字段级差异表
@@ -9844,8 +9844,8 @@ sed -n '1028,1110p' pages/BookInfoPage.ets | awk '{printf "%d\t%s\n", NR+1027, $
 
 ### 2.3 grep -rn readWords 结果
 
-上游（命令 `cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'readWords' --include=*.kt`，取 head -40）共 26 行命中：DatabaseMigrations.kt（:426/:436/:454/:653/:663/:666/:670）、entities/readRecord/ReadRecordDetail.kt:23、repository/AiToolRepository.kt:344、repository/ReadRecordRepository.kt（:140/:470/:482/:620/:622/:623/:629/:776/:783/:840/:842/:844/:854/:895/:978）、help/storage/Restore.kt:461、src/test（ReadRecordRepositoryTest.kt:125、ReadRecordStatisticsConsistencyTest.kt:25/:124、GetReadRecordOverviewUseCaseTest.kt:54）。
-本地（命令 `cd /n/HarmonyProjects/legado-with-md3-harmonyos && grep -rn 'readWords' entry/src/main/ets/`，取 head -40）共 12 行命中：data/BackupRepository.ets:3128、data/RdbSchema.ets:332、data/ReadRecordRepository.ets（:52/:62/:234/:247/:636/:642/:698/:1140/:1192）、model/ReadRecord.ets:36。
+上游（命令 `cd <workspace>/legado-with-MD3 && grep -rn 'readWords' --include=*.kt`，取 head -40）共 26 行命中：DatabaseMigrations.kt（:426/:436/:454/:653/:663/:666/:670）、entities/readRecord/ReadRecordDetail.kt:23、repository/AiToolRepository.kt:344、repository/ReadRecordRepository.kt（:140/:470/:482/:620/:622/:623/:629/:776/:783/:840/:842/:844/:854/:895/:978）、help/storage/Restore.kt:461、src/test（ReadRecordRepositoryTest.kt:125、ReadRecordStatisticsConsistencyTest.kt:25/:124、GetReadRecordOverviewUseCaseTest.kt:54）。
+本地（命令 `cd <workspace>/legado-with-md3-harmonyos && grep -rn 'readWords' entry/src/main/ets/`，取 head -40）共 12 行命中：data/BackupRepository.ets:3128、data/RdbSchema.ets:332、data/ReadRecordRepository.ets（:52/:62/:234/:247/:636/:642/:698/:1140/:1192）、model/ReadRecord.ets:36。
 只写不读核查（本地）：本地 readWords 存在读点 —— :234/:247（DB→对象）、:3128（备份→对象）、:1140 `readWords: Math.max(found.readWords, item.readWords),`（合并读）、:1192（写回）；上游同样存在读点（:140 `readWords = sameDay.sumOf { it.readWords }`、:470、:620 等）。
 
 **本项命令与原始输出摘录**
@@ -10136,7 +10136,7 @@ sed -n '1028,1110p' pages/BookInfoPage.ets | awk '{printf "%d\t%s\n", NR+1027, $
 
 # 第12项：文档引用核实+未查到清单（本地仓库 docs/）
 
-本文件只记录原始材料：文件路径、行号、grep 命中行、代码原文、命令输出原文。结论仅描述「行内容对不对得上」。所有相对路径基于本地仓库根 N:\HarmonyProjects\legado-with-md3-harmonyos，Bash 挂载 /n/HarmonyProjects/legado-with-md3-harmonyos。
+本文件只记录原始材料：文件路径、行号、grep 命中行、代码原文、命令输出原文。结论仅描述「行内容对不对得上」。所有相对路径基于本地仓库根 <workspace>\legado-with-md3-harmonyos，Bash 挂载 <workspace>/legado-with-md3-harmonyos。
 
 ## 0. 章节范围定位
 
@@ -10398,7 +10398,7 @@ ZIP-COVER.md:308:| `ui/book/readRecord/ReadRecordOverviewViewModel.kt` | `:100 s
 68:| `readRecord` | `readRecord.json`、`readRecordDetail.json`、`readRecordSession.json` | ✓ | ✓ | 等价（类别级） | [书籍总账](../../../BOOKSHELF.md) **28 行**（`ZIP 类别` 列精确等于 `readRecord` 的 28 行，实跑：**27 已接 / 1 不适用**；不适用为 C 块 `:391` 总览·日历日详情（上游 `CalendarDayCell` 无点击））。读写链路：恢复 `entry/src/main/ets/data/BackupRepository.ets:1710`/`:1711`/`:1718`/`:1720` 具名解析三份 JSON，末尾 `:1748`-`:1749` 交 `ReadRecordRepository.restoreFromBackup`（定义 `data/ReadRecordRepository.ets:1069`，事务内合并）；写出 `:955`/`:957`/`:968`
 116:| `:1710`/`:1711`/`:1718`/`:1720` | `readRecord.json`、`readRecordDetail.json`、`readRecordSession.json` | 三份先收进 pending，末尾 `:1748`-`:1749` 交 `ReadRecordRepository.restoreFromBackup` 事务内合并 |
 119:其余条目走主循环末尾 `:1743`-`:1744` 的兜底 `fileIo.copyFile` + `preservedEntryCount += 1`，只进保留目录，不落原生仓储。因此 `readRecord` 原判 `✗`，不是「没查」，而是「当时查过、确认未接」；2026-11-09 恢复侧补齐具名分支（`:1710`/`:1711`/`:1718`/`:1720` 收三份 JSON，`:1748`-`:1749` 交 `ReadRecordRepository.restoreFromBackup` 事务内合并），读写两列随之改判 `✓`；`searchHistory` 批 4 复核后改判 `—`（上游 `searchHistory.json` 装的是本地没有的 `SearchKeyword` 全局关键词池，本地 `search_content_history` 对应的 `SearchContentHistory` 上游本就不备份，见下方「批 4」节），已不属于「确认未接」一组；`keyboardAssists` 批 3 复核为 `—`（上游仅存储无界面）。`dictRule`、`homepageModules`、`homepageCustomSets`、`highlightTagRule`、`tagGroupRule` 原也在此清单里，批 3 已为它们补出 5 张新表、5 套仓储／导入器与恢复侧具名分支并接通写出侧，读写两列改判 `✓`（见下方「批 3」节），不再走兜底。（`coverConfig` 原先也在这条清单里，r334 实现段已把 14 个封面键双向接通、66 行里 57 行已接，因此它现在是「部分接入」，不再属于「确认未接」一组。）。
-185:- **覆盖证明（完成态第 5 条未达成，如实登记）**：`scripts/upstream-surface.sh --coverage <类别> <表格路径> [上游仓库根目录]` 的第三参数在本机**必须**显式传 `N:/HarmonyProjects/legado-with-MD3`（脚本 `SRC_DIR="$REPO_ROOT/app/src/main/java"`，默认值 `.` 会报 `错误：找不到上游源码目录 ./app/src/main/java`）；任务 4.2 示例命令没带这个参数，本机直接跑会失败。判据是「上游每个 `.kt` 基名是否 `grep -qF` 出现在表格文件里」；[盘点规约](../../../../PARITY-RULES.md) 第二节明确逐文件映射的载体是七张明细表，`STATUS.md` 只是 28 行总账表。本批跑了 22 类 × 8 张表 = 176 组矩阵（`N:/HarmonyProjects/tmp/b4_matrix.txt`）：以 `STATUS.md` 作载体 **22 类全部未分配**（去重 495 个上游 `.kt` 基名，逐类清单见 `N:/HarmonyProjects/tmp/b4_unassigned.txt`）；以七张明细表作载体 176 组里 **14 组「未分配 0」通过**（`themeConfig` / `themeMode` / `showRss` → `ZIP-THEME.md`，`bookshelfLayout` → `ZIP-BOOKSHELF-LAYOUT.md`，`mangaConfig` → `READER-CONFIG.md` 与 `TXT-READER.md`，`keyboardAssists` / `localBook` / `bookGroup` / `readRecord` → `BOOKSHELF.md`，`bookmark` → `ZIP-BOOKMARK.md`，`readConfig` → `READER-CONFIG.md` 与 `TXT-READER.md`，`coverConfig` → `ZIP-COVER.md`），其余 10 类最小未分配数不为 0（`threadCount` 11、G2 五类 3–15、`searchHistory` 7、`replaceRule` 27、`txtTocRule` 14、`highlightRule` 9）。按本批用户选择「如实收口，不凑数」：**不改总账表塞 495 个基名、不为凑 0 批量编「已排除」理由**；逐文件收口要核实数百个上游 `.kt` 的本地归属，属明细表盘点工作、另开一轮。完成态第 5 条据此登记为未达成，卡点写进证据包第七节。
+185:- **覆盖证明（完成态第 5 条未达成，如实登记）**：`scripts/upstream-surface.sh --coverage <类别> <表格路径> [上游仓库根目录]` 的第三参数在本机**必须**显式传 `<workspace>/legado-with-MD3`（脚本 `SRC_DIR="$REPO_ROOT/app/src/main/java"`，默认值 `.` 会报 `错误：找不到上游源码目录 ./app/src/main/java`）；任务 4.2 示例命令没带这个参数，本机直接跑会失败。判据是「上游每个 `.kt` 基名是否 `grep -qF` 出现在表格文件里」；[盘点规约](../../../../PARITY-RULES.md) 第二节明确逐文件映射的载体是七张明细表，`STATUS.md` 只是 28 行总账表。本批跑了 22 类 × 8 张表 = 176 组矩阵（`<workspace>/tmp/b4_matrix.txt`）：以 `STATUS.md` 作载体 **22 类全部未分配**（去重 495 个上游 `.kt` 基名，逐类清单见 `<workspace>/tmp/b4_unassigned.txt`）；以七张明细表作载体 176 组里 **14 组「未分配 0」通过**（`themeConfig` / `themeMode` / `showRss` → `ZIP-THEME.md`，`bookshelfLayout` → `ZIP-BOOKSHELF-LAYOUT.md`，`mangaConfig` → `READER-CONFIG.md` 与 `TXT-READER.md`，`keyboardAssists` / `localBook` / `bookGroup` / `readRecord` → `BOOKSHELF.md`，`bookmark` → `ZIP-BOOKMARK.md`，`readConfig` → `READER-CONFIG.md` 与 `TXT-READER.md`，`coverConfig` → `ZIP-COVER.md`），其余 10 类最小未分配数不为 0（`threadCount` 11、G2 五类 3–15、`searchHistory` 7、`replaceRule` 27、`txtTocRule` 14、`highlightRule` 9）。按本批用户选择「如实收口，不凑数」：**不改总账表塞 495 个基名、不为凑 0 批量编「已排除」理由**；逐文件收口要核实数百个上游 `.kt` 的本地归属，属明细表盘点工作、另开一轮。完成态第 5 条据此登记为未达成，卡点写进证据包第七节。
 243:- `等价（类别级）` 6 类：`bookmark`、`bookGroup`、`replaceRule`、`readRecord`、`txtTocRule`、`highlightRule` —— 都有独立 JSON 文件 + 恢复侧具名分支，`isIgnored` 反查 `categoryOptions.files` 生效。
 261:| [书籍总账](../../../BOOKSHELF.md) | A1 / A2 / A3 / B / C / D | `localBook`、`bookshelfLayout`、`bookGroup`、`bookSource`、`readRecord`、`readConfig`、`threadCount`、`highlightTagRule`、`tagGroupRule` |
 其中 docs/parity/STATUS.md:68 为 readRecord 类别总账行（原文见上 68 行）。
@@ -10435,8 +10435,8 @@ legado-with-md3-harmonyos/docs/VALIDATION.md
 ## 6. 未查到清单（非空）
 
 6.1 上游 .kt 文件的「文件:行」断言
-- 问题：核实 docs/FEATURES.md:253 的上游路径断言（ui/widget/components/privacy/PrivateListMasking.kt:61/:69/:87/:90-:93；ReadRecordScreen.kt:1172-:1173/:1292-:1293/:1431-:1432；ReadRecordOverviewScreen.kt:350-:352）在上游仓库 N:\HarmonyProjects\legado-with-MD3 中的真实行内容。
-- 查了什么命令：本子任务取证范围限定为本地仓库 N:\HarmonyProjects\legado-with-md3-harmonyos；上游仓库 N:\HarmonyProjects\legado-with-MD3 不在被授权读取范围内；本地仓库内执行 find legado-with-md3-harmonyos -type f \( -name 'PrivateListMasking.kt' -o -name 'ReadRecordScreen.kt' -o -name 'ReadRecordOverviewScreen.kt' -o -name 'BookInfoReadRecordSheet.kt' \)。
+- 问题：核实 docs/FEATURES.md:253 的上游路径断言（ui/widget/components/privacy/PrivateListMasking.kt:61/:69/:87/:90-:93；ReadRecordScreen.kt:1172-:1173/:1292-:1293/:1431-:1432；ReadRecordOverviewScreen.kt:350-:352）在上游仓库 <workspace>\legado-with-MD3 中的真实行内容。
+- 查了什么命令：本子任务取证范围限定为本地仓库 <workspace>\legado-with-md3-harmonyos；上游仓库 <workspace>\legado-with-MD3 不在被授权读取范围内；本地仓库内执行 find legado-with-md3-harmonyos -type f \( -name 'PrivateListMasking.kt' -o -name 'ReadRecordScreen.kt' -o -name 'ReadRecordOverviewScreen.kt' -o -name 'BookInfoReadRecordSheet.kt' \)。
 - 输出是什么：本地仓库内 find 输出为空；上游仓库未执行读取命令（授权范围外）。
 - 为什么没结论：本地仓库内这些 .kt 文件不存在（已核验）；上游仓库对应文件行内容因授权范围限制未取到原文，这些「文件:行」断言的逐行核实无结论。
 

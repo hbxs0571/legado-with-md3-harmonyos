@@ -7,7 +7,7 @@
 
 ## 这批不是"写功能"
 
-判断段报告 `N:\HarmonyProjects\tmp\keyboardassists-judge.md`（704 行）的结论是：这个类别**没有功能可写**。上游 DAO 8 个成员里 5 个零引用，`all`/`insert` 只被备份与恢复用；本地只有两行常量。
+判断段报告 `<workspace>\tmp\keyboardassists-judge.md`（704 行）的结论是：这个类别**没有功能可写**。上游 DAO 8 个成员里 5 个零引用，`all`/`insert` 只被备份与恢复用；本地只有两行常量。
 
 所以"实现"的实质是三件事：①把判断段定的 6 行落进表（含 1 行 `不适用`）；②用设备实测证明行 1、行 2 那两个开关的真实行为；③把 `STATUS.md:63` 的 `?` 与「零行」消掉。
 
@@ -18,12 +18,12 @@
 两个仓库都先记基线：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -1 && git status --short
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-MD3 && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
 ```
 
-- 上游 `<上游根>` = `N:\HarmonyProjects\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`，HEAD 实测 `bba5c64`，`git status --short` 为空。
-- 本地 `<本地根>` = `N:\HarmonyProjects\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`，HEAD 实测 `fa46cd3`。
+- 上游 `<上游根>` = `<workspace>\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`，HEAD 实测 `bba5c64`，`git status --short` 为空。
+- 本地 `<本地根>` = `<workspace>\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`，HEAD 实测 `fa46cd3`。
 - **本地工作区现在有别的会话的未提交改动**（实测 `git status --short`）：
   ```
    M docs/parity/BOOKSHELF.md
@@ -47,7 +47,7 @@ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git s
 ## 你的产出
 
 1. 改 3 个文档：`docs/parity/BOOKSHELF.md`、`docs/parity/STATUS.md`、`docs/KNOWN-ISSUES.md`。
-2. 证据包 `N:\HarmonyProjects\tmp\keyboardassists-impl-evidence.md`，按第六节模板。
+2. 证据包 `<workspace>\tmp\keyboardassists-impl-evidence.md`，按第六节模板。
 3. 逐批提交（`git add` 用显式路径，**禁 `git add -A`**，会吞 `tmp3/` 的 316 个文件）。
 
 ## 范围
@@ -82,7 +82,7 @@ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git s
 1. `docs/PARITY-RULES.md:36`（状态只允许 `已接`/`未接`/`不适用` 三值，`不适用` 须写理由）、`:38`（**盘点单位是界面，不是按钮**）、`:76` 起第三节（`不适用` 的四类证据下限）、`:89`（一条都写不出就降级为 `未接`）、`:114` 起第五节（三段分工）。
 2. `docs/parity/STATUS.md:43-49`（读/写/忽略项三列的 `✓`/`✗`/`—` 图例与表头六列）、`:96`（「查过、确认未接」的既有口径）。
 3. `docs/parity/BOOKSHELF.md:486`–`:512` 整个 E 块（本批 6 行落在这里）。
-4. 判断段报告 `N:\HarmonyProjects\tmp\keyboardassists-judge.md` 第三节 `:565`–`:576`（6 行原文）、第五节 `:637`–`:643`（完成态三条）。
+4. 判断段报告 `<workspace>\tmp\keyboardassists-judge.md` 第三节 `:565`–`:576`（6 行原文）、第五节 `:637`–`:643`（完成态三条）。
 5. `docs/KNOWN-ISSUES.md:39`–`:45`（「Android ZIP 兼容」节现状，批 4 要在这里补一条）。
 
 ## 已核实的硬事实（2026-11-06 实跑，可直接用）
@@ -281,7 +281,7 @@ python scripts/parity-rows.py --file BOOKSHELF.md --detail
 
 ## 证据包模板
 
-`N:\HarmonyProjects\tmp\keyboardassists-impl-evidence.md`，按此结构：
+`<workspace>\tmp\keyboardassists-impl-evidence.md`，按此结构：
 
 ```
 # keyboardAssists 实现段证据包

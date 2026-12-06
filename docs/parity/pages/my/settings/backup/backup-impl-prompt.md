@@ -36,11 +36,11 @@
 ### 2.1 两仓基线
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log -1 --format='%h %ad %s' --date=short
 git status --short
 
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 git log -1 --format='%h %ad %s' --date=short
 git status --short
 ```
@@ -203,7 +203,7 @@ git status --short
 #### 2.4.8 复查用的基础命令
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 # 对照表本身的行数与属性行数（先确认它会变，别拿旧数字）
 wc -l ../tmp/settings-backup-uicheck/property-diff-backup.md
 grep -c '^|' ../tmp/settings-backup-uicheck/property-diff-backup.md
@@ -405,7 +405,7 @@ syncBookProgressPlus = it.syncBookProgressPlus && value
 ### 4.4 批 2 的验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 # 自造兜底文案必须消失（期望 0）
 grep -rn "默认（坚果云）\|（根目录）" entry/src/main/ets/
 # 联动必须存在
@@ -602,7 +602,7 @@ fun requestBackup(mode: String, selectedPath: String? = null) {
 ### 6.5 批 4 第一步：先核 `ChooseBackupAndRun` 到底有没有入口
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 grep -rn 'SelectBackupAndRunDirectory\|ChooseBackupAndRun\|launchDirectoryPicker' app/src/main/java/ | sort
 ```
 
@@ -750,7 +750,7 @@ val backupDbIgnoreTitle = dbIgnoreTitle
 ### 7.6 批 5 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n 'httpTTS\|mangaConfig\|keyboardAssists\|homepageCustomSets' entry/src/main/ets/data/BackupRepository.ets
 grep -rn 'saveBackupIgnoreLists' entry/src/main/ets/ | wc -l
 ```
@@ -857,9 +857,9 @@ if (path.isEmpty() && mode != "webdav") return
 `isJianGuoYun` 是上游对坚果云的特殊分支（`WebDavBackupUseCase.kt` 里，用于文件名或路径的特殊处理）。**本地 `lib/WebDavConfig.ets` / `WebDavSync.ets` 里搜 `jianGuo` / `坚果` 是 0 命中** —— 这是已知未适配项。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -rin 'jianguo\|坚果' entry/src/main/ets/ | wc -l
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 grep -rn 'isJianGuoYun' app/src/main/java/ | head -20
 ```
 
@@ -872,7 +872,7 @@ grep -rn 'isJianGuoYun' app/src/main/java/ | head -20
 ### 8.6 批 6 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n 'listBackups\|latestBackup' entry/src/main/ets/lib/WebDavSync.ets entry/src/main/ets/pages/Index.ets
 grep -rn 'WebDavConfigStore.load' entry/src/main/ets/lib/WebDavSync.ets
 ```
@@ -895,7 +895,7 @@ grep -rn 'WebDavConfigStore.load' entry/src/main/ets/lib/WebDavSync.ets
 ### 9.2 引用数先核，0 引用的不进目标
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 for k in backup_restore backup_path select_backup_path backup_summary restore_summary \
          restore_ignore restore_ignore_summary backup_ignore backup_ignore_summary \
          import_old_summary only_latest_backup_t only_latest_backup_s \
@@ -980,7 +980,7 @@ done
 
 ```bash
 # 备份 → 解压 → 列条目 → 与改前的包对比条目清单
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 ls -l <改动前的备份.zip> <改动后的备份.zip>
 unzip -l <改动后的备份.zip> | head -30
 ```

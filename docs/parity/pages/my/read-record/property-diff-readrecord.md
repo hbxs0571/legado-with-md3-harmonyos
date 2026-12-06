@@ -411,4 +411,4 @@
 - **没连设备**：全部结论来自两侧源码与 `values-zh-rCN/strings.xml`，没有一条来自运行时。深色主题对比度、动画观感、触摸热区手感均未验。
 - **不覆盖明细页**：上游 `ReadRecordScreen.kt`（1663 行：多模式列表、搜索、选择、删除、合并）本地无对应页，属另一件事（见一基线表第 2 行）。
 - **上游封面组件只核了半径默认值**：`CoilBookCover`（275 行起）与 `PrivateLockedCover` 的加载态、占位、模糊实现未逐行核。
-- **仓库零改动**：本轮只写 `N:/HarmonyProjects/tmp/readrecord-uicheck/`，没碰 `legado-with-md3-harmonyos` 任何文件。
+- **仓库零改动**：本轮只写 `<workspace>/tmp/readrecord-uicheck/`，没碰 `legado-with-md3-harmonyos` 任何文件。

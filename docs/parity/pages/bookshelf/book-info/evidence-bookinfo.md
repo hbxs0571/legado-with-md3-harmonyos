@@ -1,7 +1,7 @@
 # 详情页与书籍信息编辑页：本地 ArkTS vs 上游 Kotlin 逐条对照
 
-- 本地仓库：N:/HarmonyProjects/legado-with-md3-harmonyos，HEAD c0e6e9b
-- 上游仓库：N:/HarmonyProjects/legado-with-MD3，源码前缀 app/src/main/java/io/legado/app/
+- 本地仓库：<workspace>/legado-with-md3-harmonyos，HEAD c0e6e9b
+- 上游仓库：<workspace>/legado-with-MD3，源码前缀 app/src/main/java/io/legado/app/
 - 只读取证，未修改任何源码。所有行号均为实际读到的行。
 
 上游 ui/book/info/ 目录全清单：BookInfoBackdropStyle.kt、BookInfoContract.kt、BookInfoCoverSizing.kt、BookInfoReadRecordSheet.kt、BookInfoRouteScreen.kt、BookInfoScreen.kt、BookInfoSheets.kt、BookInfoViewModel.kt、ShelfDeleteSheet.kt、edit/BookInfoEditScreen.kt、edit/BookInfoEditViewModel.kt

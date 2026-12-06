@@ -16,12 +16,12 @@
 
 ## 起点
 
-- 仓库 `N:\HarmonyProjects\legado-with-md3-harmonyos`，HEAD `eaad7e4`，`## main...origin/main` 已同步。
-- 上游 `N:\HarmonyProjects\legado-with-MD3`，Android 源码前缀 `app/src/main/java/io/legado/app/`。
+- 仓库 `<workspace>\legado-with-md3-harmonyos`，HEAD `eaad7e4`，`## main...origin/main` 已同步。
+- 上游 `<workspace>\legado-with-MD3`，Android 源码前缀 `app/src/main/java/io/legado/app/`。
 - 模拟器 `127.0.0.1:5555`（Mate 90 Pro，1280×2832，密度 3.5，视口 365×809vp）；设备脚本 `bash scripts/emu.sh status|cap|start`。
 - **API 基线已抬到 `6.0.0(20)`**（`build-profile.json5:6-7` 的 compatible/target 都是 `6.0.0(20)`，`97c653b`）。不要再按 `5.0.0(12)` 判断任何 API 可用性。
 - 构建：`export DEVECO_STUDIO_HOME='D:/Program Files/Huawei/DevEco Studio'` 后 `bash scripts/build-hap.sh`。脚本自己处理两个路径风格，不要手工 export `JAVA_HOME`。
-- 装机：`hdc install -r entry\build\default\outputs\default\entry-default-unsigned.hap`，**cwd 切到仓库根、传相对路径**（传绝对路径会被拼成 `N:/HarmonyProjects\tmp\N:/...` 报 `Error opening file`）。`hdc.exe` 在 `D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe`。
+- 装机：`hdc install -r entry\build\default\outputs\default\entry-default-unsigned.hap`，**cwd 切到仓库根、传相对路径**（传绝对路径会被拼成 `<workspace>\tmp\N:/...` 报 `Error opening file`）。`hdc.exe` 在 `D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe`。
 - 截图：`hdc shell snapshot_display -f /data/local/tmp/cap.jpeg` + `hdc file recv /data/local/tmp/cap.jpeg <相对名>`（**cwd 先在截图目录**）。
 - 布局取证：`hdc shell uitest dumpLayout -p /data/local/tmp/l.json` + `hdc file recv`；节点取 `attributes.text` 与 `attributes.bounds`（格式 `[x1,y1][x2,y2]`）。
 

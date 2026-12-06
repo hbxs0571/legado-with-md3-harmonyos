@@ -9,25 +9,25 @@
 - 你**不判**哪边更好、该不该做、哪个是 bug、哪一行算不算缺口。发现两边不一致，**把两边原文并列摆出来**即可。
 - 查不到的写「**未查到**」，并写清你用哪条命令查的。不要猜、不要补。
 - 你**不改仓库任何文件**（`docs/` 与 `entry/` 都不许动），**不** `git add` / `commit` / `push`。
-- 你唯一允许写的文件是 `N:\HarmonyProjects\tmp\reader-evidence.md`。
+- 你唯一允许写的文件是 `<workspace>\tmp\reader-evidence.md`。
 
 ## 起点
 
 两个仓库，都先记基线：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -1 && git status --short
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-MD3 && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
 ```
 
-- 上游 `<上游根>` = `N:\HarmonyProjects\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。
-- 本地 `<本地根>` = `N:\HarmonyProjects\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`。
+- 上游 `<上游根>` = `<workspace>\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。
+- 本地 `<本地根>` = `<workspace>\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`。
 - 本地工作区预期只有别的会话的未提交项：` M docs/ARCHITECTURE.md`、` M docs/CODE-CONVENTIONS.md`、` M docs/INDEX.md`、`?? docs/COMPOSE-ARKUI-MAP.md`。**不要动它们、不要提交**。多出别的就照实记下来。
 - 本任务**不需要设备**，不要装包、不要开模拟器。
 
 ## 你的产出
 
-`N:\HarmonyProjects\tmp\reader-evidence.md`，按下面第 0–10 步分节。每节里每条材料都要带 `文件:行`（行号 1 起，含空行，用 `nl -ba` 或 `grep -n` 取）。
+`<workspace>\tmp\reader-evidence.md`，按下面第 0–10 步分节。每节里每条材料都要带 `文件:行`（行号 1 起，含空行，用 `nl -ba` 或 `grep -n` 取）。
 文件开头写一小段「口径」：两个仓库根、源码前缀、行号体系、Windows 大小写不敏感。
 
 ---
@@ -41,7 +41,7 @@ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git s
 本次涉及两张对照表：`docs/parity/TXT-READER.md` 与 `docs/parity/READER-CONFIG.md`。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 PYTHONIOENCODING=utf-8 python scripts/parity-rows.py --file TXT-READER.md
 PYTHONIOENCODING=utf-8 python scripts/parity-rows.py --file READER-CONFIG.md
 PYTHONIOENCODING=utf-8 python scripts/parity-pipes.py
@@ -80,7 +80,7 @@ def cells(line):
 `docs/parity/TXT-READER.md:492` 声称：覆盖证明的分母是「6 个目录 + `model/ReadBook.kt` 实测得 **217** 个文件，未分配数 = 0」。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 for d in feature/reader ui/book/read ui/book/toc help/book help/storage model/localBook; do
   printf '%-20s %s\n' "$d" "$(find $d -name '*.kt' | wc -l)";
 done
@@ -112,7 +112,7 @@ ls -1 model/ReadBook.kt
 
 ```python
 import os
-ROOT = r'N:/HarmonyProjects/legado-with-md3-harmonyos/'
+ROOT = r'<workspace>/legado-with-md3-harmonyos/'
 idx = {}
 for base in ('entry/src/main/ets/data','entry/src/main/ets/pages','entry/src/main/ets/reader',
              'entry/src/main/ets/model','entry/src/main/ets/components','entry/src/main/ets/lib',
@@ -146,7 +146,7 @@ for base in ('entry/src/main/ets/data','entry/src/main/ets/pages','entry/src/mai
 ## 第 4 步：本地阅读页与配置页的骨架
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 wc -l entry/src/main/ets/pages/ReaderPage.ets entry/src/main/ets/pages/ReaderSettingsPage.ets \
       entry/src/main/ets/pages/CatalogPage.ets entry/src/main/ets/pages/LocalReaderPaginator.ets \
       entry/src/main/ets/pages/ReaderHighlightRuleSheet.ets
@@ -168,7 +168,7 @@ wc -l entry/src/main/ets/data/ReaderSettingsRepository.ets entry/src/main/ets/da
 ## 第 5 步：上游阅读器目录的规模与分层
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 for d in ui/book/read ui/book/read/sheet ui/book/toc feature/reader feature/reader/core feature/reader/legacy feature/reader/platform; do
   printf '%-28s %s files %s lines\n' "$d" "$(find $d -name '*.kt' | wc -l)" "$(find $d -name '*.kt' -exec cat {} + | wc -l)";
 done
@@ -262,7 +262,7 @@ find ui/book/read ui/book/toc feature/reader -name '*.kt' | xargs wc -l | sort -
 本次取证要弄清「上游的阅读器是怎么组织的」，重点在这几个文件。每个文件都要报：行数 / 顶层类与接口 / 公开方法签名 / 关键常量。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 for f in feature/reader/ReaderCanvasSurface.kt \
          feature/reader/core/layout/ReaderPaginator.kt \
          feature/reader/core/layout/ReaderChapterBlockMeasurer.kt \
@@ -338,11 +338,11 @@ done
 - 每条材料带 `文件:行`。行号用 `grep -n` / `nl -ba` 取，不要目测。
 - 上游与本地不一致时，两侧原文都摆出来，不做裁决。
 - 长函数贴原文时不要省略中间几行（省略就写成「省略 :N–:M」并说明那几行是什么）。
-- 所有临时脚本与中间产物只写 `N:\HarmonyProjects\tmp\`，不要写进仓库。
+- 所有临时脚本与中间产物只写 `<workspace>\tmp\`，不要写进仓库。
 
 ## 完成态（缺一条都不算完）
 
-1. `N:\HarmonyProjects\tmp\reader-evidence.md` 已写出，含第 0–10 步全部小节。
+1. `<workspace>\tmp\reader-evidence.md` 已写出，含第 0–10 步全部小节。
 2. 第 1 步两张表的实跑数字是**你自己跑出来的**，不是抄任务的「已知」。
 3. 第 2 步覆盖证明的 217 个文件复算出来了，且 217 个文件的总行数是否等于 `:51` 写的 66551 也核过（不等就写出差多少、差在哪些文件）。
 4. 第 3 步的漂移表把「已知」里列出的**每一条**都复跑核对过，另加你自己新发现的所有漂移。

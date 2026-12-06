@@ -26,9 +26,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 仓库 | `N:\HarmonyProjects\legado-with-md3-harmonyos` |
-| 上游参照 | `N:\HarmonyProjects\legado-with-MD3`（只读，不改） |
-| 构建 | `cd /n/HarmonyProjects/legado-with-md3-harmonyos && export DEVECO_STUDIO_HOME='/d/Program Files/Huawei/DevEco Studio' && bash scripts/build-hap.sh` |
+| 仓库 | `<workspace>\legado-with-md3-harmonyos` |
+| 上游参照 | `<workspace>\legado-with-MD3`（只读，不改） |
+| 构建 | `cd <workspace>/legado-with-md3-harmonyos && export DEVECO_STUDIO_HOME='/d/Program Files/Huawei/DevEco Studio' && bash scripts/build-hap.sh` |
 | 装机验证 | 模拟器 `127.0.0.1:5555`（`bash scripts/emu.sh status` 先探活） |
 
 **动手第一件事**：跑一遍下面的脚本，把数字抄进你的工作记录。这些数字是本文件的基线，跑出来不一样说明起点变了，先停下报告。

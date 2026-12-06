@@ -2,9 +2,9 @@
 
 ## 口径
 
-- 上游根：`N:\HarmonyProjects\legado-with-MD3`，在 MSYS/bash 里写作 `/n/HarmonyProjects/legado-with-MD3`；源码前缀 `app/src/main/java/io/legado/app/`。
-- 本地根：`N:\HarmonyProjects\legado-with-md3-harmonyos`，在 MSYS/bash 里写作 `/n/HarmonyProjects/legado-with-md3-harmonyos`；源码前缀 `entry/src/main/ets/`。
-- `/n/HarmonyProjects/...` 与 `N:\HarmonyProjects\...` 是同一处；本机控制台为 GBK，带中文的 python 输出写成文件再 `cat` 读。
+- 上游根：`<workspace>\legado-with-MD3`，在 MSYS/bash 里写作 `<workspace>/legado-with-MD3`；源码前缀 `app/src/main/java/io/legado/app/`。
+- 本地根：`<workspace>\legado-with-md3-harmonyos`，在 MSYS/bash 里写作 `<workspace>/legado-with-md3-harmonyos`；源码前缀 `entry/src/main/ets/`。
+- `<workspace>/...` 与 `<workspace>\...` 是同一处；本机控制台为 GBK，带中文的 python 输出写成文件再 `cat` 读。
 - 行号一律 1 起、含空行，取自 `nl -ba` 或 `grep -n`；本报告里每条原文都带 `文件:行`。
 - Windows 文件系统大小写不敏感；`grep` 默认区分大小写，凡写 `-i` 的命令在对应小节注明。
 - markdown 表格单元格里出现的 `\|` 有两种：对原文单个 `|` 的表格转义，或文档原文自带的 `\|`（如 `docs/parity/KEYWORDS.md:48`）；逐字原文以同一小节内 `grep -n` / 代码块贴出的输出为准。
@@ -17,14 +17,14 @@
 
 四条基线命令（`cd ... && git log --oneline -1`、`git status --short` 各两次）的原始输出：
 
-上游（`cd /n/HarmonyProjects/legado-with-MD3`）：
+上游（`cd <workspace>/legado-with-MD3`）：
 
 ```
 bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)
 ```
 `git status --short` 输出为空（无行）。
 
-本地（`cd /n/HarmonyProjects/legado-with-md3-harmonyos`）：
+本地（`cd <workspace>/legado-with-md3-harmonyos`）：
 
 ```
 08e976c feat(cover): 四开关/默认封面渲染/14键备份读写（r334 批4）
@@ -82,14 +82,14 @@ feat(cover): 四开关/默认封面渲染/14键备份读写（r334 批4）
 
 ## 第 1 步：关键词命中复算
 
-工作目录均为 `/n/HarmonyProjects/legado-with-MD3`（除第 3 项脚本在本地仓库跑）。
+工作目录均为 `<workspace>/legado-with-MD3`（除第 3 项脚本在本地仓库跑）。
 
 ### 1.1 逐词命中数（都只统计 `.kt`，范围是仓库根 `.`）
 
 命令：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 for w in 'KeyboardAssist' 'keyboardAssists'; do
   printf '%-18s %s\n' "$w" "$(grep -rl --include=*.kt -E "$w" . 2>/dev/null | wc -l)"
 done
@@ -196,12 +196,12 @@ app/src/main/java/io/legado/app/help/storage/BackupConfig.kt
 app/src/main/java/io/legado/app/help/storage/Restore.kt
 ```
 
-### 1.3 `bash scripts/upstream-surface.sh keyboardAssists /n/HarmonyProjects/legado-with-MD3`（在本地仓库根执行）完整输出
+### 1.3 `bash scripts/upstream-surface.sh keyboardAssists <workspace>/legado-with-MD3`（在本地仓库根执行）完整输出
 
 ```
 类别：keyboardAssists
 关键词：KeyboardAssist|"keyboardAssists"
-上游源码：/n/HarmonyProjects/legado-with-MD3/app/src/main/java
+上游源码：<workspace>/legado-with-MD3/app/src/main/java
 
 关键词命中文件：8 个（上游 .kt 总数 1771，其中界面白名单 0 个）
 按类别键名当文件名去找：1 个文件
@@ -547,7 +547,7 @@ app/src/main/res/values-zh-rTW/strings.xml:1281:    <string name="keyboard_assis
 命令：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 for m in 'keyboardAssistsDao.all' 'keyboardAssistsDao.insert' 'keyboardAssistsDao.update' \
          'keyboardAssistsDao.delete' 'getByType' 'flowByType' 'maxSerialNo' 'flowAll'; do
   printf '%-28s ' "$m"
@@ -1175,7 +1175,7 @@ app/src/main/assets/defaultData/txtTocRule.json
 
 ## 第 7 步：本地现状（HarmonyOS / ArkTS）
 
-工作目录：`/n/HarmonyProjects/legado-with-md3-harmonyos`。
+工作目录：`<workspace>/legado-with-md3-harmonyos`。
 
 ### 7.1 全仓搜键盘辅助，三个口径的原始输出
 
@@ -1504,24 +1504,24 @@ entry/src/main/ets/pages/ProfileSubPages.ets:812:      // 「清空」「试跑�
 
 ## 第 8 步：样本备份里的实际数据
 
-样本目录：`N:\HarmonyProjects\测试\backup2026-10-22\`，MSYS 路径 `/n/HarmonyProjects/测试/backup2026-10-22/`。
+样本目录：`<workspace>\测试\backup2026-10-22\`，MSYS 路径 `<workspace>/测试/backup2026-10-22/`。
 
 ### 8.1 `ls -l`
 
-命令：`ls -l /n/HarmonyProjects/测试/backup2026-10-22/keyboardAssists.json`
+命令：`ls -l <workspace>/测试/backup2026-10-22/keyboardAssists.json`
 
 ```
--rw-r--r-- 1 Frigirea 197609 2578 Oct 22 09:44 /n/HarmonyProjects/测试/backup2026-10-22/keyboardAssists.json
+-rw-r--r-- 1 <本机用户> 197609 2578 Oct 22 09:44 <workspace>/测试/backup2026-10-22/keyboardAssists.json
 ```
 
-（`wc -c /n/HarmonyProjects/测试/backup2026-10-22/keyboardAssists.json` = 2578；`nl -ba ... | tail -12` 显示末行为 194 行 `]`。）
+（`wc -c <workspace>/测试/backup2026-10-22/keyboardAssists.json` = 2578；`nl -ba ... | tail -12` 显示末行为 194 行 `]`。）
 
 ### 8.2 python 读结构（输出写进文件再读）
 
 命令：
 
 ```bash
-cd /n/HarmonyProjects && PYTHONIOENCODING=utf-8 python -c "
+cd <workspace> && PYTHONIOENCODING=utf-8 python -c "
 import json
 d=json.load(open('测试/backup2026-10-22/keyboardAssists.json',encoding='utf-8'))
 print('count',len(d))
@@ -1580,7 +1580,7 @@ serialNos [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
 命令（写进 `tmp/kb_compare.out` 再 `cat`）：
 
 ```bash
-cd /n/HarmonyProjects && PYTHONIOENCODING=utf-8 python -c "
+cd <workspace> && PYTHONIOENCODING=utf-8 python -c "
 import json
 a=json.load(open('legado-with-MD3/app/src/main/assets/defaultData/keyboardAssists.json',encoding='utf-8'))
 s=json.load(open('测试/backup2026-10-22/keyboardAssists.json',encoding='utf-8'))
@@ -1674,7 +1674,7 @@ cat tmp/kb_compare.out
 命令（写进 `tmp/kb_valuecmp.out` 再 `cat`）：
 
 ```bash
-cd /n/HarmonyProjects && PYTHONIOENCODING=utf-8 python -c "
+cd <workspace> && PYTHONIOENCODING=utf-8 python -c "
 import json
 a=json.load(open('legado-with-MD3/app/src/main/assets/defaultData/keyboardAssists.json',encoding='utf-8'))
 s=json.load(open('测试/backup2026-10-22/keyboardAssists.json',encoding='utf-8'))
@@ -1734,7 +1734,7 @@ cat tmp/kb_valuecmp.out
    160	    "serialNo": 31
 ```
 
-样本 `/n/HarmonyProjects/测试/backup2026-10-22/keyboardAssists.json:189-192`（命令 `nl -ba ... | tail -12` 与 `grep -n -A6 -B2 'useWebView' ...`）：
+样本 `<workspace>/测试/backup2026-10-22/keyboardAssists.json:189-192`（命令 `nl -ba ... | tail -12` 与 `grep -n -A6 -B2 'useWebView' ...`）：
 
 ```
    189	    "key": "useWebView",
@@ -1743,7 +1743,7 @@ cat tmp/kb_valuecmp.out
    192	    "value": "{'webView': true}"
 ```
 
-`grep -n -A6 -B2 'useWebView' /n/HarmonyProjects/测试/backup2026-10-22/keyboardAssists.json` 输出：
+`grep -n -A6 -B2 'useWebView' <workspace>/测试/backup2026-10-22/keyboardAssists.json` 输出：
 
 ```
 187-  },
@@ -1760,7 +1760,7 @@ cat tmp/kb_valuecmp.out
 
 ## 第 9 步：文档里怎么记的（原文并列，不判谁对）
 
-以下命令与行号均在本地仓库 `/n/HarmonyProjects/legado-with-md3-harmonyos` 下取。
+以下命令与行号均在本地仓库 `<workspace>/legado-with-md3-harmonyos` 下取。
 
 ### 9.1 `docs/parity/KEYWORDS.md:48` 与 `:179`
 
@@ -1851,13 +1851,13 @@ cat tmp/kb_valuecmp.out
 `docs/history/migration-snapshots/MIGRATION-2026-10-23-before-P1-visual.md:204`：
 
 ```
-`D:/Backup/Downloads/backup2026-10-22.zip` 已再次只读检查：21 个根 JSON/XML 条目，压缩总量约 3.05 MB，解压 18,766,610 字节；ZIP CRC 全部通过，无版本 manifest。只读取结构和字段名，没有提取用户数据或执行规则脚本。主要条目：`bookshelf.json` 658 本、`bookmark.json` 344 条、`bookGroup.json` 28 组、`bookSource.json` 904 个书源、`rssSources.json` 28 个 RSS 源、`replaceRule.json` 40 条、`readRecord.json` 575 条、`readRecordDetail.json` 313 条、`readRecordSession.json` 39,376 条、`searchHistory.json` 737 条、`txtTocRule.json` 40 条、`dictRule.json` 28 条、`readConfig.json` 12 套、`themeConfig.json` 8 项、`keyboardAssists.json` 32 项，以及 TTS/首页配置和 `config.xml`。`servers.json` 无法按 JSON 解析，迁移时应跳过并单独报告。书源字段含请求头、登录脚本与规则；阅读历史含设备标识/时长，均属于敏感数据。
+`<本地备份目录>/backup2026-10-22.zip` 已再次只读检查：21 个根 JSON/XML 条目，压缩总量约 3.05 MB，解压 18,766,610 字节；ZIP CRC 全部通过，无版本 manifest。只读取结构和字段名，没有提取用户数据或执行规则脚本。主要条目：`bookshelf.json` 658 本、`bookmark.json` 344 条、`bookGroup.json` 28 组、`bookSource.json` 904 个书源、`rssSources.json` 28 个 RSS 源、`replaceRule.json` 40 条、`readRecord.json` 575 条、`readRecordDetail.json` 313 条、`readRecordSession.json` 39,376 条、`searchHistory.json` 737 条、`txtTocRule.json` 40 条、`dictRule.json` 28 条、`readConfig.json` 12 套、`themeConfig.json` 8 项、`keyboardAssists.json` 32 项，以及 TTS/首页配置和 `config.xml`。`servers.json` 无法按 JSON 解析，迁移时应跳过并单独报告。书源字段含请求头、登录脚本与规则；阅读历史含设备标识/时长，均属于敏感数据。
 ```
 
 `docs/history/migration-snapshots/MIGRATION-2026-10-24-before-modular.md:258`：
 
 ```
-`D:/Backup/Downloads/backup2026-10-22.zip` 已再次只读检查：21 个根 JSON/XML 条目，压缩总量约 3.05 MB，解压 18,766,610 字节；ZIP CRC 全部通过，无版本 manifest。只读取结构和字段名，没有提取用户数据或执行规则脚本。主要条目：`bookshelf.json` 658 本、`bookmark.json` 344 条、`bookGroup.json` 28 组、`bookSource.json` 904 个书源、`rssSources.json` 28 个 RSS 源、`replaceRule.json` 40 条、`readRecord.json` 575 条、`readRecordDetail.json` 313 条、`readRecordSession.json` 39,376 条、`searchHistory.json` 737 条、`txtTocRule.json` 40 条、`dictRule.json` 28 条、`readConfig.json` 12 套、`themeConfig.json` 8 项、`keyboardAssists.json` 32 项，以及 TTS/首页配置和 `config.xml`。`servers.json` 无法按 JSON 解析，迁移时应跳过并单独报告。书源字段含请求头、登录脚本与规则；阅读历史含设备标识/时长，均属于敏感数据。
+`<本地备份目录>/backup2026-10-22.zip` 已再次只读检查：21 个根 JSON/XML 条目，压缩总量约 3.05 MB，解压 18,766,610 字节；ZIP CRC 全部通过，无版本 manifest。只读取结构和字段名，没有提取用户数据或执行规则脚本。主要条目：`bookshelf.json` 658 本、`bookmark.json` 344 条、`bookGroup.json` 28 组、`bookSource.json` 904 个书源、`rssSources.json` 28 个 RSS 源、`replaceRule.json` 40 条、`readRecord.json` 575 条、`readRecordDetail.json` 313 条、`readRecordSession.json` 39,376 条、`searchHistory.json` 737 条、`txtTocRule.json` 40 条、`dictRule.json` 28 条、`readConfig.json` 12 套、`themeConfig.json` 8 项、`keyboardAssists.json` 32 项，以及 TTS/首页配置和 `config.xml`。`servers.json` 无法按 JSON 解析，迁移时应跳过并单独报告。书源字段含请求头、登录脚本与规则；阅读历史含设备标识/时长，均属于敏感数据。
 ```
 
 ### 9.6 两个小问题（只给事实）
@@ -1916,8 +1916,8 @@ ZIP-THEME.md
 
 逐条列（查什么 / 用了哪条命令 / 报了什么 / 后来怎么绕的或没绕）：
 
-1. **查什么**：探测能否在默认终端里跑任务给的 bash 命令。**命令**：`shell` 工具里 `bash -c "echo BASH_OK; uname -a; pwd; ls -d /n/HarmonyProjects/legado-with-MD3 ..."`。**报了什么**：`bash: 无法将 'bash' 项识别为 cmdlet、函数、脚本文件或可运行程序的名称...`（GBK 控制台显示乱码，退出码 1）。**怎么绕的**：改用 `ops_bash`（返回 `OPS_BASH_OK` / `MSYS_NT-10.0-26200 ... Msys`），后续第 0–9 步所有命令都在该环境执行；`shell` 路径不再使用。
-2. **查什么**：目标产出文件在写之前是否已存在。**命令**：`ls -l /n/HarmonyProjects/tmp/keyboardassists-evidence.md 2>&1`（附在一条 `ops_bash` 命令末尾）。**报了什么**：`ls: cannot access '/n/HarmonyProjects/tmp/keyboardassists-evidence.md': No such file or directory`，该次调用被标 `[EXIT_CODE; effects: unknown; retry: after-input-change]` / `[exit code: 2]`。**怎么绕的**：未绕；`ls` 对不存在文件返回 2 是预期结果，随后用 `write` 新建该文件（该命令与结论无关，不影响其它输出）。
+1. **查什么**：探测能否在默认终端里跑任务给的 bash 命令。**命令**：`shell` 工具里 `bash -c "echo BASH_OK; uname -a; pwd; ls -d <workspace>/legado-with-MD3 ..."`。**报了什么**：`bash: 无法将 'bash' 项识别为 cmdlet、函数、脚本文件或可运行程序的名称...`（GBK 控制台显示乱码，退出码 1）。**怎么绕的**：改用 `ops_bash`（返回 `OPS_BASH_OK` / `MSYS_NT-10.0-26200 ... Msys`），后续第 0–9 步所有命令都在该环境执行；`shell` 路径不再使用。
+2. **查什么**：目标产出文件在写之前是否已存在。**命令**：`ls -l <workspace>/tmp/keyboardassists-evidence.md 2>&1`（附在一条 `ops_bash` 命令末尾）。**报了什么**：`ls: cannot access '<workspace>/tmp/keyboardassists-evidence.md': No such file or directory`，该次调用被标 `[EXIT_CODE; effects: unknown; retry: after-input-change]` / `[exit code: 2]`。**怎么绕的**：未绕；`ls` 对不存在文件返回 2 是预期结果，随后用 `write` 新建该文件（该命令与结论无关，不影响其它输出）。
 3. **查什么**：第 1 步逐词 `keyboardAssists` 命中数（结果自相矛盾：实测 9，提示词「已知」写 8）。**命令**：`grep -rl --include=*.kt -E 'keyboardAssists' . | wc -l`（得 9）；补跑 `grep -rl --include=*.kt -E 'keyboardAssists' app/src/main/java | sort`、`comm -13 <(...) <(...)`、`grep -rn --include=*.kt -E 'keyboardAssists' . | grep -v 'app/src/main/java/'`。**报了什么**：全仓 9、main 口径 8，差集为 `./app/src/test/java/io/legado/app/help/DefaultAssetPathsTest.kt`（3 行命中，见 1.1）。**怎么绕的**：把两个口径的清单与差集全部贴进 1.1，并在 1.1 写明已知 8 对应 `app/src/main/java` 口径；未改动任何仓库文件。
 4. **查什么**：第 8 步样本与资产的结构差异（结果自相矛盾：资产 `fields ['key','serialNo','value']` / `types [None]`，样本 `fields ['key','serialNo','type','value']` / `types [0]`；`serialNo 31` 的 value 两边字面不同）。**命令**：`PYTHONIOENCODING=utf-8 python -c ... > tmp/kb_sample.out 2>&1`、`> tmp/kb_valuecmp.out 2>&1` 再 `cat`；`nl -ba ... | tail -12`；`grep -n -A6 -B2 'useWebView' ...`。**报了什么**：8.2、8.5 的两组输出与两边 JSON 原文。**怎么绕的**：把两边结构与 `serialNo 31` 的原文并列贴出（8.2、8.5），不做取舍；提示词「已知」写「type 全部缺省为 0」，实测资产 JSON 无 `type` 字段、样本有 `type` 且值 0，两边并列在 8.2。
 5. **查什么**：第 2 步「有没有界面」命令 1、第 7 步口径 `键盘辅助`、第 9.5 步 `MIGRATION-2026-10-22.md` 之外的快照等是否还有其它 `keyboardAssists` 命中。**命令**：`grep -rn -i 'keyboardassist' app/src/main/java/io/legado/app/ui/ | head -50`（空）、`grep -rn '键盘辅助' --include=*.ets entry/src/main/ets`（空）、`grep -rn -e '键盘' -e '键位' -e '快捷键' --include=*.ets entry/src/main/ets | head -40`（1 行，见 7.5）。**报了什么**：零命中两处、1 行命中一处。**怎么绕的**：零命中按「输出为空（无行）」原样记录，不补内容；1 行命中贴上下文。
@@ -1929,7 +1929,7 @@ ZIP-THEME.md
 
 ## 附：全文禁用词自查（完成态第 12 条）
 
-按任务第 12 条，在 `/n/HarmonyProjects` 下跑了那条带七个 `-e` 词面参数的 `grep -n` 自查命令；另把任务禁用词清单里其余 4 个词面也加入跑了一次，两次结果的差只在后加的 4 个词面上，它们在全文检索里零命中。下面把全部命中行按「所在节 + 出处」逐条合并列出；「性质」列只写出处、不复述词面（复述会在本报告里生成新的命中行）。行号以各小节已贴的 `文件:行` 为准。
+按任务第 12 条，在 `<workspace>` 下跑了那条带七个 `-e` 词面参数的 `grep -n` 自查命令；另把任务禁用词清单里其余 4 个词面也加入跑了一次，两次结果的差只在后加的 4 个词面上，它们在全文检索里零命中。下面把全部命中行按「所在节 + 出处」逐条合并列出；「性质」列只写出处、不复述词面（复述会在本报告里生成新的命中行）。行号以各小节已贴的 `文件:行` 为准。
 
 | 所在节 | 命中处的出处 | 性质 |
 | --- | --- | --- |

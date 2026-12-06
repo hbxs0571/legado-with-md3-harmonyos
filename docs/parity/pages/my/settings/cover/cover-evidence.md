@@ -3,14 +3,14 @@
 - 性质：只出材料，不下结论；不写状态或对齐类判断词。
 - 查不到的统一写「未查到」，不猜、不补。
 - 每条材料带「文件:行」；`文件` 在各块开头给出绝对路径缩写表，正文用「简称:行」。
-- 本次只写 `N:\HarmonyProjects\tmp\cover-evidence.md`，仓库内任何文件未改动，未 git add / commit。
-- 上游检索根：`<上游根>` = `N:\HarmonyProjects\legado-with-MD3`（含 `app/src/main/java` 的那一级，不含 `app/`）。
+- 本次只写 `<workspace>\tmp\cover-evidence.md`，仓库内任何文件未改动，未 git add / commit。
+- 上游检索根：`<上游根>` = `<workspace>\legado-with-MD3`（含 `app/src/main/java` 的那一级，不含 `app/`）。
 - 上游源码前缀：`app/src/main/java/io/legado/app/…`；本地源码前缀：`legado-with-md3-harmonyos/entry/src/main/ets/…`。
 - 行号体系：按 `Get-Content` / `nl` 逐行编号（1 起），含空行。Windows 文件系统大小写不敏感，大小写不同的词（如 `CoverRule` 与 `coverRule`）会命中同一批文件。
 
 ## 开工状态（git log -1 / git status --short）
 
-上游 `N:\HarmonyProjects\legado-with-MD3`：
+上游 `<workspace>\legado-with-MD3`：
 
 ```
 commit bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9
@@ -20,7 +20,7 @@ Date:   Mon Oct 26 03:27:51 2026 +0800
 ```
 `git status --short`：无输出（工作区干净）。
 
-本地 `N:\HarmonyProjects\legado-with-md3-harmonyos`：
+本地 `<workspace>\legado-with-md3-harmonyos`：
 
 ```
 commit c17a6d33f9c4b08a2fba939fd5b86c7cea5a60e9
@@ -36,7 +36,7 @@ Date:   Wed Nov 4 22:52:29 2026 +0800
 
 ### 口径与方法
 
-- `docs/parity/KEYWORDS.md:65` 位于**本地仓** `N:\HarmonyProjects\legado-with-md3-harmonyos\docs\parity\KEYWORDS.md`（上游仓内 `KEYWORDS.md` 未查到）。该行内容：
+- `docs/parity/KEYWORDS.md:65` 位于**本地仓** `<workspace>\legado-with-md3-harmonyos\docs\parity\KEYWORDS.md`（上游仓内 `KEYWORDS.md` 未查到）。该行内容：
   `| coverConfig | backupIgnoreCoverConfig\|"coverConfig" | 3 | backupIgnoreCoverConfig | coverConfig |`
 - 该关键词为 ERE（用 `grep -rlE`；用 BRE `\|` 写法命中 0）。
 - 逐词实测命令：`grep -rl --include=*.kt <词> . | wc -l`，在 `<上游根>` 下执行（`.` 覆盖 `app/src/main/java` 与 `app/src/test/java`）。
@@ -193,9 +193,9 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 # 取证块 1：设置页 CoverConfigScreen.kt
 
-- 主文件绝对路径：`N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigScreen.kt`（全文 373 行）
+- 主文件绝对路径：`<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigScreen.kt`（全文 373 行）
 - 本材料内所有形如 `CoverConfigScreen.kt:96-103` 的行号，均指上述主文件；其余文件均写出完整绝对路径或带目录前缀的文件名。
-- 取证方式：主文件按行全文读取；辅助文件 `CoverConfigContract.kt`、`CoverConfigViewModel.kt`、`CoverConfig.kt`、`CoverAlbumContract.kt`（同目录）全文读取；另读取 `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt` 与 `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\SplicedColumnGroup.kt` 用于确认字段名与 title 参数；字面文本取自 `res\values\strings.xml`（英文名）与 `res\values-zh-rCN\strings.xml`（中文名）。
+- 取证方式：主文件按行全文读取；辅助文件 `CoverConfigContract.kt`、`CoverConfigViewModel.kt`、`CoverConfig.kt`、`CoverAlbumContract.kt`（同目录）全文读取；另读取 `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt` 与 `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\SplicedColumnGroup.kt` 用于确认字段名与 title 参数；字面文本取自 `res\values\strings.xml`（英文名）与 `res\values-zh-rCN\strings.xml`（中文名）。
 - 全程只读，仓库内文件未作任何改动。
 
 ---
@@ -274,7 +274,7 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 ### 组件定义（用于判定 title 缺省行为）
 
-文件：`N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\SplicedColumnGroup.kt`
+文件：`<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\SplicedColumnGroup.kt`
 
 - `SplicedColumnGroup.kt:42-46`：`fun SplicedColumnGroup(modifier: Modifier = Modifier, title: String = "", items: @Composable ColumnScope.() -> Unit)` —— `title` 默认空串 `""`。
 - `SplicedColumnGroup.kt:82`：`if (title.isNotEmpty()) {`
@@ -286,7 +286,7 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 ## 三、R.string 字面文本对照（标题 / 分组标题 / 描述 / 下拉项）
 
-英文字面文本取自 `N:\HarmonyProjects\legado-with-MD3\app\src\main\res\values\strings.xml`；中文字面文本取自 `N:\HarmonyProjects\legado-with-MD3\app\src\main\res\values-zh-rCN\strings.xml`。列出主文件 `stringResource(...)` 涉及的全部资源名。
+英文字面文本取自 `<workspace>\legado-with-MD3\app\src\main\res\values\strings.xml`；中文字面文本取自 `<workspace>\legado-with-MD3\app\src\main\res\values-zh-rCN\strings.xml`。列出主文件 `stringResource(...)` 涉及的全部资源名。
 
 | 资源名 | 用途（主文件行） | 英文（values/strings.xml:行） | 中文（values-zh-rCN/strings.xml:行） |
 | --- | --- | --- | --- |
@@ -330,7 +330,7 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 - `CoverConfigContract.kt:7-12`：`data class CoverConfigUiState(val settings: CoverSettings = CoverSettings(), val albumSelection: CoverAlbumSelectionUiState = ..., val activeSheet: CoverConfigSheet? = null, val rule: CoverRuleUiState = ...)`。
 - `CoverConfigScreen.kt:70`：`val settings = state.settings`；`CoverConfigScreen.kt:71-73`：`val albumState = state.albumSelection` / `val selectedAlbum = albumState.albums.firstOrNull { it.id == albumState.selectedAlbumId }`。
-- `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt:3-26`：`data class CoverSettings(` 字段逐条：`loadOnlyOnWifi: Boolean = false`(4)、`useDefaultCover: Boolean = false`(5)、`restrictCoverRatio: Boolean = true`(10)、`showShadow: Boolean = false`(11)、`showStroke: Boolean = true`(12)、`useDefaultColor: Boolean = true`(13)、`textColor: Int = -16777216`(14)、`shadowColor: Int = -16777216`(15)、`showName: Boolean = true`(16)、`showAuthor: Boolean = true`(17)、`textColorDark: Int = -1`(18)、`shadowColorDark: Int = -1`(19)、`showNameDark: Boolean = true`(20)、`showAuthorDark: Boolean = true`(21)、`infoOrientation: String = "0"`(22)、`exploreFilterState: Int = 0`(23)、`defaultCover: String = ""`(24)、`defaultCoverDark: String = ""`(25)。
+- `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt:3-26`：`data class CoverSettings(` 字段逐条：`loadOnlyOnWifi: Boolean = false`(4)、`useDefaultCover: Boolean = false`(5)、`restrictCoverRatio: Boolean = true`(10)、`showShadow: Boolean = false`(11)、`showStroke: Boolean = true`(12)、`useDefaultColor: Boolean = true`(13)、`textColor: Int = -16777216`(14)、`shadowColor: Int = -16777216`(15)、`showName: Boolean = true`(16)、`showAuthor: Boolean = true`(17)、`textColorDark: Int = -1`(18)、`shadowColorDark: Int = -1`(19)、`showNameDark: Boolean = true`(20)、`showAuthorDark: Boolean = true`(21)、`infoOrientation: String = "0"`(22)、`exploreFilterState: Int = 0`(23)、`defaultCover: String = ""`(24)、`defaultCoverDark: String = ""`(25)。
 - `CoverConfigViewModel.kt:53-113`：`onIntent`；`CoverConfigViewModel.kt:55-86` 的 `updateSettings { it.copy(...) }` 逐条对应字段：`loadOnlyOnWifi`(56)、`useDefaultCover`(58)、`restrictCoverRatio`(60)、`showShadow`(62)、`showStroke`(64)、`useDefaultColor`(66)、`infoOrientation`(68)、`exploreFilterState`(70)、`showName`(72)、`showAuthor`(74)、`showNameDark`(76)、`showAuthorDark`(78)、`textColor`(80)、`shadowColor`(82)、`textColorDark`(84)、`shadowColorDark`(86)；`CoverConfigViewModel.kt:115-117`：`private fun updateSettings(transform: (CoverSettings) -> CoverSettings) { viewModelScope.launch { settingsGateway.update(transform) } }`。
 - `CoverConfigContract.kt:34-59`：`CoverConfigIntent` 全部子类；`CoverConfigContract.kt:21-25`：`CoverConfigSheet`（`Rule` / `Album` / `Color(field)`）；`CoverConfigContract.kt:27-32`：`enum class CoverColorField { Text, Shadow, TextDark, ShadowDark }`。
 - `CoverConfig.kt:6-26`：`@Deprecated("使用 CoverSettingsGateway.currentSettings") object CoverConfig`，为旧字段包装：`loadCoverOnlyWifi → settings.loadOnlyOnWifi`(9)、`useDefaultCover`(10)、`coverShowShadow → settings.showShadow`(11)、`coverShowStroke`(12)、`coverDefaultColor → settings.useDefaultColor`(13)、`defaultCover`(14)、`coverTextColor → settings.textColor`(15)、`coverShadowColor`(16)、`coverShowName`(17)、`coverShowAuthor`(18)、`defaultCoverDark`(19)、`coverTextColorN → settings.textColorDark`(20)、`coverShadowColorN`(21)、`coverShowNameN`(22)、`coverShowAuthorN`(23)、`coverInfoOrientation`(24)、`exploreFilterState`(25)。
@@ -371,37 +371,37 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 # 取证块 2：封面相册（封面图集）
 
-取证范围：上游仓库 `N:\HarmonyProjects\legado-with-MD3`，只读检索与读取。行号按含空行的总行数计（与任务给出的 164/449/169/508/25 行一致）。本文只陈述代码文本里写出的内容。
+取证范围：上游仓库 `<workspace>\legado-with-MD3`，只读检索与读取。行号按含空行的总行数计（与任务给出的 164/449/169/508/25 行一致）。本文只陈述代码文本里写出的内容。
 
 ## 0. 路径缩写表（正文中 `简称:行` 均指下表绝对路径文件的对应行）
 
 | 简称 | 绝对路径 |
 | --- | --- |
-| `CoverAlbum.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\CoverAlbum.kt` |
-| `CoverAlbumSelectSheet.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumSelectSheet.kt` |
-| `CoverAlbumManageScreen.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumManageScreen.kt` |
-| `CoverAlbumManageViewModel.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumManageViewModel.kt` |
-| `CoverAlbumRepository.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\data\repository\CoverAlbumRepository.kt` |
-| `CoverAlbumGateway.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\gateway\CoverAlbumGateway.kt` |
-| `CoverAlbumUseCase.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\usecase\CoverAlbumUseCase.kt` |
-| `CoverAlbumContract.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumContract.kt` |
-| `LocalPreferences.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\data\local\preferences\LocalPreferences.kt` |
-| `SettingsRepository.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\data\repository\SettingsRepository.kt` |
-| `PreferKey.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\constant\PreferKey.kt` |
-| `AppConfig.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\help\config\AppConfig.kt` |
-| `AppConfigStore.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\help\config\AppConfigStore.kt` |
-| `CoverSettings.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt` |
-| `CoverConfigContract.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigContract.kt` |
-| `CoverConfigViewModel.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigViewModel.kt` |
-| `CoverConfigScreen.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigScreen.kt` |
-| `appModule.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\di\appModule.kt` |
-| `BookCover.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\model\BookCover.kt` |
-| `CoilBookCover.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\CoilBookCover.kt` |
-| `PlayerThemeOverride.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\book\readaloud\player\PlayerThemeOverride.kt` |
-| `BookInfoScreen.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\book\info\BookInfoScreen.kt` |
-| `ThemePackageManager.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\help\config\ThemePackageManager.kt` |
-| `ThemeExportData.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\ThemeExportData.kt` |
-| `MainNavGraph.kt` | `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\main\MainNavGraph.kt` |
+| `CoverAlbum.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\CoverAlbum.kt` |
+| `CoverAlbumSelectSheet.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumSelectSheet.kt` |
+| `CoverAlbumManageScreen.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumManageScreen.kt` |
+| `CoverAlbumManageViewModel.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumManageViewModel.kt` |
+| `CoverAlbumRepository.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\data\repository\CoverAlbumRepository.kt` |
+| `CoverAlbumGateway.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\gateway\CoverAlbumGateway.kt` |
+| `CoverAlbumUseCase.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\usecase\CoverAlbumUseCase.kt` |
+| `CoverAlbumContract.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverAlbumContract.kt` |
+| `LocalPreferences.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\data\local\preferences\LocalPreferences.kt` |
+| `SettingsRepository.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\data\repository\SettingsRepository.kt` |
+| `PreferKey.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\constant\PreferKey.kt` |
+| `AppConfig.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\help\config\AppConfig.kt` |
+| `AppConfigStore.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\help\config\AppConfigStore.kt` |
+| `CoverSettings.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt` |
+| `CoverConfigContract.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigContract.kt` |
+| `CoverConfigViewModel.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigViewModel.kt` |
+| `CoverConfigScreen.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\config\coverConfig\CoverConfigScreen.kt` |
+| `appModule.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\di\appModule.kt` |
+| `BookCover.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\model\BookCover.kt` |
+| `CoilBookCover.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\CoilBookCover.kt` |
+| `PlayerThemeOverride.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\book\readaloud\player\PlayerThemeOverride.kt` |
+| `BookInfoScreen.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\book\info\BookInfoScreen.kt` |
+| `ThemePackageManager.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\help\config\ThemePackageManager.kt` |
+| `ThemeExportData.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\ThemeExportData.kt` |
+| `MainNavGraph.kt` | `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\main\MainNavGraph.kt` |
 
 ## 1. 相册数据存储位置（绝对路径约定、文件名、目录拼接）
 
@@ -648,8 +648,8 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 # 取证块 3：封面规则 — 代码事实清单
 
 - 本清单只陈述代码里写了什么。每条事实后附「文件:行」。查不到的写「未查到」。
-- 路径根（下称 `JAVA`）：`N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\`
-- assets 根：`N:\HarmonyProjects\legado-with-MD3\app\src\main\assets\`
+- 路径根（下称 `JAVA`）：`<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\`
+- assets 根：`<workspace>\legado-with-MD3\app\src\main\assets\`
 - 正文里 `xxx/yyy.kt:NNN` 的 `xxx/yyy.kt` 均相对 `JAVA`，与 `JAVA + xxx/yyy.kt` 等价；涉及具体文件落点时另给绝对路径。
 - 两个主文件：`JAVA + ui/config/coverConfig/CoverRuleConfigSheet.kt`（83 行）、`JAVA + model/BookCover.kt`（306 行）。
 
@@ -714,7 +714,7 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 ### 2.4 默认规则文件
 - `help/DefaultData.kt:88-94` `val coverRule: BookCover.CoverRule by lazy { val json = String(appCtx.assets.open("defaultData/coverRule.json").readBytes()); GSON.fromJsonObject<BookCover.CoverRule>(json).getOrThrow() }`（`:90` `assets.open("defaultData/coverRule.json")`，`:93` `GSON.fromJsonObject<BookCover.CoverRule>(json).getOrThrow()`）。
-- 绝对路径：`N:\HarmonyProjects\legado-with-MD3\app\src\main\assets\defaultData\coverRule.json`。
+- 绝对路径：`<workspace>\legado-with-MD3\app\src\main\assets\defaultData\coverRule.json`。
 - 内容 `assets/defaultData/coverRule.json:1-5`：`:2` `"enable": true,`；`:3` `"searchUrl": "data:;base64,{{java.base64Encode(key)}},{\"type\":\"lyc\"}"`；`:4` `"coverRule":` 值为 `@js:` 脚本（`java.hexDecodeToString(result)` 取 key；`ajaxAll` 请求 `https://pre-api.tuishujun.com/api/searchBook` 与 `http://m.ypshuo.com/api/novel/search`；jsonpath `$.data.data[*]`；书名/作者匹配后 `return char.cover` 或 `char.novel_img`；无匹配 `return ''`）。
 
 ### 2.5 读写位置汇总
@@ -897,16 +897,16 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 - 行号体系：按 `Get-Content` 逐行编号（1 起），四文件末尾均有换行符；按 LF 切分会多出 1 个空尾段，故 split 段数分别为 699 / 139 / 48 / 327，最后一段为空。
 - 四文件实际行数：`CoilBookCover.kt` 698 行、`BookshelfCover.kt` 138 行、`CoverBlurBackdrop.kt` 47 行、`CoverImageView.kt` 326 行。
 - 配置字段来源文件（绝对路径）：
-  - `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt`（26 行，data class 字段集中定义）
-  - `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\help\config\AppConfig.kt`（存在）
-  - `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\constant\PreferKey.kt`（存在，用户给定路径 `help\config\PreferKey.kt` 未查到）
+  - `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt`（26 行，data class 字段集中定义）
+  - `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\help\config\AppConfig.kt`（存在）
+  - `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\constant\PreferKey.kt`（存在，用户给定路径 `help\config\PreferKey.kt` 未查到）
 - 取用方式：`CoilBookCover.kt` 经 `LocalAppUiConfiguration.current.cover`（类型为 `CoverSettings`）；`CoverImageView.kt` 经 `CoverSettingsGateway.currentSettings` 与 `AppShellSettingsGateway.currentSettings.themeMode`。
 
 为缩短每条行号，以下简写对应绝对路径：
-- `CoilBookCover.kt` = `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\CoilBookCover.kt`
-- `BookshelfCover.kt` = `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\BookshelfCover.kt`
-- `CoverBlurBackdrop.kt` = `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\CoverBlurBackdrop.kt`
-- `CoverImageView.kt` = `N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\image\CoverImageView.kt`
+- `CoilBookCover.kt` = `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\CoilBookCover.kt`
+- `BookshelfCover.kt` = `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\BookshelfCover.kt`
+- `CoverBlurBackdrop.kt` = `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\components\image\cover\CoverBlurBackdrop.kt`
+- `CoverImageView.kt` = `<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\ui\widget\image\CoverImageView.kt`
 
 ---
 
@@ -1129,7 +1129,7 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 
 ## E. 附：配置字段定义位置（CoverSettings.kt）
 
-`N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt`
+`<workspace>\legado-with-MD3\app\src\main\java\io\legado\app\domain\model\settings\CoverSettings.kt`
 - `loadOnlyOnWifi` `:4`；`useDefaultCover` `:5`；`restrictCoverRatio` `:10`；`showShadow` `:11`；`showStroke` `:12`；`useDefaultColor` `:13`；`textColor` `:14`；`shadowColor` `:15`；`showName` `:16`；`showAuthor` `:17`；`textColorDark` `:18`；`shadowColorDark` `:19`；`showNameDark` `:20`；`showAuthorDark` `:21`；`infoOrientation` `:22`（默认 `"0"`）；`exploreFilterState` `:23`；`defaultCover` `:24`；`defaultCoverDark` `:25`。
 
 
@@ -1147,7 +1147,7 @@ app/src/test/java/io/legado/app/ui/widget/components/menuItem/RoundDropdownMenuL
 - `CoverConfigViewModel.kt` = `app/src/main/java/io/legado/app/ui/config/coverConfig/CoverConfigViewModel.kt`
 - `CoilBookCover.kt` = `app/src/main/java/io/legado/app/ui/widget/components/image/cover/CoilBookCover.kt`
 - `CoverImageView.kt` = `app/src/main/java/io/legado/app/ui/widget/image/CoverImageView.kt`
-- 样本 `config.xml` = `N:\HarmonyProjects\测试\backup2026-10-22\config.xml`（381 行，20132 字节）
+- 样本 `config.xml` = `<workspace>\测试\backup2026-10-22\config.xml`（381 行，20132 字节）
 
 ### 5.1 CoverSettings.kt 的 18 个字段（名字 / 类型 / 默认值 / 注释）
 
@@ -1237,7 +1237,7 @@ BackupConfig.kt:410  PreferKey.coverInfoOrientation  → "coverInfoOrientation"
 
 ### 5.5 样本 `config.xml` 里这些键
 
-样本 `N:\HarmonyProjects\测试\backup2026-10-22\config.xml`（381 行）。逐键 `grep -n 'name="<键>"'`：
+样本 `<workspace>\测试\backup2026-10-22\config.xml`（381 行）。逐键 `grep -n 'name="<键>"'`：
 
 14 个 coverPrefKeys 键**全部命中**：
 ```
@@ -1383,7 +1383,7 @@ config.xml:252  <string name="coverInfoOrientation">0</string>
 
 ## 块 6：本地现状（HarmonyOS ArkTS 端）
 
-路径缩写（本块，前缀 `N:\HarmonyProjects\legado-with-md3-harmonyos\entry\src\main\ets\`）：
+路径缩写（本块，前缀 `<workspace>\legado-with-md3-harmonyos\entry\src\main\ets\`）：
 - `BookCover.ets` = `…\components\BookCover.ets`（254 行）
 - `CoverTextLayout.ets` = `…\components\CoverTextLayout.ets`（173 行）
 - `CoverSettingsRepository.ets` = `…\data\CoverSettingsRepository.ets`（168 行）

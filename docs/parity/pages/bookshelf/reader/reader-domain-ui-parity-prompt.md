@@ -12,8 +12,8 @@
 
 ## 起点
 
-- 仓库：`N:/HarmonyProjects/legado-with-md3-harmonyos`，基线分支 `main`。
-- 上游对照工程：`N:/HarmonyProjects/legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。本任务书里所有「上游 `xxx.kt:N`」都相对于这个前缀。
+- 仓库：`<workspace>/legado-with-md3-harmonyos`，基线分支 `main`。
+- 上游对照工程：`<workspace>/legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。本任务书里所有「上游 `xxx.kt:N`」都相对于这个前缀。
 - API 基线：`build-profile.json5` 的 `compatibleSdkVersion` 与 `targetSdkVersion` 都是 `6.0.0(20)`。
 - 设备：模拟器 `127.0.0.1:5555`（Mate 90 Pro，1280×2832，密度 3.5，视口 365×809vp）。
 - 本任务涉及的三个文件（行号是开工时的实测值，随改动会漂，**每次动手前先 grep 现查**）：
@@ -305,7 +305,7 @@ return { angle: 180, colors: [[clear, 0.0], [opaque, 1.0]] };
 
 ## 批 2：顶栏
 
-批 1 改完颜色后，这一批改的是顶栏的形状与内容。上游 `MenuTitleBar` 在 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/ReadBookMenuBarTitle.kt:82`。
+批 1 改完颜色后，这一批改的是顶栏的形状与内容。上游 `MenuTitleBar` 在 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/ReadBookMenuBarTitle.kt:82`。
 
 ### 2.1 书名行数：1 → 2
 
@@ -457,7 +457,7 @@ private readerTitleCapsuleBorder(): BorderOptions {
 
 ## 批 3：底栏
 
-上游底栏在 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/ReadBookMenuBarBottom.kt:53` `MenuBottomBar`（461 行）。本地对应 `entry/src/main/ets/pages/ReaderPage.ets:7120-7236` 那段 `Column` 加 `struct ReaderBottomAction`（`:7782`）。
+上游底栏在 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/ReadBookMenuBarBottom.kt:53` `MenuBottomBar`（461 行）。本地对应 `entry/src/main/ets/pages/ReaderPage.ets:7120-7236` 那段 `Column` 加 `struct ReaderBottomAction`（`:7782`）。
 
 ### 3.1 按钮尺寸跟随玻璃开关
 
@@ -597,7 +597,7 @@ private static readonly BOTTOM_ACTION_PADDING: number = 21;
 
 ## 批 4：更多操作面板
 
-上游 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/sheet/ReaderMoreActionsSheet.kt`（473 行）`ReaderMoreActionsSheet` `:78`，格子原语在 `ui/widget/components/reader/ReaderMenuActionSquare.kt`（86 行）。本地对应 `ReaderPage.ets` 的 `READER_MORE_ACTIONS` `:85-109`、`getVisibleMoreActions()` `:3867`、`selectMoreAction()` `:3947`、溢出面板 `:7418-7488`、配置面板 `moreActionConfigurationSheet()` `:4017` 与 `moreActionConfigRow()` `:3913`。
+上游 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/sheet/ReaderMoreActionsSheet.kt`（473 行）`ReaderMoreActionsSheet` `:78`，格子原语在 `ui/widget/components/reader/ReaderMenuActionSquare.kt`（86 行）。本地对应 `ReaderPage.ets` 的 `READER_MORE_ACTIONS` `:85-109`、`getVisibleMoreActions()` `:3867`、`selectMoreAction()` `:3947`、溢出面板 `:7418-7488`、配置面板 `moreActionConfigurationSheet()` `:4017` 与 `moreActionConfigRow()` `:3913`。
 
 这一批是七批里工作量最大的，拆成六步，**每步做完都可以单独构建**。
 

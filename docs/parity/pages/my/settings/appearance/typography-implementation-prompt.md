@@ -1,6 +1,6 @@
 # 排版（Typography）语义层 —— 实现提示词
 
-> 本文是**给实现方的施工指令**，不是给验收方看的报告。前置材料是 `N:\HarmonyProjects\tmp\typography-evidence.md`（1617 行，含每条的 文件:行号 与命令输出）。本文每个数字都引自那份材料或我复核后的实测值，出冲突以本文的复核值为准。
+> 本文是**给实现方的施工指令**，不是给验收方看的报告。前置材料是 `<workspace>\tmp\typography-evidence.md`（1617 行，含每条的 文件:行号 与命令输出）。本文每个数字都引自那份材料或我复核后的实测值，出冲突以本文的复核值为准。
 >
 > **写作时点基线**：本地 `legado-with-md3-harmonyos` HEAD `19bc35f`（比取证时的 `60c50a0` 又多两个提交：`1525440`、`19bc35f`，都是 docs）；上游 `legado-with-MD3` HEAD `bba5c64`。两个仓库本轮都没改。
 
@@ -196,7 +196,7 @@ M3 `Typography()` 无参构造的默认行高比来自 Material3 官方规范：
 | labelMedium | 12 | 16 | **1.3333** |
 | labelSmall | 11 | 16 | **1.4545** |
 
-**可信度声明（这一条不许省）**：上表是 Material3 公开规范值。取证时在本地找 material3 源码**没找到** —— `~/.gradle` 不存在、`find /c/Users/Frigirea/.gradle -iname '*material3*'` 无输出、上游 `app/build` 目录不存在。**所以这张表无法从本地依赖源码核到。** 实现时必须在真机上量一次真实行高，对不上就以上机值为准，并把实测值写回注释。
+**可信度声明（这一条不许省）**：上表是 Material3 公开规范值。取证时在本地找 material3 源码**没找到** —— `~/.gradle` 不存在、`find <本机用户目录>/.gradle -iname '*material3*'` 无输出、上游 `app/build` 目录不存在。**所以这张表无法从本地依赖源码核到。** 实现时必须在真机上量一次真实行高，对不上就以上机值为准，并把实测值写回注释。
 
 ### 4.3 miuix 样式 → 行高比的绑定（Typography.kt:68-86 原文对应）
 

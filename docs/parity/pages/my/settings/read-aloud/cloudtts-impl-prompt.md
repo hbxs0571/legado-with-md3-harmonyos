@@ -39,7 +39,7 @@
 | 4 | 「朗读引擎与音色」页扩成上游形态：双页签三分区、引擎编辑器、音色预设编辑器、试听、导入导出、默认引擎作用域 | 改 `pages/ReadAloudEnginePage.ets`（308 → 约 900）、`pages/Index.ets` 接线 | `CloudTtsScreen.kt` 1337、`CloudTtsContract.kt` 224、`CloudTtsViewModel.kt` 1324 |
 | 5 | 离线契约测试：本机起 mock 服务、七家响应样本、AWS SigV4 测试向量 | 新建 `scripts/cloudtts-mock.mjs`、`scripts/cloudtts-contract-check.mjs` | 无对应物（本地自建，理由见批 5） |
 
-上游文件都在 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/` 下，上面只写了相对路径。
+上游文件都在 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/` 下，上面只写了相对路径。
 
 ### 1.3 不做的七件事（每件都有理由，不是省事）
 
@@ -79,7 +79,7 @@ cd "<workspace>/legado-with-md3-harmonyos" && python scripts/parity-rows.py | ta
 
 ## 三、你的产出
 
-全程只写一个报告文件：`N:/HarmonyProjects/tmp/cloudtts-impl-report.md`。五块，按批追加，不整份重写。
+全程只写一个报告文件：`<workspace>/tmp/cloudtts-impl-report.md`。五块，按批追加，不整份重写。
 
 1. **基线**：三条 git 命令的原文输出、盘面合计、第 0 步十项的实测值。
 2. **每批一节**：批号 / 改了哪些文件（`git show --stat <hash>` 原文）/ 关键决策与理由 / 验收命令与输出原文。
@@ -234,7 +234,7 @@ node "$HOME/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/no
 - 这条在沙箱下会报 `spawn EPERM`，需要 `danger-full-access`（`hdc` 不需要提权，别搞混）。
 - 批 1 改了 `RdbSchema.ets`，**必须重编**，否则设备上的库还是 10 版。
 - 若报 `UP-TO-DATE` 而你没改代码，删三目录后重试：`entry/build/default/intermediates/loader_out`、`entry/build/default/intermediates/loader`、`entry/build/default/cache`。
-- 每次构建把日志落到 `N:/HarmonyProjects/tmp/cloudtts-build-bN.log`，报告里贴 `BUILD SUCCESSFUL` 那行原文。
+- 每次构建把日志落到 `<workspace>/tmp/cloudtts-build-bN.log`，报告里贴 `BUILD SUCCESSFUL` 那行原文。
 
 ### 5.8 设备与模拟器锁
 
@@ -447,8 +447,8 @@ export async function decryptSecret(stored: string): Promise<string>;  // 非 en
 # （见 5.7；贴 BUILD SUCCESSFUL 那行）
 
 # ② 表与版本。上机装包后把库拉下来查
-hdc file recv /data/app/el2/100/database/io.legado.harmony/entry/rdb/legado.db /n/HarmonyProjects/tmp/ct-b1.db
-python -c "import sqlite3;c=sqlite3.connect('/n/HarmonyProjects/tmp/ct-b1.db');print(c.execute('pragma user_version').fetchone());print(c.execute('select name from sqlite_master where type=\"table\" and name=\"cloud_tts_engines\"').fetchall())"
+hdc file recv /data/app/el2/100/database/io.legado.harmony/entry/rdb/legado.db <workspace>/tmp/ct-b1.db
+python -c "import sqlite3;c=sqlite3.connect('<workspace>/tmp/ct-b1.db');print(c.execute('pragma user_version').fetchone());print(c.execute('select name from sqlite_master where type=\"table\" and name=\"cloud_tts_engines\"').fetchall())"
 ```
 
 期望：`user_version` 为 11（或 RDB 版本号对应值）、`cloud_tts_engines` 表存在。**库路径以设备实测为准**（`find /data -name 'legado.db' 2>/dev/null`）。
@@ -863,7 +863,7 @@ FAB 两项（上游 `AddEngine` / `EditHttpTts()`）：本地没有 `FloatingAct
 ### 10.8 批 4 验收
 
 1. **编译通过** + 装包。
-2. **上机走查**（要锁，见 5.8），逐项截图存 `N:/HarmonyProjects/tmp/cloudtts-shots/`：①两个页签能切 ②音色页空态 ③建一个云引擎（填一个假 key）后引擎页出现该行 ④云引擎编辑器里换 provider，字段跟着变（至少对比 OpenAI 与 AWS 两个，截图要能看出 secretKey 出现）⑤音色预设编辑器打开 ⑥顶栏菜单四项都在。
+2. **上机走查**（要锁，见 5.8），逐项截图存 `<workspace>/tmp/cloudtts-shots/`：①两个页签能切 ②音色页空态 ③建一个云引擎（填一个假 key）后引擎页出现该行 ④云引擎编辑器里换 provider，字段跟着变（至少对比 OpenAI 与 AWS 两个，截图要能看出 secretKey 出现）⑤音色预设编辑器打开 ⑥顶栏菜单四项都在。
 3. **每条走查前先验「这一步真的改变了屏幕」**：用 `bash scripts/emu.sh shot` 前后取图再用 `diff`，差异低于阈值说明操作没生效，**当轮判失败并停**，别往下看结果（这条是本项目已经写死的验收纪律）。
 4. **固定条件表**贴进报告：机型 / 系统版本 / 分辨率 / 密度 / 字体缩放 / 当前主题（浅色深色）。
 

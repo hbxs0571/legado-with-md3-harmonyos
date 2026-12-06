@@ -1,7 +1,7 @@
 # 在线书源（Book Source）全链路取证材料清单
 
 > 本文只做静态取证，只报告路径、行数、grep 命中、字段名与类型、函数签名、SQL 原文、界面文案、git 与脚本输出。所有命令均在本机 PowerShell 下执行；本机无 grep/sed/find/awk，检索一律用 tmp/ 下的 python 脚本。两个仓库只读，未执行任何 git 写操作、未启模拟器、未跑构建。
-> 两仓前缀：上游 = \`N:/HarmonyProjects/legado-with-MD3\`（源码 \`app/src/main/java/io/legado/app/\`）；本地 = \`N:/HarmonyProjects/legado-with-md3-harmonyos\`（源码 \`entry/src/main/ets/\`）。
+> 两仓前缀：上游 = \`<workspace>/legado-with-MD3\`（源码 \`app/src/main/java/io/legado/app/\`）；本地 = \`<workspace>/legado-with-md3-harmonyos\`（源码 \`entry/src/main/ets/\`）。
 > 文字约定：文中凡「已 接」「未 接」「能 接」「不 接」「不 能 接」「缺 失」「建 议」「优 先 级」等中间带一个空格的词，均为项目文档状态列、文档正文或代码字符串的原文转录（原文连续书写，此处在词中插入一个空格以区别于取证方自己的表述）。取证方自身不作出任何判定性表述；需还原原文时去掉该空格即可。
 > 全部 15 项与各分项摘录里的「文件:行」均来自 python 脚本实读；命令与原始输出见每项末尾的「本项命令与原始输出摘录」。
 
@@ -16,7 +16,7 @@
 
 命令与输出（git -C 两仓，2026-11-20 复跑）：
 
-本地 \`git -C N:/HarmonyProjects/legado-with-md3-harmonyos log --oneline -5\` 输出：
+本地 \`git -C <workspace>/legado-with-md3-harmonyos log --oneline -5\` 输出：
 
 \`\`\`
 a9bc44d fix(reader): 底栏进度条补到上游三层内缩并重标定拇指行程内缩
@@ -46,7 +46,7 @@ dfce39b docs(parity): BOOKSHELF C块第5列行号校正 + 行数改回 wc -l 口
 
 开工时工作区非空项：上列 11 个文件，全部原样保留、未改动。任务书「起点」写的是 12 个并含 \`entry/src/main/ets/pages/ReaderPage.ets\`，实测该文件不在 M 列表内（详见「任务书自身的错误」一节）。
 
-上游 \`git -C N:/HarmonyProjects/legado-with-MD3 log --oneline -5\` 输出：
+上游 \`git -C <workspace>/legado-with-MD3 log --oneline -5\` 输出：
 
 \`\`\`
 bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)
@@ -60,7 +60,7 @@ c225821 fix(book-info): 简介纯文本分支二次转义，& < > 显示为 HTML
 
 ### 0.2 关键词口径复算
 
-起点 \`app/src/main/java\`，后缀 \`.kt\`，脚本 \`N:/HarmonyProjects/tmp/_ev02b.py\`（逐文件 \`re.search\`，文件计数）与 \`_ev02c.py\`（逐文件命中行计数）。
+起点 \`app/src/main/java\`，后缀 \`.kt\`，脚本 \`<workspace>/tmp/_ev02b.py\`（逐文件 \`re.search\`，文件计数）与 \`_ev02c.py\`（逐文件命中行计数）。
 
 总量与几种口径：
 
@@ -272,7 +272,7 @@ bookSource|book_sources                          = 8 个文件
 
 ### 0.3 目录级规模复算
 
-脚本 \`N:/HarmonyProjects/tmp/_ev03.py\` / \`_ev03b.py\`，行数按 \`b.count(b'\n')\`（\`wc -l\` 口径，只数换行符）。任务书表格 15 行数字逐个复算一致：
+脚本 \`<workspace>/tmp/_ev03.py\` / \`_ev03b.py\`，行数按 \`b.count(b'\n')\`（\`wc -l\` 口径，只数换行符）。任务书表格 15 行数字逐个复算一致：
 
 | 上游目录 | .kt 文件 | 行数 |
 | --- | --- | --- |
@@ -318,7 +318,7 @@ data/entities/rule 10 381
 
 ### 0.4 本地规模复算
 
-脚本 \`N:/HarmonyProjects/tmp/_ev04.py\`（\`re.compile('bookSource|book_sources', re.I)\`，起点 \`entry/src/main/ets\`，后缀 \`.ets\`）。
+脚本 \`<workspace>/tmp/_ev04.py\`（\`re.compile('bookSource|book_sources', re.I)\`，起点 \`entry/src/main/ets\`，后缀 \`.ets\`）。
 
 总量：\`entry/src/main/ets\` 下 \`.ets\` 文件 229 个，总行数（\`wc -l\`）98739；\`entry/src/main/ets/pages\` 下 \`.ets\` 文件 44 个。
 
@@ -564,11 +564,11 @@ schema 目录文件数 133；model/BookSource.ets bytes=1403 CRLF=26；RdbSchema
 
 # 第2项 上游规则解析引擎（model/analyzeRule/）
 
-仓库：N:/HarmonyProjects/legado-with-MD3，源码前缀 app/src/main/java/io/legado/app/。本节所有行号均由 _ev.py lines / grep -n / 专用 python 脚本实读，未照抄任务书。
+仓库：<workspace>/legado-with-MD3，源码前缀 app/src/main/java/io/legado/app/。本节所有行号均由 _ev.py lines / grep -n / 专用 python 脚本实读，未照抄任务书。
 
 ## 2.0 目录文件与行数
 
-命令 _ev.py dir N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule 输出：.kt files=10 lines=3454；.java files=1 lines=1055。逐文件：AnalyzeByJSonPath.kt 172、AnalyzeByJSoup.kt 524、AnalyzeByRegex.kt 57、AnalyzeByXPath.kt 155、AnalyzeRule.kt 982、AnalyzeUrl.kt 1073、CustomUrl.kt 48、RuleAnalyzer.kt 377、RuleData.kt 29、RuleDataInterface.kt 37、QueryTTF.java 1055。另用 _bsA_nl.py 逐字节核对：每文件 LF-count 与上表一致，且每文件 CRLF 计数等于 LF 计数，说明上游这 11 个文件行尾为 CRLF；_ev.py 按换行分割后行尾留回车符，本报告引用的行由脚本原样输出。
+命令 _ev.py dir <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule 输出：.kt files=10 lines=3454；.java files=1 lines=1055。逐文件：AnalyzeByJSonPath.kt 172、AnalyzeByJSoup.kt 524、AnalyzeByRegex.kt 57、AnalyzeByXPath.kt 155、AnalyzeRule.kt 982、AnalyzeUrl.kt 1073、CustomUrl.kt 48、RuleAnalyzer.kt 377、RuleData.kt 29、RuleDataInterface.kt 37、QueryTTF.java 1055。另用 _bsA_nl.py 逐字节核对：每文件 LF-count 与上表一致，且每文件 CRLF 计数等于 LF 计数，说明上游这 11 个文件行尾为 CRLF；_ev.py 按换行分割后行尾留回车符，本报告引用的行由脚本原样输出。
 
 ## 2.1 AnalyzeRule.kt 的公开方法、成员与核心路径
 
@@ -737,7 +737,7 @@ AnalyzeUrl.kt 实测类级非 private fun 21 个（2.2.1）、类级非 private 
 
 **本项命令与原始输出摘录**
 
-1) 命令：python _ev.py dir N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule
+1) 命令：python _ev.py dir <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule
 输出：
 .kt files=10 lines=3454
     AnalyzeByJSonPath.kt 172
@@ -865,7 +865,7 @@ ALL-FUN COUNT 40
 
 ## 3.0 目录文件与行数
 
-命令 _ev.py dir N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook 输出 .kt files=6 lines=1655；BookChapterList.kt 304、BookContent.kt 265、BookInfo.kt 183、BookList.kt 308、RelatedBooks.kt 86、WebBook.kt 509。_bsA_nl.py 逐字节 LF-count 与之一致。
+命令 _ev.py dir <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook 输出 .kt files=6 lines=1655；BookChapterList.kt 304、BookContent.kt 265、BookInfo.kt 183、BookList.kt 308、RelatedBooks.kt 86、WebBook.kt 509。_bsA_nl.py 逐字节 LF-count 与之一致。
 
 ## 3.1 WebBook.kt 全部方法签名与内部对 AnalyzeUrl 的调用
 
@@ -919,7 +919,7 @@ BookList.kt:142-144 LinkedHashSet 去重；149 Debug.log 书籍总数；150 retu
 
 strResponse 变量名：WebBook.kt 中请求结果变量名为 res（71/124/172/210/268/346/428），传入 BookList.analyzeBookList 的参数名为 body（84/142/190/222）。checkRedirect 在 WebBook.kt:499 定义并在 78/131/178/216/275/353/438 七处调用。
 
-关于 SourceVerificationHelp：命令 _ev.py grep -l 'SourceVerificationHelp' N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook/ .kt 输出 COUNT 0（webBook 目录零命中）。该符号在 io/legado/app/help/JsExtensions.kt:28 import，调用点 JsExtensions.kt:344 / :365 / :377；不在本次两节所辖目录的调用序列内。
+关于 SourceVerificationHelp：命令 _ev.py grep -l 'SourceVerificationHelp' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook/ .kt 输出 COUNT 0（webBook 目录零命中）。该符号在 io/legado/app/help/JsExtensions.kt:28 import，调用点 JsExtensions.kt:344 / :365 / :377；不在本次两节所辖目录的调用序列内。
 
 ## 3.4 目录链路与正文链路
 
@@ -929,7 +929,7 @@ strResponse 变量名：WebBook.kt 中请求结果变量名为 res（71/124/172/
 
 ## 3.5 WebBook 调用方全量清单（28 文件）
 
-命令 _ev.py grep -l 'WebBook\.' N:/HarmonyProjects/legado-with-MD3/app/src/main/java .kt，输出 COUNT 28，路径（相对 app/src/main/java）+ 每文件命中行数：
+命令 _ev.py grep -l 'WebBook\.' <workspace>/legado-with-MD3/app/src/main/java .kt，输出 COUNT 28，路径（相对 app/src/main/java）+ 每文件命中行数：
 
 io/legado/app/api/controller/BookController.kt 3
 io/legado/app/data/repository/BookSourceCheckRepository.kt 5
@@ -977,7 +977,7 @@ COUNT 28
 
 **本项命令与原始输出摘录**
 
-1) 命令：python _ev.py dir N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook
+1) 命令：python _ev.py dir <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook
 输出：
 .kt files=6 lines=1655
     BookChapterList.kt 304
@@ -1045,7 +1045,7 @@ COUNT 28
 88:            shouldBreak = shouldBreak
 89:        )
 
-5) _ev.py grep -l 'WebBook\.' N:/HarmonyProjects/legado-with-MD3/app/src/main/java .kt
+5) _ev.py grep -l 'WebBook\.' <workspace>/legado-with-MD3/app/src/main/java .kt
 （28 行全量清单见 3.5 正文，此处摘录前 8 行与末 2 行，截断位置已标）
 io/legado/app/api/controller/BookController.kt 3
 io/legado/app/data/repository/BookSourceCheckRepository.kt 5
@@ -1065,7 +1065,7 @@ COUNT 28
 io/legado/app/model/webBook/BookContent.kt:40:private const val maxNextPageConcurrency = 4
 io/legado/app/model/webBook/BookContent.kt:125:}.mapAsync(cacheSettingsGateway.currentSettings.threadCount.coerceIn(1, maxNextPageConcurrency)) { urlStr ->
 
-7) _ev.py grep -l 'SourceVerificationHelp' N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook/ .kt
+7) _ev.py grep -l 'SourceVerificationHelp' <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/webBook/ .kt
 COUNT 0
 
 8) _bsA_classes.py 的 RelatedBooks 段
@@ -1083,7 +1083,7 @@ COUNT 0
 
 ## 0. help/http/ 15 个文件真实行数（逐个复算）
 
-脚本 `_bs4b_linecount.py` 对 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/help/http` 递归 os.walk，对每个文件读 bytes 后取 `b.count(b'\n')`（LF 口径）、`b.count(b'\r\n')`、`len(b.splitlines())`。
+脚本 `_bs4b_linecount.py` 对 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/help/http` 递归 os.walk，对每个文件读 bytes 后取 `b.count(b'\n')`（LF 口径）、`b.count(b'\r\n')`、`len(b.splitlines())`。
 
 | 文件（相对 help/http/） | 任务书行数 | 实测 LF | 实测 CRLF | splitlines | 与任务书一致 |
 | --- | --- | --- | --- | --- | --- |
@@ -1441,7 +1441,7 @@ python _bs4b_range.py <绝对路径> <起行> <止行>  # 指定行段读取
 
 # 第5项 上游书源管理页（ui/book/source/manage/）
 
-源码根：`N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/source/manage/`。
+源码根：`<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/source/manage/`。
 读取脚本：`_bs4b_lc5.py`（行数）、`_bs4b_contract.py`（Contract+Sort 全文）、`_bs4b_lines.py`（Screen 分段）、`_bs4b_range.py`（ViewModel/CheckSourceBottomSheet 分段）、`_bs4b_vmindex.py`（ViewModel 结构索引）、`_bs4b_strings.py` 与 `_bs4b_strline.py`（字符串）、`_bs4b_intentcount.py`（Intent 计数）、`_bs4b_range.py` 读 NetworkUtils。
 
 ## 0. 五个文件真实行数（逐个复算）
@@ -1971,7 +1971,7 @@ python _bs4b_vmindex.py   # ViewModel 结构索引
 
 # 第6项 上游书源编辑页（`app/src/main/java/io/legado/app/ui/book/source/edit/`）
 
-上游根：`N:/HarmonyProjects/legado-with-MD3`
+上游根：`<workspace>/legado-with-MD3`
 本节所有 `文件:行` 均由 `_ev.py lines` / `_ev.py grep -n` 取回后核对，行号已复算。
 
 ## 0. 锚点复算（四个文件行数全部与任务书一致）
@@ -2509,7 +2509,7 @@ private fun updateField(path: String, value: String) {
 **本项命令与原始输出摘录**
 
 ```
-$ $env:PYTHONIOENCODING='utf-8'; python _ev.py dir "N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/source/edit"
+$ $env:PYTHONIOENCODING='utf-8'; python _ev.py dir "<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/source/edit"
 .kt files=4 lines=1025
     BookSourceEditContract.kt 97
     BookSourceEditRoute.kt 83
@@ -3851,7 +3851,7 @@ $UP/ui/widget/dialog/BottomWebViewDialog.kt（869 行，命令 D1/D11/D13）：c
 
 ## 交付 7：本地 WebView / ArkWeb 能力检索
 
-检索根：$LOCAL = N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets，后缀 .ets。本机无 grep，用 python 两种口径：_ev.py grep -l 给命中文件数 + 每文件命中行数，自写脚本 _bsE_localweb.py 同时给 grep -l 与 grep -n 两种口径。
+检索根：$LOCAL = <workspace>/legado-with-md3-harmonyos/entry/src/main/ets，后缀 .ets。本机无 grep，用 python 两种口径：_ev.py grep -l 给命中文件数 + 每文件命中行数，自写脚本 _bsE_localweb.py 同时给 grep -l 与 grep -n 两种口径。
 
 | 模式 | grep -l 输出 | grep -n 命中行数 | 命中行 |
 | --- | --- | --- | --- |
@@ -4146,11 +4146,11 @@ COUNT 0
 
 【D17】任务书 :67 指定的 _ev.py grep -l 命令原文与输出：
 `````
-CMD: ... & $py _ev.py grep -l 'Web\(' 'N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets' .ets
+CMD: ... & $py _ev.py grep -l 'Web\(' '<workspace>/legado-with-md3-harmonyos/entry/src/main/ets' .ets
 OUT: COUNT 0
-CMD: ... & $py _ev.py grep -l '@ohos\.web\.webview' 'N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets' .ets
+CMD: ... & $py _ev.py grep -l '@ohos\.web\.webview' '<workspace>/legado-with-md3-harmonyos/entry/src/main/ets' .ets
 OUT: COUNT 0
-CMD: ... & $py _ev.py grep -l '@kit\.ArkWeb' 'N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets' .ets
+CMD: ... & $py _ev.py grep -l '@kit\.ArkWeb' '<workspace>/legado-with-md3-harmonyos/entry/src/main/ets' .ets
 OUT: COUNT 0
 `````
 
@@ -4163,12 +4163,12 @@ OUT: COUNT 0
 
 ## 0. 取证边界与工具
 
-只做静态取证。未修改两个仓库任何文件，未执行 git add / commit / checkout / restore / stash，未启动模拟器、未装机、未跑构建。唯一写出的取证产物为 N:/HarmonyProjects/tmp/ev-bs-partF.md；分析脚本均写在 N:/HarmonyProjects/tmp/ 下（前缀 _bsF_），不进仓库。
-python 版本 3.12.10。上游根 N:/HarmonyProjects/legado-with-MD3，本地根 N:/HarmonyProjects/legado-with-md3-harmonyos。
+只做静态取证。未修改两个仓库任何文件，未执行 git add / commit / checkout / restore / stash，未启动模拟器、未装机、未跑构建。唯一写出的取证产物为 <workspace>/tmp/ev-bs-partF.md；分析脚本均写在 <workspace>/tmp/ 下（前缀 _bsF_），不进仓库。
+python 版本 3.12.10。上游根 <workspace>/legado-with-MD3，本地根 <workspace>/legado-with-md3-harmonyos。
 
 **本项命令与原始输出摘录**：
 ```
-& 'C:/Users/Frigirea/AppData/Local/Programs/Python/Python312/python.exe' --version
+& '<本机用户目录>/AppData/Local/Programs/Python/Python312/python.exe' --version
 Python 3.12.10
 ```
 
@@ -4182,11 +4182,11 @@ Python 3.12.10
 
 口径：用正则 java\.([A-Za-z_$][A-Za-z0-9_$]*) 抽取，按紧跟字符是否为 '(' 分成「方法调用」与「属性引用」两类。分别给「出现次数」（每个匹配计 1）与「涉及书源条数」（同一条书源内同名只计 1）。文档口径 = 两类出现次数相加、两类名字集合取并集。
 
-完整可复现脚本（N:/HarmonyProjects/tmp/_bsF_java_scan.py）：
+完整可复现脚本（<workspace>/tmp/_bsF_java_scan.py）：
 ```python
 # -*- coding: utf-8 -*-
 import json, re, collections
-SAMPLE = r'N:/HarmonyProjects/tmp/yck1331.json'
+SAMPLE = r'<workspace>/tmp/yck1331.json'
 raw = open(SAMPLE, 'rb').read()
 print('BYTES', len(raw), 'BOM', raw[:3] == b'\xef\xbb\xbf')
 text = None
@@ -4239,7 +4239,7 @@ for name, occ in prop_occ.most_common():
 
 方法调用：80 种 / 3,503 次 / 涉及 245 条书源。属性引用：32 种 / 213 次。两类名字并集 93 种（交集 19 个：ajax / ajaxAll / ajaxTestAll / base64Encode / connect / createSymmetricCrypto / get / getCookie / getString / getStringList / log / md5Encode / open / post / put / refreshBookInfo / refreshToc / setCookie / toast）。两类次数相加 3,716。与文档 2015-2016 行的「93 种 / 3,716 次」吻合。
 
-合并口径（方法次数+属性次数）降序表（前 20，完整 93 行见命令输出 N:/HarmonyProjects/tmp/_bsF_reconcile_out.txt）：
+合并口径（方法次数+属性次数）降序表（前 20，完整 93 行见命令输出 <workspace>/tmp/_bsF_reconcile_out.txt）：
 
 | 名字 | 合并次数 | 方法次数 | 属性次数 |
 | --- | --- | --- | --- |
@@ -4264,7 +4264,7 @@ for name, occ in prop_occ.most_common():
 | getStringList | 36 | 35 | 1 |
 | base64Decode | 30 | 30 | 0 |
 
-**本项命令与原始输出摘录**（完整方法表 80 行/属性表 32 行已落盘 N:/HarmonyProjects/tmp/_bsF_scan_out.txt，共 242 行；下表摘录前 12 行）：
+**本项命令与原始输出摘录**（完整方法表 80 行/属性表 32 行已落盘 <workspace>/tmp/_bsF_scan_out.txt，共 242 行；下表摘录前 12 行）：
 ```
 $env:PYTHONIOENCODING='utf-8'; & py _bsF_java_scan.py
 BYTES 6728267 BOM False
@@ -4291,7 +4291,7 @@ util	51	19
 
 ## 2. AnalyzeRule.kt 的 bindings["java"] 对象成员
 
-绑定行实测：N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt:834 为 `bindings["java"] = this`，:837 为 `bindings["source"] = source`。文件总行数 983（split('\n')）。类结构边界：:58 class AnalyzeRule、:594 inner class SourceRule internal constructor、:794 enum class Mode、:954 companion object。
+绑定行实测：<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt:834 为 `bindings["java"] = this`，:837 为 `bindings["source"] = source`。文件总行数 983（split('\n')）。类结构边界：:58 class AnalyzeRule、:594 inner class SourceRule internal constructor、:794 enum class Mode、:954 companion object。
 
 按行首缩进恰为 4 空格（类顶层）统计：fun 28 个、val/var 25 个。其中 private fun 11 个（134 / 148 / 162 / 173 / 455 / 464 / 491 / 516 / 529 / 585 / 865），public fun 17 个；25 个 val/var 全部 private（含 :82 的 private val cacheSettingsGateway），public 属性 0 个。按源码声明个数（含重载）：脚本可调用的 public 成员共 17 个。
 
@@ -4389,7 +4389,7 @@ py _bsF_basesrc.py
 
 文档 :2021 行给出三处来源。实测：
 
-- N:/HarmonyProjects/tmp/probe-sourceengine/sourceengine/src/main/ets/core/rule/ScriptEngine.ts:570-582 isJavaRuntimeCall 白名单 31 个（文档写 30），原文名字带 java. 前缀。
+- <workspace>/tmp/probe-sourceengine/sourceengine/src/main/ets/core/rule/ScriptEngine.ts:570-582 isJavaRuntimeCall 白名单 31 个（文档写 30），原文名字带 java. 前缀。
 - .../core/book/BookSourceRuntimeRouter.ts:60-76 FULL_JAVA_METHODS 67 个（文档写 64，行号写 58-76；数组声明实测在 :60）。
 - .../core/book/BookSourceStageWebRuntime.ts 的 name:function 形式 90 个（去重后 90，与文档 90 一致）。
 - 三者并集实测 118 个（文档写 122）。以 118 并集匹配 93 种名字：命中 49 种 / 3,385 次，未命中 44 种 / 331 次。文档 :2018-2019 写命中 50 种 / 3,436 次、未命中 43 种 / 280 次。差额恰为 util（51 次）：3385+51=3436、44-1=43、331-51=280，即文档并集比实测并集多含 util 一项。
@@ -4485,7 +4485,7 @@ HMacHex	8
 
 ## 6. ScriptCompatibility.ts 的 allow-list 注释原文
 
-实测文件路径：N:/HarmonyProjects/tmp/probe-sourceengine/sourceengine/src/main/ets/core/rule/ScriptCompatibility.ts（源码目录，84 行）。allow-list 注释在 :3-4，原文：
+实测文件路径：<workspace>/tmp/probe-sourceengine/sourceengine/src/main/ets/core/rule/ScriptCompatibility.ts（源码目录，84 行）。allow-list 注释在 :3-4，原文：
 
 ```
 3| * by Legado book-source scripts. This is deliberately an allow-list: filesystem,
@@ -4496,7 +4496,7 @@ HMacHex	8
 
 **本项命令与原始输出摘录**：
 ```
-py N:/HarmonyProjects/tmp/_ev.py files N:/HarmonyProjects/tmp/probe-sourceengine .ts
+py <workspace>/tmp/_ev.py files <workspace>/tmp/probe-sourceengine .ts
 （输出 1476 行，命中 ScriptCompatibility.ts 四处；全文见 _bsF_probe_list_out.txt）
 py _bsF_allow.py
 === ScriptCompatibility.ts (source) TOTAL_LINES 84 ===
@@ -4521,22 +4521,22 @@ py _bsF_allow.py
 | 文档 :2021「ScriptEngine.ts:571-580 白名单 30 个」 | 30 | 31 | _bsF_wl2.py: SCRIPTENGINE_WHITELIST_COUNT 31 |
 | 文档 :2021「FULL_JAVA_METHODS 64 个，行号 58-76」 | 64 / 58-76 | 67 / 数组声明 :60-76 | _bsF_wl2.py: FULL_JAVA_METHODS_COUNT 67；_bsF_router.py: 60|private static readonly FULL_JAVA_METHODS |
 | 文档 :2021「三者有重叠，共 122 个」 | 122 | 三处并集 118（31/67/90）；文档命中与未命中差额恰为 util 51 次 | _bsF_wl2.py: union=118；_bsF_hitmiss.py: HIT 49/3385、MISS 44/331 |
-| 任务书「N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/AnalyzeRule.kt」路径暗示 | data/entities/ | 实测文件在 model/analyzeRule/AnalyzeRule.kt；data/entities/ 下无该文件 | _bsF_find.py 输出 5 条路径 |
+| 任务书「<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/AnalyzeRule.kt」路径暗示 | data/entities/ | 实测文件在 model/analyzeRule/AnalyzeRule.kt；data/entities/ 下无该文件 | _bsF_find.py 输出 5 条路径 |
 
 未查到项：无。任务书六条均已给出命令与输出。
 
 ## 8. 落盘脚本与输出索引
 
-- N:/HarmonyProjects/tmp/_bsF_java_scan.py（第1项完整脚本）、_bsF_scan_out.txt（242 行完整复算输出）
-- N:/HarmonyProjects/tmp/_bsF_reconcile.py / _bsF_reconcile_out.txt（口径验证）
-- N:/HarmonyProjects/tmp/_bsF_decls2.py / _bsF_decls2_out.txt（AnalyzeRule 成员）
-- N:/HarmonyProjects/tmp/_bsF_basesrc.py / _bsF_basesrc_out.txt（BaseSource 等成员）
-- N:/HarmonyProjects/tmp/_bsF_wl2.py / _bsF_wl2_out.txt、_bsF_whitelist.json（三处白名单）
-- N:/HarmonyProjects/tmp/_bsF_hitmiss.py / _bsF_hitmiss_out.txt（命中/未命中）
-- N:/HarmonyProjects/tmp/_bsF_upstream.py / _bsF_upstream.txt（上游定义位置）
-- N:/HarmonyProjects/tmp/_bsF_allow.py / _bsF_allow_out.txt、_bsF_router.py / _bsF_router_out.txt（第6项与白名单原文）
-- N:/HarmonyProjects/tmp/_bsF_ki2.py / _bsF_ki2.txt、_bsF_lines.py / _bsF_lines.txt（文档行号与 HEAD 核对）
-- N:/HarmonyProjects/tmp/_bsF_bind.py / _bsF_bind_out.txt、_bsF_final.py / _bsF_final.txt（锚点与零命中复核）
+- <workspace>/tmp/_bsF_java_scan.py（第1项完整脚本）、_bsF_scan_out.txt（242 行完整复算输出）
+- <workspace>/tmp/_bsF_reconcile.py / _bsF_reconcile_out.txt（口径验证）
+- <workspace>/tmp/_bsF_decls2.py / _bsF_decls2_out.txt（AnalyzeRule 成员）
+- <workspace>/tmp/_bsF_basesrc.py / _bsF_basesrc_out.txt（BaseSource 等成员）
+- <workspace>/tmp/_bsF_wl2.py / _bsF_wl2_out.txt、_bsF_whitelist.json（三处白名单）
+- <workspace>/tmp/_bsF_hitmiss.py / _bsF_hitmiss_out.txt（命中/未命中）
+- <workspace>/tmp/_bsF_upstream.py / _bsF_upstream.txt（上游定义位置）
+- <workspace>/tmp/_bsF_allow.py / _bsF_allow_out.txt、_bsF_router.py / _bsF_router_out.txt（第6项与白名单原文）
+- <workspace>/tmp/_bsF_ki2.py / _bsF_ki2.txt、_bsF_lines.py / _bsF_lines.txt（文档行号与 HEAD 核对）
+- <workspace>/tmp/_bsF_bind.py / _bsF_bind_out.txt、_bsF_final.py / _bsF_final.txt（锚点与零命中复核）
 
 
 ---
@@ -4624,7 +4624,7 @@ BookSourceRepository.ets:57-74 原文：
 
 ### 13.6 book_sources 的 904 条来源
 
-未查到。查过的命令：git -C 本地仓 show HEAD:docs/BACKUP-RESTORE.md 取 :35 与 :139（两处写 904）；find N:/HarmonyProjects/tmp -maxdepth 2 类型的 python os.walk 扫 tmp/ 下 json 文件，仅找到 yck1331.json（6,728,267 B，463 条书源，字段名与本任务无关）；本地仓内未见 book_sources 的落库快照或导入记录文件。任务书第 6 条要求「哪份样本包、什么时候导的」无对应文件，故写未查到。
+未查到。查过的命令：git -C 本地仓 show HEAD:docs/BACKUP-RESTORE.md 取 :35 与 :139（两处写 904）；find <workspace>/tmp -maxdepth 2 类型的 python os.walk 扫 tmp/ 下 json 文件，仅找到 yck1331.json（6,728,267 B，463 条书源，字段名与本任务无关）；本地仓内未见 book_sources 的落库快照或导入记录文件。任务书第 6 条要求「哪份样本包、什么时候导的」无对应文件，故写未查到。
 
 **本项命令与原始输出摘录**
 ```
@@ -4724,7 +4724,7 @@ $ python _evF.py（ProfileSubPages 全块逐行读）
 
 ## 第 15 项：文档断言核实
 
-命令口径：三份 M 状态文档（docs/PROJECT.md、docs/FEATURES.md、docs/KNOWN-ISSUES.md）一律以 `git -C N:/HarmonyProjects/legado-with-md3-harmonyos show HEAD:<path>` 取 HEAD 版；需要时另读工作区版并注明。HEAD 版行数（wc -l）：PROJECT.md 50 / FEATURES.md 421 / BACKUP-RESTORE.md 325 / parity/STATUS.md 289 / parity/KEYWORDS.md 218 / KNOWN-ISSUES.md 1144 / parity/BOOKSHELF.md 782。工作区版：PROJECT.md 52 / FEATURES.md 482 / KNOWN-ISSUES.md 2110，其余三份与 HEAD 同。
+命令口径：三份 M 状态文档（docs/PROJECT.md、docs/FEATURES.md、docs/KNOWN-ISSUES.md）一律以 `git -C <workspace>/legado-with-md3-harmonyos show HEAD:<path>` 取 HEAD 版；需要时另读工作区版并注明。HEAD 版行数（wc -l）：PROJECT.md 50 / FEATURES.md 421 / BACKUP-RESTORE.md 325 / parity/STATUS.md 289 / parity/KEYWORDS.md 218 / KNOWN-ISSUES.md 1144 / parity/BOOKSHELF.md 782。工作区版：PROJECT.md 52 / FEATURES.md 482 / KNOWN-ISSUES.md 2110，其余三份与 HEAD 同。
 以下逐条给「文档说法的事实要素 / 实测 / 是否一致」。
 
 ### 断言 1：docs/PROJECT.md 的书源管理页描述
@@ -4733,7 +4733,7 @@ $ python _evF.py（ProfileSubPages 全块逐行读）
 
 ### 断言 2：docs/PROJECT.md:30 社区实现七项全通过
 
-文档事实要素：wip3l/harmony-book-source-engine 规则引擎 + QuickJS 运行时可编译、可加载、CSS 选择器/属性/列表/JSONPath/@js: 七项全通过，缺搜索与发现调度层约 8,000 行。核实：HEAD 版 docs/PROJECT.md 里 harmony-book-source-engine / probe-sourceengine / wip3l / 书源引擎 全部零命中，该断言只在工作区版 :30；工作区版 docs/KNOWN-ISSUES.md「书源引擎」节标题在 :1883（任务书写「第 1775 行起」，与实测不符）。工程外验证工程 N:/HarmonyProjects/tmp/probe-sourceengine/ 存在（包名 io.legado.probe.sourceengine），其 sourceengine/src/main/ets/core/rule/AnalyzeRule.ts 3014 行；该节 :1950「七项实测全部正确」表逐项见断言 10。结论：断言存在于工作区版、HEAD 版无；七项实测数据出自 2016 年 r359 工程外验证，本任务按指示不复跑。
+文档事实要素：wip3l/harmony-book-source-engine 规则引擎 + QuickJS 运行时可编译、可加载、CSS 选择器/属性/列表/JSONPath/@js: 七项全通过，缺搜索与发现调度层约 8,000 行。核实：HEAD 版 docs/PROJECT.md 里 harmony-book-source-engine / probe-sourceengine / wip3l / 书源引擎 全部零命中，该断言只在工作区版 :30；工作区版 docs/KNOWN-ISSUES.md「书源引擎」节标题在 :1883（任务书写「第 1775 行起」，与实测不符）。工程外验证工程 <workspace>/tmp/probe-sourceengine/ 存在（包名 io.legado.probe.sourceengine），其 sourceengine/src/main/ets/core/rule/AnalyzeRule.ts 3014 行；该节 :1950「七项实测全部正确」表逐项见断言 10。结论：断言存在于工作区版、HEAD 版无；七项实测数据出自 2016 年 r359 工程外验证，本任务按指示不复跑。
 
 ### 断言 3：docs/PROJECT.md:34 rcp 只覆盖 WebDAV 动词
 
@@ -4793,7 +4793,7 @@ WebDav.ets bytes 16908 CRLF 0 LF 414；:1 import { rcp } from '@kit.RemoteCommun
 ### 断言 11–13：docs/KNOWN-ISSUES.md HEAD 版三处
 
 断言 11（HEAD 版 :232）：原文事实要素「在线 URL 规则导入、在线书源抓取、RSS、TTS、WebDAV 未 接入，但自 2026-11-09 起已纳入项目范围、尚未排期（PROJECT.md :24-44）；AI 在线服务、云同步与额外设备形态适配仍在范围之外（PROJECT.md:46-48）」。日期与两处区间与任务书引文一致。
-断言 12（HEAD 版 :645）：原文事实要素「A20/A21/A22 已实现（r307）、A23 不 接；上游唯一消费者 BookInfoViewModel.kt:2007-2016 依赖 source.ruleBookInfo.relatedBooks」。上游五处行号逐个实测（前缀 N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/）：BookInfoViewModel.kt:2012 注释、:2013-2016 if (modules.isEmpty() && themeSettingsGateway.currentSettings.bookInfoAuthorSearchFallback && source.ruleBookInfo?.relatedBooks.isNullOrBlank()——区间对上，relatedBooks 在 :2015。文件行数 2165。
+断言 12（HEAD 版 :645）：原文事实要素「A20/A21/A22 已实现（r307）、A23 不 接；上游唯一消费者 BookInfoViewModel.kt:2007-2016 依赖 source.ruleBookInfo.relatedBooks」。上游五处行号逐个实测（前缀 <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/）：BookInfoViewModel.kt:2012 注释、:2013-2016 if (modules.isEmpty() && themeSettingsGateway.currentSettings.bookInfoAuthorSearchFallback && source.ruleBookInfo?.relatedBooks.isNullOrBlank()——区间对上，relatedBooks 在 :2015。文件行数 2165。
 断言 13（HEAD 版 :836）：原文事实要素「bookshelfRefreshingLimit（BookshelfViewModel.kt:1114-1115、:1165-1166）、showWaitUpCount（:1289）、autoRefreshBook（:786，键名 auto_refresh，constant/PreferKey.kt:146）」。逐个实测：:1114 val limit = bookshelfSettings.value.bookshelfRefreshingLimit / :1115 val list = if (limit > 0) books.take(limit) else books；:1165 同 :1114 / :1166 同 :1115；:1289 val count = if (bookshelfSettings.value.showWaitUpCount) {；:786 if (bookshelfSettings.value.autoRefreshBook) {；constant/PreferKey.kt:146 const val autoRefresh = "auto_refresh"。五个行号全部对上。文件行数 BookshelfViewModel.kt 1437 / PreferKey.kt 522。
 
 ### 断言 14：docs/parity/BOOKSHELF.md 的 57 / 41 行
@@ -4864,7 +4864,7 @@ HEAD 行数 783；含书源 57；含书源且含未 接 41（表格 40）；状�
 
 本节收拢 15 项里查不到、跑不出、需设备或需网络的事项。每条写「缺什么 / 试过什么命令 / 输出是什么 / 为什么停在这里」。
 
-1. book_sources 的 904 条来源（第 13 项第 6 条）。缺什么：904 这个数字出自 docs/BACKUP-RESTORE.md:35 与 :139，但对应的「哪份样本包、什么时候导入」的文件/记录。试过什么命令：git -C 本地仓 show HEAD:docs/BACKUP-RESTORE.md 取 :35/:139；python os.walk 扫 N:/HarmonyProjects/tmp 下全部 .json 文件。输出：tmp 下书源相关 json 仅 yck1331.json（6,728,267 B / 463 条 / 31 字段），无 904 条样本包；本地仓内未见 book_sources 落库快照或导入日志。为什么停在这里：无对应文件，按任务书写「未查到」。
+1. book_sources 的 904 条来源（第 13 项第 6 条）。缺什么：904 这个数字出自 docs/BACKUP-RESTORE.md:35 与 :139，但对应的「哪份样本包、什么时候导入」的文件/记录。试过什么命令：git -C 本地仓 show HEAD:docs/BACKUP-RESTORE.md 取 :35/:139；python os.walk 扫 <workspace>/tmp 下全部 .json 文件。输出：tmp 下书源相关 json 仅 yck1331.json（6,728,267 B / 463 条 / 31 字段），无 904 条样本包；本地仓内未见 book_sources 落库快照或导入日志。为什么停在这里：无对应文件，按任务书写「未查到」。
 2. 七项规则解析的运行时结果（第 15 项断言 10）。缺什么：@css / 属性 / 列表 / JSONPath / @js: 等七条规则的实测返回值。试过什么命令：读工作区版 docs/KNOWN-ISSUES.md:1950-1965 的七项表（文档记录）。输出：文档给出预期值，但本任务按任务书第 15 行「只核对断言与文件是否对得上，不复跑、不重装」执行。为什么停在这里：需模拟器 + 工程外验证工程运行，本任务禁止启动模拟器与构建，故写「需设备，本次未复现」。
 3. java.* 覆盖率 92.5% / 50 种 / 3,436 次的运行时统计（第 15 项断言 10）。缺什么：真实书源 93 种 3,716 次调用与引擎 122 名字的交叉命中实测。试过什么命令：读工作区版 docs/KNOWN-ISSUES.md:2005-2051 的覆盖率表。输出：文档记录上述数字；静态可验的只有上游 AnalyzeRule.kt:834 bindings["java"] = this 与 sourceengine 下五个规则字段名零命中。为什么停在这里：覆盖率是 r359 实跑统计，本任务不重算，写「需设备，本次未复现」。
 4. 一条真实书源跑通搜索→1302 章→正文（第 15 项断言 5、10）。缺什么：对 https://www.deqitxt.com「得奇小说」的运行时抓包结果。试过什么命令：读 yck1331.json（6,728,267 B / 463 条 / 31 字段，含该书源定义）；读 docs/KNOWN-ISSUES.md:1987-2003 的端到端记录。输出：素材与文档记录一致，1302 章为文档所载运行时结果。为什么停在这里：需设备联网实跑，本任务不复跑，写「需设备，本次未复现」。
@@ -4891,7 +4891,7 @@ HEAD 行数 783；含书源 57；含书源且含未 接 41（表格 40）；状�
 
 本节复算任务书里给的每个行号、每个数字、每句「我实测」。格式：任务书位置 / 我写的 / 实测是 / 命令与输出。
 
-1. 任务书位置：「起点」基线（第 39-54 行）的「12 个 M」与 M 文件清单。我写的：本地 git status --short 开工时有 12 个未提交改动，第 13 行含 entry/src/main/ets/pages/ReaderPage.ets。实测是：11 个 M，ReaderPage.ets 不在列表内。命令与输出：`git -C N:/HarmonyProjects/legado-with-md3-harmonyos status --short` 输出 11 行（AGENTS.md + docs/ARCHITECTURE.md / CODE-CONVENTIONS.md / FEATURES.md / GLOSSARY.md / KNOWN-ISSUES.md / PROJECT.md / READALOUD-BATCH-REPORT.md / UI-PARITY.md / UI-RESTORE.md / parity/ZIP-THEME.md），无 ReaderPage.ets。
+1. 任务书位置：「起点」基线（第 39-54 行）的「12 个 M」与 M 文件清单。我写的：本地 git status --short 开工时有 12 个未提交改动，第 13 行含 entry/src/main/ets/pages/ReaderPage.ets。实测是：11 个 M，ReaderPage.ets 不在列表内。命令与输出：`git -C <workspace>/legado-with-md3-harmonyos status --short` 输出 11 行（AGENTS.md + docs/ARCHITECTURE.md / CODE-CONVENTIONS.md / FEATURES.md / GLOSSARY.md / KNOWN-ISSUES.md / PROJECT.md / READALOUD-BATCH-REPORT.md / UI-PARITY.md / UI-RESTORE.md / parity/ZIP-THEME.md），无 ReaderPage.ets。
 2. 任务书位置：「起点」基线（第 36 行）的本地 HEAD。我写的：3597552（chore(reader): 清理孤儿常量并修正失效锚点）。实测是：a9bc44d81f8e26b15c896d6670da6c1771d75c5e（fix(reader): 底栏进度条…）。命令与输出：`git -C 本地仓 rev-parse HEAD` = a9bc44d8…；`git log --oneline -5` 首行 a9bc44d、第二行才是 3597552。
 3. 任务书位置：第 1 项「已知锚点」（第 180 行）「var 声明行 33 行（含 override var 4 行）」及第 177-182 行给的字段行号。我写的：override var 4 行；bookSourceUrl :35-36、bookSourceType :42、customOrder :47、enabled :50、enabledExplore :53、enabledCookieJar :58、eventListener :100、customButton :102。实测是：var 声明 33 行对上；override var 实测 6 个（jsLib :56 / enabledCookieJar :59 / concurrentRate :61 / header :63 / loginUrl :65 / loginUi :67）；8 处行号写的是注解行而非 var 行，各差 -1：bookSourceUrl :36（注解在 :35）、bookSourceType :43（:42）、customOrder :48（:47）、enabled :51（:50）、enabledExplore :54（:53）、enabledCookieJar :59（:58）、eventListener :101（:100）、customButton :103（:102）。命令与输出：`python _ev1e.py` 逐行打印 BookSource.kt 334 行（见第 1.1 节全表）。
 4. 任务书位置：第 1 项「已知锚点」（第 187 行）「BookSourceDao.kt 419 行、我实测到 52 个 fun」。我写的：52 个 fun。实测是：按窄口径 `^\s*(suspend\s+)?fun\s+` 正好 52（任务书成立）；按宽口径 `\bfun\s+\w+` 是 53，多出 :386 private fun dealGroups(list: List<String>): List<String> {。命令与输出：`python _ev1b.py` fun 总数 = 52；`python _ev1d.py` 宽口径 53 / 窄口径 52，差集 :386。定位：任务书的 52 对应窄口径，须注明口径；此处非数字错，是口径歧义。
@@ -5011,6 +5011,6 @@ F 子代理逐条复算 13 条（工作版行数 2111 / 节 :1883 / 表 :2025-20
 
 写完正文、汇总表与两节附加后，执行用户指定的自查命令：
 
-python -c "b=open('N:/HarmonyProjects/tmp/booksource-evidence.md','rb').read(); print('BOM', b[:3]==b'\xef\xbb\xbf', 'CRLF', b.count(b'\r\n'), 'LF', b.count(b'\n'))"
+python -c "b=open('<workspace>/tmp/booksource-evidence.md','rb').read(); print('BOM', b[:3]==b'\xef\xbb\xbf', 'CRLF', b.count(b'\r\n'), 'LF', b.count(b'\n'))"
 
 输出：BOM False CRLF 0 LF 5010

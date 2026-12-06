@@ -12,10 +12,10 @@
 
 ## 输入与执行方式
 
-- 完成态 = `docs/parity/ZIP-BOOKSHELF-LAYOUT.md` 备注列含 `**要接**` 的 40 行，每行「验收方式」列原文照抄，逐行导出在 `N:/HarmonyProjects/tmp/sl-shots/acc2-40-rows.txt`（290 行）。表头 `:38` 八列，列序 上游能力 / 上游位置 / 本地位置 / 状态 / 差异说明 / 验收方式 / 备注 / ZIP 类别。当前状态 已接 38 行、未接 2 行（`:145`、`:198`）。
-- 按「验收方式」列是否含可跑命令分类：A 类 35 行（`40 44 45 46 48 49 51 60 65 80 81 100 105 109 110 112 120 122 136 137 138 139 140 141 142 143 144 145 166 179 181 186 189 198 206`），B 类 5 行（`57 58 59 64 98`）。分类脚本与结果 `N:/HarmonyProjects/tmp/sl-shots/acc2-classify.txt`。
-- A 类：40 行「验收方式」+「差异说明」两列所有反引号命令原样复跑，共 38 条，cwd = `N:/HarmonyProjects/legado-with-md3-harmonyos`，用 `bash -c` 跑，逐条记 EXIT / stdout / stderr。原始输出全文 `N:/HarmonyProjects/tmp/sl-shots/acc2-cmd-raw.txt`（546 行）：38 条全部 `EXIT: 0`、无一条命中 0。
-- B 类：按任务书序列自己装包（`file send` → `bm install -r -p` → `aa force-stop io.legado.harmony` → `aa start -a EntryAbility -b io.legado.harmony`），自己 `uitest dumpLayout` 与 `snapshot_display` 拍图，文件名 `N:/HarmonyProjects/tmp/sl-shots/accept-*.json` / `accept-*.jpeg`，未复用 `tmp/sl-shots/` 下旧图当证据；每条做完把设备改回默认值再下一条。完成态点名的 `b2-restart.json` 亲自核过 Toggle 节点（`N:/HarmonyProjects/tmp/sl-shots/acc2-b2-check.txt`）。
+- 完成态 = `docs/parity/ZIP-BOOKSHELF-LAYOUT.md` 备注列含 `**要接**` 的 40 行，每行「验收方式」列原文照抄，逐行导出在 `<workspace>/tmp/sl-shots/acc2-40-rows.txt`（290 行）。表头 `:38` 八列，列序 上游能力 / 上游位置 / 本地位置 / 状态 / 差异说明 / 验收方式 / 备注 / ZIP 类别。当前状态 已接 38 行、未接 2 行（`:145`、`:198`）。
+- 按「验收方式」列是否含可跑命令分类：A 类 35 行（`40 44 45 46 48 49 51 60 65 80 81 100 105 109 110 112 120 122 136 137 138 139 140 141 142 143 144 145 166 179 181 186 189 198 206`），B 类 5 行（`57 58 59 64 98`）。分类脚本与结果 `<workspace>/tmp/sl-shots/acc2-classify.txt`。
+- A 类：40 行「验收方式」+「差异说明」两列所有反引号命令原样复跑，共 38 条，cwd = `<workspace>/legado-with-md3-harmonyos`，用 `bash -c` 跑，逐条记 EXIT / stdout / stderr。原始输出全文 `<workspace>/tmp/sl-shots/acc2-cmd-raw.txt`（546 行）：38 条全部 `EXIT: 0`、无一条命中 0。
+- B 类：按任务书序列自己装包（`file send` → `bm install -r -p` → `aa force-stop io.legado.harmony` → `aa start -a EntryAbility -b io.legado.harmony`），自己 `uitest dumpLayout` 与 `snapshot_display` 拍图，文件名 `<workspace>/tmp/sl-shots/accept-*.json` / `accept-*.jpeg`，未复用 `tmp/sl-shots/` 下旧图当证据；每条做完把设备改回默认值再下一条。完成态点名的 `b2-restart.json` 亲自核过 Toggle 节点（`<workspace>/tmp/sl-shots/acc2-b2-check.txt`）。
 
 ## 逐行结论
 
@@ -59,7 +59,7 @@
 | 181 | 成立 | 复跑 `grep -n scrollBar entry/src/main/ets/pages/BookshelfPage.ets` → EXIT:0，stdout 5 行 `433`/`536`/`1021`/`1162`/`1290`（`1290: …scrollBar(this.layout.showBookshelfFastScroller ? BarState.On : BarState.Off)`）；原始输出 `acc2-cmd-raw.txt:341-351`。 |
 | 186 | 成立 | 复跑 `grep -n -e saveTabPosition -e selectGroup -e onLayoutChanged entry/src/main/ets/pages/BookshelfPage.ets` → EXIT:0，stdout 9 行 `69`/`70`/`147`/`179`/`185`/`194`/`198`/`370`/`1132`（`185:    const remembered = this.layout.saveTabPosition;`、`198:    next.saveTabPosition = name;`）；原始输出 `acc2-cmd-raw.txt:353-367`。 |
 | 189 | 成立 | 复跑 `grep -n -e onSearch -e '全局搜索' entry/src/main/ets/pages/BookshelfPage.ets` → EXIT:0，stdout 5 行 `115`/`1081`/`1092`/`1323`/`1327`（`1323:            Text('全局搜索').fontSize(13).fontColor(this.themeColorAccent)`、`1327:              .onClick(() => this.onSearch())`）；原始输出 `acc2-cmd-raw.txt:369-379`。 |
-| 198 | 成立 | 复跑 `grep -c ":" entry/src/main/ets/model/BookshelfLayout.ets` → EXIT:0，stdout `146`；`python N:/HarmonyProjects/tmp/sllines.py` → EXIT:0，stdout 134 行，含 `:484  145 首屏封面预加载列数 未接 — 要接`、`:518  198 书架设置字段全集（51 字段） 未接 — 要接`；原始输出 `acc2-cmd-raw.txt:381-528`。该行状态为 `未接`，验收方式含「剩余 12 字段需判断段重判『字段全集』口径或确认『不接』范围后才能收口」；差异说明写「本地现 39 字段」并列出 12 个未声明字段名（含 `showBookIntro`），当前 `entry/src/main/ets/model/BookshelfLayout.ets:7-89` 实测 40 字段（`showBookIntro` 在 `:86`）。 |
+| 198 | 成立 | 复跑 `grep -c ":" entry/src/main/ets/model/BookshelfLayout.ets` → EXIT:0，stdout `146`；`python <workspace>/tmp/sllines.py` → EXIT:0，stdout 134 行，含 `:484  145 首屏封面预加载列数 未接 — 要接`、`:518  198 书架设置字段全集（51 字段） 未接 — 要接`；原始输出 `acc2-cmd-raw.txt:381-528`。该行状态为 `未接`，验收方式含「剩余 12 字段需判断段重判『字段全集』口径或确认『不接』范围后才能收口」；差异说明写「本地现 39 字段」并列出 12 个未声明字段名（含 `showBookIntro`），当前 `entry/src/main/ets/model/BookshelfLayout.ets:7-89` 实测 40 字段（`showBookIntro` 在 `:86`）。 |
 | 206 | 成立 | 复跑 `grep -n -e unconditionalText -e bookGroupStyle -e hideEmptyGroups entry/src/main/ets/data/BackupRepository.ets` → EXIT:0，stdout 8 行 `591`/`593`/`594`/`595`/`596`/`597`/`1367`/`1378`（`594: …upsertAndroidPreference(unconditionalText, 'int', 'bookGroupStyle', …)`、`595: …'boolean', 'hideEmptyGroups'…`、`596: …'boolean', 'showBookIntro'…`）；原始输出 `acc2-cmd-raw.txt:530-543`。 |
 
 ## 总计
@@ -68,7 +68,7 @@
 
 ## 附一：A 类 38 条复跑命令与原始输出索引
 
-原始输出全文（含每条 stdout/stderr 全部行）：`N:/HarmonyProjects/tmp/sl-shots/acc2-cmd-raw.txt`（546 行）。以下为逐条 CMD / EXIT / stdout 索引，命令原文含 `\|` 正则的在此原样列出：
+原始输出全文（含每条 stdout/stderr 全部行）：`<workspace>/tmp/sl-shots/acc2-cmd-raw.txt`（546 行）。以下为逐条 CMD / EXIT / stdout 索引，命令原文含 `\|` 正则的在此原样列出：
 
 ```
 行 40  acc2-cmd-raw.txt:6-12
@@ -180,7 +180,7 @@
   CMD: grep -c ":" entry/src/main/ets/model/BookshelfLayout.ets   EXIT: 0
   stdout(1): 146
 行 198（第二条）  acc2-cmd-raw.txt:389-528
-  CMD: python N:/HarmonyProjects/tmp/sllines.py   EXIT: 0
+  CMD: python <workspace>/tmp/sllines.py   EXIT: 0
   stdout(134 行): 全表，含 ":484  145 首屏封面预加载列数 未接 — 要接"、":518  198 书架设置字段全集（51 字段） 未接 — 要接"
 行 206  acc2-cmd-raw.txt:530-543
   CMD: grep -n -e unconditionalText -e bookGroupStyle -e hideEmptyGroups entry/src/main/ets/data/BackupRepository.ets   EXIT: 0
@@ -190,7 +190,7 @@
 
 ## 附二：B 类 5 行自拍图 / 组件树清单
 
-全部由本轮自己装包、自己 `uitest dumpLayout` / `snapshot_display` 生成，存 `N:/HarmonyProjects/tmp/sl-shots/`：
+全部由本轮自己装包、自己 `uitest dumpLayout` / `snapshot_display` 生成，存 `<workspace>/tmp/sl-shots/`：
 
 - `:57` `accept-57-typed.json`(133537B) / `.jpeg`(180126B)、`accept-57-afterkb.json`、`accept-57-applied2.json`(86880B) / `.jpeg`(148660B)、`accept-57-light-theme.jpeg`、`accept-57-light-grid.json`(87854B) / `.jpeg`(150454B)、`accept-57-restart-panel.json`、`accept-57-dark-restored.jpeg`
 - `:58` `accept-58-base.jpeg`、`accept-58-panel.json`、`accept-58-typed.json`、`accept-58-applied.jpeg`、`accept-58-restart.jpeg`、`accept-58-restore-panel.json`、`accept-58-restored.jpeg`

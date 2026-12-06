@@ -2,7 +2,7 @@
 
 > 本文只记录取证材料：文件路径、行数、grep 命中数与命中行、字段名与类型、函数签名、字符串资源原文、git 输出、脚本输出。
 > 两仓库只读。唯一写出的文件是本文。命令在 Git Bash（MSYS2）执行。
-> 路径缩写：UP = /n/HarmonyProjects/legado-with-MD3；APP = UP/app/src/main/java/io/legado/app；LOC = /n/HarmonyProjects/legado-with-md3-harmonyos。
+> 路径缩写：UP = <workspace>/legado-with-MD3；APP = UP/app/src/main/java/io/legado/app；LOC = <workspace>/legado-with-md3-harmonyos。
 
 ## 0 开工基线与关键词复算
 
@@ -70,11 +70,11 @@ KEYWORDS.md 记的 27 与 A 口径 145 的比值 145/27 = 5.37；与三词宽 21
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git rev-parse HEAD && git status --short
+$ cd <workspace>/legado-with-md3-harmonyos && git log --oneline -1 && git rev-parse HEAD && git status --short
 3246bda docs: 记录滚动模式三批修复 KI-REL11/12/13
 3246bda9af6ef7a3e10c5b8cc9e2e94cce80c294
 
-$ cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -1 && git rev-parse HEAD && git status --short
+$ cd <workspace>/legado-with-MD3 && git log --oneline -1 && git rev-parse HEAD && git status --short
 bba5c64 fix(cast): 胶囊只剩两个 + 分配窗口加复制按钮 #2479
 bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9
 
@@ -234,7 +234,7 @@ allowRoleSplits=false 的实质差别（消费点 APP/help/readaloud/segment/Rul
 
 ### 2.2 真实正文四档切段实测
 
-取 N:/HarmonyProjects/测试/Book/txt/[look sky for]与神相争而覆灭者.txt（编码实测 UTF-8），从「第1章」标题起取前 500 个非换行字符，得 17 个非空行段落。用 Python 复刻 ReadAloudContentSplitter.lineParagraphs 与 splitAtSymbols（复刻口径：按换行符切、空行丢弃；Symbols 档用默认 sentenceEnds = 句号/叹号/问号/省略号；连续标点合并到同一单元末尾）。脚本 N:/HarmonyProjects/tmp/_split_probe2.py，输出 N:/HarmonyProjects/tmp/_split_out.txt。实测：
+取 <workspace>/测试/Book/txt/[look sky for]与神相争而覆灭者.txt（编码实测 UTF-8），从「第1章」标题起取前 500 个非换行字符，得 17 个非空行段落。用 Python 复刻 ReadAloudContentSplitter.lineParagraphs 与 splitAtSymbols（复刻口径：按换行符切、空行丢弃；Symbols 档用默认 sentenceEnds = 句号/叹号/问号/省略号；连续标点合并到同一单元末尾）。脚本 <workspace>/tmp/_split_probe2.py，输出 <workspace>/tmp/_split_out.txt。实测：
 
 ```
 DETECTED_ENC=utf-8
@@ -248,7 +248,7 @@ PARAGRAPHS=17
 --- Symbols: 20 units ---
 ```
 
-各段首尾 10 字（brief 口径：长度 ≤20 原样，否则前 10 字 + 省略号 + 后 10 字），逐段清单见 N:/HarmonyProjects/tmp/_split_out.txt，摘录：
+各段首尾 10 字（brief 口径：长度 ≤20 原样，否则前 10 字 + 省略号 + 后 10 字），逐段清单见 <workspace>/tmp/_split_out.txt，摘录：
 
 Default / Paragraph / Page 三档 17 个单元相同，例如：
 
@@ -305,9 +305,9 @@ $ cd APP && grep -n -E 'VERSION|quotePairs|sentencePunctuation|thoughtCueRegex|s
 30:    private val thoughtCueRegex = Regex("(?:心想|心道|暗道|想道)[，,：:\s]*$")
 31:    private val speechCueRegex = Regex(
 
-$ /c/Users/Frigirea/AppData/Local/Programs/Python/Python312/python N:/HarmonyProjects/tmp/_split_probe2.py
+$ <本机用户目录>/AppData/Local/Programs/Python/Python312/python <workspace>/tmp/_split_probe2.py
 DONE lines=79
-$ head -6 N:/HarmonyProjects/tmp/_split_out.txt
+$ head -6 <workspace>/tmp/_split_out.txt
 DETECTED_ENC=utf-8
 CHAPTER_HEAD='第1章 想要打倒的魔王是童年亲友，而且还打不过，怎么办？
 ====================='
@@ -995,14 +995,14 @@ isBackStage=true 时 createEngine 与 speak 均成功，回调链路与默认参
 
 ### 11.6 探针还原
 
-三条探针验完后 LOC/entry/src/main/ets/entryability/EntryAbility.ets 已从备份 _EntryAbility.bak 还原：grep -c 'TTS_PROBE' = 0，LOC 仓库 git status --short 输出空。临时脚本保留在 N:/HarmonyProjects/tmp/_probe_patch.py、_probe2_patch.py、_probe3_patch.py（在 tmp/ 下，非仓库文件）。
+三条探针验完后 LOC/entry/src/main/ets/entryability/EntryAbility.ets 已从备份 _EntryAbility.bak 还原：grep -c 'TTS_PROBE' = 0，LOC 仓库 git status --short 输出空。临时脚本保留在 <workspace>/tmp/_probe_patch.py、_probe2_patch.py、_probe3_patch.py（在 tmp/ 下，非仓库文件）。
 
 **本项命令与原始输出摘录**
 
 ```
 $ hdc list targets
 127.0.0.1:5555
-$ cd LOC && bash scripts/build-hap.sh > /n/HarmonyProjects/tmp/_probe_build2.log 2>&1; grep BUILD_EXIT _probe_build2.log
+$ cd LOC && bash scripts/build-hap.sh > <workspace>/tmp/_probe_build2.log 2>&1; grep BUILD_EXIT _probe_build2.log
 BUILD_EXIT=0
 $ hdc -t 127.0.0.1:5555 shell hilog -x | grep -a 'TTS_PROBE' | tail -20
 （探针①②③原文见 11.2/11.3/11.4 节摘录，共 20 行）
@@ -1083,7 +1083,7 @@ $ grep -rn -E 'okhttp|Url' help/TTS.kt service/TTSReadAloudService.kt
 **本项命令与原始输出摘录**
 
 ```
-$ python N:/HarmonyProjects/tmp/_final_check.py
+$ python <workspace>/tmp/_final_check.py
 BOM False CRLF 0 LF 1113
 BYTES 97837 LINES 1113
 BANNED_HITS 0

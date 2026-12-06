@@ -1,7 +1,7 @@
 # 书源一族 UI 还原 —— 实现任务书（四批）
 
 > 交付对象：一个能改 ArkTS / ArkUI 代码、能跑构建的代理。
-> 你的产物是一份报告 `N:/HarmonyProjects/tmp/booksource-ui-impl-report.md`，**外加四批代码改动与四个提交**。
+> 你的产物是一份报告 `<workspace>/tmp/booksource-ui-impl-report.md`，**外加四批代码改动与四个提交**。
 > 你**要做**：把书源一族四个界面的呈现层，按上游 Compose 的 composable 逐块还原。
 > 你**不做**：数据层、书源引擎、缺失功能的补全、本任务书没点名的界面。
 
@@ -51,13 +51,13 @@ git log -1 --format='%h %ad %s' --date=format:'%m-%d %H:%M'
 git status --short | wc -l
 ```
 
-上游参考仓：`N:/HarmonyProjects/legado-with-MD3`，基线 `bba5c64`，**只读**。
+上游参考仓：`<workspace>/legado-with-MD3`，基线 `bba5c64`，**只读**。
 
 **工作区是脏的，这是正常状态。** 本仓库多个会话共用同一个工作区与 index，`git status --short` 常年有几十条别人的改动。你的提交必须用 pathspec 形式（见 5.5），否则会把别人的暂存一起吞掉——这件事已经真实发生过一次（16 files / +1742 −37，补救花了四步）。
 
 ## 三、你的产出
 
-唯一报告文件：`N:/HarmonyProjects/tmp/booksource-ui-impl-report.md`，四块：
+唯一报告文件：`<workspace>/tmp/booksource-ui-impl-report.md`，四块：
 
 1. **改了什么**：每批一张表，`文件:行号 | 改动 | 上行来源（上游 composable:行号）`；新建文件单独列。
 2. **验收 grep**：每批的判据命令 + 完整输出原文（不许只写结论）。
@@ -168,7 +168,7 @@ git commit -F tmp/_msg.txt -- <本批的路径列表>
 ```bash
 export JAVA_HOME='D:/Program Files/Huawei/DevEco Studio/jbr'
 export DEVECO_SDK_HOME='D:/Program Files/Huawei/DevEco Studio/sdk'
-node 'C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js' --no-daemon --mode module -p product=default -p module=entry@default assembleHap
+node '<本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js' --no-daemon --mode module -p product=default -p module=entry@default assembleHap
 ```
 
 这需要 `sandbox_permissions: danger-full-access`（不加会报 `spawn EPERM`；**注意 `hdc` 不需要提权，别顺手整类操作都申请**）。
@@ -550,7 +550,7 @@ grep -rn 'components/booksource/' entry/src/main/ets --include=*.ets | grep -v '
 3. **不许把「没做」写成「做了」，不许把「没验」写成「已验证」。** 没上机就写「未上机」。
 4. **数字口径与数字写在同一句。** 例：「`ProfileSubPages.ets`（工作副本，改前）6991 行」——文件范围、HEAD 还是工作副本、次数还是文件数，缺一个就是口径不清。
 5. **你的实测与本文数字冲突时，先解释差异再写新的**，不许两个数并存。本文所有数字是 2026-11-21 22:40 前后的快照。
-6. **上游仓 `N:/HarmonyProjects/legado-with-MD3` 只读**：不许 `git add` / `commit` / `checkout` / `reset`，不许改它的任何文件。
+6. **上游仓 `<workspace>/legado-with-MD3` 只读**：不许 `git add` / `commit` / `checkout` / `reset`，不许改它的任何文件。
 7. **不许 push。** 你的四个提交留在本地，由用户决定何时推送。
 8. **可改范围按 5.4 的申报制执行**：名单外文件可以动，但要在报告里写清「动了哪个文件、为什么」。`data/`、`model/`、`bookSource/` 与 `main_pages.json` 都不是禁区，唯一要停下的是「另一个会话正在写同一文件」。
 

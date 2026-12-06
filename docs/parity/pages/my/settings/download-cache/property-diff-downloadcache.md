@@ -37,10 +37,10 @@
 原表第 14 行标题为「开工基线（自跑，非抄任务书）」，其下原文照录：
 
 ```
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git rev-parse --short HEAD && git status --short
+cd <workspace>/legado-with-md3-harmonyos && git rev-parse --short HEAD && git status --short
   -> 0de2d75；status 132 行（他人改动 + 新增文件），完整输出见 tmp/downloadcache-uicheck/baseline-status.txt
      entry/ 部分 128 行，见 baseline-status-entry.txt
-cd /n/HarmonyProjects/legado-with-MD3 && git rev-parse --short HEAD && git status --short
+cd <workspace>/legado-with-MD3 && git rev-parse --short HEAD && git status --short
   -> bba5c64；status 仅 ?? tmp_colorrefs.txt
 ```
 

@@ -1,7 +1,7 @@
 # 阅读界面顶栏 / 底栏 / 系统栏避让 / 主界面底部导航 —— 逐条对照
 
-- 本地仓库：`N:/HarmonyProjects/legado-with-md3-harmonyos` @ HEAD c0e6e9b（下文路径相对该仓库根）
-- 上游仓库：`N:/HarmonyProjects/legado-with-MD3`（下文路径相对该仓库根，源码前缀 `app/src/main/java/io/legado/app/`）
+- 本地仓库：`<workspace>/legado-with-md3-harmonyos` @ HEAD c0e6e9b（下文路径相对该仓库根）
+- 上游仓库：`<workspace>/legado-with-MD3`（下文路径相对该仓库根，源码前缀 `app/src/main/java/io/legado/app/`）
 - 所有行号均为本次实读（`awk 'NR>=a&&NR<=b{printf "%d:%s",NR,$0}'` / `grep -n`）的输出，非估算。
 
 ---

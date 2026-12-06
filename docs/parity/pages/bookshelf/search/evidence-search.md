@@ -1,8 +1,8 @@
 # 正文搜索页逐条对照（本地 ArkTS vs 上游 Android Kotlin）
 
-- 本地仓库：`N:/HarmonyProjects/legado-with-md3-harmonyos`，HEAD `c0e6e9b`
+- 本地仓库：`<workspace>/legado-with-md3-harmonyos`，HEAD `c0e6e9b`
 - 本地文件：`entry/src/main/ets/pages/ReaderSearchPage.ets`（513 行）
-- 上游仓库：`N:/HarmonyProjects/legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`
+- 上游仓库：`<workspace>/legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`
 - 上游相关文件：`ui/book/searchContent/SearchContentScreen.kt`(520 行)、`SearchContentViewModel.kt`(295 行)、`SearchResult.kt`(92 行)、`SearchContentResult.kt`(44 行)、`data/repository/SearchContentRepository.kt`(321 行)、`ui/widget/components/SearchBar.kt`(156 行)
 
 ---

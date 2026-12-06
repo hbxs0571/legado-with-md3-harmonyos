@@ -1,8 +1,8 @@
 # 书源一族 UI 还原实现报告
 
-- 任务来源：用户四批任务书（全文快照 `N:/HarmonyProjects/tmp/booksource-task-original.md`，977 行）
-- 上游基线：`N:/HarmonyProjects/legado-with-MD3` @ bba5c64（只读对照）
-- 本地仓库：`N:/HarmonyProjects/legado-with-md3-harmonyos`
+- 任务来源：用户四批任务书（全文快照 `<workspace>/tmp/booksource-task-original.md`，977 行）
+- 上游基线：`<workspace>/legado-with-MD3` @ bba5c64（只读对照）
+- 本地仓库：`<workspace>/legado-with-md3-harmonyos`
 - 执行日期：2026-11-21 ~ 2026-11-22（Asia/Shanghai）
 - 四个提交：`f22d9b0`（批1）、`46d8c42`（批2）、`4d15a7f`（批3）、`ce30baa`（批4）
 - 口径说明：本报告所有「本地:行号」取各自提交后的工作副本现取；所有「上游:行号」取上游 bba5c64 工作树现取。任务书数字与现取不符时按 AGENTS.md「任务书与实际不符按上游办」处理，差异在「没做/没验」段单列。
@@ -58,7 +58,7 @@
 
 ## 二、验收 grep 完整输出
 
-> 命令口径：本机无 grep.exe/bash，用 PowerShell `Select-String` 等价（大小写敏感处加 `-CaseSensitive`），完整输出如下。每个命令的工作目录为 `N:/HarmonyProjects/legado-with-md3-harmonyos`。「(空)」表示命令无输出（grep exit=1）。
+> 命令口径：本机无 grep.exe/bash，用 PowerShell `Select-String` 等价（大小写敏感处加 `-CaseSensitive`），完整输出如下。每个命令的工作目录为 `<workspace>/legado-with-md3-harmonyos`。「(空)」表示命令无输出（grep exit=1）。
 
 ### 批1验收（任务书 7.4）
 
@@ -182,8 +182,8 @@ ProfileSubPages.ets:40: import { SourceCheckSheet, SourceCheckOptions } from '..
 | 批3 4d15a7f | `hvigor Finished :entry:default@CompileArkTS... after 1 min 16 s 460 ms` | `BUILD SUCCESSFUL in 1 min 23 s 550 ms` |
 | 批4 ce30baa | `hvigor Finished :entry:default@CompileArkTS... after 1 min 22 s 607 ms` | `BUILD SUCCESSFUL in 1 min 28 s 47 ms`（最终态、删三缓存目录后的干净构建；49 tasks：25 executed / 24 up-to-date） |
 
-> 构建命令（工作目录 `N:/HarmonyProjects/legado-with-md3-harmonyos`，需 JAVA_HOME/DEVECO_SDK_HOME + PATH 前置 java/bin）：
-> `node C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default -p module=entry@default assembleHap`
+> 构建命令（工作目录 `<workspace>/legado-with-md3-harmonyos`，需 JAVA_HOME/DEVECO_SDK_HOME + PATH 前置 java/bin）：
+> `node <本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default -p module=entry@default assembleHap`
 
 **批4末尾收尾构建的并发插曲（已解决）**：批4提交前最后删除了两个死字段（`themeColorOnPrimary`/`themeColorErrorContainer`）并清掉调试页一个兜底 hex，紧接的构建一度被并发会话正在写入的 `entry/src/main/ets/reader/m3/`（Material Dynamic Color 移植，untracked 文件）阻塞——`CompileArkTS` 报 94→836 个错误，全在该目录（`10605025 Declaring fields in "constructor" is not supported`、Rollup `Could not resolve "./color_spec_2026.ets"` 等），我的四个文件无一条 ERROR。待并发会话写完后，删 `entry/build/default/intermediates/{loader_out,loader,cache}` 三目录重跑，拿到最终态干净构建 `BUILD SUCCESSFUL in 1 min 28 s 47 ms`（见上表批4行）。
 
@@ -207,7 +207,7 @@ ProfileSubPages.ets:40: import { SourceCheckSheet, SourceCheckOptions } from '..
 
 ### 上机验证（HarmonyOS 模拟器 127.0.0.1:5555）
 
-> 2026-11-22 补做。先把 1:03 构建的 HAP `install -r` 重装到模拟器（版本 1000000 / 0.1.0 与本地一致），再 `aa start` 拉起。证据为 `uitest screenCap` 截图 + `uitest dumpLayout` 布局树，逐项对照 rendered text/bounds。截图与 dump 原件在 `N:/HarmonyProjects/tmp/booksource-uicheck/`（bs_src / bs_menu / bs_batch / bs_batch2 / bs_check / bs_edit2 等）。
+> 2026-11-22 补做。先把 1:03 构建的 HAP `install -r` 重装到模拟器（版本 1000000 / 0.1.0 与本地一致），再 `aa start` 拉起。证据为 `uitest screenCap` 截图 + `uitest dumpLayout` 布局树，逐项对照 rendered text/bounds。截图与 dump 原件在 `<workspace>/tmp/booksource-uicheck/`（bs_src / bs_menu / bs_batch / bs_batch2 / bs_check / bs_edit2 等）。
 
 | 批次 | 上机路径 | 结果 |
 | --- | --- | --- |
@@ -362,7 +362,7 @@ ProfileSubPages.ets:40: import { SourceCheckSheet, SourceCheckOptions } from '..
 
 ### 6.6 搜索行收窄（用户「书源页也有很多用户可感知范围内的东西和上游不一致」）
 
-上游现取 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/SearchBar.kt:132-155`（M3 分支）：
+上游现取 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/SearchBar.kt:132-155`（M3 分支）：
 
 ```
 Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -387,14 +387,14 @@ Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
 
 构建（强制重编，删 `loader_out`/`loader`/`cache` 三目录后）：
 
-- 第一次 `exit=-1`：`Error Message: Property 'themeColorSurfaceSecondary' does not exist on type 'BookSourceManagePage'. Did you mean 'themeColorTextSecondary'? At File: N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets:1381:67` / `> hvigor ERROR: BUILD FAILED in 1 min 31 s 330 ms`
+- 第一次 `exit=-1`：`Error Message: Property 'themeColorSurfaceSecondary' does not exist on type 'BookSourceManagePage'. Did you mean 'themeColorTextSecondary'? At File: <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets:1381:67` / `> hvigor ERROR: BUILD FAILED in 1 min 31 s 330 ms`
 - 补令牌声明后 `exit=0`：`> hvigor BUILD SUCCESSFUL in 1 min 26 s 881 ms`
 
 未上机：搜索行的新形态（圆角 32、图标左右各 12、placeholder「搜索书源」、删 chip 行后列表紧接顶栏）未做设备验证 —— 模拟器前台仍是 `io.legado.harmonyshell`（他人会话），按 AGENTS.md 第 19 行不抢。
 
 ### 6.7 校验运行弹层输入框改 M3 filled TextField 形态
 
-上游 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/AppTextField.kt:90-138`（非 Miuix 引擎分支）现取：
+上游 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/AppTextField.kt:90-138`（非 Miuix 引擎分支）现取：
 
 ```
 val resolvedContentPadding =
@@ -434,7 +434,7 @@ TextField(state = state, labelPosition = labelPosition, label = label?.let { { A
 
 ### 6.8 调试页 chip 补无障碍勾选语义
 
-上游 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/button/ToggleChip.kt:45-58`：M3 分支用 `FilterChip(selected, ...)`（本身带 `toggleableState`），Miuix 分支显式写 `Modifier.semantics { toggleableState = ToggleableState(selected); stateDescription = if (selected) "已选择" else "未选择" }`。
+上游 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/button/ToggleChip.kt:45-58`：M3 分支用 `FilterChip(selected, ...)`（本身带 `toggleableState`），Miuix 分支显式写 `Modifier.semantics { toggleableState = ToggleableState(selected); stateDescription = if (selected) "已选择" else "未选择" }`。
 
 本地改动（`entry/src/main/ets/pages/BookSourceDebugPage.ets`，`DebugChip` 组件）：
 
@@ -460,7 +460,7 @@ TextField(state = state, labelPosition = labelPosition, label = label?.let { { A
 
 ### 6.10 调试页条目间距改 List space 10
 
-依据 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/source/debug/BookSourceDebugScreen.kt:98-107`：日志列表是 `LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp))`——**条目之间由列表统一给 10dp，条目卡片自身不带外边距**。
+依据 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/book/source/debug/BookSourceDebugScreen.kt:98-107`：日志列表是 `LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp))`——**条目之间由列表统一给 10dp，条目卡片自身不带外边距**。
 
 本段改动（`entry/src/main/ets/pages/BookSourceDebugPage.ets`）：
 
@@ -615,7 +615,7 @@ ProfileSubPages.ets:1560:      showClose: false,
 上机踩坑（供后续复用）：
 - `uitest uiInput longClick` 不生效；长按进多选必须 `uitest uiInput drag 400 440 402 442 200`，其它起点（400 250 / 400 300）也不生效。
 - 截图是 723x1600 降采样，点击坐标必须先换算成设备像素 1280x2832。
-- `hdc file recv` 的本地路径必须反斜杠 Windows 绝对路径，写 `N:/...` 会被拼成 `N:\HarmonyProjects\N:/...`。
+- `hdc file recv` 的本地路径必须反斜杠 Windows 绝对路径，写 `N:/...` 会被拼成 `<workspace>\N:/...`。
 - 应用库在设备 `/data/app/el2/100/database/io.legado.harmony/entry/rdb/legado.db`（带 `-wal`），验证写回要连 `-wal` 一起拷。
 
 ### 7.5 本轮没做 / 已知差距
@@ -655,7 +655,7 @@ ProfileSubPages.ets:1560:      showClose: false,
 2. 查 SDK：`D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/ets/component/common.d.ts` 的 `declare interface SheetOptions extends BindOptions` 从 :11753 起，字段只有 height(:11764) / detents(:11795) / showClose(:11821) / preferType(:11833) / title(:11843) / shouldDismiss(:11853) / enableOutsideInteractive(:11884) / mode(:11955) / radius(:12060) —— **没有 zIndex**，无法靠 options 调层级。
 3. 查数据：用 `chk_lh.py` 读设备库 `lg2.db`（表 `book_sources`，904 条），**所有源的 `loginHeader` 都是 None 或空串**，只有 `loginUi` 有值。所以登录头内容本来就是空的，FIT_CONTENT 下只剩标题条 —— 「被压住」是误判。
 
-真根因（上游现取 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/BaseSource.kt`）：登录头存在 **CacheManager**，不是书源 JSON 字段 ——
+真根因（上游现取 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/data/entities/BaseSource.kt`）：登录头存在 **CacheManager**，不是书源 JSON 字段 ——
 
 | 上游位置 | 行为 |
 | --- | --- |
@@ -952,7 +952,7 @@ purpose 含「第9/第10轮上机验收」），按项目 `AGENTS.md` 第 19 行
 
 第 7～10 轮的报告一直在「没做 / 已知差距」里写着「调试页 AppLogSheet 无载体」。本轮核对时发现**这个判断是错的**：
 
-- 本地 `N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/lib/AppLog.ets`（32 行）早就有 `AppLog` 类：`limit = 500` 的内存环形日志，`put(message)` / `getAll()`（返回倒序副本）/ `clear()` / `timeLabel()`。
+- 本地 `<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/lib/AppLog.ets`（32 行）早就有 `AppLog` 类：`limit = 500` 的内存环形日志，`put(message)` / `getAll()`（返回倒序副本）/ `clear()` / `timeLabel()`。
 - 它被 10 处真实调用：`bookSource/WebBookService.ets:178`、`:217`、`bookSource/BookSourceRuntime.ets:75`、`data/BookRepository.ets:261`、`:274`、`:500`、`:595`、`:840`、`:875`、`:929`、`:950`。
 - 缺的只是**读它的一份 UI**，不是数据载体。
 
@@ -967,7 +967,7 @@ purpose 含「第9/第10轮上机验收」），按项目 `AGENTS.md` 第 19 行
 
 ### 11.2 上游依据（现取自 bba5c64）
 
-`N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/log/AppLogSheet.kt`（136 行）：
+`<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/log/AppLogSheet.kt`（136 行）：
 
 | 上游行 | 内容 |
 | --- | --- |
@@ -1066,7 +1066,7 @@ $ Select-String -Path 'entry/src/main/ets/pages/BookSourceEditPage.ets' -Pattern
 
 ### 11.6 上机
 
-**未上机**。原因：`N:/HarmonyProjects/legado-with-md3-harmonyos/tmp/emulator.lock/owner` 显示 `session=lead-b8`，`since=2026-11-22 09:43:41`，到本轮结束时已占用 111 分钟（超过 90 分钟 TTL）。按项目 `AGENTS.md` 第 19 行「上机前先看模拟器有没有被别的对话占着，不许抢」，本轮未做任何设备操作，也未擅自清除他人锁。
+**未上机**。原因：`<workspace>/legado-with-md3-harmonyos/tmp/emulator.lock/owner` 显示 `session=lead-b8`，`since=2026-11-22 09:43:41`，到本轮结束时已占用 111 分钟（超过 90 分钟 TTL）。按项目 `AGENTS.md` 第 19 行「上机前先看模拟器有没有被别的对话占着，不许抢」，本轮未做任何设备操作，也未擅自清除他人锁。
 
 待验证项：
 
@@ -1091,7 +1091,7 @@ $ Select-String -Path 'entry/src/main/ets/pages/BookSourceEditPage.ets' -Pattern
 第 11 节把「日志弹层清除图标不是上游 `DeleteSweep`，复用 `clearAll`」记成已知差距。本轮先查了上游有没有这个图标资源：
 
 ```
-$ Get-ChildItem -Recurse -Include '*sweep*'   (N:/HarmonyProjects/legado-with-MD3)
+$ Get-ChildItem -Recurse -Include '*sweep*'   (<workspace>/legado-with-MD3)
 （无结果）
 $ Get-ChildItem 'app/src/main/res/drawable' -Filter 'ic_*all*.xml'
 ic_clear_all.xml
@@ -1132,7 +1132,7 @@ ic_select_all.xml
 
 ### 12.5 本轮没做 / 已知差距
 
-1. **仍未上机**：`N:/HarmonyProjects/legado-with-md3-harmonyos/tmp/emulator.lock/owner` 是 `session=lead-b8`、`since=2026-11-22 09:43:41`，本轮结束时已占用 125 分钟（超 90 分钟 TTL）。按项目 `AGENTS.md` 第 19 行未抢设备、未清他人锁。
+1. **仍未上机**：`<workspace>/legado-with-md3-harmonyos/tmp/emulator.lock/owner` 是 `session=lead-b8`、`since=2026-11-22 09:43:41`，本轮结束时已占用 125 分钟（超 90 分钟 TTL）。按项目 `AGENTS.md` 第 19 行未抢设备、未清他人锁。
 2. **DeleteSweep 图形是自己画的**：上游是 Material Icons 字体字形，本地是手写 SVG path（垃圾桶主体 + 三条递减横线）。形状与 Material 官方一致，但不是从上游仓库取来的字节级副本——上游仓库里没有这份矢量数据可复制。
 3. 第 11 节其余四条差距仍然成立：`AppLog.put` 不接 throwable、时间只到秒、日志详情用 bindSheet 而非居中对话框、`resolveTitle` 的 JS 求值分支本地不做。
 
@@ -1213,7 +1213,7 @@ pathspec 提交，未吞并工作区其他改动。
 
 ### 14.2 上游依据（现取）
 
-`N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/explore/ExploreKindMultiTypeItem.kt:354-398`
+`<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/explore/ExploreKindMultiTypeItem.kt:354-398`
 的 `rememberTrailingIcon(type, isSelected)`：
 
 | 控件类型 | 上游图标 | 尺寸 | 颜色 |
@@ -1322,7 +1322,7 @@ exit=0
 
 ```
 Error Message: Property 'BottomCenter' does not exist on type 'typeof Alignment'.
-At File: N:/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets:1795:39
+At File: <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages/ProfileSubPages.ets:1795:39
 > hvigor ERROR: BUILD FAILED in 1 min 25 s 800 ms
 ```
 
@@ -1330,7 +1330,7 @@ ArkUI 的 `Alignment` 枚举没有 `BottomCenter`，改 `Alignment.Bottom` 后�
 
 ### 15.5 上机验证（第 15 轮，2026-11-22 12:32 起）
 
-锁：`tmp/emulator.lock/owner`（session=lead-booksource-ui-impl，since=2026-11-22 12:32:13），装包 HAP 28129874 字节后 `aa start`。截图存 `N:/HarmonyProjects/tmp/booksource-uicheck/`。
+锁：`tmp/emulator.lock/owner`（session=lead-booksource-ui-impl，since=2026-11-22 12:32:13），装包 HAP 28129874 字节后 `aa start`。截图存 `<workspace>/tmp/booksource-uicheck/`。
 
 | 项 | 结果 | 证据 |
 | --- | --- | --- |
@@ -1376,7 +1376,7 @@ ArkUI 的 `Alignment` 枚举没有 `BottomCenter`，改 `Alignment.Bottom` 后�
 
 第十一节把「日志详情用 bindSheet 而非居中对话框」记成已知差距。本轮据上游源码核实后改成真对话框。
 
-上游 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/log/LogDetailSheet.kt`（44 行，全文已读）：
+上游 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/log/LogDetailSheet.kt`（44 行，全文已读）：
 
 ```kotlin
 // :23-43
@@ -1549,7 +1549,7 @@ Scroll() {
   AppFab\(\{  1832  AppFab({
 ```
 
-（脚本：`N:/HarmonyProjects/tmp/booksource-uicheck/getlines17.py`。`ProfileSubPages.ets` 里 `padding({ left: 16, right: 16 })` 全文件共 7 处，其余 6 处属其它子页面，与本任务无关。）
+（脚本：`<workspace>/tmp/booksource-uicheck/getlines17.py`。`ProfileSubPages.ets` 里 `padding({ left: 16, right: 16 })` 全文件共 7 处，其余 6 处属其它子页面，与本任务无关。）
 
 ### 17.6 构建（真实两行）
 
@@ -1601,7 +1601,7 @@ Scroll() {
 >
 > 不对，更改为允许修改legado-with-md3-harmonyos的任何文件
 
-此后写范围 = 本地仓 `N:/HarmonyProjects/legado-with-md3-harmonyos` 全仓；上游 `N:/HarmonyProjects/legado-with-MD3`（基线 `bba5c64`）仍只读，只作比对。此前因「涉及范围外文件」而搁置的五项降级（折叠动画、playArrow 图标、AppLog 三处差距、顶栏动作无障碍文案、loginUi 标题求值）在本轮全部补掉。
+此后写范围 = 本地仓 `<workspace>/legado-with-md3-harmonyos` 全仓；上游 `<workspace>/legado-with-MD3`（基线 `bba5c64`）仍只读，只作比对。此前因「涉及范围外文件」而搁置的五项降级（折叠动画、playArrow 图标、AppLog 三处差距、顶栏动作无障碍文案、loginUi 标题求值）在本轮全部补掉。
 
 同时用户就引擎改动立了一条纪律（m10648）：
 
@@ -1672,7 +1672,7 @@ Scroll() {
 
 ### 18.8 验收 grep（真实输出）
 
-脚本 `N:/HarmonyProjects/tmp/booksource-uicheck/getlines18.py`，输出落在 `tmp/booksource-uicheck/lines18.txt`：
+脚本 `<workspace>/tmp/booksource-uicheck/getlines18.py`，输出落在 `tmp/booksource-uicheck/lines18.txt`：
 
 ```
 --- entry/src/main/ets/components/TopBar.ets
@@ -1834,7 +1834,7 @@ Scroll() {
 
 ### 20.2 上机工具链（本轮实测有效，供复现）
 
-- 装包：`hdc install -r 'N:\HarmonyProjects\legado-with-md3-harmonyos\entry\build\default\outputs\default\entry-default-unsigned.hap'`，**必须是反斜杠 Windows 绝对路径**；`hdc file recv` 的本地路径同理（正斜杠会被拼成 `N:\...\N:/...` 报 no such file）。
+- 装包：`hdc install -r '<workspace>\legado-with-md3-harmonyos\entry\build\default\outputs\default\entry-default-unsigned.hap'`，**必须是反斜杠 Windows 绝对路径**；`hdc file recv` 的本地路径同理（正斜杠会被拼成 `N:\...\N:/...` 报 no such file）。
 - 起应用：`hdc shell "aa force-stop io.legado.harmony"` → install → `hdc shell "aa start -a EntryAbility -b io.legado.harmony"`。
 - 截图：`hdc shell "snapshot_display -f /data/local/tmp/x.jpeg"` + `hdc file recv`，原图 1280×2832。
 - 界面树：`uitest dumpLayout -p /data/local/tmp/x.json` + `hdc file recv`。**dumpLayout 的属性键里没有 `accessibilityText` 对应字段，`description` 恒空**，所以 `.accessibilityText()` 设的值上机不可见（见 20.6）。

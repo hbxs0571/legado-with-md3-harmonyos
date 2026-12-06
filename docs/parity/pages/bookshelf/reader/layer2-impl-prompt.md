@@ -15,12 +15,12 @@
 
 ## 输入
 
-判断材料：`N:\HarmonyProjects\tmp\layer2-decision.md`（24KB）
-取证材料：`N:\HarmonyProjects\tmp\layer2-evidence.md`（20KB）
+判断材料：`<workspace>\tmp\layer2-decision.md`（24KB）
+取证材料：`<workspace>\tmp\layer2-evidence.md`（20KB）
 两份都在仓库外，**不要提交**。材料里的行号可直接用，但下面标了「已纠正」的三处以本文为准。
 
-上游母本：`N:\HarmonyProjects\legado-with-MD3\app\src\main\java\io\legado\app`
-本地：`N:\HarmonyProjects\legado-with-md3-harmonyos\entry\src\main\ets`
+上游母本：`<workspace>\legado-with-MD3\app\src\main\java\io\legado\app`
+本地：`<workspace>\legado-with-md3-harmonyos\entry\src\main\ets`
 
 ## 已纠正的三处（判断材料写错了，以此为准）
 
@@ -80,7 +80,7 @@ titleOnly: pageLines.length > 0 &&
 **批次 1 预检（贴原始输出，不要写结论）**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n "titleOnly" entry/src/main/ets/pages/LocalReaderPaginator.ets
 grep -n "titleOnly" entry/src/main/ets/pages/ReaderPage.ets
 python ../tmp/txtrows.py
@@ -112,7 +112,7 @@ bash scripts/build-hap.sh 2>&1 | tail -5
 **批次 2 预检（贴原始输出）**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git diff --stat
 git diff -- entry/src/main/ets/reader/ReaderCanvasSurface.ets | grep -c "drawPageCurl\|drawSlide\|drawFade\|drawCover"
 bash scripts/build-hap.sh 2>&1 | tail -5
@@ -145,7 +145,7 @@ export function rebasePageIndex(
 **批次 3 预检（贴原始输出）**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git diff --stat
 grep -c "chapterIndex?: number" entry/src/main/ets/pages/LocalReaderPaginator.ets
 grep -n "rebasePageIndex" entry/src/main/ets/reader/ReaderPageIdentity.ets
@@ -188,7 +188,7 @@ python ../tmp/txtrows.py
 **批次 4 预检（贴原始输出）**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 bash scripts/build-hap.sh 2>&1 | tail -5
 grep -c "currentPageIndex" entry/src/main/ets/pages/ReaderPage.ets
 grep -n "rebuildReaderPages()" entry/src/main/ets/pages/ReaderPage.ets

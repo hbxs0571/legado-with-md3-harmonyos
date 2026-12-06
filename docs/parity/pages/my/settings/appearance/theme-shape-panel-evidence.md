@@ -304,7 +304,7 @@ pages/ReaderBookmarkEditor.ets                65
 
 `grep -rn 'Shapes(' --include=*.kt ui/theme/` 命中 1 行：`ui/theme/ThemeComponents.kt:283: shapes = Shapes()`，无自定义 `Shapes` 子类或命名形状令牌定义（全仓 `grep -rn 'Shapes()' --include=*.kt .` 共 7 行，其中 3 行是 `ButtonGroupDefaults.connectedLeadingButtonShapes()` / `connectedTrailingButtonShapes()` / `connectedMiddleButtonShapes()` 在 `ui/config/themeConfig/ThemeConfigScreen.kt:1029`–`:1031`，其余 4 处为无参 `Shapes()`）；四处无参构造位置：`ui/theme/ThemeComponents.kt:283`、`ui/widget/components/menuItem/RoundDropdownMenu.kt:100`、`ui/widget/components/menuItem/RoundDropdownMenu.kt:179`、`ui/widget/components/modalBottomSheet/AppModalBottomSheet.kt:143`。各 ±3 行上下文见原始输出。
 
-M3 默认 `Shapes` 五档（extraSmall / small / medium / large / extraLarge）的具体 dp 数值：对 `$HOME/.gradle`、`/n/HarmonyProjects` 做了 `find ... -iname '*material3*'` 与 `find ... -iname 'Shapes.kt'`，均未找到本地源码/源 jar（输出见原始输出）；版本目录 `gradle/libs.versions.toml:57` 记录 `material3 = "1.5.0-beta01"`。数值本身：**未查到**（本地无 sources，且本任务不联网查文档）。
+M3 默认 `Shapes` 五档（extraSmall / small / medium / large / extraLarge）的具体 dp 数值：对 `$HOME/.gradle`、`<workspace>` 做了 `find ... -iname '*material3*'` 与 `find ... -iname 'Shapes.kt'`，均未找到本地源码/源 jar（输出见原始输出）；版本目录 `gradle/libs.versions.toml:57` 记录 `material3 = "1.5.0-beta01"`。数值本身：**未查到**（本地无 sources，且本任务不联网查文档）。
 
 ### 1.2 MaterialTheme.shapes 使用面（10 条）
 
@@ -1970,7 +1970,7 @@ pages/OtherSettingsPage.ets:177:          UiSection({ title: '高级' }) {
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 cat data/ThemeCardStyle.ets
 cat components/settings/UiSection.ets
 cat components/ThemeItemDivider.ets
@@ -2315,10 +2315,10 @@ pages/ReaderBookmarkEditor.ets
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 PYTHONIOENCODING=utf-8 python -c "<第4.2.1节给出的统计脚本>"
 grep -nE 'borderRadius\((18|20|22|24|26)\)' entry/src/main/ets/pages/ReaderSearchPage.ets
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 grep -rn 'RoundedCornerShape(' --include=*.kt ui/book/read/
 ```
 
@@ -2808,7 +2808,7 @@ ui/book/read/sheet/ReadAloudCastSheet.kt:132|.background(LegadoTheme.colorScheme
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 cat ui/widget/components/modalBottomSheet/AppModalBottomSheet.kt
 cat ui/widget/components/modalBottomSheet/OptionSheet.kt
 grep -rn 'scrim' --include=*.kt ui/widget/components/modalBottomSheet/ ui/book/read/
@@ -4365,7 +4365,7 @@ pages/ReaderSettingsPage.ets:3686|Row().width(32).height(4).backgroundColor(this
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'alignContent: Alignment.Bottom' --include=*.ets .
 grep -rn 'width(32).height(4)|height(4).width(32)' --include=*.ets .
 grep -nE "\.(height|width)('[0-9]+%'" pages/*.ets
@@ -4842,7 +4842,7 @@ pages/SearchPage.ets:564|}.width('100%').height('58%').backgroundColor('#17181E'
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'bindSheet(' --include=*.ets .
 grep -rn 'detents' --include=*.ets .
 grep -rn 'SheetSize\.' --include=*.ets .
@@ -5270,7 +5270,7 @@ ui/book/readaloud/cloudtts/CloudTtsScreen.kt 6、ui/book/audio/AudioPlayScreen.k
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 PYTHONIOENCODING=utf-8 python -c "<9.2.1 目录分组脚本>"
 grep -rn 'AppModalBottomSheet(' --include=*.kt ui/book/read/
 ls -l ui/book/read/sheet/
@@ -5511,12 +5511,12 @@ data/ThemePackageRepository.ets:541|itemDividerColor: readNumber('itemDividerCol
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 cat domain/model/settings/ThemeExportData.kt
 grep -rn 'ThemeExportData' --include=*.kt .
 grep -rn 'baseCardCornerRadius|overrideBaseCardCornerRadius|enableItemDivider|itemDividerWidth' --include=*.kt help/storage/
 sed -n '258,306p' help/storage/Backup.kt
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -n 'disableSplicedColumnGroupCornerRadius|overrideBaseCardCornerRadius|baseCardCornerRadius|overrideBaseCardBorder|baseCardBorderWidth|enableItemDivider|itemDividerWidth|itemDividerLength|itemDividerColor|containerOpacity' data/BackupRepository.ets
 grep -n 'containerOpacity|baseCardCornerRadius|itemDivider' data/ThemePackageRepository.ets
 ```
@@ -5634,14 +5634,14 @@ docs/ARCHITECTURE.md:83|**动效这条上 ArkUI 反而给得更多**，但没人
 | --- | --- | --- | --- |
 | 那次面板高度探针的具体代码 | `grep -rln '探针|Probe|probe' --include=*.ets entry/src/main/ets/ | head -20` | 11 行，其中面板高度相关只 pages/ReaderSettingsPage.ets:2558 一句注释 | 探针页面已从本地源码删除，无从读到当时的写法 |
 | 探针的实测数据（改内容后高度数值） | `grep -rn '固定百分比|面板高度' docs/ entry/` 与上述 grep | 只有注释与文档转述，无数值记录 | 本地没有留下测量记录 |
-| `animateContentSize` 官方 JSDoc | `find "D:/Program Files/Huawei/DevEco Studio/sdk" -iname '*animation*' -o -iname '*compose*'`；`find /n/HarmonyProjects/legado-with-MD3 -iname '*Animation*sources*' -o -iname '*compose-animation*'` | SDK 输出 C++ compose.h 与 ArkUI ComposeListItem 声明；上游输出为空 | 本机没有 Compose Material3/Animation sources jar，声明文件也不是 Android SDK |
+| `animateContentSize` 官方 JSDoc | `find "D:/Program Files/Huawei/DevEco Studio/sdk" -iname '*animation*' -o -iname '*compose*'`；`find <workspace>/legado-with-MD3 -iname '*Animation*sources*' -o -iname '*compose-animation*'` | SDK 输出 C++ compose.h 与 ArkUI ComposeListItem 声明；上游输出为空 | 本机没有 Compose Material3/Animation sources jar，声明文件也不是 Android SDK |
 | `SheetSize.FIT_CONTENT` 在本地的真实面板上是否占满屏 | `grep -rn 'FIT_CONTENT' --include=*.ets entry/src/main/ets/ docs/ tmp/` | 12 行，全是配置或讨论，无效果记录 | 本任务限定静态取证、不跑设备；本地也没有相关注释 |
-| M3 `BottomSheetDefaults.DragHandle` 默认宽/高/圆角数值 | `grep -rn 'DragHandle' /n/HarmonyProjects/legado-with-MD3` 与本项 find | 只有调用处，无定义 | 依赖库源码不在仓库内 |
+| M3 `BottomSheetDefaults.DragHandle` 默认宽/高/圆角数值 | `grep -rn 'DragHandle' <workspace>/legado-with-MD3` 与本项 find | 只有调用处，无定义 | 依赖库源码不在仓库内 |
 
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -rn '探针实证|内容自适应|固定百分比' --include=*.ets entry/src/main/ets/
 grep -rln '探针|Probe|probe' --include=*.ets entry/src/main/ets/ | head -20
 grep -n '面板|BottomSheet|自适应|SheetSize|KI-THEME4' docs/KNOWN-ISSUES.md
@@ -5656,7 +5656,7 @@ grep -rn 'FIT_CONTENT' --include=*.ets entry/src/main/ets/ docs/ tmp/
 
 ### 12.2.1 逐条核实 `tmp/_shape_section.md` 的文件:行锚点
 
-文件：`N:\HarmonyProjects\tmp\_shape_section.md`，139 行。用正则抽出 25 个 `路径:行` 锚点，逐条打开目标文件取该行原文（上游文件以 `app/src/main/java/io/legado/app/` 为前缀，本地以 `entry/src/main/ets/` 为前缀）：
+文件：`<workspace>\tmp\_shape_section.md`，139 行。用正则抽出 25 个 `路径:行` 锚点，逐条打开目标文件取该行原文（上游文件以 `app/src/main/java/io/legado/app/` 为前缀，本地以 `entry/src/main/ets/` 为前缀）：
 
 ```
 ui/theme/ThemeComponents.kt:283|命中|shapes = Shapes()
@@ -5759,7 +5759,7 @@ KI-THEME4 正文里与形状/面板相关的段落原文（含该文档自己的
 **本项命令与原始输出摘录**
 
 ```bash
-cd /n/HarmonyProjects
+cd <workspace>
 sed -n '1,139p' tmp/_shape_section.md
 grep -n '圆角|形状|面板|BottomSheet|分隔线' legado-with-md3-harmonyos/docs/parity/ZIP-THEME.md
 grep -n '^\*\*KI-THEME[2345]' legado-with-md3-harmonyos/docs/KNOWN-ISSUES.md

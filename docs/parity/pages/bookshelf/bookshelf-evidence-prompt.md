@@ -11,7 +11,7 @@
 - 你**不判**哪边更好、该不该做、哪个是 bug、哪一行算不算缺口。发现两边不一致，**把两边原文并列摆出来**即可。
 - 查不到的写「**未查到**」，并写清你用哪条命令查的。不要猜、不要补。
 - 你**不改仓库任何文件**（`docs/` 与 `entry/` 都不许动），**不** `git add` / `commit` / `push`。
-- 你唯一允许写的文件是 `N:\HarmonyProjects\tmp\bookshelf-evidence.md`（可以再写 `N:\HarmonyProjects\tmp\bs_rows.py` 这类一次性脚本，脚本也算允许）。
+- 你唯一允许写的文件是 `<workspace>\tmp\bookshelf-evidence.md`（可以再写 `<workspace>\tmp\bs_rows.py` 这类一次性脚本，脚本也算允许）。
 - **文件里存在这个词，不等于它被消费**。凡是你报「本地有这个名字」，必须同时报两处行号：**定义处**（字段/常量/组件声明）与**消费处**（读取它、渲染它、把它传下去的地方）。只有定义处没有消费处的，明确写「找到定义处 :N，消费处未查到」。
 
 ## 起点
@@ -19,18 +19,18 @@
 两个仓库，都先记基线：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -1 && git status --short
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-MD3 && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
 ```
 
-- 上游 `<上游根>` = `N:\HarmonyProjects\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。
-- 本地 `<本地根>` = `N:\HarmonyProjects\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`。
-- 本地工作区预期只有 `?? tmp3/`（别的会话的，**不要动、不要提交**）。如果还看到 `tmp/` 下的东西，那是我们自己的草稿目录，在仓库外（`N:\HarmonyProjects\tmp`），也不要在意。
+- 上游 `<上游根>` = `<workspace>\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。
+- 本地 `<本地根>` = `<workspace>\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`。
+- 本地工作区预期只有 `?? tmp3/`（别的会话的，**不要动、不要提交**）。如果还看到 `tmp/` 下的东西，那是我们自己的草稿目录，在仓库外（`<workspace>\tmp`），也不要在意。
 - 本任务**不需要设备**：不装包、不开模拟器、不跑 `hdc`。所有材料都从源码与文档里取。
 
 ## 你的产出
 
-`N:\HarmonyProjects\tmp\bookshelf-evidence.md`，按下面第 0–10 步分节。文件开头写一小段「口径」：两个仓库根、源码前缀、行号体系（1 起、含空行、用 `nl -ba` 或 `grep -n` 取）、Windows 大小写不敏感。
+`<workspace>\tmp\bookshelf-evidence.md`，按下面第 0–10 步分节。文件开头写一小段「口径」：两个仓库根、源码前缀、行号体系（1 起、含空行、用 `nl -ba` 或 `grep -n` 取）、Windows 大小写不敏感。
 
 **每一行未接都按同一套四段模板写**，不要自由发挥：
 
@@ -106,7 +106,7 @@ for i, blk, c in rows:
         print(':%d\t%s\t%s\t%s' % (i, blk, c[0], c[2]))
 ```
 
-跑法：`cd /n/HarmonyProjects/legado-with-md3-harmonyos && PYTHONIOENCODING=utf-8 python ../tmp/bs_rows.py > ../tmp/bs_rows.out 2>&1`，然后读那个 `.out` 文件。**不要 `2>&1 | iconv`**（本机 GBK 会报 `cannot convert`）。
+跑法：`cd <workspace>/legado-with-md3-harmonyos && PYTHONIOENCODING=utf-8 python ../tmp/bs_rows.py > ../tmp/bs_rows.out 2>&1`，然后读那个 `.out` 文件。**不要 `2>&1 | iconv`**（本机 GBK 会报 `cannot convert`）。
 
 把脚本输出全贴进本节，然后写一句「本节盘点范围 = 第 2–5 步覆盖的行数合计」。
 
@@ -212,7 +212,7 @@ A1 有 63 行 `未接`，其中 **16 行表里有本地行号**、**47 行本地
 下面这些整词，跑一遍 `grep -rn` 并报命中数与命中位置。它们直接决定 A1 里一大片行有没有本地落点：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 for w in unread Unread customTag customTagColors enableCustomTagColors showUnread showUnreadNew onItemDrag onDragStart ItemDragInfo selectMode selectionMode selectedBooks bookshelfGridStyle bookshelfIntroLines bookshelfGridCoverWidth bookshelfListCoverWidth bookshelfTitleSmallFont bookshelfTitleCenter bookshelfShowDivider bookshelfListCoverCenter bookshelfLayoutCompact showBookshelfFastScroller bookshelfShowIntro bookshelfShowLatestChapter bookshelfIntroMaxLines; do
   printf "%-30s %s\n" "$w" "$(grep -rIl --include=*.ets "$w" entry/src/main/ets 2>/dev/null | wc -l) 文件 / $(grep -rI --include=*.ets -c "$w" entry/src/main/ets 2>/dev/null | awk -F: '{s+=$2} END {print s+0}') 行"
 done
@@ -230,7 +230,7 @@ done
 
 本步要求额外的两件事：
 
-1. **上游偏好键清单照实列**：`cd /n/HarmonyProjects/legado-with-MD3 && grep -nE 'showUnread|showUnreadNew|bookshelfShowTag|bookshelfShowCustomTags|bookshelfShowSourceTags|customTagColors|enableCustomTagColors|bookshelfShowWordCount' app/src/main/java/io/legado/app/constant/PreferKey.kt`，把每一行的行号与原文贴出来。再分别在 `ui/main/bookshelf/` 与 `ui/book/info/` 两个目录 `grep -rn` 这些键名，报每个键**被哪几个文件哪几行读**。
+1. **上游偏好键清单照实列**：`cd <workspace>/legado-with-MD3 && grep -nE 'showUnread|showUnreadNew|bookshelfShowTag|bookshelfShowCustomTags|bookshelfShowSourceTags|customTagColors|enableCustomTagColors|bookshelfShowWordCount' app/src/main/java/io/legado/app/constant/PreferKey.kt`，把每一行的行号与原文贴出来。再分别在 `ui/main/bookshelf/` 与 `ui/book/info/` 两个目录 `grep -rn` 这些键名，报每个键**被哪几个文件哪几行读**。
 2. **本地同名键的消费处**：`grep -rn 'bookshelfShowTag\|bookshelfShowCustomTags\|bookshelfShowSourceTags\|bookshelfShowWordCount\|customTagColors\|enableCustomTagColors\|showUnread\|showUnreadNew' entry/src/main/ets` 全仓跑一遍，逐个键报「定义处 / 消费处」。
 
 **已知（复跑核对）**：本地 `bookshelfShowTag` 只有 1 处命中（`data/BackupRepository.ets:559`，在 `bookshelfLayout` 键组数组里）、`bookshelfShowCustomTags` 与 `bookshelfShowSourceTags` 都在 `:560`、`bookshelfShowWordCount` 也在 `:560`；`customTagColors`、`enableCustomTagColors`、`showUnread`、`showUnreadNew` 全仓 **0 命中**。`model/BookshelfLayout.ets` 的 39 个字段（`:7`-`:89`）里也没有这几个键。→ 这五个键在本地**只有备份键组里出现过，无字段、无消费**。这条要写成材料，别写结论。
@@ -360,7 +360,7 @@ D 块 47 行里，`:419`/`:421`/`:422` 三行属缓存管理页，`:447`–`:475
 交付前跑三个东西，把**原样输出**贴进来：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 PYTHONIOENCODING=utf-8 python scripts/evidence-lint.py --stage evidence ../tmp/bookshelf-evidence.md
 PYTHONIOENCODING=utf-8 python scripts/anchor-check.py capture ../tmp/bookshelf-evidence.md -o ../tmp/bookshelf-evidence.anchors.json
 PYTHONIOENCODING=utf-8 python scripts/anchor-check.py check ../tmp/bookshelf-evidence.anchors.json
@@ -395,7 +395,7 @@ HEAD：<本地仓库 commit 全文>
 
 ## 完成态（缺一条都不算完）
 
-1. `N:\HarmonyProjects\tmp\bookshelf-evidence.md` 已写出，含第 0–10 步全部小节。
+1. `<workspace>\tmp\bookshelf-evidence.md` 已写出，含第 0–10 步全部小节。
 2. **211 行 `未接` 每一行都有自己的一节**（第 2–5 步），一节都不许合并省略；E 块 `:513`–`:518` 六行合成一节是唯一例外。
 3. 第 1 步的表格统计（逐块 total/已接/未接/不适用）是**你自己跑出来的**，不是抄「已知」的。
 4. 第 2 步那 16 个「有本地位置」的表行，每个都给出了「该行现在是什么」与「真实位置」两样。

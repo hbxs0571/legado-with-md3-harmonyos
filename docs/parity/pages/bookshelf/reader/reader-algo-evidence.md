@@ -1,7 +1,7 @@
 # 阅读域上游算法取证
 
 > 本文为取证产物，只答「上游怎么做的」「本地现在是什么」。不改代码、不给实现建议。
-> 上游 = N:\HarmonyProjects\legado-with-MD3（HEAD bba5c64，唯一证据源）；本地 = N:\HarmonyProjects\legado-with-md3-harmonyos（HEAD 85333ff）。
+> 上游 = <workspace>\legado-with-MD3（HEAD bba5c64，唯一证据源）；本地 = <workspace>\legado-with-md3-harmonyos（HEAD 85333ff）。
 > 上游路径相对仓库根 app/src/...，本地路径相对仓库根 entry/src/...。SDK = D:/Program Files/Huawei/DevEco Studio/sdk/default/。
 > 第 10、11 项按任务书要求前置。
 

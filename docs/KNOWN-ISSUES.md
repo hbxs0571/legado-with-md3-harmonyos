@@ -2988,7 +2988,7 @@ README 只提了已读/未读，实际有五个阅读状态组（在读 / 未读
 
 ### 三、对本地：能复刻，但必须走 Canvas，不能走 `Polygon.points`
 
-- 本地已有能力：本文件「组件级形变：ArkUI 能做，`@AnimatableExtend` 已上机验证（r356）」一节，实测 `@AnimatableExtend` 能驱动 `Polygon.points` 逐帧插值（探针在 `N:/HarmonyProjects/tmp/probe-animatable/`，118.6–240.0 次/秒）。
+- 本地已有能力：本文件「组件级形变：ArkUI 能做，`@AnimatableExtend` 已上机验证（r356）」一节，实测 `@AnimatableExtend` 能驱动 `Polygon.points` 逐帧插值（探针在 `<workspace>/tmp/probe-animatable/`，118.6–240.0 次/秒）。
 - **但那条路复刻不了这个控件**：`Polygon.points` 是「顶点数固定、逐点插值」，r356 验证的是同一形状内的顶点微调；而这里 `points` 从 10 变到 9 再到 5、2，**顶点数本身在变**，靠 `points` 数组插不过去。要么补一层「参数化多边形 → 生成点列」的转换（等价于 `StarBorder`），要么直接 Canvas 逐帧重绘。
 - 要补的算法：`StarBorder.getOuterPath` 的圆角星形路径生成（`points` 个尖 + `innerRadiusRatio` 内径 + `pointRounding` 尖圆角 + `valleyRounding` 谷圆角 + `squash` 挤压）。这段来自 Flutter 框架源码，不是 M3 规范里的值，要自己移植或按参数重写。
 - 结论：**属于「有能力但没做」，不是「平台不给」**；代价是要写一段路径生成 + 一个逐帧重绘的绘制层（`displaySync` 或 `@Watch` 驱动），不是现成 API。

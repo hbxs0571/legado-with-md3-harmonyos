@@ -2,9 +2,9 @@
 
 ## 性质（先读这段，再看下面）
 
-这是一份**实现任务书**。判断已经做完（见 `N:/HarmonyProjects/tmp/motion-judge.md`，375 行），你只做实现。
+这是一份**实现任务书**。判断已经做完（见 `<workspace>/tmp/motion-judge.md`，375 行），你只做实现。
 
-事实来自两处：①取证材料 `N:/HarmonyProjects/tmp/motion-evidence.md`（1710 行）；②**我按 HEAD `00c8ac5` 现跑命令重算的数字**。两处冲突时以本任务书为准 —— 取证写作期间工作区在被并发会话持续修改，取证自己声明过这一点。
+事实来自两处：①取证材料 `<workspace>/tmp/motion-evidence.md`（1710 行）；②**我按 HEAD `00c8ac5` 现跑命令重算的数字**。两处冲突时以本任务书为准 —— 取证写作期间工作区在被并发会话持续修改，取证自己声明过这一点。
 
 本任务书里的**所有行号都是快照，不是指针**。你读到的与这里不符时，以你读到的为准，并在提交信息里写明差异。
 
@@ -27,7 +27,7 @@
 ## 一、开工基线（读到就先校一遍）
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log --oneline -1
 git status --short | wc -l      # 起草时 9～15 项，全部是并发会话的产物
 wc -l entry/src/main/ets/pages/Index.ets            # 起草时 12131，收尾复测 12214（并发会话在改）
@@ -40,7 +40,7 @@ wc -l entry/src/main/ets/components/UiTokens.ets    # 起草时 65
 | 项 | 值 |
 | --- | --- |
 | 本地 HEAD | `00c8ac5`（`chore(parity): 批6 七行改判`） |
-| 上游 | `N:/HarmonyProjects/legado-with-MD3` HEAD `bba5c64`，`git status --short` = 0 |
+| 上游 | `<workspace>/legado-with-MD3` HEAD `bba5c64`，`git status --short` = 0 |
 | API 基线 | `build-profile.json5:6` `compatibleSdkVersion "6.0.0(20)"`、`:7` `targetSdkVersion "6.0.0(20)"`、`:8` `runtimeOS "HarmonyOS"` |
 | 包名 | `io.legado.harmony`（`AppScope/app.json5:3`） |
 | 设备 | `127.0.0.1:5555`（模拟器在线，1280×2832，密度 3.5，视口 365×809vp） |
@@ -181,7 +181,7 @@ import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../component
 ### 4.3 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'offset > 70' --include=*.ets . | wc -l              # 必须是 0
 grep -rn 'HEADER_COLLAPSE_THRESHOLD' --include=*.ets . | wc -l  # 必须是 20（1 定义 + 19 消费）
 grep -rn 'HEADER_EXPAND_THRESHOLD' --include=*.ets . | wc -l    # 必须是 20（1 定义 + 19 消费）
@@ -270,7 +270,7 @@ import { DURATION_FADE } from '../components/UiTokens';
 ### 5.4 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'duration: 220' --include=*.ets . | wc -l        # 必须是 2（ReaderSettingsPage:1034 + UiTokens 注释）
 grep -rn 'duration: DURATION_FADE' --include=*.ets . | wc -l  # 必须是 33
 grep -rn 'DURATION_FADE' --include=*.ets . | wc -l       # 必须是 35（1 定义 + 1 注释 + 33 消费）
@@ -351,7 +351,7 @@ refactor(motion): duration: 220 收口到 DURATION_FADE（33 处）
 ### 6.4 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'edgeEffect(EdgeEffect.Spring' --include=*.ets . | wc -l   # 55 → 57
 grep -rn 'edgeEffect(EdgeEffect.None' --include=*.ets . | wc -l     # 必须不变（记下开工值）
 grep -n 'edgeEffect' pages/BookSourceDebugPage.ets       # 1 处
@@ -396,7 +396,7 @@ alwaysEnabled: true 未动；横向 11 处未动。
 `docs/KNOWN-ISSUES.md:1069` 原文说根因是「子页在 `ProfileSubPages.ets` 内部按 `profileSubpage` 状态用 if 换子树」。**这句话是错的。**
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -c 'profileSubpage' entry/src/main/ets/pages/ProfileSubPages.ets   # 0
 wc -l entry/src/main/ets/pages/ProfileSubPages.ets                      # 6628
 ```
@@ -464,7 +464,7 @@ grep -c '.transition(' entry/src/main/ets/pages/Index.ets   # 全文件；渲染
 ### 7.5 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 # 用行号区间判据在接线后会失效（新增 36 行会推高行号），改用全文件计数：
 # 判据见下一行
 grep -c '.transition(this.routeTransition())' entry/src/main/ets/pages/Index.ets
@@ -513,7 +513,7 @@ git diff ProfileSubPages.ets 为空；
 ### 8.1 现状
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'clickEffect' --include=*.ets . | wc -l   # 7
 grep -rn 'stateStyles' --include=*.ets . | wc -l   # 3（1 真调用 + 2 注释）
 grep -rn '\.onClick(' --include=*.ets . | wc -l    # 759
@@ -602,7 +602,7 @@ grep -rn '\.onClick(' --include=*.ets . | wc -l    # 759
 ### 8.5 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -c 'stateStyles' components/settings/UiChoice.ets     # 1
 grep -c 'stateStyles' components/settings/UiDropdown.ets   # 1
 grep -c 'stateStyles' components/settings/UiSwitch.ets     # 1
@@ -683,7 +683,7 @@ clickEffect 总处数仍为 7。
 ### 9.4 验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n '143 处\|82 处\|11 种\|没有常量收口\|本地没有动效令牌' docs/KNOWN-ISSUES.md
 # 应只剩历史段落（如有明确标注为旧值）或 0 命中
 grep -n 'ProfileSubPages.ets 内部' docs/KNOWN-ISSUES.md docs/VALIDATION.md
@@ -746,12 +746,12 @@ python scripts/parity-rows.py | tail -2
 4. **`scripts/build-hap.sh` 报 `ENOENT ... hvigor.js`** → 改用：
 
    ```bash
-   cd /n/HarmonyProjects/legado-with-md3-harmonyos
+   cd <workspace>/legado-with-md3-harmonyos
    rm -rf entry/build/default/intermediates/loader_out entry/build/default/intermediates/loader entry/build/default/cache
    export JAVA_HOME='/d/Program Files/Huawei/DevEco Studio/jbr'
    export DEVECO_SDK_HOME='D:/Program Files/Huawei/DevEco Studio/sdk'
    export PATH="$JAVA_HOME/bin:$PATH"
-   node 'C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js' --no-daemon --mode module -p product=default -p module=entry@default assembleHap
+   node '<本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js' --no-daemon --mode module -p product=default -p module=entry@default assembleHap
    ```
 
    **必须删那三个目录**，否则 `CompileArkTS` 报 UP-TO-DATE 假成功。

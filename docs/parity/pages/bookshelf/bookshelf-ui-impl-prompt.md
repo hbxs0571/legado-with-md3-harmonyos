@@ -10,7 +10,7 @@
 
 对照表不是交付物，是**证据链**。但也不是可以跳过的中间步骤：**没有表就改代码，等于又回到「凭印象抽样比对」，抽样一定漏项，漏掉的项要等下一轮才发现。**
 
-**核心方法（用户指定）**：照 `N:/HarmonyProjects/tmp/booksource-uicheck/property-diff-list.md` 的形状做**逐属性对照表**，边查边写、增量追加。每查实一个属性就追加一行，不攒到最后一次性写。
+**核心方法（用户指定）**：照 `<workspace>/tmp/booksource-uicheck/property-diff-list.md` 的形状做**逐属性对照表**，边查边写、增量追加。每查实一个属性就追加一行，不攒到最后一次性写。
 
 ### 1.1 做这六批
 
@@ -72,12 +72,12 @@ python -c "import sqlite3; c=sqlite3.connect('tmp/legado.db'); print(c.execute('
 ## 二、起点
 
 ```bash
-cd N:/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log -1 --format='%h %ad %s' --date=format:'%m-%d %H:%M'
 git status --short | head -20
 ```
 
-上游基准：`N:/HarmonyProjects/legado-with-MD3`（HEAD `bba5c64`，2026-10-26）。注意它**早于上游 core/comic 拆包**（最新发布 3.26.30 是 2026-11-19），对标对象是**基础包 core**，判据写在 `docs/PROJECT.md` 的「对标对象」一节。
+上游基准：`<workspace>/legado-with-MD3`（HEAD `bba5c64`，2026-10-26）。注意它**早于上游 core/comic 拆包**（最新发布 3.26.30 是 2026-11-19），对标对象是**基础包 core**，判据写在 `docs/PROJECT.md` 的「对标对象」一节。
 
 开工前先跑 `git status --short`，把结果原样抄进报告。**本仓库长期有并发会话在同一工作区改文件**，你只许动你这一批点名的文件；提交一律用 `git commit -- <路径列表>` 的 pathspec 形式，不碰共享暂存区。
 
@@ -140,7 +140,7 @@ git status --short -- entry/src/main/ets   # 输出必须为空
 
 ```python
 # append01.py —— 每片一个脚本，编号递增，绝不覆盖已有内容
-P = 'N:/HarmonyProjects/tmp/bookshelf-uicheck/property-diff-shelf.md'
+P = '<workspace>/tmp/bookshelf-uicheck/property-diff-shelf.md'
 ROWS = [
     '| 标题栏高度 | `BookshelfScreen.kt:234` `TopAppBarDefaults...` | `BookshelfPage.ets:NNNN` `.height(...)` | ✓ |',
 ]
@@ -225,7 +225,7 @@ with open(P, 'a', encoding='utf-8', newline='') as f:
 ```bash
 export JAVA_HOME='D:/Program Files/Huawei/DevEco Studio/jbr'
 export DEVECO_SDK_HOME='D:/Program Files/Huawei/DevEco Studio/sdk'
-node 'C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js' \
+node '<本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js' \
   --no-daemon --mode module -p product=default -p module=entry@default assembleHap
 ```
 
@@ -839,7 +839,7 @@ grep -rn '<动作语义关键词>' entry/src/main/ets --include=*.ets
 
 | # | 检查 | 命令 | 期望 |
 | --- | --- | --- | --- |
-| 1 | 六份对照表 + 报告都在 | `ls -l N:/HarmonyProjects/tmp/bookshelf-uicheck/` | 7 个文件，行数分别 ≥ 36/40/30/25/35/60/30 |
+| 1 | 六份对照表 + 报告都在 | `ls -l <workspace>/tmp/bookshelf-uicheck/` | 7 个文件，行数分别 ≥ 36/40/30/25/35/60/30 |
 | 2 | parity 台账没被碰 | `git diff --stat docs/parity/` | **输出为空** |
 | 3 | 盘面总数没变 | `python scripts/parity-rows.py \| tail -2` | `合计 1226 行 = 已接 1113 / 未接 90 / 不适用 23 / 待定 0` |
 | 4 | 死代码状态 | `grep -rn "BookCard'" entry/src/main/ets` | 若仍是空，报告里写明「未动 / 已删」二选一 |
@@ -946,7 +946,7 @@ fix(bookshelf): 批 6 后端动作行为偏差修复（排序公式/分组 mask/
 
 | 现象 | 怎么办 |
 | --- | --- |
-| 上游行号全对不上 | 上游仓库 `N:/HarmonyProjects/legado-with-MD3` 是 2026-10-26 的 `bba5c64`，比最新发布旧一个月；本文行号是当时抓的。**以你现取的为准**，并在对照表里记「本文写 X，实测 Y」 |
+| 上游行号全对不上 | 上游仓库 `<workspace>/legado-with-MD3` 是 2026-10-26 的 `bba5c64`，比最新发布旧一个月；本文行号是当时抓的。**以你现取的为准**，并在对照表里记「本文写 X，实测 Y」 |
 | 本地行号改几次就对不上了 | 正常。改完一处立刻重取行号并更新该行；不要攒着最后统一改 |
 | 找不到某个上游行为在本地哪实现 | 换三个同义关键词搜全仓（12.3）；仍没有就填 `❌`，把三个关键词和 0 命中输出写进表 |
 | 构建报 `spawn EPERM` | 沙箱要 `danger-full-access`；`hdc` 不需要 |

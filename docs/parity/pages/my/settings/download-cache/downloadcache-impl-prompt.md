@@ -26,8 +26,8 @@
 开工第一步，自己跑一遍并记下行号，**不要抄本文的数字**：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git rev-parse --short HEAD && git status --short
-cd /n/HarmonyProjects/legado-with-MD3 && git rev-parse --short HEAD && git status --short
+cd <workspace>/legado-with-md3-harmonyos && git rev-parse --short HEAD && git status --short
+cd <workspace>/legado-with-MD3 && git rev-parse --short HEAD && git status --short
 ```
 
 本地仓有多个会话在同时改。开工前必须记录 `git status --short` 的完整输出，收工时逐行对比：**你只许增加自己那几行，其他行一个字都不许变**。出现了别人的改动，说明你碰到了不该碰的文件。
@@ -95,9 +95,9 @@ cd /n/HarmonyProjects/legado-with-MD3 && git rev-parse --short HEAD && git statu
 
 ### 2.5 构建与上机纪律
 
-- 构建必须 `danger-full-access`，否则 hvigor 报 `spawn EPERM`：export `JAVA_HOME=D:/Program Files/Huawei/DevEco Studio/jbr`、`DEVECO_SDK_HOME=D:/Program Files/Huawei/DevEco Studio/sdk`，再跑 `node C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default -p module=entry@default assembleHap`。
+- 构建必须 `danger-full-access`，否则 hvigor 报 `spawn EPERM`：export `JAVA_HOME=D:/Program Files/Huawei/DevEco Studio/jbr`、`DEVECO_SDK_HOME=D:/Program Files/Huawei/DevEco Studio/sdk`，再跑 `node <本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default -p module=entry@default assembleHap`。
 - 强制重编：先删 `entry/build/default/intermediates/loader_out`、`entry/build/default/intermediates/loader`、`entry/build/default/cache` 三个目录。只删 `default@CompileArkTS` 或加 `--rebuild` 都会报 UP-TO-DATE。
-- 模拟器：`bash scripts/emu.sh`，工作目录必须是 `/n/HarmonyProjects/legado-with-md3-harmonyos/`。**用之前先确认没有别的会话占着**（`bash scripts/emu.sh who`）；锁记录的会话名是所有者名，`start --session <所有者>`。用完 `release`。用户明确禁止上机时，阶段 B/C 的验收就只交静态证据，并在交付里写明「没上机，原因是……」。
+- 模拟器：`bash scripts/emu.sh`，工作目录必须是 `<workspace>/legado-with-md3-harmonyos/`。**用之前先确认没有别的会话占着**（`bash scripts/emu.sh who`）；锁记录的会话名是所有者名，`start --session <所有者>`。用完 `release`。用户明确禁止上机时，阶段 B/C 的验收就只交静态证据，并在交付里写明「没上机，原因是……」。
 - `hdc` 的全部命令在 workspace-write 沙箱下可以直接跑（`hdc install -r` / `hdc shell uitest dumpLayout` / `snapshot_display` 都不需要提权），只有 hvigor 构建需要 `danger-full-access`。
 
 ## 三、阶段 A：出对照表，然后停下
@@ -110,8 +110,8 @@ cd /n/HarmonyProjects/legado-with-MD3 && git rev-parse --short HEAD && git statu
 
 ### 3.2 产出路径与写法
 
-- 目录：`N:/HarmonyProjects/tmp/downloadcache-uicheck/`
-- 主文件：`N:/HarmonyProjects/tmp/downloadcache-uicheck/property-diff-downloadcache.md`
+- 目录：`<workspace>/tmp/downloadcache-uicheck/`
+- 主文件：`<workspace>/tmp/downloadcache-uicheck/property-diff-downloadcache.md`
 - 增量追加：写一个 `append.py`，每次把一小节源文件（`_s1.md`、`_s2.md` …）追加进主文件，`PYTHONIOENCODING=utf-8 python append.py _sN.md`。**不要一次性写整份大文件**——写到一半上下文断了，重来的成本比增量高得多。
 - 追加时 `s.rstrip() + chr(10) + chr(10) + 新内容`；表格单元格里出现 `|` 必须写成 `\|`。
 - 每追加完一节，立刻跑一次体检：`python scripts/md-check.py tmp/downloadcache-uicheck/property-diff-downloadcache.md`（在 `legado-with-md3-harmonyos/` 里跑）。
@@ -427,7 +427,7 @@ Cronet 开关：本地整行删了，注释写「鸿蒙平台无此能力」。*
 | 上游这段看不懂（Kotlin 协程 / miuix 分支） | 只抄它的行为与数值，不抄实现。在报告里写「上游这段没读懂，我按 X 的事实核」 |
 | 本地找不到对应物 | 先换三个同义关键词再搜；仍是 0 命中，写「未查到」+ 命令，标 ❓ |
 | 同一个值两处写死不同（例 UA） | 全列出来，不要挑一个改，让用户选口径 |
-| 构建起不来 | 先删 `loader_out` / `loader` / `cache` 三个目录；仍失败把完整报错贴出来，记进 `N:/HarmonyProjects/错误.txt` |
+| 构建起不来 | 先删 `loader_out` / `loader` / `cache` 三个目录；仍失败把完整报错贴出来，记进 `<workspace>/错误.txt` |
 | 模拟器被别的会话占着 | `bash scripts/emu.sh who` 看是谁，不要 `--force` 抢锁；改用静态证据 |
 | 上机验收做不了 | 交静态证据 + 明写未上机原因，**不许当成已验** |
 

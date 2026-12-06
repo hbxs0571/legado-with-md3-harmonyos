@@ -1,7 +1,7 @@
 # 阅读界面四选项面板 + 设置页设计语言 · 逐条对照取证
 
-- 本地仓库：`N:/HarmonyProjects/legado-with-md3-harmonyos`，HEAD c0e6e9b（纯只读取证，未改动任何源码）
-- 上游仓库：`N:/HarmonyProjects/legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`
+- 本地仓库：`<workspace>/legado-with-md3-harmonyos`，HEAD c0e6e9b（纯只读取证，未改动任何源码）
+- 上游仓库：`<workspace>/legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`
 - 本地路径相对本地仓库根，上游路径相对 `legado-with-MD3` 根；所有行号均来自实际 `grep -n` / `sed -n` 输出。
 
 ---
@@ -413,4 +413,4 @@ onTabLongClick = { index ->
 
 ## 附：只读声明
 
-本次取证全程只读：未修改、创建或删除任何仓库内文件（`legado-with-md3-harmonyos` 与 `legado-with-MD3` 均无写入），未执行 `git add` / `git commit`。唯一写入的文件是本报告 `N:/HarmonyProjects/tmp/evidence-catalog-settings.md`（UTF-8 无 BOM、纯 LF）。
+本次取证全程只读：未修改、创建或删除任何仓库内文件（`legado-with-md3-harmonyos` 与 `legado-with-MD3` 均无写入），未执行 `git add` / `git commit`。唯一写入的文件是本报告 `<workspace>/tmp/evidence-catalog-settings.md`（UTF-8 无 BOM、纯 LF）。

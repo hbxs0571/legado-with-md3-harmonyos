@@ -4,16 +4,16 @@
 
 在线书源的完整实现任务书，共 **12 批（P0–P11）**。
 
-判断段在 `N:/HarmonyProjects/tmp/booksource-judge.md`（278 行）：哪些该做、哪些不做、为什么按这个顺序、真实 904 条书源对引擎的适配度实测。**开工前先读它**，特别是第四节的静态统计与 4.5 的三条上机验收。
+判断段在 `<workspace>/tmp/booksource-judge.md`（278 行）：哪些该做、哪些不做、为什么按这个顺序、真实 904 条书源对引擎的适配度实测。**开工前先读它**，特别是第四节的静态统计与 4.5 的三条上机验收。
 
-本任务书只写「怎么落地」。上游 `N:/HarmonyProjects/legado-with-MD3`（Kotlin/Compose），本地 `N:/HarmonyProjects/legado-with-md3-harmonyos`（ArkTS/ArkUI）。
+本任务书只写「怎么落地」。上游 `<workspace>/legado-with-MD3`（Kotlin/Compose），本地 `<workspace>/legado-with-md3-harmonyos`（ArkTS/ArkUI）。
 
 ## 二、起点
 
 开工第一件事，把结果贴进你的第一份回复：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log --oneline -1
 git status --short
 wc -l entry/src/main/ets/data/BookSourceRepository.ets entry/src/main/ets/data/BookSourceImporter.ets entry/src/main/ets/model/BookSource.ets
@@ -26,10 +26,10 @@ wc -l entry/src/main/ets/data/BookSourceRepository.ets entry/src/main/ets/data/B
 本任务书里所有不带仓库前缀的 `.ts` 锚点（`core/rule/AnalyzeRule.ts:69`、`core/rule/AnalyzeUrl.ts:52`、`core/http/HttpClient.ts:129`、`model/data/Book.ts:317-385`、`core/book/BookSourceRuntimeRouter.ts:103-114` 等）都指引擎源码，**不在本仓**，路径是：
 
 ```
-N:/HarmonyProjects/tmp/hbse_src/harmony-book-source-engine-main/sourceengine/
+<workspace>/tmp/hbse_src/harmony-book-source-engine-main/sourceengine/
 ```
 
-已跑通的探针工程在 `N:/HarmonyProjects/tmp/probe-sourceengine/`（`entry/src/main/ets/pages/Probe.ets` 是那条最小闭环）。
+已跑通的探针工程在 `<workspace>/tmp/probe-sourceengine/`（`entry/src/main/ets/pages/Probe.ets` 是那条最小闭环）。
 
 `scripts/anchor-check.py` 解析不了这些路径（它只认本仓相对路径），所以跑它会报 14 条 `[MISSING]`，属正常，不是锚点错了。
 
@@ -48,11 +48,11 @@ N:/HarmonyProjects/tmp/hbse_src/harmony-book-source-engine-main/sourceengine/
 
 ## 四、P0 引擎准入验收（不改本仓代码）
 
-**目的**：用真实书源验证引擎可用率，决定后续 11 批照不照原计划走。产出 `N:/HarmonyProjects/tmp/booksource-p0-report.md`。
+**目的**：用真实书源验证引擎可用率，决定后续 11 批照不照原计划走。产出 `<workspace>/tmp/booksource-p0-report.md`。
 
 ### 4.1 30 条样本逐条跑 search
 
-在 `N:/HarmonyProjects/tmp/probe-sourceengine/` 里改 `entry/src/main/ets/pages/Probe.ets`：现在是单源硬编码，改成批量 30 条，每条给五类结论之一。
+在 `<workspace>/tmp/probe-sourceengine/` 里改 `entry/src/main/ets/pages/Probe.ets`：现在是单源硬编码，改成批量 30 条，每条给五类结论之一。
 
 ```ts
 // 'ok'        搜索请求成功且 getElements 出 >= 1 条
@@ -71,7 +71,7 @@ N:/HarmonyProjects/tmp/hbse_src/harmony-book-source-engine-main/sourceengine/
 ### 4.2 HAP 体积增量
 
 ```bash
-cd /n/HarmonyProjects/tmp/probe-sourceengine
+cd <workspace>/tmp/probe-sourceengine
 export DEVECO_STUDIO_HOME='D:/Program Files/Huawei/DevEco Studio'
 bash ../../legado-with-md3-harmonyos/scripts/build-hap.sh 2>&1 | tail -20
 ls -l entry/build/default/outputs/default/*.hap
@@ -87,7 +87,7 @@ ls -l entry/build/default/outputs/default/*.hap
 
 ### 4.4 落盘
 
-`N:/HarmonyProjects/tmp/booksource-p0-report.md`：三张表 + 一句结论（继续 / 停下）。**P0 不提交本仓代码。**
+`<workspace>/tmp/booksource-p0-report.md`：三张表 + 一句结论（继续 / 停下）。**P0 不提交本仓代码。**
 
 ## 五、P1 引擎接入 + 模型映射
 
@@ -96,9 +96,9 @@ ls -l entry/build/default/outputs/default/*.hap
 把引擎源码放进仓库（不要放 `tmp/`，那是工作区临时目录，已在 `.gitignore` 里）：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 mkdir -p third_party
-cp -r /n/HarmonyProjects/tmp/hbse_src/harmony-book-source-engine-main third_party/harmony-book-source-engine
+cp -r <workspace>/tmp/hbse_src/harmony-book-source-engine-main third_party/harmony-book-source-engine
 rm -rf third_party/harmony-book-source-engine/.git
 rm -rf third_party/harmony-book-source-engine/*/node_modules
 rm -rf third_party/harmony-book-source-engine/*/build

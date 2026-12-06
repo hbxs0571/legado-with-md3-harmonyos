@@ -2,7 +2,7 @@
 
 > 阅读对象：执行本任务的实现方。它已经读过 `tmp/icon-evidence.md`（1922 行取证稿）。
 > 这份提示词不是取证稿，是施工单：改哪几个文件、改成什么、怎么验收。
-> 全文的命令都在 `N:/HarmonyProjects/legado-with-md3-harmonyos`（下称「本地仓」）或 `N:/HarmonyProjects/legado-with-MD3`（下称「上游仓」）下执行。
+> 全文的命令都在 `<workspace>/legado-with-md3-harmonyos`（下称「本地仓」）或 `<workspace>/legado-with-MD3`（下称「上游仓」）下执行。
 
 ---
 
@@ -32,10 +32,10 @@
 开工前先记录基线，写进报告第一段：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log -1 --format='本地 %h %ad %s' --date=short
 git status --short | wc -l
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 git log -1 --format='上游 %h %ad %s' --date=short
 ```
 
@@ -67,7 +67,7 @@ git status --short
 | 3 | 视判定结果：`entry/src/main/resources/base/media/` 下 0～4 个文件、或若干处图标改引 | 删资源或改引 |
 | 4 | `entry/src/main/ets/components/AppGlyph.ets` | 只改兜底结构 |
 
-**（二）仓库外的一篇报告**：`N:/HarmonyProjects/tmp/icon-impl-report.md`（UTF-8 无 BOM、纯 LF）。
+**（二）仓库外的一篇报告**：`<workspace>/tmp/icon-impl-report.md`（UTF-8 无 BOM、纯 LF）。
 
 报告必须有的四块，缺一块等于没做：
 
@@ -200,7 +200,7 @@ ls entry/src/main/resources/base/media/*.svg | wc -l                            
 下面每条命令都要跑、都要把输出贴进报告。**期望值是我这一轮跑出来的**；对不上就按第二节处理。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 
 # 资源家底（期望：1 json / 5 png / 140 svg）
 git ls-files 'entry/src/main/resources/base/media' | sed 's/.*\.//' | sort | uniq -c
@@ -212,7 +212,7 @@ grep -n 'export type AppGlyphName' entry/src/main/ets/components/AppGlyph.ets
 # 无障碍现状（期望：18）
 grep -rn 'accessibilityText(' entry/src/main/ets --include=*.ets | wc -l
 
-cd /n/HarmonyProjects/legado-with-MD3
+cd <workspace>/legado-with-MD3
 
 # 上游图标（期望：1195 / 225 / 177 / 173）
 grep -rho 'Icons\.' --include=*.kt app/src/main/java | wc -l
@@ -325,8 +325,8 @@ grep -l '^<vector' app/src/main/res/drawable/*.xml | wc -l
 
 ```python
 import os, re
-LOC = 'N:/HarmonyProjects/legado-with-md3-harmonyos'
-UP = 'N:/HarmonyProjects/legado-with-MD3'
+LOC = '<workspace>/legado-with-md3-harmonyos'
+UP = '<workspace>/legado-with-MD3'
 def norm(p):
     return re.sub(r'[\s,]+', '', p)
 idx = {}
@@ -352,7 +352,7 @@ print('svg:', len(svgs), 'exact:', exact)
 ### 1.5 本批验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -c '1,043' docs/FEATURES.md docs/KNOWN-ISSUES.md    # 两个文件都是 0
 grep -c '226 个 xml' docs/KNOWN-ISSUES.md               # 0
 grep -c '133 个 SVG' docs/RESOURCE-LICENSES.md          # 0（只查这一份；docs/history/ 下的历史记录保留旧数）
@@ -565,7 +565,7 @@ if __name__ == '__main__':
 ### 2.5 本批验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 python scripts/icon-a11y-scan.py --repo . | tail -1
 grep -rn 'accessibilityText(' entry/src/main/ets --include=*.ets | wc -l
 python -m py_compile scripts/icon-a11y-scan.py
@@ -630,7 +630,7 @@ node C:/Users/<你的用户名>/.hvigor/project_caches/*/workspace/node_modules/
 ### 3.4 本批验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git status --short -- entry/src/main/resources/base/media docs/RESOURCE-LICENSES.md
 # 全仓（.ets 与配置文件）不该再有这些文件名
 git grep -n 'app_sort\|app_label\|menu_bookmarks\|menu_save' -- entry/src || echo 'entry/src 全部 0 命中'
@@ -723,7 +723,7 @@ if __name__ == '__main__':
 ### 4.3 本批验收
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 python scripts/icon-glyph-coverage.py --repo .
 python -m py_compile scripts/icon-glyph-coverage.py
 grep -n "else if (this.name === 'web')" entry/src/main/ets/components/AppGlyph.ets
@@ -744,7 +744,7 @@ git diff -U0 -- entry/src/main/ets/components/AppGlyph.ets | grep '^-' | grep -v
 ## 十一、收尾验收（四批全做完再跑）
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 
 # 1. 结构自检
 python scripts/md-check.py docs/FEATURES.md docs/KNOWN-ISSUES.md docs/RESOURCE-LICENSES.md
@@ -762,8 +762,8 @@ grep -n '82 个' docs/FEATURES.md docs/KNOWN-ISSUES.md        # 无输出
 grep -c '263 种' docs/FEATURES.md docs/KNOWN-ISSUES.md       # 各 1，共两行
 
 # 4. 两仓只读校验
-cd /n/HarmonyProjects/legado-with-MD3 && git status --short | wc -l   # 期望 0
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git status --short
+cd <workspace>/legado-with-MD3 && git status --short | wc -l   # 期望 0
+cd <workspace>/legado-with-md3-harmonyos && git status --short
 ```
 
 上面五条里前四条期望 0 命中，第五条 `263 种` 期望 2 行（两句自引用）；`docs/history/`、`docs/PARITY-RULES.md:78` 属历史既有，不在检查范围。

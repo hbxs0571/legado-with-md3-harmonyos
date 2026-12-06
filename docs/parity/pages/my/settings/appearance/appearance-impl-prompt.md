@@ -80,7 +80,7 @@ cd <workspace>/legado-with-md3-harmonyos && python scripts/parity-rows.py | tail
 2026-11-22 20:52 复核：本地 HEAD `5fe9b27`、脏文件 0、盘面 `1226 = 已接 1113 / 未接 90 / 不适用 23`（此后仍会前进，以你实测为准）；
 上游 `bba5c64`（2026-10-26）。**你的实测值才是值**，对不上按本文的规矩写成「本文写 X，实测 Y」。
 
-上游仓 `N:/HarmonyProjects/legado-with-MD3` 是**只读**：不许 commit、不许 push、不许 checkout。
+上游仓 `<workspace>/legado-with-MD3` 是**只读**：不许 commit、不许 push、不许 checkout。
 本地仓长期有并发会话没提交的改动（复核那一刻恰好是 0 个脏文件，但随时会变），`git add` 只 add 你点名的路径（见 5.4）。
 
 ### 2.1 口径底本
@@ -395,7 +395,7 @@ bash scripts/emu.sh release --session <你的名字>
 
 #### A. 页头
 
-上游 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/themeConfig/ThemeConfigScreen.kt:108-118`：
+上游 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/config/themeConfig/ThemeConfigScreen.kt:108-118`：
 
 ```text
 AppScaffold(
@@ -437,7 +437,7 @@ AppScaffold(
 
 #### C. 分组卡片
 
-上游 `N:/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/SplicedColumnGroup.kt` 的圆角三来源：
+上游 `<workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/widget/components/SplicedColumnGroup.kt` 的圆角三来源：
 
 ```text
 disableSplicedColumnGroupCornerRadius -> 0.dp
@@ -669,7 +669,7 @@ SurfaceSecondary SurfaceTertiary TertiaryContainer TextPrimary TextSecondary Tex
 ### 11.2 开工前先读三处
 
 1. `docs/KNOWN-ISSUES.md:1332` 起 KI-THEME4 的**全文**（不是只看标题行），它列了哪几类页面没跟随。
-2. `N:/HarmonyProjects/tmp/theme-shape-panel-impl-prompt.md`（37,995 B）——**形状面板已经有人做过一轮**，先把那份做了什么、没做什么读清楚，别重复。
+2. `<workspace>/tmp/theme-shape-panel-impl-prompt.md`（37,995 B）——**形状面板已经有人做过一轮**，先把那份做了什么、没做什么读清楚，别重复。
 3. `entry/src/main/ets/data/ThemeCardStyle.ets`（11,580 B）：`resolveCardCornerRadius` / `resolveCardBorder` / `resolveCardBackgroundColor` / 分隔线三函数是这条线的全部入口。
 
 ### 11.3 要做什么

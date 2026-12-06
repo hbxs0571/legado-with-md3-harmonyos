@@ -6,7 +6,7 @@
 
 ### 0.1 基线
 
-本地仓库 N:/HarmonyProjects/legado-with-md3-harmonyos：
+本地仓库 <workspace>/legado-with-md3-harmonyos：
 
 - 命令 `git log --oneline -1` 输出：`60c50a0 docs(booksource): 复核交付报告未验证清单（置底持久化升级为已验，其余如实标注）`
 - 命令 `git rev-parse HEAD` 输出：`60c50a0ebd83d99e43d05fc75f1c6f25a00c0f3b`
@@ -24,7 +24,7 @@
 
 本文写作参照的基线记本地 HEAD 为 78a62a6；实测为 60c50a0（本文写 78a62a6，实测 60c50a0）。实测 HEAD 比 78a62a6 多两个提交：03b971f（feat(theme): 形状与面板对齐上游——拆两义圆角/10处消费点/公共弹层外壳）、60c50a0。
 
-上游仓库 N:/HarmonyProjects/legado-with-MD3：
+上游仓库 <workspace>/legado-with-MD3：
 
 - 命令 `git log --oneline -1` 输出：`bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)`
 - 命令 `git rev-parse HEAD` 输出：`bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9`
@@ -100,7 +100,7 @@ F) 本地属性规模（原样 ERE 口径）：.fontWeight( =173，.lineHeight( 
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ grep -rhoE '\.fontSize\([[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*\)' --include=*.ets . | wc -l
 1282
 $ grep -rhoE '\.fontSize\([[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*\)' --include=*.ets . | grep -oE '[0-9]+' | sort -n | uniq -c | sort -rn
@@ -126,7 +126,7 @@ $ grep -rhoE '\.fontSize\([[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*\)' --include
       1 27
 $ grep -rhoE '\.fontSize\([^\)]*\)' --include=*.ets . | grep -vE '^[[:space:]]*\.fontSize\([[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*\)$' | wc -l
 77
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 $ grep -rhoE 'typography\.[a-zA-Z]+' --include=*.kt . | wc -l
 696
 $ grep -rlE 'typography\.[a-zA-Z]+' --include=*.kt . | wc -l
@@ -365,7 +365,7 @@ miuix 的 TextStyles 类源码在本地是否可得：未查到。
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/ui/theme
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/ui/theme
 $ wc -l LegadoTheme.kt Typography.kt ThemeComponents.kt
 184 LegadoTheme.kt / 153 Typography.kt / 309 ThemeComponents.kt
 $ sed -n '85,115p' LegadoTheme.kt   （见 1.1 字段表，原文含 data class LegadoTypography 与 24 个 val）
@@ -373,10 +373,10 @@ $ sed -n '17,40p' Typography.kt     （见 1.3 原文段，15 条 .sp 注释）
 $ sed -n '68,93p' Typography.kt     （见 1.4 原文段）
 $ sed -n '95,123p' Typography.kt    （见 1.2 原文段）
 $ sed -n '125,153p' Typography.kt   （见 1.6 原文段）
-$ cd /n/HarmonyProjects/legado-with-MD3
+$ cd <workspace>/legado-with-MD3
 $ grep -nE 'miuix|material3' gradle/libs.versions.toml | head -20
 57:material3 = "1.5.0-beta01"  /  98:miuix = "0.9.4"  /  261:miuix-core = { module = "top.yukonga.miuix.kmp:miuix-core", version.ref = "miuix" }
-$ find ~/.gradle /c/Users/Frigirea/.gradle /c/Users /d /n/HarmonyProjects -iname '*miuix-core*' -o -iname 'TextStyles*'
+$ find ~/.gradle <本机用户目录>/.gradle /c/Users /d <workspace> -iname '*miuix-core*' -o -iname 'TextStyles*'
 （无输出）
 ```
 
@@ -452,7 +452,7 @@ AiCastDialogSheet 29、BookInfoScreen 25、AiAutoGroupSheet 19、ReaderBookSheet
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 $ grep -rhoE '(LegadoTheme|MaterialTheme|LocalLegadoTypography\.current)\.typography\.[a-zA-Z]+' --include=*.kt . | sed 's/\.[a-zA-Z]*$//' | sort | uniq -c
     677 LegadoTheme.typography / 19 MaterialTheme.typography
 $ grep -rlE 'typography\.[a-zA-Z]+' --include=*.kt . | wc -l
@@ -559,7 +559,7 @@ $ grep -rn 'TextStyle(' --include=*.kt . | wc -l
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 $ grep -rhoE 'typography\.[a-zA-Z]+Emphasized' --include=*.kt . | sort | uniq -c | sort -rn
    39 labelSmallEmphasized / 39 labelMediumEmphasized / 18 labelLargeEmphasized / 16 titleSmallEmphasized / 14 titleMediumEmphasized / 4 titleLargeEmphasized / 3 bodyMediumEmphasized / 2 bodyLargeEmphasized / 2 bodySmallEmphasized / 1 headlineLargeEmphasized
 $ grep -rhoE 'FontWeight\.[A-Za-z]+' --include=*.kt . | sort | uniq -c | sort -rn
@@ -709,7 +709,7 @@ pages/ 目录下 .fontSize(数字) 字面量 1254 处（本文写 1254，相符�
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ cat -n components/UiTokens.ets      （见 4.1 全文，共 83 行）
 $ grep -rn 'from.*UiTokens' --include=*.ets . | cut -d: -f1 | sort -u
 ./components/settings/UiAction.ets ... ./pages/ProfileSubPages.ets （共 12 个文件）
@@ -816,7 +816,7 @@ f59dff3 docs: 替换规则 Repository 混装五类职责盘点，纠正上游两
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ grep -rhoE '\.fontSize\([[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*\)' --include=*.ets . | grep -oE '[0-9]+' | sort -n | uniq -c | sort -rn
 （见第 0 步 A 组 20 行）
 $ grep -rcE '\.fontSize\([[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*\)' --include=*.ets . | grep -v ':0$' | sort -t: -k2 -rn | head -20
@@ -827,7 +827,7 @@ $ grep -rn '\.font({' --include=*.ets . | wc -l
 
 ## 第 6 项：同一语义不同字号的实例
 
-配对方法：辅助脚本 N:/HarmonyProjects/tmp/typography_pair_scan.py 对每个 .ets 以括号配对定位 Text(...) 结束位置，取第一个字符串字面量，在其后 600 字符内找 .fontSize(数字)。输出 N:/HarmonyProjects/tmp/typography_text_font_pairs.json 与 .txt（665 条中文文案配对、727 条数字 fontSize 配对）；取行脚本 N:/HarmonyProjects/tmp/typography_line_extract.py。以下路径相对 entry/src/main/ets/。
+配对方法：辅助脚本 <workspace>/tmp/typography_pair_scan.py 对每个 .ets 以括号配对定位 Text(...) 结束位置，取第一个字符串字面量，在其后 600 字符内找 .fontSize(数字)。输出 <workspace>/tmp/typography_text_font_pairs.json 与 .txt（665 条中文文案配对、727 条数字 fontSize 配对）；取行脚本 <workspace>/tmp/typography_line_extract.py。以下路径相对 entry/src/main/ets/。
 
 ### A) 区块标题语义
 
@@ -889,11 +889,11 @@ $ grep -rn '\.font({' --include=*.ets . | wc -l
 **本项命令与原始输出摘录**
 
 ```
-$ python N:/HarmonyProjects/tmp/typography_pair_scan.py
+$ python <workspace>/tmp/typography_pair_scan.py
 chinese text-font pairs: 665 / numeric font-size pairs: 727
-$ grep -E '设置$|说明$|规则$' N:/HarmonyProjects/tmp/typography_text_font_pairs.txt | head -40
+$ grep -E '设置$|说明$|规则$' <workspace>/tmp/typography_text_font_pairs.txt | head -40
 entry/src/main/ets/pages/AppBackupSettingsPage.ets:97	14	WebDAV 设置 / ...（见 A 类 7 行）
-$ python N:/HarmonyProjects/tmp/typography_line_extract.py '<specs>'
+$ python <workspace>/tmp/typography_line_extract.py '<specs>'
 pages/AppBackupSettingsPage.ets:97	Text('WebDAV 设置').fontSize(14)...（见各节实例）
 ```
 
@@ -985,7 +985,7 @@ ArkUI 组件侧行距走 `.lineHeight(` 33 处；阅读域正文/设置数据侧
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ grep -rhoE '\.fontWeight\([^\)]*\)' --include=*.ets . | sort | uniq -c | sort -rn | head -20
     129 FontWeight.Medium / 25 FontWeight.Bold / 8 FontWeight.Regular / 11 三元（各 1）... （合计 173）
 $ grep -rn '\.lineHeight(' --include=*.ets . | wc -l
@@ -1036,7 +1036,7 @@ textAlign( 取值：TextAlign.Center 132、TextAlign.Start 21、this.layout.book
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ for p in maxLines textOverflow textAlign wordBreak heightAdaptivePolicy textCase decoration; do echo -n "$p "; grep -rhoE "\.$p\(" --include=*.ets . | wc -l; done
 maxLines 149 / textOverflow 91 / textAlign 158 / wordBreak 0 / heightAdaptivePolicy 0 / textCase 0 / decoration 1
 $ grep -rhoE 'TextOverflow\.[A-Za-z]+' --include=*.ets . | sort | uniq -c | sort -rn
@@ -1288,13 +1288,13 @@ headerFontSize / footerFontSize 的默认值定义在同文件 :626 `headerFontS
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 $ wc -l help/config/ReadBookConfig.kt
 1054 help/config/ReadBookConfig.kt
 $ sed -n '535,660p' help/config/ReadBookConfig.kt     （见 9.1 字段表，第 573 行 textBold=500）
 $ grep -rn 'textBold' --include=*.kt . | head -20
 ./feature/reader/legacy/LegacyReaderPaginationStyleFactory.kt:36: fontWeight = resolveWeight(ReadBookConfig.textBold), ...
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ sed -n '140,200p' data/ReaderSettingsRepository.ets   （见 9.3 接口字段）
 $ sed -n '800,900p' data/ReaderSettingsRepository.ets   （见 9.3 默认值块）
 ```
@@ -1364,7 +1364,7 @@ reader/ReaderCanvasSurface.ets 中 `fontSize:` 赋值共 3 处（均未带 fpSca
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+$ cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 $ sed -n '45,70p' reader/ReaderTextLayoutEngine.ets   （见 10.1 字段注释）
 $ sed -n '105,120p' reader/ReaderTextLayoutEngine.ets  （见 10.1 renderStyle 原文）
 $ grep -rn 'fp2px(1)\|vp2px(1)' --include=*.ets .
@@ -1563,7 +1563,7 @@ $ grep -rn 'CompositionLocal' "$SDK"
 
 | 查了什么 | 用了什么命令 | 输出是什么 |
 | --- | --- | --- |
-| miuix TextStyles 类源码 | find ~/.gradle /c/Users/Frigirea/.gradle /c/Users /d /n/HarmonyProjects -iname '*miuix-core*' -o -iname 'TextStyles*' | 无输出 |
+| miuix TextStyles 类源码 | find ~/.gradle <本机用户目录>/.gradle /c/Users /d <workspace> -iname '*miuix-core*' -o -iname 'TextStyles*' | 无输出 |
 | 上游 LocalLegadoTypography.current 前缀引用 | grep -rhoE '(LegadoTheme\|MaterialTheme\|LocalLegadoTypography\.current)\.typography\.[a-zA-Z]+' | 该前缀 0 处 |
 | ArkUI 通用可复用 Text 样式对象 | grep -rn 'TextStyle\|StyleOptions\|TextOptions' SDK/component/ + grep -rn 'CompositionLocal\|ProvideTextStyle\|LocalTextStyle\|CompositionLocalProvider' SDK/ | 只有 alert_dialog.TextStyle（仅 wordBreak）与 PickerTextStyle；CompositionLocal 系列零命中 |
 | CODE-CONVENTIONS 内字号令牌/字面量可执行约定 | grep -rn '令牌\|字面量\|FONT_' docs/CODE-CONVENTIONS.md | 无相关命中（仅 :230 照抄上游声明） |
@@ -1573,7 +1573,7 @@ $ grep -rn 'CompositionLocal' "$SDK"
 **本项命令与原始输出摘录**
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos
+$ cd <workspace>/legado-with-md3-harmonyos
 $ grep -rn 'Typography\|typography\|排版\|字号' docs/ --include=*.md | head -40
 docs/ARCHITECTURE.md:81: ...1,189 处 fontSize(N)...20 种字号...9 个 FONT_* 常量只有 5 个真被消费
 docs/ARCHITECTURE.md:85: ...没有 CompositionLocal 等价物...
@@ -1610,7 +1610,7 @@ $ grep -n 'KI-THEME5' docs/KNOWN-ISSUES.md
 
 ```bash
 python -c "
-b = open(r'N:\HarmonyProjects\tmp\typography-evidence.md','rb').read()
+b = open(r'<workspace>\tmp\typography-evidence.md','rb').read()
 print('BOM', b[:3] == b'\xef\xbb\xbf', 'CRLF', b.count(b'\r\n'), 'LF', b.count(b'\n'))
 "
 ```

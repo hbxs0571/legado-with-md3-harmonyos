@@ -6,7 +6,7 @@
 
 ## 第 0 步：开工基线
 
-### 本地仓库 `N:\HarmonyProjects\legado-with-md3-harmonyos`
+### 本地仓库 `<workspace>\legado-with-md3-harmonyos`
 
 `git log --oneline -5` 输出：
 ```
@@ -21,7 +21,7 @@
 
 `git rev-parse HEAD` 输出：`7f7495434ca8ac225f9fc39a112c1a3c7be2deca`
 
-### 上游仓库 `N:\HarmonyProjects\legado-with-MD3`
+### 上游仓库 `<workspace>\legado-with-MD3`
 
 `git log --oneline -5` 输出：
 ```
@@ -42,7 +42,7 @@ c225821 fix(book-info): 简介纯文本分支二次转义，& < > 显示为 HTML
 
 **本步命令与原始输出摘录**
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -5 && git status --short && git rev-parse HEAD
+$ cd <workspace>/legado-with-md3-harmonyos && git log --oneline -5 && git status --short && git rev-parse HEAD
 7f74954 docs: 在线书源/RSS/TTS/WebDAV 移入范围，牵连判定改判未接
 1c09359 docs(parity): STATUS.md 修正三处账实不符并给「忽略项」列定等价判据
 60bbba2 docs: 七表盘面数字更到 1172（已接 810 / 未接 330 / 不适用 32）
@@ -50,7 +50,7 @@ $ cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -5 && git
 1f73d89 feat(readrecord): 阅读记录概览页、热力图与备份互通
 ?? tmp3/
 7f7495434ca8ac225f9fc39a112c1a3c7be2deca
-$ cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -5 && git status --short && git rev-parse HEAD
+$ cd <workspace>/legado-with-MD3 && git log --oneline -5 && git status --short && git rev-parse HEAD
 bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)
 c679865 feat(explore): 发现顶栏改为单书源搜索入口，书源选择改为可筛选底部 sheet
 ce1c0f4 fix(manga): 整章拼接超长条漫图拆段渲染，修复 Constraints 尺寸溢出崩溃 (#2475)
@@ -65,7 +65,7 @@ bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9
 
 ### 1.1 四条指定命令的实测数字
 
-在 `/n/HarmonyProjects/legado-with-MD3` 下，令 `P='HttpTTS|httpTtsVoices|"httpTTS"'`：
+在 `<workspace>/legado-with-MD3` 下，令 `P='HttpTTS|httpTtsVoices|"httpTTS"'`：
 
 | 编号 | 命令 | 输出 |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9
 ### 1.5 27（本文参考值 32）差额的事实记录
 
 - `KEYWORDS.md:47` 记 27。本轮用其关键词写法（三词 OR、精确大小写、`--include=*.kt`）实测 **27**，两者一致。
-- 覆盖脚本 `scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3` 的头部也输出「关键词命中文件：27 个（上游 .kt 总数 1771，其中界面白名单 0 个）」。脚本第 103 行原文 `grep -rlE "$KEYWORD" "$SRC_DIR" --include='*.kt'`，与命令 1 同口径。
+- 覆盖脚本 `scripts/upstream-surface.sh httpTTS <workspace>/legado-with-MD3` 的头部也输出「关键词命中文件：27 个（上游 .kt 总数 1771，其中界面白名单 0 个）」。脚本第 103 行原文 `grep -rlE "$KEYWORD" "$SRC_DIR" --include='*.kt'`，与命令 1 同口径。
 - 上游 `find app/src/main/java -name '*.kt' | wc -l` 实测 `1771`，与 `KEYWORDS.md:178` 表头写的 1771 一致。
 - 32 这个数在本轮用指定四条命令及其大小写/文件类型变体（27 / 47 / 27 / 37 / 31 / 51 / 52）均未复现；能接近的是「三词 OR 忽略大小写」的 47 与「去掉引号用裸词」的 37。本轮未查到产生 32 的具体口径。
 - 上游存在 TTS 相关提交：`b866e25 fix(tts): 修复外部 HTTP 音色兼容与数据一致性`、`d41dc7e feat(tts): 兼容外部 httpTTS 源的发言人目录与并发声明`，两者 `git merge-base --is-ancestor` 均输出「在 HEAD 祖先中」（HEAD `bba5c64`）。`git log --oneline --all -- app/src/main/java/io/legado/app/data/entities/HttpTTS.kt` 前 3 条为 `b866e25`、`d41dc7e`、`2897f9a feat: 漫画之问题`。
@@ -138,7 +138,7 @@ bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9
 
 **本步命令与原始输出摘录**
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3
+$ cd <workspace>/legado-with-MD3
 $ P='HttpTTS|httpTtsVoices|"httpTTS"'
 $ grep -rl -E "$P" --include=*.kt app/src/main/java | wc -l
 27
@@ -159,10 +159,10 @@ $ cat /tmp/k1.txt /tmp/k2.txt /tmp/k3.txt | wc -l   # 三词各自文件数之�
 33
 $ cat /tmp/k1.txt /tmp/k2.txt /tmp/k3.txt | sort -u | wc -l   # OR 去重
 27
-$ bash scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3 | head -7
+$ bash scripts/upstream-surface.sh httpTTS <workspace>/legado-with-MD3 | head -7
 类别：httpTTS
 关键词：HttpTTS|httpTtsVoices|"httpTTS"
-上游源码：/n/HarmonyProjects/legado-with-MD3/app/src/main/java
+上游源码：<workspace>/legado-with-MD3/app/src/main/java
 关键词命中文件：27 个（上游 .kt 总数 1771，其中界面白名单 0 个）
 按类别键名当文件名去找：14 个文件
 差额：13 个文件只能靠内容引用找到
@@ -175,13 +175,13 @@ $ bash scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3 | 
 
 ### 2.1 覆盖证明脚本
 
-命令：`cd /n/HarmonyProjects/legado-with-md3-harmonyos && bash scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3`
+命令：`cd <workspace>/legado-with-md3-harmonyos && bash scripts/upstream-surface.sh httpTTS <workspace>/legado-with-MD3`
 
 输出头部 7 行原样：
 ```
 类别：httpTTS
 关键词：HttpTTS|httpTtsVoices|"httpTTS"
-上游源码：/n/HarmonyProjects/legado-with-MD3/app/src/main/java
+上游源码：<workspace>/legado-with-MD3/app/src/main/java
 
 关键词命中文件：27 个（上游 .kt 总数 1771，其中界面白名单 0 个）
 按类别键名当文件名去找：14 个文件
@@ -228,7 +228,7 @@ ui/association/ImportHttpTtsViewModel.kt
 
 其中「文件名命中但不在内容命中 27 个里」的 4 个：`domain/gateway/HttpTtsEngineGateway.kt`、`domain/usecase/SyncHttpTtsCatalogUseCase.kt`、`help/readaloud/playback/HttpTtsEmotionMapper.kt`、`help/readaloud/playback/HttpTtsSynthesisLimiter.kt`。
 
-脚本「=== 内容引用命中的文件 ===」段（`bash scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3 | sed -n "9,36p"`）原样 28 行（1 行段标题 + 27 行文件），本轮实测转录：
+脚本「=== 内容引用命中的文件 ===」段（`bash scripts/upstream-surface.sh httpTTS <workspace>/legado-with-MD3 | sed -n "9,36p"`）原样 28 行（1 行段标题 + 27 行文件），本轮实测转录：
 
 ```
 === 内容引用命中的文件（逐个确认引用方式，填进 docs/parity/STATUS.md 对应明细表）===
@@ -289,7 +289,7 @@ io/legado/app/utils/TTSCacheUtils.kt
 
 ### 2.2 按行数排序的文件表
 
-命令：`cd /n/HarmonyProjects/legado-with-MD3 && grep -rl -i -E 'httpTTS|HttpReadAloud|httpReadAloud' --include=*.kt app/src/main/java | xargs wc -l | sort -rn | head -55`，去掉前缀 `app/src/main/java/io/legado/app/`：
+命令：`cd <workspace>/legado-with-MD3 && grep -rl -i -E 'httpTTS|HttpReadAloud|httpReadAloud' --include=*.kt app/src/main/java | xargs wc -l | sort -rn | head -55`，去掉前缀 `app/src/main/java/io/legado/app/`：
 
 | 相对路径 | 行数 |
 | --- | --- |
@@ -489,7 +489,7 @@ io/legado/app/utils/TTSCacheUtils.kt
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && bash scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3 | head -7
+$ cd <workspace>/legado-with-md3-harmonyos && bash scripts/upstream-surface.sh httpTTS <workspace>/legado-with-MD3 | head -7
 类别：httpTTS
 关键词：HttpTTS|httpTtsVoices|"httpTTS"
 上游源码：app/src/main/java（.kt 总数 1771）
@@ -497,7 +497,7 @@ $ cd /n/HarmonyProjects/legado-with-md3-harmonyos && bash scripts/upstream-surfa
 按类别键名当文件名去找：14 个文件
 差额：13 个文件只能靠内容引用找到
 
-$ cd /n/HarmonyProjects/legado-with-MD3 && grep -rl -i -E 'httpTTS|HttpReadAloud|httpReadAloud' --include=*.kt app/src/main/java | xargs wc -l | sort -rn | head -8
+$ cd <workspace>/legado-with-MD3 && grep -rl -i -E 'httpTTS|HttpReadAloud|httpReadAloud' --include=*.kt app/src/main/java | xargs wc -l | sort -rn | head -8
   20321 total
    2749 app/src/main/java/io/legado/app/ui/book/read/ReadBookViewModel.kt
    2149 app/src/main/java/io/legado/app/service/HttpReadAloudService.kt
@@ -748,7 +748,7 @@ VoicePoolEntities.kt:84:    tableName = "voice_pool_members",
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -rn 'tableName' $P/data/entities | grep -iE 'voice|speech|aloud'
+$ cd <workspace>/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -rn 'tableName' $P/data/entities | grep -iE 'voice|speech|aloud'
 ReadAloudAudioDownload.kt:14:    tableName = "read_aloud_audio_downloads",
 ReadAloudSpeech.kt:8:    tableName = "read_aloud_voices",
 ReadAloudSpeech.kt:48:    tableName = "book_voice_bindings",
@@ -988,7 +988,7 @@ $ grep -nE 'read_aloud_voices|book_voice_bindings|chapter_speech|voice_pool|voic
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -n "CloudTts" $P/ui/main/MainNavGraph.kt
+$ cd <workspace>/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -n "CloudTts" $P/ui/main/MainNavGraph.kt
 :117-120 import / :1027 / :1601 / :1608 entry / :1616 / :1619 / :1623 / :1627 / :1639 CloudTtsScreen( / :1792
 
 $ grep -nE "@Composable|fun ReadAloudConfig|title = " $P/ui/book/read/sheet/ReadAloudConfigContent.kt | head -6
@@ -1278,7 +1278,7 @@ public 方法签名：
 
 **本步命令与原始输出摘录**
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+$ cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 $ find . -type f ( -name "HttpTts*Synthesizer.kt" -o ... ) -print0 | xargs -0 wc -l
    34 ./domain/model/readaloud/HttpTtsCatalogDraft.kt
    66 ./domain/usecase/SyncHttpTtsCatalogUseCase.kt
@@ -1503,7 +1503,7 @@ URL 前 80 字符用 `u[:80]` 截取，均为「已截断，原串 251/243 字�
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -nE "importDefaultHttpTTS|needUpHttpTTS|httpTTS|assets.open|fun upVersion" $P/help/DefaultData.kt
+$ cd <workspace>/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -nE "importDefaultHttpTTS|needUpHttpTTS|httpTTS|assets.open|fun upVersion" $P/help/DefaultData.kt
 23:    fun upVersion() {
 26:                if (LocalConfig.needUpHttpTTS) {
 27:                    importDefaultHttpTTS()
@@ -1547,7 +1547,7 @@ $ wc -l $P/help/storage/Backup.kt $P/help/storage/Restore.kt $P/help/storage/Bac
 
 ## 第 7 步：本地现状（HarmonyOS / ArkTS）
 
-仓库根 /n/HarmonyProjects/legado-with-md3-harmonyos；本节 grep 的作用域均为 entry/src/main/ets，过滤器均为 --include=*.ets。
+仓库根 <workspace>/legado-with-md3-harmonyos；本节 grep 的作用域均为 entry/src/main/ets，过滤器均为 --include=*.ets。
 
 ### 7.1 关键词命中
 
@@ -1793,7 +1793,7 @@ $ grep -niE "preferences|prefs|getSync|putSync|@StorageProp|@StorageLink|persist
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && for w in httpTTS HttpTTS readAloud ReadAloud 朗读 TTS 音色 有声; do printf '%-12s %s\n' "$w" "$(grep -rn --include=*.ets "$w" entry/src/main/ets | wc -l)"; done
+$ cd <workspace>/legado-with-md3-harmonyos && for w in httpTTS HttpTTS readAloud ReadAloud 朗读 TTS 音色 有声; do printf '%-12s %s\n' "$w" "$(grep -rn --include=*.ets "$w" entry/src/main/ets | wc -l)"; done
 httpTTS      3
 HttpTTS      1
 readAloud    4
@@ -1856,7 +1856,7 @@ $ grep -nE "CREATE TABLE|version" entry/src/main/ets/data/RdbSchema.ets | head -
 
 ## 第 8 步：本地备份与恢复的现状口径
 
-对象：`/n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets`。
+对象：`<workspace>/legado-with-md3-harmonyos/entry/src/main/ets/data/BackupRepository.ets`。
 
 **总行数**：`wc -l` 得 **2837**。
 
@@ -1881,7 +1881,7 @@ $ grep -nE "CREATE TABLE|version" entry/src/main/ets/data/RdbSchema.ets | head -
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && wc -l entry/src/main/ets/data/BackupRepository.ets
+$ cd <workspace>/legado-with-md3-harmonyos && wc -l entry/src/main/ets/data/BackupRepository.ets
 2837 entry/src/main/ets/data/BackupRepository.ets
 $ grep -n "httpTTS" entry/src/main/ets/data/BackupRepository.ets
 423:    'txtTocRule.json', 'httpTTS.json', 'httpTtsVoices.json', 'keyboardAssists.json',
@@ -1909,7 +1909,7 @@ $ sed -n '1039,1300p' entry/src/main/ets/data/BackupRepository.ets | grep -n "ht
 | `httpTTS` | `HttpTTS\|httpTtsVoices\|"httpTTS"` | 27 | `data/entities/HttpTTS.kt` |
 ```
 
-**实测**：`cd /n/HarmonyProjects/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt $P | wc -l` → `27`；同口径 `xargs wc -l | tail -1` 见第 1 步，得 10282 行。本文写作时给的参考值「三词 OR 得 32 个文件」本轮未复现（第 1 步各口径得 27 / 47 / 27 / 37 / 31 / 51 / 52）。
+**实测**：`cd <workspace>/legado-with-MD3 && P=app/src/main/java/io/legado/app && grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt $P | wc -l` → `27`；同口径 `xargs wc -l | tail -1` 见第 1 步，得 10282 行。本文写作时给的参考值「三词 OR 得 32 个文件」本轮未复现（第 1 步各口径得 27 / 47 / 27 / 37 / 31 / 51 / 52）。
 
 **是否一致**：数字 27 一致；关键词写法（`HttpTTS|httpTtsVoices|"httpTTS"`，`--include=*.kt`，作用域 `app/src/main/java`）与第 1 步所用口径一致。参考值 32 的口径未查到（见第 10 步）。
 
@@ -2069,7 +2069,7 @@ app/src/main/java/io/legado/app/utils/TTSCacheUtils.kt
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && sed -n '47p' docs/parity/KEYWORDS.md
+$ cd <workspace>/legado-with-md3-harmonyos && sed -n '47p' docs/parity/KEYWORDS.md
 | `httpTTS` | `HttpTTS\|httpTtsVoices\|"httpTTS"` | 27 | `data/entities/HttpTTS.kt` |
 $ sed -n '170p;178p' docs/parity/KEYWORDS.md
 补上键名字面量后，各类别接触面的实测变化（全上游 1771 个 `.kt`）：
@@ -2086,7 +2086,7 @@ $ sed -n '24p;26p;42p;46p;48p' docs/PROJECT.md
 | TTS 服务 | `HttpReadAloudService.kt` 等朗读链路 15 个文件 … |
 ## 范围之外
 AI 在线服务、云同步以及额外设备形态适配 …
-$ cd /n/HarmonyProjects/legado-with-MD3 && grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt app/src/main/java | wc -l
+$ cd <workspace>/legado-with-MD3 && grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt app/src/main/java | wc -l
 27
 $ grep -rl -E 'HttpTTS|httpTtsVoices' --include=*.kt app/src/main/java | wc -l
 24
@@ -2098,7 +2098,7 @@ app/src/main/java/io/legado/app/utils/TTSCacheUtils.kt
 ```
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3 && P=app/src/main/java/io/legado/app && for f in ui/book/read/ReadAloudDelegate.kt model/AudioPlay.kt service/HttpReadAloudService.kt service/readaloud/ReadAloudBookSession.kt help/readaloud/cast/CastRenderOptions.kt ui/book/audio/AudioPlayViewModel.kt ui/book/readaloud/ReadAloudPlayerMorphHost.kt ui/book/readaloud/casting/CastBubbleSheet.kt ui/book/readaloud/player/ReadAloudConfigIntentMapper.kt ui/book/readaloud/player/ReadAloudPlayerViewModel.kt; do if test -f $P/$f; then echo "EXIST $(wc -l < $P/$f) $f"; else echo "MISS $f"; fi; done
+$ cd <workspace>/legado-with-MD3 && P=app/src/main/java/io/legado/app && for f in ui/book/read/ReadAloudDelegate.kt model/AudioPlay.kt service/HttpReadAloudService.kt service/readaloud/ReadAloudBookSession.kt help/readaloud/cast/CastRenderOptions.kt ui/book/audio/AudioPlayViewModel.kt ui/book/readaloud/ReadAloudPlayerMorphHost.kt ui/book/readaloud/casting/CastBubbleSheet.kt ui/book/readaloud/player/ReadAloudConfigIntentMapper.kt ui/book/readaloud/player/ReadAloudPlayerViewModel.kt; do if test -f $P/$f; then echo "EXIST $(wc -l < $P/$f) $f"; else echo "MISS $f"; fi; done
 EXIST 676 ui/book/read/ReadAloudDelegate.kt
 EXIST 481 model/AudioPlay.kt
 EXIST 2149 service/HttpReadAloudService.kt
@@ -2115,7 +2115,7 @@ package io.legado.app.model
 ```
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3 && P=app/src/main/java/io/legado/app && for f in BgmSceneSheet.kt CastSheetCard.kt ReadAloudCastSheet.kt ReaderVisibleTextPositionPolicy.kt; do printf '%s %s\n' "$(grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt $P | grep -c "/$f$")" "$f"; done
+$ cd <workspace>/legado-with-MD3 && P=app/src/main/java/io/legado/app && for f in BgmSceneSheet.kt CastSheetCard.kt ReadAloudCastSheet.kt ReaderVisibleTextPositionPolicy.kt; do printf '%s %s\n' "$(grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt $P | grep -c "/$f$")" "$f"; done
 0 BgmSceneSheet.kt
 0 CastSheetCard.kt
 0 ReadAloudCastSheet.kt
@@ -2129,7 +2129,7 @@ $ for f in ui/book/read/sheet/BgmSceneSheet.kt ui/book/read/sheet/CastSheetCard.
 ```
 
 ```
-$ cd /n/HarmonyProjects/legado-with-md3-harmonyos && ls docs/parity/*.md | grep -vE 'KEYWORDS|STATUS'
+$ cd <workspace>/legado-with-md3-harmonyos && ls docs/parity/*.md | grep -vE 'KEYWORDS|STATUS'
 docs/parity/BOOKSHELF.md
 docs/parity/READER-CONFIG.md
 docs/parity/TXT-READER.md
@@ -2160,7 +2160,7 @@ $ wc -l docs/parity/STATUS.md docs/parity/KEYWORDS.md docs/parity/READER-CONFIG.
 
 | 项目 | 你试过的命令 | 输出是什么 | 卡在哪 |
 | --- | --- | --- | --- |
-| 第 1 步参考值「三词 OR 得 32 个文件」的口径 | 第 1 步指定四条命令；1.3 节 7 种口径变体（`-i`／去掉 `--include`／去掉引号／加宽词）；`grep --version`；`bash scripts/upstream-surface.sh httpTTS /n/HarmonyProjects/legado-with-MD3 \| head -7` | 文件数依次为 `27` / `47` / `27` / `37` / `31` / `51` / `52`；脚本头部「关键词命中文件：27 个」；`docs/parity/KEYWORDS.md:47` 记 27 | 未查到产生 32 的关键词写法、大小写开关或文件类型组合；`docs/parity/KEYWORDS.md:47` 与脚本头部均记 27，本轮同口径实测 27。差额归因已落在具体行（1.5 节：`KEYWORDS.md:47`、`:178` 与 `comm -23` 的三个文件）。 |
+| 第 1 步参考值「三词 OR 得 32 个文件」的口径 | 第 1 步指定四条命令；1.3 节 7 种口径变体（`-i`／去掉 `--include`／去掉引号／加宽词）；`grep --version`；`bash scripts/upstream-surface.sh httpTTS <workspace>/legado-with-MD3 \| head -7` | 文件数依次为 `27` / `47` / `27` / `37` / `31` / `51` / `52`；脚本头部「关键词命中文件：27 个」；`docs/parity/KEYWORDS.md:47` 记 27 | 未查到产生 32 的关键词写法、大小写开关或文件类型组合；`docs/parity/KEYWORDS.md:47` 与脚本头部均记 27，本轮同口径实测 27。差额归因已落在具体行（1.5 节：`KEYWORDS.md:47`、`:178` 与 `comm -23` 的三个文件）。 |
 | 第 1 步参考值「加宽口径得 38 个文件，合计 20321 行」中 38 的口径 | `grep -rl -i -E 'httpTTS\|HttpReadAloud\|httpReadAloud' --include=*.kt app/src/main/java \| wc -l`；同上 `\| xargs wc -l \| tail -1` | `51`；`20321 total` | 行数 20321 与本轮一致，文件数本轮为 51；未查到 38 的口径。 |
 | `docs/parity/READER-CONFIG.md:773` 清单里 `model/AudioPlay.kt` 的路径前缀「有一处不准确」 | `test -f app/src/main/java/io/legado/app/model/AudioPlay.kt && wc -l < …`；`head -1 …`；`find app/src/main/java/io/legado/app -iname '*AudioPlay*' -printf '%P\n' \| sort` | `EXIST 481`；`package io.legado.app.model`；6 行（`model/AudioPlay.kt`、`service/AudioPlayService.kt`、`ui/book/audio/AudioPlayContract.kt`、`AudioPlayCoordinator.kt`、`AudioPlayScreen.kt`、`AudioPlayViewModel.kt`） | 本轮未查到该路径前缀的不准确之处；清单 10 个路径统一加前缀后全部 `EXIST`，10 个行数逐个与清单一致（9.6 节表）。 |
 | 4.2 面板 `grep -n "title ="` 41 行里 4 行没有静态「字符串 id + 中文原文」三件套 | `grep -n "title =" …`；`grep -n "symbolLabelRes" …` | `:533`/`:602`/`:610` 为 `title = title`（复用组件形参）；`:562 title = stringResource(symbolLabelRes(option))`；`:571 private fun symbolLabelRes(option: ReadAloudSplitSymbol): Int = when (option) {` | `:562` 的标签由运行时 `when` 分支决定，不对应单一静态字符串 id；这 4 行未查到静态 id 与中文原文，其余 37 行已逐项列出（4.2 节表，每项带源码行、id、中文原文）。 |
@@ -2170,7 +2170,7 @@ $ wc -l docs/parity/STATUS.md docs/parity/KEYWORDS.md docs/parity/READER-CONFIG.
 **本步命令与原始输出摘录**（关键命令与真实输出，每段 ≤40 行）：
 
 ```
-$ cd /n/HarmonyProjects/legado-with-MD3 && grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt app/src/main/java | wc -l
+$ cd <workspace>/legado-with-MD3 && grep -rl -E 'HttpTTS|httpTtsVoices|"httpTTS"' --include=*.kt app/src/main/java | wc -l
 27
 $ grep -rl -i -E 'httpTTS|HttpReadAloud|httpReadAloud' --include=*.kt app/src/main/java | wc -l
 51
@@ -2191,7 +2191,7 @@ $ grep -n 'symbolLabelRes' $P/ui/book/read/sheet/ReadAloudConfigContent.kt
 
 ### 判定词全文自查
 
-命令（词表为本任务「硬约束」第 3 条所列 12 个字样）：`grep -nE '<词表>' N:/HarmonyProjects/tmp/httptts-evidence.md`。本轮复跑后，全部命中行按下表列出（只写行号与来源性质，不转录词面）：
+命令（词表为本任务「硬约束」第 3 条所列 12 个字样）：`grep -nE '<词表>' <workspace>/tmp/httptts-evidence.md`。本轮复跑后，全部命中行按下表列出（只写行号与来源性质，不转录词面）：
 
 | 命中行 | 来源性质 |
 | --- | --- |
@@ -2213,7 +2213,7 @@ $ grep -n 'symbolLabelRes' $P/ui/book/read/sheet/ReadAloudConfigContent.kt
 `grep -nE '^## 第 [0-9]+ 步' …` 输出 11 行：第 0 步 `:7`、第 1 步 `:64`、第 2 步 `:174`、第 3 步 `:516`、第 4 步 `:771`、第 5 步 `:1015`、第 6 步 `:1305`、第 7 步 `:1548`、第 8 步 `:1856`、第 9 步 `:1899`、第 10 步 `:2158`。`grep -c "本步命令与原始输出摘录"` = **13**：其中 11 处为 `**本步命令与原始输出摘录**` 加粗段标题（第 0–10 步各 1 段），另 2 处是文件导言 `:3` 与本节叙述里的字面提及。第 2.2 步文件表 51 行、第 2.3 步 45 行完整清单、第 3 步各表逐字段清单、第 4 步界面元素三件套、第 7.4 步 16 处占位点清单、第 9 步八条断言均已成文。
 
 ```
-$ grep -nE '^## 第 [0-9]+ 步' N:/HarmonyProjects/tmp/httptts-evidence.md
+$ grep -nE '^## 第 [0-9]+ 步' <workspace>/tmp/httptts-evidence.md
 7:## 第 0 步：开工基线
 64:## 第 1 步：关键词命中复算
 174:## 第 2 步：上游文件清单与行数
@@ -2232,17 +2232,17 @@ $ grep -nE '^## 第 [0-9]+ 步' N:/HarmonyProjects/tmp/httptts-evidence.md
 ```
 $ python -c "
 import io
-b = open(r'N:\HarmonyProjects\tmp\httptts-evidence.md','rb').read()
+b = open(r'<workspace>\tmp\httptts-evidence.md','rb').read()
 print('CRLF', b.count(b'\r\n'), 'LF', b.count(b'\n'), 'loneCR', b.count(b'\r') - b.count(b'\r\n'))
 "
 CRLF 0 LF 2292 loneCR 0
 ```
 
-`python -c "import io; b=open(r'N:\HarmonyProjects\tmp\httptts-evidence.md','rb').read(); print('BOM', b[:3]==b'\xef\xbb\xbf')"` → `BOM False`。本节所有替换均为行内等值替换，不增删行，故 `LF` 计数以本节上方 `python` 自查输出为准（2292）；字节数与 `BOM` 以文件属性为准（`BOM False`），不在本段写死。
+`python -c "import io; b=open(r'<workspace>\tmp\httptts-evidence.md','rb').read(); print('BOM', b[:3]==b'\xef\xbb\xbf')"` → `BOM False`。本节所有替换均为行内等值替换，不增删行，故 `LF` 计数以本节上方 `python` 自查输出为准（2292）；字节数与 `BOM` 以文件属性为准（`BOM False`），不在本段写死。
 
 ### 两仓库 git 状态（终检时刻）
 
-本地仓库 `/n/HarmonyProjects/legado-with-md3-harmonyos`：
+本地仓库 `<workspace>/legado-with-md3-harmonyos`：
 
 ```
 $ git status --short
@@ -2271,7 +2271,7 @@ $ git diff HEAD~1..HEAD -- | grep -c httpTTS
 0
 ```
 
-上游仓库 `/n/HarmonyProjects/legado-with-MD3`：
+上游仓库 `<workspace>/legado-with-MD3`：
 
 ```
 $ git status --short
@@ -2284,9 +2284,9 @@ bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配�
 
 事实记录：开工（第 0 步）本地 HEAD 为 `7f7495434ca8ac225f9fc39a112c1a3c7be2deca`、本地 `git status --short` 为 `?? tmp3/`、上游 `git status --short` 为空、上游 HEAD 为 `bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9`。终检时刻（2026-11-09 13:15:32 +0800）本地 `git status --short` 为 11 行 `??`（`tmp3/` 之外另有 10 个 `entry/src/main/ets/{data,model}/…Importer.ets / …Rule.ets` 文件），与开工的 1 行 `?? tmp3/` 不同；上游 `git status --short` 仍为空，上游 HEAD 仍为 `bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9`。
 本地 HEAD 由 `7f74954` 变为 `7c82072`（提交时间 2026-11-09 12:25:42 +0800），由别的进程在取证期间提交；`git show --stat 7c82072` 显示改动为 `docs/parity/STATUS.md`、`BackupRepository.ets`、`Index.ets` 共 57 insertions / 5 deletions，`git diff HEAD~1..HEAD -- | grep -c httpTTS` = `0`。取证过程中对两个仓库只执行读取命令，未执行 `git add` / `commit` / `checkout` / `stash` / `restore`。取证期间 2026-11-09 11:29:50 曾出现 ` M entry/src/main/ets/data/BackupRepository.ets`、` M entry/src/main/ets/pages/Index.ets` 两项工作区改动，这两项随外部提交 `7c82072` 进入 HEAD；终检 `git status --porcelain | grep -E "BackupRepository.ets|Index.ets" | wc -l` = `0`。
-终检新增的 10 个 `??` 文件：`stat -c "%y %n"` 显示 `entry/src/main/ets/data/DictRuleImporter.ets`、`entry/src/main/ets/model/DictRule.ets` 的 mtime 均为 `2026-11-09 13:13:47 +0800`，晚于本次取证最后一次读取仓库文件的时刻，且 `git ls-files` 对这 10 个文件返回 0 行（从未被跟踪）；`git diff --stat` 与 `git diff --cached --stat` 均为空。证据文件 mtime 为 `2026-11-09 13:14:53 +0800`，内容仅位于 `N:\HarmonyProjects\tmp\httptts-evidence.md`。
+终检新增的 10 个 `??` 文件：`stat -c "%y %n"` 显示 `entry/src/main/ets/data/DictRuleImporter.ets`、`entry/src/main/ets/model/DictRule.ets` 的 mtime 均为 `2026-11-09 13:13:47 +0800`，晚于本次取证最后一次读取仓库文件的时刻，且 `git ls-files` 对这 10 个文件返回 0 行（从未被跟踪）；`git diff --stat` 与 `git diff --cached --stat` 均为空。证据文件 mtime 为 `2026-11-09 13:14:53 +0800`，内容仅位于 `<workspace>\tmp\httptts-evidence.md`。
 
-证据文件 `N:\HarmonyProjects\tmp\httptts-evidence.md` 位于两个仓库目录之外；`cd /n/HarmonyProjects/legado-with-md3-harmonyos && git check-ignore -v tmp/httptts-evidence.md` 返回 exit 1 且无输出，`git status --porcelain` 为 11 行 `??`（含 `tmp3/` 与上述 10 个外部新建文件）。
+证据文件 `<workspace>\tmp\httptts-evidence.md` 位于两个仓库目录之外；`cd <workspace>/legado-with-md3-harmonyos && git check-ignore -v tmp/httptts-evidence.md` 返回 exit 1 且无输出，`git status --porcelain` 为 11 行 `??`（含 `tmp3/` 与上述 10 个外部新建文件）。
 
 
 

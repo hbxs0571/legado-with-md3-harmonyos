@@ -485,7 +485,7 @@
 
 | 日期 | 做了什么 | 结果 |
 | --- | --- | --- |
-| 2026-11-23 | 建目录、读模板 `N:\HarmonyProjects\tmp\property-diff-template.md`、取两仓基线 | 本地 `8fa01e5`（5 个文件有并行会话在途改动，未碰）、上游 `bba5c64` |
+| 2026-11-23 | 建目录、读模板 `<workspace>\tmp\property-diff-template.md`、取两仓基线 | 本地 `8fa01e5`（5 个文件有并行会话在途改动，未碰）、上游 `bba5c64` |
 | 2026-11-23 | 读上游 `ThemeConfigScreen.kt` 全文 1362 行，按 `NR` 分段取行号原文 | 八个分组标题顺序与 `:127/:531/:735` 三个 `item` 块确认 |
 | 2026-11-23 | 读本地 `ThemeSettingsPage.ets` 全文 1092 行 + `ThemeSelectors.ets` 199 行 + `UiSlider.ets` 72 行 + `ThemeCardStyle.ets` 常量段 | 区域二至十二的行号全部现取 |
 | 2026-11-23 | 读上游 `SliderSettingItem.kt`、`SettingItem.kt`、`ThemeEngine.kt`、`LabSettings.kt`、`arrays.xml`/`array_values.xml` | 把 `❓` 逐条收敛成 `⚠`/`✓`；新增 I-43..I-47 五行 |
@@ -500,7 +500,7 @@
 
 **两侧机械清单（数字均为命令产出，原样抄录）**：
 
-上游 `N:/HarmonyProjects/legado-with-MD3`：
+上游 `<workspace>/legado-with-MD3`：
 
 | 命令 | 数字 |
 | --- | --- |
@@ -508,7 +508,7 @@
 | `grep -c "SplicedColumnGroup(" 同上` | **6**（另有 2 处写成 `SplicedColumnGroup {` 不带圆括号，合计 8 个分组，与区域三至十一的八个标题一一对应） |
 | `grep -coE "ClickableSettingItem\(\|SwitchSettingItem\(\|SliderSettingItem\(\|DropdownListSettingItem\(\|BaseCardBorderColorSettingItem\(" 同上` | **49** |
 
-本地 `N:/HarmonyProjects/legado-with-md3-harmonyos`：
+本地 `<workspace>/legado-with-md3-harmonyos`：
 
 | 命令 | 数字 |
 | --- | --- |

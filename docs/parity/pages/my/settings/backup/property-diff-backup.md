@@ -308,7 +308,7 @@
 - **没连设备。** 本文件全部是静态结论；模拟器锁被占，运行时观感（弹簧回弹、`DURATION_FADE` 过渡、按压染色）一条没验。
 - **没读 `BackupConfigViewModel.kt` 414 行全文。** 只核到「UDF 派发」这一层与 `BackupConfigIntent` 的语义，具体备份落盘、WebDAV 上传、进度合并的实现没进表（那是第十节的数据层口径，不在本文件范围）。
 - **没给改法。** 这张表只记差异，不含改动顺序、不含具体改法。
-- **仓库零改动。** 本文件只写 `N:/HarmonyProjects/tmp/settings-backup-uicheck/`。
+- **仓库零改动。** 本文件只写 `<workspace>/tmp/settings-backup-uicheck/`。
 
 #### H.6 复查回写（2026-11-23，见 `tmp/backup-impl-audit.md`）
 

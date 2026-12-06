@@ -4,7 +4,7 @@
 
 这是一份**实现任务书**。你按批改代码、构建、上机验证、单独提交。
 
-**用户口径（m51865 之后）：怎么还原上游怎么来。** 所以分批顺序、界面形态、字段命名、占位替换，一律以上游 `N:\HarmonyProjects\legado-with-MD3` 为准。上游有的就照做，上游没有的不自己发明。
+**用户口径（m51865 之后）：怎么还原上游怎么来。** 所以分批顺序、界面形态、字段命名、占位替换，一律以上游 `<workspace>\legado-with-MD3` 为准。上游有的就照做，上游没有的不自己发明。
 
 **但平台做不到的必须如实标注**，不许为了「看起来对齐上游」造一个拨了没反应的控件。第 2 节那张表里写「不能调」的三行是硬限制，读到那里先确认。
 
@@ -12,19 +12,19 @@
 
 读这三份，按顺序：
 
-1. `N:/HarmonyProjects/tmp/readaloud-evidence.md` —— 1,112 行取证材料，13 项。**这是唯一事实来源**，本文所有上游行号都出自它。
-2. `N:/HarmonyProjects/tmp/readaloud-judge.md` —— 判断段结论，含「能做/不能做/降级做」三张表。
+1. `<workspace>/tmp/readaloud-evidence.md` —— 1,112 行取证材料，13 项。**这是唯一事实来源**，本文所有上游行号都出自它。
+2. `<workspace>/tmp/readaloud-judge.md` —— 判断段结论，含「能做/不能做/降级做」三张表。
 3. 本文第 2 节「平台能力边界」。**先读这一节再动手**，它决定后面每一批能走到哪。
 
 然后确认基线：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log --oneline -1        # 应为 3246bda 或其后
 git status --short          # 应为空（tmp/ 已被 .gitignore 忽略）
 ```
 
-上游：`N:\HarmonyProjects\legado-with-MD3`，HEAD `bba5c64`，源码前缀 `app/src/main/java/io/legado/app/`。
+上游：`<workspace>\legado-with-MD3`，HEAD `bba5c64`，源码前缀 `app/src/main/java/io/legado/app/`。
 
 ## 平台的硬边界（先读，别在这三处反复试）
 
@@ -70,7 +70,7 @@ git status --short          # 应为空（tmp/ 已被 .gitignore 忽略）
 6. **新增设置键要改五处**（照本地 `reader/ReaderCanvasStyleCodec.ets` 的既有范式）：interface 加字段 / `DEFAULT_*` 给默认值 / `load()` 读 / `save()` 写 / `toAndroidValues()` 与 `mergeAndroidValues()` 做备份映射。
 7. **新增表要改三处**（`data/RdbSchema.ets`）：`create*` 常量 + 追加进 `allStatements`（`:575` 附近那个数组）+ `version` 加一（`:17`）。列是后加的用 `ensure()` 里的幂等 `ALTER`（现有 `books.format` / `highlightRules.borderColor` 两个先例，靠吞 `duplicate column` 做到幂等）。
 8. **构建**：`bash scripts/build-hap.sh`。首次可能报 `hvigor ENOENT`（假失败，重跑即过）。装包 `hdc install -r entry/build/default/outputs/default/entry-default-unsigned.hap`（**cwd 必须在仓库根，用相对路径**，绝对路径会被拼错）。
-9. **上机验证要有证据**：截图存 `N:/HarmonyProjects/tmp/shots/`，或 `hilog` 摘录。模拟器无扬声器输出属正常，那就用 `hilog` 证明代码走到了 `onComplete`——这不叫「验过出声」，报告里要写「模拟器无音频输出，合成链路走到 onComplete」。
+9. **上机验证要有证据**：截图存 `<workspace>/tmp/shots/`，或 `hilog` 摘录。模拟器无扬声器输出属正常，那就用 `hilog` 证明代码走到了 `onComplete`——这不叫「验过出声」，报告里要写「模拟器无音频输出，合成链路走到 onComplete」。
 
 ## 分批总表
 
@@ -196,7 +196,7 @@ export class SpeechSegmenter {
 
 ### 2.3 验收（必须真跑）
 
-用真实书：`N:/HarmonyProjects/测试/Book/txt/[look sky for]与神相争而覆灭者.txt`（UTF-8，8,529 字符，2 章）。取第一章从「第1章」标题起前 500 个非换行字符。
+用真实书：`<workspace>/测试/Book/txt/[look sky for]与神相争而覆灭者.txt`（UTF-8，8,529 字符，2 章）。取第一章从「第1章」标题起前 500 个非换行字符。
 
 判据（取证实测值，不是推算）：
 

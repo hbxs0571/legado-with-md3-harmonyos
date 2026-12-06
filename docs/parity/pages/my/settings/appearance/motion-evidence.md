@@ -1,7 +1,7 @@
 # 动效（Motion）全链路取证材料清单
 
 > 性质：只做取证。只报文件路径、行数、grep 命中数与命中行、字段名与类型、函数签名、参数默认值、枚举值、字符串资源原文、git 输出、脚本输出、SDK 声明文件原文与行号。查不到写「未查到」并写明命令与输出。全程未对两个仓库做任何写操作。
-> 本地仓库：N:\HarmonyProjects\legado-with-md3-harmonyos；上游仓库：N:\HarmonyProjects\legado-with-MD3；SDK：D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/ets/。
+> 本地仓库：<workspace>\legado-with-md3-harmonyos；上游仓库：<workspace>\legado-with-MD3；SDK：D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/ets/。
 > 全文 `文件:行` 锚点数量：514（自查命令 `grep -oE '[A-Za-z_/.\-]+\.(ets|kt|ts|d\.ts):[0-9]+' 产出文件 | wc -l` 现取 514，≥250）。
 > **判定词自查**：自查命令 `grep -n <判定词交替正则> 产出文件`，命中 2 处，均为原文引用：①第 17 行是 `git log --oneline -5` 输出的 commit message 原文（第 0 步基线原样记录，词来自提交信息）；②第 444 行是 `components/UiTokens.ets` 源码注释原文（第 4 项「其他桶」逐条清单引用）。除此之外全文零命中。
 > **取证窗口声明**：取证期间本地仓库被并发会话持续修改。`git rev-parse HEAD` 从 `5400e454c28f7abd8f4768c43075fbb025b0fe72`（`5400e45`）漂移到 `19dbf51d201de97137ea44b2e37067a9e962aad5`（`19dbf51`）；`git status --short | wc -l` 从 68 变为 21。各节数字锚定各自采集时刻快照，节内自洽；节间微小差异（带数字 `duration:` 76→77、动效 inline 50→51、`clickEffect` 6→7）源于此漂移，均按任务要求以各自复算为准。
@@ -159,9 +159,9 @@ c225821 fix(book-info): 简介纯文本分支二次转义，& < > 显示为 HTML
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -5 && git rev-parse HEAD && git status --short | wc -l   # 68
-cd /n/HarmonyProjects/legado-with-MD3 && git log --oneline -5 && git rev-parse HEAD && git status --short | wc -l   # 0
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos && git log --oneline -5 && git rev-parse HEAD && git status --short | wc -l   # 68
+cd <workspace>/legado-with-MD3 && git log --oneline -5 && git rev-parse HEAD && git status --short | wc -l   # 0
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'duration: *[0-9]' --include=*.ets . | wc -l   # 76
 grep -rnE 'duration: *[A-Za-z_]' --include=*.ets . | wc -l   # 8
 grep -rn 'curves.springMotion(' --include=*.ets . | wc -l   # 30
@@ -214,7 +214,7 @@ grep -rn 'DURATION_PAGE_SWITCH' --include=*.ets .   # components/UiTokens.ets:61
 
 ### 1.2 `expressive()` / `standard()` 的 spec 具体数值
 
-`find ~/.gradle/caches -name 'material3*' -maxdepth 10 2>/dev/null | head -20` 输出空；`find ~/.gradle/caches -path '*material3*' -name '*.aar' 2>/dev/null | head -20` 输出空；`ls -d ~/.gradle/caches` 输出 `ls: cannot access '/c/Users/Frigirea/.gradle/caches': No such file or directory`。
+`find ~/.gradle/caches -name 'material3*' -maxdepth 10 2>/dev/null | head -20` 输出空；`find ~/.gradle/caches -path '*material3*' -name '*.aar' 2>/dev/null | head -20` 输出空；`ls -d ~/.gradle/caches` 输出 `ls: cannot access '<本机用户目录>/.gradle/caches': No such file or directory`。
 **未查到 M3 源码。** 依赖版本行：`gradle/libs.versions.toml:57` = `material3 = "1.5.0-beta01"`；`:131` = `androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }`。依赖版本是 `1.5.0-beta01`。
 
 ### 1.3 四处 `MotionScheme` 用法逐处
@@ -245,7 +245,7 @@ grep -rn 'DURATION_PAGE_SWITCH' --include=*.ets .   # components/UiTokens.ets:61
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 grep -rn 'MotionScheme' --include=*.kt .   # 6 行
 grep -rn 'MaterialThemeWrapper' --include=*.kt .   # AppTheme.kt:56/:182, ThemeComponents.kt:247
 sed -n '279,284p' ui/theme/ThemeComponents.kt
@@ -428,7 +428,7 @@ spring 参数：:33 `spring(1f, 1000f, visibilityThreshold)`、:34 `spring(0.5f,
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app
+cd <workspace>/legado-with-MD3/app/src/main/java/io/legado/app
 grep -rho 'tween([^)]*)' --include=*.kt . | sort | uniq -c | sort -rn | head -40
 grep -rc 'tween(' --include=*.kt . | grep -v ':0$' | sort -t: -k2 -rn
 grep -n 'tween(' ui/main/ModalOverlaySceneStrategy.kt ui/main/MainActivity.kt ui/main/bookshelf/BookshelfScreen.kt feature/reader/ReaderCanvasSurface.kt
@@ -511,7 +511,7 @@ export const HEADER_EXPAND_THRESHOLD: number = 24;
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 wc -l components/UiTokens.ets   # 65
 sed -n '55,65p' components/UiTokens.ets
 grep -rn 'DURATION_FADE\|DURATION_PAGE_SWITCH\|HEADER_COLLAPSE_THRESHOLD\|HEADER_EXPAND_THRESHOLD' --include=*.ets .   # 4 行，均定义行
@@ -682,7 +682,7 @@ grep -rln 'export const DURATION\|export const ANIM\|export const MOTION' --incl
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rnE 'duration: *[0-9]' --include=*.ets . | wc -l   # 77
 grep -rnE 'duration: *[A-Za-z_]' --include=*.ets .   # 8 行，见 4.6
 grep -rn 'ReaderScrollDecay\|DURATION_MILLIS' --include=*.ets .   # 定义 reader/ReaderCanvasSurface.ets:393 = 1200
@@ -841,13 +841,13 @@ pages/ThemeSettingsPage.ets:529 | EaseInOut | .transition(TransitionEffect.OPACI
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets
 grep -rn 'curves.springMotion(' --include=*.ets . | wc -l   # 30
 grep -rn "animateTo({ curve: curves\.springMotion(" --include=*.ets .   # 25
 grep -rn "Curve\.\(EaseInOut\|EaseOut\|FastOutSlowIn\|Friction\)\b" --include=*.ets .   # 32 (31 代码 + 1 注释)
 grep -rn "cubicBezierCurve" --include=*.ets .   # 0
 grep -rn "stepsCurve" --include=*.ets .   # 0
-cd /n/HarmonyProjects/legado-with-MD3 && grep -rn "spring(" --include=*.kt app/src/main/java/io/legado/app   # 16
+cd <workspace>/legado-with-MD3 && grep -rn "spring(" --include=*.kt app/src/main/java/io/legado/app   # 16
 ```
 
 ## 第 6 项：本地路由转场三件套（`routeTransition()` / `readerRouteTransition()` / 46 处 `.transition(`）
@@ -968,7 +968,7 @@ cd /n/HarmonyProjects/legado-with-MD3 && grep -rn "spring(" --include=*.kt app/s
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos/entry/src/main/ets/pages
+cd <workspace>/legado-with-md3-harmonyos/entry/src/main/ets/pages
 grep -n 'routeTransition' Index.ets   # 3478 定义 + 9583/9602/9612/9618/9624/9630/10327/10347 调用
 grep -n 'RouteTransition\|themeReaderSharedElement' Index.ets
 grep -rc '.transition(' --include=*.ets . | grep -v ':0$' | sort -t: -k2 -rn
@@ -1135,7 +1135,7 @@ pages/ReaderPage.ets:3850:    const durationBySpeed: number[] = [240, 300, 360, 
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 wc -l entry/src/main/ets/reader/ReaderCanvasSurface.ets   # 3474
 grep -n -B3 -A40 'enum ReaderTransitionMode' entry/src/main/ets/reader/ReaderCanvasSurface.ets
 grep -rn 'BASE_DURATION_MILLIS' entry/src/main/ets   # 仅 ReaderCanvasSurface.ets:139
@@ -1222,7 +1222,7 @@ import 方：`pages/ReaderPage.ets:63`（`ReaderPageTransitionPolicy, ReaderScro
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 wc -l entry/src/main/ets/pages/ReaderPage.ets   # 9407
 grep -n 'createAnimator' entry/src/main/ets/pages/ReaderPage.ets   # 9 行：7 调用 + 2 注释
 grep -c 'createAnimator' entry/src/main/ets/pages/ReaderPage.ets   # 9
@@ -1505,7 +1505,7 @@ grep -n "export struct" entry/src/main/ets/pages/ProfileSubPages.ets = 15 个；
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -c 'profileSubpage' entry/src/main/ets/pages/ProfileSubPages.ets   # 0
 wc -l entry/src/main/ets/pages/ProfileSubPages.ets   # 6410
 grep -n 'this.profileSubpage ===' entry/src/main/ets/pages/Index.ets | wc -l   # 42
@@ -1619,7 +1619,7 @@ grep -n 'KI-MOTION1' docs/KNOWN-ISSUES.md   # 1066
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n '^#' docs/VALIDATION.md | sed -n '/^1[5-9][0-9][0-9]:/p'
 for sha in a659916 7ae172b 1820f68 b878608 7f19980 067def6 f035a00; do git cat-file -t $sha; git log -1 --format='%h %ad %s' --date=short $sha; git show --stat --oneline $sha | head -20; done
 cd entry/src/main/ets
@@ -1628,7 +1628,7 @@ grep -rn 'edgeEffect(EdgeEffect.Spring' --include=*.ets . | wc -l   # 55
 grep -rn 'clickEffect' --include=*.ets . | wc -l   # 7
 grep -rn 'Refresh(' --include=*.ets . | wc -l   # 14
 grep -rn '首页数据刷新尚未迁移' --include=*.ets . | wc -l   # 0
-cd /n/HarmonyProjects/legado-with-MD3 && find . -name AppPullToRefresh.kt
+cd <workspace>/legado-with-MD3 && find . -name AppPullToRefresh.kt
 ```
 
 ## 第 12 项：文档里的动效数字，逐条复核
@@ -1647,7 +1647,7 @@ cd /n/HarmonyProjects/legado-with-MD3 && find . -name AppPullToRefresh.kt
 | 3 | docs/KNOWN-ISSUES.md:1567 | 另有 7 处 duration: 后面跟变量 | grep -rn 'duration:' ... \| grep -vE 'duration: *[0-9]+' \| wc -l | 8 | 不一致（差 1） |
 | 4 | docs/KNOWN-ISSUES.md:1567 | curve 只有 3 种：Curve.EaseInOut 25 / Curve.EaseOut 5 / Curve.FastOutSlowIn 2 | grep -rhoE 'Curve\.[A-Za-z]+' ... \| sort \| uniq -c | 4 种：EaseInOut 23 / EaseOut 5 / FastOutSlowIn 3 / Friction 1 | 不一致 |
 | 5 | docs/KNOWN-ISSUES.md:1568 | 220 这个值出现 34 次 | 同 #2 分布 | 35 | 不一致（差 1） |
-| 6 | docs/KNOWN-ISSUES.md:1566 | 上游 tween( 143 处 | cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'tween(' --include=*.kt . \| wc -l | 154 | 不一致（差 11） |
+| 6 | docs/KNOWN-ISSUES.md:1566 | 上游 tween( 143 处 | cd <workspace>/legado-with-MD3 && grep -rn 'tween(' --include=*.kt . \| wc -l | 154 | 不一致（差 11） |
 | 7 | docs/KNOWN-ISSUES.md:1566 | spring( 15 处 | grep -rn 'spring(' --include=*.kt . \| wc -l | 16 | 不一致（差 1） |
 | 8 | docs/KNOWN-ISSUES.md:1567 | 本地没有动效令牌 | grep -rn 'DURATION_FADE\|DURATION_PAGE_SWITCH' --include=*.ets entry/src/main/ets | 定义点 UiTokens.ets:59/:61；消费点 0 | 并列材料 |
 | 9 | docs/KNOWN-ISSUES.md:1568 | 没有常量收口，下次改还得全仓找 | 同 #8 | DURATION_FADE 定义 1/消费 0；DURATION_PAGE_SWITCH 定义 1/消费 0 | 并列材料 |
@@ -1668,7 +1668,7 @@ cd /n/HarmonyProjects/legado-with-MD3 && find . -name AppPullToRefresh.kt
 
 ### 12.4 未查到清单
 
-1. 上游 `MotionScheme.expressive()` 三个 spec 具体数值。命令 `cd /n/HarmonyProjects/legado-with-MD3 && grep -rn 'MotionScheme.expressive' --include=*.kt .` 输出仅 4 处调用（`ui/theme/ThemeComponents.kt:282`、`ui/widget/components/menuItem/RoundDropdownMenu.kt:99/:178`、`ui/widget/components/modalBottomSheet/AppModalBottomSheet.kt:142`），无 spec 数值定义；`find ~/.gradle/caches -iname '*material3*' | head -5` 输出空。**未查到三个 spec 的具体数值**；依赖版本见第 1.2 节（`gradle/libs.versions.toml:57` `material3 = "1.5.0-beta01"`）。
+1. 上游 `MotionScheme.expressive()` 三个 spec 具体数值。命令 `cd <workspace>/legado-with-MD3 && grep -rn 'MotionScheme.expressive' --include=*.kt .` 输出仅 4 处调用（`ui/theme/ThemeComponents.kt:282`、`ui/widget/components/menuItem/RoundDropdownMenu.kt:99/:178`、`ui/widget/components/modalBottomSheet/AppModalBottomSheet.kt:142`），无 spec 数值定义；`find ~/.gradle/caches -iname '*material3*' | head -5` 输出空。**未查到三个 spec 的具体数值**；依赖版本见第 1.2 节（`gradle/libs.versions.toml:57` `material3 = "1.5.0-beta01"`）。
 2. 上游 154 处 tween 里有多少在 AnimatedContent 默认 transitionSpec 之外。命令 `grep -rn 'AnimatedContent' --include=*.kt . | wc -l` = 72；`grep -rln 'AnimatedContent' --include=*.kt . | wc -l` = 29；含 AnimatedContent 文件内 tween 数 = 64。**未查到**「transitionSpec 之外」的精确数：tween 调用点与 AnimatedContent 的 transitionSpec 块无静态语法包含关系，grep 正则无法判断块边界，需人工逐处读上下文。
 3. 本地 `pages/Index.ets` 36 个设置子页分支各自渲染的组件名（抽 5 个代表性分支）：
 - `entry/src/main/ets/pages/Index.ets:10349` `ProfileRoute.BOOK_SOURCE_MANAGE` → `entry/src/main/ets/pages/Index.ets:10350` `BookSourceManagePage({`。
@@ -1680,14 +1680,14 @@ cd /n/HarmonyProjects/legado-with-MD3 && find . -name AppPullToRefresh.kt
 
 **本项命令与原始输出摘录**
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n '动效' docs/KNOWN-ISSUES.md ; grep -n '动效' docs/VALIDATION.md
 grep -rhoE 'duration: *[0-9]+' --include=*.ets entry/src/main/ets | wc -l   # 77
 grep -rhoE 'Curve\.[A-Za-z]+' --include=*.ets entry/src/main/ets | sort | uniq -c   # EaseInOut 23 / EaseOut 5 / FastOutSlowIn 3 / Friction 1
 grep -rn 'DURATION_FADE\|DURATION_PAGE_SWITCH' --include=*.ets entry/src/main/ets | grep -v UiTokens.ets   # 空
 sed -n '1615,1622p' docs/KNOWN-ISSUES.md
 grep -nE '[0-9]+ *处' docs/VALIDATION.md | head -70
-cd /n/HarmonyProjects/legado-with-MD3 && grep -rn "tween(" --include=*.kt . | wc -l   # 154
+cd <workspace>/legado-with-MD3 && grep -rn "tween(" --include=*.kt . | wc -l   # 154
 ```
 
 ## 汇总表（13 行）

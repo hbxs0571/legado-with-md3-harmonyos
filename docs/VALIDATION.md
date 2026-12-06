@@ -2087,7 +2087,7 @@ A/B 对照（`textBottomJustify` 置 false 重进同页）21 行坐标与 true �
 ### 验证命令与输出
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 # 批 1 三个符号存在
 grep -n 'enum BackupSheetKind\|enum BackupDialogKind\|interface BackupIgnoreItem' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 # 14:enum BackupSheetKind / 26:enum BackupDialogKind / 34:interface BackupIgnoreItem
@@ -2105,7 +2105,7 @@ bash scripts/build-hap.sh
 # BUILD SUCCESSFUL in 19 s 848 ms；ERROR 0
 ```
 
-上游引用数核查（`cd /n/HarmonyProjects/legado-with-MD3`，逐项 `grep -rn "R.string.$k\b" app/src/main/java/ | wc -l`）：`backup_confirmation 0`、`restore_fail 0`、`backup_success 2`、`backup_fail 1`、`restore_success 4`、`restore_fail_with_error 1`、`webdav_restore_fallback_message 1`、`select_restore_file 2`、`restore_default 3`。备份包基线条目（`unzip -l tmp/cover-shots/backup-changed.zip | head`）：11 个根目录 JSON/XML 条目，`txtTocRule.json` / `bookmark.json` / `config.xml` / `bookGroup.json` / `bookMarking.json` / `readConfig.json` / `bookshelf.json` / `themeConfig.json` / `replaceRule.json` / `shareReadConfig.json` / `highlightRule.json`。
+上游引用数核查（`cd <workspace>/legado-with-MD3`，逐项 `grep -rn "R.string.$k\b" app/src/main/java/ | wc -l`）：`backup_confirmation 0`、`restore_fail 0`、`backup_success 2`、`backup_fail 1`、`restore_success 4`、`restore_fail_with_error 1`、`webdav_restore_fallback_message 1`、`select_restore_file 2`、`restore_default 3`。备份包基线条目（`unzip -l tmp/cover-shots/backup-changed.zip | head`）：11 个根目录 JSON/XML 条目，`txtTocRule.json` / `bookmark.json` / `config.xml` / `bookGroup.json` / `bookMarking.json` / `readConfig.json` / `bookshelf.json` / `themeConfig.json` / `replaceRule.json` / `shareReadConfig.json` / `highlightRule.json`。
 
 ## r360 备份与恢复页：账号对话框承载方式修正与上机核对（2026-11-23）
 
@@ -2142,7 +2142,7 @@ bash scripts/build-hap.sh
 - 取消关闭：点 (398,1613) 后 `texts-closed.json` 对话框残留节点 0。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 # 对话框承载方式
 grep -n 'openCustomDialog\|syncDialog\|closeDialog\|showPasswordIcon(false)' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 # 90:busy @Watch / 92:webDavTesting @Watch / 124:activeDialog @Watch / 295:syncDialog / 319:closeDialog / 469:onAppear / 594:showPasswordIcon
@@ -2204,7 +2204,7 @@ bash scripts/build-hap.sh
 - 全部回写先 dry-run 再落盘，脚本 `tmp/backup-writeback.ps1`；对照表 BOM=False、CRLF=0、LF=312。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 # 关键形态
 grep -n 'collapseFraction\|surfaceFill\|cardSurface\|BackupCheckItem\|系统文件夹选择器\|测试中' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 grep -n 'surfaceFill' entry/src/main/ets/components/settings/ThemeGroupColumn.ets
@@ -2213,7 +2213,7 @@ grep -n 'account.trim()\|配置正确\|配置错误' entry/src/main/ets/pages/In
 # 已清文案（0 命中）
 grep -c '默认（坚果云）\|（根目录）\|正在处理 Android 备份\|兼容说明\|选择系统目录' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 # 对照表回写（42 命中，A–G 区 check=109 warn=7）
-grep -c '剩余差异项已改' /n/HarmonyProjects/tmp/settings-backup-uicheck/property-diff-backup.md
+grep -c '剩余差异项已改' <workspace>/tmp/settings-backup-uicheck/property-diff-backup.md
 # 禁词（正文 0；命令行的 grep 字面量不计正文）
 grep -c '已接\|未接\|不适用\|要接\|不接\|应该\|建议\|可以补\|实现思路\|优先级\|工作量估计\|风险\|这是 bug' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 # BOM=False CRLF=0；页面 LF=829，VALIDATION LF=2177，对照表 LF=312
@@ -2265,14 +2265,14 @@ bash scripts/build-hap.sh
 - 回写后 A–G 区：`✓` 114 行、`⚠` 1 行、`🚫` 1 行、`❓` 0 行；对照表 312 → 328 行，BOM=False、CRLF=False。
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 grep -n 'List({ scroller\|contentStartOffset\|contentEndOffset\|onDidScroll' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 grep -n 'SheetSize.FIT_CONTENT\|sheetScrollMaxHeight\|themeColorBackground' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 # 禁词 0 命中
 grep -c '已接\|未接\|不适用\|要接\|不接\|应该\|建议\|可以补\|实现思路\|优先级\|工作量估计\|风险\|这是 bug' entry/src/main/ets/pages/AppBackupSettingsPage.ets
 # 对照表 A–G 区：check=114 warn=1
-sed -n '45,198p' /n/HarmonyProjects/tmp/settings-backup-uicheck/property-diff-backup.md | grep -c '✓'
-sed -n '45,198p' /n/HarmonyProjects/tmp/settings-backup-uicheck/property-diff-backup.md | grep -c '⚠'
+sed -n '45,198p' <workspace>/tmp/settings-backup-uicheck/property-diff-backup.md | grep -c '✓'
+sed -n '45,198p' <workspace>/tmp/settings-backup-uicheck/property-diff-backup.md | grep -c '⚠'
 bash scripts/build-hap.sh
 # BUILD SUCCESSFUL in 18 s 592 ms；49 tasks（23 executed, 26 up-to-date）；无 ERROR
 ```
@@ -2320,7 +2320,7 @@ ArkUI 侧 `@Observed` / `@ObjectLink` / `enum` / `class` 声明齐全，SDK 一�
 ### 构建
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 bash scripts/build-hap.sh
 # BUILD SUCCESSFUL in 18 s 483 ms；49 tasks；无 ERROR
 ```

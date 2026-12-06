@@ -1,6 +1,6 @@
 # 备份与恢复功能盘查清单
 
-盘查对象：上游 `N:\HarmonyProjects\legado-with-MD3`（Android，Compose）与本地 `N:\HarmonyProjects\legado-with-md3-harmonyos`（ArkTS）。
+盘查对象：上游 `<workspace>\legado-with-MD3`（Android，Compose）与本地 `<workspace>\legado-with-md3-harmonyos`（ArkTS）。
 本文件只记事实与缺口，边查边写。每一条都带两端的 `文件:行号`，行号以本次盘查当时的内容为准。
 
 ---

@@ -674,8 +674,8 @@ docs/KNOWN-ISSUES.md               阅读域相关条目标状态
 ```bash
 export JAVA_HOME='D:/Program Files/Huawei/DevEco Studio/jbr'
 export DEVECO_SDK_HOME='D:/Program Files/Huawei/DevEco Studio/sdk'
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
-node C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js \
+cd <workspace>/legado-with-md3-harmonyos
+node <本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js \
   --no-daemon --mode module -p product=default -p module=entry@default assembleHap
 ```
 

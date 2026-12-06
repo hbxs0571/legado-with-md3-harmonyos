@@ -336,7 +336,7 @@ wc -l entry/src/main/ets/pages/ProfilePage.ets                     # 142
 | 字典规则图标 | `⚠` 取了底栏图标 | `⚠*` **图形正确**：svg 注释自证「AutoMirrored.Filled.LibraryBooks」，与上游同一图形；问题只在命名（资源叫 `nav_bookshelf_filled` 且底栏共用） | svg 文件头注释 |
 | 滚动回弹 | `❓` 未做运行时对比 | `⚠*` **机制不同**，且已按本仓既定口径处理：上游本页无 overscroll 定制、走 Compose Foundation `1.13.0-beta01` 平台默认（Android 12+ 内容拉伸）；本地弹簧 + `alwaysEnabled: false` | `grep -rn 'overscroll\|OverscrollEffect' app/src/main/java --include=*.kt` 零命中；`gradle/libs.versions.toml:12` |
 
-**唯一还剩的是「运行时观感好不好」，不是「事实是什么」**：滚动回弹的视觉接近度要上机抓帧。本轮做不了 —— `bash scripts/emu.sh who` 显示锁被 `Frigirea` 占用 **448 分钟**、已超 90 分钟 TTL；规则是超时不自动清、先问用户，我没有清。
+**唯一还剩的是「运行时观感好不好」，不是「事实是什么」**：滚动回弹的视觉接近度要上机抓帧。本轮做不了 —— `bash scripts/emu.sh who` 显示锁被 `<本机用户>` 占用 **448 分钟**、已超 90 分钟 TTL；规则是超时不自动清、先问用户，我没有清。
 
 其余 3 条已闭合：两个图标是**图形错**（不是待确认），字典规则是**命名问题**（图形对、名字错）。
 

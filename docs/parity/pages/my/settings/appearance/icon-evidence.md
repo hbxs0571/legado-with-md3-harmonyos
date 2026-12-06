@@ -12,7 +12,7 @@
 命令 1：
 
 ```bash
-cd N:/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-md3-harmonyos && git log --oneline -1 && git status --short
 ```
 
 ```text
@@ -57,7 +57,7 @@ MM entry/src/main/ets/pages/ThemeSettingsPage.ets
 命令 2：
 
 ```bash
-cd N:/HarmonyProjects/legado-with-MD3 && git log --oneline -1 && git status --short
+cd <workspace>/legado-with-MD3 && git log --oneline -1 && git status --short
 ```
 
 ```text
@@ -69,7 +69,7 @@ bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配�
 命令 3：
 
 ```bash
-git -C N:/HarmonyProjects/legado-with-md3-harmonyos rev-list --count origin/main..HEAD
+git -C <workspace>/legado-with-md3-harmonyos rev-list --count origin/main..HEAD
 ```
 
 ```text
@@ -79,7 +79,7 @@ git -C N:/HarmonyProjects/legado-with-md3-harmonyos rev-list --count origin/main
 ### 1.2 0.1 补充命令
 
 ```bash
-git -C N:/HarmonyProjects/legado-with-md3-harmonyos log -1 --format='%h %ad %s' --date=short -- entry/src/main/ets/components/AppGlyph.ets
+git -C <workspace>/legado-with-md3-harmonyos log -1 --format='%h %ad %s' --date=short -- entry/src/main/ets/components/AppGlyph.ets
 ```
 
 ```text
@@ -87,7 +87,7 @@ git -C N:/HarmonyProjects/legado-with-md3-harmonyos log -1 --format='%h %ad %s' 
 ```
 
 ```bash
-git -C N:/HarmonyProjects/legado-with-md3-harmonyos ls-files 'entry/src/main/resources/base/media' | wc -l
+git -C <workspace>/legado-with-md3-harmonyos ls-files 'entry/src/main/resources/base/media' | wc -l
 ```
 
 ```text
@@ -809,7 +809,7 @@ for f in $(git ls-files 'entry/src/main/resources/base/media/*.svg'); do git sho
 
 （上表只给出名称归一化同名候选；`androidx.compose.material.icons` 的图形矢量数据在依赖库内，不在本仓库源码中，故无法做路径数据级比对，逐条标为未做跨源路径比对。）
 
-**事实判断题 2：第四来源排查**。搜索根：`N:/HarmonyProjects/legado-with-MD3/app/src/main/java`（上游 Kotlin 全量）。
+**事实判断题 2：第四来源排查**。搜索根：`<workspace>/legado-with-MD3/app/src/main/java`（上游 Kotlin 全量）。
 
 ```bash
 grep -rn 'miuix.icons\|Symbols\.\|icomoon\|fontawesome' --include=*.kt app/src/main/java 2>&1 | head -20
@@ -1909,7 +1909,7 @@ bba5c64 fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配�
 
 **差异解释**：上游两条与开工时完全一致（HEAD bba5c64、status 0），本任务未改动上游任何文件。本地两条与开工时不同——开工时 HEAD 为 c769231、status 33 行，收工时 HEAD 为 5bd90af、status 74 行。这是并发对话在此期间提交并继续修改的产物（例如新增 A entry/src/main/ets/components/MarkdownIntro.ets、RichIntro.ets、scripts/emu-nav.py，以及 M docs/FEATURES.md、docs/parity/STATUS.md 等 40+ 路径），与本任务无关。
 
-**本任务取证基线未受影响**：全部数字、行号、文件:行号均取开工时 HEAD c769231 的快照——通过 `git archive HEAD entry/src/main/ets entry/src/main/resources/base/media`（在 c769231 时执行）导出到临时目录，以及 `git show HEAD:<file>` / `git grep ... HEAD --` 取得。收工时 HEAD 前移不改变这些已固化的事实：本文件可在命令前加 `git -C ... show c769231:<file>` 复现（相对于 HEAD 的漂移已由基线命令锁定在 c769231）。本任务唯一写入路径为 `N:/HarmonyProjects/tmp/icon-evidence.md`，未对两个仓库执行任何写操作（无 add/commit/stash/checkout/restore/clean/push/fetch/worktree/filter-repo）。
+**本任务取证基线未受影响**：全部数字、行号、文件:行号均取开工时 HEAD c769231 的快照——通过 `git archive HEAD entry/src/main/ets entry/src/main/resources/base/media`（在 c769231 时执行）导出到临时目录，以及 `git show HEAD:<file>` / `git grep ... HEAD --` 取得。收工时 HEAD 前移不改变这些已固化的事实：本文件可在命令前加 `git -C ... show c769231:<file>` 复现（相对于 HEAD 的漂移已由基线命令锁定在 c769231）。本任务唯一写入路径为 `<workspace>/tmp/icon-evidence.md`，未对两个仓库执行任何写操作（无 add/commit/stash/checkout/restore/clean/push/fetch/worktree/filter-repo）。
 
 ## 七、禁词自检
 

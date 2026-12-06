@@ -1,7 +1,7 @@
 # 在线书源实施计划（P0–P11）· 全部完成（P11 收尾）
 
 - 更新时点：2026-11-20（P0–P11 全部提交完成）
-- 依据：`N:/HarmonyProjects/tmp/booksource-judge.md`（判断段）、`N:/HarmonyProjects/tmp/booksource-impl-prompt.md`（12 批任务书）、三轮 P0 报告（p0-report / p0bis-report / p0ter-report）
+- 依据：`<workspace>/tmp/booksource-judge.md`（判断段）、`<workspace>/tmp/booksource-impl-prompt.md`（12 批任务书）、三轮 P0 报告（p0-report / p0bis-report / p0ter-report）
 - 本仓：`legado-with-md3-harmonyos`，起点 HEAD `bca74c5`，收尾 HEAD `60c50a0`（交付报告复核提交）。注：期间有并发的 docs/主题改动（非本任务，不碰；共享文件只暂存我的 hunk）
 - 提交记录：`f9c1292` P1 → `4fca9c2` P2 → `1479361` P3 → `ce59314` P3-E → `69812c5` P4 → `4394c9b` P5 → `07502ff` P6 → `4824a7e` P7 → `d8e22e6` P8 → `02d00c0` P9 → `f604397` P10 → `78a62a6` P11 → `60c50a0` 交付报告未验证清单复核
 - 交付报告：`legado-with-md3-harmonyos/docs/booksource/BATCH-REPORT.md`（12 批提交号 / P0 三轮数据 / 跑通源 / KI-BS1–BS6 / 未验证清单）
@@ -16,7 +16,7 @@
 | P0-bis | 904 分层 60 条，挂 ArkWeb | p_A 43.3% / p_all 43.3% |
 | P0-ter | 904 分层 131 条 + 四象限 + 修 URL | A1 60.0% / A2 60.0% / A3 0% / A4 0% / p_all 44.6% |
 
-（详见 `N:/HarmonyProjects/tmp/booksource-p0ter-report.md`。）
+（详见 `<workspace>/tmp/booksource-p0ter-report.md`。）
 
 **准入判断**：整体 p_all 44.6% 未到任务书的 50% 硬线，但分层给出了清晰的可立项子集：
 
@@ -64,7 +64,7 @@
 3. 装包前 `hdc list targets` 确认 `127.0.0.1:5555`；注意 `entry/build/` 是共享产物目录。
 4. 禁写"已完成/已对齐/已验证"，只写屏幕上真看到的现象。
 5. `git add` 只加显式路径，绝不用 `-A`。
-6. 改共享文件前先 `cp` 到 `N:/HarmonyProjects/tmp/` 备份。
+6. 改共享文件前先 `cp` 到 `<workspace>/tmp/` 备份。
 7. 不动七表状态列，收尾批统一处理。
 8. 做不到的控件不删，点击弹原因。
 9. 每批结束跑三件套：`doc-links.py docs` / `parity-pipes.py` / `parity-rows.py`。

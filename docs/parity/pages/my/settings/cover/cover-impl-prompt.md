@@ -186,7 +186,7 @@ import 在 `data/BookRepository.ets:1`：`import { fileIo, picker } from '@kit.C
 `showShadow`↔`coverShowShadow`、`showStroke`↔`coverShowStroke`、
 `useDefaultColor`↔`coverDefaultColor`、`infoOrientation`↔`coverInfoOrientation`、
 `useDefaultCover`↔`useDefaultCover`、`loadOnlyOnWifi`↔`loadCoverOnlyWifi`。
-样本 `N:\HarmonyProjects\测试\backup2026-10-22\config.xml` 里 14 键实测写法：
+样本 `<workspace>\测试\backup2026-10-22\config.xml` 里 14 键实测写法：
 9 个 `<boolean … value="…" />`（含 `loadCoverOnlyWifi`）、4 个
 `<int name="…" value="-16777216" />`（C/N 为 `-1`）、1 个
 `<string name="coverInfoOrientation">0</string>`。
@@ -268,7 +268,7 @@ A8 就是把这个 `7/5` 改成条件分支。**不要为 Book 模型加宽高�
   （`concurrentRate` / `loginUrl` / `loginUi` / `header` / `jsLib` /
   `enabledCookieJar`）在 sheet 上没有输入口、只服务求值与 `coverRule.json` 导入，
   而 C6/C8 都不在本批范围 —— **不要建这 6 个字段**，建了就是死字段。
-- 默认值取 `N:\HarmonyProjects\legado-with-MD3\app\src\main\assets\defaultData\coverRule.json`
+- 默认值取 `<workspace>\legado-with-MD3\app\src\main\assets\defaultData\coverRule.json`
   的 `enable` / `searchUrl` / `coverRule` 三值（那个文件只有 5 行，`coverRule`
   是一个长 `@js:` 字符串，**原样内联成常量，不要截断、不要格式化**）。
 - 新建 `data/CoverRuleRepository.ets`：独立 preferenceName（不要复用
@@ -404,9 +404,9 @@ A8 就是把这个 `7/5` 改成条件分支。**不要为 Book 模型加宽高�
 - 本批代码一次提交，提交信息带轮次号 **r334**（最新是 r333 `30ce2d4`）。
 
 ## 起点
-仓库 `N:\HarmonyProjects\legado-with-md3-harmonyos`，HEAD `06851b1`，
+仓库 `<workspace>\legado-with-md3-harmonyos`，HEAD `06851b1`，
 工作区只有 `?? tmp3/`。开工先记 `git log --oneline -1` 与 `git status --short`。
-上游 `N:\HarmonyProjects\legado-with-MD3`（HEAD `bba5c64`）。
+上游 `<workspace>\legado-with-MD3`（HEAD `bba5c64`）。
 模拟器 `127.0.0.1:5555`（API 26，1280×2832），`hdc` 在
 `D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe`。
 接触面 83/83 已全部分配、覆盖证明已通过，不用再动 `docs/parity/KEYWORDS.md`

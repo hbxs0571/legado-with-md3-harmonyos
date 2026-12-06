@@ -41,23 +41,23 @@
 ### 2.1 仓库与基线
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git status --short          # 必须为空
 git log -1 --format='%h %s' # 应为 0ee4c20
 git branch --list 'pr-review-1'  # 只读参考用，不许 checkout
 ```
 
-上游源码在 `N:/HarmonyProjects/legado-with-MD3`（包名 `io.legado.app`），只读。
+上游源码在 `<workspace>/legado-with-MD3`（包名 `io.legado.app`），只读。
 
 ### 2.2 构建（每批必须跑，不跑构建不得交付）
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 rm -rf entry/build/default/intermediates/loader_out entry/build/default/intermediates/loader entry/build/default/cache
 export JAVA_HOME='D:/Program Files/Huawei/DevEco Studio/jbr'
 export DEVECO_SDK_HOME='D:/Program Files/Huawei/DevEco Studio/sdk'
 export PATH='/d/Program Files/Huawei/DevEco Studio/jbr/bin:'$PATH
-node C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default -p module=entry@default assembleHap
+node <本机用户目录>/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/workspace/node_modules/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default -p module=entry@default assembleHap
 ```
 
 三条硬性：
@@ -74,7 +74,7 @@ node C:/Users/Frigirea/.hvigor/project_caches/da7c084840e4acb2f61fb2b9c64a471a/w
 
 ```bash
 git add <本次文件1> <本次文件2>
-git commit -F /n/HarmonyProjects/tmp/_msg.txt -- <本次文件1> <本次文件2>
+git commit -F <workspace>/tmp/_msg.txt -- <本次文件1> <本次文件2>
 ```
 
 提交信息格式：`type(scope): 中文描述`，例如 `feat(booksource): 章节批量写入与在线目录先库后网`。

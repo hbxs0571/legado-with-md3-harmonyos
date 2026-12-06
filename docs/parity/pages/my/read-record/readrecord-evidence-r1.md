@@ -4,19 +4,19 @@
 
 ## 口径
 
-- 上游仓库根：`N:\HarmonyProjects\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。
-- 本地仓库根：`N:\HarmonyProjects\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`。
+- 上游仓库根：`<workspace>\legado-with-MD3`，源码前缀 `app/src/main/java/io/legado/app/`。
+- 本地仓库根：`<workspace>\legado-with-md3-harmonyos`，源码前缀 `entry/src/main/ets/`。
 - 表格状态更新只落在 `docs/parity/BOOKSHELF.md`（本地仓）；本轮未改上游仓任何文件。
 - 行号体系：表格「表行号」= `docs/parity/BOOKSHELF.md` 的文件行号（`nl -ba` 口径，1 起、含空行）；源码行号 = `grep -n` 口径。
-- 截图：`N:\HarmonyProjects\tmp\rr_shot_XX.png`（设备原图 1280×2832）；`uitest` 点击坐标一律用原图 1280 宽。
-- 布局：`N:\HarmonyProjects\tmp\rr_layout_XX.xml`，**内容是 JSON 不是 XML**，用 `PYTHONIOENCODING=utf-8 python -c` 配 `json.loads` 遍历 `attributes.text` / `attributes.id` / `attributes.bounds` / `attributes.clickable` 提取，不用 grep。
-- 命令输出原文统一由 `N:\HarmonyProjects\tmp\rr_collect.sh` 采集到 `N:\HarmonyProjects\tmp\rr_cmds_output.txt`，按 `##### Cx #####` 分段，逐段原样贴进第 1.2 节。
+- 截图：`<workspace>\tmp\rr_shot_XX.png`（设备原图 1280×2832）；`uitest` 点击坐标一律用原图 1280 宽。
+- 布局：`<workspace>\tmp\rr_layout_XX.xml`，**内容是 JSON 不是 XML**，用 `PYTHONIOENCODING=utf-8 python -c` 配 `json.loads` 遍历 `attributes.text` / `attributes.id` / `attributes.bounds` / `attributes.clickable` 提取，不用 grep。
+- 命令输出原文统一由 `<workspace>\tmp\rr_collect.sh` 采集到 `<workspace>\tmp\rr_cmds_output.txt`，按 `##### Cx #####` 分段，逐段原样贴进第 1.2 节。
 - Windows 大小写不敏感；中文输出用 `PYTHONIOENCODING=utf-8 python x.py > out 2>&1` 再读文件（本机 GBK 会乱码）。
 - 本会话未 `git add` / `commit` / `push`；`tmp3/` 是别的会话的，未动。
 
 ## 第 0 步 开工基线
 
-任务起点命令 `cd /n/HarmonyProjects/legado-with-md3-harmonyos && git log --oneline -3 && git status --short`，动笔前侦察时实测：
+任务起点命令 `cd <workspace>/legado-with-md3-harmonyos && git log --oneline -3 && git status --short`，动笔前侦察时实测：
 
 ```
 $ git log --oneline -3
@@ -63,7 +63,7 @@ $ git status --short
 
 #### 表行 :369 热力图日历（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'export struct ReadRecordHeatmap|heatmap_cell_|scrollEdge' components/ReadRecordHeatmap.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'export struct ReadRecordHeatmap|heatmap_cell_|scrollEdge' components/ReadRecordHeatmap.ets`
 - 截图：rr_shot_05.png、rr_shot_06.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C1 段）：
 
@@ -78,7 +78,7 @@ $ grep -n -E "export struct ReadRecordHeatmap|heatmap_cell_|scrollEdge(Edge.End)
 
 #### 表行 :382 选择模式批量删除（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'isInSelectionMode|清空选择|项已选|selectedKeys' pages/ProfileSubPages.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'isInSelectionMode|清空选择|项已选|selectedKeys' pages/ProfileSubPages.ets`
 - 截图：rr_shot_08.png、rr_shot_10.png、rr_shot_09 布局
 - 命令输出原文（`rr_cmds_output.txt` 的 C2 段）：
 
@@ -121,7 +121,7 @@ $ grep -n -E "isInSelectionMode|清空选择|项已选|selectedKeys|clearSelecti
 
 #### 表行 :383 单条记录删除（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E '删除这条记录|本页不再提醒|以后都不再提醒|恢复删除确认' pages/ProfileSubPages.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E '删除这条记录|本页不再提醒|以后都不再提醒|恢复删除确认' pages/ProfileSubPages.ets`
 - 截图：rr_shot_60.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C3 段）：
 
@@ -158,7 +158,7 @@ $ grep -n -E "删除这条记录|本页不再提醒|以后都不再提醒|恢复
 
 #### 表行 :280 菜单·禁用阅读记录（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'setDisableReadRecord|禁用阅读记录|启用阅读记录|isBookReadRecordDisabled' data/BookRepository.ets pages/BookInfoPage.ets data/ReadRecordRepository.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'setDisableReadRecord|禁用阅读记录|启用阅读记录|isBookReadRecordDisabled' data/BookRepository.ets pages/BookInfoPage.ets data/ReadRecordRepository.ets`
 - 截图：rr_shot_33.png、rr_shot_34 布局
 - 命令输出原文（`rr_cmds_output.txt` 的 C4 段）：
 
@@ -173,7 +173,7 @@ entry/src/main/ets/data/ReadRecordRepository.ets:564:    if (await ReadRecordRep
 
 #### 表行 :307 详情页内嵌本书阅读记录面板（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'readRecordPanelVisible|累计阅读|查看全部|BookReadRecordPanel' pages/BookInfoPage.ets pages/Index.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'readRecordPanelVisible|累计阅读|查看全部|BookReadRecordPanel' pages/BookInfoPage.ets pages/Index.ets`
 - 截图：rr_shot_32.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C5 段）：
 
@@ -202,7 +202,7 @@ entry/src/main/ets/pages/Index.ets:6859:          onLoadBookReadRecord: (book: B
 
 #### 表行 :377 合并同名书籍（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'loadMergeCandidates|mergeReadRecords|合并阅读记录' data/ReadRecordRepository.ets pages/ProfileSubPages.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'loadMergeCandidates|mergeReadRecords|合并阅读记录' data/ReadRecordRepository.ets pages/ProfileSubPages.ets`
 - 截图：rr_shot_28.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C6 段）：
 
@@ -220,7 +220,7 @@ entry/src/main/ets/pages/ProfileSubPages.ets:3773:          .onClick(() => { thi
 
 #### 表行 :378 合并候选搜索（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'getFilteredMergeCandidates|mergeSearchQuery|没有可合并的候选|ReadRecordMergeSheet' pages/ProfileSubPages.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'getFilteredMergeCandidates|mergeSearchQuery|没有可合并的候选|ReadRecordMergeSheet' pages/ProfileSubPages.ets`
 - 截图：rr_shot_28.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C7 段）：
 
@@ -241,7 +241,7 @@ $ grep -n -E "getFilteredMergeCandidates|mergeSearchQuery|没有可合并的候�
 
 #### 表行 :379 未知作者记录归属检查（未接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'checkReadRecordAlias|loadUnknownAuthorRecords|合并还是保留' pages/Index.ets data/ReadRecordRepository.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'checkReadRecordAlias|loadUnknownAuthorRecords|合并还是保留' pages/Index.ets data/ReadRecordRepository.ets`
 - 截图：（本轮没截到冲突弹窗，见第 7 节）
 - 命令输出原文（`rr_cmds_output.txt` 的 C8 段）：
 
@@ -261,7 +261,7 @@ entry/src/main/ets/data/ReadRecordRepository.ets:869:  static aliasKey(bookName:
 
 #### 表行 :370 阅读时长柱状图（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct ReadTimeBarChartCard|roundedMaxTime' pages/ReadRecordOverviewPage.ets data/ReadRecordOverview.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct ReadTimeBarChartCard|roundedMaxTime' pages/ReadRecordOverviewPage.ets data/ReadRecordOverview.ets`
 - 截图：rr_shot_12.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C9 段）：
 
@@ -278,7 +278,7 @@ entry/src/main/ets/data/ReadRecordOverview.ets:141:export function roundedMaxTim
 
 #### 表行 :371 统计格子（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct StatsGridCard|阅读时间|hourMinuteLabel' pages/ReadRecordOverviewPage.ets data/ReadRecordOverview.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct StatsGridCard|阅读时间|hourMinuteLabel' pages/ReadRecordOverviewPage.ets data/ReadRecordOverview.ets`
 - 截图：rr_shot_12.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C10 段）：
 
@@ -297,7 +297,7 @@ entry/src/main/ets/data/ReadRecordOverview.ets:127:export function hourMinuteLab
 
 #### 表行 :384 阅读记录总览页（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct ReadRecordOverviewPage|READ_RECORD_OVERVIEW|onOpenOverview' pages/ReadRecordOverviewPage.ets model/Book.ets pages/Index.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct ReadRecordOverviewPage|READ_RECORD_OVERVIEW|onOpenOverview' pages/ReadRecordOverviewPage.ets model/Book.ets pages/Index.ets`
 - 截图：rr_shot_12.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C11 段）：
 
@@ -315,7 +315,7 @@ entry/src/main/ets/pages/ProfileSubPages.ets:3870:        onSelect: (): void => 
 
 #### 表行 :385 总览·统计格（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E '累计读过|读完书籍|在读书籍|readingBooks|finishedBooks' pages/ReadRecordOverviewPage.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E '累计读过|读完书籍|在读书籍|readingBooks|finishedBooks' pages/ReadRecordOverviewPage.ets`
 - 截图：rr_shot_12.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C12 段）：
 
@@ -341,7 +341,7 @@ entry/src/main/ets/data/ReadRecordOverview.ets:261:    readingBooks: readingBook
 
 #### 表行 :386 总览·跨书热力图（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'ReadRecordHeatmap|阅读热力图|allReadTimes|allReadCounts' pages/ReadRecordOverviewPage.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'ReadRecordHeatmap|阅读热力图|allReadTimes|allReadCounts' pages/ReadRecordOverviewPage.ets`
 - 截图：rr_shot_15.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C13 段）：
 
@@ -364,7 +364,7 @@ entry/src/main/ets/data/ReadRecordOverview.ets:266:    allReadCounts: allReadCou
 
 #### 表行 :387 总览·阅读时长排行（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct TopReadingListCard|阅读时长榜|topBooks' pages/ReadRecordOverviewPage.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct TopReadingListCard|阅读时长榜|topBooks' pages/ReadRecordOverviewPage.ets`
 - 截图：rr_shot_15.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C14 段）：
 
@@ -386,7 +386,7 @@ entry/src/main/ets/data/ReadRecordOverview.ets:263:    topBooks: topBooks.slice(
 
 #### 表行 :388 总览·阅读日历（月历）（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct ReadingCalendarCard|读书日历|totalCells|dailyTopBook' pages/ReadRecordOverviewPage.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'struct ReadingCalendarCard|读书日历|totalCells|dailyTopBook' pages/ReadRecordOverviewPage.ets`
 - 截图：rr_shot_15.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C15 段）：
 
@@ -407,7 +407,7 @@ entry/src/main/ets/data/ReadRecordOverview.ets:264:    dailyTopBook: dailyTopBoo
 
 #### 表行 :394 备份写出·三份 readRecord JSON（补登）（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'exportForBackup|readRecord.json|readRecordDetail.json|readRecordSession.json|words: item.chapterIndex' data/BackupRepository.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'exportForBackup|readRecord.json|readRecordDetail.json|readRecordSession.json|words: item.chapterIndex' data/BackupRepository.ets`
 - 截图：rr_shot_41.png、rr_shot_46.png、rr_backup.zip
 - 命令输出原文（`rr_cmds_output.txt` 的 C16 段）：
 
@@ -433,7 +433,7 @@ $ grep -n -E "exportForBackup|readRecord.json|readRecordDetail.json|readRecordSe
 
 #### 表行 :395 备份恢复·三份 readRecord JSON 写库（补登）（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'restoreFromBackup|pendingSummaries|pendingDetails|pendingSessions|toReadRecord' data/BackupRepository.ets data/ReadRecordRepository.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'restoreFromBackup|pendingSummaries|pendingDetails|pendingSessions|toReadRecord' data/BackupRepository.ets data/ReadRecordRepository.ets`
 - 截图：rr_shot_54.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C17 段）：
 
@@ -456,7 +456,7 @@ entry/src/main/ets/data/ReadRecordRepository.ets:1069:  static async restoreFrom
 
 #### 表行 :396 连续会话合并接进时间线（补登）（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'mergeContinuousSessions|continuousSessionGapMs' data/ReadRecordRepository.ets pages/ProfileSubPages.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'mergeContinuousSessions|continuousSessionGapMs' data/ReadRecordRepository.ets pages/ProfileSubPages.ets`
 - 截图：rr_shot_25.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C18 段）：
 
@@ -473,7 +473,7 @@ entry/src/main/ets/pages/ProfileSubPages.ets:3165:    const merged = ReadRecordR
 
 #### 表行 :397 友好日期接进三视图（补登）（已接）
 
-- 复跑命令（在 `N:\HarmonyProjects\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'formatFriendlyDate' data/ReadRecordRepository.ets pages/ProfileSubPages.ets pages/Index.ets`
+- 复跑命令（在 `<workspace>\legado-with-md3-harmonyos` 下执行）：`grep -n -E 'formatFriendlyDate' data/ReadRecordRepository.ets pages/ProfileSubPages.ets pages/Index.ets`
 - 截图：rr_shot_03.png、rr_shot_27.png、rr_shot_25.png
 - 命令输出原文（`rr_cmds_output.txt` 的 C19 段）：
 
@@ -575,7 +575,7 @@ entry/src/main/ets/pages/Index.ets:749:        ? ReadRecordRepository.formatFrie
 | 阅读时长柱状图 | :370 | `rr_shot_12.png` | `rr_layout_12.xml` | `阅读时长`/`2小时`（柱顶轴标）/`0`/`6` |
 | 统计格五格 | :371 / :385 | `rr_shot_12.png` | `rr_layout_12.xml` | `阅读数据`/`阅读时间 1小时25分钟`/`阅读天数 1天`/`累计读过 1本`/`读完书籍 0本`/`在读书籍 1本` |
 | 跨书热力图 | :386 | `rr_shot_15.png` | `rr_layout_15.xml` | `阅读热力图`/`11月`/`少(时长)`/`多(时长)` |
-| 阅读时长排行 | :387 | `rr_shot_15.png` | `rr_layout_15.xml` | `阅读时长榜`/`1`/`1小时25分钟`/`失明的她遇上盗神的我`/`本地 TXT` |
+| 阅读时长排行 | :387 | `rr_shot_15.png` | `rr_layout_15.xml` | `阅读时长榜`/`1`/`1小时25分钟`/`<测试用书>`/`本地 TXT` |
 | 读书日历（月历） | :388 | `rr_shot_15.png` | `rr_layout_15.xml` | `读书日历`/`日 一 二 三 四 五 六`/日号 `1`..`7` |
 
 总览页上半节点（`rr_layout_12.xml`，周期选择器五档 + 统计格）：
@@ -599,7 +599,7 @@ entry/src/main/ets/pages/Index.ets:749:        ? ReadRecordRepository.formatFrie
   - '少(时长)' bounds=[555,1716][697,1761] clickable=false
   - '多(时长)' bounds=[991,1716][1133,1761] clickable=false
   - '阅读时长榜' bounds=[91,1901][1189,1967] clickable=false
-  - '失明的她遇上盗神的我' bounds=[350,2089][841,2146] clickable=false
+  - '<测试用书>' bounds=[350,2089][841,2146] clickable=false
   - '读书日历' bounds=[91,2373][1189,2439] clickable=false
 ```
 
@@ -617,7 +617,7 @@ ZIP 用 `hdc file recv` 直取：
 HDC="/d/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe"
 MSYS_NO_PATHCONV=1 "$HDC" -t 127.0.0.1:5555 file recv \
   "/storage/media/100/local/files/Docs/Documents/backup2026-11-06.zip" \
-  "N:\HarmonyProjects\tmp\rr_backup.zip"
+  "<workspace>\tmp\rr_backup.zip"
 # FileTransfer finish, Size:12920, File count = 1
 ```
 
@@ -629,28 +629,28 @@ ZIP 内 14 个根条目（与恢复预览 `识别 14 个根条目` 一致）：`
 
 ```text
 ===== readRecord.json（共 3 条；下列为前 10 条逐条原文）=====
- 1  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "readTime": 12262470, "lastRead": 1793900309033}
+ 1  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "readTime": 12262470, "lastRead": 1793900309033}
  2  {"deviceId": "", "bookName": "古神？这分明是白发兽耳小萝莉", "bookAuthor": "尚简", "readTime": 2985499, "lastRead": 1793890612157}
  3  {"deviceId": "", "bookName": "titleonly-test", "bookAuthor": "本地 TXT", "readTime": 23946937, "lastRead": 1793811887589}
 
 ===== readRecordDetail.json（共 5 条；下列为前 10 条逐条原文）=====
- 1  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "date": "2026-11-06", "readTime": 5165828, "readWords": 492, "firstReadTime": 1793894400000, "lastReadTime": 1793900309033}
+ 1  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "date": "2026-11-06", "readTime": 5165828, "readWords": 492, "firstReadTime": 1793894400000, "lastReadTime": 1793900309033}
  2  {"deviceId": "", "bookName": "titleonly-test", "bookAuthor": "本地 TXT", "date": "2026-11-05", "readTime": 3887059, "readWords": 0, "firstReadTime": 1793808000000, "lastReadTime": 1793811887589}
- 3  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "date": "2026-11-05", "readTime": 7096642, "readWords": 431, "firstReadTime": 1793843982731, "lastReadTime": 1793894400000}
+ 3  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "date": "2026-11-05", "readTime": 7096642, "readWords": 431, "firstReadTime": 1793843982731, "lastReadTime": 1793894400000}
  4  {"deviceId": "", "bookName": "古神？这分明是白发兽耳小萝莉", "bookAuthor": "尚简", "date": "2026-11-05", "readTime": 2985499, "readWords": 1191, "firstReadTime": 1793844042431, "lastReadTime": 1793890612157}
  5  {"deviceId": "", "bookName": "titleonly-test", "bookAuthor": "本地 TXT", "date": "2026-11-04", "readTime": 20059878, "readWords": 10, "firstReadTime": 1793787018737, "lastReadTime": 1793808000000}
 
 ===== readRecordSession.json（共 320 条；下列为前 10 条逐条原文）=====
- 1  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793900244575, "endTime": 1793900309033, "words": 12}
- 2  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793899382266, "endTime": 1793899502278, "words": 12}
- 3  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793899262229, "endTime": 1793899382251, "words": 12}
- 4  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793899112205, "endTime": 1793899262211, "words": 12}
- 5  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898992174, "endTime": 1793899112185, "words": 12}
- 6  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898872142, "endTime": 1793898992154, "words": 12}
- 7  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898752099, "endTime": 1793898872125, "words": 12}
- 8  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898602098, "endTime": 1793898752082, "words": 12}
- 9  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898482022, "endTime": 1793898602054, "words": 12}
-10  {"deviceId": "", "bookName": "失明的她遇上盗神的我", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898361994, "endTime": 1793898482006, "words": 12}
+ 1  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793900244575, "endTime": 1793900309033, "words": 12}
+ 2  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793899382266, "endTime": 1793899502278, "words": 12}
+ 3  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793899262229, "endTime": 1793899382251, "words": 12}
+ 4  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793899112205, "endTime": 1793899262211, "words": 12}
+ 5  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898992174, "endTime": 1793899112185, "words": 12}
+ 6  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898872142, "endTime": 1793898992154, "words": 12}
+ 7  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898752099, "endTime": 1793898872125, "words": 12}
+ 8  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898602098, "endTime": 1793898752082, "words": 12}
+ 9  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898482022, "endTime": 1793898602054, "words": 12}
+10  {"deviceId": "", "bookName": "<测试用书>", "bookAuthor": "本地 TXT", "bookUrl": "local-37971da15fa5d1af", "startTime": 1793898361994, "endTime": 1793898482006, "words": 12}
 ```
 
 字段名核对（并列事实）：`readRecordSession.json` 的会话里是 `words`（上游列名），本地 `model/ReadRecord.ets` 的会话字段叫 `chapterIndex`——写出侧 `BackupRepository.ets` 用 `words: item.chapterIndex` 改名，见 C16 段命令输出。
@@ -699,7 +699,7 @@ ZIP 内 14 个根条目（与恢复预览 `识别 14 个根条目` 一致）：`
 ### 6.1 最终构建
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos && bash scripts/build-hap.sh 2>&1 | tail -3
+cd <workspace>/legado-with-md3-harmonyos && bash scripts/build-hap.sh 2>&1 | tail -3
 ```
 
 ```text
@@ -713,7 +713,7 @@ cd /n/HarmonyProjects/legado-with-md3-harmonyos && bash scripts/build-hap.sh 2>&
 ### 6.2 rr_rows.py 复核（表格状态更新后）
 
 ```bash
-cd /n/HarmonyProjects && PYTHONIOENCODING=utf-8 python tmp/rr_rows.py > tmp/rr_rows_r1.out 2>&1
+cd <workspace> && PYTHONIOENCODING=utf-8 python tmp/rr_rows.py > tmp/rr_rows_r1.out 2>&1
 ```
 
 ```text
@@ -804,6 +804,6 @@ $ git status --short
 ### 8.3 交付物清单
 
 - 代码：`entry/src/main/ets/` 下 9 个改动文件 + 3 个新增文件（`components/ReadRecordHeatmap.ets`、`data/ReadRecordOverview.ets`、`pages/ReadRecordOverviewPage.ets`）。
-- 证据包：`N:\HarmonyProjects\tmp\readrecord-evidence-r1.md`（本文件）。
+- 证据包：`<workspace>\tmp\readrecord-evidence-r1.md`（本文件）。
 - 素材：`tmp/rr_cmds_output.txt`（19 段命令输出）、`tmp/rr_json_head.out`（三 JSON 前 10 行）、`tmp/rr_backup.zip`（导出 ZIP）、`tmp/rr_legado_before.db` / `tmp/rr_legado_after.db`（恢复前后数据库）、`tmp/rr_shot_*.png`、`tmp/rr_layout_*.xml`、`tmp/rr_rows_r1.out`。
 - 表格状态更新：`docs/parity/BOOKSHELF.md`，复核脚本 `PYTHONIOENCODING=utf-8 python tmp/rr_rows.py`。

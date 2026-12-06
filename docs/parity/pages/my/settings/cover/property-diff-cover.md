@@ -1,7 +1,7 @@
 # 封面设置页 · 前后端对照表
 
-> 上游 = 基础包 core（`N:\HarmonyProjects\legado-with-MD3`，源码根 `app/src/main/java/io/legado/app/…`）
-> 本地 = legado-with-md3-harmonyos（`N:/HarmonyProjects/legado-with-md3-harmonyos`，源码根 `entry/src/main/ets/…`）
+> 上游 = 基础包 core（`<workspace>\legado-with-MD3`，源码根 `app/src/main/java/io/legado/app/…`）
+> 本地 = legado-with-md3-harmonyos（`<workspace>/legado-with-md3-harmonyos`，源码根 `entry/src/main/ets/…`）
 > 基线：上游 `bba5c64` / 本地 `c17a6d33`；行号为快照值，用前 `grep -n` 现取
 > 数据来源：本表由 `cover-evidence.md`、`cover-impl-evidence.md`、`cover-impl-prompt.md` 汇总，不新增取证
 
@@ -31,9 +31,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 上游（core） | `N:\HarmonyProjects\legado-with-MD3`；commit `bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9`（2026-10-26，`fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)`） |
+| 上游（core） | `<workspace>\legado-with-MD3`；commit `bba5c64df32bcc9d23ac2b3f2f717b00b0ea01b9`（2026-10-26，`fix(cast): 胶囊只剩两个（英文撇号钉死引号栈）+ 分配窗口加复制按钮 (#2479)`） |
 | 上游源码根 | `app/src/main/java/io/legado/app/…`（`cover-evidence.md:8`） |
-| 本地仓库 | `N:/HarmonyProjects/legado-with-md3-harmonyos`；commit `c17a6d33f9c4b08a2fba939fd5b86c7cea5a60e9`（2026-11-04，`docs(readme): 致谢补 wip3l/qingye-reader`） |
+| 本地仓库 | `<workspace>/legado-with-md3-harmonyos`；commit `c17a6d33f9c4b08a2fba939fd5b86c7cea5a60e9`（2026-11-04，`docs(readme): 致谢补 wip3l/qingye-reader`） |
 | 本地源码根 | `entry/src/main/ets/…`（`cover-evidence.md:8`） |
 | 行号体系 | 1 起、含空行；Windows 文件系统大小写不敏感（`cover-evidence.md:9`） |
 | 取证设备 | `127.0.0.1:5555`，屏幕物理像素 1280×2832（`cover-impl-evidence.md:7`） |
@@ -353,11 +353,11 @@
 | `:149` | C9 备份细粒度开关 | 不做。C8 不做就没有可门控对象。随规则引擎接入。工作区差异说明已写「只有粗粒度 coverConfig 类别开关」。 |
 | `:180` | D18 封面预加载 | 按 F10 实测一次（见下），状态留「未接」，标注「建议判断段复判 `未接` vs `不适用`」。 |
 
-**D18 快速滚屏实测**：从封面设置页两次返回箭头 → 我的页 → 书架 tab (385,2630) → `swipe 640 2400 640 600 200` ×2 → 立刻截图 `c180-d18-scroll.png`（522185B）+ dump `c180-d18-scroll.json` → `.nodes.txt`。屏幕三本书「失明的她遇上盗神的我」「古神？这分明是白发兽耳小萝莉」「titleonly-test」的封面（文字/图）与角标 427/1378/3 全在、**无空白帧**。F10 要求的口径是「本机无可观察差异（快速滚到新屏封面同帧已在，本地是文件读）+ 无公开预热 API + 项目已有不新建预加载系统的决策（`BookshelfPage.ets:23-29` 注释）」，而不是「无 Coil 内存缓存」。这一口径只写在本证据包，不动文档列。
+**D18 快速滚屏实测**：从封面设置页两次返回箭头 → 我的页 → 书架 tab (385,2630) → `swipe 640 2400 640 600 200` ×2 → 立刻截图 `c180-d18-scroll.png`（522185B）+ dump `c180-d18-scroll.json` → `.nodes.txt`。屏幕三本书「<测试用书>」「古神？这分明是白发兽耳小萝莉」「titleonly-test」的封面（文字/图）与角标 427/1378/3 全在、**无空白帧**。F10 要求的口径是「本机无可观察差异（快速滚到新屏封面同帧已在，本地是文件读）+ 无公开预热 API + 项目已有不新建预加载系统的决策（`BookshelfPage.ets:23-29` 注释）」，而不是「无 Coil 内存缓存」。这一口径只写在本证据包，不动文档列。
 
 #### 5.2.5 R.string 字面文本对照（照录 `cover-evidence.md:291-323`，31 条资源名 / 31 行）
 
-英文字面文本取自 `N:\HarmonyProjects\legado-with-MD3\app\src\main\res\values\strings.xml`；中文字面文本取自 `values-zh-rCN/strings.xml`；用途列为主文件 `cover-evidence.md` 行。
+英文字面文本取自 `<workspace>\legado-with-MD3\app\src\main\res\values\strings.xml`；中文字面文本取自 `values-zh-rCN/strings.xml`；用途列为主文件 `cover-evidence.md` 行。
 
 | 资源名 | 用途（主文件行） | 英文（values/strings.xml:行） | 中文（values-zh-rCN/strings.xml:行） |
 | --- | --- | --- | --- |

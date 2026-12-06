@@ -24,8 +24,8 @@
 
 | 项 | 值 | 来源 |
 | --- | --- | --- |
-| 上游根目录 | `N:/HarmonyProjects/legado-with-MD3` | 七份来源材料统一使用 `APP/` 指代 |
-| 本地根目录 | `N:/HarmonyProjects/legado-with-md3-harmonyos` | 七份来源材料统一使用 `LOC/` 指代 |
+| 上游根目录 | `<workspace>/legado-with-MD3` | 七份来源材料统一使用 `APP/` 指代 |
+| 本地根目录 | `<workspace>/legado-with-md3-harmonyos` | 七份来源材料统一使用 `LOC/` 指代 |
 | 材料基线 | `readaloud-evidence.md` 记 HEAD `3246bda`；`httptts-evidence.md` 记 HEAD `7f74954` | 两材料不是同一时点，冲突处以较新快照为准并在表中标 ❓ |
 | 取证方式 | 只读文件、只读命令；未上机、未连设备 | 七份材料共同声明 |
 | 覆盖范围 | 我的→设置→朗读设置入口页（7 项）+ 经典朗读面板 + 朗读设置配置面板（三页签）+ 朗读引擎与音色页 + 听书播放界面 + 七个子页（合计 4,419 行上游） | readaloud-evidence.md:582-651、:499-553 |

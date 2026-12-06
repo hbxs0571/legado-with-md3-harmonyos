@@ -12,7 +12,7 @@
 ## 二、起点（开工前先核对这五行）
 
 ```
-cd N:/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log --oneline -1                            # 期望 4ee01e6 或其后代
 git status --short                              # 除 tmp/ 外不该有你的改动
 cd ../legado-with-MD3 && git log --oneline -1    # 上游，期望 bba5c64
@@ -1037,7 +1037,7 @@ C 块（`## C 阅读进度与记录`，`:354` 起，表 41 行）当前 **39 行
 ### 8.3 三份体检必须全过
 
 ```
-cd N:/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 PYTHONIOENCODING=utf-8 python scripts/parity-rows.py --file BOOKSHELF.md
 # 期望：345 {'已接': 276, '未接': 64, '不适用': 5}  —— 数字一个都不许变
 PYTHONIOENCODING=utf-8 python scripts/parity-pipes.py

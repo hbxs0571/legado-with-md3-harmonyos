@@ -4,7 +4,7 @@
 
 本任务只做**数据层与备份互通**，不做网络请求、不做朗读播放、不做界面接线。
 
-判断依据（取证包 `N:\HarmonyProjects\tmp\httptts-evidence.md` 实测）：
+判断依据（取证包 `<workspace>\tmp\httptts-evidence.md` 实测）：
 
 - `httpTTS.json` 与 `httpTtsVoices.json` 两份条目里装的都是**纯数据**（源的 URL / 请求头 / JSON 配置、音色的引擎归属与展示名），把它们读进本地表、再从本地表写回去，全程不需要任何网络能力。
 - 「朗读能出声」需要网络层 + 合成器 + 播放器（上游 `HttpReadAloudService.kt` 2149 行、`ui/book/readaloud/` 46 个文件 15823 行），那是**另一件事**，不在本任务里。
@@ -14,10 +14,10 @@
 
 ## 起点
 
-仓库 `N:\HarmonyProjects\legado-with-md3-harmonyos`，开工先跑：
+仓库 `<workspace>\legado-with-md3-harmonyos`，开工先跑：
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 git log --oneline -3
 git status --short
 ```
@@ -25,7 +25,7 @@ git status --short
 本文写作时的基线：
 
 - HEAD `7c82072 feat(backup): 批2 G1 六类读写补齐——showRss 写出/恢复链路 + 真包往返，threadCount/mangaConfig 如实判未接`
-- 上游 `N:\HarmonyProjects\legado-with-MD3`，HEAD `bba5c64`，源码前缀 `app/src/main/java/io/legado/app/`
+- 上游 `<workspace>\legado-with-MD3`，HEAD `bba5c64`，源码前缀 `app/src/main/java/io/legado/app/`
 - 设备 `127.0.0.1:5555`（API 26，1280×2832），`hdc` 在 `D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe`
 
 ### 开工第一件事：确认两个文件有没有被别人占着
@@ -239,7 +239,7 @@ export const READ_ALOUD_VOICE_ENGINE_HTTP: string = 'http';
 export const READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG: string = 'http_source_catalog';
 ```
 
-**动手前先核实这两个字符串值**：`grep -rn "ENGINE_HTTP\|MANAGED_BY_HTTP_SOURCE_CATALOG" /n/HarmonyProjects/legado-with-MD3/app/src/main/java/io/legado/app/domain/model/readaloud/`。若实测值不是我写的这两个，以实测为准，并在证据包里写下你用的值和依据行号。
+**动手前先核实这两个字符串值**：`grep -rn "ENGINE_HTTP\|MANAGED_BY_HTTP_SOURCE_CATALOG" <workspace>/legado-with-MD3/app/src/main/java/io/legado/app/domain/model/readaloud/`。若实测值不是我写的这两个，以实测为准，并在证据包里写下你用的值和依据行号。
 
 ### 1.3 改 `entry/src/main/ets/data/RdbSchema.ets`
 
@@ -485,11 +485,11 @@ httpTtsVoicesSkipped: number;
 ### 4.3 重算与校验
 
 ```bash
-cd /n/HarmonyProjects/legado-with-md3-harmonyos
+cd <workspace>/legado-with-md3-harmonyos
 PYTHONIOENCODING=utf-8 python scripts/parity-rows.py --file READER-CONFIG.md
 PYTHONIOENCODING=utf-8 python scripts/doc-links.py docs
 PYTHONIOENCODING=utf-8 python scripts/parity-pipes.py
-bash scripts/upstream-surface.sh --coverage httpTTS docs/parity/STATUS.md /n/HarmonyProjects/legado-with-MD3
+bash scripts/upstream-surface.sh --coverage httpTTS docs/parity/STATUS.md <workspace>/legado-with-MD3
 ```
 
 前三条必须全 OK；`--coverage` 的「未分配」必须为 0。
@@ -513,7 +513,7 @@ git commit -m "feat(httptts): 批1 建 httpTTS 与 read_aloud_voices 两张表"
 
 ## 证据包
 
-写 `N:\HarmonyProjects\tmp\httptts-impl-evidence.md`，UTF-8 无 BOM、纯 LF（`loneCR` 必须 0）。六节：
+写 `<workspace>\tmp\httptts-impl-evidence.md`，UTF-8 无 BOM、纯 LF（`loneCR` 必须 0）。六节：
 
 1. 开工与收工的 `git log --oneline -3` / `git status --short`（收工时除你自己的文件外，别人的 19 项必须原样还在）
 2. 你自己的每个提交的 `git show --stat`

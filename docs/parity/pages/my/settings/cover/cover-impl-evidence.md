@@ -4,7 +4,7 @@
 
 按 m02403 用户裁决「以工作区现状为准，只补残留」：工作区里并行会话已经改过的行一律不碰，只补结论节 `:319`／`:328`／`:335` 三处旧数字口径；状态列不擅自改；验出判据不成立或取证受限的行，如实登记、留待裁定。
 
-工具链在 `N:\HarmonyProjects\tmp\_c334\`：`devops.sh`（hdc 封装，子命令 click/longclick/dblclick/swipe/fling/key/text/inputtext/dump/cap/sleep/sh；`dump`/`cap` 接一个 name 参数，落 `N:\HarmonyProjects\tmp\cover-shots\${name}.json|.png`）、`dumpnodes.py <dump.json> <out.txt> [关键字]`、`dumptext.py` 同签名、`make_restore.py`（构造恢复包）、`check_zips.py`（核对 ZIP 键值）、`fix_conclusion.py`（改结论节三处）。Windows Python 是 `C:/Users/Frigirea/AppData/Local/Programs/Python/Python312/python`。设备 `127.0.0.1:5555`，屏幕物理像素 1280×2832。截图与 dump 均落在 `N:\HarmonyProjects\tmp\cover-shots\`（61 张 PNG、127 份 JSON、3 个 ZIP）。
+工具链在 `<workspace>\tmp\_c334\`：`devops.sh`（hdc 封装，子命令 click/longclick/dblclick/swipe/fling/key/text/inputtext/dump/cap/sleep/sh；`dump`/`cap` 接一个 name 参数，落 `<workspace>\tmp\cover-shots\${name}.json|.png`）、`dumpnodes.py <dump.json> <out.txt> [关键字]`、`dumptext.py` 同签名、`make_restore.py`（构造恢复包）、`check_zips.py`（核对 ZIP 键值）、`fix_conclusion.py`（改结论节三处）。Windows Python 是 `<本机用户目录>/AppData/Local/Programs/Python/Python312/python`。设备 `127.0.0.1:5555`，屏幕物理像素 1280×2832。截图与 dump 均落在 `<workspace>\tmp\cover-shots\`（61 张 PNG、127 份 JSON、3 个 ZIP）。
 
 `dumpLayout` 只 dump 当前可见区；滚屏后要重 dump。`input` 命令在设备不可用，点按走 `uitest uiInput click x y`；`keyEvent` 数字删除键对模拟器无效，清输入框靠「长按 → 全选 → `inputText` 覆盖」。
 
@@ -26,7 +26,7 @@
 
 `entry/build/default/outputs/default/entry-default-unsigned.hap` = **12431014 字节**，`Nov 5 17:16`。unsigned HAP 在模拟器能装，`No signingConfig found for product default` 是常态告警。
 
-### 1.3 构建输出末尾 20 行（`N:\HarmonyProjects\tmp\_cover_build_p4.log`）
+### 1.3 构建输出末尾 20 行（`<workspace>\tmp\_cover_build_p4.log`）
 
 ```
 ArkTS:WARN File: .../data/ReaderBookmarkBadgeRepository.ets:82:17
@@ -55,7 +55,7 @@ ArkTS:WARN File: .../data/ReaderBookmarkBadgeRepository.ets:82:49
 
 旧状态一律是「未接」（r330 建表时），新状态按 m02403 裁决**不擅自改列**，仍按工作区现状填；判据是否在本机出现写在「实测现象」列。
 
-「可复跑命令」列统一省略 `S="N:/HarmonyProjects/tmp/_c334/devops.sh"; ` 前缀，实际执行时每句前加 `bash "$S" `。`cap`/`dump` 的产物在 `N:\HarmonyProjects\tmp\cover-shots\`。导航链：底部「我的」(1153,2630) → 「设置」(280,2244) → 「封面设置」(224,1532)。
+「可复跑命令」列统一省略 `S="<workspace>/tmp/_c334/devops.sh"; ` 前缀，实际执行时每句前加 `bash "$S" `。`cap`/`dump` 的产物在 `<workspace>\tmp\cover-shots\`。导航链：底部「我的」(1153,2630) → 「设置」(280,2244) → 「封面设置」(224,1532)。
 
 ### A 块（6 行）
 
@@ -129,7 +129,7 @@ ZIP 内 cover_albums/ 或 albums.json : 未查到
 
 `backup-changed.zip`（8074B）与默认包逐键比对：**差异条数 1**，只有 `coverShowAuthor ('boolean','true') -> ('boolean','false')`。`coverTextColor` 未变，因为 `useDefaultColor=true` 时「文字颜色」行置灰（A7 disabled），本机那次点色块没有改到值。`restore-e1.zip`（8078B）把 `coverShowName` 改成 `('boolean','false')`，其余 10 条目原样，`zipfile.testzip()=None`。
 
-样本 `N:\HarmonyProjects\测试\backup2026-10-22\config.xml` 实测：`coverShowAuthor=true`、`coverTextColor=-16777216`、`coverShowName=true`、`explore_filter_state=0`（`:254`）、`coverRestrictRatio` 0 命中、`defaultCover` 0、`defaultCoverDark` 0；样本目录无 `cover_albums/`／`albums.json`／`coverRule.json`。
+样本 `<workspace>\测试\backup2026-10-22\config.xml` 实测：`coverShowAuthor=true`、`coverTextColor=-16777216`、`coverShowName=true`、`explore_filter_state=0`（`:254`）、`coverRestrictRatio` 0 命中、`defaultCover` 0、`defaultCoverDark` 0；样本目录无 `cover_albums/`／`albums.json`／`coverRule.json`。
 
 ---
 
@@ -159,13 +159,13 @@ ZIP 内 cover_albums/ 或 albums.json : 未查到
 | `:149` | C9 备份细粒度开关 | 不做。C8 不做就没有可门控对象。随规则引擎接入。工作区差异说明已写「只有粗粒度 coverConfig 类别开关」。 |
 | `:180` | D18 封面预加载 | 按 F10 实测一次（见下），状态留「未接」，标注「建议判断段复判 `未接` vs `不适用`」。 |
 
-**D18 快速滚屏实测**：从封面设置页两次返回箭头 → 我的页 → 书架 tab (385,2630) → `swipe 640 2400 640 600 200` ×2 → 立刻截图 `c180-d18-scroll.png`（522185B）+ dump `c180-d18-scroll.json` → `.nodes.txt`。屏幕三本书「失明的她遇上盗神的我」「古神？这分明是白发兽耳小萝莉」「titleonly-test」的封面（文字/图）与角标 427/1378/3 全在、**无空白帧**。F10 要求的口径是「本机无可观察差异（快速滚到新屏封面同帧已在，本地是文件读）+ 无公开预热 API + 项目已有不新建预加载系统的决策（`BookshelfPage.ets:23-29` 注释）」，而不是「无 Coil 内存缓存」。这一口径只写在本证据包，不动文档列。
+**D18 快速滚屏实测**：从封面设置页两次返回箭头 → 我的页 → 书架 tab (385,2630) → `swipe 640 2400 640 600 200` ×2 → 立刻截图 `c180-d18-scroll.png`（522185B）+ dump `c180-d18-scroll.json` → `.nodes.txt`。屏幕三本书「<测试用书>」「古神？这分明是白发兽耳小萝莉」「titleonly-test」的封面（文字/图）与角标 427/1378/3 全在、**无空白帧**。F10 要求的口径是「本机无可观察差异（快速滚到新屏封面同帧已在，本地是文件读）+ 无公开预热 API + 项目已有不新建预加载系统的决策（`BookshelfPage.ets:23-29` 注释）」，而不是「无 Coil 内存缓存」。这一口径只写在本证据包，不动文档列。
 
 ---
 
 ## 5. 三处文档改前改后数字
 
-按 m02403 裁决「以工作区现状为准，只补残留」，工作区里并行会话已改好的部分不碰；本轮只改 `docs/parity/ZIP-COVER.md` 结论节三处旧数字口径。改前原文已备份到 `N:\HarmonyProjects\tmp\_c334\ZIP-COVER.before-conclusion.md`。
+按 m02403 裁决「以工作区现状为准，只补残留」，工作区里并行会话已改好的部分不碰；本轮只改 `docs/parity/ZIP-COVER.md` 结论节三处旧数字口径。改前原文已备份到 `<workspace>\tmp\_c334\ZIP-COVER.before-conclusion.md`。
 
 ### 5.1 盘面表（4.1）—— 并行会话已改，本轮未动
 
@@ -178,7 +178,7 @@ ZIP 内 cover_albums/ 或 albums.json : 未查到
 | E | 6 | 6 | 0 | 0 | 0 / 6 / 0 | 6 / 0 / 0 |
 | **合计** | **66** | **57** | **7** | **2** | **25 / 39 / 2** | **57 / 7 / 2** |
 
-`zc_rows.py` 在 `/n/HarmonyProjects` 下实跑输出 `total 65 / Counter({'已接': 56, '未接': 7, '不适用': 2})`——脚本按「第 2 列是 `**A1**` 这类行号」逐行匹配，漏掉 1 行表头/续行，所以是 65 而不是 66；未接 7 行与不适用 2 行的行号清单与盘面表一致（`:86 :95 :131 :146 :148 :149 :180` 与 `:178 :179`）。盘面表 `:66` 说明写「66 个数据行 = 已接 57 / 未接 7 / 不适用 2（r334 实现段收口后重算；其中 B15 旧版迁移无迁移对象，记 `未接`）」。`:64` 类别分布行（coverConfig 40 / 不进备份 17 / 不备份 2 / — 7）未动。
+`zc_rows.py` 在 `<workspace>` 下实跑输出 `total 65 / Counter({'已接': 56, '未接': 7, '不适用': 2})`——脚本按「第 2 列是 `**A1**` 这类行号」逐行匹配，漏掉 1 行表头/续行，所以是 65 而不是 66；未接 7 行与不适用 2 行的行号清单与盘面表一致（`:86 :95 :131 :146 :148 :149 :180` 与 `:178 :179`）。盘面表 `:66` 说明写「66 个数据行 = 已接 57 / 未接 7 / 不适用 2（r334 实现段收口后重算；其中 B15 旧版迁移无迁移对象，记 `未接`）」。`:64` 类别分布行（coverConfig 40 / 不进备份 17 / 不备份 2 / — 7）未动。
 
 ### 5.2 KI-COVER 节（4.2）—— 并行会话已改，本轮未动
 
