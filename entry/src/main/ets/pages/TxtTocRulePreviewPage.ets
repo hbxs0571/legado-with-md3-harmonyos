@@ -1,35 +1,46 @@
 /**
- * 目录规则预览页，对齐上游 `ui/book/toc/rule/preview/TxtTocRulePreviewScreen.kt`。
+ * 目录规则预览页，对齐上游 `ui/book/toc/rule/preview/TxtTocRulePreviewScreen.kt`（468 行）。
  *
  * 上游从目录页菜单进「选择目录规则」，每张卡片右下角显示这条规则能把当前书切成多少章，
  * 点开卡片能看到前 500 章标题，选好直接应用（写回 book.tocUrl 并重切目录）。
- * 本地此前只有规则管理页（增删改查 + 单条正则测试），看不到「这条规则对这本书切出什么」，
- * 用户只能保存后回目录页试，试错成本高。
+ *
+ * **本页已改成容器驱动**：所有状态与动作都走 `TxtTocRulePreviewViewModel`，
+ * 页面只剩渲染、草稿输入框和「应用规则」这一处需要父页配合的副作用。
+ * 上游的 11 支 intent 与 3 支 effect 一一对应，页面不再自己读仓储、不再自己算章数。
  *
  * 与上游的三处形态差异（写进 docs/parity/TXT-READER.md 的差异说明）：
  * 1. 上游卡片计数是异步逐条算、未算出时显示进度圈；本地保留同样的 `-1 = 未算出` 占位与进度圈，
  *    但整批扫描一次性交给 taskpool worker（见 `TocRulePreviewEngine`），主线程只等结果。
- * 2. 上游编辑规则走独立 `RuleEditSheet`；本地复用规则管理页的编辑面板，这里只提供跳转。
- * 3. 上游应用规则走 `BookPageResult` 回传到目录页；本地直接在当前页回写并重切。
+ * 2. 上游编辑规则走独立 `RuleEditSheet`；本地复用同一套四字段弹层，草稿留在页面（对齐
+ *    `RuleEditSheet` 内部的 `remember` 草稿），点保存才发 `SaveRule` 交给容器落库。
+ * 3. 上游应用规则走 `BookPageResult` 回传到目录页；本地由 effect `ApplyRule` 交给 Index 落库并重切。
  */
 import { AppGlyph } from '../components/AppGlyph';
 import { Book } from '../model/Book';
 import { TxtTocRule } from '../model/TxtTocRule';
-import { BookRepository } from '../data/BookRepository';
-import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
-import { TocRulePreviewEngine } from '../data/TocRulePreviewEngine';
 import { SearchBar } from '../components/booksource/SearchBar';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
-
-/** 一条规则的预览条目：`totalCount < 0` 表示还没算出来。 */
-interface TocRulePreviewItem {
-  rule: TxtTocRule;
-  /** 上游 `chapterCount`：实际收进 chapters 的条数（≤ 500）。 */
-  chapterCount: number;
-  totalCount: number;
-  chapterTitles: string[];
-}
+import {
+  TocRulePreviewItem,
+  TxtTocRulePreviewEffect,
+  TxtTocRulePreviewIntent,
+  TxtTocRulePreviewUiState,
+  emptyTxtTocRulePreviewUiState,
+  txtTocRulePreviewFilteredRules,
+  txtTocRulePreviewIntentApplyRule,
+  txtTocRulePreviewIntentDismissEditDialog,
+  txtTocRulePreviewIntentDismissSheet,
+  txtTocRulePreviewIntentEditRule,
+  txtTocRulePreviewIntentOpenManagePage,
+  txtTocRulePreviewIntentSaveRule,
+  txtTocRulePreviewIntentSelectRule,
+  txtTocRulePreviewIntentShowChapterList,
+  txtTocRulePreviewIntentToggleLayout,
+  txtTocRulePreviewIntentToggleSearch,
+  txtTocRulePreviewIntentUpdateSearchQuery
+} from '../domain/contract/TxtTocRulePreviewContract';
+import { TxtTocRulePreviewViewModel } from '../viewmodel/TxtTocRulePreviewViewModel';
 
 @Component
 export struct TxtTocRulePreviewPage {
@@ -65,47 +76,21 @@ export struct TxtTocRulePreviewPage {
   onOpenManagePage: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
 
-  @State items: TocRulePreviewItem[] = [];
-  @State loading: boolean = true;
-  /** 网格 / 列表；默认网格，与上游 `isGridLayout = true` 同。 */
-  @State gridLayout: boolean = true;
-  @State showSearch: boolean = false;
-  @State searchQuery: string = '';
+  /** 容器推来的整份状态（上游 `TxtTocRulePreviewUiState`）。 */
+  @State uiState: TxtTocRulePreviewUiState = emptyTxtTocRulePreviewUiState();
   /**
-   * 当前书已固定的章节正则（上游 `TxtTocRulePreviewUiState.currentRule`，
-   * `TxtTocRulePreviewViewModel.kt:103` 的 `currentTocRegex ?: book?.tocUrl ?: ""`），载入后不再改变。
-   */
-  @State currentRule: string = '';
-  /**
-   * 当前选中的章节正则（上游 `selectedRule`）：初始等于 `currentRule`，点卡片只改它，
-   * 卡片选中描边和「应用」按钮都读它（`TxtTocRulePreviewScreen.kt:258/:279`）。
-   */
-  @State selectedRule: string = '';
-  /** 正在应用规则，防重入。 */
-  @State applying: boolean = false;
-  /**
-   * 扫描轮次序号。上游 `computeChaptersLazy` 先 `lazyComputeJob?.cancel()` 再起新协程，
-   * 取消掉的旧协程即使算完也不写回（`ensureActive()` 会抛）。本地是 taskpool 批量扫，
-   * 用这个序号做同样的事：await 回来后序号变了就丢弃结果。
-   */
-  private scanSeq: number = 0;
-
-  /**
-   * 当前打开的章节列表面板对应的规则 id；-1 表示未打开。
-   * 上游 `activeSheet = TxtTocRulePreviewSheet.ChapterList(item)` 存的是整个 item，
-   * 本地只留 id 再回查列表，避免规则改名后对不上（旧实现按名字匹配，重名会串）。
-   */
-  /** 章节面板是否可见。
-   * 不能用 `sheetRuleId >= 0` 当开关：内置规则的 id 是 -1..-12 的负数
-   * （`resources/rawfile/txttoc/builtin-rules.json`），用数字哨兵会把它们全判成「未选中」，
-   * 点卡片打不开面板（真机实测）。上游是 `activeSheet: Sheet?` 可空对象，没有这个问题。
+   * 两个半模态的开关。
+   *
+   * `bindSheet(isShow, ...)` 的第一个参数必须是**可观察的状态变量**：写成
+   * `this.sheetItem() !== undefined` 这种函数调用时，状态变了 ArkUI 不会重新求值，
+   * 面板永远弹不出来（实测点卡片无反应）。所以在 stateSink 里把它们算成布尔字段。
    */
   @State sheetVisible: boolean = false;
-  @State sheetRuleId: number = -1;
-  @State sheetChapterTitles: string[] = [];
-  @State sheetTotalCount: number = 0;
-  /** 正在编辑的规则；undefined 表示编辑面板未打开（上游 `editingRule`）。 */
-  @State editingRule: TxtTocRule | undefined = undefined;
+  @State editVisible: boolean = false;
+  /** 正在应用规则，防重入（上游 `TxtTocRulePreviewViewModel.applyingRule` 的界面侧等价物）。 */
+  @State applying: boolean = false;
+
+  // ---- 编辑弹层草稿：对齐上游 `RuleEditSheet` 内部的 `remember`，点保存才交给容器 ----
   @State editName: string = '';
   @State editChapterRule: string = '';
   @State editExample: string = '';
@@ -113,119 +98,82 @@ export struct TxtTocRulePreviewPage {
   /** 编辑面板的复制/粘贴菜单是否展开（上游 RuleEditSheet 的 MoreVert 下拉）。 */
   @State editMenuVisible: boolean = false;
 
+  private model: TxtTocRulePreviewViewModel | undefined = undefined;
+
   aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const model: TxtTocRulePreviewViewModel = new TxtTocRulePreviewViewModel();
+    this.model = model;
+    model.bindStateSink((state: TxtTocRulePreviewUiState): void => {
+      this.uiState = state;
+      // 面板开关必须在这里算成独立的 @State 布尔量，见字段注释。
+      // 章节面板与编辑面板共用一个半模态，任一有效就开着。
+      const sheet = state.activeSheet;
+      this.editVisible = state.editingRule !== undefined;
+      this.sheetVisible = this.editVisible || (sheet !== undefined && sheet.kind === 'ChapterList');
+    });
+    model.bindEffectSink((effect: TxtTocRulePreviewEffect): void => {
+      this.handleEffect(effect);
+    });
     // 上游 `currentTocRegex ?: book?.tocUrl ?: ""` 两级回退：本地书的正则存 `tocRule`，
     // 在线书的目录地址存 `tocUrl`，两者取到哪个用哪个。
-    const initial = this.book.tocRule ?? this.book.tocUrl ?? '';
-    this.currentRule = initial;
-    this.selectedRule = initial;
-    this.loadItems();
+    model.initialize(context, this.book, this.book.tocRule ?? this.book.tocUrl ?? '');
   }
 
-  /** 读整本正文 → 交给 worker 逐条规则扫，算出「这条规则能切出几章」。 */
-  private loadItems(): void {
-    this.loading = true;
-    const rules = appContainer().txtTocRule.getAll()
-      .filter((rule: TxtTocRule) => rule.chapterRule.trim().length > 0);
-    // 先把所有规则以 -1 占位放进列表，让列表立刻能画出来；
-    // 上游 `loadRules` 同样先铺 totalCount = -1，再在后台逐条 replace。
-    this.items = rules.map((rule: TxtTocRule): TocRulePreviewItem => {
-      return { rule: rule, chapterCount: 0, totalCount: -1, chapterTitles: [] };
-    });
-    this.loading = false;
-    const contentPath = this.book.contentPath ?? '';
-    if (contentPath.length === 0) {
-      // 上游 `loadRules`（TxtTocRulePreviewViewModel.kt:100-110）只在 `book == null` 时全 0；
-      // 本地把「没有正文路径」当成 book == null 的等价条件——书存在但没有可读正文时同样算不出章数。
-      this.items = this.items.map((item: TocRulePreviewItem): TocRulePreviewItem => {
-        return { rule: item.rule, chapterCount: 0, totalCount: 0, chapterTitles: [] };
-      });
-      return;
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
     }
-    this.runPreviewScan(contentPath, this.book.charset ?? 'utf-8', rules);
   }
 
-  /**
-   * 几十条规则 × 整本正文的扫描放到 taskpool worker 里，主线程只等结果。
-   *
-   * 早先的实现是在主线程分帧扫（每条规则按行切片、`setTimeout` 让下一片），
-   * 一本 3MB 的书 × 27 条规则仍然把主线程占满，被 watchdog 判成 THREAD_BLOCK_6S。
-   * worker 侧自己读文件解码，正文不进任务参数。
-   */
-  private async runPreviewScan(path: string, encoding: string, rules: TxtTocRule[]): Promise<void> {
-    // 新一轮扫描：取消上一轮，序号 +1（对齐上游 `lazyComputeJob?.cancel()`）。
-    this.scanSeq += 1;
-    const seq: number = this.scanSeq;
-    TocRulePreviewEngine.cancelActive();
-    const patterns: string[] = rules.map((rule: TxtTocRule) => rule.chapterRule);
-    const counts = await TocRulePreviewEngine.scan(path, encoding, patterns);
-    if (seq !== this.scanSeq) {
-      // 这一轮已被更新的扫描取代，结果作废。
-      return;
+  private dispatch(intent: TxtTocRulePreviewIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
     }
-    if (counts.length !== rules.length) {
-      // 扫描结果与规则数对不上属于内部错误：直接报出来，不要静默显示成 0 章
-      // （上游 `computePreview` 的 catch 只兜单条规则的异常，不会把整批抹平）。
-      this.onUnavailableAction('目录规则预览扫描失败，章数未统计');
-      return;
-    }
-    this.items = rules.map((rule: TxtTocRule, index: number): TocRulePreviewItem => {
-      const count = counts[index];
-      const titles = count !== undefined ? count.chapterTitles : [];
-      return {
-        rule: rule,
-        chapterCount: titles.length,
-        totalCount: count !== undefined ? count.totalCount : 0,
-        chapterTitles: titles
-      };
-    });
   }
 
-  /** 按搜索词过滤后的规则列表，口径同上游 `filteredRules`。 */
+  /** 三支 effect：`ShowToast` 交给父页提示，`OpenManagePage` 跳管理页，`ApplyRule` 落库后退出。 */
+  private handleEffect(effect: TxtTocRulePreviewEffect): void {
+    if (effect.kind === 'ShowToast') {
+      this.onUnavailableAction(effect.textValue);
+    } else if (effect.kind === 'OpenManagePage') {
+      this.onOpenManagePage();
+    } else if (effect.kind === 'ApplyRule') {
+      this.applyRule(effect.textValue);
+    }
+  }
+
+  // ---- 状态派生 ----
+
   private visibleItems(): TocRulePreviewItem[] {
-    const keyword = this.searchQuery.trim().toLowerCase();
-    if (keyword.length === 0) {
-      return this.items;
-    }
-    // 上游 `filteredRules`（TxtTocRulePreviewContract.kt:21-27）对 name / example / chapterRule
-    // 三处都做 ignoreCase contains——按章规则正文也能搜到这条规则。
-    return this.items.filter((item: TocRulePreviewItem) => {
-      if (item.rule.name.toLowerCase().includes(keyword)) {
-        return true;
-      }
-      const example = (item.rule.example ?? '').toLowerCase();
-      if (example.includes(keyword)) {
-        return true;
-      }
-      return item.rule.chapterRule.toLowerCase().includes(keyword);
-    });
+    return txtTocRulePreviewFilteredRules(this.uiState);
   }
 
   /** 卡片选中描边：这条规则就是当前选中的那条（上游比 `state.selectedRule`）。 */
   private isSelected(item: TocRulePreviewItem): boolean {
-    return item.rule.chapterRule === this.selectedRule && this.selectedRule.length > 0;
+    return item.rule.chapterRule === this.uiState.selectedRule && this.uiState.selectedRule.length > 0;
   }
 
-  /** 打开章节列表面板，对齐上游点卡片后的 `SelectRule` + `ShowChapterList`。 */
-  private openChapterSheet(item: TocRulePreviewItem): void {
-    this.sheetRuleId = item.rule.id;
-    this.sheetVisible = true;
-    this.sheetChapterTitles = item.chapterTitles;
-    this.sheetTotalCount = item.totalCount < 0 ? 0 : item.totalCount;
-    this.applySelectedRule(item.rule);
-  }
-
-  /** 当前面板对应的预览条目；规则被删或 id 失效时返回 undefined。 */
+  /** 章节列表面板当前对应的预览条目；面板未打开或条目失效时返回 undefined。 */
   private sheetItem(): TocRulePreviewItem | undefined {
-    return this.items.find((item: TocRulePreviewItem) => item.rule.id === this.sheetRuleId);
+    const sheet = this.uiState.activeSheet;
+    if (sheet === undefined || sheet.kind !== 'ChapterList') {
+      return undefined;
+    }
+    return sheet.item;
   }
 
-  /** 点卡片选中（上游 `SelectRule`）：只改 `selectedRule`，`currentRule` 保持书里那条不变。 */
-  private async applySelectedRule(rule: TxtTocRule): Promise<void> {
-    if (this.applying) {
-      return;
-    }
-    this.selectedRule = rule.chapterRule;
+  /**
+   * 点卡片：上游 `TxtTocRulePreviewScreen.kt` 的卡片 `onClick` 同时发两个 intent
+   * —— `SelectRule(item.rule.chapterRule)` 与 `ShowChapterList(item)`。
+   */
+  private openChapterSheet(item: TocRulePreviewItem): void {
+    this.dispatch(txtTocRulePreviewIntentSelectRule(item.rule.chapterRule));
+    this.dispatch(txtTocRulePreviewIntentShowChapterList(item));
   }
 
   /**
@@ -237,14 +185,15 @@ export struct TxtTocRulePreviewPage {
    * `ReadBookIntent.TocRegexResult`）并 pop 自己。本地父页就是 Index 的 `applyTocRule`，
    * 落库与重切目录都在那里完成，所以这里 await 完再 `onBack()`，退出时机与上游一致。
    */
-  private async applyRule(rule: TxtTocRule): Promise<void> {
+  private async applyRule(chapterRule: string): Promise<void> {
     if (this.applying) {
       return;
     }
+    const item: TocRulePreviewItem | undefined = this.sheetItem();
+    const ruleName: string = item !== undefined ? item.rule.name : '';
     this.applying = true;
-    this.sheetVisible = false;
     try {
-      await this.onApplyRule(rule.chapterRule, rule.name);
+      await this.onApplyRule(chapterRule, ruleName);
     } finally {
       this.applying = false;
       this.onBack();
@@ -256,150 +205,47 @@ export struct TxtTocRulePreviewPage {
    * `RuleEditSheet(rule, title=txt_toc_rule, label1=chapter_rule, label2=example, label3=volume_rule)`。
    */
   private openRuleEditor(): void {
-    const item = this.sheetItem();
+    const item: TocRulePreviewItem | undefined = this.sheetItem();
     if (item === undefined) {
       this.onUnavailableAction('该规则已不存在');
       return;
     }
-    this.sheetVisible = false;
-    this.editingRule = item.rule;
     this.editName = item.rule.name;
     this.editChapterRule = item.rule.chapterRule;
     this.editExample = item.rule.example ?? '';
     this.editVolumeRule = item.rule.volumeRule;
     this.editMenuVisible = false;
+    // 容器里 `EditRule` 会先 `activeSheet = undefined` 再 `editingRule = rule`，两个面板不同时存在；
+    // 本地两者共用一个半模态（见 `ActiveSheet`），直接发一次即可，不会互相吞。
+    this.dispatch(txtTocRulePreviewIntentEditRule(item.rule));
   }
 
   private closeRuleEditor(): void {
-    this.editingRule = undefined;
     this.editMenuVisible = false;
+    this.dispatch(txtTocRulePreviewIntentDismissEditDialog());
   }
 
   /**
-   * 保存编辑，逐条对齐上游 `saveRuleAndRefresh`（TxtTocRulePreviewViewModel.kt:165-220）：
-   * ① 名称与章节正则都不能为空；② 章节正则要能编译；③ 落库；
-   * ④ 只重算被改这一条并把面板切到它（`activeSheet = ChapterList(refreshed)`）；
-   * ⑤ 其余还没算出的规则重新起算。
+   * 保存编辑：把四个输入框的草稿组成一条规则发 `SaveRule`。
+   * 校验与落库全在容器 `saveRuleAndRefresh` 里（对齐上游），这里不做二次判断，
+   * 否则会出现「页面先报错、容器再报一次」的双重提示。
    */
-  private async saveEditedRule(): Promise<void> {
-    const editing = this.editingRule;
+  private saveEditedRule(): void {
+    const editing: TxtTocRule | undefined = this.uiState.editingRule;
     if (editing === undefined) {
       return;
     }
-    const name = this.editName.trim();
-    const chapterRule = this.editChapterRule.trim();
-    if (name.length === 0 || chapterRule.length === 0) {
-      this.onUnavailableAction('名称和章节正则不能为空');
-      this.closeRuleEditor();
-      return;
-    }
-    if (!appContainer().txtTocRule.isValidRegex(chapterRule, 'm')) {
-      this.onUnavailableAction('正则格式无效');
-      this.closeRuleEditor();
-      return;
-    }
-    const volumeRule = this.editVolumeRule.trim();
-    if (volumeRule.length > 0 && !appContainer().txtTocRule.isValidRegex(volumeRule, 'm')) {
-      this.onUnavailableAction('分卷正则格式无效');
-      this.closeRuleEditor();
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法访问本地数据，规则未保存');
-      return;
-    }
+    const example: string = this.editExample;
     const updated: TxtTocRule = {
       id: editing.id,
-      name: name,
-      chapterRule: chapterRule,
-      volumeRule: volumeRule,
-      example: this.editExample.length > 0 ? this.editExample : undefined,
+      name: this.editName.trim(),
+      chapterRule: this.editChapterRule.trim(),
+      volumeRule: this.editVolumeRule.trim(),
+      example: example.length > 0 ? example : undefined,
       serialNumber: editing.serialNumber,
       enable: editing.enable
     };
-    try {
-      await appContainer().txtTocRule.save(context, updated);
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? error.message : '规则保存失败');
-      return;
-    }
-    this.closeRuleEditor();
-    // 上游 `saveRuleAndRefresh`：选中项如果就是被改这条，跟着换成新正则，否则保持原选中。
-    if (this.selectedRule === editing.chapterRule) {
-      this.selectedRule = updated.chapterRule;
-    }
-    // ④ 只重算被改这一条；⑤ 剩下的未算出规则重新起算。
-    await this.refreshSingleRule(updated);
-  }
-
-  /** 重算单条规则并把面板切到刷新后的条目（上游 `computePreview(book, updatedRule)` + `ChapterList(refreshed)`）。 */
-  private async refreshSingleRule(updated: TxtTocRule): Promise<void> {
-    const contentPath = this.book.contentPath ?? '';
-    const index = this.items.findIndex((item: TocRulePreviewItem) => item.rule.id === updated.id);
-    if (index < 0) {
-      return;
-    }
-    if (contentPath.length === 0) {
-      const next = [...this.items];
-      next[index] = { rule: updated, chapterCount: 0, totalCount: 0, chapterTitles: [] };
-      this.items = next;
-      this.sheetRuleId = updated.id;
-      this.sheetVisible = true;
-      this.sheetChapterTitles = [];
-      this.sheetTotalCount = 0;
-      return;
-    }
-    this.scanSeq += 1;
-    const seq: number = this.scanSeq;
-    TocRulePreviewEngine.cancelActive();
-    const counts = await TocRulePreviewEngine.scan(contentPath, this.book.charset ?? 'utf-8',
-      [updated.chapterRule]);
-    if (seq !== this.scanSeq) {
-      return;
-    }
-    const count = counts.length === 1 ? counts[0] : undefined;
-    const titles = count !== undefined ? count.chapterTitles : [];
-    const refreshed: TocRulePreviewItem = {
-      rule: updated,
-      chapterCount: titles.length,
-      totalCount: count !== undefined ? count.totalCount : 0,
-      chapterTitles: titles
-    };
-    const next = [...this.items];
-    next[index] = refreshed;
-    this.items = next;
-    // 上游保存后把面板切到刷新后的条目，用户能立刻看到新正则切出多少章。
-    this.sheetRuleId = updated.id;
-    this.sheetVisible = true;
-    this.sheetChapterTitles = titles;
-    this.sheetTotalCount = refreshed.totalCount < 0 ? 0 : refreshed.totalCount;
-    // ⑤ 其余还没算出的规则（totalCount < 0）重新起算。
-    const remaining = next.filter((item: TocRulePreviewItem) => item.totalCount < 0);
-    if (remaining.length > 0) {
-      const rules = remaining.map((item: TocRulePreviewItem) => item.rule);
-      const pendingSeq: number = this.scanSeq;
-      const pending = await TocRulePreviewEngine.scan(contentPath, this.book.charset ?? 'utf-8',
-        rules.map((rule: TxtTocRule) => rule.chapterRule));
-      if (pendingSeq === this.scanSeq && pending.length === rules.length) {
-        const merged = [...this.items];
-        for (let offset = 0; offset < rules.length; offset++) {
-          const target = rules[offset];
-          const pendingCount = pending[offset];
-          const pendingTitles = pendingCount !== undefined ? pendingCount.chapterTitles : [];
-          const targetIndex = merged.findIndex((item: TocRulePreviewItem) => item.rule.id === target.id);
-          if (targetIndex >= 0) {
-            merged[targetIndex] = {
-              rule: target,
-              chapterCount: pendingTitles.length,
-              totalCount: pendingCount !== undefined ? pendingCount.totalCount : 0,
-              chapterTitles: pendingTitles
-            };
-          }
-        }
-        this.items = merged;
-      }
-    }
+    this.dispatch(txtTocRulePreviewIntentSaveRule(updated));
   }
 
   @Builder
@@ -414,19 +260,18 @@ export struct TxtTocRulePreviewPage {
           .onClick(() => {
             // 上游切换走 `AnimatedVisibility`，本地必须包在 animateTo 里 transition 才会播。
             this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => {
-              this.showSearch = !this.showSearch;
+              this.dispatch(txtTocRulePreviewIntentToggleSearch());
             });
-            if (!this.showSearch) { this.searchQuery = ''; }
           })
           .accessibilityText('搜索')
-        AppGlyph({ name: this.gridLayout ? 'list' : 'profileRule', glyphSize: 19,
+        AppGlyph({ name: this.uiState.isGridLayout ? 'list' : 'profileRule', glyphSize: 19,
           tint: this.themeColorTextSecondary })
           .padding({ left: 6, right: 6 })
-          .onClick(() => this.gridLayout = !this.gridLayout)
-          .accessibilityText(this.gridLayout ? '列表' : '网格')
+          .onClick(() => this.dispatch(txtTocRulePreviewIntentToggleLayout()))
+          .accessibilityText(this.uiState.isGridLayout ? '列表' : '网格')
         AppGlyph({ name: 'settings', glyphSize: 19, tint: this.themeColorTextSecondary })
           .padding({ left: 6, right: 8 })
-          .onClick(() => this.onOpenManagePage())
+          .onClick(() => this.dispatch(txtTocRulePreviewIntentOpenManagePage()))
           .accessibilityText('管理')
       }.width('100%').height(40 + this.appTopInset).padding({ left: 18, right: 18, top: this.appTopInset })
       Column() {
@@ -436,18 +281,18 @@ export struct TxtTocRulePreviewPage {
           .width('100%').margin({ top: 4 })
       }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 10 })
 
-      if (this.showSearch) {
+      if (this.uiState.showSearch) {
         // 上游 `bottomContent = AnimatedVisibility(expandVertically + fadeIn / shrinkVertically + fadeOut)`
         // 包一个 `SearchBar`（`TxtTocRulePreviewScreen.kt:222-232`）；本地用 transition 表达同一进出场。
         Column() {
           SearchBar({
-            query: this.searchQuery,
+            query: this.uiState.searchQuery,
             placeholder: '搜索目录规则',
-            showClear: this.searchQuery.length > 0,
+            showClear: this.uiState.searchQuery.length > 0,
             clearLabel: '清除',
-            onQueryChange: (value: string) => this.searchQuery = value,
+            onQueryChange: (value: string) => this.dispatch(txtTocRulePreviewIntentUpdateSearchQuery(value)),
             onSearch: (_value: string) => {},
-            onClear: () => this.searchQuery = ''
+            onClear: () => this.dispatch(txtTocRulePreviewIntentUpdateSearchQuery(''))
           })
         }
         .width('100%')
@@ -581,18 +426,18 @@ export struct TxtTocRulePreviewPage {
         .enabled(!this.applying)
         .accessibilityText('应用')
         .onClick(() => {
-          const matched = this.sheetItem();
-          if (matched !== undefined && !this.applying) {
-            this.applyRule(matched.rule);
+          if (!this.applying) {
+            this.dispatch(txtTocRulePreviewIntentApplyRule());
           }
         })
       }.width('100%').padding({ left: 8, right: 8, top: 8, bottom: 4 })
-      Text(`${this.sheetTotalCount} 章`).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+      Text(`${this.sheetItem() !== undefined ? (this.sheetItem() as TocRulePreviewItem).totalCount : 0} 章`)
+        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
         .width('100%').padding({ left: 18, right: 18, bottom: 10 })
       // 上游 `ChapterListSheetContent` 的 `FastScrollLazyColumn(fillMaxWidth.heightIn(max = 400.dp))`：
       // 章节列表自己封顶 400dp，面板高度不随章节数增长。
       List() {
-        ForEach(this.sheetChapterTitles, (title: string, index: number) => {
+        ForEach(this.sheetChapters(), (title: string, index: number) => {
           ListItem() {
             // 上游 `bodyMedium` + padding(vertical = 8.dp, horizontal = 4.dp)。
             Text(title).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
@@ -600,7 +445,7 @@ export struct TxtTocRulePreviewPage {
               .width('100%').padding({ left: 4, right: 4, top: 8, bottom: 8 })
           }
         }, (title: string, index: number) => `${index}-${title}`)
-        if (this.sheetChapterTitles.length >= appContainer().book.previewChapterLimit) {
+        if (this.sheetChapters().length >= appContainer().book.previewChapterLimit) {
           ListItem() {
             Text('仅预览前 500 章').fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
               .width('100%').padding({ left: 18, right: 18, top: 8, bottom: 8 })
@@ -609,6 +454,12 @@ export struct TxtTocRulePreviewPage {
       }.constraintSize({ maxHeight: 400 }).width('100%')
         .padding({ bottom: 16 })
     }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  /** 面板里要画的章节名（上游 `activeSheet.item.chapters`）。 */
+  private sheetChapters(): string[] {
+    const item: TocRulePreviewItem | undefined = this.sheetItem();
+    return item !== undefined ? item.chapters : [];
   }
 
   /**
@@ -703,7 +554,7 @@ export struct TxtTocRulePreviewPage {
       // bindSheet，两处都挂同一节点时只有后者生效（实测章节面板打不开）。
       Stack({ alignContent: Alignment.Bottom }) {
         Column() {
-          if (this.loading) {
+          if (this.uiState.loading) {
             Column() {
               LoadingProgress().width(32).height(32).color(this.themeColorAccent)
             }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
@@ -711,13 +562,13 @@ export struct TxtTocRulePreviewPage {
             Column() {
               Text('没有匹配的目录规则').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
             }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-          } else if (this.gridLayout) {
+          } else if (this.uiState.isGridLayout) {
             Grid() {
               ForEach(this.visibleItems(), (item: TocRulePreviewItem) => {
                 GridItem() {
                   this.RuleCard(item);
                 }
-              }, (item: TocRulePreviewItem) => `${item.rule.id}`)
+              }, (item: TocRulePreviewItem) => `${item.rule.id}-${item.totalCount}-${item.rule.name}`)
             }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
             .columnsTemplate('1fr 1fr')
             .columnsGap(8)
@@ -731,7 +582,7 @@ export struct TxtTocRulePreviewPage {
                 ListItem() {
                   this.RuleRow(item);
                 }
-              }, (item: TocRulePreviewItem) => `${item.rule.id}`)
+              }, (item: TocRulePreviewItem) => `${item.rule.id}-${item.totalCount}-${item.rule.name}`)
             }
             .listDirection(Axis.Vertical)
             .padding({ left: 16, right: 16, top: 4, bottom: 16 })
@@ -740,12 +591,18 @@ export struct TxtTocRulePreviewPage {
           }
         }
         .width('100%').layoutWeight(1)
-        .bindSheet(this.sheetVisible, this.ChapterListSheet(), {
-          height: 520,
+        // 上游两个面板是同一个 `ModalBottomSheet` 的两种内容（`TxtTocRulePreviewScreen.kt:112-178`），
+        // 不同时存在。本地若挂两个 `bindSheet`，第二个会被 ArkUI 吞掉（实测点「编辑」后
+        // 两个面板都不出现），所以合成一个：`sheetVisible` 管开关，内容按 state 二选一。
+        .bindSheet(this.sheetVisible, this.ActiveSheet(), {
+          height: this.editVisible ? 560 : 520,
           dragBar: true,
           showClose: false,
           backgroundColor: this.themeColorSurfaceTertiary,
-          onDisappear: () => this.sheetVisible = false
+          onDisappear: () => {
+            this.dispatch(txtTocRulePreviewIntentDismissSheet());
+            this.dispatch(txtTocRulePreviewIntentDismissEditDialog());
+          }
         })
       }
       .width('100%').layoutWeight(1)
@@ -753,14 +610,18 @@ export struct TxtTocRulePreviewPage {
       .width('100%').height('100%')
       .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
         : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      // 上游编辑面板是独立一层 `RuleEditSheet`（`TxtTocRulePreviewScreen.kt:142-178`），
-      // 与章节面板不同时存在：`EditRule` 意图里先 `activeSheet = null` 再 `editingRule = rule`。
-      .bindSheet(this.editingRule !== undefined, this.RuleEditSheet(), {
-        height: 560,
-        dragBar: true,
-        showClose: false,
-        backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => this.closeRuleEditor()
-      })
+  }
+
+  /**
+   * 半模态内容：章节列表与规则编辑二选一（上游同一个 `ModalBottomSheet` 换内容）。
+   * 两者在 state 上互斥（`EditRule` 先清 `activeSheet`），所以这里按 `editingRule` 优先。
+   */
+  @Builder
+  private ActiveSheet() {
+    if (this.uiState.editingRule !== undefined) {
+      this.RuleEditSheet()
+    } else {
+      this.ChapterListSheet()
+    }
   }
 }

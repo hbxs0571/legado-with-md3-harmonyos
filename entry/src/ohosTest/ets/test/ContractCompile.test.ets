@@ -177,6 +177,8 @@ import {
 } from '../../../main/ets/domain/contract/TxtTocRuleContract';
 import { TxtTocRuleViewModel } from '../../../main/ets/viewmodel/TxtTocRuleViewModel';
 import { TxtTocRule } from '../../../main/ets/model/TxtTocRule';
+import { Book } from '../../../main/ets/model/Book';
+import { TxtTocRulePreviewViewModel } from '../../../main/ets/viewmodel/TxtTocRulePreviewViewModel';
 import {
   emptyAiConfigUiState, aiConfigIntentSetDefaultModel, aiConfigEffectShowMessage
 } from '../../../main/ets/domain/contract/AiConfigContract';
@@ -213,7 +215,13 @@ import {
 } from '../../../main/ets/domain/contract/RssSourceEditContract';
 import {
   emptyTxtTocRulePreviewUiState, txtTocRulePreviewIntentToggleLayout,
-  txtTocRulePreviewEffectOpenManagePage, txtTocRulePreviewFilteredRules
+  txtTocRulePreviewEffectOpenManagePage, txtTocRulePreviewFilteredRules,
+  TocRulePreviewItem, TxtTocRulePreviewEffect, TxtTocRulePreviewUiState,
+  txtTocRulePreviewIntentSelectRule, txtTocRulePreviewIntentShowChapterList,
+  txtTocRulePreviewIntentDismissSheet, txtTocRulePreviewIntentEditRule,
+  txtTocRulePreviewIntentDismissEditDialog, txtTocRulePreviewIntentSaveRule,
+  txtTocRulePreviewIntentToggleSearch, txtTocRulePreviewIntentUpdateSearchQuery,
+  txtTocRulePreviewIntentApplyRule
 } from '../../../main/ets/domain/contract/TxtTocRulePreviewContract';
 import {
   emptyChangeChapterSourceUiState, changeChapterSourceIntentStartStopSearch,
@@ -4876,6 +4884,179 @@ export default function contractCompileTest() {
       }
       await repo.removeBatch(ctx, leftovers);
       console.info('[ContractCompile] TXT 目录规则容器护栏通过');
+    });
+
+    it('TXT 目录规则预览容器可构造且加载/扫描/搜索/编辑/应用对齐上游', 0, async () => {
+      const ctx: Context = appContext();
+      const repo = appContainer().txtTocRule;
+      const stamp: number = Date.now();
+      const seedName: string = `legado_toc_preview_${stamp}`;
+      // 一条自造规则：章节正则能命中下面造的正文三章，名字带时间戳避免与库里撞名。
+      const seedRule: TxtTocRule = {
+        id: stamp, name: seedName, chapterRule: '^第.{1,5}章',
+        volumeRule: '', serialNumber: -1, enable: true
+      };
+      await repo.save(ctx, seedRule);
+      await repo.load(ctx);
+
+      // 造一份三章的临时正文，供 worker 侧真实扫描（不走桩，验证端到端链路）。
+      const bookPath: string = `${ctx.filesDir}/legado_toc_preview_${stamp}.txt`;
+      const handle: fileIo.File = fileIo.openSync(bookPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      fileIo.writeSync(handle.fd, '第一章 起点\n正文一\n第二章 中间\n正文二\n第三章 终点\n正文三\n');
+      fileIo.closeSync(handle);
+      const book: Book = {
+        id: `preview-${stamp}`, title: '目录规则预览测试书', author: '', category: '',
+        lastChapter: '', progress: 0, isLocal: true, contentPath: bookPath, charset: 'utf-8'
+      };
+
+      // 容器：构造 → 绑定即回推一次（页面首帧就要拿到值）。
+      const vm: TxtTocRulePreviewViewModel = new TxtTocRulePreviewViewModel();
+      let sinkCalls: number = 0;
+      const effects: TxtTocRulePreviewEffect[] = [];
+      vm.bindStateSink((_state: TxtTocRulePreviewUiState): void => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: TxtTocRulePreviewEffect): void => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      // 上游 `InteractionState(isLoading = true)` 是 initialValue。
+      expect(vm.currentState().loading).assertTrue();
+      expect(vm.currentState().isGridLayout).assertTrue();
+      expect(vm.currentState().selectedRule).assertEqual('');
+
+      vm.initialize(ctx, book, '');
+      const loadedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.currentState().loading === false;
+      });
+      expect(loadedOk).assertTrue();
+      const seedPresent: boolean = vm.currentState().rules
+        .some((item: TocRulePreviewItem): boolean => item.rule.id === seedRule.id);
+      expect(seedPresent).assertTrue();
+      // 上游 `currentTocRegex ?: book?.tocUrl ?: ""`：两者都空 → 不选中任何规则。
+      expect(vm.currentState().currentRule).assertEqual('');
+      expect(vm.currentState().selectedRule).assertEqual('');
+
+      // 扫描：占位 -1 → 全部算完后 >= 0；自造规则命中三章。
+      const scannedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return vm.currentState().rules
+          .every((item: TocRulePreviewItem): boolean => item.totalCount >= 0);
+      });
+      expect(scannedOk).assertTrue();
+      const seedItems: TocRulePreviewItem[] = vm.currentState().rules
+        .filter((item: TocRulePreviewItem): boolean => item.rule.id === seedRule.id);
+      expect(seedItems.length).assertEqual(1);
+      expect(seedItems[0].totalCount).assertEqual(3);
+      expect(seedItems[0].chapterCount).assertEqual(3);
+      expect(seedItems[0].chapters.length).assertEqual(3);
+      expect(seedItems[0].chapters[0]).assertEqual('第一章');
+
+      // 布局切换：默认网格，切两次回原样。
+      vm.onIntent(txtTocRulePreviewIntentToggleLayout());
+      expect(vm.currentState().isGridLayout).assertFalse();
+      vm.onIntent(txtTocRulePreviewIntentToggleLayout());
+      expect(vm.currentState().isGridLayout).assertTrue();
+
+      // 搜索：进搜索态 → 按名字过滤到 1 条 → 退出时清空搜索词（上游 ToggleSearch 语义）。
+      vm.onIntent(txtTocRulePreviewIntentToggleSearch());
+      expect(vm.currentState().showSearch).assertTrue();
+      vm.onIntent(txtTocRulePreviewIntentUpdateSearchQuery(seedName));
+      const filtered: TocRulePreviewItem[] = txtTocRulePreviewFilteredRules(vm.currentState());
+      expect(filtered.length).assertEqual(1);
+      expect(filtered[0].rule.id).assertEqual(seedRule.id);
+      vm.onIntent(txtTocRulePreviewIntentToggleSearch());
+      expect(vm.currentState().showSearch).assertFalse();
+      expect(vm.currentState().searchQuery).assertEqual('');
+      expect(txtTocRulePreviewFilteredRules(vm.currentState()).length)
+        .assertEqual(vm.currentState().rules.length);
+
+      // 选中 + 弹章列表面板 + 关闭。
+      vm.onIntent(txtTocRulePreviewIntentSelectRule(seedRule.chapterRule));
+      expect(vm.currentState().selectedRule).assertEqual(seedRule.chapterRule);
+      vm.onIntent(txtTocRulePreviewIntentShowChapterList(seedItems[0]));
+      const openedSheet: TxtTocRulePreviewUiState = vm.currentState();
+      expect(openedSheet.activeSheet !== undefined).assertTrue();
+      if (openedSheet.activeSheet !== undefined) {
+        expect(openedSheet.activeSheet.kind).assertEqual('ChapterList');
+        expect(openedSheet.activeSheet.item !== undefined).assertTrue();
+      }
+      vm.onIntent(txtTocRulePreviewIntentDismissSheet());
+      expect(vm.currentState().activeSheet === undefined).assertTrue();
+
+      // 编辑面板：打开后与章列表面板互斥（上游 `activeSheet = null, editingRule = rule`）。
+      vm.onIntent(txtTocRulePreviewIntentEditRule(seedRule));
+      expect(vm.currentState().editingRule !== undefined).assertTrue();
+      expect(vm.currentState().activeSheet === undefined).assertTrue();
+      vm.onIntent(txtTocRulePreviewIntentDismissEditDialog());
+      expect(vm.currentState().editingRule === undefined).assertTrue();
+
+      // 保存：名称为空 → toast「输入不能为空」，面板关闭（上游 cannot_empty）。
+      const emptyNameRule: TxtTocRule = {
+        id: seedRule.id, name: '   ', chapterRule: seedRule.chapterRule,
+        volumeRule: '', serialNumber: seedRule.serialNumber, enable: true
+      };
+      vm.onIntent(txtTocRulePreviewIntentSaveRule(emptyNameRule));
+      const emptyToastOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return effects.some((effect: TxtTocRulePreviewEffect): boolean =>
+          effect.kind === 'ShowToast' && effect.textValue === '输入不能为空');
+      });
+      expect(emptyToastOk).assertTrue();
+      expect(vm.currentState().editingRule === undefined).assertTrue();
+
+      // 保存：章节正则非法 → toast「格式不正确」（上游 invalid_format）。
+      const badRegexRule: TxtTocRule = {
+        id: seedRule.id, name: seedName, chapterRule: '(',
+        volumeRule: '', serialNumber: seedRule.serialNumber, enable: true
+      };
+      vm.onIntent(txtTocRulePreviewIntentSaveRule(badRegexRule));
+      const badToastOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        return effects.some((effect: TxtTocRulePreviewEffect): boolean =>
+          effect.kind === 'ShowToast' && effect.textValue === '格式不正确');
+      });
+      expect(badToastOk).assertTrue();
+
+      // 保存：合法改名改正则 → 落库、面板切到刷新后的条目、选中项跟着换。
+      const newChapterRule: string = '^第.{1,5}[章回]';
+      const updatedRule: TxtTocRule = {
+        id: seedRule.id, name: `${seedName}_改`, chapterRule: newChapterRule,
+        volumeRule: '', serialNumber: seedRule.serialNumber, enable: true
+      };
+      vm.onIntent(txtTocRulePreviewIntentSelectRule(seedRule.chapterRule));
+      vm.onIntent(txtTocRulePreviewIntentSaveRule(updatedRule));
+      const savedOk: boolean = await waitUntil(async (): Promise<boolean> => {
+        const stored: TxtTocRule | undefined = repo.findById(seedRule.id);
+        return stored !== undefined && stored.chapterRule === newChapterRule;
+      });
+      expect(savedOk).assertTrue();
+      expect(vm.currentState().selectedRule).assertEqual(newChapterRule);
+      expect(vm.currentState().editingRule === undefined).assertTrue();
+      const sheetAfterSave: TxtTocRulePreviewUiState = vm.currentState();
+      expect(sheetAfterSave.activeSheet !== undefined).assertTrue();
+      if (sheetAfterSave.activeSheet !== undefined) {
+        expect(sheetAfterSave.activeSheet.kind).assertEqual('ChapterList');
+        expect(sheetAfterSave.activeSheet.item !== undefined).assertTrue();
+        if (sheetAfterSave.activeSheet.item !== undefined) {
+          expect(sheetAfterSave.activeSheet.item.totalCount).assertEqual(3);
+        }
+      }
+
+      // 应用规则：选中非空才发 effect（上游 `if (selectedRule.isNotBlank())`）。
+      vm.onIntent(txtTocRulePreviewIntentApplyRule());
+      expect(effects.some((effect: TxtTocRulePreviewEffect): boolean =>
+        effect.kind === 'ApplyRule' && effect.textValue === newChapterRule)).assertTrue();
+
+      // dispose 之后不再推帧。
+      const afterDispose: number = sinkCalls;
+      vm.dispose();
+      vm.onIntent(txtTocRulePreviewIntentToggleLayout());
+      expect(sinkCalls).assertEqual(afterDispose);
+
+      // 清理：只删本次造的规则与临时正文，不碰库里原有数据。
+      await repo.load(ctx);
+      await repo.removeBatch(ctx, [seedRule.id]);
+      fileIo.unlinkSync(bookPath);
+      console.info('[ContractCompile] TXT 目录规则预览容器护栏通过');
     });
 
   });
