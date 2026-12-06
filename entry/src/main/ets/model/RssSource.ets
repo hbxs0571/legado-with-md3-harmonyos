@@ -105,3 +105,60 @@ export interface RssSource {
   /** 上游 var redirectPolicy: String = "ASK_CROSS_ORIGIN"。 */
   redirectPolicy: string;
 }
+
+/**
+ * 造一个只填了 `sourceUrl` 的空壳源，其余字段取上游实体默认值。
+ *
+ * 对齐上游 `RssSortViewModel.initDataSource`（:45-50）里那一句
+ * `rssSource = RssSource(sourceUrl = src)`：库里查不到这个地址时不报错，而是造一个空壳，
+ * 这样后续 `sortUrls()` 仍能走「全空退回 `("", sourceUrl)`」的兜底，页面不会因为源缺失而空白。
+ */
+export function emptyRssSource(sourceUrl: string): RssSource {
+  return {
+    sourceUrl: sourceUrl,
+    sourceName: '',
+    sourceIcon: '',
+    sourceGroup: null,
+    sourceComment: null,
+    enabled: true,
+    variableComment: null,
+    jsLib: null,
+    enabledCookieJar: true,
+    concurrentRate: null,
+    header: null,
+    loginUrl: null,
+    loginUi: null,
+    loginCheckJs: null,
+    coverDecodeJs: null,
+    sortUrl: null,
+    singleUrl: false,
+    articleStyle: 0,
+    ruleArticles: null,
+    ruleNextPage: null,
+    ruleTitle: null,
+    rulePubDate: null,
+    ruleDescription: null,
+    ruleImage: null,
+    ruleLink: null,
+    ruleContent: null,
+    contentWhitelist: null,
+    contentBlacklist: null,
+    shouldOverrideUrlLoading: null,
+    style: null,
+    enableJs: true,
+    loadWithBaseUrl: true,
+    injectJs: null,
+    preloadJs: null,
+    startHtml: null,
+    startStyle: null,
+    startJs: null,
+    showWebLog: false,
+    lastUpdateTime: 0,
+    customOrder: 0,
+    type: 0,
+    preload: false,
+    cacheFirst: false,
+    searchUrl: null,
+    redirectPolicy: 'ASK_CROSS_ORIGIN'
+  };
+}

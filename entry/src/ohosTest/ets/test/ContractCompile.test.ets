@@ -472,6 +472,26 @@ import { ReadRecordOverviewViewModel } from '../../../main/ets/viewmodel/ReadRec
 import { CustomThemeViewModel } from '../../../main/ets/viewmodel/CustomThemeViewModel';
 import { ThemeSettingsGateway } from '../../../main/ets/domain/gateway/ThemeSettingsGateway';
 import { ThemeSettings } from '../../../main/ets/domain/model/settings/ThemeSettings';
+import {
+  emptyRssArticlesLoadState, rssArticlesCanLoadMore, rssArticlesEffectShowToast,
+  rssArticlesIntentInit, rssArticlesIntentLoadArticles, rssArticlesIntentLoadMore,
+  RssArticlesEffect, RssArticlesLoadState
+} from '../../../main/ets/domain/contract/RssArticlesContract';
+import { RssArticlesViewModel } from '../../../main/ets/viewmodel/RssArticlesViewModel';
+import { RssArticleRepository } from '../../../main/ets/data/RssArticleRepository';
+import { RssReadRecordRepository } from '../../../main/ets/data/RssReadRecordRepository';
+import { BookshelfLayoutRepository } from '../../../main/ets/data/BookshelfLayoutRepository';
+import { RssReadRecordDao } from '../../../main/ets/data/dao/RssReadRecordDao';
+import { RssSortViewModel } from '../../../main/ets/viewmodel/RssSortViewModel';
+import {
+  RssSortEffect, RssSortUiState, emptyRssSortUiState,
+  rssSortEffectRecordsLoaded, rssSortEffectShowToast,
+  rssSortIntentDeleteAllRecord, rssSortIntentInitDataSource, rssSortIntentLoadRecords,
+  rssSortIntentLoadSorts, rssSortIntentRead, rssSortIntentSwitchLayout,
+  rssSortIntentUpdateRedirectPolicy
+} from '../../../main/ets/domain/contract/RssSortContract';
+import { RssArticle } from '../../../main/ets/model/RssArticle';
+import { RssSourceRulesParser } from '../../../main/ets/bookSource/RssSourceRules';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -3200,6 +3220,270 @@ export default function contractCompileTest() {
 
       console.info('[ContractCompile] 壳层设置映射护栏通过');
     });
+
+    it('RSS 文章容器可构造且 init 幂等/翻页守卫/落库对齐上游', 0, async () => {
+      // 上游 `RssArticlesViewModel.kt`：`init` 同参不重入、异参重置分页；`loadMore` 三连守卫；
+      // `loadMoreSuccess` 首末条都在库时停止且不落库。这几条不触网，可以真断言。
+      const ctx = appContext();
+      const repository = new RssArticleRepository();
+
+      // 契约层：默认值、派生、工厂。
+      const empty = emptyRssArticlesLoadState();
+      expect(empty.isRefreshing).assertFalse();
+      expect(empty.isLoadingMore).assertFalse();
+      expect(empty.hasMore).assertTrue();
+      expect(empty.errorMessage).assertEqual('');
+      expect(rssArticlesCanLoadMore(empty)).assertTrue();
+      expect(rssArticlesCanLoadMore({ isRefreshing: true, isLoadingMore: false, hasMore: true, errorMessage: '' })).assertFalse();
+      expect(rssArticlesCanLoadMore({ isRefreshing: false, isLoadingMore: true, hasMore: true, errorMessage: '' })).assertFalse();
+      expect(rssArticlesCanLoadMore({ isRefreshing: false, isLoadingMore: false, hasMore: false, errorMessage: '' })).assertFalse();
+      expect(rssArticlesCanLoadMore({ isRefreshing: false, isLoadingMore: false, hasMore: true, errorMessage: 'x' })).assertFalse();
+      const initIntent = rssArticlesIntentInit('科技', 'https://a/tech', '安卓');
+      expect(initIntent.kind).assertEqual('Init');
+      expect(initIntent.sortName).assertEqual('科技');
+      expect(initIntent.sortUrl).assertEqual('https://a/tech');
+      expect(initIntent.searchKey).assertEqual('安卓');
+      expect(rssArticlesIntentLoadArticles().kind).assertEqual('LoadArticles');
+      expect(rssArticlesIntentLoadMore().kind).assertEqual('LoadMore');
+      expect(rssArticlesEffectShowToast('出错了').message).assertEqual('出错了');
+
+      // 容器：构造 + 首次 sink 立刻拿到默认状态。
+      const vm = new RssArticlesViewModel();
+      let observed: RssArticlesLoadState = emptyRssArticlesLoadState();
+      let sinkCalls = 0;
+      const effects: RssArticlesEffect[] = [];
+      vm.bindStateSink((state: RssArticlesLoadState) => {
+        observed = state;
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: RssArticlesEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      expect(observed.hasMore).assertTrue();
+      vm.initialize(ctx, repository);
+
+      // 同参 init 不重入：先 init 一次，再同参 init，不应再推状态。
+      vm.onIntent(rssArticlesIntentInit('科技', 'https://a/tech', '安卓'), undefined);
+      const callsAfterFirstInit = sinkCalls;
+      vm.onIntent(rssArticlesIntentInit('科技', 'https://a/tech', '安卓'), undefined);
+      expect(sinkCalls).assertEqual(callsAfterFirstInit);
+      expect(vm.currentSortName()).assertEqual('科技');
+
+      // 异参 init 重置分页并推一次状态（`hasMore` 回到 true）。
+      vm.onIntent(rssArticlesIntentInit('生活', 'https://a/life', ''), undefined);
+      expect(vm.currentSortName()).assertEqual('生活');
+      expect(observed.hasMore).assertTrue();
+      expect(observed.errorMessage).assertEqual('');
+
+      // 缺 rules 时 `LoadArticles` / `LoadMore` 静默返回：不触网、不改状态、不发 effect。
+      const callsBeforeGuard = sinkCalls;
+      vm.onIntent(rssArticlesIntentLoadArticles(), undefined);
+      vm.onIntent(rssArticlesIntentLoadMore(), undefined);
+      expect(sinkCalls).assertEqual(callsBeforeGuard);
+      expect(effects.length).assertEqual(0);
+
+      // 有 rules 但 `nextPageUrl` 为空：`loadMore` 在触网前就 return。
+      const rules = RssSourceRulesParser.parse('');
+      vm.onIntent(rssArticlesIntentLoadMore(), rules);
+      expect(effects.length).assertEqual(0);
+      expect(observed.isLoadingMore).assertFalse();
+
+      // dispose 之后 onIntent 不再产生任何推送或 effect。
+      vm.dispose();
+      const callsBeforeDispose = sinkCalls;
+      vm.onIntent(rssArticlesIntentInit('别的', '', ''), undefined);
+      expect(sinkCalls).assertEqual(callsBeforeDispose);
+      expect(effects.length).assertEqual(0);
+
+      // 仓储层：insert / findByLink / append / clearOld 与上游语义一致。
+      const origin = 'rss-test://articles/' + Date.now();
+      const first: RssArticle = {
+        origin: origin, sort: '科技', title: '第一篇', order: 100,
+        link: 'https://a/1', group: '', read: false, type: 0, durPos: 0
+      };
+      const second: RssArticle = {
+        origin: origin, sort: '科技', title: '第二篇', order: 99,
+        link: 'https://a/2', group: '', read: false, type: 0, durPos: 0
+      };
+      await repository.insert(ctx, [first, second]);
+      const found = await repository.findByLink(ctx, origin, 'https://a/1');
+      expect(found !== undefined).assertTrue();
+      expect(found?.title).assertEqual('第一篇');
+      // append 是 IGNORE：同 link 不同标题不会覆盖。
+      const overwritten: RssArticle = {
+        origin: origin, sort: '科技', title: '被覆盖', order: 98,
+        link: 'https://a/1', group: '', read: false, type: 0, durPos: 0
+      };
+      await repository.append(ctx, [overwritten]);
+      const stillFirst = await repository.findByLink(ctx, origin, 'https://a/1');
+      expect(stillFirst?.title).assertEqual('第一篇');
+      // clearOld 删的是 `order < 给定值`（上游 SQL `order < :order`）：
+      // 传 100 只留 order=100 的第一篇，order=99 的第二篇被清掉。
+      await repository.clearOld(ctx, origin, '科技', 100);
+      const remaining = await repository.listByOriginSort(ctx, origin, '科技');
+      expect(remaining.length).assertEqual(1);
+      expect(remaining[0].link).assertEqual('https://a/1');
+      await repository.deleteByOrigin(ctx, origin);
+
+      console.info('[ContractCompile] RSS 文章容器护栏通过');
+    });
+
+    it('RSS 分类容器可构造且分类解析/布局切换/阅读记录对齐上游', 0, async () => {
+      // 上游 `RssSortViewModel.kt`（145 行）：`initDataSource` 查不到源时造空壳不抛、
+      // `loadSorts` 三分支（搜索词 / 显式 sortUrl / 源的 `sortUrls()`）、`switchLayout`
+      // 0→1→2→3→0 并落库、`read` 写阅读记录、`deleteAllRecord` 清空。
+      const ctx = appContext();
+      const sourceRepository = new RssSourceRepository();
+      const articleRepository = new RssArticleRepository();
+      const recordRepository = new RssReadRecordRepository();
+      const layoutRepository = new BookshelfLayoutRepository();
+
+      // 契约层：默认值与工厂。
+      const empty = emptyRssSortUiState();
+      expect(empty.url).assertEqual('');
+      expect(empty.articleStyle).assertEqual(0);
+      expect(empty.redirectPolicy).assertEqual('ALLOW_ALL');
+      expect(empty.shouldShowExpandButton).assertFalse();
+      expect(empty.sortList.length).assertEqual(0);
+      expect(rssSortIntentInitDataSource('https://a').kind).assertEqual('InitDataSource');
+      expect(rssSortIntentInitDataSource('https://a').sourceUrl).assertEqual('https://a');
+      expect(rssSortIntentLoadSorts('', '安卓').searchKey).assertEqual('安卓');
+      expect(rssSortIntentSwitchLayout().kind).assertEqual('SwitchLayout');
+      expect(rssSortIntentRead('https://a/1', '标题').link).assertEqual('https://a/1');
+      expect(rssSortIntentRead('https://a/1', '标题').title).assertEqual('标题');
+      expect(rssSortIntentUpdateRedirectPolicy('BLOCK_ALL').redirectPolicy).assertEqual('BLOCK_ALL');
+      expect(rssSortEffectShowToast('失败').message).assertEqual('失败');
+      expect(rssSortEffectRecordsLoaded().kind).assertEqual('RecordsLoaded');
+
+      // 容器：首次 sink 立刻拿到默认状态。
+      const vm = new RssSortViewModel();
+      let observed: RssSortUiState = emptyRssSortUiState();
+      let sinkCalls = 0;
+      const effects: RssSortEffect[] = [];
+      vm.bindStateSink((state: RssSortUiState) => {
+        observed = state;
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: RssSortEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      vm.initialize(ctx, sourceRepository, articleRepository, recordRepository, layoutRepository);
+
+      // `initDataSource` 查不到源时造空壳：url 有值、sourceName 空、不抛。
+      const missingUrl = 'rss-test://missing/' + Date.now();
+      vm.onIntent(rssSortIntentInitDataSource(missingUrl));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().url.length > 0));
+      expect(vm.currentState().url).assertEqual(missingUrl);
+      expect(vm.currentState().sourceName).assertEqual('');
+      expect(vm.currentSourceUrl()).assertEqual(missingUrl);
+
+      // `loadSorts` 第三分支：源没有 sortUrl 时退回 `(空名, sourceUrl)` 一条。
+      vm.onIntent(rssSortIntentLoadSorts('', ''));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().sortList.length > 0));
+      const fallbackList = vm.currentState().sortList;
+      expect(fallbackList.length).assertEqual(1);
+      expect(fallbackList[0].url).assertEqual(missingUrl);
+
+      // 显式 sortUrl 走 `parseSortUrl`：`名::址&&名2::址2` 由 `sortUrls()` 切，
+      // 而 `parseSortUrl` 只认 JSON 或单条，这里用单条验证「原样一条」。
+      vm.onIntent(rssSortIntentLoadSorts('https://a/explicit', ''));
+      await waitUntil((): Promise<boolean> => Promise.resolve(
+        vm.currentState().sortList.length === 1
+          && vm.currentState().sortList[0].url === 'https://a/explicit'));
+      expect(vm.currentState().sortList[0].url).assertEqual('https://a/explicit');
+
+      // 搜索词分支：源没有 searchUrl 时分类列表为空。
+      vm.onIntent(rssSortIntentLoadSorts('', '安卓'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().sortList.length === 0));
+      expect(vm.currentState().sortList.length).assertEqual(0);
+
+      // `switchLayout` 需要真实源才能落库，先插一条再 init。
+      const sourceUrl = 'rss-test://layout/' + Date.now();
+      const seeded: RssSource = {
+        sourceUrl: sourceUrl,
+        sourceName: '布局测试源',
+        sourceIcon: '',
+        enabled: true,
+        singleUrl: false,
+        articleStyle: 0,
+        enableJs: true,
+        loadWithBaseUrl: true,
+        showWebLog: false,
+        lastUpdateTime: 0,
+        customOrder: 0,
+        type: 0,
+        preload: false,
+        cacheFirst: false,
+        redirectPolicy: 'ALLOW_ALL'
+      } as RssSource;
+      await RssSourceDao.deleteByUrl(ctx, sourceUrl);
+      await RssSourceDao.insert(ctx, [seeded]);
+      vm.onIntent(rssSortIntentInitDataSource(sourceUrl));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().sourceUrl === sourceUrl));
+      expect(vm.currentState().sourceName).assertEqual('布局测试源');
+      expect(vm.currentState().articleStyle).assertEqual(0);
+
+      // 0 → 1 → 2 → 3 → 0，每次都要真的写回库（上游 `rssRepository.updateSources`）。
+      const expectStyles: number[] = [1, 2, 3, 0];
+      for (let index = 0; index < expectStyles.length; index++) {
+        vm.onIntent(rssSortIntentSwitchLayout());
+        const want = expectStyles[index];
+        await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().articleStyle === want));
+        expect(vm.currentState().articleStyle).assertEqual(want);
+        const stored = await RssSourceDao.getByKey(ctx, sourceUrl);
+        expect(stored !== undefined).assertTrue();
+        expect(stored?.articleStyle).assertEqual(want);
+      }
+
+      // 重定向策略落库。
+      vm.onIntent(rssSortIntentUpdateRedirectPolicy('BLOCK_ALL'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().redirectPolicy === 'BLOCK_ALL'));
+      expect(vm.currentState().redirectPolicy).assertEqual('BLOCK_ALL');
+      const policyStored = await RssSourceDao.getByKey(ctx, sourceUrl);
+      expect(policyStored?.redirectPolicy).assertEqual('BLOCK_ALL');
+
+      // 阅读记录：上游 `read(rssArticle)` 只做 `readRecordRepository.insert(...)`，
+      // 不碰 ViewModel 里的记录列表（列表由 `onReadRecord` 现查现取）。
+      // 所以这里先断言落库，再 `loadRecords` 让它从库读回并推 `RecordsLoaded`。
+      await RssReadRecordDao.deleteAllRecord(ctx);
+      vm.onIntent(rssSortIntentRead('https://a/read-1', '读过的标题'));
+      // `read` 走容器的串行 taskChain，`onIntent` 返回时还没写完；
+      // 用「库里出现这条」当条件，而不是空等一拍。
+      await waitUntil(async (): Promise<boolean> => {
+        const rows = await RssReadRecordDao.getRecords(ctx);
+        return rows.length > 0;
+      });
+      const storedRecords = await RssReadRecordDao.getRecords(ctx);
+      expect(storedRecords.length).assertEqual(1);
+      expect(storedRecords[0].record).assertEqual('https://a/read-1');
+      expect(storedRecords[0].title).assertEqual('读过的标题');
+      expect(vm.currentRecords().length).assertEqual(0);
+      vm.onIntent(rssSortIntentLoadRecords());
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length > 0));
+      expect(effects[effects.length - 1].kind).assertEqual('RecordsLoaded');
+      expect(vm.currentRecords().length).assertEqual(1);
+      expect(vm.currentRecords()[0].record).assertEqual('https://a/read-1');
+      vm.onIntent(rssSortIntentDeleteAllRecord());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentRecords().length === 0));
+      expect(vm.currentRecords().length).assertEqual(0);
+      const afterClear = await RssReadRecordDao.getRecords(ctx);
+      expect(afterClear.length).assertEqual(0);
+
+      // dispose 之后不再推送。
+      vm.dispose();
+      const callsBeforeDispose = sinkCalls;
+      vm.onIntent(rssSortIntentSwitchLayout());
+      expect(sinkCalls).assertEqual(callsBeforeDispose);
+
+      // 清场。
+      await RssSourceDao.deleteByUrl(ctx, sourceUrl);
+      await RssReadRecordDao.deleteAllRecord(ctx);
+
+      console.info('[ContractCompile] RSS 分类容器护栏通过');
+    });
+
   });
 }
 

@@ -107,6 +107,90 @@ export class RssSourceRepository {
   }
 
   /**
+   * 按主键取单条；对齐上游 `RssRepository.getByKey(sourceUrl)`。
+   *
+   * 走 DAO 而不是缓存：上游这里也是直接打库（`dao.getByKey`），因为缓存只在 `load()` 之后
+   * 非空，而文章列表页可能在 `load()` 之前就进来看源。
+   */
+  async getByKey(context: Context, sourceUrl: string): Promise<RssSource | undefined> {
+    const rule = await RssSourceDao.getByKey(context, sourceUrl);
+    return rule === undefined ? undefined : this.copyRule(rule);
+  }
+
+  /**
+   * 覆盖写若干条；对齐上游 `RssRepository.updateSources(vararg sources)`。
+   *
+   * 与 `save()` 的区别：`save` 是整表重写（先 DELETE 再 INSERT），用于导入/备份；
+   * 这里只 UPDATE 传入行，不增不删——上游 `@Update` 的语义就是这样。
+   */
+  async updateSources(context: Context, sources: RssSource[]): Promise<void> {
+    if (sources.length === 0) {
+      return;
+    }
+    const rows = this.copyRules(sources);
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      try {
+        await RssSourceDao.update(context, rows);
+      } catch (error) {
+        // ArkTS 限制：catch 到的值类型不确定，不能直接 throw（arkts-limited-throw）。
+        throw new Error(`RSS 订阅源更新失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      const next = this.copyRules(this.cachedRules);
+      rows.forEach((row: RssSource) => {
+        const index = next.findIndex((item: RssSource) => item.sourceUrl === row.sourceUrl);
+        if (index >= 0) {
+          next[index] = row;
+        } else {
+          next.push(row);
+        }
+      });
+      this.cachedRules = next;
+    });
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    await operation;
+  }
+
+  /** 只改重定向策略一列；对齐上游 `RssRepository.updateRedirectPolicy(sourceUrl, policy)`。 */
+  async updateRedirectPolicy(context: Context, sourceUrl: string, redirectPolicy: string): Promise<void> {
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      try {
+        await RssSourceDao.updateRedirectPolicy(context, sourceUrl, redirectPolicy);
+      } catch (error) {
+        throw new Error(`RSS 订阅源重定向策略更新失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      const next = this.copyRules(this.cachedRules);
+      next.forEach((item: RssSource) => {
+        if (item.sourceUrl === sourceUrl) {
+          item.redirectPolicy = redirectPolicy;
+        }
+      });
+      this.cachedRules = next;
+    });
+    this.saveQueue = operation.then((): void => {}, (_error: Error): void => {});
+    await operation;
+  }
+
+  /**
+   * 置顶若干条；对齐上游 `RssRepository.topSources(vararg sources)`：
+   * 取当前最小 order 再减一，按 `customOrder` 升序依次赋值 `minOrder - index`。
+   */
+  async topSources(context: Context, sources: RssSource[]): Promise<void> {
+    if (sources.length === 0) {
+      return;
+    }
+    const minOrder = await RssSourceDao.minOrder(context);
+    const sorted = sources.slice().sort((left: RssSource, right: RssSource) =>
+      left.customOrder - right.customOrder);
+    const updates: RssSource[] = [];
+    for (let index = 0; index < sorted.length; index++) {
+      const row = this.copyRule(sorted[index]);
+      row.customOrder = minOrder - 1 - index;
+      updates.push(row);
+    }
+    await this.updateSources(context, updates);
+  }
+
+  /**
    * 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。
    * 批1 结构对齐后是上游 45 列，逐字段复制必须写全，漏一个会在写回时被写成列默认值。
    */

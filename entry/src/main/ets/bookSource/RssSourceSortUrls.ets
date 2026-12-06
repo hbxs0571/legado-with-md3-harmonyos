@@ -81,6 +81,30 @@ export class RssSourceSortUrls {
     return pairs;
   }
 
+  /**
+   * 删掉这个源的分类缓存键。对齐上游 `RssSource.removeSortCache()`（`RssSourceExtensions.kt:52-56`）：
+   * 上游 `aCache.remove(getSortUrlsKey())`，键同样是 `md5(sourceUrl + sortUrl)`。
+   *
+   * 只有 `sortUrl` 是脚本时才有缓存键；普通字符串不写缓存，这里也就无事可做
+   * （上游同样是删一个不存在的键，无害）。
+   */
+  static async removeCache(context: common.Context, rules: RssSourceRules): Promise<void> {
+    const raw = rules.sortUrl ?? '';
+    const lower = raw.toLowerCase();
+    if (!lower.startsWith('<js>') && !lower.startsWith('@js:')) {
+      return;
+    }
+    const cacheKey = md5Hex32(rules.sourceUrl + raw);
+    try {
+      const store = await preferences.getPreferences(context, SORT_URL_CACHE_STORE);
+      store.deleteSync(cacheKey);
+      await store.flush();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      AppLog.put(`RSS 分类缓存删除失败\n${message}`);
+    }
+  }
+
   /** 跑分类脚本。上游 `evalJS(jsStr).toString()`；本地走引擎的裸脚本入口（同步）。 */
   private static evalScript(rules: RssSourceRules, script: string): string {
     if (script.trim().length === 0) {

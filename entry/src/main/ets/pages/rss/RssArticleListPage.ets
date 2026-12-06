@@ -25,11 +25,37 @@ import { RssSource } from '../../model/RssSource';
 import { RssArticleRepository } from '../../data/RssArticleRepository';
 import { RssReadRecordRepository } from '../../data/RssReadRecordRepository';
 import { RssSourceRepository } from '../../data/RssSourceRepository';
-import { RssService, RssArticlesResult } from '../../bookSource/RssService';
 import { RssSortItem, RssSortParser } from '../../bookSource/RssSortParser';
 import { RssSourceRules, RssSourceRulesParser } from '../../bookSource/RssSourceRules';
 import { AppLog } from '../../lib/AppLog';
 import { appContainer } from '../../di/AppContainer';
+import {
+  RssArticlesEffect,
+  RssArticlesLoadState,
+  emptyRssArticlesLoadState,
+  rssArticlesIntentInit,
+  rssArticlesIntentLoadArticles,
+  rssArticlesIntentLoadMore
+} from '../../domain/contract/RssArticlesContract';
+import { RssArticlesLoadStateModel, RssArticlesViewModel } from '../../viewmodel/RssArticlesViewModel';
+import {
+  RssSortEffect,
+  RssSortUiState,
+  emptyRssSortUiState,
+  rssSortIntentClearArticles,
+  rssSortIntentClearSortCache,
+  rssSortIntentDeleteAllRecord,
+  rssSortIntentInitDataSource,
+  rssSortIntentLoadRecords,
+  rssSortIntentLoadSorts,
+  rssSortIntentRead,
+  rssSortIntentRefreshSettings,
+  rssSortIntentSetSourceVariable,
+  rssSortIntentSwitchLayout,
+  rssSortIntentUpdateRedirectPolicy
+} from '../../domain/contract/RssSortContract';
+import { RssSortUiStateModel, RssSortViewModel } from '../../viewmodel/RssSortViewModel';
+import { RSS_REDIRECT_POLICIES, RssRedirectPolicy, rssRedirectPolicyTitle } from '../../bookSource/RssRedirectPolicy';
 
 /** 卡片圆角；上游 `GlassCard(cornerRadius = 12.dp)`。 */
 const ARTICLE_CARD_RADIUS: number = 12;
@@ -81,219 +107,258 @@ export struct RssArticleListPage {
   /** 打开阅读页：标题 / 源地址 / 文章链接 / 直开地址（openUrl）。 */
   onOpenRead: (title: string, origin: string, link: string, openUrl: string) => void =
     (_title: string, _origin: string, _link: string, _openUrl: string) => {};
+  /**
+   * 提交搜索词（上游 `onSearch(normalized)`，由 `RssSortRouteScreen` 接到 `MainNavGraph` 的
+   * `onNavigateToRoute(MainRouteRssSort(sourceUrl, searchKey = key))`）。
+   */
+  onSearch: (searchKey: string) => void = (_searchKey: string) => {};
 
-  @State private rules: RssSourceRules = RssSourceRulesParser.parse('');
-  @State private sourceName: string = '';
-  @State private sorts: RssSortItem[] = [];
+  /** 源状态由容器持有（上游 `RssSortViewModel`）；这里只是镜像。 */
+  @State private sortState: RssSortUiStateModel = new RssSortUiStateModel(emptyRssSortUiState());
   @State private selectedSort: number = 0;
   @State private articles: RssArticle[] = [];
-  @State private isRefreshing: boolean = true;
-  @State private isLoadingMore: boolean = false;
-  @State private hasMore: boolean = true;
-  @State private errorMessage: string = '';
+  /** 加载状态由容器持有（上游 `viewModel.loadState`）；这里只是镜像。 */
+  @State private loadState: RssArticlesLoadStateModel = new RssArticlesLoadStateModel();
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
   @State private showRecordSheet: boolean = false;
   @State private showMenu: boolean = false;
+  /** 上游 `showRedirectMenu`：重定向策略二级菜单。 */
+  @State private showRedirectMenu: boolean = false;
+  /** 上游 `showSearchSheet`。 */
+  @State private showSearchSheet: boolean = false;
+  /** 上游 `showGroupMenu`：分类折叠菜单（`shouldShowExpandButton` 为真时才有按钮）。 */
+  @State private showGroupMenu: boolean = false;
+  /** 上游 `sourceVariableSheet` 非空即弹源变量编辑面板。 */
+  @State private showVariableSheet: boolean = false;
+  /** 上游 `searchQuery`。 */
+  @State private searchQuery: string = '';
+  /** 源变量编辑框的当前值。 */
+  @State private variableValue: string = '';
   @State private records: RssReadRecord[] = [];
 
   private scroller: Scroller = new Scroller();
-  private nextPageUrl: string = '';
-  private page: number = 1;
-  /** 本轮插入的起始 order（上游 `order = System.currentTimeMillis()`，逐条 `order--`）。 */
-  private order: number = 0;
+  /** 文章加载容器（对齐上游 `RssArticlesViewModel`）。 */
+  private model: RssArticlesViewModel | undefined = undefined;
+  /** 源与分类容器（对齐上游 `RssSortViewModel`）。 */
+  private sortModel: RssSortViewModel | undefined = undefined;
+  /**
+   * 当前源规则。
+   *
+   * 上游页面直接读 `viewModel.rssSource` 实体；本地容器持有实体、页面要的是规则投影，
+   * 所以容器算一次、页面存一份，`refresh` / `loadMore` / `layoutMode` 都用它。
+   */
+  private rules: RssSourceRules = RssSourceRulesParser.parse('');
 
   aboutToAppear(): void {
+    this.bindModel();
+    this.bindSortModel();
     this.loadSource();
   }
 
   onPageShow(): void {
     // 从阅读页返回时文章已标记已读，重读一次列表让「已读」态生效（上游靠 Flow 自动刷新）。
     this.reloadArticlesFromDb();
+    // 上游 `DisposableEffect` 的 `ON_RESUME → reloadSourceState()`：书架设置可能变过。
+    this.sortModel?.onIntent(rssSortIntentRefreshSettings());
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.dispose();
+    }
+    this.model = undefined;
+    const sortModel = this.sortModel;
+    if (sortModel !== undefined) {
+      sortModel.dispose();
+    }
+    this.sortModel = undefined;
+  }
+
+  /**
+   * 建源容器并绑两个 sink。
+   *
+   * 状态 sink 里把 `sortList` 灌进页面、把规则投影缓存下来 —— 上游这些值都是页面在
+   * `reloadSourceState()` 里一次性从 ViewModel 读出来存进 `remember` 的，等价。
+   */
+  private bindSortModel(): void {
+    if (this.sortModel !== undefined) {
+      return;
+    }
+    const model = new RssSortViewModel();
+    const context = this.ctx();
+    if (context !== undefined) {
+      model.initialize(
+        context,
+        appContainer().rssSource,
+        appContainer().rssArticle,
+        appContainer().rssReadRecord,
+        appContainer().bookshelfLayout
+      );
+    }
+    model.bindStateSink((state: RssSortUiState) => {
+      this.sortState = new RssSortUiStateModel(state);
+      const nextRules = model.currentRules();
+      if (nextRules !== undefined) {
+        this.rules = nextRules;
+      }
+    });
+    model.bindEffectSink((effect: RssSortEffect) => {
+      this.onSortEffect(effect);
+    });
+    this.sortModel = model;
+  }
+
+  /** 源容器 Effect：`ShowToast` 直接弹，`RecordsLoaded` 打开阅读记录面板。 */
+  private onSortEffect(effect: RssSortEffect): void {
+    if (effect.kind === 'ShowToast' && effect.message.length > 0) {
+      this.getUIContext().getPromptAction().showToast({ message: effect.message });
+      return;
+    }
+    if (effect.kind === 'RecordsLoaded') {
+      const model = this.sortModel;
+      if (model === undefined) {
+        return;
+      }
+      this.records = model.currentRecords();
+      this.showRecordSheet = true;
+    }
+  }
+
+  /**
+   * 建容器并绑两个 sink。
+   *
+   * 状态 sink 里只镜像 `loadState`，不碰文章数组 —— 文章由 `reloadArticlesFromDb` 回读，
+   * 与上游「ViewModel 管加载状态、页面收 DAO Flow」的分工一致。
+   */
+  private bindModel(): void {
+    if (this.model !== undefined) {
+      return;
+    }
+    const model = new RssArticlesViewModel();
+    const context = this.ctx();
+    if (context !== undefined) {
+      model.initialize(context, appContainer().rssArticle);
+    }
+    model.bindStateSink((state: RssArticlesLoadState) => {
+      // 上游 `RssArticlesPage` 的文章数组来自 `rssArticleDao.flowByOriginSort`，
+      // 容器只管加载状态；本地没有 Flow，所以在「一次抓取结束」这一刻回读数据库，
+      // 等价于上游收到落库后的那次推送。首屏与翻页分别看 isRefreshing / isLoadingMore
+      // 的 true→false 边沿，两者都覆盖。
+      const wasRefreshing: boolean = this.loadState.isRefreshing;
+      const wasLoadingMore: boolean = this.loadState.isLoadingMore;
+      this.loadState = new RssArticlesLoadStateModel(state);
+      if ((wasRefreshing && !state.isRefreshing) || (wasLoadingMore && !state.isLoadingMore)) {
+        this.reloadArticlesFromDb();
+      }
+    });
+    model.bindEffectSink((effect: RssArticlesEffect) => {
+      this.onLoadEffect(effect);
+    });
+    this.model = model;
+  }
+
+  /** 容器 Effect：上游 `LaunchedEffect(loadState.errorMessage) { toastOnUi(...) }`。 */
+  private onLoadEffect(effect: RssArticlesEffect): void {
+    if (effect.kind === 'ShowToast' && effect.message.length > 0) {
+      this.getUIContext().getPromptAction().showToast({ message: effect.message });
+    }
   }
 
   private ctx(): Context | undefined {
     return this.getUIContext().getHostContext() ?? undefined;
   }
 
-  /** 读源规则 + 计算分类列表；对齐上游 `RssSortRouteScreen.reloadSourceState`。 */
+  /**
+   * 读源 + 算分类；对齐上游 `RssSortRouteScreen.reloadSourceState`。
+   *
+   * 上游这一段是 `initDataSource(sourceUrl)` → `loadSorts(initialSortUrl, initialSearchKey)`
+   * → `articleStyle` / `title` / `redirectPolicy` 一起回填。本地容器同样两步走：
+   * 先发 `InitDataSource` 让它查源（查不到会造空壳，不报错），再发 `LoadSorts`
+   * ——后者在 `sortUrl` 为空时走源的 `sortUrls()`，那条链路含 `@js:` 求值与 `&&` 切分，
+   * 是分类 tab 能出来的关键。两个 Intent 走同一个 `taskChain`，顺序有保证。
+   */
   private loadSource(): void {
-    const context = this.ctx();
-    if (context === undefined || this.sourceUrl.length === 0) {
-      this.isRefreshing = false;
+    const model = this.sortModel;
+    if (model === undefined || this.sourceUrl.length === 0) {
       return;
     }
-    appContainer().rssSource.load(context)
-      .then(() => {
-        const all: RssSource[] = appContainer().rssSource.getAll();
-        let found: RssSource | undefined = undefined;
-        for (let index = 0; index < all.length; index++) {
-          if (all[index].sourceUrl === this.sourceUrl) {
-            found = all[index];
-            break;
-          }
+    // 搜索模式下标题用搜索词（上游 `screenTitle = initialSearchKey ?: sourceName`）。
+    this.searchQuery = this.searchKey;
+    model.onIntent(rssSortIntentInitDataSource(this.sourceUrl));
+    model.onIntent(rssSortIntentLoadSorts(this.initialSortUrl, this.searchKey));
+    // 两个 Intent 都排在 taskChain 上，等它们跑完再决定初始分类与首屏加载。
+    this.waitSourceReady(0);
+  }
+
+  /**
+   * 等源与分类都就绪后再定初始分类并加载首屏。
+   *
+   * 容器是串行队列，`LoadSorts` 完成后 `sortState.sortList` 才有值；这里用轮询而不是
+   * 回调，是因为 `bindStateSink` 每次 mutate 都会触发，无法区分是哪一步完成的。
+   * 轮询上限 50 次 × 40ms = 2s，超时也照样走一次 `refresh()`（空列表会显示空态）。
+   */
+  private waitSourceReady(attempt: number): void {
+    const sorts = this.sortState.sortList;
+    const ready = this.sortState.url.length > 0;
+    if (!ready && attempt < 50) {
+      setTimeout(() => this.waitSourceReady(attempt + 1), 40);
+      return;
+    }
+    // 初始分类：上游 `initialPage = sortList.indexOfFirst { it.second == preferredSortUrl }`。
+    let initialPage: number = 0;
+    if (this.initialSortUrl.length > 0) {
+      for (let index = 0; index < sorts.length; index++) {
+        if (sorts[index].url === this.initialSortUrl) {
+          initialPage = index;
+          break;
         }
-        const rules = found === undefined
-          ? RssSourceRulesParser.parse('')
-          : RssSourceRulesParser.fromSource(found);
-        this.rules = rules;
-        // 搜索模式下标题用搜索词（上游 `screenTitle = initialSearchKey ?: sourceName`）。
-        this.sourceName = this.searchKey.length > 0
-          ? this.searchKey
-          : (rules.sourceName.length > 0 ? rules.sourceName : this.sourceUrl);
-        this.sorts = RssSortParser.loadSorts(rules, this.initialSortUrl, this.searchKey);
-        // 初始分类：上游 `initialPage = sortList.indexOfFirst { it.second == preferredSortUrl }`。
-        let initialPage: number = 0;
-        if (this.initialSortUrl.length > 0) {
-          for (let index = 0; index < this.sorts.length; index++) {
-            if (this.sorts[index].url === this.initialSortUrl) {
-              initialPage = index;
-              break;
-            }
-          }
-        }
-        this.selectedSort = initialPage;
-        this.refresh();
-      })
-      .catch((error: Error) => {
-        this.isRefreshing = false;
-        this.errorMessage = error.message;
-      });
+      }
+    }
+    this.selectedSort = initialPage;
+    this.refresh();
   }
 
   /** 当前分类。 */
   private currentSort(): RssSortItem | undefined {
-    if (this.selectedSort < 0 || this.selectedSort >= this.sorts.length) {
+    const sorts = this.sortState.sortList;
+    if (this.selectedSort < 0 || this.selectedSort >= sorts.length) {
       return undefined;
     }
-    return this.sorts[this.selectedSort];
+    return sorts[this.selectedSort];
   }
 
-  /** 对齐上游 `loadArticles`：重置分页、拉第一页、落库。 */
+  /**
+   * 对齐上游 `loadArticles`：把分页游标与抓取落库全交给容器。
+   *
+   * 页面这边只做两件上游也由页面做的事：`init` 告诉容器「当前分类是谁」，
+   * 抓完回读一次数据库（上游是 DAO Flow 自动推，本地手动回读）。
+   */
   private refresh(): void {
     const sort = this.currentSort();
-    console.info(`[RssPage] refresh sorts=${this.sorts.length} selected=${this.selectedSort} sortUrl=${sort === undefined ? 'undefined' : sort.url} ruleNextPage=${this.rules.ruleNextPage ?? ''}`);
     if (sort === undefined) {
-      this.isRefreshing = false;
       this.articles = [];
-      this.hasMore = false;
       return;
     }
-    this.isRefreshing = true;
-    this.isLoadingMore = false;
-    this.errorMessage = '';
-    this.hasMore = true;
-    this.page = 1;
-    this.nextPageUrl = '';
-    this.order = Date.now();
-    RssService.getArticles(this.sortTitleOf(sort), sort.url, this.rules, 1, this.searchKey)
-      .then((result: RssArticlesResult) => {
-        console.info(`[RssPage] got articles=${result.articles.length} next=${result.nextPageUrl}`);
-        this.nextPageUrl = result.nextPageUrl;
-        const stamped = this.stampOrder(result.articles);
-        this.persistArticles(stamped, true);
-        // 上游：`hasMore = articles.isNotEmpty() && ruleNextPage 非空`
-        const ruleNextPage = this.rules.ruleNextPage ?? '';
-        this.hasMore = result.articles.length > 0 && ruleNextPage.length > 0;
-        this.isRefreshing = false;
-        this.reloadArticlesFromDb();
-      })
-      .catch((error: Error) => {
-        console.error(`[RssPage] getArticles failed: ${error.message}`);
-        AppLog.put('RSS 获取文章失败', error);
-        this.errorMessage = error.message;
-        this.isRefreshing = false;
-        this.reloadArticlesFromDb();
-      });
-  }
-
-  /** 对齐上游 `loadMore` / `loadMoreSuccess`。 */
-  private loadMore(): void {
-    if (this.isRefreshing || this.isLoadingMore || !this.hasMore) {
-      return;
-    }
-    if (this.nextPageUrl.length === 0) {
-      return;
-    }
-    const sort = this.currentSort();
-    if (sort === undefined) {
-      return;
-    }
-    this.isLoadingMore = true;
-    this.page = this.page + 1;
-    RssService.getArticles(this.sortTitleOf(sort), this.nextPageUrl, this.rules, this.page, this.searchKey)
-      .then((result: RssArticlesResult) => {
-        if (result.articles.length === 0) {
-          this.hasMore = false;
-          this.isLoadingMore = false;
-          return;
-        }
-        // 上游 `loadMoreSuccess`：首末两条都已在库时停止翻页（防止源无视页码返回同一页）。
-        this.nextPageUrl = result.nextPageUrl;
-        const stamped = this.stampOrder(result.articles);
-        this.persistArticles(stamped, false);
-        this.hasMore = result.nextPageUrl.length > 0;
-        this.isLoadingMore = false;
-        this.reloadArticlesFromDb();
-      })
-      .catch((error: Error) => {
-        AppLog.put('RSS 加载更多失败', error);
-        this.errorMessage = error.message;
-        this.isLoadingMore = false;
-      });
-  }
-
-  /** 给新抓到的文章按上游节奏赋 `order`（递减，保证越新的越靠前）。 */
-  private stampOrder(articles: RssArticle[]): RssArticle[] {
-    const stamped: RssArticle[] = [];
-    for (let index = 0; index < articles.length; index++) {
-      const source = articles[index];
-      const copy: RssArticle = {
-        origin: source.origin,
-        link: source.link,
-        sort: source.sort,
-        title: source.title,
-        order: this.order,
-        group: source.group,
-        read: source.read,
-        type: source.type,
-        durPos: source.durPos
-      };
-      if (source.pubDate !== undefined) { copy.pubDate = source.pubDate; }
-      if (source.description !== undefined) { copy.description = source.description; }
-      if (source.content !== undefined) { copy.content = source.content; }
-      if (source.image !== undefined) { copy.image = source.image; }
-      if (source.variable !== undefined) { copy.variable = source.variable; }
-      this.order = this.order - 1;
-      stamped.push(copy);
-    }
-    return stamped;
-  }
-
-  /** 落库。首屏用 REPLACE（覆盖同主键），翻页用 IGNORE（已存在的不重复插入）。 */
-  private persistArticles(articles: RssArticle[], replace: boolean): void {
-    const context = this.ctx();
-    if (context === undefined || articles.length === 0) {
-      return;
-    }
-    const sort = this.currentSort();
-    if (sort === undefined) {
+    const model = this.model;
+    if (model === undefined) {
       return;
     }
     const sortName = this.sortTitleOf(sort);
-    const task = replace
-      ? appContainer().rssArticle.insert(context, articles)
-      : appContainer().rssArticle.append(context, articles);
-    task.then(() => {
-      // 上游：`ruleNextPage` 非空时清理旧数据，避免无限累积。
-      const ruleNextPage = this.rules.ruleNextPage ?? '';
-      if (replace && ruleNextPage.length > 0) {
-        return appContainer().rssArticle.clearOld(context, this.sourceUrl, sortName, this.order);
-      }
-      return undefined;
-    }).catch((error: Error) => {
-      AppLog.put('RSS 文章落库失败', error);
-    });
+    // 上游 `viewModel.init(sortName, sortUrl, searchKey)`（同参短路）。
+    model.onIntent(rssArticlesIntentInit(sortName, sort.url, this.searchKey), undefined);
+    model.onIntent(rssArticlesIntentLoadArticles(), this.rules);
+    this.reloadArticlesFromDb();
+  }
+
+  /** 对齐上游 `loadMore`；守卫与 `shouldStop` 都在容器里。 */
+  private loadMore(): void {
+    const model = this.model;
+    if (model === undefined) {
+      return;
+    }
+    model.onIntent(rssArticlesIntentLoadMore(), this.rules);
   }
 
   /** 从库读回当前分类的文章（带 read 标记），对齐上游 `flowByOriginSort`。 */
@@ -348,53 +413,40 @@ export struct RssArticleListPage {
 
   /** 打开阅读页并记阅读记录（对齐上游 `viewModel.read(article)` + `onOpenRead`）。 */
   private openRead(article: RssArticle): void {
-    const context = this.ctx();
-    if (context !== undefined) {
-      // 上游 `RssSortViewModel.read(article)`：`RssReadRecord(record = link, title = title, readTime = now)`。
-      const record: RssReadRecord = {
-        record: article.link,
-        read: true,
-        origin: article.origin,
-        sort: article.sort,
-        type: article.type,
-        durPos: article.durPos,
-        readTime: Date.now()
-      };
-      record.title = article.title;
-      if (article.image !== undefined && article.image !== null) { record.image = article.image; }
-      if (article.pubDate !== undefined && article.pubDate !== null) { record.pubDate = article.pubDate; }
-      appContainer().rssReadRecord.insertRecord(context, record)
-        .catch((error: Error) => AppLog.put('RSS 阅读记录写入失败', error));
-    }
+    // 上游 `RssSortViewModel.read(rssArticle)`：写一条 `RssReadRecord(record=link, title, readTime=now)`。
+    this.sortModel?.onIntent(rssSortIntentRead(article.link, article.title));
     this.onOpenRead(article.title, article.origin, article.link, '');
   }
 
+  /** 上游 `onReadRecord`：先 await 取记录，再由 Effect `RecordsLoaded` 打开面板。 */
   private loadRecords(): void {
-    const context = this.ctx();
-    if (context === undefined) {
-      return;
-    }
-    appContainer().rssReadRecord.getRecords(context)
-      .then((rows: RssReadRecord[]) => { this.records = rows; })
-      .catch((error: Error) => AppLog.put('RSS 阅读记录读取失败', error));
+    this.sortModel?.onIntent(rssSortIntentLoadRecords());
   }
 
+  /** 上游 `onClearReadRecord`：清空记录并把面板里的列表清掉。 */
   private clearRecords(): void {
-    const context = this.ctx();
-    if (context === undefined) {
-      return;
-    }
-    appContainer().rssReadRecord.deleteAllRecord(context)
-      .then(() => { this.records = []; })
-      .catch((error: Error) => AppLog.put('RSS 阅读记录清空失败', error));
+    this.records = [];
+    this.sortModel?.onIntent(rssSortIntentDeleteAllRecord());
   }
 
   private layoutMode(): number {
-    const style = this.rules.articleStyle;
+    const style = this.sortState.articleStyle;
     if (style === 1) { return LAYOUT_LARGE_CARD; }
     if (style === 2) { return LAYOUT_GRID_CARD; }
     if (style === 3) { return LAYOUT_WATERFALL; }
     return LAYOUT_LIST;
+  }
+
+  /** 标题：搜索模式下用搜索词，否则源名，都没有时退回源地址（上游 `screenTitle`）。 */
+  private screenTitle(): string {
+    if (this.searchKey.length > 0) {
+      return this.searchKey;
+    }
+    const name = this.sortState.sourceName;
+    if (name.length > 0) {
+      return name;
+    }
+    return this.sourceUrl.length > 0 ? this.sourceUrl : '订阅';
   }
 
   @Builder
@@ -404,13 +456,13 @@ export struct RssArticleListPage {
 
   @Builder
   topActions() {
-    if ((this.rules.searchUrl ?? '').length > 0) {
+    if (this.sortState.hasSearch) {
       TopBarButton({
         icon: 'search',
         accessibilityLabel: '搜索',
         onSelect: () => {
-          // 上游 `onSearch(normalized)` 打开搜索 sheet；本地搜索入口在列表页顶部，
-          // 这里直接提示由上层路由处理（搜索词通过路由参数传入）。
+          // 上游 `onClick = { showSearchSheet = true }`。
+          this.showSearchSheet = true;
         }
       })
     }
@@ -421,28 +473,48 @@ export struct RssArticleListPage {
     })
   }
 
-  /** 分类 tab 行；上游 `AppTabRow(tabTitles, selectedTabIndex, onTabSelected)`。 */
+  /**
+   * 分类 tab 行；上游 `AppTabRow(tabTitles, selectedTabIndex, onTabSelected)` +
+   * 右侧「分类管理」按钮（`shouldShowExpandButton` 为真时）。
+   */
   @Builder
   sortTabs() {
-    Scroll() {
-      Row({ space: SPACE_8 }) {
-        ForEach(this.sorts, (item: RssSortItem, index: number) => {
-          Text(this.sortTitleOf(item))
-            .fontSize(LABEL_MEDIUM)
-            .fontColor(index === this.selectedSort ? this.themeColorAccent : this.themeColorOnSurfaceVariant)
-            .padding({ left: SPACE_12, right: SPACE_12, top: SPACE_8, bottom: SPACE_8 })
-            .borderRadius(16)
-            .backgroundColor(index === this.selectedSort
-              ? this.themeColorSurfaceContainerLow
-              : Color.Transparent)
-            .onClick(() => this.switchSort(index))
-        }, (item: RssSortItem) => `${item.title}\u0000${item.url}`)
+    Row() {
+      Scroll() {
+        Row({ space: SPACE_8 }) {
+          ForEach(this.sortState.sortList, (item: RssSortItem, index: number) => {
+            Text(this.sortTitleOf(item))
+              .fontSize(LABEL_MEDIUM)
+              .fontColor(index === this.selectedSort ? this.themeColorAccent : this.themeColorOnSurfaceVariant)
+              .padding({ left: SPACE_12, right: SPACE_12, top: SPACE_8, bottom: SPACE_8 })
+              .borderRadius(16)
+              .backgroundColor(index === this.selectedSort
+                ? this.themeColorSurfaceContainerLow
+                : Color.Transparent)
+              .onClick(() => this.switchSort(index))
+          }, (item: RssSortItem) => `${item.title}\u0000${item.url}`)
+        }
+        .padding({ left: SPACE_16, right: SPACE_16 })
       }
-      .padding({ left: SPACE_16, right: SPACE_16 })
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .layoutWeight(1)
+
+      if (this.sortState.shouldShowExpandButton) {
+        Row() {
+          AppGlyph({ name: 'menu', glyphSize: 18, tint: this.themeColorOnSurfaceVariant })
+        }
+        .width(32)
+        .height(32)
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(16)
+        .backgroundColor(this.showGroupMenu ? this.themeColorSurfaceContainerLow : Color.Transparent)
+        .accessibilityText('分类管理')
+        .onClick(() => { this.showGroupMenu = !this.showGroupMenu; })
+      }
     }
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off)
     .width('100%')
+    .alignItems(VerticalAlign.Center)
   }
 
   /** 文章封面：有图才渲染，无图时列表布局不占位（上游 `showPlaceholder=false`）。 */
@@ -610,14 +682,14 @@ export struct RssArticleListPage {
   @Builder
   listFooter() {
     Column() {
-      if (this.isLoadingMore) {
+      if (this.loadState.isLoadingMore) {
         Row({ space: SPACE_8 }) {
           LoadingProgress().width(20).height(20).color(this.themeColorAccent)
           Text('加载中…').fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         }
-      } else if (this.errorMessage.length > 0) {
+      } else if (this.loadState.errorMessage.length > 0) {
         Column({ space: SPACE_8 }) {
-          Text(this.errorMessage)
+          Text(this.loadState.errorMessage)
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(TextAlign.Center)
@@ -627,7 +699,7 @@ export struct RssArticleListPage {
             })
         }
         .alignItems(HorizontalAlign.Center)
-      } else if (!this.hasMore && this.articles.length > 0) {
+      } else if (!this.loadState.hasMore && this.articles.length > 0) {
         Text('没有更多了').fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
       }
     }
@@ -636,24 +708,200 @@ export struct RssArticleListPage {
     .alignItems(HorizontalAlign.Center)
   }
 
+  /**
+   * 顶栏「更多」菜单；上游 `RssSortScreen.kt:168-250` 八项按序：
+   * 登录（仅 `hasLogin`）/ 刷新分类 / 源变量 / 编辑源 / 切换布局 / 阅读记录 / 清空 / 重定向策略。
+   */
   @Builder
   menuSheet() {
     Column({ space: SPACE_4 }) {
-      this.menuItem('刷新', () => { this.showMenu = false; this.refresh(); })
+      if (this.sortState.hasLogin) {
+        this.menuItem('登录', () => {
+          this.showMenu = false;
+          // 上游 `onLogin(sourceUrl)` → 打开登录页；本地登录页尚未迁移，先按不可用口径提示。
+          this.getUIContext().getPromptAction().showToast({ message: '登录页尚未迁移' });
+        })
+      }
+      this.menuItem('刷新分类', () => {
+        this.showMenu = false;
+        // 上游 `onRefreshSort`：先 `clearSortCache()`，再重新 `loadSorts`。
+        const model = this.sortModel;
+        if (model === undefined) {
+          return;
+        }
+        model.onIntent(rssSortIntentClearSortCache());
+        model.onIntent(rssSortIntentLoadSorts(this.initialSortUrl, this.searchKey));
+      })
+      this.menuItem('源变量', () => {
+        this.showMenu = false;
+        const model = this.sortModel;
+        if (model === undefined) {
+          return;
+        }
+        // 上游 `source.getVariable()` 预填进编辑框。
+        model.currentSourceVariable()
+          .then((value: string) => {
+            this.variableValue = value;
+            this.showVariableSheet = true;
+          })
+          .catch((error: Error) => AppLog.put('RSS 源变量读取失败', error));
+      })
+      this.menuItem('编辑源', () => {
+        this.showMenu = false;
+        // 上游 `onEditSource(sourceUrl)` → 打开订阅源编辑页；本地该页尚未迁移。
+        this.getUIContext().getPromptAction().showToast({ message: '订阅源编辑页尚未迁移' });
+      })
+      this.menuItem('切换布局', () => {
+        this.showMenu = false;
+        // 上游 `onSwitchLayout`：`viewModel.switchLayout()` 后回填 `articleStyle`。
+        this.sortModel?.onIntent(rssSortIntentSwitchLayout());
+      })
       this.menuItem('阅读记录', () => {
         this.showMenu = false;
         this.loadRecords();
-        this.showRecordSheet = true;
       })
-      this.menuItem('清空文章', () => {
+      this.menuItem('清空', () => {
         this.showMenu = false;
-        const context = this.ctx();
-        const sort = this.currentSort();
-        if (context === undefined || sort === undefined) { return; }
-        appContainer().rssArticle.deleteByOrigin(context, this.sourceUrl)
-          .then(() => { this.articles = []; })
-          .catch((error: Error) => AppLog.put('RSS 清空文章失败', error));
+        // 上游 `onClearArticles`：`viewModel.clearArticles()` + 页面清列表。
+        this.articles = [];
+        this.sortModel?.onIntent(rssSortIntentClearArticles());
       })
+      this.menuItem('重定向策略', () => {
+        this.showMenu = false;
+        this.showRedirectMenu = true;
+      })
+    }
+    .width('100%')
+    .padding(SPACE_16)
+    .backgroundColor(this.themeColorSurfacePrimary)
+    .borderRadius({ topLeft: 28, topRight: 28 })
+  }
+
+  /**
+   * 重定向策略二级菜单；上游 `RedirectPolicy.entries.forEach` + `isSelected = policy == redirectPolicy`。
+   *
+   * 上游把菜单宽度写死 `280.dp`，这里按 `layoutWeight(1)` 内对齐右侧面板宽度。
+   */
+  @Builder
+  redirectMenu() {
+    Column({ space: SPACE_4 }) {
+      ForEach(RSS_REDIRECT_POLICIES, (policy: RssRedirectPolicy) => {
+        Row() {
+          Text(rssRedirectPolicyTitle(policy))
+            .fontSize(BODY_MEDIUM)
+            .fontColor(this.themeColorTextPrimary)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Start)
+          if (policy === this.sortState.redirectPolicy) {
+            AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: this.themeColorAccent })
+          }
+        }
+        .width('100%')
+        .padding({ top: SPACE_12, bottom: SPACE_12 })
+        .onClick(() => {
+          this.showRedirectMenu = false;
+          // 上游 `onRedirectPolicyChanged(policy)` → 容器落库 + toast「重定向策略已更新」。
+          this.sortModel?.onIntent(rssSortIntentUpdateRedirectPolicy(policy));
+          this.getUIContext().getPromptAction().showToast({ message: '重定向策略已更新' });
+        })
+      }, (policy: RssRedirectPolicy) => policy)
+    }
+    .width('100%')
+    .padding(SPACE_16)
+    .backgroundColor(this.themeColorSurfacePrimary)
+    .borderRadius({ topLeft: 28, topRight: 28 })
+  }
+
+  /** 分类折叠菜单；上游 `showGroupMenu` 里逐 `sortList` 项 + 选中项打勾。 */
+  @Builder
+  groupMenu() {
+    Column({ space: SPACE_4 }) {
+      ForEach(this.sortState.sortList, (item: RssSortItem, index: number) => {
+        Row() {
+          Text(this.sortTitleOf(item))
+            .fontSize(BODY_MEDIUM)
+            .fontColor(this.themeColorTextPrimary)
+            .layoutWeight(1)
+            .textAlign(TextAlign.Start)
+          if (index === this.selectedSort) {
+            AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: this.themeColorAccent })
+          }
+        }
+        .width('100%')
+        .padding({ top: SPACE_12, bottom: SPACE_12 })
+        .onClick(() => {
+          this.showGroupMenu = false;
+          this.switchSort(index);
+        })
+      }, (item: RssSortItem) => `g${item.title}\u0000${item.url}`)
+    }
+    .width('100%')
+    .padding(SPACE_16)
+    .backgroundColor(this.themeColorSurfacePrimary)
+    .borderRadius({ topLeft: 28, topRight: 28 })
+  }
+
+  /** 搜索面板；上游 `RssSearchSheet`（标题「搜索」+ 输入框 + 提交按钮）。 */
+  @Builder
+  searchSheet() {
+    Column({ space: SPACE_12 }) {
+      Row() {
+        Text('搜索').fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          .textAlign(TextAlign.Start)
+        Text('搜索').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+          .onClick(() => this.submitSearch(this.searchQuery))
+      }
+      .width('100%')
+
+      TextInput({ text: this.searchQuery, placeholder: '搜索' })
+        .width('100%')
+        .height(48)
+        .borderRadius(12)
+        .backgroundColor(this.themeColorSurfaceContainerLow)
+        .fontColor(this.themeColorTextPrimary)
+        .onChange((value: string) => { this.searchQuery = value; })
+        .onSubmit(() => this.submitSearch(this.searchQuery))
+    }
+    .width('100%')
+    .padding(SPACE_16)
+    .backgroundColor(this.themeColorSurfacePrimary)
+    .borderRadius({ topLeft: 28, topRight: 28 })
+  }
+
+  /** 提交搜索；上游 `submitSearch`：trim 后为空直接 return，否则关面板并回调上层。 */
+  private submitSearch(query: string): void {
+    const normalized = query.trim();
+    if (normalized.length === 0) {
+      return;
+    }
+    this.showSearchSheet = false;
+    this.onSearch(normalized);
+  }
+
+  /** 源变量编辑面板；上游 `VariableEditorSheet`（标题 + 输入框 + 保存）。 */
+  @Builder
+  variableSheet() {
+    Column({ space: SPACE_12 }) {
+      Row() {
+        Text('源变量').fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          .textAlign(TextAlign.Start)
+        Text('保存').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+          .onClick(() => {
+            this.showVariableSheet = false;
+            // 上游 `onSaveSourceVariable`：`viewModel.setSourceVariable(sheet.value)` + toast。
+            this.sortModel?.onIntent(rssSortIntentSetSourceVariable(this.variableValue));
+            this.getUIContext().getPromptAction().showToast({ message: '保存成功' });
+          })
+      }
+      .width('100%')
+
+      TextInput({ text: this.variableValue, placeholder: '源变量' })
+        .width('100%')
+        .height(48)
+        .borderRadius(12)
+        .backgroundColor(this.themeColorSurfaceContainerLow)
+        .fontColor(this.themeColorTextPrimary)
+        .onChange((value: string) => { this.variableValue = value; })
     }
     .width('100%')
     .padding(SPACE_16)
@@ -730,7 +978,7 @@ export struct RssArticleListPage {
     Stack() {
       Column() {
         AppTopBar({
-          title: this.sourceName.length > 0 ? this.sourceName : '订阅',
+          title: this.screenTitle(),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -738,21 +986,21 @@ export struct RssArticleListPage {
           actions: () => { this.topActions() }
         })
 
-        if (this.sorts.length > 1) {
+        if (this.sortState.sortList.length > 1) {
           this.sortTabs()
         }
 
-        if (this.isRefreshing && this.articles.length === 0) {
+        if (this.loadState.isRefreshing && this.articles.length === 0) {
           Column() {
             LoadingProgress().width(48).height(48).color(this.themeColorAccent)
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
         } else if (this.articles.length === 0) {
           Column({ space: SPACE_8 }) {
-            Text(this.errorMessage.length > 0 ? this.errorMessage : '没有内容哦')
+            Text(this.loadState.errorMessage.length > 0 ? this.loadState.errorMessage : '没有内容哦')
               .fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
               .maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis })
               .textAlign(TextAlign.Center)
-            if (this.errorMessage.length > 0) {
+            if (this.loadState.errorMessage.length > 0) {
               Text('重试').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
                 .onClick(() => this.refresh())
             }
@@ -831,6 +1079,51 @@ export struct RssArticleListPage {
         Column() {
           Blank().layoutWeight(1).width('100%').onClick(() => { this.showMenu = false; })
           this.menuSheet()
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.showRedirectMenu) {
+        Column() {
+          Blank().layoutWeight(1).width('100%').onClick(() => { this.showRedirectMenu = false; })
+          this.redirectMenu()
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.showGroupMenu) {
+        Column() {
+          Blank().layoutWeight(1).width('100%').onClick(() => { this.showGroupMenu = false; })
+          this.groupMenu()
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.showSearchSheet) {
+        Column() {
+          Blank().layoutWeight(1).width('100%').onClick(() => { this.showSearchSheet = false; })
+          this.searchSheet()
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.showVariableSheet) {
+        Column() {
+          Blank().layoutWeight(1).width('100%').onClick(() => { this.showVariableSheet = false; })
+          this.variableSheet()
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      if (this.showRecordSheet) {
+        Column() {
+          Blank().layoutWeight(1).width('100%').onClick(() => { this.showRecordSheet = false; })
+          this.recordSheet()
         }
         .width('100%')
         .height('100%')
