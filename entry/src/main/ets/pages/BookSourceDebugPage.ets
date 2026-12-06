@@ -8,11 +8,6 @@ import {
   targetTitle, targetHint, filterTitle, kindTitle, matchesFilter
 } from '../bookSource/BookSourceDebugModels';
 import {
-  DebugEventBus, BookSourceDebugCoordinator, DebugRunResult, buildDebugKey
-} from '../bookSource/BookSourceDebugCoordinator';
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { BookSource } from '../model/BookSource';
-import {
   BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_SMALL, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM
 } from '../components/typography/TypographyTokens';
 import { AppFab } from '../components/booksource/AppFab';
@@ -20,14 +15,17 @@ import { AppGlyph } from '../components/AppGlyph';
 import { MarkdownIntro } from '../components/MarkdownIntro';
 // fadingEdge 的渐变宽度用 LengthMetrics.vp(16) 传，对齐上游 gradientWidth = 16.dp。
 import { LengthMetrics } from '@kit.ArkUI';
-import { appContainer } from '../di/AppContainer';
+import {
+  BookSourceDebugEffect, BookSourceDebugExampleUi, BookSourceDebugIntent, BookSourceDebugUiState,
+  bookSourceDebugIntentClear, bookSourceDebugIntentDismissEntry, bookSourceDebugIntentLoad,
+  bookSourceDebugIntentSelectFilter, bookSourceDebugIntentSelectTarget, bookSourceDebugIntentSetQuery,
+  bookSourceDebugIntentShowEntry, bookSourceDebugIntentStart, bookSourceDebugIntentStop,
+  bookSourceDebugIntentUseExample
+} from '../domain/contract/BookSourceDebugContract';
+import { BookSourceDebugViewModel } from '../viewmodel/BookSourceDebugViewModel';
 
-/** 示例项（具名接口，ArkTS 禁匿名对象字面量）。 */
-interface DebugExample {
-  title: string;
-  target: DebugTarget;
-  value: string;
-}
+/** 示例项：契约里的 `BookSourceDebugExampleUi` 同形，直接用契约类型。 */
+type DebugExample = BookSourceDebugExampleUi;
 
 /** 空态笑脸候选：上游 EmptyMessage.kt:38-41 的七张脸。 */
 const DEBUG_FACES: string[] = [
@@ -107,11 +105,15 @@ export struct BookSourceDebugPage {
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
 
+  /**
+   * 业务状态全部在 `BookSourceDebugViewModel` 里；以下 `@State` 只是容器状态在界面侧的投影，
+   * 由 `bindStateSink` 统一写入（唯一写者），`build()` 仍按字段读取。
+   */
   @State private sourceName: string = '';
   @State private query: string = '';
   @State private target: DebugTarget = 'Search';
   @State private filter: DebugFilter = 'All';
-  @State private status: DebugStatus = 'Idle';
+  @State private status: DebugStatus = 'Loading';
   @State private entries: DebugEntry[] = [];
   @State private examples: DebugExample[] = [];
   @State private selectedId: number = -1;
@@ -122,129 +124,70 @@ export struct BookSourceDebugPage {
   /** 空态笑脸：上游 EmptyMessage.kt:44 `faces.random()`，点一下换一张。 */
   @State private face: string = DEBUG_FACES[Math.floor(Math.random() * DEBUG_FACES.length)];
   private logScroller: Scroller = new Scroller();
+  private model: BookSourceDebugViewModel | undefined = undefined;
 
-  private onBusEvent: (entries: DebugEntry[]) => void = (list: DebugEntry[]): void => {
+  aboutToAppear(): void {
+    this.bindModel();
+  }
+
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+  }
+
+  /** 对应上游 `koinViewModel()`：容器在页面创建时建立，状态与效果各自接到界面。 */
+  private bindModel(): void {
+    const context = this.getUIContext().getHostContext();
+    const model = new BookSourceDebugViewModel();
+    this.model = model;
+    model.bindStateSink((state: BookSourceDebugUiState): void => {
+      this.applyState(state);
+    });
+    model.bindEffectSink((effect: BookSourceDebugEffect): void => {
+      this.onDebugEffect(effect);
+    });
+    model.initialize(context);
+    // 上游 `BookSourceDebugRouteScreen` 进页面即发 `Load(sourceUrl)`。
+    this.dispatch(bookSourceDebugIntentLoad(
+      this.sourceUrl.length === 0 ? undefined : this.sourceUrl));
+  }
+
+  /** 把容器快照投影到界面字段，并保留「新条目到达时自动滚到末条」这条纯界面行为。 */
+  private applyState(state: BookSourceDebugUiState): void {
     const before: number = this.entries.length;
-    this.entries = list;
+    const growing: boolean = state.entries.length > before;
+    this.sourceName = state.sourceName;
+    this.query = state.query;
+    this.target = state.target;
+    this.filter = state.filter;
+    this.status = state.status;
+    this.entries = state.entries;
+    this.examples = state.examples;
+    this.selectedId = state.selectedEntryId === undefined ? -1 : state.selectedEntryId;
     // 对齐上游 :64-68：Running 且新条目到达时自动滚到末条；
     // 用户上滚后（autoScrollToEnd=false）不再强行拉回。
-    if (this.status === 'Running' && list.length > before && this.autoScrollToEnd && list.length > 0) {
+    if (state.status === 'Running' && growing && this.autoScrollToEnd && state.entries.length > 0) {
       setTimeout(() => {
         // 上游是 animateScrollToItem（带动画），对应 scrollToIndex 的 smooth=true。
         // List 第 0 项是 controls，条目从第 1 项起，所以末条的 index = 可见条目数。
         this.logScroller.scrollToIndex(this.visibleEntries().length, true, ScrollAlign.END);
       }, 0);
     }
-  };
-
-  aboutToAppear(): void {
-    this.loadSource();
-    DebugEventBus.subscribe(this.onBusEvent);
-    this.entries = DebugEventBus.snapshot();
   }
 
-  aboutToDisappear(): void {
-    DebugEventBus.unsubscribe(this.onBusEvent);
-    DebugEventBus.stop();
-  }
-
-  /**
-   * 对齐上游 BookSourceDebugViewModel.kt:49-77 load()：
-   * 关键字取 ruleSearch.checkKeyWord（空则「我的」），示例 = [关键字→搜索, 系统→搜索, 各发现分类→发现]，
-   * 去重后把**首个示例的值**灌进 query 作为初值（:72）。本地此前没这一步，
-   * 导致进页后 FAB 只弹「调试内容不能为空」。
-   */
-  private loadSource(): void {
-    const all: BookSource[] = appContainer().bookSource.getAll();
-    let src: BookSource | undefined = undefined;
-    for (const item of all) {
-      if (item.bookSourceUrl === this.sourceUrl) {
-        src = item;
-        break;
-      }
-    }
-    if (src === undefined) {
-      this.status = 'Failed';
-      this.onUnavailableAction('未获取到书源');
-      return;
-    }
-    this.sourceName = src.bookSourceName;
-    // 批1 结构对齐后 ruleSearch / exploreUrl 都是 book_sources 自己的列
-    // （上游 BookSource.kt 的 ruleSearch: SearchRule? 与 exploreUrl: String?）。
-    // ruleSearch 列存 JSON 文本，checkKeyWord 要从里面取。
-    const ruleSearch = this.parseSourceJson(src.ruleSearch ?? '');
-    const configured: string = ruleSearch === undefined ? '' :
-      this.readString(ruleSearch, 'checkKeyWord');
-    const keyword: string = configured.trim().length === 0 ? '我的' : configured;
-    const ex: DebugExample[] = [];
-    ex.push({ title: keyword, target: 'Search', value: keyword });
-    ex.push({ title: '系统', target: 'Search', value: '系统' });
-    const exploreUrl: string = src.exploreUrl ?? '';
-    for (const kind of this.parseExploreKinds(exploreUrl)) {
-      ex.push({ title: kind.title, target: 'Explore', value: kind.value });
-    }
-    this.examples = this.distinctExamples(ex);
-    this.query = this.examples.length > 0 ? this.examples[0].value : '';
-  }
-
-  private parseSourceJson(sourceJson: string): Record<string, Object> | undefined {
-    try {
-      const parsed = JSON.parse(sourceJson) as Object;
-      if (parsed === null || typeof parsed !== 'object') return undefined;
-      return parsed as Record<string, Object>;
-    } catch (_) {
-      return undefined;
+  /** 上游 `BookSourceDebugEffect` 只有 `ShowMessage`。 */
+  private onDebugEffect(effect: BookSourceDebugEffect): void {
+    if (effect.kind === 'ShowMessage') {
+      this.onUnavailableAction(effect.message);
     }
   }
 
-  /** 读 JSON 里的字符串字段（支持 'a.b' 路径），与编辑页 readPath 同口径。 */
-  private readString(root: Record<string, Object>, path: string): string {
-    const parts: string[] = path.split('.');
-    let cur: Object | undefined = root;
-    for (let i = 0; i < parts.length; i++) {
-      if (cur === undefined || cur === null || typeof cur !== 'object') return '';
-      cur = (cur as Record<string, Object>)[parts[i]];
+  private dispatch(intent: BookSourceDebugIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
     }
-    return typeof cur === 'string' ? cur : '';
-  }
-
-  /**
-   * 解析 exploreUrl 里的发现分类（上游 BookSourceExtensions.kt exploreKinds()）：
-   * 普通 JSON 数组形态直接取 title/url；<js> / @js: 动态规则本地无法求值，返回空。
-   */
-  private parseExploreKinds(exploreUrl: string): DebugExample[] {
-    const raw: string = exploreUrl.trim();
-    const result: DebugExample[] = [];
-    if (raw.length === 0) return result;
-    if (!raw.startsWith('[')) return result;
-    try {
-      const kinds = JSON.parse(raw) as Object[];
-      for (const kind of kinds) {
-        if (kind === null || typeof kind !== 'object') continue;
-        const item = kind as Record<string, Object>;
-        const title = item['title'];
-        const url = item['url'];
-        if (typeof title !== 'string' || title.length === 0) continue;
-        if (typeof url !== 'string' || url.trim().length === 0) continue;
-        result.push({ title: title, target: 'Explore', value: url.trim() });
-      }
-    } catch (_) {
-      return result;
-    }
-    return result;
-  }
-
-  /** 上游 :68 `.distinctBy { it.target to it.value }`。 */
-  private distinctExamples(list: DebugExample[]): DebugExample[] {
-    const seen: string[] = [];
-    const result: DebugExample[] = [];
-    for (const item of list) {
-      const key: string = item.target + '::' + item.value;
-      if (seen.indexOf(key) >= 0) continue;
-      seen.push(key);
-      result.push(item);
-    }
-    return result;
   }
 
   private visibleEntries(): DebugEntry[] {
@@ -286,36 +229,26 @@ export struct BookSourceDebugPage {
     return entry === undefined ? '' : entry.message;
   }
 
-  private async start(): Promise<void> {
-    if (this.query.trim().length === 0) {
-      this.onUnavailableAction('调试内容不能为空');
-      return;
-    }
-    // 对齐上游 ViewModel.kt:90：开始前清空日志（entries = persistentListOf()）。
-    DebugEventBus.clear();
-    this.entries = [];
-    this.selectedId = -1;
-    this.status = 'Running';
-    const result: DebugRunResult = await BookSourceDebugCoordinator.run(
-      this.sourceUrl, this.target, this.query);
-    this.status = result.status;
+  /** 上游 `BookSourceDebugIntent.Start`：真正的执行与终态判定在容器里。 */
+  private start(): void {
+    this.autoScrollToEnd = true;
+    this.dispatch(bookSourceDebugIntentStart());
   }
 
+  /** 上游 `BookSourceDebugIntent.Stop`。 */
   private stop(): void {
-    DebugEventBus.stop();
-    if (this.status === 'Running') this.status = 'Cancelled';
+    this.dispatch(bookSourceDebugIntentStop());
   }
 
+  /** 上游 `BookSourceDebugIntent.Clear`：只清日志，不动 status（状态由容器保持）。 */
   private clear(): void {
-    DebugEventBus.clear();
-    this.entries = [];
-    this.selectedId = -1;
-    this.status = 'Idle';
+    this.dispatch(bookSourceDebugIntentClear());
+    this.detailSheetVisible = false;
   }
 
+  /** 上游 `BookSourceDebugIntent.UseExample`：同时改 target 与 query。 */
   private useExample(example: DebugExample): void {
-    this.target = example.target;
-    this.query = example.value;
+    this.dispatch(bookSourceDebugIntentUseExample(example));
   }
 
   /**
@@ -381,7 +314,7 @@ export struct BookSourceDebugPage {
     // 条目间距由 List({ space: 10 }) 统一给（上游 LazyColumn verticalArrangement = spacedBy(10.dp)），
     // 条目本身不再带 margin，否则会变成 20。
     .onClick(() => {
-      this.selectedId = entry.id;
+      this.dispatch(bookSourceDebugIntentShowEntry(entry.id));
       this.detailSheetVisible = true;
     })
   }
@@ -434,7 +367,7 @@ export struct BookSourceDebugPage {
                     DebugChip({
                       label: targetTitle(t),
                       selected: this.target === t,
-                      onSelect: () => { this.target = t; }
+                      onSelect: () => { this.dispatch(bookSourceDebugIntentSelectTarget(t)); }
                     })
                   }, (t: DebugTarget): string => t)
                 }
@@ -451,7 +384,7 @@ export struct BookSourceDebugPage {
                 .backgroundColor(this.themeColorSurfaceElevated).borderRadius(8)
                 .maxLines(4)
                 .enabled(this.status !== 'Loading')
-                .onChange((value: string) => { this.query = value; })
+                .onChange((value: string) => { this.dispatch(bookSourceDebugIntentSetQuery(value)); })
 
               // 上游 :191-201 示例 chip 行：只显示当前 target 的示例，最多 8 个。
               if (this.visibleExamples().length > 0) {
@@ -485,7 +418,7 @@ export struct BookSourceDebugPage {
                   DebugChip({
                     label: filterTitle(f),
                     selected: this.filter === f,
-                    onSelect: () => { this.filter = f; }
+                    onSelect: () => { this.dispatch(bookSourceDebugIntentSelectFilter(f)); }
                   })
                 }, (f: DebugFilter): string => f)
               }
@@ -561,7 +494,7 @@ export struct BookSourceDebugPage {
       // ArkUI bindSheet 的 showClose 默认 true 会多画一个 ×，故显式关掉（下滑与点外部仍可关）。
       showClose: false,
       enableOutsideInteractive: true,
-      onDisappear: () => { this.selectedId = -1; }
+      onDisappear: () => { this.dispatch(bookSourceDebugIntentDismissEntry()); }
     })
   }
 

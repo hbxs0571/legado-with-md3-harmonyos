@@ -170,7 +170,11 @@ import {
 } from '../../../main/ets/domain/contract/DictRuleContract';
 import { DictRule } from '../../../main/ets/model/DictRule';
 import {
-  emptyBookSourceDebugUiState, bookSourceDebugIntentStart, bookSourceDebugEffectShowMessage
+  emptyBookSourceDebugUiState, bookSourceDebugIntentStart, bookSourceDebugEffectShowMessage,
+  bookSourceDebugIntentLoad, bookSourceDebugIntentSetQuery, bookSourceDebugIntentSelectTarget,
+  bookSourceDebugIntentSelectFilter, bookSourceDebugIntentUseExample, bookSourceDebugIntentShowEntry,
+  bookSourceDebugIntentDismissEntry, bookSourceDebugIntentStop, bookSourceDebugIntentClear,
+  BookSourceDebugEffect, BookSourceDebugUiState
 } from '../../../main/ets/domain/contract/BookSourceDebugContract';
 import {
   emptyMainUiState, mainUiIntentHandlePreferenceClick, mainEffectNavigateToAbout,
@@ -507,6 +511,9 @@ import {
   rssFavoritesIntentToggleSelection, rssFavoritesIntentUpdateGroup
 } from '../../../main/ets/domain/contract/RssFavoritesContract';
 import { RssSourceRulesParser } from '../../../main/ets/bookSource/RssSourceRules';
+import { BookSourceDao } from '../../../main/ets/data/dao/BookSourceDao';
+import { BookSource } from '../../../main/ets/model/BookSource';
+import { BookSourceDebugViewModel } from '../../../main/ets/viewmodel/BookSourceDebugViewModel';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -3678,6 +3685,160 @@ export default function contractCompileTest() {
 
       await RssStarDao.deleteAll(ctx);
       console.info('[ContractCompile] RSS 收藏容器护栏通过');
+    });
+
+    it('书源调试容器可构造且示例构建/意图分派/护栏对齐上游', 0, async () => {
+      // 上游 `ui/book/source/debug/BookSourceDebugViewModel.kt`（151 行）：
+      //   - `init` 不自动 load，由页面发 `Load(sourceUrl)`；
+      //   - `load()` 书源不存在 → `status=Failed` + `ShowMessage("未获取到书源")`；
+      //   - 示例 = [ruleSearch.checkKeyWord（空则「我的」）→ 搜索, "系统" → 搜索, 各发现分类 → 发现]，
+      //     最后 `.distinctBy { it.target to it.value }`，首个示例值灌进 query；
+      //   - `start()` 无源 → "未获取到书源"；query 空 → "调试内容不能为空"。
+      const ctx = appContext();
+
+      // 契约层：默认值与 intent 工厂。
+      const blank = emptyBookSourceDebugUiState();
+      expect(blank.target).assertEqual('Search');
+      expect(blank.status).assertEqual('Loading');
+      expect(blank.filter).assertEqual('All');
+      expect(blank.selectedEntryId).assertUndefined();
+      expect(bookSourceDebugIntentStart().kind).assertEqual('Start');
+      expect(bookSourceDebugIntentStop().kind).assertEqual('Stop');
+      expect(bookSourceDebugIntentClear().kind).assertEqual('Clear');
+      expect(bookSourceDebugIntentDismissEntry().kind).assertEqual('DismissEntry');
+      expect(bookSourceDebugIntentLoad('x').textValue).assertEqual('x');
+      expect(bookSourceDebugIntentSetQuery('关键字').textValue).assertEqual('关键字');
+      expect(bookSourceDebugIntentSelectTarget('Toc').textValue).assertEqual('Toc');
+      expect(bookSourceDebugIntentSelectFilter('Errors').textValue).assertEqual('Errors');
+      expect(bookSourceDebugIntentShowEntry(7).numberValue).assertEqual(7);
+      expect(bookSourceDebugEffectShowMessage('提示').message).assertEqual('提示');
+
+      // 容器：首次 sink 立刻拿到默认状态。
+      const vm = new BookSourceDebugViewModel();
+      let sinkCalls = 0;
+      const effects: BookSourceDebugEffect[] = [];
+      vm.bindStateSink((_state: BookSourceDebugUiState) => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: BookSourceDebugEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      expect(vm.currentState().status).assertEqual('Loading');
+      vm.initialize(ctx);
+
+      // 造一条书源：checkKeyWord 自定义 + 发现分类两条（其中一条重复，验证去重）。
+      const sourceUrl = 'debug-src://' + Date.now();
+      const source: BookSource = {
+        bookSourceUrl: sourceUrl,
+        bookSourceName: '调试源',
+        bookSourceType: 0,
+        customOrder: 0,
+        enabled: true,
+        enabledExplore: true,
+        lastUpdateTime: 0,
+        respondTime: 180000,
+        weight: 0,
+        eventListener: false,
+        customButton: false,
+        exploreUrl: '甲类::http://127.0.0.1:18092/a.xml&&乙类::http://127.0.0.1:18092/b.xml&&重复::http://127.0.0.1:18092/a.xml',
+        ruleSearch: '{"checkKeyWord":"校验词"}'
+      } as BookSource;
+      await BookSourceDao.deleteByKey(ctx, sourceUrl);
+      await BookSourceDao.insert(ctx, [source]);
+      await appContainer().bookSource.load(ctx);
+
+      // Load：状态从 Loading 落到 Idle，示例按上游三段拼装并去重。
+      vm.onIntent(bookSourceDebugIntentLoad(sourceUrl));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().status === 'Idle'));
+      const loaded = vm.currentState();
+      expect(loaded.status).assertEqual('Idle');
+      expect(loaded.sourceName).assertEqual('调试源');
+      // 首个示例是自定义 checkKeyWord，同时灌进 query。
+      expect(loaded.examples.length).assertEqual(4);
+      expect(loaded.examples[0].title).assertEqual('校验词');
+      expect(loaded.examples[0].target).assertEqual('Search');
+      expect(loaded.examples[1].title).assertEqual('系统');
+      expect(loaded.examples[2].title).assertEqual('甲类');
+      expect(loaded.examples[2].target).assertEqual('Explore');
+      expect(loaded.examples[2].value).assertEqual('http://127.0.0.1:18092/a.xml');
+      expect(loaded.examples[3].title).assertEqual('乙类');
+      // 「重复」那条 target+value 与「甲类」相同，被 `.distinctBy` 去掉。
+      expect(loaded.query).assertEqual('校验词');
+
+      // 无 checkKeyWord 时用「我的」兜底。
+      const bareUrl = 'debug-src-bare://' + Date.now();
+      const bare: BookSource = {
+        bookSourceUrl: bareUrl,
+        bookSourceName: '裸源',
+        bookSourceType: 0,
+        customOrder: 0,
+        enabled: true,
+        enabledExplore: true,
+        lastUpdateTime: 0,
+        respondTime: 180000,
+        weight: 0,
+        eventListener: false,
+        customButton: false
+      } as BookSource;
+      await BookSourceDao.insert(ctx, [bare]);
+      await appContainer().bookSource.load(ctx);
+      vm.onIntent(bookSourceDebugIntentLoad(bareUrl));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().sourceName === '裸源'));
+      expect(vm.currentState().examples[0].title).assertEqual('我的');
+      expect(vm.currentState().examples[0].value).assertEqual('我的');
+      expect(vm.currentState().examples.length).assertEqual(2);
+      expect(vm.currentState().query).assertEqual('我的');
+
+      // 书源不存在：Failed + ShowMessage。
+      vm.onIntent(bookSourceDebugIntentLoad('debug-src-missing://x'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().status === 'Failed'));
+      expect(vm.currentState().status).assertEqual('Failed');
+      expect(effects.length).assertEqual(1);
+      expect(effects[0].message).assertEqual('未获取到书源');
+
+      // 无源时 Start：仍报「未获取到书源」。
+      vm.onIntent(bookSourceDebugIntentStart());
+      expect(effects.length).assertEqual(2);
+      expect(effects[1].message).assertEqual('未获取到书源');
+
+      // 回到有源的页面状态，query 清空后 Start：报「调试内容不能为空」。
+      vm.onIntent(bookSourceDebugIntentLoad(bareUrl));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().sourceName === '裸源'));
+      vm.onIntent(bookSourceDebugIntentSetQuery('   '));
+      vm.onIntent(bookSourceDebugIntentStart());
+      expect(effects.length).assertEqual(3);
+      expect(effects[2].message).assertEqual('调试内容不能为空');
+      // 护栏拦住后不进 Running。
+      expect(vm.currentState().status).assertEqual('Idle');
+
+      // 其余 intent 只改状态，不触发执行。
+      vm.onIntent(bookSourceDebugIntentSelectTarget('Toc'));
+      expect(vm.currentState().target).assertEqual('Toc');
+      vm.onIntent(bookSourceDebugIntentSelectFilter('Errors'));
+      expect(vm.currentState().filter).assertEqual('Errors');
+      vm.onIntent(bookSourceDebugIntentUseExample({ title: '甲类', target: 'Explore', value: 'http://x/1' }));
+      expect(vm.currentState().target).assertEqual('Explore');
+      expect(vm.currentState().query).assertEqual('http://x/1');
+      vm.onIntent(bookSourceDebugIntentShowEntry(5));
+      expect(vm.currentState().selectedEntryId).assertEqual(5);
+      vm.onIntent(bookSourceDebugIntentDismissEntry());
+      expect(vm.currentState().selectedEntryId).assertUndefined();
+      vm.onIntent(bookSourceDebugIntentClear());
+      expect(vm.currentState().entries.length).assertEqual(0);
+      expect(effects.length).assertEqual(3);
+
+      // dispose 之后不再推送。
+      vm.dispose();
+      const before = sinkCalls;
+      vm.onIntent(bookSourceDebugIntentSelectTarget('Info'));
+      expect(sinkCalls).assertEqual(before);
+
+      // 清场。
+      await BookSourceDao.deleteByKey(ctx, sourceUrl);
+      await BookSourceDao.deleteByKey(ctx, bareUrl);
+      await appContainer().bookSource.load(ctx);
+      console.info('[ContractCompile] 书源调试容器护栏通过');
     });
 
   });
