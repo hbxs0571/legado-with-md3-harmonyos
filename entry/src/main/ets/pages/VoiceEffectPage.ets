@@ -4,28 +4,58 @@ import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
-import { UiSwitch } from '../components/settings/UiSwitch';
+import { UiSwitchControl } from '../components/UiSwitchControl';
 import { AloudSliderSetting } from '../components/ReadAloudGlassWidgets';
 import {
-  BODY_LARGE, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL
+  BODY_LARGE, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL,
+  TITLE_SMALL
 } from '../components/typography/TypographyTokens';
 import { VoiceEffectPreset, copyVoiceEffectPreset, voiceEffectPreset } from '../data/VoiceEffectRepository';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
-import { pickJsonText, saveJsonText } from '../reader/cast/VoiceEffectTransfer';
+import { pickJsonText, pickSaveUri } from '../reader/cast/VoiceEffectTransfer';
+import {
+  VoiceEffectEffect,
+  VoiceEffectIntent,
+  VoiceEffectRow,
+  VoiceEffectUiState,
+  emptyVoiceEffectUiState,
+  voiceEffectIntentDelete,
+  voiceEffectIntentDismissDelete,
+  voiceEffectIntentDismissEdit,
+  voiceEffectIntentDismissIoSheet,
+  voiceEffectIntentExportTo,
+  voiceEffectIntentImportFrom,
+  voiceEffectIntentOpenImporter,
+  voiceEffectIntentRefresh,
+  voiceEffectIntentRequestExporter,
+  voiceEffectIntentRestoreBuiltins,
+  voiceEffectIntentSave,
+  voiceEffectIntentShowCreate,
+  voiceEffectIntentShowDelete,
+  voiceEffectIntentShowEdit,
+  voiceEffectIntentShowIoSheet,
+  voiceEffectIntentToggle
+} from '../domain/contract/VoiceEffectContract';
+import { VoiceEffectViewModel } from '../viewmodel/VoiceEffectViewModel';
 
 /**
  * 变声器管理页（朗读规则 → 变声器），对齐上游
  * `ui/book/readaloud/cast/VoiceEffectScreen.kt`（468 行）
  * + `VoiceEffectViewModel.kt`（153 行）+ `VoiceEffectContract.kt`（55 行）。
  *
+ * 页面只做三件事：把 `uiState` 画出来、把用户动作翻成 intent、把 effect 变成系统动作。
+ * 所有读写与摘要计算都在 `VoiceEffectViewModel` 里，页面不碰 `VoiceEffectStore`。
+ *
  * 页面结构逐段对应上游：
  * ① 顶栏「变声器」+ 两颗动作（导入导出 / 新建）；
- * ② 列表首项是长说明（音高语速对所有引擎生效；混响金属感要文件合成才生效）；
+ * ② 列表首项是长说明（音高语速对所有引擎生效；混响金属感要挂播放器音频会话）；
  * ③ 有「会话级效果挂不上」的行时，追加一行 tertiary 色提示；
- * ④ 行 = 名称 + 摘要（音高 ×1.00 · 语速 ×1.00 · 大厅 · 金属感）+ 启用开关 + 删除，
- *    整行点击打开编辑；
+ * ④ 行 = 名称 + 摘要 + 启用开关 + 删除，整行点击打开编辑；
  * ⑤ 导入导出浮层三项：导入 / 导出 / 恢复内置预设；
  * ⑥ 编辑弹层：名称 + 音高滑杆 + 语速滑杆 + 混响下拉 + 金属感开关。
+ *
+ * **草稿留在页面里**（与上游一致：上游 `draft` 是弹层里的 `remember`），
+ * 因为它是「还没保存的编辑中状态」，不属于任何持久状态。关掉弹层即丢弃。
  *
  * **与上游的两处差别，都在文件头写清原因，不做假实现**：
  * 1. 上游编辑弹层头部有「草稿试听」（`VoiceAuditionAction`），本地没有等价能力：
@@ -49,6 +79,8 @@ export struct VoiceEffectPage {
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
+  /** 上游 `colorScheme.tertiary`：会话级效果挂不上的提示用这个色位（`VoiceEffectScreen.kt`）。 */
+  @StorageProp('themeColorTertiary') themeColorTertiary: string = '#5C5D6B';
   @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#4A4C55';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
@@ -56,51 +88,110 @@ export struct VoiceEffectPage {
   onBack: () => void = () => {};
   onToast: (message: string) => void = (_message: string) => {};
 
-  // ===== 数据 =====
-  @State rows: VoiceEffectPreset[] = [];
-  /** 有任一行带会话级效果（混响/金属感）时列表顶部要加提示，与上游同口径。 */
-  @State sessionDropped: boolean = false;
+  /** 容器推来的全量状态。 */
+  @State uiState: VoiceEffectUiState = emptyVoiceEffectUiState();
 
-  // ===== 编辑弹层 =====
-  @State editVisible: boolean = false;
-  @State editIsNew: boolean = true;
+  // ===== 编辑草稿（弹层内的临时状态，关掉即丢弃） =====
   @State draftName: string = '';
   @State draftPitch: number = 1;
   @State draftSpeed: number = 1;
   @State draftReverb: number = 0;
   @State draftMetal: boolean = false;
-  @State editError: string = '';
-  /** 编辑中的原始行：保存时用它回填 builtin / createdAt / order。 */
-  @State editSource: VoiceEffectPreset | undefined = undefined;
   @State reverbMenuVisible: boolean = false;
 
-  // ===== 删除确认 =====
-  @State deleteVisible: boolean = false;
-  @State deleteTargetName: string = '';
-
-  // ===== 导入导出 =====
-  @State ioSheetVisible: boolean = false;
+  private model: VoiceEffectViewModel = new VoiceEffectViewModel();
+  /** 上一帧弹层是否打开：只在「刚打开」那一次把草稿重置成目标预设。 */
+  private editWasOpen: boolean = false;
+  /** 上一帧删除目标名：`uiState.deleteTarget` 换成另一行时同步提示文案。 */
+  private lastDeleteName: string = '';
 
   aboutToAppear(): void {
-    this.reload();
-  }
-
-  private async reload(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return;
     }
-    const rows = await VoiceEffectStore.list(context);
-    let dropped = false;
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row !== undefined && VoiceEffectStore.needsSessionEffect(row)) {
-        dropped = true;
-        break;
+    this.model.bindStateSink((state: VoiceEffectUiState) => {
+      this.applyState(state);
+    });
+    this.model.bindEffectSink((effect: VoiceEffectEffect) => {
+      this.handleEffect(effect);
+    });
+    this.model.initialize(context);
+  }
+
+  aboutToDisappear(): void {
+    this.model.dispose();
+  }
+
+  // ===== 状态落地 =====
+
+  private applyState(state: VoiceEffectUiState): void {
+    this.uiState = state;
+    const open: boolean = state.editTarget !== undefined;
+    if (open && !this.editWasOpen) {
+      const target: VoiceEffectPreset | undefined = state.editTarget;
+      if (target !== undefined) {
+        this.resetDraft(target, state.isNew);
       }
     }
-    this.rows = rows;
-    this.sessionDropped = dropped;
+    this.editWasOpen = open;
+    const deleteName: string = state.deleteTarget === undefined ? '' : state.deleteTarget.name;
+    this.lastDeleteName = deleteName;
+  }
+
+  private resetDraft(preset: VoiceEffectPreset, isNew: boolean): void {
+    this.draftName = isNew ? '' : preset.name;
+    this.draftPitch = preset.pitch;
+    this.draftSpeed = preset.speed;
+    this.draftReverb = preset.reverbPreset;
+    this.draftMetal = preset.metal;
+    this.reverbMenuVisible = false;
+  }
+
+  // ===== effect → 系统动作 =====
+
+  private handleEffect(effect: VoiceEffectEffect): void {
+    switch (effect.kind) {
+      case 'ShowToast':
+        this.onToast(effect.message);
+        break;
+      case 'OpenImporter':
+        this.openImporter();
+        break;
+      case 'SaveExporter':
+        this.saveExporter(effect.fileName);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private async openImporter(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const text = await pickJsonText(context);
+    if (text === undefined) {
+      return;
+    }
+    this.dispatch(voiceEffectIntentImportFrom(text));
+  }
+
+  private async saveExporter(fileName: string): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const uri = await pickSaveUri(context, fileName);
+    if (uri === undefined) {
+      return;
+    }
+    this.dispatch(voiceEffectIntentExportTo(uri));
+  }
+
+  private dispatch(intent: VoiceEffectIntent): void {
+    this.model.onIntent(intent);
   }
 
   // ===== 文案与格式化 =====
@@ -120,143 +211,6 @@ export struct VoiceEffectPage {
 
   private formatRate(value: number): string {
     return value.toFixed(2);
-  }
-
-  /** 行摘要（上游 `summaryOf`）：音高 ×1.00 · 语速 ×1.00 · 大厅 · 金属感。 */
-  private summaryOf(preset: VoiceEffectPreset): string {
-    let text = `音高 ×${this.formatRate(preset.pitch)} · 语速 ×${this.formatRate(preset.speed)}`;
-    if (preset.reverbPreset !== VoiceEffectStore.REVERB_NONE) {
-      text = `${text} · ${this.reverbLabel(preset.reverbPreset)}`;
-    }
-    if (preset.metal) {
-      text = `${text} · 金属感`;
-    }
-    if (VoiceEffectStore.needsSessionEffect(preset)) {
-      // 本地播放侧挂不上混响与金属感，行摘要里直接标出来，不让用户对着原声猜。
-      text = `${text} · 当前引擎下这一层不生效`;
-    }
-    return text;
-  }
-
-  // ===== 交互 =====
-
-  private openCreate(): void {
-    this.editIsNew = true;
-    this.editSource = undefined;
-    this.draftName = '';
-    this.draftPitch = 1;
-    this.draftSpeed = 1;
-    this.draftReverb = VoiceEffectStore.REVERB_NONE;
-    this.draftMetal = false;
-    this.editError = '';
-    this.editVisible = true;
-  }
-
-  private openEdit(preset: VoiceEffectPreset): void {
-    this.editIsNew = false;
-    this.editSource = preset;
-    this.draftName = preset.name;
-    this.draftPitch = preset.pitch;
-    this.draftSpeed = preset.speed;
-    this.draftReverb = preset.reverbPreset;
-    this.draftMetal = preset.metal;
-    this.editError = '';
-    this.editVisible = true;
-  }
-
-  private async saveDraft(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const name = this.draftName.trim();
-    if (name.length === 0) {
-      this.editError = '请填写变声器名称';
-      return;
-    }
-    // 改名要按名字定位原行：上游主键就是名字，改名前先删旧行，否则会多出一条。
-    const source = this.editSource;
-    if (source !== undefined && source.name !== name) {
-      const clash = await VoiceEffectStore.list(context);
-      for (let index = 0; index < clash.length; index++) {
-        const row = clash[index];
-        if (row !== undefined && row.name === name) {
-          this.editError = `已经有同名的变声器：${name}`;
-          return;
-        }
-      }
-      await VoiceEffectStore.delete(context, source.name);
-    }
-    const preset = source !== undefined ? copyVoiceEffectPreset(source) : voiceEffectPreset(name);
-    preset.name = name;
-    preset.pitch = this.draftPitch;
-    preset.speed = this.draftSpeed;
-    preset.reverbPreset = this.draftReverb;
-    preset.metal = this.draftMetal;
-    await VoiceEffectStore.save(context, preset);
-    this.editVisible = false;
-    await this.reload();
-    this.onToast('已保存');
-  }
-
-  private async toggleEnabled(preset: VoiceEffectPreset, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await VoiceEffectStore.setEnabled(context, preset.name, enabled);
-    await this.reload();
-  }
-
-  private async confirmDelete(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await VoiceEffectStore.delete(context, this.deleteTargetName);
-    this.deleteVisible = false;
-    await this.reload();
-  }
-
-  private async restoreBuiltins(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await VoiceEffectStore.restoreBuiltins(context);
-    await this.reload();
-    this.onToast('已恢复内置预设');
-  }
-
-  private async importFromFile(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const text = await pickJsonText(context);
-    if (text === undefined) {
-      return;
-    }
-    const count = await VoiceEffectStore.importText(context, text);
-    await this.reload();
-    this.onToast(count > 0 ? '变声器已导入' : '导入失败：文件不是变声器预设 JSON');
-  }
-
-  private async exportToFile(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const text = await VoiceEffectStore.exportText(context);
-    if (text.length === 0) {
-      this.onToast('没有可导出的变声器预设');
-      return;
-    }
-    const fileName = `voice_effect_${Date.now()}.json`;
-    const saved = await saveJsonText(context, fileName, text);
-    if (saved) {
-      this.onToast('变声器已导出');
-    }
   }
 
   private reverbMenuItems(): UiMenuItem[] {
@@ -287,40 +241,49 @@ export struct VoiceEffectPage {
         AppGlyph({ name: 'uploadFile', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('变声器导入/导出')
-      .onClick(() => { this.ioSheetVisible = true; });
+      // 上游 contentDescription = R.string.cast_pool_io（「声音池导入/导出」）
+      .accessibilityText('声音池导入/导出')
+      .onClick(() => this.dispatch(voiceEffectIntentShowIoSheet()));
 
       Stack() {
         AppGlyph({ name: 'add', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
       .accessibilityText('新建变声器')
-      .onClick(() => this.openCreate());
+      .onClick(() => this.dispatch(voiceEffectIntentShowCreate()));
     }
   }
 
   @Builder
-  effectRow(preset: VoiceEffectPreset) {
+  effectRow(row: VoiceEffectRow) {
     Row() {
       Column() {
-        Text(preset.name)
+        Text(row.preset.name)
           .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.summaryOf(preset))
+        Text(row.summary)
           .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
           .maxLines(2)
           .margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      .onClick(() => this.openEdit(preset))
+      // 不加这条时，左侧 Column 会被右侧的开关组件按「自身最小宽度」压到 0 宽，
+      // 标题与摘要整段消失（只剩开关和删除钮）。minWidth: 0 允许它被压缩到 0 以下
+      // 之前先让出空间给 layoutWeight 的分配逻辑，实际渲染出来是「开关定宽、文字占余量」。
+      .constraintSize({ minWidth: 0 })
+      .onClick(() => this.dispatch(voiceEffectIntentShowEdit(row.preset)));
 
-      UiSwitch({
-        title: '',
-        detail: '',
-        value: preset.enabled,
-        showDivider: false,
-        onChange: (enabled: boolean) => { this.toggleEnabled(preset, enabled); }
+      // 上游 `TinySettingItem(trailingContent = TinySwitch(...))`：尾部是一颗裸开关，
+      // 不带标题与说明。这里必须用 UiSwitchControl 而不是 UiSwitch —— UiSwitch 是
+      // 「整行」组件（自带 title/detail 与内层 layoutWeight(1)），塞进本行会和左侧
+      // Column 抢宽度，把文字压没。
+      UiSwitchControl({
+        checked: row.preset.enabled,
+        scaleValue: 0.72,
+        onChange: (enabled: boolean) => {
+          this.dispatch(voiceEffectIntentToggle(row.preset.name, enabled));
+        }
       })
         .margin({ left: 8 })
 
@@ -330,10 +293,7 @@ export struct VoiceEffectPage {
       .width(36).height(36).borderRadius(18)
       .margin({ left: 4 })
       .accessibilityText('删除')
-      .onClick(() => {
-        this.deleteTargetName = preset.name;
-        this.deleteVisible = true;
-      })
+      .onClick(() => this.dispatch(voiceEffectIntentShowDelete(row.preset)));
     }
     .width('100%')
     .padding({ left: 12, right: 8, top: 10, bottom: 10 })
@@ -404,11 +364,9 @@ export struct VoiceEffectPage {
         Text('金属感')
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)
-        UiSwitch({
-          title: '',
-          detail: '',
-          value: this.draftMetal,
-          showDivider: false,
+        UiSwitchControl({
+          checked: this.draftMetal,
+          scaleValue: 0.72,
           onChange: (enabled: boolean) => { this.draftMetal = enabled; }
         })
       }
@@ -420,11 +378,6 @@ export struct VoiceEffectPage {
       Text('混响与金属感要挂在播放器的音频会话上，鸿蒙播放侧没有对等的音效接口，本机只有语速真正生效。')
         .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%')
-
-      if (this.editError.length > 0) {
-        Text(this.editError)
-          .fontSize(BODY_SMALL).fontColor('#E5484D').width('100%')
-      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -448,15 +401,24 @@ export struct VoiceEffectPage {
   @Builder
   ioSheetContent() {
     Column() {
-      ThemeGroupColumn({ title: '变声器导入/导出' }) {
+      ThemeGroupColumn({ title: '声音池导入/导出' }) {
         ThemeGroupItem({ first: true }) {
-          this.ioRow('cloudDownload', '导入变声器')
+          this.ioRow('cloudDownload', '导入变声器', () => {
+            this.dispatch(voiceEffectIntentDismissIoSheet());
+            this.dispatch(voiceEffectIntentOpenImporter());
+          })
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileSave', '导出变声器')
+          this.ioRow('profileSave', '导出变声器', () => {
+            this.dispatch(voiceEffectIntentDismissIoSheet());
+            this.dispatch(voiceEffectIntentRequestExporter());
+          })
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileRefresh', '恢复内置预设')
+          this.ioRow('profileRefresh', '恢复内置预设', () => {
+            this.dispatch(voiceEffectIntentDismissIoSheet());
+            this.dispatch(voiceEffectIntentRestoreBuiltins());
+          })
         }
       }
     }
@@ -465,7 +427,7 @@ export struct VoiceEffectPage {
   }
 
   @Builder
-  ioRow(iconName: string, title: string) {
+  ioRow(iconName: string, title: string, action: () => void) {
     Row() {
       AppGlyph({ name: iconName as AppGlyphName, glyphSize: 22, tint: this.themeColorTextSecondary })
         .margin({ right: 14 })
@@ -473,16 +435,7 @@ export struct VoiceEffectPage {
     }
     .width('100%')
     .padding({ left: 16, right: 14, top: 15, bottom: 15 })
-    .onClick(() => {
-      this.ioSheetVisible = false;
-      if (title === '导入变声器') {
-        this.importFromFile();
-      } else if (title === '导出变声器') {
-        this.exportToFile();
-      } else {
-        this.restoreBuiltins();
-      }
-    })
+    .onClick(action)
   }
 
   build() {
@@ -499,28 +452,34 @@ export struct VoiceEffectPage {
 
         List() {
           ListItem() {
-            Text('角色配音可再叠一层变声效果。音高与语速对所有朗读引擎生效；混响与金属感要挂在朗读播放器的音频会话上，鸿蒙播放侧没有对等的音效接口，本机只有语速真正生效。')
+            Text('角色配音可再叠一层变声效果。音高与语速对所有朗读引擎生效，由我们自己处理音频流，录屏能录到。混响与金属感挂在朗读播放器的音频会话上，要朗读走文件合成那条路才挂得上：开启「多角色朗读」后，只要这本书里有带这一层的预设，朗读就自动用文件合成。部分机型的内部录音取自这一层之前，因此耳机里听得到、录屏里没有。')
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%')
               .padding({ left: 16, right: 16, top: 8, bottom: 8 })
           }
 
-          if (this.sessionDropped) {
+          if (this.hasDroppedRow()) {
             ListItem() {
-              Text('列表里带混响或金属感的预设，在当前引擎下这一层不生效，只有音高/语速起作用。')
-                .fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
+              Text('朗读此刻走的是系统 TTS 直读，混响与金属感挂不上，只有音高/语速起作用，所以「机器人」「心声混响」听不出变化，「魔王」缺少大厅混响。开启「多角色朗读」后，这本书里只要有带混响或金属感的预设，朗读就自动改走文件合成那条路，这一层跟着生效；试听按钮一直走的是文件合成。')
+                .fontSize(BODY_SMALL).fontColor(this.themeColorTertiary)
                 .width('100%')
                 .padding({ left: 16, right: 16, bottom: 8 })
             }
           }
 
-          ForEach(this.rows, (preset: VoiceEffectPreset) => {
+          // key 必须覆盖所有影响这一行显示的字段，不能只用预设名。
+          // ArkUI 的 ForEach 在 key 相同时复用旧组件、不重新执行 itemGenerator，
+          // 而 `@Builder effectRow(row)` 是「按值传递」的参数，拿不到新数据——
+          // 只按名字做 key 时，开关切换后 checked 永远停在初始值，
+          // 于是 `!this.checked` 每次都算出同一个结果，连点多次只会反复写同一个值；
+          // 编辑保存后摘要也不会刷新。把 enabled 与 summary 一起编进 key 才能重建。
+          ForEach(this.uiState.rows, (row: VoiceEffectRow) => {
             ListItem() {
-              this.effectRow(preset)
+              this.effectRow(row)
             }
-          }, (preset: VoiceEffectPreset) => preset.name)
+          }, (row: VoiceEffectRow) => `${row.preset.name}|${row.preset.enabled}|${row.summary}`)
 
-          if (this.rows.length === 0) {
+          if (this.uiState.rows.length === 0) {
             ListItem() {
               Text('还没有变声器预设，点右上角加号新建。')
                 .fontSize(BODY_LARGE).fontColor(this.themeColorOnSurfaceVariant)
@@ -539,34 +498,28 @@ export struct VoiceEffectPage {
       .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
         : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
 
-      // ===== 编辑弹层（常驻组合 + show/data：关闭那一刻才留得住草稿与退场动画） =====
-      AppAlertDialog({
-        title: this.editIsNew ? '新建变声器' : '编辑变声器',
-        confirmText: '保存',
-        dismissText: '取消',
-        onConfirm: () => { this.saveDraft(); },
-        onDismiss: () => { this.editVisible = false; },
-        content: () => { this.editDialogContent(); }
-      })
-        .visibility(this.editVisible ? Visibility.Visible : Visibility.None)
-
+      // ===== 删除确认（居中对话框，上游 AppAlertDialog） =====
       AppAlertDialog({
         title: '删除变声器',
         text: '删除后，绑定了这个预设的角色不再变声。',
         confirmText: '确认',
         dismissText: '取消',
-        onConfirm: () => { this.confirmDelete(); },
-        onDismiss: () => { this.deleteVisible = false; }
+        onConfirm: () => { this.dispatch(voiceEffectIntentDelete(this.lastDeleteName)); },
+        onDismiss: () => { this.dispatch(voiceEffectIntentDismissDelete()); }
       })
-        .visibility(this.deleteVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.deleteTarget !== undefined ? Visibility.Visible : Visibility.None)
 
-      if (this.ioSheetVisible) {
-        Column() {
-          Column() {
-            Blank().layoutWeight(1)
-          }
-          .width('100%')
-          .onClick(() => { this.ioSheetVisible = false; })
+      // 导入导出浮层：上游是 `OptionSheet`（底部弹出）。
+      // 外层必须是 `Stack({ alignContent: Alignment.Bottom })`，不能是 `Column{ Blank().layoutWeight(1); 内容 }`——
+      // 后者在没有高度约束的父容器里 Blank 会撑满整屏，把内容 Column 顶出屏幕外
+      // （实测遮罩层在、三行入口全部不可见）。同 `ReaderSettingsPage.ets` 的取色面板写法。
+      if (this.uiState.showIoSheet) {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#52000000')
+            .onClick(() => { this.dispatch(voiceEffectIntentDismissIoSheet()); })
           Column() {
             this.ioSheetContent()
           }
@@ -576,11 +529,80 @@ export struct VoiceEffectPage {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor('#52000000')
         .position({ x: 0, y: 0 })
       }
     }
     .width('100%')
     .height('100%')
+    // 编辑面板走 bindSheet：上游是 `AppModalBottomSheet`（底部弹出、拖拽关闭、标题栏
+    // 左侧动作 + 右侧保存钮），不是居中 AlertDialog。居中对话框宽度只有 312vp，
+    // 四行参数（音高/语速/混响/金属感）在里面会被挤到折行。
+    .bindSheet(this.uiState.editTarget !== undefined, this.editSheetContent(), {
+      height: 620,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.themeColorSurfaceTertiary,
+      onDisappear: () => { this.dispatch(voiceEffectIntentDismissEdit()); }
+    })
+  }
+
+  /** 编辑面板内容：标题栏（标题 + 保存钮）+ 四行参数。 */
+  @Builder
+  editSheetContent() {
+    Column() {
+      Row() {
+        Text(this.uiState.isNew ? '新建变声器' : '编辑变声器')
+          .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text('保存')
+          .fontSize(LABEL_LARGE)
+          .fontColor(this.draftName.trim().length > 0 ? this.themeColorAccent : this.themeColorTextTertiary)
+          .onClick(() => {
+            if (this.draftName.trim().length === 0) {
+              return;
+            }
+            this.dispatch(voiceEffectIntentSave(this.buildDraft()));
+          })
+      }
+      .width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
+
+      Scroll() {
+        Column({ space: 10 }) {
+          this.editDialogContent()
+        }
+        .width('100%').padding({ left: 16, right: 16, bottom: 24 })
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 列表里有没有「会话级效果挂不上」的行（上游 `state.rows.any { it.sessionLayerDropped }`）。 */
+  private hasDroppedRow(): boolean {
+    const rows: VoiceEffectRow[] = this.uiState.rows;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row !== undefined && row.sessionLayerDropped) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 把页面上的草稿拼成一条预设；新建时基于空预设，编辑时回填原行的 builtin / order / 时间戳。 */
+  private buildDraft(): VoiceEffectPreset {
+    const target: VoiceEffectPreset | undefined = this.uiState.editTarget;
+    const draft: VoiceEffectPreset = target === undefined
+      ? voiceEffectPreset('')
+      : copyVoiceEffectPreset(target);
+    draft.name = this.draftName;
+    draft.pitch = this.draftPitch;
+    draft.speed = this.draftSpeed;
+    draft.reverbPreset = this.draftReverb;
+    draft.metal = this.draftMetal;
+    return draft;
   }
 }

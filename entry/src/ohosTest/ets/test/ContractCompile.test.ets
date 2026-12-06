@@ -143,7 +143,13 @@ import {
   OnboardingIntent
 } from '../../../main/ets/domain/contract/OnboardingContract';
 import {
-  emptyVoiceEffectUiState, voiceEffectIntentRefresh, voiceEffectEffectOpenImporter
+  emptyVoiceEffectUiState, voiceEffectIntentRefresh, voiceEffectEffectOpenImporter,
+  voiceEffectIntentShowCreate, voiceEffectIntentShowEdit, voiceEffectIntentDismissEdit,
+  voiceEffectIntentSave, voiceEffectIntentToggle, voiceEffectIntentShowDelete,
+  voiceEffectIntentDismissDelete, voiceEffectIntentDelete, voiceEffectIntentRestoreBuiltins,
+  voiceEffectIntentShowIoSheet, voiceEffectIntentDismissIoSheet, voiceEffectIntentOpenImporter,
+  voiceEffectIntentRequestExporter, voiceEffectIntentImportFrom, voiceEffectIntentExportTo,
+  VoiceEffectEffect, VoiceEffectUiState, VoiceEffectRow
 } from '../../../main/ets/domain/contract/VoiceEffectContract';
 import {
   emptyTtsCacheUiState, ttsCacheIntentLoadCache, ttsCacheDialogClearAll, TtsCacheTab
@@ -530,6 +536,10 @@ import { CoverAlbum, CoverAlbumImageInput, CoverAlbumSelection } from '../../../
 import {
   CoverRule, CoverRuleRepository, DEFAULT_COVER_RULE
 } from '../../../main/ets/data/CoverRuleRepository';
+import { VoiceEffectViewModel } from '../../../main/ets/viewmodel/VoiceEffectViewModel';
+import { VoiceEffectPreset } from '../../../main/ets/data/entities/VoiceEffectPreset';
+import { VoiceEffectStore } from '../../../main/ets/reader/cast/VoiceEffectStore';
+import { voiceEffectPreset, copyVoiceEffectPreset } from '../../../main/ets/data/VoiceEffectRepository';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {
@@ -4018,6 +4028,232 @@ export default function contractCompileTest() {
       // 清场：规则写回默认，避免污染后续用例。
       await ruleRepository.del(ctx);
       console.info('[ContractCompile] 封面配置容器护栏通过');
+    });
+
+    it('变声器容器可构造且增删改/导入导出/摘要对齐上游', 0, async () => {
+      // 上游 `ui/book/readaloud/cast/VoiceEffectViewModel.kt`（153 行）：
+      //   - `init { refresh() }`；
+      //   - `ShowCreate` 给一条**未落库**的空预设（`isNew = true`）；
+      //   - `Save`：名字空白 → 提示 `voice_effect_name_empty` 并**保持弹层**；
+      //     非空 → **先关弹层**、再异步落库、最后提示 `voice_effect_saved`；
+      //   - `RestoreBuiltins` / `ImportFrom` 成功后各自提示；
+      //   - `ExportTo` 包在 `runCatching` 里，成功失败都不提示；
+      //   - `refresh()` 逐行算 `sessionLayerDropped`，摘要里追加 `_session_dropped_suffix`。
+      const ctx = appContext();
+
+      const vm = new VoiceEffectViewModel();
+      let sinkCalls = 0;
+      const effects: VoiceEffectEffect[] = [];
+      vm.bindStateSink((_state: VoiceEffectUiState) => {
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: VoiceEffectEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+
+      const rowOf = (name: string): VoiceEffectRow | undefined => {
+        const rows: VoiceEffectRow[] = vm.currentState().rows;
+        for (let index = 0; index < rows.length; index++) {
+          if (rows[index].preset.name === name) {
+            return rows[index];
+          }
+        }
+        return undefined;
+      };
+
+      vm.initialize(ctx);
+
+      // 首次初始化：表为空时补内置预设（魔王 / 哥布林 / 机器人 / 心声混响）。
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(vm.currentState().rows.length >= 4);
+      });
+      const devil = rowOf('魔王');
+      expect(devil !== undefined).assertTrue();
+      if (devil !== undefined) {
+        // 摘要顺序：音高 → 语速 → 混响 → 金属感，两位小数。
+        expect(devil.summary.indexOf('音高 ×0.62') >= 0).assertTrue();
+        expect(devil.summary.indexOf('语速 ×0.92') >= 0).assertTrue();
+        expect(devil.summary.indexOf('大厅') >= 0).assertTrue();
+        // 平台没有音效会话接口，混响层挂不上 → 摘要追加后缀、行标记 dropped。
+        expect(devil.sessionLayerDropped).assertTrue();
+        expect(devil.summary.indexOf('当前引擎下这一层不生效') >= 0).assertTrue();
+      }
+      const goblin = rowOf('哥布林');
+      expect(goblin !== undefined).assertTrue();
+      if (goblin !== undefined) {
+        // 只有音高/语速的预设不受会话层影响。
+        expect(goblin.sessionLayerDropped).assertFalse();
+      }
+
+      // 新建：给一条未落库的空预设，名字为空。
+      vm.onIntent(voiceEffectIntentShowCreate());
+      expect(vm.currentState().isNew).assertTrue();
+      const created = vm.currentState().editTarget;
+      expect(created !== undefined).assertTrue();
+      if (created !== undefined) {
+        expect(created.name).assertEqual('');
+      }
+
+      // 空名护栏：提示且弹层保持打开。
+      const draftEmpty = copyVoiceEffectPreset(vm.currentState().editTarget as VoiceEffectPreset);
+      draftEmpty.name = '   ';
+      vm.onIntent(voiceEffectIntentSave(draftEmpty));
+      expect(effects.length).assertEqual(1);
+      expect(effects[0].kind).assertEqual('ShowToast');
+      expect(effects[0].message).assertEqual('请填写变声器名称');
+      expect(vm.currentState().editTarget !== undefined).assertTrue();
+
+      // 正常保存：**先关弹层**（同步），再异步落库并提示。
+      const draft = copyVoiceEffectPreset(vm.currentState().editTarget as VoiceEffectPreset);
+      draft.name = '  测试变声器  ';
+      draft.pitch = 1.5;
+      draft.speed = 0.8;
+      draft.metal = true;
+      vm.onIntent(voiceEffectIntentSave(draft));
+      expect(vm.currentState().editTarget).assertUndefined();
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(rowOf('测试变声器') !== undefined);
+      });
+      const savedRow = rowOf('测试变声器');
+      expect(savedRow !== undefined).assertTrue();
+      if (savedRow !== undefined) {
+        // 名字两端空白被裁掉，参数按草稿落库。
+        expect(savedRow.preset.name).assertEqual('测试变声器');
+        expect(savedRow.preset.pitch).assertEqual(1.5);
+        expect(savedRow.preset.speed).assertEqual(0.8);
+        expect(savedRow.preset.metal).assertTrue();
+        expect(savedRow.preset.builtin).assertFalse();
+        expect(savedRow.sessionLayerDropped).assertTrue();
+      }
+      // 落库与提示在同一个串行任务里，提示排在 refresh 之后，得再等一拍。
+      await waitUntil((): Promise<boolean> => Promise.resolve(effects.length >= 2));
+      expect(effects.length).assertEqual(2);
+      expect(effects[1].message).assertEqual('已保存');
+
+      // 编辑：`isNew` 转 false，草稿是副本（改草稿不影响库里那份）。
+      const toEdit = rowOf('测试变声器');
+      expect(toEdit !== undefined).assertTrue();
+      if (toEdit !== undefined) {
+        vm.onIntent(voiceEffectIntentShowEdit(toEdit.preset));
+        expect(vm.currentState().isNew).assertFalse();
+        const editing = vm.currentState().editTarget;
+        expect(editing !== undefined).assertTrue();
+        if (editing !== undefined) {
+          expect(editing.name).assertEqual('测试变声器');
+          editing.pitch = 9.9;
+        }
+        expect(rowOf('测试变声器')?.preset.pitch).assertEqual(1.5);
+      }
+      vm.onIntent(voiceEffectIntentDismissEdit());
+      expect(vm.currentState().editTarget).assertUndefined();
+
+      // 启停：真落库。
+      vm.onIntent(voiceEffectIntentToggle('测试变声器', false));
+      await waitUntil((): Promise<boolean> => {
+        const row = rowOf('测试变声器');
+        return Promise.resolve(row !== undefined && row.preset.enabled === false);
+      });
+      expect(rowOf('测试变声器')?.preset.enabled).assertFalse();
+
+      // 删除确认弹层：`deleteTarget` 非空即显示，可撤销。
+      const toDelete = rowOf('测试变声器');
+      if (toDelete !== undefined) {
+        vm.onIntent(voiceEffectIntentShowDelete(toDelete.preset));
+      }
+      expect(vm.currentState().deleteTarget !== undefined).assertTrue();
+      vm.onIntent(voiceEffectIntentDismissDelete());
+      expect(vm.currentState().deleteTarget).assertUndefined();
+
+      // 删除内置预设 → 恢复内置预设后回来。
+      const robotRow = rowOf('机器人');
+      if (robotRow !== undefined) {
+        vm.onIntent(voiceEffectIntentShowDelete(robotRow.preset));
+        vm.onIntent(voiceEffectIntentDelete('机器人'));
+      }
+      await waitUntil((): Promise<boolean> => Promise.resolve(rowOf('机器人') === undefined));
+      expect(rowOf('机器人')).assertUndefined();
+      vm.onIntent(voiceEffectIntentRestoreBuiltins());
+      await waitUntil((): Promise<boolean> => Promise.resolve(rowOf('机器人') !== undefined));
+      expect(rowOf('机器人') !== undefined).assertTrue();
+      // 提示排在 refresh 之后，同样要等它冒出来再断言。
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(effects.length > 0 &&
+          effects[effects.length - 1].message === '已恢复内置预设');
+      });
+      const restoreToast = effects[effects.length - 1];
+      expect(restoreToast.message).assertEqual('已恢复内置预设');
+
+      // 导入导出面板：开/关。
+      vm.onIntent(voiceEffectIntentShowIoSheet());
+      expect(vm.currentState().showIoSheet).assertTrue();
+      vm.onIntent(voiceEffectIntentDismissIoSheet());
+      expect(vm.currentState().showIoSheet).assertFalse();
+
+      // 两个「请页面去弹选择器」的 effect。
+      const beforeImporter = effects.length;
+      vm.onIntent(voiceEffectIntentOpenImporter());
+      expect(effects.length).assertEqual(beforeImporter + 1);
+      expect(effects[beforeImporter].kind).assertEqual('OpenImporter');
+      vm.onIntent(voiceEffectIntentRequestExporter());
+      expect(effects.length).assertEqual(beforeImporter + 2);
+      expect(effects[beforeImporter + 1].kind).assertEqual('SaveExporter');
+      expect(effects[beforeImporter + 1].fileName.indexOf('voice_effect_') === 0).assertTrue();
+      expect(effects[beforeImporter + 1].fileName.endsWith('.json')).assertTrue();
+
+      // 导入坏文件：不新增、提示导入失败。
+      const rowsBeforeBadImport = vm.currentState().rows.length;
+      vm.onIntent(voiceEffectIntentImportFrom('这不是 JSON'));
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(effects[effects.length - 1].message === '导入失败：文件不是变声器预设 JSON');
+      });
+      expect(effects[effects.length - 1].message).assertEqual('导入失败：文件不是变声器预设 JSON');
+      expect(vm.currentState().rows.length).assertEqual(rowsBeforeBadImport);
+
+      // 导入合法文件：按名字落库并提示。
+      const importJson = '[{"name":"导入预设","pitch":1.2,"speed":1.1,' +
+        '"reverbPreset":0,"metal":false,"enabled":true,"order":0,"builtin":false,' +
+        '"createdAt":0,"updatedAt":0}]';
+      vm.onIntent(voiceEffectIntentImportFrom(importJson));
+      await waitUntil((): Promise<boolean> => Promise.resolve(rowOf('导入预设') !== undefined));
+      expect(rowOf('导入预设') !== undefined).assertTrue();
+      await waitUntil((): Promise<boolean> => {
+        return Promise.resolve(effects[effects.length - 1].message === '变声器已导入');
+      });
+      expect(effects[effects.length - 1].message).assertEqual('变声器已导入');
+
+      // 导出：真的写出非空 JSON（上游失败不提示，所以这里只能靠文件本身取证）。
+      const exportPath = `${ctx.filesDir}/voice-effect-export-test.json`;
+      try {
+        fileIo.unlinkSync(exportPath);
+      } catch (_) {
+        // 不存在就算了
+      }
+      const exportEffectsBefore = effects.length;
+      vm.onIntent(voiceEffectIntentExportTo(exportPath));
+      await waitUntil((): Promise<boolean> => {
+        try {
+          return Promise.resolve(fileIo.statSync(exportPath).size > 10);
+        } catch (_) {
+          return Promise.resolve(false);
+        }
+      });
+      expect(fileIo.statSync(exportPath).size > 10).assertTrue();
+      // 导出成功也不 toast（对齐上游 `runCatching` 静默）。
+      expect(effects.length).assertEqual(exportEffectsBefore);
+      fileIo.unlinkSync(exportPath);
+
+      // 清场：删掉本用例造的两条，避免污染后续。
+      await VoiceEffectStore.delete(ctx, '测试变声器');
+      await VoiceEffectStore.delete(ctx, '导入预设');
+
+      // dispose 之后不再推送、不再落库。
+      vm.dispose();
+      const beforeDispose = sinkCalls;
+      vm.onIntent(voiceEffectIntentShowIoSheet());
+      expect(sinkCalls).assertEqual(beforeDispose);
+
+      console.info('[ContractCompile] 变声器容器护栏通过');
     });
 
   });

@@ -15,8 +15,14 @@ export struct DialogTextInput {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
 
-  /** 初始文本；只在组件首次创建时读一次。 */
-  @Prop initialText: string = '';
+  /**
+   * 初始文本。默认只在组件首次创建时读一次。
+   *
+   * 加了 `@Watch` 之后多一条语义：外部把值换成另一个就覆盖框内文本，用于
+   * 「同一个对话框反复打开、每次要装不同初值」的场合（如变声器编辑：点哪一行装哪一行）。
+   * 只装一次的老调用点不受影响——它们本来就不改这个 prop。
+   */
+  @Prop @Watch('onInitialTextChanged') initialText: string = '';
   @Prop placeholder: string = '';
   /** 上游 `maxLines`：`SourceInputDialog` 传 5，密码框单行传 1。 */
   @Prop maxLines: number = 5;
@@ -29,6 +35,12 @@ export struct DialogTextInput {
 
   aboutToAppear(): void {
     this.text = this.initialText;
+  }
+
+  private onInitialTextChanged(): void {
+    if (this.initialText !== this.text) {
+      this.text = this.initialText;
+    }
   }
 
   build() {

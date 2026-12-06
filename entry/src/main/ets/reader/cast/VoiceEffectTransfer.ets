@@ -50,24 +50,33 @@ export async function pickJsonText(context: Context): Promise<string | undefined
   }
 }
 
-/** 让用户选位置保存一个 JSON 文件。保存成功返回 true，取消或失败返回 false。 */
-export async function saveJsonText(context: Context, fileName: string, text: string): Promise<boolean> {
+/**
+ * 让用户选保存位置，只返回 uri；写内容交给 [writeTextToUri]。
+ *
+ * 拆成两步是为了对齐上游的分工：上游页面拿到 uri 后发 `ExportTo(uri)`，
+ * 由 ViewModel 去 `VoiceEffectStore.exportText()` 再写文件。本地保持同一分工——
+ * 页面只管弹选择器，序列化与落盘都在容器侧。
+ */
+export async function pickSaveUri(context: Context, fileName: string): Promise<string | undefined> {
   const options = new picker.DocumentSaveOptions();
   options.newFileNames = [fileName];
   options.fileSuffixChoices = ['变声器预设|.json'];
-  let uri: string | undefined = undefined;
   try {
     const uris = await new picker.DocumentViewPicker(context).save(options);
-    uri = uris[0];
+    return uris[0];
   } catch (error) {
     console.error(`[VoiceEffectTransfer] 选择保存位置失败: ${error}`);
-    return false;
+    return undefined;
   }
-  if (uri === undefined) {
-    return false;
-  }
+}
+
+/** 把文本覆盖写进已选好的 uri。成功返回 true，失败返回 false。 */
+export async function writeTextToUri(uri: string, text: string): Promise<boolean> {
   try {
-    const file = fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    // 上游是 `openOutputStream(uri, "wt")`，`wt` 是「截断或新建」，
+    // 所以这里必须带 CREATE：选择器给回来的 uri 在个别机型上并不预先建文件。
+    const file = fileIo.openSync(uri,
+      fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
       fileIo.writeSync(file.fd, text);
     } finally {
