@@ -26,19 +26,6 @@ export struct SubscriptionRulesPage {
 }
 
 @Component
-export struct SubscriptionFavoritesPage {
-  onBack: () => void = () => {};
-  onUnavailableAction: (message: string) => void = (_message: string) => {};
-  build() {
-    SubscriptionListPage({
-      title: '收藏', subtitle: '全部', emptyMessage: '还没有收藏订阅！', showAdd: false,
-      onBack: () => this.onBack(),
-      onUnavailableAction: (message: string) => this.onUnavailableAction(message)
-    })
-  }
-}
-
-@Component
 struct SubscriptionListPage {
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';

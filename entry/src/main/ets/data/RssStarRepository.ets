@@ -109,6 +109,85 @@ export class RssStarRepository {
     await RssStarDao.insert(context, rules);
   }
 
+  /**
+   * 上游 `RssFavoriteRepository.observeAll()` → `RssStarDao.liveAll`
+   * （`select * from rssStars order by starTime desc`）。
+   *
+   * 本地没有 Flow，方法直接查表；调用方负责在写操作后重取。
+   */
+  async observeAll(context: Context): Promise<RssStar[]> {
+    return this.copyRules(await RssStarDao.liveAll(context));
+  }
+
+  /**
+   * 上游 `RssFavoriteRepository.observeGroup(group)` → `RssStarDao.flowByGroup`
+   * （`select * from rssStars where `group` = :group order by starTime desc`）。
+   */
+  async observeGroup(context: Context, group: string): Promise<RssStar[]> {
+    return this.copyRules(await RssStarDao.flowByGroup(context, group));
+  }
+
+  /**
+   * 上游 `RssFavoriteRepository.observeGroups()` → `RssStarDao.flowGroups`
+   * （`select `group` from rssStars group by `group` order by `group``）。
+   *
+   * 上游返回 `Flow<List<String>>`，列值非空；本地 DAO 读的是可空文本，
+   * 这里按上游口径把空值滤掉。
+   */
+  async observeGroups(context: Context): Promise<string[]> {
+    const raw = await RssStarDao.flowGroups(context);
+    const groups: string[] = [];
+    raw.forEach((value: string | undefined) => {
+      if (value !== undefined && value.length > 0) {
+        groups.push(value);
+      }
+    });
+    return groups;
+  }
+
+  /**
+   * 上游 `RssFavoriteRepository.insert(star)` → `@Insert(REPLACE)`。
+   *
+   * 写库后同步刷新缓存，避免 `getAll()` 与库不一致（备份链路读的就是缓存）。
+   */
+  async insert(context: Context, star: RssStar): Promise<void> {
+    await RssStarDao.insert(context, [star]);
+    await this.refreshCache(context);
+  }
+
+  /** 上游 `RssFavoriteRepository.update(star)` → `@Update`（按复合主键改整行）。 */
+  async update(context: Context, star: RssStar): Promise<void> {
+    await RssStarDao.update(context, [star]);
+    await this.refreshCache(context);
+  }
+
+  /** 上游 `RssFavoriteRepository.delete(star)` → `delete where origin = :origin and link = :link`。 */
+  async delete(context: Context, star: RssStar): Promise<void> {
+    await RssStarDao.delete(context, star.origin, star.link);
+    await this.refreshCache(context);
+  }
+
+  /** 上游 `RssFavoriteRepository.deleteGroup(group)` → `delete where `group` = :group`。 */
+  async deleteGroup(context: Context, group: string): Promise<void> {
+    await RssStarDao.deleteByGroup(context, group);
+    await this.refreshCache(context);
+  }
+
+  /** 上游 `RssFavoriteRepository.deleteAll()` → `delete from rssStars`。 */
+  async deleteAll(context: Context): Promise<void> {
+    await RssStarDao.deleteAll(context);
+    await this.refreshCache(context);
+  }
+
+  /** 写后重读整表刷缓存；失败只记日志，不把写操作的成功变成异常。 */
+  private async refreshCache(context: Context): Promise<void> {
+    try {
+      this.cachedRules = this.copyRules(await RssStarDao.all(context));
+    } catch (error) {
+      console.error(`RSS 收藏缓存刷新失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   /** 逐字段复制；接口是纯数据结构，展开复制可避免缓存与调用方共享引用。 */
   private copyRule(rule: RssStar): RssStar {
     return {

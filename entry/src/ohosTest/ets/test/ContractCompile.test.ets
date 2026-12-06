@@ -491,6 +491,21 @@ import {
   rssSortIntentUpdateRedirectPolicy
 } from '../../../main/ets/domain/contract/RssSortContract';
 import { RssArticle } from '../../../main/ets/model/RssArticle';
+import { RssStar } from '../../../main/ets/model/RssStar';
+import { RssStarRepository } from '../../../main/ets/data/RssStarRepository';
+import { RssStarDao } from '../../../main/ets/data/dao/RssStarDao';
+import { RssFavoritesViewModel } from '../../../main/ets/viewmodel/RssFavoritesViewModel';
+import {
+  RssFavoritesEffect, RssFavoritesUiState, emptyRssFavoritesUiState,
+  rssFavoriteAddGroup, rssFavoriteItemId, rssFavoriteRemoveGroup,
+  rssFavoritesIntentAddSelectedToGroup, rssFavoritesIntentChangeGroup,
+  rssFavoritesIntentClearSelection, rssFavoritesIntentDeleteAll,
+  rssFavoritesIntentDeleteGroup, rssFavoritesIntentDeleteSelected,
+  rssFavoritesIntentDeleteStar, rssFavoritesIntentInvertSelection,
+  rssFavoritesIntentRemoveSelectedFromGroup, rssFavoritesIntentSearch,
+  rssFavoritesIntentSelectAll, rssFavoritesIntentToggleSearch,
+  rssFavoritesIntentToggleSelection, rssFavoritesIntentUpdateGroup
+} from '../../../main/ets/domain/contract/RssFavoritesContract';
 import { RssSourceRulesParser } from '../../../main/ets/bookSource/RssSourceRules';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
@@ -3482,6 +3497,187 @@ export default function contractCompileTest() {
       await RssReadRecordDao.deleteAllRecord(ctx);
 
       console.info('[ContractCompile] RSS 分类容器护栏通过');
+    });
+
+    it('RSS 收藏容器可构造且分组串合并/过滤/批量删除对齐上游', 0, async () => {
+      // 上游 `RssFavoritesViewModel.kt`（161 行）：
+      //   - `itemId(star) = "${origin}|${link}"`；
+      //   - `AddSelectedToGroup` / `RemoveSelectedFromGroup` 走逗号分隔的分组串合并与剔除；
+      //   - `mutateSelected` 只作用于「当前过滤后 items 里被选中的那些」，处理完清空选中；
+      //   - `ChangeGroup` 切组清空选中；`ToggleSearch(false)` 清空搜索词。
+      const ctx = appContext();
+      const repository = new RssStarRepository();
+
+      // 契约层：itemId 与分组串合并/剔除。
+      const base: RssStar = {
+        origin: 'rss-fav://a', sort: '科技', title: '标题一', starTime: 1,
+        link: 'https://a/1', group: '', type: 0, durPos: 0
+      } as RssStar;
+      expect(rssFavoriteItemId(base)).assertEqual('rss-fav://a|https://a/1');
+      expect(rssFavoriteAddGroup('', '甲')).assertEqual('甲');
+      expect(rssFavoriteAddGroup('甲', '乙')).assertEqual('甲,乙');
+      // 重复加同一个组不产生重复项（上游 `.distinct()`）。
+      expect(rssFavoriteAddGroup('甲,乙', '甲')).assertEqual('甲,乙');
+      // 原串里的空段被丢掉（上游 `.filter(String::isNotBlank)`）。
+      expect(rssFavoriteAddGroup('甲,,乙', '')).assertEqual('甲,乙');
+      expect(rssFavoriteRemoveGroup('甲,乙', '甲')).assertEqual('乙');
+      expect(rssFavoriteRemoveGroup('甲,乙', '丙')).assertEqual('甲,乙');
+      expect(rssFavoriteRemoveGroup('甲', '甲')).assertEqual('');
+
+      // 意图工厂：14 支的 kind 与载荷。
+      expect(rssFavoritesIntentToggleSearch(true).enabled).assertTrue();
+      expect(rssFavoritesIntentSearch('关键词').textValue).assertEqual('关键词');
+      expect(rssFavoritesIntentChangeGroup('甲组').textValue).assertEqual('甲组');
+      expect(rssFavoritesIntentToggleSelection(base).star?.link).assertEqual('https://a/1');
+      expect(rssFavoritesIntentSelectAll().kind).assertEqual('SelectAll');
+      expect(rssFavoritesIntentInvertSelection().kind).assertEqual('InvertSelection');
+      expect(rssFavoritesIntentClearSelection().kind).assertEqual('ClearSelection');
+      expect(rssFavoritesIntentDeleteSelected().kind).assertEqual('DeleteSelected');
+      expect(rssFavoritesIntentAddSelectedToGroup('甲').textValue).assertEqual('甲');
+      expect(rssFavoritesIntentRemoveSelectedFromGroup('甲').textValue).assertEqual('甲');
+      expect(rssFavoritesIntentUpdateGroup(base, '乙').textValue).assertEqual('乙');
+      expect(rssFavoritesIntentDeleteGroup('甲').textValue).assertEqual('甲');
+      expect(rssFavoritesIntentDeleteAll().kind).assertEqual('DeleteAll');
+      expect(rssFavoritesIntentDeleteStar(base).star?.origin).assertEqual('rss-fav://a');
+
+      // 容器：首次 sink 立刻拿到默认状态。
+      const vm = new RssFavoritesViewModel();
+      let observed: RssFavoritesUiState = emptyRssFavoritesUiState();
+      let sinkCalls = 0;
+      const effects: RssFavoritesEffect[] = [];
+      vm.bindStateSink((state: RssFavoritesUiState) => {
+        observed = state;
+        sinkCalls += 1;
+      });
+      vm.bindEffectSink((effect: RssFavoritesEffect) => {
+        effects.push(effect);
+      });
+      expect(sinkCalls).assertEqual(1);
+      expect(observed.items.length).assertEqual(0);
+
+      // 清场后造三条收藏：两条在「甲组」，一条无分组。
+      const origin = 'rss-fav-test://' + Date.now();
+      await RssStarDao.deleteAll(ctx);
+      const one: RssStar = {
+        origin: origin, sort: '科技', title: '苹果', starTime: 3,
+        link: 'https://a/1', group: '甲组', type: 0, durPos: 0
+      } as RssStar;
+      const two: RssStar = {
+        origin: origin, sort: '科技', title: '香蕉', starTime: 2,
+        link: 'https://a/2', group: '甲组', type: 0, durPos: 0
+      } as RssStar;
+      const three: RssStar = {
+        origin: origin, sort: '科技', title: '樱桃', starTime: 1,
+        link: 'https://a/3', group: '', type: 0, durPos: 0
+      } as RssStar;
+      await RssStarDao.insert(ctx, [one, two, three]);
+
+      vm.initialize(ctx, repository);
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().items.length === 3));
+      expect(vm.currentState().items.length).assertEqual(3);
+      expect(vm.currentState().groups.length).assertEqual(1);
+      expect(vm.currentState().groups[0]).assertEqual('甲组');
+
+      // 搜索：`isSearch` 打开后按标题过滤；关闭时清空搜索词。
+      vm.onIntent(rssFavoritesIntentToggleSearch(true));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().isSearch));
+      vm.onIntent(rssFavoritesIntentSearch('苹果'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().items.length === 1));
+      expect(vm.currentState().items[0].title).assertEqual('苹果');
+      vm.onIntent(rssFavoritesIntentToggleSearch(false));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().items.length === 3));
+      expect(vm.currentState().searchKey).assertEqual('');
+
+      // 切分组：只看「甲组」两条。
+      vm.onIntent(rssFavoritesIntentChangeGroup('甲组'));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().items.length === 2));
+      expect(vm.currentState().currentGroup).assertEqual('甲组');
+
+      // 全选 → 选中 2 条；反选 → 0 条；再全选。
+      vm.onIntent(rssFavoritesIntentSelectAll());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().selectedIds.length === 2));
+      expect(vm.currentState().selectedIds.length).assertEqual(2);
+      vm.onIntent(rssFavoritesIntentInvertSelection());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().selectedIds.length === 0));
+      vm.onIntent(rssFavoritesIntentSelectAll());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().selectedIds.length === 2));
+
+      // 批量加到「乙组」：两条都变成「甲组,乙组」。
+      //
+      // 注意：上游 `observeGroup(group)` 是 `where group = :group` 精确匹配，
+      // 所以改完之后这两条不再属于「甲组」视图——与上游一致，不是缺陷。
+      // 这里用「库里真的变了」当等待条件，而不是等 `selectedIds` 变空
+      // （它在 intent 执行前就已经是空的，等它会立刻返回，等于没等）。
+      vm.onIntent(rssFavoritesIntentAddSelectedToGroup('乙组'));
+      await waitUntil(async (): Promise<boolean> => {
+        const row = await RssStarDao.get(ctx, origin, 'https://a/1');
+        return row?.group === '甲组,乙组' && vm.currentState().selectedIds.length === 0;
+      });
+      const afterAdd = await RssStarDao.get(ctx, origin, 'https://a/1');
+      expect(afterAdd?.group).assertEqual('甲组,乙组');
+      expect(vm.currentState().selectedIds.length).assertEqual(0);
+
+      // 切回「全部」再批量从「乙组」移除：回到「甲组」。
+      vm.onIntent(rssFavoritesIntentChangeGroup(''));
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().items.length === 3));
+      vm.onIntent(rssFavoritesIntentSelectAll());
+      await waitUntil((): Promise<boolean> => Promise.resolve(vm.currentState().selectedIds.length === 3));
+      vm.onIntent(rssFavoritesIntentRemoveSelectedFromGroup('乙组'));
+      await waitUntil(async (): Promise<boolean> => {
+        const row = await RssStarDao.get(ctx, origin, 'https://a/1');
+        return row?.group === '甲组' && vm.currentState().selectedIds.length === 0;
+      });
+      const afterRemove = await RssStarDao.get(ctx, origin, 'https://a/1');
+      expect(afterRemove?.group).assertEqual('甲组');
+
+      // 单条改分组（行菜单「设置分组」）。
+      const current = await RssStarDao.get(ctx, origin, 'https://a/3');
+      expect(current !== undefined).assertTrue();
+      if (current !== undefined) {
+        vm.onIntent(rssFavoritesIntentUpdateGroup(current, '丙组'));
+      }
+      await waitUntil(async (): Promise<boolean> => {
+        const row = await RssStarDao.get(ctx, origin, 'https://a/3');
+        return row?.group === '丙组';
+      });
+      const moved = await RssStarDao.get(ctx, origin, 'https://a/3');
+      expect(moved?.group).assertEqual('丙组');
+
+      // 单条删除（行菜单「删除」）。
+      vm.onIntent(rssFavoritesIntentDeleteStar(three));
+      await waitUntil(async (): Promise<boolean> => {
+        const row = await RssStarDao.get(ctx, origin, 'https://a/3');
+        return row === undefined;
+      });
+      expect(await RssStarDao.get(ctx, origin, 'https://a/3')).assertUndefined();
+
+      // 删当前分组「甲组」：两条都没了。
+      vm.onIntent(rssFavoritesIntentDeleteGroup('甲组'));
+      await waitUntil(async (): Promise<boolean> => {
+        const rows = await RssStarDao.all(ctx);
+        return rows.filter((row: RssStar) => row.origin === origin).length === 0;
+      });
+      const leftAfterGroup = await RssStarDao.all(ctx);
+      expect(leftAfterGroup.filter((row: RssStar) => row.origin === origin).length).assertEqual(0);
+
+      // 再插两条验证「删除全部」。
+      await RssStarDao.insert(ctx, [one, two]);
+      vm.onIntent(rssFavoritesIntentDeleteAll());
+      await waitUntil(async (): Promise<boolean> => {
+        const rows = await RssStarDao.all(ctx);
+        return rows.length === 0;
+      });
+      expect((await RssStarDao.all(ctx)).length).assertEqual(0);
+
+      // dispose 之后不再推送。
+      vm.dispose();
+      const callsBeforeDispose = sinkCalls;
+      vm.onIntent(rssFavoritesIntentSelectAll());
+      expect(sinkCalls).assertEqual(callsBeforeDispose);
+      expect(effects.length).assertEqual(0);
+
+      await RssStarDao.deleteAll(ctx);
+      console.info('[ContractCompile] RSS 收藏容器护栏通过');
     });
 
   });

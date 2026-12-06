@@ -15,7 +15,8 @@ import { DiscoverPage } from './DiscoverPage';
 import { ExploreShowRouteScreen } from './ExploreShowPage';
 import { ConflictBookSummary } from '../components/booksource/BookshelfConflictSheet';
 import { SubscriptionPage } from './SubscriptionPage';
-import { SubscriptionFavoritesPage, SubscriptionRulesPage, SubscriptionSourceManagePage } from './SubscriptionSubPages';
+import { SubscriptionRulesPage, SubscriptionSourceManagePage } from './SubscriptionSubPages';
+import { RssFavoritesPage } from './rss/RssFavoritesPage';
 import { ProfilePage } from './ProfilePage';
 import { ReaderPage } from './ReaderPage';
 import { ReaderCanvasRenderer, ReaderVisibleTextPosition } from '../reader/ReaderCanvasSurface';
@@ -17555,9 +17556,13 @@ private canWriteInto(dir: string): boolean {
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.SUBSCRIPTION_FAVORITES) {
-        SubscriptionFavoritesPage({
+        // 上游 `MainNavGraph.kt:1302-1315`：收藏页把 `onOpenRead(title, origin, link, openUrl)`
+        // 接到 `MainRouteRssRead`，本地对应 `openRssRead`。
+        RssFavoritesPage({
           onBack: () => this.route = AppRoute.SUBSCRIPTIONS,
-          onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+          onOpenRead: (title: string, origin: string, link: string, openUrl: string) =>
+            this.openRssRead(title, origin, link, openUrl),
+          onToast: (message: string) => this.showUnavailableAction(message)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.SUBSCRIPTION_SOURCE_MANAGE) {
