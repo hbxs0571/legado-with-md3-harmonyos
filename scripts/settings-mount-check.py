@@ -203,6 +203,16 @@ def prop_defaults(body):
     return out
 
 
+def unbalanced_brackets(line):
+    """括号是否未配平（开启数多于闭合数）。
+
+    只用来判断一条声明是否跨行继续，不做语法分析。字符串里的括号也会被算进来，
+    但成员声明里出现带括号的字符串极少，误判只会多合并一行，不影响键集。
+    """
+    opens = line.count(chr(40)) + line.count(chr(91)) + line.count(chr(123))
+    closes = line.count(chr(41)) + line.count(chr(93)) + line.count(chr(125))
+    return opens > closes
+
 def member_lines(body):
     """把 struct 体按「语句」切行：未以 `;` 结尾的行与下一行合并。
 
@@ -220,7 +230,8 @@ def member_lines(body):
             yield line
             continue
         # 只合并「看起来像成员声明开头」的行，避免把多行表达式拼成怪东西。
-        if PLAIN_HEAD_RE.match(line) is not None and '=' in line:
+        # 括号未配平也要合并：多行参数表的第一行没有等号，但名字就在这一行。
+        if PLAIN_HEAD_RE.match(line) is not None and ('=' in line or unbalanced_brackets(line)):
             pending = line
             continue
         yield line
