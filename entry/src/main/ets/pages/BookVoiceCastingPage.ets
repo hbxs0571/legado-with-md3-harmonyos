@@ -3,28 +3,38 @@ import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
-import { UiSwitch } from '../components/settings/UiSwitch';
-import { UiSwitchControl } from '../components/UiSwitchControl';
 import {
-  BODY_LARGE, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL
+  BODY_LARGE, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL
 } from '../components/typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../components/UiTokens';
 import { lerpHexColor } from '../data/ColorLerp';
-import { fileIo, picker } from '@kit.CoreFileKit';
+import { picker } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import {
-  BINDING_SOURCE_USER, BINDING_SUBJECT_CHARACTER, BINDING_SUBJECT_NARRATOR,
-  BookVoiceBinding, BookVoiceBindingRepository, CastCharacter, CastCharacterRepository
-} from '../data/CastRepository';
-import { BookKnowledgeRepository, BookCharacterProfile } from '../data/BookKnowledgeRepository';
+  BookVoiceCastingEffect,
+  BookVoiceCastingIntent,
+  BookVoiceCastingUiState,
+  CastingSubjectKind,
+  VoiceCastingItemUi,
+  bookVoiceCastingIntentRefresh,
+  bookVoiceCastingIntentSaveCharacterOrder,
+  bookVoiceCastingIntentSetAvatar,
+  bookVoiceCastingIntentSetNarratorVoice,
+  emptyBookVoiceCastingUiState
+} from '../domain/contract/BookVoiceCastingContract';
+import {
+  ROLE_TIER_LEAD,
+  ROLE_TIER_SUPPORTING,
+  ROLE_TIER_UNASSIGNED,
+  BookVoiceCastingViewModel,
+  castRoleTierOf
+} from '../viewmodel/BookVoiceCastingViewModel';
 import { CharacterAvatarCrop, CharacterAvatarStore } from '../data/CharacterAvatarStore';
-import { ReadAloudVoice } from '../model/ReadAloudVoice';
-import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
-import { BookCastStore, BookCharacterRow, CastEditBundle, CastVoiceCandidate } from '../reader/cast/BookCastStore';
+import { BINDING_SUBJECT_CHARACTER } from '../data/CastRepository';
+import { BookCastStore, CastEditBundle, CastVoiceCandidate } from '../reader/cast/BookCastStore';
 import { CastMarkers } from '../reader/cast/CastMarkers';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
-import { appContainer } from '../di/AppContainer';
 
 /**
  * 人物配音页（阅读菜单「配音表」/ 朗读设置「人物与角色配音」），对齐上游
@@ -44,21 +54,23 @@ import { appContainer } from '../di/AppContainer';
  * ⑧ 四个常驻弹层：删除确认 / 气泡（单条高亮规则编辑）/ 头像来源 / 头像裁剪。
  *
  * **与上游的已知差异，如实写明、不做假实现**：
- * 1. 上游 `castRoleCardVisuals` 用 `lerp(surfaceContainerLow, primaryContainer, 0.32f)` 算出
- *    男主/女主的容器色；本地没有 lerp 工具，改用主题色位 `themeColorSecondaryContainer` /
- *    `themeColorSurfaceSecondary` 近似，描边与高度按上游原值（1.5dp 渐变→实色 accent、4dp / 1dp）。
+ * 1. 上游 `castRoleCardVisuals` 用 `lerp(surfaceContainerLow, primaryContainer, 0.32f)` 算男主/女主
+ *    的容器色，本地用 `data/ColorLerp` 的 `lerpHexColor` 按同一插值系数算（`cardColorOf`），
+ *    描边与高度照上游原值（1.5dp / 1dp / 4dp）。
  * 2. 上游编辑面板头部有 `VoiceAuditionButton`（按音色合成一段试听）；鸿蒙 SDK 没有
  *    「TTS 合成到文件」的 API（同 `VoiceEffectPage` 文件头所述），故不放试听按钮。
  * 3. 上游 `CastMemoryMirror` 依赖 `book_cast_memory` 表，本地无该表，该层未落。
+ *
+ * 状态与意图全部走 `BookVoiceCastingViewModel`（上游 `BookVoiceCastingViewModel.kt` 306 行）：
+ * 页面只留「面板开关 + 编辑草稿 + 拖动临时顺序」这类纯 UI 状态，读库、排序、写绑定、
+ * 写档案、清旧头像文件都在容器里。
  */
 
-/** 上游 `CastingSubjectKind` 的本地取值：0 旁白 / 1 角色。 */
-const KIND_NARRATOR: number = 0;
-const KIND_CHARACTER: number = 1;
-/** 上游 `CastRoleTier` 三档。 */
-const TIER_LEAD: number = 0;
-const TIER_SUPPORTING: number = 1;
-const TIER_UNASSIGNED: number = 2;
+/**
+ * 旁白 / 角色不再另立 `KIND_*` 常量：契约里的 `CastingSubjectKind` 就是上游那张表
+ * （五类，本地这一页只用 `NARRATOR` 与 `CHARACTER`，其余三类上游本页也不列）。
+ * 角色档次同理走容器导出的 `ROLE_TIER_*`，与容器排序用的是同一套判定。
+ */
 /** 上游 `VoiceNameMaxChars`。 */
 const VOICE_NAME_MAX_CHARS: number = 8;
 const CROP_ZOOM_MIN: number = 1;
@@ -74,25 +86,12 @@ interface CastOption {
   title: string;
 }
 
-/** 列表行：上游 `VoiceCastingItemUi`。 */
-interface VoiceCastingRow {
-  subjectType: string;
-  subjectId: string;
-  name: string;
-  kind: number;
-  role: string;
-  avatarUri: string;
-  poolLabel: string;
-  voiceEffect: string;
-  hasBinding: boolean;
-  voiceId: string;
-  voiceName: string;
-  voiceAvailable: boolean;
-  chapterCount: number;
-  lineCount: number;
-  sortOrder: number;
-  bubbleRuleJson: string;
-}
+/**
+ * 列表行类型改用契约的 `VoiceCastingItemUi`（上游 `VoiceCastingItemUi` 逐字段一致），
+ * 页面不再自己维护一份影子结构 —— 上一版少了 `description`，角色档位（男主/女主…）
+ * 因此显示不出来。
+ */
+type VoiceCastingRow = VoiceCastingItemUi;
 
 @Component
 export struct BookVoiceCastingPage {
@@ -113,7 +112,13 @@ export struct BookVoiceCastingPage {
   /** 书的身份：本地 `Book` 没有 bookUrl 字段，这里传的是 `Book.id`（与 `CastCharacter.bookUrl` 同义）。 */
   @Prop bookId: string = '';
   @Prop bookTitle: string = '';
-  /** 高亮规则配置名（气泡面板的排版下拉）。 */
+  /**
+   * 高亮规则配置名（气泡面板的排版下拉）。
+   *
+   * 容器里 `configNames` 取的是 `ReadStyleGateway.currentState.items`，与宿主传进来的
+   * `backgroundStyles` 同源；这里保留 `@Prop` 只是为了宿主不用改挂载点，取不到时
+   * 回落到容器那份（`stateConfigNames()`）。
+   */
   @Prop configNames: string[] = [];
 
   onBack: () => void = () => {};
@@ -121,17 +126,29 @@ export struct BookVoiceCastingPage {
   onOpenEngine: () => void = () => {};
   onOpenCharacterDetail: (characterId: string) => void = (_characterId: string) => {};
 
-  // ===== 列表数据 =====
-  @State rows: VoiceCastingRow[] = [];
-  @State loading: boolean = false;
-  /** 拖动排序的临时顺序（角色 id 数组）；落库回来一致就清空。 */
+  // ===== 容器 =====
+  /**
+   * 上游 `BookVoiceCastingUiState` 的本地快照。
+   *
+   * 列表、音色候选、排版配置名全部来自这里；页面不再自己读库拼行
+   * （上一版按 `profile.name` 找档案，档案改名/重名会张冠李戴，容器改回按 id）。
+   */
+  @State uiState: BookVoiceCastingUiState = emptyBookVoiceCastingUiState();
+  private model: BookVoiceCastingViewModel | undefined = undefined;
+
+  /**
+   * 拖动排序的临时顺序（角色 id 数组）。
+   *
+   * 上游是页面级 `remember`，松手才发 `SaveCharacterOrder` 落库；
+   * 落库回来的顺序与它一致了就清空，把显示交还给 state（新加/删掉的角色立刻反映）。
+   */
   @State dragOrder: string[] = [];
   @State dragging: boolean = false;
   private dragSourceIndex: number = -1;
 
   // ===== 编辑态 =====
   @State editingId: string = '';
-  @State editingKind: number = KIND_CHARACTER;
+  @State editingKind: CastingSubjectKind = CastingSubjectKind.CHARACTER;
   @State editName: string = '';
   @State editPool: string = '';
   @State editVoiceId: string = '';
@@ -146,9 +163,6 @@ export struct BookVoiceCastingPage {
   @State voiceOptions: CastOption[] = [];
   @State effectOptions: CastOption[] = [];
   @State bundle: CastEditBundle | undefined = undefined;
-
-  // ===== 更多菜单 =====
-  @State menuRowId: string = '';
 
   // ===== 删除确认 =====
   @State deleteVisible: boolean = false;
@@ -179,158 +193,127 @@ export struct BookVoiceCastingPage {
   @State cropImageHeight: number = 1;
 
   aboutToAppear(): void {
-    this.reload();
+    this.bindModel();
+  }
+
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
   }
 
   private ctx(): Context | undefined {
     return this.getUIContext().getHostContext();
   }
 
-  // ===== 数据加载 =====
+  // ===== 容器绑定 =====
 
-  /**
-   * 上游 `publishState()`：读配音角色行 + 人物档案 + 绑定表，组装成列表。
-   *
-   * 上游把「档案里没有、但配音角色行还在」的那批也列出来（`castingSources`），
-   * 否则角色会从配音页凭空消失；本地同口径：以 `BookCastStore.rowsForBook` 为准，
-   * 再从档案里补头像与 role。
-   */
-  private async reload(): Promise<void> {
+  /** 上游 `BookVoiceCastingViewModel(...)` + `init { load() }`。 */
+  private bindModel(): void {
     const context = this.ctx();
     if (context === undefined || this.bookId.length === 0) {
       return;
     }
-    this.loading = true;
-    try {
-      const castRows: BookCharacterRow[] = await BookCastStore.rowsForBook(context, this.bookId);
-      const profiles: BookCharacterProfile[] = await appContainer().bookKnowledge.getCharacterProfiles(context, this.bookId, 500);
-      const bindings: BookVoiceBinding[] = await appContainer().bookVoiceBinding.getBindings(context, this.bookId);
-      const voices: ReadAloudVoice[] = appContainer().readAloudVoice.getAll();
-      const voiceById: Map<string, ReadAloudVoice> = new Map<string, ReadAloudVoice>();
-      for (let index = 0; index < voices.length; index++) {
-        const voice = voices[index];
-        if (voice !== undefined) {
-          voiceById.set(voice.id, voice);
-        }
-      }
-      const profileByName: Map<string, BookCharacterProfile> = new Map<string, BookCharacterProfile>();
-      for (let index = 0; index < profiles.length; index++) {
-        const profile = profiles[index];
-        if (profile !== undefined) {
-          profileByName.set(profile.name, profile);
-        }
-      }
-      const next: VoiceCastingRow[] = [];
-      // ① 旁白：上游只列这一条 specialItem。
-      const narratorBinding = this.bindingOf(bindings, BINDING_SUBJECT_NARRATOR);
-      next.push(this.buildRow(BINDING_SUBJECT_NARRATOR, BINDING_SUBJECT_NARRATOR, '旁白', KIND_NARRATOR,
-        '', '', '', '', narratorBinding, voiceById, 0, 0, 0, ''));
-      // ② 角色：按上游排序口径。
-      const characters: VoiceCastingRow[] = [];
-      for (let index = 0; index < castRows.length; index++) {
-        const row = castRows[index];
-        if (row === undefined) {
-          continue;
-        }
-        const profile = profileByName.get(row.name);
-        const binding = this.bindingOf(bindings, row.id);
-        characters.push(this.buildRow(BINDING_SUBJECT_CHARACTER, row.id, row.name, KIND_CHARACTER,
-          profile !== undefined ? profile.role : '',
-          profile !== undefined ? (profile.avatarUri ?? '') : '',
-          row.poolLabel, row.voiceEffect, binding, voiceById,
-          row.chapterCount, row.lineCount, row.sortOrder, row.bubbleRuleJson));
-      }
-      characters.sort((left: VoiceCastingRow, right: VoiceCastingRow): number => {
-        const leftOrder = left.sortOrder > 0 ? left.sortOrder : 2147483647;
-        const rightOrder = right.sortOrder > 0 ? right.sortOrder : 2147483647;
-        if (leftOrder !== rightOrder) {
-          return leftOrder - rightOrder;
-        }
-        const leftTier = this.tierOf(left.role);
-        const rightTier = this.tierOf(right.role);
-        if (leftTier !== rightTier) {
-          return leftTier - rightTier;
-        }
-        if (left.lineCount !== right.lineCount) {
-          return right.lineCount - left.lineCount;
-        }
-        return left.name.localeCompare(right.name);
-      });
-      // 拖动中的临时顺序优先，其余追加。
-      if (this.dragOrder.length > 0) {
-        const ordered: VoiceCastingRow[] = [];
-        for (let index = 0; index < this.dragOrder.length; index++) {
-          const id = this.dragOrder[index];
-          for (let inner = 0; inner < characters.length; inner++) {
-            const row = characters[inner];
-            if (row !== undefined && row.subjectId === id) {
-              ordered.push(row);
-              break;
-            }
-          }
-        }
-        for (let index = 0; index < characters.length; index++) {
-          const row = characters[index];
-          if (row !== undefined && ordered.indexOf(row) < 0) {
-            ordered.push(row);
-          }
-        }
-        this.rows = next.concat(ordered);
-      } else {
-        this.rows = next.concat(characters);
-      }
-    } finally {
-      this.loading = false;
+    const model = new BookVoiceCastingViewModel();
+    model.bindStateSink((state: BookVoiceCastingUiState): void => {
+      this.uiState = state;
+      this.syncDragOrder(state.items);
+    });
+    model.bindEffectSink((effect: BookVoiceCastingEffect): void => {
+      this.onEffect(effect);
+    });
+    this.model = model;
+    model.initialize(context, this.bookId);
+  }
+
+  /** 上游 `onIntent(...)`。 */
+  private dispatch(intent: BookVoiceCastingIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
     }
   }
 
-  private bindingOf(bindings: BookVoiceBinding[], subjectId: string): BookVoiceBinding | undefined {
-    for (let index = 0; index < bindings.length; index++) {
-      const binding = bindings[index];
-      if (binding !== undefined && binding.subjectId === subjectId) {
-        return binding;
-      }
+  /** 上游 `BookVoiceCastingEffect`：本页只有 `ShowToast` 一支。 */
+  private onEffect(effect: BookVoiceCastingEffect): void {
+    if (effect.kind === 'ShowToast' && effect.message.length > 0) {
+      this.onToast(effect.message);
     }
-    return undefined;
   }
 
-  private buildRow(subjectType: string, subjectId: string, name: string, kind: number, role: string,
-    avatarUri: string, poolLabel: string, voiceEffect: string, binding: BookVoiceBinding | undefined,
-    voiceById: Map<string, ReadAloudVoice>, chapterCount: number, lineCount: number,
-    sortOrder: number, bubbleRuleJson: string): VoiceCastingRow {
-    const voiceId = binding !== undefined ? binding.voiceId : '';
-    const voice = voiceById.get(voiceId);
-    return {
-      subjectType: subjectType,
-      subjectId: subjectId,
-      name: name,
-      kind: kind,
-      role: role,
-      avatarUri: avatarUri,
-      poolLabel: poolLabel,
-      voiceEffect: voiceEffect,
-      hasBinding: binding !== undefined,
-      voiceId: voiceId,
-      voiceName: voice !== undefined ? voice.displayName : '',
-      voiceAvailable: voice !== undefined && voice.available && !voice.excluded,
-      chapterCount: chapterCount,
-      lineCount: lineCount,
-      sortOrder: sortOrder,
-      bubbleRuleJson: bubbleRuleJson
-    };
+  /**
+   * 上游 `LaunchedEffect(ordered, dragOrder, characters)`：落库回来的顺序与拖动顺序
+   * 一致后清空 `dragOrder`，让显示重新跟着 state 走。
+   */
+  private syncDragOrder(items: VoiceCastingItemUi[]): void {
+    if (this.dragOrder.length === 0) {
+      return;
+    }
+    const characters = this.charactersOf(items);
+    if (characters.length !== this.dragOrder.length) {
+      return;
+    }
+    for (let index = 0; index < characters.length; index++) {
+      const item = characters[index];
+      if (item === undefined || item.subjectId !== this.dragOrder[index]) {
+        return;
+      }
+    }
+    this.dragOrder = [];
   }
+
+  /** 上游 `state.items.filter { it.kind != CastingSubjectKind.Character }`。 */
+  private specialItemsOf(items: VoiceCastingItemUi[]): VoiceCastingItemUi[] {
+    return items.filter((item: VoiceCastingItemUi): boolean =>
+      item.kind !== CastingSubjectKind.CHARACTER);
+  }
+
+  /** 上游 `state.items.filter { it.kind == CastingSubjectKind.Character }`。 */
+  private charactersOf(items: VoiceCastingItemUi[]): VoiceCastingItemUi[] {
+    return items.filter((item: VoiceCastingItemUi): boolean =>
+      item.kind === CastingSubjectKind.CHARACTER);
+  }
+
+  /**
+   * 上游 `ordered`：拖动中按 `dragOrder` 重排，不在表里的（新加的）追加到末尾。
+   *
+   * 与上游一样用 `mapNotNull` 语义 —— 拖动中删掉的角色自然被丢掉。
+   */
+  private orderedCharacters(): VoiceCastingItemUi[] {
+    const characters = this.charactersOf(this.uiState.items);
+    if (this.dragOrder.length === 0) {
+      return characters;
+    }
+    const byId: Map<string, VoiceCastingItemUi> = new Map<string, VoiceCastingItemUi>();
+    for (let index = 0; index < characters.length; index++) {
+      const item = characters[index];
+      if (item !== undefined) {
+        byId.set(item.subjectId, item);
+      }
+    }
+    const head: VoiceCastingItemUi[] = [];
+    for (let index = 0; index < this.dragOrder.length; index++) {
+      const item = byId.get(this.dragOrder[index]);
+      if (item !== undefined) {
+        head.push(item);
+      }
+    }
+    const tail: VoiceCastingItemUi[] = characters.filter((item: VoiceCastingItemUi): boolean =>
+      this.dragOrder.indexOf(item.subjectId) < 0);
+    return head.concat(tail);
+  }
+
+  /** 气泡面板的排版配置名：优先宿主传的，为空时用容器那份（同一份来源）。 */
+  private stateConfigNames(): string[] {
+    return this.configNames.length > 0 ? this.configNames : this.uiState.configNames;
+  }
+
 
   // ===== 展示辅助（上游 CastRoleVisuals / VoiceCastingCard） =====
 
-  /** 上游 `castRoleTierOf(role)`。 */
+  /** 上游 `castRoleTierOf(role)`：与容器排序用的是同一个函数，不在这里另抄一份判定。 */
   private tierOf(role: string): number {
-    if (role === 'male_lead' || role === 'female_lead') {
-      return TIER_LEAD;
-    }
-    if (role === 'male_supporting' || role === 'female_supporting') {
-      return TIER_SUPPORTING;
-    }
-    return TIER_UNASSIGNED;
+    return castRoleTierOf(role);
   }
 
   private cardColorOf(tier: number): string {
@@ -339,33 +322,33 @@ export struct BookVoiceCastingPage {
     //   Supporting = lerp(surfaceContainerLow, secondaryContainer, 0.18f)
     //   Unassigned = surfaceContainerLow
     // 本地 surfaceContainerLow 映射 themeColorSurfaceSecondary（见 data/ThemePalette.ets:20）。
-    if (tier === TIER_LEAD) {
+    if (tier === ROLE_TIER_LEAD) {
       return lerpHexColor(this.themeColorSurfaceSecondary, this.themeColorPrimaryContainer, 0.32);
     }
-    if (tier === TIER_SUPPORTING) {
+    if (tier === ROLE_TIER_SUPPORTING) {
       return lerpHexColor(this.themeColorSurfaceSecondary, this.themeColorSecondaryContainer, 0.18);
     }
     return this.themeColorSurfaceSecondary;
   }
 
   private cardBorderWidthOf(tier: number): number {
-    if (tier === TIER_LEAD) {
+    if (tier === ROLE_TIER_LEAD) {
       return 1.5;
     }
-    return tier === TIER_SUPPORTING ? 1 : 0;
+    return tier === ROLE_TIER_SUPPORTING ? 1 : 0;
   }
 
   private cardBorderColorOf(tier: number): string {
-    return tier === TIER_LEAD ? this.themeColorAccent : this.themeColorOutlineVariant;
+    return tier === ROLE_TIER_LEAD ? this.themeColorAccent : this.themeColorOutlineVariant;
   }
 
   private cardElevationOf(tier: number): number {
-    return tier === TIER_LEAD ? 4 : 0;
+    return tier === ROLE_TIER_LEAD ? 4 : 0;
   }
 
   /** 上游 `subjectTitle(kind, name)`。 */
   private titleOf(row: VoiceCastingRow): string {
-    return row.kind === KIND_NARRATOR ? '旁白' : row.name;
+    return row.kind === CastingSubjectKind.NARRATOR ? '旁白' : row.name;
   }
 
   /** 上游 `shortenVoiceName(name)`：括号前的名字，超过 8 字截断加省略号。 */
@@ -417,45 +400,60 @@ export struct BookVoiceCastingPage {
   }
 
   private avatarGlyphOf(row: VoiceCastingRow): AppGlyphName {
-    if (row.kind === KIND_NARRATOR) {
+    if (row.kind === CastingSubjectKind.NARRATOR) {
       return 'book';
     }
-    return row.kind === KIND_CHARACTER ? 'profile' : 'recordVoiceOver';
+    return row.kind === CastingSubjectKind.CHARACTER ? 'profile' : 'recordVoiceOver';
   }
 
   // ===== 拖动排序 =====
 
-  /** 角色在 `this.rows` 里的起始下标：intro + 旁白 + 小节标题 = 3。 */
+  /**
+   * 上游 `charOffset = 2 + specialItems.size`：列表前缀是「说明 + 旁白卡 + 人物小节标题」，
+   * 拖动回调给的是整个 LazyColumn 的绝对下标，减掉前缀才是第几张角色卡。
+   */
   private characterOffset(): number {
-    return 3;
+    return 2 + this.specialItemsOf(this.uiState.items).length;
   }
 
-  private beginRowDrag(index: number): void {
+  private beginRowDrag(subjectId: string): void {
+    const characters: VoiceCastingItemUi[] = this.orderedCharacters();
+    let position = -1;
+    for (let index = 0; index < characters.length; index++) {
+      const row = characters[index];
+      if (row !== undefined && row.subjectId === subjectId) {
+        position = index;
+        break;
+      }
+    }
+    if (position < 0) {
+      return;
+    }
     this.dragging = true;
-    this.dragSourceIndex = index;
+    // 记的是列表里的绝对下标（与 `onItemDrop` 的 insertIndex 同一坐标系），
+    // 松手时统一减 `characterOffset()` 折回角色序。
+    this.dragSourceIndex = position + this.characterOffset();
   }
 
+  /**
+   * 上游 `moveCharacter(ordered, from, to)`：只改页面记的 `dragOrder`，不动 state。
+   *
+   * 落库由容器做（`SaveCharacterOrder` 只写库、不重发状态），显示继续跟着 `dragOrder`
+   * 走，等下一次 `Refresh` 回来的顺序与它一致了再交还给 state。
+   */
   private commitRowDrop(insertIndex: number): void {
     const offset = this.characterOffset();
     const from = this.dragSourceIndex - offset;
     const to = insertIndex - offset;
     this.dragging = false;
     this.dragSourceIndex = -1;
-    const characters: VoiceCastingRow[] = [];
-    for (let index = offset; index < this.rows.length; index++) {
-      const row = this.rows[index];
-      if (row !== undefined) {
-        characters.push(row);
-      }
-    }
+    this.dragTargetIndex = -1;
+    const characters: VoiceCastingItemUi[] = this.orderedCharacters();
     if (from < 0 || from >= characters.length || to < 0 || to >= characters.length || from === to) {
       return;
     }
     const moved = characters.splice(from, 1);
-    if (moved.length === 0) {
-      return;
-    }
-    const item = moved[0];
+    const item = moved.length > 0 ? moved[0] : undefined;
     if (item === undefined) {
       return;
     }
@@ -468,19 +466,7 @@ export struct BookVoiceCastingPage {
       }
     }
     this.dragOrder = ids;
-    this.rows = this.rows.slice(0, offset).concat(characters);
-    this.saveOrder(ids);
-  }
-
-  /** 上游 `SaveCharacterOrder`：1 起编号，落库后重新读一次（把服务端口径拉回来）。 */
-  private async saveOrder(ids: string[]): Promise<void> {
-    const context = this.ctx();
-    if (context === undefined) {
-      return;
-    }
-    await BookCastStore.saveCharacterOrder(context, this.bookId, ids);
-    this.dragOrder = [];
-    await this.reload();
+    this.dispatch(bookVoiceCastingIntentSaveCharacterOrder(ids));
   }
 
   // ===== 编辑 =====
@@ -543,7 +529,7 @@ export struct BookVoiceCastingPage {
         }
       }
     }
-    if (row.kind === KIND_NARRATOR) {
+    if (row.kind === CastingSubjectKind.NARRATOR) {
       // 上游旁白候选项首项是「跟随朗读引擎（不单独指定音色）」，保存空串即删绑定。
       const narratorOptions: CastOption[] = [{ key: '', title: '跟随朗读引擎（不单独指定音色）' }];
       for (let index = 0; index < voiceOptions.length; index++) {
@@ -578,7 +564,7 @@ export struct BookVoiceCastingPage {
 
   private currentVoiceLabel(): string {
     if (this.editVoiceId.length === 0) {
-      return this.editingKind === KIND_NARRATOR ? '跟随朗读引擎' : '未指定';
+      return this.editingKind === CastingSubjectKind.NARRATOR ? '跟随朗读引擎' : '未指定';
     }
     const options = this.voiceOptions;
     for (let index = 0; index < options.length; index++) {
@@ -643,15 +629,16 @@ export struct BookVoiceCastingPage {
   }
 
   private editingRow(): VoiceCastingRow {
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
+    const items = this.uiState.items;
+    for (let index = 0; index < items.length; index++) {
+      const row = items[index];
       if (row !== undefined && row.subjectId === this.editingId) {
         return row;
       }
     }
     return {
       subjectType: BINDING_SUBJECT_CHARACTER, subjectId: this.editingId, name: this.editName,
-      kind: this.editingKind, role: '', avatarUri: '', poolLabel: this.editPool,
+      kind: this.editingKind, description: '', role: '', avatarUri: undefined, poolLabel: this.editPool,
       voiceEffect: this.editEffect, hasBinding: false, voiceId: '', voiceName: '',
       voiceAvailable: false, chapterCount: 0, lineCount: 0, sortOrder: 0, bubbleRuleJson: ''
     };
@@ -675,41 +662,19 @@ export struct BookVoiceCastingPage {
     }
     this.editingId = '';
     this.onToast('已保存');
-    await this.reload();
+    this.dispatch(bookVoiceCastingIntentRefresh());
   }
 
-  /** 上游 `setNarratorVoice(voiceId)`：空串 = 删绑定，非空 = 写 locked 的用户绑定。 */
-  private async saveNarrator(): Promise<void> {
-    const context = this.ctx();
-    if (context === undefined) {
-      return;
-    }
-    if (this.editVoiceId.length === 0) {
-      await appContainer().bookVoiceBinding.deleteBinding(context, this.bookId, BINDING_SUBJECT_NARRATOR,
-        BINDING_SUBJECT_NARRATOR);
-      this.editingId = '';
-      this.onToast('已保存');
-      await this.reload();
-      return;
-    }
-    const now = Date.now();
-    const existing = await appContainer().bookVoiceBinding.getBinding(context, this.bookId,
-      BINDING_SUBJECT_NARRATOR, BINDING_SUBJECT_NARRATOR);
-    const binding: BookVoiceBinding = {
-      bookUrl: this.bookId,
-      subjectType: BINDING_SUBJECT_NARRATOR,
-      subjectId: BINDING_SUBJECT_NARRATOR,
-      voiceId: this.editVoiceId,
-      locked: true,
-      source: BINDING_SOURCE_USER,
-      confidence: 1,
-      createdAt: existing !== undefined ? existing.createdAt : now,
-      updatedAt: now
-    };
-    await appContainer().bookVoiceBinding.upsertBinding(context, binding);
+  /**
+   * 上游 `onIntent(SetNarratorVoice(voiceId))` + `onChanged()`。
+   *
+   * 写绑定这件事整条搬进了容器（`setNarratorVoice`：空串删绑定、非空必须可用且启用的音色、
+   * 写 `locked` 的用户绑定），页面这里只剩发意图与收面板。
+   */
+  private saveNarrator(): void {
     this.editingId = '';
+    this.dispatch(bookVoiceCastingIntentSetNarratorVoice(this.editVoiceId));
     this.onToast('已保存');
-    await this.reload();
   }
 
   // ===== 更多菜单 =====
@@ -741,12 +706,12 @@ export struct BookVoiceCastingPage {
   }
 
   private async onRowMenuSelect(row: VoiceCastingRow, key: string): Promise<void> {
-    this.menuRowId = '';
     if (key === 'edit') {
       await this.openEdit(row);
     } else if (key === 'avatar') {
       this.avatarTargetId = row.subjectId;
-      this.avatarHasCurrent = row.avatarUri.length > 0;
+      const current: string | undefined = row.avatarUri;
+      this.avatarHasCurrent = current !== undefined && current.length > 0;
       this.avatarUrlMode = false;
       this.avatarUrlInput = '';
       this.avatarVisible = true;
@@ -759,7 +724,7 @@ export struct BookVoiceCastingPage {
       const context = this.ctx();
       if (context !== undefined) {
         await BookCastStore.updateBubble(context, this.bookId, row.subjectId, '');
-        await this.reload();
+        this.dispatch(bookVoiceCastingIntentRefresh());
       }
     } else if (key === 'delete') {
       this.deleteTargetId = row.subjectId;
@@ -795,7 +760,7 @@ export struct BookVoiceCastingPage {
     // 别在库里留一条什么都不做的空规则。
     const json = rules.length === 0 || this.bubbleSetsNothing(rules[0]) ? '' : JSON.stringify(rules[0]);
     await BookCastStore.updateBubble(context, this.bookId, this.bubbleTargetId, json);
-    await this.reload();
+    this.dispatch(bookVoiceCastingIntentRefresh());
     return rules;
   }
 
@@ -830,7 +795,7 @@ export struct BookVoiceCastingPage {
     await BookCastStore.deleteCharacter(context, this.bookId, this.deleteTargetId, this.deleteTargetName);
     this.deleteVisible = false;
     this.onToast('已删除');
-    await this.reload();
+    this.dispatch(bookVoiceCastingIntentRefresh());
   }
 
   // ===== 头像 =====
@@ -866,14 +831,16 @@ export struct BookVoiceCastingPage {
   private editCurrentAvatar(): void {
     this.avatarVisible = false;
     const row = this.findRow(this.avatarTargetId);
-    if (row !== undefined && row.avatarUri.length > 0) {
-      this.openCrop(row.avatarUri);
+    const current: string | undefined = row !== undefined ? row.avatarUri : undefined;
+    if (current !== undefined && current.length > 0) {
+      this.openCrop(current);
     }
   }
 
   private findRow(subjectId: string): VoiceCastingRow | undefined {
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
+    const items = this.uiState.items;
+    for (let index = 0; index < items.length; index++) {
+      const row = items[index];
       if (row !== undefined && row.subjectId === subjectId) {
         return row;
       }
@@ -935,8 +902,9 @@ export struct BookVoiceCastingPage {
         ? await CharacterAvatarStore.saveFromUrl(context, sourceUri, crop)
         : await CharacterAvatarStore.save(context, sourceUri, crop);
       const row = this.findRow(this.avatarTargetId);
-      if (row !== undefined && row.avatarUri.length > 0 && row.avatarUri !== avatarUri) {
-        CharacterAvatarStore.delete(context, row.avatarUri);
+      const previous: string | undefined = row !== undefined ? row.avatarUri : undefined;
+      if (previous !== undefined && previous.length > 0 && previous !== avatarUri) {
+        CharacterAvatarStore.delete(context, previous);
       }
       await this.commitAvatar(avatarUri);
     } catch (_) {
@@ -944,32 +912,21 @@ export struct BookVoiceCastingPage {
     }
   }
 
-  /** 上游 `commitAvatar`：写档案 avatarUri（空串 = 清空）。 */
+  /**
+   * 上游 `commitAvatar(avatarUri)`：`avatarTargetId ?: return` → 清 target → 关面板 → 发意图。
+   *
+   * 写档案与清理旧头像文件都由容器 `setAvatar` 负责（它还要 `reloadReaderChapter`），
+   * 页面只把「给谁、换成什么」交出去。
+   */
   private async commitAvatar(avatarUri: string): Promise<void> {
-    const context = this.ctx();
-    if (context === undefined) {
-      return;
-    }
-    const row = this.findRow(this.avatarTargetId);
+    const targetId = this.avatarTargetId;
+    this.avatarTargetId = '';
     this.cropVisible = false;
-    if (row === undefined) {
+    this.avatarVisible = false;
+    if (targetId.length === 0) {
       return;
     }
-    const profile = await appContainer().bookKnowledge.getCharacterProfile(context, this.bookId, row.name);
-    if (profile === undefined) {
-      this.onToast('没有找到人物档案');
-      return;
-    }
-    const next: BookCharacterProfile = {
-      id: profile.id, bookUrl: profile.bookUrl, name: profile.name, aliasesJson: profile.aliasesJson,
-      avatarUri: avatarUri.trim().length > 0 ? avatarUri.trim() : undefined,
-      tagsJson: profile.tagsJson, role: profile.role, voiceGender: profile.voiceGender,
-      voiceAgeBand: profile.voiceAgeBand, personality: profile.personality, summary: profile.summary,
-      status: profile.status, source: profile.source, confidence: profile.confidence,
-      schemaVersion: profile.schemaVersion, createdAt: profile.createdAt, updatedAt: Date.now()
-    };
-    await appContainer().bookKnowledge.upsertCharacterProfile(context, next);
-    await this.reload();
+    this.dispatch(bookVoiceCastingIntentSetAvatar(targetId, avatarUri));
   }
 
   // ===== 弹层候选 =====
@@ -1013,14 +970,14 @@ export struct BookVoiceCastingPage {
       }
       .width(40).height(40).borderRadius(20)
       .accessibilityText('刷新')
-      .onClick(() => { this.reload(); });
+      .onClick(() => { this.dispatch(bookVoiceCastingIntentRefresh()); });
     }
   }
 
   @Builder
   avatarBlock(row: VoiceCastingRow) {
     Stack({ alignContent: Alignment.Center }) {
-      if (row.avatarUri.length > 0) {
+      if (row.avatarUri !== undefined && row.avatarUri.length > 0) {
         Image(row.avatarUri).width(44).height(44).borderRadius(22).objectFit(ImageFit.Cover)
       } else {
         AppGlyph({ name: this.avatarGlyphOf(row), glyphSize: 22, tint: this.themeColorOnSurfaceVariant })
@@ -1054,6 +1011,14 @@ export struct BookVoiceCastingPage {
           }
           .width('100%')
 
+          if (row.description.length > 0) {
+            Text(row.description)
+              .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .margin({ top: 2 })
+          }
+
           Row() {
             if (row.poolLabel.length > 0) {
               this.chip(row.poolLabel);
@@ -1080,7 +1045,7 @@ export struct BookVoiceCastingPage {
         this.editPanel(row);
       }
     }
-    .width('100%')
+    .layoutWeight(1)
     .padding({ left: SPACE_12, right: SPACE_12, top: SPACE_12, bottom: SPACE_12 })
     .alignItems(HorizontalAlign.Start);
   }
@@ -1162,7 +1127,7 @@ export struct BookVoiceCastingPage {
   @Builder
   editPanel(row: VoiceCastingRow) {
     Column({ space: SPACE_8 }) {
-      if (row.kind === KIND_CHARACTER) {
+      if (row.kind === CastingSubjectKind.CHARACTER) {
         DialogTextInput({
           initialText: this.editName,
           placeholder: '角色名',
@@ -1172,7 +1137,7 @@ export struct BookVoiceCastingPage {
         this.fieldRow('声音池', this.currentPoolLabel(), 'pool');
       }
       this.fieldRow('音色', this.currentVoiceLabel(), 'voice');
-      if (row.kind === KIND_CHARACTER) {
+      if (row.kind === CastingSubjectKind.CHARACTER) {
         this.fieldRow('变声器', this.currentEffectLabel(), 'effect');
       }
       if (this.editError.length > 0) {
@@ -1192,7 +1157,7 @@ export struct BookVoiceCastingPage {
           .backgroundColor(this.themeColorAccent)
           .height(40).layoutWeight(1).borderRadius(20)
           .onClick(() => {
-            if (row.kind === KIND_NARRATOR) {
+            if (row.kind === CastingSubjectKind.NARRATOR) {
               this.saveNarrator();
             } else {
               this.saveCharacter();
@@ -1212,7 +1177,7 @@ export struct BookVoiceCastingPage {
     Column() {
       Row() {
         this.cardBody(row);
-        if (row.kind === KIND_CHARACTER) {
+        if (row.kind === CastingSubjectKind.CHARACTER) {
           Stack() {
             AppGlyph({
               name: 'more',
@@ -1243,9 +1208,8 @@ export struct BookVoiceCastingPage {
       radius: this.dragging ? 8 : this.cardElevationOf(this.tierOf(row.role)),
       color: '#22000000', offsetX: 0, offsetY: 2
     })
-    .margin({ left: SPACE_12, right: SPACE_12, bottom: SPACE_8 })
     .onClick(() => {
-      if (row.kind === KIND_CHARACTER) {
+      if (row.kind === CastingSubjectKind.CHARACTER) {
         if (this.editingId === row.subjectId) {
           this.editingId = '';
         } else {
@@ -1369,29 +1333,32 @@ export struct BookVoiceCastingPage {
           actions: () => { this.topBarActions(); }
         })
 
-        List({ space: 0 }) {
+        // 项间距照上游 `LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp))`
+        // （BookVoiceCastingScreen.kt:232-240），行距由列表统一给，卡片自己不加 margin。
+        List({ space: SPACE_8 }) {
           ListItem() {
             Text('为旁白和人物指定声音。用户指定的声音会保持锁定，并优先于自动分配。')
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%')
-              .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_8, bottom: SPACE_8 })
+              .padding({ bottom: SPACE_8 })
           }
 
-          // 旁白卡（上游唯一一条 specialItem，不可删除、无头像、无气泡）。
-          if (this.rows.length > 0) {
+          // 旁白卡（上游 `specialItems`：`kind != Character` 的那批，当前只有旁白一条，
+          // 不可删除、无头像、无气泡）。位置固定在人物小节之前，与上游 `charOffset = 2 + specialItems.size` 对齐。
+          ForEach(this.specialItemsOf(this.uiState.items), (row: VoiceCastingRow) => {
             ListItem() {
-              this.castingCard(this.rows[0])
+              this.castingCard(row)
             }
-          }
+          }, (row: VoiceCastingRow) => `special-${row.subjectId}`)
 
           ListItem() {
             Text('人物')
               .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
               .width('100%')
-              .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_12, bottom: SPACE_4 })
+              .padding({ top: SPACE_12, bottom: SPACE_4 })
           }
 
-          if (this.rows.length <= 1) {
+          if (this.charactersOf(this.uiState.items).length === 0) {
             ListItem() {
               Text('还没有人物档案')
                 .fontSize(BODY_LARGE).fontColor(this.themeColorOnSurfaceVariant)
@@ -1400,22 +1367,19 @@ export struct BookVoiceCastingPage {
             }
           }
 
-          ForEach(this.rows.slice(1), (row: VoiceCastingRow) => {
+          ForEach(this.orderedCharacters(), (row: VoiceCastingRow) => {
             ListItem() {
               this.castingCard(row)
             }
             .onDragStart(() => {
-              const index = this.indexOfRow(row.subjectId);
-              if (index >= 0) {
-                this.beginRowDrag(index);
-              }
+              this.beginRowDrag(row.subjectId);
             })
           }, (row: VoiceCastingRow) => `cast-${row.subjectId}`)
         }
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Off)
-        .padding({ bottom: 24 })
+        .padding({ left: SPACE_16, right: SPACE_16, top: 24, bottom: SPACE_16 })
         .editMode(true)
         .onItemDragMove((_event: ItemDragInfo, _itemIndex: number, insertIndex: number) => {
           this.dragTargetIndex = insertIndex;
@@ -1471,7 +1435,7 @@ export struct BookVoiceCastingPage {
         ReaderHighlightRuleSheet({
           rules: this.bubbleRules,
           chapterLength: 0,
-          configNames: this.configNames,
+          configNames: this.stateConfigNames(),
           currentConfigName: '',
           singleMode: true,
           showRuleInfo: false,
@@ -1486,8 +1450,9 @@ export struct BookVoiceCastingPage {
 
 
   private indexOfRow(subjectId: string): number {
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
+    const items = this.uiState.items;
+    for (let index = 0; index < items.length; index++) {
+      const row = items[index];
       if (row !== undefined && row.subjectId === subjectId) {
         return index;
       }
