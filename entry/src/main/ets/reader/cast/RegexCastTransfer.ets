@@ -86,22 +86,42 @@ interface LocalTargets {
   trackIds: Map<string, string>;
 }
 
-/** 选一个正则角色 JSON 文件并读出文本。用户取消或读取失败返回 undefined。 */
-export async function pickRegexCastText(context: Context): Promise<string | undefined> {
+/**
+ * 选一个正则角色 JSON 文件，只返回 uri；读内容交给 [readTextFromUri]。
+ *
+ * 拆成两步是为了对齐上游的分工：上游页面拿到 uri 后发 `ImportFrom(uri)`，
+ * 由 ViewModel 去读文件、解析、合并。本地保持同一分工——页面只管弹选择器，
+ * 读盘与合并都在容器侧。
+ */
+export async function pickRegexCastUri(context: Context): Promise<string | undefined> {
   const options = new picker.DocumentSelectOptions();
   options.fileSuffixFilters = ['正则角色|.json', 'JSON 文件|.json'];
   options.maxSelectNumber = 1;
-  let uri: string | undefined = undefined;
   try {
     const uris = await new picker.DocumentViewPicker(context).select(options);
-    uri = uris[0];
+    return uris[0];
   } catch (error) {
     console.error(`[RegexCastTransfer] 选择文件失败: ${error}`);
     return undefined;
   }
-  if (uri === undefined) {
+}
+
+/** 让用户选保存位置，只返回 uri；写内容交给 [writeTextToUri]。 */
+export async function pickRegexCastSaveUri(context: Context): Promise<string | undefined> {
+  const options = new picker.DocumentSaveOptions();
+  options.newFileNames = [REGEX_CAST_FILE_NAME];
+  options.fileSuffixChoices = ['正则角色|.json'];
+  try {
+    const uris = await new picker.DocumentViewPicker(context).save(options);
+    return uris[0];
+  } catch (error) {
+    console.error(`[RegexCastTransfer] 选择保存位置失败: ${error}`);
     return undefined;
   }
+}
+
+/** 读出已选 uri 的文本。读失败或空文件返回 undefined（上游 `openInputStream(uri)` 的对应物）。 */
+export async function readTextFromUri(uri: string): Promise<string | undefined> {
   try {
     const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     try {
@@ -122,24 +142,13 @@ export async function pickRegexCastText(context: Context): Promise<string | unde
   }
 }
 
-/** 让用户选位置保存正则角色 JSON。保存成功返回 true，取消或失败返回 false。 */
-export async function saveRegexCastText(context: Context, text: string): Promise<boolean> {
-  const options = new picker.DocumentSaveOptions();
-  options.newFileNames = [REGEX_CAST_FILE_NAME];
-  options.fileSuffixChoices = ['正则角色|.json'];
-  let uri: string | undefined = undefined;
+/** 把文本覆盖写进已选好的 uri（上游 `openOutputStream(uri)`）。成功返回 true。 */
+export async function writeTextToUri(uri: string, text: string): Promise<boolean> {
   try {
-    const uris = await new picker.DocumentViewPicker(context).save(options);
-    uri = uris[0];
-  } catch (error) {
-    console.error(`[RegexCastTransfer] 选择保存位置失败: ${error}`);
-    return false;
-  }
-  if (uri === undefined) {
-    return false;
-  }
-  try {
-    const file = fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    // 上游是 `openOutputStream(uri)`，语义为「截断或新建」，
+    // 所以这里必须带 CREATE：选择器给回来的 uri 在个别机型上并不预先建文件。
+    const file = fileIo.openSync(uri,
+      fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
       fileIo.writeSync(file.fd, text);
     } finally {

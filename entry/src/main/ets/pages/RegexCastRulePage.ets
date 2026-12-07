@@ -10,7 +10,11 @@
  * - 编辑弹层九个字段 + 两个开关，且「音色/变声器」只在角色池时出现
  *   （切到背景音乐池时上游把 `poolId` 与 `voiceEffect` 一起清掉，这里同样清）。
  *
- * 拖动排序与上游一致：松手才落库（`savePlan` 只重算被拖那一行父级），搜索态禁用拖动。
+ * 拖动排序与上游一致：松手才落库（`SaveSortOrder` 只重算被拖那一行父级），搜索态禁用拖动。
+ *
+ * 本页只留纯界面态：下拉展开、编辑草稿、拖动跟随、列表 scroller、导入导出浮层。
+ * 规则 / 分组 / 候选 / 拖动落点等业务状态全部来自 `RegexCastRuleViewModel`，
+ * 用户动作一律折算成 `RegexCastRuleIntent` 发过去（上游 UDF 同构）。
  */
 import { AppTopBar } from '../components/TopBar';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
@@ -22,43 +26,35 @@ import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { UiSwitch } from '../components/settings/UiSwitch';
 import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
 import {
-  BODY_LARGE, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL,
-  TITLE_SMALL
+  BODY_LARGE, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED,
+  LABEL_SMALL, TITLE_SMALL
 } from '../components/typography/TypographyTokens';
-import { CastGroupRow, CastPoolRow } from '../reader/cast/CastPoolModels';
+import { CastGroupRow } from '../reader/cast/CastPoolModels';
+import { PoolTreeRow, UNGROUPED_ID, isGroupDescendant } from '../reader/cast/CastPoolTree';
+import { pickRegexCastSaveUri, pickRegexCastUri } from '../reader/cast/RegexCastTransfer';
 import {
-  GROUP_KEY, POOL_KEY, PoolSavePlan, PoolTreeRow, UNGROUPED_ID, UNGROUPED_KEY,
-  buildPoolTreeRows, isGroupDescendant, poolTreeRow, savePlan
-} from '../reader/cast/CastPoolTree';
-import { CastPoolDetail } from '../reader/cast/CastPoolModels';
-import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
-import { BgmPoolStore } from '../reader/cast/BgmPoolStore';
-import { BgmPoolRepository } from '../data/BgmPoolRepository';
-import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
-import { RegexCastStore } from '../reader/cast/RegexCastStore';
-import {
-  RegexCastTransferSummary, exportRegexCastJson, importRegexCastJson, pickRegexCastText,
-  saveRegexCastText
-} from '../reader/cast/RegexCastTransfer';
-import {
-  REGEX_CAST_POOL_BGM, REGEX_CAST_POOL_ROLE, RegexCastGroup, RegexCastRule, copyRegexCastRule,
-  regexCastRule
+  REGEX_CAST_POOL_BGM, REGEX_CAST_POOL_ROLE, RegexCastRule, copyRegexCastRule, regexCastRule
 } from '../data/RegexCastRepository';
-import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
-import { appContainer } from '../di/AppContainer';
+import { CastOption } from '../domain/contract/CastPoolViewContract';
+import {
+  RegexCastRuleEffect, RegexCastRuleIntent, RegexCastRuleUiState, emptyRegexCastRuleUiState,
+  regexCastRuleIntentConfirmDeleteGroup, regexCastRuleIntentConfirmGroup,
+  regexCastRuleIntentConfirmMoveGroup, regexCastRuleIntentCreateGroup,
+  regexCastRuleIntentDelete, regexCastRuleIntentDeleteGroup, regexCastRuleIntentDismissDelete,
+  regexCastRuleIntentDismissDeleteGroup, regexCastRuleIntentDismissEdit,
+  regexCastRuleIntentDismissGroupDialog, regexCastRuleIntentDismissMoveGroup,
+  regexCastRuleIntentExportTo, regexCastRuleIntentGroupEnabled, regexCastRuleIntentImportFrom,
+  regexCastRuleIntentMoveGroup, regexCastRuleIntentMoveItem, regexCastRuleIntentPickPool,
+  regexCastRuleIntentQuery, regexCastRuleIntentRefresh, regexCastRuleIntentRenameGroup,
+  regexCastRuleIntentRuleEnabled, regexCastRuleIntentSave, regexCastRuleIntentSaveSortOrder,
+  regexCastRuleIntentShowCreate, regexCastRuleIntentShowDelete, regexCastRuleIntentShowEdit,
+  regexCastRuleIntentToggleGroup, regexCastRuleIntentToggleSearch
+} from '../domain/contract/RegexCastRuleContract';
+import { RegexCastRuleViewModel } from '../viewmodel/RegexCastRuleViewModel';
 
-/** 下拉项（上游 `CastOption`：key 与显示文案分开，因为分组名要带缩进）。 */
-interface CastOption {
-  key: string;
-  title: string;
-}
-
-/** 池子类别两项（上游 `regex_cast_pool_kind` 下拉）。 */
+/** 池子类别两项（上游 `regex_cast_pool_kind` 下拉，Screen 里硬编码，不走 state）。 */
 const POOL_KIND_ROLE: string = REGEX_CAST_POOL_ROLE;
 const POOL_KIND_BGM: string = REGEX_CAST_POOL_BGM;
-
-/** 上游 `regex_cast_pool_disabled`（「（已停用）」），拼在池名后面。 */
-const POOL_DISABLED_SUFFIX: string = '（已停用）';
 
 @Component
 export struct RegexCastRulePage {
@@ -75,309 +71,187 @@ export struct RegexCastRulePage {
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#4A4C55';
+  @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C5C7D0';
   @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#DCE1FF';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
 
-  @State rules: RegexCastRule[] = [];
-  @State groups: CastGroupRow[] = [];
-  @State pools: CastPoolRow[] = [];
-  @State rows: PoolTreeRow[] = [];
-  @State collapsedGroups: Set<string> = new Set<string>();
-  @State searchActive: boolean = false;
-  @State searchQuery: string = '';
+  /** 容器发布的全量状态（规则行、分组、四个候选、五个弹层目标、拖动两端）。 */
+  @State uiState: RegexCastRuleUiState = emptyRegexCastRuleUiState();
+  private model: RegexCastRuleViewModel | undefined = undefined;
 
-  // ===== 拖动三态（松手才落库） =====
-  @State dragging: boolean = false;
-  @State dragSourceGroupId: string = '';
-  @State dragTargetGroupId: string = '';
-  private dragRowKey: string = '';
-  private listScroller: Scroller = new Scroller();
-
-  // ===== 编辑弹层（九字段 + 两开关） =====
-  @State editVisible: boolean = false;
-  @State editIsNew: boolean = true;
+  // ===== 编辑弹层的草稿（上游 `draft by remember(current)`，属界面态） =====
   @State draft: RegexCastRule = regexCastRule();
-  @State draftGroupText: string = '';
-  @State editError: string = '';
   @State poolMenuVisible: boolean = false;
   @State itemMenuVisible: boolean = false;
   @State kindMenuVisible: boolean = false;
   @State effectMenuVisible: boolean = false;
   @State groupMenuVisible: boolean = false;
-  @State poolOptions: CastOption[] = [];
-  @State itemOptions: CastOption[] = [];
-  @State effectOptions: CastOption[] = [];
-  @State groupOptions: CastOption[] = [];
-
-  // ===== 其余五个弹层 =====
-  @State deleteVisible: boolean = false;
-  @State deleteTargetId: number = 0;
-  @State deleteTargetName: string = '';
-  @State groupDialogVisible: boolean = false;
-  @State groupEditId: string = '';
-  @State groupEditParentId: string = '';
+  /** 分组对话框的输入框草稿（上游在弹层里 `remember`，容器只存 editingId/parentId/错误）。 */
   @State groupEditName: string = '';
-  @State groupDialogError: string = '';
-  @State moveGroupVisible: boolean = false;
-  @State moveGroupId: string = '';
-  @State deleteGroupVisible: boolean = false;
-  @State deleteGroupTargetId: string = '';
+
+  // ===== 拖动与浮层 =====
+  private dragRowKey: string = '';
+  private editWasOpen: boolean = false;
+  private groupDialogKey: string = '';
+  private listScroller: Scroller = new Scroller();
   @State ioSheetVisible: boolean = false;
 
   aboutToAppear(): void {
-    this.reload();
-  }
-
-  /** 重取规则、分组、池行（上游 `refresh()`）。 */
-  private async reload(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return;
     }
-    const rules = await RegexCastStore.all(context);
-    const groups = await RegexCastStore.listGroups(context);
-    const names = await RegexCastStore.names(context);
-    this.rules = rules;
-    this.groups = groups;
-    this.pools = RegexCastStore.poolRows(rules, groups, (rule: RegexCastRule): string => {
-      return RegexCastStore.summaryOf(rule, names);
-    });
-    this.rebuildRows();
+    const model: RegexCastRuleViewModel = new RegexCastRuleViewModel();
+    this.model = model;
+    model.bindStateSink((state: RegexCastRuleUiState): void => { this.applyState(state); });
+    model.bindEffectSink((effect: RegexCastRuleEffect): void => { this.handleEffect(effect); });
+    model.initialize(context);
   }
 
-  private rebuildRows(): void {
-    this.rows = buildPoolTreeRows(this.groups, this.pools, this.collapsedGroups, this.searchQuery);
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+  }
+
+  private dispatch(intent: RegexCastRuleIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
+    }
+  }
+
+  /** 容器每发布一次状态都走这里：顺便处理「弹层刚打开时重置草稿」的边沿。 */
+  private applyState(state: RegexCastRuleUiState): void {
+    const editWasOpen: boolean = this.editWasOpen;
+    const groupKey: string = RegexCastRulePage.groupDialogKeyOf(state);
+    this.uiState = state;
+    this.editWasOpen = state.editTarget !== undefined;
+    if (state.editTarget !== undefined && !editWasOpen) {
+      // 上游 `remember(current) { mutableStateOf(target) }`：每次打开都从 holder 里的规则重来
+      this.draft = copyRegexCastRule(state.editTarget.rule);
+      this.closeAllMenus();
+    }
+    if (state.groupDialog !== undefined && groupKey !== this.groupDialogKey) {
+      this.groupEditName = state.groupDialog.name;
+    }
+    this.groupDialogKey = groupKey;
+  }
+
+  private static groupDialogKeyOf(state: RegexCastRuleUiState): string {
+    const dialog = state.groupDialog;
+    if (dialog === undefined) {
+      return '';
+    }
+    const editing: string = dialog.editingId === undefined ? 'new' : `edit:${dialog.editingId}`;
+    return `${editing}@${dialog.parentId}`;
+  }
+
+  private handleEffect(effect: RegexCastRuleEffect): void {
+    switch (effect.kind) {
+      case 'ShowToast':
+        this.onToast(effect.message);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private closeAllMenus(): void {
+    this.poolMenuVisible = false;
+    this.itemMenuVisible = false;
+    this.kindMenuVisible = false;
+    this.effectMenuVisible = false;
+    this.groupMenuVisible = false;
   }
 
   // ===== 顶栏与搜索 =====
 
-  private toggleSearch(): void {
-    this.searchActive = !this.searchActive;
-    if (!this.searchActive) {
-      this.searchQuery = '';
-      this.rebuildRows();
-    }
-  }
-
   private onSearchQuery(value: string): void {
-    this.searchQuery = value;
-    this.rebuildRows();
+    this.dispatch(regexCastRuleIntentQuery(value));
   }
 
-  private toggleGroup(groupId: string): void {
-    const next: Set<string> = new Set<string>();
-    this.collapsedGroups.forEach((id: string): void => {
-      if (id !== groupId) {
-        next.add(id);
-      }
+  // ===== 编辑弹层的草稿改写（只动本地草稿，落库走 Save） =====
+
+  private patchDraft(change: (draft: RegexCastRule) => void): void {
+    const next: RegexCastRule = copyRegexCastRule(this.draft);
+    change(next);
+    this.draft = next;
+  }
+
+  /**
+   * 换池子类别（上游 `kindSpec.onSelected`）。
+   *
+   * 换成配乐就没有「念」这件事了：`poolId` 与 `voiceEffect` 一起清掉，免得留一个界面上
+   * 看不见、却还会影响朗读的旧值。**`itemId` 不动**（上游同口径：随后 `PickPool` 重新
+   * 装载候选，把这一栏换成新池的条目）。
+   */
+  private pickKind(kind: string): void {
+    this.kindMenuVisible = false;
+    if (this.draft.poolKind === kind) {
+      return;
+    }
+    this.patchDraft((draft: RegexCastRule): void => {
+      draft.poolKind = kind;
+      draft.poolId = '';
+      draft.voiceEffect = '';
     });
-    if (!this.collapsedGroups.has(groupId)) {
-      next.add(groupId);
-    }
-    this.collapsedGroups = next;
-    this.rebuildRows();
+    this.dispatch(regexCastRuleIntentPickPool(kind, '', ''));
   }
 
-  // ===== 规则行开关与删除 =====
-
-  private async toggleRuleEnabled(rule: RegexCastRule, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await RegexCastStore.setEnabled(context, rule.id, enabled);
-    await this.reload();
+  private pickPool(poolId: string): void {
+    this.poolMenuVisible = false;
+    this.patchDraft((draft: RegexCastRule): void => {
+      draft.poolId = poolId;
+    });
+    this.dispatch(regexCastRuleIntentPickPool(this.draft.poolKind, poolId, this.draft.itemId));
   }
 
-  private openDelete(rule: RegexCastRule): void {
-    this.deleteTargetId = rule.id;
-    this.deleteTargetName = rule.name.length > 0 ? rule.name : rule.pattern;
-    this.deleteVisible = true;
+  private pickItem(itemId: string): void {
+    this.itemMenuVisible = false;
+    this.patchDraft((draft: RegexCastRule): void => {
+      draft.itemId = itemId;
+    });
   }
 
-  private async confirmDelete(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await RegexCastStore.delete(context, this.deleteTargetId);
-    this.deleteVisible = false;
-    this.deleteTargetId = 0;
-    this.deleteTargetName = '';
-    await this.reload();
+  private pickEffect(effect: string): void {
+    this.effectMenuVisible = false;
+    this.patchDraft((draft: RegexCastRule): void => {
+      draft.voiceEffect = effect;
+    });
   }
 
-  // ===== 编辑弹层 =====
-
-  private async openCreate(): Promise<void> {
-    const draft = regexCastRule();
-    // 新行排在末尾（上游 `nextOrder` = 本地最大 order + 1）。
-    let maxOrder = 0;
-    for (let index = 0; index < this.rules.length; index++) {
-      const rule = this.rules[index];
-      if (rule !== undefined && rule.order > maxOrder) {
-        maxOrder = rule.order;
-      }
-    }
-    draft.order = maxOrder + 1;
-    draft.enabled = true;
-    draft.useRegex = true;
-    this.draft = draft;
-    this.draftGroupText = '';
-    this.editIsNew = true;
-    this.editError = '';
-    this.editVisible = true;
-    await this.loadCandidates(draft.poolKind, draft.poolId, draft.itemId);
+  private pickGroup(groupId: string): void {
+    this.groupMenuVisible = false;
+    this.patchDraft((draft: RegexCastRule): void => {
+      draft.groupId = groupId;
+    });
   }
 
-  private async openEdit(rule: RegexCastRule): Promise<void> {
-    this.draft = copyRegexCastRule(rule);
-    this.draftGroupText = this.groupNameOf(rule.groupId);
-    this.editIsNew = false;
-    this.editError = '';
-    this.editVisible = true;
-    await this.loadCandidates(rule.poolKind, rule.poolId, rule.itemId);
+  /** 保存草稿（上游保存钮 `enabled = pattern 非空 && itemId 非空`，校验在钮上不在方法里）。 */
+  private saveDraft(): void {
+    this.dispatch(regexCastRuleIntentSave(copyRegexCastRule(this.draft)));
   }
 
-  /**
-   * 候选三件套（上游 `loadCandidates(kind, poolId, keepItemId)`）。
-  /**
-   * 候选三件套（上游 `loadCandidates(kind, poolId, keepItemId)`）。
-   *
-   * 池不按启用状态过滤（停用的加后缀「（已停用）」）；条目优先取池内成员，
-   * 池为空或池内没命中时退回全量；变声器预设只在角色池时给。
-   */
-  private async loadCandidates(kind: string, poolId: string, keepItemId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    this.groupOptions = this.groupOptionsOf();
-    this.poolOptions = await this.poolOptionsOf(context, kind);
-    this.itemOptions = await this.itemOptionsOf(context, kind, poolId, keepItemId);
-    const effectOptions: CastOption[] = [];
-    if (kind !== POOL_KIND_BGM) {
-      effectOptions.push({ key: '', title: '不变声' });
-      const presets = await VoiceEffectStore.enabledNames(context);
-      for (let index = 0; index < presets.length; index++) {
-        const preset = presets[index];
-        if (preset !== undefined) {
-          effectOptions.push({ key: preset, title: preset });
-        }
-      }
-    }
-    this.effectOptions = effectOptions;
-  }
+  // ===== 从状态里读出来的显示值 =====
 
-  /** 池下拉候选：停用的池照样列出来，只加「（已停用）」后缀（上游同口径）。 */
-  private async poolOptionsOf(context: Context, kind: string): Promise<CastOption[]> {
-    const rows: CastPoolRow[] = kind === POOL_KIND_BGM
-      ? await BgmPoolStore.listPools(context)
-      : await VoicePoolStore.listPools(context);
-    const options: CastOption[] = [];
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row !== undefined) {
-        options.push({
-          key: row.id,
-          title: row.enabled ? row.name : `${row.name}${POOL_DISABLED_SUFFIX}`
-        });
-      }
-    }
-    return options;
-  }
-
-  /** 分组下拉：首项「未分组」，其余按层级拼全角缩进。 */
-  private groupOptionsOf(): CastOption[] {
-    const options: CastOption[] = [];
-    options.push({ key: UNGROUPED_ID, title: '未分组' });
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined) {
-        options.push({ key: group.id, title: this.indentName(group) });
-      }
-    }
-    return options;
-  }
-
-  /**
-   * 条目候选（上游 `loadCandidates` 的 item 部分）。
-   *
-   * 池非空时只列池内成员（外加正在编辑的那一条，否则打开编辑就看不到当前值）；
-   * 池内一个成员都没有、或本来就没选池，退回全量。
-   */
-  private async itemOptionsOf(context: Context, kind: string, poolId: string,
-    keepItemId: string): Promise<CastOption[]> {
-    const options: CastOption[] = [];
-    if (poolId.length > 0) {
-      const detail: CastPoolDetail | undefined = kind === POOL_KIND_BGM
-        ? await BgmPoolStore.poolDetail(context, poolId)
-        : await VoicePoolStore.poolDetail(context, poolId);
-      if (detail !== undefined) {
-        for (let index = 0; index < detail.members.length; index++) {
-          const member = detail.members[index];
-          if (member !== undefined) {
-            options.push({ key: member.id, title: member.displayName });
-          }
-        }
-      }
-      if (options.length > 0) {
-        if (keepItemId.length > 0 && !this.hasOption(options, keepItemId)) {
-          options.push({ key: keepItemId, title: keepItemId });
-        }
-        return options;
-      }
-    }
-    if (kind === POOL_KIND_BGM) {
-      const tracks = await appContainer().bgmPool.getAll(context);
-      for (let index = 0; index < tracks.length; index++) {
-        const track = tracks[index];
-        if (track !== undefined) {
-          options.push({ key: track.id, title: track.name });
-        }
-      }
-    } else {
-      const voices = appContainer().readAloudVoice.getAll();
-      for (let index = 0; index < voices.length; index++) {
-        const voice = voices[index];
-        if (voice !== undefined) {
-          options.push({ key: voice.id, title: voice.displayName });
-        }
-      }
-    }
-    return options;
-  }
-
-  private hasOption(options: CastOption[], key: string): boolean {
+  private labelOf(options: CastOption[], key: string): string {
     for (let index = 0; index < options.length; index++) {
       const option = options[index];
       if (option !== undefined && option.key === key) {
-        return true;
+        return option.label;
       }
     }
-    return false;
+    return '';
   }
 
-
   private currentPoolLabel(): string {
-    for (let index = 0; index < this.poolOptions.length; index++) {
-      const option = this.poolOptions[index];
-      if (option !== undefined && option.key === this.draft.poolId) {
-        return option.title;
-      }
-    }
-    return '请选择声音池';
+    return this.labelOf(this.uiState.poolOptions, this.draft.poolId);
   }
 
   private currentItemLabel(): string {
-    for (let index = 0; index < this.itemOptions.length; index++) {
-      const option = this.itemOptions[index];
-      if (option !== undefined && option.key === this.draft.itemId) {
-        return option.title;
-      }
-    }
-    return this.draft.itemId.length > 0 ? this.draft.itemId : '请选择';
+    return this.labelOf(this.uiState.itemOptions, this.draft.itemId);
   }
 
   private currentEffectLabel(): string {
@@ -388,170 +262,14 @@ export struct RegexCastRulePage {
     return this.draft.poolKind === POOL_KIND_BGM ? '背景音乐池' : '角色声音池';
   }
 
-  private async pickKind(kind: string): Promise<void> {
-    this.kindMenuVisible = false;
-    if (this.draft.poolKind === kind) {
-      return;
-    }
-    // 上游切到背景音乐池时把池与变声器草稿一起清掉（两个池的 id 空间不通）。
-    const next = copyRegexCastRule(this.draft);
-    next.poolKind = kind;
-    next.poolId = '';
-    next.itemId = '';
-    next.voiceEffect = '';
-    this.draft = next;
-    await this.loadCandidates(kind, '', '');
-  }
-
-  private async pickPool(poolId: string): Promise<void> {
-    this.poolMenuVisible = false;
-    const next = copyRegexCastRule(this.draft);
-    next.poolId = poolId;
-    this.draft = next;
-    await this.loadCandidates(next.poolKind, poolId, next.itemId);
-  }
-
-  private pickItem(itemId: string): void {
-    this.itemMenuVisible = false;
-    const next = copyRegexCastRule(this.draft);
-    next.itemId = itemId;
-    this.draft = next;
-  }
-
-  private pickEffect(effect: string): void {
-    this.effectMenuVisible = false;
-    const next = copyRegexCastRule(this.draft);
-    next.voiceEffect = effect;
-    this.draft = next;
-  }
-
-  private pickGroup(key: string, title: string): void {
-    this.groupMenuVisible = false;
-    const next = copyRegexCastRule(this.draft);
-    next.groupId = key;
-    this.draft = next;
-    this.draftGroupText = key.length === 0 ? '' : title;
-  }
-
-  private async saveDraft(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (this.draft.pattern.trim().length === 0) {
-      this.editError = '请填写角色正则或匹配的文字';
-      return;
-    }
-    if (this.draft.itemId.length === 0) {
-      this.editError = this.draft.poolKind === POOL_KIND_BGM ? '请选择要播放的配乐' : '请选择要用的音色';
-      return;
-    }
-    let draft = copyRegexCastRule(this.draft);
-    // 分组那栏直接打字就是新建分组（上游提示文案如此）。
-    if (draft.groupId.length === 0 && this.draftGroupText.trim().length > 0) {
-      const created = await RegexCastStore.createGroup(context, this.draftGroupText.trim(), UNGROUPED_ID);
-      if (created === undefined) {
-        this.editError = '分组名不能为空、不超过 12 字、不含 / 且同级不能重名';
-        return;
-      }
-      draft.groupId = created;
-    }
-    await RegexCastStore.save(context, draft);
-    this.editVisible = false;
-    this.editError = '';
-    await this.reload();
-    this.onToast('已保存');
-  }
-
-  // ===== 分组弹层 =====
-
-  private openCreateGroup(parentId: string): void {
-    this.groupEditId = '';
-    this.groupEditParentId = parentId;
-    this.groupEditName = '';
-    this.groupDialogError = '';
-    this.groupDialogVisible = true;
-  }
-
-  private openRenameGroup(groupId: string): void {
-    let name = '';
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined && group.id === groupId) {
-        name = group.name;
-      }
-    }
-    this.groupEditId = groupId;
-    this.groupEditParentId = '';
-    this.groupEditName = name;
-    this.groupDialogError = '';
-    this.groupDialogVisible = true;
-  }
-
-  private async saveGroup(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const name = this.groupEditName.trim();
-    if (name.length === 0 || name.length > 12 || name.indexOf('/') >= 0) {
-      this.groupDialogError = '分组名不能为空、不超过 12 字、不含 / 且同级不能重名';
-      return;
-    }
-    if (this.groupEditId.length === 0) {
-      const created = await RegexCastStore.createGroup(context, name, this.groupEditParentId);
-      if (created === undefined) {
-        this.groupDialogError = '同一层已经有这个名字的分组';
-        return;
-      }
-    } else {
-      const ok = await RegexCastStore.renameGroup(context, this.groupEditId, name);
-      if (!ok) {
-        this.groupDialogError = '同一层已经有这个名字的分组';
-        return;
-      }
-    }
-    this.groupDialogVisible = false;
-    await this.reload();
-  }
-
-  private async toggleGroupEnabled(groupId: string, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await RegexCastStore.setGroupEnabled(context, groupId, enabled);
-    await this.reload();
-  }
-
-  private async confirmDeleteGroup(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await RegexCastStore.deleteGroup(context, this.deleteGroupTargetId);
-    this.deleteGroupVisible = false;
-    this.deleteGroupTargetId = '';
-    await this.reload();
-  }
-
-  private async confirmMoveGroup(parentId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const ok = await RegexCastStore.moveGroupToParent(context, this.moveGroupId, parentId);
-    this.moveGroupVisible = false;
-    if (!ok) {
-      this.onToast('不能把分组移动到它自己或自己的子分组下面');
-      return;
-    }
-    await this.reload();
+  private currentGroupLabel(): string {
+    return this.labelOf(this.uiState.groupOptions, this.draft.groupId);
   }
 
   private groupNameOf(groupId: string): string {
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
+    const groups: CastGroupRow[] = this.uiState.groups;
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
       if (group !== undefined && group.id === groupId) {
         return group.name;
       }
@@ -561,20 +279,22 @@ export struct RegexCastRulePage {
 
   /** 移动分组候选：剔掉自己与自己的子孙（上游同口径）。 */
   private moveCandidates(): CastGroupRow[] {
+    const targetId: string = this.uiState.moveGroupTarget !== undefined ? this.uiState.moveGroupTarget : '';
+    const groups: CastGroupRow[] = this.uiState.groups;
     const parentOf: Map<string, string> = new Map<string, string>();
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
       if (group !== undefined) {
         parentOf.set(group.id, group.parentId);
       }
     }
     const result: CastGroupRow[] = [];
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group === undefined || group.id === this.moveGroupId) {
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
+      if (group === undefined || group.id === targetId) {
         continue;
       }
-      if (isGroupDescendant(group.id, this.moveGroupId, parentOf)) {
+      if (isGroupDescendant(group.id, targetId, parentOf)) {
         continue;
       }
       result.push(group);
@@ -590,126 +310,128 @@ export struct RegexCastRulePage {
     return `${indent}${group.name}`;
   }
 
+  /** 分组头计数：直属子项里开着的 / 总数（子组里的规则算子组自己的，不冒泡）。 */
+  private childCount(groupId: string, withSubgroups: boolean): string {
+    let on = 0;
+    let total = 0;
+    const pools = this.uiState.pools;
+    for (let index = 0; index < pools.length; index++) {
+      const pool = pools[index];
+      if (pool !== undefined && pool.groupId === groupId) {
+        total++;
+        if (pool.enabled) {
+          on++;
+        }
+      }
+    }
+    if (withSubgroups) {
+      const groups = this.uiState.groups;
+      for (let index = 0; index < groups.length; index++) {
+        const group = groups[index];
+        if (group !== undefined && group.parentId === groupId) {
+          total++;
+          if (group.enabled) {
+            on++;
+          }
+        }
+      }
+    }
+    return `(${on}/${total})`;
+  }
+
+  private moveGroupIsRoot(): boolean {
+    const targetId: string = this.uiState.moveGroupTarget !== undefined ? this.uiState.moveGroupTarget : '';
+    const groups: CastGroupRow[] = this.uiState.groups;
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
+      if (group !== undefined && group.id === targetId) {
+        return group.parentId.length === 0;
+      }
+    }
+    return false;
+  }
+
+  private groupDialogErrorText(): string {
+    const dialog = this.uiState.groupDialog;
+    if (dialog === undefined || dialog.errorResKey === undefined) {
+      return '';
+    }
+    if (dialog.errorResKey === 'regex_cast_group_duplicate') {
+      return '同一层已经有这个名字的分组';
+    }
+    if (dialog.errorResKey === 'regex_cast_group_bad_name') {
+      return '分组名不能为空';
+    }
+    return '';
+  }
+
   // ===== 拖动排序 =====
 
-  private beginRowDrag(rowKey: string): void {
-    this.dragRowKey = rowKey;
-    this.dragging = true;
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
-      if (row !== undefined && row.key === rowKey) {
-        this.dragSourceGroupId = row.pool !== undefined ? row.pool.groupId
-          : (row.group !== undefined ? row.group.parentId : UNGROUPED_ID);
-        break;
+  private rowIndexOf(key: string): number {
+    const rows: PoolTreeRow[] = this.uiState.rows;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row !== undefined && row.key === key) {
+        return index;
       }
     }
+    return -1;
   }
 
-  private updateRowDropTarget(insertIndex: number): void {
-    const parentOf: Map<string, string> = new Map<string, string>();
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined) {
-        parentOf.set(group.id, group.parentId);
-      }
-    }
-    let at = insertIndex;
-    if (at >= this.rows.length) {
-      at = this.rows.length - 1;
-    }
-    if (at < 0) {
-      at = 0;
-    }
-    // 往上找最近的落点分组头（上游 `dropParentOf`）。
-    for (let index = at; index >= 0; index--) {
-      const row = this.rows[index];
-      if (row !== undefined && row.group !== undefined) {
-        this.dragTargetGroupId = row.groupId;
-        return;
-      }
-    }
-    this.dragTargetGroupId = UNGROUPED_ID;
-    if (parentOf.size < 0) {
-      // 只为让局部变量不被判为未使用；逻辑上不可达。
-    }
-  }
-
-  private async commitRowDrop(insertIndex: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
+  /** 拖动过程中的一次挪动：按被拖行的当前下标发绝对下标（上游 `MoveItem(from, to)`）。 */
+  private applyDragMove(insertIndex: number): void {
+    const rows: PoolTreeRow[] = this.uiState.rows;
+    if (rows.length === 0) {
       return;
     }
-    // 搜索态列表是拉平命中结果，拖动会打乱归属（上游同口径早退）。
-    if (this.searchQuery.trim().length > 0) {
-      this.dragging = false;
+    const from: number = this.rowIndexOf(this.dragRowKey);
+    if (from < 0) {
       return;
     }
-    const fromIndex = this.rows.findIndex((row: PoolTreeRow): boolean => row.key === this.dragRowKey);
-    if (fromIndex < 0) {
-      this.dragging = false;
+    let to: number = insertIndex;
+    if (to < 0) {
+      to = 0;
+    }
+    if (to >= rows.length) {
+      to = rows.length - 1;
+    }
+    if (to === from) {
       return;
     }
-    let at = insertIndex;
-    if (at > this.rows.length) {
-      at = this.rows.length;
-    }
-    if (at < 0) {
-      at = 0;
-    }
-    const next: PoolTreeRow[] = [];
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
-      if (row !== undefined) {
-        next.push(row);
-      }
-    }
-    const moved = next.splice(fromIndex, 1);
-    let target = at;
-    if (fromIndex < at) {
-      target = at - 1;
-    }
-    if (target < 0) {
-      target = 0;
-    }
-    if (target > next.length) {
-      target = next.length;
-    }
-    if (moved.length > 0 && moved[0] !== undefined) {
-      next.splice(target, 0, moved[0]);
-    }
-    this.rows = next;
-    const plan: PoolSavePlan | undefined = savePlan(next, this.pools, this.groups, this.dragRowKey);
-    this.dragging = false;
-    this.dragSourceGroupId = '';
-    this.dragTargetGroupId = '';
-    this.dragRowKey = '';
-    if (plan === undefined) {
-      await this.reload();
-      return;
-    }
-    await RegexCastStore.saveSlots(context, plan.poolSlots, plan.groupSlots);
-    await this.reload();
+    this.dispatch(regexCastRuleIntentMoveItem(from, to));
   }
 
   private dragOutcomeText(): string {
-    const source = this.groupNameOf(this.dragSourceGroupId);
-    const target = this.groupNameOf(this.dragTargetGroupId);
-    if (this.dragTargetGroupId === this.dragSourceGroupId) {
-      if (this.dragTargetGroupId.length === 0) {
+    const sourceId: string | undefined = this.uiState.dragSourceGroupId;
+    if (sourceId === undefined) {
+      return '';
+    }
+    if (this.uiState.searchQuery.trim().length > 0) {
+      return '';
+    }
+    const targetId: string | undefined = this.uiState.dragTargetGroupId;
+    const source: string = this.groupNameOf(sourceId).length > 0 ? this.groupNameOf(sourceId) : '未分组';
+    // 落点 undefined = 非法（拖进自己或自己的子树）
+    if (targetId === undefined) {
+      return '松手无效：分组不能放进自己或自己的子分组';
+    }
+    if (targetId === sourceId) {
+      if (targetId.length === 0) {
         return '松手：留在未分组 / 根层，只调整顺序';
       }
       return `松手：留在「${source}」内，只调整顺序`;
     }
-    if (this.dragTargetGroupId.length === 0) {
+    if (targetId.length === 0) {
       return `松手：拖出「${source}」，归入未分组 / 根层`;
     }
-    if (this.dragSourceGroupId.length === 0) {
+    const target: string = this.groupNameOf(targetId).length > 0 ? this.groupNameOf(targetId) : '未分组';
+    if (sourceId.length === 0) {
       return `松手：放入「${target}」`;
     }
     return `松手：从「${source}」移到「${target}」`;
   }
 
-  // ===== 导入导出 =====
+  // ===== 导入导出（页面只负责选文件，读写与计数在容器里） =====
 
   private async importRules(): Promise<void> {
     const context = this.getUIContext().getHostContext();
@@ -717,24 +439,11 @@ export struct RegexCastRulePage {
       return;
     }
     this.ioSheetVisible = false;
-    const text = await pickRegexCastText(context);
-    if (text === undefined) {
+    const uri: string | undefined = await pickRegexCastUri(context);
+    if (uri === undefined) {
       return;
     }
-    try {
-      const summary: RegexCastTransferSummary = await importRegexCastJson(context, text);
-      await this.reload();
-      let message = `新增规则 ${summary.rules} 条、分组 ${summary.groups} 个`;
-      if (summary.unresolvedTargets > 0) {
-        message = `${message}；${summary.unresolvedTargets} 条的声音目标本机找不到，需要手动补`;
-      }
-      if (summary.existingRules > 0) {
-        message = `${message}；${summary.existingRules} 条已存在而跳过`;
-      }
-      this.onToast(message);
-    } catch (error) {
-      this.onToast('不是本软件导出的正则角色文件');
-    }
+    this.dispatch(regexCastRuleIntentImportFrom(uri));
   }
 
   private async exportRules(): Promise<void> {
@@ -743,9 +452,11 @@ export struct RegexCastRulePage {
       return;
     }
     this.ioSheetVisible = false;
-    const text = await exportRegexCastJson(context);
-    const saved = await saveRegexCastText(context, text);
-    this.onToast(saved ? '已导出正则角色' : '导出失败');
+    const uri: string | undefined = await pickRegexCastSaveUri(context);
+    if (uri === undefined) {
+      return;
+    }
+    this.dispatch(regexCastRuleIntentExportTo(uri));
   }
 
   // ===== UI =====
@@ -783,14 +494,14 @@ export struct RegexCastRulePage {
       }
       .width(40).height(40).borderRadius(20)
       .accessibilityText('新建分组')
-      .onClick(() => this.openCreateGroup(UNGROUPED_ID));
+      .onClick(() => { this.dispatch(regexCastRuleIntentCreateGroup(UNGROUPED_ID)); });
 
       Stack() {
         AppGlyph({ name: 'add', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
       .accessibilityText('新建正则角色')
-      .onClick(() => { this.openCreate(); });
+      .onClick(() => { this.dispatch(regexCastRuleIntentShowCreate()); });
     }
   }
 
@@ -799,29 +510,20 @@ export struct RegexCastRulePage {
     UiMenuPanel({
       items: this.groupMenuItems(),
       panelWidth: 240,
-      onSelect: (key: string): void => { this.pickGroup(key, this.groupMenuTitle(key)); }
+      onSelect: (key: string): void => { this.pickGroup(key); }
     })
   }
 
   private groupMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
-    for (let index = 0; index < this.groupOptions.length; index++) {
-      const option = this.groupOptions[index];
+    const options: CastOption[] = this.uiState.groupOptions;
+    for (let index = 0; index < options.length; index++) {
+      const option = options[index];
       if (option !== undefined) {
-        items.push({ key: option.key, title: option.title, selected: option.key === this.draft.groupId });
+        items.push({ key: option.key, title: option.label, selected: option.key === this.draft.groupId });
       }
     }
     return items;
-  }
-
-  private groupMenuTitle(key: string): string {
-    for (let index = 0; index < this.groupOptions.length; index++) {
-      const option = this.groupOptions[index];
-      if (option !== undefined && option.key === key) {
-        return option.title;
-      }
-    }
-    return '';
   }
 
   @Builder
@@ -843,77 +545,198 @@ export struct RegexCastRulePage {
     })
   }
 
+  /**
+   * 行下方内联展开的候选列表（上游 `CastFieldStack` 的 `CastOptionList`：
+   * `clip(16.dp).background(surfaceContainer).border(1.dp, outlineVariant)
+   * .heightIn(max = 200.dp).verticalScroll.padding(vertical = 4)`，每项 bodyLarge 单行）。
+   *
+   * 不用 `bindPopup`：编辑弹层本身是 `bindSheet`，弹层里再挂浮层在实机上不弹（实测点了
+   * 音色行毫无反应），而上游本来也是行内展开，不是浮层。
+   */
+  @Builder
+  optionList(optionKey: string) {
+    Scroll() {
+      Column() {
+        if (this.optionItems(optionKey).length === 0) {
+          Text('没有匹配项')
+            .fontSize(BODY_LARGE).fontColor(this.themeColorTextTertiary)
+            .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
+        }
+        ForEach(this.optionItems(optionKey), (item: UiMenuItem) => {
+          Text(item.title)
+            .fontSize(BODY_LARGE)
+            .fontColor(this.isOptionSelected(optionKey, item.key) ? this.themeColorAccent : this.themeColorTextPrimary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .onClick(() => { this.selectOption(optionKey, item.key); })
+        }, (item: UiMenuItem) => `${optionKey}:${item.key}`)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 200 })
+    .scrollBar(BarState.Off)
+    .backgroundColor(this.themeColorSurfaceSecondary)
+    .borderRadius(16)
+    .border({ width: 1, color: this.themeColorOutlineVariant })
+    .padding({ top: 4, bottom: 4 })
+  }
+
+  @Builder
+  groupOptionList() {
+    Scroll() {
+      Column() {
+        if (this.groupMenuItems().length === 0) {
+          Text('还没有分组')
+            .fontSize(BODY_LARGE).fontColor(this.themeColorTextTertiary)
+            .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
+        }
+        ForEach(this.groupMenuItems(), (item: UiMenuItem) => {
+          Text(item.title)
+            .fontSize(BODY_LARGE)
+            .fontColor(item.selected === true ? this.themeColorAccent : this.themeColorTextPrimary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .onClick(() => { this.pickGroup(item.key); })
+        }, (item: UiMenuItem) => `group:${item.key}`)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 200 })
+    .scrollBar(BarState.Off)
+    .backgroundColor(this.themeColorSurfaceSecondary)
+    .borderRadius(16)
+    .border({ width: 1, color: this.themeColorOutlineVariant })
+    .padding({ top: 4, bottom: 4 })
+  }
+
+  private isOptionSelected(optionKey: string, key: string): boolean {
+    if (optionKey === 'pool') {
+      return key === this.draft.poolId;
+    }
+    if (optionKey === 'item') {
+      return key === this.draft.itemId;
+    }
+    if (optionKey === 'effect') {
+      return key === this.draft.voiceEffect;
+    }
+    return key === this.draft.poolKind;
+  }
+
+  private selectOption(optionKey: string, key: string): void {
+    if (optionKey === 'pool') {
+      this.pickPool(key);
+    } else if (optionKey === 'item') {
+      this.pickItem(key);
+    } else if (optionKey === 'kind') {
+      this.pickKind(key);
+    } else if (optionKey === 'effect') {
+      this.pickEffect(key);
+    }
+  }
+
   private optionItems(optionKey: string): UiMenuItem[] {
     let source: CastOption[] = [];
     if (optionKey === 'pool') {
-      source = this.poolOptions;
+      source = this.uiState.poolOptions;
     } else if (optionKey === 'item') {
-      source = this.itemOptions;
+      source = this.uiState.itemOptions;
     } else if (optionKey === 'effect') {
-      source = this.effectOptions;
+      source = this.uiState.effectOptions;
     } else {
       source = [
-        { key: POOL_KIND_ROLE, title: '角色声音池' },
-        { key: POOL_KIND_BGM, title: '背景音乐池' }
+        { key: POOL_KIND_ROLE, label: '角色声音池' },
+        { key: POOL_KIND_BGM, label: '背景音乐池' }
       ];
     }
     const items: UiMenuItem[] = [];
     for (let index = 0; index < source.length; index++) {
       const option = source[index];
       if (option !== undefined) {
-        items.push({ key: option.key, title: option.title });
+        items.push({ key: option.key, title: option.label });
       }
     }
     return items;
   }
 
-  /** 一行「标签 + 当前值 + 展开箭头」，点开弹下拉（上游 `CastFieldStack` 的一行）。 */
+  /**
+   * 一行「标签 + 当前值 + 展开箭头」，点开在行下方内联展开候选（上游 `CastFieldStack` 的一行）。
+   *
+   * 参数只收 `popupKey`：@Builder 的参数是**按值**传入的，状态变化不会让它重新求值
+   * （实测切到背景音乐池后「变声器」行消失了，但这一行的标签与值还停在「音色 / 角色声音池」）。
+   * 标签与值都在 Builder 内部按 `this.draft` 现算，才能随状态刷新。
+   */
   @Builder
-  fieldRow(label: string, value: string, popupKey: string) {
-    Row() {
-      Text(label)
-        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
-        .layoutWeight(1)
-      Text(value)
-        .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
-        .margin({ left: 4 })
+  fieldRow(popupKey: string) {
+    Column() {
+      Row() {
+        Text(this.fieldLabelOf(popupKey))
+          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+          .layoutWeight(1)
+        Text(this.fieldValueOf(popupKey))
+          .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
+          .margin({ left: 4 })
+          .rotate({ angle: this.fieldPopupVisible(popupKey) ? 180 : 0 })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .backgroundColor(this.themeColorSurfaceTertiary)
+      .borderRadius(12)
+      .onClick(() => { this.toggleFieldPopup(popupKey); })
+
+      if (this.fieldPopupVisible(popupKey)) {
+        this.optionList(popupKey)
+      }
     }
     .width('100%')
-    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-    .backgroundColor(this.themeColorSurfaceTertiary)
-    .borderRadius(12)
-    .onClick(() => {
-      if (popupKey === 'pool') {
-        this.poolMenuVisible = !this.poolMenuVisible;
-      } else if (popupKey === 'item') {
-        this.itemMenuVisible = !this.itemMenuVisible;
-      } else if (popupKey === 'kind') {
-        this.kindMenuVisible = !this.kindMenuVisible;
-      } else if (popupKey === 'effect') {
-        this.effectMenuVisible = !this.effectMenuVisible;
-      }
-    })
-    .bindPopup(this.fieldPopupVisible(popupKey), {
-      builder: () => { this.optionPanel(popupKey); },
-      placement: Placement.Bottom,
-      popupColor: '#00000000',
-      enableArrow: false,
-      autoCancel: true,
-      width: 240,
-      onStateChange: (event: PopupStateChangeParam) => {
-        if (popupKey === 'pool') {
-          this.poolMenuVisible = event.isVisible;
-        } else if (popupKey === 'item') {
-          this.itemMenuVisible = event.isVisible;
-        } else if (popupKey === 'kind') {
-          this.kindMenuVisible = event.isVisible;
-        } else if (popupKey === 'effect') {
-          this.effectMenuVisible = event.isVisible;
-        }
-      }
-    })
+  }
+
+  private fieldLabelOf(popupKey: string): string {
+    if (popupKey === 'kind') {
+      return '声音池选择';
+    }
+    if (popupKey === 'pool') {
+      return '声音池';
+    }
+    if (popupKey === 'effect') {
+      return '变声器';
+    }
+    return this.draft.poolKind === POOL_KIND_BGM ? '配乐' : '音色';
+  }
+
+  private fieldValueOf(popupKey: string): string {
+    if (popupKey === 'kind') {
+      return this.currentKindLabel();
+    }
+    if (popupKey === 'pool') {
+      return this.currentPoolLabel();
+    }
+    if (popupKey === 'effect') {
+      return this.currentEffectLabel();
+    }
+    return this.currentItemLabel();
+  }
+
+  private toggleFieldPopup(popupKey: string): void {
+    const open: boolean = !this.fieldPopupVisible(popupKey);
+    this.closeAllMenus();
+    if (!open) {
+      return;
+    }
+    if (popupKey === 'pool') {
+      this.poolMenuVisible = true;
+    } else if (popupKey === 'item') {
+      this.itemMenuVisible = true;
+    } else if (popupKey === 'kind') {
+      this.kindMenuVisible = true;
+    } else if (popupKey === 'effect') {
+      this.effectMenuVisible = true;
+    }
   }
 
   private fieldPopupVisible(popupKey: string): boolean {
@@ -940,18 +763,14 @@ export struct RegexCastRulePage {
         title: '使用正则匹配',
         value: this.draft.useRegex,
         onChange: (value: boolean) => {
-          const next = copyRegexCastRule(this.draft);
-          next.useRegex = value;
-          this.draft = next;
+          this.patchDraft((draft: RegexCastRule): void => { draft.useRegex = value; });
         }
       })
       UiSwitch({
         title: '激活规则',
         value: this.draft.enabled,
         onChange: (value: boolean) => {
-          const next = copyRegexCastRule(this.draft);
-          next.enabled = value;
-          this.draft = next;
+          this.patchDraft((draft: RegexCastRule): void => { draft.enabled = value; });
         }
       })
       DialogTextInput({
@@ -959,9 +778,7 @@ export struct RegexCastRulePage {
         placeholder: '角色名称',
         maxLines: 1,
         onValueChange: (value: string) => {
-          const next = copyRegexCastRule(this.draft);
-          next.name = value;
-          this.draft = next;
+          this.patchDraft((draft: RegexCastRule): void => { draft.name = value; });
         }
       })
       DialogTextInput({
@@ -969,60 +786,50 @@ export struct RegexCastRulePage {
         placeholder: this.draft.useRegex ? '角色正则' : '匹配的文字',
         maxLines: 1,
         onValueChange: (value: string) => {
-          const next = copyRegexCastRule(this.draft);
-          next.pattern = value;
-          this.draft = next;
+          this.patchDraft((draft: RegexCastRule): void => { draft.pattern = value; });
         }
       })
-      this.fieldRow('声音池选择', this.currentKindLabel(), 'kind')
-      this.fieldRow('声音池', this.currentPoolLabel(), 'pool')
-      this.fieldRow(this.draft.poolKind === POOL_KIND_BGM ? '配乐' : '音色', this.currentItemLabel(), 'item')
+      this.fieldRow('kind')
+      this.fieldRow('pool')
+      this.fieldRow('item')
       if (this.draft.poolKind !== POOL_KIND_BGM) {
-        this.fieldRow('变声器', this.currentEffectLabel(), 'effect')
+        this.fieldRow('effect')
       }
-      Row() {
-        Text('分组')
-          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
-          .layoutWeight(1)
-        Text(this.draftGroupText.length > 0 ? this.draftGroupText : '未分组')
-          .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
-          .margin({ left: 4 })
+      Column() {
+        Row() {
+          Text('分组')
+            .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .layoutWeight(1)
+          Text(this.currentGroupLabel())
+            .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
+            .margin({ left: 4 })
+            .rotate({ angle: this.groupMenuVisible ? 180 : 0 })
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .backgroundColor(this.themeColorSurfaceTertiary)
+        .borderRadius(12)
+        .onClick(() => {
+          const open: boolean = !this.groupMenuVisible;
+          this.closeAllMenus();
+          this.groupMenuVisible = open;
+        })
+
+        if (this.groupMenuVisible) {
+          this.groupOptionList()
+        }
       }
       .width('100%')
-      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-      .backgroundColor(this.themeColorSurfaceTertiary)
-      .borderRadius(12)
-      .onClick(() => { this.groupMenuVisible = !this.groupMenuVisible; })
-      .bindPopup(this.groupMenuVisible, {
-        builder: () => { this.groupMenuPanel(); },
-        placement: Placement.Bottom,
-        popupColor: '#00000000',
-        enableArrow: false,
-        autoCancel: true,
-        width: 240,
-        onStateChange: (event: PopupStateChangeParam) => { this.groupMenuVisible = event.isVisible; }
-      })
-      DialogTextInput({
-        initialText: this.draftGroupText,
-        placeholder: '分组（直接打字就是新建分组）',
-        maxLines: 1,
-        onValueChange: (value: string) => {
-          this.draftGroupText = value;
-          const next = copyRegexCastRule(this.draft);
-          next.groupId = '';
-          this.draft = next;
-        }
-      })
       DialogTextInput({
         initialText: this.draft.scope !== undefined ? this.draft.scope : '',
         placeholder: '只在匹配的书里生效（可空）',
         maxLines: 1,
         onValueChange: (value: string) => {
-          const next = copyRegexCastRule(this.draft);
-          next.scope = value.trim().length > 0 ? value : undefined;
-          this.draft = next;
+          this.patchDraft((draft: RegexCastRule): void => {
+            draft.scope = value.trim().length > 0 ? value : undefined;
+          });
         }
       })
       DialogTextInput({
@@ -1030,21 +837,52 @@ export struct RegexCastRulePage {
         placeholder: '排除的书（可空）',
         maxLines: 1,
         onValueChange: (value: string) => {
-          const next = copyRegexCastRule(this.draft);
-          next.excludeScope = value.trim().length > 0 ? value : undefined;
-          this.draft = next;
+          this.patchDraft((draft: RegexCastRule): void => {
+            draft.excludeScope = value.trim().length > 0 ? value : undefined;
+          });
         }
       })
-      Text('声音池只是筛选：停用的池照样列出来，不选池也能直接挑音色。分组那栏直接打字就是新建分组。')
+      Text('声音池只是筛选：停用的池照样列出来，不选池也能直接挑音色。')
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%')
-      if (this.editError.length > 0) {
-        Text(this.editError)
-          .fontSize(BODY_SMALL).fontColor('#E5484D').width('100%')
-      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  editSheetContent() {
+    Column() {
+      // 标题栏：左标题、右保存钮（上游 `startAction`/`endAction`，本地 bindSheet 没有
+      // 这两个槽，按 VoiceEffectPage 同一套自绘）。
+      Row() {
+        Text(this.editDialogTitle())
+          .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text('保存')
+          .fontSize(LABEL_LARGE)
+          .fontColor(this.editSaveEnabled() ? this.themeColorAccent : this.themeColorTextTertiary)
+          .onClick(() => {
+            if (!this.editSaveEnabled()) {
+              return;
+            }
+            this.saveDraft();
+          })
+      }
+      .width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
+
+      Scroll() {
+        Column({ space: 10 }) {
+          this.editDialogContent()
+        }
+        .width('100%').padding({ left: 16, right: 16, bottom: 24 })
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -1056,8 +894,8 @@ export struct RegexCastRulePage {
         maxLines: 1,
         onValueChange: (value: string) => { this.groupEditName = value; }
       })
-      if (this.groupDialogError.length > 0) {
-        Text(this.groupDialogError)
+      if (this.groupDialogErrorText().length > 0) {
+        Text(this.groupDialogErrorText())
           .fontSize(BODY_SMALL).fontColor('#E5484D').width('100%')
       }
     }
@@ -1071,10 +909,13 @@ export struct RegexCastRulePage {
       Row() {
         Text('顶层')
           .fontSize(BODY_LARGE)
-          .fontColor(this.moveGroupId.length > 0 && this.groupParentIsRoot() ? this.themeColorAccent : this.themeColorTextPrimary)
+          .fontColor(this.moveGroupIsRoot() ? this.themeColorAccent : this.themeColorTextPrimary)
           .width('100%')
           .padding({ left: 8, right: 8, top: 10, bottom: 10 })
-          .onClick(() => { this.confirmMoveGroup(UNGROUPED_ID); })
+          .onClick(() => {
+            const target: string = this.uiState.moveGroupTarget !== undefined ? this.uiState.moveGroupTarget : '';
+            this.dispatch(regexCastRuleIntentConfirmMoveGroup(target, UNGROUPED_ID));
+          })
       }
       .width('100%')
       ForEach(this.moveCandidates(), (group: CastGroupRow) => {
@@ -1083,21 +924,14 @@ export struct RegexCastRulePage {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
           .padding({ left: 8, right: 8, top: 10, bottom: 10 })
-          .onClick(() => { this.confirmMoveGroup(group.id); })
+          .onClick(() => {
+            const target: string = this.uiState.moveGroupTarget !== undefined ? this.uiState.moveGroupTarget : '';
+            this.dispatch(regexCastRuleIntentConfirmMoveGroup(target, group.id));
+          })
       }, (group: CastGroupRow) => group.id)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-  }
-
-  private groupParentIsRoot(): boolean {
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined && group.id === this.moveGroupId) {
-        return group.parentId.length === 0;
-      }
-    }
-    return false;
   }
 
   @Builder
@@ -1147,7 +981,8 @@ export struct RegexCastRulePage {
             .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        if (this.searchQuery.trim().length > 0 && row.pool !== undefined && row.pool.groupName.length > 0) {
+        if (this.uiState.searchQuery.trim().length > 0 && row.pool !== undefined
+          && row.pool.groupName.length > 0) {
           Text(row.pool.groupName)
             .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .maxLines(1)
@@ -1163,7 +998,7 @@ export struct RegexCastRulePage {
           .onChange((isOn: boolean) => {
             const pool = row.pool;
             if (pool !== undefined) {
-              this.toggleRuleForPool(pool, isOn);
+              this.dispatch(regexCastRuleIntentRuleEnabled(pool.id, isOn));
             }
           })
         Stack() {
@@ -1174,7 +1009,7 @@ export struct RegexCastRulePage {
         .onClick(() => {
           const pool = row.pool;
           if (pool !== undefined) {
-            this.deleteRuleByPool(pool);
+            this.dispatch(regexCastRuleIntentShowDelete(Number.parseInt(pool.id, 10)));
           }
         })
       }
@@ -1187,42 +1022,9 @@ export struct RegexCastRulePage {
     .onClick(() => {
       const pool = row.pool;
       if (pool !== undefined) {
-        this.editRuleByPool(pool);
+        this.dispatch(regexCastRuleIntentShowEdit(Number.parseInt(pool.id, 10)));
       }
     })
-  }
-
-  private toggleRuleForPool(pool: CastPoolRow, enabled: boolean): void {
-    const id = Number.parseInt(pool.id, 10);
-    for (let index = 0; index < this.rules.length; index++) {
-      const rule = this.rules[index];
-      if (rule !== undefined && rule.id === id) {
-        this.toggleRuleEnabled(rule, enabled);
-        return;
-      }
-    }
-  }
-
-  private deleteRuleByPool(pool: CastPoolRow): void {
-    const id = Number.parseInt(pool.id, 10);
-    for (let index = 0; index < this.rules.length; index++) {
-      const rule = this.rules[index];
-      if (rule !== undefined && rule.id === id) {
-        this.openDelete(rule);
-        return;
-      }
-    }
-  }
-
-  private editRuleByPool(pool: CastPoolRow): void {
-    const id = Number.parseInt(pool.id, 10);
-    for (let index = 0; index < this.rules.length; index++) {
-      const rule = this.rules[index];
-      if (rule !== undefined && rule.id === id) {
-        this.openEdit(rule);
-        return;
-      }
-    }
   }
 
   @Builder
@@ -1230,11 +1032,11 @@ export struct RegexCastRulePage {
     Row() {
       AppGlyph({ name: 'folder', glyphSize: 20, tint: this.themeColorAccent })
         .margin({ right: 8 })
-      Text(row.title)
+      Text(row.isUngroupedHeader ? '未分组' : row.title)
         .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      if (this.dragging && this.dragTargetGroupId === row.groupId) {
+      if (this.uiState.dragSourceGroupId !== undefined && this.uiState.dragTargetGroupId === row.groupId) {
         Text('松手放入')
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .margin({ right: 8 })
@@ -1242,7 +1044,14 @@ export struct RegexCastRulePage {
       if (!row.isUngroupedHeader) {
         Toggle({ type: ToggleType.Switch, isOn: row.group !== undefined ? row.group.enabled : true })
           .selectedColor(this.themeColorAccent)
-          .onChange((isOn: boolean) => { this.toggleGroupEnabled(row.groupId, isOn); })
+          .onChange((isOn: boolean) => {
+            this.dispatch(regexCastRuleIntentGroupEnabled(row.groupId, isOn));
+          })
+      }
+      Text(this.childCount(row.groupId, !row.isUngroupedHeader))
+        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+        .margin({ left: 10, right: 10 })
+      if (!row.isUngroupedHeader) {
         Stack() {
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
         }
@@ -1251,30 +1060,24 @@ export struct RegexCastRulePage {
         .bindMenu([
           {
             value: '重命名分组',
-            action: () => { this.openRenameGroup(row.groupId); }
+            action: () => { this.dispatch(regexCastRuleIntentRenameGroup(row.groupId)); }
           },
           {
             value: '新建子分组',
-            action: () => { this.openCreateGroup(row.groupId); }
+            action: () => { this.dispatch(regexCastRuleIntentCreateGroup(row.groupId)); }
           },
           {
             value: '移动到…',
-            action: () => {
-              this.moveGroupId = row.groupId;
-              this.moveGroupVisible = true;
-            }
+            action: () => { this.dispatch(regexCastRuleIntentMoveGroup(row.groupId)); }
           },
           {
             value: '删除分组',
-            action: () => {
-              this.deleteGroupTargetId = row.groupId;
-              this.deleteGroupVisible = true;
-            }
+            action: () => { this.dispatch(regexCastRuleIntentDeleteGroup(row.groupId)); }
           }
         ])
       }
       AppGlyph({
-        name: this.collapsedGroups.has(row.groupId) ? 'profileExpandMore' : 'unfoldMore',
+        name: this.uiState.collapsedGroups.has(row.groupId) ? 'profileExpandMore' : 'unfoldMore',
         glyphSize: 20,
         tint: this.themeColorOnSurfaceVariant
       })
@@ -1282,20 +1085,22 @@ export struct RegexCastRulePage {
     .width('100%')
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .margin({ left: row.depth * 16, top: 6, bottom: 6 })
-    .backgroundColor(this.dragging && this.dragTargetGroupId === row.groupId
+    .backgroundColor(this.uiState.dragSourceGroupId !== undefined
+      && this.uiState.dragTargetGroupId === row.groupId
       ? this.themeColorSecondaryContainer : this.themeColorSurfaceSecondary)
     .borderRadius(14)
     .border({
-      width: this.dragging && this.dragTargetGroupId === row.groupId ? 2 : 0,
+      width: this.uiState.dragSourceGroupId !== undefined
+        && this.uiState.dragTargetGroupId === row.groupId ? 2 : 0,
       color: this.themeColorAccent
     })
-    .onClick(() => this.toggleGroup(row.groupId))
+    .onClick(() => { this.dispatch(regexCastRuleIntentToggleGroup(row.groupId)); })
   }
 
   @Builder
   ruleList() {
     List({ space: 0, scroller: this.listScroller }) {
-      ForEach(this.rows, (row: PoolTreeRow) => {
+      ForEach(this.uiState.rows, (row: PoolTreeRow) => {
         ListItem() {
           if (row.isGroup) {
             this.groupHeaderRow(row)
@@ -1303,11 +1108,6 @@ export struct RegexCastRulePage {
             this.ruleCard(row)
           }
         }
-        .onDragStart(() => {
-          if (!row.isUngroupedHeader && this.searchQuery.trim().length === 0) {
-            this.beginRowDrag(row.key);
-          }
-        })
       }, (row: PoolTreeRow) => row.key)
     }
     .width('100%')
@@ -1317,24 +1117,23 @@ export struct RegexCastRulePage {
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
     .editMode(true)
     .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
-      const row = this.rows[itemIndex];
-      if (row !== undefined && !row.isUngroupedHeader && this.searchQuery.trim().length === 0) {
-        this.beginRowDrag(row.key);
+      const rows: PoolTreeRow[] = this.uiState.rows;
+      const row = rows[itemIndex];
+      if (row !== undefined && !row.isUngroupedHeader
+        && this.uiState.searchQuery.trim().length === 0) {
+        this.dragRowKey = row.key;
         return this.dragFollowPreview(row);
       }
       return undefined;
     })
     .onItemDragMove((_event: ItemDragInfo, _itemIndex: number, insertIndex: number) => {
-      this.updateRowDropTarget(insertIndex);
+      this.applyDragMove(insertIndex);
     })
     .onItemDrop((_event: ItemDragInfo, _itemIndex: number, insertIndex: number, isSuccess: boolean) => {
+      this.dragRowKey = '';
       if (isSuccess) {
-        this.commitRowDrop(insertIndex);
-      } else {
-        this.dragging = false;
-        this.dragSourceGroupId = '';
-        this.dragTargetGroupId = '';
-        this.dragRowKey = '';
+        this.applyDragMove(insertIndex);
+        this.dispatch(regexCastRuleIntentSaveSortOrder());
       }
     })
   }
@@ -1348,8 +1147,25 @@ export struct RegexCastRulePage {
       .borderRadius(14)
   }
 
+  private deleteTargetName(): string {
+    const target = this.uiState.deleteTarget;
+    if (target === undefined) {
+      return '';
+    }
+    return target.rule.name.length > 0 ? target.rule.name : target.rule.pattern;
+  }
+
+  private editDialogTitle(): string {
+    const target = this.uiState.editTarget;
+    return target !== undefined && target.isNew ? '新建正则角色' : '编辑正则角色';
+  }
+
+  private editSaveEnabled(): boolean {
+    return this.draft.pattern.trim().length > 0 && this.draft.itemId.length > 0;
+  }
+
   build() {
-    // 单根：页面主体 + 六个常驻弹层 + 导入导出浮层都挂在这一个 Stack 下。
+    // 单根：页面主体 + 五个常驻弹层 + 导入导出浮层都挂在这一个 Stack 下。
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         AppTopBar({
@@ -1360,9 +1176,9 @@ export struct RegexCastRulePage {
           actions: () => { this.topBarActions(); }
         })
 
-        if (this.searchActive) {
+        if (this.uiState.searchActive) {
           SearchBar({
-            query: this.searchQuery,
+            query: this.uiState.searchQuery,
             placeholder: '筛选规则与分组',
             autoFocus: false,
             onQueryChange: (value: string) => { this.onSearchQuery(value); }
@@ -1376,16 +1192,17 @@ export struct RegexCastRulePage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 4, bottom: 4 })
 
-        if (this.rows.length === 0) {
-          Text('还没有规则。点右上角加一条，比如命中「爆炸」就放一段爆炸声。')
+        // 上游 `cast_pool_sort_hint`：搜索态下列表是拉平命中结果，拖动会打乱归属，提示一起隐藏。
+        if (this.uiState.searchQuery.trim().length === 0) {
+          Text('长按行拖动排序：落在哪个分组的范围里就归入该组；拖到两个分组中间的缝隙就是和下面那个同级（即拖出上面的组）。松手前底部会写明这一把的去向。')
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
-            .width('100%').textAlign(TextAlign.Center)
-            .padding({ top: 32, bottom: 32 })
+            .width('100%')
+            .padding({ left: 20, right: 20, top: 4, bottom: 4 })
         }
 
         this.ruleList()
 
-        if (this.dragging) {
+        if (this.uiState.dragSourceGroupId !== undefined) {
           Text(this.dragOutcomeText())
             .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
             .width('100%')
@@ -1400,7 +1217,7 @@ export struct RegexCastRulePage {
           AppFab({
             icon: 'add',
             fabAccessibilityText: '新建正则角色',
-            onFabClick: () => { this.openCreate(); }
+            onFabClick: () => { this.dispatch(regexCastRuleIntentShowCreate()); }
           })
         }
         .width('100%')
@@ -1412,64 +1229,64 @@ export struct RegexCastRulePage {
       .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
         : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
 
-      // ===== 六个弹层（常驻组合 + show/data） =====
-      AppAlertDialog({
-        title: this.editIsNew ? '新建正则角色' : '编辑正则角色',
-        confirmText: '保存',
-        dismissText: '取消',
-        confirmEnabled: this.draft.pattern.trim().length > 0 && this.draft.itemId.length > 0,
-        onConfirm: () => { this.saveDraft(); },
-        onDismiss: () => { this.editVisible = false; },
-        content: () => { this.editDialogContent(); }
-      })
-        .visibility(this.editVisible ? Visibility.Visible : Visibility.None)
-
+      // ===== 四个对话框（常驻组合 + show/data） =====
       AppAlertDialog({
         title: '删除这条规则？',
-        text: `「${this.deleteTargetName}」朗读时不再生效。`,
+        text: `「${this.deleteTargetName()}」朗读时不再生效。`,
         confirmText: '删除',
         dismissText: '取消',
-        onConfirm: () => { this.confirmDelete(); },
-        onDismiss: () => {
-          this.deleteVisible = false;
-          this.deleteTargetId = 0;
-          this.deleteTargetName = '';
-        }
+        onConfirm: () => {
+          const target = this.uiState.deleteTarget;
+          if (target !== undefined) {
+            this.dispatch(regexCastRuleIntentDelete(target.rule.id));
+          }
+        },
+        onDismiss: () => { this.dispatch(regexCastRuleIntentDismissDelete()); }
       })
-        .visibility(this.deleteVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.deleteTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: this.groupEditId.length === 0 ? '新建分组' : '重命名分组',
+        title: this.uiState.groupDialog !== undefined && this.uiState.groupDialog.editingId !== undefined
+          ? '重命名分组' : '新建分组',
         confirmText: '确认',
         dismissText: '取消',
-        onConfirm: () => { this.saveGroup(); },
-        onDismiss: () => { this.groupDialogVisible = false; },
+        onConfirm: () => {
+          const dialog = this.uiState.groupDialog;
+          if (dialog !== undefined) {
+            this.dispatch(regexCastRuleIntentConfirmGroup(dialog.editingId, dialog.parentId,
+              this.groupEditName));
+          }
+        },
+        onDismiss: () => { this.dispatch(regexCastRuleIntentDismissGroupDialog()); },
         content: () => { this.groupDialogContent(); }
       })
-        .visibility(this.groupDialogVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.groupDialog !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: `把「${this.groupNameOf(this.moveGroupId)}」移动到`,
+        title: `把「${this.groupNameOf(this.uiState.moveGroupTarget !== undefined
+          ? this.uiState.moveGroupTarget : '')}」移动到`,
         confirmText: '取消',
         showDismiss: false,
-        onConfirm: () => { this.moveGroupVisible = false; },
-        onDismiss: () => { this.moveGroupVisible = false; },
+        onConfirm: () => { this.dispatch(regexCastRuleIntentDismissMoveGroup()); },
+        onDismiss: () => { this.dispatch(regexCastRuleIntentDismissMoveGroup()); },
         content: () => { this.moveGroupContent(); }
       })
-        .visibility(this.moveGroupVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.moveGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '删除这个分组？',
-        text: `「${this.groupNameOf(this.deleteGroupTargetId)}」里的规则会回到上一层，规则本身不删。`,
+        text: `「${this.groupNameOf(this.uiState.deleteGroupTarget !== undefined
+          ? this.uiState.deleteGroupTarget : '')}」里的规则会回到上一层，规则本身不删。`,
         confirmText: '删除',
         dismissText: '取消',
-        onConfirm: () => { this.confirmDeleteGroup(); },
-        onDismiss: () => {
-          this.deleteGroupVisible = false;
-          this.deleteGroupTargetId = '';
-        }
+        onConfirm: () => {
+          const target: string = this.uiState.deleteGroupTarget !== undefined
+            ? this.uiState.deleteGroupTarget : '';
+          this.dispatch(regexCastRuleIntentConfirmDeleteGroup(target));
+        },
+        onDismiss: () => { this.dispatch(regexCastRuleIntentDismissDeleteGroup()); }
       })
-        .visibility(this.deleteGroupVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.deleteGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       if (this.ioSheetVisible) {
         Column() {
@@ -1493,5 +1310,15 @@ export struct RegexCastRulePage {
     }
     .width('100%')
     .height('100%')
+    // 编辑弹层走 bindSheet：上游是 `AppModalBottomSheet`（底部弹出、拖拽关闭、标题栏
+    // 左侧试听 + 右侧保存钮），不是居中 AlertDialog —— 九个字段在 312vp 的居中框里
+    // 会被限高 320 直接截断（实测「取消/保存」压在字段上）。
+    .bindSheet(this.uiState.editTarget !== undefined, this.editSheetContent(), {
+      height: 640,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.themeColorSurfaceTertiary,
+      onDisappear: () => { this.dispatch(regexCastRuleIntentDismissEdit()); }
+    })
   }
 }
