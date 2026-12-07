@@ -552,6 +552,11 @@ struct Index {
   @State aiChatChapterIndex: number = -1;
   @State aiChatChapterTitle: string = '';
   @State profileSubpage: ProfileRoute = ProfileRoute.BOOK_SOURCE_MANAGE;
+  /**
+   * 书源管理页的「带 URL 进来直接导入」（上游 `MainRouteBookSourceManage(importUrl)`）。
+   * 非空时书源管理页 `aboutToAppear` 消费一次并回调 `onImportConsumed` 清空。
+   */
+  @State bookSourceImportUrl: string = '';
   @State profileSettingsReturn: ProfileRoute = ProfileRoute.APP_SETTINGS;
   /** AI 服务商编辑页要编辑的供应商 id，空串表示新建（上游 `AiProviderEditRouteScreen(providerId)`）。 */
   @State aiProviderEditId: string = '';
@@ -16661,6 +16666,19 @@ private canWriteInto(dir: string): boolean {
   }
 
   /**
+   * 打开书源管理页并带一个 URL 直接导入。
+   *
+   * 上游 `MainNavGraph.kt:1318-1325`：`RuleSubRouteScreen(onImportBookSource = {
+   * onNavigateToRoute(MainRouteBookSourceManage(it)) })`，`MainRouteBookSourceManage(importUrl)`
+   * 在 `BookSourceScreen.kt:102-103` 用 `LaunchedEffect(initialImportUrl)` 消费一次。
+   * 本地对应 `BookSourceManagePage.initialImportUrl`。
+   */
+  private openBookSourceManageWithImport(url: string): void {
+    this.bookSourceImportUrl = url;
+    this.openProfileDetail(ProfileRoute.BOOK_SOURCE_MANAGE);
+  }
+
+  /**
    * 打开知识库某一页，对齐上游 `MainNavGraph.kt:1490/1557/1574/1653/1670/1683/1700`
    * 的七个 NavRoute。`bookUrl` 一律取书籍的 `contentPath`（在线书是 URL，本地书是文件路径），
    * 与 `BookInfoEditPage.knowledgeBookUrl()` 的口径一致。
@@ -17352,7 +17370,8 @@ private canWriteInto(dir: string): boolean {
         } else if (routeParam.route === AppRoute.SUBSCRIPTION_RULES) {
         SubscriptionRulesPage({
           onBack: () => this.route = AppRoute.SUBSCRIPTIONS,
-          onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+          onMessage: (message: string) => this.showUnavailableAction(message),
+          onImportBookSource: (url: string) => this.openBookSourceManageWithImport(url)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.SUBSCRIPTION_FAVORITES) {
@@ -17911,7 +17930,9 @@ private canWriteInto(dir: string): boolean {
             onOpenSourceSearch: (keyword: string, sourceUrl: string) => this.openSourceSearch(keyword, sourceUrl),
             onOpenSourceEdit: (sourceUrl: string) => this.openBookSourceEdit(sourceUrl),
             onOpenSourceLogin: (sourceUrl: string) => this.openSourceLogin(sourceUrl),
-            onOpenSourceDebug: (sourceUrl: string) => this.openSourceDebug(sourceUrl)
+            onOpenSourceDebug: (sourceUrl: string) => this.openSourceDebug(sourceUrl),
+            initialImportUrl: this.bookSourceImportUrl,
+            onImportUrlConsumed: () => { this.bookSourceImportUrl = ''; }
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.BOOK_SOURCE_EDIT) {

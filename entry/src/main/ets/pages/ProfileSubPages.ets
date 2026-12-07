@@ -306,6 +306,16 @@ export struct BookSourceManagePage {
   onOpenSourceLogin: (sourceUrl: string) => void = (_sourceUrl: string) => {};
   /** 打开书源调试页（P10）。 */
   onOpenSourceDebug: (sourceUrl: string) => void = (_sourceUrl: string) => {};
+  /**
+   * 带 URL 进来直接导入（上游 `BookSourceScreen.kt:92 initialImportUrl` +
+   * `:102-103 LaunchedEffect(initialImportUrl) { initialImportUrl?.let {
+   * viewModel.onIntent(BookSourceIntent.Import(it)) } }`）。
+   *
+   * 上游由 `LaunchedEffect` 消费一次；本地在 `aboutToAppear` 里读一次并回调
+   * `onImportUrlConsumed` 让宿主清空，避免返回本页时重复导入。
+   */
+  @Prop initialImportUrl: string = '';
+  onImportUrlConsumed: () => void = () => {};
   // P6 导入：保留项选择面板（网络导入另走 OnlineImportDialogContent 的居中对话框）。
   @State private importVisible: boolean = false;
   @State private importOnlineUrl: string = '';
@@ -322,6 +332,21 @@ export struct BookSourceManagePage {
   aboutToAppear(): void {
     this.reloadSources();
     BookSourceCheckCoordinator.subscribe(this.onCheckStateChanged);
+    this.consumeInitialImportUrl();
+  }
+
+  /**
+   * 上游 `BookSourceScreen.kt:102-103` 的 `LaunchedEffect(initialImportUrl)`：
+   * 带 URL 进来时直接走一次网络导入，消费完通知宿主清空。
+   */
+  private consumeInitialImportUrl(): void {
+    const url: string = this.initialImportUrl.trim();
+    if (url.length === 0) {
+      return;
+    }
+    this.onImportUrlConsumed();
+    this.importOnlineUrl = url;
+    this.importFromOnlineUrl();
   }
 
   aboutToDisappear(): void {
