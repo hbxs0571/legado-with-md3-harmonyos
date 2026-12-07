@@ -31,6 +31,7 @@ import txtTocRealDataTest from './TxtTocRealData.test';
 import appContainerSmokeTest from './AppContainerSmoke.test';
 import contractCompileTest from './ContractCompile.test';
 import groupViewModelTest from './GroupViewModel.test';
+import themeManageViewModelTest from './ThemeManageViewModel.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -66,4 +67,5 @@ export default function testsuite(): void {
   appContainerSmokeTest();
   contractCompileTest();
   groupViewModelTest();
+  themeManageViewModelTest();
 }
