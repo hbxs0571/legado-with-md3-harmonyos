@@ -416,6 +416,7 @@ import {
   AudioPlay, AudioPlayCallback, simulatedTotalChapterNum, isAudioBook
 } from '../../../main/ets/model/AudioPlay';
 import { AudioPlayService } from '../../../main/ets/background/AudioPlayService';
+import { PlaybackTimer } from '../../../main/ets/readaloud/PlaybackTimer';
 // 有声书播放页状态层（上游 `ui/book/audio/AudioPlayCoordinator.kt` + `AudioPlayViewModel.kt`）。
 // 播放页 `pages/AudioPlayPage.ets` 尚未建，这两个文件没有别的消费者，必须在此 import 才进编译图。
 import {
@@ -5057,6 +5058,78 @@ export default function contractCompileTest() {
       await repo.removeBatch(ctx, [seedRule.id]);
       fileIo.unlinkSync(bookPath);
       console.info('[ContractCompile] TXT 目录规则预览容器护栏通过');
+    });
+
+    it('有声书引擎纯逻辑对齐上游（音频书判定 / 模拟追读章数 / 播放模式切换 / 定时归一）', 0, () => {
+      // ---- 音频书判定（上游 `Book.isAudio`，`BookExtensions.kt:57`）----
+      // 两条判定口径：`bookType === 'audio'` 优先，其次看 type 位上的 BOOK_TYPE_AUDIO(32)。
+      expect(isAudioBook(undefined)).assertFalse();
+      expect(isAudioBook({ bookType: 'audio' } as Book)).assertTrue();
+      expect(isAudioBook({ bookType: 'text' } as Book)).assertFalse();
+      expect(isAudioBook({ type: 32 } as Book)).assertTrue();
+      expect(isAudioBook({ type: 33 } as Book)).assertTrue();
+      expect(isAudioBook({ type: 31 } as Book)).assertFalse();
+      // bookType 优先于 type 位：显式声明 audio 时即便 type 不带 32 也算音频书。
+      expect(isAudioBook({ bookType: 'audio', type: 1 } as Book)).assertTrue();
+      // 本地书常见 type=256（BOOK_TYPE_LOCAL），不是音频书。
+      expect(isAudioBook({ type: 256 } as Book)).assertFalse();
+
+      // ---- 模拟追读章数（上游 `BookExtensions.kt:709-731`）----
+      // 不开启模拟时原样返回真实章数。
+      expect(simulatedTotalChapterNum({ readSimulating: false } as Book, 100)).assertEqual(100);
+      expect(simulatedTotalChapterNum({} as Book, 7)).assertEqual(7);
+      // 起始日就是今天 → daysPassed=1 → 解锁 = startChapter + daily。
+      const today: Date = new Date();
+      const yyyy: string = `${today.getFullYear()}`;
+      const mm: string = `${today.getMonth() + 1}`.padStart(2, '0');
+      const dd: string = `${today.getDate()}`.padStart(2, '0');
+      const todayText: string = `${yyyy}-${mm}-${dd}`;
+      expect(simulatedTotalChapterNum(
+        { readSimulating: true, startDate: todayText, startChapter: 0, dailyChapters: 3 } as Book, 100
+      )).assertEqual(3);
+      expect(simulatedTotalChapterNum(
+        { readSimulating: true, startDate: todayText, startChapter: 10, dailyChapters: 5 } as Book, 100
+      )).assertEqual(15);
+      // 解锁数超过真实章数时按真实章数截断（上游 `minOf(realCount, unlock)`）。
+      expect(simulatedTotalChapterNum(
+        { readSimulating: true, startDate: todayText, startChapter: 98, dailyChapters: 5 } as Book, 100
+      )).assertEqual(100);
+      // startDate 缺失或形状不对 → daysPassed 兜底 1，不抛错。
+      expect(simulatedTotalChapterNum(
+        { readSimulating: true, startChapter: 0, dailyChapters: 2 } as Book, 100
+      )).assertEqual(2);
+      expect(simulatedTotalChapterNum(
+        { readSimulating: true, startDate: 'oops', startChapter: 0, dailyChapters: 2 } as Book, 100
+      )).assertEqual(2);
+      // startChapter / dailyChapters 缺省：startChapter 取 0、dailyChapters 取 3（上游默认值）。
+      expect(simulatedTotalChapterNum(
+        { readSimulating: true, startDate: todayText } as Book, 100
+      )).assertEqual(3);
+
+      // ---- 播放模式切换（上游 `PlayMode.next()`，`AudioPlay.kt:66`）----
+      // 顺序是 LIST_END_STOP → SINGLE_LOOP → RANDOM → LIST_LOOP → LIST_END_STOP。
+      expect(audioPlayModeNext(AudioPlayMode.LIST_END_STOP)).assertEqual(AudioPlayMode.SINGLE_LOOP);
+      expect(audioPlayModeNext(AudioPlayMode.SINGLE_LOOP)).assertEqual(AudioPlayMode.RANDOM);
+      expect(audioPlayModeNext(AudioPlayMode.RANDOM)).assertEqual(AudioPlayMode.LIST_LOOP);
+      expect(audioPlayModeNext(AudioPlayMode.LIST_LOOP)).assertEqual(AudioPlayMode.LIST_END_STOP);
+      // 枚举值与上游 ordinal 一致，因为落盘存的是 `playMode.ordinal`（`book.playMode`）。
+      expect(AudioPlayMode.LIST_END_STOP).assertEqual(0);
+      expect(AudioPlayMode.SINGLE_LOOP).assertEqual(1);
+      expect(AudioPlayMode.RANDOM).assertEqual(2);
+      expect(AudioPlayMode.LIST_LOOP).assertEqual(3);
+
+      // ---- 定时归一（上游 `PlaybackTimer`）----
+      // 负数/越界归 0，超过上限归上限，正常值原样。
+      expect(PlaybackTimer.normalize(-5)).assertEqual(0);
+      expect(PlaybackTimer.normalize(0)).assertEqual(0);
+      expect(PlaybackTimer.normalize(30)).assertEqual(30);
+      expect(PlaybackTimer.normalize(999)).assertEqual(PlaybackTimer.MAX_MINUTES);
+      // 加档是 +10；已在上限时回到 0（上游 `addIncrement` 的循环语义，不是封顶）。
+      expect(PlaybackTimer.addIncrement(0)).assertEqual(10);
+      expect(PlaybackTimer.addIncrement(170)).assertEqual(180);
+      expect(PlaybackTimer.addIncrement(180)).assertEqual(0);
+
+      console.info('[ContractCompile] 有声书引擎纯逻辑护栏通过');
     });
 
   });

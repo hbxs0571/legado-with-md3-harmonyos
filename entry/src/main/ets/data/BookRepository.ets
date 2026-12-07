@@ -29,6 +29,7 @@ import { BookGroupRepository } from './BookGroupRepository';
 import { TxtTocRuleRepository } from './TxtTocRuleRepository';
 import { TxtChapterScanner, TxtScanRequest } from './TxtChapterScanner';
 import { OnlineBookProvider } from './OnlineBookProvider';
+import { appContext } from '../di/AppContext';
 
 /** books.readConfig 里本地用得上的几项，其余上游字段不解析。 */
 interface StoredReadConfig {
@@ -2542,8 +2543,23 @@ saveImportedBooks(context: Context, books: Book[]): Promise<void> {
       throw new Error('在线书源尚未就绪，无法读取正文');
     }
     const bookUrl = book.contentPath ?? book.androidOriginalPath ?? '';
+    // 目录以库为准（上游 ReadBook 的 readChapterAwait 走 `book.getChapter(index)`，
+    // 也就是 Room 里已落库的 chapters 行）。这里原来只查内存 chapterCache，
+    // 播放页/后台服务这种「没先打开过目录页」的入口会拿到空数组，然后转网络重抓；
+    // 而 tocUrl 在库里常是空串，`??` 不回退成 contentPath，抓目录直接失败，
+    // 表现为「在线目录为空，无法读取正文」。
     const seedRows = chapters.length > 0 ? chapters : this.cachedChapters(book);
-    const rows = seedRows.length > 0 ? seedRows : await provider.getChapterList(book);
+    let rows: BookChapter[] = seedRows;
+    if (rows.length === 0) {
+      try {
+        rows = await BookChapterDao.getChapterList(appContext(), bookUrl);
+      } catch (error) {
+        AppLog.put(`[BookRepository] 读章节行失败: ${error}`);
+      }
+    }
+    if (rows.length === 0) {
+      rows = await provider.getChapterList(book);
+    }
     if (rows.length > 0) {
       this.chapterCache.set(bookUrl, rows);
     }

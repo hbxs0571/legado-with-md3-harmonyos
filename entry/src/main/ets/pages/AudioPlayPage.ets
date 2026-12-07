@@ -1001,13 +1001,16 @@ export struct AudioPlayPage {
         .padding({ top: this.appTopInset })
         .backgroundColor(this.isDarkBg() ? '#33000000' : '#33FFFFFF')
 
+        // 中间留白必须能穿透到下层 Swiper，否则整屏滑动失效；
+        // 但外层 Column 不能设 Transparent —— 实测那样整棵子树会从命中测试里被跳过，
+        // 顶栏/底栏的按钮全部点不动（日志只剩 Swiper / Grid 参与竞争）。
         Blank()
+          .hitTestBehavior(HitTestMode.Transparent)
 
         this.BottomBar()
       }
       .width('100%').height('100%')
       .justifyContent(FlexAlign.SpaceBetween)
-      .hitTestBehavior(HitTestMode.Transparent)
 
       AudioSheetShell({
         title: '跳过片头片尾',
