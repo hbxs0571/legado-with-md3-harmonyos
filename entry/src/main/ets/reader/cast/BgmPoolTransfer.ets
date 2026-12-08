@@ -301,15 +301,54 @@ function recordStrings(record: Record<string, Object> | undefined, key: string):
 }
 
 /**
- * 音乐包导入导出。全部方法都是静态的，页面只调这两个入口。
+ * 音乐包导入导出。
+ *
+ * 分工对齐上游 `BgmPoolViewModel`：**选择器由页面调**（本地 `pickExportPath` /
+ * `pickImportPath` 只负责让用户挑路径），容器拿到路径后调 `exportToPath` /
+ * `importFromPath` 做真正的打包、解包与落库。上游 `ExportPackageTo(uri)` /
+ * `ImportPackagePicked(uri)` 就是这个形状。
  */
 export class BgmPoolTransfer {
   /**
-   * 导出音乐包：先在暂存目录里摆好 `audio/` 与清单，再整目录压成 zip 交系统保存。
+   * 让用户挑保存位置（上游 `ActivityResultContracts.CreateDocument("application/zip")`）。
    *
-   * 返回 `undefined` 表示用户在保存对话框里取消了；抛错表示打包失败。
+   * 返回 `undefined` 表示用户取消了。
    */
-  static async exportPackage(context: Context): Promise<BgmTransferSummary | undefined> {
+  static async pickExportPath(context: Context): Promise<string | undefined> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [BGM_TRANSFER_FILE_NAME];
+    options.fileSuffixChoices = ['音乐包|.zip'];
+    const uris = await new picker.DocumentViewPicker(context).save(options);
+    const uri = uris[0];
+    if (uri === undefined || uri.length === 0) {
+      return undefined;
+    }
+    return uri;
+  }
+
+  /**
+   * 让用户挑一个音乐包（上游 `ActivityResultContracts.OpenDocument(["application/zip"])`）。
+   *
+   * 返回 `undefined` 表示用户取消了。
+   */
+  static async pickImportPath(context: Context): Promise<string | undefined> {
+    const options = new picker.DocumentSelectOptions();
+    options.fileSuffixFilters = ['音乐包|.zip'];
+    options.maxSelectNumber = 1;
+    const uris = await new picker.DocumentViewPicker(context).select(options);
+    const uri = uris[0];
+    if (uri === undefined || uri.length === 0) {
+      return undefined;
+    }
+    return uri;
+  }
+
+  /**
+   * 导出音乐包到指定路径：先在暂存目录里摆好 `audio/` 与清单，整目录压成 zip，再写到 `uri`。
+   *
+   * 抛错表示打包或写盘失败。
+   */
+  static async exportToPath(context: Context, uri: string): Promise<BgmTransferSummary> {
     const summary = emptySummary();
     const groups = await BgmPoolStore.listGroups(context);
     const pools = await BgmPoolStore.listPools(context);
@@ -420,26 +459,20 @@ export class BgmPoolTransfer {
 
       // 压整个目录（保留 audio/ 的相对层级）；compressFiles 会把每个文件平铺到 zip 根。
       await zlib.compressFile(staging, zipPath, {});
-      const saved = await BgmPoolTransfer.saveZipToUser(context, zipPath);
-      return saved ? summary : undefined;
+      await BgmPoolTransfer.writeZipToUri(zipPath, uri);
+      return summary;
     } finally {
       removeDirectory(work);
     }
   }
 
-  /** 把打包好的 zip 交系统保存对话框，返回是否保存成功。 */
-  private static async saveZipToUser(context: Context, zipPath: string): Promise<boolean> {
-    const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [BGM_TRANSFER_FILE_NAME];
-    options.fileSuffixChoices = ['音乐包|.zip'];
-    const uris = await new picker.DocumentViewPicker(context).save(options);
-    const uri = uris[0];
-    if (uri === undefined) {
-      return false;
-    }
+  /** 把打包好的 zip 写进用户选的路径。 */
+  private static async writeZipToUri(zipPath: string, uri: string): Promise<void> {
     const input = fileIo.openSync(zipPath, fileIo.OpenMode.READ_ONLY);
     try {
-      const output = fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      // 上游 `openOutputStream(uri)` 是「截断或新建」，所以这里必须带 CREATE。
+      const output = fileIo.openSync(uri,
+        fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
       try {
         fileIo.copyFileSync(input.fd, output.fd);
       } finally {
@@ -448,23 +481,14 @@ export class BgmPoolTransfer {
     } finally {
       fileIo.closeSync(input);
     }
-    return true;
   }
 
   /**
-   * 导入音乐包：先整包解到缓存目录（校验条目数与总字节上限），再按清单落库。
+   * 从指定路径导入音乐包：先整包解到缓存目录（校验条目数与总字节上限），再按清单落库。
    *
-   * 返回 `undefined` 表示用户取消选文件；坏包抛错（调用方转成提示）。
+   * 坏包抛错（调用方转成提示）。
    */
-  static async importPackage(context: Context): Promise<BgmTransferSummary | undefined> {
-    const options = new picker.DocumentSelectOptions();
-    options.fileSuffixFilters = ['音乐包|.zip'];
-    options.maxSelectNumber = 1;
-    const uris = await new picker.DocumentViewPicker(context).select(options);
-    const uri = uris[0];
-    if (uri === undefined) {
-      return undefined;
-    }
+  static async importFromPath(context: Context, uri: string): Promise<BgmTransferSummary> {
     const work = `${context.cacheDir}/bgm_import`;
     removeDirectory(work);
     const staging = `${work}/${newTransferId()}`;
@@ -477,6 +501,8 @@ export class BgmPoolTransfer {
       } finally {
         fileIo.closeSync(source);
       }
+      // zlib.decompressFile 要求目标目录已存在，否则报 900002 destination path is not an existing directory
+      fileIo.mkdirSync(staging, true);
       await zlib.decompressFile(zipPath, staging);
       BgmPoolTransfer.validateExtracted(staging);
       const manifest = BgmPoolTransfer.readManifest(staging);

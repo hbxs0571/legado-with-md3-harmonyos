@@ -1,27 +1,3 @@
-import { fileIo, picker } from '@kit.CoreFileKit';
-import { AppTopBar } from '../components/TopBar';
-import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
-import { AppAlertDialog } from '../components/AppAlertDialog';
-import { AppFab } from '../components/booksource/AppFab';
-import { SearchBar } from '../components/booksource/SearchBar';
-import { AppTabRow } from '../components/AppTabRow';
-import { DialogTextInput } from '../components/DialogInputs';
-import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
-import { UiSwitch } from '../components/settings/UiSwitch';
-import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
-import {
-  BODY_LARGE, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL
-} from '../components/typography/TypographyTokens';
-import { CastGroupRow, CastMemberRow, CastPoolRow } from '../reader/cast/CastPoolModels';
-import {
-  POOL_KEY, PoolTreeRow, UNGROUPED_ID, UNGROUPED_KEY, buildPoolTreeRows, savePlan
-} from '../reader/cast/CastPoolTree';
-import { BgmPoolStore } from '../reader/cast/BgmPoolStore';
-import { BgmPoolTransfer, BgmTransferSummary } from '../reader/cast/BgmPoolTransfer';
-import { BgmPreviewPlayer } from '../reader/cast/BgmPreviewPlayer';
-import { BgmPoolRepository, BgmTrack } from '../data/BgmPoolRepository';
-import { appContainer } from '../di/AppContainer';
-
 /**
  * 背景音乐池页，对齐上游 `ui/book/readaloud/cast/BgmPoolScreen.kt`（689 行）
  * + `CastPoolWidgets.kt` 的 `BgmPoolWording` + `BgmPoolViewModel.kt`（606 行）。
@@ -30,10 +6,59 @@ import { appContainer } from '../di/AppContainer';
  * - 「背景音乐池」：分组树 + 池 + 池内配乐（可勾选、可试听、可移出），拖动排序；
  * - 「配乐库」：导入的音频清单，行尾有开关 / 试听 / 音量 / 改名 / 删除。
  *
+ * 本页只留纯界面态：编辑池草稿（名字 + 分组）、分组草稿名、配乐改名草稿、音量草稿、
+ * 导入导出浮层、淡入淡出浮层、拖动跟随、列表 scroller。
+ * 池 / 分组 / 成员 / 配乐库 / 弹层目标 / 拖动两端全部来自 `BgmPoolViewModel`，
+ * 用户动作一律折算成 `BgmPoolIntent` 发过去（上游 UDF 同构）。
+ *
  * 与上游的容器差异：上游 `PoolTreeList` 用 `rememberReorderableLazyListState` 的长按拖动；
  * 本地沿用全仓规则页的 `List.editMode(true)` + `onItemDragStart`/`onItemDrop`，
  * 同为「长按拖起、拖到目标位置松手」，且**松手才落库**。
+ * 另一个差异是选择器：上游用 SAF launcher，本地 `picker` 由页面调、容器只拿路径干活，
+ * 分工与上游一致（VM 不碰选择器）。
  */
+import { picker } from '@kit.CoreFileKit';
+import { AppTopBar } from '../components/TopBar';
+import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
+import { AppAlertDialog } from '../components/AppAlertDialog';
+import { AppFab } from '../components/booksource/AppFab';
+import { SearchBar } from '../components/booksource/SearchBar';
+import { AppTabRow } from '../components/AppTabRow';
+import { DialogTextInput } from '../components/DialogInputs';
+import { UiSwitch } from '../components/settings/UiSwitch';
+import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
+import {
+  BODY_LARGE, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL
+} from '../components/typography/TypographyTokens';
+import { CastGroupRow, CastPoolRow } from '../reader/cast/CastPoolModels';
+import { PoolTreeRow, UNGROUPED_ID } from '../reader/cast/CastPoolTree';
+import { BgmPoolTransfer } from '../reader/cast/BgmPoolTransfer';
+import { BgmPreviewPlayer } from '../reader/cast/BgmPreviewPlayer';
+import { CastMemberUi, ExpandedPoolUi } from '../domain/contract/CastPoolViewContract';
+import {
+  BgmPoolEffect, BgmPoolIntent, BgmPoolTab, BgmPoolUiState, BgmTrackUi, emptyBgmPoolUiState,
+  bgmPoolIntentAskDeleteGroup, bgmPoolIntentAskDeletePool, bgmPoolIntentAskDeleteTrack,
+  bgmPoolIntentAskExportPackage, bgmPoolIntentAskImport, bgmPoolIntentAskImportPackage,
+  bgmPoolIntentAskMoveGroup, bgmPoolIntentAskRenameGroup, bgmPoolIntentAskRenameTrack,
+  bgmPoolIntentAskTrackVolume, bgmPoolIntentConfirmDeleteGroup, bgmPoolIntentConfirmDeletePool,
+  bgmPoolIntentConfirmDeleteTrack, bgmPoolIntentConfirmGroupDialog, bgmPoolIntentConfirmMoveGroup,
+  bgmPoolIntentConfirmRenameTrack, bgmPoolIntentDismissDelete, bgmPoolIntentDismissDeleteGroup,
+  bgmPoolIntentDismissDialog, bgmPoolIntentDismissGroupDialog, bgmPoolIntentDismissMemberPicker,
+  bgmPoolIntentDismissMoveGroup, bgmPoolIntentDismissTrackDelete, bgmPoolIntentDismissTrackRename,
+  bgmPoolIntentDismissTrackVolume, bgmPoolIntentExportPackageTo, bgmPoolIntentFilesPicked,
+  bgmPoolIntentImportPackagePicked, bgmPoolIntentMoveItem, bgmPoolIntentPlayFinished,
+  bgmPoolIntentPlayToggle, bgmPoolIntentRemoveMember, bgmPoolIntentSaveMemberPicker,
+  bgmPoolIntentSavePool, bgmPoolIntentSaveSortOrder, bgmPoolIntentSelectTab,
+  bgmPoolIntentSetFadeIn, bgmPoolIntentSetFadeOut, bgmPoolIntentSetGroupEnabled,
+  bgmPoolIntentSetPoolEnabled, bgmPoolIntentSetSearch, bgmPoolIntentSetTrackEnabled,
+  bgmPoolIntentSetTrackVolume, bgmPoolIntentShowCreateDialog, bgmPoolIntentShowCreateGroup,
+  bgmPoolIntentShowEditDialog, bgmPoolIntentShowMemberPicker, bgmPoolIntentToggleGroup,
+  bgmPoolIntentToggleMemberEnabled, bgmPoolIntentTogglePickerSelection,
+  bgmPoolIntentTogglePoolExpand, bgmPoolIntentUpdateMemberQuery, bgmPoolIntentUpdatePickerQuery,
+  bgmPoolIntentUpdateSearch
+} from '../domain/contract/BgmPoolContract';
+import { BgmPoolViewModel } from '../viewmodel/BgmPoolViewModel';
+
 @Component
 export struct BgmPoolPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
@@ -43,6 +68,7 @@ export struct BgmPoolPage {
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#4A4C55';
+  @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C5C7D0';
   @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#DCE1FF';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
@@ -51,288 +77,220 @@ export struct BgmPoolPage {
   onBack: () => void = () => {};
   onToast: (message: string) => void = (_message: string) => {};
 
-  // ===== 页签 =====
-  /** 0 = 背景音乐池，1 = 配乐库（上游 `BgmPoolTab`）。 */
-  @State selectedTab: number = 0;
+  /** 容器发布的全量状态（池、分组、行、成员、配乐库、弹层目标、拖动两端）。 */
+  @State uiState: BgmPoolUiState = emptyBgmPoolUiState();
+  private model: BgmPoolViewModel | undefined = undefined;
 
-  // ===== 池数据 =====
-  @State pools: CastPoolRow[] = [];
-  @State groups: CastGroupRow[] = [];
-  @State rows: PoolTreeRow[] = [];
-  @State collapsedGroups: Set<string> = new Set<string>();
-  @State searchActive: boolean = false;
-  @State searchQuery: string = '';
-  @State expandedPools: Map<string, CastMemberRow[]> = new Map<string, CastMemberRow[]>();
-  @State memberQueries: Map<string, string> = new Map<string, string>();
-
-  @State dragSourceGroupId: string = '';
-  @State dragTargetGroupId: string = '';
-  @State dragging: boolean = false;
-  private dragRowKey: string = '';
-
-  // ===== 配乐库 =====
-  @State tracks: BgmTrack[] = [];
-  @State playingId: string = '';
-
-  // ===== 淡入淡出 =====
-  @State fadeIn: boolean = true;
-  @State fadeOut: boolean = true;
-  @State fadeDialogVisible: boolean = false;
-
-  // ===== 弹层状态 =====
-  @State editDialogVisible: boolean = false;
-  @State editPoolId: string = '';
-  @State editPoolName: string = '';
-  @State editPoolGroupId: string = UNGROUPED_ID;
-  @State editDialogError: string = '';
-
-  @State groupDialogVisible: boolean = false;
-  @State groupEditId: string = '';
-  @State groupEditParentId: string = UNGROUPED_ID;
+  // ===== 弹层草稿（上游在弹层组件里 `remember(current)`，属界面态） =====
+  /** 编辑池的名称草稿。 */
+  @State poolNameDraft: string = '';
+  /** 编辑池选中的分组草稿。 */
+  @State poolGroupDraft: string = UNGROUPED_ID;
+  /** 分组候选是否展开（上游 `CastFieldStack` 的 `expanded`）。 */
+  @State groupMenuVisible: boolean = false;
+  /** 分组对话框的名称草稿。 */
   @State groupEditName: string = '';
-  @State groupDialogError: string = '';
-
-  @State moveGroupVisible: boolean = false;
-  @State moveGroupId: string = '';
-
-  @State deletePoolVisible: boolean = false;
-  @State deletePoolTarget: CastPoolRow | undefined = undefined;
-
-  @State deleteGroupVisible: boolean = false;
-  @State deleteGroupTargetId: string = '';
-
-  @State pickerVisible: boolean = false;
-  @State pickerPoolId: string = '';
-  @State pickerQuery: string = '';
-  @State pickerCandidates: CastMemberRow[] = [];
-  @State pickerSelected: Set<string> = new Set<string>();
-
-  @State trackDeleteVisible: boolean = false;
-  @State trackDeleteTarget: BgmTrack | undefined = undefined;
-
-  @State trackVolumeVisible: boolean = false;
-  @State trackVolumeTarget: BgmTrack | undefined = undefined;
+  /** 配乐改名的名称草稿。 */
+  @State trackRenameName: string = '';
+  /** 配乐音量的草稿值（0–1）。 */
   @State trackVolumeValue: number = 1;
 
-  @State trackRenameVisible: boolean = false;
-  @State trackRenameTarget: BgmTrack | undefined = undefined;
-  @State trackRenameName: string = '';
-
+  // ===== 浮层（上游页面级 `remember`） =====
+  @State fadeDialogVisible: boolean = false;
   @State ioSheetVisible: boolean = false;
-  @State groupMenuVisible: boolean = false;
 
+  // ===== 拖动与列表 =====
+  private dragRowKey: string = '';
   private listScroller: Scroller = new Scroller();
+  // 弹层「刚打开」的边沿追踪：只在从关到开那一次重置草稿。
+  private poolDialogKey: string = '';
+  private groupDialogKey: string = '';
+  private trackRenameKey: string = '';
+  private trackVolumeKey: string = '';
 
   aboutToAppear(): void {
-    this.reload();
-  }
-
-  /** 上游 `refresh()`：配乐库 + 池 + 分组 + 拉平行 + 淡入淡出偏好一起重算。 */
-  private async reload(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return;
     }
-    this.tracks = await BgmPoolStore.list(context);
-    this.fadeIn = await BgmPoolStore.fadeIn(context);
-    this.fadeOut = await BgmPoolStore.fadeOut(context);
-    const groups = await BgmPoolStore.listGroups(context);
-    const pools = await BgmPoolStore.listPools(context);
-    this.groups = groups;
-    this.pools = pools;
-    this.rows = buildPoolTreeRows(groups, pools, this.collapsedGroups, this.searchQuery);
-    await this.refreshExpandedMembers(context);
+    const model: BgmPoolViewModel = new BgmPoolViewModel();
+    this.model = model;
+    model.bindStateSink((state: BgmPoolUiState): void => { this.applyState(state); });
+    model.bindEffectSink((effect: BgmPoolEffect): void => { this.handleEffect(effect); });
+    model.initialize(context);
   }
 
-  /** 展开中的池重新取成员（改动成员后刷新，收起的不动）。 */
-  private async refreshExpandedMembers(context: Context): Promise<void> {
-    const next: Map<string, CastMemberRow[]> = new Map<string, CastMemberRow[]>();
-    const keys: string[] = [];
-    this.expandedPools.forEach((_value: CastMemberRow[], key: string): void => {
-      keys.push(key);
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+    BgmPreviewPlayer.getInstance().release().catch((error: Error): void => {
+      console.warn(`配乐试听播放器释放失败：${error.message}`);
     });
-    for (let index = 0; index < keys.length; index++) {
-      const poolId = keys[index];
-      const detail = await BgmPoolStore.poolDetail(context, poolId);
-      if (detail !== undefined) {
-        next.set(poolId, detail.members);
+  }
+
+  private dispatch(intent: BgmPoolIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
+    }
+  }
+
+  /** 容器每发布一次状态都走这里：顺便处理「弹层刚打开时重置草稿」的边沿。 */
+  private applyState(state: BgmPoolUiState): void {
+    const poolKey: string = BgmPoolPage.poolDialogKeyOf(state);
+    const groupKey: string = BgmPoolPage.groupDialogKeyOf(state);
+    const renameKey: string = state.trackRenameTarget !== undefined ? state.trackRenameTarget.id : '';
+    const volumeKey: string = state.trackVolumeTarget !== undefined ? state.trackVolumeTarget.id : '';
+    this.uiState = state;
+    if (state.editDialog !== undefined && poolKey !== this.poolDialogKey) {
+      this.poolNameDraft = state.editDialog.name;
+      this.poolGroupDraft = state.editDialog.groupId;
+      this.groupMenuVisible = false;
+    }
+    this.poolDialogKey = poolKey;
+    if (state.groupDialog !== undefined && groupKey !== this.groupDialogKey) {
+      this.groupEditName = state.groupDialog.name;
+    }
+    this.groupDialogKey = groupKey;
+    if (state.trackRenameTarget !== undefined && renameKey !== this.trackRenameKey) {
+      this.trackRenameName = state.trackRenameTarget.name;
+    }
+    this.trackRenameKey = renameKey;
+    if (state.trackVolumeTarget !== undefined && volumeKey !== this.trackVolumeKey) {
+      this.trackVolumeValue = state.trackVolumeTarget.volume;
+    }
+    this.trackVolumeKey = volumeKey;
+  }
+
+  private static poolDialogKeyOf(state: BgmPoolUiState): string {
+    const dialog = state.editDialog;
+    if (dialog === undefined) {
+      return '';
+    }
+    return dialog.editingId === undefined ? 'new' : `edit:${dialog.editingId}`;
+  }
+
+  private static groupDialogKeyOf(state: BgmPoolUiState): string {
+    const dialog = state.groupDialog;
+    if (dialog === undefined) {
+      return '';
+    }
+    const editing: string = dialog.editingId === undefined ? 'new' : `edit:${dialog.editingId}`;
+    return `${editing}@${dialog.parentId}`;
+  }
+
+  /** 容器发来的副作用：选择器与播放器都由页面落地（上游 `LaunchedEffect(effects)`）。 */
+  private handleEffect(effect: BgmPoolEffect): void {
+    switch (effect.kind) {
+      case 'ShowToast':
+        this.onToast(effect.message);
+        break;
+      case 'OpenFilePicker':
+        this.pickAudioFiles();
+        break;
+      case 'OpenPackagePicker':
+        this.pickImportPackage();
+        break;
+      case 'SavePackageTo':
+        // 建议文件名由 `BgmPoolTransfer.BGM_TRANSFER_FILE_NAME` 提供，与 effect.fileName 同源。
+        this.pickExportPackage();
+        break;
+      case 'Play':
+        this.playTrack(effect.path, effect.volume);
+        break;
+      case 'Stop':
+        this.stopTrack();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ===== 选择器（页面选路径，容器干活） =====
+
+  private async pickAudioFiles(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const paths: string[] = await pickAudioUris(context);
+    this.dispatch(bgmPoolIntentFilesPicked(paths));
+  }
+
+  private async pickImportPackage(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const path: string | undefined = await BgmPoolTransfer.pickImportPath(context);
+    if (path === undefined) {
+      return;
+    }
+    this.dispatch(bgmPoolIntentImportPackagePicked(path));
+  }
+
+  private async pickExportPackage(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const path: string | undefined = await BgmPoolTransfer.pickExportPath(context);
+    if (path === undefined) {
+      return;
+    }
+    this.dispatch(bgmPoolIntentExportPackageTo(path));
+  }
+
+  // ===== 试听播放器 =====
+
+  /** 上游 `Play`：先停后放，音量用这条配乐自己的；失败时清 playingId 并提示。 */
+  private playTrack(path: string, volume: number): void {
+    const player = BgmPreviewPlayer.getInstance();
+    player.play(path, volume, (): void => {
+      this.dispatch(bgmPoolIntentPlayFinished());
+    }, (message: string): void => {
+      this.dispatch(bgmPoolIntentPlayFinished());
+      this.onToast(message);
+    }).catch((error: Error): void => {
+      this.dispatch(bgmPoolIntentPlayFinished());
+      this.onToast(`播放失败：${error.message}`);
+    });
+  }
+
+  private stopTrack(): void {
+    BgmPreviewPlayer.getInstance().release().catch((error: Error): void => {
+      console.warn(`配乐试听播放器释放失败：${error.message}`);
+    });
+  }
+
+  // ===== 派生视图（都从容器状态现算，避免与容器各存一份） =====
+
+  private expandedPoolOf(poolId: string): ExpandedPoolUi | undefined {
+    const expanded: ExpandedPoolUi[] = this.uiState.expandedPools;
+    for (let index = 0; index < expanded.length; index++) {
+      const item = expanded[index];
+      if (item !== undefined && item.poolId === poolId) {
+        return item;
       }
     }
-    this.expandedPools = next;
-  }
-
-  private rebuildRows(): void {
-    this.rows = buildPoolTreeRows(this.groups, this.pools, this.collapsedGroups, this.searchQuery);
-  }
-
-  // ===== 顶栏动作 =====
-
-  private toggleSearch(): void {
-    this.searchActive = !this.searchActive;
-    if (!this.searchActive) {
-      this.searchQuery = '';
-      this.rebuildRows();
-    }
-  }
-
-  private onSearchQuery(query: string): void {
-    this.searchQuery = query;
-    this.rebuildRows();
-  }
-
-  private toggleGroup(groupId: string): void {
-    const next: Set<string> = new Set<string>();
-    let removed = false;
-    this.collapsedGroups.forEach((id: string): void => {
-      if (id === groupId) {
-        removed = true;
-      } else {
-        next.add(id);
-      }
-    });
-    if (!removed) {
-      next.add(groupId);
-    }
-    this.collapsedGroups = next;
-    this.rebuildRows();
-  }
-
-  // ===== 池的增删改 =====
-
-  private openCreatePool(): void {
-    this.editPoolId = '';
-    this.editPoolName = '';
-    this.editPoolGroupId = UNGROUPED_ID;
-    this.editDialogError = '';
-    this.editDialogVisible = true;
-  }
-
-  private openEditPool(pool: CastPoolRow): void {
-    this.editPoolId = pool.id;
-    this.editPoolName = pool.name;
-    this.editPoolGroupId = pool.groupId;
-    this.editDialogError = '';
-    this.editDialogVisible = true;
-  }
-
-  private async savePool(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const name = this.editPoolName.trim();
-    if (name.length === 0) {
-      this.editDialogError = '池名不能为空';
-      return;
-    }
-    let ok = false;
-    if (this.editPoolId.length === 0) {
-      ok = await BgmPoolStore.createPool(context, name, this.editPoolGroupId);
-    } else {
-      ok = await BgmPoolStore.updatePool(context, this.editPoolId, name, this.editPoolGroupId);
-    }
-    if (!ok) {
-      this.editDialogError = '池名不能为空、不超过 12 字、且不能与已有池重名';
-      return;
-    }
-    this.editDialogVisible = false;
-    await this.reload();
-  }
-
-  private async togglePoolEnabled(pool: CastPoolRow, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await BgmPoolStore.setPoolEnabled(context, pool.id, enabled);
-    await this.reload();
-  }
-
-  private async confirmDeletePool(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const target = this.deletePoolTarget;
-    if (target === undefined) {
-      return;
-    }
-    await BgmPoolStore.deletePool(context, target.id);
-    this.deletePoolVisible = false;
-    this.deletePoolTarget = undefined;
-    await this.reload();
-  }
-
-  private async togglePoolExpand(poolId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (this.expandedPools.has(poolId)) {
-      const next: Map<string, CastMemberRow[]> = new Map<string, CastMemberRow[]>();
-      this.expandedPools.forEach((value: CastMemberRow[], key: string): void => {
-        if (key !== poolId) {
-          next.set(key, value);
-        }
-      });
-      this.expandedPools = next;
-      return;
-    }
-    const detail = await BgmPoolStore.poolDetail(context, poolId);
-    if (detail === undefined) {
-      return;
-    }
-    const next: Map<string, CastMemberRow[]> = new Map<string, CastMemberRow[]>();
-    this.expandedPools.forEach((value: CastMemberRow[], key: string): void => {
-      next.set(key, value);
-    });
-    next.set(poolId, detail.members);
-    this.expandedPools = next;
-  }
-
-  // ===== 成员 =====
-
-  private async toggleMember(poolId: string, trackId: string, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await appContainer().bgmPool.setMemberEnabled(context, poolId, trackId, enabled);
-    await this.reload();
-  }
-
-  private async removeMember(poolId: string, trackId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await appContainer().bgmPool.removeMembers(context, poolId, [trackId]);
-    await this.reload();
-  }
-
-  private setMemberQuery(poolId: string, query: string): void {
-    const next: Map<string, string> = new Map<string, string>();
-    this.memberQueries.forEach((value: string, key: string): void => {
-      next.set(key, value);
-    });
-    next.set(poolId, query);
-    this.memberQueries = next;
+    return undefined;
   }
 
   /** 成员筛选词只管显示：状态里留的是池的全量成员，删空关键词就能看回来。 */
-  private visibleMembers(poolId: string): CastMemberRow[] {
-    const all = this.expandedPools.get(poolId);
-    if (all === undefined) {
+  private visibleMembers(poolId: string): CastMemberUi[] {
+    const opened: ExpandedPoolUi | undefined = this.expandedPoolOf(poolId);
+    if (opened === undefined) {
       return [];
     }
-    const query = (this.memberQueries.get(poolId) ?? '').trim();
+    const query: string = opened.memberQuery.trim();
     if (query.length === 0) {
-      return all;
+      return opened.members;
     }
-    const lower = query.toLowerCase();
-    const result: CastMemberRow[] = [];
-    for (let index = 0; index < all.length; index++) {
-      const member = all[index];
+    const lower: string = query.toLowerCase();
+    const result: CastMemberUi[] = [];
+    for (let index = 0; index < opened.members.length; index++) {
+      const member = opened.members[index];
       if (member !== undefined && member.displayName.toLowerCase().indexOf(lower) >= 0) {
         result.push(member);
       }
@@ -340,302 +298,15 @@ export struct BgmPoolPage {
     return result;
   }
 
-  private async openMemberPicker(poolId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    this.pickerPoolId = poolId;
-    this.pickerQuery = '';
-    const members = await appContainer().bgmPool.getMembers(context, poolId);
-    const selected: Set<string> = new Set<string>();
-    for (let index = 0; index < members.length; index++) {
-      const member = members[index];
-      if (member !== undefined) {
-        selected.add(member.trackId);
-      }
-    }
-    this.pickerSelected = selected;
-    await this.refreshPickerCandidates(context, poolId);
-    this.pickerVisible = true;
-  }
-
-  private async refreshPickerCandidates(context: Context, poolId: string): Promise<void> {
-    const members = await appContainer().bgmPool.getMembers(context, poolId);
-    const existing: Set<string> = new Set<string>();
-    for (let index = 0; index < members.length; index++) {
-      const member = members[index];
-      if (member !== undefined) {
-        existing.add(member.trackId);
-      }
-    }
-    const query = this.pickerQuery.trim().toLowerCase();
-    const candidates: CastMemberRow[] = [];
-    for (let index = 0; index < this.tracks.length; index++) {
-      const track = this.tracks[index];
-      if (track === undefined) {
-        continue;
-      }
-      if (query.length > 0 && track.name.toLowerCase().indexOf(query) < 0) {
-        continue;
-      }
-      candidates.push({
-        id: track.id,
-        displayName: track.name,
-        engineName: '',
-        enabled: existing.has(track.id) || this.pickerSelected.has(track.id)
-      });
-    }
-    this.pickerCandidates = candidates;
-  }
-
-  private async onPickerQuery(query: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    this.pickerQuery = query;
-    await this.refreshPickerCandidates(context, this.pickerPoolId);
-  }
-
-  private togglePickerSelection(trackId: string, checked: boolean): void {
-    const next: Set<string> = new Set<string>();
-    this.pickerSelected.forEach((id: string): void => {
-      if (id !== trackId) {
-        next.add(id);
-      }
-    });
-    if (checked) {
-      next.add(trackId);
-    }
-    this.pickerSelected = next;
-    // 勾选态就地更新候选行，免得整表重算丢掉搜索词。
-    const updated: CastMemberRow[] = [];
-    for (let index = 0; index < this.pickerCandidates.length; index++) {
-      const candidate = this.pickerCandidates[index];
-      if (candidate === undefined) {
-        continue;
-      }
-      updated.push({
-        id: candidate.id,
-        displayName: candidate.displayName,
-        engineName: candidate.engineName,
-        enabled: next.has(candidate.id)
-      });
-    }
-    this.pickerCandidates = updated;
-  }
-
-  private async saveMemberPicker(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await appContainer().bgmPool.setMembers(context, this.pickerPoolId, this.pickerSelected);
-    this.pickerVisible = false;
-    await this.reload();
-  }
-
-  // ===== 分组 =====
-
-  private openCreateGroup(parentId: string): void {
-    this.groupEditId = '';
-    this.groupEditParentId = parentId;
-    this.groupEditName = '';
-    this.groupDialogError = '';
-    this.groupDialogVisible = true;
-  }
-
-  private openRenameGroup(groupId: string): void {
-    let name = '';
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined && group.id === groupId) {
-        name = group.name;
-        break;
-      }
-    }
-    this.groupEditId = groupId;
-    this.groupEditParentId = UNGROUPED_ID;
-    this.groupEditName = name;
-    this.groupDialogError = '';
-    this.groupDialogVisible = true;
-  }
-
-  private async saveGroup(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    let ok = false;
-    if (this.groupEditId.length === 0) {
-      ok = await BgmPoolStore.createGroup(context, this.groupEditName, this.groupEditParentId);
-    } else {
-      ok = await BgmPoolStore.renameGroup(context, this.groupEditId, this.groupEditName);
-    }
-    if (!ok) {
-      this.groupDialogError = '分组名不能为空、不超过 12 字、不含 / 且同级不能重名';
-      return;
-    }
-    this.groupDialogVisible = false;
-    await this.reload();
-  }
-
-  private async toggleGroupEnabled(groupId: string, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await BgmPoolStore.setGroupEnabled(context, groupId, enabled);
-    await this.reload();
-  }
-
-  private async confirmDeleteGroup(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined || this.deleteGroupTargetId.length === 0) {
-      return;
-    }
-    await BgmPoolStore.dissolveGroup(context, this.deleteGroupTargetId);
-    this.deleteGroupVisible = false;
-    this.deleteGroupTargetId = '';
-    await this.reload();
-  }
-
-  private async confirmMoveGroup(parentId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const moved = await BgmPoolStore.moveGroupToParent(context, this.moveGroupId, parentId);
-    if (!moved) {
-      this.onToast('不能把分组移动到它自己或自己的子分组下面');
-      return;
-    }
-    this.moveGroupVisible = false;
-    await this.reload();
-  }
-
-  private moveCandidates(): CastGroupRow[] {
-    const result: CastGroupRow[] = [];
-    let selfPath = '';
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined && group.id === this.moveGroupId) {
-        selfPath = group.path;
-        break;
-      }
-    }
-    const prefix = `${selfPath}/`;
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group === undefined || group.id === this.moveGroupId) {
-        continue;
-      }
-      if (selfPath.length > 0 && group.path.indexOf(prefix) === 0) {
-        continue;
-      }
-      result.push(group);
-    }
-    return result;
-  }
-
-  // ===== 拖动排序 =====
-
-  private beginRowDrag(rowKey: string): void {
-    this.dragRowKey = rowKey;
-    this.dragging = true;
-    let groupId = UNGROUPED_ID;
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
-      if (row !== undefined && row.key === rowKey) {
-        groupId = row.groupId;
-        break;
-      }
-    }
-    this.dragSourceGroupId = groupId;
-    this.dragTargetGroupId = groupId;
-  }
-
-  private updateRowDropTarget(insertIndex: number): void {
-    if (!this.dragging) {
-      return;
-    }
-    let target = UNGROUPED_ID;
-    for (let index = Math.min(insertIndex, this.rows.length - 1); index >= 0; index--) {
-      const row = this.rows[index];
-      if (row !== undefined && row.group !== undefined) {
-        target = row.group.id;
-        break;
-      }
-    }
-    this.dragTargetGroupId = target;
-  }
-
-  /** 松手：按 `savePlan` 只重算被拖那一行的父级，其余行父级原样保留，顺序整体回写。 */
-  private async commitRowDrop(insertIndex: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const rowKey = this.dragRowKey;
-    this.dragging = false;
-    this.dragSourceGroupId = '';
-    this.dragTargetGroupId = '';
-    this.dragRowKey = '';
-    if (this.searchQuery.trim().length > 0 || rowKey.length === 0) {
-      return;
-    }
-    const reordered: PoolTreeRow[] = [];
-    let moved: PoolTreeRow | undefined = undefined;
-    for (let index = 0; index < this.rows.length; index++) {
-      const row = this.rows[index];
-      if (row === undefined) {
-        continue;
-      }
-      if (row.key === rowKey) {
-        moved = row;
-      } else {
-        reordered.push(row);
-      }
-    }
-    if (moved === undefined) {
-      return;
-    }
-    let at = Math.max(0, Math.min(insertIndex, reordered.length));
-    if (at === 0) {
-      at = 1;
-    }
-    reordered.splice(at, 0, moved);
-    const plan = savePlan(reordered, this.pools, this.groups, rowKey);
-    if (plan === undefined) {
-      return;
-    }
-    await BgmPoolStore.saveSlots(context, plan.poolSlots, plan.groupSlots);
-    await this.reload();
-  }
-
-  private dragOutcomeText(): string {
-    if (!this.dragging) {
-      return '';
-    }
-    const source = this.dragSourceGroupId;
-    const target = this.dragTargetGroupId;
-    if (target === source) {
-      return target.length === 0 ? '松手：留在未分组 / 根层，只调整顺序'
-        : `松手：留在「${this.groupNameOf(target)}」内，只调整顺序`;
-    }
-    if (target.length === 0) {
-      return `松手：拖出「${this.groupNameOf(source)}」，归入未分组 / 根层`;
-    }
-    if (source.length === 0) {
-      return `松手：放入「${this.groupNameOf(target)}」`;
-    }
-    return `松手：从「${this.groupNameOf(source)}」移到「${this.groupNameOf(target)}」`;
+  private memberQueryOf(poolId: string): string {
+    const opened: ExpandedPoolUi | undefined = this.expandedPoolOf(poolId);
+    return opened === undefined ? '' : opened.memberQuery;
   }
 
   private groupNameOf(groupId: string): string {
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
+    const groups: CastGroupRow[] = this.uiState.groups;
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
       if (group !== undefined && group.id === groupId) {
         return group.name;
       }
@@ -643,11 +314,13 @@ export struct BgmPoolPage {
     return '未分组';
   }
 
+  /** 分组头计数：直属子项（池 + 子组）里开着的 / 总数（上游 `childCount`）。 */
   private childCount(groupId: string, withSubgroups: boolean): string {
     let on = 0;
     let total = 0;
-    for (let index = 0; index < this.pools.length; index++) {
-      const pool = this.pools[index];
+    const pools: CastPoolRow[] = this.uiState.pools;
+    for (let index = 0; index < pools.length; index++) {
+      const pool = pools[index];
       if (pool !== undefined && pool.groupId === groupId) {
         total++;
         if (pool.enabled) {
@@ -656,8 +329,9 @@ export struct BgmPoolPage {
       }
     }
     if (withSubgroups) {
-      for (let index = 0; index < this.groups.length; index++) {
-        const group = this.groups[index];
+      const groups: CastGroupRow[] = this.uiState.groups;
+      for (let index = 0; index < groups.length; index++) {
+        const group = groups[index];
         if (group !== undefined && group.parentId === groupId) {
           total++;
           if (group.enabled) {
@@ -669,221 +343,178 @@ export struct BgmPoolPage {
     return `(${on}/${total})`;
   }
 
-  private groupMenuItems(): UiMenuItem[] {
-    const items: UiMenuItem[] = [{ key: UNGROUPED_ID, title: '未分组', selected: this.editPoolGroupId === UNGROUPED_ID }];
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group === undefined) {
-        continue;
-      }
-      let indent = '';
-      for (let depth = 0; depth < group.depth; depth++) {
-        indent += '　';
-      }
-      items.push({
-        key: group.id,
-        title: `${indent}${group.name}`,
-        selected: this.editPoolGroupId === group.id
-      });
-    }
-    return items;
-  }
-
   private currentGroupLabel(): string {
-    if (this.editPoolGroupId === UNGROUPED_ID) {
+    if (this.poolGroupDraft === UNGROUPED_ID) {
       return '未分组';
     }
-    return this.groupNameOf(this.editPoolGroupId);
+    return this.groupNameOf(this.poolGroupDraft);
   }
 
-  private indentName(group: CastGroupRow): string {
+  private indentLabel(name: string, depth: number): string {
     let indent = '';
-    for (let depth = 0; depth < group.depth; depth++) {
+    for (let level = 0; level < depth; level++) {
       indent += '　';
     }
-    return `${indent}${group.name}`;
+    return `${indent}${name}`;
+  }
+
+  private moveCandidates(): CastGroupRow[] {
+    const groups: CastGroupRow[] = this.uiState.groups;
+    const targetId: string = this.uiState.moveGroupTarget !== undefined
+      ? this.uiState.moveGroupTarget : '';
+    let selfPath = '';
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
+      if (group !== undefined && group.id === targetId) {
+        selfPath = group.path;
+        break;
+      }
+    }
+    const prefix = `${selfPath}/`;
+    const result: CastGroupRow[] = [];
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
+      if (group === undefined || group.id === targetId) {
+        continue;
+      }
+      // 不能挂到自己或自己的子孙下面：整棵子树从候选里剔掉。
+      if (selfPath.length > 0 && group.path.indexOf(prefix) === 0) {
+        continue;
+      }
+      result.push(group);
+    }
+    return result;
   }
 
   private currentMoveParentIsRoot(): boolean {
-    for (let index = 0; index < this.groups.length; index++) {
-      const group = this.groups[index];
-      if (group !== undefined && group.id === this.moveGroupId) {
+    const targetId: string = this.uiState.moveGroupTarget !== undefined
+      ? this.uiState.moveGroupTarget : '';
+    const groups: CastGroupRow[] = this.uiState.groups;
+    for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
+      if (group !== undefined && group.id === targetId) {
         return group.parentId.length === 0;
       }
     }
     return false;
   }
 
-  // ===== 配乐库 =====
-
-  /** 上游 `formatSize`：三档（MB / KB / B）。 */
-  private formatSize(bytes: number): string {
-    if (bytes >= 1048576) {
-      return `${(bytes / 1048576).toFixed(1)} MB`;
+  private poolDialogErrorText(): string {
+    const dialog = this.uiState.editDialog;
+    if (dialog === undefined || dialog.errorResKey === undefined) {
+      return '';
     }
-    if (bytes >= 1024) {
-      return `${Math.floor(bytes / 1024)} KB`;
+    if (dialog.errorResKey === 'cast_pool_name_invalid') {
+      // 照上游 strings.xml 的 cast_pool_name_invalid
+      return '名称为空或重复';
     }
-    return `${bytes} B`;
+    return '';
   }
 
-  /** 上游 `formatDuration`：`m:ss`。 */
-  private formatDuration(millis: number): string {
-    const totalSeconds = Math.floor(millis / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  private groupDialogErrorText(): string {
+    const dialog = this.uiState.groupDialog;
+    if (dialog === undefined || dialog.errorResKey === undefined) {
+      return '';
+    }
+    if (dialog.errorResKey === 'cast_group_name_invalid') {
+      // 照上游 strings.xml 的 cast_group_name_invalid
+      return '名称为空、过长或与同级重名';
+    }
+    return '';
   }
 
-  private trackSubtitle(track: BgmTrack): string {
-    let missing = false;
-    try {
-      missing = track.path.length === 0;
-    } catch (_) {
-      missing = true;
-    }
-    if (missing) {
-      return '音频文件已丢失';
-    }
-    const size = this.formatSize(track.sizeBytes);
-    if (track.durationMs > 0) {
-      return `${size} · ${this.formatDuration(track.durationMs)}`;
-    }
-    return size;
-  }
-
-  private isTrackMissing(track: BgmTrack): boolean {
-    if (track.path.length === 0) {
-      return true;
-    }
-    try {
-      return !fileIoAccessible(track.path);
-    } catch (_) {
-      return true;
-    }
-  }
-
-  private async toggleTrackEnabled(track: BgmTrack, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await BgmPoolStore.setEnabled(context, track.id, enabled);
-    await this.reload();
-  }
-
-  /** 试听：用曲目自身音量（不含总音量与段内音量，对齐上游 `Play(id, path, volume)`）。 */
-  private async toggleTrackPlay(track: BgmTrack): Promise<void> {
-    if (this.playingId === track.id) {
-      await BgmPreviewPlayer.getInstance().release();
-      this.playingId = '';
-      return;
-    }
-    this.playingId = track.id;
-    const player = BgmPreviewPlayer.getInstance();
-    await player.play(track.path, track.volume, (): void => {
-      this.playingId = '';
-    }, (message: string): void => {
-      this.playingId = '';
-      this.onToast(message);
-    });
-  }
-
-  private async saveTrackVolume(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const target = this.trackVolumeTarget;
+  /** 上游 `confirmEnabled = trimmed.isNotBlank() && trimmed != current.name`。 */
+  private renameConfirmEnabled(): boolean {
+    const target: BgmTrackUi | undefined = this.uiState.trackRenameTarget;
     if (target === undefined) {
-      return;
+      return false;
     }
-    await BgmPoolStore.setTrackVolume(context, target.id, this.trackVolumeValue);
-    this.trackVolumeVisible = false;
-    await this.reload();
+    const trimmed: string = this.trackRenameName.trim();
+    return trimmed.length > 0 && trimmed !== target.name;
   }
 
-  private async saveTrackRename(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const target = this.trackRenameTarget;
-    if (target === undefined) {
-      return;
-    }
-    const ok = await BgmPoolStore.renameTrack(context, target.id, this.trackRenameName);
-    if (!ok) {
-      this.onToast('名字为空，或已经有同名的配乐。');
-      return;
-    }
-    this.trackRenameVisible = false;
-    await this.reload();
+  private deleteTargetName(): string {
+    const target: BgmTrackUi | undefined = this.uiState.trackDeleteTarget;
+    return target === undefined ? '' : target.name;
   }
 
-  private async confirmDeleteTrack(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const target = this.trackDeleteTarget;
-    if (target === undefined) {
-      return;
-    }
-    if (this.playingId === target.id) {
-      await BgmPreviewPlayer.getInstance().release();
-      this.playingId = '';
-    }
-    await BgmPoolStore.delete(context, target);
-    this.trackDeleteVisible = false;
-    this.trackDeleteTarget = undefined;
-    await this.reload();
+  private deletePoolTargetName(): string {
+    const target: CastPoolRow | undefined = this.uiState.deleteTarget;
+    return target === undefined ? '' : target.name;
   }
 
-  private async importAudio(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const result = await BgmPoolStore.importFiles(context, await pickAudioUris(context));
-    if (result.added === 0 && result.skipped === 0) {
-      return;
-    }
-    this.onToast(`导入 ${result.added} 个，跳过 ${result.skipped} 个`);
-    await this.reload();
+  private volumeTargetName(): string {
+    const target: BgmTrackUi | undefined = this.uiState.trackVolumeTarget;
+    return target === undefined ? '' : target.name;
   }
 
-  private async exportPackage(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
+  private playingId(): string {
+    const playing: string | undefined = this.uiState.playingId;
+    return playing === undefined ? '' : playing;
+  }
+
+  private dragOutcomeText(): string {
+    const sourceId: string | undefined = this.uiState.dragSourceGroupId;
+    if (sourceId === undefined) {
+      return '';
     }
-    try {
-      const summary: BgmTransferSummary | undefined = await BgmPoolTransfer.exportPackage(context);
-      if (summary === undefined) {
-        return;
+    if (this.uiState.searchQuery.trim().length > 0) {
+      return '';
+    }
+    const targetId: string | undefined = this.uiState.dragTargetGroupId;
+    // 落点 undefined = 非法（拖进自己或自己的子树）
+    if (targetId === undefined) {
+      // 照上游 strings.xml 的 cast_pool_drag_invalid
+      return '落点无效：不能放进自己或自己的子组里';
+    }
+    const source: string = this.groupNameOf(sourceId);
+    if (targetId === sourceId) {
+      return targetId.length === 0 ? '松手：留在未分组 / 根层，只调整顺序'
+        : `松手：留在「${source}」内，只调整顺序`;
+    }
+    if (targetId.length === 0) {
+      return `松手：拖出「${source}」，归入未分组 / 根层`;
+    }
+    if (sourceId.length === 0) {
+      return `松手：放入「${this.groupNameOf(targetId)}」`;
+    }
+    return `松手：从「${source}」移到「${this.groupNameOf(targetId)}」`;
+  }
+
+  // ===== 拖动排序 =====
+
+  private rowIndexOf(key: string): number {
+    const rows: PoolTreeRow[] = this.uiState.rows;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row !== undefined && row.key === key) {
+        return index;
       }
-      this.onToast('音乐包已导出');
-    } catch (error) {
-      this.onToast(`导出失败：${error instanceof Error ? error.message : String(error)}`);
     }
+    return -1;
   }
 
-  private async importPackage(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
+  /** 拖动过程中的一次挪动：按被拖行的当前下标发绝对下标（上游 `MoveItem(from, to)`）。 */
+  private applyDragMove(insertIndex: number): void {
+    const rows: PoolTreeRow[] = this.uiState.rows;
+    if (rows.length === 0) {
       return;
     }
-    try {
-      const summary: BgmTransferSummary | undefined = await BgmPoolTransfer.importPackage(context);
-      if (summary === undefined) {
-        return;
-      }
-      this.onToast(`导入音乐池 ${summary.pools} 个、配乐 ${summary.tracks} 段，跳过 ${summary.skippedMissing} 段（包里没有音频）`);
-      await this.reload();
-    } catch (error) {
-      this.onToast(error instanceof Error ? error.message : '这个文件不是本软件导出的音乐包');
+    const from: number = this.rowIndexOf(this.dragRowKey);
+    if (from < 0) {
+      return;
     }
+    let to: number = insertIndex;
+    if (to < 0) {
+      to = 0;
+    }
+    if (to >= rows.length) {
+      to = rows.length - 1;
+    }
+    if (to === from) {
+      return;
+    }
+    this.dispatch(bgmPoolIntentMoveItem(from, to));
   }
 
   // ===== 视图 =====
@@ -916,38 +547,26 @@ export struct BgmPoolPage {
       .accessibilityText('淡入淡出')
       .onClick(() => { this.fadeDialogVisible = true; });
 
-      if (this.selectedTab === 0) {
+      if (this.uiState.selectedTab === BgmPoolTab.Pools) {
         Stack() {
           AppGlyph({
-            name: this.searchActive ? 'searchPrecisionOn' : 'search',
+            name: this.uiState.searchActive ? 'searchPrecisionOn' : 'search',
             glyphSize: 22,
             tint: this.themeColorTextPrimary
           })
         }
         .width(40).height(40).borderRadius(20)
         .accessibilityText('搜索')
-        .onClick(() => this.toggleSearch());
+        .onClick(() => { this.dispatch(bgmPoolIntentSetSearch(!this.uiState.searchActive)); });
 
         Stack() {
           AppGlyph({ name: 'folder', glyphSize: 22, tint: this.themeColorTextPrimary })
         }
         .width(40).height(40).borderRadius(20)
         .accessibilityText('新建分组')
-        .onClick(() => this.openCreateGroup(UNGROUPED_ID));
+        .onClick(() => { this.dispatch(bgmPoolIntentShowCreateGroup(UNGROUPED_ID)); });
       }
     }
-  }
-
-  @Builder
-  groupMenuPanel() {
-    UiMenuPanel({
-      items: this.groupMenuItems(),
-      panelWidth: 240,
-      onSelect: (key: string): void => {
-        this.editPoolGroupId = key;
-        this.groupMenuVisible = false;
-      }
-    })
   }
 
   /** 分组头（上游 `GroupHeader`）：文件夹图标 + 名字 + 开关 + 计数 + 更多菜单 + 折叠箭头。 */
@@ -956,11 +575,11 @@ export struct BgmPoolPage {
     Row() {
       AppGlyph({ name: 'folder', glyphSize: 20, tint: this.themeColorAccent })
         .margin({ right: 8 })
-      Text(row.title)
+      Text(row.isUngroupedHeader ? '未分组' : row.title)
         .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      if (this.dragging && this.dragTargetGroupId === row.groupId) {
+      if (this.uiState.dragTargetGroupId === row.groupId) {
         Text('松手放入')
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .margin({ right: 8 })
@@ -969,7 +588,7 @@ export struct BgmPoolPage {
         Toggle({ type: ToggleType.Switch, isOn: row.group !== undefined ? row.group.enabled : true })
           .selectedColor(this.themeColorAccent)
           .onChange((isOn: boolean) => {
-            this.toggleGroupEnabled(row.groupId, isOn);
+            this.dispatch(bgmPoolIntentSetGroupEnabled(row.groupId, isOn));
           })
       }
       Text(this.childCount(row.groupId, !row.isUngroupedHeader))
@@ -982,26 +601,14 @@ export struct BgmPoolPage {
         .width(36).height(36).borderRadius(18)
         .accessibilityText('更多')
         .bindMenu([
-          { value: '重命名分组', action: () => { this.openRenameGroup(row.groupId); } },
-          { value: '新建子分组', action: () => { this.openCreateGroup(row.groupId); } },
-          {
-            value: '移动到…',
-            action: () => {
-              this.moveGroupId = row.groupId;
-              this.moveGroupVisible = true;
-            }
-          },
-          {
-            value: '删除分组',
-            action: () => {
-              this.deleteGroupTargetId = row.groupId;
-              this.deleteGroupVisible = true;
-            }
-          }
+          { value: '重命名分组', action: () => { this.dispatch(bgmPoolIntentAskRenameGroup(row.groupId)); } },
+          { value: '新建子分组', action: () => { this.dispatch(bgmPoolIntentShowCreateGroup(row.groupId)); } },
+          { value: '移动到…', action: () => { this.dispatch(bgmPoolIntentAskMoveGroup(row.groupId)); } },
+          { value: '删除分组', action: () => { this.dispatch(bgmPoolIntentAskDeleteGroup(row.groupId)); } }
         ])
       }
       AppGlyph({
-        name: this.collapsedGroups.has(row.groupId) ? 'profileExpandMore' : 'unfoldMore',
+        name: this.uiState.collapsedGroups.has(row.groupId) ? 'profileExpandMore' : 'unfoldMore',
         glyphSize: 20,
         tint: this.themeColorOnSurfaceVariant
       })
@@ -1009,14 +616,14 @@ export struct BgmPoolPage {
     .width('100%')
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .margin({ left: row.depth * 16, top: 6, bottom: 6 })
-    .backgroundColor(this.dragging && this.dragTargetGroupId === row.groupId
+    .backgroundColor(this.uiState.dragTargetGroupId === row.groupId
       ? this.themeColorSecondaryContainer : this.themeColorSurfaceSecondary)
     .borderRadius(14)
     .border({
-      width: this.dragging && this.dragTargetGroupId === row.groupId ? 2 : 0,
+      width: this.uiState.dragTargetGroupId === row.groupId ? 2 : 0,
       color: this.themeColorAccent
     })
-    .onClick(() => this.toggleGroup(row.groupId))
+    .onClick(() => { this.dispatch(bgmPoolIntentToggleGroup(row.groupId)); });
   }
 
   /** 池卡片（上游 `CastPoolCard`）：名字 + 成员计数 + 开关 + 编辑/删除 + 展开箭头 + 展开区。 */
@@ -1033,7 +640,8 @@ export struct BgmPoolPage {
               .fontSize(LABEL_SMALL).fontColor(this.themeColorAccent)
               .maxLines(1)
           }
-          if (this.searchQuery.trim().length > 0 && row.pool !== undefined && row.pool.groupName.length > 0) {
+          if (this.uiState.searchQuery.trim().length > 0 && row.pool !== undefined
+            && row.pool.groupName.length > 0) {
             Text(row.pool.groupName)
               .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .maxLines(1)
@@ -1049,7 +657,7 @@ export struct BgmPoolPage {
             .onChange((isOn: boolean) => {
               const pool = row.pool;
               if (pool !== undefined) {
-                this.togglePoolEnabled(pool, isOn);
+                this.dispatch(bgmPoolIntentSetPoolEnabled(pool.id, isOn));
               }
             })
           Stack() {
@@ -1060,7 +668,7 @@ export struct BgmPoolPage {
           .onClick(() => {
             const pool = row.pool;
             if (pool !== undefined) {
-              this.openEditPool(pool);
+              this.dispatch(bgmPoolIntentShowEditDialog(pool));
             }
           })
           Stack() {
@@ -1071,13 +679,13 @@ export struct BgmPoolPage {
           .onClick(() => {
             const pool = row.pool;
             if (pool !== undefined) {
-              this.deletePoolTarget = pool;
-              this.deletePoolVisible = true;
+              this.dispatch(bgmPoolIntentAskDeletePool(pool));
             }
           })
         }
         AppGlyph({
-          name: row.pool !== undefined && this.expandedPools.has(row.pool.id) ? 'unfoldMore' : 'profileExpandMore',
+          name: row.pool !== undefined && this.expandedPoolOf(row.pool.id) !== undefined
+            ? 'unfoldMore' : 'profileExpandMore',
           glyphSize: 20,
           tint: this.themeColorOnSurfaceVariant
         })
@@ -1087,22 +695,22 @@ export struct BgmPoolPage {
       .onClick(() => {
         const pool = row.pool;
         if (pool !== undefined) {
-          this.togglePoolExpand(pool.id);
+          this.dispatch(bgmPoolIntentTogglePoolExpand(pool.id));
         }
       })
 
-      if (row.pool !== undefined && this.expandedPools.has(row.pool.id)) {
+      if (row.pool !== undefined && this.expandedPoolOf(row.pool.id) !== undefined) {
         Column() {
           Row() {
             Row() {
               SearchBar({
-                query: this.memberQueries.get(row.pool.id) ?? '',
+                query: this.memberQueryOf(row.pool.id),
                 placeholder: '搜索配乐',
                 autoFocus: false,
                 onQueryChange: (value: string) => {
                   const pool = row.pool;
                   if (pool !== undefined) {
-                    this.setMemberQuery(pool.id, value);
+                    this.dispatch(bgmPoolIntentUpdateMemberQuery(pool.id, value));
                   }
                 }
               })
@@ -1119,7 +727,7 @@ export struct BgmPoolPage {
             .onClick(() => {
               const pool = row.pool;
               if (pool !== undefined) {
-                this.openMemberPicker(pool.id);
+                this.dispatch(bgmPoolIntentShowMemberPicker(pool.id));
               }
             })
           }
@@ -1132,15 +740,15 @@ export struct BgmPoolPage {
               .width('100%').textAlign(TextAlign.Center)
               .padding({ top: 8, bottom: 8 })
           }
-          ForEach(this.visibleMembers(row.pool.id), (member: CastMemberRow) => {
+          ForEach(this.visibleMembers(row.pool.id), (member: CastMemberUi) => {
             Row() {
               Checkbox()
-                .select(member.enabled)
+                .select(member.checked)
                 .selectedColor(this.themeColorAccent)
                 .onChange((checked: boolean) => {
                   const pool = row.pool;
                   if (pool !== undefined) {
-                    this.toggleMember(pool.id, member.id, checked);
+                    this.dispatch(bgmPoolIntentToggleMemberEnabled(pool.id, member.voiceId, checked));
                   }
                 })
               Text(member.displayName)
@@ -1152,16 +760,14 @@ export struct BgmPoolPage {
               // 上游 `memberTrailing`：配乐成员行尾是试听按钮。
               Stack() {
                 AppGlyph({
-                  name: this.playingId === member.id ? 'pause' : 'playArrow',
+                  name: this.playingId() === member.voiceId ? 'pause' : 'playArrow',
                   glyphSize: 20,
                   tint: this.themeColorAccent
                 })
               }
               .width(36).height(36).borderRadius(18)
-              .accessibilityText(this.playingId === member.id ? '停止播放' : '播放')
-              .onClick(() => {
-                this.playMember(member.id);
-              })
+              .accessibilityText(this.playingId() === member.voiceId ? '停止播放' : '播放')
+              .onClick(() => { this.dispatch(bgmPoolIntentPlayToggle(member.voiceId)); })
 
               Stack() {
                 AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
@@ -1171,7 +777,7 @@ export struct BgmPoolPage {
               .onClick(() => {
                 const pool = row.pool;
                 if (pool !== undefined) {
-                  this.removeMember(pool.id, member.id);
+                  this.dispatch(bgmPoolIntentRemoveMember(pool.id, member.voiceId));
                 }
               })
             }
@@ -1180,10 +786,10 @@ export struct BgmPoolPage {
             .onClick(() => {
               const pool = row.pool;
               if (pool !== undefined) {
-                this.toggleMember(pool.id, member.id, !member.enabled);
+                this.dispatch(bgmPoolIntentToggleMemberEnabled(pool.id, member.voiceId, !member.checked));
               }
             })
-          }, (member: CastMemberRow) => `${member.id}-${member.enabled}`)
+          }, (member: CastMemberUi) => `${member.voiceId}-${member.checked}`)
           Blank().height(6)
         }
         .width('100%')
@@ -1196,38 +802,10 @@ export struct BgmPoolPage {
     .borderRadius(16)
   }
 
-  private async playMember(trackId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (this.playingId === trackId) {
-      await BgmPreviewPlayer.getInstance().release();
-      this.playingId = '';
-      return;
-    }
-    const track = await appContainer().bgmPool.getTrack(context, trackId);
-    if (track === undefined) {
-      this.onToast('播放失败');
-      return;
-    }
-    if (this.isTrackMissing(track)) {
-      this.onToast('音频文件已丢失');
-      return;
-    }
-    this.playingId = trackId;
-    await BgmPreviewPlayer.getInstance().play(track.path, track.volume, (): void => {
-      this.playingId = '';
-    }, (message: string): void => {
-      this.playingId = '';
-      this.onToast(message);
-    });
-  }
-
   @Builder
   poolList() {
     List({ space: 0, scroller: this.listScroller }) {
-      ForEach(this.rows, (row: PoolTreeRow) => {
+      ForEach(this.uiState.rows, (row: PoolTreeRow) => {
         ListItem() {
           if (row.isGroup) {
             this.groupHeaderRow(row)
@@ -1235,7 +813,9 @@ export struct BgmPoolPage {
             this.poolCard(row)
           }
         }
-      }, (row: PoolTreeRow) => row.key)
+        // key 后缀带上行内展示字段：池改名、计数变化、开关状态变化时 key 才会变，
+        // 否则 ArkUI 复用旧组件，界面停在改名前的名字上（配乐库同一处问题已修）。
+      }, (row: PoolTreeRow) => `${row.key}-${row.title}-${row.pool?.name ?? ''}-${row.pool?.enabled ?? ''}`)
     }
     .width('100%')
     .layoutWeight(1)
@@ -1244,24 +824,23 @@ export struct BgmPoolPage {
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
     .editMode(true)
     .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
-      const row = this.rows[itemIndex];
-      if (row !== undefined && !row.isUngroupedHeader && this.searchQuery.trim().length === 0) {
-        this.beginRowDrag(row.key);
+      const rows: PoolTreeRow[] = this.uiState.rows;
+      const row = rows[itemIndex];
+      if (row !== undefined && !row.isUngroupedHeader
+        && this.uiState.searchQuery.trim().length === 0) {
+        this.dragRowKey = row.key;
         return this.dragFollowPreview(row);
       }
       return undefined;
     })
     .onItemDragMove((_event: ItemDragInfo, _itemIndex: number, insertIndex: number) => {
-      this.updateRowDropTarget(insertIndex);
+      this.applyDragMove(insertIndex);
     })
     .onItemDrop((_event: ItemDragInfo, _itemIndex: number, insertIndex: number, isSuccess: boolean) => {
+      this.dragRowKey = '';
       if (isSuccess) {
-        this.commitRowDrop(insertIndex);
-      } else {
-        this.dragging = false;
-        this.dragSourceGroupId = '';
-        this.dragTargetGroupId = '';
-        this.dragRowKey = '';
+        this.applyDragMove(insertIndex);
+        this.dispatch(bgmPoolIntentSaveSortOrder());
       }
     })
   }
@@ -1277,14 +856,14 @@ export struct BgmPoolPage {
 
   /** 配乐库一行（上游 `BgmTrackRow`）：名字 + 副标题 + 开关 + 试听 + 音量 + 改名 + 删除。 */
   @Builder
-  trackRow(track: BgmTrack) {
+  trackRow(track: BgmTrackUi) {
     Row() {
       Column() {
         Text(track.name)
           .fontSize(LABEL_LARGE)
-          .fontColor(this.isTrackMissing(track) ? this.themeColorTextTertiary : this.themeColorTextPrimary)
+          .fontColor(track.missing ? this.themeColorTextTertiary : this.themeColorTextPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.trackSubtitle(track))
+        Text(track.subtitle)
           .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -1294,19 +873,19 @@ export struct BgmPoolPage {
 
       Toggle({ type: ToggleType.Switch, isOn: track.enabled })
         .selectedColor(this.themeColorAccent)
-        .enabled(!this.isTrackMissing(track))
-        .onChange((isOn: boolean) => { this.toggleTrackEnabled(track, isOn); })
+        .enabled(!track.missing)
+        .onChange((isOn: boolean) => { this.dispatch(bgmPoolIntentSetTrackEnabled(track.id, isOn)); })
 
       Stack() {
         AppGlyph({
-          name: this.playingId === track.id ? 'pause' : 'playArrow',
+          name: this.playingId() === track.id ? 'pause' : 'playArrow',
           glyphSize: 20,
           tint: this.themeColorAccent
         })
       }
       .width(36).height(36).borderRadius(18)
-      .accessibilityText(this.playingId === track.id ? '停止播放' : '播放')
-      .onClick(() => { this.toggleTrackPlay(track); })
+      .accessibilityText(this.playingId() === track.id ? '停止播放' : '播放')
+      .onClick(() => { this.dispatch(bgmPoolIntentPlayToggle(track.id)); })
 
       Stack() {
         AppGlyph({
@@ -1317,32 +896,21 @@ export struct BgmPoolPage {
       }
       .width(36).height(36).borderRadius(18)
       .accessibilityText('音量')
-      .onClick(() => {
-        this.trackVolumeTarget = track;
-        this.trackVolumeValue = track.volume;
-        this.trackVolumeVisible = true;
-      })
+      .onClick(() => { this.dispatch(bgmPoolIntentAskTrackVolume(track.id)); })
 
       Stack() {
         AppGlyph({ name: 'edit', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
       }
       .width(36).height(36).borderRadius(18)
       .accessibilityText('改名')
-      .onClick(() => {
-        this.trackRenameTarget = track;
-        this.trackRenameName = track.name;
-        this.trackRenameVisible = true;
-      })
+      .onClick(() => { this.dispatch(bgmPoolIntentAskRenameTrack(track.id)); })
 
       Stack() {
         AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
       }
       .width(36).height(36).borderRadius(18)
       .accessibilityText('删除')
-      .onClick(() => {
-        this.trackDeleteTarget = track;
-        this.trackDeleteVisible = true;
-      })
+      .onClick(() => { this.dispatch(bgmPoolIntentAskDeleteTrack(track.id)); })
     }
     .width('100%')
     .padding({ left: 12, right: 12 })
@@ -1353,7 +921,7 @@ export struct BgmPoolPage {
 
   @Builder
   trackLibrary() {
-    if (this.tracks.length === 0) {
+    if (this.uiState.tracks.length === 0) {
       Column() {
         AppGlyph({ name: 'cloudDownload', glyphSize: 48, tint: this.themeColorTextTertiary })
           .margin({ bottom: 12 })
@@ -1366,7 +934,7 @@ export struct BgmPoolPage {
           .padding({ left: 20, right: 20, top: 10, bottom: 10 })
           .borderRadius(20)
           .border({ width: 1.5, color: this.themeColorAccent })
-          .onClick(() => { this.importAudio(); })
+          .onClick(() => { this.dispatch(bgmPoolIntentAskImport()); })
       }
       .width('100%')
       .layoutWeight(1)
@@ -1381,11 +949,13 @@ export struct BgmPoolPage {
             .width('100%')
             .padding({ left: 4, right: 4, top: 8, bottom: 8 })
         }
-        ForEach(this.tracks, (track: BgmTrack) => {
+        ForEach(this.uiState.tracks, (track: BgmTrackUi) => {
           ListItem() {
             this.trackRow(track)
           }
-        }, (track: BgmTrack) => `${track.id}-${track.enabled}-${track.volume}`)
+          // key 必须覆盖行内全部展示字段：ArkUI 的 ForEach 在 key 不变时不重建子组件，
+          // 只把 id 放进去会让改名、改体积文案（subtitle）这类变化不刷新界面。
+        }, (track: BgmTrackUi) => `${track.id}-${track.name}-${track.subtitle}-${track.enabled}-${track.volume}-${track.missing}`)
       }
       .width('100%')
       .layoutWeight(1)
@@ -1395,14 +965,21 @@ export struct BgmPoolPage {
     }
   }
 
+  /**
+   * 编辑池弹层内容（上游 `PoolEditDialog` 的 `CastFieldStack` 两个字段）。
+   *
+   * 分组候选走**行内展开**而不是 `bindPopup`：弹层里再挂浮层在实机上不弹
+   * （规则页同位置实测过），而上游 `CastFieldStack` 本来就是行内展开的候选列表。
+   */
   @Builder
   editPoolDialogContent() {
     Column({ space: 12 }) {
       DialogTextInput({
-        initialText: this.editPoolName,
-        placeholder: '音乐池名称',
+        initialText: this.poolNameDraft,
+        // 上游字段 label 是 cast_bgm_pool =「背景音乐池」
+        placeholder: '背景音乐池',
         maxLines: 1,
-        onValueChange: (value: string) => { this.editPoolName = value; }
+        onValueChange: (value: string) => { this.poolNameDraft = value; }
       })
       Row() {
         Text('分组')
@@ -1412,23 +989,19 @@ export struct BgmPoolPage {
           .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
         AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
           .margin({ left: 4 })
+          .rotate({ angle: this.groupMenuVisible ? 180 : 0 })
       }
       .width('100%')
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
       .backgroundColor(this.themeColorSurfaceTertiary)
       .borderRadius(12)
       .onClick(() => { this.groupMenuVisible = !this.groupMenuVisible; })
-      .bindPopup(this.groupMenuVisible, {
-        builder: () => { this.groupMenuPanel(); },
-        placement: Placement.Bottom,
-        popupColor: '#00000000',
-        enableArrow: false,
-        autoCancel: true,
-        width: 240,
-        onStateChange: (event: PopupStateChangeParam) => { this.groupMenuVisible = event.isVisible; }
-      })
-      if (this.editDialogError.length > 0) {
-        Text(this.editDialogError)
+
+      if (this.groupMenuVisible) {
+        this.groupOptionList()
+      }
+      if (this.poolDialogErrorText().length > 0) {
+        Text(this.poolDialogErrorText())
           .fontSize(BODY_SMALL).fontColor('#E5484D').width('100%')
       }
     }
@@ -1437,16 +1010,51 @@ export struct BgmPoolPage {
   }
 
   @Builder
+  groupOptionList() {
+    Scroll() {
+      Column() {
+        this.groupOptionRow(UNGROUPED_ID, '未分组', 0)
+        ForEach(this.uiState.groups, (group: CastGroupRow) => {
+          this.groupOptionRow(group.id, group.name, group.depth)
+        }, (group: CastGroupRow) => group.id)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 200 })
+    .scrollBar(BarState.Off)
+    .align(Alignment.Top)
+    .backgroundColor(this.themeColorSurfaceSecondary)
+    .borderRadius(12)
+    .border({ width: 1, color: this.themeColorOutlineVariant })
+  }
+
+  @Builder
+  groupOptionRow(groupId: string, name: string, depth: number) {
+    Text(this.indentLabel(name, depth))
+      .fontSize(BODY_LARGE)
+      .fontColor(this.poolGroupDraft === groupId ? this.themeColorAccent : this.themeColorTextPrimary)
+      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .onClick(() => {
+        this.poolGroupDraft = groupId;
+        this.groupMenuVisible = false;
+      })
+  }
+
+  @Builder
   groupDialogContent() {
     Column({ space: 12 }) {
       DialogTextInput({
         initialText: this.groupEditName,
-        placeholder: '分组名称',
+        // 上游 GroupEditDialog 的 AppTextField label 是 cast_group =「分组」
+        placeholder: '分组',
         maxLines: 1,
         onValueChange: (value: string) => { this.groupEditName = value; }
       })
-      if (this.groupDialogError.length > 0) {
-        Text(this.groupDialogError)
+      if (this.groupDialogErrorText().length > 0) {
+        Text(this.groupDialogErrorText())
           .fontSize(BODY_SMALL).fontColor('#E5484D').width('100%')
       }
     }
@@ -1462,14 +1070,22 @@ export struct BgmPoolPage {
         .fontColor(this.currentMoveParentIsRoot() ? this.themeColorAccent : this.themeColorTextPrimary)
         .width('100%')
         .padding({ left: 8, right: 8, top: 10, bottom: 10 })
-        .onClick(() => { this.confirmMoveGroup(UNGROUPED_ID); })
+        .onClick(() => {
+          const target: string = this.uiState.moveGroupTarget !== undefined
+            ? this.uiState.moveGroupTarget : '';
+          this.dispatch(bgmPoolIntentConfirmMoveGroup(target, UNGROUPED_ID));
+        })
       ForEach(this.moveCandidates(), (group: CastGroupRow) => {
-        Text(this.indentName(group))
+        Text(this.indentLabel(group.name, group.depth))
           .fontSize(BODY_LARGE).fontColor(this.themeColorTextPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
           .padding({ left: 8, right: 8, top: 10, bottom: 10 })
-          .onClick(() => { this.confirmMoveGroup(group.id); })
+          .onClick(() => {
+            const target: string = this.uiState.moveGroupTarget !== undefined
+              ? this.uiState.moveGroupTarget : '';
+            this.dispatch(bgmPoolIntentConfirmMoveGroup(target, group.id));
+          })
       }, (group: CastGroupRow) => group.id)
     }
     .width('100%')
@@ -1480,25 +1096,25 @@ export struct BgmPoolPage {
   pickerContent() {
     Column() {
       SearchBar({
-        query: this.pickerQuery,
+        query: this.uiState.pickerQuery,
         placeholder: '搜索配乐',
         autoFocus: false,
-        onQueryChange: (value: string) => { this.onPickerQuery(value); }
+        onQueryChange: (value: string) => { this.dispatch(bgmPoolIntentUpdatePickerQuery(value)); }
       })
       Column() {
-        if (this.pickerCandidates.length === 0) {
+        if (this.uiState.pickerCandidates.length === 0) {
           Text('无匹配项')
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .width('100%').textAlign(TextAlign.Center)
             .padding({ top: 8, bottom: 8 })
         }
-        ForEach(this.pickerCandidates, (candidate: CastMemberRow) => {
+        ForEach(this.uiState.pickerCandidates, (candidate: CastMemberUi) => {
           Row() {
             Checkbox()
-              .select(candidate.enabled)
+              .select(candidate.checked)
               .selectedColor(this.themeColorAccent)
               .onChange((checked: boolean) => {
-                this.togglePickerSelection(candidate.id, checked);
+                this.dispatch(bgmPoolIntentTogglePickerSelection(candidate.voiceId, checked));
               })
             Text(candidate.displayName)
               .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorTextPrimary)
@@ -1508,8 +1124,10 @@ export struct BgmPoolPage {
           }
           .width('100%')
           .padding({ top: 6, bottom: 6 })
-          .onClick(() => { this.togglePickerSelection(candidate.id, !candidate.enabled); })
-        }, (candidate: CastMemberRow) => `${candidate.id}-${candidate.enabled}`)
+          .onClick(() => {
+            this.dispatch(bgmPoolIntentTogglePickerSelection(candidate.voiceId, !candidate.checked));
+          })
+        }, (candidate: CastMemberUi) => `${candidate.voiceId}-${candidate.checked}`)
       }
       .width('100%')
       .constraintSize({ maxHeight: 320 })
@@ -1522,6 +1140,10 @@ export struct BgmPoolPage {
   @Builder
   trackVolumeContent() {
     Column({ space: 8 }) {
+      Text(this.volumeTargetName())
+        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
       Row() {
         Text(`${Math.round(this.trackVolumeValue * 100)}%`)
           .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
@@ -1570,34 +1192,19 @@ export struct BgmPoolPage {
       UiSwitch({
         title: '缓入',
         detail: '切场景时新配乐从静音渐起到正常音量',
-        value: this.fadeIn,
+        value: this.uiState.fadeIn,
         showDivider: true,
-        onChange: (value: boolean) => {
-          this.fadeIn = value;
-          this.saveFade(true);
-        }
+        onChange: (value: boolean) => { this.dispatch(bgmPoolIntentSetFadeIn(value)); }
       })
       UiSwitch({
         title: '缓出',
         detail: '切场景时旧配乐渐弱到静音后再停',
-        value: this.fadeOut,
+        value: this.uiState.fadeOut,
         showDivider: false,
-        onChange: (value: boolean) => {
-          this.fadeOut = value;
-          this.saveFade(false);
-        }
+        onChange: (value: boolean) => { this.dispatch(bgmPoolIntentSetFadeOut(value)); }
       })
     }
     .width('100%')
-  }
-
-  /** 淡入淡出改动即时落库（上游 `SetFadeIn` / `SetFadeOut` 立刻写偏好），确定只是收尾。 */
-  private async saveFade(isFadeIn: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    await BgmPoolStore.setFade(context, isFadeIn ? this.fadeIn : this.fadeOut, isFadeIn);
   }
 
   @Builder
@@ -1628,9 +1235,9 @@ export struct BgmPoolPage {
     .onClick(() => {
       this.ioSheetVisible = false;
       if (isImport) {
-        this.importPackage();
+        this.dispatch(bgmPoolIntentAskImportPackage());
       } else {
-        this.exportPackage();
+        this.dispatch(bgmPoolIntentAskExportPackage());
       }
     })
   }
@@ -1649,23 +1256,25 @@ export struct BgmPoolPage {
 
         AppTabRow({
           titles: ['背景音乐池', '配乐库'],
-          selectedIndex: this.selectedTab,
-          onSelect: (index: number) => { this.selectedTab = index; }
+          selectedIndex: this.uiState.selectedTab,
+          onSelect: (index: number) => {
+            this.dispatch(bgmPoolIntentSelectTab(index === 1 ? BgmPoolTab.Library : BgmPoolTab.Pools));
+          }
         })
 
-        if (this.selectedTab === 0) {
-          if (this.searchActive) {
+        if (this.uiState.selectedTab === BgmPoolTab.Pools) {
+          if (this.uiState.searchActive) {
             SearchBar({
-              query: this.searchQuery,
+              query: this.uiState.searchQuery,
               placeholder: '搜索音乐池或分组',
               autoFocus: false,
-              onQueryChange: (value: string) => { this.onSearchQuery(value); }
+              onQueryChange: (value: string) => { this.dispatch(bgmPoolIntentUpdateSearch(value)); }
             })
               .width('100%')
               .padding({ left: 16, right: 16, top: 8, bottom: 8 })
           }
 
-          if (this.searchQuery.trim().length === 0) {
+          if (this.uiState.searchQuery.trim().length === 0) {
             Text('长按行拖动排序：落在哪个分组的范围里就归入该组；拖到两个分组中间的缝隙就是和下面那个同级（即拖出上面的组）。松手前底部会写明这一把的去向。')
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%')
@@ -1674,7 +1283,7 @@ export struct BgmPoolPage {
 
           this.poolList()
 
-          if (this.dragging) {
+          if (this.uiState.dragSourceGroupId !== undefined) {
             Text(this.dragOutcomeText())
               .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
               .width('100%')
@@ -1690,13 +1299,13 @@ export struct BgmPoolPage {
 
         Stack({ alignContent: Alignment.BottomEnd }) {
           AppFab({
-            icon: this.selectedTab === 0 ? 'add' : 'cloudDownload',
-            fabAccessibilityText: this.selectedTab === 0 ? '新建背景音乐池' : '导入音频',
+            icon: this.uiState.selectedTab === BgmPoolTab.Pools ? 'add' : 'cloudDownload',
+            fabAccessibilityText: this.uiState.selectedTab === BgmPoolTab.Pools ? '新建背景音乐池' : '导入音频',
             onFabClick: () => {
-              if (this.selectedTab === 0) {
-                this.openCreatePool();
+              if (this.uiState.selectedTab === BgmPoolTab.Pools) {
+                this.dispatch(bgmPoolIntentShowCreateDialog());
               } else {
-                this.importAudio();
+                this.dispatch(bgmPoolIntentAskImport());
               }
             }
           })
@@ -1712,110 +1321,144 @@ export struct BgmPoolPage {
 
       // ===== 弹层（常驻组合 + show/data：关闭那一刻才留得住退场动画与草稿） =====
       AppAlertDialog({
-        title: this.editPoolId.length === 0 ? '新建背景音乐池' : '编辑背景音乐池',
+        title: this.uiState.editDialog !== undefined
+          && this.uiState.editDialog.editingId !== undefined ? '编辑背景音乐池' : '新建背景音乐池',
         confirmText: '确认',
         dismissText: '取消',
-        onConfirm: () => { this.savePool(); },
-        onDismiss: () => { this.editDialogVisible = false; },
+        onConfirm: () => {
+          const dialog = this.uiState.editDialog;
+          if (dialog !== undefined) {
+            this.dispatch(bgmPoolIntentSavePool(dialog.editingId, this.poolNameDraft, this.poolGroupDraft));
+          }
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissDialog()); },
         content: () => { this.editPoolDialogContent(); }
       })
-        .visibility(this.editDialogVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.editDialog !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: this.groupEditId.length === 0 ? '新建分组' : '重命名分组',
+        title: this.uiState.groupDialog !== undefined
+          && this.uiState.groupDialog.editingId !== undefined ? '重命名分组' : '新建分组',
         confirmText: '确认',
         dismissText: '取消',
-        onConfirm: () => { this.saveGroup(); },
-        onDismiss: () => { this.groupDialogVisible = false; },
+        onConfirm: () => {
+          const dialog = this.uiState.groupDialog;
+          if (dialog !== undefined) {
+            this.dispatch(bgmPoolIntentConfirmGroupDialog(dialog.editingId, dialog.parentId,
+              this.groupEditName));
+          }
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissGroupDialog()); },
         content: () => { this.groupDialogContent(); }
       })
-        .visibility(this.groupDialogVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.groupDialog !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: `把「${this.groupNameOf(this.moveGroupId)}」移动到`,
+        title: `把「${this.groupNameOf(this.uiState.moveGroupTarget !== undefined
+          ? this.uiState.moveGroupTarget : '')}」移动到`,
         confirmText: '取消',
         showDismiss: false,
-        onConfirm: () => { this.moveGroupVisible = false; },
-        onDismiss: () => { this.moveGroupVisible = false; },
+        onConfirm: () => { this.dispatch(bgmPoolIntentDismissMoveGroup()); },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissMoveGroup()); },
         content: () => { this.moveGroupContent(); }
       })
-        .visibility(this.moveGroupVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.moveGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '删除背景音乐池',
-        text: this.deletePoolTarget !== undefined
-          ? `删除「${this.deletePoolTarget.name}」？池内配乐会留在配乐库里。` : '',
+        // 上游 cast_delete_bgm_pool_confirm：「删除「%1$s」？其配乐成员关系会一并移除（音频文件本身保留在配乐库里）。」
+        text: this.uiState.deleteTarget !== undefined
+          ? `删除「${this.deletePoolTargetName()}」？其配乐成员关系会一并移除（音频文件本身保留在配乐库里）。` : '',
         confirmText: '删除',
         dismissText: '取消',
-        onConfirm: () => { this.confirmDeletePool(); },
-        onDismiss: () => {
-          this.deletePoolVisible = false;
-          this.deletePoolTarget = undefined;
-        }
+        onConfirm: () => {
+          const target = this.uiState.deleteTarget;
+          if (target !== undefined) {
+            this.dispatch(bgmPoolIntentConfirmDeletePool(target.id));
+          }
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissDelete()); }
       })
-        .visibility(this.deletePoolVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.deleteTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '删除分组',
-        text: `解散「${this.groupNameOf(this.deleteGroupTargetId)}」？子分组会上提到它的父级，池按顺序接在父级末尾。`,
+        // 上游 cast_delete_group_confirm：「删除分组「%1$s」？其子分组与池会整体上提一级。」
+        text: `删除分组「${this.groupNameOf(this.uiState.deleteGroupTarget !== undefined
+          ? this.uiState.deleteGroupTarget : '')}」？其子分组与池会整体上提一级。`,
         confirmText: '删除',
         dismissText: '取消',
-        onConfirm: () => { this.confirmDeleteGroup(); },
-        onDismiss: () => {
-          this.deleteGroupVisible = false;
-          this.deleteGroupTargetId = '';
-        }
+        onConfirm: () => {
+          const target: string = this.uiState.deleteGroupTarget !== undefined
+            ? this.uiState.deleteGroupTarget : '';
+          this.dispatch(bgmPoolIntentConfirmDeleteGroup(target));
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissDeleteGroup()); }
       })
-        .visibility(this.deleteGroupVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.deleteGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '添加配乐',
         confirmText: '确认',
         dismissText: '取消',
-        onConfirm: () => { this.saveMemberPicker(); },
-        onDismiss: () => { this.pickerVisible = false; },
+        onConfirm: () => { this.dispatch(bgmPoolIntentSaveMemberPicker()); },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissMemberPicker()); },
         content: () => { this.pickerContent(); }
       })
-        .visibility(this.pickerVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.pickerPoolId !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '删除背景音乐',
-        text: this.trackDeleteTarget !== undefined
-          ? `确定删除「${this.trackDeleteTarget.name}」？应用内复制的音频文件会一并删除。` : '',
+        text: this.uiState.trackDeleteTarget !== undefined
+          ? `确定删除「${this.deleteTargetName()}」？应用内复制的音频文件会一并删除。` : '',
         confirmText: '删除',
         dismissText: '取消',
-        onConfirm: () => { this.confirmDeleteTrack(); },
-        onDismiss: () => {
-          this.trackDeleteVisible = false;
-          this.trackDeleteTarget = undefined;
-        }
+        onConfirm: () => {
+          const target = this.uiState.trackDeleteTarget;
+          if (target !== undefined) {
+            this.dispatch(bgmPoolIntentConfirmDeleteTrack(target.id));
+          }
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissTrackDelete()); }
       })
-        .visibility(this.trackDeleteVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.trackDeleteTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '音量',
         confirmText: '确认',
         dismissText: '取消',
-        onConfirm: () => { this.saveTrackVolume(); },
-        onDismiss: () => { this.trackVolumeVisible = false; },
+        onConfirm: () => {
+          const target = this.uiState.trackVolumeTarget;
+          if (target !== undefined) {
+            this.dispatch(bgmPoolIntentSetTrackVolume(target.id, this.trackVolumeValue));
+          }
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissTrackVolume()); },
         content: () => { this.trackVolumeContent(); }
       })
-        .visibility(this.trackVolumeVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.trackVolumeTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '配乐名称',
+        // 上游 cast_bgm_rename_track =「改名」
+        title: '改名',
         confirmText: '确认',
         dismissText: '取消',
-        confirmEnabled: this.trackRenameName.trim().length > 0,
-        onConfirm: () => { this.saveTrackRename(); },
-        onDismiss: () => { this.trackRenameVisible = false; },
+        confirmEnabled: this.renameConfirmEnabled(),
+        onConfirm: () => {
+          const target = this.uiState.trackRenameTarget;
+          if (target !== undefined) {
+            this.dispatch(bgmPoolIntentConfirmRenameTrack(target.id, this.trackRenameName));
+          }
+        },
+        onDismiss: () => { this.dispatch(bgmPoolIntentDismissTrackRename()); },
         content: () => { this.trackRenameContent(); }
       })
-        .visibility(this.trackRenameVisible ? Visibility.Visible : Visibility.None)
+        .visibility(this.uiState.trackRenameTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
         title: '背景音乐淡入淡出',
-        confirmText: '确定',
+        // 上游 confirmText = ok =「确认」；改动即时落库，这颗只是收尾
+        confirmText: '确认',
         showDismiss: false,
         onConfirm: () => { this.fadeDialogVisible = false; },
         onDismiss: () => { this.fadeDialogVisible = false; },
@@ -1824,12 +1467,14 @@ export struct BgmPoolPage {
         .visibility(this.fadeDialogVisible ? Visibility.Visible : Visibility.None)
 
       if (this.ioSheetVisible) {
-        Column() {
-          Column() {
-            Blank().layoutWeight(1)
-          }
-          .width('100%')
-          .onClick(() => { this.ioSheetVisible = false; })
+        // 遮罩层用 Stack 分两层：底层占满做「点空白关闭」，内容贴底。
+        // 不能用 `Blank().layoutWeight(1)` 撑：内层 Column 没有确定高度时
+        // layoutWeight 分配不到空间，内容会被顶到屏幕最上方（实测过）。
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .onClick(() => { this.ioSheetVisible = false; })
           Column() {
             this.ioSheetContent()
           }
@@ -1846,11 +1491,6 @@ export struct BgmPoolPage {
     .width('100%')
     .height('100%')
   }
-}
-
-/** 文件是否还在：单独抽出来，方便调用点统一 try/catch。 */
-function fileIoAccessible(path: string): boolean {
-  return fileIo.accessSync(path);
 }
 
 /** 选音频文件（上游 `ActivityResultContracts.OpenMultipleDocuments` 选音频，最多 50 个）。 */
