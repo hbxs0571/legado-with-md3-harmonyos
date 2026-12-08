@@ -1,119 +1,73 @@
-// 书源编辑页（P5）。对齐上游 BookSourceEditScreen / BookSourceEditViewModel 的
-// 六 tab + 68 字段槽；编辑对象是整条 BookSource（批1 起为上游 33 列，不再有 sourceJson 折叠列），
-// 进页面时用 BookSourceCodec.stringify 投影成上游形状的 JSON 供编辑，保存时 BookSourceCodec.parse 拆回 33 列。
-// path 是点路径（ruleSearch.bookList），读写走 readPath / writePath 两个辅助函数。
+// 书源编辑页（P5 / 批9-A 容器化）。对齐上游 BookSourceEditRoute.kt + BookSourceEditScreen.kt：
+// 页面只画 UI 与发 Intent，业务状态（草稿 JSON、字段表、六个开关、dirty、sheet、对话框）
+// 全在 `viewmodel/BookSourceEditViewModel.ets` 里，效果由 handleEffect 回放到宿主回调。
+// 本文件只剩三类状态：容器 UiState 的镜像、纯界面态（菜单展开、字段 sheet 的 path、顶栏折叠）。
 
+import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { util } from '@kit.ArkTS';
-import curves from '@ohos.curves';
 import { BookSource } from '../model/BookSource';
 import { BookSourceCodec } from '../data/codec/BookSourceCodec';
+import { encodeSourceScope } from '../bookSource/SearchScopeCodec';
+import { sharePlainText } from '../lib/SystemShare';
 import { AppTopBar, TopBarBackButton, TopBarButton, TOP_BAR_COLLAPSED_HEIGHT, TOP_BAR_EXPANDED_HEIGHT } from '../components/TopBar';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppFab } from '../components/booksource/AppFab';
+import { AppAlertDialog } from '../components/AppAlertDialog';
+import { AppLogSheet } from '../components/AppLogSheet';
 import { MarkdownIntro } from '../components/MarkdownIntro';
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
-import { BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
-import { AppLog, AppLogEntry } from '../lib/AppLog';
+import { BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import {
+  BOOK_SOURCE_EDIT_TABS,
+  BookSourceEditEffect,
+  BookSourceEditFieldUi,
+  BookSourceEditIntent,
+  BookSourceEditUiState,
+  bookSourceEditIntentClearCookie,
+  bookSourceEditIntentCopy,
+  bookSourceEditIntentDiscardChanges,
+  bookSourceEditIntentDismissDialog,
+  bookSourceEditIntentDismissSheet,
+  bookSourceEditIntentImportText,
+  bookSourceEditIntentLoad,
+  bookSourceEditIntentPaste,
+  bookSourceEditIntentRequestBack,
+  bookSourceEditIntentSave,
+  bookSourceEditIntentSaveAndDebug,
+  bookSourceEditIntentSaveAndLogin,
+  bookSourceEditIntentSaveAndSearch,
+  bookSourceEditIntentSaveAndSetVariable,
+  bookSourceEditIntentSaveVariable,
+  bookSourceEditIntentSelectTab,
+  bookSourceEditIntentSetCookieJarEnabled,
+  bookSourceEditIntentSetCustomButton,
+  bookSourceEditIntentSetEnabled,
+  bookSourceEditIntentSetEventListener,
+  bookSourceEditIntentSetExploreEnabled,
+  bookSourceEditIntentSetSourceType,
+  bookSourceEditIntentShare,
+  bookSourceEditIntentShowHelp,
+  bookSourceEditIntentShowLog,
+  bookSourceEditIntentToggleAutoComplete,
+  bookSourceEditIntentUpdateField,
+  bookSourceEditIntentUpdateVariable,
+  bookSourceEditTabTitle,
+  emptyBookSourceEditUiState
+} from '../domain/contract/BookSourceEditContract';
+import { BookSourceEditViewModel } from '../viewmodel/BookSourceEditViewModel';
 
-/** 一个字段槽：path 为点路径，label 为中文标签，multi 决定用 TextArea 还是 TextInput。 */
-interface FieldSpec {
-  path: string;
-  label: string;
-  multi: boolean;
-}
-
-/** 六个选项卡的静态字段表，合计 68 项（与上游 FIELD_SPECS 一致）。 */
-const TAB_NAMES: string[] = ['基本', '搜索', '发现', '详情', '目录', '正文'];
-
-const FIELDS_BASE: FieldSpec[] = [
-  { path: 'bookSourceUrl', label: '源 URL', multi: false },
-  { path: 'bookSourceName', label: '源名称', multi: false },
-  { path: 'bookSourceGroup', label: '源分组', multi: false },
-  { path: 'bookSourceComment', label: '源注释', multi: true },
-  { path: 'loginUrl', label: '登录 URL', multi: false },
-  { path: 'loginUi', label: '登录 UI', multi: true },
-  { path: 'loginCheckJs', label: '登录检查 JS', multi: true },
-  { path: 'coverDecodeJs', label: '封面解密', multi: true },
-  { path: 'bookUrlPattern', label: '书籍 URL 正则', multi: false },
-  { path: 'header', label: '请求头', multi: true },
-  { path: 'variableComment', label: '变量说明', multi: true },
-  { path: 'concurrentRate', label: '并发率', multi: false },
-  { path: 'jsLib', label: 'jsLib', multi: true }
-];
-
-const FIELDS_SEARCH: FieldSpec[] = [
-  { path: 'searchUrl', label: '搜索地址', multi: true },
-  { path: 'ruleSearch.checkKeyWord', label: '校验关键字', multi: false },
-  { path: 'ruleSearch.bookList', label: '书籍列表规则', multi: false },
-  { path: 'ruleSearch.name', label: '书名规则', multi: false },
-  { path: 'ruleSearch.author', label: '作者规则', multi: false },
-  { path: 'ruleSearch.kind', label: '分类规则', multi: false },
-  { path: 'ruleSearch.wordCount', label: '字数规则', multi: false },
-  { path: 'ruleSearch.lastChapter', label: '最新章节规则', multi: false },
-  { path: 'ruleSearch.intro', label: '简介规则', multi: false },
-  { path: 'ruleSearch.coverUrl', label: '封面规则', multi: false },
-  { path: 'ruleSearch.bookUrl', label: '详情页 URL 规则', multi: false }
-];
-
-const FIELDS_EXPLORE: FieldSpec[] = [
-  { path: 'exploreUrl', label: '发现地址规则', multi: true },
-  { path: 'ruleExplore.bookList', label: '书籍列表规则', multi: false },
-  { path: 'ruleExplore.name', label: '书名规则', multi: false },
-  { path: 'ruleExplore.author', label: '作者规则', multi: false },
-  { path: 'ruleExplore.kind', label: '分类规则', multi: false },
-  { path: 'ruleExplore.wordCount', label: '字数规则', multi: false },
-  { path: 'ruleExplore.lastChapter', label: '最新章节规则', multi: false },
-  { path: 'ruleExplore.intro', label: '简介规则', multi: false },
-  { path: 'ruleExplore.coverUrl', label: '封面规则', multi: false },
-  { path: 'ruleExplore.bookUrl', label: '详情页 URL 规则', multi: false },
-  { path: 'homepageModules', label: '首页模块 (JSON)', multi: true }
-];
-
-const FIELDS_INFO: FieldSpec[] = [
-  { path: 'ruleBookInfo.init', label: '预处理规则', multi: true },
-  { path: 'ruleBookInfo.name', label: '书名规则', multi: false },
-  { path: 'ruleBookInfo.author', label: '作者规则', multi: false },
-  { path: 'ruleBookInfo.kind', label: '分类规则', multi: false },
-  { path: 'ruleBookInfo.wordCount', label: '字数规则', multi: false },
-  { path: 'ruleBookInfo.lastChapter', label: '最新章节规则', multi: false },
-  { path: 'ruleBookInfo.intro', label: '简介规则', multi: false },
-  { path: 'ruleBookInfo.coverUrl', label: '封面规则', multi: false },
-  { path: 'ruleBookInfo.tocUrl', label: '目录 URL 规则', multi: false },
-  { path: 'ruleBookInfo.canReName', label: '允许修改书名作者', multi: false },
-  { path: 'ruleBookInfo.downloadUrls', label: '下载 URL 规则', multi: true },
-  { path: 'ruleBookInfo.relatedBooks', label: '关联书籍', multi: true }
-];
-
-const FIELDS_TOC: FieldSpec[] = [
-  { path: 'ruleToc.preUpdateJs', label: '更新之前 JS', multi: true },
-  { path: 'ruleToc.chapterList', label: '目录列表规则', multi: false },
-  { path: 'ruleToc.chapterName', label: '章节名称规则', multi: false },
-  { path: 'ruleToc.chapterUrl', label: '章节 URL 规则', multi: false },
-  { path: 'ruleToc.formatJs', label: '格式化规则', multi: true },
-  { path: 'ruleToc.isVolume', label: 'Volume 标识', multi: false },
-  { path: 'ruleToc.updateTime', label: '更新时间', multi: false },
-  { path: 'ruleToc.isVip', label: 'VIP 标识', multi: false },
-  { path: 'ruleToc.isPay', label: '购买标识', multi: false },
-  { path: 'ruleToc.nextTocUrl', label: '目录下一页规则', multi: false }
-];
-
-const FIELDS_CONTENT: FieldSpec[] = [
-  { path: 'ruleContent.content', label: '正文规则', multi: true },
-  { path: 'ruleContent.subContent', label: '副文规则', multi: true },
-  { path: 'ruleContent.title', label: '章节名称规则', multi: false },
-  { path: 'ruleContent.nextContentUrl', label: '正文下一页 URL 规则', multi: false },
-  { path: 'ruleContent.webJs', label: 'WebView JS', multi: true },
-  { path: 'ruleContent.sourceRegex', label: '资源正则', multi: true },
-  { path: 'ruleContent.replaceRegex', label: '替换规则', multi: true },
-  { path: 'ruleContent.imageStyle', label: '图片样式', multi: false },
-  { path: 'ruleContent.imageDecode', label: '图片解密', multi: true },
-  { path: 'ruleContent.payAction', label: '购买操作', multi: true },
-  { path: 'ruleContent.callBackJs', label: 'callBackJs', multi: true }
-];
-
-/** 类型下拉四档，对齐上游 book_type 数组。 */
+/** 类型下拉四档，对齐上游 book_type 数组（values-zh-rCN/strings.xml:821 起）。 */
 const SOURCE_TYPES: string[] = ['文本', '音频', '图片', '文件'];
+
+/** 选项格标题：上游 BookSourceEditScreen.kt:254-319 的六格文案（类型格另取 SOURCE_TYPES）。 */
+const OPTION_TITLES: Record<string, string> = {
+  'sourceType': '',
+  'enabled': '启用',
+  'explore': '发现',
+  'cookieJar': 'CookieJar',
+  'eventListener': 'EventListener',
+  'customButton': '自定义按钮'
+};
 
 // 十项顺序与文案照上游 BookSourceEditScreen.kt:383-413 的 RoundDropdownMenuItem：
 // login 登录 / search 搜索 / cookie 清除 Cookie / auto_complete 自动补全（带勾）/
@@ -142,57 +96,50 @@ export struct BookSourceEditPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
-  @StorageProp('themeColorOnPrimary') themeColorOnPrimary: string = '#FFFFFF';
-  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
 
-  /** 进入时携带的书源；undefined 表示新建。 */
+  /** 进入时携带的书源；undefined 表示新建。只用来取 sourceUrl 交给容器 load。 */
   @Prop @Watch('onSourceChanged') editingSource?: BookSource = undefined;
+  /**
+   * 宿主转发的系统返回键请求：宿主 `handleSystemBack` 无法直接调页面方法，
+   * 用 +1 的 revision 通知（全仓 reader 菜单/图片预览同款模式）。页面收到即派发 RequestBack，
+   * 由容器判断 dirty 决定弹「退出」确认还是直接 Finish。
+   */
+  @Prop @Watch('onBackRequestChanged') backRequestRevision: number = 0;
   onBack: () => void = () => {};
-  onSaveSource: (source: BookSource, exitAfter: boolean) => void =
-    (_source: BookSource, _exitAfter: boolean) => {};
-  onOpenSourceSearch: (keyword: string, sourceUrl: string) => void = (_keyword: string, _sourceUrl: string) => {};
+  /** 搜索：宿主收 scope 串（上游 Route 是 `onSearch(SearchScope(source))`）。 */
+  onOpenSearchScope: (scopeRaw: string) => void = (_scopeRaw: string) => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** P9 登录/清 Cookie/源变量回调，由 Index 接线。 */
   onOpenSourceLogin: (sourceUrl: string) => void = (_sourceUrl: string) => {};
   onClearSourceCookie: (sourceUrl: string) => void = (_sourceUrl: string) => {};
-  /** 打开书源调试页（P10，溢出菜单「日志」）。 */
+  /** 打开书源调试页（P10，顶栏「调试源」）。 */
   onOpenSourceDebug: (sourceUrl: string) => void = (_sourceUrl: string) => {};
 
-  @State private activeTab: number = 0;
-  @State private rootObj: Record<string, Object> = {};
-  @State private rev: number = 0;
-  @State private sourceTypeIndex: number = 0;
-  @State private autoComplete: boolean = true;
-  @State private moreMenuVisible: boolean = false;
-  /** 类型选项卡的下拉菜单（对齐上游 SourceEditOptionCard type 的 RoundDropdownMenu）。 */
-  @State private sourceTypeMenuVisible: boolean = false;
-  @State private variablePanelVisible: boolean = false;
-  @State private variableDraft: string = '';
-  /** 字段编辑底部 sheet：对齐上游 editingFieldPath / SourceEditFieldSheet。 */
-  @State private fieldSheetVisible: boolean = false;
-  @State private editingFieldPath: string = '';
-  @State private editingFieldLabel: string = '';
-  @State private editingFieldDraft: string = '';
-  /** 帮助弹层：对齐上游 BookSourceEditSheet.Help(content) + MarkdownSheet(R.string.help)。 */
-  @State private helpSheetVisible: boolean = false;
+  /** 容器 UiState（每次 mutate 整体替换，ArkUI @State 只跟踪一层）。 */
+  @State private uiState: BookSourceEditUiState = emptyBookSourceEditUiState();
+  /**
+   * 容器状态里几个「分支判别值 + 内嵌文本」的投影。
+   *
+   * ArkTS 不对 `this.uiState.activeSheet.editor` 这类成员访问做类型收窄，@Builder 里没法
+   * 先判 undefined 再用；所以把 sheet 分支和它携带的文本在 stateSink 里投影成扁平字段。
+   * 它们全部由容器推送，页面不写。
+   */
+  @State private activeSheetKind: string = '';
   @State private helpText: string = '';
+  @State private variableTitle: string = '';
+  @State private variableValue: string = '';
+  @State private variableComment: string = '';
+  @State private confirmDiscardVisible: boolean = false;
+
+  /** 纯界面态：溢出菜单 / 类型下拉的展开。 */
+  @State private moreMenuVisible: boolean = false;
+  @State private sourceTypeMenuVisible: boolean = false;
   /**
-   * 日志弹层：对齐上游 BookSourceEditScreen.kt:180-183 `AppLogSheet(show = activeSheet is Log)`，
-   * 由溢出菜单的 ShowLog（BookSourceEditViewModel.kt:96）打开——**不是**调试页；
-   * 调试页走顶栏 BugReport（SaveAndDebug）。
+   * 字段编辑 sheet 的当前 path：**页面本地态**，对齐上游 `remember { mutableStateOf<String?>(null) }`
+   * （BookSourceEditScreen.kt:73）。字段值从 uiState.fieldGroups 现取，不另存草稿副本。
    */
-  @State private logSheetVisible: boolean = false;
-  @State private logLines: AppLogEntry[] = [];
-  @State private logDetail: string = '';
-  /**
-   * 日志详情的对话框 id：上游 LogDetailSheet.kt:23-43 用 AppAlertDialog（**居中对话框**，
-   * 不是底部半模态），确认键为系统 ok。ArkUI 的 bindSheet 只能做半模态，形态对不上，
-   * 所以改用 openCustomDialog 承载一个 M3 AlertDialog 形态的 builder。
-   */
-  private logDetailDialogId: number = -1;
-  /** openCustomDialog 的 builder 需要存成成员（@Builder 方法不能直接传给 SDK）。 */
-  private logDetailBuilder: (() => void) | undefined = undefined;
+  @State private editingFieldPath: string = '';
   /** 顶栏随内容滚动折叠。上游是随滚动连续插值（collapsedFraction），本地同向实现。 */
   @State private collapsedHeader: boolean = false;
   /**
@@ -201,115 +148,233 @@ export struct BookSourceEditPage {
    * 本地下行高度是固定的「展开高 - 收起高」，所以分母直接用这个差值。
    */
   @State private headerCollapseFraction: number = 0;
+
+  /** 容器实例。 */
+  private model: BookSourceEditViewModel | undefined = undefined;
+  /**
+   * 剪贴板读取授权对话框：HarmonyOS 读剪贴板必须由 `PasteButton` 触发一次用户授权
+   * （`pasteboard.getSystemPasteboard().getData()` 直接调用在 API 12+ 会拿不到内容），
+   * 上游 `context.getClipText()` 无此限制，属于平台适配层差异。
+   */
+  private pasteAuthDialogId: number = -1;
+  private pasteAuthDialogBuilder: (() => void) | undefined = undefined;
   /** 六个 tab 各自独立的 Scroller，供顶栏折叠判定读取 yOffset。 */
   private tabScrollers: Scroller[] = [
     new Scroller(), new Scroller(), new Scroller(), new Scroller(), new Scroller(), new Scroller()
   ];
 
   aboutToAppear(): void {
-    this.loadIntoRoot();
+    this.bindModel();
+  }
+
+  aboutToDisappear(): void {
+    this.closePasteAuthDialog();
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
   }
 
   private onSourceChanged(): void {
-    this.loadIntoRoot();
+    this.dispatch(bookSourceEditIntentLoad(this.editingSource?.bookSourceUrl));
+  }
+
+  /** 宿主按下返回键：交给容器判定 dirty（上游 `RequestBack`）。 */
+  private onBackRequestChanged(): void {
+    this.dispatch(bookSourceEditIntentRequestBack());
+  }
+
+  /** 建容器、接两个 sink、灌 context，然后发 Load。 */
+  private bindModel(): void {
+    if (this.model !== undefined) {
+      return;
+    }
+    const model = new BookSourceEditViewModel();
+    this.model = model;
+    model.bindStateSink((state: BookSourceEditUiState): void => { this.applyUiState(state); });
+    model.bindEffectSink((effect: BookSourceEditEffect): void => { this.handleEffect(effect); });
+    model.initialize(this.getUIContext().getHostContext());
+    this.dispatch(bookSourceEditIntentLoad(this.editingSource?.bookSourceUrl));
+  }
+
+  /** stateSink：整体替换 UiState，并投影出 sheet 分支与内嵌文本。 */
+  private applyUiState(state: BookSourceEditUiState): void {
+    this.uiState = state;
+    const sheet = state.activeSheet;
+    this.activeSheetKind = sheet === undefined ? '' : sheet.kind;
+    if (sheet !== undefined && sheet.kind === 'Help') {
+      this.helpText = sheet.content;
+    }
+    if (sheet !== undefined && sheet.kind === 'Variable' && sheet.editor !== undefined) {
+      this.variableTitle = sheet.editor.title;
+      this.variableValue = sheet.editor.value;
+      this.variableComment = sheet.editor.comment;
+    }
+    const dialog = state.activeDialog;
+    this.confirmDiscardVisible = dialog !== undefined && dialog.kind === 'ConfirmDiscard';
+  }
+
+  private dispatch(intent: BookSourceEditIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
+    }
   }
 
   /**
-   * 把 editingSource 还原成上游形状的可编辑 JSON；新建给空对象。
+   * effectSink：对齐上游 BookSourceEditRoute.kt:38-70 的 collectLatest 分支。
    *
-   * 上游编辑页编辑的就是整条 `BookSource` 实体（`BookSourceEditViewModel.kt`），
-   * 序列化成 JSON 与 `BookSourceCodec.stringify` 的输出一致（键序照 `BookSource.kt`、
-   * null 不输出、rule 列解析回对象），所以这里用它做实体→JSON 的投影，
-   * 编辑完成后由 `save()` 再 `BookSourceCodec.parse` 回 33 列。
+   * `OpenSearch` 上游是把整条书源 JSON 反序列化后 `SearchScope(source)`
+   * （= `encodeSourceScope(name, url)`），本地同样在这里转成 scope 串再交宿主。
    */
-  private loadIntoRoot(): void {
-    let obj: Record<string, Object> = {};
-    if (this.editingSource !== undefined) {
+  private handleEffect(effect: BookSourceEditEffect): void {
+    if (effect.kind === 'Finish') {
+      this.onBack();
+    } else if (effect.kind === 'OpenDebug') {
+      this.onOpenSourceDebug(effect.textValue);
+    } else if (effect.kind === 'OpenLogin') {
+      this.onOpenSourceLogin(effect.textValue);
+    } else if (effect.kind === 'OpenSearch') {
+      const source: BookSource | null = BookSourceCodec.parse(effect.textValue);
+      if (source === null) {
+        this.onUnavailableAction('书源内容不合法，无法搜索');
+        return;
+      }
+      this.onOpenSearchScope(encodeSourceScope(source.bookSourceName, source.bookSourceUrl));
+    } else if (effect.kind === 'CopyText') {
+      this.copyToClipboard(effect.textValue);
+    } else if (effect.kind === 'ShareText') {
+      this.shareText(effect.textValue);
+    } else if (effect.kind === 'ReadClipboard') {
+      this.openPasteAuthDialog();
+    } else if (effect.kind === 'ShowMessage') {
+      this.onUnavailableAction(effect.textValue);
+    }
+    // OpenVariable 上游是 `is OpenVariable -> Unit`（容器内部已就地打开变量 sheet）。
+  }
+
+  /** 上游 `Context.sendToClip(text)`：写剪贴板 + toast `copy_complete`（已拷贝）。 */
+  private async copyToClipboard(text: string): Promise<void> {
+    try {
+      await pasteboard.getSystemPasteboard()
+        .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
+      this.onUnavailableAction('已拷贝');
+    } catch (error) {
+      console.warn('写入剪贴板失败:', error);
+      this.onUnavailableAction('复制失败');
+    }
+  }
+
+  /** 上游 `Context.share(text, title)`：ACTION_SEND + chooser，本地走 Share Kit。 */
+  private shareText(text: string): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (context === undefined) {
+      this.onUnavailableAction('分享失败');
+      return;
+    }
+    sharePlainText(context, text, '分享').then((shown: boolean): void => {
+      if (!shown) {
+        this.onUnavailableAction('分享失败');
+      }
+    });
+  }
+
+  /** 打开剪贴板读取授权对话框（唯一合规的读取路径，见字段注释）。 */
+  private openPasteAuthDialog(): void {
+    if (this.pasteAuthDialogId >= 0) {
+      return;
+    }
+    this.pasteAuthDialogBuilder = (): void => { this.PasteAuthContent(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.pasteAuthDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => { this.pasteAuthDialogId = -1; }
+    }).then((dialogId: number) => {
+      this.pasteAuthDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开剪贴板授权对话框失败:', error);
+    });
+  }
+
+  private closePasteAuthDialog(): void {
+    if (this.pasteAuthDialogId >= 0) {
       try {
-        obj = JSON.parse(BookSourceCodec.stringify(this.editingSource)) as Record<string, Object>;
-      } catch (_) {
-        obj = {};
+        this.getUIContext().getPromptAction().closeCustomDialog(this.pasteAuthDialogId);
+      } catch (error) {
+        console.warn('关闭剪贴板授权对话框失败:', error);
       }
+      this.pasteAuthDialogId = -1;
     }
-    this.rootObj = obj;
-    this.sourceTypeIndex = this.editingSource?.bookSourceType ?? 0;
-    this.rev++;
-  }
-
-  /** 读点路径（只认 string 值；布尔/数字由开关单独管理）。 */
-  private readPath(path: string): string {
-    const parts = path.split('.');
-    let cur: Object | undefined = this.rootObj;
-    for (let i = 0; i < parts.length; i++) {
-      if (cur === undefined || cur === null || typeof cur !== 'object') { return ''; }
-      cur = (cur as Record<string, Object>)[parts[i]];
-    }
-    return typeof cur === 'string' ? cur : '';
-  }
-
-  /** 写点路径，缺的中间段自动建空对象。 */
-  private writePath(path: string, value: string): void {
-    const parts = path.split('.');
-    let cur: Record<string, Object> = this.rootObj;
-    for (let i = 0; i < parts.length - 1; i++) {
-      let next = cur[parts[i]];
-      if (next === undefined || next === null || typeof next !== 'object') {
-        const created: Record<string, Object> = {};
-        cur[parts[i]] = created;
-        next = created;
-      }
-      cur = next as Record<string, Object>;
-    }
-    cur[parts[parts.length - 1]] = value;
-  }
-
-  /** 读布尔开关（缺省用定义值）。 */
-  private readBool(key: string, def: boolean): boolean {
-    const value = this.rootObj[key];
-    return typeof value === 'boolean' ? value : def;
-  }
-
-  private writeBool(key: string, value: boolean): void {
-    this.rootObj[key] = value;
-  }
-
-  private fieldsForTab(): FieldSpec[] {
-    if (this.activeTab === 0) { return FIELDS_BASE; }
-    if (this.activeTab === 1) { return FIELDS_SEARCH; }
-    if (this.activeTab === 2) { return FIELDS_EXPLORE; }
-    if (this.activeTab === 3) { return FIELDS_INFO; }
-    if (this.activeTab === 4) { return FIELDS_TOC; }
-    return FIELDS_CONTENT;
   }
 
   /**
-   * 保存整条 sourceJson，并从 JSON 重建 5 个派生列（与 BookSourceImporter.toRule 同口径）。
-   * exitAfter 对齐上游：Save（FAB）→ save(Finish) 保存后退出编辑页；
-   * SaveAndLogin/Search/Debug/Variable → save(OpenXxx) **只保存不退出**（BookSourceEditViewModel.kt:67-99）。
+   * 授权通过后读剪贴板并把文本交给容器 `ImportText`。
+   *
+   * 不能用 `getPrimaryText()`：剪贴板里没有 text/plain 记录时它返回 undefined，
+   * 必须按记录条数取第 0 条再 `toPlainText()`（先例 OtherSettingsPage.ets:456-475）。
    */
-  private save(exitAfter: boolean = true): void {
-    const url = this.readPath('bookSourceUrl').trim();
-    if (url.length === 0) {
-      this.onUnavailableAction('源 URL 不能为空');
+  private async pasteFromClipboard(result: PasteButtonOnClickResult): Promise<void> {
+    this.closePasteAuthDialog();
+    if (result !== PasteButtonOnClickResult.SUCCESS) {
+      this.onUnavailableAction('未获得读取剪贴板授权');
       return;
     }
-    // 把「类型」写回 JSON（bookSourceType 既是 JSON 字段也是派生列）。
-    this.rootObj['bookSourceType'] = this.sourceTypeIndex;
-    let json = '';
+    let text: string = '';
     try {
-      json = JSON.stringify(this.rootObj);
-    } catch (_) {
-      this.onUnavailableAction('书源 JSON 序列化失败');
+      const data = await pasteboard.getSystemPasteboard().getData();
+      const count: number = data.getRecordCount();
+      if (count === 0) {
+        this.onUnavailableAction('剪贴板为空');
+        return;
+      }
+      text = data.getRecord(0).toPlainText();
+    } catch (error) {
+      console.warn('读取剪贴板失败:', error);
+      this.onUnavailableAction('剪贴板为空');
       return;
     }
-    const parsed = BookSourceCodec.parse(json);
-    if (parsed === null) {
-      this.onUnavailableAction('书源内容不合法，无法保存');
+    if (text === undefined || text === null || text.trim().length === 0) {
+      // 上游 Route 里这句是硬编码字面量 `context.toastOnUi("剪贴板为空")`。
+      this.onUnavailableAction('剪贴板为空');
       return;
     }
-    // customOrder 不在编辑页暴露（上游同样如此），沿用原值。
-    parsed.customOrder = this.editingSource?.customOrder ?? 0;
-    this.onSaveSource(parsed, exitAfter);
+    this.dispatch(bookSourceEditIntentImportText(text));
+  }
+
+  /** 当前 tab 的字段表：容器按 `BOOK_SOURCE_EDIT_TABS` 建好，页面只取。 */
+  private currentFields(): BookSourceEditFieldUi[] {
+    const fields: BookSourceEditFieldUi[] | undefined = this.uiState.fieldGroups.get(this.uiState.selectedTab);
+    return fields === undefined ? [] : fields;
+  }
+
+  /** 当前 tab 在 `BOOK_SOURCE_EDIT_TABS` 里的下标（Tabs 的 index 要数字）。 */
+  private selectedTabIndex(): number {
+    const index: number = BOOK_SOURCE_EDIT_TABS.indexOf(this.uiState.selectedTab);
+    return index < 0 ? 0 : index;
+  }
+
+  /** 正在编辑的字段：path 是页面态，值从容器字段表现取（同上游 :75）。 */
+  private editingField(): BookSourceEditFieldUi | undefined {
+    if (this.editingFieldPath.length === 0) {
+      return undefined;
+    }
+    const fields: BookSourceEditFieldUi[] = this.currentFields();
+    for (let i = 0; i < fields.length; i++) {
+      if (fields[i].path === this.editingFieldPath) {
+        return fields[i];
+      }
+    }
+    return undefined;
+  }
+
+  private editingFieldLabel(): string {
+    const field = this.editingField();
+    return field === undefined ? '' : field.label;
+  }
+
+  private editingFieldValue(): string {
+    const field = this.editingField();
+    return field === undefined ? '' : field.value;
   }
 
   /** 溢出菜单的动作列表；「自动补全」带当前勾选态（上游 isSelected = state.autoComplete）。 */
@@ -320,153 +385,92 @@ export struct BookSourceEditPage {
       items.push({
         key: item.key,
         title: item.title,
-        selected: item.key === 'autocomplete' ? this.autoComplete : false
+        selected: item.key === 'autocomplete' ? this.uiState.autoComplete : false
       });
     }
     return items;
   }
 
   /**
-   * 溢出菜单动作。对齐上游 BookSourceEditViewModel.kt:66-99：
-   * login/search/variables/log 都是 `save { 打开对应界面 }`，即**先保存再动作**，
-   * 所以这里也先落一次 save()，不再要求用户手动点保存。
+   * 溢出菜单动作 → Intent。上游 BookSourceEditMenu（:374-418）每项先收起菜单再派发，
+   * 顺序与 intent 一一对应。
    */
-  private async onMoreAction(key: string): Promise<void> {
+  private onMoreAction(key: string): void {
     this.moreMenuVisible = false;
-    const url = this.readPath('bookSourceUrl').trim();
-    // 需要源 URL 的项：先保存再执行（上游 save 内部也会校验源 URL 非空）。
-    const needUrl = key === 'login' || key === 'clear_cookie' || key === 'log' ||
-      key === 'search' || key === 'variables';
-    if (needUrl && url.length === 0) {
-      this.onUnavailableAction('源 URL 不能为空');
-      return;
-    }
-    if (needUrl) {
-      // 上游 SaveAndXxx 是 save(OpenXxx)：只保存、留在编辑页，再执行动作。
-      this.save(false);
-    }
-    if (key === 'copy') {
-      try {
-        await pasteboard.getSystemPasteboard()
-          .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, JSON.stringify(this.rootObj, null, 2)));
-        this.onUnavailableAction('书源 JSON 已复制到剪贴板');
-      } catch (_) {
-        this.onUnavailableAction('复制失败');
-      }
-    } else if (key === 'paste') {
-      try {
-        const data = await pasteboard.getSystemPasteboard().getData();
-        const text = data?.getPrimaryText() ?? '';
-        if (text.length === 0) { this.onUnavailableAction('剪贴板没有文本'); return; }
-        const obj = JSON.parse(text) as Record<string, Object>;
-        this.rootObj = obj;
-        this.sourceTypeIndex = typeof obj['bookSourceType'] === 'number' ? obj['bookSourceType'] as number : 0;
-        this.rev++;
-        this.onUnavailableAction('已从剪贴板粘贴书源');
-      } catch (_) {
-        this.onUnavailableAction('粘贴失败：剪贴板不是合法书源 JSON');
-      }
-    } else if (key === 'share') {
-      try {
-        await pasteboard.getSystemPasteboard()
-          .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, JSON.stringify(this.rootObj, null, 2)));
-        this.onUnavailableAction('书源 JSON 已复制，可粘贴分享');
-      } catch (_) {
-        this.onUnavailableAction('分享失败');
-      }
+    if (key === 'login') {
+      this.dispatch(bookSourceEditIntentSaveAndLogin());
     } else if (key === 'search') {
-      this.onOpenSourceSearch(this.readPath('bookSourceName'), url);
-    } else if (key === 'autocomplete') {
-      this.autoComplete = !this.autoComplete;
-      this.onUnavailableAction(this.autoComplete ? '已开启自动补全' : '已关闭自动补全');
-    } else if (key === 'login') {
-      this.onOpenSourceLogin(url);
+      this.dispatch(bookSourceEditIntentSaveAndSearch());
     } else if (key === 'clear_cookie') {
-      this.onClearSourceCookie(url);
+      this.dispatch(bookSourceEditIntentClearCookie());
+    } else if (key === 'autocomplete') {
+      this.dispatch(bookSourceEditIntentToggleAutoComplete());
+    } else if (key === 'copy') {
+      this.dispatch(bookSourceEditIntentCopy());
+    } else if (key === 'paste') {
+      this.dispatch(bookSourceEditIntentPaste());
     } else if (key === 'variables') {
-      this.variableDraft = this.readPath('variable');
-      this.variablePanelVisible = true;
+      this.dispatch(bookSourceEditIntentSaveAndSetVariable());
+    } else if (key === 'share') {
+      this.dispatch(bookSourceEditIntentShare());
     } else if (key === 'log') {
-      // 上游 ShowLog 打开 AppLogSheet（BookSourceEditViewModel.kt:96 + EditScreen.kt:180-183），
-      // 调试页是顶栏 BugReport 的 SaveAndDebug，两者不是同一个入口。
-      this.logLines = AppLog.getAll();
-      this.logSheetVisible = true;
+      this.dispatch(bookSourceEditIntentShowLog());
     } else if (key === 'help') {
-      this.openHelp();
+      this.dispatch(bookSourceEditIntentShowHelp());
     }
   }
 
-  /**
-   * 打开帮助：对齐上游 BookSourceEditViewModel.kt:123-129 showHelp()，
-   * 读 assets/web/help/md/ruleHelp.md 后塞进 Help sheet（MarkdownSheet + MarkdownBlock）。
-   * 本地同一个文件放在 rawfile/web/help/md/ruleHelp.md，读取方式照 OpenSourceLicensePage.ets:44。
-   */
-  private openHelp(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('无法读取随应用提供的书源帮助');
-      return;
+  /** 类型下拉菜单项：对齐上游 RoundDropdownMenu 的四档，选中项打勾。 */
+  private sourceTypeMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [];
+    for (let i = 0; i < SOURCE_TYPES.length; i++) {
+      items.push({ key: String(i), title: SOURCE_TYPES[i], selected: this.uiState.bookSourceType === i });
     }
-    try {
-      const data = context.resourceManager.getRawFileContentSync('web/help/md/ruleHelp.md');
-      this.helpText = util.TextDecoder.create('utf-8').decodeToString(data);
-      this.helpSheetVisible = true;
-    } catch (_) {
-      this.onUnavailableAction('书源帮助读取失败');
-    }
+    return items;
   }
 
   /**
    * 字段卡片：对齐上游 SourceEditFieldCard（BookSourceEditScreen.kt:193-218）。
    * label 用 titleSmall，值摘要用 bodyMedium/onSurfaceVariant、空值「—」、maxLines4 省略；
-   * 点击整卡打开底部 sheet 编辑。字段 path 映射一行不改（只经 readPath 读摘要）。
+   * 点击整卡打开底部 sheet 编辑。
    */
-  @Builder FieldCard(spec: FieldSpec) {
+  @Builder FieldCard(field: BookSourceEditFieldUi) {
     Column() {
       // 上游 titleSmall = 14.sp Bold（Typography.kt:30），调用点须显式加 Bold。
-      Text(spec.label).fontSize(TITLE_SMALL).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary).width('100%')
-      Text(this.readPath(spec.path).length > 0 ? this.readPath(spec.path) : '—')
+      Text(field.label).fontSize(TITLE_SMALL).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary).width('100%')
+      Text(field.value.length > 0 ? field.value : '—')
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
         .maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').margin({ top: 4 })
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 12, bottom: 12 })
-    // 上游 SourceEditFieldCard（BookSourceEditScreen.kt:193-218）用 GlassCard 壳：
-    // containerColor 默认 surfaceContainer（= themeColorSurfaceTertiary，ThemePalette.ets 发布位），
-    // cornerRadius 默认 themeSettings.baseCardCornerRadius=16f（GlassCard.kt:79 + ThemeSettings.kt:29）。
+    // 上游 SourceEditFieldCard 用 GlassCard 壳：containerColor 默认 surfaceContainer
+    // （= themeColorSurfaceTertiary），cornerRadius 默认 baseCardCornerRadius=16f。
     .backgroundColor(this.themeColorSurfaceTertiary)
     .borderRadius(16)
-    .onClick(() => this.openFieldSheet(spec))
-  }
-
-  /** 打开字段编辑 sheet：把当前值灌进草稿，确认时按同一 path 写回。 */
-  private openFieldSheet(spec: FieldSpec): void {
-    this.editingFieldPath = spec.path;
-    this.editingFieldLabel = spec.label;
-    this.editingFieldDraft = this.readPath(spec.path);
-    this.fieldSheetVisible = true;
+    .onClick(() => { this.editingFieldPath = field.path; })
   }
 
   /**
    * 选项卡片：对齐上游 SourceEditOptionCard（BookSourceEditScreen.kt:321-370）——
    * GlassCard 壳 + labelSmall(11sp) 单行标题 + 可选 subtitle TextCard + 选中时 16dp Check。
    */
-  @Builder OptionCard(title: string, subtitle: string, checked: boolean, onClick: () => void) {
+  @Builder OptionCard(kind: string, onClick: () => void) {
     Row() {
-      Text(title)
+      Text(this.optionTitle(kind))
         .fontSize(LABEL_SMALL).fontColor(this.themeColorTextPrimary)
         // 上游 .basicMarquee()：单行超长时跑马灯滚动，本地对应 TextOverflow.MARQUEE。
         .maxLines(1).textOverflow({ overflow: TextOverflow.MARQUEE })
         .layoutWeight(1).padding({ top: 8, bottom: 8 })
-      if (subtitle.length > 0) {
+      if (this.optionSubtitle(kind).length > 0) {
         // 上游 TextCard(backgroundColor = colorScheme.surface, cornerRadius = 16.dp)。
-        Text(subtitle)
+        Text(this.optionSubtitle(kind))
           .fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary)
           .padding({ left: 8, right: 8, top: 2, bottom: 2 })
           .borderRadius(16).backgroundColor(this.themeColorSurfacePrimary)
       }
-      if (checked) {
+      if (this.optionChecked(kind)) {
         // 上游 AppIcon(Check, size 16, padding end 8, tint = primary)。
         AppGlyph({ name: 'profileCheck', glyphSize: 16, tint: this.themeColorAccent })
           .margin({ left: 4, right: 8 })
@@ -480,13 +484,42 @@ export struct BookSourceEditPage {
     .onClick(onClick)
   }
 
-  /** 类型下拉菜单项：对齐上游 RoundDropdownMenu 的四档，选中项打勾。 */
-  private sourceTypeMenuItems(): UiMenuItem[] {
-    const items: UiMenuItem[] = [];
-    for (let i = 0; i < SOURCE_TYPES.length; i++) {
-      items.push({ key: String(i), title: SOURCE_TYPES[i], selected: this.sourceTypeIndex === i });
+  /**
+   * 选项格取值一律走方法而不是 @Builder 传参。
+   *
+   * ArkUI 的 @Builder 按值传参不建立响应式依赖：`OptionCard(title, subtitle, checked, ...)`
+   * 里读的是传进来的那份拷贝，uiState 变了不会重绘（实测切类型、开关都不刷新）。
+   * 改成在 Builder 内部读 this.uiState，状态依赖才成立。
+   */
+  private optionTitle(kind: string): string {
+    if (kind === 'sourceType') {
+      return SOURCE_TYPES[this.uiState.bookSourceType];
     }
-    return items;
+    return OPTION_TITLES[kind];
+  }
+
+  private optionSubtitle(kind: string): string {
+    // 上游类型格把当前类型名同时当副标题（BookSourceEditScreen.kt:262）。
+    return kind === 'sourceType' ? SOURCE_TYPES[this.uiState.bookSourceType] : '';
+  }
+
+  private optionChecked(kind: string): boolean {
+    if (kind === 'enabled') {
+      return this.uiState.enabled;
+    }
+    if (kind === 'explore') {
+      return this.uiState.enabledExplore;
+    }
+    if (kind === 'cookieJar') {
+      return this.uiState.enabledCookieJar;
+    }
+    if (kind === 'eventListener') {
+      return this.uiState.eventListener;
+    }
+    if (kind === 'customButton') {
+      return this.uiState.customButton;
+    }
+    return false;
   }
 
   /** 选项区：对齐上游 BookSourceOptions（BookSourceEditScreen.kt:254-319）两行三列网格。 */
@@ -494,9 +527,7 @@ export struct BookSourceEditPage {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
         Stack({ alignContent: Alignment.End }) {
-          this.OptionCard(SOURCE_TYPES[this.sourceTypeIndex], SOURCE_TYPES[this.sourceTypeIndex], false, () => {
-            this.sourceTypeMenuVisible = true;
-          })
+          this.OptionCard('sourceType', () => { this.sourceTypeMenuVisible = true; })
         }.layoutWeight(1)
         // @Builder 调用返回 void，不能链式挂属性；bindPopup 挂在外层 Stack 上。
         .bindPopup(this.sourceTypeMenuVisible, {
@@ -509,31 +540,25 @@ export struct BookSourceEditPage {
           }
         })
         Stack() {
-          this.OptionCard('启用', '', this.readBool('enabled', true), () => {
-            this.writeBool('enabled', !this.readBool('enabled', true)); this.rev++;
-          })
+          this.OptionCard('enabled', () => { this.dispatch(bookSourceEditIntentSetEnabled(!this.uiState.enabled)); })
         }.layoutWeight(1)
         Stack() {
-          this.OptionCard('发现', '', this.readBool('enabledExplore', true), () => {
-            this.writeBool('enabledExplore', !this.readBool('enabledExplore', true)); this.rev++;
-          })
+          this.OptionCard('explore',
+            () => { this.dispatch(bookSourceEditIntentSetExploreEnabled(!this.uiState.enabledExplore)); })
         }.layoutWeight(1)
       }.width('100%')
       Row({ space: 8 }) {
         Stack() {
-          this.OptionCard('CookieJar', '', this.readBool('enabledCookieJar', true), () => {
-            this.writeBool('enabledCookieJar', !this.readBool('enabledCookieJar', true)); this.rev++;
-          })
+          this.OptionCard('cookieJar',
+            () => { this.dispatch(bookSourceEditIntentSetCookieJarEnabled(!this.uiState.enabledCookieJar)); })
         }.layoutWeight(1)
         Stack() {
-          this.OptionCard('EventListener', '', this.readBool('eventListener', false), () => {
-            this.writeBool('eventListener', !this.readBool('eventListener', false)); this.rev++;
-          })
+          this.OptionCard('eventListener',
+            () => { this.dispatch(bookSourceEditIntentSetEventListener(!this.uiState.eventListener)); })
         }.layoutWeight(1)
         Stack() {
-          this.OptionCard('自定义按钮', '', this.readBool('customButton', false), () => {
-            this.writeBool('customButton', !this.readBool('customButton', false)); this.rev++;
-          })
+          this.OptionCard('customButton',
+            () => { this.dispatch(bookSourceEditIntentSetCustomButton(!this.uiState.customButton)); })
         }.layoutWeight(1)
       }.width('100%')
     }.width('100%')
@@ -544,8 +569,8 @@ export struct BookSourceEditPage {
       items: this.sourceTypeMenuItems(),
       panelWidth: 160,
       onSelect: (key: string) => {
-        this.sourceTypeIndex = Number(key);
         this.sourceTypeMenuVisible = false;
+        this.dispatch(bookSourceEditIntentSetSourceType(Number(key)));
       }
     })
   }
@@ -553,20 +578,19 @@ export struct BookSourceEditPage {
   // @BuilderParam 槽位须传 @Builder 方法引用；内联 lambda 直接实例化 struct 会
   // 在运行时变成裸构造函数调用（class constructor cannot called without 'new'）。
   @Builder editNavSlot() {
-    TopBarBackButton({ onSelect: () => this.onBack() })
+    // 上游 BookSourceEditScreen.kt:92 navigationIcon = TopBarNavigationButton { onIntent(RequestBack) }：
+    // dirty 时弹「退出」确认框，否则直接 Finish。
+    TopBarBackButton({ onSelect: () => { this.dispatch(bookSourceEditIntentRequestBack()); } })
   }
 
   @Builder editActionsSlot() {
     // 上游 :101-110 顺序：BugReport（保存并调试）在前、MoreVert（更多）在后。
-    // 图标已按上游 ic_bug_report.xml 补齐为 bugReport，不再用近似；
-    // accessibility 文案按上游 contentDescription：debug_source = 「调试源」、more_menu = 「更多菜单」
-    // （values-zh-rCN/strings.xml:654 / :942），此前只写在注释里、没真传给按钮，读屏读不到。
+    // accessibility 文案按上游 contentDescription：debug_source = 「调试源」、more_menu = 「更多菜单」。
     TopBarButton({
       icon: 'bugReport', showDivider: false, accessibilityLabel: '调试源',
-      onSelect: () => this.saveAndDebug()
+      onSelect: () => { this.dispatch(bookSourceEditIntentSaveAndDebug()); }
     })
     // 「更多」是下拉菜单不是底部弹层：上游 BookSourceEditScreen.kt:382 用 RoundDropdownMenu。
-    // @Builder 调用不能链式挂属性，故用 Stack 承载 bindPopup（项目内 UiMenu 的既有用法）。
     Stack() {
       TopBarButton({
         icon: 'more', showDivider: false, accessibilityLabel: '更多菜单',
@@ -582,18 +606,6 @@ export struct BookSourceEditPage {
         if (!event.isVisible) { this.moreMenuVisible = false; }
       }
     })
-  }
-
-  /** 保存并调试：沿用现有保存，成功后把该源送到调试页。 */
-  private saveAndDebug(): void {
-    const url = this.readPath('bookSourceUrl').trim();
-    if (url.length === 0) {
-      this.onUnavailableAction('源 URL 不能为空');
-      return;
-    }
-    // 上游 SaveAndDebug = save(OpenDebug)：保存后留在编辑页，调试页盖在其上。
-    this.save(false);
-    this.onOpenSourceDebug(url);
   }
 
   /**
@@ -617,99 +629,132 @@ export struct BookSourceEditPage {
     }
   }
 
-  /** 折叠分母：展开高与收起高的差。副标题存在时展开高是 136，否则 112。 */
+  /** 折叠分母：展开高与收起高的差。 */
   private collapsedHeaderLimit(): number {
     const expanded = TOP_BAR_EXPANDED_HEIGHT;
     return expanded - TOP_BAR_COLLAPSED_HEIGHT;
   }
 
   build() {
-    Column() {
-      AppTopBar({
-        title: this.editingSource === undefined ? '新建书源' : '编辑书源',
-        hasNavigation: true,
-        collapsed: this.collapsedHeader,
-        collapseFraction: this.headerCollapseFraction,
-        navigationIcon: () => { this.editNavSlot() },
-        actions: () => { this.editActionsSlot() }
-      })
-
-      Stack({ alignContent: Alignment.BottomEnd }) {
-        Tabs({ barPosition: BarPosition.Start, index: this.activeTab }) {
-          ForEach(TAB_NAMES, (name: string, index: number) => {
-            TabContent() {
-              Scroll(this.tabScrollers[index]) {
-                Column({ space: 12 }) {
-                  if (index === 0) {
-                    this.OptionsGrid()
-                  }
-                  ForEach(this.fieldsForTab(), (spec: FieldSpec) => { this.FieldCard(spec) })
-                }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 96 })
-              }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
-                .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
-                .onScroll(() => { this.updateHeaderOffset(this.tabScrollers[index]); })
-            }.tabBar(this.tabCard(name, index))
-          }, (name: string) => name)
-        }
-        .onChange((index: number) => { this.activeTab = index; })
-        .width('100%').height('100%')
-        .barMode(BarMode.Scrollable)
-
-        // 右下保存 FAB：复用批3新建的 AppFab（批4调试页复用同一组件）。
-        AppFab({
-          icon: 'profileSave',
-          fabAccessibilityText: '保存',
-          onFabClick: () => this.save()
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Column() {
+        AppTopBar({
+          // 上游 BookSourceEditScreen.kt:90-91 标题恒为 edit_book_source「编辑书源」，不区分新建。
+          title: '编辑书源',
+          hasNavigation: true,
+          collapsed: this.collapsedHeader,
+          collapseFraction: this.headerCollapseFraction,
+          navigationIcon: () => { this.editNavSlot() },
+          actions: () => { this.editActionsSlot() }
         })
-        .margin({ right: 16, bottom: 16 })
 
-        // 源变量面板：必须放在 Stack 内条件渲染。原先用 `.overlay(this.VariablePanelBuilder())`，
-        // 而 overlay 即便 Builder 内容为空也会生成一个覆盖全屏的 overlay 节点，把整页点击全部吃掉
-        // （表现为字段卡片、tab、按钮全部点不动）。
-        if (this.variablePanelVisible) {
-          this.VariablePanelBuilder()
-        }
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          Tabs({ barPosition: BarPosition.Start, index: this.selectedTabIndex() }) {
+            ForEach(BOOK_SOURCE_EDIT_TABS, (tab: string, index: number) => {
+              TabContent() {
+                Scroll(this.tabScrollers[index]) {
+                  Column({ space: 12 }) {
+                    if (index === 0) {
+                      this.OptionsGrid()
+                    }
+                    ForEach(this.currentFields(), (field: BookSourceEditFieldUi) => {
+                      this.FieldCard(field)
+                    },
+                    // key 带上值：ArkUI 的 ForEach 只重建 key 变化的项，
+                    // 只用 path 作 key 时字段值改了卡片不会刷新。
+                    (field: BookSourceEditFieldUi) => `${field.path}#${field.value}`)
+                  }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 96 })
+                }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
+                  .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+                  .onScroll(() => { this.updateHeaderOffset(this.tabScrollers[index]); })
+              }.tabBar(this.tabCard(bookSourceEditTabTitle(tab), index))
+            }, (tab: string) => tab)
+          }
+          .onChange((index: number) => {
+            const tab: string | undefined = BOOK_SOURCE_EDIT_TABS[index];
+            if (tab !== undefined && tab !== this.uiState.selectedTab) {
+              this.dispatch(bookSourceEditIntentSelectTab(tab));
+            }
+          })
+          .width('100%').height('100%')
+          .barMode(BarMode.Scrollable)
 
-        // 日志弹层（底部半模态）的承载点：1x1 占位 Stack，
-        // 避免与上面的 helpSheet、下面的 fieldSheet 挤在同一个组件上（一个组件只能绑一个半模态）。
-        // 日志**详情**不再是半模态：上游 LogDetailSheet.kt:23 是 AppAlertDialog（居中对话框），
-        // 已改由 openCustomDialog 承载（见 openLogDetailDialog）。
-        Stack() {
+          // 右下保存 FAB：上游 AppFloatingActionButton(onClick = onIntent(Save))。
+          AppFab({
+            icon: 'profileSave',
+            fabAccessibilityText: '保存',
+            onFabClick: () => { this.dispatch(bookSourceEditIntentSave()); }
+          })
+          .margin({ right: 16, bottom: 16 })
+
+          // 变量 sheet 的承载点：ArkUI 一个组件只能绑一个半模态，故各自占一个 1×1 占位节点。
+          Stack() {
+          }
+          .width(1).height(1)
+          .bindSheet(this.activeSheetKind === 'Variable', this.VariableSheetBuilder(), {
+            backgroundColor: this.themeColorSurfaceTertiary,
+            height: SheetSize.FIT_CONTENT,
+            showClose: false,
+            // 上游 AppModalBottomSheet 点遮罩即 onDismissRequest；enableOutsideInteractive=true
+            // 会把点击透传给底层页面且不关闭，与上游不一致，故一律用默认 false。
+            onDisappear: () => { this.dispatch(bookSourceEditIntentDismissSheet()); }
+          })
         }
-        .width(1).height(1)
-        .bindSheet($$this.logSheetVisible, this.LogSheetBuilder(), {
+        .layoutWeight(1)
+        // 帮助 sheet 挂内层 Stack（上游 MarkdownSheet 走 AppModalBottomSheet）。
+        .bindSheet(this.activeSheetKind === 'Help', this.HelpSheetBuilder(), {
           backgroundColor: this.themeColorSurfaceTertiary,
           height: SheetSize.FIT_CONTENT,
-          // 上游 AppLogSheet 走 AppModalBottomSheet，M3 分支无右上关闭按钮。
+          // 上游 AppModalBottomSheet 的 M3 分支只画 DragHandle、无右上关闭按钮。
           showClose: false,
-          enableOutsideInteractive: true
+          onDisappear: () => { this.dispatch(bookSourceEditIntentDismissSheet()); }
         })
       }
-      .layoutWeight(1)
-      // ArkUI 一个组件只能绑定一个半模态：原先 fieldSheet 与 helpSheet 都挂在最外层 Column 上，
-      // 后一个会覆盖前一个，导致两个 sheet 都弹不出来（表现为点字段卡片、点「帮助」全无反应）。
-      // 这里把 helpSheet 移到内层 Stack，两个 sheet 各归一个组件。
-      .bindSheet($$this.helpSheetVisible, this.HelpSheetBuilder(), {
+      .width('100%').height('100%')
+      .backgroundColor(this.themeAppBackground.length > 0 ? this.themeAppBackground : this.themeColorSurfacePrimary)
+      // 字段 sheet 挂最外层 Column。上游 SourceEditFieldSheet 同样去掉了「取消/确认」按钮，
+      // 因此必须保留遮罩可点，否则 sheet 打开后无关闭途径。
+      .bindSheet(this.editingFieldPath.length > 0, this.FieldSheetBuilder(), {
         backgroundColor: this.themeColorSurfaceTertiary,
         height: SheetSize.FIT_CONTENT,
-        // 上游 MarkdownSheet 走 AppModalBottomSheet，M3 分支（AppModalBottomSheet.kt:145-153）
-        // 只画 DragHandle、无右上关闭按钮；bindSheet 的 showClose 默认 true 会多画一个 ×。
         showClose: false,
-        enableOutsideInteractive: true
+        // 上游 SourceEditFieldSheet 无「取消/确认」按钮，唯一关闭途径是点遮罩，
+        // 因此这里必须让遮罩吃掉点击（enableOutsideInteractive=false 即默认行为）。
+        onDisappear: () => { this.editingFieldPath = ''; }
       })
+
+      // 日志 sheet：上游 AppLogSheet 内部就是 AppModalBottomSheet（标题 + 清空按钮 + 列表），
+      // 本地公共组件只画内容，所以外面必须用 bindSheet 补齐半模态外壳与遮罩。
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.activeSheetKind === 'Log', this.LogSheetBuilder(), {
+        backgroundColor: this.themeColorSurfaceTertiary,
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        onDisappear: () => { this.dispatch(bookSourceEditIntentDismissSheet()); }
+      })
+
+      // 未保存退出确认：上游 AppAlertDialog(show = activeDialog == ConfirmDiscard)，
+      // 确认「是」= DismissDialog（留在页面），「否」= DiscardChanges（放弃并退出）。
+      if (this.confirmDiscardVisible) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%').height('100%')
+            .backgroundColor('#52000000')
+            .onClick(() => { this.dispatch(bookSourceEditIntentDismissDialog()); })
+          AppAlertDialog({
+            title: '退出',
+            text: '尚未保存，是否继续编辑',
+            confirmText: '是',
+            dismissText: '否',
+            onConfirm: () => { this.dispatch(bookSourceEditIntentDismissDialog()); },
+            onDismiss: () => { this.dispatch(bookSourceEditIntentDiscardChanges()); }
+          })
+        }.width('100%').height('100%')
+      }
     }
     .width('100%').height('100%')
-    .backgroundColor(this.themeAppBackground.length > 0 ? this.themeAppBackground : this.themeColorSurfacePrimary)
-    // 上游 AppModalBottomSheet 默认 enableOutsideInteractive=true、sheetGesturesEnabled=true：
-    // 点遮罩或下滑都能关闭。字段 sheet 按上游去掉了「取消/确认」按钮（SourceEditFieldSheet.kt:220-252），
-    // 因此这里必须保留遮罩可点，否则 sheet 打开后无任何关闭途径，整页看起来无法交互。
-    .bindSheet($$this.fieldSheetVisible, this.FieldSheetBuilder(), {
-      backgroundColor: this.themeColorSurfaceTertiary,
-      height: SheetSize.FIT_CONTENT,
-      // 同上：上游 AppModalBottomSheet 的 M3 分支没有右上关闭按钮。
-      showClose: false,
-      enableOutsideInteractive: true
-    })
   }
 
   /**
@@ -720,12 +765,12 @@ export struct BookSourceEditPage {
     Column() {
       Text(label)
         .fontSize(LABEL_LARGE)
-        .fontWeight(this.activeTab === index ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.activeTab === index ? this.themeColorAccent : this.themeColorTextSecondary)
+        .fontWeight(this.selectedTabIndex() === index ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.selectedTabIndex() === index ? this.themeColorAccent : this.themeColorTextSecondary)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.Center)
       Row()
-        .width(this.activeTab === index ? 24 : 0)
+        .width(this.selectedTabIndex() === index ? 24 : 0)
         .height(3)
         .borderRadius(2)
         .backgroundColor(this.themeColorAccent)
@@ -739,53 +784,57 @@ export struct BookSourceEditPage {
   /**
    * 字段编辑 sheet：对齐上游 SourceEditFieldSheet（:220-252）——
    * 单一 AppTextField（minLines4/maxLines24），按字段 label 作标题，实时回写、无确认/取消按钮。
-   * 本地用 TextArea 承载多行，constraintSize 近似 minLines/maxLines 的动态高度；
-   * onChange 直接 writePath（上游 onValueChange 实时回写），关闭即完成。
+   * onChange 直接发 UpdateField（上游 onValueChange 实时回写），关闭即完成。
    */
   @Builder FieldSheetBuilder() {
     Column() {
-      Text(this.editingFieldLabel).fontSize(TITLE_LARGE).fontColor(this.themeColorTextPrimary)
+      Text(this.editingFieldLabel()).fontSize(TITLE_LARGE).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 20, right: 20, top: 16, bottom: 8 })
-      TextArea({ placeholder: this.editingFieldLabel, text: this.editingFieldDraft })
+      TextArea({ placeholder: this.editingFieldLabel(), text: this.editingFieldValue() })
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
         .constraintSize({ minHeight: 96, maxHeight: 320 })
         .margin({ left: 20, right: 20, bottom: 20 })
         .onChange((value: string) => {
-          this.editingFieldDraft = value;
-          this.writePath(this.editingFieldPath, value);
+          this.dispatch(bookSourceEditIntentUpdateField(this.editingFieldPath, value));
         })
     }
     .width('100%').backgroundColor(this.themeColorSurfacePrimary)
   }
 
-  /** P9 源变量编辑面板：直接改 sourceJson 的 variable 键，保存时随整条写回。 */
-  @Builder VariablePanelBuilder() {
-    if (this.variablePanelVisible) {
-      Column() {
+  /**
+   * 源变量编辑面板：对齐上游 VariableEditorSheet（标题 + 右上保存 + variable 输入框 + 变量说明）。
+   * 值的读写走容器 `CacheManager.getVariable/putVariable`，不再写进书源 JSON 的 variable 键。
+   */
+  @Builder VariableSheetBuilder() {
+    Column() {
+      Row() {
+        Text(this.variableTitle).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).layoutWeight(1)
         Row() {
-          Text('设置源变量').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-          Blank()
-          Text('关闭').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
-            .onClick(() => { this.variablePanelVisible = false; })
-        }.width('100%').padding({ left: 20, right: 20, top: 16, bottom: 8 })
-        Text('变量名=值，每行一个。供书源 JS 通过 source.getVariable 读取。')
-          .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).padding({ left: 20, right: 20, bottom: 8 })
-        TextArea({ placeholder: 'key=value', text: this.variableDraft })
-          .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
-          .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8).height(160)
-          .margin({ left: 20, right: 20 })
-          .onChange((value: string) => { this.variableDraft = value; })
-        Button('保存变量').width('calc(100% - 40vp)').margin({ left: 20, right: 20, top: 12, bottom: 20 })
-          .onClick(() => {
-            this.writePath('variable', this.variableDraft);
-            this.variablePanelVisible = false;
-            this.onUnavailableAction('源变量已写入，点「保存」生效');
-          })
-      }
-      .width('100%').backgroundColor(this.themeColorSurfacePrimary)
-      .padding({ bottom: 16 })
-    }
+          AppGlyph({ name: 'profileCheck', glyphSize: 16, tint: this.themeColorAccent })
+        }
+        .width(40).height(40).borderRadius(20)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityText('保存')
+        .onClick(() => { this.dispatch(bookSourceEditIntentSaveVariable()); })
+      }.width('100%').padding({ bottom: 12 })
+      Text('variable').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+        .width('100%').padding({ bottom: 6 })
+      TextArea({ text: this.variableValue, placeholder: '' })
+        .width('100%').constraintSize({ minHeight: 96, maxHeight: 200 })
+        .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
+        .onChange((value: string) => { this.dispatch(bookSourceEditIntentUpdateVariable(value)); })
+      Text('变量说明').fontSize(LABEL_MEDIUM).fontWeight(FontWeight.Medium)
+        .fontColor(this.themeColorTextSecondary).width('100%')
+        .padding({ top: 16, bottom: 6 })
+      Scroll() {
+        Text(this.variableComment).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
+          .width('100%').textAlign(TextAlign.Start)
+          .copyOption(CopyOptions.LocalDevice)
+      }.width('100%').constraintSize({ maxHeight: 200 })
+    }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 16 })
   }
 
   /** 下拉菜单面板：Reuse UiMenuPanel（对齐 RoundDropdownMenu 的两层卡片结构）。 */
@@ -829,139 +878,38 @@ export struct BookSourceEditPage {
   }
 
   /**
-   * 日志弹层：对齐上游 ui/widget/components/log/AppLogSheet.kt:47-76。
-   * 标题 log「日志」+ endAction MediumTonalButton(DeleteSweep, contentDescription=clear「清除」)；
-   * 空态 EmptyMessage(message=no_logs「暂无日志」)；列表项 = 时间(labelMedium/outline) + 内容(bodyMedium/onSurface, maxLines 2)。
+   * 日志弹层内容：复用公共组件 `AppLogSheet`（标题 + 清空 + 空态 + 列表 + 详情浮层），
+   * 与书架页、书架管理页、阅读页同一个组件（上游也是公共 AppLogSheet）。
    */
   @Builder LogSheetBuilder() {
-    Column() {
-      Stack() {
-        Text('日志')
-          .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-          .maxLines(1).width('100%').textAlign(TextAlign.Center)
-          .padding({ left: 56, right: 56 })
-        Row() {
-          // 上游 AppLogSheet.kt:52 的 endAction 用 `Icons.Default.DeleteSweep`。
-          AppGlyph({ name: 'deleteSweep', glyphSize: 22, tint: this.themeColorAccent })
-        }
-        .width(40).height(40)
-        .borderRadius(20)
-        .justifyContent(FlexAlign.Center)
-        .position({ x: '100%', y: 0 })
-        .markAnchor({ x: 40, y: 0 })
-        .accessibilityText('清除')
-        .onClick(() => {
-          AppLog.clear();
-          this.logLines = [];
-        })
-      }
-      .width('100%').height(40).margin({ bottom: 16 })
-      if (this.logLines.length === 0) {
-        // 上游 :62-63 EmptyMessage(fillMaxWidth, message=no_logs)。
-        Text('暂无日志')
-          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-          .width('100%').textAlign(TextAlign.Center)
-          .padding({ top: 24, bottom: 24 })
-      } else {
-        List() {
-          ForEach(this.logLines, (entry: AppLogEntry) => {
-            ListItem() {
-              Column() {
-                // 上游 AppLogSheet.kt:121-127：时间行 labelMedium/outline、正文 bodyMedium/onSurface。
-                Text(AppLog.formatTime(entry.timestamp))
-                  .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-                  .maxLines(1).width('100%')
-                Text(entry.content())
-                  .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
-                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%').margin({ top: 4 })
-              }
-              .width('100%')
-              .alignItems(HorizontalAlign.Start)
-              .padding(16)
-              .onClick(() => { this.openLogDetailDialog(entry.content()); })
-            }
-          }, (entry: AppLogEntry) => `${entry.timestamp}:${entry.message.length}`)
-        }
-        .width('100%')
-        // 上游 LazyColumn contentPadding bottom 16。
-        .contentEndOffset(16)
-        .constraintSize({ maxHeight: '60%' })
-        .scrollBar(BarState.Auto)
-      }
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, bottom: 16 })
-    .backgroundColor(this.themeColorSurfaceTertiary)
-    .borderRadius({ topLeft: 28, topRight: 28 })
+    AppLogSheet({
+      show: true,
+      onDismissRequest: () => { this.dispatch(bookSourceEditIntentDismissSheet()); }
+    })
   }
 
-  /**
-   * 日志详情：上游 LogDetailSheet.kt:23-43 是 **AppAlertDialog**（居中对话框），不是底部半模态：
-   * `AppAlertDialog(show, onDismissRequest, title = "Log", content = { SelectionContainer {
-   *   Column(heightIn(max = 400.dp).verticalScroll(...)) { AppText(content, bodySmall) } } },
-   *   confirmText = stringResource(android.R.string.ok), onConfirm = onDismissRequest)`。
-   * AppAlertDialog 的 M3 分支（AppAlertDialog.kt:100-151）= Material3 AlertDialog：
-   * containerColor=surfaceContainer、titleContentColor=onSurface、textContentColor=onSurfaceVariant、
-   * 确认按钮 PrimaryButton(filled, labelLarge)。
-   * 这里用 openCustomDialog 承载，容器/标题/按钮重排成 M3 Dialog 形态（与 PromptDialogContent 同口径）。
-   */
-  @Builder LogDetailBuilder() {
-    Column() {
-      // M3 AlertDialog 标题：headlineSmall 档，左对齐、与内容间距 16。
-      Text('Log')
-        .fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
-        .maxLines(1).width('100%').textAlign(TextAlign.Start)
-      // M3 AlertDialog 的 text 区：textContentColor=onSurfaceVariant、正文 bodySmall、
-      // 最高 400dp（LogDetailSheet.kt:29-37）。这里直接给 Text 限高而不是包 Scroll：
-      // Column 内的 Scroll 没有确定高度，内容撑不起时高度塌成 0，正文会整段消失。
-      Text(this.logDetail)
-        .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
-        .width('100%').copyOption(CopyOptions.LocalDevice)
-        .constraintSize({ maxHeight: 400 })
-        .margin({ top: 16 })
-      // 确认按钮：M3 AlertDialog 的 confirmButton = PrimaryButton（filled，文字 labelLarge）。
-      Row() {
-        Button('确定')
+  /** 剪贴板读取授权对话框内容（`PasteButton` 是唯一能拿到授权的入口）。 */
+  @Builder PasteAuthContent() {
+    Column({ space: 16 }) {
+      Text('读取剪贴板需要一次授权')
+        .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Row({ space: 12 }) {
+        Button('取消')
           .type(ButtonType.Normal)
-          .height(40)
-          .fontSize(LABEL_LARGE)
-          .fontColor(this.themeColorOnPrimary)
-          .backgroundColor(this.themeColorAccent)
-          .borderRadius(20)
-          .onClick(() => { this.closeLogDetailDialog(); })
-      }
-      .width('100%').justifyContent(FlexAlign.End).margin({ top: 24 })
+          .width(120).height(40).borderRadius(20)
+          .backgroundColor(Color.Transparent)
+          .border({ width: 1.5, color: this.themeColorAccent })
+          .fontColor(this.themeColorAccent).fontSize(LABEL_LARGE)
+          .onClick(() => { this.closePasteAuthDialog(); })
+        PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
+          .width(120).height(40)
+          .onClick(async (_event: ClickEvent, result: PasteButtonOnClickResult) => {
+            await this.pasteFromClipboard(result);
+          })
+      }.width('100%')
     }
-    // M3 AlertDialog：minWidth 280vp、padding 24、圆角 28、底色 surfaceContainer。
-    .width(312)
-    .padding(24)
-    .backgroundColor(this.themeColorSurfaceTertiary)
+    .width(312).padding(24)
+    .backgroundColor(this.themeColorSurfacePrimary)
     .borderRadius(28)
-  }
-
-  /** 打开日志详情对话框（居中，对齐上游 AppAlertDialog）。 */
-  private openLogDetailDialog(line: string): void {
-    this.logDetail = line;
-    this.logDetailBuilder = (): void => { this.LogDetailBuilder(); };
-    this.getUIContext().getPromptAction().openCustomDialog({
-      builder: this.logDetailBuilder,
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      onWillDismiss: () => { this.logDetailDialogId = -1; this.logDetail = ''; }
-    }).then((dialogId: number) => {
-      this.logDetailDialogId = dialogId;
-    }).catch((error: Error) => {
-      console.warn('打开日志详情对话框失败:', error);
-    });
-  }
-
-  /** 关闭日志详情对话框；重复关闭是安全调用。 */
-  private closeLogDetailDialog(): void {
-    if (this.logDetailDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.logDetailDialogId);
-      this.logDetailDialogId = -1;
-    }
-    this.logDetail = '';
   }
 }

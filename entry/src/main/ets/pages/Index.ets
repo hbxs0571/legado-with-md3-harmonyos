@@ -674,6 +674,11 @@ struct Index {
   @State replaceRuleSeedScopeTitle: boolean = false;
   /** P5 当前正在编辑的书源；为空表示新建。 */
   @State editingBookSource: BookSource | undefined = undefined;
+  /**
+   * 书源编辑页的系统返回键请求计数：宿主无法直接调页面方法，+1 通知页面派发 RequestBack，
+   * 由容器判断 dirty 决定弹「退出」确认还是直接回列表（上游 `BookSourceEditViewModel:RequestBack`）。
+   */
+  @State bookSourceEditBackRevision: number = 0;
   /** 替换规则列表的排序模式，与 Repository 中的持久化值保持同步。 */
   @State replaceRuleSortMode: string = 'asc';
   @State readerReplaceEnabled: boolean = true;
@@ -14166,36 +14171,6 @@ private canWriteInto(dir: string): boolean {
     this.profileSubpage = ProfileRoute.BOOK_SOURCE_EDIT;
   }
 
-  /**
-   * P5 保存书源：整条替换/新增，整表写回仓储。
-   * exitAfter 对齐上游 BookSourceEditViewModel.kt:67-99：FAB 的 Save 保存后退出编辑页（Finish），
-   * 溢出菜单里的 SaveAndLogin/Search/Debug/Variable 只保存、留在编辑页再执行动作。
-   */
-  private async saveBookSource(source: BookSource, exitAfter: boolean = true): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问本地书源存储');
-      return;
-    }
-    const all = appContainer().bookSource.getAll();
-    const idx = all.findIndex((item: BookSource) => item.bookSourceUrl === source.bookSourceUrl);
-    if (idx >= 0) {
-      all[idx] = source;
-    } else {
-      all.push(source);
-    }
-    try {
-      await appContainer().bookSource.save(context, all);
-      this.showUnavailableAction(`已保存书源「${source.bookSourceName || source.bookSourceUrl}」`);
-      if (exitAfter) {
-        this.editingBookSource = undefined;
-        this.profileSubpage = ProfileRoute.BOOK_SOURCE_MANAGE;
-      }
-    } catch (error) {
-      this.showUnavailableAction('书源保存失败：' + (error instanceof Error ? error.message : String(error)));
-    }
-  }
-
   private openReaderSearch(initialQuery: string = ''): void {
     this.readerSearchQuery = initialQuery;
     this.route = AppRoute.READER_SEARCH;
@@ -16896,6 +16871,12 @@ private canWriteInto(dir: string): boolean {
       return true;
     }
     if (this.route === AppRoute.PROFILE_SUBPAGE) {
+      if (this.profileSubpage === ProfileRoute.BOOK_SOURCE_EDIT) {
+        // 编辑页有未保存改动时要先确认（上游 `RequestBack`：dirty 则弹 ConfirmDiscard）。
+        // 页面自己是 @Entry struct、由本页挂载，onBackPress 不生效，只能由宿主转发。
+        this.bookSourceEditBackRevision++;
+        return true;
+      }
       if (this.profileSubpage === ProfileRoute.REPLACE_RULE_EDIT) {
         this.editingReplaceRule = undefined;
         this.replaceRuleSeed = '';
@@ -17920,12 +17901,12 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.BOOK_SOURCE_EDIT) {
           BookSourceEditPage({
             editingSource: this.editingBookSource,
+            backRequestRevision: this.bookSourceEditBackRevision,
             onBack: () => {
               this.editingBookSource = undefined;
               this.profileSubpage = ProfileRoute.BOOK_SOURCE_MANAGE;
             },
-            onSaveSource: (source: BookSource, exitAfter: boolean) => this.saveBookSource(source, exitAfter),
-            onOpenSourceSearch: (keyword: string, sourceUrl: string) => this.openSourceSearch(keyword, sourceUrl),
+            onOpenSearchScope: (scopeRaw: string) => this.openScopedSearch(scopeRaw),
             onOpenSourceLogin: (sourceUrl: string) => this.openSourceLogin(sourceUrl),
             onClearSourceCookie: (sourceUrl: string) => this.clearSourceCookie(sourceUrl),
             onOpenSourceDebug: (sourceUrl: string) => this.openSourceDebug(sourceUrl),
