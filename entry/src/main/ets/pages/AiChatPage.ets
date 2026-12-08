@@ -3,12 +3,15 @@
  * + `AiGeneratedMessageContent.kt`（411 行）+ `AiThinkingCard.kt`（211 行）
  * + `AiChatMessageParts.kt`（57 行）+ `ui/ai/AiReasoningModeButton.kt`（87 行）。
  *
+ * 本页为容器驱动：业务逻辑全部在 `viewmodel/AiChatViewModel.ets`，页面只保留纯 UI 状态
+ * （草稿、抽屉开合、搜索词、待删除会话、错误详情、思考弹层、是否贴底）。
+ *
  * 结构对照：
  * - 顶栏：上游 `AiChatScreen.kt:120-180` 是「返回钮 + 标题胶囊（会话标题 + 模型名）+ 菜单 + 新建」，
  *   本地沿用同一排布，标题胶囊用 `themeColorSurfaceSecondary` 圆角 20。
  * - 消息列表：上游 `LazyColumn(spacedBy(12.dp))`，本地 `List` + `space: 12`。
  * - 消息气泡：上游用户消息靠右 `fillMaxWidth(0.86f)` + secondaryContainer；
- *   助手消息整宽、带 `assistantLabel` 小标题。本地按此实现。
+ *   助手消息整宽、带 `assistantLabel` 小标题（为空时不显示）。本地按此实现。
  * - 思考/工具卡：上游 `AiThinkingCard` 是「统一卡片」，连续 Reasoning/Tool 合并成一个块
  *   （`AiChatMessageParts.kt:groupMessageParts`）；本地用 `aiGroupMessageParts` 分组后同构渲染。
  * - 待确认工具卡：上游 `PendingToolConfirmationCard`（`AiChatScreen.kt:595-643`），
@@ -16,55 +19,37 @@
  * - 阅读上下文条：上游 `ReadingContextBar`（`:851-918`），本地同构。
  * - 输入区：上游 `ChatInputBar`（`:919-1016`）= 思考模式钮 + 输入框 + 发送/停止。
  * - 历史抽屉：上游 `ModalNavigationDrawer` + `RecentChatsDrawer`（`:644-778`）；
- *   本地没有 drawer 组件，用左侧 82% 宽浮层 + 遮罩实现（与上游同为「从左侧滑出」）。
+ *   本地没有 drawer 组件，用左侧 82% 宽浮层 + 遮罩实现（与上游同为「从左侧滑出」），
+ *   长按行弹「删除对话」确认框（上游 `conversationToDelete` + `AppAlertDialog`）。
  *
- * 平台差异（三处，逐条说明）：
+ * 平台差异（四处，逐条说明）：
  * 1. 上游 `AiChatViewModel` 用 Room Flow 订阅数据库变更（`observeConversations`/`observeMessages`）；
- *    本地 relationalStore 没有变更订阅，改为「每次写入后主动重载」。
- * 2. 上游用 `Job.cancel()` 中断流式生成；本地无协程取消，改用自增 `runToken`：
+ *    本地 relationalStore 没有变更订阅，改为「每次写入后主动重载」（容器内 `reloadAll` 系列）。
+ * 2. 上游用 `Job.cancel()` 中断流式生成；本地无协程取消，容器改用自增 `runToken`：
  *    每轮 async 循环开头比对 token，不一致就直接 return（等价于取消）。
  * 3. 上游 `AiReasoningModeButton` 用 `AppModalBottomSheet` 承载滑杆；本地用 `bindSheet`。
+ * 4. 上游 effect 走 Snackbar（`showSnackbar(message, actionLabel = R.string.details)`，点「详情」才弹
+ *    `error_details` 框）；本地没有 Snackbar 组件，改为 toast 提示 + 直接弹错误详情框（等价于把
+ *    snackbar 与「详情」两步并成一步），文案仍取上游 `ShowMessage` 的原文。
  */
 import { common } from '@kit.AbilityKit';
-import { AiChatRepository } from '../data/AiChatRepository';
-import { AiRepository } from '../data/AiRepository';
-import { AiChatGenerationUseCase, AiReadingContext } from '../domain/usecase/AiChatGenerationUseCase';
-import { AiTextGateway, aiTextGateway } from '../ai/AiTextGateway';
-import { ToolTraceBuilder } from '../ai/ToolTraceBuilder';
-import { AiProfileRepository, AiTaskPresetConfig } from '../ai/AiProfileRepository';
 import {
   AiChatBookResultUi,
   AiChatConversationUi,
   AiChatMessageUi,
   AiMessagePartBlock,
+  AiReadingContext,
   AiThinkingStep,
   AiToolConfirmationUi,
   aiContentBlocks,
-  aiConversationUi,
   aiFormatRelativeTime,
   aiGroupMessageParts,
-  aiMessageUi,
   aiReasoningSteps,
   aiThinkingSteps,
-  aiToolSteps,
-  aiWithDisplayParts
+  aiToolSteps
 } from '../model/AiChatModels';
+import { AiPartText, AI_PART_BOOK_RESULT, AI_PART_TEXT } from '../model/AiMessageParts';
 import {
-  AiMessagePart,
-  AiPartText,
-  AiPartTool,
-  aiPartText,
-  aiPartTool,
-  aiTextContent,
-  decodeAiMessageParts,
-  AI_APPROVAL_DENIED,
-  AI_PART_TEXT,
-  AI_PART_BOOK_RESULT
-} from '../model/AiMessageParts';
-import { AiChatConversation, AiChatMessage, AiToolCall } from '../model/AiAssistant';
-import {
-  AiGenerateRequest,
-  AiStreamEvent,
   AI_REASONING_AUTO,
   AI_REASONING_LOW,
   AI_REASONING_MEDIUM,
@@ -73,14 +58,26 @@ import {
   AI_REASONING_MAX,
   AI_REASONING_OFF,
   AI_ROLE_ASSISTANT,
-  AI_ROLE_USER,
-  AI_STREAM_CONTENT,
-  AI_STREAM_REASONING,
-  AI_STREAM_TOOL_CALL_DELTA,
-  AI_TASK_CHAT,
-  AI_TASK_TRANSLATE_CHAPTER,
-  aiReasoningFromStorage
+  AI_ROLE_USER
 } from '../model/AiGeneration';
+import {
+  AiChatEffect,
+  AiChatIntent,
+  AiChatUiState,
+  aiChatIntentDeleteConversation,
+  aiChatIntentNewConversation,
+  aiChatIntentRegenerateMessage,
+  aiChatIntentRejectPendingTool,
+  aiChatIntentConfirmPendingTool,
+  aiChatIntentSelectConversation,
+  aiChatIntentSendMessage,
+  aiChatIntentSetReadingContext,
+  aiChatIntentStopGenerating,
+  aiChatIntentSwitchBranch,
+  aiChatIntentUpdateReasoningLevel,
+  emptyAiChatUiState
+} from '../domain/contract/AiChatContract';
+import { AiChatViewModel } from '../viewmodel/AiChatViewModel';
 import {
   BODY_LARGE,
   BODY_MEDIUM,
@@ -94,23 +91,20 @@ import {
 import { MarkdownIntro } from '../components/MarkdownIntro';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
-import { appContainer } from '../di/AppContainer';
 
 /** 历史抽屉宽度占屏比，上游 `ModalDrawerSheet(width = 280.dp)`。 */
 const CHAT_DRAWER_WIDTH_RATIO: number = 0.82;
 /** 用户气泡最大宽度占屏比，上游 `fillMaxWidth(0.86f)`。 */
 const CHAT_USER_BUBBLE_RATIO: number = 0.86;
-/** 待确认工具描述的最大长度，上游 `toolTrace.toString().take(2000)`。 */
-const CHAT_CONFIRM_DESCRIPTION_LIMIT: number = 2000;
-/** 拒绝执行工具时的固定说明，逐字照抄上游 `AiChatViewModel.kt:rejectPendingTool`。 */
-const CHAT_TOOL_REJECTED_TEXT: string = '工具调用已被你拒绝，我不会执行这些操作。还需要我继续帮你做什么？';
-/** 被拒绝工具的结果占位，逐字照抄上游。 */
-const CHAT_TOOL_DENIED_OUTPUT: string = '用户拒绝执行此工具调用。';
-/** 生成失败时的前缀，逐字照抄上游 `"请求失败：$failureMessage"`。 */
-const CHAT_FAILURE_PREFIX: string = '请求失败：';
+/** 流式占位消息 id，与容器 `CHAT_STREAMING_ID` 一致（用于「思考中」与省略号判定）。 */
+const CHAT_STREAMING_ID: string = 'streaming_temp';
+/** 会话标题兜底，上游 `R.string.ai_chat`。 */
+const CHAT_TITLE_FALLBACK: string = 'AI 对话';
+/** 模型名兜底，上游 `R.string.ai_select_model`（「选择模型」）。 */
+const CHAT_MODEL_FALLBACK: string = '选择模型';
 /** 思考模式七档文案，对应上游 `AiReasoningModeButton.kt:label()` 与 `strings.xml:2374-2375`。 */
 const CHAT_REASONING_LABELS: string[] = ['关闭', '自动', '轻度', '中', '高', '极高', '最高'];
-/** 七档档位名，顺序与上游 `AiReasoningLevel.entries` 一致（`model/AiGeneration.ets` 的 `AI_REASONING_LEVELS` 是模块私有，不能 import）。 */
+/** 七档档位名，顺序与上游 `AiReasoningLevel.entries` 一致。 */
 const CHAT_REASONING_LEVELS: string[] = [AI_REASONING_OFF, AI_REASONING_AUTO, AI_REASONING_LOW,
   AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX];
 
@@ -134,23 +128,6 @@ function reasoningLabelOf(level: string): string {
   return label === undefined ? '自动' : label;
 }
 
-/**
- * 上游 `AiChatViewModel.kt` 的 `PendingToolRun`：工具调用需要用户确认时，
- * 把「已经攒到的正文/思考/轨迹」和「待执行的调用」一起存起来，等确认后继续。
- */
-class PendingToolRun {
-  conversationId: string = '';
-  assistantTextStart: number = 0;
-  round: number = 0;
-  parentMessageId: string = '';
-  fullText: string = '';
-  fullReasoning: string = '';
-  toolCalls: AiToolCall[] = [];
-  trace: ToolTraceBuilder = new ToolTraceBuilder();
-  /** 挂起时的请求体：确认后要拿它去执行工具并继续下一轮。 */
-  request: AiGenerateRequest | undefined = undefined;
-}
-
 @Component
 export struct AiChatPage {
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
@@ -168,61 +145,86 @@ export struct AiChatPage {
   /** 点书卡时打开书详情，对应上游 `onOpenBookInfo`；Index 未传时静默忽略。 */
   onOpenBookInfo: (bookUrl: string) => void = (_bookUrl: string) => {};
   /** 从阅读页进入时带上当前书与章节，对应上游 `AiChatRouteScreen(readingContext)`。 */
-  @Prop readingBookUrl: string = '';
+  @Prop @Watch('onReadingContextChanged') readingBookUrl: string = '';
   @Prop readingBookName: string = '';
   @Prop readingBookAuthor: string = '';
   @Prop readingChapterIndex: number = -1;
-  @Prop readingChapterTitle: string = '';
+  @Prop @Watch('onReadingContextChanged') readingChapterTitle: string = '';
 
-  @State private conversations: AiChatConversationUi[] = [];
-  @State private messages: AiChatMessageUi[] = [];
-  @State private currentConversationId: string = '';
-  @State private reasoningLevel: string = AI_REASONING_AUTO;
-  @State private isSending: boolean = false;
-  @State private streamingMessage: AiChatMessageUi | undefined = undefined;
-  @State private pendingConfirmation: AiToolConfirmationUi | undefined = undefined;
-  @State private readingContext: AiReadingContext | undefined = undefined;
+  /** 容器状态：会话、消息、流式消息、待确认工具、思考档位、阅读上下文、发送中。 */
+  @State private uiState: AiChatUiState = emptyAiChatUiState();
+
+  /** 以下为纯 UI 状态，不进容器。 */
   @State private draft: string = '';
   @State private historyVisible: boolean = false;
   @State private searchKeyword: string = '';
   @State private conversationToDelete: string = '';
   @State private errorDialogMessage: string = '';
   @State private showReasoningSheet: boolean = false;
-  @State private currentProviderName: string = '';
-  @State private currentModelName: string = '';
   @State private atBottom: boolean = true;
 
-  /** 上游 `lastMessages`：用于「首轮才起标题」的判定。 */
-  private rawMessages: AiChatMessage[] = [];
-  /** 上游 `pendingToolRun`。 */
-  private pendingToolRun: PendingToolRun | undefined = undefined;
-  /** 流式生成期间的累积正文与思考（避免每帧都从 state 里取）。 */
-  private fullText: string = '';
-  private fullReasoning: string = '';
-  /** 上游 `thinkingStartTime`：第一个正文 delta 到来时冻结思考耗时。 */
-  private thinkingStartTime: number = 0;
-  /** 取消令牌：每次发送/停止都自增，异步循环比对不一致即退出。 */
-  private runToken: number = 0;
+  private model: AiChatViewModel | undefined = undefined;
   private listScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    this.buildReadingContext();
-    this.reloadAll();
+    this.bindModel();
   }
 
+  aboutToDisappear(): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.dispose();
+    }
+    this.model = undefined;
+  }
+
+  /** 页面重新可见时重载（上游靠 Room Flow 自动刷新，本地无订阅，见文件头差异 1）。 */
   onPageShow(): void {
-    this.reloadAll();
+    const model = this.model;
+    if (model !== undefined) {
+      model.refresh();
+    }
   }
 
-  private getContext(): common.UIAbilityContext {
-    return this.getUIContext().getHostContext() as common.UIAbilityContext;
+  /** 上游 `LaunchedEffect(readingContext) { onIntent(SetReadingContext(...)) }`。 */
+  private onReadingContextChanged(): void {
+    this.dispatch(aiChatIntentSetReadingContext(this.buildReadingContext()));
   }
 
-  /** 由 `@Prop` 拼出上游 `AiReadingContext`；书名为空时视为「没有阅读上下文」。 */
-  private buildReadingContext(): void {
-    if (this.readingBookUrl.length === 0 && this.readingBookName.length === 0) {
-      this.readingContext = undefined;
+  private bindModel(): void {
+    const model = new AiChatViewModel();
+    model.bindStateSink((state: AiChatUiState): void => this.applyUiState(state));
+    model.bindEffectSink((effect: AiChatEffect): void => this.handleEffect(effect));
+    this.model = model;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    model.initialize(context);
+    model.onIntent(aiChatIntentSetReadingContext(this.buildReadingContext()));
+  }
+
+  private applyUiState(state: AiChatUiState): void {
+    this.uiState = state;
+  }
+
+  private handleEffect(effect: AiChatEffect): void {
+    if (effect.kind === 'ShowMessage') {
+      // 本地无 Snackbar：toast 提示 + 错误详情框（上游是 snackbar + 点「详情」才弹框）。
+      this.onUnavailableAction(effect.message);
+      this.errorDialogMessage = effect.message;
+    }
+  }
+
+  private dispatch(intent: AiChatIntent): void {
+    const model = this.model;
+    if (model === undefined) {
       return;
+    }
+    model.onIntent(intent);
+  }
+
+  /** 由 `@Prop` 拼出上游 `AiReadingContext`；书名与书址都为空时视为「没有阅读上下文」。 */
+  private buildReadingContext(): AiReadingContext | undefined {
+    if (this.readingBookUrl.length === 0 && this.readingBookName.length === 0) {
+      return undefined;
     }
     const context: AiReadingContext = {
       bookUrl: this.readingBookUrl,
@@ -231,647 +233,19 @@ export struct AiChatPage {
       chapterIndex: this.readingChapterIndex >= 0 ? this.readingChapterIndex : undefined,
       chapterTitle: this.readingChapterTitle
     };
-    this.readingContext = context;
+    return context;
   }
 
-  /** 重载会话列表 + 当前会话消息 + 模型名（上游 `observeConversations`/`observeCurrentMessages` 的一次性版本）。 */
-  private async reloadAll(): Promise<void> {
-    const context = this.getContext();
-    await this.reloadModelName(context);
-    const rows = await appContainer().aiChat.loadConversations(context);
-    const mapped: AiChatConversationUi[] = [];
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row === undefined) {
-        continue;
-      }
-      mapped.push(aiConversationUi(row, row.id === this.currentConversationId,
-        this.currentProviderName, this.currentModelName));
-    }
-    this.conversations = mapped;
-    if (this.currentConversationId.length === 0) {
-      if (rows.length > 0) {
-        const first = rows[0];
-        if (first !== undefined) {
-          await this.selectConversation(first.id);
-          return;
-        }
-      }
-      await this.createConversation();
-      return;
-    }
-    await this.reloadMessages(context);
-  }
-
-  /** 上游 `selectConversation` 里的模型名取值：CHAT 预设优先，退 TRANSLATE_CHAPTER 预设。 */
-  private async reloadModelName(context: common.UIAbilityContext): Promise<void> {
-    let preset: AiTaskPresetConfig | undefined = undefined;
-    try {
-      preset = await appContainer().aiProfile.getTaskPreset(context, AI_TASK_CHAT);
-    } catch (_) {
-      preset = undefined;
-    }
-    if (preset === undefined) {
-      try {
-        preset = await appContainer().aiProfile.getTaskPreset(context, AI_TASK_TRANSLATE_CHAPTER);
-      } catch (_) {
-        preset = undefined;
+  /** 上游 `currentConversation = conversations.firstOrNull { it.id == currentConversationId } ?: firstOrNull { it.isSelected }`。 */
+  private currentConversation(): AiChatConversationUi | undefined {
+    const id = this.uiState.currentConversationId;
+    if (id !== undefined) {
+      const byId = this.uiState.conversations.find((item: AiChatConversationUi): boolean => item.id === id);
+      if (byId !== undefined) {
+        return byId;
       }
     }
-    if (preset === undefined) {
-      this.currentProviderName = '';
-      this.currentModelName = '';
-      return;
-    }
-    this.currentProviderName = preset.model.provider.name;
-    this.currentModelName = preset.model.displayName.length > 0 ? preset.model.displayName : preset.model.modelId;
-  }
-
-  /** 上游 `observeCurrentMessages`：解码 partsJson + 补 totalBranches。 */
-  private async reloadMessages(context: common.UIAbilityContext): Promise<void> {
-    if (this.currentConversationId.length === 0) {
-      this.messages = [];
-      this.rawMessages = [];
-      return;
-    }
-    const rows = await appContainer().aiChat.loadSelectedMessages(context, this.currentConversationId);
-    let counts: Map<string, number> = new Map<string, number>();
-    try {
-      counts = await appContainer().aiChat.getBranchCounts(context, this.currentConversationId);
-    } catch (_) {
-      counts = new Map<string, number>();
-    }
-    const mapped: AiChatMessageUi[] = [];
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row === undefined) {
-        continue;
-      }
-      const ui = aiMessageUi(row);
-      if (row.role === AI_ROLE_ASSISTANT && row.parentMessageId !== undefined) {
-        const total = counts.get(row.parentMessageId);
-        if (total !== undefined && total > 0) {
-          ui.totalBranches = total;
-        }
-      }
-      mapped.push(ui);
-    }
-    this.messages = mapped;
-    this.rawMessages = rows;
-  }
-
-  private async createConversation(): Promise<void> {
-    const context = this.getContext();
-    try {
-      const conversation = await appContainer().aiChat.createConversation(context);
-      await this.selectConversation(conversation.id);
-    } catch (error) {
-      this.onUnavailableAction(`新建对话失败：${this.errorText(error, 'Failed to create chat')}`);
-    }
-  }
-
-  /** 上游 `selectConversation(id)`：切会话、清流式态、按会话恢复思考档、补模型名。 */
-  private async selectConversation(id: string): Promise<void> {
-    this.runToken++;
-    this.pendingToolRun = undefined;
-    this.currentConversationId = id;
-    this.streamingMessage = undefined;
-    this.pendingConfirmation = undefined;
-    this.isSending = false;
-    const context = this.getContext();
-    const conversation: AiChatConversation | undefined = await appContainer().aiChat.getConversation(context, id);
-    if (conversation !== undefined) {
-      this.reasoningLevel = aiReasoningFromStorage(conversation.reasoningLevel, AI_REASONING_AUTO);
-    }
-    await this.reloadModelName(context);
-    await this.reloadMessages(context);
-    const mapped: AiChatConversationUi[] = [];
-    for (let index = 0; index < this.conversations.length; index++) {
-      const row = this.conversations[index];
-      if (row === undefined) {
-        continue;
-      }
-      mapped.push(aiConversationUi(
-        { id: row.id, title: row.title, reasoningLevel: '', modelProfileId: undefined,
-          createdAt: row.updatedAt, updatedAt: row.updatedAt },
-        row.id === id, this.currentProviderName, this.currentModelName));
-    }
-    this.conversations = mapped;
-    this.scrollToBottom();
-  }
-
-  private async deleteConversation(id: string): Promise<void> {
-    const context = this.getContext();
-    try {
-      await appContainer().aiChat.deleteConversation(context, id);
-      if (id === this.currentConversationId) {
-        this.currentConversationId = '';
-        this.messages = [];
-        this.rawMessages = [];
-        this.streamingMessage = undefined;
-        this.pendingConfirmation = undefined;
-      }
-      await this.reloadAll();
-    } catch (error) {
-      this.onUnavailableAction(`删除对话失败：${this.errorText(error, 'Failed to delete chat')}`);
-    }
-  }
-
-  /** 上游 `updateReasoningLevel`：先更新界面，再落库到当前会话。 */
-  private async updateReasoningLevel(level: string): Promise<void> {
-    this.reasoningLevel = level;
-    if (this.currentConversationId.length === 0) {
-      return;
-    }
-    try {
-      await appContainer().aiChat.updateReasoningLevel(this.getContext(), this.currentConversationId, level);
-    } catch (_) {
-      // 落库失败不影响本次对话，下一轮仍用内存里的档位。
-    }
-  }
-
-  private stopGenerating(): void {
-    this.runToken++;
-    this.isSending = false;
-    this.streamingMessage = undefined;
-  }
-
-  /**
-   * 上游 `sendMessage`：建会话 → 存用户消息 → 组请求 → 占位流式消息 →
-   * 逐轮收集流 → 需要确认就暂停 → 最后存助手消息 + 首轮起标题。
-   */
-  private async sendMessage(): Promise<void> {
-    const content = this.draft.trim();
-    if (content.length === 0 || this.isSending) {
-      return;
-    }
-    const context = this.getContext();
-    const historySnapshot = this.rawMessages.slice();
-    const token = ++this.runToken;
-    this.draft = '';
-    this.isSending = true;
-    let conversationId = this.currentConversationId;
-    let assistantText: string | undefined = undefined;
-    let parentMessageId: string = '';
-    let waitingForConfirmation = false;
-    try {
-      if (conversationId.length === 0) {
-        const conversation = await appContainer().aiChat.createConversation(context);
-        conversationId = conversation.id;
-        this.currentConversationId = conversationId;
-      }
-      const userParts: AiMessagePart[] = [aiPartText(content)];
-      const userMessage = await appContainer().aiChat.saveMessage(context, conversationId, AI_ROLE_USER, userParts);
-      parentMessageId = userMessage.id;
-      await this.reloadMessages(context);
-      if (token !== this.runToken) {
-        return;
-      }
-      const request = await AiChatGenerationUseCase.buildRequest(context, content, historySnapshot,
-        this.reasoningLevel, conversationId, this.readingContext);
-      this.setStreamingPlaceholder();
-      const trace = new ToolTraceBuilder();
-      const nextRequest = await this.runRounds(context, request, trace, token, conversationId,
-        0, 0, parentMessageId);
-      if (token !== this.runToken) {
-        return;
-      }
-      waitingForConfirmation = nextRequest === undefined;
-      if (!waitingForConfirmation) {
-        assistantText = this.fullText;
-      }
-    } catch (error) {
-      if (token === this.runToken) {
-        this.errorDialogMessage = this.errorText(error, 'AI request failed');
-      }
-    } finally {
-      if (token === this.runToken) {
-        this.isSending = false;
-        this.streamingMessage = undefined;
-        if (assistantText !== undefined && assistantText.trim().length > 0) {
-          await this.saveAssistantMessage(context, conversationId, assistantText, parentMessageId);
-        }
-        await this.reloadMessages(context);
-        this.scrollToBottom();
-        const hasAssistant = historySnapshot.some((item) => item.role === AI_ROLE_ASSISTANT);
-        if (!hasAssistant && assistantText !== undefined && assistantText.trim().length > 0) {
-          await this.generateConversationTitle(context, conversationId, content, assistantText);
-        }
-      }
-    }
-  }
-
-  /**
-   * 上游 `continueToolRounds`：一轮流式收完后看有没有待执行的工具调用。
-   * - 没有 → 结束（返回 undefined）
-   * - 有且都需要自动执行 → 执行后带着工具结果再跑一轮
-   * - 有任一需要确认 → 存 `PendingToolRun` 并暂停（返回 undefined，但界面弹确认卡）
-   * 返回值：undefined 表示本轮结束（含「等确认」），非 undefined 表示可以继续的下一轮请求。
-   */
-  private async runRounds(context: common.UIAbilityContext, request: AiGenerateRequest,
-    trace: ToolTraceBuilder, token: number, conversationId: string, startRound: number,
-    assistantTextStart: number, parentMessageId: string): Promise<AiGenerateRequest | undefined> {
-    let currentRequest = request;
-    let round = startRound;
-    let textStart = assistantTextStart;
-    let currentTrace = trace;
-    while (true) {
-      if (token !== this.runToken) {
-        return undefined;
-      }
-      currentTrace.beginResponse();
-      await this.collectStream(currentRequest, currentTrace, token);
-      if (token !== this.runToken) {
-        return undefined;
-      }
-      const toolCalls = currentTrace.pendingToolCalls();
-      if (toolCalls.length === 0) {
-        return undefined;
-      }
-      let needConfirm = false;
-      for (let index = 0; index < toolCalls.length; index++) {
-        const call = toolCalls[index];
-        if (call !== undefined && AiChatGenerationUseCase.requiresConfirmation(call.name)) {
-          needConfirm = true;
-          break;
-        }
-      }
-      if (needConfirm) {
-        const pending = new PendingToolRun();
-        pending.conversationId = conversationId;
-        pending.assistantTextStart = textStart;
-        pending.round = round;
-        pending.parentMessageId = parentMessageId;
-        pending.fullText = this.fullText;
-        pending.fullReasoning = this.fullReasoning;
-        pending.toolCalls = toolCalls;
-        pending.trace = currentTrace;
-        pending.request = currentRequest;
-        this.pendingToolRun = pending;
-        const names: string[] = [];
-        for (let index = 0; index < toolCalls.length; index++) {
-          const call = toolCalls[index];
-          if (call !== undefined) {
-            names.push(call.name);
-          }
-        }
-        const traceText = currentTrace.toString();
-        const confirmation: AiToolConfirmationUi = {
-          title: names.join(', '),
-          description: traceText.length > CHAT_CONFIRM_DESCRIPTION_LIMIT
-            ? traceText.substring(0, CHAT_CONFIRM_DESCRIPTION_LIMIT) : traceText
-        };
-        this.pendingConfirmation = confirmation;
-        this.isSending = false;
-        return undefined;
-      }
-      const assistantContent = this.fullText.substring(textStart);
-      currentRequest = await AiChatGenerationUseCase.executeToolCalls(context, currentRequest,
-        assistantContent, currentTrace, toolCalls, () => this.updateStreamingToolTrace(currentTrace));
-      round += 1;
-      textStart = this.fullText.length;
-    }
-  }
-
-  /** 上游 `collectStream`：把三种流事件分别落到正文/思考/工具轨迹。 */
-  private async collectStream(request: AiGenerateRequest, trace: ToolTraceBuilder, token: number): Promise<void> {
-    const gateway: AiTextGateway = aiTextGateway();
-    await gateway.generateStream(request, (event: AiStreamEvent) => {
-      if (token !== this.runToken) {
-        return;
-      }
-      if (event.kind === AI_STREAM_CONTENT) {
-        const delta = event.text ?? '';
-        if (this.fullText.length === 0 && this.thinkingStartTime > 0) {
-          this.freezeThinkingDuration();
-        }
-        this.fullText += delta;
-        this.patchStreamingMessage(this.fullText, undefined);
-      } else if (event.kind === AI_STREAM_REASONING) {
-        const delta = event.text ?? '';
-        if (this.fullReasoning.length === 0) {
-          this.thinkingStartTime = Date.now();
-        }
-        this.fullReasoning += delta;
-        this.patchStreamingMessage(undefined, this.fullReasoning);
-      } else if (event.kind === AI_STREAM_TOOL_CALL_DELTA) {
-        trace.append(event);
-        this.updateStreamingToolTrace(trace);
-      }
-    });
-  }
-
-  /** 上游 `collectStream` 里「第一个正文 delta 到来时冻结思考耗时」。 */
-  private freezeThinkingDuration(): void {
-    if (this.streamingMessage === undefined || this.thinkingStartTime <= 0) {
-      return;
-    }
-    const seconds = Math.floor((Date.now() - this.thinkingStartTime) / 1000);
-    this.streamingMessage.thinkingDuration = seconds;
-  }
-
-  /** 上游 `setStreamingPlaceholder`。 */
-  private setStreamingPlaceholder(): void {
-    this.fullText = '';
-    this.fullReasoning = '';
-    this.thinkingStartTime = 0;
-    const placeholder: AiChatMessageUi = {
-      id: 'streaming_temp',
-      role: AI_ROLE_ASSISTANT,
-      parts: [],
-      content: '',
-      reasoning: undefined,
-      toolTrace: undefined,
-      createdAt: Date.now(),
-      thinkingDuration: 0,
-      bookResults: [],
-      branchIndex: 0,
-      totalBranches: 1,
-      parentMessageId: undefined
-    };
-    this.streamingMessage = placeholder;
-  }
-
-  /** 局部更新流式消息的正文/思考，并重排展示分段（上游 `withDisplayParts`）。 */
-  private patchStreamingMessage(content: string | undefined, reasoning: string | undefined): void {
-    const current = this.streamingMessage;
-    if (current === undefined) {
-      return;
-    }
-    const parts: AiMessagePart[] = [];
-    const reasoningText = reasoning !== undefined ? reasoning : current.reasoning;
-    if (reasoningText !== undefined && reasoningText.length > 0) {
-      parts.push({ type: 'reasoning', text: reasoningText });
-    }
-    const contentText = content !== undefined ? content : current.content;
-    if (contentText.length > 0) {
-      parts.push(aiPartText(contentText));
-    }
-    current.parts = aiWithDisplayParts(parts);
-    current.content = contentText;
-    current.reasoning = reasoningText;
-    this.streamingMessage = current;
-  }
-
-  /** 上游 `updateStreamingToolTrace`：把工具轨迹同步进流式消息的展示分段。 */
-  private updateStreamingToolTrace(trace: ToolTraceBuilder): void {
-    const current = this.streamingMessage;
-    if (current === undefined) {
-      return;
-    }
-    const traceText = trace.toString();
-    const toolParts = trace.toParts();
-    const parts: AiMessagePart[] = [];
-    if (this.fullReasoning.length > 0) {
-      parts.push({ type: 'reasoning', text: this.fullReasoning });
-    }
-    if (this.fullText.length > 0) {
-      parts.push(aiPartText(this.fullText));
-    }
-    for (let index = 0; index < toolParts.length; index++) {
-      const part = toolParts[index];
-      if (part !== undefined) {
-        parts.push(part);
-      }
-    }
-    current.parts = parts;
-    current.toolTrace = traceText.length > 0 ? traceText : undefined;
-    this.streamingMessage = current;
-  }
-
-  /** 上游 `confirmPendingTool`：继续执行被挂起的工具调用。 */
-  private async confirmPendingTool(): Promise<void> {
-    const pending = this.pendingToolRun;
-    if (pending === undefined) {
-      return;
-    }
-    this.pendingToolRun = undefined;
-    this.pendingConfirmation = undefined;
-    const context = this.getContext();
-    const token = ++this.runToken;
-    this.isSending = true;
-    try {
-      this.fullText = pending.fullText;
-      this.fullReasoning = pending.fullReasoning;
-      const assistantContent = this.fullText.substring(pending.assistantTextStart);
-      const baseRequest = pending.request;
-      if (baseRequest === undefined) {
-        return;
-      }
-      const followUpRequest = await AiChatGenerationUseCase.executeToolCalls(context, baseRequest,
-        assistantContent, pending.trace, pending.toolCalls,
-        () => this.updateStreamingToolTrace(pending.trace));
-      if (token !== this.runToken) {
-        return;
-      }
-      const nextStart = this.fullText.length;
-      await this.runRounds(context, followUpRequest, pending.trace, token, pending.conversationId,
-        pending.round + 1, nextStart, pending.parentMessageId);
-    } catch (error) {
-      if (token === this.runToken) {
-        this.errorDialogMessage = this.errorText(error, 'Tool execution failed');
-      }
-    } finally {
-      if (token === this.runToken) {
-        this.isSending = false;
-        this.streamingMessage = undefined;
-        const text = this.fullText;
-        if (text.trim().length > 0) {
-          await this.saveAssistantMessage(context, pending.conversationId, text, pending.parentMessageId);
-        }
-        await this.reloadMessages(context);
-        this.scrollToBottom();
-      }
-    }
-  }
-
-  /** 上游 `rejectPendingTool`：把命中调用标成 DENIED，并把固定说明追加到正文。 */
-  private async rejectPendingTool(): Promise<void> {
-    const pending = this.pendingToolRun;
-    if (pending === undefined) {
-      return;
-    }
-    this.pendingToolRun = undefined;
-    this.pendingConfirmation = undefined;
-    const context = this.getContext();
-    const deniedIds: string[] = [];
-    for (let index = 0; index < pending.toolCalls.length; index++) {
-      const call = pending.toolCalls[index];
-      if (call !== undefined) {
-        deniedIds.push(call.id);
-      }
-    }
-    const assistantText = pending.fullText.trim().length > 0
-      ? `${pending.fullText.trim()}\n\n${CHAT_TOOL_REJECTED_TEXT}` : CHAT_TOOL_REJECTED_TEXT;
-    const parts: AiMessagePart[] = [];
-    if (pending.fullReasoning.trim().length > 0) {
-      parts.push({ type: 'reasoning', text: pending.fullReasoning });
-    }
-    parts.push(aiPartText(assistantText));
-    const toolParts = pending.trace.toParts();
-    for (let index = 0; index < toolParts.length; index++) {
-      const part = toolParts[index];
-      if (part === undefined || part.type !== 'tool') {
-        continue;
-      }
-      const tool = part as AiPartTool;
-      if (deniedIds.indexOf(tool.toolCallId) >= 0 && tool.output.length === 0) {
-        parts.push(aiPartTool(tool.toolCallId, tool.toolName, tool.input, CHAT_TOOL_DENIED_OUTPUT,
-          AI_APPROVAL_DENIED, tool.rawType));
-      } else {
-        parts.push(part);
-      }
-    }
-    this.isSending = false;
-    try {
-      await appContainer().aiChat.saveMessage(context, pending.conversationId, AI_ROLE_ASSISTANT, parts,
-        pending.parentMessageId, 0);
-      await this.reloadMessages(context);
-      this.scrollToBottom();
-    } catch (error) {
-      this.onUnavailableAction(`保存失败：${this.errorText(error, 'Failed to save rejected tool response')}`);
-    }
-  }
-
-  /** 上游 `regenerateMessage`：用父用户消息重跑一次，结果作为新分支写入。 */
-  private async regenerateMessage(messageId: string): Promise<void> {
-    const target = this.messages.find((item) => item.id === messageId);
-    if (target === undefined || target.role !== AI_ROLE_ASSISTANT || target.parentMessageId === undefined) {
-      return;
-    }
-    const parentId = target.parentMessageId;
-    const parent = this.rawMessages.find((item) => item.id === parentId);
-    if (parent === undefined) {
-      return;
-    }
-    const parentContent = aiTextContent(decodeAiMessageParts(parent.partsJson));
-    const historyBeforeParent: AiChatMessage[] = [];
-    for (let index = 0; index < this.rawMessages.length; index++) {
-      const row = this.rawMessages[index];
-      if (row !== undefined && row.createdAt < parent.createdAt) {
-        historyBeforeParent.push(row);
-      }
-    }
-    const context = this.getContext();
-    const token = ++this.runToken;
-    this.isSending = true;
-    let assistantText: string | undefined = undefined;
-    let waitingForConfirmation = false;
-    try {
-      const request = await AiChatGenerationUseCase.buildRequest(context, parentContent, historyBeforeParent,
-        this.reasoningLevel, this.currentConversationId, this.readingContext);
-      this.setStreamingPlaceholder();
-      const trace = new ToolTraceBuilder();
-      await this.runRounds(context, request, trace, token, this.currentConversationId, 0, 0, parentId);
-      if (token !== this.runToken) {
-        return;
-      }
-      waitingForConfirmation = this.pendingConfirmation !== undefined;
-      if (!waitingForConfirmation && this.fullText.length > 0) {
-        assistantText = this.fullText;
-      }
-    } catch (error) {
-      if (token === this.runToken) {
-        this.errorDialogMessage = this.errorText(error, 'AI request failed');
-      }
-    } finally {
-      if (token === this.runToken) {
-        this.isSending = false;
-        this.streamingMessage = undefined;
-        if (assistantText !== undefined) {
-          try {
-            await appContainer().aiChat.saveRegeneratedMessage(context, this.currentConversationId,
-              AI_ROLE_ASSISTANT, [aiPartText(assistantText)], parentId, 0);
-          } catch (error) {
-            this.onUnavailableAction(`保存失败：${this.errorText(error, 'Failed to save regenerated message')}`);
-          }
-        }
-        await this.reloadMessages(context);
-        this.scrollToBottom();
-      }
-    }
-  }
-
-  /** 上游 `SwitchBranch`：切到同父的下一条/上一条分支。 */
-  private async switchBranch(messageId: string, forward: boolean): Promise<void> {
-    const context = this.getContext();
-    const target = this.messages.find((item) => item.id === messageId);
-    if (target === undefined || target.parentMessageId === undefined) {
-      return;
-    }
-    try {
-      const siblings = await appContainer().aiChat.getBranches(context, target.parentMessageId);
-      if (siblings.length <= 1) {
-        return;
-      }
-      let index = siblings.findIndex((item) => item.id === messageId);
-      if (index < 0) {
-        return;
-      }
-      index = forward ? index + 1 : index - 1;
-      if (index < 0) {
-        index = siblings.length - 1;
-      }
-      if (index >= siblings.length) {
-        index = 0;
-      }
-      const next = siblings[index];
-      if (next === undefined) {
-        return;
-      }
-      await appContainer().aiChat.selectBranch(context, next.id);
-      await this.reloadMessages(context);
-    } catch (_) {
-      // 分支切换失败保持原样。
-    }
-  }
-
-  private async saveAssistantMessage(context: common.UIAbilityContext, conversationId: string,
-    text: string, parentMessageId: string): Promise<void> {
-    const parts: AiMessagePart[] = [];
-    if (this.fullReasoning.trim().length > 0) {
-      parts.push({ type: 'reasoning', text: this.fullReasoning });
-    }
-    parts.push(aiPartText(text));
-    const duration = this.streamingMessage !== undefined ? this.streamingMessage.thinkingDuration : 0;
-    try {
-      await appContainer().aiChat.saveMessage(context, conversationId, AI_ROLE_ASSISTANT, parts,
-        parentMessageId.length > 0 ? parentMessageId : undefined, duration);
-    } catch (error) {
-      this.onUnavailableAction(`保存失败：${this.errorText(error, 'Failed to save assistant message')}`);
-    }
-  }
-
-  /** 上游 `generateConversationTitle`：失败退「用户输入前 20 字」。 */
-  private async generateConversationTitle(context: common.UIAbilityContext, conversationId: string,
-    userContent: string, assistantContent: string): Promise<void> {
-    try {
-      const title = await AiChatGenerationUseCase.generateTitle(context, userContent, assistantContent,
-        this.reasoningLevel, conversationId);
-      if (title.trim().length > 0) {
-        await appContainer().aiChat.updateConversationTitle(context, conversationId, title.trim());
-      }
-    } catch (_) {
-      try {
-        await appContainer().aiChat.updateConversationTitle(context, conversationId, userContent.substring(0, 20));
-      } catch (_) {
-        // 标题失败不影响对话本身。
-      }
-    }
-    await this.reloadAll();
-  }
-
-  private scrollToBottom(): void {
-    this.atBottom = true;
-    this.listScroller.scrollEdge(Edge.Bottom);
-  }
-
-  private errorText(error: Object, fallback: string): string {
-    if (error instanceof Error && error.message.length > 0) {
-      return error.message;
-    }
-    const text = String(error);
-    return text.length > 0 && text !== 'undefined' ? text : fallback;
+    return this.uiState.conversations.find((item: AiChatConversationUi): boolean => item.isSelected);
   }
 
   private pageBackground(): string {
@@ -881,37 +255,44 @@ export struct AiChatPage {
     return this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary;
   }
 
+  /** 上游 `assistantLabel`：两者都有才拼，只有模型名就给模型名，没有会话则为空。 */
   private assistantLabel(): string {
-    if (this.currentProviderName.length > 0 && this.currentModelName.length > 0) {
-      return `${this.currentProviderName} ${this.currentModelName}`;
+    const current = this.currentConversation();
+    if (current === undefined) {
+      return '';
     }
-    return this.currentModelName;
+    const provider = current.providerName;
+    const model = current.modelName;
+    if (provider.length > 0 && model.length > 0) {
+      return `${provider} ${model}`;
+    }
+    return model;
   }
 
   private conversationTitle(): string {
-    const current = this.conversations.find((item) => item.id === this.currentConversationId);
+    const current = this.currentConversation();
     if (current !== undefined && current.title.trim().length > 0) {
       return current.title;
     }
-    return 'AI 对话';
+    return CHAT_TITLE_FALLBACK;
   }
 
   private modelCaption(): string {
-    const current = this.conversations.find((item) => item.id === this.currentConversationId);
+    const current = this.currentConversation();
     if (current !== undefined && current.modelName.length > 0) {
       return current.modelName;
     }
-    return this.currentModelName.length > 0 ? this.currentModelName : '未配置模型';
+    return CHAT_MODEL_FALLBACK;
   }
 
   private filteredConversations(): AiChatConversationUi[] {
     const keyword = this.searchKeyword.trim().toLowerCase();
     if (keyword.length === 0) {
-      return this.conversations;
+      return this.uiState.conversations;
     }
     const result: AiChatConversationUi[] = [];
-    for (let index = 0; index < this.conversations.length; index++) {
-      const row = this.conversations[index];
+    for (let index = 0; index < this.uiState.conversations.length; index++) {
+      const row = this.uiState.conversations[index];
       if (row !== undefined && row.title.toLowerCase().indexOf(keyword) >= 0) {
         result.push(row);
       }
@@ -920,16 +301,125 @@ export struct AiChatPage {
   }
 
   private readingContextLabel(): string {
-    const context = this.readingContext;
+    const context = this.uiState.readingContext;
     if (context === undefined) {
       return '';
     }
-    const chapter = context.chapterTitle ?? '';
+    const chapter = context.chapterTitle;
     return chapter.length > 0 ? `${context.bookName} · ${chapter}` : context.bookName;
   }
 
   private hasContent(): boolean {
-    return this.messages.length > 0 || this.streamingMessage !== undefined;
+    return this.uiState.messages.length > 0 || this.uiState.streamingMessage !== undefined;
+  }
+
+  private scrollToBottom(): void {
+    this.atBottom = true;
+    this.listScroller.scrollEdge(Edge.Bottom);
+  }
+
+  private send(): void {
+    const content = this.draft.trim();
+    if (content.length === 0 || this.uiState.isSending) {
+      return;
+    }
+    this.draft = '';
+    this.dispatch(aiChatIntentSendMessage(content));
+  }
+
+  /**
+   * 上游 `AiChatScreen.kt:335-366`：方向 ±1、夹紧不环绕，siblings 由「同父同角色」现算。
+   * 容器只负责 `selectBranch` 与重载。
+   */
+  private switchBranch(message: AiChatMessageUi, forward: boolean): void {
+    if (message.totalBranches <= 1) {
+      return;
+    }
+    const parentId = message.parentMessageId;
+    if (parentId === undefined) {
+      return;
+    }
+    const siblings: AiChatMessageUi[] = [];
+    for (let index = 0; index < this.uiState.messages.length; index++) {
+      const row = this.uiState.messages[index];
+      if (row !== undefined && row.parentMessageId === parentId && row.role === message.role) {
+        siblings.push(row);
+      }
+    }
+    if (siblings.length <= 1) {
+      return;
+    }
+    let currentIdx = -1;
+    for (let index = 0; index < siblings.length; index++) {
+      const row = siblings[index];
+      if (row !== undefined && row.id === message.id) {
+        currentIdx = index;
+        break;
+      }
+    }
+    if (currentIdx < 0) {
+      return;
+    }
+    const delta = forward ? 1 : -1;
+    const targetIdx = Math.min(Math.max(currentIdx + delta, 0), siblings.length - 1);
+    const target = siblings[targetIdx];
+    if (target === undefined) {
+      return;
+    }
+    this.dispatch(aiChatIntentSwitchBranch(target.id));
+  }
+
+  private thinkingTitle(message: AiChatMessageUi, reasoningOnly: boolean): string {
+    const blocks = aiGroupMessageParts(message.parts, message.thinkingDuration);
+    const steps = aiThinkingSteps(blocks);
+    const hasTool = aiToolSteps(steps).length > 0;
+    const hasReasoning = aiReasoningSteps(steps).length > 0;
+    if (hasTool && hasReasoning) {
+      return '思考与工具';
+    }
+    if (hasTool) {
+      return '工具调用';
+    }
+    if (message.id === CHAT_STREAMING_ID) {
+      return '思考中';
+    }
+    return '思考';
+  }
+
+  private toolContentText(step: AiThinkingStep): string {
+    const tool = step.tool;
+    if (tool === undefined) {
+      return '';
+    }
+    let text = '';
+    if (tool.input.length > 0) {
+      text += `**输入:**\n${tool.input}`;
+      if (tool.output.length > 0) {
+        text += '\n\n';
+      }
+    }
+    if (tool.output.length > 0) {
+      text += `**结果:**\n${tool.output}`;
+    }
+    return text;
+  }
+
+  private bookChapterCaption(book: AiChatBookResultUi): string {
+    if (book.currentChapterTitle !== undefined && book.currentChapterTitle.length > 0) {
+      return book.currentChapterTitle;
+    }
+    if (book.latestChapterTitle !== undefined && book.latestChapterTitle.length > 0) {
+      return book.latestChapterTitle;
+    }
+    return '';
+  }
+
+  private handleBack(): void {
+    if (this.historyVisible) {
+      this.historyVisible = false;
+      return;
+    }
+    this.onBack();
   }
 
   build() {
@@ -952,17 +442,13 @@ export struct AiChatPage {
       }
 
       if (this.errorDialogMessage.length > 0) {
-        Column() {
-          Column()
-            .width('100%').height('100%')
-            .backgroundColor('#99000000')
-            .onClick(() => {
-              this.errorDialogMessage = '';
-            })
-          this.ErrorDialog()
-        }
-        .width('100%').height('100%')
-        .justifyContent(FlexAlign.Center)
+        this.DialogMask()
+        this.ErrorDialog()
+      }
+
+      if (this.conversationToDelete.length > 0) {
+        this.DialogMask()
+        this.DeleteConversationDialog()
       }
     }
     .width('100%')
@@ -976,6 +462,18 @@ export struct AiChatPage {
         this.showReasoningSheet = false;
       }
     })
+  }
+
+  /** 弹窗遮罩：点空白关闭当前弹窗。 */
+  @Builder
+  private DialogMask() {
+    Column()
+      .width('100%').height('100%')
+      .backgroundColor('#99000000')
+      .onClick(() => {
+        this.errorDialogMessage = '';
+        this.conversationToDelete = '';
+      })
   }
 
   /** 顶栏：返回 + 标题胶囊（会话标题 / 模型名）+ 历史 + 新建，对齐 `AiChatScreen.kt:120-180`。 */
@@ -1024,7 +522,7 @@ export struct AiChatPage {
       .justifyContent(FlexAlign.Center)
       .onClick(() => {
         this.draft = '';
-        this.createConversation();
+        this.dispatch(aiChatIntentNewConversation());
       })
       .accessibilityText('新建对话')
     }
@@ -1037,15 +535,15 @@ export struct AiChatPage {
   @Builder
   private MessageList() {
     List({ space: 12, scroller: this.listScroller }) {
-      ForEach(this.messages, (message: AiChatMessageUi) => {
+      ForEach(this.uiState.messages, (message: AiChatMessageUi) => {
         ListItem() {
           this.MessageItem(message)
         }
       }, (message: AiChatMessageUi) => message.id)
 
-      if (this.streamingMessage !== undefined) {
+      if (this.uiState.streamingMessage !== undefined) {
         ListItem() {
-          this.MessageItem(this.streamingMessage)
+          this.MessageItem(this.uiState.streamingMessage)
         }
       }
 
@@ -1084,10 +582,12 @@ export struct AiChatPage {
       .justifyContent(FlexAlign.End)
     } else {
       Column() {
-        Text(this.assistantLabel().length > 0 ? this.assistantLabel() : '助手')
-          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-          .width('100%')
-          .margin({ bottom: 8 })
+        if (this.assistantLabel().length > 0) {
+          Text(this.assistantLabel())
+            .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+            .width('100%')
+            .margin({ bottom: 8 })
+        }
         this.MessageBody(message)
         this.BranchBar(message)
       }
@@ -1113,7 +613,7 @@ export struct AiChatPage {
         }, (block: AiMessagePartBlock) => `${message.id}-${block.kind}-${block.index}`)
       if (message.parts.length === 0) {
         if (message.content.length > 0) {
-          this.TextContent(message.content, message.role === AI_ROLE_USER, message.id === 'streaming_temp')
+          this.TextContent(message.content, message.role === AI_ROLE_USER, message.id === CHAT_STREAMING_ID)
         } else if (message.reasoning !== undefined && message.reasoning.length > 0) {
           Text(message.reasoning)
             .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
@@ -1133,7 +633,7 @@ export struct AiChatPage {
   private ContentBlockItem(block: AiMessagePartBlock, message: AiChatMessageUi) {
     if (block.part !== undefined && block.part.type === AI_PART_TEXT) {
       this.TextContent((block.part as AiPartText).text, message.role === AI_ROLE_USER,
-        message.id === 'streaming_temp')
+        message.id === CHAT_STREAMING_ID)
     } else if (block.part !== undefined && block.part.type === AI_PART_BOOK_RESULT) {
       this.BookResults(message.bookResults)
     }
@@ -1217,23 +717,6 @@ export struct AiChatPage {
     .margin({ bottom: 8 })
   }
 
-  private thinkingTitle(message: AiChatMessageUi, reasoningOnly: boolean): string {
-    const blocks = aiGroupMessageParts(message.parts, message.thinkingDuration);
-    const steps = aiThinkingSteps(blocks);
-    const hasTool = aiToolSteps(steps).length > 0;
-    const hasReasoning = aiReasoningSteps(steps).length > 0;
-    if (hasTool && hasReasoning) {
-      return '思考与工具';
-    }
-    if (hasTool) {
-      return '工具调用';
-    }
-    if (message.id === 'streaming_temp') {
-      return '思考中';
-    }
-    return '思考';
-  }
-
   /** 工具步骤内容，对齐上游 `ToolStepContent` + `buildToolContent`。 */
   @Builder
   private ToolStepContent(step: AiThinkingStep) {
@@ -1262,24 +745,6 @@ export struct AiChatPage {
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     .alignItems(HorizontalAlign.Start)
-  }
-
-  private toolContentText(step: AiThinkingStep): string {
-    const tool = step.tool;
-    if (tool === undefined) {
-      return '';
-    }
-    let text = '';
-    if (tool.input.length > 0) {
-      text += `**输入:**\n${tool.input}`;
-      if (tool.output.length > 0) {
-        text += '\n\n';
-      }
-    }
-    if (tool.output.length > 0) {
-      text += `**结果:**\n${tool.output}`;
-    }
-    return text;
   }
 
   /** 书卡列表，对齐上游 `BookResultsList` + `ChatBookResultItem`。 */
@@ -1330,20 +795,10 @@ export struct AiChatPage {
     }
   }
 
-  private bookChapterCaption(book: AiChatBookResultUi): string {
-    if (book.currentChapterTitle !== undefined && book.currentChapterTitle.length > 0) {
-      return book.currentChapterTitle;
-    }
-    if (book.latestChapterTitle !== undefined && book.latestChapterTitle.length > 0) {
-      return book.latestChapterTitle;
-    }
-    return '';
-  }
-
   /** 分支切换行 + 重新生成，对齐上游 `AiGeneratedMessageContent` 底部工具行。 */
   @Builder
   private BranchBar(message: AiChatMessageUi) {
-    if (message.role === AI_ROLE_ASSISTANT && message.id !== 'streaming_temp' && !this.isSending) {
+    if (message.role === AI_ROLE_ASSISTANT && message.id !== CHAT_STREAMING_ID && !this.uiState.isSending) {
       Row() {
         if (message.totalBranches > 1) {
           Row() {
@@ -1351,7 +806,7 @@ export struct AiChatPage {
           }
           .width(28).height(28).borderRadius(14)
           .justifyContent(FlexAlign.Center)
-          .onClick(() => this.switchBranch(message.id, false))
+          .onClick(() => this.switchBranch(message, false))
 
           Text(`${message.branchIndex + 1}/${message.totalBranches}`)
             .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
@@ -1362,7 +817,7 @@ export struct AiChatPage {
           }
           .width(28).height(28).borderRadius(14)
           .justifyContent(FlexAlign.Center)
-          .onClick(() => this.switchBranch(message.id, true))
+          .onClick(() => this.switchBranch(message, true))
         }
         Blank()
         Row() {
@@ -1370,7 +825,7 @@ export struct AiChatPage {
         }
         .width(32).height(32).borderRadius(16)
         .justifyContent(FlexAlign.Center)
-        .onClick(() => this.regenerateMessage(message.id))
+        .onClick(() => this.dispatch(aiChatIntentRegenerateMessage(message.id)))
         .accessibilityText('重新生成')
       }
       .width('100%')
@@ -1379,14 +834,12 @@ export struct AiChatPage {
     }
   }
 
-  /** 空态，对齐上游 `EmptyChatHint`（`ai_chat_empty` = 开始一段对话）。 */
+  /** 空态，对齐上游 `EmptyChatHint`（`ai_chat_empty` = 开始一段对话，只有文字没有图标）。 */
   @Builder
   private EmptyHint() {
     Column() {
-      AppGlyph({ name: 'sparkles', glyphSize: 40, tint: this.themeColorAccent })
       Text('开始一段对话')
         .fontSize(BODY_LARGE).fontColor(this.themeColorTextTertiary)
-        .margin({ top: 16 })
     }
     .width('100%')
     .layoutWeight(1)
@@ -1410,11 +863,11 @@ export struct AiChatPage {
         .accessibilityText('回到底部')
       }
 
-      if (this.pendingConfirmation !== undefined) {
-        this.PendingToolCard(this.pendingConfirmation)
+      if (this.uiState.pendingToolConfirmation !== undefined) {
+        this.PendingToolCard(this.uiState.pendingToolConfirmation)
       }
 
-      if (this.readingContext !== undefined) {
+      if (this.uiState.readingContext !== undefined) {
         this.ReadingContextBar()
       }
 
@@ -1445,12 +898,12 @@ export struct AiChatPage {
         Text('取消')
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .onClick(() => this.rejectPendingTool())
+          .onClick(() => this.dispatch(aiChatIntentRejectPendingTool()))
         Text('确认')
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .margin({ left: 8 })
-          .onClick(() => this.confirmPendingTool())
+          .onClick(() => this.dispatch(aiChatIntentConfirmPendingTool()))
       }
       .width('100%')
       .margin({ top: 8 })
@@ -1477,9 +930,7 @@ export struct AiChatPage {
       }
       .width(24).height(24).borderRadius(12)
       .justifyContent(FlexAlign.Center)
-      .onClick(() => {
-        this.readingContext = undefined;
-      })
+      .onClick(() => this.dispatch(aiChatIntentSetReadingContext(undefined)))
       .accessibilityText('清除阅读上下文')
     }
     .width('100%')
@@ -1498,14 +949,15 @@ export struct AiChatPage {
         AppGlyph({
           name: 'sparkles',
           glyphSize: 18,
-          tint: this.reasoningLevel === AI_REASONING_AUTO ? this.themeColorTextTertiary : this.themeColorAccent
+          tint: this.uiState.reasoningLevel === AI_REASONING_AUTO
+            ? this.themeColorTextTertiary : this.themeColorAccent
         })
       }
       .width(36).height(36).borderRadius(18)
       .justifyContent(FlexAlign.Center)
-      .enabled(!this.isSending)
+      .enabled(!this.uiState.isSending)
       .onClick(() => {
-        if (!this.isSending) {
+        if (!this.uiState.isSending) {
           this.showReasoningSheet = true;
         }
       })
@@ -1522,14 +974,14 @@ export struct AiChatPage {
           this.draft = value;
         })
 
-      if (this.isSending) {
+      if (this.uiState.isSending) {
         Row() {
           AppGlyph({ name: 'stop', glyphSize: 20, tint: '#FFFFFF' })
         }
         .width(36).height(36).borderRadius(18)
         .justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorAccent)
-        .onClick(() => this.stopGenerating())
+        .onClick(() => this.dispatch(aiChatIntentStopGenerating()))
         .accessibilityText('停止')
       } else {
         Row() {
@@ -1541,8 +993,9 @@ export struct AiChatPage {
         }
         .width(36).height(36).borderRadius(18)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.draft.trim().length > 0 ? this.themeColorAccent : this.themeColorSurfaceTertiary)
-        .onClick(() => this.sendMessage())
+        .backgroundColor(this.draft.trim().length > 0
+          ? this.themeColorAccent : this.themeColorSurfaceTertiary)
+        .onClick(() => this.send())
         .accessibilityText('发送')
       }
     }
@@ -1577,7 +1030,7 @@ export struct AiChatPage {
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
             this.historyVisible = false;
-            this.createConversation();
+            this.dispatch(aiChatIntentNewConversation());
           })
           .accessibilityText('新建对话')
         }
@@ -1608,7 +1061,7 @@ export struct AiChatPage {
           ForEach(this.filteredConversations(), (item: AiChatConversationUi) => {
             ListItem() {
               Column() {
-                Text(item.title.trim().length > 0 ? item.title : 'AI 对话')
+                Text(item.title.trim().length > 0 ? item.title : CHAT_TITLE_FALLBACK)
                   .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
                   .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                   .width('100%')
@@ -1623,7 +1076,7 @@ export struct AiChatPage {
               .alignItems(HorizontalAlign.Start)
               .onClick(() => {
                 this.historyVisible = false;
-                this.selectConversation(item.id);
+                this.dispatch(aiChatIntentSelectConversation(item.id));
               })
               .gesture(LongPressGesture().onAction(() => {
                 this.conversationToDelete = item.id;
@@ -1651,11 +1104,11 @@ export struct AiChatPage {
     Column() {
       Text('思考模式')
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-      Text(reasoningLabelOf(this.reasoningLevel))
+      Text(reasoningLabelOf(this.uiState.reasoningLevel))
         .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .margin({ top: 8 })
       Slider({
-        value: reasoningIndexOf(this.reasoningLevel),
+        value: reasoningIndexOf(this.uiState.reasoningLevel),
         min: 0,
         max: CHAT_REASONING_LEVELS.length - 1,
         step: 1,
@@ -1669,7 +1122,7 @@ export struct AiChatPage {
         .width('100%')
         .margin({ top: 16, bottom: 8 })
         .onChange((value: number) => {
-          this.updateReasoningLevel(reasoningLevelAt(value));
+          this.dispatch(aiChatIntentUpdateReasoningLevel(reasoningLevelAt(value)));
         })
     }
     .width('100%')
@@ -1692,13 +1145,32 @@ export struct AiChatPage {
       })
     }
     .width('90%')
+    .margin({ top: 160 })
   }
 
-  private handleBack(): void {
-    if (this.historyVisible) {
-      this.historyVisible = false;
-      return;
+  /** 删除会话确认框，对齐上游 `RecentChatsDrawer` 的 `AppAlertDialog`（`:740-760`）。 */
+  @Builder
+  private DeleteConversationDialog() {
+    Column() {
+      AppAlertDialog({
+        title: '删除',
+        text: '是否确认删除?',
+        confirmText: '删除',
+        dismissText: '取消',
+        showDismiss: true,
+        onConfirm: () => {
+          const id = this.conversationToDelete;
+          this.conversationToDelete = '';
+          if (id.length > 0) {
+            this.dispatch(aiChatIntentDeleteConversation(id));
+          }
+        },
+        onDismiss: () => {
+          this.conversationToDelete = '';
+        }
+      })
     }
-    this.onBack();
+    .width('90%')
+    .margin({ top: 160 })
   }
 }
