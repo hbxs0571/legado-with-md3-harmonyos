@@ -7,35 +7,41 @@ import { UiInput } from '../components/settings/UiInput';
 import { UiDropdown } from '../components/settings/UiDropdown';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
-import { AiRepository } from '../data/AiRepository';
-import { AiProfileRepository, aiParseHeaders, AiAvailableModelInput } from '../ai/AiProfileRepository';
-import { AiAvailableModel, AiProviderConfig } from '../model/AiGeneration';
-import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../model/AiAssistant';
-import { AiProviderModelRow, AiProviderHeaderRow, AiProviderModelEditorRow } from '../model/AiSettingsModels';
-import { AI_PROVIDER_PRESETS, AiProviderPreset } from '../model/AiProviderPresets';
-import { AI_PROTOCOL_ANTHROPIC, AI_PROTOCOL_OPENAI_CHAT, AI_PROTOCOL_OPENAI_RESPONSES,
-  AI_REASONING_LOW, AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX,
-  aiReasoningEffort, aiReasoningFromEffort, aiDefaultGenerationParams } from '../model/AiGeneration';
-import { defaultAiProviderRegistry } from '../ai/AiProviderRegistry';
+import {
+  AiProviderEditEffect, AiProviderEditIntent, AiProviderEditUiState,
+  AiProviderHeaderUi, AiProviderModelEditorUi, AiProviderModelUi, AiProviderPresetUi,
+  aiProviderEditIntentAddModel, aiProviderEditIntentApplyProviderPreset,
+  aiProviderEditIntentDeleteModel, aiProviderEditIntentDeleteProvider,
+  aiProviderEditIntentDismissModelEditor, aiProviderEditIntentEditModel,
+  aiProviderEditIntentSaveEditingModel, aiProviderEditIntentSaveProvider,
+  aiProviderEditIntentSyncModels, aiProviderEditIntentTestConnection,
+  aiProviderEditIntentUpdateApiKey, aiProviderEditIntentUpdateBaseUrl,
+  aiProviderEditIntentUpdateCustomHeaders, aiProviderEditIntentUpdateEditingContextWindow,
+  aiProviderEditIntentUpdateEditingMaxOutputTokens, aiProviderEditIntentUpdateEditingModelId,
+  aiProviderEditIntentUpdateEditingModelName, aiProviderEditIntentUpdateEditingReasoningLevel,
+  aiProviderEditIntentUpdateEditingTemperature, aiProviderEditIntentUpdateModelsUrl,
+  aiProviderEditIntentUpdateProviderName, aiProviderEditIntentUpdateProtocol,
+  emptyAiProviderEditUiState
+} from '../domain/contract/AiProviderEditContract';
+import {
+  AI_PROTOCOL_ANTHROPIC, AI_PROTOCOL_OPENAI_CHAT, AI_PROTOCOL_OPENAI_RESPONSES,
+  AI_REASONING_HIGH, AI_REASONING_LOW, AI_REASONING_MAX, AI_REASONING_MEDIUM, AI_REASONING_XHIGH
+} from '../model/AiGeneration';
 import { BODY_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
-import { appContainer } from '../di/AppContainer';
+import { AiProviderEditViewModel } from '../viewmodel/AiProviderEditViewModel';
 
 const FAB_SIZE: number = 56;
-/** 上游 `AiReasoningLevel.modelConfigEntries` 五档，模型配置里只允许这五档。 */
-const MODEL_REASONING_LEVELS: string[] = [
-  AI_REASONING_LOW, AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX
-];
-/** 上游 `AiProviderEditScreen.kt:172-180` 的协议下拉三项，顺序逐条照抄。 */
+
+/** 上游 `AiProviderEditScreen.kt:175-180` 的协议下拉三项，顺序逐条照抄。 */
 const PROTOCOL_VALUES: string[] = [
   AI_PROTOCOL_OPENAI_CHAT, AI_PROTOCOL_OPENAI_RESPONSES, AI_PROTOCOL_ANTHROPIC
 ];
 const PROTOCOL_LABELS: string[] = [
   'OpenAI Chat Completions', 'OpenAI Responses', 'Anthropic Messages'
 ];
-/** 与上游 `AiProviderConfig` 的默认路径一致（`AiModels.kt:141-156`）。 */
-const DEFAULT_CHAT_PATH: string = '/chat/completions';
-const DEFAULT_RESPONSES_PATH: string = '/responses';
-const DEFAULT_MESSAGES_PATH: string = '/v1/messages';
+
+/** 上游 `R.string.ai_custom_provider`：预设下拉的第一项。 */
+const LABEL_CUSTOM_PROVIDER: string = '自定义供应商';
 
 /** 上游 `formatTokenLimit`（`AiModelEditScreen.kt:252-259`）：0 / 整 M / 整 K / 原值。 */
 function formatTokenLimit(value: number): string {
@@ -70,6 +76,7 @@ function protocolLabel(protocol: string): string {
   return index >= 0 ? PROTOCOL_LABELS[index] : protocol;
 }
 
+/** 上游 `R.string.ai_reasoning_level_*` 五档中文。 */
 function reasoningLabel(level: string): string {
   if (level === AI_REASONING_LOW) {
     return '轻度';
@@ -89,19 +96,21 @@ function reasoningLabel(level: string): string {
   return level;
 }
 
+/** 上游 `AiReasoningLevel.modelConfigEntries` 五档，模型配置里只允许这五档。 */
+const MODEL_REASONING_LEVELS: string[] = [
+  AI_REASONING_LOW, AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX
+];
+
 /**
- * AI 服务商配置页，逐条对齐上游 `ui/config/ai/AiProviderEditScreen.kt`（501 行）+
- * `AiProviderEditViewModel.kt`（410 行）：
- *   - 顶栏「供应商配置」+ 返回 + 右下保存 FAB（`Icons.Default.Save`）；
- *   - 三组：供应商（名称 / 协议 / 预设 / 基础 URL / API Key / 测试连接）、
- *     供应商模型（逐模型 + 手动添加 + 获取并保存模型列表）、高级（模型列表 URL / 自定义请求头）；
- *   - 已有供应商时底部多一行「删除供应商」；
- *   - 五个弹窗：API Key 输入（带显隐切换）、模型编辑（六个字段 + 强度 + 删除模型）、
- *     删除供应商确认、删除模型确认、自定义请求头编辑（增删行）。
+ * AI 服务商配置页，界面逐条对齐上游 `ui/config/ai/AiProviderEditScreen.kt`（501 行），
+ * 状态与动作全部走 `AiProviderEditViewModel`（对应上游同名 ViewModel，410 行）。
  *
- * 平台边界：上游 `testConnection()` 前会请求 Android 17+ 的 `ACCESS_LOCAL_NETWORK` 权限
- * （`AiProviderEditScreen.kt:121-137`），鸿蒙没有对应的运行时权限模型，本地直接发起请求；
- * 请求失败按上游同口径报「AI 连接测试失败: …」。
+ * 页面只做三件事：把 `AiProviderEditUiState` 摊成界面、把点击派发成 `AiProviderEditIntent`、
+ * 把 `AiProviderEditEffect` 落成宿主动作（提示 / 返回）。
+ *
+ * 平台边界：上游在 `testConnection()` / `syncModels()` 前会申请 Android 17+ 的
+ * `ACCESS_LOCAL_NETWORK` 权限（`AiProviderEditScreen.kt:116-124`）。鸿蒙没有对应的运行时权限，
+ * 容器不会发出 `RequestLocalNetworkPermission`，本地直接发起请求。
  */
 @Component
 export struct AiProviderEditPage {
@@ -115,49 +124,88 @@ export struct AiProviderEditPage {
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
 
-  /** 空串表示新建供应商。 */
-  @Prop providerId: string = '';
+  /** 空串表示新建供应商（上游构造参数 `initialProviderId`）。 */
+  @Prop @Watch('onProviderIdChanged') providerId: string = '';
   onBack: () => void = () => {};
   onToast: (message: string) => void = (_message: string) => {};
 
+  @State uiState: AiProviderEditUiState = emptyAiProviderEditUiState();
   @State collapsedHeader: boolean = false;
-  @State providerName: string = 'OpenAI Compatible';
-  @State protocol: string = AI_PROTOCOL_OPENAI_CHAT;
-  @State selectedPresetId: string = '';
-  @State baseUrl: string = '';
-  @State modelsUrl: string = '';
-  @State apiKey: string = '';
-  @State modelRows: AiProviderModelRow[] = [];
-  @State headerRows: AiProviderHeaderRow[] = [];
-  @State isTesting: boolean = false;
-  @State isSaving: boolean = false;
-  @State isFetchingModels: boolean = false;
 
-  @State showApiKeyDialog: boolean = false;
+  /** API Key 弹窗（上游 `showApiKeyDialog` + `apiKeyDraft` + `apiKeyVisible`）。 */
+  @State apiKeyDialogVisible: boolean = false;
   @State apiKeyDraft: string = '';
   @State apiKeyVisible: boolean = false;
-  @State showModelEditor: boolean = false;
-  @State editingModelProfileId: string = '';
-  @State editingModelName: string = '';
-  @State editingModelId: string = '';
-  @State editingContextWindow: string = '';
-  @State editingMaxOutputTokens: string = '';
-  @State editingTemperature: string = '0.3';
-  @State editingReasoningLevel: string = AI_REASONING_MEDIUM;
-  @State showDeleteProviderDialog: boolean = false;
+  /** 删除供应商确认（上游 `showDeleteProviderDialog`）。 */
+  @State deleteProviderDialogVisible: boolean = false;
+  /** 删除模型确认（上游 `showDeleteModelDialog: String?`，空串表示关闭）。 */
   @State deleteModelId: string = '';
-  @State showHeadersDialog: boolean = false;
-  @State headerDraft: AiProviderHeaderRow[] = [];
+  /** 自定义请求头弹窗（上游 `showHeadersDialog` + `headerRows`）。 */
+  @State headersDialogVisible: boolean = false;
+  @State headerDraft: AiProviderHeaderUi[] = [];
 
+  private model: AiProviderEditViewModel | undefined = undefined;
   private settingsScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    this.reload();
+    this.bindModel();
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.dispose();
+    }
+    this.model = undefined;
+  }
+
+  /** 上游用 `koinViewModel(key = providerId.orEmpty())` 重建，本地在 id 变化时重绑。 */
+  onProviderIdChanged(): void {
+    this.aboutToDisappear();
+    this.bindModel();
+  }
+
+  private bindModel(): void {
+    const model = new AiProviderEditViewModel(this.providerId.length > 0 ? this.providerId : undefined);
+    this.model = model;
+    model.bindStateSink((state: AiProviderEditUiState): void => {
+      this.applyUiState(state);
+    });
+    model.bindEffectSink((effect: AiProviderEditEffect): void => {
+      this.handleEffect(effect);
+    });
+    model.initialize(this.getUIContext().getHostContext());
+  }
+
+  private applyUiState(state: AiProviderEditUiState): void {
+    this.uiState = state;
+  }
+
+  private dispatch(intent: AiProviderEditIntent): void {
+    const model = this.model;
+    if (model === undefined) {
+      return;
+    }
+    model.onIntent(intent);
+  }
+
+  /** 上游 `LaunchedEffect(Unit) { effects.collectLatest { ... } }`。 */
+  private handleEffect(effect: AiProviderEditEffect): void {
+    if (effect.kind === 'ShowMessage') {
+      this.onToast(effect.message);
+      return;
+    }
+    if (effect.kind === 'NavigateBack' || effect.kind === 'NavigateBackAfterDelete') {
+      this.onBack();
+      return;
+    }
+    // `RequestLocalNetworkPermission`：鸿蒙无对应运行时权限，容器不会发出，这里无需处理。
   }
 
   private updateHeader(): void {
     const offset = this.settingsScroller.currentOffset().yOffset;
-    const shouldCollapse = offset > HEADER_COLLAPSE_THRESHOLD ? true : offset < HEADER_EXPAND_THRESHOLD ? false : this.collapsedHeader;
+    const shouldCollapse = offset > HEADER_COLLAPSE_THRESHOLD ? true
+      : offset < HEADER_EXPAND_THRESHOLD ? false : this.collapsedHeader;
     if (shouldCollapse !== this.collapsedHeader) {
       this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => {
         this.collapsedHeader = shouldCollapse;
@@ -165,334 +213,67 @@ export struct AiProviderEditPage {
     }
   }
 
-  private async reload(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (this.providerId.length === 0) {
-      return;
-    }
-    try {
-      const provider: AiProviderProfile | undefined = await appContainer().ai.getProvider(context, this.providerId);
-      if (provider === undefined) {
-        return;
+  /** 上游 `providerPresetValues`：`arrayOf("") + presets.filter { protocol }.map { id }`。 */
+  private presetValues(): string[] {
+    const values: string[] = [''];
+    const presets: AiProviderPresetUi[] = this.uiState.providerPresets;
+    for (let index = 0; index < presets.length; index++) {
+      const preset = presets[index];
+      if (preset.protocol === this.uiState.protocol) {
+        values.push(preset.id);
       }
-      this.providerName = provider.name;
-      this.protocol = provider.protocol;
-      this.baseUrl = provider.baseUrl;
-      this.modelsUrl = provider.modelsUrl === undefined ? '' : provider.modelsUrl;
-      this.apiKey = provider.apiKey;
-      this.headerRows = this.toHeaderRows(provider.customHeadersJson);
-      const models: AiModelProfile[] = await appContainer().ai.loadModelsByProvider(context, this.providerId);
-      const rows: AiProviderModelRow[] = [];
-      for (let index = 0; index < models.length; index++) {
-        const model = models[index];
-        if (model === undefined) {
-          continue;
-        }
-        rows.push({
-          modelProfileId: model.id,
-          providerId: model.providerId,
-          modelName: model.displayName,
-          modelId: model.modelId,
-          contextWindow: model.contextWindow,
-          maxOutputTokens: model.maxOutputTokens,
-          temperature: 0.3,
-          reasoningLevel: AI_REASONING_MEDIUM
-        });
-      }
-      this.modelRows = rows;
-    } catch (error) {
-      this.onToast('读取供应商配置失败：' + String(error));
     }
+    return values;
   }
 
-  /** `customHeadersJson` → 行（上游 `parseHeaderList`）。 */
-  private toHeaderRows(json: string | undefined): AiProviderHeaderRow[] {
-    const parsed = aiParseHeaders(json);
-    const rows: AiProviderHeaderRow[] = [];
-    const keys = Object.keys(parsed);
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index];
-      const value = parsed[key];
-      if (value !== undefined) {
-        rows.push({ name: key, value: value });
-      }
+  /** 上游 `providerPresetEntries` 的标签侧。 */
+  private presetLabel(value: string): string {
+    if (value.length === 0) {
+      return LABEL_CUSTOM_PROVIDER;
     }
-    return rows;
-  }
-
-  /** 行 → `Record<string,string>`，忽略空名行（上游只发 `name.isNotBlank()` 的行）。 */
-  private headersFromRows(rows: AiProviderHeaderRow[]): Record<string, string> {
-    const result: Record<string, string> = {};
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row === undefined || row.name.trim().length === 0) {
-        continue;
-      }
-      result[row.name.trim()] = row.value;
-    }
-    return result;
-  }
-
-  /** 上游 `applyProviderPreset`：把预设的协议/地址/模型名一次填好。 */
-  private applyPreset(presetId: string): void {
-    this.selectedPresetId = presetId;
-    if (presetId.length === 0) {
-      return;
-    }
-    for (let index = 0; index < AI_PROVIDER_PRESETS.length; index++) {
-      const preset = AI_PROVIDER_PRESETS[index];
-      if (preset === undefined || preset.id !== presetId) {
-        continue;
-      }
-      this.providerName = preset.name;
-      this.protocol = preset.protocol;
-      this.baseUrl = preset.baseUrl;
-      this.modelsUrl = preset.modelsUrl;
-      return;
-    }
-  }
-
-  /** 当前协议下可选的预设（上游 `filter { it.protocol == state.protocol }`）。 */
-  private presetOptions(): string[] {
-    const options: string[] = [''];
-    for (let index = 0; index < AI_PROVIDER_PRESETS.length; index++) {
-      const preset = AI_PROVIDER_PRESETS[index];
-      if (preset !== undefined && preset.protocol === this.protocol) {
-        options.push(preset.id);
-      }
-    }
-    return options;
-  }
-
-  private presetLabel(presetId: string): string {
-    if (presetId.length === 0) {
-      return '自定义供应商';
-    }
-    for (let index = 0; index < AI_PROVIDER_PRESETS.length; index++) {
-      const preset = AI_PROVIDER_PRESETS[index];
-      if (preset !== undefined && preset.id === presetId) {
+    const presets: AiProviderPresetUi[] = this.uiState.providerPresets;
+    for (let index = 0; index < presets.length; index++) {
+      const preset = presets[index];
+      if (preset.id === value) {
         return preset.name;
       }
     }
-    return '自定义供应商';
+    return LABEL_CUSTOM_PROVIDER;
   }
 
-  /** 上游 `toDraft()`：保存供应商本体。 */
-  private async saveProvider(): Promise<AiProviderProfile | undefined> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return undefined;
-    }
-    try {
-      const saved = await appContainer().aiProfile.saveProvider(context, this.providerName, this.protocol,
-        this.baseUrl, this.apiKey, this.modelsUrl, this.headersFromRows(this.headerRows),
-        this.providerId.length > 0 ? this.providerId : undefined);
-      return saved;
-    } catch (error) {
-      this.onToast('保存 AI 供应商失败：' + String(error));
-      return undefined;
-    }
-  }
-
-  /** 上游 `saveProvider()`：成功提示「AI provider saved」+ 返回。 */
-  private async onSaveProvider(): Promise<void> {
-    if (this.isSaving) {
-      return;
-    }
-    this.isSaving = true;
-    const saved = await this.saveProvider();
-    this.isSaving = false;
-    if (saved !== undefined) {
-      this.onToast('AI 供应商已保存');
-      this.onBack();
-    }
-  }
-
-  /** 上游 `toProviderConfig()`：测试连接用的请求形状（新建时 id 固定 `test_connection_id`）。 */
-  private buildProviderConfig(id: string): AiProviderConfig {
-    const headers: Record<string, string> = {};
-    const config: AiProviderConfig = {
-      id: id,
-      name: this.providerName,
-      protocol: this.protocol,
-      baseUrl: this.baseUrl,
-      apiKey: this.apiKey,
-      modelsUrl: this.modelsUrl.length > 0 ? this.modelsUrl : undefined,
-      headers: headers,
-      chatPath: DEFAULT_CHAT_PATH,
-      responsesPath: DEFAULT_RESPONSES_PATH,
-      messagesPath: DEFAULT_MESSAGES_PATH,
-      modelsPath: undefined,
-      customHeaders: this.headersFromRows(this.headerRows)
-    };
-    return config;
-  }
-
-  /** 上游 `testConnection()`：成功按模型数报两种文案，失败报「AI 连接测试失败: …」。 */
-  private async testConnection(): Promise<void> {
-    if (this.isTesting || this.isSaving || this.isFetchingModels) {
-      return;
-    }
-    this.isTesting = true;
-    try {
-      const registry = defaultAiProviderRegistry();
-      const handler = registry.handlerFor(this.protocol);
-      const models: AiAvailableModel[] = await handler.fetchModels(
-        this.buildProviderConfig(this.providerId.length > 0 ? this.providerId : 'test_connection_id'));
-      if (models.length === 0) {
-        this.onToast('AI 连接测试成功，但未找到任何模型');
-      } else {
-        this.onToast(`AI 连接测试成功（共找到 ${models.length} 个模型）`);
+  /** 上游 `state.customHeaders.count { it.name.isNotBlank() }`。 */
+  private namedHeaderCount(): number {
+    let count = 0;
+    const headers: AiProviderHeaderUi[] = this.uiState.customHeaders;
+    for (let index = 0; index < headers.length; index++) {
+      const header = headers[index];
+      if (header.name.trim().length > 0) {
+        count++;
       }
-    } catch (error) {
-      this.onToast('AI 连接测试失败：' + String(error));
     }
-    this.isTesting = false;
+    return count;
   }
 
-  /** 上游 `syncModels()`：先保存供应商，再拉模型并落库。 */
-  private async syncModels(): Promise<void> {
-    if (this.isFetchingModels || this.isSaving) {
-      return;
+  /** 上游 `HeaderRowsEditor` 的 `onRowsChange(rows.toMutableList().also { it[index] = ... })`。 */
+  private updateHeaderDraft(index: number, name: string, value: string): void {
+    const next: AiProviderHeaderUi[] = [];
+    for (let cursor = 0; cursor < this.headerDraft.length; cursor++) {
+      const row = this.headerDraft[cursor];
+      next.push(cursor === index ? { name: name, value: value } : { name: row.name, value: row.value });
     }
-    this.isFetchingModels = true;
-    const saved = await this.saveProvider();
-    if (saved === undefined) {
-      this.isFetchingModels = false;
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.isFetchingModels = false;
-      return;
-    }
-    try {
-      const registry = defaultAiProviderRegistry();
-      const handler = registry.handlerFor(this.protocol);
-      const models: AiAvailableModel[] = await handler.fetchModels(
-        this.buildProviderConfig(saved.id));
-      const inputs: AiAvailableModelInput[] = models.map((model: AiAvailableModel) => {
-        const row: AiAvailableModelInput = {
-          id: model.id,
-          name: model.name,
-          contextWindow: model.contextWindow,
-          maxOutputTokens: model.maxOutputTokens
-        };
-        return row;
-      });
-      const imported: AiModelProfile[] = await appContainer().aiProfile.importProviderModels(context, saved.id, inputs);
-      if (imported.length === 0) {
-        this.onToast('AI 供应商已保存，但未找到任何模型');
-      } else {
-        this.onToast(`AI 供应商已保存，已同步 ${imported.length} 个模型`);
+    this.headerDraft = next;
+  }
+
+  /** 上游 `HeaderRowsEditor` 的 `onRowsChange(rows.filterIndexed { i, _ -> i != index })`。 */
+  private removeHeaderDraft(index: number): void {
+    const next: AiProviderHeaderUi[] = [];
+    for (let cursor = 0; cursor < this.headerDraft.length; cursor++) {
+      const row = this.headerDraft[cursor];
+      if (cursor !== index) {
+        next.push({ name: row.name, value: row.value });
       }
-      await this.reload();
-    } catch (error) {
-      this.onToast('AI 供应商已保存，但获取模型列表失败：' + String(error));
     }
-    this.isFetchingModels = false;
-  }
-
-  private openAddModel(): void {
-    this.editingModelProfileId = '';
-    this.editingModelName = '';
-    this.editingModelId = '';
-    this.editingContextWindow = '0';
-    this.editingMaxOutputTokens = '0';
-    this.editingTemperature = '0.3';
-    this.editingReasoningLevel = AI_REASONING_MEDIUM;
-    this.showModelEditor = true;
-  }
-
-  private openEditModel(row: AiProviderModelRow): void {
-    this.editingModelProfileId = row.modelProfileId;
-    this.editingModelName = row.modelName;
-    this.editingModelId = row.modelId;
-    this.editingContextWindow = `${row.contextWindow}`;
-    this.editingMaxOutputTokens = `${row.maxOutputTokens}`;
-    this.editingTemperature = `${row.temperature}`;
-    this.editingReasoningLevel = MODEL_REASONING_LEVELS.indexOf(row.reasoningLevel) >= 0
-      ? row.reasoningLevel : AI_REASONING_MEDIUM;
-    this.showModelEditor = true;
-  }
-
-  private parseIntOr(text: string, fallback: number): number {
-    const value = Number.parseInt(text, 10);
-    return Number.isFinite(value) ? value : fallback;
-  }
-
-  private parseFloatOr(text: string, fallback: number): number {
-    const value = Number.parseFloat(text);
-    return Number.isFinite(value) ? value : fallback;
-  }
-
-  /**
-   * 上游 `saveEditingModel()`：供应商还没落库时先存供应商拿 id，再存模型。
-   * 温度只允许模型配置五档推理强度，`OFF`/`AUTO` 落回 `MEDIUM`（`toModelConfigLevel()`）。
-   */
-  private async saveEditingModel(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      let providerId = this.providerId;
-      if (providerId.length === 0) {
-        const saved = await this.saveProvider();
-        if (saved === undefined) {
-          return;
-        }
-        providerId = saved.id;
-      }
-      const level = MODEL_REASONING_LEVELS.indexOf(this.editingReasoningLevel) >= 0
-        ? this.editingReasoningLevel : AI_REASONING_MEDIUM;
-      await appContainer().aiProfile.saveModel(context, providerId, this.editingModelId,
-        this.editingModelName, this.parseIntOr(this.editingContextWindow, 0),
-        this.parseIntOr(this.editingMaxOutputTokens, 0),
-        this.parseFloatOr(this.editingTemperature, 0.3), level,
-        this.editingModelProfileId.length > 0 ? this.editingModelProfileId : undefined);
-      this.showModelEditor = false;
-      this.onToast('AI 模型已保存');
-      if (this.providerId.length === 0) {
-        // 新建供应商时模型已随供应商一起落库，回上一页让列表刷新。
-        this.onBack();
-        return;
-      }
-      await this.reload();
-    } catch (error) {
-      this.onToast('保存 AI 模型失败：' + String(error));
-    }
-  }
-
-  private async deleteProvider(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined || this.providerId.length === 0) {
-      return;
-    }
-    try {
-      await appContainer().aiProfile.deleteProvider(context, this.providerId);
-      this.onToast('AI 供应商已删除');
-      this.onBack();
-    } catch (error) {
-      this.onToast('删除 AI 供应商失败：' + String(error));
-    }
-  }
-
-  private async deleteModel(modelId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      await appContainer().aiProfile.deleteModel(context, modelId);
-      this.onToast('AI 模型已删除');
-      await this.reload();
-    } catch (error) {
-      this.onToast('删除 AI 模型失败：' + String(error));
-    }
+    this.headerDraft = next;
   }
 
   @Builder
@@ -503,16 +284,16 @@ export struct AiProviderEditPage {
     .width(FAB_SIZE).height(FAB_SIZE).borderRadius(16)
     .backgroundColor(this.themeColorAccent)
     .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
-    .opacity(this.isSaving ? 0.5 : 1)
+    .opacity(this.uiState.isSaving ? 0.5 : 1)
     .accessibilityText('保存供应商')
-    .onClick(() => { void this.onSaveProvider(); });
+    .onClick(() => { this.dispatch(aiProviderEditIntentSaveProvider()); });
   }
 
-  /** 自定义请求头编辑（上游 `HeaderRowsEditor`）：每行两个输入框 + 删除，底部「添加请求头」。 */
+  /** 上游 `HeaderRowsEditor`：每行两个输入框 + 删除，底部「添加请求头」。 */
   @Builder
   private HeaderRowsEditor() {
     Column() {
-      ForEach(this.headerDraft, (row: AiProviderHeaderRow, index: number) => {
+      ForEach(this.headerDraft, (row: AiProviderHeaderUi, index: number) => {
         Row({ space: 8 }) {
           TextInput({ text: row.name, placeholder: '请求头名称' })
             .fontSize(LABEL_MEDIUM).layoutWeight(1)
@@ -524,235 +305,23 @@ export struct AiProviderEditPage {
             .onChange((text: string) => { this.updateHeaderDraft(index, row.name, text); });
           Row() {
             AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorTextTertiary })
-          }.padding(6).onClick(() => { this.removeHeaderDraft(index); });
+          }.padding(6).accessibilityText('删除请求头').onClick(() => { this.removeHeaderDraft(index); });
         }.width('100%').margin({ bottom: 8 })
-      }, (row: AiProviderHeaderRow, index: number) => `${index}-${row.name}-${row.value}`)
+      }, (row: AiProviderHeaderUi, index: number) => `${index}-${row.name}-${row.value}`)
       Row() {
         AppGlyph({ name: 'add', glyphSize: 18, tint: this.themeColorAccent })
         Text('添加请求头').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).margin({ left: 8 })
       }.width('100%').padding({ top: 6, bottom: 6 })
         .onClick(() => {
-          const next: AiProviderHeaderRow[] = this.headerDraft.slice();
+          const next: AiProviderHeaderUi[] = [];
+          for (let cursor = 0; cursor < this.headerDraft.length; cursor++) {
+            const row = this.headerDraft[cursor];
+            next.push({ name: row.name, value: row.value });
+          }
           next.push({ name: '', value: '' });
           this.headerDraft = next;
         })
     }.width('100%')
-  }
-
-  private updateHeaderDraft(index: number, name: string, value: string): void {
-    const next: AiProviderHeaderRow[] = this.headerDraft.slice();
-    if (index < 0 || index >= next.length) {
-      return;
-    }
-    next[index] = { name: name, value: value };
-    this.headerDraft = next;
-  }
-
-  private removeHeaderDraft(index: number): void {
-    const next: AiProviderHeaderRow[] = [];
-    for (let cursor = 0; cursor < this.headerDraft.length; cursor++) {
-      if (cursor !== index) {
-        const row = this.headerDraft[cursor];
-        if (row !== undefined) {
-          next.push(row);
-        }
-      }
-    }
-    this.headerDraft = next;
-  }
-
-  build() {
-    Stack({ alignContent: Alignment.BottomEnd }) {
-      Column() {
-        CollapsingSettingsHeader({
-          title: '供应商配置',
-          collapsed: this.collapsedHeader,
-          onBack: () => this.onBack()
-        })
-
-        Scroll(this.settingsScroller) {
-          Column() {
-            UiSection({ title: '供应商' }) {
-              UiInput({
-                title: '供应商名称',
-                value: this.providerName,
-                onConfirm: (text: string) => { this.providerName = text; }
-              })
-              UiDropdown({
-                title: '协议',
-                option: this.protocol,
-                options: PROTOCOL_VALUES,
-                labelOf: (value: string) => protocolLabel(value),
-                onSelect: (value: string) => {
-                  this.protocol = value;
-                  // 上游切换协议时把预设清空重选（预设按协议过滤）。
-                  this.selectedPresetId = '';
-                }
-              })
-              UiDropdown({
-                title: '供应商预设',
-                option: this.selectedPresetId,
-                options: this.presetOptions(),
-                labelOf: (value: string) => this.presetLabel(value),
-                onSelect: (value: string) => { this.applyPreset(value); }
-              })
-              UiInput({
-                title: '基础 URL',
-                value: this.baseUrl,
-                onConfirm: (text: string) => { this.baseUrl = text; }
-              })
-              UiAction({
-                title: 'API Key',
-                detail: '保存在本地。留空会保留已保存的密钥。',
-                onSelect: () => {
-                  this.apiKeyDraft = this.apiKey;
-                  this.apiKeyVisible = false;
-                  this.showApiKeyDialog = true;
-                }
-              })
-              UiAction({
-                showDivider: false,
-                title: this.isTesting ? '测试连接...' : '测试连接',
-                onSelect: () => { void this.testConnection(); }
-              })
-            }
-
-            UiSection({ title: '供应商模型' }) {
-              ForEach(this.modelRows, (row: AiProviderModelRow) => {
-                UiAction({
-                  title: row.modelName,
-                  detail: row.modelId,
-                  option: formatFetchedLimit(row.contextWindow, row.maxOutputTokens),
-                  onSelect: () => this.openEditModel(row)
-                })
-              }, (row: AiProviderModelRow) => `${row.modelProfileId}-${row.contextWindow}-${row.maxOutputTokens}`)
-              UiAction({ title: '手动添加模型', onSelect: () => this.openAddModel() })
-              UiAction({
-                showDivider: false,
-                title: '获取并保存模型列表',
-                detail: '获取模型列表',
-                onSelect: () => { void this.syncModels(); }
-              })
-            }
-
-            UiSection({ title: '高级' }) {
-              UiInput({
-                title: '模型列表 URL',
-                detail: '可选。留空时使用该协议默认的模型列表端点。',
-                value: this.modelsUrl,
-                onConfirm: (text: string) => { this.modelsUrl = text; }
-              })
-              UiAction({
-                showDivider: false,
-                title: '自定义请求头',
-                detail: this.countNamedHeaders() === 0
-                  ? '可选。随每次请求发送的额外 HTTP 请求头；同名时覆盖内置请求头。'
-                  : `已配置 ${this.countNamedHeaders()} 项`,
-                onSelect: () => {
-                  this.headerDraft = this.headerRows.slice();
-                  this.showHeadersDialog = true;
-                }
-              })
-            }
-
-            if (this.providerId.length > 0) {
-              UiSection({ title: '' }) {
-                UiAction({
-                  showDivider: false,
-                  title: '删除供应商',
-                  onSelect: () => { this.showDeleteProviderDialog = true; }
-                })
-              }
-            }
-          }.width('100%').padding({ top: 6, bottom: 120 })
-        }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off)
-          .onScroll(() => this.updateHeader())
-      }.width('100%').height('100%')
-
-      this.SaveFab()
-
-      if (this.showApiKeyDialog) {
-        AppAlertDialog({
-          title: 'API Key',
-          confirmText: '确认',
-          dismissText: '取消',
-          onConfirm: () => {
-            this.apiKey = this.apiKeyDraft;
-            this.showApiKeyDialog = false;
-          },
-          onDismiss: () => { this.showApiKeyDialog = false; },
-          content: () => { this.ApiKeyDialogContent() }
-        })
-      }
-
-      if (this.showModelEditor) {
-        AppAlertDialog({
-          title: '模型配置',
-          confirmText: '保存模型',
-          dismissText: '取消',
-          onConfirm: () => { void this.saveEditingModel(); },
-          onDismiss: () => { this.showModelEditor = false; },
-          content: () => { this.ModelEditorContent() }
-        })
-      }
-
-      if (this.showDeleteProviderDialog) {
-        AppAlertDialog({
-          title: '删除供应商',
-          text: '确定要删除此供应商及其所有模型吗？',
-          confirmText: '删除',
-          dismissText: '取消',
-          onConfirm: () => {
-            this.showDeleteProviderDialog = false;
-            void this.deleteProvider();
-          },
-          onDismiss: () => { this.showDeleteProviderDialog = false; }
-        })
-      }
-
-      if (this.deleteModelId.length > 0) {
-        AppAlertDialog({
-          title: '删除模型',
-          text: '确定要删除此模型吗？',
-          confirmText: '删除',
-          dismissText: '取消',
-          onConfirm: () => {
-            const target = this.deleteModelId;
-            this.deleteModelId = '';
-            void this.deleteModel(target);
-          },
-          onDismiss: () => { this.deleteModelId = ''; }
-        })
-      }
-
-      if (this.showHeadersDialog) {
-        AppAlertDialog({
-          title: '自定义请求头',
-          confirmText: '确认',
-          dismissText: '取消',
-          onConfirm: () => {
-            this.headerRows = this.headerDraft.slice();
-            this.showHeadersDialog = false;
-          },
-          onDismiss: () => { this.showHeadersDialog = false; },
-          content: () => { this.HeaderRowsEditor() }
-        })
-      }
-    }
-    .width('100%').height('100%')
-    .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
-      : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-  }
-
-  private countNamedHeaders(): number {
-    let count = 0;
-    for (let index = 0; index < this.headerRows.length; index++) {
-      const row = this.headerRows[index];
-      if (row !== undefined && row.name.trim().length > 0) {
-        count++;
-      }
-    }
-    return count;
   }
 
   /** 上游 API Key 弹窗：输入框 + 显隐切换按钮。 */
@@ -782,49 +351,288 @@ export struct AiProviderEditPage {
   @Builder
   private ModelEditorContent() {
     Column() {
-      TextInput({ text: this.editingModelName, placeholder: '模型名称' })
+      TextInput({ text: this.editingModel().modelName, placeholder: '模型名称' })
         .fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
-        .onChange((text: string) => { this.editingModelName = text; });
-      TextInput({ text: this.editingModelId, placeholder: '模型 ID' })
+        .onChange((text: string) => {
+          this.dispatch(aiProviderEditIntentUpdateEditingModelName(text));
+        });
+      TextInput({ text: this.editingModel().modelId, placeholder: '模型 ID' })
         .fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
-        .onChange((text: string) => { this.editingModelId = text; });
-      TextInput({ text: this.editingContextWindow, placeholder: '上下文长度' })
+        .onChange((text: string) => {
+          this.dispatch(aiProviderEditIntentUpdateEditingModelId(text));
+        });
+      TextInput({ text: this.editingModel().contextWindow, placeholder: '上下文长度' })
         .type(InputType.Number).fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
-        .onChange((text: string) => { this.editingContextWindow = text; });
-      TextInput({ text: this.editingMaxOutputTokens, placeholder: '最大输出 Tokens' })
+        .onChange((text: string) => {
+          this.dispatch(aiProviderEditIntentUpdateEditingContextWindow(text));
+        });
+      TextInput({ text: this.editingModel().maxOutputTokens, placeholder: '最大输出 Tokens' })
         .type(InputType.Number).fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
-        .onChange((text: string) => { this.editingMaxOutputTokens = text; });
-      TextInput({ text: this.editingTemperature, placeholder: '温度' })
+        .onChange((text: string) => {
+          this.dispatch(aiProviderEditIntentUpdateEditingMaxOutputTokens(text));
+        });
+      TextInput({ text: this.editingModel().temperature, placeholder: '温度' })
         .fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
-        .onChange((text: string) => { this.editingTemperature = text; });
+        .onChange((text: string) => {
+          this.dispatch(aiProviderEditIntentUpdateEditingTemperature(text));
+        });
       Row() {
         Text('强度').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
         Row({ space: 6 }) {
           ForEach(MODEL_REASONING_LEVELS, (level: string) => {
             Text(reasoningLabel(level))
               .fontSize(LABEL_SMALL)
-              .fontColor(this.editingReasoningLevel === level ? '#FFFFFF' : this.themeColorTextSecondary)
-              .backgroundColor(this.editingReasoningLevel === level
+              .fontColor(this.editingModel().reasoningLevel === level ? '#FFFFFF' : this.themeColorTextSecondary)
+              .backgroundColor(this.editingModel().reasoningLevel === level
                 ? this.themeColorAccent : this.themeColorSurfaceSecondary)
               .borderRadius(8).padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .onClick(() => { this.editingReasoningLevel = level; })
-          }, (level: string) => `${level}-${this.editingReasoningLevel}`)
+              .onClick(() => {
+                this.dispatch(aiProviderEditIntentUpdateEditingReasoningLevel(level));
+              })
+          }, (level: string) => `${level}-${this.editingModel().reasoningLevel}`)
         }
       }.width('100%').margin({ bottom: 8 })
-      if (this.editingModelProfileId.length > 0) {
+      if (this.editingModel().modelProfileId !== undefined) {
         Text('删除模型').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .width('100%').padding({ top: 8, bottom: 8 })
           .onClick(() => {
-            const target = this.editingModelProfileId;
-            this.showModelEditor = false;
-            this.deleteModelId = target;
+            const target: string | undefined = this.editingModel().modelProfileId;
+            this.dispatch(aiProviderEditIntentDismissModelEditor());
+            this.deleteModelId = target === undefined ? '' : target;
           })
       }
     }.width('100%')
+  }
+
+  /** 弹层未打开时返回一份空表单，避免 `undefined` 检查散落各处。 */
+  private editingModel(): AiProviderModelEditorUi {
+    const editor = this.uiState.editingModel;
+    if (editor !== undefined) {
+      return editor;
+    }
+    const fallback: AiProviderModelEditorUi = {
+      modelProfileId: undefined,
+      modelName: '',
+      modelId: '',
+      contextWindow: '',
+      maxOutputTokens: '',
+      temperature: '',
+      reasoningLevel: AI_REASONING_MEDIUM
+    };
+    return fallback;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Column() {
+        CollapsingSettingsHeader({
+          title: '供应商配置',
+          collapsed: this.collapsedHeader,
+          onBack: () => this.onBack()
+        })
+
+        Scroll(this.settingsScroller) {
+          Column() {
+            UiSection({ title: '供应商' }) {
+              UiInput({
+                title: '供应商名称',
+                value: this.uiState.providerName,
+                onConfirm: (text: string) => {
+                  this.dispatch(aiProviderEditIntentUpdateProviderName(text));
+                }
+              })
+              UiDropdown({
+                title: '协议',
+                option: this.uiState.protocol,
+                options: PROTOCOL_VALUES,
+                labelOf: (value: string) => protocolLabel(value),
+                onSelect: (value: string) => {
+                  this.dispatch(aiProviderEditIntentUpdateProtocol(value));
+                }
+              })
+              UiDropdown({
+                title: '供应商预设',
+                option: this.uiState.selectedProviderPresetId,
+                options: this.presetValues(),
+                labelOf: (value: string) => this.presetLabel(value),
+                onSelect: (value: string) => {
+                  this.dispatch(aiProviderEditIntentApplyProviderPreset(value));
+                }
+              })
+              UiInput({
+                title: '基础 URL',
+                value: this.uiState.baseUrl,
+                onConfirm: (text: string) => {
+                  this.dispatch(aiProviderEditIntentUpdateBaseUrl(text));
+                }
+              })
+              UiAction({
+                title: 'API Key',
+                detail: '保存在本地。留空会保留已保存的密钥。',
+                onSelect: () => {
+                  this.apiKeyDraft = this.uiState.apiKey;
+                  this.apiKeyVisible = false;
+                  this.apiKeyDialogVisible = true;
+                }
+              })
+              UiAction({
+                showDivider: false,
+                title: this.uiState.isTesting ? '测试连接...' : '测试连接',
+                onSelect: () => {
+                  if (!this.uiState.isTesting && !this.uiState.isSaving && !this.uiState.isFetchingModels) {
+                    this.dispatch(aiProviderEditIntentTestConnection());
+                  }
+                }
+              })
+            }
+
+            UiSection({ title: '供应商模型' }) {
+              ForEach(this.uiState.providerModels, (model: AiProviderModelUi) => {
+                UiAction({
+                  title: model.modelName,
+                  detail: model.modelId,
+                  option: formatFetchedLimit(model.contextWindow, model.maxOutputTokens),
+                  onSelect: () => {
+                    this.dispatch(aiProviderEditIntentEditModel(model.modelProfileId));
+                  }
+                })
+              }, (model: AiProviderModelUi) => `${model.modelProfileId}-${model.contextWindow}-${model.maxOutputTokens}`)
+              UiAction({
+                title: '手动添加模型',
+                onSelect: () => { this.dispatch(aiProviderEditIntentAddModel()); }
+              })
+              UiAction({
+                showDivider: false,
+                title: '获取并保存模型列表',
+                detail: '获取模型列表',
+                onSelect: () => { this.dispatch(aiProviderEditIntentSyncModels()); }
+              })
+            }
+
+            UiSection({ title: '高级' }) {
+              UiInput({
+                title: '模型列表 URL',
+                detail: '可选。留空时使用该协议默认的模型列表端点。',
+                value: this.uiState.modelsUrl,
+                onConfirm: (text: string) => {
+                  this.dispatch(aiProviderEditIntentUpdateModelsUrl(text));
+                }
+              })
+              UiAction({
+                showDivider: false,
+                title: '自定义请求头',
+                detail: this.namedHeaderCount() === 0
+                  ? '可选。随每次请求发送的额外 HTTP 请求头；同名时覆盖内置请求头。'
+                  : `已配置 ${this.namedHeaderCount()} 项`,
+                onSelect: () => {
+                  const rows: AiProviderHeaderUi[] = [];
+                  const headers: AiProviderHeaderUi[] = this.uiState.customHeaders;
+                  for (let index = 0; index < headers.length; index++) {
+                    const header = headers[index];
+                    rows.push({ name: header.name, value: header.value });
+                  }
+                  this.headerDraft = rows;
+                  this.headersDialogVisible = true;
+                }
+              })
+            }
+
+            if (this.uiState.providerId !== undefined) {
+              UiSection({ title: '' }) {
+                UiAction({
+                  showDivider: false,
+                  title: '删除供应商',
+                  onSelect: () => { this.deleteProviderDialogVisible = true; }
+                })
+              }
+            }
+          }.width('100%').padding({ top: 6, bottom: 120 })
+        }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off)
+          .onScroll(() => this.updateHeader())
+      }.width('100%').height('100%')
+
+      this.SaveFab()
+
+      if (this.apiKeyDialogVisible) {
+        AppAlertDialog({
+          title: 'API Key',
+          confirmText: '确认',
+          dismissText: '取消',
+          onConfirm: () => {
+            this.dispatch(aiProviderEditIntentUpdateApiKey(this.apiKeyDraft));
+            this.apiKeyDialogVisible = false;
+          },
+          onDismiss: () => { this.apiKeyDialogVisible = false; },
+          content: () => { this.ApiKeyDialogContent() }
+        })
+      }
+
+      if (this.uiState.editingModel !== undefined) {
+        AppAlertDialog({
+          title: '模型配置',
+          confirmText: '保存模型',
+          dismissText: '取消',
+          onConfirm: () => { this.dispatch(aiProviderEditIntentSaveEditingModel()); },
+          onDismiss: () => { this.dispatch(aiProviderEditIntentDismissModelEditor()); },
+          content: () => { this.ModelEditorContent() }
+        })
+      }
+
+      if (this.deleteProviderDialogVisible) {
+        AppAlertDialog({
+          title: '删除供应商',
+          text: '确定要删除此供应商及其所有模型吗？',
+          confirmText: '删除',
+          dismissText: '取消',
+          onConfirm: () => {
+            this.deleteProviderDialogVisible = false;
+            this.dispatch(aiProviderEditIntentDeleteProvider());
+          },
+          onDismiss: () => { this.deleteProviderDialogVisible = false; }
+        })
+      }
+
+      if (this.deleteModelId.length > 0) {
+        AppAlertDialog({
+          title: '删除模型',
+          text: '确定要删除此模型吗？',
+          confirmText: '删除',
+          dismissText: '取消',
+          onConfirm: () => {
+            const target: string = this.deleteModelId;
+            this.deleteModelId = '';
+            this.dispatch(aiProviderEditIntentDeleteModel(target));
+          },
+          onDismiss: () => { this.deleteModelId = ''; }
+        })
+      }
+
+      if (this.headersDialogVisible) {
+        AppAlertDialog({
+          title: '自定义请求头',
+          confirmText: '确认',
+          dismissText: '取消',
+          onConfirm: () => {
+            const rows: AiProviderHeaderUi[] = [];
+            for (let index = 0; index < this.headerDraft.length; index++) {
+              const row = this.headerDraft[index];
+              rows.push({ name: row.name, value: row.value });
+            }
+            this.dispatch(aiProviderEditIntentUpdateCustomHeaders(rows));
+            this.headersDialogVisible = false;
+          },
+          onDismiss: () => { this.headersDialogVisible = false; },
+          content: () => { this.HeaderRowsEditor() }
+        })
+      }
+    }
+    .width('100%').height('100%')
+    .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent
+      : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }
 }
