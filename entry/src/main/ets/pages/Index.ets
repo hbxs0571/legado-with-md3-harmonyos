@@ -676,7 +676,6 @@ struct Index {
   @State editingBookSource: BookSource | undefined = undefined;
   /** 替换规则列表的排序模式，与 Repository 中的持久化值保持同步。 */
   @State replaceRuleSortMode: string = 'asc';
-  @State replaceEnableDefault: boolean = true;
   @State readerReplaceEnabled: boolean = true;
   @State readerReplaceUsesDefault: boolean = true;
   @State bookmarkEditor: ReaderBookmark | undefined = undefined;
@@ -2329,7 +2328,6 @@ struct Index {
   private async restoreReplaceRules(context: Context): Promise<void> {
     this.replaceRules = await appContainer().replaceRule.load(context);
     this.replaceRuleSortMode = appContainer().replaceRule.getSortMode();
-    this.replaceEnableDefault = appContainer().replaceRule.getDefaultEnabled();
     this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(this.selectedBook);
     this.readerReplaceUsesDefault = appContainer().replaceRule.isBookUsingDefault(this.selectedBook);
   }
@@ -2528,22 +2526,6 @@ struct Index {
       this.showUnavailableAction('正文处理记录删除失败');
     }
   }
-  private async setReplaceDefaultEnabled(enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      await appContainer().replaceRule.setDefaultEnabled(context, enabled);
-      this.replaceEnableDefault = enabled;
-      this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(this.selectedBook);
-      this.readerReplaceUsesDefault = appContainer().replaceRule.isBookUsingDefault(this.selectedBook);
-      if (this.route === AppRoute.READER) {
-        await this.reloadSelectedChapter();
-      }
-    } catch (_) {
-      this.showUnavailableAction('默认替换净化设置保存失败');
-    }
-  }
-
   private async setReaderReplaceEnabled(enabled: boolean): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined || this.selectedBook.id.length === 0) { return; }
@@ -18514,8 +18496,6 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.APP_OTHER_SETTINGS) {
           OtherSettingsPage({
             onBack: () => this.profileSubpage = this.profileSettingsReturn,
-            replaceEnableDefault: this.replaceEnableDefault,
-            onReplaceEnableDefaultChange: (enabled: boolean) => this.setReplaceDefaultEnabled(enabled),
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)
           })
         .transition(this.routeTransition())
