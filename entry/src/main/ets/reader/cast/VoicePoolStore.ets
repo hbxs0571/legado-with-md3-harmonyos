@@ -976,6 +976,12 @@ export class VoicePoolStore {
     return result;
   }
 
+  /** 上游 `setMemberEnabled()`：只改单个成员的启用位，不动其余成员。 */
+  static async setMemberEnabled(context: Context, poolId: string, voiceId: string,
+    enabled: boolean): Promise<void> {
+    await appContainer().voicePool.setMemberEnabled(context, poolId, voiceId, enabled);
+  }
+
   /** 上游 `addMembers()`：返回真正新增的条数。 */
   static async addMembers(context: Context, poolId: string, voiceIds: Set<string>): Promise<number> {
     if (voiceIds.size === 0) {

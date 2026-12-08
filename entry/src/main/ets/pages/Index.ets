@@ -18595,7 +18595,11 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.VOICE_POOL) {
           VoicePoolPage({
             onBack: () => { this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS; },
-            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); },
+            // 池内成员行尾的试听钮走与朗读引擎音色页同一条合成链路。
+            onPreviewVoice: (voice: ReadAloudVoice, text: string): void => {
+              this.previewCloudTtsVoice(voice, text);
+            }
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.BGM_POOL) {
