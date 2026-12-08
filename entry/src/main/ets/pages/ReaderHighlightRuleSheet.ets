@@ -1,11 +1,38 @@
 import { UiSwitchControl } from '../components/UiSwitchControl';
+import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
+import { AppAlertDialog } from '../components/AppAlertDialog';
+import { DialogTextInput } from '../components/DialogInputs';
+import { HighlightRuleImportPanel } from '../components/HighlightRuleImportPanel';
+import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { fileIo, picker } from '@kit.CoreFileKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRuleEngine, configNamesOf, toConfigNameJson } from '../data/ReaderHighlightRuleEngine';
-import { ReaderHighlightRulePresets } from '../data/ReaderHighlightRulePresets';
-import { ReaderSheetShell } from '../components/ReaderSheetShell';
+import {
+  HighlightRuleConfigUiState, emptyHighlightRuleConfigUiState, ReadHighlightRuleEffect,
+  ReadHighlightRuleIntent, readHighlightRuleIntentAdd, readHighlightRuleIntentEdit,
+  readHighlightRuleIntentToggle, readHighlightRuleIntentSave, readHighlightRuleIntentDismissEdit,
+  readHighlightRuleIntentRequestDelete, readHighlightRuleIntentConfirmDelete,
+  readHighlightRuleIntentDismissDelete, readHighlightRuleIntentMove, readHighlightRuleIntentSaveOrder,
+  readHighlightRuleIntentImportSource, readHighlightRuleIntentOpenImportPicker,
+  readHighlightRuleIntentImportFileSelected, readHighlightRuleIntentCancelImport,
+  readHighlightRuleIntentToggleImportSelection, readHighlightRuleIntentToggleImportAll,
+  readHighlightRuleIntentSaveImported, readHighlightRuleIntentShowPresets,
+  readHighlightRuleIntentExport, readHighlightRuleIntentExportAsUrl, readHighlightRuleIntentExportToFile
+} from '../domain/contract/ReadHighlightRuleContract';
+import { copyReaderHighlightRule, ReadHighlightRuleViewModel } from '../viewmodel/ReadHighlightRuleViewModel';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 
+/**
+ * 阅读高亮规则弹层（对齐上游 `ui/book/read/sheet/HighlightRuleConfigSheet.kt`）。
+ *
+ * 本页只做渲染与本地表单草稿：规则集、编辑/新建/删除三态、导入流程、预设比对全部由
+ * `ReadHighlightRuleViewModel` 持有，页面通过 `dispatch` 发 Intent、通过 `stateSink` 收状态、
+ * 通过 `effectSink` 收副作用（Toast / 拉起文件选择器 / 写剪贴板）。
+ *
+ * 编辑表单的逐字段草稿留在页面：上游 `HighlightRuleEditSheet` 用 `remember` 持有同一批字段，
+ * 保存时才把整条规则交给容器（`SaveHighlightRule`），中途改动不落库。
+ */
 @Component
 export struct ReaderHighlightRuleSheet {
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
@@ -28,8 +55,9 @@ export struct ReaderHighlightRuleSheet {
   @Prop singleMode: boolean = false;
   /** 是否显示「规则信息」分区（名称/正则/作用范围/启用/应用排版）。气泡弹层传 false，对齐上游 showRuleInfo。 */
   @Prop showRuleInfo: boolean = true;
-  @State draftRules: ReaderHighlightRule[] = [];
-  @State editorVisible: boolean = false;
+  /** 容器状态：规则集 + 编辑/新建/删除三态 + 导入流程（上游 `HighlightRuleConfigUiState`）。 */
+  @State uiState: HighlightRuleConfigUiState = emptyHighlightRuleConfigUiState();
+  // —— 编辑表单草稿（上游 HighlightRuleEditSheet 的 remember 字段）——
   @State editId: string = '';
   @State editName: string = '';
   @State editPattern: string = '';
@@ -51,11 +79,6 @@ export struct ReaderHighlightRuleSheet {
   /** 预览卡里用的示例文字。 */
   @State editSample: string = '这是一行示例正文，命中规则的部分会即时套用样式。';
   @State errorMessage: string = '';
-  @State pendingDeleteId: string = '';
-  @State saving: boolean = false;
-  @State presetVisible: boolean = false;
-  /** 预设面板里已勾选的规则 id；用数组是因为 ArkTS 的 @State 不追踪 Set/Map 的内部变更。 */
-  @State presetSelectedIds: string[] = [];
   // 命中排版四值（上游 HighlightRuleEditSheet.kt:676-726），单位 dp
   @State editLetterSpacingBefore: number = 0;
   @State editLetterSpacingAfter: number = 0;
@@ -84,39 +107,130 @@ export struct ReaderHighlightRuleSheet {
   /** 是否手动切九宫格；默认取上游 HighlightRule.kt:38 的 manualNineSlice = true。 */
   @State editManualNineSlice: boolean = true;
   @State ninePatchVisible: boolean = false;
+  // —— 页面自身的浮层态（上游 HighlightRuleConfigSheet 的两个 remember 开关）——
+  /** 导入方式选择弹层（上游 `FilePickerSheet`：系统文件选择器 / 输入 URL 两条路）。 */
+  @State ioSheetVisible: boolean = false;
+  /** 网络导入对话框（上游 `SourceInputDialog`）。 */
+  @State sourceDialogVisible: boolean = false;
+  @State draftSource: string = '';
   onDismiss: () => void = () => {};
   onSave: (rules: ReaderHighlightRule[]) => Promise<ReaderHighlightRule[]> =
     async (rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> => rules;
 
-  private copyRule(rule: ReaderHighlightRule): ReaderHighlightRule {
-    return {
-      id: rule.id, name: rule.name, pattern: rule.pattern, sampleText: rule.sampleText,
-      targetScope: rule.targetScope, enabled: rule.enabled, position: rule.position,
-      textColor: rule.textColor, bgColor: rule.bgColor, underlineMode: rule.underlineMode,
-      underlineColor: rule.underlineColor, underlineWidth: rule.underlineWidth,
-      underlineOffset: rule.underlineOffset, underlineSvgPath: rule.underlineSvgPath,
-      bgImage: rule.bgImage, bgImageFit: rule.bgImageFit, bgImageScale: rule.bgImageScale,
-      configName: rule.configName, fontPath: rule.fontPath, fontWeight: rule.fontWeight,
-      isItalic: rule.isItalic, fontSizeOffset: rule.fontSizeOffset, npLeft: rule.npLeft,
-      npRight: rule.npRight, npTop: rule.npTop, npBottom: rule.npBottom,
-      manualNineSlice: rule.manualNineSlice, letterSpacingBefore: rule.letterSpacingBefore,
-      letterSpacingAfter: rule.letterSpacingAfter, lineSpacingTop: rule.lineSpacingTop,
-      lineSpacingBottom: rule.lineSpacingBottom, bgLengthOffsetLeft: rule.bgLengthOffsetLeft,
-      bgLengthOffsetRight: rule.bgLengthOffsetRight, borderColor: rule.borderColor,
-      borderWidth: rule.borderWidth, borderRadius: rule.borderRadius
-    };
-  }
+  private model: ReadHighlightRuleViewModel | undefined = undefined;
+  /** 当前编辑态的键（'' / 'new' / 'edit:<id>'），用于「状态换了才重灌表单」的边沿判断。 */
+  private editorKeyValue: string = '';
+  /** 拖动中的规则 id；松手时按它反查源下标。 */
+  private dragRuleKey: string = '';
+  private listScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    this.draftRules = this.rules.map((rule: ReaderHighlightRule) => this.copyRule(rule));
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const model: ReadHighlightRuleViewModel = new ReadHighlightRuleViewModel();
+    this.model = model;
+    model.bindStateSink((state: HighlightRuleConfigUiState): void => {
+      this.applyState(state);
+    });
+    model.bindEffectSink((effect: ReadHighlightRuleEffect): void => {
+      this.handleEffect(effect);
+    });
+    model.initialize(context, this.rules,
+      async (next: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> => this.onSave(next));
     // 单条模式（气泡弹层）：没有列表态，进来就落到唯一那条规则的编辑态。
     if (this.singleMode) {
-      const only = this.draftRules.length > 0 ? this.draftRules[0] : undefined;
+      const only: ReaderHighlightRule | undefined = this.rules.length > 0 ? this.rules[0] : undefined;
       if (only !== undefined) {
-        this.startEdit(only);
+        this.dispatch(readHighlightRuleIntentEdit(only));
       } else {
-        this.startCreate();
+        this.dispatch(readHighlightRuleIntentAdd());
       }
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+  }
+
+  private dispatch(intent: ReadHighlightRuleIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
+    }
+  }
+
+  /** 编辑态键：新建 / 编辑某条 / 都不在。容器每次发布状态都会经过这里做边沿判断。 */
+  private editorKeyOf(state: HighlightRuleConfigUiState): string {
+    if (state.showNewRule) {
+      return 'new';
+    }
+    const rule: ReaderHighlightRule | undefined = state.editingRule;
+    return rule === undefined ? '' : `edit:${rule.id}`;
+  }
+
+  private applyState(state: HighlightRuleConfigUiState): void {
+    const previousKey: string = this.editorKeyValue;
+    const nextKey: string = this.editorKeyOf(state);
+    this.uiState = state;
+    this.editorKeyValue = nextKey;
+    if (nextKey === previousKey) {
+      return;
+    }
+    if (state.showNewRule) {
+      this.startCreate();
+      return;
+    }
+    if (state.editingRule !== undefined) {
+      this.startEdit(state.editingRule);
+      return;
+    }
+    // 单条模式：容器保存后清掉编辑态，整块气泡面板一起收起（上游气泡弹层的行为）。
+    if (this.singleMode && previousKey.length > 0) {
+      this.onDismiss();
+    }
+  }
+
+  private handleEffect(effect: ReadHighlightRuleEffect): void {
+    switch (effect.kind) {
+      case 'ShowToast':
+        this.toast(effect.message);
+        break;
+      case 'OpenImportPicker':
+        this.pickImportFile();
+        break;
+      case 'OpenExportPicker':
+        this.pickExportFile();
+        break;
+      case 'CopyToClipboard':
+        this.copyToClipboard(effect.message);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private toast(message: string): void {
+    if (message.length === 0) {
+      return;
+    }
+    this.getUIContext().getPromptAction().showToast({ message: message });
+  }
+
+  /** 上游 `context.sendToClip(url)`：本地走系统剪贴板。 */
+  private async copyToClipboard(text: string): Promise<void> {
+    if (text.length === 0) {
+      return;
+    }
+    try {
+      const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.toast('已拷贝到剪贴板');
+    } catch (_) {
+      this.toast('拷贝失败');
     }
   }
 
@@ -161,8 +275,8 @@ export struct ReaderHighlightRuleSheet {
     this.editNpTop = 0.1;
     this.editNpBottom = 0.1;
     this.editManualNineSlice = true;
+    this.ninePatchVisible = false;
     this.errorMessage = '';
-    this.editorVisible = true;
   }
 
   private startEdit(rule: ReaderHighlightRule): void {
@@ -200,8 +314,21 @@ export struct ReaderHighlightRuleSheet {
     this.editNpTop = rule.npTop ?? 0.1;
     this.editNpBottom = rule.npBottom ?? 0.1;
     this.editManualNineSlice = rule.manualNineSlice === true;
+    this.ninePatchVisible = false;
     this.errorMessage = '';
-    this.editorVisible = true;
+  }
+
+  private editorVisible(): boolean {
+    return this.uiState.editingRule !== undefined || this.uiState.showNewRule;
+  }
+
+  /** 面板下滑 / 点遮罩：编辑态先退出编辑（上游 `DismissHighlightRuleEdit`），否则关整个弹层。 */
+  private handleDismiss(): void {
+    if (this.editorVisible()) {
+      this.dispatch(readHighlightRuleIntentDismissEdit());
+      return;
+    }
+    this.onDismiss();
   }
 
   /** 下划线档位，顺序对齐上游 HighlightRuleEditSheet.kt:477-493 的 7 种。 */
@@ -409,23 +536,13 @@ export struct ReaderHighlightRuleSheet {
     return TextDecorationType.Underline;
   }
 
-  private async commit(next: ReaderHighlightRule[]): Promise<void> {
-    if (this.saving) { return; }
-    const previous = this.draftRules.map((rule: ReaderHighlightRule) => this.copyRule(rule));
-    this.draftRules = next.map((rule: ReaderHighlightRule) => this.copyRule(rule));
-    this.saving = true;
-    this.errorMessage = '';
-    try {
-      this.draftRules = await this.onSave(next);
-    } catch (_) {
-      this.draftRules = previous;
-      this.errorMessage = '保存失败，请重试';
-    }
-    this.saving = false;
-  }
-
-  private async saveRule(): Promise<void> {
-    if (this.saving) { return; }
+  /**
+   * 保存当前表单（上游 `HighlightRuleEditSheet` 右上 Done 钮）。
+   *
+   * 只做本地校验并把整条规则交给容器（`SaveHighlightRule`）；落库、刷新列表、
+   * 关闭编辑态都由容器负责。
+   */
+  private saveRule(): void {
     const name = this.editName.trim();
     const pattern = this.editPattern.trim();
     if (name.length === 0 || pattern.length === 0) {
@@ -451,19 +568,20 @@ export struct ReaderHighlightRuleSheet {
       this.errorMessage = '颜色请填写 #RRGGBB 或 #AARRGGBB';
       return;
     }
-    const existing = this.draftRules.find((rule: ReaderHighlightRule) => rule.id === this.editId);
+    const existing: ReaderHighlightRule | undefined =
+      this.uiState.rules.find((rule: ReaderHighlightRule): boolean => rule.id === this.editId);
     const rule: ReaderHighlightRule = existing === undefined ? {
       id: `reader_highlight_${Date.now().toString()}`,
       name: name,
       pattern: pattern,
       targetScope: 2,
       enabled: true,
-      position: this.draftRules.length,
+      position: this.uiState.rules.length,
       underlineMode: this.editUnderlineMode,
       textColor: textColor,
       bgColor: bgColor,
       underlineColor: underlineColor
-    } : this.copyRule(existing);
+    } : copyReaderHighlightRule(existing);
     rule.name = name;
     rule.pattern = pattern;
     rule.targetScope = this.editTargetScope;
@@ -502,138 +620,133 @@ export struct ReaderHighlightRuleSheet {
     rule.npTop = this.editNpTop;
     rule.npBottom = this.editNpBottom;
     rule.manualNineSlice = this.editManualNineSlice;
-    const next = this.editId.length > 0
-      ? this.draftRules.map((item: ReaderHighlightRule) => item.id === rule.id ? rule : item)
-      : [...this.draftRules, rule];
-    await this.commit(next);
-    if (this.errorMessage.length === 0) { this.editorVisible = false; }
-  }
-
-  private async setEnabled(id: string, enabled: boolean): Promise<void> {
-    if (this.saving) { return; }
-    const next = this.draftRules.map((rule: ReaderHighlightRule) => {
-      const copy = this.copyRule(rule);
-      if (copy.id === id) { copy.enabled = enabled; }
-      return copy;
-    });
-    await this.commit(next);
-  }
-
-  private async moveRule(id: string, direction: number): Promise<void> {
-    if (this.saving) { return; }
-    const from = this.draftRules.findIndex((rule: ReaderHighlightRule) => rule.id === id);
-    const to = from + direction;
-    if (from < 0 || to < 0 || to >= this.draftRules.length) { return; }
-    const next = [...this.draftRules];
-    const moved = next.splice(from, 1)[0];
-    if (moved === undefined) { return; }
-    next.splice(to, 0, moved);
-    await this.commit(next);
-  }
-
-  private async confirmDelete(): Promise<void> {
-    if (this.saving) { return; }
-    const id = this.pendingDeleteId;
-    if (id.length === 0) { return; }
-    await this.commit(this.draftRules.filter((rule: ReaderHighlightRule) => rule.id !== id));
-    if (this.errorMessage.length === 0) { this.pendingDeleteId = ''; }
-  }
-
-  // ForEach 的 key 必须覆盖会影响条目外观的字段；只用 id 时切换启停后 ArkUI 会复用旧节点，
-  // 导致存储已改而条目仍显示「已启用」。与替换净化列表页 ruleRowKey 同一思路。
-  private ruleItemKey(rule: ReaderHighlightRule): string {
-    return `${rule.id}_${rule.enabled ? 1 : 0}_${rule.position}_${rule.name}_${rule.pattern}_${rule.underlineMode}`;
-  }
-
-  /**
-   * 打开预设面板。默认勾选口径与上游一致：只勾「本地缺失」的预设，
-   * 已存在同 id 的标为「已有」且不勾，避免把用户改过样式的旧规则悄悄覆盖掉。
-   * 标题作用域的预设本地引擎不执行，默认不勾并在条目上如实标注。
-   */
-  private openPresets(): void {
-    const existingIds: string[] = this.draftRules.map((rule: ReaderHighlightRule) => rule.id);
-    const selected: string[] = [];
-    const presets = ReaderHighlightRulePresets.rules();
-    for (let index = 0; index < presets.length; index++) {
-      const preset = presets[index];
-      if (preset === undefined) { continue; }
-      if (existingIds.includes(preset.id)) { continue; }
-      // 本地只跑正文规则，标题预设勾了也不会生效，默认不勾。
-      if (preset.targetScope !== ReaderHighlightRulePresets.targetContent) { continue; }
-      selected.push(preset.id);
-    }
-    this.presetSelectedIds = selected;
     this.errorMessage = '';
-    this.presetVisible = true;
+    this.dispatch(readHighlightRuleIntentSave(rule));
   }
 
-  private presetStatus(preset: ReaderHighlightRule): string {
-    if (this.draftRules.some((rule: ReaderHighlightRule) => rule.id === preset.id)) { return '已有'; }
-    if (!ReaderHighlightRuleEngine.isSupported(preset.pattern)) { return '此正则在本机不受支持'; }
-    return '可添加';
+  // —— 列表行文案（对齐上游 HighlightRule.styleSummary / displayPattern / configLabel）——
+
+  private scopeSummary(scope: number): string {
+    if (scope === 1) { return '作用于标题'; }
+    if (scope === 2) { return '作用于正文'; }
+    return '作用于全部';
   }
 
-  private isPresetSelectable(preset: ReaderHighlightRule): boolean {
-    if (this.draftRules.some((rule: ReaderHighlightRule) => rule.id === preset.id)) { return false; }
-    return ReaderHighlightRuleEngine.isSupported(preset.pattern);
+  private displayPattern(rule: ReaderHighlightRule): string {
+    const pattern = rule.pattern.trim();
+    return pattern.length > 0 ? pattern : '.*';
   }
 
-  private togglePresetSelection(id: string): void {
-    if (this.presetSelectedIds.includes(id)) {
-      this.presetSelectedIds = this.presetSelectedIds.filter((item: string) => item !== id);
-    } else {
-      this.presetSelectedIds = [...this.presetSelectedIds, id];
+  private rowTitle(rule: ReaderHighlightRule): string {
+    const name = rule.name.trim();
+    return name.length > 0 ? name : this.displayPattern(rule);
+  }
+
+  /** 上游 `HighlightRule.styleSummary()`（HighlightRule.kt:70-122）逐项照抄。 */
+  private styleSummary(rule: ReaderHighlightRule): string {
+    const parts: string[] = [];
+    parts.push(this.scopeSummary(rule.targetScope));
+    const textColor = ReaderHighlightRuleEngine.colorToCss(rule.textColor);
+    if (textColor !== undefined) {
+      parts.push(`字色 ${textColor}`);
     }
+    const bgColor = ReaderHighlightRuleEngine.colorToCss(rule.bgColor);
+    if (bgColor !== undefined) {
+      parts.push(`背景色 ${bgColor}`);
+    }
+    const borderColor = ReaderHighlightRuleEngine.colorToCss(rule.borderColor);
+    if (borderColor !== undefined) {
+      parts.push(`边框 ${borderColor}`);
+    }
+    if (rule.underlineMode !== 0) {
+      let label: string = '下划线';
+      if (rule.underlineMode === 1) { label = '实线下划线'; }
+      else if (rule.underlineMode === 2) { label = '虚线下划线'; }
+      else if (rule.underlineMode === 3) { label = '波浪下划线'; }
+      else if (rule.underlineMode === 4) { label = '双下划线'; }
+      else if (rule.underlineMode === 5) { label = '自定义SVG'; }
+      else if (rule.underlineMode === 6) { label = '删除线'; }
+      else if (rule.underlineMode === 7) { label = '荧光'; }
+      const underlineColor = ReaderHighlightRuleEngine.colorToCss(rule.underlineColor);
+      parts.push(underlineColor === undefined ? label : `${label} ${underlineColor}`);
+    }
+    const bgImage = rule.bgImage;
+    if (bgImage !== null && bgImage !== undefined && bgImage.trim().length > 0) {
+      const fit = rule.bgImageFit;
+      let label: string = '背景图(平铺)';
+      if (fit === 1) { label = '背景图(拉伸)'; }
+      else if (fit === 2) { label = '背景图(裁剪)'; }
+      else if (fit === 3) { label = '背景图(九宫格)'; }
+      parts.push(label);
+    }
+    const letterBefore = rule.letterSpacingBefore ?? 0;
+    const letterAfter = rule.letterSpacingAfter ?? 0;
+    if (letterBefore > 0 || letterAfter > 0) {
+      parts.push(`命中字距 ${Math.trunc(letterBefore)} / ${Math.trunc(letterAfter)}dp`);
+    }
+    const lineTop = rule.lineSpacingTop ?? 0;
+    const lineBottom = rule.lineSpacingBottom ?? 0;
+    if (lineTop > 0 || lineBottom > 0) {
+      parts.push(`命中行行距 ${Math.trunc(lineTop)} / ${Math.trunc(lineBottom)}dp`);
+    }
+    const fontPath = rule.fontPath;
+    if (fontPath !== null && fontPath !== undefined && fontPath.trim().length > 0) {
+      parts.push('自定义字体');
+    }
+    const fontSizeOffset = rule.fontSizeOffset ?? 0;
+    if (fontSizeOffset !== 0) {
+      parts.push(`字号${fontSizeOffset > 0 ? '+' : ''}${fontSizeOffset}`);
+    }
+    if (parts.length === 0) {
+      parts.push('无样式');
+    }
+    return parts.join(' / ');
   }
 
-  /** 把勾选的预设追加到规则末尾；已有同 id 的直接跳过，绝不覆盖用户改过的样式。 */
-  private async applyPresets(): Promise<void> {
-    if (this.saving) { return; }
-    if (this.presetSelectedIds.length === 0) {
-      this.errorMessage = '请先勾选要添加的预设规则';
+  /** 上游 `configLabel`：`configName?.configNames()?.joinToString("、") ?: "全局"`。 */
+  private configLabel(rule: ReaderHighlightRule): string {
+    const names: string[] = configNamesOf(rule.configName);
+    return names.length > 0 ? names.join('、') : '全局';
+  }
+
+  private ruleRowKey(rule: ReaderHighlightRule): string {
+    // ForEach 的 key 必须覆盖影响条目外观的字段；只用 id 时切换启停后 ArkUI 会复用旧节点。
+    return `${rule.id}_${rule.enabled ? 1 : 0}_${rule.position}_${rule.name}_${rule.pattern}_${rule.underlineMode}_${rule.configName ?? ''}`;
+  }
+
+  private rowIndexOf(ruleId: string): number {
+    const rows: ReaderHighlightRule[] = this.uiState.rules;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row !== undefined && row.id === ruleId) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
+  /** 拖动中的一次挪动：只发 `MoveHighlightRule`，落库由松手时的 `SaveHighlightRuleOrder` 负责。 */
+  private applyDragMove(insertIndex: number): void {
+    const rows: ReaderHighlightRule[] = this.uiState.rules;
+    if (rows.length === 0) {
       return;
     }
-    const existingIds: string[] = this.draftRules.map((rule: ReaderHighlightRule) => rule.id);
-    const next = this.draftRules.map((rule: ReaderHighlightRule) => this.copyRule(rule));
-    let added = 0;
-    const presets = ReaderHighlightRulePresets.rules();
-    for (let index = 0; index < presets.length; index++) {
-      const preset = presets[index];
-      if (preset === undefined || !this.presetSelectedIds.includes(preset.id)) { continue; }
-      if (existingIds.includes(preset.id)) { continue; }
-      const rule = this.copyRule(preset);
-      rule.position = next.length;
-      next.push(rule);
-      added += 1;
-    }
-    if (added === 0) {
-      this.errorMessage = '所选预设已全部存在，未添加任何规则';
+    const from: number = this.rowIndexOf(this.dragRuleKey);
+    if (from < 0) {
       return;
     }
-    await this.commit(next);
-    if (this.errorMessage.length === 0) {
-      this.presetVisible = false;
-      this.presetSelectedIds = [];
+    const to: number = Math.max(0, Math.min(rows.length - 1, insertIndex));
+    if (to === from) {
+      return;
     }
+    this.dispatch(readHighlightRuleIntentMove(from, to));
   }
 
-  // 预设面板的 key 要覆盖勾选态，否则点击后勾选框不刷新（与 ruleItemKey 同一类问题）。
-  private presetItemKey(preset: ReaderHighlightRule): string {
-    return `${preset.id}_${this.presetSelectedIds.includes(preset.id) ? 1 : 0}`;
-  }
-
-  private ruleStatus(rule: ReaderHighlightRule): string {
-    if (!ReaderHighlightRuleEngine.isSupported(rule.pattern)) { return '此正则在本机不受支持'; }
-    if (rule.targetScope !== 0 && rule.targetScope !== 2) {
-      return '当前仅匹配正文全局规则';
-    }
-    // 批8 D 组（:923）：configName 是 JSON 数组，空=全局、非空=仅列出的排版。
-    const names = configNamesOf(rule.configName);
-    if (names.length > 0) {
-      const applies = names.includes(this.currentConfigName);
-      return `正文规则 · 仅排版【${names.join('、')}】${applies ? '（当前生效）' : '（当前不生效）'}`;
-    }
-    return rule.enabled ? '正文规则 · 已启用（所有排版）' : '正文规则 · 已停用';
+  @Builder
+  private dragFollowPreview(rule: ReaderHighlightRule) {
+    Text(this.rowTitle(rule)).fontSize(LABEL_LARGE).fontColor('#E5E6EB')
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
   }
 
   /** 切换某个排版 chip 的勾选态（ArkTS 不追踪 Set 内部变更，故用数组重建）。 */
@@ -675,376 +788,524 @@ export struct ReaderHighlightRuleSheet {
     }.width('100%').margin({ bottom: 8 }).alignItems(HorizontalAlign.Start)
   }
 
+  /** 列表行（上游 `HighlightRuleItem`：标题 + `styleSummary · configLabel` + 开关/编辑/删除）。 */
   @Builder
-  private buildRuleItem(rule: ReaderHighlightRule, index: number) {
+  private buildRuleItem(rule: ReaderHighlightRule) {
     Row() {
       Column() {
-        Text(rule.name).fontSize(TITLE_MEDIUM).fontColor('#E5E6EB').maxLines(1)
-        Text(rule.pattern).fontSize(LABEL_SMALL).fontColor('#AEB0BA').maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 4 })
-        Text(this.ruleStatus(rule)).fontSize(LABEL_SMALL)
-          .fontColor(ReaderHighlightRuleEngine.isSupported(rule.pattern) ? '#AEB0BA' : this.themeColorError)
+        Text(this.rowTitle(rule)).fontSize(TITLE_MEDIUM).fontColor('#E5E6EB').maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(`${this.styleSummary(rule)} · ${this.configLabel(rule)}`).fontSize(LABEL_SMALL)
+          .fontColor('#AEB0BA').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 4 })
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start).onClick(() => this.startEdit(rule))
-      Column() {
+        if (!ReaderHighlightRuleEngine.isSupported(rule.pattern)) {
+          Text('此正则在本机不受支持').fontSize(LABEL_SMALL).fontColor(this.themeColorError)
+            .margin({ top: 4 })
+        }
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        .onClick(() => this.dispatch(readHighlightRuleIntentEdit(rule)))
+      Row() {
         UiSwitchControl({
           checked: rule.enabled,
-          onChange: (enabled: boolean) => this.setEnabled(rule.id, enabled)
+          onChange: (enabled: boolean) => this.dispatch(readHighlightRuleIntentToggle(rule, enabled))
         })
-        Row() {
-          Text('↑').fontSize(LABEL_LARGE).fontColor('#B9C6FF').padding(5)
-            .onClick(() => this.moveRule(rule.id, -1))
-          Text('↓').fontSize(LABEL_LARGE).fontColor('#B9C6FF').padding(5)
-            .onClick(() => this.moveRule(rule.id, 1))
-          Text('删').fontSize(BODY_SMALL).fontColor(this.themeColorError).padding(5)
-            .onClick(() => this.pendingDeleteId = rule.id)
-        }
-      }.alignItems(HorizontalAlign.End)
-    }.width('100%').padding(12).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14).margin({ bottom: 8 })
+        Stack() {
+          AppGlyph({ name: 'edit', glyphSize: 20, tint: '#C7C9D1' })
+        }.width(34).height(34).borderRadius(17).accessibilityText('编辑')
+          .onClick(() => this.dispatch(readHighlightRuleIntentEdit(rule)))
+        Stack() {
+          AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorError })
+        }.width(34).height(34).borderRadius(17).accessibilityText('删除')
+          .onClick(() => this.dispatch(readHighlightRuleIntentRequestDelete(rule)))
+      }.alignItems(VerticalAlign.Center)
+    }.width('100%').padding(12).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
+      .margin({ bottom: 8 })
+  }
+
+  // —— 导入 / 导出：选择器与网络导入框（上游 FilePickerSheet + SourceInputDialog）——
+
+  private async pickImportFile(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['高亮规则|.json,.txt'];
+      const uris = await new picker.DocumentViewPicker(context).select(options);
+      const uri = uris.length > 0 ? uris[0] : undefined;
+      if (uri === undefined || uri.length === 0) {
+        return;
+      }
+      this.dispatch(readHighlightRuleIntentImportFileSelected(uri));
+    } catch (_) {
+      this.toast('没有选到文件，或文件无法读取');
+    }
+  }
+
+  private async pickExportFile(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = ['highlightRule.json'];
+      options.fileSuffixChoices = ['高亮规则|.json'];
+      const uris = await new picker.DocumentViewPicker(context).save(options);
+      const uri = uris.length > 0 ? uris[0] : undefined;
+      if (uri === undefined || uri.length === 0) {
+        return;
+      }
+      this.dispatch(readHighlightRuleIntentExportToFile(uri));
+    } catch (_) {
+      this.toast('没有选到保存位置');
+    }
+  }
+
+  /** 导入方式选择卡片（上游 `OptionCard`：图标 32 + 文案，100dp 高）。 */
+  @Builder
+  private OptionCard(iconName: string, label: string, action: () => void) {
+    Column({ space: 8 }) {
+      AppGlyph({ name: iconName as AppGlyphName, glyphSize: 32, tint: '#B9C6FF' })
+      Text(label).fontSize(LABEL_MEDIUM).fontColor('#E5E6EB').maxLines(1).textAlign(TextAlign.Center)
+    }.layoutWeight(1).height(100).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).onClick(action)
+  }
+
+  private deleteRuleName(): string {
+    const rule: ReaderHighlightRule | undefined = this.uiState.deleteRule;
+    if (rule === undefined) {
+      return '';
+    }
+    const name = rule.name.trim();
+    return name.length > 0 ? name : rule.pattern;
+  }
+
+  private sheetTitle(): string {
+    if (this.singleMode) {
+      return '设置气泡';
+    }
+    if (this.uiState.showNewRule) {
+      return '新增规则';
+    }
+    if (this.uiState.editingRule !== undefined) {
+      return '编辑规则';
+    }
+    return '高亮规则';
   }
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // 上游 AppModalBottomSheet：scrim 平台默认、圆角 28、抓手恒画（AppModalBottomSheet.kt:150）。
-      // 两个居中确认/预设弹层仍是外层 Stack 的兄弟节点（zIndex 2/3 压在面板上），保留不动。
       ReaderSheetShell({
         scrimColor: '#52000000',
         panelColor: this.themeAppBackground.length > 0 ? '#00000000' : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated),
         panelHeight: '80%',
-        onDismiss: () => this.onDismiss()
+        onDismiss: () => this.handleDismiss()
       }) {
         Column() {
-        Row() {
-          Text(this.singleMode ? '设置气泡' : (this.editorVisible ? (this.editId.length > 0 ? '编辑高亮规则' : '新建高亮规则') : '高亮规则'))
-            .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB').layoutWeight(1)
-          Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').padding(8).onClick(() => this.onDismiss())
-        }.width('100%').padding({ bottom: 12 })
-        if (!this.editorVisible) {
-          Text('仅匹配当前章节正文全局规则；不修改原文或划线笔记。')
-            .fontSize(BODY_SMALL).fontColor('#AEB0BA').width('100%').margin({ bottom: 6 })
-          if (this.chapterLength > ReaderHighlightRuleEngine.maximumChapterCharacters) {
-            Text('当前章节超过 150000 个 UTF-16 字符，出于防卡顿保护，本章暂不执行正则。')
-              .fontSize(LABEL_SMALL).fontColor(this.themeColorError).width('100%').margin({ bottom: 10 })
-          }
-          if (this.draftRules.length > ReaderHighlightRuleEngine.maximumRuleCount) {
-            Text('规则数超过 64 条，本次阅读暂不执行正则。')
-              .fontSize(LABEL_SMALL).fontColor(this.themeColorError).width('100%').margin({ bottom: 10 })
-          }
-          if (this.draftRules.length === 0) {
-            Column() {
-              Text('还没有阅读高亮规则').fontSize(LABEL_MEDIUM).fontColor('#E5E6EB')
-              Text('添加规则后，命中内容会在正文中即时套用样式。')
-                .fontSize(BODY_SMALL).fontColor('#AEB0BA').margin({ top: 6 })
-            }.width('100%').padding({ top: 26, bottom: 26 }).alignItems(HorizontalAlign.Center)
+          Row() {
+            Text(this.sheetTitle())
+              .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB').layoutWeight(1)
+            if (this.editorVisible()) {
+              // 上游 HighlightRuleEditSheet 的 endAction：Done 图标钮，点它保存。
+              Stack() {
+                AppGlyph({ name: 'profileCheck', glyphSize: 22, tint: '#B9C6FF' })
+              }.width(36).height(36).borderRadius(18).accessibilityText('保存')
+                .onClick(() => this.saveRule())
+            } else if (!this.singleMode) {
+              // 上游 HighlightRuleConfigSheet：startAction=Add、endAction=MoreVert（四项菜单）。
+              Stack() {
+                AppGlyph({ name: 'add', glyphSize: 22, tint: '#C7C9D1' })
+              }.width(36).height(36).borderRadius(18).accessibilityText('添加')
+                .onClick(() => this.dispatch(readHighlightRuleIntentAdd()))
+              Stack() {
+                AppGlyph({ name: 'more', glyphSize: 20, tint: '#C7C9D1' })
+              }.width(36).height(36).borderRadius(18).accessibilityText('更多菜单')
+                .bindMenu([
+                  {
+                    value: '预设规则',
+                    action: () => { this.dispatch(readHighlightRuleIntentShowPresets()); }
+                  },
+                  {
+                    value: '导入',
+                    action: () => { this.ioSheetVisible = true; }
+                  },
+                  {
+                    value: '导出',
+                    action: () => { this.dispatch(readHighlightRuleIntentExport()); }
+                  },
+                  {
+                    value: '拷贝 URL',
+                    action: () => { this.dispatch(readHighlightRuleIntentExportAsUrl()); }
+                  }
+                ])
+            }
+          }.width('100%').padding({ bottom: 12 })
+
+          if (!this.editorVisible()) {
+            Text('仅匹配当前章节正文全局规则；不修改原文或划线笔记。')
+              .fontSize(BODY_SMALL).fontColor('#AEB0BA').width('100%').margin({ bottom: 6 })
+            if (this.chapterLength > ReaderHighlightRuleEngine.maximumChapterCharacters) {
+              Text('当前章节超过 150000 个 UTF-16 字符，出于防卡顿保护，本章暂不执行正则。')
+                .fontSize(LABEL_SMALL).fontColor(this.themeColorError).width('100%').margin({ bottom: 10 })
+            }
+            if (this.uiState.rules.length > ReaderHighlightRuleEngine.maximumRuleCount) {
+              Text('规则数超过 64 条，本次阅读暂不执行正则。')
+                .fontSize(LABEL_SMALL).fontColor(this.themeColorError).width('100%').margin({ bottom: 10 })
+            }
+            if (this.uiState.rules.length === 0) {
+              Column() {
+                Text('还没有阅读高亮规则').fontSize(LABEL_MEDIUM).fontColor('#E5E6EB')
+                Text('添加规则后，命中内容会在正文中即时套用样式。')
+                  .fontSize(BODY_SMALL).fontColor('#AEB0BA').margin({ top: 6 })
+              }.width('100%').padding({ top: 26, bottom: 26 }).alignItems(HorizontalAlign.Center)
+            } else {
+              List({ space: 0, scroller: this.listScroller }) {
+                ForEach(this.uiState.rules, (rule: ReaderHighlightRule) => {
+                  ListItem() {
+                    this.buildRuleItem(rule)
+                  }
+                }, (rule: ReaderHighlightRule) => this.ruleRowKey(rule))
+              }
+              .width('100%').layoutWeight(1)
+              .scrollBar(BarState.Off)
+              .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+              .editMode(true)
+              .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
+                const rows: ReaderHighlightRule[] = this.uiState.rules;
+                const rule: ReaderHighlightRule | undefined = rows[itemIndex];
+                if (rule === undefined) {
+                  return undefined;
+                }
+                this.dragRuleKey = rule.id;
+                return this.dragFollowPreview(rule);
+              })
+              .onItemDragMove((_event: ItemDragInfo, _itemIndex: number, insertIndex: number) => {
+                this.applyDragMove(insertIndex);
+              })
+              .onItemDrop((_event: ItemDragInfo, _itemIndex: number, insertIndex: number, isSuccess: boolean) => {
+                this.dragRuleKey = '';
+                if (isSuccess) {
+                  this.applyDragMove(insertIndex);
+                  this.dispatch(readHighlightRuleIntentSaveOrder());
+                }
+              })
+            }
           } else {
             Scroll() {
               Column() {
-                ForEach(this.draftRules, (rule: ReaderHighlightRule, index: number) => {
-                  this.buildRuleItem(rule, index)
-                }, (rule: ReaderHighlightRule) => this.ruleItemKey(rule))
+                // 分区 1：规则信息（上游 HighlightRuleEditSheet.kt:363-418）
+                if (this.showRuleInfo) {
+                  this.SectionTitle('规则信息')
+                  Text('规则名称').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                  TextInput({ text: this.editName, placeholder: '例如：对话高亮' })
+                    .onChange((value: string) => this.editName = value)
+                    .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
+                  Text('HOS 正则表达式').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                  TextInput({ text: this.editPattern, placeholder: '输入正文匹配正则' })
+                    .onChange((value: string) => this.editPattern = value)
+                    .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 6 })
+                  Text('使用 HOS RegExp 子集；最长 256 字符，拒绝常见高回溯结构；没有硬超时。')
+                    .fontSize(LABEL_SMALL).fontColor('#AEB0BA').width('100%').margin({ bottom: 12 })
+                  Row() {
+                    Text('作用范围').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                    Text(this.targetScopeLabel()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
+                      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                      .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
+                      .onClick(() => this.cycleTargetScope())
+                  }.width('100%').margin({ bottom: 10 })
+                  Row() {
+                    Text('启用').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                    UiSwitchControl({
+                      checked: this.editEnabled,
+                      interactive: false,
+                      onChange: (isOn: boolean) => this.editEnabled = isOn
+                    })
+                  }.width('100%').margin({ bottom: 4 })
+                    .onClick(() => this.editEnabled = !this.editEnabled)
+
+                  // 批8 D 组（:923）：应用排版 chip（空 = 全局）
+                  this.ConfigNameChips()
+                }
+
+                // 分区 2：样式设置（上游 :422-673，本地只取渲染支持的色/线型）
+                this.SectionTitle('样式设置')
+                Text('字色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                TextInput({ text: this.editTextColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
+                  .onChange((value: string) => this.editTextColor = value)
+                  .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
+                Text('背景色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                TextInput({ text: this.editBackgroundColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
+                  .onChange((value: string) => this.editBackgroundColor = value)
+                  .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
+                Text('边框色（可空，留白不描边）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                TextInput({ text: this.editBorderColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
+                  .onChange((value: string) => this.editBorderColor = value)
+                  .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
+                this.StepperRow('边框粗细 ' + this.editBorderWidth + ' dp',
+                  '' + this.editBorderWidth, (delta: number) => {
+                    this.editBorderWidth = Math.min(20, Math.max(0, this.editBorderWidth + delta));
+                  })
+                this.StepperRow('边框圆角 ' + this.editBorderRadius + ' dp',
+                  '' + this.editBorderRadius, (delta: number) => {
+                    this.editBorderRadius = Math.min(40, Math.max(0, this.editBorderRadius + delta));
+                  })
+                Row() {
+                  Text('下划线样式').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                  Text(this.underlineLabel()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
+                    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                    .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
+                    .onClick(() => this.cycleUnderlineMode())
+                }.width('100%').margin({ bottom: 10 })
+                // 上游 HighlightRuleEditSheet.kt:508-521：下划线粗细 0.1..10 dp、偏移 0..20 dp
+                this.DecimalSliderRow('下划线粗细', this.editUnderlineWidth, 0.1, 10,
+                  (next: number) => { this.editUnderlineWidth = next; })
+                this.DecimalSliderRow('下划线偏移', this.editUnderlineOffset, 0, 20,
+                  (next: number) => { this.editUnderlineOffset = next; })
+                Text('SVG 路径（mode 5 自定义下划线，可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                TextInput({ text: this.editSvgPath, placeholder: '例如 M0 0 L100 0 L100 20 L0 20 Z' })
+                  .onChange((value: string) => this.editSvgPath = value)
+                  .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
+                Text('线条颜色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                TextInput({ text: this.editUnderlineColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
+                  .onChange((value: string) => this.editUnderlineColor = value)
+                  .fontSize(LABEL_LARGE).margin({ top: 6, bottom: 12 })
+
+                // 分区 3：预览效果（上游 :796-813）
+                this.SectionTitle('预览效果')
+                TextInput({ text: this.editSample, placeholder: '输入示例文字' })
+                  .onChange((value: string) => this.editSample = value)
+                  .fontSize(LABEL_LARGE).margin({ bottom: 8 })
+                Row() {
+                  Text(this.previewSample())
+                    .fontSize(TITLE_MEDIUM).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .fontColor(this.previewTextColor())
+                    .backgroundColor(this.previewBackgroundColor())
+                    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                    .borderRadius(6)
+                    .decoration({
+                      type: this.previewDecorationType(),
+                      color: this.editUnderlineColor.trim().length > 0 ? this.editUnderlineColor.trim() : '#B9C6FF'
+                    })
+                }.width('100%').height(72).alignItems(VerticalAlign.Center)
+                  .padding(10).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(16)
+                  .margin({ bottom: 12 })
+
+                // 分区 4：命中排版（上游 :676-726 四个间距滑杆，dp 口径）
+                this.SectionTitle('命中排版')
+                this.StepperRow('字前距 ' + this.editLetterSpacingBefore.toFixed(1) + ' dp',
+                  this.editLetterSpacingBefore.toFixed(1), (delta: number) => {
+                    this.editLetterSpacingBefore =
+                      Math.min(40, Math.max(0, this.editLetterSpacingBefore + delta * 0.5));
+                  })
+                this.StepperRow('字后距 ' + this.editLetterSpacingAfter.toFixed(1) + ' dp',
+                  this.editLetterSpacingAfter.toFixed(1), (delta: number) => {
+                    this.editLetterSpacingAfter =
+                      Math.min(40, Math.max(0, this.editLetterSpacingAfter + delta * 0.5));
+                  })
+                this.StepperRow('行上距 ' + this.editLineSpacingTop.toFixed(1) + ' dp',
+                  this.editLineSpacingTop.toFixed(1), (delta: number) => {
+                    this.editLineSpacingTop =
+                      Math.min(40, Math.max(0, this.editLineSpacingTop + delta * 0.5));
+                  })
+                this.StepperRow('行下距 ' + this.editLineSpacingBottom.toFixed(1) + ' dp',
+                  this.editLineSpacingBottom.toFixed(1), (delta: number) => {
+                    this.editLineSpacingBottom =
+                      Math.min(40, Math.max(0, this.editLineSpacingBottom + delta * 0.5));
+                  })
+
+                // 分区 5：字体替换（上游 :781-793 自定义字体开关 + 选择行）
+                this.SectionTitle('字体替换')
+                Row() {
+                  Text('自定义字体').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                  Text(this.fontDisplayName()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
+                    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                    .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
+                    .onClick(() => this.pickRuleFont())
+                }.width('100%').margin({ bottom: 6 })
+                if (this.editFontPath.length > 0) {
+                  Text('清除自定义字体').fontSize(BODY_SMALL).fontColor(this.themeColorError).width('100%')
+                    .padding({ top: 4, bottom: 8 })
+                    .onClick(() => this.editFontPath = '')
+                }
+                this.CycleRow('字重 ' + this.weightLabel(), this.weightLabel(),
+                  () => this.cycleWeight())
+                this.ToggleRow('斜体', this.editItalic, (next: boolean) => this.editItalic = next)
+                this.StepperRow('字号偏移 ' + this.editFontSizeOffset + ' sp',
+                  '' + this.editFontSizeOffset, (delta: number) => {
+                    this.editFontSizeOffset = Math.min(10, Math.max(-10, this.editFontSizeOffset + delta));
+                  })
+
+                // 分区 6：文字背景图与九宫格（上游 :551-673、:1207-1444）
+                this.SectionTitle('文字背景图')
+                Row() {
+                  Text('背景图').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                  Text(this.editBgImage.length > 0 ? '已选择' : '未选择').fontSize(LABEL_MEDIUM)
+                    .fontColor('#B9C6FF').padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                    .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
+                    .onClick(() => this.pickBackgroundImage())
+                }.width('100%').margin({ bottom: 6 })
+                if (this.editBgImage.length > 0) {
+                  Text('清除背景图').fontSize(BODY_SMALL).fontColor(this.themeColorError).width('100%')
+                    .padding({ top: 4, bottom: 8 })
+                    .onClick(() => this.editBgImage = '')
+                }
+                this.CycleRow('填充方式 ' + this.imageFitLabel(), this.imageFitLabel(),
+                  () => this.cycleImageFit())
+                this.StepperRow('缩放 ' + this.editBgImageScale.toFixed(1) + ' 倍',
+                  this.editBgImageScale.toFixed(1), (delta: number) => {
+                    this.editBgImageScale =
+                      Math.min(5, Math.max(0.1, this.editBgImageScale + delta * 0.1));
+                  })
+                this.StepperRow('左伸出 ' + this.editBgLengthOffsetLeft + ' dp',
+                  '' + this.editBgLengthOffsetLeft, (delta: number) => {
+                    this.editBgLengthOffsetLeft =
+                      Math.min(40, Math.max(-40, this.editBgLengthOffsetLeft + delta));
+                  })
+                this.StepperRow('右伸出 ' + this.editBgLengthOffsetRight + ' dp',
+                  '' + this.editBgLengthOffsetRight, (delta: number) => {
+                    this.editBgLengthOffsetRight =
+                      Math.min(40, Math.max(-40, this.editBgLengthOffsetRight + delta));
+                  })
+                if (this.editBgImageFit === 3) {
+                  this.ToggleRow('手动切图（关闭则按图片自动识别边框）',
+                    this.editManualNineSlice, (next: boolean) => this.editManualNineSlice = next)
+                  Row() {
+                    Text(this.editManualNineSlice ? '四条切线按下面数值拉伸' : '四条切线按图片自动识别')
+                      .fontSize(LABEL_SMALL).fontColor('#AEB0BA').layoutWeight(1)
+                    Text('切图').fontSize(BODY_SMALL).fontColor('#B9C6FF')
+                      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                      .backgroundColor(this.themeColorSurfaceElevated).borderRadius(10)
+                      .onClick(() => this.ninePatchVisible = !this.ninePatchVisible)
+                  }.width('100%').margin({ bottom: 8 })
+                  if (this.ninePatchVisible) {
+                    this.StepperRow('左 ' + (this.editNpLeft * 100).toFixed(0) + '%',
+                      (this.editNpLeft * 100).toFixed(0), (delta: number) => {
+                        this.editNpLeft = Math.min(0.9, Math.max(0, this.editNpLeft + delta * 0.01));
+                        this.editManualNineSlice = true;
+                      })
+                    this.StepperRow('右 ' + (this.editNpRight * 100).toFixed(0) + '%',
+                      (this.editNpRight * 100).toFixed(0), (delta: number) => {
+                        this.editNpRight = Math.min(0.9, Math.max(0, this.editNpRight + delta * 0.01));
+                        this.editManualNineSlice = true;
+                      })
+                    this.StepperRow('上 ' + (this.editNpTop * 100).toFixed(0) + '%',
+                      (this.editNpTop * 100).toFixed(0), (delta: number) => {
+                        this.editNpTop = Math.min(0.9, Math.max(0, this.editNpTop + delta * 0.01));
+                        this.editManualNineSlice = true;
+                      })
+                    this.StepperRow('下 ' + (this.editNpBottom * 100).toFixed(0) + '%',
+                      (this.editNpBottom * 100).toFixed(0), (delta: number) => {
+                        this.editNpBottom = Math.min(0.9, Math.max(0, this.editNpBottom + delta * 0.01));
+                        this.editManualNineSlice = true;
+                      })
+                  }
+                }
               }.width('100%')
             }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
           }
-          Row() {
-            Text('预设规则').fontSize(LABEL_LARGE).fontColor('#C7C9D1')
-              .padding({ left: 16, right: 16, top: 11, bottom: 11 })
-              .backgroundColor(this.themeColorSurfaceElevated).borderRadius(22)
-              .onClick(() => this.openPresets())
-            Blank().layoutWeight(1)
-            Text('＋ 新建规则').fontSize(LABEL_LARGE).fontColor(this.themeColorOnPrimary)
-              .padding({ left: 18, right: 18, top: 11, bottom: 11 })
-              .backgroundColor('#B9C6FF').borderRadius(22).onClick(() => this.startCreate())
-          }.width('100%').margin({ top: 12 })
-        } else {
-          Scroll() {
-            Column() {
-              // 分区 1：规则信息（上游 HighlightRuleEditSheet.kt:363-418）
-              if (this.showRuleInfo) {
-              this.SectionTitle('规则信息')
-              Text('规则名称').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editName, placeholder: '例如：对话高亮' })
-                .onChange((value: string) => this.editName = value)
-                .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
-              Text('HOS 正则表达式').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editPattern, placeholder: '输入正文匹配正则' })
-                .onChange((value: string) => this.editPattern = value)
-                .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 6 })
-              Text('使用 HOS RegExp 子集；最长 256 字符，拒绝常见高回溯结构；没有硬超时。')
-                .fontSize(LABEL_SMALL).fontColor('#AEB0BA').width('100%').margin({ bottom: 12 })
-              Row() {
-                Text('作用范围').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
-                Text(this.targetScopeLabel()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
-                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12).onClick(() => this.cycleTargetScope())
-              }.width('100%').margin({ bottom: 10 })
-              Row() {
-                Text('启用').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
-                UiSwitchControl({
-                  checked: this.editEnabled,
-                  interactive: false,
-                  onChange: (isOn: boolean) => this.editEnabled = isOn
-                })
-              }.width('100%').margin({ bottom: 4 })
-                .onClick(() => this.editEnabled = !this.editEnabled)
-
-              // 批8 D 组（:923）：应用排版 chip（空 = 全局）
-              this.ConfigNameChips()
-              }
-
-              // 分区 2：样式设置（上游 :422-673，本地只取渲染支持的色/线型）
-              this.SectionTitle('样式设置')
-              Text('字色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editTextColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
-                .onChange((value: string) => this.editTextColor = value)
-                .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
-              Text('背景色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editBackgroundColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
-                .onChange((value: string) => this.editBackgroundColor = value)
-                .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
-              Text('边框色（可空，留白不描边）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editBorderColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
-                .onChange((value: string) => this.editBorderColor = value)
-                .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
-              this.StepperRow('边框粗细 ' + this.editBorderWidth + ' dp',
-                '' + this.editBorderWidth, (delta: number) => {
-                  this.editBorderWidth = Math.min(20, Math.max(0, this.editBorderWidth + delta));
-                })
-              this.StepperRow('边框圆角 ' + this.editBorderRadius + ' dp',
-                '' + this.editBorderRadius, (delta: number) => {
-                  this.editBorderRadius = Math.min(40, Math.max(0, this.editBorderRadius + delta));
-                })
-              Row() {
-                Text('下划线样式').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
-                Text(this.underlineLabel()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
-                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12).onClick(() => this.cycleUnderlineMode())
-              }.width('100%').margin({ bottom: 10 })
-              // 上游 HighlightRuleEditSheet.kt:508-521：下划线粗细 0.1..10 dp、偏移 0..20 dp
-              this.DecimalSliderRow('下划线粗细', this.editUnderlineWidth, 0.1, 10,
-                (next: number) => { this.editUnderlineWidth = next; })
-              this.DecimalSliderRow('下划线偏移', this.editUnderlineOffset, 0, 20,
-                (next: number) => { this.editUnderlineOffset = next; })
-              Text('SVG 路径（mode 5 自定义下划线，可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editSvgPath, placeholder: '例如 M0 0 L100 0 L100 20 L0 20 Z' })
-                .onChange((value: string) => this.editSvgPath = value)
-                .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
-              Text('线条颜色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
-              TextInput({ text: this.editUnderlineColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
-                .onChange((value: string) => this.editUnderlineColor = value)
-                .fontSize(LABEL_LARGE).margin({ top: 6, bottom: 12 })
-
-              // 分区 3：预览效果（上游 :796-813）
-              this.SectionTitle('预览效果')
-              TextInput({ text: this.editSample, placeholder: '输入示例文字' })
-                .onChange((value: string) => this.editSample = value)
-                .fontSize(LABEL_LARGE).margin({ bottom: 8 })
-              Row() {
-                Text(this.previewSample())
-                  .fontSize(TITLE_MEDIUM).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .fontColor(this.previewTextColor())
-                  .backgroundColor(this.previewBackgroundColor())
-                  .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-                  .borderRadius(6)
-                  .decoration({
-                    type: this.previewDecorationType(),
-                    color: this.editUnderlineColor.trim().length > 0 ? this.editUnderlineColor.trim() : '#B9C6FF'
-                  })
-              }.width('100%').height(72).alignItems(VerticalAlign.Center)
-              .padding(10).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(16).margin({ bottom: 12 })
-              // 分区 4：命中排版（上游 :676-726 四个间距滑杆，dp 口径）
-              this.SectionTitle('命中排版')
-              this.StepperRow('字前距 ' + this.editLetterSpacingBefore.toFixed(1) + ' dp',
-                this.editLetterSpacingBefore.toFixed(1), (delta: number) => {
-                  this.editLetterSpacingBefore =
-                    Math.min(40, Math.max(0, this.editLetterSpacingBefore + delta * 0.5));
-                })
-              this.StepperRow('字后距 ' + this.editLetterSpacingAfter.toFixed(1) + ' dp',
-                this.editLetterSpacingAfter.toFixed(1), (delta: number) => {
-                  this.editLetterSpacingAfter =
-                    Math.min(40, Math.max(0, this.editLetterSpacingAfter + delta * 0.5));
-                })
-              this.StepperRow('行上距 ' + this.editLineSpacingTop.toFixed(1) + ' dp',
-                this.editLineSpacingTop.toFixed(1), (delta: number) => {
-                  this.editLineSpacingTop =
-                    Math.min(40, Math.max(0, this.editLineSpacingTop + delta * 0.5));
-                })
-              this.StepperRow('行下距 ' + this.editLineSpacingBottom.toFixed(1) + ' dp',
-                this.editLineSpacingBottom.toFixed(1), (delta: number) => {
-                  this.editLineSpacingBottom =
-                    Math.min(40, Math.max(0, this.editLineSpacingBottom + delta * 0.5));
-                })
-
-              // 分区 5：字体替换（上游 :781-793 自定义字体开关 + 选择行）
-              this.SectionTitle('字体替换')
-              Row() {
-                Text('自定义字体').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
-                Text(this.fontDisplayName()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
-                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
-                  .onClick(() => this.pickRuleFont())
-              }.width('100%').margin({ bottom: 6 })
-              if (this.editFontPath.length > 0) {
-                Text('清除自定义字体').fontSize(BODY_SMALL).fontColor(this.themeColorError).width('100%')
-                  .padding({ top: 4, bottom: 8 })
-                  .onClick(() => this.editFontPath = '')
-              }
-              this.CycleRow('字重 ' + this.weightLabel(), this.weightLabel(),
-                () => this.cycleWeight())
-              this.ToggleRow('斜体', this.editItalic, (next: boolean) => this.editItalic = next)
-              this.StepperRow('字号偏移 ' + this.editFontSizeOffset + ' sp',
-                '' + this.editFontSizeOffset, (delta: number) => {
-                  this.editFontSizeOffset = Math.min(10, Math.max(-10, this.editFontSizeOffset + delta));
-                })
-
-              // 分区 6：文字背景图与九宫格（上游 :551-673、:1207-1444）
-              this.SectionTitle('文字背景图')
-              Row() {
-                Text('背景图').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
-                Text(this.editBgImage.length > 0 ? '已选择' : '未选择').fontSize(LABEL_MEDIUM)
-                  .fontColor('#B9C6FF').padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
-                  .onClick(() => this.pickBackgroundImage())
-              }.width('100%').margin({ bottom: 6 })
-              if (this.editBgImage.length > 0) {
-                Text('清除背景图').fontSize(BODY_SMALL).fontColor(this.themeColorError).width('100%')
-                  .padding({ top: 4, bottom: 8 })
-                  .onClick(() => this.editBgImage = '')
-              }
-              this.CycleRow('填充方式 ' + this.imageFitLabel(), this.imageFitLabel(),
-                () => this.cycleImageFit())
-              this.StepperRow('缩放 ' + this.editBgImageScale.toFixed(1) + ' 倍',
-                this.editBgImageScale.toFixed(1), (delta: number) => {
-                  this.editBgImageScale =
-                    Math.min(5, Math.max(0.1, this.editBgImageScale + delta * 0.1));
-                })
-              this.StepperRow('左伸出 ' + this.editBgLengthOffsetLeft + ' dp',
-                '' + this.editBgLengthOffsetLeft, (delta: number) => {
-                  this.editBgLengthOffsetLeft =
-                    Math.min(40, Math.max(-40, this.editBgLengthOffsetLeft + delta));
-                })
-              this.StepperRow('右伸出 ' + this.editBgLengthOffsetRight + ' dp',
-                '' + this.editBgLengthOffsetRight, (delta: number) => {
-                  this.editBgLengthOffsetRight =
-                    Math.min(40, Math.max(-40, this.editBgLengthOffsetRight + delta));
-                })
-              if (this.editBgImageFit === 3) {
-                this.ToggleRow('手动切图（关闭则按图片自动识别边框）',
-                  this.editManualNineSlice, (next: boolean) => this.editManualNineSlice = next)
-                Row() {
-                  Text(this.editManualNineSlice ? '四条切线按下面数值拉伸' : '四条切线按图片自动识别')
-                    .fontSize(LABEL_SMALL).fontColor('#AEB0BA').layoutWeight(1)
-                  Text('切图').fontSize(BODY_SMALL).fontColor('#B9C6FF')
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .backgroundColor(this.themeColorSurfaceElevated).borderRadius(10)
-                    .onClick(() => this.ninePatchVisible = !this.ninePatchVisible)
-                }.width('100%').margin({ bottom: 8 })
-                if (this.ninePatchVisible) {
-                  this.StepperRow('左 ' + (this.editNpLeft * 100).toFixed(0) + '%',
-                    (this.editNpLeft * 100).toFixed(0), (delta: number) => {
-                      this.editNpLeft = Math.min(0.9, Math.max(0, this.editNpLeft + delta * 0.01));
-                      this.editManualNineSlice = true;
-                    })
-                  this.StepperRow('右 ' + (this.editNpRight * 100).toFixed(0) + '%',
-                    (this.editNpRight * 100).toFixed(0), (delta: number) => {
-                      this.editNpRight = Math.min(0.9, Math.max(0, this.editNpRight + delta * 0.01));
-                      this.editManualNineSlice = true;
-                    })
-                  this.StepperRow('上 ' + (this.editNpTop * 100).toFixed(0) + '%',
-                    (this.editNpTop * 100).toFixed(0), (delta: number) => {
-                      this.editNpTop = Math.min(0.9, Math.max(0, this.editNpTop + delta * 0.01));
-                      this.editManualNineSlice = true;
-                    })
-                  this.StepperRow('下 ' + (this.editNpBottom * 100).toFixed(0) + '%',
-                    (this.editNpBottom * 100).toFixed(0), (delta: number) => {
-                      this.editNpBottom = Math.min(0.9, Math.max(0, this.editNpBottom + delta * 0.01));
-                      this.editManualNineSlice = true;
-                    })
-                }
-              }
-            }.width('100%')
-          }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-          Row() {
-            if (!this.singleMode) {
-              Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').padding(10)
-                .onClick(() => this.editorVisible = false)
-            }
-            Blank().layoutWeight(1)
-            if (!this.singleMode && this.editId.length > 0) {
-              Text('删除').fontSize(LABEL_LARGE).fontColor(this.themeColorError).padding(10)
-                .onClick(() => this.pendingDeleteId = this.editId)
-            }
-            Text(this.saving ? '保存中' : '保存').fontSize(LABEL_LARGE).fontColor(this.themeColorOnPrimary)
-              .padding({ left: 18, right: 18, top: 10, bottom: 10 })
-              .backgroundColor('#B9C6FF').borderRadius(20)
-              .onClick(() => this.saveRule())
-          }.width('100%').margin({ top: 8 })
-        }
-        if (this.errorMessage.length > 0) {
-          Text(this.errorMessage).fontSize(BODY_SMALL).fontColor(this.themeColorError).width('100%').margin({ top: 8 })
-        }
+          if (this.errorMessage.length > 0) {
+            Text(this.errorMessage).fontSize(BODY_SMALL).fontColor(this.themeColorError)
+              .width('100%').margin({ top: 8 })
+          }
         }
         .width('100%').padding(18)
       }
-      if (this.pendingDeleteId.length > 0) {
-        Column() {
-          Text('删除这条阅读高亮规则？').fontSize(TITLE_MEDIUM).fontColor('#E5E6EB')
-          Row() {
-            Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').padding(10)
-              .onClick(() => this.pendingDeleteId = '')
-            Text('删除').fontSize(LABEL_LARGE).fontColor(this.themeColorOnPrimary)
-              .padding({ left: 18, right: 18, top: 9, bottom: 9 })
-              .backgroundColor(this.themeColorErrorContainer).borderRadius(18)
-              .onClick(() => this.confirmDelete())
-          }.width('100%').justifyContent(FlexAlign.End).margin({ top: 12 })
-        }.width('82%').padding(18).backgroundColor(this.themeColorSurfaceTertiary).borderRadius(18).zIndex(2)
+
+      // 删除确认（上游 HighlightRuleConfigSheet.kt:247-258 的 AppAlertDialog）
+      if (this.uiState.deleteRule !== undefined) {
+        Stack() {
+          Column().width('100%').height('100%').backgroundColor('#52000000')
+            .onClick(() => this.dispatch(readHighlightRuleIntentDismissDelete()))
+          AppAlertDialog({
+            title: '删除',
+            text: `确定要删除吗？ "${this.deleteRuleName()}"?`,
+            confirmText: '确定',
+            dismissText: '取消',
+            onConfirm: () => this.dispatch(readHighlightRuleIntentConfirmDelete()),
+            onDismiss: () => this.dispatch(readHighlightRuleIntentDismissDelete())
+          })
+        }.width('100%').height('100%').zIndex(2)
       }
-      if (this.presetVisible) {
+
+      // 批量导入 / 预设（上游 BatchImportDialog；面板自带标题与导入钮）
+      if (this.uiState.importState.kind !== 'Idle') {
+        Stack() {
+          Column().width('100%').height('100%').backgroundColor('#52000000')
+            .onClick(() => this.dispatch(readHighlightRuleIntentCancelImport()))
+          Column() {
+            HighlightRuleImportPanel({
+              title: this.uiState.presetImport ? '预设规则' : '高亮规则',
+              state: this.uiState.importState,
+              onToggleItem: (index: number) => this.dispatch(readHighlightRuleIntentToggleImportSelection(index)),
+              onToggleAll: (selected: boolean) => this.dispatch(readHighlightRuleIntentToggleImportAll(selected)),
+              onConfirm: () => this.dispatch(readHighlightRuleIntentSaveImported()),
+              onDismiss: () => this.dispatch(readHighlightRuleIntentCancelImport())
+            })
+          }
+          .width('92%').height('80%').borderRadius(20)
+          .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent :
+            (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated))
+        }.width('100%').height('100%').zIndex(3)
+      }
+
+      // 导入方式选择（上游 FilePickerSheet：系统文件选择器 / 输入URL 两张卡片）
+      if (this.ioSheetVisible) {
         Column() {
-          Text('预设规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
-            .width('100%')
-          Text('勾选后追加到规则列表；已存在的同 id 规则不会被覆盖，只补缺失的。')
-            .fontSize(BODY_SMALL).fontColor('#AEB0BA').width('100%').margin({ top: 6, bottom: 12 })
-          Scroll() {
-            Column() {
-              ForEach(ReaderHighlightRulePresets.rules(), (preset: ReaderHighlightRule) => {
-                Row() {
-                  Column() {
-                    Text(preset.name).fontSize(TITLE_MEDIUM).fontColor('#E5E6EB').maxLines(1)
-                    Text(preset.pattern).fontSize(LABEL_SMALL).fontColor('#AEB0BA').maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 4 })
-                    Text(this.presetStatus(preset)).fontSize(LABEL_SMALL)
-                      .fontColor(this.isPresetSelectable(preset) ? '#AEB0BA' : this.themeColorError)
-                      .margin({ top: 4 })
-                  }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                  Checkbox()
-                    .select(this.presetSelectedIds.includes(preset.id))
-                    .enabled(this.isPresetSelectable(preset))
-                    .onChange(() => this.togglePresetSelection(preset.id))
-                }.width('100%').padding(12).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
-                .margin({ bottom: 8 })
-                .onClick(() => {
-                  if (this.isPresetSelectable(preset)) { this.togglePresetSelection(preset.id); }
-                })
-              }, (preset: ReaderHighlightRule) => this.presetItemKey(preset))
-            }.width('100%')
-          }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-          Row() {
-            Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').padding(10)
-              .onClick(() => {
-                this.presetVisible = false;
-                this.presetSelectedIds = [];
-                this.errorMessage = '';
+          Column().layoutWeight(1).width('100%')
+            .onClick(() => { this.ioSheetVisible = false; })
+          Column() {
+            Text('高亮规则').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
+              .width('100%').margin({ bottom: 12 })
+            Row({ space: 12 }) {
+              this.OptionCard('profileSave', '系统文件选择器', () => {
+                this.ioSheetVisible = false;
+                this.dispatch(readHighlightRuleIntentOpenImportPicker());
               })
-            Blank().layoutWeight(1)
-            Text(this.saving ? '添加中' : `添加 ${this.presetSelectedIds.length} 条`)
-              .fontSize(LABEL_LARGE).fontColor(this.themeColorOnPrimary)
-              .padding({ left: 18, right: 18, top: 10, bottom: 10 })
-              .backgroundColor('#B9C6FF').borderRadius(20)
-              .onClick(() => this.applyPresets())
-          }.width('100%').margin({ top: 10 })
-        }
-        .width('90%').height('72%').padding(18).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated))
-        .borderRadius(20).zIndex(3)
+              this.OptionCard('edit', '输入URL', () => {
+                this.ioSheetVisible = false;
+                this.sourceDialogVisible = true;
+              })
+            }.width('100%').alignItems(VerticalAlign.Top)
+            Column().height(24)
+          }.width('100%').padding({ left: 18, right: 18, top: 16 })
+            .backgroundColor(this.themeAppBackground.length > 0 ? '#00000000' :
+              (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated))
+            .borderRadius({ topLeft: 28, topRight: 28 })
+        }.width('100%').height('100%').backgroundColor('#52000000').zIndex(4)
+      }
+
+      // 网络导入（上游 SourceInputDialog：空输入不回调）
+      if (this.sourceDialogVisible) {
+        Stack() {
+          Column().width('100%').height('100%').backgroundColor('#52000000')
+            .onClick(() => { this.sourceDialogVisible = false; })
+          AppAlertDialog({
+            title: '网络导入',
+            text: '',
+            confirmText: '确认',
+            dismissText: '取消',
+            onConfirm: () => {
+              const text: string = this.draftSource.trim();
+              if (text.length === 0) {
+                return;
+              }
+              this.sourceDialogVisible = false;
+              this.dispatch(readHighlightRuleIntentImportSource(text));
+            },
+            onDismiss: () => { this.sourceDialogVisible = false; }
+          }) {
+            DialogTextInput({
+              initialText: this.draftSource,
+              placeholder: '请输入 URL 或 JSON',
+              maxLines: 5,
+              onValueChange: (value: string) => { this.draftSource = value; }
+            })
+          }
+        }.width('100%').height('100%').zIndex(5)
       }
     }
     .width('100%').height('100%').zIndex(1200)

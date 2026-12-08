@@ -20,6 +20,9 @@ export interface ReaderHighlightRuleImportOutcome {
  * 读取必须走 RdbCodec.real()（内部 getDouble）；用 getLong 不报错，
  * 但会把 0.1 静默读成 0，表现是「规则能存能读，样式全丢」。
  */
+/** 上游 `HighlightRuleRepository.MAX_MATCH_SPACING_DP`：命中字距与行距的上限（dp）。 */
+const MAX_MATCH_SPACING: number = 40;
+
 export class ReaderHighlightRuleRepository {
   private readonly preferenceName: string = 'legado_reader_highlight_rules';
   private readonly preferenceKey: string = 'rules_v1';
@@ -41,7 +44,7 @@ export class ReaderHighlightRuleRepository {
       rules = [];
     }
     this.cachedRules =
-      rules.map((rule: ReaderHighlightRule, index: number) => this.normalize(rule, index));
+      rules.map((rule: ReaderHighlightRule, index: number) => this.sanitizeRule(rule, index));
     return this.copyRules(this.cachedRules);
   }
 
@@ -54,7 +57,7 @@ export class ReaderHighlightRuleRepository {
       const parsed: ReaderHighlightRule[] = JSON.parse(raw);
       return parsed
         .filter((rule: ReaderHighlightRule) => this.isRule(rule))
-        .map((rule: ReaderHighlightRule, index: number) => this.normalize(rule, index));
+        .map((rule: ReaderHighlightRule, index: number) => this.sanitizeRule(rule, index));
     } catch (_) {
       return [];
     }
@@ -121,12 +124,12 @@ export class ReaderHighlightRuleRepository {
       const existingIndex = next.findIndex((item: ReaderHighlightRule) => item.id === rule.id ||
         (typeof item.pattern === 'string' && item.pattern.trim() === pattern));
       if (existingIndex >= 0) {
-        const merged = this.normalize(rule, next[existingIndex].position);
+        const merged = this.sanitizeRule(rule, next[existingIndex].position);
         merged.id = next[existingIndex].id;
         next[existingIndex] = merged;
         updated += 1;
       } else {
-        next.push(this.normalize(rule, next.length));
+        next.push(this.sanitizeRule(rule, next.length));
         added += 1;
       }
     });
@@ -157,7 +160,7 @@ export class ReaderHighlightRuleRepository {
   save(context: Context, rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> {
     const operation = this.saveQueue.then(async (): Promise<ReaderHighlightRule[]> => {
       const ordered = rules.map((rule: ReaderHighlightRule, index: number) =>
-        this.normalize(rule, index));
+        this.sanitizeRule(rule, index));
       try {
         await HighlightRuleDao.deleteAll(context);
         await HighlightRuleDao.insertAll(context, ordered);
@@ -217,19 +220,66 @@ export class ReaderHighlightRuleRepository {
     return rules.map((rule: ReaderHighlightRule) => this.copyRule(rule));
   }
 
-  /** 只收敛核心字段，其余 Android 样式字段按原值往返保存。 */
-  private normalize(rule: ReaderHighlightRule, position: number): ReaderHighlightRule {
+  /**
+   * 对齐上游 `HighlightRuleRepository.kt:146-208 sanitizeRule`。
+   *
+   * 上游在整体 `rule.copy(...)` 上逐字段收敛：每个数值字段都有默认值与夹紧区间，
+   * 正文里拿到越界值（比如滑杆拖到头、导入文件写了 999）会直接失真或抛错。
+   * 这里按同一张表收敛，顺序与上游一致。
+   *
+   * 注意：不能逐字段重建对象（上游注释明说会丢命中字距 / 行距 / 九宫格偏移），
+   * 所以这里仍然先 `copyRule` 拷一份完整对象再改字段。
+   */
+  private sanitizeRule(rule: ReaderHighlightRule, position: number): ReaderHighlightRule {
     const copy = this.copyRule(rule);
+    const name = typeof rule.name === 'string' ? rule.name : '';
+    const pattern = typeof rule.pattern === 'string' ? rule.pattern : '';
     copy.id = typeof rule.id === 'string' && rule.id.length > 0 ? rule.id : `highlight_${Date.now()}_${position}`;
-    copy.name = typeof rule.name === 'string' ? rule.name : '';
-    copy.pattern = typeof rule.pattern === 'string' ? rule.pattern : '';
+    copy.name = name;
+    copy.pattern = pattern;
     copy.sampleText = typeof rule.sampleText === 'string' ? rule.sampleText : '';
-    copy.targetScope = typeof rule.targetScope === 'number' && [0, 1, 2].includes(rule.targetScope)
-      ? rule.targetScope : 0;
+    copy.targetScope = [0, 1, 2].includes(rule.targetScope) ? rule.targetScope : 0;
     copy.enabled = typeof rule.enabled === 'boolean' ? rule.enabled : true;
     copy.position = position;
-    copy.underlineMode = typeof rule.underlineMode === 'number' ? rule.underlineMode : 0;
+    copy.textColor = rule.textColor ?? null;
+    copy.bgColor = rule.bgColor ?? null;
+    copy.borderColor = rule.borderColor ?? null;
+    copy.underlineColor = rule.underlineColor ?? null;
+    copy.underlineSvgPath = typeof rule.underlineSvgPath === 'string' && rule.underlineSvgPath.length > 0
+      ? rule.underlineSvgPath : null;
+    copy.borderWidth = this.clampNumber(rule.borderWidth, 1, 0.5, 10);
+    copy.borderRadius = this.clampNumber(rule.borderRadius, 4, 0, 24);
+    copy.underlineMode = this.clampNumber(rule.underlineMode, 0, 0, 7);
+    copy.underlineWidth = this.clampNumber(rule.underlineWidth, 1, 0.1, 10);
+    copy.underlineOffset = this.clampNumber(rule.underlineOffset, 2, 0, 20);
+    copy.bgImage = typeof rule.bgImage === 'string' && rule.bgImage.length > 0 ? rule.bgImage : null;
+    copy.bgImageFit = this.clampNumber(rule.bgImageFit, 0, 0, 3);
+    copy.bgImageScale = this.clampNumber(rule.bgImageScale, 1, 0.1, 5);
+    copy.configName = typeof rule.configName === 'string' && rule.configName.length > 0 ? rule.configName : null;
+    copy.fontPath = typeof rule.fontPath === 'string' && rule.fontPath.length > 0 ? rule.fontPath : null;
+    copy.fontWeight = this.clampNumber(rule.fontWeight, 400, 300, 700);
+    copy.isItalic = typeof rule.isItalic === 'boolean' ? rule.isItalic : false;
+    copy.fontSizeOffset = this.clampNumber(rule.fontSizeOffset, 0, -10, 10);
+    copy.npLeft = this.clampNumber(rule.npLeft, 0.1, 0, 1);
+    copy.npRight = this.clampNumber(rule.npRight, 0.1, 0, 1);
+    copy.npTop = this.clampNumber(rule.npTop, 0.1, 0, 1);
+    copy.npBottom = this.clampNumber(rule.npBottom, 0.1, 0, 1);
+    copy.manualNineSlice = typeof rule.manualNineSlice === 'boolean' ? rule.manualNineSlice : true;
+    copy.letterSpacingBefore = this.clampNumber(rule.letterSpacingBefore, 0, 0, MAX_MATCH_SPACING);
+    copy.letterSpacingAfter = this.clampNumber(rule.letterSpacingAfter, 0, 0, MAX_MATCH_SPACING);
+    copy.lineSpacingTop = this.clampNumber(rule.lineSpacingTop, 0, 0, MAX_MATCH_SPACING);
+    copy.lineSpacingBottom = this.clampNumber(rule.lineSpacingBottom, 0, 0, MAX_MATCH_SPACING);
+    copy.bgLengthOffsetLeft = this.clampNumber(rule.bgLengthOffsetLeft, 0, -MAX_MATCH_SPACING, MAX_MATCH_SPACING);
+    copy.bgLengthOffsetRight = this.clampNumber(rule.bgLengthOffsetRight, 0, -MAX_MATCH_SPACING, MAX_MATCH_SPACING);
     return copy;
+  }
+
+  /** 字段缺失、非数值或 NaN 时取默认值，否则夹到 [min, max]。 */
+  private clampNumber(value: number | undefined, fallback: number, min: number, max: number): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return fallback;
+    }
+    return Math.min(max, Math.max(min, value));
   }
 
   private isRule(value: ReaderHighlightRule): boolean {
