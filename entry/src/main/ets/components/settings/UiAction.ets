@@ -1,6 +1,12 @@
 import { ThemeItemDivider } from '../ThemeItemDivider';
 import { ROW_PADDING_H, ROW_PADDING_V, SPACE_2 } from '../UiTokens';
 import { BODY_SMALL_EMPHASIZED, LABEL_MEDIUM_EMPHASIZED, TITLE_MEDIUM } from '../typography/TypographyTokens';
+import { AppGlyph, AppGlyphName } from '../AppGlyph';
+
+/** 上游 Material3 `IconButton` 的默认触达尺寸（48dp）。 */
+const TRAILING_BUTTON_SIZE: number = 48;
+/** 上游 `IconButton` 内 `Icon` 的默认尺寸（24dp）。 */
+const TRAILING_GLYPH_SIZE: number = 24;
 /**
  * 设置行：点一下跳转或弹面板。
  *
@@ -10,8 +16,9 @@ import { BODY_SMALL_EMPHASIZED, LABEL_MEDIUM_EMPHASIZED, TITLE_MEDIUM } from '..
  * - 右侧默认是右箭头；传了 swatchColor 就改画一个圆形色块（上游 trailingContent
  *   槽在传值时同样会顶掉 ChevronRight，见 ClickableSettingItem.kt:44-50）。
  *
- * 与上游的一处收窄：上游 trailingContent 是任意 @Composable，本地只有「圆形色块」
- * 这一种用法（封面文字色 / 阴影色），所以收成一个颜色入参，没有做成 @BuilderParam。
+ * 与上游的一处收窄：上游 trailingContent 是任意 @Composable，本地目前只有两种用法——
+ * 「圆形色块」（swatchColor：封面文字色 / 阴影色）与「单个图标按钮」（trailingGlyph：
+ * 提示词设置页每行的重置钮）。两种都不是 @BuilderParam，新增形态要在这里补槽。
  */
 @Component
 export struct UiAction {
@@ -34,8 +41,22 @@ export struct UiAction {
   @Prop showDivider: boolean = true;
   /** >0 时描述文字单行截断（书籍保存位置显示目录 URI 用）；默认不限行。 */
   @Prop detailMaxLines: number = 0;
+  /**
+   * 非空时右侧改画这个图标（上游 trailingContent 传 `IconButton` 的用法）。
+   *
+   * 上游 `ClickableSettingItem.kt:44-50` 的 trailingContent 是任意 @Composable，本地此前只收窄
+   * 成「圆形色块」（swatchColor）。提示词设置页每行尾部要放一个独立可点的「重置」钮
+   * （上游 `AiPromptConfigScreen.kt:104-112`：`IconButton` + `Icons.Default.Restore`），
+   * 色块槽承载不了，这里按同一语义补一个图标槽：图标单独响应 `onTrailingTap`，
+   * 不会冒泡成整行的 `onSelect`。
+   */
+  @Prop trailingGlyph: AppGlyphName | '' = '';
+  /** `trailingGlyph` 的颜色。上游 `IconButton` 用默认的 onSurfaceVariant。 */
+  @Prop trailingTint: string = '';
 
   onSelect: () => void = () => {};
+  /** 尾部图标被点时的回调（上游 `IconButton(onClick = ...)`）。 */
+  onTrailingTap: () => void = () => {};
 
   /**
    * 按压时的整行底色。
@@ -83,7 +104,23 @@ export struct UiAction {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start);
 
-        if (this.swatchColor.length > 0) {
+        if (this.trailingGlyph !== '') {
+          // 上游 `trailingContent = { IconButton(onClick = ...) { Icon(...) } }`：48dp 触达区
+          // 内画 24dp 图标，单独响应点击，不冒泡成整行的 onSelect。
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({
+              name: this.trailingGlyph,
+              glyphSize: TRAILING_GLYPH_SIZE,
+              tint: this.trailingTint.length > 0 ? this.trailingTint : this.themeColorTextTertiary
+            })
+          }
+          .width(TRAILING_BUTTON_SIZE)
+          .height(TRAILING_BUTTON_SIZE)
+          .borderRadius(TRAILING_BUTTON_SIZE / 2)
+          // 上游 `IconButton` 带 contentDescription；本地图标钮自己也要能被读屏点到。
+          .accessibilityText('重置')
+          .onClick(() => this.onTrailingTap());
+        } else if (this.swatchColor.length > 0) {
           // 上游是 Box(size = 28.dp).clip(CircleShape).border(1.dp, outlineVariant, CircleShape)。
           Stack()
             .width(28)

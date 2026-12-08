@@ -88,6 +88,7 @@ import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
 import { AppAiSettingsPage } from './AppAiSettingsPage';
 import { AiProviderEditPage } from './AiProviderEditPage';
 import { AiSummaryConfigPage } from './AiSummaryConfigPage';
+import { AiPromptConfigPage } from './AiPromptConfigPage';
 import { AppTranslationSettingsPage } from './AppTranslationSettingsPage';
 import { AppPrivacySettingsPage } from './AppPrivacySettingsPage';
 import { AppLabSettingsPage } from './AppLabSettingsPage';
@@ -16914,6 +16915,8 @@ private canWriteInto(dir: string): boolean {
         this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.APP_AI_SUMMARY_CONFIG) {
         this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.APP_AI_PROMPT_CONFIG) {
+        this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.APP_TRANSLATION_SETTINGS) {
         this.profileSubpage = ProfileRoute.APP_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.PRIVACY_NOTICE) {
@@ -18636,6 +18639,10 @@ private canWriteInto(dir: string): boolean {
               this.profileSettingsReturn = ProfileRoute.APP_AI_SETTINGS;
               this.profileSubpage = ProfileRoute.APP_AI_SUMMARY_CONFIG;
             },
+            onOpenAiPrompt: () => {
+              this.profileSettingsReturn = ProfileRoute.APP_AI_SETTINGS;
+              this.profileSubpage = ProfileRoute.APP_AI_PROMPT_CONFIG;
+            },
             onToast: (message: string) => {
               this.getUIContext().getPromptAction().showToast({ message: message });
             }
@@ -18652,6 +18659,14 @@ private canWriteInto(dir: string): boolean {
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_AI_SUMMARY_CONFIG) {
           AiSummaryConfigPage({
+            onBack: () => this.profileSubpage = ProfileRoute.APP_AI_SETTINGS,
+            onToast: (message: string) => {
+              this.getUIContext().getPromptAction().showToast({ message: message });
+            }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.APP_AI_PROMPT_CONFIG) {
+          AiPromptConfigPage({
             onBack: () => this.profileSubpage = ProfileRoute.APP_AI_SETTINGS,
             onToast: (message: string) => {
               this.getUIContext().getPromptAction().showToast({ message: message });

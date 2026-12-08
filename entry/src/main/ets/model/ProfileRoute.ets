@@ -51,6 +51,8 @@ export enum ProfileRoute {
   AI_PROVIDER_EDIT = 'aiProviderEdit',
   /** 章节摘要配置页（上游 MainRouteAiSummaryConfig -> AiSummaryConfigRouteScreen）。 */
   APP_AI_SUMMARY_CONFIG = 'appAiSummaryConfig',
+  /** AI 提示词设置页（上游 MainRouteSettingsAiPrompt -> AiPromptConfigRouteScreen）。 */
+  APP_AI_PROMPT_CONFIG = 'appAiPromptConfig',
   APP_TRANSLATION_SETTINGS = 'appTranslationSettings',
   APP_PRIVACY_SETTINGS = 'appPrivacySettings',
   APP_LAB_SETTINGS = 'appLabSettings',
