@@ -16,6 +16,7 @@
 import { LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { ROW_PADDING_H } from '../UiTokens';
 import { AppGlyph } from '../AppGlyph';
+import { Strings } from '../../lib/Strings';
 
 @Component
 export struct SourceCheckRunSheet {
@@ -54,10 +55,10 @@ export struct SourceCheckRunSheet {
         }
         .height(40).padding({ left: 8, right: 8 })
         .onClick(() => { this.onOpenSettings(); })
-        .accessibilityText('校验设置')
+        .accessibilityText(Strings.get('check_source_config'))
       }.width(56)
 
-      Text('校验书源')
+      Text(Strings.get('check_book_source'))
         .fontSize(TITLE_MEDIUM)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
@@ -73,7 +74,7 @@ export struct SourceCheckRunSheet {
         .onClick(() => {
           this.onConfirm(this.keyword.trim());
         })
-        .accessibilityText('校验书源')
+        .accessibilityText(Strings.get('check_book_source'))
       }.width(56)
     }
     .width('100%')

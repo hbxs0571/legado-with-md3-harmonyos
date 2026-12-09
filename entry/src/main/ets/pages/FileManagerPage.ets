@@ -10,6 +10,7 @@ import {
 } from '../domain/contract/FileManageContract';
 import { FileManageViewModel } from '../viewmodel/FileManageViewModel';
 import { WantLauncher } from '../lib/WantLauncher';
+import { Strings } from '../lib/Strings';
 
 interface FileBreadcrumb {
   title: string;
@@ -262,7 +263,7 @@ export struct FileManagerPage {
           if (this.manageState.loading) {
             FileManagerEmpty({ icon: 'folder', title: '正在读取目录', detail: '' }).layoutWeight(1)
           } else if (this.getVisibleEntries().length === 0) {
-            Text(this.searchQuery.length > 0 ? '没有匹配的文件' : '内容为空')
+            Text(this.searchQuery.length > 0 ? '没有匹配的文件' : Strings.get('empty'))
               .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary).textAlign(TextAlign.Center).width('100%')
               .layoutWeight(1).alignSelf(ItemAlign.Center).padding(16)
           } else {

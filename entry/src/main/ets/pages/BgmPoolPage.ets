@@ -58,6 +58,7 @@ import {
   bgmPoolIntentUpdateSearch
 } from '../domain/contract/BgmPoolContract';
 import { BgmPoolViewModel } from '../viewmodel/BgmPoolViewModel';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct BgmPoolPage {
@@ -406,7 +407,7 @@ export struct BgmPoolPage {
     }
     if (dialog.errorResKey === 'cast_pool_name_invalid') {
       // 照上游 strings.xml 的 cast_pool_name_invalid
-      return '名称为空或重复';
+      return Strings.get('cast_pool_name_invalid');
     }
     return '';
   }
@@ -418,7 +419,7 @@ export struct BgmPoolPage {
     }
     if (dialog.errorResKey === 'cast_group_name_invalid') {
       // 照上游 strings.xml 的 cast_group_name_invalid
-      return '名称为空、过长或与同级重名';
+      return Strings.get('cast_group_name_invalid');
     }
     return '';
   }
@@ -465,7 +466,7 @@ export struct BgmPoolPage {
     // 落点 undefined = 非法（拖进自己或自己的子树）
     if (targetId === undefined) {
       // 照上游 strings.xml 的 cast_pool_drag_invalid
-      return '落点无效：不能放进自己或自己的子组里';
+      return Strings.get('cast_pool_drag_invalid');
     }
     const source: string = this.groupNameOf(sourceId);
     if (targetId === sourceId) {
@@ -537,7 +538,7 @@ export struct BgmPoolPage {
         AppGlyph({ name: 'uploadFile', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('背景音乐导入/导出')
+      .accessibilityText(Strings.get('cast_bgm_io'))
       .onClick(() => { this.ioSheetVisible = true; });
 
       Stack() {
@@ -580,7 +581,7 @@ export struct BgmPoolPage {
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.uiState.dragTargetGroupId === row.groupId) {
-        Text('松手放入')
+        Text(Strings.get('cast_group_drop_here'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .margin({ right: 8 })
       }
@@ -601,9 +602,9 @@ export struct BgmPoolPage {
         .width(36).height(36).borderRadius(18)
         .accessibilityText('更多')
         .bindMenu([
-          { value: '重命名分组', action: () => { this.dispatch(bgmPoolIntentAskRenameGroup(row.groupId)); } },
-          { value: '新建子分组', action: () => { this.dispatch(bgmPoolIntentShowCreateGroup(row.groupId)); } },
-          { value: '移动到…', action: () => { this.dispatch(bgmPoolIntentAskMoveGroup(row.groupId)); } },
+          { value: Strings.get('cast_group_rename'), action: () => { this.dispatch(bgmPoolIntentAskRenameGroup(row.groupId)); } },
+          { value: Strings.get('cast_subgroup_create'), action: () => { this.dispatch(bgmPoolIntentShowCreateGroup(row.groupId)); } },
+          { value: Strings.get('cast_group_move'), action: () => { this.dispatch(bgmPoolIntentAskMoveGroup(row.groupId)); } },
           { value: '删除分组', action: () => { this.dispatch(bgmPoolIntentAskDeleteGroup(row.groupId)); } }
         ])
       }
@@ -664,7 +665,7 @@ export struct BgmPoolPage {
             AppGlyph({ name: 'edit', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
           }
           .width(36).height(36).borderRadius(18)
-          .accessibilityText('编辑')
+          .accessibilityText(Strings.get('edit'))
           .onClick(() => {
             const pool = row.pool;
             if (pool !== undefined) {
@@ -705,7 +706,7 @@ export struct BgmPoolPage {
             Row() {
               SearchBar({
                 query: this.memberQueryOf(row.pool.id),
-                placeholder: '搜索配乐',
+                placeholder: Strings.get('cast_search_track_hint'),
                 autoFocus: false,
                 onQueryChange: (value: string) => {
                   const pool = row.pool;
@@ -723,7 +724,7 @@ export struct BgmPoolPage {
             }
             .width(40).height(40).borderRadius(20)
             .border({ width: 1.5, color: this.themeColorAccent })
-            .accessibilityText('添加配乐')
+            .accessibilityText(Strings.get('cast_add_track_to_pool'))
             .onClick(() => {
               const pool = row.pool;
               if (pool !== undefined) {
@@ -735,7 +736,7 @@ export struct BgmPoolPage {
           .padding({ left: 12, right: 12, top: 4, bottom: 4 })
 
           if (this.visibleMembers(row.pool.id).length === 0) {
-            Text('池内还没有配乐，点 + 添加。')
+            Text(Strings.get('cast_bgm_pool_no_members'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%').textAlign(TextAlign.Center)
               .padding({ top: 8, bottom: 8 })
@@ -773,7 +774,7 @@ export struct BgmPoolPage {
                 AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
               }
               .width(36).height(36).borderRadius(18)
-              .accessibilityText('移出音乐池')
+              .accessibilityText(Strings.get('cast_remove_from_bgm_pool'))
               .onClick(() => {
                 const pool = row.pool;
                 if (pool !== undefined) {
@@ -902,7 +903,7 @@ export struct BgmPoolPage {
         AppGlyph({ name: 'edit', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
       }
       .width(36).height(36).borderRadius(18)
-      .accessibilityText('改名')
+      .accessibilityText(Strings.get('cast_bgm_rename_track'))
       .onClick(() => { this.dispatch(bgmPoolIntentAskRenameTrack(track.id)); })
 
       Stack() {
@@ -925,11 +926,11 @@ export struct BgmPoolPage {
       Column() {
         AppGlyph({ name: 'cloudDownload', glyphSize: 48, tint: this.themeColorTextTertiary })
           .margin({ bottom: 12 })
-        Text('还没有背景音乐，导入音频文件后会出现在这里')
+        Text(Strings.get('cast_bgm_empty'))
           .fontSize(BODY_LARGE).fontColor(this.themeColorOnSurfaceVariant)
           .textAlign(TextAlign.Center)
           .margin({ bottom: 16 })
-        Text('导入音频')
+        Text(Strings.get('cast_bgm_import'))
           .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
           .padding({ left: 20, right: 20, top: 10, bottom: 10 })
           .borderRadius(20)
@@ -944,7 +945,7 @@ export struct BgmPoolPage {
     } else {
       List({ space: 0 }) {
         ListItem() {
-          Text('先把音频导进这里，再分配到背景音乐池')
+          Text(Strings.get('cast_bgm_library_summary'))
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .width('100%')
             .padding({ left: 4, right: 4, top: 8, bottom: 8 })
@@ -1065,7 +1066,7 @@ export struct BgmPoolPage {
   @Builder
   moveGroupContent() {
     Column() {
-      Text('顶层')
+      Text(Strings.get('cast_group_root'))
         .fontSize(BODY_LARGE)
         .fontColor(this.currentMoveParentIsRoot() ? this.themeColorAccent : this.themeColorTextPrimary)
         .width('100%')
@@ -1097,13 +1098,13 @@ export struct BgmPoolPage {
     Column() {
       SearchBar({
         query: this.uiState.pickerQuery,
-        placeholder: '搜索配乐',
+        placeholder: Strings.get('cast_search_track_hint'),
         autoFocus: false,
         onQueryChange: (value: string) => { this.dispatch(bgmPoolIntentUpdatePickerQuery(value)); }
       })
       Column() {
         if (this.uiState.pickerCandidates.length === 0) {
-          Text('无匹配项')
+          Text(Strings.get('cast_no_match'))
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .width('100%').textAlign(TextAlign.Center)
             .padding({ top: 8, bottom: 8 })
@@ -1161,7 +1162,7 @@ export struct BgmPoolPage {
         .selectedColor(this.themeColorAccent)
         .width('100%')
         .onChange((value: number) => { this.trackVolumeValue = value; })
-      Text('对这条导入的音乐全局生效，用在哪个池都一样')
+      Text(Strings.get('cast_bgm_track_volume_hint'))
         .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%')
     }
@@ -1174,11 +1175,11 @@ export struct BgmPoolPage {
     Column({ space: 8 }) {
       DialogTextInput({
         initialText: this.trackRenameName,
-        placeholder: '配乐名称',
+        placeholder: Strings.get('cast_bgm_track_name'),
         maxLines: 1,
         onValueChange: (value: string) => { this.trackRenameName = value; }
       })
-      Text('只改显示名，音频文件不动；已经分配给这条配乐的场景会跟着用新名字。')
+      Text(Strings.get('cast_bgm_rename_hint'))
         .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%')
     }
@@ -1190,15 +1191,15 @@ export struct BgmPoolPage {
   fadeContent() {
     Column({ space: 4 }) {
       UiSwitch({
-        title: '缓入',
-        detail: '切场景时新配乐从静音渐起到正常音量',
+        title: Strings.get('cast_bgm_fade_in'),
+        detail: Strings.get('cast_bgm_fade_in_summary'),
         value: this.uiState.fadeIn,
         showDivider: true,
         onChange: (value: boolean) => { this.dispatch(bgmPoolIntentSetFadeIn(value)); }
       })
       UiSwitch({
-        title: '缓出',
-        detail: '切场景时旧配乐渐弱到静音后再停',
+        title: Strings.get('cast_bgm_fade_out'),
+        detail: Strings.get('cast_bgm_fade_out_summary'),
         value: this.uiState.fadeOut,
         showDivider: false,
         onChange: (value: boolean) => { this.dispatch(bgmPoolIntentSetFadeOut(value)); }
@@ -1210,12 +1211,12 @@ export struct BgmPoolPage {
   @Builder
   ioSheetContent() {
     Column() {
-      ThemeGroupColumn({ title: '背景音乐导入/导出' }) {
+      ThemeGroupColumn({ title: Strings.get('cast_bgm_io') }) {
         ThemeGroupItem({ first: true }) {
-          this.ioRow('folderOpen', '导入音乐包（zip）', true)
+          this.ioRow('folderOpen', Strings.get('cast_bgm_import_package'), true)
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileSave', '导出音乐包（zip）', false)
+          this.ioRow('profileSave', Strings.get('cast_bgm_export_package'), false)
         }
       }
     }
@@ -1255,7 +1256,7 @@ export struct BgmPoolPage {
         })
 
         AppTabRow({
-          titles: ['背景音乐池', '配乐库'],
+          titles: ['背景音乐池', Strings.get('cast_bgm_library')],
           selectedIndex: this.uiState.selectedTab,
           onSelect: (index: number) => {
             this.dispatch(bgmPoolIntentSelectTab(index === 1 ? BgmPoolTab.Library : BgmPoolTab.Pools));
@@ -1266,7 +1267,7 @@ export struct BgmPoolPage {
           if (this.uiState.searchActive) {
             SearchBar({
               query: this.uiState.searchQuery,
-              placeholder: '搜索音乐池或分组',
+              placeholder: Strings.get('cast_search_bgm_pool_hint'),
               autoFocus: false,
               onQueryChange: (value: string) => { this.dispatch(bgmPoolIntentUpdateSearch(value)); }
             })
@@ -1275,7 +1276,7 @@ export struct BgmPoolPage {
           }
 
           if (this.uiState.searchQuery.trim().length === 0) {
-            Text('长按行拖动排序：落在哪个分组的范围里就归入该组；拖到两个分组中间的缝隙就是和下面那个同级（即拖出上面的组）。松手前底部会写明这一把的去向。')
+            Text(Strings.get('cast_pool_sort_hint'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%')
               .padding({ left: 20, right: 20, top: 4, bottom: 4 })
@@ -1365,7 +1366,7 @@ export struct BgmPoolPage {
         .visibility(this.uiState.moveGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '删除背景音乐池',
+        title: Strings.get('cast_delete_bgm_pool'),
         // 上游 cast_delete_bgm_pool_confirm：「删除「%1$s」？其配乐成员关系会一并移除（音频文件本身保留在配乐库里）。」
         text: this.uiState.deleteTarget !== undefined
           ? `删除「${this.deletePoolTargetName()}」？其配乐成员关系会一并移除（音频文件本身保留在配乐库里）。` : '',
@@ -1398,7 +1399,7 @@ export struct BgmPoolPage {
         .visibility(this.uiState.deleteGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '添加配乐',
+        title: Strings.get('cast_add_track_to_pool'),
         confirmText: '确认',
         dismissText: '取消',
         onConfirm: () => { this.dispatch(bgmPoolIntentSaveMemberPicker()); },
@@ -1408,7 +1409,7 @@ export struct BgmPoolPage {
         .visibility(this.uiState.pickerPoolId !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '删除背景音乐',
+        title: Strings.get('cast_bgm_delete'),
         text: this.uiState.trackDeleteTarget !== undefined
           ? `确定删除「${this.deleteTargetName()}」？应用内复制的音频文件会一并删除。` : '',
         confirmText: '删除',
@@ -1440,7 +1441,7 @@ export struct BgmPoolPage {
 
       AppAlertDialog({
         // 上游 cast_bgm_rename_track =「改名」
-        title: '改名',
+        title: Strings.get('cast_bgm_rename_track'),
         confirmText: '确认',
         dismissText: '取消',
         confirmEnabled: this.renameConfirmEnabled(),
@@ -1456,7 +1457,7 @@ export struct BgmPoolPage {
         .visibility(this.uiState.trackRenameTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '背景音乐淡入淡出',
+        title: Strings.get('cast_bgm_fade'),
         // 上游 confirmText = ok =「确认」；改动即时落库，这颗只是收尾
         confirmText: '确认',
         showDismiss: false,

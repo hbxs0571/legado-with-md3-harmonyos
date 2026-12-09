@@ -37,6 +37,7 @@ import {
   voiceEffectIntentToggle
 } from '../domain/contract/VoiceEffectContract';
 import { VoiceEffectViewModel } from '../viewmodel/VoiceEffectViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * 变声器管理页（朗读规则 → 变声器），对齐上游
@@ -198,7 +199,7 @@ export struct VoiceEffectPage {
 
   /** 混响七档中文名（上游 voice_effect_reverb_*）。 */
   private reverbNames(): string[] {
-    return ['无', '小房间', '中房间', '大房间', '中厅', '大厅', '板式'];
+    return ['无', Strings.get('voice_effect_reverb_small_room'), Strings.get('voice_effect_reverb_medium_room'), Strings.get('voice_effect_reverb_large_room'), Strings.get('voice_effect_reverb_medium_hall'), Strings.get('voice_effect_reverb_large_hall'), Strings.get('voice_effect_reverb_plate')];
   }
 
   private reverbLabel(value: number): string {
@@ -242,14 +243,14 @@ export struct VoiceEffectPage {
       }
       .width(40).height(40).borderRadius(20)
       // 上游 contentDescription = R.string.cast_pool_io（「声音池导入/导出」）
-      .accessibilityText('声音池导入/导出')
+      .accessibilityText(Strings.get('cast_pool_io'))
       .onClick(() => this.dispatch(voiceEffectIntentShowIoSheet()));
 
       Stack() {
         AppGlyph({ name: 'add', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('新建变声器')
+      .accessibilityText(Strings.get('voice_effect_create'))
       .onClick(() => this.dispatch(voiceEffectIntentShowCreate()));
     }
   }
@@ -313,7 +314,7 @@ export struct VoiceEffectPage {
       })
 
       AloudSliderSetting({
-        label: '音高',
+        label: Strings.get('voice_effect_pitch'),
         description: '',
         valueText: `×${this.formatRate(this.draftPitch)}`,
         value: this.draftPitch,
@@ -337,7 +338,7 @@ export struct VoiceEffectPage {
       // 混响是七个平台预设号，不是连续量：给下拉而不是滑杆，
       // 免得拖出一个「介于小房间和大房间之间」的无效值。
       Row() {
-        Text('混响')
+        Text(Strings.get('voice_effect_reverb'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)
         Text(this.reverbLabel(this.draftReverb))
@@ -361,7 +362,7 @@ export struct VoiceEffectPage {
       })
 
       Row() {
-        Text('金属感')
+        Text(Strings.get('voice_effect_metal'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)
         UiSwitchControl({
@@ -401,21 +402,21 @@ export struct VoiceEffectPage {
   @Builder
   ioSheetContent() {
     Column() {
-      ThemeGroupColumn({ title: '声音池导入/导出' }) {
+      ThemeGroupColumn({ title: Strings.get('cast_pool_io') }) {
         ThemeGroupItem({ first: true }) {
-          this.ioRow('cloudDownload', '导入变声器', () => {
+          this.ioRow('cloudDownload', Strings.get('voice_effect_import'), () => {
             this.dispatch(voiceEffectIntentDismissIoSheet());
             this.dispatch(voiceEffectIntentOpenImporter());
           })
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileSave', '导出变声器', () => {
+          this.ioRow('profileSave', Strings.get('voice_effect_export'), () => {
             this.dispatch(voiceEffectIntentDismissIoSheet());
             this.dispatch(voiceEffectIntentRequestExporter());
           })
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileRefresh', '恢复内置预设', () => {
+          this.ioRow('profileRefresh', Strings.get('voice_effect_restore'), () => {
             this.dispatch(voiceEffectIntentDismissIoSheet());
             this.dispatch(voiceEffectIntentRestoreBuiltins());
           })
@@ -452,7 +453,7 @@ export struct VoiceEffectPage {
 
         List() {
           ListItem() {
-            Text('角色配音可再叠一层变声效果。音高与语速对所有朗读引擎生效，由我们自己处理音频流，录屏能录到。混响与金属感挂在朗读播放器的音频会话上，要朗读走文件合成那条路才挂得上：开启「多角色朗读」后，只要这本书里有带这一层的预设，朗读就自动用文件合成。部分机型的内部录音取自这一层之前，因此耳机里听得到、录屏里没有。')
+            Text(Strings.get('voice_effect_summary'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%')
               .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -460,7 +461,7 @@ export struct VoiceEffectPage {
 
           if (this.hasDroppedRow()) {
             ListItem() {
-              Text('朗读此刻走的是系统 TTS 直读，混响与金属感挂不上，只有音高/语速起作用，所以「机器人」「心声混响」听不出变化，「魔王」缺少大厅混响。开启「多角色朗读」后，这本书里只要有带混响或金属感的预设，朗读就自动改走文件合成那条路，这一层跟着生效；试听按钮一直走的是文件合成。')
+              Text(Strings.get('voice_effect_session_dropped_hint'))
                 .fontSize(BODY_SMALL).fontColor(this.themeColorTertiary)
                 .width('100%')
                 .padding({ left: 16, right: 16, bottom: 8 })
@@ -500,8 +501,8 @@ export struct VoiceEffectPage {
 
       // ===== 删除确认（居中对话框，上游 AppAlertDialog） =====
       AppAlertDialog({
-        title: '删除变声器',
-        text: '删除后，绑定了这个预设的角色不再变声。',
+        title: Strings.get('voice_effect_delete'),
+        text: Strings.get('voice_effect_delete_tip'),
         confirmText: '确认',
         dismissText: '取消',
         onConfirm: () => { this.dispatch(voiceEffectIntentDelete(this.lastDeleteName)); },
@@ -551,7 +552,7 @@ export struct VoiceEffectPage {
   editSheetContent() {
     Column() {
       Row() {
-        Text(this.uiState.isNew ? '新建变声器' : '编辑变声器')
+        Text(this.uiState.isNew ? '新建变声器' : Strings.get('voice_effect_edit'))
           .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
         Text('保存')

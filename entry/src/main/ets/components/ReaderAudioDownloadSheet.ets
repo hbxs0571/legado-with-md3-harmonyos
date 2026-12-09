@@ -27,6 +27,7 @@ import { ReadAloudAudioProgress } from '../data/ReadAloudAudioRepository';
 import {
   BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL_EMPHASIZED
 } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 进度条高度，对齐上游 `height(6.dp)`。 */
 const PROGRESS_HEIGHT: number = 6;
@@ -163,7 +164,7 @@ export struct ReaderAudioDownloadSheet {
   @Builder
   private titleRow() {
     Row() {
-      Text('听书下载')
+      Text(Strings.get('read_aloud_audio_download_entry'))
         .fontSize(TITLE_MEDIUM)
         .fontColor(this.themeColorTextPrimary)
         .layoutWeight(1);
@@ -262,15 +263,15 @@ export struct ReaderAudioDownloadSheet {
   @Builder
   private progressCard() {
     Column() {
-      Text(this.progress.currentChapter.length > 0 ? this.progress.currentChapter : '下载进度')
+      Text(this.progress.currentChapter.length > 0 ? this.progress.currentChapter : Strings.get('read_aloud_audio_download_section_progress'))
         .fontSize(TITLE_SMALL_EMPHASIZED)
         .fontColor(this.themeColorTextPrimary)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%');
-      this.progressLine('章节进度', `${this.progress.chapterDone}/${this.progress.chapterTotal}`,
+      this.progressLine(Strings.get('read_aloud_audio_download_chapter_bar'), `${this.progress.chapterDone}/${this.progress.chapterTotal}`,
         this.chapterFraction());
-      this.progressLine('句子进度', `${this.progress.sentenceDone}/${this.progress.sentenceTotal}`,
+      this.progressLine(Strings.get('read_aloud_audio_download_sentence_bar'), `${this.progress.sentenceDone}/${this.progress.sentenceTotal}`,
         this.sentenceFraction());
       if (this.progress.failed > 0) {
         Text(`${this.progress.failed} 句合成失败，未下载`)
@@ -307,7 +308,7 @@ export struct ReaderAudioDownloadSheet {
       .layoutWeight(1);
       Row() {
         AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorError })
-        Text('删除听书')
+        Text(Strings.get('read_aloud_audio_download_delete'))
           .fontSize(LABEL_MEDIUM)
           .fontColor(this.themeColorError)
           .margin({ left: 4 });
@@ -332,7 +333,7 @@ export struct ReaderAudioDownloadSheet {
         this.titleRow();
         Scroll() {
           Column({ space: 8 }) {
-            Text('下载过的章节点朗读就直接播本地音频，不联网、不重新合成。')
+            Text(Strings.get('read_aloud_audio_download_summary'))
               .fontSize(BODY_SMALL)
               .fontColor(this.themeColorTextTertiary)
               .width('100%');
@@ -343,7 +344,7 @@ export struct ReaderAudioDownloadSheet {
                 .width('100%');
             } else {
               PlayerCardTabRow({
-                titles: ['只下本章', '按章范围'],
+                titles: [Strings.get('read_aloud_audio_download_this_chapter'), Strings.get('read_aloud_audio_download_by_range')],
                 selectedIndex: this.byRange ? 1 : 0,
                 onSelect: (index: number) => {
                   this.byRange = index === 1;
@@ -370,7 +371,7 @@ export struct ReaderAudioDownloadSheet {
                     : (this.currentChapterTitle.length > 0 ? this.currentChapterTitle : '本章'),
                   this.currentChapterDownloaded > 0
                     ? `本章已下载 ${this.currentChapterDownloaded} 句，点朗读直接播本地音频`
-                    : '本章还没有下载',
+                    : Strings.get('read_aloud_audio_download_chapter_none'),
                   this.currentChapterDownloaded > 0);
               }
               Row({ space: 8 }) {
@@ -408,7 +409,7 @@ export struct ReaderAudioDownloadSheet {
               }
               .width('100%');
               if (this.progress.running || this.progress.chapterTotal > 0) {
-                Text('下载进度')
+                Text(Strings.get('read_aloud_audio_download_section_progress'))
                   .fontSize(LABEL_MEDIUM)
                   .fontColor(this.themeColorTextSecondary)
                   .width('100%');
@@ -416,12 +417,12 @@ export struct ReaderAudioDownloadSheet {
               }
               Text(this.rows.length > 0
                 ? `已下载 ${this.rows.length} 章 · ${this.downloadedSentences()} 句`
-                : '已下载章节')
+                : Strings.get('read_aloud_audio_download_downloaded'))
                 .fontSize(LABEL_MEDIUM)
                 .fontColor(this.themeColorTextSecondary)
                 .width('100%');
               if (this.rows.length === 0) {
-                Text('还没有下载过章节')
+                Text(Strings.get('read_aloud_audio_download_empty'))
                   .fontSize(BODY_SMALL)
                   .fontColor(this.themeColorTextTertiary)
                   .width('100%')

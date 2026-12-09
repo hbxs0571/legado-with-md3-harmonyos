@@ -29,6 +29,7 @@ import { BookSource } from '../../model/BookSource';
 import { AppLog } from '../../lib/AppLog';
 import { LegadoSourceMapper } from '../../bookSource/LegadoSourceMapper';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /** 分类按钮 action 的执行结果。 */
 export interface ExploreKindActionOutcome {
@@ -123,7 +124,7 @@ export class ExploreKindUiUseCase {
     }
     const local = ExploreKindUiUseCase.findLocal(sourceUrl);
     if (local === undefined) {
-      return { refreshRequested: false, message: '书源不存在', ok: false };
+      return { refreshRequested: false, message: Strings.get('source_not_exist'), ok: false };
     }
     const engine: EngineBookSource = LegadoSourceMapper.fromLocal(local);
     const req = new StageWebRuntimeRequest();

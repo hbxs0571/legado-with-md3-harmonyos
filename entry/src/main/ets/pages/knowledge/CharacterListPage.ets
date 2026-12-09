@@ -31,6 +31,7 @@ import {
 } from '../../data/KnowledgeContract';
 import { BookKnowledgeRepository, BookCharacterProfile } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /** 角色筛选 tab 的取值与文案，顺序照上游 `roleFilterLabels`（:64-70）：全部 / 男主 / 女主 / 男配 / 女配。 */
 const ROLE_FILTER_VALUES: string[] = ['', 'male_lead', 'female_lead', 'male_supporting', 'female_supporting'];
@@ -108,7 +109,7 @@ export struct CharacterListPage {
         this.applyFilter();
       })
       .catch(() => {
-        this.toast('加载人物失败');
+        this.toast(Strings.get('character_load_failed'));
         const failed: CharacterListUiState = emptyCharacterListUiState(this.bookUrl);
         failed.isLoading = false;
         this.uiState = failed;
@@ -190,7 +191,7 @@ export struct CharacterListPage {
     TopBarButton({
       icon: 'profile',
       showDivider: false,
-      accessibilityLabel: 'AI识别人物',
+      accessibilityLabel: Strings.get('ai_identify_characters'),
       onSelect: () => this.onUnavailableAction('AI 识别人物需要接入 AI 能力后才能使用')
     })
   }
@@ -273,7 +274,7 @@ export struct CharacterListPage {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
         AppTopBar({
-          title: '人物',
+          title: Strings.get('book_characters'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -290,7 +291,7 @@ export struct CharacterListPage {
           List({ space: SPACE_8, scroller: this.scroller }) {
             if (this.uiState.characters.length === 0) {
               ListItem() {
-                KnowledgeEmptyHint({ text: '还没有人物档案' })
+                KnowledgeEmptyHint({ text: Strings.get('character_empty_hint') })
               }
             } else {
               ForEach(this.uiState.characters, (item: CharacterListItemUi) => {
@@ -316,7 +317,7 @@ export struct CharacterListPage {
       Stack() {
         AppFab({
           icon: 'add',
-          fabAccessibilityText: '新增人物',
+          fabAccessibilityText: Strings.get('add_character'),
           onFabClick: () => this.onOpenDetail('')
         })
       }

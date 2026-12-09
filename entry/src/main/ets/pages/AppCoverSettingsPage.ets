@@ -31,6 +31,7 @@ import {
 import { CoverConfigUiStateModel, CoverConfigViewModel } from '../viewmodel/CoverConfigViewModel';
 import { BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `CoverSettings()` 的颜色默认值（ARGB Int），用作取色面板的「重置」目标。 */
 const DEFAULT_TEXT_COLOR: number = -16777216;
@@ -126,7 +127,7 @@ export struct AppCoverSettingsPage {
       return;
     }
     if (effect.stringResKey === 'cover_rule_fields_required') {
-      this.showToast('搜索 URL 和封面规则不能为空');
+      this.showToast(Strings.get('cover_rule_fields_required'));
     }
   }
 
@@ -222,7 +223,7 @@ export struct AppCoverSettingsPage {
   private colorFieldTitle(): string {
     const field = this.activeColorField();
     if (field === CoverColorField.Text || field === CoverColorField.TextDark) { return '正文'; }
-    return '阴影';
+    return Strings.get('text_shadow_color');
   }
 
   /**
@@ -385,40 +386,40 @@ export struct AppCoverSettingsPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '封面设置', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('cover_config'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
           UiSection({ title: '' }) {
             UiSwitch({
-              title: '仅 WiFi', detail: '仅在 WiFi 下加载网络封面',
+              title: Strings.get('only_wifi'), detail: Strings.get('only_wifi_summary'),
               value: this.uiState.settings.loadOnlyOnWifi ?? false,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetLoadOnlyOnWifi(value))
             })
-            UiAction({ title: '封面规则', detail: '进入详情页时使用封面规则重新获取封面', onSelect: () => this.openRuleSheet() })
+            UiAction({ title: '封面规则', detail: Strings.get('cover_rule_summary'), onSelect: () => this.openRuleSheet() })
             UiSwitch({
-              title: '总是使用默认封面', detail: '总是显示默认封面（不显示网络封面）',
+              title: Strings.get('use_default_cover'), detail: Strings.get('use_default_cover_s'),
               value: this.uiState.settings.useDefaultCover ?? false,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetUseDefaultCover(value))
             })
-            UiAction({ title: '默认封面', detail: this.albumSummary(), onSelect: () => this.openAlbumSelect() })
+            UiAction({ title: Strings.get('default_cover'), detail: this.albumSummary(), onSelect: () => this.openAlbumSelect() })
             UiSwitch({
-              title: '显示字体阴影',
+              title: Strings.get('cover_show_shadow'),
               value: this.uiState.settings.showShadow ?? false,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowShadow(value))
             })
             UiSwitch({
-              title: '显示字体描边',
+              title: Strings.get('cover_show_stroke'),
               value: this.uiState.settings.showStroke ?? true,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowStroke(value))
             })
             UiSwitch({
-              title: '使用默认字体颜色',
+              title: Strings.get('default_color'),
               value: this.uiState.settings.useDefaultColor ?? true,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetUseDefaultColor(value))
             })
             UiSwitch({showDivider: false,
-              title: '限制封面比例', detail: '开启时封面固定 5:7 显示；关闭后搜索、发现与书籍详情页封面按原图宽高比自适应',
+              title: Strings.get('cover_restrict_ratio'), detail: Strings.get('cover_restrict_ratio_summary'),
               value: this.uiState.settings.restrictCoverRatio ?? true,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetRestrictCoverRatio(value))
             })
@@ -426,18 +427,18 @@ export struct AppCoverSettingsPage {
 
           UiSection({ title: '' }) {
             UiChoice({
-              title: '封面信息方向', options: ['竖向', '横向'],
+              title: Strings.get('cover_info_orientation'), options: ['竖向', Strings.get('screen_landscape')],
               selectedIndex: (this.uiState.settings.infoOrientation ?? '0') === '1' ? 1 : 0,
               onSelect: (index: number) => this.dispatch(coverConfigIntentSetInfoOrientation(index === 1 ? '1' : '0'))
             })
             UiChoice({showDivider: false,
-              title: '网络书籍角标设置', options: ['全部显示', '隐藏已在书架的同源书籍', '隐藏已在书架的非同源书籍', '只显示不在书架的书籍'],
+              title: Strings.get('network_book_badge_setting'), options: ['全部显示', Strings.get('filter_hide_in_shelf'), Strings.get('filter_hide_same_name_author'), Strings.get('filter_show_not_in_shelf_only')],
               selectedIndex: this.uiState.settings.exploreFilterState ?? 0,
               onSelect: (index: number) => this.dispatch(coverConfigIntentSetExploreFilterState(index))
             })
           }
 
-          UiSection({ title: '白天' }) {
+          UiSection({ title: Strings.get('day') }) {
             UiAction({
               title: '正文', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.textColor ?? DEFAULT_TEXT_COLOR)),
               swatchColor: androidIntToCoverColor(this.uiState.settings.textColor ?? DEFAULT_TEXT_COLOR),
@@ -445,18 +446,18 @@ export struct AppCoverSettingsPage {
               onSelect: () => this.openColorSheet(CoverColorField.Text)
             })
             UiAction({
-              title: '阴影', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.shadowColor ?? DEFAULT_TEXT_COLOR)),
+              title: Strings.get('text_shadow_color'), option: this.colorOption(androidIntToCoverColor(this.uiState.settings.shadowColor ?? DEFAULT_TEXT_COLOR)),
               swatchColor: androidIntToCoverColor(this.uiState.settings.shadowColor ?? DEFAULT_TEXT_COLOR),
               swatchDisabled: !(this.uiState.settings.showShadow ?? false),
               onSelect: () => this.openColorSheet(CoverColorField.Shadow)
             })
             UiSwitch({
-              title: '显示书名', detail: '封面上显示书名',
+              title: Strings.get('cover_show_name'), detail: Strings.get('cover_show_name_summary'),
               value: this.uiState.settings.showName ?? true,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowName(value))
             })
             UiSwitch({showDivider: false,
-              title: '显示作者', detail: '封面上显示作者',
+              title: Strings.get('cover_show_author'), detail: Strings.get('cover_show_author_summary'),
               value: this.uiState.settings.showAuthor ?? true,
               disabled: !(this.uiState.settings.showName ?? true),
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowAuthor(value))
@@ -471,18 +472,18 @@ export struct AppCoverSettingsPage {
               onSelect: () => this.openColorSheet(CoverColorField.TextDark)
             })
             UiAction({
-              title: '阴影', option: this.colorOption(androidIntToCoverColor(this.uiState.settings.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK)),
+              title: Strings.get('text_shadow_color'), option: this.colorOption(androidIntToCoverColor(this.uiState.settings.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK)),
               swatchColor: androidIntToCoverColor(this.uiState.settings.shadowColorDark ?? DEFAULT_TEXT_COLOR_DARK),
               swatchDisabled: !(this.uiState.settings.showShadow ?? false),
               onSelect: () => this.openColorSheet(CoverColorField.ShadowDark)
             })
             UiSwitch({
-              title: '显示书名', detail: '封面上显示书名',
+              title: Strings.get('cover_show_name'), detail: Strings.get('cover_show_name_summary'),
               value: this.uiState.settings.showNameDark ?? true,
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowNameDark(value))
             })
             UiSwitch({showDivider: false,
-              title: '显示作者', detail: '封面上显示作者',
+              title: Strings.get('cover_show_author'), detail: Strings.get('cover_show_author_summary'),
               value: this.uiState.settings.showAuthorDark ?? true,
               disabled: !(this.uiState.settings.showNameDark ?? true),
               onChange: (value: boolean) => this.dispatch(coverConfigIntentSetShowAuthorDark(value))
@@ -611,7 +612,7 @@ export struct AppCoverSettingsPage {
             }.width(32).height(32)
               .onClick(() => this.openNameDialog('create', '', ''))
               // 上游取 CoverAlbumManageScreen.kt:138 cover_album_create
-              .accessibilityText('新建封面图集')
+              .accessibilityText(Strings.get('cover_album_create'))
           }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
 
           if (this.uiState.albumSelection.albums.length === 0) {
@@ -665,12 +666,12 @@ export struct AppCoverSettingsPage {
               .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
             AppGlyph({ name: 'add', glyphSize: 20, tint: this.themeColorAccent })
               .onClick(() => { this.addEditorImages(); })
-              .accessibilityText('添加图片')
+              .accessibilityText(Strings.get('cover_album_add_images'))
           }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
 
           // B8 页签：默认白天（0）；切换后下方网格换成另一套图。
           Row() {
-            Text('白天').fontSize(LABEL_LARGE_EMPHASIZED)
+            Text(Strings.get('day')).fontSize(LABEL_LARGE_EMPHASIZED)
               .fontColor(this.editorTab === 0 ? this.themeColorAccent : this.themeColorTextTertiary)
               .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
               .onClick(() => this.editorTab = 0)
@@ -693,7 +694,7 @@ export struct AppCoverSettingsPage {
                     .onClick(() => { this.removeEditorImage(image.id); })
                 }.width(76).margin({ right: 8, bottom: 8 })
               }, (image: CoverAlbumImageUi) => image.id)
-              Text('添加图片').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+              Text(Strings.get('cover_album_add_images')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
                 .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .onClick(() => { this.addEditorImages(); })
             }.width('100%').padding({ left: 16, right: 16, top: 4 })
@@ -713,7 +714,7 @@ export struct AppCoverSettingsPage {
               Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
                 .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 12, bottom: 12 })
                 .onClick(() => this.albumView = 'manage')
-              Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+              Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
                 .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 12, bottom: 12 })
                 .onClick(() => { this.saveAlbumName(); })
             }.width('100%').margin({ top: 20 })

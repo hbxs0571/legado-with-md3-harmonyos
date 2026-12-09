@@ -15,6 +15,7 @@
  */
 import { BookGroup, BookGroupDraft } from '../../model/BookGroup';
 import { TagGroupRule } from '../../model/TagGroupRule';
+import { Strings } from '../../lib/Strings';
 
 /** 新建分组时的默认排序值，对齐上游 `selectedSortIndex = group?.bookSort ?: -1`。 */
 export const GROUP_EDITOR_NEW_ID: number = -1;
@@ -257,7 +258,7 @@ export function groupEditorEffectRemoved(): GroupEditorEffect {
 }
 
 export function groupEditorEffectCoverCleared(): GroupEditorEffect {
-  return groupEditorEffect('CoverCleared', '封面已重置');
+  return groupEditorEffect('CoverCleared', Strings.get('cover_reset'));
 }
 
 export function groupEditorEffectMessage(message: string): GroupEditorEffect {

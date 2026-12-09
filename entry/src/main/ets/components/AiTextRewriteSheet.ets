@@ -25,6 +25,7 @@ import {
   BODY_LARGE, BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED,
   LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL
 } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 内容区滚动上限，对齐上游 `heightIn(max = 560.dp)`。 */
 const REWRITE_CONTENT_MAX_HEIGHT: number = 560;
@@ -68,7 +69,7 @@ export struct AiTextRewriteSheet {
   @State private cardTabIndex: number = 0;
   @State private previewExpanded: boolean = false;
 
-  private readonly tabTitles: string[] = ['更改前', '更改后', '历史'];
+  private readonly tabTitles: string[] = [Strings.get('ai_text_clean_before'), Strings.get('ai_text_clean_after'), Strings.get('ai_rewrite_history')];
 
   /** 上游 `hasRewriteForCurrentText`：决定生成钮图标用 AutoAwesome 还是 Autorenew。 */
   private hasRewriteForCurrentText(): boolean {
@@ -105,7 +106,7 @@ export struct AiTextRewriteSheet {
           .maxLines(this.previewExpanded ? 1000 : REWRITE_PREVIEW_COLLAPSED_LINES)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Blank().height(8)
-        Text(this.previewExpanded ? '收起' : '展开')
+        Text(this.previewExpanded ? '收起' : Strings.get('expand'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
@@ -137,7 +138,7 @@ export struct AiTextRewriteSheet {
       Blank().height(8)
 
       if (this.state.presets.length === 0) {
-        Text('暂无改写要求。').fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
+        Text(Strings.get('ai_rewrite_no_preset')).fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
       } else {
         Column({ space: 8 }) {
           ForEach(this.state.presets, (preset: AiRewritePresetUi) => {
@@ -177,7 +178,7 @@ export struct AiTextRewriteSheet {
       Blank().height(12)
 
       TextArea({
-        placeholder: '例如：这一版更口语化，保留原段落长度',
+        placeholder: Strings.get('ai_rewrite_temporary_instruction_hint'),
         text: this.state.temporaryInstruction
       })
         .placeholderFont({ size: BODY_SMALL })
@@ -202,7 +203,7 @@ export struct AiTextRewriteSheet {
           Text(this.state.errorMessage).fontSize(BODY_SMALL).fontColor(this.themeColorError)
             .textAlign(TextAlign.Center).width('100%')
           Blank().height(12)
-          Text('重试').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+          Text(Strings.get('retry')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
             .padding({ left: 16, right: 16, top: 8, bottom: 8 })
             .backgroundColor(this.themeColorSurfacePrimary).borderRadius(18)
             .enabled(this.state.presets.length > 0)
@@ -219,7 +220,7 @@ export struct AiTextRewriteSheet {
           }
           Column() {
             if (this.state.reasoningText.length > 0) {
-              Text('思考').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%')
+              Text(Strings.get('ai_reasoning_trace')).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%')
               Blank().height(4)
               Text(this.state.reasoningText).fontSize(BODY_SMALL).lineHeight(16)
                 .fontColor(this.themeColorTextTertiary).width('100%').maxLines(8)
@@ -252,7 +253,7 @@ export struct AiTextRewriteSheet {
         .width('100%').height(REWRITE_BLOCK_HEIGHT).justifyContent(FlexAlign.Center)
       } else {
         Column() {
-          Text('选择一组要求后生成改写结果。').fontSize(BODY_MEDIUM)
+          Text(Strings.get('ai_rewrite_generate_hint')).fontSize(BODY_MEDIUM)
             .fontColor(this.themeColorTextTertiary).textAlign(TextAlign.Center)
         }
         .width('100%').height(REWRITE_BLOCK_HEIGHT).justifyContent(FlexAlign.Center)
@@ -267,7 +268,7 @@ export struct AiTextRewriteSheet {
     Column() {
       if (this.state.history.length === 0) {
         Column() {
-          Text('这段原文暂无改写结果。').fontSize(BODY_MEDIUM)
+          Text(Strings.get('ai_rewrite_history_empty')).fontSize(BODY_MEDIUM)
             .fontColor(this.themeColorTextTertiary).textAlign(TextAlign.Center)
         }
         .width('100%').height(REWRITE_BLOCK_HEIGHT).justifyContent(FlexAlign.Center)
@@ -278,7 +279,7 @@ export struct AiTextRewriteSheet {
               Row({ space: 8 }) {
                 Text(item.timeText).fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
                   .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('使用').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+                Text(Strings.get('ai_rewrite_use_history')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
                   .padding({ left: 12, right: 12, top: 6, bottom: 6 })
                   .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
                   .enabled(!this.state.isLoading && !this.state.isApplying)
@@ -318,7 +319,7 @@ export struct AiTextRewriteSheet {
         // 标题行：上游 AppModalBottomSheet 的 title + startAction（生成）+ endAction（保存）。
         Row({ space: 8 }) {
           Text('AI 改写').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-          this.ActionButton(this.hasRewriteForCurrentText() ? '重新生成' : '生成',
+          this.ActionButton(this.hasRewriteForCurrentText() ? '重新生成' : Strings.get('ai_generate'),
             this.generateEnabled(), false, () => this.onGenerate())
           this.ActionButton('保存', this.confirmEnabled(), true, () => this.onConfirm())
         }
@@ -342,7 +343,7 @@ export struct AiTextRewriteSheet {
                 this.HistoryTab()
               }
               Blank().height(16)
-              Text('确认后会保存为仅作用于当前章节的可撤销正文处理。')
+              Text(Strings.get('ai_text_clean_scope_warning'))
                 .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
               Blank().height(20)
             }

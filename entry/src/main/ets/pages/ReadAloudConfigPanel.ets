@@ -12,6 +12,7 @@ import { ConfigGlassRow, ConfigGlassSwitch } from '../components/ReadAloudGlassR
 import { resolveGlassBlurRadius } from '../data/GlassColor';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, LABEL_SMALL_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 下拉面板宽度，与 ReaderSettingsPage 的 DROPDOWN_MENU_WIDTH 同口径。 */
 const DROPDOWN_MENU_WIDTH: number = 260;
@@ -84,17 +85,17 @@ export struct ReadAloudConfigPanel {
   /** 打开背景音乐池页（上游 cast_bgm_pool -> OpenReadAloudSubPage(BgmPool)）。 */
   onOpenBgmPool: () => void = () => {};
 
-  private readonly interfaceLabels: string[] = ['经典面板', '听书界面'];
+  private readonly interfaceLabels: string[] = ['经典面板', Strings.get('switch_to_read_aloud_player')];
   private readonly interfaceValues: string[] = ['classic', 'player'];
-  private readonly bgLabels: string[] = ['纯色', '封面模糊', '流动光', '透明'];
+  private readonly bgLabels: string[] = [Strings.get('read_aloud_bg_solid'), '封面模糊', '流动光', Strings.get('read_aloud_bg_transparent')];
   /** 章节分片方式取值，对齐上游 SpeechAnalysisMode（ReadAloudSpeechModels.kt:178）。 */
   private readonly analysisValues: string[] = ['rule', 'rule_with_ai', 'ai_understanding'];
   /** 分片方式显示名，对齐 values-zh-rCN/strings.xml:3059-3061。 */
-  private readonly analysisLabels: string[] = ['规则分片', '规则分片与 AI 补全（推荐）', 'AI 理解分片'];
+  private readonly analysisLabels: string[] = [Strings.get('speech_analysis_rule'), Strings.get('speech_analysis_rule_ai'), Strings.get('speech_analysis_ai')];
   /** 当前分片方式的说明行，对齐上游 :350-354 的 description 三分支。 */
   private analysisSummary(): string {
     if (this.speechAnalysisMode === 'rule_with_ai') {
-      return '保留稳定规则边界，仅由 AI 补全不确定的人物、角色和情感';
+      return Strings.get('speech_analysis_rule_ai_summary');
     }
     if (this.speechAnalysisMode === 'ai_understanding') {
       return '完全交由 AI 理解全文后分片，人物与情感判定最准，耗时最长';
@@ -108,28 +109,28 @@ export struct ReadAloudConfigPanel {
    * `ai_thinking_off` / `ai_thinking_auto` / `ai_reasoning_level_*`。
    */
   private readonly reasoningValues: string[] = ['off', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'];
-  private readonly reasoningLabels: string[] = ['关闭', '自动', '轻度', '中', '高', '极高', '最高'];
+  private readonly reasoningLabels: string[] = ['关闭', '自动', Strings.get('ai_reasoning_level_low'), '中', Strings.get('ai_reasoning_level_high'), Strings.get('ai_reasoning_level_xhigh'), Strings.get('ai_reasoning_level_max')];
 
   /** 内容划分方式四档，对齐上游 `ReadAloudContentSplitMode` 与 values-zh-rCN/strings.xml:read_aloud_content_split_*。 */
   private readonly splitModeValues: string[] = ['default', 'paragraph', 'page', 'symbols'];
-  private readonly splitModeLabels: string[] = ['默认', '整段', '整页', '按符号'];
+  private readonly splitModeLabels: string[] = ['默认', Strings.get('read_aloud_content_split_paragraph'), Strings.get('read_aloud_content_split_page'), Strings.get('read_aloud_content_split_symbols')];
 
   /** 分析推理级别说明行，对齐上游 `speech_analysis_reasoning_level_summary` 原文。 */
   private readonly reasoningSummary: string =
-    '默认关闭。默认开启思考的模型（智谱 GLM、DeepSeek 等）只把内容放在推理字段里，会导致分析失败';
+    Strings.get('speech_analysis_reasoning_level_summary');
 
   /** 当前内容划分方式的说明行，对齐上游四个 *_summary 资源。 */
   private splitModeSummary(): string {
     if (this.contentSplitMode === 'paragraph') {
-      return '一段正文作为一个朗读单元，段内不产生停顿';
+      return Strings.get('read_aloud_content_split_paragraph_summary');
     }
     if (this.contentSplitMode === 'page') {
-      return '按页划分朗读单元，及时翻页（等同原来的按页朗读）';
+      return Strings.get('read_aloud_content_split_page_summary');
     }
     if (this.contentSplitMode === 'symbols') {
-      return '在选中的标点后划分，每个标点处都会停顿';
+      return Strings.get('read_aloud_content_split_symbols_summary');
     }
-    return '按整段划分，段内不产生停顿';
+    return Strings.get('read_aloud_content_split_default_summary');
   }
 
   /** 分析推理级别下拉项。 */
@@ -324,7 +325,7 @@ export struct ReadAloudConfigPanel {
             .onClick(() => this.onBack())
             // 上游取 朗读设置面板返回
             .accessibilityText('返回')
-          Text('朗读设置').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          Text(Strings.get('aloud_config')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorTextPrimary).margin({ left: 10 })
           Blank()
         }.width('100%').padding({ left: 16, right: 16, bottom: 14 })
@@ -334,7 +335,7 @@ export struct ReadAloudConfigPanel {
           TabContent() {
             Scroll() {
               Column() {
-                ConfigGlassRow({ label: '默认朗读界面',
+                ConfigGlassRow({ label: Strings.get('default_read_aloud_interface'),
                   value: this.interfaceLabels[this.defaultInterfaceIndex] ?? '',
                   onNext: (): void => {
                     this.defaultInterfaceIndex = (this.defaultInterfaceIndex + 1) % this.interfaceValues.length;
@@ -346,7 +347,7 @@ export struct ReadAloudConfigPanel {
                     this.bgModeIndex = (this.bgModeIndex + 1) % this.bgLabels.length;
                     this.commit();
                   } })
-                ConfigGlassSwitch({ label: '显示朗读胶囊', checked: this.capsuleVisible,
+                ConfigGlassSwitch({ label: Strings.get('show_read_aloud_capsule'), checked: this.capsuleVisible,
                   onChange: (value: boolean): void => { this.capsuleVisible = value; this.commit(); } })
                 // 上游胶囊样式/自动收起仅在胶囊开启时出现，跟着开关走。
                 if (this.capsuleVisible) {
@@ -358,40 +359,40 @@ export struct ReadAloudConfigPanel {
                 // 以下八项对齐上游 ReadAloudConfigContent.kt:176-241，顺序与文案逐字照抄
                 // values-zh-rCN/strings.xml（:1401-1402、:1643-1644、:1426-1427、:3029-3030、
                 // :1209-1210、:1803-1804、:1805-1806、:1641-1642）。
-                ConfigGlassSwitch({ label: '忽略音频焦点', description: '允许与其他应用同时播放音频',
+                ConfigGlassSwitch({ label: Strings.get('ignore_audio_focus_title'), description: Strings.get('ignore_audio_focus_summary'),
                   checked: this.ignoreAudioFocus,
                   onChange: (value: boolean): void => { this.ignoreAudioFocus = value; this.commit(); } })
                 // 上游 :184-192 挂的是 enabled = state.readAloudIgnoreAudioFocus，必须先在上一项开启。
-                ConfigGlassSwitch({ label: '来电期间暂停朗读',
-                  description: '在通话期间暂停朗读，需要读取手机状态权限',
+                ConfigGlassSwitch({ label: Strings.get('pause_read_aloud_while_phone_calls_title'),
+                  description: Strings.get('pause_read_aloud_while_phone_calls_summary'),
                   checked: this.pauseOnPhoneCall, switchEnabled: this.ignoreAudioFocus,
                   onChange: (value: boolean): void => { this.pauseOnPhoneCall = value; this.commit(); } })
-                ConfigGlassSwitch({ label: '朗读服务唤醒锁',
-                  description: '开启朗读的时候启用唤醒锁，有些手机开启唤醒锁会被杀后台',
+                ConfigGlassSwitch({ label: Strings.get('read_aloud_wake_lock'),
+                  description: Strings.get('read_aloud_wake_lock_summary'),
                   checked: this.readAloudWakeLock,
                   onChange: (value: boolean): void => { this.readAloudWakeLock = value; this.commit(); } })
-                ConfigGlassSwitch({ label: '退出阅读时继续朗读',
-                  description: '关闭阅读界面后不停朗读，继续在后台播放',
+                ConfigGlassSwitch({ label: Strings.get('read_aloud_keep_on_exit'),
+                  description: Strings.get('read_aloud_keep_on_exit_summary'),
                   checked: this.keepOnExit,
                   onChange: (value: boolean): void => { this.keepOnExit = value; this.commit(); } })
                 // 上游 :210 这里是 ReadAloudBatteryOptimizationRoute（电池优化白名单入口），
                 // 鸿蒙没有电池优化白名单的应用侧申请位，不落这张行。
-                ConfigGlassSwitch({ label: '媒体按钮 • 上一首|下一首', description: '上一段|下一段/上一章|下一章',
+                ConfigGlassSwitch({ label: Strings.get('pref_media_button_per_next'), description: Strings.get('pref_media_button_per_next_summary'),
                   checked: this.mediaButtonPerNext,
                   onChange: (value: boolean): void => { this.mediaButtonPerNext = value; this.commit(); } })
                 // 上游这两项是 Android 通知媒体控制语义，鸿蒙由 AVSession 统一承载，
                 // 没有「替换 Android 通知」「选 OEM 媒体通道」的开关位；开关照上游保留，
                 // 只落存储与备份互通，不影响播放。
-                ConfigGlassSwitch({ label: '安卓媒体控制',
-                  description: '开启后，使用安卓系统媒体控制替换默认朗读通知',
+                ConfigGlassSwitch({ label: Strings.get('read_aloud_android_media_control'),
+                  description: Strings.get('read_aloud_android_media_control_summary'),
                   checked: this.androidMediaControl,
                   onChange: (value: boolean): void => { this.androidMediaControl = value; this.commit(); } })
-                ConfigGlassSwitch({ label: '使用媒体通道',
-                  description: '使用OEM厂商提供的媒体通道，可能解决一些通知无法显示的问题',
+                ConfigGlassSwitch({ label: Strings.get('system_media_control_compatibility_change'),
+                  description: Strings.get('system_media_control_compatibility_change_summary'),
                   checked: this.systemMediaCompat,
                   onChange: (value: boolean): void => { this.systemMediaCompat = value; this.commit(); } })
-                ConfigGlassSwitch({ label: '流式播放音频',
-                  description: '即边下边播，网络不好时播放会断断续续，仅TTS源有效',
+                ConfigGlassSwitch({ label: Strings.get('stream_read_aloud_audio'),
+                  description: Strings.get('stream_read_aloud_audio_summary'),
                   checked: this.streamAudio,
                   onChange: (value: boolean): void => { this.streamAudio = value; this.commit(); } })
                 // 上游 :241 复位胶囊位置在八个开关之后，不受 capsuleVisible 约束。
@@ -399,21 +400,21 @@ export struct ReadAloudConfigPanel {
                   onNext: (): void => this.onResetCapsulePosition() })
               }
             }.width('100%').height('100%')
-          }.tabBar(this.tabCard('常规', 0))
+          }.tabBar(this.tabCard(Strings.get('read_aloud_settings_general_tab'), 0))
 
           // ---- 引擎与音色 ----
           TabContent() {
             Scroll() {
               Column() {
-                ConfigSectionTitle({ label: '引擎' })
-                ConfigGlassRow({ label: '朗读引擎与音色', value: '',
+                ConfigSectionTitle({ label: Strings.get('cloud_tts_engines_tab') })
+                ConfigGlassRow({ label: Strings.get('read_aloud_engines_and_voices'), value: '',
                   onNext: (): void => this.onOpenEngine() })
                 ConfigNote({ text: '系统 TTS 设置：鸿蒙无对应的系统朗读设置页，未实现。' })
 
                 ConfigSectionTitle({ label: '合成与缓存' })
                 // 上游 ReadAloudConfigContent.kt:266-281：听书预加载数量，默认 10、范围 0..100，
                 // 描述行是带当前值的 read_aloud_preload_summary（值为 "%d"）。
-                AloudSliderSetting({ label: '听书预加载数量',
+                AloudSliderSetting({ label: Strings.get('read_aloud_preload'),
                   valueText: `${this.preDownloadNum}`,
                   value: this.preDownloadNum, min: 0, max: 100, step: 1,
                   onChange: (value: number): void => { this.preDownloadNum = Math.round(value); },
@@ -432,18 +433,18 @@ export struct ReadAloudConfigPanel {
                   value: this.cacheCleanTime, min: 0, max: 10080, step: 30,
                   onChange: (value: number): void => { this.cacheCleanTime = Math.round(value); },
                   onCommit: (): void => this.commit() })
-                ConfigGlassRow({ label: '朗读缓存', value: this.cacheSizeText,
+                ConfigGlassRow({ label: Strings.get('tts_cache_manage'), value: this.cacheSizeText,
                   onNext: (): void => this.onOpenTtsCache() })
                 // 上游 ReadAloudConfigContent.kt:336 的 clear_cache 是独立一项，点行即清；
                 // 上面那行「朗读缓存」只负责打开缓存管理页。
-                ConfigGlassRow({ label: '清理缓存', value: '',
+                ConfigGlassRow({ label: Strings.get('clear_cache'), value: '',
                   onNext: (): void => this.clearCache() })
 
-                ConfigSectionTitle({ label: '章节分析' })
+                ConfigSectionTitle({ label: Strings.get('read_aloud_section_analysis') })
                 // 上游 ReadAloudConfigContent.kt:339-355：TinyDropdownSettingItem 三档 + 逐档说明。
                 Row({ space: 8 }) {
                   Column() {
-                    Text('章节分片方式').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                    Text(Strings.get('speech_analysis_mode')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
                     Text(this.analysisSummary()).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
                       .margin({ top: 2 })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -477,7 +478,7 @@ export struct ReadAloudConfigPanel {
                 // 说明行取 speech_analysis_reasoning_level_summary 原文。
                 Row({ space: 8 }) {
                   Column() {
-                    Text('分析推理级别').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                    Text(Strings.get('speech_analysis_reasoning_level')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
                     Text(this.reasoningSummary).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
                       .margin({ top: 2 })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -511,7 +512,7 @@ export struct ReadAloudConfigPanel {
                 // 逐档说明取 read_aloud_content_split_*_summary 四条资源原文。
                 Row({ space: 8 }) {
                   Column() {
-                    Text('内容划分方式').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                    Text(Strings.get('read_aloud_content_split_mode')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
                     Text(this.splitModeSummary()).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
                       .margin({ top: 2 })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -542,7 +543,7 @@ export struct ReadAloudConfigPanel {
                 })
               }
             }.width('100%').height('100%')
-          }.tabBar(this.tabCard('引擎与音色', 1))
+          }.tabBar(this.tabCard(Strings.get('read_aloud_settings_voice_tab'), 1))
 
           // ---- 角色与配乐 ----
           TabContent() {
@@ -555,29 +556,29 @@ export struct ReadAloudConfigPanel {
                 // SectionTitle(read_aloud_section_casting) -> use_multi_speaker -> multi_role_cast
                 // -> read_aloud_character_casting -> cast_voice_pool
                 // -> SectionTitle(read_aloud_section_bgm) -> bgm_assign -> cast_bgm_pool。
-                ConfigSectionTitle({ label: '多角色与配音' })
-                ConfigGlassSwitch({ label: '多角色朗读',
-                  description: '为旁白、对话等不同角色使用不同音色',
+                ConfigSectionTitle({ label: Strings.get('read_aloud_section_casting') })
+                ConfigGlassSwitch({ label: Strings.get('use_multi_speaker'),
+                  description: Strings.get('use_multi_speaker_summary'),
                   checked: this.useMultiSpeaker,
                   onChange: (value: boolean): void => { this.useMultiSpeaker = value; this.commit(); } })
-                ConfigGlassSwitch({ label: '多角色分配',
-                  description: '在对话引号内显示角色胶囊，点击可手动分配角色与音色',
+                ConfigGlassSwitch({ label: Strings.get('multi_role_cast'),
+                  description: Strings.get('multi_role_cast_summary'),
                   checked: this.multiRoleCast,
                   onChange: (value: boolean): void => { this.multiRoleCast = value; this.commit(); } })
-                ConfigGlassRow({ label: '人物与角色配音', value: '',
+                ConfigGlassRow({ label: Strings.get('read_aloud_character_casting'), value: '',
                   onNext: (): void => this.onOpenVoiceCasting() })
                 ConfigGlassRow({ label: '角色声音池', value: '',
                   onNext: (): void => this.onOpenVoicePool() })
-                ConfigSectionTitle({ label: '背景音乐' })
-                ConfigGlassSwitch({ label: '背景音乐分配',
-                  description: '在正文段首显示配乐胶囊，朗读时按场景播放背景音乐；胶囊只作视觉提示，朗读不会念出',
+                ConfigSectionTitle({ label: Strings.get('read_aloud_section_bgm') })
+                ConfigGlassSwitch({ label: Strings.get('bgm_assign'),
+                  description: Strings.get('bgm_assign_summary'),
                   checked: this.bgmAssign,
                   onChange: (value: boolean): void => { this.bgmAssign = value; this.commit(); } })
                 ConfigGlassRow({ label: '背景音乐池', value: '',
                   onNext: (): void => this.onOpenBgmPool() })
               }
             }.width('100%').height('100%')
-          }.tabBar(this.tabCard('角色与配乐', 2))
+          }.tabBar(this.tabCard(Strings.get('read_aloud_settings_casting_tab'), 2))
         }
         .onChange((index: number): void => { this.selectedTab = index; })
         .barMode(BarMode.Fixed)

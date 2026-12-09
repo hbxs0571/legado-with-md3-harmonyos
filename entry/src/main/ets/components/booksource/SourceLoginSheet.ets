@@ -53,6 +53,7 @@ import {
   sourceLoginIntentWebProgressChanged
 } from '../../domain/contract/SourceLoginContract';
 import { SourceLoginViewModel } from '../../viewmodel/SourceLoginViewModel';
+import { Strings } from '../../lib/Strings';
 
 /** 一行的排版结果：这一行有哪些控件、各自占几列（列数和恒为 6）。 */
 class SpanRow {
@@ -344,9 +345,9 @@ export struct SourceLoginSheet {
   /** 上游 :126-134 RoundDropdownMenu 三项。 */
   private menuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
-    items.push({ key: 'show_header', title: '查看登录头' });
-    items.push({ key: 'del_header', title: '删除登录头' });
-    items.push({ key: 'log', title: '日志' });
+    items.push({ key: 'show_header', title: Strings.get('show_login_header') });
+    items.push({ key: 'del_header', title: Strings.get('del_login_header') });
+    items.push({ key: 'log', title: Strings.get('log') });
     return items;
   }
 
@@ -522,7 +523,7 @@ export struct SourceLoginSheet {
    */
   @Builder SheetHeader() {
     Stack() {
-      Text(this.uiState.title.length > 0 ? this.uiState.title : '登录')
+      Text(this.uiState.title.length > 0 ? this.uiState.title : Strings.get('login'))
         .fontSize(TITLE_MEDIUM)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
@@ -700,7 +701,7 @@ export struct SourceLoginSheet {
     Column() {
       // 上游 :94-100 endAction = MediumTonalButton(ContentCopy)：标题居中、右上角复制图标。
       Stack() {
-        Text('登录头')
+        Text(Strings.get('login_header'))
           .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary)
           .maxLines(1).width('100%').textAlign(TextAlign.Center)
@@ -713,7 +714,7 @@ export struct SourceLoginSheet {
         .justifyContent(FlexAlign.Center)
         .position({ x: '100%', y: 0 })
         .markAnchor({ x: 40, y: 0 })
-        .accessibilityText('拷贝内容')
+        .accessibilityText(Strings.get('copy_text'))
         .onClick(() => {
           const content = this.uiState.activeSheet === undefined ? '' : this.uiState.activeSheet.content;
           this.copyText(content);
@@ -756,7 +757,7 @@ export struct SourceLoginSheet {
   @Builder LogSheet() {
     Column() {
       Stack() {
-        Text('日志')
+        Text(Strings.get('log'))
           .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary)
           .maxLines(1).width('100%').textAlign(TextAlign.Center)
@@ -770,7 +771,7 @@ export struct SourceLoginSheet {
         .justifyContent(FlexAlign.Center)
         .position({ x: '100%', y: 0 })
         .markAnchor({ x: 40, y: 0 })
-        .accessibilityText('清除')
+        .accessibilityText(Strings.get('clear'))
         .onClick(() => {
           AppLog.clear();
           this.logLines = [];
@@ -779,7 +780,7 @@ export struct SourceLoginSheet {
       .width('100%').height(40).margin({ bottom: 16 })
       if (this.logLines.length === 0) {
         // 上游 :62-63 EmptyMessage(fillMaxWidth, message=no_logs)。
-        Text('暂无日志')
+        Text(Strings.get('no_logs'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').textAlign(TextAlign.Center)
           .padding({ top: 24, bottom: 24 })
@@ -844,7 +845,7 @@ export struct SourceLoginSheet {
         .margin({ top: 16 })
       // 确认按钮：M3 AlertDialog 的 confirmButton = PrimaryButton（filled，文字 labelLarge）。
       Row() {
-        Button('确定')
+        Button(Strings.get('dialog_confirm'))
           .type(ButtonType.Normal)
           .height(40)
           .fontSize(LABEL_LARGE)

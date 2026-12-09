@@ -22,6 +22,7 @@ import {
 import { WantLauncher } from '../lib/WantLauncher';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct ProfilePage {
@@ -113,7 +114,7 @@ export struct ProfilePage {
               Stack({ alignContent: Alignment.Center }) { AppGlyph({ name: 'profileWeb', tint: '#C5C7D0', glyphSize: 20 }) }.width(26).height(26)
               Column() {
                 Text('Web 服务').fontSize(PROFILE_ROW_TITLE_SIZE).fontColor(this.themeColorTextSecondary)
-                Text(this.myState.isWebServiceRun ? this.myState.webServiceAddress : '用浏览器写源或看书')
+                Text(this.myState.isWebServiceRun ? this.myState.webServiceAddress : Strings.get('web_service_desc'))
                   .fontSize(PROFILE_ROW_DETAIL_SIZE)
                   .fontColor('#AEB0BA')
                   .margin({ top: 4 })
@@ -128,12 +129,12 @@ export struct ProfilePage {
                 Row() {
                   Row() {
                     AppGlyph({ name: 'profileContentPaste', glyphSize: 16, tint: '#C5C7D0' })
-                    Text('拷贝 URL').fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
+                    Text(Strings.get('copy_url')).fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
                   }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
                     .onClick(() => this.copyAddress())
                   Row() {
                     AppGlyph({ name: 'web', glyphSize: 16, tint: '#C5C7D0' })
-                    Text('浏览器打开').fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
+                    Text(Strings.get('open_in_browser')).fontSize(BODY_SMALL).fontColor('#C5C7D0').margin({ left: 6 })
                   }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
                     .onClick(() => this.openAddress())
                 }.width('100%').justifyContent(FlexAlign.End)
@@ -142,22 +143,22 @@ export struct ProfilePage {
           }.width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(14).margin({ bottom: 13 }).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
           Text('规则').fontSize(PROFILE_SECTION_TITLE_SIZE).fontColor(this.themeColorAccent).alignSelf(ItemAlign.Start).margin({ left: 12, bottom: 8 })
           Column() {
-            ProfileRow({ title: '书源管理', detail: '新建 · 导入 · 编辑或管理书源', onSelect: () => this.onOpenDetail(ProfileRoute.BOOK_SOURCE_MANAGE) })
+            ProfileRow({ title: Strings.get('book_source_manage'), detail: '新建 · 导入 · 编辑或管理书源', onSelect: () => this.onOpenDetail(ProfileRoute.BOOK_SOURCE_MANAGE) })
             ProfileRow({ title: '替换净化', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.REPLACE_RULES) })
             ProfileRow({ title: 'TXT 目录规则', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.TXT_TOC_RULES) })
-            ProfileRow({ title: '字典规则', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.DICTIONARY_RULES) })
-            ProfileRow({ title: '标签规则', detail: '', last: true, onSelect: () => this.onOpenDetail(ProfileRoute.HIGHLIGHT_TAG_RULES) })
+            ProfileRow({ title: Strings.get('dict_rule'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.DICTIONARY_RULES) })
+            ProfileRow({ title: Strings.get('highlight_tag_config'), detail: '', last: true, onSelect: () => this.onOpenDetail(ProfileRoute.HIGHLIGHT_TAG_RULES) })
           }.width('100%').padding({ top: 2, bottom: 2 }).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
-          Text('其它').fontSize(PROFILE_SECTION_TITLE_SIZE).fontColor(this.themeColorAccent).alignSelf(ItemAlign.Start).margin({ left: 12, top: 16, bottom: 8 })
+          Text(Strings.get('other')).fontSize(PROFILE_SECTION_TITLE_SIZE).fontColor(this.themeColorAccent).alignSelf(ItemAlign.Start).margin({ left: 12, top: 16, bottom: 8 })
           Column() {
-            ProfileRow({ title: 'AI 对话', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.AI_CHAT) })
-            ProfileRow({ title: '设置', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.APP_SETTINGS) })
-            ProfileRow({ title: '书签', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.ALL_BOOKMARKS) })
-            ProfileRow({ title: '阅读记录', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.READ_RECORDS) })
-            ProfileRow({ title: '缓存管理', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.CACHE_MANAGEMENT) })
-            ProfileRow({ title: '文件管理', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.FILE_MANAGER) })
-            ProfileRow({ title: '关于', detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.ABOUT) })
-            ProfileRow({ title: '退出', detail: '', last: true, onSelect: () => this.onExit() })
+            ProfileRow({ title: Strings.get('ai_chat'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.AI_CHAT) })
+            ProfileRow({ title: Strings.get('setting'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.APP_SETTINGS) })
+            ProfileRow({ title: Strings.get('bookmark'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.ALL_BOOKMARKS) })
+            ProfileRow({ title: Strings.get('read_record'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.READ_RECORDS) })
+            ProfileRow({ title: Strings.get('cache_management'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.CACHE_MANAGEMENT) })
+            ProfileRow({ title: Strings.get('file_manage'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.FILE_MANAGER) })
+            ProfileRow({ title: Strings.get('about'), detail: '', onSelect: () => this.onOpenDetail(ProfileRoute.ABOUT) })
+            ProfileRow({ title: Strings.get('exit'), detail: '', last: true, onSelect: () => this.onExit() })
           }.width('100%').padding({ top: 2, bottom: 2 }).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
         }.padding({ left: 16, right: 16, bottom: 120 }).constraintSize({ minHeight: '100%' })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => {

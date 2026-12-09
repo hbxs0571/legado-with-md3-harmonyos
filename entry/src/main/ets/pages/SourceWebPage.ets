@@ -4,6 +4,7 @@
 import { webview } from '@kit.ArkWeb';
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../components/TopBar';
 import { CookieStore } from '@legado/sourceengine';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct SourceWebPage {
@@ -11,7 +12,7 @@ export struct SourceWebPage {
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
 
-  @Prop title: string = '网页';
+  @Prop title: string = Strings.get('source_tab_web_view');
   @Prop url: string = '';
   /**
    * 内联 HTML。上游 `java.showBrowser(url, html, preloadJs, config)` 允许只给 HTML，
@@ -47,7 +48,7 @@ export struct SourceWebPage {
     // 文案取上游 `ui/browser/WebViewRouteScreen.kt:75` 的 `refreshDescription = R.string.refresh`
     // （中文「刷新」）。上游该页顶栏还有「浏览器打开」「拷贝 URL」「确认」三个动作
     // （`:76-78` 的 `open_in_browser` / `copy_url` / `ok`），本地这一页只保留了刷新。
-    TopBarButton({ icon: 'web', showDivider: false, accessibilityLabel: '刷新', onSelect: () => {
+    TopBarButton({ icon: 'web', showDivider: false, accessibilityLabel: Strings.get('refresh'), onSelect: () => {
       // 刷新：重新加载当前 URL。
       if (this.url.trim().length > 0) { this.controller.refresh(); }
     } })

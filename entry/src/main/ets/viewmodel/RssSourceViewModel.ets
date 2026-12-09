@@ -51,6 +51,7 @@ import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `filterData` 里「未分组」的判定串（`R.string.no_group` 的原文）。 */
 const NO_GROUP_LABEL: string = '未分组';
@@ -345,7 +346,7 @@ export class RssSourceViewModel extends BaseRuleViewModel<RssSourceItemUi, RssSo
     } else if (filter === '@enabled') {
       this.groupFilterNameValue = '已启用';
     } else if (filter === '@disabled') {
-      this.groupFilterNameValue = '已禁用';
+      this.groupFilterNameValue = Strings.get('disabled');
     } else if (filter === '@login') {
       this.groupFilterNameValue = '需登录';
     } else if (filter === '@noGroup') {
@@ -530,7 +531,7 @@ export class RssSourceViewModel extends BaseRuleViewModel<RssSourceItemUi, RssSo
         | fileIo.OpenMode.TRUNC);
       fileIo.writeSync(file.fd, json);
       fileIo.closeSync(file);
-      this.emit(rssSourceEffectShowSnackbar('导出成功'));
+      this.emit(rssSourceEffectShowSnackbar(Strings.get('export_success')));
     } catch (error) {
       this.emitError('导出失败', error);
     }

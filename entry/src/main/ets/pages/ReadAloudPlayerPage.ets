@@ -30,6 +30,7 @@ import curves from '@ohos.curves';
 import { image } from '@kit.ImageKit';
 import { effectKit } from '@kit.ArkGraphics2D';
 import { componentSnapshot } from '@kit.ArkUI';
+import { Strings } from '../lib/Strings';
 
 /** 底栏滚动后恢复显示的延时，对齐上游 BOTTOM_BAR_RESTORE_DELAY_MILLIS = 650L。 */
 const BOTTOM_BAR_RESTORE_DELAY_MILLIS: number = 650;
@@ -202,7 +203,7 @@ export struct ReadAloudPlayerPage {
   onBgModeChange: (mode: number) => void = (_mode: number): void => {};
 
   // 上游字符串 read_aloud_bg_solid / blur / flowing_light / transparent。
-  private readonly bgLabels: string[] = ['纯色', '封面模糊', '流动光', '透明'];
+  private readonly bgLabels: string[] = [Strings.get('read_aloud_bg_solid'), '封面模糊', '流动光', Strings.get('read_aloud_bg_transparent')];
   /** 当前下钻到的引擎分组；空表示停在引擎列表（上游 `selectedGroup`）。 */
   private selectedVoiceGroup(): ReadAloudVoiceGroupUi | undefined {
     if (this.selectedEngineKey.length === 0) {
@@ -219,7 +220,7 @@ export struct ReadAloudPlayerPage {
       return '';
     }
     if (selected.isEngineDefault) {
-      return '使用该引擎的默认音色';
+      return Strings.get('cloud_tts_default_voice');
     }
     return selected.name;
   }
@@ -582,7 +583,7 @@ export struct ReadAloudPlayerPage {
       .width(48).height(48).borderRadius(24).justifyContent(FlexAlign.Center)
       .backgroundColor(this.isDarkBg() ? '#33FFFFFF' : '#E8E9ED')
       .onClick(() => this.onOpenConfig())
-      .accessibilityText('设置')
+      .accessibilityText(Strings.get('setting'))
     }
     .width('100%').padding({ left: 24, right: 24, top: 16, bottom: 16 })
   }
@@ -594,7 +595,7 @@ export struct ReadAloudPlayerPage {
     // 章项圆角 12 卡片，当前章底 surfaceVariant alpha 0.4 并前置 16dp 播放/暂停图标。
     Stack() {
       if (this.chapterRows.length === 0) {
-        Text('目录列表为空').fontSize(BODY_LARGE).fontColor(this.fgSub())
+        Text(Strings.get('chapter_list_empty')).fontSize(BODY_LARGE).fontColor(this.fgSub())
           .width('100%').textAlign(TextAlign.Center).padding({ top: 32, bottom: 32 })
       } else {
         List({ scroller: this.tocScroller }) {
@@ -707,7 +708,7 @@ export struct ReadAloudPlayerPage {
     // 未选中行 onSurfaceVariant alpha 0.5f（不是整行换色）。
     Stack() {
       if (this.texts.length === 0) {
-        Text('正在准备朗读内容…').fontSize(BODY_LARGE).fontColor(this.fgSub())
+        Text(Strings.get('read_aloud_preparing_content')).fontSize(BODY_LARGE).fontColor(this.fgSub())
           .width('100%').textAlign(TextAlign.Center)
           // 上游 `:668` 空态文字同样吃 contentPadding。
           .padding({ top: PLAYER_TOP_PADDING, bottom: PLAYER_BOTTOM_PADDING })
@@ -766,11 +767,11 @@ export struct ReadAloudPlayerPage {
 
       // 五个 Transport：上一句(普通)/上一章(tonal)/播放暂停(主)/下一章(tonal)/下一句(普通)。
       Row() {
-        PlayerIconBtn({ res: 'app.media.app_previous', desc: '上一句', dark: this.isDarkBg(), style: 0, onAction: () => this.onPrevious() })
+        PlayerIconBtn({ res: 'app.media.app_previous', desc: Strings.get('prev_sentence'), dark: this.isDarkBg(), style: 0, onAction: () => this.onPrevious() })
         PlayerIconBtn({ res: 'app.media.reader_reorder_up', desc: '上一章', dark: this.isDarkBg(), style: 1, onAction: () => this.onPreviousChapter() })
         PlayerIconBtn({ res: this.isPlaying ? 'app.media.reader_pause' : 'app.media.reader_play', desc: this.isPlaying ? '暂停' : '播放', dark: this.isDarkBg(), style: 2, isPlaying: this.isPlaying, onAction: () => this.onTogglePause() })
         PlayerIconBtn({ res: 'app.media.reader_reorder_down', desc: '下一章', dark: this.isDarkBg(), style: 1, onAction: () => this.onNextChapter() })
-        PlayerIconBtn({ res: 'app.media.reader_next', desc: '下一句', dark: this.isDarkBg(), style: 0, onAction: () => this.onNext() })
+        PlayerIconBtn({ res: 'app.media.reader_next', desc: Strings.get('next_sentence'), dark: this.isDarkBg(), style: 0, onAction: () => this.onNext() })
       }.width('100%').justifyContent(FlexAlign.SpaceEvenly).margin({ top: 6 })
 
       // 五个功能：切换经典 / 背景模式 / 音色 / 语速 / 定时（透明底）。
@@ -779,7 +780,7 @@ export struct ReadAloudPlayerPage {
         PlayerTextBtn({ label: this.bgLabels[this.bgIndex], dark: this.isDarkBg(), onAction: () => this.cycleBg() })
         PlayerTextBtn({ label: '音色', dark: this.isDarkBg(), onAction: () => { this.selectedEngineKey = ''; this.setSheetOpen('voice', true); } })
         PlayerTextBtn({ label: '语速', dark: this.isDarkBg(), onAction: () => { this.setSheetOpen('speed', true); } })
-        PlayerTextBtn({ label: '定时', dark: this.isDarkBg(), onAction: () => { this.setSheetOpen('timer', true); } })
+        PlayerTextBtn({ label: Strings.get('set_timer'), dark: this.isDarkBg(), onAction: () => { this.setSheetOpen('timer', true); } })
       }.width('100%').justifyContent(FlexAlign.SpaceEvenly).margin({ top: 8, bottom: 6 })
     }
     .width('100%')
@@ -812,7 +813,7 @@ export struct ReadAloudPlayerPage {
         // 文案取 strings.xml:3374 cloud_tts_no_saved_voices，上下各 32dp、居中、bodyMedium、onSurfaceVariant。
         if (this.voiceGroups.length === 0) {
           Row() {
-            Text('尚未保存音色。先从上方选择一个引擎。')
+            Text(Strings.get('cloud_tts_no_saved_voices'))
               .fontSize(BODY_MEDIUM).fontColor(this.fgSub()).textAlign(TextAlign.Center)
           }
           .width('100%').padding({ top: 32, bottom: 32 })
@@ -911,14 +912,14 @@ export struct ReadAloudPlayerPage {
     // PlayerAdjustmentSlider（标题 + 值 TextCard + 滑杆 + 减速/加速两端标签），
     // 值域 0..80、steps = 79、值标签经 formatReadAloudSpeedLabel 换成「N.Nx」，
     // 拖动只改本地预览、松手才 SetSpeed —— 没有「保存」按钮。
-    PlayerSheet({ show: this.showSpeedSheet, title: '调整语速', dark: this.isDarkBg(), onDismiss: () => { this.setSheetOpen('speed', false); } }) {
+    PlayerSheet({ show: this.showSpeedSheet, title: Strings.get('read_aloud_adjust_speed'), dark: this.isDarkBg(), onDismiss: () => { this.setSheetOpen('speed', false); } }) {
       Column() {
         PlayerAdjustmentSlider({
-          title: '调整语速',
+          title: Strings.get('read_aloud_adjust_speed'),
           value: this.speedPreview,
           valueLabel: `${formatReadAloudSpeedLabel(Math.round(this.speedPreview))}x`,
-          startLabel: '减速',
-          endLabel: '加速',
+          startLabel: Strings.get('fast_rewind'),
+          endLabel: Strings.get('fast_forward'),
           min: READ_ALOUD_SPEED_MIN,
           max: READ_ALOUD_SPEED_MAX,
           step: 1,
@@ -944,7 +945,7 @@ export struct ReadAloudPlayerPage {
     PlayerSheet({ show: this.showTimerSheet, title: '定时停止', dark: this.isDarkBg(), onDismiss: () => { this.setSheetOpen('timer', false); } }) {
       Column({ space: 12 }) {
         PlayerCardTabRow({
-          titles: ['按时间', '按章节'],
+          titles: [Strings.get('read_aloud_timer_by_minute'), Strings.get('read_aloud_timer_by_chapter')],
           selectedIndex: this.timerModeSel === 'chapter' ? 1 : 0,
           dark: this.isDarkBg(),
           onSelect: (index: number): void => this.selectTimerMode(index)
@@ -953,7 +954,7 @@ export struct ReadAloudPlayerPage {
 
         // 快捷预设：一行「快捷预设」+ 当前值 + 展开箭头，点开弹 UiMenuPanel。
         Row() {
-          Text('快捷预设').fontSize(TITLE_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
+          Text(Strings.get('timer_preset_duration')).fontSize(TITLE_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
             .fontColor(this.fg()).layoutWeight(1)
           Text(this.timerSummary()).fontSize(LABEL_MEDIUM_EMPHASIZED)
             .fontColor(this.fgSub())
@@ -984,8 +985,8 @@ export struct ReadAloudPlayerPage {
         // 滑杆：分钟 0..180 / 章节 0..50，拖动只改预览、松手落库（上游 onValueChangeFinished）。
         if (this.timerModeSel === 'chapter') {
           AloudSliderSetting({
-            label: '按章节',
-            description: '读满所选章数后，在章节末尾停止',
+            label: Strings.get('read_aloud_timer_by_chapter'),
+            description: Strings.get('read_aloud_timer_chapter_summary'),
             valueText: this.timerChaptersSel > 0 ? `${this.timerChaptersSel} 章` : '关闭',
             value: this.timerChaptersSel,
             min: 0,
@@ -998,7 +999,7 @@ export struct ReadAloudPlayerPage {
           })
         } else {
           AloudSliderSetting({
-            label: '定时',
+            label: Strings.get('set_timer'),
             description: `${PlaybackTimer.MAX_MINUTES} 分钟`,
             valueText: this.timerMinutesSel > 0 ? `${this.timerMinutesSel} 分钟` : '关闭',
             value: this.timerMinutesSel,
@@ -1013,8 +1014,8 @@ export struct ReadAloudPlayerPage {
           // 上游只在分钟模式给这一项：章节模式本身就是停在章末。
           Row() {
             Column() {
-              Text('定时到点后读完本章').fontSize(LABEL_LARGE).fontWeight(FontWeight.Medium).fontColor(this.fg())
-              Text('定时结束后继续朗读，读完当前章节再停止')
+              Text(Strings.get('finish_current_chapter_after_timer')).fontSize(LABEL_LARGE).fontWeight(FontWeight.Medium).fontColor(this.fg())
+              Text(Strings.get('finish_current_chapter_after_timer_summary'))
                 .fontSize(LABEL_SMALL).fontColor(this.fgSub()).margin({ top: 2 })
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Toggle({ type: ToggleType.Switch, isOn: this.finishChapterAfterTimer })

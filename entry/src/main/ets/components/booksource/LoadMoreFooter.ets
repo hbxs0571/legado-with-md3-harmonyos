@@ -7,6 +7,7 @@ import {
   LABEL_MEDIUM_LINE_HEIGHT
 } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_8 } from '../UiTokens';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 列表底部「加载中 / 出错 / 到底了 / 加载更多」四态条，对齐上游
@@ -69,12 +70,12 @@ export struct LoadMoreFooter {
     const message = this.errorMsg;
     try {
       this.getUIContext().showAlertDialog({
-        title: '错误详情',
+        title: Strings.get('error_details'),
         message: message,
         autoCancel: true,
         primaryButton: { value: '关闭', action: () => {} },
         secondaryButton: {
-          value: '拷贝内容',
+          value: Strings.get('copy_text'),
           action: () => {
             const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, message);
             pasteboard.getSystemPasteboard().setData(data).catch(() => {});
@@ -141,7 +142,7 @@ export struct LoadMoreFooter {
           Column() {
             this.InfoRow('info', this.themeColorError, this.errorMsg, this.themeColorError)
             this.Divider()
-            this.ActionRow('重新加载', this.themeColorError, () => this.onRetry())
+            this.ActionRow(Strings.get('reload'), this.themeColorError, () => this.onRetry())
           }
           .width('100%')
           .backgroundColor(this.themeColorErrorContainer)
@@ -163,16 +164,16 @@ export struct LoadMoreFooter {
         } else if (this.isEnd) {
           if (this.showLoadMore) {
             Column() {
-              this.InfoRow('info', this.themeColorTextPrimary, '已经到底了~', this.themeColorTextPrimary)
+              this.InfoRow('info', this.themeColorTextPrimary, Strings.get('no_more_data'), this.themeColorTextPrimary)
               this.Divider()
-              this.ActionRow('尝试加载下一页', this.themeColorAccent, () => this.onLoadMore())
+              this.ActionRow(Strings.get('load_next_page'), this.themeColorAccent, () => this.onLoadMore())
             }
             .width('100%')
             .backgroundColor(this.themeColorSurfaceTertiary)
             .borderRadius(12)
           } else {
             Column() {
-              this.InfoRow('info', this.themeColorTextPrimary, '已经到底了~', this.themeColorTextPrimary)
+              this.InfoRow('info', this.themeColorTextPrimary, Strings.get('no_more_data'), this.themeColorTextPrimary)
             }
             .width('100%')
             .backgroundColor(this.themeColorSurfaceTertiary)
@@ -181,7 +182,7 @@ export struct LoadMoreFooter {
         } else if (!this.autoLoad) {
           // 上游 `else -> if (!autoLoad)`：整卡可点，只有「加载更多」一行。
           Column() {
-            this.InfoRow('info', this.themeColorTextPrimary, '加载更多', this.themeColorTextPrimary)
+            this.InfoRow('info', this.themeColorTextPrimary, Strings.get('load_more'), this.themeColorTextPrimary)
           }
           .width('100%')
           .backgroundColor(this.themeColorSurfaceTertiary)

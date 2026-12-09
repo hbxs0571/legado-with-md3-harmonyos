@@ -30,6 +30,7 @@ import { TxtTocRuleRepository } from './TxtTocRuleRepository';
 import { TxtChapterScanner, TxtScanRequest } from './TxtChapterScanner';
 import { OnlineBookProvider } from './OnlineBookProvider';
 import { appContext } from '../di/AppContext';
+import { Strings } from '../lib/Strings';
 
 /** books.readConfig 里本地用得上的几项，其余上游字段不解析。 */
 interface StoredReadConfig {
@@ -1509,7 +1510,7 @@ private copyWithCover(book: Book, coverUri: string | undefined, customCoverUri: 
           books.push({
             id: id,
             title: title,
-            author: decodeURIComponent(fields[5] ?? '未知作者'),
+            author: decodeURIComponent(fields[5] ?? Strings.get('unknown_author')),
             category: savedCategory,
             groupName: savedGroupName,
             groupNames: savedGroupNames,
@@ -3527,7 +3528,7 @@ private getNoTocBodyOffsets(content: string, starts: number[], count: number): n
       title: title,
       // 作者从文件名解析（批 10 的 :556），解析不到才回落「未知作者」。
       // 原来写死的 '本地 TXT' 是分类不是作者，摆在书架卡作者位会让人以为书名写错了。
-      author: parsedAuthor.length > 0 ? parsedAuthor : '未知作者',
+      author: parsedAuthor.length > 0 ? parsedAuthor : Strings.get('unknown_author'),
       // 上游本地书导入时 kind 是空的，标签由 `upKind()` 现算（格式名 + 文件大小 + 字数）。
       // 本地原来把 kind 写死成「本地」，详情页标签行就多出一个上游没有的「本地」。
       category: '',
@@ -3770,7 +3771,7 @@ private getTitle(fileName: string): string {
     if (lowerName.endsWith('.txt')) {
       return fileName.substring(0, fileName.length - 4);
     }
-    return fileName.length > 0 ? fileName : '本地书籍';
+    return fileName.length > 0 ? fileName : Strings.get('local_book');
   }
 
   /**
@@ -3793,7 +3794,7 @@ private getTitle(fileName: string): string {
         return fileName.substring(0, fileName.length - suffix.length);
       }
     }
-    return fileName.length > 0 ? fileName : '本地书籍';
+    return fileName.length > 0 ? fileName : Strings.get('local_book');
   }
 
   /**

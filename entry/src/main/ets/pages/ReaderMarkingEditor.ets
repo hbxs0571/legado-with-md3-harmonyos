@@ -6,6 +6,7 @@ import { ReaderHighlightRuleRepository } from '../data/ReaderHighlightRuleReposi
 import { configNamesOf } from '../data/ReaderHighlightRuleEngine';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 标记编辑器的样式来源菜单宽度。 */
 const MARKING_MENU_WIDTH: number = 220;
@@ -163,11 +164,11 @@ function ruleToMarkingStyle(rule: ReaderHighlightRule): ReaderMarkingRuleStyle {
 function ruleStyleSummary(rule: ReaderHighlightRule): string {
   const parts: string[] = [];
   if (rule.targetScope === 1) {
-    parts.push('作用于标题');
+    parts.push(Strings.get('scope_title'));
   } else if (rule.targetScope === 2) {
-    parts.push('作用于正文');
+    parts.push(Strings.get('scope_content'));
   } else {
-    parts.push('作用于全部');
+    parts.push(Strings.get('target_all'));
   }
   const foreground = argbToHex(rule.textColor);
   if (foreground !== undefined) {
@@ -180,19 +181,19 @@ function ruleStyleSummary(rule: ReaderHighlightRule): string {
   if (rule.underlineMode !== 0) {
     let label = '下划线';
     if (rule.underlineMode === 1) {
-      label = '实线下划线';
+      label = Strings.get('underline_solid');
     } else if (rule.underlineMode === 2) {
-      label = '虚线下划线';
+      label = Strings.get('underline_dashed');
     } else if (rule.underlineMode === 3) {
-      label = '波浪下划线';
+      label = Strings.get('underline_wave');
     } else if (rule.underlineMode === 4) {
       label = '双下划线';
     } else if (rule.underlineMode === 5) {
-      label = '自定义SVG';
+      label = Strings.get('underline_svg');
     } else if (rule.underlineMode === 6) {
-      label = '删除线';
+      label = Strings.get('bookmark_mark_effect_strike');
     } else if (rule.underlineMode === 7) {
-      label = '荧光';
+      label = Strings.get('bookmark_mark_effect_highlight');
     }
     const underlineColor = argbToHex(rule.underlineColor);
     parts.push(underlineColor !== undefined ? `${label} ${underlineColor}` : label);
@@ -451,7 +452,7 @@ export struct ReaderMarkingEditor {
             }.edgeEffect(EdgeEffect.None).height(76).width('100%').padding(9).backgroundColor(this.themeColorSurfacePrimary).borderRadius(10)
             // 样式来源：对齐上游 MarkingSheet.kt:175 的 TinyDropdownSettingItem。
             Row() {
-              Text('样式来源').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+              Text(Strings.get('bookmark_mark_style_source')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
               Text(this.useRule ? '复用已有规则' : '自定义样式')
                 .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
                 .padding({ left: 8, right: 8, top: 5, bottom: 5 })
@@ -496,11 +497,11 @@ export struct ReaderMarkingEditor {
               }
             }
             if (!this.useRule) {
-            Text('样式').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).margin({ top: 10, bottom: 5 })
+            Text(Strings.get('style')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).margin({ top: 10, bottom: 5 })
               .alignSelf(ItemAlign.Start)
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(READER_MARKING_EFFECTS, (item: ReaderMarkingEffect, index: number) => {
-                Text(READER_MARKING_LABELS[index] ?? '划线')
+                Text(READER_MARKING_LABELS[index] ?? Strings.get('content_process_user_underline'))
                   .fontSize(LABEL_SMALL).fontColor(this.effect === item ? '#E7E9F5' : '#B9BBC5')
                   .padding({ left: 9, right: 9, top: 7, bottom: 7 }).margin({ right: 6, bottom: 5 })
                   .backgroundColor(this.effect === item ? this.themeColorSecondaryContainer : this.themeColorSurfaceTertiary).borderRadius(14)

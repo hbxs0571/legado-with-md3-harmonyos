@@ -22,6 +22,7 @@ import {
   ChangeSourceMigrationOptions, defaultMigrationOptions
 } from '../../domain/usecase/ChangeSourceSearchUseCase';
 import { BODY_SMALL, LABEL_LARGE, LABEL_SMALL } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 面板内一行复选框的外边距：上游 `Row.padding(vertical = 12.dp, horizontal = 12.dp)`。 */
 const ROW_PADDING_H: number = 12;
@@ -193,7 +194,7 @@ export struct ChangeSourceMigrationOptionsSheet {
             .width('100%')
             .margin({ bottom: 8 })
         }
-        this.CheckRow('阅读进度', this.migrateProgress, (next: boolean) => {
+        this.CheckRow(Strings.get('placeholder_read_progress'), this.migrateProgress, (next: boolean) => {
           this.migrateProgress = next;
         });
         // 上游 `:81-88`：勾了阅读进度才提示「章节不够会退到最后一章」。
@@ -216,7 +217,7 @@ export struct ChangeSourceMigrationOptionsSheet {
         this.CheckRow('备注和自定义简介', this.migrateRemark, (next: boolean) => {
           this.migrateRemark = next;
         });
-        this.CheckRow('作者', this.migrateAuthor, (next: boolean) => {
+        this.CheckRow(Strings.get('author'), this.migrateAuthor, (next: boolean) => {
           this.migrateAuthor = next;
         });
         this.CheckRow('阅读设置', this.migrateReadConfig, (next: boolean) => {

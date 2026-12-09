@@ -33,6 +33,7 @@ import {
   isMainDestinationVisible, labelVisibilityLabel, LABEL_VISIBILITY_VALUES,
   mainNavigationLabel, orderedMainNavigation
 } from '../../data/MainNavigationSettings';
+import { Strings } from '../../lib/Strings';
 
 /** 拖拽列表高度上限，对齐上游 `heightIn(max = 400.dp)`。 */
 const NAVIGATION_LIST_MAX_HEIGHT: number = 400;
@@ -132,7 +133,7 @@ export struct MainNavigationSettingsSheet {
   build() {
     Column() {
       // 标题（上游 `AppModalBottomSheet(title)`）。
-      Text('首页与导航')
+      Text(Strings.get('main_navigation_settings'))
         .fontSize(20)
         .fontColor(this.themeColorTextPrimary)
         .width('100%')
@@ -142,7 +143,7 @@ export struct MainNavigationSettingsSheet {
         // 默认主页：只列可见项（上游 `displayEntries = visibleItems.map{...}`）。
         UiDropdown({
           showDivider: false,
-          title: '默认主页',
+          title: Strings.get('default_home_page'),
           option: this.selectedDefault(),
           options: this.visibleRoutes(),
           labelOf: (value: string) => mainNavigationLabel(value),
@@ -151,7 +152,7 @@ export struct MainNavigationSettingsSheet {
 
         // 导航栏标签显示方式：四档（上游 `R.array.label_vis_mode_value`）。
         UiDropdown({
-          title: '导航栏标签显示方式',
+          title: Strings.get('nav_label_mode'),
           option: this.labelVisibilityMode,
           options: LABEL_VISIBILITY_VALUES,
           labelOf: (value: string) => labelVisibilityLabel(value),
@@ -163,7 +164,7 @@ export struct MainNavigationSettingsSheet {
 
         // 导航栏图标：description 是自定义数量文案。
         UiAction({
-          title: '导航栏图标',
+          title: Strings.get('theme_config_nav_icons'),
           detail: this.navIconDescription(),
           onSelect: () => this.onOpenNavIcons()
         })

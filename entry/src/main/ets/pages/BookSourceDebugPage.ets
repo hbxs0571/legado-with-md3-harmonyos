@@ -23,6 +23,7 @@ import {
   bookSourceDebugIntentUseExample
 } from '../domain/contract/BookSourceDebugContract';
 import { BookSourceDebugViewModel } from '../viewmodel/BookSourceDebugViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 示例项：契约里的 `BookSourceDebugExampleUi` 同形，直接用契约类型。 */
 type DebugExample = BookSourceDebugExampleUi;
@@ -340,7 +341,7 @@ export struct BookSourceDebugPage {
     Column() {
       AppTopBar({
         // 上游 BookSourceDebugScreen.kt:73 title = "调试"，不带源名（源名在 controls 卡片里居中显示）。
-        title: '调试',
+        title: Strings.get('debug'),
         hasNavigation: true,
         navigationIcon: () => { this.debugNavSlot() },
         actions: () => { this.debugActionsSlot() }

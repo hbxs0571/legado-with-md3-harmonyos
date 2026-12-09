@@ -14,6 +14,7 @@ import { TocRefreshOutcome, RefreshTocUseCase } from '../domain/usecase/RefreshT
 import { AppLog } from '../lib/AppLog';
 import { BODY_SMALL, BODY_SMALL_LINE_HEIGHT, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const CATALOG_MENU_WIDTH: number = 260;
@@ -309,15 +310,15 @@ export struct CatalogPage {
       return '下载中';
     }
     if (state === 'paused') {
-      return '已暂停';
+      return Strings.get('download_paused');
     }
     if (state === 'done') {
-      return '已下载';
+      return Strings.get('a11y_downloaded');
     }
     if (state === 'failed') {
       return '下载失败';
     }
-    return '未下载';
+    return Strings.get('a11y_not_downloaded');
   }
 
   /**
@@ -855,7 +856,7 @@ export struct CatalogPage {
     Stack({ alignContent: Alignment.Center }) {
       TopBarButton({
         icon: 'more',
-        accessibilityLabel: '更多菜单',
+        accessibilityLabel: Strings.get('more_menu'),
         menuMode: true,
         onSelect: () => {}
       })
@@ -896,23 +897,23 @@ export struct CatalogPage {
   private fullscreenMoreItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
     if (this.fullscreenTab === 0) {
-      items.push({ key: 'use_replace_rule', title: '使用替换规则', selected: this.useTitleReplacement });
-      items.push({ key: 'show_word_count', title: '显示字数', selected: this.showWordCount });
-      items.push({ key: 'reverse_toc', title: '反转目录', selected: !this.ascending });
+      items.push({ key: 'use_replace_rule', title: Strings.get('use_replace_rule'), selected: this.useTitleReplacement });
+      items.push({ key: 'show_word_count', title: Strings.get('show_word_count'), selected: this.showWordCount });
+      items.push({ key: 'reverse_toc', title: Strings.get('reverse_toc'), selected: !this.ascending });
       // 上游 TocScreen.kt:452 的「更新目录」对所有书可见，不限本地 TXT。
-      items.push({ key: 'update_toc', title: '更新目录' });
+      items.push({ key: 'update_toc', title: Strings.get('update_toc') });
       items.push({ key: 'divider_1', title: '', divider: true });
       items.push({ key: 'replace_rule_title', title: '替换规则' });
       items.push({ key: 'add_replace_rule', title: '添加替换规则' });
       if (this.book.isLocal) {
-        items.push({ key: 'divider_2', title: '本地书籍选项', divider: true });
+        items.push({ key: 'divider_2', title: Strings.get('local_book_options'), divider: true });
         // 文案对齐上游 `TocScreen.kt:489` 的 `R.string.local_book_toc_rule`（values-zh-rCN:1857）。
-        items.push({ key: 'local_book_toc_rule', title: '本地书籍目录规则' });
+        items.push({ key: 'local_book_toc_rule', title: Strings.get('local_book_toc_rule') });
         items.push({ key: 'split_long_chapters', title: '拆分超长章节', selected: this.isSplitLongChapter });
       }
     } else {
-      items.push({ key: 'export_bookmarks_json', title: '导出书签为 JSON' });
-      items.push({ key: 'export_bookmarks_markdown', title: '导出书签为 Markdown' });
+      items.push({ key: 'export_bookmarks_json', title: Strings.get('export_bookmarks_json') });
+      items.push({ key: 'export_bookmarks_markdown', title: Strings.get('export_bookmarks_markdown') });
     }
     return items;
   }
@@ -1087,7 +1088,7 @@ export struct CatalogPage {
       items.push({ key: 'expand_volume', title: '展开全部卷' });
       items.push({ key: 'coll_volume', title: '收起全部卷' });
     }
-    items.push({ key: 'refresh_toc', title: '更新目录' });
+    items.push({ key: 'refresh_toc', title: Strings.get('update_toc') });
     if (this.book.isLocal) {
       if (this.isLocalTxt()) {
         // 文案对齐上游 `ReaderBookSheet.kt:1099` 的 `R.string.txt_toc_rule`（values-zh-rCN:513）。
@@ -1261,14 +1262,14 @@ export struct CatalogPage {
    */
   private chapterSelectionItems(): UiMenuItem[] {
     return [
-      { key: 'select_all', title: '全选' },
+      { key: 'select_all', title: Strings.get('select_all') },
       { key: 'invert', title: '反选' },
-      { key: 'select_following', title: '选择后续' },
+      { key: 'select_following', title: Strings.get('select_following') },
       { key: 'add_bookmark', title: `加书签（${this.selectedChapterIndexes.size}）` },
       { key: 'download_selected', title: '下载选中' },
       { key: 'delete_assignment', title: '删除角色分配' },
-      { key: 'delete_audio', title: '删除听书' },
-      { key: 'clear', title: '取消选择' }
+      { key: 'delete_audio', title: Strings.get('read_aloud_audio_download_delete') },
+      { key: 'clear', title: Strings.get('cancel_select') }
     ];
   }
 
@@ -1324,13 +1325,13 @@ export struct CatalogPage {
       // `contentPadding(vertical = 8.dp)` + `Arrangement.spacedBy(8.dp)`，备注与简介为空时不占位。
       Scroll() {
         Column({ space: 8 }) {
-          CatalogInformationRow({ label: '作者', value: this.book.author })
-          CatalogInformationRow({ label: '书源', value: this.getSourceLabel() })
+          CatalogInformationRow({ label: Strings.get('author'), value: this.book.author })
+          CatalogInformationRow({ label: Strings.get('book_source'), value: this.getSourceLabel() })
           if ((this.book.remark ?? '').trim().length > 0) {
             CatalogInformationRow({ label: '备注', value: this.book.remark ?? '' })
           }
           if (this.displayIntro().length > 0) {
-            CatalogInformationRow({ label: '简介', value: this.displayIntro() })
+            CatalogInformationRow({ label: Strings.get('character_summary'), value: this.displayIntro() })
           }
         }
         .width('100%')
@@ -1346,7 +1347,7 @@ export struct CatalogPage {
           Row() {
             AppGlyph({ name: 'search', glyphSize: 14, tint: this.themeColorTextTertiary })
               .margin({ left: 10, right: 6 })
-            TextInput({ placeholder: '搜索章节…', text: this.query })
+            TextInput({ placeholder: Strings.get('search_chapters'), text: this.query })
               .fontSize(BODY_SMALL).fontColor(this.themeColorTextPrimary)
               .placeholderColor(this.themeColorTextTertiary)
               .backgroundColor(Color.Transparent)
@@ -1374,7 +1375,7 @@ export struct CatalogPage {
           .width(32).height(32).borderRadius(10)
           .backgroundColor(this.catalogMoreVisible ? this.themeColorSurfaceElevated : Color.Transparent)
           .onClick(() => { this.catalogMoreVisible = !this.catalogMoreVisible; })
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
           .bindPopup(this.catalogMoreVisible, {
             builder: this.CatalogMoreMenu,
             placement: Placement.BottomRight,
@@ -1404,7 +1405,7 @@ export struct CatalogPage {
           Row() {
             Text(`已选 ${this.selectedChapterIndexes.size} 章`)
               .fontSize(LABEL_SMALL).fontColor('#DCDDE4').layoutWeight(1)
-            Text('操作')
+            Text(Strings.get('ai_model_actions'))
               .fontSize(LABEL_SMALL).fontColor('#C4D1FF')
               .padding({ left: 10, right: 10, top: 5, bottom: 5 })
               .borderRadius(8)
@@ -1614,7 +1615,7 @@ export struct CatalogPage {
           .width(32)
           .height(32)
           .onClick(() => { this.bookmarkExportVisible = !this.bookmarkExportVisible; })
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
           .bindPopup(this.bookmarkExportVisible, {
             builder: this.BookmarkExportMenu,
             placement: Placement.BottomRight,
@@ -1633,7 +1634,7 @@ export struct CatalogPage {
         if (this.getVisibleBookmarks().length === 0) {
           Column() {
             AppGlyph({ name: 'bookmark', glyphSize: 30, tint: this.themeColorAccent })
-            Text(this.markQuery.length > 0 ? '没有找到相关书签' : '暂无书签')
+            Text(this.markQuery.length > 0 ? '没有找到相关书签' : Strings.get('no_bookmark'))
               .fontSize(TITLE_SMALL).fontColor('#AEB0B9').margin({ top: 8 })
           }
           .width('100%')
@@ -1687,7 +1688,7 @@ export struct CatalogPage {
       if (this.getVisibleMarkings().length === 0) {
         Column() {
           AppGlyph({ name: 'profileNoteAdd', glyphSize: 28, tint: this.themeColorAccent })
-          Text(this.markQuery.length > 0 ? '没有找到相关笔记' : '暂无笔记')
+          Text(this.markQuery.length > 0 ? '没有找到相关笔记' : Strings.get('feature_bookmarks_no_notes'))
             .fontSize(LABEL_LARGE).fontColor('#AEB0B9').margin({ top: 8 })
         }
         .width('100%')
@@ -1706,7 +1707,7 @@ export struct CatalogPage {
                     .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ right: 4 })
                   if (this.isMarkingFromOtherSource(marking)) {
-                    Text('其他书源').fontSize(LABEL_SMALL).fontColor('#E57373').margin({ right: 4 })
+                    Text(Strings.get('marks_other_source')).fontSize(LABEL_SMALL).fontColor('#E57373').margin({ right: 4 })
                   }
                   if (this.isCurrentChapterItem(marking.chapterIndex)) {
                     AppGlyph({ name: 'locate', glyphSize: 12, tint: '#C5C7D0' })
@@ -1797,7 +1798,7 @@ export struct CatalogPage {
                     this.markQuery = '';
                   }
                 })
-                .accessibilityText('清除')
+                .accessibilityText(Strings.get('clear'))
             }
           }
           .width('100%').padding({ left: 14, right: 14, top: 9, bottom: 9 })
@@ -1837,7 +1838,7 @@ export struct CatalogPage {
             }
             .width(40).height(40).borderRadius(20)
             .onClick(() => { this.volumeMenuVisible = !this.volumeMenuVisible; })
-            .accessibilityText('卷管理')
+            .accessibilityText(Strings.get('volume_management'))
             .bindPopup(this.volumeMenuVisible, {
               builder: this.VolumeMenu,
               placement: Placement.BottomRight,

@@ -19,6 +19,7 @@ import { Book } from '../model/Book';
 import {
   BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED
 } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 空表占位区高度，对齐上游 `height(180.dp)`。 */
 const TABLE_EMPTY_HEIGHT: number = 180;
@@ -119,12 +120,12 @@ export struct BgmSceneTableSheet {
       Column() {
         Scroll() {
           Column({ space: TABLE_ROW_GAP }) {
-            Text('本章每一段的配乐与音量，可直接修改')
+            Text(Strings.get('cast_bgm_scene_table_summary'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
               .margin({ bottom: 4 })
             if (this.rows.length === 0) {
               Column() {
-                Text('本章还没有分配背景音乐')
+                Text(Strings.get('cast_bgm_scene_table_empty'))
                   .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
               }
               .width('100%').height(TABLE_EMPTY_HEIGHT).justifyContent(FlexAlign.Center)
@@ -170,7 +171,7 @@ export struct BgmSceneTableSheet {
           this.refreshKey += 1;
           this.reload(true);
         })
-        .accessibilityText('清除这段配乐')
+        .accessibilityText(Strings.get('cast_bgm_scene_clear'))
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -293,12 +294,12 @@ struct BgmSceneRowEditor {
       if (this.expandedField === 'pool') {
         this.OptionList(this.pools, this.pool, true)
       }
-      this.FieldRow('track', '曲目', this.track)
+      this.FieldRow('track', Strings.get('cast_bgm_track'), this.track)
       if (this.expandedField === 'track') {
         this.OptionList(this.tracks, this.track, false)
       }
       Row() {
-        Text('本段音量').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+        Text(Strings.get('cast_bgm_segment_volume')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         Slider({ value: this.volume, min: 0, max: 1, step: 0.05, style: SliderStyle.OutSet })
           .selectedColor(this.themeColorAccent)
           .layoutWeight(1).margin({ left: 8 })
@@ -307,7 +308,7 @@ struct BgmSceneRowEditor {
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary).margin({ left: 8 })
       }
       .width('100%').alignItems(VerticalAlign.Center)
-      Text('与曲目自身音量相乘，只影响这一段')
+      Text(Strings.get('cast_bgm_segment_volume_hint'))
         .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
       Row() {
         Blank().layoutWeight(1)
@@ -316,7 +317,7 @@ struct BgmSceneRowEditor {
           .padding({ left: 14, right: 14, top: 8, bottom: 8 })
           .onClick(() => { this.onCancel(); })
         Blank().width(4)
-        Text('确定')
+        Text(Strings.get('dialog_confirm'))
           .fontSize(LABEL_MEDIUM_EMPHASIZED)
           .fontColor(this.canCommit() ? this.themeColorTextPrimary : this.themeColorTextTertiary)
           .padding({ left: 14, right: 14, top: 8, bottom: 8 })

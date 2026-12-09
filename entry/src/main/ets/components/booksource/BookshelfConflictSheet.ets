@@ -26,6 +26,7 @@ import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
 // 数据模型已迁到领域层（`domain/model/BookshelfConflict.ets`），这里 import 后再转出：
 // `export { X } from ...` 只做转发、不会把 X 引入本文件作用域，本文件自身也要用。
 import { BookshelfConflict, ConflictBookSummary } from '../../domain/model/BookshelfConflict';
+import { Strings } from '../../lib/Strings';
 export { BookshelfConflict, ConflictBookSummary };
 
 /** 「书架里已有的同作品」卡片，对齐上游 `ConflictBookCard`。 */
@@ -187,7 +188,7 @@ export struct BookshelfConflictSheet {
   @Builder
   OptionsPanel() {
     ChangeSourceMigrationOptionsSheet({
-      title: '要携带的数据',
+      title: Strings.get('bookshelf_conflict_options_title'),
       subtitle: '',
       showDeleteDownloaded: false,
       initialOptions: this.options,
@@ -202,7 +203,7 @@ export struct BookshelfConflictSheet {
   build() {
     Column() {
       Row() {
-        Text('检测到可能重复的作品')
+        Text(Strings.get('bookshelf_conflict_title'))
           .fontSize(TITLE_SMALL)
           .fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)
@@ -210,18 +211,18 @@ export struct BookshelfConflictSheet {
           AppGlyph({ name: 'settings', glyphSize: 20, tint: this.themeColorTextSecondary })
         }
         .padding({ left: SPACE_12, right: SPACE_4 })
-        .accessibilityText('设置')
+        .accessibilityText(Strings.get('setting'))
         .onClick(() => { this.showOptions = true; })
       }
       .width('100%')
       .margin({ bottom: SPACE_8 })
 
       if (this.hasConflict()) {
-        Text('书架中已有的作品')
+        Text(Strings.get('bookshelf_conflict_existing_title'))
           .fontSize(TITLE_SMALL)
           .fontColor(this.themeColorTextPrimary)
           .width('100%')
-        Text('点击卡片查看该作品详情')
+        Text(Strings.get('bookshelf_conflict_open_hint'))
           .fontSize(BODY_SMALL)
           .fontColor(this.themeColorTextTertiary)
           .width('100%')
@@ -258,7 +259,7 @@ export struct BookshelfConflictSheet {
         .scrollBar(BarState.Off)
         .margin({ top: SPACE_8 })
 
-        Text('共存：把勾选的数据从已有作品复制到新加入的书。迁移：用勾选的数据以新书替换已有作品。')
+        Text(Strings.get('bookshelf_conflict_actions_hint'))
           .fontSize(BODY_SMALL)
           .fontColor(this.themeColorTextTertiary)
           .width('100%')
@@ -273,7 +274,7 @@ export struct BookshelfConflictSheet {
           .margin({ top: SPACE_8 })
         } else {
           Row() {
-            Text('共存')
+            Text(Strings.get('bookshelf_conflict_coexist'))
               .fontSize(LABEL_LARGE)
               .fontColor(this.themeColorTextPrimary)
               .textAlign(TextAlign.Center)
@@ -282,7 +283,7 @@ export struct BookshelfConflictSheet {
               .backgroundColor(this.themeColorSurfaceTertiary)
               .borderRadius(10)
               .onClick(() => { this.onCoexist(this.target().bookUrl, this.options); })
-            Text('迁移')
+            Text(Strings.get('bookshelf_conflict_migrate'))
               .fontSize(LABEL_LARGE)
               .fontColor(this.themeColorOnPrimary)
               .textAlign(TextAlign.Center)

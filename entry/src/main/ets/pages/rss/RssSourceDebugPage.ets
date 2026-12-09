@@ -24,6 +24,7 @@ import { AppFab } from '../../components/booksource/AppFab';
 import { AppGlyph } from '../../components/AppGlyph';
 import { MarkdownIntro } from '../../components/MarkdownIntro';
 import { LengthMetrics } from '@kit.ArkUI';
+import { Strings } from '../../lib/Strings';
 
 /** 空态笑脸候选：上游 EmptyMessage.kt:38-41 的七张脸。 */
 const DEBUG_FACES: string[] = [
@@ -275,7 +276,7 @@ export struct RssSourceDebugPage {
     Column() {
       AppTopBar({
         // 上游 `title = "调试"`，不带源名（源名在 controls 卡片里居中显示）。
-        title: '调试',
+        title: Strings.get('debug'),
         hasNavigation: true,
         navigationIcon: () => { this.debugNavSlot() },
         actions: () => { this.debugActionsSlot() }

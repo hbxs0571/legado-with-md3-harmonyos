@@ -18,6 +18,7 @@ import {
   realAuthorOf
 } from './BookExportSettings';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 书籍导出执行层，对齐上游 `ExportBookService`（`service/ExportBookService.kt`）。
@@ -116,7 +117,7 @@ export class BookExporter {
       if (!hasFolder) {
         // 没有可用目录时仍走系统保存框（EpubExporter 自带），保证总有一条能出文件的路。
         const saved = await EpubExporter.exportBook(context, book);
-        return saved ? '已导出' : '已取消';
+        return saved ? '已导出' : Strings.get('ai_auto_group_message_cancelled');
       }
       await EpubExporter.exportBookToDir(context, book, target.folderPath, fileName);
       if (target.settings.exportToWebDav) {
@@ -142,7 +143,7 @@ export class BookExporter {
       }
     } else {
       const saved = await BookExporter.saveWithPicker(context, fileName, result.text, charset);
-      if (!saved) { return '已取消'; }
+      if (!saved) { return Strings.get('ai_auto_group_message_cancelled'); }
     }
     if (target.settings.exportToWebDav && written.length > 0) {
       await WebDavSync.exportFileToWebDav(context, written, fileName);

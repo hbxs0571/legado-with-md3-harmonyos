@@ -38,6 +38,7 @@ import {
   HomepageRankingModule,
   HomepageWaterfallItem
 } from './HomepageModules';
+import { Strings } from '../../lib/Strings';
 
 /** 上游 `HomepageModuleFeed.kt:117` `verticalItemSpacing: Dp = 16.dp`。 */
 const MODULE_GAP: number = 16;
@@ -150,7 +151,7 @@ export struct HomepageModuleHeader {
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
         .margin({ left: 8 })
-        .accessibilityText('查看全部')
+        .accessibilityText(Strings.get('view_all'))
         .onClick(() => {
           this.onNavigate();
         })
@@ -198,7 +199,7 @@ export struct HomepageModuleErrorCard {
 
       Row({ space: 8 }) {
         AppGlyph({ name: 'profileRefresh', tint: this.themeColorError, glyphSize: 18 })
-        Text('重试')
+        Text(Strings.get('retry'))
           .fontSize(LABEL_MEDIUM)
           .fontColor(this.themeColorError)
       }
@@ -209,7 +210,7 @@ export struct HomepageModuleErrorCard {
       .onClick(() => {
         this.onRetry();
       })
-      .accessibilityText('重试')
+      .accessibilityText(Strings.get('retry'))
     }
     .width('100%')
     .backgroundColor(this.themeColorErrorContainer)

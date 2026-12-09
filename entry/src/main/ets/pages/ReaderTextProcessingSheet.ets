@@ -7,6 +7,7 @@ import { ReplaceRule, replaceRuleRowKey } from '../model/ReplaceRule';
 import { BookContentProcess, ContentProcessDisplayItem, toContentProcessDisplayItem } from '../model/BookContentProcess';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 筛选菜单宽度。 */
 const REPLACE_FILTER_MENU_WIDTH: number = 220;
@@ -239,10 +240,10 @@ export struct ReaderTextProcessingSheet {
                 AppGlyph({ name: 'menuOpen', glyphSize: 16, tint: this.themeColorOnSecondaryContainer })
               }.width(16).height(16).borderRadius(6).margin({ right: 4 })
                 .onClick(() => this.openFullReplaceRules())
-                .accessibilityText('打开')
+                .accessibilityText(Strings.get('open'))
             }
           }.layoutWeight(1)
-          Text('正文处理').fontSize(LABEL_MEDIUM_EMPHASIZED)
+          Text(Strings.get('content_processes')).fontSize(LABEL_MEDIUM_EMPHASIZED)
             .fontWeight(this.activeTab === 1 ? FontWeight.Bold : FontWeight.Normal)
             .fontColor(this.activeTab === 1 ? this.themeColorOnSecondaryContainer : this.themeColorOnSurfaceVariant)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Center)
@@ -283,10 +284,10 @@ export struct ReaderTextProcessingSheet {
           Column() {
             Text(`${this.processKindTitle(this.viewedProcess.kind)} · ${this.processActionTitle(this.viewedProcess)}`)
               .fontSize(TITLE_MEDIUM).fontColor('#ECECF2').margin({ bottom: 14 })
-            Text('更改前').fontSize(BODY_SMALL).fontColor('#A9ABB4').width('100%')
+            Text(Strings.get('ai_text_clean_before')).fontSize(BODY_SMALL).fontColor('#A9ABB4').width('100%')
             Text(this.viewedProcess.selectedText).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
               .width('100%').margin({ top: 4, bottom: 12 })
-            Text('更改后').fontSize(BODY_SMALL).fontColor('#A9ABB4').width('100%')
+            Text(Strings.get('ai_text_clean_after')).fontSize(BODY_SMALL).fontColor('#A9ABB4').width('100%')
             Text(this.viewedProcess.actionType === 'delete' ? '删除所选文字' : this.viewedProcess.replacementText)
               .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).width('100%').margin({ top: 4, bottom: 16 })
             Text('关闭').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).alignSelf(ItemAlign.End)
@@ -299,7 +300,7 @@ export struct ReaderTextProcessingSheet {
           Column().width('100%').height('100%').backgroundColor('#66000000')
             .onClick(() => this.deleteProcess = undefined)
           Column() {
-            Text('删除这条正文处理？').fontSize(BODY_MEDIUM).fontColor('#ECECF2')
+            Text(Strings.get('content_process_delete_confirm_simple')).fontSize(BODY_MEDIUM).fontColor('#ECECF2')
             Text(this.deleteProcess.selectedText).fontSize(LABEL_MEDIUM).fontColor('#A9ABB4')
               .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%').margin({ top: 10, bottom: 20 })
@@ -362,7 +363,7 @@ export struct ReaderTextProcessingSheet {
           .backgroundColor(this.replaceFilter !== READER_REPLACE_FILTER_DEFAULT ?
             this.themeColorSecondaryContainer : this.themeColorSurfaceContainerLow)
           .onClick(() => { this.replaceFilterVisible = !this.replaceFilterVisible; })
-          .accessibilityText('筛选替换规则')
+          .accessibilityText(Strings.get('replace_filter'))
           .bindPopup(this.replaceFilterVisible, {
             builder: this.replaceFilterMenu,
             placement: Placement.BottomRight,
@@ -385,7 +386,7 @@ export struct ReaderTextProcessingSheet {
                 .onClick(() => {
                   this.emptyFace = EMPTY_MESSAGE_FACES[Math.floor(Math.random() * EMPTY_MESSAGE_FACES.length)];
                 })
-              Text('暂无匹配的替换净化').fontSize(LABEL_MEDIUM_EMPHASIZED)
+              Text(Strings.get('replace_filter_empty')).fontSize(LABEL_MEDIUM_EMPHASIZED)
                 .fontColor(this.themeColorTextSecondary).textAlign(TextAlign.Center)
                 .maxLines(2).width('100%').constraintSize({ maxWidth: 240 })
             }.width('100%').padding({ top: 24, bottom: 16 }).alignItems(HorizontalAlign.Center)
@@ -495,7 +496,7 @@ export struct ReaderTextProcessingSheet {
                 .onClick(() => {
                   this.emptyFace = EMPTY_MESSAGE_FACES[Math.floor(Math.random() * EMPTY_MESSAGE_FACES.length)];
                 })
-              Text('当前章节没有正文处理。').fontSize(LABEL_MEDIUM_EMPHASIZED)
+              Text(Strings.get('content_process_empty')).fontSize(LABEL_MEDIUM_EMPHASIZED)
                 .fontColor(this.themeColorTextSecondary).textAlign(TextAlign.Center)
                 .maxLines(2).width('100%').constraintSize({ maxWidth: 240 })
             }.width('100%').padding({ top: 24, bottom: 16 }).alignItems(HorizontalAlign.Center)

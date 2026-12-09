@@ -9,6 +9,7 @@ import { BODY_MEDIUM, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../compone
 import { appContainer } from '../di/AppContainer';
 import { AiConfigEffect, AiConfigUiState, aiConfigIntentSetDefaultModel } from '../domain/contract/AiConfigContract';
 import { AiConfigUiStateModel, AiConfigViewModel } from '../viewmodel/AiConfigViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * AI 设置页，逐条对齐上游 `ui/config/ai/AiConfigScreen.kt`（201 行）+ `AiConfigViewModel.kt`（107 行）：
@@ -158,7 +159,7 @@ export struct AppAiSettingsPage {
   @Builder
   private ModelSheet() {
     Column() {
-      Text('选择模型').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('ai_select_model')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 18, right: 18, top: 14, bottom: 10 })
       Scroll() {
         Column() {
@@ -167,10 +168,10 @@ export struct AppAiSettingsPage {
               .width('100%').padding({ left: 18, right: 18, top: 12, bottom: 6 })
             if (provider.models.length === 0) {
               Row() {
-                Text('未导入模型').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary).layoutWeight(1)
+                Text(Strings.get('ai_no_models_imported')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary).layoutWeight(1)
               }.width('100%').padding({ left: 18, right: 18, top: 10, bottom: 4 })
               Row() {
-                Text('获取并保存模型列表').fontSize(BODY_MEDIUM).fontColor(this.themeColorAccent).layoutWeight(1)
+                Text(Strings.get('ai_fetch_and_save_models')).fontSize(BODY_MEDIUM).fontColor(this.themeColorAccent).layoutWeight(1)
               }.width('100%').padding({ left: 18, right: 18, top: 4, bottom: 12 })
                 .onClick(() => {
                   this.showModelSheet = false;
@@ -202,7 +203,7 @@ export struct AppAiSettingsPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: 'AI 设置', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('ai_config'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
@@ -217,7 +218,7 @@ export struct AppAiSettingsPage {
             }, (provider: AiProviderRow) => `${provider.providerId}-${provider.modelCount}-${provider.baseUrl}`)
             UiAction({
               showDivider: false,
-              title: '新建供应商',
+              title: Strings.get('ai_new_provider'),
               onSelect: () => this.onOpenProviderEdit('')
             })
           }
@@ -225,26 +226,26 @@ export struct AppAiSettingsPage {
           UiSection({ title: '模型' }) {
             UiAction({
               showDivider: false,
-              title: '当前模型',
-              detail: this.configState.currentModelName.length > 0 ? this.configState.currentModelName : '未配置模型',
+              title: Strings.get('ai_current_model'),
+              detail: this.configState.currentModelName.length > 0 ? this.configState.currentModelName : Strings.get('ai_model_not_configured'),
               onSelect: () => this.openModelPicker()
             })
           }
 
-          UiSection({ title: '任务' }) {
-            UiAction({ title: '翻译设置', onSelect: () => this.onOpenTranslation() })
+          UiSection({ title: Strings.get('ai_tasks') }) {
+            UiAction({ title: Strings.get('translation_config'), onSelect: () => this.onOpenTranslation() })
             UiAction({ title: '章节梗概', onSelect: () => this.onOpenAiSummary() })
             UiAction({
               showDivider: false,
               title: '提示词设置',
-              detail: '编辑各 AI 工具的提示词',
+              detail: Strings.get('ai_prompt_config_desc'),
               onSelect: () => this.onOpenAiPrompt()
             })
           }
 
           UiSection({ title: 'Skills' }) {
             // 上游 `AiConfigScreen.kt:150` 这一行的 onClick 是空实现，本地照旧不接动作。
-            UiAction({ showDivider: false, title: '新建 Skill', onSelect: () => {} })
+            UiAction({ showDivider: false, title: Strings.get('ai_new_skill'), onSelect: () => {} })
           }
         }.width('100%').padding({ top: 6, bottom: 120 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())

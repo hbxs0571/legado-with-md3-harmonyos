@@ -1,5 +1,6 @@
 import { Book } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
+import { Strings } from '../lib/Strings';
 
 /**
  * AI 自动分组的本地引擎（C-14）。
@@ -121,7 +122,7 @@ export class AutoGroupEngine {
   static analyze(input: AutoGroupInput): AutoGroupPlan {
     const candidates = AutoGroupEngine.candidateBooks(input);
     if (candidates.length === 0) {
-      throw new AutoGroupError('EmptyBookshelf', '书架没有可分析的书籍。');
+      throw new AutoGroupError('EmptyBookshelf', Strings.get('ai_auto_group_error_empty_shelf'));
     }
     const publicNames = input.publicGroups.map((group: BookGroup) => group.groupName);
     const groupMap: Map<string, AutoGroupGroupUi> = new Map<string, AutoGroupGroupUi>();

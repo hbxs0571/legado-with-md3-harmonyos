@@ -17,6 +17,7 @@ import {
   LauncherIconEntry, LauncherIconQuery, queryLauncherIcons,
   selectLauncherIcon, disableLauncherIcon, launcherIconErrorText
 } from '../../data/LauncherIconLibrary';
+import { Strings } from '../../lib/Strings';
 
 /** 网格列数，对齐上游 `GridCells.Fixed(3)`。 */
 const GRID_COLUMNS: number = 3;
@@ -75,7 +76,7 @@ export struct LauncherIconPickerSheet {
       this.showToast(failure);
       return;
     }
-    this.showToast('图标已修改');
+    this.showToast(Strings.get('change_icon_success'));
     this.onIconChanged(icon.id);
     this.onDismiss();
   }
@@ -96,7 +97,7 @@ export struct LauncherIconPickerSheet {
       // 标题行：中间标题，右侧「恢复默认」。上游这一屏只有标题（`:61`），
       // 恢复默认是本地补的入口 —— 上游靠禁用其余 component 回到默认，鸿蒙要显式调 disableDynamicIcon。
       Row() {
-        Text('切换图标')
+        Text(Strings.get('change_icon'))
           .fontSize(HEADLINE_SMALL)
           .fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)

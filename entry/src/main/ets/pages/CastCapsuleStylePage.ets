@@ -14,6 +14,7 @@ import {
 } from '../reader/cast/CastCapsuleStyleStore';
 import { CastCapsuleGeometry } from '../reader/cast/CastCapsuleGeometry';
 import { picker } from '@kit.CoreFileKit';
+import { Strings } from '../lib/Strings';
 
 /**
  * 朗读胶囊设置页（我的 → 朗读规则 → 朗读胶囊设置），逐条对齐上游
@@ -171,7 +172,7 @@ export struct CastCapsuleStylePage {
       }
       this.onToast('已保存');
     } catch (error) {
-      this.onToast(error instanceof Error && error.message.length > 0 ? error.message : '这张图片读不出来');
+      this.onToast(error instanceof Error && error.message.length > 0 ? error.message : Strings.get('capsule_style_image_failed'));
     }
   }
 
@@ -231,7 +232,7 @@ export struct CastCapsuleStylePage {
             icon: 'profileClose',
             iconSize: 18,
             buttonSize: 32,
-            label: '清除',
+            label: Strings.get('clear'),
             onSelect: () => {
               const current = this.styleOf(this.currentType());
               const next = new CastCapsuleStyle();
@@ -269,7 +270,7 @@ export struct CastCapsuleStylePage {
           icon: 'profileClose',
           iconSize: 18,
           buttonSize: 32,
-          label: '清除',
+          label: Strings.get('clear'),
           onSelect: () => this.clearImage(this.currentType(), night)
         })
       }
@@ -290,8 +291,8 @@ export struct CastCapsuleStylePage {
       ThemeGroupColumn({ title: '' }) {
         ThemeGroupItem({ first: true }) {
           UiSlider({
-            title: '胶囊圆角',
-            detail: '拉满是胶囊形，拉到底就是矩形',
+            title: Strings.get('capsule_style_corner'),
+            detail: Strings.get('capsule_style_corner_summary'),
             value: this.currentStyle().cornerRadius,
             minValue: 0,
             maxValue: CastCapsuleStyle.FULL,
@@ -306,22 +307,22 @@ export struct CastCapsuleStylePage {
           })
         }
         ThemeGroupItem({}) {
-          this.colorRow('背景颜色（浅色正文）', this.currentStyle().bgColor, false)
+          this.colorRow(Strings.get('capsule_style_bg_color_day'), this.currentStyle().bgColor, false)
         }
         ThemeGroupItem({}) {
-          this.colorRow('背景颜色（深色正文）', this.currentStyle().bgColorNight, true)
+          this.colorRow(Strings.get('capsule_style_bg_color_night'), this.currentStyle().bgColorNight, true)
         }
         ThemeGroupItem({}) {
-          this.imageRow('背景图片（浅色正文）', this.currentStyle().bgImage, false)
+          this.imageRow(Strings.get('capsule_style_bg_image_day'), this.currentStyle().bgImage, false)
         }
         ThemeGroupItem({}) {
-          this.imageRow('背景图片（深色正文）', this.currentStyle().bgImageNight, true)
+          this.imageRow(Strings.get('capsule_style_bg_image_night'), this.currentStyle().bgImageNight, true)
         }
         if (this.currentType() === CAST_STYLE_ROLE) {
           ThemeGroupItem({}) {
             UiSwitch({
-              title: '显示头像',
-              detail: '关掉后胶囊里只剩文字，头像那一格连宽度一起省掉',
+              title: Strings.get('capsule_style_show_avatar'),
+              detail: Strings.get('capsule_style_show_avatar_summary'),
               value: this.currentStyle().showAvatar,
               showDivider: true,
               onChange: (enabled: boolean) => {
@@ -334,8 +335,8 @@ export struct CastCapsuleStylePage {
           }
           ThemeGroupItem({}) {
             UiSwitch({
-              title: '显示角色名',
-              detail: '关掉后胶囊里只剩头像',
+              title: Strings.get('capsule_style_show_name'),
+              detail: Strings.get('capsule_style_show_name_summary'),
               value: this.currentStyle().showName,
               showDivider: true,
               onChange: (enabled: boolean) => {
@@ -348,8 +349,8 @@ export struct CastCapsuleStylePage {
           }
           ThemeGroupItem({}) {
             UiSwitch({
-              title: '显示声音池',
-              detail: '关掉后名字后面那串池名不再占宽度',
+              title: Strings.get('capsule_style_show_pool'),
+              detail: Strings.get('capsule_style_show_pool_summary'),
               value: this.currentStyle().showPool,
               showDivider: true,
               onChange: (enabled: boolean) => {
@@ -364,8 +365,8 @@ export struct CastCapsuleStylePage {
         if (this.currentType() !== CAST_STYLE_BGM && this.currentStyle().showAvatar) {
           ThemeGroupItem({}) {
             UiSlider({
-              title: '头像大小',
-              detail: '拉大到填满胶囊高，拉小只剩一个小圆点',
+              title: Strings.get('capsule_style_avatar_size'),
+              detail: Strings.get('capsule_style_avatar_size_summary'),
               value: this.currentStyle().avatarScale,
               minValue: CastCapsuleStyle.AVATAR_SCALE_MIN,
               maxValue: CastCapsuleStyle.AVATAR_SCALE_MAX,
@@ -381,8 +382,8 @@ export struct CastCapsuleStylePage {
           }
           ThemeGroupItem({}) {
             UiSlider({
-              title: '头像圆角',
-              detail: '拉满是圆形，拉到底就是方块',
+              title: Strings.get('capsule_style_avatar_corner'),
+              detail: Strings.get('capsule_style_avatar_corner_summary'),
               value: this.currentStyle().avatarRadius,
               minValue: 0,
               maxValue: CastCapsuleStyle.FULL,
@@ -398,7 +399,7 @@ export struct CastCapsuleStylePage {
           }
           ThemeGroupItem({}) {
             UiSlider({
-              title: '头像左右位置',
+              title: Strings.get('capsule_style_avatar_left_right'),
               value: this.currentStyle().avatarDx,
               minValue: -CastCapsuleStyle.SHIFT_FULL,
               maxValue: CastCapsuleStyle.SHIFT_FULL,
@@ -414,7 +415,7 @@ export struct CastCapsuleStylePage {
           }
           ThemeGroupItem({}) {
             UiSlider({
-              title: '头像上下位置',
+              title: Strings.get('capsule_style_avatar_up_down'),
               value: this.currentStyle().avatarDy,
               minValue: -CastCapsuleStyle.SHIFT_FULL,
               maxValue: CastCapsuleStyle.SHIFT_FULL,
@@ -436,7 +437,7 @@ export struct CastCapsuleStylePage {
           ThemeGroupItem({ first: true }) {
             UiAction({
               title: '恢复默认',
-              detail: '清掉这一类胶囊的圆角、背景与头像设置',
+              detail: Strings.get('capsule_style_reset_summary'),
               showDivider: false,
               onSelect: () => this.resetStyle(this.currentType())
             })
@@ -545,7 +546,7 @@ export struct CastCapsuleStylePage {
       return '';
     }
     if (this.currentType() === CAST_STYLE_BGM) {
-      return '♪ 雨夜';
+      return Strings.get('capsule_style_preview_bgm');
     }
     return this.currentStyle().showName ? '苏晚' : '';
   }
@@ -632,7 +633,7 @@ export struct CastCapsuleStylePage {
   build() {
     Column() {
       AppTopBar({
-        title: '朗读胶囊设置',
+        title: Strings.get('capsule_style_title'),
         hasNavigation: true,
         collapsed: true,
         navigationIcon: () => { this.navigationSlot() }
@@ -666,7 +667,7 @@ export struct CastCapsuleStylePage {
             .onClick(() => { this.colorSheetVisible = false; })
           Column() {
             UiColorSheet({
-              title: '选择颜色',
+              title: Strings.get('select_color'),
               initialColor: this.colorSheetValue,
               resetColor: '#00000000',
               onCancel: () => { this.colorSheetVisible = false; },

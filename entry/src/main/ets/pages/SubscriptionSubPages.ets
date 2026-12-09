@@ -82,6 +82,7 @@ import { AssociationDetectViewModel } from '../viewmodel/AssociationDetectViewMo
 import { AssociationRuleType } from '../viewmodel/BaseAssociationViewModel';
 import { ImportTextSource } from '../data/ImportTextSource';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const SUB_PAGES_MENU_WIDTH: number = 260;
@@ -299,7 +300,7 @@ export struct SubscriptionRulesPage {
       this.rssImportModel = model;
     }
     this.importKind = 'rss';
-    this.importTitle = '导入订阅源';
+    this.importTitle = Strings.get('import_rss_source');
     this.sheetMode = 'import';
     this.rssImportModel.importSource(context, url);
   }
@@ -316,7 +317,7 @@ export struct SubscriptionRulesPage {
       this.replaceImportModel = model;
     }
     this.importKind = 'replace';
-    this.importTitle = '导入替换规则';
+    this.importTitle = Strings.get('import_replace_rule');
     this.sheetMode = 'import';
     this.replaceImportModel.import(context, url);
   }
@@ -367,7 +368,7 @@ export struct SubscriptionRulesPage {
     }
     const result = this.detectModel.detect(text);
     if (result.type === AssociationRuleType.NONE) {
-      this.onMessage('格式不对');
+      this.onMessage(Strings.get('wrong_format'));
       return;
     }
     if (result.type === AssociationRuleType.BOOK_SOURCE) {
@@ -404,7 +405,7 @@ export struct SubscriptionRulesPage {
       TopBarButton({
         icon: 'profileClose',
         showDivider: false,
-        accessibilityLabel: '取消选择',
+        accessibilityLabel: Strings.get('cancel_select'),
         onSelect: () => { this.dispatch(ruleSubIntentClearSelection()); }
       })
     } else {
@@ -415,7 +416,7 @@ export struct SubscriptionRulesPage {
   @Builder
   private moreMenu() {
     UiMenuPanel({
-      items: [{ key: 'sort', title: '排序' } as UiMenuItem],
+      items: [{ key: 'sort', title: Strings.get('sort') } as UiMenuItem],
       panelWidth: SUB_PAGES_MENU_WIDTH,
       onSelect: (key: string) => {
         this.moreMenuVisible = false;
@@ -439,7 +440,7 @@ export struct SubscriptionRulesPage {
           this.dispatch(ruleSubIntentToggleSearch(next));
         }
       })
-      TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: '更多菜单' })
+      TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_menu') })
         .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
         .bindPopup(this.moreMenuVisible, {
           builder: this.moreMenu,
@@ -459,7 +460,7 @@ export struct SubscriptionRulesPage {
   private searchBar() {
     Row() {
       AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-      TextInput({ placeholder: '搜索…', text: this.uiState.searchKey })
+      TextInput({ placeholder: Strings.get('search_placeholder'), text: this.uiState.searchKey })
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
         .backgroundColor(Color.Transparent).layoutWeight(1)
         .onChange((value: string) => { this.dispatch(ruleSubIntentSearch(value)); })
@@ -479,7 +480,7 @@ export struct SubscriptionRulesPage {
       Text(SUBSCRIPTION_EMPTY_FACES[this.faceIndex])
         .fontSize(HEADLINE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .margin({ bottom: 8 }).onClick(() => this.changeFace())
-      Text('还没有规则订阅！').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('rule_sub_empty_msg')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
         .textAlign(TextAlign.Center)
     }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
   }
@@ -509,7 +510,7 @@ export struct SubscriptionRulesPage {
     Row({ space: 4 }) {
       SmallPlainIconButton({
         icon: 'edit',
-        label: '编辑',
+        label: Strings.get('edit'),
         onSelect: () => { this.dispatch(ruleSubIntentEdit(rule)); }
       })
       Stack() {
@@ -555,7 +556,7 @@ export struct SubscriptionRulesPage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('全选')
+        .accessibilityText(Strings.get('select_all'))
         .onClick(() => { this.dispatch(ruleSubIntentSelectAll()); })
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
@@ -623,7 +624,7 @@ export struct SubscriptionRulesPage {
             AppGlyph({ name: 'add', glyphSize: 24, tint: '#DDE3FF' })
           }.width(56).height(56).backgroundColor('#4D5C8D').borderRadius(18)
             .onClick(() => { this.dispatch(ruleSubIntentAdd()); })
-            .accessibilityText('添加')
+            .accessibilityText(Strings.get('add'))
         }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 8 + this.appBottomInset })
       }
     }
@@ -655,7 +656,7 @@ export struct SubscriptionRulesPage {
     Column() {
       AppAlertDialog({
         title: '删除',
-        text: '是否确认删除?',
+        text: Strings.get('sure_del'),
         confirmText: '确认',
         dismissText: '取消',
         onConfirm: () => {
@@ -912,11 +913,11 @@ export struct SubscriptionSourceManagePage {
   private moreMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [
       { key: 'group_manage', title: '分组管理' },
-      { key: 'import_source', title: '导入订阅源' },
+      { key: 'import_source', title: Strings.get('import_rss_source') },
       { key: 'divider_filter', title: '', divider: true },
       { key: 'filter_all', title: '全部' },
       { key: 'filter_enabled', title: '已启用' },
-      { key: 'filter_disabled', title: '已禁用' },
+      { key: 'filter_disabled', title: Strings.get('disabled') },
       { key: 'filter_login', title: '需登录' },
       { key: 'filter_no_group', title: '未分组' }
     ];
@@ -933,8 +934,8 @@ export struct SubscriptionSourceManagePage {
   private importMenuItems(): UiMenuItem[] {
     return [
       { key: 'import_on_line', title: '网络导入' },
-      { key: 'import_local', title: '本地导入' },
-      { key: 'import_default_rule', title: '导入默认规则' }
+      { key: 'import_local', title: Strings.get('import_local') },
+      { key: 'import_default_rule', title: Strings.get('import_default_rule') }
     ];
   }
 
@@ -1074,7 +1075,7 @@ export struct SubscriptionSourceManagePage {
       TopBarButton({
         icon: 'profileClose',
         showDivider: false,
-        accessibilityLabel: '取消选择',
+        accessibilityLabel: Strings.get('cancel_select'),
         onSelect: () => { this.dispatch(rssSourceIntentSetSelection(new Set<string>())); }
       })
     } else {
@@ -1097,7 +1098,7 @@ export struct SubscriptionSourceManagePage {
       // 外层 `Stack` 承载「导入订阅源」的二级菜单：`bindPopup` 绑在同一节点上会互相顶掉，
       // 所以主菜单绑按钮、子菜单绑包裹层，两者都从同一个位置弹出。
       Stack() {
-        TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: '更多菜单' })
+        TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_menu') })
           .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
           .bindPopup(this.moreMenuVisible, {
             builder: this.moreMenu,
@@ -1155,7 +1156,7 @@ export struct SubscriptionSourceManagePage {
         .onClick(() => { this.toggleEnabled(item); })
       SmallPlainIconButton({
         icon: 'edit',
-        label: '编辑',
+        label: Strings.get('edit'),
         onSelect: () => { this.onUnavailableAction('订阅源编辑页尚未迁移'); }
       })
       SmallPlainIconButton({
@@ -1200,7 +1201,7 @@ export struct SubscriptionSourceManagePage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('全选')
+        .accessibilityText(Strings.get('select_all'))
         .onClick(() => {
           this.dispatch(rssSourceIntentSetSelection(new Set<string>(this.allIds())));
         })
@@ -1222,7 +1223,7 @@ export struct SubscriptionSourceManagePage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('更多菜单')
+        .accessibilityText(Strings.get('more_menu'))
         .onClick(() => { this.selectionMenuVisible = !this.selectionMenuVisible; })
         .bindPopup(this.selectionMenuVisible, {
           builder: this.selectionMenu,
@@ -1253,11 +1254,11 @@ export struct SubscriptionSourceManagePage {
   private selectionMenuItems(): UiMenuItem[] {
     return [
       { key: 'enable', title: '启用' },
-      { key: 'disable', title: '禁用所选' },
-      { key: 'add_group', title: '添加分组' },
-      { key: 'remove_group', title: '移除分组' },
+      { key: 'disable', title: Strings.get('disable_selection') },
+      { key: 'add_group', title: Strings.get('add_group') },
+      { key: 'remove_group', title: Strings.get('remove_group') },
       { key: 'export', title: '导出' },
-      { key: 'check_interval', title: '选中所选区间' }
+      { key: 'check_interval', title: Strings.get('check_selected_interval') }
     ];
   }
 
@@ -1356,9 +1357,9 @@ export struct SubscriptionSourceManagePage {
     } else if (this.sheetMode === 'groupManage') {
       this.groupManageSheet()
     } else if (this.sheetMode === 'addGroup') {
-      this.groupNameDialog('添加分组')
+      this.groupNameDialog(Strings.get('add_group'))
     } else if (this.sheetMode === 'removeGroup') {
-      this.groupNameDialog('移除分组')
+      this.groupNameDialog(Strings.get('remove_group'))
     } else if (this.sheetMode === 'filePicker') {
       this.filePickerSheet()
     } else {
@@ -1369,7 +1370,7 @@ export struct SubscriptionSourceManagePage {
   @Builder
   private importPanel() {
     RssSourceImportPanel({
-      title: '导入订阅源',
+      title: Strings.get('import_rss_source'),
       state: this.uiState.importState,
       onToggleItem: (index: number) => { this.dispatch(rssSourceIntentToggleImportItem(index)); },
       onToggleAll: (selected: boolean) => { this.dispatch(rssSourceIntentToggleImportAll(selected)); },
@@ -1411,7 +1412,7 @@ export struct SubscriptionSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorAccent })
           }.width(56).height(40)
-            .accessibilityText(this.allGroupsSelected() ? '全不选' : '全选')
+            .accessibilityText(this.allGroupsSelected() ? '全不选' : Strings.get('select_all'))
             .onClick(() => {
               const groups: string[] = this.uiState.groups;
               this.groupManageSelected = this.allGroupsSelected()
@@ -1421,7 +1422,7 @@ export struct SubscriptionSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'list', glyphSize: 20, tint: this.themeColorAccent })
           }.width(56).height(40)
-            .accessibilityText('选择模式')
+            .accessibilityText(Strings.get('selection_mode'))
             .onClick(() => { this.groupManageSelectionMode = true; })
         } else {
           Blank().width(56)
@@ -1452,7 +1453,7 @@ export struct SubscriptionSourceManagePage {
                 if (!this.groupManageSelectionMode) {
                   AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorTextSecondary })
                     .margin({ left: 8 })
-                    .accessibilityText('编辑')
+                    .accessibilityText(Strings.get('edit'))
                     .onClick(() => {
                       if (this.groupManageEditing === group) {
                         this.groupManageEditing = '';
@@ -1469,7 +1470,7 @@ export struct SubscriptionSourceManagePage {
                 }
               }.width('100%').alignItems(VerticalAlign.Center)
               if (!this.groupManageSelectionMode && this.groupManageEditing === group) {
-                TextInput({ text: this.groupManageEditText, placeholder: '编辑' })
+                TextInput({ text: this.groupManageEditText, placeholder: Strings.get('edit') })
                   .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
                   .placeholderColor(this.themeColorTextTertiary)
                   .height(48).width('100%').margin({ top: 8 })
@@ -1516,7 +1517,7 @@ export struct SubscriptionSourceManagePage {
             Row({ space: 8 }) {
               Row() {
                 AppGlyph({ name: 'selectAll', glyphSize: 18, tint: this.themeColorAccent })
-                Text(this.allGroupsSelected() ? '全不选' : '全选')
+                Text(this.allGroupsSelected() ? '全不选' : Strings.get('select_all'))
                   .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).margin({ left: 4 })
               }.layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
                 .border({ width: 1, color: this.themeColorOutlineVariant }).borderRadius(20)
@@ -1532,7 +1533,7 @@ export struct SubscriptionSourceManagePage {
                     ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary
                 })
                 Text(this.groupManageSelected.size > 0
-                  ? `删除所选 (${this.groupManageSelected.size})` : '删除所选')
+                  ? `删除所选 (${this.groupManageSelected.size})` : Strings.get('del_select'))
                   .fontSize(LABEL_LARGE)
                   .fontColor(this.groupManageSelected.size > 0
                     ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary)
@@ -1563,7 +1564,7 @@ export struct SubscriptionSourceManagePage {
   private confirmDeleteGroup(group: string): void {
     this.getUIContext().showAlertDialog({
       title: '删除',
-      message: '是否确认删除?',
+      message: Strings.get('sure_del'),
       autoCancel: true,
       primaryButton: {
         value: '确认',
@@ -1586,7 +1587,7 @@ export struct SubscriptionSourceManagePage {
     const groups: string[] = Array.from(this.groupManageSelected);
     this.getUIContext().showAlertDialog({
       title: '删除',
-      message: '是否确认删除?',
+      message: Strings.get('sure_del'),
       autoCancel: true,
       primaryButton: {
         value: '确认',
@@ -1632,7 +1633,7 @@ export struct SubscriptionSourceManagePage {
         .padding({ left: 12, right: 12 })
         .onChange((value: string) => { this.draftGroup = value; })
       if (this.uiState.groups.length > 0) {
-        Text('建议:').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+        Text(Strings.get('suggestion_label')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').margin({ top: 8, bottom: 4 })
         Scroll() {
           Row({ space: 8 }) {
@@ -1684,11 +1685,11 @@ export struct SubscriptionSourceManagePage {
           .fontColor(this.themeColorTextPrimary)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.filePickerOption('folderOpen', '系统文件夹选择器', (): void => {
+        this.filePickerOption('folderOpen', Strings.get('sys_folder_picker'), (): void => {
           this.sheetMode = '';
           void this.exportSources();
         })
-        this.filePickerOption('cloudUpload', '上传 URL', (): void => {
+        this.filePickerOption('cloudUpload', Strings.get('upload_url'), (): void => {
           this.sheetMode = '';
           this.dispatch(rssSourceIntentUpload(this.selectedIdSet(), this.uiState.items));
         })
@@ -1754,7 +1755,7 @@ export struct SubscriptionSourceManagePage {
     const mode: string = this.deleteMode;
     this.getUIContext().showAlertDialog({
       title: '删除',
-      message: '是否确认删除?',
+      message: Strings.get('sure_del'),
       autoCancel: true,
       primaryButton: {
         value: '确认',
@@ -1785,7 +1786,7 @@ export struct SubscriptionSourceManagePage {
     Column() {
       AppTopBar({
         title: this.inSelectionMode() ?
-          `已选择 ${this.uiState.selectedIds.length}/${this.uiState.items.length}` : '订阅源',
+          `已选择 ${this.uiState.selectedIds.length}/${this.uiState.items.length}` : Strings.get('rss_source'),
         subtitle: this.uiState.groupFilterName !== undefined ? this.uiState.groupFilterName : '全部',
         collapsed: this.collapsedHeader,
         hasNavigation: true,
@@ -1853,7 +1854,7 @@ export struct SubscriptionSourceManagePage {
             AppGlyph({ name: 'add', glyphSize: 24, tint: '#DDE3FF' })
           }.width(56).height(56).backgroundColor('#4D5C8D').borderRadius(18)
             .onClick(() => { this.onUnavailableAction('订阅源编辑页尚未迁移'); })
-            .accessibilityText('添加')
+            .accessibilityText(Strings.get('add'))
         }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 8 + this.appBottomInset })
       }
     }

@@ -8,6 +8,7 @@
  */
 
 import { resolveGlassBarColor } from './GlassColor';
+import { Strings } from '../lib/Strings';
 
 /** 顶栏按钮样式取值，对齐上游 `res/values/array_values.xml` 的 `top_bar_button_style_value`。 */
 export const TOP_BAR_BUTTON_STYLES: string[] = ['plain', 'tonal', 'outlined', 'glass', 'liquid'];
@@ -20,7 +21,7 @@ export function topBarButtonStyleLabel(value: string): string {
   if (value === 'outlined') { return '描边'; }
   if (value === 'glass') { return '半透明'; }
   if (value === 'liquid') { return '液态玻璃'; }
-  return '填充';
+  return Strings.get('read_menu_blur_style_solid');
 }
 
 export function normalizeTopBarButtonStyle(value: string): string {

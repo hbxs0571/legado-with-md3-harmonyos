@@ -25,6 +25,7 @@ import {
 } from '../domain/contract/AiSummaryConfigContract';
 import { MAX_TEMPERATURE, MIN_TEMPERATURE } from '../domain/model/TranslationConstants';
 import { AiSummaryConfigUiStateModel, AiSummaryConfigViewModel } from '../viewmodel/AiSummaryConfigViewModel';
+import { Strings } from '../lib/Strings';
 
 const FAB_SIZE: number = 56;
 
@@ -169,20 +170,20 @@ export struct AiSummaryConfigPage {
             // 上游第一块：`SplicedColumnGroup(title = ai_prompt_setting)` 两个可点行。
             UiSection({ title: '提示词设置' }) {
               UiAction({
-                title: '自定义提示词',
+                title: Strings.get('ai_custom_prompt'),
                 detail: '点击查看或编辑章节摘要提示词',
                 onSelect: () => this.send(aiSummaryConfigIntentOpenPromptDialog(this.uiState.promptTemplate))
               })
               UiAction({
                 showDivider: false,
-                title: '重置提示词',
-                detail: '提示词模板',
+                title: Strings.get('ai_reset_prompt'),
+                detail: Strings.get('ai_prompt_template'),
                 onSelect: () => this.send(aiSummaryConfigIntentResetPrompt())
               })
             }
 
             // 上游第二块：`SplicedColumnGroup(title = ai_param_setting)` 温度滑块 + 最大输出输入。
-            UiSection({ title: '参数设置' }) {
+            UiSection({ title: Strings.get('ai_param_setting') }) {
               // 上游 `valueRange = MIN_TEMPERATURE..MAX_TEMPERATURE` + `steps = 19`：20 段、步长 0.1。
               UiSlider({
                 title: '温度',
@@ -219,7 +220,7 @@ export struct AiSummaryConfigPage {
 
       if (this.editPromptDialog() !== undefined) {
         AppAlertDialog({
-          title: '自定义提示词',
+          title: Strings.get('ai_custom_prompt'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => {

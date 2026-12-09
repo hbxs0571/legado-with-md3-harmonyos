@@ -55,6 +55,7 @@ import {
 import { BgmImportResult, BgmPoolStore } from '../reader/cast/BgmPoolStore';
 import { BgmPoolTransfer, BgmTransferSummary } from '../reader/cast/BgmPoolTransfer';
 import { BgmTrack } from '../data/BgmPoolRepository';
+import { Strings } from '../lib/Strings';
 
 /** CreateDocument 的建议文件名（上游 `BgmPoolViewModel.EXPORT_FILE_NAME`）。 */
 const EXPORT_FILE_NAME: string = 'bgm_pools.zip';
@@ -848,7 +849,7 @@ export class BgmPoolViewModel {
           break;
         }
         if (track.missing) {
-          this.emit(bgmPoolEffectShowToast('音频文件已丢失'));
+          this.emit(bgmPoolEffectShowToast(Strings.get('cast_bgm_missing_file')));
           break;
         }
         this.emit(bgmPoolEffectPlay(track.id, track.path, track.volume));
@@ -901,7 +902,7 @@ export class BgmPoolViewModel {
             summary = await BgmPoolTransfer.importFromPath(context, path);
           } catch (error) {
             console.error(`导入音乐包失败：${(error as Error).message}`);
-            this.emit(bgmPoolEffectShowToast('这个文件不是本软件导出的音乐包'));
+            this.emit(bgmPoolEffectShowToast(Strings.get('cast_bgm_import_package_invalid')));
             return;
           }
           if (summary === undefined) {
@@ -929,7 +930,7 @@ export class BgmPoolViewModel {
         this.enqueue(async (): Promise<void> => {
           try {
             await BgmPoolTransfer.exportToPath(this.context(), path);
-            this.emit(bgmPoolEffectShowToast('音乐包已导出'));
+            this.emit(bgmPoolEffectShowToast(Strings.get('cast_bgm_export_done')));
           } catch (error) {
             console.error(`导出音乐包失败：${(error as Error).message}`);
             this.emit(bgmPoolEffectShowToast('导出失败'));

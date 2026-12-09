@@ -45,6 +45,7 @@ import {
   bookSourceEditSheetHelp, bookSourceEditSheetLog, bookSourceEditSheetVariable,
   bookSourceEditTabTitle, emptyBookSourceEditUiState, variableEditorUiState
 } from '../domain/contract/BookSourceEditContract';
+import { Strings } from '../lib/Strings';
 
 /** 一个字段槽：`path` 是草稿 JSON 里的点分路径，`label` 是界面标题。 */
 interface BookSourceEditFieldSpec {
@@ -907,7 +908,7 @@ export class BookSourceEditViewModel {
     const fallback: string = '源变量可在js中通过source.getVariable()获取';
     const comment: string = source.variableComment === undefined || source.variableComment === null
       || source.variableComment.length === 0 ? fallback : source.variableComment + '\n' + fallback;
-    const editor = variableEditorUiState('设置源变量', sourceUrl, value, comment);
+    const editor = variableEditorUiState(Strings.get('set_source_variable'), sourceUrl, value, comment);
     this.mutate((state: BookSourceEditUiStateModel): void => {
       state.activeSheet = bookSourceEditSheetVariable(editor);
     });
@@ -956,7 +957,7 @@ export class BookSourceEditViewModel {
         error instanceof Error ? error.message : String(error)));
       return;
     }
-    this.emit(bookSourceEditEffectShowMessage('成功'));
+    this.emit(bookSourceEditEffectShowMessage(Strings.get('success')));
   }
 
   /** 上游 `showHelp()`（`:282-292`）：读随包 md 帮助后开 Markdown 面板。 */

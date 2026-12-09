@@ -1,4 +1,5 @@
 import { CastGroupRow } from '../../reader/cast/CastPoolModels';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 池树列表的文案包，对应上游 `ui/book/readaloud/cast/CastPoolWidgets.kt` 里的
@@ -37,37 +38,51 @@ export interface CastPoolWording {
   hasMembers: boolean;
 }
 
-/** 上游 `VoicePoolWording`，中文串取自 `values-zh-rCN/strings.xml`。 */
-export const VOICE_POOL_WORDING: CastPoolWording = {
-  searchPoolHint: '搜索声音池或分组',
-  searchMemberHint: '搜索音色',
-  addMember: '添加音色',
-  removeMember: '移出声音池',
-  noMembers: '池内还没有音色，点 + 添加。',
-  poolField: '声音池名称',
-  createPool: '新建声音池',
-  editPool: '编辑声音池',
-  deletePool: '删除声音池',
-  deletePoolConfirm: '删除「%1$s」？其音色成员关系将一并移除（音色本身保留）。',
-  pickerTitle: '添加音色',
-  hasMembers: true
-};
+/**
+ * 上游 `VoicePoolWording`，中文串取自 `values-zh-rCN/strings.xml`。
+ *
+ * 为什么是函数不是模块级常量：文案要取资源，而模块级常量在 import 期求值，
+ * 那一刻 `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get` 会抛
+ * 「AppContext 尚未初始化」——真机表现为启动即崩。上游两个 Wording 是 Composable 里
+ * 现构造的局部量，调用时才解析 `stringResource`，改成函数与上游时序一致。
+ *
+ * 当前全仓零引用（池树列表尚未接入），保留是因为它是上游 `CastPoolWidgets.kt`
+ * 文案包的对标物，接入时直接用，不在那时重新抄一遍。
+ */
+export function voicePoolWording(): CastPoolWording {
+  return {
+    searchPoolHint: Strings.get('cast_search_pool_hint'),
+    searchMemberHint: Strings.get('cast_search_voice_hint'),
+    addMember: Strings.get('cast_add_voice_to_pool'),
+    removeMember: Strings.get('cast_remove_from_pool'),
+    noMembers: Strings.get('cast_pool_no_members'),
+    poolField: '声音池名称',
+    createPool: Strings.get('cast_create_pool'),
+    editPool: Strings.get('cast_edit_pool'),
+    deletePool: Strings.get('cast_delete_pool'),
+    deletePoolConfirm: Strings.get('cast_delete_pool_confirm'),
+    pickerTitle: Strings.get('cast_add_voice_to_pool'),
+    hasMembers: true
+  };
+}
 
 /** 上游 `BgmPoolWording`。 */
-export const BGM_POOL_WORDING: CastPoolWording = {
-  searchPoolHint: '搜索音乐池或分组',
-  searchMemberHint: '搜索配乐',
-  addMember: '添加配乐',
-  removeMember: '移出音乐池',
-  noMembers: '池内还没有配乐，点 + 添加。',
-  poolField: '音乐池名称',
-  createPool: '新建背景音乐池',
-  editPool: '编辑背景音乐池',
-  deletePool: '删除背景音乐池',
-  deletePoolConfirm: '删除「%1$s」？池内配乐会留在配乐库里。',
-  pickerTitle: '添加配乐',
-  hasMembers: true
-};
+export function bgmPoolWording(): CastPoolWording {
+  return {
+    searchPoolHint: Strings.get('cast_search_bgm_pool_hint'),
+    searchMemberHint: Strings.get('cast_search_track_hint'),
+    addMember: Strings.get('cast_add_track_to_pool'),
+    removeMember: Strings.get('cast_remove_from_bgm_pool'),
+    noMembers: Strings.get('cast_bgm_pool_no_members'),
+    poolField: '音乐池名称',
+    createPool: Strings.get('cast_create_bgm_pool'),
+    editPool: Strings.get('cast_edit_bgm_pool'),
+    deletePool: Strings.get('cast_delete_bgm_pool'),
+    deletePoolConfirm: '删除「%1$s」？池内配乐会留在配乐库里。',
+    pickerTitle: Strings.get('cast_add_track_to_pool'),
+    hasMembers: true
+  };
+}
 
 /** 上游 `INDENT`：全角空格，半角在 Text 里会被压缩成看不出的缩进。 */
 const INDENT: string = '　';

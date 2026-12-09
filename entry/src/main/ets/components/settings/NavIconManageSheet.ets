@@ -20,8 +20,9 @@ import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { UiMenuPanel, UiMenuItem } from '../UiMenu';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_4, SPACE_8, RADIUS_INNER } from '../UiTokens';
-import { NavIconLibrary, NAV_ICON_SLOT_INFOS, NavIconSlotInfo } from '../../data/NavIconLibrary';
+import { NavIconLibrary, navIconSlotInfos, NavIconSlotInfo } from '../../data/NavIconLibrary';
 import { picker } from '@kit.CoreFileKit';
+import { Strings } from '../../lib/Strings';
 
 /** 槽位方块边长，对齐上游 `NavigationIconSlot` 的 `size(40.dp)`。 */
 const SLOT_SIZE: number = 40;
@@ -130,8 +131,8 @@ export struct NavIconManageSheet {
   private slotMenuItems(slot: string): UiMenuItem[] {
     const items: UiMenuItem[] = [];
     // 上游 `RoundDropdownMenu` 两项：更换图片（theme_config_replace_nav_icon）、清除（delete）。
-    const replace: UiMenuItem = { key: 'replace', title: '更换图片' };
-    const clear: UiMenuItem = { key: 'clear', title: '清除' };
+    const replace: UiMenuItem = { key: 'replace', title: Strings.get('theme_config_replace_nav_icon') };
+    const clear: UiMenuItem = { key: 'clear', title: Strings.get('clear') };
     items.push(replace);
     items.push(clear);
     return items;
@@ -231,7 +232,7 @@ export struct NavIconManageSheet {
       .width('100%')
       .padding({ left: SPACE_12, right: SPACE_12 })
 
-      ForEach(NAV_ICON_SLOT_INFOS, (info: NavIconSlotInfo) => {
+      ForEach(navIconSlotInfos(), (info: NavIconSlotInfo) => {
         this.DestinationRow(info)
       }, (info: NavIconSlotInfo) => info.slot)
     }

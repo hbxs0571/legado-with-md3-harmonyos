@@ -17,6 +17,7 @@
 import { AppGlyph } from '../AppGlyph';
 import { BODY_LARGE } from '../typography/TypographyTokens';
 import { SPACE_4 } from '../UiTokens';
+import { Strings } from '../../lib/Strings';
 
 @Component
 export struct SearchBar {
@@ -26,10 +27,10 @@ export struct SearchBar {
 
   /** 受控文本。外部改它（例如「用历史词再搜一次」）会同步进输入框。 */
   @Prop @Watch('onExternalQueryChanged') query: string = '';
-  @Prop placeholder: string = '搜索书名、作者';
+  @Prop placeholder: string = Strings.get('search_book_key');
   /** 右侧是否显示清除按钮；上游是 `if (queryInput.isNotEmpty()) SmallPlainButton(Close)`。 */
   @Prop showClear: boolean = false;
-  @Prop clearLabel: string = '清除';
+  @Prop clearLabel: string = Strings.get('clear');
   /** 进入页面即聚焦并弹键盘（上游 `autoFocus = true`）。 */
   @Prop autoFocus: boolean = false;
   /**

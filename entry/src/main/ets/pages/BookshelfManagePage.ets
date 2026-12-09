@@ -50,6 +50,7 @@ import {
   manageIntent
 } from '../data/BookshelfManageState';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const MANAGE_MENU_WIDTH: number = 260;
@@ -816,15 +817,15 @@ export struct BookshelfManagePage {
       return '下载中';
     }
     if (state === 'paused') {
-      return '已暂停';
+      return Strings.get('download_paused');
     }
     if (state === 'done') {
-      return '已下载';
+      return Strings.get('a11y_downloaded');
     }
     if (state === 'failed') {
       return '失败';
     }
-    return '未下载';
+    return Strings.get('a11y_not_downloaded');
   }
 
   /** 已经被队列挡下（暂停）或跑到一半时，图标换成停止。 */
@@ -1153,7 +1154,7 @@ export struct BookshelfManagePage {
   @Builder
   private ExportFolderPickerContent() {
     Column() {
-      Text('导出文件夹').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('export_folder')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').margin({ bottom: 16 })
       Row() {
         Column() {
@@ -1438,7 +1439,7 @@ export struct BookshelfManagePage {
     }
     const scopeSpec = this.customScopeInput.trim();
     if (!this.isValidScopeSpec(scopeSpec)) {
-      this.customScopeError = '请输入正确的范围';
+      this.customScopeError = Strings.get('error_scope_input');
       return;
     }
     this.customScopeError = '';
@@ -1715,7 +1716,7 @@ export struct BookshelfManagePage {
       { key: 'download_all', title: '下载全部' },
       { key: 'export_all', title: '导出全部' },
       { key: 'divider', title: '', divider: true },
-      { key: 'log', title: '日志' }
+      { key: 'log', title: Strings.get('log') }
     ];
   }
 
@@ -1746,13 +1747,13 @@ export struct BookshelfManagePage {
    */
   private selectionMenuItems(): UiMenuItem[] {
     return [
-      { key: 'select_all', title: '全选' },
+      { key: 'select_all', title: Strings.get('select_all') },
       { key: 'invert', title: '反选' },
       { key: 'download_selected', title: '缓存选中' },
-      { key: 'batch_change_source', title: '批量换源' },
-      { key: 'move_group', title: '移入分组' },
+      { key: 'batch_change_source', title: Strings.get('change_source_batch') },
+      { key: 'move_group', title: Strings.get('move_to_group') },
       { key: 'export_selected', title: '导出选中' },
-      { key: 'clear_cache', title: '清除缓存' },
+      { key: 'clear_cache', title: Strings.get('clear_translation_cache') },
       { key: 'delete', title: '删除' }
     ];
   }
@@ -1877,7 +1878,7 @@ export struct BookshelfManagePage {
       // C-9：上游「更多」菜单 3 项 —— 换源 / 删除书籍 / 删除缓存。
       if (this.rowMenuKey === this.rowKey(book)) {
         Row() {
-          Text('换源').fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
+          Text(Strings.get('change_origin')).fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .onClick(() => {
               this.rowMenuKey = '';
@@ -1964,7 +1965,7 @@ export struct BookshelfManagePage {
   private ExportSettingsContent() {
     Column() {
       UiDropdown({
-        title: '导出格式',
+        title: Strings.get('export_type'),
         option: EXPORT_TYPES[this.exportSettings.exportType] ?? 'txt',
         options: EXPORT_TYPES,
         onSelect: (value: string) => {
@@ -1993,7 +1994,7 @@ export struct BookshelfManagePage {
           this.openExportInputDialog(true);
         })
       Row() {
-        Text('导出文件夹').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text(Strings.get('export_folder')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         Text(this.exportFolderPath.length > 0 ? this.exportFolderPath : '未选择')
           .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
@@ -2002,7 +2003,7 @@ export struct BookshelfManagePage {
         // D-9：先弹「导出文件夹」选择层（上游 FilePickerSheet），再起系统目录选择器。
         .onClick(() => { this.showExportFolderPicker = true; })
       Row() {
-        Text('导出文件名').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text(Strings.get('export_file_name')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         Text(this.exportSettings.bookExportFileName.length > 0
           ? this.exportSettings.bookExportFileName : '默认')
           .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary)
@@ -2031,7 +2032,7 @@ export struct BookshelfManagePage {
           });
         })
       Row() {
-        Text('自定义导出').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text(Strings.get('custom_export')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         UiSwitchControl({
           checked: this.exportSettings.enableCustomExport,
           interactive: false,
@@ -2125,7 +2126,7 @@ export struct BookshelfManagePage {
   @Builder
   private ExportInputDialogContent() {
     Column() {
-      Text(this.showCharsetDialog ? '设置字符集' : '导出文件名')
+      Text(this.showCharsetDialog ? '设置字符集' : Strings.get('export_file_name'))
         .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%')
       TextInput({
@@ -2150,7 +2151,7 @@ export struct BookshelfManagePage {
         Button('取消').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .fontColor(this.themeColorTextSecondary).backgroundColor(this.themeColorSurfaceSecondary)
           .onClick(() => this.closeExportInputDialog())
-        Button('确定').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
+        Button(Strings.get('dialog_confirm')).type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .fontColor('#101116').backgroundColor(this.themeColorAccent).margin({ left: 12 })
           .onClick(async () => { await this.confirmExportInput(); })
       }.width('100%').margin({ top: 24 })
@@ -2167,7 +2168,7 @@ export struct BookshelfManagePage {
   @Builder
   private CustomExportDialogContent() {
     Column() {
-      Text('选择待导出章节')
+      Text(Strings.get('select_section_export'))
         .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%')
       Row() {
@@ -2219,7 +2220,7 @@ export struct BookshelfManagePage {
         Button('取消').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .fontColor(this.themeColorTextSecondary).backgroundColor(this.themeColorSurfaceSecondary)
           .onClick(() => this.closeCustomExportDialog())
-        Button('确定').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
+        Button(Strings.get('dialog_confirm')).type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .fontColor('#101116').backgroundColor(this.themeColorAccent).margin({ left: 12 })
           .onClick(async () => { await this.confirmCustomExport(); })
       }.width('100%').margin({ top: 24 })
@@ -2290,7 +2291,7 @@ export struct BookshelfManagePage {
   private GroupSelectContent() {
     Column() {
       Row() {
-        Text('分组选择').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2').layoutWeight(1)
+        Text(Strings.get('group_select')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2').layoutWeight(1)
         // 上游 startAction = MediumTonalButton(Icons.Default.Add, group_add)。
         Row() {
           AppGlyph({ name: 'add', glyphSize: 20, tint: this.themeColorAccent })
@@ -2321,7 +2322,7 @@ export struct BookshelfManagePage {
               Text(name).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
                 .layoutWeight(1).margin({ left: 10 })
               // 每行「编辑」：上游 trailingAction = SmallPlainButton(Icons.Default.Edit, edit)。
-              Text('编辑').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).padding(6)
+              Text(Strings.get('edit')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).padding(6)
                 .onClick(() => {
                   const target = this.groups.find((group: BookGroup) => group.groupName === name);
                   if (target !== undefined) { this.openGroupEditor(target); }
@@ -2395,7 +2396,7 @@ export struct BookshelfManagePage {
   @Builder
   private ChangeSourceStatusContent() {
     Column() {
-      Text('批量换源').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('change_source_batch')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').margin({ bottom: 12 })
       if (this.uiState.isChangingSource) {
         Row() {
@@ -2431,7 +2432,7 @@ export struct BookshelfManagePage {
   @Builder
   private BatchDownloadConfirmContent() {
     Column() {
-      Text('提醒').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('draw')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').margin({ bottom: 12 })
       Text(`是否确认开始缓存？共 ${this.selectedBooks().length} 本。`)
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary).width('100%')
@@ -2461,7 +2462,7 @@ export struct BookshelfManagePage {
   @Builder
   private DownloadAllConfirmContent() {
     Column() {
-      Text('提醒').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('draw')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').margin({ bottom: 12 })
       Text(`是否确认开始缓存？共 ${this.filteredBooks().length} 本，将下载全部章节。`)
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary).width('100%')
@@ -2496,7 +2497,7 @@ export struct BookshelfManagePage {
           .width(40).height(40)
           .onClick(() => { this.groupFilterVisible = !this.groupFilterVisible; })
           // 上游取 BookSourceScreen.kt:916-985 分组筛选
-          .accessibilityText('按分组筛选')
+          .accessibilityText(Strings.get('a11y_group_filter'))
           .bindPopup(this.groupFilterVisible, {
             builder: this.GroupFilterMenu,
             placement: Placement.BottomRight,
@@ -2510,7 +2511,7 @@ export struct BookshelfManagePage {
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(40).height(40)
           .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
           .bindPopup(this.moreMenuVisible, {
             builder: this.MoreMenu,
             placement: Placement.BottomRight,
@@ -2526,7 +2527,7 @@ export struct BookshelfManagePage {
           TextInput({ text: this.searchKey, placeholder: '筛选书名/作者/书源/分组' })
             .layoutWeight(1).height(40).fontSize(TITLE_SMALL)
             .onChange((value: string) => this.searchKey = value)
-          Text('清除').fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
+          Text(Strings.get('clear')).fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
             .onClick(() => this.searchKey = '')
         }.width('100%').padding({ left: 16, right: 16 })
       }

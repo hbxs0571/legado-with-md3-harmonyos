@@ -51,6 +51,7 @@ import {
   regexCastRuleIntentToggleGroup, regexCastRuleIntentToggleSearch
 } from '../domain/contract/RegexCastRuleContract';
 import { RegexCastRuleViewModel } from '../viewmodel/RegexCastRuleViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 池子类别两项（上游 `regex_cast_pool_kind` 下拉，Screen 里硬编码，不走 state）。 */
 const POOL_KIND_ROLE: string = REGEX_CAST_POOL_ROLE;
@@ -255,7 +256,7 @@ export struct RegexCastRulePage {
   }
 
   private currentEffectLabel(): string {
-    return this.draft.voiceEffect.length > 0 ? this.draft.voiceEffect : '不变声';
+    return this.draft.voiceEffect.length > 0 ? this.draft.voiceEffect : Strings.get('regex_cast_effect_none');
   }
 
   private currentKindLabel(): string {
@@ -357,10 +358,10 @@ export struct RegexCastRulePage {
       return '';
     }
     if (dialog.errorResKey === 'regex_cast_group_duplicate') {
-      return '同一层已经有这个名字的分组';
+      return Strings.get('regex_cast_group_duplicate');
     }
     if (dialog.errorResKey === 'regex_cast_group_bad_name') {
-      return '分组名不能为空';
+      return Strings.get('regex_cast_group_bad_name');
     }
     return '';
   }
@@ -417,7 +418,7 @@ export struct RegexCastRulePage {
     }
     if (targetId === sourceId) {
       if (targetId.length === 0) {
-        return '松手：留在未分组 / 根层，只调整顺序';
+        return Strings.get('cast_pool_drag_stay_root');
       }
       return `松手：留在「${source}」内，只调整顺序`;
     }
@@ -479,14 +480,14 @@ export struct RegexCastRulePage {
         AppGlyph({ name: 'cloudDownload', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('导入正则角色')
+      .accessibilityText(Strings.get('regex_cast_import'))
       .onClick(() => { this.importRules(); });
 
       Stack() {
         AppGlyph({ name: 'uploadFile', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('导出正则角色')
+      .accessibilityText(Strings.get('regex_cast_export'))
       .onClick(() => { this.exportRules(); });
 
       Stack() {
@@ -500,7 +501,7 @@ export struct RegexCastRulePage {
         AppGlyph({ name: 'add', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('新建正则角色')
+      .accessibilityText(Strings.get('regex_cast_create'))
       .onClick(() => { this.dispatch(regexCastRuleIntentShowCreate()); });
     }
   }
@@ -698,7 +699,7 @@ export struct RegexCastRulePage {
 
   private fieldLabelOf(popupKey: string): string {
     if (popupKey === 'kind') {
-      return '声音池选择';
+      return Strings.get('regex_cast_pool_kind');
     }
     if (popupKey === 'pool') {
       return '声音池';
@@ -760,14 +761,14 @@ export struct RegexCastRulePage {
     Column({ space: 10 }) {
       // 两个开关排在输入栏之前：弹层内容会滚，开关压在末尾等于没了（上游同口径）。
       UiSwitch({
-        title: '使用正则匹配',
+        title: Strings.get('regex_cast_use_regex'),
         value: this.draft.useRegex,
         onChange: (value: boolean) => {
           this.patchDraft((draft: RegexCastRule): void => { draft.useRegex = value; });
         }
       })
       UiSwitch({
-        title: '激活规则',
+        title: Strings.get('regex_cast_enabled'),
         value: this.draft.enabled,
         onChange: (value: boolean) => {
           this.patchDraft((draft: RegexCastRule): void => { draft.enabled = value; });
@@ -775,7 +776,7 @@ export struct RegexCastRulePage {
       })
       DialogTextInput({
         initialText: this.draft.name,
-        placeholder: '角色名称',
+        placeholder: Strings.get('regex_cast_name'),
         maxLines: 1,
         onValueChange: (value: string) => {
           this.patchDraft((draft: RegexCastRule): void => { draft.name = value; });
@@ -783,7 +784,7 @@ export struct RegexCastRulePage {
       })
       DialogTextInput({
         initialText: this.draft.pattern,
-        placeholder: this.draft.useRegex ? '角色正则' : '匹配的文字',
+        placeholder: this.draft.useRegex ? '角色正则' : Strings.get('regex_cast_match_text'),
         maxLines: 1,
         onValueChange: (value: string) => {
           this.patchDraft((draft: RegexCastRule): void => { draft.pattern = value; });
@@ -907,7 +908,7 @@ export struct RegexCastRulePage {
   moveGroupContent() {
     Column() {
       Row() {
-        Text('顶层')
+        Text(Strings.get('cast_group_root'))
           .fontSize(BODY_LARGE)
           .fontColor(this.moveGroupIsRoot() ? this.themeColorAccent : this.themeColorTextPrimary)
           .width('100%')
@@ -939,10 +940,10 @@ export struct RegexCastRulePage {
     Column() {
       ThemeGroupColumn({ title: '正则角色导入/导出' }) {
         ThemeGroupItem({ first: true }) {
-          this.ioRow('cloudDownload', '导入正则角色', true)
+          this.ioRow('cloudDownload', Strings.get('regex_cast_import'), true)
         }
         ThemeGroupItem({}) {
-          this.ioRow('uploadFile', '导出正则角色', false)
+          this.ioRow('uploadFile', Strings.get('regex_cast_export'), false)
         }
       }
     }
@@ -1037,7 +1038,7 @@ export struct RegexCastRulePage {
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.uiState.dragSourceGroupId !== undefined && this.uiState.dragTargetGroupId === row.groupId) {
-        Text('松手放入')
+        Text(Strings.get('cast_group_drop_here'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .margin({ right: 8 })
       }
@@ -1059,15 +1060,15 @@ export struct RegexCastRulePage {
         .accessibilityText('更多')
         .bindMenu([
           {
-            value: '重命名分组',
+            value: Strings.get('cast_group_rename'),
             action: () => { this.dispatch(regexCastRuleIntentRenameGroup(row.groupId)); }
           },
           {
-            value: '新建子分组',
+            value: Strings.get('cast_subgroup_create'),
             action: () => { this.dispatch(regexCastRuleIntentCreateGroup(row.groupId)); }
           },
           {
-            value: '移动到…',
+            value: Strings.get('cast_group_move'),
             action: () => { this.dispatch(regexCastRuleIntentMoveGroup(row.groupId)); }
           },
           {
@@ -1169,7 +1170,7 @@ export struct RegexCastRulePage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         AppTopBar({
-          title: '正则角色管理',
+          title: Strings.get('regex_cast_rule'),
           hasNavigation: true,
           collapsed: true,
           navigationIcon: () => { this.navigationSlot(); },
@@ -1179,7 +1180,7 @@ export struct RegexCastRulePage {
         if (this.uiState.searchActive) {
           SearchBar({
             query: this.uiState.searchQuery,
-            placeholder: '筛选规则与分组',
+            placeholder: Strings.get('regex_cast_search_hint'),
             autoFocus: false,
             onQueryChange: (value: string) => { this.onSearchQuery(value); }
           })
@@ -1187,14 +1188,14 @@ export struct RegexCastRulePage {
             .padding({ left: 16, right: 16, top: 8, bottom: 8 })
         }
 
-        Text('正文命中指定文字时，换成别的音色念，或者不念改成放音效')
+        Text(Strings.get('regex_cast_rule_summary'))
           .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
           .width('100%')
           .padding({ left: 16, right: 16, top: 4, bottom: 4 })
 
         // 上游 `cast_pool_sort_hint`：搜索态下列表是拉平命中结果，拖动会打乱归属，提示一起隐藏。
         if (this.uiState.searchQuery.trim().length === 0) {
-          Text('长按行拖动排序：落在哪个分组的范围里就归入该组；拖到两个分组中间的缝隙就是和下面那个同级（即拖出上面的组）。松手前底部会写明这一把的去向。')
+          Text(Strings.get('cast_pool_sort_hint'))
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .width('100%')
             .padding({ left: 20, right: 20, top: 4, bottom: 4 })
@@ -1216,7 +1217,7 @@ export struct RegexCastRulePage {
         Stack({ alignContent: Alignment.BottomEnd }) {
           AppFab({
             icon: 'add',
-            fabAccessibilityText: '新建正则角色',
+            fabAccessibilityText: Strings.get('regex_cast_create'),
             onFabClick: () => { this.dispatch(regexCastRuleIntentShowCreate()); }
           })
         }
@@ -1231,7 +1232,7 @@ export struct RegexCastRulePage {
 
       // ===== 四个对话框（常驻组合 + show/data） =====
       AppAlertDialog({
-        title: '删除这条规则？',
+        title: Strings.get('regex_cast_delete_title'),
         text: `「${this.deleteTargetName()}」朗读时不再生效。`,
         confirmText: '删除',
         dismissText: '取消',
@@ -1274,7 +1275,7 @@ export struct RegexCastRulePage {
         .visibility(this.uiState.moveGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '删除这个分组？',
+        title: Strings.get('regex_cast_delete_group_title'),
         text: `「${this.groupNameOf(this.uiState.deleteGroupTarget !== undefined
           ? this.uiState.deleteGroupTarget : '')}」里的规则会回到上一层，规则本身不删。`,
         confirmText: '删除',

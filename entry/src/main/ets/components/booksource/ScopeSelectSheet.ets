@@ -18,6 +18,7 @@ import { SearchBar } from './SearchBar';
 import { SelectionItemCard } from './SelectionItemCard';
 import { BODY_MEDIUM, LABEL_LARGE, TITLE_SMALL } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 面板确认后回写的选择结果；对齐上游 `ScopeSelection`。 */
 export interface ScopeSelection {
@@ -163,12 +164,12 @@ export struct ScopeSelectSheet {
     Column() {
       // 标题栏：左「书源管理」，中标题，右「确认」（上游 startAction / title / endAction）。
       Row() {
-        Text('书源管理')
+        Text(Strings.get('book_source_manage'))
           .fontSize(LABEL_LARGE)
           .fontColor(this.themeColorAccent)
           .onClick(() => { this.onOpenSourceManage(); })
         Blank()
-        Text('选择书源分组')
+        Text(Strings.get('search_select_group'))
           .fontSize(TITLE_SMALL)
           .fontColor(this.themeColorTextPrimary)
         Blank()
@@ -182,7 +183,7 @@ export struct ScopeSelectSheet {
 
       SearchBar({
         query: this.filterText,
-        placeholder: '筛选',
+        placeholder: Strings.get('screen'),
         autoFocus: false,
         onQueryChange: (value: string) => { this.filterText = value; }
       })
@@ -190,7 +191,7 @@ export struct ScopeSelectSheet {
 
       // 「全部书源」项：上游 `SelectionItemCard(all_source, surface.copy(alpha = 0.6f), inSelectionMode = true)`。
       SelectionItemCard({
-        title: '全部书源',
+        title: Strings.get('all_source'),
         isSelected: this.draftIsAll,
         inSelectionMode: true,
         containerColor: this.themeColorSurface,
@@ -201,14 +202,14 @@ export struct ScopeSelectSheet {
       // 两页签：分组 / 书源。
       Row() {
         this.TabButton(0, '分组')
-        this.TabButton(1, '书源')
+        this.TabButton(1, Strings.get('book_source'))
       }
       .width('100%')
       .padding({ left: SPACE_16, right: SPACE_16 })
 
       if (this.activeTab === 0) {
         if (this.visibleGroups().length === 0) {
-          Text('没有内容哦')
+          Text(Strings.get('search_empty'))
             .fontSize(BODY_MEDIUM)
             .fontColor(this.themeColorTextTertiary)
             .width('100%')
@@ -234,7 +235,7 @@ export struct ScopeSelectSheet {
         }
       } else {
         if (this.visibleSources().length === 0) {
-          Text('没有内容哦')
+          Text(Strings.get('search_empty'))
             .fontSize(BODY_MEDIUM)
             .fontColor(this.themeColorTextTertiary)
             .width('100%')

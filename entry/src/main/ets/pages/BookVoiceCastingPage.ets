@@ -35,6 +35,7 @@ import { BookCastStore, CastEditBundle, CastVoiceCandidate } from '../reader/cas
 import { CastMarkers } from '../reader/cast/CastMarkers';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
+import { Strings } from '../lib/Strings';
 
 /**
  * 人物配音页（阅读菜单「配音表」/ 朗读设置「人物与角色配音」），对齐上游
@@ -374,7 +375,7 @@ export struct BookVoiceCastingPage {
   /** 上游 `voiceText` 四分支。 */
   private voiceTextOf(row: VoiceCastingRow): string {
     if (!row.hasBinding) {
-      return '尚未指定声音';
+      return Strings.get('voice_not_assigned');
     }
     const short = this.shortenVoiceName(row.voiceName);
     if (row.voiceAvailable) {
@@ -383,7 +384,7 @@ export struct BookVoiceCastingPage {
     if (short.length > 0) {
       return `${short}（不可用）`;
     }
-    return '已指定的声音不可用';
+    return Strings.get('voice_unavailable');
   }
 
   /** 上游副行：`voiceText` + 可选 `cast_table_row_count`。 */
@@ -531,7 +532,7 @@ export struct BookVoiceCastingPage {
     }
     if (row.kind === CastingSubjectKind.NARRATOR) {
       // 上游旁白候选项首项是「跟随朗读引擎（不单独指定音色）」，保存空串即删绑定。
-      const narratorOptions: CastOption[] = [{ key: '', title: '跟随朗读引擎（不单独指定音色）' }];
+      const narratorOptions: CastOption[] = [{ key: '', title: Strings.get('cast_narrator_voice_default') }];
       for (let index = 0; index < voiceOptions.length; index++) {
         const option = voiceOptions[index];
         if (option !== undefined) {
@@ -577,7 +578,7 @@ export struct BookVoiceCastingPage {
   }
 
   private currentEffectLabel(): string {
-    return this.editEffect.length > 0 ? this.editEffect : '不变声';
+    return this.editEffect.length > 0 ? this.editEffect : Strings.get('regex_cast_effect_none');
   }
 
   /** 上游：选中别的角色当模板时，把对方 name/pool/voiceId/voiceEffect 整套抄过来。 */
@@ -681,14 +682,14 @@ export struct BookVoiceCastingPage {
 
   private rowMenuItems(row: VoiceCastingRow): UiMenuItem[] {
     const items: UiMenuItem[] = [
-      { key: 'edit', title: '编辑' },
-      { key: 'avatar', title: '设置头像' },
-      { key: 'bubble', title: '设置气泡' }
+      { key: 'edit', title: Strings.get('edit') },
+      { key: 'avatar', title: Strings.get('character_avatar_source') },
+      { key: 'bubble', title: Strings.get('cast_bubble_menu') }
     ];
     if (row.bubbleRuleJson.length > 0) {
-      items.push({ key: 'clearBubble', title: '不设气泡' });
+      items.push({ key: 'clearBubble', title: Strings.get('cast_bubble_clear') });
     }
-    items.push({ key: 'delete', title: '删除角色' });
+    items.push({ key: 'delete', title: Strings.get('cast_delete_character') });
     return items;
   }
 
@@ -962,14 +963,14 @@ export struct BookVoiceCastingPage {
         AppGlyph({ name: 'recordVoiceOver', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('朗读引擎与音色')
+      .accessibilityText(Strings.get('read_aloud_engines_and_voices'))
       .onClick(() => this.onOpenEngine());
 
       Stack() {
         AppGlyph({ name: 'profileRefresh', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('刷新')
+      .accessibilityText(Strings.get('refresh'))
       .onClick(() => { this.dispatch(bookVoiceCastingIntentRefresh()); });
     }
   }
@@ -1229,7 +1230,7 @@ export struct BookVoiceCastingPage {
   avatarSheetContent() {
     Column({ space: SPACE_4 }) {
       if (this.avatarUrlMode) {
-        TextInput({ text: this.avatarUrlInput, placeholder: '图片链接' })
+        TextInput({ text: this.avatarUrlInput, placeholder: Strings.get('character_avatar_url') })
           .height(48).borderRadius(12)
           .backgroundColor(this.themeColorSurfaceTertiary)
           .fontColor(this.themeColorTextPrimary)
@@ -1240,7 +1241,7 @@ export struct BookVoiceCastingPage {
             .backgroundColor(this.themeColorSurfaceTertiary)
             .height(40).layoutWeight(1).borderRadius(20)
             .onClick(() => { this.avatarUrlMode = false; })
-          Button('确定')
+          Button(Strings.get('dialog_confirm'))
             .fontSize(LABEL_MEDIUM).fontColor('#FFFFFF')
             .backgroundColor(this.themeColorAccent)
             .height(40).layoutWeight(1).borderRadius(20)
@@ -1248,10 +1249,10 @@ export struct BookVoiceCastingPage {
         }
         .width('100%')
       } else {
-        this.avatarSourceRow('profileDownload', '选择图片', AVATAR_SOURCE_PICK);
-        this.avatarSourceRow('link', '图片链接', AVATAR_SOURCE_URL);
+        this.avatarSourceRow('profileDownload', Strings.get('select_image'), AVATAR_SOURCE_PICK);
+        this.avatarSourceRow('link', Strings.get('character_avatar_url'), AVATAR_SOURCE_URL);
         if (this.avatarHasCurrent) {
-          this.avatarSourceRow('edit', '编辑头像', AVATAR_SOURCE_EDIT);
+          this.avatarSourceRow('edit', Strings.get('character_avatar_edit'), AVATAR_SOURCE_EDIT);
         }
       }
     }
@@ -1326,7 +1327,7 @@ export struct BookVoiceCastingPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         AppTopBar({
-          title: '人物配音',
+          title: Strings.get('book_voice_casting'),
           hasNavigation: true,
           collapsed: true,
           navigationIcon: () => { this.navigationSlot(); },
@@ -1337,7 +1338,7 @@ export struct BookVoiceCastingPage {
         // （BookVoiceCastingScreen.kt:232-240），行距由列表统一给，卡片自己不加 margin。
         List({ space: SPACE_8 }) {
           ListItem() {
-            Text('为旁白和人物指定声音。用户指定的声音会保持锁定，并优先于自动分配。')
+            Text(Strings.get('book_voice_casting_summary'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%')
               .padding({ bottom: SPACE_8 })
@@ -1352,7 +1353,7 @@ export struct BookVoiceCastingPage {
           }, (row: VoiceCastingRow) => `special-${row.subjectId}`)
 
           ListItem() {
-            Text('人物')
+            Text(Strings.get('book_characters'))
               .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
               .width('100%')
               .padding({ top: SPACE_12, bottom: SPACE_4 })
@@ -1360,7 +1361,7 @@ export struct BookVoiceCastingPage {
 
           if (this.charactersOf(this.uiState.items).length === 0) {
             ListItem() {
-              Text('还没有人物档案')
+              Text(Strings.get('character_empty_hint'))
                 .fontSize(BODY_LARGE).fontColor(this.themeColorOnSurfaceVariant)
                 .width('100%').textAlign(TextAlign.Center)
                 .padding({ top: 24, bottom: 24 })
@@ -1400,7 +1401,7 @@ export struct BookVoiceCastingPage {
         : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
 
       AppAlertDialog({
-        title: '删除角色',
+        title: Strings.get('cast_delete_character'),
         text: `删除「${this.deleteTargetName}」及其全部分配？`,
         confirmText: '删除',
         dismissText: '取消',
@@ -1410,7 +1411,7 @@ export struct BookVoiceCastingPage {
         .visibility(this.deleteVisible ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '设置头像',
+        title: Strings.get('character_avatar_source'),
         confirmText: '关闭',
         dismissText: '',
         onConfirm: () => { this.avatarVisible = false; },
@@ -1420,8 +1421,8 @@ export struct BookVoiceCastingPage {
         .visibility(this.avatarVisible ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '裁剪头像',
-        confirmText: '确定',
+        title: Strings.get('character_avatar_crop'),
+        confirmText: Strings.get('dialog_confirm'),
         dismissText: '取消',
         onConfirm: () => { this.confirmCrop(); },
         onDismiss: () => { this.cropVisible = false; },

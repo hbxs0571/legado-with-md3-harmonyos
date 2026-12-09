@@ -43,6 +43,7 @@ import {
 } from '../../data/BookKnowledgeRepository';
 import { CharacterAvatarCrop, CharacterAvatarStore } from '../../data/CharacterAvatarStore';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /** 头像直径（上游 `Box(size = 72.dp)`）。 */
 const HEADER_AVATAR_SIZE: number = 72;
@@ -157,7 +158,7 @@ export struct CharacterDetailPage {
     appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, this.characterId)
       .then((profile: BookCharacterProfile | undefined) => {
         if (profile === undefined) {
-          this.toast('加载人物失败');
+          this.toast(Strings.get('character_load_failed'));
           this.patchLoading(false);
           return;
         }
@@ -180,7 +181,7 @@ export struct CharacterDetailPage {
                 [event.chapterTitle, event.eventTimeText]);
               return {
                 id: event.id,
-                title: title.length > 0 ? title : '事记',
+                title: title.length > 0 ? title : Strings.get('character_events'),
                 content: event.content
               };
             });
@@ -213,7 +214,7 @@ export struct CharacterDetailPage {
           });
       })
       .catch(() => {
-        this.toast('加载人物失败');
+        this.toast(Strings.get('character_load_failed'));
         this.patchLoading(false);
       });
   }
@@ -296,7 +297,7 @@ export struct CharacterDetailPage {
     const state: CharacterDetailUiState = this.uiState;
     const name: string = state.name.trim();
     if (name.length === 0) {
-      this.toast('人物名称不能为空');
+      this.toast(Strings.get('character_name_empty'));
       return;
     }
     const now: number = Date.now();
@@ -329,13 +330,13 @@ export struct CharacterDetailPage {
         done.isSaving = false;
         done.characterId = profile.id;
         this.uiState = done;
-        this.toast('已保存人物档案');
+        this.toast(Strings.get('character_saved'));
       })
       .catch(() => {
         const failed: CharacterDetailUiState = this.copyState();
         failed.isSaving = false;
         this.uiState = failed;
-        this.toast('保存人物失败');
+        this.toast(Strings.get('character_save_failed'));
       });
   }
 
@@ -377,7 +378,7 @@ export struct CharacterDetailPage {
         done.characterId = profile.id;
         this.uiState = done;
       })
-      .catch(() => { this.toast('保存人物失败'); });
+      .catch(() => { this.toast(Strings.get('character_save_failed')); });
   }
 
   /** 上游 `delete(Delete)`：删档案 → 按两个 Checkbox 连带处理 → `NavigateBack`。 */
@@ -401,7 +402,7 @@ export struct CharacterDetailPage {
         CharacterAvatarStore.delete(context, avatarUri);
         this.onBack();
       })
-      .catch(() => { this.toast('删除失败'); });
+      .catch(() => { this.toast(Strings.get('delete_failed')); });
   }
 
   /** 打开档案框：把当前 state 灌进六个本地态（上游 `remember(state.xxx)`）。 */
@@ -616,7 +617,7 @@ export struct CharacterDetailPage {
         .width('100%')
         .alignItems(VerticalAlign.Center)
 
-        Text(this.uiState.aliasesText.length > 0 ? this.uiState.aliasesText : '无别名')
+        Text(this.uiState.aliasesText.length > 0 ? this.uiState.aliasesText : Strings.get('character_no_aliases'))
           .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%').textAlign(TextAlign.Start)
@@ -731,7 +732,7 @@ export struct CharacterDetailPage {
   @Builder
   voiceGenderDropdown() {
     Column({ space: SPACE_4 }) {
-      Text('声音性别').fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+      Text(Strings.get('character_voice_gender')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%').textAlign(TextAlign.Start)
       Row() {
         Text(this.voiceGenderLabel(this.dialogVoiceGender))
@@ -850,12 +851,12 @@ export struct CharacterDetailPage {
   @Builder
   profileDialogContent() {
     Column({ space: SPACE_12 }) {
-      TextInput({ text: this.dialogName, placeholder: '人物名称' })
+      TextInput({ text: this.dialogName, placeholder: Strings.get('character_name') })
         .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
         .backgroundColor(this.themeColorSurfaceContainerLow)
         .fontColor(this.themeColorOnSurface)
         .onChange((value: string) => { this.dialogName = value; })
-      TextInput({ text: this.dialogAliases, placeholder: '别名' })
+      TextInput({ text: this.dialogAliases, placeholder: Strings.get('character_aliases') })
         .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
         .backgroundColor(this.themeColorSurfaceContainerLow)
         .fontColor(this.themeColorOnSurface)
@@ -875,7 +876,7 @@ export struct CharacterDetailPage {
         Checkbox()
           .select(this.deleteRelations)
           .onChange((checked: boolean) => { this.deleteRelations = checked; })
-        Text('同时删除关联关系').fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
+        Text(Strings.get('character_delete_relations')).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
           .layoutWeight(1).textAlign(TextAlign.Start)
       }
       .width('100%').alignItems(VerticalAlign.Center)
@@ -884,7 +885,7 @@ export struct CharacterDetailPage {
         Checkbox()
           .select(this.deleteEvents)
           .onChange((checked: boolean) => { this.deleteEvents = checked; })
-        Text('同时删除人物事件').fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
+        Text(Strings.get('character_delete_events')).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
           .layoutWeight(1).textAlign(TextAlign.Start)
       }
       .width('100%').alignItems(VerticalAlign.Center)
@@ -901,16 +902,16 @@ export struct CharacterDetailPage {
   avatarSheetDialog() {
     Column({ space: SPACE_4 }) {
       if (this.avatarSheetEditUrl) {
-        TextInput({ text: this.avatarUrlInput, placeholder: '图片链接' })
+        TextInput({ text: this.avatarUrlInput, placeholder: Strings.get('character_avatar_url') })
           .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
           .backgroundColor(this.themeColorSurfaceContainerLow)
           .fontColor(this.themeColorOnSurface)
           .onChange((value: string) => { this.avatarUrlInput = value; })
       } else {
-        this.avatarSourceRow('profileDownload', '选择图片', AVATAR_SOURCE_PICK)
-        this.avatarSourceRow('link', '图片链接', AVATAR_SOURCE_URL)
+        this.avatarSourceRow('profileDownload', Strings.get('select_image'), AVATAR_SOURCE_PICK)
+        this.avatarSourceRow('link', Strings.get('character_avatar_url'), AVATAR_SOURCE_URL)
         if (this.uiState.avatarUri.length > 0) {
-          this.avatarSourceRow('edit', '编辑头像', AVATAR_SOURCE_EDIT)
+          this.avatarSourceRow('edit', Strings.get('character_avatar_edit'), AVATAR_SOURCE_EDIT)
         }
       }
     }
@@ -983,7 +984,7 @@ export struct CharacterDetailPage {
     Stack() {
       Column() {
         AppTopBar({
-          title: '人物详情',
+          title: Strings.get('character_detail'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -1009,14 +1010,14 @@ export struct CharacterDetailPage {
               })
 
               KnowledgeEditFieldCard({
-                label: '性格',
+                label: Strings.get('character_personality'),
                 value: this.uiState.personality,
                 multiline: true,
                 onValueChange: (value: string) => this.setField('personality', value)
               })
 
               KnowledgeEditFieldCard({
-                label: '简介',
+                label: Strings.get('character_summary'),
                 value: this.uiState.summary,
                 multiline: true,
                 onValueChange: (value: string) => this.setField('summary', value)
@@ -1054,7 +1055,7 @@ export struct CharacterDetailPage {
       if (this.showProfileDialog) {
         Column() {
           AppAlertDialog({
-            title: '人物详情',
+            title: Strings.get('character_detail'),
             text: '',
             confirmText: '应用',
             dismissText: '取消',
@@ -1075,7 +1076,7 @@ export struct CharacterDetailPage {
         Column() {
           AppAlertDialog({
             title: '删除',
-            text: '删除此人物资料？除非在下方选择，否则会保留关联数据。',
+            text: Strings.get('character_delete_message'),
             confirmText: '删除',
             dismissText: '取消',
             onConfirm: () => {
@@ -1097,7 +1098,7 @@ export struct CharacterDetailPage {
       if (this.showAvatarSheet) {
         Column() {
           AppAlertDialog({
-            title: this.avatarSheetEditUrl ? '图片链接' : '设置头像',
+            title: this.avatarSheetEditUrl ? '图片链接' : Strings.get('character_avatar_source'),
             text: '',
             confirmText: this.avatarSheetEditUrl ? '确定' : '取消',
             dismissText: this.avatarSheetEditUrl ? '取消' : '',
@@ -1125,7 +1126,7 @@ export struct CharacterDetailPage {
       if (this.cropSourceUri.length > 0) {
         Column() {
           AppAlertDialog({
-            title: '裁剪头像',
+            title: Strings.get('character_avatar_crop'),
             text: '',
             confirmText: '应用',
             dismissText: '取消',

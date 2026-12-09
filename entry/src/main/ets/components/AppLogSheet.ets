@@ -21,6 +21,7 @@ import {
   LABEL_MEDIUM
 } from './typography/TypographyTokens';
 import { SPACE_4, SPACE_8, SPACE_16 } from './UiTokens';
+import { Strings } from '../lib/Strings';
 
 /** 清空按钮尺寸：上游 `MediumTonalButton` 无文字时是 40×40（SeriesIconButton.kt `MediumSeriesIconButtonSize`）。 */
 const CLEAR_BUTTON_SIZE: number = 40;
@@ -125,7 +126,7 @@ export struct AppLogSheet {
   @Builder
   EmptyState() {
     Column() {
-      Text('暂无日志')
+      Text(Strings.get('no_logs'))
         .fontSize(LABEL_MEDIUM)
         .fontColor(this.themeColorTextTertiary)
     }
@@ -185,7 +186,7 @@ export struct AppLogSheet {
       Column() {
         // 标题行：上游 `AppModalBottomSheet(title = log, endAction = { MediumTonalButton(...) })`。
         Row() {
-          Text('日志')
+          Text(Strings.get('log'))
             .fontSize(BODY_MEDIUM)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorTextPrimary)

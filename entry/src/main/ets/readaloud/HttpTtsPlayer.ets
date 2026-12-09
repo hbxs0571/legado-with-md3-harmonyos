@@ -19,6 +19,7 @@ import {
   JsRuntime, SourceRuntimeStage, StageWebRuntimeRequest
 } from '@legado/sourceengine';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 批8：HTTP 朗读源的合成与播放（对齐上游 HttpTtsAudioSynthesizer + AVPlayer）。
@@ -937,7 +938,7 @@ export class HttpTtsPlayer {
       } else if (state === 'completed') {
         this.finishOne(generation, true, '');
       } else if (state === 'error') {
-        this.finishOne(generation, false, '播放失败');
+        this.finishOne(generation, false, Strings.get('cast_bgm_play_failed'));
       }
     });
     player.on('error', (): void => { this.finishOne(generation, false, '播放错误'); });
@@ -996,7 +997,7 @@ export class HttpTtsPlayer {
       } else if (state === 'completed') {
         this.finishOne(generation, true, '');
       } else if (state === 'error') {
-        this.finishOne(generation, false, '播放失败');
+        this.finishOne(generation, false, Strings.get('cast_bgm_play_failed'));
       }
     });
     player.on('error', (): void => { this.finishOne(generation, false, '播放错误'); });

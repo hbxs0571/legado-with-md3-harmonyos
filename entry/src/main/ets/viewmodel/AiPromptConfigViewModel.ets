@@ -11,7 +11,7 @@
  * 本地与上游的形态差异（都是平台差异，不是简化）：
  *   1. 上游 `state.activeDialog` 是密封接口，本地用 `kind` 判别字段承载（契约已定）；
  *   2. 上游 `nameResId`/`descResId` 由 `stringResource()` 在 Composable 里解析，本地没有
- *      资源 id 概念，8 条任务名与描述在元数据里直接写中文（与本仓其余 AI 页一致）；
+ *      资源 id 概念，元数据里存的是资源名，取值时走 `Strings.get`（详见 `PromptTaskMeta`）；
  *   3. 上游 `appCtx.getString(defaultPromptResId)`，本地走
  *      `appContext().resourceManager.getStringByNameSync(资源名)`——默认提示词是长段
  *      英文原文，只有放进 `resources/base/element/string.json` 才与
@@ -47,6 +47,7 @@ import {
 import { DEFAULT_TEMPERATURE } from '../domain/model/TranslationConstants';
 import { appContext, hasAppContext } from '../di/AppContext';
 import { AppLog } from '../lib/AppLog';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `R.string.ai_config_saved_success`（`values-zh-rCN`：配置已保存）。 */
 const SAVED_TEXT: string = '配置已保存';
@@ -60,70 +61,75 @@ const RESTORED_ALL_TEXT: string = '所有提示词已恢复为默认值';
 /**
  * 上游 `private data class TaskPromptMeta`。
  *
- * `defaultPromptResName` 是本地资源名（`string.json` 的 `name`），
- * 对应上游的 `defaultPromptResId`。
+ * 四个字段都是**资源名**（`string.json` 的 `name`），对应上游的四个 `*ResId`：
+ * 上游存 `R.string.x` 编译期常量，本地存字符串名，取用时才走 `Strings.get`。
+ *
+ * 为什么存名字而不是存取好的文案：这份表是模块级 `const`，模块 import 时就会求值，
+ * 那一刻 `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），
+ * 直接 `Strings.get` 会抛「AppContext 尚未初始化」——真机上表现为启动即崩。
+ * 存名字则 import 期只做字符串赋值，取值推迟到 `load()` 等方法里，与上游时序一致。
  */
 interface PromptTaskMeta {
   taskType: string;
-  name: string;
-  description: string;
+  nameResName: string;
+  descResName: string;
   defaultPromptResName: string;
 }
 
 /**
  * 上游 `taskPromptMetas`：**8 条，顺序即页面顺序**。
  *
- * 任务名与描述逐字取 `values-zh-rCN/strings.xml` 的 `ai_prompt_task_*` 与
+ * 任务名与描述取 `values-zh-rCN/strings.xml` 的 `ai_prompt_task_*` 与
  * `ai_prompt_task_*_desc`；默认提示词取 `values/strings.xml` 的 `ai_prompt_default_*`，
  * 本地放在 `resources/base/element/string.json`。
  */
 const TASK_PROMPT_METAS: PromptTaskMeta[] = [
   {
     taskType: AI_TASK_CHAT,
-    name: '对话',
-    description: 'AI 对话的系统提示词',
+    nameResName: 'ai_prompt_task_chat',
+    descResName: 'ai_prompt_task_chat_desc',
     defaultPromptResName: 'ai_prompt_default_chat'
   },
   {
     taskType: AI_TASK_TRANSLATE_CHAPTER,
-    name: '翻译',
-    description: '章节翻译的系统提示词',
+    nameResName: 'ai_prompt_task_translate',
+    descResName: 'ai_prompt_task_translate_desc',
     defaultPromptResName: 'ai_prompt_default_translate'
   },
   {
     taskType: AI_TASK_SUMMARIZE_CHAPTER,
-    name: '章节梗概',
-    description: '章节摘要的系统提示词',
+    nameResName: 'ai_prompt_task_summary',
+    descResName: 'ai_prompt_task_summary_desc',
     defaultPromptResName: 'ai_prompt_default_summary'
   },
   {
     taskType: AI_TASK_CLEAN_SELECTION,
-    name: '文本净化',
-    description: '清除文本中意外噪声的系统提示词',
+    nameResName: 'ai_prompt_task_clean',
+    descResName: 'ai_prompt_task_clean_desc',
     defaultPromptResName: 'ai_prompt_default_clean'
   },
   {
     taskType: AI_TASK_TEXT_FACTORY,
-    name: '文本工厂',
-    description: '小说文本处理的系统提示词',
+    nameResName: 'ai_prompt_task_text_factory',
+    descResName: 'ai_prompt_task_text_factory_desc',
     defaultPromptResName: 'ai_prompt_default_text_factory'
   },
   {
     taskType: AI_TASK_ANALYZE_SPEECH,
-    name: '朗读分片分析',
-    description: '识别发言人、旁白、情感和稳定的朗读片段',
+    nameResName: 'ai_prompt_task_analyze_speech',
+    descResName: 'ai_prompt_task_analyze_speech_desc',
     defaultPromptResName: 'ai_prompt_default_analyze_speech'
   },
   {
     taskType: AI_TASK_IDENTIFY_CHARACTERS,
-    name: '人物识别',
-    description: '读取已下载章节并建议稳定的人物档案',
+    nameResName: 'ai_prompt_task_identify_characters',
+    descResName: 'ai_prompt_task_identify_characters_desc',
     defaultPromptResName: 'ai_prompt_default_identify_characters'
   },
   {
     taskType: AI_TASK_BOOKSHELF_AUTO_GROUP,
-    name: '书架自动分组',
-    description: '根据公开书架信息生成一致的分组方案',
+    nameResName: 'ai_prompt_task_bookshelf_auto_group',
+    descResName: 'ai_prompt_task_bookshelf_auto_group_desc',
     defaultPromptResName: 'ai_prompt_default_bookshelf_auto_group'
   }
 ];
@@ -248,8 +254,8 @@ export class AiPromptConfigViewModel {
       const config = await this.readPreset(meta.taskType);
       items.push({
         taskType: meta.taskType,
-        name: meta.name,
-        description: meta.description,
+        name: this.resolveText(meta.nameResName),
+        description: this.resolveText(meta.descResName),
         defaultPrompt: defaultPrompt,
         currentPrompt: config === undefined ? defaultPrompt : config.promptTemplate
       });
@@ -263,8 +269,26 @@ export class AiPromptConfigViewModel {
   }
 
   /**
-   * 上游 `resolveDefaultPrompt(meta) = appCtx.getString(meta.defaultPromptResId)`。
+   * 上游 `appCtx.getString(resId)`（`nameResId` / `descResId` 两个字段的取用）。
    *
+   * 与 `resolveDefaultPrompt` 同样把失败降级成空串：上游 resId 是编译期常量不会错，
+   * 本地资源名是字符串，写错了只有运行时才知道，不能让一条错名把整页卡在 loading。
+   */
+  private resolveText(resName: string): string {
+    if (!hasAppContext()) {
+      AppLog.put(`AI 提示词设置：应用上下文未就绪，读不到 ${resName}`);
+      return '';
+    }
+    try {
+      return Strings.get(resName);
+    } catch (error) {
+      AppLog.put(`AI 提示词设置：读取资源 ${resName} 失败`, error);
+      return '';
+    }
+  }
+
+  /**
+   * 上游 `resolveDefaultPrompt(meta) = appCtx.getString(meta.defaultPromptResId)`。
    * 取不到资源时返回空串并把原因记进日志，不让异常把整页卡在 loading
    * （上游此处不会失败：resId 是编译期常量；本地资源名是字符串，写错了只有运行时才知道）。
    */
@@ -365,6 +389,8 @@ export class AiPromptConfigViewModel {
     // 上游循环后无条件整表重建（不管成功失败），把每条 currentPrompt 换成默认值。
     this.state.items = rebuildItemsWithDefaults((meta: PromptTaskMeta): string => {
       return this.resolveDefaultPrompt(meta);
+    }, (resName: string): string => {
+      return this.resolveText(resName);
     });
     this.state.activeDialog = undefined;
     this.notifyState();
@@ -432,15 +458,21 @@ function replaceItemPrompt(items: AiPromptTaskItem[], taskType: string,
   return next;
 }
 
-/** 上游 `restoreAllDefaults` 循环后的整表重建：8 条全部按元数据重新构造。 */
-function rebuildItemsWithDefaults(resolve: (meta: PromptTaskMeta) => string): AiPromptTaskItem[] {
+/**
+ * 上游 `restoreAllDefaults` 循环后的整表重建：8 条全部按元数据重新构造。
+ *
+ * 两个回调都要传：元数据只存资源名（见 `PromptTaskMeta` 的注释），
+ * 名字、描述与默认提示词都得在这一刻才取。
+ */
+function rebuildItemsWithDefaults(resolvePrompt: (meta: PromptTaskMeta) => string,
+  resolveText: (resName: string) => string): AiPromptTaskItem[] {
   const next: AiPromptTaskItem[] = [];
   for (const meta of TASK_PROMPT_METAS) {
-    const defaultPrompt = resolve(meta);
+    const defaultPrompt = resolvePrompt(meta);
     next.push({
       taskType: meta.taskType,
-      name: meta.name,
-      description: meta.description,
+      name: resolveText(meta.nameResName),
+      description: resolveText(meta.descResName),
       defaultPrompt: defaultPrompt,
       currentPrompt: defaultPrompt
     });

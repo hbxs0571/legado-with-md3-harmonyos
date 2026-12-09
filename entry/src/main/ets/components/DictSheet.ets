@@ -35,6 +35,7 @@ import {
   BODY_MEDIUM, BODY_SMALL, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM
 } from './typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 加载态占位高度，对齐上游 `height(200.dp)`。 */
 const DICT_LOADING_HEIGHT: number = 200;
@@ -272,13 +273,13 @@ export struct DictSheet {
   /** 空态文案，对齐上游 `DictSheet.kt:209-217`。 */
   private emptyMessageFor(reason: DictEmptyReason): string {
     if (reason === 'blank_word') {
-      return '输入不能为空';
+      return Strings.get('cannot_empty');
     }
     if (reason === 'no_rules') {
-      return '内容为空';
+      return Strings.get('empty');
     }
     if (reason === 'no_result') {
-      return '没有内容哦';
+      return Strings.get('search_empty');
     }
     return '';
   }
@@ -333,7 +334,7 @@ export struct DictSheet {
   @Builder
   private titleRow() {
     Row() {
-      Text(this.query.length > 0 ? this.query : '字典')
+      Text(this.query.length > 0 ? this.query : Strings.get('dict'))
         .fontSize(TITLE_MEDIUM)
         .fontColor(this.themeColorTextPrimary)
         .maxLines(1)
@@ -342,7 +343,7 @@ export struct DictSheet {
       // 上游 endAction = MediumTonalButton(icon = OpenInBrowser, contentDescription = 网页)。
       Row() {
         AppGlyph({ name: 'web', glyphSize: 20, tint: this.themeColorTextSecondary })
-        Text('网页')
+        Text(Strings.get('source_tab_web_view'))
           .fontSize(LABEL_MEDIUM)
           .fontColor(this.canOpenWeb() ? this.themeColorAccent : this.themeColorTextTertiary)
           .margin({ left: 6 })
@@ -352,7 +353,7 @@ export struct DictSheet {
       .onClick(() => {
         this.openSelectedRuleInWebView();
       })
-      .accessibilityText('网页')
+      .accessibilityText(Strings.get('source_tab_web_view'))
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 12, bottom: 8 })

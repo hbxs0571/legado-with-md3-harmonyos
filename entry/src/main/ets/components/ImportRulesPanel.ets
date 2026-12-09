@@ -23,6 +23,7 @@ import { ImportCandidate, ImportRulesIntent, ImportRulesUiState, importRulesInte
   importRulesIntentConfirm, importRulesIntentToggle, importRulesIntentToggleAll,
   importRulesSelectedCount, importRulesIsSelectAll } from '../domain/contract/ImportRulesContract';
 import { BODY_MEDIUM, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct ImportRulesPanel {
@@ -77,7 +78,7 @@ export struct ImportRulesPanel {
         Text(this.state.errorMessage)
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
           .margin({ top: 12 }).maxLines(6).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text('确定')
+        Text(Strings.get('dialog_confirm'))
           .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).margin({ top: 20 })
           .padding({ left: 20, right: 20, top: 8, bottom: 8 })
           .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(16)
@@ -114,7 +115,7 @@ export struct ImportRulesPanel {
 
       // 起始动作：全选 / 取消全选（上游 `startAction`）。
       Row() {
-        Text(this.allSelected() ? '全不选' : '全选')
+        Text(this.allSelected() ? '全不选' : Strings.get('select_all'))
           .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
           .onClick(() => { this.onIntent(importRulesIntentToggleAll()); })
       }
@@ -140,7 +141,7 @@ export struct ImportRulesPanel {
                 }
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
               // 上游 `ImportItemRow` 的状态字：「新增 / 已有」。
-              Text(item.exists ? '已有' : '新增')
+              Text(item.exists ? '已有' : Strings.get('import_status_new'))
                 .fontSize(LABEL_MEDIUM)
                 .fontColor(item.exists ? this.themeColorTextTertiary : this.themeColorAccent)
             }

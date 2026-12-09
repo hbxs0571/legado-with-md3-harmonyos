@@ -2,6 +2,7 @@ import { ReaderMarkingEffect } from '../model/ReaderMarking';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { AppGlyph } from '../components/AppGlyph';
 import { BODY_SMALL, LABEL_MEDIUM, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /**
  * 划词菜单「行内快速标记」卡片。
@@ -335,7 +336,7 @@ export struct ReaderQuickMarkPanel {
       }
 
       // 备注框：上游 `heightIn(min = 88.dp)`，高度内容驱动而非定高。
-      TextArea({ placeholder: '输入备注…', text: this.quickNote })
+      TextArea({ placeholder: Strings.get('bookmark_mark_note_hint'), text: this.quickNote })
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
         .placeholderColor(this.themeColorTextTertiary)
         .backgroundColor(this.themeColorSurfaceTertiary)
@@ -354,7 +355,7 @@ export struct ReaderQuickMarkPanel {
       if (this.existingMarking) {
         Row({ space: 6 }) {
           AppGlyph({ name: 'delete', glyphSize: 16, tint: this.themeColorError })
-          Text('删除笔记').fontSize(BODY_SMALL).fontColor(this.themeColorError)
+          Text(Strings.get('bookmark_mark_delete_note')).fontSize(BODY_SMALL).fontColor(this.themeColorError)
         }
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
         .borderRadius(20)

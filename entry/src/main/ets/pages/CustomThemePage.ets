@@ -36,6 +36,7 @@ import {
 import { CustomThemeViewModel } from '../viewmodel/CustomThemeViewModel';
 import { appContainer } from '../di/AppContainer';
 import { BODY_SMALL, LABEL_LARGE, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const CUSTOM_THEME_MENU_WIDTH: number = 260;
@@ -262,7 +263,7 @@ export struct CustomThemePage {
             .border({ width: 1, color: this.themeColorTextTertiary })
         }
       } else {
-        Text('点击选择').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
+        Text(Strings.get('click_to_select')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
       }
       Image($r('app.media.reader_next')).width(16).height(16).fillColor(this.themeColorTextTertiary)
         .margin({ left: 4 })
@@ -274,7 +275,7 @@ export struct CustomThemePage {
   private ColorEditor() {
     Column() {
       Row() {
-        Text('选择颜色').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+        Text(Strings.get('select_color')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)
         Text('重置').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
           .onClick(() => { this.editingHex = ''; this.commitSlot(''); })
@@ -365,7 +366,7 @@ export struct CustomThemePage {
           Column() {
             Row() {
               Column() {
-                Text('使用色板生成颜色').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
+                Text(Strings.get('theme_manage_use_palette_colors')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
                 Text('关闭后由种子色自动生成整套配色').fontSize(BODY_SMALL)
                   .fontColor(this.themeColorTextTertiary).margin({ top: 3 })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -390,7 +391,7 @@ export struct CustomThemePage {
 
           if (this.uiState.enableDeepPersonalization) {
             // ② 深度个性化开：日/夜各 6 个色位，顺序对齐 `strings.xml:1729-1734`。
-            Text('白天').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
+            Text(Strings.get('day')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
               .alignSelf(ItemAlign.Start).padding({ left: 18, top: 20, bottom: 8 })
             Column() {
               ForEach([0, 1, 2, 3, 4, 5], (slot: number) => {

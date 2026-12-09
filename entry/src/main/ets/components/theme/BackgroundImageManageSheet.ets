@@ -25,6 +25,7 @@
 import { SPACE_12, SPACE_24, SPACE_4, SPACE_8 } from '../UiTokens';
 import { AppGlyph } from '../AppGlyph';
 import { LABEL_SMALL } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 上游 `BackgroundImageExtraOption`：背景图额外选项，Blur 与 Opacity 二选一。 */
 export interface BackgroundImageExtraOption {
@@ -224,7 +225,7 @@ export struct BackgroundImageManageSheet {
       Column() {
         // 两张图并排，横向间距 12（上游 `Row(spacedBy 12dp)`）。
         Row({ space: SPACE_12 }) {
-          this.BackgroundImageTile('白天', this.lightPath, false)
+          this.BackgroundImageTile(Strings.get('day'), this.lightPath, false)
           this.BackgroundImageTile('夜间', this.darkPath, true)
         }
         .width('100%')

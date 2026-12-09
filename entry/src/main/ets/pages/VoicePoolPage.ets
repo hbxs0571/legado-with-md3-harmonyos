@@ -41,6 +41,7 @@ import {
 } from '../domain/contract/MultiRoleRuleContract';
 import { MultiRoleRuleViewModel } from '../viewmodel/MultiRoleRuleViewModel';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 角色声音池页（多角色规则 → 声音池），对齐上游
@@ -294,7 +295,7 @@ export struct VoicePoolPage {
     const voice: ReadAloudVoice | undefined = await ReadAloudVoiceDao.getVoice(context, voiceId);
     if (voice === undefined) {
       // 照上游 strings.xml 的 cast_audition_failed
-      this.onToast('试听失败');
+      this.onToast(Strings.get('cast_audition_failed'));
       return;
     }
     this.onPreviewVoice(voice, this.previewTextValue);
@@ -443,7 +444,7 @@ export struct VoicePoolPage {
     }
     if (dialog.errorResKey === 'cast_pool_name_invalid') {
       // 照上游 strings.xml 的 cast_pool_name_invalid
-      return '名称为空或重复';
+      return Strings.get('cast_pool_name_invalid');
     }
     return '';
   }
@@ -455,7 +456,7 @@ export struct VoicePoolPage {
     }
     if (dialog.errorResKey === 'cast_group_name_invalid') {
       // 照上游 strings.xml 的 cast_group_name_invalid
-      return '名称为空、过长或与同级重名';
+      return Strings.get('cast_group_name_invalid');
     }
     return '';
   }
@@ -487,7 +488,7 @@ export struct VoicePoolPage {
     // 落点 undefined = 非法（拖进自己或自己的子树）
     if (targetId === undefined) {
       // 照上游 strings.xml 的 cast_pool_drag_invalid
-      return '落点无效：不能放进自己或自己的子组里';
+      return Strings.get('cast_pool_drag_invalid');
     }
     const source: string = this.groupNameOf(sourceId);
     if (targetId === sourceId) {
@@ -564,7 +565,7 @@ export struct VoicePoolPage {
         AppGlyph({ name: 'uploadFile', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('声音池导入/导出')
+      .accessibilityText(Strings.get('cast_pool_io'))
       .onClick(() => { this.ioSheetVisible = true; });
 
       Stack() {
@@ -598,7 +599,7 @@ export struct VoicePoolPage {
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.uiState.dragTargetGroupId === row.groupId) {
-        Text('松手放入')
+        Text(Strings.get('cast_group_drop_here'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .margin({ right: 8 })
       }
@@ -619,9 +620,9 @@ export struct VoicePoolPage {
         .width(36).height(36).borderRadius(18)
         .accessibilityText('更多')
         .bindMenu([
-          { value: '重命名分组', action: () => { this.dispatch(multiRoleRuleIntentAskRenameGroup(row.groupId)); } },
-          { value: '新建子分组', action: () => { this.dispatch(multiRoleRuleIntentShowCreateGroup(row.groupId)); } },
-          { value: '移动到…', action: () => { this.dispatch(multiRoleRuleIntentAskMoveGroup(row.groupId)); } },
+          { value: Strings.get('cast_group_rename'), action: () => { this.dispatch(multiRoleRuleIntentAskRenameGroup(row.groupId)); } },
+          { value: Strings.get('cast_subgroup_create'), action: () => { this.dispatch(multiRoleRuleIntentShowCreateGroup(row.groupId)); } },
+          { value: Strings.get('cast_group_move'), action: () => { this.dispatch(multiRoleRuleIntentAskMoveGroup(row.groupId)); } },
           { value: '删除分组', action: () => { this.dispatch(multiRoleRuleIntentAskDeleteGroup(row.groupId)); } }
         ])
       }
@@ -683,7 +684,7 @@ export struct VoicePoolPage {
             AppGlyph({ name: 'edit', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
           }
           .width(36).height(36).borderRadius(18)
-          .accessibilityText('编辑')
+          .accessibilityText(Strings.get('edit'))
           .onClick(() => {
             const pool = row.pool;
             if (pool !== undefined) {
@@ -724,7 +725,7 @@ export struct VoicePoolPage {
             Row() {
               SearchBar({
                 query: this.memberQueryOf(row.pool.id),
-                placeholder: '搜索音色',
+                placeholder: Strings.get('cast_search_voice_hint'),
                 autoFocus: false,
                 onQueryChange: (value: string) => {
                   const pool = row.pool;
@@ -742,7 +743,7 @@ export struct VoicePoolPage {
             }
             .width(40).height(40).borderRadius(20)
             .border({ width: 1.5, color: this.themeColorAccent })
-            .accessibilityText('添加音色')
+            .accessibilityText(Strings.get('cast_add_voice_to_pool'))
             .onClick(() => {
               const pool = row.pool;
               if (pool !== undefined) {
@@ -754,7 +755,7 @@ export struct VoicePoolPage {
           .padding({ left: 12, right: 12, top: 4, bottom: 4 })
 
           if (this.visibleMembers(row.pool.id).length === 0) {
-            Text('池内还没有音色，点 + 添加。')
+            Text(Strings.get('cast_pool_no_members'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
               .width('100%').textAlign(TextAlign.Center)
               .padding({ top: 8, bottom: 8 })
@@ -790,14 +791,14 @@ export struct VoicePoolPage {
                 AppGlyph({ name: 'playArrow', glyphSize: 20, tint: this.themeColorAccent })
               }
               .width(36).height(36).borderRadius(18)
-              .accessibilityText('试听')
+              .accessibilityText(Strings.get('cloud_tts_preview'))
               .onClick(() => { this.previewMember(member.voiceId); })
 
               Stack() {
                 AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
               }
               .width(36).height(36).borderRadius(18)
-              .accessibilityText('移出声音池')
+              .accessibilityText(Strings.get('cast_remove_from_pool'))
               .onClick(() => {
                 const pool = row.pool;
                 if (pool !== undefined) {
@@ -982,7 +983,7 @@ export struct VoicePoolPage {
   @Builder
   moveGroupContent() {
     Column() {
-      Text('顶层')
+      Text(Strings.get('cast_group_root'))
         .fontSize(BODY_LARGE)
         .fontColor(this.currentMoveParentIsRoot() ? this.themeColorAccent : this.themeColorTextPrimary)
         .width('100%')
@@ -1014,13 +1015,13 @@ export struct VoicePoolPage {
     Column() {
       SearchBar({
         query: this.uiState.pickerQuery,
-        placeholder: '搜索音色',
+        placeholder: Strings.get('cast_search_voice_hint'),
         autoFocus: false,
         onQueryChange: (value: string) => { this.dispatch(multiRoleRuleIntentUpdatePickerQuery(value)); }
       })
       Column() {
         if (this.uiState.pickerCandidates.length === 0) {
-          Text('无匹配项')
+          Text(Strings.get('cast_no_match'))
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .width('100%').textAlign(TextAlign.Center)
             .padding({ top: 8, bottom: 8 })
@@ -1079,12 +1080,12 @@ export struct VoicePoolPage {
       Text(this.ttsImportPoolNamesText())
         .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%')
-      Text('引擎包名')
+      Text(Strings.get('cast_import_tts_server_engine'))
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
         .width('100%')
       DialogTextInput({
         initialText: this.ttsEngineDraft,
-        placeholder: '引擎包名',
+        placeholder: Strings.get('cast_import_tts_server_engine'),
         maxLines: 1,
         onValueChange: (value: string) => {
           this.ttsEngineDraft = value;
@@ -1129,32 +1130,32 @@ export struct VoicePoolPage {
         + '没装这个引擎，导进来的音色不会发声，只能在列表里当占位。';
     }
     // 照上游 strings.xml 的 cast_import_tts_server_engine_hint
-    return '音色按这个引擎暴露的「显示名_编号」去匹配；没装这个引擎，导进来的音色不会发声，只能在列表里当占位。';
+    return Strings.get('cast_import_tts_server_engine_hint');
   }
 
   private ttsImportTitle(): string {
     const preview = this.ttsPreviewOf();
     if (preview !== undefined && preview.source === CastImportSource.MultiTts) {
-      return '导入 multitts 声音池';
+      return Strings.get('cast_import_multitts');
     }
-    return '导入 TTS Server 声音池';
+    return Strings.get('cast_import_tts_server');
   }
 
   @Builder
   ioSheetContent() {
     Column() {
-      ThemeGroupColumn({ title: '声音池导入/导出' }) {
+      ThemeGroupColumn({ title: Strings.get('cast_pool_io') }) {
         ThemeGroupItem({ first: true }) {
-          this.ioRow('cloudDownload', '导入 TTS Server 声音池', 'ttsServer')
+          this.ioRow('cloudDownload', Strings.get('cast_import_tts_server'), 'ttsServer')
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileDownload', '导入 multitts 声音池', 'multiTts')
+          this.ioRow('profileDownload', Strings.get('cast_import_multitts'), 'multiTts')
         }
         ThemeGroupItem({}) {
-          this.ioRow('folder', '导入声音池', 'pools')
+          this.ioRow('folder', Strings.get('cast_import_pools'), 'pools')
         }
         ThemeGroupItem({}) {
-          this.ioRow('profileSave', '导出声音池', 'export')
+          this.ioRow('profileSave', Strings.get('cast_export_pools'), 'export')
         }
       }
     }
@@ -1201,7 +1202,7 @@ export struct VoicePoolPage {
         if (this.uiState.searchActive) {
           SearchBar({
             query: this.uiState.searchQuery,
-            placeholder: '搜索声音池或分组',
+            placeholder: Strings.get('cast_search_pool_hint'),
             autoFocus: false,
             onQueryChange: (value: string) => { this.dispatch(multiRoleRuleIntentUpdateSearch(value)); }
           })
@@ -1210,7 +1211,7 @@ export struct VoicePoolPage {
         }
 
         if (this.uiState.searchQuery.trim().length === 0) {
-          Text('长按行拖动排序：落在哪个分组的范围里就归入该组；拖到两个分组中间的缝隙就是和下面那个同级（即拖出上面的组）。松手前底部会写明这一把的去向。')
+          Text(Strings.get('cast_pool_sort_hint'))
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .width('100%')
             .padding({ left: 20, right: 20, top: 4, bottom: 4 })
@@ -1232,7 +1233,7 @@ export struct VoicePoolPage {
         Stack({ alignContent: Alignment.BottomEnd }) {
           AppFab({
             icon: 'add',
-            fabAccessibilityText: '新建声音池',
+            fabAccessibilityText: Strings.get('cast_create_pool'),
             onFabClick: () => { this.dispatch(multiRoleRuleIntentShowCreateDialog()); }
           })
         }
@@ -1291,7 +1292,7 @@ export struct VoicePoolPage {
         .visibility(this.uiState.moveGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '删除声音池',
+        title: Strings.get('cast_delete_pool'),
         // 上游 cast_delete_pool_confirm
         text: this.uiState.deleteTarget !== undefined
           ? `删除「${this.deletePoolTargetName()}」？其音色成员关系将一并移除（音色本身保留）。` : '',
@@ -1323,7 +1324,7 @@ export struct VoicePoolPage {
         .visibility(this.uiState.deleteGroupTarget !== undefined ? Visibility.Visible : Visibility.None)
 
       AppAlertDialog({
-        title: '添加音色',
+        title: Strings.get('cast_add_voice_to_pool'),
         confirmText: '确认',
         dismissText: '取消',
         onConfirm: () => { this.dispatch(multiRoleRuleIntentSaveMemberPicker()); },

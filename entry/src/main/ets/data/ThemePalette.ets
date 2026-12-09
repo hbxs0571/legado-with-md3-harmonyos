@@ -1,4 +1,5 @@
 import { ThemeModeResolver } from './ThemeModeResolver';
+import { Strings } from '../lib/Strings';
 
 /**
  * 主题配色的本地色值表。
@@ -167,6 +168,9 @@ const DEFAULT_DARK: ThemePaletteColors = {
 export const THEME_PALETTES: ThemePaletteDefinition[] = [
   {
     index: 0,
+    // 名字取自上游 `values-zh-rCN/arrays.xml` 的 `themes_item`（不是 `strings.xml`），
+    // 所以这里保留中文字面量：14 个名字要一起迁才有意义，只迁两个会让同一份清单
+    // 一半走资源、一半走字面量。等 `arrays.xml` 整体迁进资源表时统一改。
     name: '动态取色',
     light: {
       primary: '#4C662B',
@@ -1025,6 +1029,9 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
   },
   {
     index: 13,
+    // 同 `THEME_PALETTES[0]`：上游这一项是 `themes_item` 数组里的「透明」字面量，
+    // 与 `read_aloud_bg_transparent` 同值但来源不同（那是朗读背景模式），
+    // 这里不能借那个键——借了以后改朗读文案会连带改掉配色名。
     name: '透明',
     light: {
       primary: '#000000',

@@ -27,6 +27,7 @@ import {
   buildIgnoreItems
 } from '../viewmodel/BackupConfigViewModel';
 import { BODY_MEDIUM_EMPHASIZED, BODY_SMALL, BODY_SMALL_EMPHASIZED, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 弹层高度上限占屏幕高度的比例：对齐上游 `AppModalBottomSheet.kt:134-137` 的 `containerHeight * 0.8f`。 */
 const SHEET_MAX_SCREEN_RATIO: number = 0.8;
@@ -338,13 +339,13 @@ export struct AppBackupSettingsPage {
 
   /** 账号行描述固定为 web_dav_account_d（strings.xml:805），账号值只在对话框内呈现。 */
   private webDavAuthDetail(): string {
-    return '输入你的 WebDav 账号';
+    return Strings.get('web_dav_account_d');
   }
 
   private describeSyncMode(mode: string): string {
     if (mode === 'local') { return '备份至本地'; }
     if (mode === 'webdav') { return '备份至网络'; }
-    return '备份至本地与网络';
+    return Strings.get('backup_to_local_and_network');
   }
 
   private syncModeLabel(value: string): string {
@@ -497,9 +498,9 @@ export struct AppBackupSettingsPage {
       // contentEndOffset（list.d.ts:1054 / :1090），水平 16 由 List 自身 padding 承担。
       List({ scroller: this.backupScroller }) {
         ListItem() {
-          ThemeGroupColumn({ title: 'WebDav 设置', surfaceFill: false }) {
+          ThemeGroupColumn({ title: Strings.get('web_dav_set'), surfaceFill: false }) {
             ThemeGroupItem({ first: true }) {
-              BackupInputRow({ cardSurface: true, title: 'WebDav 服务器地址', detail: '输入你的WebDav服务器地址',
+              BackupInputRow({ cardSurface: true, title: Strings.get('web_dav_url'), detail: Strings.get('web_dav_url_s'),
                 value: this.state.settings.url, defaultValue: '', editing: this.state.editingKey === 'url',
                 draft: this.state.inputDraft,
                 onBegin: () => this.beginEdit('url', this.state.settings.url),
@@ -507,11 +508,11 @@ export struct AppBackupSettingsPage {
                 onConfirm: (value: string) => this.commitEdit('url', value) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: 'WebDav 账号', detail: this.webDavAuthDetail(),
+              BackupActionRow({ cardSurface: true, title: Strings.get('web_dav_account'), detail: this.webDavAuthDetail(),
                 onSelect: () => this.send(BackupConfigIntentKind.OpenWebDavAuth) })
             }
             ThemeGroupItem() {
-              BackupInputRow({ cardSurface: true, title: '子文件夹', detail: '',
+              BackupInputRow({ cardSurface: true, title: Strings.get('sub_dir'), detail: '',
                 value: this.state.settings.dir.length > 0 ? this.state.settings.dir : 'legado',
                 defaultValue: 'legado', editing: this.state.editingKey === 'dir',
                 draft: this.state.inputDraft,
@@ -520,7 +521,7 @@ export struct AppBackupSettingsPage {
                 onConfirm: (value: string) => this.commitEdit('dir', value) })
             }
             ThemeGroupItem() {
-              BackupInputRow({ cardSurface: true, title: '设备名称', detail: '',
+              BackupInputRow({ cardSurface: true, title: Strings.get('webdav_device_name'), detail: '',
                 value: this.state.settings.deviceName, defaultValue: '', editing: this.state.editingKey === 'deviceName',
                 draft: this.state.inputDraft,
                 onBegin: () => this.beginEdit('deviceName', this.state.settings.deviceName),
@@ -528,32 +529,32 @@ export struct AppBackupSettingsPage {
                 onConfirm: (value: string) => this.commitEdit('deviceName', value) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: '测试 WebDav 配置', detail: '测试 WebDav 服务工作状态',
+              BackupActionRow({ cardSurface: true, title: Strings.get('test_sync_t'), detail: Strings.get('test_sync_d'),
                 onSelect: () => this.send(BackupConfigIntentKind.TestWebDav) })
             }
             ThemeGroupItem() {
-              BackupPreviewSwitchRow({ cardSurface: true, title: '同步阅读进度',
-                detail: '进入退出阅读界面时同步阅读进度',
+              BackupPreviewSwitchRow({ cardSurface: true, title: Strings.get('sync_book_progress_t'),
+                detail: Strings.get('sync_book_progress_s'),
                 checked: this.state.settings.syncBookProgress,
                 onChange: (value: boolean) => this.sendBool(BackupConfigIntentKind.SetSyncBookProgress, value) })
             }
             if (this.state.settings.syncBookProgress) {
               ThemeGroupItem() {
-                BackupPreviewSwitchRow({ cardSurface: true, title: '同步增强',
-                  detail: '重新进入页面（息屏、后台返回等）或者网络变为可用时同步云端进度',
+                BackupPreviewSwitchRow({ cardSurface: true, title: Strings.get('sync_book_progress_plus_t'),
+                  detail: Strings.get('sync_book_progress_plus_s'),
                   checked: this.state.settings.syncBookProgressPlus,
                   onChange: (value: boolean) => this.sendBool(BackupConfigIntentKind.SetSyncBookProgressPlus, value)
                 }).transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
               }
             }
             ThemeGroupItem() {
-              BackupPreviewSwitchRow({ cardSurface: true, title: '自动检查新备份',
-                detail: '打开软件时检查是否有新备份，有新备份时提示是否更新',
+              BackupPreviewSwitchRow({ cardSurface: true, title: Strings.get('auto_check_new_backup_t'),
+                detail: Strings.get('auto_check_new_backup_s'),
                 checked: this.state.settings.autoCheckNewBackup,
                 onChange: (value: boolean) => this.sendBool(BackupConfigIntentKind.SetAutoCheckNewBackup, value) })
             }
             ThemeGroupItem() {
-              UiDropdown({ cardSurface: true, title: '自动备份同步', detail: '选择自动备份时的同步行为',
+              UiDropdown({ cardSurface: true, title: Strings.get('backup_sync_mode'), detail: Strings.get('backup_sync_mode_summary'),
                 option: this.state.settings.backupSyncMode,
                 options: ['both', 'local', 'webdav'],
                 labelOf: (value: string) => this.syncModeLabel(value),
@@ -565,33 +566,33 @@ export struct AppBackupSettingsPage {
         ListItem() {
           ThemeGroupColumn({ title: '备份与恢复', surfaceFill: false }) {
             ThemeGroupItem({ first: true }) {
-              BackupActionRow({ cardSurface: true, title: '备份路径',
+              BackupActionRow({ cardSurface: true, title: Strings.get('backup_path'),
                 detail: this.state.settings.backupPath.trim().length === 0 ? '请选择备份路径' : this.state.settings.backupPath,
                 onSelect: () => this.send(BackupConfigIntentKind.SelectBackupDirectory) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: '备份', detail: '本地和 WebDav 一起备份',
+              BackupActionRow({ cardSurface: true, title: Strings.get('backup'), detail: Strings.get('backup_summary'),
                 onSelect: () => this.sendSheet(BackupConfigIntentKind.OpenSheet, BackupConfigSheet.BACKUP_OPTIONS) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: '恢复', detail: '选择从本地或网络恢复备份',
+              BackupActionRow({ cardSurface: true, title: '恢复', detail: Strings.get('restore_summary'),
                 onSelect: () => this.sendSheet(BackupConfigIntentKind.OpenSheet, BackupConfigSheet.RESTORE_OPTIONS) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: '恢复忽略列表', detail: '选择恢复忽略内容',
+              BackupActionRow({ cardSurface: true, title: Strings.get('restore_ignore'), detail: Strings.get('restore_ignore_summary'),
                 onSelect: () => this.openIgnoreSheet(BackupConfigSheet.IGNORE_RESTORE_ITEMS) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: '备份忽略列表', detail: '选择备份忽略内容',
+              BackupActionRow({ cardSurface: true, title: Strings.get('backup_ignore'), detail: Strings.get('backup_ignore_summary'),
                 onSelect: () => this.openIgnoreSheet(BackupConfigSheet.IGNORE_BACKUP_ITEMS) })
             }
             ThemeGroupItem() {
-              BackupActionRow({ cardSurface: true, title: '导入旧版数据', detail: '选择旧版备份文件夹',
+              BackupActionRow({ cardSurface: true, title: Strings.get('menu_import_old_version'), detail: Strings.get('import_old_summary'),
                 onSelect: () => this.send(BackupConfigIntentKind.RequestImportOldData) })
             }
             ThemeGroupItem() {
-              BackupPreviewSwitchRow({ cardSurface: true, title: '仅保留最新备份',
-                detail: '本地备份仅保留最新备份文件',
+              BackupPreviewSwitchRow({ cardSurface: true, title: Strings.get('only_latest_backup_t'),
+                detail: Strings.get('only_latest_backup_s'),
                 checked: this.state.settings.onlyLatestBackup,
                 onChange: (value: boolean) => this.sendBool(BackupConfigIntentKind.SetOnlyLatestBackup, value) })
             }
@@ -658,7 +659,7 @@ export struct AppBackupSettingsPage {
       if (this.state.activeSheet === BackupConfigSheet.CHOOSE_BACKUP_PATH) {
         Grid() {
           GridItem() {
-            BackupOptionCard({ icon: 'folder', title: '系统文件夹选择器',
+            BackupOptionCard({ icon: 'folder', title: Strings.get('sys_folder_picker'),
               onSelect: () => this.send(BackupConfigIntentKind.SelectBackupDirectory) })
           }
         }.columnsTemplate('1fr 1fr').columnsGap(12).rowsGap(12)
@@ -667,15 +668,15 @@ export struct AppBackupSettingsPage {
       } else if (this.state.activeSheet === BackupConfigSheet.BACKUP_OPTIONS) {
         Grid() {
           GridItem() {
-            BackupOptionCard({ icon: 'folder', title: '备份至本地',
+            BackupOptionCard({ icon: 'folder', title: Strings.get('backup_to_local'),
               onSelect: () => this.sendMode(BackupConfigIntentKind.RequestBackup, 'local') })
           }
           GridItem() {
-            BackupOptionCard({ icon: 'cloud', title: '备份至网络',
+            BackupOptionCard({ icon: 'cloud', title: Strings.get('backup_to_network'),
               onSelect: () => this.sendMode(BackupConfigIntentKind.RequestBackup, 'webdav') })
           }
           GridItem() {
-            BackupOptionCard({ icon: 'grid', title: '备份至本地与网络',
+            BackupOptionCard({ icon: 'grid', title: Strings.get('backup_to_local_and_network'),
               onSelect: () => this.sendMode(BackupConfigIntentKind.RequestBackup, 'both') })
           }
         }.columnsTemplate('1fr 1fr').columnsGap(12).rowsGap(12)
@@ -684,11 +685,11 @@ export struct AppBackupSettingsPage {
       } else if (this.state.activeSheet === BackupConfigSheet.RESTORE_OPTIONS) {
         Grid() {
           GridItem() {
-            BackupOptionCard({ icon: 'folder', title: '本地恢复',
+            BackupOptionCard({ icon: 'folder', title: Strings.get('restore_from_local'),
               onSelect: () => this.send(BackupConfigIntentKind.RequestLocalRestore) })
           }
           GridItem() {
-            BackupOptionCard({ icon: 'cloud', title: '网络恢复',
+            BackupOptionCard({ icon: 'cloud', title: Strings.get('restore_from_network'),
               onSelect: () => this.send(BackupConfigIntentKind.RequestNetworkRestore) })
           }
         }.columnsTemplate('1fr 1fr').columnsGap(12).rowsGap(12)
@@ -718,7 +719,7 @@ export struct AppBackupSettingsPage {
             // 未选中色 surfaceContainerLow / 文字 onSurfaceVariant，选中加粗。
             Row({ space: 8 }) {
               Column() {
-                Text('配置忽略').fontSize(LABEL_MEDIUM_EMPHASIZED)
+                Text(Strings.get('config_ignore')).fontSize(LABEL_MEDIUM_EMPHASIZED)
                   .fontWeight(this.state.ignoreTab === 0 ? FontWeight.Bold : FontWeight.Normal)
                   .fontColor(this.state.ignoreTab === 0 ? this.themeColorOnSecondaryContainer : this.themeColorTextSecondary)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -728,7 +729,7 @@ export struct AppBackupSettingsPage {
                 .padding({ left: 8, right: 8, top: 8, bottom: 8 }).justifyContent(FlexAlign.Center)
                 .onClick(() => this.sendValue(BackupConfigIntentKind.SelectIgnoreTab, '0'))
               Column() {
-                Text('数据库忽略').fontSize(LABEL_MEDIUM_EMPHASIZED)
+                Text(Strings.get('database_ignore')).fontSize(LABEL_MEDIUM_EMPHASIZED)
                   .fontWeight(this.state.ignoreTab === 1 ? FontWeight.Bold : FontWeight.Normal)
                   .fontColor(this.state.ignoreTab === 1 ? this.themeColorOnSecondaryContainer : this.themeColorTextSecondary)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -763,15 +764,15 @@ export struct AppBackupSettingsPage {
     Column() {
       if (this.state.activeDialog === BackupConfigDialogKind.WEBDAV_AUTH) {
         Column() {
-          Text('WebDav 账号').fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary).width('100%')
+          Text(Strings.get('web_dav_account')).fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary).width('100%')
           Column({ space: 12 }) {
-            TextInput({ placeholder: 'WebDav 账号', text: this.state.authAccount })
+            TextInput({ placeholder: Strings.get('web_dav_account'), text: this.state.authAccount })
               .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).backgroundColor(Color.Transparent)
               .padding({ left: 12, right: 12, top: 10, bottom: 10 })
               .onChange((value: string) => this.sendValue(BackupConfigIntentKind.EditWebDavAccount, value))
               .border({ width: 1, color: this.themeColorTextTertiary }).borderRadius(4)
             Row() {
-              TextInput({ placeholder: 'WebDav 密码', text: this.state.authPassword })
+              TextInput({ placeholder: Strings.get('web_dav_pw'), text: this.state.authPassword })
                 .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).backgroundColor(Color.Transparent)
                 .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .type(this.state.authPasswordVisible ? InputType.Normal : InputType.Password)
@@ -782,7 +783,7 @@ export struct AppBackupSettingsPage {
               AppGlyph({ name: this.state.authPasswordVisible ? 'visibility' : 'visibilityOff', glyphSize: 20,
                 tint: this.themeColorTextSecondary })
                 .margin({ left: 12 })
-                .accessibilityText(this.state.authPasswordVisible ? '隐藏密码' : '显示密码')
+                .accessibilityText(this.state.authPasswordVisible ? '隐藏密码' : Strings.get('show_password'))
                 .onClick(() => this.send(BackupConfigIntentKind.TogglePasswordVisibility))
             }.width('100%').border({ width: 1, color: this.themeColorTextTertiary }).borderRadius(4)
           }.width('100%').margin({ top: 16 })

@@ -46,6 +46,7 @@ import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { SearchBar } from './SearchBar';
 import { withAlphaHex } from '../../data/ColorLerp';
+import { Strings } from '../../lib/Strings';
 
 /** 分类条目占的列数上限（上游 `calculateExploreKindRows(kinds, 6)`）。 */
 const KIND_MAX_SPAN: number = 6;
@@ -434,7 +435,7 @@ export struct ExploreKindItem {
   @Builder
   ErrorDialog() {
     Column() {
-      Text('错误详情')
+      Text(Strings.get('error_details'))
         .fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
         .maxLines(1).width('100%').textAlign(TextAlign.Start)
       // 上游 `AppText(error, bodyMedium, heightIn(max = 400.dp).verticalScroll(...))`。
@@ -451,7 +452,7 @@ export struct ExploreKindItem {
           .backgroundColor(Color.Transparent)
           .borderRadius(20).border({ width: 1.5, color: this.themeColorAccent })
           .onClick(() => { this.closeErrorDialog(); })
-        Button('拷贝内容')
+        Button(Strings.get('copy_text'))
           .type(ButtonType.Normal).layoutWeight(1).height(40)
           .fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary)
           .backgroundColor(this.themeColorAccent).borderRadius(20)
@@ -639,7 +640,7 @@ export struct ExploreKindSelectSheet {
       // 上游 `onSheetContent = surface`，本地 `surface` 对应 `themeColorSurfacePrimary`。
       SearchBar({
         query: this.query,
-        placeholder: '选择或搜索分类',
+        placeholder: Strings.get('select_or_search_category'),
         autoFocus: false,
         barColor: this.themeColorSurfacePrimary,
         onQueryChange: (value: string) => { this.query = value; }

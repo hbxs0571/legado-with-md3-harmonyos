@@ -22,6 +22,7 @@ import {
 } from '../domain/contract/ReadHighlightRuleContract';
 import { copyReaderHighlightRule, ReadHighlightRuleViewModel } from '../viewmodel/ReadHighlightRuleViewModel';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /**
  * 阅读高亮规则弹层（对齐上游 `ui/book/read/sheet/HighlightRuleConfigSheet.kt`）。
@@ -458,7 +459,7 @@ export struct ReaderHighlightRuleSheet {
     if (this.editFontWeight === 500) { return '中等'; }
     if (this.editFontWeight === 700) { return '粗体'; }
     if (this.editFontWeight === 900) { return '特粗'; }
-    return '常规';
+    return Strings.get('read_aloud_settings_general_tab');
   }
 
   private cycleWeight(): void {
@@ -629,7 +630,7 @@ export struct ReaderHighlightRuleSheet {
   private scopeSummary(scope: number): string {
     if (scope === 1) { return '作用于标题'; }
     if (scope === 2) { return '作用于正文'; }
-    return '作用于全部';
+    return Strings.get('target_all');
   }
 
   private displayPattern(rule: ReaderHighlightRule): string {
@@ -811,7 +812,7 @@ export struct ReaderHighlightRuleSheet {
         })
         Stack() {
           AppGlyph({ name: 'edit', glyphSize: 20, tint: '#C7C9D1' })
-        }.width(34).height(34).borderRadius(17).accessibilityText('编辑')
+        }.width(34).height(34).borderRadius(17).accessibilityText(Strings.get('edit'))
           .onClick(() => this.dispatch(readHighlightRuleIntentEdit(rule)))
         Stack() {
           AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorError })
@@ -885,15 +886,15 @@ export struct ReaderHighlightRuleSheet {
 
   private sheetTitle(): string {
     if (this.singleMode) {
-      return '设置气泡';
+      return Strings.get('cast_bubble_menu');
     }
     if (this.uiState.showNewRule) {
-      return '新增规则';
+      return Strings.get('new_rule');
     }
     if (this.uiState.editingRule !== undefined) {
       return '编辑规则';
     }
-    return '高亮规则';
+    return Strings.get('highlight_rule_config');
   }
 
   build() {
@@ -919,14 +920,14 @@ export struct ReaderHighlightRuleSheet {
               // 上游 HighlightRuleConfigSheet：startAction=Add、endAction=MoreVert（四项菜单）。
               Stack() {
                 AppGlyph({ name: 'add', glyphSize: 22, tint: '#C7C9D1' })
-              }.width(36).height(36).borderRadius(18).accessibilityText('添加')
+              }.width(36).height(36).borderRadius(18).accessibilityText(Strings.get('add'))
                 .onClick(() => this.dispatch(readHighlightRuleIntentAdd()))
               Stack() {
                 AppGlyph({ name: 'more', glyphSize: 20, tint: '#C7C9D1' })
-              }.width(36).height(36).borderRadius(18).accessibilityText('更多菜单')
+              }.width(36).height(36).borderRadius(18).accessibilityText(Strings.get('more_menu'))
                 .bindMenu([
                   {
-                    value: '预设规则',
+                    value: Strings.get('highlight_rule_presets'),
                     action: () => { this.dispatch(readHighlightRuleIntentShowPresets()); }
                   },
                   {
@@ -938,7 +939,7 @@ export struct ReaderHighlightRuleSheet {
                     action: () => { this.dispatch(readHighlightRuleIntentExport()); }
                   },
                   {
-                    value: '拷贝 URL',
+                    value: Strings.get('copy_url'),
                     action: () => { this.dispatch(readHighlightRuleIntentExportAsUrl()); }
                   }
                 ])
@@ -999,8 +1000,8 @@ export struct ReaderHighlightRuleSheet {
               Column() {
                 // 分区 1：规则信息（上游 HighlightRuleEditSheet.kt:363-418）
                 if (this.showRuleInfo) {
-                  this.SectionTitle('规则信息')
-                  Text('规则名称').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
+                  this.SectionTitle(Strings.get('rule_info'))
+                  Text(Strings.get('rule_name')).fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
                   TextInput({ text: this.editName, placeholder: '例如：对话高亮' })
                     .onChange((value: string) => this.editName = value)
                     .fontSize(TITLE_SMALL).margin({ top: 6, bottom: 12 })
@@ -1011,7 +1012,7 @@ export struct ReaderHighlightRuleSheet {
                   Text('使用 HOS RegExp 子集；最长 256 字符，拒绝常见高回溯结构；没有硬超时。')
                     .fontSize(LABEL_SMALL).fontColor('#AEB0BA').width('100%').margin({ bottom: 12 })
                   Row() {
-                    Text('作用范围').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                    Text(Strings.get('target_scope')).fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
                     Text(this.targetScopeLabel()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
                       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
                       .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
@@ -1032,7 +1033,7 @@ export struct ReaderHighlightRuleSheet {
                 }
 
                 // 分区 2：样式设置（上游 :422-673，本地只取渲染支持的色/线型）
-                this.SectionTitle('样式设置')
+                this.SectionTitle(Strings.get('style_settings'))
                 Text('字色（可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
                 TextInput({ text: this.editTextColor, placeholder: '#RRGGBB 或 #AARRGGBB' })
                   .onChange((value: string) => this.editTextColor = value)
@@ -1054,7 +1055,7 @@ export struct ReaderHighlightRuleSheet {
                     this.editBorderRadius = Math.min(40, Math.max(0, this.editBorderRadius + delta));
                   })
                 Row() {
-                  Text('下划线样式').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
+                  Text(Strings.get('underline_style')).fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').layoutWeight(1)
                   Text(this.underlineLabel()).fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
                     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
                     .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
@@ -1063,7 +1064,7 @@ export struct ReaderHighlightRuleSheet {
                 // 上游 HighlightRuleEditSheet.kt:508-521：下划线粗细 0.1..10 dp、偏移 0..20 dp
                 this.DecimalSliderRow('下划线粗细', this.editUnderlineWidth, 0.1, 10,
                   (next: number) => { this.editUnderlineWidth = next; })
-                this.DecimalSliderRow('下划线偏移', this.editUnderlineOffset, 0, 20,
+                this.DecimalSliderRow(Strings.get('underline_offset'), this.editUnderlineOffset, 0, 20,
                   (next: number) => { this.editUnderlineOffset = next; })
                 Text('SVG 路径（mode 5 自定义下划线，可空）').fontSize(BODY_SMALL).fontColor('#BFC2CD').width('100%')
                 TextInput({ text: this.editSvgPath, placeholder: '例如 M0 0 L100 0 L100 20 L0 20 Z' })
@@ -1075,7 +1076,7 @@ export struct ReaderHighlightRuleSheet {
                   .fontSize(LABEL_LARGE).margin({ top: 6, bottom: 12 })
 
                 // 分区 3：预览效果（上游 :796-813）
-                this.SectionTitle('预览效果')
+                this.SectionTitle(Strings.get('preview_effect'))
                 TextInput({ text: this.editSample, placeholder: '输入示例文字' })
                   .onChange((value: string) => this.editSample = value)
                   .fontSize(LABEL_LARGE).margin({ bottom: 8 })
@@ -1095,7 +1096,7 @@ export struct ReaderHighlightRuleSheet {
                   .margin({ bottom: 12 })
 
                 // 分区 4：命中排版（上游 :676-726 四个间距滑杆，dp 口径）
-                this.SectionTitle('命中排版')
+                this.SectionTitle(Strings.get('highlight_match_typography'))
                 this.StepperRow('字前距 ' + this.editLetterSpacingBefore.toFixed(1) + ' dp',
                   this.editLetterSpacingBefore.toFixed(1), (delta: number) => {
                     this.editLetterSpacingBefore =
@@ -1133,7 +1134,7 @@ export struct ReaderHighlightRuleSheet {
                 }
                 this.CycleRow('字重 ' + this.weightLabel(), this.weightLabel(),
                   () => this.cycleWeight())
-                this.ToggleRow('斜体', this.editItalic, (next: boolean) => this.editItalic = next)
+                this.ToggleRow(Strings.get('read_config_italic'), this.editItalic, (next: boolean) => this.editItalic = next)
                 this.StepperRow('字号偏移 ' + this.editFontSizeOffset + ' sp',
                   '' + this.editFontSizeOffset, (delta: number) => {
                     this.editFontSizeOffset = Math.min(10, Math.max(-10, this.editFontSizeOffset + delta));
@@ -1223,7 +1224,7 @@ export struct ReaderHighlightRuleSheet {
           AppAlertDialog({
             title: '删除',
             text: `确定要删除吗？ "${this.deleteRuleName()}"?`,
-            confirmText: '确定',
+            confirmText: Strings.get('dialog_confirm'),
             dismissText: '取消',
             onConfirm: () => this.dispatch(readHighlightRuleIntentConfirmDelete()),
             onDismiss: () => this.dispatch(readHighlightRuleIntentDismissDelete())
@@ -1238,7 +1239,7 @@ export struct ReaderHighlightRuleSheet {
             .onClick(() => this.dispatch(readHighlightRuleIntentCancelImport()))
           Column() {
             HighlightRuleImportPanel({
-              title: this.uiState.presetImport ? '预设规则' : '高亮规则',
+              title: this.uiState.presetImport ? '预设规则' : Strings.get('highlight_rule_config'),
               state: this.uiState.importState,
               onToggleItem: (index: number) => this.dispatch(readHighlightRuleIntentToggleImportSelection(index)),
               onToggleAll: (selected: boolean) => this.dispatch(readHighlightRuleIntentToggleImportAll(selected)),
@@ -1258,14 +1259,14 @@ export struct ReaderHighlightRuleSheet {
           Column().layoutWeight(1).width('100%')
             .onClick(() => { this.ioSheetVisible = false; })
           Column() {
-            Text('高亮规则').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
+            Text(Strings.get('highlight_rule_config')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
               .width('100%').margin({ bottom: 12 })
             Row({ space: 12 }) {
-              this.OptionCard('profileSave', '系统文件选择器', () => {
+              this.OptionCard('profileSave', Strings.get('sys_file_picker'), () => {
                 this.ioSheetVisible = false;
                 this.dispatch(readHighlightRuleIntentOpenImportPicker());
               })
-              this.OptionCard('edit', '输入URL', () => {
+              this.OptionCard('edit', Strings.get('manual_input'), () => {
                 this.ioSheetVisible = false;
                 this.sourceDialogVisible = true;
               })
@@ -1300,7 +1301,7 @@ export struct ReaderHighlightRuleSheet {
           }) {
             DialogTextInput({
               initialText: this.draftSource,
-              placeholder: '请输入 URL 或 JSON',
+              placeholder: Strings.get('input_url_or_json_hint'),
               maxLines: 5,
               onValueChange: (value: string) => { this.draftSource = value; }
             })

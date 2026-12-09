@@ -11,6 +11,7 @@ import {
 } from '../bookSource/BookSourceLoginCoordinator';
 import { LABEL_MEDIUM, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 表单项的本地可变副本（引擎 BookSourceLoginItem 字段只读投影到 state）。 */
 class FormItem {
@@ -181,7 +182,7 @@ export struct SourceLoginPage {
     // 文案取上游 `ui/login/SourceLoginSheets.kt`：拷贝登录头是 `endAction` 的
     // `MediumTonalButton(contentDescription = R.string.copy_text)`（`:94-99`），
     // 确认是 `endAction` 的 `MediumTonalButton(contentDescription = R.string.ok)`（`:138-143`）。
-    TopBarButton({ icon: 'profileInfo', showDivider: false, accessibilityLabel: '拷贝内容', onSelect: () => this.copyLoginHeader() })
+    TopBarButton({ icon: 'profileInfo', showDivider: false, accessibilityLabel: Strings.get('copy_text'), onSelect: () => this.copyLoginHeader() })
     TopBarButton({ icon: 'profileCheck', showDivider: false, accessibilityLabel: '确认', onSelect: () => { this.submit(); } })
   }
 
@@ -232,7 +233,7 @@ export struct SourceLoginPage {
             ForEach(this.items, (item: FormItem, index: number) => {
               this.ControlView(item, index)
             }, (item: FormItem): string => item.name)
-            Button(this.submitting ? '提交中…' : '登录')
+            Button(this.submitting ? '提交中…' : Strings.get('login'))
               .width('100%').enabled(!this.submitting).onClick(() => { this.submit(); })
               .margin({ top: 8 })
             if (this.resultMessage.length > 0) {

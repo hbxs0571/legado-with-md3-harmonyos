@@ -23,6 +23,7 @@ import {
 } from '../domain/contract/TtsCacheContract';
 import { TtsCacheViewModel } from '../viewmodel/TtsCacheViewModel';
 import { LABEL_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /**
  * 朗读缓存管理页，对应上游 `ui/book/readaloud/cache/TtsCacheScreen.kt`（200 行）。
@@ -129,20 +130,20 @@ export struct TtsCachePage {
   filesPage() {
     List() {
       ListItem() {
-        this.summaryRow('缓存总量',
+        this.summaryRow(Strings.get('tts_cache_total'),
           `${TtsCacheViewModel.formatSize(this.uiState.totalSizeBytes)} · `
             + `${this.uiState.files.length} 个文件`)
       }
       if (this.uiState.files.length === 0 && !this.uiState.loading) {
         ListItem() {
-          this.summaryRow('暂无缓存音频', '朗读过程中会自动缓存音频到这里')
+          this.summaryRow(Strings.get('tts_cache_empty'), Strings.get('tts_cache_empty_summary'))
         }
       }
       ForEach(this.uiState.files, (file: TtsCacheFileUi) => {
         ListItem() {
           Row() {
             Column() {
-              Text(file.text.length > 0 ? file.text : '未知文本')
+              Text(file.text.length > 0 ? file.text : Strings.get('tts_cache_unknown_text'))
                 .fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               Text(`${TtsCacheViewModel.formatSize(file.sizeBytes)} · `
@@ -175,7 +176,7 @@ export struct TtsCachePage {
     List() {
       if (this.uiState.logs.length === 0) {
         ListItem() {
-          this.summaryRow('暂无朗读日志', '朗读合成和预下载的日志会显示在这里')
+          this.summaryRow(Strings.get('tts_cache_logs_empty'), Strings.get('tts_cache_logs_empty_summary'))
         }
       }
       ForEach(this.uiState.logs, (entry: TtsLogEntryUi) => {
@@ -215,7 +216,7 @@ export struct TtsCachePage {
     .width(FAB_SIZE).height(FAB_SIZE).borderRadius(16)
     .backgroundColor(this.accent)
     .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
-    .accessibilityText('清除所有')
+    .accessibilityText(Strings.get('clear_all'))
     .onClick(() => {
       this.dispatch(ttsCacheIntentShowClearAllDialog());
     });
@@ -225,13 +226,13 @@ export struct TtsCachePage {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
         AppTopBar({
-          title: '朗读缓存',
+          title: Strings.get('tts_cache_manage'),
           hasNavigation: true,
           collapsed: true,
           navigationIcon: () => { this.navigationSlot() }
         })
         AppTabRow({
-          titles: ['缓存文件', '操作日志'],
+          titles: [Strings.get('tts_cache_tab_files'), Strings.get('tts_cache_tab_logs')],
           selectedIndex: this.uiState.selectedTab,
           onSelect: (index: number) => {
             this.dispatch(ttsCacheIntentSelectTab(index === 1 ? TtsCacheTab.LOGS : TtsCacheTab.FILES));
@@ -256,7 +257,7 @@ export struct TtsCachePage {
         AppAlertDialog({
           title: this.uiState.detailTitle,
           text: this.uiState.detailContent,
-          confirmText: '确定',
+          confirmText: Strings.get('dialog_confirm'),
           onConfirm: () => {
             this.dispatch(ttsCacheIntentDismissDetail());
           }
@@ -266,8 +267,8 @@ export struct TtsCachePage {
       if (this.uiState.activeDialog !== undefined
         && this.uiState.activeDialog.kind === 'ClearAll') {
         AppAlertDialog({
-          title: '清除全部朗读缓存',
-          text: '是否确认删除?',
+          title: Strings.get('clear_all_tts_cache'),
+          text: Strings.get('sure_del'),
           confirmText: '删除',
           dismissText: '取消',
           onConfirm: () => {

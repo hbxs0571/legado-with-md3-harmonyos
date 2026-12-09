@@ -51,6 +51,7 @@ import { TxtTocRuleImporter } from '../data/TxtTocRuleImporter';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * 基类要的 UI 行：`id` 必须是字符串（基类统一用 string 主键），
@@ -427,19 +428,19 @@ export class TxtTocRuleViewModel extends BaseRuleViewModel<TxtTocRuleRow, TxtToc
       text = '';
     }
     if (text === undefined || text === null || text.trim().length === 0) {
-      this.emit(txtTocRuleEffectShowMessage('剪贴板没有内容'));
+      this.emit(txtTocRuleEffectShowMessage(Strings.get('clipboard_empty')));
       return undefined;
     }
     try {
       const parsed: TxtTocRule = JSON.parse(text) as TxtTocRule;
       if (parsed === null || parsed === undefined || typeof parsed.chapterRule !== 'string') {
-        this.emit(txtTocRuleEffectShowMessage('格式不正确'));
+        this.emit(txtTocRuleEffectShowMessage(Strings.get('invalid_format')));
         return undefined;
       }
       return TxtTocRuleUiStateModel.copyRule(parsed);
     } catch (error) {
       AppLog.put(`剪贴板规则解析失败：${error instanceof Error ? error.message : String(error)}`);
-      this.emit(txtTocRuleEffectShowMessage('格式不正确'));
+      this.emit(txtTocRuleEffectShowMessage(Strings.get('invalid_format')));
       return undefined;
     }
   }
@@ -455,7 +456,7 @@ export class TxtTocRuleViewModel extends BaseRuleViewModel<TxtTocRuleRow, TxtToc
         await this.repository().importRules(this.context(), builtin);
       }
       await this.refresh();
-      this.emit(txtTocRuleEffectShowMessage('导入内置规则'));
+      this.emit(txtTocRuleEffectShowMessage(Strings.get('import_built_in_rules')));
     });
   }
 
@@ -477,7 +478,7 @@ export class TxtTocRuleViewModel extends BaseRuleViewModel<TxtTocRuleRow, TxtToc
       } finally {
         fileIo.closeSync(file);
       }
-      this.emit(txtTocRuleEffectShowMessage('导出成功'));
+      this.emit(txtTocRuleEffectShowMessage(Strings.get('export_success')));
     });
   }
 

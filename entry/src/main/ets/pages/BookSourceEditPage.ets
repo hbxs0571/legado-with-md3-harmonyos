@@ -55,19 +55,29 @@ import {
   emptyBookSourceEditUiState
 } from '../domain/contract/BookSourceEditContract';
 import { BookSourceEditViewModel } from '../viewmodel/BookSourceEditViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 类型下拉四档，对齐上游 book_type 数组（values-zh-rCN/strings.xml:821 起）。 */
 const SOURCE_TYPES: string[] = ['文本', '音频', '图片', '文件'];
 
-/** 选项格标题：上游 BookSourceEditScreen.kt:254-319 的六格文案（类型格另取 SOURCE_TYPES）。 */
-const OPTION_TITLES: Record<string, string> = {
-  'sourceType': '',
-  'enabled': '启用',
-  'explore': '发现',
-  'cookieJar': 'CookieJar',
-  'eventListener': 'EventListener',
-  'customButton': '自定义按钮'
-};
+/**
+ * 选项格标题：上游 BookSourceEditScreen.kt:254-319 的六格文案（类型格另取 SOURCE_TYPES）。
+ *
+ * 为什么是函数不是模块级常量：`customButton` 那格要取资源，而模块级常量在 import 期
+ * 求值，那一刻 `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get`
+ * 会抛「AppContext 尚未初始化」——真机表现为启动即崩。上游这里是 Composable 里的
+ * `stringResource` 调用，取用时才解析，改成函数与上游时序一致。
+ */
+function optionTitles(): Record<string, string> {
+  return {
+    'sourceType': '',
+    'enabled': '启用',
+    'explore': '发现',
+    'cookieJar': 'CookieJar',
+    'eventListener': 'EventListener',
+    'customButton': Strings.get('custom_button')
+  };
+}
 
 // 十项顺序与文案照上游 BookSourceEditScreen.kt:383-413 的 RoundDropdownMenuItem：
 // login 登录 / search 搜索 / cookie 清除 Cookie / auto_complete 自动补全（带勾）/
@@ -257,7 +267,7 @@ export struct BookSourceEditPage {
     try {
       await pasteboard.getSystemPasteboard()
         .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
-      this.onUnavailableAction('已拷贝');
+      this.onUnavailableAction(Strings.get('copy_complete'));
     } catch (error) {
       console.warn('写入剪贴板失败:', error);
       this.onUnavailableAction('复制失败');
@@ -268,12 +278,12 @@ export struct BookSourceEditPage {
   private shareText(text: string): void {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context === undefined) {
-      this.onUnavailableAction('分享失败');
+      this.onUnavailableAction(Strings.get('can_not_share'));
       return;
     }
-    sharePlainText(context, text, '分享').then((shown: boolean): void => {
+    sharePlainText(context, text, Strings.get('share')).then((shown: boolean): void => {
       if (!shown) {
-        this.onUnavailableAction('分享失败');
+        this.onUnavailableAction(Strings.get('can_not_share'));
       }
     });
   }
@@ -495,7 +505,7 @@ export struct BookSourceEditPage {
     if (kind === 'sourceType') {
       return SOURCE_TYPES[this.uiState.bookSourceType];
     }
-    return OPTION_TITLES[kind];
+    return optionTitles()[kind];
   }
 
   private optionSubtitle(kind: string): string {
@@ -587,13 +597,13 @@ export struct BookSourceEditPage {
     // 上游 :101-110 顺序：BugReport（保存并调试）在前、MoreVert（更多）在后。
     // accessibility 文案按上游 contentDescription：debug_source = 「调试源」、more_menu = 「更多菜单」。
     TopBarButton({
-      icon: 'bugReport', showDivider: false, accessibilityLabel: '调试源',
+      icon: 'bugReport', showDivider: false, accessibilityLabel: Strings.get('debug_source'),
       onSelect: () => { this.dispatch(bookSourceEditIntentSaveAndDebug()); }
     })
     // 「更多」是下拉菜单不是底部弹层：上游 BookSourceEditScreen.kt:382 用 RoundDropdownMenu。
     Stack() {
       TopBarButton({
-        icon: 'more', showDivider: false, accessibilityLabel: '更多菜单',
+        icon: 'more', showDivider: false, accessibilityLabel: Strings.get('more_menu'),
         onSelect: () => { this.moreMenuVisible = true; }
       })
     }
@@ -640,7 +650,7 @@ export struct BookSourceEditPage {
       Column() {
         AppTopBar({
           // 上游 BookSourceEditScreen.kt:90-91 标题恒为 edit_book_source「编辑书源」，不区分新建。
-          title: '编辑书源',
+          title: Strings.get('edit_book_source'),
           hasNavigation: true,
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerCollapseFraction,
@@ -744,10 +754,10 @@ export struct BookSourceEditPage {
             .backgroundColor('#52000000')
             .onClick(() => { this.dispatch(bookSourceEditIntentDismissDialog()); })
           AppAlertDialog({
-            title: '退出',
-            text: '尚未保存，是否继续编辑',
-            confirmText: '是',
-            dismissText: '否',
+            title: Strings.get('exit'),
+            text: Strings.get('exit_no_save'),
+            confirmText: Strings.get('yes'),
+            dismissText: Strings.get('no'),
             onConfirm: () => { this.dispatch(bookSourceEditIntentDismissDialog()); },
             onDismiss: () => { this.dispatch(bookSourceEditIntentDiscardChanges()); }
           })
@@ -852,7 +862,7 @@ export struct BookSourceEditPage {
    */
   @Builder HelpSheetBuilder() {
     Column() {
-      Text('帮助')
+      Text(Strings.get('help'))
         .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Center)
         .padding({ left: 56, right: 56, bottom: 16 })

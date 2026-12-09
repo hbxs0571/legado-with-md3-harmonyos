@@ -30,6 +30,7 @@ import {
   rssFavoritesIntentUpdateGroup
 } from '../../domain/contract/RssFavoritesContract';
 import { RssFavoritesUiStateModel, RssFavoritesViewModel } from '../../viewmodel/RssFavoritesViewModel';
+import { Strings } from '../../lib/Strings';
 
 /** 溢出菜单面板宽度，与订阅二级页同口径。 */
 const FAVORITES_MENU_WIDTH: number = 260;
@@ -150,7 +151,7 @@ export struct RssFavoritesPage {
     this.uiState.groups.forEach((group: string) => {
       items.push({ key: `group:${group}`, title: group });
     });
-    items.push({ key: '__delete_group__', title: '删除当前分组' });
+    items.push({ key: '__delete_group__', title: Strings.get('delete_select_group') });
     items.push({ key: '__delete_all__', title: '删除全部' });
     return items;
   }
@@ -179,8 +180,8 @@ export struct RssFavoritesPage {
   private BatchMenu() {
     UiMenuPanel({
       items: [
-        { key: 'add_group', title: '添加分组' },
-        { key: 'remove_group', title: '移除分组' }
+        { key: 'add_group', title: Strings.get('add_group') },
+        { key: 'remove_group', title: Strings.get('remove_group') }
       ],
       panelWidth: FAVORITES_MENU_WIDTH,
       onSelect: (key: string): void => {
@@ -203,7 +204,7 @@ export struct RssFavoritesPage {
       TopBarButton({
         icon: 'profileClose',
         showDivider: false,
-        accessibilityLabel: '取消选择',
+        accessibilityLabel: Strings.get('cancel_select'),
         onSelect: () => this.dispatch(rssFavoritesIntentClearSelection())
       })
     } else {
@@ -230,7 +231,7 @@ export struct RssFavoritesPage {
       TopBarButton({
         icon: 'more',
         showDivider: false,
-        accessibilityLabel: '更多菜单',
+        accessibilityLabel: Strings.get('more_menu'),
         onSelect: () => { this.moreMenuVisible = !this.moreMenuVisible; }
       })
     }
@@ -242,7 +243,7 @@ export struct RssFavoritesPage {
     SmallPlainIconButton({
       icon: 'arrowForward',
       iconSize: 20,
-      label: '打开',
+      label: Strings.get('open'),
       onSelect: () => {
         this.onOpenRead(star.title, star.origin, star.link, '');
       }
@@ -258,7 +259,7 @@ export struct RssFavoritesPage {
   private rowMenuElements(star: RssStar): MenuElement[] {
     return [
       {
-        value: '设置分组',
+        value: Strings.get('change_group'),
         action: (): void => {
           this.editingStar = star;
           this.groupDraft = star.group;
@@ -289,7 +290,7 @@ export struct RssFavoritesPage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('全选')
+        .accessibilityText(Strings.get('select_all'))
         .onClick(() => this.dispatch(rssFavoritesIntentSelectAll()))
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
@@ -305,7 +306,7 @@ export struct RssFavoritesPage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('更多菜单')
+        .accessibilityText(Strings.get('more_menu'))
         .onClick(() => { this.showBatchMenu = true; })
     }.padding({ left: 8, right: 8, top: 8, bottom: 8 })
       .backgroundColor(this.themeColorSurfaceElevated).borderRadius(28)
@@ -317,7 +318,7 @@ export struct RssFavoritesPage {
   private emptyState() {
     Column() {
       AppGlyph({ name: 'star', glyphSize: 40, tint: this.themeColorTextTertiary }).margin({ bottom: 12 })
-      Text('还没有收藏订阅！').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
+      Text(Strings.get('no_favorites_rss')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
     }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
   }
 
@@ -354,7 +355,7 @@ export struct RssFavoritesPage {
         AppTopBar({
           title: this.inSelectionMode()
             ? `已选择 ${this.uiState.selectedIds.length}/${this.uiState.items.length}`
-            : '收藏',
+            : Strings.get('favorite'),
           subtitle: this.inSelectionMode() ? '' : this.currentGroupTitle(),
           collapsed: this.collapsedHeader,
           hasNavigation: true,
@@ -427,7 +428,7 @@ export struct RssFavoritesPage {
         Column() {
           AppAlertDialog({
             title: '删除',
-            text: '是否确认删除?',
+            text: Strings.get('sure_del'),
             confirmText: '确认',
             dismissText: '取消',
             onConfirm: () => {
@@ -519,11 +520,11 @@ export struct RssFavoritesPage {
   /** 面板标题，对齐上游三个对话框的标题。 */
   private groupSheetTitle(): string {
     if (this.groupSheet === 'add') {
-      return '添加分组';
+      return Strings.get('add_group');
     }
     if (this.groupSheet === 'remove') {
-      return '移除分组';
+      return Strings.get('remove_group');
     }
-    return '设置分组';
+    return Strings.get('change_group');
   }
 }

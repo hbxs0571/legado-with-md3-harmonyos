@@ -179,6 +179,7 @@ import {
   CONTENT_PROCESS_SOURCE_AI, CONTENT_PROCESS_STATUS_ACTIVE, TextProcessAnchor, TextProcessAction
 } from '../model/BookContentProcess';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 interface ReaderMoreAction {
   id: string;
@@ -239,9 +240,20 @@ const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'bottom_button_config', label: '配置底部按钮', glyph: 'profileSettings', scopeLabel: '', migrated: true },
   { id: 'log', label: '日志', glyph: 'info', scopeLabel: '', migrated: true }
 ];
-const MORE_ACTION_CONFIG_ENTRY: ReaderMoreAction = {
-  id: 'configure_more_actions', label: '配置更多菜单', glyph: 'settings', scopeLabel: '', migrated: true
-};
+/**
+ * 「配置更多菜单」这一条永远排在末尾。
+ *
+ * 为什么是函数不是模块级常量：它的 `label` 要取资源，而模块级常量在 import 期求值，
+ * 那一刻 `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get` 会抛
+ * 「AppContext 尚未初始化」——真机表现为启动即崩。上游这条是在 Composable 里
+ * `stringResource(R.string.more_actions_config)` 现取的，改成函数与上游时序一致。
+ */
+function moreActionConfigEntry(): ReaderMoreAction {
+  return {
+    id: 'configure_more_actions', label: Strings.get('more_actions_config'),
+    glyph: 'settings', scopeLabel: '', migrated: true
+  };
+}
 // 翻页动画六档，顺序与上游 GlobalThemePage.kt:353-360 的 cover/slide/simulation/scroll/fade/none 一致。
 const READER_PAGE_ANIMATION_LABELS: string[] = ['覆盖', '滑动', '仿真', '滚动', '淡入淡出', '无动画'];
 /** 大图预览缩放上限，对齐上游 PhotoView.kt:38 MAX_SCALE = 2.5f。 */
@@ -2110,7 +2122,7 @@ export struct ReaderPage {
 
   /** 展开态标题。上游各 route 自带标题（read_config / compose_type / information），本地只承载阅读设置。 */
   private readerMenuRouteTitle(): string {
-    return '阅读界面';
+    return Strings.get('read_config');
   }
 
   /** 展开态切换后重画一帧：底栏高度与模糊半径都随态变化，需要重新量高度。 */
@@ -3073,7 +3085,7 @@ export struct ReaderPage {
       } finally {
         fileIo.closeSync(file);
       }
-      this.onUnavailableAction('已保存到相册');
+      this.onUnavailableAction(Strings.get('saved_to_album'));
     } catch (error) {
       this.onUnavailableAction('保存失败：' + JSON.stringify(error));
     } finally {
@@ -4439,7 +4451,7 @@ export struct ReaderPage {
       Row({ space: 8 }) {
         Row() {
           Image($r('app.media.reader_menu_volume_up')).width(18).height(18).margin({ right: 6 })
-          Text('回到朗读位置').fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
+          Text(Strings.get('back_to_speaking_position')).fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
         }
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
@@ -4449,7 +4461,7 @@ export struct ReaderPage {
         .onClick(() => this.backToSpeakingPosition())
         Row() {
           AppGlyph({ name: 'playArrow', glyphSize: 18, tint: '#ECEEF4' }).margin({ right: 6 })
-          Text('从此处朗读').fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
+          Text(Strings.get('read_aloud_from_here')).fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
         }
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
@@ -5750,7 +5762,7 @@ export struct ReaderPage {
   private performReaderTapAction(index: number): void {
     // 上游没有「正中格特殊优先级」：优先级属于「菜单」这个动作本身
     // （见 showReaderComposeActionMenu 的注释），任何格子配成菜单都走同一套。
-    const action = this.clickRegionActions[index] ?? '无操作';
+    const action = this.clickRegionActions[index] ?? Strings.get('non_action');
     if (action === '无操作') { return; }
     if (action === '菜单') {
       this.showReaderComposeActionMenu();
@@ -6045,7 +6057,7 @@ export struct ReaderPage {
           Circle().width(8).height(8).fill(this.readerMenuForeground())
         }
         .width(24).height('100%')
-        .accessibilityText('书源')
+        .accessibilityText(Strings.get('book_source'))
         .onClick(() => { this.sourceMenuVisible = true; })
         // 上游 `ReadBookMenuBarTitle.kt:596-628` 把 `ReadMenuSourceDropdown` 锚在这个圆点上，
         // 这里用同一套 bindPopup + UiMenuPanel 承担锚定与 autoCancel（与长按二级菜单同机制）。
@@ -6422,7 +6434,7 @@ export struct ReaderPage {
         actions.push(action);
       }
     });
-    return [...actions, MORE_ACTION_CONFIG_ENTRY];
+    return [...actions, moreActionConfigEntry()];
   }
 
   private getMoreAction(id: string): ReaderMoreAction | undefined {
@@ -6499,7 +6511,7 @@ export struct ReaderPage {
       }
       .width(32).height(32).borderRadius(16)
       .border({ width: 1, color: this.themeColorOutlineVariant })
-      .accessibilityText(config.enabled ? '禁用所选' : '启用所选')
+      .accessibilityText(config.enabled ? '禁用所选' : Strings.get('enable_selection'))
       .onClick(() => { this.setMoreActionEnabled(config.id, !config.enabled); })
       // 拖拽把手：顺序由 List.onMove 的拖拽手势决定，把手本身只是视觉提示，
       // 所以这里显式关掉命中测试，避免它吃掉半个拖拽手势。
@@ -6612,7 +6624,7 @@ export struct ReaderPage {
     // （浮层由 RoundDropdownMenu 的 autoCancel 负责关闭）。
     if (this.longPressMenuId === 'change_source') {
       return [
-        { key: 'change_origin', title: '换源' },
+        { key: 'change_origin', title: Strings.get('change_origin') },
         { key: 'chapter_change_source', title: '更换本章源' }
       ];
     }
@@ -6625,7 +6637,7 @@ export struct ReaderPage {
     // 上游 `ReaderMoreActionsSheet.kt:214-226`：自定义按钮的展开箭头只挂一项「长按操作」，
     // 点了就派 `ReadBookIntent.SourceCustomButton(true)`（事件 longClickCustomButton）。
     if (this.longPressMenuId === 'source_custom_button') {
-      return [{ key: 'custom_button_long', title: '长按操作' }];
+      return [{ key: 'custom_button_long', title: Strings.get('source_custom_button_long_action') }];
     }
     return [];
   }
@@ -6670,13 +6682,13 @@ export struct ReaderPage {
   private readerSourceMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
     if (this.bookSourceLoginUrl.length > 0) {
-      items.push({ key: 'source_login', title: '登录', icon: 'profileWeb' });
+      items.push({ key: 'source_login', title: Strings.get('login'), icon: 'profileWeb' });
     }
     if (this.chapterPayable) {
-      items.push({ key: 'source_pay', title: '购买', icon: 'profileSell' });
+      items.push({ key: 'source_pay', title: Strings.get('chapter_pay'), icon: 'profileSell' });
     }
-    items.push({ key: 'edit_source', title: '编辑源', icon: 'edit' });
-    items.push({ key: 'disable_source', title: '禁用源', icon: 'lock' });
+    items.push({ key: 'edit_source', title: Strings.get('edit_source'), icon: 'edit' });
+    items.push({ key: 'disable_source', title: Strings.get('disable_source'), icon: 'lock' });
     return items;
   }
 
@@ -7919,14 +7931,14 @@ export struct ReaderPage {
           glyphSize: 24,
           tint: this.themeColorOnSurfaceVariant
         })
-        Text(this.dayNightReminderTargetNight ? '切换到深色模式' : '切换到浅色模式')
+        Text(this.dayNightReminderTargetNight ? '切换到深色模式' : Strings.get('switch_to_light_mode_action'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant).maxLines(1)
       }
       .padding({ left: 16, right: 16, top: 10, bottom: 10 })
       .backgroundColor(this.themeColorSurfaceContainerLow)
       .borderRadius(8)
       .onClick(() => this.onAcceptDayNightReminder())
-      .accessibilityText(this.dayNightReminderTargetNight ? '切换到深色模式' : '切换到浅色模式')
+      .accessibilityText(this.dayNightReminderTargetNight ? '切换到深色模式' : Strings.get('switch_to_light_mode_action'))
 
       // MediumTonalButton(icon = Close, text = dismiss_reading_anchor)
       Row({ space: 8 }) {
@@ -7979,7 +7991,7 @@ export struct ReaderPage {
               Row() {
                 AppGlyph({ name: 'settings', glyphSize: 16, tint: this.readerMenuForeground() })
                 // 上游 MultiLineMenuView :348 用 labelSmallEmphasized（11sp Medium）。
-                Text('编辑菜单项').fontSize(LABEL_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
+                Text(Strings.get('edit_menu_items')).fontSize(LABEL_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
                   .fontColor(this.readerMenuForeground()).margin({ left: 6 })
               }
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -8052,7 +8064,7 @@ export struct ReaderPage {
             }
           })
           // 上游取 TextActionSelectionMenu.kt:412 if (hasMore) more_menu else setting
-          .accessibilityText(this.hasCollapsedSelectionMenuItem() ? '更多菜单' : '设置')
+          .accessibilityText(this.hasCollapsedSelectionMenuItem() ? '更多菜单' : Strings.get('setting'))
         }
         .backgroundColor(this.readerSelectionCardColor())
         .borderRadius(12)
@@ -8129,7 +8141,7 @@ export struct ReaderPage {
         Row().width('80%').height(1).backgroundColor(this.readerMenuForegroundAlpha('66'))
         Row() {
           AppGlyph({ name: 'settings', glyphSize: 20, tint: this.readerMenuForeground() })
-          Text('编辑菜单项').fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).margin({ left: 12 })
+          Text(Strings.get('edit_menu_items')).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).margin({ left: 12 })
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: 12 })
@@ -8296,7 +8308,7 @@ export struct ReaderPage {
       widest = Math.max(widest, horizontalPadding + iconWidth + this.measureMenuLabelWidth(item.title));
     }
     // 「编辑菜单项」行恒有 20 图标 + 12 间距。
-    widest = Math.max(widest, horizontalPadding + 32 + this.measureMenuLabelWidth('编辑菜单项'));
+    widest = Math.max(widest, horizontalPadding + 32 + this.measureMenuLabelWidth(Strings.get('edit_menu_items')));
     // 夹进正文区，并留出上游 menuShadowPadding 的余量。
     return Math.min(widest, Math.max(160, this.readerContentWidth - 32));
   }
@@ -8475,7 +8487,7 @@ export struct ReaderPage {
   /** 「取消下载」：已合成的那句自然结束，之后的句子不再发起。 */
   private cancelAudioDownload(): void {
     AudioDownloadService.cancel();
-    this.aiToast('已取消，正在合成的这句完成后停止');
+    this.aiToast(Strings.get('read_aloud_audio_download_cancel_hint'));
   }
 
   /** 删一章的下载音频，对齐上游 `ReadAloudAudioStore.delete` + toast。 */
@@ -8726,17 +8738,17 @@ export struct ReaderPage {
       return;
     }
     if (request.bookUrl !== this.book.id || request.chapterIndex !== this.getChapterIndex()) {
-      this.aiTextCleanState = this.withAiTextCleanError(state, '当前章节已变化，请重新操作。');
+      this.aiTextCleanState = this.withAiTextCleanError(state, Strings.get('ai_chapter_changed'));
       return;
     }
     const pattern = normalizeAiReplacementText(state.originalText, this.paragraphIndent);
     const replacement = normalizeAiReplacementText(state.replacementText, this.paragraphIndent);
     if (pattern.length === 0) {
-      this.aiTextCleanState = this.withAiTextCleanError(state, '请先选择需要净化的文字。');
+      this.aiTextCleanState = this.withAiTextCleanError(state, Strings.get('ai_text_clean_empty_selection'));
       return;
     }
     if (pattern === replacement) {
-      this.aiTextCleanState = this.withAiTextCleanError(state, 'AI 未给出有效更改。');
+      this.aiTextCleanState = this.withAiTextCleanError(state, Strings.get('ai_text_clean_no_change'));
       return;
     }
     const applying = this.copyAiTextCleanState(state);
@@ -8756,7 +8768,7 @@ export struct ReaderPage {
     this.pendingAiTextCleanRequest = undefined;
     this.aiTextCleanVisible = false;
     this.aiTextCleanState = emptyAiTextCleanState();
-    this.aiToast('已保存 AI 正文处理。');
+    this.aiToast(Strings.get('ai_text_clean_rule_created'));
   }
 
   /**
@@ -8901,7 +8913,7 @@ export struct ReaderPage {
     }
     if (preset === undefined) {
       const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = '暂无改写要求。';
+      next.errorMessage = Strings.get('ai_rewrite_no_preset');
       this.aiTextRewriteState = next;
       return;
     }
@@ -9063,7 +9075,7 @@ export struct ReaderPage {
     }
     if (request.bookUrl !== this.book.id || request.chapterIndex !== this.getChapterIndex()) {
       const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = '当前章节已变化，请重新操作。';
+      next.errorMessage = Strings.get('ai_chapter_changed');
       this.aiTextRewriteState = next;
       return;
     }
@@ -9077,13 +9089,13 @@ export struct ReaderPage {
     }
     if (replacement.length === 0) {
       const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = 'AI 返回了空文本。';
+      next.errorMessage = Strings.get('ai_rewrite_empty_result');
       this.aiTextRewriteState = next;
       return;
     }
     if (pattern === replacement) {
       const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = 'AI 未给出有效更改。';
+      next.errorMessage = Strings.get('ai_text_clean_no_change');
       this.aiTextRewriteState = next;
       return;
     }
@@ -9104,7 +9116,7 @@ export struct ReaderPage {
     this.pendingAiTextRewriteRequest = undefined;
     this.aiTextRewriteVisible = false;
     this.aiTextRewriteState = emptyAiTextRewriteState();
-    this.aiToast('已保存 AI 改写。');
+    this.aiToast(Strings.get('ai_text_rewrite_saved'));
   }
 
   /**
@@ -9477,7 +9489,7 @@ export struct ReaderPage {
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) {
-      sharePlainText(context, text, '分享').then((shown: boolean) => {
+      sharePlainText(context, text, Strings.get('share')).then((shown: boolean) => {
         if (!shown) {
           this.copySelectionFallback(text);
         }
@@ -9548,7 +9560,7 @@ export struct ReaderPage {
   private toggleReadUrlInBrowser(): void {
     const next = !this.readUrlInBrowser;
     this.onReadUrlInBrowserChange(next);
-    this.onUnavailableAction(next ? '已切换为浏览器打开' : '已切换为WebView打开');
+    this.onUnavailableAction(next ? '已切换为浏览器打开' : Strings.get('open_by_webview'));
   }
 
   private openSelectionInBrowser(): void {
@@ -10394,7 +10406,7 @@ export struct ReaderPage {
   private showChapterBoundaryMessage(delta: number): void {
     const target = this.getChapterIndex() + delta;
     if (target < 0 || target >= this.getChapterCount()) { return; }
-    const text = this.usesCanvasScroll() ? '继续滑动以加载下一章…' : '加载数据中…';
+    const text = this.usesCanvasScroll() ? '继续滑动以加载下一章…' : Strings.get('data_loading');
     this.boundaryMessage = text;
     this.paintReaderCanvas();
     // 兜底：换章失败（读盘报错、目标章缺失）时不能把提示页永远留在屏幕上
@@ -12569,7 +12581,7 @@ export struct ReaderPage {
               .onClick(() => { this.quickMarkColorPickerVisible = false; })
             Column() {
               UiColorSheet({
-                title: '选择颜色',
+                title: Strings.get('select_color'),
                 initialColor: this.quickMarkColorSeed,
                 resetColor: '#63C37D',
                 onCancel: () => { this.quickMarkColorPickerVisible = false; },
@@ -12794,7 +12806,7 @@ export struct ReaderPage {
 
       if (this.bookmarkPullArmed && !this.controlsVisible) {
         Row() {
-          Text(this.bookmarkWillRemove ? '松手以取消书签' : '松手以添加书签')
+          Text(this.bookmarkWillRemove ? '松手以取消书签' : Strings.get('bookmark_swipe_release_to_add'))
             .fontSize(TITLE_SMALL).fontColor('#FFFFFF')
         }
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -13243,7 +13255,7 @@ export struct ReaderPage {
             .backgroundColor(this.readerMenuContainerBaseColor())
             .border({ width: 1, color: this.readerMenuForegroundAlpha('14') })
             .onClick(() => this.onOpenSearchNavItem(this.searchNavIndex - 1))
-            .accessibilityText('上一个结果')
+            .accessibilityText(Strings.get('a11y_previous_result'))
           }
           Blank().layoutWeight(1)
           if (this.searchNavIndex < this.searchNavItems.length - 1) {
@@ -13254,7 +13266,7 @@ export struct ReaderPage {
             .backgroundColor(this.readerMenuContainerBaseColor())
             .border({ width: 1, color: this.readerMenuForegroundAlpha('14') })
             .onClick(() => this.onOpenSearchNavItem(this.searchNavIndex + 1))
-            .accessibilityText('下一个结果')
+            .accessibilityText(Strings.get('a11y_next_result'))
           }
         }
         .width('100%')
@@ -13310,7 +13322,7 @@ export struct ReaderPage {
             // 上游这枚按钮带「主菜单」文字，不只是纯图标。
             Row({ space: 8 }) {
               Image($r('app.media.app_more')).width(16).height(16).fillColor(this.readerMenuAccentTint())
-              Text('主菜单').fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
+              Text(Strings.get('main_menu')).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
             }
             .layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
             .padding({ left: 12, right: 12 })
@@ -13326,7 +13338,7 @@ export struct ReaderPage {
             .backgroundColor(this.readerMenuContainerBaseColor()).borderRadius(16)
             .border(this.readerMenuBorderSettings())
             .onClick(() => this.onCloseSearchResult())
-            .accessibilityText('退出')
+            .accessibilityText(Strings.get('exit'))
           }
           .width('100%').margin({ top: 8 })
           }
@@ -13345,7 +13357,7 @@ export struct ReaderPage {
           Row() {
             Row() {
               AppGlyph({ name: 'profileHistory', glyphSize: 18, tint: '#DDE1F0' }).margin({ right: 8 })
-              Text('返回原阅读位置').fontSize(LABEL_LARGE).fontColor('#ECEEF4')
+              Text(Strings.get('return_reading_position')).fontSize(LABEL_LARGE).fontColor('#ECEEF4')
             }.layoutWeight(1).onClick(() => this.onRestoreReadingAnchor())
             Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#BFC2CD').padding({ left: 12, right: 6 })
               .onClick(() => this.onKeepReadingAnchor())
@@ -13371,7 +13383,7 @@ export struct ReaderPage {
           Blank().layoutWeight(1)
           Column() {
             Row() {
-              Text('自动翻页').fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECECF0')
+              Text(Strings.get('auto_next_page')).fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECECF0')
               Blank()
               Text('×').fontSize(HEADLINE_MEDIUM).fontColor('#C8C9D0').onClick(() => this.autoPageSettingsVisible = false)
             }.width('100%').padding({ bottom: 18 })
@@ -13390,9 +13402,9 @@ export struct ReaderPage {
             Row() {
               Text('目录').fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
                 .onClick(() => { this.autoPageSettingsVisible = false; this.onOpenCatalog(); })
-              Text('停止').fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
+              Text(Strings.get('stop')).fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
                 .onClick(() => { this.autoPageActive = false; this.autoPageSettingsVisible = false; this.stopAutoPageTimer(); })
-              Text('翻页设置').fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
+              Text(Strings.get('manga_reader_page_settings')).fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
                 .onClick(() => { this.autoPageSettingsVisible = false; this.onOpenSettings(); })
             }.width('100%').padding({ top: 18, bottom: 10 })
           }.width('100%').padding({ left: 20, right: 20, top: 18, bottom: 22 })
@@ -13512,7 +13524,7 @@ export struct ReaderPage {
             .onClick(() => this.imageStyleMenuVisible = false)
           Column() {
             Row() {
-              Text('图片样式').fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
+              Text(Strings.get('image_style')).fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
               Blank()
               Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').onClick(() => this.imageStyleMenuVisible = false)
             }.width('100%').padding({ bottom: 12 })
@@ -13570,14 +13582,14 @@ export struct ReaderPage {
             .onClick(() => this.simulatedReadingVisible = false)
           Column() {
             Row() {
-              Text('模拟追读').fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
+              Text(Strings.get('simulated_reading')).fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
               Blank()
               Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1')
                 .onClick(() => this.simulatedReadingVisible = false)
             }.width('100%').padding({ bottom: 12 })
             Row() {
               Column() {
-                Text('模拟追读').fontSize(TITLE_SMALL_EMPHASIZED).fontColor('#E5E6EB')
+                Text(Strings.get('simulated_reading')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor('#E5E6EB')
                 Text('按开始日与日更数逐日解锁章节，追到最新即停')
                   .fontSize(LABEL_SMALL).fontColor('#9AA0AA').margin({ top: 2 })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -13588,14 +13600,14 @@ export struct ReaderPage {
             }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
               .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
             Row() {
-              Text('开始日').fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
+              Text(Strings.get('start_from')).fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
               Text(this.simReadStartDate.length > 0 ? this.simReadStartDate : '今天')
                 .fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
             }.width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
               .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
               .onClick(() => this.openSimReadDatePicker())
             Row() {
-              Text('日更数').fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
+              Text(Strings.get('daily_chapters')).fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
               TextInput({ text: this.simReadDailyInput, placeholder: '3' })
                 .width(100).fontSize(TITLE_SMALL).fontColor('#E5E6EB')
                 .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
@@ -13614,7 +13626,7 @@ export struct ReaderPage {
               Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').layoutWeight(1)
                 .textAlign(TextAlign.Center)
                 .onClick(() => this.simulatedReadingVisible = false)
-              Text('确定').fontSize(LABEL_LARGE).fontColor('#B9C6FF').layoutWeight(1)
+              Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor('#B9C6FF').layoutWeight(1)
                 .textAlign(TextAlign.Center)
                 .onClick(() => this.confirmSimulatedReading())
             }.width('100%')
@@ -13645,7 +13657,7 @@ export struct ReaderPage {
             .onClick(() => this.contentEditVisible = false)
           Column() {
             Row() {
-              Text('编辑内容').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+              Text(Strings.get('edit_content')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
               Blank()
               Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).onClick(() => this.contentEditVisible = false)
             }.width('100%').padding({ bottom: 14 })
@@ -13665,7 +13677,7 @@ export struct ReaderPage {
               })
             }
             .width('100%').padding({ top: 4, bottom: 10 })
-            TextInput({ text: this.contentEditTitle, placeholder: '章节名称' })
+            TextInput({ text: this.contentEditTitle, placeholder: Strings.get('manga_check_chapter_name') })
               .width('100%').height(48).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
               .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(10).padding({ left: 12, right: 12 })
               .onChange((value: string) => this.contentEditTitle = value)
@@ -13675,7 +13687,7 @@ export struct ReaderPage {
               .borderRadius(10).padding(12)
               .onChange((value: string) => this.contentEditBody = value)
             Row() {
-              Text('还原').fontSize(LABEL_LARGE_EMPHASIZED).fontColor(this.themeColorTextSecondary).layoutWeight(1).textAlign(TextAlign.Center)
+              Text(Strings.get('content_edit_reset')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor(this.themeColorTextSecondary).layoutWeight(1).textAlign(TextAlign.Center)
                 .onClick(() => {
                   // 还原也回到「折叠态」：与刚打开弹层时看到的一致，
                   // 用户点还原后再关掉「仅正文」仍能拿回完整正文。
@@ -13798,7 +13810,7 @@ export struct ReaderPage {
           onSave: (ordinal: number, poolName: string, trackName: string, volume: number) => {
             this.saveBgmScene(ordinal, poolName, trackName, volume);
           },
-          onPlayFailedNotice: () => { this.aiToast('播放失败'); }
+          onPlayFailedNotice: () => { this.aiToast(Strings.get('cast_bgm_play_failed')); }
         })
       }
 
@@ -13854,7 +13866,7 @@ export struct ReaderPage {
               this.charsetOptionsExpanded = false;
             })
           Column() {
-            Text('设置编码').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+            Text(Strings.get('set_charset')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
               .width('100%').margin({ bottom: 16 })
             Row() {
               TextInput({ text: this.charsetInput, placeholder: '输入或选择字符集' })
@@ -13891,7 +13903,7 @@ export struct ReaderPage {
                   this.charsetDialogVisible = false;
                   this.charsetOptionsExpanded = false;
                 })
-              Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).padding({ left: 14, right: 14, top: 10, bottom: 10 })
+              Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).padding({ left: 14, right: 14, top: 10, bottom: 10 })
                 .onClick(() => this.applyCharset())
             }.width('100%').margin({ top: 12 })
           }
@@ -14062,7 +14074,7 @@ export struct ReaderPage {
               .borderRadius(18)
               .backgroundColor(this.readerNightMode ? '#1AFFFFFF' : '#1A000000')
               .onClick(() => { this.onCapsulePauseToggle(); this.resetCapsuleCollapseTimer(); })
-              .accessibilityText(this.capsulePaused() ? '继续朗读' : '暂停朗读')
+              .accessibilityText(this.capsulePaused() ? '继续朗读' : Strings.get('pause_read_aloud'))
 
               // 进度环 + 中间停止按钮（上游 CircularProgressIndicator + Close）。
               Stack({ alignContent: Alignment.Center }) {
@@ -14075,7 +14087,7 @@ export struct ReaderPage {
                   .fillColor(this.readerNightMode ? '#FFFFFF' : '#000000')
                   .onClick(() => this.onCapsuleStop())
                   // 上游取 ReadAloudCapsule.kt:447 stop_read_aloud
-                  .accessibilityText('关闭朗读')
+                  .accessibilityText(Strings.get('stop_read_aloud'))
               }
               .width(36).height(36)
             }

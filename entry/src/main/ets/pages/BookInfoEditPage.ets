@@ -27,6 +27,7 @@ import { AppLog } from '../lib/AppLog';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { UiHaptics } from '../data/UiHaptics';
 import { curves, window } from '@kit.ArkUI';
+import { Strings } from '../lib/Strings';
 
 /** 编辑页顶栏用的保存按钮尺寸走 TopBar 的统一口径，这里只留菜单宽度与输入框常量。 */
 const BOOK_TYPE_MENU_WIDTH: number = 220;
@@ -407,7 +408,7 @@ export struct BookInfoEditPage {
   private bookTypeLabel(type: BookMediaType): string {
     if (type === 'audio') { return '音频'; }
     if (type === 'image') { return '图片'; }
-    return '文本';
+    return Strings.get('book_type_text');
   }
 
   private bookTypeItems(): UiMenuItem[] {
@@ -613,13 +614,13 @@ export struct BookInfoEditPage {
   @Builder
   knowledgeCard() {
     Column({ space: SPACE_12 }) {
-      Text('知识').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('book_info_knowledge')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
       Scroll() {
         Row({ space: CHIP_SPACING }) {
-          this.knowledgeChip('list', '人物', () => this.onOpenCharacterList())
-          this.knowledgeChip('group', '关系网', () => this.onOpenCharacterNetwork())
-          this.knowledgeChip('book', '世界知识', () => this.onOpenKnowledgeList())
-          this.knowledgeChip('profileTimeline', '剧情事件', () => this.onOpenEventList())
+          this.knowledgeChip('list', Strings.get('book_characters'), () => this.onOpenCharacterList())
+          this.knowledgeChip('group', Strings.get('character_network'), () => this.onOpenCharacterNetwork())
+          this.knowledgeChip('book', Strings.get('book_knowledge'), () => this.onOpenKnowledgeList())
+          this.knowledgeChip('profileTimeline', Strings.get('plot_events'), () => this.onOpenEventList())
         }.alignItems(VerticalAlign.Center)
       }
       .scrollable(ScrollDirection.Horizontal)
@@ -671,7 +672,7 @@ export struct BookInfoEditPage {
   @Builder
   kindEditor() {
     Column({ space: KIND_EDITOR_SPACING }) {
-      Text('我的标签').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('my_tags')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Start)
       Row({ space: CHIP_SPACING }) {
         List({ space: CHIP_SPACING }) {
@@ -712,7 +713,7 @@ export struct BookInfoEditPage {
       // `resetKinds()` 是 `copy(kindList = originalKindList.toList())`，走 dispatch 保持同一入口。
       this.kindAction('replay', '重置', () => { this.dispatch(bookInfoEditIntent('ResetKinds')); })
         // G-14：新增，`editingIndex = -1`。
-        this.kindAction('add', '添加', () => {
+        this.kindAction('add', Strings.get('add'), () => {
           this.kindEditingIndex = -1;
           this.kindEditingText = '';
           this.openKindDialog();
@@ -778,7 +779,7 @@ export struct BookInfoEditPage {
       title: this.kindEditingIndex === -1 ? '添加标签' : '编辑标签',
       // 上游 `BookInfoEditScreen.kt:522` 显式传的是 `stringResource(android.R.string.ok)`
       // 而不是 `AppAlertDialog` 自己的默认值「确认」；系统 ok 在 zh-rCN 下是「确定」。
-      confirmText: '确定',
+      confirmText: Strings.get('dialog_confirm'),
       dismissText: this.kindEditingIndex === -1 ? '取消' : '删除',
       onConfirm: () => { this.onKindDialogConfirm(); },
       onDismiss: () => { this.onKindDialogDismiss(); },
@@ -906,7 +907,7 @@ export struct BookInfoEditPage {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         AppTopBar({
-          title: '书籍信息编辑',
+          title: Strings.get('book_info_edit'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -934,9 +935,9 @@ export struct BookInfoEditPage {
                 Column({ space: SPACE_8 }) {
                   Row({ space: SPACE_12 }) {
                     // B-9：上游 `onClick = { showChangeCoverSheet = true }`，接换封面面板。
-                    this.coverIconAction('profileRefresh', '刷新封面', () => { this.openChangeCover(); })
-                    this.coverIconAction('profileFolder', '选择文件夹', () => this.onChooseCover())
-                    this.coverIconAction('replay', '封面已重置', () => this.onRestoreCover())
+                    this.coverIconAction('profileRefresh', Strings.get('refresh_cover'), () => { this.openChangeCover(); })
+                    this.coverIconAction('profileFolder', Strings.get('select_folder'), () => this.onChooseCover())
+                    this.coverIconAction('replay', Strings.get('cover_reset'), () => this.onRestoreCover())
                   }.justifyContent(FlexAlign.Center)
                   Blank().height(4)
                   // C-1/C-2/C-5：上游 `BookTypeDropdown` 是 `ExposedDropdownMenuBox`
@@ -956,8 +957,8 @@ export struct BookInfoEditPage {
               // D-2：固定书籍类型开关。上游 `SwitchSettingItem` 自带 `inputSurface` 底与分隔线，
               // 本地 `UiSwitch` 也画了底色，容器再包一层就会叠出两种灰，这里只留组件自身。
               UiSwitch({
-                title: '固定书籍类型',
-                detail: '书籍更新后不覆盖书籍类型',
+                title: Strings.get('fixed_book_type'),
+                detail: Strings.get('fixed_book_type_summary'),
                 value: this.uiState.fixedType,
                 showDivider: false,
                 onChange: (enabled: boolean) => { this.setFixedType(enabled); }
@@ -967,20 +968,20 @@ export struct BookInfoEditPage {
               // F-7：字段之间 `Spacer(8.dp)`，共六处（上游 `:239` `:246` `:253` `:260` `:267` `:274` `:281`）。
               this.m3Input('书名', this.uiState.name, '请输入书名', (value: string) => { this.setName(value); })
               Blank().height(SPACE_8)
-              this.m3Input('作者', this.uiState.author, '请输入作者', (value: string) => { this.setAuthor(value); })
+              this.m3Input(Strings.get('author'), this.uiState.author, '请输入作者', (value: string) => { this.setAuthor(value); })
               Blank().height(SPACE_8)
-              this.m3Input('封面链接', this.uiState.coverUrl, '请输入封面链接', (value: string) => { this.setCoverUrl(value); })
+              this.m3Input(Strings.get('cover_url'), this.uiState.coverUrl, '请输入封面链接', (value: string) => { this.setCoverUrl(value); })
               Blank().height(SPACE_8)
               // F-4：书源分类是 readOnly 展示（上游 `onValueChange = {}` + `readOnly = true`），
               // 本地原来允许编辑并写回 category，与上游语义不符。
-              this.m3ReadonlyInput('书源分类', this.sourceKindText())
+              this.m3ReadonlyInput(Strings.get('source_categories'), this.sourceKindText())
               Blank().height(SPACE_8)
               this.kindEditor()
               Blank().height(SPACE_8)
-              this.m3TextArea('内容简介', this.uiState.intro, '请输入内容简介',
+              this.m3TextArea(Strings.get('book_intro'), this.uiState.intro, '请输入内容简介',
                 (value: string) => { this.setIntro(value); })
               Blank().height(SPACE_8)
-              this.m3TextArea('书籍备注', this.uiState.remark, '请输入书籍备注',
+              this.m3TextArea(Strings.get('book_remark'), this.uiState.remark, '请输入书籍备注',
                 (value: string) => { this.setRemark(value); })
 
               // F-13：分组多选是本地扩展（上游编辑页没有分组字段），排在上游字段之后。
@@ -988,7 +989,7 @@ export struct BookInfoEditPage {
               Column() {
                 this.fieldLabel('分组')
                 Row() {
-                  Text(this.groupNames.length > 0 ? this.groupNames.join('、') : '本地未分组')
+                  Text(this.groupNames.length > 0 ? this.groupNames.join('、') : Strings.get('local_no_group'))
                     .fontSize(TYPE_SCALE_BODY_LARGE).fontColor(this.themeColorTextPrimary)
                     .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
                   AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorTextTertiary })
@@ -1048,7 +1049,7 @@ export struct BookInfoEditPage {
     // —— 整个下拉框外层再左右各收 8dp，比其余字段窄一圈。本地原来只有框内边距，缺这一层。
     Column() {
       Column() {
-        Text('书籍类型').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+        Text(Strings.get('book_type_label')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').margin({ bottom: 2 })
         Row() {
           Text(this.bookTypeLabel(this.uiState.selectedType)).fontSize(TYPE_SCALE_BODY_LARGE)

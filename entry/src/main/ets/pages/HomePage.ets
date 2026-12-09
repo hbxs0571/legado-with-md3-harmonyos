@@ -29,6 +29,7 @@ import { AppAlertDialog } from '../components/AppAlertDialog';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 首页右上角菜单的宽度，与详情页溢出菜单同口径。 */
 const HOME_MENU_WIDTH: number = 260;
@@ -342,7 +343,7 @@ export struct HomePage {
     if (section === 'totalTime') { return '阅读时长'; }
     if (section === 'recentBooks') { return '最近阅读记录'; }
     if (section === 'dailyGoal') { return '今日阅读目标'; }
-    return 'WebDAV 备份';
+    return Strings.get('home_webdav_backup');
   }
 
   @Builder
@@ -359,7 +360,7 @@ export struct HomePage {
   }
 
   private moreMenuItems(): UiMenuItem[] {
-    return [{ key: 'home_sections', title: '首页组件' }];
+    return [{ key: 'home_sections', title: Strings.get('home_dashboard_settings') }];
   }
 
   @Builder homeTopActions() {
@@ -367,12 +368,12 @@ export struct HomePage {
     TopBarButton({
       icon: 'settings',
       showDivider: false,
-      accessibilityLabel: '首页模块管理',
+      accessibilityLabel: Strings.get('homepage_module_manage'),
       onSelect: () => { this.showHomeOptions = !this.showHomeOptions; }
     })
     // menuMode: true 让 TopBarButton 不注册自己的 onClick，点击手势交给外层 bindPopup。
     // 上游 `HomeScreen.kt:454-457`：溢出菜单入口取 `R.string.more_menu`。
-    TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: '更多菜单' })
+    TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_menu') })
       .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
       .bindPopup(this.moreMenuVisible, {
         builder: this.MoreMenu,
@@ -424,7 +425,7 @@ export struct HomePage {
     if (book.format === 'mobi') { return '本地 MOBI'; }
     if (book.format === 'umd') { return '本地 UMD'; }
     if (book.format === 'txt') { return '本地 TXT'; }
-    return '本地';
+    return Strings.get('local');
   }
 
   private getRecentBooks(): Book[] {
@@ -482,7 +483,7 @@ export struct HomePage {
   build() {
     Column() {
       AppTopBar({
-        title: '首页',
+        title: Strings.get('home'),
         collapsed: this.collapsedHeader,
         actions: () => { this.homeTopActions() }
       })
@@ -526,7 +527,7 @@ export struct HomePage {
                 Text('最近阅读').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary).margin({ left: 10 })
               }.alignSelf(ItemAlign.Start)
               Blank().layoutWeight(1)
-              Text('暂无阅读记录').fontSize(TITLE_SMALL).fontColor('#AEB0BA').alignSelf(ItemAlign.Center)
+              Text(Strings.get('home_no_recent_reading')).fontSize(TITLE_SMALL).fontColor('#AEB0BA').alignSelf(ItemAlign.Center)
               Blank().layoutWeight(1)
             }.width('100%').height(160).padding({ left: 16, right: 16, top: 16, bottom: 14 }).justifyContent(FlexAlign.Center)
               .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(this.homeCardRadius(17)).alignItems(HorizontalAlign.Center).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
@@ -534,10 +535,10 @@ export struct HomePage {
           if (this.visibleSections.includes('totalBooks') || this.visibleSections.includes('totalTime')) {
             Row() {
               if (this.visibleSections.includes('totalBooks')) {
-                SummaryCard({ icon: 'chart', title: '累计阅读', value: `${this.getLocalBookCount()}`, unit: '本', onSelect: () => this.onOpenBookshelf() }).layoutWeight(1)
+                SummaryCard({ icon: 'chart', title: Strings.get('home_total_read_books'), value: `${this.getLocalBookCount()}`, unit: Strings.get('unit_books'), onSelect: () => this.onOpenBookshelf() }).layoutWeight(1)
               }
               if (this.visibleSections.includes('totalTime')) {
-                SummaryCard({ icon: 'accessTime', title: '阅读时长', value: this.getReadTimeLabel(), unit: '小时', onSelect: () => this.onOpenReadRecords() }).layoutWeight(1)
+                SummaryCard({ icon: 'accessTime', title: Strings.get('home_total_reading_time'), value: this.getReadTimeLabel(), unit: Strings.get('unit_hours'), onSelect: () => this.onOpenReadRecords() }).layoutWeight(1)
                   .margin({ left: this.visibleSections.includes('totalBooks') ? 12 : 0 })
               }
             }.margin({ top: 12 })
@@ -558,7 +559,7 @@ export struct HomePage {
           Column() {
             Row() {
               AppGlyph({ name: 'goal', tint: this.themeColorAccent, glyphSize: 20 })
-              Text('今日阅读目标').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary).margin({ left: 10 })
+              Text(Strings.get('home_today_reading_goal')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary).margin({ left: 10 })
               Blank()
               Stack({ alignContent: Alignment.Center }) { AppGlyph({ name: 'pencil', glyphSize: 18 }) }.width(36).height(36).backgroundColor('#24252C').borderRadius(22)
                 .onClick(() => {
@@ -566,13 +567,13 @@ export struct HomePage {
                   this.showGoalDialog = true;
                 })
                 // 上游取 HomeScreen.kt:1085 home_set_goal
-                .accessibilityText('设定目标')
+                .accessibilityText(Strings.get('home_set_goal'))
             }.width('100%')
             Stack({ alignContent: Alignment.Bottom }) {
               Canvas(this.goalContext).width(240).height(120).onReady(() => this.drawGoalArc())
               Column() {
                 Text(`${this.todayReadMinutes} / ${this.goalMinutes}`).fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
-                Text('分钟').fontSize(BODY_SMALL).fontColor('#B6B8C2').margin({ top: 3 })
+                Text(Strings.get('home_minutes')).fontSize(BODY_SMALL).fontColor('#B6B8C2').margin({ top: 3 })
               }.width('100%').alignItems(HorizontalAlign.Center).margin({ bottom: 20 })
           }.width('100%').height(136)
           }.width('100%').padding(16).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(this.homeCardRadius(16)).margin({ top: 12 }).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
@@ -583,7 +584,7 @@ export struct HomePage {
               // 上游 `HomeScreen.kt:1198` 的 `AppIcon(CloudSync, tint = primary, offset y = 1.dp)`。
               AppGlyph({ name: 'cloudSync', tint: this.themeColorAccent, glyphSize: 20 }).margin({ top: 1 })
               Column({ space: 2 }) {
-                Text('WebDAV 备份').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary)
+                Text(Strings.get('home_webdav_backup')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextSecondary)
                 // 四态顺序照上游 `HomeScreen.kt:1173-1195` 的 when：加载中 → 有备份 → 失败 → 无备份。
                 // 有备份时上游显示的是 `DateFormat.getDateTimeInstance(MEDIUM, SHORT)` 格式化的时间，
                 // 不是文件名；失败态用 colorScheme.error。
@@ -599,16 +600,16 @@ export struct HomePage {
             if (this.backupLoadError && !this.backupLoading) {
               // 上游 `:1235-1241`：加载失败时整行只给一个「重试」按钮，不给备份/恢复/设置，
               // 且该按钮是 `SmallTonalButton(modifier = Modifier.fillMaxWidth())`——只填宽度、高度自适应。
-              this.BackupTonalButton('profileRefresh', '重试', !this.backupActionRunning,
+              this.BackupTonalButton('profileRefresh', Strings.get('retry'), !this.backupActionRunning,
                 () => this.onRetryBackupInfo(), true)
             } else {
               // 上游 `:1243-1268`：三按钮各 `Modifier.weight(1f)`，横向平分。
               Row({ space: 8 }) {
-                this.BackupTonalButton('cloudUpload', '备份', !this.backupActionRunning,
+                this.BackupTonalButton('cloudUpload', Strings.get('backup'), !this.backupActionRunning,
                   () => this.onBackupClick(), false)
                 this.BackupTonalButton('cloudDownload', '恢复', !this.backupActionRunning,
                   () => this.onRestoreClick(), false)
-                this.BackupTonalButton('settings', '设置', !this.backupActionRunning,
+                this.BackupTonalButton('settings', Strings.get('setting'), !this.backupActionRunning,
                   () => this.onOpenBackup(), false)
               }.width('100%')
             }
@@ -695,9 +696,9 @@ export struct HomePage {
   private errorDetailDialog() {
     Column() {
       AppAlertDialog({
-        title: '错误详情',
+        title: Strings.get('error_details'),
         text: this.errorDetailMessage,
-        confirmText: '复制',
+        confirmText: Strings.get('ai_cast_copy_request'),
         dismissText: '关闭',
         onConfirm: () => { this.copyErrorDetail(); },
         onDismiss: () => { this.errorDetailMessage = ''; }
@@ -736,15 +737,15 @@ export struct HomePage {
    */
   private backupSubtitleText(): string {
     if (this.backupLoading) {
-      return '正在获取备份信息…';
+      return Strings.get('home_loading_webdav_backup');
     }
     if (this.latestBackupTime > 0) {
       return `最近备份：${this.formatBackupTime(this.latestBackupTime)}`;
     }
     if (this.backupLoadError) {
-      return '无法获取备份信息';
+      return Strings.get('home_webdav_backup_load_error');
     }
-    return '暂无 WebDAV 备份';
+    return Strings.get('home_no_webdav_backup');
   }
 
   /**
@@ -815,14 +816,14 @@ export struct HomePage {
   @Builder
   private backupOptionSheetContent() {
     Column() {
-      Text('备份').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('backup')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .alignSelf(ItemAlign.Start).padding({ left: 18, top: 16, bottom: 8 })
       Row({ space: 12 }) {
-        this.BackupOptionCard('folder', '备份至本地', () => this.onSelectBackupDestination('local'))
-        this.BackupOptionCard('cloud', '备份至网络', () => this.onSelectBackupDestination('webdav'))
+        this.BackupOptionCard('folder', Strings.get('backup_to_local'), () => this.onSelectBackupDestination('local'))
+        this.BackupOptionCard('cloud', Strings.get('backup_to_network'), () => this.onSelectBackupDestination('webdav'))
       }.width('100%').padding({ left: 18, right: 18 })
       Row({ space: 12 }) {
-        this.BackupOptionCard('grid', '备份至本地与网络', () => this.onSelectBackupDestination('both'))
+        this.BackupOptionCard('grid', Strings.get('backup_to_local_and_network'), () => this.onSelectBackupDestination('both'))
         Blank().layoutWeight(1)
       }.width('100%').padding({ left: 18, right: 18, top: 12, bottom: 24 })
     }.width('100%').alignItems(HorizontalAlign.Start)
@@ -860,10 +861,10 @@ export struct HomePage {
   @Builder
   private goalDialogContent() {
     Column() {
-      Text('设定阅读目标').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('home_set_reading_goal')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .alignSelf(ItemAlign.Start).padding({ left: 18, top: 16, bottom: 8 })
       Row() {
-        Text('目标（分钟）').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).width(100)
+        Text(Strings.get('home_goal_minutes_label')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).width(100)
         TextInput({ text: this.goalDraft, placeholder: '30' })
           .type(InputType.Number).fontSize(TITLE_SMALL).height(44).layoutWeight(1)
           .backgroundColor('#22232A').borderRadius(9)
@@ -873,7 +874,7 @@ export struct HomePage {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary).padding(10)
           .onClick(() => { this.showGoalDialog = false; this.goalDraft = ''; })
         Blank()
-        Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).padding(10)
+        Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).padding(10)
           .onClick(() => this.confirmGoal())
       }.width('100%').padding({ left: 10, right: 10, top: 6, bottom: 16 })
     }.width('100%').alignItems(HorizontalAlign.Start)

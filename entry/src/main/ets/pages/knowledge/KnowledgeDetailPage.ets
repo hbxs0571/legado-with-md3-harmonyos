@@ -28,6 +28,7 @@ import {
   BookKnowledgeRepository, BookKnowledgeEntry
 } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /** 类型下拉的取值与文案，顺序照上游 `KNOWLEDGE_TYPE_LABELS`（8 项）。 */
 const TYPE_VALUES: string[] = [
@@ -103,7 +104,7 @@ export struct KnowledgeDetailPage {
         const found: BookKnowledgeEntry | undefined =
           entries.find((entry: BookKnowledgeEntry): boolean => entry.id === this.entryId);
         if (found === undefined) {
-          this.toast('知识条目不存在');
+          this.toast(Strings.get('knowledge_not_found'));
           const missing: KnowledgeDetailUiState = this.copyState();
           missing.isLoading = false;
           this.uiState = missing;
@@ -159,7 +160,7 @@ export struct KnowledgeDetailPage {
     const state: KnowledgeDetailUiState = this.uiState;
     const title: string = state.title.trim();
     if (title.length === 0) {
-      this.toast('标题不能为空');
+      this.toast(Strings.get('knowledge_title_empty'));
       return;
     }
     const now: number = Date.now();
@@ -206,7 +207,7 @@ export struct KnowledgeDetailPage {
     if (entryId.length === 0) { return; }
     appContainer().bookKnowledge.deleteKnowledgeEntry(context, entryId)
       .then(() => { this.onBack(); })
-      .catch(() => { this.toast('删除失败'); });
+      .catch(() => { this.toast(Strings.get('delete_failed')); });
   }
 
   /** 上游 `toIntOrNull()`：解析失败即 null（本地用 undefined 表达）。 */
@@ -324,7 +325,7 @@ export struct KnowledgeDetailPage {
     Stack() {
       Column() {
         AppTopBar({
-          title: '知识详情',
+          title: Strings.get('knowledge_detail'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -349,7 +350,7 @@ export struct KnowledgeDetailPage {
               })
 
               KnowledgeFlowTagEditor({
-                title: '关键词',
+                title: Strings.get('knowledge_keywords'),
                 tags: this.uiState.keywords,
                 showCloseIcon: false,
                 onAddTag: (tag: string) => this.addKeyword(tag),
@@ -366,7 +367,7 @@ export struct KnowledgeDetailPage {
               Row({ space: SPACE_12 }) {
                 Column() {
                   KnowledgeEditFieldCard({
-                    label: '起始章节',
+                    label: Strings.get('knowledge_scope_start'),
                     value: this.uiState.scopeStartChapter,
                     multiline: false,
                     onValueChange: (value: string) => this.setField('scopeStart', value)
@@ -374,7 +375,7 @@ export struct KnowledgeDetailPage {
                 }.layoutWeight(1)
                 Column() {
                   KnowledgeEditFieldCard({
-                    label: '结束章节',
+                    label: Strings.get('knowledge_scope_end'),
                     value: this.uiState.scopeEndChapter,
                     multiline: false,
                     onValueChange: (value: string) => this.setField('scopeEnd', value)
@@ -402,7 +403,7 @@ export struct KnowledgeDetailPage {
         Column() {
           AppAlertDialog({
             title: '删除',
-            text: '确定要删除吗？',
+            text: Strings.get('sure_delete'),
             confirmText: '删除',
             dismissText: '取消',
             onConfirm: () => {

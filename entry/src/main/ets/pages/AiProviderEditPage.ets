@@ -29,6 +29,7 @@ import {
 } from '../model/AiGeneration';
 import { BODY_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 import { AiProviderEditViewModel } from '../viewmodel/AiProviderEditViewModel';
+import { Strings } from '../lib/Strings';
 
 const FAB_SIZE: number = 56;
 
@@ -79,19 +80,19 @@ function protocolLabel(protocol: string): string {
 /** 上游 `R.string.ai_reasoning_level_*` 五档中文。 */
 function reasoningLabel(level: string): string {
   if (level === AI_REASONING_LOW) {
-    return '轻度';
+    return Strings.get('ai_reasoning_level_low');
   }
   if (level === AI_REASONING_MEDIUM) {
     return '中';
   }
   if (level === AI_REASONING_HIGH) {
-    return '高';
+    return Strings.get('ai_reasoning_level_high');
   }
   if (level === AI_REASONING_XHIGH) {
-    return '极高';
+    return Strings.get('ai_reasoning_level_xhigh');
   }
   if (level === AI_REASONING_MAX) {
-    return '最高';
+    return Strings.get('ai_reasoning_level_max');
   }
   return level;
 }
@@ -285,7 +286,7 @@ export struct AiProviderEditPage {
     .backgroundColor(this.themeColorAccent)
     .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
     .opacity(this.uiState.isSaving ? 0.5 : 1)
-    .accessibilityText('保存供应商')
+    .accessibilityText(Strings.get('ai_save_provider'))
     .onClick(() => { this.dispatch(aiProviderEditIntentSaveProvider()); });
   }
 
@@ -295,22 +296,22 @@ export struct AiProviderEditPage {
     Column() {
       ForEach(this.headerDraft, (row: AiProviderHeaderUi, index: number) => {
         Row({ space: 8 }) {
-          TextInput({ text: row.name, placeholder: '请求头名称' })
+          TextInput({ text: row.name, placeholder: Strings.get('ai_header_name') })
             .fontSize(LABEL_MEDIUM).layoutWeight(1)
             .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
             .onChange((text: string) => { this.updateHeaderDraft(index, text, row.value); });
-          TextInput({ text: row.value, placeholder: '请求头值' })
+          TextInput({ text: row.value, placeholder: Strings.get('ai_header_value') })
             .fontSize(LABEL_MEDIUM).layoutWeight(1)
             .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
             .onChange((text: string) => { this.updateHeaderDraft(index, row.name, text); });
           Row() {
             AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorTextTertiary })
-          }.padding(6).accessibilityText('删除请求头').onClick(() => { this.removeHeaderDraft(index); });
+          }.padding(6).accessibilityText(Strings.get('ai_delete_header')).onClick(() => { this.removeHeaderDraft(index); });
         }.width('100%').margin({ bottom: 8 })
       }, (row: AiProviderHeaderUi, index: number) => `${index}-${row.name}-${row.value}`)
       Row() {
         AppGlyph({ name: 'add', glyphSize: 18, tint: this.themeColorAccent })
-        Text('添加请求头').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).margin({ left: 8 })
+        Text(Strings.get('ai_add_header')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).margin({ left: 8 })
       }.width('100%').padding({ top: 6, bottom: 6 })
         .onClick(() => {
           const next: AiProviderHeaderUi[] = [];
@@ -341,7 +342,7 @@ export struct AiProviderEditPage {
             tint: this.themeColorTextTertiary
           })
         }.padding(8)
-          .accessibilityText(this.apiKeyVisible ? '隐藏密码' : '显示密码')
+          .accessibilityText(this.apiKeyVisible ? '隐藏密码' : Strings.get('show_password'))
           .onClick(() => { this.apiKeyVisible = !this.apiKeyVisible; });
       }.width('100%')
     }.width('100%')
@@ -351,25 +352,25 @@ export struct AiProviderEditPage {
   @Builder
   private ModelEditorContent() {
     Column() {
-      TextInput({ text: this.editingModel().modelName, placeholder: '模型名称' })
+      TextInput({ text: this.editingModel().modelName, placeholder: Strings.get('ai_model_name') })
         .fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
         .onChange((text: string) => {
           this.dispatch(aiProviderEditIntentUpdateEditingModelName(text));
         });
-      TextInput({ text: this.editingModel().modelId, placeholder: '模型 ID' })
+      TextInput({ text: this.editingModel().modelId, placeholder: Strings.get('ai_model_id') })
         .fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
         .onChange((text: string) => {
           this.dispatch(aiProviderEditIntentUpdateEditingModelId(text));
         });
-      TextInput({ text: this.editingModel().contextWindow, placeholder: '上下文长度' })
+      TextInput({ text: this.editingModel().contextWindow, placeholder: Strings.get('ai_context_window') })
         .type(InputType.Number).fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
         .onChange((text: string) => {
           this.dispatch(aiProviderEditIntentUpdateEditingContextWindow(text));
         });
-      TextInput({ text: this.editingModel().maxOutputTokens, placeholder: '最大输出 Tokens' })
+      TextInput({ text: this.editingModel().maxOutputTokens, placeholder: Strings.get('ai_max_output_tokens') })
         .type(InputType.Number).fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
         .onChange((text: string) => {
@@ -382,7 +383,7 @@ export struct AiProviderEditPage {
           this.dispatch(aiProviderEditIntentUpdateEditingTemperature(text));
         });
       Row() {
-        Text('强度').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+        Text(Strings.get('ai_thinking_strength')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
         Row({ space: 6 }) {
           ForEach(MODEL_REASONING_LEVELS, (level: string) => {
             Text(reasoningLabel(level))
@@ -398,7 +399,7 @@ export struct AiProviderEditPage {
         }
       }.width('100%').margin({ bottom: 8 })
       if (this.editingModel().modelProfileId !== undefined) {
-        Text('删除模型').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+        Text(Strings.get('ai_delete_model')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .width('100%').padding({ top: 8, bottom: 8 })
           .onClick(() => {
             const target: string | undefined = this.editingModel().modelProfileId;
@@ -431,7 +432,7 @@ export struct AiProviderEditPage {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
         CollapsingSettingsHeader({
-          title: '供应商配置',
+          title: Strings.get('ai_provider_edit'),
           collapsed: this.collapsedHeader,
           onBack: () => this.onBack()
         })
@@ -440,14 +441,14 @@ export struct AiProviderEditPage {
           Column() {
             UiSection({ title: '供应商' }) {
               UiInput({
-                title: '供应商名称',
+                title: Strings.get('ai_provider_name'),
                 value: this.uiState.providerName,
                 onConfirm: (text: string) => {
                   this.dispatch(aiProviderEditIntentUpdateProviderName(text));
                 }
               })
               UiDropdown({
-                title: '协议',
+                title: Strings.get('ai_protocol'),
                 option: this.uiState.protocol,
                 options: PROTOCOL_VALUES,
                 labelOf: (value: string) => protocolLabel(value),
@@ -456,7 +457,7 @@ export struct AiProviderEditPage {
                 }
               })
               UiDropdown({
-                title: '供应商预设',
+                title: Strings.get('ai_provider_preset'),
                 option: this.uiState.selectedProviderPresetId,
                 options: this.presetValues(),
                 labelOf: (value: string) => this.presetLabel(value),
@@ -473,7 +474,7 @@ export struct AiProviderEditPage {
               })
               UiAction({
                 title: 'API Key',
-                detail: '保存在本地。留空会保留已保存的密钥。',
+                detail: Strings.get('ai_api_key_summary'),
                 onSelect: () => {
                   this.apiKeyDraft = this.uiState.apiKey;
                   this.apiKeyVisible = false;
@@ -482,7 +483,7 @@ export struct AiProviderEditPage {
               })
               UiAction({
                 showDivider: false,
-                title: this.uiState.isTesting ? '测试连接...' : '测试连接',
+                title: this.uiState.isTesting ? '测试连接...' : Strings.get('ai_test_connection'),
                 onSelect: () => {
                   if (!this.uiState.isTesting && !this.uiState.isSaving && !this.uiState.isFetchingModels) {
                     this.dispatch(aiProviderEditIntentTestConnection());
@@ -491,7 +492,7 @@ export struct AiProviderEditPage {
               })
             }
 
-            UiSection({ title: '供应商模型' }) {
+            UiSection({ title: Strings.get('ai_provider_models') }) {
               ForEach(this.uiState.providerModels, (model: AiProviderModelUi) => {
                 UiAction({
                   title: model.modelName,
@@ -503,21 +504,21 @@ export struct AiProviderEditPage {
                 })
               }, (model: AiProviderModelUi) => `${model.modelProfileId}-${model.contextWindow}-${model.maxOutputTokens}`)
               UiAction({
-                title: '手动添加模型',
+                title: Strings.get('ai_add_model_manually'),
                 onSelect: () => { this.dispatch(aiProviderEditIntentAddModel()); }
               })
               UiAction({
                 showDivider: false,
-                title: '获取并保存模型列表',
-                detail: '获取模型列表',
+                title: Strings.get('ai_fetch_and_save_models'),
+                detail: Strings.get('ai_fetch_models'),
                 onSelect: () => { this.dispatch(aiProviderEditIntentSyncModels()); }
               })
             }
 
             UiSection({ title: '高级' }) {
               UiInput({
-                title: '模型列表 URL',
-                detail: '可选。留空时使用该协议默认的模型列表端点。',
+                title: Strings.get('ai_models_url'),
+                detail: Strings.get('ai_models_url_summary'),
                 value: this.uiState.modelsUrl,
                 onConfirm: (text: string) => {
                   this.dispatch(aiProviderEditIntentUpdateModelsUrl(text));
@@ -525,9 +526,9 @@ export struct AiProviderEditPage {
               })
               UiAction({
                 showDivider: false,
-                title: '自定义请求头',
+                title: Strings.get('ai_custom_headers'),
                 detail: this.namedHeaderCount() === 0
-                  ? '可选。随每次请求发送的额外 HTTP 请求头；同名时覆盖内置请求头。'
+                  ? Strings.get('ai_custom_headers_summary')
                   : `已配置 ${this.namedHeaderCount()} 项`,
                 onSelect: () => {
                   const rows: AiProviderHeaderUi[] = [];
@@ -546,7 +547,7 @@ export struct AiProviderEditPage {
               UiSection({ title: '' }) {
                 UiAction({
                   showDivider: false,
-                  title: '删除供应商',
+                  title: Strings.get('ai_delete_provider'),
                   onSelect: () => { this.deleteProviderDialogVisible = true; }
                 })
               }
@@ -574,8 +575,8 @@ export struct AiProviderEditPage {
 
       if (this.uiState.editingModel !== undefined) {
         AppAlertDialog({
-          title: '模型配置',
-          confirmText: '保存模型',
+          title: Strings.get('ai_model_edit'),
+          confirmText: Strings.get('ai_save_model'),
           dismissText: '取消',
           onConfirm: () => { this.dispatch(aiProviderEditIntentSaveEditingModel()); },
           onDismiss: () => { this.dispatch(aiProviderEditIntentDismissModelEditor()); },
@@ -585,8 +586,8 @@ export struct AiProviderEditPage {
 
       if (this.deleteProviderDialogVisible) {
         AppAlertDialog({
-          title: '删除供应商',
-          text: '确定要删除此供应商及其所有模型吗？',
+          title: Strings.get('ai_delete_provider'),
+          text: Strings.get('ai_delete_provider_confirm'),
           confirmText: '删除',
           dismissText: '取消',
           onConfirm: () => {
@@ -599,8 +600,8 @@ export struct AiProviderEditPage {
 
       if (this.deleteModelId.length > 0) {
         AppAlertDialog({
-          title: '删除模型',
-          text: '确定要删除此模型吗？',
+          title: Strings.get('ai_delete_model'),
+          text: Strings.get('ai_delete_model_confirm'),
           confirmText: '删除',
           dismissText: '取消',
           onConfirm: () => {
@@ -614,7 +615,7 @@ export struct AiProviderEditPage {
 
       if (this.headersDialogVisible) {
         AppAlertDialog({
-          title: '自定义请求头',
+          title: Strings.get('ai_custom_headers'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => {

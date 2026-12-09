@@ -32,6 +32,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { PlatformBackgroundTask } from '../platform/BackgroundTask';
 import { fileIo } from '@kit.CoreFileKit';
 import { BackgroundTaskHost, NOTIFICATION_ID_DOWNLOAD } from './BackgroundTaskHost';
+import { Strings } from '../lib/Strings';
 
 /** 单个下载任务的状态，对齐上游 `DownloadInfo` 与 `DownloadManager` 的 STATUS_*。 */
 export interface DownloadInfo {
@@ -194,7 +195,7 @@ export class DownloadService {
     }
     info.complete = true;
     info.downloaded = info.total > 0 ? info.total : info.downloaded;
-    DownloadService.host.update('下载完成', info.fileName).catch(() => {});
+    DownloadService.host.update(Strings.get('download_success'), info.fileName).catch(() => {});
     DownloadService.tasks.delete(url);
     // 上游 `successDownload` 会立刻 `openDownload`；本地不自动打开（后台无 UI 上下文），
     // 由调用方用 `sandboxPath(url)` 取路径后决定。

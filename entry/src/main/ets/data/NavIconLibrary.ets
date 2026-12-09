@@ -13,6 +13,7 @@ import { Context } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppGlyphName } from '../components/AppGlyph';
+import { Strings } from '../lib/Strings';
 
 /** 图标目录名（相对 `filesDir`），对齐上游 `ThemeConfigRouteScreen.kt:60`。 */
 export const NAV_ICON_DIRECTORY: string = 'nav_icons';
@@ -42,29 +43,38 @@ export interface NavIconSlotInfo {
   fallbackSelectedIcon: AppGlyphName;
 }
 
-/** 五个页面的槽位描述，`fallbackIcon` 取 `pages/Index.ets` 里 `navigationTabIcon()` 的原返回值。 */
-export const NAV_ICON_SLOT_INFOS: NavIconSlotInfo[] = [
-  {
-    slot: 'home', route: 'home', label: '首页',
-    fallbackIcon: 'navHomeOutlined', fallbackSelectedIcon: 'navHomeFilled'
-  },
-  {
-    slot: 'bookshelf', route: 'bookshelf', label: '书架',
-    fallbackIcon: 'navBookshelfOutlined', fallbackSelectedIcon: 'navBookshelfFilled'
-  },
-  {
-    slot: 'explore', route: 'explore', label: '发现',
-    fallbackIcon: 'navExploreOutlined', fallbackSelectedIcon: 'navExploreFilled'
-  },
-  {
-    slot: 'rss', route: 'rss', label: '订阅',
-    fallbackIcon: 'navRss', fallbackSelectedIcon: 'navRss'
-  },
-  {
-    slot: 'my', route: 'my', label: '我的',
-    fallbackIcon: 'navProfileOutlined', fallbackSelectedIcon: 'navProfileFilled'
-  }
-];
+/**
+ * 五个页面的槽位描述，`fallbackIcon` 取 `pages/Index.ets` 里 `navigationTabIcon()` 的原返回值。
+ *
+ * 为什么是函数不是模块级常量：`label` 要取资源，而模块级常量在 import 期求值，
+ * 那一刻 `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get` 会抛
+ * 「AppContext 尚未初始化」——真机表现为启动即崩。上游 `navIconDestinations` 是
+ * Composable 里的局部量，调用时才解析 `stringResource`，改成函数与上游时序一致。
+ */
+export function navIconSlotInfos(): NavIconSlotInfo[] {
+  return [
+    {
+      slot: 'home', route: 'home', label: Strings.get('home'),
+      fallbackIcon: 'navHomeOutlined', fallbackSelectedIcon: 'navHomeFilled'
+    },
+    {
+      slot: 'bookshelf', route: 'bookshelf', label: Strings.get('bookshelf'),
+      fallbackIcon: 'navBookshelfOutlined', fallbackSelectedIcon: 'navBookshelfFilled'
+    },
+    {
+      slot: 'explore', route: 'explore', label: Strings.get('discovery'),
+      fallbackIcon: 'navExploreOutlined', fallbackSelectedIcon: 'navExploreFilled'
+    },
+    {
+      slot: 'rss', route: 'rss', label: Strings.get('rss'),
+      fallbackIcon: 'navRss', fallbackSelectedIcon: 'navRss'
+    },
+    {
+      slot: 'my', route: 'my', label: Strings.get('my'),
+      fallbackIcon: 'navProfileOutlined', fallbackSelectedIcon: 'navProfileFilled'
+    }
+  ];
+}
 
 /** 一个槽位当前配置的路径对（未选中 / 选中）。 */
 export interface NavIconPair {

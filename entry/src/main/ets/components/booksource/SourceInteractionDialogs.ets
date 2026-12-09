@@ -13,6 +13,7 @@
 import image from '@ohos.multimedia.image';
 import util from '@ohos.util';
 import { BODY_LARGE, BODY_MEDIUM, LABEL_LARGE, TITLE_LARGE } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 跳转确认对话框，对齐 `OpenUrlConfirmDialog.kt:67-75`：
@@ -67,8 +68,8 @@ export struct SourceOpenUrlConfirmDialog {
 
       // 上游菜单两项（`R.menu.open_url_confirm`）：禁用源、删除源。
       Row({ space: 8 }) {
-        this.menuChip('禁用源', () => this.onDisableSource())
-        this.menuChip('删除源', () => this.onDeleteSource())
+        this.menuChip(Strings.get('disable_source'), () => this.onDisableSource())
+        this.menuChip(Strings.get('delete_source'), () => this.onDeleteSource())
       }
       .width('100%').margin({ top: 16 })
 
@@ -206,7 +207,7 @@ export struct SourceVerificationCodeDialog {
 
   build() {
     Column() {
-      Text('输入验证码')
+      Text(Strings.get('input_verification_code'))
         .fontSize(TITLE_LARGE).fontColor(this.themeColorOnSurface)
         .width('100%').textAlign(TextAlign.Start)
       if (this.sourceName.length > 0) {
@@ -232,7 +233,7 @@ export struct SourceVerificationCodeDialog {
       .height(100).width('100%').margin({ top: 16 })
 
       // 上游 `TextInputLayout` + `TextInputEditText(hint = R.string.verification_code)`。
-      TextInput({ text: this.code, placeholder: '验证码' })
+      TextInput({ text: this.code, placeholder: Strings.get('verification_code') })
         .height(48).width('100%')
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
         .backgroundColor(this.themeColorSurfaceSecondary)
@@ -241,8 +242,8 @@ export struct SourceVerificationCodeDialog {
         .onSubmit(() => { this.onConfirm(this.code.trim()); })
 
       Row({ space: 8 }) {
-        this.menuChip('禁用源', () => this.onDisableSource())
-        this.menuChip('删除源', () => this.onDeleteSource())
+        this.menuChip(Strings.get('disable_source'), () => this.onDisableSource())
+        this.menuChip(Strings.get('delete_source'), () => this.onDeleteSource())
       }
       .width('100%').margin({ top: 12 })
 

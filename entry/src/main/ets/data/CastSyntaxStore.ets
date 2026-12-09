@@ -1,5 +1,6 @@
 import { preferences } from '@kit.ArkData';
 import { CastSyntax, CastSyntaxHolder } from '../reader/cast/CastSyntax';
+import { Strings } from '../lib/Strings';
 
 /**
  * 「多角色识别」符号配置：读写偏好并把生效语法推给 `CastSyntaxHolder`。
@@ -171,7 +172,7 @@ export class CastSyntaxStore {
   /** 校验错误对应的提示文案（上游 `ValidationError.stringRes()` 的中文串）。 */
   static errorText(error: CastSyntaxValidationError): string {
     if (error === 'empty') {
-      return '符号不能为空';
+      return Strings.get('cast_symbol_empty');
     }
     if (error === 'too_long') {
       return `单个符号最多 ${CAST_MAX_SYMBOL_CHARS} 个字符`;

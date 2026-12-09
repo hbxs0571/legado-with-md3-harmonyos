@@ -1,4 +1,5 @@
 import { RADIUS_INNER, SPACE_12, SPACE_16, SPACE_2, SPACE_8 } from '../UiTokens';import { BODY_SMALL_EMPHASIZED, HEADLINE_SMALL, LABEL_LARGE } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 取色面板，对齐上游 ui/widget/components/dialog/ColorPickerSheet.kt。
@@ -25,7 +26,7 @@ export struct UiColorSheet {
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
 
   /** 面板标题，上游固定是 R.string.select_color（「选择颜色」）。 */
-  @Prop title: string = '选择颜色';
+  @Prop title: string = Strings.get('select_color');
   /** 进入时灌进色板的颜色。 */
   @Prop initialColor: string = '#000000';
   /** 「重置」填回的颜色；上游固定填透明，这里由调用方给业务默认值。 */

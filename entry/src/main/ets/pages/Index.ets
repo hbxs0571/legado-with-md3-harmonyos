@@ -418,6 +418,7 @@ import {
 import { REFRESH_BOOK_CONTENT, REFRESH_BOOK_INFO, REFRESH_BOOK_TOC, READ_ALOUD_DS,
   TTS_PROGRESS, UP_ALL_BOOK_TOC, UPDATE_READ_ACTION_BAR, UP_SEEK_BAR, NOTIFY_MAIN } from '../constant/EventBus';
 import { ReadAloudSessionStore } from '../readaloud/ReadAloudSessionStore';
+import { Strings } from '../lib/Strings';
 
 const EMPTY_BOOK: Book = {
   id: '',
@@ -2494,7 +2495,7 @@ struct Index {
       return;
     }
     if (chapterIndexes.length === 0) {
-      this.showUnavailableAction('请选择章节');
+      this.showUnavailableAction(Strings.get('select_chapters'));
       return;
     }
     const all: BookChapter[] = appContainer().book.cachedChapters(this.selectedBook);
@@ -2504,7 +2505,7 @@ struct Index {
       if (row !== undefined) { picked.push(row); }
     });
     if (picked.length === 0) {
-      this.showUnavailableAction('请选择章节');
+      this.showUnavailableAction(Strings.get('select_chapters'));
       return;
     }
     ChapterDownloadQueue.enqueue(this.selectedBook, picked);
@@ -2517,7 +2518,7 @@ struct Index {
    */
   private async deleteAssignmentsForChapters(chapterIndexes: number[]): Promise<void> {
     if (chapterIndexes.length === 0) {
-      this.showUnavailableAction('请选择章节');
+      this.showUnavailableAction(Strings.get('select_chapters'));
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -2544,7 +2545,7 @@ struct Index {
    */
   private async deleteAudioDownloadsForChapters(chapterIndexes: number[]): Promise<void> {
     if (chapterIndexes.length === 0) {
-      this.showUnavailableAction('请选择章节');
+      this.showUnavailableAction(Strings.get('select_chapters'));
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -2865,7 +2866,7 @@ struct Index {
     const bookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) =>
       bookmark.bookId === this.selectedBook.id);
     if (bookmarks.length === 0) {
-      this.showUnavailableAction('没有可导出的书签');
+      this.showUnavailableAction(Strings.get('no_bookmarks_to_export'));
       return;
     }
     const fileName = ReaderBookmarkExporter.buildFileName(this.selectedBook.title, isMarkdown);
@@ -2891,7 +2892,7 @@ struct Index {
     const bookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) => bookmark.bookId === bookKey);
     const markings = this.readerMarkings.filter((marking: ReaderMarking) => marking.bookId === bookKey);
     if (bookmarks.length === 0 && markings.length === 0) {
-      this.showUnavailableAction('没有可导出的书签');
+      this.showUnavailableAction(Strings.get('no_bookmarks_to_export'));
       return;
     }
     const first = bookmarks[0];
@@ -3048,7 +3049,7 @@ struct Index {
    */
   private async requestHomeRestore(context: Context): Promise<void> {
     if (this.homeLatestBackupName.length === 0) {
-      this.showUnavailableAction(this.homeBackupLoadError ? '无法获取备份信息' : '暂无 WebDAV 备份');
+      this.showUnavailableAction(this.homeBackupLoadError ? '无法获取备份信息' : Strings.get('home_no_webdav_backup'));
       return;
     }
     const backupName = this.homeLatestBackupName;
@@ -3058,7 +3059,7 @@ struct Index {
         message: `恢复 WebDAV 备份 ${backupName}？当前数据可能被覆盖。`,
         autoCancel: true,
         primaryButton: { value: '取消', action: () => { resolve(); } },
-        secondaryButton: { value: '确定', action: () => { this.performHomeRestore(context); resolve(); } }
+        secondaryButton: { value: Strings.get('dialog_confirm'), action: () => { this.performHomeRestore(context); resolve(); } }
       });
     });
   }
@@ -3074,7 +3075,7 @@ struct Index {
     this.homeBackupActionRunning = true;
     try {
       await this.restoreNetwork(this.homeLatestBackupName);
-      this.showUnavailableAction(this.backupStatusMessage.length > 0 ? this.backupStatusMessage : '恢复成功');
+      this.showUnavailableAction(this.backupStatusMessage.length > 0 ? this.backupStatusMessage : Strings.get('restore_success'));
     } catch (error) {
       const message: string = error instanceof Error ? error.message : String(error);
       this.showUnavailableAction(`恢复失败：${message}`);
@@ -3123,7 +3124,7 @@ struct Index {
       } else {
         await this.createLocalBackupBoth();
       }
-      this.showUnavailableAction(this.backupStatusMessage.length > 0 ? this.backupStatusMessage : '备份成功');
+      this.showUnavailableAction(this.backupStatusMessage.length > 0 ? this.backupStatusMessage : Strings.get('backup_success'));
       if (destination !== 'local') {
         this.refreshLatestBackup(context);
       }
@@ -3150,7 +3151,7 @@ struct Index {
       this.homeBackupActionRunning = true;
       try {
         await this.selectLocalBackup();
-        this.showUnavailableAction(this.backupStatusMessage.length > 0 ? this.backupStatusMessage : '恢复成功');
+        this.showUnavailableAction(this.backupStatusMessage.length > 0 ? this.backupStatusMessage : Strings.get('restore_success'));
       } catch (error) {
         const message: string = error instanceof Error ? error.message : String(error);
         this.showUnavailableAction(`恢复失败：${message}`);
@@ -3485,7 +3486,7 @@ struct Index {
       if (nearest !== undefined) {
         nextBookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) => bookmark.id !== nearest?.id);
         // 上游 `values-zh-rCN/strings.xml:363 bookmark_removed` 原文就是「已取消书签」。
-        statusMessage = '已取消书签';
+        statusMessage = Strings.get('bookmark_removed');
       } else {
         const now = Date.now();
         const record: ReaderBookmark = {
@@ -3506,7 +3507,7 @@ struct Index {
           createdAt: now
         };
         nextBookmarks = [record, ...this.readerBookmarks];
-        statusMessage = '已添加书签';
+        statusMessage = Strings.get('bookmark_added');
       }
       const context = this.getUIContext().getHostContext();
       if (context === undefined) {
@@ -3571,8 +3572,8 @@ struct Index {
   private confirmDeleteReaderBookmark(): void {
     if (this.bookmarkEditor === undefined) { return; }
     this.getUIContext().showAlertDialog({
-      title: '删除书签？',
-      message: '确定要删除这条书签吗？',
+      title: Strings.get('confirm_delete_bookmark'),
+      message: Strings.get('delete_bookmark_message'),
       autoCancel: true,
       primaryButton: {
         value: '取消',
@@ -3681,7 +3682,7 @@ struct Index {
           action: () => resolve(false)
         },
         secondaryButton: {
-          value: '仍跳转',
+          value: Strings.get('bookmark_target_jump_anyway'),
           action: () => resolve(true)
         }
       });
@@ -3703,7 +3704,7 @@ struct Index {
    * 与上游 `confirmJump` 一致：用的是创建时的 chapterIndex/chapterPosition，不做猜测。
    */
   private async offerStoredTargetJump(targetBook: Book, target: PendingBookmarkTarget): Promise<void> {
-    const kind = target.isMarking ? '笔记' : '书签';
+    const kind = target.isMarking ? '笔记' : Strings.get('bookmark');
     const chapterTitle = appContainer().book.cachedChapterTitles(targetBook)[target.chapterIndex];
     if (chapterTitle === undefined) {
       this.showUnavailableAction(`${kind}章节不在当前目录中`);
@@ -3749,7 +3750,7 @@ struct Index {
       return;
     }
     const jumped = await this.jumpToReaderTarget(
-      targetBook, bookmark.chapterIndex, chapterTitle, bookmark.chapterPosition, '书签');
+      targetBook, bookmark.chapterIndex, chapterTitle, bookmark.chapterPosition, Strings.get('bookmark'));
     if (!jumped) { return; }
     this.finishTargetJump(false);
   }
@@ -3909,7 +3910,7 @@ struct Index {
     if (item === undefined) { return; }
     this.readerSearchNavIndex = index;
     const jumped = await this.jumpToReaderTarget(
-      this.selectedBook, item.chapterIndex, item.chapterTitle, item.position, '搜索结果');
+      this.selectedBook, item.chapterIndex, item.chapterTitle, item.position, Strings.get('search_content_size'));
     if (jumped) {
       this.route = AppRoute.READER;
     }
@@ -4630,7 +4631,7 @@ struct Index {
         .justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorSurfaceElevated)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-        .accessibilityText(this.themeNavExtended ? '折叠' : '展开')
+        .accessibilityText(this.themeNavExtended ? '折叠' : Strings.get('expand'))
         .onClick(() => this.mainModel?.onIntent(mainUiIntentSetNavigationRailExpanded(!this.themeNavExtended)))
       }
       .width('100%')
@@ -5475,7 +5476,7 @@ struct Index {
     EventBus.post(NOTIFY_MAIN, true);
     this.publishThemeCardStyle();
     this.saveThemeSettings(context).then(() => {
-      this.showUnavailableAction('已恢复默认主题配置');
+      this.showUnavailableAction(Strings.get('theme_config_reset_success'));
     }).catch(() => {
       this.showUnavailableAction('恢复默认配置失败，请重试');
     });
@@ -6056,7 +6057,7 @@ struct Index {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
       WantLauncher.openUrl(context, effect.url).then((opened: boolean): void => {
         if (!opened) {
-          this.showUnavailableAction('无法打开');
+          this.showUnavailableAction(Strings.get('can_not_open'));
         }
       });
       return;
@@ -6119,7 +6120,7 @@ struct Index {
     const text = effect.text;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (context !== undefined) {
-      sharePlainText(context, text, '分享全文页码诊断').then((shown: boolean): void => {
+      sharePlainText(context, text, Strings.get('lab_page_estimate_diagnostics_share_title')).then((shown: boolean): void => {
         if (!shown) {
           this.copyDiagnosticsFallback(text);
         }
@@ -6204,7 +6205,7 @@ struct Index {
     if (key === 'onboardingWebdavRestoreError') { return `WebDav恢复出错\n${message}`; }
     if (key === 'onboardingLocalRestoreError') { return `本地恢复出错\n${message}`; }
     if (key === 'onboardingJianguoyunLimit') {
-      return '由于坚果云限制列出文件数量，部分备份可能未显示，请及时清理旧备份';
+      return Strings.get('onboarding_jianguoyun_limit');
     }
     if (key === 'transparentThemeAlarm') { return '透明主题请于设置背景图片后设置'; }
     if (key === 'settingsSaveFailed') { return '设置保存失败'; }
@@ -7824,7 +7825,7 @@ struct Index {
   private showReaderDayNightReminder(targetNight: boolean): void {
     this.readerDayNightReminderLastAt = Date.now();
     // 上游 ThemeReminderCapsule 的文案就是这两句（switch_to_dark_mode_action / switch_to_light_mode_action）。
-    this.readerDayNightReminderText = targetNight ? '切换到深色模式' : '切换到浅色模式';
+    this.readerDayNightReminderText = targetNight ? '切换到深色模式' : Strings.get('switch_to_light_mode_action');
     this.readerDayNightReminderTargetNight = targetNight;
     this.readerDayNightReminderRequestId += 1;
     const requestId = this.readerDayNightReminderRequestId;
@@ -8896,6 +8897,7 @@ struct Index {
       // v12 曾把 Android customTag 放在 groupName；未知名称迁回独立自定义标签。
       const customTag = matched.length > 0 || legacyName.length === 0 || legacyName === '本地未分组'
         ? book.customTag : (book.customTag?.trim().length ? book.customTag : legacyName);
+      // groupName 是落库字段（BookshelfPage 有 8 处 === '本地未分组' 比较），不走资源表。
       return appContainer().book.withShelfMetadata(book, matched,
         matched.length > 0 ? matched.join('、') : '本地未分组', customTag);
     });
@@ -9695,7 +9697,7 @@ private canWriteInto(dir: string): boolean {
     try {
       const result = await WebDavSync.test(context);
       // 对齐上游 testSync 的 ShowMessage（strings.xml:1584/1585），不直接显示底层返回文本。
-      this.showUnavailableAction(result.ok ? 'WebDav 配置正确' : 'WebDav 配置错误');
+      this.showUnavailableAction(result.ok ? 'WebDav 配置正确' : Strings.get('test_sync_status_fail'));
       if (result.ok) {
         this.webDavBackupNames = await WebDavSync.listBackups(context);
       }
@@ -10030,7 +10032,7 @@ private canWriteInto(dir: string): boolean {
         result.bookmarkAdded, result.bookmarkUpdated, result.bookmarkSkipped
       );
       if (bookmarkSummary.length > 0) { details.push(bookmarkSummary); }
-      const g2DictRule = this.describeG2RuleRestore('字典规则', result.dictRuleAdded, result.dictRuleUpdated, result.dictRuleSkipped);
+      const g2DictRule = this.describeG2RuleRestore(Strings.get('dict_rule'), result.dictRuleAdded, result.dictRuleUpdated, result.dictRuleSkipped);
       if (g2DictRule.length > 0) { details.push(g2DictRule); }
       const g2HomepageModule = this.describeG2RuleRestore('首页模块', result.homepageModulesAdded, result.homepageModulesUpdated, result.homepageModulesSkipped);
       if (g2HomepageModule.length > 0) { details.push(g2HomepageModule); }
@@ -10038,18 +10040,18 @@ private canWriteInto(dir: string): boolean {
       if (g2HomepageCustomSet.length > 0) { details.push(g2HomepageCustomSet); }
       const g2HighlightTagRule = this.describeG2RuleRestore('标签高亮规则', result.highlightTagRuleAdded, result.highlightTagRuleUpdated, result.highlightTagRuleSkipped);
       if (g2HighlightTagRule.length > 0) { details.push(g2HighlightTagRule); }
-      const g2TagGroupRule = this.describeG2RuleRestore('标签分组规则', result.tagGroupRuleAdded, result.tagGroupRuleUpdated, result.tagGroupRuleSkipped);
+      const g2TagGroupRule = this.describeG2RuleRestore(Strings.get('tag_group_rules'), result.tagGroupRuleAdded, result.tagGroupRuleUpdated, result.tagGroupRuleSkipped);
       if (g2TagGroupRule.length > 0) { details.push(g2TagGroupRule); }
-      const aGroupBookSource = this.describeG2RuleRestore('书源', result.bookSourceAdded, result.bookSourceUpdated, result.bookSourceSkipped);
+      const aGroupBookSource = this.describeG2RuleRestore(Strings.get('book_source'), result.bookSourceAdded, result.bookSourceUpdated, result.bookSourceSkipped);
       if (aGroupBookSource.length > 0) { details.push(aGroupBookSource); }
       const aGroupRssSource = this.describeG2RuleRestore('RSS 订阅源', result.rssSourceAdded, result.rssSourceUpdated, result.rssSourceSkipped);
       if (aGroupRssSource.length > 0) { details.push(aGroupRssSource); }
-      const aGroupRssStar = this.describeG2RuleRestore('RSS 收藏', result.rssStarAdded, result.rssStarUpdated, result.rssStarSkipped);
+      const aGroupRssStar = this.describeG2RuleRestore(Strings.get('rss_star'), result.rssStarAdded, result.rssStarUpdated, result.rssStarSkipped);
       if (aGroupRssStar.length > 0) { details.push(aGroupRssStar); }
       const aGroupSourceSub = this.describeG2RuleRestore('规则订阅', result.sourceSubAdded, result.sourceSubUpdated, result.sourceSubSkipped);
       if (aGroupSourceSub.length > 0) { details.push(aGroupSourceSub); }
       const serverSummary = this.describeG2RuleRestore(
-        '服务器配置', result.serverAdded, result.serverUpdated, result.serverSkipped);
+        Strings.get('server_config'), result.serverAdded, result.serverUpdated, result.serverSkipped);
       if (serverSummary.length > 0) {
         details.push(serverSummary);
       }
@@ -10067,7 +10069,7 @@ private canWriteInto(dir: string): boolean {
       await appContainer().backup.discardSelection(selection);
       this.pendingBackup = undefined;
     } catch (error) {
-      this.backupStatusMessage = error instanceof Error ? `恢复失败：${error.message}` : '恢复失败';
+      this.backupStatusMessage = error instanceof Error ? `恢复失败：${error.message}` : Strings.get('restore_fail');
     } finally {
       this.backupBusy = false;
     }
@@ -10431,7 +10433,7 @@ private canWriteInto(dir: string): boolean {
       }
     } catch (error) {
       AppLog.put(`[Index] 远程导入失败：${fileName} → ${error instanceof Error ? error.message : String(error)}`);
-      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : '导入失败');
+      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : Strings.get('book_source_import_failed'));
       return false;
     } finally {
       // 中转文件用完即删；导入器已把正文复制进 files/books/。
@@ -11195,7 +11197,7 @@ private canWriteInto(dir: string): boolean {
     this.books = [...this.books, nextBook];
     this.notShelfBooks = this.notShelfBooks.filter((book: Book) => !appContainer().book.isSameBook(book, nextBook));
     this.selectedBook = nextBook;
-    this.showUnavailableAction('书籍已添加到书架');
+    this.showUnavailableAction(Strings.get('book_added_to_shelf'));
   }
 
   /**
@@ -12165,7 +12167,7 @@ private canWriteInto(dir: string): boolean {
    * this.selectedBook，所以先临时指过去（批8 resolveShelfConflictMigrate 同样手法）。
    */
   private async runAutoChangeSource(book: Book): Promise<Book> {
-    this.showUnavailableAction('正在自动换源');
+    this.showUnavailableAction(Strings.get('source_auto_changing'));
     const previousSelected = this.selectedBook;
     this.selectedBook = book;
     let next: Book = book;
@@ -12415,7 +12417,7 @@ private canWriteInto(dir: string): boolean {
     if (context === undefined) { return; }
     const ok = await appContainer().privateAccess.verifyPassword(context, this.appStartPassword);
     if (!ok) {
-      this.appStartPasswordError = '密码错误';
+      this.appStartPasswordError = Strings.get('private_unlock_password_error');
       return;
     }
     // 每次验证档：启动门只证明进得来，具体内容仍逐项验证，不整会话解锁。
@@ -12586,7 +12588,7 @@ private canWriteInto(dir: string): boolean {
       }
     }
     if (created === undefined) {
-      this.showUnavailableAction('导入失败');
+      this.showUnavailableAction(Strings.get('book_source_import_failed'));
       return;
     }
     // 继承旧记录的阅读进度、排序与分组（上游 RemoteBookRepository.kt:75-78 四行）。
@@ -12617,7 +12619,7 @@ private canWriteInto(dir: string): boolean {
       this.selectedBook = appContainer().book.copyBook(refreshed);
     }
     AppLog.put(`[Index] 同步到远端完成：${appContainer().book.bookUrlOf(newBook)}`);
-    this.showUnavailableAction('同步完成');
+    this.showUnavailableAction(Strings.get('sync_complete'));
   }
 
   /**
@@ -12656,7 +12658,7 @@ private canWriteInto(dir: string): boolean {
           return hit !== undefined ? hit : book;
         });
       }
-      this.showUnavailableAction('同步完成');
+      this.showUnavailableAction(Strings.get('sync_complete'));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '标签分组同步失败');
     }
@@ -13247,7 +13249,7 @@ private canWriteInto(dir: string): boolean {
     // 上游 `ReadBookScreen.kt:236-248`：title = chapter_pay（购买）、text = 章节标题、
     // confirm = ok（确认）、dismiss = cancel（取消）。正文直接走 `text`，不另塞自定义内容区。
     AppAlertDialog({
-      title: '购买',
+      title: Strings.get('chapter_pay'),
       text: this.selectedChapter,
       confirmText: '确认',
       dismissText: '取消',
@@ -13495,7 +13497,7 @@ private canWriteInto(dir: string): boolean {
       }
       // 上游 `OpenUrlConfirmDialog.kt:96`：没有接收方时 toast「无法打开」。
       if (!opened) {
-        this.showUnavailableAction('无法打开');
+        this.showUnavailableAction(Strings.get('can_not_open'));
       }
     }
     request.resolve(opened);
@@ -13653,7 +13655,7 @@ private canWriteInto(dir: string): boolean {
       ? this.pendingSourceOpenUrl.sourceName
       : (this.pendingSourceVerification !== null ? this.pendingSourceVerification.sourceName : '');
     this.getUIContext().showAlertDialog({
-      title: '提醒',
+      title: Strings.get('draw'),
       message: `是否确认删除?\n${sourceName}`,
       autoCancel: true,
       primaryButton: { value: '取消', action: () => {} },
@@ -14385,7 +14387,7 @@ private canWriteInto(dir: string): boolean {
     try {
       await appContainer().cloudTtsEngine.upsert(context, engine);
       await this.refreshCloudTtsState(context);
-      this.showUnavailableAction('云 TTS 引擎已保存');
+      this.showUnavailableAction(Strings.get('cloud_tts_engine_saved'));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '云 TTS 引擎保存失败');
     }
@@ -14428,7 +14430,7 @@ private canWriteInto(dir: string): boolean {
         voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD && voice.engineId === engineId &&
         voice.enabled && voice.available);
       if (usable === undefined) {
-        this.showUnavailableAction('请先为该云 TTS 引擎保存至少一个音色，再设为默认引擎。');
+        this.showUnavailableAction(Strings.get('cloud_tts_default_requires_voice'));
         return;
       }
       this.readAloudEngineSelection = {
@@ -14448,7 +14450,7 @@ private canWriteInto(dir: string): boolean {
       };
     }
     await appContainer().readAloudEngineSelection.save(context, this.readAloudEngineSelection);
-    this.showUnavailableAction('默认朗读引擎已更新');
+    this.showUnavailableAction(Strings.get('read_aloud_default_engine_updated'));
   }
 
   /** 保存一个音色预设（新增或覆盖），对齐上游 `saveVoice()`。 */
@@ -14461,7 +14463,7 @@ private canWriteInto(dir: string): boolean {
       next.push(voice);
       await appContainer().readAloudVoice.save(context, next);
       this.httpTtsVoices = appContainer().readAloudVoice.getAll();
-      this.showUnavailableAction('音色预设已保存');
+      this.showUnavailableAction(Strings.get('cloud_tts_voice_saved'));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '音色预设保存失败');
     }
@@ -14512,7 +14514,7 @@ private canWriteInto(dir: string): boolean {
       return updated;
     });
     if (restored === 0) {
-      this.showUnavailableAction('没有已排除的音色');
+      this.showUnavailableAction(Strings.get('cloud_tts_no_excluded_voices'));
       return;
     }
     await appContainer().readAloudVoice.save(context, next);
@@ -14546,7 +14548,7 @@ private canWriteInto(dir: string): boolean {
         this.showUnavailableAction('该引擎没有可用音色，无法测试');
         return;
       }
-      this.showUnavailableAction('云 TTS 连接测试成功');
+      this.showUnavailableAction(Strings.get('cloud_tts_connection_success'));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? error.message : '云 TTS 连接测试失败');
     }
@@ -14561,13 +14563,13 @@ private canWriteInto(dir: string): boolean {
   private async previewCloudTtsVoice(voice: ReadAloudVoice, text: string): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
-    const content = text.trim().length > 0 ? text.trim() : '欢迎使用云端多角色朗读，这是当前音色的试听效果。';
+    const content = text.trim().length > 0 ? text.trim() : Strings.get('cloud_tts_voice_preview_text');
     if (voice.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
       try {
         const engines = await appContainer().cloudTtsEngine.getAll(context);
         const engine = engines.find((item: CloudTtsEngine): boolean => item.id === voice.engineId);
         if (engine === undefined) {
-          this.showUnavailableAction('云 TTS 引擎不存在');
+          this.showUnavailableAction(Strings.get('cloud_tts_engine_missing'));
           return;
         }
         const dir = `${context.cacheDir}/cloud_tts_preview`;
@@ -14575,7 +14577,7 @@ private canWriteInto(dir: string): boolean {
         const done = await this.cloudTtsSynthesizer.synthesizeVoice(
           engine, voice, content, output, '', null);
         if (!done) {
-          this.showUnavailableAction('云 TTS 没有返回有效音频');
+          this.showUnavailableAction(Strings.get('cloud_tts_no_audio'));
           return;
         }
         await CloudTtsPreviewPlayer.getInstance().play(output, this.readAloudSettings.ttsSpeechRate,
@@ -14596,13 +14598,13 @@ private canWriteInto(dir: string): boolean {
         const done = await this.systemFileSynthesizer.synthesize(
           person, 1, content, output, this.readAloudSettings.ttsSpeechRate, 1);
         if (!done) {
-          this.showUnavailableAction('系统 TTS 试听失败');
+          this.showUnavailableAction(Strings.get('system_tts_preview_failed'));
           return;
         }
         await CloudTtsPreviewPlayer.getInstance().play(output, this.readAloudSettings.ttsSpeechRate,
           (): void => {}, (message: string) => this.showUnavailableAction(message));
       } catch (error) {
-        this.showUnavailableAction(error instanceof Error ? error.message : '系统 TTS 试听失败');
+        this.showUnavailableAction(error instanceof Error ? error.message : Strings.get('system_tts_preview_failed'));
       }
       return;
     }
@@ -14676,7 +14678,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction(
         `导入完成：新增 ${outcome.added}，更新 ${outcome.updated}，跳过 ${outcome.skipped}`);
     } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : '导入失败');
+      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : Strings.get('book_source_import_failed'));
     }
   }
 
@@ -14698,7 +14700,7 @@ private canWriteInto(dir: string): boolean {
       } finally {
         fileIo.closeSync(target);
       }
-      this.showUnavailableAction('导出成功');
+      this.showUnavailableAction(Strings.get('export_success'));
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `导出失败：${error.message}` : '导出失败');
     }
@@ -15331,7 +15333,7 @@ private canWriteInto(dir: string): boolean {
     const targetIndex = currentIndex + delta;
     const targetTitle = chapters[targetIndex];
     if (targetTitle === undefined) {
-      this.showUnavailableAction(delta < 0 ? '没有上一章' : '没有下一章');
+      this.showUnavailableAction(delta < 0 ? '没有上一章' : Strings.get('manga_reader_no_next_chapter'));
       return;
     }
     await this.selectChapter(targetTitle, targetIndex, delta < 0 ? 100 : 0);
@@ -16277,7 +16279,7 @@ private canWriteInto(dir: string): boolean {
    */
   private async unlockReaderByBiometric(): Promise<void> {
     const envelope = await appContainer().privateAccessGateway.readBiometricEnvelope();
-    const outcome = await unlockByBiometric(envelope[0], envelope[1], '私密内容', '验证后继续');
+    const outcome = await unlockByBiometric(envelope[0], envelope[1], Strings.get('private_unlock_title'), Strings.get('private_unlock_subtitle'));
     if (outcome.kind === 'Password') {
       this.readerGateModel?.onIntent(privateReadGateIntentSubmitPassword(outcome.password));
       return;
@@ -16406,13 +16408,13 @@ private canWriteInto(dir: string): boolean {
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
 
-      Text('该书已隐藏')
+      Text(Strings.get('private_locked_book_title'))
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
         .textAlign(TextAlign.Center).margin({ top: 12 })
-      Text(this.readerGateUiState.access.hasPassword ? '验证后打开这本书。' : '请先设置本地密码，才能使用私密分组与私密书籍。')
+      Text(this.readerGateUiState.access.hasPassword ? '验证后打开这本书。' : Strings.get('private_content_no_password'))
         .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
         .textAlign(TextAlign.Center).margin({ top: 8 })
-      Text(this.readerGateUiState.access.hasPassword ? '验证' : '设置本地密码')
+      Text(this.readerGateUiState.access.hasPassword ? '验证' : Strings.get('set_local_password'))
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
         .backgroundColor(this.themeColorSurfaceElevated)
         .borderRadius(16)
@@ -16431,7 +16433,7 @@ private canWriteInto(dir: string): boolean {
   @Builder
   private ReaderPasswordDialog() {
     AppAlertDialog({
-      title: '输入本地密码',
+      title: Strings.get('private_unlock_password_title'),
       confirmText: '确认',
       dismissText: '取消',
       onConfirm: () => { void this.submitReaderPassword(); },
@@ -16439,7 +16441,7 @@ private canWriteInto(dir: string): boolean {
     }) {
       DialogTextInput({
         initialText: this.readerPasswordInput,
-        placeholder: '输入本地密码',
+        placeholder: Strings.get('private_unlock_password_title'),
         maxLines: 1,
         isPassword: true,
         onValueChange: (value: string) => { this.readerPasswordInput = value; }
@@ -17492,7 +17494,7 @@ private canWriteInto(dir: string): boolean {
                 this.selectChapter(title, chapterIndex);
               } else {
                 const currentIndex = this.selectedBook.chapterIndex ?? chapters.indexOf(this.selectedChapter);
-                this.showUnavailableAction(chapterIndex < currentIndex ? '没有上一页' : '没有下一页');
+                this.showUnavailableAction(chapterIndex < currentIndex ? '没有上一页' : Strings.get('no_next_page'));
               }
             },
             onTurnChapterBoundary: (delta: number) => {
@@ -17503,7 +17505,7 @@ private canWriteInto(dir: string): boolean {
               if (targetTitle !== undefined) {
                 this.selectChapter(targetTitle, targetIndex, delta < 0 ? 100 : 0);
               } else {
-                this.showUnavailableAction(delta < 0 ? '没有上一页' : '没有下一页');
+                this.showUnavailableAction(delta < 0 ? '没有上一页' : Strings.get('no_next_page'));
               }
             },
             // 页层批次 4：滚动模式邻章预排。阅读页在章末之前先要一章，

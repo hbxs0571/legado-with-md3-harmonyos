@@ -21,6 +21,7 @@ import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile
 } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 @Component
 export struct EventDetailPage {
@@ -77,7 +78,7 @@ export struct EventDetailPage {
         const found: BookCharacterEvent | undefined =
           events.find((event: BookCharacterEvent): boolean => event.id === this.eventId);
         if (found === undefined) {
-          this.toast('事件不存在');
+          this.toast(Strings.get('event_not_found'));
           const missing: EventDetailUiState = this.copyState();
           missing.isLoading = false;
           this.uiState = missing;
@@ -120,7 +121,7 @@ export struct EventDetailPage {
     const state: EventDetailUiState = this.uiState;
     const content: string = state.content.trim();
     if (content.length === 0) {
-      this.toast('事件内容不能为空');
+      this.toast(Strings.get('event_content_empty'));
       return;
     }
     const saving: EventDetailUiState = this.copyState();
@@ -232,7 +233,7 @@ export struct EventDetailPage {
   build() {
     Column() {
       AppTopBar({
-        title: '事件详情',
+        title: Strings.get('event_detail'),
         collapsed: this.collapsedHeader,
         collapseFraction: this.headerFraction,
         hasNavigation: true,
@@ -260,13 +261,13 @@ export struct EventDetailPage {
               onValueChange: (value: string) => this.setField('chapterTitle', value)
             })
             KnowledgeEditFieldCard({
-              label: '事件时间',
+              label: Strings.get('event_time_text'),
               value: this.uiState.eventTimeText,
               multiline: false,
               onValueChange: (value: string) => this.setField('eventTimeText', value)
             })
             KnowledgeEditFieldCard({
-              label: '事件内容',
+              label: Strings.get('event_content'),
               value: this.uiState.content,
               multiline: true,
               onValueChange: (value: string) => this.setField('content', value)

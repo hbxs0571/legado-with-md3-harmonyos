@@ -39,6 +39,7 @@ import {
   onboardingIntentUpdateWebDavPassword,
   onboardingIntentUpdateWebDavUrl
 } from '../domain/contract/OnboardingContract';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `ThemeColorSelector` 的调色板取值区间（`data/ThemePalette.ets:95-96`）。 */
 const PALETTE_MIN: number = 0;
@@ -122,7 +123,7 @@ export struct OnboardingPage {
   private bookFolderText(): string {
     const uri: string | undefined = this.state.bookFolderUri;
     if (uri === undefined || uri.length === 0) {
-      return '未选择文件夹';
+      return Strings.get('welcome_book_folder_not_selected');
     }
     return uri;
   }
@@ -183,7 +184,7 @@ export struct OnboardingPage {
     if (this.page() === 0) { return '欢迎'; }
     if (this.page() === 1) { return '备份与恢复'; }
     if (this.page() === 2) { return '书籍文件夹'; }
-    return '主题样式';
+    return Strings.get('onboarding_title_theme');
   }
 
   /** 上游 `pageSummary(page)` 的四条文案（`values-zh-rCN/strings.xml:1820-1823`）。 */
@@ -191,14 +192,14 @@ export struct OnboardingPage {
     if (this.page() === 0) { return '请先阅读应用的服务条款与用户协议。'; }
     if (this.page() === 1) { return '此处可设置云同步与恢复应用备份。'; }
     if (this.page() === 2) { return '请选择保存本地书籍的文件夹。'; }
-    return '在这里设置您喜爱的样式。';
+    return Strings.get('onboarding_summary_theme');
   }
 
   /** 上游 `nextButtonText(page, pageCount)`（`:1824-1826`）。 */
   private nextButtonText(): string {
     if (this.page() === 0) { return '阅读并同意'; }
     if (this.page() >= this.pageCount() - 1) { return '完成'; }
-    return '下一步';
+    return Strings.get('onboarding_next_step');
   }
 
   /**
@@ -302,7 +303,7 @@ export struct OnboardingPage {
   @Builder
   private BackupSelectorContent() {
     Column() {
-      Text('选择恢复文件').fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('select_restore_file')).fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
         .alignSelf(ItemAlign.Start)
       Scroll() {
         Column() {
@@ -342,7 +343,7 @@ export struct OnboardingPage {
         Button('取消').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .backgroundColor(this.themeColorSurfaceTertiary).fontColor(this.themeColorAccent)
           .onClick(() => this.onIntent(onboardingIntentDismissRestoreError()))
-        Button('确定').type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
+        Button(Strings.get('dialog_confirm')).type(ButtonType.Normal).layoutWeight(1).height(40).borderRadius(20)
           .backgroundColor(this.themeColorAccent).fontColor(this.themeColorSurfacePrimary)
           .margin({ left: 12 }).onClick(() => this.onIntent(onboardingIntentStartLocalRestore()))
       }.width('100%').margin({ top: 20 })
@@ -362,7 +363,7 @@ export struct OnboardingPage {
       // 与上游 `assets/` 下同名文件逐字节一致，不在页面里手写。
       Scroll() {
         Column() {
-          Text('用户隐私与协议').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          Text(Strings.get('privacy_policy')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorAccent)
             .alignSelf(ItemAlign.Start).margin({ bottom: 8 })
           MarkdownIntro({
@@ -391,15 +392,15 @@ export struct OnboardingPage {
       // 最后一个 `AppTextField(appAccessPassword, label = set_local_password)`。
       Scroll() {
         Column({ space: 8 }) {
-          TextInput({ text: this.webDavUrl(), placeholder: 'WebDav 服务器地址' })
+          TextInput({ text: this.webDavUrl(), placeholder: Strings.get('web_dav_url') })
             .width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
             .onChange((value: string) => this.onIntent(onboardingIntentUpdateWebDavUrl(value)))
-          TextInput({ text: this.webDavAccount(), placeholder: 'WebDav 账号' })
+          TextInput({ text: this.webDavAccount(), placeholder: Strings.get('web_dav_account') })
             .width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
             .onChange((value: string) => this.onIntent(onboardingIntentUpdateWebDavAccount(value)))
-          TextInput({ text: this.webDavPassword(), placeholder: 'WebDav 密码' })
+          TextInput({ text: this.webDavPassword(), placeholder: Strings.get('web_dav_pw') })
             .type(InputType.Password).width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
             .onChange((value: string) => this.onIntent(onboardingIntentUpdateWebDavPassword(value)))
@@ -413,10 +414,10 @@ export struct OnboardingPage {
               .onClick(() => this.onIntent(onboardingIntentSaveAndTestWebDav()))
           }.width('100%').margin({ top: 4 })
           // 上游 `set_local_password_summary`（`values-zh-rCN/strings.xml:1546`），一字不改。
-          Text('本地密码用来对备份的敏感信息加密和解密，如需在不同设备之间同步，本地密码需一致。')
+          Text(Strings.get('set_local_password_summary'))
             .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(LABEL_SMALL_LINE_HEIGHT)
             .width('100%').margin({ top: 8 })
-          TextInput({ text: this.appAccessPassword(), placeholder: '设置本地密码' })
+          TextInput({ text: this.appAccessPassword(), placeholder: Strings.get('set_local_password') })
             .type(InputType.Password).width('100%').height(52).borderRadius(6)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
             .onChange((value: string) => this.onIntent(onboardingIntentUpdateAppAccessPassword(value)))
@@ -437,16 +438,16 @@ export struct OnboardingPage {
       // 本地原来这一页是「暂不支持选择外部书籍目录」的说明，与上游不符，这里按上游补上真正的选择入口。
       Scroll() {
         Column() {
-          Text('设置本地书籍保存目录，后续也可在设置中修改。')
+          Text(Strings.get('welcome_book_folder_tip'))
             .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(BODY_SMALL_LINE_HEIGHT)
             .width('100%')
-          Text('选择保存书籍的文件夹').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+          Text(Strings.get('select_book_folder')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .alignSelf(ItemAlign.Start).margin({ top: 12 })
           Text(this.bookFolderText())
             .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).lineHeight(BODY_SMALL_LINE_HEIGHT)
             .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%').margin({ top: 8 })
-          Button('选择文件夹').type(ButtonType.Normal).height(40).borderRadius(20)
+          Button(Strings.get('select_folder')).type(ButtonType.Normal).height(40).borderRadius(20)
             .backgroundColor(this.themeColorSurfaceTertiary).fontColor(this.themeColorAccent)
             .padding({ left: 20, right: 20 }).margin({ top: 12 })
             .onClick(() => this.onIntent(onboardingIntentSelectFolder()))

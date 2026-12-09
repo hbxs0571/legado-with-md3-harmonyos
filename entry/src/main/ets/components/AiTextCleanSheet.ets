@@ -25,6 +25,7 @@ import {
   BODY_LARGE, BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED,
   LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL
 } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 结果区滚动上限，对齐上游 `heightIn(max = 520.dp)`。 */
 const CLEAN_CONTENT_MAX_HEIGHT: number = 520;
@@ -101,7 +102,7 @@ export struct AiTextCleanSheet {
   private ResultCard() {
     Column() {
       if (this.state.reasoningText.length > 0) {
-        Text('思考').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%')
+        Text(Strings.get('ai_reasoning_trace')).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).width('100%')
         Blank().height(4)
         Text(this.state.reasoningText).fontSize(BODY_SMALL).lineHeight(16)
           .fontColor(this.themeColorTextTertiary).width('100%').maxLines(8)
@@ -136,7 +137,7 @@ export struct AiTextCleanSheet {
         .enabled(!this.state.isApplying)
         .opacity(this.state.isApplying ? 0.4 : 1)
         .onClick(() => { if (!this.state.isApplying) { this.onDismiss(); } })
-      Text('确定').fontSize(LABEL_LARGE).fontColor('#FFFFFF')
+      Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor('#FFFFFF')
         .padding({ left: 18, right: 18, top: 10, bottom: 10 })
         .backgroundColor(this.themeColorAccent).borderRadius(20)
         .enabled(this.confirmEnabled())
@@ -171,9 +172,9 @@ export struct AiTextCleanSheet {
 
         Scroll() {
           Column() {
-            this.TextPreview('更改前', this.state.originalText, true, false)
+            this.TextPreview(Strings.get('ai_text_clean_before'), this.state.originalText, true, false)
             Blank().height(16)
-            Text('更改后').fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).width('100%')
+            Text(Strings.get('ai_text_clean_after')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).width('100%')
             Blank().height(8)
 
             if (this.showError()) {
@@ -181,7 +182,7 @@ export struct AiTextCleanSheet {
                 Text(this.state.errorMessage).fontSize(BODY_SMALL).fontColor(this.themeColorError)
                   .textAlign(TextAlign.Center).width('100%')
                 Blank().height(12)
-                Text('重试').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+                Text(Strings.get('retry')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
                   .padding({ left: 16, right: 16, top: 8, bottom: 8 })
                   .backgroundColor(this.themeColorSurfacePrimary).borderRadius(18)
                   .onClick(() => this.onRetry())
@@ -193,13 +194,13 @@ export struct AiTextCleanSheet {
               }
               .width('100%').height(CLEAN_PROGRESS_HEIGHT).justifyContent(FlexAlign.Center)
             } else if (this.showDelete()) {
-              this.TextPreview('删除所选文字', '', false, true)
+              this.TextPreview(Strings.get('ai_text_clean_delete'), '', false, true)
             } else {
               this.ResultCard()
             }
 
             Blank().height(16)
-            Text('确认后会保存为仅作用于当前章节的可撤销正文处理。')
+            Text(Strings.get('ai_text_clean_scope_warning'))
               .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
             Blank().height(20)
           }

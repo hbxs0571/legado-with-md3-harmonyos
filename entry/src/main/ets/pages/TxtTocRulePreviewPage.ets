@@ -41,6 +41,7 @@ import {
   txtTocRulePreviewIntentUpdateSearchQuery
 } from '../domain/contract/TxtTocRulePreviewContract';
 import { TxtTocRulePreviewViewModel } from '../viewmodel/TxtTocRulePreviewViewModel';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct TxtTocRulePreviewPage {
@@ -275,7 +276,7 @@ export struct TxtTocRulePreviewPage {
           .accessibilityText('管理')
       }.width('100%').height(40 + this.appTopInset).padding({ left: 18, right: 18, top: this.appTopInset })
       Column() {
-        Text('选择目录规则').fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Bold)
+        Text(Strings.get('select_toc_rule')).fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).width('100%')
         Text('选择规则预览章节').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').margin({ top: 4 })
@@ -289,7 +290,7 @@ export struct TxtTocRulePreviewPage {
             query: this.uiState.searchQuery,
             placeholder: '搜索目录规则',
             showClear: this.uiState.searchQuery.length > 0,
-            clearLabel: '清除',
+            clearLabel: Strings.get('clear'),
             onQueryChange: (value: string) => this.dispatch(txtTocRulePreviewIntentUpdateSearchQuery(value)),
             onSearch: (_value: string) => {},
             onClear: () => this.dispatch(txtTocRulePreviewIntentUpdateSearchQuery(''))
@@ -410,7 +411,7 @@ export struct TxtTocRulePreviewPage {
             .fillColor(this.themeColorTextSecondary)
         }
         .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
-        .accessibilityText('编辑')
+        .accessibilityText(Strings.get('edit'))
         .onClick(() => this.openRuleEditor())
         Text(this.sheetItem() !== undefined ? (this.sheetItem() as TocRulePreviewItem).rule.name : '')
           .fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
@@ -500,7 +501,7 @@ export struct TxtTocRulePreviewPage {
             }
           },
           {
-            value: '粘贴规则',
+            value: Strings.get('paste_rule'),
             action: () => {
               // 上游 `onPaste = { null }`：没有可粘贴内容，四个输入框保持原样。
               this.editMenuVisible = false;
@@ -512,7 +513,7 @@ export struct TxtTocRulePreviewPage {
         Column({ space: 8 }) {
           this.EditField('名称', this.editName, '输入规则名称', (value: string) => this.editName = value)
           this.EditField('章节规则', this.editChapterRule, '章节标题正则', (value: string) => this.editChapterRule = value)
-          this.EditField('示例', this.editExample, '示例章节名', (value: string) => this.editExample = value)
+          this.EditField(Strings.get('example'), this.editExample, '示例章节名', (value: string) => this.editExample = value)
           this.EditField('分卷规则', this.editVolumeRule, '可选，分卷正则', (value: string) => this.editVolumeRule = value)
         }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
       }

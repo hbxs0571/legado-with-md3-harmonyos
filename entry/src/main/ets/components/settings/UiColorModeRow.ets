@@ -1,4 +1,5 @@
 import { LABEL_MEDIUM, LABEL_SMALL } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 日夜双色行，对齐上游 TinyColorModeSettingItem：一个控件里并排两个色点，
@@ -18,7 +19,7 @@ export struct UiColorModeRow {
   @Prop title: string = '';
   @Prop dayColor: string = '';
   @Prop nightColor: string = '';
-  @Prop dayLabel: string = '日间';
+  @Prop dayLabel: string = Strings.get('theme_manage_preview_day');
   @Prop nightLabel: string = '夜间';
   @Prop colors: string[] = [];
   @Prop showFollow: boolean = false;

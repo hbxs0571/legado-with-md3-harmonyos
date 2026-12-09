@@ -13,6 +13,7 @@ import {
   labConfigIntentSetEInkDisplay,
   labConfigIntentSetEnabled
 } from '../domain/contract/LabConfigContract';
+import { Strings } from '../lib/Strings';
 
 /**
  * 实验室设置页，对齐上游 `ui/config/labConfig/LabConfigScreen.kt`。
@@ -56,15 +57,15 @@ export struct AppLabSettingsPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '实验室', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('lab_setting'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
           // 上游第一块：`SwitchSettingItem(lab_enabled_title, lab_enabled_summary, checked = settings.enabled)`
           UiSection() {
             UiSwitch({
-              title: '启用实验室',
-              detail: '开启后显示实验性功能，可能不稳定',
+              title: Strings.get('lab_enabled_title'),
+              detail: Strings.get('lab_enabled_summary'),
               value: this.state.settings.enabled === true,
               onChange: (value: boolean) => this.onIntent(labConfigIntentSetEnabled(value))
             })
@@ -74,14 +75,14 @@ export struct AppLabSettingsPage {
           if (this.state.settings.enabled === true) {
             UiSection({ title: '显示' }) {
               UiSwitch({
-                title: '墨水屏显示',
-                detail: '在平板界面显示墨水屏选项',
+                title: Strings.get('lab_eink_display_title'),
+                detail: Strings.get('lab_eink_display_summary'),
                 value: this.state.settings.eInkDisplay === true,
                 onChange: (value: boolean) => this.onIntent(labConfigIntentSetEInkDisplay(value))
               })
               // 上游 `HintText(lab_eink_display_hint)`：强调色小字，横向 16vp、纵向 4vp。
               if (this.state.settings.eInkDisplay === true) {
-                Text('可在 主题 → 显示 中调整墨水屏设置')
+                Text(Strings.get('lab_eink_display_hint'))
                   .fontSize(BODY_SMALL)
                   .fontColor(this.themeColorAccent)
                   .width('100%')
@@ -92,10 +93,10 @@ export struct AppLabSettingsPage {
 
           // 上游第三块：`ClickableSettingItem(lab_page_estimate_diagnostics_title,
           // lab_page_estimate_diagnostics_summary, option = stringResource(count, state.pageEstimateDiagnosticCount))`
-          UiSection({ title: '诊断' }) {
+          UiSection({ title: Strings.get('lab_diagnostics') }) {
             UiAction({
-              title: '导出全文页码诊断',
-              detail: '分享本机最近的估算与校正记录，不会自动上传。',
+              title: Strings.get('lab_page_estimate_diagnostics_title'),
+              detail: Strings.get('lab_page_estimate_diagnostics_summary'),
               option: `${this.state.pageEstimateDiagnosticCount} 条`,
               showDivider: false,
               onSelect: () => this.onIntent(labConfigIntentExportPageEstimateDiagnostics())

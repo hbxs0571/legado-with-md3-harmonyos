@@ -22,6 +22,7 @@ import { AppLog } from '../lib/AppLog';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { appContainer } from '../di/AppContainer';
 import { postBookSourceRefreshEvents } from './BookSourceRefreshEvents';
+import { Strings } from '../lib/Strings';
 
 /** 登录准备结果：决定 UI 走表单还是 WebView。 */
 export interface LoginPrepare {
@@ -61,7 +62,7 @@ export class BookSourceLoginCoordinator {
   static prepare(sourceUrl: string): LoginPrepare {
     const local = BookSourceLoginCoordinator.findLocal(sourceUrl);
     if (local === undefined) {
-      return { mode: 'error', items: [], entryUrl: '', sourceName: '', message: '书源不存在' };
+      return { mode: 'error', items: [], entryUrl: '', sourceName: '', message: Strings.get('source_not_exist') };
     }
     const engine = LegadoSourceMapper.fromLocal(local);
     let items: BookSourceLoginItem[] = [];
@@ -90,7 +91,7 @@ export class BookSourceLoginCoordinator {
     formValues: Record<string, string>): Promise<LoginSubmitResult> {
     const local = BookSourceLoginCoordinator.findLocal(sourceUrl);
     if (local === undefined) {
-      return BookSourceLoginCoordinator.fail('书源不存在');
+      return BookSourceLoginCoordinator.fail(Strings.get('source_not_exist'));
     }
     let engine = LegadoSourceMapper.fromLocal(local);
     if ((engine.loginUrl || '').trim().length === 0) {

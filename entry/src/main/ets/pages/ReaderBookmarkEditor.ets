@@ -1,5 +1,6 @@
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { LABEL_LARGE, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct ReaderBookmarkEditor {
@@ -38,7 +39,7 @@ export struct ReaderBookmarkEditor {
           .alignSelf(ItemAlign.Start)
         Text(this.bookmark.chapterName).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).maxLines(1)
           .alignSelf(ItemAlign.Start).margin({ top: 4, bottom: 10 })
-        Text('原文').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).alignSelf(ItemAlign.Start).margin({ bottom: 6 })
+        Text(Strings.get('bookmark_original_text')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).alignSelf(ItemAlign.Start).margin({ bottom: 6 })
         TextArea({ text: this.bookText, placeholder: '书签原文（可编辑）' })
           .fontSize(LABEL_MEDIUM).fontColor('#C8CAD3').placeholderColor(this.themeColorTextTertiary)
           .backgroundColor(this.themeColorSurfacePrimary).width('100%')

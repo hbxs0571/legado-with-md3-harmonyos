@@ -91,6 +91,7 @@ import {
 import { MarkdownIntro } from '../components/MarkdownIntro';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
+import { Strings } from '../lib/Strings';
 
 /** 历史抽屉宽度占屏比，上游 `ModalDrawerSheet(width = 280.dp)`。 */
 const CHAT_DRAWER_WIDTH_RATIO: number = 0.82;
@@ -381,9 +382,9 @@ export struct AiChatPage {
       return '工具调用';
     }
     if (message.id === CHAT_STREAMING_ID) {
-      return '思考中';
+      return Strings.get('ai_reasoning_streaming');
     }
-    return '思考';
+    return Strings.get('ai_reasoning_trace');
   }
 
   private toolContentText(step: AiThinkingStep): string {
@@ -513,7 +514,7 @@ export struct AiChatPage {
       .onClick(() => {
         this.historyVisible = true;
       })
-      .accessibilityText('最近对话')
+      .accessibilityText(Strings.get('ai_recent_chats'))
 
       Row() {
         AppGlyph({ name: 'add', glyphSize: 19, tint: this.themeColorTextSecondary })
@@ -524,7 +525,7 @@ export struct AiChatPage {
         this.draft = '';
         this.dispatch(aiChatIntentNewConversation());
       })
-      .accessibilityText('新建对话')
+      .accessibilityText(Strings.get('ai_new_chat'))
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -752,7 +753,7 @@ export struct AiChatPage {
   private BookResults(books: AiChatBookResultUi[]) {
     if (books.length > 0) {
       Column() {
-        Text('相关书籍')
+        Text(Strings.get('ai_book_results'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%')
           .margin({ bottom: 6 })
@@ -826,7 +827,7 @@ export struct AiChatPage {
         .width(32).height(32).borderRadius(16)
         .justifyContent(FlexAlign.Center)
         .onClick(() => this.dispatch(aiChatIntentRegenerateMessage(message.id)))
-        .accessibilityText('重新生成')
+        .accessibilityText(Strings.get('ai_regenerate'))
       }
       .width('100%')
       .margin({ top: 4 })
@@ -838,7 +839,7 @@ export struct AiChatPage {
   @Builder
   private EmptyHint() {
     Column() {
-      Text('开始一段对话')
+      Text(Strings.get('ai_chat_empty'))
         .fontSize(BODY_LARGE).fontColor(this.themeColorTextTertiary)
     }
     .width('100%')
@@ -882,7 +883,7 @@ export struct AiChatPage {
   @Builder
   private PendingToolCard(confirmation: AiToolConfirmationUi) {
     Column() {
-      Text('确认工具操作')
+      Text(Strings.get('ai_tool_confirmation'))
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
         .width('100%')
       Text(confirmation.title)
@@ -961,9 +962,9 @@ export struct AiChatPage {
           this.showReasoningSheet = true;
         }
       })
-      .accessibilityText('思考模式')
+      .accessibilityText(Strings.get('ai_thinking_mode'))
 
-      TextArea({ text: this.draft, placeholder: '输入问题…' })
+      TextArea({ text: this.draft, placeholder: Strings.get('ai_chat_input_hint') })
         .fontSize(BODY_MEDIUM)
         .fontColor(this.themeColorTextPrimary)
         .placeholderColor(this.themeColorTextTertiary)
@@ -982,7 +983,7 @@ export struct AiChatPage {
         .justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorAccent)
         .onClick(() => this.dispatch(aiChatIntentStopGenerating()))
-        .accessibilityText('停止')
+        .accessibilityText(Strings.get('stop'))
       } else {
         Row() {
           AppGlyph({
@@ -1020,7 +1021,7 @@ export struct AiChatPage {
 
       Column() {
         Row() {
-          Text('最近对话')
+          Text(Strings.get('ai_recent_chats'))
             .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .layoutWeight(1)
           Row() {
@@ -1032,7 +1033,7 @@ export struct AiChatPage {
             this.historyVisible = false;
             this.dispatch(aiChatIntentNewConversation());
           })
-          .accessibilityText('新建对话')
+          .accessibilityText(Strings.get('ai_new_chat'))
         }
         .width('100%')
         .padding(16)
@@ -1102,7 +1103,7 @@ export struct AiChatPage {
   @Builder
   private ReasoningSheet() {
     Column() {
-      Text('思考模式')
+      Text(Strings.get('ai_thinking_mode'))
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
       Text(reasoningLabelOf(this.uiState.reasoningLevel))
         .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
@@ -1135,7 +1136,7 @@ export struct AiChatPage {
   private ErrorDialog() {
     Column() {
       AppAlertDialog({
-        title: '错误详情',
+        title: Strings.get('error_details'),
         text: this.errorDialogMessage,
         confirmText: '确认',
         showDismiss: false,
@@ -1154,7 +1155,7 @@ export struct AiChatPage {
     Column() {
       AppAlertDialog({
         title: '删除',
-        text: '是否确认删除?',
+        text: Strings.get('sure_del'),
         confirmText: '删除',
         dismissText: '取消',
         showDismiss: true,

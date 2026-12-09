@@ -59,6 +59,7 @@ import {
 } from '../data/entities/BookKnowledge';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `CastRoleTier` 三档（导出给页面按档取整卡外观）。 */
 export const ROLE_TIER_LEAD: number = 0;
@@ -695,7 +696,7 @@ export class BookVoiceCastingViewModel {
   /** 上游 `R.string.save_error` = 保存出错。 */
   private showSaveError(error: Object): void {
     const message: string = error instanceof Error && error.message.length > 0
-      ? error.message : '保存出错';
+      ? error.message : Strings.get('save_error');
     this.emit(bookVoiceCastingEffectShowToast(message));
   }
 }

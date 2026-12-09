@@ -31,6 +31,7 @@ import {
   importRulesEffectImported,
   importRulesIsSelectAll
 } from '../domain/contract/ImportRulesContract';
+import { Strings } from '../lib/Strings';
 
 export class ImportThemeViewModel {
   private context: Context | undefined;
@@ -167,7 +168,7 @@ export class ImportThemeViewModel {
       candidates.push({
         key: config.themeName,
         title: config.themeName,
-        subtitle: config.isNightTheme ? '夜间' : '日间',
+        subtitle: config.isNightTheme ? '夜间' : Strings.get('theme_manage_preview_day'),
         exists: existing !== undefined
       });
       selected.push(!same);

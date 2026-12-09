@@ -16,6 +16,7 @@ import {
 import { SPACE_12, SPACE_16, SPACE_2, SPACE_4, SPACE_8 } from '../UiTokens';
 import { appContainer } from '../../di/AppContainer';
 import { BookShelfState } from '../../domain/model/BookShelfState';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 在线书条目（列表 / 网格 / 标签 chip），对齐上游
@@ -249,7 +250,7 @@ export struct SearchBookListItem {
         if (this.qualityMasked) {
           // 上游：`scrim.copy(alpha = 0.58f)` 铺满封面 + 居中 `content_quality_excluded`。
           Column() {
-            Text('内容质量检测已排除')
+            Text(Strings.get('content_quality_excluded'))
               .fontSize(LABEL_SMALL)
               .lineHeight(LABEL_SMALL_LINE_HEIGHT)
               .fontWeight(FontWeight.Medium)
@@ -428,7 +429,7 @@ export struct SearchBookGridItem {
         .blur(this.qualityMasked ? QUALITY_MASK_BLUR : 0)
         if (this.qualityMasked) {
           Column() {
-            Text('内容质量检测已排除')
+            Text(Strings.get('content_quality_excluded'))
               .fontSize(LABEL_SMALL)
               .lineHeight(LABEL_SMALL_LINE_HEIGHT)
               .fontWeight(FontWeight.Medium)

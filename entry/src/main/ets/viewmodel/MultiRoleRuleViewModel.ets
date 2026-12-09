@@ -49,6 +49,7 @@ import {
 } from '../reader/cast/VoicePoolTransfer';
 import { AssignmentRowData, VoicePoolStore } from '../reader/cast/VoicePoolStore';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `MultiRoleRuleViewModel.EXPORT_FILE_NAME`。 */
 const EXPORT_FILE_NAME: string = 'voice_pools.json';
@@ -808,7 +809,7 @@ export class MultiRoleRuleViewModel {
           }
           await this.refreshPools();
           if (summary === undefined) {
-            this.emit(multiRoleRuleEffectShowToast('这个文件不是本软件导出的声音池'));
+            this.emit(multiRoleRuleEffectShowToast(Strings.get('cast_import_pools_invalid')));
             return;
           }
           if (VoicePoolTransfer.isEmptySummary(summary)) {
@@ -1035,7 +1036,7 @@ export class MultiRoleRuleViewModel {
         this.state.ttsServerPreview = undefined;
         this.state.ttsServerEngineChoices = [];
       });
-      this.emit(multiRoleRuleEffectShowToast('这个文件里没有可导入的角色音色（音效已按要求排除）'));
+      this.emit(multiRoleRuleEffectShowToast(Strings.get('cast_import_tts_server_empty')));
       return;
     }
     this.pendingImport = preview;

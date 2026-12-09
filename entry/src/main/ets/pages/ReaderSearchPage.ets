@@ -9,6 +9,7 @@ import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
 import { AppGlyph } from '../components/AppGlyph';
 import { BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 空态颜文字列表，逐字照抄上游 EmptyMessage.kt:40-43 的 faces 默认值。
@@ -300,7 +301,7 @@ export struct ReaderSearchPage {
               }
             } catch (_) {
               this.searching = false;
-              this.searchError = '正则表达式无效';
+              this.searchError = Strings.get('invalid_regex');
               return false;
             }
           } else {
@@ -455,7 +456,7 @@ export struct ReaderSearchPage {
       Row() {
         Image($r('app.media.reader_search')).width(24).height(24).fillColor(this.themeColorTextSecondary)
           .margin({ left: 12, right: 12 })
-        TextInput({ placeholder: '搜索…', text: this.query })
+        TextInput({ placeholder: Strings.get('search_placeholder'), text: this.query })
           .id('readerSearchInput')
           .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).placeholderColor('#8C8E98')
           .backgroundColor(Color.Transparent).layoutWeight(1)
@@ -471,7 +472,7 @@ export struct ReaderSearchPage {
             .margin({ left: 8, right: 8 })
             .onClick(() => this.scheduleSearch(''))
             // 上游 SearchContentScreen.kt:240 contentDescription = stringResource(R.string.clear)
-            .accessibilityText('清除')
+            .accessibilityText(Strings.get('clear'))
         }
       }
       .width('100%')
@@ -602,7 +603,7 @@ export struct ReaderSearchPage {
                   // 上游角标圆角 8、padding 4/2，百分比一位小数且 >0 才显示。
                   Row() {
                     if (match.isCurrentChapter) {
-                      Text('当前章节').fontSize(LABEL_SMALL).fontColor(this.themeColorTextPrimary)
+                      Text(Strings.get('manga_reader_transition_current')).fontSize(LABEL_SMALL).fontColor(this.themeColorTextPrimary)
                         .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                         .backgroundColor(this.themeColorSurfaceElevated).borderRadius(8)
                     }

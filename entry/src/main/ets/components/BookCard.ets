@@ -1,6 +1,7 @@
 import { Book } from '../model/Book';
 import { BookCover } from './BookCover';
 import { LABEL_LARGE, LABEL_SMALL, TITLE_SMALL } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct BookCard {
@@ -15,7 +16,7 @@ export struct BookCard {
       Stack({ alignContent: Alignment.BottomStart }) {
         BookCover({ book: this.book })
         if (this.book.isLocal) {
-          Text('本地')
+          Text(Strings.get('local'))
             .fontSize(LABEL_SMALL)
             .fontColor('#4E5847')
             .padding({ left: 6, right: 6, top: 3, bottom: 3 })

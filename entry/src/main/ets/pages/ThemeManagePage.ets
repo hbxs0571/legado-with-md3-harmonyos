@@ -23,6 +23,7 @@ import {
   themeManageIntentUpdateSaveName, themeManageIntentUpdateSearchQuery
 } from '../domain/contract/ThemeManageContract';
 import { ThemeManageViewModel } from '../viewmodel/ThemeManageViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * 主题包管理页，对应上游 `ui/config/themeManage/ThemeManageScreen.kt`（331 行）
@@ -225,10 +226,10 @@ export struct ThemeManagePage {
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       // 上游三个 `SmallPlainButton`：编辑 / 分享 / 删除，`contentDescription` 取
       // `R.string.edit`「编辑」、`R.string.share`「分享」、`R.string.delete`「删除」。
-      this.IconAction('edit', '编辑', () => {
+      this.IconAction('edit', Strings.get('edit'), () => {
         this.dispatch(themeManageIntentOpenEditSheet(entry));
       })
-      this.IconAction('share', '分享', () => {
+      this.IconAction('share', Strings.get('share'), () => {
         this.dispatch(themeManageIntentRequestExport(entry));
       })
       this.IconAction('delete', '删除', () => {
@@ -264,7 +265,7 @@ export struct ThemeManagePage {
   private SearchRow() {
     Row() {
       AppGlyph({ name: 'search', glyphSize: 18, tint: this.themeColorTextTertiary })
-      TextInput({ text: this.uiState.searchQuery, placeholder: '搜索…' })
+      TextInput({ text: this.uiState.searchQuery, placeholder: Strings.get('search_placeholder') })
         .layoutWeight(1).backgroundColor(Color.Transparent)
         .fontSize(BODY_LARGE).fontColor(this.themeColorTextPrimary)
         .placeholderColor(this.themeColorTextTertiary)
@@ -283,7 +284,7 @@ export struct ThemeManagePage {
   /** 保存对话框正文：上游 `AppTextField(placeholder = theme_manage_name_hint)`。 */
   @Builder
   private SaveNameInput() {
-    TextInput({ text: this.saveDialogName(), placeholder: '请输入主题名称' })
+    TextInput({ text: this.saveDialogName(), placeholder: Strings.get('theme_manage_name_hint') })
       .width('100%').height(44)
       .fontSize(BODY_LARGE).fontColor(this.themeColorTextPrimary)
       .placeholderColor(this.themeColorTextTertiary)
@@ -305,31 +306,31 @@ export struct ThemeManagePage {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         CollapsingSettingsHeader({
-          title: '主题管理', collapsed: this.collapsedHeader, onBack: () => this.onBack()
+          title: Strings.get('theme_pack'), collapsed: this.collapsedHeader, onBack: () => this.onBack()
         })
 
         Scroll(this.settingsScroller) {
           Column() {
             // ① 五个入口，顺序与文案逐条对齐 `strings.xml` 的 theme_manage_*。
             Column() {
-              this.EntryRow('保存当前设置', '保存当前主题配置为新主题', () => {
+              this.EntryRow(Strings.get('theme_manage_save_current'), Strings.get('theme_manage_save_current_summary'), () => {
                 this.dispatch(themeManageIntentOpenSaveDialog());
               })
               ThemeItemDivider()
-              this.EntryRow('导出当前主题', '将配置、图片、字体和当前图集导出为主题包', () => {
+              this.EntryRow(Strings.get('theme_manage_export_current'), Strings.get('theme_manage_export_current_summary'), () => {
                 this.dispatch(themeManageIntentRequestExport(undefined));
               })
               ThemeItemDivider()
-              this.EntryRow('导入主题包', '导入包含资源和封面图集的主题包', () => {
+              this.EntryRow(Strings.get('theme_manage_import_package'), Strings.get('theme_manage_import_package_summary'), () => {
                 this.dispatch(themeManageIntentImportPackage());
               })
               ThemeItemDivider()
-              this.EntryRow('导入旧版主题配置', '从旧版 JSON 文件导入主题配置', () => {
+              this.EntryRow(Strings.get('theme_manage_import_config'), Strings.get('theme_manage_import_config_summary'), () => {
                 this.dispatch(themeManageIntentImportLegacyJson());
               })
               if (this.uiState.hasLegacyThemes) {
                 ThemeItemDivider()
-                this.EntryRow('迁移旧版主题', '将已保存的 JSON 主题转换为新版主题格式', () => {
+                this.EntryRow(Strings.get('theme_manage_migrate_legacy'), Strings.get('theme_manage_migrate_legacy_summary'), () => {
                   this.dispatch(themeManageIntentMigrateLegacyThemes());
                 })
               }
@@ -343,7 +344,7 @@ export struct ThemeManagePage {
             // ② 上游只在有已存主题时显示搜索框、标题与列表；空态整块不渲染。
             if (this.uiState.savedThemes.length > 0) {
               this.SearchRow()
-              Text('已保存的主题').fontSize(TITLE_SMALL).fontColor(this.themeColorOnSurfaceVariant)
+              Text(Strings.get('theme_manage_saved_themes')).fontSize(TITLE_SMALL).fontColor(this.themeColorOnSurfaceVariant)
                 .alignSelf(ItemAlign.Start).padding({ left: 18, top: 8, bottom: 4 })
               ForEach(themeManageFilteredThemes(this.uiState), (entry: SavedThemeEntry) => {
                 this.SavedThemeCard(entry)
@@ -366,7 +367,7 @@ export struct ThemeManagePage {
       // ③ 四个对话框，标题 / 正文 / 按钮文案逐条照 `strings.xml`。
       if (this.uiState.dialog !== undefined && this.uiState.dialog.kind === 'Save') {
         AppAlertDialog({
-          title: '保存主题',
+          title: Strings.get('theme_manage_save_theme'),
           confirmText: '保存',
           dismissText: '取消',
           onConfirm: () => {
@@ -389,7 +390,7 @@ export struct ThemeManagePage {
 
       if (this.uiState.dialog !== undefined && this.uiState.dialog.kind === 'Apply') {
         AppAlertDialog({
-          title: '应用主题',
+          title: Strings.get('theme_manage_apply_theme'),
           text: this.applyDialogMessage(),
           confirmText: '应用',
           dismissText: '取消',
@@ -408,7 +409,7 @@ export struct ThemeManagePage {
 
       if (this.uiState.dialog !== undefined && this.uiState.dialog.kind === 'Delete') {
         AppAlertDialog({
-          title: '删除主题',
+          title: Strings.get('theme_manage_delete_theme'),
           text: this.deleteDialogMessage(),
           confirmText: '删除',
           dismissText: '取消',
@@ -429,7 +430,7 @@ export struct ThemeManagePage {
       // 颜色位编辑走 `CustomThemePage`（见文件头注释）。
       if (this.uiState.dialog !== undefined && this.uiState.dialog.kind === 'Edit') {
         AppAlertDialog({
-          title: '编辑主题',
+          title: Strings.get('theme_manage_edit_theme'),
           confirmText: '保存',
           dismissText: '取消',
           onConfirm: () => {
@@ -471,7 +472,7 @@ export struct ThemeManagePage {
 
   @Builder
   private RenameInput() {
-    TextInput({ text: this.uiState.renamingName, placeholder: '请输入主题名称' })
+    TextInput({ text: this.uiState.renamingName, placeholder: Strings.get('theme_manage_name_hint') })
       .width('100%').height(44)
       .fontSize(BODY_LARGE).fontColor(this.themeColorTextPrimary)
       .placeholderColor(this.themeColorTextTertiary)

@@ -9,6 +9,7 @@
  */
 import { taskpool } from '@kit.ArkTS';
 import { TaskHandle } from '../lib/TaskHandle';
+import { Strings } from '../lib/Strings';
 
 /** 一条命中：起始下标与长度，字段与上游 `ReaderSearchMatch` 同口径。 */
 export interface ReaderRegexHit {
@@ -57,7 +58,7 @@ export class ReaderSearchRegex {
     try {
       new RegExp(pattern, 'g');
     } catch (_) {
-      throw new ReaderRegexInvalidError('正则表达式无效');
+      throw new ReaderRegexInvalidError(Strings.get('invalid_regex'));
     }
     const task = new taskpool.Task(matchInWorker, content, pattern, limit);
     const handle = TaskHandle.start<ReaderRegexHit[]>(task);

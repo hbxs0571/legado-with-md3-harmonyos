@@ -21,6 +21,7 @@ import {
   emptyAiPromptConfigUiState
 } from '../domain/contract/AiPromptConfigContract';
 import { AiPromptConfigUiStateModel, AiPromptConfigViewModel } from '../viewmodel/AiPromptConfigViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `AiPromptConfigScreen.kt:150` 的 `heightIn(min = 200.dp, max = 400.dp)`。 */
 const PROMPT_MIN_HEIGHT: number = 200;
@@ -169,8 +170,8 @@ export struct AiPromptConfigPage {
             UiSection({ title: '' }) {
               UiAction({
                 showDivider: false,
-                title: '全部恢复默认',
-                detail: '将所有提示词重置为默认值',
+                title: Strings.get('ai_prompt_restore_all'),
+                detail: Strings.get('ai_prompt_restore_all_desc'),
                 onSelect: () => this.send(aiPromptConfigIntentOpenRestoreAllDialog())
               })
             }
@@ -184,7 +185,7 @@ export struct AiPromptConfigPage {
       // 上游 `EditPrompt` 对话框：确认保存该条提示词，取消关框。
       if (this.editPromptDialog() !== undefined) {
         AppAlertDialog({
-          title: '编辑提示词',
+          title: Strings.get('ai_prompt_edit_title'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => {
@@ -201,8 +202,8 @@ export struct AiPromptConfigPage {
       // 上游 `RestoreAllConfirm` 对话框：只有正文，没有输入区。
       if (this.restoreAllDialog() !== undefined) {
         AppAlertDialog({
-          title: '全部恢复默认',
-          text: '确定要将所有提示词恢复为默认值吗？',
+          title: Strings.get('ai_prompt_restore_all'),
+          text: Strings.get('ai_prompt_restore_all_confirm'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => this.send(aiPromptConfigIntentRestoreAllDefaults()),

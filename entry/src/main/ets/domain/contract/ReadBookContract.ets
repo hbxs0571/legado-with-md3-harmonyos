@@ -47,6 +47,7 @@ import {
   ContentProcessItemUi,
   ReplaceRuleItemUi
 } from './ReplaceRuleContract';
+import { Strings } from '../../lib/Strings';
 
 // ---------------------------------------------------------------------------
 // 上游 `constant/PreferKey.kt:498-507` 的两个取值对象（本地无对应常量，就地定义）
@@ -256,7 +257,7 @@ export interface ReadBookStyleConfig {
 export function readBookStyleConfigDefault(): ReadBookStyleConfig {
   return {
     styleSelect: 0,
-    styleName: '文字',
+    styleName: Strings.get('text'),
     bgAlpha: 1,
     bgType: 0,
     bgStr: '#EEEEEE',

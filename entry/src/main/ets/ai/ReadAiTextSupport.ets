@@ -15,6 +15,7 @@ import { AiRepository } from '../data/AiRepository';
 import { md5Hex32 } from '../data/BackupCrypto';
 import { AiRewritePresetUi, AiRewriteReferenceContext, emptyAiRewriteReferenceContext } from '../model/AiReadTextModels';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `AI_TEXT_CONTEXT_CHARS`：选区前后各取多少字作为上下文。 */
 export const AI_TEXT_CONTEXT_CHARS: number = 1000;
@@ -299,24 +300,31 @@ export function buildAiRewriteReferenceContext(
  * 上游 `loadAiRewritePresets()`：库里一条改写预设都没有时先写三条内置默认，
  * 再取启用的那些。三条默认的 id 与文案逐字照抄上游
  * （`values-zh-rCN/strings.xml:2333-2338`），`builtIn` 由 id 前缀 `default_` 判定。
+ *
+ * 为什么是函数不是模块级常量：模块级常量在 import 期求值，那一刻
+ * `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get` 会抛
+ * 「AppContext 尚未初始化」——真机表现为启动即崩。上游这三是 `fun` 里的局部量，
+ * 调用时才取资源，改成函数与上游时序一致。
  */
-export const AI_REWRITE_DEFAULT_PRESETS: AiRewritePresetUi[] = [
-  {
-    id: 'default_polish',
-    name: '润色文风',
-    instruction: '保持剧情、人物称呼、关系和事实不变，润色病句与生硬表达，让段落更顺畅，保留原意。'
-  },
-  {
-    id: 'default_concise',
-    name: '精简段落',
-    instruction: '保持关键信息和剧情不变，删去重复和拖沓表达，让文字更简洁清楚。'
-  },
-  {
-    id: 'default_dialogue',
-    name: '口语自然',
-    instruction: '把所选文字改写得更像自然叙述或对话，保持角色意图、人物关系和剧情事实不变。'
-  }
-];
+function buildAiRewriteDefaultPresets(): AiRewritePresetUi[] {
+  return [
+    {
+      id: 'default_polish',
+      name: Strings.get('ai_rewrite_preset_polish_name'),
+      instruction: Strings.get('ai_rewrite_preset_polish_instruction')
+    },
+    {
+      id: 'default_concise',
+      name: Strings.get('ai_rewrite_preset_concise_name'),
+      instruction: Strings.get('ai_rewrite_preset_concise_instruction')
+    },
+    {
+      id: 'default_dialogue',
+      name: Strings.get('ai_rewrite_preset_dialogue_name'),
+      instruction: Strings.get('ai_rewrite_preset_dialogue_instruction')
+    }
+  ];
+}
 
 /** 把实体转成 UI 用的三字段。 */
 function toAiRewritePresetUi(preset: AiPromptPreset): AiRewritePresetUi {
@@ -333,9 +341,10 @@ export async function loadAiRewritePresets(context: Context): Promise<AiRewriteP
   const existing = await appContainer().ai.countPromptPresets(context, AI_TASK_REWRITE_TEXT);
   if (existing === 0) {
     const now = Date.now();
+    const defaults = buildAiRewriteDefaultPresets();
     const seeds: AiPromptPreset[] = [];
-    for (let index = 0; index < AI_REWRITE_DEFAULT_PRESETS.length; index++) {
-      const ui = AI_REWRITE_DEFAULT_PRESETS[index];
+    for (let index = 0; index < defaults.length; index++) {
+      const ui = defaults[index];
       const seed: AiPromptPreset = {
         id: ui.id,
         taskType: AI_TASK_REWRITE_TEXT,
@@ -366,7 +375,7 @@ export async function loadAiRewritePresets(context: Context): Promise<AiRewriteP
 export function aiErrorMessage(error: Object): string {
   const message = error instanceof Error ? error.message : String(error);
   if (message.toLowerCase().includes('no ai model configured')) {
-    return '未配置模型';
+    return Strings.get('ai_model_not_configured');
   }
   return message;
 }

@@ -1,5 +1,6 @@
 import { media } from '@kit.MediaKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 配乐试听播放器，对齐上游 `BgmPoolScreen.kt` 里那个临时 `MediaPlayer`：
@@ -64,7 +65,7 @@ export class BgmPreviewPlayer {
           return;
         }
         if (state === 'error') {
-          onError('播放失败');
+          onError(Strings.get('cast_bgm_play_failed'));
           this.release();
         }
       });

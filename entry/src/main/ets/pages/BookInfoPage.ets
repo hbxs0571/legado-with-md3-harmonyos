@@ -70,6 +70,7 @@ import { WebDavSync } from '../lib/WebDavSync';
 import { RichIntro } from '../components/RichIntro';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 溢出菜单面板宽度。上游宽度由内容驱动，本地给固定宽并让长文案省略。 */
 const OVERFLOW_MENU_WIDTH: number = 220;
@@ -524,11 +525,11 @@ export struct BookInfoPage {
    * `@Prop book` 变成在架，`onBookPropChanged` 里按 1000ms + 1000ms 播两段。
    */
   private shelfActionLabel(): string {
-    if (this.showShelfRemoveHint) { return '点击删除'; }
-    if (this.showLongPressGroupHint) { return '长按分组'; }
+    if (this.showShelfRemoveHint) { return Strings.get('click_to_remove'); }
+    if (this.showLongPressGroupHint) { return Strings.get('long_press_group'); }
     if (this.inBookshelf()) { return '已在书架'; }
-    if (this.shelfConflictHighlight()) { return '疑似重复'; }
-    return '放入书架';
+    if (this.shelfConflictHighlight()) { return Strings.get('bookshelf_conflict_hint'); }
+    return Strings.get('add_to_bookshelf');
   }
 
   /**
@@ -913,10 +914,10 @@ export struct BookInfoPage {
     if (format.length > 0) { return format; }
     const type: number = this.book.type ?? 0;
     if (bookHasType(type, BOOK_TYPE_AUDIO)) { return '有声书'; }
-    if (bookHasType(type, BOOK_TYPE_IMAGE)) { return '漫画'; }
+    if (bookHasType(type, BOOK_TYPE_IMAGE)) { return Strings.get('manga'); }
     // 上游 isOnLineTxt = !isLocal && isType(text)。
     if (this.book.isLocal !== true && bookHasType(type, BOOK_TYPE_TEXT)) { return '小说'; }
-    if (bookHasType(type, BOOK_TYPE_WEB_FILE)) { return '网页文件'; }
+    if (bookHasType(type, BOOK_TYPE_WEB_FILE)) { return Strings.get('web_file'); }
     return '';
   }
 
@@ -1225,7 +1226,7 @@ export struct BookInfoPage {
     const names: string[] = [];
     const limit = Math.min(3, copies.length);
     for (let i = 0; i < limit; i++) {
-      names.push(copies[i].originName ?? '本地');
+      names.push(copies[i].originName ?? Strings.get('local'));
     }
     return names.join('】、【') + (copies.length > 3 ? '等' : '');
   }
@@ -1251,7 +1252,7 @@ export struct BookInfoPage {
             .fontColor(this.themeColorTextPrimary).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').margin({ top: 2 })
         }
-        Text(item.originName ?? '本地').fontSize(LABEL_MEDIUM).fontWeight(FontWeight.Medium)
+        Text(item.originName ?? Strings.get('local')).fontSize(LABEL_MEDIUM).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorPrimary).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').margin({ top: 2 })
         Text(`共 ${item.chapterCount ?? '0'} 章`).fontSize(LABEL_SMALL)
@@ -1279,7 +1280,7 @@ export struct BookInfoPage {
   @Builder
   private DeleteSheet() {
     Column() {
-      Text('是否确认删除?').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2')
+      Text(Strings.get('sure_del')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2')
         .width('100%').margin({ bottom: 12 })
       this.ConflictBookCard(this.book)
       if (this.conflictCandidates().length > 0) {
@@ -1296,7 +1297,7 @@ export struct BookInfoPage {
             Blank()
             if (this.conflictCandidates().length === 1) {
               Row() {
-                Text('查看该副本').fontSize(LABEL_MEDIUM)
+                Text(Strings.get('shelf_delete_view_copy')).fontSize(LABEL_MEDIUM)
                   .fontColor(this.themeColorOnSecondaryContainer)
                 AppGlyph({
                   name: 'arrowForward', glyphSize: 14, tint: this.themeColorOnSecondaryContainer
@@ -1339,7 +1340,7 @@ export struct BookInfoPage {
           Row() {
             Toggle({ type: ToggleType.Checkbox, isOn: this.deleteSourceChecked })
               .onChange((value: boolean) => this.deleteSourceChecked = value)
-            Text('删除源文件').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+            Text(Strings.get('delete_book_file')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
               .margin({ left: 8 })
           }.width('100%')
           Text('本地只能清理应用内的导入副本，用户选择的原始文件应用无权删除。')
@@ -1383,11 +1384,11 @@ export struct BookInfoPage {
       ForEach(this.conflictCandidates(), (item: Book) => {
         Column() {
           Text(item.title).fontSize(TITLE_SMALL).fontColor('#ECEEF2').width('100%')
-          Text(`${item.author.length > 0 ? item.author : '作者未知'} · ${item.originName ?? '本地'} · `
+          Text(`${item.author.length > 0 ? item.author : '作者未知'} · ${item.originName ?? Strings.get('local')} · `
             + `已读 ${(item.chapterIndex ?? 0) + 1} 章`)
             .fontSize(LABEL_MEDIUM).fontColor('#AEB0BA').width('100%').margin({ top: 2 })
           Row() {
-            Text('共存').fontSize(LABEL_LARGE).fontColor('#D0D2DB').textAlign(TextAlign.Center)
+            Text(Strings.get('bookshelf_conflict_coexist')).fontSize(LABEL_LARGE).fontColor('#D0D2DB').textAlign(TextAlign.Center)
               .layoutWeight(1).padding({ top: 10, bottom: 10 }).backgroundColor('#2A2B33').borderRadius(12)
               .onClick(() => this.applyShelfConflictChoice(this.bookKey(item), 'coexist'))
             Text('迁移进度').fontSize(LABEL_LARGE).fontColor('#101116').textAlign(TextAlign.Center)
@@ -1438,7 +1439,7 @@ export struct BookInfoPage {
   private TitleMenu() {
     Menu() {
       MenuItem({ content: '搜索书名' }).height(48).onClick(() => this.searchByTitleLong())
-      MenuItem({ content: this.titleExpanded ? '收起' : '展开' }).height(48)
+      MenuItem({ content: this.titleExpanded ? '收起' : Strings.get('expand') }).height(48)
         .onClick(() => this.titleExpanded = !this.titleExpanded)
     }.backgroundColor('#17181E').fontColor('#F1F2F6').radius(20)
   }
@@ -1461,7 +1462,7 @@ export struct BookInfoPage {
       Column().width('100%').height('100%').backgroundColor('#99000000')
         .onClick(() => { this.photoPreviewVisible = false; this.photoPreviewFailed = false; })
       Column() {
-        Text('封面').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+        Text(Strings.get('img_cover')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
           .padding({ left: 4, right: 4, bottom: 12 })
         Image(this.photoPreviewSource())
@@ -1568,7 +1569,7 @@ export struct BookInfoPage {
         fileIo.closeSync(file);
       }
       // 上游成功文案是「保存成功」。
-      this.onUnavailableAction('保存成功');
+      this.onUnavailableAction(Strings.get('save_success'));
     } catch (error) {
       this.onUnavailableAction('保存出错：' + JSON.stringify(error));
     } finally {
@@ -1609,9 +1610,9 @@ export struct BookInfoPage {
       Column().width('100%').height('100%').backgroundColor('#99000000')
         .onClick(() => this.remarkDialogVisible = false)
       Column() {
-        Text('编辑备注').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+        Text(Strings.get('edit_remark')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
-        Text('书籍备注').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
+        Text(Strings.get('book_remark')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
           .width('100%').margin({ top: 12, bottom: 4 })
         TextInput({ text: this.remarkDraft, placeholder: '' })
           .height(44).fontSize(BODY_MEDIUM).width('100%')
@@ -1621,7 +1622,7 @@ export struct BookInfoPage {
             .height(40).padding({ left: 12, right: 12 })
             .onClick(() => this.remarkDialogVisible = false)
           Blank()
-          Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+          Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
             .height(40).padding({ left: 12, right: 12 })
             .onClick(() => { void this.submitRemark(); })
         }.width('100%').margin({ top: 16 })
@@ -1677,23 +1678,23 @@ export struct BookInfoPage {
    */
   private overflowItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [
-      { key: 'custom_button', title: '自定义按钮' },
-      { key: 'edit', title: '编辑' },
-      { key: 'refresh', title: '刷新' },
-      { key: 'read_record', title: '阅读记录' },
+      { key: 'custom_button', title: Strings.get('custom_button') },
+      { key: 'edit', title: Strings.get('edit') },
+      { key: 'refresh', title: Strings.get('refresh') },
+      { key: 'read_record', title: Strings.get('read_record') },
       {
         key: 'book_disable_read_record',
-        title: '独立关闭阅读记录',
+        title: Strings.get('book_disable_read_record'),
         selected: this.book.disableReadRecord === true
       },
-      { key: 're_sync_webdav', title: '重新同步远程书籍' },
-      { key: 'upload_to_remote', title: '上传 WebDav' },
-      { key: 'login', title: '登录' },
-      { key: 'set_source_variable', title: '设置源变量' },
-      { key: 'set_book_variable', title: '设置书籍变量' },
-      { key: 'copy_book_url', title: '拷贝书籍 URL' },
-      { key: 'copy_toc_url', title: '拷贝目录 URL' },
-      { key: 'to_top', title: '置顶' },
+      { key: 're_sync_webdav', title: Strings.get('re_sync_webdav') },
+      { key: 'upload_to_remote', title: Strings.get('upload_to_remote') },
+      { key: 'login', title: Strings.get('login') },
+      { key: 'set_source_variable', title: Strings.get('set_source_variable') },
+      { key: 'set_book_variable', title: Strings.get('set_book_variable') },
+      { key: 'copy_book_url', title: Strings.get('copy_book_url') },
+      { key: 'copy_toc_url', title: Strings.get('copy_toc_url') },
+      { key: 'to_top', title: Strings.get('to_top') },
       // 允许更新：选中态对齐上游 isSelected = book.canUpdate（缺省视为 true）。
       { key: 'allow_update', title: '允许更新', selected: this.book.canUpdate !== false },
       // 拆分超长章节：勾选态对齐上游 `isSelected = book.splitLongChapter`（缺省 true），
@@ -1703,9 +1704,9 @@ export struct BookInfoPage {
         title: '拆分超长章节',
         selected: this.book.splitLongChapter !== false
       },
-      { key: 'delete_alert', title: '删除提醒', selected: this.deleteAlertEnabled },
-      { key: 'clear_cache', title: '清理缓存' },
-      { key: 'log', title: '日志' },
+      { key: 'delete_alert', title: Strings.get('delete_alert'), selected: this.deleteAlertEnabled },
+      { key: 'clear_cache', title: Strings.get('clear_cache') },
+      { key: 'log', title: Strings.get('log') },
       {
         key: 'private',
         title: this.book.isPrivate === true ? '取消私密标记' : '标记为私密',
@@ -1809,7 +1810,7 @@ export struct BookInfoPage {
           }
           return;
         }
-        this.applyButtonOutcome('自定义按钮', outcome);
+        this.applyButtonOutcome(Strings.get('custom_button'), outcome);
       })
       .catch((error: Error) => {
         this.isBusy = false;
@@ -1842,7 +1843,7 @@ export struct BookInfoPage {
     const context = this.getUIContext().getHostContext();
     const variable = context === undefined ? '' : await CacheManager.getVariable(context, sourceUrl);
     const comment = matched.variableComment ?? '';
-    this.variableSheetTitle = '设置源变量';
+    this.variableSheetTitle = Strings.get('set_source_variable');
     this.variableSheetKey = sourceUrl;
     this.variableDraft = variable;
     this.variableComment = comment.length > 0
@@ -1865,7 +1866,7 @@ export struct BookInfoPage {
         if (typeof v === 'string') { custom = v; }
       } catch (error) { /* 原 JSON 损坏时按空变量处理 */ }
     }
-    this.variableSheetTitle = '设置书籍变量';
+    this.variableSheetTitle = Strings.get('set_book_variable');
     this.variableSheetKey = this.book.id;
     this.variableDraft = custom;
     this.variableComment = '书籍变量，可在js中通过book.getVariable("custom")获取';
@@ -2181,12 +2182,12 @@ export struct BookInfoPage {
   private BookInfoCharacters() {
     Column() {
       Row() {
-        Text('知识').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
+        Text(Strings.get('book_info_knowledge')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        this.CharacterActionButton('list', '人物', () => this.onOpenCharacterList())
-        this.CharacterActionButton('group', '关系网', () => this.onOpenCharacterNetwork())
-        this.CharacterActionButton('book', '世界知识', () => this.onOpenKnowledgeList())
-        this.CharacterActionButton('profileTimeline', '事记', () => this.onOpenEventList())
+        this.CharacterActionButton('list', Strings.get('book_characters'), () => this.onOpenCharacterList())
+        this.CharacterActionButton('group', Strings.get('character_network'), () => this.onOpenCharacterNetwork())
+        this.CharacterActionButton('book', Strings.get('book_knowledge'), () => this.onOpenKnowledgeList())
+        this.CharacterActionButton('profileTimeline', Strings.get('character_events'), () => this.onOpenEventList())
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
@@ -2229,9 +2230,9 @@ export struct BookInfoPage {
   private BookInfoKnowledge() {
     Column() {
       Row() {
-        Text('世界知识').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
+        Text(Strings.get('book_knowledge')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        this.CharacterActionButton('arrowForward', '查看全部', () => this.onOpenKnowledgeList())
+        this.CharacterActionButton('arrowForward', Strings.get('view_all'), () => this.onOpenKnowledgeList())
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
@@ -2270,7 +2271,7 @@ export struct BookInfoPage {
     const parts: string[] = [];
     if (name.length > 0) { parts.push(name); }
     if ((event.chapterTitle ?? '').length > 0) { parts.push(event.chapterTitle); }
-    return parts.length > 0 ? parts.join(' · ') : '事件详情';
+    return parts.length > 0 ? parts.join(' · ') : Strings.get('event_detail');
   }
 
   private characterNameOf(characterId: string): string {
@@ -2289,9 +2290,9 @@ export struct BookInfoPage {
   private BookInfoEvents() {
     Column() {
       Row() {
-        Text('事记').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
+        Text(Strings.get('character_events')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        this.CharacterActionButton('arrowForward', '查看全部', () => this.onOpenEventList())
+        this.CharacterActionButton('arrowForward', Strings.get('view_all'), () => this.onOpenEventList())
       }.width('100%').padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Row({ space: 8 }) {
@@ -2318,7 +2319,7 @@ export struct BookInfoPage {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
         Row() {
-          Text('日志').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
+          Text(Strings.get('log')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
             .fontColor(this.themeColorTextPrimary)
           Blank()
           AppGlyph({ name: 'deleteSweep', glyphSize: 18, tint: this.themeColorAccent })
@@ -2327,7 +2328,7 @@ export struct BookInfoPage {
         }.width('100%').padding({ left: 16, right: 16, top: 18, bottom: 12 })
         if (this.logEntries.length === 0) {
           Column() {
-            Text('暂无日志').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+            Text(Strings.get('no_logs')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
           }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
         } else {
           List() {
@@ -2538,9 +2539,9 @@ export struct BookInfoPage {
                 if (this.inBookshelf()) { this.groupSheetVisible = true; }
               }
             })
-            BookInfoAction({ icon: 'list', label: '查看目录', onSelect: () => this.onOpenCatalog() })
-            BookInfoAction({ icon: 'swap', label: '换源', onSelect: () => this.onOpenChangeSource() })
-            BookInfoAction({ icon: 'profileTimeline', label: '阅读记录', onSelect: () => this.openReadRecordPanel() })
+            BookInfoAction({ icon: 'list', label: Strings.get('view_toc'), onSelect: () => this.onOpenCatalog() })
+            BookInfoAction({ icon: 'swap', label: Strings.get('change_origin'), onSelect: () => this.onOpenChangeSource() })
+            BookInfoAction({ icon: 'profileTimeline', label: Strings.get('read_record'), onSelect: () => this.openReadRecordPanel() })
           }.width('100%')
             .padding({ left: 16, right: 16, top: 8, bottom: 8 })
             .backgroundColor(this.themeColorSurfacePrimary)
@@ -2610,7 +2611,7 @@ export struct BookInfoPage {
               })
             } else {
               // 上游 `R.string.intro_show_null` = 「简介：暂无简介」。
-              Text('简介：暂无简介').fontSize(TITLE_SMALL).lineHeight(TITLE_SMALL_LINE_HEIGHT).fontColor('#BFC1CB')
+              Text(Strings.get('intro_show_null')).fontSize(TITLE_SMALL).lineHeight(TITLE_SMALL_LINE_HEIGHT).fontColor('#BFC1CB')
                 .alignSelf(ItemAlign.Start)
             }
             if ((this.book.remark ?? '').trim().length > 0) {
@@ -2678,11 +2679,11 @@ export struct BookInfoPage {
           Row({ space: topBarActionSpacing(this.themeTopBarButtonStyle) }) {
             // 文案对齐上游 `BookInfoScreen.kt:885-894`：编辑取 `R.string.edit`、分享取 `R.string.share`；
             // 更多取 `R.string.more_actions`（`BookInfoScreen.kt:913`），不是 `more_menu`。
-            TopBarButton({ icon: 'edit', accessibilityLabel: '编辑', onSelect: () => this.onOpenEditPage() })
-            TopBarButton({ icon: 'share', accessibilityLabel: '分享', onSelect: () => this.shareBook() })
+            TopBarButton({ icon: 'edit', accessibilityLabel: Strings.get('edit'), onSelect: () => this.onOpenEditPage() })
+            TopBarButton({ icon: 'share', accessibilityLabel: Strings.get('share'), onSelect: () => this.shareBook() })
             // menuMode: true 让 TopBarButton 不注册自己的 onSelect（否则内层点击会被它吃掉）；
             // bindPopup 要求宿主节点可点击，所以这里补一个只翻转显隐的 onClick。
-            TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: '更多操作' })
+            TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_actions') })
               .onClick(() => { this.overflowVisible = !this.overflowVisible; })
               .bindPopup(this.overflowVisible, {
                 builder: this.OverflowMenuPopup,
@@ -2750,18 +2751,18 @@ export struct BookInfoPage {
             .onClick(() => this.readRecordPanelVisible = false)
           Column() {
             Row() {
-              Text('阅读记录').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2').layoutWeight(1)
+              Text(Strings.get('read_record')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2').layoutWeight(1)
               Text('关闭').fontSize(LABEL_LARGE).fontColor('#C5C7D0').padding(8)
                 .onClick(() => this.readRecordPanelVisible = false)
             }.width('100%').padding({ bottom: 12 })
             Column() {
-              Text('累计阅读').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
+              Text(Strings.get('home_total_read_books')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
               Text(this.readRecordPanel.totalLabel).fontSize(HEADLINE_LARGE).fontWeight(FontWeight.Bold)
                 .fontColor(this.themeColorAccent).margin({ top: 6 })
             }.width('100%').padding(16).backgroundColor('#292A31').borderRadius(cardRadiusOf(this.themeCardOverride, this.themeCardRadius, 14))
               .alignItems(HorizontalAlign.Start)
             if (this.readRecordPanel.days.length === 0) {
-              Text('暂无阅读记录').fontSize(TITLE_SMALL).fontColor('#AEB0BA')
+              Text(Strings.get('home_no_recent_reading')).fontSize(TITLE_SMALL).fontColor('#AEB0BA')
                 .width('100%').textAlign(TextAlign.Center).margin({ top: 28, bottom: 28 })
             } else {
               Scroll() {
@@ -2793,7 +2794,7 @@ export struct BookInfoPage {
                 }.width('100%')
               }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
             }
-            Text('查看全部').fontSize(LABEL_LARGE).fontColor('#B9C6FF').textAlign(TextAlign.Center)
+            Text(Strings.get('view_all')).fontSize(LABEL_LARGE).fontColor('#B9C6FF').textAlign(TextAlign.Center)
               .width('100%').padding({ top: 14, bottom: 4 })
               .onClick(() => {
                 this.readRecordPanelVisible = false;
@@ -2912,7 +2913,7 @@ export struct BookInfoPage {
    */
   private openWebFileSheet(openAfterImport: boolean): void {
     this.webFileOpenAfterImport = openAfterImport;
-    this.webFileSheetTitle = '导入在线书籍文件';
+    this.webFileSheetTitle = Strings.get('download_and_import_file');
     this.webFileCandidates = [];
     this.webFileArchiveUri = '';
     this.webFileSheetVisible = true;
@@ -2974,7 +2975,7 @@ export struct BookInfoPage {
         }
         // 多条目：换成「导入选择书籍」面板（上游 `BookInfoSheet.ArchiveEntries`）。
         this.webFileArchiveUri = downloaded;
-        this.webFileSheetTitle = '导入选择书籍';
+        this.webFileSheetTitle = Strings.get('import_select_book');
         this.webFileCandidates = entries.map((name: string): BookInfoWebFile => {
           return { url: downloaded, name: name };
         });
@@ -3121,7 +3122,7 @@ export struct BookInfoPage {
       Column().width('100%').height('100%').backgroundColor('#99000000')
         .onClick(() => this.unsupportedVisible = false)
       Column() {
-        Text('提醒').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+        Text(Strings.get('draw')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
         Text(`文件 ${this.unsupportedFileName} 不受支持，是否继续打开？`)
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
@@ -3130,7 +3131,7 @@ export struct BookInfoPage {
           Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
             .onClick(() => this.unsupportedVisible = false)
-          Text('打开方式').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+          Text(Strings.get('open_fun')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
             .margin({ left: 8 })
             .onClick(() => { void this.openUnsupportedFile(); })

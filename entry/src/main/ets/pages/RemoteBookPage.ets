@@ -32,6 +32,7 @@ import { OtherSettingsRepository, OtherSettings, copyOtherSettings } from '../da
 import { DEFAULT_WEBDAV_ID } from '../lib/WebDavConfig';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 
 /** WebDAV 连接参数，序列化后存 servers.config（对齐上游 `Server.config` 列）。 */
@@ -668,7 +669,7 @@ export struct RemoteBookPage {
           .onClick(() => {
             this.navigateBack();
           })
-          .accessibilityText('返回上级目录');
+          .accessibilityText(Strings.get('a11y_parent_folder'));
       }
     }
     .width('100%')
@@ -680,7 +681,7 @@ export struct RemoteBookPage {
   private ServersSheet() {
     Column() {
       Row() {
-        Text('服务器配置')
+        Text(Strings.get('server_config'))
           .fontSize(TITLE_LARGE)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary)
@@ -691,7 +692,7 @@ export struct RemoteBookPage {
           .onClick(() => {
             this.openServerConfig(undefined);
           })
-          .accessibilityText('添加');
+          .accessibilityText(Strings.get('add'));
       }
       .width('100%')
       .padding({ left: 20, right: 20, top: 8, bottom: 8 });
@@ -727,7 +728,7 @@ export struct RemoteBookPage {
                 .onClick(() => {
                   this.openServerConfig(server);
                 })
-                .accessibilityText('编辑');
+                .accessibilityText(Strings.get('edit'));
               AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextSecondary })
                 .width(32)
                 .height(32)
@@ -833,7 +834,7 @@ export struct RemoteBookPage {
           .onClick(() => {
             this.showPassword = !this.showPassword;
           })
-          .accessibilityText(this.showPassword ? '隐藏密码' : '显示密码');
+          .accessibilityText(this.showPassword ? '隐藏密码' : Strings.get('show_password'));
       }
       .width('100%')
       .margin({ top: 4, bottom: 24 });
@@ -912,14 +913,14 @@ export struct RemoteBookPage {
           .onClick(() => {
             this.activeSheet = 'servers';
           })
-          .accessibilityText('服务器列表');
+          .accessibilityText(Strings.get('a11y_server_list'));
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(REMOTE_ACTION_SIZE)
           .height(REMOTE_ACTION_SIZE)
           .onClick(() => {
             this.sortMenuVisible = !this.sortMenuVisible;
           })
-          .accessibilityText('排序')
+          .accessibilityText(Strings.get('sort'))
           .bindPopup(this.sortMenuVisible, {
             builder: this.SortMenu,
             placement: Placement.BottomRight,
@@ -944,7 +945,7 @@ export struct RemoteBookPage {
             .onChange((value: string) => {
               this.searchKey = value;
             });
-          Text('清除')
+          Text(Strings.get('clear'))
             .fontSize(BODY_SMALL)
             .fontColor(this.themeColorAccent)
             .onClick(() => {
@@ -994,12 +995,12 @@ export struct RemoteBookPage {
             .fontSize(BODY_SMALL)
             .fontColor(this.themeColorTextSecondary)
             .layoutWeight(1);
-          Text('清除')
+          Text(Strings.get('clear'))
             .fontSize(BODY_SMALL)
             .fontColor(this.themeColorAccent)
             .padding({ left: 8, right: 8, top: 6, bottom: 6 })
             .onClick(() => this.clearSelection());
-          Text('全选')
+          Text(Strings.get('select_all'))
             .fontSize(BODY_SMALL)
             .fontColor(this.themeColorAccent)
             .padding({ left: 8, right: 8, top: 6, bottom: 6 })

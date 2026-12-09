@@ -80,6 +80,7 @@ import {
   DEFAULT_DIRECT_LINK_RULES, DIRECT_LINK_RULE_FILE_NAME, DirectLinkRule, DirectLinkUploadStore
 } from '../lib/DirectLinkUpload';
 import { normalizeFileName } from '../model/BookProgress';
+import { Strings } from '../lib/Strings';
 
 /** 上游 readRecordSession.json 的字段：words 对应本地 chapterIndex。 */
 interface AndroidReadRecordSessionRecord {
@@ -765,17 +766,17 @@ export class BackupRepository {
     { key: 'localBook', title: '本地书架记录', files: ['bookshelf.json'] },
     { key: 'readConfig', title: '阅读配置', files: ['readConfig.json', 'shareReadConfig.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.readConfig },
     { key: 'themeMode', title: '深色模式', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.themeMode },
-    { key: 'themeConfig', title: '主题配置', files: ['themeConfig.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.themeConfig },
+    { key: 'themeConfig', title: Strings.get('theme_config'), files: ['themeConfig.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.themeConfig },
     { key: 'coverConfig', title: '封面配置', files: ['coverRule.json', 'config.xml'], preferenceKeys: this.preferenceKeysByCategory.coverConfig },
-    { key: 'bookshelfLayout', title: '书架布局', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.bookshelfLayout },
-    { key: 'showRss', title: '显示订阅', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.showRss },
-    { key: 'threadCount', title: '线程数', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.threadCount },
+    { key: 'bookshelfLayout', title: Strings.get('bookshelf_layout'), files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.bookshelfLayout },
+    { key: 'showRss', title: Strings.get('show_rss'), files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.showRss },
+    { key: 'threadCount', title: Strings.get('thread_count'), files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.threadCount },
     { key: 'mangaConfig', title: '漫画配置', files: ['config.xml'], preferenceKeys: this.preferenceKeysByCategory.mangaConfig },
     { key: 'bookmark', title: '书签、划线与笔记', files: ['bookmark.json', 'bookMarking.json'] },
-    { key: 'bookGroup', title: '书架分组', files: ['bookGroup.json'] },
-    { key: 'bookSource', title: '书源', files: ['bookSource.json'] },
+    { key: 'bookGroup', title: Strings.get('book_group'), files: ['bookGroup.json'] },
+    { key: 'bookSource', title: Strings.get('book_source'), files: ['bookSource.json'] },
     { key: 'rssSource', title: 'RSS 订阅源', files: ['rssSources.json'] },
-    { key: 'rssStar', title: 'RSS 收藏', files: ['rssStar.json'] },
+    { key: 'rssStar', title: Strings.get('rss_star'), files: ['rssStar.json'] },
     { key: 'replaceRule', title: '替换净化规则', files: ['replaceRule.json'] },
     { key: 'readRecord', title: '阅读记录与会话', files: ['readRecord.json', 'readRecordDetail.json', 'readRecordSession.json'] },
     { key: 'searchHistory', title: '搜索历史', files: ['searchHistory.json'] },
@@ -783,13 +784,13 @@ export class BackupRepository {
     { key: 'txtTocRule', title: 'TXT 目录规则', files: ['txtTocRule.json'] },
     { key: 'httpTTS', title: '在线朗读源与音色', files: ['httpTTS.json', 'httpTtsVoices.json'] },
     { key: 'keyboardAssists', title: '按键映射', files: ['keyboardAssists.json'] },
-    { key: 'dictRule', title: '字典规则', files: ['dictRule.json'] },
+    { key: 'dictRule', title: Strings.get('dict_rule'), files: ['dictRule.json'] },
     { key: 'homepageModules', title: '首页模块', files: ['homepageModules.json'] },
     { key: 'homepageCustomSets', title: '首页自定义分组', files: ['homepageCustomSets.json'] },
-    { key: 'highlightRule', title: '高亮规则', files: ['highlightRule.json'] },
+    { key: 'highlightRule', title: Strings.get('highlight_rule_config'), files: ['highlightRule.json'] },
     { key: 'highlightTagRule', title: '高亮标签规则', files: ['highlightTagRule.json'] },
-    { key: 'tagGroupRule', title: '标签分组规则', files: ['tagGroupRule.json'] },
-    { key: 'server', title: '服务器配置', files: ['servers.json'] }
+    { key: 'tagGroupRule', title: Strings.get('tag_group_rules'), files: ['tagGroupRule.json'] },
+    { key: 'server', title: Strings.get('server_config'), files: ['servers.json'] }
   ];
 
   categoryOptionsList(): BackupCategoryOption[] {
@@ -3429,8 +3430,8 @@ export class BackupRepository {
     if (value === undefined) { return fallback; }
     if (value === -1) { return '无操作'; }
     const actions: string[] = [
-      '菜单', '下一页', '上一页', '下一章', '上一章', '朗读上一段', '朗读下一段', '添加书签',
-      '编辑内容', '替换(启用/禁用)', '目录', '全文搜索', '同步阅读进度', '朗读暂停/继续'
+      '菜单', '下一页', '上一页', '下一章', '上一章', Strings.get('read_aloud_prev_paragraph'), Strings.get('read_aloud_next_paragraph'), Strings.get('bookmark_add'),
+      Strings.get('edit_content'), Strings.get('replace_state_change'), '目录', Strings.get('search_content'), Strings.get('sync_book_progress_t'), Strings.get('read_aloud_pause_resume')
     ];
     return actions[value] ?? fallback;
   }

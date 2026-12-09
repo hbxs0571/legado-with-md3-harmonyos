@@ -192,6 +192,7 @@ import {
   aboutIntentShowCrashLogs, aboutIntentShowMdFile, aboutIntentStartDownload, emptyAboutUiState
 } from '../domain/contract/AboutContract';
 import { AppUpdateRepository } from '../data/AppUpdateRepository';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const PROFILE_MENU_WIDTH: number = 260;
@@ -855,7 +856,7 @@ export struct BookSourceManagePage {
     if (count === 0) { return; }
     this.getUIContext().showAlertDialog({
       title: '删除',
-      message: '是否确认删除?',
+      message: Strings.get('sure_del'),
       autoCancel: true,
       primaryButton: {
         value: '确认',
@@ -1079,11 +1080,11 @@ export struct BookSourceManagePage {
   private srcMoreItems(): UiMenuItem[] {
     return [
       { key: 'groups', title: '分组管理' },
-      { key: 'import_local', title: '本地导入' },
-      { key: 'import_qrcode', title: '二维码导入' },
+      { key: 'import_local', title: Strings.get('import_local') },
+      { key: 'import_qrcode', title: Strings.get('import_by_qr_code') },
       { key: 'import_online', title: '网络导入' },
       // 上游是「固定文案 + isSelected」，不是切换文案。
-      { key: 'group_by_domain', title: '按域名分组显示', selected: this.groupByDomain },
+      { key: 'group_by_domain', title: Strings.get('group_sources_by_domain'), selected: this.groupByDomain },
       // 对齐上游 PillDivider()（:555）：插在功能项与排序项之间。
       { key: 'divider', title: '', divider: true },
       { key: 'sort_manual', title: '手动排序', selected: this.sortMode === '手动排序' },
@@ -1094,7 +1095,7 @@ export struct BookSourceManagePage {
       { key: 'sort_response', title: '响应时间排序', selected: this.sortMode === '按响应时间排序' },
       { key: 'sort_enabled', title: '是否启用', selected: this.sortMode === '按启用状态排序' },
       // 上游 isSelected = !state.sortAscending，本地 sortDescending 即降序。
-      { key: 'descending', title: '反序', selected: this.sortDescending }
+      { key: 'descending', title: Strings.get('sort_desc'), selected: this.sortDescending }
     ];
   }
 
@@ -1122,7 +1123,7 @@ export struct BookSourceManagePage {
     } else if (key === 'sort_weight') {
       this.sortMode = '权重排序';
     } else if (key === 'sort_name') {
-      this.sortMode = '名称排序';
+      this.sortMode = Strings.get('sort_by_name');
     } else if (key === 'sort_url') {
       this.sortMode = 'URL 排序';
     } else if (key === 'sort_update') {
@@ -1194,7 +1195,7 @@ export struct BookSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'list', glyphSize: 20, tint: this.themeColorAccent })
           }.width(56).height(40)
-            .accessibilityText('选择模式')
+            .accessibilityText(Strings.get('selection_mode'))
             .onClick(() => { this.groupManageSelectionMode = true; })
         } else {
           Blank().width(56)
@@ -1221,7 +1222,7 @@ export struct BookSourceManagePage {
                 if (!this.groupManageSelectionMode) {
                   AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorTextSecondary })
                     .margin({ left: 8 })
-                    .accessibilityText('编辑')
+                    .accessibilityText(Strings.get('edit'))
                     .onClick(() => {
                       if (this.groupManageEditing === group) {
                         this.groupManageEditing = '';
@@ -1238,7 +1239,7 @@ export struct BookSourceManagePage {
                 }
               }.width('100%').alignItems(VerticalAlign.Center)
               if (!this.groupManageSelectionMode && this.groupManageEditing === group) {
-                TextInput({ text: this.groupManageEditText, placeholder: '编辑' })
+                TextInput({ text: this.groupManageEditText, placeholder: Strings.get('edit') })
                   .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
                   .placeholderColor(this.themeColorTextTertiary)
                   .height(48).width('100%').margin({ top: 8 })
@@ -1294,7 +1295,7 @@ export struct BookSourceManagePage {
                 })
               Row() {
                 AppGlyph({ name: 'delete', glyphSize: 18, tint: this.groupManageSelected.size > 0 ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary })
-                Text(this.groupManageSelected.size > 0 ? `删除所选 (${this.groupManageSelected.size})` : '删除所选')
+                Text(this.groupManageSelected.size > 0 ? `删除所选 (${this.groupManageSelected.size})` : Strings.get('del_select'))
                   .fontSize(LABEL_LARGE)
                   .fontColor(this.groupManageSelected.size > 0 ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary)
                   .margin({ left: 4 })
@@ -1316,7 +1317,7 @@ export struct BookSourceManagePage {
   private confirmDeleteGroup(group: string): void {
     this.getUIContext().showAlertDialog({
       title: '删除',
-      message: '是否确认删除?',
+      message: Strings.get('sure_del'),
       autoCancel: true,
       primaryButton: {
         value: '确认',
@@ -1339,7 +1340,7 @@ export struct BookSourceManagePage {
     this.groupManageSelected.forEach((name: string) => names.push(name));
     this.getUIContext().showAlertDialog({
       title: '删除',
-      message: '是否确认删除?',
+      message: Strings.get('sure_del'),
       autoCancel: true,
       primaryButton: {
         value: '确认',
@@ -1388,8 +1389,8 @@ export struct BookSourceManagePage {
     const name = row.source.bookSourceName;
     const domain = row.domain === '#' ? '' : row.domain;
     const group = row.source.bookSourceGroup ?? '';
-    const enabledState = row.source.enabled ? '已启用' : '已禁用';
-    const discoveryState = row.hasExplore ? (row.exploreEnabled ? '已启用发现' : '已禁用发现') : '';
+    const enabledState = row.source.enabled ? '已启用' : Strings.get('disabled');
+    const discoveryState = row.hasExplore ? (row.exploreEnabled ? '已启用发现' : Strings.get('disabled_explore')) : '';
     const reorderHint = this.canReorder() ? '长按并拖动可排序' : '';
     // 上游 :625-633 的 listOfNotNull 顺序里 checkMessage 在 discoveryState 之后、reorderHint 之前。
     return [name, domain, group, enabledState, discoveryState, row.checkMessage, reorderHint]
@@ -1446,7 +1447,7 @@ export struct BookSourceManagePage {
             if (row.hasExplore) {
               Row().width(8).height(8).borderRadius(4)
                 .backgroundColor(row.exploreEnabled ? $r('app.color.md_green_500') : $r('app.color.md_red_400'))
-                .accessibilityText(row.exploreEnabled ? '已启用发现' : '已禁用发现')
+                .accessibilityText(row.exploreEnabled ? '已启用发现' : Strings.get('disabled_explore'))
             }
             Column() {
               if ((row.source.bookSourceGroup ?? '').length > 0) {
@@ -1473,7 +1474,7 @@ export struct BookSourceManagePage {
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorTextTertiary })
         }.width(40).height(40)
-          .accessibilityText('编辑')
+          .accessibilityText(Strings.get('edit'))
           .onClick(() => this.onSourceRowAction('edit', row))
         AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
           .onClick(() => { this.menuRowUrl = row.source.bookSourceUrl; })
@@ -1537,20 +1538,20 @@ export struct BookSourceManagePage {
     const items: UiMenuItem[] = [];
     // 上游 :865-872：仅 canMoveToEdge（本地等价 canReorder，多选/分组/非手动时隐藏）。
     if (this.canReorder()) {
-      items.push({ key: 'top', title: '置顶' });
-      items.push({ key: 'bottom', title: '置底' });
+      items.push({ key: 'top', title: Strings.get('to_top') });
+      items.push({ key: 'bottom', title: Strings.get('to_bottom') });
     }
     // 上游 :873-877：仅 hasLoginUrl。
     if (row.hasLogin) {
-      items.push({ key: 'login', title: '登录' });
+      items.push({ key: 'login', title: Strings.get('login') });
     }
     // 上游 :878-886：搜索、调试、删除常显。
     items.push({ key: 'search', title: '搜索' });
-    items.push({ key: 'debug', title: '调试' });
+    items.push({ key: 'debug', title: Strings.get('debug') });
     items.push({ key: 'delete', title: '删除' });
     // 上游 :887-896：仅 hasExploreUrl，文案随 enabledExplore 切换。
     if (row.hasExplore) {
-      items.push({ key: 'explore', title: row.exploreEnabled ? '禁用发现' : '启用发现' });
+      items.push({ key: 'explore', title: row.exploreEnabled ? '禁用发现' : Strings.get('enable_explore') });
     }
     return items;
   }
@@ -1575,16 +1576,16 @@ export struct BookSourceManagePage {
   /** 批量动作 11 项，顺序照上游 BookSourceScreen.kt:455-523 的 selectionSecondaryActions。 */
   private batchMenuItems(): UiMenuItem[] {
     return [
-      { key: 'enable', title: '启用所选' },
-      { key: 'disable', title: '禁用所选' },
-      { key: 'explore_on', title: '启用发现' },
-      { key: 'explore_off', title: '禁用发现' },
-      { key: 'group_add', title: '添加分组' },
-      { key: 'group_remove', title: '移除分组' },
-      { key: 'top', title: '置顶所选' },
-      { key: 'bottom', title: '置底所选' },
-      { key: 'interval', title: '选中所选区间' },
-      { key: 'check', title: '校验书源' },
+      { key: 'enable', title: Strings.get('enable_selection') },
+      { key: 'disable', title: Strings.get('disable_selection') },
+      { key: 'explore_on', title: Strings.get('enable_explore') },
+      { key: 'explore_off', title: Strings.get('disable_explore') },
+      { key: 'group_add', title: Strings.get('add_group') },
+      { key: 'group_remove', title: Strings.get('remove_group') },
+      { key: 'top', title: Strings.get('selection_to_top') },
+      { key: 'bottom', title: Strings.get('selection_to_bottom') },
+      { key: 'interval', title: Strings.get('check_selected_interval') },
+      { key: 'check', title: Strings.get('check_book_source') },
       { key: 'export', title: '导出' }
     ];
   }
@@ -1607,7 +1608,7 @@ export struct BookSourceManagePage {
     // ArkUI 的 showAlertDialog 带不了输入框（ThemeManagePage.ets:105 既有结论），
     // 所以仍用 openCustomDialog 承载，但把容器/标题/按钮重排成 M3 Dialog 形态。
     Column() {
-      Text('自定义源分组')
+      Text(Strings.get('diy_source_group'))
         .fontSize(HEADLINE_SMALL).fontColor(this.themeColorTextPrimary)
         .width('100%')
       // M3 AlertDialog 的 content 区：verticalScroll + 与标题的间距。
@@ -1625,7 +1626,7 @@ export struct BookSourceManagePage {
         .borderRadius(4)
         // SwitchSettingItem(add_group)：标题左、开关右。
         Row() {
-          Text('添加分组').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          Text(Strings.get('add_group')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
           UiSwitchControl({
             checked: this.promptAddGroup,
             scaleValue: 0.8,
@@ -1649,7 +1650,7 @@ export struct BookSourceManagePage {
           .borderRadius(20)
           .onClick(() => { this.closePromptDialog(); })
         // PrimaryButton = filled Button（primary 底 + onPrimary 文字）。
-        Button('确定')
+        Button(Strings.get('dialog_confirm'))
           .type(ButtonType.Normal)
           .layoutWeight(1)
           .height(40)
@@ -1710,9 +1711,9 @@ export struct BookSourceManagePage {
       Text(`解析到 ${this.pendingImportRules.length} 条书源，选择保留项后导入。`)
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 10 })
       Column() {
-        this.ImportToggleRow('保留原名', this.keepName, (v: boolean) => { this.keepName = v; })
-        this.ImportToggleRow('保留分组', this.keepGroup, (v: boolean) => { this.keepGroup = v; })
-        this.ImportToggleRow('保留启用状态', this.keepEnabled, (v: boolean) => { this.keepEnabled = v; })
+        this.ImportToggleRow(Strings.get('keep_original_name'), this.keepName, (v: boolean) => { this.keepName = v; })
+        this.ImportToggleRow(Strings.get('keep_group'), this.keepGroup, (v: boolean) => { this.keepGroup = v; })
+        this.ImportToggleRow(Strings.get('keep_enable'), this.keepEnabled, (v: boolean) => { this.keepEnabled = v; })
       }.width('100%').margin({ top: 12 })
       Row() {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
@@ -1751,7 +1752,7 @@ export struct BookSourceManagePage {
         // AppTextField(label = "请输入 URL 或 JSON", maxLines = 5, backgroundColor = onSheetContent)
         // M3 OutlinedTextField 形态：描边 + 圆角 4 + 标签浮动在框内左上。
         Column() {
-          TextArea({ placeholder: '请输入 URL 或 JSON', text: this.importOnlineUrl })
+          TextArea({ placeholder: Strings.get('input_url_or_json_hint'), text: this.importOnlineUrl })
             .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .backgroundColor(Color.Transparent)
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -1779,7 +1780,7 @@ export struct BookSourceManagePage {
           .borderRadius(20)
           .onClick(() => { this.closeOnlineImportDialog(); })
         // PrimaryButton = filled Button（primary 底 + onPrimary 文字）。
-        Button('确定')
+        Button(Strings.get('dialog_confirm'))
           .type(ButtonType.Normal)
           .layoutWeight(1)
           .height(40)
@@ -1863,7 +1864,7 @@ export struct BookSourceManagePage {
       // 上游 SearchBar.kt:132-155：圆角 32 的 Surface + 前置搜索图标 + placeholder「搜索…」。
       Row() {
         AppGlyph({ name: 'search', glyphSize: 18, tint: this.themeColorTextTertiary }).margin({ right: 9 })
-        TextInput({ placeholder: '搜索…', text: this.groupFilterQuery })
+        TextInput({ placeholder: Strings.get('search_placeholder'), text: this.groupFilterQuery })
           .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
           .backgroundColor(Color.Transparent).layoutWeight(1)
           .onChange((value: string) => this.groupFilterQuery = value)
@@ -1873,9 +1874,9 @@ export struct BookSourceManagePage {
         Column() {
           if (this.defaultFilterOptions().length > 0) {
             // 上游 GroupFilterSectionTitle(:988-998)：labelMedium / onSurfaceVariant / padding 水平4 垂直6。
-            Text('默认分组').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
+            Text(Strings.get('book_source_default_groups')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
               .width('100%').padding({ left: 4, right: 4, top: 6, bottom: 6 })
-              .accessibilityText('默认分组')
+              .accessibilityText(Strings.get('book_source_default_groups'))
             Grid() {
               ForEach(this.defaultFilterOptions(), (option: string) => {
                 GridItem() { this.GroupFilterItemView(option) }
@@ -1884,9 +1885,9 @@ export struct BookSourceManagePage {
             .columnsTemplate('1fr 1fr').columnsGap(8).rowsGap(6).width('100%')
           }
           if (this.otherFilterOptions().length > 0) {
-            Text('其他分组').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
+            Text(Strings.get('book_source_other_groups')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
               .width('100%').padding({ left: 4, right: 4, top: 6, bottom: 6 })
-              .accessibilityText('其他分组')
+              .accessibilityText(Strings.get('book_source_other_groups'))
             Grid() {
               ForEach(this.otherFilterOptions(), (option: string) => {
                 GridItem() { this.GroupFilterItemView(option) }
@@ -1941,7 +1942,7 @@ export struct BookSourceManagePage {
 
   /** 上游 :923-931 defaultOptions 的七项固定筛选。 */
   private defaultFilterOptions(): string[] {
-    const all: string[] = ['全部', '启用', '禁用', '需要登录', '未分组', '发现已启用', '发现未启用'];
+    const all: string[] = ['全部', '启用', '禁用', Strings.get('need_login'), '未分组', '发现已启用', '发现未启用'];
     const query = this.groupFilterQuery.trim().toLowerCase();
     if (query.length === 0) { return all; }
     return all.filter((option: string) => option.toLowerCase().includes(query));
@@ -1974,7 +1975,7 @@ export struct BookSourceManagePage {
           // 上游 :73-82 选择态标题换成 list_selected_count「已选择 %1$d/%2$d」。
           Text(this.selectionMode
             ? `已选择 ${this.selectedUrls.size}/${this.allSources.length}`
-            : '书源')
+            : Strings.get('book_source'))
             .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
           if (!this.selectionMode) {
             Text(this.selectedGroup.length === 0 ? '全部' : this.selectedGroup)
@@ -2000,7 +2001,7 @@ export struct BookSourceManagePage {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
             AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
-            .accessibilityText('更多菜单')
+            .accessibilityText(Strings.get('more_menu'))
             .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
 .bindPopup(this.moreMenuVisible, {
   builder: this.MoreMenu,
@@ -2022,7 +2023,7 @@ export struct BookSourceManagePage {
       if (this.showSearch) {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextSecondary }).padding({ left: 12, right: 12 })
-          TextInput({ placeholder: '搜索书源', text: this.searchQuery })
+          TextInput({ placeholder: Strings.get('search_book_source'), text: this.searchQuery })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1).padding({ right: 12 })
             .id('my_book_source_search')
@@ -2079,7 +2080,7 @@ export struct BookSourceManagePage {
           Row() {
             AppFab({
               icon: 'add',
-              fabAccessibilityText: '添加',
+              fabAccessibilityText: Strings.get('add'),
               onFabClick: () => this.onOpenSourceEdit('')
             })
           }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16 })
@@ -2095,7 +2096,7 @@ export struct BookSourceManagePage {
             Stack({ alignContent: Alignment.Center }) {
               AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorTextPrimary })
             }.width(48).height(48).borderRadius(24)
-              .accessibilityText('全选')
+              .accessibilityText(Strings.get('select_all'))
               .onClick(() => this.selectAllSources())
             Stack({ alignContent: Alignment.Center }) {
               AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
@@ -2113,7 +2114,7 @@ export struct BookSourceManagePage {
             Stack({ alignContent: Alignment.Center }) {
               AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
             }.width(48).height(48).borderRadius(24)
-              .accessibilityText('更多菜单')
+              .accessibilityText(Strings.get('more_menu'))
               .onClick(() => { this.batchPanelVisible = true; })
               .bindPopup(this.batchPanelVisible, {
                 builder: this.BatchPanel,
@@ -2296,11 +2297,11 @@ export struct ReplaceRulesPage {
       { key: 'import', title: '导入' },
       { key: 'export', title: '导出' },
       { key: 'groups', title: '分组管理' },
-      { key: 'selection', title: '选择模式' },
-      { key: 'sort_asc', title: '旧的在前' },
-      { key: 'sort_desc', title: '新的在前' },
-      { key: 'sort_name_asc', title: '名称升序' },
-      { key: 'sort_name_desc', title: '名称降序' }
+      { key: 'selection', title: Strings.get('selection_mode') },
+      { key: 'sort_asc', title: Strings.get('sort_old_first') },
+      { key: 'sort_desc', title: Strings.get('sort_new_first') },
+      { key: 'sort_name_asc', title: Strings.get('sort_name_asc') },
+      { key: 'sort_name_desc', title: Strings.get('sort_name_desc') }
     ];
   }
 
@@ -2341,8 +2342,8 @@ export struct ReplaceRulesPage {
 
   private replaceRowItems(_rule: ReplaceRule): UiMenuItem[] {
     return [
-      { key: 'top', title: '置顶' },
-      { key: 'bottom', title: '置底' },
+      { key: 'top', title: Strings.get('to_top') },
+      { key: 'bottom', title: Strings.get('to_bottom') },
       { key: 'delete', title: '删除' }
     ];
   }
@@ -2601,7 +2602,7 @@ export struct ReplaceRulesPage {
         }.width(40).height(40)
           .onClick(() => { this.replaceRuleMenuVisible = !this.replaceRuleMenuVisible; })
           // 上游取 DynamicTopAppBar.kt:113 more_menu
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
 .bindPopup(this.replaceRuleMenuVisible, {
   builder: this.ReplaceRuleMenu,
   placement: Placement.BottomRight,
@@ -2703,7 +2704,7 @@ export struct ReplaceRulesPage {
           Text(this.selectedRuleIds.length === 0 ? '取消' : `已选择 ${this.selectedRuleIds.length} 项`)
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
             .onClick(() => this.exitSelection())
-          Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
+          Text(Strings.get('select_all')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
             .onClick(() => this.selectAllVisible())
           Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
             .onClick(() => this.invertSelection())
@@ -2715,10 +2716,10 @@ export struct ReplaceRulesPage {
           Text('停用').fontSize(TITLE_SMALL).margin({ left: 18 })
             .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.submitBatchEnabled(false))
-          Text('置顶').fontSize(TITLE_SMALL).margin({ left: 18 })
+          Text(Strings.get('to_top')).fontSize(TITLE_SMALL).margin({ left: 18 })
             .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.submitBatchMove(true))
-          Text('置底').fontSize(TITLE_SMALL).margin({ left: 18 })
+          Text(Strings.get('to_bottom')).fontSize(TITLE_SMALL).margin({ left: 18 })
             .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.submitBatchMove(false))
           Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
@@ -2736,7 +2737,7 @@ export struct ReplaceRulesPage {
         .visibility(this.selectionMode ? Visibility.None : Visibility.Visible)
         .onClick(() => this.onOpenEditor())
         // 上游取 RuleListScaffold.kt 默认 FAB add
-        .accessibilityText('添加')
+        .accessibilityText(Strings.get('add'))
         .margin({ right: 16, bottom: 16 }).alignSelf(ItemAlign.End)
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
       .bindSheet(this.ruleActionSheet.length > 0, this.RuleActionSheet(), {
@@ -2877,8 +2878,8 @@ export struct ReplaceRuleEditPage {
 
   private replaceEditActionItems(): UiMenuItem[] {
     return [
-      { key: 'copy', title: '拷贝规则' },
-      { key: 'paste', title: '粘贴规则' },
+      { key: 'copy', title: Strings.get('copy_rule') },
+      { key: 'paste', title: Strings.get('paste_rule') },
       { key: 'test', title: '测试规则' }
     ];
   }
@@ -2991,7 +2992,7 @@ export struct ReplaceRuleEditPage {
     try {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.clipboardJson());
       await pasteboard.getSystemPasteboard().setData(data);
-      this.onUnavailableAction('规则已复制到剪贴板');
+      this.onUnavailableAction(Strings.get('rule_copied_to_clipboard'));
     } catch (_error) {
       this.onUnavailableAction('复制规则失败');
     }
@@ -3042,18 +3043,18 @@ export struct ReplaceRuleEditPage {
 
   private saveRule(): void {
     if (this.pattern.trim().length === 0) {
-      this.onUnavailableAction('替换规则为空或者不满足正则表达式要求');
+      this.onUnavailableAction(Strings.get('replace_rule_invalid'));
       return;
     }
     if (this.isRegex) {
       try {
         new RegExp(this.pattern);
         if (this.pattern.endsWith('|') && !this.pattern.endsWith('\\|')) {
-          this.onUnavailableAction('替换规则为空或者不满足正则表达式要求');
+          this.onUnavailableAction(Strings.get('replace_rule_invalid'));
           return;
         }
       } catch (_error) {
-        this.onUnavailableAction('替换规则为空或者不满足正则表达式要求');
+        this.onUnavailableAction(Strings.get('replace_rule_invalid'));
         return;
       }
     }
@@ -3138,7 +3139,7 @@ export struct ReplaceRuleEditPage {
         }.width(40).height(40)
           .onClick(() => { this.ruleActionsMenuVisible = !this.ruleActionsMenuVisible; })
           // 上游取 ReplaceEditScreen.kt:165 more_actions
-          .accessibilityText('更多操作')
+          .accessibilityText(Strings.get('more_actions'))
 .bindPopup(this.ruleActionsMenuVisible, {
   builder: this.RuleActionsMenu,
   placement: Placement.BottomRight,
@@ -3150,11 +3151,11 @@ export struct ReplaceRuleEditPage {
 })
       }.width('100%').height(40).padding({ left: 11, right: 12 })
         .margin({ top: this.appTopInset - 8 })
-      Text(this.editingId > 0 ? '编辑替换' : '新建替换').fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
+      Text(this.editingId > 0 ? '编辑替换' : Strings.get('add_replace_rule')).fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 14, right: 0, top: 12, bottom: 0 })
       Scroll() {
         Column() {
-          this.RuleField('规则名称', this.name, 'name', '')
+          this.RuleField(Strings.get('rule_name'), this.name, 'name', '')
           Row() {
             Column() {
               Row() {
@@ -3187,21 +3188,21 @@ export struct ReplaceRuleEditPage {
             .accessibilityText('分组管理')
           }.width('100%')
           Blank().height(12)
-          this.RuleField('匹配规则', this.pattern, 'pattern', '输入正则表达式或关键字')
-          this.RuleField('替换为', this.replacement, 'replacement', '输入替换内容或捕获组')
+          this.RuleField('匹配规则', this.pattern, 'pattern', Strings.get('input_regex_or_keyword'))
+          this.RuleField('替换为', this.replacement, 'replacement', Strings.get('input_replacement_or_group'))
           Row() {
             ReplaceScopeChip({ label: '标题', selected: this.scopeTitle,
               onSelect: () => this.scopeTitle = !this.scopeTitle })
             ReplaceScopeChip({ label: '内容', selected: this.scopeContent,
               onSelect: () => this.scopeContent = !this.scopeContent })
             Blank().layoutWeight(1)
-            ReplaceScopeChip({ label: '正则', selected: this.isRegex,
+            ReplaceScopeChip({ label: Strings.get('regex'), selected: this.isRegex,
               onSelect: () => this.isRegex = !this.isRegex })
           }.width('100%').margin({ top: 12, bottom: 15 })
-          this.RuleField('特定范围', this.scope, 'scope', '指定规则适用的范围')
-          this.RuleField('排除范围', this.excludeScope, 'excludeScope', '指定规则不适用的范围')
+          this.RuleField(Strings.get('specific_scope'), this.scope, 'scope', Strings.get('scope_hint'))
+          this.RuleField(Strings.get('exclude_scope'), this.excludeScope, 'excludeScope', Strings.get('exclude_scope_hint'))
           Column() {
-            Text('超时 (ms)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').width('100%').textAlign(TextAlign.Start)
+            Text(Strings.get('timeout_ms')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').width('100%').textAlign(TextAlign.Start)
             TextInput({ text: this.timeout, placeholder: '3000' })
               .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).backgroundColor(Color.Transparent)
               .height(30).padding({ left: 0, right: 0 }).width('100%')
@@ -3346,7 +3347,7 @@ export struct ReplaceRuleGroupSheet {
                       this.groupInput = group;
                     }
                   })
-                  .accessibilityText('编辑')
+                  .accessibilityText(Strings.get('edit'))
                 AppGlyph({ name: 'delete', glyphSize: 18, tint: '#D99AA5' })
                   .onClick(() => this.removeGroup(group))
                   .accessibilityText('删除')
@@ -3560,11 +3561,11 @@ export struct TxtTocRulesPage {
 
   private tocImportItems(): UiMenuItem[] {
     return [
-      { key: 'sort', title: '排序' },
-      { key: 'selection', title: '选择模式' },
+      { key: 'sort', title: Strings.get('sort') },
+      { key: 'selection', title: Strings.get('selection_mode') },
       { key: 'import', title: '导入' },
       { key: 'export', title: '导出' },
-      { key: 'import_builtin', title: '导入内置规则' }
+      { key: 'import_builtin', title: Strings.get('import_built_in_rules') }
     ];
   }
 
@@ -3599,7 +3600,7 @@ export struct TxtTocRulesPage {
   private tocEditMoreItems(): UiMenuItem[] {
     return [
       { key: 'copy', title: '复制规则' },
-      { key: 'paste', title: '粘贴规则' }
+      { key: 'paste', title: Strings.get('paste_rule') }
     ];
   }
 
@@ -3668,7 +3669,7 @@ export struct TxtTocRulesPage {
     try {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, JSON.stringify(rule));
       await pasteboard.getSystemPasteboard().setData(data);
-      this.onUnavailableAction('规则已复制到剪贴板');
+      this.onUnavailableAction(Strings.get('rule_copied_to_clipboard'));
     } catch (_error) {
       this.onUnavailableAction('复制规则失败');
     }
@@ -3844,7 +3845,7 @@ export struct TxtTocRulesPage {
         Text(this.editingExisting ? '编辑目录规则' : 'TXT 目录规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
           .onClick(() => { this.editMoreMenuVisible = !this.editMoreMenuVisible; })
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
 .bindPopup(this.editMoreMenuVisible, {
   builder: this.EditMoreMenu,
   placement: Placement.BottomRight,
@@ -3862,18 +3863,18 @@ export struct TxtTocRulesPage {
             .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).padding(12).width('100%')
             .onChange((value: string) => { this.ruleName = value; this.clearRuleTest(); })
-          Text('章节正则').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
-          TextInput({ placeholder: '章节正则', text: this.chapterRegex })
+          Text(Strings.get('chapter_rule')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
+          TextInput({ placeholder: Strings.get('chapter_rule'), text: this.chapterRegex })
             .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).padding(12).width('100%')
             .onChange((value: string) => { this.chapterRegex = value; this.clearRuleTest(); })
-          Text('示例').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
-          TextArea({ placeholder: '示例', text: this.exampleText })
+          Text(Strings.get('example')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
+          TextArea({ placeholder: Strings.get('example'), text: this.exampleText })
             .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).height(96).padding(12).width('100%')
             .onChange((value: string) => { this.exampleText = value; this.clearRuleTest(); })
-          Text('分卷正则').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
-          TextInput({ placeholder: '分卷正则', text: this.volumeRegex })
+          Text(Strings.get('volume_rule')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
+          TextInput({ placeholder: Strings.get('volume_rule'), text: this.volumeRegex })
             .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).padding(12).width('100%')
             .onChange((value: string) => { this.volumeRegex = value; this.clearRuleTest(); })
@@ -4045,7 +4046,7 @@ export struct TxtTocRulesPage {
     Column() {
       Row() {
         Text(this.importSelectedCount() > 0
-          ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : '导入 TXT 目录规则')
+          ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : Strings.get('import_txt_toc_rule'))
           .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.importSelectedCount() > 0 ? this.themeColorAccent : this.themeColorTextTertiary })
           .onClick(() => {
@@ -4056,7 +4057,7 @@ export struct TxtTocRulesPage {
           .accessibilityText('导入')
       }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
       Row() {
-        Text(this.importAllSelected() ? '全不选' : '全选')
+        Text(this.importAllSelected() ? '全不选' : Strings.get('select_all'))
           .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
           .onClick(() => this.dispatch(txtTocRuleIntentToggleImportAll(!this.importAllSelected())))
         Text('取消').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
@@ -4104,11 +4105,11 @@ export struct TxtTocRulesPage {
         Image($r('app.media.reader_reorder_up')).width(18).height(18).fillColor(this.themeColorAccent)
           .margin({ right: 12 }).onClick(() => this.moveByOffset(entry.id, -1))
           // 上游取 strings.xml:2760 a11y_move_up
-          .accessibilityText('上移')
+          .accessibilityText(Strings.get('a11y_move_up'))
         Image($r('app.media.reader_reorder_down')).width(18).height(18).fillColor(this.themeColorAccent)
           .onClick(() => this.moveByOffset(entry.id, 1))
           // 上游取 strings.xml:2761 a11y_move_down
-          .accessibilityText('下移')
+          .accessibilityText(Strings.get('a11y_move_down'))
       } else if (!this.selectionMode()) {
         // 开关、编辑与更多图标并排；key 里带上 enabled，避免 ArkUI 复用节点导致开关不刷新。
         UiSwitchControl({
@@ -4158,8 +4159,8 @@ export struct TxtTocRulesPage {
 
   private ruleListMenuItems(): UiMenuItem[] {
     return [
-      { key: 'top', title: '置顶' },
-      { key: 'bottom', title: '置底' },
+      { key: 'top', title: Strings.get('to_top') },
+      { key: 'bottom', title: Strings.get('to_bottom') },
       { key: 'delete', title: '删除' }
     ];
   }
@@ -4294,7 +4295,7 @@ export struct TxtTocRulesPage {
           .accessibilityText('搜索')
         AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 8 })
           .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
 .bindPopup(this.importMenuVisible, {
   builder: this.ImportMenu,
   placement: Placement.BottomRight,
@@ -4313,7 +4314,7 @@ export struct TxtTocRulesPage {
       if (this.searchActive()) {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索 TXT 目录规则', text: this.uiState.searchKey })
+          TextInput({ placeholder: Strings.get('search_txt_toc_rule'), text: this.uiState.searchKey })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1)
             .id('my_txt_toc_search')
@@ -4328,7 +4329,7 @@ export struct TxtTocRulesPage {
           Text(this.uiState.selectedIds.length === 0 ? '取消' : `已选择 ${this.uiState.selectedIds.length} 项`)
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
             .onClick(() => this.dispatch(txtTocRuleIntentClearSelection()))
-          Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
+          Text(Strings.get('select_all')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
             .onClick(() => this.dispatch(txtTocRuleIntentSelectAll()))
           Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
             .onClick(() => this.dispatch(txtTocRuleIntentInvertSelection()))
@@ -4366,7 +4367,7 @@ export struct TxtTocRulesPage {
         }.width(56).height(56).backgroundColor(this.themeColorAccent).borderRadius(28)
           .onClick(() => this.openCreator())
           // 上游取 RuleListScaffold.kt 默认 FAB add
-          .accessibilityText('添加')
+          .accessibilityText(Strings.get('add'))
       }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
 
       // ArkUI 一个组件只能绑定一个半模态：同一组件上后挂的 bindSheet 会覆盖前一个、两个都弹不出来
@@ -4714,15 +4715,15 @@ export struct DictionaryRulesPage {
   private importSourceSheet() {
     Column() {
       Row() {
-        Text('导入字典规则').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+        Text(Strings.get('import_dict_rule')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.sourceOption('uploadFile', '系统文件选择器', (): void => {
+        this.sourceOption('uploadFile', Strings.get('sys_file_picker'), (): void => {
           this.sheetMode = '';
           void this.pickImportFile();
         })
-        this.sourceOption('profileNoteAdd', '输入URL', (): void => {
+        this.sourceOption('profileNoteAdd', Strings.get('manual_input'), (): void => {
           this.sheetMode = 'urlInput';
           this.draftImportUrl = '';
         })
@@ -4743,11 +4744,11 @@ export struct DictionaryRulesPage {
           .fontColor(this.themeColorTextPrimary)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.sourceOption('folderOpen', '系统文件夹选择器', (): void => {
+        this.sourceOption('folderOpen', Strings.get('sys_folder_picker'), (): void => {
           this.sheetMode = '';
           void this.pickExportFile();
         })
-        this.sourceOption('cloudUpload', '上传 URL', (): void => {
+        this.sourceOption('cloudUpload', Strings.get('upload_url'), (): void => {
           this.sheetMode = '';
           this.dispatch(dictRuleIntentUploadSelection());
         })
@@ -4775,7 +4776,7 @@ export struct DictionaryRulesPage {
       Text('网络导入').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
-      TextArea({ placeholder: '请输入 URL 或 JSON', text: this.draftImportUrl })
+      TextArea({ placeholder: Strings.get('input_url_or_json_hint'), text: this.draftImportUrl })
         .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
         .placeholderColor(this.themeColorTextTertiary)
         .backgroundColor('#24252C').borderRadius(12).height(120).padding(12)
@@ -4825,8 +4826,8 @@ export struct DictionaryRulesPage {
   /** 上游 `RuleEditSheet.kt:161-186` 的右上角菜单两项：`copy_rule` / `paste_rule`。 */
   private dictEditorMenuItems(): UiMenuItem[] {
     return [
-      { key: 'copy', title: '拷贝规则' },
-      { key: 'paste', title: '粘贴规则' }
+      { key: 'copy', title: Strings.get('copy_rule') },
+      { key: 'paste', title: Strings.get('paste_rule') }
     ];
   }
 
@@ -4857,7 +4858,7 @@ export struct DictionaryRulesPage {
   private copyDraftRule(): void {
     // 上游 `onCopy(getCurrentEntity())` → `CopyRule` → `GSON.toJson(rule)`，整条规则原样序列化。
     this.dispatch(dictRuleIntentCopyRule(this.buildDraftRule()));
-    this.onUnavailableAction('规则已复制到剪贴板');
+    this.onUnavailableAction(Strings.get('rule_copied_to_clipboard'));
   }
 
   /**
@@ -4936,7 +4937,7 @@ export struct DictionaryRulesPage {
     Column() {
       Row() {
         // 上游 `RuleEditSheet(title = dict_rule)`：标题固定「字典规则」，不随新建/编辑变化。
-        Text('字典规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+        Text(Strings.get('dict_rule')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
         // 上游 `startAction = MediumTonalButton(Close)`。
         Stack({ alignContent: Alignment.Center }) {
@@ -4948,7 +4949,7 @@ export struct DictionaryRulesPage {
           AppGlyph({ name: 'more', glyphSize: 19, tint: this.themeColorTextSecondary })
         }.width(40).height(40)
           .onClick(() => { this.ruleEditorMenuVisible = !this.ruleEditorMenuVisible; })
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
           .bindPopup(this.ruleEditorMenuVisible, {
             builder: this.RuleEditorMenu,
             placement: Placement.BottomRight,
@@ -4966,12 +4967,12 @@ export struct DictionaryRulesPage {
             .height(54).backgroundColor('#24252C').borderRadius(8)
             .padding({ left: 14, right: 14 }).width('100%')
             .onChange((value: string) => this.draftName = value)
-          Text('Url规则 (urlRule)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3, top: 8 })
+          Text(Strings.get('url_rule')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3, top: 8 })
           TextArea({ placeholder: '', text: this.draftUrlRule }).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .height(120).backgroundColor('#24252C').borderRadius(8)
             .padding({ left: 14, right: 14, top: 14 }).width('100%')
             .onChange((value: string) => this.draftUrlRule = value)
-          Text('显示规则 (showRule)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3, top: 8 })
+          Text(Strings.get('show_rule')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3, top: 8 })
           TextArea({ placeholder: '', text: this.draftShowRule }).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .height(120).backgroundColor('#24252C').borderRadius(8)
             .padding({ left: 14, right: 14, top: 14 }).width('100%')
@@ -5029,7 +5030,7 @@ export struct DictionaryRulesPage {
       Text('删除').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
       // 上游 `AppAlertDialog(title = delete, text = sure_del, confirmText = ok, dismissText = cancel)`。
-      Text('是否确认删除?')
+      Text(Strings.get('sure_del'))
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
         .width('100%').padding({ left: 18, right: 18, bottom: 20 })
       Row() {
@@ -5125,7 +5126,7 @@ export struct DictionaryRulesPage {
         Text(this.importEditingIndex >= 0
           ? this.importItemTitle(this.importEditingIndex)
           : (this.importSelectedCount() > 0
-            ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : '导入字典规则'))
+            ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : Strings.get('import_dict_rule')))
           .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.importEditingIndex >= 0) {
@@ -5145,7 +5146,7 @@ export struct DictionaryRulesPage {
       }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
       if (this.importEditingIndex < 0) {
         Row() {
-          Text(this.importAllSelected() ? '全不选' : '全选')
+          Text(this.importAllSelected() ? '全不选' : Strings.get('select_all'))
             .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
             .onClick(() => this.dispatch(dictRuleIntentToggleImportAll(!this.importAllSelected())))
           Text('取消').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
@@ -5228,7 +5229,7 @@ export struct DictionaryRulesPage {
   /** 导入预览标题：上游 `itemTitle = { it.name }`。 */
   private importItemTitle(index: number): string {
     if (index < 0 || index >= this.importState.items.length) {
-      return '导入字典规则';
+      return Strings.get('import_dict_rule');
     }
     return this.importState.items[index].data.name;
   }
@@ -5272,13 +5273,13 @@ export struct DictionaryRulesPage {
   /** 上游 `ImportStatus` 四态文案（`ImportComponents.kt:361-367`）。 */
   private importStatusLabel(status: ImportStatus): string {
     if (status === ImportStatus.New) {
-      return '新增';
+      return Strings.get('import_status_new');
     }
     if (status === ImportStatus.Update) {
       return '更新';
     }
     if (status === ImportStatus.Existing) {
-      return '已有';
+      return Strings.get('import_status_existing');
     }
     return '错误';
   }
@@ -5439,7 +5440,7 @@ export struct DictionaryRulesPage {
         }.width(40).height(40)
           .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
           // 上游取 DynamicTopAppBar.kt:113 more_menu
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
           .bindPopup(this.importMenuVisible, {
             builder: this.ImportMenu,
             placement: Placement.BottomRight,
@@ -5451,14 +5452,14 @@ export struct DictionaryRulesPage {
           })
       }.width('100%').height(40).padding({ left: 11, right: 12 }).margin({ top: this.appTopInset - 8 })
 
-      Text(this.selectionMode() ? `已选择 ${this.uiState.selectedIds.length} 项` : '字典规则')
+      Text(this.selectionMode() ? `已选择 ${this.uiState.selectedIds.length} 项` : Strings.get('dict_rule'))
         .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 12, right: 18, top: 12 })
 
       if (this.searchActive()) {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索字典规则', text: this.uiState.searchKey })
+          TextInput({ placeholder: Strings.get('search_dict_rule'), text: this.uiState.searchKey })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1)
             .id('my_dictionary_rule_search')
@@ -5473,7 +5474,7 @@ export struct DictionaryRulesPage {
           Text(`已选择 ${this.uiState.selectedIds.length} 项`)
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
             .onClick(() => this.dispatch(dictRuleIntentClearSelection()))
-          Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
+          Text(Strings.get('select_all')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
             .onClick(() => this.dispatch(dictRuleIntentSelectAll()))
           Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
             .onClick(() => this.dispatch(dictRuleIntentInvertSelection()))
@@ -5483,7 +5484,7 @@ export struct DictionaryRulesPage {
           Text('启用').fontSize(TITLE_SMALL)
             .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.dispatch(dictRuleIntentEnableSelection()))
-          Text('禁用所选').fontSize(TITLE_SMALL).margin({ left: 18 })
+          Text(Strings.get('disable_selection')).fontSize(TITLE_SMALL).margin({ left: 18 })
             .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.dispatch(dictRuleIntentDisableSelection()))
           Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
@@ -5516,7 +5517,7 @@ export struct DictionaryRulesPage {
           }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
             .onClick(() => this.openCreator())
             // 上游取 RuleListScaffold.kt 默认 FAB add
-            .accessibilityText('添加')
+            .accessibilityText(Strings.get('add'))
         }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
       }
 
@@ -5899,15 +5900,15 @@ export struct HighlightTagRulesPage {
   private importSourceSheet() {
     Column() {
       Row() {
-        Text('导入标签规则').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+        Text(Strings.get('import_highlight_tag_rule')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.sourceOption('uploadFile', '系统文件选择器', (): void => {
+        this.sourceOption('uploadFile', Strings.get('sys_file_picker'), (): void => {
           this.sheetMode = '';
           void this.pickImportFile();
         })
-        this.sourceOption('profileNoteAdd', '输入URL', (): void => {
+        this.sourceOption('profileNoteAdd', Strings.get('manual_input'), (): void => {
           this.sheetMode = 'urlInput';
           this.draftImportUrl = '';
         })
@@ -5928,11 +5929,11 @@ export struct HighlightTagRulesPage {
           .fontColor(this.themeColorTextPrimary)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.sourceOption('folderOpen', '系统文件夹选择器', (): void => {
+        this.sourceOption('folderOpen', Strings.get('sys_folder_picker'), (): void => {
           this.sheetMode = '';
           void this.pickExportFile();
         })
-        this.sourceOption('cloudUpload', '上传 URL', (): void => {
+        this.sourceOption('cloudUpload', Strings.get('upload_url'), (): void => {
           this.sheetMode = '';
           this.dispatch(highlightTagRuleIntentUploadSelection());
         })
@@ -5960,7 +5961,7 @@ export struct HighlightTagRulesPage {
       Text('网络导入').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
-      TextArea({ placeholder: '请输入 URL 或 JSON', text: this.draftImportUrl })
+      TextArea({ placeholder: Strings.get('input_url_or_json_hint'), text: this.draftImportUrl })
         .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
         .placeholderColor(this.themeColorTextTertiary)
         .backgroundColor('#24252C').borderRadius(12).height(120).padding(12)
@@ -6008,7 +6009,7 @@ export struct HighlightTagRulesPage {
   private tagEditorMenuItems(): UiMenuItem[] {
     return [
       { key: 'copy', title: '复制规则' },
-      { key: 'paste', title: '粘贴规则' }
+      { key: 'paste', title: Strings.get('paste_rule') }
     ];
   }
 
@@ -6034,7 +6035,7 @@ export struct HighlightTagRulesPage {
   private copyTagRule(): void {
     // 上游 `onCopy(getCurrentRule())` → `CopyRule` → `GSON.toJson(rule)`，整条规则原样序列化。
     this.dispatch(highlightTagRuleIntentCopyRule(this.buildDraftRule()));
-    this.onUnavailableAction('规则已复制到剪贴板');
+    this.onUnavailableAction(Strings.get('rule_copied_to_clipboard'));
   }
 
   /**
@@ -6127,7 +6128,7 @@ export struct HighlightTagRulesPage {
         .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
       Text(this.pendingDeleteIds.length > 1
         ? `确定删除选中的 ${this.pendingDeleteIds.length} 条标签规则？`
-        : '是否确认删除?')
+        : Strings.get('sure_del'))
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
         .width('100%').padding({ left: 18, right: 18, bottom: 20 })
       Row() {
@@ -6223,7 +6224,7 @@ export struct HighlightTagRulesPage {
         Text(this.importEditingIndex >= 0
           ? this.importItemTitle(this.importEditingIndex)
           : (this.importSelectedCount() > 0
-            ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : '导入标签规则'))
+            ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : Strings.get('import_highlight_tag_rule')))
           .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.importEditingIndex >= 0) {
@@ -6243,7 +6244,7 @@ export struct HighlightTagRulesPage {
       }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
       if (this.importEditingIndex < 0) {
         Row() {
-          Text(this.importAllSelected() ? '全不选' : '全选')
+          Text(this.importAllSelected() ? '全不选' : Strings.get('select_all'))
             .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
             .onClick(() => this.dispatch(highlightTagRuleIntentToggleImportAll(!this.importAllSelected())))
           Text('取消').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
@@ -6321,7 +6322,7 @@ export struct HighlightTagRulesPage {
   /** 导入项标题：上游 `itemTitle = { it.title.ifBlank { it.pattern } }`。 */
   private importItemTitle(index: number): string {
     if (index < 0 || index >= this.importState.items.length) {
-      return '导入标签规则';
+      return Strings.get('import_highlight_tag_rule');
     }
     const rule: HighlightTagRule = this.importState.items[index].data;
     return rule.title.trim().length > 0 ? rule.title : rule.pattern;
@@ -6330,13 +6331,13 @@ export struct HighlightTagRulesPage {
   /** 上游 `ImportStatus` 四态文案（`ImportComponents.kt:361-367`）。 */
   private importStatusLabel(status: ImportStatus): string {
     if (status === ImportStatus.New) {
-      return '新增';
+      return Strings.get('import_status_new');
     }
     if (status === ImportStatus.Update) {
       return '更新';
     }
     if (status === ImportStatus.Existing) {
-      return '已有';
+      return Strings.get('import_status_existing');
     }
     return '错误';
   }
@@ -6461,8 +6462,8 @@ export struct HighlightTagRulesPage {
 
   private ruleListMenuItems(): UiMenuItem[] {
     return [
-      { key: 'top', title: '置顶' },
-      { key: 'bottom', title: '置底' },
+      { key: 'top', title: Strings.get('to_top') },
+      { key: 'bottom', title: Strings.get('to_bottom') },
       { key: 'delete', title: '删除' }
     ];
   }
@@ -6576,7 +6577,7 @@ export struct HighlightTagRulesPage {
     Column() {
       Row() {
         // 上游取 HighlightTagRuleEditSheet.kt:76-80：isNew ? highlight_tag_add_rule : highlight_tag_edit_rule
-        Text(this.editingExisting ? '编辑规则' : '添加规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text(this.editingExisting ? '编辑规则' : Strings.get('highlight_tag_add_rule')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
         }.width(40).height(40).onClick(() => this.showRuleEditor = false)
@@ -6587,7 +6588,7 @@ export struct HighlightTagRulesPage {
                 }.width(40).height(40)
           .onClick(() => { this.tagEditorMenuVisible = !this.tagEditorMenuVisible; })
           // 上游取 HighlightTagRuleEditSheet.kt:93 more_menu
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
 .bindPopup(this.tagEditorMenuVisible, {
   builder: this.TagEditorMenu,
   placement: Placement.BottomRight,
@@ -6600,7 +6601,7 @@ export struct HighlightTagRulesPage {
       }.width('100%').padding({ left: 18, right: 12, top: 12, bottom: 10 })
       Scroll() {
         Column() {
-          Text('标题（可选）').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3 })
+          Text(Strings.get('highlight_tag_title_hint')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3 })
           TextInput({ placeholder: '', text: this.draftTitle }).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .height(54).backgroundColor('#24252C').borderRadius(8)
             .padding({ left: 14, right: 14 }).width('100%')
@@ -6664,7 +6665,7 @@ export struct HighlightTagRulesPage {
                 }.width(40).height(40)
           .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
           // 上游取 DynamicTopAppBar.kt:113 more_menu
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
 .bindPopup(this.importMenuVisible, {
   builder: this.ImportMenu,
   placement: Placement.BottomRight,
@@ -6676,14 +6677,14 @@ export struct HighlightTagRulesPage {
 })
       }.width('100%').height(40).padding({ left: 11, right: 12 }).margin({ top: this.appTopInset - 8 })
 
-      Text(this.selectionMode() ? `已选择 ${this.uiState.selectedIds.size} 项` : '标签规则')
+      Text(this.selectionMode() ? `已选择 ${this.uiState.selectedIds.size} 项` : Strings.get('highlight_tag_config'))
         .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 12, right: 18, top: 12 })
 
       if (this.searchActive()) {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索标签规则', text: this.uiState.searchKey })
+          TextInput({ placeholder: Strings.get('search_highlight_tag_rule'), text: this.uiState.searchKey })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1)
             .id('my_highlight_tag_search')
@@ -6698,7 +6699,7 @@ export struct HighlightTagRulesPage {
           Text(`已选择 ${this.uiState.selectedIds.size} 项`)
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
             .onClick(() => this.dispatch(highlightTagRuleIntentClearSelection()))
-          Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
+          Text(Strings.get('select_all')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
             .onClick(() => this.dispatch(highlightTagRuleIntentSelectAll()))
           Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
             .onClick(() => this.dispatch(highlightTagRuleIntentInvertSelection()))
@@ -6707,7 +6708,7 @@ export struct HighlightTagRulesPage {
           Text('启用').fontSize(TITLE_SMALL)
             .fontColor(this.uiState.selectedIds.size > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.dispatch(highlightTagRuleIntentEnableSelection()))
-          Text('禁用所选').fontSize(TITLE_SMALL).margin({ left: 18 })
+          Text(Strings.get('disable_selection')).fontSize(TITLE_SMALL).margin({ left: 18 })
             .fontColor(this.uiState.selectedIds.size > 0 ? this.themeColorAccent : '#5C5E68')
             .onClick(() => this.dispatch(highlightTagRuleIntentDisableSelection()))
           Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
@@ -6738,7 +6739,7 @@ export struct HighlightTagRulesPage {
         }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
           .onClick(() => this.openTagRuleEditor())
           // 上游取 RuleListScaffold.kt 默认 FAB add
-          .accessibilityText('添加')
+          .accessibilityText(Strings.get('add'))
       }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
 
       // ArkUI 一个组件只能绑定一个半模态：同一组件上后挂的 bindSheet 会覆盖前一个、两个都弹不出来
@@ -7152,7 +7153,7 @@ export struct AllBookmarksPage {
             Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
             AppGlyph({ name: 'swap', glyphSize: 20, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
-            .accessibilityText(this.sortDescending ? '降序' : '升序')
+            .accessibilityText(this.sortDescending ? '降序' : Strings.get('ascending_order'))
             .accessibilityDescription('切换书签与笔记的排列方向')
             .onClick(() => this.onToggleSortDescending())
           // 批5（:152）选择模式开关：进入后点击/长按都只切选中态，不再跳正文
@@ -7160,7 +7161,7 @@ export struct AllBookmarksPage {
             Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
             AppGlyph({ name: this.selectionMode ? 'profileClose' : 'list', glyphSize: 20, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
-            .accessibilityText(this.selectionMode ? '退出选择' : '选择')
+            .accessibilityText(this.selectionMode ? '退出选择' : Strings.get('cloud_tts_select'))
             .onClick(() => {
               if (this.selectionMode) {
                 this.exitSelectionMode();
@@ -7175,7 +7176,7 @@ export struct AllBookmarksPage {
           }.width(40).height(40)
             .onClick(() => { this.exportMenuVisible = !this.exportMenuVisible; })
             // 上游取 AllBookmarkScreen.kt:206-209 more_menu
-            .accessibilityText('更多菜单')
+            .accessibilityText(Strings.get('more_menu'))
 .bindPopup(this.exportMenuVisible, {
   builder: this.BookmarkExportMenu,
   placement: Placement.BottomRight,
@@ -7197,7 +7198,7 @@ export struct AllBookmarksPage {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
           TextInput({ placeholder: this.selectedBookKey.length === 0
-            ? '搜索笔记内容'
+            ? Strings.get('feature_bookmarks_search_notes')
             : `搜索当前${this.selectedTab === 0 ? '书签' : '笔记'}`, text: this.searchQuery })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1)
@@ -7254,7 +7255,7 @@ export struct AllBookmarksPage {
           this.BookmarkSelectionBar()
         }
       } else if (this.getVisibleBooks().length === 0) {
-        this.BookmarkEmptyMessage(this.searchQuery.length > 0 ? '没有找到相关笔记' : '暂无书签')
+        this.BookmarkEmptyMessage(this.searchQuery.length > 0 ? '没有找到相关笔记' : Strings.get('no_bookmark'))
       } else {
         Scroll() {
           Column() {
@@ -7311,7 +7312,7 @@ struct BookmarkOverviewCard {
         Text(`${this.book.bookmarkCount} 个书签 · ${this.book.noteCount} 个笔记`).fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
         // 上游 feature_bookmarks_match_hint：搜索命中笔记时用主色提示「包含匹配笔记，点击查看」
         if (this.matchedMarkingId.length > 0) {
-          Text('包含匹配笔记，点击查看').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).margin({ top: 2 })
+          Text(Strings.get('feature_bookmarks_match_hint')).fontSize(BODY_SMALL).fontColor(this.themeColorAccent).margin({ top: 2 })
         }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       // 上游 CoilBookCover width(52.dp)：封面占位与宽度与书架一致
@@ -7386,7 +7387,7 @@ struct BookmarkEntryCard {
         // 上游 marks_other_source：`bookUrl.isNotBlank() && bookUrl != book?.bookUrl`
         // 记录属于别的书源时标红提示，避免误以为当前书里找不到。
         if (this.entry.sourceUrl.length > 0 && this.entry.sourceUrl !== this.currentSourceUrl) {
-          Text('其他书源').fontSize(BODY_SMALL).fontColor('#E57373').margin({ left: 6 })
+          Text(Strings.get('marks_other_source')).fontSize(BODY_SMALL).fontColor('#E57373').margin({ left: 6 })
         }
       }.width('100%')
       if (this.entry.excerpt.length > 0) { Text(this.entry.excerpt).fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary).maxLines(3).margin({ top: 6 }) }
@@ -7509,7 +7510,7 @@ export struct ReadRecordsPage {
   private getModeLabel(): string {
     if (this.displayMode === 1) { return '时间线视图'; }
     if (this.displayMode === 2) { return '最后阅读视图'; }
-    return '汇总视图';
+    return Strings.get('read_record_view_aggregate');
   }
 
   /**
@@ -7895,7 +7896,7 @@ export struct ReadRecordsPage {
     .backgroundColor('#D95656')
     .borderRadius(16)
     .onClick(() => onTrigger())
-    .accessibilityText('删除阅读记录')
+    .accessibilityText(Strings.get('del_read_record'))
   }
 
   /** 最后阅读视图右滑（end 侧）露出的合并块：上游 primary 底 + Merge 图标。 */
@@ -7910,7 +7911,7 @@ export struct ReadRecordsPage {
     .backgroundColor(this.themeColorAccent)
     .borderRadius(16)
     .onClick(() => onTrigger())
-    .accessibilityText('将阅读记录合并到此书')
+    .accessibilityText(Strings.get('a11y_merge_same_name_read_records'))
   }
 
   /**
@@ -8002,7 +8003,7 @@ export struct ReadRecordsPage {
     this.skipDeleteConfirm = false;
     this.skipDeleteConfirmForPage = false;
     this.showActionsSheet = false;
-    this.onUnavailableAction('已恢复删除确认');
+    this.onUnavailableAction(Strings.get('delete_confirmation_restored'));
   }
 
   /** 打开合并对话框：以最后阅读视图点中的那条为目标取候选。 */
@@ -8107,7 +8108,7 @@ export struct ReadRecordsPage {
   @Builder
   RepairReportDialog() {
     AppAlertDialog({
-      title: '阅读记录修复结果',
+      title: Strings.get('read_record_repair_title'),
       text: this.repairReportText,
       confirmText: '确认',
       // 上游没传 dismissText，`onDismiss = null`，不画取消按钮。
@@ -8224,7 +8225,7 @@ export struct ReadRecordsPage {
       TopBarButton({
         icon: 'delete',
         showDivider: false,
-        accessibilityLabel: '删除选中',
+        accessibilityLabel: Strings.get('delete_selected'),
         onSelect: () => this.requestDeleteSelected()
       })
     } else {
@@ -8251,7 +8252,7 @@ export struct ReadRecordsPage {
       // 上游 `ReadRecordScreen.kt:333-336` 溢出取 `R.string.more_actions`（不是 `more_menu`）。
       TopBarButton({
         icon: 'more',
-        accessibilityLabel: '更多操作',
+        accessibilityLabel: Strings.get('more_actions'),
         onSelect: () => this.showActionsSheet = true
       })
     }
@@ -8263,7 +8264,7 @@ export struct ReadRecordsPage {
       // 不要再在外面包 margin 让出 appTopInset——AppTopBar 自己读 @StorageProp('appTopInset')
       // 并把它加进高度（components/TopBar.ets:189-190），外面再让一次会双倍留白。
       AppTopBar({
-        title: this.isInSelectionMode() ? `已选 ${this.selectedKeys.size} 项` : '阅读记录',
+        title: this.isInSelectionMode() ? `已选 ${this.selectedKeys.size} 项` : Strings.get('read_record'),
         subtitle: this.isInSelectionMode() ? '点按项目选择，返回退出' : this.getModeLabel(),
         collapsed: false,
         hasNavigation: true,
@@ -8289,7 +8290,7 @@ export struct ReadRecordsPage {
         Row() {
           Text(`只看 ${appContainer().readRecord.formatFriendlyDate(this.selectedDateKey)} 的记录`)
             .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-          Text('查看全部').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+          Text(Strings.get('view_all')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
             .onClick(() => { this.selectedDateKey = ''; })
         }.width('calc(100% - 32vp)').padding({ left: 14, right: 14, top: 10, bottom: 10 })
           .margin({ left: 16, right: 16, top: 8 })
@@ -8679,9 +8680,9 @@ export struct ReadRecordsPage {
   @Builder
   private ReadRecordClearConfirmSheet() {
     Column() {
-      Text('清空阅读记录').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('clear_read_records')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Center).padding({ top: 22 })
-      Text('确定要清空全部阅读记录吗？此操作无法撤销。')
+      Text(Strings.get('clear_read_records_message'))
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).width('100%').textAlign(TextAlign.Center)
         .padding({ left: 28, right: 28, top: 12, bottom: 20 })
       Row() {
@@ -8708,7 +8709,7 @@ export struct ReadRecordsPage {
   @Builder
   private ReadRecordMergeSheet() {
     Column() {
-      Text('合并阅读记录').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('merge_read_records')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Center).padding({ top: 20 })
       Text('把勾选的记录并入目标书籍，按阅读会话重算，不直接相加时长。')
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).width('100%').textAlign(TextAlign.Center)
@@ -8757,14 +8758,14 @@ export struct ReadRecordsPage {
         .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Center).padding({ top: 22 })
       Text(this.deleteConfirmKind === 0
-        ? '确定要删除这个阅读时段吗？该行连续的所有会话（包括其他设备的会话）都会被删除。'
+        ? Strings.get('delete_reading_period_message')
         : (this.deleteConfirmKind > 1
           ? `确定要删除选中的 ${this.deleteConfirmKind} 条阅读记录吗？`
-          : '确定要删除这条记录吗？'))
+          : Strings.get('delete_read_record_message')))
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).width('100%').textAlign(TextAlign.Center)
         .padding({ left: 28, right: 28, top: 12, bottom: 16 })
       Row() {
-        Text('本次打开不再提示').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+        Text(Strings.get('do_not_remind_again_this_page')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
         UiSwitchControl({
           checked: this.skipDeleteConfirmPageDraft,
           interactive: false,
@@ -8777,7 +8778,7 @@ export struct ReadRecordsPage {
           if (this.skipDeleteConfirmPageDraft) { this.skipDeleteConfirmLongTermDraft = false; }
         })
       Row() {
-        Text('今后不再提醒').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+        Text(Strings.get('do_not_remind_again_long_term')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
         UiSwitchControl({
           checked: this.skipDeleteConfirmLongTermDraft,
           interactive: false,
@@ -8805,7 +8806,7 @@ export struct ReadRecordsPage {
   private ReadRecordCalendarSheet() {
     Column() {
       Row() {
-        Text('阅读热力图').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        Text(Strings.get('reading_heatmap')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         // 两档切换：次数 / 时长。上游 MediumToggleButton 换图标，本地换图标+文案语义等价。
         // 选中态配色对齐上游 `MediumToggleButton.kt:43-44`：
         // `selectedContainerColor = inverseSurface`、`selectedContentColor = inverseOnSurface`。
@@ -8828,7 +8829,7 @@ export struct ReadRecordsPage {
         Row() {
           Text(`只看 ${appContainer().readRecord.formatFriendlyDate(this.selectedDateKey)}`)
             .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-          Text('查看全部').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+          Text(Strings.get('view_all')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
             .onClick(() => { this.selectedDateKey = ''; })
         }.width('100%').padding({ left: 18, right: 18, bottom: 8 })
       }
@@ -8851,7 +8852,7 @@ export struct ReadRecordsPage {
   @Builder
   private ReadRecordOptionsSheet() {
     Column() {
-      Text('阅读记录选项').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('read_record_options')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 18, right: 16, top: 12, bottom: 14 })
       ReadRecordOptionRow({ icon: 'chart', title: '显示阅读热力图', detail: '按周网格查看近一年阅读', onSelect: () => {
         this.showActionsSheet = false;
@@ -8863,19 +8864,19 @@ export struct ReadRecordsPage {
         detail: this.recordEnabled ? '当前已启用' : '当前已停用，开启后继续记账',
         onSelect: (): void => { this.toggleRecordEnabled(); }
       })
-      ReadRecordOptionRow({ icon: 'search', title: '扫描阅读记录问题', detail: '检查重复或异常记录',
+      ReadRecordOptionRow({ icon: 'search', title: Strings.get('read_record_scan_issues'), detail: '检查重复或异常记录',
         onSelect: (): void => { this.runScanIssues(); } })
-      ReadRecordOptionRow({ icon: 'swap', title: '修复阅读记录', detail: '修复重复记录和阅读时段',
+      ReadRecordOptionRow({ icon: 'swap', title: Strings.get('read_record_repair'), detail: '修复重复记录和阅读时段',
         onSelect: (): void => { this.runRepair(); } })
-      ReadRecordOptionRow({ icon: 'delete', title: '清空阅读记录', detail: '删除本地阅读历史',
+      ReadRecordOptionRow({ icon: 'delete', title: Strings.get('clear_read_records'), detail: '删除本地阅读历史',
         onSelect: (): void => { this.showActionsSheet = false; this.requestClearAll(); } })
       if (this.skipDeleteConfirm) {
-        ReadRecordOptionRow({ icon: 'profileRefresh', title: '恢复删除确认', detail: '删除前重新弹出确认框',
+        ReadRecordOptionRow({ icon: 'profileRefresh', title: Strings.get('restore_delete_confirmation'), detail: '删除前重新弹出确认框',
           onSelect: (): void => { this.restoreDeleteConfirm(); } })
       }
       ReadRecordOptionRow({ icon: 'profileRefresh', title: '清除归属决定', detail: '重新询问作者为空的旧记录归属',
         onSelect: (): void => { this.clearAliasDecisions(); } })
-      ReadRecordOptionRow({ icon: 'profileTimeline', title: '阅读总览', detail: '跨书统计、排行与读书日历',
+      ReadRecordOptionRow({ icon: 'profileTimeline', title: Strings.get('read_record_overview'), detail: '跨书统计、排行与读书日历',
         onSelect: (): void => { this.showActionsSheet = false; this.onOpenOverview(); } })
     }.width('100%').padding({ bottom: 16 })
   }
@@ -10076,7 +10077,7 @@ export struct CacheManagementPage {
     items.push({ key: `${CACHE_GROUP_ID_ALL}`, title: '全部', selected: this.selectedGroupId === CACHE_GROUP_ID_ALL });
     items.push({
       key: `${CACHE_GROUP_ID_NET_NONE}`,
-      title: '网络未分组',
+      title: Strings.get('net_no_group'),
       selected: this.selectedGroupId === CACHE_GROUP_ID_NET_NONE
     });
     for (const group of this.groups) {
@@ -10129,7 +10130,7 @@ export struct CacheManagementPage {
       Stack() {
         TopBarButton({
           icon: 'profileFilterAlt',
-          accessibilityLabel: '按分组筛选',
+          accessibilityLabel: Strings.get('a11y_group_filter'),
           onSelect: () => {
             this.cacheGroupMenuVisible = !this.cacheGroupMenuVisible;
           }
@@ -10148,7 +10149,7 @@ export struct CacheManagementPage {
       })
       TopBarButton({
         icon: 'profileRefresh',
-        accessibilityLabel: '刷新',
+        accessibilityLabel: Strings.get('refresh'),
         onSelect: () => {
           this.updateUiState((state: BookCacheManageUiState) => {
             state.isLoading = true;
@@ -10189,10 +10190,10 @@ export struct CacheManagementPage {
         shelf.push(item);
       }
     }
-    this.appendSectionRows(rows, '书架书籍', '没有书架内书籍缓存或下载任务', shelf);
+    this.appendSectionRows(rows, Strings.get('cache_section_bookshelf'), Strings.get('cache_empty_bookshelf'), shelf);
     // D-1：只在「全部分组」下显示「未在书架」分区（上游 `if (selectedGroupId == BookGroup.IdAll)`）。
     if (this.selectedGroupId === CACHE_GROUP_ID_ALL) {
-      this.appendSectionRows(rows, '未在书架', '没有未在书架的书籍下载状态', notShelf);
+      this.appendSectionRows(rows, Strings.get('cache_section_not_in_bookshelf'), Strings.get('cache_empty_not_in_bookshelf'), notShelf);
     }
     return rows;
   }
@@ -10348,7 +10349,7 @@ export struct CacheManagementPage {
       // 顶栏统一走 AppTopBar（B-2 副标题、B-8 折叠）。
       // 不要再在外面包 margin 让出 appTopInset——AppTopBar 自己按 @StorageProp('appTopInset') 算。
       AppTopBar({
-        title: '缓存管理',
+        title: Strings.get('cache_management'),
         subtitle: this.downloadSummary(),
         collapsed: this.collapsedHeader,
         collapseFraction: this.headerFraction,
@@ -10574,7 +10575,7 @@ struct CacheBookCard {
       //   而 `description` 才是我们设的那一份，所以完整描述必须落到 description。
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .accessibilityDescription(`${this.bookDescription()}，${this.expanded ? '已展开' : '已折叠'}`)
+      .accessibilityDescription(`${this.bookDescription()}，${this.expanded ? '已展开' : Strings.get('a11y_collapsed')}`)
       .accessibilityLevel('yes')
       .onClick(() => this.onToggleExpand())
 
@@ -10954,7 +10955,7 @@ export struct AboutAppPage {
         this.InfoRow('当前版本', this.versionName, false)
         this.InfoRow('新版本', this.updateInfo() === undefined ? '' : (this.updateInfo() as AboutSheetUpdateInfo).versionName, true)
         this.InfoRow('ABI', this.primaryAbi(), false)
-        this.InfoRow('渠道', this.state.updateToVariant, false)
+        this.InfoRow(Strings.get('about_update_channel'), this.state.updateToVariant, false)
         Blank().height(4)
       } else {
         Text(this.versionName).fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Medium)
@@ -10984,7 +10985,7 @@ export struct AboutAppPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '关于', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('about'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
       Scroll(this.aboutScroller) {
         Column() {
           Column() {
@@ -10996,7 +10997,7 @@ export struct AboutAppPage {
               Text(this.versionName).fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).padding({ left: 9, right: 9, top: 4, bottom: 4 })
                 .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(8).margin({ top: 3 })
             }
-            Text('全新设计的阅读 3.0').fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
+            Text(Strings.get('about_description')).fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
           }.width('100%').padding({ top: 4, bottom: 8 }).alignItems(HorizontalAlign.Center)
 
           Row() {
@@ -11009,31 +11010,31 @@ export struct AboutAppPage {
               onSelect: () => this.onIntent(aboutIntentOpenUrl(ABOUT_GITHUB_URL))
             })
             AboutQuickAction({
-              icon: 'about_update', description: '检查更新',
+              icon: 'about_update', description: Strings.get('check_update'),
               onSelect: () => this.onIntent(aboutIntentCheckUpdate())
             })
           }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
 
           Column() {
             AboutActionRow({
-              title: '开发人员',
+              title: Strings.get('contributors'),
               onSelect: () => this.onIntent(aboutIntentOpenUrl(ABOUT_GITHUB_URL))
             })
             AboutActionRow({
-              title: '用户隐私与协议',
-              onSelect: () => this.onIntent(aboutIntentShowMdFile('隐私政策', 'privacyPolicy.md'))
+              title: Strings.get('privacy_policy'),
+              onSelect: () => this.onIntent(aboutIntentShowMdFile(Strings.get('about_privacy_policy_title'), 'privacyPolicy.md'))
             })
             AboutActionRow({
-              title: '开源许可',
-              onSelect: () => this.onIntent(aboutIntentShowMdFile('许可证', 'LICENSE.md'))
+              title: Strings.get('license'),
+              onSelect: () => this.onIntent(aboutIntentShowMdFile(Strings.get('about_license_title'), 'LICENSE.md'))
             })
             AboutActionRow({
               title: '免责声明',
               onSelect: () => this.onIntent(aboutIntentShowMdFile('免责声明', 'disclaimer.md'))
             })
-            AboutActionRow({ title: '崩溃日志', onSelect: () => this.onIntent(aboutIntentShowCrashLogs()) })
-            AboutActionRow({ title: '保存日志', onSelect: () => this.onIntent(aboutIntentSaveLog()) })
-            AboutActionRow({ title: '创建堆转储', last: true, onSelect: () => this.onIntent(aboutIntentCreateHeapDump()) })
+            AboutActionRow({ title: Strings.get('crash_log'), onSelect: () => this.onIntent(aboutIntentShowCrashLogs()) })
+            AboutActionRow({ title: Strings.get('save_log'), onSelect: () => this.onIntent(aboutIntentSaveLog()) })
+            AboutActionRow({ title: Strings.get('create_heap_dump'), last: true, onSelect: () => this.onIntent(aboutIntentCreateHeapDump()) })
           }.width('100%').padding({ top: 2, bottom: 2 }).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
         }.padding({ left: 16, right: 16, top: 4, bottom: 18 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())
@@ -11121,7 +11122,7 @@ export struct AboutAppPage {
   private CrashLogSheet() {
     Column() {
       Stack({ alignContent: Alignment.Center }) {
-        Text(this.markdownTitle.length > 0 ? this.markdownTitle : '崩溃日志')
+        Text(this.markdownTitle.length > 0 ? this.markdownTitle : Strings.get('crash_log'))
           .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .padding({ left: 56, right: 56 })
@@ -11152,7 +11153,7 @@ export struct AboutAppPage {
         }
         .width('100%').scrollBar(BarState.Auto).constraintSize({ maxHeight: 420 })
       } else if (this.state.crashLogFiles.length === 0) {
-        Text('暂无崩溃日志').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
+        Text(Strings.get('no_crash_logs')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
           .width('100%').textAlign(TextAlign.Center).padding({ top: 32, bottom: 32 })
       } else {
         Scroll() {
@@ -11237,24 +11238,24 @@ export struct AppSettingsHomePage {
   @StorageProp('themeContainerBackground') themeContainerBackground: string = '';
   build() {
     Column() {
-      SettingsPageHeader({ title: '设置', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      SettingsPageHeader({ title: Strings.get('setting'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
       Scroll(this.settingsScroller) {
         Column() {
           Column() {
           // 上游 ConfigNavScreen.kt:57-104 是「一个 SplicedColumnGroup + 11 个
           // ClickableSettingItem」，行组件统一走 UiAction（含自带分隔线），
           // 不再手写 SettingsCategoryRow + ThemeItemDivider。
-          UiAction({ title: '外观', onSelect: () => this.onOpenCategory(ProfileRoute.APP_THEME_SETTINGS) })
+          UiAction({ title: Strings.get('theme_setting'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_THEME_SETTINGS) })
           UiAction({ title: '高级', onSelect: () => this.onOpenCategory(ProfileRoute.APP_OTHER_SETTINGS) })
-          UiAction({ title: '阅读界面', onSelect: () => this.onOpenCategory(ProfileRoute.APP_READ_SETTINGS) })
-          UiAction({ title: '朗读设置', detail: '管理角色声音池、背景音乐池与角色配音分配', onSelect: () => this.onOpenCategory(ProfileRoute.APP_ALOUD_SETTINGS) })
-          UiAction({ title: '封面设置', onSelect: () => this.onOpenCategory(ProfileRoute.APP_COVER_SETTINGS) })
-          UiAction({ title: '下载与缓存', onSelect: () => this.onOpenCategory(ProfileRoute.APP_DOWNLOAD_CACHE_SETTINGS) })
+          UiAction({ title: Strings.get('read_config'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_READ_SETTINGS) })
+          UiAction({ title: Strings.get('aloud_config'), detail: Strings.get('multi_role_rule_summary'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_ALOUD_SETTINGS) })
+          UiAction({ title: Strings.get('cover_config'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_COVER_SETTINGS) })
+          UiAction({ title: Strings.get('download_cache_config'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_DOWNLOAD_CACHE_SETTINGS) })
           UiAction({ title: '备份与恢复', onSelect: () => this.onOpenCategory(ProfileRoute.APP_BACKUP_SETTINGS) })
-          UiAction({ title: 'AI 设置', onSelect: () => this.onOpenCategory(ProfileRoute.APP_AI_SETTINGS) })
-          UiAction({ title: '翻译设置', onSelect: () => this.onOpenCategory(ProfileRoute.APP_TRANSLATION_SETTINGS) })
-          UiAction({ title: '隐私', onSelect: () => this.onOpenCategory(ProfileRoute.APP_PRIVACY_SETTINGS) })
-          UiAction({ title: '实验室', showDivider: false, onSelect: () => this.onOpenCategory(ProfileRoute.APP_LAB_SETTINGS) })
+          UiAction({ title: Strings.get('ai_config'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_AI_SETTINGS) })
+          UiAction({ title: Strings.get('translation_config'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_TRANSLATION_SETTINGS) })
+          UiAction({ title: Strings.get('privacy'), onSelect: () => this.onOpenCategory(ProfileRoute.APP_PRIVACY_SETTINGS) })
+          UiAction({ title: Strings.get('lab_setting'), showDivider: false, onSelect: () => this.onOpenCategory(ProfileRoute.APP_LAB_SETTINGS) })
           }.width('100%').backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary).borderRadius(this.themeCardRadius).border({ width: this.themeCardBorderWidth, color: this.themeCardBorderColor }).backgroundImage(this.themeContainerBackground.length > 0 ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
         }.padding({ left: 16, right: 16, top: 8, bottom: 16 })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())
@@ -11314,7 +11315,7 @@ struct ModuleHeader {
         AppGlyph({ name: 'more', glyphSize: 17, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 6 })
           .onClick(() => this.onUnavailableAction('设置更多操作尚未迁移'))
           // 上游取 DynamicTopAppBar.kt:113 more_menu
-          .accessibilityText('更多菜单')
+          .accessibilityText(Strings.get('more_menu'))
       }.width('100%').padding({ left: 12, right: 10, top: 11, bottom: 9 })
     }
   }

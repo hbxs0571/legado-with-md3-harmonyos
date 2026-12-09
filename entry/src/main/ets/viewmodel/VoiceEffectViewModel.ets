@@ -34,6 +34,7 @@ import {
 import { VoiceEffectPreset, copyVoiceEffectPreset, voiceEffectPreset } from '../data/VoiceEffectRepository';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
 import { writeTextToUri } from '../reader/cast/VoiceEffectTransfer';
+import { Strings } from '../lib/Strings';
 
 /** 可变的界面状态实现，字段与契约接口逐项对应。 */
 export class VoiceEffectUiStateModel implements VoiceEffectUiState {
@@ -190,7 +191,7 @@ export class VoiceEffectViewModel {
           const context: Context = this.context();
           await VoiceEffectStore.restoreBuiltins(context);
           await this.refresh();
-          this.emit(voiceEffectEffectShowToast('已恢复内置预设'));
+          this.emit(voiceEffectEffectShowToast(Strings.get('voice_effect_restored')));
         });
         break;
       case 'ShowIoSheet':
@@ -216,7 +217,7 @@ export class VoiceEffectViewModel {
           const count: number = await VoiceEffectStore.importText(context, intent.textValue);
           await this.refresh();
           this.emit(voiceEffectEffectShowToast(
-            count > 0 ? '变声器已导入' : '导入失败：文件不是变声器预设 JSON'
+            count > 0 ? '变声器已导入' : Strings.get('voice_effect_import_failed')
           ));
         });
         break;
@@ -240,7 +241,7 @@ export class VoiceEffectViewModel {
     }
     const name: string = preset.name.trim();
     if (name.length === 0) {
-      this.emit(voiceEffectEffectShowToast('请填写变声器名称'));
+      this.emit(voiceEffectEffectShowToast(Strings.get('voice_effect_name_empty')));
       return;
     }
     // 先关弹层：上游注释「点保存才落库，关掉就是丢弃，没有需要反悔的中间态」
@@ -285,7 +286,7 @@ export class VoiceEffectViewModel {
       parts.push(VoiceEffectViewModel.reverbLabel(preset.reverbPreset));
     }
     if (preset.metal) {
-      parts.push('金属感');
+      parts.push(Strings.get('voice_effect_metal'));
     }
     const text: string = parts.join(' · ');
     return dropped ? `${text} · 当前引擎下这一层不生效` : text;
@@ -295,19 +296,19 @@ export class VoiceEffectViewModel {
   private static reverbLabel(preset: number): string {
     switch (preset) {
       case VoiceEffectStore.REVERB_SMALL_ROOM:
-        return '小房间';
+        return Strings.get('voice_effect_reverb_small_room');
       case VoiceEffectStore.REVERB_MEDIUM_ROOM:
-        return '中房间';
+        return Strings.get('voice_effect_reverb_medium_room');
       case VoiceEffectStore.REVERB_LARGE_ROOM:
-        return '大房间';
+        return Strings.get('voice_effect_reverb_large_room');
       case VoiceEffectStore.REVERB_MEDIUM_HALL:
-        return '中厅';
+        return Strings.get('voice_effect_reverb_medium_hall');
       case VoiceEffectStore.REVERB_LARGE_HALL:
-        return '大厅';
+        return Strings.get('voice_effect_reverb_large_hall');
       case VoiceEffectStore.REVERB_PLATE:
-        return '板式';
+        return Strings.get('voice_effect_reverb_plate');
       default:
-        return '板式';
+        return Strings.get('voice_effect_reverb_plate');
     }
   }
 

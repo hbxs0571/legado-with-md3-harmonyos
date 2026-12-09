@@ -42,6 +42,7 @@ import {
 import {
   AudioPlayCoordinator, AudioPlaySourceState, audioBook, bookUrlOfBook, displayCoverOf, lyricOfChapter
 } from './AudioPlayCoordinator';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `AudioPlayViewModel.kt:363 parseAudioLyrics` 用的正则。 */
 const LYRIC_TIME_PATTERN: RegExp = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]/g;
@@ -125,13 +126,13 @@ export function playerBgModeLabel(mode: ReadAloudBgMode): string {
 export function playModeContentDescription(mode: AudioPlayMode): string {
   switch (mode) {
     case AudioPlayMode.LIST_END_STOP:
-      return '顺序播放';
+      return Strings.get('audio_play_mode_sequence');
     case AudioPlayMode.SINGLE_LOOP:
-      return '单曲循环';
+      return Strings.get('audio_play_mode_single_loop');
     case AudioPlayMode.RANDOM:
-      return '随机播放';
+      return Strings.get('audio_play_mode_random');
     default:
-      return '列表循环';
+      return Strings.get('audio_play_mode_loop');
   }
 }
 

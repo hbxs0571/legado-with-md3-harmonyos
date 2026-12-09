@@ -33,6 +33,7 @@ import { realAuthorOf } from '../data/BookExportSettings';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import type { common } from '@kit.AbilityKit';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `AppLog.put("封面换源搜索出错\n${it.localizedMessage}", it)` 的固定前缀。 */
 const SEARCH_FAILED_PREFIX: string = '封面换源搜索出错';
@@ -240,7 +241,7 @@ export class ChangeCoverViewModel {
       name: name,
       author: author,
       origin: '',
-      originName: '默认封面'
+      originName: Strings.get('default_cover')
     };
   }
 

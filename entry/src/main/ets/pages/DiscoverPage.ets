@@ -72,6 +72,7 @@ import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../components/UiTokens';
 import { Book } from '../model/Book';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 分类条目占的列数上限，对齐上游 `calculateExploreKindRows(kinds, 6)`。 */
 const KIND_MAX_SPAN: number = 6;
@@ -276,15 +277,15 @@ struct ExploreSourceHeader {
   private menuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [
       { key: MENU_KEY_HEADER, title: this.sourceName, header: true },
-      { key: 'top', title: '置顶', icon: 'verticalAlignTop' },
-      { key: 'edit', title: '编辑', icon: 'edit' },
+      { key: 'top', title: Strings.get('to_top'), icon: 'verticalAlignTop' },
+      { key: 'edit', title: Strings.get('edit'), icon: 'edit' },
       { key: 'search', title: '搜索', icon: 'search' }
     ];
     if (this.hasLoginUrl) {
       // 上游 `Icons.AutoMirrored.Filled.Login`（门框在右、箭头指向门内）。
-      items.push({ key: 'login', title: '登录', icon: 'login' });
+      items.push({ key: 'login', title: Strings.get('login'), icon: 'login' });
     }
-    items.push({ key: 'refresh', title: '刷新', icon: 'profileRefresh' });
+    items.push({ key: 'refresh', title: Strings.get('refresh'), icon: 'profileRefresh' });
     // 上游 `RoundDropdownMenuItem(color = LegadoTheme.colorScheme.error)` 且图标同样染 error。
     items.push({ key: 'delete', title: '删除', icon: 'delete', color: this.themeColorError,
       iconTint: this.themeColorError });
@@ -969,13 +970,13 @@ export struct DiscoverPage {
     // ② 切回书源列表
     TopBarButton({
       icon: 'swap',
-      accessibilityLabel: '显示发现书源列表',
+      accessibilityLabel: Strings.get('explore_source_list'),
       onSelect: () => { void this.showContentMode(false); }
     })
     // ③ 选择发现书源
     TopBarButton({
       icon: 'more',
-      accessibilityLabel: '选择发现书源',
+      accessibilityLabel: Strings.get('explore_select_source'),
       onSelect: () => { this.activeSheet = DiscoverSheet.SOURCE; }
     })
   }
@@ -993,7 +994,7 @@ export struct DiscoverPage {
     })
     TopBarButton({
       icon: 'swap',
-      accessibilityLabel: '直接浏览发现内容',
+      accessibilityLabel: Strings.get('explore_main_content'),
       onSelect: () => { void this.showContentMode(true); }
     })
     // 上游 `dropDownMenuContent`：MoreVert 点开分组下拉。`menuMode: true` 时 `TopBarButton`
@@ -1003,7 +1004,7 @@ export struct DiscoverPage {
       TopBarButton({
         icon: 'more',
         menuMode: true,
-        accessibilityLabel: '更多菜单'
+        accessibilityLabel: Strings.get('more_menu')
       })
     }
     .onClick(() => { this.groupMenuVisible = !this.groupMenuVisible; })
@@ -1048,7 +1049,7 @@ export struct DiscoverPage {
         query: this.searchKey,
         placeholder: '搜索',
         showClear: this.searchKey.length > 0,
-        clearLabel: '清除',
+        clearLabel: Strings.get('clear'),
         onQueryChange: (value: string) => { this.onSearchKeyChange(value); },
         onSearch: (value: string) => { this.onSearchKeyChange(value); },
         onClear: () => { this.onSearchKeyChange(''); }
@@ -1083,7 +1084,7 @@ export struct DiscoverPage {
       .borderRadius(16)
       .border({ width: 1, color: this.themeColorOutlineVariant })
       .justifyContent(FlexAlign.Center)
-      .accessibilityText('选择或搜索分类')
+      .accessibilityText(Strings.get('select_or_search_category'))
       .onClick(() => { this.activeSheet = DiscoverSheet.KIND; });
     }
     .width('100%')
@@ -1100,7 +1101,7 @@ export struct DiscoverPage {
       // 上游 `EmptyMessage(message = kindsError ?: explore_empty, isLoading = kindsLoading,
       //                     buttonText = if (kindsError != null) refresh else null)`
       EmptyMessage({
-        message: this.kindsError.length > 0 ? this.kindsError : '当前没有发现源！',
+        message: this.kindsError.length > 0 ? this.kindsError : Strings.get('explore_empty'),
         isLoading: this.kindsLoading,
         buttonText: this.kindsError.length > 0 ? '刷新' : '',
         onButtonClick: () => { this.retryKinds(); }
@@ -1151,7 +1152,7 @@ export struct DiscoverPage {
   @Builder
   listArea() {
     if (this.listSources().length === 0) {
-      EmptyMessage({ message: '当前没有发现源！', isLoading: false })
+      EmptyMessage({ message: Strings.get('explore_empty'), isLoading: false })
         .layoutWeight(1);
     } else {
       // 上游 `Box { FastScrollLazyColumn(...); TopFloatingStickyItem(...) }`：
@@ -1380,7 +1381,7 @@ export struct DiscoverPage {
         //        padding(bottom = 4)) { ValueStepper(padding 10, value = gridCount, range 1..10) } } }`
         Row({ space: SPACE_8 }) {
           TinyClickableSettingItem({
-            title: '布局模式',
+            title: Strings.get('layout_mode'),
             description: this.layoutMode === 1 ? '网格' : '列表',
             iconName: 'grid',
             cardColor: this.themeColorOnSheetContent,
@@ -1414,9 +1415,9 @@ export struct DiscoverPage {
       // ② 搜索行（上游 `SearchBar(placeholder = 选择发现书源, backgroundColor = onSheetContent)`）
       SearchBar({
         query: this.sourceSheetQuery,
-        placeholder: '选择发现书源',
+        placeholder: Strings.get('explore_select_source'),
         showClear: this.sourceSheetQuery.length > 0,
-        clearLabel: '清除',
+        clearLabel: Strings.get('clear'),
         barColor: this.themeColorOnSheetContent,
         onQueryChange: (value: string) => { this.sourceSheetQuery = value; },
         onSearch: (value: string) => { this.sourceSheetQuery = value; },
@@ -1430,7 +1431,7 @@ export struct DiscoverPage {
       if (this.filteredSheetSources().length === 0) {
         // 上游 `Box(fillMaxWidth().padding(vertical = 24.dp), Center) { EmptyMessage(search_empty) }`。
         Row() {
-          EmptyMessage({ message: '没有内容哦', isLoading: false })
+          EmptyMessage({ message: Strings.get('search_empty'), isLoading: false })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -1559,9 +1560,9 @@ export struct DiscoverPage {
         .backgroundColor('#52000000')
         .onClick(() => { this.pendingDeleteUrl = ''; });
       AppAlertDialog({
-        title: '是否确认删除?',
+        title: Strings.get('sure_del'),
         text: '',
-        confirmText: '确定',
+        confirmText: Strings.get('dialog_confirm'),
         dismissText: '取消',
         onConfirm: () => {
           const url = this.pendingDeleteUrl;

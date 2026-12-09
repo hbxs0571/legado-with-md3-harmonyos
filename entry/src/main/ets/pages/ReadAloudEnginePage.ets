@@ -17,6 +17,7 @@ import { CastPoolRow } from '../reader/cast/CastPoolModels';
 import { BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, LABEL_LARGE, LABEL_MEDIUM,
   LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 朗读引擎与音色页，逐段对齐上游 `ui/book/readaloud/cloudtts/CloudTtsScreen.kt`：
@@ -478,7 +479,7 @@ export struct ReadAloudEnginePage {
       })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText(this.voiceBatchMode ? '退出批量选择' : '批量选择')
+    .accessibilityText(this.voiceBatchMode ? '退出批量选择' : Strings.get('cloud_tts_batch_mode'))
     .onClick(() => {
       this.voiceBatchMode = !this.voiceBatchMode;
       if (!this.voiceBatchMode) {
@@ -496,7 +497,7 @@ export struct ReadAloudEnginePage {
         tint: this.textPrimary,
         showDivider: false,
         menuMode: true,
-        accessibilityLabel: '更多菜单',
+        accessibilityLabel: Strings.get('more_menu'),
         onSelect: () => { this.moreMenuVisible = !this.moreMenuVisible; }
       })
     }
@@ -517,10 +518,10 @@ export struct ReadAloudEnginePage {
   moreMenuPanel() {
     UiMenuPanel({
       items: [
-        { key: 'import', title: '导入 TTS' },
+        { key: 'import', title: Strings.get('import_tts') },
         { key: 'export', title: '导出' },
-        { key: 'copyUrl', title: '拷贝 URL' },
-        { key: 'clearCache', title: '清理缓存' }
+        { key: 'copyUrl', title: Strings.get('copy_url') },
+        { key: 'clearCache', title: Strings.get('clear_cache') }
       ] as UiMenuItem[],
       panelWidth: MENU_WIDTH,
       onSelect: (key: string) => {
@@ -557,7 +558,7 @@ export struct ReadAloudEnginePage {
     }
     .width(ROW_ICON_BUTTON).height(ROW_ICON_BUTTON).borderRadius(ROW_ICON_BUTTON / 2)
     .backgroundColor(selected ? this.accent : this.surfaceTertiary)
-    .accessibilityText(selected ? '取消选择' : '选择')
+    .accessibilityText(selected ? '取消选择' : Strings.get('cloud_tts_select'))
     .onClick(onTap);
   }
 
@@ -612,7 +613,7 @@ export struct ReadAloudEnginePage {
             })
           }
         } else {
-          this.rowIconButton('playArrow', '试听', () => {
+          this.rowIconButton('playArrow', Strings.get('cloud_tts_preview'), () => {
             const voice = this.voiceById(row.id);
             if (voice !== undefined) {
               this.previewVoiceId = row.id;
@@ -620,7 +621,7 @@ export struct ReadAloudEnginePage {
             }
           })
           if (row.deletable) {
-            this.rowIconButton('playlistAdd', '添加到声音池', () => {
+            this.rowIconButton('playlistAdd', Strings.get('cloud_tts_add_to_pool'), () => {
               void this.openPoolPicker([row.id]);
             })
             this.rowIconButton('delete', '删除', () => {
@@ -658,7 +659,7 @@ export struct ReadAloudEnginePage {
     List({ scroller: this.voiceListScroller }) {
       if (this.voiceRows().length === 0) {
         ListItem() {
-          Text('尚未保存音色。先从上方选择一个引擎。').fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
+          Text(Strings.get('cloud_tts_no_saved_voices')).fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
             .width('100%').padding(24);
         }
       }
@@ -698,7 +699,7 @@ export struct ReadAloudEnginePage {
       }.layoutWeight(1).alignItems(HorizontalAlign.Start);
       Row({ space: 2 }) {
         if (row.editable) {
-          this.rowIconButton('edit', '编辑', () => {
+          this.rowIconButton('edit', Strings.get('edit'), () => {
             if (row.engineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
               this.openEngineEditorById(row.engineId);
             } else {
@@ -733,11 +734,11 @@ export struct ReadAloudEnginePage {
   enginesPage() {
     List({ scroller: this.engineListScroller }) {
       ListItem() {
-        this.sectionTitle('云 TTS')
+        this.sectionTitle(Strings.get('cloud_tts_cloud_engines'))
       }
       if (this.cloudEngineRows().length === 0) {
         ListItem() {
-          Text('尚未配置云 TTS 引擎').fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
+          Text(Strings.get('cloud_tts_no_engines')).fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
             .width('100%').padding({ left: ROW_PADDING_H, right: ROW_PADDING_H, bottom: 12 });
         }
       }
@@ -747,7 +748,7 @@ export struct ReadAloudEnginePage {
         }
       }, (row: EngineRowUi): string => row.key);
       ListItem() {
-        this.sectionTitle('HTTP 协议 TTS')
+        this.sectionTitle(Strings.get('cloud_tts_http_engines'))
       }
       if (this.httpEngineRows().length === 0) {
         ListItem() {
@@ -824,7 +825,7 @@ export struct ReadAloudEnginePage {
   batchMenuPanel() {
     UiMenuPanel({
       items: [
-        { key: 'all', title: '全选' },
+        { key: 'all', title: Strings.get('select_all') },
         { key: 'pool', title: `添加到声音池（${this.selectedVoiceIds.length}）` },
         { key: 'delete', title: `删除选中（${this.selectedVoiceIds.length}）` },
         { key: 'cancel', title: '取消' }
@@ -844,7 +845,7 @@ export struct ReadAloudEnginePage {
         }
         if (key === 'delete') {
           if (this.selectedVoiceIds.length === 0) {
-            this.onMessage('请先选择音色');
+            this.onMessage(Strings.get('cloud_tts_select_voice_first'));
             return;
           }
           this.deleteVoiceDialogIds = this.selectedVoiceIds;
@@ -864,14 +865,14 @@ export struct ReadAloudEnginePage {
       Column() {
         Row().width(32).height(4).backgroundColor(this.outlineVariant).borderRadius(28)
           .alignSelf(ItemAlign.Center).margin({ top: 22, bottom: 22 });
-        Text('朗读引擎').fontSize(TITLE_MEDIUM).fontColor(this.textPrimary).width('100%')
+        Text(Strings.get('speak_engine')).fontSize(TITLE_MEDIUM).fontColor(this.textPrimary).width('100%')
           .textAlign(TextAlign.Center).padding({ bottom: 16 });
         Column() {
-          this.optionCard('cloud', '添加云引擎', () => {
+          this.optionCard('cloud', Strings.get('cloud_tts_add_engine'), () => {
             this.addEngineSheetVisible = false;
             this.openEngineEditorNew();
           })
-          this.optionCard('recordVoiceOver', '新增 HTTP TTS 引擎', () => {
+          this.optionCard('recordVoiceOver', Strings.get('cloud_tts_add_http_engine'), () => {
             this.addEngineSheetVisible = false;
             this.openSourceEditor(null);
           })
@@ -921,7 +922,7 @@ export struct ReadAloudEnginePage {
   private openEngineEditorById(id: string): void {
     const engine = this.cloudEngines.find((item: CloudTtsEngine): boolean => item.id === id);
     if (engine === undefined) {
-      this.onMessage('云 TTS 引擎不存在');
+      this.onMessage(Strings.get('cloud_tts_engine_missing'));
       return;
     }
     this.editingEngineId = engine.id;
@@ -1040,7 +1041,7 @@ export struct ReadAloudEnginePage {
     UiMenuPanel({
       items: this.currentProfile().regionOptions.map((region: string): UiMenuItem => {
         return { key: region, title: region, selected: region === this.formRegion } as UiMenuItem;
-      }).concat([{ key: '__custom__', title: '自定义区域…' } as UiMenuItem]),
+      }).concat([{ key: '__custom__', title: Strings.get('cloud_tts_custom_region_action') } as UiMenuItem]),
       panelWidth: MENU_WIDTH,
       onSelect: (key: string) => {
         this.activeMenu = '';
@@ -1115,8 +1116,8 @@ export struct ReadAloudEnginePage {
             this.sheetMenuButton(this.currentProfile().displayName, () => {
               this.activeMenu = 'provider';
             })
-            this.sheetField('引擎名称', this.formName, '例如 MiMo', (text: string) => { this.formName = text; })
-            this.sheetField('自定义 Base URL（可选）', this.formBaseUrl, '留空使用默认地址',
+            this.sheetField(Strings.get('cloud_tts_engine_name'), this.formName, '例如 MiMo', (text: string) => { this.formName = text; })
+            this.sheetField(Strings.get('cloud_tts_custom_base_url'), this.formBaseUrl, '留空使用默认地址',
               (text: string) => { this.formBaseUrl = text; })
             this.sheetField(this.currentProfile().apiKeyLabel, this.formApiKey, '必填',
               (text: string) => { this.formApiKey = text; })
@@ -1130,7 +1131,7 @@ export struct ReadAloudEnginePage {
                 () => { this.activeMenu = 'region'; })
             }
             if (this.formCustomRegion) {
-              this.sheetField('自定义区域', this.formRegion, '例如 eastasia',
+              this.sheetField(Strings.get('cloud_tts_custom_region'), this.formRegion, '例如 eastasia',
                 (text: string) => { this.formRegion = text; })
             }
             if (this.formProvider === CloudTtsProviderType.Volcengine) {
@@ -1145,11 +1146,11 @@ export struct ReadAloudEnginePage {
                 (text: string) => { this.formModel = text; })
             }
             if (this.formProvider === CloudTtsProviderType.Volcengine) {
-              this.sheetField('扩展参数 JSON（cluster、uid）', this.formOptionsJson, '{}',
+              this.sheetField(Strings.get('cloud_tts_options_json'), this.formOptionsJson, '{}',
                 (text: string) => { this.formOptionsJson = text; })
             }
             Row() {
-              Text(this.testing ? '测试中…' : '连接测试').fontSize(LABEL_LARGE)
+              Text(this.testing ? '测试中…' : Strings.get('cloud_tts_connection_test')).fontSize(LABEL_LARGE)
                 .fontColor(this.testing ? this.textTertiary : this.accent)
                 .width('100%').textAlign(TextAlign.Center).constraintSize({ minHeight: 48 })
                 .backgroundColor(this.surfaceTertiary).borderRadius(12)
@@ -1168,7 +1169,7 @@ export struct ReadAloudEnginePage {
   // ───────────────────────── 音色预设编辑弹层 ─────────────────────────
 
   private effectivePreviewText(): string {
-    return this.previewText.length > 0 ? this.previewText : '欢迎使用云端多角色朗读，这是当前音色的试听效果。';
+    return this.previewText.length > 0 ? this.previewText : Strings.get('cloud_tts_voice_preview_text');
   }
 
   /** 打开引擎选择器（音色页 FAB / 添加音色预设）。 */
@@ -1255,7 +1256,7 @@ export struct ReadAloudEnginePage {
     if (engineType === READ_ALOUD_VOICE_ENGINE_HTTP || engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
       this.discoveredVoices = [{
         id: DEFAULT_ENGINE_VOICE_ID,
-        label: '使用该引擎的默认音色',
+        label: Strings.get('cloud_tts_default_voice'),
         locale: '',
         styles: [] as string[],
         roles: [] as string[]
@@ -1325,7 +1326,7 @@ export struct ReadAloudEnginePage {
   /** 上游 `buildVoice()`：校验后构造一行音色（含 traitsJson 与情绪目录）。 */
   private buildVoice(): ReadAloudVoice | null {
     if (this.voiceIdInput.trim().length === 0) {
-      this.onMessage('请先选择音色');
+      this.onMessage(Strings.get('cloud_tts_select_voice_first'));
       return null;
     }
     const speakerId = this.voiceIdInput === DEFAULT_ENGINE_VOICE_ID ? '' : this.voiceIdInput.trim();
@@ -1337,7 +1338,7 @@ export struct ReadAloudEnginePage {
       const pitch = this.parseNumeric(this.voicePitch);
       const volume = this.parseNumeric(this.voiceVolume);
       if (speed === null || pitch === null || volume === null) {
-        this.onMessage('语速、音调和音量必须是数字');
+        this.onMessage(Strings.get('cloud_tts_numeric_voice_parameters'));
         return null;
       }
       const config: CloudTtsVoiceConfig = defaultCloudTtsVoiceConfig();
@@ -1357,7 +1358,7 @@ export struct ReadAloudEnginePage {
       const speed = this.parseNumeric(this.voiceSpeed);
       const pitch = this.parseNumeric(this.voicePitch);
       if (speed === null || pitch === null) {
-        this.onMessage('语速、音调和音量必须是数字');
+        this.onMessage(Strings.get('cloud_tts_numeric_voice_parameters'));
         return null;
       }
       if (speed < 0.1 || speed > 4 || pitch < 0.1 || pitch > 4) {
@@ -1406,7 +1407,7 @@ export struct ReadAloudEnginePage {
 
   private previewVoice(): void {
     if (this.voiceIdInput.trim().length === 0) {
-      this.onMessage('请先选择音色');
+      this.onMessage(Strings.get('cloud_tts_select_voice_first'));
       return;
     }
     const voice = this.buildVoice();
@@ -1515,18 +1516,18 @@ export struct ReadAloudEnginePage {
               this.sectionTitle('音色');
             }
             if (this.editingVoiceId.length === 0 && this.discoveredVoices.length > 0) {
-              TextInput({ text: this.voiceSearch, placeholder: '搜索音色、语言或 ID' })
+              TextInput({ text: this.voiceSearch, placeholder: Strings.get('cloud_tts_search_voice') })
                 .fontSize(BODY_MEDIUM).fontColor(this.textPrimary).width('100%').height(48)
                 .backgroundColor(this.surfaceTertiary).borderRadius(12).margin({ bottom: 12 })
                 .onChange((text: string) => { this.voiceSearch = text; });
             }
             if (this.discovering) {
-              Text('正在获取音色…').fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
+              Text(Strings.get('cloud_tts_loading_voices')).fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
                 .width('100%').padding({ top: 12, bottom: 12 });
             }
             if (this.editingVoiceId.length === 0 && this.discoveredVoices.length > 0 &&
               this.filteredDiscovered().length === 0) {
-              Text('没有匹配的音色').fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
+              Text(Strings.get('cloud_tts_no_matching_voice')).fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
                 .width('100%').padding({ top: 12, bottom: 12 });
             }
             if (this.editingVoiceId.length > 0) {
@@ -1564,7 +1565,7 @@ export struct ReadAloudEnginePage {
             }
             if (this.voiceProfile() !== null && this.voiceProfile()?.voiceCatalogType !== 'built_in') {
               Row() {
-                Text('刷新在线音色目录').fontSize(LABEL_LARGE).fontColor(this.accent)
+                Text(Strings.get('cloud_tts_refresh_catalog')).fontSize(LABEL_LARGE).fontColor(this.accent)
                   .width('100%').textAlign(TextAlign.Center).constraintSize({ minHeight: 48 })
                   .backgroundColor(this.surfaceTertiary).borderRadius(12)
                   .onClick(() => { this.discoverVoices(); });
@@ -1572,21 +1573,21 @@ export struct ReadAloudEnginePage {
             }
             if (this.editingVoiceId.length === 0 && this.voiceEngineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
               Row() {
-                Text(this.manualVoiceVisible ? '隐藏手动输入' : '目录中没有？手动填写音色 ID')
+                Text(this.manualVoiceVisible ? '隐藏手动输入' : Strings.get('cloud_tts_manual_voice_action'))
                   .fontSize(LABEL_LARGE).fontColor(this.accent).width('100%')
                   .textAlign(TextAlign.Center).constraintSize({ minHeight: 48 })
                   .backgroundColor(this.surfaceTertiary).borderRadius(12)
                   .onClick(() => { this.manualVoiceVisible = !this.manualVoiceVisible; });
               }.width('100%').margin({ bottom: 12 });
               if (this.manualVoiceVisible) {
-                this.sheetField('原生音色 ID（可手动填写）', this.voiceIdInput, '例如 zh_female_xxx',
+                this.sheetField(Strings.get('cloud_tts_native_voice_id'), this.voiceIdInput, '例如 zh_female_xxx',
                   (text: string) => { this.voiceIdInput = text; })
-                Text('适用于厂商自定义、复刻音色，或目录中尚未列出的音色。')
+                Text(Strings.get('cloud_tts_manual_voice_hint'))
                   .fontSize(LABEL_SMALL).fontColor(this.textTertiary).width('100%')
                   .margin({ bottom: 12 });
               }
             }
-            this.sectionTitle('音色预设');
+            this.sectionTitle(Strings.get('cloud_tts_step_preset'));
             this.sheetField('预设名称', this.voiceNameInput, '留空用引擎名',
               (text: string) => { this.voiceNameInput = text; });
             if (this.voiceEngineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
@@ -1600,35 +1601,35 @@ export struct ReadAloudEnginePage {
                   this.voiceRole.length > 0 ? `角色风格：${this.voiceRole}` : '角色风格：默认',
                   () => { this.activeMenu = 'role'; })
               }
-              this.sheetField('朗读指令（可选）', this.voiceInstructions, '可留空',
+              this.sheetField(Strings.get('cloud_tts_instructions'), this.voiceInstructions, '可留空',
                 (text: string) => { this.voiceInstructions = text; })
-              this.switchRow('自动情感', '根据台词附近的明确情绪描写调整当前一句的表演',
+              this.switchRow(Strings.get('cloud_tts_automatic_emotion'), Strings.get('cloud_tts_automatic_emotion_summary'),
                 this.voiceAutomaticEmotion, (next: boolean) => { this.voiceAutomaticEmotion = next; })
-              this.switchRow('人物性格', '使用人物数据库中的角色定位和性格作为长期表演基线',
+              this.switchRow(Strings.get('cloud_tts_character_personality'), Strings.get('cloud_tts_character_personality_summary'),
                 this.voiceCharacterPersonality, (next: boolean) => { this.voiceCharacterPersonality = next; })
-              this.switchRow('区分内心独白', '让心理活动比普通对白更克制、更贴近内心表达',
+              this.switchRow(Strings.get('cloud_tts_thought_performance'), Strings.get('cloud_tts_thought_performance_summary'),
                 this.voiceThoughtPerformance, (next: boolean) => { this.voiceThoughtPerformance = next; })
               this.sheetField('语速', this.voiceSpeed, '1.0', (text: string) => { this.voiceSpeed = text; })
-              this.sheetField('音调', this.voicePitch, '1.0', (text: string) => { this.voicePitch = text; })
+              this.sheetField(Strings.get('cloud_tts_pitch'), this.voicePitch, '1.0', (text: string) => { this.voicePitch = text; })
               this.sheetField('音量', this.voiceVolume, '1.0', (text: string) => { this.voiceVolume = text; })
               if (this.formatOptions().length > 0) {
                 this.sheetMenuButton(`音频格式：${this.voiceFormat}`, () => { this.activeMenu = 'format'; })
               }
             } else if (this.voiceEngineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
-              Text('留空时使用全局朗读设置。').fontSize(LABEL_SMALL).fontColor(this.textTertiary)
+              Text(Strings.get('cloud_tts_system_defaults_hint')).fontSize(LABEL_SMALL).fontColor(this.textTertiary)
                 .width('100%').margin({ bottom: 12 });
               this.sheetField('语速倍数', this.voiceSpeed, '1.0',
                 (text: string) => { this.voiceSpeed = text; })
               this.sheetField('音调倍数', this.voicePitch, '1.0',
                 (text: string) => { this.voicePitch = text; })
             } else {
-              Text('HTTP TTS 的声音由规则服务决定；可直接保存为人物配音预设。')
+              Text(Strings.get('cloud_tts_http_voice_hint'))
                 .fontSize(LABEL_SMALL).fontColor(this.textTertiary).width('100%')
                 .margin({ bottom: 12 });
             }
             if (this.voiceEngineType !== READ_ALOUD_VOICE_ENGINE_HTTP) {
               Row() {
-                Text('试听').fontSize(LABEL_LARGE)
+                Text(Strings.get('cloud_tts_preview')).fontSize(LABEL_LARGE)
                   .fontColor(this.voiceIdInput.trim().length > 0 ? this.accent : this.textTertiary)
                   .width('100%').textAlign(TextAlign.Center).constraintSize({ minHeight: 48 })
                   .backgroundColor(this.surfaceTertiary).borderRadius(12)
@@ -1660,7 +1661,7 @@ export struct ReadAloudEnginePage {
         Row() {
           Text('关闭').fontSize(LABEL_LARGE).fontColor(this.textSecondary)
             .onClick(() => { this.enginePickerVisible = false; });
-          Text('选择引擎').fontSize(TITLE_MEDIUM).fontColor(this.textPrimary)
+          Text(Strings.get('cloud_tts_select_engine')).fontSize(TITLE_MEDIUM).fontColor(this.textPrimary)
             .layoutWeight(1).textAlign(TextAlign.Center);
           Text('').width(32);
         }.width('100%').padding({ left: 16, right: 16, bottom: 16 });
@@ -1699,9 +1700,9 @@ export struct ReadAloudEnginePage {
   @Builder
   previewTextDialog() {
     AppAlertDialog({
-      title: '默认试听文本',
-      text: '试听按钮和编辑弹窗都用这一句。点确定保存并关闭，点试听直接听当前内容。',
-      confirmText: '确定',
+      title: Strings.get('cloud_tts_preview_text_title'),
+      text: Strings.get('cloud_tts_preview_text_summary'),
+      confirmText: Strings.get('dialog_confirm'),
       dismissText: '取消',
       onConfirm: () => {
         this.previewTextVisible = false;
@@ -1718,7 +1719,7 @@ export struct ReadAloudEnginePage {
         .backgroundColor(this.surfaceTertiary).borderRadius(12).margin({ top: 8, bottom: 12 })
         .onChange((text: string) => { this.previewText = text; });
       Row() {
-        Text('试听').fontSize(LABEL_LARGE).fontColor(this.accent).width('100%')
+        Text(Strings.get('cloud_tts_preview')).fontSize(LABEL_LARGE).fontColor(this.accent).width('100%')
           .textAlign(TextAlign.Center).constraintSize({ minHeight: 44 })
           .backgroundColor(this.surfaceTertiary).borderRadius(12)
           .onClick(() => {
@@ -1815,7 +1816,7 @@ export struct ReadAloudEnginePage {
             this.sheetField('URL 模板', this.sourceFormUrl, '必填', (text: string) => { this.sourceFormUrl = text; })
             this.sheetField('Content-Type（可选）', this.sourceFormContentType, '可留空',
               (text: string) => { this.sourceFormContentType = text; })
-            this.sheetField('请求头（header）', this.sourceFormHeader, '可留空',
+            this.sheetField(Strings.get('source_http_header'), this.sourceFormHeader, '可留空',
               (text: string) => { this.sourceFormHeader = text; })
             this.sheetField('登录地址（loginUrl）', this.sourceFormLoginUrl, '可留空',
               (text: string) => { this.sourceFormLoginUrl = text; })
@@ -1827,7 +1828,7 @@ export struct ReadAloudEnginePage {
               (text: string) => { this.sourceFormSpeedParam = text; })
             this.sheetField('音调参数名', this.sourceFormToneParam, 'tone',
               (text: string) => { this.sourceFormToneParam = text; })
-            this.sheetField('登录检查 JS（loginCheckJs）', this.sourceFormLoginCheckJs, '可留空',
+            this.sheetField(Strings.get('login_check_js'), this.sourceFormLoginCheckJs, '可留空',
               (text: string) => { this.sourceFormLoginCheckJs = text; })
             this.sheetField('jsLib', this.sourceFormJsLib, '可留空',
               (text: string) => { this.sourceFormJsLib = text; })
@@ -1901,7 +1902,7 @@ export struct ReadAloudEnginePage {
     this.voiceBatchMode = false;
     this.selectedVoiceIds = [];
     if (added === 0) {
-      this.onMessage('这些音色已经在这个池里了');
+      this.onMessage(Strings.get('cloud_tts_add_to_pool_none'));
     } else {
       this.onMessage(`已把 ${added} 个音色加入「${pool.name}」`);
     }
@@ -1928,7 +1929,7 @@ export struct ReadAloudEnginePage {
             .width('100%');
         }
         if (this.poolPickerPools.length === 0) {
-          Text('还没有声音池，先到「角色声音池」新建一个。')
+          Text(Strings.get('cloud_tts_no_pools'))
             .fontSize(BODY_MEDIUM).fontColor(this.textTertiary)
             .width('100%').padding({ top: 24, bottom: 24 });
         } else {
@@ -2035,7 +2036,7 @@ export struct ReadAloudEnginePage {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
         AppTopBar({
-          title: '朗读引擎与音色',
+          title: Strings.get('read_aloud_engines_and_voices'),
           hasNavigation: true,
           collapsed: true,
           navigationIcon: () => { this.navigationSlot() },
@@ -2048,7 +2049,7 @@ export struct ReadAloudEnginePage {
           }
         })
         AppTabRow({
-          titles: ['音色', '引擎'],
+          titles: ['音色', Strings.get('cloud_tts_engines_tab')],
           selectedIndex: this.selectedTab,
           onSelect: (index: number) => {
             this.selectedTab = index;

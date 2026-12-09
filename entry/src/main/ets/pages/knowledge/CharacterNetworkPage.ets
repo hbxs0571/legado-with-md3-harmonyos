@@ -32,6 +32,7 @@ import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile, BookCharacterRelation
 } from '../../data/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /** 人物 chip 上的头像边长（上游 `Modifier.size(32.dp)`）。 */
 const NODE_AVATAR_SIZE: number = 32;
@@ -137,7 +138,7 @@ export struct CharacterNetworkPage {
         const failed: CharacterNetworkUiState = this.copyState();
         failed.isLoading = false;
         this.uiState = failed;
-        this.toast('加载关系网失败');
+        this.toast(Strings.get('relation_network_load_failed'));
       });
   }
 
@@ -236,7 +237,7 @@ export struct CharacterNetworkPage {
     const fromName: string = state.newFromName.trim();
     const toName: string = state.newToName.trim();
     if (fromName.length === 0 || toName.length === 0) {
-      this.toast('请填写关系双方');
+      this.toast(Strings.get('relation_fill_both'));
       return;
     }
     const saving: CharacterNetworkUiState = this.copyState();
@@ -278,14 +279,14 @@ export struct CharacterNetworkPage {
         done.newSummary = '';
         done.newAttitude = '';
         this.uiState = done;
-        this.toast('已添加关系');
+        this.toast(Strings.get('relation_added'));
         this.load();
       })
       .catch(() => {
         const failed: CharacterNetworkUiState = this.copyState();
         failed.isSaving = false;
         this.uiState = failed;
-        this.toast('添加关系失败');
+        this.toast(Strings.get('relation_add_failed'));
       });
   }
 
@@ -323,13 +324,13 @@ export struct CharacterNetworkPage {
         const done: CharacterNetworkUiState = this.copyState();
         done.isSaving = false;
         this.uiState = done;
-        this.toast('已保存关系');
+        this.toast(Strings.get('relation_saved'));
       })
       .catch(() => {
         const failed: CharacterNetworkUiState = this.copyState();
         failed.isSaving = false;
         this.uiState = failed;
-        this.toast('保存关系失败');
+        this.toast(Strings.get('relation_save_failed'));
       });
   }
 
@@ -342,7 +343,7 @@ export struct CharacterNetworkPage {
       .then(() => {
         this.load();
       })
-      .catch(() => { this.toast('删除失败'); });
+      .catch(() => { this.toast(Strings.get('delete_failed')); });
   }
 
   /** 上游 `Uuid.random().toString()`；本地沿用仓储的短 id 口径。 */
@@ -438,10 +439,10 @@ export struct CharacterNetworkPage {
   @Builder
   nodeStrip() {
     Column({ space: SPACE_8 }) {
-      Text('人物').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('book_characters')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Start)
       if (this.uiState.characters.length === 0) {
-        Text('还没有人物档案').fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+        Text(Strings.get('character_empty_hint')).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
           .width('100%').textAlign(TextAlign.Start)
       } else {
         Scroll() {
@@ -473,22 +474,22 @@ export struct CharacterNetworkPage {
   @Builder
   addRelationCard() {
     Column({ space: SPACE_8 }) {
-      Text('新增关系').fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('add_character_relation')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Start)
       Row({ space: SPACE_8 }) {
-        Column() { this.fieldInput('关系方', this.uiState.newFromName, 'from', false) }
+        Column() { this.fieldInput(Strings.get('relation_from'), this.uiState.newFromName, 'from', false) }
           .layoutWeight(1)
-        Column() { this.fieldInput('对象', this.uiState.newToName, 'to', false) }
+        Column() { this.fieldInput(Strings.get('relation_to'), this.uiState.newToName, 'to', false) }
           .layoutWeight(1)
       }
       .width('100%')
-      this.fieldInput('关系类型', this.uiState.newRelationType, 'type', false)
-      this.fieldInput('态度', this.uiState.newAttitude, 'attitude', false)
-      this.fieldInput('关系摘要', this.uiState.newSummary, 'summary', true)
+      this.fieldInput(Strings.get('relation_type'), this.uiState.newRelationType, 'type', false)
+      this.fieldInput(Strings.get('relation_attitude'), this.uiState.newAttitude, 'attitude', false)
+      this.fieldInput(Strings.get('relation_summary'), this.uiState.newSummary, 'summary', true)
 
       Row({ space: SPACE_8 }) {
         AppGlyph({ name: 'add', glyphSize: 20, tint: this.themeColorAccent })
-        Text('新增关系').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
+        Text(Strings.get('add_character_relation')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
       }
       .height(44)
       .padding({ left: SPACE_16, right: SPACE_16 })
@@ -521,9 +522,9 @@ export struct CharacterNetworkPage {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      this.relationFieldInput(relation.id, '关系类型', relation.relationType, 'type', false)
-      this.relationFieldInput(relation.id, '态度', relation.attitude, 'attitude', false)
-      this.relationFieldInput(relation.id, '关系摘要', relation.summary, 'summary', true)
+      this.relationFieldInput(relation.id, Strings.get('relation_type'), relation.relationType, 'type', false)
+      this.relationFieldInput(relation.id, Strings.get('relation_attitude'), relation.attitude, 'attitude', false)
+      this.relationFieldInput(relation.id, Strings.get('relation_summary'), relation.summary, 'summary', true)
     }
     .width('100%')
     .padding(KNOWLEDGE_CARD_PADDING)
@@ -551,7 +552,7 @@ export struct CharacterNetworkPage {
     Stack() {
       Column() {
         AppTopBar({
-          title: '关系网',
+          title: Strings.get('character_network'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -568,12 +569,12 @@ export struct CharacterNetworkPage {
             ListItem() { this.nodeStrip() }
             ListItem() { this.addRelationCard() }
             ListItem() {
-              Text('人物关系').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+              Text(Strings.get('character_relations')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
                 .width('100%').textAlign(TextAlign.Start)
             }
             if (this.uiState.relations.length === 0) {
               ListItem() {
-                Text('还没有人物关系').fontSize(BODY_MEDIUM)
+                Text(Strings.get('character_relations_empty')).fontSize(BODY_MEDIUM)
                   .fontColor(this.themeColorOnSurfaceVariant)
                   .width('100%').textAlign(TextAlign.Start)
               }
@@ -599,7 +600,7 @@ export struct CharacterNetworkPage {
         Column() {
           AppAlertDialog({
             title: '删除',
-            text: '确定要删除吗？',
+            text: Strings.get('sure_delete'),
             confirmText: '删除',
             dismissText: '取消',
             onConfirm: () => {

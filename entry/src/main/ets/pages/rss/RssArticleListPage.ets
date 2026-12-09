@@ -56,6 +56,7 @@ import {
 } from '../../domain/contract/RssSortContract';
 import { RssSortUiStateModel, RssSortViewModel } from '../../viewmodel/RssSortViewModel';
 import { RSS_REDIRECT_POLICIES, RssRedirectPolicy, rssRedirectPolicyTitle } from '../../bookSource/RssRedirectPolicy';
+import { Strings } from '../../lib/Strings';
 
 /** 卡片圆角；上游 `GlassCard(cornerRadius = 12.dp)`。 */
 const ARTICLE_CARD_RADIUS: number = 12;
@@ -446,7 +447,7 @@ export struct RssArticleListPage {
     if (name.length > 0) {
       return name;
     }
-    return this.sourceUrl.length > 0 ? this.sourceUrl : '订阅';
+    return this.sourceUrl.length > 0 ? this.sourceUrl : Strings.get('rss');
   }
 
   @Builder
@@ -693,7 +694,7 @@ export struct RssArticleListPage {
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(TextAlign.Center)
-          Text('重试').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+          Text(Strings.get('retry')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
             .onClick(() => {
               if (this.articles.length === 0) { this.refresh(); } else { this.loadMore(); }
             })
@@ -716,13 +717,13 @@ export struct RssArticleListPage {
   menuSheet() {
     Column({ space: SPACE_4 }) {
       if (this.sortState.hasLogin) {
-        this.menuItem('登录', () => {
+        this.menuItem(Strings.get('login'), () => {
           this.showMenu = false;
           // 上游 `onLogin(sourceUrl)` → 打开登录页；本地登录页尚未迁移，先按不可用口径提示。
           this.getUIContext().getPromptAction().showToast({ message: '登录页尚未迁移' });
         })
       }
-      this.menuItem('刷新分类', () => {
+      this.menuItem(Strings.get('refresh_sort'), () => {
         this.showMenu = false;
         // 上游 `onRefreshSort`：先 `clearSortCache()`，再重新 `loadSorts`。
         const model = this.sortModel;
@@ -746,7 +747,7 @@ export struct RssArticleListPage {
           })
           .catch((error: Error) => AppLog.put('RSS 源变量读取失败', error));
       })
-      this.menuItem('编辑源', () => {
+      this.menuItem(Strings.get('edit_source'), () => {
         this.showMenu = false;
         // 上游 `onEditSource(sourceUrl)` → 打开订阅源编辑页；本地该页尚未迁移。
         this.getUIContext().getPromptAction().showToast({ message: '订阅源编辑页尚未迁移' });
@@ -756,7 +757,7 @@ export struct RssArticleListPage {
         // 上游 `onSwitchLayout`：`viewModel.switchLayout()` 后回填 `articleStyle`。
         this.sortModel?.onIntent(rssSortIntentSwitchLayout());
       })
-      this.menuItem('阅读记录', () => {
+      this.menuItem(Strings.get('read_record'), () => {
         this.showMenu = false;
         this.loadRecords();
       })
@@ -890,7 +891,7 @@ export struct RssArticleListPage {
             this.showVariableSheet = false;
             // 上游 `onSaveSourceVariable`：`viewModel.setSourceVariable(sheet.value)` + toast。
             this.sortModel?.onIntent(rssSortIntentSetSourceVariable(this.variableValue));
-            this.getUIContext().getPromptAction().showToast({ message: '保存成功' });
+            this.getUIContext().getPromptAction().showToast({ message: Strings.get('save_success') });
           })
       }
       .width('100%')
@@ -924,7 +925,7 @@ export struct RssArticleListPage {
   recordSheet() {
     Column({ space: SPACE_8 }) {
       Row() {
-        Text('阅读记录').fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
+        Text(Strings.get('read_record')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1).textAlign(TextAlign.Start)
         Text('清空').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .onClick(() => this.clearRecords())
@@ -933,7 +934,7 @@ export struct RssArticleListPage {
       .padding({ bottom: SPACE_8 })
 
       if (this.records.length === 0) {
-        Text('没有内容哦').fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+        Text(Strings.get('search_empty')).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
           .width('100%').padding({ top: 48, bottom: 48 }).textAlign(TextAlign.Center)
       } else {
         List({ space: SPACE_8 }) {
@@ -996,12 +997,12 @@ export struct RssArticleListPage {
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
         } else if (this.articles.length === 0) {
           Column({ space: SPACE_8 }) {
-            Text(this.loadState.errorMessage.length > 0 ? this.loadState.errorMessage : '没有内容哦')
+            Text(this.loadState.errorMessage.length > 0 ? this.loadState.errorMessage : Strings.get('search_empty'))
               .fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
               .maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis })
               .textAlign(TextAlign.Center)
             if (this.loadState.errorMessage.length > 0) {
-              Text('重试').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+              Text(Strings.get('retry')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
                 .onClick(() => this.refresh())
             }
           }

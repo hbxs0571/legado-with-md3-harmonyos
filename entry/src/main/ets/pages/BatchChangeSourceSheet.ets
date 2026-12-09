@@ -26,6 +26,7 @@ import { BookSourcePickerSheet } from '../components/booksource/BookSourcePicker
 import { DEFAULT_CHANGE_SOURCE_SETTINGS } from '../data/ChangeSourceSettingsRepository';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 预览状态：对齐上游 BatchChangeSourcePreviewStatus（ChangeBookSourceUseCase.kt:65-69）。 */
 export const BATCH_PREVIEW_MATCHED: number = 0;
@@ -544,10 +545,10 @@ export struct BatchChangeSourceSheet {
                 this.PreviewActionButton('不迁移', () => this.skipPreviewItem(item.bookUrl))
                 // G-7：上游 `onMigrate = { bookUrl -> dispatch(MigratePreviewItem(bookUrl)) }`
                 // （`:824`）——只迁移这一本，成功后该行从预览列表移除（`removePreviewItem`）。
-                this.PreviewActionButton('迁移', () => { void this.migratePreviewItem(item); })
+                this.PreviewActionButton(Strings.get('bookshelf_conflict_migrate'), () => { void this.migratePreviewItem(item); })
                 // G-7：上游 `onAddToShelf = { bookUrl -> dispatch(AddPreviewItemToShelf(bookUrl)) }`
                 // （`:826`）——把候选作为新书加入书架，旧书保持不动。
-                this.PreviewActionButton('新增', () => { void this.addPreviewItemToShelf(item); })
+                this.PreviewActionButton(Strings.get('import_status_new'), () => { void this.addPreviewItemToShelf(item); })
                 if (item.candidates.length > 1) {
                   this.PreviewActionButton('查看其他源信息',
                     () => this.otherSourceBookUrl = item.bookUrl)

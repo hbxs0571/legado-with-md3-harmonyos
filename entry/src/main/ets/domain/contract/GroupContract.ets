@@ -19,6 +19,7 @@
 import { BookGroup } from '../../model/BookGroup';
 import { TagGroupRule } from '../../model/TagGroupRule';
 import { BookGroupUpdate, NewBookGroup, TagGroupRuleUpdate } from '../model/BookGroupMutation';
+import { Strings } from '../../lib/Strings';
 
 /** 上游 `GroupViewModel` 的对外状态（本地适配层，字段来源见文件头）。 */
 export interface GroupUiState {
@@ -162,7 +163,7 @@ export function groupEffectRemoved(): GroupEffect {
 }
 
 export function groupEffectCoverCleared(): GroupEffect {
-  return groupEffect('CoverCleared', '封面已重置', undefined);
+  return groupEffect('CoverCleared', Strings.get('cover_reset'), undefined);
 }
 
 export function groupEffectMessage(message: string): GroupEffect {

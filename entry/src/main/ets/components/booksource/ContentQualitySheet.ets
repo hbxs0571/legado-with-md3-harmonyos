@@ -18,6 +18,7 @@ import { AppGlyph } from '../AppGlyph';
 import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, TITLE_SMALL } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
 import { ContentQualityStage } from '../../bookSource/SearchContract';
+import { Strings } from '../../lib/Strings';
 
 /** 流程条四段的展示名（上游 `content_quality_stage_*` 四条文案）。 */
 const PIPELINE_LABELS: string[] = ['章节数', '清洗', '匹配', '排除'];
@@ -96,7 +97,7 @@ export struct ContentQualitySheet {
     Column() {
       // 标题栏：标题 + 右侧「开始检测」（上游 endAction 的 SmallPlainButton(Check)）。
       Row() {
-        Text('内容质量检测')
+        Text(Strings.get('content_quality_detection'))
           .fontSize(TITLE_SMALL)
           .fontColor(this.themeColorTextPrimary)
           .layoutWeight(1)
@@ -106,7 +107,7 @@ export struct ContentQualitySheet {
             glyphSize: 18,
             tint: (!this.isRunning && this.resultCount > 0) ? this.themeColorAccent : this.themeColorTextTertiary
           })
-          Text('开始检测')
+          Text(Strings.get('content_quality_start'))
             .fontSize(LABEL_MEDIUM)
             .fontColor((!this.isRunning && this.resultCount > 0) ? this.themeColorAccent : this.themeColorTextTertiary)
         }
@@ -123,26 +124,26 @@ export struct ContentQualitySheet {
 
       Column({ space: SPACE_8 }) {
         this.InputField(
-          '指定检测章节',
-          '例如：1,3,5 或 1-5；若书源章节数不足（少于指定的最大章节号），该书源将被自动排除',
+          Strings.get('content_quality_chapters'),
+          Strings.get('content_quality_chapters_summary'),
           this.chapterSpec,
           (value: string) => { this.onChapterSpecChange(value); }
         )
         this.InputField(
-          '主角名或关键词',
-          '多个关键词可用逗号或空格分隔',
+          Strings.get('content_quality_keywords'),
+          Strings.get('content_quality_keywords_summary'),
           this.keywords,
           (value: string) => { this.onKeywordsChange(value); }
         )
         this.InputField(
-          '跳过章节头部字数',
-          '忽略广告、版权声明等头部内容',
+          Strings.get('content_quality_skip_chars'),
+          Strings.get('content_quality_skip_chars_summary'),
           this.skipHeadChars,
           (value: string) => { this.onSkipHeadCharsChange(value); }
         )
 
         // 上游 `AppText(content_quality_pipeline, labelMediumEmphasized, onSurfaceVariant)`。
-        Text('章节数量 → 内容清洗 → 多关键词匹配 → 自动排除')
+        Text(Strings.get('content_quality_pipeline'))
           .fontSize(LABEL_MEDIUM_EMPHASIZED)
           .fontColor(this.themeColorTextSecondary)
           .width('100%')

@@ -16,17 +16,18 @@ import { AppGlyph } from './AppGlyph';
 import { BODY_MEDIUM, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from './typography/TypographyTokens';
 import { BaseImportUiState, ImportItemWrapper, ImportStatus } from '../domain/contract/UiStateBasics';
 import { RssSource } from '../model/RssSource';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `ImportStatus` 的三态文案（`ImportRssSourceDialog.SourcesAdapter`）。 */
 function importStatusLabel(status: ImportStatus): string {
   if (status === ImportStatus.New) {
-    return '新增';
+    return Strings.get('import_status_new');
   }
   if (status === ImportStatus.Update) {
     return '更新';
   }
   if (status === ImportStatus.Existing) {
-    return '已有';
+    return Strings.get('import_status_existing');
   }
   return '错误';
 }
@@ -108,7 +109,7 @@ export struct RssSourceImportPanel {
         Text(this.state.msg)
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextTertiary)
           .margin({ top: 12 }).maxLines(6).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text('确定')
+        Text(Strings.get('dialog_confirm'))
           .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).margin({ top: 20 })
           .padding({ left: 20, right: 20, top: 8, bottom: 8 })
           .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(16)
@@ -142,7 +143,7 @@ export struct RssSourceImportPanel {
       .width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
 
       Row() {
-        Text(this.allSelected() ? '全不选' : '全选')
+        Text(this.allSelected() ? '全不选' : Strings.get('select_all'))
           .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
           .onClick(() => { this.onToggleAll(!this.allSelected()); })
       }

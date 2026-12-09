@@ -1,5 +1,6 @@
 import { relationalStore } from '@kit.ArkData';
 import { RdbMigration } from './RdbMigration';
+import { Strings } from '../../lib/Strings';
 
 /**
  * v24：六张「JSON 折叠」表展开成上游 Room 的逐列结构。
@@ -249,6 +250,9 @@ export class RdbMigrationV24 implements RdbMigration {
       `\`description\` TEXT, ` +
       `\`content\` TEXT, ` +
       `\`image\` TEXT, ` +
+      // 列默认值是 schema 的一部分，不是界面文案：上游 `RssStar.kt:25` 写的是
+      // `@ColumnInfo(defaultValue = "默认分组")`，建表语句里就是这串字面量。
+      // 不能换成 `Strings.get(...)` —— 那会被当成 SQL 文本原样执行，建表直接语法错。
       `\`group\` TEXT NOT NULL DEFAULT '默认分组', ` +
       `\`variable\` TEXT, ` +
       `\`type\` INTEGER NOT NULL DEFAULT 0, ` +
@@ -285,6 +289,7 @@ export class RdbMigrationV24 implements RdbMigration {
       `\`description\` TEXT, ` +
       `\`content\` TEXT, ` +
       `\`image\` TEXT, ` +
+      // 同 rssStars：上游 `RssArticle.kt:24` 的 `@ColumnInfo(defaultValue = "默认分组")`。
       `\`group\` TEXT NOT NULL DEFAULT '默认分组', ` +
       `\`read\` INTEGER NOT NULL, ` +
       `\`variable\` TEXT, ` +

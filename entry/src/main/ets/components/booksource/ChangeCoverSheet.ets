@@ -31,6 +31,7 @@ import {
   changeCoverIntentToggleSearch,
   emptyChangeCoverUiState
 } from '../../domain/contract/ChangeCoverContract';
+import { Strings } from '../../lib/Strings';
 
 /** 网格列间距 / 行间距，上游 `spacedBy(12.dp)`。 */
 const GRID_GAP: number = 12;
@@ -133,7 +134,7 @@ export struct ChangeCoverSheet {
   build() {
     Column() {
       Row() {
-        Text('封面换源').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+        Text(Strings.get('change_cover_source')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
         // 上游 endAction：搜索中是 MoreVert（more_menu），空闲是 Refresh（refresh）。
         Row() {

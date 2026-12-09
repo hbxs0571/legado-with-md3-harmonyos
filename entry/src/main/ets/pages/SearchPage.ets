@@ -64,6 +64,7 @@ import {
   SPACE_12, SPACE_16, SPACE_24, SPACE_4, SPACE_8
 } from '../components/UiTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `SearchScreen.kt:187` 的 `debounce(200)`。 */
 /** 上游 `SearchScreen.kt:531` 的列表 `contentPadding(top = 48.dp, bottom = 8.dp)`。 */
@@ -436,11 +437,11 @@ export struct SearchPage {
   }
 
   private fabTooltipOf(): string {
-    return this.state.isSearching ? '停止' : '开始';
+    return this.state.isSearching ? '停止' : Strings.get('start');
   }
 
   private fabLabelOf(): string {
-    return this.state.isSearching ? '停止搜索' : '加载更多';
+    return this.state.isSearching ? '停止搜索' : Strings.get('load_more');
   }
 
   /** 上游 `SearchScreen.kt:203-212`：允许触底加载的四个条件。 */
@@ -677,7 +678,7 @@ export struct SearchPage {
       next.enabledSources = enabled;
       next.enabledGroups = groupNames;
       next.selectedScopeSourceUrls = sourceUrls;
-      next.scopeDisplay = scopeDisplay(scopeRaw, '全部书源');
+      next.scopeDisplay = scopeDisplay(scopeRaw, Strings.get('all_source'));
       next.scopeDisplayNames = scopeDisplayNames(scopeRaw);
       next.isAllScope = scopeIsAll(scopeRaw);
       next.isSourceScope = scopeIsSource(scopeRaw);
@@ -1250,7 +1251,7 @@ export struct SearchPage {
         this.patch((next: SearchUiState) => { next.bookshelfConflict = conflict; });
         return;
       }
-      this.emitEffect(showMessageEffect('书籍已添加到书架'));
+      this.emitEffect(showMessageEffect(Strings.get('book_added_to_shelf')));
     } catch (error) {
       this.emitEffect(showMessageEffect(`加入书架失败：${error instanceof Error ? error.message : String(error)}`));
     }
@@ -1625,7 +1626,7 @@ export struct SearchPage {
       showDivider: false,
       tint: (this.isSourceGroupedMode() || this.state.selectedSourceTypes.length > 0)
         ? this.themeColorAccent : '',
-      accessibilityLabel: '设置',
+      accessibilityLabel: Strings.get('setting'),
       onSelect: () => {
         this.hideKeyboard();
         const intent = this.intentOf('SetSettingsSheetVisible');
@@ -1636,7 +1637,7 @@ export struct SearchPage {
     TopBarButton({
       icon: this.state.exactMatch ? 'searchPrecisionOn' : 'searchPrecisionOff',
       tint: this.state.exactMatch ? this.themeColorAccent : '',
-      accessibilityLabel: '精准搜索',
+      accessibilityLabel: Strings.get('precision_search'),
       onSelect: () => {
         this.hideKeyboard();
         const intent = this.intentOf('SetMatchMode');
@@ -1647,7 +1648,7 @@ export struct SearchPage {
     TopBarButton({
       icon: 'profileFilterAlt',
       tint: !this.state.isAllScope ? this.themeColorAccent : '',
-      accessibilityLabel: '筛选',
+      accessibilityLabel: Strings.get('screen'),
       onSelect: () => {
         this.hideKeyboard();
         const intent = this.intentOf('SetScopeSheetVisible');
@@ -1692,7 +1693,7 @@ export struct SearchPage {
         ListItem() {
           Row({ space: SPACE_8 }) {
             AppGlyph({ name: 'book', glyphSize: 18, tint: this.themeColorTextSecondary })
-            Text('书架')
+            Text(Strings.get('bookshelf'))
               .fontSize(TITLE_SMALL)
               .fontColor(this.themeColorTextSecondary)
               .layoutWeight(1)
@@ -1726,7 +1727,7 @@ export struct SearchPage {
             .fontColor(this.themeColorTextSecondary)
             .layoutWeight(1)
           if (this.state.history.length > 0) {
-            Text('清除所有')
+            Text(Strings.get('clear_all'))
               .fontSize(LABEL_MEDIUM)
               .fontColor(this.themeColorAccent)
               .padding({ left: SPACE_8, right: SPACE_8, top: SPACE_4, bottom: SPACE_4 })
@@ -1742,7 +1743,7 @@ export struct SearchPage {
       }
       if (this.state.history.length === 0) {
         ListItem() {
-          Text('没有内容哦')
+          Text(Strings.get('search_empty'))
             .fontSize(BODY_SMALL)
             .fontColor(this.themeColorTextTertiary)
             .width('100%')
@@ -1965,15 +1966,15 @@ export struct SearchPage {
         }
         .justifyContent(FlexAlign.Center)
       } else if (!hasResult && this.state.committedQuery.length > 0) {
-        Text('没有内容哦')
+        Text(Strings.get('search_empty'))
           .fontSize(BODY_SMALL)
           .fontColor(this.themeColorTextTertiary)
       } else if (this.state.hasMore) {
-        Text('上拉或点击按钮加载更多')
+        Text(Strings.get('search_has_more'))
           .fontSize(BODY_SMALL)
           .fontColor(this.themeColorTextTertiary)
       } else {
-        Text('没有内容哦')
+        Text(Strings.get('search_empty'))
           .fontSize(BODY_SMALL)
           .fontColor(this.themeColorTextTertiary)
       }
@@ -2129,9 +2130,9 @@ export struct SearchPage {
         Row() {
           SearchBar({
             query: this.state.query,
-            placeholder: '搜索书名、作者',
+            placeholder: Strings.get('search_book_key'),
             showClear: this.state.query.length > 0,
-            clearLabel: '清除',
+            clearLabel: Strings.get('clear'),
             onQueryChange: (value: string) => {
               // 输入新关键词时顶栏回到完全展开（偏移量归零，连续进度也归零）。
               this.collapsedHeader = false;
@@ -2279,8 +2280,8 @@ export struct SearchPage {
       // 清空历史确认（上游 `AppAlertDialog(draw / sure_clear_search_history)`）。
       if (this.state.showClearHistoryDialog) {
         AppAlertDialog({
-          title: '提醒',
-          text: '是否确认清除所有搜索历史记录',
+          title: Strings.get('draw'),
+          text: Strings.get('sure_clear_search_history'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => { this.onIntent(this.intentOf('ConfirmClearHistory')); },
@@ -2295,7 +2296,7 @@ export struct SearchPage {
       // 空范围提示（上游 `AppAlertDialog(emptyScopeAction)`）。
       if (this.state.emptyScopeAction !== undefined) {
         AppAlertDialog({
-          title: '提醒',
+          title: Strings.get('draw'),
           text: this.emptyScopeText(),
           confirmText: '确认',
           dismissText: '取消',

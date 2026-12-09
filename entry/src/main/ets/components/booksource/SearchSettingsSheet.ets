@@ -18,6 +18,7 @@ import { SelectionItemCard } from './SelectionItemCard';
 import { UiDropdown } from '../settings/UiDropdown';
 import { BODY_SMALL, TITLE_SMALL } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 布局下拉的两个取值；对齐上游 `entryValues = ["1","0"]`。 */
 const LAYOUT_VALUES: string[] = ['1', '0'];
@@ -74,7 +75,7 @@ export struct SearchSettingsSheet {
 
   build() {
     Column() {
-      Text('设置')
+      Text(Strings.get('setting'))
         .fontSize(TITLE_SMALL)
         .fontColor(this.themeColorTextPrimary)
         .width('100%')
@@ -84,7 +85,7 @@ export struct SearchSettingsSheet {
       Column({ space: SPACE_8 }) {
         // ① 布局模式下拉。
         UiDropdown({
-          title: '布局模式',
+          title: Strings.get('layout_mode'),
           option: `${this.layoutMode}`,
           options: LAYOUT_VALUES,
           labelOf: (value: string): string => this.layoutLabelOf(value),
@@ -99,12 +100,12 @@ export struct SearchSettingsSheet {
         // ② 内容质量检测入口。
         Row() {
           Column() {
-            Text('内容质量检测')
+            Text(Strings.get('content_quality_detection'))
               .fontSize(TITLE_SMALL)
               .fontColor(this.themeColorTextPrimary)
               .width('100%')
               .textAlign(TextAlign.Start)
-            Text('过滤章节内容异常或与目标书籍无关的书源')
+            Text(Strings.get('content_quality_detection_summary'))
               .fontSize(BODY_SMALL)
               .fontColor(this.themeColorTextTertiary)
               .width('100%')
@@ -121,7 +122,7 @@ export struct SearchSettingsSheet {
         .onClick(() => { this.onOpenContentQuality(); })
 
         // ③ 搜索类型标题。
-        this.SectionLabel('list', '搜索类型')
+        this.SectionLabel('list', Strings.get('search_type'))
 
         // ④ 四个选项：全部 / 小说 / 漫画 / 音频。
         Column({ space: SPACE_4 }) {

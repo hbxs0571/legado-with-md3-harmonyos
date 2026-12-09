@@ -29,6 +29,7 @@ import {
   emptyDownloadCacheConfigUiState
 } from '../domain/contract/DownloadCacheConfigContract';
 import { DownloadCacheConfigViewModel, localBookContentCacheMb } from '../viewmodel/DownloadCacheConfigViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * 下载与缓存设置页。逐项对齐上游 `ui/config/downloadCacheConfig/DownloadCacheConfigScreen.kt`。
@@ -132,21 +133,21 @@ export struct AppDownloadCacheSettingsPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '下载与缓存', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('download_cache_config'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
           // 上游 `SplicedColumnGroup(R.string.http_cache)`：封面缓存 / 漫画缓存两行，
           // description 都是 `cache_size_mb`（`%1$.1f MB`）。
-          UiSection({ title: 'HTTP缓存' }) {
+          UiSection({ title: Strings.get('http_cache') }) {
             UiAction({
-              title: '封面缓存',
+              title: Strings.get('cover_cache'),
               detail: this.sizeText(this.uiState.coverCacheSizeMb),
               onSelect: () => this.showDialog(DownloadCacheConfigDialog.ClearCoverCache)
             })
             UiAction({
               showDivider: false,
-              title: '漫画缓存',
+              title: Strings.get('manga_cache'),
               detail: this.sizeText(this.uiState.mangaCacheSizeMb),
               onSelect: () => this.showDialog(DownloadCacheConfigDialog.ClearMangaCache)
             })
@@ -154,16 +155,16 @@ export struct AppDownloadCacheSettingsPage {
           // 上游 `SplicedColumnGroup(R.string.download_setting)`：四个滑块。
           UiSection({ title: '下载' }) {
             UiSlider({
-              title: '更新和搜索线程',
-              detail: '控制更新和搜索线程的并发数量。数值越高越不稳定',
+              title: Strings.get('threads_num_title'),
+              detail: Strings.get('threads_num_summary'),
               value: this.uiState.settings.threadCount ?? 16,
               minValue: 1,
               maxValue: 256,
               onChange: (v: number) => this.dispatch(downloadCacheIntentSetThreadCount(v))
             })
             UiSlider({
-              title: '书籍缓存下载线程',
-              detail: '控制离线缓存章节下载的并发数量。数值越高越不稳定',
+              title: Strings.get('cache_book_threads_num_title'),
+              detail: Strings.get('cache_book_threads_num_summary'),
               value: this.uiState.settings.cacheBookThreadCount ?? 16,
               minValue: 1,
               maxValue: 8,
@@ -172,7 +173,7 @@ export struct AppDownloadCacheSettingsPage {
             // 上游 `pre_download_s`「预先下载向后 %s 章正文」/`pre_download_prev_s`「预先下载向前 %s 章正文」
             // （`values-zh-rCN/strings.xml:1139-1143`），0 视为关闭。
             UiSlider({
-              title: '向后预下载',
+              title: Strings.get('pre_download'),
               detail: `预先下载向后 ${this.uiState.settings.preDownloadNum ?? 10} 章正文`,
               value: this.uiState.settings.preDownloadNum ?? 10,
               minValue: 0,
@@ -181,7 +182,7 @@ export struct AppDownloadCacheSettingsPage {
             })
             // 上游无此字段，本地架构差异（整本正文缓存策略）引入；detail 为本地可读说明。
             UiSlider({
-              title: '向前预下载',
+              title: Strings.get('pre_download_prev'),
               detail: `预先下载向前 ${this.uiState.settings.preDownloadNumPrev ?? 0} 章正文`,
               value: this.uiState.settings.preDownloadNumPrev ?? 0,
               minValue: 0,
@@ -199,9 +200,9 @@ export struct AppDownloadCacheSettingsPage {
             })
           }
           // 上游 `SplicedColumnGroup(R.string.image_cache)`：图片绘制缓存 / 漫画保留数量。
-          UiSection({ title: '图片缓存' }) {
+          UiSection({ title: Strings.get('image_cache') }) {
             UiSlider({
-              title: '图片绘制缓存',
+              title: Strings.get('bitmap_cache_size'),
               detail: `当前最大缓存 ${this.uiState.settings.bitmapCacheSize ?? 50} MB`,
               value: this.uiState.settings.bitmapCacheSize ?? 50,
               minValue: 1,
@@ -210,7 +211,7 @@ export struct AppDownloadCacheSettingsPage {
             })
             UiSlider({
               showDivider: false,
-              title: '漫画保留数量',
+              title: Strings.get('image_retain_number'),
               detail: `保留已读章节数量 ${this.uiState.settings.imageRetainNum ?? 0}`,
               value: this.uiState.settings.imageRetainNum ?? 0,
               minValue: 0,
@@ -219,9 +220,9 @@ export struct AppDownloadCacheSettingsPage {
             })
           }
           // 上游 `SplicedColumnGroup(R.string.network)`：用户代理 Input + Cronet Switch。
-          UiSection({ title: '网络' }) {
+          UiSection({ title: Strings.get('network') }) {
             UiInput({
-              title: '用户代理',
+              title: Strings.get('user_agent'),
               value: this.uiState.settings.userAgent ?? '',
               defaultValue: '',
               onConfirm: (v: string) => this.dispatch(downloadCacheIntentSetUserAgent(v))
@@ -232,7 +233,7 @@ export struct AppDownloadCacheSettingsPage {
             UiSwitch({
               showDivider: false,
               title: 'Cronet',
-              detail: '使用 Cronet 网络组件',
+              detail: Strings.get('pref_cronet_summary'),
               value: this.uiState.settings.cronetEnabled ?? false,
               onChange: (_enabled: boolean) => {
                 this.onUnavailableAction('「Cronet」当前平台无法适配：鸿蒙平台无 Chromium 网络栈');
@@ -242,14 +243,14 @@ export struct AppDownloadCacheSettingsPage {
           // 上游 `SplicedColumnGroup(R.string.other_setting)`：清理缓存 / 压缩数据库。
           UiSection({ title: '高级' }) {
             UiAction({
-              title: '清理缓存',
-              detail: '清除已下载书籍和字体缓存',
+              title: Strings.get('clear_cache'),
+              detail: Strings.get('clear_cache_summary'),
               onSelect: () => this.showDialog(DownloadCacheConfigDialog.ClearBookCache)
             })
             UiAction({
               showDivider: false,
-              title: '压缩数据库',
-              detail: '减小数据库文件的大小',
+              title: Strings.get('shrink_database'),
+              detail: Strings.get('shrink_database_summary'),
               onSelect: () => this.showDialog(DownloadCacheConfigDialog.ShrinkDatabase)
             })
           }
@@ -259,8 +260,8 @@ export struct AppDownloadCacheSettingsPage {
       // 上游四个 AppAlertDialog：前三处正文 `sure_del`「是否确认删除?」，压缩数据库是 `sure`「确认」。
       if (this.uiState.dialog === DownloadCacheConfigDialog.ClearCoverCache) {
         AppAlertDialog({
-          title: '封面缓存',
-          text: '是否确认删除?',
+          title: Strings.get('cover_cache'),
+          text: Strings.get('sure_del'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => this.confirmDialog(),
@@ -269,8 +270,8 @@ export struct AppDownloadCacheSettingsPage {
       }
       if (this.uiState.dialog === DownloadCacheConfigDialog.ClearMangaCache) {
         AppAlertDialog({
-          title: '漫画缓存',
-          text: '是否确认删除?',
+          title: Strings.get('manga_cache'),
+          text: Strings.get('sure_del'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => this.confirmDialog(),
@@ -279,8 +280,8 @@ export struct AppDownloadCacheSettingsPage {
       }
       if (this.uiState.dialog === DownloadCacheConfigDialog.ClearBookCache) {
         AppAlertDialog({
-          title: '清理缓存',
-          text: '是否确认删除?',
+          title: Strings.get('clear_cache'),
+          text: Strings.get('sure_del'),
           confirmText: '确认',
           dismissText: '取消',
           onConfirm: () => this.confirmDialog(),
@@ -289,7 +290,7 @@ export struct AppDownloadCacheSettingsPage {
       }
       if (this.uiState.dialog === DownloadCacheConfigDialog.ShrinkDatabase) {
         AppAlertDialog({
-          title: '压缩数据库',
+          title: Strings.get('shrink_database'),
           text: '确认',
           confirmText: '确认',
           dismissText: '取消',

@@ -8,6 +8,7 @@ import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_2, SPACE_4, SPACE_8 } from '../UiTokens';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 字体选择面板，对齐上游 `ui/widget/components/FontSelectSheet.kt` + `FontSelectGrid.kt`。
@@ -100,13 +101,13 @@ export struct AppFontSheet {
   /** 上游 `fontFolderMessage()`：四态里只有 Unreadable / Empty / Loaded 空 出提示行。 */
   private folderMessage(): string {
     if (this.folderState === AppFontFolderState.Unreadable) {
-      return '无法读取已选的字体文件夹（系统文件选择器可能已失效授权），已改为显示应用内字体；请重新选择文件夹或直接导入字体文件';
+      return Strings.get('font_folder_not_accessible');
     }
     if (this.folderState === AppFontFolderState.Empty) {
-      return '已选的字体文件夹里读不到任何文件。若字体确实放在里面仍不显示，是部分国产 ROM 的系统文件选择器不支持，请改用「导入字体文件」';
+      return Strings.get('font_folder_empty_hint');
     }
     if (this.folderState === AppFontFolderState.Loaded && this.fonts.length === 0) {
-      return '已选的字体文件夹里没有 .ttf/.otf 字体';
+      return Strings.get('font_folder_no_fonts');
     }
     return '';
   }
@@ -169,9 +170,9 @@ export struct AppFontSheet {
         }
       }
       if (imported > 0) {
-        this.showToast('已导入字体，可在下方列表中选择');
+        this.showToast(Strings.get('font_import_done'));
       } else {
-        this.showToast('没有导入字体文件（仅支持 .ttf/.otf）');
+        this.showToast(Strings.get('font_import_none'));
       }
       this.reload();
     } catch (error) {
@@ -263,10 +264,10 @@ export struct AppFontSheet {
           AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorTextSecondary })
         }
         .padding({ left: SPACE_8, right: SPACE_8, top: SPACE_4, bottom: SPACE_4 })
-        .accessibilityText('清除')
+        .accessibilityText(Strings.get('clear'))
         .onClick(() => this.onClearFont());
 
-        Text('字体设置')
+        Text(Strings.get('font_setting'))
           .fontSize(HEADLINE_SMALL)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary)
@@ -277,7 +278,7 @@ export struct AppFontSheet {
 
         Row({ space: SPACE_4 }) {
           this.ActionButton('uploadFile', '导入', () => { this.importFonts(); });
-          this.ActionButton('profileFolder', '选择文件夹', () => { this.pickFolder(); });
+          this.ActionButton('profileFolder', Strings.get('select_folder'), () => { this.pickFolder(); });
         }
       }
       .width('100%')
@@ -299,7 +300,7 @@ export struct AppFontSheet {
           AppGlyph({ name: 'list', glyphSize: 20, tint: this.themeColorTextTertiary })
         }
         .padding({ left: SPACE_12, right: SPACE_12 })
-        .accessibilityText('排序')
+        .accessibilityText(Strings.get('sort'))
         .onClick(() => { this.sortMenuVisible = !this.sortMenuVisible; })
         .bindPopup(this.sortMenuVisible, {
           builder: this.SortMenu,
@@ -331,7 +332,7 @@ export struct AppFontSheet {
       // 字体网格：两列、间距 8、高 360（上游 LazyVerticalGrid 同参数）。
       if (this.visibleFonts().length === 0) {
         Column() {
-          Text('没有字体文件')
+          Text(Strings.get('theme_config_no_font_files'))
             .fontSize(BODY_MEDIUM)
             .fontColor(this.themeColorTextTertiary);
         }

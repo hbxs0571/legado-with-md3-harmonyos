@@ -60,6 +60,7 @@ import {
   writeTextToUri
 } from '../reader/cast/RegexCastTransfer';
 import { RegexCastTransferSummary } from '../reader/cast/RegexCastTransfer';
+import { Strings } from '../lib/Strings';
 
 /** 停用的池照样列出来，只加这个后缀（上游 `regex_cast_pool_disabled`）。 */
 const POOL_DISABLED_SUFFIX: string = '（已停用）';
@@ -536,7 +537,7 @@ export class RegexCastRuleViewModel {
         this.enqueue(async (): Promise<void> => {
           const text: string | undefined = await readTextFromUri(uri);
           if (text === undefined) {
-            this.emit(regexCastRuleEffectShowToast('不是本软件导出的正则角色文件'));
+            this.emit(regexCastRuleEffectShowToast(Strings.get('regex_cast_import_invalid')));
             return;
           }
           let summary: RegexCastTransferSummary | undefined = undefined;
@@ -546,7 +547,7 @@ export class RegexCastRuleViewModel {
             summary = undefined;
           }
           if (summary === undefined) {
-            this.emit(regexCastRuleEffectShowToast('不是本软件导出的正则角色文件'));
+            this.emit(regexCastRuleEffectShowToast(Strings.get('regex_cast_import_invalid')));
             return;
           }
           this.emit(regexCastRuleEffectShowToast(RegexCastRuleViewModel.importMessage(summary)));
@@ -732,7 +733,7 @@ export class RegexCastRuleViewModel {
     }
     const itemOptions: CastOption[] = [];
     if (poolId.length > 0) {
-      itemOptions.push(castOption('', '池内随机'));
+      itemOptions.push(castOption('', Strings.get('regex_cast_random')));
     }
     for (let index = 0; index < items.length; index++) {
       const option = items[index];
@@ -741,7 +742,7 @@ export class RegexCastRuleViewModel {
       }
     }
     const effectOptions: CastOption[] = [];
-    effectOptions.push(castOption('', '不变声'));
+    effectOptions.push(castOption('', Strings.get('regex_cast_effect_none')));
     if (role) {
       const presets: string[] = await VoiceEffectStore.enabledNames(context);
       for (let index = 0; index < presets.length; index++) {

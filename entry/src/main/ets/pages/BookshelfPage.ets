@@ -82,6 +82,7 @@ import {
   AutoGroupPlan
 } from '../data/AutoGroupEngine';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 卡片式菜单的统一宽度，与详情页溢出菜单同口径。
@@ -948,7 +949,7 @@ export struct BookshelfPage {
     if (this.bookshelfLoading) {
       return '加载中…';
     }
-    const shelf = '书架';
+    const shelf = Strings.get('bookshelf');
     const inSearch = this.showSearch;
     const style = this.layout.bookGroupStyle;
     const groupName = this.activeFilter();
@@ -994,10 +995,10 @@ export struct BookshelfPage {
    */
   private tagSourcesLabel(): string {
     const selected: string[] = [];
-    if (this.layoutDraft.bookshelfShowCustomTags) { selected.push('用户标签'); }
-    if (this.layoutDraft.bookshelfShowSourceTags) { selected.push('书源分类'); }
-    if (this.layoutDraft.bookshelfShowWordCount) { selected.push('字数'); }
-    return selected.length > 0 ? selected.join(' · ') : '未选择显示内容';
+    if (this.layoutDraft.bookshelfShowCustomTags) { selected.push(Strings.get('bookshelf_tag_custom')); }
+    if (this.layoutDraft.bookshelfShowSourceTags) { selected.push(Strings.get('source_categories')); }
+    if (this.layoutDraft.bookshelfShowWordCount) { selected.push(Strings.get('bookshelf_tag_word_count')); }
+    return selected.length > 0 ? selected.join(' · ') : Strings.get('bookshelf_tag_none');
   }
 
   /** 打开标签内容对话框：草稿取当前设置（上游 rememberSaveable 初始值）。 */
@@ -1132,10 +1133,10 @@ export struct BookshelfPage {
     if (!this.layout.showTip) { return ''; }
     const type: number = book.type ?? 0;
     if (bookHasType(type, BOOK_TYPE_AUDIO)) { return '音频'; }
-    if (bookHasType(type, BOOK_TYPE_IMAGE)) { return '漫画'; }
-    if (bookHasType(type, BOOK_TYPE_WEB_FILE)) { return '网页文件'; }
-    if (book.isLocal) { return '本地'; }
-    return '小说';
+    if (bookHasType(type, BOOK_TYPE_IMAGE)) { return Strings.get('manga'); }
+    if (bookHasType(type, BOOK_TYPE_WEB_FILE)) { return Strings.get('web_file'); }
+    if (book.isLocal) { return Strings.get('local'); }
+    return Strings.get('noval');
   }
 
   /** 标签拼接顺序：自定义标签 → 来源分类(去重) → 字数，三段各由对应开关控制。 */
@@ -1209,7 +1210,7 @@ export struct BookshelfPage {
    * 空串跳过、去重、以「, 」连接。锁定态整段换成 `private_hidden_label`（已隐藏），不泄漏书名。
    */
   private a11yLabelOf(book: Book): string {
-    if (this.isBookLocked(book)) { return '已隐藏'; }
+    if (this.isBookLocked(book)) { return Strings.get('private_hidden_label'); }
     const details: string[] = [];
     const unread = this.unreadTextOf(book);
     const parts: string[] = [
@@ -1530,7 +1531,7 @@ export struct BookshelfPage {
   @Builder
   private BatchDeleteDialog() {
     AppAlertDialog({
-      title: '删除选中',
+      title: Strings.get('delete_selected'),
       text: `已选${this.selectedBookKeys.size}本`,
       confirmText: '删除',
       dismissText: '取消',
@@ -1539,7 +1540,7 @@ export struct BookshelfPage {
     }) {
       if (this.selectedBooks().some((book: Book) => book.isLocal)) {
         DialogCheckRow({
-          label: '删除源文件',
+          label: Strings.get('delete_book_file'),
           initialChecked: this.batchDeleteSource,
           onCheckedChange: (checked: boolean) => { this.batchDeleteSource = checked; }
         })
@@ -1610,7 +1611,7 @@ export struct BookshelfPage {
                 .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).layoutWeight(1)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               // 上游 trailingAction = SmallPlainButton(Edit) → GroupEditSheet
-              Text('编辑').fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary).padding(6)
+              Text(Strings.get('edit')).fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary).padding(6)
                 .onClick(() => {
                   const target = this.groups.find((group: BookGroup) => group.groupName === groupName);
                   if (target !== undefined) {
@@ -1647,8 +1648,8 @@ export struct BookshelfPage {
   @Builder
   private BatchDownloadConfirmDialog() {
     AppAlertDialog({
-      title: '提醒',
-      text: '是否确认开始缓存？',
+      title: Strings.get('draw'),
+      text: Strings.get('sure_cache_book'),
       confirmText: '确认',
       dismissText: '取消',
       onConfirm: () => {
@@ -1686,11 +1687,11 @@ export struct BookshelfPage {
   @Builder
   private AiApplyConfirmDialog() {
     AppAlertDialog({
-      title: '确认执行分组方案',
+      title: Strings.get('ai_auto_group_confirm_title'),
       text: this.aiIncrementalOnly
         ? `将创建 ${this.aiNewGroupCount()} 个分组，为 ${this.aiAssignedCount()} 本未分组书籍设置分组，跳过 ${this.aiIgnoredBooks.length} 本书。已分组书籍和私密分组保持不变。`
         : `将创建 ${this.aiNewGroupCount()} 个分组，调整 ${this.aiAssignedCount()} 本书，跳过 ${this.aiIgnoredBooks.length} 本书。现有公开分组归属会被替换，私密分组保持不变。`,
-      confirmText: '执行',
+      confirmText: Strings.get('ai_auto_group_execute'),
       dismissText: '取消',
       onConfirm: () => {
         this.closeAiApplyDialog();
@@ -1832,7 +1833,7 @@ export struct BookshelfPage {
       // 失败只报「密码错误」，不区分「没设过」与「不对」，避免泄露状态。
       // 上游走 snackbar（BookshelfViewModel.kt:872-887），这里先关框再提示，避免被对话框遮住。
       this.closePasswordDialog();
-      this.onUnavailableAction('密码错误');
+      this.onUnavailableAction(Strings.get('private_unlock_password_error'));
       return;
     }
     this.completeUnlock();
@@ -1865,7 +1866,7 @@ export struct BookshelfPage {
         .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).margin({ top: 12 })
       Text(this.privateHasPassword ? '验证后可以查看组内书籍' : '先在隐私设置里设置本地密码，才能查看组内书籍')
         .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 6 })
-      Text(this.privateHasPassword ? '验证后查看' : '设置本地密码')
+      Text(this.privateHasPassword ? '验证后查看' : Strings.get('set_local_password'))
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding({ left: 18, right: 18, top: 8, bottom: 8 })
         .backgroundColor(this.themeColorSurfaceElevated).borderRadius(16).margin({ top: 16 })
         .onClick(() => {
@@ -1888,7 +1889,7 @@ export struct BookshelfPage {
   @Builder
   private PasswordDialog() {
     AppAlertDialog({
-      title: '输入本地密码',
+      title: Strings.get('private_unlock_password_title'),
       confirmText: '确认',
       dismissText: '取消',
       onConfirm: () => { void this.submitPassword(); },
@@ -1896,7 +1897,7 @@ export struct BookshelfPage {
     }) {
       DialogTextInput({
         initialText: this.passwordInput,
-        placeholder: '输入本地密码',
+        placeholder: Strings.get('private_unlock_password_title'),
         maxLines: 1,
         isPassword: true,
         onValueChange: (value: string) => { this.passwordInput = value; }
@@ -2107,9 +2108,9 @@ export struct BookshelfPage {
     // 顺序与文案对齐上游 GroupManageSheet.kt:160-186 的四项（AI 自动分组在 C-14 单独补）。
     return [
       { key: 'new_group', title: '新建分组' },
-      { key: 'ai_auto_group', title: 'AI 自动分组' },
-      { key: 'add_tag_rule', title: '新建标签分组' },
-      { key: 'sync_tag_rule', title: '同步标签分组' }
+      { key: 'ai_auto_group', title: Strings.get('ai_auto_group') },
+      { key: 'add_tag_rule', title: Strings.get('tag_group_add_rule') },
+      { key: 'sync_tag_rule', title: Strings.get('tag_group_sync') }
     ];
   }
 
@@ -2205,8 +2206,8 @@ export struct BookshelfPage {
     } catch (error) {
       const kind = error instanceof AutoGroupError ? (error as AutoGroupError).kind : 'Unexpected';
       this.aiErrorText = kind === 'EmptyBookshelf'
-        ? '书架没有可分析的书籍。'
-        : 'AI 自动分组失败。';
+        ? Strings.get('ai_auto_group_error_empty_shelf')
+        : Strings.get('ai_auto_group_error_unexpected');
       this.aiPhase = 'Error';
     }
   }
@@ -2215,8 +2216,8 @@ export struct BookshelfPage {
   private aiStartAnalyze(): void {
     if (this.aiCandidateCount() === 0) {
       this.aiErrorText = this.aiIncrementalOnly
-        ? '没有未分组书籍可分析，可关闭增量分组以分析整个书架。'
-        : '书架没有可分析的书籍。';
+        ? Strings.get('ai_auto_group_no_ungrouped_books')
+        : Strings.get('ai_auto_group_error_empty_shelf');
       this.aiPhase = 'Error';
       return;
     }
@@ -2231,7 +2232,7 @@ export struct BookshelfPage {
   private aiRevise(): void {
     const extra = this.aiRevisionInstruction.trim();
     if (extra.length === 0) {
-      this.onUnavailableAction('请输入调整要求');
+      this.onUnavailableAction(Strings.get('ai_auto_group_message_enter_revision'));
       return;
     }
     this.aiGroupingInstruction = this.aiGroupingInstruction.length > 0
@@ -2411,9 +2412,9 @@ export struct BookshelfPage {
         ignoredBookCount: this.aiIgnoredBooks.length
       };
       this.aiPhase = 'Result';
-      this.onUnavailableAction('AI 自动分组已完成');
+      this.onUnavailableAction(Strings.get('ai_auto_group_completed'));
     } catch (error) {
-      this.aiErrorText = 'AI 自动分组失败。';
+      this.aiErrorText = Strings.get('ai_auto_group_error_unexpected');
       this.aiPhase = 'Error';
     }
   }
@@ -2446,8 +2447,8 @@ export struct BookshelfPage {
   /** 规则面板「更多菜单」：拷贝规则 / 粘贴规则（上游 TagGroupRuleEditSheet.kt:87-109）。 */
   private tagRuleMenuItems(): UiMenuItem[] {
     return [
-      { key: 'copy_rule', title: '拷贝规则' },
-      { key: 'paste_rule', title: '粘贴规则' }
+      { key: 'copy_rule', title: Strings.get('copy_rule') },
+      { key: 'paste_rule', title: Strings.get('paste_rule') }
     ];
   }
 
@@ -2485,7 +2486,7 @@ export struct BookshelfPage {
       if (typeof parsed.pattern === 'string') { this.tagRulePattern = parsed.pattern; }
       if (typeof parsed.groupName === 'string') { this.tagRuleName = parsed.groupName; }
     } catch (error) {
-      this.onUnavailableAction('格式不对');
+      this.onUnavailableAction(Strings.get('wrong_format'));
     }
   }
 
@@ -2534,10 +2535,10 @@ export struct BookshelfPage {
   private AiAutoGroupContent() {
     Column() {
       Row() {
-        Text('AI 自动分组').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+        Text(Strings.get('ai_auto_group')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
         if (this.aiPhase === 'Reviewing') {
-          Text('确认执行').fontSize(LABEL_LARGE)
+          Text(Strings.get('ai_auto_group_confirm_execute')).fontSize(LABEL_LARGE)
             .fontColor(this.aiAssignedCount() > 0 ? '#B9C8FF' : this.themeColorTextTertiary)
             .padding(8)
             .onClick(() => {
@@ -2550,15 +2551,15 @@ export struct BookshelfPage {
       }.width('100%').padding({ left: 12, right: 12, top: 14, bottom: 10 })
 
       if (this.aiPhase === 'LoadingSource') {
-        this.AiAutoGroupProgress('正在读取书架', false)
+        this.AiAutoGroupProgress(Strings.get('ai_auto_group_loading_shelf'), false)
       } else if (this.aiPhase === 'Preflight') {
         this.AiAutoGroupPreflight()
       } else if (this.aiPhase === 'Analyzing') {
-        this.AiAutoGroupProgress('正在分析书架', true)
+        this.AiAutoGroupProgress(Strings.get('ai_auto_group_analyzing'), true)
       } else if (this.aiPhase === 'Revising') {
-        this.AiAutoGroupProgress('正在调整方案', true)
+        this.AiAutoGroupProgress(Strings.get('ai_auto_group_revising'), true)
       } else if (this.aiPhase === 'Applying') {
-        this.AiAutoGroupProgress('正在应用分组', false)
+        this.AiAutoGroupProgress(Strings.get('ai_auto_group_applying'), false)
       } else if (this.aiPhase === 'Reviewing') {
         this.AiAutoGroupReview()
       } else if (this.aiPhase === 'Result') {
@@ -2584,7 +2585,7 @@ export struct BookshelfPage {
           .borderRadius(12).backgroundColor('#22232A')
           .onClick(() => {
             this.aiPhase = 'Preflight';
-            this.onUnavailableAction('已取消');
+            this.onUnavailableAction(Strings.get('ai_auto_group_message_cancelled'));
           })
       }
     }.width('100%').constraintSize({ minHeight: 180 }).justifyContent(FlexAlign.Center)
@@ -2611,22 +2612,22 @@ export struct BookshelfPage {
 
         // 三个开关，对应上游 SplicedColumnGroup 里的三个 SwitchSettingItem。
         Column() {
-          this.AiAutoGroupSwitch('增量分组', '仅分析尚未加入公开分组的书籍，并保持现有分组归属不变。',
+          this.AiAutoGroupSwitch(Strings.get('ai_auto_group_incremental'), Strings.get('ai_auto_group_incremental_desc'),
             this.aiIncrementalOnly, (value: boolean) => { this.aiIncrementalOnly = value; })
           Divider().strokeWidth(0.5).color('#2A2B33')
-          this.AiAutoGroupSwitch('参考书籍简介', '开启后会把书籍简介作为分组参考。本地引擎按分类与标签判定，该开关仅记录选择。',
+          this.AiAutoGroupSwitch(Strings.get('ai_auto_group_include_intro'), '开启后会把书籍简介作为分组参考。本地引擎按分类与标签判定，该开关仅记录选择。',
             this.aiIncludeBookIntro, (value: boolean) => { this.aiIncludeBookIntro = value; })
           Divider().strokeWidth(0.5).color('#2A2B33')
-          this.AiAutoGroupSwitch('启用深度思考', '可提升分类信息不明确时的分组质量，但会显著增加处理时间。',
+          this.AiAutoGroupSwitch(Strings.get('ai_auto_group_deep_thinking'), '可提升分类信息不明确时的分组质量，但会显著增加处理时间。',
             this.aiDeepThinking, (value: boolean) => { this.aiDeepThinking = value; })
         }.width('100%').backgroundColor(this.themeColorOnSheetContent).borderRadius(12)
 
         // 补充要求。
         Column() {
-          Text('补充分组要求').fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
+          Text(Strings.get('ai_auto_group_instruction')).fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
           TextArea({
             text: this.aiGroupingInstruction,
-            placeholder: '例如：按题材分组；玄幻和仙侠合并；分组数量控制在 8 个以内'
+            placeholder: Strings.get('ai_auto_group_instruction_hint')
           })
             .width('100%').constraintSize({ minHeight: 72, maxHeight: 120 }).margin({ top: 6 })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
@@ -2639,7 +2640,7 @@ export struct BookshelfPage {
           Text(this.aiErrorText).fontSize(BODY_SMALL).fontColor('#D99AA5').width('100%')
         }
         if (this.aiIncrementalOnly && this.aiCandidateCount() === 0 && this.aiErrorText.length === 0) {
-          Text('没有未分组书籍可分析，可关闭增量分组以分析整个书架。')
+          Text(Strings.get('ai_auto_group_no_ungrouped_books'))
             .fontSize(BODY_SMALL).fontColor('#B9C8FF').width('100%')
         }
 
@@ -2647,7 +2648,7 @@ export struct BookshelfPage {
           Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(10)
             .onClick(() => { this.showAiAutoGroup = false; })
           Blank()
-          Text('开始分析').fontSize(LABEL_LARGE)
+          Text(Strings.get('ai_auto_group_start')).fontSize(LABEL_LARGE)
             .fontColor(this.aiCandidateCount() > 0 ? '#B9C8FF' : this.themeColorTextTertiary).padding(10)
             .onClick(() => { if (this.aiCandidateCount() > 0) { this.aiStartAnalyze(); } })
         }.width('100%').padding({ top: 4, bottom: 16 })
@@ -2685,24 +2686,24 @@ export struct BookshelfPage {
           this.AiAutoGroupMetric('分组', `${this.aiGroups.length}`)
           this.AiAutoGroupMetric('新建', `${this.aiNewGroupCount()}`)
           this.AiAutoGroupMetric('书籍', `${this.aiAssignedCount()}`)
-          this.AiAutoGroupMetric('跳过', `${this.aiIgnoredBooks.length}`)
+          this.AiAutoGroupMetric(Strings.get('ai_auto_group_metric_skipped'), `${this.aiIgnoredBooks.length}`)
         }.width('100%').padding(16).backgroundColor(this.themeColorOnSheetContent).borderRadius(12)
         .justifyContent(FlexAlign.SpaceBetween)
 
         // 调整要求 + 重新调整 / 确认执行。
         Column({ space: 8 }) {
-          TextArea({ text: this.aiRevisionInstruction, placeholder: '让 AI 调整方案' })
+          TextArea({ text: this.aiRevisionInstruction, placeholder: Strings.get('ai_auto_group_adjust') })
             .width('100%').constraintSize({ minHeight: 56, maxHeight: 96 })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
             .placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeColorSurfaceContainer).borderRadius(9).padding(10)
             .onChange((value: string) => { this.aiRevisionInstruction = value; })
           Row({ space: 8 }) {
-            Text('重新调整').fontSize(LABEL_LARGE)
+            Text(Strings.get('ai_auto_group_readjust')).fontSize(LABEL_LARGE)
               .fontColor(this.aiRevisionInstruction.trim().length > 0 ? '#B9C8FF' : this.themeColorTextTertiary)
               .padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(12).backgroundColor('#22232A')
               .onClick(() => { if (this.aiRevisionInstruction.trim().length > 0) { this.aiRevise(); } })
-            Text('确认执行').fontSize(LABEL_LARGE)
+            Text(Strings.get('ai_auto_group_confirm_execute')).fontSize(LABEL_LARGE)
               .fontColor(this.aiAssignedCount() > 0 ? '#1A1B21' : this.themeColorTextTertiary)
               .padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(12)
               .backgroundColor(this.aiAssignedCount() > 0 ? '#B9C8FF' : '#22232A')
@@ -2713,7 +2714,7 @@ export struct BookshelfPage {
 
         // 新增分组输入行。
         Row({ space: 8 }) {
-          TextInput({ text: this.aiNewGroupName, placeholder: '新增分组' })
+          TextInput({ text: this.aiNewGroupName, placeholder: Strings.get('ai_auto_group_add_group') })
             .layoutWeight(1).height(44).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
             .placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeColorOnSheetContent).borderRadius(9)
@@ -2819,7 +2820,7 @@ export struct BookshelfPage {
       .alignItems(VerticalAlign.Center)
 
       Row() {
-        Text('重新分析').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(10)
+        Text(Strings.get('ai_auto_group_reanalyze')).fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(10)
           .onClick(() => { this.aiRestart(); })
         Blank()
         Text('完成').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(10)
@@ -2834,7 +2835,7 @@ export struct BookshelfPage {
   private AiAutoGroupError() {
     Column({ space: 12 }) {
       Column({ space: 8 }) {
-        Text('自动分组失败').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+        Text(Strings.get('ai_auto_group_failure')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
         Text(this.aiErrorText.length > 0 ? this.aiErrorText : '未知错误')
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant).width('100%')
@@ -2845,7 +2846,7 @@ export struct BookshelfPage {
         Text('关闭').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(10)
           .onClick(() => { this.showAiAutoGroup = false; })
         Blank()
-        Text('重新分析').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(10)
+        Text(Strings.get('ai_auto_group_reanalyze')).fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(10)
           .onClick(() => { this.aiRestart(); })
       }.width('100%').padding({ left: 16, right: 16 })
       Blank()
@@ -2876,10 +2877,10 @@ export struct BookshelfPage {
       Row() {
         Text('关闭').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(8)
           .onClick(() => this.showTagRuleEdit = false)
-        Text(this.editingTagRuleId > 0 ? '编辑分组规则' : '新建标签分组')
+        Text(this.editingTagRuleId > 0 ? '编辑分组规则' : Strings.get('tag_group_add_rule'))
           .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1).textAlign(TextAlign.Center)
-        Text('更多菜单').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(8)
+        Text(Strings.get('more_menu')).fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(8)
           .onClick(() => { this.tagRuleMenuVisible = !this.tagRuleMenuVisible; })
           .bindPopup(this.tagRuleMenuVisible, {
             builder: this.TagRuleMoreMenu,
@@ -2900,7 +2901,7 @@ export struct BookshelfPage {
             .backgroundColor('#22232A').borderRadius(9)
             .onChange((value: string) => this.tagRuleName = value)
 
-          Text('匹配规则（匹配书籍标签）').fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary)
+          Text(Strings.get('tag_group_pattern')).fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary)
             .width('100%').margin({ top: 16 })
           TextArea({ text: this.tagRulePattern, placeholder: '匹配书籍标签的正则表达式' })
             .width('100%').constraintSize({ minHeight: 96 }).margin({ top: 6 })
@@ -3428,14 +3429,14 @@ export struct BookshelfPage {
   @Builder
   private TagContentDialog() {
     Column() {
-      Text('标签显示内容').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+      Text(Strings.get('bookshelf_tag_content')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary).width('100%')
       Column() {
-        this.TagContentCheckRow('用户标签', this.tagDialogCustom,
+        this.TagContentCheckRow(Strings.get('bookshelf_tag_custom'), this.tagDialogCustom,
           (checked: boolean) => { this.tagDialogCustom = checked; })
-        this.TagContentCheckRow('书源分类', this.tagDialogSource,
+        this.TagContentCheckRow(Strings.get('source_categories'), this.tagDialogSource,
           (checked: boolean) => { this.tagDialogSource = checked; })
-        this.TagContentCheckRow('字数', this.tagDialogWordCount,
+        this.TagContentCheckRow(Strings.get('bookshelf_tag_word_count'), this.tagDialogWordCount,
           (checked: boolean) => { this.tagDialogWordCount = checked; })
       }.width('100%').margin({ top: 10 })
       Row() {
@@ -3504,7 +3505,7 @@ export struct BookshelfPage {
     Stack() {
       Column() {
         Row() {
-          Text('书架布局').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          Text(Strings.get('bookshelf_layout')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
           Text('完成').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(8)
             .onClick(async () => { await this.submitLayout(); })
         }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 6 })
@@ -3513,7 +3514,7 @@ export struct BookshelfPage {
           Column() {
             this.LayoutSectionHeader('分组')
             BookshelfLayoutMenuRow({
-              title: '分组样式', description: '页签 / 隐藏页签 / 文件夹',
+              title: Strings.get('group_style'), description: '页签 / 隐藏页签 / 文件夹',
               options: BOOK_GROUP_STYLE_OPTIONS, current: this.layoutDraft.bookGroupStyle,
               isOpen: this.layoutMenuOpenKey === '分组样式',
               onToggle: () => {
@@ -3610,9 +3611,9 @@ export struct BookshelfPage {
                 }
               })
 
-              this.LayoutSectionHeader('文件夹列表样式')
+              this.LayoutSectionHeader(Strings.get('folder_list_style'))
               BookshelfLayoutMenuRow({
-                title: '文件夹列表样式', description: '分组 / 紧凑列表 / 横排封面数量',
+                title: Strings.get('folder_list_style'), description: '分组 / 紧凑列表 / 横排封面数量',
                 options: BOOKSHELF_GROUP_LIST_STYLE_OPTIONS, current: this.layoutDraft.bookshelfGroupListStyle,
                 isOpen: this.layoutMenuOpenKey === '文件夹列表样式',
                 onToggle: () => {
@@ -3625,7 +3626,7 @@ export struct BookshelfPage {
               })
               if (this.layoutDraft.bookshelfGroupListStyle === 2) {
                 BookshelfLayoutSliderRow({
-                  title: '横排封面数量', description: '分组卡片一行显示的封面数，不足右侧留空',
+                  title: Strings.get('horizontal_cover_count'), description: '分组卡片一行显示的封面数，不足右侧留空',
                   value: this.layoutDraft.bookshelfGroupCoverCount, minimum: 1, maximum: 10,
                   expanded: this.layoutSliderExpandedKey === '横排封面数量',
                   onToggleExpand: () => {
@@ -3640,7 +3641,7 @@ export struct BookshelfPage {
               }
             }
 
-            this.LayoutSectionHeader('排序')
+            this.LayoutSectionHeader(Strings.get('sort'))
             BookshelfLayoutMenuRow({
               title: '排序方式', description: '',
               options: BOOK_SORT_OPTIONS, current: this.layoutDraft.bookshelfSort,
@@ -3654,7 +3655,7 @@ export struct BookshelfPage {
               onPick: (value: number) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSort = value; }); }
             })
             BookshelfLayoutMenuRow({
-              title: '排序方向', description: '',
+              title: Strings.get('sort_order'), description: '',
               options: BOOKSHELF_SORT_ORDER_OPTIONS, current: this.layoutDraft.bookshelfSortOrder,
               isOpen: this.layoutMenuOpenKey === '排序方向',
               onToggle: () => {
@@ -3670,7 +3671,7 @@ export struct BookshelfPage {
             // 布局模式按当前方向读写：横屏写 bookshelfLayoutModeLandscape，对齐上游
             // BookshelfConfigSheet.kt:247-265（同一个下拉按 isLandscape 分支写两个字段）。
             BookshelfLayoutMenuRow({
-              title: '布局模式', description: this.isLandscape ? '横屏下的书架呈现方式' : '竖屏下的书架呈现方式',
+              title: Strings.get('layout_mode'), description: this.isLandscape ? '横屏下的书架呈现方式' : '竖屏下的书架呈现方式',
               options: BOOKSHELF_LAYOUT_MODE_OPTIONS, current: this.activeDraftLayoutMode(),
               isOpen: this.layoutMenuOpenKey === '布局模式',
               onToggle: () => {
@@ -3704,7 +3705,7 @@ export struct BookshelfPage {
             // 夹取已收进 LayoutSliderRow 内部（Math.max/min），这里只做字段写入。
             if (this.activeDraftLayoutMode() === 1) {
               BookshelfLayoutSliderRow({
-                title: '网格列数', description: '每行显示的书封数量',
+                title: Strings.get('a11y_grid_columns'), description: '每行显示的书封数量',
                 value: this.activeDraftGridColumns(), minimum: 1, maximum: 15,
                 expanded: this.layoutSliderExpandedKey === '网格列数',
                 onToggleExpand: () => {
@@ -3748,20 +3749,20 @@ export struct BookshelfPage {
               })
               // 显示详情区总开关（上游 R.string.show_more_info，默认 false）：本地下面的四项都它的子项。
               BookshelfLayoutSwitchRow({
-                title: '显示更多信息', description: '列表卡片展开简介、最新章节等详情',
+                title: Strings.get('show_more_info'), description: '列表卡片展开简介、最新章节等详情',
                 isOn: this.layoutDraft.showBookIntro, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookIntro = value; }); }
               })
               if (this.layoutDraft.showBookIntro) {
                 BookshelfLayoutSwitchRow({
-                  title: '封面垂直居中', description: '关闭后列表封面与文字顶部对齐',
+                  title: Strings.get('center_cover_vertically'), description: '关闭后列表封面与文字顶部对齐',
                   isOn: this.layoutDraft.bookshelfListCoverCenter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfListCoverCenter = value; }); }
                 })
                 BookshelfLayoutSwitchRow({
-                  title: '显示最新章节', description: '列表卡片显示最后阅读的章节名',
+                  title: Strings.get('show_latest_chapter'), description: '列表卡片显示最后阅读的章节名',
                   isOn: this.layoutDraft.bookshelfShowLatestChapter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowLatestChapter = value; }); }
                 })
                 BookshelfLayoutSwitchRow({
-                  title: '显示简介', description: '列表卡片显示书籍简介',
+                  title: Strings.get('show_synopsis'), description: '列表卡片显示书籍简介',
                   isOn: this.layoutDraft.bookshelfShowIntro, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowIntro = value; }); }
                 })
                 // 上游 :465 的额外条件是 settings.bookshelfShowIntro && layoutMode == 0。
@@ -3774,7 +3775,7 @@ export struct BookshelfPage {
                 // 上游 :477 的额外条件是 settings.bookshelfShowIntro；valueRange 0f..10f，0 表示显示全部。
                 if (this.layoutDraft.bookshelfShowIntro) {
                   BookshelfLayoutSliderRow({
-                    title: '简介行数', description: `简介最多显示几行，0 表示显示全部（当前${this.introMaxLinesDescription()}）`,
+                    title: Strings.get('synopsis_lines'), description: `简介最多显示几行，0 表示显示全部（当前${this.introMaxLinesDescription()}）`,
                     value: this.layoutDraft.bookshelfIntroMaxLines, minimum: 0, maximum: 10,
                     expanded: this.layoutSliderExpandedKey === '简介行数',
                     onToggleExpand: () => {
@@ -3791,7 +3792,7 @@ export struct BookshelfPage {
             }
             this.LayoutSectionHeader('标签')
             BookshelfLayoutSwitchRow({
-              title: '显示标签', description: '在书卡上显示自定义标签、来源分类与字数',
+              title: Strings.get('show_tags'), description: '在书卡上显示自定义标签、来源分类与字数',
               isOn: this.layoutDraft.bookshelfShowTag, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfShowTag = value; }); }
             })
             if (this.layoutDraft.bookshelfShowTag) {
@@ -3799,7 +3800,7 @@ export struct BookshelfPage {
               // 描述串是「用户标签 · 书源分类 · 字数」，未选择时显示 bookshelf_tag_none。
               Row() {
                 Column() {
-                  Text('标签显示内容').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+                  Text(Strings.get('bookshelf_tag_content')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
                   Text(this.tagSourcesLabel()).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 AppGlyph({ name: 'profileExpandMore', glyphSize: 16 })
@@ -3842,7 +3843,7 @@ export struct BookshelfPage {
               isOn: this.layoutDraft.showLastUpdateTime, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showLastUpdateTime = value; }); }
             })
             BookshelfLayoutSwitchRow({
-              title: '显示书籍类型', description: '在卡片上显示 本地 / EPUB 等类型',
+              title: Strings.get('show_tip'), description: '在卡片上显示 本地 / EPUB 等类型',
               isOn: this.layoutDraft.showTip, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showTip = value; }); }
             })
             BookshelfLayoutSliderRow({
@@ -3859,7 +3860,7 @@ export struct BookshelfPage {
               }
             })
             BookshelfLayoutSwitchRow({
-              title: '标题居中', description: '关闭后书名左对齐',
+              title: Strings.get('center_aligned_title'), description: '关闭后书名左对齐',
               isOn: this.layoutDraft.bookshelfTitleCenter, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfTitleCenter = value; }); }
             })
             BookshelfLayoutSwitchRow({
@@ -3867,9 +3868,9 @@ export struct BookshelfPage {
               isOn: this.layoutDraft.bookshelfTitleSmallFont, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfTitleSmallFont = value; }); }
             })
 
-            this.LayoutSectionHeader('外观')
+            this.LayoutSectionHeader(Strings.get('theme_setting'))
             BookshelfLayoutSwitchRow({
-              title: '精简详情', description: '开启后卡片只留封面与书名',
+              title: Strings.get('compact_details'), description: '开启后卡片只留封面与书名',
               isOn: this.layoutDraft.bookshelfLayoutCompact, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfLayoutCompact = value; }); }
             })
             this.ColorPickerRow('日间卡片底色', this.dayCardColorHex,
@@ -3884,7 +3885,7 @@ export struct BookshelfPage {
               })
             // 取值范围对齐上游 BookshelfConfigSheet.kt:319-327 的 `valueRange = 40f..150f, steps = 110`。
             BookshelfLayoutSliderRow({
-              title: '网格封面宽度', description: '书封在格子里最宽能到多少，格子更窄时以格子为准',
+              title: Strings.get('grid_cover_width'), description: '书封在格子里最宽能到多少，格子更窄时以格子为准',
               value: this.layoutDraft.bookshelfGridCoverWidth, minimum: 40, maximum: 150,
               expanded: this.layoutSliderExpandedKey === '网格封面宽度',
               onToggleExpand: () => {
@@ -3894,7 +3895,7 @@ export struct BookshelfPage {
             })
             // 取值范围对齐上游 BookshelfConfigSheet.kt:202-210 / :399-407 的 `valueRange = 40f..120f, steps = 80`。
             BookshelfLayoutSliderRow({
-              title: '列表封面宽度', description: '列表模式下书封宽度',
+              title: Strings.get('list_cover_width'), description: '列表模式下书封宽度',
               value: this.layoutDraft.bookshelfListCoverWidth, minimum: 40, maximum: 120,
               expanded: this.layoutSliderExpandedKey === '列表封面宽度',
               onToggleExpand: () => {
@@ -3909,13 +3910,13 @@ export struct BookshelfPage {
               isOn: this.layoutDraft.bookshelfCoverShadow, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfCoverShadow = value; }); }
             })
 
-            this.LayoutSectionHeader('其它')
+            this.LayoutSectionHeader(Strings.get('other'))
             BookshelfLayoutSwitchRow({
               title: '搜索按钮优先打开搜索页', description: '关闭后单击先进筛选、长按进搜索页',
               isOn: this.layoutDraft.bookshelfSearchActionDirectToSearch, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.bookshelfSearchActionDirectToSearch = value; }); }
             })
             BookshelfLayoutSwitchRow({
-              title: '显示快速滚动条', description: '书架右侧出现可拖动滚动条',
+              title: Strings.get('show_bookshelf_fast_scroller'), description: '书架右侧出现可拖动滚动条',
               isOn: this.layoutDraft.showBookshelfFastScroller, onToggle: (value: boolean) => { this.updateLayoutDraft((draft: BookshelfLayoutSettings) => { draft.showBookshelfFastScroller = value; }); }
             })
             BookshelfLayoutSwitchRow({
@@ -3972,14 +3973,14 @@ export struct BookshelfPage {
   private LogSheetContent() {
     Column() {
       Row() {
-        Text('日志').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
+        Text(Strings.get('log')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
         Blank()
         Text('清空').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
           .onClick(() => { AppLog.clear(); this.logEntries = []; })
       }.width('100%').padding({ left: 16, right: 16, top: 18, bottom: 12 })
       if (this.logEntries.length === 0) {
         Column() {
-          Text('暂无日志').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+          Text(Strings.get('no_logs')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
         }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
       } else {
         List() {
@@ -4012,9 +4013,9 @@ export struct BookshelfPage {
           .onClick(() => { this.showTagColorPage = false; })
         Text('管理标签配色').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
-        Text('生成').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
+        Text(Strings.get('ai_generate')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
           .onClick(async () => { await this.generateTagColors(); })
-        Text('添加').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
+        Text(Strings.get('add')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
           .onClick(async () => { await this.addTagColor(); })
       }.width('100%').padding({ left: 12, right: 12, top: 16, bottom: 12 })
 
@@ -4033,7 +4034,7 @@ export struct BookshelfPage {
                   .backgroundColor(pair.bgColor !== 0 ? argbToColorHex(pair.bgColor) : this.themeColorSurfaceTertiary)
                   .borderRadius(6)
                 Blank()
-                Text('编辑').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
+                Text(Strings.get('edit')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
                   .onClick(() => { this.openTagColorPicker(index); })
                 Text('删除').fontSize(LABEL_MEDIUM).fontColor('#D99AA5').padding(6)
                   .onClick(async () => { await this.removeTagColor(index); })
@@ -4050,7 +4051,7 @@ export struct BookshelfPage {
             .onChange((value: string) => { this.tagColorPickerHex = value; })
           Text('取消').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).padding(6)
             .onClick(() => { this.showTagColorPicker = false; })
-          Text('确定').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
+          Text(Strings.get('dialog_confirm')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent).padding(6)
             .onClick(async () => { await this.confirmTagColor(); })
         }.width('100%').padding({ left: 16, right: 12, top: 8, bottom: 16 })
       }
@@ -4066,7 +4067,7 @@ export struct BookshelfPage {
       if (saved) {
         // 上游 exportToUri 成功固定 toast「导出成功」（BookshelfViewModel.kt:1358）。
         AppLog.put(`书单导出成功，共 ${this.books.length} 本`);
-        this.onUnavailableAction('导出成功');
+        this.onUnavailableAction(Strings.get('export_success'));
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -4179,7 +4180,7 @@ export struct BookshelfPage {
       if (outcome.books.length > 0) {
         await this.onImportBookList(outcome.books);
         AppLog.put(`书单导入成功，新增 ${outcome.books.length} 本`);
-        this.onUnavailableAction('成功');
+        this.onUnavailableAction(Strings.get('success'));
       }
       // 上游逐条 toast「没有搜索到<name><author>」；本地没有逐条 toast 队列，聚合成一条，
       // 条目多时只列前 3 个并带总数，避免提示框被撑爆。
@@ -4215,16 +4216,16 @@ export struct BookshelfPage {
     // 共用 profileSave，两行图标完全一样。
     return [
       { key: 'remote_book', title: '远程书籍', icon: 'wifi' },
-      { key: 'import_local', title: '添加本地', icon: 'profileSave' },
-      { key: 'refresh_toc', title: '更新目录', icon: 'profileRefresh' },
-      { key: 'layout', title: '布局设置', icon: 'grid' },
+      { key: 'import_local', title: Strings.get('book_local'), icon: 'profileSave' },
+      { key: 'refresh_toc', title: Strings.get('update_toc'), icon: 'profileRefresh' },
+      { key: 'layout', title: Strings.get('layout_setting'), icon: 'grid' },
       { key: 'group_manage', title: '分组管理', icon: 'carousel' },
-      { key: 'add_url', title: '添加网址', icon: 'link' },
-      { key: 'selection_mode', title: '选择模式', icon: 'edit' },
-      { key: 'shelf_manage', title: '书架管理', icon: 'bookmark' },
-      { key: 'export_list', title: '导出书单', icon: 'uploadFile' },
-      { key: 'import_list', title: '导入书单', icon: 'cloudDownload' },
-      { key: 'log', title: '日志', icon: 'profileHistory' }
+      { key: 'add_url', title: Strings.get('add_url'), icon: 'link' },
+      { key: 'selection_mode', title: Strings.get('selection_mode'), icon: 'edit' },
+      { key: 'shelf_manage', title: Strings.get('bookshelf_management'), icon: 'bookmark' },
+      { key: 'export_list', title: Strings.get('export_bookshelf'), icon: 'uploadFile' },
+      { key: 'import_list', title: Strings.get('import_bookshelf'), icon: 'cloudDownload' },
+      { key: 'log', title: Strings.get('log'), icon: 'profileHistory' }
     ];
   }
 
@@ -4306,15 +4307,15 @@ export struct BookshelfPage {
   private ImportSheetContent() {
     Column() {
       Row() {
-        Text('导入书单').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
+        Text(Strings.get('import_bookshelf')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.FilePickerOptionCard('profileSave', '系统文件选择器', () => {
+        this.FilePickerOptionCard('profileSave', Strings.get('sys_file_picker'), () => {
           this.showImportSheet = false;
           void this.importBookList();
         })
-        this.FilePickerOptionCard('edit', '输入URL', () => {
+        this.FilePickerOptionCard('edit', Strings.get('manual_input'), () => {
           // 上游 onManualInput 是 `onIntent(ShowOverlay(BookshelfOverlay.AddUrlDialog))`，
           // 复用的就是「添加网址」那个对话框（其确认动作固定是 AddBookByUrl）。
           this.showImportSheet = false;
@@ -4334,15 +4335,15 @@ export struct BookshelfPage {
   private ExportSheetContent() {
     Column() {
       Row() {
-        Text('导出书单').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
+        Text(Strings.get('export_bookshelf')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
       }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
       Row({ space: 12 }) {
-        this.FilePickerOptionCard('folder', '系统文件夹选择器', () => {
+        this.FilePickerOptionCard('folder', Strings.get('sys_folder_picker'), () => {
           this.showExportSheet = false;
           void this.exportBookList();
         })
-        this.FilePickerOptionCard('cloudUpload', '上传 URL', () => {
+        this.FilePickerOptionCard('cloudUpload', Strings.get('upload_url'), () => {
           this.showExportSheet = false;
           void this.uploadBookList();
         })
@@ -4374,7 +4375,7 @@ export struct BookshelfPage {
   @Builder
   private AddUrlDialog() {
     AppAlertDialog({
-      title: '添加书籍网址',
+      title: Strings.get('add_book_url'),
       confirmText: '确认',
       dismissText: '取消',
       onConfirm: () => { void this.submitAddUrl(); },
@@ -4382,7 +4383,7 @@ export struct BookshelfPage {
     }) {
       DialogTextInput({
         initialText: this.addUrlInput,
-        placeholder: '请输入 URL 或 JSON',
+        placeholder: Strings.get('input_url_or_json_hint'),
         maxLines: 5,
         onValueChange: (value: string) => { this.addUrlInput = value; }
       })
@@ -4454,7 +4455,7 @@ export struct BookshelfPage {
     }
     .width(40).height(40).justifyContent(FlexAlign.Center)
     .borderRadius(20)
-    .accessibilityText('取消选择')
+    .accessibilityText(Strings.get('cancel_select'))
     .onClick(() => { this.clearSelection(); })
   }
 
@@ -4463,7 +4464,7 @@ export struct BookshelfPage {
       // G-1/G-2/G-4/G-5/G-6：编辑态六个动作在顶栏 actions 槽（上游 BookshelfScreen.kt:609-681
       // 全部 AnimatedVisibility(visible = isEditMode)）——全选 / 反选 / 下载 / 移入分组 /
       // 私密标记 / 删除选中。顶栏左侧的退出按钮由 AppTopBar 的 navigationIcon 承担（A-7）。
-      TopBarButton({ icon: 'selectAll', showDivider: false, accessibilityLabel: '全选', onSelect: () => this.selectAllVisible() })
+      TopBarButton({ icon: 'selectAll', showDivider: false, accessibilityLabel: Strings.get('select_all'), onSelect: () => this.selectAllVisible() })
       TopBarButton({ icon: 'profileRefresh', showDivider: false, accessibilityLabel: '反选', onSelect: () => this.invertVisibleSelection() })
       // :627-629 空选时点下载不弹框。
       TopBarButton({
@@ -4473,7 +4474,7 @@ export struct BookshelfPage {
       })
       // :638-640 空选时点移组不弹面板。
       TopBarButton({
-        icon: 'bookmark', showDivider: false, accessibilityLabel: '移入分组',
+        icon: 'bookmark', showDivider: false, accessibilityLabel: Strings.get('move_to_group'),
         disabled: this.selectedBookKeys.size === 0,
         onSelect: () => { if (this.selectedBookKeys.size > 0) { this.openMoveGroupSheet(); } }
       })
@@ -4488,7 +4489,7 @@ export struct BookshelfPage {
       }
       // :674-676 空选时点删除不弹确认框。
       TopBarButton({
-        icon: 'delete', showDivider: false, accessibilityLabel: '删除选中',
+        icon: 'delete', showDivider: false, accessibilityLabel: Strings.get('delete_selected'),
         disabled: this.selectedBookKeys.size === 0,
         onSelect: () => {
           if (this.selectedBookKeys.size > 0) { this.openBatchDeleteDialog(); }
@@ -4501,7 +4502,7 @@ export struct BookshelfPage {
       TopBarButton({
         icon: 'search',
         showDivider: false,
-        accessibilityLabel: this.layout.bookshelfSearchActionDirectToSearch ? '搜索' : '筛选',
+        accessibilityLabel: this.layout.bookshelfSearchActionDirectToSearch ? '搜索' : Strings.get('screen'),
         onSelect: () => {
           if (this.layout.bookshelfSearchActionDirectToSearch) {
             this.onSearch();
@@ -4510,7 +4511,7 @@ export struct BookshelfPage {
             if (!this.showSearch) { this.searchQuery = ''; }
           }
         }
-      }).accessibilityText(this.layout.bookshelfSearchActionDirectToSearch ? '搜索' : '筛选')
+      }).accessibilityText(this.layout.bookshelfSearchActionDirectToSearch ? '搜索' : Strings.get('screen'))
       .priorityGesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
         if (this.layout.bookshelfSearchActionDirectToSearch) {
           this.showSearch = !this.showSearch;
@@ -4521,7 +4522,7 @@ export struct BookshelfPage {
       }))
       // menuMode: true 让 TopBarButton 不注册 onClick，点击交给外层 bindPopup。
       // 上游书架顶栏的溢出菜单入口文案取 `R.string.more_menu`（`BookshelfScreen.kt` 的 actions 尾段）。
-      TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: '更多菜单' })
+      TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_menu') })
         .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
         .bindPopup(this.moreMenuVisible, {
           builder: this.MoreMenu,
@@ -4568,7 +4569,7 @@ export struct BookshelfPage {
           if (this.searchQuery.length > 0) {
             AppGlyph({ name: 'profileClose', glyphSize: 14 }).margin({ left: 6 })
               .onClick(() => { this.searchQuery = ''; })
-              .accessibilityText('清除')
+              .accessibilityText(Strings.get('clear'))
           }
         }.width('100%').padding({ left: 14, right: 14, top: 9, bottom: 9 })
           .margin({ left: 16, right: 16, bottom: 10 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(22).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
@@ -5102,11 +5103,11 @@ export struct BookshelfPage {
         // 无表情轮换、无「这个分组还没有书籍」第三分支；文案用上游 zh-rCN 原文。
         Column() {
           Text(this.searchQuery.length > 0
-            ? '没有书籍，尝试全局搜索'
-            : '书架还空着，先去搜索书籍或从发现里添加吧！')
+            ? Strings.get('bookshelf_empty_global_search')
+            : Strings.get('bookshelf_empty'))
             .width(220).fontSize(LABEL_SMALL).fontColor(this.themeColorTextSecondary).textAlign(TextAlign.Center).maxLines(2)
           if (this.searchQuery.length > 0) {
-            Text('全局搜索').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
+            Text(Strings.get('global_search')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
               .padding({ left: 16, right: 16, top: 8, bottom: 8 }).margin({ top: 14 })
               .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated))
               .borderRadius(18)
@@ -5325,7 +5326,7 @@ struct BookshelfLayoutSliderRow {
         Text('−').fontSize(TITLE_LARGE)
           .fontColor(this.value > this.minimum ? this.themeColorAccent : '#4A4C55')
           .width(36).height(32).textAlign(TextAlign.Center)
-          .accessibilityText('减小')
+          .accessibilityText(Strings.get('a11y_decrease'))
           .onClick(() => {
             this.onChange(Math.max(this.minimum, Math.min(this.maximum, this.value - 1)));
           })
@@ -5334,7 +5335,7 @@ struct BookshelfLayoutSliderRow {
         Text('+').fontSize(TITLE_LARGE)
           .fontColor(this.value < this.maximum ? this.themeColorAccent : '#4A4C55')
           .width(36).height(32).textAlign(TextAlign.Center)
-          .accessibilityText('增大')
+          .accessibilityText(Strings.get('a11y_increase'))
           .onClick(() => {
             this.onChange(Math.max(this.minimum, Math.min(this.maximum, this.value + 1)));
           })

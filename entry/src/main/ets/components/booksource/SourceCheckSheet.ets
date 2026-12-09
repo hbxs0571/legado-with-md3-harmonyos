@@ -9,6 +9,7 @@ import { LABEL_LARGE, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { ROW_PADDING_H, ROW_PADDING_V, SPACE_12, SPACE_8 } from '../UiTokens';
 // 选项类型统一由协调器提供（ArkTS 不支持结构化类型：两个同形 interface 不能互传）。
 import { BookSourceCheckOptions, defaultCheckOptions } from '../../bookSource/BookSourceCheckCoordinator';
+import { Strings } from '../../lib/Strings';
 
 /** 兼容旧调用点的别名（与协调器的 BookSourceCheckOptions 是同一个类型）。 */
 export type SourceCheckOptions = BookSourceCheckOptions;
@@ -74,7 +75,7 @@ export struct SourceCheckSheet {
   @Builder
   private SheetContent() {
     Column() {
-      Text('校验设置')
+      Text(Strings.get('check_source_config'))
         .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
         .width('100%')
@@ -83,7 +84,7 @@ export struct SourceCheckSheet {
       // 超时：上游 GlassCard { SliderSettingItem(defaultValue=180f, valueRange=0f..300f) }。
       Column() {
         Row() {
-          Text('单个书源校验超时（秒）')
+          Text(Strings.get('check_source_timeout'))
             .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
           Blank()
           Text('' + Math.round(this.timeoutSeconds))

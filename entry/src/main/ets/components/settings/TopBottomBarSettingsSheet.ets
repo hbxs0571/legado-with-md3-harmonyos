@@ -17,6 +17,7 @@ import { SPACE_12, SPACE_4, SPACE_8 } from '../UiTokens';
 import { UiDropdown } from './UiDropdown';
 import { UiSlider } from './UiSlider';
 import { UiSwitch } from './UiSwitch';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 顶栏与底栏设置面板。
@@ -80,7 +81,7 @@ export struct TopBottomBarSettingsSheet {
   build() {
     Column() {
       // 上游 `AppModalBottomSheet` 的标题行（`AppModalBottomSheet.kt` 的 hasHeader 分支）
-      Text('顶栏与底栏')
+      Text(Strings.get('top_bottom_bar_settings'))
         .fontSize(HEADLINE_SMALL)
         .fontColor(this.themeColorTextPrimary)
         .width('100%')
@@ -90,14 +91,14 @@ export struct TopBottomBarSettingsSheet {
       Scroll() {
         Column({ space: SPACE_4 }) {
           UiSwitch({
-            title: '使用折叠应用栏',
+            title: Strings.get('use_flexible_top_bar'),
             value: this.useFlexibleTopAppBar,
             showDivider: false,
             onChange: (value: boolean) => this.onUseFlexibleTopAppBarChange(value)
           })
           UiDropdown({
             showDivider: false,
-            title: '顶栏按钮样式',
+            title: Strings.get('top_bar_button_style'),
             option: this.topBarButtonStyle,
             options: TOP_BAR_BUTTON_STYLES,
             labelOf: (value: string) => topBarButtonStyleLabel(value),
@@ -112,22 +113,22 @@ export struct TopBottomBarSettingsSheet {
             })
           }
           UiSwitch({
-            title: '显示导航栏',
-            detail: '仍可滑动切换页面',
+            title: Strings.get('show_bottom_nav'),
+            detail: Strings.get('be_swiped'),
             value: this.showBottomView,
             showDivider: false,
             onChange: (value: boolean) => this.onShowBottomViewChange(value)
           })
           UiSwitch({
             title: '悬浮底栏',
-            detail: '底部导航栏使用悬浮胶囊样式',
+            detail: Strings.get('floating_bottom_bar_summary'),
             value: this.useFloatingBottomBar,
             showDivider: false,
             onChange: (value: boolean) => this.onUseFloatingBottomBarChange(value)
           })
           if (this.useFloatingBottomBar) {
             UiSwitch({
-              title: '液态玻璃效果',
+              title: Strings.get('floating_bottom_bar_liquid_glass'),
               detail: '为悬浮底栏启用液态玻璃高光效果',
               value: this.useFloatingBottomBarLiquidGlass,
               showDivider: false,
@@ -135,7 +136,7 @@ export struct TopBottomBarSettingsSheet {
             })
             UiSlider({
               showDivider: false,
-              title: '底栏模糊强度',
+              title: Strings.get('theme_config_bottom_bar_lens_radius'),
               detail: `液态玻璃扭曲程度 ${this.bottomBarLensRadius}vp`,
               value: this.bottomBarLensRadius,
               minValue: BOTTOM_BAR_LENS_RADIUS_MIN,
@@ -146,7 +147,7 @@ export struct TopBottomBarSettingsSheet {
           if (this.enableBlur) {
             UiSlider({
               showDivider: false,
-              title: '顶栏模糊半径',
+              title: Strings.get('theme_manage_top_bar_blur_radius'),
               detail: '模糊半径越大，系统运行越卡顿',
               value: this.topBarBlurRadius,
               minValue: TOP_BAR_BLUR_RADIUS_MIN,
@@ -155,7 +156,7 @@ export struct TopBottomBarSettingsSheet {
             })
             UiSlider({
               showDivider: false,
-              title: '底栏模糊半径',
+              title: Strings.get('theme_manage_bottom_bar_blur_radius'),
               detail: '模糊半径越大，系统运行越卡顿',
               value: this.bottomBarBlurRadius,
               minValue: BOTTOM_BAR_BLUR_RADIUS_MIN,
@@ -164,7 +165,7 @@ export struct TopBottomBarSettingsSheet {
             })
             UiSlider({
               showDivider: false,
-              title: '顶栏模糊不透明度',
+              title: Strings.get('theme_manage_top_bar_blur_opacity'),
               detail: `${this.topBarBlurAlpha}%`,
               value: this.topBarBlurAlpha,
               minValue: BAR_BLUR_ALPHA_MIN,
@@ -173,7 +174,7 @@ export struct TopBottomBarSettingsSheet {
             })
             UiSlider({
               showDivider: false,
-              title: '底栏模糊不透明度',
+              title: Strings.get('theme_manage_bottom_bar_blur_opacity'),
               detail: `${this.bottomBarBlurAlpha}%`,
               value: this.bottomBarBlurAlpha,
               minValue: BAR_BLUR_ALPHA_MIN,
@@ -183,7 +184,7 @@ export struct TopBottomBarSettingsSheet {
           } else {
             UiSlider({
               showDivider: false,
-              title: '顶栏不透明度',
+              title: Strings.get('top_bar_opacity'),
               detail: `${this.topBarOpacity}%`,
               value: this.topBarOpacity,
               minValue: TOP_BAR_OPACITY_MIN,
@@ -192,7 +193,7 @@ export struct TopBottomBarSettingsSheet {
             })
             UiSlider({
               showDivider: false,
-              title: '底栏不透明度',
+              title: Strings.get('bottom_bar_opacity'),
               detail: `${this.bottomBarOpacity}%`,
               value: this.bottomBarOpacity,
               minValue: TOP_BAR_OPACITY_MIN,

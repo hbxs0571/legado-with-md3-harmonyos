@@ -21,6 +21,7 @@ import {
 import { BookEventListViewModel } from '../../viewmodel/BookEventListViewModel';
 import { eventHeaderText } from '../../data/KnowledgeContract';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 @Component
 export struct EventListPage {
@@ -108,7 +109,7 @@ export struct EventListPage {
         .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
         .width('100%').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.Start)
-      Text(entry.content.length > 0 ? entry.content : '事件内容')
+      Text(entry.content.length > 0 ? entry.content : Strings.get('event_content'))
         .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.Start)
@@ -130,7 +131,7 @@ export struct EventListPage {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
         AppTopBar({
-          title: '事件列表',
+          title: Strings.get('event_list'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -146,7 +147,7 @@ export struct EventListPage {
             if (this.uiState.entries.length === 0) {
               ListItem() {
                 Column() {
-                  Text('还没有剧情事件').fontSize(BODY_MEDIUM)
+                  Text(Strings.get('event_empty_hint')).fontSize(BODY_MEDIUM)
                     .fontColor(this.themeColorOnSurfaceVariant)
                 }
                 .width('100%')
@@ -173,7 +174,7 @@ export struct EventListPage {
 
       AppFab({
         icon: 'add',
-        fabAccessibilityText: '新增事件',
+        fabAccessibilityText: Strings.get('add_event'),
         onFabClick: () => {
           const model = this.model;
           if (model !== undefined) {

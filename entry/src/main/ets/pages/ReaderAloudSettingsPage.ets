@@ -15,6 +15,7 @@ import { ConfigGlassRow, ConfigGlassSwitch } from '../components/ReadAloudGlassR
 import { resolveGlassBlurRadius } from '../data/GlassColor';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct ReaderAloudSettingsPage {
@@ -96,7 +97,7 @@ export struct ReaderAloudSettingsPage {
             .onClick(() => this.onBack())
             // 上游取 朗读设置面板返回
             .accessibilityText('返回')
-          Text('朗读设置')
+          Text(Strings.get('aloud_config'))
             .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorTextPrimary)
             .margin({ left: 10 })
@@ -116,7 +117,7 @@ export struct ReaderAloudSettingsPage {
               Row() {
                 Image($r('app.media.reader_next')).width(18).height(18)
                   .fillColor(this.themeColorTextPrimary)
-                Text('下一句').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary).margin({ left: 6 })
+                Text(Strings.get('next_sentence')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary).margin({ left: 6 })
               }
               .layoutWeight(1).height(48)
               .justifyContent(FlexAlign.Center)
@@ -134,7 +135,7 @@ export struct ReaderAloudSettingsPage {
               .width('100%').textAlign(TextAlign.Center).margin({ bottom: 10 })
 
             // TinyClickableSettingItem：定时（上游 set_timer）。ValueStepper 风格值在右、chevron 尾。
-            ConfigGlassRow({ label: '定时', value: this.timerLabel,
+            ConfigGlassRow({ label: Strings.get('set_timer'), value: this.timerLabel,
               onNext: (): void => { this.showTimerPicker = !this.showTimerPicker; } })
 
             if (this.showTimerPicker) {
@@ -149,7 +150,7 @@ export struct ReaderAloudSettingsPage {
                   this.showTimerPicker = false;
                 })
                 Row() {
-                  Text('按时长').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                  Text(Strings.get('by_duration')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
                   Blank()
                   Text(`${this.timerMinutes} 分钟`).fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
                 }.width('100%').padding(12)
@@ -160,7 +161,7 @@ export struct ReaderAloudSettingsPage {
                     .onChange((value: number, _mode: SliderChangeMode) => { this.timerMinutes = Math.round(value); })
                 }
                 Row() {
-                  Text('按章节').fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
+                  Text(Strings.get('read_aloud_timer_by_chapter')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.themeColorTextPrimary)
                   Blank()
                   Text(`${this.timerChapters} 章`).fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
                 }.width('100%').padding(12)
@@ -170,7 +171,7 @@ export struct ReaderAloudSettingsPage {
                     .width('100%').selectedColor(this.themeColorAccent)
                     .onChange((value: number, _mode: SliderChangeMode) => { this.timerChapters = Math.round(value); })
                 }
-                Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary)
+                Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary)
                   .width('100%').textAlign(TextAlign.Center).padding(12)
                   .borderRadius(12).backgroundColor(this.themeColorAccent)
                   .onClick(() => {
@@ -211,7 +212,7 @@ export struct ReaderAloudSettingsPage {
             // 背景音乐总音量（上游 `ReadAloudScreen.kt:141-151` TinySliderSettingItem）：
             // title=cast_bgm_master_volume、value=bgmVolume*100f、range 0f..100f、steps=19、
             // 格式 "${it.toInt()}%"，拖动只改预览、松手才 SetBgmVolume(preview/100f)。
-            AloudSliderSetting({ label: '背景音乐总音量',
+            AloudSliderSetting({ label: Strings.get('cast_bgm_master_volume'),
               description: '配乐相对人声的整体响度，与曲目音量、段内音量相乘',
               valueText: `${Math.round(this.musicVolume)}%`,
               value: this.musicVolume, min: 0, max: 100, step: 1, settingEnabled: true,
@@ -223,7 +224,7 @@ export struct ReaderAloudSettingsPage {
               onChange: (value: boolean): void => this.onFollowSysChange(value) })
 
             // 朗读语速（上游 read_aloud_speed，range 0..80，enabled=!followSys）：ValueStepper。
-            AloudSliderSetting({ label: '朗读语速',
+            AloudSliderSetting({ label: Strings.get('read_aloud_speed'),
               description: '全局播放倍速，本地只对 HTTP 朗读源生效',
               valueText: `${this.rate}`,
               value: this.rate, min: 0, max: 80, step: 1, settingEnabled: !this.followSys,
@@ -236,11 +237,11 @@ export struct ReaderAloudSettingsPage {
 
             // 底栏五格 ActionButton（上游 :177-206）。
             Row() {
-              AloudActionButton({ icon: 'home', label: '主菜单', action: () => this.onOpenMainMenu() })
+              AloudActionButton({ icon: 'home', label: Strings.get('main_menu'), action: () => this.onOpenMainMenu() })
               AloudActionButton({ icon: 'catalog', label: '目录', action: () => this.onOpenCatalog() })
-              AloudActionButton({ icon: 'hide', label: '后台', action: () => this.onGoToBackground() })
-              AloudActionButton({ icon: 'reader_settings', label: '设置', action: () => this.onOpenConfig() })
-              AloudActionButton({ icon: 'voice', label: '听书界面', action: () => this.onOpenPlayer() })
+              AloudActionButton({ icon: 'hide', label: Strings.get('to_backstage'), action: () => this.onGoToBackground() })
+              AloudActionButton({ icon: 'reader_settings', label: Strings.get('setting'), action: () => this.onOpenConfig() })
+              AloudActionButton({ icon: 'voice', label: Strings.get('switch_to_read_aloud_player'), action: () => this.onOpenPlayer() })
             }
             .width('100%').padding({ top: 14, bottom: 18 })
           }

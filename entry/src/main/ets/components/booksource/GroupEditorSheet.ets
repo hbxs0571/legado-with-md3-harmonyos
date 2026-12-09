@@ -28,6 +28,7 @@ import {
   groupEditorIntentSubmit,
   groupEditorTitle
 } from '../../domain/contract/GroupEditorContract';
+import { Strings } from '../../lib/Strings';
 
 const EDITOR_MENU_WIDTH: number = 220;
 /** 标题栏两侧动作按钮的容器边长：让标题真正居中（上游给的是 `padding(horizontal = 56.dp)`）。 */
@@ -81,8 +82,8 @@ export struct GroupEditorSheet {
   /** 删除确认正文：上游 `if (group.isPrivate) sure_del_private_group else sure_del`。 */
   private deleteConfirmText(): string {
     return this.state.isPrivate
-      ? '删除后，相关书籍可能在公开书架中显示，是否确认删除？'
-      : '是否确认删除?';
+      ? Strings.get('sure_del_private_group')
+      : Strings.get('sure_del');
   }
 
   private sortMenuItems(): UiMenuItem[] {
@@ -165,8 +166,8 @@ export struct GroupEditorSheet {
   @Builder
   private DisablePrivateConfirm() {
     Column() {
-      Text('关闭隐私分组').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).width('100%')
-      Text('关闭后，本组书籍可能在公开书架中显示，是否确认关闭？')
+      Text(Strings.get('disable_private_group')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).width('100%')
+      Text(Strings.get('sure_disable_private_group'))
         .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%').margin({ top: 8 })
       Row() {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(8)
@@ -210,7 +211,7 @@ export struct GroupEditorSheet {
                   .onChange((value: string) => this.onIntent(groupEditorIntentSetName(value)))
 
                 Row() {
-                  Text('排序').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+                  Text(Strings.get('sort')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
                   Text(bookSortLabel(this.state.bookSort)).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
                     .onClick(() => { this.sortMenuVisible = !this.sortMenuVisible; })
                     .bindPopup(this.sortMenuVisible, {
@@ -229,7 +230,7 @@ export struct GroupEditorSheet {
 
             Row() {
               Column() {
-                Text('允许下拉刷新').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+                Text(Strings.get('allow_drop_down_refresh')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
                 Text('关闭后该分组的下拉刷新不触发；仅对本地 TXT 生效')
                   .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -248,8 +249,8 @@ export struct GroupEditorSheet {
             if (groupEditorCanSetPrivate(this.state)) {
               Row() {
                 Column() {
-                  Text('设为隐私分组').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-                  Text('开启后，本分组内的书籍不会出现在公开书架，进入该分组需要验证。单本标记为私密的书不同：它仍留在书架上，封面与文字会被遮挡，验证后才显示。')
+                  Text(Strings.get('private_group')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
+                  Text(Strings.get('private_group_desc'))
                     .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 UiSwitchControl({
@@ -278,7 +279,7 @@ export struct GroupEditorSheet {
 
             if (this.state.ruleEnabled) {
               Column() {
-                TextArea({ placeholder: '匹配规则（匹配书籍标签）', text: this.state.rulePattern })
+                TextArea({ placeholder: Strings.get('tag_group_pattern'), text: this.state.rulePattern })
                   .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
                   .placeholderColor(this.themeColorTextTertiary)
                   .height(96).backgroundColor('#22232A').borderRadius(9).padding(10)

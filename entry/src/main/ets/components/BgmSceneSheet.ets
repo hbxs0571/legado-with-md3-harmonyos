@@ -28,6 +28,7 @@ import { AppGlyph } from './AppGlyph';
 import {
   BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, TITLE_MEDIUM
 } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 卡片最大高度占屏高比例，对齐上游 `castCardMaxHeight(0.72f)`。 */
 const SCENE_CARD_MAX_RATIO: number = 0.72;
@@ -251,24 +252,24 @@ export struct BgmSceneSheet {
     Column() {
       Column({ space: 10 }) {
         this.TitleRow()
-        Text('这一段开始后按这里播放背景音乐；正文文字不受影响')
+        Text(Strings.get('cast_bgm_scene_hint'))
           .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
         if (this.sheet.pools.length === 0) {
-          Text('还没有可用的背景音乐池，先去背景音乐池创建并启用')
+          Text(Strings.get('cast_bgm_scene_no_pool'))
             .fontSize(BODY_MEDIUM).fontColor(this.themeColorError).width('100%')
         }
         this.FieldRow('pool', '背景音乐池', this.sheet.pool)
         if (this.expandedField === 'pool') {
           this.OptionList(this.sheet.pools, this.sheet.pool, true)
         }
-        this.FieldRow('track', '曲目', this.sheet.track)
+        this.FieldRow('track', Strings.get('cast_bgm_track'), this.sheet.track)
         if (this.expandedField === 'track') {
           this.OptionList(this.sheet.tracks, this.sheet.track, false)
         }
-        Text('选了就固定播这一首，留空则从池里随机取')
+        Text(Strings.get('cast_bgm_scene_follow_hint'))
           .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
         this.VolumeRow()
-        Text('与曲目自身音量相乘，只影响这一段')
+        Text(Strings.get('cast_bgm_segment_volume_hint'))
           .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary).width('100%')
         this.PreviewRow()
         this.ActionRow()
@@ -302,10 +303,10 @@ export struct BgmSceneSheet {
         this.onDismiss();
       })
       .accessibilityText('返回')
-      Text('场景配乐')
+      Text(Strings.get('cast_bgm_scene_title'))
         .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .layoutWeight(1).textAlign(TextAlign.Center).maxLines(1)
-      Text('总览')
+      Text(Strings.get('cast_bgm_scene_overview'))
         .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorAccent)
         .padding({ left: 8, right: 8, top: 6, bottom: 6 })
         .onClick(() => {
@@ -321,7 +322,7 @@ export struct BgmSceneSheet {
   private FieldRow(field: string, label: string, value: string) {
     Row() {
       Text(label).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-      Text(value.length > 0 ? value : '跟随池随机播放')
+      Text(value.length > 0 ? value : Strings.get('cast_bgm_scene_follow'))
         .fontSize(LABEL_MEDIUM_EMPHASIZED)
         .fontColor(value.length > 0 ? this.themeColorAccent : this.themeColorTextTertiary)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -381,7 +382,7 @@ export struct BgmSceneSheet {
   @Builder
   private VolumeRow() {
     Row() {
-      Text('本段音量').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('cast_bgm_segment_volume')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
       Slider({ value: this.sheet.volume, min: 0, max: 1, step: 0.05, style: SliderStyle.OutSet })
         .selectedColor(this.themeColorAccent)
         .layoutWeight(1)
@@ -412,7 +413,7 @@ export struct BgmSceneSheet {
       .opacity(this.canCommit() ? 1 : 0.4)
       .onClick(() => { this.togglePreview(); })
       .accessibilityText(this.playing ? '停止' : '播放')
-      Text('跟随池随机播放')
+      Text(Strings.get('cast_bgm_scene_follow'))
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         .margin({ left: 10 })
     }
@@ -424,7 +425,7 @@ export struct BgmSceneSheet {
   private ActionRow() {
     Row() {
       if (this.sheet.assigned) {
-        Text('清除这段配乐')
+        Text(Strings.get('cast_bgm_scene_clear'))
           .fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .onClick(() => {
@@ -442,7 +443,7 @@ export struct BgmSceneSheet {
           this.onDismiss();
         })
       Blank().width(4)
-      Text('确定')
+      Text(Strings.get('dialog_confirm'))
         .fontSize(LABEL_MEDIUM_EMPHASIZED)
         .fontColor(this.canCommit() ? this.themeColorTextPrimary : this.themeColorTextTertiary)
         .padding({ left: 14, right: 14, top: 8, bottom: 8 })

@@ -1,3 +1,4 @@
+import { Strings } from '../lib/Strings';
 // 章节缓存状态的 8 档判定（第十一表 A-4 / F-3 / I-6 / I-7）。
 //
 // 逐行对齐上游 `ui/book/cache/ChapterCacheStatus.kt`（34 行）：
@@ -70,21 +71,21 @@ export function chapterStatusText(key: ChapterCacheStatusKey, progressLabel: str
     return '下载中';
   }
   if (key === 'ErrorWaitingRetry') {
-    return '下载失败，等待重试';
+    return Strings.get('download_error_waiting_retry');
   }
   if (key === 'Waiting') {
-    return '待下载';
+    return Strings.get('wait_download');
   }
   if (key === 'Paused') {
-    return '已暂停';
+    return Strings.get('download_paused');
   }
   if (key === 'Error') {
     return '下载失败';
   }
   if (key === 'Cached') {
-    return '下载完成';
+    return Strings.get('download_success');
   }
-  return '未缓存';
+  return Strings.get('not_cached');
 }
 
 /**

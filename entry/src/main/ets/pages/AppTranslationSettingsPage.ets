@@ -15,6 +15,7 @@ import {
 import {
   PROVIDER_APP_AI, PROVIDER_DISPLAY_NAMES, PROVIDER_VALUES, TARGET_LANGUAGES
 } from '../domain/model/TranslationConstants';
+import { Strings } from '../lib/Strings';
 
 /**
  * 翻译设置页，对齐上游 `ui/config/translation/TranslationConfigScreen.kt`。
@@ -88,14 +89,14 @@ export struct AppTranslationSettingsPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '翻译设置', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('translation_config'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
           // 上游第一块：`SplicedColumnGroup(title = translation_provider) { DropdownListSettingItem(provider) }`
-          UiSection({ title: '翻译提供商' }) {
+          UiSection({ title: Strings.get('translation_provider') }) {
             TranslationSettingsChoice({
-              title: '提供商',
+              title: Strings.get('llm_provider'),
               options: this.providers,
               selected: this.providerIndex(),
               onSelect: (index: number) => {
@@ -109,7 +110,7 @@ export struct AppTranslationSettingsPage {
 
           // 上游第二块：`SplicedColumnGroup(title = translation_options) { DropdownListSettingItem(targetLanguage)
           // SliderSettingItem(maxCharsPerChunk, 1000..10000, steps = 17) }`
-          UiSection({ title: '翻译选项' }) {
+          UiSection({ title: Strings.get('translation_options') }) {
             TranslationSettingsChoice({
               title: '目标语言',
               options: this.languages,
@@ -124,7 +125,7 @@ export struct AppTranslationSettingsPage {
             ThemeItemDivider()
             Column() {
               Row() {
-                Text('每块最大字符数').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+                Text(Strings.get('llm_max_chars_per_chunk')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
                 Text(`${Math.round(this.maxCharsPerChunk())}`).fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
               }
               // 上游 `valueRange = 1000f..10000f` + `steps = 17`：18 段、步长 500。
@@ -140,8 +141,8 @@ export struct AppTranslationSettingsPage {
               UiSection({ title: '应用 AI 接口' }) {
                 Row() {
                   Column() {
-                    Text('使用应用 AI 接口').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
-                    Text('模型、API Key 和协议在 AI 设置中配置。').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
+                    Text(Strings.get('translation_app_ai_provider')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
+                    Text(Strings.get('translation_app_ai_provider_summary')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                   Image($r('app.media.reader_next')).width(15).height(15).fillColor(this.themeColorTextTertiary)
                 }.padding({ left: 14, right: 14, top: 13, bottom: 13 }).onClick(() => this.onNavigateToAi())

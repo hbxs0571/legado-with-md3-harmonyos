@@ -51,6 +51,7 @@ import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * 基类要的 UI 行：`id` 必须是字符串（基类统一用 string 主键），
@@ -428,19 +429,19 @@ export class HighlightTagRuleViewModel extends BaseRuleViewModel<HighlightTagRul
       text = '';
     }
     if (text === undefined || text === null || text.trim().length === 0) {
-      this.emit(highlightTagRuleEffectShowMessage('剪贴板没有内容'));
+      this.emit(highlightTagRuleEffectShowMessage(Strings.get('clipboard_empty')));
       return undefined;
     }
     try {
       const parsed: HighlightTagRule = JSON.parse(text) as HighlightTagRule;
       if (parsed === null || parsed === undefined || typeof parsed.pattern !== 'string') {
-        this.emit(highlightTagRuleEffectShowMessage('格式不对'));
+        this.emit(highlightTagRuleEffectShowMessage(Strings.get('wrong_format')));
         return undefined;
       }
       return HighlightTagRuleUiStateModel.copyRule(parsed);
     } catch (error) {
       AppLog.put(`剪贴板规则解析失败：${error instanceof Error ? error.message : String(error)}`);
-      this.emit(highlightTagRuleEffectShowMessage('格式不对'));
+      this.emit(highlightTagRuleEffectShowMessage(Strings.get('wrong_format')));
       return undefined;
     }
   }
@@ -463,7 +464,7 @@ export class HighlightTagRuleViewModel extends BaseRuleViewModel<HighlightTagRul
       } finally {
         fileIo.closeSync(file);
       }
-      this.emit(highlightTagRuleEffectShowMessage('导出成功'));
+      this.emit(highlightTagRuleEffectShowMessage(Strings.get('export_success')));
     });
   }
 

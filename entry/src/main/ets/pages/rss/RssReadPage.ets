@@ -37,6 +37,7 @@ import {
 } from '../../bookSource/RssRedirectPolicy';
 import { AppLog } from '../../lib/AppLog';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 /** 上游 `BLANK_HTML`。 */
 const BLANK_HTML: string = 'about:blank';
@@ -221,6 +222,8 @@ export struct RssReadPage {
         sort: '',
         title: rules.sourceName,
         order: 0,
+        // RssArticle.group 是落库字段，上游 `RssArticle.kt:24` 的
+        // `@ColumnInfo(defaultValue = "默认分组")` 就是这串字面量，不走资源表。
         group: '默认分组',
         read: false,
         type: 0,
@@ -249,6 +252,7 @@ export struct RssReadPage {
             sort: '',
             title: this.title,
             order: 0,
+            // 同上一处：落库字段，保持上游 `RssArticle.kt:24` 的字面量。
             group: '默认分组',
             read: false,
             type: 0,
@@ -583,13 +587,13 @@ export struct RssReadPage {
   topActions() {
     TopBarButton({
       icon: 'profileRefresh',
-      accessibilityLabel: '刷新',
+      accessibilityLabel: Strings.get('refresh'),
       onSelect: () => { this.controller.refresh(); }
     })
     if (!this.startPage) {
       TopBarButton({
         icon: this.starred ? 'star' : 'bookmark',
-        accessibilityLabel: '收藏',
+        accessibilityLabel: Strings.get('favorite'),
         onSelect: () => this.addFavorite()
       })
     }
@@ -615,7 +619,7 @@ export struct RssReadPage {
   @Builder
   menuSheet() {
     Column({ space: SPACE_4 }) {
-      this.menuItem('分享', () => {
+      this.menuItem(Strings.get('share'), () => {
         this.showMenu = false;
         const url = this.controller.getUrl();
         const target = url.length > 0 ? url : (this.article?.link ?? '');
@@ -625,13 +629,13 @@ export struct RssReadPage {
         }
         this.toast(`链接：${target}`);
       })
-      this.menuItem('朗读', () => {
+      this.menuItem(Strings.get('read_aloud'), () => {
         this.showMenu = false;
         // 上游取 outerHTML → 去标签 → TTS；本地 TTS 在阅读器内，RSS 页无朗读通道。
         this.toast('朗读暂未接入');
       })
       if ((this.rules.loginUrl ?? '').length > 0) {
-        this.menuItem('登录', () => {
+        this.menuItem(Strings.get('login'), () => {
           this.showMenu = false;
           this.directUrl = this.rules.loginUrl ?? '';
           this.loadedDirectly = true;
@@ -641,11 +645,11 @@ export struct RssReadPage {
         this.showMenu = false;
         this.showRedirectMenu = true;
       })
-      this.menuItem('日志', () => {
+      this.menuItem(Strings.get('log'), () => {
         this.showMenu = false;
         this.loadLog();
       })
-      this.menuItem('浏览器打开', () => {
+      this.menuItem(Strings.get('open_in_browser'), () => {
         this.showMenu = false;
         const url = this.controller.getUrl();
         if (url.length === 0) {
@@ -693,14 +697,14 @@ export struct RssReadPage {
   logSheet() {
     Column({ space: SPACE_8 }) {
       Row() {
-        Text('日志').fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
+        Text(Strings.get('log')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1).textAlign(TextAlign.Start)
         Text('关闭').fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
           .onClick(() => { this.showLog = false; })
       }
       .width('100%')
       Scroll() {
-        Text(this.logText.length > 0 ? this.logText : '暂无日志')
+        Text(this.logText.length > 0 ? this.logText : Strings.get('no_logs'))
           .fontSize(BODY_SMALL)
           .fontColor(this.themeColorOnSurfaceVariant)
           .width('100%')
@@ -719,7 +723,7 @@ export struct RssReadPage {
     Stack() {
       Column() {
         AppTopBar({
-          title: this.pageTitle.length > 0 ? this.pageTitle : '订阅',
+          title: this.pageTitle.length > 0 ? this.pageTitle : Strings.get('rss'),
           hasNavigation: true,
           navigationIcon: () => { this.navSlot() },
           actions: () => { this.topActions() }
@@ -818,7 +822,7 @@ export struct RssReadPage {
             title: '重定向请求',
             text: `是否允许页面跳转？\n\n来源：${this.pendingRedirectFrom.length > 0 ? this.pendingRedirectFrom : '未知'}\n目标：${this.pendingRedirect}`,
             confirmText: '允许',
-            dismissText: '拒绝',
+            dismissText: Strings.get('refuse'),
             onConfirm: () => {
               this.askRedirectVisible = false;
               this.controller.loadUrl(this.pendingRedirect);

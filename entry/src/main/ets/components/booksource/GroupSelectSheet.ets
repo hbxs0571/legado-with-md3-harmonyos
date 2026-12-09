@@ -33,6 +33,7 @@ import {
 } from '../../domain/contract/GroupEditorContract';
 import { appContainer } from '../../di/AppContainer';
 import { LABEL_LARGE, LABEL_MEDIUM, TITLE_LARGE } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 上游 `MediumSeriesIconButtonSize = DpSize(40.dp, 40.dp)`。 */
 const ACTION_SIZE: number = 40;
@@ -265,7 +266,7 @@ export struct GroupSelectSheet {
   private EditAction(group: BookGroup) {
     SmallPlainIconButton({
       icon: 'edit',
-      label: '编辑',
+      label: Strings.get('edit'),
       onSelect: () => this.openEditGroup(group)
     })
   }
@@ -289,7 +290,7 @@ export struct GroupSelectSheet {
       .backgroundColor(this.themeColorSurfaceSecondary)
       .accessibilityText('新建分组')
       .onClick(() => this.openAddGroup())
-      Text('分组选择')
+      Text(Strings.get('group_select'))
         .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

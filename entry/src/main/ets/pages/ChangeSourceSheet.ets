@@ -41,6 +41,7 @@ import {
   BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM
 } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct ChangeSourceSheet {
@@ -157,12 +158,12 @@ export struct ChangeSourceSheet {
   /** 菜单项：四项开关（已开为 selected）+ 分隔线 + 「书源管理」。 */
   private optionsMenuItems(): UiMenuItem[] {
     return [
-      { key: 'checkAuthor', title: '校验作者', selected: this.settings.checkAuthor },
+      { key: 'checkAuthor', title: Strings.get('checkAuthor'), selected: this.settings.checkAuthor },
       { key: 'loadInfo', title: '加载详情', selected: this.settings.loadInfo },
-      { key: 'loadToc', title: '加载目录', selected: this.settings.loadToc },
-      { key: 'loadWordCount', title: '显示更多信息', selected: this.settings.loadWordCount },
+      { key: 'loadToc', title: Strings.get('load_toc'), selected: this.settings.loadToc },
+      { key: 'loadWordCount', title: Strings.get('show_more_info'), selected: this.settings.loadWordCount },
       { key: 'divider', title: '', divider: true },
-      { key: 'manage', title: '书源管理' }
+      { key: 'manage', title: Strings.get('book_source_manage') }
     ];
   }
 
@@ -187,8 +188,8 @@ export struct ChangeSourceSheet {
   /** 单个候选的下拉菜单项（上游 `RoundDropdownMenuItem`：置顶 / 置底 / 禁用 / 删除）。 */
   private itemMenuItems(item: ChangeSourceCandidate): UiMenuItem[] {
     return [
-      { key: 'top', title: '置顶', selected: item.bookScore > 0 },
-      { key: 'bottom', title: '置底' },
+      { key: 'top', title: Strings.get('to_top'), selected: item.bookScore > 0 },
+      { key: 'bottom', title: Strings.get('to_bottom') },
       { key: 'disable', title: '禁用' },
       { key: 'delete', title: '删除' }
     ];
@@ -286,7 +287,7 @@ export struct ChangeSourceSheet {
   /** 筛选按钮上显示的当前范围文案（上游 `scopeDisplay`）。 */
   private scopeLabel(): string {
     const raw = this.settings.searchScope;
-    if (scopeIsAll(raw)) { return '全部书源'; }
+    if (scopeIsAll(raw)) { return Strings.get('all_source'); }
     if (scopeIsSource(raw)) { return `${scopeSourceUrls(raw).length} 个书源`; }
     return `${scopeGroupNames(raw).length} 个分组`;
   }
@@ -440,7 +441,7 @@ export struct ChangeSourceSheet {
         icon: 'more',
         iconSize: 20,
         buttonSize: 32,
-        label: '更多操作',
+        label: Strings.get('more_actions'),
         onSelect: () => {
           this.openItemMenuUrl = this.openItemMenuUrl === item.sourceUrl ? '' : item.sourceUrl;
         }
@@ -582,7 +583,7 @@ export struct ChangeSourceSheet {
             .onClick(() => { this.showMigrationOptions = true; })
           }
 
-          Text('换源')
+          Text(Strings.get('change_origin'))
             .fontSize(TITLE_MEDIUM)
             .fontColor(this.themeColorTextPrimary)
             .layoutWeight(1)

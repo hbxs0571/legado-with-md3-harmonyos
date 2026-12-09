@@ -87,6 +87,7 @@ import {
   showMessageEffect
 } from '../bookSource/ExploreShowContract';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 一页结果条数；上游没有显式常量，靠「本页是否为空」判断到底，本地沿用发现页的 20 条口径。 */
 const PAGE_SIZE: number = 20;
@@ -880,7 +881,7 @@ export struct ExploreShowPage {
     this.onAddToShelf(item).then((candidates: ConflictBookSummary[]): void => {
       if (candidates.length === 0) {
         this.pendingShelfBook = undefined;
-        this.emitEffect(showMessageEffect('书籍已添加到书架'));
+        this.emitEffect(showMessageEffect(Strings.get('book_added_to_shelf')));
         return;
       }
       const conflict = new BookshelfConflict();
@@ -980,7 +981,7 @@ export struct ExploreShowPage {
     })
     TopBarButton({
       icon: 'profileFilterAlt',
-      accessibilityLabel: '选择或搜索分类',
+      accessibilityLabel: Strings.get('select_or_search_category'),
       onSelect: () => { this.showSheet(ExploreShowSheet.KindSelect); }
     })
     if (this.canJumpPageOf()) {
@@ -988,7 +989,7 @@ export struct ExploreShowPage {
         .fontSize(LABEL_MEDIUM)
         .fontColor(this.themeColorTextPrimary)
         .padding({ left: SPACE_8, right: SPACE_8, top: SPACE_4, bottom: SPACE_4 })
-        .accessibilityText('跳转页码')
+        .accessibilityText(Strings.get('explore_jump_page'))
         .onClick(() => {
           this.jumpInput = `${this.currentPageOf()}`;
           this.showJumpPageDialog = true;
@@ -1030,7 +1031,7 @@ export struct ExploreShowPage {
               .fontColor(this.themeColorTextTertiary)
               .textAlign(TextAlign.Center)
               .margin({ top: SPACE_4, left: 24, right: 24 })
-            Text('重试')
+            Text(Strings.get('retry'))
               .fontSize(LABEL_MEDIUM)
               .fontColor(this.themeColorAccent)
               .margin({ top: SPACE_12 })
@@ -1261,7 +1262,7 @@ export struct ExploreShowPage {
   @Builder
   private layoutSheet() {
     Column() {
-      Text('布局模式')
+      Text(Strings.get('layout_mode'))
         .fontSize(TITLE_SMALL)
         .fontColor(this.themeColorTextPrimary)
         .width('100%')
@@ -1269,7 +1270,7 @@ export struct ExploreShowPage {
 
       Row() {
         Column({ space: SPACE_4 }) {
-          Text('布局模式').fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
+          Text(Strings.get('layout_mode')).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
           Text(this.isGridMode() ? '网格' : '列表')
             .fontSize(BODY_SMALL)
             .fontColor(this.themeColorTextTertiary)
@@ -1285,7 +1286,7 @@ export struct ExploreShowPage {
 
       if (this.isGridMode()) {
         UiSlider({
-          title: '网格列数',
+          title: Strings.get('a11y_grid_columns'),
           value: this.gridCount(),
           minValue: EXPLORE_GRID_COUNT_MIN,
           maxValue: EXPLORE_GRID_COUNT_MAX,
@@ -1318,7 +1319,7 @@ export struct ExploreShowPage {
         .onClick(() => { this.showJumpPageDialog = false; })
 
       Column() {
-        Text('跳转页码')
+        Text(Strings.get('explore_jump_page'))
           .fontSize(TITLE_SMALL)
           .fontColor(this.themeColorTextPrimary)
           .width('100%')

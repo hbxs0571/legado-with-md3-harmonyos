@@ -4,6 +4,7 @@ import { ThemeItemDivider } from '../ThemeItemDivider';
 import curves from '@ohos.curves';
 import { AppGlyph } from '../AppGlyph';
 import { EXPAND_BUTTONS_BOTTOM, EXPAND_BUTTONS_TOP, EXPAND_PADDING_BOTTOM, RADIUS_INNER, ROW_PADDING_H, ROW_PADDING_V, SPACE_2 } from '../UiTokens';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 设置行：点一下行内展开输入框 + 「默认 / 确定」。
@@ -97,7 +98,7 @@ export struct UiInput {
                 this.editValue = this.defaultValue;
               });
             Blank()
-            Text('确定')
+            Text(Strings.get('dialog_confirm'))
               .fontSize(LABEL_LARGE)
               .fontColor(this.themeColorAccent)
               .onClick(() => {

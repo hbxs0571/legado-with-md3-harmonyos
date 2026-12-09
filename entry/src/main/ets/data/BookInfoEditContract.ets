@@ -15,6 +15,7 @@
  */
 
 import { Book, BookMediaType } from '../model/Book';
+import { Strings } from '../lib/Strings';
 
 /** 对齐上游 `enum class BookInfoEditType { TEXT, AUDIO, IMAGE }`。 */
 export type BookInfoEditType = 'text' | 'audio' | 'image';
@@ -48,7 +49,7 @@ export function bookInfoEditTypeLabel(type: BookInfoEditType): string {
   if (type === 'image') {
     return '图片';
   }
-  return '文本';
+  return Strings.get('book_type_text');
 }
 
 /**

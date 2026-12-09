@@ -20,6 +20,7 @@ import { ReaderSheetShell } from './ReaderSheetShell';
 import { AppAlertDialog } from './AppAlertDialog';
 import { AppGlyph } from './AppGlyph';
 import { AiRewritePresetConfigUiState, AiRewritePresetUi } from '../model/AiReadTextModels';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `heightIn(max = 420.dp)`：预设列表的最大高度。 */
 const PRESET_LIST_MAX_HEIGHT: number = 420;
@@ -140,7 +141,7 @@ export struct AiRewritePresetConfigSheet {
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%').margin({ top: 2 })
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      this.TonalIconButton('edit', '编辑', () => this.onStartEdit(preset))
+      this.TonalIconButton('edit', Strings.get('edit'), () => this.onStartEdit(preset))
       this.TonalIconButton('delete', '删除', () => this.onRequestDelete(preset))
     }
     .width('100%').padding(12)
@@ -165,7 +166,7 @@ export struct AiRewritePresetConfigSheet {
           Text('改写要求决定 AI 怎么改写所选文字。')
             .fontSize(BODY_SMALL).fontColor(this.themeColorTextSecondary)
             .layoutWeight(1)
-          this.TonalTextButton('新增', () => this.onStartAdd())
+          this.TonalTextButton(Strings.get('import_status_new'), () => this.onStartAdd())
         }.width('100%').padding({ left: 18, right: 18 })
         // ② 编辑卡片
         if (this.state.editing) {

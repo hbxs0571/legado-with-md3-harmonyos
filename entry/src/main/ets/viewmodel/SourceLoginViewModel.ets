@@ -66,6 +66,7 @@ import { HttpTtsLoginStore } from '../readaloud/HttpTtsLoginStore';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';
 import { postBookSourceRefreshEvents } from '../bookSource/BookSourceRefreshEvents';
+import { Strings } from '../lib/Strings';
 
 /** `loginUi` 解析出来的原始行（上游 `RowUi`）。 */
 interface RawLoginRow {
@@ -503,7 +504,7 @@ export class SourceLoginViewModel {
         // 上游：`val loginJs = getLoginJs() ?: return@launch`——没有登录脚本就直接算成功。
         if (source.loginJs.length === 0) {
           this.submitted = true;
-          this.emit(sourceLoginEffectShowMessage('成功'));
+          this.emit(sourceLoginEffectShowMessage(Strings.get('success')));
           this.emit(sourceLoginEffectFinish());
           return;
         }
@@ -531,7 +532,7 @@ export class SourceLoginViewModel {
           return;
         }
         this.submitted = true;
-        this.emit(sourceLoginEffectShowMessage('成功'));
+        this.emit(sourceLoginEffectShowMessage(Strings.get('success')));
         this.emit(sourceLoginEffectFinish());
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

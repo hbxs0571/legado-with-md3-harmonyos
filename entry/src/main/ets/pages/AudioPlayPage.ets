@@ -93,6 +93,7 @@ import { AudioPlayService } from '../background/AudioPlayService';
 import { PlayerChapterRow } from './ReadAloudPlayerPage';
 import { AudioPlayCoordinator } from '../viewmodel/AudioPlayCoordinator';
 import { AudioPlayViewModel, playerBgModeLabel, playModeContentDescription } from '../viewmodel/AudioPlayViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `AUDIO_GAIN_MIN` / `AUDIO_GAIN_MAX`（AudioPlayScreen.kt:497-498）。 */
 export const AUDIO_GAIN_MIN: number = -6000;
@@ -368,24 +369,24 @@ export struct AudioPlayPage {
   /** 上游顶栏十项菜单（AudioPlayScreen.kt:196-300），顺序固定，`login` 只在可登录时出现。 */
   private menuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [
-      { key: 'change_source', title: '换源', icon: 'swap' }
+      { key: 'change_source', title: Strings.get('change_origin'), icon: 'swap' }
     ];
     if (this.state.canLogin) {
-      items.push({ key: 'login', title: '登录', icon: 'login' });
+      items.push({ key: 'login', title: Strings.get('login'), icon: 'login' });
     }
-    items.push({ key: 'copy_play_url', title: '拷贝播放 URL', icon: 'contentCopy' });
-    items.push({ key: 'edit_source', title: '编辑书源', icon: 'edit' });
-    items.push({ key: 'skip_credits', title: '跳过片头片尾', icon: 'fastForward' });
-    items.push({ key: 'gain', title: '音频增益', icon: 'volumeUp' });
-    items.push({ key: 'cover_ratio', title: '封面比例', icon: 'crop' });
-    items.push({ key: 'wake_lock', title: '音频服务唤醒锁', icon: 'lock', selected: this.state.wakeLockEnabled });
+    items.push({ key: 'copy_play_url', title: Strings.get('copy_play_url'), icon: 'contentCopy' });
+    items.push({ key: 'edit_source', title: Strings.get('edit_book_source'), icon: 'edit' });
+    items.push({ key: 'skip_credits', title: Strings.get('audio_play_skip_credits'), icon: 'fastForward' });
+    items.push({ key: 'gain', title: Strings.get('audio_play_gain'), icon: 'volumeUp' });
+    items.push({ key: 'cover_ratio', title: Strings.get('audio_play_cover_ratio'), icon: 'crop' });
+    items.push({ key: 'wake_lock', title: Strings.get('audio_play_wake_lock'), icon: 'lock', selected: this.state.wakeLockEnabled });
     items.push({
       key: 'media_control',
       title: '系统媒体控制兼容',
       icon: 'headphones',
       selected: this.state.mediaControlEnabled
     });
-    items.push({ key: 'log', title: '日志', icon: 'info' });
+    items.push({ key: 'log', title: Strings.get('log'), icon: 'info' });
     return items;
   }
 
@@ -465,7 +466,7 @@ export struct AudioPlayPage {
       .width(44).height(44)
       .borderRadius(22)
       .onClick(() => { this.menuVisible = !this.menuVisible; })
-      .accessibilityText('更多菜单')
+      .accessibilityText(Strings.get('more_menu'))
       .bindPopup(this.menuVisible, {
         builder: this.MenuPanel,
         placement: Placement.BottomRight,
@@ -488,7 +489,7 @@ export struct AudioPlayPage {
   private TocPage() {
     Stack({ alignContent: Alignment.Top }) {
       if (this.state.chapters.length === 0) {
-        Text('目录列表为空')
+        Text(Strings.get('chapter_list_empty'))
           .fontSize(BODY_LARGE).fontColor(this.foregroundDim())
           .width('100%').textAlign(TextAlign.Center)
           .padding({ top: 32, bottom: 32 })
@@ -700,9 +701,9 @@ export struct AudioPlayPage {
         this.SmallIconButton(this.state.bgMode === ReadAloudBgMode.FlowingLight ? 'wbTwilight' : 'wbTwilight',
           playerBgModeLabel(this.state.bgMode), (): void => this.send(audioPlayIntentCycleBgMode()))
         this.SmallPlayModeButton()
-        this.SmallIconButton('speed', '播放速度',
+        this.SmallIconButton('speed', Strings.get('audio_play_speed'),
           (): void => this.send(audioPlayIntentOpenSheet(audioPlaySheetSpeed())))
-        this.SmallIconButton('timer', '定时',
+        this.SmallIconButton('timer', Strings.get('set_timer'),
           (): void => this.send(audioPlayIntentOpenSheet(audioPlaySheetTimer())))
       }
       .width('100%')
@@ -828,7 +829,7 @@ export struct AudioPlayPage {
   private SkipCreditsSheet() {
     Column() {
       PlayerAdjustmentSlider({
-        title: '片头',
+        title: Strings.get('audio_play_open_credits'),
         value: this.openCreditsPreview,
         valueLabel: `${Math.round(this.openCreditsPreview)} 秒`,
         startLabel: '0 秒',
@@ -842,7 +843,7 @@ export struct AudioPlayPage {
           this.send(audioPlayIntentSetOpenCredits(Math.round(this.openCreditsPreview)))
       })
       PlayerAdjustmentSlider({
-        title: '片尾',
+        title: Strings.get('audio_play_close_credits'),
         value: this.closeCreditsPreview,
         valueLabel: `${Math.round(this.closeCreditsPreview)} 秒`,
         startLabel: '0 秒',
@@ -865,7 +866,7 @@ export struct AudioPlayPage {
   private GainSheet() {
     Column() {
       PlayerAdjustmentSlider({
-        title: '音频增益',
+        title: Strings.get('audio_play_gain'),
         value: this.gainPreview,
         valueLabel: formatGain(Math.round(this.gainPreview)),
         startLabel: formatGain(AUDIO_GAIN_MIN),
@@ -916,9 +917,9 @@ export struct AudioPlayPage {
   private coverRatioOptions(): CoverRatioOption[] {
     return [
       { value: CoverRatio.Square, label: '方形', icon: 'cropSquare' },
-      { value: CoverRatio.Circle, label: '圆形', icon: 'radioButtonUnchecked' },
-      { value: CoverRatio.Book, label: '书籍比例', icon: 'book' },
-      { value: CoverRatio.Unrestricted, label: '不限制', icon: 'cropFree' }
+      { value: CoverRatio.Circle, label: Strings.get('cover_ratio_circle'), icon: 'radioButtonUnchecked' },
+      { value: CoverRatio.Book, label: Strings.get('cover_ratio_book'), icon: 'book' },
+      { value: CoverRatio.Unrestricted, label: Strings.get('cover_ratio_unrestricted'), icon: 'cropFree' }
     ];
   }
 
@@ -927,7 +928,7 @@ export struct AudioPlayPage {
   private SpeedSheet() {
     Column() {
       PlayerAdjustmentSlider({
-        title: '播放速度',
+        title: Strings.get('audio_play_speed'),
         value: this.speedPreview,
         valueLabel: `${this.speedPreview.toFixed(1)}X`,
         startLabel: `${AUDIO_SPEED_MIN.toFixed(1)}X`,
@@ -950,7 +951,7 @@ export struct AudioPlayPage {
   private TimerSheet() {
     Column() {
       PlayerAdjustmentSlider({
-        title: '定时',
+        title: Strings.get('set_timer'),
         value: this.timerPreview,
         valueLabel: this.timerPreview <= 0 ? '关闭' : `${Math.round(this.timerPreview)} 分钟`,
         startLabel: '关闭',
@@ -1013,7 +1014,7 @@ export struct AudioPlayPage {
       .justifyContent(FlexAlign.SpaceBetween)
 
       AudioSheetShell({
-        title: '跳过片头片尾',
+        title: Strings.get('audio_play_skip_credits'),
         showing: this.sheetShowing('SkipCredits'),
         dark: this.isDarkBg(),
         surfaceColor: this.surfacePrimary,
@@ -1022,7 +1023,7 @@ export struct AudioPlayPage {
         this.SkipCreditsSheet()
       }
       AudioSheetShell({
-        title: '音频增益',
+        title: Strings.get('audio_play_gain'),
         showing: this.sheetShowing('Gain'),
         dark: this.isDarkBg(),
         surfaceColor: this.surfacePrimary,
@@ -1031,7 +1032,7 @@ export struct AudioPlayPage {
         this.GainSheet()
       }
       AudioSheetShell({
-        title: '封面比例',
+        title: Strings.get('audio_play_cover_ratio'),
         showing: this.sheetShowing('CoverRatioOptions'),
         dark: this.isDarkBg(),
         surfaceColor: this.surfacePrimary,
@@ -1040,7 +1041,7 @@ export struct AudioPlayPage {
         this.CoverRatioSheet()
       }
       AudioSheetShell({
-        title: '播放速度',
+        title: Strings.get('audio_play_speed'),
         showing: this.sheetShowing('Speed'),
         dark: this.isDarkBg(),
         surfaceColor: this.surfacePrimary,
@@ -1049,7 +1050,7 @@ export struct AudioPlayPage {
         this.SpeedSheet()
       }
       AudioSheetShell({
-        title: '定时',
+        title: Strings.get('set_timer'),
         showing: this.sheetShowing('Timer'),
         dark: this.isDarkBg(),
         surfaceColor: this.surfacePrimary,

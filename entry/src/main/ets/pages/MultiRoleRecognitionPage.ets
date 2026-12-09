@@ -9,6 +9,7 @@ import {
   emptyMultiRoleRecognitionUiState, multiRoleIntentReset, multiRoleIntentSetSymbol
 } from '../domain/contract/MultiRoleRecognitionContract';
 import { MultiRoleRecognitionViewModel, castSymbolFieldOf } from '../viewmodel/MultiRoleRecognitionViewModel';
+import { Strings } from '../lib/Strings';
 
 /**
  * 多角色识别页（多角色规则 → 多角色识别），对齐上游
@@ -104,7 +105,7 @@ export struct MultiRoleRecognitionPage {
   build() {
     Column() {
       AppTopBar({
-        title: '多角色识别',
+        title: Strings.get('multi_role_recognition'),
         hasNavigation: true,
         collapsed: true,
         navigationIcon: () => { this.navigationSlot() }
@@ -118,7 +119,7 @@ export struct MultiRoleRecognitionPage {
           ThemeGroupColumn({ title: '' }) {
             ThemeGroupItem({ first: true }) {
               UiInput({
-                title: '前包裹符号',
+                title: Strings.get('cast_mark_start'),
                 value: this.uiState.config.markStart,
                 defaultValue: CastSyntax.DEFAULT_MARK_START,
                 showDivider: false,
@@ -127,7 +128,7 @@ export struct MultiRoleRecognitionPage {
             }
             ThemeGroupItem({}) {
               UiInput({
-                title: '后包裹符号',
+                title: Strings.get('cast_mark_end'),
                 value: this.uiState.config.markEnd,
                 defaultValue: CastSyntax.DEFAULT_MARK_END,
                 showDivider: false,
@@ -136,7 +137,7 @@ export struct MultiRoleRecognitionPage {
             }
             ThemeGroupItem({}) {
               UiInput({
-                title: '声音池前符号',
+                title: Strings.get('cast_pool_start'),
                 value: this.uiState.config.poolStart,
                 defaultValue: CastSyntax.DEFAULT_POOL_START,
                 showDivider: false,
@@ -145,7 +146,7 @@ export struct MultiRoleRecognitionPage {
             }
             ThemeGroupItem({}) {
               UiInput({
-                title: '声音池后符号',
+                title: Strings.get('cast_pool_end'),
                 value: this.uiState.config.poolEnd,
                 defaultValue: CastSyntax.DEFAULT_POOL_END,
                 showDivider: false,
@@ -173,7 +174,7 @@ export struct MultiRoleRecognitionPage {
             }
           }
 
-          this.hint('名字与声音池之间也接受 . · 、 等分隔（如 张三.男青年）。改动在此之后打开的章节生效。', false)
+          this.hint(Strings.get('cast_syntax_applies_next_chapter'), false)
         }
         .width('100%')
         .padding({ bottom: 120 })

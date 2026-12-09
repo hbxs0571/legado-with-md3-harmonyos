@@ -63,6 +63,7 @@ import {
   DIVIDER_WIDTH_MIN
 } from '../data/ThemeCardStyle';
 import { BODY_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct ThemeSettingsPage {
@@ -565,7 +566,7 @@ export struct ThemeSettingsPage {
   private backgroundSummary(light: string, dark: string): string {
     const hasLight = light.length > 0;
     const hasDark = dark.length > 0;
-    if (!hasLight && !hasDark) { return '选择图片'; }
+    if (!hasLight && !hasDark) { return Strings.get('select_image'); }
     if (hasLight && hasDark) { return '日间/夜间已选择'; }
     return hasLight ? '已选日间，点击换图' : '已选夜间，点击换图';
   }
@@ -585,7 +586,7 @@ export struct ThemeSettingsPage {
   private coverBackgroundLabel(value: string): string {
     if (value === BOOK_INFO_BACKGROUND_OFF) { return '关闭模糊封面'; }
     if (value === BOOK_INFO_BACKGROUND_OFF_FOR_DEFAULT) { return '不显示背景封面'; }
-    return '开启模糊封面';
+    return Strings.get('book_info_background_blur_on');
   }
 
   /** 边框色 / 分隔线色：空串是上游 baseCardBorderColor = 0 的「未设置」，色值原样显示。 */
@@ -596,8 +597,8 @@ export struct ThemeSettingsPage {
 
   private confirmResetDefaults(): void {
     this.getUIContext().showAlertDialog({
-      title: '恢复默认主题配置',
-      message: '将恢复外观页中的主题、界面布局、背景图片、应用字体和导航图标等配置。已保存的主题、封面图集和书籍封面不会被删除。',
+      title: Strings.get('theme_config_reset_defaults'),
+      message: Strings.get('theme_config_reset_defaults_confirm'),
       autoCancel: true,
       primaryButton: {
         value: '取消',
@@ -744,7 +745,7 @@ export struct ThemeSettingsPage {
 
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '外观', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('theme_setting'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
       Scroll(this.themeScroller) {
         Column() {
           Column() {
@@ -793,7 +794,7 @@ export struct ThemeSettingsPage {
 
           // 上游「主题模式」一个分组里同时放模式三档与配色两行（`ThemeConfigScreen.kt:223`/`:237`），
           // 本地原先拆成两张独立卡，这里合成一张，分隔线由条目自己负责。
-          ThemeGroupColumn({ title: '主题模式' }) {
+          ThemeGroupColumn({ title: Strings.get('theme') }) {
             ThemeGroupItem({ first: true }) {
               ThemeModeSelector({
                 selectedMode: this.themeMode === '1' ? 1 : this.themeMode === '2' ? 2 : 0,
@@ -813,7 +814,7 @@ export struct ThemeSettingsPage {
             ThemeGroupItem({ first: true }) {
               Row() {
                 Column() {
-                  Text('纯黑深色模式').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
+                  Text(Strings.get('pure_black')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary)
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 // 整行可点：点标题一侧也能切换（对齐上游 SwitchSettingItem）。
                 UiSwitchControl({
@@ -827,7 +828,7 @@ export struct ThemeSettingsPage {
             ThemeGroupItem() {
               // 上游 `ThemeConfigScreen.kt:948` 是一个 ListSettingItem，点开 `FontSelectSheet`；
               // 本地同样点开 sheet（不再用可展开组承接，展开组放不下搜索/排序/网格）。
-              UiAction({showDivider: false, title: '字体设置', detail: this.appFontSummary(),
+              UiAction({showDivider: false, title: Strings.get('font_setting'), detail: this.appFontSummary(),
                 onSelect: () => { this.activeSheet = 'font'; } })
             }
             // 上游 `ThemeConfigScreen.kt:266-270`：只有 appTheme == "12"（自定义）时才显示这一行。
@@ -840,19 +841,19 @@ export struct ThemeSettingsPage {
             ThemeGroupItem() {
               // 上游 `ThemeConfigScreen.kt:272-280` 打开 `LauncherIconPickerSheet`（8 个内置图标）；
               // 鸿蒙的图标包由 AGC 下发，改用 `@kit.AppGalleryKit` 的 appInfoManager 查询与切换。
-              UiAction({showDivider: false, title: '切换图标', detail: '切换软件显示在桌面的图标',
+              UiAction({showDivider: false, title: Strings.get('change_icon'), detail: Strings.get('change_icon_summary'),
                 onSelect: () => { this.activeSheet = 'launcherIcon'; } })
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '预见性返回手势', detail: '启用系统预见性返回手势', checked: this.predictiveBack, onChange: (value: boolean) => this.onPredictiveBackChange(value) })
+              ThemeSwitchRow({ title: Strings.get('predictive_back'), detail: Strings.get('predictive_back_summary'), checked: this.predictiveBack, onChange: (value: boolean) => this.onPredictiveBackChange(value) })
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '阅读界面共享元素动画', detail: '进入阅读界面时从封面展开，关闭后使用渐变过渡', checked: this.readerSharedElement, onChange: (value: boolean) => this.onReaderSharedElementChange(value) })
+              ThemeSwitchRow({ title: Strings.get('reader_shared_element'), detail: Strings.get('reader_shared_element_summary'), checked: this.readerSharedElement, onChange: (value: boolean) => this.onReaderSharedElementChange(value) })
             }
             ThemeGroupItem() {
               Column() {
                 Row() {
-                  Text('字体大小').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
+                  Text(Strings.get('font_scale')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
                   Text(`当前字体大小: ${(this.fontScale / 10).toFixed(1)}`).fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
                 }.width('100%')
                 Slider({ value: this.fontScale, min: 8, max: 16, step: 1, style: SliderStyle.OutSet })
@@ -860,7 +861,7 @@ export struct ThemeSettingsPage {
               }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 8 })
             }
             ThemeGroupItem() {
-              UiAction({showDivider: false, title: '主题管理', detail: '管理、导入导出完整主题包', onSelect: () => this.onOpenThemeManage() })
+              UiAction({showDivider: false, title: Strings.get('theme_pack'), detail: Strings.get('theme_pack_s'), onSelect: () => this.onOpenThemeManage() })
             }
             // 背景图片：上游是 `BackgroundImageManageSheet`（199 行）—— 日夜两格 + 两档虚化滑块，
             // 不是行内展开。本地改走 sheet（`activeSheet = 'backgroundImage'`）。
@@ -869,11 +870,11 @@ export struct ThemeSettingsPage {
             }
           }
 
-          ThemeGroupColumn({ title: '主界面' }) {
+          ThemeGroupColumn({ title: Strings.get('main_activity') }) {
             // 首页与导航：上游是 `MainNavigationSettingsSheet`（195 行）—— 默认主页 / 标签显示方式 /
             // 导航栏图标入口 / 可拖拽的显隐列表，不是行内展开。本地改走 sheet。
             ThemeGroupItem({ first: true }) {
-              UiAction({showDivider: false, title: '首页与导航', detail: this.navigationSummary(), onSelect: () => { this.activeSheet = 'mainNavigation'; } })
+              UiAction({showDivider: false, title: Strings.get('main_navigation_settings'), detail: this.navigationSummary(), onSelect: () => { this.activeSheet = 'mainNavigation'; } })
             }
             // 平板界面：上游 `AppShellSettings` 的 tabletInterface 档位，决定底栏还是左侧栏。
             // 四档判据（自动/始终侧栏/横屏侧栏/始终底栏）在 data/MainNavigationSettings.ets。
@@ -898,47 +899,47 @@ export struct ThemeSettingsPage {
               })
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '显示状态栏', checked: this.showStatusBarVisible, onChange: (value: boolean) => this.onShowStatusBarChange(value) })
+              ThemeSwitchRow({ title: Strings.get('show_status'), checked: this.showStatusBarVisible, onChange: (value: boolean) => this.onShowStatusBarChange(value) })
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '启用滑动时动画', checked: this.swipeAnimationEnabled, onChange: (value: boolean) => this.onSwipeAnimationChange(value) })
+              ThemeSwitchRow({ title: Strings.get('show_swipe_animation'), checked: this.swipeAnimationEnabled, onChange: (value: boolean) => this.onSwipeAnimationChange(value) })
             }
             ThemeGroupItem() {
-              UiAction({showDivider: false, title: '顶栏与底栏', detail: this.topBottomBarSummary(), onSelect: () => { this.activeSheet = 'topBottomBar'; } })
+              UiAction({showDivider: false, title: Strings.get('top_bottom_bar_settings'), detail: this.topBottomBarSummary(), onSelect: () => { this.activeSheet = 'topBottomBar'; } })
             }
           }
 
-          ThemeGroupColumn({ title: '书籍详情页' }) {
+          ThemeGroupColumn({ title: Strings.get('book_info_page') }) {
             ThemeGroupItem({ first: true }) {
-              ThemeSwitchRow({ title: '界面颜色跟随封面取色', detail: '仅在显示背景封面时生效', checked: this.bookInfoFollowCoverColor, onChange: (value: boolean) => this.onBookInfoFollowCoverColorChange(value) })
+              ThemeSwitchRow({ title: Strings.get('book_info_follow_cover_color'), detail: Strings.get('book_info_follow_cover_color_summary'), checked: this.bookInfoFollowCoverColor, onChange: (value: boolean) => this.onBookInfoFollowCoverColorChange(value) })
             }
             ThemeGroupItem() {
-              UiDropdown({showDivider: false, title: '网络封面背景设置', option: this.bookInfoNetworkCoverBackground, labelOf: (value: string) => this.coverBackgroundLabel(value), options: this.coverBackgroundOptions(), onSelect: (value: string) => this.onBookInfoCoverBackgroundChange(false, value) })
+              UiDropdown({showDivider: false, title: Strings.get('book_info_network_cover_background'), option: this.bookInfoNetworkCoverBackground, labelOf: (value: string) => this.coverBackgroundLabel(value), options: this.coverBackgroundOptions(), onSelect: (value: string) => this.onBookInfoCoverBackgroundChange(false, value) })
             }
             ThemeGroupItem() {
-              UiDropdown({showDivider: false, title: '默认封面背景设置', option: this.bookInfoDefaultCoverBackground, labelOf: (value: string) => this.coverBackgroundLabel(value), options: this.coverBackgroundOptions(), onSelect: (value: string) => this.onBookInfoCoverBackgroundChange(true, value) })
+              UiDropdown({showDivider: false, title: Strings.get('book_info_default_cover_background'), option: this.bookInfoDefaultCoverBackground, labelOf: (value: string) => this.coverBackgroundLabel(value), options: this.coverBackgroundOptions(), onSelect: (value: string) => this.onBookInfoCoverBackgroundChange(true, value) })
             }
             ThemeGroupItem() {
               ThemeSwitchRow({
-                title: '无关联规则时按作者搜索',
-                detail: '书源未配置关联书籍（relatedBooks）规则时，用当前书源搜索作者名，把作者的其它作品显示为关联书籍',
+                title: Strings.get('book_info_author_search_fallback'),
+                detail: Strings.get('book_info_author_search_fallback_summary'),
                 checked: this.bookInfoAuthorSearchFallback,
                 onChange: (value: boolean) => this.onBookInfoAuthorSearchFallbackChange(value)
               })
             }
           }
 
-          ThemeGroupColumn({ title: '护眼模式' }) {
+          ThemeGroupColumn({ title: Strings.get('eye_protection') }) {
             ThemeGroupItem({ first: true }) {
-              ThemeSwitchRow({ title: '启用护眼模式', detail: '使用暖色调降低蓝光', checked: this.eyeProtectionEnabled, onChange: (value: boolean) => this.onEyeProtectionEnabledChange(value) })
+              ThemeSwitchRow({ title: Strings.get('eye_protection_enabled'), detail: Strings.get('eye_protection_enabled_summary'), checked: this.eyeProtectionEnabled, onChange: (value: boolean) => this.onEyeProtectionEnabledChange(value) })
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '深色模式时自动开启', detail: '跟随阅读界面的深色/浅色模式自动切换', checked: this.eyeProtectionAutoNight, onChange: (value: boolean) => this.onEyeProtectionAutoNightChange(value) })
+              ThemeSwitchRow({ title: Strings.get('eye_protection_auto_night'), detail: Strings.get('eye_protection_auto_night_summary'), checked: this.eyeProtectionAutoNight, onChange: (value: boolean) => this.onEyeProtectionAutoNightChange(value) })
             }
             if (this.eyeProtectionEnabled || this.eyeProtectionAutoNight) {
               ThemeGroupItem() {
                 UiSlider({showDivider: false,
-                  title: '色温',
+                  title: Strings.get('color_temperature'),
                   detail: this.eyeProtectionActive ? `当前生效：${this.eyeProtectionIntensity}` : `强度 ${this.eyeProtectionIntensity}`,
                   value: this.eyeProtectionIntensity,
                   minValue: 0,
@@ -948,16 +949,16 @@ export struct ThemeSettingsPage {
                   .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
               }
               ThemeGroupItem() {
-                ThemeSwitchRow({ title: '定时开启', detail: '仅在设定的时间段内生效', checked: this.eyeProtectionSchedule, onChange: (value: boolean) => this.onEyeProtectionScheduleChange(value) })
+                ThemeSwitchRow({ title: Strings.get('eye_protection_schedule'), detail: Strings.get('eye_protection_schedule_summary'), checked: this.eyeProtectionSchedule, onChange: (value: boolean) => this.onEyeProtectionScheduleChange(value) })
                   .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
               }
               if (this.eyeProtectionSchedule) {
                 ThemeGroupItem() {
-                  UiAction({showDivider: false, title: '开始时间', detail: this.eyeProtectionStartTime, onSelect: () => this.pickEyeProtectionTime(true) })
+                  UiAction({showDivider: false, title: Strings.get('eye_protection_start_time'), detail: this.eyeProtectionStartTime, onSelect: () => this.pickEyeProtectionTime(true) })
                     .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
                 }
                 ThemeGroupItem() {
-                  UiAction({showDivider: false, title: '结束时间', detail: this.eyeProtectionEndTime, onSelect: () => this.pickEyeProtectionTime(false) })
+                  UiAction({showDivider: false, title: Strings.get('eye_protection_end_time'), detail: this.eyeProtectionEndTime, onSelect: () => this.pickEyeProtectionTime(false) })
                     .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
                 }
               }
@@ -966,17 +967,17 @@ export struct ThemeSettingsPage {
 
           ThemeGroupColumn({ title: '模糊效果' }) {
             ThemeGroupItem({ first: true }) {
-              ThemeSwitchRow({ title: '启用控件模糊', detail: '顶栏与底栏采样背后内容做毛玻璃', checked: this.enableBlur, onChange: (value: boolean) => this.onEnableBlurChange(value) })
+              ThemeSwitchRow({ title: Strings.get('is_blur_enable'), detail: '顶栏与底栏采样背后内容做毛玻璃', checked: this.enableBlur, onChange: (value: boolean) => this.onEnableBlurChange(value) })
             }
             if (this.enableBlur) {
               ThemeGroupItem() {
-                ThemeSwitchRow({ title: '启用渐变模糊', checked: this.enableProgressiveBlur, onChange: (value: boolean) => this.onEnableProgressiveBlurChange(value) })
+                ThemeSwitchRow({ title: Strings.get('is_blur_progressive_enable'), checked: this.enableProgressiveBlur, onChange: (value: boolean) => this.onEnableProgressiveBlurChange(value) })
                   .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE }))
               }
             }
           }
 
-          ThemeGroupColumn({ title: '容器设置' }) {
+          ThemeGroupColumn({ title: Strings.get('theme_manage_section_container') }) {
             ThemeGroupItem({ first: true }) {
               ThemeSwitchRow({ title: '容器背景图', detail: '大容器和项目分别使用独立的日间/夜间图片', checked: this.enableContainerBackgroundImage, onChange: (value: boolean) => this.onEnableContainerBackgroundImageChange(value) })
             }
@@ -995,7 +996,7 @@ export struct ThemeSettingsPage {
             }
             ThemeGroupItem() {
               UiSlider({showDivider: false,
-                title: '容器背景不透明度',
+                title: Strings.get('container_opacity'),
                 detail: `${this.containerOpacity}%`,
                 value: this.containerOpacity,
                 minValue: CONTAINER_OPACITY_MIN,
@@ -1006,15 +1007,15 @@ export struct ThemeSettingsPage {
             // 上游 disable_spliced_group_corner_radius_summary 原文含内部类名「SplicedColumnGroup」，
             // 属上游文案缺陷；本地保留更可读的表述（任务书 6.2 允许偏离）。
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '关闭设置分组圆角', detail: '让设置分组使用直角外轮廓', checked: this.disableGroupCorner, onChange: (value: boolean) => this.onDisableGroupCornerChange(value) })
+              ThemeSwitchRow({ title: Strings.get('disable_spliced_group_corner_radius'), detail: '让设置分组使用直角外轮廓', checked: this.disableGroupCorner, onChange: (value: boolean) => this.onDisableGroupCornerChange(value) })
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '覆盖卡片圆角', detail: '关闭时保留各卡片的默认值', checked: this.overrideCardCorner, onChange: (value: boolean) => this.onOverrideCardCornerChange(value) })
+              ThemeSwitchRow({ title: Strings.get('base_card_corner_radius_override'), detail: Strings.get('base_card_override_summary'), checked: this.overrideCardCorner, onChange: (value: boolean) => this.onOverrideCardCornerChange(value) })
             }
             if (this.overrideCardCorner) {
               ThemeGroupItem() {
                 UiSlider({showDivider: false,
-                  title: '卡片圆角',
+                  title: Strings.get('base_card_corner_radius'),
                   detail: `${this.cardCornerRadius}vp`,
                   value: this.cardCornerRadius,
                   minValue: CARD_RADIUS_MIN,
@@ -1025,7 +1026,7 @@ export struct ThemeSettingsPage {
               }
             }
             ThemeGroupItem() {
-              ThemeSwitchRow({ title: '覆盖卡片边框', detail: '关闭时保留各卡片的默认值', checked: this.overrideCardBorder, onChange: (value: boolean) => this.onOverrideCardBorderChange(value) })
+              ThemeSwitchRow({ title: Strings.get('base_card_border_override'), detail: Strings.get('base_card_override_summary'), checked: this.overrideCardBorder, onChange: (value: boolean) => this.onOverrideCardBorderChange(value) })
             }
             if (this.overrideCardBorder) {
               ThemeGroupItem() {
@@ -1091,7 +1092,7 @@ export struct ThemeSettingsPage {
           }
           ThemeGroupColumn() {
             ThemeGroupItem({ first: true }) {
-              UiAction({showDivider: false, title: '恢复默认主题配置', detail: '恢复外观页设置，不影响已保存主题和封面', onSelect: () => this.confirmResetDefaults() })
+              UiAction({showDivider: false, title: Strings.get('theme_config_reset_defaults'), detail: Strings.get('theme_config_reset_defaults_summary'), onSelect: () => this.confirmResetDefaults() })
             }
           }
         }.width('100%').padding({ top: 4, bottom: 18 })

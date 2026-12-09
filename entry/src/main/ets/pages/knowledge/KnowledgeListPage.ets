@@ -23,6 +23,7 @@ import {
 } from '../../domain/contract/BookKnowledgeListContract';
 import { BookKnowledgeListViewModel } from '../../viewmodel/BookKnowledgeListViewModel';
 import { appContainer } from '../../di/AppContainer';
+import { Strings } from '../../lib/Strings';
 
 @Component
 export struct KnowledgeListPage {
@@ -128,7 +129,7 @@ export struct KnowledgeListPage {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Column() {
         AppTopBar({
-          title: '知识列表',
+          title: Strings.get('knowledge_list'),
           collapsed: this.collapsedHeader,
           collapseFraction: this.headerFraction,
           hasNavigation: true,
@@ -144,7 +145,7 @@ export struct KnowledgeListPage {
             if (this.uiState.entries.length === 0) {
               ListItem() {
                 Column() {
-                  Text('还没有知识条目').fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
+                  Text(Strings.get('knowledge_empty_hint')).fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
                 }
                 .width('100%')
                 .padding({ top: KNOWLEDGE_EMPTY_TOP })
@@ -170,7 +171,7 @@ export struct KnowledgeListPage {
 
       AppFab({
         icon: 'add',
-        fabAccessibilityText: '新增知识',
+        fabAccessibilityText: Strings.get('add_knowledge_entry'),
         onFabClick: () => {
           const model = this.model;
           if (model !== undefined) { model.onIntent(knowledgeListIntentAddEntry()); }

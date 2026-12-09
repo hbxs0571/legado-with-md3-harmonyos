@@ -45,6 +45,7 @@ import {
 } from '../domain/model/settings/PrivateAccessSettings';
 import { OtherSettings } from '../domain/model/settings/OtherSettings';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `R.string.private_unlock_password_error`（zh-rCN「密码错误」）。 */
 const PRIVATE_UNLOCK_PASSWORD_ERROR: string = '密码错误';
@@ -404,10 +405,10 @@ export class PrivateConfigViewModel {
   /** 上游 `biometricUnavailableMessage(status)` 四档。 */
   private biometricUnavailableMessage(status: PrivateBiometricStatus): string {
     if (status === PrivateBiometricStatus.NotEnrolled) {
-      return '设备尚未录入指纹或人脸。';
+      return Strings.get('private_biometric_not_enrolled');
     }
     if (status === PrivateBiometricStatus.NoHardware) {
-      return '设备没有生物识别硬件。';
+      return Strings.get('private_biometric_no_hardware');
     }
     if (status === PrivateBiometricStatus.UnsupportedSystem) {
       // 上游原文是「生物识别快捷解锁需要 Android 11 及以上。」，鸿蒙基线 26.0.0 不可达这一档

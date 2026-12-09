@@ -11,6 +11,7 @@
  */
 import { AppAlertDialog } from '../AppAlertDialog';
 import { BODY_MEDIUM, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 卡片圆角（上游 `GlassCard` 默认 `MiuixCardDefaults.CornerRadius` = 16.dp）。 */
 export const KNOWLEDGE_CARD_RADIUS: number = 16;
@@ -285,7 +286,7 @@ export struct KnowledgeInfoCard {
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').textAlign(TextAlign.Start)
-      Text(this.body.length > 0 ? this.body : '暂无简介')
+      Text(this.body.length > 0 ? this.body : Strings.get('character_no_summary'))
         .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').textAlign(TextAlign.Start)

@@ -3,6 +3,7 @@ import curves from '@ohos.curves';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { ThemeItemDivider } from '../components/ThemeItemDivider';
 import { LABEL_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 @Component
 export struct AppReadAloudSettingsPage {
@@ -46,36 +47,36 @@ export struct AppReadAloudSettingsPage {
   @StorageProp('themeContainerBackground') themeContainerBackground: string = '';
   build() {
     Column() {
-      CollapsingSettingsHeader({ title: '朗读设置', collapsed: this.collapsedHeader, onBack: () => this.onBack() })
+      CollapsingSettingsHeader({ title: Strings.get('aloud_config'), collapsed: this.collapsedHeader, onBack: () => this.onBack() })
 
       Scroll(this.settingsScroller) {
         Column() {
           Column() {
-            AppReadAloudLinkRow({ title: '角色声音池', detail: '管理角色声音池以及池内启用的音色', onSelect: () => this.onOpenVoicePool() })
+            AppReadAloudLinkRow({ title: '角色声音池', detail: Strings.get('cast_voice_pool_summary'), onSelect: () => this.onOpenVoicePool() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '背景音乐池', detail: '导入配乐文件，朗读时作为背景音乐播放', onSelect: () => this.onOpenBgmPool() })
+            AppReadAloudLinkRow({ title: '背景音乐池', detail: Strings.get('cast_bgm_pool_summary'), onSelect: () => this.onOpenBgmPool() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '变声器', detail: '管理音高、语速、混响与金属感预设', onSelect: () => this.onOpenVoiceEffect() })
+            AppReadAloudLinkRow({ title: '变声器', detail: Strings.get('voice_effect_hub_summary'), onSelect: () => this.onOpenVoiceEffect() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '朗读胶囊设置', detail: '正文里各类胶囊的圆角、背景与头像形状位置', onSelect: () => this.onOpenCastCapsuleStyle() })
+            AppReadAloudLinkRow({ title: Strings.get('capsule_style_title'), detail: Strings.get('capsule_style_hub_summary'), onSelect: () => this.onOpenCastCapsuleStyle() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '朗读引擎与音色', detail: '配置朗读引擎并导入音色', onSelect: () => this.onOpenEngine() })
+            AppReadAloudLinkRow({ title: Strings.get('read_aloud_engines_and_voices'), detail: '配置朗读引擎并导入音色', onSelect: () => this.onOpenEngine() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '多角色识别', detail: '配置角色标记与声音池分隔符', onSelect: () => this.onOpenMultiRoleRecognition() })
+            AppReadAloudLinkRow({ title: Strings.get('multi_role_recognition'), detail: '配置角色标记与声音池分隔符', onSelect: () => this.onOpenMultiRoleRecognition() })
             ThemeItemDivider()
             Row().height(1).width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
             ThemeItemDivider()
-            AppReadAloudLinkRow({ title: '正则角色管理', detail: '按正文匹配更换音色或播放音效', onSelect: () => this.onOpenRegexCast() })
+            AppReadAloudLinkRow({ title: Strings.get('regex_cast_rule'), detail: '按正文匹配更换音色或播放音效', onSelect: () => this.onOpenRegexCast() })
           }.margin({ left: 16, right: 16, top: 12 }).backgroundColor(this.themeCardBackground.length > 0 ? this.themeCardBackground : this.themeColorSurfaceSecondary).borderRadius(this.themeCardRadius).border({ width: this.themeCardBorderWidth, color: this.themeCardBorderColor }).backgroundImage(this.themeContainerBackground.length > 0 ? `file://${this.themeContainerBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
         }
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off).onScroll(() => this.updateHeader())

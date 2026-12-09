@@ -12,6 +12,7 @@ import { CueEngineCatalog, routeCueVoice } from './ReadAloudCueRouter';
 import { ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
 import { READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP } from '../model/ReadAloudVoice';
 import { CueSound, ReaderCueSounds } from './ReaderCueSounds';
+import { Strings } from '../lib/Strings';
 
 /**
  * 正在朗读的正文区间（语义内容坐标，与画布 LocalReaderLineItem.startPosition 同源）。
@@ -607,7 +608,7 @@ export class SystemTtsPlayer {
           return;
         }
         if (!done) {
-          this.onError('云 TTS 没有返回有效音频');
+          this.onError(Strings.get('cloud_tts_no_audio'));
           this.stop();
           return;
         }

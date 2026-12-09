@@ -50,6 +50,7 @@ import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';
+import { Strings } from '../lib/Strings';
 
 /** 可变的界面状态实现，字段与契约接口逐项对应。 */
 export class DictRuleUiStateModel implements DictRuleUiState {
@@ -412,13 +413,13 @@ export class DictRuleViewModel extends BaseRuleViewModel<DictRuleItemUi, DictRul
       text = '';
     }
     if (text === undefined || text === null || text.trim().length === 0) {
-      this.emit(dictRuleEffectShowMessage('剪贴板没有内容'));
+      this.emit(dictRuleEffectShowMessage(Strings.get('clipboard_empty')));
       return undefined;
     }
     try {
       const parsed: DictRule = JSON.parse(text) as DictRule;
       if (parsed === null || parsed === undefined || typeof parsed !== 'object') {
-        this.emit(dictRuleEffectShowMessage('格式不对'));
+        this.emit(dictRuleEffectShowMessage(Strings.get('wrong_format')));
         return undefined;
       }
       // 与 GSON 反序列化同语义：缺字段用实体默认值补齐。
@@ -431,7 +432,7 @@ export class DictRuleViewModel extends BaseRuleViewModel<DictRuleItemUi, DictRul
       };
     } catch (error) {
       AppLog.put(`剪贴板规则解析失败：${error instanceof Error ? error.message : String(error)}`);
-      this.emit(dictRuleEffectShowMessage('格式不对'));
+      this.emit(dictRuleEffectShowMessage(Strings.get('wrong_format')));
       return undefined;
     }
   }
@@ -454,7 +455,7 @@ export class DictRuleViewModel extends BaseRuleViewModel<DictRuleItemUi, DictRul
       } finally {
         fileIo.closeSync(file);
       }
-      this.emit(dictRuleEffectShowMessage('导出成功'));
+      this.emit(dictRuleEffectShowMessage(Strings.get('export_success')));
     });
   }
 

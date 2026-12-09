@@ -16,6 +16,7 @@ import {
   LABEL_MEDIUM_EMPHASIZED_LINE_HEIGHT
 } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
+import { Strings } from '../../lib/Strings';
 
 /**
  * 长按在线书弹出的预览面板，对齐上游
@@ -165,14 +166,14 @@ export struct SearchBookPreviewSheet {
       }
 
       Row() {
-        Text('书籍信息')
+        Text(Strings.get('book_info'))
           .fontSize(LABEL_LARGE)
           .fontColor(this.themeColorTextTertiary)
           .constraintSize({ minWidth: 88 })
           .textAlign(TextAlign.Center)
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           .onClick(() => this.onOpenDetail())
-        Text(this.isInShelf() ? '已在书架' : '放入书架')
+        Text(this.isInShelf() ? '已在书架' : Strings.get('add_to_bookshelf'))
           .fontSize(LABEL_LARGE)
           .fontColor(this.isInShelf() ? this.themeColorTextTertiary : '#FFFFFF')
           .backgroundColor(this.isInShelf() ? this.themeColorSurfaceElevated : this.themeColorAccent)

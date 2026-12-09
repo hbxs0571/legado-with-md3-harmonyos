@@ -1,4 +1,5 @@
 import { LABEL_SMALL } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /**
  * 阅读记录热力图：年度按周网格，对应上游 HeatmapCalendarSection +
@@ -137,7 +138,7 @@ export struct ReadRecordHeatmap {
   @Builder
   private WeekdayLabels() {
     Column() {
-      ForEach(['一', '', '三', '', '五', '', '日'], (label: string, index: number) => {
+      ForEach([Strings.get('weekday_mon'), '', Strings.get('weekday_wed'), '', Strings.get('weekday_fri'), '', Strings.get('weekday_sun')], (label: string, index: number) => {
         Text(label).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary)
           .height(this.cellSize).margin({ bottom: this.cellSpacing })
       }, (_label: string, index: number) => index.toString())

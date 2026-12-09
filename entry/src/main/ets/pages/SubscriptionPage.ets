@@ -8,6 +8,7 @@ import { RssSource } from '../model/RssSource';
 import { RssSourceRepository } from '../data/RssSourceRepository';
 import { RssSourceRulesParser } from '../bookSource/RssSourceRules';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const SUBSCRIPTION_MENU_WIDTH: number = 260;
@@ -56,7 +57,7 @@ export struct SubscriptionPage {
 
   private moreMenuItems(): UiMenuItem[] {
     return [
-      { key: 'source_manage', title: '订阅源管理' },
+      { key: 'source_manage', title: Strings.get('rss_feed_management') },
       { key: 'all', title: '全部' }
     ];
   }
@@ -133,7 +134,7 @@ export struct SubscriptionPage {
         if (!this.showSearch) { this.searchQuery = ''; }
       }
     })
-    TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: '更多菜单' })
+    TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_menu') })
       .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
       .bindPopup(this.moreMenuVisible, {
         builder: this.MoreMenu,
@@ -149,7 +150,7 @@ export struct SubscriptionPage {
   build() {
     Column() {
       AppTopBar({
-        title: '订阅',
+        title: Strings.get('rss'),
         subtitle: '全部',
         collapsed: this.collapsedHeader,
         actions: () => { this.subscriptionTopActions() }
@@ -177,7 +178,7 @@ export struct SubscriptionPage {
               .onClick(() => this.onOpenRules())
             Row() {
               AppGlyph({ name: 'favoriteStar', glyphSize: 18, tint: '#C5C7D0' })
-              Text('收藏').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary).margin({ left: 10 })
+              Text(Strings.get('favorite')).fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary).margin({ left: 10 })
             }.layoutWeight(1).justifyContent(FlexAlign.Center).padding(12)
               .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(cardRadiusOf(this.themeCardOverride, this.themeCardRadius, 13)).margin({ left: 10 }).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
               .onClick(() => this.onOpenFavorites())

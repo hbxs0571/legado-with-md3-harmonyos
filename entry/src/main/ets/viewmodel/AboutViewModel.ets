@@ -21,6 +21,7 @@ import {
   aboutSheetNone,
   aboutSheetUpdate
 } from '../domain/contract/AboutContract';
+import { Strings } from '../lib/Strings';
 
 /**
  * 关于页状态容器。对齐上游 `ui/about/AboutViewModel.kt`（264 行）。
@@ -247,12 +248,12 @@ export class AboutViewModel {
     }
     const backupPath = appContainer().crashLog.backupFolderSync(context);
     if (backupPath.length === 0) {
-      this.emit(aboutEffectShowToast('未设置备份目录'));
+      this.emit(aboutEffectShowToast(Strings.get('about_backup_dir_not_set')));
       return;
     }
     const other = appContainer().otherSettingsGateway.currentSettings;
     if (other.recordLog !== true) {
-      this.emit(aboutEffectShowToast('未开启日志记录，请去其他设置里打开记录日志'));
+      this.emit(aboutEffectShowToast(Strings.get('about_log_recording_disabled')));
     }
     try {
       const saved = await appContainer().crashLog.exportLogs(context);
@@ -276,22 +277,22 @@ export class AboutViewModel {
     }
     const backupPath = appContainer().crashLog.backupFolderSync(context);
     if (backupPath.length === 0) {
-      this.emit(aboutEffectShowToast('未设置备份目录'));
+      this.emit(aboutEffectShowToast(Strings.get('about_backup_dir_not_set')));
       return;
     }
     const other = appContainer().otherSettingsGateway.currentSettings;
     if (other.recordHeapDump !== true) {
-      this.emit(aboutEffectShowToast('未开启堆转储记录，请去其他设置里打开记录堆转储'));
+      this.emit(aboutEffectShowToast(Strings.get('about_heap_dump_recording_disabled')));
     }
-    this.emit(aboutEffectShowToast('开始创建堆转储'));
+    this.emit(aboutEffectShowToast(Strings.get('about_heap_dump_creating')));
     try {
       const dumped = appContainer().crashLog.createHeapDumpSync(context, true);
       if (dumped.length === 0) {
-        this.emit(aboutEffectShowToast('未找到堆转储文件'));
+        this.emit(aboutEffectShowToast(Strings.get('about_heap_dump_not_found')));
         return;
       }
       const copied = await appContainer().crashLog.copyHeapDumpToBackup(context);
-      this.emit(aboutEffectShowToast(copied ? '已保存至备份目录' : '未找到堆转储文件'));
+      this.emit(aboutEffectShowToast(copied ? '已保存至备份目录' : Strings.get('about_heap_dump_not_found')));
     } catch (error) {
       AppLog.put(`保存堆转储失败\n${error instanceof Error ? error.message : String(error)}`,
         error instanceof Error ? error : undefined);
@@ -305,7 +306,7 @@ export class AboutViewModel {
     const info = sheet.updateInfo;
     if (info === undefined) { return; }
     if (info.downloadUrl.length === 0 || info.packageName.length === 0) {
-      this.emit(aboutEffectShowToast('下载信息不完整'));
+      this.emit(aboutEffectShowToast(Strings.get('about_download_info_incomplete')));
       return;
     }
     this.emit(aboutEffectStartDownload(info.downloadUrl, info.packageName));

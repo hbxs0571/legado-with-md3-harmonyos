@@ -65,6 +65,7 @@ import {
 } from '../domain/contract/OtherConfigContract';
 import { OtherConfigViewModel } from '../viewmodel/OtherConfigViewModel';
 import { WebService } from '../background/WebService';
+import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const OTHER_SETTINGS_MENU_WIDTH: number = 260;
@@ -416,9 +417,9 @@ export struct OtherSettingsPage {
 
   private directLinkMenuItems(): UiMenuItem[] {
     return [
-      { key: 'import_default', title: '导入默认规则' },
-      { key: 'copy_rule', title: '拷贝规则' },
-      { key: 'paste_rule', title: '粘贴规则' }
+      { key: 'import_default', title: Strings.get('import_default_rule') },
+      { key: 'copy_rule', title: Strings.get('copy_rule') },
+      { key: 'paste_rule', title: Strings.get('paste_rule') }
     ];
   }
 
@@ -429,7 +430,7 @@ export struct OtherSettingsPage {
   private copyToClipboard(text: string): void {
     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
     pasteboard.getSystemPasteboard().setData(data).then(() => {
-      this.onUnavailableAction('已拷贝');
+      this.onUnavailableAction(Strings.get('copy_complete'));
     }).catch((error: Error) => {
       this.onUnavailableAction(`复制失败：${error.message}`);
     });
@@ -471,7 +472,7 @@ export struct OtherSettingsPage {
       }
       text = data.getRecord(0).toPlainText();
     } catch (error) {
-      this.onUnavailableAction('剪贴板为空或格式不正确');
+      this.onUnavailableAction(Strings.get('clipboard_empty_or_invalid'));
       return;
     }
     if (text === undefined || text === null || text.trim().length === 0) {
@@ -479,7 +480,7 @@ export struct OtherSettingsPage {
     }
     const rule = DirectLinkUploadStore.parse(text);
     if (rule === undefined) {
-      this.onUnavailableAction('剪贴板为空或格式不正确');
+      this.onUnavailableAction(Strings.get('clipboard_empty_or_invalid'));
       return;
     }
     this.dispatch(otherConfigIntentDirectRuleChanged({
@@ -510,39 +511,39 @@ export struct OtherSettingsPage {
             // 上游 `SplicedColumnGroup {}`（无标题）：语言 / 更新通道 / 启动检测更新 / Web 服务自启。
             UiSection() {
               UiDropdown({
-                title: '语言', option: this.uiState.language,
+                title: Strings.get('language'), option: this.uiState.language,
                 options: APP_LANGUAGE_VALUES,
                 labelOf: (value: string) => appLanguageLabel(value),
                 onSelect: (value: string) => { this.dispatch(otherConfigIntentLanguageChanged(value)); }
               })
               UiDropdown({
-                title: '检查更新查找版本', detail: '检查更新时查找其他签名版本',
+                title: Strings.get('update_to_variant_title'), detail: Strings.get('update_to_variant_summary'),
                 option: this.uiState.updateToVariant,
                 options: UPDATE_VARIANT_VALUES,
                 labelOf: (value: string) => updateVariantLabel(value),
                 onSelect: (value: string) => { this.dispatch(otherConfigIntentUpdateToVariantChanged(value)); }
               })
               UiSwitch({
-                title: '启动时自动检测更新', detail: '仅在应用进程完全重新启动时检测，从后台返回不会触发',
+                title: Strings.get('auto_check_update_on_start_title'), detail: Strings.get('auto_check_update_on_start_summary'),
                 value: this.uiState.autoCheckUpdateOnStart,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentAutoCheckUpdateOnStartChanged(value)); }
               })
               UiSwitch({
-                showDivider: false, title: '启动应用时打开Web服务',
+                showDivider: false, title: Strings.get('web_service_auto_start'),
                 value: this.uiState.webServiceAutoStart,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentWebServiceAutoStartChanged(value)); }
               })
             }
 
             // 上游 `SplicedColumnGroup(R.string.main_activity)`。
-            UiSection({ title: '主界面' }) {
+            UiSection({ title: Strings.get('main_activity') }) {
               UiSwitch({
-                title: '自动刷新', detail: '打开软件时自动更新书籍',
+                title: Strings.get('pt_auto_refresh'), detail: Strings.get('ps_auto_refresh'),
                 value: this.uiState.autoRefresh,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentAutoRefreshChanged(value)); }
               })
               UiSwitch({
-                showDivider: false, title: '自动跳转最近阅读', detail: '默认打开书架',
+                showDivider: false, title: Strings.get('pt_default_read'), detail: Strings.get('ps_default_read'),
                 value: this.uiState.defaultToRead,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentDefaultToReadChanged(value)); }
               })
@@ -551,48 +552,48 @@ export struct OtherSettingsPage {
             // 上游 `SplicedColumnGroup(R.string.read)`。
             UiSection({ title: '阅读' }) {
               UiAction({
-                title: '书籍保存位置',
+                title: Strings.get('book_tree_uri_t'),
                 detail: this.uiState.defaultBookTreeUri ?? '',
                 detailMaxLines: 1,
                 onSelect: () => { this.dispatch(otherConfigIntentShowOverlay(otherConfigOverlayFilePicker())); }
               })
               UiSwitch({
-                title: '抗锯齿', detail: '绘制图片时抗锯齿',
+                title: Strings.get('anti_alias'), detail: Strings.get('pref_anti_alias_summary'),
                 value: this.uiState.antiAlias,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentAntiAliasChanged(value)); }
               })
               UiSwitch({
-                title: '默认启用替换净化', detail: '新加入书架的书是否启用替换净化',
+                title: Strings.get('replace_enable_default_t'), detail: Strings.get('replace_enable_default_s'),
                 value: this.uiState.replaceEnableDefault,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentReplaceEnableDefaultChanged(value)); }
               })
               UiSwitch({
-                title: '全程响应耳机按键', detail: '即使退出软件也响应耳机按键',
+                title: Strings.get('media_button_on_exit_title'), detail: Strings.get('media_button_on_exit_summary'),
                 value: this.uiState.mediaButtonOnExit,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentMediaButtonOnExitChanged(value)); }
               })
               UiSwitch({
-                title: '耳机按键启动朗读', detail: '通过耳机按键来启动朗读',
+                title: Strings.get('read_aloud_by_media_button_title'), detail: Strings.get('read_aloud_by_media_button_summary'),
                 value: this.uiState.readAloudByMediaButton,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentReadAloudByMediaButtonChanged(value)); }
               })
               UiSwitch({
-                title: '忽略音频焦点', detail: '允许与其他应用同时播放音频',
+                title: Strings.get('ignore_audio_focus_title'), detail: Strings.get('ignore_audio_focus_summary'),
                 value: this.uiState.ignoreAudioFocus,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentIgnoreAudioFocusChanged(value)); }
               })
               UiSwitch({
-                title: '自动清除过期搜索数据', detail: '超过一天的搜索数据',
+                title: Strings.get('auto_clear_expired'), detail: Strings.get('auto_clear_expired_summary'),
                 value: this.uiState.autoClearExpired,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentAutoClearExpiredChanged(value)); }
               })
               UiSwitch({
-                title: '返回时提示放入书架', detail: '阅读未放入书架的书籍在返回时提示放入书架',
+                title: Strings.get('show_add_to_shelf_alert_title'), detail: Strings.get('show_add_to_shelf_alert_summary'),
                 value: this.uiState.showAddToShelfAlert,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentShowAddToShelfAlertChanged(value)); }
               })
               UiSwitch({
-                showDivider: false, title: '漫画浏览',
+                showDivider: false, title: Strings.get('show_manga_ui'),
                 value: this.uiState.showMangaUi,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentShowMangaUiChanged(value)); }
               })
@@ -601,29 +602,29 @@ export struct OtherSettingsPage {
             // 上游 `SplicedColumnGroup(R.string.other_setting)`。
             UiSection({ title: '高级' }) {
               UiAction({
-                title: '后台保活与电池优化',
+                title: Strings.get('background_battery_optimization_title'),
                 detail: this.uiState.isBatteryIgnored
-                  ? '已开启无限制（点击可检查厂商后台策略）'
-                  : '未开启无限制，后台可能被系统终止',
+                  ? Strings.get('battery_optimization_status_ignored')
+                  : Strings.get('battery_optimization_status_not_ignored'),
                 onSelect: () => { this.dispatch(otherConfigIntentShowOverlay(otherConfigOverlayBatteryOptimizationGuide())); }
               })
               UiSwitch({
-                title: 'WebService 唤醒锁', detail: '开启 Web 服务的时候启用唤醒锁，有些手机开启唤醒锁会被杀后台',
+                title: Strings.get('web_service_wake_lock'), detail: Strings.get('web_service_wake_lock_summary'),
                 value: this.uiState.webServiceWakeLock,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentWebServiceWakeLockChanged(value)); }
               })
               UiInput({
-                title: '源编辑框最大行数', value: `${this.uiState.sourceEditMaxLine}`, defaultValue: '500',
+                title: Strings.get('source_edit_text_max_line'), value: `${this.uiState.sourceEditMaxLine}`, defaultValue: '500',
                 onConfirm: (text: string) => { this.dispatch(otherConfigIntentSourceEditMaxLineChanged(parseSourceEditMaxLine(text))); }
               })
               UiAction({
-                title: '直链上传规则', detail: '用于导出书源书单时生成直链 URL',
+                title: Strings.get('direct_link_upload_rule'), detail: Strings.get('direct_link_upload_rule_summary'),
                 onSelect: () => { this.dispatch(otherConfigIntentShowOverlay(otherConfigOverlayDirectLinkUpload())); }
               })
               // 上游 `InputSettingItem(web_port_title, value = state.webPort.toString(), onConfirm = { WebPortChanged(it.toInt()) })`
               // 没有传 defaultValue，「默认」按钮填回空串（与上游 `defaultValue: String? = ""` 一致）。
               UiInput({
-                title: 'Web 端口', value: `${this.uiState.webPort}`,
+                title: Strings.get('web_port_title'), value: `${this.uiState.webPort}`,
                 onConfirm: (text: string) => {
                   const port: number = parseInt(text, 10);
                   if (isNaN(port)) {
@@ -633,26 +634,26 @@ export struct OtherSettingsPage {
                 }
               })
               UiAction({
-                title: '清除 WebView 数据', detail: '清除内置浏览器所有数据',
+                title: Strings.get('clear_webview_data'), detail: Strings.get('clear_webview_data_summary'),
                 onSelect: () => { this.dispatch(otherConfigIntentShowOverlay(otherConfigOverlayClearWebViewConfirmation())); }
               })
               UiSwitch({
-                title: '阻止书源打开内置浏览器', detail: '开启后，书源无法通过 java.startBrowser 等接口弹出内置浏览器，等待网页结果的调用会直接报错',
+                title: Strings.get('block_source_browser'), detail: Strings.get('block_source_browser_summary'),
                 value: this.uiState.blockSourceBrowser,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentBlockSourceBrowserChanged(value)); }
               })
               UiSwitch({
-                title: '文字操作显示搜索', detail: '长按文字在操作菜单中显示阅读 · 搜索',
+                title: Strings.get('add_to_text_context_menu_t'), detail: Strings.get('add_to_text_context_menu_s'),
                 value: this.uiState.processText,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentProcessTextChanged(value)); }
               })
               UiSwitch({
-                title: '记录日志', detail: '记录调试日志',
+                title: Strings.get('record_log'), detail: Strings.get('record_debug_log'),
                 value: this.uiState.recordLog,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentRecordLogChanged(value)); }
               })
               UiSwitch({
-                showDivider: false, title: '记录堆转储', detail: '当应用发生OOM崩溃时保存堆转储',
+                showDivider: false, title: Strings.get('record_heap_dump_t'), detail: Strings.get('record_heap_dump_s'),
                 value: this.uiState.recordHeapDump,
                 onChange: (value: boolean) => { this.dispatch(otherConfigIntentRecordHeapDumpChanged(value)); }
               })
@@ -663,8 +664,8 @@ export struct OtherSettingsPage {
 
       // 上游 `OtherConfigRouteScreen.kt:106-113`：清 WebView 数据的确认框。
       AppAlertDialog({
-        title: '清除 WebView 数据',
-        text: '是否确认删除?',
+        title: Strings.get('clear_webview_data'),
+        text: Strings.get('sure_del'),
         onConfirm: () => { this.dispatch(otherConfigIntentConfirmClearWebViewData()); },
         onDismiss: () => { this.dispatch(otherConfigIntentDismissOverlay()); }
       })
@@ -676,7 +677,7 @@ export struct OtherSettingsPage {
       AppAlertDialog({
         title: BATTERY_GUIDE_TITLE,
         text: BATTERY_GUIDE_TEXT,
-        confirmText: '去设置',
+        confirmText: Strings.get('dialog_setting'),
         onConfirm: () => {
           this.dispatch(otherConfigIntentDismissOverlay());
           this.onUnavailableAction('跳转系统电池设置当前平台无法适配：鸿蒙未提供跳转电池优化设置的 action');
@@ -779,7 +780,7 @@ export struct OtherSettingsPage {
       title: 'Result',
       text: this.uiState.directTestResult ?? '',
       confirmText: '确认',
-      dismissText: '拷贝内容',
+      dismissText: Strings.get('copy_text'),
       onConfirm: () => { this.dispatch(otherConfigIntentDismissDirectTestResult()); },
       onDismiss: () => {
         const result = this.uiState.directTestResult;
@@ -805,7 +806,7 @@ export struct OtherSettingsPage {
           .width('100%').textAlign(TextAlign.Center).padding({ top: 4, bottom: 16 })
         Column() {
           AppGlyph({ name: 'profileFolder', glyphSize: 32, tint: this.themeColorAccent })
-          Text('系统文件夹选择器').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+          Text(Strings.get('sys_folder_picker')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
             .maxLines(1).margin({ top: 8 })
         }.width('100%').height(100).justifyContent(FlexAlign.Center)
           .backgroundColor(this.themeColorSurfaceElevated).borderRadius(12)
@@ -824,14 +825,14 @@ export struct OtherSettingsPage {
             .onClick(() => { this.dispatch(otherConfigIntentTestDirectLinkRule()); })
             // 上游取 DirectLinkUploadBottomSheet.kt:67 test
             .accessibilityText('测试')
-          Text('直链上传配置').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+          Text(Strings.get('direct_link_upload_config')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
             .layoutWeight(1).textAlign(TextAlign.Center)
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary })
           }.width(40).height(40).backgroundColor(this.themeColorSurfaceElevated).borderRadius(20)
             .onClick(() => { this.directLinkVisible = !this.directLinkVisible; })
             // 上游取 DirectLinkUploadBottomSheet.kt:75 more_menu
-            .accessibilityText('更多菜单')
+            .accessibilityText(Strings.get('more_menu'))
             .bindPopup(this.directLinkVisible, {
               builder: this.DirectLinkMenu,
               placement: Placement.Bottom,
@@ -845,19 +846,19 @@ export struct OtherSettingsPage {
         Scroll() {
           Column() {
             OtherSettingsSheetField({
-              title: '上传 URL', value: this.uiState.directUploadUrl,
+              title: Strings.get('upload_url'), value: this.uiState.directUploadUrl,
               onChange: (value: string) => { this.dispatch(otherConfigIntentDirectUploadUrlChanged(value)); }
             })
             OtherSettingsSheetField({
-              title: '下载 URL 规则', value: this.uiState.directDownloadUrlRule,
+              title: Strings.get('download_url_rule'), value: this.uiState.directDownloadUrlRule,
               onChange: (value: string) => { this.dispatch(otherConfigIntentDirectDownloadUrlRuleChanged(value)); }
             })
             OtherSettingsSheetField({
-              title: '注释', value: this.uiState.directSummary,
+              title: Strings.get('summary'), value: this.uiState.directSummary,
               onChange: (value: string) => { this.dispatch(otherConfigIntentDirectSummaryChanged(value)); }
             })
             Row() {
-              Text('是否压缩').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+              Text(Strings.get('is_compress')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
               Checkbox({ name: 'direct_link_compress' }).shape(CheckBoxShape.ROUNDED_SQUARE)
                 .select(this.uiState.directCompress)
                 .onChange((value: boolean) => { this.dispatch(otherConfigIntentDirectCompressChanged(value)); })

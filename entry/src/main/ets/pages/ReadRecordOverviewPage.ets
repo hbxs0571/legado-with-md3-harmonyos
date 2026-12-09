@@ -31,6 +31,7 @@ import {
   ReadRecordOverviewViewModel
 } from '../viewmodel/ReadRecordOverviewViewModel';
 import { BODY_LARGE, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 周期选择器的一个档位。 */
 interface PeriodTab {
@@ -97,7 +98,7 @@ struct ReadTimeBarChartCard {
   private labelText(date: string, index: number): string {
     if (this.period === ReadPeriod.YEAR) { return `${this.monthPart(date)}月`; }
     if (this.period === ReadPeriod.WEEK) {
-      const names = ['日', '一', '二', '三', '四', '五', '六'];
+      const names = [Strings.get('weekday_sun'), Strings.get('weekday_mon'), Strings.get('weekday_tue'), Strings.get('weekday_wed'), Strings.get('weekday_thu'), Strings.get('weekday_fri'), Strings.get('weekday_sat')];
       return names[index % 7];
     }
     return `${this.dayPart(date)}`;
@@ -105,7 +106,7 @@ struct ReadTimeBarChartCard {
 
   build() {
     Column() {
-      Text('阅读时长').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('home_total_reading_time')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').margin({ bottom: 10 })
       Row() {
         // Y 轴：只标顶端取整值与 0。
@@ -154,11 +155,11 @@ struct StatsGridCard {
 
   private statItems(): StatItem[] {
     return [
-      { label: '阅读时间', value: hourMinuteLabel(this.totalTime) },
-      { label: '阅读天数', value: `${this.readingDays}天` },
-      { label: '累计读过', value: `${this.totalBooks}本` },
-      { label: '读完书籍', value: `${this.finishedBooks}本` },
-      { label: '在读书籍', value: `${this.readingBooks}本` }
+      { label: Strings.get('reading_time'), value: hourMinuteLabel(this.totalTime) },
+      { label: Strings.get('reading_days'), value: `${this.readingDays}天` },
+      { label: Strings.get('total_read_books'), value: `${this.totalBooks}本` },
+      { label: Strings.get('finished_books'), value: `${this.finishedBooks}本` },
+      { label: Strings.get('reading_books'), value: `${this.readingBooks}本` }
     ];
   }
 
@@ -173,7 +174,7 @@ struct StatsGridCard {
 
   build() {
     Column() {
-      Text('阅读数据').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+      Text(Strings.get('reading_data')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary).width('100%').margin({ bottom: 8 })
       Grid() {
         ForEach(this.statItems(), (item: StatItem) => {
@@ -204,7 +205,7 @@ struct TopReadingListCard {
 
   build() {
     Column() {
-      Text('阅读时长榜').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+      Text(Strings.get('reading_time_ranking')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary).width('100%').margin({ bottom: 8 })
       ForEach(this.topBooks, (item: ReadBookRanking, index: number) => {
         Row() {
@@ -305,10 +306,10 @@ struct ReadingCalendarCard {
 
   build() {
     Column() {
-      Text('读书日历').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+      Text(Strings.get('reading_calendar')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextPrimary).width('100%').margin({ bottom: 8 })
       Row() {
-        ForEach(['日', '一', '二', '三', '四', '五', '六'], (label: string) => {
+        ForEach([Strings.get('weekday_sun'), Strings.get('weekday_mon'), Strings.get('weekday_tue'), Strings.get('weekday_wed'), Strings.get('weekday_thu'), Strings.get('weekday_fri'), Strings.get('weekday_sat')], (label: string) => {
           Text(label).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).layoutWeight(1)
             .textAlign(TextAlign.Center)
         }, (label: string) => label)
@@ -363,7 +364,7 @@ export struct ReadRecordOverviewPage {
   private model: ReadRecordOverviewViewModel | undefined = undefined;
 
   private tabs: PeriodTab[] = [
-    { index: ReadPeriod.DAY, label: '日' },
+    { index: ReadPeriod.DAY, label: Strings.get('weekday_sun') },
     { index: ReadPeriod.WEEK, label: '周' },
     { index: ReadPeriod.MONTH, label: '月' },
     { index: ReadPeriod.YEAR, label: '年' },
@@ -451,7 +452,7 @@ export struct ReadRecordOverviewPage {
       Row() {
         Text('返回').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
           .onClick(() => this.onBack())
-        Text('阅读总览').fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
+        Text(Strings.get('read_record_overview')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Bold)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
         Text(' ').fontSize(TITLE_SMALL).width(28)
       }.width('100%').padding({ left: 16, right: 16, top: 12 + this.appTopInset, bottom: 10 })
@@ -497,7 +498,7 @@ export struct ReadRecordOverviewPage {
           }).margin({ bottom: 12 })
           // 跨书热力图：时长模式、不可点，数据用全部明细聚合值。
           Column() {
-            Text('阅读热力图').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+            Text(Strings.get('reading_heatmap')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
               .fontColor(this.themeColorTextPrimary).width('100%').margin({ bottom: 10 })
             ReadRecordHeatmap({
               dailyReadCounts: this.overview.allReadCounts,

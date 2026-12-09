@@ -1,6 +1,7 @@
 import { media } from '@kit.MediaKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { readAloudPlaybackRate } from './PlaybackTimer';
+import { Strings } from '../lib/Strings';
 
 /**
  * 云 TTS 试听播放器，对齐上游 `CloudTtsScreen.kt:131-152` 的 `PlayPreview` 副作用：
@@ -78,7 +79,7 @@ export class CloudTtsPreviewPlayer {
           return;
         }
         if (state === 'error') {
-          onError('试听播放失败');
+          onError(Strings.get('cloud_tts_preview_playback_failed'));
           this.release();
         }
       });
