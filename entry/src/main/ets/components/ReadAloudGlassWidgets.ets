@@ -1,6 +1,6 @@
 
 import { LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from './typography/TypographyTokens';
-import { resolveGlassColor, resolveGlassBlurRadius } from '../data/GlassColor';
+import { resolveGlassColor, resolveGlassBlurRadius } from '../data/model/GlassColor';
 
 /**
  * 朗读面板共享的「磨砂玻璃」视觉组件。

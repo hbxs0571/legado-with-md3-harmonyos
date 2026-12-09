@@ -10,7 +10,7 @@ import { Book, BookChapter } from '../model/Book';
 import { isAudioBook } from '../model/AudioPlay';
 import { AppLog } from '../lib/AppLog';
 import { BookChapterDao } from '../data/dao/BookChapterDao';
-import { ImageProgressListener, OnlineBookProvider } from '../data/OnlineBookProvider';
+import { ImageProgressListener, OnlineBookProvider } from '../data/model/OnlineBookProvider';
 import { BookImageService } from './BookImageService';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { RemoteChapter, SourceStageState } from './SourceModels';

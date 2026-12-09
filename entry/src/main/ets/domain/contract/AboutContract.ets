@@ -3,7 +3,7 @@
  *
  * 逐项对齐上游 `ui/about/AboutContract.kt`（49 行，全文）。
  */
-import { CrashLogFile } from '../../data/CrashLogRepository';
+import { CrashLogFile } from '../../data/repository/CrashLogRepository';
 
 /**
  * 上游 `:25 UpdateMode`：更新弹层是「直接升级」还是「看更新日志」。

@@ -12,7 +12,7 @@
  * 上游 `ExportTo(uri: Uri)` / `ImportFrom(uri: Uri)` 的 Android `Uri` 换成路径字符串
  * ——本地文件选择返回的是沙箱内路径，没有 `content://` 那种 URI 形态。
  */
-import { RegexCastRule } from '../../data/RegexCastRepository';
+import { RegexCastRule } from '../../data/repository/RegexCastRepository';
 import { CastGroupRow, CastPoolRow } from '../../reader/cast/CastPoolModels';
 import { PoolTreeRow } from '../../reader/cast/CastPoolTree';
 import { CastOption, ExpandedPoolUi, GroupEditDialogState } from './CastPoolViewContract';

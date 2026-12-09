@@ -36,12 +36,12 @@ import {
 import {
   CharacterDetailUiState, CharacterEventUi, CharacterRelationUi, aliasesToText,
   emptyCharacterDetailUiState, jsonArrayToList, listToJsonArray, relationBodyText, textToAliasesJson
-} from '../../data/KnowledgeContract';
+} from '../../data/model/KnowledgeContract';
 import {
   BK_ROLE_FEMALE_LEAD, BK_ROLE_FEMALE_SUPPORTING, BK_ROLE_MALE_LEAD, BK_ROLE_MALE_SUPPORTING,
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile
-} from '../../data/BookKnowledgeRepository';
-import { CharacterAvatarCrop, CharacterAvatarStore } from '../../data/CharacterAvatarStore';
+} from '../../data/repository/BookKnowledgeRepository';
+import { CharacterAvatarCrop, CharacterAvatarStore } from '../../data/repository/CharacterAvatarStore';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 

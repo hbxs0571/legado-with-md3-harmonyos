@@ -28,7 +28,7 @@ import {
   ReaderBackgroundStyle, READER_BACKGROUND_STYLES,
   READER_LOCAL_BOTTOM_ACTION_DEFAULTS, READER_LOCAL_TOP_ACTION_DEFAULTS,
   READER_CLICK_REGION_DEFAULTS
-} from '../../data/ReaderSettingsRepository';
+} from '../../data/repository/ReaderSettingsRepository';
 
 /**
  * 阅读设置页状态契约。

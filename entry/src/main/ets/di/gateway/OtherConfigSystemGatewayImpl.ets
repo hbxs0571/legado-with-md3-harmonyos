@@ -34,7 +34,7 @@
  */
 import { webview } from '@kit.ArkWeb';
 import { OtherConfigSystemGateway } from '../../domain/gateway/OtherConfigAuxiliaryGateways';
-import { copyOtherSettings, OtherSettings } from '../../data/OtherSettingsRepository';
+import { copyOtherSettings, OtherSettings } from '../../data/repository/OtherSettingsRepository';
 import { appContainer } from '../AppContainer';
 import { appContext } from '../AppContext';
 

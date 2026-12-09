@@ -7,7 +7,7 @@ import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP, READ_ALOUD_VOICE_ENGINE_SYSTEM,
   READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG } from '../model/ReadAloudVoice';
 import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
-  ReadAloudEngineSelectionRepository } from '../data/ReadAloudEngineSelectionRepository';
+  ReadAloudEngineSelectionRepository } from '../data/repository/ReadAloudEngineSelectionRepository';
 import { CloudTtsEngine, CloudTtsProviderType, CloudTtsProviderProfile, CloudTtsVoiceDescriptor,
   CloudTtsVoiceConfig, CLOUD_TTS_PROVIDER_ORDER, cloudTtsProviderProfile, cloudTtsProviderFromStorage,
   defaultCloudTtsVoiceConfig } from '../model/CloudTtsModels';

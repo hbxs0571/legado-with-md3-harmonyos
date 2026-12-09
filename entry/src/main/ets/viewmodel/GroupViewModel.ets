@@ -32,8 +32,8 @@ import { Context } from '@kit.AbilityKit';
 import { BookGroup } from '../model/BookGroup';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { BookGroupMutationGateway } from '../domain/gateway/BookGroupMutationGateway';
-import { BookGroupRepository } from '../data/BookGroupRepository';
-import { TagGroupRuleRepository } from '../data/TagGroupRuleRepository';
+import { BookGroupRepository } from '../data/repository/BookGroupRepository';
+import { TagGroupRuleRepository } from '../data/repository/TagGroupRuleRepository';
 import {
   GroupEffect,
   GroupIntent,

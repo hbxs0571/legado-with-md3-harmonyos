@@ -15,7 +15,7 @@
  */
 import {
   BookCharacterEvent, BookCharacterProfile, BookKnowledgeRepository
-} from '../data/BookKnowledgeRepository';
+} from '../data/repository/BookKnowledgeRepository';
 import {
   EventListEffect, EventListItemUi, EventListIntent, EventListUiState,
   emptyEventListUiState, eventListEffectOpenEventDetail, eventListEffectShowToast

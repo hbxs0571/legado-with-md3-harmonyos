@@ -16,8 +16,8 @@
 //   - `aboutToDisappear` 发 `Dismiss`（上游 `onDispose { viewModel.stopSearch() }`）；
 //   - 右上按钮发 `ToggleSearch`（上游 `startOrStopSearch()`）；
 //   - 点候选发 `Select`（上游 `onSelect(item.coverUrl.orEmpty())`）。
-import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../../data/CoverAlbumRepository';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
+import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../../data/repository/CoverAlbumRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/repository/CoverSettingsRepository';
 import { Book } from '../../model/Book';
 import { BookCover } from '../BookCover';
 import { AppGlyph } from '../AppGlyph';

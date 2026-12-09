@@ -2,14 +2,14 @@
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
   DEFAULT_READ_ALOUD_SETTINGS, copyReadAloudSettings
-} from '../data/ReadAloudSettingsRepository';
+} from '../data/repository/ReadAloudSettingsRepository';
 import { HttpTtsPlayer } from '../readaloud/HttpTtsPlayer';
 import { glassColor, AloudSliderSetting } from '../components/ReadAloudGlassWidgets';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { AppGlyph } from '../components/AppGlyph';
 import curves from '@ohos.curves';
 import { ConfigGlassRow, ConfigGlassSwitch } from '../components/ReadAloudGlassRows';
-import { resolveGlassBlurRadius } from '../data/GlassColor';
+import { resolveGlassBlurRadius } from '../data/model/GlassColor';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, LABEL_SMALL_LINE_HEIGHT, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { Strings } from '../lib/Strings';

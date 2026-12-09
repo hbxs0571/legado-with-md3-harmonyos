@@ -27,7 +27,7 @@ import {
   BackupIgnoreScope,
   BackupSelection,
   RestoreResult
-} from '../../data/BackupRepository';
+} from '../../data/repository/BackupRepository';
 import { WebDavSync, WebDavBackupInfo } from '../../lib/WebDavSync';
 import {
   WebDavConfigStore,
@@ -37,10 +37,10 @@ import {
 } from '../../lib/WebDavConfig';
 import { BackupRestoreLock } from '../../lib/BackupRestoreLock';
 import { Book } from '../../model/Book';
-import { ReaderSettingsSnapshot } from '../../data/ReaderSettingsRepository';
+import { ReaderSettingsSnapshot } from '../../data/repository/ReaderSettingsRepository';
 import { BookshelfLayoutSettings } from '../../model/BookshelfLayout';
-import { CustomThemeSnapshot } from '../../data/CustomThemeColors';
-import { ThemeModeResolver } from '../../data/ThemeModeResolver';
+import { CustomThemeSnapshot } from '../../data/model/CustomThemeColors';
+import { ThemeModeResolver } from '../../data/model/ThemeModeResolver';
 
 /** 上游 `Backup.backupLocked` 的 `mode` 三值。 */
 export const BACKUP_MODE_BOTH: string = 'both';

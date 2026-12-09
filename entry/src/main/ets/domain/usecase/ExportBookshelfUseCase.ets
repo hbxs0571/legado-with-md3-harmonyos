@@ -12,7 +12,7 @@
 
 import { Context } from '@kit.AbilityKit';
 import { Book } from '../../model/Book';
-import { BookshelfListTransfer } from '../../data/BookshelfListTransfer';
+import { BookshelfListTransfer } from '../../data/repository/BookshelfListTransfer';
 
 /** 上游 `Result<Unit>` 的本地形状：`ok` 为 false 时 `error` 非空。 */
 export interface BookshelfTransferResult {

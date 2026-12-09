@@ -22,7 +22,7 @@
  *    回落链少走「角色定位绑定」与「性别兜底」两级，其余三级（角色专属 → unknown → 旁白 → 默认）照常生效。
  * 2. 上游 cue 缺失时造 `runtime-http:${default.id}` 兜底音色；本地同样造，见 `runtimeVoice`。
  */
-import { BookVoiceBinding, BookVoiceBindingRepository } from '../data/CastRepository';
+import { BookVoiceBinding, BookVoiceBindingRepository } from '../data/repository/CastRepository';
 import { CloudTtsEngine } from '../model/CloudTtsModels';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP,
@@ -30,7 +30,7 @@ import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_
 import { CharacterPerformanceProfile } from '../model/readaloud/ReadAloudSpeechModels';
 import { ReadAloudPlaybackCue, ReadAloudPlaybackQueue } from '../model/readaloud/ReadAloudPlaybackQueue';
 import { routeSpeechVoice, SpeechEngineRoute, speechEngineRoute } from '../model/readaloud/SpeechVoiceRouter';
-import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
+import { ReadAloudVoiceRepository } from '../data/repository/ReadAloudVoiceRepository';
 import { buildSpeechPlanFromUnits } from '../domain/usecase/BuildSpeechPlanUseCase';
 import { SpeechUnit } from './SpeechSegmenter';
 import { appContainer } from '../di/AppContainer';

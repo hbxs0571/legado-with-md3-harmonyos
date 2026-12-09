@@ -10,7 +10,7 @@ import {
   BODY_LARGE, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL,
   TITLE_SMALL
 } from '../components/typography/TypographyTokens';
-import { VoiceEffectPreset, copyVoiceEffectPreset, voiceEffectPreset } from '../data/VoiceEffectRepository';
+import { VoiceEffectPreset, copyVoiceEffectPreset, voiceEffectPreset } from '../data/repository/VoiceEffectRepository';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
 import { pickJsonText, pickSaveUri } from '../reader/cast/VoiceEffectTransfer';
 import {

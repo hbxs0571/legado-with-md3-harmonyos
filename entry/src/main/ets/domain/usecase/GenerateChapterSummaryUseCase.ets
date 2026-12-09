@@ -20,7 +20,7 @@ import { appContainer } from '../../di/AppContainer';
 import { Book, BookChapter } from '../../model/Book';
 import { ContentChunker } from '../../model/ContentChunker';
 import { TextChunk } from '../../model/AiReadTextModels';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import {
   AiGenerateRequest, AiGenerationParams, AiMessage, AiStreamEvent, AiToolContext,
   AI_REASONING_AUTO, AI_ROLE_SYSTEM, AI_ROLE_USER, AI_TASK_SUMMARIZE_CHAPTER

@@ -2,8 +2,8 @@ import { Book } from '../../model/Book';
 import { BookCover } from '../BookCover';
 import { AppGlyph } from '../AppGlyph';
 import { SearchBookItem } from '../../bookSource/SourceModels';
-import { BookRepository } from '../../data/BookRepository';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/repository/CoverSettingsRepository';
 import { formatSummaryText } from '../../lib/HtmlFormatter';
 import {
   BODY_SMALL,

@@ -12,7 +12,7 @@
  * 2. `MainEffect.StartActivity(destination: Class<*>, configTag)` 里的 `Class<*>` 是 JVM 反射类型，
  *    鸿蒙没有对应物；本地改成路由语义键 `textValue`（页面路由名），`configTag` 放 `secondText`。
  */
-import { MAIN_NAVIGATION_ROUTES } from '../../data/MainNavigationSettings';
+import { MAIN_NAVIGATION_ROUTES } from '../../data/model/MainNavigationSettings';
 
 /** 上游 `MainDestination.route` 的五项（顺序与 `mainDestinations` 一致）。 */
 export const MAIN_DESTINATIONS: string[] = MAIN_NAVIGATION_ROUTES;

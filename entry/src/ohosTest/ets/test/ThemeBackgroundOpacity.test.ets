@@ -3,12 +3,12 @@ import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
-import { normalizeOpacityPercent } from '../../../main/ets/data/ThemeSettingsRepository';
+import { normalizeOpacityPercent } from '../../../main/ets/data/repository/ThemeSettingsRepository';
 import {
   bakedBackgroundPath,
   bakeBackgroundAlpha,
   removeBakedBackgrounds
-} from '../../../main/ets/data/ThemeBackgroundPixel';
+} from '../../../main/ets/data/repository/ThemeBackgroundPixel';
 
 /**
  * 背景图 alpha 的可行性验证与端到端链路。

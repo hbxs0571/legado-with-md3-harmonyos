@@ -34,12 +34,12 @@ import {
 } from '../../model/AiGeneration';
 import { AiArtifact, AI_ARTIFACT_STATUS_SUCCESS } from '../../model/AiAssistant';
 import { AiProfileRepository, AiTaskPresetConfig } from '../../ai/AiProfileRepository';
-import { AiRepository } from '../../data/AiRepository';
+import { AiRepository } from '../../data/repository/AiRepository';
 import { AiTextGateway, aiTextGateway } from '../../ai/AiTextGateway';
 import { AiToolAwareGenerationUseCase } from './AiToolAwareGenerationUseCase';
 import { ContentChunker } from '../../model/ContentChunker';
 import { TextChunk } from '../../model/AiReadTextModels';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import { appContainer } from '../../di/AppContainer';
 
 /** 上游 `AiTextFactoryUseCase.DEFAULT_MAX_CHARS_PER_CHUNK`。 */

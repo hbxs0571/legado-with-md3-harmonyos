@@ -23,7 +23,7 @@ import {
   LABEL_SMALL_EMPHASIZED,
   TITLE_SMALL_EMPHASIZED
 } from './typography/TypographyTokens';
-import { withAlphaHex } from '../data/ColorLerp';
+import { withAlphaHex } from '../data/model/ColorLerp';
 import { Strings } from '../lib/Strings';
 
 /** 上游 `TinySettingItem` 的 `Modifier.heightIn(min = 56.dp)`。 */

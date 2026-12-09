@@ -26,7 +26,7 @@ import { ReaderSettingsPage } from './ReaderSettingsPage';
 import { SearchPage } from './SearchPage';
 import { BookSourceEditPage } from './BookSourceEditPage';
 import { BookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { MergedBook } from '../bookSource/SearchResultMerger';
 import {
   BookSourceManagePage, ReplaceRulesPage, ReplaceRuleEditPage, TxtTocRulesPage, DictionaryRulesPage,
@@ -70,21 +70,21 @@ import { BookSourceStageRuntimeHost } from '../components/BookSourceStageRuntime
 import { ThemeSettingsPage } from './ThemeSettingsPage';
 import { CustomThemePage } from './CustomThemePage';
 import { ThemeManagePage } from './ThemeManagePage';
-import { APP_FONT_FAMILY, appFontDisplayName, normalizeAppFontPath } from '../data/AppFontSettings';
-import { NavIconLibrary } from '../data/NavIconLibrary';
-import { disableLauncherIcon, selectLauncherIcon } from '../data/LauncherIconLibrary';
+import { APP_FONT_FAMILY, appFontDisplayName, normalizeAppFontPath } from '../data/model/AppFontSettings';
+import { NavIconLibrary } from '../data/repository/NavIconLibrary';
+import { disableLauncherIcon, selectLauncherIcon } from '../data/repository/LauncherIconLibrary';
 import { OtherSettingsPage } from './OtherSettingsPage';
 import { AppReadAloudSettingsPage } from './AppReadAloudSettingsPage';
 import { AppCoverSettingsPage } from './AppCoverSettingsPage';
 import { AppDownloadCacheSettingsPage } from './AppDownloadCacheSettingsPage';
 import { ImportCandidate, LocalBookImportPage } from './LocalBookImportPage';
 import { RemoteBookPage } from './RemoteBookPage';
-import { planLocalBookImportReuse } from '../data/LocalBookImportPlanner';
-import { OldBookShelfImporter } from '../data/OldBookShelfImporter';
-import { OldDataImporter, OldDataImportOutcome } from '../data/OldDataImporter';
+import { planLocalBookImportReuse } from '../data/model/LocalBookImportPlanner';
+import { OldBookShelfImporter } from '../data/repository/OldBookShelfImporter';
+import { OldDataImporter, OldDataImportOutcome } from '../data/repository/OldDataImporter';
 import { BookProgress, createBookProgress } from '../model/BookProgress';
 import { BookshelfManagePage } from './BookshelfManagePage';
-import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
+import { CacheSettingsRepository } from '../data/repository/CacheSettingsRepository';
 import { AppAiSettingsPage } from './AppAiSettingsPage';
 import { AiProviderEditPage } from './AiProviderEditPage';
 import { AiSummaryConfigPage } from './AiSummaryConfigPage';
@@ -101,7 +101,7 @@ import { BackupRestoreLock } from '../lib/BackupRestoreLock';
 import { WantLauncher } from '../lib/WantLauncher';
 // `legado://import/bookSource` 分支要拉文本 + 解析，与书源管理页的在线导入同一套。
 import { SourceHttp } from '../bookSource/SourceHttp';
-import { BookSourceImporter } from '../data/BookSourceImporter';
+import { BookSourceImporter } from '../data/repository/BookSourceImporter';
 // `legado://import/addToBookshelf` 分支复用已按上游 `AddBookUseCase` 写好的用例。
 import { AddBookUseCase } from '../domain/usecase/AddBookUseCase';
 import { common } from '@kit.AbilityKit';
@@ -114,8 +114,8 @@ import { ReadAloudMorphHost } from '../components/ReadAloudMorphHost';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
-import { BookRepository } from '../data/BookRepository';
-import { SearchBookRepository } from '../data/SearchBookRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { SearchBookRepository } from '../data/repository/SearchBookRepository';
 import {
   BookSourceCallback, BookSourceButtonOutcome,
   CALLBACK_EVENT_DEL_BOOK_SHELF, CALLBACK_EVENT_LONG_CLICK_CUSTOM_BUTTON, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON
@@ -142,17 +142,17 @@ import {
 import {
   SourceOpenUrlConfirmDialog, SourceVerificationCodeDialog
 } from '../components/booksource/SourceInteractionDialogs';
-import { CreatedLocalBook, TocRefreshResult } from '../data/BookRepository';
-import { TxtChapterScanner } from '../data/TxtChapterScanner';
+import { CreatedLocalBook, TocRefreshResult } from '../data/repository/BookRepository';
+import { TxtChapterScanner } from '../data/model/TxtChapterScanner';
 // 批3（r359）：自动刷新目录的队列与单本用例（照上游 BookshelfViewModel.upAllBookToc 一系）。
-import { TocRefreshQueue } from '../data/TocRefreshQueue';
+import { TocRefreshQueue } from '../data/model/TocRefreshQueue';
 import { RefreshTocUseCase, TocRefreshOutcome } from '../domain/usecase/RefreshTocUseCase';
-import { ArchiveImporter } from '../data/ArchiveImporter';
-import { RemoteBookRepository } from '../data/RemoteBookRepository';
-import { BookExporter } from '../data/BookExporter';
-import { BookGroupRepository } from '../data/BookGroupRepository';
-import { BookshelfLayoutRepository } from '../data/BookshelfLayoutRepository';
-import { TagGroupRuleRepository } from '../data/TagGroupRuleRepository';
+import { ArchiveImporter } from '../data/repository/ArchiveImporter';
+import { RemoteBookRepository } from '../data/repository/RemoteBookRepository';
+import { BookExporter } from '../data/repository/BookExporter';
+import { BookGroupRepository } from '../data/repository/BookGroupRepository';
+import { BookshelfLayoutRepository } from '../data/repository/BookshelfLayoutRepository';
+import { TagGroupRuleRepository } from '../data/repository/TagGroupRuleRepository';
 import {
   isPrivateBook,
   PrivateAccessRepository,
@@ -163,9 +163,9 @@ import {
   PRIVATE_STORE_VERIFY_ON_OPEN_BOOK,
   PRIVATE_UNLOCK_EVERY_TIME,
   requiresPrivateUnlock
-} from '../data/PrivateAccessRepository';
-import { BookInfoSettingsRepository } from '../data/BookInfoSettings';
-import { HighlightTagRuleRepository } from '../data/HighlightTagRuleRepository';
+} from '../data/repository/PrivateAccessRepository';
+import { BookInfoSettingsRepository } from '../data/repository/BookInfoSettings';
+import { HighlightTagRuleRepository } from '../data/repository/HighlightTagRuleRepository';
 // 批6：阅读器私密闸门容器（上游 `PrivateReadGateViewModel.kt`）。
 import {
   PrivateReadGateEffect,
@@ -182,31 +182,31 @@ import { canUseBiometricShortcut } from '../domain/model/PrivateAccess';
 import { unlockByBiometric } from '../help/security/BiometricUnlockLauncher';
 import { HighlightTagRule } from '../model/HighlightTagRule';
 import { TagGroupRule } from '../model/TagGroupRule';
-import { TagGroupRuleSync } from '../data/TagGroupRuleSync';
+import { TagGroupRuleSync } from '../data/model/TagGroupRuleSync';
 // 第九表 J-10：保存书籍信息后要搬在线书章节缓存目录（对齐上游 BookHelp.updateCacheFolder）。
 import { OnlineBookService } from '../bookSource/OnlineBookService';
 import { mergeOnlineBookDetail } from '../bookSource/OnlineBookDetailMerger';
-import { CoverSettings, DEFAULT_COVER_SETTINGS, copyCoverSettings, CoverSettingsRepository } from '../data/CoverSettingsRepository';
-import { CoverRuleRepository } from '../data/CoverRuleRepository';
-import { CoverAlbumRepository } from '../data/CoverAlbumRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS, copyCoverSettings, CoverSettingsRepository } from '../data/repository/CoverSettingsRepository';
+import { CoverRuleRepository } from '../data/repository/CoverRuleRepository';
+import { CoverAlbumRepository } from '../data/repository/CoverAlbumRepository';
 import {
   BookshelfLayoutSettings, DEFAULT_BOOKSHELF_LAYOUT, copyBookshelfLayout
 } from '../model/BookshelfLayout';
 import {
   HomeDashboardSection, HOME_DASHBOARD_SECTIONS, HomeDashboardSettingsRepository
-} from '../data/HomeDashboardSettingsRepository';
-import { OnboardingRepository } from '../data/OnboardingRepository';
-import { ThemeSettingsRepository, THEME_MODE_DARK, THEME_MODE_LIGHT, normalizeFontScale, normalizeBookInfoBackground, normalizeThemeColor, FONT_SCALE_DEFAULT, normalizeBackgroundBlur, normalizeOpacityPercent } from '../data/ThemeSettingsRepository';
-import { bakeBackgroundAlpha, bakedBackgroundPath, removeBakedBackgrounds } from '../data/ThemeBackgroundPixel';
-import { applyThemeColors, normalizePaletteIndex, resolvePaletteColors } from '../data/ThemePalette';
+} from '../data/repository/HomeDashboardSettingsRepository';
+import { OnboardingRepository } from '../data/repository/OnboardingRepository';
+import { ThemeSettingsRepository, THEME_MODE_DARK, THEME_MODE_LIGHT, normalizeFontScale, normalizeBookInfoBackground, normalizeThemeColor, FONT_SCALE_DEFAULT, normalizeBackgroundBlur, normalizeOpacityPercent } from '../data/repository/ThemeSettingsRepository';
+import { bakeBackgroundAlpha, bakedBackgroundPath, removeBakedBackgrounds } from '../data/repository/ThemeBackgroundPixel';
+import { applyThemeColors, normalizePaletteIndex, resolvePaletteColors } from '../data/model/ThemePalette';
 import {
   CustomThemeSnapshot, defaultCustomThemeSnapshot, normalizeCustomThemeSnapshot, resolveCustomPaletteColors
-} from '../data/CustomThemeColors';
+} from '../data/model/CustomThemeColors';
 import {
   ASSET_BACKGROUND_DARK, ASSET_BACKGROUND_LIGHT, ASSET_CONTAINER_ITEM_DARK, ASSET_CONTAINER_ITEM_LIGHT,
   ASSET_CONTAINER_LARGE_DARK, ASSET_CONTAINER_LARGE_LIGHT, ASSET_FONT_APP,
   ThemeConfigPatch, ThemePackageSource
-} from '../data/ThemePackageRepository';
+} from '../data/repository/ThemePackageRepository';
 import {
   BOTTOM_BAR_BLUR_ALPHA_DEFAULT, BOTTOM_BAR_BLUR_RADIUS_DEFAULT, BOTTOM_BAR_LENS_RADIUS_DEFAULT,
   BOTTOM_BAR_OPACITY_DEFAULT, TOP_BAR_BLUR_ALPHA_DEFAULT, TOP_BAR_BLUR_RADIUS_DEFAULT,
@@ -214,7 +214,7 @@ import {
   normalizeBottomBarBlurRadius, normalizeBottomBarLensRadius, normalizeBottomBarOpacity,
   normalizeTopBarBlurRadius, normalizeTopBarButtonStyle, normalizeTopBarOpacity,
   resolveBottomBarBackground, resolveBottomBarCornerRadius, resolveTopBarBackground
-} from '../data/TopBottomBarSettings';
+} from '../data/repository/TopBottomBarSettings';
 import {
   DEFAULT_HOME_PAGE_DEFAULT,
   LABEL_VISIBILITY_DEFAULT,
@@ -233,7 +233,7 @@ import {
   shouldUseNavigationRail,
   TABLET_INTERFACE_DEFAULT,
   visibleMainNavigation
-} from '../data/MainNavigationSettings';
+} from '../data/model/MainNavigationSettings';
 import {
   MAIN_PANE_GAP,
   MULTI_PANE_DEFAULT,
@@ -244,7 +244,7 @@ import {
   MainPaneLayout,
   paneLayout,
   shouldUseListDetail
-} from '../data/MainPaneLayout';
+} from '../data/model/MainPaneLayout';
 import {
   CARD_BORDER_WIDTH_DEFAULT,
   CARD_RADIUS_DEFAULT,
@@ -265,9 +265,9 @@ import {
   resolveDividerLength,
   resolveDividerWidth,
   resolveGroupCornerRadius
-} from '../data/ThemeCardStyle';
-import { ThemeModeResolver } from '../data/ThemeModeResolver';
-import { EyeProtection } from '../data/EyeProtection';
+} from '../data/model/ThemeCardStyle';
+import { ThemeModeResolver } from '../data/model/ThemeModeResolver';
+import { EyeProtection } from '../data/model/EyeProtection';
 import {
   ReaderBottomActionConfig, ReaderSettingsRepository, ReaderSettingsSnapshot, READER_BACKGROUND_STYLES,
   ReaderBackgroundStyle, READER_STYLE_PRESET_COUNT, copyReaderBackgroundStyles,
@@ -277,7 +277,7 @@ import {
   READER_LOCAL_BOTTOM_ACTION_DEFAULTS, READER_LOCAL_TOP_ACTION_DEFAULTS,
   ReaderInfoSettings, DEFAULT_READER_INFO_SETTINGS, copyReaderInfoSettings, updateReaderInfoSettings,
   ReaderPaddingSettings, DEFAULT_READER_PADDING_SETTINGS, copyReaderPaddingSettings
-} from '../data/ReaderSettingsRepository';
+} from '../data/repository/ReaderSettingsRepository';
 import {
   ReaderSettingsUiState, ReaderSettingsIntent, ReaderSettingsIntentKind
 } from '../domain/contract/ReaderSettingsContract';
@@ -306,11 +306,11 @@ import {
 import { MainUiStateModel, MainViewModel } from '../viewmodel/MainViewModel';
 import { sharePlainText } from '../lib/SystemShare';
 import { appThemeToPaletteIndex } from '../di/gateway/ThemeSettingsGatewayImpl';
-import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/ReaderMoreActionsRepository';
+import { ReaderMoreActionConfig, ReaderMoreActionsRepository, READER_MORE_ACTION_DEFAULTS } from '../data/repository/ReaderMoreActionsRepository';
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
   DEFAULT_READ_ALOUD_SETTINGS, copyReadAloudSettings
-} from '../data/ReadAloudSettingsRepository';
+} from '../data/repository/ReadAloudSettingsRepository';
 import { SpeechUnit } from '../readaloud/SpeechSegmenter';
 import { ReadAloudUnits } from '../readaloud/ReadAloudUnits';
 import { SystemTtsPlayer, ReadAloudState, ReadAloudSpan, EMPTY_READ_ALOUD_SPAN } from '../readaloud/SystemTtsPlayer';
@@ -343,17 +343,17 @@ import { RegexCastRulePage } from './RegexCastRulePage';
 import { BookVoiceCastingPage } from './BookVoiceCastingPage';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG, copyReadAloudVoice } from '../model/ReadAloudVoice';
-import { HttpTtsRepository } from '../data/HttpTtsRepository';
-import { ReadAloudVoiceRepository } from '../data/ReadAloudVoiceRepository';
-import { HttpTtsSelection, HttpTtsSelectionRepository, EMPTY_HTTP_TTS_SELECTION } from '../data/HttpTtsSelectionRepository';
+import { HttpTtsRepository } from '../data/repository/HttpTtsRepository';
+import { ReadAloudVoiceRepository } from '../data/repository/ReadAloudVoiceRepository';
+import { HttpTtsSelection, HttpTtsSelectionRepository, EMPTY_HTTP_TTS_SELECTION } from '../data/repository/HttpTtsSelectionRepository';
 import { CloudTtsEngine, CloudTtsVoiceDescriptor, CloudTtsVoiceConfig,
   defaultCloudTtsVoiceConfig } from '../model/CloudTtsModels';
-import { CloudTtsEngineRepository } from '../data/CloudTtsEngineRepository';
+import { CloudTtsEngineRepository } from '../data/repository/CloudTtsEngineRepository';
 import { CueEngineCatalog, buildCueQueue, defaultRouteOf, hasFileSynthesisCue,
   indexCloudEngines, indexHttpSources, CUE_SUPPORTED_ALL_ENGINES } from '../readaloud/ReadAloudCueRouter';
 import { ReadAloudPreSynthesizer } from '../readaloud/ReadAloudPreSynthesizer';
 import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
-  ReadAloudEngineSelectionRepository } from '../data/ReadAloudEngineSelectionRepository';
+  ReadAloudEngineSelectionRepository } from '../data/repository/ReadAloudEngineSelectionRepository';
 import { CloudTtsAudioSynthesizer } from '../readaloud/CloudTtsAudioSynthesizer';
 import { SystemTtsFileSynthesizer } from '../readaloud/SystemTtsFileSynthesizer';
 import { CloudTtsPreviewPlayer } from '../readaloud/CloudTtsPreviewPlayer';
@@ -364,21 +364,21 @@ import {
 } from '../readaloud/ReadAloudVoiceCatalog';
 import {
   BackupCategoryOption, BackupIgnoreLists, BackupIgnoreScope, BackupRepository, BackupSelection
-} from '../data/BackupRepository';
+} from '../data/repository/BackupRepository';
 import { OnboardingPage } from './OnboardingPage';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
-import { ReaderBookmarkRepository } from '../data/ReaderBookmarkRepository';
-import { ReaderBookmarkExporter } from '../data/ReaderBookmarkExporter';
+import { ReaderBookmarkRepository } from '../data/repository/ReaderBookmarkRepository';
+import { ReaderBookmarkExporter } from '../data/repository/ReaderBookmarkExporter';
 import { sensor } from '@kit.SensorServiceKit';
 import { window } from '@kit.ArkUI';
 import { Environment, fileIo, fileShare, picker } from '@kit.CoreFileKit';
-import { ReaderBackgroundImageRepository } from '../data/ReaderBackgroundImageRepository';
-import { ReaderBookmarkBadgeRepository } from '../data/ReaderBookmarkBadgeRepository';
+import { ReaderBackgroundImageRepository } from '../data/repository/ReaderBackgroundImageRepository';
+import { ReaderBookmarkBadgeRepository } from '../data/repository/ReaderBookmarkBadgeRepository';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
-import { ReaderMarkingRepository } from '../data/ReaderMarkingRepository';
+import { ReaderMarkingRepository } from '../data/repository/ReaderMarkingRepository';
 // 批5（:153）书签/笔记列表方向偏好的读写都在这里，页面只拿值与回调
-import { BookmarkListSettingsRepository } from '../data/BookmarkListSettings';
+import { BookmarkListSettingsRepository } from '../data/repository/BookmarkListSettings';
 import {
   BookmarkTargetVerdict,
   MarkingRelocateAnchor,
@@ -386,26 +386,26 @@ import {
   MarkingRelocateTarget,
   PendingBookmarkTarget,
   ReaderBookmarkTarget
-} from '../data/ReaderBookmarkTarget';
-import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
-import { ReplaceRuleImporter } from '../data/ReplaceRuleImporter';
-import { HttpTtsImporter } from '../data/HttpTtsImporter';
+} from '../data/model/ReaderBookmarkTarget';
+import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
+import { ReplaceRuleImporter } from '../data/repository/ReplaceRuleImporter';
+import { HttpTtsImporter } from '../data/repository/HttpTtsImporter';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { KeyboardAssistRepository } from '../data/KeyboardAssistRepository';
-import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
+import { KeyboardAssistRepository } from '../data/repository/KeyboardAssistRepository';
+import { BookContentProcessRepository } from '../data/repository/BookContentProcessRepository';
 import { ReplaceRule } from '../model/ReplaceRule';
-import { LocalTextSemantics } from '../data/LocalTextSemantics';
+import { LocalTextSemantics } from '../data/model/LocalTextSemantics';
 import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
-import { ChapterRoleAssignmentRepository } from '../data/CastRepository';
+import { ChapterRoleAssignmentRepository } from '../data/repository/CastRepository';
 // D-27：目录页「删除听书」要按章删下载区音频。
-import { ReadAloudAudioRepository } from '../data/ReadAloudAudioRepository';
-import { CastSyntaxStore } from '../data/CastSyntaxStore';
+import { ReadAloudAudioRepository } from '../data/repository/ReadAloudAudioRepository';
+import { CastSyntaxStore } from '../data/repository/CastSyntaxStore';
 import { ReaderBookmarkEditor } from './ReaderBookmarkEditor';
 import { ReaderMarkingEditor } from './ReaderMarkingEditor';
 import { BookReadRecordDay, BookReadRecordPanel, BookReadRecordSession, ReadRecordDetail, ReadRecordSummary, ReadTimeRecord } from '../model/ReadRecord';
-import { ReadRecordRepository } from '../data/ReadRecordRepository';
-import { applyStartWindowBackgroundColor } from '../data/StartWindowBackground';
+import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
+import { applyStartWindowBackgroundColor } from '../data/model/StartWindowBackground';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { EventBus, EventUnsubscribe } from '../help/event/EventBusChannel';

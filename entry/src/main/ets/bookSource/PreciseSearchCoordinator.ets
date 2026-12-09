@@ -1,7 +1,7 @@
 import { Book } from '../model/Book';
 import { BookSource } from '../model/BookSource';
-import { BookRepository } from '../data/BookRepository';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { SearchBookItem } from './SourceModels';

@@ -1,5 +1,5 @@
 import { Book } from '../model/Book';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { BookCover } from './BookCover';
 import { AppGlyph } from './AppGlyph';
 import {

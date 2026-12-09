@@ -6,7 +6,7 @@
  * `VoiceEffectPreset` 直接复用 `data/VoiceEffectRepository.ets` 的同名实体 ——
  * 它是数据库行，契约层不另起一套同形接口（ArkTS 名义类型，两套不能互赋）。
  */
-import { VoiceEffectPreset } from '../../data/VoiceEffectRepository';
+import { VoiceEffectPreset } from '../../data/repository/VoiceEffectRepository';
 
 /**
  * 上游 `:15-22 VoiceEffectUiState`（5 字段）。

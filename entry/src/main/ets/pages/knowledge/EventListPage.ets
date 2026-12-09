@@ -19,7 +19,7 @@ import {
   emptyEventListUiState, eventListIntentAddEvent, eventListIntentOpenEvent
 } from '../../domain/contract/BookEventListContract';
 import { BookEventListViewModel } from '../../viewmodel/BookEventListViewModel';
-import { eventHeaderText } from '../../data/KnowledgeContract';
+import { eventHeaderText } from '../../data/model/KnowledgeContract';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 

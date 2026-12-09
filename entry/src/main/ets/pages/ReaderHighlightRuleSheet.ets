@@ -7,7 +7,7 @@ import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
-import { ReaderHighlightRuleEngine, configNamesOf, toConfigNameJson } from '../data/ReaderHighlightRuleEngine';
+import { ReaderHighlightRuleEngine, configNamesOf, toConfigNameJson } from '../data/model/ReaderHighlightRuleEngine';
 import {
   HighlightRuleConfigUiState, emptyHighlightRuleConfigUiState, ReadHighlightRuleEffect,
   ReadHighlightRuleIntent, readHighlightRuleIntentAdd, readHighlightRuleIntentEdit,

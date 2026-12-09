@@ -24,9 +24,9 @@
 import { Context } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
 import { RssSource } from '../model/RssSource';
-import { RssSourceRepository } from '../data/RssSourceRepository';
-import { RssSourceImporter, RssSourceImportParse } from '../data/RssSourceImporter';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/ImportTextSource';
+import { RssSourceRepository } from '../data/repository/RssSourceRepository';
+import { RssSourceImporter, RssSourceImportParse } from '../data/repository/RssSourceImporter';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/model/ImportTextSource';
 import {
   ImportCandidate,
   ImportRulesEffect,

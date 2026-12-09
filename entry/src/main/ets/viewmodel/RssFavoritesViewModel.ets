@@ -11,7 +11,7 @@
  *   - `mutateSelected` 只作用于「当前过滤后的 items 里被选中的那些」，处理完清空选中。
  */
 import { RssStar } from '../model/RssStar';
-import { RssStarRepository } from '../data/RssStarRepository';
+import { RssStarRepository } from '../data/repository/RssStarRepository';
 import {
   RssFavoritesEffect,
   RssFavoritesIntent,

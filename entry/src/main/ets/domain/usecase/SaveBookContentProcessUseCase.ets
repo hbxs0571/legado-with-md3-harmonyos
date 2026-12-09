@@ -60,11 +60,11 @@ import {
   BookContentProcess, CONTENT_PROCESS_KIND_AI_CLEAN, CONTENT_PROCESS_SOURCE_AI,
   CONTENT_PROCESS_STAGE_CONTENT, CONTENT_PROCESS_STATUS_ACTIVE, CONTENT_PROCESS_TARGET_SELECTION
 } from '../../model/BookContentProcess';
-import { BookContentProcessEngine } from '../../data/BookContentProcessEngine';
+import { BookContentProcessEngine } from '../../data/model/BookContentProcessEngine';
 import { TextProcessAction, TextProcessAnchor, TEXT_PROCESS_TYPE_DELETE,
   TEXT_PROCESS_TYPE_REPLACE } from '../model/BookContentProcessModels';
 import util from '@ohos.util';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import { AppLog } from '../../lib/AppLog';
 
 /** 保存结果（上游 `Result<BookContentProcess>`）。失败时 `process` 为 `undefined`、`error` 带原因。 */

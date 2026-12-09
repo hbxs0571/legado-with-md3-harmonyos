@@ -1,8 +1,8 @@
 import { picker } from '@kit.CoreFileKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { AppFontEntry, AppFontFolderState, AppFontLibrary, AppFontScan, AppFontSort,
-  APP_FONT_SORT_LABELS, normalizeAppFontSort } from '../../data/AppFontLibrary';
-import { OtherSettingsRepository } from '../../data/OtherSettingsRepository';
+  APP_FONT_SORT_LABELS, normalizeAppFontSort } from '../../data/model/AppFontLibrary';
+import { OtherSettingsRepository } from '../../data/repository/OtherSettingsRepository';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM } from '../typography/TypographyTokens';

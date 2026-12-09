@@ -4,7 +4,7 @@ import zlib from '@ohos.zlib';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_SYSTEM } from '../../model/ReadAloudVoice';
 import { speechVoiceId } from '../../model/readaloud/SpeechIdentity';
 import { ReadAloudVoiceDao } from '../../data/dao/ReadAloudVoiceDao';
-import { VoicePool, VoicePoolGroup, VoicePoolMember } from '../../data/VoicePoolRepository';
+import { VoicePool, VoicePoolGroup, VoicePoolMember } from '../../data/repository/VoicePoolRepository';
 import { VoicePoolStore } from './VoicePoolStore';
 import { appContainer } from '../../di/AppContainer';
 

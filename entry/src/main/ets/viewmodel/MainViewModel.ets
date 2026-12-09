@@ -31,7 +31,7 @@ import {
   mainEffectNavigateToHighlightTagRule, mainEffectNavigateToReadRecord,
   mainEffectOpenUrl, mainEffectStartActivity
 } from '../domain/contract/MainContract';
-import { visibleMainNavigation } from '../data/MainNavigationSettings';
+import { visibleMainNavigation } from '../data/model/MainNavigationSettings';
 import { UP_ALL_BOOK_TOC } from '../constant/EventBus';
 import { EventBus } from '../help/event/EventBusChannel';
 import { AppLog } from '../lib/AppLog';

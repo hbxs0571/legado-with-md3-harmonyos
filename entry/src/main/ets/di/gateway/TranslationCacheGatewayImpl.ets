@@ -14,7 +14,7 @@ import { Context } from '@kit.AbilityKit';
 import { TranslationCacheGateway } from '../../domain/gateway/TranslationCacheGateway';
 import { TranslationCache } from '../../domain/model/TranslationCache';
 import { Book, BookChapter } from '../../model/Book';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import { OnlineBookService } from '../../bookSource/OnlineBookService';
 import { appContext } from '../AppContext';
 

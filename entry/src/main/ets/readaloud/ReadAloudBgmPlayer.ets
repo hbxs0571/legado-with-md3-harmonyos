@@ -1,7 +1,7 @@
 import { media } from '@kit.MediaKit';
 import { audio } from '@kit.AudioKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { BgmSceneMark } from '../data/CastRepository';
+import { BgmSceneMark } from '../data/repository/CastRepository';
 import { BgmPoolStore } from '../reader/cast/BgmPoolStore';
 import { BgmSceneStore, BgmResolved } from '../reader/cast/BgmSceneStore';
 

@@ -26,7 +26,7 @@ import {
   BookCharacterProfile
 } from '../../../main/ets/data/entities/BookKnowledge';
 import { ReadAloudVoice } from '../../../main/ets/model/ReadAloudVoice';
-import { CastCharacter } from '../../../main/ets/data/CastRepository';
+import { CastCharacter } from '../../../main/ets/data/repository/CastRepository';
 
 /**
  * 批6 `BookVoiceCastingViewModel` 的落盘护栏。

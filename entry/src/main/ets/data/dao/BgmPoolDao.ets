@@ -7,12 +7,12 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { BgmPool } from '../BgmPoolRepository';
-import { BgmPoolGroup } from '../BgmPoolRepository';
-import { BgmPoolMember } from '../BgmPoolRepository';
-import { BgmTrack } from '../BgmPoolRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { BgmPool } from '../repository/BgmPoolRepository';
+import { BgmPoolGroup } from '../repository/BgmPoolRepository';
+import { BgmPoolMember } from '../repository/BgmPoolRepository';
+import { BgmTrack } from '../repository/BgmPoolRepository';
 import { BgmSlotRow } from '../entities/BgmSlotRow';
 
 export class BgmPoolDao {

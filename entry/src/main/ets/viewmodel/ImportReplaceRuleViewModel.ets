@@ -19,9 +19,9 @@
 import { Context } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
 import { ReplaceRule } from '../model/ReplaceRule';
-import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
-import { ReplaceRuleImporter, ReplaceRuleImportResult } from '../data/ReplaceRuleImporter';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/ImportTextSource';
+import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
+import { ReplaceRuleImporter, ReplaceRuleImportResult } from '../data/repository/ReplaceRuleImporter';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/model/ImportTextSource';
 import {
   ImportCandidate,
   ImportRulesEffect,

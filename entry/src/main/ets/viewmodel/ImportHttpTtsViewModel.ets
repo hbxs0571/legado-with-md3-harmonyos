@@ -21,13 +21,13 @@ import { Context } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { AppLog } from '../lib/AppLog';
 import { HttpTts } from '../model/HttpTts';
-import { HttpTtsRepository, HttpTtsCatalogEntry } from '../data/HttpTtsRepository';
+import { HttpTtsRepository, HttpTtsCatalogEntry } from '../data/repository/HttpTtsRepository';
 import {
   HttpTtsImporter,
   HttpTtsImportParse,
   HttpTtsCatalogDraft
-} from '../data/HttpTtsImporter';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/ImportTextSource';
+} from '../data/repository/HttpTtsImporter';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/model/ImportTextSource';
 import {
   ImportCandidate,
   ImportRulesEffect,

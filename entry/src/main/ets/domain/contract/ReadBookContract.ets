@@ -37,7 +37,7 @@ import { ReaderHighlightRule } from '../../model/ReaderHighlightRule';
 import { ReplaceRule } from '../../model/ReplaceRule';
 import { ReadStyleItem } from '../model/settings/ReadStyleState';
 import { ReadAloudContentSplitMode, ReadAloudTimerMode } from '../model/settings/ReadAloudSettings';
-import { BookmarkTargetVerdict } from '../../data/ReaderBookmarkTarget';
+import { BookmarkTargetVerdict } from '../../data/model/ReaderBookmarkTarget';
 import { TextProcessStyle } from '../model/BookContentProcessModels';
 import { SpeechRoleType, SPEECH_ROLE_NARRATOR } from '../../model/readaloud/ReadAloudSpeechModels';
 import { AiRewritePresetUi } from '../../model/AiReadTextModels';

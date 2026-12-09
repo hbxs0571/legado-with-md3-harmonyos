@@ -14,7 +14,7 @@
 import { SearchBookListItem, BookShelfState } from './SearchBookItems';
 import { LoadMoreFooter } from './LoadMoreFooter';
 import { SearchBookItem } from '../../bookSource/SourceModels';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/repository/CoverSettingsRepository';
 import { SPACE_16, SPACE_12, SPACE_8 } from '../UiTokens';
 import { TITLE_SMALL } from '../typography/TypographyTokens';
 

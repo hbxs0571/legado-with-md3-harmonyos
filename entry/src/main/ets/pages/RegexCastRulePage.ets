@@ -34,7 +34,7 @@ import { PoolTreeRow, UNGROUPED_ID, isGroupDescendant } from '../reader/cast/Cas
 import { pickRegexCastSaveUri, pickRegexCastUri } from '../reader/cast/RegexCastTransfer';
 import {
   REGEX_CAST_POOL_BGM, REGEX_CAST_POOL_ROLE, RegexCastRule, copyRegexCastRule, regexCastRule
-} from '../data/RegexCastRepository';
+} from '../data/repository/RegexCastRepository';
 import { CastOption } from '../domain/contract/CastPoolViewContract';
 import {
   RegexCastRuleEffect, RegexCastRuleIntent, RegexCastRuleUiState, emptyRegexCastRuleUiState,

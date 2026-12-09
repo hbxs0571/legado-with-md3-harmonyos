@@ -1,4 +1,4 @@
-import { CoverSettings } from '../data/CoverSettingsRepository';
+import { CoverSettings } from '../data/repository/CoverSettingsRepository';
 
 /**
  * 无封面时的文字封面排版。

@@ -14,8 +14,8 @@
  * 4. `splitUnitsByCastSpans` 按角色台词边界再切（上游 `CastSpeechOverlay.kt:291-335 piecesOf`）。
  */
 import type { Context } from '@kit.AbilityKit';
-import { LocalTextSemantics } from '../data/LocalTextSemantics';
-import { BgmSceneRepository, ChapterRoleAssignment, ChapterRoleAssignmentRepository } from '../data/CastRepository';
+import { LocalTextSemantics } from '../data/model/LocalTextSemantics';
+import { BgmSceneRepository, ChapterRoleAssignment, ChapterRoleAssignmentRepository } from '../data/repository/CastRepository';
 import { CastMarkers, CastQuoteTracker } from '../reader/cast/CastMarkers';
 import { CastOverlayResult, CastSpeechOverlay } from '../reader/cast/CastSpeechOverlay';
 import { RegexCastEffect } from '../reader/cast/RegexCastStore';

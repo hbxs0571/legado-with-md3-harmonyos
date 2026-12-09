@@ -27,10 +27,10 @@ import {
 import {
   CharacterNetworkUiState, CharacterNodeUi, CharacterRelationEditorUi,
   emptyCharacterNetworkUiState
-} from '../../data/KnowledgeContract';
+} from '../../data/model/KnowledgeContract';
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile, BookCharacterRelation
-} from '../../data/BookKnowledgeRepository';
+} from '../../data/repository/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 

@@ -1,6 +1,6 @@
 import { SearchBookItem } from '../../bookSource/SourceModels';
 import { BookCover } from '../BookCover';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/repository/CoverSettingsRepository';
 import { formatDisplayText } from '../../lib/HtmlFormatter';
 import { BookShelfState, SearchBookTagChip, searchBookKindList, searchBookToBook } from './SearchBookItems';
 import {

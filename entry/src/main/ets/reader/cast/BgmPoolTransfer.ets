@@ -5,7 +5,7 @@ import {
   BgmPoolMember,
   BgmPoolRepository,
   BgmTrack
-} from '../../data/BgmPoolRepository';
+} from '../../data/repository/BgmPoolRepository';
 import {
   BgmPoolStore,
   BGM_POOL_GROUP_SEPARATOR,

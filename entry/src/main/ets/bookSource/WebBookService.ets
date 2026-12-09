@@ -8,7 +8,7 @@ import { AppLog } from '../lib/AppLog';
 import { decodeEntities } from '../lib/HtmlDom';
 import { formatHtml, formatKeepImg } from '../lib/HtmlFormatter';
 import { bookTypeOfSource } from '../model/Book';
-import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
+import { ReaderSettingsRepository } from '../data/repository/ReaderSettingsRepository';
 import { SourceHttp } from './SourceHttp';
 import { RemoteBookDetail, RemoteChapter, SearchBookItem, SourceStageState } from './SourceModels';
 import { appContainer } from '../di/AppContainer';

@@ -6,20 +6,20 @@ import { BookGroup } from '../model/BookGroup';
 import { BookGroupDraft } from '../model/BookGroup';
 // H-5（BOOKSHELF.md L340）：分组多选面板，对齐上游 `ui/book/info/BookInfoSheets.kt:108-178 GroupSelectSheet`。
 import { GroupSelectSheet } from '../components/booksource/GroupSelectSheet';
-import { BookRepository } from '../data/BookRepository';
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { CacheManager } from '../data/CacheManager';
+import { BookRepository } from '../data/repository/BookRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { CacheManager } from '../data/repository/CacheManager';
 import { BookSource } from '../model/BookSource';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { BookCover } from '../components/BookCover';
-import { BookInfoBackdropStyle, resolveBookInfoBackdropStyleFor } from '../data/BookInfoBackdropStyle';
-import { cardRadiusOf } from '../data/ThemeCardStyle';
-import { realAuthorOf } from '../data/BookExportSettings';
-import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
-import { lerpHexColor, withAlphaHex } from '../data/ColorLerp';
+import { BookInfoBackdropStyle, resolveBookInfoBackdropStyleFor } from '../data/model/BookInfoBackdropStyle';
+import { cardRadiusOf } from '../data/model/ThemeCardStyle';
+import { realAuthorOf } from '../data/repository/BookExportSettings';
+import { ImageSeedColorExtractor } from '../data/model/ImageSeedColorExtractor';
+import { lerpHexColor, withAlphaHex } from '../data/model/ColorLerp';
 import { ProgressiveBackdrop } from '../components/ProgressiveBackdrop';
-import { CoverAlbumRepository } from '../data/CoverAlbumRepository';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { CoverAlbumRepository } from '../data/repository/CoverAlbumRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { BookReadRecordDay, BookReadRecordPanel, BookReadRecordSession } from '../model/ReadRecord';
 import { RelatedBooksBanner } from '../components/RelatedBooksBanner';
 import { RelatedBooksModule, RelatedBooksService } from '../bookSource/RelatedBooksService';
@@ -37,7 +37,7 @@ import {
 // H2-6/H2-7/H2-8：网页书的下载文件清单与后缀三判据（对齐上游 `BookInfoWebFile`）。
 import { BookInfoWebFile, WebFileCoordinator } from '../bookSource/WebFileCoordinator';
 // H2-8：压缩包条目列举与按条目导入。
-import { ArchiveImporter } from '../data/ArchiveImporter';
+import { ArchiveImporter } from '../data/repository/ArchiveImporter';
 // H3-2：「打开方式」把下载下来的文件交给外部应用。
 import { WantLauncher } from '../lib/WantLauncher';
 import { BookSourceCallback, BookSourceButtonOutcome, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON,
@@ -46,9 +46,9 @@ import { BookSourceCallback, BookSourceButtonOutcome, CALLBACK_EVENT_CLICK_CUSTO
   CALLBACK_EVENT_CLICK_SHARE_BOOK, CALLBACK_EVENT_CLICK_CLEAR_CACHE,
   CALLBACK_EVENT_CLICK_COPY_BOOK_URL, CALLBACK_EVENT_CLICK_COPY_TOC_URL } from '../bookSource/BookSourceCallback';
 import { sharePlainText } from '../lib/SystemShare';
-import { BUILTIN_DEFAULT_COVER } from '../data/CoverAlbumRepository';
+import { BUILTIN_DEFAULT_COVER } from '../data/repository/CoverAlbumRepository';
 import { HighlightTagRule } from '../model/HighlightTagRule';
-import { HighlightedTag, matchHighlightTags } from '../data/HighlightTagMatcher';
+import { HighlightedTag, matchHighlightTags } from '../data/model/HighlightTagMatcher';
 import { pasteboard } from '@kit.BasicServicesKit';
 // H3-4：保存封面到相册（image 转码 + photoAccessHelper 写入）。
 import image from '@ohos.multimedia.image';
@@ -65,7 +65,7 @@ import { AppLog, AppLogEntry } from '../lib/AppLog';
 import {
   BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile, BookKnowledgeEntry,
   BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING
-} from '../data/BookKnowledgeRepository';
+} from '../data/repository/BookKnowledgeRepository';
 import { WebDavSync } from '../lib/WebDavSync';
 import { RichIntro } from '../components/RichIntro';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';

@@ -54,7 +54,7 @@ import {
 } from '../reader/cast/CastPoolTree';
 import { BgmImportResult, BgmPoolStore } from '../reader/cast/BgmPoolStore';
 import { BgmPoolTransfer, BgmTransferSummary } from '../reader/cast/BgmPoolTransfer';
-import { BgmTrack } from '../data/BgmPoolRepository';
+import { BgmTrack } from '../data/repository/BgmPoolRepository';
 import { Strings } from '../lib/Strings';
 
 /** CreateDocument 的建议文件名（上游 `BgmPoolViewModel.EXPORT_FILE_NAME`）。 */

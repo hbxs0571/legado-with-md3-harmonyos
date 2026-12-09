@@ -16,7 +16,7 @@
  * - `update(transform)` → `get()` 取当前 → `transform` → `save(context, next)`，
  *   与上游 `atomicUpdate` 的「读—改—整份写回」顺序一致
  */
-import { LabSettings } from '../../data/LabSettingsRepository';
+import { LabSettings } from '../../data/repository/LabSettingsRepository';
 import { LabSettingsGateway } from '../../domain/gateway/LabSettingsGateway';
 import { appContext } from '../AppContext';
 import { appContainer } from '../AppContainer';

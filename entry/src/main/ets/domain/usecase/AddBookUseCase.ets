@@ -7,8 +7,8 @@
 import { Book, BookChapter, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL,
   BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../../model/Book';
 import { BookSource } from '../../model/BookSource';
-import { BookRepository } from '../../data/BookRepository';
-import { BookSourceRepository } from '../../data/BookSourceRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
+import { BookSourceRepository } from '../../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from '../../bookSource/LegadoSourceMapper';
 import { WebBookService } from '../../bookSource/WebBookService';
 import { RemoteBookDetail, RemoteChapter } from '../../bookSource/SourceModels';

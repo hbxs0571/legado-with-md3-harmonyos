@@ -24,9 +24,9 @@ import { CookieStore } from '@legado/sourceengine';
 import { RssArticle } from '../../model/RssArticle';
 import { RssReadRecord } from '../../model/RssReadRecord';
 import { RssSource } from '../../model/RssSource';
-import { RssArticleRepository } from '../../data/RssArticleRepository';
-import { RssReadRecordRepository } from '../../data/RssReadRecordRepository';
-import { RssSourceRepository } from '../../data/RssSourceRepository';
+import { RssArticleRepository } from '../../data/repository/RssArticleRepository';
+import { RssReadRecordRepository } from '../../data/repository/RssReadRecordRepository';
+import { RssSourceRepository } from '../../data/repository/RssSourceRepository';
 import { RssService } from '../../bookSource/RssService';
 import { RssSourceRules, RssSourceRulesParser } from '../../bookSource/RssSourceRules';
 import {

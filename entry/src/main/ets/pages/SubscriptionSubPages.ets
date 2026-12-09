@@ -80,7 +80,7 @@ import { ImportReplaceRuleViewModel } from '../viewmodel/ImportReplaceRuleViewMo
 import { OnLineImportViewModel, OnLineImportEffect, OnLineImportEffectKind } from '../viewmodel/OnLineImportViewModel';
 import { AssociationDetectViewModel } from '../viewmodel/AssociationDetectViewModel';
 import { AssociationRuleType } from '../viewmodel/BaseAssociationViewModel';
-import { ImportTextSource } from '../data/ImportTextSource';
+import { ImportTextSource } from '../data/model/ImportTextSource';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 

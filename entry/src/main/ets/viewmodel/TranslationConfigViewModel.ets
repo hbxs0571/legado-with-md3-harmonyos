@@ -27,7 +27,7 @@ import {
 } from '../domain/contract/TranslationConfigContract';
 import {
   defaultTranslationSettings
-} from '../data/TranslationSettingsRepository';
+} from '../data/repository/TranslationSettingsRepository';
 import { TranslationSettings } from '../domain/model/settings/TranslationSettings';
 
 export class TranslationConfigViewModel {

@@ -21,7 +21,7 @@
  */
 import {
   HomeDashboardSection as LocalHomeDashboardSection, HomeDashboardSettingsRepository
-} from '../../data/HomeDashboardSettingsRepository';
+} from '../../data/repository/HomeDashboardSettingsRepository';
 import {
   HomeDashboardSection, HomeReadingBook
 } from '../../domain/model/HomeDashboard';

@@ -17,7 +17,7 @@ import {
   ReadBookRanking,
   hourMinuteLabel,
   roundedMaxTime
-} from '../data/ReadRecordOverview';
+} from '../data/model/ReadRecordOverview';
 import { appContainer } from '../di/AppContainer';
 import {
   ReadRecordOverviewIntent,

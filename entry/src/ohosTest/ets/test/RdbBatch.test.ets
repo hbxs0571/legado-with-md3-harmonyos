@@ -2,8 +2,8 @@ import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { TxtTocRule } from '../../../main/ets/model/TxtTocRule';
 import { TxtTocRuleDao } from '../../../main/ets/data/dao/TxtTocRuleDao';
-import { TxtTocRuleRepository } from '../../../main/ets/data/TxtTocRuleRepository';
-import { RdbQuery, RdbValue } from '../../../main/ets/data/RdbQuery';
+import { TxtTocRuleRepository } from '../../../main/ets/data/repository/TxtTocRuleRepository';
+import { RdbQuery, RdbValue } from '../../../main/ets/data/repository/RdbQuery';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**

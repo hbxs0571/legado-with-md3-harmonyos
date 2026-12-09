@@ -32,7 +32,7 @@ import { UiDropdown } from '../settings/UiDropdown';
 import {
   isMainDestinationVisible, labelVisibilityLabel, LABEL_VISIBILITY_VALUES,
   mainNavigationLabel, orderedMainNavigation
-} from '../../data/MainNavigationSettings';
+} from '../../data/model/MainNavigationSettings';
 import { Strings } from '../../lib/Strings';
 
 /** 拖拽列表高度上限，对齐上游 `heightIn(max = 400.dp)`。 */

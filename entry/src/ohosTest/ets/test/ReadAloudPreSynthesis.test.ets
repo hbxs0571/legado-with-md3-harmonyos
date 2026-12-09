@@ -4,7 +4,7 @@ import type { Context } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
 import { HttpTts } from '../../../main/ets/model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP } from '../../../main/ets/model/ReadAloudVoice';
-import { ReadAloudAudioRepository } from '../../../main/ets/data/ReadAloudAudioRepository';
+import { ReadAloudAudioRepository } from '../../../main/ets/data/repository/ReadAloudAudioRepository';
 import { HttpTtsPlayer } from '../../../main/ets/readaloud/HttpTtsPlayer';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 

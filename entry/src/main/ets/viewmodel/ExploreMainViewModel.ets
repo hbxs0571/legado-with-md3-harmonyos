@@ -1,7 +1,7 @@
 import { BookSource } from '../model/BookSource';
 import { ExploreKind } from '../bookSource/ExploreKind';
 import { ExploreCoordinator } from '../bookSource/ExploreCoordinator';
-import { ExploreMainSettings, ExploreKindLoadResult, ExploreMainSourceItem } from '../data/ExploreMainSettings';
+import { ExploreMainSettings, ExploreKindLoadResult, ExploreMainSourceItem } from '../data/model/ExploreMainSettings';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import {

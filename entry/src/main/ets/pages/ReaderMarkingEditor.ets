@@ -1,9 +1,9 @@
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
-import { ReaderMarkingRepository, StyleResult } from '../data/ReaderMarkingRepository';
+import { ReaderMarkingRepository, StyleResult } from '../data/repository/ReaderMarkingRepository';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
-import { ReaderHighlightRuleRepository } from '../data/ReaderHighlightRuleRepository';
-import { configNamesOf } from '../data/ReaderHighlightRuleEngine';
+import { ReaderHighlightRuleRepository } from '../data/repository/ReaderHighlightRuleRepository';
+import { configNamesOf } from '../data/model/ReaderHighlightRuleEngine';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';

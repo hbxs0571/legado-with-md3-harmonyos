@@ -34,7 +34,7 @@
  * `clear`；朗读会话取用前先 `current()`，拿到 `undefined` 就按上游同款文案抛
  * 「朗读分页环境未就绪」。
  */
-import { LocalSemanticDocument } from '../data/LocalTextSemantics';
+import { LocalSemanticDocument } from '../data/model/LocalTextSemantics';
 import { LocalReaderPage } from '../pages/LocalReaderPaginator';
 import { ReaderChapterPaginationSnapshot } from './ReaderChapterPaginationSnapshot';
 

@@ -61,7 +61,7 @@ import {
   sourceLoginSheetLoginHeader
 } from '../domain/contract/SourceLoginContract';
 import { ResolvedLoginSource, SourceLoginSourceResolver } from '../bookSource/SourceLoginSourceResolver';
-import { CacheManager } from '../data/CacheManager';
+import { CacheManager } from '../data/repository/CacheManager';
 import { HttpTtsLoginStore } from '../readaloud/HttpTtsLoginStore';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';

@@ -14,7 +14,7 @@
  * 这个差异只影响「多个模块的块高度互相穿插」这一视觉效果，
  * 模块内的布局与上游逐项一致。
  */
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/repository/CoverSettingsRepository';
 import { AppGlyph } from '../AppGlyph';
 import { BODY_SMALL, LABEL_MEDIUM, LABEL_SMALL_EMPHASIZED, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { LoadMoreFooter } from '../booksource/LoadMoreFooter';
@@ -26,7 +26,7 @@ import {
   HomepageRankingSourceUi,
   ModuleLoadState,
   homepageConfigInt
-} from '../../data/HomepageContract';
+} from '../../data/model/HomepageContract';
 import { ExploreKind } from '../../bookSource/ExploreKind';
 import {
   HomepageBannerModule,

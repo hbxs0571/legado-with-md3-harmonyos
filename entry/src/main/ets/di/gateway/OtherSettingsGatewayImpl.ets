@@ -19,7 +19,7 @@
  */
 import {
   copyOtherSettings, OtherSettings as LocalOtherSettings, OtherSettingsRepository
-} from '../../data/OtherSettingsRepository';
+} from '../../data/repository/OtherSettingsRepository';
 import { OtherSettings as DomainOtherSettings } from '../../domain/model/settings/OtherSettings';
 import { OtherSettingsGateway } from '../../domain/gateway/OtherSettingsGateway';
 import { appContext } from '../AppContext';

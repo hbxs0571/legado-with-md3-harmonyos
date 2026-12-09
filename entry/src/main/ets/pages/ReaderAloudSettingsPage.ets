@@ -12,7 +12,7 @@
  */
 import { glassColor, AloudSliderSetting } from '../components/ReadAloudGlassWidgets';
 import { ConfigGlassRow, ConfigGlassSwitch } from '../components/ReadAloudGlassRows';
-import { resolveGlassBlurRadius } from '../data/GlassColor';
+import { resolveGlassBlurRadius } from '../data/model/GlassColor';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { Strings } from '../lib/Strings';

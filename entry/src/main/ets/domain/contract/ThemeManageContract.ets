@@ -29,7 +29,7 @@
  *      所以这三个 Effect 在本地没有对应动作可发 —— 容器直接调仓储。
  *      这是**能力位置不同**，不是功能缺失。
  */
-import { SavedThemeEntry, ThemePackageSource } from '../../data/ThemePackageRepository';
+import { SavedThemeEntry, ThemePackageSource } from '../../data/repository/ThemePackageRepository';
 
 /**
  * 上游 `:166-172 ThemeManageUiState`（5 字段）。

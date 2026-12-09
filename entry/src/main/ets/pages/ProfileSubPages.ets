@@ -7,9 +7,9 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { SourceHttp } from '../bookSource/SourceHttp';
 import { AppLog } from '../lib/AppLog';
-import { ImportTextSource } from '../data/ImportTextSource';
-import { BookSourceImporter } from '../data/BookSourceImporter';
-import { BookSourceImportKeep } from '../data/BookSourceRepository';
+import { ImportTextSource } from '../data/model/ImportTextSource';
+import { BookSourceImporter } from '../data/repository/BookSourceImporter';
+import { BookSourceImportKeep } from '../data/repository/BookSourceRepository';
 import { DictRule } from '../model/DictRule';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { ReadRecordHeatmap } from '../components/ReadRecordHeatmap';
@@ -28,11 +28,11 @@ import { Book, BookChapter } from '../model/Book';
 import { ProfileRoute } from '../model/ProfileRoute';
 import { BookGroup } from '../model/BookGroup';
 import { BookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { BookGroupRepository } from '../data/BookGroupRepository';
-import { PrivateAccessRepository, isPrivateBook } from '../data/PrivateAccessRepository';
-import { BookCacheStat, CacheStatsRepository, cacheHasActiveDownload, cacheHasDownloadTask, cacheIsDownloading } from '../data/CacheStatsRepository';
-import { chapterStatusText, resolveChapterCacheStatusKey } from '../data/ChapterCacheStatus';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookGroupRepository } from '../data/repository/BookGroupRepository';
+import { PrivateAccessRepository, isPrivateBook } from '../data/repository/PrivateAccessRepository';
+import { BookCacheStat, CacheStatsRepository, cacheHasActiveDownload, cacheHasDownloadTask, cacheIsDownloading } from '../data/repository/CacheStatsRepository';
+import { chapterStatusText, resolveChapterCacheStatusKey } from '../data/model/ChapterCacheStatus';
 // 第十一表 A-1/A-2/A-5/A-7/A-8/A-9：把上游 ViewModel 的三层结构（单 UiState / 单 Intent 入口 / 单 Effect 出口）
 // 与两个常量原样搬过来。`BookCacheChapterItem` 与上面 `ChapterCacheStatus` 里的同名接口字段不同
 // （契约版 `downloadProgress: number = -1` 表示上游 `Float?` 的 null），用别名避免冲突。
@@ -48,18 +48,18 @@ import {
   buildCacheDownloadSummary,
   CACHE_DOWNLOAD_BATCH_SIZE,
   CACHE_STATUS_REFRESH_INTERVAL_MS
-} from '../data/CacheManageContract';
-import { BookRepository } from '../data/BookRepository';
+} from '../data/model/CacheManageContract';
+import { BookRepository } from '../data/repository/BookRepository';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
-import { LocalBookRestorePlanner } from '../data/LocalBookRestorePlanner';
+import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
 import { ReplaceRule, replaceRuleRowKey } from '../model/ReplaceRule';
-import { ReplaceRulePreviewLine, ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
-import { CrashLogFile, CrashLogRepository } from '../data/CrashLogRepository';
-import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { ReplaceRulePreviewLine, ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
+import { CrashLogFile, CrashLogRepository } from '../data/repository/CrashLogRepository';
+import { OtherSettingsRepository } from '../data/repository/OtherSettingsRepository';
 import { ReadRecordDetail, ReadRecordSession, ReadRecordSummary, ReadTimeRecord } from '../model/ReadRecord';
-import { ReadRecordRepository } from '../data/ReadRecordRepository';
+import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
 import { TxtTocRule } from '../model/TxtTocRule';
-import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
+import { TxtTocRuleRepository } from '../data/repository/TxtTocRuleRepository';
 import { util } from '@kit.ArkTS';
 import {
   BaseImportUiState,
@@ -191,7 +191,7 @@ import {
   aboutIntentDismissSheet, aboutIntentOpenUrl, aboutIntentReadCrashFile, aboutIntentSaveLog,
   aboutIntentShowCrashLogs, aboutIntentShowMdFile, aboutIntentStartDownload, emptyAboutUiState
 } from '../domain/contract/AboutContract';
-import { AppUpdateRepository } from '../data/AppUpdateRepository';
+import { AppUpdateRepository } from '../data/repository/AppUpdateRepository';
 import { Strings } from '../lib/Strings';
 import { EffectScope } from '../lib/Effect';
 

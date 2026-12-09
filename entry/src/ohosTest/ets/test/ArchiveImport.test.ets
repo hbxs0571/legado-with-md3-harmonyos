@@ -2,7 +2,7 @@ import { describe, expect, it } from '@ohos/hypium';
 import abilityDelegatorRegistry from '@ohos.app.ability.abilityDelegatorRegistry';
 import type { Context } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
-import { ArchiveImporter } from '../../../main/ets/data/ArchiveImporter';
+import { ArchiveImporter } from '../../../main/ets/data/repository/ArchiveImporter';
 import { ARCHIVE_SAMPLES } from './ArchiveTestSamples';
 
 /**

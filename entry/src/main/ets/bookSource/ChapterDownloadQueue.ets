@@ -16,7 +16,7 @@
 // 停止早于开抓时以 allowCache=false 调用，provider 会跳过第 ③ 步写盘。
 
 import { Book, BookChapter } from '../model/Book';
-import { ImageSaveProgress, OnlineBookProvider } from '../data/OnlineBookProvider';
+import { ImageSaveProgress, OnlineBookProvider } from '../data/model/OnlineBookProvider';
 import { EventBus } from '../help/event/EventBusChannel';
 import { UP_DOWNLOAD, UP_DOWNLOAD_STATE } from '../constant/EventBus';
 

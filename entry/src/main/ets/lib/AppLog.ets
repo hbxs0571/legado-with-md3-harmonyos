@@ -12,7 +12,7 @@
  *
  * 另补 `putDebug`（上游 AppLog.kt:66-70）：受「记录日志」开关门控，供调试类日志使用。
  */
-import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { OtherSettingsRepository } from '../data/repository/OtherSettingsRepository';
 import { appContainer } from '../di/AppContainer';
 
 /** 一条日志。字段与上游 Triple<Long, String, Throwable?> 一一对应。 */

@@ -26,9 +26,9 @@ import {
   sortRemoteBooks
 } from '../model/RemoteBook';
 import { Server } from '../model/Server';
-import { RemoteBookDav, RemoteBookRepository } from '../data/RemoteBookRepository';
-import { ServerRepository } from '../data/ServerRepository';
-import { OtherSettingsRepository, OtherSettings, copyOtherSettings } from '../data/OtherSettingsRepository';
+import { RemoteBookDav, RemoteBookRepository } from '../data/repository/RemoteBookRepository';
+import { ServerRepository } from '../data/repository/ServerRepository';
+import { OtherSettingsRepository, OtherSettings, copyOtherSettings } from '../data/repository/OtherSettingsRepository';
 import { DEFAULT_WEBDAV_ID } from '../lib/WebDavConfig';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';

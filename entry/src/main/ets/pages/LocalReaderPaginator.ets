@@ -1,4 +1,4 @@
-import { LocalSemanticDocument, LocalSemanticParagraph, LocalSemanticPart } from '../data/LocalTextSemantics';
+import { LocalSemanticDocument, LocalSemanticParagraph, LocalSemanticPart } from '../data/model/LocalTextSemantics';
 import { SemanticInlineStyle, SemanticParagraphDecoration } from '../lib/HtmlStyledText';
 import { CastLineLayout, CastLinePiece, LocalReaderCastLayout } from '../reader/cast/CastLineLayout';
 import {

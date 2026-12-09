@@ -1,12 +1,12 @@
 import { Book, bookCoverMark } from '../model/Book';
-import { BookRepository } from '../data/BookRepository';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { buildCoverTextLayout } from './CoverTextLayout';
 import { AppGlyph } from './AppGlyph';
-import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../data/CoverAlbumRepository';
-import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
+import { BUILTIN_DEFAULT_COVER, CoverAlbumRepository } from '../data/repository/CoverAlbumRepository';
+import { ImageSeedColorExtractor } from '../data/model/ImageSeedColorExtractor';
 import { NetworkProbe } from '../lib/NetworkProbe';
-import { COVER_CACHE_VERSION_KEY, CoverCacheService } from '../data/CoverCacheService';
+import { COVER_CACHE_VERSION_KEY, CoverCacheService } from '../data/repository/CoverCacheService';
 import { LABEL_SMALL } from './typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 

@@ -4,28 +4,28 @@ import { Book, BookChapter, bookHasType, BOOK_TYPE_IMAGE } from '../model/Book';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking, ReaderMarkingEffect } from '../model/ReaderMarking';
 import { ReaderHighlightRule, ReaderHighlightRange } from '../model/ReaderHighlightRule';
-import { ReaderHighlightRuleEngine } from '../data/ReaderHighlightRuleEngine';
-import { ReaderHighlightRuleRepository } from '../data/ReaderHighlightRuleRepository';
-import { ReaderHaptics } from '../data/ReaderHaptics';
+import { ReaderHighlightRuleEngine } from '../data/model/ReaderHighlightRuleEngine';
+import { ReaderHighlightRuleRepository } from '../data/repository/ReaderHighlightRuleRepository';
+import { ReaderHaptics } from '../data/model/ReaderHaptics';
 import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
 import { ReplaceRule } from '../model/ReplaceRule';
-import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
-import { BookRepository } from '../data/BookRepository';
-import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
+import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { CacheSettingsRepository } from '../data/repository/CacheSettingsRepository';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
-import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
+import { BookContentProcessRepository } from '../data/repository/BookContentProcessRepository';
 // 批5（:127）：快速标记面板要复用「上次样式」的解析（encodeStyle/decodeStyle 同一份口径）
-import { ReaderMarkingRepository } from '../data/ReaderMarkingRepository';
+import { ReaderMarkingRepository } from '../data/repository/ReaderMarkingRepository';
 import { BookContentProcess } from '../model/BookContentProcess';
 // 批5（:123）：标记渲染前的锚点重定位复用内容处理引擎的 findTargetRange
-import { BookContentProcessEngine } from '../data/BookContentProcessEngine';
-import { ReaderFontRepository } from '../data/ReaderFontRepository';
-import { LocalSemanticDocument, LocalTextSemantics } from '../data/LocalTextSemantics';
+import { BookContentProcessEngine } from '../data/model/BookContentProcessEngine';
+import { ReaderFontRepository } from '../data/repository/ReaderFontRepository';
+import { LocalSemanticDocument, LocalTextSemantics } from '../data/model/LocalTextSemantics';
 // 批 11：EPUB 行内样式区间类型（sidecar 反序列化结果）
-import { EpubInlineStyleRange } from '../data/EpubRepository';
-import { ReaderTitleSegment, segmentReaderTitle } from '../data/ReaderTitleSegmentation';
-import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSelectionMenuConfig } from '../data/ReaderSelectionMenu';
-import { readerColumnCount } from '../data/ReaderColumnMode';
+import { EpubInlineStyleRange } from '../data/repository/EpubRepository';
+import { ReaderTitleSegment, segmentReaderTitle } from '../data/model/ReaderTitleSegmentation';
+import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSelectionMenuConfig } from '../data/model/ReaderSelectionMenu';
+import { readerColumnCount } from '../data/model/ReaderColumnMode';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { ReadAloudMorphStore, ANY_ANCHOR_KIND } from '../readaloud/ReadAloudMorphState';
 import { UiSwitchControl } from '../components/UiSwitchControl';
@@ -38,7 +38,7 @@ import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import {
   ReaderAudioDownloadSheet, AudioDownloadRow, EMPTY_AUDIO_DOWNLOAD_PROGRESS
 } from '../components/ReaderAudioDownloadSheet';
-import { ReadAloudAudioRepository, ReadAloudAudioProgress } from '../data/ReadAloudAudioRepository';
+import { ReadAloudAudioRepository, ReadAloudAudioProgress } from '../data/repository/ReadAloudAudioRepository';
 import { AudioDownloadService } from '../readaloud/AudioDownloadService';
 import { ProgressiveBackdrop } from '../components/ProgressiveBackdrop';
 // 批5（:127）：划词「划线/笔记」改成贴选区的行内快速标记面板
@@ -74,7 +74,7 @@ import { SelectionSpeaker } from '../readaloud/SelectionSpeaker';
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
   DEFAULT_READ_ALOUD_SETTINGS, copyReadAloudSettings
-} from '../data/ReadAloudSettingsRepository';
+} from '../data/repository/ReadAloudSettingsRepository';
 import { ReaderTextLayoutStyle } from '../reader/ReaderTextLayoutEngine';
 import { ReaderChapterPageCache } from '../reader/ReaderChapterPageCache';
 // 朗读会话要用阅读页的排版结果（上游 `ReadAloudBookSession.syncReaderInput()` 读
@@ -97,12 +97,12 @@ import {
   CastCapsuleStyleStore, CAST_STYLE_BGM, CAST_STYLE_PLACEHOLDER, CAST_STYLE_ROLE
 } from '../reader/cast/CastCapsuleStyleStore';
 import { CastCapsuleGeometry } from '../reader/cast/CastCapsuleGeometry';
-import { parseCastBubbleRule } from '../data/CastBubbleRuleParser';
-import { ruleMatchesConfig } from '../data/ReaderHighlightRuleEngine';
+import { parseCastBubbleRule } from '../data/model/CastBubbleRuleParser';
+import { ruleMatchesConfig } from '../data/model/ReaderHighlightRuleEngine';
 import {
   BgmSceneRepository, CastCharacterRepository, ChapterRoleAssignmentRepository
-} from '../data/CastRepository';
-import { BookKnowledgeRepository } from '../data/BookKnowledgeRepository';
+} from '../data/repository/CastRepository';
+import { BookKnowledgeRepository } from '../data/repository/BookKnowledgeRepository';
 // 页身份与跨章页表定位的纯函数（页层批次 3 建、批次 4 补全）。
 import {
   ReaderChapterPagePosition, canTurnNext, canTurnPrevious, chapterPosition,
@@ -146,10 +146,10 @@ import {
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
   ReaderInfoSettings, DEFAULT_READER_INFO_SETTINGS, ReaderPaddingSettings, DEFAULT_READER_PADDING_SETTINGS,
   ReaderSettingsRepository
-} from '../data/ReaderSettingsRepository';
+} from '../data/repository/ReaderSettingsRepository';
 import {
   ReaderMoreActionConfig, READER_MORE_ACTION_DEFAULTS
-} from '../data/ReaderMoreActionsRepository';
+} from '../data/repository/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 // F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
@@ -169,9 +169,9 @@ import {
   buildAiRewriteSourceContentHash, buildAiRewriteReferenceContext, loadAiRewritePresets,
   aiErrorMessage, AiReferenceChapter
 } from '../ai/ReadAiTextSupport';
-import { AiRepository } from '../data/AiRepository';
+import { AiRepository } from '../data/repository/AiRepository';
 import { AI_TASK_REWRITE_TEXT } from '../model/AiGeneration';
-import { md5Hex32 } from '../data/BackupCrypto';
+import { md5Hex32 } from '../data/security/BackupCrypto';
 import { AiArtifact, AiPromptPreset } from '../model/AiAssistant';
 import {
   CONTENT_PROCESS_KIND_AI_CLEAN, CONTENT_PROCESS_KIND_AI_REWRITE,

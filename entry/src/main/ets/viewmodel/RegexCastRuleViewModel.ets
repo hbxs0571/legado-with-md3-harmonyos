@@ -38,7 +38,7 @@ import {
   RegexCastRule,
   copyRegexCastRule,
   regexCastRule
-} from '../data/RegexCastRepository';
+} from '../data/repository/RegexCastRepository';
 import { CastGroupRow, CastPoolRow } from '../reader/cast/CastPoolModels';
 import {
   PoolSavePlan,

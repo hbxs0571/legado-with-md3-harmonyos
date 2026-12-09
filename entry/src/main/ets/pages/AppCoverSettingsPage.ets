@@ -9,7 +9,7 @@ import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader
 import { AppGlyph } from '../components/AppGlyph';
 import {
   CoverSettings, DEFAULT_COVER_SETTINGS, androidIntToCoverColor, coverColorToAndroidInt
-} from '../data/CoverSettingsRepository';
+} from '../data/repository/CoverSettingsRepository';
 import { CoverAlbumImageUi, CoverAlbumItemUi } from '../domain/contract/CoverAlbumContract';
 import {
   CoverColorField, CoverConfigEffect, CoverConfigIntent, CoverConfigUiState,

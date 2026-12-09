@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
-import { ChapterSpeechRepository } from '../../../main/ets/data/ChapterSpeechRepository';
+import { ChapterSpeechRepository } from '../../../main/ets/data/repository/ChapterSpeechRepository';
 import {
   ChapterSpeechAnalysis,
   ChapterSpeechSegment,

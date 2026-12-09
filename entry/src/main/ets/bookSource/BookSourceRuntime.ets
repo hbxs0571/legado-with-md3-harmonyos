@@ -1,7 +1,7 @@
 // 单源执行链门面（P2）：对 UI 暴露 searchOne / detail / toc / content 四个静态方法。
 // 从仓储按书源 URL 读一条 → LegadoSourceMapper 投影成引擎 BookSource → 交 WebBookService。
 import { BookSource, BookSourceScriptRunner } from '@legado/sourceengine';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { AppLog } from '../lib/AppLog';
 import { Book, BookChapter } from '../model/Book';
 import { LegadoSourceMapper } from './LegadoSourceMapper';

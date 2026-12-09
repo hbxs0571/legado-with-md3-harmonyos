@@ -14,7 +14,7 @@
  */
 
 import { Context } from '@kit.AbilityKit';
-import { AiToolRepository } from '../../data/AiToolRepository';
+import { AiToolRepository } from '../../data/repository/AiToolRepository';
 import { AiGenerateRequest, AiMessage, AiStreamEvent, AiToolCallRef, AiToolContext,
   AiToolDefinitionRef, AI_ROLE_ASSISTANT, AI_ROLE_SYSTEM, AI_ROLE_TOOL, AI_STREAM_CONTENT,
   AI_STREAM_REASONING, AI_STREAM_TOOL_CALL_DELTA } from '../../model/AiGeneration';

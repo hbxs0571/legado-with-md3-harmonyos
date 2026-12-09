@@ -12,7 +12,7 @@
 import { BookSourceScriptRunner } from '@legado/sourceengine';
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
-import { md5Hex32 } from '../data/BackupCrypto';
+import { md5Hex32 } from '../data/security/BackupCrypto';
 import { AppLog } from '../lib/AppLog';
 import { RssSourceRules, RssSourceRulesParser } from './RssSourceRules';
 

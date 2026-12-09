@@ -22,17 +22,17 @@ import {
   ThemeSnapshot,
   ThemeSettingsRepository,
   parseCustomThemeSnapshot
-} from '../../data/ThemeSettingsRepository';
+} from '../../data/repository/ThemeSettingsRepository';
 import {
   CustomThemeColorSet,
   CustomThemeSnapshot,
   defaultCustomThemeSnapshot
-} from '../../data/CustomThemeColors';
-import { androidIntToCoverColor, coverColorToAndroidInt } from '../../data/CoverSettingsRepository';
-import { ReaderSettingsRepository } from '../../data/ReaderSettingsRepository';
-import { BookshelfLayoutRepository } from '../../data/BookshelfLayoutRepository';
-import { ThemeRefactorTipStore } from '../../data/ThemeRefactorTipStore';
-import { THEME_PALETTE_MAX, THEME_PALETTE_MIN } from '../../data/ThemePalette';
+} from '../../data/model/CustomThemeColors';
+import { androidIntToCoverColor, coverColorToAndroidInt } from '../../data/repository/CoverSettingsRepository';
+import { ReaderSettingsRepository } from '../../data/repository/ReaderSettingsRepository';
+import { BookshelfLayoutRepository } from '../../data/repository/BookshelfLayoutRepository';
+import { ThemeRefactorTipStore } from '../../data/repository/ThemeRefactorTipStore';
+import { THEME_PALETTE_MAX, THEME_PALETTE_MIN } from '../../data/model/ThemePalette';
 import { appContext } from '../AppContext';
 import { appContainer } from '../AppContainer';
 

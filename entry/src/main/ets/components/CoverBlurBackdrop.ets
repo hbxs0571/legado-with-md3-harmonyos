@@ -11,7 +11,7 @@
 // 消费方（上游）：`ui/widget/components/player/PlayerBackground.kt:34`（Blur 档，blur 48）
 // 与 `:45`（FlowingLight 档且设备支持运行时着色器时，blur 64）。
 
-import { lerpHexColor, withAlphaHex } from '../data/ColorLerp';
+import { lerpHexColor, withAlphaHex } from '../data/model/ColorLerp';
 
 @Component
 export struct CoverBlurBackdrop {

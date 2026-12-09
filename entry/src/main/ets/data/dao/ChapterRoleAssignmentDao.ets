@@ -7,12 +7,12 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { CastLastSeen } from '../CastRepository';
-import { CastRef } from '../CastRepository';
-import { ChapterRoleAssignment } from '../CastRepository';
-import { CharacterAssignmentCount } from '../CastRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { CastLastSeen } from '../repository/CastRepository';
+import { CastRef } from '../repository/CastRepository';
+import { ChapterRoleAssignment } from '../repository/CastRepository';
+import { CharacterAssignmentCount } from '../repository/CastRepository';
 
 export class ChapterRoleAssignmentDao {
   /**

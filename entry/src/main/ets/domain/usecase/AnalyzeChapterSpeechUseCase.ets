@@ -21,7 +21,7 @@ import {
   speechRoleRequiresSpeakerResolution
 } from '../../model/readaloud/ReadAloudSpeechModels';
 import { chapterContentHash, speechAnalysisId, speechSegmentId } from '../../model/readaloud/SpeechIdentity';
-import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
+import { ChapterSpeechRepository } from '../../data/repository/ChapterSpeechRepository';
 import { RuleBasedSpeechSegmenter } from '../../reader/speech/RuleBasedSpeechSegmenter';
 import { SpeechSegmentDraft } from '../../model/readaloud/ReadAloudSpeechModels';
 import { appContainer } from '../../di/AppContainer';

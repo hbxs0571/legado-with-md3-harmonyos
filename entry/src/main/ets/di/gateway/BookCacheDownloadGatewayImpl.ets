@@ -29,7 +29,7 @@
  */
 import { Book } from '../../model/Book';
 import { BookChapter } from '../../model/Book';
-import { BookRepository } from '../../data/BookRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
 import { appContainer } from '../AppContainer';
 import { appContext } from '../AppContext';
 import { ChapterDownloadQueue } from '../../bookSource/ChapterDownloadQueue';

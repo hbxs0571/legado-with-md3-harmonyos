@@ -4,7 +4,7 @@
 // 自定义 {kind,message,elapsedMs,timestamp} 条目推给事件总线，调试页订阅显示。
 // 目标 key 协议对齐上游 Debug.startDebug：Search 原文 / Explore 发现:: / Info 绝对URL / Toc ++ / Content --。
 import { BookSource } from '@legado/sourceengine';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { RemoteChapter, SearchBookItem } from './SourceModels';

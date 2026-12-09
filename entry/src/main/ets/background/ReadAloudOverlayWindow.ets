@@ -31,7 +31,7 @@
  */
 import { AppVisibility } from '../lib/AppVisibility';
 import { AppLog } from '../lib/AppLog';
-import { ReadAloudSettingsSnapshot } from '../data/ReadAloudSettingsRepository';
+import { ReadAloudSettingsSnapshot } from '../data/repository/ReadAloudSettingsRepository';
 import { PlaybackCapsuleState } from '../domain/model/PlaybackCapsuleState';
 import { PlaybackCapsuleSource } from '../domain/model/PlaybackCapsuleState';
 import { capsulePresentationOffsetX, capsuleWindowY } from '../readaloud/CapsulePosition';

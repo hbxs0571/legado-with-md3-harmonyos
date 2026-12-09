@@ -24,7 +24,7 @@
 import { BookSource as EngineBookSource } from '@legado/sourceengine';
 import { Context } from '@kit.AbilityKit';
 import { BookSource as LocalBookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { AppLog } from '../lib/AppLog';
 import { BookSourceCheckMarking } from './BookSourceCheckMarking';
 import { LegadoSourceMapper } from './LegadoSourceMapper';

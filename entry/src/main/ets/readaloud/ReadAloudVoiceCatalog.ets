@@ -13,7 +13,7 @@
 import {
   ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP, READ_ALOUD_VOICE_ENGINE_SYSTEM
 } from '../model/ReadAloudVoice';
-import { ReadAloudEngineSelection } from '../data/ReadAloudEngineSelectionRepository';
+import { ReadAloudEngineSelection } from '../data/repository/ReadAloudEngineSelectionRepository';
 
 /** 上游 `ReadAloudVoiceItemUi`（`ReadAloudPlayerContract.kt:56-66`）。 */
 export interface ReadAloudVoiceItemUi {

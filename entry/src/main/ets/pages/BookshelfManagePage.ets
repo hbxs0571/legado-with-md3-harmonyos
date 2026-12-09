@@ -12,10 +12,10 @@ import {
 } from '../domain/contract/GroupEditorContract';
 import { Book } from '../model/Book';
 import { BookGroup, BookGroupDraft } from '../model/BookGroup';
-import { BookRepository } from '../data/BookRepository';
-import { BookGroupRepository } from '../data/BookGroupRepository';
-import { LocalBookRestorePlanner } from '../data/LocalBookRestorePlanner';
-import { BookExporter, ExportTarget } from '../data/BookExporter';
+import { BookRepository } from '../data/repository/BookRepository';
+import { BookGroupRepository } from '../data/repository/BookGroupRepository';
+import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
+import { BookExporter, ExportTarget } from '../data/repository/BookExporter';
 // 第十表 F-12：导出的后台长时任务，对齐上游 `ExportBookService` 前台 Service。
 import { ExportBookService } from '../background/ExportBookService';
 import {
@@ -25,17 +25,17 @@ import {
   EXPORT_TYPES,
   defaultBookExportSettings,
   episodeExportFileNameOf
-} from '../data/BookExportSettings';
+} from '../data/repository/BookExportSettings';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppLogSheet } from '../components/AppLogSheet';
 import { ChapterDownloadQueue, DownloadState } from '../bookSource/ChapterDownloadQueue';
 import { fileIo, fileShare, picker } from '@kit.CoreFileKit';
 import { Context } from '@kit.AbilityKit';
 import { BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookSource } from '../model/BookSource';
-import { realAuthorOf } from '../data/BookExportSettings';
-import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { realAuthorOf } from '../data/repository/BookExportSettings';
+import { OtherSettingsRepository } from '../data/repository/OtherSettingsRepository';
 import {
   BookshelfManageUiState,
   ManageEffect,
@@ -48,7 +48,7 @@ import {
   MANAGE_COMMON_CHARSETS,
   MANAGE_EXPORT_TYPES,
   manageIntent
-} from '../data/BookshelfManageState';
+} from '../data/model/BookshelfManageState';
 import { appContainer } from '../di/AppContainer';
 import { EffectScope } from '../lib/Effect';
 import { Strings } from '../lib/Strings';

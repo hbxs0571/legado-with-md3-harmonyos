@@ -1,5 +1,5 @@
 import { CastGroupRow, CastPoolRow } from './CastPoolModels';
-import { GroupSlot, PoolSlot } from '../../data/VoicePoolRepository';
+import { GroupSlot, PoolSlot } from '../../data/repository/VoicePoolRepository';
 
 /**
  * 「分组树 + 池」列表的纯逻辑：拉平、拖动落点归属、松手回写的整表计划。

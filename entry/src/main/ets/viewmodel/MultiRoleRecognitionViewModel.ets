@@ -12,7 +12,7 @@
  *
  * 读写仍然收口在 `CastSyntaxStore`（UI 不碰 preferences），与上游同一道护栏。
  */
-import { CastSyntaxConfig, CastSyntaxStore, CastSyntaxValidationError, defaultCastSyntaxConfig, withCastSymbol } from '../data/CastSyntaxStore';
+import { CastSyntaxConfig, CastSyntaxStore, CastSyntaxValidationError, defaultCastSyntaxConfig, withCastSymbol } from '../data/repository/CastSyntaxStore';
 import {
   CastSymbolField,
   MultiRoleRecognitionEffect,

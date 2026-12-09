@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { BookVoiceBinding } from '../../../main/ets/data/CastRepository';
+import { BookVoiceBinding } from '../../../main/ets/data/repository/CastRepository';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP,
   READ_ALOUD_VOICE_ENGINE_SYSTEM } from '../../../main/ets/model/ReadAloudVoice';
 import { CharacterPerformanceProfile } from '../../../main/ets/model/readaloud/ReadAloudSpeechModels';

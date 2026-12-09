@@ -1,10 +1,10 @@
 import { Context } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { BgmSceneMark, BgmSceneRepository } from '../../data/CastRepository';
+import { BgmSceneMark, BgmSceneRepository } from '../../data/repository/CastRepository';
 import { BgmPoolStore } from './BgmPoolStore';
-import { BgmTrack } from '../../data/BgmPoolRepository';
+import { BgmTrack } from '../../data/repository/BgmPoolRepository';
 import { Book } from '../../model/Book';
-import { BookRepository } from '../../data/BookRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
 import { appContainer } from '../../di/AppContainer';
 
 /**

@@ -43,7 +43,7 @@
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { util } from '@kit.ArkTS';
 import { AppLog } from '../lib/AppLog';
-import { DownloadCacheSettingsRepository } from '../data/DownloadCacheSettingsRepository';
+import { DownloadCacheSettingsRepository } from '../data/repository/DownloadCacheSettingsRepository';
 
 /** 连接超时，对齐上游 `HttpHelper.kt:78 connectTimeout(15, TimeUnit.SECONDS)`。 */
 export const HTTP_CONNECT_TIMEOUT_MS: number = 15000;

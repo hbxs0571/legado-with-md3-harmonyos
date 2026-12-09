@@ -14,8 +14,8 @@
 import { Context } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
 import { TxtTocRule } from '../model/TxtTocRule';
-import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/ImportTextSource';
+import { TxtTocRuleRepository } from '../data/repository/TxtTocRuleRepository';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/model/ImportTextSource';
 import {
   ImportCandidate,
   ImportRulesEffect,

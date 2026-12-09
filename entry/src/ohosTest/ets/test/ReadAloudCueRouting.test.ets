@@ -5,9 +5,9 @@ import { relationalStore } from '@kit.ArkData';
 import { HttpTts } from '../../../main/ets/model/HttpTts';
 import { CloudTtsEngine } from '../../../main/ets/model/CloudTtsModels';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP } from '../../../main/ets/model/ReadAloudVoice';
-import { BookVoiceBinding } from '../../../main/ets/data/CastRepository';
-import { BINDING_SUBJECT_CHARACTER } from '../../../main/ets/data/CastRepository';
-import { RdbQuery } from '../../../main/ets/data/RdbQuery';
+import { BookVoiceBinding } from '../../../main/ets/data/repository/CastRepository';
+import { BINDING_SUBJECT_CHARACTER } from '../../../main/ets/data/repository/CastRepository';
+import { RdbQuery } from '../../../main/ets/data/repository/RdbQuery';
 import { buildCueQueue, CueEngineCatalog, indexHttpSources, indexCloudEngines,
   defaultRouteOf, routeCueVoice, CUE_SUPPORTED_ALL_ENGINES } from '../../../main/ets/readaloud/ReadAloudCueRouter';
 import { ReadAloudPlaybackQueue } from '../../../main/ets/model/readaloud/ReadAloudPlaybackQueue';

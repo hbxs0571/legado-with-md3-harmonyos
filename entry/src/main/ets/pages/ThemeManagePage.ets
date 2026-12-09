@@ -7,10 +7,10 @@ import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { SmallPlainIconButton } from '../components/booksource/SelectionItemCard';
 import {
   ThemeConfigPatch, ThemePackageSource, colorFromArgbInt
-} from '../data/ThemePackageRepository';
+} from '../data/repository/ThemePackageRepository';
 import { BODY_LARGE, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
-import { SavedThemeEntry } from '../data/ThemePackageRepository';
+import { SavedThemeEntry } from '../data/repository/ThemePackageRepository';
 import {
   ThemeManageEffect, ThemeManageIntent, ThemeManageUiState, emptyThemeManageUiState,
   themeManageFilteredThemes, themeManageIntentApplySavedTheme, themeManageIntentDeleteSavedTheme,

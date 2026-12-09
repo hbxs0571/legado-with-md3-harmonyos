@@ -6,7 +6,7 @@ import {
   VoicePoolGroup,
   VoicePoolMember,
   VoicePoolRepository
-} from '../../data/VoicePoolRepository';
+} from '../../data/repository/VoicePoolRepository';
 import {
   CastGroupRow,
   CastMemberRow,
@@ -17,18 +17,18 @@ import {
   castPoolRow,
   poolUsable
 } from './CastPoolModels';
-import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
+import { ReadAloudVoiceRepository } from '../../data/repository/ReadAloudVoiceRepository';
 import {
   READ_ALOUD_VOICE_ENGINE_CLOUD,
   READ_ALOUD_VOICE_ENGINE_HTTP,
   READ_ALOUD_VOICE_ENGINE_SYSTEM,
   ReadAloudVoice
 } from '../../model/ReadAloudVoice';
-import { CloudTtsEngineRepository } from '../../data/CloudTtsEngineRepository';
-import { HttpTtsRepository } from '../../data/HttpTtsRepository';
-import { BookRepository } from '../../data/BookRepository';
+import { CloudTtsEngineRepository } from '../../data/repository/CloudTtsEngineRepository';
+import { HttpTtsRepository } from '../../data/repository/HttpTtsRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
 import { Book } from '../../model/Book';
-import { CastCharacterRepository, ChapterRoleAssignmentRepository } from '../../data/CastRepository';
+import { CastCharacterRepository, ChapterRoleAssignmentRepository } from '../../data/repository/CastRepository';
 import { appContainer } from '../../di/AppContainer';
 
 /**

@@ -5,7 +5,7 @@
  * （本地无 Flow，一次性取全量）、`suspend fun` → `Promise`、可空 → `| undefined`。
  */
 
-import { BookVoiceBinding } from '../../data/CastRepository';
+import { BookVoiceBinding } from '../../data/repository/CastRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 
 export interface ReadAloudVoiceGateway {

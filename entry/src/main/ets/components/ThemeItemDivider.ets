@@ -1,4 +1,4 @@
-import { DIVIDER_COLOR_FALLBACK } from '../data/ThemeCardStyle';
+import { DIVIDER_COLOR_FALLBACK } from '../data/model/ThemeCardStyle';
 
 /**
  * 设置条目之间的分隔线。

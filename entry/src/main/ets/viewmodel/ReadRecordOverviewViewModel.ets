@@ -29,11 +29,11 @@ import {
   ReadBookRanking,
   computeReadRecordOverview,
   OverviewBookProgress
-} from '../data/ReadRecordOverview';
+} from '../data/model/ReadRecordOverview';
 import { ReadRecordDetail, ReadRecordSummary } from '../model/ReadRecord';
 import { Book } from '../model/Book';
-import { ReadRecordRepository } from '../data/ReadRecordRepository';
-import { BookRepository } from '../data/BookRepository';
+import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
+import { BookRepository } from '../data/repository/BookRepository';
 import {
   READ_RECORD_OVERVIEW_LOAD_FAILED,
   ReadRecordOverviewIntent,

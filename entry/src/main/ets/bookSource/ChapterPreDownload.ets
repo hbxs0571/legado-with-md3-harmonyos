@@ -22,8 +22,8 @@
 import { Context } from '@kit.AbilityKit';
 import { Book, BookChapter } from '../model/Book';
 import { AppLog } from '../lib/AppLog';
-import { CacheSettingsRepository, CacheSettings } from '../data/CacheSettingsRepository';
-import { BookRepository } from '../data/BookRepository';
+import { CacheSettingsRepository, CacheSettings } from '../data/repository/CacheSettingsRepository';
+import { BookRepository } from '../data/repository/BookRepository';
 import { RefreshTocUseCase } from '../domain/usecase/RefreshTocUseCase';
 import { ChapterDownloadQueue } from './ChapterDownloadQueue';
 import { appContainer } from '../di/AppContainer';

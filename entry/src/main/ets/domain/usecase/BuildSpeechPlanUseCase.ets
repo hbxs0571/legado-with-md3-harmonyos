@@ -11,7 +11,7 @@
  * paragraphIndex 取数组下标，emotion 留空。调用方若已有多角色分析结果，可用
  * buildSpeechPlanFromSegments() 直接传带 roleType 的分段，跳过推定。
  */
-import { BookVoiceBinding } from '../../data/CastRepository';
+import { BookVoiceBinding } from '../../data/repository/CastRepository';
 import {
   BINDING_SUBJECT_CHARACTER,
   BINDING_SUBJECT_FEMALE_LEAD,
@@ -22,7 +22,7 @@ import {
   BINDING_SUBJECT_UNKNOWN,
   BINDING_SUBJECT_UNKNOWN_FEMALE,
   BINDING_SUBJECT_UNKNOWN_MALE
-} from '../../data/CastRepository';
+} from '../../data/repository/CastRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 import {
   CharacterPerformanceProfile,

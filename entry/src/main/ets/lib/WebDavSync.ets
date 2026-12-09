@@ -5,7 +5,7 @@ import { BookProgress, bookProgressFileName, legacyBookProgressFileName, parseBo
   serializeBookProgress } from '../model/BookProgress';
 import { Book } from '../model/Book';
 import { BOOK_TYPE_WEBDAV_TAG } from '../model/Book';
-import { BookRepository } from '../data/BookRepository';
+import { BookRepository } from '../data/repository/BookRepository';
 import {
   WebDavConfigStore,
   buildWebDavRootUrl,

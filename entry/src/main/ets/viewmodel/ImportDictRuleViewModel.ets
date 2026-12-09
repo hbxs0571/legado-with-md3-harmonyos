@@ -20,8 +20,8 @@
 import { Context } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
 import { DictRule } from '../model/DictRule';
-import { DictRuleRepository } from '../data/DictRuleRepository';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/ImportTextSource';
+import { DictRuleRepository } from '../data/repository/DictRuleRepository';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/model/ImportTextSource';
 import {
   ImportCandidate,
   ImportRulesEffect,

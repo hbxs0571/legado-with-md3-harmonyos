@@ -37,7 +37,7 @@
 
 import { Book, BookChapter } from '../model/Book';
 import { BookSource } from '../model/BookSource';
-import { LocalSemanticDocument } from '../data/LocalTextSemantics';
+import { LocalSemanticDocument } from '../data/model/LocalTextSemantics';
 
 export interface ReaderChapterInput {
   book: Book;

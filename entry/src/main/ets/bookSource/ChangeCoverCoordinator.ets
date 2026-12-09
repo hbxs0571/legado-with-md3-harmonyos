@@ -10,7 +10,7 @@
 //      读 `downloadCacheSettings.current().threadCount`（用户可在下载缓存设置里改）。
 // 与 ChangeSourceSearchUseCase 的区别：换源要校验目录，换封面只要封面 URL，故不取目录、不做校验。
 import { BookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { SearchBookItem } from './SourceModels';

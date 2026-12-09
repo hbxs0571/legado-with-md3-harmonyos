@@ -7,10 +7,10 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { RegexCastGroup } from '../RegexCastRepository';
-import { RegexCastRule } from '../RegexCastRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { RegexCastGroup } from '../repository/RegexCastRepository';
+import { RegexCastRule } from '../repository/RegexCastRepository';
 
 export class RegexCastRuleDao {
   /**

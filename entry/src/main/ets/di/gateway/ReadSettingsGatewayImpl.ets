@@ -32,8 +32,8 @@ import {
   READER_CLICK_REGION_ACTIONS,
   ReaderBottomActionConfig,
   ReaderSettingsSnapshot
-} from '../../data/ReaderSettingsRepository';
-import { androidIntToCoverColor, coverColorToAndroidInt } from '../../data/CoverSettingsRepository';
+} from '../../data/repository/ReaderSettingsRepository';
+import { androidIntToCoverColor, coverColorToAndroidInt } from '../../data/repository/CoverSettingsRepository';
 import { appContainer } from '../AppContainer';
 import { appContext } from '../AppContext';
 

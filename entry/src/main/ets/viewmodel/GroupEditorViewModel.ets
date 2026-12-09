@@ -22,8 +22,8 @@ import { BookGroup } from '../model/BookGroup';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { BookGroupMutationGateway } from '../domain/gateway/BookGroupMutationGateway';
 import { BookGroupUpdate, NewBookGroup, TagGroupRuleUpdate } from '../domain/model/BookGroupMutation';
-import { BookGroupRepository } from '../data/BookGroupRepository';
-import { TagGroupRuleRepository } from '../data/TagGroupRuleRepository';
+import { BookGroupRepository } from '../data/repository/BookGroupRepository';
+import { TagGroupRuleRepository } from '../data/repository/TagGroupRuleRepository';
 import {
   GROUP_EDITOR_NEW_ID,
   GroupEditorEffect,

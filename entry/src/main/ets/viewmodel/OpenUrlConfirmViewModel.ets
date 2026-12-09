@@ -21,7 +21,7 @@ import { appContainer } from '../di/AppContainer';
 import { BookSource } from '../model/BookSource';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { RssArticleDao } from '../data/dao/RssArticleDao';
-import { CacheManager } from '../data/CacheManager';
+import { CacheManager } from '../data/repository/CacheManager';
 import {
   OpenUrlConfirmUiState,
   OpenUrlConfirmIntent,

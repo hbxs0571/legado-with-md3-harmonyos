@@ -1,8 +1,8 @@
 import { util } from '@kit.ArkTS';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
-import { CrashLogFile } from '../data/CrashLogRepository';
-import { AppUpdateRepository, UpdateInfo } from '../data/AppUpdateRepository';
+import { CrashLogFile } from '../data/repository/CrashLogRepository';
+import { AppUpdateRepository, UpdateInfo } from '../data/repository/AppUpdateRepository';
 import {
   AboutDialog,
   AboutEffect,

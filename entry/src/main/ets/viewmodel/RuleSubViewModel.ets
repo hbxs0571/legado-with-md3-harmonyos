@@ -27,7 +27,7 @@
 import { Context } from '@kit.AbilityKit';
 import { RuleSub } from '../model/RuleSub';
 import { RuleSubDao } from '../data/dao/RuleSubDao';
-import { RuleSubRepository } from '../data/RuleSubRepository';
+import { RuleSubRepository } from '../data/repository/RuleSubRepository';
 import { appContainer } from '../di/AppContainer';
 import { BaseViewModel } from './BaseViewModel';
 import {

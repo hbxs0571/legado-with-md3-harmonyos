@@ -2,7 +2,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery } from '../../../main/ets/data/RdbQuery';
+import { RdbQuery } from '../../../main/ets/data/repository/RdbQuery';
 import { RegexCastEffect } from '../../../main/ets/reader/cast/RegexCastStore';
 import { CastOverlayResult, CastSpeechOverlay } from '../../../main/ets/reader/cast/CastSpeechOverlay';
 import { OFFSET_SEPARATOR } from '../../../main/ets/reader/cast/RegexCastSplitter';

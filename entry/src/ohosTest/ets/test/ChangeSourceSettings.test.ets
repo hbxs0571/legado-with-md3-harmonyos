@@ -5,9 +5,9 @@ import { preferences } from '@kit.ArkData';
 import {
   ChangeSourceSettings, ChangeSourceSettingsRepository, DEFAULT_CHANGE_SOURCE_SETTINGS,
   copyChangeSourceSettings
-} from '../../../main/ets/data/ChangeSourceSettingsRepository';
-import { LocalPreferencesKeys } from '../../../main/ets/data/LocalPreferencesRepository';
-import { BookSourceRepository } from '../../../main/ets/data/BookSourceRepository';
+} from '../../../main/ets/data/repository/ChangeSourceSettingsRepository';
+import { LocalPreferencesKeys } from '../../../main/ets/data/local/LocalPreferencesRepository';
+import { BookSourceRepository } from '../../../main/ets/data/repository/BookSourceRepository';
 import { ChangeSourceSearchUseCase, ChangeSourceCandidate } from '../../../main/ets/domain/usecase/ChangeSourceSearchUseCase';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 

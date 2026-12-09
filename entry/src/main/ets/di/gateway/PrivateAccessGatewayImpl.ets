@@ -26,7 +26,7 @@ import {
   PRIVATE_UNLOCK_APP_SESSION,
   PRIVATE_UNLOCK_EVERY_TIME,
   PRIVATE_UNLOCK_UNTIL_BACKGROUND
-} from '../../data/PrivateAccessRepository';
+} from '../../data/repository/PrivateAccessRepository';
 
 /**
  * 私密访问网关实现，对应上游

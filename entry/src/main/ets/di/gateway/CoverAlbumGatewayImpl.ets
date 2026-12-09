@@ -15,7 +15,7 @@
 import { common } from '@kit.AbilityKit';
 import { CoverAlbum, CoverAlbumImage, CoverAlbumImageInput, CoverAlbumSelection } from '../../domain/model/CoverAlbum';
 import { CoverAlbumGateway } from '../../domain/gateway/CoverAlbumGateway';
-import { CoverAlbumImageItem, CoverAlbumItem, CoverAlbumRepository } from '../../data/CoverAlbumRepository';
+import { CoverAlbumImageItem, CoverAlbumItem, CoverAlbumRepository } from '../../data/repository/CoverAlbumRepository';
 import { appContext } from '../AppContext';
 import { appContainer } from '../AppContainer';
 

@@ -12,14 +12,14 @@
  * 全部尺寸、颜色、间距都照上游取值；`sharedCoverKey` 由调用方（Feed 容器）算好传进来，
  * 与上游 `bookCoverSharedElementKey(bookUrl, "home:${globalId}:<type>:<index>")` 的 key 形态一致。
  */
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../../data/repository/CoverSettingsRepository';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { BookCover } from '../BookCover';
 import { Book } from '../../model/Book';
 import { BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { formatSummaryText } from '../../lib/HtmlFormatter';
 import { SearchBookGridItem, SearchBookListItem, SearchBookTagChip, BookShelfState, searchBookKindList, searchBookToBook } from '../booksource/SearchBookItems';
-import { HomepageBookItemUi, HomepageModuleType, homepageConfigInt } from '../../data/HomepageContract';
+import { HomepageBookItemUi, HomepageModuleType, homepageConfigInt } from '../../data/model/HomepageContract';
 import { UiStateStore, UiStateValue } from '../../lib/UiStateStore';
 import { ExploreKind } from '../../bookSource/ExploreKind';
 import { SearchBookItem } from '../../bookSource/SourceModels';

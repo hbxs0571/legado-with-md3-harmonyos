@@ -1,5 +1,5 @@
 import { AppGlyph, AppGlyphName } from './AppGlyph';
-import { resolvePaletteColors, THEME_PALETTES, ThemePaletteColors, ThemePaletteDefinition } from '../data/ThemePalette';
+import { resolvePaletteColors, THEME_PALETTES, ThemePaletteColors, ThemePaletteDefinition } from '../data/model/ThemePalette';
 import { LABEL_LARGE, LABEL_SMALL, TITLE_SMALL } from './typography/TypographyTokens';
 
 /**

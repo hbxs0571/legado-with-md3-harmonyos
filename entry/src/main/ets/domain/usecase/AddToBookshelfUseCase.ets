@@ -31,7 +31,7 @@
 
 import { BookDao } from '../../data/dao/BookDao';
 import { SearchBook } from '../../data/entities/SearchBook';
-import { BookRepository } from '../../data/BookRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
 import { appContext } from '../../di/AppContext';
 import { BOOK_TYPE_NOT_SHELF, Book } from '../../model/Book';
 import { BookshelfConflict } from '../model/BookshelfConflict';

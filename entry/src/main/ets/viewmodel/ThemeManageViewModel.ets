@@ -21,7 +21,7 @@ import { AppLog } from '../lib/AppLog';
 import {
   LegacyThemeMigrationResult, SavedThemeEntry, ThemeConfigPatch, ThemePackageImport,
   ThemePackageRepository, ThemePackageSource, fromPortableConfig
-} from '../data/ThemePackageRepository';
+} from '../data/repository/ThemePackageRepository';
 import { appContainer } from '../di/AppContainer';
 import {
   ThemeManageDialog, ThemeManageEffect, ThemeManageIntent, ThemeManageUiState,

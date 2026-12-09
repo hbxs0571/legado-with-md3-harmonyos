@@ -16,7 +16,7 @@
  *
  * **不是新增能力，是把已有能力套上上游的类名与入口形态。**
  */
-import { ExportBackgroundTask } from '../data/ExportBackgroundTask';
+import { ExportBackgroundTask } from '../data/repository/ExportBackgroundTask';
 import { EventBus } from '../help/event/EventBusChannel';
 import { EXPORT_BOOK } from '../constant/EventBus';
 

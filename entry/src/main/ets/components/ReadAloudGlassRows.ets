@@ -1,6 +1,6 @@
 import { BODY_SMALL, LABEL_SMALL, LABEL_SMALL_LINE_HEIGHT, TITLE_SMALL_EMPHASIZED } from './typography/TypographyTokens';
 import { glassColor } from './ReadAloudGlassWidgets';
-import { resolveGlassBlurRadius } from '../data/GlassColor';
+import { resolveGlassBlurRadius } from '../data/model/GlassColor';
 
 /**
  * 朗读面板的两种玻璃设置行，单份定义，供经典面板（ReaderAloudSettingsPage）与

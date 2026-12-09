@@ -1,8 +1,8 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { util } from '@kit.ArkTS';
-import { TxtTocRuleImporter, TxtTocRuleImportParse } from '../../../main/ets/data/TxtTocRuleImporter';
-import { TxtTocRuleRepository, TxtTocRuleImportOutcome } from '../../../main/ets/data/TxtTocRuleRepository';
+import { TxtTocRuleImporter, TxtTocRuleImportParse } from '../../../main/ets/data/repository/TxtTocRuleImporter';
+import { TxtTocRuleRepository, TxtTocRuleImportOutcome } from '../../../main/ets/data/repository/TxtTocRuleRepository';
 import { TXT_TOC_RULE_JSON_BASE64 } from './TxtTocRealDataFixture';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 

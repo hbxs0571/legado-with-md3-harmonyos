@@ -4,7 +4,7 @@ import {
   DEFAULT_READ_ALOUD_SETTINGS,
   ReadAloudSettingsSnapshot,
   ReadAloudSettingsRepository
-} from '../../data/ReadAloudSettingsRepository';
+} from '../../data/repository/ReadAloudSettingsRepository';
 import { appContext } from '../AppContext';
 import { appContainer } from '../AppContainer';
 

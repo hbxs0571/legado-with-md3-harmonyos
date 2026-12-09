@@ -3,11 +3,11 @@ import { Book, BookChapter } from '../model/Book';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_ENGINE_HTTP,
   READ_ALOUD_VOICE_ENGINE_SYSTEM } from '../model/ReadAloudVoice';
-import { BookRepository } from '../data/BookRepository';
-import { ReadAloudAudioRepository } from '../data/ReadAloudAudioRepository';
-import { ReadAloudSettingsRepository, ReadAloudSettingsSnapshot } from '../data/ReadAloudSettingsRepository';
-import { ReadAloudEngineSelectionRepository, ReadAloudEngineSelection } from '../data/ReadAloudEngineSelectionRepository';
-import { HttpTtsRepository } from '../data/HttpTtsRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { ReadAloudAudioRepository } from '../data/repository/ReadAloudAudioRepository';
+import { ReadAloudSettingsRepository, ReadAloudSettingsSnapshot } from '../data/repository/ReadAloudSettingsRepository';
+import { ReadAloudEngineSelectionRepository, ReadAloudEngineSelection } from '../data/repository/ReadAloudEngineSelectionRepository';
+import { HttpTtsRepository } from '../data/repository/HttpTtsRepository';
 import { CastMarkers } from '../reader/cast/CastMarkers';
 import { SpeechUnit } from './SpeechSegmenter';
 import { HttpTtsPlayer } from './HttpTtsPlayer';

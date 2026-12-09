@@ -6,8 +6,8 @@ import { TagGroupRule } from '../../model/TagGroupRule';
 import { BookDao } from '../../data/dao/BookDao';
 import { BookGroupDao } from '../../data/dao/BookGroupDao';
 import { TagGroupRuleDao } from '../../data/dao/TagGroupRuleDao';
-import { TagGroupRuleApplier } from '../../data/TagGroupRuleApplier';
-import { RdbQuery } from '../../data/RdbQuery';
+import { TagGroupRuleApplier } from '../../data/repository/TagGroupRuleApplier';
+import { RdbQuery } from '../../data/repository/RdbQuery';
 import { appContainer } from '../AppContainer';
 import { appContext } from '../AppContext';
 

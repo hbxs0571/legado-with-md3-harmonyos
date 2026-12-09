@@ -11,7 +11,7 @@ import {
   TOP_BAR_OPACITY_MAX,
   TOP_BAR_OPACITY_MIN,
   topBarButtonStyleLabel
-} from '../../data/TopBottomBarSettings';
+} from '../../data/repository/TopBottomBarSettings';
 import { HEADLINE_SMALL } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_4, SPACE_8 } from '../UiTokens';
 import { UiDropdown } from './UiDropdown';

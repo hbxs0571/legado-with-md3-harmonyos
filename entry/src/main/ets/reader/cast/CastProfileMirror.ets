@@ -9,8 +9,8 @@
 
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile
-} from '../../data/BookKnowledgeRepository';
-import { CastCharacter, CastCharacterRepository } from '../../data/CastRepository';
+} from '../../data/repository/BookKnowledgeRepository';
+import { CastCharacter, CastCharacterRepository } from '../../data/repository/CastRepository';
 import { VoicePoolStore } from './VoicePoolStore';
 import { appContainer } from '../../di/AppContainer';
 

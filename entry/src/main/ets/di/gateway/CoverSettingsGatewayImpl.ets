@@ -21,7 +21,7 @@
 import { CoverSettings as DomainCoverSettings } from '../../domain/model/settings/CoverSettings';
 import {
   androidIntToCoverColor, coverColorToAndroidInt, CoverSettings, CoverSettingsRepository
-} from '../../data/CoverSettingsRepository';
+} from '../../data/repository/CoverSettingsRepository';
 import { CoverSettingsGateway } from '../../domain/gateway/CoverSettingsGateway';
 import { appContext } from '../AppContext';
 import { appContainer } from '../AppContainer';

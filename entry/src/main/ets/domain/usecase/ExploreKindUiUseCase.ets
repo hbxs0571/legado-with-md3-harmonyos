@@ -24,7 +24,7 @@ import {
   StageWebRuntimeRequest,
   SourceRuntimeStage
 } from '@legado/sourceengine';
-import { BookSourceRepository } from '../../data/BookSourceRepository';
+import { BookSourceRepository } from '../../data/repository/BookSourceRepository';
 import { BookSource } from '../../model/BookSource';
 import { AppLog } from '../../lib/AppLog';
 import { LegadoSourceMapper } from '../../bookSource/LegadoSourceMapper';

@@ -15,7 +15,7 @@
 
 import { Context } from '@kit.AbilityKit';
 import { Book } from '../../model/Book';
-import { BookshelfListEntry, BookshelfListTransfer } from '../../data/BookshelfListTransfer';
+import { BookshelfListEntry, BookshelfListTransfer } from '../../data/repository/BookshelfListTransfer';
 import { PreciseSearchCoordinator, PreciseSearchEntry,
   PreciseSearchOutcome } from '../../bookSource/PreciseSearchCoordinator';
 import { appContainer } from '../../di/AppContainer';

@@ -13,8 +13,8 @@ import {
   BookSource as EngineBookSource,
   BookSourceRuntimePersistence
 } from '@legado/sourceengine';
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { CacheManager } from '../data/CacheManager';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { CacheManager } from '../data/repository/CacheManager';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { appContainer } from '../di/AppContainer';
 

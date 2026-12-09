@@ -44,9 +44,9 @@ import {
   SpeakerCharacter
 } from '../../model/readaloud/ReadAloudSpeechModels';
 import { speechSegmentId } from '../../model/readaloud/SpeechIdentity';
-import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
-import { BookKnowledgeRepository, BookCharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { ChapterSpeechRepository } from '../../data/repository/ChapterSpeechRepository';
+import { BookKnowledgeRepository, BookCharacterProfile, BK_STATUS_ACTIVE } from '../../data/repository/BookKnowledgeRepository';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import { AiSpeechAtom, AiSpeechAtomizer } from '../../reader/speech/AiSpeechAtomizer';
 import { AiProfileRepository, AiTaskPresetConfig } from '../../ai/AiProfileRepository';
 import { AiTextGateway, aiTextGateway } from '../../ai/AiTextGateway';

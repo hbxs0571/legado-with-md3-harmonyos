@@ -11,8 +11,8 @@
 import { Context } from '@kit.AbilityKit';
 import { AiPromptPreset } from '../model/AiAssistant';
 import { AI_TASK_REWRITE_TEXT } from '../model/AiGeneration';
-import { AiRepository } from '../data/AiRepository';
-import { md5Hex32 } from '../data/BackupCrypto';
+import { AiRepository } from '../data/repository/AiRepository';
+import { md5Hex32 } from '../data/security/BackupCrypto';
 import { AiRewritePresetUi, AiRewriteReferenceContext, emptyAiRewriteReferenceContext } from '../model/AiReadTextModels';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';

@@ -11,15 +11,15 @@
  * 两个开关都关着时，用户根本没打算让角色各自发音，此时补音色只会让绑定表变脏。
  */
 
-import { BookKnowledgeRepository } from '../../data/BookKnowledgeRepository';
+import { BookKnowledgeRepository } from '../../data/repository/BookKnowledgeRepository';
 import {
   BINDING_SOURCE_USER, BINDING_SUBJECT_CHARACTER, BookVoiceBinding, BookVoiceBindingRepository,
   CastCharacter, CastCharacterRepository
-} from '../../data/CastRepository';
+} from '../../data/repository/CastRepository';
 import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot
-} from '../../data/ReadAloudSettingsRepository';
-import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
+} from '../../data/repository/ReadAloudSettingsRepository';
+import { ReadAloudVoiceRepository } from '../../data/repository/ReadAloudVoiceRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 import { VoicePoolStore } from './VoicePoolStore';
 import { appContainer } from '../../di/AppContainer';

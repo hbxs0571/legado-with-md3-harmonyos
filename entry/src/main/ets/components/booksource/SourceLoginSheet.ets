@@ -20,7 +20,7 @@
 // 标题与两侧动作用自绘的 header（ArkUI 的 SheetOptions 只有 title 文案位，没有 action 槽位）。
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { CacheManager } from '../../data/CacheManager';
+import { CacheManager } from '../../data/repository/CacheManager';
 import { BookSourceLoginCoordinator } from '../../bookSource/BookSourceLoginCoordinator';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';

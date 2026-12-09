@@ -7,7 +7,7 @@ import { UiDropdown } from '../components/settings/UiDropdown';
 import { UiSlider } from '../components/settings/UiSlider';
 import { AppGlyph } from '../components/AppGlyph';
 import { ThemeModeSelector, ThemeColorSelector } from '../components/ThemeSelectors';
-import { appFontDisplayName } from '../data/AppFontSettings';
+import { appFontDisplayName } from '../data/model/AppFontSettings';
 import { AppFontSheet } from '../components/settings/AppFontSheet';
 import { NavIconManageSheet } from '../components/settings/NavIconManageSheet';
 import { TopBottomBarSettingsSheet } from '../components/settings/TopBottomBarSettingsSheet';
@@ -17,16 +17,16 @@ import {
 } from '../components/theme/BackgroundImageManageSheet';
 import { MainNavigationSettingsSheet } from '../components/theme/MainNavigationSettingsSheet';
 import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
-import { ThemeRefactorTipStore } from '../data/ThemeRefactorTipStore';
-import { resolvePaletteColors, ThemePaletteColors } from '../data/ThemePalette';
+import { ThemeRefactorTipStore } from '../data/repository/ThemeRefactorTipStore';
+import { resolvePaletteColors, ThemePaletteColors } from '../data/model/ThemePalette';
 import {
   CustomThemeSnapshot, defaultCustomThemeSnapshot, hasCustomColor
-} from '../data/CustomThemeColors';
+} from '../data/model/CustomThemeColors';
 import {
   BOOK_INFO_BACKGROUND_OFF,
   BOOK_INFO_BACKGROUND_OFF_FOR_DEFAULT,
   BOOK_INFO_BACKGROUND_ON
-} from '../data/ThemeSettingsRepository';
+} from '../data/repository/ThemeSettingsRepository';
 import {
   LABEL_VISIBILITY_VALUES,
   TABLET_INTERFACE_VALUES,
@@ -34,8 +34,8 @@ import {
   mainNavigationLabel,
   orderedMainNavigation,
   tabletInterfaceLabel
-} from '../data/MainNavigationSettings';
-import { MULTI_PANE_VALUES, multiPaneModeLabel } from '../data/MainPaneLayout';
+} from '../data/model/MainNavigationSettings';
+import { MULTI_PANE_VALUES, multiPaneModeLabel } from '../data/model/MainPaneLayout';
 import {
   BAR_BLUR_ALPHA_MAX,
   BAR_BLUR_ALPHA_MIN,
@@ -49,7 +49,7 @@ import {
   TOP_BAR_OPACITY_MAX,
   TOP_BAR_OPACITY_MIN,
   topBarButtonStyleLabel
-} from '../data/TopBottomBarSettings';
+} from '../data/repository/TopBottomBarSettings';
 import {
   CARD_BORDER_WIDTH_MAX,
   CARD_BORDER_WIDTH_MIN,
@@ -61,7 +61,7 @@ import {
   DIVIDER_LENGTH_MIN,
   DIVIDER_WIDTH_MAX,
   DIVIDER_WIDTH_MIN
-} from '../data/ThemeCardStyle';
+} from '../data/model/ThemeCardStyle';
 import { BODY_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { Strings } from '../lib/Strings';
 

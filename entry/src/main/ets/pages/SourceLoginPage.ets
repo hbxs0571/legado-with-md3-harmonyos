@@ -5,7 +5,7 @@ import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { BookSourceLoginItem, CookieStore } from '@legado/sourceengine';
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../components/TopBar';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import {
   BookSourceLoginCoordinator, LoginPrepare, LoginSubmitResult
 } from '../bookSource/BookSourceLoginCoordinator';

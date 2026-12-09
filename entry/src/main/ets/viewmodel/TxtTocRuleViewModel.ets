@@ -46,8 +46,8 @@ import {
   importStateIdle
 } from '../domain/contract/UiStateBasics';
 import { TxtTocRule } from '../model/TxtTocRule';
-import { TxtTocRuleRepository } from '../data/TxtTocRuleRepository';
-import { TxtTocRuleImporter } from '../data/TxtTocRuleImporter';
+import { TxtTocRuleRepository } from '../data/repository/TxtTocRuleRepository';
+import { TxtTocRuleImporter } from '../data/repository/TxtTocRuleImporter';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';

@@ -45,8 +45,8 @@ import {
   copyInteractionState
 } from '../domain/contract/UiStateBasics';
 import { RssSource } from '../model/RssSource';
-import { RssSourceRepository } from '../data/RssSourceRepository';
-import { RssSourceImporter } from '../data/RssSourceImporter';
+import { RssSourceRepository } from '../data/repository/RssSourceRepository';
+import { RssSourceImporter } from '../data/repository/RssSourceImporter';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';

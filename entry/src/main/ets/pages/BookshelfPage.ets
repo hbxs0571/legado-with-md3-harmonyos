@@ -9,12 +9,12 @@ import {
   BOOKSHELF_GROUP_LIST_STYLE_OPTIONS,
   bookshelfLayoutOptionLabel, copyBookshelfLayout, TagColorPair, parseTagColors
 } from '../model/BookshelfLayout';
-import { BookshelfSort } from '../data/BookshelfSort';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
-import { BookRepository } from '../data/BookRepository';
-import { BookGroupRepository } from '../data/BookGroupRepository';
+import { BookshelfSort } from '../data/model/BookshelfSort';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { BookGroupRepository } from '../data/repository/BookGroupRepository';
 import { BookCover } from '../components/BookCover';
-import { bookCoverSharedElementKey, bookshelfSharedCoverSourceId } from '../data/BookCoverSharedElement';
+import { bookCoverSharedElementKey, bookshelfSharedCoverSourceId } from '../data/model/BookCoverSharedElement';
 import { BookGroupCard } from '../components/BookGroupCard';
 import { GroupEditorSheet } from '../components/booksource/GroupEditorSheet';
 // 批5：分组编辑面板的草稿态与落库搬进 `GroupEditorViewModel`（对齐上游 `GroupEditSheet.kt`
@@ -40,10 +40,10 @@ import { UiSwitchControl } from '../components/UiSwitchControl';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogCheckRow, DialogTextInput } from '../components/DialogInputs';
 import { PullRefreshIndicator } from '../components/PullRefreshIndicator';
-import { normalizeCustomColor } from '../data/CustomThemeColors';
-import { cardRadiusOf } from '../data/ThemeCardStyle';
+import { normalizeCustomColor } from '../data/model/CustomThemeColors';
+import { cardRadiusOf } from '../data/model/ThemeCardStyle';
 import { AppLog, AppLogEntry } from '../lib/AppLog';
-import { BookshelfListEntry, BookshelfListTransfer } from '../data/BookshelfListTransfer';
+import { BookshelfListEntry, BookshelfListTransfer } from '../data/repository/BookshelfListTransfer';
 import { AddBookUseCase } from '../domain/usecase/AddBookUseCase';
 // A-29/A-30：书单条目要按启用书源精确搜索补全成在线书（上游 ImportBookshelfUseCase.importByJson）
 import { PreciseSearchCoordinator } from '../bookSource/PreciseSearchCoordinator';
@@ -51,15 +51,15 @@ import { PreciseSearchCoordinator } from '../bookSource/PreciseSearchCoordinator
 import { DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { window } from '@kit.ArkUI';
 import { toTimeAgo } from '../lib/TimeAgo';
-import { LocalBookRestorePlanner } from '../data/LocalBookRestorePlanner';
+import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
 import { argbToColorHex, hexToArgb, deriveTagBgColor, baseHueFromHex, generateTagColors } from '../lib/TagColorUtils';
-import { TagGroupRuleRepository } from '../data/TagGroupRuleRepository';
+import { TagGroupRuleRepository } from '../data/repository/TagGroupRuleRepository';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
   PRIVATE_UNLOCK_EVERY_TIME, PrivateAccessRepository, PrivateBiometricStatus,
   isPrivateBook, requiresPrivateUnlock
-} from '../data/PrivateAccessRepository';
+} from '../data/repository/PrivateAccessRepository';
 import {
   BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, LABEL_SMALL_EMPHASIZED,
   TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL
@@ -69,7 +69,7 @@ import { formatIntroText, formatSummaryText } from '../lib/HtmlFormatter';
 // F-4/F-5：顶栏折叠阈值改走统一令牌（70/24 双向滞回），不再本页硬编码 60。
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
 // H-3：拖拽阈值激活 / 跨位 / 松手三处触感，对齐上游 longPressDraggableHandle 的两个回调。
-import { UiHaptics } from '../data/UiHaptics';
+import { UiHaptics } from '../data/model/UiHaptics';
 import {
   AutoGroupApplyResultUi,
   AutoGroupBookUi,
@@ -80,7 +80,7 @@ import {
   AutoGroupOptions,
   AutoGroupPhase,
   AutoGroupPlan
-} from '../data/AutoGroupEngine';
+} from '../data/model/AutoGroupEngine';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';

@@ -7,8 +7,8 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
 import { HomeRecentBookRow } from '../entities/HomeRecentBookRow';
 import { ReadRecordDetail } from '../../model/ReadRecord';
 import { ReadRecordSession } from '../../model/ReadRecord';

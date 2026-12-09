@@ -9,8 +9,8 @@
 
 import { Context } from '@kit.AbilityKit';
 import { AiProfileRepository, AiTaskPresetConfig } from '../../ai/AiProfileRepository';
-import { AiToolRepository } from '../../data/AiToolRepository';
-import { AiRepository } from '../../data/AiRepository';
+import { AiToolRepository } from '../../data/repository/AiToolRepository';
+import { AiRepository } from '../../data/repository/AiRepository';
 import { AiChatMessage } from '../../model/AiAssistant';
 import { AiGenerateRequest, AiGenerationParams, AiMessage, AiToolCallRef, AiToolContext, AiToolDefinitionRef,
   AI_REASONING_AUTO, AI_ROLE_ASSISTANT, AI_ROLE_SYSTEM, AI_ROLE_TOOL, AI_ROLE_USER,

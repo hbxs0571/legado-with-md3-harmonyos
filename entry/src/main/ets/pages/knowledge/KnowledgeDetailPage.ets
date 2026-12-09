@@ -21,12 +21,12 @@ import {
 } from '../../components/knowledge/KnowledgeShared';
 import {
   KnowledgeDetailUiState, emptyKnowledgeDetailUiState, jsonArrayToList, listToJsonArray
-} from '../../data/KnowledgeContract';
+} from '../../data/model/KnowledgeContract';
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BK_TYPE_FACTION, BK_TYPE_LOCATION, BK_TYPE_OBJECT,
   BK_TYPE_TERMINOLOGY, BK_TYPE_THEME, BK_TYPE_TIMELINE, BK_TYPE_WORLD_RULE, BK_TYPE_STYLE,
   BookKnowledgeRepository, BookKnowledgeEntry
-} from '../../data/BookKnowledgeRepository';
+} from '../../data/repository/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 

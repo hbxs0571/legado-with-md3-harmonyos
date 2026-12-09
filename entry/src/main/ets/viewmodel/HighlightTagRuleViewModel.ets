@@ -45,8 +45,8 @@ import {
   importStateIdle
 } from '../domain/contract/UiStateBasics';
 import { HighlightTagRule } from '../model/HighlightTagRule';
-import { HighlightTagRuleRepository } from '../data/HighlightTagRuleRepository';
-import { HighlightTagRuleImporter } from '../data/HighlightTagRuleImporter';
+import { HighlightTagRuleRepository } from '../data/repository/HighlightTagRuleRepository';
+import { HighlightTagRuleImporter } from '../data/repository/HighlightTagRuleImporter';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';

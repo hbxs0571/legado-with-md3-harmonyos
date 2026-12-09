@@ -27,7 +27,7 @@ import { Context } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
 import { Book } from '../model/Book';
 import { TxtTocRule } from '../model/TxtTocRule';
-import { TocRulePreviewEngine, TocRulePreviewCount } from '../data/TocRulePreviewEngine';
+import { TocRulePreviewEngine, TocRulePreviewCount } from '../data/model/TocRulePreviewEngine';
 import { appContainer } from '../di/AppContainer';
 import {
   TocRulePreviewItem,

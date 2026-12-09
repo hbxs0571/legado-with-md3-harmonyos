@@ -42,13 +42,13 @@ import { ReadAloudVoiceGateway } from '../domain/gateway/ReadAloudVoiceGateway';
 import { ReadStyleGateway } from '../domain/gateway/ReadStyleGateway';
 import { BookCastStore, BookCharacterRow } from '../reader/cast/BookCastStore';
 import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
-import { CharacterAvatarStore } from '../data/CharacterAvatarStore';
+import { CharacterAvatarStore } from '../data/repository/CharacterAvatarStore';
 import {
   BINDING_SOURCE_USER,
   BINDING_SUBJECT_CHARACTER,
   BINDING_SUBJECT_NARRATOR,
   BookVoiceBinding
-} from '../data/CastRepository';
+} from '../data/repository/CastRepository';
 import {
   BK_ROLE_FEMALE_LEAD,
   BK_ROLE_FEMALE_SUPPORTING,

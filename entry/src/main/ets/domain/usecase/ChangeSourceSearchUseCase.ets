@@ -2,8 +2,8 @@
 // 对齐上游 ChangeBookSourceUseCase / ChangeSourceSearchUseCase / BookHelp.getDurChapter：
 //   ① 用书名+作者到启用源里搜候选；② 每个候选取完整目录并校验（非空中带章节数）；
 //   ③ 确认替换后迁移阅读进度（三档算法见 ChangeSourceProgress）；④ 失败/取消保留原书。
-import { BookSourceRepository } from '../../data/BookSourceRepository';
-import { BookScoreRepository } from '../../data/BookScoreRepository';
+import { BookSourceRepository } from '../../data/repository/BookSourceRepository';
+import { BookScoreRepository } from '../../data/repository/BookScoreRepository';
 import { BookSourceRuntime } from '../../bookSource/BookSourceRuntime';
 import { SearchBookItem, RemoteChapter, SourceStageState } from '../../bookSource/SourceModels';
 import { getDurChapter, ChapterLike } from '../../bookSource/ChangeSourceProgress';
@@ -11,7 +11,7 @@ import { Book } from '../../model/Book';
 import { scopeSourceUrls } from '../../bookSource/SearchScopeCodec';
 import {
   ChangeSourceSettings, DEFAULT_CHANGE_SOURCE_SETTINGS
-} from '../../data/ChangeSourceSettingsRepository';
+} from '../../data/repository/ChangeSourceSettingsRepository';
 import { appContainer } from '../../di/AppContainer';
 
 /** 一个候选源及其校验结果。 */

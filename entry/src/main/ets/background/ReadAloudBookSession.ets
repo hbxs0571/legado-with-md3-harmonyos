@@ -46,7 +46,7 @@ import { Book, BookChapter } from '../model/Book';
 import { BookSource } from '../model/BookSource';
 import { ReadRecordSession } from '../model/ReadRecord';
 import { BookProgress, createBookProgress } from '../model/BookProgress';
-import { LocalSemanticDocument, LocalTextSemantics } from '../data/LocalTextSemantics';
+import { LocalSemanticDocument, LocalTextSemantics } from '../data/model/LocalTextSemantics';
 import { LocalReaderPage } from '../pages/LocalReaderPaginator';
 import { BookDao } from '../data/dao/BookDao';
 import { BookChapterDao } from '../data/dao/BookChapterDao';

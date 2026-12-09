@@ -14,9 +14,9 @@
  */
 import { BookMarkingGateway } from '../gateway/BookMarkingGateway';
 import { BookMarking } from '../../data/entities/BookMarking';
-import { BookContentProcessEngine } from '../../data/BookContentProcessEngine';
+import { BookContentProcessEngine } from '../../data/model/BookContentProcessEngine';
 import { TextProcessAnchor, TextProcessStyle } from '../model/BookContentProcessModels';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import util from '@ohos.util';
 
 export class SaveMarkingUseCase {

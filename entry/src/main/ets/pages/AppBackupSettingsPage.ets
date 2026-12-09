@@ -6,7 +6,7 @@ import { display } from '@kit.ArkUI';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { ThemeGroupColumn, ThemeGroupItem } from '../components/settings/ThemeGroupColumn';
 import { UiDropdown } from '../components/settings/UiDropdown';
-import { BackupCategoryOption } from '../data/BackupRepository';
+import { BackupCategoryOption } from '../data/repository/BackupRepository';
 import { WebDavSettings, defaultWebDavSettings } from '../lib/WebDavConfig';
 import { WebDavSync } from '../lib/WebDavSync';
 import {

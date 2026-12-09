@@ -16,7 +16,7 @@
 
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP,
   READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG } from '../../model/ReadAloudVoice';
-import { HttpTtsCatalogDraft, HttpTtsEmotionDraft } from '../../data/HttpTtsImporter';
+import { HttpTtsCatalogDraft, HttpTtsEmotionDraft } from '../../data/repository/HttpTtsImporter';
 import { VoiceCatalogEntry, voiceCatalogEntry } from '../../model/readaloud/ReadAloudSpeechModels';
 import { SyncReadAloudVoicesResult, SyncReadAloudVoicesUseCase } from './SyncReadAloudVoicesUseCase';
 

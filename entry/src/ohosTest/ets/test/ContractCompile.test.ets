@@ -41,7 +41,7 @@ import {
 import {
   MultiRoleRecognitionViewModel, castSymbolFieldOf
 } from '../../../main/ets/viewmodel/MultiRoleRecognitionViewModel';
-import { CastSyntaxStore, defaultCastSyntaxConfig } from '../../../main/ets/data/CastSyntaxStore';
+import { CastSyntaxStore, defaultCastSyntaxConfig } from '../../../main/ets/data/repository/CastSyntaxStore';
 import { fileIo } from '@kit.CoreFileKit';
 import { Server } from '../../../main/ets/model/Server';
 import { ServerDao } from '../../../main/ets/data/dao/ServerDao';
@@ -127,7 +127,7 @@ import {
   eventDetailIntentSave, EventListEffect, EventListUiState, eventListIntentOpenEvent
 } from '../../../main/ets/domain/contract/BookEventListContract';
 import { BookEventListViewModel } from '../../../main/ets/viewmodel/BookEventListViewModel';
-import { BookKnowledgeRepository } from '../../../main/ets/data/BookKnowledgeRepository';
+import { BookKnowledgeRepository } from '../../../main/ets/data/repository/BookKnowledgeRepository';
 import {
   emptyKnowledgeListUiState, knowledgeListIntentAddEntry, knowledgeListIntentSetTypeFilter,
   knowledgeListIntentOpenEntry, KnowledgeListEffect, KnowledgeListUiState,
@@ -370,7 +370,7 @@ import {
 } from '../../../main/ets/domain/contract/SourceLoginContract';
 import { SourceLoginViewModel } from '../../../main/ets/viewmodel/SourceLoginViewModel';
 // 登录三载体落在 CacheManager（`getLoginInfo` / `putLoginInfo` / `removeLoginInfo`），用例要核对真落盘值。
-import { CacheManager } from '../../../main/ets/data/CacheManager';
+import { CacheManager } from '../../../main/ets/data/repository/CacheManager';
 import {
   emptyReplaceRuleUiState, replaceRuleIntentSetSearchMode, replaceRuleIntentMoveItem,
   replaceRuleEffectOpenReplaceEditor, replaceRuleItemUiToEntity, contentProcessConfigUiStateDefault,
@@ -409,7 +409,7 @@ import {
   DEFAULT_READ_ALOUD_INTERFACE_CLASSIC, AI_REASONING_LEVEL_OFF_STORAGE,
   TranslationChapterStatus, ReaderBookSheetTab, ReadAloudSubPage
 } from '../../../main/ets/domain/contract/ReadBookContract';
-import { regexCastRule } from '../../../main/ets/data/RegexCastRepository';
+import { regexCastRule } from '../../../main/ets/data/repository/RegexCastRepository';
 // 有声书引擎（上游 `model/AudioPlay.kt` + `service/AudioPlayService.kt`）。
 // 这两个文件同样没有页面消费（播放页 `AudioPlayPage` 还没接），必须在此 import 才进编译图。
 import {
@@ -442,17 +442,17 @@ import {
   importRulesIsSelectAll, importRulesSelectedCount, importRulesToggleAllLabel,
   importRulesEffectImported, importRulesEffectFailed
 } from '../../../main/ets/domain/contract/ImportRulesContract';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../../../main/ets/data/ImportTextSource';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../../../main/ets/data/model/ImportTextSource';
 import { ImportDictRuleViewModel } from '../../../main/ets/viewmodel/ImportDictRuleViewModel';
 import { ImportTxtTocRuleViewModel } from '../../../main/ets/viewmodel/ImportTxtTocRuleViewModel';
 import { ImportReplaceRuleViewModel } from '../../../main/ets/viewmodel/ImportReplaceRuleViewModel';
 import { ImportThemeViewModel } from '../../../main/ets/viewmodel/ImportThemeViewModel';
 import { ImportRssSourceViewModel } from '../../../main/ets/viewmodel/ImportRssSourceViewModel';
 // 护栏里要构造五个容器，需要它们各自的仓储类型。
-import { DictRuleRepository } from '../../../main/ets/data/DictRuleRepository';
-import { TxtTocRuleRepository } from '../../../main/ets/data/TxtTocRuleRepository';
-import { ReplaceRuleRepository } from '../../../main/ets/data/ReplaceRuleRepository';
-import { RssSourceRepository } from '../../../main/ets/data/RssSourceRepository';
+import { DictRuleRepository } from '../../../main/ets/data/repository/DictRuleRepository';
+import { TxtTocRuleRepository } from '../../../main/ets/data/repository/TxtTocRuleRepository';
+import { ReplaceRuleRepository } from '../../../main/ets/data/repository/ReplaceRuleRepository';
+import { RssSourceRepository } from '../../../main/ets/data/repository/RssSourceRepository';
 import { ImportHttpTtsViewModel } from '../../../main/ets/viewmodel/ImportHttpTtsViewModel';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 import { AppShellSettings } from '../../../main/ets/domain/model/settings/AppShellSettings';
@@ -460,11 +460,11 @@ import {
   APP_SHELL_COMPOSE_ENGINE_DEFAULT, appShellSettingsFromThemeSnapshot,
   applyAppShellSettingsToThemeSnapshot
 } from '../../../main/ets/di/gateway/AppShellSettingsGatewayImpl';
-import { defaultThemeSnapshot } from '../../../main/ets/data/ThemeSettingsRepository';
+import { defaultThemeSnapshot } from '../../../main/ets/data/repository/ThemeSettingsRepository';
 import { appContext } from '../../../main/ets/di/AppContext';
 import { FileAssociationViewModel, FileAssociationOutcomeKind } from '../../../main/ets/viewmodel/FileAssociationViewModel';
 import { AboutViewModel } from '../../../main/ets/viewmodel/AboutViewModel';
-import { AppUpdateRepository, versionCompare, formatRateLimitReset, githubApiException, selectCompatibleAssets } from '../../../main/ets/data/AppUpdateRepository';
+import { AppUpdateRepository, versionCompare, formatRateLimitReset, githubApiException, selectCompatibleAssets } from '../../../main/ets/data/repository/AppUpdateRepository';
 import { ExploreMainViewModel } from '../../../main/ets/viewmodel/ExploreMainViewModel';
 import { ExploreMainEffectKind, ExploreMainIntentKind, emptyExploreMainUiState, exploreMainIntentSelectSource, exploreMainIntentSelectKind, exploreMainIntentShowContent, exploreMainIntentRetryKinds, exploreMainEffectClearCategory } from '../../../main/ets/domain/contract/ExploreMainContract';
 import { OnLineImportViewModel, OnLineImportEffectKind, onLineImportEffect } from '../../../main/ets/viewmodel/OnLineImportViewModel';
@@ -513,7 +513,7 @@ import { prefClickEventToggleWebService } from '../../../main/ets/domain/contrac
 import { WEB_SERVICE } from '../../../main/ets/constant/EventBus';
 import { EventBus } from '../../../main/ets/help/event/EventBusChannel';
 import { WebService } from '../../../main/ets/background/WebService';
-import { ReadPeriod } from '../../../main/ets/data/ReadRecordOverview';
+import { ReadPeriod } from '../../../main/ets/data/model/ReadRecordOverview';
 import {
   readRecordOverviewIntentNextDate, readRecordOverviewIntentPreviousDate,
   readRecordOverviewIntentSetPeriod, shiftReferenceDate, todayReferenceDate
@@ -528,9 +528,9 @@ import {
   RssArticlesEffect, RssArticlesLoadState
 } from '../../../main/ets/domain/contract/RssArticlesContract';
 import { RssArticlesViewModel } from '../../../main/ets/viewmodel/RssArticlesViewModel';
-import { RssArticleRepository } from '../../../main/ets/data/RssArticleRepository';
-import { RssReadRecordRepository } from '../../../main/ets/data/RssReadRecordRepository';
-import { BookshelfLayoutRepository } from '../../../main/ets/data/BookshelfLayoutRepository';
+import { RssArticleRepository } from '../../../main/ets/data/repository/RssArticleRepository';
+import { RssReadRecordRepository } from '../../../main/ets/data/repository/RssReadRecordRepository';
+import { BookshelfLayoutRepository } from '../../../main/ets/data/repository/BookshelfLayoutRepository';
 import { RssReadRecordDao } from '../../../main/ets/data/dao/RssReadRecordDao';
 import { RssSortViewModel } from '../../../main/ets/viewmodel/RssSortViewModel';
 import {
@@ -542,7 +542,7 @@ import {
 } from '../../../main/ets/domain/contract/RssSortContract';
 import { RssArticle } from '../../../main/ets/model/RssArticle';
 import { RssStar } from '../../../main/ets/model/RssStar';
-import { RssStarRepository } from '../../../main/ets/data/RssStarRepository';
+import { RssStarRepository } from '../../../main/ets/data/repository/RssStarRepository';
 import { RssStarDao } from '../../../main/ets/data/dao/RssStarDao';
 import { RssFavoritesViewModel } from '../../../main/ets/viewmodel/RssFavoritesViewModel';
 import {
@@ -568,11 +568,11 @@ import { CoverSettings } from '../../../main/ets/domain/model/settings/CoverSett
 import { CoverAlbum, CoverAlbumImageInput, CoverAlbumSelection } from '../../../main/ets/domain/model/CoverAlbum';
 import {
   CoverRule, CoverRuleRepository, DEFAULT_COVER_RULE
-} from '../../../main/ets/data/CoverRuleRepository';
+} from '../../../main/ets/data/repository/CoverRuleRepository';
 import { VoiceEffectViewModel } from '../../../main/ets/viewmodel/VoiceEffectViewModel';
 import { VoiceEffectPreset } from '../../../main/ets/data/entities/VoiceEffectPreset';
 import { VoiceEffectStore } from '../../../main/ets/reader/cast/VoiceEffectStore';
-import { voiceEffectPreset, copyVoiceEffectPreset } from '../../../main/ets/data/VoiceEffectRepository';
+import { voiceEffectPreset, copyVoiceEffectPreset } from '../../../main/ets/data/repository/VoiceEffectRepository';
 
 /** 空回调实现（ArkTS 不允许无类型对象字面量，接口必须有具名类实现）。 */
 class AudioPlayCallbackStub implements AudioPlayCallback {

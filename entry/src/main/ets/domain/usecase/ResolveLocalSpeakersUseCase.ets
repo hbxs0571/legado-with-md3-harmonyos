@@ -27,8 +27,8 @@ import {
   SpeakerCharacter
 } from '../../model/readaloud/ReadAloudSpeechModels';
 import { characterRevision } from '../../model/readaloud/SpeechIdentity';
-import { ChapterSpeechRepository } from '../../data/ChapterSpeechRepository';
-import { BookKnowledgeRepository, BookCharacterProfile, BK_STATUS_ACTIVE } from '../../data/BookKnowledgeRepository';
+import { ChapterSpeechRepository } from '../../data/repository/ChapterSpeechRepository';
+import { BookKnowledgeRepository, BookCharacterProfile, BK_STATUS_ACTIVE } from '../../data/repository/BookKnowledgeRepository';
 import { LOCAL_CHARACTER_RESOLVER_VERSION, LocalCharacterSpeakerResolver } from '../../reader/speech/LocalCharacterSpeakerResolver';
 import { appContainer } from '../../di/AppContainer';
 

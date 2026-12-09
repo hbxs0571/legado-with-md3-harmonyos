@@ -10,8 +10,8 @@
 
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { CoverBlurBackdrop } from '../components/CoverBlurBackdrop';
-import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
-import { resolveGlassBlurRadius } from '../data/GlassColor';
+import { ImageSeedColorExtractor } from '../data/model/ImageSeedColorExtractor';
+import { resolveGlassBlurRadius } from '../data/model/GlassColor';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, LABEL_LARGE, LABEL_LARGE_LINE_HEIGHT, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_LARGE, TITLE_LARGE_EMPHASIZED, TITLE_LARGE_EMPHASIZED_LINE_HEIGHT, TITLE_LARGE_LINE_HEIGHT, TITLE_MEDIUM, TITLE_MEDIUM_EMPHASIZED, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { PlayerAdjustmentSlider } from '../components/PlayerAdjustmentSlider';
 import { PlayerProgressSlider } from '../components/PlayerProgressSlider';

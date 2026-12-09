@@ -19,8 +19,8 @@ import {
   ChangeSourceSearchUseCase, ChangeSourceCandidate, ChangeSourceMigrationOptions, defaultMigrationOptions,
   SearchToken
 } from '../domain/usecase/ChangeSourceSearchUseCase';
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { BookScoreRepository } from '../data/BookScoreRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { BookScoreRepository } from '../data/repository/BookScoreRepository';
 import { ChangeSourceMigrationOptionsSheet } from '../components/booksource/ChangeSourceMigrationOptionsSheet';
 import { SelectionItemCard, SmallPlainIconButton } from '../components/booksource/SelectionItemCard';
 import { SearchBar } from '../components/booksource/SearchBar';
@@ -30,12 +30,12 @@ import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import {
   ChangeSourceSettings, ChangeSourceSettingsRepository, copyChangeSourceSettings,
   DEFAULT_CHANGE_SOURCE_SETTINGS
-} from '../data/ChangeSourceSettingsRepository';
+} from '../data/repository/ChangeSourceSettingsRepository';
 import { BookSource } from '../model/BookSource';
 import {
   encodeSources, ScopeSourceItem, scopeGroupNames, scopeIsAll, scopeIsSource, scopeSourceUrls
 } from '../bookSource/SearchScopeCodec';
-import { withAlphaHex } from '../data/ColorLerp';
+import { withAlphaHex } from '../data/model/ColorLerp';
 import { SPACE_12, SPACE_4, SPACE_8 } from '../components/UiTokens';
 import {
   BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM

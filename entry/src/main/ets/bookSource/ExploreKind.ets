@@ -17,7 +17,7 @@ import {
   SourceRuntimeStage
 } from '@legado/sourceengine';
 import { BookSource as LocalBookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';

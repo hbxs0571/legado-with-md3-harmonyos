@@ -1,17 +1,17 @@
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
-import { cardRadiusOf } from '../data/ThemeCardStyle';
+import { cardRadiusOf } from '../data/model/ThemeCardStyle';
 import curves from '@ohos.curves';
 import { Book } from '../model/Book';
-import { BookRepository } from '../data/BookRepository';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookCover } from '../components/BookCover';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppTopBar, TopBarButton } from '../components/TopBar';
-import { HomeDashboardSection, HOME_DASHBOARD_SECTIONS } from '../data/HomeDashboardSettingsRepository';
+import { HomeDashboardSection, HOME_DASHBOARD_SECTIONS } from '../data/repository/HomeDashboardSettingsRepository';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { PullRefreshIndicator } from '../components/PullRefreshIndicator';
-import { DEFAULT_DAILY_READING_GOAL_MINUTES, MAX_DAILY_READING_GOAL_MINUTES } from '../data/HomeDashboardSettingsRepository';
+import { DEFAULT_DAILY_READING_GOAL_MINUTES, MAX_DAILY_READING_GOAL_MINUTES } from '../data/repository/HomeDashboardSettingsRepository';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { i18n, intl } from '@kit.LocalizationKit';
 import { HomepageFeed } from '../components/homepage/HomepageFeed';
@@ -20,13 +20,13 @@ import {
   HomepageFeedActions,
   HomepageModuleUi,
   ModuleLoadState
-} from '../data/HomepageContract';
+} from '../data/model/HomepageContract';
 import { HomepageModule } from '../model/HomepageModule';
-import { HomepageModuleRepository } from '../data/HomepageModuleRepository';
+import { HomepageModuleRepository } from '../data/repository/HomepageModuleRepository';
 import { SearchBookItem } from '../bookSource/SourceModels';
 import { AppLog } from '../lib/AppLog';
 import { AppAlertDialog } from '../components/AppAlertDialog';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';

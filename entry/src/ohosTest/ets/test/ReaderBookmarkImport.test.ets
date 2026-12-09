@@ -2,9 +2,9 @@ import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { Book } from '../../../main/ets/model/Book';
 import { ReaderBookmark } from '../../../main/ets/model/ReaderBookmark';
-import { BookRepository } from '../../../main/ets/data/BookRepository';
-import { ReaderBookmarkImporter, BookmarkImportOutcome } from '../../../main/ets/data/ReaderBookmarkImporter';
-import { ReaderBookmarkRepository } from '../../../main/ets/data/ReaderBookmarkRepository';
+import { BookRepository } from '../../../main/ets/data/repository/BookRepository';
+import { ReaderBookmarkImporter, BookmarkImportOutcome } from '../../../main/ets/data/repository/ReaderBookmarkImporter';
+import { ReaderBookmarkRepository } from '../../../main/ets/data/repository/ReaderBookmarkRepository';
 import { appContainer } from '../../../main/ets/di/AppContainer';
 
 /**

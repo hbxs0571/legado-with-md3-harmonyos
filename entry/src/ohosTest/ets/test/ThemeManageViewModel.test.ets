@@ -18,7 +18,7 @@ import {
   SavedThemeEntry,
   ThemePackageSource,
   toPortableConfig
-} from '../../../main/ets/data/ThemePackageRepository';
+} from '../../../main/ets/data/repository/ThemePackageRepository';
 
 /**
  * 批6 `ThemeManageViewModel` 的落盘护栏。

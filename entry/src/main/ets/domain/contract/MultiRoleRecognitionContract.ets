@@ -14,7 +14,7 @@
  * 上游 `CastSymbolField` 是四个枚举值；本地用字符串字面量联合，与
  * `data/CastSyntaxStore.ets` 的 `withCastSymbol(config, field, value)` 同一套取值。
  */
-import { CastSyntaxConfig, CastSyntaxValidationError, defaultCastSyntaxConfig } from '../../data/CastSyntaxStore';
+import { CastSyntaxConfig, CastSyntaxValidationError, defaultCastSyntaxConfig } from '../../data/repository/CastSyntaxStore';
 
 /** 四个可配置的标记符号位（上游 `enum class CastSymbolField`）。 */
 export type CastSymbolField = 'markStart' | 'markEnd' | 'poolStart' | 'poolEnd';

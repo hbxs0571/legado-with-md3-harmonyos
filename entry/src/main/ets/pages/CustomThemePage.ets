@@ -12,7 +12,7 @@ import {
   CUSTOM_MATERIAL_VERSION_LABELS,
   CUSTOM_PALETTE_STYLES,
   CUSTOM_PALETTE_STYLE_LABELS
-} from '../data/CustomThemeColors';
+} from '../data/model/CustomThemeColors';
 import {
   CustomThemeColorSlot,
   CustomThemeEffect,

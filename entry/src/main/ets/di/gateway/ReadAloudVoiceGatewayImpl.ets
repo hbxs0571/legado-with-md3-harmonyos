@@ -7,11 +7,11 @@
  */
 
 import { common } from '@kit.AbilityKit';
-import { BookVoiceBinding } from '../../data/CastRepository';
+import { BookVoiceBinding } from '../../data/repository/CastRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 import { ReadAloudVoiceDao } from '../../data/dao/ReadAloudVoiceDao';
 import { ReadAloudVoiceGateway } from '../../domain/gateway/ReadAloudVoiceGateway';
-import { RdbQuery } from '../../data/RdbQuery';
+import { RdbQuery } from '../../data/repository/RdbQuery';
 import { appContext } from '../AppContext';
 
 export class ReadAloudVoiceGatewayImpl implements ReadAloudVoiceGateway {

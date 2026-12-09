@@ -1,13 +1,13 @@
 import {
   ReaderBackgroundStyle, READER_BACKGROUND_STYLES, READER_STYLE_PRESET_COUNT
-} from '../data/ReaderSettingsRepository';
-import { ReaderFontEntry, ReaderFontRepository } from '../data/ReaderFontRepository';
+} from '../data/repository/ReaderSettingsRepository';
+import { ReaderFontEntry, ReaderFontRepository } from '../data/repository/ReaderFontRepository';
 import { READER_MENU_SLIDER_DRAGGING } from '../lib/AppStateKeys';
-import { ReaderSettingsRepository } from '../data/ReaderSettingsRepository';
+import { ReaderSettingsRepository } from '../data/repository/ReaderSettingsRepository';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { Context } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
-import { READER_COLUMN_MODE_TITLES, readerColumnModeTitle } from '../data/ReaderColumnMode';
+import { READER_COLUMN_MODE_TITLES, readerColumnModeTitle } from '../data/model/ReaderColumnMode';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { UiColorSheet } from '../components/settings/UiColorSheet';
@@ -23,22 +23,22 @@ import { UiAction } from '../components/settings/UiAction';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
-import { ReaderHighlightRuleRepository } from '../data/ReaderHighlightRuleRepository';
+import { ReaderHighlightRuleRepository } from '../data/repository/ReaderHighlightRuleRepository';
 import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
 import {
   defaultReaderSelectionMenuItems,
   parseReaderSelectionMenuConfig,
   ReaderSelectionMenuItem,
   serializeReaderSelectionMenuConfig
-} from '../data/ReaderSelectionMenu';
+} from '../data/model/ReaderSelectionMenu';
 import {
   ReaderActionOption, ReaderBottomActionConfig, READER_ACTION_OPTIONS,
   READER_LOCAL_BOTTOM_ACTION_DEFAULTS, READER_LOCAL_TOP_ACTION_DEFAULTS,
   ReaderInfoSettings, DEFAULT_READER_INFO_SETTINGS, ReaderPaddingSettings, DEFAULT_READER_PADDING_SETTINGS,
   copyReaderPaddingSettings, updateReaderInfoSettings,
   READER_CLICK_REGION_ACTIONS, READER_CLICK_REGION_DEFAULTS
-} from '../data/ReaderSettingsRepository';
-import { readCardStyleSnapshot, resolveCardCornerRadius } from '../data/ThemeCardStyle';
+} from '../data/repository/ReaderSettingsRepository';
+import { readCardStyleSnapshot, resolveCardCornerRadius } from '../data/model/ThemeCardStyle';
 import curves from '@ohos.curves';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';

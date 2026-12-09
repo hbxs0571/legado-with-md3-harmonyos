@@ -10,8 +10,8 @@
 //   ⑥ 全部失败给出原因汇总，调用方 toast「自动换源失败」。
 // 上游在这条链上**没有确认弹窗**，换过去时照迁阅读进度（changeTo(options) 带迁移），
 // 任务书 :3520 要求「必须弹确认」与上游冲突，按工作区长期口径对齐上游，改判写进提交信息。
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { CacheSettingsRepository } from '../data/CacheSettingsRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { CacheSettingsRepository } from '../data/repository/CacheSettingsRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { ChangeSourceCandidate } from '../domain/usecase/ChangeSourceSearchUseCase';
 import { SearchBookItem, RemoteChapter, SourceStageState } from './SourceModels';

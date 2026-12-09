@@ -16,7 +16,7 @@
  * `undefined` 传给仓储，导致「按类型过滤」这条链路根本走不通 —— 容器按上游
  * 透传 `state.typeFilter`，这是本次一并修掉的差异。
  */
-import { BookKnowledgeEntry, BookKnowledgeRepository } from '../data/BookKnowledgeRepository';
+import { BookKnowledgeEntry, BookKnowledgeRepository } from '../data/repository/BookKnowledgeRepository';
 import {
   KnowledgeEntryUi, KnowledgeListEffect, KnowledgeListIntent, KnowledgeListUiState,
   emptyKnowledgeListUiState, knowledgeListEffectOpenKnowledgeDetail, knowledgeListEffectShowToast

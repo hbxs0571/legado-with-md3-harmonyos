@@ -28,8 +28,8 @@ import {
 } from '../../components/knowledge/KnowledgeShared';
 import {
   CharacterListItemUi, CharacterListUiState, characterRoleOrder, emptyCharacterListUiState, jsonArrayToList
-} from '../../data/KnowledgeContract';
-import { BookKnowledgeRepository, BookCharacterProfile } from '../../data/BookKnowledgeRepository';
+} from '../../data/model/KnowledgeContract';
+import { BookKnowledgeRepository, BookCharacterProfile } from '../../data/repository/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 

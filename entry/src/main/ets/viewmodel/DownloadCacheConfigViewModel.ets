@@ -18,7 +18,7 @@
  *    漫画缓存落在 `online_book_cache/<书>/images`，统计与清理都按这两个真实目录走。
  */
 import { fileIo } from '@kit.CoreFileKit';
-import { CoverCacheService } from '../data/CoverCacheService';
+import { CoverCacheService } from '../data/repository/CoverCacheService';
 import { appContainer } from '../di/AppContainer';
 import { DownloadCacheSettingsGateway } from '../domain/gateway/DownloadCacheSettingsGateway';
 import { DownloadCacheSettings } from '../domain/model/settings/DownloadCacheSettings';

@@ -7,8 +7,8 @@ import {
   BgmPoolMember,
   BgmPoolRepository,
   BgmTrack
-} from '../../data/BgmPoolRepository';
-import { GroupSlot, PoolSlot } from '../../data/VoicePoolRepository';
+} from '../../data/repository/BgmPoolRepository';
+import { GroupSlot, PoolSlot } from '../../data/repository/VoicePoolRepository';
 import {
   CastGroupRow,
   CastMemberRow,
@@ -18,7 +18,7 @@ import {
   castMemberRow,
   castPoolRow
 } from './CastPoolModels';
-import { BgmSceneRepository } from '../../data/CastRepository';
+import { BgmSceneRepository } from '../../data/repository/CastRepository';
 import { appContainer } from '../../di/AppContainer';
 
 /**

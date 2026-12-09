@@ -7,11 +7,11 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { VoicePool } from '../VoicePoolRepository';
-import { VoicePoolGroup } from '../VoicePoolRepository';
-import { VoicePoolMember } from '../VoicePoolRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { VoicePool } from '../repository/VoicePoolRepository';
+import { VoicePoolGroup } from '../repository/VoicePoolRepository';
+import { VoicePoolMember } from '../repository/VoicePoolRepository';
 import { SlotRow } from '../entities/SlotRow';
 
 export class VoicePoolDao {

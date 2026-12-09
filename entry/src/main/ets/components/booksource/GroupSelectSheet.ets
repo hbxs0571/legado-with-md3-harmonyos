@@ -19,7 +19,7 @@
 //      所以按本仓既有约定（`BookshelfPage.GroupManagerSheet`）在面板内切换内容。
 import { Book } from '../../model/Book';
 import { BookGroup } from '../../model/BookGroup';
-import { BookGroupRepository } from '../../data/BookGroupRepository';
+import { BookGroupRepository } from '../../data/repository/BookGroupRepository';
 import { AppGlyph } from '../AppGlyph';
 import { SelectionItemCard, SmallPlainIconButton } from './SelectionItemCard';
 import { GroupEditorSheet } from './GroupEditorSheet';

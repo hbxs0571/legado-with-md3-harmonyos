@@ -13,15 +13,15 @@
 import { Book } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { BookSource } from '../model/BookSource';
-import { BookRepository } from '../data/BookRepository';
-import { BookSourceRepository } from '../data/BookSourceRepository';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { BookRepository } from '../data/repository/BookRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { SearchKeyword } from '../model/SearchKeyword';
-import { SearchKeywordRepository } from '../data/SearchKeywordRepository';
-import { SearchBookRepository } from '../data/SearchBookRepository';
-import { LocalPreferencesRepository, LocalPreferencesKeys } from '../data/LocalPreferencesRepository';
-import { PrivateAccessRepository, isPrivateBook } from '../data/PrivateAccessRepository';
-import { bookCoverSharedElementKey } from '../data/BookCoverSharedElement';
+import { SearchKeywordRepository } from '../data/repository/SearchKeywordRepository';
+import { SearchBookRepository } from '../data/repository/SearchBookRepository';
+import { LocalPreferencesRepository, LocalPreferencesKeys } from '../data/local/LocalPreferencesRepository';
+import { PrivateAccessRepository, isPrivateBook } from '../data/repository/PrivateAccessRepository';
+import { bookCoverSharedElementKey } from '../data/model/BookCoverSharedElement';
 import { BookSearchControl, SearchBooksUseCase, SearchProgress, SearchOutcome,
   SearchScopeFilter } from '../domain/usecase/SearchBooksUseCase';
 import { MergedBook } from '../bookSource/SearchResultMerger';

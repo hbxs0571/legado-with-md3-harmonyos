@@ -20,7 +20,7 @@ import { AppGlyph, AppGlyphName } from '../AppGlyph';
 import { UiMenuPanel, UiMenuItem } from '../UiMenu';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { SPACE_12, SPACE_4, SPACE_8, RADIUS_INNER } from '../UiTokens';
-import { NavIconLibrary, navIconSlotInfos, NavIconSlotInfo } from '../../data/NavIconLibrary';
+import { NavIconLibrary, navIconSlotInfos, NavIconSlotInfo } from '../../data/repository/NavIconLibrary';
 import { picker } from '@kit.CoreFileKit';
 import { Strings } from '../../lib/Strings';
 

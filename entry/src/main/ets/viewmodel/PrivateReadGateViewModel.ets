@@ -39,7 +39,7 @@ import {
 } from '../domain/model/PrivateAccess';
 import { PrivateAccessSettings } from '../domain/model/settings/PrivateAccessSettings';
 import { Book } from '../model/Book';
-import { BookRepository } from '../data/BookRepository';
+import { BookRepository } from '../data/repository/BookRepository';
 
 /** UiState 的可变实现：`snapshot()` 逐字段重建，ArkTS 不能 spread。 */
 export class PrivateReadGateUiStateModel implements PrivateReadGateUiState {

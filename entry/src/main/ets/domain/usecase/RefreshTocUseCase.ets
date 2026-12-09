@@ -19,10 +19,10 @@ import { BookSourceRuntime } from '../../bookSource/BookSourceRuntime';
 import { RemoteChapter, SourceStageState } from '../../bookSource/SourceModels';
 import { BookGroup } from '../../model/BookGroup';
 import { TagGroupRule } from '../../model/TagGroupRule';
-import { BookGroupRepository } from '../../data/BookGroupRepository';
-import { BookRepository } from '../../data/BookRepository';
-import { TagGroupRuleRepository } from '../../data/TagGroupRuleRepository';
-import { TagGroupRuleSync } from '../../data/TagGroupRuleSync';
+import { BookGroupRepository } from '../../data/repository/BookGroupRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
+import { TagGroupRuleRepository } from '../../data/repository/TagGroupRuleRepository';
+import { TagGroupRuleSync } from '../../data/model/TagGroupRuleSync';
 import { appContainer } from '../../di/AppContainer';
 
 /** 一次刷新的结果。book 为 undefined 表示书已被删除，没写回。 */

@@ -42,7 +42,7 @@ import {
   importItemWrapperOf
 } from '../domain/contract/UiStateBasics';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
-import { ReaderHighlightRulePresets } from '../data/ReaderHighlightRulePresets';
+import { ReaderHighlightRulePresets } from '../data/model/ReaderHighlightRulePresets';
 import { readTextFromUri, writeTextToUri } from '../reader/cast/RegexCastTransfer';
 import { HttpClient, HttpTextResponse, longHttpTimeout } from '../net/HttpClient';
 

@@ -12,8 +12,8 @@
  */
 
 import { Context } from '@kit.AbilityKit';
-import { AiRepository } from '../data/AiRepository';
-import { md5Hex32 } from '../data/BackupCrypto';
+import { AiRepository } from '../data/repository/AiRepository';
+import { md5Hex32 } from '../data/security/BackupCrypto';
 import { AiModelProfile, AiProviderProfile, AiTaskPreset } from '../model/AiAssistant';
 import { AiGenerationParams, AiModelConfig, AiProviderConfig, AI_CAPABILITY_STREAMING,
   AI_CAPABILITY_TOOLS, AI_CAPABILITY_REASONING, AI_CAPABILITY_VISION, AI_REASONING_MEDIUM,

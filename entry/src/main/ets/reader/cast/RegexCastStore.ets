@@ -6,10 +6,10 @@ import {
   REGEX_CAST_POOL_BGM,
   REGEX_CAST_POOL_ROLE,
   copyRegexCastRule
-} from '../../data/RegexCastRepository';
-import { BgmPoolRepository, BgmTrack } from '../../data/BgmPoolRepository';
-import { GroupSlot, PoolSlot, VoicePoolRepository } from '../../data/VoicePoolRepository';
-import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
+} from '../../data/repository/RegexCastRepository';
+import { BgmPoolRepository, BgmTrack } from '../../data/repository/BgmPoolRepository';
+import { GroupSlot, PoolSlot, VoicePoolRepository } from '../../data/repository/VoicePoolRepository';
+import { ReadAloudVoiceRepository } from '../../data/repository/ReadAloudVoiceRepository';
 import { CastGroupRow, CastPoolRow, castGroupRow, castPoolRow } from './CastPoolModels';
 import { VoiceEffectStore } from './VoiceEffectStore';
 import { appContainer } from '../../di/AppContainer';

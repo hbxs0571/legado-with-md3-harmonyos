@@ -1,10 +1,10 @@
 import { Book, BookChapter } from '../model/Book';
 import { ReaderSearchHistoryEntry } from '../model/ReaderSearchHistory';
-import { BookRepository } from '../data/BookRepository';
-import { LocalTextSemantics } from '../data/LocalTextSemantics';
-import { ReplaceRuleRepository } from '../data/ReplaceRuleRepository';
-import { ReaderSearchHistoryRepository } from '../data/ReaderSearchHistoryRepository';
-import { ReaderSearchRegex } from '../data/ReaderSearchRegex';
+import { BookRepository } from '../data/repository/BookRepository';
+import { LocalTextSemantics } from '../data/model/LocalTextSemantics';
+import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
+import { ReaderSearchHistoryRepository } from '../data/repository/ReaderSearchHistoryRepository';
+import { ReaderSearchRegex } from '../data/model/ReaderSearchRegex';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
 import { AppGlyph } from '../components/AppGlyph';
 import { BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';

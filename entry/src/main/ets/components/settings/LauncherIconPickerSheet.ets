@@ -16,7 +16,7 @@ import { SPACE_8, SPACE_12, SPACE_16, SPACE_24 } from '../UiTokens';
 import {
   LauncherIconEntry, LauncherIconQuery, queryLauncherIcons,
   selectLauncherIcon, disableLauncherIcon, launcherIconErrorText
-} from '../../data/LauncherIconLibrary';
+} from '../../data/repository/LauncherIconLibrary';
 import { Strings } from '../../lib/Strings';
 
 /** 网格列数，对齐上游 `GridCells.Fixed(3)`。 */

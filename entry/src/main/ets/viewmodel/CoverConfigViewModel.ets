@@ -33,7 +33,7 @@ import { CoverSettings } from '../domain/model/settings/CoverSettings';
 import { CoverAlbum, CoverAlbumImage } from '../domain/model/CoverAlbum';
 import { CoverAlbumUseCase } from '../domain/usecase/CoverAlbumUseCase';
 import { CoverSettingsGateway } from '../domain/gateway/CoverSettingsGateway';
-import { CoverRule, CoverRuleRepository, DEFAULT_COVER_RULE, copyCoverRule, isDefaultCoverRule } from '../data/CoverRuleRepository';
+import { CoverRule, CoverRuleRepository, DEFAULT_COVER_RULE, copyCoverRule, isDefaultCoverRule } from '../data/repository/CoverRuleRepository';
 
 /** 可变的界面状态实现，字段与契约接口逐项对应。 */
 export class CoverConfigUiStateModel implements CoverConfigUiState {

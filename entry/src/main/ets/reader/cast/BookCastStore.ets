@@ -12,13 +12,13 @@
  *   角色数据变动后自己重跑（本层只暴露 `revision` 供消费侧判断要不要重排）。
  */
 
-import { CastCharacter, CastCharacterRepository, ChapterRoleAssignmentRepository } from '../../data/CastRepository';
+import { CastCharacter, CastCharacterRepository, ChapterRoleAssignmentRepository } from '../../data/repository/CastRepository';
 import {
   BK_STATUS_ACTIVE,
   BookKnowledgeRepository,
   BookCharacterProfile
-} from '../../data/BookKnowledgeRepository';
-import { ReadAloudVoiceRepository } from '../../data/ReadAloudVoiceRepository';
+} from '../../data/repository/BookKnowledgeRepository';
+import { ReadAloudVoiceRepository } from '../../data/repository/ReadAloudVoiceRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 import { CastMarkers } from './CastMarkers';
 import { CastProfileMirror } from './CastProfileMirror';

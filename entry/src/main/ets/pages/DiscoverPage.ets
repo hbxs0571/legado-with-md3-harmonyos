@@ -26,7 +26,7 @@ import { AppAlertDialog } from '../components/AppAlertDialog';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { SelectionItemCard } from '../components/booksource/SelectionItemCard';
 import { TinyClickableSettingItem, ValueStepper } from '../components/TinySettingItems';
-import { withAlphaHex } from '../data/ColorLerp';
+import { withAlphaHex } from '../data/model/ColorLerp';
 import { SearchBar } from '../components/booksource/SearchBar';
 import { ExploreKindItem, ExploreKindSelectSheet } from '../components/booksource/ExploreKindItem';
 import { ExploreShowRouteScreen } from './ExploreShowPage';
@@ -36,7 +36,7 @@ import { popReaderSheetDismiss, pushReaderSheetDismiss } from '../components/Rea
 // 需要引擎对象（exploreUrl / loginUrl）时经 `LegadoSourceMapper.fromLocal` 转换。
 import { BookSource } from '../model/BookSource';
 import { LegadoSourceMapper } from '../bookSource/LegadoSourceMapper';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookSourceLoginCoordinator } from '../bookSource/BookSourceLoginCoordinator';
 import { ExploreCoordinator } from '../bookSource/ExploreCoordinator';
 import { ExploreKindUiUseCase } from '../domain/usecase/ExploreKindUiUseCase';
@@ -54,14 +54,14 @@ import {
   ExploreKindLoadResult,
   ExploreMainPreferences,
   ExploreMainSourceItem
-} from '../data/ExploreMainSettings';
+} from '../data/model/ExploreMainSettings';
 import {
   EXPLORE_GRID_COUNT_MAX,
   EXPLORE_GRID_COUNT_MIN,
   ExploreLayoutSettings,
   ExploreLayoutSettingsRepository
-} from '../data/ExploreLayoutSettings';
-import { LocalPreferencesRepository } from '../data/LocalPreferencesRepository';
+} from '../data/repository/ExploreLayoutSettings';
+import { LocalPreferencesRepository } from '../data/local/LocalPreferencesRepository';
 import {
   BODY_SMALL,
   LABEL_MEDIUM,
@@ -70,7 +70,7 @@ import {
 } from '../components/typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../components/UiTokens';
 import { Book } from '../model/Book';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';

@@ -18,7 +18,7 @@
  * `AppDownloadCacheSettingsPage.ets:131` 原本就是这么调的，这里只是把它收进网关。
  */
 import { DatabaseMaintenanceGateway } from '../../domain/gateway/DatabaseMaintenanceGateway';
-import { RdbQuery } from '../../data/RdbQuery';
+import { RdbQuery } from '../../data/repository/RdbQuery';
 import { appContext } from '../AppContext';
 
 export class DatabaseMaintenanceGatewayImpl implements DatabaseMaintenanceGateway {

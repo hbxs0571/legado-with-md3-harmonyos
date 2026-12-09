@@ -11,7 +11,7 @@ import {
   BookSourceCheckResult as LocalResult,
   BookSourceCheckState as LocalState
 } from '../../bookSource/BookSourceCheckCoordinator';
-import { CheckSourceSettingsRepository } from '../../data/CheckSourceSettingsRepository';
+import { CheckSourceSettingsRepository } from '../../data/repository/CheckSourceSettingsRepository';
 import { appContext } from '../AppContext';
 
 /**

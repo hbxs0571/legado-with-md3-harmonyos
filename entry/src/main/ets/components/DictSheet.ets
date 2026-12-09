@@ -29,7 +29,7 @@ import { AppTabRow } from './AppTabRow';
 import { RichIntro } from './RichIntro';
 import { AppGlyph } from './AppGlyph';
 import { DictRule } from '../model/DictRule';
-import { DictRuleRepository } from '../data/DictRuleRepository';
+import { DictRuleRepository } from '../data/repository/DictRuleRepository';
 import { SourceHttp } from '../bookSource/SourceHttp';
 import {
   BODY_MEDIUM, BODY_SMALL, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM

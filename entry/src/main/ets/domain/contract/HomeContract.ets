@@ -18,7 +18,7 @@
 import { Book } from '../../model/Book';
 import {
   HomeDashboardSection, HOME_DASHBOARD_SECTIONS, DEFAULT_DAILY_READING_GOAL_MINUTES
-} from '../../data/HomeDashboardSettingsRepository';
+} from '../../data/repository/HomeDashboardSettingsRepository';
 
 /** 备份目标。`mode` 与上游 `HomeBackupDestination(val mode: String)` 逐一对应。 */
 export enum HomeBackupDestination {

@@ -23,7 +23,7 @@ import { PlayerCardTabRow } from './PlayerCardTabRow';
 import { AloudStepper } from './ReadAloudGlassWidgets';
 import { AppGlyph } from './AppGlyph';
 // 进度快照直接用仓储的类型：ArkTS 不支持结构类型，另立一份同形 interface 无法互赋。
-import { ReadAloudAudioProgress } from '../data/ReadAloudAudioRepository';
+import { ReadAloudAudioProgress } from '../data/repository/ReadAloudAudioRepository';
 import {
   BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL_EMPHASIZED
 } from './typography/TypographyTokens';

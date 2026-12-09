@@ -6,7 +6,7 @@ import {
 } from '../../../main/ets/lib/HtmlStyledText';
 import {
   LocalSemanticDocument, LocalTextSemantics, LocalSemanticParagraph
-} from '../../../main/ets/data/LocalTextSemantics';
+} from '../../../main/ets/data/model/LocalTextSemantics';
 import { htmlToSemanticTextWithLinks, SemanticTextWithLinks } from '../../../main/ets/lib/HtmlSemanticText';
 
 /**

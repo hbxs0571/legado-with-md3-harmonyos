@@ -44,8 +44,8 @@ import {
   importStateIdle
 } from '../domain/contract/UiStateBasics';
 import { DictRule } from '../model/DictRule';
-import { DictRuleRepository } from '../data/DictRuleRepository';
-import { DictRuleImporter } from '../data/DictRuleImporter';
+import { DictRuleRepository } from '../data/repository/DictRuleRepository';
+import { DictRuleImporter } from '../data/repository/DictRuleImporter';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';

@@ -45,7 +45,7 @@ import {
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
 import { UiMenuItem, UiMenuPanel } from '../UiMenu';
 import { SearchBar } from './SearchBar';
-import { withAlphaHex } from '../../data/ColorLerp';
+import { withAlphaHex } from '../../data/model/ColorLerp';
 import { Strings } from '../../lib/Strings';
 
 /** 分类条目占的列数上限（上游 `calculateExploreKindRows(kinds, 6)`）。 */

@@ -28,8 +28,8 @@ import {
   changeCoverEffectSelected
 } from '../domain/contract/ChangeCoverContract';
 import { SearchBookItem } from '../bookSource/SourceModels';
-import { SearchBookRepository } from '../data/SearchBookRepository';
-import { realAuthorOf } from '../data/BookExportSettings';
+import { SearchBookRepository } from '../data/repository/SearchBookRepository';
+import { realAuthorOf } from '../data/repository/BookExportSettings';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import type { common } from '@kit.AbilityKit';

@@ -42,7 +42,7 @@
  */
 import { AppShellSettings } from '../../domain/model/settings/AppShellSettings';
 import { AppShellSettingsGateway } from '../../domain/gateway/AppShellSettingsGateway';
-import { ThemeSnapshot } from '../../data/ThemeSettingsRepository';
+import { ThemeSnapshot } from '../../data/repository/ThemeSettingsRepository';
 import { appContext } from '../AppContext';
 import { appContainer } from '../AppContainer';
 

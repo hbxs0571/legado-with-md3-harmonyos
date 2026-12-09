@@ -20,7 +20,7 @@ import { common } from '@kit.AbilityKit';
 import { Book } from '../../model/Book';
 import { BookChapter } from '../../model/Book';
 import { BOOK_TYPE_NOT_SHELF } from '../../model/Book';
-import { BookRepository } from '../../data/BookRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
 import { BookSourceRuntime } from '../../bookSource/BookSourceRuntime';
 import { ChangeSourceMigrationOptions } from './ChangeSourceSearchUseCase';
 import { ChangeBookSourceUseCase } from './ChangeBookSourceUseCase';

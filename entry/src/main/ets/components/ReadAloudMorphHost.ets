@@ -36,9 +36,9 @@ import {
   computePredictiveMorphProgress,
 } from '../readaloud/PlayerMorphFrames';
 import { ReadAloudMorphState, ReadAloudMorphStore } from '../readaloud/ReadAloudMorphState';
-import { lerpHexColor } from '../data/ColorLerp';
+import { lerpHexColor } from '../data/model/ColorLerp';
 import { PlayerBackground } from './PlayerBackground';
-import { ImageSeedColorExtractor } from '../data/ImageSeedColorExtractor';
+import { ImageSeedColorExtractor } from '../data/model/ImageSeedColorExtractor';
 
 /** 流光档背景快照源节点 id：宿主与播放页两边共用（宿主模式背景在宿主里）。 */
 export const READ_ALOUD_FLOW_BACKDROP_ID: string = 'read_aloud_flow_backdrop';

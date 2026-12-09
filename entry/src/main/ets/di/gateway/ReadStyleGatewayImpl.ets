@@ -61,8 +61,8 @@ import {
 import {
   READER_STYLE_PRESET_COUNT,
   ReaderSettingsSnapshot,
-} from '../../data/ReaderSettingsRepository';
-import { ReadBookStyleConfigRepository } from '../../data/ReadBookStyleConfigRepository';
+} from '../../data/repository/ReaderSettingsRepository';
+import { ReadBookStyleConfigRepository } from '../../data/repository/ReadBookStyleConfigRepository';
 
 /** 阅读模式三档（上游 `ReadStyleMode`）。本地只有 Day/Night 可达，见文件头第 3 条。 */
 const MODE_DAY: number = 0;

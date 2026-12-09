@@ -12,7 +12,7 @@ import { util, url } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { Book, BookChapter } from '../model/Book';
 import { AppLog } from '../lib/AppLog';
-import { ImageProgressListener } from '../data/OnlineBookProvider';
+import { ImageProgressListener } from '../data/model/OnlineBookProvider';
 import { SourceHttp } from './SourceHttp';
 
 /** 与上游 `AppPattern.imgPattern` 同一写法，也与本地 `ReaderBodyOnlyFilter.IMG_PATTERN` 一致。 */

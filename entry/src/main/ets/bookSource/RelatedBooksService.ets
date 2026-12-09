@@ -10,7 +10,7 @@
 // 没有 `relatedBooks` 字段，但本地书源把整条原始 JSON 存在 `BookSource.sourceJson` 里，
 // 所以这里直接从原始 JSON 取 `ruleBookInfo.relatedBooks`，不需要引擎改动。
 import { BookSource as LocalBookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { SearchBookItem } from './SourceModels';
 import { WebBookService } from './WebBookService';

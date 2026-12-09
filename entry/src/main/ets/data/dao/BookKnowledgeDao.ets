@@ -7,13 +7,13 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { BookCharacterEvent } from '../BookKnowledgeRepository';
-import { BookCharacterProfile } from '../BookKnowledgeRepository';
-import { BookCharacterRelation } from '../BookKnowledgeRepository';
-import { BookKnowledgeEntry } from '../BookKnowledgeRepository';
-import { BookOutlineNode } from '../BookKnowledgeRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { BookCharacterEvent } from '../repository/BookKnowledgeRepository';
+import { BookCharacterProfile } from '../repository/BookKnowledgeRepository';
+import { BookCharacterRelation } from '../repository/BookKnowledgeRepository';
+import { BookKnowledgeEntry } from '../repository/BookKnowledgeRepository';
+import { BookOutlineNode } from '../repository/BookKnowledgeRepository';
 
 export class BookKnowledgeDao {
   /**

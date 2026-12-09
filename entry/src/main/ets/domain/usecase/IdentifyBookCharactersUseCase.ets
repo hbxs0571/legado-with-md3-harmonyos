@@ -29,7 +29,7 @@ import { AiToolAwareGenerationUseCase, AiToolAwareHandlers, AI_TOOL_AWARE_CACHE_
 import { aiTextGateway } from '../../ai/AiTextGateway';
 import { AiTaskPresetConfig } from '../../ai/AiProfileRepository';
 import { BookCharacterProfile, BK_SOURCE_AI } from '../../data/entities/BookKnowledge';
-import { md5Hex32 } from '../../data/BackupCrypto';
+import { md5Hex32 } from '../../data/security/BackupCrypto';
 import { VoicePoolStore } from '../../reader/cast/VoicePoolStore';
 import { AppLog } from '../../lib/AppLog';
 

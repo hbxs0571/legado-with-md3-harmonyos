@@ -1,7 +1,7 @@
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
+import { RdbQuery } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
 import { Cache } from '../entities/Cache';
 
 /**

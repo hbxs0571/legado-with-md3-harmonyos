@@ -16,9 +16,9 @@ import { display } from '@kit.ArkUI';
 import { BookSource } from '@legado/sourceengine';
 import { BookSource as LocalBookSource } from '../model/BookSource';
 import { Book } from '../model/Book';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from '../bookSource/LegadoSourceMapper';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import {
   EXPLORE_GRID_COUNT_MAX,
   EXPLORE_GRID_COUNT_MIN,
@@ -28,13 +28,13 @@ import {
   EXPLORE_LAYOUT_MODE_LIST,
   ExploreLayoutSettings,
   ExploreLayoutSettingsRepository
-} from '../data/ExploreLayoutSettings';
+} from '../data/repository/ExploreLayoutSettings';
 import { ExploreCoordinator, ExploreOutcome } from '../bookSource/ExploreCoordinator';
 import { ExploreKind, ExploreKindParser } from '../bookSource/ExploreKind';
 import { supportsPageSelection } from '../bookSource/PageSelection';
 import { SearchBookItem } from '../bookSource/SourceModels';
-import { SearchBookRepository } from '../data/SearchBookRepository';
-import { bookCoverSharedElementKey } from '../data/BookCoverSharedElement';
+import { SearchBookRepository } from '../data/repository/SearchBookRepository';
+import { bookCoverSharedElementKey } from '../data/model/BookCoverSharedElement';
 import {
   BookShelfState,
   SearchBookGridItem,

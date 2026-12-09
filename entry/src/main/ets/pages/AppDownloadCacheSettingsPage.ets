@@ -8,7 +8,7 @@ import { UiInput } from '../components/settings/UiInput';
 import { CollapsingSettingsHeader } from '../components/CollapsingSettingsHeader';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { Book } from '../model/Book';
-import { CacheSettings, DEFAULT_CACHE_SETTINGS, copyCacheSettings, CacheSettingsRepository } from '../data/CacheSettingsRepository';
+import { CacheSettings, DEFAULT_CACHE_SETTINGS, copyCacheSettings, CacheSettingsRepository } from '../data/repository/CacheSettingsRepository';
 import { appContainer } from '../di/AppContainer';
 import {
   DownloadCacheConfigDialog,

@@ -16,7 +16,7 @@
  * - `update(transform)` → 读缓存 → `transform` → `save`，顺序与 `atomicUpdate` 一致
  */
 import { BookExportSettings, BookExportSettingsStore, defaultBookExportSettings }
-  from '../../data/BookExportSettings';
+  from '../../data/repository/BookExportSettings';
 import { BookExportSettingsGateway } from '../../domain/gateway/BookExportSettingsGateway';
 import { appContext } from '../AppContext';
 

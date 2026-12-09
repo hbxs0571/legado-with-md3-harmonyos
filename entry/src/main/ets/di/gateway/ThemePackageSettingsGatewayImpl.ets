@@ -42,13 +42,13 @@ import {
   normalizeBookInfoBackground,
   normalizeFontScale,
   normalizeOpacityPercent
-} from '../../data/ThemeSettingsRepository';
+} from '../../data/repository/ThemeSettingsRepository';
 import {
   CustomThemeColorSet,
   CustomThemeSnapshot
-} from '../../data/CustomThemeColors';
-import { colorToArgbInt, colorFromArgbInt } from '../../data/ThemePackageRepository';
-import { CoverSettings, CoverSettingsRepository } from '../../data/CoverSettingsRepository';
+} from '../../data/model/CustomThemeColors';
+import { colorToArgbInt, colorFromArgbInt } from '../../data/repository/ThemePackageRepository';
+import { CoverSettings, CoverSettingsRepository } from '../../data/repository/CoverSettingsRepository';
 import { BookshelfLayoutSettings } from '../../model/BookshelfLayout';
 import { AppShellSettings } from '../../domain/model/settings/AppShellSettings';
 import { appContext } from '../AppContext';

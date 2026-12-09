@@ -2,7 +2,7 @@ import { preferences } from '@kit.ArkData';
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { util } from '@kit.ArkTS';
 import { AnalyzeRule } from '@legado/sourceengine';
-import { EpubWriter } from '../data/EpubWriter';
+import { EpubWriter } from '../data/model/EpubWriter';
 import { HttpClient, longHttpTimeout } from '../net/HttpClient';
 
 /**

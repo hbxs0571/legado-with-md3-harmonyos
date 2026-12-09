@@ -18,7 +18,7 @@
 import { common } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
 import { RssArticle } from '../model/RssArticle';
-import { RssArticleRepository } from '../data/RssArticleRepository';
+import { RssArticleRepository } from '../data/repository/RssArticleRepository';
 import { RssService, RssArticlesResult } from '../bookSource/RssService';
 import { RssSourceRules } from '../bookSource/RssSourceRules';
 import {

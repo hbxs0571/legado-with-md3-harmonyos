@@ -30,7 +30,7 @@ import { BookGroup } from '../../model/BookGroup';
 import { BookEntity } from '../../data/entities/BookEntity';
 import { BookDao } from '../../data/dao/BookDao';
 import { BookGroupDao } from '../../data/dao/BookGroupDao';
-import { RdbQuery } from '../../data/RdbQuery';
+import { RdbQuery } from '../../data/repository/RdbQuery';
 import { appContext } from '../AppContext';
 
 /** 上游 `MAX_INTRO_CHARS = 320`：简介截断长度。 */

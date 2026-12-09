@@ -33,10 +33,10 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { AppLog } from '../lib/AppLog';
-import { ArchiveImporter } from '../data/ArchiveImporter';
-import { BookRepository } from '../data/BookRepository';
+import { ArchiveImporter } from '../data/repository/ArchiveImporter';
+import { BookRepository } from '../data/repository/BookRepository';
 import { Book } from '../model/Book';
-import { ImportTextSource } from '../data/ImportTextSource';
+import { ImportTextSource } from '../data/model/ImportTextSource';
 
 /** 分派结果种类。 */
 export enum FileAssociationOutcomeKind {

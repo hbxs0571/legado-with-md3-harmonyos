@@ -7,7 +7,7 @@ import {
   BODY_LARGE, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL
 } from '../components/typography/TypographyTokens';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../components/UiTokens';
-import { lerpHexColor } from '../data/ColorLerp';
+import { lerpHexColor } from '../data/model/ColorLerp';
 import { picker } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import {
@@ -29,8 +29,8 @@ import {
   BookVoiceCastingViewModel,
   castRoleTierOf
 } from '../viewmodel/BookVoiceCastingViewModel';
-import { CharacterAvatarCrop, CharacterAvatarStore } from '../data/CharacterAvatarStore';
-import { BINDING_SUBJECT_CHARACTER } from '../data/CastRepository';
+import { CharacterAvatarCrop, CharacterAvatarStore } from '../data/repository/CharacterAvatarStore';
+import { BINDING_SUBJECT_CHARACTER } from '../data/repository/CastRepository';
 import { BookCastStore, CastEditBundle, CastVoiceCandidate } from '../reader/cast/BookCastStore';
 import { CastMarkers } from '../reader/cast/CastMarkers';
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';

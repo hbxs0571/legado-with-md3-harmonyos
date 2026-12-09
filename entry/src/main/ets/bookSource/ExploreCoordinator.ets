@@ -2,7 +2,7 @@
 // 对齐上游 WebBook.exploreBookAwait（WebBook.kt:107-145）与 BookSourceExtensions.exploreKinds。
 import { BookSource } from '@legado/sourceengine';
 import { BookSource as LocalBookSource } from '../model/BookSource';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
 import { WebBookService } from './WebBookService';
 import { ExploreMenuParser, ExploreMenu } from './ExploreMenuParser';

@@ -1,5 +1,5 @@
 import { Book } from '../model/Book';
-import { BookRepository } from '../data/BookRepository';
+import { BookRepository } from '../data/repository/BookRepository';
 import { BookSourceRuntime } from './BookSourceRuntime';
 import { RemoteBookDetail, SourceStageState } from './SourceModels';
 import { appContainer } from '../di/AppContainer';

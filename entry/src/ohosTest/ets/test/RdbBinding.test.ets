@@ -2,7 +2,7 @@ import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { TxtTocRule } from '../../../main/ets/model/TxtTocRule';
 import { TxtTocRuleDao } from '../../../main/ets/data/dao/TxtTocRuleDao';
-import { RdbQuery, RdbValue } from '../../../main/ets/data/RdbQuery';
+import { RdbQuery, RdbValue } from '../../../main/ets/data/repository/RdbQuery';
 
 /**
  * 钉住 relationalStore 的参数绑定能力边界。

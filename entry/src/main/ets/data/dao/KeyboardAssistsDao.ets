@@ -7,9 +7,9 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { KeyboardAssist } from '../KeyboardAssistRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { KeyboardAssist } from '../repository/KeyboardAssistRepository';
 
 export class KeyboardAssistsDao {
   /**

@@ -31,7 +31,7 @@ import {
   voiceEffectEffectSaveExporter,
   voiceEffectEffectShowToast
 } from '../domain/contract/VoiceEffectContract';
-import { VoiceEffectPreset, copyVoiceEffectPreset, voiceEffectPreset } from '../data/VoiceEffectRepository';
+import { VoiceEffectPreset, copyVoiceEffectPreset, voiceEffectPreset } from '../data/repository/VoiceEffectRepository';
 import { VoiceEffectStore } from '../reader/cast/VoiceEffectStore';
 import { writeTextToUri } from '../reader/cast/VoiceEffectTransfer';
 import { Strings } from '../lib/Strings';

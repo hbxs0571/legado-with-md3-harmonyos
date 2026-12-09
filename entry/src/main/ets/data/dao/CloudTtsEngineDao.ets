@@ -7,8 +7,8 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
 import { CloudTtsEngine } from '../../model/CloudTtsModels';
 import { cloudTtsProviderFromStorage } from '../../model/CloudTtsModels';
 

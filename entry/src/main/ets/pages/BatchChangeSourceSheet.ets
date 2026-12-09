@@ -17,13 +17,13 @@ import { BookSource } from '../model/BookSource';
 import {
   ChangeSourceCandidate, ChangeSourceSearchUseCase, ChangeSourceMigrationOptions, defaultMigrationOptions
 } from '../domain/usecase/ChangeSourceSearchUseCase';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { SearchBookItem } from '../bookSource/SourceModels';
 import { AppGlyph } from '../components/AppGlyph';
 import { BookCover } from '../components/BookCover';
 import { ChangeSourceMigrationOptionsSheet } from '../components/booksource/ChangeSourceMigrationOptionsSheet';
 import { BookSourcePickerSheet } from '../components/booksource/BookSourcePickerSheet';
-import { DEFAULT_CHANGE_SOURCE_SETTINGS } from '../data/ChangeSourceSettingsRepository';
+import { DEFAULT_CHANGE_SOURCE_SETTINGS } from '../data/repository/ChangeSourceSettingsRepository';
 import { BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';

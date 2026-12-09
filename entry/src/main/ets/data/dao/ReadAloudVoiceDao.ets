@@ -7,9 +7,9 @@
  */
 import { Context } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
-import { RdbQuery, RdbValue } from '../RdbQuery';
-import { RdbCodec } from '../RdbCodec';
-import { BookVoiceBinding } from '../CastRepository';
+import { RdbQuery, RdbValue } from '../repository/RdbQuery';
+import { RdbCodec } from '../repository/RdbCodec';
+import { BookVoiceBinding } from '../repository/CastRepository';
 import { ReadAloudVoice } from '../../model/ReadAloudVoice';
 
 export class ReadAloudVoiceDao {

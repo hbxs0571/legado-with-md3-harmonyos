@@ -23,7 +23,7 @@
  *   听感就是段与段之间凭空顿一下；单元身上挂的音效不丢，并给下一个单元。
  */
 import type { Context } from '@kit.AbilityKit';
-import { BookRepository } from '../../data/BookRepository';
+import { BookRepository } from '../../data/repository/BookRepository';
 import { SpeechUnit } from '../../readaloud/SpeechSegmenter';
 import { CastMarkers } from './CastMarkers';
 import { RegexCastEffect, RegexCastStore } from './RegexCastStore';

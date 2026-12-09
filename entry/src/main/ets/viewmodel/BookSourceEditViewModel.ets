@@ -27,10 +27,10 @@
  */
 import { BookSource } from '../model/BookSource';
 import { BookSourceCodec } from '../data/codec/BookSourceCodec';
-import { BookSourceImporter } from '../data/BookSourceImporter';
-import { ImportTextSource, WRONG_FORMAT } from '../data/ImportTextSource';
-import { OldDataImporter } from '../data/OldDataImporter';
-import { CacheManager } from '../data/CacheManager';
+import { BookSourceImporter } from '../data/repository/BookSourceImporter';
+import { ImportTextSource, WRONG_FORMAT } from '../data/model/ImportTextSource';
+import { OldDataImporter } from '../data/repository/OldDataImporter';
+import { CacheManager } from '../data/repository/CacheManager';
 import { autoCompleteRule } from '../bookSource/RuleComplete';
 import { CookieStore } from '@legado/sourceengine';
 import { appContainer } from '../di/AppContainer';

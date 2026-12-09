@@ -1,6 +1,6 @@
 import { preferences } from '@kit.ArkData';
-import { VoiceEffectPreset, VoiceEffectRepository, copyVoiceEffectPreset, voiceEffectPreset } from '../../data/VoiceEffectRepository';
-import { CastCharacterRepository } from '../../data/CastRepository';
+import { VoiceEffectPreset, VoiceEffectRepository, copyVoiceEffectPreset, voiceEffectPreset } from '../../data/repository/VoiceEffectRepository';
+import { CastCharacterRepository } from '../../data/repository/CastRepository';
 import { appContainer } from '../../di/AppContainer';
 
 /**

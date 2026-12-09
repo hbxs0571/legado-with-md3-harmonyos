@@ -19,8 +19,8 @@ import {
   addThemeConfig,
   loadThemeConfigs,
   validateThemeConfig
-} from '../data/ThemeConfigStore';
-import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/ImportTextSource';
+} from '../data/repository/ThemeConfigStore';
+import { ImportTextSource, ImportTextKind, WRONG_FORMAT } from '../data/model/ImportTextSource';
 import {
   ImportCandidate,
   ImportRulesEffect,

@@ -11,9 +11,9 @@
 import { BookSource as EngineBookSource } from '@legado/sourceengine';
 import { Book } from '../model/Book';
 import { HomepageModule } from '../model/HomepageModule';
-import { BookSourceRepository } from '../data/BookSourceRepository';
+import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { LegadoSourceMapper } from './LegadoSourceMapper';
-import { HomepageModuleRepository } from '../data/HomepageModuleRepository';
+import { HomepageModuleRepository } from '../data/repository/HomepageModuleRepository';
 import { ExploreCoordinator, ExploreOutcome } from './ExploreCoordinator';
 import { ExploreKind, ExploreKindParser } from './ExploreKind';
 import { SearchBookItem } from './SourceModels';
@@ -29,7 +29,7 @@ import {
   homepageModuleTypeOfKey,
   isInfiniteModule,
   moduleGlobalIdOf
-} from '../data/HomepageContract';
+} from '../data/model/HomepageContract';
 import { BookShelfState } from '../components/booksource/SearchBookItems';
 import { appContainer } from '../di/AppContainer';
 

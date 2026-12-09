@@ -20,7 +20,7 @@
  */
 import {
   ChangeSourceSettings as LocalChangeSourceSettings, ChangeSourceSettingsRepository
-} from '../../data/ChangeSourceSettingsRepository';
+} from '../../data/repository/ChangeSourceSettingsRepository';
 import { ChangeSourceMigrationOptions } from '../../domain/usecase/ChangeSourceSearchUseCase';
 import { ChangeSourceSettings } from '../../domain/model/settings/ChangeSourceSettings';
 import { ChangeSourceSettingsGateway } from '../../domain/gateway/ChangeSourceSettingsGateway';

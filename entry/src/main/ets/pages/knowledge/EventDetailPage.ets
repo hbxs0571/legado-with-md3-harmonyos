@@ -16,10 +16,10 @@ import { SPACE_12, SPACE_16, SPACE_24 } from '../../components/UiTokens';
 import { KnowledgeEditFieldCard } from '../../components/knowledge/KnowledgeShared';
 import {
   EventDetailUiState, emptyEventDetailUiState
-} from '../../data/KnowledgeContract';
+} from '../../data/model/KnowledgeContract';
 import {
   BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile
-} from '../../data/BookKnowledgeRepository';
+} from '../../data/repository/BookKnowledgeRepository';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 

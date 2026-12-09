@@ -7,9 +7,9 @@ import {
   bookInfoEditKindListIntent,
   bookInfoEditTextIntent, bookInfoEditTypeIntent, cloneBookInfoEditUiState, emptyBookInfoEditUiState,
   normalizeBookInfoEditType, splitBookInfoTags
-} from '../data/BookInfoEditContract';
+} from '../data/model/BookInfoEditContract';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
-import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
+import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { UiSwitch } from '../components/settings/UiSwitch';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD, SPACE_8, SPACE_12, SPACE_16 } from '../components/UiTokens';
@@ -25,7 +25,7 @@ import {
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
 import { AppAlertDialog } from '../components/AppAlertDialog';
-import { UiHaptics } from '../data/UiHaptics';
+import { UiHaptics } from '../data/model/UiHaptics';
 import { curves, window } from '@kit.ArkUI';
 import { Strings } from '../lib/Strings';
 

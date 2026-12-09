@@ -27,7 +27,7 @@
  * - 上游 `LocalDate` 在本地是 `yyyy-MM-dd` 字符串（`data/ReadRecordOverview.ets`
  *   全部按字符串键算，已验过日/周/月/年/总五档与热力图聚合）。
  */
-import { ReadRecordOverviewState, ReadPeriod } from '../../data/ReadRecordOverview';
+import { ReadRecordOverviewState, ReadPeriod } from '../../data/model/ReadRecordOverview';
 
 /** 上游 `ReadRecordOverviewIntent` 三支的判别值。 */
 export type ReadRecordOverviewIntentKind = 'SetPeriod' | 'NextDate' | 'PreviousDate';
