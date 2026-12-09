@@ -193,6 +193,7 @@ import {
 } from '../domain/contract/AboutContract';
 import { AppUpdateRepository } from '../data/AppUpdateRepository';
 import { Strings } from '../lib/Strings';
+import { EffectScope } from '../lib/Effect';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const PROFILE_MENU_WIDTH: number = 260;
@@ -379,8 +380,9 @@ export struct BookSourceManagePage {
    * `:102-103 LaunchedEffect(initialImportUrl) { initialImportUrl?.let {
    * viewModel.onIntent(BookSourceIntent.Import(it)) } }`）。
    *
-   * 上游由 `LaunchedEffect` 消费一次；本地在 `aboutToAppear` 里读一次并回调
-   * `onImportUrlConsumed` 让宿主清空，避免返回本页时重复导入。
+   * 上游是 `LaunchedEffect(initialImportUrl)`——**key 一变就重跑**。本地原先只在
+   * `aboutToAppear` 里读一次，于是「已经在本页时再次带 URL 进来」会被静默丢弃
+   * （页面没重新出现，`aboutToAppear` 不会跑）。现由 `onDidBuild` 的 `EffectScope` 按 key 驱动。
    */
   @Prop initialImportUrl: string = '';
   onImportUrlConsumed: () => void = () => {};
@@ -396,28 +398,37 @@ export struct BookSourceManagePage {
   /** 待落库的解析结果；选完保留项后调 importRules。 */
   private pendingImportRules: BookSource[] = [];
   private pendingImportSkipped: number = 0;
+  /** 本页的声明式副作用作用域（批11d）。 */
+  private effects: EffectScope = new EffectScope();
 
   aboutToAppear(): void {
     this.reloadSources();
     BookSourceCheckCoordinator.subscribe(this.onCheckStateChanged);
-    this.consumeInitialImportUrl();
   }
 
   /**
-   * 上游 `BookSourceScreen.kt:102-103` 的 `LaunchedEffect(initialImportUrl)`：
-   * 带 URL 进来时直接走一次网络导入，消费完通知宿主清空。
+   * 对齐上游 `LaunchedEffect(initialImportUrl)`：key 是本页收到的 URL。
+   *
+   * 消费完调 `onImportUrlConsumed` 让宿主把 URL 清空，清空后 key 变回空串，
+   * 副作用重跑一次但因 URL 为空直接返回——与上游 `initialImportUrl?.let {}` 的
+   * 「消费一次」语义一致，且不会重复导入。
    */
-  private consumeInitialImportUrl(): void {
-    const url: string = this.initialImportUrl.trim();
-    if (url.length === 0) {
-      return;
-    }
-    this.onImportUrlConsumed();
-    this.importOnlineUrl = url;
-    this.importFromOnlineUrl();
+  onDidBuild(): void {
+    this.effects.declare('initialImportUrl', [this.initialImportUrl], () => {
+      const url: string = this.initialImportUrl.trim();
+      if (url.length === 0) {
+        return undefined;
+      }
+      this.onImportUrlConsumed();
+      this.importOnlineUrl = url;
+      void this.importFromOnlineUrl();
+      return undefined;
+    });
+    this.effects.sync();
   }
 
   aboutToDisappear(): void {
+    this.effects.dispose();
     BookSourceCheckCoordinator.unsubscribe(this.onCheckStateChanged);
   }
 

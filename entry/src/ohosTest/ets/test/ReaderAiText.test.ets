@@ -1,10 +1,13 @@
-import { describe, expect, it } from '@ohos/hypium';
+import { describe, beforeAll, expect, it } from '@ohos/hypium';
+import { abilityDelegatorRegistry } from '@kit.TestKit';
+import { Context } from '@kit.AbilityKit';
+import { setAppContext } from '../../../main/ets/di/AppContext';
 import {
   AI_REWRITE_REFERENCE_EXCERPT_CHARS,
   AI_REWRITE_REFERENCE_MAX_EXCERPTS,
-  AI_REWRITE_DEFAULT_PRESETS,
   AiReferenceChapter,
   aiErrorMessage,
+  buildAiRewriteDefaultPresets,
   buildAiRewriteInstruction,
   buildAiRewriteReferenceContext,
   buildSelectionContext,
@@ -19,10 +22,14 @@ import { parseCleanReplacement } from '../../../main/ets/domain/usecase/CleanSel
 /**
  * F-57 划词净化 / 划词改写的纯函数单测。
  *
- * 被测函数全部是「字符串进、字符串出」的纯逻辑，不碰 RDB、不碰 UI、不碰 Context，
+ * 被测函数大部分是「字符串进、字符串出」的纯逻辑，不碰 RDB、不碰 UI、不碰 Context，
  * 所以能在 ohosTest 里直接跑。每条断言的期望值都对着上游
  * `ui/book/read/ReadAiDelegate.kt` 与 `domain/usecase/CleanSelectedTextUseCase.kt` 算过，
  * 注释里写了上游出处。
+ *
+ * 例外是改写预设那组：批11b 把三条默认预设从模块级常量改成了函数
+ * （常量在 import 期求值会早于 `setAppContext`，取资源直接抛「AppContext 尚未初始化」），
+ * 现在调用 `buildAiRewriteDefaultPresets()` 时才读 `Strings`，所以那组要先备好上下文。
  */
 export default function readerAiTextTest(): void {
   describe('ReadAiTextSupport 选区上下文', () => {
@@ -264,15 +271,28 @@ export default function readerAiTextTest(): void {
   });
 
   describe('ReadAiTextSupport 改写预设与错误文案', () => {
+    beforeAll(async () => {
+      // 批11b 后三条默认预设改由函数取值，`Strings.get` 需要应用上下文。
+      // 正常运行时 EntryAbility.onCreate 已经设过；测试进程里补一次，不依赖启动顺序。
+      const delegator = abilityDelegatorRegistry.getAbilityDelegator();
+      await delegator.startAbility({ bundleName: 'io.legado.harmony', abilityName: 'EntryAbility' });
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout(resolve, 3000);
+      });
+      const ability = await delegator.getCurrentTopAbility();
+      setAppContext(ability.context as Context);
+    });
+
     it('三条内置默认预设的 id 与名称照抄上游', 0, () => {
       // 上游 values-zh-rCN/strings.xml:2333-2338
-      expect(AI_REWRITE_DEFAULT_PRESETS.length).assertEqual(3);
-      expect(AI_REWRITE_DEFAULT_PRESETS[0].id).assertEqual('default_polish');
-      expect(AI_REWRITE_DEFAULT_PRESETS[0].name).assertEqual('润色文风');
-      expect(AI_REWRITE_DEFAULT_PRESETS[1].id).assertEqual('default_concise');
-      expect(AI_REWRITE_DEFAULT_PRESETS[1].name).assertEqual('精简段落');
-      expect(AI_REWRITE_DEFAULT_PRESETS[2].id).assertEqual('default_dialogue');
-      expect(AI_REWRITE_DEFAULT_PRESETS[2].name).assertEqual('口语自然');
+      const presets = buildAiRewriteDefaultPresets();
+      expect(presets.length).assertEqual(3);
+      expect(presets[0].id).assertEqual('default_polish');
+      expect(presets[0].name).assertEqual('润色文风');
+      expect(presets[1].id).assertEqual('default_concise');
+      expect(presets[1].name).assertEqual('精简段落');
+      expect(presets[2].id).assertEqual('default_dialogue');
+      expect(presets[2].name).assertEqual('口语自然');
     });
 
     it('未配置模型错误翻成中文提示', 0, () => {

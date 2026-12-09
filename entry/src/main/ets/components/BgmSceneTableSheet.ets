@@ -20,6 +20,7 @@ import {
   BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED
 } from './typography/TypographyTokens';
 import { Strings } from '../lib/Strings';
+import { EffectScope } from '../lib/Effect';
 
 /** 空表占位区高度，对齐上游 `height(180.dp)`。 */
 const TABLE_EMPTY_HEIGHT: number = 180;
@@ -54,22 +55,23 @@ export struct BgmSceneTableSheet {
   @State private editingOrdinal: number = -1;
   /** 本屏自己的刷新计数，与 `BgmSceneStore.version` 一起进 key。 */
   @State private refreshKey: number = 0;
-  private loadKey: string = '';
-
-  aboutToAppear(): void {
-    this.reload(true);
-  }
+  /**
+   * 读取序号。每发起一次读取就 +1，回包时序号不是最新的就丢弃。
+   * 上游 `produceState` 在 key 变化时会取消上一个协程，`withContext(Dispatchers.IO)` 随之
+   * 停掉；本地没有可取消的 Promise，用序号作废过期回包是等价做法——否则快速连改两段
+   * 配乐、或切章节的瞬间，先发的旧请求后到，会把新表覆盖回旧值。
+   */
+  private loadSeq: number = 0;
+  /** 本组件的声明式副作用作用域（批11d）。 */
+  private effects: EffectScope = new EffectScope();
 
   /**
-   * 重读总览。
-   * @param force 本屏主动触发（保存/删除后）时置 true，跳过 key 相同判断。
+   * 重读总览。**不再做 key 去重**——去重交给 `EffectScope`（key 相同则不重跑），
+   * 这里只负责「发一次请求、丢弃过期回包」。
    */
-  private reload(force: boolean): void {
-    const key = `${this.book?.id ?? ''}#${this.chapterIndex}#${this.refreshKey}#${BgmSceneStore.version}`;
-    if (!force && key === this.loadKey) {
-      return;
-    }
-    this.loadKey = key;
+  private reload(): void {
+    this.loadSeq += 1;
+    const seq = this.loadSeq;
     const context = this.getUIContext().getHostContext();
     const book = this.book;
     if (context === undefined || book === undefined) {
@@ -78,11 +80,44 @@ export struct BgmSceneTableSheet {
     }
     BgmSceneStore.overview(context, book, this.chapterIndex, this.chapterTitle)
       .then((rows: BgmOverviewRow[]) => {
+        if (seq !== this.loadSeq) {
+          // 已被更新的请求取代（切章节 / 连改多段），丢弃。
+          return;
+        }
         this.rows = rows;
       })
       .catch((error: Error) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         console.error(`[BgmSceneTableSheet] 读取本章配乐总览失败: ${error.message}`);
       });
+  }
+
+  /**
+   * 对齐上游 `produceState(key1 = bookUrl, key2 = chapterIndex, key3 = "$refreshKey#${version}")`：
+   * 三个 key 任一变化就重读，否则不重跑（不会每帧读一次库）。
+   *
+   * 与上游的已知差异：上游 `BgmSceneStore.version` 是 Compose 的 `mutableStateOf`，别处改动
+   * 会直接触发重组；本地它是普通静态字段，变化本身不会让组件重建。所以「别处改了」这条
+   * 要靠下一次重建（切章节、本屏自己改后 `refreshKey += 1`、重开弹层）才生效——version
+   * 仍拼进 key，保证那时拿到的一定是新表，不会因为 key 相同被跳过。
+   */
+  onDidBuild(): void {
+    const bookId = this.book?.id ?? '';
+    this.effects.declare('overview',
+      [bookId, this.chapterIndex, this.refreshKey, BgmSceneStore.version], () => {
+        this.reload();
+        // 上游协程被取消即停；本地用序号让在途回包失效。
+        return () => {
+          this.loadSeq += 1;
+        };
+      });
+    this.effects.sync();
+  }
+
+  aboutToDisappear(): void {
+    this.effects.dispose();
   }
 
   /** 区间文案：跨多段显示「第 a–b 段」，只覆盖一段显示「第 a 段」（上游 1 基）。 */
@@ -106,8 +141,8 @@ export struct BgmSceneTableSheet {
   /** 音量滑杆常驻：松手才提交，拖动中不写库。 */
   private commitVolume(row: BgmOverviewRow, volume: number): void {
     this.onUpdate(row.ordinal, row.poolName, row.trackName, volume);
+    // 只递增 key；重读由 onDidBuild 的 declare/sync 在 key 变化后自动发起。
     this.refreshKey += 1;
-    this.reload(true);
   }
 
   build() {
@@ -169,7 +204,6 @@ export struct BgmSceneTableSheet {
             this.editingOrdinal = -1;
           }
           this.refreshKey += 1;
-          this.reload(true);
         })
         .accessibilityText(Strings.get('cast_bgm_scene_clear'))
       }
@@ -229,7 +263,6 @@ export struct BgmSceneTableSheet {
         this.onUpdate(row.ordinal, poolName, trackName, volume);
         this.editingOrdinal = -1;
         this.refreshKey += 1;
-        this.reload(true);
       },
       onCancel: () => { this.editingOrdinal = -1; }
     })

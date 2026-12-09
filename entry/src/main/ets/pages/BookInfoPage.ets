@@ -71,6 +71,7 @@ import { RichIntro } from '../components/RichIntro';
 import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { EffectScope } from '../lib/Effect';
 
 /** 溢出菜单面板宽度。上游宽度由内容驱动，本地给固定宽并让长文案省略。 */
 const OVERFLOW_MENU_WIDTH: number = 220;
@@ -303,6 +304,12 @@ export struct BookInfoPage {
   /** 批8（:369）：刚点过「放入书架」，等书变成在架后播两段引导（上游 awaitingShelfAddition）。 */
   @State awaitingShelfAddition: boolean = false;  @State showShelfRemoveHint: boolean = false;
   @State showLongPressGroupHint: boolean = false;
+  /** 批11d：入架引导的定时器句柄，key 变化或离开页面时取消（对齐上游 LaunchedEffect 的取消语义）。 */
+  private shelfHintTimer: number = -1;
+  /** 批11d：关联书籍加载的延时句柄（上游 `relatedBooksLoadJob`，换书时 cancel）。 */
+  private relatedBooksTimer: number = -1;
+  /** 批11d：本页的声明式副作用作用域。 */
+  private effects: EffectScope = new EffectScope();
   /** 批8（:369）：同名冲突面板（共存 / 迁移）。 */
   @State conflictSheetVisible: boolean = false;
   /** 批8（:1154）：长按书架卡弹出的分组选择面板。 */
@@ -401,6 +408,51 @@ export struct BookInfoPage {
   }
 
   /**
+   * 批11d：build 之后收尾本帧声明的副作用。
+   *
+   * ArkUI 的 `build()` 里不能写普通语句（编译器要求「只能有一个根节点」），所以声明不写在
+   * `build()` 里，而是写在这里——`onDidBuild` 在**每次** build 完成后调用，语义与 Compose
+   * 每次重组重新评估 key 一致：本帧声明 → 与上次比对 → key 变了才重跑。
+   *
+   * 时机同样安全：此时已离开 build 阶段，副作用体改 `@State` 不会触发「build 期间修改状态」。
+   */
+  onDidBuild(): void {
+    // 上游 `BookInfoScreen.kt:1398-1420` 的 `LaunchedEffect(inBookshelf)`：
+    // key 是「这本书是否已在架」——加入书架后由 false 变 true，整段引导按新 key 重跑；
+    // 换书（在架态不变）时 key 不变，不重跑。
+    this.effects.declare('shelfHint', [this.book.notShelf !== true], () => {
+      const nowOnShelf: boolean = this.book.notShelf !== true;
+      if (this.awaitingShelfAddition && nowOnShelf) {
+        this.awaitingShelfAddition = false;
+        this.runShelfHintSequence();
+        return () => {
+          this.cancelShelfHintSequence();
+        };
+      }
+      if (!nowOnShelf) {
+        this.awaitingShelfAddition = false;
+        this.showShelfRemoveHint = false;
+        this.showLongPressGroupHint = false;
+      }
+      return undefined;
+    });
+    this.effects.sync();
+  }
+
+  /**
+   * 批11d：离开页面时作废本页的副作用与定时器。
+   *
+   * 对齐上游「离开组合自动取消」：`LaunchedEffect(inBookshelf)` 的协程随组件离开组合被取消，
+   * `relatedBooksLoadJob` 在 `onCleared` 里同样被取消。本地原来两个 `setTimeout` 都没有回收，
+   * 页面销毁后仍会触发回调改已卸载组件的状态。
+   */
+  aboutToDisappear(): void {
+    this.effects.dispose();
+    this.cancelShelfHintSequence();
+    this.cancelRelatedBooksLoad();
+  }
+
+  /**
    * H2-1：建换封面容器并绑两个 sink。
    *
    * 上游 `ChangeCoverSheet` 用 `koinViewModel(key = "cover-$name-$author")` 按书名作者取容器；
@@ -446,6 +498,10 @@ export struct BookInfoPage {
    * I-1：人物 / 世界知识 / 事记加载。三组都取最新 20 条，与上游
    * `BookInfoViewModel` 的首屏取数口径一致（列表页才是全量）。
    * 读库失败时保持空数组，人物区自然不渲染，不打断页面。
+   *
+   * 换书守卫对齐上游三处 `if (currentBook?.bookUrl != bookUrl) return@launch`
+   * （`BookInfoViewModel.kt:1918` / `:1945` / `:1965`）：换书后旧书的回包必须丢弃，
+   * 否则会把新书的人物区覆盖成旧书数据。本地没有可取消的 Job，用发起时的 bookUrl 比对代替。
    */
   private scheduleKnowledgeLoad(): void {
     const context = this.getUIContext().getHostContext();
@@ -454,14 +510,24 @@ export struct BookInfoPage {
     this.knowledgeEntries = [];
     this.recentEvents = [];
     if (context === undefined || bookUrl.length === 0) { return; }
+    const isCurrentBook = (): boolean => (this.book.contentPath ?? '') === bookUrl;
     appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 20)
-      .then((rows: BookCharacterProfile[]) => { this.characters = rows; })
+      .then((rows: BookCharacterProfile[]) => {
+        if (!isCurrentBook()) { return; }
+        this.characters = rows;
+      })
       .catch(() => {});
     appContainer().bookKnowledge.searchKnowledgeEntries(context, bookUrl, '', undefined, undefined, 20)
-      .then((rows: BookKnowledgeEntry[]) => { this.knowledgeEntries = rows; })
+      .then((rows: BookKnowledgeEntry[]) => {
+        if (!isCurrentBook()) { return; }
+        this.knowledgeEntries = rows;
+      })
       .catch(() => {});
     appContainer().bookKnowledge.getCharacterEvents(context, bookUrl, undefined, undefined, 20)
-      .then((rows: BookCharacterEvent[]) => { this.recentEvents = rows; })
+      .then((rows: BookCharacterEvent[]) => {
+        if (!isCurrentBook()) { return; }
+        this.recentEvents = rows;
+      })
       .catch(() => {});
   }
 
@@ -469,26 +535,45 @@ export struct BookInfoPage {
    * 关联书籍加载。对齐上游 `BookInfoViewModel.kt:1990-2031 scheduleRelatedBooksLoad`：
    * 先 `delay(350L)` 让详情页首屏先出来，再拉书源；异常时清空列表，不打断页面。
    * 350ms 是上游原值，不是随手取的。
+   *
+   * 上游第一行就是 `relatedBooksLoadJob?.cancel()`——换书时上一轮还没结束的 delay 与请求
+   * 一起作废。本地换书由 `@Watch('onBookPropChanged')` 触发重拉，所以这里必须先取消上一轮的
+   * 定时器，否则旧定时器照样在 350ms 后触发、把新书的列表覆盖成旧结果（同名同作者的书更会
+   * 绕过下面的书名/作者守卫）。
    */
   private scheduleRelatedBooksLoad(): void {
+    this.cancelRelatedBooksLoad();
     this.relatedBooks = [];
     const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
     if (sourceUrl.length === 0) { return; }
     const bookUrl = this.book.contentPath ?? '';
-    setTimeout(() => {
+    const title: string = this.book.title;
+    const author: string = this.book.author;
+    this.relatedBooksTimer = setTimeout(() => {
+      this.relatedBooksTimer = -1;
       RelatedBooksService.load(
         bookUrl,
-        this.book.title,
-        this.book.author,
+        title,
+        author,
         sourceUrl,
         this.relatedBooksAuthorFallback
       ).then((modules: RelatedBooksModule[]) => {
+        // 上游 `isCurrentBookSource(book, source)` 守卫：过期结果直接丢弃。
+        if (this.book.title !== title || this.book.author !== author) { return; }
         this.relatedBooks = modules;
       }).catch((e: Error) => {
         AppLog.put(`关联书籍加载失败 ${e.message}`);
+        if (this.book.title !== title || this.book.author !== author) { return; }
         this.relatedBooks = [];
       });
     }, 350);
+  }
+
+  /** 取消未触发的关联书籍加载（key 变化或离开页面时调用）。 */
+  private cancelRelatedBooksLoad(): void {
+    if (this.relatedBooksTimer < 0) { return; }
+    clearTimeout(this.relatedBooksTimer);
+    this.relatedBooksTimer = -1;
   }
 
   /**
@@ -533,38 +618,47 @@ export struct BookInfoPage {
   }
 
   /**
-   * 批8（:369）：`@Prop book` 整体替换后同步引导态（上游 `LaunchedEffect(inBookshelf)`）。
-   * 加入成功时播「点击删除」1 秒 →「长按分组」1 秒；书不在架时三个状态全清。
+   * 批11d：入架引导的两段播报（上游 `BookInfoScreen.kt:1404-1418` 的两次 `delay(1000)`）。
    *
-   * 用 book.notShelf 判「是否已入架」而不是 inBookshelf()：@Watch 由 book prop 触发时，
-   * 同一批次的 books prop 可能尚未同步到本页，inBookshelf() 会读到旧 books 误判为「不在架」，
-   * 从而把 awaitingShelfAddition 清掉、两段引导永远播不出来。notShelf 位是随 book 一起下发的，
-   * 加入成功后由 true 变 false，正是「刚从详情页放入书架」的可靠信号。
+   * 上游这两段挂在 `LaunchedEffect(inBookshelf)` 里，key 一变整段协程被取消；本地原来写成
+   * `setTimeout` 套 `setTimeout`，两次定时器都没有句柄，换书时旧定时器照样触发，把新书的
+   * 提示状态搅乱。现在两段共用 `shelfHintTimer`，由 `cancelShelfHintSequence` 取消。
+   *
+   * 取消时**不复位**两个提示位：上游协程被取消也只是停在原地，状态由 `rememberSaveable`
+   * 继续持有，重跑后按新 key 重新判断——这里保持同一语义。
    */
-  private onBookPropChanged(): void {
-    // 换了书就重拉关联书籍：上游 `BookInfoViewModel.kt:1990-2031` 每次 book 变化都会重跑一次
-    // scheduleRelatedBooksLoad，并用 `isCurrentBookSource` 丢弃过期结果；本地用整份替换
-    // relatedBooks 达到同样效果（旧请求回来时 book 已换，直接覆盖成新书的结果）。
-    this.scheduleRelatedBooksLoad();
-    this.scheduleKnowledgeLoad();
-    const nowOnShelf = this.book.notShelf !== true;
-    if (this.awaitingShelfAddition && nowOnShelf) {
-      this.awaitingShelfAddition = false;
-      this.showShelfRemoveHint = true;
-      setTimeout(() => {
-        this.showShelfRemoveHint = false;
-        this.showLongPressGroupHint = true;
-        setTimeout(() => {
-          this.showLongPressGroupHint = false;
-        }, 1000);
+  private runShelfHintSequence(): void {
+    this.cancelShelfHintSequence();
+    this.showShelfRemoveHint = true;
+    this.shelfHintTimer = setTimeout(() => {
+      this.showShelfRemoveHint = false;
+      this.showLongPressGroupHint = true;
+      this.shelfHintTimer = setTimeout(() => {
+        this.showLongPressGroupHint = false;
+        this.shelfHintTimer = -1;
       }, 1000);
+    }, 1000);
+  }
+
+  /** 取消入架引导（key 变化或离开页面时调用）。 */
+  private cancelShelfHintSequence(): void {
+    if (this.shelfHintTimer < 0) {
       return;
     }
-    if (!nowOnShelf) {
-      this.awaitingShelfAddition = false;
-      this.showShelfRemoveHint = false;
-      this.showLongPressGroupHint = false;
-    }
+    clearTimeout(this.shelfHintTimer);
+    this.shelfHintTimer = -1;
+  }
+
+  /**
+   * 批8（:369）：`@Prop book` 整体替换后同步数据（上游 `LaunchedEffect(inBookshelf)` 的引导段
+   * 已改由 `build()` 里的 `effects.declare('shelfHint', ...)` 驱动，此处只负责数据重拉）。
+   *
+   * 换书要重拉关联书籍与知识库：上游 `BookInfoViewModel.kt:1990-2031` 每次 book 变化都会重跑一次
+   * scheduleRelatedBooksLoad，并用 `isCurrentBookSource` 丢弃过期结果。
+   */
+  private onBookPropChanged(): void {
+    this.scheduleRelatedBooksLoad();
+    this.scheduleKnowledgeLoad();
   }
 
   /**

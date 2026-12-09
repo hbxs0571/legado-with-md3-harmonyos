@@ -50,6 +50,7 @@ import {
   manageIntent
 } from '../data/BookshelfManageState';
 import { appContainer } from '../di/AppContainer';
+import { EffectScope } from '../lib/Effect';
 import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
@@ -274,18 +275,35 @@ export struct BookshelfManagePage {
    * 所有用户动作都先变成 Intent 再落地，方便逐条对照上游的分支逻辑。
    */
   private pendingEffects: ManageEffect[] = [];
+  /** 批11d：本页的声明式副作用作用域（对齐上游 `LaunchedEffect(groupId)` 的 key 驱动）。 */
+  private effects: EffectScope = new EffectScope();
 
   aboutToAppear(): void {
-    // 第十表 H-8：上游 `initialize(groupId)` 末尾是 `refreshGroupName(groupId)`
-    // （`BookshelfManageScreenViewModel.kt:585-592`：
-    //  `bookGroupRepository.getByID(groupId)?.groupName ?: context.getString(R.string.no_group)`）。
-    // 本地按同一个口径反查：先按 groupId 找分组定义，找不到就回落「全部」。
-    this.currentGroupName = this.groupNameForId(this.initialGroupId);
     this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => this.refreshDownloadStates());
     this.refreshDownloadStates();
     void this.loadExportSettings();
-    // A-1/A-7：上游进页第一件事是 dispatch(Initialize(groupId))，把分组、书单、书源一次装满。
-    this.dispatch(manageIntent(ManageIntentType.Initialize));
+  }
+
+  /**
+   * 批11d：`Initialize` 改成 key 驱动，对齐上游 `BookshelfManageScreen.kt:139-153` 的
+   * `LaunchedEffect(groupId) { viewModel.dispatch(BookshelfManageScreenIntent.Initialize(groupId)) }`。
+   *
+   * 改前只有 `aboutToAppear` 里读一次 `initialGroupId`：用户已经在管理页时再从别处带新
+   * groupId 进来（`Index.ets openBookshelfManage(groupId)` 复用同一个 `BookshelfManagePage`
+   * 实例，只更新 `@Prop initialGroupId`），`aboutToAppear` 不重跑 → 分组名与列表仍停在旧组。
+   */
+  onDidBuild(): void {
+    this.effects.declare('initialize', [this.initialGroupId], () => {
+      // 第十表 H-8：上游 `initialize(groupId)` 末尾是 `refreshGroupName(groupId)`
+      // （`BookshelfManageScreenViewModel.kt:585-592`：
+      //  `bookGroupRepository.getByID(groupId)?.groupName ?: context.getString(R.string.no_group)`）。
+      // 本地按同一个口径反查：先按 groupId 找分组定义，找不到就回落「全部」。
+      this.currentGroupName = this.groupNameForId(this.initialGroupId);
+      // A-1/A-7：上游进页第一件事是 dispatch(Initialize(groupId))，把分组、书单、书源一次装满。
+      this.dispatch(manageIntent(ManageIntentType.Initialize));
+      return undefined;
+    });
+    this.effects.sync();
   }
 
   /**
@@ -307,6 +325,7 @@ export struct BookshelfManagePage {
   }
 
   aboutToDisappear(): void {
+    this.effects.dispose();
     if (this.downloadUnsubscribe !== undefined) {
       this.downloadUnsubscribe();
       this.downloadUnsubscribe = undefined;

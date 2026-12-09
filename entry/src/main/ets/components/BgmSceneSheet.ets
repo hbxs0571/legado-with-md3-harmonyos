@@ -29,6 +29,7 @@ import {
   BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, TITLE_MEDIUM
 } from './typography/TypographyTokens';
 import { Strings } from '../lib/Strings';
+import { EffectScope } from '../lib/Effect';
 
 /** 卡片最大高度占屏高比例，对齐上游 `castCardMaxHeight(0.72f)`。 */
 const SCENE_CARD_MAX_RATIO: number = 0.72;
@@ -72,11 +73,33 @@ export struct BgmSceneSheet {
   @State private expandedField: string = '';
   @State private playing: boolean = false;
   @State private loaded: boolean = false;
-  /** 上次加载用的 key，变了才重读（上游 `loadKey = "$bookUrl#$chapterIndex#$paragraphAt"`）。 */
-  private loadKey: string = '';
+  /** 读取序号：回包时若已发起过更新的读取，旧回包直接丢弃。 */
+  private loadSeq: number = 0;
+  /** 本组件的声明式副作用作用域（批11d）。 */
+  private effects: EffectScope = new EffectScope();
 
-  aboutToAppear(): void {
-    this.reload();
+  /**
+   * 对齐上游 `produceState(initialValue = null, loadKey) { ... }`
+   * （`legado-with-MD3/app/src/main/java/io/legado/app/ui/book/read/sheet/BgmSceneSheet.kt:100-104`）：
+   * `loadKey = "$bookUrl#$chapterIndex#$paragraphAt"` 一变就重读。
+   *
+   * 本地原先只在 `aboutToAppear` 读一次，而宿主换段/换章时本组件是同一个实例、只是
+   * `@Prop` 变了，`aboutToAppear` 不会重跑 → 弹层里显示的仍是旧段的配乐。
+   */
+  onDidBuild(): void {
+    this.effects.declare('scene',
+      [this.bookUrl, this.chapterIndex, this.paragraphIndex], () => {
+        this.reload();
+        return () => {
+          // 卸载或换段：丢弃还没回来的旧回包，并停掉试听。
+          this.loadSeq += 1;
+        };
+      });
+    this.effects.sync();
+  }
+
+  aboutToDisappear(): void {
+    this.effects.dispose();
   }
 
   /**
@@ -85,11 +108,8 @@ export struct BgmSceneSheet {
    * 显式重置，效果相同。
    */
   private reload(): void {
-    const key = `${this.bookUrl}#${this.chapterIndex}#${this.paragraphIndex}`;
-    if (key === this.loadKey) {
-      return;
-    }
-    this.loadKey = key;
+    this.loadSeq += 1;
+    const seq: number = this.loadSeq;
     this.expandedField = '';
     this.stopPreview();
     const context = this.getUIContext().getHostContext();
@@ -98,10 +118,16 @@ export struct BgmSceneSheet {
     }
     BgmSceneStore.sheetData(context, this.bookUrl, this.chapterIndex, this.paragraphIndex)
       .then((data: BgmSheetData) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         this.sheet = data;
         this.loaded = true;
       })
       .catch((error: Error) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         console.error(`[BgmSceneSheet] 读取场景配乐失败: ${error.message}`);
       });
   }

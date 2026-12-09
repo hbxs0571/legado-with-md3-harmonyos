@@ -305,8 +305,11 @@ export function buildAiRewriteReferenceContext(
  * `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get` 会抛
  * 「AppContext 尚未初始化」——真机表现为启动即崩。上游这三是 `fun` 里的局部量，
  * 调用时才取资源，改成函数与上游时序一致。
+ *
+ * 导出给单测：`ohosTest` 里要断言三条默认预设的 id 与文案照抄上游，
+ * 只能通过调用它取值（模块级常量那种形态已不可用）。
  */
-function buildAiRewriteDefaultPresets(): AiRewritePresetUi[] {
+export function buildAiRewriteDefaultPresets(): AiRewritePresetUi[] {
   return [
     {
       id: 'default_polish',
