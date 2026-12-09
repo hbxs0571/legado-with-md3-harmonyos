@@ -288,7 +288,7 @@ export struct GroupSelectSheet {
       .borderRadius(ACTION_SIZE / 2)
       .justifyContent(FlexAlign.Center)
       .backgroundColor(this.themeColorSurfaceSecondary)
-      .accessibilityText('新建分组')
+      .accessibilityText(Strings.get('group_add'))
       .onClick(() => this.openAddGroup())
       Text(Strings.get('group_select'))
         .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
@@ -303,7 +303,7 @@ export struct GroupSelectSheet {
       .borderRadius(ACTION_SIZE / 2)
       .justifyContent(FlexAlign.Center)
       .backgroundColor(this.themeColorSurfaceSecondary)
-      .accessibilityText('确认')
+      .accessibilityText(Strings.get('ok'))
       .onClick(() => this.onConfirm(this.selectedNames.slice()))
     }
     .width('100%')

@@ -2245,7 +2245,7 @@ export struct BookshelfManagePage {
           })
         }.padding({ left: 10, right: 10, top: 6, bottom: 6 }).borderRadius(18)
           .backgroundColor(this.themeColorSurfaceElevated)
-          .accessibilityText(this.showExportSettings ? '导出' : '导出设置')
+          .accessibilityText(this.showExportSettings ? Strings.get('export') : '导出设置')
           .onClick(() => this.showExportSettings = !this.showExportSettings)
       }.width('100%')
       // E-3：上游 `AnimatedContent(targetState=showExportSettings, fadeIn() togetherWith fadeOut())`
@@ -2300,7 +2300,7 @@ export struct BookshelfManagePage {
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
         .borderRadius(20)
         .onClick(() => this.openGroupEditor(undefined))
-        .accessibilityText('新建分组')
+        .accessibilityText(Strings.get('group_add'))
       }.width('100%').margin({ bottom: 8 })
 
       List({ space: 8 }) {
@@ -2492,7 +2492,7 @@ export struct BookshelfManagePage {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(40).height(40).onClick(() => this.isSearchMode = !this.isSearchMode)
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         AppGlyph({ name: 'profileFilterAlt', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(40).height(40)
           .onClick(() => { this.groupFilterVisible = !this.groupFilterVisible; })
@@ -2507,7 +2507,6 @@ export struct BookshelfManagePage {
             width: MANAGE_MENU_WIDTH,
             onStateChange: (event: PopupStateChangeParam) => { this.groupFilterVisible = event.isVisible; }
           })
-          .accessibilityText('分组筛选')
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(40).height(40)
           .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })

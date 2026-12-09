@@ -1315,7 +1315,7 @@ export struct CatalogPage {
     .width(32).height(32).borderRadius(10)
     .backgroundColor(active ? this.themeColorSecondaryContainer : this.themeColorSurfaceSecondary)
     .onClick(() => action())
-    .accessibilityText(icon === 'profileFindReplace' ? '使用替换规则' : (icon === 'profileTimeline' ? '显示字数' : '反转目录'))
+    .accessibilityText(icon === 'profileFindReplace' ? Strings.get('use_replace_rule') : (icon === 'profileTimeline' ? Strings.get('show_word_count') : Strings.get('reverse_toc')))
   }
 
   @Builder
@@ -1360,7 +1360,11 @@ export struct CatalogPage {
           .borderRadius(10)
           if (this.query.length > 0) {
             AppGlyph({ name: 'profileClose', glyphSize: 16, tint: this.themeColorTextSecondary })
-              .width(24).onClick(() => this.query = '')
+              .width(24)
+              // 搜索框清空按钮：上游 `SearchScreen.kt:384` / `SearchContentScreen.kt:240` 同一形态的
+              // 清空按钮取 `contentDescription = stringResource(R.string.clear)`。
+              .accessibilityText(Strings.get('clear'))
+              .onClick(() => this.query = '')
           }
           // 上游四个工具是 `CompactToolIconBox`（32dp 方盒、radius 10、选中 secondaryContainer）。
           this.catalogToolBox('profileFindReplace', this.useTitleReplacement,
@@ -1607,7 +1611,10 @@ export struct CatalogPage {
             .onChange((value: string) => this.markQuery = value)
           if (this.markQuery.length > 0) {
             AppGlyph({ name: 'profileClose', glyphSize: 16, tint: '#C5C7D0' })
-              .width(32).onClick(() => this.markQuery = '')
+              .width(32)
+              // 同上：书签页搜索框的清空按钮，取上游 `R.string.clear`。
+              .accessibilityText(Strings.get('clear'))
+              .onClick(() => this.markQuery = '')
           }
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary })
@@ -1891,7 +1898,7 @@ export struct CatalogPage {
         .backgroundColor(this.themeColorPrimaryContainer)
         .margin({ right: 16, bottom: 24 })
         .onClick(() => { this.fabMenuExpanded = !this.fabMenuExpanded; })
-        .accessibilityText('菜单')
+        .accessibilityText(Strings.get('menu'))
         .bindPopup(this.fabMenuExpanded, {
           builder: this.FabMenu,
           placement: Placement.TopRight,
@@ -1919,6 +1926,7 @@ export struct CatalogPage {
         .width('100%')
         .height('100%')
         .backgroundColor('#99000000')
+        .accessibilityLevel('no')
         .onClick(() => this.onBack())
 
       Column() {
@@ -1928,6 +1936,8 @@ export struct CatalogPage {
           .backgroundColor(this.themeColorTextSecondary)
           .borderRadius(4)
           .margin({ top: 9, bottom: 16 })
+          // 抓手是纯装饰件（上游 `ReaderBookSheet.kt` 的拖拽指示条没有 contentDescription）。
+          .accessibilityLevel('no')
           .onClick(() => this.onBack())
 
         Row() {

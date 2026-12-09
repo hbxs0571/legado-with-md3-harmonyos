@@ -1078,7 +1078,7 @@ export struct RssArticleListPage {
 
       if (this.showMenu) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showMenu = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showMenu = false; })
           this.menuSheet()
         }
         .width('100%')
@@ -1087,7 +1087,7 @@ export struct RssArticleListPage {
 
       if (this.showRedirectMenu) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showRedirectMenu = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showRedirectMenu = false; })
           this.redirectMenu()
         }
         .width('100%')
@@ -1096,7 +1096,7 @@ export struct RssArticleListPage {
 
       if (this.showGroupMenu) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showGroupMenu = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showGroupMenu = false; })
           this.groupMenu()
         }
         .width('100%')
@@ -1105,7 +1105,7 @@ export struct RssArticleListPage {
 
       if (this.showSearchSheet) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showSearchSheet = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showSearchSheet = false; })
           this.searchSheet()
         }
         .width('100%')
@@ -1114,7 +1114,7 @@ export struct RssArticleListPage {
 
       if (this.showVariableSheet) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showVariableSheet = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showVariableSheet = false; })
           this.variableSheet()
         }
         .width('100%')
@@ -1123,7 +1123,7 @@ export struct RssArticleListPage {
 
       if (this.showRecordSheet) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showRecordSheet = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showRecordSheet = false; })
           this.recordSheet()
         }
         .width('100%')

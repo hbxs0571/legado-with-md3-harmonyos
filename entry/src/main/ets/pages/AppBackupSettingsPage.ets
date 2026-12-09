@@ -651,7 +651,7 @@ export struct AppBackupSettingsPage {
           Row() {
             Blank()
             AppGlyph({ name: 'profileSave', glyphSize: 22, tint: this.themeColorAccent })
-              .accessibilityText('保存')
+              .accessibilityText(Strings.get('save'))
               .onClick(() => this.dismissSheet())
           }.width('100%')
         }
@@ -783,7 +783,7 @@ export struct AppBackupSettingsPage {
               AppGlyph({ name: this.state.authPasswordVisible ? 'visibility' : 'visibilityOff', glyphSize: 20,
                 tint: this.themeColorTextSecondary })
                 .margin({ left: 12 })
-                .accessibilityText(this.state.authPasswordVisible ? '隐藏密码' : Strings.get('show_password'))
+                .accessibilityText(this.state.authPasswordVisible ? Strings.get('hide_password') : Strings.get('show_password'))
                 .onClick(() => this.send(BackupConfigIntentKind.TogglePasswordVisibility))
             }.width('100%').border({ width: 1, color: this.themeColorTextTertiary }).borderRadius(4)
           }.width('100%').margin({ top: 16 })

@@ -1028,6 +1028,7 @@ export struct BookInfoEditPage {
       if (this.changeCoverVisible) {
         Stack({ alignContent: Alignment.Bottom }) {
           Column().width('100%').height('100%').backgroundColor('#99000000')
+          .accessibilityLevel('no')
             .onClick(() => { this.changeCoverVisible = false; })
           Column() {
             this.changeCoverContent()

@@ -88,7 +88,7 @@ export struct MultiRoleRecognitionPage {
       AppGlyph({ name: 'arrowForward', glyphSize: 22, tint: this.themeColorTextPrimary }).rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 

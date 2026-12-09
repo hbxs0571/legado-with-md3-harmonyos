@@ -232,6 +232,7 @@ export struct BgmSceneSheet {
           .width('100%')
           .height('100%')
           .backgroundColor('#6B000000')
+          .accessibilityLevel('no')
           .onClick(() => {
             if (this.expandedField.length > 0) {
               this.expandedField = '';
@@ -302,7 +303,7 @@ export struct BgmSceneSheet {
         this.stopPreview();
         this.onDismiss();
       })
-      .accessibilityText('返回')
+      .accessibilityText(Strings.get('back'))
       Text(Strings.get('cast_bgm_scene_title'))
         .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .layoutWeight(1).textAlign(TextAlign.Center).maxLines(1)
@@ -412,7 +413,7 @@ export struct BgmSceneSheet {
       .enabled(this.canCommit())
       .opacity(this.canCommit() ? 1 : 0.4)
       .onClick(() => { this.togglePreview(); })
-      .accessibilityText(this.playing ? '停止' : '播放')
+      .accessibilityText(this.playing ? Strings.get('stop') : Strings.get('audio_play'))
       Text(Strings.get('cast_bgm_scene_follow'))
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         .margin({ left: 10 })

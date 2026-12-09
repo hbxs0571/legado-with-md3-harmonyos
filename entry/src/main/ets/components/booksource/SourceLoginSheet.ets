@@ -540,7 +540,7 @@ export struct SourceLoginSheet {
         .borderRadius(20)
         .justifyContent(FlexAlign.Center)
         .position({ x: 0, y: 0 })
-        .accessibilityText('菜单')
+        .accessibilityText(Strings.get('menu'))
         .onClick(() => { this.menuVisible = !this.menuVisible; })
       }
       // endAction：Check（上游 form :138-144 与 web :280-286 都是「确认」）。
@@ -552,7 +552,7 @@ export struct SourceLoginSheet {
       .justifyContent(FlexAlign.Center)
       .position({ x: '100%', y: 0 })
       .markAnchor({ x: 40, y: 0 })
-      .accessibilityText('确认')
+      .accessibilityText(Strings.get('ok'))
       .onClick(() => {
         if (this.uiState.loading) { return; }
         this.dispatch(sourceLoginIntentConfirm());

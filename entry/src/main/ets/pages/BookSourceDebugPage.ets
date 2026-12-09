@@ -73,7 +73,7 @@ struct DebugChip {
     // 用 ArkUI 的 accessibilityChecked 表达「可勾选 + 当前是否勾选」，
     // 用 accessibilityStateDescription 表达「已选择/未选择」（读屏会念出来）。
     .accessibilityChecked(this.selected)
-    .accessibilityStateDescription(this.selected ? '已选择' : '未选择')
+    .accessibilityStateDescription(this.selected ? Strings.get('cloud_tts_selected') : '未选择')
     .accessibilityText(this.label)
     .onClick(() => { this.onSelect(); })
   }

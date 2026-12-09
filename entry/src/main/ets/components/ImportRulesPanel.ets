@@ -107,7 +107,7 @@ export struct ImportRulesPanel {
           }
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(16)
-          .accessibilityText('导入')
+          .accessibilityText(Strings.get('import_str'))
           .onClick(() => { this.onIntent(importRulesIntentConfirm()); })
         }
       }

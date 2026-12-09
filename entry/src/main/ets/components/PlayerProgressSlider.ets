@@ -105,6 +105,9 @@ export struct PlayerProgressSlider {
     Canvas(this.ctx)
       .width('100%')
       .height(PlayerProgressSlider.BOX_HEIGHT)
+      // 上游 `PlayerProgressSlider.kt:33-143` 是纯 Canvas + 拖动手势，没有 semantics、
+      // 也没有 contentDescription；读屏按上游口径跳过这一块。
+      .accessibilityLevel('no')
       // 上游 `.graphicsLayer { scaleY = trackScale }`：只放大纵向。
       .scale({ x: 1, y: this.trackScale, centerX: '50%', centerY: '50%' })
       .onReady(() => {

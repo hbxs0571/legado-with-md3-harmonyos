@@ -1,5 +1,6 @@
 import { LABEL_SMALL } from './typography/TypographyTokens';
 import { Strings } from '../lib/Strings';
+import { appContainer } from '../di/AppContainer';
 
 /**
  * 阅读记录热力图：年度按周网格，对应上游 HeatmapCalendarSection +
@@ -114,6 +115,15 @@ export struct ReadRecordHeatmap {
     return 4;
   }
 
+  /** 格子读屏文本：上游 HeatmapCalendarComponents.kt:207-215 按模式二选一。 */
+  private cellDescription(day: string): string {
+    if (this.mode === 0) {
+      return Strings.format('a11y_heatmap_day_count', [day, this.dailyReadCounts.get(day) ?? 0]);
+    }
+    return Strings.format('a11y_heatmap_day_duration',
+      [day, appContainer().readRecord.formatDuration(this.dailyReadTimes.get(day) ?? 0)]);
+  }
+
   /** 0 级用 onSurface 8% 透明度，1..4 用主题主色按 0.35/0.55/0.75/1 叠加。 */
   private levelColor(level: number): string {
     if (level <= 0) { return '#141B1C22'; }
@@ -158,6 +168,10 @@ export struct ReadRecordHeatmap {
         .border({ width: this.selectedDate === day ? 2 : 0, color: this.themeColorAccent })
         .margin({ bottom: this.cellSpacing })
         .id(`heatmap_cell_${day}`)
+        // 上游 `HeatmapCalendarComponents.kt:207-240`：格子的读屏文本按当前模式取
+        // a11y_heatmap_day_count / a11y_heatmap_day_duration，并在选中时置 selected。
+        .accessibilityText(this.cellDescription(day))
+        .accessibilitySelected(this.selectedDate === day)
         .onClick(() => this.onDateSelected(day))
     }
   }

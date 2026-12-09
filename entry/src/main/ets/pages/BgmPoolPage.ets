@@ -526,7 +526,7 @@ export struct BgmPoolPage {
       AppGlyph({ name: 'arrowForward', glyphSize: 22, tint: this.themeColorTextPrimary }).rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -557,14 +557,14 @@ export struct BgmPoolPage {
           })
         }
         .width(40).height(40).borderRadius(20)
-        .accessibilityText('搜索')
+        .accessibilityText(Strings.get('search'))
         .onClick(() => { this.dispatch(bgmPoolIntentSetSearch(!this.uiState.searchActive)); });
 
         Stack() {
           AppGlyph({ name: 'folder', glyphSize: 22, tint: this.themeColorTextPrimary })
         }
         .width(40).height(40).borderRadius(20)
-        .accessibilityText('新建分组')
+        .accessibilityText(Strings.get('group_add'))
         .onClick(() => { this.dispatch(bgmPoolIntentShowCreateGroup(UNGROUPED_ID)); });
       }
     }
@@ -600,7 +600,7 @@ export struct BgmPoolPage {
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
         }
         .width(36).height(36).borderRadius(18)
-        .accessibilityText('更多')
+        .accessibilityText(Strings.get('more'))
         .bindMenu([
           { value: Strings.get('cast_group_rename'), action: () => { this.dispatch(bgmPoolIntentAskRenameGroup(row.groupId)); } },
           { value: Strings.get('cast_subgroup_create'), action: () => { this.dispatch(bgmPoolIntentShowCreateGroup(row.groupId)); } },
@@ -676,7 +676,7 @@ export struct BgmPoolPage {
             AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
           }
           .width(36).height(36).borderRadius(18)
-          .accessibilityText('删除')
+          .accessibilityText(Strings.get('delete'))
           .onClick(() => {
             const pool = row.pool;
             if (pool !== undefined) {
@@ -767,7 +767,7 @@ export struct BgmPoolPage {
                 })
               }
               .width(36).height(36).borderRadius(18)
-              .accessibilityText(this.playingId() === member.voiceId ? '停止播放' : '播放')
+              .accessibilityText(this.playingId() === member.voiceId ? Strings.get('cast_bgm_stop') : Strings.get('audio_play'))
               .onClick(() => { this.dispatch(bgmPoolIntentPlayToggle(member.voiceId)); })
 
               Stack() {
@@ -885,7 +885,7 @@ export struct BgmPoolPage {
         })
       }
       .width(36).height(36).borderRadius(18)
-      .accessibilityText(this.playingId() === track.id ? '停止播放' : '播放')
+      .accessibilityText(this.playingId() === track.id ? Strings.get('cast_bgm_stop') : Strings.get('audio_play'))
       .onClick(() => { this.dispatch(bgmPoolIntentPlayToggle(track.id)); })
 
       Stack() {
@@ -896,7 +896,7 @@ export struct BgmPoolPage {
         })
       }
       .width(36).height(36).borderRadius(18)
-      .accessibilityText('音量')
+      .accessibilityText(Strings.get('cast_bgm_track_volume'))
       .onClick(() => { this.dispatch(bgmPoolIntentAskTrackVolume(track.id)); })
 
       Stack() {
@@ -910,7 +910,7 @@ export struct BgmPoolPage {
         AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
       }
       .width(36).height(36).borderRadius(18)
-      .accessibilityText('删除')
+      .accessibilityText(Strings.get('delete'))
       .onClick(() => { this.dispatch(bgmPoolIntentAskDeleteTrack(track.id)); })
     }
     .width('100%')
@@ -1476,6 +1476,7 @@ export struct BgmPoolPage {
             .width('100%')
             .height('100%')
             .onClick(() => { this.ioSheetVisible = false; })
+            .accessibilityLevel('no')
           Column() {
             this.ioSheetContent()
           }

@@ -1558,7 +1558,7 @@ export struct DiscoverPage {
         .width('100%')
         .height('100%')
         .backgroundColor('#52000000')
-        .onClick(() => { this.pendingDeleteUrl = ''; });
+        .accessibilityLevel('no').onClick(() => { this.pendingDeleteUrl = ''; });
       AppAlertDialog({
         title: Strings.get('sure_del'),
         text: '',

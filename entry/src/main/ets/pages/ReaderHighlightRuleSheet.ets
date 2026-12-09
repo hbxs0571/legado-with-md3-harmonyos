@@ -816,7 +816,7 @@ export struct ReaderHighlightRuleSheet {
           .onClick(() => this.dispatch(readHighlightRuleIntentEdit(rule)))
         Stack() {
           AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorError })
-        }.width(34).height(34).borderRadius(17).accessibilityText('删除')
+        }.width(34).height(34).borderRadius(17).accessibilityText(Strings.get('delete'))
           .onClick(() => this.dispatch(readHighlightRuleIntentRequestDelete(rule)))
       }.alignItems(VerticalAlign.Center)
     }.width('100%').padding(12).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
@@ -914,7 +914,7 @@ export struct ReaderHighlightRuleSheet {
               // 上游 HighlightRuleEditSheet 的 endAction：Done 图标钮，点它保存。
               Stack() {
                 AppGlyph({ name: 'profileCheck', glyphSize: 22, tint: '#B9C6FF' })
-              }.width(36).height(36).borderRadius(18).accessibilityText('保存')
+              }.width(36).height(36).borderRadius(18).accessibilityText(Strings.get('save'))
                 .onClick(() => this.saveRule())
             } else if (!this.singleMode) {
               // 上游 HighlightRuleConfigSheet：startAction=Add、endAction=MoreVert（四项菜单）。
@@ -1220,6 +1220,7 @@ export struct ReaderHighlightRuleSheet {
       if (this.uiState.deleteRule !== undefined) {
         Stack() {
           Column().width('100%').height('100%').backgroundColor('#52000000')
+          .accessibilityLevel('no')
             .onClick(() => this.dispatch(readHighlightRuleIntentDismissDelete()))
           AppAlertDialog({
             title: '删除',
@@ -1284,6 +1285,7 @@ export struct ReaderHighlightRuleSheet {
         Stack() {
           Column().width('100%').height('100%').backgroundColor('#52000000')
             .onClick(() => { this.sourceDialogVisible = false; })
+            .accessibilityLevel('no')
           AppAlertDialog({
             title: '网络导入',
             text: '',

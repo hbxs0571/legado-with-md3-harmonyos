@@ -231,7 +231,7 @@ export struct VoiceEffectPage {
       AppGlyph({ name: 'arrowForward', glyphSize: 22, tint: this.themeColorTextPrimary }).rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -293,7 +293,7 @@ export struct VoiceEffectPage {
       }
       .width(36).height(36).borderRadius(18)
       .margin({ left: 4 })
-      .accessibilityText('删除')
+      .accessibilityText(Strings.get('delete'))
       .onClick(() => this.dispatch(voiceEffectIntentShowDelete(row.preset)));
     }
     .width('100%')
@@ -521,6 +521,7 @@ export struct VoiceEffectPage {
             .height('100%')
             .backgroundColor('#52000000')
             .onClick(() => { this.dispatch(voiceEffectIntentDismissIoSheet()); })
+            .accessibilityLevel('no')
           Column() {
             this.ioSheetContent()
           }

@@ -1,5 +1,6 @@
 import { AppGlyph } from '../components/AppGlyph';
 import { BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 /** 确认页里的一行待导入文件。 */
 export interface ImportCandidate {
@@ -148,6 +149,9 @@ export struct LocalBookImportPage {
       }
       .width(30)
       .height(30)
+      // 勾选圈是图形，状态靠 accessibilitySelected 表达；文字取资源表的已选中/未选中。
+      .accessibilityText(item.selected ? Strings.get('a11y_selected') : Strings.get('a11y_not_selected'))
+      .accessibilitySelected(item.selected)
       .onClick(() => this.toggle(index));
 
       Column() {

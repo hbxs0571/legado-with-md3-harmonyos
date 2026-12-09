@@ -1408,7 +1408,7 @@ struct PlayerSheet {
             .justifyContent(FlexAlign.Center)
             .margin({ right: 12 })
             .onClick(() => this.onBack())
-            .accessibilityText('返回')
+            .accessibilityText(Strings.get('back'))
           }
           Text(this.title).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
             .fontColor(this.dark ? '#FFFFFF' : this.textPrimaryDark()).layoutWeight(1)

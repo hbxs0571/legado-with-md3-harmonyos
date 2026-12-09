@@ -262,5 +262,14 @@ export struct UiSwitchControl {
       }
       this.handleClick();
     })
+    // 上游 `IconSwitch.kt:115-117`：`modifier.semantics { toggleableState = On/Off }`，
+    // 读屏据此报「已开启 / 已关闭」。ArkUI 的对应能力是 `.accessibilityChecked`。
+    // 开关本身不含文字（上游同样没有 contentDescription），标签来自外层整行。
+    .accessibilityChecked(this.checked)
+    // 上游同文件 `includeStateSemantics = false` 的场合（外层整行已带语义，如
+    // `settingItem/SwitchSettingItem.kt:57`、`settingItem/TinySettingItems.kt:401`）内层
+    // 开关不再单独成焦点；本地 `interactive = false` 就是这个场合，判 no 而不是留一个
+    // 报不出名字的重复焦点。
+    .accessibilityLevel(this.interactive ? 'auto' : 'no')
   }
 }

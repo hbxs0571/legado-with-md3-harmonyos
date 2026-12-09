@@ -7,6 +7,7 @@ import { BookRepository } from '../data/BookRepository';
 import { LABEL_MEDIUM, TITLE_MEDIUM } from './typography/TypographyTokens';
 import { SPACE_8 } from './UiTokens';
 import { appContainer } from '../di/AppContainer';
+import { Strings } from '../lib/Strings';
 
 /** 关联书籍横向条每本的封面宽度，对齐上游 `BannerModule.kt:73` 的 `width(96.dp)`。 */
 const BANNER_COVER_WIDTH: number = 96;
@@ -79,7 +80,8 @@ export struct RelatedBooksBanner {
           }
           .height(32)
           .padding({ left: SPACE_8, right: SPACE_8 })
-          .accessibilityText(`查看更多相关书籍：${this.title}`)
+          // 上游 `BookInfoScreen.kt:2154`：`contentDescription = stringResource(R.string.a11y_related_books_more, title)`。
+          .accessibilityText(Strings.format('a11y_related_books_more', [this.title]))
           .onClick(() => this.onMore())
         }
       }

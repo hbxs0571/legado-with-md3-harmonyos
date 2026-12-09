@@ -952,7 +952,7 @@ export struct BookVoiceCastingPage {
         .rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -1187,7 +1187,7 @@ export struct BookVoiceCastingPage {
             })
           }
           .width(36).height(36).borderRadius(18)
-          .accessibilityText('更多')
+          .accessibilityText(Strings.get('more'))
           .bindMenu(this.rowMenuElements(row))
           .margin({ right: SPACE_4 })
         } else if (row.hasBinding && !row.voiceAvailable) {
@@ -1300,6 +1300,7 @@ export struct BookVoiceCastingPage {
       .clip(true)
       .borderRadius(CROP_VIEWPORT_MAX / 2)
       .backgroundColor(this.themeColorSurfaceTertiary)
+      .accessibilityLevel('no')
       .onAreaChange((_old: Area, next: Area) => {
         const side = Math.min(Number(next.width), Number(next.height));
         if (side > 0) {

@@ -553,7 +553,7 @@ export struct VoicePoolPage {
       AppGlyph({ name: 'arrowForward', glyphSize: 22, tint: this.themeColorTextPrimary }).rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -576,14 +576,14 @@ export struct VoicePoolPage {
         })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('搜索')
+      .accessibilityText(Strings.get('search'))
       .onClick(() => { this.dispatch(multiRoleRuleIntentSetSearch(!this.uiState.searchActive)); });
 
       Stack() {
         AppGlyph({ name: 'folder', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('新建分组')
+      .accessibilityText(Strings.get('group_add'))
       .onClick(() => { this.dispatch(multiRoleRuleIntentShowCreateGroup(UNGROUPED_ID)); });
     }
   }
@@ -618,7 +618,7 @@ export struct VoicePoolPage {
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
         }
         .width(36).height(36).borderRadius(18)
-        .accessibilityText('更多')
+        .accessibilityText(Strings.get('more'))
         .bindMenu([
           { value: Strings.get('cast_group_rename'), action: () => { this.dispatch(multiRoleRuleIntentAskRenameGroup(row.groupId)); } },
           { value: Strings.get('cast_subgroup_create'), action: () => { this.dispatch(multiRoleRuleIntentShowCreateGroup(row.groupId)); } },
@@ -695,7 +695,7 @@ export struct VoicePoolPage {
             AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
           }
           .width(36).height(36).borderRadius(18)
-          .accessibilityText('删除')
+          .accessibilityText(Strings.get('delete'))
           .onClick(() => {
             const pool = row.pool;
             if (pool !== undefined) {
@@ -1352,6 +1352,7 @@ export struct VoicePoolPage {
             .width('100%')
             .height('100%')
             .onClick(() => { this.ioSheetVisible = false; })
+            .accessibilityLevel('no')
           Column() {
             this.ioSheetContent()
           }

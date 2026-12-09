@@ -592,6 +592,9 @@ export struct CharacterDetailPage {
       .width(HEADER_AVATAR_SIZE).height(HEADER_AVATAR_SIZE)
       .borderRadius(HEADER_AVATAR_RADIUS)
       .backgroundColor(this.themeColorSurfaceContainerHighest)
+      // 上游 `BookCharacterDetailScreen.kt:444-470` 的 `GlassCard(onClick = onPickAvatar)`
+      // 内部 AsyncImage 与 AppIcon 都是 `contentDescription = null`，整块不读屏。
+      .accessibilityLevel('no')
       .onClick(() => {
         this.avatarSheetEditUrl = false;
         this.avatarUrlInput = '';
@@ -960,6 +963,7 @@ export struct CharacterDetailPage {
       .clip(true)
       .borderRadius(CROP_VIEWPORT_MAX / 2)
       .backgroundColor(this.themeColorSurfaceContainerHighest)
+      .accessibilityLevel('no')
       .onAreaChange((_oldValue: Area, newValue: Area) => {
         const side: number = Math.min(Number(newValue.width), Number(newValue.height));
         if (side > 0) { this.cropViewportSize = side; }

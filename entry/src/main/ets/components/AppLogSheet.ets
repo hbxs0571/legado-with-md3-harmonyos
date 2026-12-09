@@ -94,7 +94,8 @@ export struct AppLogSheet {
     .borderRadius(CLEAR_BUTTON_SIZE / 2)
     .backgroundColor(this.themeColorSurfaceTertiary)
     .onClick(() => this.clearLogs())
-    .accessibilityText('清空')
+    // 上游 `AppLogSheet.kt:54-58`：`Icons.Default.DeleteSweep, contentDescription = stringResource(R.string.clear)`。
+    .accessibilityText(Strings.get('clear'))
   }
 
   /** 单条日志：上游 `LogItem`。 */
@@ -144,6 +145,7 @@ export struct AppLogSheet {
         .width('100%')
         .height('100%')
         .backgroundColor('#99000000')
+        .accessibilityLevel('no')
         .onClick(() => { this.detailContent = ''; })
       Column() {
         Row() {

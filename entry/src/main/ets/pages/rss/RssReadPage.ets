@@ -800,19 +800,19 @@ export struct RssReadPage {
 
       if (this.showMenu) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showMenu = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showMenu = false; })
           this.menuSheet()
         }.width('100%').height('100%')
       }
       if (this.showRedirectMenu) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showRedirectMenu = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showRedirectMenu = false; })
           this.redirectSheet()
         }.width('100%').height('100%')
       }
       if (this.showLog) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showLog = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showLog = false; })
           this.logSheet()
         }.width('100%').height('100%')
       }

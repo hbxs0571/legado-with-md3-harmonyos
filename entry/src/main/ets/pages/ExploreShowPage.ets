@@ -1317,6 +1317,7 @@ export struct ExploreShowPage {
         .height('100%')
         .backgroundColor('#66000000')
         .onClick(() => { this.showJumpPageDialog = false; })
+        .accessibilityLevel('no')
 
       Column() {
         Text(Strings.get('explore_jump_page'))
@@ -1408,6 +1409,7 @@ export struct ExploreShowPage {
           .width('100%')
           .height('100%')
           .backgroundColor('#66000000')
+          .accessibilityLevel('no')
           .onClick(() => { this.previewVisible = false; })
 
         Column() {

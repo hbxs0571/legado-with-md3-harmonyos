@@ -2,6 +2,7 @@ import { AppGlyph, AppGlyphName } from './AppGlyph';
 import { ProgressiveBackdrop } from './ProgressiveBackdrop';
 import { cubicBezierEasing } from './motion/CubicBezier';
 import { TYPE_SCALE_HEADLINE_MEDIUM, TYPE_SCALE_LABEL_LARGE, TYPE_SCALE_TITLE_LARGE } from './typography/TypographyTokens';
+import { Strings } from '../lib/Strings';
 
 // 全部来自 M3 官方 token，不要凭手感改。
 // 出处：androidx compose material3 的 tokens/AppBarSmallTokens.kt、tokens/AppBarMediumFlexibleTokens.kt；
@@ -481,6 +482,6 @@ export struct TopBarBackButton {
     .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
     .onClick(() => this.onSelect())
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
   }
 }

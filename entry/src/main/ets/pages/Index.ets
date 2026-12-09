@@ -4631,7 +4631,7 @@ struct Index {
         .justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorSurfaceElevated)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-        .accessibilityText(this.themeNavExtended ? '折叠' : Strings.get('expand'))
+        .accessibilityText(this.themeNavExtended ? Strings.get('collapse') : Strings.get('expand'))
         .onClick(() => this.mainModel?.onIntent(mainUiIntentSetNavigationRailExpanded(!this.themeNavExtended)))
       }
       .width('100%')
@@ -4655,7 +4655,7 @@ struct Index {
       .justifyContent(this.themeNavExtended ? FlexAlign.Start : FlexAlign.Center)
       .backgroundColor(this.themeColorSurfaceElevated)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
-      .accessibilityText('搜索')
+      .accessibilityText(Strings.get('search'))
       .onClick(() => this.openSearch())
       .alignSelf(this.themeNavExtended ? ItemAlign.Start : ItemAlign.Center)
 

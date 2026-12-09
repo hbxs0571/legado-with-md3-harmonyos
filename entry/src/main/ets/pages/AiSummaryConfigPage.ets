@@ -137,7 +137,7 @@ export struct AiSummaryConfigPage {
     .width(FAB_SIZE).height(FAB_SIZE).borderRadius(16)
     .backgroundColor(this.themeColorAccent)
     .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
-    .accessibilityText('保存')
+    .accessibilityText(Strings.get('save'))
     .onClick(() => this.send(aiSummaryConfigIntentSave()));
   }
 

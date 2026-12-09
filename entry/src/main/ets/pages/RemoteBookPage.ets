@@ -735,7 +735,7 @@ export struct RemoteBookPage {
                 .onClick(() => {
                   this.deleteServer(server);
                 })
-                .accessibilityText('删除');
+                .accessibilityText(Strings.get('delete'));
             }
             .width('100%')
             .margin({ bottom: REMOTE_ROW_GAP });
@@ -834,7 +834,7 @@ export struct RemoteBookPage {
           .onClick(() => {
             this.showPassword = !this.showPassword;
           })
-          .accessibilityText(this.showPassword ? '隐藏密码' : Strings.get('show_password'));
+          .accessibilityText(this.showPassword ? Strings.get('hide_password') : Strings.get('show_password'));
       }
       .width('100%')
       .margin({ top: 4, bottom: 24 });
@@ -906,7 +906,7 @@ export struct RemoteBookPage {
               this.searchKey = '';
             }
           })
-          .accessibilityText('搜索');
+          .accessibilityText(Strings.get('search'));
         AppGlyph({ name: 'cloud', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(REMOTE_ACTION_SIZE)
           .height(REMOTE_ACTION_SIZE)

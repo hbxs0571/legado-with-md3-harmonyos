@@ -352,7 +352,7 @@ export struct ReaderTextProcessingSheet {
         }.width(32).height(32).borderRadius(10)
           .backgroundColor(this.replaceEnabled ? this.themeColorSecondaryContainer : this.themeColorSurfaceContainerLow)
           .onClick(() => this.onReplaceEnabledChange(!this.replaceEnabled))
-          .accessibilityText('替换净化')
+          .accessibilityText(Strings.get('replace_purify'))
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({
             name: 'profileFilterAlt', glyphSize: 16,
@@ -523,7 +523,7 @@ export struct ReaderTextProcessingSheet {
                   .backgroundColor(item.enabled ? this.themeColorInverseSurface : Color.Transparent)
                   .border({ width: 1, color: this.themeColorOutlineVariant })
                   .onClick(() => this.onContentProcessToggle(item.id, !item.enabled))
-                  .accessibilityText('启用')
+                  .accessibilityText(Strings.get('enable'))
                 // 上游 MediumTonalButton(icon = Delete, contentDescription = delete)：
                 // 40dp 方块、圆角 8、底色 surfaceContainerLow、无描边。
                 Stack({ alignContent: Alignment.Center }) {
@@ -531,7 +531,7 @@ export struct ReaderTextProcessingSheet {
                 }.width(40).height(40).borderRadius(8)
                   .backgroundColor(this.themeColorSurfaceContainerLow)
                   .onClick(() => this.deleteProcess = item)
-                  .accessibilityText('删除')
+                  .accessibilityText(Strings.get('delete'))
               }.width('100%').padding(12)
                 .backgroundColor(this.themeColorOnSheetContent).borderRadius(10).margin({ bottom: 8 })
                 .onClick(() => this.viewedProcess = item)

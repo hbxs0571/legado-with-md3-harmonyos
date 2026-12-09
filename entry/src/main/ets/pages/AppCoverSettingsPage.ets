@@ -643,14 +643,17 @@ export struct AppCoverSettingsPage {
                     .onClick(() => this.openEditor(album.id))
 
                   // B6 改名（铅笔）、B7 删除（垃圾桶，带二次确认）。
+                  // 描述取自上游 `CoverAlbumManageScreen.kt:287`/`:292` 的 contentDescription。
                   Row() {
                     Stack({ alignContent: Alignment.Center }) {
                       AppGlyph({ name: 'pencil', glyphSize: 18, tint: this.themeColorTextSecondary })
                     }.width(32).height(32)
+                      .accessibilityText(Strings.get('cover_album_rename'))
                       .onClick(() => this.openNameDialog('rename', album.id, album.name))
                     Stack({ alignContent: Alignment.Center }) {
                       AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextSecondary })
                     }.width(32).height(32).margin({ left: 8 })
+                      .accessibilityText(Strings.get('cover_album_delete'))
                       .onClick(() => this.confirmDeleteAlbum(album.id, album.name))
                   }.width('100%').justifyContent(FlexAlign.End).margin({ bottom: 16 })
                 }, (album: CoverAlbumItemUi) => album.id)

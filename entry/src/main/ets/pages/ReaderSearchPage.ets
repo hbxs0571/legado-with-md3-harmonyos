@@ -416,7 +416,7 @@ export struct ReaderSearchPage {
           Image($r('app.media.reader_back')).width(22).height(22).fillColor('#E4E5EA')
         }.width(40).height(40).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(22).onClick(() => this.onBack())
         // 上游取 SearchContentScreen.kt 顶栏返回
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Blank()
         // 上游两个 TopBarAnimatedActionButton 都是 36×36 盒 + 20dp 图标
         // （`SeriesIconButton.kt:54-55`），选中态底色 primaryContainer。
@@ -544,7 +544,7 @@ export struct ReaderSearchPage {
                   AppGlyph({ name: 'profileClose', glyphSize: 17, tint: '#B0B1BA' })
                     .padding(8)
                     .onClick(() => this.deleteSearchHistory(entry))
-                    .accessibilityText('删除')
+                    .accessibilityText(Strings.get('delete'))
                 }
                 .width('100%')
                 .padding({ left: 14, right: 8, top: 12, bottom: 12 })

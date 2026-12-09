@@ -824,7 +824,7 @@ export struct OtherSettingsPage {
           }.width(40).height(40).backgroundColor(this.themeColorSurfaceElevated).borderRadius(20)
             .onClick(() => { this.dispatch(otherConfigIntentTestDirectLinkRule()); })
             // 上游取 DirectLinkUploadBottomSheet.kt:67 test
-            .accessibilityText('测试')
+            .accessibilityText(Strings.get('test'))
           Text(Strings.get('direct_link_upload_config')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
             .layoutWeight(1).textAlign(TextAlign.Center)
           Stack({ alignContent: Alignment.Center }) {

@@ -133,7 +133,7 @@ struct ConflictRadio {
     .borderRadius(10)
     .border({ width: 2, color: this.selected ? this.themeColorAccent : this.themeColorOutlineVariant })
     .justifyContent(FlexAlign.Center)
-    .accessibilityText(this.selected ? '已选中' : '未选中')
+    .accessibilityText(this.selected ? Strings.get('a11y_selected') : Strings.get('a11y_not_selected'))
     .onClick(() => { this.onPick(); })
   }
 }

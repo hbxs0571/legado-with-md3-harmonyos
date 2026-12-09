@@ -815,7 +815,7 @@ export struct ReaderSettingsPage {
               .backgroundColor(this.rsetChipBgAlt)
               .onClick((): void => { this.selectedSettingsTab = this.previousMainSettingsTab; })
               // 上游取 ReadBookMenuRoutePage.kt:914-966 标题行 back
-              .accessibilityText('返回')
+              .accessibilityText(Strings.get('back'))
             Text('信息')
               .fontSize(BODY_MEDIUM).fontColor(this.rsetTextPrimary).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -840,7 +840,7 @@ export struct ReaderSettingsPage {
               .backgroundColor(this.rsetChipBgAlt)
               .onClick((): void => { this.onBack(); })
               // 上游取 ReadBookMenuRoutePage.kt:914-966 标题行 back
-              .accessibilityText('返回')
+              .accessibilityText(Strings.get('back'))
             Text(Strings.get('read_config'))
               .fontSize(BODY_MEDIUM).fontColor(this.rsetTextPrimary).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -959,7 +959,7 @@ export struct ReaderSettingsPage {
             .width(18).height(18).fillColor(this.rsetTextSecondary).margin({ left: 9 })
             .onClick(() => this.onIntent(readerSettingsIntentToggleNightMode()))
             // 上游取 GlobalThemePage.kt:188 theme_mode
-            .accessibilityText('深色模式')
+            .accessibilityText(Strings.get('dark_theme'))
         }.margin({ top: 13, bottom: 8 })
 
         Scroll(this.backgroundScroller) {
@@ -3039,6 +3039,7 @@ export struct ReaderSettingsPage {
     Stack({ alignContent: Alignment.Bottom }) {
       Column().width('100%').height('100%').backgroundColor('#52000000')
         .onClick(() => this.colorSheetVisible = false)
+        .accessibilityLevel('no')
       Column() {
         // 抓手：上游 AppModalBottomSheet.kt:150 恒画，几何取 SheetDefaults.kt:570-590 + 788-789。
         Row().width(32).height(4).backgroundColor(this.rsetHandle).borderRadius(28)
@@ -3257,7 +3258,7 @@ export struct ReaderSettingsPage {
   @Builder
   private detailSheet() {
     Stack({ alignContent: Alignment.Center }) {
-      Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => this.detailSheetVisible = false)
+      Column().width('100%').height('100%').backgroundColor('#66000000').accessibilityLevel('no').onClick(() => this.detailSheetVisible = false)
       Column() {
         Row().width(32).height(4).backgroundColor(this.rsetHandle).borderRadius(4).margin({ top: 10, bottom: 14 })
         Row() {
@@ -3413,7 +3414,7 @@ export struct ReaderSettingsPage {
                   AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextTertiary })
                 }
                 .padding({ left: 8, right: 8 })
-                .accessibilityText('更多')
+                .accessibilityText(Strings.get('more'))
                 .onClick(() => {
                   this.themeMenuShowsColumns = false;
                   this.themeMenuVisible = !this.themeMenuVisible;
@@ -3694,8 +3695,8 @@ export struct ReaderSettingsPage {
                       .accessibilityText(Strings.get('a11y_move_up'))
                     Image($r('app.media.reader_visibility_off')).width(17).height(17).fillColor(this.rsetTextSecondary)
                       .padding(5).onClick(() => this.moveTextMenuEntry(item.id, 2))
-                      // 上游取 TextSelectMenuConfigSheet.kt:287 hidden_items
-                      .accessibilityText('隐藏项目')
+                      // 上游取 TextSelectMenuConfigSheet.kt:363 hidden_items（「已隐藏项目」）
+                      .accessibilityText(Strings.get('hidden_items'))
                     // 批10（:1403）：删掉自造上下箭头，改行尾拖拽把手（照本文件 bottom/top 配置面板范式）。
                     Stack({ alignContent: Alignment.Center }) {
                       Image($r('app.media.reader_drag_handle')).width(24).height(24).fillColor(this.rsetTextTertiary)
@@ -3755,8 +3756,8 @@ export struct ReaderSettingsPage {
                       .accessibilityText(Strings.get('a11y_move_down'))
                     Image($r('app.media.reader_visibility_off')).width(17).height(17).fillColor(this.rsetTextSecondary)
                       .padding(5).onClick(() => this.moveTextMenuEntry(item.id, 2))
-                      // 上游取 TextSelectMenuConfigSheet.kt:363 hidden_items
-                      .accessibilityText('隐藏项目')
+                      // 上游取 TextSelectMenuConfigSheet.kt:363 hidden_items（「已隐藏项目」）
+                      .accessibilityText(Strings.get('hidden_items'))
                     // 批10（:1403）：折叠菜单同样改拖拽把手，组内换位。
                     Stack({ alignContent: Alignment.Center }) {
                       Image($r('app.media.reader_drag_handle')).width(24).height(24).fillColor(this.rsetTextTertiary)
@@ -3835,7 +3836,7 @@ export struct ReaderSettingsPage {
                   this.saveTextMenuConfig();
                   this.detailSheetVisible = false;
                 })
-                .accessibilityText('保存')
+                .accessibilityText(Strings.get('save'))
               }.width('100%').padding({ top: 10 })
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
@@ -4525,6 +4526,9 @@ export struct ReaderSettingsPage {
                     .width(16).height(16).fillColor(this.rsetTextSecondary)
                 // 上游 widgets/ReorderableConfigList.kt:92 NormalCard cornerRadius=12dp
                 }.width(32).height(32).borderRadius(this.cardRadius(12)).backgroundColor(this.rsetInnerBg).margin({ right: 6 })
+                  // 上游 `ReorderableConfigList.kt:206-217`：已设置图标时是清除键、取 `R.string.delete`；
+                  // 未设置时是添加键、取 `R.string.add`。
+                  .accessibilityText(Strings.get(this.hasButtonCustomIcon(item.id) ? 'delete' : 'add'))
                   .onClick(() => { this.editButtonCustomIcon(item.id); })
               }
               Stack({ alignContent: Alignment.Center }) {
@@ -4618,7 +4622,7 @@ export struct ReaderSettingsPage {
     } else if (this.asSheet) {
       Stack({ alignContent: this.selectedSettingsTab === 2 ? Alignment.Center : Alignment.Bottom }) {
         // 上游 scrim 平台默认；此遮罩是点击关闭类，统一 #66000000。
-        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => this.onBack())
+        Column().width('100%').height('100%').backgroundColor('#66000000').accessibilityLevel('no').onClick(() => this.onBack())
         Column() {
           this.settingsContent(true)
         }.width(this.settingsSheetWidth())

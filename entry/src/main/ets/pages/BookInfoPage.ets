@@ -2323,7 +2323,8 @@ export struct BookInfoPage {
             .fontColor(this.themeColorTextPrimary)
           Blank()
           AppGlyph({ name: 'deleteSweep', glyphSize: 18, tint: this.themeColorAccent })
-            .accessibilityText('清空')
+            // 上游 `AppLogSheet.kt:54-58`：清空键取 `R.string.clear`。
+            .accessibilityText(Strings.get('clear'))
             .onClick(() => { AppLog.clear(); this.logEntries = []; })
         }.width('100%').padding({ left: 16, right: 16, top: 18, bottom: 12 })
         if (this.logEntries.length === 0) {
@@ -2427,7 +2428,9 @@ export struct BookInfoPage {
                     TapGesture({ count: 1 }).onAction(() => this.openCoverSheet())
                   )
                 )
-                .accessibilityText(`${this.book.title}，封面。点击封面换源，长按查看大图`)
+                // 上游 `BookInfoScreen.kt:1164`：`coverDescription = stringResource(R.string.a11y_book_cover_actions, book.name)`，
+                // 文案是「《%1$s》的封面，点击更换封面，长按预览」，与本地单击换源、长按预览一致。
+                .accessibilityText(Strings.format('a11y_book_cover_actions', [this.book.title]))
               Column() {
                 // 书名：点击进搜索、长按弹「搜索书名 / 展开收起」（:296）。
                 Text(this.book.title).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Bold).fontColor('#F1F2F6')
@@ -2873,7 +2876,7 @@ export struct BookInfoPage {
           .fontColor(this.themeColorTextPrimary).layoutWeight(1)
         Text('保存').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
           .height(40).padding({ left: 12, right: 12 })
-          .accessibilityText('保存')
+          .accessibilityText(Strings.get('save'))
           .onClick(() => { void this.saveVariableSheet(); })
       }.width('100%').padding({ bottom: 12 })
       Text('variable').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)

@@ -264,16 +264,16 @@ export struct TxtTocRulePreviewPage {
               this.dispatch(txtTocRulePreviewIntentToggleSearch());
             });
           })
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         AppGlyph({ name: this.uiState.isGridLayout ? 'list' : 'profileRule', glyphSize: 19,
           tint: this.themeColorTextSecondary })
           .padding({ left: 6, right: 6 })
           .onClick(() => this.dispatch(txtTocRulePreviewIntentToggleLayout()))
-          .accessibilityText(this.uiState.isGridLayout ? '列表' : '网格')
+          .accessibilityText(this.uiState.isGridLayout ? Strings.get('list') : Strings.get('grid'))
         AppGlyph({ name: 'settings', glyphSize: 19, tint: this.themeColorTextSecondary })
           .padding({ left: 6, right: 8 })
           .onClick(() => this.dispatch(txtTocRulePreviewIntentOpenManagePage()))
-          .accessibilityText('管理')
+          .accessibilityText(Strings.get('manage'))
       }.width('100%').height(40 + this.appTopInset).padding({ left: 18, right: 18, top: this.appTopInset })
       Column() {
         Text(Strings.get('select_toc_rule')).fontSize(HEADLINE_MEDIUM).fontWeight(FontWeight.Bold)
@@ -425,7 +425,7 @@ export struct TxtTocRulePreviewPage {
         }
         .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
         .enabled(!this.applying)
-        .accessibilityText('应用')
+        .accessibilityText(Strings.get('theme_manage_apply'))
         .onClick(() => {
           if (!this.applying) {
             this.dispatch(txtTocRulePreviewIntentApplyRule());
@@ -478,7 +478,7 @@ export struct TxtTocRulePreviewPage {
         }
         .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
         .backgroundColor(this.themeColorSurfaceTertiary)
-        .accessibilityText('关闭')
+        .accessibilityText(Strings.get('close'))
         .onClick(() => this.closeRuleEditor())
         Text('TXT 目录规则').fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
@@ -488,7 +488,7 @@ export struct TxtTocRulePreviewPage {
         }
         .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
         .backgroundColor(this.themeColorSurfaceTertiary)
-        .accessibilityText('更多')
+        .accessibilityText(Strings.get('more'))
         // 上游 `RuleEditSheet` 的 `RoundDropdownMenu` 两项（`RuleEditSheet.kt:159-183`）：
         // 复制规则 / 粘贴规则。预览页传的 `onCopy` 是 no-op、`onPaste` 返回 null，
         // 所以这两项在预览页只渲染不改变内容——按同一口径实现。
@@ -526,7 +526,7 @@ export struct TxtTocRulePreviewPage {
         }
         .width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(22)
         .backgroundColor(this.themeColorAccent)
-        .accessibilityText('保存')
+        .accessibilityText(Strings.get('save'))
         .onClick(() => { this.saveEditedRule(); })
       }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 18 })
     }.width('100%').height('100%').alignItems(HorizontalAlign.Start)

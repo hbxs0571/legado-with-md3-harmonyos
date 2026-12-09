@@ -749,6 +749,7 @@ export struct BatchChangeSourceSheet {
       Column()
         .width('100%').height('100%')
         .backgroundColor(this.themePureBlack ? '#99000000' : '#66000000')
+        .accessibilityLevel('no')
         .onClick(() => this.onClose())
 
       Column() {

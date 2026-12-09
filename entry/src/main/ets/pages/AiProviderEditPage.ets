@@ -342,7 +342,7 @@ export struct AiProviderEditPage {
             tint: this.themeColorTextTertiary
           })
         }.padding(8)
-          .accessibilityText(this.apiKeyVisible ? '隐藏密码' : Strings.get('show_password'))
+          .accessibilityText(this.apiKeyVisible ? Strings.get('hide_password') : Strings.get('show_password'))
           .onClick(() => { this.apiKeyVisible = !this.apiKeyVisible; });
       }.width('100%')
     }.width('100%')

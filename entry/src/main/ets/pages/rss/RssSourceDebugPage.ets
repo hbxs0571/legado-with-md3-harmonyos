@@ -83,7 +83,7 @@ struct DebugChip {
     .borderRadius(12)
     .margin({ right: 8, top: 2, bottom: 2 })
     .accessibilityChecked(this.selected)
-    .accessibilityStateDescription(this.selected ? '已选择' : '未选择')
+    .accessibilityStateDescription(this.selected ? Strings.get('cloud_tts_selected') : '未选择')
     .accessibilityText(this.label)
     .onClick(() => { this.onSelect(); })
   }

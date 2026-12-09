@@ -144,7 +144,7 @@ export struct ChangeCoverSheet {
           })
         }
           .width(ACTION_SIZE).height(ACTION_SIZE).justifyContent(FlexAlign.Center)
-          .accessibilityText(this.state.searching ? '更多菜单' : '重新搜索')
+          .accessibilityText(this.state.searching ? Strings.get('more_menu') : '重新搜索')
           .onClick(() => this.onIntent(changeCoverIntentToggleSearch()))
       }.width('100%').padding({ bottom: HEADER_BOTTOM })
 

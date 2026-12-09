@@ -24,6 +24,7 @@ import {
   TITLE_SMALL_EMPHASIZED
 } from './typography/TypographyTokens';
 import { withAlphaHex } from '../data/ColorLerp';
+import { Strings } from '../lib/Strings';
 
 /** 上游 `TinySettingItem` 的 `Modifier.heightIn(min = 56.dp)`。 */
 const TINY_ITEM_MIN_HEIGHT: number = 56;
@@ -223,6 +224,9 @@ export struct ValueStepper {
     .borderRadius(SMALL_BUTTON_RADIUS)
     .border({ width: SMALL_BUTTON_BORDER_WIDTH, color: this.strokeColor() })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
+    // 上游 `SmallOutlinedButton(icon = Remove, contentDescription = stringResource(R.string.a11y_decrease))`，
+    // 见 `ui/widget/components/ValueStepper.kt:44`。
+    .accessibilityText(Strings.get('a11y_decrease'))
     .onClick(() => {
       if (enabled) {
         onTap();
@@ -244,6 +248,9 @@ export struct ValueStepper {
     .borderRadius(SMALL_BUTTON_RADIUS)
     .border({ width: SMALL_BUTTON_BORDER_WIDTH, color: this.strokeColor() })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
+    // 上游 `SmallOutlinedButton(icon = Add, contentDescription = stringResource(R.string.a11y_increase))`，
+    // 见 `ui/widget/components/ValueStepper.kt:70`。
+    .accessibilityText(Strings.get('a11y_increase'))
     .onClick(() => {
       if (enabled) {
         onTap();

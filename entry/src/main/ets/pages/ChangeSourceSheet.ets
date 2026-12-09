@@ -550,6 +550,7 @@ export struct ChangeSourceSheet {
       Column()
         .width('100%').height('100%')
         .backgroundColor(this.themePureBlack ? '#99000000' : '#66000000')
+        .accessibilityLevel('no')
         .onClick(() => this.onClose())
 
       Column() {
@@ -561,7 +562,7 @@ export struct ChangeSourceSheet {
               AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
             }
             .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
-            .accessibilityText('更多')
+            .accessibilityText(Strings.get('more'))
             .onClick(() => { this.showOptionsMenu = !this.showOptionsMenu; })
             .bindPopup(this.showOptionsMenu, {
               builder: this.OptionsMenuPopup,

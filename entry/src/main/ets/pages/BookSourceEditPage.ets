@@ -753,6 +753,7 @@ export struct BookSourceEditPage {
             .width('100%').height('100%')
             .backgroundColor('#52000000')
             .onClick(() => { this.dispatch(bookSourceEditIntentDismissDialog()); })
+            .accessibilityLevel('no')
           AppAlertDialog({
             title: Strings.get('exit'),
             text: Strings.get('exit_no_save'),
@@ -826,7 +827,7 @@ export struct BookSourceEditPage {
         }
         .width(40).height(40).borderRadius(20)
         .justifyContent(FlexAlign.Center)
-        .accessibilityText('保存')
+        .accessibilityText(Strings.get('save'))
         .onClick(() => { this.dispatch(bookSourceEditIntentSaveVariable()); })
       }.width('100%').padding({ bottom: 12 })
       Text('variable').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)

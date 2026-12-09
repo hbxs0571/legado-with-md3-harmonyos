@@ -280,7 +280,7 @@ export struct RssFavoritesPage {
       AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextTertiary })
     }
     .width(32).height(32).borderRadius(16)
-    .accessibilityText('更多')
+    .accessibilityText(Strings.get('more'))
     .bindMenu(this.rowMenuElements(star))
   }
 
@@ -295,13 +295,13 @@ export struct RssFavoritesPage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('反选')
+        .accessibilityText(Strings.get('revert_selection'))
         .onClick(() => this.dispatch(rssFavoritesIntentInvertSelection()))
       Row() {
         AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSecondaryContainer })
       }.width(64).height(48).justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorSecondaryContainer).borderRadius(24)
-        .accessibilityText('删除')
+        .accessibilityText(Strings.get('delete'))
         .onClick(() => { this.showDeleteConfirm = true; })
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
@@ -407,7 +407,7 @@ export struct RssFavoritesPage {
 
       if (this.moreMenuVisible) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.moreMenuVisible = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.moreMenuVisible = false; })
           Row() {
             Blank().layoutWeight(1)
             this.MoreMenu()
@@ -417,7 +417,7 @@ export struct RssFavoritesPage {
 
       if (this.showBatchMenu) {
         Column() {
-          Blank().layoutWeight(1).width('100%').onClick(() => { this.showBatchMenu = false; })
+          Blank().layoutWeight(1).width('100%').accessibilityLevel('no').onClick(() => { this.showBatchMenu = false; })
           Row() {
             this.BatchMenu()
             Blank().layoutWeight(1)

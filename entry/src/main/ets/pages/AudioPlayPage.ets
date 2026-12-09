@@ -456,7 +456,7 @@ export struct AudioPlayPage {
       .width(44).height(44)
       .borderRadius(22)
       .onClick(() => this.send(audioPlayIntentBackPressed()))
-      .accessibilityText('返回')
+      .accessibilityText(Strings.get('back'))
 
       Blank()
 
@@ -777,7 +777,7 @@ export struct AudioPlayPage {
     .backgroundColor(this.isDarkBg() ? '#33FFFFFF' : '#1A000000')
     .onClick(() => this.send(audioPlayIntentTogglePlay()))
     .gesture(LongPressGesture().onAction(() => this.send(audioPlayIntentStop())))
-    .accessibilityText(this.state.status === PlayStatus.PLAY ? '暂停' : '播放')
+    .accessibilityText(this.state.status === PlayStatus.PLAY ? Strings.get('pause') : Strings.get('audio_play'))
   }
 
   /** 上游 `SmallAnimatedButton`：底栏四个小按钮，图标 + 说明文案竖排。 */

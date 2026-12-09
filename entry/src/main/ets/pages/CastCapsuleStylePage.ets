@@ -206,7 +206,7 @@ export struct CastCapsuleStylePage {
       AppGlyph({ name: 'arrowForward', glyphSize: 22, tint: this.themeColorTextPrimary }).rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -470,6 +470,7 @@ export struct CastCapsuleStylePage {
       })
       .shadow({ radius: PREVIEW_SHADOW_BLUR, color: '#0F000000', offsetX: 0, offsetY: PREVIEW_SHADOW_OFFSET_Y })
       .onClick(() => {})
+      .accessibilityLevel('no')
     }
     .width('100%')
     .padding({ top: PREVIEW_SHADOW_ROOM, bottom: PREVIEW_SHADOW_ROOM })
@@ -664,6 +665,7 @@ export struct CastCapsuleStylePage {
         Stack({ alignContent: Alignment.Bottom }) {
           Column()
             .width('100%').height('100%').backgroundColor('#52000000')
+            .accessibilityLevel('no')
             .onClick(() => { this.colorSheetVisible = false; })
           Column() {
             UiColorSheet({

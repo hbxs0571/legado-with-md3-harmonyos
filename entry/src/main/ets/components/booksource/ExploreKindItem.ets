@@ -628,7 +628,7 @@ export struct ExploreKindSelectSheet {
           .borderRadius(20)
           .backgroundColor(this.themeColorSurfaceSecondary)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
-          .accessibilityText('确认')
+          .accessibilityText(Strings.get('ok'))
           .onClick(() => { this.confirmMulti(); })
         }
         .width('100%')

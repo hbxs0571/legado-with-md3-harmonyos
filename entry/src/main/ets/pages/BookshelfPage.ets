@@ -2723,6 +2723,8 @@ export struct BookshelfPage {
             AppGlyph({ name: 'add', glyphSize: 18, tint: '#1A1B21' })
           }.width(44).height(44).borderRadius(12).backgroundColor('#B9C8FF')
           .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+          // 上游 `AiAutoGroupSheet.kt:420` 的 `contentDescription = stringResource(R.string.ai_auto_group_add_group)`。
+          .accessibilityText(Strings.get('ai_auto_group_add_group'))
           .onClick(() => { this.aiAddGroup(); })
         }.width('100%')
 
@@ -4511,7 +4513,7 @@ export struct BookshelfPage {
             if (!this.showSearch) { this.searchQuery = ''; }
           }
         }
-      }).accessibilityText(this.layout.bookshelfSearchActionDirectToSearch ? '搜索' : Strings.get('screen'))
+      }).accessibilityText(this.layout.bookshelfSearchActionDirectToSearch ? Strings.get('search') : Strings.get('screen'))
       .priorityGesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
         if (this.layout.bookshelfSearchActionDirectToSearch) {
           this.showSearch = !this.showSearch;
@@ -4607,7 +4609,7 @@ export struct BookshelfPage {
               .width(34).height(34).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(17)
               .border({ width: 1, color: this.themeColorTextSecondary })
               .onClick(() => { this.groupFilterVisible = !this.groupFilterVisible; })
-              .accessibilityText('分组管理')
+              .accessibilityText(Strings.get('group_manage'))
               .bindPopup(this.groupFilterVisible, {
                 builder: this.GroupFilterMenu,
                 placement: Placement.Bottom,
@@ -4651,7 +4653,7 @@ export struct BookshelfPage {
           .width(32).height(32).borderRadius(16)
           .backgroundColor(this.themeColorSurfaceElevated)
           .justifyContent(FlexAlign.Center)
-          .accessibilityText('关闭')
+          .accessibilityText(Strings.get('close'))
           .onClick(() => this.clearSelection())
           // E-10：上游底栏是「已选 N 本 · 共 M 本」双计数
           // （BookshelfScreen.kt:1221-1236，bookshelf_selected_count + bookshelf_total_count），

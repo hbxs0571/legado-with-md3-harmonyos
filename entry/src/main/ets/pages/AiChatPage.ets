@@ -471,6 +471,7 @@ export struct AiChatPage {
     Column()
       .width('100%').height('100%')
       .backgroundColor('#99000000')
+      .accessibilityLevel('no')
       .onClick(() => {
         this.errorDialogMessage = '';
         this.conversationToDelete = '';
@@ -487,7 +488,7 @@ export struct AiChatPage {
       .width(36).height(36).borderRadius(18)
       .justifyContent(FlexAlign.Center)
       .onClick(() => this.handleBack())
-      .accessibilityText('返回')
+      .accessibilityText(Strings.get('back'))
 
       Column() {
         Text(this.conversationTitle())
@@ -807,6 +808,9 @@ export struct AiChatPage {
           }
           .width(28).height(28).borderRadius(14)
           .justifyContent(FlexAlign.Center)
+          // 上游 `AiChatScreen.kt:350` 的 `onSwitchBranch` 只有方向参数、没有给描述；
+          // 这里按动作语义取上一个/下一个。
+          .accessibilityText(Strings.get('previous'))
           .onClick(() => this.switchBranch(message, false))
 
           Text(`${message.branchIndex + 1}/${message.totalBranches}`)
@@ -818,6 +822,7 @@ export struct AiChatPage {
           }
           .width(28).height(28).borderRadius(14)
           .justifyContent(FlexAlign.Center)
+          .accessibilityText(Strings.get('next'))
           .onClick(() => this.switchBranch(message, true))
         }
         Blank()
@@ -861,7 +866,7 @@ export struct AiChatPage {
         .backgroundColor(this.themeColorSurfaceSecondary)
         .margin({ bottom: 8 })
         .onClick(() => this.scrollToBottom())
-        .accessibilityText('回到底部')
+        .accessibilityText(Strings.get('theme_list_back_to_bottom'))
       }
 
       if (this.uiState.pendingToolConfirmation !== undefined) {
@@ -997,7 +1002,7 @@ export struct AiChatPage {
         .backgroundColor(this.draft.trim().length > 0
           ? this.themeColorAccent : this.themeColorSurfaceTertiary)
         .onClick(() => this.send())
-        .accessibilityText('发送')
+        .accessibilityText(Strings.get('menu_send'))
       }
     }
     .width('100%')
@@ -1015,6 +1020,7 @@ export struct AiChatPage {
       Column()
         .width('100%').height('100%')
         .backgroundColor('#99000000')
+        .accessibilityLevel('no')
         .onClick(() => {
           this.historyVisible = false;
         })

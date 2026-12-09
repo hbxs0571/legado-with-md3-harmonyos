@@ -4421,7 +4421,7 @@ export struct ReaderPage {
           // 上游 SmallTonalButton 底色是 surfaceContainerLow；底栏 Surface 上取同族半透明前景色。
           .backgroundColor(this.readerMenuForegroundAlpha('1A'))
           .onClick(() => this.onCloseMenuRoute())
-          .accessibilityText('返回')
+          .accessibilityText(Strings.get('back'))
         Text(this.readerMenuRouteTitle())
           .fontSize(BODY_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5958,6 +5958,9 @@ export struct ReaderPage {
       width: this.readerTopBarMergeEnabled() ? 0 : this.readerTopBarButtonBorderWidth(this.isReaderActionActive(action.id)),
       color: this.isReaderActionActive(action.id) ? this.themeColorSecondary : this.readerMenuForegroundAlpha('73')
     })
+    // 上游 `ReadBookMenuBarTitle.kt:945`/`:959` 的 `contentDescription = def.label`，
+    // 即按钮的动作名（目录、搜索、朗读……），本地同一份 label 已由 getBottomActionLabel 提供。
+    .accessibilityText(this.getBottomActionLabel(this.getTopActionKind(action.id)))
     .onClick(() => {
       this.selectBottomAction(this.getTopActionKind(action.id));
     })
@@ -6511,7 +6514,7 @@ export struct ReaderPage {
       }
       .width(32).height(32).borderRadius(16)
       .border({ width: 1, color: this.themeColorOutlineVariant })
-      .accessibilityText(config.enabled ? '禁用所选' : Strings.get('enable_selection'))
+      .accessibilityText(config.enabled ? Strings.get('disable_selection') : Strings.get('enable_selection'))
       .onClick(() => { this.setMoreActionEnabled(config.id, !config.enabled); })
       // 拖拽把手：顺序由 List.onMove 的拖拽手势决定，把手本身只是视觉提示，
       // 所以这里显式关掉命中测试，避免它吃掉半个拖拽手势。
@@ -7863,7 +7866,7 @@ export struct ReaderPage {
       }
     })
     // 上游取 ReadBookMenuBarBottom.kt:392/416 brightness_follow_system / brightness_bar_position
-    .accessibilityText(kind === 'auto' ? '跟随系统' : '亮度条位置')
+    .accessibilityText(kind === 'auto' ? Strings.get('flow_sys') : Strings.get('brightness_bar_position'))
   }
 
   @Builder private ReaderBrightnessSlider(vertical: boolean) {
@@ -7938,7 +7941,7 @@ export struct ReaderPage {
       .backgroundColor(this.themeColorSurfaceContainerLow)
       .borderRadius(8)
       .onClick(() => this.onAcceptDayNightReminder())
-      .accessibilityText(this.dayNightReminderTargetNight ? '切换到深色模式' : Strings.get('switch_to_light_mode_action'))
+      .accessibilityText(this.dayNightReminderTargetNight ? Strings.get('switch_to_dark_mode_action') : Strings.get('switch_to_light_mode_action'))
 
       // MediumTonalButton(icon = Close, text = dismiss_reading_anchor)
       Row({ space: 8 }) {
@@ -7949,7 +7952,7 @@ export struct ReaderPage {
       .backgroundColor(this.themeColorSurfaceContainerLow)
       .borderRadius(8)
       .onClick(() => this.onDismissDayNightReminder())
-      .accessibilityText('关闭')
+      .accessibilityText(Strings.get('close'))
     }
   }
 
@@ -8064,7 +8067,7 @@ export struct ReaderPage {
             }
           })
           // 上游取 TextActionSelectionMenu.kt:412 if (hasMore) more_menu else setting
-          .accessibilityText(this.hasCollapsedSelectionMenuItem() ? '更多菜单' : Strings.get('setting'))
+          .accessibilityText(this.hasCollapsedSelectionMenuItem() ? Strings.get('more_menu') : Strings.get('setting'))
         }
         .backgroundColor(this.readerSelectionCardColor())
         .borderRadius(12)
@@ -8117,7 +8120,7 @@ export struct ReaderPage {
         .justifyContent(FlexAlign.Start)
         .padding({ left: 16, right: 16, top: 12, bottom: 8 })
         .onClick(() => { this.selectionMenuMoreVisible = false; })
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Row().width('80%').height(1).backgroundColor(this.readerMenuForegroundAlpha('66'))
         Scroll() {
           Column() {
@@ -12868,7 +12871,7 @@ export struct ReaderPage {
                     Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuForeground())
                   }.width(this.readerTopBarButtonOuterSize()).height(this.readerTopBarButtonOuterSize()).onClick(() => this.onBack())
                   // 上游取 ReadBookMenuBarTitle.kt 顶栏返回
-                  .accessibilityText('返回')
+                  .accessibilityText(Strings.get('back'))
                   // 胶囊模式：书名 + 章节名压成一行两段，独占中间剩余宽度（上游 ReadBookMenuBarTitle.kt:198/492）。
                   if (this.readerTitleCapsuleVisible()) {
                     this.readerTitleCapsule()
@@ -13022,7 +13025,7 @@ export struct ReaderPage {
                 }.width(this.readerBottomActionOuterSize()).height(this.readerBottomActionOuterSize())
                   .onClick(() => this.turnReaderChapter(-1))
                   // 上游取 ReadBookMenuBarBottom.kt:177 previous_chapter
-                  .accessibilityText('上一章')
+                  .accessibilityText(Strings.get('previous_chapter'))
                 if (this.readSliderMode !== '1') {
                   // 上游 `ReadMenuSlider`（`ReadBookMenuBarTool.kt:67-113`）普通档走
                   // `AppSlider` → material3 `Slider` 默认外观，也就是 M3 的形态：
@@ -13098,7 +13101,7 @@ export struct ReaderPage {
                 }.width(this.readerBottomActionOuterSize()).height(this.readerBottomActionOuterSize())
                   .onClick(() => this.turnReaderChapter(1))
                   // 上游取 ReadBookMenuBarBottom.kt:206 next_chapter
-                  .accessibilityText('下一章')
+                  .accessibilityText(Strings.get('next_chapter'))
               }.width('100%').height(this.readerBottomActionOuterSize())
                 // 上游 `ReadBookMenuBarBottom.kt:162-169`：`padding(vertical = 4.dp).padding(horizontal = 16.dp)`。
                 .padding({ left: 16, right: 16, top: 4, bottom: 4 })
@@ -14074,7 +14077,7 @@ export struct ReaderPage {
               .borderRadius(18)
               .backgroundColor(this.readerNightMode ? '#1AFFFFFF' : '#1A000000')
               .onClick(() => { this.onCapsulePauseToggle(); this.resetCapsuleCollapseTimer(); })
-              .accessibilityText(this.capsulePaused() ? '继续朗读' : Strings.get('pause_read_aloud'))
+              .accessibilityText(this.capsulePaused() ? Strings.get('resume_read_aloud') : Strings.get('pause_read_aloud'))
 
               // 进度环 + 中间停止按钮（上游 CircularProgressIndicator + Close）。
               Stack({ alignContent: Alignment.Center }) {

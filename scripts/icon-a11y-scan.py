@@ -21,6 +21,37 @@ def find_container_start(lines, close_idx):
                     return k
     return -1
 
+def is_comment(s):
+    t = s.strip()
+    return t.startswith('//') or t.startswith('/*') or t.startswith('*')
+
+def balance(s):
+    #  该行的括号净增量，忽略字符串字面量里的括号
+    s = re.sub(r"'[^']*'", "''", s)
+    s = re.sub(r'"[^"]*"', '""', s)
+    s = re.sub(r"`[^`]*`", "``", s)
+    return s.count('{') + s.count('(') - s.count('}') - s.count(')')
+
+def chain_end(lines, i):
+    #  从 .onClick 行向后走完整条链：括号未配平或以 . 开头的续行都算链内。
+    #  注释行跳过但不终止——本地常把上游行号注释夹在 .onClick 与 .accessibilityText 之间，
+    #  原版只看 onClick 后两行，会把这类已带描述的链误报成缺口（实测 26 处误报）。
+    bal = balance(lines[i])
+    j = i
+    while j + 1 < len(lines):
+        nxt = lines[j + 1]
+        if nxt.strip() == '':
+            break
+        if is_comment(nxt):
+            j += 1
+            continue
+        if bal > 0 or nxt.strip().startswith('.'):
+            j += 1
+            bal += balance(lines[j])
+            continue
+        break
+    return j
+
 def skip_modifier_lines(lines, i):
     #  从 .onClick 行向前跳过纯修饰行与空行，找到容器闭合行
     k = i
@@ -52,7 +83,8 @@ def scan_file(path):
         has_text = re.search(r'(?<![A-Za-z])Text\s*\(', body) is not None
         if (not has_icon) or has_text:
             continue
-        chain = chr(10).join(lines[k + 1:i + 3])
+        #  链的范围 = 容器收尾行之后（含 .onClick 之前的修饰行）到整条链结束。
+        chain = chr(10).join(l for l in lines[k + 1:chain_end(lines, i) + 1] if not is_comment(l))
         out.append({
             'line': i + 1,
             'a11y': 'accessibilityText' in chain,

@@ -124,9 +124,12 @@ export struct ReaderSheetShell {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       if (this.scrimColor.length > 0) {
+        // 遮罩只负责点击关闭，本身没有语义：上游 AppModalBottomSheet.kt:143 的 scrim 也没给 contentDescription，
+        // 读屏不该把它念成一个按钮（任务书 B11.5 第三条）。
         Column().width('100%').height('100%').backgroundColor(this.scrimColor)
           .opacity(this.appeared ? 1 : 0)
           .animation({ curve: this.scrimCurve() })
+          .accessibilityLevel('no')
           .onClick(() => this.onDismiss())
       }
       Column() {
@@ -134,6 +137,7 @@ export struct ReaderSheetShell {
         // 没有关闭开关；几何取 SheetDefaults.kt:570-590 的 32×4 + extraLarge 圆角 28 + 上下各 22dp 外边距。
         Row().width(32).height(4).backgroundColor(this.rsetHandle).borderRadius(28)
           .alignSelf(ItemAlign.Center).margin({ top: 22, bottom: 22 })
+          .accessibilityLevel('no')
         this.content()
       }
       .width(this.panelWidth)

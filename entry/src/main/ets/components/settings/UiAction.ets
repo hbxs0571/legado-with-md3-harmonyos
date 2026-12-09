@@ -2,6 +2,7 @@ import { ThemeItemDivider } from '../ThemeItemDivider';
 import { ROW_PADDING_H, ROW_PADDING_V, SPACE_2 } from '../UiTokens';
 import { BODY_SMALL_EMPHASIZED, LABEL_MEDIUM_EMPHASIZED, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { AppGlyph, AppGlyphName } from '../AppGlyph';
+import { Strings } from '../../lib/Strings';
 
 /** 上游 Material3 `IconButton` 的默认触达尺寸（48dp）。 */
 const TRAILING_BUTTON_SIZE: number = 48;
@@ -118,7 +119,7 @@ export struct UiAction {
           .height(TRAILING_BUTTON_SIZE)
           .borderRadius(TRAILING_BUTTON_SIZE / 2)
           // 上游 `IconButton` 带 contentDescription；本地图标钮自己也要能被读屏点到。
-          .accessibilityText('重置')
+          .accessibilityText(Strings.get('reset'))
           .onClick(() => this.onTrailingTap());
         } else if (this.swatchColor.length > 0) {
           // 上游是 Box(size = 28.dp).clip(CircleShape).border(1.dp, outlineVariant, CircleShape)。

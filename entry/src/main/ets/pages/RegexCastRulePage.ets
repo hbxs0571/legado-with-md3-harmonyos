@@ -469,7 +469,7 @@ export struct RegexCastRulePage {
         .rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -494,7 +494,7 @@ export struct RegexCastRulePage {
         AppGlyph({ name: 'folder', glyphSize: 22, tint: this.themeColorTextPrimary })
       }
       .width(40).height(40).borderRadius(20)
-      .accessibilityText('新建分组')
+      .accessibilityText(Strings.get('group_add'))
       .onClick(() => { this.dispatch(regexCastRuleIntentCreateGroup(UNGROUPED_ID)); });
 
       Stack() {
@@ -1057,7 +1057,7 @@ export struct RegexCastRulePage {
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
         }
         .width(36).height(36).borderRadius(18)
-        .accessibilityText('更多')
+        .accessibilityText(Strings.get('more'))
         .bindMenu([
           {
             value: Strings.get('cast_group_rename'),
@@ -1296,6 +1296,7 @@ export struct RegexCastRulePage {
           }
           .width('100%')
           .onClick(() => { this.ioSheetVisible = false; })
+          .accessibilityLevel('no')
           Column() {
             this.ioSheetContent()
           }

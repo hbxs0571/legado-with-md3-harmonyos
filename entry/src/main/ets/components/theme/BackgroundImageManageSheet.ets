@@ -169,7 +169,7 @@ export struct BackgroundImageManageSheet {
               this.onRemoveLight();
             }
           })
-          .accessibilityText('关闭')
+          .accessibilityText(Strings.get('close'))
         }
         .width('100%')
       }

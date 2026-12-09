@@ -1168,7 +1168,7 @@ export struct BookSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
           }.width(56).height(40)
-            .accessibilityText('取消')
+            .accessibilityText(Strings.get('cancel'))
             .onClick(() => {
               this.groupManageSelectionMode = false;
               this.groupManageSelected = new Set<string>();
@@ -1185,7 +1185,7 @@ export struct BookSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorAccent })
           }.width(56).height(40)
-            .accessibilityText(this.groupManageSelected.size === this.allGroupNames().length && this.allGroupNames().length > 0 ? '全不选' : '全选')
+            .accessibilityText(this.groupManageSelected.size === this.allGroupNames().length && this.allGroupNames().length > 0 ? Strings.get('deselect_all') : Strings.get('select_all'))
             .onClick(() => {
               const all = this.allGroupNames();
               this.groupManageSelected = this.groupManageSelected.size === all.length
@@ -1234,7 +1234,7 @@ export struct BookSourceManagePage {
                     })
                   AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextSecondary })
                     .margin({ left: 12 })
-                    .accessibilityText('删除')
+                    .accessibilityText(Strings.get('delete'))
                     .onClick(() => this.confirmDeleteGroup(group))
                 }
               }.width('100%').alignItems(VerticalAlign.Center)
@@ -1447,7 +1447,7 @@ export struct BookSourceManagePage {
             if (row.hasExplore) {
               Row().width(8).height(8).borderRadius(4)
                 .backgroundColor(row.exploreEnabled ? $r('app.color.md_green_500') : $r('app.color.md_red_400'))
-                .accessibilityText(row.exploreEnabled ? '已启用发现' : Strings.get('disabled_explore'))
+                .accessibilityText(row.exploreEnabled ? Strings.get('enabled_explore') : Strings.get('disabled_explore'))
             }
             Column() {
               if ((row.source.bookSourceGroup ?? '').length > 0) {
@@ -1478,7 +1478,7 @@ export struct BookSourceManagePage {
           .onClick(() => this.onSourceRowAction('edit', row))
         AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
           .onClick(() => { this.menuRowUrl = row.source.bookSourceUrl; })
-          .accessibilityText('菜单')
+          .accessibilityText(Strings.get('menu'))
           .bindPopup(this.menuRowUrl === row.source.bookSourceUrl, {
             builder: () => { this.SourceRowMenu(row); },
             placement: Placement.BottomRight,
@@ -1914,7 +1914,12 @@ export struct BookSourceManagePage {
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
       .backgroundColor(this.selectedGroup === option ? this.themeColorPrimaryContainer : this.themeColorSurfacePrimary)
       .borderRadius(12)
-      .accessibilityText(this.selectedGroup === option ? option + '，已选择' : option)
+      // 上游 `BookSourceScreen.kt:1017-1020`：`selectable(selected = selected, role = Role.RadioButton)`，
+      // 文字由 `AppText(text = label)` 承担、没有额外 contentDescription。
+      // 本地原先把「，已选择」拼进描述，读屏会连念两遍；改用平台单选语义。
+      .accessibilityRole(AccessibilityRoleType.RADIO)
+      .accessibilitySelected(this.selectedGroup === option)
+      .accessibilityText(option)
       .onClick(() => {
         this.selectedGroup = option === '全部' ? '' : option;
         this.showGroupFilter = false;
@@ -1969,7 +1974,7 @@ export struct BookSourceManagePage {
             Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
           }
         }.width(40).height(40)
-          .accessibilityText(this.selectionMode ? '取消选择' : '返回')
+          .accessibilityText(this.selectionMode ? Strings.get('cancel_select') : Strings.get('back'))
           .onClick(() => { if (this.selectionMode) { this.exitSelectionMode(); } else { this.onBack(); } })
         Column() {
           // 上游 :73-82 选择态标题换成 list_selected_count「已选择 %1$d/%2$d」。
@@ -1989,13 +1994,13 @@ export struct BookSourceManagePage {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
             AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
-            .accessibilityText('搜索')
+            .accessibilityText(Strings.get('search'))
             .onClick(() => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchQuery = ''; } })
           Stack({ alignContent: Alignment.Center }) {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
             AppGlyph({ name: 'profileFilterAlt', glyphSize: 19, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
-            .accessibilityText('分组')
+            .accessibilityText(Strings.get('menu_action_group'))
             .onClick(() => { this.groupFilterQuery = ''; this.showGroupFilter = true; })
           Stack({ alignContent: Alignment.Center }) {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
@@ -2101,14 +2106,14 @@ export struct BookSourceManagePage {
             Stack({ alignContent: Alignment.Center }) {
               AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
             }.width(48).height(48).borderRadius(24)
-              .accessibilityText('反选')
+              .accessibilityText(Strings.get('revert_selection'))
               .onClick(() => this.invertSelectionSources())
             // primaryAction：上游 RuleListScaffold.kt:44-52 传 ActionItem(delete「删除」, Icons.Default.Delete)。
             Row() {
               AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSecondaryContainer })
             }.width(64).height(48).justifyContent(FlexAlign.Center)
               .backgroundColor(this.themeColorSecondaryContainer).borderRadius(24)
-              .accessibilityText('删除')
+              .accessibilityText(Strings.get('delete'))
               .onClick(() => this.confirmDeleteSelection())
             // secondaryActions：MoreVert 打开 11 项批量菜单（上游 batchMenuItems 已对齐）。
             Stack({ alignContent: Alignment.Center }) {
@@ -2397,7 +2402,7 @@ export struct ReplaceRulesPage {
             AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
           }.width(40).height(40).onClick(() => this.ruleActionSheet = '')
           // 上游取 RuleEditSheet.kt:151 close
-          .accessibilityText('关闭')
+          .accessibilityText(Strings.get('close'))
         }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 12 })
         if (this.ruleActionSheet === 'manual') {
           Column() {
@@ -2587,7 +2592,7 @@ export struct ReplaceRulesPage {
           Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
         }.width(40).height(40).onClick(() => this.onBack())
         // 上游取 DynamicTopAppBar.kt:89 back
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Blank().layoutWeight(1)
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
@@ -2595,7 +2600,7 @@ export struct ReplaceRulesPage {
         }.width(40).height(40)
           .onClick(() => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchQuery = ''; } })
           // 上游取 DynamicTopAppBar.kt:102 search
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
@@ -2678,6 +2683,9 @@ export struct ReplaceRulesPage {
                   Stack({ alignContent: Alignment.Center }) {
                     AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
                   }.width(32).height(32).margin({ left: 4 })
+                    // 行内「更多」是本地新增形态（上游 `TxtRuleScreen.kt:443-452` 的 trailingAction 只有删除键），
+                    // 描述按本地语义取顶栏同款的 `R.string.more_menu`。
+                    .accessibilityText(Strings.get('more_menu'))
                     .onClick(() => { this.ruleRowMenuVisible = !this.ruleRowMenuVisible; })
 .bindPopup(this.ruleRowMenuVisible, {
   builder: () => { this.RuleRowMenu(rule) },
@@ -2936,7 +2944,7 @@ export struct ReplaceRuleEditPage {
           AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
         }.width(40).height(40).onClick(() => this.activeSheet = '')
         // 上游取 RuleEditSheet.kt:151 close
-        .accessibilityText('关闭')
+        .accessibilityText(Strings.get('close'))
       }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 8 })
       Text('只对已保存并启用的正文规则试跑，编辑中的改动需要先保存')
         .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).width('100%').padding({ left: 18, right: 18, bottom: 10 })
@@ -3122,7 +3130,7 @@ export struct ReplaceRuleEditPage {
           Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
         }.width(40).height(40).onClick(() => this.onBack())
         // 上游取 DynamicTopAppBar.kt:89 back
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Blank().layoutWeight(1)
         if (this.keyboardVisible) {
           Stack({ alignContent: Alignment.Center }) {
@@ -3131,7 +3139,7 @@ export struct ReplaceRuleEditPage {
           }.width(40).height(40).margin({ right: 8 })
             .onClick(() => this.saveRule())
             // 上游取 ReplaceEditScreen.kt:159 action_save
-            .accessibilityText('保存')
+            .accessibilityText(Strings.get('save'))
         }
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
@@ -3185,7 +3193,7 @@ export struct ReplaceRuleEditPage {
               AppGlyph({ name: 'profileSettings', glyphSize: 20, tint: this.themeColorTextSecondary })
             }.width(48).height(56).onClick(() => { this.activeSheet = 'group'; })
             // 上游取 ReplaceEditScreen.kt:411 group_management
-            .accessibilityText('分组管理')
+            .accessibilityText(Strings.get('group_manage'))
           }.width('100%')
           Blank().height(12)
           this.RuleField('匹配规则', this.pattern, 'pattern', Strings.get('input_regex_or_keyword'))
@@ -3238,7 +3246,7 @@ export struct ReplaceRuleEditPage {
           .visibility(this.keyboardVisible ? Visibility.Hidden : Visibility.Visible)
           .onClick(() => this.saveRule())
           // 上游取 ReplaceEditScreen.kt:159 action_save
-          .accessibilityText('保存')
+          .accessibilityText(Strings.get('save'))
       }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 16 })
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
       .bindSheet(this.activeSheet.length > 0, this.EditPageSheet(), {
@@ -3330,7 +3338,7 @@ export struct ReplaceRuleGroupSheet {
           AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
         }.width(40).height(40).onClick(() => this.onClose())
         // 上游取 RuleEditSheet.kt:151 close
-        .accessibilityText('关闭')
+        .accessibilityText(Strings.get('close'))
       }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 12 })
       Scroll() {
         Column() {
@@ -3350,7 +3358,7 @@ export struct ReplaceRuleGroupSheet {
                   .accessibilityText(Strings.get('edit'))
                 AppGlyph({ name: 'delete', glyphSize: 18, tint: '#D99AA5' })
                   .onClick(() => this.removeGroup(group))
-                  .accessibilityText('删除')
+                  .accessibilityText(Strings.get('delete'))
               }.width('100%')
               if (this.groupEditing === group) {
                 Row() {
@@ -3841,7 +3849,7 @@ export struct TxtTocRulesPage {
       Row() {
         AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary }).padding({ right: 12 })
           .onClick(() => this.editorOpen = false)
-          .accessibilityText('关闭')
+          .accessibilityText(Strings.get('close'))
         Text(this.editingExisting ? '编辑目录规则' : 'TXT 目录规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
           .onClick(() => { this.editMoreMenuVisible = !this.editMoreMenuVisible; })
@@ -3914,7 +3922,7 @@ export struct TxtTocRulesPage {
         }.width(44).height(44).justifyContent(FlexAlign.Center).backgroundColor(this.themeColorAccent).borderRadius(22)
           .onClick(() => this.submitDraft())
           // 上游取 RuleEditSheet.kt:159 保存键
-          .accessibilityText('保存')
+          .accessibilityText(Strings.get('save'))
       }.width('100%').justifyContent(FlexAlign.End).padding({ left: 16, right: 16, top: 10, bottom: 18 })
     }.width('100%').height('100%')
   }
@@ -4054,7 +4062,7 @@ export struct TxtTocRulesPage {
               this.dispatch(txtTocRuleIntentSaveImportedRules());
             }
           })
-          .accessibilityText('导入')
+          .accessibilityText(Strings.get('import_str'))
       }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
       Row() {
         Text(this.importAllSelected() ? '全不选' : Strings.get('select_all'))
@@ -4123,10 +4131,14 @@ export struct TxtTocRulesPage {
         })
         AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ left: 8 })
           .onClick(() => this.openEditor(entry.id))
-          .accessibilityText(`编辑 ${entry.title}`)
+          // 上游 `TxtRuleScreen.kt:442` / `HighlightTagRuleScreen.kt:345`：`a11y_edit_named`（编辑 %1$s）。
+          .accessibilityText(Strings.format('a11y_edit_named', [entry.title]))
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
         }.width(32).height(32).margin({ left: 4 })
+          // 行内「更多」是本地新增形态（上游 `TxtRuleScreen.kt:443-452` 的 trailingAction 只有删除键），
+          // 描述按本地语义取顶栏同款的 `R.string.more_menu`。
+          .accessibilityText(Strings.get('more_menu'))
           .onClick(() => { this.rowMenuKey = this.rowMenuKey === entry.id ? '' : entry.id; })
 .bindPopup(this.rowMenuKey === entry.id, {
   builder: () => { this.RowMenu(entry) },
@@ -4292,7 +4304,7 @@ export struct TxtTocRulesPage {
         Blank().layoutWeight(1)
         AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary }).padding({ left: 8, right: 8 })
           .onClick(() => this.dispatch(txtTocRuleIntentSetSearchMode(!this.searchActive())))
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 8 })
           .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
           .accessibilityText(Strings.get('more_menu'))
@@ -4943,7 +4955,7 @@ export struct DictionaryRulesPage {
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
         }.width(40).height(40).onClick(() => { this.showRuleEditor = false; })
-          .accessibilityText('关闭')
+          .accessibilityText(Strings.get('close'))
         // 上游 `endAction = MediumTonalButton(MoreVert)` + `RoundDropdownMenu`（copy_rule / paste_rule）。
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'more', glyphSize: 19, tint: this.themeColorTextSecondary })
@@ -4992,7 +5004,7 @@ export struct DictionaryRulesPage {
           AppGlyph({ name: 'profileSave', glyphSize: 20, tint: this.themeColorAccent })
         }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
           .onClick(() => this.saveDraftRule())
-          .accessibilityText('保存')
+          .accessibilityText(Strings.get('save'))
       }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 14 })
     }.width('100%').height('100%').backgroundColor('#17181E')
   }
@@ -5136,12 +5148,12 @@ export struct DictionaryRulesPage {
           }
           .width(40).height(40)
           .onClick(() => { this.importEditingIndex = -1; })
-          .accessibilityText('返回')
+          .accessibilityText(Strings.get('back'))
         } else if (this.importSelectedCount() > 0) {
           // 上游 endAction 仅在非编辑态且选中数 > 0 时出现（`:206-219`）。
           AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.themeColorAccent })
             .onClick(() => { this.dispatch(dictRuleIntentSaveImportedRules()); })
-            .accessibilityText('导入')
+            .accessibilityText(Strings.get('import_str'))
         }
       }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
       if (this.importEditingIndex < 0) {
@@ -5178,7 +5190,7 @@ export struct DictionaryRulesPage {
                 }
                 .width(32).height(32)
                 .onClick(() => { this.openImportEditor(index); })
-                .accessibilityText('详情')
+                .accessibilityText(Strings.get('details'))
               }.width('100%').padding(14).backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
                 .onClick(() => this.dispatch(dictRuleIntentToggleImportSelection(index)))
             }
@@ -5323,11 +5335,13 @@ export struct DictionaryRulesPage {
         })
         AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ left: 8 })
           .onClick(() => this.openEditor(item.id))
-          .accessibilityText(`编辑 ${item.id}`)
+          // 上游 `DictRuleScreen.kt:367`：`a11y_edit_named`（编辑 %1$s）。
+          .accessibilityText(Strings.format('a11y_edit_named', [item.id]))
         // 上游 `trailingAction = SmallPlainButton(Delete)`：行内直接删除键。
         AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextTertiary }).margin({ left: 8 })
           .onClick(() => this.requestDelete([item.id]))
-          .accessibilityText(`删除 ${item.id}`)
+          // 上游 `DictRuleScreen.kt:374`：`a11y_delete_named`（删除 %1$s）。
+          .accessibilityText(Strings.format('a11y_delete_named', [item.id]))
       }
     }.width('100%').padding(16)
       .backgroundColor(this.uiState.selectedIds.includes(item.id) ? this.themeColorSecondaryContainer : this.themeColorSurfaceElevated)
@@ -5422,7 +5436,7 @@ export struct DictionaryRulesPage {
           Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
         }.width(40).height(40).onClick(() => this.onBack())
         // 上游取 DynamicTopAppBar.kt:89 back
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Blank().layoutWeight(1)
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
@@ -5433,7 +5447,7 @@ export struct DictionaryRulesPage {
             this.dispatch(dictRuleIntentSetSearchMode(!this.searchActive()));
           })
           // 上游取 DynamicTopAppBar.kt:102 search
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
@@ -6234,12 +6248,12 @@ export struct HighlightTagRulesPage {
           }
           .width(40).height(40)
           .onClick(() => { this.importEditingIndex = -1; })
-          .accessibilityText('返回')
+          .accessibilityText(Strings.get('back'))
         } else if (this.importSelectedCount() > 0) {
           // 上游 endAction 仅在非编辑态且选中数 > 0 时出现（`:206-219`）。
           AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.themeColorAccent })
             .onClick(() => { this.dispatch(highlightTagRuleIntentSaveImportedRules()); })
-            .accessibilityText('导入')
+            .accessibilityText(Strings.get('import_str'))
         }
       }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
       if (this.importEditingIndex < 0) {
@@ -6275,7 +6289,7 @@ export struct HighlightTagRulesPage {
                 }
                 .width(32).height(32)
                 .onClick(() => { this.openImportEditor(index); })
-                .accessibilityText('详情')
+                .accessibilityText(Strings.get('details'))
               }.width('100%').padding(14).backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
                 .onClick(() => this.dispatch(highlightTagRuleIntentToggleImportSelection(index)))
             }
@@ -6422,14 +6436,19 @@ export struct HighlightTagRulesPage {
         })
         AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ left: 8 })
           .onClick(() => this.openEditor(entry.id))
-          .accessibilityText(`编辑 ${entry.title}`)
+          // 上游 `TxtRuleScreen.kt:442` / `HighlightTagRuleScreen.kt:345`：`a11y_edit_named`（编辑 %1$s）。
+          .accessibilityText(Strings.format('a11y_edit_named', [entry.title]))
         // 上游 `trailingAction = SmallPlainButton(Delete)`：行内直接删除键。
         AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextTertiary }).margin({ left: 8 })
           .onClick(() => this.requestDelete([Number(entry.id)]))
-          .accessibilityText(`删除 ${entry.title}`)
+          // 上游 `HighlightTagRuleScreen.kt:354`：`a11y_delete_named`（删除 %1$s）。
+          .accessibilityText(Strings.format('a11y_delete_named', [entry.title]))
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
         }.width(32).height(32).margin({ left: 4 })
+          // 行内「更多」是本地新增形态（上游 `TxtRuleScreen.kt:443-452` 的 trailingAction 只有删除键），
+          // 描述按本地语义取顶栏同款的 `R.string.more_menu`。
+          .accessibilityText(Strings.get('more_menu'))
           .onClick(() => { this.rowMenuKey = this.rowMenuKey === entry.id ? '' : entry.id; })
 .bindPopup(this.rowMenuKey === entry.id, {
   builder: () => { this.RowMenu(entry) },
@@ -6582,7 +6601,7 @@ export struct HighlightTagRulesPage {
           AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
         }.width(40).height(40).onClick(() => this.showRuleEditor = false)
         // 上游取 HighlightTagRuleEditSheet.kt:85 close
-        .accessibilityText('关闭')
+        .accessibilityText(Strings.get('close'))
         Stack({ alignContent: Alignment.Center }) {
           AppGlyph({ name: 'more', glyphSize: 19, tint: this.themeColorTextSecondary })
                 }.width(40).height(40)
@@ -6634,7 +6653,7 @@ export struct HighlightTagRulesPage {
         }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
           .onClick(() => this.saveDraftRule())
           // 上游取 HighlightTagRuleEditSheet.kt:167-173 save
-          .accessibilityText('保存')
+          .accessibilityText(Strings.get('save'))
       }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 14 })
     }.width('100%').height('100%').backgroundColor('#17181E')
   }
@@ -6647,7 +6666,7 @@ export struct HighlightTagRulesPage {
           Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
         }.width(40).height(40).onClick(() => this.onBack())
         // 上游取 DynamicTopAppBar.kt:89 back
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Blank().layoutWeight(1)
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
@@ -6658,7 +6677,7 @@ export struct HighlightTagRulesPage {
             this.dispatch(highlightTagRuleIntentSetSearchMode(!this.searchActive()));
           })
           // 上游取 DynamicTopAppBar.kt:102 search
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
           AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
@@ -7136,7 +7155,7 @@ export struct AllBookmarksPage {
           Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
         }.width(40).height(40).onClick(() => this.handleBack())
         // 上游取 AllBookmarkScreen.kt:190 back
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Blank().layoutWeight(1)
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
@@ -7146,14 +7165,14 @@ export struct AllBookmarksPage {
           if (!this.showSearch) { this.searchQuery = ''; }
         })
         // 上游取 AllBookmarkScreen.kt:197-203 search
-        .accessibilityText('搜索')
+        .accessibilityText(Strings.get('search'))
         if (this.selectedBookKey.length > 0) {
           // 批5（:153）方向切换：图标用 swap，读屏念当前方向，点一下翻面后由 Index 落盘
           Stack({ alignContent: Alignment.Center }) {
             Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
             AppGlyph({ name: 'swap', glyphSize: 20, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
-            .accessibilityText(this.sortDescending ? '降序' : Strings.get('ascending_order'))
+            .accessibilityText(this.sortDescending ? Strings.get('descending_order') : Strings.get('ascending_order'))
             .accessibilityDescription('切换书签与笔记的排列方向')
             .onClick(() => this.onToggleSortDescending())
           // 批5（:152）选择模式开关：进入后点击/长按都只切选中态，不再跳正文
@@ -10575,7 +10594,8 @@ struct CacheBookCard {
       //   而 `description` 才是我们设的那一份，所以完整描述必须落到 description。
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .accessibilityDescription(`${this.bookDescription()}，${this.expanded ? '已展开' : Strings.get('a11y_collapsed')}`)
+      // 上游 `BookCacheManageScreen.kt:420`：`if (expanded) R.string.a11y_expanded else R.string.a11y_collapsed`。
+      .accessibilityDescription(`${this.bookDescription()}，${this.expanded ? Strings.get('a11y_expanded') : Strings.get('a11y_collapsed')}`)
       .accessibilityLevel('yes')
       .onClick(() => this.onToggleExpand())
 
@@ -11303,7 +11323,7 @@ struct ModuleHeader {
       Row() {
         Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary).width(36).onClick(() => this.onBack())
         // 上游取 DynamicTopAppBar.kt:89 back
-        .accessibilityText('返回')
+        .accessibilityText(Strings.get('back'))
         Column() {
           Text(this.title).fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
           Text(this.subtitle).fontSize(PROFILE_PAGE_SUBTITLE_SIZE).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
@@ -11311,7 +11331,7 @@ struct ModuleHeader {
         AppGlyph({ name: 'search', glyphSize: 18, tint: this.themeColorTextSecondary }).padding({ left: 8, right: 8 })
           .onClick(() => this.onUnavailableAction('设置搜索尚未迁移'))
           // 上游取 DynamicTopAppBar.kt:102 search
-          .accessibilityText('搜索')
+          .accessibilityText(Strings.get('search'))
         AppGlyph({ name: 'more', glyphSize: 17, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 6 })
           .onClick(() => this.onUnavailableAction('设置更多操作尚未迁移'))
           // 上游取 DynamicTopAppBar.kt:113 more_menu

@@ -2220,6 +2220,7 @@ export struct SearchPage {
             .height('100%')
             .backgroundColor('#99000000')
             .onClick(() => { this.previewVisible = false; })
+            .accessibilityLevel('no')
           Column() {
             SearchBookPreviewSheet({
               item: this.previewBook,

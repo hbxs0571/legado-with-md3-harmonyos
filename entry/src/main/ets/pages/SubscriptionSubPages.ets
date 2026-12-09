@@ -517,7 +517,7 @@ export struct SubscriptionRulesPage {
         AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextTertiary })
       }
       .width(32).height(32).borderRadius(16)
-      .accessibilityText('更多')
+      .accessibilityText(Strings.get('more'))
       .bindMenu([
         {
           value: '删除',
@@ -561,13 +561,13 @@ export struct SubscriptionRulesPage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('反选')
+        .accessibilityText(Strings.get('revert_selection'))
         .onClick(() => { this.dispatch(ruleSubIntentInvertSelection()); })
       Row() {
         AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSecondaryContainer })
       }.width(64).height(48).justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorSecondaryContainer).borderRadius(24)
-        .accessibilityText('删除')
+        .accessibilityText(Strings.get('delete'))
         .onClick(() => { this.showDeleteConfirm = true; })
     }.padding({ left: 8, right: 8, top: 8, bottom: 8 })
       .backgroundColor(this.themeColorSurfaceElevated).borderRadius(28)
@@ -1208,7 +1208,7 @@ export struct SubscriptionSourceManagePage {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: 'profileRefresh', glyphSize: 20, tint: this.themeColorTextPrimary })
       }.width(48).height(48).borderRadius(24)
-        .accessibilityText('反选')
+        .accessibilityText(Strings.get('revert_selection'))
         .onClick(() => {
           const selected: string[] = this.uiState.selectedIds;
           const inverted: Set<string> = new Set<string>();
@@ -1238,7 +1238,7 @@ export struct SubscriptionSourceManagePage {
         AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSecondaryContainer })
       }.width(64).height(48).justifyContent(FlexAlign.Center)
         .backgroundColor(this.themeColorSecondaryContainer).borderRadius(24)
-        .accessibilityText('删除')
+        .accessibilityText(Strings.get('delete'))
         .onClick(() => {
           this.deleteMode = 'selection';
           this.confirmDelete();
@@ -1395,7 +1395,7 @@ export struct SubscriptionSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
           }.width(56).height(40)
-            .accessibilityText('取消')
+            .accessibilityText(Strings.get('cancel'))
             .onClick(() => {
               this.groupManageSelectionMode = false;
               this.groupManageSelected = new Set<string>();
@@ -1412,7 +1412,7 @@ export struct SubscriptionSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorAccent })
           }.width(56).height(40)
-            .accessibilityText(this.allGroupsSelected() ? '全不选' : Strings.get('select_all'))
+            .accessibilityText(this.allGroupsSelected() ? Strings.get('deselect_all') : Strings.get('select_all'))
             .onClick(() => {
               const groups: string[] = this.uiState.groups;
               this.groupManageSelected = this.allGroupsSelected()
@@ -1465,7 +1465,7 @@ export struct SubscriptionSourceManagePage {
                     })
                   AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextSecondary })
                     .margin({ left: 12 })
-                    .accessibilityText('删除')
+                    .accessibilityText(Strings.get('delete'))
                     .onClick(() => { this.confirmDeleteGroup(group); })
                 }
               }.width('100%').alignItems(VerticalAlign.Center)

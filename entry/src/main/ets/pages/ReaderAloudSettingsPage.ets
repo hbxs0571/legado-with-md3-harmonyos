@@ -96,7 +96,7 @@ export struct ReaderAloudSettingsPage {
             .fillColor(this.themeColorTextPrimary)
             .onClick(() => this.onBack())
             // 上游取 朗读设置面板返回
-            .accessibilityText('返回')
+            .accessibilityText(Strings.get('back'))
           Text(Strings.get('aloud_config'))
             .fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
             .fontColor(this.themeColorTextPrimary)
@@ -276,7 +276,7 @@ struct AloudTonalIcon {
     .layoutWeight(1).height(48)
     .backgroundColor(glassColor(this.themeColorSurfaceElevated, 0.75)).backdropBlur(resolveGlassBlurRadius(12)).borderRadius(24)
     .onClick(() => this.onAction())
-    .accessibilityText(this.icon === 'previous' ? '上一句' : (this.icon === 'pause' ? '暂停' : (this.icon === 'stop' ? '停止' : '播放')))
+    .accessibilityText(this.icon === 'previous' ? Strings.get('prev_sentence') : (this.icon === 'pause' ? Strings.get('pause') : (this.icon === 'stop' ? Strings.get('stop') : Strings.get('audio_play'))))
   }
 }
 /** ActionButton：玻璃圆钮 + labelSmall（上游 :227-250）。 */

@@ -21,6 +21,7 @@ import { BookSource } from '../../model/BookSource';
 import { AppGlyph } from '../AppGlyph';
 import { SelectionItemCard } from './SelectionItemCard';
 import { BODY_SMALL, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM } from '../typography/TypographyTokens';
+import { Strings } from '../../lib/Strings';
 
 /** 面板内部的行模型。ArkTS 不允许未声明类型的对象字面量。 */
 interface SourcePickerRow {
@@ -173,7 +174,7 @@ export struct BookSourcePickerSheet {
           AppGlyph({ name: 'playArrow', glyphSize: 20, tint: this.themeColorAccent })
         }
         .width(40).height(40).justifyContent(FlexAlign.Center).borderRadius(20)
-        .accessibilityText('确认')
+        .accessibilityText(Strings.get('ok'))
         .onClick(() => this.confirm())
       }.width('100%').padding({ bottom: 12 })
 

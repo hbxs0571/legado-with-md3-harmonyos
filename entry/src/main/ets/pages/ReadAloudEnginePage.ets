@@ -464,7 +464,7 @@ export struct ReadAloudEnginePage {
       AppGlyph({ name: 'arrowForward', glyphSize: 22, tint: this.textPrimary }).rotate({ angle: 180 })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText('返回')
+    .accessibilityText(Strings.get('back'))
     .onClick(() => this.onBack());
   }
 
@@ -479,7 +479,7 @@ export struct ReadAloudEnginePage {
       })
     }
     .width(40).height(40).borderRadius(20)
-    .accessibilityText(this.voiceBatchMode ? '退出批量选择' : Strings.get('cloud_tts_batch_mode'))
+    .accessibilityText(this.voiceBatchMode ? Strings.get('cloud_tts_exit_batch') : Strings.get('cloud_tts_batch_mode'))
     .onClick(() => {
       this.voiceBatchMode = !this.voiceBatchMode;
       if (!this.voiceBatchMode) {
@@ -558,7 +558,7 @@ export struct ReadAloudEnginePage {
     }
     .width(ROW_ICON_BUTTON).height(ROW_ICON_BUTTON).borderRadius(ROW_ICON_BUTTON / 2)
     .backgroundColor(selected ? this.accent : this.surfaceTertiary)
-    .accessibilityText(selected ? '取消选择' : Strings.get('cloud_tts_select'))
+    .accessibilityText(selected ? Strings.get('cancel_select') : Strings.get('cloud_tts_select'))
     .onClick(onTap);
   }
 
@@ -788,7 +788,7 @@ export struct ReadAloudEnginePage {
     .width(56).height(56).borderRadius(16)
     .backgroundColor(this.accent)
     .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 3 })
-    .accessibilityText(this.selectedTab === CloudTtsTab.Engines ? '添加云引擎' : '添加音色预设')
+    .accessibilityText(this.selectedTab === CloudTtsTab.Engines ? Strings.get('cloud_tts_add_engine') : Strings.get('cloud_tts_add_voice'))
     .onClick(() => {
       if (this.selectedTab === CloudTtsTab.Engines) {
         this.addEngineSheetVisible = true;

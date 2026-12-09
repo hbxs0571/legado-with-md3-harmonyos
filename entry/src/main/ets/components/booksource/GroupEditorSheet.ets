@@ -119,6 +119,8 @@ export struct GroupEditorSheet {
         if (groupEditorCanDelete(this.state)) {
           AppGlyph({ name: 'delete', glyphSize: 22, tint: this.themeColorOnSurfaceVariant })
             .width(HEADER_ACTION_SIZE).height(HEADER_ACTION_SIZE)
+            // 上游 `GroupEditSheet.kt:344` 的 `GroupDeleteAction`：`contentDescription = stringResource(R.string.delete)`。
+            .accessibilityText(Strings.get('delete'))
             .onClick(() => this.onIntent(groupEditorIntentRequestDelete()))
         }
       }.width(HEADER_ACTION_SIZE).height(HEADER_ACTION_SIZE)
@@ -133,6 +135,8 @@ export struct GroupEditorSheet {
       Row() {
         AppGlyph({ name: 'replay', glyphSize: 22, tint: this.themeColorOnSurfaceVariant })
           .width(HEADER_ACTION_SIZE).height(HEADER_ACTION_SIZE)
+          // 上游 `GroupEditSheet.kt:388` 的 `GroupResetCoverAction`：`contentDescription = stringResource(R.string.reset)`。
+          .accessibilityText(Strings.get('reset'))
           .onClick(() => this.onIntent(groupEditorIntentClearCover()))
       }.width(HEADER_ACTION_SIZE).height(HEADER_ACTION_SIZE)
     }
@@ -202,6 +206,9 @@ export struct GroupEditorSheet {
                 }
               }
               .width(96).aspectRatio(5 / 7).backgroundColor('#22232A').borderRadius(4)
+              // 上游 `GroupEditSheet.kt:154-162` 的 `CoilBookCover` 内部三处 `contentDescription = null`
+              // （CoilBookCover.kt:203/213/238），封面本身不读屏。
+              .accessibilityLevel('no')
               .onClick(() => this.onIntent(groupEditorIntentRequestCover()))
 
               Column() {
@@ -301,6 +308,7 @@ export struct GroupEditorSheet {
       if (this.isDeleteConfirmOpen()) {
         Stack({ alignContent: Alignment.Center }) {
           Column().width('100%').height('100%').backgroundColor('#52000000')
+            .accessibilityLevel('no')
             .onClick(() => this.onIntent(groupEditorIntentCancelDelete()))
           AppAlertDialog({
             title: '删除',

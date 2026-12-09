@@ -61,7 +61,12 @@ export struct ThemeModeSelector {
       : position === 'trailing'
         ? { topLeft: 2, bottomLeft: 2, topRight: 20, bottomRight: 20 }
         : { topLeft: 2, bottomLeft: 2, topRight: 2, bottomRight: 2 })
-    .accessibilityText(label + (this.selectedMode === mode ? '，已选中' : ''))
+    // 上游 `ThemeConfigScreen.kt:1023-1026`：`ToggleButton(checked = selectedIndex == index)` +
+    // `semantics { role = Role.RadioButton }`，选中态走 checked 语义、文字由 `Text(label)` 承担。
+    // 原先把「，已选中」拼进描述，读屏会连念两遍；改用平台的 checked + 单选角色。
+    .accessibilityRole(AccessibilityRoleType.RADIO)
+    .accessibilityChecked(this.selectedMode === mode)
+    .accessibilityText(label)
     .onClick(() => { this.onModeSelected(mode); })
   }
 
@@ -183,6 +188,9 @@ struct ThemeColorItem {
       .borderRadius(16)
       .border({ width: this.selected ? 2 : 0, color: this.themeColorAccent })
       .animation({ duration: 180, curve: Curve.EaseOut })
+      // 上游 `ThemeConfigScreen.kt:1113-1121` 的 `Card(onClick = onClick)` 自身没有语义标注，
+      // 选中态只由 2dp 描边与勾图标表达、名字在卡片外的 `AppText`。本地给卡补描述是既有做法，
+      // 不额外加 `role`/`checked`——上游没有，加了就是「做多了」。
       .accessibilityText(this.title + (this.selected ? '，已选中' : ''))
       .onClick(() => { this.onSelect(); })
 
