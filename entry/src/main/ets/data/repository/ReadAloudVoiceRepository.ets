@@ -38,6 +38,19 @@ export class ReadAloudVoiceRepository {
   }
 
   /**
+   * 按 id 取单个音色，对齐上游 `ReadAloudVoiceRepository.kt:36-38`：
+   * `dao.getVoice(id)?.toDomain()`。上游每次现查 DAO（不经缓存），
+   * 因为试听发生在音色可能刚被同步改过之后，读缓存会拿到旧值。
+   */
+  async getVoice(context: Context, id: string): Promise<ReadAloudVoice | undefined> {
+    const voice = await ReadAloudVoiceDao.getVoice(context, id);
+    if (voice === undefined) {
+      return undefined;
+    }
+    return this.copyVoice(voice);
+  }
+
+  /**
    * 已排除音色的条数，对齐上游 `ReadAloudVoiceDao.kt:42` 的
    * `select count(*) from read_aloud_voices where excluded = 1`。
    * 云 TTS 页用它决定「恢复已排除音色」按钮是否出现（上游 CloudTtsViewModel.kt:167）。

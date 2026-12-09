@@ -12,7 +12,6 @@ import { CastGroupRow, CastPoolRow } from '../reader/cast/CastPoolModels';
 import { PoolTreeRow, UNGROUPED_ID } from '../reader/cast/CastPoolTree';
 import { VoicePoolTransfer } from '../reader/cast/VoicePoolTransfer';
 import { ReadAloudVoice } from '../model/ReadAloudVoice';
-import { ReadAloudVoiceDao } from '../data/dao/ReadAloudVoiceDao';
 import { CastMemberUi, ExpandedPoolUi } from '../domain/contract/CastPoolViewContract';
 import {
   CastImportSource, MultiRoleRuleEffect, MultiRoleRuleIntent, MultiRoleRuleUiState, TtsServerPreviewUi,
@@ -292,7 +291,10 @@ export struct VoicePoolPage {
     if (context === undefined) {
       return;
     }
-    const voice: ReadAloudVoice | undefined = await ReadAloudVoiceDao.getVoice(context, voiceId);
+    // 经仓储取音色（对齐上游 `ReadAloudVoiceRepository.kt:36` 的 `getVoice(id)`）；
+    // 页面不许直连 DAO，见 scripts/arch-check.py 第 6 项。
+    const voice: ReadAloudVoice | undefined =
+      await appContainer().readAloudVoice.getVoice(context, voiceId);
     if (voice === undefined) {
       // 照上游 strings.xml 的 cast_audition_failed
       this.onToast(Strings.get('cast_audition_failed'));
