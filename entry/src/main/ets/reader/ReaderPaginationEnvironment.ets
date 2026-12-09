@@ -36,7 +36,7 @@
  */
 import { LocalSemanticDocument } from '../data/model/LocalTextSemantics';
 import { LocalReaderPage } from '../pages/LocalReaderPaginator';
-import { ReaderChapterPaginationSnapshot } from './ReaderChapterPaginationSnapshot';
+import { ReaderChapterPaginationSnapshot } from './core/navigation/ReaderChapterPaginationSnapshot';
 
 /**
  * 排版动作：把一份语义文档排成本章页表。

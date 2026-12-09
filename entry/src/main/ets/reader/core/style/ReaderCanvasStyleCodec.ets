@@ -1,4 +1,4 @@
-import { ReaderMarking } from '../model/ReaderMarking';
+import { ReaderMarking } from '../../../model/ReaderMarking';
 
 /**
  * 画布样式的纯函数编解码：颜色串转 ARGB、标记效果转画布 decoration 口径、

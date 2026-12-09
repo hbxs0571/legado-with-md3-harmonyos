@@ -19,7 +19,7 @@
  *
  * 所以这里按上游原样建一份**纯数据 + 纯函数**，供朗读会话使用，不替代页表缓存。
  */
-import { LocalReaderPage } from '../pages/LocalReaderPaginator';
+import { LocalReaderPage } from '../../../pages/LocalReaderPaginator';
 
 export interface ReaderChapterPaginationSnapshot {
   /** 章号（`LocalReaderPage.chapterIndex` 同口径）。 */

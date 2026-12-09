@@ -6,11 +6,11 @@ import {
 import {
   CurlPoint, PageCurlFrame, PageCurlGeometry, ReaderCurlRenderPaths, ReaderCurlTouchPolicy,
   ReaderCurlVisualPolicy
-} from './ReaderPageCurl';
+} from './core/transition/ReaderPageCurl';
 import {
   isNinePatchSource, ReaderNineSliceLayout, ReaderTextBackgroundImage, ReaderTextBackgroundRun
-} from './ReaderTextBackground';
-import { ReaderSvgPath } from './ReaderSvgPath';
+} from './platform/ReaderTextBackground';
+import { ReaderSvgPath } from './platform/ReaderSvgPath';
 import { CastCapsuleGeometry } from './cast/CastCapsuleGeometry';
 import { CastCapsuleStyle } from './cast/CastCapsuleStyle';
 

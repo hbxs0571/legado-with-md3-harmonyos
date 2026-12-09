@@ -1,6 +1,6 @@
 import { text } from '@kit.ArkGraphics2D';
 import { ChineseLineBreaker } from './ChineseLineBreaker';
-import { SemanticInlineStyle } from '../lib/HtmlStyledText';
+import { SemanticInlineStyle } from '../../../lib/HtmlStyledText';
 
 /**
  * 正文排版断行引擎：把断行交给系统原生文本引擎，与上游 legado 的 `StaticLayout` 同一底座。

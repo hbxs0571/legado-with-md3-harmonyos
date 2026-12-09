@@ -1,4 +1,4 @@
-import { LocalReaderPage } from '../pages/LocalReaderPaginator';
+import { LocalReaderPage } from '../../../pages/LocalReaderPaginator';
 
 /**
  * 一章已排好页表的内存快照。

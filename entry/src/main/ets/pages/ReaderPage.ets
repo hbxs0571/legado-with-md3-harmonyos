@@ -75,8 +75,8 @@ import {
   ReadAloudSettingsRepository, ReadAloudSettingsSnapshot,
   DEFAULT_READ_ALOUD_SETTINGS, copyReadAloudSettings
 } from '../data/repository/ReadAloudSettingsRepository';
-import { ReaderTextLayoutStyle } from '../reader/ReaderTextLayoutEngine';
-import { ReaderChapterPageCache } from '../reader/ReaderChapterPageCache';
+import { ReaderTextLayoutStyle } from '../reader/core/layout/ReaderTextLayoutEngine';
+import { ReaderChapterPageCache } from '../reader/core/navigation/ReaderChapterPageCache';
 // 朗读会话要用阅读页的排版结果（上游 `ReadAloudBookSession.syncReaderInput()` 读
 // `ReadBook.readerChapterInputFor` / `readerPagination`）。本地阅读器状态在组件内，
 // 组件外拿不到，所以把「排版环境」与「章页快照」各登记一份到进程级壳里，
@@ -85,7 +85,7 @@ import {
   ReaderPaginationEnvironment, ReaderPaginationEnvironmentStore,
   ReaderPaginationSnapshotEntry, ReaderPaginationSnapshotStore
 } from '../reader/ReaderPaginationEnvironment';
-import { buildPaginationSnapshot } from '../reader/ReaderChapterPaginationSnapshot';
+import { buildPaginationSnapshot } from '../reader/core/navigation/ReaderChapterPaginationSnapshot';
 // 角色演出（b 表 B-38~B-43）：排版层把已分配的引号换成行内胶囊，画布按胶囊绘制。
 // 数据来自三张 cast 表，开关来自朗读设置的 multiRoleCast / bgmAssign
 // （上游 ReadConfig.kt:109-110）。
@@ -107,27 +107,27 @@ import { BookKnowledgeRepository } from '../data/repository/BookKnowledgeReposit
 import {
   ReaderChapterPagePosition, canTurnNext, canTurnPrevious, chapterPosition,
   locateChapterPage, locateOrNull, missingAdjacentChapters, pageStart, rebasePageIndex
-} from '../reader/ReaderPageIdentity';
+} from '../reader/core/navigation/ReaderPageIdentity';
 import {
   ReaderSelectionEndpoint, ReaderSelectionState,
   selectionEndExclusive, selectionEnsureOrder, selectionExtend,
   selectionMoveEndpoint, selectionSelectedText, selectionStart, selectionStartAt,
   selectionStartWordAt, selectionVisualEndEndpoint, selectionVisualStartEndpoint,
   selectionIncludesTitle, selectionBodyStart
-} from '../reader/ReaderSelection';
-import { ReaderCurlTouchPolicy } from '../reader/ReaderPageCurl';
+} from '../reader/core/selection/ReaderSelection';
+import { ReaderCurlTouchPolicy } from '../reader/core/transition/ReaderPageCurl';
 import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
 import { BgmSceneSheet } from '../components/BgmSceneSheet';
 import { BgmSceneTableSheet } from '../components/BgmSceneTableSheet';
 import { DictSheet } from '../components/DictSheet';
 import { SemanticInlineStyle } from '../lib/HtmlStyledText';
 import { inlineStyleToCanvasRange } from '../lib/InlineStyleRanges';
-import { HiddenSpan, scanHiddenSpans, toBodyOnly, toRawText } from '../reader/ReaderBodyOnlyFilter';
+import { HiddenSpan, scanHiddenSpans, toBodyOnly, toRawText } from '../reader/core/source/ReaderBodyOnlyFilter';
 import {
   readerCanvasArgb, readerCanvasHandleDistance, readerCanvasHighlightDecoration,
   readerCanvasMarkingBackgroundArgb, readerCanvasMarkingDecoration, readerLengthToNumber,
   readerTextGlyphCount,
-} from '../reader/ReaderCanvasStyleCodec';
+} from '../reader/core/style/ReaderCanvasStyleCodec';
 import {
   ReaderCanvasDecorationRow, ReaderCanvasDecorationTip,
   ReaderCanvasDrawRequest, ReaderCanvasItemBox, ReaderCanvasLayout, ReaderCanvasMarking, ReaderCanvasPage,

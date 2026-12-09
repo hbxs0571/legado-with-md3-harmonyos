@@ -2,7 +2,7 @@ import {
   LocalReaderLine,
   LocalReaderLineItem,
   LocalReaderPage
-} from '../pages/LocalReaderPaginator';
+} from '../../../pages/LocalReaderPaginator';
 
 /**
  * 页身份与跨章页表定位的纯函数集合。

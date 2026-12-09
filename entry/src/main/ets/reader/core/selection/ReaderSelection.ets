@@ -15,7 +15,7 @@
  * 本地画布用的是「左闭右开」的 `[start, end)` 区间。两者在边界处差一，所以本模块内部
  * 一律按上游的**含端点**语义存 `focus`，由 `selectionEndExclusive()` 换成开区间给画布用。
  */
-import { LocalReaderLineItem, LocalReaderPage } from '../pages/LocalReaderPaginator';
+import { LocalReaderLineItem, LocalReaderPage } from '../../../pages/LocalReaderPaginator';
 
 /** 选区端点（上游 `ReaderSelectionEndpoint`）。 */
 export enum ReaderSelectionEndpoint {

@@ -58,7 +58,7 @@ import { BookSourceCallback } from '../bookSource/BookSourceCallback';
 import {
   ReaderChapterPaginationSnapshot,
   buildPaginationSnapshot
-} from '../reader/ReaderChapterPaginationSnapshot';
+} from '../reader/core/navigation/ReaderChapterPaginationSnapshot';
 import {
   ReaderChapterInput,
   ReaderChapterInputWindow

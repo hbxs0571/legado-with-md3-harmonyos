@@ -7,7 +7,7 @@ import {
   ReaderTextLayoutLine,
   ReaderTextLayoutPart,
   ReaderTextLayoutStyle
-} from '../reader/ReaderTextLayoutEngine';
+} from '../reader/core/layout/ReaderTextLayoutEngine';
 
 export interface LocalReaderLineItem {
   /**
