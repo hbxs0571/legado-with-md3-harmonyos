@@ -380,7 +380,7 @@ export struct XxxPage {
 
 - 贴出**完整命令**（含搜索根、`--include`、`2>&1`）与**输出原文**，不要只贴结论句。
 - 禁用「约」「若干」「几十处」「大量」这类量词代替数字；估个区间就写明「未逐条计数」与原因。
-- 数一数这件事**先找 `scripts/` 里现成的**：Markdown 结构体检 `python scripts/md-check.py`、表格列数 `python scripts/parity-pipes.py`、盘面口径 `python scripts/parity-rows.py`、文档链接 `scripts/doc-links.py`、锚点 `scripts/anchor-check.py`、取证稿 `scripts/evidence-lint.py`、临时改造残留 `scripts/debug-leftover-check.py`。确实没有再加进 `scripts/` 并写清用法与退出码，**不要在 `tmp/` 里新起 `_chk*.py`**——历史上同一套 Markdown 结构体检在 `tmp/` 被重写了 54 份。
+- 数一数这件事**先找 `scripts/` 里现成的**：Markdown 结构体检 `python scripts/md-check.py`、表格列数 `python scripts/parity-pipes.py`、盘面口径 `python scripts/parity-rows.py`、文档链接 `scripts/doc-links.py`、锚点 `scripts/anchor-check.py`、取证稿 `scripts/evidence-lint.py`、临时改造残留 `scripts/debug-leftover-check.py`、目录骨架自检 `python scripts/arch-check.py`（8 项：`data/` 根平铺为 0、`data/` 子目录白名单、`data/dao` ≥ 48、`domain/` 五子目录齐全、`appContainer()` 唯一入口、页面不直连 `data/dao`、`ReaderPage.ets` 行数、已删死代码不复活；`--list` 打明细，FAIL 时退出码 1）。确实没有再加进 `scripts/` 并写清用法与退出码，**不要在 `tmp/` 里新起 `_chk*.py`**——历史上同一套 Markdown 结构体检在 `tmp/` 被重写了 54 份。
 
 ### 2. 口径必须与数字同句
 
