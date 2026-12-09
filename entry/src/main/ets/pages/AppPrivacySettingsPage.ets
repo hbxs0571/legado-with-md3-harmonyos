@@ -32,6 +32,7 @@ import { PrivateBiometricStatus, PrivateUnlockScope } from '../domain/model/Priv
 import { PrivateConfigViewModel } from '../viewmodel/PrivateConfigViewModel';
 import { LocalPasswordStore } from '../lib/LocalPasswordStore';
 import { SealEnvelopeOutcome, sealPasswordEnvelope } from '../help/security/BiometricUnlockLauncher';
+import { Strings } from '../lib/Strings';
 
 /** 离开后重新验证五档的秒数，对齐上游 private_background_grace_* 格式串取值。 */
 const GRACE_OPTION_SECONDS: number[] = [0, 30, 120, 180, 300];
@@ -143,7 +144,7 @@ export struct AppPrivacySettingsPage {
     }
     const password: string = await LocalPasswordStore.load(context);
     const outcome: SealEnvelopeOutcome = await sealPasswordEnvelope(password,
-      '启用生物快捷', '验证一次，用于封装本地密码');
+      Strings.get('private_biometric_enable_title'), Strings.get('private_biometric_enable_subtitle'));
     if (outcome.kind === 'Sealed') {
       this.dispatch(privateConfigIntentStoreBiometricEnvelope(outcome.envelope.ciphertext,
         outcome.envelope.iv));
@@ -188,15 +189,15 @@ export struct AppPrivacySettingsPage {
   private biometricStatusHint(): string {
     switch (this.uiState.biometricStatus) {
       case PrivateBiometricStatus.NotEnrolled:
-        return '设备尚未录入指纹或人脸。';
+        return Strings.get('private_biometric_not_enrolled');
       case PrivateBiometricStatus.NoHardware:
-        return '设备没有生物识别硬件。';
+        return Strings.get('private_biometric_no_hardware');
       case PrivateBiometricStatus.UnsupportedSystem:
         // 上游原文是「生物识别快捷解锁需要 Android 11 及以上。」；鸿蒙基线 26.0.0 不可达这一档
         // （`data/PrivateAccessRepository.ets:446-450` 已注明），文案按平台口径写。
         return '生物识别快捷解锁当前系统版本不支持。';
       default:
-        return '生物识别暂时不可用。';
+        return Strings.get('private_biometric_unavailable');
     }
   }
 
@@ -206,12 +207,12 @@ export struct AppPrivacySettingsPage {
    */
   private biometricDetail(): string {
     if (!this.uiState.hasLocalPassword) {
-      return '请先设置本地密码，才能使用私密分组与私密书籍。';
+      return Strings.get('private_content_no_password');
     }
     if (!privateConfigBiometricSupported(this.uiState)) {
       return this.biometricStatusHint();
     }
-    return '用设备生物识别代替手输密码完成验证。';
+    return Strings.get('private_content_biometric_summary');
   }
 
   private updateHeader(): void {
@@ -233,18 +234,18 @@ export struct AppPrivacySettingsPage {
       Scroll(this.settingsScroller) {
         Column() {
           // 上游 `SplicedColumnGroup(R.string.private_credential_title)`。
-          UiSection({ title: '解锁凭据' }) {
+          UiSection({ title: Strings.get('private_credential_title') }) {
             UiSwitch({
-              title: '启用私密功能',
-              detail: '关闭后不再验证、不再脱敏；本地密码与书籍/分组标记都保留。',
+              title: Strings.get('private_feature_enabled'),
+              detail: Strings.get('private_feature_enabled_summary'),
               value: this.uiState.settings.enabled,
               onChange: (value: boolean) => { this.dispatch(privateConfigIntentSetPrivateEnabled(value)); }
             })
             UiAction({
-              title: '设置本地密码',
+              title: Strings.get('set_local_password'),
               detail: this.uiState.hasLocalPassword
-                ? '私密分组与私密书籍在验证前保持隐藏。'
-                : '请先设置本地密码，才能使用私密分组与私密书籍。',
+                ? Strings.get('private_content_summary')
+                : Strings.get('private_content_no_password'),
               onSelect: () => {
                 this.currentPasswordDraft = '';
                 this.passwordDraft = '';
@@ -253,7 +254,7 @@ export struct AppPrivacySettingsPage {
             })
             UiSwitch({
               showDivider: false,
-              title: '生物识别快捷解锁',
+              title: Strings.get('private_content_biometric'),
               detail: this.biometricDetail(),
               value: this.uiState.biometricEnabled,
               // 上游 `enabled = hasLocalPassword && biometricSupported`。
@@ -264,31 +265,31 @@ export struct AppPrivacySettingsPage {
 
           // 上游 `SplicedColumnGroup(R.string.private_verify_timing_title)`：
           // 三个开关都带 `enabled = state.hasLocalPassword`——没设密码时验证时机无从谈起。
-          UiSection({ title: '验证时机' }) {
+          UiSection({ title: Strings.get('private_verify_timing_title') }) {
             UiSwitch({
-              title: '进入私密分组时验证',
-              detail: '切换到私密分组后要求验证。',
+              title: Strings.get('private_verify_on_enter_group'),
+              detail: Strings.get('private_verify_on_enter_group_summary'),
               value: this.uiState.settings.verifyOnEnterGroup,
               disabled: !this.uiState.hasLocalPassword,
               onChange: (value: boolean) => { this.dispatch(privateConfigIntentSetVerifyOnEnterGroup(value)); }
             })
             UiSwitch({
-              title: '打开私密书籍时验证',
-              detail: '打开被标记为私密的书籍前要求验证。',
+              title: Strings.get('private_verify_on_open_book'),
+              detail: Strings.get('private_verify_on_open_book_summary'),
               value: this.uiState.settings.verifyOnOpenBook,
               disabled: !this.uiState.hasLocalPassword,
               onChange: (value: boolean) => { this.dispatch(privateConfigIntentSetVerifyOnOpenBook(value)); }
             })
             UiSwitch({
               title: '应用启动时验证',
-              detail: '应用启动后立即要求验证，而不是等首次访问私密内容时再验证。',
+              detail: Strings.get('private_verify_on_app_start_summary'),
               value: this.uiState.settings.verifyOnAppStart,
               disabled: !this.uiState.hasLocalPassword,
               onChange: (value: boolean) => { this.dispatch(privateConfigIntentSetVerifyOnAppStart(value)); }
             })
             UiChoice({
-              title: '验证频率',
-              detail: '验证通过后保持有效的时间。',
+              title: Strings.get('private_unlock_scope_title'),
+              detail: Strings.get('private_unlock_scope_summary'),
               options: UNLOCK_SCOPE_LABELS,
               selectedIndex: this.unlockScopeIndex(),
               onSelect: (index: number) => {
@@ -299,8 +300,8 @@ export struct AppPrivacySettingsPage {
             if (this.uiState.settings.unlockScope === PrivateUnlockScope.UntilBackground) {
               UiChoice({
                 showDivider: false,
-                title: '离开后重新验证',
-                detail: '离开多久之后需要重新验证。',
+                title: Strings.get('private_background_grace_title'),
+                detail: Strings.get('private_background_grace_summary'),
                 options: GRACE_OPTION_LABELS,
                 selectedIndex: this.graceIndex(),
                 onSelect: (index: number) => {
@@ -315,20 +316,20 @@ export struct AppPrivacySettingsPage {
           }
 
           // 上游 `SplicedColumnGroup(R.string.private_permission_title)`：通知权限 / 后台权限 / 匿名统计。
-          UiSection({ title: '权限与数据' }) {
+          UiSection({ title: Strings.get('private_permission_title') }) {
             UiAction({
-              title: '通知权限',
-              detail: '阅读需要发送通知来显示朗读控制和下载进度。',
+              title: Strings.get('notification_permission'),
+              detail: Strings.get('notification_permission_rationale'),
               onSelect: () => { this.dispatch(privateConfigIntentRequestNotificationPermission()); }
             })
             UiAction({
-              title: '后台权限',
+              title: Strings.get('background_permission'),
               // 上游 `isBatteryIgnored ? battery_optimization_status_ignored : ignore_battery_permission_rationale`。
               // 本地 `isBatteryIgnored` 恒 false（鸿蒙无电池优化白名单查询位，证据见容器文件头），
               // 所以恒显示申请理由那一句。
               detail: this.uiState.isBatteryIgnored
-                ? '已开启无限制（点击可检查厂商后台策略）'
-                : '阅读需要请求后台权限以保持服务正常运行，拒绝后不再弹出。如有需要可至高级设置中再次申请。',
+                ? Strings.get('battery_optimization_status_ignored')
+                : Strings.get('ignore_battery_permission_rationale'),
               onSelect: () => { this.dispatch(privateConfigIntentRequestBatteryPermission()); }
             })
             // 上游 `SwitchSettingItem(firebase_enable_title, firebase_enable_summary)`。
@@ -342,8 +343,8 @@ export struct AppPrivacySettingsPage {
             // （`:957 addWatcher` / `:1267 addProcessor`），数据留在设备上，不向第三方上报。
             UiSwitch({
               showDivider: false,
-              title: '匿名统计',
-              detail: '允许应用使用Google Firebase进行崩溃和性能统计',
+              title: Strings.get('firebase_enable_title'),
+              detail: Strings.get('firebase_enable_summary'),
               value: this.uiState.firebaseEnable,
               onChange: (_enabled: boolean) => {
                 this.onUnavailableAction('「匿名统计」当前平台无法适配：鸿蒙平台无 Firebase 崩溃与性能统计服务');
@@ -356,7 +357,7 @@ export struct AppPrivacySettingsPage {
 
       // 上游 `PrivateConfigScreen.kt:209-258`：标题随「是否已有密码」变，有密码时多一个旧密码框。
       AppAlertDialog({
-        title: this.uiState.hasLocalPassword ? '修改本地密码' : '设置本地密码',
+        title: this.uiState.hasLocalPassword ? '修改本地密码' : Strings.get('set_local_password'),
         confirmText: '确认',
         dismissText: '取消',
         onConfirm: () => {
@@ -372,7 +373,7 @@ export struct AppPrivacySettingsPage {
       AppAlertDialog({
         title: BATTERY_GUIDE_TITLE,
         text: BATTERY_GUIDE_TEXT,
-        confirmText: '去设置',
+        confirmText: Strings.get('dialog_setting'),
         dismissText: '取消',
         onConfirm: () => {
           this.batteryGuideVisible = false;
@@ -393,7 +394,7 @@ export struct AppPrivacySettingsPage {
       if (this.uiState.hasLocalPassword) {
         DialogTextInput({
           initialText: this.currentPasswordDraft,
-          placeholder: '当前密码',
+          placeholder: Strings.get('private_current_password_title'),
           maxLines: 1,
           isPassword: true,
           onValueChange: (value: string) => { this.currentPasswordDraft = value; }
@@ -401,7 +402,7 @@ export struct AppPrivacySettingsPage {
       }
       DialogTextInput({
         initialText: this.passwordDraft,
-        placeholder: '输入本地密码',
+        placeholder: Strings.get('private_unlock_password_title'),
         maxLines: 1,
         isPassword: true,
         onValueChange: (value: string) => { this.passwordDraft = value; }

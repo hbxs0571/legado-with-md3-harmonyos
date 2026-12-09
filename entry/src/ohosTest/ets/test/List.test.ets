@@ -1,4 +1,5 @@
 import launchSmokeTest from './LaunchSmoke.test';
+import stringsTest from './Strings.test';
 import readerDomainTest from './ReaderDomain.test';
 import readerAiTextTest from './ReaderAiText.test';
 import readerAudioDownloadTest from './ReaderAudioDownload.test';
@@ -72,4 +73,5 @@ export default function testsuite(): void {
   themeManageViewModelTest();
   bookVoiceCastingViewModelTest();
   httpClientTest();
+  stringsTest();
 }
