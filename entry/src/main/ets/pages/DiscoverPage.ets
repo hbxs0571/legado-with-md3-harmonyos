@@ -73,6 +73,7 @@ import { Book } from '../model/Book';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepository';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
 
 /** 分类条目占的列数上限，对齐上游 `calculateExploreKindRows(kinds, 6)`。 */
 const KIND_MAX_SPAN: number = 6;
@@ -124,6 +125,13 @@ const MENU_KEY_HEADER: string = 'menu_header';
 const EMPTY_FACES: string[] = ['(；′⌒`)', '(つ﹏⊂)', '(•̀ᴗ•́)و', '(๑•́ ₃ •̀๑)', '(눈‸눈)', '(ಥ﹏ಥ)', '(｡•́︿•̀｡)'];
 /** 空态笑脸字号，对齐上游 `faceTextSize = 32.sp`。 */
 const EMPTY_FACE_SIZE: number = 32;
+
+/**
+ * 界面态命名空间（批11e）。上游本页只有一处 `rememberSaveable`：
+ * `ExploreScreen.kt:155` 的 `sourceToDeleteUrl`（待确认删除的书源）。
+ * 保存它是为了让「删除确认框已打开」这件事在进程回收后还在。
+ */
+const DISCOVER_UI_NAMESPACE: string = 'discover';
 
 /**
  * 列表里的一行，对齐上游 `ExploreListItem`（`ExploreViewModel.kt` 的 `Header` / `KindRow`）。
@@ -525,6 +533,9 @@ export struct DiscoverPage {
   }
 
   aboutToAppear(): void {
+    // 批11e：上游 `ExploreScreen.kt:155` 的 `sourceToDeleteUrl` 是 `rememberSaveable`。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.pendingDeleteUrl = UiStateStore.getString(DISCOVER_UI_NAMESPACE, 'pendingDeleteUrl', '');
     const widthVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
     const heightVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().height);
     this.landscape = widthVp > heightVp;
@@ -537,6 +548,10 @@ export struct DiscoverPage {
   }
 
   aboutToDisappear(): void {
+    // 批11e：与 `aboutToAppear` 的读取成对。
+    const values = new Map<string, UiStateValue>();
+    values.set('pendingDeleteUrl', this.pendingDeleteUrl);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, DISCOVER_UI_NAMESPACE, values);
     if (this.sheetRegistered) {
       this.sheetRegistered = false;
       popReaderSheetDismiss(this.sheetDismissRef);

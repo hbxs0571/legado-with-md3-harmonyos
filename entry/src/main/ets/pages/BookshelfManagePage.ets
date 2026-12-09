@@ -52,6 +52,7 @@ import {
 import { appContainer } from '../di/AppContainer';
 import { EffectScope } from '../lib/Effect';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const MANAGE_MENU_WIDTH: number = 260;
@@ -66,6 +67,15 @@ const MANAGE_CARD_RADIUS: number = 12;
 const MANAGE_ROW_SELECTED_COLOR: string = '#2A2D3A';
 /** C-15：上游 `R.string.no_group` =「未分组」。 */
 const MANAGE_NO_GROUP_TEXT: string = '未分组';
+
+/**
+ * 界面态命名空间（批11e）。上游本页只有一处 `rememberSaveable`：
+ * `BookshelfManageScreen.kt:184` `fabMenuExpanded`。同文件 `:1382` 的 `searchKey` 属于
+ * `BookSourcePickerSheet`，键是 `rememberSaveable(show)`——面板关掉再开就复位，
+ * 本地该面板是随弹层挂载/卸载的独立组件，没有跨进程存活的意义，故不存。
+ * `:197-198` 的 `isSearchMode` / `searchKey` 上游是普通 `remember`，按红线不存。
+ */
+const MANAGE_UI_NAMESPACE: string = 'bookshelfManage';
 
 
 /**
@@ -279,6 +289,9 @@ export struct BookshelfManagePage {
   private effects: EffectScope = new EffectScope();
 
   aboutToAppear(): void {
+    // 批11e：上游 `BookshelfManageScreen.kt:184` 的 `fabMenuExpanded` 是 `rememberSaveable`。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.fabMenuExpanded = UiStateStore.getBoolean(MANAGE_UI_NAMESPACE, 'fabMenuExpanded', false);
     this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => this.refreshDownloadStates());
     this.refreshDownloadStates();
     void this.loadExportSettings();
@@ -325,6 +338,10 @@ export struct BookshelfManagePage {
   }
 
   aboutToDisappear(): void {
+    // 批11e：与 `aboutToAppear` 的读取成对。
+    const values = new Map<string, UiStateValue>();
+    values.set('fabMenuExpanded', this.fabMenuExpanded);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, MANAGE_UI_NAMESPACE, values);
     this.effects.dispose();
     if (this.downloadUnsubscribe !== undefined) {
       this.downloadUnsubscribe();

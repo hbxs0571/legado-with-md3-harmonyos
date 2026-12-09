@@ -72,6 +72,7 @@ import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_L
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { EffectScope } from '../lib/Effect';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
 
 /** 溢出菜单面板宽度。上游宽度由内容驱动，本地给固定宽并让长文案省略。 */
 const OVERFLOW_MENU_WIDTH: number = 220;
@@ -79,6 +80,14 @@ const OVERFLOW_MENU_WIDTH: number = 220;
 const READ_FAB_HEIGHT: number = 56;
 /** 内容底部留白：给浮在内容上的 FAB 让位，对齐上游 `+ 88.dp`。 */
 const CONTENT_BOTTOM_INSET: number = 88;
+
+/**
+ * 界面态命名空间（批11e）。上游本页有三处 `rememberSaveable`：
+ * `BookInfoScreen.kt:1293` 书名是否展开、`:1400-1402` 入架引导的三个标志位。
+ * 三处都要在进程回收后返回时活下来——否则「刚放入书架、还没看到引导」这件事就丢了，
+ * 回来只会看到一本已在架的书、没有任何提示。
+ */
+const BOOK_INFO_UI_NAMESPACE: string = 'bookInfo';
 
 @Component
 export struct BookInfoPage {
@@ -399,6 +408,16 @@ export struct BookInfoPage {
   private infoScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
+    // 批11e：上游 `BookInfoScreen.kt:1293` 书名展开、`:1400-1402` 入架引导三标志都是
+    // `rememberSaveable`，进程回收后返回时要活下来。必须在 `onDidBuild` 之前读——
+    // `onDidBuild` 里的 `shelfHint` 副作用会依据 `awaitingShelfAddition` 决定要不要播引导。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.titleExpanded = UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'titleExpanded', false);
+    this.awaitingShelfAddition =
+      UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'awaitingShelfAddition', false);
+    this.showShelfRemoveHint = UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'showShelfRemoveHint', false);
+    this.showLongPressGroupHint =
+      UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'showLongPressGroupHint', false);
     this.loadFileSize();
     this.loadCoverSeedColor();
     this.refreshHighlightedTags();
@@ -447,6 +466,13 @@ export struct BookInfoPage {
    * 页面销毁后仍会触发回调改已卸载组件的状态。
    */
   aboutToDisappear(): void {
+    // 批11e：与 `aboutToAppear` 的读取成对，写回四条 `rememberSaveable` 的界面态。
+    const values = new Map<string, UiStateValue>();
+    values.set('titleExpanded', this.titleExpanded);
+    values.set('awaitingShelfAddition', this.awaitingShelfAddition);
+    values.set('showShelfRemoveHint', this.showShelfRemoveHint);
+    values.set('showLongPressGroupHint', this.showLongPressGroupHint);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, BOOK_INFO_UI_NAMESPACE, values);
     this.effects.dispose();
     this.cancelShelfHintSequence();
     this.cancelRelatedBooksLoad();

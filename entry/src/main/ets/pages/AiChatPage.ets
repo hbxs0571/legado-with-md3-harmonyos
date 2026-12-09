@@ -92,6 +92,7 @@ import { MarkdownIntro } from '../components/MarkdownIntro';
 import { AppGlyph } from '../components/AppGlyph';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
 
 /** 历史抽屉宽度占屏比，上游 `ModalDrawerSheet(width = 280.dp)`。 */
 const CHAT_DRAWER_WIDTH_RATIO: number = 0.82;
@@ -108,6 +109,12 @@ const CHAT_REASONING_LABELS: string[] = ['关闭', '自动', '轻度', '中', '�
 /** 七档档位名，顺序与上游 `AiReasoningLevel.entries` 一致。 */
 const CHAT_REASONING_LEVELS: string[] = [AI_REASONING_OFF, AI_REASONING_AUTO, AI_REASONING_LOW,
   AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX];
+/**
+ * 界面态命名空间（批11e）。本页有三处上游用 `rememberSaveable`：
+ * `AiChatScreen.kt:140` 草稿、`:146` 错误详情、`:651` 历史抽屉搜索词。
+ * `:652` 的 `showSearch` 本地没有对应开关（搜索框常驻抽屉），故不存。
+ */
+const AI_CHAT_UI_NAMESPACE: string = 'aiChat';
 
 /** 取思考模式在七档表里的下标（找不到按「自动」=1）。 */
 function reasoningIndexOf(level: string): number {
@@ -168,10 +175,24 @@ export struct AiChatPage {
   private listScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
+    // 批11e：上游 `AiChatScreen.kt:140` 草稿、`:146` 错误详情、`:651` 抽屉搜索词都是
+    // `rememberSaveable`——进程回收后返回、或 Activity 重建时要活下来。平台没有等价 Bundle
+    // 通道，改走 `UiStateStore` 落盘（理由见 `lib/UiStateStore.ets` 文件头）。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.draft = UiStateStore.getString(AI_CHAT_UI_NAMESPACE, 'draft', '');
+    this.errorDialogMessage = UiStateStore.getString(AI_CHAT_UI_NAMESPACE, 'errorDialogMessage', '');
+    this.searchKeyword = UiStateStore.getString(AI_CHAT_UI_NAMESPACE, 'searchKeyword', '');
     this.bindModel();
   }
 
   aboutToDisappear(): void {
+    // 与上面三个 `rememberSaveable` 对应：离开页面时一次写完（只 flush 一次）。
+    // `historyVisible` / `showReasoningSheet` 上游是普通 `remember`，按红线不存。
+    const values = new Map<string, UiStateValue>();
+    values.set('draft', this.draft);
+    values.set('errorDialogMessage', this.errorDialogMessage);
+    values.set('searchKeyword', this.searchKeyword);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, AI_CHAT_UI_NAMESPACE, values);
     const model = this.model;
     if (model !== undefined) {
       model.dispose();

@@ -17,6 +17,7 @@ import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { CrashHandler } from '../lib/CrashHandler';
 import { AppFreezeMonitor } from '../lib/AppFreezeMonitor';
 import { AppVisibility } from '../lib/AppVisibility';
+import { UiStateStore } from '../lib/UiStateStore';
 import { appContainer } from '../di/AppContainer';
 import { setAppContext } from '../di/AppContext';
 import { EventBus } from '../help/event/EventBusChannel';
@@ -88,6 +89,11 @@ export default class EntryAbility extends UIAbility {
     // 应用上下文登记：domain/gateway 的实现类签名照上游写（不带 Context），
     // 通过 `appContext()` 取环境；这里是全应用最早能拿到 UIAbilityContext 的位置。
     setAppContext(this.context);
+    // 界面态库（批11e，对齐上游 125 处 `rememberSaveable`）：这里预热打开一次。
+    // 页面 `aboutToAppear` 是同步回调，读值得同步完成，否则首帧先画默认值再跳变；
+    // `getPreferencesSync` 一次打开后全局复用句柄。上游那套 `onSaveInstanceState` Bundle
+    // 在本平台没有等价通道（`UIAbility.onSaveState` 只在崩溃恢复时回调），改用落盘 + 进出页读写。
+    UiStateStore.open(this.context);
     // 安装书源引擎的运行时持久化：引擎自己不开库，登录态与书源读取都经这里。
     // 仓储缓存此时可能还没 load（首屏才 load），但 getBookSource 走 getAll 是同步快照，
     // 首次调用发生在用户点搜索之后，那时缓存已就绪。

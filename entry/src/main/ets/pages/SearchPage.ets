@@ -65,6 +65,14 @@ import {
 } from '../components/UiTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+
+/**
+ * 界面态命名空间（批11e）。上游 `SearchScreen.kt:160` `queryInput` 与 `:162`
+ * `keepResultsPinnedToTop` 都是 `rememberSaveable`——进程回收后返回、或页面重建时要活下来。
+ * `:161` 的 `ignoreNextDebouncedQuery` 本地已退场（`updateQuery` 不再有防抖，见那里的注释），不存。
+ */
+const SEARCH_UI_NAMESPACE: string = 'search';
 
 /** 上游 `SearchScreen.kt:187` 的 `debounce(200)`。 */
 /** 上游 `SearchScreen.kt:531` 的列表 `contentPadding(top = 48.dp, bottom = 8.dp)`。 */
@@ -258,7 +266,24 @@ export struct SearchPage {
   // ───────────────────────── 生命周期 ─────────────────────────
 
   aboutToAppear(): void {
-    this.queryInput = this.initialQuery;
+    // 批11e：上游 `SearchScreen.kt:160 queryInput` 与 `:162 keepResultsPinnedToTop` 是
+    // `rememberSaveable`，进程回收后返回时要活下来。本地 `queryInput` 原先只取 `initialQuery`
+    // （那是「这次从别的页面带进来的关键词」），进程回收后 `Index` 的 `searchPageQuery` 也复位成空，
+    // 输入框就丢了上次输入的内容。带关键词进来时以它为准，否则回落到上次的界面态。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.queryInput = this.initialQuery.trim().length > 0
+      ? this.initialQuery
+      : UiStateStore.getString(SEARCH_UI_NAMESPACE, 'queryInput', '');
+    this.keepResultsPinnedToTop =
+      UiStateStore.getBoolean(SEARCH_UI_NAMESPACE, 'keepResultsPinnedToTop', true);
+    // 输入框显示的是 `state.query`（`SearchBar({ query: this.state.query })`），不是 `queryInput`。
+    // 上游那两条能对上，是因为 Activity 重建时 ViewModel 存活、`state.query` 本来就在；
+    // 本地页面整体重挂载，`state` 会重置成空。所以恢复界面态之后要把值回填进 `state.query`，
+    // 否则输入框仍空——那就等于没存。
+    this.patch((next: SearchUiState) => {
+      next.query = this.queryInput;
+      next.showSuggestions = this.queryInput.trim().length === 0;
+    });
     this.restorePreferences();
     void this.loadHistory();
     this.refreshHints();
@@ -273,6 +298,11 @@ export struct SearchPage {
     this.wasSearching = this.wasSearching || this.state.isSearching;
     this.searchControl.pause();
     this.saveScrollState();
+    // 批11e：与 `aboutToAppear` 的读取成对，写回两条 `rememberSaveable` 的界面态。
+    const values = new Map<string, UiStateValue>();
+    values.set('queryInput', this.queryInput);
+    values.set('keepResultsPinnedToTop', this.keepResultsPinnedToTop);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, SEARCH_UI_NAMESPACE, values);
   }
 
   /**

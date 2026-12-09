@@ -15,9 +15,18 @@ import { AppLog } from '../lib/AppLog';
 import { BODY_SMALL, BODY_SMALL_LINE_HEIGHT, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const CATALOG_MENU_WIDTH: number = 260;
+
+/**
+ * 界面态命名空间（批11e）。上游 `TocScreen.kt` 有三处 `rememberSaveable`：
+ * `:214` `fabMenuExpanded`、`:362` `hasAutoScrolled`、`:379` `isFabVisible`。
+ * 本地 `hasAutoScrolledBookmarks`（书签页只自动定位一次）不在此列——上游
+ * `:1014` 的 `LaunchedEffect(bookmarks, book?.durChapterIndex)` 没有这个守卫，它是本地新增。
+ */
+const CATALOG_UI_NAMESPACE: string = 'catalog';
 
 interface CatalogChapter {
   title: string;
@@ -246,6 +255,14 @@ export struct CatalogPage {
   private downloadUnsubscribe: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
+    // 批11e：上游 `TocScreen.kt:214/362/379` 的三条 `rememberSaveable`，进程回收后返回时
+    // 要活下来（否则 FAB 菜单收起、目录又自动跳回当前章）。`hasAutoScrolledBookmarks`
+    // 不存——上游书签页没有这个守卫，它是本地新增。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.fabMenuExpanded = UiStateStore.getBoolean(CATALOG_UI_NAMESPACE, 'fabMenuExpanded', false);
+    this.fabVisible = UiStateStore.getBoolean(CATALOG_UI_NAMESPACE, 'fabVisible', true);
+    this.hasAutoScrolledCurrentChapter =
+      UiStateStore.getBoolean(CATALOG_UI_NAMESPACE, 'hasAutoScrolledCurrentChapter', false);
     // 弹层形态按宿主指定的页签落地（上游 `ReadBookSheet.BookNavigation(tab)`）；
     // 全屏形态没有「信息」页，页签由 `fullscreenTab` 自己管，这里不动。
     if (!this.fullscreen) {
@@ -259,6 +276,12 @@ export struct CatalogPage {
   }
 
   aboutToDisappear(): void {
+    // 批11e：与 `aboutToAppear` 的读取成对。
+    const values = new Map<string, UiStateValue>();
+    values.set('fabMenuExpanded', this.fabMenuExpanded);
+    values.set('fabVisible', this.fabVisible);
+    values.set('hasAutoScrolledCurrentChapter', this.hasAutoScrolledCurrentChapter);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, CATALOG_UI_NAMESPACE, values);
     if (this.downloadUnsubscribe !== undefined) {
       this.downloadUnsubscribe();
       this.downloadUnsubscribe = undefined;

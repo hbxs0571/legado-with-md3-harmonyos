@@ -36,6 +36,7 @@ import themeManageViewModelTest from './ThemeManageViewModel.test';
 import bookVoiceCastingViewModelTest from './BookVoiceCastingViewModel.test';
 import httpClientTest from './HttpClient.test';
 import effectTest from './Effect.test';
+import uiStateStoreTest from './UiStateStore.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -75,5 +76,6 @@ export default function testsuite(): void {
   bookVoiceCastingViewModelTest();
   httpClientTest();
   effectTest();
+  uiStateStoreTest();
   stringsTest();
 }

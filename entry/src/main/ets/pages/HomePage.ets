@@ -30,9 +30,21 @@ import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/CoverSettingsRepo
 import { pasteboard } from '@kit.BasicServicesKit';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
 
 /** 首页右上角菜单的宽度，与详情页溢出菜单同口径。 */
 const HOME_MENU_WIDTH: number = 260;
+
+/**
+ * 界面态命名空间（批11e）。上游 `HomepageModuleFeed.kt:104` 的 `selectedRankingSources`
+ * 是 `rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }`——排行榜模块里
+ * 用户手动切过的源标题，进程回收后回来还要停在那个源上。
+ */
+const HOME_UI_NAMESPACE: string = 'home';
+
+/** 排行榜选中源的落盘分隔符：记录用换行，字段用制表符（globalId 与标题都不会含这两个字符）。 */
+const RANKING_SOURCE_RECORD_SEP: string = '\n';
+const RANKING_SOURCE_FIELD_SEP: string = '\t';
 
 @Component
 export struct HomePage {
@@ -157,7 +169,32 @@ export struct HomePage {
    * 再把模块行投影成界面模型，然后并发把每个模块的首屏内容取回来。
    */
   aboutToAppear(): void {
+    // 批11e：上游 `HomepageModuleFeed.kt:104` 的 `selectedRankingSources` 是 `rememberSaveable`。
+    // 落盘形态是「globalId<TAB>标题」逐行拼接——`preferences` 只收标量，装不下 Map。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    const saved = UiStateStore.getString(HOME_UI_NAMESPACE, 'selectedRankingTitles', '');
+    if (saved.length > 0) {
+      const restored: Map<string, string> = new Map<string, string>();
+      for (const record of saved.split(RANKING_SOURCE_RECORD_SEP)) {
+        const fields: string[] = record.split(RANKING_SOURCE_FIELD_SEP);
+        if (fields.length === 2 && fields[0].length > 0) {
+          restored.set(fields[0], fields[1]);
+        }
+      }
+      this.selectedRankingTitles = restored;
+    }
     this.reloadHomepageModules();
+  }
+
+  aboutToDisappear(): void {
+    // 批11e：与 `aboutToAppear` 的读取成对。
+    const records: string[] = [];
+    this.selectedRankingTitles.forEach((title: string, globalId: string) => {
+      records.push(`${globalId}${RANKING_SOURCE_FIELD_SEP}${title}`);
+    });
+    const values = new Map<string, UiStateValue>();
+    values.set('selectedRankingTitles', records.join(RANKING_SOURCE_RECORD_SEP));
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, HOME_UI_NAMESPACE, values);
   }
 
   /** 重读模块行 → 同步 → 重新投影 → 逐个加载；下拉刷新也走这里。 */
