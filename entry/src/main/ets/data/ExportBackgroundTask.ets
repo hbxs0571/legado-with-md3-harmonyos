@@ -17,11 +17,12 @@
  *
  * 与朗读长时任务（`readaloud/ReadAloudBackgroundTask.ets`）的分工：
  * 那个绑 AUDIO_PLAYBACK + AVSession，这个绑 DATA_TRANSFER + 进度通知，互不复用。
+ *
+ * 批10 S-3：平台调用收进 `platform/BackgroundTask.ets` 与 `platform/Notification.ets`，
+ * 本文件不再 import `@kit.BackgroundTasksKit` / `@kit.NotificationKit`。
  */
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { wantAgent, Want } from '@kit.AbilityKit';
-import { notificationManager } from '@kit.NotificationKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { PlatformBackgroundTask } from '../platform/BackgroundTask';
+import { PlatformNotification, PlatformNotificationText } from '../platform/Notification';
 
 /** 导出通知的固定 id（上游 `NotificationId.ExportBook` / `NotificationId.ExportBookService`）。 */
 const EXPORT_NOTIFICATION_ID: number = 0x1003;
@@ -43,23 +44,15 @@ export class ExportBackgroundTask {
       return;
     }
     ExportBackgroundTask.runningContext = context;
-    try {
-      const want: Want = { bundleName: 'io.legado.harmony', abilityName: 'EntryAbility' };
-      const info: wantAgent.WantAgentInfo = {
-        wants: [want],
-        actionType: wantAgent.OperationType.START_ABILITY,
-        requestCode: 0
-      };
-      const agent = await wantAgent.getWantAgent(info);
-      await backgroundTaskManager.startBackgroundRunning(
-        context, backgroundTaskManager.BackgroundMode.DATA_TRANSFER, agent);
+    const grant = await PlatformBackgroundTask.start(context, PlatformBackgroundTask.MODE_DATA_TRANSFER);
+    if (grant.granted) {
       ExportBackgroundTask.running = true;
       console.info('[Export] 长时任务 DATA_TRANSFER 已开启');
-    } catch (error) {
-      // 长时任务申请不到就退回前台导出：行为与改造前一致，只是切后台可能被挂起。
-      ExportBackgroundTask.unavailable = true;
-      console.warn(`[Export] 长时任务申请失败，退回前台导出: ${ExportBackgroundTask.errorText(error as BusinessError)}`);
+      return;
     }
+    // 长时任务申请不到就退回前台导出：行为与改造前一致，只是切后台可能被挂起。
+    ExportBackgroundTask.unavailable = true;
+    console.warn(`[Export] 长时任务申请失败，退回前台导出: ${grant.message}`);
   }
 
   /** 结束导出：撤通知 + 结束长时任务。 */
@@ -67,10 +60,9 @@ export class ExportBackgroundTask {
     await ExportBackgroundTask.cancelNotification();
     const context = ExportBackgroundTask.runningContext;
     if (ExportBackgroundTask.running && context !== null) {
-      try {
-        await backgroundTaskManager.stopBackgroundRunning(context);
-      } catch (error) {
-        console.warn(`[Export] 长时任务结束失败: ${ExportBackgroundTask.errorText(error as BusinessError)}`);
+      const message = await PlatformBackgroundTask.stop(context);
+      if (message.length > 0) {
+        console.warn(`[Export] 长时任务结束失败: ${message}`);
       }
     }
     ExportBackgroundTask.running = false;
@@ -85,34 +77,26 @@ export class ExportBackgroundTask {
    * 通知发不出去（用户关了通知权限）不影响导出本身，只记 warn。
    */
   static async updateProgress(bookName: string, index: number, total: number): Promise<void> {
-    const request: notificationManager.NotificationRequest = {
+    const item: PlatformNotificationText = {
       id: EXPORT_NOTIFICATION_ID,
-      content: {
-        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-        normal: {
-          title: '正在导出书籍',
-          text: `《${bookName}》 第 ${index} / 共 ${total} 本`
-        }
-      }
+      title: '正在导出书籍',
+      text: `《${bookName}》 第 ${index} / 共 ${total} 本`,
+      // 导出进度通知要常驻到导出结束：DATA_TRANSFER 的「持续更新」靠的就是它一直在。
+      ongoing: true,
+      slotType: PlatformNotification.SLOT_SERVICE
     };
-    try {
-      await notificationManager.publish(request);
-    } catch (error) {
-      console.warn(`[Export] 进度通知发布失败: ${ExportBackgroundTask.errorText(error as BusinessError)}`);
+    const message = await PlatformNotification.publish(item);
+    if (message.length > 0) {
+      console.warn(`[Export] 进度通知发布失败: ${message}`);
     }
   }
 
   /** 导出全部完成：撤掉进度通知（上游 `onDestroy` 里 `notificationManager.cancel(NotificationId.ExportBook)`）。 */
   static async cancelNotification(): Promise<void> {
-    try {
-      await notificationManager.cancel(EXPORT_NOTIFICATION_ID);
-    } catch (error) {
+    const message = await PlatformNotification.cancel(EXPORT_NOTIFICATION_ID);
+    if (message.length > 0) {
       // 通知本来就不存在时也会抛，属于正常路径，只记 debug。
-      console.info(`[Export] 撤销进度通知: ${ExportBackgroundTask.errorText(error as BusinessError)}`);
+      console.info(`[Export] 撤销进度通知: ${message}`);
     }
-  }
-
-  private static errorText(error: BusinessError): string {
-    return error.message ?? String(error);
   }
 }

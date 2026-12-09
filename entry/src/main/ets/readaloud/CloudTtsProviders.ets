@@ -21,6 +21,7 @@ import {
   CloudTtsVoiceDescriptor,
   cloudTtsVoiceDescriptor
 } from '../model/CloudTtsModels';
+import { HttpClient } from '../net/HttpClient';
 
 /** 上游 `cloudTtsHttpClient` 的 `readTimeout(120, TimeUnit.SECONDS)`。 */
 const CLOUD_TTS_CONNECT_TIMEOUT_MS: number = 15000;
@@ -37,13 +38,17 @@ const PCM_SAMPLE_RATE: number = 24000;
 
 /**
  * 上游 `cloudTtsHttpClient`：全局共享一个客户端。
- * rcp 的 Session 同样可复用，模块级懒建一份。
+ * 走 `net/HttpClient` 的派生会话（批10 Q-1）：连接池与拦截器链继承全局，
+ * 只把超时改成云 TTS 的「连接 15 s / 传输 120 s」。
  */
 let sharedSession: rcp.Session | undefined = undefined;
 
 function cloudTtsSession(): rcp.Session {
   if (sharedSession === undefined) {
-    sharedSession = rcp.createSession();
+    sharedSession = HttpClient.createSession({
+      timeout: { connectMs: CLOUD_TTS_CONNECT_TIMEOUT_MS, transferMs: CLOUD_TTS_TRANSFER_TIMEOUT_MS },
+      name: 'cloudTts'
+    });
   }
   return sharedSession;
 }
@@ -51,7 +56,7 @@ function cloudTtsSession(): rcp.Session {
 /** 关闭共享会话（页面销毁或需要强制重连时调用）。 */
 export function closeCloudTtsSession(): void {
   if (sharedSession !== undefined) {
-    sharedSession.close();
+    HttpClient.close(sharedSession);
     sharedSession = undefined;
   }
 }
@@ -70,13 +75,9 @@ export interface CloudTtsHttpResult {
  */
 async function cloudTtsRequest(method: string, requestUrl: string, headers: rcp.RequestHeaders,
   content?: rcp.RequestContent): Promise<CloudTtsHttpResult> {
-  const configuration: rcp.Configuration = {
-    transfer: {
-      timeout: { connectMs: CLOUD_TTS_CONNECT_TIMEOUT_MS, transferMs: CLOUD_TTS_TRANSFER_TIMEOUT_MS }
-    }
-  };
-  const request = new rcp.Request(requestUrl, method, headers, content, undefined, undefined, configuration);
-  const response = await cloudTtsSession().fetch(request);
+  const response = await HttpClient.fetchRawWithHeaders(cloudTtsSession(), requestUrl, method,
+    headers, content,
+    { connectMs: CLOUD_TTS_CONNECT_TIMEOUT_MS, transferMs: CLOUD_TTS_TRANSFER_TIMEOUT_MS });
   let bytes: Uint8Array = new Uint8Array(0);
   if (response.body !== undefined) {
     bytes = new Uint8Array(response.body);

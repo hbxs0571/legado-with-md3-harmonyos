@@ -30,7 +30,7 @@
  *
  * 这三条都写进 `docs/CURRENT.md` 的挂号项，不当作已完成。
  */
-import { socket, connection } from '@kit.NetworkKit';
+import { PlatformNetwork, PlatformTcpServer, PlatformTcpConnection, PlatformSocketMessage } from '../platform/Network';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { EventBus } from '../help/event/EventBusChannel';
@@ -67,7 +67,7 @@ const STATUS_TEXT: Map<number, string> = new Map<number, string>([
 ]);
 
 export class WebService {
-  private static server: socket.TCPSocketServer | null = null;
+  private static server: PlatformTcpServer | null = null;
   private static running: boolean = false;
   /** 上游 `WebService.hostAddress`：`http://ip:port` 形态的第一条地址。 */
   private static host: string = '';
@@ -112,9 +112,9 @@ export class WebService {
     }
     WebService.port = WebService.resolvePort(port);
     try {
-      const server: socket.TCPSocketServer = socket.constructTCPSocketServerInstance();
+      const server: PlatformTcpServer = PlatformNetwork.createTcpServer();
       await server.listen({ address: '0.0.0.0', port: WebService.port, family: 1 });
-      server.on('connect', (client: socket.TCPSocketConnection) => {
+      server.on('connect', (client: PlatformTcpConnection) => {
         WebService.onConnect(client);
       });
       WebService.server = server;
@@ -161,10 +161,10 @@ export class WebService {
     return WebService.port;
   }
 
-  private static onConnect(client: socket.TCPSocketConnection): void {
+  private static onConnect(client: PlatformTcpConnection): void {
     const id: number = client.clientId;
     WebService.buffers.set(id, new Uint8Array(0));
-    client.on('message', (value: socket.SocketMessageInfo) => {
+    client.on('message', (value: PlatformSocketMessage) => {
       WebService.onMessage(client, value);
     });
     client.on('close', () => {
@@ -172,7 +172,7 @@ export class WebService {
     });
   }
 
-  private static onMessage(client: socket.TCPSocketConnection, value: socket.SocketMessageInfo): void {
+  private static onMessage(client: PlatformTcpConnection, value: PlatformSocketMessage): void {
     const id: number = client.clientId;
     const previous: Uint8Array = WebService.buffers.get(id) ?? new Uint8Array(0);
     const incoming: Uint8Array = new Uint8Array(value.message);
@@ -331,7 +331,7 @@ export class WebService {
     };
   }
 
-  private static write(client: socket.TCPSocketConnection, response: HttpResponse): void {
+  private static write(client: PlatformTcpConnection, response: HttpResponse): void {
     const statusText: string = STATUS_TEXT.get(response.status) ?? 'Unknown';
     const bodyBytes: Uint8Array = WebService.encodeUtf8(response.body);
     const head: string = `HTTP/1.1 ${response.status} ${statusText}\r\n` +
@@ -357,26 +357,21 @@ export class WebService {
    * 本机可访问地址（上游 `NetworkUtils.getLocalIPAddress()`）。
    *
    * 上游枚举所有非回环网卡；本地没有等价的「枚举网卡 IP」公开 API，
-   * 用 `connection.getDefaultNet()` + `getConnectionProperties()` 拿当前网络
-   * 的地址，拿不到就返回空（上游此时 `hostAddress = network_connection_unavailable`）。
+   * 用默认网络 + `getConnectionProperties()` 拿当前网络的地址
+   * （`platform/Network.ets` 的 `linkAddresses()`），拿不到就返回空
+   * （上游此时 `hostAddress = network_connection_unavailable`）。
    */
   private static async collectAddresses(): Promise<string[]> {
-    try {
-      const netHandle: connection.NetHandle = await connection.getDefaultNet();
-      const properties: connection.ConnectionProperties =
-        await connection.getConnectionProperties(netHandle);
-      const list: string[] = [];
-      for (const link of properties.linkAddresses) {
-        const ip: string = link.address.address;
-        if (ip.length > 0 && ip !== '127.0.0.1' && ip !== '::1') {
-          list.push(`http://${ip}:${WebService.port}`);
-        }
-      }
-      return list;
-    } catch (error) {
-      console.info(`[WebService] 取本机地址失败: ${WebService.errorText(error as BusinessError)}`);
+    const addresses = await PlatformNetwork.linkAddresses();
+    if (addresses.length === 0) {
+      console.info('[WebService] 取本机地址失败：当前没有可用的默认网络');
       return [];
     }
+    const list: string[] = [];
+    for (const ip of addresses) {
+      list.push(`http://${ip}:${WebService.port}`);
+    }
+    return list;
   }
 
   private static decodeUtf8(bytes: Uint8Array): string {

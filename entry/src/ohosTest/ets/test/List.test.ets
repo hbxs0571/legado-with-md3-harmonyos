@@ -33,6 +33,7 @@ import contractCompileTest from './ContractCompile.test';
 import groupViewModelTest from './GroupViewModel.test';
 import themeManageViewModelTest from './ThemeManageViewModel.test';
 import bookVoiceCastingViewModelTest from './BookVoiceCastingViewModel.test';
+import httpClientTest from './HttpClient.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -70,4 +71,5 @@ export default function testsuite(): void {
   groupViewModelTest();
   themeManageViewModelTest();
   bookVoiceCastingViewModelTest();
+  httpClientTest();
 }

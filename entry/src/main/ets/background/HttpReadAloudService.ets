@@ -18,7 +18,7 @@
  * 上游把「在线 TTS」与「系统 TTS」拆成两个 Service，各自持自己的播放器与通知。
  * 本地同样拆成两个承载类，共用 `ReadAloudBackgroundTask` 的 AVSession 通道。
  */
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { PlatformBackgroundTask } from '../platform/BackgroundTask';
 import { AudioDownloadService } from '../readaloud/AudioDownloadService';
 import { ReadAloudBackgroundTask } from '../readaloud/ReadAloudBackgroundTask';
 import { BackgroundTaskHost, NOTIFICATION_ID_READ_ALOUD } from './BackgroundTaskHost';
@@ -27,7 +27,7 @@ import { Book } from '../model/Book';
 export class HttpReadAloudService {
   /** 下载用的长时任务（与播放用的 AVSession 通道分开）。 */
   private static readonly downloadHost: BackgroundTaskHost = new BackgroundTaskHost(
-    'HttpReadAloudService', backgroundTaskManager.BackgroundMode.DATA_TRANSFER,
+    'HttpReadAloudService', PlatformBackgroundTask.MODE_DATA_TRANSFER,
     NOTIFICATION_ID_READ_ALOUD);
 
   /**

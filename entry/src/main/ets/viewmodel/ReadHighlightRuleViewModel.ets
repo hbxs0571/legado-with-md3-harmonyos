@@ -21,8 +21,6 @@
  */
 
 import { Context } from '@kit.AbilityKit';
-import { rcp } from '@kit.RemoteCommunicationKit';
-import { util } from '@kit.ArkTS';
 import {
   HighlightRuleConfigUiState,
   ReadHighlightRuleEffect,
@@ -46,6 +44,7 @@ import {
 import { ReaderHighlightRule } from '../model/ReaderHighlightRule';
 import { ReaderHighlightRulePresets } from '../data/ReaderHighlightRulePresets';
 import { readTextFromUri, writeTextToUri } from '../reader/cast/RegexCastTransfer';
+import { HttpClient, HttpTextResponse, longHttpTimeout } from '../net/HttpClient';
 
 /** 上游 `R.string.wrong_format`。 */
 const WRONG_FORMAT: string = '格式不对';
@@ -736,28 +735,30 @@ export class ReadHighlightRuleViewModel {
 
   /** 上游 `okHttpClient.newCallResponseBody { url(text) }.decompressed().text()`。 */
   private static async fetchText(url: string): Promise<string> {
-    // 上游 `#requestWithoutUA` 后缀表示「不要带默认 UA」，本地 rcp 不注入默认 UA，等价。
-    const target: string = url.endsWith('#requestWithoutUA')
-      ? url.substring(0, url.length - '#requestWithoutUA'.length) : url;
-    const session = rcp.createSession({ headers: { 'accept': '*/*' } });
-    try {
-      const response = await session.fetch(new rcp.Request(target, 'GET', undefined, undefined,
-        undefined, undefined, {
-          transfer: {
-            timeout: { connectMs: 15000, transferMs: 120000 }
-          }
-        }));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw new Error(`HTTP ${response.statusCode}`);
+    // 上游 `#requestWithoutUA` 后缀表示「不要带默认 UA」；本地走全局客户端时用
+    // `userAgent: false` 的派生会话表达同一语义，用完即关（批10 Q-1）。
+    const withoutUa: boolean = url.endsWith('#requestWithoutUA');
+    const target: string = withoutUa ? url.substring(0, url.length - '#requestWithoutUA'.length) : url;
+    let response: HttpTextResponse;
+    if (withoutUa) {
+      const session = HttpClient.createSession({ userAgent: false, name: 'highlightRuleNoUa' });
+      try {
+        response = await HttpClient.fetchTextOn(session, target, 'GET', { 'accept': '*/*' },
+          undefined, longHttpTimeout());
+      } finally {
+        HttpClient.close(session);
       }
-      const body = response.body;
-      if (body === undefined) {
-        throw new Error(WRONG_FORMAT);
-      }
-      return new util.TextDecoder('utf-8').decodeToString(new Uint8Array(body));
-    } finally {
-      session.close();
+    } else {
+      response = await HttpClient.fetchText(target, 'GET', { 'accept': '*/*' },
+        undefined, longHttpTimeout());
     }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(`HTTP ${response.statusCode}`);
+    }
+    if (response.text.length === 0) {
+      throw new Error(WRONG_FORMAT);
+    }
+    return response.text;
   }
 
   private static parseRuleArray(text: string): ReaderHighlightRule[] {

@@ -9,14 +9,12 @@
  *    与上游 `Result.failure(e).getOrThrow()` 的语义一一对应。
  * 2. **`Flow<AiStreamEvent>` → 回调**。`ai/AiTextGateway.ets` 的 `generateStream(request, emit)`
  *    就是回调形态，`ai/AiToolAwareGenerationUseCase` 也这么用。
- * 3. **`okHttpClient.newCallStrResponse` → `rcp`**。Google 翻译走 `@kit.RemoteCommunicationKit`，
- *    与 `data/BookshelfListTransfer.fetchText` 同口径（本地唯一的通用 HTTP 通道）。
+ * 3. **`okHttpClient.newCallStrResponse` → `net/HttpClient`**。Google 翻译走全局客户端
+ *    （批10 Q-1），与 `data/BookshelfListTransfer.fetchText` 同一通道。
  * 4. **`Dispatchers.IO` → 无**。ArkTS 的 `async` 本身不阻塞 UI 线程，`rcp` 与文件 IO 都是异步 API。
  * 5. **`@Keep` 的 Google 响应体 → 显式 interface**。ArkTS 没有反射，`GSON.fromJson` 那种
  *    按字段名反序列化的写法不成立，改为 `JSON.parse` 后逐字段取。
  */
-import { util } from '@kit.ArkTS';
-import { rcp } from '@kit.RemoteCommunicationKit';
 import { appContainer } from '../../di/AppContainer';
 import { Book, BookChapter } from '../../model/Book';
 import { ContentChunker } from '../../model/ContentChunker';
@@ -33,6 +31,7 @@ import {
   TARGET_LANGUAGES
 } from '../model/TranslationConstants';
 import { TranslationResultPreviewParser } from '../model/TranslationResultPreviewParser';
+import { HttpClient, HttpTextResponse, longHttpTimeout } from '../../net/HttpClient';
 import { assemblePartialTranslation, PartialChunkTranslation } from '../model/PartialTranslationAssembler';
 import { isValidNewOriginal, mergeDiscoveredPairs, normalizeOriginal, selectRelevantPairs } from '../model/TranslationDictionaryPolicy';
 
@@ -333,35 +332,25 @@ export class TranslateChapterUseCase {
     const encodedText: string = encodeURIComponent(text);
     const url: string = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' +
       targetLanguage + '&dj=1&dt=t&ie=UTF-8&q=' + encodedText;
-    const session = rcp.createSession({ headers: { 'accept': '*/*' } });
-    try {
-      const response = await session.fetch(new rcp.Request(url, 'GET', undefined, undefined,
-        undefined, undefined, {
-          transfer: { timeout: { connectMs: 15000, transferMs: 120000 } }
-        }));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw new Error('HTTP ' + response.statusCode);
-      }
-      const body = response.body;
-      const raw: string = body === undefined ? ''
-        : new util.TextDecoder('utf-8').decodeToString(new Uint8Array(body));
-      const parsed: GoogleTranslateResponse = JSON.parse(raw) as GoogleTranslateResponse;
-      const sentences: GoogleSentence[] = parsed.sentences === undefined ? [] : parsed.sentences;
-      const parts: string[] = [];
-      for (let index = 0; index < sentences.length; index++) {
-        const trans: string | undefined = sentences[index].trans;
-        if (trans !== undefined) {
-          parts.push(trans);
-        }
-      }
-      const translatedText: string = parts.join('');
-      if (translatedText.length === 0) {
-        throw new Error('Empty translation result');
-      }
-      return translatedText;
-    } finally {
-      session.close();
+    const response: HttpTextResponse = await HttpClient.fetchText(url, 'GET', { 'accept': '*/*' },
+      undefined, longHttpTimeout());
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error('HTTP ' + response.statusCode);
     }
+    const parsed: GoogleTranslateResponse = JSON.parse(response.text) as GoogleTranslateResponse;
+    const sentences: GoogleSentence[] = parsed.sentences === undefined ? [] : parsed.sentences;
+    const parts: string[] = [];
+    for (let index = 0; index < sentences.length; index++) {
+      const trans: string | undefined = sentences[index].trans;
+      if (trans !== undefined) {
+        parts.push(trans);
+      }
+    }
+    const translatedText: string = parts.join('');
+    if (translatedText.length === 0) {
+      throw new Error('Empty translation result');
+    }
+    return translatedText;
   }
 
   /**

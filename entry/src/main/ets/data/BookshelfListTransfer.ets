@@ -1,9 +1,8 @@
 import { fileIo, picker } from '@kit.CoreFileKit';
-import { rcp } from '@kit.RemoteCommunicationKit';
-import { util } from '@kit.ArkTS';
 import { Book } from '../model/Book';
 import { PreciseSearchEntry } from '../bookSource/PreciseSearchCoordinator';
 import { AppLog } from '../lib/AppLog';
+import { HttpClient, HttpTextResponse, longHttpTimeout } from '../net/HttpClient';
 
 /**
  * 上游「书单」导入/导出的条目格式，对应 ExportBookshelfUseCase.kt:20-79。
@@ -136,26 +135,15 @@ export class BookshelfListTransfer {
   /**
    * 按地址下载书单文本，对应上游 `import(str)` 的第一分支：
    * `okHttpClient.newCallResponseBody { url(text) }.decompressed().text()` 后再递归解析。
-   * 本地用 rcp 的 GET，超时与 DirectLinkUpload 同口径。
+   * 走全局客户端（批10 Q-1），超时沿用改造前该调用点的 15 s / 120 s。
    */
   static async fetchText(url: string): Promise<string> {
-    const session = rcp.createSession({ headers: { 'accept': '*/*' } });
-    try {
-      const response = await session.fetch(new rcp.Request(url, 'GET', undefined, undefined,
-        undefined, undefined, {
-          transfer: {
-            timeout: { connectMs: 15000, transferMs: 120000 }
-          }
-        }));
-      const body = response.body;
-      const text = body === undefined ? '' : new util.TextDecoder('utf-8').decodeToString(new Uint8Array(body));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw new Error(`下载书单失败，HTTP ${response.statusCode}`);
-      }
-      return text;
-    } finally {
-      session.close();
+    const response: HttpTextResponse = await HttpClient.fetchText(url, 'GET', { 'accept': '*/*' },
+      undefined, longHttpTimeout());
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(`下载书单失败，HTTP ${response.statusCode}`);
     }
+    return response.text;
   }
 
   /**

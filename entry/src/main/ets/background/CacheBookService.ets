@@ -18,7 +18,7 @@
  * 的 `DATA_TRANSFER = 1` 正是给这类任务用的。它要求持续更新（`:1124` 长时间不更新会被
  * `SYSTEM_CANCEL_DATA_TRANSFER_NOT_UPDATE` 取消），所以队列每推进一章都刷新一次通知。
  */
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { PlatformBackgroundTask } from '../platform/BackgroundTask';
 import { ChapterDownloadQueue, DownloadSnapshot } from '../bookSource/ChapterDownloadQueue';
 import { BackgroundTaskHost, NOTIFICATION_ID_CACHE_BOOK } from './BackgroundTaskHost';
 import { Book } from '../model/Book';
@@ -26,7 +26,7 @@ import { BookChapter } from '../model/Book';
 
 export class CacheBookService {
   private static readonly host: BackgroundTaskHost = new BackgroundTaskHost(
-    'CacheBookService', backgroundTaskManager.BackgroundMode.DATA_TRANSFER, NOTIFICATION_ID_CACHE_BOOK);
+    'CacheBookService', PlatformBackgroundTask.MODE_DATA_TRANSFER, NOTIFICATION_ID_CACHE_BOOK);
   /** 队列订阅的取消函数；服务运行期间持有，收尾时调它。 */
   private static unsubscribe: (() => void) | null = null;
   /** 当前正在缓存的书名，用于通知文案（上游 `CacheBook.book?.name`）。 */

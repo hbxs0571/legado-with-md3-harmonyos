@@ -23,23 +23,27 @@
  * ## 失败语义
  * 申请失败不抛异常：上游 `ForegroundServiceStartNotAllowedException` 也是捕获后继续
  * （`WebTileService.kt:69`）。调用方按「前台执行」继续，行为与改造前一致。
+ *
+ * ## 批10 S-3
+ * 平台调用（`backgroundTaskManager` / `wantAgent` / `notificationManager`）收进
+ * `platform/BackgroundTask.ets` 与 `platform/Notification.ets`，本文件不再 import 平台包；
+ * 长时任务类型的名字也从 `backgroundTaskManager.BackgroundMode.X` 换成
+ * `PlatformBackgroundTask.MODE_X`，服务文件因此也不必 import 平台包。
  */
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { wantAgent, Want } from '@kit.AbilityKit';
-import { notificationManager } from '@kit.NotificationKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { PlatformBackgroundMode, PlatformBackgroundTask } from '../platform/BackgroundTask';
+import { PlatformNotification, PlatformNotificationText } from '../platform/Notification';
 
 /** 一个长时任务承载实例。每个服务持有一个，key 是服务名。 */
 export class BackgroundTaskHost {
   private readonly name: string;
-  private readonly mode: backgroundTaskManager.BackgroundMode;
+  private readonly mode: PlatformBackgroundMode;
   private readonly notificationId: number;
   private runningContext: Context | null = null;
   private running: boolean = false;
   /** 申请失败后本次会话不再重试，避免每次操作都打一条失败日志（与 `ExportBackgroundTask` 同口径）。 */
   private unavailable: boolean = false;
 
-  constructor(name: string, mode: backgroundTaskManager.BackgroundMode, notificationId: number) {
+  constructor(name: string, mode: PlatformBackgroundMode, notificationId: number) {
     this.name = name;
     this.mode = mode;
     this.notificationId = notificationId;
@@ -67,22 +71,15 @@ export class BackgroundTaskHost {
     }
     this.runningContext = context;
     await this.publish(title, text);
-    try {
-      const want: Want = { bundleName: 'io.legado.harmony', abilityName: 'EntryAbility' };
-      const info: wantAgent.WantAgentInfo = {
-        wants: [want],
-        actionType: wantAgent.OperationType.START_ABILITY,
-        requestCode: 0
-      };
-      const agent = await wantAgent.getWantAgent(info);
-      await backgroundTaskManager.startBackgroundRunning(context, this.mode, agent);
+    const grant = await PlatformBackgroundTask.start(context, this.mode);
+    if (grant.granted) {
       this.running = true;
       console.info(`[${this.name}] 长时任务已开启 mode=${this.mode}`);
-    } catch (error) {
-      // 退化为前台执行：行为与改造前一致，只是切后台可能被挂起。
-      this.unavailable = true;
-      console.warn(`[${this.name}] 长时任务申请失败，退回前台执行: ${BackgroundTaskHost.errorText(error as BusinessError)}`);
+      return;
     }
+    // 退化为前台执行：行为与改造前一致，只是切后台可能被挂起。
+    this.unavailable = true;
+    console.warn(`[${this.name}] 长时任务申请失败，退回前台执行: ${grant.message}`);
   }
 
   /** 刷新通知文案（进度类服务每完成一项调一次，兼作 `DATA_TRANSFER` 的存活心跳）。 */
@@ -95,10 +92,9 @@ export class BackgroundTaskHost {
     await this.cancelNotification();
     const context = this.runningContext;
     if (this.running && context !== null) {
-      try {
-        await backgroundTaskManager.stopBackgroundRunning(context);
-      } catch (error) {
-        console.warn(`[${this.name}] 长时任务结束失败: ${BackgroundTaskHost.errorText(error as BusinessError)}`);
+      const message = await PlatformBackgroundTask.stop(context);
+      if (message.length > 0) {
+        console.warn(`[${this.name}] 长时任务结束失败: ${message}`);
       }
     }
     this.running = false;
@@ -106,31 +102,26 @@ export class BackgroundTaskHost {
   }
 
   private async publish(title: string, text: string): Promise<void> {
-    const request: notificationManager.NotificationRequest = {
+    const item: PlatformNotificationText = {
       id: this.notificationId,
-      content: {
-        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-        normal: { title: title, text: text }
-      }
+      title: title,
+      text: text,
+      // 长时任务通知要常驻，否则用户一划就走，系统会认为前台服务没有通知。
+      ongoing: true,
+      slotType: PlatformNotification.SLOT_SERVICE
     };
-    try {
-      await notificationManager.publish(request);
-    } catch (error) {
-      console.warn(`[${this.name}] 通知发布失败: ${BackgroundTaskHost.errorText(error as BusinessError)}`);
+    const message = await PlatformNotification.publish(item);
+    if (message.length > 0) {
+      console.warn(`[${this.name}] 通知发布失败: ${message}`);
     }
   }
 
   private async cancelNotification(): Promise<void> {
-    try {
-      await notificationManager.cancel(this.notificationId);
-    } catch (error) {
+    const message = await PlatformNotification.cancel(this.notificationId);
+    if (message.length > 0) {
       // 通知本来就不存在时也会抛，属于正常路径，只记 info。
-      console.info(`[${this.name}] 撤销通知: ${BackgroundTaskHost.errorText(error as BusinessError)}`);
+      console.info(`[${this.name}] 撤销通知: ${message}`);
     }
-  }
-
-  private static errorText(error: BusinessError): string {
-    return error.message ?? String(error);
   }
 }
 

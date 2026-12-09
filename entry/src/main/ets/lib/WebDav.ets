@@ -2,6 +2,7 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { util, xml } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { ensureTrailingSlash } from './WebDavConfig';
+import { defaultHttpTimeout, HttpClient } from '../net/HttpClient';
 
 /**
  * WebDAV 协议层（rcp / RemoteCommunicationKit）。
@@ -100,7 +101,7 @@ export class WebDav {
   }
 
   /**
-   * 会话懒建。createSession 带会话级默认头（since 4.1.0(11)）：
+   * 会话懒建。走全局客户端 `net/HttpClient`（批10 Q-1），带会话级默认头：
    * downloadToFile / uploadFromFile 没有 headers 参数，坚果云会因缺 Authorization
    * 返 401，会话级默认头能覆盖这两条路径；newRequest 里再显式带一次做双保险。
    */
@@ -108,17 +109,21 @@ export class WebDav {
     if (this.session !== undefined) {
       return this.session;
     }
-    const sessionHeaders: rcp.RequestHeaders = {
+    const sessionHeaders: Record<string, string> = {
       'authorization': this.authorization,
       'accept': '*/*'
     };
-    this.session = rcp.createSession({ headers: sessionHeaders });
+    this.session = HttpClient.createSession({
+      headers: sessionHeaders,
+      timeout: defaultHttpTimeout(),
+      name: 'webdav'
+    });
     return this.session;
   }
 
   close(): void {
     if (this.session !== undefined) {
-      this.session.close();
+      HttpClient.close(this.session);
       this.session = undefined;
     }
   }
@@ -142,13 +147,9 @@ export class WebDav {
         }
       }
     }
-    // 默认 60 秒对列举目录太长，显式收短连接超时。
-    const configuration: rcp.Configuration = {
-      transfer: {
-        timeout: { connectMs: 15000, transferMs: 60000 }
-      }
-    };
-    return new rcp.Request(url, method, merged, content, undefined, undefined, configuration);
+    // 默认 60 秒对列举目录太长，显式收短连接超时；配置由 HttpClient 统一产出（批10 Q-1）。
+    return new rcp.Request(url, method, merged, content, undefined, undefined,
+      HttpClient.requestConfiguration(defaultHttpTimeout()));
   }
 
   /** 非 2xx 统一抛 WebDavError，message 面向用户。 */
@@ -392,8 +393,7 @@ export class WebDav {
     } catch (error) {
       console.error(`[WebDav] 删除本地旧文件失败: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const destination: rcp.DownloadToFile = { kind: 'file', file: localPath };
-    const response = await session.downloadToFile(remoteUrl, destination);
+    const response = await HttpClient.downloadToFile(remoteUrl, localPath, session);
     this.checkResult(response, '下载文件');
   }
 

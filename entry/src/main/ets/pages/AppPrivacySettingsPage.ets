@@ -1,6 +1,6 @@
 import { DURATION_FADE, HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
 import curves from '@ohos.curves';
-import { notificationManager } from '@kit.NotificationKit';
+import { PlatformNotification } from '../platform/Notification';
 import { UiSection } from '../components/settings/UiSection';
 import { UiSwitch } from '../components/settings/UiSwitch';
 import { UiAction } from '../components/settings/UiAction';
@@ -124,10 +124,9 @@ export struct AppPrivacySettingsPage {
 
   /** 请求通知授权：必须由用户点按触发，这里正是 effect 里那次点按的后续。 */
   private async requestNotification(): Promise<void> {
-    try {
-      await notificationManager.requestEnableNotification();
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? error.message : '通知权限申请失败');
+    const message = await PlatformNotification.requestEnableInPage();
+    if (message.length > 0) {
+      this.onUnavailableAction(message);
     }
   }
 

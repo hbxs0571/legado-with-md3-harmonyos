@@ -61,6 +61,7 @@ import { ReadAloudSettingsGateway } from '../domain/gateway/ReadAloudSettingsGat
 import { OtherSettings } from '../domain/model/settings/OtherSettings';
 import { ReadAloudSettings } from '../domain/model/settings/ReadAloudSettings';
 import { AppLog } from '../lib/AppLog';
+import { AppFreezeMonitor } from '../lib/AppFreezeMonitor';
 import { appContainer } from '../di/AppContainer';
 
 /** 上游 `R.string.clear_webview_data_success` 的资源语义键（文案在页面侧映射）。 */
@@ -412,6 +413,9 @@ export class OtherConfigViewModel {
           value.recordLog = intent.boolValue;
           return value;
         });
+        // 上游靠 `recordLog` 的 Flow 订阅自动启停监控（`AppFreezeMonitor.kt:37-47`），
+        // 本地没有 Flow，写入后显式通知一次，免得用户要重启应用才生效。
+        AppFreezeMonitor.applySwitch(intent.boolValue);
         return;
       case 'RecordHeapDumpChanged':
         await this.updateOtherSetting((value: OtherSettings): OtherSettings => {

@@ -6,7 +6,11 @@
 // 注意：ArkUI 的 build 是同步的（BookCover.effectiveCoverUri 在渲染里同步取封面 URI），
 // 没法在那一行 await 网络查询，所以这里维持一个缓存的布尔值：
 // 启动时查一次 + 注册 netCapabilitiesChange 监听后续变化。
-import { connection } from '@kit.NetworkKit';
+//
+// 批10 S-3：平台调用（`connection.*`）收进 `platform/Network.ets`，本文件不再直接 import
+// `@kit.NetworkKit`。归一后的差别只有一处：平台层把「查询失败」显式标成 `known: false`，
+// 而原先靠 catch 吞异常，两者语义一致（查询失败 → 沿用旧值）。
+import { PlatformNetwork, PlatformNetSnapshot } from '../platform/Network';
 
 export class NetworkProbe {
   /**
@@ -15,7 +19,8 @@ export class NetworkProbe {
    */
   private static onWifi: boolean = true;
   private static started: boolean = false;
-  private static conn: connection.NetConnection | undefined = undefined;
+  /** 注销能力变化监听的函数，由 `platform/Network.ets` 的 `watchCapabilities` 返回。 */
+  private static unwatch: (() => void) | undefined = undefined;
   /**
    * 当前是否有可用网络。**未知时按「有网」处理**，理由同 `onWifi`：
    * 探测失败就说没网，会把该做的同步静默跳过，比多试一次更糟。
@@ -44,19 +49,18 @@ export class NetworkProbe {
 
   /** 同步查询一次当前默认网络，返回判断结果。查询失败保持上一次的值。 */
   static refresh(): boolean {
-    try {
-      const handle = connection.getDefaultNetSync();
-      if (handle === undefined || handle.netId === 0) {
-        NetworkProbe.onWifi = false;
-        NetworkProbe.setAvailable(false);
-        return NetworkProbe.onWifi;
-      }
-      const caps = connection.getNetCapabilitiesSync(handle);
-      NetworkProbe.onWifi = NetworkProbe.isWifiBearer(caps);
-      NetworkProbe.setAvailable(true);
-    } catch (e) {
-      // 无网络权限、查询异常时不做判断，沿用旧值。
+    const snapshot: PlatformNetSnapshot = PlatformNetwork.snapshot();
+    // known=false 表示平台查询失败（无权限 / 异常），沿用旧值，不做任何判断。
+    if (!snapshot.known) {
+      return NetworkProbe.onWifi;
     }
+    if (!snapshot.available) {
+      NetworkProbe.onWifi = false;
+      NetworkProbe.setAvailable(false);
+      return NetworkProbe.onWifi;
+    }
+    NetworkProbe.onWifi = snapshot.wifi;
+    NetworkProbe.setAvailable(true);
     return NetworkProbe.onWifi;
   }
 
@@ -80,27 +84,32 @@ export class NetworkProbe {
     NetworkProbe.started = true;
     NetworkProbe.refresh();
     try {
-      const conn = connection.createNetConnection();
-      conn.on('netCapabilitiesChange', () => {
+      const unwatch = PlatformNetwork.watchCapabilities(() => {
         NetworkProbe.refresh();
       });
-      // register 是 NetConnection 实例上的方法（@ohos.net.connection.d.ts:1586），
-      // 不是 connection 命名空间的静态方法。
-      conn.register((error: Error) => {
-        if (error !== undefined && error !== null) {
-          NetworkProbe.started = false;
-        }
-      });
-      NetworkProbe.conn = conn;
+      if (unwatch === null) {
+        // 平台不支持监听时退化成「只在启动时判断一次」，不影响封面本身能显示。
+        NetworkProbe.started = false;
+        return;
+      }
+      NetworkProbe.unwatch = unwatch;
     } catch (e) {
-      // 监听注册失败就退化成「只在启动时判断一次」，不影响封面本身能显示。
+      NetworkProbe.started = false;
     }
   }
 
-  /** 上游 isWifiConnect 只认 WiFi 承载（以太网/蜂窝都不算）。 */
-  private static isWifiBearer(caps: connection.NetCapabilities): boolean {
-    const bearers = caps.bearerTypes;
-    if (bearers === undefined || bearers === null) { return false; }
-    return bearers.includes(connection.NetBearType.BEARER_WIFI);
+  /** 摘掉监听（测试用）。 */
+  static stop(): void {
+    const unwatch = NetworkProbe.unwatch;
+    NetworkProbe.unwatch = undefined;
+    NetworkProbe.started = false;
+    if (unwatch === undefined) {
+      return;
+    }
+    try {
+      unwatch();
+    } catch (e) {
+      // 摘不到也不影响后续查询。
+    }
   }
 }

@@ -3,6 +3,7 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { util } from '@kit.ArkTS';
 import { AnalyzeRule } from '@legado/sourceengine';
 import { EpubWriter } from '../data/EpubWriter';
+import { HttpClient, longHttpTimeout } from '../net/HttpClient';
 
 /**
  * 直链上传（上游 help/DirectLinkUpload.kt，116 行）。
@@ -177,28 +178,28 @@ export class DirectLinkUpload {
       uploadContent = await DirectLinkUpload.zipContent(fileName, content);
     }
     const payload = DirectLinkUpload.buildPayload(request, uploadName, uploadContent, uploadType);
-    const session = rcp.createSession({
-      headers: DirectLinkUpload.requestHeaders(request)
+    // 上传头（accept + 规则里的自定义头）挂在会话级：`buildPayload` 可能是 MultipartForm，
+    // 请求级 headers 与 multipart 混用时 rcp 不保证不覆盖 Content-Type，走会话级默认头更稳。
+    const session = HttpClient.createSession({
+      headers: DirectLinkUpload.headerRecord(request),
+      name: 'directLinkUpload'
     });
     try {
-      const response = await session.fetch(new rcp.Request(request.url, request.method, undefined, payload, undefined, undefined, {
-        transfer: {
-          timeout: { connectMs: 15000, transferMs: 120000 }
-        }
-      }));
+      const response = await HttpClient.fetchRaw(session, request.url, request.method,
+        undefined, payload, longHttpTimeout());
       const body = DirectLinkUpload.responseText(response);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw new DirectLinkError(`上传失败，HTTP ${response.statusCode}${body.length > 0 ? `：${body}` : ''}`);
       }
       // 上游把响应体当 AnalyzeRule 的内容、响应 URL 当 baseUrl 去跑 downloadUrlRule。
-      const baseUrl = response.effectiveUrl !== undefined ? response.effectiveUrl.toString() : request.url;
+      const baseUrl = HttpClient.effectiveUrlOf(response, request.url);
       const downloadUrl = new AnalyzeRule(body, baseUrl).getString(rule.downloadUrlRule).trim();
       if (downloadUrl.length === 0) {
         throw new DirectLinkError(`上传失败,${body}`);
       }
       return downloadUrl;
     } finally {
-      session.close();
+      HttpClient.close(session);
     }
   }
 
@@ -284,10 +285,9 @@ export class DirectLinkUpload {
     }
   }
 
-  private static requestHeaders(request: DirectLinkRequest): rcp.RequestHeaders {
-    const headers: rcp.RequestHeaders = {
-      'accept': '*/*'
-    };
+  // 上传头：accept 通配打底，再叠加规则里声明的自定义头。
+  private static headerRecord(request: DirectLinkRequest): Record<string, string> {
+    const headers: Record<string, string> = { 'accept': '*/*' };
     for (const key of Object.keys(request.headers)) {
       headers[key] = request.headers[key];
     }

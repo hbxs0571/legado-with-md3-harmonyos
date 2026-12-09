@@ -54,7 +54,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import image from '@ohos.multimedia.image';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 // H3-4：网络封面要先下到 cacheDir 才能交给 image.createImageSource。
-import { rcp } from '@kit.RemoteCommunicationKit';
+import { HttpClient } from '../net/HttpClient';
 import { common, Want } from '@kit.AbilityKit';
 import {
   TopBarButton, TopBarBackButton, topBarButtonSize, topBarActionSpacing,
@@ -1532,16 +1532,11 @@ export struct BookInfoPage {
     try {
       if (source.startsWith('http://') || source.startsWith('https://')) {
         downloaded = `${context.cacheDir}/cover_${Date.now()}.img`;
-        const session = rcp.createSession({});
-        try {
-          const destination: rcp.DownloadToFile = { kind: 'file', file: downloaded };
-          const response = await session.downloadToFile(source, destination);
-          if (response.statusCode < 200 || response.statusCode >= 300) {
-            this.onUnavailableAction(`保存失败：下载封面出错（HTTP ${response.statusCode}）`);
-            return;
-          }
-        } finally {
-          session.close();
+        // 走全局客户端（批10 Q-1），不另建会话：封面的连接池与超时跟全站一致。
+        const response = await HttpClient.downloadToFile(source, downloaded);
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          this.onUnavailableAction(`保存失败：下载封面出错（HTTP ${response.statusCode}）`);
+          return;
         }
         localUri = downloaded;
       }
@@ -3022,11 +3017,9 @@ export struct BookInfoPage {
     } catch (error) {
       // 目录已存在时 mkdirSync 抛错，忽略。
     }
-    let session: rcp.Session | undefined = undefined;
     try {
-      session = rcp.createSession({});
-      const destination: rcp.DownloadToFile = { kind: 'file', file: target };
-      const response = await session.downloadToFile(file.url, destination);
+      // 走全局客户端（批10 Q-1）。
+      const response = await HttpClient.downloadToFile(file.url, target);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         this.onUnavailableAction(`下载失败：HTTP ${response.statusCode}`);
         return '';
@@ -3035,8 +3028,6 @@ export struct BookInfoPage {
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? `下载失败：${error.message}` : '下载失败');
       return '';
-    } finally {
-      if (session !== undefined) { session.close(); }
     }
   }
 

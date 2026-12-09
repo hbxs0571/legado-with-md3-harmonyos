@@ -15,6 +15,7 @@ import { BookSourceRuntimePersistenceImpl } from '../bookSource/BookSourceRuntim
 import { OnlineBookService } from '../bookSource/OnlineBookService';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
 import { CrashHandler } from '../lib/CrashHandler';
+import { AppFreezeMonitor } from '../lib/AppFreezeMonitor';
 import { AppVisibility } from '../lib/AppVisibility';
 import { appContainer } from '../di/AppContainer';
 import { setAppContext } from '../di/AppContext';
@@ -95,6 +96,10 @@ export default class EntryAbility extends UIAbility {
     // Thread.setDefaultUncaughtExceptionHandler）。装在这里是因为它必须在任何
     // 业务代码之前生效，且要早于首屏 —— 启动阶段的崩溃也要能留下日志。
     CrashHandler.install(this.context);
+    // 主线程卡顿/冻结与调度器积压监控（批10 R-3，对齐上游 help/AppFreezeMonitor.kt
+    // 与 help/DispatchersMonitor.kt）。必须紧跟在 CrashHandler.install 之后：冻结到卡死
+    // 要走 CrashHandler 的同一条记录与退出通道，装早了它找不到已注册的观察者。
+    AppFreezeMonitor.install();
     // 在线书内容提供器（P3-E）：缓存优先 + 书源网络兜底，供在线书打开阅读用。
     // 批2（:455）：同一个实例也装进下载队列 —— 队列判「这章缓存在不在」与阅读时读缓存
     // 必须是同一份路径规则，两个实例各建目录名只会互相看不见。

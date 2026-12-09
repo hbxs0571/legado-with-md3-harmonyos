@@ -1,60 +1,22 @@
 /**
- * rcp（RemoteCommunicationKit）上的 AI HTTP 调用底座。
+ * AI 的 HTTP 调用层，建在全局客户端 `net/HttpClient.ets` 之上（批10 Q-1/Q-2）。
  *
- * 上游用 OkHttp：`AiHttpClient.kt` 给 AI 请求单独做了一份 `readTimeout(0) + callTimeout(0)`
- * 的 client（生成过程可能几分钟不出下一个 token，任何超时都会把流掐断）。
- * 本地对应物是 rcp 的 `Configuration.transfer.timeout`：AI 请求把
- * `connectMs` 保留 15s（连不上要尽快报错），`transferMs` 设成 0 表示不限。
+ * 上游 `data/repository/ai/AiHttpClient.kt:12-19` 不是另起一个客户端，而是
+ * `okHttpClient.newBuilder().readTimeout(0).callTimeout(0).build()` —— 同一个 client
+ * 派生出来的变体，只改超时，连接池、拦截器链（UA、cookie、解压）全部继承。
+ * 本地照同一形态：会话用 `HttpClient.shared()`，只在请求级 configuration 上把超时改成
+ * 「连接 15 s / 传输不限」（`unlimitedHttpTimeout()`），不新建会话。
  *
- * 另外两件事必须显式处理：
+ * 三件事必须显式处理：
  * ① 响应体默认进内存（`ArrayBuffer`），要流式就传 `IncomingDataCallback` 当 `destination`；
  * ② rcp 不把非 2xx 当异常，`response.statusCode` 得自己判——上游 OkHttp 的
- *    `if (!response.isSuccessful) throw AiHttpException(...)` 在这里要自己写。
+ *    `if (!response.isSuccessful) throw AiHttpException(...)` 在这里要自己写；
+ * ③ 流式请求要挂 `destination`，走 `HttpClient.fetchStream` 而不是普通 fetch。
  */
 
-import { rcp } from '@kit.RemoteCommunicationKit';
-import { util } from '@kit.ArkTS';
 import { AiHttpException } from '../model/AiGeneration';
+import { HttpClient, HttpTextResponse, unlimitedHttpTimeout } from '../net/HttpClient';
 import { aiHttpErrorMessage } from './AiHandlerSupport';
-
-/** 上游 `AiHttpClient` 的 `connectTimeout`：连不上要尽快报错，不跟着 transfer 一起放开。 */
-const AI_CONNECT_TIMEOUT_MS: number = 15000;
-
-/** 上游 `readTimeout(0) + callTimeout(0)`：传输阶段不限时。 */
-const AI_TRANSFER_TIMEOUT_MS: number = 0;
-
-function aiConfiguration(): rcp.Configuration {
-  return {
-    transfer: {
-      timeout: {
-        connectMs: AI_CONNECT_TIMEOUT_MS,
-        transferMs: AI_TRANSFER_TIMEOUT_MS
-      }
-    }
-  };
-}
-
-/** 复用一个 session：rcp 的 session 持有连接池，每次请求新建会白白多握手。 */
-let sharedSession: rcp.Session | null = null;
-
-function aiSession(): rcp.Session {
-  if (sharedSession === null) {
-    sharedSession = rcp.createSession({});
-  }
-  return sharedSession;
-}
-
-function toRequestHeaders(headers: Record<string, string>): rcp.RequestHeaders {
-  const result: rcp.RequestHeaders = {};
-  const keys: string[] = Object.keys(headers);
-  for (let index = 0; index < keys.length; index++) {
-    const key = keys[index];
-    if (key !== undefined && key.length > 0) {
-      result[key] = headers[key];
-    }
-  }
-  return result;
-}
 
 /**
  * 发一个 JSON POST，返回状态码与响应文本。
@@ -62,12 +24,9 @@ function toRequestHeaders(headers: Record<string, string>): rcp.RequestHeaders {
  */
 export async function aiPostJson(url: string, headers: Record<string, string>,
   body: Record<string, Object>): Promise<AiHttpRawResponse> {
-  const request = new rcp.Request(url, 'POST', toRequestHeaders(headers), JSON.stringify(body),
-    undefined, undefined, aiConfiguration());
-  const response = await aiSession().fetch(request);
-  const text = response.body === undefined ? '' : new util.TextDecoder('utf-8')
-    .decodeToString(new Uint8Array(response.body));
-  return { statusCode: response.statusCode, text: text };
+  const response: HttpTextResponse = await HttpClient.fetchTextOn(HttpClient.shared(), url, 'POST',
+    headers, JSON.stringify(body), unlimitedHttpTimeout());
+  return { statusCode: response.statusCode, text: response.text };
 }
 
 /** 响应状态码非 2xx 时按上游口径抛错（错误文案带响应体摘要）。 */
@@ -94,29 +53,13 @@ export interface AiHttpRawResponse {
  */
 export async function aiPostSse(url: string, headers: Record<string, string>,
   body: Record<string, Object>, onChunk: (chunk: ArrayBuffer) => void): Promise<number> {
-  const request = new rcp.Request(url, 'POST', toRequestHeaders(headers), JSON.stringify(body),
-    undefined, undefined, aiConfiguration());
-  request.destination = (chunk: ArrayBuffer) => {
-    onChunk(chunk);
-  };
-  const response = await aiSession().fetch(request);
-  return response.statusCode;
+  return HttpClient.fetchStream(HttpClient.shared(), url, 'POST', headers, JSON.stringify(body),
+    onChunk, unlimitedHttpTimeout());
 }
 
 /** 发一个 GET，返回状态码与文本（拉模型列表用）。 */
 export async function aiGet(url: string, headers: Record<string, string>): Promise<AiHttpRawResponse> {
-  const request = new rcp.Request(url, 'GET', toRequestHeaders(headers), undefined,
-    undefined, undefined, aiConfiguration());
-  const response = await aiSession().fetch(request);
-  const text = response.body === undefined ? '' : new util.TextDecoder('utf-8')
-    .decodeToString(new Uint8Array(response.body));
-  return { statusCode: response.statusCode, text: text };
-}
-
-/** 关闭共享 session（应用退出或账号切换时调用）。 */
-export function aiCloseSharedSession(): void {
-  if (sharedSession !== null) {
-    sharedSession.close();
-    sharedSession = null;
-  }
+  const response: HttpTextResponse = await HttpClient.fetchTextOn(HttpClient.shared(), url, 'GET',
+    headers, undefined, unlimitedHttpTimeout());
+  return { statusCode: response.statusCode, text: response.text };
 }

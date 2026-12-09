@@ -339,11 +339,16 @@ export class CrashLogRepository {
     lines.push(`MODEL=${this.deviceModel()}`);
     lines.push(`SDK_INT=${this.sdkInt()}`);
     lines.push(`timestamp=${Date.now()}`);
+    // 上游 `saveCrashInfo2File` 用 `ex.printStackTrace(printWriter)`，首行就是
+    // `java.lang.Error: <message>`，后面才是调用栈。ArkTS 的 `Error.stack` 只有栈、
+    // 不含消息，直接拿它当正文会让日志看不出发生了什么（例如冻结记录只剩一串
+    // `at recordFreeze ...`，时长与判定档位全丢），所以这里补一行首行。
     let body = '';
+    const head = `${error.name}: ${error.message}`;
     if (error.stack !== undefined && error.stack.length > 0) {
-      body = error.stack;
+      body = `${head}\n${error.stack}`;
     } else {
-      body = `${error.name}: ${error.message}`;
+      body = head;
     }
     // 上游把 cause 链逐层 printStackTrace；ArkTS 的 Error 没有标准 cause，
     // 只有 `Error` 自带的 stack 已包含完整调用栈，这里补一行消息避免空正文。

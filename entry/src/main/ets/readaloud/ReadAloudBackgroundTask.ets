@@ -1,8 +1,8 @@
 import { avSession } from '@kit.AVSessionKit';
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { wantAgent, Want, common } from '@kit.AbilityKit';
-import { notificationManager } from '@kit.NotificationKit';
+import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { PlatformBackgroundTask, PlatformBackgroundStart } from '../platform/BackgroundTask';
+import { PlatformNotification, PlatformNotificationText } from '../platform/Notification';
 import { ReadAloudState } from './SystemTtsPlayer';
 import { EventBus } from '../help/event/EventBusChannel';
 import { ALOUD_STATE } from '../constant/EventBus';
@@ -73,10 +73,9 @@ export class ReadAloudBackgroundTask {
   static async end(): Promise<void> {
     const context = ReadAloudBackgroundTask.runningContext;
     if (ReadAloudBackgroundTask.bgRunning && context !== null) {
-      try {
-        await backgroundTaskManager.stopBackgroundRunning(context);
-      } catch (error) {
-        console.warn(`[ReadAloud] 长时任务结束失败: ${ReadAloudBackgroundTask.errorText(error as BusinessError)}`);
+      const message = await PlatformBackgroundTask.stop(context);
+      if (message.length > 0) {
+        console.warn(`[ReadAloud] 长时任务结束失败: ${message}`);
       }
       ReadAloudBackgroundTask.bgRunning = false;
     }
@@ -128,28 +127,21 @@ export class ReadAloudBackgroundTask {
    * 三个动作 = 上一章/暂停/下一章。这里按同一语义发一条常驻通知，`id` 固定以便更新。
    */
   private static async publishNotification(title: string, chapter: string): Promise<void> {
-    try {
-      const request: notificationManager.NotificationRequest = {
-        id: NOTIFICATION_ID,
-        notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
-        content: {
-          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-          normal: {
-            title: title,
-            text: chapter
-          }
-        },
-        // 常驻、不可划走（上游 setOngoing(true)）
-        isOngoing: true,
-        // 只响一次（上游 setOnlyAlertOnce(true)）
-        isUnremovable: false,
-        tapDismissed: false
-      };
-      await notificationManager.publish(request);
-      ReadAloudBackgroundTask.notificationPublished = true;
-    } catch (error) {
-      console.warn(`[ReadAloud] 常驻通知发布失败: ${ReadAloudBackgroundTask.errorText(error as BusinessError)}`);
+    const item: PlatformNotificationText = {
+      id: NOTIFICATION_ID,
+      title: title,
+      text: chapter,
+      // 常驻、不可划走（上游 setOngoing(true)）
+      ongoing: true,
+      // 只响一次（上游 setOnlyAlertOnce(true)）—— 朗读通知用社交通信槽位，与后台任务通知分开。
+      slotType: PlatformNotification.SLOT_SOCIAL
+    };
+    const message = await PlatformNotification.publish(item);
+    if (message.length > 0) {
+      console.warn(`[ReadAloud] 常驻通知发布失败: ${message}`);
+      return;
     }
+    ReadAloudBackgroundTask.notificationPublished = true;
   }
 
   /** 撤销朗读常驻通知（与 [publishNotification] 成对）。 */
@@ -157,10 +149,9 @@ export class ReadAloudBackgroundTask {
     if (!ReadAloudBackgroundTask.notificationPublished) {
       return;
     }
-    try {
-      await notificationManager.cancel(NOTIFICATION_ID);
-    } catch (error) {
-      console.warn(`[ReadAloud] 常驻通知撤销失败: ${ReadAloudBackgroundTask.errorText(error as BusinessError)}`);
+    const message = await PlatformNotification.cancel(NOTIFICATION_ID);
+    if (message.length > 0) {
+      console.warn(`[ReadAloud] 常驻通知撤销失败: ${message}`);
     }
     ReadAloudBackgroundTask.notificationPublished = false;
   }
@@ -211,14 +202,16 @@ export class ReadAloudBackgroundTask {
    */
   private static async ensureNotificationPermission(context: Context): Promise<void> {
     try {
-      const enabled: boolean = await notificationManager.isNotificationEnabled();
+      const enabled: boolean = await PlatformNotification.isEnabled();
       if (enabled) {
         return;
       }
       // requestEnableNotification 要求 UIAbilityContext（要挂对话框）。
       const uiContext = context as common.UIAbilityContext;
-      await notificationManager.requestEnableNotification(uiContext);
-
+      const message = await PlatformNotification.requestEnable(uiContext);
+      if (message.length > 0) {
+        console.warn(`[ReadAloud] 通知授权请求失败: ${message}`);
+      }
     } catch (error) {
       const be = error as BusinessError;
       console.warn(`[ReadAloud] 通知授权请求失败: ${ReadAloudBackgroundTask.errorText(be)}`);
@@ -271,27 +264,23 @@ export class ReadAloudBackgroundTask {
     if (ReadAloudBackgroundTask.bgRunning) {
       return;
     }
-    const want: Want = {
-      bundleName: 'io.legado.harmony',
-      abilityName: 'EntryAbility'
-    };
-    const info: wantAgent.WantAgentInfo = {
-      wants: [want],
-      actionType: wantAgent.OperationType.START_ABILITY,
-      requestCode: 0
-    };
-    const agent = await wantAgent.getWantAgent(info);
+    const started: PlatformBackgroundStart =
+      await PlatformBackgroundTask.startWithAgent(context, PlatformBackgroundTask.MODE_AUDIO_PLAYBACK);
     // 让媒体中心控制条点进来回到应用（AVSession 自己的 launch ability）。
+    // 与长时任务共用同一个 agent：重造一个只是多一次 IPC，系统按 want 内容去重后行为一样。
     const session = ReadAloudBackgroundTask.session;
-    if (session !== null) {
+    const agent = started.agent;
+    if (session !== null && agent !== undefined) {
       try {
         await session.setLaunchAbility(agent);
       } catch (error) {
         console.warn(`[ReadAloud] setLaunchAbility 失败: ${ReadAloudBackgroundTask.errorText(error as BusinessError)}`);
       }
     }
-    await backgroundTaskManager.startBackgroundRunning(
-      context, backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, agent);
+    if (!started.granted) {
+      // 申请失败按原逻辑抛出，由 begin() 的 catch 记一条 warn 并继续朗读（前台执行）。
+      throw new Error(started.message);
+    }
     ReadAloudBackgroundTask.bgRunning = true;
     console.info('[ReadAloud] 长时任务 AUDIO_PLAYBACK 已开启');
   }

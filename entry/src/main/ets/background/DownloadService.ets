@@ -29,7 +29,7 @@
  */
 import { request } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { PlatformBackgroundTask } from '../platform/BackgroundTask';
 import { fileIo } from '@kit.CoreFileKit';
 import { BackgroundTaskHost, NOTIFICATION_ID_DOWNLOAD } from './BackgroundTaskHost';
 
@@ -51,7 +51,7 @@ export interface DownloadInfo {
 
 export class DownloadService {
   private static readonly host: BackgroundTaskHost = new BackgroundTaskHost(
-    'DownloadService', backgroundTaskManager.BackgroundMode.DATA_TRANSFER, NOTIFICATION_ID_DOWNLOAD);
+    'DownloadService', PlatformBackgroundTask.MODE_DATA_TRANSFER, NOTIFICATION_ID_DOWNLOAD);
   /** 键是 `url`（上游用 downloadId，但本地 `request` 的 id 重启会变，url 更稳）。 */
   private static downloads: Map<string, DownloadInfo> = new Map<string, DownloadInfo>();
   /** 存活的任务句柄，用于取消。 */

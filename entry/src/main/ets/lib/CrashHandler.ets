@@ -1,8 +1,5 @@
-import { errorManager } from '@kit.AbilityKit';
-import { process } from '@kit.ArkTS';
 import { AppLog } from './AppLog';
-import { CrashLogRepository } from '../data/CrashLogRepository';
-import { OtherSettingsRepository } from '../data/OtherSettingsRepository';
+import { PlatformCrash } from '../platform/Crash';
 import { appContainer } from '../di/AppContainer';
 
 /**
@@ -18,6 +15,8 @@ import { appContainer } from '../di/AppContainer';
  * 因此这里全部走同步路径：`CrashLogRepository.saveCrashInfoSync` 写日志、按开关抓堆转储、
  * 最后 `process.ProcessManager.exit(10)`（对齐上游 `Process.killProcess` + `exitProcess(10)`）。
  * 中间任何一步都不 await，否则退出可能赶在写盘之前。
+ *
+ * 平台调用（`errorManager` / `process`）一律经 `platform/Crash.ets`，本文件不直接 import 平台模块。
  */
 export class CrashHandler {
   /** 退出码，对齐上游 `CrashHandler.kt:63 exitProcess(10)`。 */
@@ -26,6 +25,8 @@ export class CrashHandler {
   private static handling: boolean = false;
   /** 已注册的观察者，供 `off` 使用。 */
   private static observer: ((reason: Error) => void) | undefined = undefined;
+  /** 安装时拿到的 Context，冻结/卡死上报写崩溃日志时要复用。 */
+  private static context: Context | undefined = undefined;
 
   /**
    * 装全局异常观察者。在 `EntryAbility.onCreate` 里调一次即可。
@@ -35,6 +36,7 @@ export class CrashHandler {
    * 框架自身的已知噪声，HarmonyOS 侧没有对应异常类型，所以这里不做吸收。
    */
   static install(context: Context): void {
+    CrashHandler.context = context;
     if (CrashHandler.observer !== undefined) {
       return;
     }
@@ -42,7 +44,7 @@ export class CrashHandler {
       CrashHandler.handle(context, reason);
     };
     try {
-      errorManager.on('globalErrorOccurred', observer);
+      PlatformCrash.install(observer);
       CrashHandler.observer = observer;
     } catch (error) {
       // 低版本设备没有这个事件：退化成不落盘，但绝不能让启动流程失败。
@@ -57,11 +59,50 @@ export class CrashHandler {
       return;
     }
     try {
-      errorManager.off('globalErrorOccurred', observer);
+      PlatformCrash.uninstall(observer);
     } catch (error) {
       // 摘不到也不影响后续，进程本来就要退出。
     }
     CrashHandler.observer = undefined;
+  }
+
+  /**
+   * 记一条冻结记录：写崩溃日志，**不退出**。
+   *
+   * 任务书 R-2 要求「冻结/卡顿也走同一退出通道」——「同一通道」指的是同一套记录通道
+   * （`CrashLogRepository` 落盘 + `AppLog`），退出与否要看严重程度：上游 `AppFreezeMonitor.kt`
+   * 发现冻结只记一条日志（`:57`），不杀进程；本地同样只落盘不退出，否则用户正在编辑的内容会丢。
+   * 真正卡死（主线程连续多个采样周期不转）由 `reportFreeze` 走退出。
+   */
+  static recordFreeze(what: string, extraMs: number): void {
+    const context = CrashHandler.context;
+    if (context === undefined) {
+      return;
+    }
+    try {
+      appContainer().crashLog.saveCrashInfoSync(context, new Error(`${what}，时长：${extraMs} 毫秒`));
+    } catch (error) {
+      // 落盘失败时 AppLog 那条记录仍在，不影响用户看到现象。
+    }
+  }
+
+  /**
+   * 记一条卡死记录并退出进程：这是 R-2 里「走同一退出通道」的落点。
+   *
+   * 与 `handle` 共用 `handling` 防重入与 `EXIT_CODE`，区别只在触发源不是未捕获异常。
+   */
+  static reportFreeze(what: string, extraMs: number): void {
+    if (CrashHandler.handling) {
+      return;
+    }
+    CrashHandler.handling = true;
+    try {
+      CrashHandler.recordFreeze(what, extraMs);
+    } catch (error) {
+      // 同上，落盘失败不阻塞退出。
+    } finally {
+      CrashHandler.exitProcess();
+    }
   }
 
   /**
@@ -126,7 +167,7 @@ export class CrashHandler {
   private static exitProcess(): void {
     try {
       // `exit` 是 `ProcessManager` 的实例方法（`@ohos.process.d.ts:39`/`:113`），不是静态方法。
-      new process.ProcessManager().exit(CrashHandler.EXIT_CODE);
+      PlatformCrash.exitProcess(CrashHandler.EXIT_CODE);
     } catch (error) {
       // exit 本身不可用时没有别的兜底手段，只能让它继续往下走。
     }

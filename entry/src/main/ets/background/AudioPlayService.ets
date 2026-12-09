@@ -64,7 +64,7 @@ import { EventBus } from '../help/event/EventBusChannel';
 import {
   AUDIO_BUFFER_PROGRESS, AUDIO_DS, AUDIO_PROGRESS, AUDIO_SIZE, AUDIO_SPEED, AUDIO_STATE
 } from '../constant/EventBus';
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { PlatformBackgroundTask } from '../platform/BackgroundTask';
 
 /**
  * 长时任务与通知的承载。
@@ -157,7 +157,7 @@ export class AudioPlayService {
     AudioPlay.registerService();
     if (AudioPlayService.host === undefined) {
       AudioPlayService.host = new BackgroundTaskHost(HOST_NAME,
-        backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, NOTIFICATION_ID_AUDIO_PLAY);
+        PlatformBackgroundTask.MODE_AUDIO_PLAYBACK, NOTIFICATION_ID_AUDIO_PLAY);
     }
     await AudioPlayService.host.begin(context, '有声书播放', '准备中');
     await AudioPlayService.ensurePlayer();

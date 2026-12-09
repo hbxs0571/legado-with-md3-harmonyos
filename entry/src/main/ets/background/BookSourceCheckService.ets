@@ -19,13 +19,13 @@
  * 短时任务延长用且对普通应用基本申请不到；`DATA_TRANSFER = 1` 是本地已在
  * `ExportBackgroundTask` 验证可用的模式。
  */
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { PlatformBackgroundTask } from '../platform/BackgroundTask';
 import { BookSourceCheckCoordinator, BookSourceCheckOptions, BookSourceCheckState } from '../bookSource/BookSourceCheckCoordinator';
 import { BackgroundTaskHost, NOTIFICATION_ID_BOOK_SOURCE_CHECK } from './BackgroundTaskHost';
 
 export class BookSourceCheckService {
   private static readonly host: BackgroundTaskHost = new BackgroundTaskHost(
-    'BookSourceCheckService', backgroundTaskManager.BackgroundMode.DATA_TRANSFER,
+    'BookSourceCheckService', PlatformBackgroundTask.MODE_DATA_TRANSFER,
     NOTIFICATION_ID_BOOK_SOURCE_CHECK);
   /** 通知监听器；与 `BookSourceCheckCoordinator.subscribe` 成对出现。 */
   private static listener: ((state: BookSourceCheckState) => void) | null = null;
