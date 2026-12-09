@@ -1184,14 +1184,22 @@ export struct BookInfoPage {
 
   /**
    * 打开移出书架面板（:337）。关掉「删除前先确认」时直接移出，不弹面板（:291）。
-   * 勾选框每次打开都从未勾选起步（:339）。
+   *
+   * 两条路径的「是否删应用内副本」都取全局 `LocalConfig.deleteBookOriginal`：
+   * - 不弹面板：上游 `BookInfoViewModel.kt:1420-1424 onShelfClick` 的 else 分支写的是
+   *   `deleteBook(LocalConfig.deleteBookOriginal)`，本地原先硬编码 `true`，会无视用户上次的选择；
+   * - 弹面板：勾选框初值来自 `state.deleteOriginal`（`BookInfoViewModel.kt:1829
+   *   deleteOriginal = LocalConfig.deleteBookOriginal`），再进 `ShelfDeleteSheet.kt:60
+   *   rememberSaveable { mutableStateOf(initialDeleteOriginal) }`。本地原先硬编码 `false`，
+   *   导致「上次勾了删副本，这次又默认不勾」。
    */
   private requestRemoveFromShelf(): void {
+    const deleteOriginal: boolean = appContainer().otherSettings.get().deleteBookOriginal;
     if (!this.deleteAlertEnabled) {
-      this.onRemoveFromShelf(true);
+      this.onRemoveFromShelf(deleteOriginal);
       return;
     }
-    this.deleteSourceChecked = false;
+    this.deleteSourceChecked = deleteOriginal;
     this.deleteSheetVisible = true;
   }
 

@@ -13028,6 +13028,18 @@ private canWriteInto(dir: string): boolean {
     }
     this.books = remainingBooks;
     this.route = this.bookInfoReturnRoute;
+    // 上游 `BookInfoViewModel.kt:1492` 在 deleteBook 开头无条件写回
+    // `LocalConfig.deleteBookOriginal = deleteOriginal`：这次勾没勾「同时删除应用内副本」
+    // 会成为下次打开删除面板时的初值（`BookInfoViewModel.kt:1829`）。本地同一份全局设置在
+    // `OtherSettingsRepository`，键名照抄 `deleteBookOriginal`。
+    // 写失败不阻断移出：书已经从书架消失，设置只是偏好。
+    try {
+      const settings = appContainer().otherSettings.get();
+      settings.deleteBookOriginal = deleteSource;
+      await appContainer().otherSettings.save(context, settings);
+    } catch (_) {
+      // 偏好写盘失败不影响本次移出结果，静默降级（下次仍按旧值给初值）。
+    }
     // deleteSource 未勾选时保留应用内副本（批 7 的 `:339`）；原始文件两种情况都不动。
     if (deleteSource && book.contentPath !== undefined) {
       try {
