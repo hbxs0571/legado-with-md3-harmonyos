@@ -30,9 +30,9 @@ import { BookSourceRepository } from '../data/BookSourceRepository';
 import { MergedBook } from '../bookSource/SearchResultMerger';
 import {
   BookSourceManagePage, ReplaceRulesPage, ReplaceRuleEditPage, TxtTocRulesPage, DictionaryRulesPage,
-  DictionaryRuleEditPage, HighlightTagRulesPage,
+  HighlightTagRulesPage,
   AllBookmarksPage, ReadRecordsPage, CacheManagementPage,
-  AboutAppPage, AiChatPage, AppSettingsHomePage, BookmarkBookSummary, BookmarkEntrySummary, RuleListEntry
+  AboutAppPage, AiChatPage, AppSettingsHomePage, BookmarkBookSummary, BookmarkEntrySummary
 } from './ProfileSubPages';
 import { ReadRecordOverviewPage } from './ReadRecordOverviewPage';
 import { ReaderSearchPage } from './ReaderSearchPage';
@@ -392,8 +392,6 @@ import { ReplaceRuleImporter } from '../data/ReplaceRuleImporter';
 import { HttpTtsImporter } from '../data/HttpTtsImporter';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { DictRule } from '../model/DictRule';
-import { DictRuleRepository } from '../data/DictRuleRepository';
 import { KeyboardAssistRepository } from '../data/KeyboardAssistRepository';
 import { BookContentProcessRepository } from '../data/BookContentProcessRepository';
 import { ReplaceRule } from '../model/ReplaceRule';
@@ -659,8 +657,6 @@ struct Index {
   @State bookmarkSortDescending: boolean = false;
   @State replaceRules: ReplaceRule[] = [];
   /** TXT 目录规则列表，与仓储缓存同步。 */
-  /** 字典规则列表，字典规则页与划词「字典」查词共用同一份快照。 */
-  @State dictRules: DictRule[] = [];
   /** 高亮标签规则，启动时 load 一次；详情页按 @Prop 拿快照自己算匹配（:299）。 */
   @State highlightTagRules: HighlightTagRule[] = [];
   /** 移出书架是否二次确认（:291），跟 BookInfoSettingsRepository 同步。 */
@@ -1863,7 +1859,6 @@ struct Index {
     this.restoreReaderMoreActions(context);
     this.restoreReplaceRules(context);
     this.restoreTxtTocRules(context);
-    this.restoreDictRules(context);
     // 批8 C 组（:922）：首次打开且 keyboardAssists 表为空时灌 32 条默认快捷符号。
     // 不 await——它内部自己开事务，与首帧书架渲染无关；对齐上游 AppDatabase 建库回调灌库。
     appContainer().keyboardAssist.ensureDefaults(context);
@@ -2346,166 +2341,6 @@ struct Index {
   private async restoreTxtTocRules(context: Context): Promise<void> {
     await appContainer().txtTocRule.load(context);
   }
-
-  /** 载入字典规则；划词「字典」查词读的也是这份仓储，配好规则后即可查出内容。 */
-  private async restoreDictRules(context: Context): Promise<void> {
-    this.dictRules = await appContainer().dictRule.load(context);
-  }
-
-  /**
-   * 保存一条字典规则。对齐上游 `DictRuleViewModel.SaveRule` 三分支：
-   * 新建 → insert；改名 → 先删旧名再写新名（主键是 name）；否则覆盖。
-   */
-  private async saveDictRule(rule: DictRule, isNew: boolean, originalName: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      if (isNew) {
-        this.dictRules = await appContainer().dictRule.upsert(context, rule);
-      } else if (originalName.length > 0 && originalName !== rule.name) {
-        this.dictRules = await appContainer().dictRule.replacePrimaryKey(context, originalName, rule);
-      } else {
-        this.dictRules = await appContainer().dictRule.upsert(context, rule);
-      }
-      this.showUnavailableAction('规则已保存');
-    } catch (_) {
-      this.showUnavailableAction('保存字典规则失败');
-    }
-  }
-
-  /** 批量删除字典规则（列表页的确认面板已在 UI 侧收敛过范围）。 */
-  private async removeDictRuleBatch(names: string[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      this.dictRules = await appContainer().dictRule.deleteByIds(context, names);
-      this.showUnavailableAction('已删除');
-    } catch (_) {
-      this.showUnavailableAction('删除字典规则失败');
-    }
-  }
-
-  /** 启用/停用一条字典规则；`getEnabled()` 只取 enabled 的规则参与查词。 */
-  private async setDictRuleEnabled(name: string, enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      this.dictRules = await appContainer().dictRule.setEnabledByIds(context, [name], enabled);
-    } catch (_) {
-      this.showUnavailableAction('切换字典规则状态失败');
-    }
-  }
-
-  /** 批量启用/停用。 */
-  private async setDictRuleEnabledBatch(names: string[], enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      this.dictRules = await appContainer().dictRule.setEnabledByIds(context, names, enabled);
-    } catch (_) {
-      this.showUnavailableAction('批量切换字典规则状态失败');
-    }
-  }
-
-  /**
-   * 上移/下移一条字典规则。仓储按传入顺序重排 sortNumber（上游 `moveOrder`），
-   * 所以这里只交换数组里的位置再交给 moveOrder。
-   */
-  private async moveDictRule(name: string, direction: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const list = this.dictRules.slice();
-    const index = list.findIndex((rule: DictRule) => rule.name === name);
-    const next = index + direction;
-    if (index < 0 || next < 0 || next >= list.length) {
-      return;
-    }
-    const item = list[index];
-    list[index] = list[next];
-    list[next] = item;
-    try {
-      this.dictRules = await appContainer().dictRule.moveOrder(context, list);
-    } catch (_) {
-      this.showUnavailableAction('调整字典规则顺序失败');
-    }
-  }
-
-  /** 移到顶部/底部。 */
-  private async moveDictRuleToEdge(name: string, toTop: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const list = this.dictRules.slice();
-    const index = list.findIndex((rule: DictRule) => rule.name === name);
-    if (index < 0) {
-      return;
-    }
-    const item = list[index];
-    list.splice(index, 1);
-    if (toTop) {
-      list.unshift(item);
-    } else {
-      list.push(item);
-    }
-    try {
-      this.dictRules = await appContainer().dictRule.moveOrder(context, list);
-    } catch (_) {
-      this.showUnavailableAction('调整字典规则顺序失败');
-    }
-  }
-
-  /** 批量导入：同名覆盖、新名追加，导入后按导入顺序排在末尾。 */
-  private async importDictRules(rules: DictRule[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined || rules.length === 0) {
-      return;
-    }
-    try {
-      let next = this.dictRules.slice();
-      for (const rule of rules) {
-        const index = next.findIndex((item: DictRule) => item.name === rule.name);
-        if (index >= 0) {
-          next[index] = rule;
-        } else {
-          next.push(rule);
-        }
-      }
-      this.dictRules = await appContainer().dictRule.save(context, next);
-      this.showUnavailableAction(`已导入 ${rules.length} 条字典规则`);
-    } catch (_) {
-      this.showUnavailableAction('导入字典规则失败');
-    }
-  }
-
-  /** 导出选中的字典规则到用户选择的位置。 */
-  private async exportDictRules(rules: DictRule[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (rules.length === 0) {
-      this.showUnavailableAction('没有可导出的字典规则');
-      return;
-    }
-    try {
-      const saved = await appContainer().dictRule.saveExportFile(context, JSON.stringify(rules, null, 2));
-      this.showUnavailableAction(saved ? '导出成功' : '已取消导出');
-    } catch (_) {
-      this.showUnavailableAction('导出字典规则失败');
-    }
-  }
-
 
   private async restoreBookContentProcesses(context: Context): Promise<void> {
     await appContainer().bookContentProcess.load(context);
@@ -16887,8 +16722,6 @@ private canWriteInto(dir: string): boolean {
         } else {
           this.profileSubpage = ProfileRoute.REPLACE_RULES;
         }
-      } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULE_EDIT) {
-        this.profileSubpage = ProfileRoute.DICTIONARY_RULES;
       } else if (this.profileSubpage === ProfileRoute.APP_SETTINGS) {
         this.route = this.profileDetailReturnRoute;
       } else if (this.profileSubpage === ProfileRoute.ALOUD_ENGINE) {
@@ -17984,25 +17817,6 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULES) {
           DictionaryRulesPage({
             onBack: () => this.route = this.profileDetailReturnRoute,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message),
-            rules: this.dictRules.map((rule: DictRule): RuleListEntry => ({
-              id: rule.name, title: rule.name, detail: rule.urlRule, enabled: rule.enabled
-            })),
-            sourceRules: this.dictRules,
-            onSaveRule: (rule: DictRule, isNew: boolean, originalName: string) =>
-              this.saveDictRule(rule, isNew, originalName),
-            onRemoveBatch: (names: string[]) => this.removeDictRuleBatch(names),
-            onToggleRule: (name: string, enabled: boolean) => this.setDictRuleEnabled(name, enabled),
-            onMoveRule: (name: string, direction: number) => this.moveDictRule(name, direction),
-            onMoveRuleToEdge: (name: string, toTop: boolean) => this.moveDictRuleToEdge(name, toTop),
-            onSetEnabledBatch: (names: string[], enabled: boolean) => this.setDictRuleEnabledBatch(names, enabled),
-            onImportRules: (rules: DictRule[]) => this.importDictRules(rules),
-            onExportRules: (rules: DictRule[]) => this.exportDictRules(rules)
-          })
-        .transition(this.routeTransition())
-        } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULE_EDIT) {
-          DictionaryRuleEditPage({
-            onBack: () => this.profileSubpage = ProfileRoute.DICTIONARY_RULES,
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)
           })
         .transition(this.routeTransition())

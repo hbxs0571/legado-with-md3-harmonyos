@@ -11,7 +11,6 @@ import { ImportTextSource } from '../data/ImportTextSource';
 import { BookSourceImporter } from '../data/BookSourceImporter';
 import { BookSourceImportKeep } from '../data/BookSourceRepository';
 import { DictRule } from '../model/DictRule';
-import { DictRuleRepository } from '../data/DictRuleRepository';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { ReadRecordHeatmap } from '../components/ReadRecordHeatmap';
 import { BookCover } from '../components/BookCover';
@@ -134,6 +133,38 @@ import {
   highlightTagRuleIntentUploadSelection
 } from '../domain/contract/HighlightTagRuleContract';
 import { HighlightTagRuleViewModel } from '../viewmodel/HighlightTagRuleViewModel';
+import {
+  DictRuleEffect,
+  DictRuleIntent,
+  DictRuleItemUi,
+  DictRuleUiState,
+  dictRuleIntentCancelImport,
+  dictRuleIntentClearSelection,
+  dictRuleIntentCopyRule,
+  dictRuleIntentDeleteRule,
+  dictRuleIntentDeleteSelection,
+  dictRuleIntentDisableSelection,
+  dictRuleIntentEnableSelection,
+  dictRuleIntentExportSelection,
+  dictRuleIntentImportSource,
+  dictRuleIntentInvertSelection,
+  dictRuleIntentMoveItem,
+  dictRuleIntentSaveImportedRules,
+  dictRuleIntentSaveRule,
+  dictRuleIntentSaveSortOrder,
+  dictRuleIntentSelectAll,
+  dictRuleIntentSetRuleEnabled,
+  dictRuleIntentSetSearchMode,
+  dictRuleIntentSetSelection,
+  dictRuleIntentToggleImportAll,
+  dictRuleIntentToggleImportSelection,
+  dictRuleIntentToggleSelection,
+  dictRuleIntentUpdateImportItem,
+  dictRuleIntentUpdateSearchQuery,
+  dictRuleIntentUploadSelection,
+  emptyDictRuleUiState
+} from '../domain/contract/DictRuleContract';
+import { DictRuleViewModel } from '../viewmodel/DictRuleViewModel';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { SourceCheckSheet, SourceCheckOptions } from '../components/booksource/SourceCheckSheet';
 import { SourceCheckRunSheet } from '../components/booksource/SourceCheckRunSheet';
@@ -3382,130 +3413,6 @@ export interface RuleListEntry {
 }
 
 @Component
-struct RuleListBody {
-  @State rowMenuVisible: boolean = false;
-  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
-  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
-  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
-  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
-  @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
-  @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
-  @StorageProp('themeAppBackground') themeAppBackground: string = '';
-  @StorageProp('themePureBlack') themePureBlack: boolean = false;
-  @Prop rules: RuleListEntry[] = [];
-  @Prop query: string = '';
-  @Prop selectedIds: string[] = [];
-  @Prop selectionMode: boolean = false;
-  @Prop sortMode: boolean = false;
-  @Prop emptyMessage: string = '暂无规则';
-  onOpen: (id: string) => void = (_id: string) => {};
-  onToggle: (id: string) => void = (_id: string) => {};
-  onLongSelect: (id: string) => void = (_id: string) => {};
-  onMove: (id: string, direction: number) => void = (_id: string, _direction: number) => {};
-  /** 条目右侧开关；不传时按不可用处理，避免点了没反应。 */
-  onEnabledChange: (id: string, enabled: boolean) => void = (_id: string, _enabled: boolean) => {};
-  /** 条目菜单的置顶/置底。 */
-  onMoveToEdge: (id: string, toTop: boolean) => void = (_id: string, _toTop: boolean) => {};
-  /** 条目菜单的删除；由父组件弹确认面板，这里只上报意图。 */
-  onDelete: (id: string) => void = (_id: string) => {};
-
-  /** 条目右侧「更多」菜单：置顶、置底、删除，与上游条目下拉三项一致。 */
-  @Builder
-  private RowMenu(rule: RuleListEntry) {
-    UiMenuPanel({
-      items: this.ruleListMenuItems(),
-      panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.rowMenuVisible = false; this.onRuleListMenuSelect(rule, key); }
-    })
-  }
-
-  private ruleListMenuItems(): UiMenuItem[] {
-    return [
-      { key: 'top', title: '置顶' },
-      { key: 'bottom', title: '置底' },
-      { key: 'delete', title: '删除' }
-    ];
-  }
-
-  private onRuleListMenuSelect(rule: RuleListEntry, key: string): void {
-    if (key === 'top') {
-      this.onMoveToEdge(rule.id, true);
-    } else if (key === 'bottom') {
-      this.onMoveToEdge(rule.id, false);
-    } else if (key === 'delete') {
-      this.onDelete(rule.id);
-    }
-  }
-
-  private visibleRules(): RuleListEntry[] {
-    const query = this.query.trim().toLocaleLowerCase();
-    return query.length === 0 ? this.rules : this.rules.filter((rule: RuleListEntry) =>
-      rule.title.toLocaleLowerCase().includes(query) || rule.detail.toLocaleLowerCase().includes(query));
-  }
-
-  build() {
-    if (this.visibleRules().length === 0) {
-      Column() {
-        Text('(；′⌒`)').fontSize(HEADLINE_LARGE).fontColor(this.themeColorTextPrimary)
-        Text(this.query.length > 0 ? '没有匹配的规则' : this.emptyMessage)
-          .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).margin({ top: 8 })
-      }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-    } else {
-      Scroll() {
-        Column() {
-          ForEach(this.visibleRules(), (rule: RuleListEntry) => {
-            Row() {
-              if (this.selectionMode) {
-                AppGlyph({ name: this.selectedIds.includes(rule.id) ? 'profileCheck' : 'profileClose',
-                  glyphSize: 20, tint: this.selectedIds.includes(rule.id) ? this.themeColorAccent : this.themeColorTextTertiary })
-                  .margin({ right: 12 })
-              }
-              Column() {
-                Text(rule.title).fontSize(BODY_MEDIUM).fontColor(rule.enabled ? this.themeColorTextPrimary : this.themeColorTextTertiary)
-                Text(rule.detail).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 4 }).maxLines(2)
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-              if (this.sortMode) {
-                Image($r('app.media.reader_reorder_up')).width(18).height(18).fillColor(this.themeColorAccent)
-                  .margin({ right: 12 }).onClick(() => this.onMove(rule.id, -1))
-                  // 上游取 strings.xml:2760 a11y_move_up
-                  .accessibilityText('上移')
-                Image($r('app.media.reader_reorder_down')).width(18).height(18).fillColor(this.themeColorAccent)
-                  .onClick(() => this.onMove(rule.id, 1))
-                  // 上游取 strings.xml:2761 a11y_move_down
-                  .accessibilityText('下移')
-              } else if (!this.selectionMode) {
-                // 开关、编辑与更多图标并排；key 里带上 enabled，避免 ArkUI 复用节点导致开关不刷新。
-                UiSwitchControl({
-                  checked: rule.enabled,
-                  onChange: (enabled: boolean) => this.onEnabledChange(rule.id, enabled)
-                })
-                AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ left: 8 })
-                Stack({ alignContent: Alignment.Center }) {
-                  AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
-                }.width(32).height(32).margin({ left: 4 })
-                  .onClick(() => { this.rowMenuVisible = !this.rowMenuVisible; })
-.bindPopup(this.rowMenuVisible, {
-  builder: () => { this.RowMenu(rule) },
-  placement: Placement.BottomRight,
-  popupColor: '#00000000',
-  enableArrow: false,
-  autoCancel: true,
-  width: PROFILE_MENU_WIDTH,
-  onStateChange: (event: PopupStateChangeParam) => { this.rowMenuVisible = event.isVisible; }
-})
-              }
-            }.width('100%').padding(16).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(14)
-              .margin({ left: 16, right: 16, bottom: 8 })
-              .onClick(() => this.selectionMode ? this.onToggle(rule.id) : this.onOpen(rule.id))
-              .priorityGesture(LongPressGesture({ duration: 500 }).onAction(() => this.onLongSelect(rule.id)))
-          }, (rule: RuleListEntry) => `${rule.id}_${rule.enabled ? 1 : 0}`)
-        }.padding({ top: 8, bottom: 120 })
-      }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).width('100%').height('100%').scrollBar(BarState.Off)
-    }
-  }
-}
-
-@Component
 export struct TxtTocRulesPage {
   @State uiState: TxtTocRuleUiState = emptyTxtTocRuleUiState();
   @State importState: BaseImportUiState<TxtTocRule> = importStateIdle<TxtTocRule>();
@@ -4519,185 +4426,199 @@ interface TxtRuleClipboardData {
 
 @Component
 export struct DictionaryRulesPage {
+  // 容器化：页面不再自己持有规则数组，规则、选中集合、搜索键全部来自 ViewModel
+  // （对齐上游 `DictRuleViewModel` 的 `uiState`）。导入态是独立通道，
+  // 上游 `importState` 也是独立 StateFlow，不在 `ListUiState` 里。
+  @State uiState: DictRuleUiState = emptyDictRuleUiState();
+  @State importState: BaseImportUiState<DictRule> = importStateIdle<DictRule>();
   @State importMenuVisible: boolean = false;
   @State ruleEditorMenuVisible: boolean = false;
+  /**
+   * 半模态来源选择面板的当前分支：'' 关闭 / 'import' 导入 / 'export' 导出 / 'urlInput' 网络导入。
+   *
+   * 上游是三个独立开关（`DictRuleScreen.kt:100-103` 的 `showUrlInput` / `showImportSheet` /
+   * `showExportSheet`），本地合成一个字段是因为 ArkUI 一个组件只能绑一个 `bindSheet`，
+   * 多个开关挂在同一节点上会互相覆盖。
+   */
+  @State sheetMode: string = '';
+  /** 网络导入输入框的草稿（上游 `SourceInputDialog` 的 `text` 局部状态）。 */
+  @State draftImportUrl: string = '';
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
+  @StorageProp('appTopInset') appTopInset: number = 0;
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
+  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#E3E5F5';
+  // 导入预览右侧状态字四色：上游 `ImportItemRow` 用 primary / secondary / error / outline
+  // （`ImportComponents.kt:368-373`）。
+  @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
+  @StorageProp('themeColorSecondary') themeColorSecondary: string = '#586249';
+  @StorageProp('themeColorError') themeColorError: string = '#B3261E';
+  @StorageProp('themeColorOutline') themeColorOutline: string = '#858792';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  /** 当前规则列表，由 Index 持有并随仓储刷新。 */
-  @Prop rules: RuleListEntry[] = [];
-  /** 当前规则原始数据，供编辑回填；与 rules 一一对应。 */
-  @Prop sourceRules: DictRule[] = [];
-  onSaveRule: (rule: DictRule, isNew: boolean, originalName: string) => Promise<void> =
-    async (_rule: DictRule, _isNew: boolean, _originalName: string) => {};
-  onRemoveBatch: (names: string[]) => Promise<void> = async (_names: string[]) => {};
-  onToggleRule: (name: string, enabled: boolean) => Promise<void> = async (_name: string, _enabled: boolean) => {};
-  onMoveRule: (name: string, direction: number) => Promise<void> = async (_name: string, _direction: number) => {};
-  onMoveRuleToEdge: (name: string, toTop: boolean) => Promise<void> = async (_name: string, _toTop: boolean) => {};
-  onSetEnabledBatch: (names: string[], enabled: boolean) => Promise<void> =
-    async (_names: string[], _enabled: boolean) => {};
-  /** 批量导入落库：整批合并，同名覆盖。 */
-  onImportRules: (rules: DictRule[]) => Promise<void> = async (_rules: DictRule[]) => {};
-  /** 导出给定的规则；空数组表示没有可导出内容。 */
-  onExportRules: (rules: DictRule[]) => Promise<void> = async (_rules: DictRule[]) => {};
-  @State showSearch: boolean = false;
-  @State searchQuery: string = '';
-  @State selectionMode: boolean = false;
-  @State selectedRuleIds: string[] = [];
-  @State sortMode: boolean = false;
-  @State showAddRule: boolean = false;
-  /** 是否显示粘贴按钮；剪贴板读取需要 PasteButton 授权，不能直接调用。 */
-  @State showPasteAuthorization: boolean = false;
-  @State ruleName: string = '';
-  @State urlRule: string = '';
-  @State showRule: string = '';
-  /** 正在编辑的规则名；空串表示新建。上游 `originalName` 用它区分「改名」与「覆盖」。 */
-  @State editingOriginalName: string = '';
+
+  // ---- 编辑面板草稿：只在弹层里活着，点保存才交给容器（对齐上游 `RuleEditSheet` 的 remember 草稿） ----
+  @State showRuleEditor: boolean = false;
+  /** 是否处于编辑态（上游 `isNew = editingRule == null`）。 */
   @State editingExisting: boolean = false;
+  /** 被编辑规则的原主键；主键是 name，改名等于换主键，保存时要带上去。 */
+  private editingOriginalName: string = '';
+  /** 编辑时原样带走的两个字段：上游 `fromFields = { old.copy(name, urlRule, showRule) }`。 */
+  private editingEnabled: boolean = true;
+  private editingSortNumber: number = 0;
+  @State draftName: string = '';
+  @State draftUrlRule: string = '';
+  @State draftShowRule: string = '';
+  @State showPasteAuthorization: boolean = false;
   /** 待确认删除的规则名；确认前不动数据。 */
   @State pendingDeleteNames: string[] = [];
-  /** 当前打开的确认面板标识，空串表示未打开。 */
-  @State confirmSheet: string = '';
-  /** 导入来源选择面板（对齐上游 FilePickerSheet）。 */
-  @State showImportSheet: boolean = false;
-  /** 在线导入地址输入面板（对齐上游 SourceInputDialog）。 */
-  @State showUrlInput: boolean = false;
-  @State importOnlineUrl: string = '';
-  /** 批量导入确认面板（对齐上游 ImportDictRuleDialog）。 */
-  @State showImportDialog: boolean = false;
-  @State pendingImportRules: DictRule[] = [];
-  /** 与 pendingImportRules 一一对应的勾选状态；已存在的默认不勾选。 */
-  @State pendingImportSelected: boolean[] = [];
 
-  /** 切换单条规则的选中状态。 */
-  private toggleSelectedRule(id: string): void {
-    this.selectedRuleIds = this.selectedRuleIds.includes(id) ?
-      this.selectedRuleIds.filter((selectedId: string) => selectedId !== id) : [...this.selectedRuleIds, id];
-  }
+  // ---- 导入预览的逐字段编辑草稿（上游 `BatchImportJsonField` 按 JSON 字段逐个渲染） ----
+  /** 正在逐字段编辑的导入项下标，-1 表示列表态。 */
+  @State importEditingIndex: number = -1;
+  @State draftImportName: string = '';
+  @State draftImportUrlRule: string = '';
+  @State draftImportShowRule: string = '';
+  @State draftImportEnabled: boolean = true;
+  @State draftImportSortNumber: string = '';
+  /**
+   * 上一次看到的导入源。上游编辑态用 `remember(currentState.source)` 做 key
+   * （`ImportComponents.kt:167`），换了导入源才退出逐字段编辑。
+   *
+   * 这里不能用 `version`：`updateImportItem` 每改一个字段就 `version + 1`
+   * （`BaseRuleViewModel.ets:352`），拿它当 key 会让第一次输入就把编辑态关掉。
+   */
+  private lastImportSource: string = '';
 
-  /** 全选当前筛选结果：筛选态下「全选」应与用户眼前的列表范围一致。 */
-  private selectAllVisible(): void {
-    this.selectedRuleIds = this.rules.map((rule: RuleListEntry) => rule.id);
-  }
+  private model: DictRuleViewModel | undefined = undefined;
+  private listScroller: Scroller = new Scroller();
+  private dragRowKey: string = '';
+  /** 导入态居中对话框（上游 `BatchImportDialog` 的 Loading / Error 两个分支）。 */
+  private importDialogId: number = -1;
+  private importDialogBuilder: CustomBuilder | undefined = undefined;
 
-  /** 反选：在当前筛选结果内取差集，与上游 invertSelection() 一致。 */
-  private invertSelection(): void {
-    const visible = this.rules.map((rule: RuleListEntry) => rule.id);
-    this.selectedRuleIds = visible.filter((id: string) => !this.selectedRuleIds.includes(id));
-  }
-
-  /** 退出选择模式并清空选中，避免下次进入时残留上一次的选择。 */
-  private exitSelection(): void {
-    this.selectionMode = false;
-    this.selectedRuleIds = [];
-  }
-
-  /** 请求删除：只记录待删对象并打开确认面板，不直接删。 */
-  private requestDelete(names: string[]): void {
-    if (names.length === 0) {
+  aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
       return;
     }
-    this.pendingDeleteNames = names;
-    this.confirmSheet = 'confirmDelete';
-  }
-
-  /** 确认删除：走批量回调后退出选择模式。 */
-  private async confirmDelete(): Promise<void> {
-    const names = this.pendingDeleteNames;
-    this.pendingDeleteNames = [];
-    this.confirmSheet = '';
-    if (names.length === 0) {
-      return;
-    }
-    await this.onRemoveBatch(names);
-    this.exitSelection();
-  }
-
-  /** 取消删除：只关面板，不动选择模式。 */
-  private cancelDelete(): void {
-    this.pendingDeleteNames = [];
-    this.confirmSheet = '';
-  }
-
-  /** 批量启用/停用：未选中时提示而不是静默无反应。 */
-  private async submitBatchEnabled(enabled: boolean): Promise<void> {
-    if (this.selectedRuleIds.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
-    }
-    await this.onSetEnabledBatch(this.selectedRuleIds, enabled);
-  }
-
-  /** 批量导出选中规则；空选中直接提示。 */
-  private submitBatchExport(): void {
-    if (this.selectedRuleIds.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
-    }
-    const selected = this.sourceRules.filter((rule: DictRule) => this.selectedRuleIds.includes(rule.name));
-    if (selected.length === 0) {
-      this.onUnavailableAction('所选规则已不存在');
-      return;
-    }
-    this.onExportRules(selected);
-  }
-
-  /** 剪贴板里的规则文本：字段与上游 `DictRule` 实体一致。 */
-  private buildClipboardRule(): string {
-    return JSON.stringify({
-      name: this.ruleName,
-      urlRule: this.urlRule,
-      showRule: this.showRule,
-      enabled: true,
-      sortNumber: 0
+    const model: DictRuleViewModel = new DictRuleViewModel();
+    this.model = model;
+    model.bindStateSink((state: DictRuleUiState): void => {
+      this.uiState = state;
     });
+    model.bindEffectSink((effect: DictRuleEffect): void => {
+      this.handleEffect(effect);
+    });
+    // 导入态走独立通道（上游 `importState` 也是独立 StateFlow，不在 `ListUiState` 里）。
+    model.bindImportSink((state: BaseImportUiState<DictRule>): void => {
+      // 换了导入源就退出逐字段编辑态，免得下标指到另一批数据（上游 `remember(currentState.source)`）。
+      if (state.source !== this.lastImportSource) {
+        this.lastImportSource = state.source;
+        this.importEditingIndex = -1;
+      }
+      this.importState = state;
+      this.syncImportDialog();
+    });
+    model.initialize(context);
   }
 
-  private async copyRuleToClipboard(): Promise<void> {
-    try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.buildClipboardRule());
-      await pasteboard.getSystemPasteboard().setData(data);
-      this.onUnavailableAction('规则已复制到剪贴板');
-    } catch (_error) {
-      this.onUnavailableAction('复制规则失败');
+  aboutToDisappear(): void {
+    this.closeImportDialog();
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
     }
   }
 
-  private async pasteRuleFromClipboard(result: PasteButtonOnClickResult): Promise<void> {
-    this.showPasteAuthorization = false;
-    if (result !== PasteButtonOnClickResult.SUCCESS) {
-      this.onUnavailableAction('未获得读取剪贴板授权');
+  private dispatch(intent: DictRuleIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
+    }
+  }
+
+  /**
+   * 上游 `DictRuleScreen.kt:114-136`：`ShowSnackbar` 走 snackbar，带 `actionLabel`+`url`
+   * 时右侧多一个动作（上传成功 = 「复制链接」，点了把 url 写进剪贴板）；
+   * `:138-144` 的 `ShowMessage` 走同一处提示。本地没有 snackbar，用带副按钮的对话框等价呈现。
+   */
+  private handleEffect(effect: DictRuleEffect): void {
+    if (effect.kind !== 'ShowMessage') {
       return;
     }
-    try {
-      const data = await pasteboard.getSystemPasteboard().getData();
-      if (data.getRecordCount() === 0) {
-        // 上游 `DictRuleViewModel.pasteRule()` 剪贴板空时提示「剪贴板没有内容」。
-        this.onUnavailableAction('剪贴板没有内容');
-        return;
-      }
-      const parsed: DictionaryRuleClipboardData = JSON.parse(data.getRecord(0).toPlainText());
-      if (typeof parsed.name !== 'string' || typeof parsed.urlRule !== 'string' ||
-        typeof parsed.showRule !== 'string') {
-        // 上游解析失败提示「格式不对」。
-        this.onUnavailableAction('格式不对');
-        return;
-      }
-      this.ruleName = parsed.name;
-      this.urlRule = parsed.urlRule;
-      this.showRule = parsed.showRule;
-      this.onUnavailableAction('规则已从剪贴板填入');
-    } catch (_error) {
-      this.onUnavailableAction('格式不对');
+    if (effect.actionLabel.length > 0 && effect.url.length > 0) {
+      const actionLabel: string = effect.actionLabel;
+      const url: string = effect.url;
+      this.getUIContext().showAlertDialog({
+        title: effect.message,
+        message: url,
+        autoCancel: true,
+        primaryButton: {
+          value: '关闭',
+          action: (): void => {
+          }
+        },
+        secondaryButton: {
+          value: actionLabel,
+          action: (): void => {
+            void this.copyToClipboard(url);
+          }
+        }
+      });
+      return;
     }
+    this.onUnavailableAction(effect.message);
+  }
+
+  /** 上传成功后的「复制链接」：与标签规则页同一套写法（`HighlightTagRulesPage.copyToClipboard`）。 */
+  private async copyToClipboard(text: string): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.onUnavailableAction('链接已复制');
+    } catch (error) {
+      AppLog.put(`复制链接失败：${(error as Error).message}`);
+      this.onUnavailableAction('复制失败');
+    }
+  }
+
+  // ---- 状态派生 ----
+
+  private searchActive(): boolean {
+    return this.uiState.interaction.isSearchMode;
+  }
+
+  /** 上游 `inSelectionMode = selectedIds.isNotEmpty()`。 */
+  private selectionMode(): boolean {
+    return this.uiState.selectedIds.length > 0;
+  }
+
+  private selectedNames(): string[] {
+    return this.uiState.selectedIds.slice();
+  }
+
+  private indexOfName(name: string): number {
+    for (let i = 0; i < this.uiState.items.length; i++) {
+      if (this.uiState.items[i].id === name) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private ruleOfName(name: string): DictRule | undefined {
+    for (let i = 0; i < this.uiState.items.length; i++) {
+      if (this.uiState.items[i].id === name) {
+        return this.uiState.items[i].rule;
+      }
+    }
+    return undefined;
   }
 
   @Builder
@@ -4709,27 +4630,188 @@ export struct DictionaryRulesPage {
     })
   }
 
+  /**
+   * 顶栏「更多」菜单。
+   *
+   * 上游 `DictRuleScreen.kt:283-323` 只给 `dropDownMenuContent` 传了一项 `import_str`（导入），
+   * 没有排序/选择模式/导出等条目——排序走长按拖拽、导出在选择操作条里。
+   */
   private dictImportItems(): UiMenuItem[] {
     return [
-      { key: 'sort', title: '排序' },
-      { key: 'selection', title: '选择模式' },
-      { key: 'import', title: '导入' },
-      { key: 'export', title: '导出' }
+      { key: 'import', title: '导入' }
     ];
   }
 
   private onDictImportSelect(key: string): void {
-    if (key === 'sort') {
-      this.sortMode = !this.sortMode;
-    } else if (key === 'selection') {
-      this.selectionMode = !this.selectionMode;
-      this.selectedRuleIds = [];
-    } else if (key === 'import') {
-      this.showImportSheet = true;
-    } else if (key === 'export') {
-      this.onExportRules(this.sourceRules);
+    if (key === 'import') {
+      // 上游 `showImportSheet = true`：先弹来源选择（文件 / 网络），不是直接开文件选择器。
+      this.sheetMode = 'import';
     }
   }
+
+  // ---- 导入导出：页面只负责选文件，内容解析与落盘在容器 ----
+
+  /** 上游 `FilePickerSheet(onSelectSysFile)`：选一个 json/txt 交给 `ImportSource`。 */
+  private async pickImportFile(): Promise<void> {
+    try {
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      // 后缀过滤与 8 MB 上限由仓储统一管（`DictRuleRepository.pickImportFile`）。
+      const text: string = await appContainer().dictRule.pickImportFile(context);
+      if (text.length === 0) {
+        return;
+      }
+      await this.importFromText(text);
+    } catch (error) {
+      this.onUnavailableAction(`读取规则文件失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** 上游 `exportDoc = rememberLauncherForActivityResult(CreateDocument("application/json"))`。 */
+  private async pickExportFile(): Promise<void> {
+    try {
+      const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      options.newFileNames = [`exportDictRule-${Date.now()}.json`];
+      options.fileSuffixChoices = ['JSON 规则|.json'];
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      const uris: string[] = await new picker.DocumentViewPicker(context).save(options);
+      if (uris.length === 0) {
+        return;
+      }
+      this.dispatch(dictRuleIntentExportSelection(uris[0]));
+    } catch (error) {
+      this.onUnavailableAction('选择保存位置失败');
+    }
+  }
+
+  /**
+   * 网络导入 / 文件导入共用的入口：把地址或直接粘贴的 JSON 解析成文本再交给容器。
+   *
+   * 上游这段在 `BaseRuleViewModel.resolveSource` 里，本地容器只接收已解析文本，
+   * 所以页面先解析——与标签规则页 `importFromText` 同一套。
+   */
+  private async importFromText(raw: string): Promise<void> {
+    try {
+      const resolved: string = await ImportTextSource.resolveText(raw);
+      this.dispatch(dictRuleIntentImportSource(resolved));
+    } catch (error) {
+      this.onUnavailableAction(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  // ---- 来源选择半模态：对齐上游 `FilePickerSheet` / `OptionSheet` ----
+
+  /**
+   * 上游 `DictRuleScreen.kt:191-204` 的导入 `FilePickerSheet`：
+   * `onSelectSysFile`（系统文件选择器）+ `onManualInput`（输入URL）两项。
+   */
+  @Builder
+  private importSourceSheet() {
+    Column() {
+      Row() {
+        Text('导入字典规则').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary)
+      }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
+      Row({ space: 12 }) {
+        this.sourceOption('uploadFile', '系统文件选择器', (): void => {
+          this.sheetMode = '';
+          void this.pickImportFile();
+        })
+        this.sourceOption('profileNoteAdd', '输入URL', (): void => {
+          this.sheetMode = 'urlInput';
+          this.draftImportUrl = '';
+        })
+      }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Top)
+      Column().height(24)
+    }.width('100%')
+  }
+
+  /**
+   * 上游 `DictRuleScreen.kt:175-188` 的导出 `FilePickerSheet`：
+   * `onSelectSysDir`（系统文件夹选择器）+ `onUpload`（上传 URL）两项。
+   */
+  @Builder
+  private exportSheet() {
+    Column() {
+      Row() {
+        Text('导出').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary)
+      }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
+      Row({ space: 12 }) {
+        this.sourceOption('folderOpen', '系统文件夹选择器', (): void => {
+          this.sheetMode = '';
+          void this.pickExportFile();
+        })
+        this.sourceOption('cloudUpload', '上传 URL', (): void => {
+          this.sheetMode = '';
+          this.dispatch(dictRuleIntentUploadSelection());
+        })
+      }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Top)
+      Column().height(24)
+    }.width('100%')
+  }
+
+  /** 上游 `OptionCard`（`OptionSheet.kt:54-87`）：图标 32 + 文案，100 高、圆角 12。 */
+  @Builder
+  private sourceOption(icon: AppGlyphName, label: string, action: () => void) {
+    Column({ space: 8 }) {
+      AppGlyph({ name: icon, glyphSize: 32, tint: this.themeColorAccent })
+      Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .maxLines(1).textAlign(TextAlign.Center)
+    }.layoutWeight(1).height(100).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.themeColorSurfacePrimary).borderRadius(12)
+      .onClick(action)
+  }
+
+  /** 上游 `SourceInputDialog(title = import_on_line)`：一个输入框 + 取消/确认。 */
+  @Builder
+  private urlInputSheet() {
+    Column() {
+      Text('网络导入').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
+        .fontColor(this.themeColorTextPrimary)
+        .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
+      TextArea({ placeholder: '请输入 URL 或 JSON', text: this.draftImportUrl })
+        .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
+        .placeholderColor(this.themeColorTextTertiary)
+        .backgroundColor('#24252C').borderRadius(12).height(120).padding(12)
+        .width('calc(100% - 36vp)').margin({ left: 18, right: 18 })
+        .onChange((value: string) => { this.draftImportUrl = value; })
+      Row() {
+        Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
+          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
+          .onClick(() => { this.sheetMode = ''; })
+        Text('确认').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
+          .onClick(() => {
+            const text: string = this.draftImportUrl.trim();
+            if (text.length === 0) {
+              return;
+            }
+            this.sheetMode = '';
+            void this.importFromText(text);
+          })
+      }.width('100%').padding({ left: 8, right: 8, top: 12, bottom: 12 })
+    }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
+  }
+
+  /** 三个来源面板共用同一个 bindSheet，按 `sheetMode` 分发（ArkUI 一个节点只能绑一个半模态）。 */
+  @Builder
+  private sheetContent() {
+    if (this.sheetMode === 'import') {
+      this.importSourceSheet()
+    } else if (this.sheetMode === 'export') {
+      this.exportSheet()
+    } else if (this.sheetMode === 'urlInput') {
+      this.urlInputSheet()
+    }
+  }
+
+  // ---- 编辑面板：上游 `RuleEditSheet(title = dict_rule, label1 = url_rule, label2 = show_rule)` ----
 
   @Builder
   private RuleEditorMenu() {
@@ -4740,84 +4822,132 @@ export struct DictionaryRulesPage {
     })
   }
 
+  /** 上游 `RuleEditSheet.kt:161-186` 的右上角菜单两项：`copy_rule` / `paste_rule`。 */
   private dictEditorMenuItems(): UiMenuItem[] {
     return [
-      { key: 'copy', title: '复制规则' },
+      { key: 'copy', title: '拷贝规则' },
       { key: 'paste', title: '粘贴规则' }
     ];
   }
 
   private onDictEditorMenuSelect(key: string): void {
     if (key === 'copy') {
-      this.copyRuleToClipboard();
+      this.copyDraftRule();
     } else if (key === 'paste') {
+      // 鸿蒙读剪贴板要走 PasteButton 授权，不能直接 getData()，所以这里只把授权按钮亮出来。
       this.showPasteAuthorization = true;
     }
   }
 
-  /** 打开编辑面板并回填已有规则；名字不存在时按新建处理。 */
-  private openEditor(name: string): void {
-    const rule: DictRule | undefined = this.sourceRules.find((item: DictRule) => item.name === name);
-    if (rule === undefined) {
-      this.onUnavailableAction('该规则已不存在');
-      return;
-    }
-    this.editingOriginalName = rule.name;
-    this.editingExisting = true;
-    this.ruleName = rule.name;
-    this.urlRule = rule.urlRule;
-    this.showRule = rule.showRule;
-    this.showPasteAuthorization = false;
-    this.showAddRule = true;
+  /**
+   * 上游 `getCurrentEntity() = fromFields(fields, initial)`：
+   * 新建时 `DictRule(name, urlRule, showRule)`（enabled 默认 true、sortNumber 默认 0）；
+   * 编辑时 `initial.copy(name, urlRule, showRule)`，enabled / sortNumber 原样带走。
+   */
+  private buildDraftRule(): DictRule {
+    return {
+      name: this.draftName,
+      urlRule: this.draftUrlRule,
+      showRule: this.draftShowRule,
+      enabled: this.editingExisting ? this.editingEnabled : true,
+      sortNumber: this.editingExisting ? this.editingSortNumber : 0
+    };
   }
 
-  /** 打开新建面板，清空编辑态。 */
-  private openCreator(): void {
-    this.editingOriginalName = '';
-    this.editingExisting = false;
-    this.ruleName = '';
-    this.urlRule = '';
-    this.showRule = '';
-    this.showPasteAuthorization = false;
-    this.showAddRule = true;
+  private copyDraftRule(): void {
+    // 上游 `onCopy(getCurrentEntity())` → `CopyRule` → `GSON.toJson(rule)`，整条规则原样序列化。
+    this.dispatch(dictRuleIntentCopyRule(this.buildDraftRule()));
+    this.onUnavailableAction('规则已复制到剪贴板');
   }
 
   /**
-   * 保存规则。上游 `DictRuleViewModel.SaveRule` 三分支：
-   * isNew → insert；改名 → replacePrimaryKey；否则 update。
-   * 本地把「新建 / 改名 / 覆盖」一并交给 Index 的 onSaveRule，这里只判空。
+   * 上游 `onPaste = viewModel::pasteRule`：容器读剪贴板并解析，成功返回规则对象，
+   * 这里只负责填进草稿；失败（空剪贴板 / 格式不对）由容器发 ShowMessage。
    */
-  private async submitRule(): Promise<void> {
-    const name = this.ruleName.trim();
-    if (name.length === 0) {
+  private async pasteRuleFromClipboard(result: PasteButtonOnClickResult): Promise<void> {
+    this.showPasteAuthorization = false;
+    if (result !== PasteButtonOnClickResult.SUCCESS) {
+      this.onUnavailableAction('未获得读取剪贴板授权');
+      return;
+    }
+    if (this.model === undefined) {
+      return;
+    }
+    const pasted: DictRule | undefined = await this.model.pasteRule();
+    if (pasted === undefined) {
+      return;
+    }
+    this.draftName = pasted.name;
+    this.draftUrlRule = pasted.urlRule;
+    this.draftShowRule = pasted.showRule;
+    this.editingEnabled = pasted.enabled;
+    this.editingSortNumber = pasted.sortNumber;
+    this.onUnavailableAction('规则已从剪贴板填入');
+  }
+
+  /** 上游 `onAddClick = { editingRule = null; showEditSheet = true }`。 */
+  private openCreator(): void {
+    this.editingExisting = false;
+    this.editingOriginalName = '';
+    this.editingEnabled = true;
+    this.editingSortNumber = 0;
+    this.draftName = '';
+    this.draftUrlRule = '';
+    this.draftShowRule = '';
+    this.showPasteAuthorization = false;
+    this.showRuleEditor = true;
+  }
+
+  /** 上游 `onClickEdit = { editingRule = item.rule; showEditSheet = true }`：草稿取原值。 */
+  private openEditor(name: string): void {
+    const rule: DictRule | undefined = this.ruleOfName(name);
+    if (rule === undefined) {
+      return;
+    }
+    this.editingExisting = true;
+    this.editingOriginalName = rule.name;
+    this.editingEnabled = rule.enabled;
+    this.editingSortNumber = rule.sortNumber;
+    this.draftName = rule.name;
+    this.draftUrlRule = rule.urlRule;
+    this.draftShowRule = rule.showRule;
+    this.showPasteAuthorization = false;
+    this.showRuleEditor = true;
+  }
+
+  /**
+   * 上游 `onSave = { SaveRule(updatedRule, isNew = editingRule == null, originalName = editingRule?.name) }`。
+   *
+   * 主键为空时上游 `DictRule(name = "")` 也能落库（Room 主键是空串），但本地列表会立刻多出一条
+   * 无名字规则、且再点「添加」还会撞同一个空主键。这里按上游编辑面板的必填语义拦一下。
+   */
+  private saveDraftRule(): void {
+    if (this.draftName.trim().length === 0) {
       this.onUnavailableAction('名称不能为空');
       return;
     }
-    const existing: DictRule | undefined = this.editingExisting
-      ? this.sourceRules.find((rule: DictRule) => rule.name === this.editingOriginalName) : undefined;
-    await this.onSaveRule({
-      name,
-      urlRule: this.urlRule.trim(),
-      showRule: this.showRule.trim(),
-      // 编辑已有规则时沿用启用状态与序号；新建的排在末尾由仓储重排。
-      enabled: existing?.enabled ?? true,
-      sortNumber: existing?.sortNumber ?? -1
-    }, !this.editingExisting, this.editingExisting ? this.editingOriginalName : '');
-    this.showAddRule = false;
+    this.dispatch(dictRuleIntentSaveRule(this.buildDraftRule(), !this.editingExisting,
+      this.editingExisting ? this.editingOriginalName : undefined));
+    this.showRuleEditor = false;
   }
 
   @Builder
   private ruleEditorSheet() {
     Column() {
       Row() {
-        AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary }).padding({ right: 12 })
-          .onClick(() => this.showAddRule = false)
-          // 上游取 RuleEditSheet.kt:151 close
+        // 上游 `RuleEditSheet(title = dict_rule)`：标题固定「字典规则」，不随新建/编辑变化。
+        Text('字典规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).layoutWeight(1)
+        // 上游 `startAction = MediumTonalButton(Close)`。
+        Stack({ alignContent: Alignment.Center }) {
+          AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
+        }.width(40).height(40).onClick(() => { this.showRuleEditor = false; })
           .accessibilityText('关闭')
-        Text('字典规则').fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
+        // 上游 `endAction = MediumTonalButton(MoreVert)` + `RoundDropdownMenu`（copy_rule / paste_rule）。
+        Stack({ alignContent: Alignment.Center }) {
+          AppGlyph({ name: 'more', glyphSize: 19, tint: this.themeColorTextSecondary })
+        }.width(40).height(40)
           .onClick(() => { this.ruleEditorMenuVisible = !this.ruleEditorMenuVisible; })
-          // 上游取 RuleEditSheet.kt:159 more_menu
           .accessibilityText('更多菜单')
           .bindPopup(this.ruleEditorMenuVisible, {
             builder: this.RuleEditorMenu,
@@ -4828,316 +4958,485 @@ export struct DictionaryRulesPage {
             width: PROFILE_MENU_WIDTH,
             onStateChange: (event: PopupStateChangeParam) => { this.ruleEditorMenuVisible = event.isVisible; }
           })
-      }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
+      }.width('100%').padding({ left: 18, right: 12, top: 12, bottom: 10 })
       Scroll() {
         Column() {
-          Text('名称').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start)
-          TextInput({ placeholder: '名称', text: this.ruleName })
-            .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-            .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).padding(12).width('100%')
-            .onChange((value: string) => { this.ruleName = value; })
-          Text('Url规则 (urlRule)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
-          TextArea({ placeholder: 'Url规则 (urlRule)', text: this.urlRule })
-            .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-            .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).height(96).padding(12).width('100%')
-            .onChange((value: string) => { this.urlRule = value; })
-          Text('显示规则 (showRule)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#AEB0BA').width('100%').textAlign(TextAlign.Start).margin({ top: 12 })
-          TextArea({ placeholder: '显示规则 (showRule)', text: this.showRule })
-            .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-            .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(12).height(96).padding(12).width('100%')
-            .onChange((value: string) => { this.showRule = value; })
-        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, bottom: 18 })
+          Text('名称').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3 })
+          TextInput({ placeholder: '', text: this.draftName }).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .height(54).backgroundColor('#24252C').borderRadius(8)
+            .padding({ left: 14, right: 14 }).width('100%')
+            .onChange((value: string) => this.draftName = value)
+          Text('Url规则 (urlRule)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3, top: 8 })
+          TextArea({ placeholder: '', text: this.draftUrlRule }).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .height(120).backgroundColor('#24252C').borderRadius(8)
+            .padding({ left: 14, right: 14, top: 14 }).width('100%')
+            .onChange((value: string) => this.draftUrlRule = value)
+          Text('显示规则 (showRule)').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3, top: 8 })
+          TextArea({ placeholder: '', text: this.draftShowRule }).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .height(120).backgroundColor('#24252C').borderRadius(8)
+            .padding({ left: 14, right: 14, top: 14 }).width('100%')
+            .onChange((value: string) => this.draftShowRule = value)
+        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, bottom: 120 })
       }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
       Row() {
+        // 上游 `RuleEditSheet` 没有 PasteButton，粘贴走右上角菜单；鸿蒙读剪贴板必须由
+        // PasteButton 触发（无授权时 `getData()` 直接抛错），所以菜单点「粘贴规则」后把按钮亮出来。
         if (this.showPasteAuthorization) {
           PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
-            .onClick(async (_event: ClickEvent, result: PasteButtonOnClickResult) => {
-              await this.pasteRuleFromClipboard(result);
-            })
+            .onClick(async (_event: ClickEvent, result: PasteButtonOnClickResult) =>
+              await this.pasteRuleFromClipboard(result))
         }
         Blank()
-        Row() {
-          AppGlyph({ name: 'profileSave', glyphSize: 18, tint: this.themeColorTextPrimary })
-        }.width(44).height(44).justifyContent(FlexAlign.Center).backgroundColor(this.themeColorAccent).borderRadius(22)
-          .onClick(async () => { await this.submitRule(); })
-          // 上游取 RuleEditSheet.kt:159 保存键
+        Stack({ alignContent: Alignment.Center }) {
+          AppGlyph({ name: 'profileSave', glyphSize: 20, tint: this.themeColorAccent })
+        }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
+          .onClick(() => this.saveDraftRule())
           .accessibilityText('保存')
-      }.width('100%').justifyContent(FlexAlign.End).padding({ left: 16, right: 16, top: 10, bottom: 18 })
-    }.width('100%').height('100%')
+      }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 14 })
+    }.width('100%').height('100%').backgroundColor('#17181E')
   }
 
-  /**
-   * 导入来源选择面板，对齐上游 `FilePickerSheet(allowExtensions = ["json","txt"])`。
-   * 上游还有「上传」分支（WebDAV），本地没有字典侧上传通道，故不出现该项。
-   */
+  // ---- 删除确认：上游 `RuleListScaffold` 的 AppAlertDialog(delete / sure_del / ok / cancel) ----
+
+  private requestDelete(names: string[]): void {
+    if (names.length === 0) {
+      return;
+    }
+    this.pendingDeleteNames = names;
+  }
+
+  private confirmDelete(): void {
+    const names: string[] = this.pendingDeleteNames;
+    this.pendingDeleteNames = [];
+    if (names.length === 1) {
+      const rule: DictRule | undefined = this.ruleOfName(names[0]);
+      if (rule !== undefined) {
+        this.dispatch(dictRuleIntentDeleteRule(rule));
+      }
+      return;
+    }
+    this.dispatch(dictRuleIntentSetSelection(names));
+    this.dispatch(dictRuleIntentDeleteSelection());
+  }
+
+  private cancelDelete(): void {
+    this.pendingDeleteNames = [];
+  }
+
   @Builder
-  private importSourceSheet() {
+  private DeleteConfirmSheet() {
     Column() {
-      Text('导入字典规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+      Text('删除').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
-      Column() {
-        this.importSourceRow('从文件导入', '读取本地 json / txt 规则文件', () => {
-          this.showImportSheet = false;
-          this.importFromFile();
-        })
-        this.importSourceRow('从网络导入', '粘贴一条规则地址，或直接粘贴规则 JSON', () => {
-          this.showImportSheet = false;
-          this.importOnlineUrl = '';
-          this.showUrlInput = true;
-        })
-      }.width('100%').padding({ left: 18, right: 18, bottom: 20 })
-    }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
-  }
-
-  @Builder
-  private importSourceRow(title: string, detail: string, action: () => void) {
-    Column() {
-      Text(title).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
-      Text(detail).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-    }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: 12, bottom: 12 })
-    .onClick(action)
-  }
-
-  /** 在线导入地址输入面板，对齐上游 `SourceInputDialog(title = import_on_line)`。 */
-  @Builder
-  private urlInputSheet() {
-    Column() {
-      Text('导入字典规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-        .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
-      TextArea({ placeholder: '规则地址或规则 JSON', text: this.importOnlineUrl })
-        .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-        .backgroundColor('#24252C').borderRadius(12).height(120).padding(12)
-        .width('calc(100% - 36vp)').margin({ left: 18, right: 18 })
-        .onChange((value: string) => { this.importOnlineUrl = value; })
+      // 上游 `AppAlertDialog(title = delete, text = sure_del, confirmText = ok, dismissText = cancel)`。
+      Text('是否确认删除?')
+        .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
+        .width('100%').padding({ left: 18, right: 18, bottom: 20 })
       Row() {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1).textAlign(TextAlign.Center)
           .padding({ top: 14, bottom: 14 })
-          .onClick(() => this.showUrlInput = false)
-        Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1).textAlign(TextAlign.Center)
+          .onClick(() => this.cancelDelete())
+        Text('确认').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1).textAlign(TextAlign.Center)
           .padding({ top: 14, bottom: 14 })
-          .onClick(() => {
-            const text = this.importOnlineUrl.trim();
-            if (text.length === 0) {
-              this.onUnavailableAction('请输入规则地址或规则 JSON');
-              return;
-            }
-            this.showUrlInput = false;
-            this.importFromText(text);
-          })
-      }.width('100%').padding({ left: 8, right: 8, top: 12, bottom: 12 })
-    }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
-  }
-
-  /**
-   * 批量导入确认面板，对齐上游 `ImportDictRuleDialog`：
-   * 每行标注「新增 / 已有」，底部是全选文案（全选（n/m）/ 取消全选（n/m））。
-   */
-  @Builder
-  private importDialogSheet() {
-    Column() {
-      Text('导入字典规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-        .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 6 })
-      Text(`共 ${this.pendingImportRules.length} 条`)
-        .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-        .width('100%').padding({ left: 18, right: 18, bottom: 8 })
-      Row() {
-        Text(this.importAllSelected()
-          ? `取消全选（${this.importSelectedCount()}/${this.pendingImportRules.length}）`
-          : `全选（${this.importSelectedCount()}/${this.pendingImportRules.length}）`)
-          .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
-          .onClick(() => this.toggleImportAll())
-      }.width('100%').padding({ left: 18, right: 18, top: 4, bottom: 8 })
-      List({ space: 2 }) {
-        ForEach(this.pendingImportRules, (rule: DictRule, index: number) => {
-          ListItem() {
-            Row() {
-              Toggle({ type: ToggleType.Checkbox, isOn: this.pendingImportSelected[index] === true })
-                .onChange((isOn: boolean) => this.setImportSelected(index, isOn))
-              Column() {
-                Text(rule.name).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                if (rule.urlRule.length > 0) {
-                  Text(rule.urlRule).fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
-                }
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 6 })
-              Text(this.localRuleExists(rule.name) ? '已有' : '新增')
-                .fontSize(LABEL_SMALL)
-                .fontColor(this.localRuleExists(rule.name) ? this.themeColorTextTertiary : this.themeColorAccent)
-            }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 8 })
-          }
-        }, (rule: DictRule, index: number) => `dict_import_${index}_${rule.name}`)
-      }.layoutWeight(1).scrollBar(BarState.Off)
-      Row() {
-        Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1).textAlign(TextAlign.Center)
-          .padding({ top: 14, bottom: 14 })
-          .onClick(() => this.cancelImport())
-        Text('确定').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1).textAlign(TextAlign.Center)
-          .padding({ top: 14, bottom: 14 })
-          .onClick(async () => { await this.commitImport(); })
+          .onClick(() => this.confirmDelete())
       }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
-    }.width('100%').height('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
+    }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
   }
 
-  /** 本地是否已有同名规则；上游用 `repository.findById(name)` 判定，这里用同一份快照。 */
-  private localRuleExists(name: string): boolean {
-    return this.sourceRules.some((rule: DictRule) => rule.name === name);
-  }
+  // ---- 导入预览：对齐上游 BatchImportDialog 的 Loading / Error / Success 三态 ----
 
   private importSelectedCount(): number {
-    return this.pendingImportSelected.filter((selected: boolean) => selected).length;
+    let count: number = 0;
+    for (let i = 0; i < this.importState.items.length; i++) {
+      if (this.importState.items[i].isSelected) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   private importAllSelected(): boolean {
-    return this.pendingImportRules.length > 0 && this.importSelectedCount() === this.pendingImportRules.length;
-  }
-
-  private setImportSelected(index: number, selected: boolean): void {
-    const next = [...this.pendingImportSelected];
-    next[index] = selected;
-    this.pendingImportSelected = next;
-  }
-
-  private toggleImportAll(): void {
-    const target = !this.importAllSelected();
-    this.pendingImportSelected = this.pendingImportRules.map((_rule: DictRule) => target);
-  }
-
-  private cancelImport(): void {
-    this.showImportDialog = false;
-    this.pendingImportRules = [];
-    this.pendingImportSelected = [];
-  }
-
-  private async commitImport(): Promise<void> {
-    const chosen = this.pendingImportRules.filter((_rule: DictRule, index: number) =>
-      this.pendingImportSelected[index] === true);
-    this.showImportDialog = false;
-    this.pendingImportRules = [];
-    this.pendingImportSelected = [];
-    if (chosen.length === 0) {
-      this.onUnavailableAction('没有勾选任何规则');
-      return;
-    }
-    await this.onImportRules(chosen);
-  }
-
-  /** 从本地文件导入：读文本后走与在线导入相同的解析链路。 */
-  private async importFromFile(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const text = await appContainer().dictRule.pickImportFile(context);
-      if (text.length === 0) {
-        return;
-      }
-      this.acceptImportText(text);
-    } catch (error) {
-      this.onUnavailableAction('读取文件失败：' + (error instanceof Error ? error.message : String(error)));
-    }
+    return this.importState.items.length > 0 && this.importSelectedCount() === this.importState.items.length;
   }
 
   /**
-   * 从文本导入，对齐上游 `ImportDictRuleViewModel.importSourceAwait` 的四分支：
-   * JSON 对象单条 / JSON 数组批量 / 绝对 URL 递归拉取 / 其余报「格式不对」。
-   * 本地没有 uri 分支（选择器已经按文件读完再进来）。
+   * 导入态的居中对话框。
+   *
+   * 上游 `BatchImportDialog`（`ImportComponents.kt:111`）有三个分支：`Loading` 走
+   * `AppAlertDialog(title = loading)` + 进度圈，`Error` 走 `AppAlertDialog(title = error)`
+   * + `AppText(error.msg)`，`Success` 才切到半模态列表。本地列表那支用 bindSheet 承载，
+   * 前两支没有对应的半模态形态，改用 `openCustomDialog` 承载 `AppAlertDialog`。
    */
-  private async importFromText(text: string): Promise<void> {
-    const trimmed = text.trim();
-    if (trimmed.length === 0) {
-      this.onUnavailableAction('格式不对');
+  private syncImportDialog(): void {
+    const kind: string = this.importState.kind;
+    const needDialog: boolean = kind === IMPORT_STATE_LOADING || kind === IMPORT_STATE_ERROR;
+    if (!needDialog) {
+      this.closeImportDialog();
       return;
     }
-    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
-      this.acceptImportText(trimmed);
+    if (this.importDialogId >= 0) {
+      // 已经在显示：内容跟着 importState 走，不用重开。
       return;
     }
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-      this.onUnavailableAction('格式不对');
-      return;
-    }
-    // 上游：url 以 `#requestWithoutUA` 结尾时截掉后缀并把 UA 头写成 "null"。
-    let url = trimmed;
-    const headers: Record<string, string> = {};
-    if (url.endsWith('#requestWithoutUA')) {
-      url = url.substring(0, url.length - '#requestWithoutUA'.length);
-      headers['User-Agent'] = 'null';
-    }
-    this.onUnavailableAction('正在拉取规则…');
-    try {
-      const resp = await SourceHttp.getClient().execute({ url, method: 'GET', headers, useCookieJar: false });
-      if (!resp.success || resp.statusCode < 200 || resp.statusCode >= 300) {
-        this.onUnavailableAction(`拉取失败：HTTP ${resp.statusCode} ${resp.error ?? ''}`);
-        return;
+    this.importDialogBuilder = (): void => { this.ImportStateDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.importDialogBuilder,
+      autoCancel: false,
+      alignment: DialogAlignment.Center
+    }).then((dialogId: number) => {
+      this.importDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开导入状态对话框失败:', error);
+    });
+  }
+
+  private closeImportDialog(): void {
+    if (this.importDialogId >= 0) {
+      // 同 ProfileSubPages 里其它 closeCustomDialog 调用点：对话框已被系统回收时会抛
+      // 100001，关一个不存在的对话框对用户没有可感知后果，吞掉即可。
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(this.importDialogId);
+      } catch (error) {
+        console.warn('关闭导入状态对话框失败:', error);
       }
-      this.acceptImportText(resp.body);
-    } catch (error) {
-      this.onUnavailableAction('拉取失败：' + (error instanceof Error ? error.message : String(error)));
+      this.importDialogId = -1;
     }
   }
 
-  /** 解析导入文本并打开确认面板；解析不出条目时如实反馈。 */
-  private acceptImportText(text: string): void {
-    let rules: DictRule[] = [];
-    try {
-      const trimmed = text.trim();
-      const parsed: Object = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) {
-        const items: DictionaryRuleClipboardData[] = parsed as DictionaryRuleClipboardData[];
-        rules = items.filter((item: DictionaryRuleClipboardData) => DictionaryRulesPage.isValidRecord(item))
-          .map((item: DictionaryRuleClipboardData) => DictionaryRulesPage.toRule(item));
-      } else {
-        const single: DictionaryRuleClipboardData = parsed as DictionaryRuleClipboardData;
-        if (DictionaryRulesPage.isValidRecord(single)) {
-          rules = [DictionaryRulesPage.toRule(single)];
+  @Builder
+  private ImportStateDialog() {
+    AppAlertDialog({
+      title: this.importState.kind === IMPORT_STATE_ERROR ? '错误' : '加载中…',
+      text: this.importState.kind === IMPORT_STATE_ERROR ? this.importState.msg : '',
+      confirmText: '确认',
+      showDismiss: false,
+      onConfirm: () => {
+        this.closeImportDialog();
+        this.dispatch(dictRuleIntentCancelImport());
+      }
+    })
+  }
+
+  @Builder
+  private BatchImportSheet() {
+    Column() {
+      Row() {
+        // 上游 `sheetTitle`：编辑态显示被编辑项的标题，否则显示「已选 n / m」，再否则回落到总标题。
+        Text(this.importEditingIndex >= 0
+          ? this.importItemTitle(this.importEditingIndex)
+          : (this.importSelectedCount() > 0
+            ? `已选 ${this.importSelectedCount()} / ${this.importState.items.length}` : '导入字典规则'))
+          .fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.importEditingIndex >= 0) {
+          // 上游 startAction 在编辑态换成返回箭头（`ImportComponents.kt:184-191`）。
+          Stack() {
+            Image($r('app.media.reader_back')).width(20).height(20)
+          }
+          .width(40).height(40)
+          .onClick(() => { this.importEditingIndex = -1; })
+          .accessibilityText('返回')
+        } else if (this.importSelectedCount() > 0) {
+          // 上游 endAction 仅在非编辑态且选中数 > 0 时出现（`:206-219`）。
+          AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.themeColorAccent })
+            .onClick(() => { this.dispatch(dictRuleIntentSaveImportedRules()); })
+            .accessibilityText('导入')
         }
+      }.width('100%').padding({ left: 18, right: 16, top: 8, bottom: 12 })
+      if (this.importEditingIndex < 0) {
+        Row() {
+          Text(this.importAllSelected() ? '全不选' : '全选')
+            .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
+            .onClick(() => this.dispatch(dictRuleIntentToggleImportAll(!this.importAllSelected())))
+          Text('取消').fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
+            .onClick(() => this.dispatch(dictRuleIntentCancelImport()))
+        }.width('100%').padding({ left: 18, right: 18, bottom: 8 })
+        List({ space: 8 }) {
+          ForEach(this.importState.items, (wrapper: ImportItemWrapper<DictRule>, index: number) => {
+            ListItem() {
+              Row() {
+                AppGlyph({ name: wrapper.isSelected ? 'profileCheck' : 'profileClose', glyphSize: 20,
+                  tint: wrapper.isSelected ? this.themeColorAccent : this.themeColorTextTertiary }).margin({ right: 12 })
+                Column() {
+                  // 上游 `itemTitle = { it.name }`。
+                  Text(wrapper.data.name)
+                    .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary).maxLines(1)
+                  // 上游 `itemSubtitle = { it.urlRule.takeIf { it.isNotBlank() } }`。
+                  if (wrapper.data.urlRule.length > 0) {
+                    Text(wrapper.data.urlRule).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+                      .margin({ top: 4 }).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1).constraintSize({ minWidth: 0 })
+                // 上游 `ImportItemRow` 的右侧状态字，四态四色（`ImportComponents.kt:359-375`）。
+                Text(this.importStatusLabel(wrapper.status))
+                  .fontSize(LABEL_MEDIUM).fontColor(this.importStatusColor(wrapper.status))
+                  .margin({ right: 4 })
+                // 上游右侧「详情」键（`SmallPlainButton(Icons.Default.Info, R.string.details)`）。
+                Stack() {
+                  AppGlyph({ name: 'info', glyphSize: 18, tint: this.themeColorTextTertiary })
+                }
+                .width(32).height(32)
+                .onClick(() => { this.openImportEditor(index); })
+                .accessibilityText('详情')
+              }.width('100%').padding(14).backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
+                .onClick(() => this.dispatch(dictRuleIntentToggleImportSelection(index)))
+            }
+          }, (wrapper: ImportItemWrapper<DictRule>, index: number) =>
+            `dict_import_${index}_${wrapper.isSelected ? 1 : 0}_${wrapper.status}_${this.importState.version}`)
+        }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
+        .padding({ left: 16, right: 16, bottom: 16 })
+      } else {
+        // 上游 `BatchImportJsonEditContent`：`GSON.toJsonTree(data)` 的每个字段一项，
+        // `BatchImportJsonField(name = entry.key)` 直接把 **JSON 字段原名**当标签（`ImportComponents.kt:275-286`），
+        // 布尔字段渲染成开关卡片（`:318-330`），其余渲染输入框；字符串字段是单行
+        // （`:330-340` 的 `singleLine = !isJsonText`，只有对象/数组才放开成 8 行）。
+        // 字段顺序即 `DictRule.kt:15-23` 的声明顺序：name / urlRule / showRule / enabled / sortNumber。
+        Scroll() {
+          Column({ space: 8 }) {
+            Text('name').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ left: 4 })
+            TextInput({ text: this.draftImportName })
+              .height(48).backgroundColor('#24252C').borderRadius(8).padding({ left: 14, right: 14 })
+              .onChange((value: string) => { this.draftImportName = value; this.applyImportEdit(); })
+            Text('urlRule').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ left: 4 })
+            TextInput({ text: this.draftImportUrlRule })
+              .height(48).backgroundColor('#24252C').borderRadius(8).padding({ left: 14, right: 14 })
+              .onChange((value: string) => { this.draftImportUrlRule = value; this.applyImportEdit(); })
+            Text('showRule').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ left: 4 })
+            TextInput({ text: this.draftImportShowRule })
+              .height(48).backgroundColor('#24252C').borderRadius(8).padding({ left: 14, right: 14 })
+              .onChange((value: string) => { this.draftImportShowRule = value; this.applyImportEdit(); })
+            // 上游布尔字段走 `SwitchSettingItem`，外面还包一层 `GlassCard`（`ImportComponents.kt:320-329`）。
+            Row() {
+              Text('enabled').fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
+              UiSwitchControl({
+                checked: this.draftImportEnabled,
+                onChange: (enabled: boolean) => { this.draftImportEnabled = enabled; this.applyImportEdit(); }
+              })
+            }.width('100%').padding({ left: 14, right: 14, top: 10, bottom: 10 })
+              .backgroundColor('#24252C').borderRadius(8)
+            Text('sortNumber').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ left: 4 })
+            TextInput({ text: this.draftImportSortNumber })
+              .height(48).backgroundColor('#24252C').borderRadius(8).padding({ left: 14, right: 14 })
+              .type(InputType.Number)
+              .onChange((value: string) => { this.draftImportSortNumber = value; this.applyImportEdit(); })
+          }.padding({ left: 16, right: 16, bottom: 16 })
+        }.layoutWeight(1).edgeEffect(EdgeEffect.None).scrollBar(BarState.Off)
       }
-    } catch (_error) {
-      rules = [];
+    }.width('100%').height('100%')
+  }
+
+  /** 导入预览标题：上游 `itemTitle = { it.name }`。 */
+  private importItemTitle(index: number): string {
+    if (index < 0 || index >= this.importState.items.length) {
+      return '导入字典规则';
     }
-    if (rules.length === 0) {
-      this.onUnavailableAction('格式不对');
+    return this.importState.items[index].data.name;
+  }
+
+  /** 进入某一项的逐字段编辑，把当前值装进草稿。 */
+  private openImportEditor(index: number): void {
+    if (index < 0 || index >= this.importState.items.length) {
       return;
     }
-    this.pendingImportRules = rules;
-    // 上游 `comparisonSource()`：已存在的默认不勾选。
-    this.pendingImportSelected = rules.map((rule: DictRule) => !this.localRuleExists(rule.name));
-    this.showImportDialog = true;
+    const rule: DictRule = this.importState.items[index].data;
+    this.draftImportName = rule.name;
+    this.draftImportUrlRule = rule.urlRule;
+    this.draftImportShowRule = rule.showRule;
+    this.draftImportEnabled = rule.enabled;
+    this.draftImportSortNumber = `${rule.sortNumber}`;
+    this.importEditingIndex = index;
   }
 
-  private static isValidRecord(item: DictionaryRuleClipboardData): boolean {
-    return item !== null && item !== undefined &&
-      typeof item.name === 'string' && item.name.trim().length > 0 &&
-      typeof item.urlRule === 'string' && typeof item.showRule === 'string';
-  }
-
-  private static toRule(item: DictionaryRuleClipboardData): DictRule {
-    return {
-      name: (item.name ?? '').trim(),
-      urlRule: item.urlRule ?? '',
-      showRule: item.showRule ?? '',
-      enabled: item.enabled ?? true,
-      sortNumber: item.sortNumber ?? 0
+  /**
+   * 把草稿回写成一条新规则并发 `UpdateImportItem`。
+   *
+   * 上游 `BatchImportJsonField` 每改一个字段就 `onValueChange` → `toImportDataLike` → `onUpdateItem`，
+   * 数字字段解析失败时保留原值（`ImportComponents.kt:419-427` 的 `toLongOrNull`）。
+   */
+  private applyImportEdit(): void {
+    if (this.importEditingIndex < 0 || this.importEditingIndex >= this.importState.items.length) {
+      return;
+    }
+    const original: DictRule = this.importState.items[this.importEditingIndex].data;
+    const parsedSort: number = Number.parseInt(this.draftImportSortNumber, 10);
+    const updated: DictRule = {
+      name: this.draftImportName,
+      urlRule: this.draftImportUrlRule,
+      showRule: this.draftImportShowRule,
+      enabled: this.draftImportEnabled,
+      sortNumber: Number.isNaN(parsedSort) ? original.sortNumber : parsedSort
     };
+    this.dispatch(dictRuleIntentUpdateImportItem(this.importEditingIndex, updated));
+  }
+
+  /** 上游 `ImportStatus` 四态文案（`ImportComponents.kt:361-367`）。 */
+  private importStatusLabel(status: ImportStatus): string {
+    if (status === ImportStatus.New) {
+      return '新增';
+    }
+    if (status === ImportStatus.Update) {
+      return '更新';
+    }
+    if (status === ImportStatus.Existing) {
+      return '已有';
+    }
+    return '错误';
+  }
+
+  /** 上游四态四色：新增 primary / 更新 secondary / 错误 error / 其余 outline（`:368-373`）。 */
+  private importStatusColor(status: ImportStatus): string {
+    if (status === ImportStatus.New) {
+      return this.themeColorPrimary;
+    }
+    if (status === ImportStatus.Update) {
+      return this.themeColorSecondary;
+    }
+    if (status === ImportStatus.Error) {
+      return this.themeColorError;
+    }
+    return this.themeColorOutline;
+  }
+
+  // ---- 列表行：对齐上游 `ReorderableSelectionItem` + 可拖拽排序 ----
+
+  @Builder
+  private ruleRow(item: DictRuleItemUi) {
+    Row() {
+      if (this.selectionMode()) {
+        AppGlyph({ name: this.uiState.selectedIds.includes(item.id) ? 'profileCheck' : 'profileClose',
+          glyphSize: 20, tint: this.uiState.selectedIds.includes(item.id) ? this.themeColorAccent : this.themeColorTextTertiary })
+          .margin({ right: 12 })
+      }
+      // 上游 `ReorderableSelectionItem(title = item.id)`，没有 subtitle（`DictRuleScreen.kt:329-381`）。
+      Text(item.id).fontSize(BODY_MEDIUM)
+        .fontColor(item.isEnabled ? this.themeColorTextPrimary : this.themeColorTextTertiary).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1).constraintSize({ minWidth: 0 })
+      if (!this.selectionMode()) {
+        // 开关、编辑、删除并排；key 里带上 enabled，避免 ArkUI 复用节点导致开关不刷新。
+        UiSwitchControl({
+          checked: item.isEnabled,
+          onChange: (enabled: boolean) => {
+            this.dispatch(dictRuleIntentSetRuleEnabled(item.rule, enabled));
+          }
+        })
+        AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ left: 8 })
+          .onClick(() => this.openEditor(item.id))
+          .accessibilityText(`编辑 ${item.id}`)
+        // 上游 `trailingAction = SmallPlainButton(Delete)`：行内直接删除键。
+        AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextTertiary }).margin({ left: 8 })
+          .onClick(() => this.requestDelete([item.id]))
+          .accessibilityText(`删除 ${item.id}`)
+      }
+    }.width('100%').padding(16)
+      .backgroundColor(this.uiState.selectedIds.includes(item.id) ? this.themeColorSecondaryContainer : this.themeColorSurfaceElevated)
+      .borderRadius(12)
+      .onClick(() => this.dispatch(dictRuleIntentToggleSelection(item.id)))
+  }
+
+  @Builder
+  private dragFollowPreview(item: DictRuleItemUi) {
+    Text(item.id).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
+  }
+
+  private beginRowDrag(name: string): void {
+    this.dragRowKey = name;
+  }
+
+  private endRowDrag(): void {
+    this.dragRowKey = '';
+  }
+
+  /** 拖拽落点：把源行搬到 insertIndex 处，再一次性落库（对齐上游 `MoveItem` + `SaveSortOrder`）。 */
+  private commitRowDrop(insertIndex: number): void {
+    const from: number = this.indexOfName(this.dragRowKey);
+    this.endRowDrag();
+    if (from < 0) {
+      return;
+    }
+    let to: number = insertIndex;
+    if (to > from) {
+      to -= 1;
+    }
+    if (to < 0) {
+      to = 0;
+    }
+    if (to >= this.uiState.items.length) {
+      to = this.uiState.items.length - 1;
+    }
+    if (to === from) {
+      return;
+    }
+    this.dispatch(dictRuleIntentMoveItem(from, to));
+    this.dispatch(dictRuleIntentSaveSortOrder());
+  }
+
+  @Builder
+  private ruleList() {
+    List({ space: 8, scroller: this.listScroller }) {
+      ForEach(this.uiState.items, (item: DictRuleItemUi) => {
+        ListItem() {
+          this.ruleRow(item)
+        }
+        .onDragStart(() => {
+          if (this.searchActive() || this.selectionMode()) {
+            return;
+          }
+          this.beginRowDrag(item.id);
+        })
+      }, (item: DictRuleItemUi) => `${item.id}_${item.isEnabled ? 1 : 0}_${this.uiState.selectedIds.includes(item.id) ? 1 : 0}`)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: 16, right: 16, top: 8, bottom: 120 })
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+    .editMode(true)
+    .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
+      if (itemIndex < 0 || itemIndex >= this.uiState.items.length) {
+        return undefined;
+      }
+      if (this.searchActive() || this.selectionMode()) {
+        return undefined;
+      }
+      this.beginRowDrag(this.uiState.items[itemIndex].id);
+      return this.dragFollowPreview(this.uiState.items[itemIndex]);
+    })
+    .onItemDrop((_event: ItemDragInfo, _itemIndex: number, insertIndex: number, isSuccess: boolean) => {
+      if (isSuccess) {
+        this.commitRowDrop(insertIndex);
+      } else {
+        this.endRowDrag();
+      }
+    })
   }
 
   build() {
     Column() {
-      Blank().height(32)
       Row() {
-        Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
-          .width(36).onClick(() => this.onBack())
+        Stack({ alignContent: Alignment.Center }) {
+          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
+          Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
+        }.width(40).height(40).onClick(() => this.onBack())
+        // 上游取 DynamicTopAppBar.kt:89 back
+        .accessibilityText('返回')
         Blank().layoutWeight(1)
-        AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary }).padding({ left: 8, right: 8 })
+        Stack({ alignContent: Alignment.Center }) {
+          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
+          AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextSecondary })
+        }.width(40).height(40)
           .onClick(() => {
-            this.showSearch = !this.showSearch;
-            if (!this.showSearch) { this.searchQuery = ''; }
+            // 上游 `onSearchToggle = SetSearchMode`：搜索开关由容器持有，页面不另存一份状态。
+            this.dispatch(dictRuleIntentSetSearchMode(!this.searchActive()));
           })
           // 上游取 DynamicTopAppBar.kt:102 search
           .accessibilityText('搜索')
-        AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary }).padding({ left: 6, right: 8 })
+        Stack({ alignContent: Alignment.Center }) {
+          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
+          AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
+        }.width(40).height(40)
           .onClick(() => { this.importMenuVisible = !this.importMenuVisible; })
           // 上游取 DynamicTopAppBar.kt:113 more_menu
           .accessibilityText('更多菜单')
@@ -5150,320 +5449,125 @@ export struct DictionaryRulesPage {
             width: PROFILE_MENU_WIDTH,
             onStateChange: (event: PopupStateChangeParam) => { this.importMenuVisible = event.isVisible; }
           })
-      }.width('100%').height(40).padding({ left: 18, right: 18 })
-      Row() {
-        Text(this.selectionMode ? `已选择 ${this.selectedRuleIds.length} 项` : '字典规则')
-          .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
-      }.width('100%').padding({ left: 18, right: 18, top: 12 })
+      }.width('100%').height(40).padding({ left: 11, right: 12 }).margin({ top: this.appTopInset - 8 })
 
-      if (this.showSearch) {
+      Text(this.selectionMode() ? `已选择 ${this.uiState.selectedIds.length} 项` : '字典规则')
+        .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
+        .width('100%').padding({ left: 12, right: 18, top: 12 })
+
+      if (this.searchActive()) {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索字典规则', text: this.searchQuery })
+          TextInput({ placeholder: '搜索字典规则', text: this.uiState.searchKey })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1)
             .id('my_dictionary_rule_search')
             .onAppear(() => focusControl.requestFocus('my_dictionary_rule_search'))
-            .onChange((value: string) => this.searchQuery = value)
+            .onChange((value: string) => this.dispatch(dictRuleIntentUpdateSearchQuery(value)))
         }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
           .margin({ left: 16, right: 16, top: 8, bottom: 4 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
       }
 
-      if (this.selectionMode) {
+      if (this.selectionMode()) {
         Row() {
-          Text(this.selectedRuleIds.length === 0 ? '取消' : `已选择 ${this.selectedRuleIds.length} 项`)
+          Text(`已选择 ${this.uiState.selectedIds.length} 项`)
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-            .onClick(() => this.exitSelection())
+            .onClick(() => this.dispatch(dictRuleIntentClearSelection()))
           Text('全选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
-            .onClick(() => this.selectAllVisible())
+            .onClick(() => this.dispatch(dictRuleIntentSelectAll()))
           Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
-            .onClick(() => this.invertSelection())
+            .onClick(() => this.dispatch(dictRuleIntentInvertSelection()))
         }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 4 })
         Row() {
+          // 上游 `ActionItem(enable)` / `ActionItem(disable_selection)`（`DictRuleScreen.kt:296-300`）。
           Text('启用').fontSize(TITLE_SMALL)
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchEnabled(true))
-          Text('停用').fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchEnabled(false))
+            .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
+            .onClick(() => this.dispatch(dictRuleIntentEnableSelection()))
+          Text('禁用所选').fontSize(TITLE_SMALL).margin({ left: 18 })
+            .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
+            .onClick(() => this.dispatch(dictRuleIntentDisableSelection()))
           Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchExport())
+            .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
+            // 上游 `export` 动作只是 `showExportSheet = true`，具体走「系统文件夹选择器」还是
+            // 「上传 URL」在面板里再选。
+            .onClick(() => { this.sheetMode = 'export'; })
           Blank().layoutWeight(1)
           Text('删除').fontSize(TITLE_SMALL)
-            .fontColor(this.selectedRuleIds.length > 0 ? '#D99AA5' : '#5C5E68')
-            .onClick(() => this.requestDelete(this.selectedRuleIds))
+            .fontColor(this.uiState.selectedIds.length > 0 ? '#D99AA5' : '#5C5E68')
+            .onClick(() => this.requestDelete(this.selectedNames()))
         }.width('100%').padding({ left: 18, right: 18, top: 2, bottom: 10 })
       }
-      RuleListBody({
-        rules: this.rules, query: this.searchQuery, selectedIds: this.selectedRuleIds,
-        selectionMode: this.selectionMode, sortMode: this.sortMode, emptyMessage: '暂无字典规则',
-        onOpen: (id: string) => this.openEditor(id),
-        onToggle: (id: string) => this.toggleSelectedRule(id),
-        onLongSelect: (id: string) => { this.selectionMode = true; this.selectedRuleIds = [id]; },
-        onMove: (id: string, direction: number) => this.onMoveRule(id, direction),
-        onEnabledChange: (id: string, enabled: boolean) => this.onToggleRule(id, enabled),
-        onMoveToEdge: (id: string, toTop: boolean) => this.onMoveRuleToEdge(id, toTop),
-        onDelete: (id: string) => this.requestDelete([id])
-      }).layoutWeight(1)
-        .bindSheet(this.showImportDialog, this.importDialogSheet(), {
-          height: SheetSize.LARGE,
-          dragBar: true,
-          showClose: false,
-          backgroundColor: this.themeColorSurfaceTertiary,
-          onDisappear: () => { this.showImportDialog = false; }
-        })
-      Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          AppGlyph({ name: 'add', glyphSize: 24, tint: this.themeColorTextPrimary })
-        }.width(56).height(56).backgroundColor(this.themeColorAccent).borderRadius(28)
-          .onClick(() => this.openCreator())
-          // 上游取 RuleListScaffold.kt 默认 FAB add
-          .accessibilityText('添加')
-      }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
-        .bindSheet(this.showAddRule, this.ruleEditorSheet(), {
-          height: 620,
-          dragBar: true,
-          showClose: false,
-          backgroundColor: this.themeColorSurfaceTertiary,
-          onDisappear: () => { this.showAddRule = false; this.showPasteAuthorization = false; }
-        })
-    }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      // ArkUI 一个节点只能挂一个 bindSheet，后绑定的会覆盖先绑定的（本文件 :1945 / :2586 两处已记过这条坑）。
-      // 所以这里只留「辅助面板」一档，编辑面板挂到 FAB 上、批量导入挂到列表容器上，三个节点各挂一个。
-      .bindSheet(this.showImportSheet || this.showUrlInput || this.confirmSheet === 'confirmDelete', this.auxSheetContent(), {
-        // 三档都只有几行内容，用内容自适应高度，避免半屏空白。
+
+      if (this.uiState.items.length === 0) {
+        Column() {
+          Text('(；′⌒`)').fontSize(HEADLINE_LARGE).fontColor(this.themeColorTextPrimary)
+          Text(this.uiState.searchKey.length > 0 ? '没有匹配的规则' : '暂无字典规则')
+            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).margin({ top: 8 })
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      } else {
+        this.ruleList()
+      }
+
+      // 上游 `RuleListScaffold` 默认 FAB：`visible = state.selectedIds.isEmpty()`，选择态隐藏。
+      if (!this.selectionMode()) {
+        Row() {
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({ name: 'add', glyphSize: 22, tint: this.themeColorAccent })
+          }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
+            .onClick(() => this.openCreator())
+            // 上游取 RuleListScaffold.kt 默认 FAB add
+            .accessibilityText('添加')
+        }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 16 })
+      }
+
+      // ArkUI 一个组件只能绑定一个半模态：同一组件上后挂的 bindSheet 会覆盖前一个、两个都弹不出来
+      // （`SourceLoginSheet.ets` 的 build() 注释里有上机实测记录）。所以四个弹层各挂一个 1×1 兄弟节点。
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.showRuleEditor, this.ruleEditorSheet(), {
+        height: SheetSize.LARGE,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => { this.showRuleEditor = false; this.showPasteAuthorization = false; }
+      })
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.pendingDeleteNames.length > 0, this.DeleteConfirmSheet(), {
+        // 删除确认只有几行文字，用内容自适应高度，避免半屏空白。
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => this.cancelDelete()
+      })
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.importState.kind === IMPORT_STATE_SUCCESS, this.BatchImportSheet(), {
+        height: 620,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
         onDisappear: () => {
-          this.showImportSheet = false;
-          this.showUrlInput = false;
-          if (this.confirmSheet === 'confirmDelete') { this.confirmSheet = ''; }
+          this.importEditingIndex = -1;
+          this.dispatch(dictRuleIntentCancelImport());
         }
       })
-  }
-
-  /**
-   * 「辅助面板」这一档的内容分派：导入来源 / URL 输入 / 删除确认三选一。
-   * ArkUI 同一节点只能挂一个 bindSheet，所以按状态切内容，而不是叠多个 bindSheet。
-   */
-  @Builder
-  private auxSheetContent() {
-    if (this.showImportSheet) {
-      this.importSourceSheet()
-    } else if (this.showUrlInput) {
-      this.urlInputSheet()
-    } else {
-      this.DeleteConfirmSheet()
-    }
-  }
-
-  /** 删除确认面板，对齐上游 `AppAlertDialog(text = sure_del)`。 */
-  @Builder
-  private DeleteConfirmSheet() {
-    Column() {
-      Text('删除规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-        .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
-      Text(this.pendingDeleteNames.length > 1
-        ? `确定删除选中的 ${this.pendingDeleteNames.length} 条字典规则？删除后可通过导入恢复。`
-        : '确定删除这条字典规则？删除后可通过导入恢复。')
-        .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
-        .width('100%').padding({ left: 18, right: 18, bottom: 20 })
-      Row() {
-        Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1).textAlign(TextAlign.Center)
-          .padding({ top: 14, bottom: 14 })
-          .onClick(() => this.cancelDelete())
-        Text('删除').fontSize(LABEL_LARGE).fontColor('#D99AA5').layoutWeight(1).textAlign(TextAlign.Center)
-          .padding({ top: 14, bottom: 14 })
-          .onClick(async () => { await this.confirmDelete(); })
-      }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
-    }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
-  }
-}
-
-interface DictionaryRuleClipboardData {
-  name?: string;
-  urlRule?: string;
-  showRule?: string;
-  enabled?: boolean;
-  sortNumber?: number;
-}
-
-@Component
-export struct DictionaryRuleEditPage {
-  @State ruleActionsMenuVisible: boolean = false;
-  @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
-  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
-  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
-  @StorageProp('appTopInset') appTopInset: number = 0;
-  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
-  @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
-  @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
-  @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
-  @StorageProp('themeAppBackground') themeAppBackground: string = '';
-  @StorageProp('themePureBlack') themePureBlack: boolean = false;
-  onBack: () => void = () => {};
-  onUnavailableAction: (message: string) => void = (_message: string) => {};
-  @State name: string = '';
-  @State urlRule: string = '';
-  @State showRule: string = '';
-  @State showPasteAuthorization: boolean = false;
-
-  @Builder
-  private RuleActionsMenu() {
-    UiMenuPanel({
-      items: this.dictEditActionItems(),
-      panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.ruleActionsMenuVisible = false; this.onDictEditActionSelect(key); }
-    })
-  }
-
-  private dictEditActionItems(): UiMenuItem[] {
-    return [
-      { key: 'copy', title: '复制规则' },
-      { key: 'paste', title: '粘贴规则' }
-    ];
-  }
-
-  private onDictEditActionSelect(key: string): void {
-    if (key === 'copy') {
-      this.copyRule();
-    } else if (key === 'paste') {
-      this.showPasteAuthorization = true;
-    }
-  }
-
-  private clipboardJson(): string {
-    return JSON.stringify({
-      name: this.name,
-      urlRule: this.urlRule,
-      showRule: this.showRule,
-      enabled: true,
-      sortNumber: 0
-    });
-  }
-
-  private async copyRule(): Promise<void> {
-    try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.clipboardJson());
-      await pasteboard.getSystemPasteboard().setData(data);
-      this.onUnavailableAction('规则已复制到剪贴板');
-    } catch (_error) {
-      this.onUnavailableAction('复制规则失败');
-    }
-  }
-
-  private async pasteRule(result: PasteButtonOnClickResult): Promise<void> {
-    this.showPasteAuthorization = false;
-    if (result !== PasteButtonOnClickResult.SUCCESS) {
-      this.onUnavailableAction('未获得读取剪贴板授权');
-      return;
-    }
-    try {
-      const data = await pasteboard.getSystemPasteboard().getData();
-      if (data.getRecordCount() === 0) {
-        this.onUnavailableAction('剪贴板为空');
-        return;
+      // 上游的 `showImportSheet` / `showExportSheet` / `showUrlInput` 三个开关（`DictRuleScreen.kt:100-103`）
+      // 本地合成一个 `sheetMode`，因此只需要这一个半模态节点。
+      Stack() {
       }
-      const parsed: DictionaryRuleClipboardData = JSON.parse(data.getRecord(0).toPlainText());
-      if (typeof parsed.name !== 'string' || typeof parsed.urlRule !== 'string' ||
-        typeof parsed.showRule !== 'string') {
-        this.onUnavailableAction('剪贴板规则格式无效');
-        return;
-      }
-      this.name = parsed.name;
-      this.urlRule = parsed.urlRule;
-      this.showRule = parsed.showRule;
-      this.onUnavailableAction('规则已从剪贴板填入');
-    } catch (_error) {
-      this.onUnavailableAction('剪贴板规则格式无效');
-    }
-  }
-
-  @Builder
-  private RuleField(label: string, value: string, field: string, multiline: boolean = false) {
-    Column() {
-      Text(label).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#C3C5CD').margin({ left: 14, bottom: 3 })
-      if (multiline) {
-        TextArea({ placeholder: '', text: value })
-          .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-          .height(120).backgroundColor('#24252C').borderRadius(8).padding({ left: 14, right: 14, top: 14 })
-          .width('100%').onChange((text: string) => this.updateField(field, text))
-      } else {
-        TextInput({ placeholder: '', text: value })
-          .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-          .height(58).backgroundColor('#24252C').borderRadius(8).padding({ left: 14, right: 14 })
-          .width('100%').onChange((text: string) => this.updateField(field, text))
-      }
-      Row().width('100%').height(1).backgroundColor('#898B94')
-    }.width('100%').alignItems(HorizontalAlign.Start).margin({ bottom: 12 })
-  }
-
-  private updateField(field: string, value: string): void {
-    if (field === 'name') { this.name = value; }
-    else if (field === 'urlRule') { this.urlRule = value; }
-    else { this.showRule = value; }
-  }
-
-  private saveRule(): void {
-    if (this.name.trim().length === 0) {
-      this.onUnavailableAction('名称不能为空');
-      return;
-    }
-    this.onUnavailableAction('字典规则存储尚未接入，规则未保存');
-  }
-
-  build() {
-    Column() {
-      Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40).onClick(() => this.onBack())
-        // 上游取 DynamicTopAppBar.kt:89 back（图标 reader_back，动作 onBack）
-        .accessibilityText('返回')
-        Blank().layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
-                }.width(40).height(40)
-          .onClick(() => { this.ruleActionsMenuVisible = !this.ruleActionsMenuVisible; })
-          // 上游取 RuleEditSheet.kt:159 more_menu
-          .accessibilityText('更多菜单')
-.bindPopup(this.ruleActionsMenuVisible, {
-  builder: this.RuleActionsMenu,
-  placement: Placement.BottomRight,
-  popupColor: '#00000000',
-  enableArrow: false,
-  autoCancel: true,
-  width: PROFILE_MENU_WIDTH,
-  onStateChange: (event: PopupStateChangeParam) => { this.ruleActionsMenuVisible = event.isVisible; }
-})
-      }.width('100%').height(40).padding({ left: 11, right: 12 }).margin({ top: this.appTopInset - 8 })
-      Text('字典规则').fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
-        .width('100%').padding({ left: 14, right: 0, top: 12 })
-      Scroll() {
-        Column() {
-          this.RuleField('名称', this.name, 'name')
-          this.RuleField('Url规则 (urlRule)', this.urlRule, 'urlRule')
-          this.RuleField('显示规则 (showRule)', this.showRule, 'showRule', true)
-        }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, top: 0, bottom: 140 })
-          .layoutWeight(1)
-      }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).layoutWeight(1).scrollBar(BarState.Off)
-      Row() {
-        if (this.showPasteAuthorization) {
-          PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
-            .onClick(async (_event: ClickEvent, result: PasteButtonOnClickResult) => await this.pasteRule(result))
-        }
-        Blank()
-        Stack({ alignContent: Alignment.Center }) {
-          AppGlyph({ name: 'profileSave', glyphSize: 20, tint: this.themeColorAccent })
-        }.width(50).height(50).backgroundColor('#454F70').borderRadius(14).onClick(() => this.saveRule())
-        // 上游取 RuleEditSheet.kt:159 保存键
-        .accessibilityText('保存')
-      }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      .width(1).height(1)
+      .bindSheet(this.sheetMode.length > 0, this.sheetContent(), {
+        height: SheetSize.FIT_CONTENT,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => { this.sheetMode = ''; }
+      })
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }
 }

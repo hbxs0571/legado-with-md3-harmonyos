@@ -250,15 +250,27 @@ export function dictRuleIntentSaveImportedRules(): DictRuleIntent {
   return dictRuleIntent('SaveImportedRules');
 }
 
-/** 上游 `:66-68 DictRuleEffect`：只有 `ShowMessage`。 */
+/**
+ * 上游 `:66-68 DictRuleEffect` 只有 `ShowMessage`，但页面同时消费 `events`
+ * （`DictRuleScreen.kt:114-136` 的 `BaseRuleEvent.ShowSnackbar`），上传成功那一条带
+ * `actionLabel = "复制链接"` 与 `url`（`BaseRuleViewModel.kt:208-220`）。
+ *
+ * 本地没有 snackbar，两条通道合成一条 effect 通道，所以这里补上两个字段承载 Snackbar 那部分；
+ * 其余消息这两个字段留空。与批9-E 的 `HighlightTagRuleEffect` 同型。
+ */
 export interface DictRuleEffect {
   kind: string;
   message: string;
+  /** 右侧动作文案（上传成功时为「复制链接」）。 */
+  actionLabel: string;
+  /** 动作要复制的链接。 */
+  url: string;
 }
 
-/** 上游 `ShowMessage(message)`。 */
-export function dictRuleEffectShowMessage(message: string): DictRuleEffect {
-  return { kind: 'ShowMessage', message: message };
+/** 上游 `ShowMessage(message)`；带 `actionLabel` + `url` 时等价于带动作的 Snackbar。 */
+export function dictRuleEffectShowMessage(message: string, actionLabel: string = '',
+  url: string = ''): DictRuleEffect {
+  return { kind: 'ShowMessage', message: message, actionLabel: actionLabel, url: url };
 }
 
 /**
