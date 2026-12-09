@@ -207,14 +207,25 @@ export function highlightTagRuleIntentSaveImportedRules(): HighlightTagRuleInten
   return highlightTagRuleIntent('SaveImportedRules');
 }
 
-/** 上游 `HighlightTagRuleEffect`（1 支）。 */
+/**
+ * 上游 `HighlightTagRuleEffect`（1 支）。
+ *
+ * `actionLabel` / `url` 对齐上游 `BaseRuleEvent.ShowSnackbar(message, actionLabel, url)`：
+ * 上传规则成功后 `actionLabel = "复制链接"`、`url` 是直链（`BaseRuleViewModel.kt:214-220`），
+ * 页面据此把提示改成带「复制链接」的对话框。其余消息这两个字段留空。
+ */
 export interface HighlightTagRuleEffect {
   kind: string;
   message: string;
+  /** 右侧动作文案（上传成功时为「复制链接」）。 */
+  actionLabel: string;
+  /** 动作要复制的链接。 */
+  url: string;
 }
 
-export function highlightTagRuleEffectShowMessage(message: string): HighlightTagRuleEffect {
-  return { kind: 'ShowMessage', message: message };
+export function highlightTagRuleEffectShowMessage(message: string, actionLabel: string = '',
+  url: string = ''): HighlightTagRuleEffect {
+  return { kind: 'ShowMessage', message: message, actionLabel: actionLabel, url: url };
 }
 
 /** 上游 `HighlightTagRuleContract.kt:65-68 HighlightTagRuleRenderState`。 */

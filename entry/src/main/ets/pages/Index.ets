@@ -30,7 +30,7 @@ import { BookSourceRepository } from '../data/BookSourceRepository';
 import { MergedBook } from '../bookSource/SearchResultMerger';
 import {
   BookSourceManagePage, ReplaceRulesPage, ReplaceRuleEditPage, TxtTocRulesPage, DictionaryRulesPage,
-  DictionaryRuleEditPage, HighlightTagRulesPage, HighlightTagRuleEditPage,
+  DictionaryRuleEditPage, HighlightTagRulesPage,
   AllBookmarksPage, ReadRecordsPage, CacheManagementPage,
   AboutAppPage, AiChatPage, AppSettingsHomePage, BookmarkBookSummary, BookmarkEntrySummary, RuleListEntry
 } from './ProfileSubPages';
@@ -16889,8 +16889,6 @@ private canWriteInto(dir: string): boolean {
         }
       } else if (this.profileSubpage === ProfileRoute.DICTIONARY_RULE_EDIT) {
         this.profileSubpage = ProfileRoute.DICTIONARY_RULES;
-      } else if (this.profileSubpage === ProfileRoute.HIGHLIGHT_TAG_RULE_EDIT) {
-        this.profileSubpage = ProfileRoute.HIGHLIGHT_TAG_RULES;
       } else if (this.profileSubpage === ProfileRoute.APP_SETTINGS) {
         this.route = this.profileDetailReturnRoute;
       } else if (this.profileSubpage === ProfileRoute.ALOUD_ENGINE) {
@@ -18011,13 +18009,6 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.HIGHLIGHT_TAG_RULES) {
           HighlightTagRulesPage({
             onBack: () => this.route = this.profileDetailReturnRoute,
-            onOpenEditor: () => this.profileSubpage = ProfileRoute.HIGHLIGHT_TAG_RULE_EDIT,
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
-          })
-        .transition(this.routeTransition())
-        } else if (this.profileSubpage === ProfileRoute.HIGHLIGHT_TAG_RULE_EDIT) {
-          HighlightTagRuleEditPage({
-            onBack: () => this.profileSubpage = ProfileRoute.HIGHLIGHT_TAG_RULES,
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)
           })
         .transition(this.routeTransition())

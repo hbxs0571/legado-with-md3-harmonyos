@@ -15,7 +15,6 @@ export enum ProfileRoute {
   /** 目录规则预览页：挑一条规则看它能切出多少章，选中后直接应用到当前书。 */
   TXT_TOC_RULE_PREVIEW = 'txtTocRulePreview',
   DICTIONARY_RULES = 'dictionaryRules',
-  HIGHLIGHT_TAG_RULE_EDIT = 'highlightTagRuleEdit',
   HIGHLIGHT_TAG_RULES = 'highlightTagRules',
   AI_CHAT = 'aiChat',
   APP_SETTINGS = 'appSettings',

@@ -85,6 +85,135 @@ export class HighlightTagRuleRepository {
     return operation;
   }
 
+  // ---- 上游 HighlightTagRuleRepository.kt 的读写方法 ----
+  // 上游这批方法都是 `dao.*` 的一行转调；本地多一步「写后重读整表刷新缓存」，
+  // 因为本地缓存同时被备份链路与界面同步读取，手工维护顺序容易与库不一致。
+
+  /**
+   * 上游 `HighlightTagRuleRepository.kt flowAll()`：上游是 `Flow`，本地落成一次性读取
+   * （平台没有 Room 的 Flow 对应物，调用方需要持续观察时自己重查，与 `HighlightTagRuleDao` 同口径）。
+   */
+  async flowAll(context: Context): Promise<HighlightTagRule[]> {
+    const rules = await HighlightTagRuleDao.flowAll(context);
+    this.cachedRules = this.copyRules(rules);
+    return this.copyRules(rules);
+  }
+
+  /** 上游 `getEnabled()`：只取启用的规则，按 `order` 升序（高亮渲染用）。 */
+  async getEnabled(context: Context): Promise<HighlightTagRule[]> {
+    return HighlightTagRuleDao.getEnabled(context);
+  }
+
+  /** 上游 `insert(vararg rule)`：逐条 REPLACE 写入。 */
+  async insert(context: Context, rules: HighlightTagRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    await HighlightTagRuleDao.insert(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `delete(vararg rule)`。 */
+  async delete(context: Context, rules: HighlightTagRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    await HighlightTagRuleDao.delete(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `update(vararg rule)`。 */
+  async update(context: Context, rules: HighlightTagRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    await HighlightTagRuleDao.update(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `findById(id)`。 */
+  async findById(context: Context, id: number): Promise<HighlightTagRule | undefined> {
+    return HighlightTagRuleDao.getById(context, id);
+  }
+
+  /** 上游 `getByIds(ids)`：空集合直接返回空表，不打数据库。 */
+  async getByIds(context: Context, ids: number[]): Promise<HighlightTagRule[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    return HighlightTagRuleDao.getByIds(context, ids);
+  }
+
+  /** 上游 `enableByIds(ids)`：空集合直接返回；先取行、改字段，再整批 update。 */
+  async enableByIds(context: Context, ids: number[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    const rules = await HighlightTagRuleDao.getByIds(context, ids);
+    if (rules.length === 0) {
+      return;
+    }
+    const updated: HighlightTagRule[] = rules.map((rule: HighlightTagRule): HighlightTagRule => {
+      return { id: rule.id, title: rule.title, pattern: rule.pattern, enabled: true, order: rule.order };
+    });
+    await HighlightTagRuleDao.update(context, updated);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `disableByIds(ids)`：与 `enableByIds` 同构，只把 enabled 写 false。 */
+  async disableByIds(context: Context, ids: number[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    const rules = await HighlightTagRuleDao.getByIds(context, ids);
+    if (rules.length === 0) {
+      return;
+    }
+    const updated: HighlightTagRule[] = rules.map((rule: HighlightTagRule): HighlightTagRule => {
+      return { id: rule.id, title: rule.title, pattern: rule.pattern, enabled: false, order: rule.order };
+    });
+    await HighlightTagRuleDao.update(context, updated);
+    await this.reloadCache(context);
+  }
+
+  /**
+   * 上游 `deleteByIds(ids)`：先按 id 取行，再逐行删除。
+   * 上游写法如此（`dao.getByIds(ids)` 后 `dao.delete(*rules)`），照抄不改成 `DELETE ... IN (...)`。
+   */
+  async deleteByIds(context: Context, ids: number[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    const rules = await HighlightTagRuleDao.getByIds(context, ids);
+    if (rules.length === 0) {
+      return;
+    }
+    await HighlightTagRuleDao.delete(context, rules);
+    await this.reloadCache(context);
+  }
+
+  /** 上游 `moveOrder(rules)`：按传入顺序把 `order` 重编成 0..n-1 再整批更新。 */
+  async moveOrder(context: Context, rules: HighlightTagRule[]): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    const updated: HighlightTagRule[] = rules.map((rule: HighlightTagRule, index: number): HighlightTagRule => {
+      return { id: rule.id, title: rule.title, pattern: rule.pattern, enabled: rule.enabled, order: index };
+    });
+    await HighlightTagRuleDao.update(context, updated);
+    await this.reloadCache(context);
+  }
+
+  /** 写操作后重读整表刷新缓存（缓存存在的目的是让备份与界面能同步读）。 */
+  private async reloadCache(context: Context): Promise<void> {
+    try {
+      const rules = await HighlightTagRuleDao.getAll(context);
+      this.cachedRules = this.copyRules(rules);
+    } catch (error) {
+      console.error(`高亮标签规则缓存刷新失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   /** 整表重写；事务由 DAO 内部统一开，嵌套调用并入外层事务。 */
   private async replaceAll(context: Context, rules: HighlightTagRule[]): Promise<void> {
     await HighlightTagRuleDao.deleteAll(context);
