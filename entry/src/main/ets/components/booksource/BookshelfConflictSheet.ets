@@ -27,7 +27,18 @@ import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../UiTokens';
 // `export { X } from ...` 只做转发、不会把 X 引入本文件作用域，本文件自身也要用。
 import { BookshelfConflict, ConflictBookSummary } from '../../domain/model/BookshelfConflict';
 import { Strings } from '../../lib/Strings';
+import { UiStateStore, UiStateValue } from '../../lib/UiStateStore';
 export { BookshelfConflict, ConflictBookSummary };
+
+/**
+ * 冲突面板界面态的持久化命名空间（批11f）。
+ *
+ * 上游 `ui/widget/components/conflict/BookshelfConflictSheet.kt` 三条 `rememberSaveable`：
+ * `:97 options`（带 `stateKey` + `ChangeSourceMigrationOptionsSaver`）、`:100 showOptions`（无 key）、
+ * `:101 selectedBookUrl`（带 `stateKey`）。只有无 key 的 `showOptions` 需要跨重建存活——
+ * 另外两条带 key，换一本冲突书就重置，本地每次新挂载本就回默认值，行为一致。
+ */
+const CONFLICT_UI_NAMESPACE: string = 'bookshelfConflict';
 
 /** 「书架里已有的同作品」卡片，对齐上游 `ConflictBookCard`。 */
 @Component
@@ -161,6 +172,26 @@ export struct BookshelfConflictSheet {
   @State private options: ChangeSourceMigrationOptions = defaultMigrationOptions();
   @State private showOptions: boolean = false;
   @State private selectedBookUrl: string = '';
+
+  /**
+   * 批11f：恢复上游 `BookshelfConflictSheet.kt:100` 的 `showOptions`（`rememberSaveable`，无 key）。
+   *
+   * 上游同文件还有两条：`:97 options`（带 `stateKey` + 自定义 Saver）与 `:101 selectedBookUrl`
+   * （带 `stateKey`）——都随「换了一本冲突书」重置，属面板内重置语义，本地 `:161` / `:163`
+   * 也在每次新挂载时回默认值，行为一致，故不落盘。
+   * 本组件是 `if (bookshelfConflict !== undefined)` 条件挂载的（`SearchPage.ets:2288`、
+   * `ExploreShowPage.ets:1445`），所以 `aboutToAppear` / `aboutToDisappear` 恰好成对。
+   */
+  aboutToAppear(): void {
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.showOptions = UiStateStore.getBoolean(CONFLICT_UI_NAMESPACE, 'showOptions', false);
+  }
+
+  aboutToDisappear(): void {
+    const values = new Map<string, UiStateValue>();
+    values.set('showOptions', this.showOptions);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, CONFLICT_UI_NAMESPACE, values);
+  }
 
   /** 上游 `target = candidates.firstOrNull { it.bookUrl == selectedBookUrl } ?: candidates.first()`。 */
   private target(): ConflictBookSummary {

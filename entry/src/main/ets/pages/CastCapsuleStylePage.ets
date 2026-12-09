@@ -15,6 +15,20 @@ import {
 import { CastCapsuleGeometry } from '../reader/cast/CastCapsuleGeometry';
 import { picker } from '@kit.CoreFileKit';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+
+/**
+ * 本页界面态的持久化命名空间（批11f）。
+ *
+ * 上游 `ui/book/readaloud/cast/CastCapsuleStyleScreen.kt` 的 `rememberSaveable`：
+ * `:104 type`（当前页签）、`:114 showColorPicker`（取色面板显隐）、`:115 colorNightSlot`
+ * （取的是深色位还是浅色位）。三处都无 key，跨重建存活。
+ * `:116 imageNightSlot`（选图取的是深色位还是浅色位）本地没有对应状态——选图走
+ * `pickImage(type, night)`，`night` 是点击时直接传的实参（`CastCapsuleStylePage.ets:146`），
+ * 没有独立开关，故无落点。`:112 pickerType` 上游是普通 `remember`，但本地它决定取色面板
+ * 改的是哪一类胶囊，面板恢复打开时必须一起恢复，否则会把颜色写回错的那一类，故一并存。
+ */
+const CAST_STYLE_UI_NAMESPACE: string = 'castCapsuleStyle';
 
 /**
  * 朗读胶囊设置页（我的 → 朗读规则 → 朗读胶囊设置），逐条对齐上游
@@ -68,7 +82,31 @@ export struct CastCapsuleStylePage {
   onToast: (message: string) => void = () => {};
 
   aboutToAppear(): void {
+    // 批11f：恢复上游三条 `rememberSaveable`（`CastCapsuleStyleScreen.kt:104/114/115`）。
+    // `pickerType` / `colorSheetValue` 随之恢复：取色面板若恢复成打开态，必须知道改的是哪一类、
+    // 当前值是什么，否则确认时会把颜色写到别的胶囊上。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.selectedTab = UiStateStore.getInt(CAST_STYLE_UI_NAMESPACE, 'selectedTab', 0);
+    if (this.selectedTab < 0 || this.selectedTab >= CAST_STYLE_TYPES.length) {
+      this.selectedTab = 0;
+    }
+    this.colorSheetVisible = UiStateStore.getBoolean(CAST_STYLE_UI_NAMESPACE, 'colorSheetVisible', false);
+    this.colorNightSlot = UiStateStore.getBoolean(CAST_STYLE_UI_NAMESPACE, 'colorNightSlot', false);
+    const restoredPickerType = UiStateStore.getString(CAST_STYLE_UI_NAMESPACE, 'pickerType', CAST_STYLE_ROLE);
+    this.pickerType = CAST_STYLE_TYPES.indexOf(restoredPickerType) >= 0 ? restoredPickerType : CAST_STYLE_ROLE;
+    this.colorSheetValue = UiStateStore.getString(CAST_STYLE_UI_NAMESPACE, 'colorSheetValue', '#000000');
     this.reload();
+  }
+
+  aboutToDisappear(): void {
+    // 批11f：与 `aboutToAppear` 的读取成对。
+    const values = new Map<string, UiStateValue>();
+    values.set('selectedTab', this.selectedTab);
+    values.set('colorSheetVisible', this.colorSheetVisible);
+    values.set('colorNightSlot', this.colorNightSlot);
+    values.set('pickerType', this.pickerType);
+    values.set('colorSheetValue', this.colorSheetValue);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, CAST_STYLE_UI_NAMESPACE, values);
   }
 
   private reload(): void {

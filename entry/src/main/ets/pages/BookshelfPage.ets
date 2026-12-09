@@ -83,6 +83,19 @@ import {
 } from '../data/AutoGroupEngine';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+
+/**
+ * 本页界面态的持久化命名空间（批11f）。
+ *
+ * 上游 `ui/main/bookshelf/BookshelfConfigSheet.kt:68` 的 `showTagContentDialog` 是
+ * `rememberSaveable`（无 key），本地对应本页的 `showTagContentDialog`（标签内容弹窗）。
+ * 同文件 `:701-703` 的 `showCustomTags` / `showSourceTags` / `showWordCount` 虽然也是
+ * `rememberSaveable`，但它们所在的 `BookshelfTagContentDialog` 只在 `if (showTagContentDialog)`
+ * 里组合，离开组合后没有 `SaveableStateHolder` 承接，每次打开都按设置初值重建——本地
+ * `:1006-1008` 每次打开同样从 `layoutDraft` 重新初始化，行为一致，故不落盘。
+ */
+const BOOKSHELF_UI_NAMESPACE: string = 'bookshelf';
 
 /**
  * 卡片式菜单的统一宽度，与详情页溢出菜单同口径。
@@ -595,6 +608,9 @@ export struct BookshelfPage {
   }
 
   aboutToAppear(): void {
+    // 批11f：恢复上游 `BookshelfConfigSheet.kt:68` 的 `showTagContentDialog`（`rememberSaveable`，无 key）。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.showTagContentDialog = UiStateStore.getBoolean(BOOKSHELF_UI_NAMESPACE, 'showTagContentDialog', false);
     // Index 的布局恢复是异步的；这里先尝试一次，若拿到的是默认值，@Watch 会在恢复完成后再灌一次。
     this.onLayoutChanged();
     this.resolveWindowOrientation();
@@ -610,6 +626,10 @@ export struct BookshelfPage {
   }
 
   aboutToDisappear(): void {
+    // 批11f：与 `aboutToAppear` 的读取成对。
+    const values = new Map<string, UiStateValue>();
+    values.set('showTagContentDialog', this.showTagContentDialog);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, BOOKSHELF_UI_NAMESPACE, values);
     if (this.bookshelfWindow !== undefined) {
       this.bookshelfWindow.off('windowSizeChange', this.windowSizeListener);
       this.bookshelfWindow = undefined;

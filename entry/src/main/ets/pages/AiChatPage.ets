@@ -110,9 +110,10 @@ const CHAT_REASONING_LABELS: string[] = ['关闭', '自动', '轻度', '中', '�
 const CHAT_REASONING_LEVELS: string[] = [AI_REASONING_OFF, AI_REASONING_AUTO, AI_REASONING_LOW,
   AI_REASONING_MEDIUM, AI_REASONING_HIGH, AI_REASONING_XHIGH, AI_REASONING_MAX];
 /**
- * 界面态命名空间（批11e）。本页有三处上游用 `rememberSaveable`：
- * `AiChatScreen.kt:140` 草稿、`:146` 错误详情、`:651` 历史抽屉搜索词。
- * `:652` 的 `showSearch` 本地没有对应开关（搜索框常驻抽屉），故不存。
+ * 界面态命名空间（批11e，批11f 补一处）。本页有四处上游用 `rememberSaveable`：
+ * `AiChatScreen.kt:140` 草稿、`:146` 错误详情、`:651` 历史抽屉搜索词，
+ * 以及 `AiReasoningModeButton.kt:33` 的思考档位面板显隐（`showReasoningSheet`）。
+ * `AiChatScreen.kt:652` 的 `showSearch` 本地没有对应开关（搜索框常驻抽屉），故不存。
  */
 const AI_CHAT_UI_NAMESPACE: string = 'aiChat';
 
@@ -182,16 +183,22 @@ export struct AiChatPage {
     this.draft = UiStateStore.getString(AI_CHAT_UI_NAMESPACE, 'draft', '');
     this.errorDialogMessage = UiStateStore.getString(AI_CHAT_UI_NAMESPACE, 'errorDialogMessage', '');
     this.searchKeyword = UiStateStore.getString(AI_CHAT_UI_NAMESPACE, 'searchKeyword', '');
+    // 批11f：`showReasoningSheet` 对应上游 `AiReasoningModeButton.kt:33 var showSheet by
+    // rememberSaveable { mutableStateOf(false) }` —— 是无 key 的 `rememberSaveable`，
+    // 重建/进程回收后思考档位面板该还开着。（批11e 的注释误把它记成普通 `remember`，已更正。）
+    this.showReasoningSheet = UiStateStore.getBoolean(AI_CHAT_UI_NAMESPACE, 'showReasoningSheet', false);
     this.bindModel();
   }
 
   aboutToDisappear(): void {
-    // 与上面三个 `rememberSaveable` 对应：离开页面时一次写完（只 flush 一次）。
-    // `historyVisible` / `showReasoningSheet` 上游是普通 `remember`，按红线不存。
+    // 与上面四个 `rememberSaveable` 对应：离开页面时一次写完（只 flush 一次）。
+    // `historyVisible` 上游是 `rememberDrawerState(DrawerValue.Closed)`（普通 `remember`），
+    // `atBottom` / `conversationToDelete` 同样是普通 `remember`，按红线都不存。
     const values = new Map<string, UiStateValue>();
     values.set('draft', this.draft);
     values.set('errorDialogMessage', this.errorDialogMessage);
     values.set('searchKeyword', this.searchKeyword);
+    values.set('showReasoningSheet', this.showReasoningSheet);
     void UiStateStore.commit(this.getUIContext().getHostContext() as Context, AI_CHAT_UI_NAMESPACE, values);
     const model = this.model;
     if (model !== undefined) {

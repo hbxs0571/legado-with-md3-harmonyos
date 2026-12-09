@@ -42,6 +42,18 @@ import {
 } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+
+/**
+ * 本页界面态的持久化命名空间（批11f）。
+ *
+ * 上游 `ChangeSourceSheet.kt` 有三处无 key 的 `rememberSaveable`：
+ *   - `:120 searchQuery`（候选过滤词，`:300-336` 的 `AppTextField`）
+ *   - `:130 showOptionsMenu`（右上 MoreVert 四项开关菜单）
+ *   - `:131 showFilterSheet`（右侧范围筛选面板）
+ * 三处都没有 key，即跨 Activity 重建与进程回收存活，本地按同一口径落盘。
+ */
+const CHANGE_SOURCE_UI_NAMESPACE: string = 'changeSource';
 
 @Component
 export struct ChangeSourceSheet {
@@ -109,11 +121,25 @@ export struct ChangeSourceSheet {
   private searchToken: SearchToken = new SearchToken();
 
   aboutToAppear(): void {
+    // 批11f：恢复上游三条 `rememberSaveable`（`ChangeSourceSheet.kt:120/130/131`）。
+    // 注意面板每次打开都是新实例，恢复的是「上次关面板时留下的过滤词与两个菜单开合」——
+    // 上游靠 `rememberSaveable` 在 Activity 重建后原样还回来，本地靠落盘等价。
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.searchKey = UiStateStore.getString(CHANGE_SOURCE_UI_NAMESPACE, 'searchKey', '');
+    this.showOptionsMenu = UiStateStore.getBoolean(CHANGE_SOURCE_UI_NAMESPACE, 'showOptionsMenu', false);
+    this.showFilterSheet = UiStateStore.getBoolean(CHANGE_SOURCE_UI_NAMESPACE, 'showFilterSheet', false);
     this.loadSettings();
     this.runSearch();
   }
 
   aboutToDisappear(): void {
+    // 批11f：与 `aboutToAppear` 的读取成对。菜单开合也一并存——上游那两条是 `rememberSaveable`，
+    // 重建后菜单仍是开着的（`showOptionsMenu` / `showFilterSheet` 都没有 key 做重置）。
+    const values = new Map<string, UiStateValue>();
+    values.set('searchKey', this.searchKey);
+    values.set('showOptionsMenu', this.showOptionsMenu);
+    values.set('showFilterSheet', this.showFilterSheet);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, CHANGE_SOURCE_UI_NAMESPACE, values);
     // 面板关掉时作废在途搜索，避免回调继续写已销毁的组件状态。
     this.searchToken.cancel();
   }
