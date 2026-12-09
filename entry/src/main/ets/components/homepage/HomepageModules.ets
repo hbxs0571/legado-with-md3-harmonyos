@@ -20,6 +20,7 @@ import { BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, LABEL_
 import { formatSummaryText } from '../../lib/HtmlFormatter';
 import { SearchBookGridItem, SearchBookListItem, SearchBookTagChip, BookShelfState, searchBookKindList, searchBookToBook } from '../booksource/SearchBookItems';
 import { HomepageBookItemUi, HomepageModuleType, homepageConfigInt } from '../../data/HomepageContract';
+import { UiStateStore, UiStateValue } from '../../lib/UiStateStore';
 import { ExploreKind } from '../../bookSource/ExploreKind';
 import { SearchBookItem } from '../../bookSource/SourceModels';
 
@@ -31,6 +32,17 @@ const RANKING_INITIAL_COUNT: number = 5;
 const RANKING_MAX_COUNT: number = 20;
 /** 上游 `GridRankingModule.kt` 的 `books.take(20)`。 */
 const GRID_RANKING_MAX_COUNT: number = 20;
+
+/**
+ * 排行榜模块「展开到 20 条」的界面态命名空间（批11f）。
+ *
+ * 上游 `RankingModule.kt:58 var visibleCount by rememberSaveable { mutableIntStateOf(INITIAL_COUNT) }`
+ * 是无 key 的 `rememberSaveable`，跨 Activity 重建存活。本地对应 `HomepageRankingModule.expanded`
+ * 这个布尔（`visibleCount()` 据此在 `INITIAL_COUNT` 与 `MAX_COUNT` 之间切）。
+ * 落盘键按模块身份区分——首页可以有多个排行榜模块，上游每个 `RankingModule` 组合各自持有一份
+ * `visibleCount`，用一个全局键会让它们互相覆盖。
+ */
+const HOMEPAGE_UI_NAMESPACE: string = 'homepage';
 
 /** 上游 `bookAccessibilityLabel(name, author)`：作者为空时只念书名。 */
 export function homepageBookAccessibilityLabel(name: string, author: string): string {
@@ -437,6 +449,23 @@ export struct HomepageRankingModule {
   @State expanded: boolean = false;
   onSelect: (item: HomepageBookItemUi, sharedCoverKey: string) => void = () => {};
   onLongPress: (item: HomepageBookItemUi, sharedCoverKey: string) => void = () => {};
+
+  /**
+   * 批11f：恢复上游 `RankingModule.kt:58` 的 `visibleCount`（`rememberSaveable`，无 key）。
+   *
+   * 键用 `keySourceId`（调用方传的 `home:${module.globalId}:ranking`）而不是固定名——
+   * 首页可以有多个排行榜模块，上游每个组合各自持有一份 `visibleCount`，共用一键会互相覆盖。
+   */
+  aboutToAppear(): void {
+    UiStateStore.open(this.getUIContext().getHostContext() as Context);
+    this.expanded = UiStateStore.getBoolean(HOMEPAGE_UI_NAMESPACE, `rankingExpanded.${this.keySourceId}`, false);
+  }
+
+  aboutToDisappear(): void {
+    const values = new Map<string, UiStateValue>();
+    values.set(`rankingExpanded.${this.keySourceId}`, this.expanded);
+    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, HOMEPAGE_UI_NAMESPACE, values);
+  }
 
   private visibleCount(): number {
     return this.expanded ? RANKING_MAX_COUNT : RANKING_INITIAL_COUNT;
