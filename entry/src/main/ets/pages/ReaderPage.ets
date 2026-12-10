@@ -145,6 +145,8 @@ import {
 import { ReaderBottomAction, ReaderControlGlyph } from '../components/ReaderMenuToolButton';
 // 图片大图预览（批12 从本文件抽出）。
 import { ReaderImagePreview } from '../components/ReaderImagePreview';
+// 设置字符集对话框（批12 从本文件抽出）。
+import { ReaderCharsetDialog } from '../components/ReaderCharsetDialog';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
@@ -262,7 +264,6 @@ function moreActionConfigEntry(): ReaderMoreAction {
 const READER_PAGE_ANIMATION_LABELS: string[] = ['覆盖', '滑动', '仿真', '滚动', '淡入淡出', '无动画'];
 /** 翻页动画「默认」档（上游 R.string.btn_default_s → -1），选中即回落全局设置。 */
 const READER_PAGE_ANIM_DEFAULT: number = -1;
-const READER_CHARSETS: string[] = ['UTF-8', 'GB2312', 'GB18030', 'GBK', 'Unicode', 'UTF-16', 'UTF-16LE', 'UTF-16BE', 'ASCII'];
 
 /**
  * Slider 拇指行程两端的内缩（vp）。2026-11-20 在 1280x2832、密度 3.5 的模拟器上实测：
@@ -833,7 +834,7 @@ export struct ReaderPage {
     (item: ReaderMoreActionConfig): ReaderMoreActionConfig => ({ id: item.id, enabled: item.enabled })
   );
   @State charsetDialogVisible: boolean = false;
-  @State charsetOptionsExpanded: boolean = false;
+  /** 打开对话框时带入的字符集（上游 `ReadBook.book?.charset ?: "UTF-8"`）。 */
   @State charsetInput: string = 'UTF-8';
   @State activeImageStyle: string = 'DEFAULT';
   @State readerProgress: number = 0;
@@ -3269,15 +3270,9 @@ export struct ReaderPage {
   }
 
   private openCharsetDialog(): void {
+    // 每次打开都从当前书的字符集起步（上游 `CharsetConfigSheet.kt` 读 `ReadBook.book?.charset ?: "UTF-8"`）。
     this.charsetInput = this.book.charset ?? 'UTF-8';
-    this.charsetOptionsExpanded = false;
     this.charsetDialogVisible = true;
-  }
-
-  private applyCharset(): void {
-    this.charsetDialogVisible = false;
-    this.charsetOptionsExpanded = false;
-    this.onCharsetChange(this.charsetInput);
   }
 
   // -------------------------------------------------------------------------
@@ -13800,60 +13795,16 @@ export struct ReaderPage {
         })
       }
 
+      // 设置字符集对话框（批12 从本文件抽出，见 components/ReaderCharsetDialog.ets）。
       if (this.charsetDialogVisible) {
-        Stack({ alignContent: Alignment.Center }) {
-          // 遮罩同「编辑内容」浮层：M3 scrim = Black α0.32（0x52）。
-          Column().width('100%').height('100%').backgroundColor('#52000000')
-            .onClick(() => {
-              this.charsetDialogVisible = false;
-              this.charsetOptionsExpanded = false;
-            })
-          Column() {
-            Text(Strings.get('set_charset')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-              .width('100%').margin({ bottom: 16 })
-            Row() {
-              TextInput({ text: this.charsetInput, placeholder: '输入或选择字符集' })
-                .layoutWeight(1).height(48).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
-                .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(10).padding({ left: 12, right: 12 })
-                .onChange((value: string) => this.charsetInput = value)
-              Text(this.charsetOptionsExpanded ? '⌃' : '⌄').fontSize(HEADLINE_MEDIUM).fontColor(this.themeColorTextTertiary)
-                .width(38).height(48).textAlign(TextAlign.Center)
-                .onClick(() => this.charsetOptionsExpanded = !this.charsetOptionsExpanded)
-            }.width('100%')
-            if (this.charsetOptionsExpanded) {
-              Scroll() {
-                Column() {
-                  ForEach(READER_CHARSETS, (charset: string) => {
-                    Row() {
-                      Text(charset).fontSize(LABEL_LARGE_EMPHASIZED).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-                      if (this.charsetInput.trim().toLowerCase() === charset.toLowerCase()) {
-                        Text('✓').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
-                      }
-                    }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-                      .onClick(() => {
-                        this.charsetInput = charset;
-                        this.charsetOptionsExpanded = false;
-                      })
-                  }, (charset: string) => charset)
-                }.width('100%')
-              }.edgeEffect(EdgeEffect.None).width('100%').height(220).margin({ top: 8 })
-                .scrollBar(BarState.Off)
-            }
-            Row() {
-              Blank().layoutWeight(1)
-              Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding({ left: 14, right: 14, top: 10, bottom: 10 })
-                .onClick(() => {
-                  this.charsetDialogVisible = false;
-                  this.charsetOptionsExpanded = false;
-                })
-              Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).padding({ left: 14, right: 14, top: 10, bottom: 10 })
-                .onClick(() => this.applyCharset())
-            }.width('100%').margin({ top: 12 })
-          }
-          // 纯黑是本地功能开关（上游没有这个概念），保留；其余走主题 surfaceContainerHigh。
-          .width('86%').padding(18).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(20)
-        }
-        .width('100%').height('100%')
+        ReaderCharsetDialog({
+          initialCharset: this.charsetInput,
+          onConfirm: (charset: string): void => {
+            this.charsetDialogVisible = false;
+            this.onCharsetChange(charset);
+          },
+          onDismiss: (): void => { this.charsetDialogVisible = false; }
+        })
       }
 
       if (this.highlightRuleSheetVisible) {
