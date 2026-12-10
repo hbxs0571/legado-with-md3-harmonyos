@@ -172,6 +172,7 @@ import { ReaderSelectionMenuController, ReaderSelectionMenuHost } from '../reade
 import { ReaderProgressController, ReaderProgressHost } from '../reader/core/page/ReaderProgressController.ets';
 import { ReaderImageSizeController, ReaderImageSizeHost } from '../reader/core/image/ReaderImageSizeController.ets';
 import { ReaderAudioDownloadController, ReaderAudioDownloadHost } from '../reader/core/audio/ReaderAudioDownloadController.ets';
+import { ReaderBookmarkController, ReaderBookmarkHost } from '../reader/core/mark/ReaderBookmarkController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -2078,6 +2079,26 @@ export struct ReaderPage {
   // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
   openAudioDownload(): void { return this.readerAudioDownloadControllerLogic.openAudioDownload(); }
 
+  /**
+   * 书签（当前页范围/角标/下拉加书签）
+   * 批12 判据③ 拆分的产物，见 `reader/core/mark/ReaderBookmarkController.ets`。
+   */
+  private readerBookmarkControllerLogic: ReaderBookmarkController = new ReaderBookmarkController(this);
+
+  getBookmarkBadgeImage(): string { return this.bookmarkBadgeImage; }
+  getBookmarkBadgeSize(): number { return this.bookmarkBadgeSize; }
+  getBookmarkPullArmed(): boolean { return this.bookmarkPullArmed; }
+  setBookmarkPullArmed(next: boolean): void { this.bookmarkPullArmed = next; }
+  getBookmarkPullOffset(): number { return this.bookmarkPullOffset; }
+  setBookmarkPullOffset(next: number): void { this.bookmarkPullOffset = next; }
+  getBookmarks(): ReaderBookmark[] { return this.bookmarks; }
+  getSwipeToAddBookmark(): boolean { return this.swipeToAddBookmark; }
+  getOnToggleCurrentPageBookmark(): (start: number, end: number, pageText: string) => void { return this.onToggleCurrentPageBookmark; }
+  setOnToggleCurrentPageBookmark(next: (start: number, end: number, pageText: string) => void): void { this.onToggleCurrentPageBookmark = next; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  addCurrentPageBookmark(): void { return this.readerBookmarkControllerLogic.addCurrentPageBookmark(); }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -2761,7 +2782,7 @@ export struct ReaderPage {
    * 本书配置优先于 EInk 档（Book.getPageAnim() 先看 config.pageAnim）。
    * 见 app/src/main/java/io/legado/app/data/entities/Book.kt:274-285 getPageAnim()。
    */
-  private effectivePageAnim(): number {
+  effectivePageAnim(): number {
     // ?? undefined 把 null 与 undefined 一并归一为「未设置」，对齐上游 null 语义。
     const perBook = this.book.pageAnim ?? undefined;
     if (perBook === undefined || perBook < 0) {
@@ -4118,39 +4139,6 @@ export struct ReaderPage {
     this.onReaderPageChanged();
   }
 
-  private getCurrentPageBookmarkRange(): ReaderBookmarkPageRange | undefined {
-    const page = this.localReaderPages[this.currentPageIndex];
-    if (page === undefined || page.titleOnly) { return undefined; }
-    const renderStart = Math.max(0, Math.min(this.localSemanticContent.length, page.startPosition));
-    const renderEnd = Math.max(renderStart, Math.min(this.localSemanticContent.length, page.endPosition));
-    if (renderEnd <= renderStart) { return undefined; }
-    const start = LocalTextSemantics.toSourcePosition(this.localSemanticDocument, renderStart);
-    const end = LocalTextSemantics.toSourcePosition(this.localSemanticDocument, renderEnd);
-    if (end <= start) { return undefined; }
-    return { start: start, end: end, text: this.localSemanticContent.substring(renderStart, renderEnd).trim() };
-  }
-
-  /**
-   * 当前页是否已有书签，用于决定右上角角标是否显示。
-   * 与 `hasBookmarkOnCurrentPage()` 复用同一页码区间判断，但额外要求本书匹配。
-   */
-  private shouldShowBookmarkBadge(): boolean {
-    if (this.bookmarkBadgeSize <= 0) { return false; }
-    // 上游只在分页模式显示角标（滚动模式没有固定页面边界）。
-    if (this.effectivePageAnim() === 3) { return false; }
-    return this.hasBookmarkOnCurrentPage();
-  }
-
-  /**
-   * 把设置里存的沙箱绝对路径转成 `Image()` 能读的 `file://` URI。
-   * `Image()` 不接受裸沙箱路径，直接传会渲染成空白；设置里存的是路径本身，
-   * 与 `BookGroupRepository`/`BookRepository` 存封面图的约定一致，前缀在渲染时补。
-   */
-  private badgeImageSource(): string {
-    const path = this.bookmarkBadgeImage;
-    return path.startsWith('file://') ? path : `file://${path}`;
-  }
-
   /**
    * 右上角角标：有自定义图片时铺满整块区域，否则画默认黄色丝带。
    * 与上游 `ReaderBookmarkBadgeRenderer` 一致——自定义图片按 `ImageFit.Contain` 居中缩放，
@@ -4159,7 +4147,7 @@ export struct ReaderPage {
   @Builder
   private BookmarkBadgeRibbon() {
     if (this.bookmarkBadgeImage.length > 0) {
-      Image(this.badgeImageSource())
+      Image(this.readerBookmarkControllerLogic.badgeImageSource())
         .width(this.bookmarkBadgeSize)
         .height(this.bookmarkBadgeSize * 2)
         .objectFit(ImageFit.Contain)
@@ -4218,7 +4206,7 @@ export struct ReaderPage {
   /** 无障碍状态描述：书签状态 + 能否前后翻（上游 accessibilityPage 的 stateDescription 与滚动轴范围）。 */
   private getCanvasAccessibilityStateDescription(): string {
     const states: string[] = [];
-    states.push(this.hasBookmarkOnCurrentPage() ? '本页已加书签' : '本页未加书签');
+    states.push(this.readerBookmarkControllerLogic.hasBookmarkOnCurrentPage() ? '本页已加书签' : '本页未加书签');
     states.push(`第 ${this.currentChapterPageIndex() + 1} 页，共 ${this.currentChapterPageCount()} 页`);
     return states.join('，');
   }
@@ -4263,66 +4251,6 @@ export struct ReaderPage {
       actions.push({ name: '下一页', onAction: () => { this.accessibilityTurnPage(true); } });
     }
     return actions;
-  }
-
-  private hasBookmarkOnCurrentPage(): boolean {
-    const pageRange = this.getCurrentPageBookmarkRange();
-    if (pageRange === undefined) { return false; }
-    const chapterIndex = this.getChapterIndex();
-    for (let index = 0; index < this.bookmarks.length; index++) {
-      const bookmark = this.bookmarks[index];
-      if (bookmark !== undefined && bookmark.bookId === this.book.id &&
-        bookmark.chapterIndex === chapterIndex && bookmark.chapterPosition >= pageRange.start &&
-        bookmark.chapterPosition < pageRange.end) { return true; }
-    }
-    return false;
-  }
-
-  /**
-   * 下拉书签的候选判定与位移折算（上游 `PullBookmarkGesture.drag`，`PullBookmarkGesture.kt:52-79`）。
-   *
-   * 四个条件缺一不可：开关打开、分页模式、无选区、纵向主导且向下。
-   * 选区排除在上游是 `bookmarkEnabled = swipeToAddBookmark && textSelection == null`
-   * （`ReaderCanvasSurface.kt:996`），不是 `drag()` 的 `selectionActive` 参数——那个参数在
-   * `pullBookmark()`（`:1875`）里硬编码传 `false`，所以本地同样不引入它。
-   *
-   * 位移上限是页高的 0.6 倍（`MAX_PAGE_OFFSET_RATIO`），触发阈值 80vp
-   * （`ACTIVATION_DISTANCE_DP`，按 density 折算，本地 vp 已经是密度无关单位）。
-   */
-  private updateBookmarkPull(event: GestureEvent): void {
-    if (!this.swipeToAddBookmark || this.effectivePageAnim() === 3 ||
-      this.canvasSelectionStart >= 0 ||
-      event.offsetY <= 0 || event.offsetY <= Math.abs(event.offsetX) * 1.5) {
-      this.bookmarkPullOffset = 0;
-      this.bookmarkPullArmed = false;
-      return;
-    }
-    this.bookmarkPullOffset = Math.min(event.offsetY, Math.max(0, this.viewportHeight * 0.6));
-    this.bookmarkPullArmed = event.offsetY >= 80;
-  }
-
-  /**
-   * 松手：先按最终位移再算一次候选，命中就切书签，然后把位移用 180ms 回弹归零。
-   *
-   * 上游 `ReaderCanvasSurface.kt:1390-1414` 分三步：
-   * ① 用 `pointerPosition - down.position` 重新算一次 `pullBookmark`（不是最后一个 MOVE 样本）；
-   * ② `shouldToggleOnRelease(bookmarkDrag, releasePull)` = 拖过 + 仍是候选 + 已过阈值；
-   * ③ 无论切没切，都起 `Animatable(bookmarkOffset).animateTo(0f, tween(180))` 把页面拉回去。
-   * 本地原先直接 `bookmarkPullOffset = 0` 是瞬跳，缺了第③步的回弹手感。
-   */
-  private finishBookmarkPull(event: GestureEvent): void {
-    this.updateBookmarkPull(event);
-    const shouldToggle = this.bookmarkPullArmed;
-    const pageRange = shouldToggle ? this.getCurrentPageBookmarkRange() : undefined;
-    this.bookmarkPullArmed = false;
-    if (pageRange !== undefined) {
-      this.onToggleCurrentPageBookmark(pageRange.start, pageRange.end, pageRange.text);
-    }
-    // 回弹时长与缓动对齐 `PullBookmarkDefaults.RETURN_DURATION_MILLIS = 180` +
-    // Compose `tween()` 的默认缓动 FastOutSlowInEasing。
-    this.getUIContext().animateTo({ duration: 180, curve: Curve.FastOutSlowIn }, () => {
-      this.bookmarkPullOffset = 0;
-    });
   }
 
   /**
@@ -5119,7 +5047,7 @@ export struct ReaderPage {
     if (action === '上一页') { this.turnReaderPage(-1); return; }
     if (action === '下一章') { this.turnReaderChapter(1); return; }
     if (action === '上一章') { this.turnReaderChapter(-1); return; }
-    if (action === '添加书签') { this.addCurrentPageBookmark(); return; }
+    if (action === '添加书签') { this.readerBookmarkControllerLogic.addCurrentPageBookmark(); return; }
     if (action === '编辑内容') {
       this.openContentEditor();
       return;
@@ -5524,17 +5452,6 @@ export struct ReaderPage {
   /** 打开「编辑内容」弹层（视图与编辑态在 `ReaderContentEditSheet` 内）。 */
   openContentEditor(): void {
     this.contentEditVisible = true;
-  }
-
-  addCurrentPageBookmark(): void {
-    const page = this.localReaderPages[this.currentPageIndex];
-    if (page === undefined) {
-      this.onUnavailableAction('当前页尚未完成分页，暂时无法添加书签');
-      return;
-    }
-    const start = Math.max(0, Math.min(this.localSemanticContent.length, page.startPosition));
-    const end = Math.max(start, Math.min(this.localSemanticContent.length, page.endPosition));
-    this.onAddBookmark(start, this.localSemanticContent.substring(start, end).trim());
   }
 
   /**
@@ -7815,7 +7732,7 @@ export struct ReaderPage {
           .translate({ x: this.pageTurnOffsetX, y: this.pageTurnOffsetY + this.bookmarkPullOffset })
           .opacity(this.pageTurnOpacity)
           // 书签角标贴在正文区右上角；与正文同属这层 Stack，翻页动画和下拉偏移一并作用。
-          if (this.shouldShowBookmarkBadge()) {
+          if (this.readerBookmarkControllerLogic.shouldShowBookmarkBadge()) {
             Column() {
               this.BookmarkBadgeRibbon()
             }
@@ -8172,12 +8089,12 @@ export struct ReaderPage {
             this.canvasSelectionStart < 0
             ? PanDirection.Vertical : PanDirection.None })
             .onActionStart(() => {
-              this.bookmarkWillRemove = this.hasBookmarkOnCurrentPage();
+              this.bookmarkWillRemove = this.readerBookmarkControllerLogic.hasBookmarkOnCurrentPage();
               this.bookmarkPullOffset = 0;
               this.bookmarkPullArmed = false;
             })
-            .onActionUpdate((event: GestureEvent) => this.updateBookmarkPull(event))
-            .onActionEnd((event: GestureEvent) => this.finishBookmarkPull(event))
+            .onActionUpdate((event: GestureEvent) => this.readerBookmarkControllerLogic.updateBookmarkPull(event))
+            .onActionEnd((event: GestureEvent) => this.readerBookmarkControllerLogic.finishBookmarkPull(event))
         ))
       }
       // 连续滚动与分页共用同一张画布（上游 ScrollPageStack），这里不再有第二套
