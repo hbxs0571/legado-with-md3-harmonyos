@@ -163,6 +163,7 @@ import { ReaderTopActionController, ReaderTopActionHost } from '../reader/core/m
 import { ReaderMoreActionController, ReaderMoreActionHost } from '../reader/core/menu/ReaderMoreActionController.ets';
 import { ReaderReadAloudCapsuleController, ReaderReadAloudCapsuleHost } from '../reader/core/readaloud/ReaderReadAloudCapsuleController.ets';
 import { ReaderSelectionActionController, ReaderSelectionActionHost } from '../reader/core/selection/ReaderSelectionActionController.ets';
+import { ReaderQuickMarkController, ReaderQuickMarkHost } from '../reader/core/mark/ReaderQuickMarkController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1892,7 +1893,7 @@ export struct ReaderPage {
    * 划词动作（复制/分享/浏览器/朗读/书签）
    * 批12 判据③ 拆分的产物，见 `reader/core/selection/ReaderSelectionActionController.ets`。
    */
-  private readerSelectionActionControllerLogic: ReaderSelectionActionController = new ReaderSelectionActionController(this);
+  readerSelectionActionControllerLogic: ReaderSelectionActionController = new ReaderSelectionActionController(this);
 
   getReadUrlInBrowser(): boolean { return this.readUrlInBrowser; }
   getOnAddBookmark(): (chapterPosition: number, pageText: string) => void { return this.onAddBookmark; }
@@ -1901,6 +1902,38 @@ export struct ReaderPage {
   setOnOpenWebPage(next: (url: string) => void): void { this.onOpenWebPage = next; }
   getOnReadUrlInBrowserChange(): (enabled: boolean) => void { return this.onReadUrlInBrowserChange; }
   setOnReadUrlInBrowserChange(next: (enabled: boolean) => void): void { this.onReadUrlInBrowserChange = next; }
+
+  /**
+   * 快速标记（面板/取色/应用/删除）
+   * 批12 判据③ 拆分的产物，见 `reader/core/mark/ReaderQuickMarkController.ets`。
+   */
+  private readerQuickMarkControllerLogic: ReaderQuickMarkController = new ReaderQuickMarkController(this);
+
+  getLastMarkingStyle(): string { return this.lastMarkingStyle; }
+  getQuickMarkAnchorX(): number { return this.quickMarkAnchorX; }
+  setQuickMarkAnchorX(next: number): void { this.quickMarkAnchorX = next; }
+  getQuickMarkAnchorY(): number { return this.quickMarkAnchorY; }
+  setQuickMarkAnchorY(next: number): void { this.quickMarkAnchorY = next; }
+  getQuickMarkColor(): string { return this.quickMarkColor; }
+  setQuickMarkColor(next: string): void { this.quickMarkColor = next; }
+  getQuickMarkColorPickerVisible(): boolean { return this.quickMarkColorPickerVisible; }
+  setQuickMarkColorPickerVisible(next: boolean): void { this.quickMarkColorPickerVisible = next; }
+  getQuickMarkColorSeed(): string { return this.quickMarkColorSeed; }
+  setQuickMarkColorSeed(next: string): void { this.quickMarkColorSeed = next; }
+  getQuickMarkExistingId(): string { return this.quickMarkExistingId; }
+  setQuickMarkExistingId(next: string): void { this.quickMarkExistingId = next; }
+  getQuickMarkNote(): string { return this.quickMarkNote; }
+  setQuickMarkNote(next: string): void { this.quickMarkNote = next; }
+  getQuickMarkStyle(): ReaderMarkingEffect { return this.quickMarkStyle; }
+  setQuickMarkStyle(next: ReaderMarkingEffect): void { this.quickMarkStyle = next; }
+  getOnApplyQuickMarking(): (chapterPosition: number, endPosition: number, selectedText: string, effect: ReaderMarkingEffect, color: string, note: string, existingId: string) => void { return this.onApplyQuickMarking; }
+  setOnApplyQuickMarking(next: (chapterPosition: number, endPosition: number, selectedText: string, effect: ReaderMarkingEffect, color: string, note: string, existingId: string) => void): void { this.onApplyQuickMarking = next; }
+  getOnCreateMarking(): (chapterPosition: number, endPosition: number, selectedText: string) => void { return this.onCreateMarking; }
+  setOnCreateMarking(next: (chapterPosition: number, endPosition: number, selectedText: string) => void): void { this.onCreateMarking = next; }
+  getOnDeleteQuickMarking(): (markingId: string) => void { return this.onDeleteQuickMarking; }
+  setOnDeleteQuickMarking(next: (markingId: string) => void): void { this.onDeleteQuickMarking = next; }
+  getReaderCanvasSelectionControllerLogic(): ReaderCanvasSelectionController { return this.readerCanvasSelectionControllerLogic; }
+  setReaderCanvasSelectionControllerLogic(next: ReaderCanvasSelectionController): void { this.readerCanvasSelectionControllerLogic = next; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -2742,7 +2775,7 @@ export struct ReaderPage {
   }
 
   /** 快速标记面板可见性的唯一写入口：同时把状态上报给 Index（返回键判定用）。 */
-  private setQuickMarkVisible(visible: boolean): void {
+  setQuickMarkVisible(visible: boolean): void {
     if (this.quickMarkVisible === visible) {
       return;
     }
@@ -2755,7 +2788,7 @@ export struct ReaderPage {
     if (!this.quickMarkVisible) {
       return;
     }
-    this.closeQuickMarkPanel();
+    this.readerQuickMarkControllerLogic.closeQuickMarkPanel();
   }
 
   /**
@@ -6246,116 +6279,13 @@ export struct ReaderPage {
     };
   }
 
-  private createMarkingFromCurrentSelection(): void {
-    const start = this.pendingMarkingStart;
-    const end = this.pendingMarkingEnd;
-    const selectedText = this.pendingMarkingText;
-    this.pendingMarkingStart = -1;
-    this.pendingMarkingEnd = -1;
-    this.pendingMarkingText = '';
-    if (!this.book.isLocal || appContainer().book.isBodyMissing(this.book)) {
-      this.onUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
-      return;
-    }
-    if (start < 0 || end <= start || selectedText.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    this.onCreateMarking(start, end, selectedText);
-  }
-
-  private getMarkingForTextRange(start: number, end: number): ReaderMarking | undefined {
-    const chapterIndex = this.getChapterIndex();
-    for (let index = this.markings.length - 1; index >= 0; index--) {
-      const marking = this.markings[index];
-      if (marking !== undefined && marking.enabled && marking.chapterIndex === chapterIndex &&
-        marking.chapterPosition < end && marking.endPosition > start) {
-        return marking;
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * 批5（:127）行内快速标记：打开贴选区的样式面板。
-   *
-   * 命中判定按「同一章节 + 同一区间 + 同一段选中文字」找已有标记（上游 OpenQuickMarkingEdit 的口径），
-   * 命中就把它的样式与备注预填进来，点「应用」时走编辑而不是新建，避免同一段文字叠两条标记。
-   */
-  private openQuickMarkPanel(): void {
-    if (!this.book.isLocal || appContainer().book.isBodyMissing(this.book)) {
-      this.onUnavailableAction('划线与笔记仅支持已有本地正文的书籍');
-      return;
-    }
-    const start = this.pendingMarkingStart;
-    const end = this.pendingMarkingEnd;
-    const selectedText = this.readerSelectionActionControllerLogic.selectedText();
-    if (start < 0 || end <= start || selectedText.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    // 面板锚在划词菜单刚让出来的位置（菜单本来就贴着选区，见 refreshCanvasSelectionMenuAnchor）。
-    // 宽度对齐上游 MarkingSelectionMenu.kt:99 的 `windowSize.width.toDp() - 32.dp`；
-    // 高度取上游 MARKING_MENU_ESTIMATED_HEIGHT（240dp），只用于决定往上翻还是往下展开。
-    const panelWidth = this.quickMarkPanelWidth();
-    const panelHeight = 240;
-    const maxX = Math.max(4, this.readerContentWidth - panelWidth - 4);
-    this.quickMarkAnchorX = Math.min(Math.max(4, this.canvasSelectionMenuX), maxX);
-    this.quickMarkAnchorY = this.canvasSelectionMenuY + panelHeight <= this.viewportHeight - 4
-      ? this.canvasSelectionMenuY
-      : Math.max(4, this.canvasSelectionMenuY - panelHeight - 8);
-    const existing = this.findMarkingForExactRange(start, end, selectedText);
-    this.quickMarkExistingId = existing === undefined ? '' : existing.id;
-    this.quickMarkStyle = existing === undefined ? this.readerLastMarkingEffect() : existing.effect;
-    this.quickMarkColor = existing === undefined
-      ? appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).color
-      : existing.color;
-    this.quickMarkNote = existing === undefined ? '' : existing.note;
-    this.setQuickMarkVisible(true);
-  }
-
   /**
    * 快速标记卡片宽度：上游 MarkingSelectionMenu.kt:99 `windowSize.width.toDp() - 32.dp`。
    * 阅读页的可用宽度就是 readerContentWidth，两侧各留 16vp 边距。
    */
-  private quickMarkPanelWidth(): number {
+  quickMarkPanelWidth(): number {
     const available = this.readerContentWidth > 0 ? this.readerContentWidth : 360;
     return Math.max(220, available - 32);
-  }
-
-  /** 卡片高度变了（换行、备注多行）时重新夹取锚点，避免超出屏幕底部。 */
-  private onQuickMarkPanelSizeChanged(height: number): void {
-    if (!this.quickMarkVisible || height <= 0) {
-      return;
-    }
-    const maxY = Math.max(4, this.viewportHeight - height - 4);
-    if (this.quickMarkAnchorY > maxY) {
-      this.quickMarkAnchorY = maxY;
-    }
-  }
-
-  private closeQuickMarkPanel(): void {
-    this.setQuickMarkVisible(false);
-    this.readerCanvasSelectionControllerLogic.clearCanvasSelection();
-  }
-
-  /** 同章 + 同区间 + 同文字；与 getMarkingForTextRange 的「相交」口径不同，这里要求完全一致。 */
-  private findMarkingForExactRange(start: number, end: number, selectedText: string): ReaderMarking | undefined {
-    const chapterIndex = this.getChapterIndex();
-    for (let index = 0; index < this.markings.length; index++) {
-      const marking = this.markings[index];
-      if (marking !== undefined && marking.chapterIndex === chapterIndex &&
-        marking.chapterPosition === start && marking.endPosition === end &&
-        marking.selectedText === selectedText) {
-        return marking;
-      }
-    }
-    return undefined;
-  }
-
-  /** 上次用过的样式（上游「记住上次样式」）；没记过就按实线下划线（decodeStyle 自带默认回落）。 */
-  private readerLastMarkingEffect(): ReaderMarkingEffect {
-    return appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).effect;
   }
 
   /**
@@ -6421,78 +6351,6 @@ export struct ReaderPage {
       }
     }
     return appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).color;
-  }
-
-  private applyQuickMarking(): void {
-    const start = this.pendingMarkingStart;
-    const end = this.pendingMarkingEnd;
-    const selectedText = this.readerSelectionActionControllerLogic.selectedText();
-    if (start < 0 || end <= start || selectedText.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    this.onApplyQuickMarking(start, end, selectedText, this.quickMarkStyle, this.quickMarkColor,
-      this.quickMarkNote, this.quickMarkExistingId);
-    this.setQuickMarkVisible(false);
-    this.readerCanvasSelectionControllerLogic.clearCanvasSelection();
-  }
-
-  /**
-   * 打开「自定义颜色」取色器（上游 MarkingSelectionMenu.kt:369-380 的 ColorPickerSheet）。
-   * 起始色用当前色，选完立即按「当前样式 + 新色」落库并退出规则模式。
-   */
-  private openQuickMarkColorPicker(): void {
-    this.quickMarkColorSeed = this.quickMarkColor;
-    this.quickMarkColorPickerVisible = true;
-  }
-
-  /** 防抖自动保存：落库但不关面板（上游 onApply 在备注变化时也会调，卡片仍留着）。 */
-  private applyQuickMarkingKeepingPanel(): void {
-    const start = this.pendingMarkingStart;
-    const end = this.pendingMarkingEnd;
-    const selectedText = this.readerSelectionActionControllerLogic.selectedText();
-    if (start < 0 || end <= start || selectedText.length === 0) {
-      return;
-    }
-    this.onApplyQuickMarking(start, end, selectedText, this.quickMarkStyle, this.quickMarkColor,
-      this.quickMarkNote, this.quickMarkExistingId);
-  }
-
-  /**
-   * 高亮规则的下划线模式反推标记效果，对齐上游 `MarkingEffect.fromStyle`。
-   * 与 ReaderMarkingEditor 的 effectFromUnderlineMode 同口径。
-   */
-  private quickMarkRuleEffect(rule: ReaderHighlightRule): ReaderMarkingEffect {
-    if (rule.underlineMode === 2) { return 'dashed'; }
-    if (rule.underlineMode === 3) { return 'wave'; }
-    if (rule.underlineMode === 6) { return 'strike'; }
-    if (rule.underlineMode === 7) { return 'highlight'; }
-    if (rule.underlineMode === 0 && rule.bgColor !== undefined) { return 'background'; }
-    if (rule.underlineMode === 0 && rule.textColor !== undefined) { return 'text'; }
-    return 'solid';
-  }
-
-  /** 规则的展示色：下划线色优先，其次字色，再次背景色（对齐上游 MarkingRuleTile 的色点）。 */
-  private quickMarkRuleColor(rule: ReaderHighlightRule): string {
-    const candidates: (number | null | undefined)[] = [rule.underlineColor, rule.textColor, rule.bgColor];
-    for (let index = 0; index < candidates.length; index++) {
-      const value = candidates[index];
-      if (value === null || value === undefined) { continue; }
-      const unsigned = value >>> 0;
-      const channel = (input: number): string => input.toString(16).padStart(2, '0');
-      return `#${channel((unsigned >>> 16) & 0xFF)}${channel((unsigned >>> 8) & 0xFF)}` +
-        `${channel(unsigned & 0xFF)}`.toUpperCase();
-    }
-    return '';
-  }
-
-  private deleteQuickMarking(): void {
-    if (this.quickMarkExistingId.length === 0) {
-      return;
-    }
-    this.onDeleteQuickMarking(this.quickMarkExistingId);
-    this.setQuickMarkVisible(false);
-    this.readerCanvasSelectionControllerLogic.clearCanvasSelection();
   }
 
   getReaderFontWeight(): number {
@@ -7363,7 +7221,7 @@ export struct ReaderPage {
     this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     if (id === 'menu_copy') { this.readerSelectionActionControllerLogic.copyCurrentSelection(); return; }
     if (id === 'menu_bookmark') { this.readerSelectionActionControllerLogic.bookmarkCurrentSelection(); return; }
-    if (id === 'menu_mark') { this.openQuickMarkPanel(); return; }
+    if (id === 'menu_mark') { this.readerQuickMarkControllerLogic.openQuickMarkPanel(); return; }
     // 批4（r358）：五项接真，每一项都有独立真处理函数。
     if (id === 'menu_share_str') { this.readerSelectionActionControllerLogic.shareSelection(); return; }
     if (id === 'menu_browser') { this.readerSelectionActionControllerLogic.openSelectionInBrowser(); return; }
@@ -8935,7 +8793,7 @@ export struct ReaderPage {
               .width('100%')
               .height('100%')
               .backgroundColor(Color.Transparent)
-              .onClick(() => this.closeQuickMarkPanel())
+              .onClick(() => this.readerQuickMarkControllerLogic.closeQuickMarkPanel())
             Column() {
               ReaderQuickMarkPanel({
                 panelWidth: this.quickMarkPanelWidth(),
@@ -8948,22 +8806,22 @@ export struct ReaderPage {
                 onStyleChange: (style: ReaderMarkingEffect, color: string) => {
                   this.quickMarkStyle = style;
                   this.quickMarkColor = color;
-                  this.applyQuickMarking();
+                  this.readerQuickMarkControllerLogic.applyQuickMarking();
                 },
                 onColorChange: (color: string) => {
                   this.quickMarkColor = color;
-                  this.applyQuickMarking();
+                  this.readerQuickMarkControllerLogic.applyQuickMarking();
                 },
                 onRulePick: (rule: ReaderHighlightRule) => {
-                  this.quickMarkStyle = this.quickMarkRuleEffect(rule);
-                  const ruleColor = this.quickMarkRuleColor(rule);
+                  this.quickMarkStyle = this.readerQuickMarkControllerLogic.quickMarkRuleEffect(rule);
+                  const ruleColor = this.readerQuickMarkControllerLogic.quickMarkRuleColor(rule);
                   if (ruleColor.length > 0) {
                     this.quickMarkColor = ruleColor;
                   }
-                  this.applyQuickMarking();
+                  this.readerQuickMarkControllerLogic.applyQuickMarking();
                 },
                 onCustomColor: () => {
-                  this.openQuickMarkColorPicker();
+                  this.readerQuickMarkControllerLogic.openQuickMarkColorPicker();
                 },
                 onNoteChange: (note: string) => {
                   this.quickMarkNote = note;
@@ -8972,16 +8830,16 @@ export struct ReaderPage {
                 },
                 // 备注 450ms 防抖到期后自动落库（上游 LaunchedEffect(note) { delay(450); onApply })
                 onAutoApply: () => {
-                  this.applyQuickMarkingKeepingPanel();
+                  this.readerQuickMarkControllerLogic.applyQuickMarkingKeepingPanel();
                 },
                 onDelete: () => {
-                  this.deleteQuickMarking();
+                  this.readerQuickMarkControllerLogic.deleteQuickMarking();
                 }
               })
             }
             .position({ x: this.quickMarkAnchorX, y: this.quickMarkAnchorY })
             .onAreaChange((_old: Area, now: Area) => {
-              this.onQuickMarkPanelSizeChanged(Number(now.height));
+              this.readerQuickMarkControllerLogic.onQuickMarkPanelSizeChanged(Number(now.height));
             })
             // 进出场对齐上游 `SelectionMenuMotion`：入场 fadeIn 360 + scaleIn 400（0.94 → 1），
             // 退场 fadeOut 320 + scaleOut 280（1 → 0.96），上游用 AnimatedVisibility 承载同一套规格。
@@ -9010,7 +8868,7 @@ export struct ReaderPage {
                 onConfirm: (color: string) => {
                   this.quickMarkColorPickerVisible = false;
                   this.quickMarkColor = color;
-                  this.applyQuickMarking();
+                  this.readerQuickMarkControllerLogic.applyQuickMarking();
                 }
               })
             }
@@ -9055,6 +8913,10 @@ export struct ReaderPage {
             if (finger !== undefined) {
               if (this.canvasSuppressTap) {
                 this.canvasSuppressTap = false;
+                // 抬手即收起放大镜：上游 ReaderCanvasSurface.kt:1383 在 released 分支把
+                // selectionMagnifierSource 置 null。长按起选时显示、抬手不收起的话，
+                // 放大镜浮层会一直盖在划词菜单上方，把左侧几项的点击全吃掉。
+                this.readerCanvasSelectionControllerLogic.hideSelectionMagnifier();
                 return;
               }
               if (this.canvasSelectionStart >= 0) {
