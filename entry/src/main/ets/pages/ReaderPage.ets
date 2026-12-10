@@ -153,6 +153,8 @@ import { ReaderImageStyleMenu } from '../components/ReaderImageStyleMenu';
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
 import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
+// 搜索结果浮层（批12 从本文件抽出）。
+import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
@@ -2470,15 +2472,22 @@ export struct ReaderPage {
    * 颜色取日夜对应值，未设置回落到前景色的半透明（上游回落 `outlineVariant`）。
    */
   private readerMenuBorderSettings(): BorderOptions {
-    const width = Math.max(0, Math.min(4, Math.round(this.readMenuBorderWidth)));
+    const width = this.readerMenuBorderWidthPx();
     if (width <= 0) {
       return { width: 0 };
     }
+    return { width: width, color: this.readerMenuBorderColorValue() };
+  }
+
+  /** 菜单描边宽度（夹 0–4，0 表示不画）。单独取值供子组件按标量传参。 */
+  private readerMenuBorderWidthPx(): number {
+    return Math.max(0, Math.min(4, Math.round(this.readMenuBorderWidth)));
+  }
+
+  /** 菜单描边色（日夜对应值，未设置回落前景色半透明）。单独取值供子组件按标量传参。 */
+  private readerMenuBorderColorValue(): string {
     const custom = this.readerMenuIsNight() ? this.readMenuBorderColorNight : this.readMenuBorderColor;
-    const color = custom.trim().length > 0
-      ? custom.trim()
-      : this.readerMenuForegroundAlpha('73');
-    return { width: width, color: color };
+    return custom.trim().length > 0 ? custom.trim() : this.readerMenuForegroundAlpha('73');
   }
 
   /** 菜单模糊半径（vp）。上游 `readMenuBlurRadius` 夹 0–32，0 表示不模糊。 */
@@ -13095,115 +13104,24 @@ export struct ReaderPage {
       // 上游 `ReadBookSearchBar.kt:24-95`（箭头）与 `ReadBookMenuBarSearch.kt`
       // （底部 pill：当前/总数 + 百分比 + 竖分隔线 + 章名，下面一行三枚按钮 2:1:0.55）。
       if (this.searchResultOverlayVisible()) {
-        Row() {
-          // 上游 `ReadBookSearchBar.kt:41-91`：`AppFloatingActionButton` 没传 size，
-          // 用 M3 默认 56dp；底色 `surfaceContainerLow`（= 菜单容器色），图标色 `onSurfaceVariant`；
-          // 带 FAB 阴影、没有描边（`border` 默认 null）。
-          // 「跟随阅读背景」档下 `surfaceContainerLow` 就是纸色（`ReadBookColorTheme.kt:270-284`），
-          // 与正文同色，全靠 elevation 6dp 托起。实测 `.shadow` 在深色纸面上采样与背景同值
-          // （#1A1A1A），看不出边界，所以按任务书 7.1 的退化条款改用淡描边，不同时上两样。
-          if (this.searchNavIndex > 0) {
-            Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuForeground())
-            }
-            .width(56).height(56).borderRadius(28)
-            .backgroundColor(this.readerMenuContainerBaseColor())
-            .border({ width: 1, color: this.readerMenuForegroundAlpha('14') })
-            .onClick(() => this.onOpenSearchNavItem(this.searchNavIndex - 1))
-            .accessibilityText(Strings.get('a11y_previous_result'))
-          }
-          Blank().layoutWeight(1)
-          if (this.searchNavIndex < this.searchNavItems.length - 1) {
-            Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.reader_arrow_forward')).width(20).height(20).fillColor(this.readerMenuForeground())
-            }
-            .width(56).height(56).borderRadius(28)
-            .backgroundColor(this.readerMenuContainerBaseColor())
-            .border({ width: 1, color: this.readerMenuForegroundAlpha('14') })
-            .onClick(() => this.onOpenSearchNavItem(this.searchNavIndex + 1))
-            .accessibilityText(Strings.get('a11y_next_result'))
-          }
-        }
-        .width('100%')
-        .height('100%')
-        .padding({ left: 16, right: 16 })
-        .alignItems(VerticalAlign.Center)
-        .hitTestBehavior(HitTestMode.Transparent)
-
-        // 结果条贴屏幕底部（上游 SearchBottomMenuContent 在底栏位置），
-        // 所以外面套一层满高 Column + Blank 把内容推到底，不能靠 alignSelf 居中。
-        Column() {
-          Blank().layoutWeight(1)
-          // 上游 `ReadBookMenuBarSearch.kt`：父 Column 给 `padding(top = 12, horizontal = 16)`，
-          // 即结果条占满屏宽减 32vp，不再是本地的 88% 居中。
-          Column() {
-            // 信息 pill：上游 `SearchPillSurface` 高 40、圆角 16、`surfaceContainerLow` 底
-            // （= 菜单容器色）、横向内边距 12。N/M 用 `labelSmallEmphasized` = 11sp。
-            Row() {
-            Text((this.searchNavIndex + 1).toString() + ' / ' + this.searchNavItems.length.toString())
-              .fontSize(LABEL_SMALL).fontColor(this.readerMenuForeground())
-            Blank().width(8)
-            // 百分比徽标走上游 `TextCard` 默认值：11sp、圆角 8、内边距 H8 V4、底色 `surfaceContainer`
-            // （本地取菜单背景色近似，容器色是 surfaceContainerLow，低一档）。
-            Text(Math.round((this.searchNavIndex + 1) * 100 / this.searchNavItems.length).toString() + '%')
-              .fontSize(LABEL_SMALL).fontColor(this.readerMenuAccentTint())
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .backgroundColor(this.readerMenuBaseColor()).borderRadius(8)
-            Blank().width(16)
-            // 分隔线：上游 `outlineVariant` 实色，深色下约 40% 量级。
-            Column().width(1).height(8).backgroundColor(this.readerMenuForegroundAlpha('66'))
-            Blank().width(16)
-            Text(this.currentSearchNavTitle())
-              .fontSize(LABEL_SMALL).fontColor(this.readerMenuForeground()).maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-          }
-          .width('100%').height(40).padding({ left: 12, right: 12 })
-          .backgroundColor(this.readerMenuContainerBaseColor()).borderRadius(16)
-          .border(this.readerMenuBorderSettings())
-
-          // 三枚按钮：权重 2 : 1 : 0.55（上游 SearchBottomMenuContent）。
-          // 图标色走上游 `primary`（本地强调色），文字 `onSurfaceVariant`（本地前景色）、13sp。
-          Row({ space: 8 }) {
-            Row({ space: 8 }) {
-              Image($r('app.media.app_search')).width(16).height(16).fillColor(this.readerMenuAccentTint())
-              Text('所有结果').fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
-            }
-            .layoutWeight(2).height(40).justifyContent(FlexAlign.Center)
-            .padding({ left: 12, right: 12 })
-            .backgroundColor(this.readerMenuContainerBaseColor()).borderRadius(16)
-            .border(this.readerMenuBorderSettings())
-            .onClick(() => this.onOpenSearchContent())
-
-            // 上游这枚按钮带「主菜单」文字，不只是纯图标。
-            Row({ space: 8 }) {
-              Image($r('app.media.app_more')).width(16).height(16).fillColor(this.readerMenuAccentTint())
-              Text(Strings.get('main_menu')).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
-            }
-            .layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
-            .padding({ left: 12, right: 12 })
-            .backgroundColor(this.readerMenuContainerBaseColor()).borderRadius(16)
-            .border(this.readerMenuBorderSettings())
-            .onClick(() => { this.controlsVisible = true; })
-
-            Row() {
-              AppGlyph({ name: 'profileClose', glyphSize: 16, tint: this.readerMenuAccentTint() })
-            }
-            .layoutWeight(0.55).height(40).justifyContent(FlexAlign.Center)
-            .padding({ left: 12, right: 12 })
-            .backgroundColor(this.readerMenuContainerBaseColor()).borderRadius(16)
-            .border(this.readerMenuBorderSettings())
-            .onClick(() => this.onCloseSearchResult())
-            .accessibilityText(Strings.get('exit'))
-          }
-          .width('100%').margin({ top: 8 })
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16 })
-          .margin({ top: 12, bottom: 24 })
-        }
-        .width('100%').height('100%')
-        .alignItems(HorizontalAlign.Center)
-        .hitTestBehavior(HitTestMode.Transparent)
+        // 浮层视图在 ReaderSearchResultOverlay 内，配色由页面算好传入（菜单色算法只有一份）。
+        ReaderSearchResultOverlay({
+          navIndex: this.searchNavIndex,
+          navCount: this.searchNavItems.length,
+          navTitle: this.currentSearchNavTitle(),
+          menuForeground: this.readerMenuForeground(),
+          menuContainerColor: this.readerMenuContainerBaseColor(),
+          menuOutlineColor: this.readerMenuForegroundAlpha('14'),
+          menuAccentColor: this.readerMenuAccentTint(),
+          menuBaseColor: this.readerMenuBaseColor(),
+          menuBorderWidth: this.readerMenuBorderWidthPx(),
+          menuBorderColor: this.readerMenuBorderColorValue(),
+          onPrevious: () => this.onOpenSearchNavItem(this.searchNavIndex - 1),
+          onNext: () => this.onOpenSearchNavItem(this.searchNavIndex + 1),
+          onOpenAllResults: () => this.onOpenSearchContent(),
+          onOpenMainMenu: () => { this.controlsVisible = true; },
+          onClose: () => this.onCloseSearchResult()
+        })
       }
 
       if (this.readingAnchorAvailable && this.readingAnchorEnabled && !this.controlsVisible &&
