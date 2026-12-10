@@ -46,7 +46,6 @@ import { ReaderQuickMarkPanel } from '../components/ReaderQuickMarkPanel';
 import { UiColorSheet } from '../components/settings/UiColorSheet';
 import image from '@ohos.multimedia.image';
 import { fileIo } from '@kit.CoreFileKit';
-import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { batteryInfo, pasteboard, settings } from '@kit.BasicServicesKit';
 import { common, Want } from '@kit.AbilityKit';
 import { WantLauncher } from '../lib/WantLauncher';
@@ -141,6 +140,11 @@ import {
   captureReaderDragDirection,
   readerTransitionModeFromPageAnim
 } from '../reader/ReaderCanvasSurface';
+// 底栏/浮动工具按钮与图标本体（批12 从本文件末尾抽出）。
+// 上游 `ui/book/read/ReadBookMenuBarTool.kt:326 ToolButtonItem` 与 `:391 ToolButtonContent`。
+import { ReaderBottomAction, ReaderControlGlyph } from '../components/ReaderMenuToolButton';
+// 图片大图预览（批12 从本文件抽出）。
+import { ReaderImagePreview } from '../components/ReaderImagePreview';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
@@ -256,8 +260,6 @@ function moreActionConfigEntry(): ReaderMoreAction {
 }
 // 翻页动画六档，顺序与上游 GlobalThemePage.kt:353-360 的 cover/slide/simulation/scroll/fade/none 一致。
 const READER_PAGE_ANIMATION_LABELS: string[] = ['覆盖', '滑动', '仿真', '滚动', '淡入淡出', '无动画'];
-/** 大图预览缩放上限，对齐上游 PhotoView.kt:38 MAX_SCALE = 2.5f。 */
-const IMAGE_PREVIEW_MAX_SCALE: number = 2.5;
 /** 翻页动画「默认」档（上游 R.string.btn_default_s → -1），选中即回落全局设置。 */
 const READER_PAGE_ANIM_DEFAULT: number = -1;
 const READER_CHARSETS: string[] = ['UTF-8', 'GB2312', 'GB18030', 'GBK', 'Unicode', 'UTF-16', 'UTF-16LE', 'UTF-16BE', 'ASCII'];
@@ -795,15 +797,6 @@ export struct ReaderPage {
   private imageTapTimestamp: number = 0;
   @State imagePreviewVisible: boolean = false;
   @State imagePreviewUri: string = '';
-  /** 大图预览缩放倍数：上游 PhotoView 钳制在 1..2.5（PhotoView.kt:38/501-506）。 */
-  @State imagePreviewScale: number = 1;
-  /** 拖动位移（px），与缩放一起组成预览的 transform。 */
-  @State imagePreviewOffsetX: number = 0;
-  @State imagePreviewOffsetY: number = 0;
-  /** 手势开始时的基准值，供 PinchGesture / PanGesture 叠加。 */
-  private imagePreviewBaseScale: number = 1;
-  private imagePreviewBaseOffsetX: number = 0;
-  private imagePreviewBaseOffsetY: number = 0;
   @State overflowVisible: boolean = false;
   @State imageStyleMenuVisible: boolean = false;
   /** 「翻页动画」条目的二级菜单：上游点一下直接展开 6 项单选，不弹「未迁移」。 */
@@ -3046,53 +3039,7 @@ export struct ReaderPage {
     if (!this.imagePreviewVisible) { return; }
     this.imagePreviewVisible = false;
     this.imagePreviewUri = '';
-    this.imagePreviewScale = 1;
-    this.imagePreviewOffsetX = 0;
-    this.imagePreviewOffsetY = 0;
-    this.imagePreviewBaseScale = 1;
-    this.imagePreviewBaseOffsetX = 0;
-    this.imagePreviewBaseOffsetY = 0;
     this.onCloseImagePreview();
-  }
-
-  /**
-   * 把当前预览的图存进相册。SaveButton 已给临时媒体库授权，
-   * 走 createAsset + fileIo 写入，不需要 WRITE_IMAGEVIDEO 常规权限。
-   * 转 JPEG 字节沿用 EpubExporter.packAsJpeg 的成熟写法。
-   */
-  private async saveReaderImageToGallery(): Promise<void> {
-    const uri = this.imagePreviewUri;
-    if (uri.length === 0) { return; }
-    let source: image.ImageSource | undefined;
-    let pixelMap: image.PixelMap | undefined;
-    let packer: image.ImagePacker | undefined;
-    try {
-      source = image.createImageSource(uri);
-      if (source === undefined) { this.onUnavailableAction('保存失败：无法读取图片'); return; }
-      pixelMap = await source.createPixelMap();
-      if (pixelMap === undefined) { this.onUnavailableAction('保存失败：无法解码图片'); return; }
-      packer = image.createImagePacker();
-      const options: image.PackingOption = { format: 'image/jpeg', quality: 100 };
-      const packed = await packer.packToData(pixelMap, options);
-      if (packed === undefined) { this.onUnavailableAction('保存失败：无法编码图片'); return; }
-      const bytes = new Uint8Array(packed);
-      const helper = photoAccessHelper.getPhotoAccessHelper(getContext(this));
-      const title = 'IMG_' + Date.now();
-      const assetUri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, 'jpg', { title: title });
-      const file = fileIo.openSync(assetUri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-      try {
-        fileIo.writeSync(file.fd, bytes.buffer);
-      } finally {
-        fileIo.closeSync(file);
-      }
-      this.onUnavailableAction(Strings.get('saved_to_album'));
-    } catch (error) {
-      this.onUnavailableAction('保存失败：' + JSON.stringify(error));
-    } finally {
-      if (packer !== undefined) { await packer.release(); }
-      if (pixelMap !== undefined) { await pixelMap.release(); }
-      if (source !== undefined) { source.release(); }
-    }
   }
 
   onImagePreviewCloseRevisionChanged(): void {
@@ -5667,19 +5614,12 @@ export struct ReaderPage {
     return true;
   }
 
-  /** 打开图片大图预览（上游 `ReadBookSheet.Photo`）。 */
+  /** 打开图片大图预览（上游 `ReadBookSheet.Photo`）。缩放与位移由 ReaderImagePreview 自管。 */
   private openReaderImagePreview(uri: string): void {
     if (uri.length === 0) {
       return;
     }
     this.imagePreviewUri = uri;
-    // 不复位的话第二张图会继承上一张的缩放与位移，看着像坏了。
-    this.imagePreviewScale = 1;
-    this.imagePreviewOffsetX = 0;
-    this.imagePreviewOffsetY = 0;
-    this.imagePreviewBaseScale = 1;
-    this.imagePreviewBaseOffsetX = 0;
-    this.imagePreviewBaseOffsetY = 0;
     this.imagePreviewVisible = true;
   }
 
@@ -13927,96 +13867,14 @@ export struct ReaderPage {
         })
       }
 
+      // 图片大图预览（批12 从本文件抽出，见 components/ReaderImagePreview.ets）。
       if (this.imagePreviewVisible) {
-        Column() {
-          Row() {
-            Text('图片预览').fontSize(TITLE_MEDIUM).fontColor('#ECEEF2').layoutWeight(1)
-            Image($r('app.media.profile_close')).width(22).height(22).fillColor('#ECEEF2')
-              .padding(8).onClick(() => this.closeReaderImagePreview())
-          }.width('100%').height(48).padding({ left: 16, right: 16 })
-          Stack({ alignContent: Alignment.Center }) {
-            // 点击空白处关闭（保留现有行为）
-            Column()
-              .width('100%')
-              .height('100%')
-              .onClick(() => this.closeReaderImagePreview())
-            Image(this.imagePreviewUri)
-              .objectFit(ImageFit.Contain)
-              .width('100%')
-              .height('100%')
-              .scale({ x: this.imagePreviewScale, y: this.imagePreviewScale })
-              .translate({ x: this.imagePreviewOffsetX, y: this.imagePreviewOffsetY })
-              // 双指缩放：fingers 默认 2，钳制下限 1、上限 2.5（PhotoView.kt:501-506）。
-              .gesture(
-                PinchGesture({ fingers: 2 })
-                  .onActionStart(() => {
-                    this.imagePreviewBaseScale = this.imagePreviewScale;
-                  })
-                  .onActionUpdate((event: GestureEvent) => {
-                    const next = Math.max(1, Math.min(IMAGE_PREVIEW_MAX_SCALE, this.imagePreviewBaseScale * event.scale));
-                    this.imagePreviewScale = next;
-                    // 缩回 1 时位移必须归零，否则图会停在屏幕外。
-                    if (next <= 1) {
-                      this.imagePreviewOffsetX = 0;
-                      this.imagePreviewOffsetY = 0;
-                    }
-                  })
-              )
-              // 放大后单指拖动平移；缩放为 1 时不响应，交给上层点击关闭。
-              .gesture(
-                PanGesture()
-                  .onActionStart(() => {
-                    this.imagePreviewBaseOffsetX = this.imagePreviewOffsetX;
-                    this.imagePreviewBaseOffsetY = this.imagePreviewOffsetY;
-                  })
-                  .onActionUpdate((event: GestureEvent) => {
-                    if (this.imagePreviewScale <= 1) { return; }
-                    this.imagePreviewOffsetX = this.imagePreviewBaseOffsetX + event.offsetX;
-                    this.imagePreviewOffsetY = this.imagePreviewBaseOffsetY + event.offsetY;
-                  })
-              )
-              // 双击：放大到 2.5 与回正之间切换（PhotoView.kt:1204-1235）。
-              .gesture(
-                TapGesture({ count: 2 })
-                  .onAction(() => {
-                    if (this.imagePreviewScale > 1) {
-                      this.imagePreviewScale = 1;
-                      this.imagePreviewOffsetX = 0;
-                      this.imagePreviewOffsetY = 0;
-                    } else {
-                      this.imagePreviewScale = IMAGE_PREVIEW_MAX_SCALE;
-                    }
-                  })
-              )
-          }
-          .layoutWeight(1)
-          .width('100%')
-          // 长按保存：SaveButton 安全控件（免 WRITE_IMAGEVIDEO 权限）。
-          // 上游是长按弹系统分享面板（PhotoSheet.kt:82-97），本地改成右下角常驻按钮，
-          // 因为 ArkUI 的 LongPressGesture 与 PanGesture 在同一节点上容易互相吞掉。
-          Row() {
-            SaveButton({
-              icon: SaveIconStyle.FULL_FILLED,
-              text: SaveDescription.SAVE_IMAGE,
-              buttonType: ButtonType.Capsule
-            })
-              .onClick(async (event: ClickEvent, result: SaveButtonOnClickResult) => {
-                if (result === SaveButtonOnClickResult.SUCCESS) {
-                  await this.saveReaderImageToGallery();
-                } else {
-                  this.onUnavailableAction('未获得保存授权');
-                }
-              })
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.End)
-          .padding({ right: 16, bottom: 12 })
-        }
-        .width('100%').height('100%')
-        .padding({ top: 28, bottom: 20 })
-        .backgroundColor('#FF000000')
-        .onClick(() => {})
-        .zIndex(1000)
+        ReaderImagePreview({
+          visible: this.imagePreviewVisible,
+          uri: this.imagePreviewUri,
+          onNotice: (message: string): void => this.onUnavailableAction(message),
+          onClose: (): void => this.closeReaderImagePreview()
+        })
       }
 
       // 环境光日夜提醒：贴底居中、底距 88vp，与上游 ReadBookFloatingActionBar 一致；
@@ -14184,139 +14042,3 @@ export struct ReaderPage {
     })
   }
 }
-
-@Component
-struct ReaderBottomAction {
-  // 角标配色上游 `ReadBookMenuBarTool.kt:427`：底色 colorScheme.error、文字 onError。
-  @StorageProp('themeColorError') themeColorError: string = '#FFB4AB';
-  @StorageProp('themeColorOnError') themeColorOnError: string = '#690005';
-  @Prop kind: ReaderControlKind = 'catalog';
-  @Prop label: string = '';
-  @Prop showLabel: boolean = true;
-  @Prop active: boolean = false;
-  @Prop iconStyle: number = 1;
-  /** 右上角红色数字角标；0 不显示。上游 `ReadBookMenuBarTool.kt:337`/`:410-431`。 */
-  @Prop badgeCount: number = 0;
-  /** 菜单前景色（文字与图标），由 ReaderPage 按菜单配色折算后传入。 */
-  @Prop menuForeground: string = '#D5C2C6';
-  /** 菜单强调色（选中态），由 ReaderPage 按菜单配色折算后传入。上游 `ReadBookConfig.kt:542` 日间默认 `#EEEFE3`。 */
-  @Prop menuAccent: string = '#EEEFE3';
-  /** 项容器底色（未选中），见 readerMenuItemFill。 */
-  @Prop itemFill: string = '#00000000';
-  /** 项容器底色（选中），见 readerMenuSelectedFill。 */
-  @Prop itemFillSelected: string = '#00000000';
-  /** 描边色（iconStyle === 2 时用），由 ReaderPage 传 menuForegroundAlpha('73')。 */
-  @Prop menuForegroundAlpha: string = '#73D5C2C6';
-  /** 按钮内层尺寸；上游 `ReadBookMenuBarBottom.kt:245`（玻璃 48 / 普通 40）。 */
-  @Prop outerSize: number = 40;
-  onSelect: () => void = () => {};
-  onLongSelect: () => void = () => {};
-
-  build() {
-    Column() {
-      Stack({ alignContent: Alignment.Center }) {
-        ReaderControlGlyph({ kind: this.kind, glyphSize: 20, active: this.active, menuForeground: this.menuForeground, menuAccent: this.menuAccent })
-        // 角标贴图标右上角，红色圆角底、白字；上游 `ReadBookMenuBarTool.kt:410-431`
-        // 用 `Alignment.TopEnd` + `RoundedCornerShape(8.dp)` + `padding(horizontal 4, vertical 1)`。
-        if (this.badgeCount > 0) {
-          Text(`${this.badgeCount}`)
-            .fontSize(LABEL_SMALL).fontColor(this.themeColorOnError)
-            .backgroundColor(this.themeColorError).borderRadius(8)
-            .padding({ left: 4, right: 4, top: 1, bottom: 1 })
-            .align(Alignment.TopEnd)
-        }
-      }.width(this.outerSize).height(this.outerSize)
-        .backgroundColor(this.active ? this.itemFillSelected : this.itemFill)
-        .border({ width: this.iconStyle === 2 ? 1 : 0, color: this.menuForegroundAlpha })
-        .borderRadius(this.outerSize / 2)
-      if (this.showLabel) {
-        // 上游 `ReadBookMenuBarTool.kt:355-364`：`labelSmall` = 11sp，单行、居中。
-        // 上游那层还带 `unbounded = true`（文字可横向溢出父宽），ArkUI 没有等价物；
-        // 本地按钮是 40/48 定宽 + SpaceBetween，真放开会让相邻文字互相压，本批不做。
-        // 实测 11 号在 40vp 按钮里「自动翻页」只能显示三个字（被裁），退到 10 号。
-        Text(this.label)
-          .fontSize(LABEL_SMALL)
-          .fontColor(this.menuForeground)
-          .maxLines(1)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .margin({ top: 2 })
-      }
-    }.layoutWeight(1).padding({ top: 3, bottom: 3 })
-      .parallelGesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => { this.onLongSelect(); }))
-      .onClick(() => this.onSelect())
-      // 无障碍文字：上游 `ReadBookMenuBarTool.kt:326-395` 给每个工具按钮传
-      // `contentDescription = button.description`（与显示标签同源）。
-      // 本地浮动图标按钮早就有同一行（`readerFloatingIconButton`），底栏漏了。
-      .accessibilityText(this.label.length > 0 ? this.label : this.kind)
-      // 稳定 id：`uitest dumpLayout` 不导出 accessibilityText（实测 text 与 description
-      // 两个字段都拿不到），纯图标按钮因此没法按标识定位，自动化只能手点坐标。
-      // id 会落到 dump 的 id / key 字段，`scripts/emu-nav.py` 的 LABEL_KEYS 含 key，
-      // 于是 `emu.sh route` 能按 `reader_action_<kind>` 精确回放。
-      .id(`reader_action_${this.kind}`)
-  }
-}
-
-@Component
-struct ReaderControlGlyph {
-  @Prop kind: ReaderControlKind = 'catalog';
-  @Prop glyphSize: number = 20;
-  @Prop active: boolean = false;
-  /** 菜单前景色（文字与图标），由 ReaderPage 按菜单配色折算后传入。 */
-  @Prop menuForeground: string = '#D5C2C6';
-  /** 菜单强调色（选中态），由 ReaderPage 按菜单配色折算后传入。上游 `ReadBookConfig.kt:542` 日间默认 `#EEEFE3`。 */
-  @Prop menuAccent: string = '#EEEFE3';
-
-  build() {
-    if (this.kind === 'search') {
-      Image($r('app.media.reader_search')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'catalog') {
-      Image($r('app.media.reader_toc')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'settings') {
-      Image($r('app.media.reader_settings')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'autoPage') {
-      Image(this.active ? $r('app.media.reader_pause') : $r('app.media.reader_play'))
-        .width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'addBookmark') {
-      Image($r('app.media.app_bookmark')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'theme') {
-      Image($r('app.media.app_daynight')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'prev_chapter') {
-      Image($r('app.media.app_previous')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'next_chapter') {
-      Image($r('app.media.reader_arrow_forward')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'replace' || this.kind === 'replace_badge') {
-      Image($r('app.media.profile_find_replace')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'charset' || this.kind === 'translate') {
-      Image($r('app.media.reader_translate')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'more_actions' || this.kind === 'source_custom_button') {
-      Image($r('app.media.reader_more')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'download' || this.kind === 'audio_download') {
-      Image($r('app.media.app_download')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'refresh' || this.kind === 'refresh_current') {
-      Image($r('app.media.app_refresh')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'change_source') {
-      Image($r('app.media.app_swap')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'toc_rule') {
-      // 上游 `ReadMenuActionDefs.kt:156-159` 用 `Icons.AutoMirrored.Filled.Toc`（目录列表形）。
-      // `profile_rule` 是「规则/订阅」图标，语义不符，改用与目录按钮共用的 `reader_toc`。
-      Image($r('app.media.reader_toc')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'ai_summary' || this.kind === 'ai_cast') {
-      Image($r('app.media.profile_auto_awesome')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'ai_rewrite') {
-      Image($r('app.media.app_edit')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'multi_role_read' || this.kind === 'multi_role_cast') {
-      Image($r('app.media.app_group')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'cast_table') {
-      Image($r('app.media.app_list')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else if (this.kind === 'eye_protection') {
-      Image($r('app.media.app_visibility')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    } else {
-      Image($r('app.media.reader_voice')).width(this.glyphSize).height(this.glyphSize).fillColor(this.active ? this.menuAccent : this.menuForeground)
-    }
-  }
-}
-
-
-
-
