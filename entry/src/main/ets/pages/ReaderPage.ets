@@ -163,7 +163,8 @@ import {
   ReaderMoreActionConfig, READER_MORE_ACTION_DEFAULTS
 } from '../data/repository/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { ReaderAutoPageSettingsSheet } from '../components/ReaderAutoPageSettingsSheet';
 // F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
 import { AiTextCleanSheet } from '../components/AiTextCleanSheet';
 import { AiTextRewriteSheet } from '../components/AiTextRewriteSheet';
@@ -331,7 +332,6 @@ export struct ReaderPage {
    */
   private static readonly ADJACENT_REQUEST_TIMEOUT_MS: number = 1500;
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
-  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
@@ -13234,38 +13234,25 @@ export struct ReaderPage {
         this.readAloudDetachedCapsule()
       }
       if (this.autoPageSettingsVisible) {
-        Column() {
-          Blank().layoutWeight(1)
-          Column() {
-            Row() {
-              Text(Strings.get('auto_next_page')).fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECECF0')
-              Blank()
-              Text('×').fontSize(HEADLINE_MEDIUM).fontColor('#C8C9D0').onClick(() => this.autoPageSettingsVisible = false)
-            }.width('100%').padding({ bottom: 18 })
-            Row() {
-              Text('翻页间隔').fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-              Blank()
-              Text(`${this.autoReadSpeedSeconds} 秒`).fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary)
-            }.width('100%')
-            Slider({ value: this.autoReadSpeedSeconds, min: 1, max: 120, step: 1, style: SliderStyle.InSet })
-              .width('100%').selectedColor('#B9C6FF').trackColor('#565A6B').blockColor('#B9C6FF')
-              .onChange((value: number, mode: SliderChangeMode) => {
-                if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click || mode === SliderChangeMode.End) {
-                  this.setAutoPageSpeed(value);
-                }
-              })
-            Row() {
-              Text('目录').fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
-                .onClick(() => { this.autoPageSettingsVisible = false; this.onOpenCatalog(); })
-              Text(Strings.get('stop')).fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
-                .onClick(() => { this.autoPageActive = false; this.autoPageSettingsVisible = false; this.stopAutoPageTimer(); })
-              Text(Strings.get('manga_reader_page_settings')).fontSize(LABEL_MEDIUM).fontColor('#E2E3E8').textAlign(TextAlign.Center).layoutWeight(1)
-                .onClick(() => { this.autoPageSettingsVisible = false; this.onOpenSettings(); })
-            }.width('100%').padding({ top: 18, bottom: 10 })
-          }.width('100%').padding({ left: 20, right: 20, top: 18, bottom: 22 })
-            .backgroundColor('#D931282A').borderRadius({ topLeft: 24, topRight: 24 })
-        }.width('100%').height('100%').backgroundColor('#66000000')
-          .onClick(() => this.autoPageSettingsVisible = false)
+        // 面板视图搬进 ReaderAutoPageSettingsSheet；计时器与落库仍留在页面。
+        ReaderAutoPageSettingsSheet({
+          speedSeconds: this.autoReadSpeedSeconds,
+          onSpeedChange: (seconds: number): void => { this.setAutoPageSpeed(seconds); },
+          onOpenCatalog: (): void => {
+            this.autoPageSettingsVisible = false;
+            this.onOpenCatalog();
+          },
+          onOpenSettings: (): void => {
+            this.autoPageSettingsVisible = false;
+            this.onOpenSettings();
+          },
+          onStop: (): void => {
+            this.autoPageActive = false;
+            this.autoPageSettingsVisible = false;
+            this.stopAutoPageTimer();
+          },
+          onDismiss: (): void => { this.autoPageSettingsVisible = false; }
+        })
       }
 
       if (this.controlsVisible && this.overflowVisible) {
