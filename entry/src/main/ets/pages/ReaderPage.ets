@@ -28,7 +28,8 @@ import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSe
 import { readerColumnCount } from '../data/model/ReaderColumnMode';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { ReadAloudMorphStore, ANY_ANCHOR_KIND } from '../readaloud/ReadAloudMorphState';
-import { UiSwitchControl } from '../components/UiSwitchControl';
+// 「模拟追读」面板：视图与草稿态已整块搬进该组件，页面只保留显隐与落库回调。
+import { ReaderSimulatedReadingSheet } from '../components/ReaderSimulatedReadingSheet';
 // C-39：长按二级菜单复用 UiMenuPanel（对齐上游 RoundDropdownMenu）
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { BookCover } from '../components/BookCover';
@@ -162,7 +163,7 @@ import {
   ReaderMoreActionConfig, READER_MORE_ACTION_DEFAULTS
 } from '../data/repository/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 // F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
 import { AiTextCleanSheet } from '../components/AiTextCleanSheet';
 import { AiTextRewriteSheet } from '../components/AiTextRewriteSheet';
@@ -3132,46 +3133,8 @@ export struct ReaderPage {
     return Math.max(0, Math.min(5, perBook));
   }
 
-  /** 打开系统日期选择器；开始日草稿为空时默认今天。 */
-  private openSimReadDatePicker(): void {
-    let selected = new Date();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(this.simReadStartDate)) {
-      const parts = this.simReadStartDate.split('-');
-      selected = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    }
-    this.getUIContext().showDatePickerDialog({
-      start: new Date(2020, 0, 1),
-      end: new Date(2100, 11, 31),
-      selected: selected,
-      onDateAccept: (value: Date) => {
-        this.simReadStartDate = this.formatSimReadDate(value);
-      }
-    });
-  }
-
-  /** Date -> yyyy-MM-dd，全部用本地年月日，避开 toISOString 的 UTC 偏移。 */
-  private formatSimReadDate(d: Date): string {
-    const y = d.getFullYear();
-    const m = `${d.getMonth() + 1}`.padStart(2, '0');
-    const day = `${d.getDate()}`.padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-
-  /** 校验草稿并一次性交给上层落地四项。 */
-  private confirmSimulatedReading(): void {
-    const date = this.simReadStartDate.trim();
-    if (date.length > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      this.onUnavailableAction('开始日格式应为 yyyy-MM-dd，例如 2026-11-01');
-      return;
-    }
-    const daily = Number(this.simReadDailyInput);
-    const startChapter = Number(this.simReadStartChapterInput);
-    const dailyValue = Number.isFinite(daily) ? Math.max(0, Math.round(daily)) : 3;
-    const startValue = Number.isFinite(startChapter) ? Math.max(0, Math.round(startChapter)) : 0;
-    this.onSimulatedReadingChange(this.simReadEnabled, date, startValue, dailyValue);
-    this.simulatedReadingVisible = false;
-    this.overflowVisible = false;
-  }
+  // 「模拟追读」的日期选择、日期格式化与校验已随面板搬进
+  // components/ReaderSimulatedReadingSheet.ets（原 :3136-3174 三个方法）。
 
   /** 选中某档后交给上层写回本书并落库，然后立刻按新档位重排。 */
   private choosePageAnim(anim: number): void {
@@ -13429,61 +13392,19 @@ export struct ReaderPage {
       }
 
       if (this.simulatedReadingVisible) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column().width('100%').height('100%').backgroundColor('#88000000')
-            .onClick(() => this.simulatedReadingVisible = false)
-          Column() {
-            Row() {
-              Text(Strings.get('simulated_reading')).fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
-              Blank()
-              Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1')
-                .onClick(() => this.simulatedReadingVisible = false)
-            }.width('100%').padding({ bottom: 12 })
-            Row() {
-              Column() {
-                Text(Strings.get('simulated_reading')).fontSize(TITLE_SMALL_EMPHASIZED).fontColor('#E5E6EB')
-                Text('按开始日与日更数逐日解锁章节，追到最新即停')
-                  .fontSize(LABEL_SMALL).fontColor('#9AA0AA').margin({ top: 2 })
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-              UiSwitchControl({
-                checked: this.simReadEnabled,
-                onChange: (isOn: boolean) => { this.simReadEnabled = isOn; }
-              })
-            }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-              .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
-            Row() {
-              Text(Strings.get('start_from')).fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
-              Text(this.simReadStartDate.length > 0 ? this.simReadStartDate : '今天')
-                .fontSize(LABEL_MEDIUM).fontColor('#B9C6FF')
-            }.width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
-              .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
-              .onClick(() => this.openSimReadDatePicker())
-            Row() {
-              Text(Strings.get('daily_chapters')).fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
-              TextInput({ text: this.simReadDailyInput, placeholder: '3' })
-                .width(100).fontSize(TITLE_SMALL).fontColor('#E5E6EB')
-                .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
-                .onChange((text: string) => { this.simReadDailyInput = text; })
-            }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-              .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
-            Row() {
-              Text('起始章').fontSize(TITLE_SMALL).fontColor('#E5E6EB').layoutWeight(1)
-              TextInput({ text: this.simReadStartChapterInput, placeholder: '0' })
-                .width(100).fontSize(TITLE_SMALL).fontColor('#E5E6EB')
-                .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
-                .onChange((text: string) => { this.simReadStartChapterInput = text; })
-            }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-              .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 12 })
-            Row() {
-              Text('取消').fontSize(LABEL_LARGE).fontColor('#C7C9D1').layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .onClick(() => this.simulatedReadingVisible = false)
-              Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor('#B9C6FF').layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .onClick(() => this.confirmSimulatedReading())
-            }.width('100%')
-          }.width('86%').padding(16).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(20)
-        }.width('100%').height('100%')
+        // 面板视图与草稿态都在 ReaderSimulatedReadingSheet 内，页面只负责显隐与落库。
+        ReaderSimulatedReadingSheet({
+          initialEnabled: this.simReadEnabled,
+          initialStartDate: this.simReadStartDate,
+          initialDailyChapters: this.simReadDailyInput,
+          initialStartChapter: this.simReadStartChapterInput,
+          onConfirm: (enabled: boolean, startDate: string, startChapter: number, dailyChapters: number) => {
+            this.onSimulatedReadingChange(enabled, startDate, startChapter, dailyChapters);
+            this.overflowVisible = false;
+          },
+          onInvalidDate: (message: string) => this.onUnavailableAction(message),
+          onDismiss: () => { this.simulatedReadingVisible = false; }
+        })
       }
 
       if (this.moreActionConfigVisible) {
