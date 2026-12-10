@@ -160,6 +160,7 @@ import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/m
 import { ReaderCanvasRenderController, ReaderCanvasRenderHost } from '../reader/core/canvas/ReaderCanvasRenderController.ets';
 import { ReaderCanvasSelectionController, ReaderCanvasSelectionHost } from '../reader/core/canvas/ReaderCanvasSelectionController.ets';
 import { ReaderTopActionController, ReaderTopActionHost } from '../reader/core/menu/ReaderTopActionController.ets';
+import { ReaderMoreActionController, ReaderMoreActionHost } from '../reader/core/menu/ReaderMoreActionController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -200,55 +201,6 @@ import {
 } from '../model/BookContentProcess';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
-
-const READER_MORE_ACTIONS: ReaderMoreAction[] = [
-  { id: 'source_custom_button', label: '自定义按钮', glyph: 'profileSource', scopeLabel: '仅在线书籍', migrated: true },
-  // 上游 MoreActionIds（ReadBookContract.kt:548-556）第 2-5 位：书源四项。
-  // 适用性由 `isMoreActionApplicable` 复用 `isReaderActionApplicable` 判定，
-  // 与顶栏/底栏同一口径（上游 ReadMenuActionDefs.kt:36-43 要求两处判定一致）。
-  { id: 'source_login', label: '登录', glyph: 'profileWeb', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'source_pay', label: '购买', glyph: 'profileSell', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'edit_source', label: '编辑源', glyph: 'edit', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'disable_source', label: '禁用源', glyph: 'lock', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'change_source', label: '换源', glyph: 'swap', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'refresh', label: '刷新章节', glyph: 'profileRefresh', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'download', label: '离线缓存', glyph: 'cloudDownload', scopeLabel: '仅在线书籍', migrated: true },
-  { id: 'audio_download', label: '听书下载', glyph: 'download', scopeLabel: '', migrated: true },
-  // 上游 MoreActionIds 第 10 位 ai_chat → `ReadBookIntent.OpenAiChat`（`ReadMenuActionDefs.kt:463`）。
-  { id: 'ai_chat', label: 'AI 对话', glyph: 'sparkles', scopeLabel: '', migrated: true },
-  { id: 'edit_content', label: '编辑内容', glyph: 'edit', scopeLabel: '', migrated: true },
-  { id: 'add_bookmark', label: '添加书签', glyph: 'bookmark', scopeLabel: '', migrated: true },
-  { id: 'text_processing', label: '文本处理', glyph: 'profileFindReplace', scopeLabel: '', migrated: true },
-  { id: 'reverse_content', label: '反转内容', glyph: 'swap', scopeLabel: '', migrated: true },
-  { id: 're_segment', label: '重新分段', glyph: 'list', scopeLabel: '', migrated: true },
-  { id: 'del_ruby', label: '删除ruby标签', glyph: 'delete', scopeLabel: '', migrated: true },
-  { id: 'del_h', label: '删除h标签', glyph: 'delete', scopeLabel: '', migrated: true },
-  { id: 'toc_rule', label: 'TXT 目录规则', glyph: 'profileRule', scopeLabel: '', migrated: true },
-  { id: 'charset', label: '设置编码', glyph: 'info', scopeLabel: '', migrated: true },
-  { id: 'image_style', label: '图片样式', glyph: 'book', scopeLabel: '', migrated: true },
-  { id: 'page_anim', label: '本书翻页动画', glyph: 'profileSettings', scopeLabel: '', migrated: true },
-  { id: 'simulated_reading', label: '模拟追读', glyph: 'book', scopeLabel: '', migrated: true },
-  { id: 'get_progress', label: '拉取云端进度', glyph: 'profileHistory', scopeLabel: '', migrated: false },
-  { id: 'cover_progress', label: '覆盖云端进度', glyph: 'profileHistory', scopeLabel: '', migrated: false },
-  { id: 'highlight_rule', label: '高亮规则', glyph: 'profileRule', scopeLabel: '', migrated: true },
-  { id: 'read_style', label: '阅读界面', glyph: 'profileSettings', scopeLabel: '', migrated: true },
-  { id: 'bottom_button_config', label: '配置底部按钮', glyph: 'profileSettings', scopeLabel: '', migrated: true },
-  { id: 'log', label: '日志', glyph: 'info', scopeLabel: '', migrated: true }
-];
-/**
- * 「配置更多菜单」这一条永远排在末尾。
- *
- * 为什么是函数不是模块级常量：它的 `label` 要取资源，而模块级常量在 import 期求值，
- * 那一刻 `setAppContext` 还没执行（`EntryAbility.onCreate` 才调），`Strings.get` 会抛
- * 「AppContext 尚未初始化」——真机表现为启动即崩。上游这条是在 Composable 里
- * `stringResource(R.string.more_actions_config)` 现取的，改成函数与上游时序一致。
- */
-function moreActionConfigEntry(): ReaderMoreAction {
-  return {
-    id: 'configure_more_actions', label: Strings.get('more_actions_config'),
-    glyph: 'settings', scopeLabel: '', migrated: true
-  };
-}
 
 /**
  * Slider 拇指行程两端的内缩（vp）。2026-11-20 在 1280x2832、密度 3.5 的模拟器上实测：
@@ -1789,7 +1741,7 @@ export struct ReaderPage {
    * 顶部动作栏（动作分页/可见项/标题胶囊/选中态）
    * 批12 判据③ 拆分的产物，见 `reader/core/menu/ReaderTopActionController.ets`。
    */
-  private readerTopActionControllerLogic: ReaderTopActionController = new ReaderTopActionController(this);
+  readerTopActionControllerLogic: ReaderTopActionController = new ReaderTopActionController(this);
 
   getAutoPageActive(): boolean { return this.autoPageActive; }
   getBookSourceCustomButton(): boolean { return this.bookSourceCustomButton; }
@@ -1856,6 +1808,52 @@ export struct ReaderPage {
   setOnTurnChapterBoundary(next: (delta: number) => void): void { this.onTurnChapterBoundary = next; }
   getOnUnavailableAction(): (message: string) => void { return this.onUnavailableAction; }
   setOnUnavailableAction(next: (message: string) => void): void { this.onUnavailableAction = next; }
+
+  /**
+   * 更多操作（动作分页/配置开关/排序）
+   * 批12 判据③ 拆分的产物，见 `reader/core/menu/ReaderMoreActionController.ets`。
+   */
+  private readerMoreActionControllerLogic: ReaderMoreActionController = new ReaderMoreActionController(this);
+
+  getChapterTitle(): string { return this.chapterTitle; }
+  getContent(): string { return this.content; }
+  getDraftMoreActions(): ReaderMoreActionConfig[] { return this.draftMoreActions; }
+  setDraftMoreActions(next: ReaderMoreActionConfig[]): void { this.draftMoreActions = next; }
+  getHighlightRuleSheetVisible(): boolean { return this.highlightRuleSheetVisible; }
+  setHighlightRuleSheetVisible(next: boolean): void { this.highlightRuleSheetVisible = next; }
+  getImageStyleMenuVisible(): boolean { return this.imageStyleMenuVisible; }
+  setImageStyleMenuVisible(next: boolean): void { this.imageStyleMenuVisible = next; }
+  getMoreActionConfigVisible(): boolean { return this.moreActionConfigVisible; }
+  setMoreActionConfigVisible(next: boolean): void { this.moreActionConfigVisible = next; }
+  getMoreActionShellTitle(): string { return this.moreActionShellTitle; }
+  setMoreActionShellTitle(next: string): void { this.moreActionShellTitle = next; }
+  getMoreActionShellVisible(): boolean { return this.moreActionShellVisible; }
+  setMoreActionShellVisible(next: boolean): void { this.moreActionShellVisible = next; }
+  getMoreActions(): ReaderMoreActionConfig[] { return this.moreActions; }
+  getPageAnimMenuVisible(): boolean { return this.pageAnimMenuVisible; }
+  setPageAnimMenuVisible(next: boolean): void { this.pageAnimMenuVisible = next; }
+  getPendingBookmarkTargetPosition(): number { return this.pendingBookmarkTargetPosition; }
+  setPendingBookmarkTargetPosition(next: number): void { this.pendingBookmarkTargetPosition = next; }
+  getSimReadDailyInput(): string { return this.simReadDailyInput; }
+  setSimReadDailyInput(next: string): void { this.simReadDailyInput = next; }
+  getSimReadEnabled(): boolean { return this.simReadEnabled; }
+  setSimReadEnabled(next: boolean): void { this.simReadEnabled = next; }
+  getSimReadStartChapterInput(): string { return this.simReadStartChapterInput; }
+  setSimReadStartChapterInput(next: string): void { this.simReadStartChapterInput = next; }
+  getSimReadStartDate(): string { return this.simReadStartDate; }
+  setSimReadStartDate(next: string): void { this.simReadStartDate = next; }
+  getSimulatedReadingVisible(): boolean { return this.simulatedReadingVisible; }
+  setSimulatedReadingVisible(next: boolean): void { this.simulatedReadingVisible = next; }
+  getSourceMenuVisible(): boolean { return this.sourceMenuVisible; }
+  setSourceMenuVisible(next: boolean): void { this.sourceMenuVisible = next; }
+  getOnOpenBottomActionConfig(): () => void { return this.onOpenBottomActionConfig; }
+  setOnOpenBottomActionConfig(next: () => void): void { this.onOpenBottomActionConfig = next; }
+  getOnSaveChapterContent(): (chapterIndex: number, title: string, body: string) => void { return this.onSaveChapterContent; }
+  setOnSaveChapterContent(next: (chapterIndex: number, title: string, body: string) => void): void { this.onSaveChapterContent = next; }
+  getOnToggleDelTag(): (tag: number, enabled: boolean) => void { return this.onToggleDelTag; }
+  setOnToggleDelTag(next: (tag: number, enabled: boolean) => void): void { this.onToggleDelTag = next; }
+  getOnToggleReSegment(): (enabled: boolean) => void { return this.onToggleReSegment; }
+  setOnToggleReSegment(next: (enabled: boolean) => void): void { this.onToggleReSegment = next; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -2841,7 +2839,7 @@ export struct ReaderPage {
     return '默认';
   }
 
-  private reverseContentByCodePoint(content: string): string {
+  reverseContentByCodePoint(content: string): string {
     const characters: string[] = [];
     for (let index = 0; index < content.length; index++) {
       const firstUnit = content.charCodeAt(index);
@@ -5707,12 +5705,12 @@ export struct ReaderPage {
   }
 
   /** 「日志」面板（上游 MoreActionIds.log → AppLogSheet）。 */
-  private openLogSheet(): void {
+  openLogSheet(): void {
     this.logSheetVisible = true;
   }
 
   /** 打开「编辑内容」弹层（视图与编辑态在 `ReaderContentEditSheet` 内）。 */
-  private openContentEditor(): void {
+  openContentEditor(): void {
     this.contentEditVisible = true;
   }
 
@@ -5728,77 +5726,6 @@ export struct ReaderPage {
   }
 
   /**
-   * 「更多操作」格子的适用性。
-   * 上游 `ReadMenuActionDefs.kt:36-43` 明确要求「更多操作」的 `applicable` 复用
-   * `isReadMenuActionApplicable`，避免两处判定不一致；这里同样先交给共用判定，
-   * 再补上「更多操作」独有的几个非菜单条目（删 ruby/h 标签、拉取/覆盖云端进度）。
-   */
-  private isMoreActionApplicable(id: string): boolean {
-    const shared: boolean = isReaderActionApplicable(id as ReaderControlKind, this.readerTopActionControllerLogic.readerActionContext());
-    if (!shared) { return false; }
-    // 上游 `MoreActionIds` 独有的两项：删除 ruby 标签 / 删除 h 标签，条件是本地 EPUB。
-    if (id === 'del_ruby' || id === 'del_h') { return this.book.isLocal && this.book.format === 'epub'; }
-    // 上游条件是 inBookshelf && isReadingProgressSyncConfigured。本地 WebDAV 已落地（lib/WebDav.ets），
-    // inBookshelf 也判得出，但进度同步的读写入口尚未接入，放进格子就是个点不动的格。
-    if (id === 'get_progress' || id === 'cover_progress') { return false; }
-    return true;
-  }
-
-  /** 更多操作分页：每页 8 格（2 行 × 4 列），对齐上游 ReaderMoreActionsSheet.kt 的 chunked(8)。 */
-  private getMoreActionPages(): ReaderMoreAction[][] {
-    const visible: ReaderMoreAction[] = this.getVisibleMoreActions();
-    const pages: ReaderMoreAction[][] = [];
-    for (let index = 0; index < visible.length; index += 8) {
-      pages.push(visible.slice(index, index + 8));
-    }
-    return pages.length > 0 ? pages : [[]];
-  }
-
-  private getVisibleMoreActions(): ReaderMoreAction[] {
-    const actions: ReaderMoreAction[] = [];
-    this.moreActions.forEach((config: ReaderMoreActionConfig) => {
-      const action = READER_MORE_ACTIONS.find((item: ReaderMoreAction) => item.id === config.id);
-      if (config.enabled && action !== undefined && this.isMoreActionApplicable(action.id)) {
-        actions.push(action);
-      }
-    });
-    return [...actions, moreActionConfigEntry()];
-  }
-
-  private getMoreAction(id: string): ReaderMoreAction | undefined {
-    return READER_MORE_ACTIONS.find((item: ReaderMoreAction) => item.id === id);
-  }
-
-  private openMoreActionConfig(): void {
-    this.draftMoreActions = this.moreActions.map((item: ReaderMoreActionConfig): ReaderMoreActionConfig => ({
-      id: item.id,
-      enabled: item.enabled
-    }));
-    this.moreActionConfigVisible = true;
-  }
-
-  /** 显式设值版：配置行的开关走这个，不做取反（上游 ConfigListEntry 的 Switch 是设值语义）。 */
-  private setMoreActionEnabled(id: string, enabled: boolean): void {
-    this.draftMoreActions = this.draftMoreActions.map((item: ReaderMoreActionConfig): ReaderMoreActionConfig => ({
-      id: item.id,
-      enabled: item.id === id ? enabled : item.enabled
-    }));
-  }
-
-  /** List.onMove 的回调：把第 from 项搬到 to 位（对应上游 ReorderableConfigList 的拖拽结果）。 */
-  private moveMoreActionTo(from: number, to: number): void {
-    if (from === to || from < 0 || to < 0
-      || from >= this.draftMoreActions.length || to >= this.draftMoreActions.length) {
-      return;
-    }
-    const updated = this.draftMoreActions.slice();
-    const moved = updated.splice(from, 1)[0];
-    if (moved === undefined) { return; }
-    updated.splice(to, 0, moved);
-    this.draftMoreActions = updated;
-  }
-
-  /**
    * 配置行。逐项对齐上游 `ReorderableConfigList.kt:134-240 ConfigListEntryRow`：
    * - 整行透明度 `enabled ? 1 : 0.38`（上游 `alpha`），文字与图标都跟着淡；
    * - `Row(spacedBy 4, padding horizontal 12 vertical 8)`；
@@ -5810,20 +5737,20 @@ export struct ReaderPage {
   private moreActionConfigRow(config: ReaderMoreActionConfig) {
     Row({ space: 4 }) {
       Stack({ alignContent: Alignment.Center }) {
-        AppGlyph({ name: this.getMoreAction(config.id)?.glyph ?? 'more', glyphSize: 24,
+        AppGlyph({ name: this.readerMoreActionControllerLogic.getMoreAction(config.id)?.glyph ?? 'more', glyphSize: 24,
           tint: this.readerMenuStyleControllerLogic.readerMenuForeground() })
       }.width(30).height(30)
       Column() {
-        Text(this.getMoreAction(config.id)?.label ?? config.id)
+        Text(this.readerMoreActionControllerLogic.getMoreAction(config.id)?.label ?? config.id)
           .fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Bold)
           .fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        if ((this.getMoreAction(config.id)?.scopeLabel ?? '').length > 0) {
-          Text(this.getMoreAction(config.id)?.scopeLabel ?? '')
+        if ((this.readerMoreActionControllerLogic.getMoreAction(config.id)?.scopeLabel ?? '').length > 0) {
+          Text(this.readerMoreActionControllerLogic.getMoreAction(config.id)?.scopeLabel ?? '')
             .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }
-        if (this.getMoreAction(config.id)?.migrated === false) {
+        if (this.readerMoreActionControllerLogic.getMoreAction(config.id)?.migrated === false) {
           Text('未迁移').fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         }
@@ -5840,7 +5767,7 @@ export struct ReaderPage {
       .width(32).height(32).borderRadius(16)
       .border({ width: 1, color: this.themeColorOutlineVariant })
       .accessibilityText(config.enabled ? Strings.get('disable_selection') : Strings.get('enable_selection'))
-      .onClick(() => { this.setMoreActionEnabled(config.id, !config.enabled); })
+      .onClick(() => { this.readerMoreActionControllerLogic.setMoreActionEnabled(config.id, !config.enabled); })
       // 拖拽把手：顺序由 List.onMove 的拖拽手势决定，把手本身只是视觉提示，
       // 所以这里显式关掉命中测试，避免它吃掉半个拖拽手势。
       // 上游 `Box(dragHandleModifier.size(32.dp))` 内 `Icon(Menu, size 24.dp)`。
@@ -5854,123 +5781,13 @@ export struct ReaderPage {
       .opacity(config.enabled ? 1 : 0.38)
   }
 
-  private selectMoreAction(action: ReaderMoreAction): void {
-    this.overflowVisible = false;
-    // 选中任一动作即收起上次展开的三角态，避免下次开面板还残留高亮。
-    this.moreActionMenuId = '';
-    if (action.id === 'configure_more_actions') {
-      this.openMoreActionConfig();
-    } else if (action.id === 'add_bookmark') {
-      this.addCurrentPageBookmark();
-    } else if (action.id === 'edit_content') {
-      this.openContentEditor();
-    } else if (action.id === 'reverse_content') {
-      const page = this.localReaderPages[this.currentPageIndex];
-      this.pendingBookmarkTargetPosition = page?.startPosition ?? 0;
-      this.onSaveChapterContent(this.getChapterIndex(), this.chapterTitle,
-        this.reverseContentByCodePoint(this.content));
-    } else if (action.id === 're_segment') {
-      const page = this.localReaderPages[this.currentPageIndex];
-      this.pendingBookmarkTargetPosition = page?.startPosition ?? 0;
-      this.onToggleReSegment(this.book.reSegment !== true);
-    } else if (action.id === 'del_ruby' || action.id === 'del_h') {
-      const tag = action.id === 'del_ruby' ? 4 : 2;
-      const enabled = ((this.book.delTag ?? 0) & tag) === 0;
-      const page = this.localReaderPages[this.currentPageIndex];
-      this.pendingBookmarkTargetPosition = page?.startPosition ?? 0;
-      this.onToggleDelTag(tag, enabled);
-    } else if (action.id === 'audio_download') {
-      this.openAudioDownload();
-    } else if (action.id === 'ai_chat') {
-      this.onOpenAiChat();
-    } else if (action.id === 'text_processing') {
-      this.textProcessingVisible = true;
-    } else if (action.id === 'charset') {
-      this.openCharsetDialog();
-    } else if (action.id === 'toc_rule') {
-      this.onOpenTocRule();
-    } else if (action.id === 'image_style') {
-      this.imageStyleMenuVisible = true;
-    } else if (action.id === 'page_anim') {
-      // 上游 ReaderMoreActionsSheet.kt:207-211：page_anim 点一下直接展开单选菜单。
-      this.pageAnimMenuVisible = true;
-    } else if (action.id === 'simulated_reading') {
-      // 打开面板时把已落库的四项灌进草稿，取消不改任何值。
-      this.simReadEnabled = this.book.readSimulating === true;
-      this.simReadStartDate = this.book.startDate ?? '';
-      this.simReadDailyInput = `${this.book.dailyChapters ?? 3}`;
-      this.simReadStartChapterInput = `${this.book.startChapter ?? 0}`;
-      this.simulatedReadingVisible = true;
-    } else if (action.id === 'read_style') {
-      this.onOpenSettings();
-    } else if (action.id === 'highlight_rule') {
-      this.highlightRuleSheetVisible = true;
-    } else if (action.id === 'bottom_button_config') {
-      this.onOpenBottomActionConfig();
-    } else if (action.id === 'change_source') {
-      // 上游 MoreActionIds.change_source：整本换源（ChangeSourceSheet），与长按二级菜单「换源」同入口。
-      this.onOpenChangeSource();
-    } else if (action.id === 'refresh') {
-      // 上游 MoreActionIds.refresh 走 ReadBookViewModel.loadChapterList：刷新的是**目录**。
-      this.onRefreshToc();
-    } else if (action.id === 'download') {
-      this.downloadCurrentBook();
-    } else if (action.id === 'log') {
-      // 上游 MoreActionIds.log → AppLogSheet（书架页/详情页同一个日志面板）。
-      this.openLogSheet();
-    } else if (action.id === 'source_login') {
-      // 上游 `ReadMenuActionDefs.kt:333-363`：source_login -> ShowLogin。
-      this.onOpenSourceLogin();
-    } else if (action.id === 'source_pay') {
-      this.onOpenChapterPay();
-    } else if (action.id === 'edit_source') {
-      this.onOpenSourceEdit();
-    } else if (action.id === 'disable_source') {
-      this.onDisableSource();
-    } else if (action.id === 'source_custom_button') {
-      // 上游 `ReadMenuActionDefs.kt:337-341`：格子上点按传 false；长按由网格手势单独处理。
-      this.onRunSourceCustomButton(false);
-    } else {
-      const option = this.getMoreAction(action.id);
-      this.moreActionShellTitle = option?.label ?? action.label;
-      this.moreActionShellVisible = true;
-    }
-  }
-
-  /**
-   * 书源下拉的条目。上游 `ReadBookMenuBarTitle.kt:639-690 ReadMenuSourceDropdown` 四项：
-   * 「登录」只在书源配了 `loginUrl` 时出现，「章节付费」只在 `payVisible`（`state.chapterPayable`）时出现，
-   * 「编辑源」「禁用源」恒出现。顺序与图标按上游原样。
-   */
-  private readerSourceMenuItems(): UiMenuItem[] {
-    const items: UiMenuItem[] = [];
-    if (this.bookSourceLoginUrl.length > 0) {
-      items.push({ key: 'source_login', title: Strings.get('login'), icon: 'profileWeb' });
-    }
-    if (this.chapterPayable) {
-      items.push({ key: 'source_pay', title: Strings.get('chapter_pay'), icon: 'profileSell' });
-    }
-    items.push({ key: 'edit_source', title: Strings.get('edit_source'), icon: 'edit' });
-    items.push({ key: 'disable_source', title: Strings.get('disable_source'), icon: 'lock' });
-    return items;
-  }
-
-  private selectReaderSourceMenuItem(key: string): void {
-    // 上游每一项都是先 `onDismissRequest()` 再回调，这里保持一致。
-    this.sourceMenuVisible = false;
-    if (key === 'source_login') { this.onOpenSourceLogin(); return; }
-    if (key === 'source_pay') { this.onOpenChapterPay(); return; }
-    if (key === 'edit_source') { this.onOpenSourceEdit(); return; }
-    if (key === 'disable_source') { this.onDisableSource(); }
-  }
-
   @Builder
   private readerSourceMenuPanel() {
     UiMenuPanel({
-      items: this.readerSourceMenuItems(),
+      items: this.readerMoreActionControllerLogic.readerSourceMenuItems(),
       panelWidth: 200,
       onSelect: (key: string) => {
-        this.selectReaderSourceMenuItem(key);
+        this.readerMoreActionControllerLogic.selectReaderSourceMenuItem(key);
       }
     })
   }
@@ -6020,7 +5837,7 @@ export struct ReaderPage {
               this.moreActionConfigRow(config)
             }.width('100%').margin({ bottom: 8 })
           }, (config: ReaderMoreActionConfig) => config.id)
-            .onMove((from: number, to: number) => this.moveMoreActionTo(from, to))
+            .onMove((from: number, to: number) => this.readerMoreActionControllerLogic.moveMoreActionTo(from, to))
         }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
         .padding({ left: 16, right: 16, top: 8 })
         // 上游 `ConfirmDismissButtonsRow`：`Row(spacedBy 12, Alignment.End)` +
@@ -7684,7 +7501,7 @@ export struct ReaderPage {
    * 先把仓储里已有的下载记录读成面板行，再订阅进度——面板是唯一显示进度的地方，
    * 关掉就退订，避免阅读页长期挂一个监听。
    */
-  private openAudioDownload(): void {
+  openAudioDownload(): void {
     this.audioDownloadVisible = true;
     this.audioDownloadProgress = appContainer().readAloudAudio.progress();
     appContainer().readAloudAudio.observeProgress((progress: ReadAloudAudioProgress): void => {
@@ -10241,7 +10058,7 @@ export struct ReaderPage {
           book: this.book,
           displayChapterTitle: this.displayChapterTitle,
           showMenuIcon: this.showMenuIcon,
-          moreActionPages: this.getMoreActionPages(),
+          moreActionPages: this.readerMoreActionControllerLogic.getMoreActionPages(),
           moreActionMenuId: this.moreActionMenuId,
           moreActionPage: this.moreActionPage,
           chapterIndex: this.getChapterIndex(),
@@ -10256,7 +10073,7 @@ export struct ReaderPage {
             // 翻页时清掉三角展开态：展开的那一格已经不在视野里。
             this.moreActionMenuId = '';
           },
-          onSelectAction: (action: ReaderMoreAction): void => this.selectMoreAction(action),
+          onSelectAction: (action: ReaderMoreAction): void => this.readerMoreActionControllerLogic.selectMoreAction(action),
           onDismiss: (): void => {
             this.overflowVisible = false;
             this.imageStyleMenuVisible = false;
