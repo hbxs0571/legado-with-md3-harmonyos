@@ -49,7 +49,7 @@ import { UiColorSheet } from '../components/settings/UiColorSheet';
 import image from '@ohos.multimedia.image';
 import { fileIo } from '@kit.CoreFileKit';
 import { batteryInfo, pasteboard, settings } from '@kit.BasicServicesKit';
-import { common, Want } from '@kit.AbilityKit';
+import { common, Context, Want } from '@kit.AbilityKit';
 import { WantLauncher } from '../lib/WantLauncher';
 import { sharePlainText } from '../lib/SystemShare';
 import { AppLog } from '../lib/AppLog';
@@ -154,6 +154,7 @@ import { ReaderImageStyleMenu } from '../components/ReaderImageStyleMenu';
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
 import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
+import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -174,9 +175,7 @@ import { AiTextRewriteSheet } from '../components/AiTextRewriteSheet';
 import { AiRewritePresetConfigSheet } from '../components/AiRewritePresetConfigSheet';
 import {
   AiTextCleanUiState, AiTextRewriteUiState, AiRewritePresetConfigUiState, AiRewritePresetUi,
-  AiRewriteHistoryUi, PendingAiTextCleanRequest, PendingAiTextRewriteRequest,
-  AiRewriteReferenceContext, emptyAiTextCleanState, emptyAiTextRewriteState,
-  emptyAiRewritePresetConfigState, emptyAiRewriteReferenceContext
+  emptyAiTextCleanState, emptyAiTextRewriteState, emptyAiRewritePresetConfigState
 } from '../model/AiReadTextModels';
 import { CleanSelectedTextUseCase, aiCleanReasoningLevel } from '../domain/usecase/CleanSelectedTextUseCase';
 import { AiTextFactoryUseCase } from '../domain/usecase/AiTextFactoryUseCase';
@@ -1187,13 +1186,6 @@ export struct ReaderPage {
   @State audioDownloadVisible: boolean = false;
   @State audioDownloadRows: AudioDownloadRow[] = [];
   @State audioDownloadProgress: ReadAloudAudioProgress = EMPTY_AUDIO_DOWNLOAD_PROGRESS;
-  /** 上游 `pendingAiTextCleanRequest`：确认保存时要用的原始选区与上下文。 */
-  private pendingAiTextCleanRequest: PendingAiTextCleanRequest | undefined = undefined;
-  /** 上游 `pendingAiTextRewriteRequest`。 */
-  private pendingAiTextRewriteRequest: PendingAiTextRewriteRequest | undefined = undefined;
-  /** 上游 `aiTextCleanStartAt` / `aiTextRewriteStartAt`：流式思考耗时的起点。 */
-  private aiTextCleanStartAt: number = 0;
-  private aiTextRewriteStartAt: number = 0;
   @State currentBottomActionPage: number = 0;
   @Prop autoReadSpeedSeconds: number = 10;
   private autoPageTimer: number = -1;
@@ -1564,6 +1556,45 @@ export struct ReaderPage {
   private timeChangedUnsubscribe: EventUnsubscribe | undefined = undefined;
   private batteryChangedUnsubscribe: EventUnsubscribe | undefined = undefined;
   onStartAtChapterBeginningResolved: () => void = () => {};
+
+  /**
+   * 划词 AI 逻辑（净化 / 改写 / 改写要求预设）。批12 判据③ 拆分的产物，
+   * 见 `reader/core/ai/ReaderAiTextController.ets`。
+   */
+  private aiTextLogic: ReaderAiTextController = new ReaderAiTextController(this);
+
+  // `ReaderAiTextHost` 要求的公开薄包装：页面里这几个方法本身是 private，
+  // 接口实现成员必须是公开的，所以包一层转发，逻辑仍留在原处。
+  readerChapterIndex(): number { return this.getChapterIndex(); }
+  showAiToast(message: string): void { this.aiToast(message); }
+  repaintReaderCanvas(): void { this.paintReaderCanvas(); }
+  reloadContentProcesses(): Promise<void> { return this.refreshContentProcesses(); }
+  currentSelectionText(): string { return this.selectedText(); }
+
+  /** `ReaderAiTextHost` 要求：选区起点（页面私有字段）。 */
+  getPendingMarkingStart(): number {
+    return this.pendingMarkingStart;
+  }
+
+  /** `ReaderAiTextHost` 要求：取宿主 Context，与页面内其它处取法一致。 */
+  getHostContext(): Context | undefined {
+    return this.getUIContext().getHostContext();
+  }
+
+  // 六个 `@State` 的读写桥：ArkUI 的刷新靠编译器对 `this.xxx = ...` 插桩，
+  // 经接口间接赋值不触发重渲染，所以由页面侧保留这层赋值。
+  getAiTextCleanState(): AiTextCleanUiState { return this.aiTextCleanState; }
+  setAiTextCleanState(value: AiTextCleanUiState): void { this.aiTextCleanState = value; }
+  getAiTextCleanVisible(): boolean { return this.aiTextCleanVisible; }
+  setAiTextCleanVisible(value: boolean): void { this.aiTextCleanVisible = value; }
+  getAiTextRewriteState(): AiTextRewriteUiState { return this.aiTextRewriteState; }
+  setAiTextRewriteState(value: AiTextRewriteUiState): void { this.aiTextRewriteState = value; }
+  getAiTextRewriteVisible(): boolean { return this.aiTextRewriteVisible; }
+  setAiTextRewriteVisible(value: boolean): void { this.aiTextRewriteVisible = value; }
+  getAiRewritePresetConfigState(): AiRewritePresetConfigUiState { return this.aiRewritePresetConfigState; }
+  setAiRewritePresetConfigState(value: AiRewritePresetConfigUiState): void { this.aiRewritePresetConfigState = value; }
+  getAiRewritePresetConfigVisible(): boolean { return this.aiRewritePresetConfigVisible; }
+  setAiRewritePresetConfigVisible(value: boolean): void { this.aiRewritePresetConfigVisible = value; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -8180,9 +8211,9 @@ export struct ReaderPage {
     // 上游 `ReadBookController.kt:2054 menu_edit -> OpenContentEdit`：正文编辑入口。
     if (id === 'menu_edit') { this.openContentEditor(); return; }
     // 上游 `ReadBookController.kt:2056-2068`：menu_ai_clean / menu_ai_rewrite。
-    if (id === 'menu_ai_clean') { this.openAiTextClean(); return; }
+    if (id === 'menu_ai_clean') { this.aiTextLogic.openAiTextClean(); return; }
 
-    if (id === 'menu_ai_rewrite') { this.openAiTextRewrite(); return; }
+    if (id === 'menu_ai_rewrite') { this.aiTextLogic.openAiTextRewrite(); return; }
     // 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict`：按选中文字查字典。
     if (id === 'menu_dict') { this.openDictSheet(); return; }
     // 上游 `ReadBookController.kt:2106-2110`：menu_insert_bgm_before / menu_insert_bgm_after。
@@ -8406,846 +8437,6 @@ export struct ReaderPage {
     this.dictVisible = true;
   }
 
-
-  /**
-   * 上游 `openAiTextClean(text, chapterIndex, chapterPosition)`：
-   * 校验选区与章节 → 取选区上下文 → 关阅读菜单 → 弹净化面板 → 立即开跑。
-   */
-  private async openAiTextClean(): Promise<void> {
-    const text = this.selectedText();
-    if (text.trim().length === 0) {
-      this.aiToast('请先选择需要净化的文字');
-      return;
-    }
-    const chapterIndex = this.getChapterIndex();
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.aiToast('无法读取当前章节正文');
-      return;
-    }
-    const chapterPosition = Math.max(0, this.pendingMarkingStart);
-    // 上游取 `readerChapterInputWindow.current.source.semanticContent`；
-    // 本地同语义的字段就是 `localSemanticContent`（未过替换规则的正文）。
-    const selection = buildSelectionContext(this.localSemanticContent, text, chapterPosition);
-    const request: PendingAiTextCleanRequest = {
-      bookUrl: this.book.id,
-      chapterIndex: chapterIndex,
-      chapterTitle: this.displayChapterTitle,
-      chapterPosition: chapterPosition,
-      originalText: text,
-      contextBefore: selection.contextBefore,
-      contextAfter: selection.contextAfter
-    };
-    this.pendingAiTextCleanRequest = request;
-    const initial = emptyAiTextCleanState();
-    initial.bookUrl = request.bookUrl;
-    initial.chapterIndex = request.chapterIndex;
-    initial.chapterTitle = request.chapterTitle;
-    initial.reasoningLevel = this.aiTextRewriteState.reasoningLevel;
-    initial.isLoading = true;
-    initial.originalText = text;
-    this.aiTextCleanState = initial;
-    this.aiTextCleanVisible = true;
-    await this.runAiTextClean();
-  }
-
-  /**
-   * 上游 `generateAiTextClean(request)`。本地 use case 一次返回最终结果，
-   * 没有上游那种 taskId + observeTaskById 的中间态流，所以「运行中」的流式文本
-   * 靠 `onContent` 累积，最终态由返回值覆盖。
-   */
-  private async runAiTextClean(): Promise<void> {
-    const request = this.pendingAiTextCleanRequest;
-    if (request === undefined) {
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.aiTextCleanState = this.withAiTextCleanError(this.aiTextCleanState, '无法读取当前章节正文');
-      return;
-    }
-    this.aiTextCleanStartAt = Date.now();
-    let streamed = '';
-    try {
-      const result = await CleanSelectedTextUseCase.executeStream(
-        context, request.bookUrl, request.chapterIndex, request.chapterTitle,
-        request.originalText, request.contextBefore, request.contextAfter,
-        this.aiTextCleanState.reasoningLevel,
-        {
-          onContent: (chunk: string) => {
-            streamed += chunk;
-            const next = this.copyAiTextCleanState(this.aiTextCleanState);
-            next.isLoading = true;
-            next.streamingText = streamed;
-            next.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
-            this.aiTextCleanState = next;
-          },
-          onReasoning: (chunk: string) => {
-            const next = this.copyAiTextCleanState(this.aiTextCleanState);
-            next.isLoading = true;
-            next.reasoningText = next.reasoningText + chunk;
-            next.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
-            this.aiTextCleanState = next;
-          }
-        }
-      );
-      const done = this.copyAiTextCleanState(this.aiTextCleanState);
-      done.isLoading = false;
-      done.replacementText = result.replacement;
-      done.streamingText = '';
-      done.reasoningText = result.reasoning;
-      done.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
-      this.aiTextCleanState = done;
-    } catch (error) {
-      const failed = this.copyAiTextCleanState(this.aiTextCleanState);
-      failed.isLoading = false;
-      failed.streamingText = '';
-      failed.errorMessage = aiErrorMessage(error as Object);
-      failed.thinkingDuration = Date.now() - this.aiTextCleanStartAt;
-      this.aiTextCleanState = failed;
-    }
-  }
-
-  /** 上游 `confirmAiTextClean()`：把结果保存成一条可撤销的正文处理。 */
-  private async confirmAiTextClean(): Promise<void> {
-    const state = this.aiTextCleanState;
-    if (state.isLoading || state.isApplying || state.errorMessage.length > 0) {
-      return;
-    }
-    const request = this.pendingAiTextCleanRequest;
-    if (request === undefined) {
-      return;
-    }
-    if (request.bookUrl !== this.book.id || request.chapterIndex !== this.getChapterIndex()) {
-      this.aiTextCleanState = this.withAiTextCleanError(state, Strings.get('ai_chapter_changed'));
-      return;
-    }
-    const pattern = normalizeAiReplacementText(state.originalText, this.paragraphIndent);
-    const replacement = normalizeAiReplacementText(state.replacementText, this.paragraphIndent);
-    if (pattern.length === 0) {
-      this.aiTextCleanState = this.withAiTextCleanError(state, Strings.get('ai_text_clean_empty_selection'));
-      return;
-    }
-    if (pattern === replacement) {
-      this.aiTextCleanState = this.withAiTextCleanError(state, Strings.get('ai_text_clean_no_change'));
-      return;
-    }
-    const applying = this.copyAiTextCleanState(state);
-    applying.isApplying = true;
-    this.aiTextCleanState = applying;
-    const saved = await this.saveAiTextReplacement(
-      request.bookUrl, request.chapterIndex, request.chapterPosition,
-      pattern, request.contextBefore, request.contextAfter, replacement,
-      CONTENT_PROCESS_KIND_AI_CLEAN
-    );
-    if (!saved) {
-      const back = this.copyAiTextCleanState(this.aiTextCleanState);
-      back.isApplying = false;
-      this.aiTextCleanState = back;
-      return;
-    }
-    this.pendingAiTextCleanRequest = undefined;
-    this.aiTextCleanVisible = false;
-    this.aiTextCleanState = emptyAiTextCleanState();
-    this.aiToast(Strings.get('ai_text_clean_rule_created'));
-  }
-
-  /**
-   * 上游 `openAiTextRewrite(text, chapterIndex, chapterPosition)`（suspend）：
-   * 还要取章节标题、装载改写预设、按选区指纹查历史。
-   */
-  private async openAiTextRewrite(): Promise<void> {
-    const text = this.selectedText();
-    if (text.trim().length === 0) {
-      this.aiToast('请先选择需要改写的文字');
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.aiToast('无法读取当前章节正文');
-      return;
-    }
-    const chapterIndex = this.getChapterIndex();
-    const chapterPosition = Math.max(0, this.pendingMarkingStart);
-    const selection = buildSelectionContext(this.localSemanticContent, text, chapterPosition);
-    let chapterTitle = this.displayChapterTitle;
-    try {
-      const chapters = await appContainer().book.getChapterList(context, this.book.id);
-      for (let index = 0; index < chapters.length; index++) {
-        if (chapters[index].index === chapterIndex) {
-          chapterTitle = chapters[index].title;
-          break;
-        }
-      }
-    } catch (_) {
-      chapterTitle = this.displayChapterTitle;
-    }
-    const presets = await loadAiRewritePresets(context);
-    const previous = this.aiTextRewriteState;
-    let selectedPresetId = '';
-    for (let index = 0; index < presets.length; index++) {
-      if (presets[index].id === previous.selectedPresetId) {
-        selectedPresetId = presets[index].id;
-        break;
-      }
-    }
-    if (selectedPresetId.length === 0 && presets.length > 0) {
-      selectedPresetId = presets[0].id;
-    }
-    const sourceContentHash = buildAiRewriteSourceContentHash(text, this.paragraphIndent);
-    const request: PendingAiTextRewriteRequest = {
-      bookUrl: this.book.id,
-      chapterIndex: chapterIndex,
-      chapterTitle: chapterTitle,
-      chapterPosition: chapterPosition,
-      originalText: text,
-      contextBefore: selection.contextBefore,
-      contextAfter: selection.contextAfter,
-      sourceContentHash: sourceContentHash
-    };
-    // 上游 `isSameRewriteTarget`：书 + 章 + 原文三者全同才复用旧状态（保留已生成结果与历史）。
-    const same = previous.bookUrl === request.bookUrl &&
-      previous.chapterIndex === request.chapterIndex &&
-      previous.originalText === request.originalText;
-    this.pendingAiTextRewriteRequest = request;
-    if (same) {
-      const kept = this.copyAiTextRewriteState(previous);
-      kept.chapterTitle = chapterTitle;
-      kept.presets = presets;
-      kept.selectedPresetId = selectedPresetId;
-      this.aiTextRewriteState = kept;
-    } else {
-      const fresh = emptyAiTextRewriteState();
-      fresh.bookUrl = request.bookUrl;
-      fresh.chapterIndex = request.chapterIndex;
-      fresh.chapterTitle = chapterTitle;
-      fresh.reasoningLevel = previous.reasoningLevel;
-      fresh.originalText = text;
-      fresh.presets = presets;
-      fresh.selectedPresetId = selectedPresetId;
-      fresh.temporaryInstruction = previous.temporaryInstruction;
-      this.aiTextRewriteState = fresh;
-    }
-    this.aiTextRewriteVisible = true;
-    await this.loadAiTextRewriteHistory(request, !same);
-  }
-
-  /** 上游 `loadAiRewriteHistory(request, selectLatest)`。 */
-  private async loadAiTextRewriteHistory(request: PendingAiTextRewriteRequest, selectLatest: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    let rows: AiArtifact[] = [];
-    try {
-      rows = await appContainer().ai.queryArtifactsByContentHash(
-        context, request.bookUrl, AI_TASK_REWRITE_TEXT, request.chapterIndex, request.sourceContentHash, 20
-      );
-    } catch (_) {
-      rows = [];
-    }
-    const history: AiRewriteHistoryUi[] = [];
-    for (let index = 0; index < rows.length; index++) {
-      const output = rows[index].output ?? '';
-      if (output.trim().length === 0) {
-        continue;
-      }
-      const item: AiRewriteHistoryUi = {
-        artifactId: rows[index].id,
-        text: output,
-        timeText: this.formatAiRewriteHistoryTime(rows[index].updatedAt)
-      };
-      history.push(item);
-    }
-    const current = this.aiTextRewriteState;
-    const pending = this.pendingAiTextRewriteRequest;
-    // 上游：书 / 章 / 原文任一变了就丢弃这次结果。
-    if (pending === undefined || pending.bookUrl !== current.bookUrl ||
-      pending.chapterIndex !== current.chapterIndex || pending.originalText !== current.originalText) {
-      return;
-    }
-    const next = this.copyAiTextRewriteState(current);
-    next.history = history;
-    if (selectLatest && !next.isLoading && next.rewrittenText.length === 0 && history.length > 0) {
-      next.rewrittenText = history[0].text;
-    }
-    this.aiTextRewriteState = next;
-  }
-
-  /** 上游 `formatAiRewriteHistoryTime(ts)`：日期 + 时间。 */
-  private formatAiRewriteHistoryTime(timestamp: number): string {
-    const date = new Date(timestamp);
-    const pad = (value: number): string => value < 10 ? '0' + value : '' + value;
-    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
-      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
-  }
-
-  /** 上游 `generateSelectedAiTextRewrite()`。 */
-  private async generateSelectedAiTextRewrite(): Promise<void> {
-    const state = this.aiTextRewriteState;
-    let preset: AiRewritePresetUi | undefined = undefined;
-    for (let index = 0; index < state.presets.length; index++) {
-      if (state.presets[index].id === state.selectedPresetId) {
-        preset = state.presets[index];
-        break;
-      }
-    }
-    if (preset === undefined) {
-      const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = Strings.get('ai_rewrite_no_preset');
-      this.aiTextRewriteState = next;
-      return;
-    }
-    const request = this.pendingAiTextRewriteRequest;
-    if (request === undefined) {
-      return;
-    }
-    await this.runAiTextRewrite(request, preset, state.temporaryInstruction);
-  }
-
-  /** 上游 `retryAiTextRewrite()`：先清空结果再重跑。 */
-  private async retryAiTextRewrite(): Promise<void> {
-    const cleared = this.copyAiTextRewriteState(this.aiTextRewriteState);
-    cleared.isLoading = false;
-    cleared.rewrittenText = '';
-    cleared.reasoningText = '';
-    cleared.thinkingDuration = 0;
-    cleared.referenceCount = 0;
-    cleared.errorMessage = '';
-    this.aiTextRewriteState = cleared;
-    await this.generateSelectedAiTextRewrite();
-  }
-
-  /**
-   * 上游 `generateAiTextRewrite(request, preset, temporaryInstruction)`。
-   * 参考章节只读本地已缓存正文 —— 上游 `BookHelp.getContent` 同样不触网。
-   */
-  private async runAiTextRewrite(
-    request: PendingAiTextRewriteRequest, preset: AiRewritePresetUi, temporaryInstruction: string
-  ): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
-      next.errorMessage = '无法读取当前章节正文';
-      this.aiTextRewriteState = next;
-      return;
-    }
-    const cleared = this.copyAiTextRewriteState(this.aiTextRewriteState);
-    cleared.isLoading = true;
-    cleared.rewrittenText = '';
-    cleared.reasoningText = '';
-    cleared.thinkingDuration = 0;
-    cleared.referenceCount = 0;
-    cleared.errorMessage = '';
-    this.aiTextRewriteState = cleared;
-    this.aiTextRewriteStartAt = Date.now();
-    const referenceContext = await this.buildAiRewriteReference(request);
-    let streamed = '';
-    try {
-      const result = await AiTextFactoryUseCase.executeStream(context, {
-        bookUrl: request.bookUrl,
-        chapterIndex: request.chapterIndex,
-        chapterTitle: request.chapterTitle,
-        inputText: request.originalText,
-        taskType: AI_TASK_REWRITE_TEXT,
-        userInstruction: buildAiRewriteInstruction(preset.instruction, temporaryInstruction),
-        referenceText: referenceContext.text,
-        maxCharsPerChunk: 0,
-        skipCache: true,
-        artifactContentHash: request.sourceContentHash,
-        reasoningLevel: this.aiTextRewriteState.reasoningLevel
-      }, {
-        onContent: (chunk: string) => {
-          streamed += chunk;
-          const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
-          next.isLoading = true;
-          next.rewrittenText = streamed;
-          next.referenceCount = referenceContext.count;
-          next.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
-          this.aiTextRewriteState = next;
-        },
-        onReasoning: (chunk: string) => {
-          const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
-          next.isLoading = true;
-          next.reasoningText = next.reasoningText + chunk;
-          next.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
-          this.aiTextRewriteState = next;
-        }
-      });
-      const done = this.copyAiTextRewriteState(this.aiTextRewriteState);
-      done.isLoading = false;
-      done.rewrittenText = result.output;
-      done.reasoningText = result.reasoning;
-      done.referenceCount = referenceContext.count;
-      done.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
-      this.aiTextRewriteState = done;
-      await this.loadAiTextRewriteHistory(request, false);
-    } catch (error) {
-      const failed = this.copyAiTextRewriteState(this.aiTextRewriteState);
-      failed.isLoading = false;
-      failed.errorMessage = aiErrorMessage(error as Object);
-      failed.referenceCount = referenceContext.count;
-      failed.thinkingDuration = Date.now() - this.aiTextRewriteStartAt;
-      this.aiTextRewriteState = failed;
-    }
-  }
-
-  /**
-   * 上游 `buildAiRewriteReferenceContext(request)` 的取数部分：
-   * 按章距由近到远，只读已缓存正文，凑够上限就停。
-   */
-  private async buildAiRewriteReference(request: PendingAiTextRewriteRequest): Promise<AiRewriteReferenceContext> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return emptyAiRewriteReferenceContext();
-    }
-    let chapters: BookChapter[] = [];
-    try {
-      chapters = await appContainer().book.getChapterList(context, request.bookUrl);
-    } catch (_) {
-      return emptyAiRewriteReferenceContext();
-    }
-    const ordered = chapters.slice();
-    ordered.sort((left: BookChapter, right: BookChapter): number => {
-      const leftDistance = Math.abs(left.index - request.chapterIndex);
-      const rightDistance = Math.abs(right.index - request.chapterIndex);
-      if (leftDistance !== rightDistance) {
-        return leftDistance - rightDistance;
-      }
-      return left.index - right.index;
-    });
-    const scan: AiReferenceChapter[] = [];
-    for (let index = 0; index < ordered.length && scan.length < 80; index++) {
-      const chapter = ordered[index];
-      if (chapter.index === request.chapterIndex) {
-        continue;
-      }
-      // 上游 `BookHelp.getContent` 只读本地缓存；本地先判缓存，避免在线阅读触网。
-      if (!appContainer().book.isChapterCached(this.book, chapter)) {
-        continue;
-      }
-      try {
-        const content = await appContainer().book.readChapter(this.book, chapter.title, chapter.index);
-        if (content.length === 0) {
-          continue;
-        }
-        const entry: AiReferenceChapter = {
-          chapterIndex: chapter.index,
-          chapterTitle: chapter.title,
-          content: content
-        };
-        scan.push(entry);
-      } catch (_) {
-        continue;
-      }
-    }
-    return buildAiRewriteReferenceContext(request.originalText, request.chapterIndex, scan);
-  }
-
-  /** 上游 `confirmAiTextRewrite()`：保存成 KIND_AI_REWRITE 的正文处理。 */
-  private async confirmAiTextRewrite(): Promise<void> {
-    const state = this.aiTextRewriteState;
-    if (state.isLoading || state.isApplying || state.errorMessage.length > 0) {
-      return;
-    }
-    const request = this.pendingAiTextRewriteRequest;
-    if (request === undefined) {
-      return;
-    }
-    if (request.bookUrl !== this.book.id || request.chapterIndex !== this.getChapterIndex()) {
-      const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = Strings.get('ai_chapter_changed');
-      this.aiTextRewriteState = next;
-      return;
-    }
-    const pattern = normalizeAiReplacementText(state.originalText, this.paragraphIndent);
-    const replacement = normalizeAiReplacementText(state.rewrittenText, this.paragraphIndent);
-    if (pattern.length === 0) {
-      const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = '请先选择需要改写的文字。';
-      this.aiTextRewriteState = next;
-      return;
-    }
-    if (replacement.length === 0) {
-      const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = Strings.get('ai_rewrite_empty_result');
-      this.aiTextRewriteState = next;
-      return;
-    }
-    if (pattern === replacement) {
-      const next = this.copyAiTextRewriteState(state);
-      next.errorMessage = Strings.get('ai_text_clean_no_change');
-      this.aiTextRewriteState = next;
-      return;
-    }
-    const applying = this.copyAiTextRewriteState(state);
-    applying.isApplying = true;
-    this.aiTextRewriteState = applying;
-    const saved = await this.saveAiTextReplacement(
-      request.bookUrl, request.chapterIndex, request.chapterPosition,
-      pattern, request.contextBefore, request.contextAfter, replacement,
-      CONTENT_PROCESS_KIND_AI_REWRITE
-    );
-    if (!saved) {
-      const back = this.copyAiTextRewriteState(this.aiTextRewriteState);
-      back.isApplying = false;
-      this.aiTextRewriteState = back;
-      return;
-    }
-    this.pendingAiTextRewriteRequest = undefined;
-    this.aiTextRewriteVisible = false;
-    this.aiTextRewriteState = emptyAiTextRewriteState();
-    this.aiToast(Strings.get('ai_text_rewrite_saved'));
-  }
-
-  /**
-   * 上游 `SaveBookContentProcessUseCase.saveReplacement(...)`：
-   * 归一化后的选区作文本锚点，替换文本作动作，落一条正文处理记录。
-   * 返回 false 表示保存失败（调用方负责把 isApplying 复位）。
-   */
-  private async saveAiTextReplacement(
-    bookUrl: string, chapterIndex: number, chapterPosition: number,
-    selectedText: string, contextBefore: string, contextAfter: string,
-    replacementText: string, kind: string
-  ): Promise<boolean> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    if (selectedText.length === 0 || selectedText === replacementText) {
-      return false;
-    }
-    const anchor: TextProcessAnchor = {
-      chapterIndex: chapterIndex,
-      chapterPosition: chapterPosition,
-      selectedText: selectedText,
-      contextBefore: contextBefore,
-      contextAfter: contextAfter,
-      normalizedTextHash: md5Hex32(selectedText)
-    };
-    const action: TextProcessAction = {
-      type: replacementText.length === 0 ? 'delete' : 'replace',
-      replacement: replacementText.length === 0 ? null : replacementText,
-      text: null
-    };
-    const existing = appContainer().bookContentProcess.getForChapter(bookUrl, chapterIndex);
-    let maxOrder = 0;
-    for (let index = 0; index < existing.length; index++) {
-      if (existing[index].sortOrder > maxOrder) {
-        maxOrder = existing[index].sortOrder;
-      }
-    }
-    const now = Date.now();
-    const process: BookContentProcess = {
-      id: 'ai_' + now + '_' + Math.floor(Math.random() * 1000000),
-      bookUrl: bookUrl,
-      chapterIndex: chapterIndex,
-      kind: kind,
-      stage: CONTENT_PROCESS_STAGE_CONTENT,
-      target: CONTENT_PROCESS_TARGET_SELECTION,
-      anchorJson: JSON.stringify(anchor),
-      actionJson: JSON.stringify(action),
-      styleJson: null,
-      source: CONTENT_PROCESS_SOURCE_AI,
-      aiArtifactId: null,
-      sourceContentHash: null,
-      enabled: true,
-      sortOrder: maxOrder + 1,
-      status: CONTENT_PROCESS_STATUS_ACTIVE,
-      schemaVersion: 1,
-      createdAt: now,
-      updatedAt: now
-    };
-    try {
-      await appContainer().bookContentProcess.upsert(context, process);
-    } catch (error) {
-      this.aiToast('正文处理保存失败：' + aiErrorMessage(error as Object));
-      return false;
-    }
-    // 上游 `host.reloadChapterAfterContentProcessChanged(bookUrl, chapterIndex)`：
-    // 正文处理会改变正文，必须重排。本地重排入口是 `onReaderContentChanged` 那条链，
-    // 这里先刷新处理表再让宿主重读本章。
-    await this.refreshContentProcesses();
-    this.onContentProcessToggle(process.id, true);
-    this.paintReaderCanvas();
-    return true;
-  }
-
-  /** 上游 `openAiRewritePresetConfig()`。 */
-  private async openAiRewritePresetConfig(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const presets = await loadAiRewritePresets(context);
-    const state = emptyAiRewritePresetConfigState();
-    state.presets = presets;
-    state.editing = false;
-    this.aiRewritePresetConfigState = state;
-    this.aiRewritePresetConfigVisible = true;
-  }
-
-  /** 上游 `closeAiRewritePresetConfig()`：有改写请求时回到改写面板，否则全关。 */
-  private closeAiRewritePresetConfig(): void {
-    this.aiRewritePresetConfigVisible = false;
-    this.aiRewritePresetConfigState = emptyAiRewritePresetConfigState();
-    this.aiTextRewriteVisible = this.pendingAiTextRewriteRequest !== undefined;
-  }
-
-  /** 上游 `startAddAiRewritePreset()`。 */
-  private startAddAiRewritePreset(): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.editing = true;
-    next.editingPresetId = undefined;
-    next.editingName = '';
-    next.editingInstruction = '';
-    next.errorMessage = '';
-    this.aiRewritePresetConfigState = next;
-  }
-
-  /** 上游 `startEditAiRewritePreset(preset)`。 */
-  private startEditAiRewritePreset(preset: AiRewritePresetUi): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.editing = true;
-    next.editingPresetId = preset.id;
-    next.editingName = preset.name;
-    next.editingInstruction = preset.instruction;
-    next.errorMessage = '';
-    this.aiRewritePresetConfigState = next;
-  }
-
-  /** 上游 `saveAiRewritePreset()`：名称为空报错；同 id 覆盖，否则新增。 */
-  private async saveAiRewritePreset(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const state = this.aiRewritePresetConfigState;
-    const name = state.editingName.trim();
-    const instruction = state.editingInstruction.trim();
-    if (name.length === 0) {
-      const next = this.copyAiRewritePresetConfigState(state);
-      next.errorMessage = '请填写名称。';
-      this.aiRewritePresetConfigState = next;
-      return;
-    }
-    if (instruction.length === 0) {
-      const next = this.copyAiRewritePresetConfigState(state);
-      next.errorMessage = '请填写改写要求。';
-      this.aiRewritePresetConfigState = next;
-      return;
-    }
-    const now = Date.now();
-    const editingId = state.editingPresetId;
-    const preset: AiPromptPreset = {
-      id: editingId === undefined ? 'custom_' + now : editingId,
-      taskType: AI_TASK_REWRITE_TEXT,
-      name: name,
-      instruction: instruction,
-      enabled: true,
-      builtIn: editingId === undefined ? false : editingId.startsWith('default_'),
-      sortNumber: state.presets.length,
-      createdAt: now,
-      updatedAt: now
-    };
-    try {
-      await appContainer().ai.savePromptPreset(context, preset);
-    } catch (error) {
-      const next = this.copyAiRewritePresetConfigState(state);
-      next.errorMessage = '保存失败：' + aiErrorMessage(error as Object);
-      this.aiRewritePresetConfigState = next;
-      return;
-    }
-    await this.reloadAiRewritePresets();
-    this.syncAiTextRewritePresets();
-  }
-
-  /** 上游 `requestDeleteAiRewritePreset(preset)` / `dismissDeleteAiRewritePreset()`。 */
-  private requestDeleteAiRewritePreset(preset: AiRewritePresetUi): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.deletePreset = preset;
-    this.aiRewritePresetConfigState = next;
-  }
-
-  private dismissDeleteAiRewritePreset(): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.deletePreset = undefined;
-    this.aiRewritePresetConfigState = next;
-  }
-
-  /** 上游 `deleteAiRewritePreset()`。 */
-  private async deleteAiRewritePreset(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const state = this.aiRewritePresetConfigState;
-    const preset = state.deletePreset;
-    if (preset === undefined) {
-      return;
-    }
-    try {
-      await appContainer().ai.deletePromptPreset(context, preset.id);
-    } catch (error) {
-      const next = this.copyAiRewritePresetConfigState(state);
-      next.errorMessage = '删除失败：' + aiErrorMessage(error as Object);
-      next.deletePreset = undefined;
-      this.aiRewritePresetConfigState = next;
-      return;
-    }
-    this.dismissDeleteAiRewritePreset();
-    await this.reloadAiRewritePresets();
-    this.syncAiTextRewritePresets();
-  }
-
-  /** 重读预设列表并回填到配置面板。 */
-  private async reloadAiRewritePresets(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const presets = await loadAiRewritePresets(context);
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.presets = presets;
-    next.editing = false;
-    next.editingPresetId = undefined;
-    next.editingName = '';
-    next.editingInstruction = '';
-    next.errorMessage = '';
-    this.aiRewritePresetConfigState = next;
-  }
-
-  /** 预设增删后同步改写面板：选中的那条没了就退回第一条。 */
-  private syncAiTextRewritePresets(): void {
-    const presets = this.aiRewritePresetConfigState.presets;
-    const current = this.aiTextRewriteState;
-    let selected = '';
-    for (let index = 0; index < presets.length; index++) {
-      if (presets[index].id === current.selectedPresetId) {
-        selected = presets[index].id;
-        break;
-      }
-    }
-    if (selected.length === 0 && presets.length > 0) {
-      selected = presets[0].id;
-    }
-    const next = this.copyAiTextRewriteState(current);
-    next.presets = presets;
-    next.selectedPresetId = selected;
-    this.aiTextRewriteState = next;
-  }
-
-  /** 改写面板的推理档位切换。 */
-  private setAiTextRewriteReasoningLevel(level: string): void {
-    const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
-    next.reasoningLevel = level;
-    this.aiTextRewriteState = next;
-  }
-
-  /** 净化面板的推理档位切换。 */
-  private setAiTextCleanReasoningLevel(level: string): void {
-    const next = this.copyAiTextCleanState(this.aiTextCleanState);
-    next.reasoningLevel = level;
-    this.aiTextCleanState = next;
-  }
-
-  /** 关净化面板；上游 `setActiveSheet(null)` 同时清掉挂起请求。 */
-  private closeAiTextClean(): void {
-    this.aiTextCleanVisible = false;
-    this.pendingAiTextCleanRequest = undefined;
-    this.aiTextCleanState = emptyAiTextCleanState();
-  }
-
-  /** 关改写面板。挂起请求保留，上游 `closeAiRewritePresetConfig` 还要靠它判断回退目标。 */
-  private closeAiTextRewrite(): void {
-    this.aiTextRewriteVisible = false;
-  }
-
-  /** 三个状态对象的显式拷贝：ArkTS 不做结构共享，逐字段抄一遍再改，避免直接改 @State 引用。 */
-  private copyAiTextCleanState(source: AiTextCleanUiState): AiTextCleanUiState {
-    const next: AiTextCleanUiState = {
-      bookUrl: source.bookUrl,
-      chapterIndex: source.chapterIndex,
-      chapterTitle: source.chapterTitle,
-      reasoningLevel: source.reasoningLevel,
-      isLoading: source.isLoading,
-      isApplying: source.isApplying,
-      originalText: source.originalText,
-      replacementText: source.replacementText,
-      streamingText: source.streamingText,
-      reasoningText: source.reasoningText,
-      thinkingDuration: source.thinkingDuration,
-      errorMessage: source.errorMessage
-    };
-    return next;
-  }
-
-  private withAiTextCleanError(source: AiTextCleanUiState, message: string): AiTextCleanUiState {
-    const next = this.copyAiTextCleanState(source);
-    next.isLoading = false;
-    next.errorMessage = message;
-    return next;
-  }
-
-  private copyAiTextRewriteState(source: AiTextRewriteUiState): AiTextRewriteUiState {
-    const next: AiTextRewriteUiState = {
-      bookUrl: source.bookUrl,
-      chapterIndex: source.chapterIndex,
-      chapterTitle: source.chapterTitle,
-      reasoningLevel: source.reasoningLevel,
-      isLoading: source.isLoading,
-      isApplying: source.isApplying,
-      originalText: source.originalText,
-      rewrittenText: source.rewrittenText,
-      reasoningText: source.reasoningText,
-      thinkingDuration: source.thinkingDuration,
-      selectedPresetId: source.selectedPresetId,
-      presets: source.presets,
-      temporaryInstruction: source.temporaryInstruction,
-      history: source.history,
-      referenceCount: source.referenceCount,
-      errorMessage: source.errorMessage
-    };
-    return next;
-  }
-
-  private copyAiRewritePresetConfigState(source: AiRewritePresetConfigUiState): AiRewritePresetConfigUiState {
-    const next: AiRewritePresetConfigUiState = {
-      presets: source.presets,
-      editing: source.editing,
-      editingPresetId: source.editingPresetId,
-      editingName: source.editingName,
-      editingInstruction: source.editingInstruction,
-      deletePreset: source.deletePreset,
-      errorMessage: source.errorMessage
-    };
-    return next;
-  }
-
-  /** 改写要求名称输入。 */
-  private setAiRewritePresetName(name: string): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.editingName = name;
-    this.aiRewritePresetConfigState = next;
-  }
-
-  /** 改写要求正文输入。 */
-  private setAiRewritePresetInstruction(instruction: string): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.editingInstruction = instruction;
-    this.aiRewritePresetConfigState = next;
-  }
-
-  /** 取消编辑：上游 `CancelAiRewritePresetEdit` 只退出编辑态，不删数据。 */
-  private cancelAiRewritePresetEdit(): void {
-    const next = this.copyAiRewritePresetConfigState(this.aiRewritePresetConfigState);
-    next.editing = false;
-    next.editingPresetId = undefined;
-    next.editingName = '';
-    next.editingInstruction = '';
-    next.errorMessage = '';
-    this.aiRewritePresetConfigState = next;
-  }
 
   /** 当前选中的正文文本；与 copyCurrentSelection 同源，取不到就是空串。 */
   private selectedText(): string {
@@ -13213,10 +12404,10 @@ export struct ReaderPage {
       if (this.aiTextCleanVisible) {
         AiTextCleanSheet({
           state: this.aiTextCleanState,
-          onDismiss: () => this.closeAiTextClean(),
-          onRetry: () => this.runAiTextClean(),
-          onConfirm: () => this.confirmAiTextClean(),
-          onReasoningLevelChange: (level: string) => this.setAiTextCleanReasoningLevel(level)
+          onDismiss: () => this.aiTextLogic.closeAiTextClean(),
+          onRetry: () => this.aiTextLogic.runAiTextClean(),
+          onConfirm: () => this.aiTextLogic.confirmAiTextClean(),
+          onReasoningLevelChange: (level: string) => this.aiTextLogic.setAiTextCleanReasoningLevel(level)
         })
       }
 
@@ -13224,18 +12415,18 @@ export struct ReaderPage {
       if (this.aiTextRewriteVisible) {
         AiTextRewriteSheet({
           state: this.aiTextRewriteState,
-          onDismiss: () => this.closeAiTextRewrite(),
-          onGenerate: () => this.generateSelectedAiTextRewrite(),
-          onConfirm: () => this.confirmAiTextRewrite(),
-          onRetry: () => this.retryAiTextRewrite(),
-          onReasoningLevelChange: (level: string) => this.setAiTextRewriteReasoningLevel(level),
+          onDismiss: () => this.aiTextLogic.closeAiTextRewrite(),
+          onGenerate: () => this.aiTextLogic.generateSelectedAiTextRewrite(),
+          onConfirm: () => this.aiTextLogic.confirmAiTextRewrite(),
+          onRetry: () => this.aiTextLogic.retryAiTextRewrite(),
+          onReasoningLevelChange: (level: string) => this.aiTextLogic.setAiTextRewriteReasoningLevel(level),
           onSelectPreset: (presetId: string) => {
-            const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+            const next = this.aiTextLogic.copyAiTextRewriteState(this.aiTextRewriteState);
             next.selectedPresetId = presetId;
             this.aiTextRewriteState = next;
           },
           onTemporaryInstructionChange: (instruction: string) => {
-            const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+            const next = this.aiTextLogic.copyAiTextRewriteState(this.aiTextRewriteState);
             next.temporaryInstruction = instruction;
             this.aiTextRewriteState = next;
           },
@@ -13243,14 +12434,14 @@ export struct ReaderPage {
             const history = this.aiTextRewriteState.history;
             for (let index = 0; index < history.length; index++) {
               if (history[index].artifactId === artifactId) {
-                const next = this.copyAiTextRewriteState(this.aiTextRewriteState);
+                const next = this.aiTextLogic.copyAiTextRewriteState(this.aiTextRewriteState);
                 next.rewrittenText = history[index].text;
                 this.aiTextRewriteState = next;
                 break;
               }
             }
           },
-          onOpenPresetConfig: () => this.openAiRewritePresetConfig()
+          onOpenPresetConfig: () => this.aiTextLogic.openAiRewritePresetConfig()
         })
       }
 
@@ -13258,16 +12449,16 @@ export struct ReaderPage {
       if (this.aiRewritePresetConfigVisible) {
         AiRewritePresetConfigSheet({
           state: this.aiRewritePresetConfigState,
-          onDismiss: () => this.closeAiRewritePresetConfig(),
-          onStartAdd: () => this.startAddAiRewritePreset(),
-          onStartEdit: (preset: AiRewritePresetUi) => this.startEditAiRewritePreset(preset),
-          onNameChange: (name: string) => this.setAiRewritePresetName(name),
-          onInstructionChange: (instruction: string) => this.setAiRewritePresetInstruction(instruction),
-          onSavePreset: () => this.saveAiRewritePreset(),
-          onCancelEdit: () => this.cancelAiRewritePresetEdit(),
-          onRequestDelete: (preset: AiRewritePresetUi) => this.requestDeleteAiRewritePreset(preset),
-          onConfirmDelete: () => this.deleteAiRewritePreset(),
-          onDismissDelete: () => this.dismissDeleteAiRewritePreset()
+          onDismiss: () => this.aiTextLogic.closeAiRewritePresetConfig(),
+          onStartAdd: () => this.aiTextLogic.startAddAiRewritePreset(),
+          onStartEdit: (preset: AiRewritePresetUi) => this.aiTextLogic.startEditAiRewritePreset(preset),
+          onNameChange: (name: string) => this.aiTextLogic.setAiRewritePresetName(name),
+          onInstructionChange: (instruction: string) => this.aiTextLogic.setAiRewritePresetInstruction(instruction),
+          onSavePreset: () => this.aiTextLogic.saveAiRewritePreset(),
+          onCancelEdit: () => this.aiTextLogic.cancelAiRewritePresetEdit(),
+          onRequestDelete: (preset: AiRewritePresetUi) => this.aiTextLogic.requestDeleteAiRewritePreset(preset),
+          onConfirmDelete: () => this.aiTextLogic.deleteAiRewritePreset(),
+          onDismissDelete: () => this.aiTextLogic.dismissDeleteAiRewritePreset()
         })
       }
 
