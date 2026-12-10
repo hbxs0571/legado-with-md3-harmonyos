@@ -168,6 +168,7 @@ import { ReaderInfoController, ReaderInfoHost } from '../reader/core/info/Reader
 import { ReaderAutoPageController, ReaderAutoPageHost } from '../reader/core/page/ReaderAutoPageController.ets';
 import { ReaderVolumeKeyPageController, ReaderVolumeKeyPageHost } from '../reader/core/page/ReaderVolumeKeyPageController.ets';
 import { ReaderTitleLayoutController, ReaderTitleLayoutHost } from '../reader/core/page/ReaderTitleLayoutController.ets';
+import { ReaderSelectionMenuController, ReaderSelectionMenuHost } from '../reader/core/selection/ReaderSelectionMenuController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1487,7 +1488,7 @@ export struct ReaderPage {
    * 划词 AI 逻辑（净化 / 改写 / 改写要求预设）。批12 判据③ 拆分的产物，
    * 见 `reader/core/ai/ReaderAiTextController.ets`。
    */
-  private aiTextLogic: ReaderAiTextController = new ReaderAiTextController(this);
+  aiTextLogic: ReaderAiTextController = new ReaderAiTextController(this);
 
   // `ReaderAiTextHost` 要求的公开薄包装：页面里这几个方法本身是 private，
   // 接口实现成员必须是公开的，所以包一层转发，逻辑仍留在原处。
@@ -1891,7 +1892,7 @@ export struct ReaderPage {
    * 快速标记（面板/取色/应用/删除）
    * 批12 判据③ 拆分的产物，见 `reader/core/mark/ReaderQuickMarkController.ets`。
    */
-  private readerQuickMarkControllerLogic: ReaderQuickMarkController = new ReaderQuickMarkController(this);
+  readerQuickMarkControllerLogic: ReaderQuickMarkController = new ReaderQuickMarkController(this);
 
   getLastMarkingStyle(): string { return this.lastMarkingStyle; }
   getQuickMarkAnchorX(): number { return this.quickMarkAnchorX; }
@@ -2012,6 +2013,20 @@ export struct ReaderPage {
   resolveTitleColor(): string { return this.readerTitleLayoutControllerLogic.resolveTitleColor(); }
   resolveTitleSizeFp(): number { return this.readerTitleLayoutControllerLogic.resolveTitleSizeFp(); }
   resolveTitleWeight(): number { return this.readerTitleLayoutControllerLogic.resolveTitleWeight(); }
+
+  /**
+   * 划词菜单（条目解析/折叠/宽度测量/动作分发）
+   * 批12 判据③ 拆分的产物，见 `reader/core/selection/ReaderSelectionMenuController.ets`。
+   */
+  private readerSelectionMenuControllerLogic: ReaderSelectionMenuController = new ReaderSelectionMenuController(this);
+
+  getExpandTextMenu(): boolean { return this.expandTextMenu; }
+  getShowSelectMenuIcon(): boolean { return this.showSelectMenuIcon; }
+  getTextSelectMenuConfig(): string { return this.textSelectMenuConfig; }
+  getAiTextLogic(): ReaderAiTextController { return this.aiTextLogic; }
+  setAiTextLogic(next: ReaderAiTextController): void { this.aiTextLogic = next; }
+  getOnOpenReplaceRulesWithPattern(): (pattern: string) => void { return this.onOpenReplaceRulesWithPattern; }
+  setOnOpenReplaceRulesWithPattern(next: (pattern: string) => void): void { this.onOpenReplaceRulesWithPattern = next; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -6469,7 +6484,7 @@ export struct ReaderPage {
               justifyContent: FlexAlign.Center,
               space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(0) }
             }) {
-              ForEach(this.resolveSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
+              ForEach(this.readerSelectionMenuControllerLogic.resolveSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
                 this.selectionMenuColumnItem(item, 12, 8)
               }, (item: ReaderSelectionMenuItem) =>
                 `${item.id}-${this.showSelectMenuIcon}-${this.expandTextMenu}-${this.selectionMenuMoreVisible}`)
@@ -6512,7 +6527,7 @@ export struct ReaderPage {
           Row() {
             Scroll() {
               Row() {
-                ForEach(this.resolveSelectionMenuItems(), (item: ReaderSelectionMenuItem, index: number) => {
+                ForEach(this.readerSelectionMenuControllerLogic.resolveSelectionMenuItems(), (item: ReaderSelectionMenuItem, index: number) => {
                   this.selectionMenuColumnItem(item, 12, 8, index)
                 }, (item: ReaderSelectionMenuItem) =>
                   `${item.id}-${this.showSelectMenuIcon}-${this.expandTextMenu}-${this.selectionMenuMoreVisible}`)
@@ -6529,14 +6544,14 @@ export struct ReaderPage {
             // 会让整行拉到满屏；也不能只靠 flexShrink(1)——Scroll 的内容宽是内在宽度，
             // 收缩不生效（实测条目区吃满 1224px，右端分隔线与三点钮被挤到 1266 之外）。
             // 所以按「卡片上限 − 右端控件宽」给出确定上限，与 weight(1f, fill = false) 同语义。
-            .constraintSize({ maxWidth: this.readerSelectionQuickItemsMaxWidth() })
-          if (this.resolveSelectionMenuItems().length > 0) {
+            .constraintSize({ maxWidth: this.readerSelectionMenuControllerLogic.readerSelectionQuickItemsMaxWidth() })
+          if (this.readerSelectionMenuControllerLogic.resolveSelectionMenuItems().length > 0) {
             // 右端分隔线：高 20dp、宽 1dp、40% 透明（上游 `outlineVariant.copy(alpha = 0.4f)`）。
             Row().width(1).height(20).backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('66'))
           }
           Row() {
             AppGlyph({
-              name: this.hasCollapsedSelectionMenuItem() ? 'more' : 'settings',
+              name: this.readerSelectionMenuControllerLogic.hasCollapsedSelectionMenuItem() ? 'more' : 'settings',
               glyphSize: 16,
               tint: this.readerMenuStyleControllerLogic.readerMenuForeground()
             })
@@ -6544,14 +6559,14 @@ export struct ReaderPage {
           // 有折叠项时点开更多，否则去菜单管理（上游 onMoreClick / onSettingsClick）
           .padding({ left: 12, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
-            if (this.hasCollapsedSelectionMenuItem()) {
+            if (this.readerSelectionMenuControllerLogic.hasCollapsedSelectionMenuItem()) {
               this.selectionMenuMoreVisible = true;
             } else {
               this.onOpenSettings();
             }
           })
           // 上游取 TextActionSelectionMenu.kt:412 if (hasMore) more_menu else setting
-          .accessibilityText(this.hasCollapsedSelectionMenuItem() ? Strings.get('more_menu') : Strings.get('setting'))
+          .accessibilityText(this.readerSelectionMenuControllerLogic.hasCollapsedSelectionMenuItem() ? Strings.get('more_menu') : Strings.get('setting'))
         }
         .backgroundColor(this.readerMenuStyleControllerLogic.readerSelectionCardColor())
         .borderRadius(12)
@@ -6608,7 +6623,7 @@ export struct ReaderPage {
         Row().width('80%').height(1).backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('66'))
         Scroll() {
           Column() {
-            ForEach(this.collapsedSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
+            ForEach(this.readerSelectionMenuControllerLogic.collapsedSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
               // 这一层上游是横排（MoreMenuView :500-520），不要跟着主卡改成竖排。
               Row() {
                 if (this.showSelectMenuIcon) { this.readerSelectionMenuIcon(item.id, 20) }
@@ -6617,7 +6632,7 @@ export struct ReaderPage {
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-              .onClick(() => this.runSelectionMenuAction(item.id))
+              .onClick(() => this.readerSelectionMenuControllerLogic.runSelectionMenuAction(item.id))
             }, (item: ReaderSelectionMenuItem) => `more-${item.id}-${this.showSelectMenuIcon}`)
           }
         }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
@@ -6650,7 +6665,7 @@ export struct ReaderPage {
       // 所以按 IntrinsicSize.Max 的真实语义自己算：量出最宽子项的自然宽度。
       // 每行 = 左右各 16 padding + 可选 20 图标 + 可选 12 间距 + 文字宽度；
       // 返回箭头行只有 20 图标（16+20+16），编辑菜单项行是 20 图标 + 12 + 文字。
-      .width(this.readerSelectionMoreMenuWidth())
+      .width(this.readerSelectionMenuControllerLogic.readerSelectionMoreMenuWidth())
       // 上游 NormalCard(elevation = 6.dp)，无描边。
       .shadow({ radius: 6, color: '#33000000', offsetX: 0, offsetY: 2 })
     }
@@ -6704,124 +6719,7 @@ export struct ReaderPage {
       bottom: verticalPadding
     })
     .alignItems(HorizontalAlign.Center)
-    .onClick(() => this.runSelectionMenuAction(item.id))
-  }
-
-  /**
-   * 折叠态快捷条条目区的宽度上限。
-   *
-   * 对齐上游 `QuickMenuView`（TextActionSelectionMenu.kt:354-410）的布局：
-   * 卡片按内容撑开，右端固定是「1dp 分隔线 + 三点钮」，条目区拿剩下的宽度并在内部横向滚动。
-   * 三点钮宽 = 左 12 + 右 16 padding + 16dp 图标 = 44vp，加 1vp 分隔线共 45vp。
-   * 卡片上限取 `readerContentWidth - 16`（左右各 8vp 余量，见折叠态 constraintSize 处注释）。
-   */
-  private readerSelectionQuickItemsMaxWidth(): number {
-    const cardMax = Math.max(200, this.readerContentWidth - 16);
-    return Math.max(120, cardMax - 45);
-  }
-
-  /**
-   * 当前该出现在菜单里的条目。
-   * 上游读配置的顺序与「配置里没提到的条目追加到末尾」都交给 `parseReaderSelectionMenuConfig`；
-   * 这里再按 `showState` 与本地能力过滤。
-   */
-  private resolveSelectionMenuItems(): ReaderSelectionMenuItem[] {
-    const items = parseReaderSelectionMenuConfig(this.textSelectMenuConfig);
-    const visible: ReaderSelectionMenuItem[] = [];
-    const collapsed: ReaderSelectionMenuItem[] = [];
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (item === undefined || item.group === 2) { continue; }
-      if (!READER_SELECTION_MENU_SUPPORTED.includes(item.id)) { continue; }
-      if (item.group === 1) {
-        collapsed.push(item);
-      } else {
-        visible.push(item);
-      }
-    }
-    // expandTextMenu 为真时折叠项与一级同排（上游 activeMultiItems = showState 0 或 1）；
-    // 为假时折叠项只出现在「更多」二级弹层里，主卡始终只放一级项。
-    if (this.expandTextMenu) {
-      return visible.concat(collapsed);
-    }
-    return visible;
-  }
-
-  /** 折叠项（只给「更多」二级弹层用）。 */
-  private collapsedSelectionMenuItems(): ReaderSelectionMenuItem[] {
-    const items = parseReaderSelectionMenuConfig(this.textSelectMenuConfig);
-    const collapsed: ReaderSelectionMenuItem[] = [];
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (item === undefined || item.group !== 1) { continue; }
-      if (!READER_SELECTION_MENU_SUPPORTED.includes(item.id)) { continue; }
-      collapsed.push(item);
-    }
-    return collapsed;
-  }
-
-  /** 未展开时是否还有折叠项被收起来（决定要不要提示「更多」，本地不做弹层）。 */
-  private hasCollapsedSelectionMenuItem(): boolean {
-    if (this.expandTextMenu) { return false; }
-    const items = parseReaderSelectionMenuConfig(this.textSelectMenuConfig);
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (item === undefined || item.group !== 1) { continue; }
-      if (READER_SELECTION_MENU_SUPPORTED.includes(item.id)) { return true; }
-    }
-    return false;
-  }
-
-  /**
-   * 「更多」二级弹层的卡片宽度，对齐上游 `.width(IntrinsicSize.Max)`（TAS:480）——
-   * 宽度等于最宽子项的自然宽度，同时夹进正文区（上游靠父容器约束实现这一半）。
-   *
-   * 为什么不能直接用 `LayoutPolicy.wrapContent`：见卡片处注释，子项全是相对宽度时会塌成 0。
-   * 这里按每行的真实构成量算：
-   * - 折叠项行：padding 16 + [图标 20 + 间距 12] + 文字 + padding 16
-   * - 「编辑菜单项」行：同上（图标恒 20、间距恒 12）
-   * - 返回箭头行：padding 16 + 图标 20 + padding 16
-   * 取三者的最大值；字号用 LABEL_MEDIUM（折叠项与编辑菜单项都是这个），
-   * 图标与间距按实际渲染值。
-   */
-  private readerSelectionMoreMenuWidth(): number {
-    const horizontalPadding = 32;   // 左右各 16
-    const iconWidth = this.showSelectMenuIcon ? 32 : 0;  // 图标 20 + 间距 12
-    let widest = horizontalPadding + 20;  // 返回箭头行：20 图标
-    const items = this.collapsedSelectionMenuItems();
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (item === undefined) { continue; }
-      widest = Math.max(widest, horizontalPadding + iconWidth + this.measureMenuLabelWidth(item.title));
-    }
-    // 「编辑菜单项」行恒有 20 图标 + 12 间距。
-    widest = Math.max(widest, horizontalPadding + 32 + this.measureMenuLabelWidth(Strings.get('edit_menu_items')));
-    // 夹进正文区，并留出上游 menuShadowPadding 的余量。
-    return Math.min(widest, Math.max(160, this.readerContentWidth - 32));
-  }
-
-  /** 量一行菜单文字的自然宽度（vp），字体与渲染处一致：LABEL_MEDIUM、默认字重。 */
-  private measureMenuLabelWidth(text: string): number {
-    if (text.length === 0) { return 0; }
-    try {
-      const metrics = this.getUIContext().getMeasureUtils().measureTextSize({
-        textContent: text,
-        fontSize: LABEL_MEDIUM
-      });
-      const rawWidth = metrics.width ?? 0;
-      let widthPx = 0;
-      if (typeof rawWidth === 'number') {
-        widthPx = rawWidth;
-      } else if (typeof rawWidth === 'string') {
-        widthPx = Number.parseFloat(rawWidth);
-      }
-      const widthVp = this.getUIContext().px2vp(Number.isFinite(widthPx) ? widthPx : 0);
-      return Number.isFinite(widthVp) && widthVp > 0 ? widthVp : text.length * LABEL_MEDIUM;
-    } catch (error) {
-      // 测量失败时按字号估算，保证卡片不塌成 0 宽。
-      console.warn('[ReaderPage] measureMenuLabelWidth 失败，按字号估算');
-      return text.length * LABEL_MEDIUM;
-    }
+    .onClick(() => this.readerSelectionMenuControllerLogic.runSelectionMenuAction(item.id))
   }
 
   /**
@@ -6867,35 +6765,6 @@ export struct ReaderPage {
     } else {
       Blank().width(glyphSize).height(glyphSize)
     }
-  }
-
-  /** 划词菜单条目的动作分发；白名单 READER_SELECTION_MENU_SUPPORTED 里的每一项在这里都有真分支。 */
-  private runSelectionMenuAction(id: string): void {
-    // 老路径的 bindSelectionMenu 会在点中条目后自动收起菜单，画布上得自己收：
-    // 只藏菜单、保留选区色块，与 ArkUI 点完菜单仍保持选中的行为一致。
-    this.readerCanvasSelectionControllerLogic.setCanvasSelectionMenuVisible(false);
-    this.readerCanvasSelectionControllerLogic.animateCanvasSelectionMenu(false);
-    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    if (id === 'menu_copy') { this.readerSelectionActionControllerLogic.copyCurrentSelection(); return; }
-    if (id === 'menu_bookmark') { this.readerSelectionActionControllerLogic.bookmarkCurrentSelection(); return; }
-    if (id === 'menu_mark') { this.readerQuickMarkControllerLogic.openQuickMarkPanel(); return; }
-    // 批4（r358）：五项接真，每一项都有独立真处理函数。
-    if (id === 'menu_share_str') { this.readerSelectionActionControllerLogic.shareSelection(); return; }
-    if (id === 'menu_browser') { this.readerSelectionActionControllerLogic.openSelectionInBrowser(); return; }
-    if (id === 'menu_aloud') { this.readerSelectionActionControllerLogic.readAloudFromSelection(); return; }
-    if (id === 'menu_replace') { this.onOpenReplaceRulesWithPattern(this.readerSelectionActionControllerLogic.selectedText()); return; }
-    if (id === 'menu_search_content') { this.onOpenSearchContent(this.readerSelectionActionControllerLogic.selectedText()); return; }
-    // 上游 `ReadBookController.kt:2054 menu_edit -> OpenContentEdit`：正文编辑入口。
-    if (id === 'menu_edit') { this.openContentEditor(); return; }
-    // 上游 `ReadBookController.kt:2056-2068`：menu_ai_clean / menu_ai_rewrite。
-    if (id === 'menu_ai_clean') { this.aiTextLogic.openAiTextClean(); return; }
-
-    if (id === 'menu_ai_rewrite') { this.aiTextLogic.openAiTextRewrite(); return; }
-    // 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict`：按选中文字查字典。
-    if (id === 'menu_dict') { this.openDictSheet(); return; }
-    // 上游 `ReadBookController.kt:2106-2110`：menu_insert_bgm_before / menu_insert_bgm_after。
-    if (id === 'menu_insert_bgm_before') { this.openBgmSceneAtSelection(true); return; }
-    if (id === 'menu_insert_bgm_after') { this.openBgmSceneAtSelection(false); return; }
   }
 
   // ===== F57-AI-TEXT 落码段（脚本插入，勿手改标记）=====
@@ -7005,7 +6874,7 @@ export struct ReaderPage {
    * 也就是这一场景到下一段才切换。选区含标题时 `bodyStart` 会被压成 0，
    * 落不到正确的段上，上游直接判不可用，本地同样拒绝。
    */
-  private openBgmSceneAtSelection(before: boolean): void {
+  openBgmSceneAtSelection(before: boolean): void {
     const selection = this.canvasSelection;
     if (selection === undefined) {
       this.aiToast('请先选择一段正文');
@@ -7075,7 +6944,7 @@ export struct ReaderPage {
   }
 
   /** 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict(selectedText)`。 */
-  private openDictSheet(): void {
+  openDictSheet(): void {
     const text = this.readerSelectionActionControllerLogic.selectedText().trim();
     if (text.length === 0) {
       this.aiToast('请先选择需要查询的文字');
