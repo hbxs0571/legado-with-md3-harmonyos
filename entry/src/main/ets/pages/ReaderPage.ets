@@ -162,6 +162,7 @@ import { ReaderCanvasSelectionController, ReaderCanvasSelectionHost } from '../r
 import { ReaderTopActionController, ReaderTopActionHost } from '../reader/core/menu/ReaderTopActionController.ets';
 import { ReaderMoreActionController, ReaderMoreActionHost } from '../reader/core/menu/ReaderMoreActionController.ets';
 import { ReaderReadAloudCapsuleController, ReaderReadAloudCapsuleHost } from '../reader/core/readaloud/ReaderReadAloudCapsuleController.ets';
+import { ReaderSelectionActionController, ReaderSelectionActionHost } from '../reader/core/selection/ReaderSelectionActionController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1509,7 +1510,7 @@ export struct ReaderPage {
   showAiToast(message: string): void { this.aiToast(message); }
   repaintReaderCanvas(): void { this.readerCanvasRenderControllerLogic.paintReaderCanvas(); }
   reloadContentProcesses(): Promise<void> { return this.refreshContentProcesses(); }
-  currentSelectionText(): string { return this.selectedText(); }
+  currentSelectionText(): string { return this.readerSelectionActionControllerLogic.selectedText(); }
 
   /** `ReaderAiTextHost` 要求：选区起点（页面私有字段）。 */
   getPendingMarkingStart(): number {
@@ -1886,6 +1887,20 @@ export struct ReaderPage {
   getCapsuleWidthCollapsed(): number { return this.capsuleWidthCollapsed; }
   getOnCapsuleOpenPlayer(): () => void { return this.onCapsuleOpenPlayer; }
   setOnCapsuleOpenPlayer(next: () => void): void { this.onCapsuleOpenPlayer = next; }
+
+  /**
+   * 划词动作（复制/分享/浏览器/朗读/书签）
+   * 批12 判据③ 拆分的产物，见 `reader/core/selection/ReaderSelectionActionController.ets`。
+   */
+  private readerSelectionActionControllerLogic: ReaderSelectionActionController = new ReaderSelectionActionController(this);
+
+  getReadUrlInBrowser(): boolean { return this.readUrlInBrowser; }
+  getOnAddBookmark(): (chapterPosition: number, pageText: string) => void { return this.onAddBookmark; }
+  setOnAddBookmark(next: (chapterPosition: number, pageText: string) => void): void { this.onAddBookmark = next; }
+  getOnOpenWebPage(): (url: string) => void { return this.onOpenWebPage; }
+  setOnOpenWebPage(next: (url: string) => void): void { this.onOpenWebPage = next; }
+  getOnReadUrlInBrowserChange(): (enabled: boolean) => void { return this.onReadUrlInBrowserChange; }
+  setOnReadUrlInBrowserChange(next: (enabled: boolean) => void): void { this.onReadUrlInBrowserChange = next; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -5377,14 +5392,14 @@ export struct ReaderPage {
             // 长按 OpenBookInfoDirect。本地照此分流，结果与穿透一致。
             .onClick(() => {
               if (!this.book.isLocal) {
-                this.openChapterUrl();
+                this.readerSelectionActionControllerLogic.openChapterUrl();
               } else {
                 this.onOpenBookInfo();
               }
             })
             .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
               if (!this.book.isLocal) {
-                this.toggleReadUrlInBrowser();
+                this.readerSelectionActionControllerLogic.toggleReadUrlInBrowser();
               } else {
                 this.onOpenBookInfoDirect();
               }
@@ -6274,7 +6289,7 @@ export struct ReaderPage {
     }
     const start = this.pendingMarkingStart;
     const end = this.pendingMarkingEnd;
-    const selectedText = this.selectedText();
+    const selectedText = this.readerSelectionActionControllerLogic.selectedText();
     if (start < 0 || end <= start || selectedText.length === 0) {
       this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
       return;
@@ -6411,7 +6426,7 @@ export struct ReaderPage {
   private applyQuickMarking(): void {
     const start = this.pendingMarkingStart;
     const end = this.pendingMarkingEnd;
-    const selectedText = this.selectedText();
+    const selectedText = this.readerSelectionActionControllerLogic.selectedText();
     if (start < 0 || end <= start || selectedText.length === 0) {
       this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
       return;
@@ -6435,7 +6450,7 @@ export struct ReaderPage {
   private applyQuickMarkingKeepingPanel(): void {
     const start = this.pendingMarkingStart;
     const end = this.pendingMarkingEnd;
-    const selectedText = this.selectedText();
+    const selectedText = this.readerSelectionActionControllerLogic.selectedText();
     if (start < 0 || end <= start || selectedText.length === 0) {
       return;
     }
@@ -7346,15 +7361,15 @@ export struct ReaderPage {
     this.readerCanvasSelectionControllerLogic.setCanvasSelectionMenuVisible(false);
     this.readerCanvasSelectionControllerLogic.animateCanvasSelectionMenu(false);
     this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    if (id === 'menu_copy') { this.copyCurrentSelection(); return; }
-    if (id === 'menu_bookmark') { this.bookmarkCurrentSelection(); return; }
+    if (id === 'menu_copy') { this.readerSelectionActionControllerLogic.copyCurrentSelection(); return; }
+    if (id === 'menu_bookmark') { this.readerSelectionActionControllerLogic.bookmarkCurrentSelection(); return; }
     if (id === 'menu_mark') { this.openQuickMarkPanel(); return; }
     // 批4（r358）：五项接真，每一项都有独立真处理函数。
-    if (id === 'menu_share_str') { this.shareSelection(); return; }
-    if (id === 'menu_browser') { this.openSelectionInBrowser(); return; }
-    if (id === 'menu_aloud') { this.readAloudFromSelection(); return; }
-    if (id === 'menu_replace') { this.onOpenReplaceRulesWithPattern(this.selectedText()); return; }
-    if (id === 'menu_search_content') { this.onOpenSearchContent(this.selectedText()); return; }
+    if (id === 'menu_share_str') { this.readerSelectionActionControllerLogic.shareSelection(); return; }
+    if (id === 'menu_browser') { this.readerSelectionActionControllerLogic.openSelectionInBrowser(); return; }
+    if (id === 'menu_aloud') { this.readerSelectionActionControllerLogic.readAloudFromSelection(); return; }
+    if (id === 'menu_replace') { this.onOpenReplaceRulesWithPattern(this.readerSelectionActionControllerLogic.selectedText()); return; }
+    if (id === 'menu_search_content') { this.onOpenSearchContent(this.readerSelectionActionControllerLogic.selectedText()); return; }
     // 上游 `ReadBookController.kt:2054 menu_edit -> OpenContentEdit`：正文编辑入口。
     if (id === 'menu_edit') { this.openContentEditor(); return; }
     // 上游 `ReadBookController.kt:2056-2068`：menu_ai_clean / menu_ai_rewrite。
@@ -7546,7 +7561,7 @@ export struct ReaderPage {
 
   /** 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict(selectedText)`。 */
   private openDictSheet(): void {
-    const text = this.selectedText().trim();
+    const text = this.readerSelectionActionControllerLogic.selectedText().trim();
     if (text.length === 0) {
       this.aiToast('请先选择需要查询的文字');
       return;
@@ -7556,196 +7571,11 @@ export struct ReaderPage {
   }
 
 
-  /** 当前选中的正文文本；与 copyCurrentSelection 同源，取不到就是空串。 */
-  private selectedText(): string {
-    return this.pendingMarkingText;
-  }
-
-  /**
-   * :214 划词分享。对齐上游 `utils/ContextExtensions.kt:298-308` 的 `Context.share(text, title)`：
-   * `ACTION_SEND` + `EXTRA_SUBJECT(标题)` + `EXTRA_TEXT(正文)` + `type="text/plain"`，外面包
-   * `Intent.createChooser`。**`createChooser` 的语义是「让用户从系统枚举出的接收方里挑一个」**，
-   * 鸿蒙的对等物是 Share Kit 的 `systemShare.ShareController.show()`（面板内容由系统枚举，
-   * 不是应用内固定表），见 `lib/SystemShare.ets`。
-   * 面板弹不出来时才降级复制到剪贴板，并明确告知（不静默失败）。
-   */
-  private shareSelection(): void {
-    const text = this.selectedText();
-    if (text.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    if (context !== undefined) {
-      sharePlainText(context, text, Strings.get('share')).then((shown: boolean) => {
-        if (!shown) {
-          this.copySelectionFallback(text);
-        }
-      });
-      return;
-    }
-    this.copySelectionFallback(text);
-  }
-
-  /** 划词分享降级：写剪贴板并明确告知。 */
-  private copySelectionFallback(text: string): void {
-    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
-    pasteboard.getSystemPasteboard().setData(data).then(() => {
-      this.onUnavailableAction('已复制选中文字');
-    }).catch(() => {
-      this.onUnavailableAction('分享失败，剪贴板不可用');
-    });
-  }
-
   /**
    * :215 划词「浏览器打开」。对齐上游 `ReadBookController.kt:2270-2285` 二分支：
    * 选中文本本身是绝对 URL 就打开它，否则把整段选中文字当搜索词交给系统搜索器。
    * 批3（r359）：跳转封装收进 `lib/WantLauncher.ets`，与 :105「在浏览器打开」共用一份。
    */
-  /**
-   * 上游 `ReadBookViewModel.kt:2533-2561` 的 `openChapterUrl`：点章名打开当前章的源网页。
-   * 本地在线书的 `BookChapter.url` 已经是绝对地址（`WebBookService.ets:239` 经
-   * `BookUrlResolver.resolve` 解析），取不到就退回目录页 / 正文地址 / 书源地址。
-   * `readUrlInBrowser` 为真走系统浏览器（`context.openUrl`），为假交上层内置 WebView
-   * （上游 `ReadBookEffect.OpenWebView` → `MainRouteWebView`，本地对应 `SourceWebPage`）。
-   */
-  private openChapterUrl(): void {
-    // 上游第一句就是 `if (ReadBook.isLocalBook) return`：本地书没有源网页。
-    if (this.book.isLocal) {
-      return;
-    }
-    const chapters = appContainer().book.cachedChapters(this.book);
-    const index = this.getChapterIndex();
-    let target = index >= 0 && index < chapters.length ? chapters[index].url : '';
-    if (!WantLauncher.isHttpUrl(target)) {
-      const candidates: string[] = [this.book.tocUrl ?? '', this.book.contentPath ?? '',
-        this.book.origin ?? ''];
-      target = '';
-      for (const candidate of candidates) {
-        if (WantLauncher.isHttpUrl(candidate)) {
-          target = candidate;
-          break;
-        }
-      }
-    }
-    if (target.length === 0) {
-      this.onUnavailableAction('这本书没有可打开的源网页');
-      return;
-    }
-    if (this.readUrlInBrowser) {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-      WantLauncher.openUrl(context, target).then((opened: boolean) => {
-        if (!opened) {
-          this.onUnavailableAction('没有应用可以打开该链接');
-        }
-      });
-      return;
-    }
-    this.onOpenWebPage(target);
-  }
-
-  /** 上游 `ReadBookViewModel.kt:2579-2593` 的 `toggleReadUrlInBrowser`：长按章名切换打开方式。 */
-  private toggleReadUrlInBrowser(): void {
-    const next = !this.readUrlInBrowser;
-    this.onReadUrlInBrowserChange(next);
-    this.onUnavailableAction(next ? '已切换为浏览器打开' : Strings.get('open_by_webview'));
-  }
-
-  private openSelectionInBrowser(): void {
-    const text = this.selectedText().trim();
-    if (text.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    // 上游 ReadBookController.kt:2270-2285 是二分支：选中文本本身是绝对 URL
-    // （`selectedText.isAbsUrl()`，大小写不敏感）就 ACTION_VIEW 打开它；
-    // 否则一律 ACTION_WEB_SEARCH + SearchManager.QUERY 交给系统搜索器。
-    // 注意上游判的是「整段选中文本是不是 URL」，不是「文本里有没有链接」。
-    if (WantLauncher.isHttpUrl(text)) {
-      WantLauncher.openUrl(context, text).then((opened: boolean) => {
-        if (!opened) {
-          this.onUnavailableAction('没有应用可以打开该链接');
-        }
-      });
-      return;
-    }
-    WantLauncher.openSearch(context, text).then((opened: boolean) => {
-      if (opened) {
-        return;
-      }
-      // 系统没有声明 ohos.want.action.search 的接收方时退回搜索引擎网页，
-      // 保证点击一定有可感知结果（上游此时会 toast 系统异常信息）。
-      WantLauncher.openUrl(context, `https://www.bing.com/search?q=${encodeURIComponent(text)}`)
-        .then((fallback: boolean) => {
-          if (!fallback) {
-            this.onUnavailableAction('没有应用可以打开该链接');
-          }
-        });
-    });
-  }
-
-  /**
-   * :111 划词「朗读」：只念选中的文字，不动朗读状态机。
-   *
-   * 上游链路：`ReadBookController.kt:2036-2042` 发 `TextActionAloud(selectedText, composeSelection?.bodyStart)`
-   * → `ReadBookViewModel.kt:1496-1506` 按 `readAloudSettingsRepository.currentSettings.contentSelectSpeakMode`
-   * 分支：该值为 1 且 chapterPosition 非空才走「从位置起念整章」，否则一律走
-   * `ReadBookEffect.TextActionSpeak(选中文本)`。
-   *
-   * 该键上游恒为 0：默认值在 `ReadAloudSettings.kt:105 val contentSelectSpeakMode: Int = 0`，
-   * 全仓除 `ReadConfig.kt:103` 的只读 getter 与 `ReadBookViewModel.kt:1497` 的消费外，
-   * 没有任何设置 UI 写入 `PreferKey.contentSelectSpeakMod`（`constant/PreferKey.kt:291`），
-   * 所以实际行为永远是「只念选中文字」——由独立的 `help/TTS.kt` 实例播报，
-   * 不点亮朗读胶囊、不上报朗读区间、不进朗读状态机。
-   *
-   * 本地照此实现：走 `SelectionSpeaker`（对齐 `help/TTS.kt`），不调 `onReadAloudFromPosition`。
-   */
-  private readAloudFromSelection(): void {
-    if (this.selectedText().length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    // 再点一次即停止（上游 TTS 是同一实例，QUEUE_FLUSH 会顶掉上一次的队列）。
-    if (SelectionSpeaker.getInstance().isSpeaking()) {
-      SelectionSpeaker.getInstance().stop();
-      return;
-    }
-    SelectionSpeaker.getInstance().speak(this.selectedText());
-  }
-
-  /** 复制当前选区。对齐上游 R.id.menu_copy：直接写系统剪贴板。 */
-  private async copyCurrentSelection(): Promise<void> {
-    const text = this.pendingMarkingText;
-    if (text.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
-      await pasteboard.getSystemPasteboard().setData(data);
-      this.onUnavailableAction('已复制');
-    } catch (error) {
-      console.error(`[ReaderPage] 写入剪贴板失败: ${error}`);
-      this.onUnavailableAction('复制失败，请重试');
-    }
-  }
-
-  /**
-   * 用当前选区加书签。
-   * 对齐上游 ReadBookController.kt:2046-2051 R.id.menu_bookmark：以选区起点为 chapterPos、
-   * 选区文字为 bookText 新建书签，随后打开书签编辑面板（上游同样走 TextActionBookmark → openEditor）。
-   */
-  private bookmarkCurrentSelection(): void {
-    const start = this.pendingMarkingStart;
-    const text = this.pendingMarkingText;
-    if (start < 0 || text.length === 0) {
-      this.onUnavailableAction('没有取得有效的正文选区，请重新选择文字');
-      return;
-    }
-    this.onAddBookmark(start, text);
-  }
-
 
 
 
@@ -9512,12 +9342,12 @@ export struct ReaderPage {
                       // combinedClickable（单击开章网页、长按切浏览器），仅非本地书。
                       .onClick(() => {
                         if (!this.book.isLocal) {
-                          this.openChapterUrl();
+                          this.readerSelectionActionControllerLogic.openChapterUrl();
                         }
                       })
                       .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
                         if (!this.book.isLocal) {
-                          this.toggleReadUrlInBrowser();
+                          this.readerSelectionActionControllerLogic.toggleReadUrlInBrowser();
                         }
                       }))
                     // 上游 `ReadBookMenuBarTitle.kt:288-311`：章名行右侧还有一个书源名，点开书源下拉。
