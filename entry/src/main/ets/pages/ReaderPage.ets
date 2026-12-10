@@ -171,6 +171,7 @@ import { ReaderTitleLayoutController, ReaderTitleLayoutHost } from '../reader/co
 import { ReaderSelectionMenuController, ReaderSelectionMenuHost } from '../reader/core/selection/ReaderSelectionMenuController.ets';
 import { ReaderProgressController, ReaderProgressHost } from '../reader/core/page/ReaderProgressController.ets';
 import { ReaderImageSizeController, ReaderImageSizeHost } from '../reader/core/image/ReaderImageSizeController.ets';
+import { ReaderAudioDownloadController, ReaderAudioDownloadHost } from '../reader/core/audio/ReaderAudioDownloadController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -2060,6 +2061,22 @@ export struct ReaderPage {
 
   getImageSizes(): Map<string, ReaderIntrinsicImageSize> { return this.imageSizes; }
   setImageSizes(next: Map<string, ReaderIntrinsicImageSize>): void { this.imageSizes = next; }
+
+  /**
+   * 音频下载（面板/行刷新/开始/取消/删除）
+   * 批12 判据③ 拆分的产物，见 `reader/core/audio/ReaderAudioDownloadController.ets`。
+   */
+  private readerAudioDownloadControllerLogic: ReaderAudioDownloadController = new ReaderAudioDownloadController(this);
+
+  getAudioDownloadProgress(): ReadAloudAudioProgress { return this.audioDownloadProgress; }
+  setAudioDownloadProgress(next: ReadAloudAudioProgress): void { this.audioDownloadProgress = next; }
+  getAudioDownloadRows(): AudioDownloadRow[] { return this.audioDownloadRows; }
+  setAudioDownloadRows(next: AudioDownloadRow[]): void { this.audioDownloadRows = next; }
+  getAudioDownloadVisible(): boolean { return this.audioDownloadVisible; }
+  setAudioDownloadVisible(next: boolean): void { this.audioDownloadVisible = next; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  openAudioDownload(): void { return this.readerAudioDownloadControllerLogic.openAudioDownload(); }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -6778,96 +6795,7 @@ export struct ReaderPage {
   /** 上游 `ai_chapter_changed` / `ai_text_clean_empty_selection` 等提示直接复用占位提示通道。 */
   // ===== D-27 听书音频下载（上游 `ReaderAudioDownloadSheet.kt`）=====
 
-  /**
-   * 打开听书下载面板（上游 `ReadBookIntent.ShowSheet(ReadBookSheet.AudioDownload)`）。
-   * 先把仓储里已有的下载记录读成面板行，再订阅进度——面板是唯一显示进度的地方，
-   * 关掉就退订，避免阅读页长期挂一个监听。
-   */
-  openAudioDownload(): void {
-    this.audioDownloadVisible = true;
-    this.audioDownloadProgress = appContainer().readAloudAudio.progress();
-    appContainer().readAloudAudio.observeProgress((progress: ReadAloudAudioProgress): void => {
-      this.audioDownloadProgress = progress;
-      // 章一下载完列表就多一行，跟着刷新一次；整批停下时再刷一次，
-      // 让最后那一章的句数落到界面上（只判章数会漏掉「同章句数变了」）。
-      if (progress.chapterDone !== this.audioDownloadRows.length || !progress.running) {
-        this.refreshAudioDownloadRows();
-      }
-    });
-    this.refreshAudioDownloadRows();
-  }
-
-  /** 关面板：退订进度，对齐上游 `onDismissRequest`。 */
-  private closeAudioDownload(): void {
-    appContainer().readAloudAudio.observeProgress(null);
-    this.audioDownloadVisible = false;
-  }
-
-  /** 本书的下载区路径（本地用 `contentPath`，与朗读侧取书标识的口径一致）。 */
-  private audioDownloadBookUrl(): string {
-    return this.book.contentPath ?? '';
-  }
-
-  /** 把仓储记录读成面板行（当前章那一行由面板自己按 chapterIndex 找）。 */
-  private refreshAudioDownloadRows(): void {
-    const context = this.getUIContext().getHostContext();
-    const bookUrl = this.audioDownloadBookUrl();
-    if (context === undefined || bookUrl.length === 0) {
-      this.audioDownloadRows = [];
-      return;
-    }
-    appContainer().readAloudAudio.list(context, bookUrl).then((rows): void => {
-      const mapped: AudioDownloadRow[] = rows.map((row): AudioDownloadRow => {
-        return {
-          chapterIndex: row.chapterIndex,
-          title: row.title,
-          sentenceCount: appContainer().readAloudAudio.sentenceCountOf(row.files)
-        };
-      });
-      this.audioDownloadRows = mapped;
-    }).catch((error: Error): void => {
-      console.warn(`[AudioDownload] 读下载记录失败：${error.message}`);
-      this.audioDownloadRows = [];
-    });
-  }
-
-  /** 「开始下载」：交给下载服务跑 `start`..`end` 章（0-based 闭区间）。 */
-  private startAudioDownload(start: number, end: number): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.aiToast('无法访问下载存储');
-      return;
-    }
-    AudioDownloadService.start(context, this.book, start, end,
-      (message: string): void => { this.aiToast(message); })
-      .then((): void => { this.refreshAudioDownloadRows(); })
-      .catch((error: Error): void => {
-        this.aiToast(`听书下载失败：${error.message}`);
-      });
-  }
-
-  /** 「取消下载」：已合成的那句自然结束，之后的句子不再发起。 */
-  private cancelAudioDownload(): void {
-    AudioDownloadService.cancel();
-    this.aiToast(Strings.get('read_aloud_audio_download_cancel_hint'));
-  }
-
-  /** 删一章的下载音频，对齐上游 `ReadAloudAudioStore.delete` + toast。 */
-  private deleteAudioDownloadChapter(chapterIndex: number): void {
-    const context = this.getUIContext().getHostContext();
-    const bookUrl = this.audioDownloadBookUrl();
-    if (context === undefined || bookUrl.length === 0) {
-      return;
-    }
-    appContainer().readAloudAudio.delete(context, bookUrl, chapterIndex).then((deleted: number): void => {
-      this.aiToast(`已删除 ${deleted} 句音频`);
-      this.refreshAudioDownloadRows();
-    }).catch((error: Error): void => {
-      this.aiToast(`删除失败：${error.message}`);
-    });
-  }
-
-  private aiToast(message: string): void {
+  aiToast(message: string): void {
     this.onUnavailableAction(message);
   }
 
@@ -8990,16 +8918,16 @@ export struct ReaderPage {
       if (this.audioDownloadVisible) {
         ReaderAudioDownloadSheet({
           show: this.audioDownloadVisible,
-          bookUrl: this.audioDownloadBookUrl(),
+          bookUrl: this.readerAudioDownloadControllerLogic.audioDownloadBookUrl(),
           chapterCount: this.getChapterCount(),
           currentChapterIndex: this.getChapterIndex(),
           currentChapterTitle: this.chapterTitle,
           rows: this.audioDownloadRows,
           progress: this.audioDownloadProgress,
-          onDismiss: () => { this.closeAudioDownload(); },
-          onStart: (start: number, end: number) => { this.startAudioDownload(start, end); },
-          onCancel: () => { this.cancelAudioDownload(); },
-          onDelete: (chapterIndex: number) => { this.deleteAudioDownloadChapter(chapterIndex); }
+          onDismiss: () => { this.readerAudioDownloadControllerLogic.closeAudioDownload(); },
+          onStart: (start: number, end: number) => { this.readerAudioDownloadControllerLogic.startAudioDownload(start, end); },
+          onCancel: () => { this.readerAudioDownloadControllerLogic.cancelAudioDownload(); },
+          onDelete: (chapterIndex: number) => { this.readerAudioDownloadControllerLogic.deleteAudioDownloadChapter(chapterIndex); }
         })
       }
 
