@@ -167,6 +167,7 @@ import { ReaderQuickMarkController, ReaderQuickMarkHost } from '../reader/core/m
 import { ReaderInfoController, ReaderInfoHost } from '../reader/core/info/ReaderInfoController.ets';
 import { ReaderAutoPageController, ReaderAutoPageHost } from '../reader/core/page/ReaderAutoPageController.ets';
 import { ReaderVolumeKeyPageController, ReaderVolumeKeyPageHost } from '../reader/core/page/ReaderVolumeKeyPageController.ets';
+import { ReaderTitleLayoutController, ReaderTitleLayoutHost } from '../reader/core/page/ReaderTitleLayoutController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1983,6 +1984,35 @@ export struct ReaderPage {
   getOnStartAtChapterBeginningResolved(): () => void { return this.onStartAtChapterBeginningResolved; }
   setOnStartAtChapterBeginningResolved(next: () => void): void { this.onStartAtChapterBeginningResolved = next; }
 
+  /**
+   * 标题排版（字号/字重/颜色/对齐/间距/分页标题）
+   * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderTitleLayoutController.ets`。
+   */
+  private readerTitleLayoutControllerLogic: ReaderTitleLayoutController = new ReaderTitleLayoutController(this);
+
+  getTextBold(): number { return this.textBold; }
+  getTitleBold(): number { return this.titleBold; }
+  getTitleBottomSpacing(): number { return this.titleBottomSpacing; }
+  getTitleColor(): string { return this.titleColor; }
+  getTitleColorNight(): string { return this.titleColorNight; }
+  getTitleLineSpacingExtra(): number { return this.titleLineSpacingExtra; }
+  getTitleLineSpacingSub(): number { return this.titleLineSpacingSub; }
+  getTitleMode(): number { return this.titleMode; }
+  getTitleSegDistance(): number { return this.titleSegDistance; }
+  getTitleSegFlag(): string { return this.titleSegFlag; }
+  getTitleSegScaling(): number { return this.titleSegScaling; }
+  getTitleSegType(): number { return this.titleSegType; }
+  getTitleSize(): number { return this.titleSize; }
+  getTitleSizeRelative(): boolean { return this.titleSizeRelative; }
+  getTitleTopSpacing(): number { return this.titleTopSpacing; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  getReaderFontWeight(): number { return this.readerTitleLayoutControllerLogic.getReaderFontWeight(); }
+  resolveTitleAlign(): TextAlign { return this.readerTitleLayoutControllerLogic.resolveTitleAlign(); }
+  resolveTitleColor(): string { return this.readerTitleLayoutControllerLogic.resolveTitleColor(); }
+  resolveTitleSizeFp(): number { return this.readerTitleLayoutControllerLogic.resolveTitleSizeFp(); }
+  resolveTitleWeight(): number { return this.readerTitleLayoutControllerLogic.resolveTitleWeight(); }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -3081,8 +3111,8 @@ export struct ReaderPage {
     // 标题块必须用**邻章自己的标题**：之前传空串，邻章首页就没有标题块，
     // 与换章后宿主送来的真页（带标题）排版不一致——页表整表替换时正文会整体
     // 位移一截，用户看到的就是跨章那一下「跳」。章标题从章节缓存里取，同步可得。
-    const adjacentTitle = this.resolvePaginationTitle(adjacentChapter);
-    const titleBlock = this.buildReaderTitleBlock(context, width, lineHeight,
+    const adjacentTitle = this.readerTitleLayoutControllerLogic.resolvePaginationTitle(adjacentChapter);
+    const titleBlock = this.readerTitleLayoutControllerLogic.buildReaderTitleBlock(context, width, lineHeight,
       document.content.length, singleImageStyle, adjacentTitle);
     const pages = LocalReaderPaginator.paginate(
       document,
@@ -3092,7 +3122,7 @@ export struct ReaderPage {
       paragraphSpacing,
       (text: string): number => {
         return appContainer().readerFont.measureTextWidthForPagination(
-          context, text, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
+          context, text, this.readerBodyFontFamily, fontSize, this.readerTitleLayoutControllerLogic.getReaderFontWeight()) +
           this.getReaderTextLetterSpacingWidth(text, fontSize);
       },
       adjacentImageSizes,
@@ -3170,7 +3200,7 @@ export struct ReaderPage {
       paragraphSpacing,
       (text: string): number => {
         return appContainer().readerFont.measureTextWidthForPagination(
-          context, text, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
+          context, text, this.readerBodyFontFamily, fontSize, this.readerTitleLayoutControllerLogic.getReaderFontWeight()) +
           this.getReaderTextLetterSpacingWidth(text, fontSize);
       },
       imageSizes,
@@ -3246,9 +3276,9 @@ export struct ReaderPage {
         }
         // 标题块按目标章自己的标题建：换章后标题不同，块宽/行数不同，页数就不同
         // （`rebuildReaderPages` 与 `paginateAdjacentChapter` 都已按这个口径做）。
-        const titleBlock = this.buildReaderTitleBlock(this.getUIContext(), width, lineHeight,
+        const titleBlock = this.readerTitleLayoutControllerLogic.buildReaderTitleBlock(this.getUIContext(), width, lineHeight,
           document.content.length, this.effectiveImageStyle() === 'SINGLE',
-          this.resolvePaginationTitle(chapterIndex));
+          this.readerTitleLayoutControllerLogic.resolvePaginationTitle(chapterIndex));
         return this.paginateChapterPages(document, chapterIndex, imageSizes, titleBlock,
           width, pageHeight, lineHeight, paragraphSpacing, fontSize);
       }
@@ -3378,8 +3408,8 @@ export struct ReaderPage {
     // 标题**，第二次重排才换成新标题。而邻章预排用的是章节缓存里的真标题。
     // 两边标题不同 → 标题块宽度/行数不同 → 页数不同（实测第 3 章预排 6 页、真页 7 页），
     // 页表整表替换时正文整体错位，用户看到的跨章那一下「跳」就是它。
-    const titleBlock = this.buildReaderTitleBlock(context, width, lineHeight,
-      document.content.length, singleImageStyle, this.resolvePaginationTitle(this.getChapterIndex()));
+    const titleBlock = this.readerTitleLayoutControllerLogic.buildReaderTitleBlock(context, width, lineHeight,
+      document.content.length, singleImageStyle, this.readerTitleLayoutControllerLogic.resolvePaginationTitle(this.getChapterIndex()));
     // 批5：已排章的内存快照。只缓存最贵的 paginate 产物，语义解析/高亮/定位/绘制
     // 副作用全部照常走——任务书骨架里在复用分支调 onReaderContentChanged() 会递归
     // 触发本方法，故不采用那条路径。布局键排除单调递增的 revision，换回同章才能命中。
@@ -3415,7 +3445,7 @@ export struct ReaderPage {
       `pages=${this.localReaderPages.length} onlyImages=${onlyImageSizesChanged} ` +
       `reuseSemantic=${reuseSemantic} paginatorMs=${positionStartedAt - paginateStartedAt} ` +
       `renderMs=${Date.now() - positionStartedAt} ` +
-      `title=[${this.resolvePaginationTitle(this.getChapterIndex())}] ` +
+      `title=[${this.readerTitleLayoutControllerLogic.resolvePaginationTitle(this.getChapterIndex())}] ` +
       `contentLen=${document.content.length} chPages=${this.currentChapterPageCount()}`);
     this.finishReaderPagination(forceProgressCommit);
   }
@@ -3662,7 +3692,7 @@ export struct ReaderPage {
       document, width, pageHeight, lineHeight, paragraphSpacing,
       (value: string): number => {
         return appContainer().readerFont.measureTextWidthForPagination(
-          context, value, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
+          context, value, this.readerBodyFontFamily, fontSize, this.readerTitleLayoutControllerLogic.getReaderFontWeight()) +
           this.getReaderTextLetterSpacingWidth(value, fontSize);
       },
       imageSizes,
@@ -5791,7 +5821,7 @@ export struct ReaderPage {
         const glyph = text.substring(cursor, nextCursor);
         if (!glyphWidths.has(glyph)) {
           const width = appContainer().readerFont.measureTextWidth(
-            context, glyph, this.readerBodyFontFamily, fontSize, this.getReaderFontWeight());
+            context, glyph, this.readerBodyFontFamily, fontSize, this.readerTitleLayoutControllerLogic.getReaderFontWeight());
           glyphWidths.set(glyph, width + this.getReaderLetterSpacingVp(fontSize));
           measuredGlyphCount++;
           if (measuredGlyphCount % 8 === 0) { await yieldToUi(); }
@@ -5824,7 +5854,7 @@ export struct ReaderPage {
       return totalWidth;
     };
     const inlineImageWidth = appContainer().readerFont.measureTextWidth(
-      context, '袮', this.readerBodyFontFamily, fontSize, this.getReaderFontWeight()) +
+      context, '袮', this.readerBodyFontFamily, fontSize, this.readerTitleLayoutControllerLogic.getReaderFontWeight()) +
       this.getReaderLetterSpacingVp(fontSize);
     const pageCounts: number[] = [];
     await appContainer().book.forEachChapter(this.book, async (
@@ -5850,7 +5880,7 @@ export struct ReaderPage {
         chapterCast !== undefined ? chapterCast.scenes : new Map<number, [string, string]>());
       await cacheDocumentGlyphWidths(document);
       await this.loadImageSizesForDocument(document, imageSizes);
-      const titleBlock = this.buildReaderTitleBlock(context, width, lineHeight,
+      const titleBlock = this.readerTitleLayoutControllerLogic.buildReaderTitleBlock(context, width, lineHeight,
         document.content.length, this.effectiveImageStyle() === 'SINGLE', displayTitle);
       const pageCount = chapterIndex === this.getChapterIndex() && this.localReaderPages.length > 0
         ? this.currentChapterPageCount()
@@ -6059,7 +6089,7 @@ export struct ReaderPage {
     return context.px2vp(context.fp2px(this.getReaderLetterSpacingFp(fontSize)));
   }
 
-  private getReaderTextLetterSpacingWidth(value: string, fontSize: number): number {
+  getReaderTextLetterSpacingWidth(value: string, fontSize: number): number {
     return readerTextGlyphCount(value) * this.getReaderLetterSpacingVp(fontSize);
   }
 
@@ -6076,7 +6106,7 @@ export struct ReaderPage {
       fontFamilies: [this.readerBodyFontFamily],
       fontSizeFp: fontSize,
       letterSpacingVp: this.getReaderLetterSpacingVp(fontSize),
-      fontWeight: this.getReaderFontWeight(),
+      fontWeight: this.readerTitleLayoutControllerLogic.getReaderFontWeight(),
       // layoutSync 只认 px，换算比例由这里带进去，引擎侧不再调用全局 vp2px / fp2px。
       vpScalePx: context.vp2px(1),
       fpScalePx: context.fp2px(1)
@@ -6157,66 +6187,8 @@ export struct ReaderPage {
     return appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).color;
   }
 
-  getReaderFontWeight(): number {
-    if (this.textBold === 0) { return 400; }
-    if (this.textBold === 1) { return 900; }
-    if (this.textBold === 2) { return 300; }
-    return Math.max(100, Math.min(900, this.textBold));
-  }
-
-  /**
-   * 标题字号（fp），对齐上游 ReadBookConfig.kt:669-676：
-   * 相对模式 = 正文字号 + titleSize，绝对模式 = titleSize，两者都至少 1。
-   */
-  resolveTitleSizeFp(): number {
-    const resolved = this.titleSizeRelative ? this.fontSize + this.titleSize : this.titleSize;
-    return Math.max(1, resolved);
-  }
-
-  /**
-   * 标题字重，对齐上游 LegacyReaderPaginationStyleFactory.kt:113-119 的 resolveWeight：
-   * 1 → 900、2 → 300、100..900 原值、其余（含默认 500）→ 400。
-   */
-  resolveTitleWeight(): number {
-    if (this.titleBold === 1) { return 900; }
-    if (this.titleBold === 2) { return 300; }
-    if (this.titleBold >= 100 && this.titleBold <= 900) { return this.titleBold; }
-    return 400;
-  }
-
-  /** 标题颜色：配置为空串表示未设置，回落正文色（上游 resolvedTitleColor 取 0 时同理）。 */
-  resolveTitleColor(): string {
-    const configured = this.readerNightMode ? this.titleColorNight : this.titleColor;
-    return configured.length > 0 ? configured : this.getReadingTextColor();
-  }
-
-  /** 标题对齐：0 居左、1 居中、2 隐藏（隐藏时不渲染，这里只处理前两种）。 */
-  resolveTitleAlign(): TextAlign {
-    return this.titleMode === 1 ? TextAlign.Center : TextAlign.Start;
-  }
-
-  /** 标题上间距，上游 titleTopSpacing 按 dp 直接换算（LegacyReaderPaginationStyleFactory.kt:101）。 */
-  private resolveTitleTopSpacing(): number {
-    return Math.max(0, this.titleTopSpacing);
-  }
-
-  /** 标题下间距，上游 titleBottomSpacing 按 dp 直接换算。 */
-  private resolveTitleBottomSpacing(): number {
-    return Math.max(0, this.titleBottomSpacing);
-  }
-
-  /**
-   * 标题行距倍率，对齐上游 LegacyReaderPaginationStyleFactory.kt:98-101：
-   * titleLineSpacingExtra / 10 与 titleLineSpacingSub / 10 都是「行高的十分之几」。
-   * 首段用 Extra，副标题段用 Sub。
-   */
-  private resolveTitleLineSpacingFactor(isSubtitle: boolean): number {
-    const configured = isSubtitle ? this.titleLineSpacingSub : this.titleLineSpacingExtra;
-    return Math.max(0, configured) / 10;
-  }
-
   /** 标题分段结果；titleSegType 为 0 时上游也走「整行为一段」，行为不变。 */
-  private resolveTitleSegments(title: string = this.displayChapterTitle): ReaderTitleSegment[] {
+  resolveTitleSegments(title: string = this.displayChapterTitle): ReaderTitleSegment[] {
     if (title.length === 0) { return []; }
     return segmentReaderTitle(title, {
       type: this.titleSegType,
@@ -6226,157 +6198,38 @@ export struct ReaderPage {
     });
   }
 
-  /** 是否渲染标题：上游 titleMode 为 2 时整块隐藏（ReadBookConfig.kt:267）。 */
-  private isReaderTitleVisible(): boolean {
-    return this.titleMode !== 2 && this.displayChapterTitle.length > 0;
-  }
-
   /**
    * 标题渲染。按 titleSegType 切段后逐段渲染：首段用正常字号，副标题段按 titleSegScaling 缩放。
    * 对齐上游 ReaderTitleSegmentation 的分段 + LegacyReaderPaginationStyleFactory 的标题样式。
    */
   @Builder
   private ReaderTitleSegments(centered: boolean) {
-    if (this.isReaderTitleVisible()) {
+    if (this.readerTitleLayoutControllerLogic.isReaderTitleVisible()) {
       Column() {
         ForEach(this.resolveTitleSegments(), (segment: ReaderTitleSegment, index: number) => {
           Text(segment.text)
-            .fontSize(Math.max(1, this.resolveTitleSizeFp() * segment.fontSizeScale))
+            .fontSize(Math.max(1, this.readerTitleLayoutControllerLogic.resolveTitleSizeFp() * segment.fontSizeScale))
             .fontFamily(this.readerTitleFontFamily)
             .letterSpacing(this.getReaderLetterSpacingFp(
-              Math.max(1, this.resolveTitleSizeFp() * segment.fontSizeScale)))
-            .fontWeight(this.resolveTitleWeight())
-            .fontColor(this.resolveTitleColor())
+              Math.max(1, this.readerTitleLayoutControllerLogic.resolveTitleSizeFp() * segment.fontSizeScale)))
+            .fontWeight(this.readerTitleLayoutControllerLogic.resolveTitleWeight())
+            .fontColor(this.readerTitleLayoutControllerLogic.resolveTitleColor())
             .width('100%')
-            .textAlign(centered ? TextAlign.Center : this.resolveTitleAlign())
-            .lineHeight(Math.max(1, this.resolveTitleSizeFp() * segment.fontSizeScale) *
-              (1 + this.resolveTitleLineSpacingFactor(segment.isSubtitle)))
+            .textAlign(centered ? TextAlign.Center : this.readerTitleLayoutControllerLogic.resolveTitleAlign())
+            .lineHeight(Math.max(1, this.readerTitleLayoutControllerLogic.resolveTitleSizeFp() * segment.fontSizeScale) *
+              (1 + this.readerTitleLayoutControllerLogic.resolveTitleLineSpacingFactor(segment.isSubtitle)))
         }, (segment: ReaderTitleSegment, index: number) =>
           `${this.readerContentRevision}-title-${index}-${segment.text}-${this.titleMode}-${this.titleColor}-${this.titleColorNight}`)
       }
       .width('100%')
       .alignItems(centered ? HorizontalAlign.Center : this.titleMode === 1 ? HorizontalAlign.Center : HorizontalAlign.Start)
-      .padding({ top: this.resolveTitleTopSpacing(), bottom: this.resolveTitleBottomSpacing() })
+      .padding({ top: this.readerTitleLayoutControllerLogic.resolveTitleTopSpacing(), bottom: this.readerTitleLayoutControllerLogic.resolveTitleBottomSpacing() })
     }
   }
 
-  /**
-   * 标题在分页时占多少行。逐段累加每段的行高（首段用 titleLineSpacingExtra，
-   * 副标题段用 titleLineSpacingSub），再加上下间距与段间距。
-   * 上游标题参与排版度量（LegacyReaderPaginationStyleFactory.kt:51-57），这里同口径。
-   */
-  private measureTitleReservedLines(context: UIContext, width: number, lineHeight: number,
-    title: string = this.displayChapterTitle): number {
-    // 标题不渲染（titleMode 为 2 或标题为空）时不占任何行高。
-    if (!this.isReaderTitleVisible() || title.length === 0) { return 0; }
-    const segments = segmentReaderTitle(title, {
-      type: this.titleSegType,
-      distance: this.titleSegDistance,
-      delimiter: this.titleSegFlag,
-      subtitleScale: this.titleSegScaling
-    });
-    const baseSize = this.resolveTitleSizeFp();
-    let total = 0;
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index] as ReaderTitleSegment;
-      const segmentSize = Math.max(1, baseSize * segment.fontSizeScale);
-      const segmentWidth = appContainer().readerFont.measureTextWidth(
-        context, segment.text, this.readerTitleFontFamily, segmentSize, this.resolveTitleWeight()) +
-        this.getReaderTextLetterSpacingWidth(segment.text, segmentSize);
-      const baseHeight = appContainer().readerFont.measureLineHeight(
-        context, this.readerTitleFontFamily, segmentSize);
-      const spacedHeight = baseHeight * (1 + this.resolveTitleLineSpacingFactor(segment.isSubtitle));
-      const lines = Math.max(1, Math.ceil(segmentWidth / Math.max(1, width)));
-      total += lines * spacedHeight;
-    }
-    return Math.ceil((total + this.titleTopSpacing + this.titleBottomSpacing) / lineHeight);
-  }
-
-
-  /**
-   * 排版本题块用的章标题。
-   *
-   * 章节缓存（`BookRepository.cachedChapterTitles`，同步可读）是唯一来源：
-   * 邻章预排时当前章标题还没切过去，真页重排时 `displayChapterTitle` 又滞后于
-   * `applyTitle`，只有章节缓存两处都能立刻拿到**同一个**字符串。标题块参与排版流
-   * （会占行、会决定首页断页），两边只要差一个字，排出来的页数和页内断点就不同，
-   * 页表整表替换时必然错位。显示层的替换规则效果留在页眉，不进排版。
-   */
-  private resolvePaginationTitle(chapterIndex: number): string {
-    const titles = appContainer().book.cachedChapterTitles(this.book);
-    const cached = titles[chapterIndex];
-    if (cached !== undefined && cached.length > 0) { return cached; }
-    return this.displayChapterTitle;
-  }
-
-  /**
-   * 构造章标题块，交给分页器排进块流。
-   *
-   * 上游标题是带 `isTitle` 标记的普通文本块，与正文共用同一个 `y` 游标和同一条换页判定
-   * （`ReaderPaginator.kt:1112-1116`），所以标题会跟着正文一起翻页、一起滚动。
-   * 本地旧实现把标题留在画布外当 ArkUI 组件，滚动模式下标题不跟着滚，就成了 KI-REL2。
-   *
-   * 三个开关的口径照抄上游唯一生产赋值处 `LegacyReaderChapterPaginator.kt:291`、`:321-326`：
-   * - `titlePageBreakAfter = singleImage && content.textList.isNotEmpty()`
-   *   —— 只有单图模式且本章有正文，标题才独占一页；空正文的单图章不插纯标题页。
-   * - `titlePageCenterVertical = content.textList.isEmpty() || singleImage`
-   *   —— 空正文或单图模式时首页整页垂直居中。
-   * - `titleAlignment = CENTER` 当 `titleMode == 1 || isVolume || 空正文 || singleImage`。
-   *
-   * @param contentLength 本章正文的字符数（用于判断「有没有正文」）
-   * @param singleImage 当前是否单图模式（`activeImageStyle === 'SINGLE'`）
-   */
-  private buildReaderTitleBlock(context: UIContext, width: number, lineHeight: number,
-    contentLength: number, singleImage: boolean, title: string = this.displayChapterTitle): LocalReaderTitleBlock | undefined {
-    if (this.titleMode === 2 || title.length === 0) { return undefined; }
-    const segments = this.resolveTitleSegments(title);
-    if (segments.length === 0) { return undefined; }
-    const baseSize = this.resolveTitleSizeFp();
-    const hasBody = contentLength > 0;
-    const isVolume = this.isCurrentChapterVolume();
-    const titleSegments: LocalReaderTitleSegment[] = [];
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index] as ReaderTitleSegment;
-      const segmentSize = Math.max(1, baseSize * segment.fontSizeScale);
-      const baseHeight = appContainer().readerFont.measureLineHeight(context, this.readerTitleFontFamily, segmentSize);
-      const segmentLineHeight = Math.max(1, baseHeight * (1 + this.resolveTitleLineSpacingFactor(segment.isSubtitle)));
-      // 段间距：上游 `processBlock` 里「下一段还是标题 → titleSegmentSpacingPx × titleSpacingScale」，
-      // 这里下一段是副标题就用副标题段距，否则用正文段距的同等口径。
-      const nextSegment = index + 1 < segments.length ? segments[index + 1] as ReaderTitleSegment : undefined;
-      const spacingAfter = nextSegment === undefined ? 0
-        : Math.max(1, baseSize * (nextSegment.fontSizeScale)) * this.resolveTitleLineSpacingFactor(nextSegment.isSubtitle);
-      titleSegments.push({
-        text: segment.text,
-        fontSizeScale: segment.fontSizeScale,
-        lineHeightVp: segmentLineHeight,
-        spacingAfter: spacingAfter,
-        // 标题改走正文同一个断行引擎（#1016）后，引擎要按段拿字体族/字号/字重/字间距，
-        // 否则断出来的行宽与画出来的行宽对不上（断行说放得下、绘制却超出去）。
-        fontFamilies: [this.readerTitleFontFamily],
-        fontSizeFp: segmentSize,
-        fontWeight: this.resolveTitleWeight(),
-        letterSpacingVp: this.getReaderLetterSpacingVp(segmentSize)
-      });
-    }
-    return {
-      segments: titleSegments,
-      topSpacing: this.resolveTitleTopSpacing(),
-      bottomSpacing: this.resolveTitleBottomSpacing(),
-      centered: this.titleMode === 1 || isVolume || !hasBody || singleImage,
-      pageBreakAfter: singleImage && hasBody,
-      centerVertical: !hasBody || singleImage,
-      measureWidth: (text: string, fontSizeScale: number): number => {
-        const size = Math.max(1, baseSize * fontSizeScale);
-        return appContainer().readerFont.measureTextWidth(context, text, this.readerTitleFontFamily, size,
-          this.resolveTitleWeight()) + this.getReaderTextLetterSpacingWidth(text, size);
-      },
-      vpScalePx: context.vp2px(1),
-      fpScalePx: context.fp2px(1)
-    };
-  }
 
   /** 当前章是不是分卷标题行（上游 `chapter.isVolume`）。 */
-  private isCurrentChapterVolume(): boolean {
+  isCurrentChapterVolume(): boolean {
     const rows = appContainer().book.cachedChapters(this.book);
     const chapterIndex = this.getChapterIndex();
     const row = rows[chapterIndex];
