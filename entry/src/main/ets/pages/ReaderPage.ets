@@ -165,6 +165,7 @@ import { ReaderReadAloudCapsuleController, ReaderReadAloudCapsuleHost } from '..
 import { ReaderSelectionActionController, ReaderSelectionActionHost } from '../reader/core/selection/ReaderSelectionActionController.ets';
 import { ReaderQuickMarkController, ReaderQuickMarkHost } from '../reader/core/mark/ReaderQuickMarkController.ets';
 import { ReaderInfoController, ReaderInfoHost } from '../reader/core/info/ReaderInfoController.ets';
+import { ReaderAutoPageController, ReaderAutoPageHost } from '../reader/core/page/ReaderAutoPageController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1139,10 +1140,8 @@ export struct ReaderPage {
   @State audioDownloadProgress: ReadAloudAudioProgress = EMPTY_AUDIO_DOWNLOAD_PROGRESS;
   @State currentBottomActionPage: number = 0;
   @Prop autoReadSpeedSeconds: number = 10;
-  private autoPageTimer: number = -1;
   /** 自动翻页的逐帧揭示高度（vp），0 表示没有在揭示。 */
   private autoPageRevealVp: number = 0;
-  private autoPageTurnAnimator: AnimatorResult | undefined = undefined;
   private titleGeneration: number = 0;
   /** 状态栏图标色的请求序号：连续改色时只认最后一次，避免异步返回乱序。 */
   /** 窗口亮度请求序号，用途同上。 */
@@ -1961,6 +1960,30 @@ export struct ReaderPage {
   readerInfoBatteryPercent(): number { return this.readerInfoControllerLogic.readerInfoBatteryPercent(); }
   readerInfoGraphicKeepsText(type: number): boolean { return this.readerInfoControllerLogic.readerInfoGraphicKeepsText(type); }
 
+  /**
+   * 自动翻页（定时器/速度/开关）
+   * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderAutoPageController.ets`。
+   */
+  private readerAutoPageControllerLogic: ReaderAutoPageController = new ReaderAutoPageController(this);
+
+  setAutoPageActive(next: boolean): void { this.autoPageActive = next; }
+  getAutoPageSecondsRemaining(): number { return this.autoPageSecondsRemaining; }
+  setAutoPageSecondsRemaining(next: number): void { this.autoPageSecondsRemaining = next; }
+  getAutoPageSettingsVisible(): boolean { return this.autoPageSettingsVisible; }
+  setAutoPageSettingsVisible(next: boolean): void { this.autoPageSettingsVisible = next; }
+  getAutoPageWaitingForChapter(): boolean { return this.autoPageWaitingForChapter; }
+  setAutoPageWaitingForChapter(next: boolean): void { this.autoPageWaitingForChapter = next; }
+  getAutoReadSpeedSeconds(): number { return this.autoReadSpeedSeconds; }
+  getOnAutoReadSpeedChange(): (seconds: number) => void { return this.onAutoReadSpeedChange; }
+  setOnAutoReadSpeedChange(next: (seconds: number) => void): void { this.onAutoReadSpeedChange = next; }
+  getReaderCanvasRenderControllerLogic(): ReaderCanvasRenderController { return this.readerCanvasRenderControllerLogic; }
+  setReaderCanvasRenderControllerLogic(next: ReaderCanvasRenderController): void { this.readerCanvasRenderControllerLogic = next; }
+  getScrollMotionActive(): boolean { return this.scrollMotionActive; }
+  setScrollMotionActive(next: boolean): void { this.scrollMotionActive = next; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  toggleAutoPage(): void { return this.readerAutoPageControllerLogic.toggleAutoPage(); }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -2078,7 +2101,7 @@ export struct ReaderPage {
     // 排版环境**不清**：朗读退到后台后换章仍要用同一套参数重排，
     // 上游 `ReadBook` 是进程单例，环境一直留着（`ReadBook.kt:143-163`）。
     ReaderPaginationSnapshotStore.clear();
-    this.stopAutoPageTimer();
+    this.readerAutoPageControllerLogic.stopAutoPageTimer();
     if (this.capsuleCollapseTimer >= 0) {
       clearTimeout(this.capsuleCollapseTimer);
       this.capsuleCollapseTimer = -1;
@@ -2112,9 +2135,9 @@ export struct ReaderPage {
     // 自动翻页在菜单打开期间挂起（上游 autoPagePaused），关掉菜单再从整页重新计时
     if (this.autoPageActive) {
       if (this.controlsVisible) {
-        this.cancelAutoPageTurn();
+        this.readerAutoPageControllerLogic.cancelAutoPageTurn();
       } else {
-        this.startAutoPageTurn();
+        this.readerAutoPageControllerLogic.startAutoPageTurn();
       }
     }
   }
@@ -2378,149 +2401,6 @@ export struct ReaderPage {
   }
 
   /** 顶栏的渐变模糊背景层。`background(CustomBuilder)` 与 backgroundColor 并存时本层在上。 */
-  /** 底栏的渐变模糊背景层。方向取反：上淡下浓。 */
-  private stopAutoPageTimer(): void {
-    if (this.autoPageTimer >= 0) {
-      clearTimeout(this.autoPageTimer);
-      this.autoPageTimer = -1;
-    }
-    this.cancelAutoPageTurn();
-  }
-
-  private cancelAutoPageTurn(): void {
-    // 电子书主题的 DISCRETE 档是一次性定时器（上游 `delay(autoPageRemainingMillis)`），
-    // 与逐帧动画是两条路径，取消时两条都要断，否则关了自动翻页还会在到点时翻一页。
-    if (this.autoPageTimer >= 0) {
-      clearTimeout(this.autoPageTimer);
-      this.autoPageTimer = -1;
-    }
-    if (this.autoPageTurnAnimator !== undefined) {
-      this.autoPageTurnAnimator.cancel();
-      this.autoPageTurnAnimator = undefined;
-    }
-    if (this.autoPageRevealVp !== 0) {
-      this.autoPageRevealVp = 0;
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    }
-  }
-
-  /**
-   * 自动翻页的一个整页周期：逐帧推进，而不是整页跳。
-   *
-   * 上游 `ReaderCanvasSurface.kt:890-920`：分页模式每帧 `autoRevealPx += viewport / 时长 * 帧间隔`，
-   * 满一屏就翻页并把 `autoRevealPx` 归零；滚动模式则把同样的速度摊到 `scrollOffset` 上。
-   * 本地用 `createAnimator` 逐帧回调代替 `withFrameNanos` 循环。
-   */
-  private startAutoPageTurn(): void {
-    this.cancelAutoPageTurn();
-    if (!this.autoPageActive || this.controlsVisible || this.autoPageSettingsVisible ||
-      this.autoPageWaitingForChapter) {
-      return;
-    }
-    // 上游 `if (scrollMotionActive) return@LaunchedEffect`：滚动动画期间不自动翻屏
-    if (this.scrollMotionActive) {
-      return;
-    }
-    const context = this.getUIContext();
-    const duration = Math.max(1, Math.round(this.autoReadSpeedSeconds * 1000));
-    const scrollMode = this.usesCanvasScroll();
-    const viewportPx = context.vp2px(Math.max(1, this.viewportHeight));
-    // 电子书主题走 DISCRETE 档：上游 `ReaderAutoPagePolicy.visualMode(isEInkMode)` 为
-    // DISCRETE 时**不揭示**，只等满一个整页时长后直接翻页（旧 `AutoPager` 电子墨水分支：
-    // `pause()` 只 removeCallbacks，`resume()` 重新 postDelayed，整段重新计时）。
-    // 逐帧动画在墨水屏上会留下残影，所以这条路径必须与 PROGRESSIVE 分开。
-    // 上游 `ReaderAutoPagePolicy.visualMode(isEInkMode)` **只看电子墨水主题**，与
-    // transitionMode 无关：墨水屏 + 连续滚动同样是 DISCRETE 档（不逐帧揭示，等满
-    // 一个整页时长直接推进一屏）。本地原来多判了 `&& !scrollMode`，墨水屏下开滚动
-    // 会掉回 PROGRESSIVE 逐帧平滑滚动——那正是墨水屏最忌讳的残影路径。
-    if (this.readerThemeIsEInk()) {
-      this.autoPageRevealVp = 0;
-      this.autoPageTimer = setTimeout(() => {
-        this.autoPageTimer = -1;
-        if (!this.autoPageActive) {
-          return;
-        }
-        if (!this.canTurnToNext()) {
-          this.autoPageActive = false;
-          this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-          return;
-        }
-        const position = chapterPosition(this.localReaderPages, this.currentPageIndex);
-        if (position !== undefined && position.pageIndex + 1 < position.pageCount) {
-          this.turnReaderPage(1);
-        } else {
-          this.autoPageWaitingForChapter = true;
-          this.onTurnChapterBoundary(1);
-        }
-        this.startAutoPageTurn();
-      }, duration);
-      return;
-    }
-    let appliedPx = 0;
-    const animator = context.createAnimator({
-      duration, easing: 'linear', delay: 0, fill: 'forwards', direction: 'normal', iterations: 1, begin: 0, end: 1
-    });
-    animator.onFrame = (progress: number) => {
-      const clamped = Math.max(0, Math.min(1, progress));
-      if (scrollMode) {
-        // 滚动模式没有「下一页」，整段时间匀速推进一屏（上游 SCROLL 分支同口径）
-        const target = viewportPx * clamped;
-        this.applyReaderScrollDelta(target - appliedPx);
-        appliedPx = target;
-        return;
-      }
-      this.autoPageRevealVp = context.px2vp(viewportPx * clamped);
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    };
-    animator.onFinish = () => {
-      this.autoPageTurnAnimator = undefined;
-      if (!scrollMode && this.autoPageRevealVp !== 0) {
-        this.autoPageRevealVp = 0;
-      }
-      if (!this.autoPageActive) {
-        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-        return;
-      }
-      if (!this.canTurnToNext()) {
-        // 上游在分页模式翻到头就停；滚动模式不自动关（由用户停）
-        if (!scrollMode) {
-          this.autoPageActive = false;
-          this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-          return;
-        }
-        this.startAutoPageTurn();
-        return;
-      }
-      const position = chapterPosition(this.localReaderPages, this.currentPageIndex);
-      if (position !== undefined && position.pageIndex + 1 < position.pageCount) {
-        this.turnReaderPage(1);
-      } else {
-        this.autoPageWaitingForChapter = true;
-        this.onTurnChapterBoundary(1);
-      }
-      this.startAutoPageTurn();
-    };
-    this.autoPageTurnAnimator = animator;
-    animator.play();
-  }
-
-  toggleAutoPage(): void {
-    if (this.autoPageActive) {
-      this.autoPageSettingsVisible = true;
-      return;
-    }
-    this.autoPageActive = true;
-    this.autoPageSecondsRemaining = this.autoReadSpeedSeconds;
-    this.stopAutoPageTimer();
-    this.startAutoPageTurn();
-  }
-
-  private setAutoPageSpeed(seconds: number): void {
-    const value = Math.max(1, Math.min(120, Math.round(seconds)));
-    this.autoPageSecondsRemaining = value;
-    this.onAutoReadSpeedChange(value);
-  }
-
   onBookmarkTargetChanged(): void {
     if (this.bookmarkTargetPosition < 0) { return; }
     this.resolveStartPosition();
@@ -2886,7 +2766,7 @@ export struct ReaderPage {
   }
 
   /** 当前主题是不是「电子书」那一档（上游 appTheme == "4"，ThemePalette.ets:212 index 4）。 */
-  private readerThemeIsEInk(): boolean {
+  readerThemeIsEInk(): boolean {
     return this.themePaletteIndex === 4;
   }
 
@@ -4541,7 +4421,7 @@ export struct ReaderPage {
    * 上游 `applyScrollResult`：跨页时若邻页还没排好（新窗口为 null），
    * 这次越界偏移是相对邻页坐标系的，直接写会把当前页画到页外，所以钳回边界。
    */
-  private applyReaderScrollDelta(deltaPx: number): boolean {
+  applyReaderScrollDelta(deltaPx: number): boolean {
     const pages = this.localReaderPages;
     if (pages.length === 0) {
       return false;
@@ -4695,7 +4575,7 @@ export struct ReaderPage {
   }
 
   /** 当前页还能不能往后翻（上游 `canTurnNext`：窗口有下一页或还有下一章）。 */
-  private canTurnToNext(): boolean {
+  canTurnToNext(): boolean {
     return canTurnNext(this.localReaderPages, this.currentPageIndex,
       this.getChapterIndex() + 1 < this.getChapterCount());
   }
@@ -4910,7 +4790,7 @@ export struct ReaderPage {
    */
   private enterScrollMotion(): void {
     this.scrollMotionActive = true;
-    this.cancelAutoPageTurn();
+    this.readerAutoPageControllerLogic.cancelAutoPageTurn();
   }
 
   /**
@@ -4919,7 +4799,7 @@ export struct ReaderPage {
   private leaveScrollMotion(): void {
     this.scrollMotionActive = false;
     if (this.autoPageActive) {
-      this.startAutoPageTurn();
+      this.readerAutoPageControllerLogic.startAutoPageTurn();
     }
   }
 
@@ -4942,7 +4822,7 @@ export struct ReaderPage {
     this.notifyManualNavigation();
   }
 
-  private turnReaderPage(delta: number): void {
+  turnReaderPage(delta: number): void {
     if (this.pageTurnAnimating) { return; }    if (this.usesReaderCanvas() && this.localReaderPages.length === 0) { return; }
     if (this.usesCanvasScroll()) {
       this.turnReaderScrollPage(delta);
@@ -9413,7 +9293,7 @@ export struct ReaderPage {
         // 面板视图搬进 ReaderAutoPageSettingsSheet；计时器与落库仍留在页面。
         ReaderAutoPageSettingsSheet({
           speedSeconds: this.autoReadSpeedSeconds,
-          onSpeedChange: (seconds: number): void => { this.setAutoPageSpeed(seconds); },
+          onSpeedChange: (seconds: number): void => { this.readerAutoPageControllerLogic.setAutoPageSpeed(seconds); },
           onOpenCatalog: (): void => {
             this.autoPageSettingsVisible = false;
             this.onOpenCatalog();
@@ -9425,7 +9305,7 @@ export struct ReaderPage {
           onStop: (): void => {
             this.autoPageActive = false;
             this.autoPageSettingsVisible = false;
-            this.stopAutoPageTimer();
+            this.readerAutoPageControllerLogic.stopAutoPageTimer();
           },
           onDismiss: (): void => { this.autoPageSettingsVisible = false; }
         })
