@@ -157,6 +157,7 @@ import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
 import { ReaderWindowController } from '../reader/core/window/ReaderWindowController';
 import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/menu/ReaderMenuStyleController.ets';
+import { ReaderCanvasRenderController, ReaderCanvasRenderHost } from '../reader/core/canvas/ReaderCanvasRenderController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1148,10 +1149,7 @@ export struct ReaderPage {
   private horizontalDragLastDeltaVp: number = 0;
   private curlPrevious: boolean = false;
   // 高亮样式区间的构造缓存（翻页动画每帧都会重建 request，不缓存会每帧新建上千对象）
-  private canvasHighlights: ReaderCanvasStyleRange[] = [];
-  private canvasHighlightSignature: string = '';
   // 批 11：EPUB 行内样式 sidecar 缓存：key 为 bookId，避免每次重绘都读盘。
-  private epubStyleCache: Map<string, Record<string, EpubInlineStyleRange[]> | null> = new Map();
   // 翻页动画期的临时页索引：COVER 期间旧页仍是 currentPageIndex，新页已经作为 next 参与绘制，
   // 动画收尾才把索引换过去 —— 这样任何一帧都不会出现「两页都没画」。
   private turnTargetPageIndex: number = -1;
@@ -1561,7 +1559,7 @@ export struct ReaderPage {
   // 接口实现成员必须是公开的，所以包一层转发，逻辑仍留在原处。
   readerChapterIndex(): number { return this.getChapterIndex(); }
   showAiToast(message: string): void { this.aiToast(message); }
-  repaintReaderCanvas(): void { this.paintReaderCanvas(); }
+  repaintReaderCanvas(): void { this.readerCanvasRenderControllerLogic.paintReaderCanvas(); }
   reloadContentProcesses(): Promise<void> { return this.refreshContentProcesses(); }
   currentSelectionText(): string { return this.selectedText(); }
 
@@ -1613,7 +1611,7 @@ export struct ReaderPage {
    * 阅读器菜单配色与玻璃质感（填充/边框/模糊/渐变）
    * 批12 判据③ 拆分的产物，见 `reader/core/menu/ReaderMenuStyleController.ets`。
    */
-  private readerMenuStyleControllerLogic: ReaderMenuStyleController = new ReaderMenuStyleController(this);
+  readerMenuStyleControllerLogic: ReaderMenuStyleController = new ReaderMenuStyleController(this);
 
   getMenuSliderDragging(): boolean { return this.menuSliderDragging; }
   getPaperColor(): string { return this.paperColor; }
@@ -1647,6 +1645,101 @@ export struct ReaderPage {
   getThemeColorSecondaryContainer(): string { return this.themeColorSecondaryContainer; }
   getThemeColorSurfaceElevated(): string { return this.themeColorSurfaceElevated; }
   getTitleBarIconStyle(): number { return this.titleBarIconStyle; }
+
+  /**
+   * 阅读器画布渲染（请求构建/装饰/标记/高亮/绘制）
+   * 批12 判据③ 拆分的产物，见 `reader/core/canvas/ReaderCanvasRenderController.ets`。
+   */
+  private readerCanvasRenderControllerLogic: ReaderCanvasRenderController = new ReaderCanvasRenderController(this);
+
+  getBook(): Book { return this.book; }
+  getCanvasSelectionEnd(): number { return this.canvasSelectionEnd; }
+  getCanvasSelectionMenuVisible(): boolean { return this.canvasSelectionMenuVisible; }
+  getCanvasSelectionStart(): number { return this.canvasSelectionStart; }
+  getCastOptions(): LocalReaderCastOptions { return this.castOptions; }
+  getCurrentPageIndex(): number { return this.currentPageIndex; }
+  getFontSize(): number { return this.fontSize; }
+  getInfoSettings(): ReaderInfoSettings { return this.infoSettings; }
+  getLocalReaderPages(): LocalReaderPage[] { return this.localReaderPages; }
+  getLocalSemanticContent(): string { return this.localSemanticContent; }
+  getMarkings(): ReaderMarking[] { return this.markings; }
+  getPaddingSettings(): ReaderPaddingSettings { return this.paddingSettings; }
+  getQuickMarkVisible(): boolean { return this.quickMarkVisible; }
+  getReadAloudSpan(): ReadAloudSpan { return this.readAloudSpan; }
+  getReaderBackgroundImage(): string { return this.readerBackgroundImage; }
+  getReaderBodyFontFamily(): string { return this.readerBodyFontFamily; }
+  getReaderBottomJustifyGap(): number { return this.readerBottomJustifyGap; }
+  getReaderContentRevision(): number { return this.readerContentRevision; }
+  getReaderContentWidth(): number { return this.readerContentWidth; }
+  getReaderHighlightRanges(): ReaderHighlightRange[] { return this.readerHighlightRanges; }
+  getReaderTitleFontFamily(): string { return this.readerTitleFontFamily; }
+  getScrollOffset(): number { return this.scrollOffset; }
+  getSearchNavIndex(): number { return this.searchNavIndex; }
+  getSearchNavItems(): ReaderSearchNavItem[] { return this.searchNavItems; }
+  getShadowDx(): number { return this.shadowDx; }
+  getShadowDy(): number { return this.shadowDy; }
+  getShadowRadius(): number { return this.shadowRadius; }
+  getTextAccentColor(): string { return this.textAccentColor; }
+  getTextItalic(): boolean { return this.textItalic; }
+  getTextShadow(): boolean { return this.textShadow; }
+  getTextShadowColor(): string { return this.textShadowColor; }
+  getTextShadowColorN(): string { return this.textShadowColorN; }
+  getThemeColorOnSurfaceVariant(): string { return this.themeColorOnSurfaceVariant; }
+  getThemeColorTextPrimary(): string { return this.themeColorTextPrimary; }
+  getUnderline(): boolean { return this.underline; }
+  getUnderlineExtend(): boolean { return this.underlineExtend; }
+  getUseUnderline(): boolean { return this.useUnderline; }
+  getViewportHeight(): number { return this.viewportHeight; }
+  getAutoPageRevealVp(): number { return this.autoPageRevealVp; }
+  setAutoPageRevealVp(next: number): void { this.autoPageRevealVp = next; }
+  getCanvasHandleEndAlpha(): number { return this.canvasHandleEndAlpha; }
+  setCanvasHandleEndAlpha(next: number): void { this.canvasHandleEndAlpha = next; }
+  getCanvasHandleEndTopY(): number { return this.canvasHandleEndTopY; }
+  setCanvasHandleEndTopY(next: number): void { this.canvasHandleEndTopY = next; }
+  getCanvasHandleEndX(): number { return this.canvasHandleEndX; }
+  setCanvasHandleEndX(next: number): void { this.canvasHandleEndX = next; }
+  getCanvasHandleEndY(): number { return this.canvasHandleEndY; }
+  setCanvasHandleEndY(next: number): void { this.canvasHandleEndY = next; }
+  getCanvasHandleStartAlpha(): number { return this.canvasHandleStartAlpha; }
+  setCanvasHandleStartAlpha(next: number): void { this.canvasHandleStartAlpha = next; }
+  getCanvasHandleStartTopY(): number { return this.canvasHandleStartTopY; }
+  setCanvasHandleStartTopY(next: number): void { this.canvasHandleStartTopY = next; }
+  getCanvasHandleStartX(): number { return this.canvasHandleStartX; }
+  setCanvasHandleStartX(next: number): void { this.canvasHandleStartX = next; }
+  getCanvasHandleStartY(): number { return this.canvasHandleStartY; }
+  setCanvasHandleStartY(next: number): void { this.canvasHandleStartY = next; }
+  getCurlCornerY(): number { return this.curlCornerY; }
+  setCurlCornerY(next: number): void { this.curlCornerY = next; }
+  getCurlPrevious(): boolean { return this.curlPrevious; }
+  setCurlPrevious(next: boolean): void { this.curlPrevious = next; }
+  getCurlRevealProgress(): number { return this.curlRevealProgress; }
+  setCurlRevealProgress(next: number): void { this.curlRevealProgress = next; }
+  getCurlTouchX(): number { return this.curlTouchX; }
+  setCurlTouchX(next: number): void { this.curlTouchX = next; }
+  getCurlTouchY(): number { return this.curlTouchY; }
+  setCurlTouchY(next: number): void { this.curlTouchY = next; }
+  getLocalSemanticDocument(): LocalSemanticDocument { return this.localSemanticDocument; }
+  setLocalSemanticDocument(next: LocalSemanticDocument): void { this.localSemanticDocument = next; }
+  getReaderBottomJustifyLineHeight(): number { return this.readerBottomJustifyLineHeight; }
+  setReaderBottomJustifyLineHeight(next: number): void { this.readerBottomJustifyLineHeight = next; }
+  getReaderBottomJustifyPageHeight(): number { return this.readerBottomJustifyPageHeight; }
+  setReaderBottomJustifyPageHeight(next: number): void { this.readerBottomJustifyPageHeight = next; }
+  getReaderBottomJustifyTitleLines(): number { return this.readerBottomJustifyTitleLines; }
+  setReaderBottomJustifyTitleLines(next: number): void { this.readerBottomJustifyTitleLines = next; }
+  getReaderCanvasBodyHeightVp(): number { return this.readerCanvasBodyHeightVp; }
+  setReaderCanvasBodyHeightVp(next: number): void { this.readerCanvasBodyHeightVp = next; }
+  getReaderCanvasContext(): DrawingRenderingContext { return this.readerCanvasContext; }
+  setReaderCanvasContext(next: DrawingRenderingContext): void { this.readerCanvasContext = next; }
+  getReaderCanvasReady(): boolean { return this.readerCanvasReady; }
+  setReaderCanvasReady(next: boolean): void { this.readerCanvasReady = next; }
+  getReaderCanvasRenderer(): ReaderCanvasRenderer { return this.readerCanvasRenderer; }
+  setReaderCanvasRenderer(next: ReaderCanvasRenderer): void { this.readerCanvasRenderer = next; }
+  getTurnMode(): ReaderTransitionMode { return this.turnMode; }
+  setTurnMode(next: ReaderTransitionMode): void { this.turnMode = next; }
+  getTurnTargetPageIndex(): number { return this.turnTargetPageIndex; }
+  setTurnTargetPageIndex(next: number): void { this.turnTargetPageIndex = next; }
+  getTurnTransition(): ReaderPageTransition { return this.turnTransition; }
+  setTurnTransition(next: ReaderPageTransition): void { this.turnTransition = next; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -2003,7 +2096,7 @@ export struct ReaderPage {
       this.controlsVisible = true;
     }
     this.readerBottomBarHeightVp = 0;
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /**
@@ -2104,7 +2197,7 @@ export struct ReaderPage {
     }
     if (this.autoPageRevealVp !== 0) {
       this.autoPageRevealVp = 0;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     }
   }
 
@@ -2146,7 +2239,7 @@ export struct ReaderPage {
         }
         if (!this.canTurnToNext()) {
           this.autoPageActive = false;
-          this.paintReaderCanvas();
+          this.readerCanvasRenderControllerLogic.paintReaderCanvas();
           return;
         }
         const position = chapterPosition(this.localReaderPages, this.currentPageIndex);
@@ -2174,7 +2267,7 @@ export struct ReaderPage {
         return;
       }
       this.autoPageRevealVp = context.px2vp(viewportPx * clamped);
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     animator.onFinish = () => {
       this.autoPageTurnAnimator = undefined;
@@ -2182,14 +2275,14 @@ export struct ReaderPage {
         this.autoPageRevealVp = 0;
       }
       if (!this.autoPageActive) {
-        this.paintReaderCanvas();
+        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
         return;
       }
       if (!this.canTurnToNext()) {
         // 上游在分页模式翻到头就停；滚动模式不自动关（由用户停）
         if (!scrollMode) {
           this.autoPageActive = false;
-          this.paintReaderCanvas();
+          this.readerCanvasRenderControllerLogic.paintReaderCanvas();
           return;
         }
         this.startAutoPageTurn();
@@ -2473,7 +2566,7 @@ export struct ReaderPage {
     this.readerTitleFontFamily = appContainer().readerFont.resolveFamily(context, this.titleFontPath, this.systemTypefaces);
   }
 
-  private readerInfoFontFamily(isHeader: boolean): string {
+  readerInfoFontFamily(isHeader: boolean): string {
     const context = this.getUIContext().getHostContext();
     const path = isHeader ? this.infoSettings.headerFont : this.infoSettings.footerFont;
     if (context === undefined) { return appContainer().readerFont.systemTypefaceFamily(this.systemTypefaces); }
@@ -2481,7 +2574,7 @@ export struct ReaderPage {
   }
 
   // 高亮规则自带的字体（上游 fontPath → family）：空路径返回空数组表示沿用正文
-  private highlightRuleFontFamilies(path: string | null | undefined): string[] {
+  highlightRuleFontFamilies(path: string | null | undefined): string[] {
     if (path === undefined || path === null || path.length === 0) { return []; }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return []; }
@@ -2547,7 +2640,7 @@ export struct ReaderPage {
     }
     this.setCanvasSelectionMenuVisible(false);
     this.animateCanvasSelectionMenu(false);
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   onPageAnimationChanged(): void {
@@ -2572,7 +2665,7 @@ export struct ReaderPage {
    *  判据按 `Book.type` 的 image 位（上游 `BookExtensions.kt:60-61 isImage = isType(image)`），
    *  不用单值 `bookType` —— 图片书若同时带 local 位（64|256 = 320）时单值视图仍能读出 image，
    *  但用位判与上游一致，也避免以后加其它位时再出同类漏判。 */
-  private effectiveImageStyle(): string {
+  effectiveImageStyle(): string {
     return bookHasType(this.book.type ?? 0, BOOK_TYPE_IMAGE) && this.activeImageStyle === 'DEFAULT'
       ? 'SINGLE' : this.activeImageStyle;
   }
@@ -3053,7 +3146,7 @@ export struct ReaderPage {
     if (rebased >= 0 && rebased !== this.currentPageIndex) { this.currentPageIndex = rebased; }
     this.deliveredAdjacentChapters.add(adjacentChapter);
     this.readerCanvasRenderer.clearParagraphs();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     console.info(`[ReaderBench] adjacentPaginated chapter=${adjacentChapter} ` +
       `pages=${pages.length} ms=${Date.now() - startedAt} title=[${adjacentTitle}]`);
   }
@@ -3205,7 +3298,7 @@ export struct ReaderPage {
     ReaderPaginationSnapshotStore.register(entry);
   }
 
-  private rebuildReaderPages(forceProgressCommit: boolean = false,
+  rebuildReaderPages(forceProgressCommit: boolean = false,
     onlyImageSizesChanged: boolean = false): void {
     const startedAt = Date.now();
     // P3-E：在线书 isLocal=false，但同样要走画布排版；这里只看视口是否就绪，
@@ -3265,7 +3358,7 @@ export struct ReaderPage {
         this.readerContentRevision++;
       }
       this.readerHighlightRanges = nextRanges;
-      this.readerSizeOffsets = this.buildReaderSizeOffsets();
+      this.readerSizeOffsets = this.readerCanvasRenderControllerLogic.buildReaderSizeOffsets();
       this.localSemanticDocument = document;
     }
     // 图片尺寸是异步量的，开书那一两秒里通常还没到齐。
@@ -3467,7 +3560,7 @@ export struct ReaderPage {
       // 下一页可接，因为 localReaderPages 只装本章）。
       const landingPage = this.localReaderPages[this.currentPageIndex];
       if (landingPage !== undefined) {
-        const landingRequest = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+        const landingRequest = this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms());
         const landingExtent = this.readerCanvasRenderer.pageScrollExtent(
           landingPage, this.currentPageIndex, landingRequest);
         // pageScrollExtent 按 layout.vpScale 算的是 px，余量存的是 vp；
@@ -3491,7 +3584,7 @@ export struct ReaderPage {
     // 注释原文「翻页前先把 LRU 解好，绘制期直读必然命中，新页就不会出现『有字无气泡』的那一两帧」。
     this.readerCanvasRenderer.clearParagraphs();
     this.prefetchReaderCanvasWindow();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     // 页层批次 4：本章页表已就位，看看邻章页齐不齐；缺哪侧就向宿主开口要一章。
     // 放在 paintReaderCanvas 之后：预读是纯副作用，不能挡住本帧的重绘。
     this.prefetchAdjacentChapters();
@@ -3572,11 +3665,11 @@ export struct ReaderPage {
         // 滚动模式：每 4 页刷一次，前 4 页逐页刷（首屏要尽快看见字）。
         if (streamed.length <= 4 || streamed.length - paintedCount >= 4) {
           paintedCount = streamed.length;
-          this.paintReaderCanvas();
+          this.readerCanvasRenderControllerLogic.paintReaderCanvas();
         }
         return;
       }
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     void LocalReaderPaginator.paginateStreaming(
       document, width, pageHeight, lineHeight, paragraphSpacing,
@@ -3637,7 +3730,7 @@ export struct ReaderPage {
    * 上游按列各算一份：每列有自己的行数与剩余高度，把整页行数混在一起摊分会让
    * 短的那一列被推下去。返回数组长度 = 列数；不需要对齐时返回全 0。
    */
-  private calculateReaderBottomJustifyGaps(pageHeight: number, lineHeight: number,
+  calculateReaderBottomJustifyGaps(pageHeight: number, lineHeight: number,
     titleReservedLines: number): number[] {
     const columns = Math.max(1, this.resolveReaderColumnCount());
     const zeros: number[] = [];
@@ -4081,7 +4174,7 @@ export struct ReaderPage {
     if (this.localReaderPages.length === 0) {
       return undefined;
     }
-    const request = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+    const request = this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms());
     const position = this.readerCanvasRenderer.visibleBodyTextPosition(request);
     if (position === undefined) {
       return undefined;
@@ -4345,7 +4438,7 @@ export struct ReaderPage {
       return;
     }
     const context = this.getUIContext();
-    const request = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+    const request = this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms());
     const viewportExtentPx = context.vp2px(Math.max(1, this.viewportHeight));
     const contentTopPx = this.readerScrollContentTopPx(request);
     const contentBottomPx = contentTopPx + viewportExtentPx;
@@ -4415,7 +4508,7 @@ export struct ReaderPage {
       return false;
     }
     const context = this.getUIContext();
-    const request = this.buildReaderCanvasRequest(new ReaderTransitionTransforms());
+    const request = this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms());
     // B-06：滚动视口取正文区高，与页 extent 同源。
     //
     // 上游 `ReaderCanvasSurface.kt:1899-1900` 的 `scrollViewportExtentPx()` 是
@@ -4468,7 +4561,7 @@ export struct ReaderPage {
       this.scrollOffset = context.px2vp(Math.min(0, viewportExtentPx - currentExtentPx));
       this.pendingChapterScrollVp = rawOffsetVp + currentExtentVp;
       this.chapterBoundaryContinuation = true;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       // 后面还有下一章才需要换章；全书末页就只是滚到头。
       return this.getChapterIndex() + 1 < this.getChapterCount();
     }
@@ -4500,7 +4593,7 @@ export struct ReaderPage {
       this.scrollOffset = 0;
       this.pendingChapterScrollVp = rawOffsetVp - previousExtentVp;
       this.chapterBoundaryContinuation = true;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       return this.getChapterIndex() > 0;
     }
     if (result.crossing === ReaderScrollCrossing.NEXT) {
@@ -4515,7 +4608,7 @@ export struct ReaderPage {
         this.scrollOffset = context.px2vp(Math.min(0, viewportExtentPx - currentExtentPx));
         this.pendingChapterScrollVp = rawOffsetVp + currentExtentVp;
         this.chapterBoundaryContinuation = true;
-        this.paintReaderCanvas();
+        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
         return this.getChapterIndex() + 1 < this.getChapterCount();
       }
       // 推进到下一页：下标 +1 即视觉上的下一页（页表按 (chapterIndex, pageIndex) 升序）。
@@ -4523,7 +4616,7 @@ export struct ReaderPage {
       this.resetCanvasSelectionState();
       // 位移照常落到新页上（`result.offsetPx` 是相对新页顶边的残差）。
       this.scrollOffset = context.px2vp(result.offsetPx);
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       this.notifyManualNavigation();
       // 滚进邻章的页：位置已经落在邻章正文上，但宿主 `book.chapterIndex` /
       // `content` 还停在旧章。这里只标记「这次换章是滚动驱动的」，让重建时
@@ -4542,7 +4635,7 @@ export struct ReaderPage {
       this.currentPageIndex = this.currentPageIndex - 1;
       this.resetCanvasSelectionState();
       this.scrollOffset = context.px2vp(result.offsetPx);
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       const landed = chapterPosition(pages, this.currentPageIndex);
       if (landed !== undefined && landed.chapterIndex !== this.getChapterIndex()) {
         this.scrollDrivenHandoffChapter = landed.chapterIndex;
@@ -4552,7 +4645,7 @@ export struct ReaderPage {
       return false;
     }
     this.scrollOffset = context.px2vp(result.offsetPx);
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     // 普通滚动（没跨页）不需要换章；hitBoundary 已在上面两个独立分支处理。
     return false;
   }
@@ -4621,7 +4714,7 @@ export struct ReaderPage {
       this.curlTouchX = ReaderCurlTouchPolicy.dragX(isPrevious, fingerX, pageExtentPx);
       this.curlTouchY = ReaderCurlTouchPolicy.dragY(isPrevious, fingerY, fingerY, pageHeightPx);
     }
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /**
@@ -4671,7 +4764,7 @@ export struct ReaderPage {
       if (decision.commit) {
         this.commitDraggedPageTurn(isPrevious);
       } else {
-        this.paintReaderCanvas();
+        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       }
       return;
     }
@@ -4691,7 +4784,7 @@ export struct ReaderPage {
     });
     animator.onFrame = (progress: number) => {
       this.turnTransition.offsetPx = currentOffsetPx + (targetOffsetPx - currentOffsetPx) * progress;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     animator.onFinish = () => {
       this.turnAnimator = undefined;
@@ -4701,7 +4794,7 @@ export struct ReaderPage {
       if (decision.commit) {
         this.commitDraggedPageTurn(isPrevious);
       } else {
-        this.paintReaderCanvas();
+        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       }
     };
     this.turnAnimator = animator;
@@ -4797,7 +4890,7 @@ export struct ReaderPage {
     const localNext = position === undefined ? -1 : position.pageIndex + (isPrevious ? -1 : 1);
     if (position === undefined || localNext < 0 || localNext >= position.pageCount) {
       this.resetCanvasSelectionState();
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       this.showChapterBoundaryMessage(isPrevious ? -1 : 1);
       this.onTurnChapterBoundary(isPrevious ? -1 : 1);
       return;
@@ -4806,7 +4899,7 @@ export struct ReaderPage {
     this.currentPageIndex = nextPageIndex;
     this.resetCanvasSelectionState();
     this.reportReaderPageProgress();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     this.notifyManualNavigation();
   }
 
@@ -4832,7 +4925,7 @@ export struct ReaderPage {
       this.currentPageIndex = nextPageIndex;
       this.reportReaderPageProgress();
       // 无动画翻页也要重绘：currentPageIndex 是 @State 但没有 @Watch，画布不会自己刷新。
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       this.notifyManualNavigation();
       return;
     }
@@ -4894,7 +4987,7 @@ export struct ReaderPage {
       } else {
         this.turnTransition.offsetPx = targetOffsetPx * progress;
       }
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     animator.onFinish = () => {
       this.currentPageIndex = this.turnTargetPageIndex;
@@ -4906,7 +4999,7 @@ export struct ReaderPage {
       // 上游 ReaderSelectionLifecyclePolicy：程序化翻页要清选区，否则旧页的选区会画到新页上
       this.resetCanvasSelectionState();
       this.reportReaderPageProgress();
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     this.turnAnimator = animator;
     animator.play();
@@ -4963,7 +5056,7 @@ export struct ReaderPage {
     const context = this.getUIContext();
     const xpx = context.vp2px(x);
     const ypx = this.canvasContentY(this.canvasViewportY(context, y));
-    const position = this.readerCanvasRenderer.positionAt(xpx, ypx, this.buildReaderCanvasStyle());
+    const position = this.readerCanvasRenderer.positionAt(xpx, ypx, this.readerCanvasRenderControllerLogic.buildReaderCanvasStyle());
     if (position < 0) {
       return false;
     }
@@ -5053,7 +5146,7 @@ export struct ReaderPage {
       }
       this.setCanvasSelectionMenuVisible(false);
       this.animateCanvasSelectionMenu(false);
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       return;
     }
     // 点划线文字优先于分区动作：命中了就打开那条笔记（上游 markingId 分支排在最前）。
@@ -5213,7 +5306,7 @@ export struct ReaderPage {
     return Math.min(realCount, unlock);
   }
 
-  private getChapterIndex(): number {
+  getChapterIndex(): number {
     const chapterCount = this.getChapterCount();
     if (this.book.chapterIndex !== undefined) {
       return Math.max(0, Math.min(chapterCount - 1, this.book.chapterIndex));
@@ -5543,7 +5636,7 @@ export struct ReaderPage {
 
   /** 结果集换了（比如跳到了另一个结果），浮层要跟着重画。 */
   private onSearchNavIndexChanged(): void {
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /** 菜单浮层区的浮动图标行只在位置 2/3 出现。 */
@@ -6405,20 +6498,20 @@ export struct ReaderPage {
 
   // 上游 ReaderColumnMode.kt 的 columnCount()：'1' 恒双页（滚动模式也生效），
   // '2' 只在横屏且非滚动时双页，'3' 放宽到平板，其余单页。
-  private resolveReaderColumnCount(): number {
+  resolveReaderColumnCount(): number {
     return readerColumnCount(this.doubleHorizontalPage, this.readerContentWidth, this.viewportHeight,
       this.effectivePageAnim() === 3);
   }
 
   // 单列的横向步长（含左右内边距），对齐上游 ReaderPaginator.kt:86 的 columnStridePx。
-  private getColumnStrideWidth(): number {
+  getColumnStrideWidth(): number {
     const columns = this.resolveReaderColumnCount();
     return Math.max(1, this.readerContentWidth / columns);
   }
 
   // 列内文字可用宽度：步长减去左右内边距，对齐上游 ReaderPaginator.kt:87 的 contentWidthPx。
   // 双页时每列各自带左右内边距，所以这里必须按列宽算，不能按整页宽算。
-  private getBodyContentWidth(): number {
+  getBodyContentWidth(): number {
     return Math.max(1, this.getColumnStrideWidth() - this.paddingSettings.paddingLeft - this.paddingSettings.paddingRight -
       this.readerCutoutLeftInset() - this.readerCutoutRightInset());
   }
@@ -6429,7 +6522,7 @@ export struct ReaderPage {
    * 上游顶部只在状态栏占位消失时避让（占位本身已盖住刘海），本地由外层 Stack 的 paddingTop 承担状态栏，
    * 所以这里只处理左右与底部。
    */
-  private readerCutoutLeftInset(): number {
+  readerCutoutLeftInset(): number {
     return this.paddingDisplayCutouts ? this.readerDisplayCutoutLeft : 0;
   }
 
@@ -6454,7 +6547,7 @@ export struct ReaderPage {
     return indexes;
   }
 
-  private getBodyContentHeight(headerReserve: number, footerReserve: number): number {
+  getBodyContentHeight(headerReserve: number, footerReserve: number): number {
     // 状态栏占位与页眉预留是两笔独立的扣减，见 readerStatusBarReserve() 的注释：
     // 上游 paddingTopPx = paddingTop + contentPaddingTop + headerExtentPx（LegacyReaderChapterPaginator.kt:267）。
     return Math.max(1, this.viewportHeight - this.paddingSettings.paddingTop -
@@ -6470,7 +6563,7 @@ export struct ReaderPage {
    * 用户看到开书时正文跳一下。真实占位 = 内容行 18 + 分隔线 1（可选）+ padding 上下各 2。
    * 上游 `ReaderCanvasSurface.kt:3035` 的页脚也是这个构成（18 + divider + padding）。
    */
-  private getReaderInfoReserve(isHeader: boolean): number {
+  getReaderInfoReserve(isHeader: boolean): number {
     const top = isHeader ? this.paddingSettings.headerPaddingTop : this.paddingSettings.footerPaddingTop;
     const bottom = isHeader ? this.paddingSettings.headerPaddingBottom : this.paddingSettings.footerPaddingBottom;
     const showLine = isHeader ? this.infoSettings.showHeaderLine : this.infoSettings.showFooterLine;
@@ -6492,7 +6585,7 @@ export struct ReaderPage {
    * 它由 getWindowAvoidArea 采样、不是逐帧跟随可见性——菜单开关不会改这个值，
    * 所以本轮不会引入「开关菜单整章重排」。
    */
-  private readerStatusBarReserve(): number {
+  readerStatusBarReserve(): number {
     // 上游 statusPlaceholderGone = hideStatusBar || inMultiWindow。
     // 本地没有多窗口形态（docs/PROJECT.md 范围之外），只判 hideStatusBar。
     if (this.hideStatusBar) { return 0; }
@@ -6509,7 +6602,7 @@ export struct ReaderPage {
     return this.letterSpacing * fontSize;
   }
 
-  private getReaderLetterSpacingVp(fontSize: number): number {
+  getReaderLetterSpacingVp(fontSize: number): number {
     const context = this.getUIContext();
     return context.px2vp(context.fp2px(this.getReaderLetterSpacingFp(fontSize)));
   }
@@ -6662,7 +6755,7 @@ export struct ReaderPage {
    * 样式换算复用标记仓储的 `encodeStyle`/`decodeStyle` 一对（同一份 TextProcessStyle 口径），
    * 不另写一套 effect → 线型的映射。
    */
-  private resolveSelectionPreviewStyle(): ReaderCanvasSelectionPreviewStyle {
+  resolveSelectionPreviewStyle(): ReaderCanvasSelectionPreviewStyle {
     const style = new ReaderCanvasSelectionPreviewStyle();
     if (!this.quickMarkVisible || this.canvasSelectionStart < 0 ||
       this.canvasSelectionEnd <= this.canvasSelectionStart) {
@@ -6787,7 +6880,7 @@ export struct ReaderPage {
     this.clearCanvasSelection();
   }
 
-  private getReaderFontWeight(): number {
+  getReaderFontWeight(): number {
     if (this.textBold === 0) { return 400; }
     if (this.textBold === 1) { return 900; }
     if (this.textBold === 2) { return 300; }
@@ -6798,7 +6891,7 @@ export struct ReaderPage {
    * 标题字号（fp），对齐上游 ReadBookConfig.kt:669-676：
    * 相对模式 = 正文字号 + titleSize，绝对模式 = titleSize，两者都至少 1。
    */
-  private resolveTitleSizeFp(): number {
+  resolveTitleSizeFp(): number {
     const resolved = this.titleSizeRelative ? this.fontSize + this.titleSize : this.titleSize;
     return Math.max(1, resolved);
   }
@@ -6807,7 +6900,7 @@ export struct ReaderPage {
    * 标题字重，对齐上游 LegacyReaderPaginationStyleFactory.kt:113-119 的 resolveWeight：
    * 1 → 900、2 → 300、100..900 原值、其余（含默认 500）→ 400。
    */
-  private resolveTitleWeight(): number {
+  resolveTitleWeight(): number {
     if (this.titleBold === 1) { return 900; }
     if (this.titleBold === 2) { return 300; }
     if (this.titleBold >= 100 && this.titleBold <= 900) { return this.titleBold; }
@@ -6815,13 +6908,13 @@ export struct ReaderPage {
   }
 
   /** 标题颜色：配置为空串表示未设置，回落正文色（上游 resolvedTitleColor 取 0 时同理）。 */
-  private resolveTitleColor(): string {
+  resolveTitleColor(): string {
     const configured = this.readerNightMode ? this.titleColorNight : this.titleColor;
     return configured.length > 0 ? configured : this.getReadingTextColor();
   }
 
   /** 标题对齐：0 居左、1 居中、2 隐藏（隐藏时不渲染，这里只处理前两种）。 */
-  private resolveTitleAlign(): TextAlign {
+  resolveTitleAlign(): TextAlign {
     return this.titleMode === 1 ? TextAlign.Center : TextAlign.Start;
   }
 
@@ -7013,17 +7106,17 @@ export struct ReaderPage {
     return row !== undefined && row.isVolume === true;
   }
 
-  private getReaderUnderlineColor(): string {
+  getReaderUnderlineColor(): string {
     return this.readerNightMode ? this.underlineColorNight : this.underlineColor;
   }
 
   // 上游 offsetPx = (underlinePadding - 10).dpToPx()：默认 10 时偏移为 0，配大则线下移、配小则上移。
-  private resolveUnderlineOffsetVp(): number {
+  resolveUnderlineOffsetVp(): number {
     return this.underlinePadding - 10;
   }
 
   // 上游 strokeWidth = widthPx.coerceAtLeast(1f)（ReaderPageDecorationDrawCache.kt）。
-  private resolveUnderlineWidthVp(): number {
+  resolveUnderlineWidthVp(): number {
     return Math.max(1, this.underlineHeight);
   }
 
@@ -7050,7 +7143,7 @@ export struct ReaderPage {
     };
   }
 
-  private resolveUnderlineDashArray(): number[] {
+  resolveUnderlineDashArray(): number[] {
     if (!this.dottedLine) { return []; }
     return [Math.max(0.1, this.dottedBase), Math.max(0.1, this.dottedRatio)];
   }
@@ -7262,7 +7355,7 @@ export struct ReaderPage {
               .onClick(() => {
                 this.setCanvasSelectionMenuVisible(false);
                 this.animateCanvasSelectionMenu(false);
-                this.paintReaderCanvas();
+                this.readerCanvasRenderControllerLogic.paintReaderCanvas();
                 this.onOpenSettings();
               })
             }
@@ -7652,7 +7745,7 @@ export struct ReaderPage {
     // 只藏菜单、保留选区色块，与 ArkUI 点完菜单仍保持选中的行为一致。
     this.setCanvasSelectionMenuVisible(false);
     this.animateCanvasSelectionMenu(false);
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     if (id === 'menu_copy') { this.copyCurrentSelection(); return; }
     if (id === 'menu_bookmark') { this.bookmarkCurrentSelection(); return; }
     if (id === 'menu_mark') { this.openQuickMarkPanel(); return; }
@@ -7800,7 +7893,7 @@ export struct ReaderPage {
     }
     this.bgmSceneOrdinal = ordinal;
     this.bgmSceneVisible = true;
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     return true;
   }
 
@@ -7859,7 +7952,7 @@ export struct ReaderPage {
     this.bgmSceneVisible = false;
     this.bgmSceneTableVisible = false;
     await this.loadReaderCastOptions();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /** 上游 `DeleteBgmScene` / 场景面板的「清除这段配乐」。 */
@@ -7877,7 +7970,7 @@ export struct ReaderPage {
     this.bgmSceneVisible = false;
     this.bgmSceneTableVisible = false;
     await this.loadReaderCastOptions();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /** 上游 `ReadBookController.kt:2060 menu_dict -> TextActionDict(selectedText)`。 */
@@ -8094,7 +8187,7 @@ export struct ReaderPage {
     this.readerHighlightRules = rules;
     this.readerHighlightRanges = ReaderHighlightRuleEngine.findBodyRanges(
       this.localSemanticContent, rules, this.currentConfigName);
-    this.readerSizeOffsets = this.buildReaderSizeOffsets();
+    this.readerSizeOffsets = this.readerCanvasRenderControllerLogic.buildReaderSizeOffsets();
     // 滚动模式的内容 ForEach 以 readerContentRevision 为 key，规则变化必须递增才会重建 Span。
     this.readerContentRevision++;
     this.rebuildReaderPages();
@@ -8111,7 +8204,7 @@ export struct ReaderPage {
     this.readerHighlightRules = saved;
     this.readerHighlightRanges = ReaderHighlightRuleEngine.findBodyRanges(
       this.localSemanticContent, saved, this.currentConfigName);
-    this.readerSizeOffsets = this.buildReaderSizeOffsets();
+    this.readerSizeOffsets = this.readerCanvasRenderControllerLogic.buildReaderSizeOffsets();
     this.readerContentRevision++;
     this.rebuildReaderPages();
     return saved;
@@ -8130,7 +8223,7 @@ export struct ReaderPage {
    * 改造前滚动模式退回 ArkUI `Scroll` 把整章铺开，一是有两套排版（KI-EXP2 的残留形态），
    * 二是拿不到行几何，KI-C3 的下划线四项与选区都只得分页模式才有。
    */
-  private usesCanvasScroll(): boolean {
+  usesCanvasScroll(): boolean {
     // P3-E：在线书同样走连续滚动画布。
     return this.effectivePageAnim() === 3;
   }
@@ -8401,7 +8494,7 @@ export struct ReaderPage {
     this.readerProgress = chapterProgress;
     this.lastReportedProgress = chapterProgress;
     this.syncProgressIndexFromPosition();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /**
@@ -8421,7 +8514,7 @@ export struct ReaderPage {
     this.currentPageIndex = target;
     this.scrollOffset = 0;
     this.resetCanvasSelectionState();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     this.reportReaderPageProgress();
     this.notifyManualNavigation();
   }
@@ -8811,7 +8904,7 @@ export struct ReaderPage {
   // -------------------------------------------------------------------------
 
   /** 当前视口下能拿到画布尺寸时才算就绪；尺寸为 0 时上游也是直接不画。 */
-  private canPaintReaderCanvas(): boolean {
+  canPaintReaderCanvas(): boolean {
     return this.readerContentWidth > 0 && this.viewportHeight > 0 && this.localReaderPages.length > 0;
   }
 
@@ -8832,7 +8925,7 @@ export struct ReaderPage {
     if (target < 0 || target >= this.getChapterCount()) { return; }
     const text = this.usesCanvasScroll() ? '继续滑动以加载下一章…' : Strings.get('data_loading');
     this.boundaryMessage = text;
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     // 兜底：换章失败（读盘报错、目标章缺失）时不能把提示页永远留在屏幕上
     if (this.boundaryMessageTimer >= 0) {
       clearTimeout(this.boundaryMessageTimer);
@@ -8841,7 +8934,7 @@ export struct ReaderPage {
       this.boundaryMessageTimer = -1;
       if (this.boundaryMessage.length > 0) {
         this.boundaryMessage = '';
-        this.paintReaderCanvas();
+        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       }
     }, 5000);
   }
@@ -8853,397 +8946,11 @@ export struct ReaderPage {
     }
     if (this.boundaryMessage.length > 0) {
       this.boundaryMessage = '';
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     }
-  }
-
-  private buildReaderCanvasRequest(transforms: ReaderTransitionTransforms): ReaderCanvasDrawRequest {
-    const request = new ReaderCanvasDrawRequest();
-    request.window = ReaderCanvasWindow.of(this.localReaderPages, this.currentPageIndex);
-    request.transforms = transforms;
-    // 覆盖转场：移动页尾部外侧 36dp 的渐变阴影（上游 ReaderCanvasSurface.kt:1663-1687）。
-    // 位移为 0 时不画——那正是「两页重合」的那一帧。
-    if (this.turnMode === ReaderTransitionMode.COVER) {
-      const pageWidthPx = this.getUIContext().vp2px(Math.max(1, this.readerContentWidth));
-      const offsetPx = transforms.currentOnTop
-        ? transforms.current.translationX
-        : transforms.previous.translationX + pageWidthPx;
-      if (offsetPx !== 0) {
-        request.coverShadowEdgePx = transforms.currentOnTop
-          ? pageWidthPx + offsetPx
-          : offsetPx;
-      }
-    }
-    // 自动翻页：分页模式下把「下一页揭开多少」带给画布，滚动模式不画（上游 else 分支）
-    if (this.autoPageRevealVp > 0 && !this.usesCanvasScroll()) {
-      request.autoRevealPx = this.getUIContext().vp2px(this.autoPageRevealVp);
-      request.autoPageIndicatorArgb = readerCanvasArgb(this.readerMenuStyleControllerLogic.readerMenuAccentTint(), 0xFF2E7CF6);
-    }
-    request.layout = this.buildReaderCanvasLayout();
-    request.style = this.buildReaderCanvasStyle();
-    request.titleStyle = this.buildReaderCanvasTitleStyle();
-    request.markings = this.buildReaderCanvasMarkings();
-    request.highlights = this.buildReaderCanvasHighlights();
-    request.emphasisUnderlineRanges = this.buildReaderEmphasisUnderlineRanges();
-    // 链接、朗读段、搜索命中统一取强调色（上游 `ReaderPage.kt:260` 的
-    // `resolvedColorArgb(accentColorArgb)`）。
-    request.accentColorArgb = readerCanvasArgb(this.textAccentColor, 0xFFFF4D55);
-    request.pageBackgroundArgb = this.readerCanvasPageBackgroundArgb();
-    // 角色演出胶囊（b 表 B-38~B-43）：文字色取主题的 onSurface / onSurfaceVariant
-    // （上游 ReaderCanvasSurface.kt:1916-1917），样式按当前深浅模式解析。
-    request.castColorArgb = readerCanvasArgb(this.themeColorTextPrimary, 0xFF1B1C22);
-    request.castVariantArgb = readerCanvasArgb(this.themeColorOnSurfaceVariant, 0xFFC5C7C6);
-    request.roleCapsuleStyle = CastCapsuleStyleStore.current(CAST_STYLE_ROLE, this.readerNightMode);
-    request.placeholderCapsuleStyle =
-      CastCapsuleStyleStore.current(CAST_STYLE_PLACEHOLDER, this.readerNightMode);
-    request.bgmCapsuleStyle = CastCapsuleStyleStore.current(CAST_STYLE_BGM, this.readerNightMode);
-    // 纸面底色始终不透明：折页时每页要先铺自己的纸，否则两页文字互相透出
-    request.pageSurfaceArgb = readerCanvasArgb(this.paperColor, 0xFFFFFFFF);
-    // 有自定义背景图时不铺纸面，否则背景图被纸色盖住
-    request.pageSurfaceOpaque = this.readerBackgroundImage.length === 0;
-    // 仿真折页：触点逐帧写入，绘制期只读；只有 SIMULATION 才走折页分支
-    request.curlActive = this.turnMode === ReaderTransitionMode.SIMULATION;
-    request.curlTouchX = this.curlTouchX;
-    request.curlTouchY = this.curlTouchY;
-    request.curlCornerY = this.curlCornerY;
-    request.curlRevealProgress = this.curlRevealProgress;
-    request.curlPrevious = this.curlPrevious;
-    // 连续滚动：四页按 extent 堆叠、整栈按 scrollOffset 平移（上游 ScrollPageStack）。
-    // 章末页要留一章末余白（上游 CHAPTER_END_PADDING_DP = 20dp），否则残页后面
-    // 直接贴上一句「下一章」，与旧 View 的 `height = durY + 20dp` 不一致。
-    request.scrollActive = this.usesCanvasScroll();
-    request.scrollOffsetPx = this.getUIContext().vp2px(this.scrollOffset);
-    request.scrollEndPaddingPx = this.getUIContext().vp2px(20);
-    // 单图样式的正文页在滚动栈里恒占一屏（上游 `isFullViewportPage`，ReaderPaginator.kt:1142）。
-    request.singleImageStyle = this.effectiveImageStyle() === 'SINGLE';
-    // 页层批次 4：章末 20dp padding 只加给「当前章末页」在窗口表里的下标。
-    // 单章页表时 length-1 就是章末；跨章窗口下 length-1 是下一章末页，
-    // 直接沿用会把 padding 加错页、让本章滚动 extent 与进度条分母不一致。
-    const scrollCurrent = this.localReaderPages[this.currentPageIndex];
-    const scrollChapter = scrollCurrent?.chapterIndex ?? this.getChapterIndex();
-    // 第三参取一个必然超出章内页数的值，`locateChapterPage` 内部会钳到该章末页。
-    // 用 MAX_SAFE_INTEGER 而不是 `length`，免得依赖「表长必然大于本章页数」这个隐含前提。
-    request.scrollLastPageIndex = locateChapterPage(
-      this.localReaderPages, scrollChapter, Number.MAX_SAFE_INTEGER);
-    // 选区：渲染坐标直接来自长按/拖把手，画布按元素切分后用 getRectsForRange 出高亮条带。
-    request.selectionStart = this.canvasSelectionStart;
-    request.selectionEnd = this.canvasSelectionEnd;
-    // 选区样式预览：面板打开 + 有选区即预览中（上游 inlineMode），
-    // 命中元素会剔掉原有底色与下划线，改按待选样式预演。
-    const previewStyle = this.resolveSelectionPreviewStyle();
-    request.selectionPreviewStyle = previewStyle;
-    request.selectionPreviewing = this.quickMarkVisible && this.canvasSelectionStart >= 0 &&
-      this.canvasSelectionEnd > this.canvasSelectionStart;
-    const context = this.getUIContext();
-    // 上游 SelectionHandleRadius = 7.dp、SelectionHandleStrokeWidth = 2.dp
-    request.handleRadiusPx = context.vp2px(7);
-    request.handleStrokeWidthPx = context.vp2px(2);
-    // 上游 handleColor = selectionColor.copy(alpha = 1f)：竖线与圆柄同一支灰色，
-    // 不再是「白圆 + 纸色描边」——纸色描边在深色纸上等于没有边，圆柄会糊成一团。
-    request.handleFillArgb = request.selectionColorArgb | 0xFF000000;
-    request.handleStrokeArgb = request.selectionColorArgb | 0xFF000000;
-    request.handleStartAlpha = this.canvasHandleStartAlpha;
-    request.handleEndAlpha = this.canvasHandleEndAlpha;
-    // 页眉页脚都搬进画布：两行装饰的取数与纵向尺寸各自喂给渲染层，
-    // 取数口径仍走 ReaderInfoSlot 那套，页眉页脚共用一处，改一处两边都坏。
-    request.headerDecoration = this.buildReaderHeaderDecoration(request);
-    request.footerDecoration = this.buildReaderFooterDecoration(request);
-    return request;
-  }
-
-  /**
-   * 把页脚槽位从 ArkUI 组件翻译成画布可画的纯数据。
-   *
-   * 取数口径与 ReaderInfoSlot 完全一致（type / value / 图形型 / 重复留空），
-   * 只把「画什么组件」换成「字符串 + 图形型编号」；纵向各项都用 vp2px 换算，
-   * 逐项对齐 getReaderInfoReserve(false) 的预留，分页与绘制才不会各算一套。
-   */
-  private buildReaderFooterDecoration(request: ReaderCanvasDrawRequest): ReaderCanvasDecorationRow {
-    const row = new ReaderCanvasDecorationRow();
-    row.visible = this.isReaderFooterVisible();
-    if (!row.visible) {
-      return row;
-    }
-    const context = this.getUIContext();
-    // 页脚贴在正文区**底边之下**：正文区从 originYpx 开始、高 bodyHeightPx，
-    // 所以底边 = originYpx + bodyHeightPx。原来直接用 bodyHeightPx 当坐标，
-    // 少加了 originYpx，页脚会画进正文区里（状态栏占位加上后误差更大）。
-    row.originYpx = request.layout.originYpx + request.layout.bodyHeightPx;
-    row.lineHeightPx = context.vp2px(18);
-    row.fontSizePx = context.vp2px(this.getReaderInfoFontSize(false));
-    row.fontFamilies = [this.readerInfoFontFamily(false)];
-    row.colorArgb = readerCanvasArgb(this.getReaderInfoColor(false), 0xFF000000);
-    const twoColumns = this.resolveReaderColumnCount() > 1;
-    row.paddingLeftPx = context.vp2px(this.paddingSettings.footerPaddingLeft +
-      (twoColumns ? this.paddingSettings.paddingLeft : 0));
-    row.paddingRightPx = context.vp2px(this.paddingSettings.footerPaddingRight +
-      (twoColumns ? this.paddingSettings.paddingRight : 0));
-    row.paddingTopPx = context.vp2px(2 + this.paddingSettings.footerPaddingTop);
-    row.paddingBottomPx = context.vp2px(2 + this.paddingSettings.footerPaddingBottom);
-    if (this.infoSettings.showFooterLine) {
-      row.dividerColorArgb = readerCanvasArgb(this.getReaderInfoDividerColor(), -1);
-      row.dividerThicknessPx = context.vp2px(1);
-    }
-    for (let position = 0; position < 3; position++) {
-      const type = this.getReaderInfoType(false, position);
-      const duplicated = this.isReaderInfoDuplicated(false, position);
-      const graphic = this.isReaderInfoGraphic(type) && !duplicated;
-      const value = this.getReaderInfoValue(type, this.getReaderInfoTemplate(false, position));
-      const tip = new ReaderCanvasDecorationTip();
-      tip.alignment = position;
-      tip.batteryPercent = this.readerInfoBatteryPercent();
-      if (graphic) {
-        tip.visual = type;
-        tip.text = this.readerInfoGraphicKeepsText(type) ? value : '';
-      } else {
-        tip.visual = 0;
-        tip.text = duplicated ? '' : value;
-      }
-      // 空槽整条丢弃：上游 tips() 也是 text 为空且非图形就不收，避免占位挤压中/右槽。
-      if (tip.visual === 0 && tip.text.length === 0) {
-        continue;
-      }
-      row.tips.push(tip);
-    }
-    return row;
-  }
-
-  /**
-   * 把页眉槽位从 ArkUI 组件翻译成画布可画的纯数据。
-   *
-   * 与页脚版同一套口径，只是取数换成页眉那一侧：页眉让开状态栏（originYpx 取
-   * readerStatusBarReserve，见下方 6318 起的说明），正文由 layout.originYpx 让出
-   * headerReserve。各项都用 vp2px 换算，逐项对齐
-   * getReaderInfoReserve(true) 的预留，分页与绘制才不会各算一套。
-   */
-  private buildReaderHeaderDecoration(request: ReaderCanvasDrawRequest): ReaderCanvasDecorationRow {
-    const row = new ReaderCanvasDecorationRow();
-    row.visible = this.isReaderHeaderVisible();
-    if (!row.visible) {
-      return row;
-    }
-    const context = this.getUIContext();
-    // 页眉不是贴画布顶，而是贴在状态栏让位区之下——上游页眉装饰行的
-    // paddingTopPx 里含 contentPaddingTopPx（LegacyReaderPageDecorationFactory.kt:185），
-    // 所以状态栏那一条是空的，页眉从它下面开始。
-    row.originYpx = context.vp2px(this.readerStatusBarReserve());
-    row.lineHeightPx = context.vp2px(18);
-    row.fontSizePx = context.vp2px(this.getReaderInfoFontSize(true));
-    row.fontFamilies = [this.readerInfoFontFamily(true)];
-    row.colorArgb = readerCanvasArgb(this.getReaderInfoColor(true), 0xFF000000);
-    const twoColumns = this.resolveReaderColumnCount() > 1;
-    row.paddingLeftPx = context.vp2px(this.paddingSettings.headerPaddingLeft +
-      (twoColumns ? this.paddingSettings.paddingLeft : 0));
-    row.paddingRightPx = context.vp2px(this.paddingSettings.headerPaddingRight +
-      (twoColumns ? this.paddingSettings.paddingRight : 0));
-    row.paddingTopPx = context.vp2px(2 + this.paddingSettings.headerPaddingTop);
-    row.paddingBottomPx = context.vp2px(2 + this.paddingSettings.headerPaddingBottom);
-    if (this.infoSettings.showHeaderLine) {
-      row.dividerColorArgb = readerCanvasArgb(this.getReaderInfoDividerColor(), -1);
-      row.dividerThicknessPx = context.vp2px(1);
-    }
-    for (let position = 0; position < 3; position++) {
-      const type = this.getReaderInfoType(true, position);
-      const duplicated = this.isReaderInfoDuplicated(true, position);
-      const graphic = this.isReaderInfoGraphic(type) && !duplicated;
-      const value = this.getReaderInfoValue(type, this.getReaderInfoTemplate(true, position));
-      const tip = new ReaderCanvasDecorationTip();
-      tip.alignment = position;
-      tip.batteryPercent = this.readerInfoBatteryPercent();
-      if (graphic) {
-        tip.visual = type;
-        tip.text = this.readerInfoGraphicKeepsText(type) ? value : '';
-      } else {
-        tip.visual = 0;
-        tip.text = duplicated ? '' : value;
-      }
-      // 空槽整条丢弃：与页脚同口径，避免占位挤压中/右槽。
-      if (tip.visual === 0 && tip.text.length === 0) {
-        continue;
-      }
-      row.tips.push(tip);
-    }
-    return row;
-  }
-
-  private buildReaderCanvasLayout(): ReaderCanvasLayout {
-    const layout = new ReaderCanvasLayout();
-    const context = this.getUIContext();
-    const columnCount = Math.max(1, this.resolveReaderColumnCount());
-    const stride = Math.max(1, this.getColumnStrideWidth());
-    layout.columnCount = columnCount;
-    layout.columnStridePx = context.vp2px(stride);
-    layout.bodyWidthPx = context.vp2px(this.getBodyContentWidth());
-    layout.bodyHeightPx = context.vp2px(this.getBodyContentHeight(
-      this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0,
-      this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0));
-    // 列起点：第一列带左内边距与刘海内缩，第二列再偏移一个 stride。
-    const leftPadding = context.vp2px(this.paddingSettings.paddingLeft + this.readerCutoutLeftInset());
-    layout.originXpx = leftPadding;
-    const headerReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
-    // 正文纵向原点 = 状态栏占位 + 页眉预留。上游页眉装饰行的 paddingTop 就是
-    // headerPaddingTop + contentPaddingTop（LegacyReaderPageDecorationFactory.kt:185），
-    // 正文从装饰行下方开始，所以两笔都要加进来。
-    layout.originYpx = context.vp2px(this.readerStatusBarReserve() + headerReserve);
-    layout.bottomJustifyGapPx = context.vp2px(this.readerBottomJustifyGap);
-    // 双页模式按列各算一份（上游 justifyColumnBottom 逐列摊分）
-    if (columnCount > 1) {
-      const perColumn = this.calculateReaderBottomJustifyGaps(
-        this.readerBottomJustifyPageHeight, this.readerBottomJustifyLineHeight,
-        this.readerBottomJustifyTitleLines);
-      const gapsPx: number[] = [];
-      for (let index = 0; index < perColumn.length; index++) {
-        gapsPx.push(context.vp2px(perColumn[index] ?? 0));
-      }
-      layout.bottomJustifyGapByColumn = gapsPx;
-    }
-    // 分页器的行高/字宽/图片尺寸都是 vp，绘制层要按 px 排，比例从这里带下去
-    layout.vpScale = context.vp2px(1);
-    layout.viewportWidthPx = context.vp2px(Math.max(1, this.readerContentWidth));
-    layout.viewportHeightPx = context.vp2px(Math.max(1, this.viewportHeight));
-    return layout;
-  }
-
-  /**
-   * 章标题的绘制样式。上游标题与正文是两套 paint
-   * （`LegacyReaderPaginationStyleFactory.kt:99-113`），字号、字重、字色都分开配。
-   * 元素实际字号 = 这里的基准字号 × `LocalReaderLineItem.titleFontScale`。
-   */
-  private buildReaderCanvasTitleStyle(): ReaderCanvasTitleStyle {
-    const style = new ReaderCanvasTitleStyle();
-    const context = this.getUIContext();
-    style.colorArgb = readerCanvasArgb(this.resolveTitleColor(), 0xFF000000);
-    style.fontFamilies = [this.readerTitleFontFamily];
-    style.fontSizePx = context.fp2px(this.resolveTitleSizeFp());
-    style.fontWeight = this.resolveTitleWeight();
-    // 上游 titlePaint 不带 letterSpacing；本地标题也按 0 画，保持与分页器测量一致。
-    style.letterSpacingPx = 0;
-    style.align = this.resolveTitleAlign() === TextAlign.Center ? 1 : 0;
-    return style;
-  }
-
-  private buildReaderCanvasStyle(): ReaderCanvasStyle {
-    const style = new ReaderCanvasStyle();
-    const context = this.getUIContext();
-    style.colorArgb = readerCanvasArgb(this.getReadingTextColor(), 0xFF000000);
-    style.fontFamilies = [this.readerBodyFontFamily];
-    // 字号与字距都按设置值：上游 `LegacyReaderPaginationStyleFactory.kt:34` 只做 sp→px，
-    // `:294` 的字距是 `bodyPaint.letterSpacing * bodyPaint.textSize`（同样不带系数）。
-    style.fontSizePx = context.fp2px(this.fontSize);
-    style.fontWeight = this.getReaderFontWeight();
-    style.italic = this.textItalic;
-    style.letterSpacingPx = context.vp2px(this.getReaderLetterSpacingVp(this.fontSize));
-    style.underline = this.underline;
-    style.underlineColorArgb = readerCanvasArgb(this.getReaderUnderlineColor(), 0xFF3E3D3B);
-    style.underlineWidthPx = context.vp2px(this.resolveUnderlineWidthVp());
-    style.underlineOffsetPx = context.vp2px(this.resolveUnderlineOffsetVp());
-    style.underlineExtend = this.underlineExtend;
-    style.dashIntervals = this.resolveUnderlineDashArray().map((value: number) => context.vp2px(value));
-    // 动态着重下划线：上游 LegacyReaderPaginationStyleFactory.kt:78-85 取正文色、
-    // 粗细取 underlineHeight、底部偏移固定 1dp（不是 underlinePadding − 10）。
-    style.emphasisUnderline = this.useUnderline;
-    style.emphasisUnderlineColorArgb = style.colorArgb;
-    style.emphasisUnderlineWidthPx = style.underlineWidthPx;
-    style.emphasisUnderlineBottomOffsetPx = context.vp2px(1);
-    // 文字阴影：上游 LegacyReaderPaginationStyleFactory.kt:38-43 把
-    // textShadow/shadowRadius/shadowDx/shadowDy/textShadowColor 装进 ReaderTextShadow，
-    // 标题样式是 bodyStyle.copy(...) 且不重设 shadow，所以标题同样带阴影。
-    // 颜色日/夜各一份（上游 shadowColor/shadowColorN 默认都是 #3E3D3B）。
-    style.shadow = this.textShadow;
-    style.shadowRadiusPx = context.vp2px(this.shadowRadius);
-    style.shadowDxPx = context.vp2px(this.shadowDx);
-    style.shadowDyPx = context.vp2px(this.shadowDy);
-    style.shadowColorArgb = readerCanvasArgb(
-      this.readerNightMode ? this.textShadowColorN : this.textShadowColor, 0xFF3E3D3B);
-    return style;
   }
 
   /** 高亮/笔记：把本页可见的 marking 转成绘制层要的区间 + 颜色。 */
-  /**
-   * 动态着重下划线的「哪些行要划线」：上游 ReaderCanvasSurface.kt:3000-3002
-   * 只对 `isSearchResult(it) || isReadAloud(it)` 的行画，范围取整行。
-   * 这里返回渲染坐标区间，画布按行判定命中后从行首画到行尾。
-   */
-  private buildReaderEmphasisUnderlineRanges(): ReaderCanvasStyleRange[] {
-    const list: ReaderCanvasStyleRange[] = [];
-    if (this.readAloudSpan.start >= 0 && this.readAloudSpan.end > this.readAloudSpan.start) {
-      const spoken = new ReaderCanvasStyleRange();
-      spoken.start = this.readAloudSpan.start;
-      spoken.end = Math.min(this.readAloudSpan.end, this.localSemanticContent.length);
-      list.push(spoken);
-    }
-    const searchHit = this.searchNavItems[this.searchNavIndex];
-    if (searchHit !== undefined && searchHit.chapterIndex === this.getChapterIndex() &&
-      searchHit.matchLength > 0) {
-      const hit = new ReaderCanvasStyleRange();
-      hit.start = Math.max(0, searchHit.position);
-      hit.end = Math.min(this.localSemanticContent.length, hit.start + searchHit.matchLength);
-      if (hit.end > hit.start) {
-        list.push(hit);
-      }
-    }
-    return list;
-  }
-
-  private buildReaderCanvasMarkings(): ReaderCanvasMarking[] {
-    const list: ReaderCanvasMarking[] = [];
-    const page = this.localReaderPages[this.currentPageIndex];
-    if (page === undefined) {
-      return list;
-    }
-    const chapterIndex = this.getChapterIndex();
-    for (let index = 0; index < this.markings.length; index++) {
-      const marking = this.markings[index];
-      if (!marking.enabled || marking.chapterIndex !== chapterIndex) {
-        continue;
-      }
-      // 批5（:123）：先按锚点文本确认这条标记在这个正文里还能不能对得上（上游 BookContentProcessEngine.kt:25-46）。
-      // 存储里的偏移是创建时的，正文被替换规则或重新分段改过之后可能已经指向别的文字；
-      // 对不上就用 :101-131 的三级退让重定位，仍然对不上就这一条不渲染。渲染期绝不写回存储，也不弹提示。
-      const range = this.resolveMarkingRenderRange(marking);
-      if (range === undefined) {
-        continue;
-      }
-      if (range.start >= page.endPosition || range.end <= page.startPosition) {
-        continue;
-      }
-      const item = new ReaderCanvasMarking();
-      item.start = range.start;
-      item.end = range.end;
-      item.backgroundArgb = readerCanvasMarkingBackgroundArgb(marking);
-      item.decoration = readerCanvasMarkingDecoration(marking);
-      item.decorationArgb = readerCanvasArgb(marking.color, 0xFF000000);
-      list.push(item);
-    }
-    return list;
-  }
-
-  /**
-   * 批5（:123）标记渲染用的区间解析。
-   *
-   * 判定顺序（与上游 BookContentProcessEngine.kt:25-46 一致）：
-   * 1. 当前语义正文里 `[chapterPosition, endPosition)` 取出来的文字等于 `selectedText` → 原偏移直接可用；
-   * 2. 不等 → `locateAnchor` 三级退让重定位，命中就用重定位后的区间；
-   * 3. 都不成 → 返回 undefined，调用方跳过这一条（不渲染，也不改存储）。
-   * `selectedText` 为空的老数据（划线功能最早那批没存锚点文本）无法校验，按原偏移渲染，避免误吞已有标记。
-   */
-  private resolveMarkingRenderRange(marking: ReaderMarking): ReaderMarkingRange | undefined {
-    const content = this.localSemanticContent;
-    const storedStart = Math.max(0, marking.chapterPosition);
-    const storedEnd = Math.max(storedStart, marking.endPosition);
-    if (marking.selectedText.length === 0 || content.length === 0) {
-      return { start: storedStart, end: storedEnd };
-    }
-    if (content.slice(storedStart, storedEnd) === marking.selectedText) {
-      return { start: storedStart, end: storedEnd };
-    }
-    const relocated = BookContentProcessEngine.locateAnchor(content, marking.selectedText, storedStart);
-    if (relocated === undefined) {
-      return undefined;
-    }
-    return { start: relocated.start, end: relocated.end };
-  }
-
   /**
    * 高亮规则命中的正文样式区间（上游 HighlightRule）。
    *
@@ -9256,597 +8963,11 @@ export struct ReaderPage {
    * request，不缓存会每帧重建上千个对象。
    */
   /**
-   * 命中排版对分页的影响（上游 `ReaderChapterBlockMeasurer.kt:376-392` 的测量口径）：
-   * 字体、字重、斜体、颜色、下划线都不改行高，只有字号偏移与行上/下距会。
-   * 这里把每条规则的整段命中位置转成分页器能用的度量表，`paginate` 与
-   * `countPagesIncrementally` 共用，两边的页数才对得上。
-   */
-  private buildReaderSizeOffsets(): LocalReaderSizeOffset[] {
-    const list: LocalReaderSizeOffset[] = [];
-    if (this.readerHighlightRanges.length === 0 && this.castOptions.bubbles.size === 0) {
-      return list;
-    }
-    const uiContext = this.getUIContext();
-    const vpScale = uiContext.vp2px(1);
-    const spScale = uiContext.fp2px(1);
-    for (let index = 0; index < this.readerHighlightRanges.length; index++) {
-      const range = this.readerHighlightRanges[index];
-      if (range === undefined) {
-        continue;
-      }
-      const rule = range.rule;
-      // 上游对 <=0 一律当「没配」，行距不会被负值吃掉。
-      const padTop = Math.max(0, rule.lineSpacingTop ?? 0) * vpScale;
-      const padBottom = Math.max(0, rule.lineSpacingBottom ?? 0) * vpScale;
-      const extraHeight = (rule.fontSizeOffset ?? 0) * spScale;
-      if (padTop === 0 && padBottom === 0 && extraHeight === 0) {
-        continue;
-      }
-      list.push({
-        start: range.start,
-        endExclusive: range.endExclusive,
-        extraHeight: extraHeight,
-        padTop: padTop,
-        padBottom: padBottom
-      });
-    }
-    // 角色气泡的行距与字号偏移也要进这张表：上游把它们当命中样式的一部分参与测量
-    // （`ReaderChapterBlockMeasurer.kt:376-392`），不进的话行高不随气泡变，字会被切。
-    this.forEachCastBubbleQuote((bubble: CastBubbleStyle, from: number, to: number): void => {
-      if (bubble.linePadTopPx === 0 && bubble.linePadBottomPx === 0 &&
-        bubble.fontSizeOffsetPx === 0) {
-        return;
-      }
-      list.push({
-        start: from,
-        endExclusive: to,
-        extraHeight: bubble.fontSizeOffsetPx,
-        padTop: bubble.linePadTopPx,
-        padBottom: bubble.linePadBottomPx
-      });
-    });
-    // 分页器用单调游标扫这张表，必须按起点升序；同起点时长的在前，
-    // 保证短区间不会被长区间整段跳过。
-    list.sort((left: LocalReaderSizeOffset, right: LocalReaderSizeOffset): number => {
-      if (left.start !== right.start) { return left.start - right.start; }
-      return right.endExclusive - left.endExclusive;
-    });
-    return list;
-  }
-
-  /**
-   * 批 11：读取本书的 EPUB 行内样式 sidecar（老书无此文件，返回 null）。
-   * 样式在导入时按章下标落盘到 ${booksDirectory}/${bookId}.styles.json。
-   */
-  private epubInlineStylesForChapter(chapterIndex: number): EpubInlineStyleRange[] {
-    const bookId = this.book.id;
-    if (bookId.length === 0) { return []; }
-    if (!this.epubStyleCache.has(bookId)) {
-      let parsed: Record<string, EpubInlineStyleRange[]> | null = null;
-      try {
-        const context = this.getUIContext().getHostContext();
-        if (context === undefined) { return []; }
-        const stylesPath = `${context.filesDir}/books/${bookId}.styles.json`;
-        if (fileIo.accessSync(stylesPath)) {
-          const text = fileIo.readTextSync(stylesPath);
-          if (text.length > 0) {
-            const raw = JSON.parse(text) as Record<string, EpubInlineStyleRange[]>;
-            parsed = raw;
-          }
-        }
-      } catch (_) {
-        // 格式损坏等异常按无样式处理，老书行为完全不变。
-        parsed = null;
-      }
-      this.epubStyleCache.set(bookId, parsed);
-    }
-    const byChapter = this.epubStyleCache.get(bookId);
-    if (byChapter === null || byChapter === undefined) { return []; }
-    const ranges = byChapter[`${chapterIndex}`];
-    return ranges === undefined ? [] : ranges;
-  }
-
-  /**
    * 批 11：把 sidecar 里的锚点样式转换到画布正文坐标系。
    * 锚点是导入时同一 htmlToText 管线的产物；替换规则/分段/缩进都会让原始数字偏移漂移，
    * 所以用 anchorText 在最终正文里 indexOf 重定位，searchFrom 递增防止重复词互相抢占。
    */
-  /**
-   * `<usehtml>` 富文本块的行内样式区间（上游 `ReaderInlineSourceStyle` → 画布区间）。
-   *
-   * 上游在排版期就把样式合进 `ReaderTextStyle`（`ReaderChapterBlockMeasurer.kt:329`
-   * 的 `baseStyle.merge(item.style)`）；本地分页器只把样式透传到 `LocalReaderLineItem`，
-   * 到画布这一层才折成 `ReaderCanvasStyleRange`，与 EPUB 行内样式走同一条注入通道。
-   *
-   * 字段映射逐条对齐上游 `merge`（`ReaderChapterBlockMeasurer.kt:737-746`）：颜色/底色/
-   * 字重/斜体/字体族是「有值才覆盖」，字号是「倍率相乘」折算成偏移量，下划线/删除线是
-   * 「或」，上下标折成基线位移（`ReaderChapterBlockMeasurer.kt:385-386`）。
-   */
-  private buildInlineStyleRanges(): ReaderCanvasStyleRange[] {
-    const out: ReaderCanvasStyleRange[] = [];
-    const context = this.getUIContext();
-    // 基准字号取设置值（上游无放大系数），行内字号倍率在此基础上相乘。
-    const baseFontSizePx = context.fp2px(this.fontSize);
-    for (let pageIndex = 0; pageIndex < this.localReaderPages.length; pageIndex++) {
-      const page = this.localReaderPages[pageIndex];
-      if (page === undefined) { continue; }
-      for (let lineIndex = 0; lineIndex < page.lines.length; lineIndex++) {
-        const line = page.lines[lineIndex];
-        if (line === undefined) { continue; }
-        for (let itemIndex = 0; itemIndex < line.items.length; itemIndex++) {
-          const item = line.items[itemIndex];
-          if (item === undefined || item.inlineStyle === undefined) { continue; }
-          const style: SemanticInlineStyle = item.inlineStyle;
-          if (item.endPosition <= item.startPosition) { continue; }
-          const range = inlineStyleToCanvasRange(style, item.startPosition, item.endPosition,
-            baseFontSizePx, readerCanvasArgb(this.getReadingTextColor(), 0xFF000000));
-          out.push(range);
-        }
-      }
-    }
-    return out;
-  }
-
-  private buildEpubStyleRanges(chapterIndex: number): ReaderCanvasStyleRange[] {
-    const out: ReaderCanvasStyleRange[] = [];
-    const styles = this.epubInlineStylesForChapter(chapterIndex);
-    if (styles.length === 0) { return out; }
-    let searchFrom = 0;
-    for (const item of styles) {
-      if (item === null || item === undefined || item.anchorText.length === 0) { continue; }
-      const found = this.localSemanticContent.indexOf(item.anchorText, searchFrom);
-      if (found < 0) { continue; }
-      const start = found;
-      const end = Math.min(this.localSemanticContent.length, start + item.anchorText.length);
-      searchFrom = end;
-      const range = new ReaderCanvasStyleRange();
-      range.start = start;
-      range.end = end;
-      range.textColorArgb = item.colorArgb ?? 0;
-      range.fontWeightValue = item.bold === true ? 700 : 0;
-      range.italicOverride = item.italic === true ? 1 : 0;
-      range.decoration = item.underline === true ? 1 : 0;
-      // decorationArgb=0 时画布回退 textColorArgb；无色的下划线就用正文色。
-      range.decorationArgb = 0;
-      out.push(range);
-    }
-    return out;
-  }
-
-  private buildReaderCanvasHighlights(): ReaderCanvasStyleRange[] {
-    const signature = `${this.readerContentRevision}|${this.readerHighlightRanges.length}|` +
-      `${this.markings.length}|${this.getChapterIndex()}|` +
-      `${this.readAloudSpan.revision}|${this.readAloudSpan.start}|${this.readAloudSpan.end}|` +
-      `${this.searchNavIndex}|${this.searchNavItems.length}|` +
-      // 行内样式来自正文标记，正文变了 revision 就会变；这里再补页数，避免样式改动后命中旧缓存。
-      `${this.localReaderPages.length}`;
-    if (this.canvasHighlightSignature === signature) {
-      return this.canvasHighlights;
-    }
-    const list: ReaderCanvasStyleRange[] = [];
-    // `<usehtml>` 行内样式最先入列：它来自正文标记本身，优先级低于 EPUB sidecar 与用户规则。
-    for (const inlineRange of this.buildInlineStyleRanges()) {
-      list.push(inlineRange);
-    }
-    // 批 11：EPUB 行内样式先入列，随后 push 的用户高亮规则按数组顺序覆盖它。
-    // 老书没有 sidecar，这里注入空数组，正文绘制与改动前逐字一致。
-    for (const epubRange of this.buildEpubStyleRanges(this.getChapterIndex())) {
-      list.push(epubRange);
-    }
-    for (let index = 0; index < this.readerHighlightRanges.length; index++) {
-      const range = this.readerHighlightRanges[index];
-      if (range === undefined) {
-        continue;
-      }
-      const rule = range.rule;
-      // 命中排版四值：上游对 <=0 一律当「没配」（LegacyReaderStyleRangeMapper.kt:210-216），
-      // 负值不能变负间距，否则后续字形会往回叠。
-      const uiContext = this.getUIContext();
-      const vpScale = uiContext.vp2px(1);
-      const spScale = uiContext.fp2px(1);
-      const spaceBeforePx = Math.max(0, rule.letterSpacingBefore ?? 0) * vpScale;
-      const spaceAfterPx = Math.max(0, rule.letterSpacingAfter ?? 0) * vpScale;
-      const sizeOffsetPx = Math.round((rule.fontSizeOffset ?? 0) * spScale);
-      // 上游把 400 当「不覆盖」：它是 View 读者的持久化默认值，
-      // 当成显式覆盖会把正文粗体拉回常规（LegacyReaderStyleRangeMapper.kt:352-358）。
-      const weight = rule.fontWeight ?? 400;
-      const overrideWeight = weight === 400 ? 0 : weight;
-      // 上游 italic 非空 Boolean，false 就是显式「不斜体」，两个方向都要覆盖。
-      const overrideItalic = rule.isItalic === true ? 1 : -1;
-      const families = this.highlightRuleFontFamilies(rule.fontPath);
-      const hasBase = (rule.textColor ?? 0) !== 0 || (rule.bgColor ?? 0) !== 0 ||
-        readerCanvasHighlightDecoration(rule.underlineMode) !== 0 || (rule.bgImage ?? '').length > 0 ||
-        (rule.borderColor ?? 0) !== 0 || (rule.underlineSvgPath ?? '').length > 0;
-      const hasType = families.length > 0 || sizeOffsetPx !== 0 || overrideWeight !== 0;
-      const hasSpace = spaceBeforePx > 0 || spaceAfterPx > 0;
-      if (!hasBase && !hasType && !hasSpace) {
-        // 整条规则什么都没配（只剩 italic=false 的默认值），画出来也没有区别。
-        continue;
-      }
-      const build = (from: number, to: number, withBefore: boolean,
-        withAfter: boolean): ReaderCanvasStyleRange => {
-        const item = new ReaderCanvasStyleRange();
-        item.start = from;
-        item.end = to;
-        item.textColorArgb = rule.textColor ?? 0;
-        item.backgroundArgb = rule.bgColor ?? 0;
-        item.decoration = readerCanvasHighlightDecoration(rule.underlineMode);
-        item.decorationArgb = rule.underlineColor ?? rule.textColor ?? 0;
-        // 规则自带的下划线粗细/偏移（dp），画布按 vp 口径逐行手绘时用
-        item.underlineWidthVp = rule.underlineWidth ?? 0;
-        item.underlineOffsetVp = rule.underlineOffset ?? 0;
-        // 自定义 SVG 下划线（mode 5）的路径串，空串表示没配
-        item.underlineSvgPath = rule.underlineSvgPath ?? '';
-        // 文字背景图（气泡图）：source/fit/scale 与九宫格四条切线、左右偏移
-        item.bgImage = rule.bgImage ?? '';
-        item.bgImageFit = rule.bgImageFit ?? 0;
-        item.bgImageScale = rule.bgImageScale ?? 1;
-        item.npLeft = rule.npLeft ?? 0.1;
-        item.npRight = rule.npRight ?? 0.1;
-        item.npTop = rule.npTop ?? 0.1;
-        item.npBottom = rule.npBottom ?? 0.1;
-        item.bgLengthOffsetLeft = rule.bgLengthOffsetLeft ?? 0;
-        item.bgLengthOffsetRight = rule.bgLengthOffsetRight ?? 0;
-        // 边框三件套是一个整体：颜色没给，粗细与圆角就不单独存在。
-        item.borderColorArgb = rule.borderColor ?? 0;
-        item.borderWidthPx = (rule.borderColor ?? 0) !== 0 ? (rule.borderWidth ?? 1) * vpScale : 0;
-        item.borderRadiusPx = (rule.borderColor ?? 0) !== 0 ? (rule.borderRadius ?? 4) * vpScale : 0;
-        // 字体替换与字号偏移（上游 spToPx，已按 fp 换算）
-        item.fontFamilies = families;
-        item.fontWeightValue = overrideWeight;
-        item.italicOverride = overrideItalic;
-        item.fontSizeOffsetPx = sizeOffsetPx;
-        // 命中字距：只有首字带「字前距」、只有末字带「字后距」，
-        // 段内一个字都不加——段内也加调的就是整段字号了。
-        item.letterSpacingBeforePx = withBefore ? spaceBeforePx : 0;
-        item.letterSpacingAfterPx = withAfter ? spaceAfterPx : 0;
-        return item;
-      };
-      if (range.endExclusive - range.start <= 1) {
-        // 单字命中：它既是首字也是末字，两边都让。
-        list.push(build(range.start, range.endExclusive, true, true));
-      } else {
-        list.push(build(range.start, range.start + 1, true, false));
-        if (range.start + 1 < range.endExclusive - 1) {
-          list.push(build(range.start + 1, range.endExclusive - 1, false, false));
-        }
-        list.push(build(range.endExclusive - 1, range.endExclusive, false, true));
-      }
-    }
-    const chapterIndex = this.getChapterIndex();
-    for (let index = 0; index < this.markings.length; index++) {
-      const marking = this.markings[index];
-      if (marking === undefined || !marking.enabled || marking.chapterIndex !== chapterIndex) {
-        continue;
-      }
-      if (marking.effect !== 'text') {
-        continue;
-      }
-      // 划线「文字颜色」：底色与下划线由 buildReaderCanvasMarkings 单独画，这里只管字色
-      const item = new ReaderCanvasStyleRange();
-      item.start = marking.chapterPosition;
-      item.end = marking.endPosition;
-      item.textColorArgb = readerCanvasArgb(marking.color, 0);
-      list.push(item);
-    }
-    // 角色气泡：上游 LegacyReaderStyleRangeMapper.kt:97-162 castBubbleRanges。
-    // 优先级 CAST_BUBBLE_PRIORITY = 20000 高于用户标记（10000+）与高亮规则（0..n），
-    // 所以压在上面那些区间之后；朗读底色与搜索命中的字色由绘制期单独取色，
-    // 仍然更靠后（上游在 resolvedColorArgb 里直接返回强调色）。
-    this.appendCastBubbleRanges(list);
-    // 批4：正在朗读的段落底色，取强调色（上游 resolvedColorArgb = accentColor）。
-    // 半透明底色压在字形之下，跟随 onSpanChange 逐段移动。
-    if (this.readAloudSpan.start >= 0 && this.readAloudSpan.end > this.readAloudSpan.start) {
-      const spoken = new ReaderCanvasStyleRange();
-      spoken.start = this.readAloudSpan.start;
-      spoken.end = Math.min(this.readAloudSpan.end, this.localSemanticContent.length);
-      spoken.backgroundArgb = readerCanvasArgb(this.textAccentColor, 0x22FFB1C8) & 0x3FFFFFFF;
-      list.push(spoken);
-    }
-    // 当前搜索命中：上游把命中区间挂在页上（`ReaderPage.kt:371-374` 的
-    // `searchStart`/`searchEndInclusive`，由 `ReadBookController.kt:881-891` 从
-    // 搜索选区的 anchor/focus 注入），绘制时 `ReaderCanvasSurface.kt:2996-2997`
-    // 的 `resolvedColorArgb` 让命中文字取强调色——不是铺底色。
-    const searchHit = this.searchNavItems[this.searchNavIndex];
-    if (searchHit !== undefined && searchHit.chapterIndex === this.getChapterIndex() &&
-      searchHit.matchLength > 0) {
-      const hit = new ReaderCanvasStyleRange();
-      hit.start = Math.max(0, searchHit.position);
-      hit.end = Math.min(this.localSemanticContent.length, hit.start + searchHit.matchLength);
-      hit.textColorArgb = readerCanvasArgb(this.textAccentColor, 0xFFFF4D55);
-      if (hit.end > hit.start) {
-        list.push(hit);
-      }
-    }
-    this.canvasHighlightSignature = signature;
-    this.canvasHighlights = list;
-    return list;
-  }
-
-  /**
-   * 角色气泡（上游 `LegacyReaderStyleRangeMapper.kt:97-162 castBubbleRanges`）：
-   * 把每一句被引号包住、且这句的说话角色配了气泡样式的文字，展开成样式区间。
-   *
-   * 与上游逐条对齐的四点：
-   * 1. 引号序号是**章级**的——tracker 从章首一路喂下来，`lastClosedSpan` 给的是
-   *    刚闭合那一句在「本章已喂入字符流」里的绝对起止，减去本段起点才是段内下标。
-   * 2. 跨段引号跳过：`start < 0` 说明这句从上一段就开了，归属由上一段决定。
-   * 3. 只有句首那个 `<<名字（池）>>` 标记决定归属；没有标记的句子不套气泡。
-   * 4. 首字带「字前距」、末字带「字后距」，段内不加——与高亮规则同一套口径。
-   */
-  private appendCastBubbleRanges(list: ReaderCanvasStyleRange[]): void {
-    if (!this.castOptions.enabled || this.castOptions.bubbles.size === 0) {
-      return;
-    }
-    // 上游把 `result`（本函数调用前的既有区间）当 existing 传进去，本函数产出的
-    // 新区间不参与彼此的切段计算，所以这里先快照再收集，最后一次性并入。
-    const existing: ReaderCanvasStyleRange[] = [];
-    for (let index = 0; index < list.length; index++) {
-      const range = list[index];
-      if (range !== undefined) {
-        existing.push(range);
-      }
-    }
-    const out: ReaderCanvasStyleRange[] = [];
-    const vpScale = this.getUIContext().vp2px(1);
-    this.forEachCastBubbleQuote((bubble: CastBubbleStyle, from: number, to: number): void => {
-      this.pushCastBubbleRanges(out, existing, bubble, from, to, vpScale);
-    });
-    for (let index = 0; index < out.length; index++) {
-      const range = out[index];
-      if (range !== undefined) {
-        list.push(range);
-      }
-    }
-  }
-
-  /**
-   * 逐句扫出「被引号包住、且说话角色配了气泡」的区间，把气泡样式与原文区间交给回调。
-   * 两个消费者共用：绘制期要样式区间，分页期只要行高/字号偏移。
-   */
-  private forEachCastBubbleQuote(
-    visit: (bubble: CastBubbleStyle, from: number, to: number) => void): void {
-    if (!this.castOptions.enabled || this.castOptions.bubbles.size === 0) {
-      return;
-    }
-    const document = this.localSemanticDocument;
-    if (document.paragraphs.length === 0) {
-      return;
-    }
-    const tracker = new CastQuoteTracker();
-    for (let paragraphIndex = 0; paragraphIndex < document.paragraphs.length; paragraphIndex++) {
-      const paragraph = document.paragraphs[paragraphIndex];
-      if (paragraph === undefined || paragraph.pageBreak || paragraph.richHtml) {
-        continue;
-      }
-      for (let partIndex = 0; partIndex < paragraph.parts.length; partIndex++) {
-        const part = paragraph.parts[partIndex];
-        // 只扫正文文字：虚拟缩进不是原文、图片与配乐胶囊不含引号语义。
-        if (part === undefined || part.kind !== 'text' || part.leadingIndent) {
-          continue;
-        }
-        const text = part.value;
-        if (text.length === 0) {
-          continue;
-        }
-        const base = part.startPosition;
-        const origin = tracker.fedCharacters;
-        for (let index = 0; index < text.length; index++) {
-          tracker.feed(text[index]);
-          const closed = tracker.lastClosedSpan;
-          if (closed === undefined) {
-            continue;
-          }
-          const start = closed.start - origin;
-          if (start < 0) {
-            continue;
-          }
-          const endExclusive = closed.endExclusive - origin;
-          if (endExclusive <= start || endExclusive > text.length) {
-            continue;
-          }
-          const quoted = text.substring(start, endExclusive);
-          const markers = CastMarkers.findMarkers(quoted);
-          const owner = markers.length > 0 ? markers[0] : undefined;
-          if (owner === undefined) {
-            continue;
-          }
-          const bubble = this.castOptions.bubbles.get(owner.name);
-          if (bubble === undefined) {
-            continue;
-          }
-          visit(bubble, base + start, base + endExclusive);
-        }
-      }
-    }
-  }
-
-  /**
-   * 把一句角色气泡展开成若干样式区间（上游 `castBubbleRanges` 里的 cuts 循环）。
-   * 切线取「句首 / 句尾 / 首字后 / 末字前 / 既有区间边界」，保证每个子段内
-   * 「谁是底层样式」不变，`overriddenBy` 才能在段内保持一致。
-   */
-  private pushCastBubbleRanges(out: ReaderCanvasStyleRange[], existing: ReaderCanvasStyleRange[],
-    bubble: CastBubbleStyle, from: number, to: number, vpScale: number): void {
-    const cuts: number[] = [from, to];
-    if (to - from > 1) {
-      cuts.push(from + 1);
-      cuts.push(to - 1);
-    }
-    for (let index = 0; index < existing.length; index++) {
-      const range = existing[index];
-      if (range === undefined) {
-        continue;
-      }
-      if (range.start > from && range.start < to) {
-        cuts.push(range.start);
-      }
-      if (range.end > from && range.end < to) {
-        cuts.push(range.end);
-      }
-    }
-    cuts.sort((left: number, right: number): number => left - right);
-    const points: number[] = [];
-    for (let index = 0; index < cuts.length; index++) {
-      const value = cuts[index];
-      if (value === undefined) {
-        continue;
-      }
-      if (points.length === 0 || points[points.length - 1] !== value) {
-        points.push(value);
-      }
-    }
-    for (let index = 0; index + 1 < points.length; index++) {
-      const pieceStart = points[index];
-      const pieceEnd = points[index + 1];
-      if (pieceStart === undefined || pieceEnd === undefined || pieceEnd <= pieceStart) {
-        continue;
-      }
-      const winner = this.castBubbleWinner(existing, pieceStart);
-      const item = new ReaderCanvasStyleRange();
-      item.start = pieceStart;
-      item.end = pieceEnd;
-      // 上游 overriddenBy：角色给了才覆盖，没给沿用底层那份（`base = winner ?: cast`）。
-      item.textColorArgb = bubble.colorArgb !== 0 ? bubble.colorArgb : (winner?.textColorArgb ?? 0);
-      item.backgroundArgb = bubble.backgroundArgb !== 0 ? bubble.backgroundArgb :
-        (winner?.backgroundArgb ?? 0);
-      item.bgImage = bubble.backgroundImage.length > 0 ? bubble.backgroundImage :
-        (winner?.bgImage ?? '');
-      item.bgImageFit = bubble.backgroundImage.length > 0 ? bubble.backgroundImageFit :
-        (winner?.bgImageFit ?? 0);
-      item.bgImageScale = bubble.backgroundImage.length > 0 ? bubble.backgroundImageScale :
-        (winner?.bgImageScale ?? 1);
-      item.npLeft = bubble.backgroundImage.length > 0 ? bubble.ninePatchLeft : (winner?.npLeft ?? 0.1);
-      item.npRight = bubble.backgroundImage.length > 0 ? bubble.ninePatchRight : (winner?.npRight ?? 0.1);
-      item.npTop = bubble.backgroundImage.length > 0 ? bubble.ninePatchTop : (winner?.npTop ?? 0.1);
-      item.npBottom = bubble.backgroundImage.length > 0 ? bubble.ninePatchBottom :
-        (winner?.npBottom ?? 0.1);
-      item.bgLengthOffsetLeft = bubble.backgroundImage.length > 0 ? bubble.lengthOffsetLeftPx :
-        (winner?.bgLengthOffsetLeft ?? 0);
-      item.bgLengthOffsetRight = bubble.backgroundImage.length > 0 ? bubble.lengthOffsetRightPx :
-        (winner?.bgLengthOffsetRight ?? 0);
-      item.borderColorArgb = bubble.borderColorArgb !== 0 ? bubble.borderColorArgb :
-        (winner?.borderColorArgb ?? 0);
-      item.borderWidthPx = bubble.borderColorArgb !== 0 ? bubble.borderWidthPx :
-        (winner?.borderWidthPx ?? 0);
-      item.borderRadiusPx = bubble.borderColorArgb !== 0 ? bubble.borderRadiusPx :
-        (winner?.borderRadiusPx ?? 0);
-      item.decoration = bubble.underlineMode !== 0 ? readerCanvasHighlightDecoration(bubble.underlineMode) :
-        (winner?.decoration ?? 0);
-      item.decorationArgb = bubble.underlineMode !== 0 ? bubble.underlineColorArgb :
-        (winner?.decorationArgb ?? 0);
-      item.underlineWidthVp = bubble.underlineMode !== 0 ? bubble.underlineWidthVp :
-        (winner?.underlineWidthVp ?? 0);
-      item.underlineOffsetVp = bubble.underlineMode !== 0 ? bubble.underlineOffsetVp :
-        (winner?.underlineOffsetVp ?? 0);
-      // 字体：气泡配了字体路径才换，否则沿用底层。
-      if (bubble.fontPath.length > 0) {
-        item.fontFamilies = this.highlightRuleFontFamilies(bubble.fontPath);
-      } else {
-        item.fontFamilies = winner?.fontFamilies ?? [];
-      }
-      // 上游把 400 当「不覆盖」：它是 View 读者的持久化默认值。
-      item.fontWeightValue = bubble.fontWeight !== 400 ? bubble.fontWeight :
-        (winner?.fontWeightValue ?? 0);
-      item.italicOverride = bubble.italicOverride !== 0 ? bubble.italicOverride :
-        (winner?.italicOverride ?? 0);
-      item.fontSizeOffsetPx = bubble.fontSizeOffsetPx !== 0 ? bubble.fontSizeOffsetPx :
-        (winner?.fontSizeOffsetPx ?? 0);
-      // 首字带字前距、末字带字后距；角色没配字距时沿用底层那份的首尾口径。
-      const castOwnsSpacing = bubble.matchSpacingBeforePx > 0 || bubble.matchSpacingAfterPx > 0;
-      const isHead = pieceStart === from;
-      const isTail = pieceEnd === to;
-      if (castOwnsSpacing) {
-        item.letterSpacingBeforePx = isHead ? bubble.matchSpacingBeforePx : 0;
-        item.letterSpacingAfterPx = isTail ? bubble.matchSpacingAfterPx : 0;
-      } else {
-        item.letterSpacingBeforePx = winner?.letterSpacingBeforePx ?? 0;
-        item.letterSpacingAfterPx = winner?.letterSpacingAfterPx ?? 0;
-      }
-      item.underlineSvgPath = winner?.underlineSvgPath ?? '';
-      out.push(item);
-    }
-  }
-
-  /** 取「最后一个覆盖该位置」的区间当底层样式（本地数组顺序即优先级）。 */
-  private castBubbleWinner(existing: ReaderCanvasStyleRange[],
-    position: number): ReaderCanvasStyleRange | undefined {
-    let winner: ReaderCanvasStyleRange | undefined = undefined;
-    for (let index = 0; index < existing.length; index++) {
-      const range = existing[index];
-      if (range === undefined) {
-        continue;
-      }
-      if (range.start <= position && range.end > position) {
-        winner = range;
-      }
-    }
-    return winner;
-  }
-
-  private readerCanvasPageBackgroundArgb(): number {
-    // 有自定义背景图时画布不压底色（否则图片被盖住），由下层的 Image 兜底
-    if (this.readerBackgroundImage.length > 0) {
-      return 0x00000000;
-    }
-    return readerCanvasArgb(this.paperColor, 0xFFFFFFFF);
-  }
-
   /** 没有转场时的绘制：只画 current，屏幕不空靠 renderer 铺底色兜底。 */
-  /**
-   * 记下正文区的实测高度并驱动一次重排。
-   * 页脚搬进画布后 Canvas 本身长高了 footerReserve，调用方已把那段扣掉再传进来，
-   * 所以这里拿到的仍是「一页可分多少」的口径，不会因为多一条页脚就误判重排。
-   */
-  private syncReaderCanvasBodyHeight(heightVp: number): void {
-    // 注意：Area 的 width/height 本来就是 vp（与 toDimension 的口径一致），
-    // 这里绝不能再 px2vp 一次，否则分页高度会被缩小约 2.75 倍、一页只剩几行。
-    if (heightVp <= 0) {
-      return;
-    }
-    // 标题已进画布、不再占用画布外的纵向空间，首页与其余页的画布高度是同一个，
-    // 不需要再对首页特殊处理（旧实现在首页跳过，是因为标题在画布之上）。
-    // 亚像素（0.x vp）的测量差是正常噪声，不值得整章重排一次；1.5vp 以上才是真差异。
-    if (Math.abs(heightVp - this.readerCanvasBodyHeightVp) < 1.5) {
-      return;
-    }
-    // 批 3 确认打点：区分「第二次 rebuild 来自画布高度同步」而非图片路径。
-    console.info(`[ReaderBench] canvasHeightRebuild deltaVp=${(heightVp - this.readerCanvasBodyHeightVp).toFixed(1)}`);
-    this.readerCanvasBodyHeightVp = heightVp;
-    this.rebuildReaderPages();
-  }
-
-  private paintReaderCanvas(): void {
-    if (!this.readerCanvasReady) {
-      return;
-    }
-    if (!this.canPaintReaderCanvas()) {
-      return;
-    }
-    // 上游 ReaderCanvasSurface.kt:1610-1615：绘制前先过 forComposedWindow，
-    // 组合窗口的当前页已是刚提交的目标页时清空转场，避免新页带旧位移入场。
-    const windowTransition = ReaderPageTransitionPolicy.forComposedWindow(this.turnTransition,
-      this.currentPageIndex, this.turnTargetPageIndex);
-    const transforms = this.turnMode === ReaderTransitionMode.NONE
-      ? new ReaderTransitionTransforms()
-      : ReaderPageTransitionPolicy.transforms(this.turnMode, windowTransition,
-        this.getUIContext().vp2px(Math.max(1, this.readerContentWidth)));
-    const request = this.buildReaderCanvasRequest(transforms);
-    const canvas = this.readerCanvasContext.canvas;
-    this.readerCanvasRenderer.draw(canvas, request);
-    this.readerCanvasContext.invalidate();
-    // 回填把手位置：拖把手时要用它判断有没有抓到，以及把菜单挪到选区上下方。
-    this.canvasHandleStartX = request.selectionStartX;
-    this.canvasHandleStartY = request.selectionStartY;
-    this.canvasHandleEndX = request.selectionEndX;
-    this.canvasHandleEndY = request.selectionEndY;
-    this.canvasHandleStartTopY = request.selectionStartTopY;
-    this.canvasHandleEndTopY = request.selectionEndTopY;
-    if (this.canvasSelectionMenuVisible) {
-      this.refreshCanvasSelectionMenuAnchor(request);
-    }
-  }
-
   /**
    * 划词菜单进出场：进度 0→1 淡入 + 缩放 0.94→1；关闭时 1→0 淡出 + 缩放 1→0.96。
    *
@@ -9908,7 +9029,7 @@ export struct ReaderPage {
    * 预留 14dp）；只有下方放不下、上方放得下时才翻到上方。本地原来优先弹上方，
    * 选页面顶部第一行时菜单会盖住页眉，改成同一口径。
    */
-  private refreshCanvasSelectionMenuAnchor(request: ReaderCanvasDrawRequest): void {
+  refreshCanvasSelectionMenuAnchor(request: ReaderCanvasDrawRequest): void {
     const context = this.getUIContext();
     // 选区坐标是画布局部 px，菜单定位在外层 Stack 里，所以要加上画布自身在 Stack 中的偏移
     const offsetVp = this.readerCanvasOffsetYVp;
@@ -9990,7 +9111,7 @@ export struct ReaderPage {
   /** 清空画布选区与菜单。 */
   private clearCanvasSelection(): void {
     this.resetCanvasSelectionState();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   private canvasCancelLongPress(): void {
@@ -10008,7 +9129,7 @@ export struct ReaderPage {
       this.clearCanvasSelection();
       return;
     }
-    const style = this.buildReaderCanvasStyle();
+    const style = this.readerCanvasRenderControllerLogic.buildReaderCanvasStyle();
     const offset = this.readerCanvasRenderer.glyphOffsetAt(box, xpx, ypx, style);
     const word = this.readerCanvasRenderer.wordRangeAt(box, offset, style);
     const item = box.item;
@@ -10034,7 +9155,7 @@ export struct ReaderPage {
     this.animateCanvasSelectionMenu(true);
     ReaderHaptics.selectionStart(this.selectVibrator);
     this.syncCanvasSelectionToPending();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     // 上游 :1104 长按起选时把放大镜采样点设到 FOCUS 端（本地即视觉终点）。
     // 起选当下还没抓把手，按「不拖动」口径取终点竖线中点。
     this.syncSelectionMagnifier(2);
@@ -10053,7 +9174,7 @@ export struct ReaderPage {
     const radius = this.getUIContext().vp2px(7);
     const xpx = fingerXpx - this.canvasHandleGrabOffsetX;
     const ypx = fingerYpx - this.canvasHandleGrabOffsetY - radius;
-    const style = this.buildReaderCanvasStyle();
+    const style = this.readerCanvasRenderControllerLogic.buildReaderCanvasStyle();
     // 滚动模式选区要能跨 current + next + nextPlus（上游 ReaderPageWindow
     // .selectionPages()，last = 2）：窗口四页按 extent 堆叠，手指传进来的 ypx 已经是
     // canvasContentY() 换算的内容坐标，交给窗口命中按「落在哪一页内容区间」选 geometry。
@@ -10093,7 +9214,7 @@ export struct ReaderPage {
     this.canvasSelectionEnd = selectionEndExclusive(next);
     ReaderHaptics.selectionMove(this.selectVibrator);
     this.syncCanvasSelectionToPending();
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     // F-66：拖动中逐帧更新放大镜采样点。上游 :1178/:1211 用
     // selectionCursorCenter(updatedSelection, movingEndpoint, draggedHandleCenter)，
     // 这里把当前圆心记下来交给 syncSelectionMagnifier 换算平移量。
@@ -10267,7 +9388,7 @@ export struct ReaderPage {
     if (duration <= 0) {
       this.canvasHandleStartAlpha = targetStart;
       this.canvasHandleEndAlpha = targetEnd;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       return;
     }
     const animator = this.getUIContext().createAnimator({
@@ -10283,13 +9404,13 @@ export struct ReaderPage {
     animator.onFrame = (progress: number) => {
       this.canvasHandleStartAlpha = fromStart + (targetStart - fromStart) * progress;
       this.canvasHandleEndAlpha = fromEnd + (targetEnd - fromEnd) * progress;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     animator.onFinish = () => {
       this.canvasHandleStartAlpha = targetStart;
       this.canvasHandleEndAlpha = targetEnd;
       this.canvasHandleAnimator = undefined;
-      this.paintReaderCanvas();
+      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     this.canvasHandleAnimator = animator;
     animator.play();
@@ -10404,7 +9525,7 @@ export struct ReaderPage {
 
   /** 页内容或样式变化：清段落缓存后重画。 */
   private invalidateReaderCanvas(): void {
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /**
@@ -10412,7 +9533,7 @@ export struct ReaderPage {
    * 这些项不走 rebuildReaderPages——重排一次要全章测量，代价远大于重画一帧。
    */
   onReaderCanvasStyleChanged(): void {
-    this.paintReaderCanvas();
+    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
   /**
@@ -10424,7 +9545,7 @@ export struct ReaderPage {
     const next = ReaderHighlightRuleEngine.findBodyRanges(
       this.localSemanticContent, this.readerHighlightRules, this.currentConfigName);
     this.readerHighlightRanges = next;
-    this.readerSizeOffsets = this.buildReaderSizeOffsets();
+    this.readerSizeOffsets = this.readerCanvasRenderControllerLogic.buildReaderSizeOffsets();
     this.readerContentRevision++;
     this.rebuildReaderPages();
   }
@@ -10441,13 +9562,13 @@ export struct ReaderPage {
     const window = ReaderCanvasWindow.of(this.localReaderPages, this.currentPageIndex);
     // 图片解码尺寸要按版面实际铺开的像素算，而版面只在 layoutPage 里产出，
     // 所以预取要把当前的绘制请求一起传进去（批9 :1009）。
-    this.readerCanvasRenderer.prefetch(window, this.buildReaderCanvasRequest(new ReaderTransitionTransforms()))
+    this.readerCanvasRenderer.prefetch(window, this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms()))
       .catch((error: Error) => {
         console.warn(`[ReaderCanvas] 预取失败: ${error.message}`);
       });
     // 文字背景图（气泡图）也要随窗口预热，否则气泡晚一两帧才出现
     const sources: string[] = [];
-    for (const highlight of this.buildReaderCanvasHighlights()) {
+    for (const highlight of this.readerCanvasRenderControllerLogic.buildReaderCanvasHighlights()) {
       if (highlight.bgImage.length > 0 && !sources.includes(highlight.bgImage)) {
         sources.push(highlight.bgImage);
       }
@@ -10467,7 +9588,7 @@ export struct ReaderPage {
     this.updateProgress();
   }
 
-  private getReadingTextColor(): string {
+  getReadingTextColor(): string {
     // 有配置色就用配置色（上游 textColor/textColorNight 可配任意色）；
     // 空串说明还没装载过设置，回落到上游无数据层 readConfig.json[0] 的正文色。
     if (this.readingTextColor.length > 0) { return this.readingTextColor; }
@@ -10487,7 +9608,7 @@ export struct ReaderPage {
     return Math.max(0, Math.min(1, this.backgroundAlpha / 100));
   }
 
-  private isReaderHeaderVisible(): boolean {
+  isReaderHeaderVisible(): boolean {
     // 上游 `LegacyReaderPageDecorationFactory.kt:333` 三档：1 显示 / 2 隐藏 / 0（含其它值）跟随状态栏。
     // 「跟随状态栏」= 状态栏显示时隐藏页眉，所以取 hideStatusBar 的反面；这一档下两者互斥、不同时出现。
     const mode = this.infoSettings.headerMode;
@@ -10496,17 +9617,17 @@ export struct ReaderPage {
     return this.hideStatusBar;
   }
 
-  private isReaderFooterVisible(): boolean {
+  isReaderFooterVisible(): boolean {
     return this.infoSettings.footerMode !== 1;
   }
 
-  private getReaderInfoFontSize(isHeader: boolean): number {
+  getReaderInfoFontSize(isHeader: boolean): number {
     const size = isHeader || this.infoSettings.applyHeaderStyle
       ? this.infoSettings.headerFontSize : this.infoSettings.footerFontSize;
     return size > 0 ? size : 12;
   }
 
-  private getReaderInfoColor(isHeader: boolean): string {
+  getReaderInfoColor(isHeader: boolean): string {
     const useHeaderStyle = isHeader || this.infoSettings.applyHeaderStyle;
     // 批5：上游 ReadBookConfig.tipHeaderColor 按 isNightTheme() 判（ReadBookConfig.kt:442）。
     const isNightPaper = this.readerMenuStyleControllerLogic.readerMenuIsNight();
@@ -10519,7 +9640,7 @@ export struct ReaderPage {
     return `#${hexColor.substring(2)}`;
   }
 
-  private getReaderInfoDividerColor(): string {
+  getReaderInfoDividerColor(): string {
     // `-1` 是「跟随主题」的默认值。上游 `LegacyReaderPageDecorationFactory.kt:152` 取
     // `R.color.divider`，`app/src/main/res/values/colors.xml:591` 为 `#66666666`（alpha 0x66）。
     // 本地原先返回不带 alpha 的 6 位不透明深灰，比上游实心得多，页脚那道线才会抢注意力。
@@ -10554,7 +9675,7 @@ export struct ReaderPage {
     this.invalidateReaderCanvas();
   }
 
-  private getReaderInfoValue(type: number, customTemplate: string): string {
+  getReaderInfoValue(type: number, customTemplate: string): string {
     const currentPage = this.localReaderPages[this.currentPageIndex];
     const chapterCount = this.getChapterCount();
     // 页层批次 4：页码 / 本章页数按当前章现算，窗口表含邻章页不能直接用 length。
@@ -10602,7 +9723,7 @@ export struct ReaderPage {
     return value;
   }
 
-  private getReaderInfoType(isHeader: boolean, position: number): number {
+  getReaderInfoType(isHeader: boolean, position: number): number {
     if (isHeader) {
       if (position === 0) { return this.infoSettings.tipHeaderLeft; }
       if (position === 1) { return this.infoSettings.tipHeaderMiddle; }
@@ -10613,7 +9734,7 @@ export struct ReaderPage {
     return this.infoSettings.tipFooterRight;
   }
 
-  private getReaderInfoTemplate(isHeader: boolean, position: number): string {
+  getReaderInfoTemplate(isHeader: boolean, position: number): string {
     if (isHeader) {
       if (position === 0) { return this.infoSettings.customTipHeaderLeft; }
       if (position === 1) { return this.infoSettings.customTipHeaderMiddle; }
@@ -10625,7 +9746,7 @@ export struct ReaderPage {
   }
 
   /** 图形型 tip：只在页眉页脚画图标/电池，不画文字（上游 LegacyReaderPageDecorationFactory.kt:253-263）。 */
-  private isReaderInfoGraphic(type: number): boolean {
+  isReaderInfoGraphic(type: number): boolean {
     // 上游 LegacyReaderPageDecorationFactory.kt:250-262：3/8/13/14/15/16 是电池，12/17 是箭头，均非纯文字。
     return type === 3 || type === 8 || type === 12 || type === 13 || type === 14 || type === 15 ||
       type === 16 || type === 17;
@@ -10635,7 +9756,7 @@ export struct ReaderPage {
    * 图形型 tip 里仍带文字的那几种（上游 LegacyReaderPageDecorationFactory.kt:264-271）：
    * 8/16 带时间，12/17 带章节名，3/13/14/15 文字为空只画图标。
    */
-  private readerInfoGraphicKeepsText(type: number): boolean {
+  readerInfoGraphicKeepsText(type: number): boolean {
     return type === 8 || type === 12 || type === 16 || type === 17;
   }
 
@@ -10643,7 +9764,7 @@ export struct ReaderPage {
    * 同一种 tip 只显示在最靠前的位置（上游 LegacyReaderPageDecorationFactory.kt:241-245）。
    * 这样左中右三栏重复选中同一项时，不会三处都显示同一段文字。
    */
-  private isReaderInfoDuplicated(isHeader: boolean, position: number): boolean {
+  isReaderInfoDuplicated(isHeader: boolean, position: number): boolean {
     const type = this.getReaderInfoType(isHeader, position);
     if (type === 0) { return false; }
     const template = this.getReaderInfoTemplate(isHeader, position);
@@ -10717,7 +9838,7 @@ export struct ReaderPage {
     }.height(12).width(28).justifyContent(FlexAlign.Start)
   }
 
-  private readerInfoBatteryPercent(): number {
+  readerInfoBatteryPercent(): number {
     return TimeBatteryEvents.currentBatteryPercent();
   }
 
@@ -10834,7 +9955,7 @@ export struct ReaderPage {
               })
               .onReady(() => {
                 this.readerCanvasReady = true;
-                this.paintReaderCanvas();
+                this.readerCanvasRenderControllerLogic.paintReaderCanvas();
               })
               .onAreaChange((oldArea: Area, newArea: Area) => {
                 // 菜单要定位在外层 Stack 里，记下画布自己的纵向偏移（Area 的 position 单位是 vp）
@@ -10842,11 +9963,11 @@ export struct ReaderPage {
                 // 页眉页脚都搬进画布后 Canvas 实测高度里同时含状态栏占位与这两段预留，
                 // 都要扣掉才是「正文区高」；漏一段就会让实测值比公式多一整条装饰，
                 // syncReaderCanvasBodyHeight 再触发 rebuildReaderPages()，批 3 的抖动就回来了。
-                this.syncReaderCanvasBodyHeight(readerLengthToNumber(newArea.height) -
+                this.readerCanvasRenderControllerLogic.syncReaderCanvasBodyHeight(readerLengthToNumber(newArea.height) -
                   this.readerStatusBarReserve() -
                   (this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0) -
                   (this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0));
-                this.paintReaderCanvas();
+                this.readerCanvasRenderControllerLogic.paintReaderCanvas();
               })
             // 页脚已搬进画布（见 footerDecoration）：这里不再放 ArkUI 节点，
             // 否则 Canvas 会被压矮一整条页脚、装饰线又会浮在界面层而不是纸上。
@@ -10970,7 +10091,7 @@ export struct ReaderPage {
                 onNoteChange: (note: string) => {
                   this.quickMarkNote = note;
                   // 预览跟着备注走（上游 previewStyle 变化触发重组 → 画布重绘）
-                  this.paintReaderCanvas();
+                  this.readerCanvasRenderControllerLogic.paintReaderCanvas();
                 },
                 // 备注 450ms 防抖到期后自动落库（上游 LaunchedEffect(note) { delay(450); onApply })
                 onAutoApply: () => {
@@ -11133,7 +10254,7 @@ export struct ReaderPage {
                 // F-66：松手即收起放大镜（上游 finally 里 selectionDragHandleCenter = null，
                 // `selectionMagnifierSource` 由 selectionCursorCenter 返回 null 自然失效）。
                 this.hideSelectionMagnifier();
-                this.paintReaderCanvas();
+                this.readerCanvasRenderControllerLogic.paintReaderCanvas();
                 return;
               }
               this.finishHorizontalPageDrag(event);
