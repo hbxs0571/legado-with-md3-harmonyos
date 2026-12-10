@@ -170,6 +170,7 @@ import { ReaderVolumeKeyPageController, ReaderVolumeKeyPageHost } from '../reade
 import { ReaderTitleLayoutController, ReaderTitleLayoutHost } from '../reader/core/page/ReaderTitleLayoutController.ets';
 import { ReaderSelectionMenuController, ReaderSelectionMenuHost } from '../reader/core/selection/ReaderSelectionMenuController.ets';
 import { ReaderProgressController, ReaderProgressHost } from '../reader/core/page/ReaderProgressController.ets';
+import { ReaderImageSizeController, ReaderImageSizeHost } from '../reader/core/image/ReaderImageSizeController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -2051,6 +2052,15 @@ export struct ReaderPage {
   getScrollProgressTimer(): number { return this.scrollProgressTimer; }
   setScrollProgressTimer(next: number): void { this.scrollProgressTimer = next; }
 
+  /**
+   * 图片尺寸（异步加载/同步预热）
+   * 批12 判据③ 拆分的产物，见 `reader/core/image/ReaderImageSizeController.ets`。
+   */
+  private readerImageSizeControllerLogic: ReaderImageSizeController = new ReaderImageSizeController(this);
+
+  getImageSizes(): Map<string, ReaderIntrinsicImageSize> { return this.imageSizes; }
+  setImageSizes(next: Map<string, ReaderIntrinsicImageSize>): void { this.imageSizes = next; }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -2100,14 +2110,14 @@ export struct ReaderPage {
     // 批6：胶囊位置从偏好载入（杀进程重开仍记住）——尺寸到位后按上游坐标语义换算。
     this.readerReadAloudCapsuleControllerLogic.syncCapsulePositionFromSettings();
     // 首排之前先把本章图片尺寸量好：排版期就用真实尺寸，图片解码完只重绘不重排
-    this.primeContentImageSizesSync();
+    this.readerImageSizeControllerLogic.primeContentImageSizesSync();
     if (this.startPositionPending) {
       this.restoredProgressPosition = false;
       this.scrollOffset = 0;
       if (!this.chapterBoundaryContinuation) { this.pendingChapterScrollVp = 0; }
       this.rebuildReaderPages();
     }
-    this.loadContentImageSizes();
+    this.readerImageSizeControllerLogic.loadContentImageSizes();
     // 角色演出：必须在首排之前拿到本章标签，否则首屏排出来没有胶囊
     // （对齐上游 ReadBook.kt:529 在 `parse` 之前就取好 `castLabels`）。
     void this.loadReaderCastOptions();
@@ -2552,8 +2562,8 @@ export struct ReaderPage {
     this.localSemanticContent = '';
     this.localSemanticDocument = { paragraphs: [], content: '', sourceLength: 0, sourcePositionMap: [0] };
     // 换章后同样先同步量一次：否则新章的图会先按行高占位排一遍，再被尺寸到达推一遍
-    this.primeContentImageSizesSync();
-    this.loadContentImageSizes();
+    this.readerImageSizeControllerLogic.primeContentImageSizesSync();
+    this.readerImageSizeControllerLogic.loadContentImageSizes();
     // 换章后标签全换：先把上一章的清掉，避免新章首帧挂着旧章的角色胶囊。
     this.castLabels = new Map<number, string>();
     this.bgmScenes = new Map<number, [string, string]>();
@@ -2605,7 +2615,7 @@ export struct ReaderPage {
    * 这是「图片章节开书慢、翻页卡」的主因。这里只标记「这轮是尺寸变化」，
    * 由统一的防抖定时器在窗口末尾排一次增量重排。
    */
-  private scheduleImageSizesPaginationRebuild(): void {
+  scheduleImageSizesPaginationRebuild(): void {
     this.imageSizesRebuildPending = true;
     // 窗口取两者较大：布局输入和尺寸变化撞在一起时，按尺寸的窗口等，保证一批尺寸都到齐再排。
     this.paginationRebuildDelayMillis = ReaderPage.IMAGE_SIZES_DEBOUNCE_MILLIS;
@@ -7219,7 +7229,7 @@ export struct ReaderPage {
       ? this.paragraphIndent + line.trimStart() : line).join('\n');
   }
 
-  private getReaderContentSegments(): ReaderContentSegment[] {
+  getReaderContentSegments(): ReaderContentSegment[] {
     const segments: ReaderContentSegment[] = [];
     const imagePattern: RegExp = /\[\[EPUB_IMAGE:([^;\]\r\n]+)(?:;[^\]\r\n]*)?\]\]/g;
     let match: RegExpExecArray | null = imagePattern.exec(this.content);
@@ -7476,112 +7486,6 @@ export struct ReaderPage {
       return undefined;
     }
     return bubble;
-  }
-
-  private async loadContentImageSizes(): Promise<void> {
-    const segments = this.getReaderContentSegments();
-    const nextSizes = new Map<string, ReaderIntrinsicImageSize>(this.imageSizes);
-    let changed = false;
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index];
-      if (segment === undefined || segment.kind !== 'image' || nextSizes.has(segment.value)) {
-        continue;
-      }
-      let source: image.ImageSource | undefined = undefined;
-      try {
-        source = image.createImageSource(segment.value);
-        const info = await source.getImageInfo();
-        if (info.size.width > 0 && info.size.height > 0) {
-          const density = info.density > 0 ? info.density / 160 : 1;
-          const widthPx = info.size.width / density;
-          const heightPx = info.size.height / density;
-          const context = this.getUIContext();
-          nextSizes.set(segment.value, {
-            width: context.px2vp(widthPx),
-            height: context.px2vp(heightPx)
-          });
-          changed = true;
-        }
-      } catch (error) {
-        console.error(`[ReaderPage] 读取图片尺寸失败: ${error}`);
-      } finally {
-        if (source !== undefined) {
-          try {
-            await source.release();
-          } catch (error) {
-            console.error(`[ReaderPage] 释放图片源失败: ${error}`);
-          }
-        }
-      }
-    }
-    if (changed) {
-      this.imageSizes = nextSizes;
-      // 不在这里直接重排：尺寸是一张张异步到齐的，20 张图就会排 20 次全章。
-      // 交给防抖窗口，窗口末尾只排一次，且这一轮跳过语义解析与高亮匹配。
-      this.scheduleImageSizesPaginationRebuild();
-    }
-    // 批 3 确认打点：异步图片尺寸是否变化、是否会调度第二次 rebuild。
-    console.info(`[ReaderBench] imageSizesReloaded rebuildAgain=${changed}`);
-  }
-
-  /**
-   * 首次排版前把本章图片尺寸量好（上游 `ReadBookController.kt:239-248` 的口径）。
-   *
-   * 上游在排版期就用 `ImageProvider.getImageSize` 拿到真实尺寸，异步解码完成只重绘，
-   * 所以图片出现时正文不会跳。本地原来是「先按行高正方形占位排版、尺寸到了再重排」，
-   * 每张图加载完都会把整章行位推一遍。这里在首排之前同步量一次，
-   * 量到的尺寸直接进 `imageSizes`，之后的分页就用真实尺寸，不再有二次重排。
-   *
-   * 同步接口会阻塞当前线程（SDK 明确警告），所以只处理本章、只处理尚未量过的图，
-   * 且章节图片数量很少时收益最大；量失败就退回异步路径，不阻塞开书。
-   */
-  private primeContentImageSizesSync(): void {
-    const segments = this.getReaderContentSegments();
-    let pending = 0;
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index];
-      if (segment !== undefined && segment.kind === 'image' && !this.imageSizes.has(segment.value)) {
-        pending++;
-      }
-    }
-    if (pending === 0) {
-      return;
-    }
-    const nextSizes = new Map<string, ReaderIntrinsicImageSize>(this.imageSizes);
-    let changed = false;
-    const context = this.getUIContext();
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index];
-      if (segment === undefined || segment.kind !== 'image' || nextSizes.has(segment.value)) {
-        continue;
-      }
-      let source: image.ImageSource | undefined = undefined;
-      try {
-        source = image.createImageSource(segment.value);
-        const info = source.getImageInfoSync();
-        if (info.size.width > 0 && info.size.height > 0) {
-          const density = info.density > 0 ? info.density / 160 : 1;
-          nextSizes.set(segment.value, {
-            width: context.px2vp(info.size.width / density),
-            height: context.px2vp(info.size.height / density)
-          });
-          changed = true;
-        }
-      } catch (error) {
-        console.warn(`[ReaderPage] 同步读取图片尺寸失败，退回异步: ${error}`);
-      } finally {
-        if (source !== undefined) {
-          try {
-            source.release();
-          } catch (error) {
-            console.warn(`[ReaderPage] 释放图片源失败: ${error}`);
-          }
-        }
-      }
-    }
-    if (changed) {
-      this.imageSizes = nextSizes;
-    }
   }
 
 
