@@ -164,6 +164,7 @@ import { ReaderMoreActionController, ReaderMoreActionHost } from '../reader/core
 import { ReaderReadAloudCapsuleController, ReaderReadAloudCapsuleHost } from '../reader/core/readaloud/ReaderReadAloudCapsuleController.ets';
 import { ReaderSelectionActionController, ReaderSelectionActionHost } from '../reader/core/selection/ReaderSelectionActionController.ets';
 import { ReaderQuickMarkController, ReaderQuickMarkHost } from '../reader/core/mark/ReaderQuickMarkController.ets';
+import { ReaderInfoController, ReaderInfoHost } from '../reader/core/info/ReaderInfoController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1935,6 +1936,31 @@ export struct ReaderPage {
   getReaderCanvasSelectionControllerLogic(): ReaderCanvasSelectionController { return this.readerCanvasSelectionControllerLogic; }
   setReaderCanvasSelectionControllerLogic(next: ReaderCanvasSelectionController): void { this.readerCanvasSelectionControllerLogic = next; }
 
+  /**
+   * 阅读信息栏（模板解析/图形/电量/字号/颜色）
+   * 批12 判据③ 拆分的产物，见 `reader/core/info/ReaderInfoController.ets`。
+   */
+  private readerInfoControllerLogic: ReaderInfoController = new ReaderInfoController(this);
+
+  getDisplayChapterTitle(): string { return this.displayChapterTitle; }
+  getReaderMenuStyleControllerLogic(): ReaderMenuStyleController { return this.readerMenuStyleControllerLogic; }
+  setReaderMenuStyleControllerLogic(next: ReaderMenuStyleController): void { this.readerMenuStyleControllerLogic = next; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  getReaderInfoColor(isHeader: boolean): string { return this.readerInfoControllerLogic.getReaderInfoColor(isHeader); }
+  getReaderInfoDividerColor(): string { return this.readerInfoControllerLogic.getReaderInfoDividerColor(); }
+  getReaderInfoFontSize(isHeader: boolean): number { return this.readerInfoControllerLogic.getReaderInfoFontSize(isHeader); }
+  getReaderInfoReserve(isHeader: boolean): number { return this.readerInfoControllerLogic.getReaderInfoReserve(isHeader); }
+  getReaderInfoTemplate(isHeader: boolean, position: number): string { return this.readerInfoControllerLogic.getReaderInfoTemplate(isHeader, position); }
+  getReaderInfoType(isHeader: boolean, position: number): number { return this.readerInfoControllerLogic.getReaderInfoType(isHeader, position); }
+  getReaderInfoValue(type: number, customTemplate: string): string { return this.readerInfoControllerLogic.getReaderInfoValue(type, customTemplate); }
+  isReaderFooterVisible(): boolean { return this.readerInfoControllerLogic.isReaderFooterVisible(); }
+  isReaderHeaderVisible(): boolean { return this.readerInfoControllerLogic.isReaderHeaderVisible(); }
+  isReaderInfoDuplicated(isHeader: boolean, position: number): boolean { return this.readerInfoControllerLogic.isReaderInfoDuplicated(isHeader, position); }
+  isReaderInfoGraphic(type: number): boolean { return this.readerInfoControllerLogic.isReaderInfoGraphic(type); }
+  readerInfoBatteryPercent(): number { return this.readerInfoControllerLogic.readerInfoBatteryPercent(); }
+  readerInfoGraphicKeepsText(type: number): boolean { return this.readerInfoControllerLogic.readerInfoGraphicKeepsText(type); }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -1969,10 +1995,10 @@ export struct ReaderPage {
     // 页眉页脚 decoration 的动态信息，不重画就还是旧值。本地等价物是重画画布。
     TimeBatteryEvents.start();
     this.timeChangedUnsubscribe = EventBus.observe(TIME_CHANGED, (_value: Object): void => {
-      this.onReaderTimeOrBatteryChanged();
+      this.readerInfoControllerLogic.onReaderTimeOrBatteryChanged();
     });
     this.batteryChangedUnsubscribe = EventBus.observe(BATTERY_CHANGED, (_value: Object): void => {
-      this.onReaderTimeOrBatteryChanged();
+      this.readerInfoControllerLogic.onReaderTimeOrBatteryChanged();
     });
     this.activeImageStyle = this.imageStyle;
     this.readerProgress = this.startPositionPending ? 0 : (this.book.chapterProgress ?? 0);
@@ -3236,8 +3262,8 @@ export struct ReaderPage {
     const baseLineHeight = appContainer().readerFont.measureLineHeight(
       context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
-    const infoHeaderReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
-    const infoFooterReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
+    const infoHeaderReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
+    const infoFooterReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
     const formulaPageHeight = this.getBodyContentHeight(infoHeaderReserve, infoFooterReserve);
     const pageHeight = this.readerCanvasBodyHeightVp > 0
       ? Math.max(lineHeight, Math.min(formulaPageHeight, this.readerCanvasBodyHeightVp))
@@ -3320,12 +3346,12 @@ export struct ReaderPage {
   }
 
   /** 当前页的章内页号（0 起），用于页码显示与进度条；窗口表未就绪时退回页表下标。 */
-  private currentChapterPageIndex(): number {
+  currentChapterPageIndex(): number {
     return this.currentChapterPosition()?.pageIndex ?? this.currentPageIndex;
   }
 
   /** 本章页数，用于页码分母；窗口表未就绪时退回页表长度。 */
-  private currentChapterPageCount(): number {
+  currentChapterPageCount(): number {
     return this.currentChapterPosition()?.pageCount ?? this.localReaderPages.length;
   }
 
@@ -3495,8 +3521,8 @@ export struct ReaderPage {
     const width = this.getBodyContentWidth();
     const baseLineHeight = appContainer().readerFont.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
-    const infoHeaderReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
-    const infoFooterReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
+    const infoHeaderReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
+    const infoFooterReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
     const formulaPageHeight = this.getBodyContentHeight(infoHeaderReserve, infoFooterReserve);
     // 画布实测高度优先：公式算的预留比实际占位小，只用公式会让最后一行被画布下边缘裁掉。
     const pageHeight = this.readerCanvasBodyHeightVp > 0
@@ -5269,7 +5295,7 @@ export struct ReaderPage {
     return this.isPageProgressMode() ? this.currentChapterPageCount() - 1 : this.getChapterCount() - 1;
   }
 
-  private getChapterCount(): number {
+  getChapterCount(): number {
     const realCount = this.realChapterCount();
     const simulated = this.simulatedChapterCount(realCount);
     return simulated !== undefined ? simulated : realCount;
@@ -5790,7 +5816,7 @@ export struct ReaderPage {
     }
   }
 
-  private getWholeBookProgress(): number {
+  getWholeBookProgress(): number {
     const chapterCount = this.getChapterCount();
     const chapterIndex = this.getChapterIndex();
     if (this.effectivePageAnim() !== 3) {
@@ -5953,8 +5979,8 @@ export struct ReaderPage {
     const width = this.getBodyContentWidth();
     const baseLineHeight = appContainer().readerFont.measureLineHeight(context, this.readerBodyFontFamily, fontSize);
     const lineHeight = Math.max(1, baseLineHeight * this.lineSpacing / 10);
-    const infoHeaderReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
-    const infoFooterReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
+    const infoHeaderReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
+    const infoFooterReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
     const pageHeight = Math.max(lineHeight, this.getBodyContentHeight(infoHeaderReserve, infoFooterReserve));
     const paragraphSpacing = baseLineHeight * this.paragraphSpacing / 10;
     const imageSizes = new Map<string, ReaderIntrinsicImageSize>(this.imageSizes);
@@ -6108,7 +6134,7 @@ export struct ReaderPage {
     }
   }
 
-  private getWholeBookPageIndex(): number {
+  getWholeBookPageIndex(): number {
     if (!this.fullBookPaginationReady || this.effectivePageAnim() === 3) { return -1; }
     const chapterIndex = this.getChapterIndex();
     if (chapterIndex < 0 || chapterIndex >= this.fullBookPageCounts.length) { return -1; }
@@ -6121,7 +6147,7 @@ export struct ReaderPage {
     return pageIndex;
   }
 
-  private getWholeBookPageCount(): number {
+  getWholeBookPageCount(): number {
     if (!this.fullBookPaginationReady || this.effectivePageAnim() === 3) { return -1; }
     let total = 0;
     for (let index = 0; index < this.fullBookPageCounts.length; index++) {
@@ -6130,7 +6156,7 @@ export struct ReaderPage {
     return total;
   }
 
-  private getWholeBookPageText(): string {
+  getWholeBookPageText(): string {
     const index = this.getWholeBookPageIndex();
     const count = this.getWholeBookPageCount();
     return index < 0 || count < 0 ? '全文 - / -' : `${index}/${count}`;
@@ -6201,21 +6227,6 @@ export struct ReaderPage {
     return Math.max(1, this.viewportHeight - this.paddingSettings.paddingTop -
       this.paddingSettings.paddingBottom - this.readerStatusBarReserve() -
       headerReserve - footerReserve - this.readerCutoutBottomInset());
-  }
-
-  /**
-   * 页眉页脚在正文之外占掉的纵向高度。
-   *
-   * 必须与 `ReaderInfoRow()` 的真实布局逐项对上，否则会多排一次版：
-   * 公式算高了 → 画布实测更矮 → `syncReaderCanvasBodyHeight` 触发 `rebuildReaderPages()`，
-   * 用户看到开书时正文跳一下。真实占位 = 内容行 18 + 分隔线 1（可选）+ padding 上下各 2。
-   * 上游 `ReaderCanvasSurface.kt:3035` 的页脚也是这个构成（18 + divider + padding）。
-   */
-  getReaderInfoReserve(isHeader: boolean): number {
-    const top = isHeader ? this.paddingSettings.headerPaddingTop : this.paddingSettings.footerPaddingTop;
-    const bottom = isHeader ? this.paddingSettings.headerPaddingBottom : this.paddingSettings.footerPaddingBottom;
-    const showLine = isHeader ? this.infoSettings.showHeaderLine : this.infoSettings.showFooterLine;
-    return 18 + (showLine ? 1 : 0) + 4 + top + bottom;
   }
 
   /**
@@ -7508,8 +7519,8 @@ export struct ReaderPage {
     const currentChapter = current?.chapterIndex ?? this.getChapterIndex();
     const endPadding = 20;
     const bodyHeight = this.getBodyContentHeight(
-      this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0,
-      this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0);
+      this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0,
+      this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0);
     let total = 0;
     let lastChapterPage = false;
     for (let index = 0; index < pages.length; index++) {
@@ -7571,8 +7582,8 @@ export struct ReaderPage {
       }
       if (page.titleOnly && used <= 0) {
         used = Math.max(1, this.getBodyContentHeight(
-          this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0,
-          this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0));
+          this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0,
+          this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0));
       }
       before += Math.max(1, used);
     }
@@ -7598,8 +7609,8 @@ export struct ReaderPage {
       if (page === undefined) { continue; }
       if ((page.chapterIndex ?? 0) === currentChapter) { chapterIndexes.push(index); }
     }
-    const footerReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
-    const headerReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
+    const footerReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
+    const headerReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
     const bodyHeight = this.getBodyContentHeight(headerReserve, footerReserve);
     let remaining = Math.max(0, target);
     for (let order = 0; order < chapterIndexes.length; order++) {
@@ -7665,8 +7676,8 @@ export struct ReaderPage {
     const pages = this.localReaderPages;
     const current = pages[this.currentPageIndex];
     const currentChapter = current?.chapterIndex ?? this.getChapterIndex();
-    const footerReserve = this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0;
-    const headerReserve = this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0;
+    const footerReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
+    const headerReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
     const bodyHeight = this.getBodyContentHeight(headerReserve, footerReserve);
     let startVp = 0;
     let order = 0;
@@ -8259,7 +8270,7 @@ export struct ReaderPage {
 
 
   /** 页内容或样式变化：清段落缓存后重画。 */
-  private invalidateReaderCanvas(): void {
+  invalidateReaderCanvas(): void {
     this.readerCanvasRenderControllerLogic.paintReaderCanvas();
   }
 
@@ -8343,175 +8354,6 @@ export struct ReaderPage {
     return Math.max(0, Math.min(1, this.backgroundAlpha / 100));
   }
 
-  isReaderHeaderVisible(): boolean {
-    // 上游 `LegacyReaderPageDecorationFactory.kt:333` 三档：1 显示 / 2 隐藏 / 0（含其它值）跟随状态栏。
-    // 「跟随状态栏」= 状态栏显示时隐藏页眉，所以取 hideStatusBar 的反面；这一档下两者互斥、不同时出现。
-    const mode = this.infoSettings.headerMode;
-    if (mode === 1) { return true; }
-    if (mode === 2) { return false; }
-    return this.hideStatusBar;
-  }
-
-  isReaderFooterVisible(): boolean {
-    return this.infoSettings.footerMode !== 1;
-  }
-
-  getReaderInfoFontSize(isHeader: boolean): number {
-    const size = isHeader || this.infoSettings.applyHeaderStyle
-      ? this.infoSettings.headerFontSize : this.infoSettings.footerFontSize;
-    return size > 0 ? size : 12;
-  }
-
-  getReaderInfoColor(isHeader: boolean): string {
-    const useHeaderStyle = isHeader || this.infoSettings.applyHeaderStyle;
-    // 批5：上游 ReadBookConfig.tipHeaderColor 按 isNightTheme() 判（ReadBookConfig.kt:442）。
-    const isNightPaper = this.readerMenuStyleControllerLogic.readerMenuIsNight();
-    const configuredColor = useHeaderStyle
-      ? (isNightPaper ? this.infoSettings.tipHeaderColorNight : this.infoSettings.tipHeaderColor)
-      : (isNightPaper ? this.infoSettings.tipFooterColorNight : this.infoSettings.tipFooterColor);
-    if (configuredColor === 0) { return this.getReadingTextColor(); }
-    const unsignedColor = configuredColor < 0 ? configuredColor + 4294967296 : configuredColor;
-    const hexColor = unsignedColor.toString(16).padStart(8, '0');
-    return `#${hexColor.substring(2)}`;
-  }
-
-  getReaderInfoDividerColor(): string {
-    // `-1` 是「跟随主题」的默认值。上游 `LegacyReaderPageDecorationFactory.kt:152` 取
-    // `R.color.divider`，`app/src/main/res/values/colors.xml:591` 为 `#66666666`（alpha 0x66）。
-    // 本地原先返回不带 alpha 的 6 位不透明深灰，比上游实心得多，页脚那道线才会抢注意力。
-    if (this.infoSettings.tipDividerColor === -1) { return '#66666666'; }
-    if (this.infoSettings.tipDividerColor === 0) { return this.getReadingTextColor(); }
-    const unsignedColor = this.infoSettings.tipDividerColor < 0
-      ? this.infoSettings.tipDividerColor + 4294967296 : this.infoSettings.tipDividerColor;
-    const hexColor = unsignedColor.toString(16).padStart(8, '0');
-    return `#${hexColor.substring(2)}`;
-  }
-
-  /**
-   * 时间/电量变化后重画阅读窗口。
-   *
-   * 上游 `ReadBookController.kt:2432`：
-   * ```kotlin
-   * is ReadBookEffect.UpTime, is ReadBookEffect.UpBattery -> {
-   *     // 时间/电量是烘进页眉页脚 decoration 的动态信息（`directReaderWindow` 里现建），
-   *     // 必须重发窗口才会刷新；页表还没落地（装载期整窗占位）时也要强制重建。
-   *     val index = directReaderPageIndex
-   *     if (index != null && directReaderPages.isNotEmpty()) {
-   *         publishDirectReaderWindow(index)
-   *     } else {
-   *         publishLoadingReaderWindow(force = true)
-   *     }
-   * }
-   * ```
-   * 本地页眉页脚同样在绘制期现建（`buildReaderHeaderDecoration` /
-   * `buildReaderFooterDecoration`），所以重画一帧即可；不重排——时间/电量不参与分页。
-   */
-  private onReaderTimeOrBatteryChanged(): void {
-    this.invalidateReaderCanvas();
-  }
-
-  getReaderInfoValue(type: number, customTemplate: string): string {
-    const currentPage = this.localReaderPages[this.currentPageIndex];
-    const chapterCount = this.getChapterCount();
-    // 页层批次 4：页码 / 本章页数按当前章现算，窗口表含邻章页不能直接用 length。
-    const pageCount = this.currentChapterPageCount();
-    const localPageIndex = this.currentChapterPageIndex() + 1;
-    const chapterTitle = this.displayChapterTitle;
-    // 批4：时间与电量改读事件驱动缓存（上游 `ReadBookViewModel.pageTime` /
-    // `pageBatteryPercent`，由 `TimeBatteryReceiver` 的广播刷新），不再每帧现算。
-    const timeText = TimeBatteryEvents.currentTimeText();
-    const batteryPercent = TimeBatteryEvents.currentBatteryPercent();
-    const progressText = `${this.getWholeBookProgress().toFixed(1)}%`;
-    const fullPageIndex = this.getWholeBookPageIndex();
-    const fullPageCount = this.getWholeBookPageCount();
-    // Android 的自定义占位符在整本页数暂不可用时回退到本章页码和页数。
-    const customFullPageIndex = fullPageIndex > 0 ? `${fullPageIndex}` : `${localPageIndex}`;
-    const customFullPageCount = fullPageCount > 0 ? `${fullPageCount}` : `${Math.max(1, pageCount)}`;
-    let value = '';
-    if (type === 1) { value = chapterTitle; }
-    else if (type === 2) { value = timeText; }
-    else if (type === 3 || type === 10 || type === 13 || type === 14 || type === 15) { value = `${batteryPercent}%`; }
-    else if (type === 4) { value = `${localPageIndex}/${pageCount > 0 ? pageCount : '-'}`; }
-    else if (type === 5) { value = progressText; }
-    else if (type === 6) { value = `${localPageIndex}/${pageCount > 0 ? pageCount : '-' }  ${progressText}`; }
-    else if (type === 7) { value = this.book.title; }
-    else if (type === 8 || type === 9 || type === 16) { value = `${timeText} ${batteryPercent}%`; }
-    else if (type === 11) { value = `${this.getChapterIndex() + 1}/${chapterCount}`; }
-    else if (type === 12 || type === 17) { value = chapterTitle; }
-    else if (type === 18) {
-      value = customTemplate
-        .replaceAll('{BookName}', this.book.title)
-        .replaceAll('{ChapterTitle}', chapterTitle)
-        .replaceAll('{Time}', timeText)
-        .replaceAll('{BatteryPercent}', `${batteryPercent}%`)
-        .replaceAll('{ChapterIndex}', `${this.getChapterIndex() + 1}`)
-        .replaceAll('{ChapterSize}', `${chapterCount}`)
-        .replaceAll('{PageIndex}', `${localPageIndex}`)
-        .replaceAll('{PageSize}', `${pageCount > 0 ? pageCount : '-'}`)
-        .replaceAll('{PageRemaining}', `${pageCount > 0 ? Math.max(0, pageCount - localPageIndex) : '-'}`)
-        .replaceAll('{ReadProgress}', progressText)
-        .replaceAll('{FullPageIndex}', customFullPageIndex)
-        .replaceAll('{FullPageSize}', customFullPageCount);
-    } else if (type === 19) { value = this.getWholeBookPageText(); }
-    else if (type === 20) { value = `${this.getWholeBookPageText()}  ${progressText}`; }
-    if (currentPage === undefined && type === 4) { return '-'; }
-    return value;
-  }
-
-  getReaderInfoType(isHeader: boolean, position: number): number {
-    if (isHeader) {
-      if (position === 0) { return this.infoSettings.tipHeaderLeft; }
-      if (position === 1) { return this.infoSettings.tipHeaderMiddle; }
-      return this.infoSettings.tipHeaderRight;
-    }
-    if (position === 0) { return this.infoSettings.tipFooterLeft; }
-    if (position === 1) { return this.infoSettings.tipFooterMiddle; }
-    return this.infoSettings.tipFooterRight;
-  }
-
-  getReaderInfoTemplate(isHeader: boolean, position: number): string {
-    if (isHeader) {
-      if (position === 0) { return this.infoSettings.customTipHeaderLeft; }
-      if (position === 1) { return this.infoSettings.customTipHeaderMiddle; }
-      return this.infoSettings.customTipHeaderRight;
-    }
-    if (position === 0) { return this.infoSettings.customTipFooterLeft; }
-    if (position === 1) { return this.infoSettings.customTipFooterMiddle; }
-    return this.infoSettings.customTipFooterRight;
-  }
-
-  /** 图形型 tip：只在页眉页脚画图标/电池，不画文字（上游 LegacyReaderPageDecorationFactory.kt:253-263）。 */
-  isReaderInfoGraphic(type: number): boolean {
-    // 上游 LegacyReaderPageDecorationFactory.kt:250-262：3/8/13/14/15/16 是电池，12/17 是箭头，均非纯文字。
-    return type === 3 || type === 8 || type === 12 || type === 13 || type === 14 || type === 15 ||
-      type === 16 || type === 17;
-  }
-
-  /**
-   * 图形型 tip 里仍带文字的那几种（上游 LegacyReaderPageDecorationFactory.kt:264-271）：
-   * 8/16 带时间，12/17 带章节名，3/13/14/15 文字为空只画图标。
-   */
-  readerInfoGraphicKeepsText(type: number): boolean {
-    return type === 8 || type === 12 || type === 16 || type === 17;
-  }
-
-  /**
-   * 同一种 tip 只显示在最靠前的位置（上游 LegacyReaderPageDecorationFactory.kt:241-245）。
-   * 这样左中右三栏重复选中同一项时，不会三处都显示同一段文字。
-   */
-  isReaderInfoDuplicated(isHeader: boolean, position: number): boolean {
-    const type = this.getReaderInfoType(isHeader, position);
-    if (type === 0) { return false; }
-    const template = this.getReaderInfoTemplate(isHeader, position);
-    for (let index = 0; index < position; index++) {
-      if (this.getReaderInfoType(isHeader, index) !== type) { continue; }
-      // 自定义模板要连模板一起比：同是「自定义」但模板不同的两处都该显示。
-      if (type === 18 && this.getReaderInfoTemplate(isHeader, index) !== template) { continue; }
-      return true;
-    }
-    return false;
-  }
-
   /**
    * 页眉页脚图形型 tip 的绘制，逐项照抄上游 ReaderCanvasSurface.kt:3540-3790：
    * 电池 28dp 宽、内填充 x=4.2 宽=17*百分比/100 高=8、框内数字 8dp 粗体居中于 12.8dp、
@@ -8521,18 +8363,18 @@ export struct ReaderPage {
   private ReaderInfoTipGraphic(type: number, tint: string, isHeader: boolean) {
     if (type === 3) {
       // BATTERY_OUTER：外框 + 内填充，数字在电池右侧（外层文字负责）。
-      this.ReaderInfoBatteryGlyph(this.readerInfoBatteryPercent(), tint, false, true)
+      this.ReaderInfoBatteryGlyph(this.readerInfoControllerLogic.readerInfoBatteryPercent(), tint, false, true)
     } else if (type === 8 || type === 13) {
       // BATTERY_INNER：只有外框与框内数字，旧 BatteryView 的 INNER 模式填充是 GONE。
-      this.ReaderInfoBatteryGlyph(this.readerInfoBatteryPercent(), tint, true, false)
+      this.ReaderInfoBatteryGlyph(this.readerInfoControllerLogic.readerInfoBatteryPercent(), tint, true, false)
     } else if (type === 14) {
       // BATTERY_ICON：只画带填充的电池图标，不画数字。
-      this.ReaderInfoBatteryGlyph(this.readerInfoBatteryPercent(), tint, false, true)
+      this.ReaderInfoBatteryGlyph(this.readerInfoControllerLogic.readerInfoBatteryPercent(), tint, false, true)
     } else if (type === 15 || type === 16) {
       // BATTERY_CLASSIC：数字 + 描边矩形 + 电极，数字用等宽数字字体观感（加粗）。
       Row() {
-        Text(`${this.readerInfoBatteryPercent()}`)
-          .fontSize(this.getReaderInfoFontSize(isHeader)).fontWeight(FontWeight.Bold)
+        Text(`${this.readerInfoControllerLogic.readerInfoBatteryPercent()}`)
+          .fontSize(this.readerInfoControllerLogic.getReaderInfoFontSize(isHeader)).fontWeight(FontWeight.Bold)
           .fontColor(tint).maxLines(1)
         Column().width(2).height(5).backgroundColor(tint).margin({ left: 2 })
       }.height(14).justifyContent(FlexAlign.Center)
@@ -8573,10 +8415,6 @@ export struct ReaderPage {
     }.height(12).width(28).justifyContent(FlexAlign.Start)
   }
 
-  readerInfoBatteryPercent(): number {
-    return TimeBatteryEvents.currentBatteryPercent();
-  }
-
   @Builder
   private ReaderInfoRow(isHeader: boolean) {
     Column() {
@@ -8586,7 +8424,7 @@ export struct ReaderPage {
         this.ReaderInfoSlot(isHeader, 2, TextAlign.End)
       }.width('100%').height(18)
       if ((isHeader && this.infoSettings.showHeaderLine) || (!isHeader && this.infoSettings.showFooterLine)) {
-        Column().width('100%').height(1).backgroundColor(this.getReaderInfoDividerColor())
+        Column().width('100%').height(1).backgroundColor(this.readerInfoControllerLogic.getReaderInfoDividerColor())
       }
     }.width('100%').padding({
       left: isHeader ? this.paddingSettings.headerPaddingLeft : this.paddingSettings.footerPaddingLeft,
@@ -8604,32 +8442,32 @@ export struct ReaderPage {
   @Builder
   private ReaderInfoSlot(isHeader: boolean, position: number, align: TextAlign) {
     Row() {
-      if (this.isReaderInfoGraphic(this.getReaderInfoType(isHeader, position)) &&
-        !this.isReaderInfoDuplicated(isHeader, position)) {
-        if (this.readerInfoGraphicKeepsText(this.getReaderInfoType(isHeader, position)) &&
-          (this.getReaderInfoType(isHeader, position) === 8 || this.getReaderInfoType(isHeader, position) === 16)) {
-          Text(this.getReaderInfoValue(this.getReaderInfoType(isHeader, position),
-            this.getReaderInfoTemplate(isHeader, position)))
-            .fontSize(this.getReaderInfoFontSize(isHeader)).fontFamily(this.readerInfoFontFamily(isHeader))
-            .fontColor(this.getReaderInfoColor(isHeader)).margin({ right: 4 })
+      if (this.readerInfoControllerLogic.isReaderInfoGraphic(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position)) &&
+        !this.readerInfoControllerLogic.isReaderInfoDuplicated(isHeader, position)) {
+        if (this.readerInfoControllerLogic.readerInfoGraphicKeepsText(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position)) &&
+          (this.readerInfoControllerLogic.getReaderInfoType(isHeader, position) === 8 || this.readerInfoControllerLogic.getReaderInfoType(isHeader, position) === 16)) {
+          Text(this.readerInfoControllerLogic.getReaderInfoValue(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position),
+            this.readerInfoControllerLogic.getReaderInfoTemplate(isHeader, position)))
+            .fontSize(this.readerInfoControllerLogic.getReaderInfoFontSize(isHeader)).fontFamily(this.readerInfoFontFamily(isHeader))
+            .fontColor(this.readerInfoControllerLogic.getReaderInfoColor(isHeader)).margin({ right: 4 })
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        this.ReaderInfoTipGraphic(this.getReaderInfoType(isHeader, position), this.getReaderInfoColor(isHeader),
+        this.ReaderInfoTipGraphic(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position), this.readerInfoControllerLogic.getReaderInfoColor(isHeader),
           isHeader)
-        if (this.readerInfoGraphicKeepsText(this.getReaderInfoType(isHeader, position)) &&
-          (this.getReaderInfoType(isHeader, position) === 12 || this.getReaderInfoType(isHeader, position) === 17)) {
-          Text(this.getReaderInfoValue(this.getReaderInfoType(isHeader, position),
-            this.getReaderInfoTemplate(isHeader, position)))
-            .fontSize(this.getReaderInfoFontSize(isHeader)).fontFamily(this.readerInfoFontFamily(isHeader))
-            .fontColor(this.getReaderInfoColor(isHeader)).margin({ left: 8 })
+        if (this.readerInfoControllerLogic.readerInfoGraphicKeepsText(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position)) &&
+          (this.readerInfoControllerLogic.getReaderInfoType(isHeader, position) === 12 || this.readerInfoControllerLogic.getReaderInfoType(isHeader, position) === 17)) {
+          Text(this.readerInfoControllerLogic.getReaderInfoValue(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position),
+            this.readerInfoControllerLogic.getReaderInfoTemplate(isHeader, position)))
+            .fontSize(this.readerInfoControllerLogic.getReaderInfoFontSize(isHeader)).fontFamily(this.readerInfoFontFamily(isHeader))
+            .fontColor(this.readerInfoControllerLogic.getReaderInfoColor(isHeader)).margin({ left: 8 })
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       } else {
-        Text(this.isReaderInfoDuplicated(isHeader, position) ? ''
-          : this.getReaderInfoValue(this.getReaderInfoType(isHeader, position),
-            this.getReaderInfoTemplate(isHeader, position)))
-          .fontSize(this.getReaderInfoFontSize(isHeader)).fontFamily(this.readerInfoFontFamily(isHeader))
-          .fontColor(this.getReaderInfoColor(isHeader))
+        Text(this.readerInfoControllerLogic.isReaderInfoDuplicated(isHeader, position) ? ''
+          : this.readerInfoControllerLogic.getReaderInfoValue(this.readerInfoControllerLogic.getReaderInfoType(isHeader, position),
+            this.readerInfoControllerLogic.getReaderInfoTemplate(isHeader, position)))
+          .fontSize(this.readerInfoControllerLogic.getReaderInfoFontSize(isHeader)).fontFamily(this.readerInfoFontFamily(isHeader))
+          .fontColor(this.readerInfoControllerLogic.getReaderInfoColor(isHeader))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }.layoutWeight(1).height('100%')
@@ -8700,8 +8538,8 @@ export struct ReaderPage {
                 // syncReaderCanvasBodyHeight 再触发 rebuildReaderPages()，批 3 的抖动就回来了。
                 this.readerCanvasRenderControllerLogic.syncReaderCanvasBodyHeight(readerLengthToNumber(newArea.height) -
                   this.readerStatusBarReserve() -
-                  (this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0) -
-                  (this.isReaderFooterVisible() ? this.getReaderInfoReserve(false) : 0));
+                  (this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0) -
+                  (this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0));
                 this.readerCanvasRenderControllerLogic.paintReaderCanvas();
               })
             // 页脚已搬进画布（见 footerDecoration）：这里不再放 ArkUI 节点，
@@ -8728,7 +8566,7 @@ export struct ReaderPage {
             // topPx = 正文视口顶边，与页眉不重叠。
             .margin({
               top: this.readerStatusBarReserve() +
-                this.paddingSettings.paddingTop + (this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0),
+                this.paddingSettings.paddingTop + (this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0),
               right: this.paddingSettings.paddingRight + 6
             })
             .translate({ x: this.pageTurnOffsetX, y: this.pageTurnOffsetY + this.bookmarkPullOffset })
@@ -9101,7 +8939,7 @@ export struct ReaderPage {
         // 正文视口顶边与书签角标的 topPx 同一口径（状态栏预留 + 上内边距 + 页眉预留）。
         .margin({
           top: this.readerStatusBarReserve() + this.paddingSettings.paddingTop +
-            (this.isReaderHeaderVisible() ? this.getReaderInfoReserve(true) : 0) + 8
+            (this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0) + 8
         })
         .alignSelf(ItemAlign.Center)
         .zIndex(10)
