@@ -169,6 +169,7 @@ import { ReaderAutoPageController, ReaderAutoPageHost } from '../reader/core/pag
 import { ReaderVolumeKeyPageController, ReaderVolumeKeyPageHost } from '../reader/core/page/ReaderVolumeKeyPageController.ets';
 import { ReaderTitleLayoutController, ReaderTitleLayoutHost } from '../reader/core/page/ReaderTitleLayoutController.ets';
 import { ReaderSelectionMenuController, ReaderSelectionMenuHost } from '../reader/core/selection/ReaderSelectionMenuController.ets';
+import { ReaderProgressController, ReaderProgressHost } from '../reader/core/page/ReaderProgressController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -923,7 +924,6 @@ export struct ReaderPage {
   private pageTurnTimer: number = -1;
   /** 滚动模式进度节流定时器；`-1` 表示没有待刷新。 */
   private scrollProgressTimer: number = -1;
-  private pendingScrollProgress: number = 0;
   // 分页输入防抖：几十个 @Prop 的 @Watch 会连续触发，合并成一帧后再排一次
   private static readonly PAGINATION_DEBOUNCE_MILLIS: number = 16;
   // 图片尺寸是一张张异步量出来的，窗口给长一点，让同一章的尺寸尽量聚成一批只排一次
@@ -1973,7 +1973,7 @@ export struct ReaderPage {
    * 音量键翻页（按键解析/消费/同步）
    * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderVolumeKeyPageController.ets`。
    */
-  private readerVolumeKeyPageControllerLogic: ReaderVolumeKeyPageController = new ReaderVolumeKeyPageController(this);
+  readerVolumeKeyPageControllerLogic: ReaderVolumeKeyPageController = new ReaderVolumeKeyPageController(this);
 
   getKeyPageOnLongPress(): boolean { return this.keyPageOnLongPress; }
   getNextKeys(): string { return this.nextKeys; }
@@ -2027,6 +2027,29 @@ export struct ReaderPage {
   setAiTextLogic(next: ReaderAiTextController): void { this.aiTextLogic = next; }
   getOnOpenReplaceRulesWithPattern(): (pattern: string) => void { return this.onOpenReplaceRulesWithPattern; }
   setOnOpenReplaceRulesWithPattern(next: (pattern: string) => void): void { this.onOpenReplaceRulesWithPattern = next; }
+
+  /**
+   * 进度恢复（保存/恢复/上报/跳章）
+   * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderProgressController.ets`。
+   */
+  private readerProgressControllerLogic: ReaderProgressController = new ReaderProgressController(this);
+
+  setCurrentPageIndex(next: number): void { this.currentPageIndex = next; }
+  getLastReportedProgress(): number { return this.lastReportedProgress; }
+  setLastReportedProgress(next: number): void { this.lastReportedProgress = next; }
+  getReaderProgress(): number { return this.readerProgress; }
+  setReaderProgress(next: number): void { this.readerProgress = next; }
+  getRestoredProgressPosition(): boolean { return this.restoredProgressPosition; }
+  setRestoredProgressPosition(next: boolean): void { this.restoredProgressPosition = next; }
+  setScrollOffset(next: number): void { this.scrollOffset = next; }
+  getOnProgressChange(): (bookId: string, chapterIndex: number, progress: number,
+    chapterPosition: number, androidCoordinate: boolean) => void { return this.onProgressChange; }
+  setOnProgressChange(next: (bookId: string, chapterIndex: number, progress: number,
+    chapterPosition: number, androidCoordinate: boolean) => void): void { this.onProgressChange = next; }
+  getScrollDrivenHandoffChapter(): number { return this.scrollDrivenHandoffChapter; }
+  setScrollDrivenHandoffChapter(next: number): void { this.scrollDrivenHandoffChapter = next; }
+  getScrollProgressTimer(): number { return this.scrollProgressTimer; }
+  setScrollProgressTimer(next: number): void { this.scrollProgressTimer = next; }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -2872,7 +2895,7 @@ export struct ReaderPage {
   }
 
   /** 当前页的章内位置（窗口页表下标 → 章身份 + 章内页号 + 本章页数）。 */
-  private currentChapterPosition(): ReaderChapterPagePosition | undefined {
+  currentChapterPosition(): ReaderChapterPagePosition | undefined {
     return chapterPosition(this.localReaderPages, this.currentPageIndex);
   }
 
@@ -3633,7 +3656,7 @@ export struct ReaderPage {
     const consumedBookmarkTarget = this.pendingBookmarkTargetPosition >= 0;
     this.pendingBookmarkTargetPosition = -1;
     if (this.effectivePageAnim() !== 3 && forceProgressCommit) {
-      this.reportReaderPageProgress();
+      this.readerProgressControllerLogic.reportReaderPageProgress();
     } else {
       this.syncProgressIndexFromPosition();
     }
@@ -3838,7 +3861,7 @@ export struct ReaderPage {
         ? sourcePos / this.localSemanticDocument.sourceLength * 100 : 0;
       this.readerProgress = progress;
       this.lastReportedProgress = Math.round(progress);
-      this.emitReaderProgress(progress, sourcePos, true);
+      this.readerProgressControllerLogic.emitReaderProgress(progress, sourcePos, true);
     }
     this.restoreReadAloudFollowIfBackOnPosition();
     this.invalidateReaderCanvas();
@@ -3969,7 +3992,7 @@ export struct ReaderPage {
    * 朗读服务自身驱动的挪页（onReadAloudSpanChanged）不经过这里，因此不需要
    * 上游 BaseReadAloudService.speechDrivingNavigation 那样的显式标志。
    */
-  private notifyManualNavigation(): void {
+  notifyManualNavigation(): void {
     if (!this.readAloudActive) {
       return;
     }
@@ -4066,33 +4089,6 @@ export struct ReaderPage {
   /** `currentPageIndex` 变化即翻页（含滚动跨页、跳页、换章落页）。 */
   private onReaderCurrentPageChanged(): void {
     this.onReaderPageChanged();
-  }
-
-  private reportReaderPageProgress(): void {
-    const page = this.localReaderPages[this.currentPageIndex];
-    if (page === undefined) { return; }
-    this.readerVolumeKeyPageControllerLogic.resolveStartPosition();
-    this.syncProgressIndexFromPosition();
-    const renderPosition = Math.max(0, Math.min(this.localSemanticContent.length, page.startPosition));
-    const position = LocalTextSemantics.toSourcePosition(this.localSemanticDocument, renderPosition);
-    const progress = this.localSemanticDocument.sourceLength > 0
-      ? position / this.localSemanticDocument.sourceLength * 100 : 0;
-    this.readerProgress = progress;
-    this.lastReportedProgress = Math.round(progress);
-    this.emitReaderProgress(progress, position, true);
-  }
-
-  private emitReaderProgress(progress: number, chapterPosition: number, androidCoordinate: boolean): void {
-    // 滚动模式跨章后，可见页可能已经落在邻章（手指滚过去的），而 `book.chapterIndex`
-    // 要等换章请求往返才更新。进度几何（`readerScrollContentHeight` /
-    // `readerScrollAbsoluteOffset`）一律按**当前页所属章**算，这里报的章号必须同口径，
-    // 否则宿主会把「下一章的百分比」记到上一章上。
-    // 宿主那侧有章号闸门（`acceptReaderProgress` 发现章号不符就丢弃），
-    // 短暂的不一致只会丢一帧进度，不会写坏数据。
-    const pageChapter = this.usesCanvasScroll()
-      ? (this.currentChapterPosition()?.chapterIndex ?? this.getChapterIndex())
-      : this.getChapterIndex();
-    this.onProgressChange(this.book.id, pageChapter, progress, chapterPosition, androidCoordinate);
   }
 
   private getCurrentPageBookmarkRange(): ReaderBookmarkPageRange | undefined {
@@ -4356,7 +4352,7 @@ export struct ReaderPage {
       this.pageTurnAnimating = false;
       this.turnAnimator = undefined;
       this.leaveScrollMotion();
-      this.updateProgress();
+      this.readerProgressControllerLogic.updateProgress();
       // 上游 tapScrollPage 触界抛 ReaderScrollBoundaryReached 直接跳出这一段，
       // 顺带把这一下点击转成翻章；本地在动画收尾时补同样的动作。
       if (hitBoundary) {
@@ -4729,7 +4725,7 @@ export struct ReaderPage {
         stopped = true;
         if (!this.scrollFlingBoundaryTurned) {
           this.scrollFlingBoundaryTurned = true;
-          this.updateProgress();
+          this.readerProgressControllerLogic.updateProgress();
           this.onTurnChapterBoundary(step < 0 ? 1 : -1);
         }
       }
@@ -4737,7 +4733,7 @@ export struct ReaderPage {
     animator.onFinish = () => {
       this.turnAnimator = undefined;
       this.leaveScrollMotion();
-      this.updateProgress();
+      this.readerProgressControllerLogic.updateProgress();
     };
     this.turnAnimator = animator;
     animator.play();
@@ -4775,7 +4771,7 @@ export struct ReaderPage {
     const nextPageIndex = locateChapterPage(this.localReaderPages, position.chapterIndex, localNext);
     this.currentPageIndex = nextPageIndex;
     this.readerCanvasSelectionControllerLogic.resetCanvasSelectionState();
-    this.reportReaderPageProgress();
+    this.readerProgressControllerLogic.reportReaderPageProgress();
     this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     this.notifyManualNavigation();
   }
@@ -4800,7 +4796,7 @@ export struct ReaderPage {
     }
     if (this.effectivePageAnim() === 5) {
       this.currentPageIndex = nextPageIndex;
-      this.reportReaderPageProgress();
+      this.readerProgressControllerLogic.reportReaderPageProgress();
       // 无动画翻页也要重绘：currentPageIndex 是 @State 但没有 @Watch，画布不会自己刷新。
       this.readerCanvasRenderControllerLogic.paintReaderCanvas();
       this.notifyManualNavigation();
@@ -4875,7 +4871,7 @@ export struct ReaderPage {
       this.turnAnimator = undefined;
       // 上游 ReaderSelectionLifecyclePolicy：程序化翻页要清选区，否则旧页的选区会画到新页上
       this.readerCanvasSelectionControllerLogic.resetCanvasSelectionState();
-      this.reportReaderPageProgress();
+      this.readerProgressControllerLogic.reportReaderPageProgress();
       this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     };
     this.turnAnimator = animator;
@@ -5104,7 +5100,7 @@ export struct ReaderPage {
     if (action === '替换(启用/禁用)') { this.onReplaceEnabledChange(!this.replaceEnabled); return; }
     if (action === '目录') { this.onOpenCatalog(); return; }
     if (action === '全文搜索') { this.onOpenSearchContent(); return; }
-    if (action === '同步阅读进度') { this.reportReaderPageProgress(); return; }
+    if (action === '同步阅读进度') { this.readerProgressControllerLogic.reportReaderPageProgress(); return; }
     if (action === '朗读上一段') { this.onReadAloudPrevParagraph(); return; }
     if (action === '朗读下一段') { this.onReadAloudNextParagraph(); return; }
     if (action === '朗读暂停/继续') { this.onReadAloudPauseToggle(); return; }
@@ -5120,7 +5116,7 @@ export struct ReaderPage {
    * 从当前位置重置滑块进度索引（页码档=章内页号，章节档=章号）。
    * 唯一的 sliderProgressIndex 重置入口，避免各调用点语义漂移。
    */
-  private syncProgressIndexFromPosition(): void {
+  syncProgressIndexFromPosition(): void {
     const maximum = Math.max(0, this.getProgressSliderMaximum());
     const raw = this.isPageProgressMode() && this.localReaderPages.length > 0
       ? this.currentChapterPageIndex() : this.getChapterIndex();
@@ -6997,7 +6993,7 @@ export struct ReaderPage {
 
 
 
-  private usesLocalPagination(): boolean {
+  usesLocalPagination(): boolean {
     // P3-E：在线书也要走画布分页，不再以 isLocal 限制。
     return this.effectivePageAnim() !== 3;
   }
@@ -7070,7 +7066,7 @@ export struct ReaderPage {
    * 画布把整章按页堆叠绘制，`scrollOffset` 就是这个堆叠坐标系里的平移量，
    * 所以可滚范围不再是 `Scroll` 组件的内容尺寸，而是 `readerScrollContentHeight()`。
    */
-  private readerScrollTotalHeight(): number {
+  readerScrollTotalHeight(): number {
     return Math.max(0, this.readerScrollContentHeight() - this.viewportHeight);
   }
 
@@ -7080,7 +7076,7 @@ export struct ReaderPage {
    * `scrollOffset` 只记「相对当前页」的平移（上游 scrollOffsetState 同口径），
    * 直接用它会每换一页就把进度打回 0，进度条与「跳到百分比」都会错。
    */
-  private readerScrollAbsoluteOffset(): number {
+  readerScrollAbsoluteOffset(): number {
     const pages = this.localReaderPages;
     // 页层批次 4：只累加「本章、当前页之前」的页 extent，窗口表里排在前面的
     // 上一章页不算进本章绝对位移。
@@ -7108,7 +7104,7 @@ export struct ReaderPage {
   }
 
   /** 把章内绝对位移还原成「当前页索引 + 页内偏移」。 */
-  private seekReaderScrollAbsolute(target: number): void {
+  seekReaderScrollAbsolute(target: number): void {
     if (!this.chapterBoundaryContinuation) { this.pendingChapterScrollVp = 0; }
     const pages = this.localReaderPages;
     if (pages.length === 0) {
@@ -7216,92 +7212,6 @@ export struct ReaderPage {
       order++;
     }
     return startVp;
-  }
-
-  /**
-   * 滚动模式下的进度刷新。上游 `ReadBookViewModel.kt:2506-2518` 把滚动热路径的进度发布
-   * 延迟 250ms 再做（`composeProgressJob` + `delay(250L)`），拖拽期不逐帧刷新底栏，
-   * 否则进度条数字跟着手指抖。这里同口径：连续调用只保留最后一次，250ms 后才真正落到
-   * `sliderProgressIndex` 与进度回调上。
-   */
-  private updateProgress(): void {
-    if (this.usesLocalPagination()) { return; }
-    if (this.startPositionPending) { return; }
-    const totalScrollHeight = this.readerScrollTotalHeight();
-    if (totalScrollHeight <= 0) {
-      return;
-    }
-    const progress = Math.max(0, Math.min(100,
-      Math.round(this.readerScrollAbsoluteOffset() / totalScrollHeight * 100)));
-    this.readerProgress = progress;
-    if (!this.usesCanvasScroll()) {
-      this.applyScrollProgress(progress);
-      return;
-    }
-    this.pendingScrollProgress = progress;
-    if (this.scrollProgressTimer >= 0) {
-      clearTimeout(this.scrollProgressTimer);
-    }
-    this.scrollProgressTimer = setTimeout(() => {
-      this.scrollProgressTimer = -1;
-      this.applyScrollProgress(this.pendingScrollProgress);
-    }, ReaderPage.SCROLL_PROGRESS_THROTTLE_MS);
-  }
-
-  /** 把节流后的进度落到滑块与进度回调上。 */
-  private applyScrollProgress(progress: number): void {
-    this.syncProgressIndexFromPosition();
-    if (progress !== this.lastReportedProgress) {
-      this.lastReportedProgress = progress;
-      this.emitReaderProgress(progress, Math.round(this.content.length * progress / 100), false);
-    }
-  }
-
-  private restoreProgressPosition(): void {
-    if (this.usesLocalPagination()) { return; }
-    if (this.startPositionPending) { return; }
-    if (this.restoredProgressPosition) {
-      return;
-    }
-    // 页层批次 4：滚动驱动换章进行中不走绝对位移还原。
-    // 这里还有一套位置（页表下标 + 页内偏移）是用户眼睛正看着的，
-    // 用宿主的整章百分比覆盖它就是一次回跳。
-    if (this.usesCanvasScroll() && this.scrollDrivenHandoffChapter >= 0) {
-      return;
-    }
-    const totalScrollHeight = this.readerScrollTotalHeight();
-    if (totalScrollHeight <= 0) {
-      return;
-    }
-    this.restoredProgressPosition = true;
-    const chapterProgress = this.book.chapterProgress ?? 0;
-    this.seekReaderScrollAbsolute(totalScrollHeight * chapterProgress / 100);
-    this.readerProgress = chapterProgress;
-    this.lastReportedProgress = chapterProgress;
-    this.syncProgressIndexFromPosition();
-    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-  }
-
-  /**
-   * 页码档：把滑块值（章内页号）换算成窗口页表下标并跳过去。
-   * 上游 ReadBookController.publishDirectReaderWindow 每换页刷新、ViewModel 节流落库。
-   * currentChapterPosition() 为 undefined（页表未就绪）时直接 return，不加兜底。
-   */
-  private seekToChapterPage(chapterPageIndex: number): void {
-    const position = this.currentChapterPosition();
-    if (position === undefined) { return; }
-    const target = locateChapterPage(this.localReaderPages, position.chapterIndex, chapterPageIndex);
-    if (target < 0) { return; }
-    if (this.scrollProgressTimer >= 0) {
-      clearTimeout(this.scrollProgressTimer);
-      this.scrollProgressTimer = -1;
-    }
-    this.currentPageIndex = target;
-    this.scrollOffset = 0;
-    this.readerCanvasSelectionControllerLogic.resetCanvasSelectionState();
-    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    this.reportReaderPageProgress();
-    this.notifyManualNavigation();
   }
 
   private getDisplayContent(content: string): string {
@@ -7845,8 +7755,8 @@ export struct ReaderPage {
     this.rebuildReaderPages();
     if (this.usesLocalPagination()) { return; }
     // 连续滚动模式没有 Scroll 组件可量，进度只由分页累加高度推出（readerScrollTotalHeight）
-    this.restoreProgressPosition();
-    this.updateProgress();
+    this.readerProgressControllerLogic.restoreProgressPosition();
+    this.readerProgressControllerLogic.updateProgress();
   }
 
   getReadingTextColor(): string {
@@ -8410,12 +8320,12 @@ export struct ReaderPage {
               if (hitBoundary && !this.scrollDragBoundaryTurned) {
                 this.scrollDragBoundaryTurned = true;
                 this.cancelTurnAnimator();
-                this.updateProgress();
+                this.readerProgressControllerLogic.updateProgress();
                 this.onTurnChapterBoundary(deltaVp < 0 ? 1 : -1);
               }
             })
             .onActionEnd((event: GestureEvent) => {
-              this.updateProgress();
+              this.readerProgressControllerLogic.updateProgress();
               // 抬手惯性（上游 ReaderCanvasSurface.kt:1414-1452 animateDecay）。
               // 速度沿用 ArkUI 给的 velocityY（vp/s，手指向下为正），与 delta 同号。
               //
@@ -8706,7 +8616,7 @@ export struct ReaderPage {
                             return;
                           }
                           this.sliderDragPreviewPageIndex = index;
-                          this.seekToChapterPage(index);
+                          this.readerProgressControllerLogic.seekToChapterPage(index);
                         } else if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
                           this.onSelectChapterIndex(index);
                         }
