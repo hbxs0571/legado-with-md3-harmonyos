@@ -121,7 +121,6 @@ import { BgmSceneTableSheet } from '../components/BgmSceneTableSheet';
 import { DictSheet } from '../components/DictSheet';
 import { SemanticInlineStyle } from '../lib/HtmlStyledText';
 import { inlineStyleToCanvasRange } from '../lib/InlineStyleRanges';
-import { HiddenSpan, scanHiddenSpans, toBodyOnly, toRawText } from '../reader/core/source/ReaderBodyOnlyFilter';
 import {
   readerCanvasArgb, readerCanvasHandleDistance, readerCanvasHighlightDecoration,
   readerCanvasMarkingBackgroundArgb, readerCanvasMarkingDecoration, readerLengthToNumber,
@@ -151,6 +150,8 @@ import { ReaderCharsetDialog } from '../components/ReaderCharsetDialog';
 import { ReaderImageStyleMenu } from '../components/ReaderImageStyleMenu';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
+// 「编辑内容」弹层（批12 从本文件抽出）。
+import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
@@ -1177,16 +1178,8 @@ export struct ReaderPage {
   @State autoPageSettingsVisible: boolean = false;
   @State autoPageSecondsRemaining: number = 10;
   @State autoPageWaitingForChapter: boolean = false;
+  /** 编辑弹层显隐；标题/正文/折叠开关/片段扫描都搬进 `ReaderContentEditSheet`。 */
   @State contentEditVisible: boolean = false;
-  @State contentEditTitle: string = '';
-  @State contentEditBody: string = '';
-  /**
-   * 编辑弹层的「仅正文」折叠开关，对齐上游 `ReadContentEditDelegate` 的 `bodyOnly`。
-   * 折叠只改编辑框里显示的文字，保存时按占位标记把原始片段插回。
-   */
-  @State contentEditBodyOnly: boolean = false;
-  /** 打开编辑弹层那一刻扫描到的非正文片段，折叠与插回共用同一份。 */
-  @State contentEditHiddenSpans: HiddenSpan[] = [];
   @State textProcessingVisible: boolean = false;
   // F-57：划词净化 / 划词改写三块状态，对齐上游 `ReadAiUiState` 的三个分支。
   @State aiTextCleanState: AiTextCleanUiState = emptyAiTextCleanState();
@@ -6258,32 +6251,9 @@ export struct ReaderPage {
     this.logSheetVisible = true;
   }
 
-  /**
-   * 打开「编辑内容」弹层。
-   *
-   * 打开时先按当前 `adaptSpecialStyle` 扫一遍非正文片段（`<img>`、`<usehtml>` 整段、
-   * `[newpage]`），折叠开关与保存时的插回都复用这同一份扫描结果——上游
-   * `ReadContentEditDelegate.adopt()` 也是打开时扫一次、之后不再重扫。
-   */
+  /** 打开「编辑内容」弹层（视图与编辑态在 `ReaderContentEditSheet` 内）。 */
   private openContentEditor(): void {
-    this.contentEditTitle = this.chapterTitle;
-    this.contentEditBody = this.content;
-    this.contentEditHiddenSpans = scanHiddenSpans(this.content, this.adaptSpecialStyle);
-    this.contentEditBodyOnly = false;
     this.contentEditVisible = true;
-  }
-
-  /** 切换「仅正文」：只改编辑框显示的文字，不动 `contentEditBody` 保存时的还原依据。 */
-  private setContentEditBodyOnly(enabled: boolean): void {
-    if (enabled === this.contentEditBodyOnly) {
-      return;
-    }
-    if (enabled) {
-      this.contentEditBody = toBodyOnly(this.contentEditBody, this.contentEditHiddenSpans);
-    } else {
-      this.contentEditBody = toRawText(this.contentEditBody, this.contentEditHiddenSpans);
-    }
-    this.contentEditBodyOnly = enabled;
   }
 
   private addCurrentPageBookmark(): void {
@@ -13533,68 +13503,21 @@ export struct ReaderPage {
       }
 
       if (this.contentEditVisible) {
-        Stack({ alignContent: Alignment.Center }) {
-          // 遮罩用 M3 的 scrim 口径 Black α0.32（0x52），原来是 0x99 = 60%，比上游深一倍。
-          Column().width('100%').height('100%').backgroundColor('#52000000')
-            .onClick(() => this.contentEditVisible = false)
-          Column() {
-            Row() {
-              Text(Strings.get('edit_content')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-              Blank()
-              Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).onClick(() => this.contentEditVisible = false)
-            }.width('100%').padding({ bottom: 14 })
-            // 「仅正文」开关：把 <img>/<usehtml>/[newpage] 折叠成〔图片1〕这类占位，
-            // 对齐上游 ReadContentEditDelegate 的 bodyOnly 开关（ReaderBodyOnlyFilter）。
-            Row() {
-              Column() {
-                Text('仅正文').fontSize(LABEL_LARGE_EMPHASIZED).fontColor(this.themeColorTextPrimary)
-                Text('折叠图片、富文本与分页标记，避免误删源码')
-                  .fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-              // 上游这处是 RoundDropdownMenuItem（ContentEditSheet.kt:125-132）里的开关项，
-              // 本地保留「行内开关」的形态，只把 Toggle 换成与全仓一致的 UiSwitchControl。
-              UiSwitchControl({
-                checked: this.contentEditBodyOnly,
-                onChange: (isOn: boolean) => this.setContentEditBodyOnly(isOn)
-              })
-            }
-            .width('100%').padding({ top: 4, bottom: 10 })
-            TextInput({ text: this.contentEditTitle, placeholder: Strings.get('manga_check_chapter_name') })
-              .width('100%').height(48).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
-              .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(10).padding({ left: 12, right: 12 })
-              .onChange((value: string) => this.contentEditTitle = value)
-            TextArea({ text: this.contentEditBody, placeholder: '章节正文' })
-              .width('100%').layoutWeight(1).margin({ top: 10 })
-              .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).backgroundColor(this.themeColorSurfaceTertiary)
-              .borderRadius(10).padding(12)
-              .onChange((value: string) => this.contentEditBody = value)
-            Row() {
-              Text(Strings.get('content_edit_reset')).fontSize(LABEL_LARGE_EMPHASIZED).fontColor(this.themeColorTextSecondary).layoutWeight(1).textAlign(TextAlign.Center)
-                .onClick(() => {
-                  // 还原也回到「折叠态」：与刚打开弹层时看到的一致，
-                  // 用户点还原后再关掉「仅正文」仍能拿回完整正文。
-                  this.contentEditTitle = this.chapterTitle;
-                  this.contentEditBody = this.contentEditBodyOnly
-                    ? toBodyOnly(this.content, this.contentEditHiddenSpans) : this.content;
-                })
-              // 保存按钮：底=primary、字=onPrimary；本地没有 OnPrimary 键，用 surfacePrimary 近似。
-              Text('保存').fontSize(LABEL_LARGE).fontColor(this.themeColorSurfacePrimary).textAlign(TextAlign.Center)
-                .width(84).padding({ top: 10, bottom: 10 }).backgroundColor(this.themeColorAccent).borderRadius(18)
-                .onClick(() => {
-                  const currentPage = this.localReaderPages[this.currentPageIndex];
-                  this.pendingBookmarkTargetPosition = currentPage?.startPosition ?? 0;
-                  // 折叠态保存：按占位标记把原始片段插回，图片/富文本/分页标记不会丢。
-                  const savedBody = this.contentEditBodyOnly
-                    ? toRawText(this.contentEditBody, this.contentEditHiddenSpans) : this.contentEditBody;
-                  this.onSaveChapterContent(this.getChapterIndex(), this.contentEditTitle, savedBody);
-                  this.contentEditVisible = false;
-                })
-            }.width('100%').padding({ top: 14 })
-          }
-          .width('92%').height('76%').padding(18).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(22)
-          .onClick(() => {})
-        }.width('100%').height('100%')
+        // 弹层视图与编辑态在 ReaderContentEditSheet 内，页面只负责显隐与落库。
+        ReaderContentEditSheet({
+          initialTitle: this.chapterTitle,
+          initialContent: this.content,
+          adaptSpecialStyle: this.adaptSpecialStyle,
+          onSave: (title: string, body: string) => {
+            const currentPage = this.localReaderPages[this.currentPageIndex];
+            this.pendingBookmarkTargetPosition = currentPage?.startPosition ?? 0;
+            this.onSaveChapterContent(this.getChapterIndex(), title, body);
+            this.contentEditVisible = false;
+          },
+          onDismiss: () => { this.contentEditVisible = false; }
+        })
       }
+
 
       if (this.textProcessingVisible) {
         ReaderTextProcessingSheet({
