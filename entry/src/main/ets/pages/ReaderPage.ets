@@ -159,6 +159,7 @@ import { ReaderWindowController } from '../reader/core/window/ReaderWindowContro
 import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/menu/ReaderMenuStyleController.ets';
 import { ReaderCanvasRenderController, ReaderCanvasRenderHost } from '../reader/core/canvas/ReaderCanvasRenderController.ets';
 import { ReaderCanvasSelectionController, ReaderCanvasSelectionHost } from '../reader/core/canvas/ReaderCanvasSelectionController.ets';
+import { ReaderTopActionController, ReaderTopActionHost } from '../reader/core/menu/ReaderTopActionController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1784,6 +1785,78 @@ export struct ReaderPage {
   // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
   refreshCanvasSelectionMenuAnchor(request: ReaderCanvasDrawRequest): void { return this.readerCanvasSelectionControllerLogic.refreshCanvasSelectionMenuAnchor(request); }
 
+  /**
+   * 顶部动作栏（动作分页/可见项/标题胶囊/选中态）
+   * 批12 判据③ 拆分的产物，见 `reader/core/menu/ReaderTopActionController.ets`。
+   */
+  private readerTopActionControllerLogic: ReaderTopActionController = new ReaderTopActionController(this);
+
+  getAutoPageActive(): boolean { return this.autoPageActive; }
+  getBookSourceCustomButton(): boolean { return this.bookSourceCustomButton; }
+  getBookSourceLoginUrl(): string { return this.bookSourceLoginUrl; }
+  getBottomActions(): ReaderBottomActionConfig[] { return this.bottomActions; }
+  getBottomItemsPerRow(): number { return this.bottomItemsPerRow; }
+  getBottomRowCount(): number { return this.bottomRowCount; }
+  getChapterPayable(): boolean { return this.chapterPayable; }
+  getCurrentBottomActionPage(): number { return this.currentBottomActionPage; }
+  getEffectiveReplaceRuleIds(): number[] { return this.effectiveReplaceRuleIds; }
+  getEyeProtectionActive(): boolean { return this.eyeProtectionActive; }
+  getMoreActionMenuId(): string { return this.moreActionMenuId; }
+  setMoreActionMenuId(next: string): void { this.moreActionMenuId = next; }
+  getOverflowVisible(): boolean { return this.overflowVisible; }
+  setOverflowVisible(next: boolean): void { this.overflowVisible = next; }
+  getReadAloudActive(): boolean { return this.readAloudActive; }
+  getReadAloudCapsuleSettings(): ReadAloudSettingsSnapshot { return this.readAloudCapsuleSettings; }
+  getReadMenuTopBarTitleCapsule(): boolean { return this.readMenuTopBarTitleCapsule; }
+  getSliderProgressIndex(): number { return this.sliderProgressIndex; }
+  getTextProcessingVisible(): boolean { return this.textProcessingVisible; }
+  setTextProcessingVisible(next: boolean): void { this.textProcessingVisible = next; }
+  getTitleBarCompact(): boolean { return this.titleBarCompact; }
+  getTitleBarMode(): string { return this.titleBarMode; }
+  getTopActions(): ReaderBottomActionConfig[] { return this.topActions; }
+  getOnDisableSource(): () => void { return this.onDisableSource; }
+  setOnDisableSource(next: () => void): void { this.onDisableSource = next; }
+  getOnOpenAiChat(): () => void { return this.onOpenAiChat; }
+  setOnOpenAiChat(next: () => void): void { this.onOpenAiChat = next; }
+  getOnOpenCatalog(): () => void { return this.onOpenCatalog; }
+  setOnOpenCatalog(next: () => void): void { this.onOpenCatalog = next; }
+  getOnOpenChangeSource(): () => void { return this.onOpenChangeSource; }
+  setOnOpenChangeSource(next: () => void): void { this.onOpenChangeSource = next; }
+  getOnOpenChapterPay(): () => void { return this.onOpenChapterPay; }
+  setOnOpenChapterPay(next: () => void): void { this.onOpenChapterPay = next; }
+  getOnOpenReadAloud(): () => void { return this.onOpenReadAloud; }
+  setOnOpenReadAloud(next: () => void): void { this.onOpenReadAloud = next; }
+  getOnOpenSearchContent(): (initialQuery?: string) => void { return this.onOpenSearchContent; }
+  setOnOpenSearchContent(next: (initialQuery?: string) => void): void { this.onOpenSearchContent = next; }
+  getOnOpenSettings(): () => void { return this.onOpenSettings; }
+  setOnOpenSettings(next: () => void): void { this.onOpenSettings = next; }
+  getOnOpenSourceEdit(): () => void { return this.onOpenSourceEdit; }
+  setOnOpenSourceEdit(next: () => void): void { this.onOpenSourceEdit = next; }
+  getOnOpenSourceLogin(): () => void { return this.onOpenSourceLogin; }
+  setOnOpenSourceLogin(next: () => void): void { this.onOpenSourceLogin = next; }
+  getOnOpenTocRule(): () => void { return this.onOpenTocRule; }
+  setOnOpenTocRule(next: () => void): void { this.onOpenTocRule = next; }
+  getOnOpenVoiceCasting(): () => void { return this.onOpenVoiceCasting; }
+  setOnOpenVoiceCasting(next: () => void): void { this.onOpenVoiceCasting = next; }
+  getOnRefreshCurrentChapter(): () => void { return this.onRefreshCurrentChapter; }
+  setOnRefreshCurrentChapter(next: () => void): void { this.onRefreshCurrentChapter = next; }
+  getOnRefreshToc(): () => void { return this.onRefreshToc; }
+  setOnRefreshToc(next: () => void): void { this.onRefreshToc = next; }
+  getOnRunSourceCustomButton(): (longClick: boolean) => void { return this.onRunSourceCustomButton; }
+  setOnRunSourceCustomButton(next: (longClick: boolean) => void): void { this.onRunSourceCustomButton = next; }
+  getOnToggleEyeProtection(): () => void { return this.onToggleEyeProtection; }
+  setOnToggleEyeProtection(next: () => void): void { this.onToggleEyeProtection = next; }
+  getOnToggleMultiRoleCast(): () => void { return this.onToggleMultiRoleCast; }
+  setOnToggleMultiRoleCast(next: () => void): void { this.onToggleMultiRoleCast = next; }
+  getOnToggleNightMode(): () => void { return this.onToggleNightMode; }
+  setOnToggleNightMode(next: () => void): void { this.onToggleNightMode = next; }
+  getOnToggleReadAloud(): () => void { return this.onToggleReadAloud; }
+  setOnToggleReadAloud(next: () => void): void { this.onToggleReadAloud = next; }
+  getOnTurnChapterBoundary(): (delta: number) => void { return this.onTurnChapterBoundary; }
+  setOnTurnChapterBoundary(next: (delta: number) => void): void { this.onTurnChapterBoundary = next; }
+  getOnUnavailableAction(): (message: string) => void { return this.onUnavailableAction; }
+  setOnUnavailableAction(next: (message: string) => void): void { this.onUnavailableAction = next; }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -2187,23 +2260,6 @@ export struct ReaderPage {
   }
 
   /**
-   * 动作按钮是否处于激活态。上游 `ReadMenuActionDefs.kt:375-520` 的 `isActive` 只有六项：
-   * `read_aloud = isReadAloudRunning`、`eye_protection = eyeProtectionActive`、
-   * `auto_page = isAutoPage`、`translate = translationMode`、`multi_role_read = useMultiSpeaker`、
-   * `multi_role_cast = multiRoleCast`，其余一律 false。
-   *
-   * 本地有状态来源的是前四项（`readAloudActive` / `eyeProtectionActive` / `autoPageActive` /
-   * 朗读设置里的 `multiRoleCast`）；翻译与多角色朗读两项本地没有对应状态字段，恒 false。
-   */
-  private isReaderActionActive(kind: string): boolean {
-    if (kind === 'autoPage' || kind === 'auto_page') { return this.autoPageActive; }
-    if (kind === 'eye_protection') { return this.eyeProtectionActive; }
-    if (kind === 'voice' || kind === 'read_aloud') { return this.readAloudActive; }
-    if (kind === 'multi_role_cast') { return this.readAloudCapsuleSettings.multiRoleCast === true; }
-    return false;
-  }
-
-  /**
    * 底栏进度条自绘拇指的水平偏移（相对 Stack 中心）。
    * 上游 `ReadBookMenuBarTool.kt:74-160` 的 handle 是 4dp×44dp 竖条，
    * 位置由 value 在 valueRange 里的比例算出。ArkUI 系统 Slider 的 InSet 样式轨道两端
@@ -2344,7 +2400,7 @@ export struct ReaderPage {
     animator.play();
   }
 
-  private toggleAutoPage(): void {
+  toggleAutoPage(): void {
     if (this.autoPageActive) {
       this.autoPageSettingsVisible = true;
       return;
@@ -2815,7 +2871,7 @@ export struct ReaderPage {
     this.overflowVisible = false;
   }
 
-  private openCharsetDialog(): void {
+  openCharsetDialog(): void {
     // 每次打开都从当前书的字符集起步（上游 `CharsetConfigSheet.kt` 读 `ReadBook.book?.charset ?: "UTF-8"`）。
     this.charsetInput = this.book.charset ?? 'UTF-8';
     this.charsetDialogVisible = true;
@@ -5268,7 +5324,7 @@ export struct ReaderPage {
     this.onUnavailableAction(`${action}功能尚未迁移`);
   }
 
-  private isPageProgressMode(): boolean {
+  isPageProgressMode(): boolean {
     // 上游 ReadBookViewModel.kt:2162-2181 calculateSeekMax 只按 progressBarBehavior 分流，不按翻页动画。
     return this.progressBehavior === 'page' && this.localReaderPages.length > 0;
   }
@@ -5284,7 +5340,7 @@ export struct ReaderPage {
     this.sliderProgressIndex = Math.max(0, Math.min(maximum, raw));
   }
 
-  private getProgressSliderMaximum(): number {
+  getProgressSliderMaximum(): number {
     // 上游 ReadBookViewModel.kt:2172-2181 calculateSeekMax 不按滚动档固定刻度；
     // 页码档上限为本章页数-1，章节档为章节数-1。
     return this.isPageProgressMode() ? this.currentChapterPageCount() - 1 : this.getChapterCount() - 1;
@@ -5354,96 +5410,26 @@ export struct ReaderPage {
   }
 
   /**
-   * 动作适用性判定的上下文：把上游 `ReadBookUiState` 的三个来源
-   * （`isLocalBook` / `bookSource` / `chapterPayable`）收成一处，
-   * 顶栏、浮动图标行、底栏、「更多操作」四处共用，避免判定口径漂移。
-   */
-  private readerActionContext(): ReaderActionContext {
-    return {
-      isLocalBook: this.book.isLocal,
-      sourceCustomButton: this.bookSourceCustomButton,
-      sourceLoginUrl: this.bookSourceLoginUrl,
-      chapterPayable: this.chapterPayable,
-      format: this.book.format
-    };
-  }
-
-  private getBottomActionPages(): ReaderControlKind[][][] {
-    const actions: ReaderControlKind[] = [];
-    const context: ReaderActionContext = this.readerActionContext();
-    this.bottomActions.forEach((item: ReaderBottomActionConfig) => {
-      const option = READER_ACTION_OPTIONS.find((action: ReaderActionOption) => action.id === item.id);
-      if (item.enabled && option !== undefined &&
-        isReaderActionApplicable(option.id, context)) {
-        actions.push(option.id);
-      }
-    });
-    if (actions.length === 0) { return []; }
-    const itemsPerRow = Math.max(2, Math.min(8, this.bottomItemsPerRow));
-    const rowCount = Math.max(1, Math.min(2, this.bottomRowCount));
-    const pageSize = itemsPerRow * rowCount;
-    const pages: ReaderControlKind[][][] = [];
-    for (let pageStart = 0; pageStart < actions.length; pageStart += pageSize) {
-      const pageActions = actions.slice(pageStart, pageStart + pageSize);
-      const rows: ReaderControlKind[][] = [];
-      for (let rowStart = 0; rowStart < pageActions.length; rowStart += itemsPerRow) {
-        rows.push(pageActions.slice(rowStart, rowStart + itemsPerRow));
-      }
-      pages.push(rows);
-    }
-    return pages.length > 0 ? pages : [[actions]];
-  }
-
-  private getVisibleTopActions(): ReaderBottomActionConfig[] {
-    const context: ReaderActionContext = this.readerActionContext();
-    const actions: ReaderBottomActionConfig[] = this.topActions.filter((item: ReaderBottomActionConfig) => {
-      const option = READER_ACTION_OPTIONS.find((candidate: ReaderActionOption) => candidate.id === item.id);
-      return item.enabled && option !== undefined &&
-        isReaderActionApplicable(option.id, context);
-    });
-    if (this.titleBarCompact) {
-      // 上游 ReadMenuActionDefs.kt:506：精简顶部按钮时直接退回只显示「更多」。
-      return [{ id: 'more_actions', enabled: true }];
-    }
-    if (actions.length > 0) {
-      // 上游 `ReadMenuActionDefs.kt:76` `MAX_TITLE_BAR_ACTIONS = 6`，`:493-517` 用 `take(6)`
-      // 直接丢弃第 7 个及之后的动作（上游没有溢出菜单概念），这里按同一口径截断。
-      // 顺序即配置顺序：上游 `ReadMenuActionDefs.kt:493-518` 是
-      // `.filter { enabled }.mapNotNull { defs }.filter { applicable }.take(6)`，不反转。
-      // 原先这里写了 `reverse()`，依据是「Row 中后插入靠左」——该前提在本页不成立：
-      // `readerTopActionGroup()`（`:2875`）两个分支都用 `ForEach(this.getVisibleTopActions(), …)`
-      // 正序渲染，第一个元素就是最左，反转只会把「更多」顶到最左。
-      return actions.slice(0, ReaderPage.MAX_TITLE_BAR_ACTIONS);
-    }
-    return [{ id: 'more_actions', enabled: true }];
-  }
-
-  private getTopActionKind(id: string): ReaderControlKind {
-    const option = READER_ACTION_OPTIONS.find((candidate: ReaderActionOption) => candidate.id === id);
-    return option?.id ?? 'more_actions';
-  }
-
-  /**
    * 顶栏动作按钮。图标配色对齐上游 `titleBarIconStyle`：
    * 0 纯色（透明底）、1 色调（surfaceContainerLow 底）、2 描边（1vp 半透明边）。
    */
   @Builder
   private topActionButton(action: ReaderBottomActionConfig) {
     Stack({ alignContent: Alignment.Center }) {
-      ReaderControlGlyph({ kind: this.getTopActionKind(action.id), glyphSize: 20, active: this.isReaderActionActive(action.id), menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(), menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint() })
+      ReaderControlGlyph({ kind: this.readerTopActionControllerLogic.getTopActionKind(action.id), glyphSize: 20, active: this.readerTopActionControllerLogic.isReaderActionActive(action.id), menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(), menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint() })
     }
     .width(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).height(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize())
     .borderRadius(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize() / 2)
-    .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? Color.Transparent : this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor(this.isReaderActionActive(action.id)))
+    .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? Color.Transparent : this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor(this.readerTopActionControllerLogic.isReaderActionActive(action.id)))
     .border({
-      width: this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? 0 : this.readerMenuStyleControllerLogic.readerTopBarButtonBorderWidth(this.isReaderActionActive(action.id)),
-      color: this.isReaderActionActive(action.id) ? this.themeColorSecondary : this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73')
+      width: this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? 0 : this.readerMenuStyleControllerLogic.readerTopBarButtonBorderWidth(this.readerTopActionControllerLogic.isReaderActionActive(action.id)),
+      color: this.readerTopActionControllerLogic.isReaderActionActive(action.id) ? this.themeColorSecondary : this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73')
     })
     // 上游 `ReadBookMenuBarTitle.kt:945`/`:959` 的 `contentDescription = def.label`，
     // 即按钮的动作名（目录、搜索、朗读……），本地同一份 label 已由 getBottomActionLabel 提供。
-    .accessibilityText(this.getBottomActionLabel(this.getTopActionKind(action.id)))
+    .accessibilityText(this.readerTopActionControllerLogic.getBottomActionLabel(this.readerTopActionControllerLogic.getTopActionKind(action.id)))
     .onClick(() => {
-      this.selectBottomAction(this.getTopActionKind(action.id));
+      this.readerTopActionControllerLogic.selectBottomAction(this.readerTopActionControllerLogic.getTopActionKind(action.id));
     })
   }
 
@@ -5458,7 +5444,7 @@ export struct ReaderPage {
       // 40dp 高胶囊内 `actions.forEachIndexed` 逐个排，**相邻按钮之间插一条 1×20dp 分隔线**
       // （`:747-756` `MergedGlassDivider`，alpha 0.15）。这里同口径：按钮之间插分隔线。
       Row() {
-        ForEach(this.getVisibleTopActions(), (action: ReaderBottomActionConfig, index: number) => {
+        ForEach(this.readerTopActionControllerLogic.getVisibleTopActions(), (action: ReaderBottomActionConfig, index: number) => {
           if (index > 0) {
             this.readerMergedGlassDivider()
           }
@@ -5472,7 +5458,7 @@ export struct ReaderPage {
       // 非合并模式：上游 `ReadBookMenuBarTitle.kt:975-985` 是 `spacedBy(6.dp)` 逐个独立排列，
       // 间距由 Row 的 spacedBy 提供，按钮自身不带外边距。
       Row({ space: 6 }) {
-        ForEach(this.getVisibleTopActions(), (action: ReaderBottomActionConfig) => {
+        ForEach(this.readerTopActionControllerLogic.getVisibleTopActions(), (action: ReaderBottomActionConfig) => {
           this.topActionButton(action)
         }, (action: ReaderBottomActionConfig) => action.id)
       }
@@ -5574,64 +5560,13 @@ export struct ReaderPage {
     }))
   }
 
-  /** 顶栏是否显示行内书名（非胶囊模式且模式为 "0" 或 "2"）。 */
-  private readerTitleInlineVisible(): boolean {
-    return !this.readMenuTopBarTitleCapsule && this.titleBarMode !== '1' && this.titleBarMode !== '3';
-  }
-
-  /** 顶栏是否显示独立的书名行（模式 "1"，上游 `ReadBookMenuBarTitle.kt:239`）。 */
-  private readerTitleOwnLineVisible(): boolean {
-    return !this.readMenuTopBarTitleCapsule && this.titleBarMode === '1';
-  }
-
-  /** 顶栏是否显示章节行（模式 "0" 或 "1"，上游 `ReadBookMenuBarTitle.kt:259`）。 */
-  private readerChapterLineVisible(): boolean {
-    return !this.readMenuTopBarTitleCapsule &&
-      (this.titleBarMode === '0' || this.titleBarMode === '1');
-  }
-
-  /** 顶栏是否显示胶囊（非模式 "3"；上游 `ReadBookMenuBarTitle.kt:198`）。 */
-  private readerTitleCapsuleVisible(): boolean {
-    return this.readMenuTopBarTitleCapsule && this.titleBarMode !== '3';
-  }
-
-  /**
-   * 进度条的无障碍文案。上游 `ReadBookMenuBarBottom.kt:84-95` 用
-   * `a11y_read_progress_page`（第 x / 共 y 页）或 `a11y_read_progress_chapter`（第 x / 共 y 章），
-   * 选哪个看 `progressBarBehavior`（`ReadSettings.kt` 的 `progressBarBehavior`）。
-   */
-  private getProgressAccessibilityText(): string {
-    const maximum = Math.max(0, this.getProgressSliderMaximum());
-    const total = maximum + 1;
-    const current = Math.max(0, Math.min(maximum, Math.round(this.sliderProgressIndex))) + 1;
-    if (this.isPageProgressMode()) {
-      return `第 ${current} / 共 ${total} 页`;
-    }
-    return `第 ${current} / 共 ${total} 章`;
-  }
-
-  /**
-   * 底栏按钮右上角角标数。上游 `ReadBookMenuBarTool.kt:337` 只给「替换净化」按钮
-   * （`replace_badge`）挂角标，值取 `state.effectiveReplaceCount` —— 即**本章真正被改写过**
-   * 的规则条数（`ContentProcessor.kt:202` 只有 `mContent != tmp` 才计入），不是「已启用条数」。
-   * 本地在 `BookRepository.rememberEffectiveReplaceRules` 里按章缓存同一口径。
-   */
-  private getBottomActionBadgeCount(kind: ReaderControlKind): number {
-    if (kind !== 'replace_badge') { return 0; }
-    return this.effectiveReplaceRuleIds.length;
-  }
-
-  private getBottomActionPageIndex(): number {
-    return Math.max(0, Math.min(this.currentBottomActionPage, this.getBottomActionPages().length - 1));
-  }
-
   /**
    * 浮动图标行的图标序列：与顶栏操作按钮同池（上游 `ReadBookMenuBarFloating.kt:411`
    * 直接读 `menuConfig.titleBarButtons`），只保留启用且对本书适用的项。
    */
   private readerFloatingIconKinds(): ReaderControlKind[] {
     const kinds: ReaderControlKind[] = [];
-    const context: ReaderActionContext = this.readerActionContext();
+    const context: ReaderActionContext = this.readerTopActionControllerLogic.readerActionContext();
     this.floatingIcons.forEach((item: ReaderBottomActionConfig) => {
       const option = READER_ACTION_OPTIONS.find((action: ReaderActionOption) => action.id === item.id);
       if (item.enabled && option !== undefined &&
@@ -5701,7 +5636,7 @@ export struct ReaderPage {
         ReaderControlGlyph({
           kind: kind,
           glyphSize: 20,
-          active: this.isReaderActionActive(kind),
+          active: this.readerTopActionControllerLogic.isReaderActionActive(kind),
           menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
           menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint()
         })
@@ -5713,17 +5648,17 @@ export struct ReaderPage {
     // 未选中 surfaceContainerLow（本地 `readerMenuItemFill(selected, 1)` 同口径）。
     .width(this.readerFloatingIconOuterSize()).height(this.readerFloatingIconOuterSize())
     .borderRadius(this.readerFloatingIconOuterSize() / 2)
-    .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuItemFill(this.isReaderActionActive(kind), 1))
+    .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuItemFill(this.readerTopActionControllerLogic.isReaderActionActive(kind), 1))
     .border({
-      width: this.isReaderActionActive(kind) ? 1.5 : 0,
+      width: this.readerTopActionControllerLogic.isReaderActionActive(kind) ? 1.5 : 0,
       color: this.themeColorSecondary
     })
     .margin({ left: 4, right: 4 })
-    .onClick(() => this.selectBottomAction(kind))
+    .onClick(() => this.readerTopActionControllerLogic.selectBottomAction(kind))
     // 上游取 ReadBookMenuBarTool.kt:326-395 contentDescription = button.description
-    .accessibilityText(this.getBottomActionLabel(kind))
+    .accessibilityText(this.readerTopActionControllerLogic.getBottomActionLabel(kind))
     .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-      this.longSelectBottomAction(kind);
+      this.readerTopActionControllerLogic.longSelectBottomAction(kind);
     }))
   }
 
@@ -5750,50 +5685,6 @@ export struct ReaderPage {
     .padding(16)
   }
 
-  private getBottomActionLabel(kind: string): string {
-    const option = READER_ACTION_OPTIONS.find((item: ReaderActionOption) => item.id === kind);
-    return option?.label ?? kind;
-  }
-
-  private selectBottomAction(kind: ReaderControlKind): void {
-    if (kind === 'catalog') { this.onOpenCatalog(); }
-    else if (kind === 'search') { this.onOpenSearchContent(); }
-    else if (kind === 'autoPage') { this.toggleAutoPage(); }
-    else if (kind === 'voice') { this.onToggleReadAloud(); }
-    else if (kind === 'settings') { this.onOpenSettings(); }
-    else if (kind === 'addBookmark') { this.addCurrentPageBookmark(); }
-    else if (kind === 'theme') { this.onToggleNightMode(); }
-    else if (kind === 'eye_protection') { this.onToggleEyeProtection(); }
-    else if (kind === 'prev_chapter') { this.onTurnChapterBoundary(-1); }
-    else if (kind === 'next_chapter') { this.onTurnChapterBoundary(1); }
-    // 上游 `ReadMenuActionDefs.kt:443-449` 的 `replace` 与 `replace_badge` 是同一个面板，
-    // 区别只在后者右上角多一枚「本章命中条数」角标。
-    else if (kind === 'replace' || kind === 'replace_badge') { this.textProcessingVisible = true; }
-    else if (kind === 'more_actions') { this.moreActionMenuId = ''; this.overflowVisible = true; }
-    else if (kind === 'charset') { this.openCharsetDialog(); }
-    else if (kind === 'toc_rule') { this.onOpenTocRule(); }
-    // 上游 `ReadMenuActionDefs.kt:474-476`：点「多人配音」直接翻转开关（isActive 取 state.multiRoleCast）。
-    else if (kind === 'multi_role_cast') { this.onToggleMultiRoleCast(); }
-    // 上游 `ReadMenuActionDefs.kt:478`：`cast_table` 无条件派 OpenBookVoiceCasting。
-    else if (kind === 'cast_table') { this.onOpenVoiceCasting(); }
-    // 顶栏/底栏与「更多操作」共用同一批动作实现（上游 ReadMenuActionDefs 与 MoreActionIds 同源）。
-    else if (kind === 'change_source') { this.onOpenChangeSource(); }
-    else if (kind === 'refresh') { this.onRefreshToc(); }
-    else if (kind === 'refresh_current') { this.onRefreshCurrentChapter(); }
-    else if (kind === 'download') { this.downloadCurrentBook(); }
-    // 上游 `ReadMenuActionDefs.kt:333-363` 五个书源动作的分派：
-    // source_login -> ShowLogin、source_pay -> PayAction、edit_source -> OpenSourceEdit、
-    // disable_source -> DisableSource、ai_chat -> OpenAiChat。
-    else if (kind === 'source_login') { this.onOpenSourceLogin(); }
-    else if (kind === 'source_pay') { this.onOpenChapterPay(); }
-    else if (kind === 'edit_source') { this.onOpenSourceEdit(); }
-    else if (kind === 'disable_source') { this.onDisableSource(); }
-    else if (kind === 'ai_chat') { this.onOpenAiChat(); }
-    // 上游 `ReadMenuActionDefs.kt:337-341`：点「自定义按钮」传 false，长按传 true。
-    else if (kind === 'source_custom_button') { this.onRunSourceCustomButton(false); }
-    else { this.onUnavailableAction(this.getBottomActionLabel(kind) + '功能尚未迁移'); }
-  }
-
   /**
    * 「离线缓存」：把整本在线书里还没缓存的章节塞进下载队列。
    *
@@ -5801,7 +5692,7 @@ export struct ReaderPage {
    * provider.isChapterCached），并且串行、失败不重试。这里只负责凑齐章节目录 + 如实回报，
    * 不自己抓正文。
    */
-  private downloadCurrentBook(): void {
+  downloadCurrentBook(): void {
     if (this.book.isLocal) {
       this.onUnavailableAction('离线缓存只对在线书籍有效');
       return;
@@ -5825,7 +5716,7 @@ export struct ReaderPage {
     this.contentEditVisible = true;
   }
 
-  private addCurrentPageBookmark(): void {
+  addCurrentPageBookmark(): void {
     const page = this.localReaderPages[this.currentPageIndex];
     if (page === undefined) {
       this.onUnavailableAction('当前页尚未完成分页，暂时无法添加书签');
@@ -5836,25 +5727,6 @@ export struct ReaderPage {
     this.onAddBookmark(start, this.localSemanticContent.substring(start, end).trim());
   }
 
-  private longSelectBottomAction(kind: ReaderControlKind): void {
-    // 上游 `ReadMenuActionDefs.kt:395-445` 的 onLongClick：
-    // `read_aloud -> OpenReadMenuRoute(ReadMenuRoute.ReadAloud)`、
-    // `eye_protection -> ShowSheet(ReadBookSheet.EyeProtection)`。
-    // 本地护眼开关落在阅读设置页（`ReaderSettingsPage.ets:3360-3368`），故长按进设置页。
-    if (kind === 'voice') {
-      this.onOpenReadAloud();
-      return;
-    }
-    if (kind === 'eye_protection') {
-      this.onOpenSettings();
-      return;
-    }
-    // 上游 `ReadMenuActionDefs.kt:337-341`：自定义按钮的长按传 true（LONG_CLICK_CUSTOM_BUTTON）。
-    if (kind === 'source_custom_button') {
-      this.onRunSourceCustomButton(true);
-    }
-  }
-
   /**
    * 「更多操作」格子的适用性。
    * 上游 `ReadMenuActionDefs.kt:36-43` 明确要求「更多操作」的 `applicable` 复用
@@ -5862,7 +5734,7 @@ export struct ReaderPage {
    * 再补上「更多操作」独有的几个非菜单条目（删 ruby/h 标签、拉取/覆盖云端进度）。
    */
   private isMoreActionApplicable(id: string): boolean {
-    const shared: boolean = isReaderActionApplicable(id as ReaderControlKind, this.readerActionContext());
+    const shared: boolean = isReaderActionApplicable(id as ReaderControlKind, this.readerTopActionControllerLogic.readerActionContext());
     if (!shared) { return false; }
     // 上游 `MoreActionIds` 独有的两项：删除 ruby 标签 / 删除 h 标签，条件是本地 EPUB。
     if (id === 'del_ruby' || id === 'del_h') { return this.book.isLocal && this.book.format === 'epub'; }
@@ -9925,11 +9797,11 @@ export struct ReaderPage {
                   // 上游取 ReadBookMenuBarTitle.kt 顶栏返回
                   .accessibilityText(Strings.get('back'))
                   // 胶囊模式：书名 + 章节名压成一行两段，独占中间剩余宽度（上游 ReadBookMenuBarTitle.kt:198/492）。
-                  if (this.readerTitleCapsuleVisible()) {
+                  if (this.readerTopActionControllerLogic.readerTitleCapsuleVisible()) {
                     this.readerTitleCapsule()
                   } else {
                     // 非胶囊模式：仅 titleBarMode 为 "0"/"2" 时书名留在应用栏行内（:207）。
-                    if (this.readerTitleInlineVisible()) {
+                    if (this.readerTopActionControllerLogic.readerTitleInlineVisible()) {
                       // 上游 `ReadBookMenuBarTitle.kt:207-221`：非胶囊模式的书名同样 combinedClickable
                       // 进书籍详情，不是纯展示文本。
                       // 上游 `ReadBookMenuBarTitle.kt:213` 的书名是 `maxLines = 2`
@@ -9953,7 +9825,7 @@ export struct ReaderPage {
                 // bottom 取上游的 4。
                 }.width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4 + this.appTopInset, bottom: 4 })
                 // 模式 "1"：书名单独占一行（上游 :239）。
-                if (this.readerTitleOwnLineVisible()) {
+                if (this.readerTopActionControllerLogic.readerTitleOwnLineVisible()) {
                   // 上游 `ReadBookMenuBarTitle.kt:241`：独占一行的书名 `maxLines = 2`，同样可点进详情。
                   Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(2)
                     .width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4, bottom: 4 })
@@ -9965,7 +9837,7 @@ export struct ReaderPage {
                     }))
                 }
                 // 模式 "0"/"1"：章节名独占一行（上游 :259）。
-                if (this.readerChapterLineVisible()) {
+                if (this.readerTopActionControllerLogic.readerChapterLineVisible()) {
                   Row() {
                     Text(this.displayChapterTitle).fontSize(BODY_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(1)
                       .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
@@ -10109,7 +9981,7 @@ export struct ReaderPage {
                       })                    // 无障碍文案：上游 `ReadBookMenuBarBottom.kt:84-95` 按 `progressBarBehavior`
                       // 念「第 x / 共 y 页」或「第 x / 共 y 章」。本地没有读屏器自定义能力，
                       // 用 `accessibilityText` 把同一句挂在滑块上。
-                      .accessibilityText(this.getProgressAccessibilityText())
+                      .accessibilityText(this.readerTopActionControllerLogic.getProgressAccessibilityText())
                       .onChange((value: number, mode: SliderChangeMode) => {
                         const maximum = this.getProgressSliderMaximum();
                         const index = Math.max(0, Math.min(maximum, Math.round(value)));
@@ -10157,9 +10029,9 @@ export struct ReaderPage {
               }.width('100%').height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
                 // 上游 `ReadBookMenuBarBottom.kt:162-169`：`padding(vertical = 4.dp).padding(horizontal = 16.dp)`。
                 .padding({ left: 16, right: 16, top: 4, bottom: 4 })
-              if (this.getBottomActionPages().length > 0) {
+              if (this.readerTopActionControllerLogic.getBottomActionPages().length > 0) {
               Swiper() {
-                ForEach(this.getBottomActionPages(), (rows: ReaderControlKind[][], _pageIndex: number) => {
+                ForEach(this.readerTopActionControllerLogic.getBottomActionPages(), (rows: ReaderControlKind[][], _pageIndex: number) => {
                   // 上游 `ReadBookMenuBarBottom.kt:245-247`：`Column(verticalArrangement =
                   // Arrangement.spacedBy(12.dp))`——多行按钮之间是 12dp，本地原来行行相贴。
                   Column({ space: ReaderPage.BOTTOM_ACTION_ROW_GAP }) {
@@ -10168,10 +10040,10 @@ export struct ReaderPage {
                         ForEach(row, (kind: ReaderControlKind) => {
                           ReaderBottomAction({
                             kind: kind,
-                            label: this.getBottomActionLabel(kind),
+                            label: this.readerTopActionControllerLogic.getBottomActionLabel(kind),
                             showLabel: this.showBottomActionText,
-                            badgeCount: this.getBottomActionBadgeCount(kind),
-                            active: this.isReaderActionActive(kind),
+                            badgeCount: this.readerTopActionControllerLogic.getBottomActionBadgeCount(kind),
+                            active: this.readerTopActionControllerLogic.isReaderActionActive(kind),
                             iconStyle: this.bottomIconStyle,
                             menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
                             menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
@@ -10179,8 +10051,8 @@ export struct ReaderPage {
                             itemFillSelected: this.readerMenuStyleControllerLogic.readerMenuSelectedFill(),
                             menuForegroundAlpha: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73'),
                             outerSize: this.readerMenuStyleControllerLogic.readerBottomActionOuterSize(),
-                            onSelect: () => this.selectBottomAction(kind),
-                            onLongSelect: () => this.longSelectBottomAction(kind)
+                            onSelect: () => this.readerTopActionControllerLogic.selectBottomAction(kind),
+                            onLongSelect: () => this.readerTopActionControllerLogic.longSelectBottomAction(kind)
                           }).width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
                         }, (kind: ReaderControlKind) => kind)
                       }.width('100%').justifyContent(FlexAlign.SpaceBetween)
@@ -10189,7 +10061,7 @@ export struct ReaderPage {
                 }, (_rows: ReaderControlKind[][], pageIndex: number) => `${pageIndex}`)
               }
                 .width('100%')
-                .index(this.getBottomActionPageIndex())
+                .index(this.readerTopActionControllerLogic.getBottomActionPageIndex())
                 // 高度算式参数化：`+ 24` / `+ 8` 是「按钮高 + 标签行高」多出来的部分；
                 // 行数 > 1 时还要补 `(行数 - 1) * 12` 的行间距（上游 spacedBy(12.dp)），
                 // 再加本行的上下内边距（top 12 + bottom 玻璃档 6）。
