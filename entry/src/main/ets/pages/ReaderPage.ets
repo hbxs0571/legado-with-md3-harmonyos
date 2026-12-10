@@ -147,6 +147,8 @@ import { ReaderBottomAction, ReaderControlGlyph } from '../components/ReaderMenu
 import { ReaderImagePreview } from '../components/ReaderImagePreview';
 // 设置字符集对话框（批12 从本文件抽出）。
 import { ReaderCharsetDialog } from '../components/ReaderCharsetDialog';
+// 图片样式菜单（批12 从本文件抽出）。
+import { ReaderImageStyleMenu } from '../components/ReaderImageStyleMenu';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
@@ -195,22 +197,6 @@ interface ReaderMoreAction {
   migrated: boolean;
 }
 
-interface ReaderImageStyleOption {
-  id: string;
-  label: string;
-}
-
-// 上游 `ReaderImageLayoutMode`（`ReaderChapterBlockMeasurer.kt:44`）有五档：
-// AUTO / INLINE / STANDALONE / FULL_WIDTH / SINGLE_PAGE。菜单侧上游只暴露四档
-// （`ReadBookMenuBarFloating.kt:307-310`），STANDALONE 是书级 imageStyle 可由书源写入的档位；
-// 本地书级 imageStyle 就是这份选项目录，所以补齐第五档，分页分支与缩放口径按上游给。
-const READER_IMAGE_STYLE_OPTIONS: ReaderImageStyleOption[] = [
-  { id: 'DEFAULT', label: '默认' },
-  { id: 'FULL', label: '全屏' },
-  { id: 'TEXT', label: '文字嵌入' },
-  { id: 'SINGLE', label: '单页' },
-  { id: 'STANDALONE', label: '独立' }
-];
 
 const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'source_custom_button', label: '自定义按钮', glyph: 'profileSource', scopeLabel: '仅在线书籍', migrated: true },
@@ -13456,28 +13442,13 @@ export struct ReaderPage {
         }
       }
 
+      // 图片样式菜单（批12 从本文件抽出，见 components/ReaderImageStyleMenu.ets）。
       if (this.imageStyleMenuVisible) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column().width('100%').height('100%').backgroundColor('#88000000')
-            .onClick(() => this.imageStyleMenuVisible = false)
-          Column() {
-            Row() {
-              Text(Strings.get('image_style')).fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
-              Blank()
-              Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').onClick(() => this.imageStyleMenuVisible = false)
-            }.width('100%').padding({ bottom: 12 })
-            ForEach(READER_IMAGE_STYLE_OPTIONS, (style: ReaderImageStyleOption) => {
-              Row() {
-                Text(style.label).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#E5E6EB').layoutWeight(1)
-                if (this.activeImageStyle === style.id) {
-                  AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: '#B9C6FF' })
-                }
-              }.width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
-                .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
-                .onClick(() => this.chooseImageStyle(style.id))
-            }, (style: ReaderImageStyleOption) => style.id)
-          }.width('86%').padding(16).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(20)
-        }.width('100%').height('100%')
+        ReaderImageStyleMenu({
+          activeImageStyle: this.activeImageStyle,
+          onChoose: (style: string): void => this.chooseImageStyle(style),
+          onDismiss: (): void => { this.imageStyleMenuVisible = false; }
+        })
       }
 
       if (this.pageAnimMenuVisible) {
