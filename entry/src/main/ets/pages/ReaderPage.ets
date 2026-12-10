@@ -155,6 +155,7 @@ import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/Read
 // 「编辑内容」弹层（批12 从本文件抽出）。
 import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
+import { ReaderWindowController } from '../reader/core/window/ReaderWindowController';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1193,20 +1194,12 @@ export struct ReaderPage {
   private autoPageRevealVp: number = 0;
   private autoPageTurnAnimator: AnimatorResult | undefined = undefined;
   private titleGeneration: number = 0;
-  private readerSystemBarRequestId: number = 0;
   /** 状态栏图标色的请求序号：连续改色时只认最后一次，避免异步返回乱序。 */
-  private readerStatusBarIconRequestId: number = 0;
   /** 窗口亮度请求序号，用途同上。 */
-  private readerBrightnessRequestId: number = 0;
   /** 显示缺口（刘海/挖孔）的左右与底部 inset，单位 vp；系统回调写入，配置关闭时不用。 */
   private readerDisplayCutoutLeft: number = 0;
   private readerDisplayCutoutRight: number = 0;
   private readerDisplayCutoutBottom: number = 0;
-  private readerOrientationRequestId: number = 0;
-  private originalReaderOrientation: window.Orientation = window.Orientation.UNSPECIFIED;
-  private originalReaderOrientationCaptured: boolean = false;
-  private keepLightTimer: number = -1;
-  private keepLightRequestId: number = 0;
   private readerWindowActive: boolean = false;
   private volumeKeysSubscribed: boolean = false;
   private subscribedVolumeKeyLongPress: boolean | undefined = undefined;
@@ -1596,6 +1589,25 @@ export struct ReaderPage {
   getAiRewritePresetConfigVisible(): boolean { return this.aiRewritePresetConfigVisible; }
   setAiRewritePresetConfigVisible(value: boolean): void { this.aiRewritePresetConfigVisible = value; }
 
+  /**
+   * 窗口控制逻辑（屏幕方向 / 常亮 / 系统栏 / 状态栏图标 / 窗口亮度）。
+   * 批12 判据③ 拆分的产物，见 `reader/core/window/ReaderWindowController.ets`。
+   */
+  private windowLogic: ReaderWindowController = new ReaderWindowController(this);
+
+  // `ReaderWindowHost` 要求的 get/set 桥。ArkUI 的刷新靠编译器对 `this.xxx = ...`
+  // 插桩，经接口间接赋值不触发重渲染，所以赋值留在页面侧这一行。
+  getScreenOrientation(): string { return this.screenOrientation; }
+  getKeepLight(): string { return this.keepLight; }
+  getDarkStatusIcon(): boolean { return this.darkStatusIcon; }
+  getHideStatusBar(): boolean { return this.hideStatusBar; }
+  getHideNavigationBar(): boolean { return this.hideNavigationBar; }
+  getReadBrightness(): number { return this.readBrightness; }
+  getBrightnessAuto(): boolean { return this.brightnessAuto; }
+  getControlsVisible(): boolean { return this.controlsVisible; }
+  getReaderWindowActive(): boolean { return this.readerWindowActive; }
+  setReaderWindowActive(next: boolean): void { this.readerWindowActive = next; }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -1660,12 +1672,12 @@ export struct ReaderPage {
     this.refreshDisplayChapterTitle();
     this.refreshContentProcesses();
     this.loadReaderHighlightRules();
-    this.syncReaderSystemBars();
-    this.applyReaderStatusBarIcon();
-    this.applyReaderBrightness();
+    this.windowLogic.syncReaderSystemBars();
+    this.windowLogic.applyReaderStatusBarIcon();
+    this.windowLogic.applyReaderBrightness();
     this.applyReaderDisplayCutout();
-    this.applyReaderOrientation(this.screenOrientation, true);
-    this.applyKeepLight();
+    this.windowLogic.applyReaderOrientation(this.screenOrientation, true);
+    this.windowLogic.applyKeepLight();
     this.syncVolumeKeyPage();
   }
 
@@ -1693,7 +1705,7 @@ export struct ReaderPage {
     // D-27：面板没关就退出阅读页时也要退订下载进度（上游 Compose 靠 collectAsState
     // 随组合销毁自动退订，本地是显式回调，必须自己断）。
     appContainer().readAloudAudio.observeProgress(null);
-    this.clearKeepLight();
+    this.windowLogic.clearKeepLight();
     this.releaseVolumeKeys();
     // 滚轮 trailing 防抖定时器必须清掉，否则退出阅读页后仍会翻一次页。
     if (this.wheelPageTimer >= 0) {
@@ -1701,10 +1713,10 @@ export struct ReaderPage {
       this.wheelPageTimer = -1;
       this.wheelPagePending = 0;
     }
-    this.syncReaderSystemBars(true);
-    this.restoreReaderStatusBarIcon();
-    this.restoreReaderBrightness();
-    this.restoreReaderOrientation();
+    this.windowLogic.syncReaderSystemBars(true);
+    this.windowLogic.restoreReaderStatusBarIcon();
+    this.windowLogic.restoreReaderBrightness();
+    this.windowLogic.restoreReaderOrientation();
     this.fullBookPaginationGeneration++;
     // 批5：关阅读页释放章页快照（内存缓存不跨进程，退出即清）。
     ReaderChapterPageCache.clear();
@@ -1742,7 +1754,7 @@ export struct ReaderPage {
   }
 
   onControlsVisibilityChanged(): void {
-    this.syncReaderSystemBars();
+    this.windowLogic.syncReaderSystemBars();
     this.syncVolumeKeyPage();
     // 自动翻页在菜单打开期间挂起（上游 autoPagePaused），关掉菜单再从整页重新计时
     if (this.autoPageActive) {
@@ -1860,192 +1872,20 @@ export struct ReaderPage {
   }
 
   onSystemBarSettingsChanged(): void {
-    this.syncReaderSystemBars();
+    this.windowLogic.syncReaderSystemBars();
     // hideStatusBar 现在有两个后果：①页眉在 headerMode 既非 1 也非 2 时跟随显隐
     // ②正文区的状态栏占位归零/恢复（见 readerStatusBarReserve）。两者都改排版输入，
     // 所以不再按 headerMode 分档，一律重排。
     this.onPaginationInputsChanged();
   }
 
-  onScreenOrientationChanged(): void {
-    this.applyReaderOrientation(this.screenOrientation);
-  }
+  onScreenOrientationChanged(): void { this.windowLogic.onScreenOrientationChanged(); }
 
-  onKeepLightChanged(): void {
-    if (this.readerWindowActive) { this.applyKeepLight(); }
-  }
+  onKeepLightChanged(): void { this.windowLogic.onKeepLightChanged(); }
 
-  private clearKeepLight(): void {
-    if (this.keepLightTimer >= 0) {
-      clearTimeout(this.keepLightTimer);
-      this.keepLightTimer = -1;
-    }
-    const requestId = ++this.keepLightRequestId;
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId === this.keepLightRequestId) { targetWindow.setWindowKeepScreenOn(false).catch(() => {}); }
-    }).catch(() => {});
-  }
+  onDarkStatusIconChanged(): void { this.windowLogic.onDarkStatusIconChanged(); }
 
-  private renewKeepLightTimeout(): void {
-    if (this.readerWindowActive) { this.applyKeepLight(); }
-  }
-
-  private applyKeepLight(): void {
-    if (this.keepLightTimer >= 0) {
-      clearTimeout(this.keepLightTimer);
-      this.keepLightTimer = -1;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const seconds = Number.parseInt(this.keepLight, 10);
-    let systemTimeout = 60000;
-    try {
-      systemTimeout = Number.parseInt(settings.getValueSync(context, settings.display.SCREEN_OFF_TIMEOUT, '60000'), 10);
-    } catch (error) { console.error(`[ReaderPage] 读取系统息屏超时失败: ${error}`); }
-    const shouldKeepOn = this.readerWindowActive && (seconds < 0 || (seconds > 0 &&
-      seconds * 1000 > (Number.isFinite(systemTimeout) ? systemTimeout : 60000)));
-    const requestId = ++this.keepLightRequestId;
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId === this.keepLightRequestId) { targetWindow.setWindowKeepScreenOn(shouldKeepOn).catch(() => {}); }
-    }).catch(() => {});
-    if (shouldKeepOn && seconds > 0) {
-      this.keepLightTimer = setTimeout(() => this.clearKeepLight(), seconds * 1000);
-    }
-  }
-
-  private applyReaderOrientation(value: string, captureOriginal: boolean = false): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerOrientationRequestId;
-    let orientation: window.Orientation = window.Orientation.UNSPECIFIED;
-    if (value === '1') { orientation = window.Orientation.PORTRAIT; }
-    else if (value === '2') { orientation = window.Orientation.LANDSCAPE; }
-    else if (value === '3') { orientation = window.Orientation.AUTO_ROTATION; }
-    else if (value === '4') { orientation = window.Orientation.PORTRAIT_INVERTED; }
-    else if (value === '5') { orientation = window.Orientation.LANDSCAPE_INVERTED; }
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerOrientationRequestId) { return; }
-      if (captureOriginal && !this.originalReaderOrientationCaptured) {
-        this.originalReaderOrientation = targetWindow.getPreferredOrientation();
-        this.originalReaderOrientationCaptured = true;
-      }
-      targetWindow.setPreferredOrientation(orientation).catch(() => {});
-    }).catch(() => {});
-  }
-
-  private restoreReaderOrientation(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerOrientationRequestId;
-    const orientation = this.originalReaderOrientationCaptured
-      ? this.originalReaderOrientation : window.Orientation.UNSPECIFIED;
-    this.originalReaderOrientationCaptured = false;
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerOrientationRequestId) { return; }
-      targetWindow.setPreferredOrientation(orientation).catch(() => {});
-    }).catch(() => {});
-  }
-
-  private syncReaderSystemBars(forceVisible: boolean = false): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerSystemBarRequestId;
-    const showStatusBar = forceVisible || this.controlsVisible || !this.hideStatusBar;
-    const showNavigationBar = forceVisible || this.controlsVisible || !this.hideNavigationBar;
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerSystemBarRequestId) { return; }
-      Promise.all([
-        targetWindow.setSpecificSystemBarEnabled('status', showStatusBar, false),
-        targetWindow.setSpecificSystemBarEnabled('navigation', showNavigationBar, false),
-        targetWindow.setSpecificSystemBarEnabled('navigationIndicator', showNavigationBar, false)
-      ]).catch(() => {});
-    }).catch(() => {});
-  }
-
-  /**
-   * 按 `darkStatusIcon` 调系统状态栏图标色。
-   * 上游是 `WindowCompat.getInsetsController(...).isAppearanceLightStatusBars = !isDarkTheme`
-   * （`base/BaseActivity.kt:167`）；HOS 侧对应 `setWindowSystemBarProperties` 的 `statusBarContentColor`。
-   * 深浅用 `#E5FFFFFF` / `#E5000000`，与 EntryAbility 里的默认值同一口径。
-   */
-  private applyReaderStatusBarIcon(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerStatusBarIconRequestId;
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerStatusBarIconRequestId) { return; }
-      targetWindow.setWindowSystemBarProperties({
-        statusBarContentColor: this.darkStatusIcon ? '#E5000000' : '#E5FFFFFF'
-      }).catch(() => {});
-    }).catch(() => {});
-  }
-
-  /** 退出阅读页时把状态栏图标恢复成应用默认（EntryAbility 里设的浅色）。 */
-  private restoreReaderStatusBarIcon(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerStatusBarIconRequestId;
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerStatusBarIconRequestId) { return; }
-      targetWindow.setWindowSystemBarProperties({ statusBarContentColor: '#E5FFFFFF' }).catch(() => {});
-    }).catch(() => {});
-  }
-
-  onDarkStatusIconChanged(): void {
-    if (this.readerWindowActive) { this.applyReaderStatusBarIcon(); }
-  }
-
-  /**
-   * 按 `readBrightness` 设窗口亮度。
-   * 上游是 `window.attributes.screenBrightness = readBrightness / 100f`
-   * （`ReadBookController.kt:3179-3187`，`brightnessAuto` 为真时用 `BRIGHTNESS_OVERRIDE_NONE` 交回系统）。
-   * HOS 侧对应 `setWindowBrightness`：传 -1 表示恢复系统亮度。
-   */
-  private applyReaderBrightness(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerBrightnessRequestId;
-    // 自动亮度时把亮度交回系统：上游用 BRIGHTNESS_OVERRIDE_NONE，HOS 对应 -1。
-    const value = this.brightnessAuto ? -1 : Math.max(0, Math.min(1, this.readBrightness / 100));
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerBrightnessRequestId) { return; }
-      targetWindow.setWindowBrightness(value).catch(() => {});
-    }).catch(() => {});
-  }
-
-  /** 退出阅读页时把窗口亮度交回系统（对应上游 `lp.screenBrightness = originalScreenBrightness`，`ReadBookController.kt:3192`）。 */
-  private restoreReaderBrightness(): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerBrightnessRequestId;
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerBrightnessRequestId) { return; }
-      targetWindow.setWindowBrightness(-1).catch(() => {});
-    }).catch(() => {});
-  }
-
-  onReadBrightnessChanged(): void {
-    if (this.readerWindowActive) { this.applyReaderBrightness(); }
-  }
-
-  /**
-   * 亮度拖动预览：只改窗口亮度，不写设置、不触发持久化。
-   * 对应上游 `BrightnessBar.updateSliderValue` 里的 `onBrightnessPreview(target)`——
-   * 上游注释「直接先改亮度，如果在这里 onBrightnessChange，会 ANR」，
-   * 所以拖动中每格都写偏好会卡；落盘只在松手的 `commitSliderValue` 里做。
-   */
-  private previewReaderBrightness(value: number): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const requestId = ++this.readerBrightnessRequestId;
-    const ratio = Math.max(0, Math.min(1, value / 100));
-    window.getLastWindow(context).then((targetWindow: window.Window) => {
-      if (requestId !== this.readerBrightnessRequestId) { return; }
-      targetWindow.setWindowBrightness(ratio).catch(() => {});
-    }).catch(() => {});
-  }
+  onReadBrightnessChanged(): void { this.windowLogic.onReadBrightnessChanged(); }
 
   /**
    * 读取显示缺口（刘海 / 挖孔）避让量并写进三个 inset 字段。
@@ -7704,7 +7544,7 @@ export struct ReaderPage {
         if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click) {
           if (this.brightnessAuto) { return; }
           this.brightnessPreview = target;
-          this.previewReaderBrightness(target);
+          this.windowLogic.previewReaderBrightness(target);
           return;
         }
         if (mode === SliderChangeMode.End) {
@@ -12686,7 +12526,7 @@ export struct ReaderPage {
     .geometryTransition(this.sharedCoverKey)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
-        this.renewKeepLightTimeout();
+        this.windowLogic.renewKeepLightTimeout();
         // 上游 `ReaderCanvasSurface.kt:983` 在 `awaitFirstDown()` 之后立刻
         // `pageMotionJob?.cancel()`：手指一落下就接管页运动，不等手势被识别。
         // 本地原来只在 PanGesture 的 onActionStart 里取消，轻点（不过 slop）时
