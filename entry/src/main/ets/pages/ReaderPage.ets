@@ -149,6 +149,8 @@ import { ReaderImagePreview } from '../components/ReaderImagePreview';
 import { ReaderCharsetDialog } from '../components/ReaderCharsetDialog';
 // 图片样式菜单（批12 从本文件抽出）。
 import { ReaderImageStyleMenu } from '../components/ReaderImageStyleMenu';
+// 翻页动画菜单（批12 从本文件抽出）。
+import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 import {
   ReaderBottomActionConfig, ReaderControlKind, READER_ACTION_OPTIONS, READER_LOCAL_BOTTOM_ACTION_DEFAULTS,
   READER_LOCAL_TOP_ACTION_DEFAULTS, ReaderActionOption, isReaderActionApplicable, ReaderActionContext,
@@ -246,10 +248,6 @@ function moreActionConfigEntry(): ReaderMoreAction {
     glyph: 'settings', scopeLabel: '', migrated: true
   };
 }
-// 翻页动画六档，顺序与上游 GlobalThemePage.kt:353-360 的 cover/slide/simulation/scroll/fade/none 一致。
-const READER_PAGE_ANIMATION_LABELS: string[] = ['覆盖', '滑动', '仿真', '滚动', '淡入淡出', '无动画'];
-/** 翻页动画「默认」档（上游 R.string.btn_default_s → -1），选中即回落全局设置。 */
-const READER_PAGE_ANIM_DEFAULT: number = -1;
 
 /**
  * Slider 拇指行程两端的内缩（vp）。2026-11-20 在 1280x2832、密度 3.5 的模拟器上实测：
@@ -13451,38 +13449,13 @@ export struct ReaderPage {
         })
       }
 
+      // 翻页动画菜单（批12 从本文件抽出，见 components/ReaderPageAnimMenu.ets）。
       if (this.pageAnimMenuVisible) {
-        Stack({ alignContent: Alignment.Center }) {
-          Column().width('100%').height('100%').backgroundColor('#88000000')
-            .onClick(() => this.pageAnimMenuVisible = false)
-          Column() {
-            Row() {
-              Text('翻页动画').fontSize(BODY_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
-              Blank()
-              Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1')
-                .onClick(() => this.pageAnimMenuVisible = false)
-            }.width('100%').padding({ bottom: 12 })
-            // 「默认」档（上游 R.string.btn_default_s → -1）：回落全局设置；未设置同义。
-            Row() {
-              Text('默认').fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#E5E6EB').layoutWeight(1)
-              if (this.selectedPageAnimIndex() === READER_PAGE_ANIM_DEFAULT) {
-                AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: '#B9C6FF' })
-              }
-            }.width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
-              .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
-              .onClick(() => this.choosePageAnim(READER_PAGE_ANIM_DEFAULT))
-            ForEach(READER_PAGE_ANIMATION_LABELS, (label: string, index: number) => {
-              Row() {
-                Text(label).fontSize(LABEL_LARGE_EMPHASIZED).fontColor('#E5E6EB').layoutWeight(1)
-                if (this.selectedPageAnimIndex() === index) {
-                  AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: '#B9C6FF' })
-                }
-              }.width('100%').padding({ left: 12, right: 12, top: 12, bottom: 12 })
-                .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12).margin({ bottom: 6 })
-                .onClick(() => this.choosePageAnim(index))
-            }, (label: string) => label)
-          }.width('86%').padding(16).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(20)
-        }.width('100%').height('100%')
+        ReaderPageAnimMenu({
+          selectedIndex: this.selectedPageAnimIndex(),
+          onChoose: (anim: number): void => this.choosePageAnim(anim),
+          onDismiss: (): void => { this.pageAnimMenuVisible = false; }
+        })
       }
 
       if (this.simulatedReadingVisible) {
