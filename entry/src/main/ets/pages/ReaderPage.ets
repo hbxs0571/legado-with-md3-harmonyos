@@ -26,7 +26,7 @@ import { EpubInlineStyleRange } from '../data/repository/EpubRepository';
 import { ReaderTitleSegment, segmentReaderTitle } from '../data/model/ReaderTitleSegmentation';
 import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSelectionMenuConfig } from '../data/model/ReaderSelectionMenu';
 import { readerColumnCount } from '../data/model/ReaderColumnMode';
-import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
+import { AppGlyph } from '../components/AppGlyph';
 import { ReadAloudMorphStore, ANY_ANCHOR_KIND } from '../readaloud/ReadAloudMorphState';
 // 「模拟追读」面板：视图与草稿态已整块搬进该组件，页面只保留显隐与落库回调。
 import { ReaderSimulatedReadingSheet } from '../components/ReaderSimulatedReadingSheet';
@@ -35,6 +35,7 @@ import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { BookCover } from '../components/BookCover';
 import { ReaderTextProcessingSheet } from './ReaderTextProcessingSheet';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
+import { ReaderMoreActionsSheet, ReaderMoreAction } from '../components/ReaderMoreActionsSheet';
 // D-27：听书音频下载面板（上游 `ReaderAudioDownloadSheet.kt`）。
 import {
   ReaderAudioDownloadSheet, AudioDownloadRow, EMPTY_AUDIO_DOWNLOAD_PROGRESS
@@ -195,15 +196,6 @@ import {
 } from '../model/BookContentProcess';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
-
-interface ReaderMoreAction {
-  id: string;
-  label: string;
-  glyph: AppGlyphName;
-  scopeLabel: string;
-  migrated: boolean;
-}
-
 
 const READER_MORE_ACTIONS: ReaderMoreAction[] = [
   { id: 'source_custom_button', label: '自定义按钮', glyph: 'profileSource', scopeLabel: '仅在线书籍', migrated: true },
@@ -805,13 +797,6 @@ export struct ReaderPage {
   /** 「日志」面板显隐；面板内容由公共组件 AppLogSheet 自己从 AppLog 取。 */
   @State logSheetVisible: boolean = false;
   @State moreActionShellTitle: string = '';
-  /**
-   * 批10（:570）长按「换源 / 刷新章节」格子弹出的二级菜单：'' 表示没展开，
-   * 值是格子的 id（`change_source` / `refresh`）。上游 `ReadMenuLongPressDropdown`
-   * 由 `ReadMenuLongPressMenu.ChangeSource / Refresh` 两个枚举值分派
-   * （`ReadBookMenuBarTitle.kt:796-821`）。
-   */
-  @State longPressMenuId: string = '';
   /**
    * 书源下拉（登录 / 章节付费 / 编辑源 / 禁用源）的展开态。
    * 上游 `ReadBookMenuBarTitle.kt:639-690 ReadMenuSourceDropdown` 挂在顶栏胶囊圆点上，
@@ -6285,11 +6270,6 @@ export struct ReaderPage {
     return pages.length > 0 ? pages : [[]];
   }
 
-  /** 格子底部是否画展开箭头：上游只有换源 / 刷新 / 自定义按钮三项有二级菜单。 */
-  private moreActionHasSubmenu(id: string): boolean {
-    return id === 'change_source' || id === 'refresh' || id === 'source_custom_button';
-  }
-
   private getVisibleMoreActions(): ReaderMoreAction[] {
     const actions: ReaderMoreAction[] = [];
     this.moreActions.forEach((config: ReaderMoreActionConfig) => {
@@ -6471,71 +6451,6 @@ export struct ReaderPage {
       this.moreActionShellTitle = option?.label ?? action.label;
       this.moreActionShellVisible = true;
     }
-  }
-
-  /**
-   * 批10（:570）长按「换源 / 刷新章节」格子后弹出的二级菜单。
-   * 上游 `ReadMenuLongPressDropdown`（`ReadBookMenuBarTitle.kt:796-821`）按
-   * `ReadMenuLongPressMenu.ChangeSource / Refresh` 分派两组：
-   * - ChangeSource（:765-772）：换源 `change_origin` / 更换本章源 `chapter_change_source`
-   * - Refresh（:776-789）：刷新本章 `menu_refresh_dur` / 刷新后续 `menu_refresh_after`
-   * 本地能真跑的是「换源」「刷新本章」；「更换本章源」「刷新后续」没有对应实现，
-   * 「刷新后续」已接（onRefreshAfterChapter），「更换本章源」仍由上层如实提示未迁移，
-   * 这里不伪造成功（任务书验收第 15 条）。
-   */
-  private longPressMenuItems(): UiMenuItem[] {
-    // 上游 `ReadBookMenuBarTitle.kt:758-789`：两个子菜单各两项，无「取消」项
-    // （浮层由 RoundDropdownMenu 的 autoCancel 负责关闭）。
-    if (this.longPressMenuId === 'change_source') {
-      return [
-        { key: 'change_origin', title: Strings.get('change_origin') },
-        { key: 'chapter_change_source', title: '更换本章源' }
-      ];
-    }
-    if (this.longPressMenuId === 'refresh') {
-      return [
-        { key: 'refresh_dur', title: '刷新本章' },
-        { key: 'refresh_after', title: '刷新后续' }
-      ];
-    }
-    // 上游 `ReaderMoreActionsSheet.kt:214-226`：自定义按钮的展开箭头只挂一项「长按操作」，
-    // 点了就派 `ReadBookIntent.SourceCustomButton(true)`（事件 longClickCustomButton）。
-    if (this.longPressMenuId === 'source_custom_button') {
-      return [{ key: 'custom_button_long', title: Strings.get('source_custom_button_long_action') }];
-    }
-    return [];
-  }
-
-  private selectLongPressMenu(key: string): void {
-    const menu = this.longPressMenuId;
-    this.longPressMenuId = '';
-    if (menu === 'change_source') {
-      if (key === 'change_origin') { this.onOpenChangeSource(); return; }
-      if (key === 'chapter_change_source') { this.onOpenChapterChangeSource(); return; }
-    }
-    if (menu === 'refresh') {
-      if (key === 'refresh_dur') { this.onRefreshCurrentChapter(); return; }
-      if (key === 'refresh_after') { this.onRefreshAfterChapter(); return; }
-    }
-    if (menu === 'source_custom_button') {
-      if (key === 'custom_button_long') { this.onRunSourceCustomButton(true); }
-    }
-  }
-
-  /**
-   * 长按二级菜单面板。上游 `ReadBookMenuBarTitle.kt:790-815` 用 `RoundDropdownMenu`
-   * 锚在按钮上弹出，容器圆角 shapes.medium、项间 8dp、阴影 4dp；本地 `UiMenuPanel`
-   * 就是这份口径的实现，所以这里直接复用，不再自绘全屏遮罩。
-   */
-  @Builder
-  private readerLongPressMenuPanel() {
-    UiMenuPanel({
-      items: this.longPressMenuItems(),
-      panelWidth: 200,
-      onSelect: (key: string) => {
-        this.selectLongPressMenu(key);
-      }
-    })
   }
 
   /**
@@ -13174,108 +13089,36 @@ export struct ReaderPage {
       }
 
       if (this.controlsVisible && this.overflowVisible) {
-        ReaderSheetShell({
-          scrimColor: '#52000000',
-          panelColor: this.themeColorSurfaceSecondary,
-          panelHeight: '52%',
-          onDismiss: () => {
+        ReaderMoreActionsSheet({
+          book: this.book,
+          displayChapterTitle: this.displayChapterTitle,
+          showMenuIcon: this.showMenuIcon,
+          moreActionPages: this.getMoreActionPages(),
+          moreActionMenuId: this.moreActionMenuId,
+          moreActionPage: this.moreActionPage,
+          chapterIndex: this.getChapterIndex(),
+          chapterCount: this.getChapterCount(),
+          menuForeground: this.readerMenuForeground(),
+          menuAccent: this.readerMenuAccentTint(),
+          menuSelectedFill: this.readerMenuSelectedFill(),
+          menuDivider: this.readerMenuForegroundAlpha('26'),
+          onMoreActionMenuIdChange: (id: string): void => { this.moreActionMenuId = id; },
+          onMoreActionPageChange: (page: number): void => {
+            this.moreActionPage = page;
+            // 翻页时清掉三角展开态：展开的那一格已经不在视野里。
+            this.moreActionMenuId = '';
+          },
+          onSelectAction: (action: ReaderMoreAction): void => this.selectMoreAction(action),
+          onDismiss: (): void => {
             this.overflowVisible = false;
             this.imageStyleMenuVisible = false;
-          }
-        }) {
-            Row() {
-              BookCover({ book: this.book, mini: true }).margin({ right: 12 })
-              Column() {
-                Text(this.book.title).fontSize(LABEL_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
-                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(this.displayChapterTitle).fontSize(LABEL_SMALL).fontColor('#B7B8C1').maxLines(1)
-                  .margin({ top: 4 })
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Text(`${this.getChapterIndex() + 1} / ${this.getChapterCount()}`)
-                .fontSize(LABEL_SMALL).fontColor('#E5E6EB').padding({ left: 10, right: 10, top: 7, bottom: 7 })
-                .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary)).borderRadius(16)
-            }.width('100%').padding({ left: 16, right: 16, bottom: 14 })
-            // 上游 ReaderMoreActionsSheet.kt:314-416：4 列正方形格子，每页 chunked(8) 分页。
-            Swiper() {
-              ForEach(this.getMoreActionPages(), (page: ReaderMoreAction[], pageIndex: number) => {
-                Grid() {
-                  ForEach(page, (action: ReaderMoreAction) => {
-                    GridItem() {
-                      Column() {
-                        if (this.showMenuIcon) {
-                          AppGlyph({ name: action.glyph,
-                            tint: action.id === 're_segment' && this.book.reSegment === true ? this.readerMenuAccentTint() : this.readerMenuForeground(),
-                            glyphSize: 22 }).margin({ bottom: 8 })
-                        }
-                        Text(action.id === 're_segment' && this.book.reSegment === true
-                          ? '重新分段（已启用）' : action.label)
-                          .fontSize(LABEL_SMALL).fontColor('#E1DADD').textAlign(TextAlign.Center)
-                          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-                        if (!action.migrated) {
-                          Text('未迁移').fontSize(LABEL_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 2 })
-                        }
-                        // 上游 ReaderMenuActionSquare.kt:72-84：格子底部 16dp 点击带 + 12dp 展开箭头，
-                        // 只有需要二次选择的条目才有（换源 / 刷新 / 自定义按钮）。
-                        if (this.moreActionHasSubmenu(action.id)) {
-                          Divider().color(this.readerMenuForegroundAlpha('26')).strokeWidth(1).width('100%')
-                          // 这条 16 高的点击带是独立点击区：点它只展开二级菜单，不触发格子本身的主操作。
-                          Row() {
-                            AppGlyph({ name: 'profileExpandMore', tint: this.readerMenuForeground(), glyphSize: 12 })
-                          }.width('100%').height(16).justifyContent(FlexAlign.Center)
-                            .onClick(() => {
-                              this.moreActionMenuId = this.moreActionMenuId === action.id ? '' : action.id;
-                              // 上游 `ReaderMoreActionsSheet.kt:212` 的 `onMoreClick = { expanded = true }`
-                              // 就是这颗箭头，菜单锚在格子上；本地菜单浮层绑的是 `longPressMenuId`，
-                              // 所以这里必须一起设，否则箭头点了没反应（只剩长按能开）。
-                              this.longPressMenuId = this.moreActionMenuId === action.id ? action.id : '';
-                            })
-                        }
-                      }.width('100%').aspectRatio(1).justifyContent(FlexAlign.Center)
-                        .backgroundColor(this.moreActionMenuId === action.id
-                          ? this.readerMenuSelectedFill()
-                          : this.themeColorSurfaceSecondary).borderRadius(16)
-                        .onClick(() => this.selectMoreAction(action))
-                        // 批10（:570）「换源 / 刷新章节」两格长按弹二级菜单，对齐上游
-                        // `ReadMenuLongPressDropdown`（`ReadBookMenuBarTitle.kt:796-821`）。
-                        // 其余格子没有二级菜单，长按不挂手势，行为与改前一致。
-                        .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-                          if (action.id === 'change_source' || action.id === 'refresh') {
-                            this.longPressMenuId = action.id;
-                          }
-                        }))
-                        // 上游把 `RoundDropdownMenu` 挂在按钮的 `Box` 里，浮层锚在按钮上；
-                        // 本地用 bindPopup 承担同样的锚定与 autoCancel。
-                        .bindPopup(this.longPressMenuId === action.id, {
-                          builder: this.readerLongPressMenuPanel,
-                          placement: Placement.Bottom,
-                          popupColor: '#00000000',
-                          enableArrow: false,
-                          autoCancel: true,
-                          width: 200,
-                          onStateChange: (event: PopupStateChangeParam) => {
-                            if (!event.isVisible && this.longPressMenuId === action.id) {
-                              this.longPressMenuId = '';
-                            }
-                          }
-                        })
-                    }
-                  }, (action: ReaderMoreAction) => action.id)
-                }.edgeEffect(EdgeEffect.None).columnsTemplate('1fr 1fr 1fr 1fr').rowsGap(8).columnsGap(8).width('100%')
-              }, (page: ReaderMoreAction[], pageIndex: number) => `page-${pageIndex}`)
-            }.loop(false).indicator(false)
-              .onChange((index: number) => {
-                this.moreActionPage = index;
-                // 翻页时清掉三角展开态：展开的那一格已经不在视野里。
-                this.moreActionMenuId = '';
-              })
-              .width('100%').layoutWeight(1)
-            Row() {
-              ForEach(this.getMoreActionPages(), (page: ReaderMoreAction[], pageIndex: number) => {
-                Row().width(6).height(6).borderRadius(3).margin({ right: 5 })
-                  .backgroundColor(pageIndex === this.moreActionPage ? '#E5E6EB' : '#5A5C66')
-              }, (page: ReaderMoreAction[], pageIndex: number) => `dot-${pageIndex}`)
-            }.width('100%').justifyContent(FlexAlign.Center).padding({ bottom: 12 })
-        }
+          },
+          onOpenChangeSource: (): void => this.onOpenChangeSource(),
+          onOpenChapterChangeSource: (): void => this.onOpenChapterChangeSource(),
+          onRefreshCurrentChapter: (): void => this.onRefreshCurrentChapter(),
+          onRefreshAfterChapter: (): void => this.onRefreshAfterChapter(),
+          onRunSourceCustomButton: (longPress: boolean): void => this.onRunSourceCustomButton(longPress)
+        })
       }
 
       // 图片样式菜单（批12 从本文件抽出，见 components/ReaderImageStyleMenu.ets）。
