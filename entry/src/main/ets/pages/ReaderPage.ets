@@ -156,6 +156,7 @@ import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/Read
 import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
 import { ReaderWindowController } from '../reader/core/window/ReaderWindowController';
+import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/menu/ReaderMenuStyleController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1608,6 +1609,45 @@ export struct ReaderPage {
   getReaderWindowActive(): boolean { return this.readerWindowActive; }
   setReaderWindowActive(next: boolean): void { this.readerWindowActive = next; }
 
+  /**
+   * 阅读器菜单配色与玻璃质感（填充/边框/模糊/渐变）
+   * 批12 判据③ 拆分的产物，见 `reader/core/menu/ReaderMenuStyleController.ets`。
+   */
+  private readerMenuStyleControllerLogic: ReaderMenuStyleController = new ReaderMenuStyleController(this);
+
+  getMenuSliderDragging(): boolean { return this.menuSliderDragging; }
+  getPaperColor(): string { return this.paperColor; }
+  getReadBarStyle(): number { return this.readBarStyle; }
+  getReadMenuAccentColor(): string { return this.readMenuAccentColor; }
+  getReadMenuAccentColorNight(): string { return this.readMenuAccentColorNight; }
+  getReadMenuBgColor(): string { return this.readMenuBgColor; }
+  getReadMenuBgColorNight(): string { return this.readMenuBgColorNight; }
+  getReadMenuBlurAlpha(): number { return this.readMenuBlurAlpha; }
+  getReadMenuBlurColor(): string { return this.readMenuBlurColor; }
+  getReadMenuBlurColorNight(): string { return this.readMenuBlurColorNight; }
+  getReadMenuBlurRadius(): number { return this.readMenuBlurRadius; }
+  getReadMenuBorderColor(): string { return this.readMenuBorderColor; }
+  getReadMenuBorderColorNight(): string { return this.readMenuBorderColorNight; }
+  getReadMenuBorderWidth(): number { return this.readMenuBorderWidth; }
+  getReadMenuBottomBarBlurMode(): number { return this.readMenuBottomBarBlurMode; }
+  getReadMenuBottomBarBlurStyle(): number { return this.readMenuBottomBarBlurStyle; }
+  getReadMenuBottomBarLiquidGlassButtons(): boolean { return this.readMenuBottomBarLiquidGlassButtons; }
+  getReadMenuColorMode(): number { return this.readMenuColorMode; }
+  getReadMenuContainerColor(): string { return this.readMenuContainerColor; }
+  getReadMenuContainerColorNight(): string { return this.readMenuContainerColorNight; }
+  getReadMenuFloatingBottomBar(): boolean { return this.readMenuFloatingBottomBar; }
+  getReadMenuPaletteStyle(): string { return this.readMenuPaletteStyle; }
+  getReadMenuTextColor(): string { return this.readMenuTextColor; }
+  getReadMenuTextColorNight(): string { return this.readMenuTextColorNight; }
+  getReadMenuTopBarBlurMode(): number { return this.readMenuTopBarBlurMode; }
+  getReadMenuTopBarBlurStyle(): number { return this.readMenuTopBarBlurStyle; }
+  getReadMenuTopBarLiquidGlassButtons(): boolean { return this.readMenuTopBarLiquidGlassButtons; }
+  getReadMenuTopBarMergeButtons(): boolean { return this.readMenuTopBarMergeButtons; }
+  getReaderNightMode(): boolean { return this.readerNightMode; }
+  getThemeColorSecondaryContainer(): string { return this.themeColorSecondaryContainer; }
+  getThemeColorSurfaceElevated(): string { return this.themeColorSurfaceElevated; }
+  getTitleBarIconStyle(): number { return this.titleBarIconStyle; }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -1935,7 +1975,7 @@ export struct ReaderPage {
    * 底栏是否处于「展开到子路由」态。对齐上游 `ReadBookMenuBar.kt:374`
    * 的 `val expanded = route != ReadBookMenuRoute.Main`：Main 之外都算展开。
    */
-  private readerMenuRouteExpanded(): boolean {
+  readerMenuRouteExpanded(): boolean {
     return this.menuRouteExpanded;
   }
 
@@ -1981,7 +2021,7 @@ export struct ReaderPage {
    * expanded -> (menuSurfaceAlpha/100f).coerceAtLeast(0.85f); else -> menuSurfaceAlpha/100f }`。
    * 即：展开时不允许比 0.85 更透（否则展开页的字会与正文糊在一起）。
    */
-  private readerMenuRouteFillAlphaFloor(): number {
+  readerMenuRouteFillAlphaFloor(): number {
     return 0.85;
   }
 
@@ -1990,7 +2030,7 @@ export struct ReaderPage {
    * 的 `blurRadiusDp = if (expanded) 32 else null`：展开时固定 32，不再跟随
    * `readMenuBlurRadius`（那是 Main 态的滑块值）。
    */
-  private readerMenuRouteBlurRadiusVp(): number {
+  readerMenuRouteBlurRadiusVp(): number {
     return 32;
   }
 
@@ -2011,111 +2051,6 @@ export struct ReaderPage {
   }
 
   /**
-   * 底栏背景填充色。对齐上游 `ReadBookMenuBarShared.kt:49-85` 的
-   * `containerColor = surfaceColor.copy(alpha = (blurAlpha/100).coerceAtMost(0.6f))`：
-   * 不透明度取 `readMenuBlurAlpha / 100`，并且**上限 0.6**，保证背后正文始终透得出来。
-   */
-  private readerBottomBarFillColor(): string {
-    // 上游 `ReadBookMenuBar.kt:1033-1040`：菜单栏底色恒取 `surfaceContainerHigh`，
-    // 而 `surfaceContainerHigh` 在 `ReadBookColorTheme.kt:291-297` 被改写成「菜单背景色」
-    // （`readMenuBgColor`/`Night`），即本地的 `readerMenuBaseColor()`。
-    // `surfaceContainerLow`（= 容器色）是按钮与项容器的底色，不是菜单栏底色。
-    return this.readerMenuTintAlphaString(this.readerMenuBaseColor());
-  }
-
-  /**
-   * 底栏背景渐变。对齐上游 `ReaderMenuVisuals.kt:12-25` 的 `readerMenuSurfaceBrush`：
-   * - `0` 填充（Fill）：两段同色，等于纯色；
-   * - `1` 渐变：`Brush.verticalGradient` 在 Bottom 位置是 `[Transparent, opaque]`，
-   *   即**上透下浓**（本地原先是上浓下淡，方向反了）。
-   * 位置 0 在顶部、1 在底部，与上游 verticalGradient 的语义一致。
-   */
-  private readerBottomBarGradient(): LinearGradientOptions {
-    const base = this.readerMenuBaseColor();
-    if (this.readMenuBottomBarBlurStyle !== 1) {
-      const solid = this.readerMenuTintAlphaString(base);
-      return {
-        angle: 180,
-        colors: [[solid, 0.0], [solid, 1.0]]
-      };
-    }
-    // 上游第二段是 Color.Transparent（alpha 全 0），不是「再降 0.25」。
-    const clear = '#' + '00' + this.readerMenuRgb(base);
-    const opaque = this.readerMenuTintAlphaString(base);
-    return {
-      angle: 180,
-      colors: [[clear, 0.0], [opaque, 1.0]]
-    };
-  }
-
-  /** 底栏按钮表面是否加玻璃底色；上游 `readMenuBottomBarLiquidGlassButtons`（`ReadSettings.kt:101`）。 */
-  private readerBottomBarButtonGlassEnabled(): boolean {
-    return this.readMenuBottomBarLiquidGlassButtons;
-  }
-
-  /** 底栏按钮外径。上游 `ReadBookMenuBarBottom.kt:245`：玻璃开关打开时 48，否则 40。 */
-  private readerBottomActionOuterSize(): number {
-    return this.readerBottomBarButtonGlassEnabled() ? 48 : 40;
-  }
-
-  /**
-   * 顶栏背景填充色。与底栏共用上游 `readMenuBlurAlpha`（`ReadSettings.kt:106`，
-   * `ReadBookMenuBarShared.kt:49-85` 把不透明度上限夹到 0.6），因此直接复用同一折算。
-   */
-  private readerTopBarFillColor(): string {
-    // 同底栏：菜单栏底色是 `surfaceContainerHigh` = 菜单背景色（见 readerBottomBarFillColor）。
-    return this.readerMenuTintAlphaString(this.readerMenuBaseColor());
-  }
-
-  /**
-   * 顶栏背景渐变。对齐上游 `ReaderMenuVisuals.kt:12-25`：Top 位置是 `[opaque, Transparent]`，
-   * 即**上浓下透**（这一档方向本来就对，但第二段应是全透明，不是降 0.25）。
-   */
-  private readerTopBarGradient(): LinearGradientOptions {
-    const base = this.readerMenuBaseColor();
-    if (this.readMenuTopBarBlurStyle !== 1) {
-      const solid = this.readerMenuTintAlphaString(base);
-      return {
-        angle: 180,
-        colors: [[solid, 0.0], [solid, 1.0]]
-      };
-    }
-    const opaque = this.readerMenuTintAlphaString(base);
-    const clear = '#' + '00' + this.readerMenuRgb(base);
-    return {
-      angle: 180,
-      colors: [[opaque, 0.0], [clear, 1.0]]
-    };
-  }
-
-  /**
-   * 顶栏按钮表面填充。对齐上游 `ReadBookMenuBarTitle.kt:1008-1016` 的
-   * `readMenuIconButtonContainerColor(selected, iconStyle)`：`iconStyle == 1`（色调）时
-   * 走 `surfaceContainerLow`，即本地的菜单容器色（`ReadBookColorTheme.kt:296`）；
-   * 其余透明。选中态由 `readerMenuItemFill()` 接管。
-   */
-  private readerTopBarButtonFillColor(selected: boolean = false): string {
-    // 上游 `ReadBookMenuBarTitle.kt:1008-1014` 第一分支：选中一律 secondaryContainer，
-    // 与 iconStyle 无关（选中优先于 iconStyle == 1 的 surfaceContainerLow）。
-    if (selected) { return this.readerMenuSelectedFill(); }
-    return this.titleBarIconStyle === 1 ? this.readerMenuContainerBaseColor() : 'Transparent';
-  }
-
-  /**
-   * 顶栏按钮描边宽度。对齐上游 `ReadBookMenuBarTitle.kt:436`：
-   * `iconStyle == 2`（描边）时未开液态玻璃才画 1vp 半透明边。
-   */
-  private readerTopBarButtonBorderWidth(selected: boolean = false): number {
-    // 上游 `ReadBookMenuBarTitle.kt:425-436` 的 when 第一分支：选中恒 1.5dp（secondary 色），
-    // 排在「菜单边框配置线」与「iconStyle == 2 的 1dp 线」之前。
-    if (selected) { return 1.5; }
-    if (this.titleBarIconStyle !== 2) {
-      return 0;
-    }
-    return this.readMenuTopBarLiquidGlassButtons ? 0 : 1;
-  }
-
-  /**
    * 动作按钮是否处于激活态。上游 `ReadMenuActionDefs.kt:375-520` 的 `isActive` 只有六项：
    * `read_aloud = isReadAloudRunning`、`eye_protection = eyeProtectionActive`、
    * `auto_page = isAutoPage`、`translate = translationMode`、`multi_role_read = useMultiSpeaker`、
@@ -2132,225 +2067,6 @@ export struct ReaderPage {
     return false;
   }
 
-  /** 顶栏按钮是否用合并胶囊容器（上游 `readMenuTopBarMergeButtons`，`ReadBookMenuBarTitle.kt:973`）。 */
-  private readerTopBarMergeEnabled(): boolean {
-    return this.readMenuTopBarMergeButtons;
-  }
-
-  /**
-   * 顶栏按钮外径。上游 `ReadBookMenuBarTitle.kt:439-440`：
-   * `outerSize = if (glassEnabled) 48.dp else 40.dp`，内层内容区恒 40。
-   * 合并胶囊模式不受影响：上游 `MenuTitleBarMergedGlassButton` 的容器高度就是 40，
-   * 外层若变 48 会撑破胶囊，所以合并模式下锁 40。
-   */
-  private readerTopBarButtonOuterSize(): number {
-    if (this.readerTopBarMergeEnabled()) { return 40; }
-    return this.readMenuTopBarLiquidGlassButtons ? 48 : 40;
-  }
-
-  /**
-   * 菜单文字阴影。对齐上游 `ReadBookMenuBarShared.kt:19`：
-   * 黑色 12% 不透明、无偏移、模糊 12。`#1F000000` 的 0x1F = 31/255 ≈ 12%。
-   * ArkUI 的 `.textShadow` 参数是（radius, color, offsetX, offsetY），radius 单位是 vp。
-   */
-  private readerMenuTextShadow(): ShadowOptions {
-    return { radius: 12, color: '#1F000000', offsetX: 0, offsetY: 0 };
-  }
-
-  /**
-   * 标题栏胶囊的描边。上游 `ReadBookMenuBarTitle.kt:503-515` 的优先级是
-   * 「有菜单边框配置线 > iconStyle == 2 的 1dp 线 > 无」。
-   * `'73'` 是 45%，与上游 `onSurfaceVariant.copy(alpha = 0.45f)` 同口径。
-   */
-  private readerTitleCapsuleBorder(): BorderOptions {
-    // 直接重算宽度而不用 `configured.width > 0`：BorderOptions.width 的静态类型是
-    // Length（number | string | Resource），取出来做数值比较在严格模式下不合法。
-    const width = Math.max(0, Math.min(4, Math.round(this.readMenuBorderWidth)));
-    if (width > 0) { return this.readerMenuBorderSettings(); }
-    if (this.titleBarIconStyle === 2) {
-      return { width: 1, color: this.readerMenuForegroundAlpha('73') };
-    }
-    return { width: 0 };
-  }
-
-  /**
-   * 当前是不是夜间。上游 `ReadStyleResolver.isNightTheme()`（`ReadStyleResolver.kt:57-59`）=
-   * `ReadSessionState.isDarkThemeOverride ?: isNightThemeCompat`，而 `isNightThemeCompat`
-   * 由 `AppShellSettings.themeMode` 决定（`"1"` 日 / `"2"` 夜 / 其余跟系统），**与纸色无关**。
-   *
-   * 本地 `readerNightMode` 的唯一来源是全局 `themeMode`（见 `pages/Index.ets:337` 的注释），
-   * 与上游同口径，因此直接用它。KI-THEME3 第 7 条：r353 前按纸色亮度折算，
-   * 导致「浅色纸 + 夜间主题」时菜单取日间色。
-   */
-  private readerMenuIsNight(): boolean {
-    return this.readerNightMode;
-  }
-
-  /**
-   * 菜单基底色（不含透明度）。
-   *
-   * 上游菜单底色走 `ReadBookMenuBar.kt:1033-1040` 的 `readMenuColors(readBarStyle)`：
-   * `2` 自定义 → `surfaceContainerHigh`，其余 → `surfaceContainerHigh`。
-   * 而 `surfaceContainerHigh` 在 `ReadBookColorTheme.kt:286-298` 被改写成「菜单背景色」
-   * （`readMenuBgColor`/`Night`），style 0 时返回 `null` 即继承应用主题的 `surfaceContainerHigh`。
-   *
-   * 注意：上游 `ReadBookConfig.kt:154-178` 的 `resolvedMenuBgColor` **不是菜单底色**，
-   * 它全仓只有 `ReadBookController.kt:1904` 一个消费点，用来决定状态栏图标明暗。
-   * r353 前本地照抄了它，属取错对象（KI-THEME3 第 1 条）。
-   *
-   * 第 1/2/8 条（批 2）：只对齐「色位」与「明暗」，seed 派生（批 4）未做。
-   * 上游 `ReadBookColorTheme.kt:106`/`:160` 的 `deriveDarkFromColor = false` 让明暗取应用主题
-   * （`ReadBookColorTheme.kt:208`/`:217` 的 `fallbackDark = LegadoTheme.isDark`），
-   * 纸色只作 seed；菜单底色 = 派生方案的 `surfaceContainerHigh`（`ReadBookMenuBar.kt:1034`/`:1038`，
-   * tone 日 92 / 夜 17，见 material-color-utilities `color_spec_2021.ts:222-231`）。
-   * 本地读应用主题的 `themeColorSurfaceElevated`（绑定见 `ThemePalette.ets:908`），色位同名、明暗同源；
-   * 未还原 seed 派生，色位不随纸色色相变化——用户换纸色后菜单底色不变。
-   */
-  private readerMenuBaseColor(): string {
-    // 模糊层着色优先级最高。上游 `ReadBookMenuBarShared.kt:52` 与
-    // `ReadBookMenuBarTitle.kt:113` 都写成 `readMenuTintColor(menuConfig) ?: colors.background`，
-    // 即 tint 非未设置时**直接顶替**底色，不是叠在底色上。
-    const tint = this.readerMenuTintColor();
-    if (tint.length > 0) { return tint; }
-    if (this.readBarStyle === 2) {
-      const custom = this.readerMenuIsNight() ? this.readMenuBgColorNight : this.readMenuBgColor;
-      if (custom.length > 0) { return custom; }
-      // 种子档（`readMenuColorMode == 0`）：上游 `rememberCustomReadMenuTheme`
-      // （`ReadBookColorTheme.kt:152-161`）用强调色作 seed 派生整套色位，
-      // 菜单底色取派生方案的 `surfaceContainerHigh`。批 4 已移植派生能力，按同语义派生。
-      if (this.readMenuColorMode === 0) {
-        // 色板风格跟随 `readMenuPaletteStyle`（索引 1 的传参链已接通）；空串/未知值按上游回落 tonalSpot。
-        const accent: string = this.readerMenuAccentTint();
-        const style: M3PaletteStyle = normalizePaletteStyle(this.readMenuPaletteStyle);
-        return resolveDynamicColor(accent, this.readerMenuIsNight(), style,
-          'surfaceContainerHigh' as M3ColorSlot);
-      }
-      // 上游 `readMenuBackgroundColor`（`ReadBookColorTheme.kt:304-310`）未设置时回落
-      // `durConfig.menuBgColor(isNight)`，其默认值见 `ReadBookConfig.kt:540-546`：
-      // 日 `#EEEFE3` / 夜 `#BFCBAD`（草野配色的 light surface / dark surface）。
-      return this.readerMenuIsNight() ? '#BFCBAD' : '#EEEFE3';
-    }
-    if (this.readBarStyle === 1) {
-      // 上游 `ReadBookColorTheme.kt:66-106` 以纸色为 seed 派生整套色位
-      // （`deriveDarkFromColor = false`，明暗取应用主题 `ReadBookColorTheme.kt:208`/`:217`），
-      // 菜单底色 = 派生方案的 `surfaceContainerHigh`（`ReadBookMenuBar.kt:1034`/`:1038`，
-      // tone 日 92 / 夜 17，见 material-color-utilities `color_spec_2021.ts:222-231`）。
-      // 批 4：本地已移植派生能力，色位随纸色色相变化。
-      // 色板风格跟随 `readMenuPaletteStyle`（索引 1 的传参链已接通）；空串/未知值按上游回落 tonalSpot。
-      // 明暗取应用主题（`readerMenuIsNight()` ↔ `readerNightMode`），与上游 deriveDarkFromColor=false 同口径。
-      const style: M3PaletteStyle = normalizePaletteStyle(this.readMenuPaletteStyle);
-      return resolveDynamicColor(this.paperColor, this.readerMenuIsNight(), style,
-        'surfaceContainerHigh' as M3ColorSlot);
-    }
-    // style 0：上游 `rememberReadBookColorTheme` 返回 null → 完全继承应用主题，
-    // 菜单底色即应用主题的 `surfaceContainerHigh`，本地对应 `themeColorSurfaceElevated`。
-    return this.themeColorSurfaceElevated;
-  }
-
-  /**
-   * 菜单容器色（不含透明度）。上游 `readMenuContainerColor`/`Night` 为 0 时回落菜单背景色
-   * （`ReadBookConfig.kt:123-132`），因此空串直接继承基底色。
-   */
-  private readerMenuContainerBaseColor(): string {
-    const custom = this.readerMenuIsNight() ? this.readMenuContainerColorNight : this.readMenuContainerColor;
-    return custom.length > 0 ? custom : this.readerMenuBaseColor();
-  }
-
-  /**
-   * 菜单项 / 按钮的容器底色。
-   * 上游 `ReadBookMenuBarTitle.kt:1008-1016` 的 `readMenuIconButtonContainerColor(selected, iconStyle)`：
-   * 选中走 secondaryContainer，`iconStyle == 1`（色调）走 surfaceContainerLow，其余透明。
-   * `iconStyle == 1` 的 surfaceContainerLow 就是本地的菜单容器色（见 `ReadBookColorTheme.kt:296`）。
-   */
-  private readerMenuItemFill(selected: boolean, iconStyle: number): string {
-    if (selected) { return this.readerMenuSelectedFill(); }
-    if (iconStyle === 1) { return this.readerMenuContainerBaseColor(); }
-    return 'Transparent';
-  }
-
-  /**
-   * 选中态容器底色。上游是 `secondaryContainer`（ReadBookMenuBarTitle.kt:1008-1016）。
-   * 批6：原先用 mixHexColor(强调色, 菜单底色, 0.7) 近似 M3 派生色——那是近似值，
-   * 换主题时不跟真色位走；现改读主题真色位 themeColorSecondaryContainer。
-   */
-  private readerMenuSelectedFill(): string {
-    return this.themeColorSecondaryContainer;
-  }
-
-  /**
-   * 菜单强调色。上游 `readMenuAccentColor`（`ReadBookColorTheme.kt:312-320`）取
-   * `readMenuAccentColor`/`Night`；未设置时回落 `durConfig.menuAccentColor(isNight)`，
-   * 其默认值见 `ReadBookConfig.kt:540-546`：日 `#EEEFE3` / 夜 `#586249`
-   * （草野配色的 light surface / dark primary），**不是硬编码的粉色**。
-   *
-   * 上游「种子色」与「强调色」共用同一字段（`SystemMenuPage.kt:308-368`），这里同样只读一处。
-   * KI-THEME3 第 5 条：r353 前未设置时写死 `#FFB1C8`。
-   */
-  private readerMenuAccentTint(): string {
-    const custom = this.readerMenuIsNight() ? this.readMenuAccentColorNight : this.readMenuAccentColor;
-    return custom.length > 0 ? custom : (this.readerMenuIsNight() ? '#586249' : '#EEEFE3');
-  }
-
-  /**
-   * 菜单模糊层着色。逐条照上游 `readMenuTintColor`（`ReadBookMenuBarShared.kt:76-92`）三段：
-   *
-   * ```
-   * menuConfig.readMenuBlurColorNight.takeIf { it != 0 && isNightTheme() }
-   *   ?: menuConfig.readMenuBlurColor.takeIf { it != 0 && !isNightTheme() }
-   *   ?: menuConfig.readMenuBlurColor.takeIf { it != 0 }
-   * ```
-   *
-   * 第三段是兜底：**夜间但 `Night` 未设置时，仍回落日间的 `readMenuBlurColor`**。
-   * KI-THEME3 第 9 条：r353 前缺第三段，夜间且 `Night` 为空时返回空串、丢掉了日间着色。
-   * 空串表示两端都没设置。
-   */
-  private readerMenuTintColor(): string {
-    const day = this.readMenuBlurColor.trim();
-    const night = this.readMenuBlurColorNight.trim();
-    if (this.readerMenuIsNight() && night.length > 0) { return night; }
-    if (!this.readerMenuIsNight() && day.length > 0) { return day; }
-    return day.length > 0 ? day : '';
-  }
-
-  /**
-   * 菜单前景色（文字与图标）。上游 `readMenuTextColor`（`ReadBookMenuBarShared.kt:107-115`）
-   * 取日夜对应值，未设置时回落主题 `onSurface`；本地按菜单底色明暗反色充当该回落值。
-   */
-  private readerMenuForeground(): string {
-    const custom = this.readerMenuIsNight() ? this.readMenuTextColorNight : this.readMenuTextColor;
-    if (custom.trim().length > 0) { return custom.trim(); }
-    return this.readerMenuIsNight() ? '#D5C2C6' : '#3E3D3B';
-  }
-
-  /**
-   * 菜单栏边框配置。上游 `readMenuBorderWidth`（`ReadBookConfig.kt:115` 夹 0–4）同时充当
-   * 开关与宽度：`> 0` 才画描边（`SystemMenuPage.kt:398` 的 `borderEnabled`）；
-   * 颜色取日夜对应值，未设置回落到前景色的半透明（上游回落 `outlineVariant`）。
-   */
-  private readerMenuBorderSettings(): BorderOptions {
-    const width = this.readerMenuBorderWidthPx();
-    if (width <= 0) {
-      return { width: 0 };
-    }
-    return { width: width, color: this.readerMenuBorderColorValue() };
-  }
-
-  /** 菜单描边宽度（夹 0–4，0 表示不画）。单独取值供子组件按标量传参。 */
-  private readerMenuBorderWidthPx(): number {
-    return Math.max(0, Math.min(4, Math.round(this.readMenuBorderWidth)));
-  }
-
-  /** 菜单描边色（日夜对应值，未设置回落前景色半透明）。单独取值供子组件按标量传参。 */
-  private readerMenuBorderColorValue(): string {
-    const custom = this.readerMenuIsNight() ? this.readMenuBorderColorNight : this.readMenuBorderColor;
-    return custom.trim().length > 0 ? custom.trim() : this.readerMenuForegroundAlpha('73');
-  }
-
-  /** 菜单模糊半径（vp）。上游 `readMenuBlurRadius` 夹 0–32，0 表示不模糊。 */
-  private readerMenuBlurRadiusVp(): number {
-    return Math.max(0, Math.min(32, Math.round(this.readMenuBlurRadius)));
-  }
-
   /**
    * 底栏进度条自绘拇指的水平偏移（相对 Stack 中心）。
    * 上游 `ReadBookMenuBarTool.kt:74-160` 的 handle 是 4dp×44dp 竖条，
@@ -2365,110 +2081,8 @@ export struct ReaderPage {
     return ratio * travel - travel / 2;
   }
 
-  /**
-   * 顶栏是否启用玻璃/雾化档。上游 `ReadBookMenuBarTitle.kt:1000-1006`：   * `readMenuTopBarHazeEnabled = hazeState != null && mode == Haze`，`blurRadius = readMenuBlurRadius`。
-   * ArkUI 没有 haze 系统，2 档用「模糊半径翻倍」近似，不是等价实现。
-   */
-  private readerTopBarBlurRadiusVp(): number {
-    if (this.readMenuTopBarBlurMode === 0) { return 0; }
-    return this.readMenuTopBarBlurMode === 2
-      ? this.readerMenuBlurRadiusVp() * 2
-      : this.readerMenuBlurRadiusVp();
-  }
-
-  /**
-   * 底栏是否启用玻璃/雾化档。上游 `ReadBookMenuBar.kt:978-997`：
-   * 非悬浮时液态玻璃档被强制降级成雾化档（`readMenuBottomBarEffectiveBlurMode`）。
-   * 同样地，2 档用模糊翻倍近似 ArkUI 无 haze 的现状。
-   */
-  private readerBottomBarBlurRadiusVp(): number {
-    // 展开态：上游 `ReadBookMenuBar.kt:1011-1030` 的 `blurRadiusDp = if (expanded) 32 else null`
-    // ——展开时半径固定 32，与 Main 态跟随 readMenuBlurRadius 的取值无关。
-    if (this.readerMenuRouteExpanded()) { return this.readerMenuRouteBlurRadiusVp(); }
-    const effective = (!this.readMenuFloatingBottomBar && this.readMenuBottomBarBlurMode === 1)
-      ? 2 : this.readMenuBottomBarBlurMode;
-    if (effective === 0) { return 0; }
-    return effective === 2
-      ? this.readerMenuBlurRadiusVp() * 2
-      : this.readerMenuBlurRadiusVp();
-  }
-
-  /**
-   * 顶栏是否走渐变模糊。上游 `ReadBookMenuBarTitle.kt:1000-1007` 的
-   * `readMenuTopBarHazeEnabled` 只认 `mode == Haze`（顶栏不做液态玻璃降级），
-   * 再经 `ReaderMenuVisualState.kt:23-41` 的 `isProgressiveBlur = effect == Haze && isGradient`，
-   * 也就是「雾化档 + 渐变样式」两个条件同时成立才挂 `verticalGradient(1f, 0f)`。
-   */
-  private readerTopBarProgressive(): boolean {
-    return this.readMenuTopBarBlurMode === 2
-      && this.readMenuTopBarBlurStyle === 1
-      && this.readerTopBarBlurRadiusVp() > 0;
-  }
-
-  /**
-   * 底栏是否走渐变模糊。上游 `ReadBookMenuBar.kt:976-982` 的
-   * `readMenuBottomBarEffectiveBlurMode` 在非悬浮时把液态玻璃降级成雾化档，
-   * 所以判定用降级后的档位；渐变样式仍取 `readMenuBottomBarBlurStyle`。
-   * 方向与顶栏相反：`ReaderMenuEffects.kt:35-39` 底栏是 `verticalGradient(0f, 1f)`。
-   */
-  private readerBottomBarProgressive(): boolean {
-    const effective = (!this.readMenuFloatingBottomBar && this.readMenuBottomBarBlurMode === 1)
-      ? 2 : this.readMenuBottomBarBlurMode;
-    return effective === 2
-      && this.readMenuBottomBarBlurStyle === 1
-      && this.readerBottomBarBlurRadiusVp() > 0;
-  }
-
   /** 顶栏的渐变模糊背景层。`background(CustomBuilder)` 与 backgroundColor 并存时本层在上。 */
   /** 底栏的渐变模糊背景层。方向取反：上淡下浓。 */
-  /** 把 `#RRGGBB` / `#AARRGGBB` 折成 6 位 RGB；解析不了时按当前日夜取黑白。 */
-  private readerMenuRgb(color: string): string {
-    const raw = color.trim().toUpperCase();
-    if (/^#[0-9A-F]{6}$/.test(raw)) { return raw.substring(1); }
-    if (/^#[0-9A-F]{8}$/.test(raw)) { return raw.substring(3); }
-    return this.readerMenuIsNight() ? '000000' : 'FFFFFF';
-  }
-
-  /**
-   * 给菜单色叠上 `readMenuBlurAlpha` 决定的不透明度。上游
-   * `ReadBookMenuBarShared.kt:49-85` 的口径是 `(blurAlpha/100).coerceAtMost(0.6f)`，
-   * 因此这里同样把上限压到 0.6，保证背后正文透得出来。
-   * `delta` 供渐变用：第二段色再降一点不透明度，等价上游 `ReaderMenuTintStyle.Gradient`。
-   */
-  private readerMenuTintAlphaString(color: string, delta: number = 0): string {
-    // 上游 `ReadBookMenuBarTitle.kt:95-101` / `ReadBookMenuBar.kt:481-497`：拖滑块时把
-    // 不透明度压到 `coerceAtMost(30)`，松手回到 `readMenuBlurAlpha`；两者都再夹一次 0.6 上限。
-    const percent = this.menuSliderDragging
-      ? Math.min(30, Math.max(0, Math.min(100, this.readMenuBlurAlpha)))
-      : Math.max(0, Math.min(100, this.readMenuBlurAlpha));
-    // 展开态：上游 `ReadBookMenuBar.kt:481-497` 把不透明度下限夹到 0.85，
-    // 并且这条分支**先于**常态分支生效（拖滑块仍优先，展开时不压到 30%）。
-    const alpha = !this.menuSliderDragging && this.readerMenuRouteExpanded()
-      ? Math.max(this.readerMenuRouteFillAlphaFloor(), percent / 100)
-      : Math.min(0.6, percent / 100);
-    const effective = Math.max(0, alpha - delta);
-    const channel = Math.round(effective * 255).toString(16).padStart(2, '0').toUpperCase();
-    return '#' + channel + this.readerMenuRgb(color);
-  }
-
-  /** 给菜单前景色套一个固定 alpha 前缀（本地原先把 `#73`/`#B3` 半透明前景写死）。 */
-  private readerMenuForegroundAlpha(alphaHex: string): string {
-    return '#' + alphaHex + this.readerMenuRgb(this.readerMenuForeground());
-  }
-
-  /**
-   * 划词卡片的容器底色。
-   * 上游取 `surfaceBright`，它在 `ReadBookColorTheme.kt:270-284` 的 `withReadSurfaceColors`
-   * 里被改成「阅读背景色」；本地没有这个色位，按同一语义直接用纸色（`paperColor`）。
-   * 其余两档（跟随系统 / 跟随菜单）上游回落到主题的 surfaceBright，本地用菜单底色近似，
-   * 差别是「比正文背景亮一档还是暗一档」，验收只判卡片能不能从正文里分出来。
-   */
-  private readerSelectionCardColor(): string {
-    // 上游 ReadBookColorTheme.kt:270-284 的 withReadSurfaceColors 把 surfaceBright
-    // 直接改写成 backgroundColor（阅读背景色），与 readBarStyle 无关，这里不再分叉。
-    return this.paperColor;
-  }
-
   private stopAutoPageTimer(): void {
     if (this.autoPageTimer >= 0) {
       clearTimeout(this.autoPageTimer);
@@ -4163,14 +3777,14 @@ export struct ReaderPage {
     Column() {
       Row() {
         Stack({ alignContent: Alignment.Center }) {
-          Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.readerMenuForeground())
+          Image($r('app.media.reader_back')).width(18).height(18).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
         }.width(32).height(32).borderRadius(16)
           // 上游 SmallTonalButton 底色是 surfaceContainerLow；底栏 Surface 上取同族半透明前景色。
-          .backgroundColor(this.readerMenuForegroundAlpha('1A'))
+          .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('1A'))
           .onClick(() => this.onCloseMenuRoute())
           .accessibilityText(Strings.get('back'))
         Text(this.readerMenuRouteTitle())
-          .fontSize(BODY_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(1)
+          .fontSize(BODY_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1).margin({ left: 12 })
         // 上游右端 `Spacer(width = 48.dp)`：没有它标题会被 layoutWeight 顶上偏左。
@@ -5689,14 +5303,14 @@ export struct ReaderPage {
   @Builder
   private topActionButton(action: ReaderBottomActionConfig) {
     Stack({ alignContent: Alignment.Center }) {
-      ReaderControlGlyph({ kind: this.getTopActionKind(action.id), glyphSize: 20, active: this.isReaderActionActive(action.id), menuForeground: this.readerMenuForeground(), menuAccent: this.readerMenuAccentTint() })
+      ReaderControlGlyph({ kind: this.getTopActionKind(action.id), glyphSize: 20, active: this.isReaderActionActive(action.id), menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(), menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint() })
     }
-    .width(this.readerTopBarButtonOuterSize()).height(this.readerTopBarButtonOuterSize())
-    .borderRadius(this.readerTopBarButtonOuterSize() / 2)
-    .backgroundColor(this.readerTopBarMergeEnabled() ? Color.Transparent : this.readerTopBarButtonFillColor(this.isReaderActionActive(action.id)))
+    .width(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).height(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize())
+    .borderRadius(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize() / 2)
+    .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? Color.Transparent : this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor(this.isReaderActionActive(action.id)))
     .border({
-      width: this.readerTopBarMergeEnabled() ? 0 : this.readerTopBarButtonBorderWidth(this.isReaderActionActive(action.id)),
-      color: this.isReaderActionActive(action.id) ? this.themeColorSecondary : this.readerMenuForegroundAlpha('73')
+      width: this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? 0 : this.readerMenuStyleControllerLogic.readerTopBarButtonBorderWidth(this.isReaderActionActive(action.id)),
+      color: this.isReaderActionActive(action.id) ? this.themeColorSecondary : this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73')
     })
     // 上游 `ReadBookMenuBarTitle.kt:945`/`:959` 的 `contentDescription = def.label`，
     // 即按钮的动作名（目录、搜索、朗读……），本地同一份 label 已由 getBottomActionLabel 提供。
@@ -5712,7 +5326,7 @@ export struct ReaderPage {
    */
   @Builder
   private readerTopActionGroup() {
-    if (this.readerTopBarMergeEnabled()) {
+    if (this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled()) {
       // 上游 `ReadBookMenuBarTitle.kt:823-900` `MenuTitleBarMergedGlassButton`：
       // 40dp 高胶囊内 `actions.forEachIndexed` 逐个排，**相邻按钮之间插一条 1×20dp 分隔线**
       // （`:747-756` `MergedGlassDivider`，alpha 0.15）。这里同口径：按钮之间插分隔线。
@@ -5725,8 +5339,8 @@ export struct ReaderPage {
         }, (action: ReaderBottomActionConfig) => action.id)
       }
       .height(40).borderRadius(20).margin({ left: 6 })
-      .backgroundColor(this.readerTopBarButtonFillColor())
-      .border({ width: this.readerTopBarButtonBorderWidth(), color: this.readerMenuForegroundAlpha('73') })
+      .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor())
+      .border({ width: this.readerMenuStyleControllerLogic.readerTopBarButtonBorderWidth(), color: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73') })
     } else {
       // 非合并模式：上游 `ReadBookMenuBarTitle.kt:975-985` 是 `spacedBy(6.dp)` 逐个独立排列，
       // 间距由 Row 的 spacedBy 提供，按钮自身不带外边距。
@@ -5746,7 +5360,7 @@ export struct ReaderPage {
   private readerMergedGlassDivider() {
     Column()
       .width(1).height(20)
-      .backgroundColor(this.readerMenuForegroundAlpha('26'))
+      .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('26'))
       .accessibilityLevel('no')
   }
 
@@ -5762,13 +5376,13 @@ export struct ReaderPage {
       Column() {
         // 胶囊内书名恒 1 行：40vp 定高装不下两行，上游 `TitleCapsuleGlassLayout` 也是 `maxLines = 1`
         // （`ReadBookMenuBarTitle.kt:556`）。
-        Text(this.book.title).fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Bold).fontColor(this.readerMenuForeground()).maxLines(1)
+        Text(this.book.title).fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Bold).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(1)
           .width('100%').textOverflow({ overflow: TextOverflow.Ellipsis })
-          .textShadow(this.readerMenuTextShadow())
+          .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
         if (this.displayChapterTitle.length > 0) {
-          Text(this.displayChapterTitle).fontSize(LABEL_SMALL).fontColor(this.readerMenuForegroundAlpha('B3')).maxLines(1)
+          Text(this.displayChapterTitle).fontSize(LABEL_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('B3')).maxLines(1)
             .width('100%').margin({ top: 2 }).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .textShadow(this.readerMenuTextShadow())
+            .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
             // 上游 `ReadBookMenuBarTitle.kt:565-590`：胶囊里章名独占一层点击，与胶囊整体
             // （进书籍详情）区分开——单击开章网页、长按切浏览器。本地书上游不挂这层手势
             // （`if (!state.isLocalBook)`），点击穿透到外层胶囊：单击 OpenBookInfo、
@@ -5797,7 +5411,7 @@ export struct ReaderPage {
       if (this.bookSourceName.length > 0) {
         Row().width(4)
         Stack({ alignContent: Alignment.Center }) {
-          Circle().width(8).height(8).fill(this.readerMenuForeground())
+          Circle().width(8).height(8).fill(this.readerMenuStyleControllerLogic.readerMenuForeground())
         }
         .width(24).height('100%')
         .accessibilityText(Strings.get('book_source'))
@@ -5822,8 +5436,8 @@ export struct ReaderPage {
     .layoutWeight(1).alignItems(VerticalAlign.Center)
     .padding({ left: 12, right: 12, top: 4, bottom: 4 })
     .borderRadius(20)
-    .backgroundColor(this.readerTopBarButtonFillColor())
-    .border(this.readerTitleCapsuleBorder())
+    .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor())
+    .border(this.readerMenuStyleControllerLogic.readerTitleCapsuleBorder())
     // 上游 `ReadBookMenuBarTitle.kt:492-600` `TitleCapsuleGlassLayout` 整块 combinedClickable：
     // 单击走 `OpenBookInfo`（受 useNewTocSheet 控制：开时开 `BookNavigation(Information)` 弹层，
     // 关时进详情页），长按走 `OpenBookInfoDirect`（恒进详情页）。
@@ -5961,8 +5575,8 @@ export struct ReaderPage {
           kind: kind,
           glyphSize: 20,
           active: this.isReaderActionActive(kind),
-          menuForeground: this.readerMenuForeground(),
-          menuAccent: this.readerMenuAccentTint()
+          menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
+          menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint()
         })
       }
     }
@@ -5972,7 +5586,7 @@ export struct ReaderPage {
     // 未选中 surfaceContainerLow（本地 `readerMenuItemFill(selected, 1)` 同口径）。
     .width(this.readerFloatingIconOuterSize()).height(this.readerFloatingIconOuterSize())
     .borderRadius(this.readerFloatingIconOuterSize() / 2)
-    .backgroundColor(this.readerMenuItemFill(this.isReaderActionActive(kind), 1))
+    .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuItemFill(this.isReaderActionActive(kind), 1))
     .border({
       width: this.isReaderActionActive(kind) ? 1.5 : 0,
       color: this.themeColorSecondary
@@ -6198,12 +5812,12 @@ export struct ReaderPage {
     Row({ space: 4 }) {
       Stack({ alignContent: Alignment.Center }) {
         AppGlyph({ name: this.getMoreAction(config.id)?.glyph ?? 'more', glyphSize: 24,
-          tint: this.readerMenuForeground() })
+          tint: this.readerMenuStyleControllerLogic.readerMenuForeground() })
       }.width(30).height(30)
       Column() {
         Text(this.getMoreAction(config.id)?.label ?? config.id)
           .fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Bold)
-          .fontColor(this.readerMenuForeground())
+          .fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         if ((this.getMoreAction(config.id)?.scopeLabel ?? '').length > 0) {
           Text(this.getMoreAction(config.id)?.scopeLabel ?? '')
@@ -6236,7 +5850,7 @@ export struct ReaderPage {
           .fillColor(this.themeColorOnSurfaceVariant)
       }.width(32).height(32).hitTestBehavior(HitTestMode.None)
     }.width('100%').padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .backgroundColor(this.readerMenuItemFill(false, 1))
+      .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuItemFill(false, 1))
       .borderRadius(12)
       .opacity(config.enabled ? 1 : 0.38)
   }
@@ -7463,14 +7077,14 @@ export struct ReaderPage {
         // 本地原来那块 11 号数值是自造的，已删。删后底部空出约 11vp 属正常。
       }
       // 上游竖排整条宽 `buttonGlassEnabled ? 64.dp : 56.dp`。
-      .width(this.readerBottomBarButtonGlassEnabled() ? 64 : 56)
+      .width(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 64 : 56)
       .padding({ top: 12, bottom: 12, left: 4, right: 4 })
     } else {
       Row({ space: 8 }) {
         this.ReaderBrightnessButton('auto', this.brightnessAuto)
         this.ReaderBrightnessSlider(false)
         // 上游横排右端是 `Spacer(Modifier.width(buttonSize))`——纯占位，不显示数值。
-        Row().width(this.readerBottomBarButtonGlassEnabled() ? 48 : 40)
+        Row().width(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -7497,10 +7111,10 @@ export struct ReaderPage {
         Image($r('app.media.app_swap')).width(18).height(18).fillColor(this.themeColorOnSurfaceVariant)
       }
     }
-    .width(this.readerBottomBarButtonGlassEnabled() ? 48 : 40)
-    .height(this.readerBottomBarButtonGlassEnabled() ? 48 : 40)
-    .borderRadius((this.readerBottomBarButtonGlassEnabled() ? 48 : 40) / 2)
-    .backgroundColor(selected ? this.readerMenuSelectedFill() : Color.Transparent)
+    .width(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40)
+    .height(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40)
+    .borderRadius((this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40) / 2)
+    .backgroundColor(selected ? this.readerMenuStyleControllerLogic.readerMenuSelectedFill() : Color.Transparent)
     .border({
       width: selected ? 1.5 : 0,
       color: selected ? this.themeColorSecondary : Color.Transparent
@@ -7531,7 +7145,7 @@ export struct ReaderPage {
       .width(vertical ? 40 : undefined)
       // 上游 `ReadBookMenuBarBottom.kt:376-459` 竖排滑块固定高 168dp，横排跟行高 40dp。
       .height(vertical ? 168 : 40)
-      .selectedColor(this.readerMenuAccentTint()).trackColor('#5A3F47').blockColor(this.readerMenuAccentTint())
+      .selectedColor(this.readerMenuStyleControllerLogic.readerMenuAccentTint()).trackColor('#5A3F47').blockColor(this.readerMenuStyleControllerLogic.readerMenuAccentTint())
       .trackThickness(6)
       .blockSize({ width: 14, height: 14 })
       // 上游 `updateSliderValue` 里 `if (brightnessAuto) return`，且滑块 `enabled = !brightnessAuto`：
@@ -7639,10 +7253,10 @@ export struct ReaderPage {
 
               // 上游 MultiLineMenuView 末尾追加的「编辑菜单项」行（:330-350）。
               Row() {
-                AppGlyph({ name: 'settings', glyphSize: 16, tint: this.readerMenuForeground() })
+                AppGlyph({ name: 'settings', glyphSize: 16, tint: this.readerMenuStyleControllerLogic.readerMenuForeground() })
                 // 上游 MultiLineMenuView :348 用 labelSmallEmphasized（11sp Medium）。
                 Text(Strings.get('edit_menu_items')).fontSize(LABEL_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
-                  .fontColor(this.readerMenuForeground()).margin({ left: 6 })
+                  .fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).margin({ left: 6 })
               }
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
               .onClick(() => {
@@ -7658,7 +7272,7 @@ export struct ReaderPage {
           .align(Alignment.Top)
           // 卡片本体宽度口径照上游 `menuCardWidth = 屏幕宽 - 32`（TextActionSelectionMenu.kt:107）。
           .constraintSize({ maxHeight: 300, maxWidth: Math.max(160, this.readerContentWidth - 32) })
-          .backgroundColor(this.readerSelectionCardColor())
+          .backgroundColor(this.readerMenuStyleControllerLogic.readerSelectionCardColor())
           .borderRadius(12)
           // 上游 NormalCard(elevation = 12.dp, cornerRadius = 12.dp)，没有描边；
           // ArkUI 的 shadow 是单层，取半径 12、向下偏移 4 的投影近似 Compose 的 elevation。
@@ -7695,13 +7309,13 @@ export struct ReaderPage {
             .constraintSize({ maxWidth: this.readerSelectionQuickItemsMaxWidth() })
           if (this.resolveSelectionMenuItems().length > 0) {
             // 右端分隔线：高 20dp、宽 1dp、40% 透明（上游 `outlineVariant.copy(alpha = 0.4f)`）。
-            Row().width(1).height(20).backgroundColor(this.readerMenuForegroundAlpha('66'))
+            Row().width(1).height(20).backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('66'))
           }
           Row() {
             AppGlyph({
               name: this.hasCollapsedSelectionMenuItem() ? 'more' : 'settings',
               glyphSize: 16,
-              tint: this.readerMenuForeground()
+              tint: this.readerMenuStyleControllerLogic.readerMenuForeground()
             })
           }
           // 有折叠项时点开更多，否则去菜单管理（上游 onMoreClick / onSettingsClick）
@@ -7716,7 +7330,7 @@ export struct ReaderPage {
           // 上游取 TextActionSelectionMenu.kt:412 if (hasMore) more_menu else setting
           .accessibilityText(this.hasCollapsedSelectionMenuItem() ? Strings.get('more_menu') : Strings.get('setting'))
         }
-        .backgroundColor(this.readerSelectionCardColor())
+        .backgroundColor(this.readerMenuStyleControllerLogic.readerSelectionCardColor())
         .borderRadius(12)
         // 卡片按内容自适应宽度，只夹在屏幕内。
         // 上游 `QuickMenuView` 是 `Row(wrapContentWidth)` + `LazyRow(weight(1f, fill = false))`
@@ -7761,21 +7375,21 @@ export struct ReaderPage {
     Column() {
       Column() {
         Row() {
-          Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuForeground())
+          Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
         }
         .width('100%')
         .justifyContent(FlexAlign.Start)
         .padding({ left: 16, right: 16, top: 12, bottom: 8 })
         .onClick(() => { this.selectionMenuMoreVisible = false; })
         .accessibilityText(Strings.get('back'))
-        Row().width('80%').height(1).backgroundColor(this.readerMenuForegroundAlpha('66'))
+        Row().width('80%').height(1).backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('66'))
         Scroll() {
           Column() {
             ForEach(this.collapsedSelectionMenuItems(), (item: ReaderSelectionMenuItem) => {
               // 这一层上游是横排（MoreMenuView :500-520），不要跟着主卡改成竖排。
               Row() {
                 if (this.showSelectMenuIcon) { this.readerSelectionMenuIcon(item.id, 20) }
-                Text(item.title).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground())
+                Text(item.title).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
                   .margin({ left: this.showSelectMenuIcon ? 12 : 0 })
               }
               .width('100%')
@@ -7788,10 +7402,10 @@ export struct ReaderPage {
         .scrollBar(BarState.Off)
         .constraintSize({ maxHeight: 240 })
         .align(Alignment.Top)
-        Row().width('80%').height(1).backgroundColor(this.readerMenuForegroundAlpha('66'))
+        Row().width('80%').height(1).backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('66'))
         Row() {
-          AppGlyph({ name: 'settings', glyphSize: 20, tint: this.readerMenuForeground() })
-          Text(Strings.get('edit_menu_items')).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuForeground()).margin({ left: 12 })
+          AppGlyph({ name: 'settings', glyphSize: 20, tint: this.readerMenuStyleControllerLogic.readerMenuForeground() })
+          Text(Strings.get('edit_menu_items')).fontSize(LABEL_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).margin({ left: 12 })
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: 12 })
@@ -7800,7 +7414,7 @@ export struct ReaderPage {
           this.onOpenSettings();
         })
       }
-      .backgroundColor(this.readerSelectionCardColor())
+      .backgroundColor(this.readerMenuStyleControllerLogic.readerSelectionCardColor())
       .borderRadius(12)
       // 上游 `.width(IntrinsicSize.Max)`（宽度贴合最宽子项）。
       //
@@ -7857,7 +7471,7 @@ export struct ReaderPage {
       }
       Text(item.title)
         .fontSize(LABEL_MEDIUM)
-        .fontColor(this.readerMenuForeground())
+        .fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
         .maxLines(1)
     }
     .padding({
@@ -8000,33 +7614,33 @@ export struct ReaderPage {
   @Builder
   private readerSelectionMenuIcon(id: string, glyphSize: number) {
     if (id === 'menu_copy') {
-      Image($r('app.media.reader_menu_copy')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_copy')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_share_str') {
-      Image($r('app.media.reader_menu_share')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_share')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_browser') {
-      Image($r('app.media.reader_menu_language')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_language')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_aloud') {
-      Image($r('app.media.reader_menu_volume_up')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_volume_up')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_bookmark') {
-      Image($r('app.media.reader_menu_bookmark')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_bookmark')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_mark') {
-      Image($r('app.media.reader_menu_border_color')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_border_color')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_dict') {
-      Image($r('app.media.reader_menu_book')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_book')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_replace') {
-      Image($r('app.media.reader_menu_find_replace')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_find_replace')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_edit') {
-      Image($r('app.media.reader_menu_edit')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_edit')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_ai_clean' || id === 'menu_ai_rewrite') {
       // 上游两项共用 Icons.Outlined.SmartToy。
-      Image($r('app.media.reader_menu_smart_toy')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_smart_toy')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_search_content') {
-      Image($r('app.media.reader_menu_search')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_search')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_insert_bgm_before') {
       // 上游注释：两个都是音乐图标，前/后靠文案区分。
-      Image($r('app.media.reader_menu_queue_music')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_queue_music')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else if (id === 'menu_insert_bgm_after') {
-      Image($r('app.media.reader_menu_playlist_add')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuForeground())
+      Image($r('app.media.reader_menu_playlist_add')).width(glyphSize).height(glyphSize).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
     } else {
       Blank().width(glyphSize).height(glyphSize)
     }
@@ -9263,7 +8877,7 @@ export struct ReaderPage {
     // 自动翻页：分页模式下把「下一页揭开多少」带给画布，滚动模式不画（上游 else 分支）
     if (this.autoPageRevealVp > 0 && !this.usesCanvasScroll()) {
       request.autoRevealPx = this.getUIContext().vp2px(this.autoPageRevealVp);
-      request.autoPageIndicatorArgb = readerCanvasArgb(this.readerMenuAccentTint(), 0xFF2E7CF6);
+      request.autoPageIndicatorArgb = readerCanvasArgb(this.readerMenuStyleControllerLogic.readerMenuAccentTint(), 0xFF2E7CF6);
     }
     request.layout = this.buildReaderCanvasLayout();
     request.style = this.buildReaderCanvasStyle();
@@ -10858,7 +10472,7 @@ export struct ReaderPage {
     // 空串说明还没装载过设置，回落到上游无数据层 readConfig.json[0] 的正文色。
     if (this.readingTextColor.length > 0) { return this.readingTextColor; }
     // 批5：上游 ReadStyleResolver.currentMode()/isNightTheme() 按主题模式判，不按纸色值。
-    return this.readerMenuIsNight() ? '#ADADAD' : '#ff0b0b0b';
+    return this.readerMenuStyleControllerLogic.readerMenuIsNight() ? '#ADADAD' : '#ff0b0b0b';
   }
 
   /** 背景图片的 `file://` URI；空串时返回空串，由调用方判断是否渲染。 */
@@ -10895,7 +10509,7 @@ export struct ReaderPage {
   private getReaderInfoColor(isHeader: boolean): string {
     const useHeaderStyle = isHeader || this.infoSettings.applyHeaderStyle;
     // 批5：上游 ReadBookConfig.tipHeaderColor 按 isNightTheme() 判（ReadBookConfig.kt:442）。
-    const isNightPaper = this.readerMenuIsNight();
+    const isNightPaper = this.readerMenuStyleControllerLogic.readerMenuIsNight();
     const configuredColor = useHeaderStyle
       ? (isNightPaper ? this.infoSettings.tipHeaderColorNight : this.infoSettings.tipHeaderColor)
       : (isNightPaper ? this.infoSettings.tipFooterColorNight : this.infoSettings.tipFooterColor);
@@ -11667,16 +11281,16 @@ export struct ReaderPage {
               // 改用实测值：内容 Column 通过 `onAreaChange` 回报高度，模糊层按同一高度铺。
               // 若直接写 `height('100%')`，百分比相对 Stack 的父（整屏内容层）求值，会把 Stack
               // 撑成整屏高、底栏被挤出可视区（设备实测）。
-              if (this.readerTopBarProgressive() && this.readerTopBarHeightVp > 0) {
-                ProgressiveBackdrop({ blurRadius: this.readerTopBarBlurRadiusVp(), reversed: false })
+              if (this.readerMenuStyleControllerLogic.readerTopBarProgressive() && this.readerTopBarHeightVp > 0) {
+                ProgressiveBackdrop({ blurRadius: this.readerMenuStyleControllerLogic.readerTopBarBlurRadiusVp(), reversed: false })
                   .width('100%')
                   .height(this.readerTopBarHeightVp)
               }
               Column() {
                 Row() {
                   Stack({ alignContent: Alignment.Center }) {
-                    Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuForeground())
-                  }.width(this.readerTopBarButtonOuterSize()).height(this.readerTopBarButtonOuterSize()).onClick(() => this.onBack())
+                    Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
+                  }.width(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).height(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).onClick(() => this.onBack())
                   // 上游取 ReadBookMenuBarTitle.kt 顶栏返回
                   .accessibilityText(Strings.get('back'))
                   // 胶囊模式：书名 + 章节名压成一行两段，独占中间剩余宽度（上游 ReadBookMenuBarTitle.kt:198/492）。
@@ -11689,10 +11303,10 @@ export struct ReaderPage {
                       // 进书籍详情，不是纯展示文本。
                       // 上游 `ReadBookMenuBarTitle.kt:213` 的书名是 `maxLines = 2`
                       // （`maxLines(2)` + `Ellipsis` 正是上游的组合，不要删 textOverflow）。
-                      Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(2)
+                      Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(2)
                         .layoutWeight(1).padding({ left: 8, right: 8, top: 4, bottom: 4 })
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .textShadow(this.readerMenuTextShadow())
+                        .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
                         .onClick(() => this.onOpenBookInfo())
                         .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
                           this.onOpenBookInfoDirect();
@@ -11710,10 +11324,10 @@ export struct ReaderPage {
                 // 模式 "1"：书名单独占一行（上游 :239）。
                 if (this.readerTitleOwnLineVisible()) {
                   // 上游 `ReadBookMenuBarTitle.kt:241`：独占一行的书名 `maxLines = 2`，同样可点进详情。
-                  Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuForeground()).maxLines(2)
+                  Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(2)
                     .width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4, bottom: 4 })
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .textShadow(this.readerMenuTextShadow())
+                    .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
                     .onClick(() => this.onOpenBookInfo())
                     .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
                       this.onOpenBookInfoDirect();
@@ -11722,8 +11336,8 @@ export struct ReaderPage {
                 // 模式 "0"/"1"：章节名独占一行（上游 :259）。
                 if (this.readerChapterLineVisible()) {
                   Row() {
-                    Text(this.displayChapterTitle).fontSize(BODY_SMALL).fontColor(this.readerMenuForeground()).maxLines(1)
-                      .textShadow(this.readerMenuTextShadow())
+                    Text(this.displayChapterTitle).fontSize(BODY_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(1)
+                      .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
                       .layoutWeight(1).padding({ left: 16, top: 4, bottom: 8 })
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       // 上游 `ReadBookMenuBarTitle.kt:270-288`：非胶囊顶栏章名
@@ -11743,9 +11357,9 @@ export struct ReaderPage {
                     // 有书源时显示源名文本 + 书源下拉入口；没有源（本地书 / 源已删）整段不画。
                     if (this.bookSourceName.length > 0) {
                       Row() {
-                        Text(this.bookSourceName).fontSize(BODY_SMALL).fontColor(this.readerMenuForegroundAlpha('B3'))
+                        Text(this.bookSourceName).fontSize(BODY_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('B3'))
                           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .textShadow(this.readerMenuTextShadow())
+                          .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
                       }.padding({ left: 8, right: 16, top: 4, bottom: 8 })
                         // 上游 `ReadBookMenuBarTitle.kt:288-311` 的源名与胶囊圆点打开的是
                         // 同一份 `ReadMenuSourceDropdown`，这里共用 `sourceMenuVisible`。
@@ -11781,12 +11395,12 @@ export struct ReaderPage {
             .width('100%')
             // 渐变档下透明端会露出 backgroundColor 的实色，方向一改就露馅，
             // 所以渐变档把底色让给渐变（上游 `ReaderMenuVisuals.kt:12-25` 只用 Brush，不再叠实色）。
-            .backgroundColor(this.readMenuTopBarBlurStyle === 1 ? Color.Transparent : this.readerTopBarFillColor())
-            .linearGradient(this.readerTopBarGradient())
+            .backgroundColor(this.readMenuTopBarBlurStyle === 1 ? Color.Transparent : this.readerMenuStyleControllerLogic.readerTopBarFillColor())
+            .linearGradient(this.readerMenuStyleControllerLogic.readerTopBarGradient())
             // KI-E2：菜单栏边框（宽度同时是开关）与背景模糊半径，对齐上游
             // `ReadBookMenuBarTitle.kt:504-521`（描边）与 `:131`（`blurRadius = readMenuBlurRadius`）。
-            .border(this.readerMenuBorderSettings())
-            .backdropBlur(this.readerTopBarProgressive() ? 0 : this.readerTopBarBlurRadiusVp())
+            .border(this.readerMenuStyleControllerLogic.readerMenuBorderSettings())
+            .backdropBlur(this.readerMenuStyleControllerLogic.readerTopBarProgressive() ? 0 : this.readerMenuStyleControllerLogic.readerTopBarBlurRadiusVp())
 
           // KI-E3：位置 0/1 的浮动图标行贴在顶栏下方（上游 ReadBookMenuBar.kt:172）。
           if (this.readerFloatingIconTopVisible()) {
@@ -11804,8 +11418,8 @@ export struct ReaderPage {
             // 底栏同顶栏分两种铺法：模糊层必须作为 Stack 的第一个子节点才采得到正文，方向取反
             // （上游 `ReaderMenuEffects.kt:35-39` 底栏是 `verticalGradient(0f, 1f)`，上淡下浓）。
             // 外层 padding 挪到内层内容 Column，模糊层才能铺满整个底栏、与圆角边框对齐。
-            if (this.readerBottomBarProgressive() && this.readerBottomBarHeightVp > 0) {
-              ProgressiveBackdrop({ blurRadius: this.readerBottomBarBlurRadiusVp(), reversed: true })
+            if (this.readerMenuStyleControllerLogic.readerBottomBarProgressive() && this.readerBottomBarHeightVp > 0) {
+              ProgressiveBackdrop({ blurRadius: this.readerMenuStyleControllerLogic.readerBottomBarBlurRadiusVp(), reversed: true })
                 .width('100%')
                 .height(this.readerBottomBarHeightVp)
             }
@@ -11828,8 +11442,8 @@ export struct ReaderPage {
                 // 换章按钮尺寸跟随玻璃开关：上游 `ReadBookMenuBarBottom.kt:161-196` 用的是
                 // 与底栏按钮同一个 `BottomBarGlassIconButton`（`buttonGlassEnabled ? 48 : 40`）。
                 Stack({ alignContent: Alignment.Center }) {
-                  Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuForeground())
-                }.width(this.readerBottomActionOuterSize()).height(this.readerBottomActionOuterSize())
+                  Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
+                }.width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize()).height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
                   .onClick(() => this.turnReaderChapter(-1))
                   // 上游取 ReadBookMenuBarBottom.kt:177 previous_chapter
                   .accessibilityText(Strings.get('previous_chapter'))
@@ -11849,14 +11463,14 @@ export struct ReaderPage {
                       style: SliderStyle.InSet
                     })
                       .width('100%').height(52)
-                      .selectedColor(this.readerMenuAccentTint())
-                      .trackColor(this.readerMenuForegroundAlpha('33'))
+                      .selectedColor(this.readerMenuStyleControllerLogic.readerMenuAccentTint())
+                      .trackColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('33'))
                       // 系统圆点拇指涂透明，位置让给下面的竖条。
                       .blockColor(Color.Transparent)
                       .blockBorderColor(Color.Transparent)
                       .trackThickness(16)
                       // 刻度是轨道上的小暗点，不是一排强调色亮点。
-                      .showSteps(true).stepColor(this.readerMenuForegroundAlpha('73')).stepSize(4)
+                      .showSteps(true).stepColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73')).stepSize(4)
                       .enabled(Math.max(0, this.getProgressSliderMaximum()) > 0)
                       .onAreaChange((_oldArea: Area, newArea: Area) => {
                         const width = Number(newArea.width);
@@ -11891,7 +11505,7 @@ export struct ReaderPage {
                     // Stack 是 Center 对齐，offset 从中心起算。
                     Row()
                       .width(4).height(44).borderRadius(2)
-                      .backgroundColor(this.readerMenuForeground())
+                      .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
                       .offset({ x: this.sliderThumbOffset() })
                       .hitTestBehavior(HitTestMode.None)
                   }.layoutWeight(1).height(52)
@@ -11904,12 +11518,12 @@ export struct ReaderPage {
                     .padding({ left: 18, right: 18 })
                 }
                 Stack({ alignContent: Alignment.Center }) {
-                  Image($r('app.media.reader_arrow_forward')).width(20).height(20).fillColor(this.readerMenuForeground())
-                }.width(this.readerBottomActionOuterSize()).height(this.readerBottomActionOuterSize())
+                  Image($r('app.media.reader_arrow_forward')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
+                }.width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize()).height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
                   .onClick(() => this.turnReaderChapter(1))
                   // 上游取 ReadBookMenuBarBottom.kt:206 next_chapter
                   .accessibilityText(Strings.get('next_chapter'))
-              }.width('100%').height(this.readerBottomActionOuterSize())
+              }.width('100%').height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
                 // 上游 `ReadBookMenuBarBottom.kt:162-169`：`padding(vertical = 4.dp).padding(horizontal = 16.dp)`。
                 .padding({ left: 16, right: 16, top: 4, bottom: 4 })
               if (this.getBottomActionPages().length > 0) {
@@ -11928,15 +11542,15 @@ export struct ReaderPage {
                             badgeCount: this.getBottomActionBadgeCount(kind),
                             active: this.isReaderActionActive(kind),
                             iconStyle: this.bottomIconStyle,
-                            menuForeground: this.readerMenuForeground(),
-                            menuAccent: this.readerMenuAccentTint(),
-                            itemFill: this.readerMenuItemFill(false, this.bottomIconStyle),
-                            itemFillSelected: this.readerMenuSelectedFill(),
-                            menuForegroundAlpha: this.readerMenuForegroundAlpha('73'),
-                            outerSize: this.readerBottomActionOuterSize(),
+                            menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
+                            menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
+                            itemFill: this.readerMenuStyleControllerLogic.readerMenuItemFill(false, this.bottomIconStyle),
+                            itemFillSelected: this.readerMenuStyleControllerLogic.readerMenuSelectedFill(),
+                            menuForegroundAlpha: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73'),
+                            outerSize: this.readerMenuStyleControllerLogic.readerBottomActionOuterSize(),
                             onSelect: () => this.selectBottomAction(kind),
                             onLongSelect: () => this.longSelectBottomAction(kind)
-                          }).width(this.readerBottomActionOuterSize())
+                          }).width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
                         }, (kind: ReaderControlKind) => kind)
                       }.width('100%').justifyContent(FlexAlign.SpaceBetween)
                     }, (_row: ReaderControlKind[], rowIndex: number) => `${_pageIndex}-${rowIndex}`)
@@ -11948,13 +11562,13 @@ export struct ReaderPage {
                 // 高度算式参数化：`+ 24` / `+ 8` 是「按钮高 + 标签行高」多出来的部分；
                 // 行数 > 1 时还要补 `(行数 - 1) * 12` 的行间距（上游 spacedBy(12.dp)），
                 // 再加本行的上下内边距（top 12 + bottom 玻璃档 6）。
-                .height((this.showBottomActionText ? this.readerBottomActionOuterSize() + 24
-                  : this.readerBottomActionOuterSize() + 8)
+                .height((this.showBottomActionText ? this.readerMenuStyleControllerLogic.readerBottomActionOuterSize() + 24
+                  : this.readerMenuStyleControllerLogic.readerBottomActionOuterSize() + 8)
                   * Math.max(1, Math.min(2, this.bottomRowCount))
                   + Math.max(0, Math.max(1, Math.min(2, this.bottomRowCount)) - 1)
                   * ReaderPage.BOTTOM_ACTION_ROW_GAP
                   + ReaderPage.BOTTOM_ACTION_TOP_PADDING
-                  + (this.readerBottomBarButtonGlassEnabled() ? 6 : 0))
+                  + (this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 6 : 0))
                 .loop(false)
                 .indicator(false)
                 .onChange((pageIndex: number) => this.currentBottomActionPage = pageIndex)
@@ -11965,7 +11579,7 @@ export struct ReaderPage {
                   left: 8,
                   right: 8,
                   top: 12,
-                  bottom: this.readerBottomBarButtonGlassEnabled() ? 6 : 0
+                  bottom: this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 6 : 0
                 })
               }
               }
@@ -11980,7 +11594,7 @@ export struct ReaderPage {
               // （不是 0——只有路由页 `:655/698/...` 才是 `navBarHeight else 0.dp`）。
               top: 8,
               bottom: (this.readMenuFloatingBottomBar ? 16 : this.appBottomInset + 16)
-                - (this.readerBottomBarButtonGlassEnabled() ? 6 : 0)
+                - (this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 6 : 0)
             })
               // 高度实测挂在内层内容 Column 上，理由同顶栏：它自身就是内容自然高度。
               .onAreaChange((_oldValue: Area, newValue: Area) => {
@@ -11998,12 +11612,12 @@ export struct ReaderPage {
             // 底色一路铺到导航栏、`:629` 用 `bottomPadding = navBarHeight + 16.dp` 让内容避让，
             // 本地缺的就是这份内容让位。悬浮档靠下面的 margin bottom 16 已让开，不重复叠。
             // 同顶栏：渐变档让底色给渐变，避免透明端露出实色。
-            .backgroundColor(this.readMenuBottomBarBlurStyle === 1 ? Color.Transparent : this.readerBottomBarFillColor())
-            .linearGradient(this.readerBottomBarGradient())
+            .backgroundColor(this.readMenuBottomBarBlurStyle === 1 ? Color.Transparent : this.readerMenuStyleControllerLogic.readerBottomBarFillColor())
+            .linearGradient(this.readerMenuStyleControllerLogic.readerBottomBarGradient())
             // KI-E2：底栏同样吃边框与模糊半径，对齐上游 `ReadBookMenuBar.kt:450`（描边）
             // 与 `:1027`（`blurRadius = menuConfig.readMenuBlurRadius`）。
-            .border(this.readerMenuBorderSettings())
-            .backdropBlur(this.readerBottomBarProgressive() ? 0 : this.readerBottomBarBlurRadiusVp())
+            .border(this.readerMenuStyleControllerLogic.readerMenuBorderSettings())
+            .backdropBlur(this.readerMenuStyleControllerLogic.readerBottomBarProgressive() ? 0 : this.readerMenuStyleControllerLogic.readerBottomBarBlurRadiusVp())
             .borderRadius({
               // 上游 `ReadBookMenuBar.kt:427-433`：`bottomTopCorner = if (expanded && !isFloating) 24.dp else 0.dp`，
               // 本地 Main 态的上圆角取 readMenuBottomCornerRadius，展开态按上游改成 24。
@@ -12029,10 +11643,10 @@ export struct ReaderPage {
               Column() {
                 this.ReaderBrightnessBar(true)
               }
-              .backgroundColor(this.readerBottomBarFillColor())
+              .backgroundColor(this.readerMenuStyleControllerLogic.readerBottomBarFillColor())
               .borderRadius(this.readMenuBottomCornerRadius)
-              .border(this.readerMenuBorderSettings())
-              .backdropBlur(this.readerBottomBarBlurRadiusVp())
+              .border(this.readerMenuStyleControllerLogic.readerMenuBorderSettings())
+              .backdropBlur(this.readerMenuStyleControllerLogic.readerBottomBarBlurRadiusVp())
               .padding({ top: 12, bottom: 12 })
             }
             .width('100%').height('100%')
@@ -12055,13 +11669,13 @@ export struct ReaderPage {
           navIndex: this.searchNavIndex,
           navCount: this.searchNavItems.length,
           navTitle: this.currentSearchNavTitle(),
-          menuForeground: this.readerMenuForeground(),
-          menuContainerColor: this.readerMenuContainerBaseColor(),
-          menuOutlineColor: this.readerMenuForegroundAlpha('14'),
-          menuAccentColor: this.readerMenuAccentTint(),
-          menuBaseColor: this.readerMenuBaseColor(),
-          menuBorderWidth: this.readerMenuBorderWidthPx(),
-          menuBorderColor: this.readerMenuBorderColorValue(),
+          menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
+          menuContainerColor: this.readerMenuStyleControllerLogic.readerMenuContainerBaseColor(),
+          menuOutlineColor: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('14'),
+          menuAccentColor: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
+          menuBaseColor: this.readerMenuStyleControllerLogic.readerMenuBaseColor(),
+          menuBorderWidth: this.readerMenuStyleControllerLogic.readerMenuBorderWidthPx(),
+          menuBorderColor: this.readerMenuStyleControllerLogic.readerMenuBorderColorValue(),
           onPrevious: () => this.onOpenSearchNavItem(this.searchNavIndex - 1),
           onNext: () => this.onOpenSearchNavItem(this.searchNavIndex + 1),
           onOpenAllResults: () => this.onOpenSearchContent(),
@@ -12129,10 +11743,10 @@ export struct ReaderPage {
           moreActionPage: this.moreActionPage,
           chapterIndex: this.getChapterIndex(),
           chapterCount: this.getChapterCount(),
-          menuForeground: this.readerMenuForeground(),
-          menuAccent: this.readerMenuAccentTint(),
-          menuSelectedFill: this.readerMenuSelectedFill(),
-          menuDivider: this.readerMenuForegroundAlpha('26'),
+          menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
+          menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
+          menuSelectedFill: this.readerMenuStyleControllerLogic.readerMenuSelectedFill(),
+          menuDivider: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('26'),
           onMoreActionMenuIdChange: (id: string): void => { this.moreActionMenuId = id; },
           onMoreActionPageChange: (page: number): void => {
             this.moreActionPage = page;
