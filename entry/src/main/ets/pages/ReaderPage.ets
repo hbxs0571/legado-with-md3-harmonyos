@@ -166,6 +166,7 @@ import { ReaderSelectionActionController, ReaderSelectionActionHost } from '../r
 import { ReaderQuickMarkController, ReaderQuickMarkHost } from '../reader/core/mark/ReaderQuickMarkController.ets';
 import { ReaderInfoController, ReaderInfoHost } from '../reader/core/info/ReaderInfoController.ets';
 import { ReaderAutoPageController, ReaderAutoPageHost } from '../reader/core/page/ReaderAutoPageController.ets';
+import { ReaderVolumeKeyPageController, ReaderVolumeKeyPageHost } from '../reader/core/page/ReaderVolumeKeyPageController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -1150,10 +1151,7 @@ export struct ReaderPage {
   private readerDisplayCutoutRight: number = 0;
   private readerDisplayCutoutBottom: number = 0;
   private readerWindowActive: boolean = false;
-  private volumeKeysSubscribed: boolean = false;
-  private subscribedVolumeKeyLongPress: boolean | undefined = undefined;
   /** 已订阅的按键签名（音量开关|长按|上一页键串|下一页键串），变了才重订阅。 */
-  private subscribedPageKeySignature: string = '';
   /** 按键防抖的上次触发时刻（上游 keyPageDebounce 的 leading 分支，wait 600ms）。 */
   private keyPageLeadingAt: number = 0;
   /** 滚轮防抖的待执行方向与定时器（上游 keyPageDebounce 的 trailing 分支，wait 200ms）。 */
@@ -1163,10 +1161,6 @@ export struct ReaderPage {
    * 统一的翻页键回调。上游 ReadBookController.kt:2699 的 onKeyDown 里自定义映射优先，
    * 再落到音量键等内置语义；这里交给 handleReaderKeyDown 统一处理。
    */
-  private pageKeyHandler: (event: KeyEvent) => void = (event: KeyEvent): void => {
-    if (event.action !== Action.DOWN || !this.readerWindowActive || this.controlsVisible) { return; }
-    this.handleReaderKeyDown(event.key.code, false);
-  };
 
   /**
    * 按键总入口，逐条照抄上游 ReadBookController.kt:2709-2777 的 onKeyDown 分支顺序：
@@ -1174,14 +1168,14 @@ export struct ReaderPage {
    * SPACE → DPAD 四向 → MEDIA_NEXT/MEDIA_PREVIOUS（换章而非翻页）。
    * 返回是否已消费该键。
    */
-  private handleReaderKeyDown(code: number, longPress: boolean): boolean {
-    const mapped = this.matchPageKey(code);
+  handleReaderKeyDown(code: number, longPress: boolean): boolean {
+    const mapped = this.readerVolumeKeyPageControllerLogic.matchPageKey(code);
     if (mapped !== 0) {
       this.handleReaderKeyPage(mapped, longPress);
       return true;
     }
-    if (code === KeyCode.KEYCODE_VOLUME_UP) { return this.handleVolumeKeyPage(-1, longPress); }
-    if (code === KeyCode.KEYCODE_VOLUME_DOWN) { return this.handleVolumeKeyPage(1, longPress); }
+    if (code === KeyCode.KEYCODE_VOLUME_UP) { return this.readerVolumeKeyPageControllerLogic.handleVolumeKeyPage(-1, longPress); }
+    if (code === KeyCode.KEYCODE_VOLUME_DOWN) { return this.readerVolumeKeyPageControllerLogic.handleVolumeKeyPage(1, longPress); }
     if (code === KeyCode.KEYCODE_PAGE_UP) {
       this.handleReaderKeyPage(-1, longPress);
       return true;
@@ -1214,21 +1208,10 @@ export struct ReaderPage {
   }
 
   /**
-   * 音量键翻页，对齐上游 ReadBookController.kt:2779-2789 的 volumeKeyPage：
-   * 开关关闭、或朗读中且不允许朗读期翻页时，把按键交还系统（返回 false）。
-   */
-  private handleVolumeKeyPage(delta: number, longPress: boolean): boolean {
-    if (!this.volumeKeyPage) { return false; }
-    if (!this.volumeKeyPageOnPlay && this.capsuleAloudState === 1) { return false; }
-    this.handleReaderKeyPage(delta, longPress);
-    return true;
-  }
-
-  /**
    * 翻页入口，对齐上游 ReadBookController.kt:2794-2800 的 handleKeyPage：
    * 开了「按键长按翻页」就不防抖；否则走 keyPageDebounce（长按重复事件直接丢弃）。
    */
-  private handleReaderKeyPage(delta: number, longPress: boolean): void {
+  handleReaderKeyPage(delta: number, longPress: boolean): void {
     if (this.keyPageOnLongPress) {
       this.turnReaderPage(delta);
       return;
@@ -1984,6 +1967,22 @@ export struct ReaderPage {
   // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
   toggleAutoPage(): void { return this.readerAutoPageControllerLogic.toggleAutoPage(); }
 
+  /**
+   * 音量键翻页（按键解析/消费/同步）
+   * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderVolumeKeyPageController.ets`。
+   */
+  private readerVolumeKeyPageControllerLogic: ReaderVolumeKeyPageController = new ReaderVolumeKeyPageController(this);
+
+  getKeyPageOnLongPress(): boolean { return this.keyPageOnLongPress; }
+  getNextKeys(): string { return this.nextKeys; }
+  getPrevKeys(): string { return this.prevKeys; }
+  getStartPositionPending(): boolean { return this.startPositionPending; }
+  setStartPositionPending(next: boolean): void { this.startPositionPending = next; }
+  getVolumeKeyPage(): boolean { return this.volumeKeyPage; }
+  getVolumeKeyPageOnPlay(): boolean { return this.volumeKeyPageOnPlay; }
+  getOnStartAtChapterBeginningResolved(): () => void { return this.onStartAtChapterBeginningResolved; }
+  setOnStartAtChapterBeginningResolved(next: () => void): void { this.onStartAtChapterBeginningResolved = next; }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -2054,7 +2053,7 @@ export struct ReaderPage {
     this.applyReaderDisplayCutout();
     this.windowLogic.applyReaderOrientation(this.screenOrientation, true);
     this.windowLogic.applyKeepLight();
-    this.syncVolumeKeyPage();
+    this.readerVolumeKeyPageControllerLogic.syncVolumeKeyPage();
   }
 
   aboutToDisappear(): void {
@@ -2082,7 +2081,7 @@ export struct ReaderPage {
     // 随组合销毁自动退订，本地是显式回调，必须自己断）。
     appContainer().readAloudAudio.observeProgress(null);
     this.windowLogic.clearKeepLight();
-    this.releaseVolumeKeys();
+    this.readerVolumeKeyPageControllerLogic.releaseVolumeKeys();
     // 滚轮 trailing 防抖定时器必须清掉，否则退出阅读页后仍会翻一次页。
     if (this.wheelPageTimer >= 0) {
       clearTimeout(this.wheelPageTimer);
@@ -2131,7 +2130,7 @@ export struct ReaderPage {
 
   onControlsVisibilityChanged(): void {
     this.windowLogic.syncReaderSystemBars();
-    this.syncVolumeKeyPage();
+    this.readerVolumeKeyPageControllerLogic.syncVolumeKeyPage();
     // 自动翻页在菜单打开期间挂起（上游 autoPagePaused），关掉菜单再从整页重新计时
     if (this.autoPageActive) {
       if (this.controlsVisible) {
@@ -2143,7 +2142,7 @@ export struct ReaderPage {
   }
 
   onVolumeKeyPageChanged(): void {
-    this.syncVolumeKeyPage();
+    this.readerVolumeKeyPageControllerLogic.syncVolumeKeyPage();
   }
 
   onStartAtChapterBeginningChanged(): void {
@@ -2159,92 +2158,6 @@ export struct ReaderPage {
     this.scrollOffset = 0;
     if (!this.chapterBoundaryContinuation) { this.pendingChapterScrollVp = 0; }
     this.rebuildReaderPages();
-  }
-
-  private resolveStartPosition(): void {
-    if (!this.startPositionPending) { return; }
-    this.startPositionPending = false;
-    this.onStartAtChapterBeginningResolved();
-  }
-
-  private syncVolumeKeyPage(): void {
-    if (!this.readerWindowActive || (!this.volumeKeyPage && this.prevKeys.length === 0 && this.nextKeys.length === 0)
-      || this.controlsVisible) {
-      this.releaseVolumeKeys();
-      return;
-    }
-    const signature = `${this.volumeKeyPage}|${this.keyPageOnLongPress}|${this.prevKeys}|${this.nextKeys}`;
-    if (this.volumeKeysSubscribed && this.subscribedVolumeKeyLongPress === this.keyPageOnLongPress
-      && this.subscribedPageKeySignature === signature) { return; }
-    if (this.volumeKeysSubscribed) { this.releaseVolumeKeys(); }
-    for (const code of this.collectPageKeyCodes()) {
-      try {
-        inputConsumer.on('keyPressed', {
-          key: code, action: 1, isRepeat: this.keyPageOnLongPress
-        }, this.pageKeyHandler);
-      } catch (error) {
-        console.error(`[ReaderPage] 订阅翻页键 ${code} 失败: ${error}`);
-        // 该系统键不允许应用级抢占（inputConsumer 只在 API 21+ 放开媒体键，其余仅音量键），
-        // 交给面板说明与 onKeyEvent 兜底，这里静默跳过，避免整组订阅失败。
-      }
-    }
-    this.volumeKeysSubscribed = true;
-    this.subscribedVolumeKeyLongPress = this.keyPageOnLongPress;
-    this.subscribedPageKeySignature = signature;
-  }
-
-  /**
-   * 该键是否允许用系统级 inputConsumer 抢占。上游是任意物理键（ReadBookController.kt:2699 的 onKeyDown），
-   * 本地 SDK 只放开音量键（API 20 及以下）与媒体三键（API 21+），其余键无法从这里接管。
-   */
-  private isConsumablePageKey(code: number): boolean {
-    return code === KeyCode.KEYCODE_VOLUME_UP || code === KeyCode.KEYCODE_VOLUME_DOWN
-      || code === KeyCode.KEYCODE_MEDIA_NEXT || code === KeyCode.KEYCODE_MEDIA_PREVIOUS
-      || code === KeyCode.KEYCODE_MEDIA_PLAY_PAUSE;
-  }
-
-  /** 把「英文逗号分隔的键值串」解析成去重的键值数组，非法项直接丢弃。 */
-  private parsePageKeyCodes(value: string): number[] {
-    const codes: number[] = [];
-    for (const piece of value.split(',')) {
-      const trimmed = piece.trim();
-      if (trimmed.length === 0) { continue; }
-      const parsed = Number(trimmed);
-      if (!Number.isInteger(parsed) || parsed <= 0) { continue; }
-      if (!codes.includes(parsed)) { codes.push(parsed); }
-    }
-    return codes;
-  }
-
-  /** 需要订阅的键集合：用户映射的可接管键 + 音量键开关打开时的两个默认键。 */
-  private collectPageKeyCodes(): number[] {
-    const codes: number[] = [];
-    const mapped = this.parsePageKeyCodes(this.prevKeys).concat(this.parsePageKeyCodes(this.nextKeys));
-    for (const code of mapped) {
-      if (this.isConsumablePageKey(code) && !codes.includes(code)) { codes.push(code); }
-    }
-    if (this.volumeKeyPage) {
-      if (!codes.includes(KeyCode.KEYCODE_VOLUME_UP)) { codes.push(KeyCode.KEYCODE_VOLUME_UP); }
-      if (!codes.includes(KeyCode.KEYCODE_VOLUME_DOWN)) { codes.push(KeyCode.KEYCODE_VOLUME_DOWN); }
-    }
-    return codes;
-  }
-
-  /**
-   * 该键映射到哪个方向：-1 上一页、1 下一页、0 未映射。
-   * 自定义映射优先于内置语义，对齐上游 isPrevKey/isNextKey 在 onKeyDown 里排在所有内置键之前的顺序。
-   */
-  private matchPageKey(code: number): number {
-    if (this.parsePageKeyCodes(this.prevKeys).includes(code)) { return -1; }
-    if (this.parsePageKeyCodes(this.nextKeys).includes(code)) { return 1; }
-    return 0;
-  }
-
-  private releaseVolumeKeys(): void {
-    try { inputConsumer.off('keyPressed'); } catch (error) { console.error(`[ReaderPage] 取消翻页键订阅失败: ${error}`); }
-    this.volumeKeysSubscribed = false;
-    this.subscribedVolumeKeyLongPress = undefined;
-    this.subscribedPageKeySignature = '';
   }
 
   onSystemBarSettingsChanged(): void {
@@ -2403,7 +2316,7 @@ export struct ReaderPage {
   /** 顶栏的渐变模糊背景层。`background(CustomBuilder)` 与 backgroundColor 并存时本层在上。 */
   onBookmarkTargetChanged(): void {
     if (this.bookmarkTargetPosition < 0) { return; }
-    this.resolveStartPosition();
+    this.readerVolumeKeyPageControllerLogic.resolveStartPosition();
     this.pendingBookmarkTargetPosition = this.bookmarkTargetPosition;
     this.rebuildReaderPages(true);
   }
@@ -4113,7 +4026,7 @@ export struct ReaderPage {
   private reportReaderPageProgress(): void {
     const page = this.localReaderPages[this.currentPageIndex];
     if (page === undefined) { return; }
-    this.resolveStartPosition();
+    this.readerVolumeKeyPageControllerLogic.resolveStartPosition();
     this.syncProgressIndexFromPosition();
     const renderPosition = Math.max(0, Math.min(this.localSemanticContent.length, page.startPosition));
     const position = LocalTextSemantics.toSourcePosition(this.localSemanticDocument, renderPosition);
@@ -4834,7 +4747,7 @@ export struct ReaderPage {
     const localNext = position === undefined ? -1 : position.pageIndex + delta;
     const nextPageIndex = position === undefined ? -1
       : locateChapterPage(this.localReaderPages, position.chapterIndex, localNext);
-    this.resolveStartPosition();
+    this.readerVolumeKeyPageControllerLogic.resolveStartPosition();
     if (position === undefined || localNext < 0 || localNext >= position.pageCount || nextPageIndex < 0) {
       this.showChapterBoundaryMessage(delta);
       this.onTurnChapterBoundary(delta);
