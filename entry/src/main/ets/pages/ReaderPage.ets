@@ -162,6 +162,8 @@ import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/
 import { moreActionConfigurationSheet, moreActionUnavailableSheet, ReaderMoreActionViewDeps } from '../reader/ui/ReaderMoreActionView.ets';
 // 听书悬浮胶囊（批12 从本文件抽出的子组件：写入多个 @State，只能用 @Link 表达）。
 import { ReaderAloudCapsuleView } from '../reader/ui/ReaderAloudCapsuleView.ets';
+// 正文分段（批12 从本文件搬出的纯逻辑）。
+import { buildReaderContentSegments, ReaderContentSegment } from '../reader/core/content/ReaderContentSegmenter.ets';
 // 书签角标与日夜提醒（批12 从本文件抽出的全局 @Builder）。
 import {
   bookmarkBadgeRibbon,
@@ -257,12 +259,6 @@ import { Strings } from '../lib/Strings';
  * 早先注释把 6vp + 5vp 当成它的来源是错的，此处按实测取值。
  */
 const SLIDER_THUMB_TRAVEL_INSET: number = 14.07;
-
-interface ReaderContentSegment {
-  kind: 'text' | 'image';
-  value: string;
-  startPosition: number;
-}
 
 interface ReaderIntrinsicImageSize {
   width: number;
@@ -4294,65 +4290,11 @@ export struct ReaderPage {
     return startVp;
   }
 
-  private getDisplayContent(content: string): string {
-    return content.split(/\r?\n/).map((line: string) => line.trim().length > 0
-      ? this.paragraphIndent + line.trimStart() : line).join('\n');
-  }
-
   getReaderContentSegments(): ReaderContentSegment[] {
-    const segments: ReaderContentSegment[] = [];
-    const imagePattern: RegExp = /\[\[EPUB_IMAGE:([^;\]\r\n]+)(?:;[^\]\r\n]*)?\]\]/g;
-    let match: RegExpExecArray | null = imagePattern.exec(this.content);
-    let cursor = 0;
-    while (match !== null) {
-      if (match.index > cursor) {
-        const textBeforeImage = this.content.substring(cursor, match.index);
-        this.appendParagraphSegments(segments, textBeforeImage);
-      }
-      const imageUri = match[1] ?? '';
-      if (imageUri.length > 0) {
-        segments.push({ kind: 'image', value: imageUri, startPosition: -1 });
-      }
-      cursor = match.index + match[0].length;
-      match = imagePattern.exec(this.content);
-    }
-    if (cursor < this.content.length) {
-      const trailingText = this.content.substring(cursor);
-      this.appendParagraphSegments(segments, trailingText);
-    }
-    if (segments.length === 0) {
-      segments.push({ kind: 'text', value: this.content.length > 0 ? this.content : '选择一本书开始阅读。', startPosition: 0 });
-    }
-    const positioned: ReaderContentSegment[] = [];
-    let searchFrom = 0;
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index];
-      if (segment === undefined) { continue; }
-      let startPosition = searchFrom;
-      if (segment.kind === 'image') {
-        const markerPosition = this.localSemanticContent.indexOf('\uFFFC', searchFrom);
-        if (markerPosition >= 0) { startPosition = markerPosition; }
-        searchFrom = startPosition + 1;
-      } else {
-        const displayText = this.getDisplayContent(segment.value);
-        const textPosition = this.localSemanticContent.indexOf(displayText, searchFrom);
-        if (textPosition >= 0) { startPosition = textPosition; }
-        searchFrom = startPosition + displayText.length;
-      }
-      positioned.push({ kind: segment.kind, value: segment.value, startPosition: startPosition });
-    }
-    return positioned;
+    return buildReaderContentSegments(this.content, this.localSemanticContent, this.paragraphIndent);
   }
 
-  private appendParagraphSegments(segments: ReaderContentSegment[], text: string): void {
-    const paragraphs = text.split(/\n\s*\n/);
-    for (let index = 0; index < paragraphs.length; index++) {
-      const paragraph = paragraphs[index];
-      if (paragraph !== undefined && paragraph.trim().length > 0) {
-        segments.push({ kind: 'text', value: paragraph, startPosition: -1 });
-      }
-    }
-  }
+
 
   /**
    * 排版期注入的角色演出输入。
