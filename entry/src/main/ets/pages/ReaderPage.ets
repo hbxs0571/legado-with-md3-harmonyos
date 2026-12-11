@@ -160,6 +160,8 @@ import { readerTopActionGroup, ReaderTopBarViewDeps } from '../reader/ui/ReaderT
 // 浮动图标视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/ReaderFloatingIconView.ets';
 import { moreActionConfigurationSheet, moreActionUnavailableSheet, ReaderMoreActionViewDeps } from '../reader/ui/ReaderMoreActionView.ets';
+// 听书悬浮胶囊（批12 从本文件抽出的子组件：写入多个 @State，只能用 @Link 表达）。
+import { ReaderAloudCapsuleView } from '../reader/ui/ReaderAloudCapsuleView.ets';
 // 书签角标与日夜提醒（批12 从本文件抽出的全局 @Builder）。
 import {
   bookmarkBadgeRibbon,
@@ -5820,106 +5822,31 @@ export struct ReaderPage {
       }
 
       // 批6：朗读胶囊 —— 应用内浮层（退出阅读器即消失，平台无系统悬浮窗能力）。
-      // 结构照上游 ReadAloudCapsule.kt：封面圆图（点击展开/开player）+ 播放暂停 + 进度环内含停止。
-      // 日白夜黑底色不跟随主题（上游 capsuleSurfaceColor）。
+      // 听书悬浮胶囊（上游 ReadAloudCapsule.kt）；视图在 ReaderAloudCapsuleView，这里只接线。
       if (this.readerReadAloudCapsuleControllerLogic.capsuleVisible()) {
-        Row() {
-          // 封面圆图：折叠态唯一元素；点击折叠时展开、完全展开时开听书界面 player。
-          Stack({ alignContent: Alignment.Center }) {
-            if (this.book.coverUri !== undefined && this.book.coverUri.length > 0) {
-              Image(this.book.coverUri)
-                .width(this.capsuleCoverSize).height(this.capsuleCoverSize)
-                .borderRadius(this.capsuleCoverSize / 2)
-                .objectFit(ImageFit.Cover)
-            } else {
-              Text(this.book.title.length > 0 ? this.book.title.substring(0, 1) : '书')
-                .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Bold)
-                .fontColor(this.readerNightMode ? '#1B1C22' : '#FFFFFF')
-            }
-          }
-          .width(this.capsuleCoverSize).height(this.capsuleCoverSize)
-          .borderRadius(this.capsuleCoverSize / 2)
-          .backgroundColor(this.readerNightMode ? '#E5E6EB' : '#3A3B42')
-          .clip(true)
-          .rotate({ angle: this.capsuleCoverAngle })
-          .onClick(() => this.readerReadAloudCapsuleControllerLogic.onCapsuleCoverClick())
-
-          // 展开态揭示：播放暂停 + 进度环内含停止（上游 CapsuleContent:400-455）。
-          if (!this.capsuleCollapsed) {
-            Row() {
-              // 播放暂停按钮：isPaused ? PlayArrow : Pause。
-              Stack({ alignContent: Alignment.Center }) {
-                Image($r(this.readerReadAloudCapsuleControllerLogic.capsulePaused() ? 'app.media.reader_play' : 'app.media.reader_pause'))
-                  .width(20).height(20)
-                  .fillColor(this.readerNightMode ? '#FFFFFF' : '#000000')
-              }
-              .width(36).height(36)
-              .borderRadius(18)
-              .backgroundColor(this.readerNightMode ? '#1AFFFFFF' : '#1A000000')
-              .onClick(() => { this.onCapsulePauseToggle(); this.readerReadAloudCapsuleControllerLogic.resetCapsuleCollapseTimer(); })
-              .accessibilityText(this.readerReadAloudCapsuleControllerLogic.capsulePaused() ? Strings.get('resume_read_aloud') : Strings.get('pause_read_aloud'))
-
-              // 进度环 + 中间停止按钮（上游 CircularProgressIndicator + Close）。
-              Stack({ alignContent: Alignment.Center }) {
-                Progress({ value: this.readAloudSpan.start >= 0 ? this.readerReadAloudCapsuleControllerLogic.currentAloudProgress() : 0,
-                  total: 100, type: ProgressType.Ring })
-                  .width(36).height(36)
-                  .color(this.readerNightMode ? '#99FFFFFF' : '#99000000')
-                Image($r('app.media.profile_close'))
-                  .width(16).height(16)
-                  .fillColor(this.readerNightMode ? '#FFFFFF' : '#000000')
-                  .onClick(() => this.onCapsuleStop())
-                  // 上游取 ReadAloudCapsule.kt:447 stop_read_aloud
-                  .accessibilityText(Strings.get('stop_read_aloud'))
-              }
-              .width(36).height(36)
-            }
-            .width(84).height(40)
-            .margin({ left: 4 })
-          }
-        }
-        .width(this.capsuleWidthAnim)
-        .height(this.capsuleHeight)
-        .padding({ left: 4, right: 4 })
-        .backgroundColor(this.readerNightMode ? '#FF000000' : '#FFFFFFFF')
-        .borderRadius(28)
-        .shadow({ radius: 12, color: '#66000000', offsetY: 2 })
-        .position({ x: this.readerReadAloudCapsuleControllerLogic.capsuleRenderX() - this.capsuleWidthAnim / 2, y: this.capsuleY - this.capsuleHeight / 2 })
-        // 形变起点：胶囊面板的矩形、圆角与底色（上游 ReadAloudMorphState.reportPanelStart）。
-        .onAreaChange((_oldArea: Area, newArea: Area) => {
-          this.readerReadAloudCapsuleControllerLogic.reportCapsuleMorphAnchors(newArea);
+        ReaderAloudCapsuleView({
+          capsuleX: $capsuleX,
+          capsuleY: $capsuleY,
+          capsuleCollapsed: $capsuleCollapsed,
+          capsuleDragBaseX: $capsuleDragBaseX,
+          capsuleDragBaseY: $capsuleDragBaseY,
+          capsuleCoverAngle: $capsuleCoverAngle,
+          capsuleWidthAnim: $capsuleWidthAnim,
+          coverUri: this.book.coverUri !== undefined ? this.book.coverUri : '',
+          bookTitle: this.book.title,
+          readerNightMode: this.readerNightMode,
+          readerContentWidth: this.readerContentWidth,
+          aloudSpanStart: this.readAloudSpan.start,
+          capsule: this.readerReadAloudCapsuleControllerLogic,
+          onPauseToggle: this.onCapsulePauseToggle,
+          onStop: this.onCapsuleStop
         })
-        .gesture(
-          PanGesture()
-            .onActionStart(() => {
-              this.capsuleDragBaseX = this.capsuleX;
-              this.capsuleDragBaseY = this.capsuleY;
-              this.readerReadAloudCapsuleControllerLogic.resetCapsuleCollapseTimer();
-            })
-            .onActionUpdate((event: GestureEvent) => {
-              this.readerReadAloudCapsuleControllerLogic.clampCapsule(this.capsuleDragBaseX + event.offsetX,
-                this.capsuleDragBaseY + event.offsetY);
-            })
-            .onActionEnd(() => {
-              // 上游 snapCapsuleOffsetX：松手时距边缘 72vp 内吸附到边线（中心偏移 ±W/2）。
-              const edge = this.readerContentWidth / 2;
-              const offsetX = this.capsuleX - edge;
-              if (edge - Math.abs(offsetX) <= 72) {
-                // 上游语义：吸附保存 ±edge（capsuleDockSide 据此判贴边折叠）；
-                // 渲染中心由 capsuleRenderX 钳到可见范围，应用内浮层不出屏。
-                this.capsuleX = offsetX < 0 ? 0 : this.readerContentWidth;
-              }
-              this.readerReadAloudCapsuleControllerLogic.persistCapsulePosition();
-              // 上游 capsuleDockSide != 0：吸附到边缘即折叠。
-              const halfW = this.capsuleWidthCollapsed / 2;
-              if (this.capsuleX <= halfW || this.capsuleX >= this.readerContentWidth - halfW) {
-                this.readerReadAloudCapsuleControllerLogic.setCapsuleCollapsed(true);
-              }
-              this.readerReadAloudCapsuleControllerLogic.resetCapsuleCollapseTimer();
-            })
-        )
-        .onClick(() => this.readerReadAloudCapsuleControllerLogic.resetCapsuleCollapseTimer())
-        .zIndex(950)
+          // 定位必须留在调用点：写进子组件内部根节点时，偏移基准变成子组件自身的外框（塌成内容尺寸），
+          // 胶囊会跑到屏幕角落。这里由外层 Stack 直接定位。
+          .position({
+            x: this.readerReadAloudCapsuleControllerLogic.capsuleRenderX() - this.capsuleWidthAnim / 2,
+            y: this.capsuleY - this.capsuleHeight / 2
+          })
       }
     }
     .width('100%')
