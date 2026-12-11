@@ -160,6 +160,12 @@ import { readerTopActionGroup, ReaderTopBarViewDeps } from '../reader/ui/ReaderT
 // 浮动图标视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/ReaderFloatingIconView.ets';
 import { moreActionConfigurationSheet, moreActionUnavailableSheet, ReaderMoreActionViewDeps } from '../reader/ui/ReaderMoreActionView.ets';
+// 书签角标与日夜提醒（批12 从本文件抽出的全局 @Builder）。
+import {
+  bookmarkBadgeRibbon,
+  readerDayNightReminderCapsule,
+  ReaderReminderViewDeps
+} from '../reader/ui/ReaderReminderView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -2310,6 +2316,20 @@ export struct ReaderPage {
     return deps;
   }
 
+  readerReminderViewDeps(): ReaderReminderViewDeps {
+    const deps: ReaderReminderViewDeps = {
+      bookmarkBadgeImage: this.bookmarkBadgeImage,
+      bookmarkBadgeSize: this.bookmarkBadgeSize,
+      bookmarks: this.readerBookmarkControllerLogic,
+      targetNight: this.dayNightReminderTargetNight,
+      themeColorOnSurfaceVariant: this.themeColorOnSurfaceVariant,
+      themeColorSurfaceContainerLow: this.themeColorSurfaceContainerLow,
+      onAcceptDayNightReminder: (): void => { this.onAcceptDayNightReminder(); },
+      onDismissDayNightReminder: (): void => { this.onDismissDayNightReminder(); }
+    };
+    return deps;
+  }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -3502,26 +3522,6 @@ export struct ReaderPage {
     this.onReaderPageChanged();
   }
 
-  /**
-   * 右上角角标：有自定义图片时铺满整块区域，否则画默认黄色丝带。
-   * 与上游 `ReaderBookmarkBadgeRenderer` 一致——自定义图片按 `ImageFit.Contain` 居中缩放，
-   * 不用铺满，避免变形。
-   */
-  @Builder
-  private BookmarkBadgeRibbon() {
-    if (this.bookmarkBadgeImage.length > 0) {
-      Image(this.readerBookmarkControllerLogic.badgeImageSource())
-        .width(this.bookmarkBadgeSize)
-        .height(this.bookmarkBadgeSize * 2)
-        .objectFit(ImageFit.Contain)
-    } else {
-      Image($r('app.media.app_bookmark_badge'))
-        .width(this.bookmarkBadgeSize)
-        .height(this.bookmarkBadgeSize * 2)
-        .objectFit(ImageFit.Fill)
-    }
-  }
-
   /** 打开图片大图预览（上游 `ReadBookSheet.Photo`）。缩放与位移由 ReaderImagePreview 自管。 */
   openReaderImagePreview(uri: string): void {
     if (uri.length === 0) {
@@ -4247,53 +4247,6 @@ export struct ReaderPage {
   }
 
   /**
-   * 环境光日夜提醒胶囊，对齐上游 `ReadBookFloatingActionBar.ThemeReminderCapsule`：
-   * 底部一条带「切换到深色/浅色模式」与「关闭」两个按钮的胶囊，5 秒后由 Index 侧定时关掉。
-   */
-  /**
-   * 环境光日夜提醒胶囊。逐项对齐上游 `ReadBookFloatingActionBar.kt:122-159 ThemeReminderCapsule`：
-   * - 文案取 `switch_to_dark_mode_action` / `switch_to_light_mode_action`（「切换到深色模式」/「切换到浅色模式」），
-   *   图标对应 `DarkMode` / `LightMode`；
-   * - 两个 `MediumTonalButton`（图标 24dp + `labelMedium` 文字、内边距横向 16dp 纵向 10dp、
-   *   底色 `surfaceContainerLow`、圆角 8dp、无描边），间距 8dp；
-   * - 第二个按钮文案 `dismiss_reading_anchor`（「关闭」）、图标 `Close`；
-   * - **没有外层胶囊底色**——上游就是一行两个 tonal 按钮，本地原来的 `#E6242127` 外壳是自造的。
-   * 5 秒自动消失由 `pages/Index.ets` 的 `showReaderDayNightReminder()` 定时器负责，与上游
-   * `LaunchedEffect(reminder.id) { delay(5.seconds); DismissReminder }` 同口径。
-   */
-  @Builder
-  private ReaderDayNightReminderCapsule() {
-    Row({ space: 8 }) {
-      // MediumTonalButton(icon = DarkMode/LightMode, text = actionText)
-      Row({ space: 8 }) {
-        AppGlyph({
-          name: this.dayNightReminderTargetNight ? 'dark_mode' : 'light_mode',
-          glyphSize: 24,
-          tint: this.themeColorOnSurfaceVariant
-        })
-        Text(this.dayNightReminderTargetNight ? '切换到深色模式' : Strings.get('switch_to_light_mode_action'))
-          .fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant).maxLines(1)
-      }
-      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-      .backgroundColor(this.themeColorSurfaceContainerLow)
-      .borderRadius(8)
-      .onClick(() => this.onAcceptDayNightReminder())
-      .accessibilityText(this.dayNightReminderTargetNight ? Strings.get('switch_to_dark_mode_action') : Strings.get('switch_to_light_mode_action'))
-
-      // MediumTonalButton(icon = Close, text = dismiss_reading_anchor)
-      Row({ space: 8 }) {
-        AppGlyph({ name: 'profileClose', glyphSize: 24, tint: this.themeColorOnSurfaceVariant })
-        Text('关闭').fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant).maxLines(1)
-      }
-      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-      .backgroundColor(this.themeColorSurfaceContainerLow)
-      .borderRadius(8)
-      .onClick(() => this.onDismissDayNightReminder())
-      .accessibilityText(Strings.get('close'))
-    }
-  }
-
-  /**
    * 划词菜单。
    * 上游 `TextActionSelectionMenu.kt:122-124` 按 `textSelectMenuConfig` 里的 `showState` 分三组：
    * 0 一级、1 折叠、2 隐藏；`:166` 在 `expandTextMenu` 为真时走 `MultiLineMenuView`（一级 + 折叠一起平铺），
@@ -4805,7 +4758,7 @@ export struct ReaderPage {
           // 书签角标贴在正文区右上角；与正文同属这层 Stack，翻页动画和下拉偏移一并作用。
           if (this.readerBookmarkControllerLogic.shouldShowBookmarkBadge()) {
             Column() {
-              this.BookmarkBadgeRibbon()
+              bookmarkBadgeRibbon(this.readerReminderViewDeps())
             }
             // 上游 leftPx = 页宽 - 右内边距 - 6dp - 角标宽度，即右边距为「右内边距 + 6dp」；
             // topPx = 正文视口顶边，与页眉不重叠。
@@ -5958,7 +5911,7 @@ export struct ReaderPage {
         Column() {
           Blank()
           Row() {
-            this.ReaderDayNightReminderCapsule()
+            readerDayNightReminderCapsule(this.readerReminderViewDeps())
           }
           .width('100%')
           .justifyContent(FlexAlign.Center)
