@@ -157,6 +157,8 @@ import {
 } from '../reader/ui/ReaderSelectionMenuView.ets';
 // 顶栏视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerTopActionGroup, ReaderTopBarViewDeps } from '../reader/ui/ReaderTopBarView.ets';
+// 浮动图标视图族（批12 从本文件抽出的全局 @Builder）。
+import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/ReaderFloatingIconView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -2271,6 +2273,24 @@ export struct ReaderPage {
     return deps;
   }
 
+  /**
+   * 浮动图标视图族的外部输入（批12 判据③：视图族搬进 `reader/ui/ReaderFloatingIconView.ets`）。
+   * 三个 `readerFloatingIcon*` 是本页的方法，这里以箭头函数包一层传入；
+   * 页面每次 build 现算一份，参数值与搬迁前逐项一致。
+   */
+  readerFloatingIconViewDeps(): ReaderFloatingIconViewDeps {
+    const deps: ReaderFloatingIconViewDeps = {
+      readerFloatingIconCustomUri: (kind: string): string => this.readerFloatingIconCustomUri(kind),
+      readerFloatingIconOuterSize: (): number => this.readerFloatingIconOuterSize(),
+      readerFloatingIconKinds: (): ReaderControlKind[] => this.readerFloatingIconKinds(),
+      readerFloatingIconAlignment: (position: number): FlexAlign => this.readerFloatingIconAlignment(position),
+      readerMenuStyleControllerLogic: this.readerMenuStyleControllerLogic,
+      readerTopActionControllerLogic: this.readerTopActionControllerLogic,
+      themeColorSecondary: this.themeColorSecondary
+    };
+    return deps;
+  }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -3693,46 +3713,7 @@ export struct ReaderPage {
     return path.startsWith('file://') ? path : `file://${path}`;
   }
 
-  /**
-   * 单个浮动图标。自定义图片走圆形裁切（上游 `ReadBookMenuBarFloating.kt:63-150` 的
-   * `AsyncImage(clip = CircleShape)`）；否则用内置字形。液态玻璃开关只影响底色：
-   * 打开时用半透明容器，关闭时透明底（对齐上游 `ReadMenuGlassButtonSurface` 的 glassEnabled）。
-   */
-  @Builder
-  private readerFloatingIconButton(kind: ReaderControlKind) {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.readerFloatingIconCustomUri(kind).length > 0) {
-        Image(this.readerFloatingIconCustomUri(kind)).width(24).height(24)
-          .objectFit(ImageFit.Cover).borderRadius(12)
-      } else {
-        ReaderControlGlyph({
-          kind: kind,
-          glyphSize: 20,
-          active: this.readerTopActionControllerLogic.isReaderActionActive(kind),
-          menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
-          menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint()
-        })
-      }
-    }
-    // 上游 `ReadBookMenuBarFloating.kt:128-135`：`ReadMenuGlassButtonSurface(iconStyle = 1,
-    // selected = iconDef.isActive)`，外径取 `outerSize = if (glassEnabled) 48.dp else 40.dp`。
-    // 容器色走 `readMenuIconButtonContainerColor(selected, 1)`，即选中 secondaryContainer、
-    // 未选中 surfaceContainerLow（本地 `readerMenuItemFill(selected, 1)` 同口径）。
-    .width(this.readerFloatingIconOuterSize()).height(this.readerFloatingIconOuterSize())
-    .borderRadius(this.readerFloatingIconOuterSize() / 2)
-    .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuItemFill(this.readerTopActionControllerLogic.isReaderActionActive(kind), 1))
-    .border({
-      width: this.readerTopActionControllerLogic.isReaderActionActive(kind) ? 1.5 : 0,
-      color: this.themeColorSecondary
-    })
-    .margin({ left: 4, right: 4 })
-    .onClick(() => this.readerTopActionControllerLogic.selectBottomAction(kind))
-    // 上游取 ReadBookMenuBarTool.kt:326-395 contentDescription = button.description
-    .accessibilityText(this.readerTopActionControllerLogic.getBottomActionLabel(kind))
-    .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-      this.readerTopActionControllerLogic.longSelectBottomAction(kind);
-    }))
-  }
+  
 
   /**
    * 浮动图标外径。上游 `ReadBookMenuBarTitle.kt:439`：
@@ -3743,19 +3724,7 @@ export struct ReaderPage {
     return this.readMenuFloatingIconLiquidGlass ? 48 : 40;
   }
 
-  /** 浮动图标整行，对齐上游 `FloatingIconRow`（`ReadBookMenuBarFloating.kt:63-150`）。 */
-  @Builder
-  private readerFloatingIconRow(position: number) {
-    Row() {
-      ForEach(this.readerFloatingIconKinds(), (kind: ReaderControlKind) => {
-        this.readerFloatingIconButton(kind)
-      }, (kind: ReaderControlKind) => kind)
-    }
-    .width('100%')
-    .justifyContent(this.readerFloatingIconAlignment(position))
-    // 上游 `ReadBookMenuBarFloating.kt:100`：`padding(all = 16.dp)`，四边都是 16。
-    .padding(16)
-  }
+  
 
   /**
    * 「离线缓存」：把整本在线书里还没缓存的章节塞进下载队列。
@@ -5488,14 +5457,14 @@ export struct ReaderPage {
 
           // KI-E3：位置 0/1 的浮动图标行贴在顶栏下方（上游 ReadBookMenuBar.kt:172）。
           if (this.readerFloatingIconTopVisible()) {
-            this.readerFloatingIconRow(this.titleBarIconPosition)
+            readerFloatingIconRow(this.readerFloatingIconViewDeps(), this.titleBarIconPosition)
           }
 
           Blank().layoutWeight(1)
 
           // KI-E3：位置 2/3 的浮动图标行贴在菜单浮层上方（上游 ReadBookMenuBar.kt:310-330）。
           if (this.readerFloatingIconBottomVisible()) {
-            this.readerFloatingIconRow(this.titleBarIconPosition)
+            readerFloatingIconRow(this.readerFloatingIconViewDeps(), this.titleBarIconPosition)
           }
 
           Stack() {
