@@ -178,6 +178,7 @@ import { ReaderPaginationController, ReaderPaginationHost } from '../reader/core
 import { ReaderPageTurnController, ReaderPageTurnHost } from '../reader/core/page/ReaderPageTurnController.ets';
 import { ReaderTapDispatchController, ReaderTapDispatchHost } from '../reader/core/tap/ReaderTapDispatchController.ets';
 import { ReaderCastController, ReaderCastHost } from '../reader/core/cast/ReaderCastController.ets';
+import { ReaderAccessibilityController, ReaderAccessibilityHost } from '../reader/core/a11y/ReaderAccessibilityController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -2218,6 +2219,13 @@ export struct ReaderPage {
   fetchReaderCastOptions(chapterIndex: number, multiRoleCast: boolean, bgmAssign: boolean): Promise<ReaderCastResolution | undefined> { return this.readerCastControllerLogic.fetchReaderCastOptions(chapterIndex, multiRoleCast, bgmAssign); }
   loadReaderCastOptions(): Promise<void> { return this.readerCastControllerLogic.loadReaderCastOptions(); }
 
+  /**
+   * 无障碍（画布描述/状态/翻页动作）
+   * 批12 判据③ 拆分的产物，见 `reader/core/a11y/ReaderAccessibilityController.ets`。
+   */
+  private readerAccessibilityControllerLogic: ReaderAccessibilityController = new ReaderAccessibilityController(this);
+
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -3447,100 +3455,6 @@ export struct ReaderPage {
         .height(this.bookmarkBadgeSize * 2)
         .objectFit(ImageFit.Fill)
     }
-  }
-
-  /**
-   * 当前页可朗读的正文（上游 `ReaderAccessibilityPolicy.snapshot` 的 `text = current.text`，
-   * 即当前页可见内容整段）。图片元素跳过，行间用换行分隔。
-   */
-  private getCurrentPageAccessibilityText(): string {
-    const page = this.localReaderPages[this.currentPageIndex];
-    if (page === undefined) { return ''; }
-    if (page.messageText !== undefined && page.messageText.length > 0) { return page.messageText; }
-    const lines: string[] = [];
-    for (let index = 0; index < page.lines.length; index++) {
-      const line = page.lines[index];
-      if (line === undefined) { continue; }
-      let text = '';
-      for (let itemIndex = 0; itemIndex < line.items.length; itemIndex++) {
-        const item = line.items[itemIndex];
-        if (item === undefined || item.kind !== 'text') { continue; }
-        text += item.value;
-      }
-      if (text.length > 0) { lines.push(text); }
-    }
-    return lines.join('\n');
-  }
-
-  /**
-   * 画布的无障碍描述：正文 + 章节 + 翻页可用性。
-   * 上游在 `Box.clearAndSetSemantics` 里一次性给出这几项（`ReaderCanvasSurface.kt:922-980`）：
-   * `text`、书签状态、`verticalScrollAxisRange`（能否前后翻）、两个自定义动作（上一页/下一页）、
-   * `onClick` 呼菜单。
-   *
-   * 其中 `verticalScrollAxisRange` 与 `scrollBy` 在 ArkUI 无等价能力：
-   * - `accessibilityActionOptions({ scrollStep })`（units.d.ts:3520，@since 23）官方文档明写
-   *   「仅对 Slider 组件配置生效，其他组件配置不生效」；
-   * - `accessibilityScrollTriggerable` 只是布尔开关，无方向与位移量回调；
-   * - `onAccessibilityActionIntercept` 能拦到的只有 ACCESSIBILITY_CLICK（其它只有
-   *   UNDEFINED_ACTION），拿不到滚动类动作。
-   */
-  private getCanvasAccessibilityDescription(): string {
-    const pageText = this.getCurrentPageAccessibilityText();
-    const parts: string[] = [];
-    if (pageText.length > 0) { parts.push(pageText); }
-    parts.push(`第 ${this.getChapterIndex() + 1} 章 ${this.chapterTitle}`);
-    return parts.join('\n');
-  }
-
-  /** 无障碍状态描述：书签状态 + 能否前后翻（上游 accessibilityPage 的 stateDescription 与滚动轴范围）。 */
-  private getCanvasAccessibilityStateDescription(): string {
-    const states: string[] = [];
-    states.push(this.readerBookmarkControllerLogic.hasBookmarkOnCurrentPage() ? '本页已加书签' : '本页未加书签');
-    states.push(`第 ${this.currentChapterPageIndex() + 1} 页，共 ${this.currentChapterPageCount()} 页`);
-    return states.join('，');
-  }
-
-  /** 无障碍翻页：越界不动（上游 accessibilityPageTurn 的守卫）。 */
-  private accessibilityTurnPage(forward: boolean): void {
-    this.readerPageTurnControllerLogic.turnReaderPage(forward ? 1 : -1);
-  }
-
-  /**
-   * 上一页是否可达，对齐上游 `ReaderPageNavigator.kt:125-126 canTurnPrevious`：
-   * 窗口内有上一页，或还有上一章。
-   *
-   * 上游窗口是跨章的四页（previous/current/next），所以章首时 `window.previous`
-   * 指向上一章末页、仍为真；本地 `localReaderPages` 只装本章页表，不含相邻章，
-   * 因此按「章内还有上一页，或章索引大于 0」判定，与上游最终放行条件同构。
-   */
-  private canAccessibilityTurnPrevious(): boolean {
-    if (this.getChapterIndex() > 0) { return true; }
-    if (this.readerPageTurnControllerLogic.usesCanvasScroll()) { return false; }
-    return this.currentChapterPageIndex() > 0;
-  }
-
-  /** 下一页是否可达，对齐上游 `ReaderPageNavigator.kt:121-122 canTurnNext`（同上一页口径）。 */
-  private canAccessibilityTurnNext(): boolean {
-    if (this.getChapterIndex() < this.getChapterCount() - 1) { return true; }
-    if (this.readerPageTurnControllerLogic.usesCanvasScroll()) { return false; }
-    return this.currentChapterPageIndex() < this.currentChapterPageCount() - 1;
-  }
-
-  /**
-   * 读屏自定义动作表，对齐上游 `ReaderCanvasSurface.kt:955-965` 的 `customActions = buildList {...}`：
-   * 只有确实能翻的方向才挂动作。原来本地两枚动作恒挂，读到全书第一页时「上一页」仍在，
-   * 读屏用户点了没反应，属上游没有的假控件。
-   */
-  private canvasAccessibilityActions(): AccessibilityCustomAction[] {
-    const actions: AccessibilityCustomAction[] = [];
-    if (this.canAccessibilityTurnPrevious()) {
-      actions.push({ name: '上一页', onAction: () => { this.accessibilityTurnPage(false); } });
-    }
-    if (this.canAccessibilityTurnNext()) {
-      actions.push({ name: '下一页', onAction: () => { this.accessibilityTurnPage(true); } });
-    }
-    return actions;
   }
 
   /** 打开图片大图预览（上游 `ReadBookSheet.Photo`）。缩放与位移由 ReaderImagePreview 自管。 */
@@ -5499,9 +5413,9 @@ export struct ReaderPage {
               // 画布是纯绘制、自身没有任何文字节点，读屏软件原本读不到正文。
               // 上游用 `clearAndSetSemantics` 把整页文本、书签状态、翻页动作一次性挂上去
               // （`ReaderCanvasSurface.kt:922-980`），这里同样把描述、状态与两个自定义动作挂在画布上。
-              .accessibilityText(this.getCanvasAccessibilityDescription())
-              .accessibilityStateDescription(this.getCanvasAccessibilityStateDescription())
-              .accessibilityCustomActions(this.canvasAccessibilityActions())
+              .accessibilityText(this.readerAccessibilityControllerLogic.getCanvasAccessibilityDescription())
+              .accessibilityStateDescription(this.readerAccessibilityControllerLogic.getCanvasAccessibilityStateDescription())
+              .accessibilityCustomActions(this.readerAccessibilityControllerLogic.canvasAccessibilityActions())
               // 上游 `ReaderCanvasSurface.kt:935` 在 clearAndSetSemantics 里给画布挂
               // `onClick(label = menuDescription) { showComposeAccessibilityMenu(); true }`：
               // 读屏用户双击画布呼出阅读菜单。ArkUI 侧精确等价物是 accessibilityRole + 拦截
