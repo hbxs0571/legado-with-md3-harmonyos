@@ -2569,10 +2569,6 @@ export struct ReaderPage {
    * 展开态的外边距：非悬浮时归零（上游 `ReadBookMenuBar.kt:415-418`
    * 的 `mainHorizontalMargin/mainBottomMargin = if (expanded && !isFloating) 0.dp`）。
    */
-  private readerMenuRouteMarginVp(): number {
-    return this.readMenuFloatingBottomBar ? 16 : 0;
-  }
-
   /**
    * 底栏进度条自绘拇指的水平偏移（相对 Stack 中心）。
    * 上游 `ReadBookMenuBarTool.kt:74-160` 的 handle 是 4dp×44dp 竖条，
@@ -2799,13 +2795,6 @@ export struct ReaderPage {
     this.readerPaginationControllerLogic.scheduleReaderPaginationRebuild();
   }
 
-  private cancelPendingPaginationRebuild(): void {
-    if (this.paginationRebuildTimer >= 0) {
-      clearTimeout(this.paginationRebuildTimer);
-      this.paginationRebuildTimer = -1;
-    }
-  }
-
   refreshReaderFontFamilies(): void {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
@@ -2983,14 +2972,6 @@ export struct ReaderPage {
     if (style === 'LEFT') { return 0; }
     if (style === 'RIGHT') { return 2; }
     return 1;
-  }
-
-  private imageStyleLabel(style: string): string {
-    if (style === 'FULL') { return '全屏'; }
-    if (style === 'TEXT') { return '文字嵌入'; }
-    if (style === 'SINGLE') { return '单页'; }
-    if (style === 'STANDALONE') { return '独立'; }
-    return '默认';
   }
 
   reverseContentByCodePoint(content: string): string {
@@ -4099,14 +4080,6 @@ export struct ReaderPage {
     return index < 0 || count < 0 ? '全文 - / -' : `${index}/${count}`;
   }
 
-  private getReaderFooterProgress(): string {
-    const usesPageProgress = this.isPageProgressMode();
-    // 页层批次 4：页码与本章页数一律按当前章现算（窗口表含邻章页）。
-    const current = usesPageProgress ? this.currentChapterPageIndex() + 1 : this.getChapterIndex() + 1;
-    const total = usesPageProgress ? this.currentChapterPageCount() : this.getChapterCount();
-    return `${current}/${total}  ${this.getWholeBookProgress().toFixed(1)}%`;
-  }
-
   // 上游 ReaderColumnMode.kt 的 columnCount()：'1' 恒双页（滚动模式也生效），
   // '2' 只在横屏且非滚动时双页，'3' 放宽到平板，其余单页。
   resolveReaderColumnCount(): number {
@@ -4146,18 +4119,7 @@ export struct ReaderPage {
   }
 
   // 某一页内第 index 行落在哪一列（0 或 1）。分页器保证先填满第 0 列再填第 1 列。
-  private lineColumnAt(lineIndex: number): number {
-    return this.localReaderPages[this.currentPageIndex]?.lineColumns[lineIndex] ?? 0;
-  }
-
   // 当前页要渲染哪几列。单页时只有 [0]，双页时 [0, 1]。
-  private readerColumnIndexes(): number[] {
-    const columns = this.resolveReaderColumnCount();
-    const indexes: number[] = [];
-    for (let column = 0; column < columns; column++) { indexes.push(column); }
-    return indexes;
-  }
-
   getBodyContentHeight(headerReserve: number, footerReserve: number): number {
     // 状态栏占位与页眉预留是两笔独立的扣减，见 readerStatusBarReserve() 的注释：
     // 上游 paddingTopPx = paddingTop + contentPaddingTop + headerExtentPx（LegacyReaderChapterPaginator.kt:267）。
@@ -4187,11 +4149,6 @@ export struct ReaderPage {
     if (this.hideStatusBar) { return 0; }
     // 取整到 0.5vp：状态栏高度是设备常数，亚像素抖动会让分页键每帧变化、反复重排。
     return Math.max(0, Math.round(this.appTopInset * 2) / 2);
-  }
-
-  private getReaderLineGapAfter(line: LocalReaderLine, itemIndex: number, item: LocalReaderLineItem): number {
-    const nextItem = line.items[itemIndex + 1];
-    return !item.leadingIndent && nextItem !== undefined && !nextItem.leadingIndent ? line.justifyGap : 0;
   }
 
   private getReaderLetterSpacingFp(fontSize: number): number {
@@ -4310,35 +4267,6 @@ export struct ReaderPage {
       delimiter: this.titleSegFlag,
       subtitleScale: this.titleSegScaling
     });
-  }
-
-  /**
-   * 标题渲染。按 titleSegType 切段后逐段渲染：首段用正常字号，副标题段按 titleSegScaling 缩放。
-   * 对齐上游 ReaderTitleSegmentation 的分段 + LegacyReaderPaginationStyleFactory 的标题样式。
-   */
-  @Builder
-  private ReaderTitleSegments(centered: boolean) {
-    if (this.readerTitleLayoutControllerLogic.isReaderTitleVisible()) {
-      Column() {
-        ForEach(this.resolveTitleSegments(), (segment: ReaderTitleSegment, index: number) => {
-          Text(segment.text)
-            .fontSize(Math.max(1, this.readerTitleLayoutControllerLogic.resolveTitleSizeFp() * segment.fontSizeScale))
-            .fontFamily(this.readerTitleFontFamily)
-            .letterSpacing(this.getReaderLetterSpacingFp(
-              Math.max(1, this.readerTitleLayoutControllerLogic.resolveTitleSizeFp() * segment.fontSizeScale)))
-            .fontWeight(this.readerTitleLayoutControllerLogic.resolveTitleWeight())
-            .fontColor(this.readerTitleLayoutControllerLogic.resolveTitleColor())
-            .width('100%')
-            .textAlign(centered ? TextAlign.Center : this.readerTitleLayoutControllerLogic.resolveTitleAlign())
-            .lineHeight(Math.max(1, this.readerTitleLayoutControllerLogic.resolveTitleSizeFp() * segment.fontSizeScale) *
-              (1 + this.readerTitleLayoutControllerLogic.resolveTitleLineSpacingFactor(segment.isSubtitle)))
-        }, (segment: ReaderTitleSegment, index: number) =>
-          `${this.readerContentRevision}-title-${index}-${segment.text}-${this.titleMode}-${this.titleColor}-${this.titleColorNight}`)
-      }
-      .width('100%')
-      .alignItems(centered ? HorizontalAlign.Center : this.titleMode === 1 ? HorizontalAlign.Center : HorizontalAlign.Start)
-      .padding({ top: this.readerTitleLayoutControllerLogic.resolveTitleTopSpacing(), bottom: this.readerTitleLayoutControllerLogic.resolveTitleBottomSpacing() })
-    }
   }
 
 
@@ -4959,14 +4887,6 @@ export struct ReaderPage {
         console.warn(`[ReaderCanvas] 文字背景图预取失败: ${error.message}`);
       });
     }
-  }
-
-  private onReaderContentAreaChanged(oldArea: Area, newArea: Area): void {
-    this.readerPaginationControllerLogic.rebuildReaderPages();
-    if (this.usesLocalPagination()) { return; }
-    // 连续滚动模式没有 Scroll 组件可量，进度只由分页累加高度推出（readerScrollTotalHeight）
-    this.readerProgressControllerLogic.restoreProgressPosition();
-    this.readerProgressControllerLogic.updateProgress();
   }
 
   getReadingTextColor(): string {
