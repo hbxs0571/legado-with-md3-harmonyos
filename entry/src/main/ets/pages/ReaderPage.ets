@@ -159,6 +159,7 @@ import {
 import { readerTopActionGroup, ReaderTopBarViewDeps } from '../reader/ui/ReaderTopBarView.ets';
 // 浮动图标视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/ReaderFloatingIconView.ets';
+import { moreActionConfigurationSheet, moreActionUnavailableSheet, ReaderMoreActionViewDeps } from '../reader/ui/ReaderMoreActionView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -2291,6 +2292,24 @@ export struct ReaderPage {
     return deps;
   }
 
+  readerMoreActionViewDeps(): ReaderMoreActionViewDeps {
+    const deps: ReaderMoreActionViewDeps = {
+      moreActions: this.readerMoreActionControllerLogic,
+      menuStyle: this.readerMenuStyleControllerLogic,
+      draftMoreActions: this.draftMoreActions,
+      moreActionShellTitle: this.moreActionShellTitle,
+      themeColorOnSurfaceVariant: this.themeColorOnSurfaceVariant,
+      themeColorOutlineVariant: this.themeColorOutlineVariant,
+      themeColorOnPrimary: this.themeColorOnPrimary,
+      themeColorSurfaceSecondary: this.themeColorSurfaceSecondary,
+      themeColorAccent: this.themeColorAccent,
+      onMoreActionsChange: (actions: ReaderMoreActionConfig[]): void => { this.onMoreActionsChange(actions); },
+      onConfigVisibleChange: (next: boolean): void => { this.moreActionConfigVisible = next; },
+      onShellVisibleChange: (next: boolean): void => { this.moreActionShellVisible = next; }
+    };
+    return deps;
+  }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -3757,62 +3776,6 @@ export struct ReaderPage {
     this.contentEditVisible = true;
   }
 
-  /**
-   * 配置行。逐项对齐上游 `ReorderableConfigList.kt:134-240 ConfigListEntryRow`：
-   * - 整行透明度 `enabled ? 1 : 0.38`（上游 `alpha`），文字与图标都跟着淡；
-   * - `Row(spacedBy 4, padding horizontal 12 vertical 8)`；
-   * - 左侧 `Box(30dp)` 内图标 24dp，右端 `Box(32dp)` 内 24dp 拖拽把手；
-   * - 右侧是 `SmallOutlinedButton`（32dp 圆形、18dp 图标、outlineVariant 描边），
-   *   不是本地原来的 UiSwitchControl——上游这一列只表达「启用/停用」，不改顺序。
-   */
-  @Builder
-  private moreActionConfigRow(config: ReaderMoreActionConfig) {
-    Row({ space: 4 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        AppGlyph({ name: this.readerMoreActionControllerLogic.getMoreAction(config.id)?.glyph ?? 'more', glyphSize: 24,
-          tint: this.readerMenuStyleControllerLogic.readerMenuForeground() })
-      }.width(30).height(30)
-      Column() {
-        Text(this.readerMoreActionControllerLogic.getMoreAction(config.id)?.label ?? config.id)
-          .fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Bold)
-          .fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        if ((this.readerMoreActionControllerLogic.getMoreAction(config.id)?.scopeLabel ?? '').length > 0) {
-          Text(this.readerMoreActionControllerLogic.getMoreAction(config.id)?.scopeLabel ?? '')
-            .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        }
-        if (this.readerMoreActionControllerLogic.getMoreAction(config.id)?.migrated === false) {
-          Text('未迁移').fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        }
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start).padding({ right: 12 })
-      // 上游是 `SmallOutlinedButton(icon = Visibility / VisibilityOff)`：32dp 圆形、18dp 图标、
-      // outlineVariant 描边，只改启用不改顺序。
-      Stack({ alignContent: Alignment.Center }) {
-        AppGlyph({
-          name: config.enabled ? 'visibility' : 'visibilityOff',
-          glyphSize: 18,
-          tint: this.themeColorOnSurfaceVariant
-        })
-      }
-      .width(32).height(32).borderRadius(16)
-      .border({ width: 1, color: this.themeColorOutlineVariant })
-      .accessibilityText(config.enabled ? Strings.get('disable_selection') : Strings.get('enable_selection'))
-      .onClick(() => { this.readerMoreActionControllerLogic.setMoreActionEnabled(config.id, !config.enabled); })
-      // 拖拽把手：顺序由 List.onMove 的拖拽手势决定，把手本身只是视觉提示，
-      // 所以这里显式关掉命中测试，避免它吃掉半个拖拽手势。
-      // 上游 `Box(dragHandleModifier.size(32.dp))` 内 `Icon(Menu, size 24.dp)`。
-      Stack({ alignContent: Alignment.Center }) {
-        Image($r('app.media.reader_drag_handle')).width(24).height(24)
-          .fillColor(this.themeColorOnSurfaceVariant)
-      }.width(32).height(32).hitTestBehavior(HitTestMode.None)
-    }.width('100%').padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuItemFill(false, 1))
-      .borderRadius(12)
-      .opacity(config.enabled ? 1 : 0.38)
-  }
-
   @Builder
   private readerSourceMenuPanel() {
     UiMenuPanel({
@@ -3822,79 +3785,6 @@ export struct ReaderPage {
         this.readerMoreActionControllerLogic.selectReaderSourceMenuItem(key);
       }
     })
-  }
-
-  @Builder
-  private moreActionUnavailableSheet() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column().width('100%').height('100%').backgroundColor('#66000000')
-        .onClick(() => this.moreActionShellVisible = false)
-      Column() {
-        Row() {
-          Text(this.moreActionShellTitle).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#E5E6EB')
-            .layoutWeight(1)
-          Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#C7C9D1').onClick(() => this.moreActionShellVisible = false)
-        }.width('100%').padding({ bottom: 14 })
-        Text('此操作尚未迁移，当前不会执行。')
-          .fontSize(TITLE_SMALL).fontColor('#B7B8C1').width('100%')
-        Row() {
-          Text('知道了').fontSize(LABEL_LARGE).fontColor(this.themeColorOnPrimary)
-            .padding({ left: 22, right: 22, top: 10, bottom: 10 })
-            .backgroundColor('#B9C6FF').borderRadius(18)
-            .onClick(() => this.moreActionShellVisible = false)
-        }.width('100%').justifyContent(FlexAlign.End).margin({ top: 20 })
-      }.width('86%').padding(18).backgroundColor(this.themeColorSurfaceSecondary).borderRadius(20)
-    }.width('100%').height('100%')
-  }
-
-  @Builder
-  private moreActionConfigurationSheet() {
-    ReaderSheetShell({
-      scrimColor: '#52000000',
-      panelColor: '#D91A1B21',
-      panelHeight: '62%',
-      onDismiss: () => this.moreActionConfigVisible = false
-    }) {
-        // 上游 `ReorderableConfigList.kt:63-133` 没有顶部标题行：取消/保存是底部的
-        // `ConfirmDismissButtonsRow`，所以这里把原来那行「更多操作配置 / 取消 / 保存」去掉。
-        // 上游 MoreActionsConfigContent 用 ReorderableConfigList：右侧可见性按钮 + 右侧拖拽把手，
-        // 没有上下箭头。ArkUI 里改为 List + 长按拖拽排序。
-        // 注意 onMove 挂在 ForEach 上（不是 List 上），List 只负责提供容器。
-        // 也不能用 Scroll 再包 List：两层滚动容器会让 List 拿不到自己的滚动手势，onMove 一起失效。
-        // 不调 `editMode(true)`：该 API 自 API 9 起已废弃且无替代物，长按拖拽由 onMove 自身驱动；
-        // 批 4 上机实测（`uinput -M -g` 4 秒慢拖）在去掉它之后仍能换序。
-        List() {
-          ForEach(this.draftMoreActions, (config: ReaderMoreActionConfig) => {
-            ListItem() {
-              this.moreActionConfigRow(config)
-            }.width('100%').margin({ bottom: 8 })
-          }, (config: ReaderMoreActionConfig) => config.id)
-            .onMove((from: number, to: number) => this.readerMoreActionControllerLogic.moveMoreActionTo(from, to))
-        }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
-        .padding({ left: 16, right: 16, top: 8 })
-        // 上游 `ConfirmDismissButtonsRow`：`Row(spacedBy 12, Alignment.End)` +
-        // `SecondaryButton(widthIn(min = 88.dp))` + `PrimaryButton(widthIn(min = 88.dp))`，
-        // 文字 labelLarge。Secondary 是 OutlinedButton（透明底 + outline 描边 + primary 文字），
-        // Primary 是填充按钮（primary 底 + onPrimary 文字）。
-        Row({ space: 12 }) {
-          Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-            .constraintSize({ minWidth: 88 }).textAlign(TextAlign.Center)
-            .padding({ top: 10, bottom: 10, left: 16, right: 16 })
-            .borderRadius(20).border({ width: 1, color: this.themeColorOutlineVariant })
-            .onClick(() => this.moreActionConfigVisible = false)
-          Text('保存').fontSize(LABEL_LARGE).fontColor(this.themeColorOnPrimary)
-            .constraintSize({ minWidth: 88 }).textAlign(TextAlign.Center)
-            .padding({ top: 10, bottom: 10, left: 16, right: 16 })
-            .borderRadius(20).backgroundColor(this.themeColorAccent)
-            .onClick(() => {
-              this.onMoreActionsChange(this.draftMoreActions.map(
-                (item: ReaderMoreActionConfig): ReaderMoreActionConfig => ({ id: item.id, enabled: item.enabled })
-              ));
-              this.moreActionConfigVisible = false;
-            })
-        }.width('100%').justifyContent(FlexAlign.End)
-        .padding({ left: 16, right: 16, top: 8, bottom: 16 })
-    }
   }
 
   getWholeBookProgress(): number {
@@ -5854,11 +5744,11 @@ export struct ReaderPage {
       }
 
       if (this.moreActionConfigVisible) {
-        this.moreActionConfigurationSheet()
+        moreActionConfigurationSheet({ deps: this.readerMoreActionViewDeps(), draftMoreActions: this.draftMoreActions })
       }
 
       if (this.moreActionShellVisible) {
-        this.moreActionUnavailableSheet()
+        moreActionUnavailableSheet(this.readerMoreActionViewDeps())
       }
 
       if (this.logSheetVisible) {
