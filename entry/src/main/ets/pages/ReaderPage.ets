@@ -155,6 +155,8 @@ import {
   readerMarkingSelectionMenu,
   ReaderSelectionMenuViewDeps
 } from '../reader/ui/ReaderSelectionMenuView.ets';
+// 顶栏视图族（批12 从本文件抽出的全局 @Builder）。
+import { readerTopActionGroup, ReaderTopBarViewDeps } from '../reader/ui/ReaderTopBarView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -2256,6 +2258,18 @@ export struct ReaderPage {
     return deps;
   }
 
+  /**
+   * 顶栏视图族的外部输入（批12 判据③：视图族搬进 `reader/ui/ReaderTopBarView.ets`）。
+   * 页面每次 build 现算一份，参数值与搬迁前逐项一致。
+   */
+  readerTopBarViewDeps(): ReaderTopBarViewDeps {
+    const deps: ReaderTopBarViewDeps = {
+      readerMenuStyleControllerLogic: this.readerMenuStyleControllerLogic,
+      readerTopActionControllerLogic: this.readerTopActionControllerLogic,
+      themeColorSecondary: this.themeColorSecondary
+    };
+    return deps;
+  }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -3529,73 +3543,11 @@ export struct ReaderPage {
     return Math.max(0, Math.min(chapterCount - 1, Math.floor(this.book.progress / 100 * chapterCount)));
   }
 
-  /**
-   * 顶栏动作按钮。图标配色对齐上游 `titleBarIconStyle`：
-   * 0 纯色（透明底）、1 色调（surfaceContainerLow 底）、2 描边（1vp 半透明边）。
-   */
-  @Builder
-  private topActionButton(action: ReaderBottomActionConfig) {
-    Stack({ alignContent: Alignment.Center }) {
-      ReaderControlGlyph({ kind: this.readerTopActionControllerLogic.getTopActionKind(action.id), glyphSize: 20, active: this.readerTopActionControllerLogic.isReaderActionActive(action.id), menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(), menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint() })
-    }
-    .width(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).height(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize())
-    .borderRadius(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize() / 2)
-    .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? Color.Transparent : this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor(this.readerTopActionControllerLogic.isReaderActionActive(action.id)))
-    .border({
-      width: this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled() ? 0 : this.readerMenuStyleControllerLogic.readerTopBarButtonBorderWidth(this.readerTopActionControllerLogic.isReaderActionActive(action.id)),
-      color: this.readerTopActionControllerLogic.isReaderActionActive(action.id) ? this.themeColorSecondary : this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73')
-    })
-    // 上游 `ReadBookMenuBarTitle.kt:945`/`:959` 的 `contentDescription = def.label`，
-    // 即按钮的动作名（目录、搜索、朗读……），本地同一份 label 已由 getBottomActionLabel 提供。
-    .accessibilityText(this.readerTopActionControllerLogic.getBottomActionLabel(this.readerTopActionControllerLogic.getTopActionKind(action.id)))
-    .onClick(() => {
-      this.readerTopActionControllerLogic.selectBottomAction(this.readerTopActionControllerLogic.getTopActionKind(action.id));
-    })
-  }
+  
 
-  /**
-   * 顶栏右侧动作区。合并模式下按上游 `ReadBookMenuBarTitle.kt:973-996` 收进一个胶囊容器；
-   * 非合并模式逐个按钮独立排列。
-   */
-  @Builder
-  private readerTopActionGroup() {
-    if (this.readerMenuStyleControllerLogic.readerTopBarMergeEnabled()) {
-      // 上游 `ReadBookMenuBarTitle.kt:823-900` `MenuTitleBarMergedGlassButton`：
-      // 40dp 高胶囊内 `actions.forEachIndexed` 逐个排，**相邻按钮之间插一条 1×20dp 分隔线**
-      // （`:747-756` `MergedGlassDivider`，alpha 0.15）。这里同口径：按钮之间插分隔线。
-      Row() {
-        ForEach(this.readerTopActionControllerLogic.getVisibleTopActions(), (action: ReaderBottomActionConfig, index: number) => {
-          if (index > 0) {
-            this.readerMergedGlassDivider()
-          }
-          this.topActionButton(action)
-        }, (action: ReaderBottomActionConfig) => action.id)
-      }
-      .height(40).borderRadius(20).margin({ left: 6 })
-      .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor())
-      .border({ width: this.readerMenuStyleControllerLogic.readerTopBarButtonBorderWidth(), color: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73') })
-    } else {
-      // 非合并模式：上游 `ReadBookMenuBarTitle.kt:975-985` 是 `spacedBy(6.dp)` 逐个独立排列，
-      // 间距由 Row 的 spacedBy 提供，按钮自身不带外边距。
-      Row({ space: 6 }) {
-        ForEach(this.readerTopActionControllerLogic.getVisibleTopActions(), (action: ReaderBottomActionConfig) => {
-          this.topActionButton(action)
-        }, (action: ReaderBottomActionConfig) => action.id)
-      }
-    }
-  }
+  
 
-  /**
-   * 合并胶囊里的按钮分隔线，对齐上游 `ReadBookMenuBarTitle.kt:747-756` `MergedGlassDivider`：
-   * 宽 1vp、高 20vp、前景色 15% 透明度，且不参与无障碍朗读。
-   */
-  @Builder
-  private readerMergedGlassDivider() {
-    Column()
-      .width(1).height(20)
-      .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('26'))
-      .accessibilityLevel('no')
-  }
+  
 
   /**
    * 标题栏胶囊：把书名与章节名压成一行两段，对齐上游 `ReadBookMenuBarTitle.kt:492-620`
@@ -5446,7 +5398,7 @@ export struct ReaderPage {
                     }
                     Blank().layoutWeight(1)
                   }
-                  this.readerTopActionGroup()
+                  readerTopActionGroup(this.readerTopBarViewDeps())
                 // 上游 `ReadBookMenuBarTitle.kt:174-180` 这一行是 `padding(horizontal = 16.dp,
                 // vertical = 4.dp)`；安全区让位在更外层单独一层 `windowInsetsPadding(safeDrawing
                 // .only(Top + Horizontal))`（:167-171）。本地面板只有这一行，把两者叠在一起：
