@@ -176,6 +176,7 @@ import { ReaderBookmarkController, ReaderBookmarkHost } from '../reader/core/mar
 import { ReaderBgmSceneController, ReaderBgmSceneHost } from '../reader/core/audio/ReaderBgmSceneController.ets';
 import { ReaderPaginationController, ReaderPaginationHost } from '../reader/core/page/ReaderPaginationController.ets';
 import { ReaderPageTurnController, ReaderPageTurnHost } from '../reader/core/page/ReaderPageTurnController.ets';
+import { ReaderTapDispatchController, ReaderTapDispatchHost } from '../reader/core/tap/ReaderTapDispatchController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -744,7 +745,6 @@ export struct ReaderPage {
   /** 划词菜单「更多」是否就地展开；每次菜单重新弹出前由 onMenuShow 复位。 */
   @State selectionMenuMoreVisible: boolean = false;
   /** 上次点图片的时间戳：`clickImgWay === '4'` 的双击判定窗口 300ms。 */
-  private imageTapTimestamp: number = 0;
   @State imagePreviewVisible: boolean = false;
   @State imagePreviewUri: string = '';
   @State overflowVisible: boolean = false;
@@ -1112,7 +1112,6 @@ export struct ReaderPage {
   private pendingMarkingStart: number = -1;
   private pendingMarkingEnd: number = -1;
   private pendingMarkingText: string = '';
-  private lastReaderTapTimestamp: number = 0;
   @State pendingBookmarkTargetPosition: number = -1;
   @State autoPageActive: boolean = false;
   @State autoPageSettingsVisible: boolean = false;
@@ -1161,51 +1160,6 @@ export struct ReaderPage {
    * 统一的翻页键回调。上游 ReadBookController.kt:2699 的 onKeyDown 里自定义映射优先，
    * 再落到音量键等内置语义；这里交给 handleReaderKeyDown 统一处理。
    */
-
-  /**
-   * 按键总入口，逐条照抄上游 ReadBookController.kt:2709-2777 的 onKeyDown 分支顺序：
-   * 自定义映射 → 音量键（受 volumeKeyPage / volumeKeyPageOnPlay 管）→ PAGE_UP/PAGE_DOWN →
-   * SPACE → DPAD 四向 → MEDIA_NEXT/MEDIA_PREVIOUS（换章而非翻页）。
-   * 返回是否已消费该键。
-   */
-  handleReaderKeyDown(code: number, longPress: boolean): boolean {
-    const mapped = this.readerVolumeKeyPageControllerLogic.matchPageKey(code);
-    if (mapped !== 0) {
-      this.handleReaderKeyPage(mapped, longPress);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_VOLUME_UP) { return this.readerVolumeKeyPageControllerLogic.handleVolumeKeyPage(-1, longPress); }
-    if (code === KeyCode.KEYCODE_VOLUME_DOWN) { return this.readerVolumeKeyPageControllerLogic.handleVolumeKeyPage(1, longPress); }
-    if (code === KeyCode.KEYCODE_PAGE_UP) {
-      this.handleReaderKeyPage(-1, longPress);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_PAGE_DOWN) {
-      this.handleReaderKeyPage(1, longPress);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_SPACE) {
-      this.handleReaderKeyPage(1, longPress);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_DPAD_UP || code === KeyCode.KEYCODE_DPAD_LEFT) {
-      this.handleReaderKeyPage(-1, longPress);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_DPAD_DOWN || code === KeyCode.KEYCODE_DPAD_RIGHT) {
-      this.handleReaderKeyPage(1, longPress);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_MEDIA_NEXT) {
-      this.onTurnChapterBoundary(1);
-      return true;
-    }
-    if (code === KeyCode.KEYCODE_MEDIA_PREVIOUS) {
-      this.onTurnChapterBoundary(-1);
-      return true;
-    }
-    return false;
-  }
 
   /**
    * 翻页入口，对齐上游 ReadBookController.kt:2794-2800 的 handleKeyPage：
@@ -1843,7 +1797,7 @@ export struct ReaderPage {
    * 朗读胶囊（折叠/拖动/封面旋转/位置持久化）
    * 批12 判据③ 拆分的产物，见 `reader/core/readaloud/ReaderReadAloudCapsuleController.ets`。
    */
-  private readerReadAloudCapsuleControllerLogic: ReaderReadAloudCapsuleController = new ReaderReadAloudCapsuleController(this);
+  readerReadAloudCapsuleControllerLogic: ReaderReadAloudCapsuleController = new ReaderReadAloudCapsuleController(this);
 
   getBgmSceneOrdinal(): number { return this.bgmSceneOrdinal; }
   setBgmSceneOrdinal(next: number): void { this.bgmSceneOrdinal = next; }
@@ -2078,7 +2032,7 @@ export struct ReaderPage {
    * 书签（当前页范围/角标/下拉加书签）
    * 批12 判据③ 拆分的产物，见 `reader/core/mark/ReaderBookmarkController.ets`。
    */
-  private readerBookmarkControllerLogic: ReaderBookmarkController = new ReaderBookmarkController(this);
+  readerBookmarkControllerLogic: ReaderBookmarkController = new ReaderBookmarkController(this);
 
   getBookmarkBadgeImage(): string { return this.bookmarkBadgeImage; }
   getBookmarkBadgeSize(): number { return this.bookmarkBadgeSize; }
@@ -2175,7 +2129,7 @@ export struct ReaderPage {
    * 翻页手势（滚动翻页/水平拖动/惯性/章节切换）
    * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderPageTurnController.ets`。
    */
-  private readerPageTurnControllerLogic: ReaderPageTurnController = new ReaderPageTurnController(this);
+  readerPageTurnControllerLogic: ReaderPageTurnController = new ReaderPageTurnController(this);
 
   getAnimationSpeed(): number { return this.animationSpeed; }
   getNoAnimScrollPage(): boolean { return this.noAnimScrollPage; }
@@ -2215,6 +2169,38 @@ export struct ReaderPage {
   seekReaderScrollAbsolute(target: number): void { return this.readerPageTurnControllerLogic.seekReaderScrollAbsolute(target); }
   turnReaderPage(delta: number): void { return this.readerPageTurnControllerLogic.turnReaderPage(delta); }
   usesCanvasScroll(): boolean { return this.readerPageTurnControllerLogic.usesCanvasScroll(); }
+
+  /**
+   * 点击分发（正文/划线/图片/动作菜单）
+   * 批12 判据③ 拆分的产物，见 `reader/core/tap/ReaderTapDispatchController.ets`。
+   */
+  private readerTapDispatchControllerLogic: ReaderTapDispatchController = new ReaderTapDispatchController(this);
+
+  getClickImageBehavior(): string { return this.clickImageBehavior; }
+  getClickRegionActions(): string[] { return this.clickRegionActions; }
+  setControlsVisible(next: boolean): void { this.controlsVisible = next; }
+  getReplaceEnabled(): boolean { return this.replaceEnabled; }
+  getOnOpenMarking(): (markingId: string) => void { return this.onOpenMarking; }
+  setOnOpenMarking(next: (markingId: string) => void): void { this.onOpenMarking = next; }
+  getOnOpenReadAloudDefaultInterface(): () => void { return this.onOpenReadAloudDefaultInterface; }
+  setOnOpenReadAloudDefaultInterface(next: () => void): void { this.onOpenReadAloudDefaultInterface = next; }
+  getOnReadAloudNextParagraph(): () => void { return this.onReadAloudNextParagraph; }
+  setOnReadAloudNextParagraph(next: () => void): void { this.onReadAloudNextParagraph = next; }
+  getOnReadAloudPauseToggle(): () => void { return this.onReadAloudPauseToggle; }
+  setOnReadAloudPauseToggle(next: () => void): void { this.onReadAloudPauseToggle = next; }
+  getOnReadAloudPrevParagraph(): () => void { return this.onReadAloudPrevParagraph; }
+  setOnReadAloudPrevParagraph(next: () => void): void { this.onReadAloudPrevParagraph = next; }
+  getOnReplaceEnabledChange(): (enabled: boolean) => void { return this.onReplaceEnabledChange; }
+  setOnReplaceEnabledChange(next: (enabled: boolean) => void): void { this.onReplaceEnabledChange = next; }
+  getReaderBookmarkControllerLogic(): ReaderBookmarkController { return this.readerBookmarkControllerLogic; }
+  setReaderBookmarkControllerLogic(next: ReaderBookmarkController): void { this.readerBookmarkControllerLogic = next; }
+  getReaderPageTurnControllerLogic(): ReaderPageTurnController { return this.readerPageTurnControllerLogic; }
+  setReaderPageTurnControllerLogic(next: ReaderPageTurnController): void { this.readerPageTurnControllerLogic = next; }
+  getReaderReadAloudCapsuleControllerLogic(): ReaderReadAloudCapsuleController { return this.readerReadAloudCapsuleControllerLogic; }
+  setReaderReadAloudCapsuleControllerLogic(next: ReaderReadAloudCapsuleController): void { this.readerReadAloudCapsuleControllerLogic = next; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  handleReaderKeyDown(code: number, longPress: boolean): boolean { return this.readerTapDispatchControllerLogic.handleReaderKeyDown(code, longPress); }
 
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
@@ -3541,202 +3527,13 @@ export struct ReaderPage {
     return actions;
   }
 
-  private handleReaderTap(event: ClickEvent): void {
-    this.handleReaderTapAt(event.x, event.y);
-  }
-
-  /**
-   * 点正文里的划线文字 = 打开该条笔记。
-   *
-   * 上游 `ui/book/read/ReadBookController.kt:591-620 onComposeReaderElementClick`：命中
-   * `ReaderElement.Text` 时先看 `markingId != null` → `onMarkingClick(markingId)`；本地等价于
-   * 「手指位置落在哪条划线的字符范围里」，用画布的 `positionAt` 拿到字符下标再比区间。
-   *
-   * 返回 true 表示这次点击已经被笔记消费掉，不再走分区动作。
-   */
-  private handleMarkingTap(x: number, y: number): boolean {
-    if (this.markings.length === 0) {
-      return false;
-    }
-    const context = this.getUIContext();
-    const xpx = context.vp2px(x);
-    const ypx = this.readerCanvasSelectionControllerLogic.canvasContentY(this.readerCanvasSelectionControllerLogic.canvasViewportY(context, y));
-    const position = this.readerCanvasRenderer.positionAt(xpx, ypx, this.readerCanvasRenderControllerLogic.buildReaderCanvasStyle());
-    if (position < 0) {
-      return false;
-    }
-    const chapterIndex = this.getChapterIndex();
-    for (let index = this.markings.length - 1; index >= 0; index--) {
-      const marking = this.markings[index];
-      if (marking === undefined || !marking.enabled || marking.chapterIndex !== chapterIndex) {
-        continue;
-      }
-      if (marking.chapterPosition <= position && marking.endPosition > position) {
-        this.onOpenMarking(marking.id);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * 点击正文里的图片：四档行为照上游 `ReadBookController.kt:674-693 handleComposeImageClick`。
-   *
-   * - `0`（默认）：单击开大图
-   * - `1`：直接开大图
-   * - `2`：只把图片动作交给书源处理；本地没有在线书源动作，等价于不响应
-   * - `3`：不响应
-   * - `4`：双击才开大图（双击窗口 300ms）
-   *
-   * 返回 true 表示这次点击已经被图片消费掉。
-   */
-  private handleImageTap(x: number, y: number): boolean {
-    const way = this.clickImageBehavior;
-    if (way === '3') {
-      return false;
-    }
-    const context = this.getUIContext();
-    const xpx = context.vp2px(x);
-    const ypx = this.readerCanvasSelectionControllerLogic.canvasContentY(this.readerCanvasSelectionControllerLogic.canvasViewportY(context, y));
-    const box = this.readerCanvasRenderer.hitTestImageBox(xpx, ypx);
-    if (box === undefined || box.item === undefined) {
-      return false;
-    }
-    const uri = box.item.value;
-    if (uri.length === 0) {
-      return false;
-    }
-    const now = Date.now();
-    const debounced = now - this.imageTapTimestamp < 300;
-    this.imageTapTimestamp = now;
-    if (way === '2') {
-      // 上游只有在「在线 TXT + 有 action」时才执行；本地没有图片动作来源，等同不响应。
-      return false;
-    }
-    if (way === '4') {
-      // 双击才执行：第一次点击只记账，第二次落在窗口内才开图。
-      if (!debounced) {
-        return true;
-      }
-      this.openReaderImagePreview(uri);
-      return true;
-    }
-    // `0` 与 `1` 都是单击开大图（上游 `1` 无条件开、默认分支忽略 300ms 去抖）。
-    this.openReaderImagePreview(uri);
-    return true;
-  }
-
   /** 打开图片大图预览（上游 `ReadBookSheet.Photo`）。缩放与位移由 ReaderImagePreview 自管。 */
-  private openReaderImagePreview(uri: string): void {
+  openReaderImagePreview(uri: string): void {
     if (uri.length === 0) {
       return;
     }
     this.imagePreviewUri = uri;
     this.imagePreviewVisible = true;
-  }
-
-  private handleReaderTapAt(x: number, y: number): void {
-    const now = Date.now();
-    if (now - this.lastReaderTapTimestamp < 90) { return; }
-    this.lastReaderTapTimestamp = now;
-    if (this.readerContentWidth <= 0 || this.viewportHeight <= 0) { return; }
-    // 划词菜单展开时，点菜单以外的正文区先关菜单、本次点击不再下发分区动作。
-    // 上游 `TextActionSelectionMenu.kt:147-158` 主卡 Popup 带 `dismissOnClickOutside = !showMoreMenu`，
-    // 命中外部点击时 Popup 消费该事件并关闭；更多弹层打开时（`:255-268` 的 `dismissOnClickOutside = true`）
-    // 外部点击先关内层，主卡保留。拖选区手柄走 PanGesture、不经过这里，因此不会误关。
-    if (this.canvasSelectionMenuVisible) {
-      if (this.selectionMenuMoreVisible) {
-        this.selectionMenuMoreVisible = false;
-        return;
-      }
-      this.readerCanvasSelectionControllerLogic.setCanvasSelectionMenuVisible(false);
-      this.readerCanvasSelectionControllerLogic.animateCanvasSelectionMenu(false);
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-      return;
-    }
-    // 点划线文字优先于分区动作：命中了就打开那条笔记（上游 markingId 分支排在最前）。
-    if (this.handleMarkingTap(x, y)) { return; }
-    // 其次看图：命中图片就按 clickImgWay 四档处理（上游 onComposeReaderElementClick 的 Image 分支）。
-    if (this.handleImageTap(x, y)) { return; }
-    if (this.readerReadAloudCapsuleControllerLogic.handleCapsuleTap(x, y)) { return; }
-    const column = Math.max(0, Math.min(2, Math.floor(x / this.readerContentWidth * 3)));
-    const row = Math.max(0, Math.min(2, Math.floor(y / this.viewportHeight * 3)));
-    this.performReaderTapAction(row * 3 + column);
-  }
-
-  /**
-   * 「菜单」动作的统一实现，逐档照抄上游 `ui/book/read/ReadBookController.kt:626-634`
-   * 的 `showComposeActionMenu()`：
-   *
-   * ```
-   * when {
-   *     ReadBook.isCurrentBookReadAloud -> ReadBookIntent.ReadAloudAction
-   *     isAutoPage                      -> OpenReadMenuRoute(ReadBookMenuRoute.AutoRead)
-   *     state.isShowingSearchResult     -> ShowSearchMenu
-   *     else                            -> ShowMenu
-   * }
-   * ```
-   *
-   * 上游把它挂在 `ReaderTapAction.MENU` 上（`ReaderCanvasSurface.kt:742`
-   * `ReaderTapAction.MENU -> onToggleMenu()`，`ReadBookRouteScreen.kt:739`
-   * `onToggleMenu = controller::showComposeActionMenu`）——**不是正中格专属**，
-   * 任何格子配成「菜单」都走这四档。前三档命中即消费。
-   *
-   * 末档 ShowMenu 是「显示」而非「翻转」：上游 `ReadBookViewModel.kt:794-797`
-   * 直接 `menuState = ReadBookMenuState(visible = true)`。翻转语义只属于
-   * `ReadBookIntent.ToggleMenu`（`ReadBookViewModel.kt:783-792`），两者不要混。
-   */
-  private showReaderComposeActionMenu(): void {
-    // 第一档：朗读中 → 开朗读界面（上游 ReadAloudAction → openDefaultInterface）。
-    if (this.readAloudActive) {
-      this.onOpenReadAloudDefaultInterface();
-      return;
-    }
-    // 第二档：自动翻页中 → 开自动翻页面板（让用户能调速/关掉），而不是开主菜单。
-    if (this.autoPageActive) {
-      this.autoPageSettingsVisible = true;
-      return;
-    }
-    // 第三档：搜索结果显示中 → 让搜索条回来（上游 ShowSearchMenu 置 searchMenuVisible = true）。
-    // 本地搜索条被主菜单挤掉的条件是 controlsVisible 为真（见 searchResultOverlayVisible），
-    // 所以这里把菜单收起，效果等同上游把搜索条重新顶上来。
-    if (this.searchNavItems.length > 0 && this.searchNavIndex >= 0 &&
-      this.searchNavIndex < this.searchNavItems.length) {
-      if (this.controlsVisible) {
-        this.controlsVisible = false;
-      }
-      return;
-    }
-    // 末档 ShowMenu：只显示，不翻转。
-    this.controlsVisible = true;
-  }
-
-  private performReaderTapAction(index: number): void {
-    // 上游没有「正中格特殊优先级」：优先级属于「菜单」这个动作本身
-    // （见 showReaderComposeActionMenu 的注释），任何格子配成菜单都走同一套。
-    const action = this.clickRegionActions[index] ?? Strings.get('non_action');
-    if (action === '无操作') { return; }
-    if (action === '菜单') {
-      this.showReaderComposeActionMenu();
-      return;
-    }
-    if (action === '下一页') { this.readerPageTurnControllerLogic.turnReaderPage(1); return; }
-    if (action === '上一页') { this.readerPageTurnControllerLogic.turnReaderPage(-1); return; }
-    if (action === '下一章') { this.readerPageTurnControllerLogic.turnReaderChapter(1); return; }
-    if (action === '上一章') { this.readerPageTurnControllerLogic.turnReaderChapter(-1); return; }
-    if (action === '添加书签') { this.readerBookmarkControllerLogic.addCurrentPageBookmark(); return; }
-    if (action === '编辑内容') {
-      this.openContentEditor();
-      return;
-    }
-    if (action === '替换(启用/禁用)') { this.onReplaceEnabledChange(!this.replaceEnabled); return; }
-    if (action === '目录') { this.onOpenCatalog(); return; }
-    if (action === '全文搜索') { this.onOpenSearchContent(); return; }
-    if (action === '同步阅读进度') { this.readerProgressControllerLogic.reportReaderPageProgress(); return; }
-    if (action === '朗读上一段') { this.onReadAloudPrevParagraph(); return; }
-    if (action === '朗读下一段') { this.onReadAloudNextParagraph(); return; }
-    if (action === '朗读暂停/继续') { this.onReadAloudPauseToggle(); return; }
-    this.onUnavailableAction(`${action}功能尚未迁移`);
   }
 
   isPageProgressMode(): boolean {
@@ -5877,7 +5674,7 @@ export struct ReaderPage {
               .accessibilityRole(AccessibilityRoleType.PAPER_PAGE)
               .onAccessibilityActionIntercept((action: AccessibilityAction): AccessibilityActionInterceptResult => {
                 if (action === AccessibilityAction.ACCESSIBILITY_CLICK) {
-                  this.showReaderComposeActionMenu();
+                  this.readerTapDispatchControllerLogic.showReaderComposeActionMenu();
                   return AccessibilityActionInterceptResult.ACTION_INTERCEPT;
                 }
                 return AccessibilityActionInterceptResult.ACTION_CONTINUE;
@@ -6126,7 +5923,7 @@ export struct ReaderPage {
               if (this.scrollGestureDragged) {
                 return;
               }
-              this.handleReaderTapAt(finger.localX, finger.localY);
+              this.readerTapDispatchControllerLogic.handleReaderTapAt(finger.localX, finger.localY);
             }
           }),
           PanGesture({ direction: PanDirection.Horizontal })
@@ -7224,7 +7021,7 @@ export struct ReaderPage {
     .onKeyEvent((event) => {
       if (event.type !== KeyType.Down || this.controlsVisible || !this.readerWindowActive) { return; }
       // KeyEvent 不带 repeatCount，长按重复事件只能由 inputConsumer 的 isRepeat 表达，这里传 false。
-      if (this.handleReaderKeyDown(event.keyCode, false)) { event.stopPropagation(); }
+      if (this.readerTapDispatchControllerLogic.handleReaderKeyDown(event.keyCode, false)) { event.stopPropagation(); }
     })
   }
 }
