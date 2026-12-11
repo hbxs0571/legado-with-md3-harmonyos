@@ -166,6 +166,8 @@ import {
   readerDayNightReminderCapsule,
   ReaderReminderViewDeps
 } from '../reader/ui/ReaderReminderView.ets';
+// 亮度条视图族（批12 从本文件抽出的全局 @Builder）。
+import { readerBrightnessBar, ReaderBrightnessViewDeps } from '../reader/ui/ReaderBrightnessView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -2330,6 +2332,26 @@ export struct ReaderPage {
     return deps;
   }
 
+  /**
+   * 亮度条视图族的外部输入（批12 判据③：视图族搬进 `reader/ui/ReaderBrightnessView.ets`）。
+   * 这里只放**不会随点击变化**的项；会变的三项（`brightnessAuto` / `brightnessVwPos` /
+   * `readBrightness`）由调用点写在对象字面量里，才能驱动全局 @Builder 重绘。
+   */
+  readerBrightnessViewDeps(): ReaderBrightnessViewDeps {
+    const deps: ReaderBrightnessViewDeps = {
+      readerMenuStyleControllerLogic: this.readerMenuStyleControllerLogic,
+      themeColorOnSurfaceVariant: this.themeColorOnSurfaceVariant,
+      themeColorPrimary: this.themeColorPrimary,
+      themeColorSecondary: this.themeColorSecondary,
+      windowLogic: this.windowLogic,
+      onBrightnessAutoChange: (auto: boolean): void => { this.onBrightnessAutoChange(auto); },
+      onBrightnessVwPosChange: (position: string): void => { this.onBrightnessVwPosChange(position); },
+      onReadBrightnessChange: (value: number): void => { this.onReadBrightnessChange(value); },
+      onBrightnessPreviewChange: (value: number): void => { this.brightnessPreview = value; }
+    };
+    return deps;
+  }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -4135,118 +4157,6 @@ export struct ReaderPage {
   // 必须自绘：ArkUI 的 TextDecorationStyle 不开放虚线段长、间隔与竖直偏移，上游这四项无法用装饰表达。
   // 每条 Line 都与本层同尺寸，坐标按整层计，于是可以直接用页级 y 定位到各自行底。
   /**
-   * 阅读菜单里的亮度条。上游由 `showBrightnessView` 控制是否显示，"0" 关闭 / "1" 横排 / "2" 竖排；
-   * 两处用法：底栏横排 `ReadBookMenuBarBottom.kt:139`、顶栏竖排 `ReadBookMenuBar.kt:250-268`。
-   *
-   * 上游 `ReadBookMenuBarBottom.kt:376-459` `BrightnessBar` 两个方向都有按钮：
-   * - 横排（`vertical = false`）：左「跟随系统」圆形按钮 + 滑块 + 右侧同宽占位；
-   * - 竖排（`vertical = true`）：上「跟随系统」+ 滑块（高 168dp）+ 下「左右位置」，整条宽 56dp。
-   * 本地原先把按钮全省了，竖排连数值都看不到。
-   */
-  @Builder private ReaderBrightnessBar(vertical: boolean) {
-    if (vertical) {
-      Column({ space: 10 }) {
-        this.ReaderBrightnessButton('auto', this.brightnessAuto)
-        this.ReaderBrightnessSlider(true)
-        this.ReaderBrightnessButton('position', false)
-        // 上游 `ReadBookMenuBarBottom.kt:376-459` 竖排只有「按钮 + 滑块 + 按钮」，没有数值文字；
-        // 本地原来那块 11 号数值是自造的，已删。删后底部空出约 11vp 属正常。
-      }
-      // 上游竖排整条宽 `buttonGlassEnabled ? 64.dp : 56.dp`。
-      .width(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 64 : 56)
-      .padding({ top: 12, bottom: 12, left: 4, right: 4 })
-    } else {
-      Row({ space: 8 }) {
-        this.ReaderBrightnessButton('auto', this.brightnessAuto)
-        this.ReaderBrightnessSlider(false)
-        // 上游横排右端是 `Spacer(Modifier.width(buttonSize))`——纯占位，不显示数值。
-        Row().width(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40)
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: 16, right: 16, top: 4, bottom: 4 })
-    }
-  }
-
-  /**
-   * 亮度条上的圆形按钮。`auto` 切「亮度跟随系统」，`position` 切竖排亮度条贴左/贴右。
-   * 上游分别是 `ReadBookIntent.ToggleBrightnessAuto`（`ReadBookViewModel.kt:1007`）与
-   * `ConfigUpdate.BrightnessVwPos`（`ReadBookMenuBar.kt:257-259`）。
-   */
-  @Builder private ReaderBrightnessButton(kind: string, selected: boolean) {
-    // 逐项对齐上游 `ReadBookMenuBarBottom.kt:376-459` 的 `ReadMenuGlassIconButton`：
-    // - 尺寸 40dp（液态玻璃 48dp）；
-    // - 选中态底色 `secondaryContainer`、1.5dp `secondary` 描边、图标 `primary`；
-    // - 未选中无底色无描边、图标 `onSurfaceVariant`。
-    // 本地原来只染图标 + 1vp 强调色描边、没有底色，是偏差。
-    Stack({ alignContent: Alignment.Center }) {
-      if (kind === 'auto') {
-        Image($r('app.media.profile_auto_awesome')).width(18).height(18)
-          .fillColor(selected ? this.themeColorPrimary : this.themeColorOnSurfaceVariant)
-      } else {
-        Image($r('app.media.app_swap')).width(18).height(18).fillColor(this.themeColorOnSurfaceVariant)
-      }
-    }
-    .width(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40)
-    .height(this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40)
-    .borderRadius((this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 48 : 40) / 2)
-    .backgroundColor(selected ? this.readerMenuStyleControllerLogic.readerMenuSelectedFill() : Color.Transparent)
-    .border({
-      width: selected ? 1.5 : 0,
-      color: selected ? this.themeColorSecondary : Color.Transparent
-    })
-    .onClick(() => {
-      if (kind === 'auto') {
-        this.onBrightnessAutoChange(!this.brightnessAuto);
-      } else {
-        this.onBrightnessVwPosChange(this.brightnessVwPos === '0' ? '1' : '0');
-      }
-    })
-    // 上游取 ReadBookMenuBarBottom.kt:392/416 brightness_follow_system / brightness_bar_position
-    .accessibilityText(kind === 'auto' ? Strings.get('flow_sys') : Strings.get('brightness_bar_position'))
-  }
-
-  @Builder private ReaderBrightnessSlider(vertical: boolean) {
-    Slider({
-      // 拖动中显示预览值，否则显示已落盘值（上游 sliderValue / brightness 同口径）。
-      value: this.brightnessPreview >= 0 ? this.brightnessPreview : this.readBrightness,
-      // 上游 `valueRange = 0f..100f`；本地原来写 min:1，比上游少 1 格。
-      min: 0,
-      max: 100,
-      step: 1,
-      style: SliderStyle.InSet,
-      direction: vertical ? Axis.Vertical : Axis.Horizontal
-    })
-      .layoutWeight(vertical ? 0 : 1)
-      .width(vertical ? 40 : undefined)
-      // 上游 `ReadBookMenuBarBottom.kt:376-459` 竖排滑块固定高 168dp，横排跟行高 40dp。
-      .height(vertical ? 168 : 40)
-      .selectedColor(this.readerMenuStyleControllerLogic.readerMenuAccentTint()).trackColor('#5A3F47').blockColor(this.readerMenuStyleControllerLogic.readerMenuAccentTint())
-      .trackThickness(6)
-      .blockSize({ width: 14, height: 14 })
-      // 上游 `updateSliderValue` 里 `if (brightnessAuto) return`，且滑块 `enabled = !brightnessAuto`：
-      // 跟随系统亮度时滑块拖不动。
-      .enabled(!this.brightnessAuto)
-      // 上游 `updateSliderValue` 拖动中只调 `onBrightnessPreview`（直接改窗口亮度，不落盘），
-      // 注释原文「如果在这里 onBrightnessChange，会 ANR」；`commitSliderValue` 松手才落盘。
-      .onChange((value: number, mode: SliderChangeMode) => {
-        const target = Math.max(0, Math.min(100, Math.round(value)));
-        if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click) {
-          if (this.brightnessAuto) { return; }
-          this.brightnessPreview = target;
-          this.windowLogic.previewReaderBrightness(target);
-          return;
-        }
-        if (mode === SliderChangeMode.End) {
-          const committed = this.brightnessPreview >= 0 ? this.brightnessPreview : target;
-          this.brightnessPreview = -1;
-          if (this.brightnessAuto) { return; }
-          this.onReadBrightnessChange(committed);
-        }
-      })
-  }
-
-  /**
    * 划词菜单。
    * 上游 `TextActionSelectionMenu.kt:122-124` 按 `textSelectMenuConfig` 里的 `showState` 分三组：
    * 0 一级、1 折叠、2 隐藏；`:166` 在 `expandTextMenu` 为真时走 `MultiLineMenuView`（一级 + 折叠一起平铺），
@@ -5329,7 +5239,9 @@ export struct ReaderPage {
               // 横排亮度条贴在底栏里（上游 `ReadBookMenuBarBottom.kt:139`）；
               // 竖排的是独立浮层，不跟底栏一起排版，见下面 `showBrightnessView === '2'` 的分支。
               if (this.showBrightnessView === '1') {
-                this.ReaderBrightnessBar(false)
+                readerBrightnessBar({ deps: this.readerBrightnessViewDeps(), vertical: false,
+                  brightnessAuto: this.brightnessAuto, brightnessVwPos: this.brightnessVwPos,
+                  readBrightness: this.readBrightness, brightnessPreview: this.brightnessPreview })
               }
               // 上游 `ReadBookMenuBarBottom.kt:161-196`：`AnimatedVisibility(readSliderMode != "1")`
               // 只包住**中间那根 Slider**，两侧的上一章/下一章按钮在 `readSliderMode == "1"` 时仍然保留。
@@ -5537,7 +5449,9 @@ export struct ReaderPage {
           if (this.showBrightnessView === '2') {
             Row() {
               Column() {
-                this.ReaderBrightnessBar(true)
+                readerBrightnessBar({ deps: this.readerBrightnessViewDeps(), vertical: true,
+                  brightnessAuto: this.brightnessAuto, brightnessVwPos: this.brightnessVwPos,
+                  readBrightness: this.readBrightness, brightnessPreview: this.brightnessPreview })
               }
               .backgroundColor(this.readerMenuStyleControllerLogic.readerBottomBarFillColor())
               .borderRadius(this.readMenuBottomCornerRadius)
