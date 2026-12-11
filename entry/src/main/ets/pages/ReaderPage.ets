@@ -175,6 +175,7 @@ import { ReaderAudioDownloadController, ReaderAudioDownloadHost } from '../reade
 import { ReaderBookmarkController, ReaderBookmarkHost } from '../reader/core/mark/ReaderBookmarkController.ets';
 import { ReaderBgmSceneController, ReaderBgmSceneHost } from '../reader/core/audio/ReaderBgmSceneController.ets';
 import { ReaderPaginationController, ReaderPaginationHost } from '../reader/core/page/ReaderPaginationController.ets';
+import { ReaderPageTurnController, ReaderPageTurnHost } from '../reader/core/page/ReaderPageTurnController.ets';
 // 搜索结果浮层（批12 从本文件抽出）。
 import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 import {
@@ -925,7 +926,6 @@ export struct ReaderPage {
   @State bookmarkPullOffset: number = 0;
   @State bookmarkPullArmed: boolean = false;
   @State bookmarkWillRemove: boolean = false;
-  private pageTurnTimer: number = -1;
   /** 滚动模式进度节流定时器；`-1` 表示没有待刷新。 */
   private scrollProgressTimer: number = -1;
   // 分页输入防抖：几十个 @Prop 的 @Watch 会连续触发，合并成一帧后再排一次
@@ -1077,7 +1077,6 @@ export struct ReaderPage {
    */
   private scrollDragHitBoundary: boolean = false;
   /** 抬手惯性里是否已经发过换章请求（一次惯性只发一次，避免连跳）。 */
-  private scrollFlingBoundaryTurned: boolean = false;
 
   /**
    * 滚动动画（点击步距 / 抬手惯性）进行中。
@@ -1092,12 +1091,10 @@ export struct ReaderPage {
    * 方向在越过 touch-slop 那一刻锁定，此后位移从锁定点算起——
    * 这样手指先横后竖、或反向回拖，都不会让页面从别处开始跟手。
    */
-  private horizontalDragOriginVp: number = 0;
   private horizontalDragLocked: boolean = false;
   /** 上一帧已画出的位移（vp），收尾动画从它起步，不回到 0。 */
   private horizontalDragLastOffsetVp: number = 0;
   /** 上一帧的累计横向位移（vp），用来算逐帧位移。 */
-  private horizontalDragPrevOffsetVp: number = 0;
   /**
    * 最后一段非零的逐帧横向位移（vp）。
    *
@@ -1105,7 +1102,6 @@ export struct ReaderPage {
    * 每帧 `if (moveDelta.x != 0f) lastHorizontalDelta = moveDelta.x`。松手判定用它决定
    * 「往哪边翻」，比累计位移更贴近手指最后的意图。
    */
-  private horizontalDragLastDeltaVp: number = 0;
   private curlPrevious: boolean = false;
   // 高亮样式区间的构造缓存（翻页动画每帧都会重建 request，不缓存会每帧新建上千对象）
   // 批 11：EPUB 行内样式 sidecar 缓存：key 为 bookId，避免每次重绘都读盘。
@@ -1217,7 +1213,7 @@ export struct ReaderPage {
    */
   handleReaderKeyPage(delta: number, longPress: boolean): void {
     if (this.keyPageOnLongPress) {
-      this.turnReaderPage(delta);
+      this.readerPageTurnControllerLogic.turnReaderPage(delta);
       return;
     }
     if (longPress) { return; }
@@ -1229,7 +1225,7 @@ export struct ReaderPage {
     const now = Date.now();
     if (now - this.keyPageLeadingAt < 600) { return; }
     this.keyPageLeadingAt = now;
-    this.turnReaderPage(delta);
+    this.readerPageTurnControllerLogic.turnReaderPage(delta);
   }
 
   /** 上游 keyPageDebounce 的滚轮分支（mouseWheel = true）：wait 200ms、trailing=true，静默后翻最后一次。 */
@@ -1240,7 +1236,7 @@ export struct ReaderPage {
       this.wheelPageTimer = -1;
       const pending = this.wheelPagePending;
       this.wheelPagePending = 0;
-      if (pending !== 0) { this.turnReaderPage(pending); }
+      if (pending !== 0) { this.readerPageTurnControllerLogic.turnReaderPage(pending); }
     }, 200);
   }
   onBack: () => void = () => {};
@@ -1951,7 +1947,7 @@ export struct ReaderPage {
    * 自动翻页（定时器/速度/开关）
    * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderAutoPageController.ets`。
    */
-  private readerAutoPageControllerLogic: ReaderAutoPageController = new ReaderAutoPageController(this);
+  readerAutoPageControllerLogic: ReaderAutoPageController = new ReaderAutoPageController(this);
 
   setAutoPageActive(next: boolean): void { this.autoPageActive = next; }
   getAutoPageSecondsRemaining(): number { return this.autoPageSecondsRemaining; }
@@ -2114,7 +2110,7 @@ export struct ReaderPage {
    * 分页引擎（整书/相邻章/布局键/流式/合并）
    * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderPaginationController.ets`。
    */
-  private readerPaginationControllerLogic: ReaderPaginationController = new ReaderPaginationController(this);
+  readerPaginationControllerLogic: ReaderPaginationController = new ReaderPaginationController(this);
 
   getAdaptSpecialStyle(): boolean { return this.adaptSpecialStyle; }
   getBgmScenes(): Map<number, [string, string]> { return this.bgmScenes; }
@@ -2175,6 +2171,51 @@ export struct ReaderPage {
   applyReaderScrollDelta(deltaPx: number): boolean { return this.readerPaginationControllerLogic.applyReaderScrollDelta(deltaPx); }
   rebuildReaderPages(forceProgressCommit: boolean, onlyImageSizesChanged: boolean): void { return this.readerPaginationControllerLogic.rebuildReaderPages(forceProgressCommit, onlyImageSizesChanged); }
 
+  /**
+   * 翻页手势（滚动翻页/水平拖动/惯性/章节切换）
+   * 批12 判据③ 拆分的产物，见 `reader/core/page/ReaderPageTurnController.ets`。
+   */
+  private readerPageTurnControllerLogic: ReaderPageTurnController = new ReaderPageTurnController(this);
+
+  getAnimationSpeed(): number { return this.animationSpeed; }
+  getNoAnimScrollPage(): boolean { return this.noAnimScrollPage; }
+  getPageTouchSlop(): number { return this.pageTouchSlop; }
+  getPageTurnAnimating(): boolean { return this.pageTurnAnimating; }
+  setPageTurnAnimating(next: boolean): void { this.pageTurnAnimating = next; }
+  getPageTurnOffsetX(): number { return this.pageTurnOffsetX; }
+  setPageTurnOffsetX(next: number): void { this.pageTurnOffsetX = next; }
+  getPageTurnOffsetY(): number { return this.pageTurnOffsetY; }
+  setPageTurnOffsetY(next: number): void { this.pageTurnOffsetY = next; }
+  getPageTurnOpacity(): number { return this.pageTurnOpacity; }
+  setPageTurnOpacity(next: number): void { this.pageTurnOpacity = next; }
+  getHorizontalDragLastOffsetVp(): number { return this.horizontalDragLastOffsetVp; }
+  setHorizontalDragLastOffsetVp(next: number): void { this.horizontalDragLastOffsetVp = next; }
+  getHorizontalDragLocked(): boolean { return this.horizontalDragLocked; }
+  setHorizontalDragLocked(next: boolean): void { this.horizontalDragLocked = next; }
+  getOnSelectChapterIndex(): (chapterIndex: number) => void { return this.onSelectChapterIndex; }
+  setOnSelectChapterIndex(next: (chapterIndex: number) => void): void { this.onSelectChapterIndex = next; }
+  getReaderAutoPageControllerLogic(): ReaderAutoPageController { return this.readerAutoPageControllerLogic; }
+  setReaderAutoPageControllerLogic(next: ReaderAutoPageController): void { this.readerAutoPageControllerLogic = next; }
+  getReaderInfoControllerLogic(): ReaderInfoController { return this.readerInfoControllerLogic; }
+  setReaderInfoControllerLogic(next: ReaderInfoController): void { this.readerInfoControllerLogic = next; }
+  getReaderPaginationControllerLogic(): ReaderPaginationController { return this.readerPaginationControllerLogic; }
+  setReaderPaginationControllerLogic(next: ReaderPaginationController): void { this.readerPaginationControllerLogic = next; }
+  getReaderProgressControllerLogic(): ReaderProgressController { return this.readerProgressControllerLogic; }
+  setReaderProgressControllerLogic(next: ReaderProgressController): void { this.readerProgressControllerLogic = next; }
+  getReaderVolumeKeyPageControllerLogic(): ReaderVolumeKeyPageController { return this.readerVolumeKeyPageControllerLogic; }
+  setReaderVolumeKeyPageControllerLogic(next: ReaderVolumeKeyPageController): void { this.readerVolumeKeyPageControllerLogic = next; }
+  getTurnAnimator(): AnimatorResult | undefined { return this.turnAnimator; }
+  setTurnAnimator(next: AnimatorResult | undefined): void { this.turnAnimator = next; }
+
+  // ---- 以下成员被已提交的其它 controller 的 Host 接口反向要求，保留转发 ----
+  canTurnToNext(): boolean { return this.readerPageTurnControllerLogic.canTurnToNext(); }
+  canTurnToPrevious(): boolean { return this.readerPageTurnControllerLogic.canTurnToPrevious(); }
+  readerScrollAbsoluteOffset(): number { return this.readerPageTurnControllerLogic.readerScrollAbsoluteOffset(); }
+  readerScrollTotalHeight(): number { return this.readerPageTurnControllerLogic.readerScrollTotalHeight(); }
+  seekReaderScrollAbsolute(target: number): void { return this.readerPageTurnControllerLogic.seekReaderScrollAbsolute(target); }
+  turnReaderPage(delta: number): void { return this.readerPageTurnControllerLogic.turnReaderPage(delta); }
+  usesCanvasScroll(): boolean { return this.readerPageTurnControllerLogic.usesCanvasScroll(); }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -2196,7 +2237,7 @@ export struct ReaderPage {
     this.readerWindowActive = true;
     this.startPositionPending = this.startAtChapterBeginning;
     if (this.bookmarkTargetPosition >= 0) { this.pendingBookmarkTargetPosition = this.bookmarkTargetPosition; }
-    this.resetPageTurnTransition();
+    this.readerPageTurnControllerLogic.resetPageTurnTransition();
     if (this.showControlsOnAppear) {
       this.controlsVisible = true;
       this.onControlsShown();
@@ -2301,7 +2342,7 @@ export struct ReaderPage {
       clearInterval(this.capsuleCoverTimer);
       this.capsuleCoverTimer = -1;
     }
-    this.resetPageTurnTransition();
+    this.readerPageTurnControllerLogic.resetPageTurnTransition();
     if (this.scrollProgressTimer >= 0) {
       clearTimeout(this.scrollProgressTimer);
       this.scrollProgressTimer = -1;
@@ -2514,7 +2555,7 @@ export struct ReaderPage {
   }
 
   onChapterTitleChanged(): void {
-    this.resetPageTurnTransition();
+    this.readerPageTurnControllerLogic.resetPageTurnTransition();
     this.autoPageWaitingForChapter = false;
     this.readerProgress = this.book.chapterProgress ?? 0;
     this.lastReportedProgress = this.readerProgress;
@@ -2522,7 +2563,7 @@ export struct ReaderPage {
     // 页层批次 4：滚动驱动换章时标题变化**不是**「换章完成、位置归零」的信号。
     // 用户是一路滚进来的，`currentPageIndex + scrollOffset` 就是眼睛正看着的位置；
     // 这里把它清零等于在换章瞬间把画面拍回页顶——又一处「跳」。
-    if (this.usesCanvasScroll() && this.scrollDrivenHandoffChapter >= 0) {
+    if (this.readerPageTurnControllerLogic.usesCanvasScroll() && this.scrollDrivenHandoffChapter >= 0) {
       this.chapterBoundaryContinuation = true;
     } else {
       this.restoredProgressPosition = false;
@@ -2637,7 +2678,7 @@ export struct ReaderPage {
 
   onReaderContentChanged(): void {
     const changedAt = Date.now();
-    this.resetPageTurnTransition();
+    this.readerPageTurnControllerLogic.resetPageTurnTransition();
     this.refreshContentProcesses();
     // 新章正文到了，章边界提示页必须撤掉，否则会一直停在「加载数据中…」
     this.clearBoundaryMessage();
@@ -2670,7 +2711,7 @@ export struct ReaderPage {
     // `currentPageIndex + scrollOffset` 精确表达，再按滞后的整章百分比 seek
     // 一次，向下就拽回新章章首、向上就拽到新章章末 —— 设备上看到的「回跳」
     // 正是它。换章之后不再需要这个 seek。
-    if (!(this.usesCanvasScroll() && this.scrollDrivenHandoffChapter >= 0)) {
+    if (!(this.readerPageTurnControllerLogic.usesCanvasScroll() && this.scrollDrivenHandoffChapter >= 0)) {
       this.restoredProgressPosition = false;
     }
     this.localSemanticContent = '';
@@ -2804,7 +2845,7 @@ export struct ReaderPage {
   }
 
   onPageAnimationChanged(): void {
-    this.resetPageTurnTransition();
+    this.readerPageTurnControllerLogic.resetPageTurnTransition();
     this.restoredProgressPosition = false;
     if (this.pageAnimation === 3) {
       this.scrollOffset = 0;
@@ -2876,7 +2917,7 @@ export struct ReaderPage {
     // 照 onPageAnimationChanged() 的五个动作做，但不能直接调它：它读全局 this.pageAnimation，
     // 这里改的是本书值，调它会按旧档位重排。落库是异步的，this.book 尚未被上层更新，
     // 所以用「即将生效的 anim」判滚动/分页；选默认(-1)时实际生效的是全局值。
-    this.resetPageTurnTransition();
+    this.readerPageTurnControllerLogic.resetPageTurnTransition();
     this.restoredProgressPosition = false;
     const next = anim >= 0 ? Math.max(0, Math.min(5, anim))
       : (this.readerThemeIsEInk() ? Math.max(0, Math.min(5, this.pageAnimationEInk)) : this.pageAnimation);
@@ -3088,7 +3129,7 @@ export struct ReaderPage {
     if (!this.textBottomJustify) { return zeros; }
     // 连续滚动没有「页底」这个概念：页高就是内容高，把剩余高度摊进行间会把
     // 下一章的行推到本页已有的行上（画布按 extent 堆叠，靠位移区分页）。
-    if (this.usesCanvasScroll()) { return zeros; }
+    if (this.readerPageTurnControllerLogic.usesCanvasScroll()) { return zeros; }
     const page = this.localReaderPages[this.currentPageIndex];
     if (page === undefined || page.titleOnly || page.lines.length <= 1) { return zeros; }
     const result: number[] = [];
@@ -3143,8 +3184,8 @@ export struct ReaderPage {
       // 页内不做连续滚动（BaseReadAloudService.moveToReadAloudPage / syncReaderToPlaybackPage）。
       const target = locateChapterPage(this.localReaderPages, chapterIndex, chapterOrdinal);
       if (target >= 0 && target !== this.currentPageIndex) {
-        if (this.usesCanvasScroll()) {
-          this.seekReaderScrollAbsolute(this.chapterPageStartVp(chapterOrdinal));
+        if (this.readerPageTurnControllerLogic.usesCanvasScroll()) {
+          this.readerPageTurnControllerLogic.seekReaderScrollAbsolute(this.chapterPageStartVp(chapterOrdinal));
         } else {
           this.currentPageIndex = target;
         }
@@ -3460,7 +3501,7 @@ export struct ReaderPage {
 
   /** 无障碍翻页：越界不动（上游 accessibilityPageTurn 的守卫）。 */
   private accessibilityTurnPage(forward: boolean): void {
-    this.turnReaderPage(forward ? 1 : -1);
+    this.readerPageTurnControllerLogic.turnReaderPage(forward ? 1 : -1);
   }
 
   /**
@@ -3473,14 +3514,14 @@ export struct ReaderPage {
    */
   private canAccessibilityTurnPrevious(): boolean {
     if (this.getChapterIndex() > 0) { return true; }
-    if (this.usesCanvasScroll()) { return false; }
+    if (this.readerPageTurnControllerLogic.usesCanvasScroll()) { return false; }
     return this.currentChapterPageIndex() > 0;
   }
 
   /** 下一页是否可达，对齐上游 `ReaderPageNavigator.kt:121-122 canTurnNext`（同上一页口径）。 */
   private canAccessibilityTurnNext(): boolean {
     if (this.getChapterIndex() < this.getChapterCount() - 1) { return true; }
-    if (this.usesCanvasScroll()) { return false; }
+    if (this.readerPageTurnControllerLogic.usesCanvasScroll()) { return false; }
     return this.currentChapterPageIndex() < this.currentChapterPageCount() - 1;
   }
 
@@ -3498,463 +3539,6 @@ export struct ReaderPage {
       actions.push({ name: '下一页', onAction: () => { this.accessibilityTurnPage(true); } });
     }
     return actions;
-  }
-
-  /**
-   * 连续滚动的一次翻页（上游 `tapScrollPage`，ReaderCanvasSurface.kt:679-737）。
-   *
-   * 步距不是整屏而是「滚到只剩一行」（`ReaderScrollPolicy.pageStep`），
-   * 时长按位移折算，缓动固定线性（上游 ScrollPageStack 的 tween 就是 LinearEasing）。
-   */
-  private turnReaderScrollPage(delta: number): void {
-    const window = ReaderCanvasWindow.of(this.localReaderPages, this.currentPageIndex);
-    const current = window.current;
-    if (current === undefined) {
-      return;
-    }
-    const context = this.getUIContext();
-    const request = this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms());
-    const viewportExtentPx = context.vp2px(Math.max(1, this.viewportHeight));
-    const contentTopPx = this.readerScrollContentTopPx(request);
-    const contentBottomPx = contentTopPx + viewportExtentPx;
-    const lines = this.readerCanvasRenderer.scrollLineBoxes(request);
-    const isPrevious = delta < 0;
-    // 上游 `ReaderPage.inlineImagesPreserveScrollLine`（ReaderPage.kt:368）：
-    // `LegacyReaderChapterPaginator.kt:278` 取 `imageLayoutMode == ReaderImageLayoutMode.INLINE`，
-    // 本地对应图片样式 `TEXT` 档——只有它把图当行内字符，图片页仍能「滚到只剩一行」。
-    const inlineImagesPreserveScrollLine = this.effectiveImageStyle() === 'TEXT';
-    const distancePx = ReaderScrollPolicy.pageStep(lines, contentTopPx, contentBottomPx,
-      isPrevious, viewportExtentPx, inlineImagesPreserveScrollLine);
-    if (this.noAnimScrollPage) {
-      if (this.readerPaginationControllerLogic.applyReaderScrollDelta(distancePx)) {
-        this.onTurnChapterBoundary(delta > 0 ? 1 : -1);
-      }
-      return;
-    }
-    const baseDuration = [240, 300, 360, 540][this.animationSpeed] ?? 360;
-    const duration = Math.max(1,
-      ReaderScrollPolicy.stepDurationMillis(distancePx, viewportExtentPx, baseDuration));
-    this.pageTurnAnimating = true;
-    this.cancelTurnAnimator();
-    // 上游以 scrollMotionActive 为自动阅读效应的 key：动画期间挂起，结束重启
-    this.enterScrollMotion();
-    let applied = 0;
-    let hitBoundary = false;
-    const animator = context.createAnimator({
-      duration, easing: 'linear', delay: 0, fill: 'forwards', direction: 'normal', iterations: 1, begin: 0, end: 1
-    });
-    animator.onFrame = (progress: number) => {
-      const target = distancePx * progress;
-      if (this.readerPaginationControllerLogic.applyReaderScrollDelta(target - applied)) {
-        hitBoundary = true;
-      }
-      applied = target;
-    };
-    animator.onFinish = () => {
-      this.pageTurnAnimating = false;
-      this.turnAnimator = undefined;
-      this.leaveScrollMotion();
-      this.readerProgressControllerLogic.updateProgress();
-      // 上游 tapScrollPage 触界抛 ReaderScrollBoundaryReached 直接跳出这一段，
-      // 顺带把这一下点击转成翻章；本地在动画收尾时补同样的动作。
-      if (hitBoundary) {
-        this.onTurnChapterBoundary(delta > 0 ? 1 : -1);
-      }
-    };
-    this.turnAnimator = animator;
-    animator.play();
-  }
-
-  /** 滚动坐标系里正文区的顶边（画布局部 px）。 */
-  private readerScrollContentTopPx(request: ReaderCanvasDrawRequest): number {
-    // 画布自己从 0 开始画，正文顶边就是 layout.originYpx；页眉与标题在画布之外
-    return request.layout.originYpx;
-  }
-
-  /** 当前页还能不能往回翻（上游 `canTurnPrevious`：窗口有上一页或还有上一章）。 */
-  canTurnToPrevious(): boolean {
-    return canTurnPrevious(this.localReaderPages, this.currentPageIndex, this.getChapterIndex() > 0);
-  }
-
-  /** 当前页还能不能往后翻（上游 `canTurnNext`：窗口有下一页或还有下一章）。 */
-  canTurnToNext(): boolean {
-    return canTurnNext(this.localReaderPages, this.currentPageIndex,
-      this.getChapterIndex() + 1 < this.getChapterCount());
-  }
-
-  /**
-   * 横向拖动的逐帧更新（上游 `ReaderCanvasSurface.kt:1304-1330`）。
-   *
-   * 越过 touch-slop 时锁定方向并记下锁定点，之后位移都从锁定点算——
-   * 上游注释：方向在 touch-slop 处捕获，可见位移从捕获点开始。
-   * 折页模式另外写触点，让纸角跟着手指走。
-   */
-  private updateHorizontalPageDrag(event: GestureEvent): void {
-    if (this.effectivePageAnim() === 5) { return; }
-    if (this.usesCanvasScroll()) { return; }
-    const context = this.getUIContext();
-    const slop = this.pageTouchSlop > 0 ? this.pageTouchSlop : 36;
-    if (!this.horizontalDragLocked) {
-      if (Math.abs(event.offsetX) < slop) { return; }
-      this.horizontalDragLocked = true;
-      this.horizontalDragOriginVp = event.offsetX;
-      this.horizontalDragPrevOffsetVp = event.offsetX;
-      this.horizontalDragLastDeltaVp = 0;
-      // 折页：记下锁定时的触点，收尾要把它送出对边
-      if (this.turnMode === ReaderTransitionMode.SIMULATION) {
-        this.curlRevealProgress = 1;
-      }
-    }
-    // 逐帧位移：上游按 PointerEvent 的 positionChange() 取，本地用累计 offsetX 差分。
-    const frameDeltaVp = event.offsetX - this.horizontalDragPrevOffsetVp;
-    this.horizontalDragPrevOffsetVp = event.offsetX;
-    if (frameDeltaVp !== 0) { this.horizontalDragLastDeltaVp = frameDeltaVp; }
-    const direction = captureReaderDragDirection(event.offsetX - this.horizontalDragOriginVp);
-    if (direction === ReaderTransitionDirection.NONE) { return; }
-    const pageExtentPx = context.vp2px(Math.max(1, this.readerContentWidth));
-    const dragPx = context.vp2px(event.offsetX - this.horizontalDragOriginVp);
-    const transition = ReaderPageTransitionPolicy.drag(direction, dragPx, pageExtentPx,
-      this.canTurnToPrevious(), this.canTurnToNext());
-    if (transition.direction === ReaderTransitionDirection.NONE) {
-      this.horizontalDragLastOffsetVp = 0;
-      return;
-    }
-    const mode = readerTransitionModeFromPageAnim(this.effectivePageAnim());
-    this.turnMode = mode;
-    this.turnTransition = transition;
-    this.horizontalDragLastOffsetVp = context.px2vp(transition.offsetPx);
-    if (mode === ReaderTransitionMode.SIMULATION) {
-      const isPrevious = direction === ReaderTransitionDirection.PREVIOUS;
-      const pageHeightPx = context.vp2px(Math.max(1, this.viewportHeight));
-      const finger = event.fingerList !== undefined && event.fingerList.length > 0
-        ? event.fingerList[0] : undefined;
-      const fingerX = finger === undefined ? 0 : context.vp2px(finger.localX);
-      const fingerY = finger === undefined ? 0 : context.vp2px(finger.localY);
-      this.curlPrevious = isPrevious;
-      this.curlCornerY = ReaderCurlTouchPolicy.cornerY(isPrevious, fingerY, pageHeightPx);
-      this.curlTouchX = ReaderCurlTouchPolicy.dragX(isPrevious, fingerX, pageExtentPx);
-      this.curlTouchY = ReaderCurlTouchPolicy.dragY(isPrevious, fingerY, fingerY, pageHeightPx);
-    }
-    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-  }
-
-  /**
-   * 横向拖动松手（上游 `settlePageTurn(release(...))`）。
-   *
-   * 判定口径全在 `ReaderPageTransitionPolicy.release()`：位移过 35% 或甩动过 900 px/s 就翻，
-   * 否则回弹。收尾动画从当前位移起步，不回到 0 再重放，避免松手瞬间画面跳一下。
-   */
-  private finishHorizontalPageDrag(event: GestureEvent): void {
-    const locked = this.horizontalDragLocked;
-    const startOffsetVp = this.horizontalDragLastOffsetVp;
-    this.horizontalDragLocked = false;
-    this.horizontalDragLastOffsetVp = 0;
-    if (!locked) {
-      // 兜底：某些注入式输入只给抬手不给逐帧回调，此时退回「按总位移判翻页」，
-      // 保证翻页永远不会因为拿不到 update 而失灵。
-      const slop = this.pageTouchSlop > 0 ? this.pageTouchSlop : 36;
-      if (event.offsetX < -slop) { this.turnReaderPage(1); }
-      else if (event.offsetX > slop) { this.turnReaderPage(-1); }
-      return;
-    }
-    const context = this.getUIContext();
-    const pageExtentPx = context.vp2px(Math.max(1, this.readerContentWidth));
-    // ArkUI 的 velocityX 单位是 vp/s，正方向「左→右」，与 offsetX 同号
-    const velocityPxPerSecond = context.vp2px(event.velocityX ?? 0);
-    const transition = this.turnTransition;
-    const mode = readerTransitionModeFromPageAnim(this.effectivePageAnim());
-    // 淡入转场松手判定只要求过 10%，而且不看甩动速度：上游
-    // ReaderCanvasSurface.kt:1455-1462 在 fade 时把 velocityPxPerSecond 传 0、
-    // commitProgress 传 0.1f。否则屏幕上刚淡了一点的手势会被当成「没翻」弹回去。
-    const fadeTurn = mode === ReaderTransitionMode.FADE;
-    // 上游 ReaderCanvasSurface.kt:1457-1463：淡入转场不传最后一段位移（`if (fade) null`），
-    // 其余转场传 `lastHorizontalDelta`。
-    const decision = ReaderPageTransitionPolicy.release(transition, fadeTurn ? 0 : velocityPxPerSecond,
-      undefined, false,
-      fadeTurn ? ReaderPageTransitionPolicy.FADE_COMMIT_PROGRESS
-        : ReaderPageTransitionPolicy.COMMIT_PROGRESS,
-      fadeTurn ? undefined : context.vp2px(this.horizontalDragLastDeltaVp));
-    const isPrevious = transition.direction === ReaderTransitionDirection.PREVIOUS;
-    const targetOffsetPx = decision.targetOffsetPx;
-    const currentOffsetPx = context.vp2px(startOffsetVp);
-    const baseDuration = [240, 300, 360, 540][this.animationSpeed] ?? 360;
-    if (mode === ReaderTransitionMode.NONE) {
-      // 无动画：直接按判定结果落页
-      this.turnMode = ReaderTransitionMode.NONE;
-      this.turnTransition = new ReaderPageTransition();
-      if (decision.commit) {
-        this.commitDraggedPageTurn(isPrevious);
-      } else {
-        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-      }
-      return;
-    }
-    const duration = Math.max(1, ReaderPageTransitionPolicy.settleDurationMillis(
-      mode, currentOffsetPx, targetOffsetPx, pageExtentPx, baseDuration));
-    this.pageTurnAnimating = true;
-    this.cancelTurnAnimator();
-    const animator = context.createAnimator({
-      duration: duration,
-      easing: mode === ReaderTransitionMode.SIMULATION ? 'linear' : 'ease-out',
-      delay: 0,
-      fill: 'forwards',
-      direction: 'normal',
-      iterations: 1,
-      begin: 0,
-      end: 1
-    });
-    animator.onFrame = (progress: number) => {
-      this.turnTransition.offsetPx = currentOffsetPx + (targetOffsetPx - currentOffsetPx) * progress;
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    };
-    animator.onFinish = () => {
-      this.turnAnimator = undefined;
-      this.pageTurnAnimating = false;
-      this.turnTransition = new ReaderPageTransition();
-      this.turnMode = ReaderTransitionMode.NONE;
-      if (decision.commit) {
-        this.commitDraggedPageTurn(isPrevious);
-      } else {
-        this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-      }
-    };
-    this.turnAnimator = animator;
-    animator.play();
-  }
-
-  /**
-   * 抬手惯性：把首帧速度交给指数衰减曲线，逐帧落到 scrollOffset 上。
-   * 撞到章边界就停下（上游 `throw ReaderScrollBoundaryReached()` 跳出这段）。
-   */
-  private startReaderScrollFling(velocityYVpPerSecond: number): void {
-    if (!this.usesCanvasScroll()) { return; }
-    // 页层批次 4：每次抬手惯性重置换章去重标记（防连跳的粒度是「一次惯性」）。
-    this.scrollFlingBoundaryTurned = false;
-    const context = this.getUIContext();
-    const velocityPxPerSecond = context.vp2px(velocityYVpPerSecond);
-    // 上游 spline decay 的摩擦系数按 density 现算物理系数（OverScroller 的
-    // mPhysicalCoeff = GRAVITY_EARTH * 39.37 * ppi * 0.84，ppi = density * 160）。
-    const densityPxPerVp = context.vp2px(1);
-    const totalPx = ReaderScrollDecay.totalDistance(velocityPxPerSecond, densityPxPerVp);
-    // 时长不再是自定的 1200ms，而是上游 getSplineFlingDuration 算出来的值。
-    const durationMillis = Math.max(1, ReaderScrollDecay.flingDuration(velocityPxPerSecond, densityPxPerVp));
-    // 位移不到一行就不值得起动画，直接停住
-    if (Math.abs(totalPx) < context.vp2px(8)) { return; }
-    this.cancelTurnAnimator();
-    // 上游以 scrollMotionActive 为自动阅读效应的 key：惯性期间挂起，结束重启
-    this.enterScrollMotion();
-    let applied = 0;
-    // 撞边界即终止：对齐上游 :1438 的 if (result.hitBoundary) throw
-    // ReaderScrollBoundaryReached()。旧实现刻意「继续喂帧」以免甩到章末突然
-    // 停住，代价是每帧重走钳位分支，画面被反复拽回边界 —— 那正是松手回弹。
-    let stopped = false;
-    const animator = context.createAnimator({
-      duration: durationMillis,
-      easing: 'linear',
-      delay: 0,
-      fill: 'forwards',
-      direction: 'normal',
-      iterations: 1,
-      begin: 0,
-      end: 1
-    });
-    animator.onFrame = (progress: number) => {
-      const target = ReaderScrollDecay.distanceAt(velocityPxPerSecond,
-        progress * durationMillis, densityPxPerVp);
-      const step = target - applied;
-      applied = target;
-      if (stopped || step === 0) { return; }
-      // 页层批次 4：命中章边界后**不结束惯性**。旧实现在这里 `cancelTurnAnimator()`
-      // 直接掐掉动画，视觉上就是「甩到章末突然停住」，正是要修掉的那一半。
-      // 现在惯性继续把位移喂给页表：章末之后是占位页或已排好的邻章页，
-      // 能一直推到底，换章请求只发一次（`scrollFlingBoundaryTurned` 去重）。
-      const hitBoundary = this.readerPaginationControllerLogic.applyReaderScrollDelta(step);
-      if (hitBoundary) {
-        stopped = true;
-        if (!this.scrollFlingBoundaryTurned) {
-          this.scrollFlingBoundaryTurned = true;
-          this.readerProgressControllerLogic.updateProgress();
-          this.onTurnChapterBoundary(step < 0 ? 1 : -1);
-        }
-      }
-    };
-    animator.onFinish = () => {
-      this.turnAnimator = undefined;
-      this.leaveScrollMotion();
-      this.readerProgressControllerLogic.updateProgress();
-    };
-    this.turnAnimator = animator;
-    animator.play();
-  }
-
-  /**
-   * 进入滚动动画：挂起自动阅读（上游 scrollMotionActive 置真后效应重启并 return）。
-   */
-  private enterScrollMotion(): void {
-    this.scrollMotionActive = true;
-    this.readerAutoPageControllerLogic.cancelAutoPageTurn();
-  }
-
-  /**
-   * 离开滚动动画：自动阅读仍开启时重启（上游效应再次重启、整段重新计时）。
-   */
-  private leaveScrollMotion(): void {
-    this.scrollMotionActive = false;
-    if (this.autoPageActive) {
-      this.readerAutoPageControllerLogic.startAutoPageTurn();
-    }
-  }
-
-  /** 拖动翻页落地：改索引并重绘；到章边界就交给换章回调。 */  private commitDraggedPageTurn(isPrevious: boolean): void {
-    // 页层批次 4：章内 ±1 页换算成窗口页表下标，章边界按 `chapterPosition` 判。
-    const position = chapterPosition(this.localReaderPages, this.currentPageIndex);
-    const localNext = position === undefined ? -1 : position.pageIndex + (isPrevious ? -1 : 1);
-    if (position === undefined || localNext < 0 || localNext >= position.pageCount) {
-      this.readerCanvasSelectionControllerLogic.resetCanvasSelectionState();
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-      this.showChapterBoundaryMessage(isPrevious ? -1 : 1);
-      this.onTurnChapterBoundary(isPrevious ? -1 : 1);
-      return;
-    }
-    const nextPageIndex = locateChapterPage(this.localReaderPages, position.chapterIndex, localNext);
-    this.currentPageIndex = nextPageIndex;
-    this.readerCanvasSelectionControllerLogic.resetCanvasSelectionState();
-    this.readerProgressControllerLogic.reportReaderPageProgress();
-    this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    this.notifyManualNavigation();
-  }
-
-  turnReaderPage(delta: number): void {
-    if (this.pageTurnAnimating) { return; }    if (this.usesReaderCanvas() && this.localReaderPages.length === 0) { return; }
-    if (this.usesCanvasScroll()) {
-      this.turnReaderScrollPage(delta);
-      return;
-    }
-    // 页层批次 4：`delta` 是章内翻页数，先按 `chapterPosition` 换算成章内页号，
-    // 再 `locateChapterPage` 换回窗口页表下标；越出本章就交给换章回调。
-    const position = chapterPosition(this.localReaderPages, this.currentPageIndex);
-    const localNext = position === undefined ? -1 : position.pageIndex + delta;
-    const nextPageIndex = position === undefined ? -1
-      : locateChapterPage(this.localReaderPages, position.chapterIndex, localNext);
-    this.readerVolumeKeyPageControllerLogic.resolveStartPosition();
-    if (position === undefined || localNext < 0 || localNext >= position.pageCount || nextPageIndex < 0) {
-      this.showChapterBoundaryMessage(delta);
-      this.onTurnChapterBoundary(delta);
-      return;
-    }
-    if (this.effectivePageAnim() === 5) {
-      this.currentPageIndex = nextPageIndex;
-      this.readerProgressControllerLogic.reportReaderPageProgress();
-      // 无动画翻页也要重绘：currentPageIndex 是 @State 但没有 @Watch，画布不会自己刷新。
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-      this.notifyManualNavigation();
-      return;
-    }
-    const durationBySpeed: number[] = [240, 300, 360, 540];
-    const baseDuration = durationBySpeed[this.animationSpeed] ?? 360;
-    // 翻页方向：进度只增不减，负值一律算 PREVIOUS（上游 ReaderHorizontalDrag.capture 同口径）
-    const turnDirection = delta > 0 ? ReaderTransitionDirection.NEXT : ReaderTransitionDirection.PREVIOUS;
-    const mode = readerTransitionModeFromPageAnim(this.effectivePageAnim());
-    const pageExtentPx = this.getUIContext().vp2px(Math.max(1, this.readerContentWidth));
-    const pageHeightPx = this.getUIContext().vp2px(Math.max(1, this.viewportHeight));
-    const targetOffsetPx = turnDirection === ReaderTransitionDirection.NEXT ? -pageExtentPx : pageExtentPx;
-    const isPrevious = turnDirection === ReaderTransitionDirection.PREVIOUS;
-    // 仿真折页的触点起讫：起点由 ReaderCurlTouchPolicy.programmaticX/Y 给出，
-    // 终点把纸页送过对边，时长按剩余距离折算（上游 settlePageTurn 同款）。
-    const simulation = mode === ReaderTransitionMode.SIMULATION;
-    const startCurlX = simulation ? ReaderCurlTouchPolicy.programmaticX(isPrevious, pageExtentPx) : 0;
-    const startCurlY = simulation
-      ? ReaderCurlTouchPolicy.programmaticY(isPrevious, this.curlTouchY, pageHeightPx) : 0;
-    const endCurlX = isPrevious ? pageExtentPx : -pageExtentPx;
-    const endCurlY = simulation
-      ? ReaderCurlTouchPolicy.settledY(
-        ReaderCurlTouchPolicy.cornerY(isPrevious, startCurlY, pageHeightPx), pageHeightPx) : 0;
-    if (simulation) {
-      this.curlPrevious = isPrevious;
-      this.curlRevealProgress = 1;
-      this.curlTouchX = startCurlX;
-      this.curlTouchY = startCurlY;
-      this.curlCornerY = ReaderCurlTouchPolicy.cornerY(isPrevious, startCurlY, pageHeightPx);
-    }
-    const duration = simulation
-      ? Math.max(1, ReaderCurlTouchPolicy.settleDurationMillis(startCurlX, endCurlX, pageExtentPx, baseDuration))
-      : Math.max(1,
-        ReaderPageTransitionPolicy.settleDurationMillis(mode, 0, targetOffsetPx, pageExtentPx, baseDuration));
-    this.pageTurnAnimating = true;
-    this.turnMode = mode;
-    this.turnTargetPageIndex = nextPageIndex;
-    this.turnTransition = new ReaderPageTransition();
-    this.turnTransition.direction = turnDirection;
-    this.turnTransition.pageExtentPx = pageExtentPx;
-    this.turnTransition.dragging = true;
-    // 转场交给画布自己画：旧页盖在新页上滑走，中间不留空帧。
-    // 不在这里用 animateTo 平移 ArkUI 节点——上游的位移是各页独立变换，不是整块视图移出再移回。
-    this.cancelTurnAnimator();
-    const animator = this.getUIContext().createAnimator({
-      duration: duration,
-      // 折页用线性：滑出本身就是主体动作，减速收尾会让人以为翻页卡住
-      easing: simulation ? 'linear' : 'ease-out',
-      delay: 0,
-      fill: 'forwards',
-      direction: 'normal',
-      iterations: 1,
-      begin: 0,
-      end: 1
-    });
-    animator.onFrame = (progress: number) => {
-      if (simulation) {
-        this.curlTouchX = startCurlX + (endCurlX - startCurlX) * progress;
-        this.curlTouchY = startCurlY + (endCurlY - startCurlY) * progress;
-      } else {
-        this.turnTransition.offsetPx = targetOffsetPx * progress;
-      }
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    };
-    animator.onFinish = () => {
-      this.currentPageIndex = this.turnTargetPageIndex;
-      this.turnTargetPageIndex = -1;
-      this.turnMode = ReaderTransitionMode.NONE;
-      this.turnTransition = new ReaderPageTransition();
-      this.pageTurnAnimating = false;
-      this.turnAnimator = undefined;
-      // 上游 ReaderSelectionLifecyclePolicy：程序化翻页要清选区，否则旧页的选区会画到新页上
-      this.readerCanvasSelectionControllerLogic.resetCanvasSelectionState();
-      this.readerProgressControllerLogic.reportReaderPageProgress();
-      this.readerCanvasRenderControllerLogic.paintReaderCanvas();
-    };
-    this.turnAnimator = animator;
-    animator.play();
-  }
-
-  /** 打断正在跑的转场动画（关页、换章、重建分页时都要先停）。 */
-  private cancelTurnAnimator(): void {    const animator = this.turnAnimator;
-    this.turnAnimator = undefined;
-    if (animator !== undefined) {
-      try {
-        animator.cancel();
-      } catch (error) {
-        console.error(`[ReaderPage] 取消翻页动画失败: ${error}`);
-      }
-    }
-  }
-
-  private resetPageTurnTransition(): void {
-    if (this.pageTurnTimer >= 0) {
-      clearTimeout(this.pageTurnTimer);
-      this.pageTurnTimer = -1;
-    }
-    this.cancelTurnAnimator();
-    this.turnMode = ReaderTransitionMode.NONE;
-    this.turnTransition = new ReaderPageTransition();
-    this.turnTargetPageIndex = -1;
-    this.pageTurnOffsetX = 0;
-    this.pageTurnOffsetY = 0;
-    this.pageTurnOpacity = 1;
-    this.pageTurnAnimating = false;
-  }
-
-  private turnReaderChapter(delta: number): void {
-    this.onSelectChapterIndex(this.getChapterIndex() + delta);
   }
 
   private handleReaderTap(event: ClickEvent): void {
@@ -4136,10 +3720,10 @@ export struct ReaderPage {
       this.showReaderComposeActionMenu();
       return;
     }
-    if (action === '下一页') { this.turnReaderPage(1); return; }
-    if (action === '上一页') { this.turnReaderPage(-1); return; }
-    if (action === '下一章') { this.turnReaderChapter(1); return; }
-    if (action === '上一章') { this.turnReaderChapter(-1); return; }
+    if (action === '下一页') { this.readerPageTurnControllerLogic.turnReaderPage(1); return; }
+    if (action === '上一页') { this.readerPageTurnControllerLogic.turnReaderPage(-1); return; }
+    if (action === '下一章') { this.readerPageTurnControllerLogic.turnReaderChapter(1); return; }
+    if (action === '上一章') { this.readerPageTurnControllerLogic.turnReaderChapter(-1); return; }
     if (action === '添加书签') { this.readerBookmarkControllerLogic.addCurrentPageBookmark(); return; }
     if (action === '编辑内容') {
       this.openContentEditor();
@@ -5594,153 +5178,10 @@ export struct ReaderPage {
     return this.effectivePageAnim() !== 3;
   }
 
-  /**
-   * 连续滚动也走画布（上游 ReaderCanvasSurface.kt:1517-1540 的 ScrollPageStack）。
-   *
-   * 改造前滚动模式退回 ArkUI `Scroll` 把整章铺开，一是有两套排版（KI-EXP2 的残留形态），
-   * 二是拿不到行几何，KI-C3 的下划线四项与选区都只得分页模式才有。
-   */
-  usesCanvasScroll(): boolean {
-    // P3-E：在线书同样走连续滚动画布。
-    return this.effectivePageAnim() === 3;
-  }
-
   /** 是否走画布渲染：在线书与本地书都走同一套画布。 */
-  private usesReaderCanvas(): boolean {
+  usesReaderCanvas(): boolean {
     return true;
   }
-  /**
-   * 滚动模式的整章内容高度（vp）：所有页的滚动 extent 累加。
-   *
-   * 上游 `scrollExtentPx` 就是排版游标，章末页再加 `chapterEndPaddingPx`；
-   * 这里与画布 `pageScrollExtent()` 用同一套累加口径，保证进度条与实际可滚范围一致。
-   */
-  private readerScrollContentHeight(): number {
-    const pages = this.localReaderPages;
-    if (pages.length === 0) {
-      return Math.max(0, this.viewportHeight);
-    }
-    // 页层批次 4：滚动进度是「本章」的进度，窗口表里的邻章页不能算进本章可滚高度，
-    // 否则分母偏大、进度条与跳百分比都会漂移（B8 第 8 行偏移延续本轮仍不做）。
-    const current = pages[this.currentPageIndex];
-    const currentChapter = current?.chapterIndex ?? this.getChapterIndex();
-    const endPadding = 20;
-    const bodyHeight = this.getBodyContentHeight(
-      this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0,
-      this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0);
-    let total = 0;
-    let lastChapterPage = false;
-    for (let index = 0; index < pages.length; index++) {
-      const page = pages[index];
-      if (page === undefined) {
-        continue;
-      }
-      if ((page.chapterIndex ?? 0) !== currentChapter) {
-        continue;
-      }
-      let used = 0;
-      for (const line of page.lines) {
-        used += line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter;
-      }
-      if (page.titleOnly && used <= 0) {
-        used = Math.max(1, bodyHeight);
-      }
-      total += Math.max(1, used);
-      lastChapterPage = true;
-    }
-    // 章末页再加 chapterEndPadding：只有本章真的有页时才加。
-    if (lastChapterPage) {
-      total += endPadding;
-    }
-    // 内容不足一屏时也要能停在一屏的高度上，与上游 minOf(0, viewport - extent) 同口径
-    return Math.max(1, total);
-  }
-
-  /**
-   * 滚动模式的可滚高度（vp）：整章内容高减去一屏。
-   *
-   * 画布把整章按页堆叠绘制，`scrollOffset` 就是这个堆叠坐标系里的平移量，
-   * 所以可滚范围不再是 `Scroll` 组件的内容尺寸，而是 `readerScrollContentHeight()`。
-   */
-  readerScrollTotalHeight(): number {
-    return Math.max(0, this.readerScrollContentHeight() - this.viewportHeight);
-  }
-
-  /**
-   * 章内绝对滚动位移（vp）：当前页之前的页 extent 之和 + 当前页内偏移。
-   *
-   * `scrollOffset` 只记「相对当前页」的平移（上游 scrollOffsetState 同口径），
-   * 直接用它会每换一页就把进度打回 0，进度条与「跳到百分比」都会错。
-   */
-  readerScrollAbsoluteOffset(): number {
-    const pages = this.localReaderPages;
-    // 页层批次 4：只累加「本章、当前页之前」的页 extent，窗口表里排在前面的
-    // 上一章页不算进本章绝对位移。
-    const current = pages[this.currentPageIndex];
-    const currentChapter = current?.chapterIndex ?? this.getChapterIndex();
-    let before = 0;
-    for (let index = 0; index < this.currentPageIndex && index < pages.length; index++) {
-      const page = pages[index];
-      if (page === undefined) { continue; }
-      if ((page.chapterIndex ?? 0) !== currentChapter) { continue; }
-      let used = 0;
-      for (const line of page.lines) {
-        used += line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter;
-      }
-      if (page.titleOnly && used <= 0) {
-        used = Math.max(1, this.getBodyContentHeight(
-          this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0,
-          this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0));
-      }
-      before += Math.max(1, used);
-    }
-    // scrollOffset 负值=往后读（见 ReaderScrollPolicy.apply 的 crossing NEXT），
-    // 故当前页内已读量是 -scrollOffset（正值），绝对位移随阅读前进递增。
-    return before - this.scrollOffset;
-  }
-
-  /** 把章内绝对位移还原成「当前页索引 + 页内偏移」。 */
-  seekReaderScrollAbsolute(target: number): void {
-    if (!this.chapterBoundaryContinuation) { this.pendingChapterScrollVp = 0; }
-    const pages = this.localReaderPages;
-    if (pages.length === 0) {
-      return;
-    }
-    // 页层批次 4：只在本章页里还原「当前页索引 + 页内偏移」，
-    // 窗口表里的邻章页不参与，落点 `index` 仍是窗口页表下标。
-    const current = pages[this.currentPageIndex];
-    const currentChapter = current?.chapterIndex ?? this.getChapterIndex();
-    const chapterIndexes: number[] = [];
-    for (let index = 0; index < pages.length; index++) {
-      const page = pages[index];
-      if (page === undefined) { continue; }
-      if ((page.chapterIndex ?? 0) === currentChapter) { chapterIndexes.push(index); }
-    }
-    const footerReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
-    const headerReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
-    const bodyHeight = this.getBodyContentHeight(headerReserve, footerReserve);
-    let remaining = Math.max(0, target);
-    for (let order = 0; order < chapterIndexes.length; order++) {
-      const index = chapterIndexes[order] ?? -1;
-      const page = pages[index];
-      if (page === undefined) { continue; }
-      let used = 0;
-      for (const line of page.lines) {
-        used += line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter;
-      }
-      if (page.titleOnly && used <= 0) { used = Math.max(1, bodyHeight); }
-      const extent = Math.max(1, used);
-      if (remaining < extent || order === chapterIndexes.length - 1) {
-        this.currentPageIndex = index;
-        // 与 readerScrollAbsoluteOffset 互逆：页内已读 remaining → scrollOffset 取负。
-        // 批4 曾写成正值，导致朗读高亮跟随时内容往回滚。
-        this.scrollOffset = -Math.min(remaining, Math.max(0, extent - 1));
-        return;
-      }
-      remaining -= extent;
-    }
-  }
-
   /**
    * 页内正文首行的章内字符位置。严格对齐上游 ReaderPageNavigator.pageStart(:267-275)：
    * 取页内「非标题元素」的最小 startPosition。本地标题行 titleLine=true 且 startPosition=0，
@@ -6105,10 +5546,10 @@ export struct ReaderPage {
    * 的前提是页表只有本章、章外没有可画的东西，页表跨章之后这个前提不成立了。
    * 这里只负责记文案与 5 秒兜底清空，`boundaryMessage` 不再参与画面装配。
    */
-  private showChapterBoundaryMessage(delta: number): void {
+  showChapterBoundaryMessage(delta: number): void {
     const target = this.getChapterIndex() + delta;
     if (target < 0 || target >= this.getChapterCount()) { return; }
-    const text = this.usesCanvasScroll() ? '继续滑动以加载下一章…' : Strings.get('data_loading');
+    const text = this.readerPageTurnControllerLogic.usesCanvasScroll() ? '继续滑动以加载下一章…' : Strings.get('data_loading');
     this.boundaryMessage = text;
     this.readerCanvasRenderControllerLogic.paintReaderCanvas();
     // 兜底：换章失败（读盘报错、目标章缺失）时不能把提示页永远留在屏幕上
@@ -6728,7 +6169,7 @@ export struct ReaderPage {
               if (this.canvasSelectionDragging === 0) {
                 // 拖拽期就把页面跟着手指挪（上游 ReaderCanvasSurface.kt:1304-1330）：
                 // 越过 touch-slop 时锁定方向并记下锁定点，之后位移从锁定点算起。
-                this.updateHorizontalPageDrag(event);
+                this.readerPageTurnControllerLogic.updateHorizontalPageDrag(event);
                 return;
               }              const context = this.getUIContext();
               const finger = event.fingerList !== undefined && event.fingerList.length > 0
@@ -6749,15 +6190,15 @@ export struct ReaderPage {
                 this.readerCanvasRenderControllerLogic.paintReaderCanvas();
                 return;
               }
-              this.finishHorizontalPageDrag(event);
+              this.readerPageTurnControllerLogic.finishHorizontalPageDrag(event);
             }),
           // 连续滚动的纵向拖动：delta 符号直接沿用 ArkUI 的 offsetY（手指向下为正），
           // 与上游 ReaderCanvasSurface.kt 拿 moveDelta.y 当 delta 同口径。
           // 拖拽期就会跨页（applyReaderScrollDelta 内部改 currentPageIndex），
           // 所以抬手时不需要再收口。
-          PanGesture({ direction: this.usesCanvasScroll() ? PanDirection.Vertical : PanDirection.None })
+          PanGesture({ direction: this.readerPageTurnControllerLogic.usesCanvasScroll() ? PanDirection.Vertical : PanDirection.None })
             .onActionStart(() => {
-              this.cancelTurnAnimator();
+              this.readerPageTurnControllerLogic.cancelTurnAnimator();
               this.pageTurnAnimating = false;
               this.scrollDragLastY = 0;
               this.scrollDragBoundaryTurned = false;
@@ -6809,7 +6250,7 @@ export struct ReaderPage {
               }
               if (hitBoundary && !this.scrollDragBoundaryTurned) {
                 this.scrollDragBoundaryTurned = true;
-                this.cancelTurnAnimator();
+                this.readerPageTurnControllerLogic.cancelTurnAnimator();
                 this.readerProgressControllerLogic.updateProgress();
                 this.onTurnChapterBoundary(deltaVp < 0 ? 1 : -1);
               }
@@ -6823,7 +6264,7 @@ export struct ReaderPage {
               // :1415 的 if (scrollHitBoundary == null)。撞边界时偏移已经被钳在
               // 页边界上，再起 fling 只会每帧重走钳位分支、把画面反复拽回同一处。
               if (!this.scrollDragHitBoundary) {
-                this.startReaderScrollFling(event.velocityY ?? 0);
+                this.readerPageTurnControllerLogic.startReaderScrollFling(event.velocityY ?? 0);
               }
             }),
           PanGesture({ direction: this.swipeToAddBookmark && this.effectivePageAnim() !== 3 &&
@@ -7057,7 +6498,7 @@ export struct ReaderPage {
                 Stack({ alignContent: Alignment.Center }) {
                   Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
                 }.width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize()).height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
-                  .onClick(() => this.turnReaderChapter(-1))
+                  .onClick(() => this.readerPageTurnControllerLogic.turnReaderChapter(-1))
                   // 上游取 ReadBookMenuBarBottom.kt:177 previous_chapter
                   .accessibilityText(Strings.get('previous_chapter'))
                 if (this.readSliderMode !== '1') {
@@ -7133,7 +6574,7 @@ export struct ReaderPage {
                 Stack({ alignContent: Alignment.Center }) {
                   Image($r('app.media.reader_arrow_forward')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
                 }.width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize()).height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
-                  .onClick(() => this.turnReaderChapter(1))
+                  .onClick(() => this.readerPageTurnControllerLogic.turnReaderChapter(1))
                   // 上游取 ReadBookMenuBarBottom.kt:206 next_chapter
                   .accessibilityText(Strings.get('next_chapter'))
               }.width('100%').height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
@@ -7760,10 +7201,10 @@ export struct ReaderPage {
         // 惯性还在跑、画面跟着动，与上游「按下即停」不一致。
         if (this.turnAnimator !== undefined) {
           const wasScrollMotion = this.scrollMotionActive;
-          this.cancelTurnAnimator();
+          this.readerPageTurnControllerLogic.cancelTurnAnimator();
           this.pageTurnAnimating = false;
           // 上游 `finally { scrollMotionActive = false }`：取消后自动阅读效应重启
-          if (wasScrollMotion) { this.leaveScrollMotion(); }
+          if (wasScrollMotion) { this.readerPageTurnControllerLogic.leaveScrollMotion(); }
         }
       }
     })
