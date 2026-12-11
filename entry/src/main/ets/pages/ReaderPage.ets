@@ -168,6 +168,8 @@ import {
 } from '../reader/ui/ReaderReminderView.ets';
 // 亮度条视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerBrightnessBar, ReaderBrightnessViewDeps } from '../reader/ui/ReaderBrightnessView.ets';
+// 朗读脱离提示条（批12 从本文件抽出的全局 @Builder）。
+import { readAloudDetachedCapsule, ReaderReadAloudViewDeps } from '../reader/ui/ReaderReadAloudView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -2352,6 +2354,16 @@ export struct ReaderPage {
     return deps;
   }
 
+  /** 朗读脱离提示条的外部输入（批12 判据③：视图族搬进 `reader/ui/ReaderReadAloudView.ets`）。 */
+  readAloudViewDeps(): ReaderReadAloudViewDeps {
+    const deps: ReaderReadAloudViewDeps = {
+      backToSpeakingPosition: (): void => { this.backToSpeakingPosition(); },
+      readAloudFromVisiblePosition: (): void => { this.readAloudFromVisiblePosition(); },
+      readingAnchorBarVisible: (): boolean => this.readingAnchorBarVisible()
+    };
+    return deps;
+  }
+
   aboutToAppear(): void {
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
@@ -3385,41 +3397,9 @@ export struct ReaderPage {
     .constraintSize({ maxHeight: `${this.readerMenuRouteMaxHeightVp()}vp` })
   }
 
-  @Builder readAloudDetachedCapsule() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Row({ space: 8 }) {
-        Row() {
-          Image($r('app.media.reader_menu_volume_up')).width(18).height(18).margin({ right: 6 })
-          Text(Strings.get('back_to_speaking_position')).fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
-        }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .padding({ top: 10, bottom: 10 })
-        .backgroundColor('#26FFFFFF')
-        .borderRadius(18)
-        .onClick(() => this.backToSpeakingPosition())
-        Row() {
-          AppGlyph({ name: 'playArrow', glyphSize: 18, tint: '#ECEEF4' }).margin({ right: 6 })
-          Text(Strings.get('read_aloud_from_here')).fontSize(LABEL_MEDIUM).fontColor('#ECEEF4')
-        }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .padding({ top: 10, bottom: 10 })
-        .backgroundColor('#26FFFFFF')
-        .borderRadius(18)
-        .onClick(() => this.readAloudFromVisiblePosition())
-      }
-      .width('88%')
-      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-      .backgroundColor('#D92B2D35')
-      .borderRadius(24)
-      .margin({ bottom: this.readingAnchorBarVisible() ? 152 : 96 })
-      .alignSelf(ItemAlign.Center)
-    }
-    .width('100%')
-    .height('100%')
-    .hitTestBehavior(HitTestMode.Transparent)
-  }
+  
+
+
 
   /** 锚点悬浮条是否在屏（两条共存时朗读脱离条上移，避免叠在一起）。 */
   private readingAnchorBarVisible(): boolean {
@@ -5519,7 +5499,7 @@ export struct ReaderPage {
       // 朗读脱离提示悬浮条（上游 ReadBookFloatingActionBar.kt:50-53 readAloudDetached）。
       if (this.readAloudActive && !this.readAloudFollow && this.readAloudDetachReminderEnabled &&
         !this.controlsVisible && !this.imagePreviewVisible && !this.overflowVisible) {
-        this.readAloudDetachedCapsule()
+        readAloudDetachedCapsule(this.readAloudViewDeps())
       }
       if (this.autoPageSettingsVisible) {
         // 面板视图搬进 ReaderAutoPageSettingsSheet；计时器与落库仍留在页面。
