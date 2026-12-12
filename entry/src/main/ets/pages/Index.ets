@@ -17202,7 +17202,10 @@ private canWriteInto(dir: string): boolean {
         KnowledgeDetailPage({
           bookUrl: this.knowledgeBookUrl,
           entryId: this.knowledgeEntryId,
-          onBack: () => { this.route = AppRoute.BOOK_KNOWLEDGE_LIST; }
+          onBack: () => { this.route = AppRoute.BOOK_KNOWLEDGE_LIST; },
+          onToast: (message: string) => {
+            this.getUIContext().getPromptAction().showToast({ message: message });
+          }
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.BOOK_EVENT_LIST) {

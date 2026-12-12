@@ -7,35 +7,46 @@
  * 类型选择器（下拉八项）→ 标题 → 关键词标签 → 内容（多行）→ 起始章节 / 结束章节（并排）。
  *
  * 与上游一致：`priority` 字段在 UI 里**没有控件**（契约保留，界面不画）；
- * `save()` 标题为空报「标题不能为空」，章节号用 `toIntOrNull()`，空串即 null；
- * `load()` 用 `searchKnowledgeEntries(bookUrl, "", null, null, 200)` 再按 id 找（上游就是这么写的）。
+ * `keywordInput` 由 `KnowledgeFlowTagEditor` 自己维护输入态，本页只在提交时发 `AddKeyword`。
+ *
+ * 本页是纯 UI：业务状态与保存/删除逻辑全在 `BookKnowledgeDetailViewModel`，
+ * 页面只持容器引用、把用户动作折成 `KnowledgeDetailIntent`、把 effect 交给宿主。
  */
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../../components/TopBar';
 import { AppGlyph } from '../../components/AppGlyph';
 import { AppAlertDialog } from '../../components/AppAlertDialog';
 import { UiMenuPanel, UiMenuItem } from '../../components/UiMenu';
-import { SPACE_12, SPACE_16, SPACE_24, SPACE_4, SPACE_8 } from '../../components/UiTokens';
-import { BODY_MEDIUM, LABEL_MEDIUM, TITLE_MEDIUM } from '../../components/typography/TypographyTokens';
+import { SPACE_12, SPACE_16, SPACE_24, SPACE_8 } from '../../components/UiTokens';
+import { BODY_MEDIUM, TITLE_MEDIUM } from '../../components/typography/TypographyTokens';
 import {
-  KNOWLEDGE_CARD_RADIUS, KnowledgeEditFieldCard, KnowledgeFlowTagEditor
+  KNOWLEDGE_CARD_PADDING, KNOWLEDGE_CARD_RADIUS, KnowledgeEditFieldCard, KnowledgeFlowTagEditor
 } from '../../components/knowledge/KnowledgeShared';
 import {
-  KnowledgeDetailUiState, emptyKnowledgeDetailUiState, jsonArrayToList, listToJsonArray
-} from '../../data/model/KnowledgeContract';
-import {
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BK_TYPE_FACTION, BK_TYPE_LOCATION, BK_TYPE_OBJECT,
-  BK_TYPE_TERMINOLOGY, BK_TYPE_THEME, BK_TYPE_TIMELINE, BK_TYPE_WORLD_RULE, BK_TYPE_STYLE,
-  BookKnowledgeRepository, BookKnowledgeEntry
+  BK_TYPE_FACTION, BK_TYPE_LOCATION, BK_TYPE_OBJECT, BK_TYPE_STYLE, BK_TYPE_TERMINOLOGY,
+  BK_TYPE_THEME, BK_TYPE_TIMELINE, BK_TYPE_WORLD_RULE
 } from '../../data/repository/BookKnowledgeRepository';
+import {
+  KnowledgeDetailEffect, KnowledgeDetailIntent, KnowledgeDetailUiState,
+  emptyKnowledgeDetailUiState, knowledgeDetailIntentAddKeyword, knowledgeDetailIntentDelete,
+  knowledgeDetailIntentRemoveKeyword, knowledgeDetailIntentSave, knowledgeDetailIntentSetContent,
+  knowledgeDetailIntentSetScopeEnd, knowledgeDetailIntentSetScopeStart, knowledgeDetailIntentSetTitle,
+  knowledgeDetailIntentSetType
+} from '../../domain/contract/BookKnowledgeListContract';
+import { BookKnowledgeDetailViewModel } from '../../viewmodel/BookKnowledgeDetailViewModel';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 
-/** 类型下拉的取值与文案，顺序照上游 `KNOWLEDGE_TYPE_LABELS`（8 项）。 */
+/** 类型下拉的取值，顺序照上游 `KNOWLEDGE_TYPE_LABELS`（`BookKnowledgeDetailScreen.kt:48-57`）。 */
 const TYPE_VALUES: string[] = [
   BK_TYPE_WORLD_RULE, BK_TYPE_LOCATION, BK_TYPE_FACTION, BK_TYPE_OBJECT,
   BK_TYPE_TERMINOLOGY, BK_TYPE_TIMELINE, BK_TYPE_STYLE, BK_TYPE_THEME
 ];
-const TYPE_LABELS: string[] = ['世界规则', '地点', '势力', '物品', '术语', '时间线', '风格', '主题'];
+/** 上游八项对应 `R.string.knowledge_type_*`。 */
+const TYPE_LABEL_KEYS: string[] = [
+  'knowledge_type_world_rule', 'knowledge_type_location', 'knowledge_type_faction',
+  'knowledge_type_object', 'knowledge_type_terminology', 'knowledge_type_timeline',
+  'knowledge_type_style', 'knowledge_type_theme'
+];
 /** 类型下拉面板宽度（本地 `UiMenuPanel` 默认 260）。 */
 const TYPE_MENU_WIDTH: number = 260;
 
@@ -55,176 +66,65 @@ export struct KnowledgeDetailPage {
   /** 知识条目 id；空串表示新建。 */
   @Prop entryId: string = '';
   onBack: () => void = () => {};
+  /** Toast（上游 `context.toastOnUi(effect.message)`）。 */
+  onToast: (message: string) => void = (_message: string) => {};
 
-  @State private uiState: KnowledgeDetailUiState = emptyKnowledgeDetailUiState('', '');
+  @State private uiState: KnowledgeDetailUiState = emptyKnowledgeDetailUiState();
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
   @State private showDeleteDialog: boolean = false;
   @State private typeMenuVisible: boolean = false;
 
   private scroller: Scroller = new Scroller();
+  private model: BookKnowledgeDetailViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    const state: KnowledgeDetailUiState = emptyKnowledgeDetailUiState(this.bookUrl, this.entryId);
-    state.isLoading = this.entryId.length > 0;
-    this.uiState = state;
-    if (this.entryId.length > 0) { this.load(); }
+    const context = this.ctx();
+    if (context === undefined) { return; }
+    const model = new BookKnowledgeDetailViewModel();
+    model.bindStateSink((state: KnowledgeDetailUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: KnowledgeDetailEffect): void => {
+      if (effect.kind === 'NavigateBack') {
+        this.onBack();
+        return;
+      }
+      if (effect.message.length > 0) {
+        this.onToast(effect.message);
+      }
+    });
+    // 上游 `NavigateBack` 是 effect，页面收到就返回；容器也留了 finish 通道，
+    // 这里挂同一动作，保证两条路都落到 onBack（幂等，重复调用无副作用）。
+    model.bindFinishAction(() => this.onBack());
+    this.model = model;
+    const id: string | undefined = this.entryId.length > 0 ? this.entryId : undefined;
+    model.initialize(context, this.bookUrl, id, appContainer().bookKnowledge);
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
+    }
   }
 
   private ctx(): Context | undefined {
     return this.getUIContext().getHostContext() ?? undefined;
   }
 
-  private toast(message: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: message });
-  }
-
-  private copyState(): KnowledgeDetailUiState {
-    const source: KnowledgeDetailUiState = this.uiState;
-    const next: KnowledgeDetailUiState = emptyKnowledgeDetailUiState(source.bookUrl, source.entryId);
-    next.isLoading = source.isLoading;
-    next.isSaving = source.isSaving;
-    next.type = source.type;
-    next.title = source.title;
-    next.content = source.content;
-    next.keywords = source.keywords.slice();
-    next.keywordInput = source.keywordInput;
-    next.scopeStartChapter = source.scopeStartChapter;
-    next.scopeEndChapter = source.scopeEndChapter;
-    next.priority = source.priority;
-    return next;
-  }
-
-  /** 上游 `load()`：`searchKnowledgeEntries(bookUrl, "", null, null, 200)` 再按 id 找。 */
-  private load(): void {
-    const context = this.ctx();
-    if (context === undefined || this.bookUrl.length === 0) { return; }
-    appContainer().bookKnowledge.searchKnowledgeEntries(context, this.bookUrl, '', undefined, undefined, 200)
-      .then((entries: BookKnowledgeEntry[]) => {
-        const found: BookKnowledgeEntry | undefined =
-          entries.find((entry: BookKnowledgeEntry): boolean => entry.id === this.entryId);
-        if (found === undefined) {
-          this.toast(Strings.get('knowledge_not_found'));
-          const missing: KnowledgeDetailUiState = this.copyState();
-          missing.isLoading = false;
-          this.uiState = missing;
-          return;
-        }
-        const next: KnowledgeDetailUiState = emptyKnowledgeDetailUiState(this.bookUrl, found.id);
-        next.type = found.type;
-        next.title = found.title;
-        next.content = found.content;
-        next.keywords = jsonArrayToList(found.keywordsJson);
-        next.scopeStartChapter = found.scopeStartChapter === undefined
-          ? '' : `${found.scopeStartChapter}`;
-        next.scopeEndChapter = found.scopeEndChapter === undefined ? '' : `${found.scopeEndChapter}`;
-        next.priority = found.priority;
-        this.uiState = next;
-      })
-      .catch(() => {
-        const failed: KnowledgeDetailUiState = this.copyState();
-        failed.isLoading = false;
-        this.uiState = failed;
-        this.toast('加载失败');
-      });
-  }
-
-  private setField(field: string, value: string): void {
-    const next: KnowledgeDetailUiState = this.copyState();
-    if (field === 'title') { next.title = value; }
-    else if (field === 'content') { next.content = value; }
-    else if (field === 'scopeStart') { next.scopeStartChapter = value; }
-    else if (field === 'scopeEnd') { next.scopeEndChapter = value; }
-    this.uiState = next;
-  }
-
-  private addKeyword(tag: string): void {
-    const trimmed: string = tag.trim();
-    if (trimmed.length === 0) { return; }
-    const next: KnowledgeDetailUiState = this.copyState();
-    if (!next.keywords.includes(trimmed)) { next.keywords.push(trimmed); }
-    next.keywordInput = '';
-    this.uiState = next;
-  }
-
-  private removeKeyword(index: number): void {
-    const next: KnowledgeDetailUiState = this.copyState();
-    if (index >= 0 && index < next.keywords.length) { next.keywords.splice(index, 1); }
-    this.uiState = next;
-  }
-
-  /** 上游 `save()`：标题空报错；章节号 `toIntOrNull()`；成功回填 entryId。 */
-  private save(): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const state: KnowledgeDetailUiState = this.uiState;
-    const title: string = state.title.trim();
-    if (title.length === 0) {
-      this.toast(Strings.get('knowledge_title_empty'));
-      return;
+  private dispatch(intent: KnowledgeDetailIntent): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.onIntent(intent);
     }
-    const now: number = Date.now();
-    const entry: BookKnowledgeEntry = {
-      id: state.entryId.length > 0 ? state.entryId : KnowledgeDetailPage.newId(),
-      bookUrl: this.bookUrl,
-      type: state.type,
-      title: title,
-      keywordsJson: listToJsonArray(state.keywords),
-      content: state.content,
-      scopeStartChapter: KnowledgeDetailPage.parseIntOrUndefined(state.scopeStartChapter),
-      scopeEndChapter: KnowledgeDetailPage.parseIntOrUndefined(state.scopeEndChapter),
-      priority: state.priority,
-      source: BK_SOURCE_USER,
-      confidence: 1,
-      evidenceJson: '[]',
-      schemaVersion: 1,
-      createdAt: now,
-      updatedAt: now
-    };
-    const saving: KnowledgeDetailUiState = this.copyState();
-    saving.isSaving = true;
-    this.uiState = saving;
-    appContainer().bookKnowledge.upsertKnowledgeEntry(context, entry)
-      .then(() => {
-        const done: KnowledgeDetailUiState = this.copyState();
-        done.isSaving = false;
-        done.entryId = entry.id;
-        this.uiState = done;
-        this.toast('已保存');
-      })
-      .catch(() => {
-        const failed: KnowledgeDetailUiState = this.copyState();
-        failed.isSaving = false;
-        this.uiState = failed;
-        this.toast('保存失败');
-      });
-  }
-
-  private deleteEntry(): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const entryId: string = this.uiState.entryId;
-    if (entryId.length === 0) { return; }
-    appContainer().bookKnowledge.deleteKnowledgeEntry(context, entryId)
-      .then(() => { this.onBack(); })
-      .catch(() => { this.toast(Strings.get('delete_failed')); });
-  }
-
-  /** 上游 `toIntOrNull()`：解析失败即 null（本地用 undefined 表达）。 */
-  private static parseIntOrUndefined(raw: string): number | undefined {
-    const trimmed: string = raw.trim();
-    if (trimmed.length === 0) { return undefined; }
-    const value: number = Number.parseInt(trimmed, 10);
-    return Number.isNaN(value) ? undefined : value;
-  }
-
-  private static newId(): string {
-    return `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
   }
 
   private typeLabel(): string {
     const index: number = TYPE_VALUES.indexOf(this.uiState.type);
-    return index >= 0 ? TYPE_LABELS[index] : '—';
+    if (index < 0) { return '—'; }
+    return Strings.get(TYPE_LABEL_KEYS[index]);
   }
 
   private updateHeader(): void {
@@ -245,19 +145,19 @@ export struct KnowledgeDetailPage {
   @Builder
   topActions() {
     Row() {
-      if (this.uiState.entryId.length > 0) {
+      if (this.uiState.entryId !== undefined && this.uiState.entryId.length > 0) {
         TopBarButton({
           icon: 'delete',
           showDivider: false,
-          accessibilityLabel: '删除',
+          accessibilityLabel: Strings.get('delete'),
           onSelect: () => { this.showDeleteDialog = true; }
         })
       }
       TopBarButton({
         icon: 'profileSave',
         showDivider: false,
-        accessibilityLabel: '保存',
-        onSelect: () => this.save()
+        accessibilityLabel: Strings.get('save'),
+        onSelect: () => this.dispatch(knowledgeDetailIntentSave())
       })
     }
   }
@@ -266,7 +166,7 @@ export struct KnowledgeDetailPage {
   @Builder
   typeSelector() {
     Column({ space: SPACE_8 }) {
-      Text('类型').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+      Text(Strings.get('knowledge_type')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Start)
       Row() {
         Text(this.typeLabel()).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
@@ -274,7 +174,7 @@ export struct KnowledgeDetailPage {
         AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
       }
       .width('100%')
-      .padding(KNOWLEDGE_CARD_RADIUS)
+      .padding(KNOWLEDGE_CARD_PADDING)
       .borderRadius(KNOWLEDGE_CARD_RADIUS)
       .backgroundColor(this.themeColorSurfaceContainerLow)
       .alignItems(VerticalAlign.Center)
@@ -298,23 +198,22 @@ export struct KnowledgeDetailPage {
   @Builder
   typeMenu() {
     UiMenuPanel({
-      items: KnowledgeDetailPage.typeMenuItems(this.uiState.type),
+      items: this.typeMenuItems(),
       panelWidth: TYPE_MENU_WIDTH,
       onSelect: (key: string) => {
-        const next: KnowledgeDetailUiState = this.copyState();
-        next.type = key;
-        this.uiState = next;
+        this.dispatch(knowledgeDetailIntentSetType(key));
         this.typeMenuVisible = false;
       }
     })
   }
 
-  private static typeMenuItems(selected: string): UiMenuItem[] {
+  private typeMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
+    const selected: string = this.uiState.type;
     for (let index = 0; index < TYPE_VALUES.length; index++) {
       items.push({
         key: TYPE_VALUES[index],
-        title: TYPE_LABELS[index],
+        title: Strings.get(TYPE_LABEL_KEYS[index]),
         selected: TYPE_VALUES[index] === selected
       });
     }
@@ -343,25 +242,25 @@ export struct KnowledgeDetailPage {
               this.typeSelector()
 
               KnowledgeEditFieldCard({
-                label: '标题',
+                label: Strings.get('knowledge_title'),
                 value: this.uiState.title,
                 multiline: false,
-                onValueChange: (value: string) => this.setField('title', value)
+                onValueChange: (value: string) => this.dispatch(knowledgeDetailIntentSetTitle(value))
               })
 
               KnowledgeFlowTagEditor({
                 title: Strings.get('knowledge_keywords'),
                 tags: this.uiState.keywords,
                 showCloseIcon: false,
-                onAddTag: (tag: string) => this.addKeyword(tag),
-                onRemoveTag: (index: number) => this.removeKeyword(index)
+                onAddTag: (tag: string) => this.dispatch(knowledgeDetailIntentAddKeyword(tag)),
+                onRemoveTag: (index: number) => this.dispatch(knowledgeDetailIntentRemoveKeyword(index))
               })
 
               KnowledgeEditFieldCard({
-                label: '内容',
+                label: Strings.get('knowledge_content'),
                 value: this.uiState.content,
                 multiline: true,
-                onValueChange: (value: string) => this.setField('content', value)
+                onValueChange: (value: string) => this.dispatch(knowledgeDetailIntentSetContent(value))
               })
 
               Row({ space: SPACE_12 }) {
@@ -370,7 +269,8 @@ export struct KnowledgeDetailPage {
                     label: Strings.get('knowledge_scope_start'),
                     value: this.uiState.scopeStartChapter,
                     multiline: false,
-                    onValueChange: (value: string) => this.setField('scopeStart', value)
+                    onValueChange: (value: string) =>
+                      this.dispatch(knowledgeDetailIntentSetScopeStart(value))
                   })
                 }.layoutWeight(1)
                 Column() {
@@ -378,7 +278,8 @@ export struct KnowledgeDetailPage {
                     label: Strings.get('knowledge_scope_end'),
                     value: this.uiState.scopeEndChapter,
                     multiline: false,
-                    onValueChange: (value: string) => this.setField('scopeEnd', value)
+                    onValueChange: (value: string) =>
+                      this.dispatch(knowledgeDetailIntentSetScopeEnd(value))
                   })
                 }.layoutWeight(1)
               }
@@ -402,13 +303,13 @@ export struct KnowledgeDetailPage {
       if (this.showDeleteDialog) {
         Column() {
           AppAlertDialog({
-            title: '删除',
+            title: Strings.get('delete'),
             text: Strings.get('sure_delete'),
-            confirmText: '删除',
-            dismissText: '取消',
+            confirmText: Strings.get('delete'),
+            dismissText: Strings.get('cancel'),
             onConfirm: () => {
               this.showDeleteDialog = false;
-              this.deleteEntry();
+              this.dispatch(knowledgeDetailIntentDelete());
             },
             onDismiss: () => { this.showDeleteDialog = false; }
           })
