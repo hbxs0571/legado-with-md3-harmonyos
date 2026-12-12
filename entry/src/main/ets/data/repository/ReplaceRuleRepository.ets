@@ -46,15 +46,15 @@ export class ReplaceRuleRepository {
    * `catch (_: CancellationException) {}`——被取消时**不**当成规则出错，静默跳过。
    * 本地留住句柄，供 `cancelActive()` 与调用方判断用。
    */
-  private static activeHandle: TaskHandle<ReplaceRuleWorkerResult> | undefined = undefined;
+  private activeHandle: TaskHandle<ReplaceRuleWorkerResult> | undefined = undefined;
 
   /** 取消正在跑的替换净化。没有任务时是空操作（对齐上游 `job?.cancel()`）。 */
-  static cancelActive(): void {
-    const running = ReplaceRuleRepository.activeHandle;
+  cancelActive(): void {
+    const running = this.activeHandle;
     if (running === undefined) {
       return;
     }
-    ReplaceRuleRepository.activeHandle = undefined;
+    this.activeHandle = undefined;
     running.cancel();
   }
 
@@ -899,7 +899,7 @@ export class ReplaceRuleRepository {
     let outcome: ReplaceRuleWorkerResult;
     const task = new taskpool.Task(applyReplaceRulesInWorker, content, payload);
     const handle = TaskHandle.start<ReplaceRuleWorkerResult>(task);
-    ReplaceRuleRepository.activeHandle = handle;
+    this.activeHandle = handle;
     try {
       outcome = await handle.await();
     } catch (error) {
@@ -912,8 +912,8 @@ export class ReplaceRuleRepository {
       console.error(`[ReplaceRuleRepository] 替换净化 worker 执行失败: ${error}`);
       return this.applyContentWithResult(book, chapterTitle, content);
     } finally {
-      if (ReplaceRuleRepository.activeHandle === handle) {
-        ReplaceRuleRepository.activeHandle = undefined;
+      if (this.activeHandle === handle) {
+        this.activeHandle = undefined;
       }
     }    if (outcome.timedOutRuleIds.length > 0) {
       // 超时的规则自动停用并落库，对齐上游 ContentProcessor.kt:206-210。

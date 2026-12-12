@@ -1,7 +1,7 @@
 import { bundleManager } from '@kit.AbilityKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
 import { SourceHttp } from '../../bookSource/SourceHttp';
 import { AppLog } from '../../lib/AppLog';
+import { platformSupportedAbis } from '../../platform/DeviceInfo';
 
 /**
  * 应用更新检查。对齐上游三份文件：
@@ -341,12 +341,9 @@ export class AppUpdateRepository {
     }
   }
 
-  /** 设备支持的 ABI 列表（上游 `Build.SUPPORTED_ABIS`）。 */
+  /** 设备支持的 ABI 列表（上游 `Build.SUPPORTED_ABIS`）；平台读取收在 `platform/DeviceInfo.ets`。 */
   static supportedAbis(): string[] {
-    const raw = deviceInfo.abiList;
-    if (raw === undefined || raw.length === 0) { return []; }
-    return raw.split(',').map((item: string): string => item.trim())
-      .filter((item: string): boolean => item.length > 0);
+    return platformSupportedAbis();
   }
 
   /**

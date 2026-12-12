@@ -191,7 +191,7 @@ import {
   aboutIntentDismissSheet, aboutIntentOpenUrl, aboutIntentReadCrashFile, aboutIntentSaveLog,
   aboutIntentShowCrashLogs, aboutIntentShowMdFile, aboutIntentStartDownload, emptyAboutUiState
 } from '../domain/contract/AboutContract';
-import { AppUpdateRepository } from '../data/repository/AppUpdateRepository';
+import { platformSupportedAbis } from '../platform/DeviceInfo';
 import { Strings } from '../lib/Strings';
 import { EffectScope } from '../lib/Effect';
 
@@ -10949,7 +10949,7 @@ export struct AboutAppPage {
 
   /** 上游 `Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"`。 */
   private primaryAbi(): string {
-    const abis = AppUpdateRepository.supportedAbis();
+    const abis = platformSupportedAbis();
     return abis.length > 0 ? abis[0] : 'unknown';
   }
 

@@ -8,7 +8,6 @@ import { ReaderHighlightRuleEngine } from '../data/model/ReaderHighlightRuleEngi
 import { ReaderHighlightRuleRepository } from '../data/repository/ReaderHighlightRuleRepository';
 import { ReaderHaptics } from '../data/model/ReaderHaptics';
 import { ReplaceRule } from '../model/ReplaceRule';
-import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
 import { BookRepository } from '../data/repository/BookRepository';
 import { CacheSettingsRepository } from '../data/repository/CacheSettingsRepository';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
@@ -2753,7 +2752,7 @@ export struct ReaderPage {
     // 上游替换净化跑在 `BaseViewModel.execute {}`（`Dispatchers.IO`）里，随 `viewModelScope`
     // 自动取消，`ContentProcessor.kt:209` 专门 `catch (_: CancellationException) {}` 静默吞掉；
     // 本地 taskpool 任务不挂在 scope 上，必须显式取消，否则换书/退出后 worker 仍在扫上一本的正文。
-    ReplaceRuleRepository.cancelActive();
+    appContainer().replaceRule.cancelActive();
     // F-66：退出阅读页解绑放大镜，否则组件下树后仍持有绑定。
     this.readerCanvasSelectionControllerLogic.hideSelectionMagnifier();
     this.selectionMagnifier = null;
