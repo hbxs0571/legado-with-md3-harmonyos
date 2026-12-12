@@ -98,7 +98,12 @@ export interface EventDetailUiState {
   importance: number;
 }
 
-/** 上游 `EventDetailUiState()` 的默认值。 */
+/**
+ * 上游 `EventDetailUiState()` 的默认值。
+ *
+ * `importance` 上游是 `Int = 0`（`BookEventListContract.kt:44`）。此处原先写成 3，
+ * 与上游不符——上游事件星级 0 表示未评级，3 是 UI 里自行拍的中间值，已按上游改回 0。
+ */
 export function emptyEventDetailUiState(): EventDetailUiState {
   return {
     bookUrl: '',
@@ -109,7 +114,7 @@ export function emptyEventDetailUiState(): EventDetailUiState {
     chapterTitle: '',
     eventTimeText: '',
     content: '',
-    importance: 3
+    importance: 0
   };
 }
 

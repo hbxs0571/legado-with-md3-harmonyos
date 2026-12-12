@@ -6,20 +6,20 @@
  * 内容 `Column(padding h16/v12, spacedBy 12)`：角色名 → 章节标题 → 事件时间 → 事件内容（多行）。
  * `importance` 字段在 UI 里没有控件（契约保留，界面不画）。
  *
- * 与上游一致的关键逻辑（`save()`）：
- * 1. `content` 为空报「事件内容不能为空」；
- * 2. `characterName` 非空时先按名字查人物，查不到就**新建一条人物档案**再 upsert；
- * 3. `characterId` 取查到/新建的那条的 id（空串表示没有关联人物）。
+ * 本页是纯 UI：业务状态与保存逻辑全在 `BookEventDetailViewModel`，
+ * 页面只持容器引用、把用户动作折成 `EventDetailIntent`、把 effect 交给宿主 toast。
+ * 与同目录 `EventListPage` 的形态一致（容器在 `aboutToAppear` 建、`aboutToDisappear` 释放）。
  */
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../../components/TopBar';
 import { SPACE_12, SPACE_16, SPACE_24 } from '../../components/UiTokens';
 import { KnowledgeEditFieldCard } from '../../components/knowledge/KnowledgeShared';
 import {
-  EventDetailUiState, emptyEventDetailUiState
-} from '../../data/model/KnowledgeContract';
-import {
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile
-} from '../../data/repository/BookKnowledgeRepository';
+  EventDetailEffect, EventDetailIntent, EventDetailUiState,
+  emptyEventDetailUiState, eventDetailIntentSave,
+  eventDetailIntentSetChapterTitle, eventDetailIntentSetCharacterName,
+  eventDetailIntentSetContent, eventDetailIntentSetEventTimeText
+} from '../../domain/contract/BookEventListContract';
+import { BookEventDetailViewModel } from '../../viewmodel/BookEventDetailViewModel';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 
@@ -34,175 +34,51 @@ export struct EventDetailPage {
   /** 事件 id；空串表示新建。 */
   @Prop eventId: string = '';
   onBack: () => void = () => {};
+  /** Toast（上游 `context.toastOnUi(effect.message)`）。 */
+  onToast: (message: string) => void = (_message: string) => {};
 
-  @State private uiState: EventDetailUiState = emptyEventDetailUiState('', '');
+  @State private uiState: EventDetailUiState = emptyEventDetailUiState();
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
 
   private scroller: Scroller = new Scroller();
+  private model: BookEventDetailViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    const state: EventDetailUiState = emptyEventDetailUiState(this.bookUrl, this.eventId);
-    state.isLoading = this.eventId.length > 0;
-    this.uiState = state;
-    if (this.eventId.length > 0) { this.load(); }
+    const context = this.ctx();
+    if (context === undefined) { return; }
+    const model = new BookEventDetailViewModel();
+    model.bindStateSink((state: EventDetailUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: EventDetailEffect): void => {
+      if (effect.message.length > 0) {
+        this.onToast(effect.message);
+      }
+    });
+    this.model = model;
+    // 上游 `MainIntent` 传 `eventId: String?`，空串即新建。
+    const id: string | undefined = this.eventId.length > 0 ? this.eventId : undefined;
+    model.initialize(context, this.bookUrl, id, appContainer().bookKnowledge);
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
+    }
   }
 
   private ctx(): Context | undefined {
     return this.getUIContext().getHostContext() ?? undefined;
   }
 
-  private toast(message: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: message });
-  }
-
-  private copyState(): EventDetailUiState {
-    const source: EventDetailUiState = this.uiState;
-    const next: EventDetailUiState = emptyEventDetailUiState(source.bookUrl, source.eventId);
-    next.isLoading = source.isLoading;
-    next.isSaving = source.isSaving;
-    next.characterName = source.characterName;
-    next.chapterTitle = source.chapterTitle;
-    next.eventTimeText = source.eventTimeText;
-    next.content = source.content;
-    next.importance = source.importance;
-    return next;
-  }
-
-  /** 上游 `load()`：`getCharacterEvents(bookUrl, null, null, 200)` 找 id + 反查人物名。 */
-  private load(): void {
-    const context = this.ctx();
-    if (context === undefined || this.bookUrl.length === 0) { return; }
-    appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, undefined, undefined, 200)
-      .then((events: BookCharacterEvent[]) => {
-        const found: BookCharacterEvent | undefined =
-          events.find((event: BookCharacterEvent): boolean => event.id === this.eventId);
-        if (found === undefined) {
-          this.toast(Strings.get('event_not_found'));
-          const missing: EventDetailUiState = this.copyState();
-          missing.isLoading = false;
-          this.uiState = missing;
-          return;
-        }
-        return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 200)
-          .then((profiles: BookCharacterProfile[]) => {
-            const owner: BookCharacterProfile | undefined =
-              profiles.find((profile: BookCharacterProfile): boolean => profile.id === found.characterId);
-            const next: EventDetailUiState = emptyEventDetailUiState(this.bookUrl, found.id);
-            next.characterName = owner !== undefined ? owner.name : '';
-            next.chapterTitle = found.chapterTitle;
-            next.eventTimeText = found.eventTimeText;
-            next.content = found.content;
-            next.importance = found.importance;
-            this.uiState = next;
-          });
-      })
-      .catch(() => {
-        const failed: EventDetailUiState = this.copyState();
-        failed.isLoading = false;
-        this.uiState = failed;
-        this.toast('加载失败');
-      });
-  }
-
-  private setField(field: string, value: string): void {
-    const next: EventDetailUiState = this.copyState();
-    if (field === 'characterName') { next.characterName = value; }
-    else if (field === 'chapterTitle') { next.chapterTitle = value; }
-    else if (field === 'eventTimeText') { next.eventTimeText = value; }
-    else if (field === 'content') { next.content = value; }
-    this.uiState = next;
-  }
-
-  /** 上游 `save()`：content 空报错；characterName 非空时按名字找/建人物再关联。 */
-  private save(): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const state: EventDetailUiState = this.uiState;
-    const content: string = state.content.trim();
-    if (content.length === 0) {
-      this.toast(Strings.get('event_content_empty'));
-      return;
+  private dispatch(intent: EventDetailIntent): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.onIntent(intent);
     }
-    const saving: EventDetailUiState = this.copyState();
-    saving.isSaving = true;
-    this.uiState = saving;
-    const characterName: string = state.characterName.trim();
-    const resolveOwner: Promise<string> = characterName.length === 0
-      ? Promise.resolve('')
-      : this.findOrCreateProfileId(characterName);
-    resolveOwner
-      .then((characterId: string) => {
-        const now: number = Date.now();
-        const event: BookCharacterEvent = {
-          id: state.eventId.length > 0 ? state.eventId : EventDetailPage.newId(),
-          bookUrl: this.bookUrl,
-          characterId: characterId,
-          chapterIndex: undefined,
-          chapterTitle: state.chapterTitle.trim(),
-          eventTimeText: state.eventTimeText.trim(),
-          content: content,
-          importance: state.importance,
-          sourceTextHash: undefined,
-          evidenceJson: '[]',
-          source: BK_SOURCE_USER,
-          confidence: 1,
-          schemaVersion: 1,
-          createdAt: now,
-          updatedAt: now
-        };
-        return appContainer().bookKnowledge.upsertCharacterEvent(context, event)
-          .then(() => event.id);
-      })
-      .then((eventId: string) => {
-        const done: EventDetailUiState = this.copyState();
-        done.isSaving = false;
-        done.eventId = eventId;
-        this.uiState = done;
-        this.toast('已保存');
-      })
-      .catch(() => {
-        const failed: EventDetailUiState = this.copyState();
-        failed.isSaving = false;
-        this.uiState = failed;
-        this.toast('保存失败');
-      });
-  }
-
-  /** 上游 `save()` 里那段「查不到就新建人物」：返回 characterId。 */
-  private findOrCreateProfileId(name: string): Promise<string> {
-    const context = this.ctx();
-    if (context === undefined) { return Promise.resolve(''); }
-    return appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, name)
-      .then((existing: BookCharacterProfile | undefined) => {
-        if (existing !== undefined) { return existing.id; }
-        const now: number = Date.now();
-        const created: BookCharacterProfile = {
-          id: EventDetailPage.newId(),
-          bookUrl: this.bookUrl,
-          name: name,
-          aliasesJson: '[]',
-          avatarUri: undefined,
-          tagsJson: '[]',
-          role: '',
-          voiceGender: 'unknown',
-          voiceAgeBand: 'unknown',
-          personality: '',
-          summary: '',
-          status: BK_STATUS_ACTIVE,
-          source: BK_SOURCE_USER,
-          confidence: 1,
-          schemaVersion: 1,
-          createdAt: now,
-          updatedAt: now
-        };
-        return appContainer().bookKnowledge.upsertCharacterProfile(context, created)
-          .then(() => created.id);
-      });
-  }
-
-  private static newId(): string {
-    return `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
   }
 
   private updateHeader(): void {
@@ -225,8 +101,8 @@ export struct EventDetailPage {
     TopBarButton({
       icon: 'profileSave',
       showDivider: false,
-      accessibilityLabel: '保存',
-      onSelect: () => this.save()
+      accessibilityLabel: Strings.get('save'),
+      onSelect: () => this.dispatch(eventDetailIntentSave())
     })
   }
 
@@ -249,28 +125,28 @@ export struct EventDetailPage {
         Scroll(this.scroller) {
           Column({ space: SPACE_12 }) {
             KnowledgeEditFieldCard({
-              label: '角色名',
+              label: Strings.get('event_character_name'),
               value: this.uiState.characterName,
               multiline: false,
-              onValueChange: (value: string) => this.setField('characterName', value)
+              onValueChange: (value: string) => this.dispatch(eventDetailIntentSetCharacterName(value))
             })
             KnowledgeEditFieldCard({
-              label: '章节标题',
+              label: Strings.get('event_chapter_title'),
               value: this.uiState.chapterTitle,
               multiline: false,
-              onValueChange: (value: string) => this.setField('chapterTitle', value)
+              onValueChange: (value: string) => this.dispatch(eventDetailIntentSetChapterTitle(value))
             })
             KnowledgeEditFieldCard({
               label: Strings.get('event_time_text'),
               value: this.uiState.eventTimeText,
               multiline: false,
-              onValueChange: (value: string) => this.setField('eventTimeText', value)
+              onValueChange: (value: string) => this.dispatch(eventDetailIntentSetEventTimeText(value))
             })
             KnowledgeEditFieldCard({
               label: Strings.get('event_content'),
               value: this.uiState.content,
               multiline: true,
-              onValueChange: (value: string) => this.setField('content', value)
+              onValueChange: (value: string) => this.dispatch(eventDetailIntentSetContent(value))
             })
           }
           .width('100%')

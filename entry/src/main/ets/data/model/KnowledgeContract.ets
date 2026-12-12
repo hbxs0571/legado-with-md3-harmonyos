@@ -261,45 +261,11 @@ export function eventListIntent(kind: EventListIntentKind): EventListIntent {
   return { kind: kind, eventId: '' };
 }
 
-/** 上游 `EventDetailUiState`（:36-46，9 字段）。 */
-export interface EventDetailUiState {
-  bookUrl: string;
-  /** 空串表示新建（上游 `eventId: String? = null`）。 */
-  eventId: string;
-  isLoading: boolean;
-  isSaving: boolean;
-  characterName: string;
-  chapterTitle: string;
-  eventTimeText: string;
-  content: string;
-  importance: number;
-}
-
-export function emptyEventDetailUiState(bookUrl: string, eventId: string): EventDetailUiState {
-  return {
-    bookUrl: bookUrl, eventId: eventId, isLoading: true, isSaving: false,
-    characterName: '', chapterTitle: '', eventTimeText: '', content: '', importance: 0
-  };
-}
-
-/** 上游 `EventDetailIntent`（:50-57，6 类）。 */
-export type EventDetailIntentKind =
-  | 'SetCharacterName'
-  | 'SetChapterTitle'
-  | 'SetEventTimeText'
-  | 'SetContent'
-  | 'SetImportance'
-  | 'Save';
-
-export interface EventDetailIntent {
-  kind: EventDetailIntentKind;
-  value: string;
-  importance: number;
-}
-
-export function eventDetailIntent(kind: EventDetailIntentKind): EventDetailIntent {
-  return { kind: kind, value: '', importance: 0 };
-}
+/** 上游 `EventDetailUiState` / `EventDetailIntent` 那组（`BookEventListContract.kt:34-58`）
+ * 已迁到 `domain/contract/BookEventListContract.ets` —— 事件详情页改成经
+ * `viewmodel/BookEventDetailViewModel.ets` 承载状态后，本文件里那一份成了第二套口径
+ * （`eventId` 用空串表示新建、`emptyEventDetailUiState` 强制 `isLoading: true`），
+ * 与契约不一致，故删除。 */
 
 // ===== 世界知识列表（BookKnowledgeListContract.kt:7-33） =====
 
