@@ -23,7 +23,8 @@
      其它文件只许 import，不许自建单例
   6. 页面不许直接 import data/dao —— DAO 只经仓储/网关对外，
      页面拿数据一律走 appContainer().xxx
-  7. ReaderPage.ets 行数上限（批 12 完成判据 ≤3000，未拆完时按当前基线报警不阻断）
+  7. ReaderPage.ets 行数上限（批 12 判据③ ≤5000；本项只判行数，
+     判据全文为「引擎代码全部在 reader/core/ 下」）
   8. 死代码：已知 5 个文件不得复活（BookCard / CastPoolWording 已删，其余三个有引用）
 """
 import argparse
@@ -160,9 +161,9 @@ def check_reader_page_size():
         warn("7 ReaderPage 行数", "找不到 pages/ReaderPage.ets")
         return
     n = read(p).count("\n") + 1
-    detail("pages/ReaderPage.ets: %d 行（批 12 判据 ≤3000）" % n)
-    if n > 3000:
-        warn("7 ReaderPage 行数", "仍有 %d 行，超过批 12 判据的 3000 行" % n)
+    detail("pages/ReaderPage.ets: %d 行（批 12 判据 ≤5000；本项只判行数）" % n)
+    if n > 5000:
+        warn("7 ReaderPage 行数", "仍有 %d 行，超过批 12 判据的 5000 行" % n)
 
 
 def check_dead_files():

@@ -35,7 +35,6 @@ import {
 } from '../components/ReaderAudioDownloadSheet';
 import { ReadAloudAudioRepository, ReadAloudAudioProgress } from '../data/repository/ReadAloudAudioRepository';
 import { AudioDownloadService } from '../readaloud/AudioDownloadService';
-import { ProgressiveBackdrop } from '../components/ProgressiveBackdrop';
 // 批5（:127）：划词「划线/笔记」改成贴选区的行内快速标记面板
 import image from '@ohos.multimedia.image';
 import { fileIo } from '@kit.CoreFileKit';
@@ -127,7 +126,8 @@ import {
 // 底栏/浮动工具按钮与图标本体（批12 从本文件末尾抽出）。
 import { ReaderSelectionMenuViewDeps } from '../reader/ui/ReaderSelectionMenuView.ets';
 // 顶栏视图族（批12 从本文件抽出的全局 @Builder）。
-import { readerTopActionGroup, ReaderTopBarViewDeps } from '../reader/ui/ReaderTopBarView.ets';
+import { ReaderTopBarViewDeps } from '../reader/ui/ReaderTopBarView.ets';
+import { readerMenuTopBar, ReaderMenuTopBarViewDeps } from '../reader/ui/ReaderMenuTopBarView.ets';
 // 浮动图标视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/ReaderFloatingIconView.ets';
 import { moreActionConfigurationSheet, moreActionUnavailableSheet, ReaderMoreActionViewDeps } from '../reader/ui/ReaderMoreActionView.ets';
@@ -190,7 +190,7 @@ import {
   ReaderMoreActionConfig, READER_MORE_ACTION_DEFAULTS
 } from '../data/repository/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
-import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { BODY_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 // F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
 import {
   AiTextCleanUiState, AiTextRewriteUiState, AiRewritePresetConfigUiState, AiRewritePresetUi,
@@ -1782,6 +1782,8 @@ export struct ReaderPage {
   setSimulatedReadingVisible(next: boolean): void { this.simulatedReadingVisible = next; }
   getSourceMenuVisible(): boolean { return this.sourceMenuVisible; }
   setSourceMenuVisible(next: boolean): void { this.sourceMenuVisible = next; }
+  getTopBarHeightVp(): number { return this.readerTopBarHeightVp; }
+  setTopBarHeightVp(next: number): void { this.readerTopBarHeightVp = next; }
   getOnOpenBottomActionConfig(): () => void { return this.onOpenBottomActionConfig; }
   setOnOpenBottomActionConfig(next: () => void): void { this.onOpenBottomActionConfig = next; }
   getOnSaveChapterContent(): (chapterIndex: number, title: string, body: string) => void { return this.onSaveChapterContent; }
@@ -2263,6 +2265,32 @@ export struct ReaderPage {
    * 三个 `readerFloatingIcon*` 是本页的方法，这里以箭头函数包一层传入；
    * 页面每次 build 现算一份，参数值与搬迁前逐项一致。
    */
+  readerMenuTopBarViewDeps(): ReaderMenuTopBarViewDeps {
+    return {
+      menuStyle: this.readerMenuStyleControllerLogic,
+      topActions: this.readerTopActionControllerLogic,
+      selectionActions: this.readerSelectionActionControllerLogic,
+      topBarDeps: this.readerTopBarViewDeps(),
+      appTopInset: this.appTopInset,
+      appLeftInset: this.appLeftInset,
+      appRightInset: this.appRightInset,
+      bookTitle: this.book.title,
+      displayChapterTitle: this.displayChapterTitle,
+      bookSourceName: this.bookSourceName,
+      isLocalBook: this.book.isLocal,
+      readMenuTopBarBlurStyle: this.readMenuTopBarBlurStyle,
+      // 这两对必须走 getter/setter：`onAreaChange` 里先读后写，快照会让差值判断永远用旧值。
+      getTopBarHeightVp: (): number => this.getTopBarHeightVp(),
+      setTopBarHeightVp: (value: number): void => this.setTopBarHeightVp(value),
+      getSourceMenuVisible: (): boolean => this.getSourceMenuVisible(),
+      setSourceMenuVisible: (value: boolean): void => this.setSourceMenuVisible(value),
+      sourceMenuPanel: this.readerSourceMenuPanel,
+      onBack: this.onBack,
+      onOpenBookInfo: this.onOpenBookInfo,
+      onOpenBookInfoDirect: this.onOpenBookInfoDirect
+    };
+  }
+
   readerFloatingIconViewDeps(): ReaderFloatingIconViewDeps {
     const deps: ReaderFloatingIconViewDeps = {
       readerFloatingIconCustomUri: (kind: string): string => this.readerFloatingIconCustomUri(kind),
@@ -3824,85 +3852,6 @@ export struct ReaderPage {
    * 标题栏胶囊：把书名与章节名压成一行两段，对齐上游 `ReadBookMenuBarTitle.kt:492-620`
    * 的 `TitleCapsuleGlassLayout`（书名中等字重 + 章名小字 0.7 透明）。
    */
-  @Builder
-  private readerTitleCapsule() {
-    // 上游 `ReadBookMenuBarTitle.kt:517-628` 的外层是 Row（weight 1 / height 40 /
-    // padding horizontal 12）：左边 Column 装书名与章名，右边在有书源时接一个 24vp 宽的圆点热区。
-    Row() {
-      Column() {
-        // 胶囊内书名恒 1 行：40vp 定高装不下两行，上游 `TitleCapsuleGlassLayout` 也是 `maxLines = 1`
-        // （`ReadBookMenuBarTitle.kt:556`）。
-        Text(this.book.title).fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Bold).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(1)
-          .width('100%').textOverflow({ overflow: TextOverflow.Ellipsis })
-          .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
-        if (this.displayChapterTitle.length > 0) {
-          Text(this.displayChapterTitle).fontSize(LABEL_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('B3')).maxLines(1)
-            .width('100%').margin({ top: 2 }).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
-            // 上游 `ReadBookMenuBarTitle.kt:565-590`：胶囊里章名独占一层点击，与胶囊整体
-            // （进书籍详情）区分开——单击开章网页、长按切浏览器。本地书上游不挂这层手势
-            // （`if (!state.isLocalBook)`），点击穿透到外层胶囊：单击 OpenBookInfo、
-            // 长按 OpenBookInfoDirect。本地照此分流，结果与穿透一致。
-            .onClick(() => {
-              if (!this.book.isLocal) {
-                this.readerSelectionActionControllerLogic.openChapterUrl();
-              } else {
-                this.onOpenBookInfo();
-              }
-            })
-            .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-              if (!this.book.isLocal) {
-                this.readerSelectionActionControllerLogic.toggleReadUrlInBrowser();
-              } else {
-                this.onOpenBookInfoDirect();
-              }
-            }))
-        }
-      }
-      .layoutWeight(1).alignItems(HorizontalAlign.Start)
-      // 批10（:569）标题胶囊右端书源圆点：8vp 圆点 + 24vp 宽满高热区，对齐上游
-      // `ReadBookMenuBarTitle.kt:596-628`（`Spacer(4.dp)` + `Box(width(24.dp).fillMaxHeight())`
-      // 内套 `Box(size(8.dp), CircleShape)`）。没有书源（本地书、或源已被删）就不画，
-      // 免得出现一个点了没反应的空圆点 —— 这是任务书验收第 13 条的硬要求。
-      if (this.bookSourceName.length > 0) {
-        Row().width(4)
-        Stack({ alignContent: Alignment.Center }) {
-          Circle().width(8).height(8).fill(this.readerMenuStyleControllerLogic.readerMenuForeground())
-        }
-        .width(24).height('100%')
-        .accessibilityText(Strings.get('book_source'))
-        .onClick(() => { this.sourceMenuVisible = true; })
-        // 上游 `ReadBookMenuBarTitle.kt:596-628` 把 `ReadMenuSourceDropdown` 锚在这个圆点上，
-        // 这里用同一套 bindPopup + UiMenuPanel 承担锚定与 autoCancel（与长按二级菜单同机制）。
-        .bindPopup(this.sourceMenuVisible, {
-          builder: this.readerSourceMenuPanel,
-          placement: Placement.Bottom,
-          popupColor: '#00000000',
-          enableArrow: false,
-          autoCancel: true,
-          width: 200,
-          onStateChange: (event: PopupStateChangeParam) => {
-            if (!event.isVisible && this.sourceMenuVisible) {
-              this.sourceMenuVisible = false;
-            }
-          }
-        })
-      }
-    }
-    .layoutWeight(1).alignItems(VerticalAlign.Center)
-    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-    .borderRadius(20)
-    .backgroundColor(this.readerMenuStyleControllerLogic.readerTopBarButtonFillColor())
-    .border(this.readerMenuStyleControllerLogic.readerTitleCapsuleBorder())
-    // 上游 `ReadBookMenuBarTitle.kt:492-600` `TitleCapsuleGlassLayout` 整块 combinedClickable：
-    // 单击走 `OpenBookInfo`（受 useNewTocSheet 控制：开时开 `BookNavigation(Information)` 弹层，
-    // 关时进详情页），长按走 `OpenBookInfoDirect`（恒进详情页）。
-    .onClick(() => this.onOpenBookInfo())
-    .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-      this.onOpenBookInfoDirect();
-    }))
-  }
-
   /**
    * 浮动图标行的图标序列：与顶栏操作按钮同池（上游 `ReadBookMenuBarFloating.kt:411`
    * 直接读 `menuConfig.titleBarButtons`），只保留启用且对本书适用的项。
@@ -4806,135 +4755,9 @@ export struct ReaderPage {
               this.imageStyleMenuVisible = false;
             })
           Column() {
-            Stack() {
-              // 模糊层独立成一层、放在内容之下：ArkUI 的 backdropBlur 采样的是「组件背后」的已绘制内容，
-              // 只有作为正常子节点时才采得到正文。放进 `background(CustomBuilder)` 时该层位于组件内容之下、
-              // 采样源之上，采到的是空层（设备实测渐变档反而比整块档更清晰，见报告批 6 验收记录）。
-              // 渐变档底色是 Transparent，所以这里采到的仍是页面正文。
-              // `.position()` 不脱离布局流（ArkUI 的 position 只改绘制位置，仍占位），所以高度
-              // 改用实测值：内容 Column 通过 `onAreaChange` 回报高度，模糊层按同一高度铺。
-              // 若直接写 `height('100%')`，百分比相对 Stack 的父（整屏内容层）求值，会把 Stack
-              // 撑成整屏高、底栏被挤出可视区（设备实测）。
-              if (this.readerMenuStyleControllerLogic.readerTopBarProgressive() && this.readerTopBarHeightVp > 0) {
-                ProgressiveBackdrop({ blurRadius: this.readerMenuStyleControllerLogic.readerTopBarBlurRadiusVp(), reversed: false })
-                  .width('100%')
-                  .height(this.readerTopBarHeightVp)
-              }
-              Column() {
-                Row() {
-                  Stack({ alignContent: Alignment.Center }) {
-                    Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
-                  }.width(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).height(this.readerMenuStyleControllerLogic.readerTopBarButtonOuterSize()).onClick(() => this.onBack())
-                  // 上游取 ReadBookMenuBarTitle.kt 顶栏返回
-                  .accessibilityText(Strings.get('back'))
-                  // 胶囊模式：书名 + 章节名压成一行两段，独占中间剩余宽度（上游 ReadBookMenuBarTitle.kt:198/492）。
-                  if (this.readerTopActionControllerLogic.readerTitleCapsuleVisible()) {
-                    this.readerTitleCapsule()
-                  } else {
-                    // 非胶囊模式：仅 titleBarMode 为 "0"/"2" 时书名留在应用栏行内（:207）。
-                    if (this.readerTopActionControllerLogic.readerTitleInlineVisible()) {
-                      // 上游 `ReadBookMenuBarTitle.kt:207-221`：非胶囊模式的书名同样 combinedClickable
-                      // 进书籍详情，不是纯展示文本。
-                      // 上游 `ReadBookMenuBarTitle.kt:213` 的书名是 `maxLines = 2`
-                      // （`maxLines(2)` + `Ellipsis` 正是上游的组合，不要删 textOverflow）。
-                      Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(2)
-                        .layoutWeight(1).padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
-                        .onClick(() => this.onOpenBookInfo())
-                        .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-                          this.onOpenBookInfoDirect();
-                        }))
-                    }
-                    Blank().layoutWeight(1)
-                  }
-                  readerTopActionGroup(this.readerTopBarViewDeps())
-                // 上游 `ReadBookMenuBarTitle.kt:174-180` 这一行是 `padding(horizontal = 16.dp,
-                // vertical = 4.dp)`；安全区让位在更外层单独一层 `windowInsetsPadding(safeDrawing
-                // .only(Top + Horizontal))`（:167-171）。本地面板只有这一行，把两者叠在一起：
-                // 左右 16 取上游值，top 取上游的 4 再叠 appTopInset（等价 safeDrawing top），
-                // bottom 取上游的 4。
-                }.width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4 + this.appTopInset, bottom: 4 })
-                // 模式 "1"：书名单独占一行（上游 :239）。
-                if (this.readerTopActionControllerLogic.readerTitleOwnLineVisible()) {
-                  // 上游 `ReadBookMenuBarTitle.kt:241`：独占一行的书名 `maxLines = 2`，同样可点进详情。
-                  Text(this.book.title).fontSize(BODY_MEDIUM).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(2)
-                    .width('100%').padding({ left: 16 + this.appLeftInset, right: 16 + this.appRightInset, top: 4, bottom: 4 })
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
-                    .onClick(() => this.onOpenBookInfo())
-                    .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-                      this.onOpenBookInfoDirect();
-                    }))
-                }
-                // 模式 "0"/"1"：章节名独占一行（上游 :259）。
-                if (this.readerTopActionControllerLogic.readerChapterLineVisible()) {
-                  Row() {
-                    Text(this.displayChapterTitle).fontSize(BODY_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForeground()).maxLines(1)
-                      .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
-                      .layoutWeight(1).padding({ left: 16, top: 4, bottom: 8 })
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      // 上游 `ReadBookMenuBarTitle.kt:270-288`：非胶囊顶栏章名
-                      // combinedClickable（单击开章网页、长按切浏览器），仅非本地书。
-                      .onClick(() => {
-                        if (!this.book.isLocal) {
-                          this.readerSelectionActionControllerLogic.openChapterUrl();
-                        }
-                      })
-                      .gesture(LongPressGesture({ duration: 500 }).onAction((_event: GestureEvent): void => {
-                        if (!this.book.isLocal) {
-                          this.readerSelectionActionControllerLogic.toggleReadUrlInBrowser();
-                        }
-                      }))
-                    // 上游 `ReadBookMenuBarTitle.kt:288-311`：章名行右侧还有一个书源名，点开书源下拉。
-                    // 批10（:569）之前这里留空（注释写「书源引擎未接入」已过时，批8 起在线书能进阅读页）。
-                    // 有书源时显示源名文本 + 书源下拉入口；没有源（本地书 / 源已删）整段不画。
-                    if (this.bookSourceName.length > 0) {
-                      Row() {
-                        Text(this.bookSourceName).fontSize(BODY_SMALL).fontColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('B3'))
-                          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .textShadow(this.readerMenuStyleControllerLogic.readerMenuTextShadow())
-                      }.padding({ left: 8, right: 16, top: 4, bottom: 8 })
-                        // 上游 `ReadBookMenuBarTitle.kt:288-311` 的源名与胶囊圆点打开的是
-                        // 同一份 `ReadMenuSourceDropdown`，这里共用 `sourceMenuVisible`。
-                        .onClick(() => { this.sourceMenuVisible = true; })
-                        .bindPopup(this.sourceMenuVisible, {
-                          builder: this.readerSourceMenuPanel,
-                          placement: Placement.Bottom,
-                          popupColor: '#00000000',
-                          enableArrow: false,
-                          autoCancel: true,
-                          width: 200,
-                          onStateChange: (event: PopupStateChangeParam) => {
-                            if (!event.isVisible && this.sourceMenuVisible) {
-                              this.sourceMenuVisible = false;
-                            }
-                          }
-                        })
-                    }
-                  }.width('100%')
-                }
-              }
-              .width('100%')
-              // 高度实测挂在内层内容 Column 上：它自己就是内容的自然高度，不受 Stack 影响；
-              // 挂在 Stack 上会量到上一帧模糊层参与布局后的值（实测偏小约一半，模糊层盖不住书名行）。
-              .onAreaChange((_oldValue: Area, newValue: Area) => {
-                // Area.height 的单位是 px，不是 vp：直接当 vp 用会按屏幕密度放大（实测 3.5 倍）。
-                const height = px2vp(Number(newValue.height));
-                if (height > 0 && Math.abs(height - this.readerTopBarHeightVp) > 0.5) {
-                  this.readerTopBarHeightVp = height;
-                }
-              })
-            }
-            .width('100%')
-            // 渐变档下透明端会露出 backgroundColor 的实色，方向一改就露馅，
-            // 所以渐变档把底色让给渐变（上游 `ReaderMenuVisuals.kt:12-25` 只用 Brush，不再叠实色）。
-            .backgroundColor(this.readMenuTopBarBlurStyle === 1 ? Color.Transparent : this.readerMenuStyleControllerLogic.readerTopBarFillColor())
-            .linearGradient(this.readerMenuStyleControllerLogic.readerTopBarGradient())
-            // KI-E2：菜单栏边框（宽度同时是开关）与背景模糊半径，对齐上游
-            // `ReadBookMenuBarTitle.kt:504-521`（描边）与 `:131`（`blurRadius = readMenuBlurRadius`）。
-            .border(this.readerMenuStyleControllerLogic.readerMenuBorderSettings())
-            .backdropBlur(this.readerMenuStyleControllerLogic.readerTopBarProgressive() ? 0 : this.readerMenuStyleControllerLogic.readerTopBarBlurRadiusVp())
+          // 批12：顶栏（模糊层 + 返回 + 标题胶囊 + 章名行 + 右侧动作组）抽到
+          // reader/ui/ReaderMenuTopBarView.ets；底栏因带 3 个 $ 双向绑定留在本文件。
+          readerMenuTopBar(this.readerMenuTopBarViewDeps())
 
           // KI-E3：位置 0/1 的浮动图标行贴在顶栏下方（上游 ReadBookMenuBar.kt:172）。
           if (this.readerFloatingIconTopVisible()) {
