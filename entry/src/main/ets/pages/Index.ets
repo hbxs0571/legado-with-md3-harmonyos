@@ -623,6 +623,41 @@ struct Index {
    */
   @State sourceWebHtml: string = '';
   /**
+   * 网页页标题兜底（上游 `MainIntent.createWebViewIntent` 的 `title` extra）。
+   * `SourceWebPage` 优先用页面自己的 `<title>`，其次用书源名，最后才用它。
+   */
+  @State sourceWebTitle: string = '';
+  /** 发起这次浏览的书源名（上游 `source.getTag()`），用于顶栏兜底标题与阻止提示文案。 */
+  @State sourceWebSourceName: string = '';
+  /** 发起这次浏览的书源 key（上游 `source.getKey()`），验证结果按它回传给引擎。 */
+  @State sourceWebOrigin: string = '';
+  /** 书源类型（上游 `source.getSourceType()`，0 文本/1 音频/2 图片/3 文件/4 视频）。 */
+  @State sourceWebSourceType: number = 0;
+  /**
+   * 上游 `saveResult`：true 表示这一页是「取验证结果」的网页，点确认时把 HTML 交回引擎
+   * （`SourceVerificationHelp.startBrowser(..., saveResult = true, ...)`）。
+   */
+  @State sourceWebSaveResult: boolean = false;
+  /** 上游 `refetchAfterSuccess`：确认后是「重取一遍」还是「取当前页面 HTML」。 */
+  @State sourceWebRefetchAfterSuccess: boolean = true;
+  /**
+   * 网页页的返回键转发计数。`SourceWebPage` 由本页条件挂载、收不到系统返回键，
+   * 所以由宿主递增这个值，页面据此先试网页后退（同 `:16727` 对书源编辑页的做法）。
+   */
+  @State sourceWebBackRevision: number = 0;
+  /**
+   * 引擎侧的「待网页验证」请求（`VerificationSupport.requestVerification` 写的六键）。
+   * 本地界面侧此前完全没有消费点（全仓 `pendingVerification*` 在 `entry/src/main/ets`
+   * 0 命中），引擎报「需要登录或网页验证」时用户拿不到「去验证」的入口；
+   * 这里挂上 `pendingVerificationUrl` 的监听，键一变就自动开网页页。
+   */
+  @StorageProp('pendingVerificationUrl') @Watch('onPendingVerificationChanged')
+  pendingVerificationUrl: string = '';
+  @StorageProp('pendingVerificationTitle') pendingVerificationTitle: string = '';
+  @StorageProp('pendingVerificationSourceUrl') pendingVerificationSourceUrl: string = '';
+  /** 已开过页的验证地址，避免同一地址重复求值时反复开页。 */
+  private handledPendingVerificationUrl: string = '';
+  /**
    * 书源脚本要求跳转确认时的待处理请求（上游 `JsExtensions.openUrl` → `OpenUrlConfirmActivity`）。
    * 非空即显示确认对话框；用户操作后由 `resolveSourceOpenUrl` 回填结果并清空。
    */
@@ -13998,9 +14033,64 @@ private canWriteInto(dir: string): boolean {
     this.debugSourceUrl = sourceUrl;
   }
 
-  /** P9 打开通用 WebView 页（验证码/源站浏览）。 */
-  private openSourceWeb(url: string): void {
+  /**
+   * P9 打开通用 WebView 页（验证码/源站浏览）。
+   *
+   * 参数对应上游 `SourceVerificationHelp.startBrowser(source, url, title, saveResult,
+   * refetchAfterSuccess, html)`（`SourceVerificationHelp.kt:98-119`）：`sourceOrigin` /
+   * `sourceName` / `sourceType` 来自 `source.getKey()/getTag()/getSourceType()`，
+   * 缺省空值表示「不是书源发起的浏览」（例如阅读页里点开的普通链接）。
+   */
+  private openSourceWeb(url: string, sourceOrigin: string = '', sourceName: string = '',
+    sourceType: number = 0, saveResult: boolean = false, title: string = '',
+    refetchAfterSuccess: boolean = true): void {
     this.sourceWebUrl = url;
+    this.sourceWebHtml = '';
+    this.sourceWebOrigin = sourceOrigin;
+    this.sourceWebSourceName = sourceName;
+    this.sourceWebSourceType = sourceType;
+    this.sourceWebSaveResult = saveResult;
+    this.sourceWebTitle = title;
+    this.sourceWebRefetchAfterSuccess = refetchAfterSuccess;
+  }
+
+  /**
+   * 引擎要求网页验证时（`VerificationSupport.requestVerification` 写 `AppStorage` 的
+   * `pendingVerification*` 六键，`VerificationSupport.ts:103-114`）自动打开网页页。
+   *
+   * 上游对应的是 `SourceVerificationHelp.startBrowser` 直接 `startActivity(...)` 那一步；
+   * 本地由引擎写键、宿主在这里开页，效果一致。同一地址只开一次，避免重复求值时反复弹页。
+   */
+  private onPendingVerificationChanged(): void {
+    const url = this.pendingVerificationUrl;
+    if (url.length === 0 || url === this.handledPendingVerificationUrl) {
+      return;
+    }
+    this.handledPendingVerificationUrl = url;
+    const sourceOrigin = this.pendingVerificationSourceUrl;
+    const title = this.pendingVerificationTitle;
+    this.openSourceWeb(url, sourceOrigin, this.sourceNameOf(sourceOrigin), this.sourceTypeOf(sourceOrigin),
+      sourceOrigin.length > 0, title, true);
+  }
+
+  /** 按书源 key 找书源名（上游 `source.getTag()`）；找不到时回空串。 */
+  private sourceNameOf(sourceOrigin: string): string {
+    if (sourceOrigin.length === 0) {
+      return '';
+    }
+    const found = appContainer().bookSource.getAll()
+      .find((item: BookSource): boolean => item.bookSourceUrl === sourceOrigin);
+    return found === undefined ? '' : found.bookSourceName;
+  }
+
+  /** 按书源 key 找书源类型（上游 `source.getSourceType()`）；找不到时回 0（文本）。 */
+  private sourceTypeOf(sourceOrigin: string): number {
+    if (sourceOrigin.length === 0) {
+      return 0;
+    }
+    const found = appContainer().bookSource.getAll()
+      .find((item: BookSource): boolean => item.bookSourceUrl === sourceOrigin);
+    return found === undefined ? 0 : found.bookSourceType;
   }
 
   /** P9 清除书源登录态（cookie + 三载体）。 */
@@ -16628,6 +16718,14 @@ private canWriteInto(dir: string): boolean {
   }
 
   private handleSystemBack(): boolean {
+    // 通用 WebView 页（P9）是整屏覆盖层，且挂在 build 的末尾，视觉上盖住下面所有浮层，
+    // 所以返回键先交给它。上游这一页是独立 Activity，返回键天然归它自己
+    // （`WebViewRouteScreen.kt:107-114` 的 BackHandler：能后退就后退，否则 `handleBack()`）。
+    // 本地它由本页条件挂载、收不到 onBackPress，只能由宿主转发计数。
+    if (this.sourceWebUrl.length > 0 || this.sourceWebHtml.length > 0) {
+      this.sourceWebBackRevision++;
+      return true;
+    }
     // 有声书播放页与听书页同级，都是 Activity 级浮层：打开时先关它。
     // 上游 `MainActivity.kt:561/573` 把 `MainRouteAudioPlay` 与 `MainRouteReadAloudPlayer`
     // 放在同一个判定里（两个浮层同级），所以放在听书浮层同一位置处理。
@@ -19061,8 +19159,35 @@ private canWriteInto(dir: string): boolean {
       SourceWebPage({
         url: this.sourceWebUrl,
         html: this.sourceWebHtml,
-        onBack: () => { this.sourceWebUrl = ''; this.sourceWebHtml = ''; },
-        onHtmlLoaded: (_html: string) => { /* HTML 回传预留给规则/调试入口 */ }
+        fallbackTitle: this.sourceWebTitle,
+        sourceName: this.sourceWebSourceName,
+        sourceOrigin: this.sourceWebOrigin,
+        sourceType: this.sourceWebSourceType,
+        sourceVerificationEnable: this.sourceWebSaveResult,
+        refetchAfterSuccess: this.sourceWebRefetchAfterSuccess,
+        backRevision: this.sourceWebBackRevision,
+        onBack: () => {
+          this.sourceWebUrl = '';
+          this.sourceWebHtml = '';
+          this.sourceWebOrigin = '';
+          this.sourceWebSourceName = '';
+          this.sourceWebSourceType = 0;
+          this.sourceWebSaveResult = false;
+          this.sourceWebTitle = '';
+        },
+        // 上游 `handleUrl` 的 `legado://import/bookSource` 分支：书源导入走本页的书源导入链路。
+        onImportBookSource: (url: string) => {
+          this.sourceWebUrl = '';
+          this.sourceWebHtml = '';
+          this.openBookSourceManageWithImport(url);
+        },
+        // 其余 `legado://import/...`：上游 `WebViewRouteScreen.handleUrl` 把它们交给
+        // `OnLineImportActivity`，本地对应 `handleOnlineImportUrl` 的分派。
+        onOpenOnlineImport: (url: string) => {
+          this.sourceWebUrl = '';
+          this.sourceWebHtml = '';
+          this.handleOnlineImportUrl(url);
+        }
       })
     }
     // P10 书源调试页：条件覆盖层，非空即显示。

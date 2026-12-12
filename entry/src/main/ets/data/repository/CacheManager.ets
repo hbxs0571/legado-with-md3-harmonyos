@@ -59,6 +59,27 @@ export class CacheManager {
     await CacheDao.delete(context, key);
   }
 
+  // ---- 纯内存层：逐条对齐上游 CacheManager.kt:72-83 ----
+
+  /**
+   * 上游 `CacheManager.putMemory(key, value)`（`CacheManager.kt:72`）：
+   * `memoryLruCache.put(key, value)`，**不落库**。用于校验结果这类
+   * 只在进程内活一段时间的临时信息（上游 `SourceVerificationHelp` 就走它）。
+   */
+  static putMemory(key: string, value: string): void {
+    CacheManager.memory.set(key, value);
+  }
+
+  /** 上游 `CacheManager.getFromMemory(key)`（`CacheManager.kt:77`）：只查内存，不查库。 */
+  static getFromMemory(key: string): string | undefined {
+    return CacheManager.memory.get(key);
+  }
+
+  /** 上游 `CacheManager.deleteMemory(key)`（`CacheManager.kt:81`）：只删内存。 */
+  static deleteMemory(key: string): void {
+    CacheManager.memory.delete(key);
+  }
+
   // ---- 三载体：逐条对齐 BaseSource.kt ----
 
   /** 上游 `BaseSource.getLoginHeader()`（:137-141）：`CacheManager.get("loginHeader_${key}")`。 */
