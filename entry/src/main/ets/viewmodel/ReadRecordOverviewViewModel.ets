@@ -5,8 +5,9 @@
  * - 内部只有两个状态：`period` 与 `referenceDate`。
  * - 其余全部字段由 `combine(period, referenceDate, 明细, 汇总, 全部书)` 交给
  *   `GetReadRecordOverviewUseCase(period, refDate, details, latestRecords, allBooks)` 算出。
- *   本地这一步是 `data/ReadRecordOverview.ets` 的 `computeReadRecordOverview`，
- *   入参即数据、不查库，与上游 use case 同口径。
+ *   本地经 `domain/usecase/GetReadRecordOverviewUseCase.execute(...)` 转交
+ *   `data/model/ReadRecordOverview.ets` 的 `computeReadRecordOverview`，入参即数据、不查库，
+ *   与上游 use case 同口径。
  * - `onIntent` 三支：`SetPeriod` / `NextDate` / `PreviousDate`。
  * - `NextDate` / `PreviousDate` 按当前 period 加减一档，**ALL 档原样不动**（上游
  *   `ReadPeriod.ALL -> current`）。
@@ -27,9 +28,9 @@ import {
   ReadRecordOverviewState,
   DailyTimePoint,
   ReadBookRanking,
-  computeReadRecordOverview,
   OverviewBookProgress
 } from '../data/model/ReadRecordOverview';
+import { GetReadRecordOverviewUseCase } from '../domain/usecase/GetReadRecordOverviewUseCase';
 import { ReadRecordDetail, ReadRecordSummary } from '../model/ReadRecord';
 import { Book } from '../model/Book';
 import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
@@ -107,6 +108,8 @@ export class ReadRecordOverviewViewModel {
   private lastDetails: ReadRecordDetail[] = [];
   private lastSummaries: ReadRecordSummary[] = [];
   private lastBookProgress: OverviewBookProgress[] = [];
+  /** 上游 `GetReadRecordOverviewUseCase`（无构造参数，纯计算）。 */
+  private overviewUseCase: GetReadRecordOverviewUseCase = new GetReadRecordOverviewUseCase();
 
   constructor() {
     this.state = new ReadRecordOverviewUiStateModel(emptyReadRecordOverviewUiState());
@@ -207,7 +210,7 @@ export class ReadRecordOverviewViewModel {
     if (this.disposed) {
       return;
     }
-    const next = computeReadRecordOverview(
+    const next = this.overviewUseCase.execute(
       period,
       parseRefDate(referenceDate),
       this.lastDetails,
