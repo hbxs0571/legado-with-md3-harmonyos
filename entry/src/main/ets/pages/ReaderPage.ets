@@ -7,7 +7,6 @@ import { ReaderHighlightRule, ReaderHighlightRange } from '../model/ReaderHighli
 import { ReaderHighlightRuleEngine } from '../data/model/ReaderHighlightRuleEngine';
 import { ReaderHighlightRuleRepository } from '../data/repository/ReaderHighlightRuleRepository';
 import { ReaderHaptics } from '../data/model/ReaderHaptics';
-import { ReaderHighlightRuleSheet } from './ReaderHighlightRuleSheet';
 import { ReplaceRule } from '../model/ReplaceRule';
 import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
 import { BookRepository } from '../data/repository/BookRepository';
@@ -27,15 +26,10 @@ import { ReaderTitleSegment, segmentReaderTitle } from '../data/model/ReaderTitl
 import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSelectionMenuConfig } from '../data/model/ReaderSelectionMenu';
 import { readerColumnCount } from '../data/model/ReaderColumnMode';
 import { ReadAloudMorphStore, ANY_ANCHOR_KIND } from '../readaloud/ReadAloudMorphState';
-// 「模拟追读」面板：视图与草稿态已整块搬进该组件，页面只保留显隐与落库回调。
-import { ReaderSimulatedReadingSheet } from '../components/ReaderSimulatedReadingSheet';
 // C-39：长按二级菜单复用 UiMenuPanel（对齐上游 RoundDropdownMenu）
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { BookCover } from '../components/BookCover';
-import { ReaderTextProcessingSheet } from './ReaderTextProcessingSheet';
 import { ReaderSheetShell } from '../components/ReaderSheetShell';
-import { ReaderMoreActionsSheet, ReaderMoreAction } from '../components/ReaderMoreActionsSheet';
-// D-27：听书音频下载面板（上游 `ReaderAudioDownloadSheet.kt`）。
 import {
   ReaderAudioDownloadSheet, AudioDownloadRow, EMPTY_AUDIO_DOWNLOAD_PROGRESS
 } from '../components/ReaderAudioDownloadSheet';
@@ -57,7 +51,6 @@ import { AppLog } from '../lib/AppLog';
 import { TimeBatteryEvents } from '../lib/TimeBatteryEvents';
 import { BATTERY_CHANGED, TIME_CHANGED } from '../constant/EventBus';
 import { EventBus, EventUnsubscribe } from '../help/event/EventBusChannel';
-import { AppLogSheet } from '../components/AppLogSheet';
 import { AnimatorResult, window } from '@kit.ArkUI';
 import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
 // F-66：选区手柄放大镜。Magnifier 自 API 22 起提供（@ohos.arkui.UIContext.d.ts:2685），
@@ -117,9 +110,6 @@ import {
 } from '../reader/core/selection/ReaderSelection';
 import { ReaderCurlTouchPolicy } from '../reader/core/transition/ReaderPageCurl';
 import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
-import { BgmSceneSheet } from '../components/BgmSceneSheet';
-import { BgmSceneTableSheet } from '../components/BgmSceneTableSheet';
-import { DictSheet } from '../components/DictSheet';
 import { SemanticInlineStyle } from '../lib/HtmlStyledText';
 import { inlineStyleToCanvasRange } from '../lib/InlineStyleRanges';
 import {
@@ -141,12 +131,6 @@ import {
   readerTransitionModeFromPageAnim
 } from '../reader/ReaderCanvasSurface';
 // 底栏/浮动工具按钮与图标本体（批12 从本文件末尾抽出）。
-// 图片大图预览（批12 从本文件抽出）。
-import { ReaderImagePreview } from '../components/ReaderImagePreview';
-// 设置字符集对话框（批12 从本文件抽出）。
-import { ReaderCharsetDialog } from '../components/ReaderCharsetDialog';
-// 图片样式菜单（批12 从本文件抽出）。
-import { ReaderImageStyleMenu } from '../components/ReaderImageStyleMenu';
 // 划词菜单视图族（批12 从本文件抽出的全局 @Builder）。
 import {
   readerMarkingSelectionMenu,
@@ -179,10 +163,9 @@ import {
   readerSearchAndAnchorLayer,
   ReaderFloatingOverlayViewDeps
 } from '../reader/ui/ReaderFloatingOverlayView.ets';
-// 翻页动画菜单（批12 从本文件抽出）。
+// 阅读页全部弹层（批12 从 build() 抽出的全局 @Builder，顺序与 z 序不变）。
+import { readerSheetLayer, ReaderSheetLayerViewDeps } from '../reader/ui/ReaderSheetLayerView.ets';
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
-// 「编辑内容」弹层（批12 从本文件抽出）。
-import { ReaderContentEditSheet } from '../components/ReaderContentEditSheet';
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
 import { ReaderWindowController } from '../reader/core/window/ReaderWindowController';
 import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/menu/ReaderMenuStyleController.ets';
@@ -221,11 +204,7 @@ import {
 } from '../data/repository/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
 import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
-import { ReaderAutoPageSettingsSheet } from '../components/ReaderAutoPageSettingsSheet';
 // F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
-import { AiTextCleanSheet } from '../components/AiTextCleanSheet';
-import { AiTextRewriteSheet } from '../components/AiTextRewriteSheet';
-import { AiRewritePresetConfigSheet } from '../components/AiRewritePresetConfigSheet';
 import {
   AiTextCleanUiState, AiTextRewriteUiState, AiRewritePresetConfigUiState, AiRewritePresetUi,
   emptyAiTextCleanState, emptyAiTextRewriteState, emptyAiRewritePresetConfigState
@@ -1762,6 +1741,13 @@ export struct ReaderPage {
   setHighlightRuleSheetVisible(next: boolean): void { this.highlightRuleSheetVisible = next; }
   getImageStyleMenuVisible(): boolean { return this.imageStyleMenuVisible; }
   setImageStyleMenuVisible(next: boolean): void { this.imageStyleMenuVisible = next; }
+  // 批12：弹层视图族搬到 reader/ui/ReaderSheetLayerView.ets 后，全局 @Builder 没有 this，
+  // 页面侧的显隐开关统一经这组 setter 转交（写法同 setImageStyleMenuVisible）。
+  setContentEditVisible(next: boolean): void { this.contentEditVisible = next; }
+  setLogSheetVisible(next: boolean): void { this.logSheetVisible = next; }
+  setDictVisible(next: boolean): void { this.dictVisible = next; }
+  setCharsetDialogVisible(next: boolean): void { this.charsetDialogVisible = next; }
+  setMoreActionPage(next: number): void { this.moreActionPage = next; }
   getMoreActionConfigVisible(): boolean { return this.moreActionConfigVisible; }
   setMoreActionConfigVisible(next: boolean): void { this.moreActionConfigVisible = next; }
   getMoreActionShellTitle(): string { return this.moreActionShellTitle; }
@@ -2366,6 +2352,146 @@ export struct ReaderPage {
       readAloudDeps: this.readAloudViewDeps(),
       dayNightReminderVisible: this.dayNightReminderText.length > 0 && !this.controlsVisible,
       reminderDeps: this.readerReminderViewDeps()
+    };
+    return deps;
+  }
+
+  /**
+   * 弹层视图族的外部输入（批12 判据③：视图族搬进 `reader/ui/ReaderSheetLayerView.ets`）。
+   * 显隐开关与草稿态由页面传值，写回一律走 setter 或既有回调，全局 @Builder 里不碰页面状态。
+   */
+  readerSheetLayerViewDeps(): ReaderSheetLayerViewDeps {
+    const deps: ReaderSheetLayerViewDeps = {
+      menuStyle: this.readerMenuStyleControllerLogic,
+      moreActions: this.readerMoreActionControllerLogic,
+      autoPage: this.readerAutoPageControllerLogic,
+      aiText: this.aiTextLogic,
+      bgmScene: this.readerBgmSceneControllerLogic,
+      audioDownload: this.readerAudioDownloadControllerLogic,
+
+      autoPageSettingsVisible: this.autoPageSettingsVisible,
+      autoReadSpeedSeconds: this.autoReadSpeedSeconds,
+      onOpenCatalog: (): void => { this.onOpenCatalog(); },
+      onOpenSettings: (): void => { this.onOpenSettings(); },
+      setAutoPageActive: (value: boolean): void => { this.setAutoPageActive(value); },
+      setAutoPageSettingsVisible: (value: boolean): void => { this.setAutoPageSettingsVisible(value); },
+
+      controlsVisible: this.controlsVisible,
+      overflowVisible: this.overflowVisible,
+      book: this.book,
+      displayChapterTitle: this.displayChapterTitle,
+      showMenuIcon: this.showMenuIcon,
+      moreActionMenuId: this.moreActionMenuId,
+      moreActionPage: this.moreActionPage,
+      getChapterIndex: (): number => this.getChapterIndex(),
+      getChapterCount: (): number => this.getChapterCount(),
+      setMoreActionMenuId: (value: string): void => { this.setMoreActionMenuId(value); },
+      setMoreActionPage: (value: number): void => { this.setMoreActionPage(value); },
+      setOverflowVisible: (value: boolean): void => { this.setOverflowVisible(value); },
+      setImageStyleMenuVisible: (value: boolean): void => { this.setImageStyleMenuVisible(value); },
+      onOpenChangeSource: (): void => { this.onOpenChangeSource(); },
+      onOpenChapterChangeSource: (): void => { this.onOpenChapterChangeSource(); },
+      onRefreshCurrentChapter: (): void => { this.onRefreshCurrentChapter(); },
+      onRefreshAfterChapter: (): void => { this.onRefreshAfterChapter(); },
+      onRunSourceCustomButton: (longPress: boolean): void => { this.onRunSourceCustomButton(longPress); },
+
+      imageStyleMenuVisible: this.imageStyleMenuVisible,
+      activeImageStyle: this.activeImageStyle,
+      chooseImageStyle: (style: string): void => { this.chooseImageStyle(style); },
+      pageAnimMenuVisible: this.pageAnimMenuVisible,
+      selectedPageAnimIndex: (): number => this.selectedPageAnimIndex(),
+      choosePageAnim: (anim: number): void => { this.choosePageAnim(anim); },
+      setPageAnimMenuVisible: (value: boolean): void => { this.setPageAnimMenuVisible(value); },
+
+      simulatedReadingVisible: this.simulatedReadingVisible,
+      simReadEnabled: this.simReadEnabled,
+      simReadStartDate: this.simReadStartDate,
+      simReadDailyInput: this.simReadDailyInput,
+      simReadStartChapterInput: this.simReadStartChapterInput,
+      onSimulatedReadingChange: (enabled: boolean, startDate: string, startChapter: number,
+        dailyChapters: number): void => { this.onSimulatedReadingChange(enabled, startDate, startChapter, dailyChapters); },
+      onUnavailableAction: (message: string): void => { this.onUnavailableAction(message); },
+      setSimulatedReadingVisible: (value: boolean): void => { this.setSimulatedReadingVisible(value); },
+
+      moreActionConfigVisible: this.moreActionConfigVisible,
+      moreActionShellVisible: this.moreActionShellVisible,
+      draftMoreActions: this.draftMoreActions,
+      moreActionDeps: this.readerMoreActionViewDeps(),
+
+      logSheetVisible: this.logSheetVisible,
+      setLogSheetVisible: (value: boolean): void => { this.setLogSheetVisible(value); },
+
+      contentEditVisible: this.contentEditVisible,
+      chapterTitle: this.chapterTitle,
+      content: this.content,
+      adaptSpecialStyle: this.adaptSpecialStyle,
+      localReaderPages: this.localReaderPages,
+      currentPageIndex: this.currentPageIndex,
+      setPendingBookmarkTargetPosition: (value: number): void => { this.setPendingBookmarkTargetPosition(value); },
+      onSaveChapterContent: (chapterIndex: number, title: string, body: string): void => {
+        this.onSaveChapterContent(chapterIndex, title, body);
+      },
+      setContentEditVisible: (value: boolean): void => { this.setContentEditVisible(value); },
+
+      textProcessingVisible: this.textProcessingVisible,
+      replaceEnabled: this.replaceEnabled,
+      replaceUsesDefault: this.replaceUsesDefault,
+      replaceRules: this.replaceRules,
+      contentProcesses: this.contentProcesses,
+      effectiveReplaceRuleIds: this.effectiveReplaceRuleIds,
+      onReplaceEnabledChange: (enabled: boolean): void => { this.onReplaceEnabledChange(enabled); },
+      onReplaceResetToDefault: (): void => { this.onReplaceResetToDefault(); },
+      onRuleEnabledChange: (id: number, enabled: boolean): void => { this.onRuleEnabledChange(id, enabled); },
+      onRuleMove: (draggedId: number, anchorId: number, afterAnchor: boolean): void => {
+        this.onRuleMove(draggedId, anchorId, afterAnchor);
+      },
+      onContentProcessToggle: (id: string, enabled: boolean): void => { this.onContentProcessToggle(id, enabled); },
+      onContentProcessDelete: (id: string): void => { this.onContentProcessDelete(id); },
+      onOpenReplaceRules: (): void => { this.onOpenReplaceRules(); },
+      setTextProcessingVisible: (value: boolean): void => { this.setTextProcessingVisible(value); },
+
+      aiTextCleanVisible: this.aiTextCleanVisible,
+      aiTextCleanState: this.aiTextCleanState,
+      aiTextRewriteVisible: this.aiTextRewriteVisible,
+      aiTextRewriteState: this.aiTextRewriteState,
+      aiRewritePresetConfigVisible: this.aiRewritePresetConfigVisible,
+      aiRewritePresetConfigState: this.aiRewritePresetConfigState,
+      setAiTextRewriteState: (value: AiTextRewriteUiState): void => { this.setAiTextRewriteState(value); },
+
+      bgmSceneVisible: this.bgmSceneVisible,
+      bgmSceneOrdinal: this.bgmSceneOrdinal,
+      bgmSceneTableVisible: this.bgmSceneTableVisible,
+      aiToast: (message: string): void => { this.aiToast(message); },
+      setBgmSceneVisible: (value: boolean): void => { this.setBgmSceneVisible(value); },
+      setBgmSceneTableVisible: (value: boolean): void => { this.setBgmSceneTableVisible(value); },
+
+      dictVisible: this.dictVisible,
+      dictWord: this.dictWord,
+      onOpenWebPage: (url: string): void => { this.onOpenWebPage(url); },
+      setDictVisible: (value: boolean): void => { this.setDictVisible(value); },
+
+      audioDownloadVisible: this.audioDownloadVisible,
+      audioDownloadRows: this.audioDownloadRows,
+      audioDownloadProgress: this.audioDownloadProgress,
+
+      charsetDialogVisible: this.charsetDialogVisible,
+      charsetInput: this.charsetInput,
+      onCharsetChange: (charset: string): void => { this.onCharsetChange(charset); },
+      setCharsetDialogVisible: (value: boolean): void => { this.setCharsetDialogVisible(value); },
+
+      highlightRuleSheetVisible: this.highlightRuleSheetVisible,
+      readerHighlightRules: this.readerHighlightRules,
+      localSemanticContent: this.localSemanticContent,
+      availableConfigNames: this.availableConfigNames,
+      currentConfigName: this.currentConfigName,
+      saveReaderHighlightRules: (rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> => {
+        return this.saveReaderHighlightRules(rules);
+      },
+      setHighlightRuleSheetVisible: (value: boolean): void => { this.setHighlightRuleSheetVisible(value); },
+
+      imagePreviewVisible: this.imagePreviewVisible,
+      imagePreviewUri: this.imagePreviewUri,
+      closeReaderImagePreview: (): void => { this.closeReaderImagePreview(); }
     };
     return deps;
   }
@@ -5222,303 +5348,8 @@ export struct ReaderPage {
 
       // 搜索结果浮层 + 回到阅读位置提示条 + 朗读脱离提示条（批12 抽到 reader/ui/ReaderFloatingOverlayView.ets）。
       readerSearchAndAnchorLayer(this.readerFloatingOverlayViewDeps())
-      if (this.autoPageSettingsVisible) {
-        // 面板视图搬进 ReaderAutoPageSettingsSheet；计时器与落库仍留在页面。
-        ReaderAutoPageSettingsSheet({
-          speedSeconds: this.autoReadSpeedSeconds,
-          onSpeedChange: (seconds: number): void => { this.readerAutoPageControllerLogic.setAutoPageSpeed(seconds); },
-          onOpenCatalog: (): void => {
-            this.autoPageSettingsVisible = false;
-            this.onOpenCatalog();
-          },
-          onOpenSettings: (): void => {
-            this.autoPageSettingsVisible = false;
-            this.onOpenSettings();
-          },
-          onStop: (): void => {
-            this.autoPageActive = false;
-            this.autoPageSettingsVisible = false;
-            this.readerAutoPageControllerLogic.stopAutoPageTimer();
-          },
-          onDismiss: (): void => { this.autoPageSettingsVisible = false; }
-        })
-      }
-
-      if (this.controlsVisible && this.overflowVisible) {
-        ReaderMoreActionsSheet({
-          book: this.book,
-          displayChapterTitle: this.displayChapterTitle,
-          showMenuIcon: this.showMenuIcon,
-          moreActionPages: this.readerMoreActionControllerLogic.getMoreActionPages(),
-          moreActionMenuId: this.moreActionMenuId,
-          moreActionPage: this.moreActionPage,
-          chapterIndex: this.getChapterIndex(),
-          chapterCount: this.getChapterCount(),
-          menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
-          menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
-          menuSelectedFill: this.readerMenuStyleControllerLogic.readerMenuSelectedFill(),
-          menuDivider: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('26'),
-          onMoreActionMenuIdChange: (id: string): void => { this.moreActionMenuId = id; },
-          onMoreActionPageChange: (page: number): void => {
-            this.moreActionPage = page;
-            // 翻页时清掉三角展开态：展开的那一格已经不在视野里。
-            this.moreActionMenuId = '';
-          },
-          onSelectAction: (action: ReaderMoreAction): void => this.readerMoreActionControllerLogic.selectMoreAction(action),
-          onDismiss: (): void => {
-            this.overflowVisible = false;
-            this.imageStyleMenuVisible = false;
-          },
-          onOpenChangeSource: (): void => this.onOpenChangeSource(),
-          onOpenChapterChangeSource: (): void => this.onOpenChapterChangeSource(),
-          onRefreshCurrentChapter: (): void => this.onRefreshCurrentChapter(),
-          onRefreshAfterChapter: (): void => this.onRefreshAfterChapter(),
-          onRunSourceCustomButton: (longPress: boolean): void => this.onRunSourceCustomButton(longPress)
-        })
-      }
-
-      // 图片样式菜单（批12 从本文件抽出，见 components/ReaderImageStyleMenu.ets）。
-      if (this.imageStyleMenuVisible) {
-        ReaderImageStyleMenu({
-          activeImageStyle: this.activeImageStyle,
-          onChoose: (style: string): void => this.chooseImageStyle(style),
-          onDismiss: (): void => { this.imageStyleMenuVisible = false; }
-        })
-      }
-
-      // 翻页动画菜单（批12 从本文件抽出，见 components/ReaderPageAnimMenu.ets）。
-      if (this.pageAnimMenuVisible) {
-        ReaderPageAnimMenu({
-          selectedIndex: this.selectedPageAnimIndex(),
-          onChoose: (anim: number): void => this.choosePageAnim(anim),
-          onDismiss: (): void => { this.pageAnimMenuVisible = false; }
-        })
-      }
-
-      if (this.simulatedReadingVisible) {
-        // 面板视图与草稿态都在 ReaderSimulatedReadingSheet 内，页面只负责显隐与落库。
-        ReaderSimulatedReadingSheet({
-          initialEnabled: this.simReadEnabled,
-          initialStartDate: this.simReadStartDate,
-          initialDailyChapters: this.simReadDailyInput,
-          initialStartChapter: this.simReadStartChapterInput,
-          onConfirm: (enabled: boolean, startDate: string, startChapter: number, dailyChapters: number) => {
-            this.onSimulatedReadingChange(enabled, startDate, startChapter, dailyChapters);
-            this.overflowVisible = false;
-          },
-          onInvalidDate: (message: string) => this.onUnavailableAction(message),
-          onDismiss: () => { this.simulatedReadingVisible = false; }
-        })
-      }
-
-      if (this.moreActionConfigVisible) {
-        moreActionConfigurationSheet({ deps: this.readerMoreActionViewDeps(), draftMoreActions: this.draftMoreActions })
-      }
-
-      if (this.moreActionShellVisible) {
-        moreActionUnavailableSheet(this.readerMoreActionViewDeps())
-      }
-
-      if (this.logSheetVisible) {
-        // 日志面板走公共组件（上游 ui/widget/components/log/AppLogSheet.kt，书架管理页同一个）。
-        AppLogSheet({
-          show: this.logSheetVisible,
-          onDismissRequest: () => { this.logSheetVisible = false; }
-        })
-      }
-
-      if (this.contentEditVisible) {
-        // 弹层视图与编辑态在 ReaderContentEditSheet 内，页面只负责显隐与落库。
-        ReaderContentEditSheet({
-          initialTitle: this.chapterTitle,
-          initialContent: this.content,
-          adaptSpecialStyle: this.adaptSpecialStyle,
-          onSave: (title: string, body: string) => {
-            const currentPage = this.localReaderPages[this.currentPageIndex];
-            this.pendingBookmarkTargetPosition = currentPage?.startPosition ?? 0;
-            this.onSaveChapterContent(this.getChapterIndex(), title, body);
-            this.contentEditVisible = false;
-          },
-          onDismiss: () => { this.contentEditVisible = false; }
-        })
-      }
-
-
-      if (this.textProcessingVisible) {
-        ReaderTextProcessingSheet({
-          book: this.book,
-          chapterTitle: this.displayChapterTitle,
-          replaceEnabled: this.replaceEnabled,
-          replaceUsesDefault: this.replaceUsesDefault,
-          rules: this.replaceRules,
-          contentProcesses: this.contentProcesses,
-          effectiveRuleIds: this.effectiveReplaceRuleIds,
-          onReplaceEnabledChange: (enabled: boolean) => this.onReplaceEnabledChange(enabled),
-          onReplaceResetToDefault: () => this.onReplaceResetToDefault(),
-          onRuleEnabledChange: (id: number, enabled: boolean) => this.onRuleEnabledChange(id, enabled),
-          onRuleMove: (draggedId: number, anchorId: number, afterAnchor: boolean) => this.onRuleMove(draggedId, anchorId, afterAnchor),
-          onContentProcessToggle: (id: string, enabled: boolean) => this.onContentProcessToggle(id, enabled),
-          onContentProcessDelete: (id: string) => this.onContentProcessDelete(id),
-          onClose: () => this.textProcessingVisible = false,
-          onOpenReplaceRules: () => this.onOpenReplaceRules(),
-          onUnavailableAction: (message: string) => this.onUnavailableAction(message)
-        })
-      }
-
-      // F-57：划词净化面板（上游 `AiTextCleanSheet`）。
-      if (this.aiTextCleanVisible) {
-        AiTextCleanSheet({
-          state: this.aiTextCleanState,
-          onDismiss: () => this.aiTextLogic.closeAiTextClean(),
-          onRetry: () => this.aiTextLogic.runAiTextClean(),
-          onConfirm: () => this.aiTextLogic.confirmAiTextClean(),
-          onReasoningLevelChange: (level: string) => this.aiTextLogic.setAiTextCleanReasoningLevel(level)
-        })
-      }
-
-      // F-57：划词改写面板（上游 `AiTextRewriteSheet`）。
-      if (this.aiTextRewriteVisible) {
-        AiTextRewriteSheet({
-          state: this.aiTextRewriteState,
-          onDismiss: () => this.aiTextLogic.closeAiTextRewrite(),
-          onGenerate: () => this.aiTextLogic.generateSelectedAiTextRewrite(),
-          onConfirm: () => this.aiTextLogic.confirmAiTextRewrite(),
-          onRetry: () => this.aiTextLogic.retryAiTextRewrite(),
-          onReasoningLevelChange: (level: string) => this.aiTextLogic.setAiTextRewriteReasoningLevel(level),
-          onSelectPreset: (presetId: string) => {
-            const next = this.aiTextLogic.copyAiTextRewriteState(this.aiTextRewriteState);
-            next.selectedPresetId = presetId;
-            this.aiTextRewriteState = next;
-          },
-          onTemporaryInstructionChange: (instruction: string) => {
-            const next = this.aiTextLogic.copyAiTextRewriteState(this.aiTextRewriteState);
-            next.temporaryInstruction = instruction;
-            this.aiTextRewriteState = next;
-          },
-          onSelectHistory: (artifactId: string) => {
-            const history = this.aiTextRewriteState.history;
-            for (let index = 0; index < history.length; index++) {
-              if (history[index].artifactId === artifactId) {
-                const next = this.aiTextLogic.copyAiTextRewriteState(this.aiTextRewriteState);
-                next.rewrittenText = history[index].text;
-                this.aiTextRewriteState = next;
-                break;
-              }
-            }
-          },
-          onOpenPresetConfig: () => this.aiTextLogic.openAiRewritePresetConfig()
-        })
-      }
-
-      // F-57：改写要求配置面板（上游 `AiRewritePresetConfigSheet`）。
-      if (this.aiRewritePresetConfigVisible) {
-        AiRewritePresetConfigSheet({
-          state: this.aiRewritePresetConfigState,
-          onDismiss: () => this.aiTextLogic.closeAiRewritePresetConfig(),
-          onStartAdd: () => this.aiTextLogic.startAddAiRewritePreset(),
-          onStartEdit: (preset: AiRewritePresetUi) => this.aiTextLogic.startEditAiRewritePreset(preset),
-          onNameChange: (name: string) => this.aiTextLogic.setAiRewritePresetName(name),
-          onInstructionChange: (instruction: string) => this.aiTextLogic.setAiRewritePresetInstruction(instruction),
-          onSavePreset: () => this.aiTextLogic.saveAiRewritePreset(),
-          onCancelEdit: () => this.aiTextLogic.cancelAiRewritePresetEdit(),
-          onRequestDelete: (preset: AiRewritePresetUi) => this.aiTextLogic.requestDeleteAiRewritePreset(preset),
-          onConfirmDelete: () => this.aiTextLogic.deleteAiRewritePreset(),
-          onDismissDelete: () => this.aiTextLogic.dismissDeleteAiRewritePreset()
-        })
-      }
-
-      // F-57：场景配乐（上游 `BgmSceneSheet`，主窗口内居中卡片）。
-      if (this.bgmSceneVisible) {
-        BgmSceneSheet({
-          show: this.bgmSceneVisible,
-          bookUrl: this.book.id,
-          chapterIndex: this.getChapterIndex(),
-          paragraphIndex: this.bgmSceneOrdinal,
-          onDismiss: () => { this.bgmSceneVisible = false; },
-          onOpenTable: () => { this.bgmSceneVisible = false; this.bgmSceneTableVisible = true; },
-          onClear: (ordinal: number) => { this.readerBgmSceneControllerLogic.deleteBgmScene(ordinal); },
-          onSave: (ordinal: number, poolName: string, trackName: string, volume: number) => {
-            this.readerBgmSceneControllerLogic.saveBgmScene(ordinal, poolName, trackName, volume);
-          },
-          onPlayFailedNotice: () => { this.aiToast(Strings.get('cast_bgm_play_failed')); }
-        })
-      }
-
-      // F-57：本章背景音乐总览（上游 `BgmSceneTableSheet`）。
-      if (this.bgmSceneTableVisible) {
-        BgmSceneTableSheet({
-          show: this.bgmSceneTableVisible,
-          book: this.book,
-          chapterIndex: this.getChapterIndex(),
-          chapterTitle: this.chapterTitle,
-          onDismiss: () => { this.bgmSceneTableVisible = false; },
-          onUpdate: (ordinal: number, poolName: string, trackName: string, volume: number) => {
-            this.readerBgmSceneControllerLogic.saveBgmScene(ordinal, poolName, trackName, volume);
-          },
-          onDelete: (ordinal: number) => { this.readerBgmSceneControllerLogic.deleteBgmScene(ordinal); }
-        })
-      }
-
-      // F-57：字典查词（上游 `DictSheet`）。
-      if (this.dictVisible) {
-        DictSheet({
-          show: this.dictVisible,
-          word: this.dictWord,
-          onDismiss: () => { this.dictVisible = false; },
-          onOpenWebPage: (title: string, url: string) => { this.onOpenWebPage(url); },
-          onNotice: (message: string) => { this.aiToast(message); }
-        })
-      }
-
-      // D-27：听书音频下载（上游 `ReadBookSheet.AudioDownload`）。
-      if (this.audioDownloadVisible) {
-        ReaderAudioDownloadSheet({
-          show: this.audioDownloadVisible,
-          bookUrl: this.readerAudioDownloadControllerLogic.audioDownloadBookUrl(),
-          chapterCount: this.getChapterCount(),
-          currentChapterIndex: this.getChapterIndex(),
-          currentChapterTitle: this.chapterTitle,
-          rows: this.audioDownloadRows,
-          progress: this.audioDownloadProgress,
-          onDismiss: () => { this.readerAudioDownloadControllerLogic.closeAudioDownload(); },
-          onStart: (start: number, end: number) => { this.readerAudioDownloadControllerLogic.startAudioDownload(start, end); },
-          onCancel: () => { this.readerAudioDownloadControllerLogic.cancelAudioDownload(); },
-          onDelete: (chapterIndex: number) => { this.readerAudioDownloadControllerLogic.deleteAudioDownloadChapter(chapterIndex); }
-        })
-      }
-
-      // 设置字符集对话框（批12 从本文件抽出，见 components/ReaderCharsetDialog.ets）。
-      if (this.charsetDialogVisible) {
-        ReaderCharsetDialog({
-          initialCharset: this.charsetInput,
-          onConfirm: (charset: string): void => {
-            this.charsetDialogVisible = false;
-            this.onCharsetChange(charset);
-          },
-          onDismiss: (): void => { this.charsetDialogVisible = false; }
-        })
-      }
-
-      if (this.highlightRuleSheetVisible) {
-        ReaderHighlightRuleSheet({
-          rules: this.readerHighlightRules,
-          chapterLength: this.localSemanticContent.length,
-          configNames: this.availableConfigNames,
-          currentConfigName: this.currentConfigName,
-          onDismiss: () => this.highlightRuleSheetVisible = false,
-          onSave: (rules: ReaderHighlightRule[]): Promise<ReaderHighlightRule[]> => this.saveReaderHighlightRules(rules)
-        })
-      }
-
-      // 图片大图预览（批12 从本文件抽出，见 components/ReaderImagePreview.ets）。
-      if (this.imagePreviewVisible) {
-        ReaderImagePreview({
-          visible: this.imagePreviewVisible,
-          uri: this.imagePreviewUri,
-          onNotice: (message: string): void => this.onUnavailableAction(message),
-          onClose: (): void => this.closeReaderImagePreview()
-        })
-      }
+      // 批12：全部弹层搬进 reader/ui/ReaderSheetLayerView.ets（顺序与 z 序不变）。
+      readerSheetLayer(this.readerSheetLayerViewDeps())
 
       // 环境光日夜提醒（批12 抽到 reader/ui/ReaderFloatingOverlayView.ets）。
       readerDayNightReminderLayer(this.readerFloatingOverlayViewDeps())
