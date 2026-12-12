@@ -40,6 +40,26 @@ export class DictRuleRepository {
   }
 
   /**
+   * 只取启用中的规则，对齐上游 `DictRuleRepository.getEnabled(): List<DictRule> = dao.enabled`。
+   *
+   * 上游这个属性直接查库、不经过 `all`，所以本地也直查 `DictRuleDao.enabled`（SQL 带
+   * `where enabled = 1 order by sortNumber`）。
+   *
+   * 注意：**不写回 `cachedRules`**。缓存是 `getAll()` 的快照，备份与规则管理页都靠它拿全量；
+   * 拿一份只剩启用项的结果覆盖缓存，会让备份漏掉已禁用的规则。
+   */
+  async getEnabled(context: Context): Promise<DictRule[]> {
+    let rules: DictRule[] = [];
+    try {
+      rules = await DictRuleDao.enabled(context);
+    } catch (error) {
+      console.error(`字典规则启用列表读取失败：${error instanceof Error ? error.message : String(error)}`);
+      rules = [];
+    }
+    return this.copyRules(rules);
+  }
+
+  /**
    * 按主键取一条，对齐上游 `DictRuleRepository.findById(id) = dao.getByName(id)`。
    * 本地缓存可能是旧快照，这里先整表重读再查，避免「界面刚改完、别处又读旧值」。
    */

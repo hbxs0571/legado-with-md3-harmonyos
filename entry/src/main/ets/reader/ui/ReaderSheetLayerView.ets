@@ -23,6 +23,7 @@ import { AiRewritePresetConfigSheet } from '../../components/AiRewritePresetConf
 import { BgmSceneSheet } from '../../components/BgmSceneSheet';
 import { BgmSceneTableSheet } from '../../components/BgmSceneTableSheet';
 import { DictSheet } from '../../components/DictSheet';
+import { DictIntent, DictUiState } from '../../domain/contract/DictContract';
 import { ReaderAudioDownloadSheet, AudioDownloadRow } from '../../components/ReaderAudioDownloadSheet';
 import { ReaderCharsetDialog } from '../../components/ReaderCharsetDialog';
 import { ReaderImagePreview } from '../../components/ReaderImagePreview';
@@ -160,6 +161,10 @@ export interface ReaderSheetLayerViewDeps {
   // ---- 字典 ----
   dictVisible: boolean;
   dictWord: string;
+  /** 容器状态快照（`viewmodel/DictViewModel.ets`）。 */
+  dictState: DictUiState;
+  /** 弹层把用户动作回传给容器，自身不改状态。 */
+  onDictIntent: (intent: DictIntent) => void;
   onOpenWebPage: (url: string) => void;
   setDictVisible: (value: boolean) => void;
 
@@ -431,14 +436,14 @@ export function readerSheetLayer(deps: ReaderSheetLayerViewDeps) {
     })
   }
 
-  // F-57：字典查词（上游 `DictSheet`）。
+  // F-57：字典查词（上游 `DictSheet`）。状态与动作都经容器（`viewmodel/DictViewModel.ets`）。
   if (deps.dictVisible) {
     DictSheet({
       show: deps.dictVisible,
       word: deps.dictWord,
+      state: deps.dictState,
       onDismiss: () => { deps.setDictVisible(false); },
-      onOpenWebPage: (title: string, url: string) => { deps.onOpenWebPage(url); },
-      onNotice: (message: string) => { deps.aiToast(message); }
+      onIntent: (intent: DictIntent) => { deps.onDictIntent(intent); }
     })
   }
 

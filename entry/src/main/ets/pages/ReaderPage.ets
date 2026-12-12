@@ -176,6 +176,8 @@ import { readerSheetLayer, ReaderSheetLayerViewDeps } from '../reader/ui/ReaderS
 import { readerCanvasLayer, ReaderCanvasViewDeps } from '../reader/ui/ReaderCanvasView.ets';
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
+import { DictViewModel } from '../viewmodel/DictViewModel';
+import { DictIntent, DictUiState, DictEffect, emptyDictUiState } from '../domain/contract/DictContract';
 import { ReaderWindowController } from '../reader/core/window/ReaderWindowController';
 import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/menu/ReaderMenuStyleController.ets';
 import { ReaderCanvasRenderController, ReaderCanvasRenderHost } from '../reader/core/canvas/ReaderCanvasRenderController.ets';
@@ -1123,6 +1125,8 @@ export struct ReaderPage {
   @State bgmSceneTableVisible: boolean = false;
   @State dictVisible: boolean = false;
   @State dictWord: string = '';
+  /** 字典查词容器状态快照（`viewmodel/DictViewModel.ets`，对齐上游 `DictSheet` 的 `DictUiState`）。 */
+  @State dictState: DictUiState = emptyDictUiState();
   // D-27：听书音频下载面板（上游 `ReadBookSheet.AudioDownload`）。
   @State audioDownloadVisible: boolean = false;
   @State audioDownloadRows: AudioDownloadRow[] = [];
@@ -1430,6 +1434,12 @@ export struct ReaderPage {
    * 见 `reader/core/ai/ReaderAiTextController.ets`。
    */
   aiTextLogic: ReaderAiTextController = new ReaderAiTextController(this);
+
+  /**
+   * 字典查词容器（上游 `ui/dict/DictViewModel.kt`）。
+   * 批5：状态与动作全部下沉到 `viewmodel/DictViewModel.ets`，页面只做 sink 接线。
+   */
+  private dictViewModel: DictViewModel = new DictViewModel();
 
   // `ReaderAiTextHost` 要求的公开薄包装：页面里这几个方法本身是 private，
   // 接口实现成员必须是公开的，所以包一层转发，逻辑仍留在原处。
@@ -2528,6 +2538,8 @@ export struct ReaderPage {
 
       dictVisible: this.dictVisible,
       dictWord: this.dictWord,
+      dictState: this.dictState,
+      onDictIntent: (intent: DictIntent): void => { this.dictViewModel.onIntent(intent); },
       onOpenWebPage: (url: string): void => { this.onOpenWebPage(url); },
       setDictVisible: (value: boolean): void => { this.setDictVisible(value); },
 
@@ -2663,6 +2675,21 @@ export struct ReaderPage {
   }
 
   aboutToAppear(): void {
+    // 批5：字典查词容器接线（对齐上游 `DictSheet.kt:61-75` 的两个 LaunchedEffect）。
+    // 状态走 `bindStateSink`，效果走 `bindEffectSink`：`OpenWebPage` 落到页面的
+    // `onOpenWebPage`（由宿主开 `SourceWebPage`），`ShowToast` 落到阅读页既有 `aiToast`。
+    this.dictViewModel.bindStateSink((state: DictUiState): void => {
+      this.dictState = state;
+    });
+    this.dictViewModel.bindEffectSink((effect: DictEffect): void => {
+      if (effect.kind === 'OpenWebPage') {
+        this.onOpenWebPage(effect.url);
+        return;
+      }
+      if (effect.message.length > 0) {
+        this.aiToast(effect.message);
+      }
+    });
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
     // 不在这里先记下书 id，`observedBookId` 会一直是空串，那次被误判成「换书」，
@@ -2737,6 +2764,8 @@ export struct ReaderPage {
 
   aboutToDisappear(): void {
     this.readerWindowActive = false;
+    // 批5：退订字典查词容器（上游 viewModel 随组合销毁；本地显式 dispose 并作废在途请求）。
+    this.dictViewModel.dispose();
     // 批4：退订时间/电量事件并停止系统公共事件订阅（上游 `onPause` 的
     // `unregisterTimeBatteryReceiver()`）。缓存值保留，下次进阅读页首帧仍有值。
     if (this.timeChangedUnsubscribe !== undefined) {
