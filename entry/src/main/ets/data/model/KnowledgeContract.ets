@@ -14,66 +14,9 @@ import {
   BookCharacterEvent, BookCharacterProfile, BookCharacterRelation, BookKnowledgeEntry
 } from '../repository/BookKnowledgeRepository';
 
-// ===== 人物列表（BookCharacterListContract.kt:9-46） =====
-
-/** 上游 `CharacterListItemUi`（:38-45，6 字段）。 */
-export interface CharacterListItemUi {
-  id: string;
-  name: string;
-  /** 头像地址，可为空（上游 `avatarUri: String?`）。 */
-  avatarUri: string;
-  role: string;
-  summary: string;
-  /** 上游 `tags` 是 `ImmutableList<String>`，页面里 join(", ") 显示。 */
-  tags: string;
-}
-
-/** 上游 `CharacterListUiState`（:10-17，6 字段）。 */
-export interface CharacterListUiState {
-  bookUrl: string;
-  isLoading: boolean;
-  /** 空串表示「全部」（上游 `roleFilter: String = ""`）。 */
-  roleFilter: string;
-  characters: CharacterListItemUi[];
-}
-
-export function emptyCharacterListUiState(bookUrl: string): CharacterListUiState {
-  return { bookUrl: bookUrl, isLoading: true, roleFilter: '', characters: [] };
-}
-
-/** 上游 `CharacterListIntent`（:50-59，9 类）。 */
-export type CharacterListIntentKind =
-  | 'SetRoleFilter'
-  | 'OpenCharacter'
-  | 'AddCharacter'
-  | 'OpenAiIdentify'
-  | 'RunAiIdentify'
-  | 'SetAiIdentifyReasoningLevel'
-  | 'ToggleAiCandidate'
-  | 'SaveAiCandidates'
-  | 'DismissAiIdentify';
-
-export interface CharacterListIntent {
-  kind: CharacterListIntentKind;
-  role: string;
-  characterId: string;
-}
-
-export function characterListIntent(kind: CharacterListIntentKind): CharacterListIntent {
-  return { kind: kind, role: '', characterId: '' };
-}
-
-/**
- * 上游 `ROLE_ORDER`（`BookCharacterListViewModel.kt:130-134` 的排序依据）：
- * 男主 0 / 女主 1 / 男配 2 / 女配 3，其余 99。
- */
-export function characterRoleOrder(role: string): number {
-  if (role === 'male_lead') { return 0; }
-  if (role === 'female_lead') { return 1; }
-  if (role === 'male_supporting') { return 2; }
-  if (role === 'female_supporting') { return 3; }
-  return 99;
-}
+// 人物列表（`BookCharacterListContract.kt`）的契约已迁到
+// `domain/contract/BookCharacterListContract.ets`（状态 / Intent / Effect 三件套齐全），
+// 本文件不再保留同名副本 —— 两套并存会让页面与容器各引一份、字段悄悄分叉。
 
 // ===== 人物详情（BookKnowledgeContract.kt:7-46） =====
 
