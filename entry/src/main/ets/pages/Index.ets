@@ -17178,6 +17178,9 @@ private canWriteInto(dir: string): boolean {
           onBack: () => {
             this.route = this.knowledgeReturnRoute === AppRoute.PROFILE_SUBPAGE
               ? AppRoute.PROFILE_SUBPAGE : AppRoute.BOOK_CHARACTER_LIST;
+          },
+          onToast: (message: string) => {
+            this.getUIContext().getPromptAction().showToast({ message: message });
           }
         })
         .transition(this.routeTransition())

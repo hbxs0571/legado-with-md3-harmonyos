@@ -13,92 +13,17 @@
 import {
   BookCharacterEvent, BookCharacterProfile, BookCharacterRelation, BookKnowledgeEntry
 } from '../repository/BookKnowledgeRepository';
+import { CharacterRelationUi } from '../../domain/contract/BookKnowledgeContract';
 
 // 人物列表（`BookCharacterListContract.kt`）的契约已迁到
 // `domain/contract/BookCharacterListContract.ets`（状态 / Intent / Effect 三件套齐全），
 // 本文件不再保留同名副本 —— 两套并存会让页面与容器各引一份、字段悄悄分叉。
 
-// ===== 人物详情（BookKnowledgeContract.kt:7-46） =====
-
-/** 上游 `CharacterEventUi`（:22-26）。 */
-export interface CharacterEventUi {
-  id: string;
-  title: string;
-  content: string;
-}
-
-/** 上游 `CharacterRelationUi`（:28-35）。 */
-export interface CharacterRelationUi {
-  id: string;
-  fromName: string;
-  toName: string;
-  relationType: string;
-  summary: string;
-  attitude: string;
-}
-
-/** 上游 `CharacterDetailUiState`（:8-27，17 字段）。 */
-export interface CharacterDetailUiState {
-  bookUrl: string;
-  /** 空串表示新建（上游 `characterId: String? = null`）。 */
-  characterId: string;
-  isLoading: boolean;
-  isSaving: boolean;
-  name: string;
-  /** 上游 `aliasesText`：`joinToString(", ")` 的结果，保存时再拆回 JSON 数组。 */
-  aliasesText: string;
-  avatarUri: string;
-  tags: string[];
-  tagInput: string;
-  role: string;
-  voiceGender: string;
-  /** 上游注释：声音池名，存放在人物档案的 voiceAgeBand 列里；空 = 未分配。 */
-  voicePool: string;
-  poolNames: string[];
-  personality: string;
-  summary: string;
-  events: CharacterEventUi[];
-  relations: CharacterRelationUi[];
-}
-
-export function emptyCharacterDetailUiState(bookUrl: string, characterId: string): CharacterDetailUiState {
-  return {
-    bookUrl: bookUrl, characterId: characterId, isLoading: true, isSaving: false,
-    name: '', aliasesText: '', avatarUri: '', tags: [], tagInput: '',
-    role: '', voiceGender: 'unknown', voicePool: '', poolNames: [],
-    personality: '', summary: '', events: [], relations: []
-  };
-}
-
-/** 上游 `CharacterDetailIntent`（:37-51，13 类）。 */
-export type CharacterDetailIntentKind =
-  | 'SetName'
-  | 'SetAliasesText'
-  | 'SetAvatarUri'
-  | 'SetTagInput'
-  | 'AddTag'
-  | 'RemoveTag'
-  | 'SetRole'
-  | 'SetVoiceGender'
-  | 'SetVoicePool'
-  | 'SetPersonality'
-  | 'SetSummary'
-  | 'Save'
-  | 'Delete';
-
-export interface CharacterDetailIntent {
-  kind: CharacterDetailIntentKind;
-  value: string;
-  tag: string;
-  index: number;
-  /** 上游 `Delete(deleteRelations, deleteEvents)` 的两个开关。 */
-  deleteRelations: boolean;
-  deleteEvents: boolean;
-}
-
-export function characterDetailIntent(kind: CharacterDetailIntentKind): CharacterDetailIntent {
-  return { kind: kind, value: '', tag: '', index: -1, deleteRelations: false, deleteEvents: false };
-}
+// 人物详情（`BookKnowledgeContract.kt:7-46`）的契约已迁到
+// `domain/contract/BookKnowledgeContract.ets`（`CharacterDetailUiState` / `CharacterEventUi` /
+// `CharacterRelationUi` / 13 支 Intent / 2 支 Effect），本文件不再保留同名副本 ——
+// 与人物列表同理，两套并存会让页面与容器各引一份、字段悄悄分叉。
+// 容器是 `viewmodel/BookCharacterDetailViewModel.ets`。
 
 // ===== 关系网（BookKnowledgeContract.kt:53-91） =====
 

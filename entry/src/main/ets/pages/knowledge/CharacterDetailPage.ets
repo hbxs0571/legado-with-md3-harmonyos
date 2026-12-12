@@ -2,6 +2,9 @@
  * 人物详情页，对齐上游 `ui/book/knowledge/BookCharacterDetailScreen.kt`（572 行）
  * 与 `BookCharacterDetailViewModel.kt`（298 行）。
  *
+ * 页面本身只做「画」和「转发」：状态与全部动作在
+ * `viewmodel/BookCharacterDetailViewModel.ets`（对齐上游同名 ViewModel）。
+ *
  * 结构（上游 `AppScaffold`）：
  * - 顶栏 `character_detail`，`actions = { if (characterId != null) 删除; 保存 }`；
  * - 内容 `Column(padding h16/v12, spacedBy 12)`：
@@ -12,12 +15,23 @@
  *   → `CharacterReadonlySection(character_events)` 逐个 `InfoCard`
  *   → `CharacterReadonlySection(character_relations)` 逐个 `InfoCard`。
  *
+ * 页面级状态只剩「视图自身」的量（顶栏折叠进度、四个对话框的开关、裁剪手势的中间量），
+ * 其余全部来自容器。
+ *
  * 上游三处「本地无对应能力」的地方，按任务书红线不画假控件：
  * 1. `voicePool` 的候选来自 `VoicePoolStore.enabledPoolNames()`，本地朗读音色池未迁移
  *    （`pages/AppReadAloudSettingsPage.ets:43` 自述「音色池管理页尚未迁移」），
  *    因此 `poolNames` 恒为空、下拉只显示「未分配」，字段本身照存不误；
- * 2. `SetAvatarUri` 在上游是「选完立即 save()」，本地保留同一口径；
- * 3. 头像链接入口需要取图，本地走 `CharacterAvatarStore.saveFromUrl`（同一套裁剪）。
+ * 2. `SetAvatarUri` 在上游是「选完立即 save()」，容器已按同一口径实现；
+ * 3. 头像来源面板与裁剪对话框在上游挂在导航层（`MainNavGraph.kt:1513-1554`）而非页面内，
+ *    本地页面自持这两块；`CharacterAvatarStore.saveFromUrl` 对应上游
+ *    `decodeCharacterAvatarBitmap` 的 http 分支，只在「编辑当前头像」重进裁剪时用到。
+ *
+ * 两处相对旧页面自持实现的修正：
+ * - 头像链接**不进裁剪**：上游 `onUrl` 只有「关面板 + 发 SetAvatarUri」两句
+ *   （`MainNavGraph.kt:1520-1525`），链接由 `AsyncImage` 直接加载；旧页面把 URL 拖进裁剪是错的；
+ * - 新建档案时头像不再用 `'未命名'` 兜底：上游 `SetAvatarUri` 直接调 `save()`，name 为空
+ *   会走 `character_name_empty` 报错分支。旧页面的兜底会让空名字悄悄落库。
  */
 import { picker } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
@@ -27,21 +41,28 @@ import { AppAlertDialog } from '../../components/AppAlertDialog';
 import { UiMenuPanel, UiMenuItem } from '../../components/UiMenu';
 import { SPACE_12, SPACE_16, SPACE_24, SPACE_4, SPACE_8 } from '../../components/UiTokens';
 import {
-  BODY_LARGE, BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL
+  BODY_LARGE, BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_SMALL_EMPHASIZED, TITLE_MEDIUM,
+  TITLE_MEDIUM_EMPHASIZED
 } from '../../components/typography/TypographyTokens';
 import {
-  KNOWLEDGE_CARD_PADDING, KNOWLEDGE_CARD_RADIUS, KnowledgeEditFieldCard, KnowledgeEmptyCard,
+  KNOWLEDGE_CARD_RADIUS, KnowledgeEditFieldCard, KnowledgeEmptyCard,
   KnowledgeFlowTagEditor, KnowledgeInfoCard
 } from '../../components/knowledge/KnowledgeShared';
 import {
-  CharacterDetailUiState, CharacterEventUi, CharacterRelationUi, aliasesToText,
-  emptyCharacterDetailUiState, jsonArrayToList, listToJsonArray, relationBodyText, textToAliasesJson
-} from '../../data/model/KnowledgeContract';
+  CharacterDetailEffect, CharacterDetailIntent, CharacterDetailUiState, CharacterEventUi,
+  CharacterRelationUi, characterDetailIntentAddTag, characterDetailIntentDelete,
+  characterDetailIntentRemoveTag, characterDetailIntentSave, characterDetailIntentSetAliasesText,
+  characterDetailIntentSetAvatarUri, characterDetailIntentSetName,
+  characterDetailIntentSetPersonality, characterDetailIntentSetRole,
+  characterDetailIntentSetSummary, characterDetailIntentSetVoiceGender,
+  characterDetailIntentSetVoicePool, emptyCharacterDetailUiState
+} from '../../domain/contract/BookKnowledgeContract';
+import { relationBodyText } from '../../data/model/KnowledgeContract';
 import {
-  BK_ROLE_FEMALE_LEAD, BK_ROLE_FEMALE_SUPPORTING, BK_ROLE_MALE_LEAD, BK_ROLE_MALE_SUPPORTING,
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile
+  BK_ROLE_FEMALE_LEAD, BK_ROLE_FEMALE_SUPPORTING, BK_ROLE_MALE_LEAD, BK_ROLE_MALE_SUPPORTING
 } from '../../data/repository/BookKnowledgeRepository';
 import { CharacterAvatarCrop, CharacterAvatarStore } from '../../data/repository/CharacterAvatarStore';
+import { BookCharacterDetailViewModel } from '../../viewmodel/BookCharacterDetailViewModel';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 
@@ -57,19 +78,30 @@ const CROP_VIEWPORT_MAX: number = 280;
 const CROP_ZOOM_MIN: number = 1;
 const CROP_ZOOM_MAX: number = 3;
 
-/** 角色下拉的可选项与文案，顺序照上游 `BookCharacterProfile.ALL_ROLES`。 */
+/** 角色下拉的可选项，顺序照上游 `BookCharacterProfile.ALL_ROLES`。文案走 `Strings.get`。 */
 const ROLE_VALUES: string[] = [
   BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING
 ];
-const ROLE_LABELS: string[] = ['男主', '女主', '男配', '女配'];
-/** 声音性别可选项与文案，顺序照上游 `ALL_VOICE_GENDERS`（male / female / unknown）。 */
+/** 对应 `role_male_lead` / `role_female_lead` / `role_male_supporting` / `role_female_supporting`。 */
+const ROLE_STRING_KEYS: string[] = [
+  'role_male_lead', 'role_female_lead', 'role_male_supporting', 'role_female_supporting'
+];
+/** 声音性别可选项，顺序照上游 `ALL_VOICE_GENDERS`（male / female / unknown）。 */
 const VOICE_GENDER_VALUES: string[] = ['male', 'female', 'unknown'];
-const VOICE_GENDER_LABELS: string[] = ['男性', '女性', '未知'];
 
 /** 头像来源面板的三项（上游 `CharacterAvatarSourceSheet` 的三行）。 */
 const AVATAR_SOURCE_PICK: number = 0;
 const AVATAR_SOURCE_URL: number = 1;
 const AVATAR_SOURCE_EDIT: number = 2;
+/**
+ * 面板右上确认钮的命中区与图标尺寸。
+ * 上游 `MediumTonalButton` 无文字时是 `MediumSeriesIconButtonSize = DpSize(40.dp, 40.dp)`，
+ * 图标取 `IconButtonDefaults.mediumIconSize` = 24dp（`SeriesIconButton.kt:52-53`）。
+ */
+const SHEET_ACTION_SIZE: number = 40;
+const SHEET_ACTION_GLYPH: number = 24;
+/** 弹层标题左右各留的内边距（上游 `AppModalBottomSheet.kt:203` 的 `padding(horizontal = 56.dp)`）。 */
+const SHEET_TITLE_SIDE_PADDING: number = 56;
 
 @Component
 export struct CharacterDetailPage {
@@ -77,10 +109,10 @@ export struct CharacterDetailPage {
   @StorageProp('themeColorOnSurface') themeColorOnSurface: string = '#1B1C22';
   @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#45464F';
   @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F1F2F7';
+  @StorageProp('themeColorSurfaceContainer') themeColorSurfaceContainer: string = '#ECE6F0';
   @StorageProp('themeColorSurfaceContainerHighest') themeColorSurfaceContainerHighest: string = '#E3E2E9';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#FBF8FD';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#FFFFFF';
-  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#DCE1FF';
   @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorScrim') themeColorScrim: string = '#66000000';
@@ -93,14 +125,16 @@ export struct CharacterDetailPage {
   @Prop characterId: string = '';
   /** 返回上一页。 */
   onBack: () => void = () => {};
+  /** 展示一条提示（上游 `CharacterDetailEffect.ShowToast`）。 */
+  onToast: (message: string) => void = () => {};
 
-  /** 唯一一份页面状态（上游 `CharacterDetailUiState` 17 字段）。 */
-  @State private uiState: CharacterDetailUiState = emptyCharacterDetailUiState('', '');
+  /** 容器推过来的唯一状态（上游 `CharacterDetailUiState` 17 字段）。 */
+  @State private uiState: CharacterDetailUiState = emptyCharacterDetailUiState();
   /** 顶栏折叠进度。 */
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
 
-  // ── 档案对话框（上游 `showProfileDialog` + 六个 dialog* 本地态）──
+  // ── 档案对话框（上游 `showProfileDialog` + 五个 dialog* 本地态）──
   @State private showProfileDialog: boolean = false;
   @State private dialogName: string = '';
   @State private dialogAliases: string = '';
@@ -134,12 +168,33 @@ export struct CharacterDetailPage {
   /** 头像解码失败标记（上游 `avatarLoadFailed`），失败后退回占位图标。 */
   @State private avatarLoadFailed: boolean = false;
 
+  private model: BookCharacterDetailViewModel | undefined = undefined;
+
   aboutToAppear(): void {
-    const state: CharacterDetailUiState = emptyCharacterDetailUiState(this.bookUrl, this.characterId);
-    state.isLoading = this.characterId.length > 0;
-    this.uiState = state;
-    if (this.characterId.length > 0) {
-      this.load();
+    const context = this.ctx();
+    if (context === undefined) {
+      return;
+    }
+    const model: BookCharacterDetailViewModel = new BookCharacterDetailViewModel();
+    model.bindStateSink((state: CharacterDetailUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: CharacterDetailEffect): void => {
+      this.handleEffect(effect);
+    });
+    // 上游 `NavigateBack` 是 effect，页面收到就返回；容器也留了 finish 通道，
+    // 这里挂同一动作，保证两条路都落到 onBack（幂等，重复调用无副作用）。
+    model.bindFinishAction(() => this.onBack());
+    this.model = model;
+    const id: string | undefined = this.characterId.length > 0 ? this.characterId : undefined;
+    model.initialize(context, this.bookUrl, id, appContainer().bookKnowledgeGateway);
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
     }
   }
 
@@ -147,265 +202,25 @@ export struct CharacterDetailPage {
     return this.getUIContext().getHostContext() ?? undefined;
   }
 
-  private toast(message: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: message });
-  }
-
-  /** 上游 `BookCharacterDetailViewModel.load()`：profile → events(30) → relations(80) → profiles(80) 建 nameMap。 */
-  private load(): void {
-    const context = this.ctx();
-    if (context === undefined || this.bookUrl.length === 0) { return; }
-    appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, this.characterId)
-      .then((profile: BookCharacterProfile | undefined) => {
-        if (profile === undefined) {
-          this.toast(Strings.get('character_load_failed'));
-          this.patchLoading(false);
-          return;
-        }
-        const next: CharacterDetailUiState = emptyCharacterDetailUiState(this.bookUrl, profile.id);
-        next.name = profile.name;
-        next.aliasesText = aliasesToText(profile.aliasesJson);
-        next.avatarUri = profile.avatarUri ?? '';
-        next.tags = jsonArrayToList(profile.tagsJson);
-        next.role = profile.role;
-        next.voiceGender = profile.voiceGender.length > 0 ? profile.voiceGender : 'unknown';
-        // 上游 `poolNameOrEmpty`：库里可能是年龄档（child/teen/…），那些值不算用户池名。
-        next.voicePool = CharacterDetailPage.poolNameOrEmpty(profile.voiceAgeBand);
-        next.personality = profile.personality;
-        next.summary = profile.summary;
-        this.uiState = next;
-        return appContainer().bookKnowledge.getCharacterEvents(context, this.bookUrl, profile.id, undefined, 30)
-          .then((events) => {
-            const eventUi: CharacterEventUi[] = events.map((event): CharacterEventUi => {
-              const title: string = CharacterDetailPage.joinNonBlank(' · ',
-                [event.chapterTitle, event.eventTimeText]);
-              return {
-                id: event.id,
-                title: title.length > 0 ? title : Strings.get('character_events'),
-                content: event.content
-              };
-            });
-            const withEvents: CharacterDetailUiState = this.copyState();
-            withEvents.events = eventUi;
-            withEvents.isLoading = false;
-            this.uiState = withEvents;
-            return appContainer().bookKnowledge.getCharacterRelations(context, this.bookUrl, profile.id, 80);
-          })
-          .then((relations) => {
-            return appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 80)
-              .then((profiles: BookCharacterProfile[]) => {
-                const nameMap: Map<string, string> = new Map<string, string>();
-                for (const item of profiles) { nameMap.set(item.id, item.name); }
-                const relationUi: CharacterRelationUi[] = relations.map((relation): CharacterRelationUi => {
-                  return {
-                    id: relation.id,
-                    fromName: nameMap.get(relation.fromCharacterId) ?? '',
-                    toName: nameMap.get(relation.toCharacterId) ?? '',
-                    relationType: relation.relationType,
-                    summary: relation.summary,
-                    attitude: relation.attitude
-                  };
-                });
-                const withRelations: CharacterDetailUiState = this.copyState();
-                withRelations.relations = relationUi;
-                withRelations.isLoading = false;
-                this.uiState = withRelations;
-              });
-          });
-      })
-      .catch(() => {
-        this.toast(Strings.get('character_load_failed'));
-        this.patchLoading(false);
-      });
-  }
-
-  /** 上游 `Uuid.random().toString()`；本地沿用仓储里的短 id 口径（时间基 36 进制 + 随机尾）。 */
-  private static newId(): string {
-    return `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
-  }
-
-  /** 上游 `poolNameOrEmpty(raw)`：空值或年龄档一律当未分配。 */
-  private static poolNameOrEmpty(raw: string): string {
-    const trimmed: string = raw.trim();
-    if (trimmed.length === 0) { return ''; }
-    const ageBands: string[] = ['child', 'teen', 'young_adult', 'adult', 'elderly', 'unknown'];
-    return ageBands.includes(trimmed) ? '' : trimmed;
-  }
-
-  /** 上游 `listOfNotNull(a, b).joinToString(sep)`：去掉空串再拼。 */
-  private static joinNonBlank(sep: string, parts: string[]): string {
-    const kept: string[] = parts.filter((part: string): boolean => part.trim().length > 0);
-    return kept.join(sep);
-  }
-
-  private copyState(): CharacterDetailUiState {
-    const source: CharacterDetailUiState = this.uiState;
-    const next: CharacterDetailUiState = emptyCharacterDetailUiState(source.bookUrl, source.characterId);
-    next.isLoading = source.isLoading;
-    next.isSaving = source.isSaving;
-    next.name = source.name;
-    next.aliasesText = source.aliasesText;
-    next.avatarUri = source.avatarUri;
-    next.tags = source.tags.slice();
-    next.tagInput = source.tagInput;
-    next.role = source.role;
-    next.voiceGender = source.voiceGender;
-    next.voicePool = source.voicePool;
-    next.poolNames = source.poolNames.slice();
-    next.personality = source.personality;
-    next.summary = source.summary;
-    next.events = source.events.slice();
-    next.relations = source.relations.slice();
-    return next;
-  }
-
-  private patchLoading(loading: boolean): void {
-    const next: CharacterDetailUiState = this.copyState();
-    next.isLoading = loading;
-    this.uiState = next;
-  }
-
-  private setField(field: string, value: string): void {
-    const next: CharacterDetailUiState = this.copyState();
-    if (field === 'name') { next.name = value; }
-    else if (field === 'personality') { next.personality = value; }
-    else if (field === 'summary') { next.summary = value; }
-    this.uiState = next;
-  }
-
-  /** 上游 `AddTag`：去重后追加，清空输入。 */
-  private addTag(tag: string): void {
-    const trimmed: string = tag.trim();
-    if (trimmed.length === 0) { return; }
-    const next: CharacterDetailUiState = this.copyState();
-    if (!next.tags.includes(trimmed)) { next.tags.push(trimmed); }
-    next.tagInput = '';
-    this.uiState = next;
-  }
-
-  /** 上游 `RemoveTag(index)`。 */
-  private removeTag(index: number): void {
-    const next: CharacterDetailUiState = this.copyState();
-    if (index >= 0 && index < next.tags.length) { next.tags.splice(index, 1); }
-    this.uiState = next;
-  }
-
-  /** 上游 `save()`：name 空报错；id 沿用已有；`voiceAgeBand = voicePool`。 */
-  private save(): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const state: CharacterDetailUiState = this.uiState;
-    const name: string = state.name.trim();
-    if (name.length === 0) {
-      this.toast(Strings.get('character_name_empty'));
+  /** 上游 `LaunchedEffect(effects)` 的两支。 */
+  private handleEffect(effect: CharacterDetailEffect): void {
+    if (effect.kind === 'NavigateBack') {
+      this.onBack();
       return;
     }
-    const now: number = Date.now();
-    const existingId: string = state.characterId.length > 0 ? state.characterId : '';
-    const profile: BookCharacterProfile = {
-      id: existingId.length > 0 ? existingId : CharacterDetailPage.newId(),
-      bookUrl: this.bookUrl,
-      name: name,
-      aliasesJson: textToAliasesJson(state.aliasesText),
-      avatarUri: state.avatarUri.length > 0 ? state.avatarUri : undefined,
-      tagsJson: listToJsonArray(state.tags),
-      role: state.role,
-      voiceGender: state.voiceGender.length > 0 ? state.voiceGender : 'unknown',
-      voiceAgeBand: state.voicePool.length > 0 ? state.voicePool : 'unknown',
-      personality: state.personality.trim(),
-      summary: state.summary.trim(),
-      status: BK_STATUS_ACTIVE,
-      source: BK_SOURCE_USER,
-      confidence: 1,
-      schemaVersion: 1,
-      createdAt: now,
-      updatedAt: now
-    };
-    const saving: CharacterDetailUiState = this.copyState();
-    saving.isSaving = true;
-    this.uiState = saving;
-    appContainer().bookKnowledge.upsertCharacterProfile(context, profile)
-      .then(() => {
-        const done: CharacterDetailUiState = this.copyState();
-        done.isSaving = false;
-        done.characterId = profile.id;
-        this.uiState = done;
-        this.toast(Strings.get('character_saved'));
-      })
-      .catch(() => {
-        const failed: CharacterDetailUiState = this.copyState();
-        failed.isSaving = false;
-        this.uiState = failed;
-        this.toast(Strings.get('character_save_failed'));
-      });
+    if (effect.kind === 'ShowToast' && effect.message.length > 0) {
+      this.onToast(effect.message);
+    }
   }
 
-  /**
-   * 上游 `SetAvatarUri` 的「立即 save()」：头像不是打字，选完就该落库。
-   * 只改头像与 updatedAt，其余字段沿用当前 state。
-   */
-  private saveAvatar(avatarUri: string): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const state: CharacterDetailUiState = this.uiState;
-    const withAvatar: CharacterDetailUiState = this.copyState();
-    withAvatar.avatarUri = avatarUri;
-    this.uiState = withAvatar;
-    this.avatarLoadFailed = false;
-    const now: number = Date.now();
-    const profile: BookCharacterProfile = {
-      id: state.characterId.length > 0 ? state.characterId : CharacterDetailPage.newId(),
-      bookUrl: this.bookUrl,
-      name: state.name.trim().length > 0 ? state.name.trim() : '未命名',
-      aliasesJson: textToAliasesJson(state.aliasesText),
-      avatarUri: avatarUri.length > 0 ? avatarUri : undefined,
-      tagsJson: listToJsonArray(state.tags),
-      role: state.role,
-      voiceGender: state.voiceGender.length > 0 ? state.voiceGender : 'unknown',
-      voiceAgeBand: state.voicePool.length > 0 ? state.voicePool : 'unknown',
-      personality: state.personality.trim(),
-      summary: state.summary.trim(),
-      status: BK_STATUS_ACTIVE,
-      source: BK_SOURCE_USER,
-      confidence: 1,
-      schemaVersion: 1,
-      createdAt: now,
-      updatedAt: now
-    };
-    appContainer().bookKnowledge.upsertCharacterProfile(context, profile)
-      .then(() => {
-        const done: CharacterDetailUiState = this.copyState();
-        done.characterId = profile.id;
-        this.uiState = done;
-      })
-      .catch(() => { this.toast(Strings.get('character_save_failed')); });
+  private dispatch(intent: CharacterDetailIntent): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.onIntent(intent);
+    }
   }
 
-  /** 上游 `delete(Delete)`：删档案 → 按两个 Checkbox 连带处理 → `NavigateBack`。 */
-  private deleteProfile(): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const characterId: string = this.uiState.characterId;
-    if (characterId.length === 0) { return; }
-    const avatarUri: string = this.uiState.avatarUri;
-    const chain: Promise<void> = appContainer().bookKnowledge.deleteCharacterProfile(context, this.bookUrl, characterId);
-    chain
-      .then(() => {
-        if (!this.deleteRelations) { return Promise.resolve(); }
-        return appContainer().bookKnowledge.deleteRelationsForCharacter(context, characterId);
-      })
-      .then(() => {
-        if (!this.deleteEvents) { return Promise.resolve(); }
-        return appContainer().bookKnowledge.deleteEventsForCharacter(context, this.bookUrl, characterId);
-      })
-      .then(() => {
-        CharacterAvatarStore.delete(context, avatarUri);
-        this.onBack();
-      })
-      .catch(() => { this.toast(Strings.get('delete_failed')); });
-  }
-
-  /** 打开档案框：把当前 state 灌进六个本地态（上游 `remember(state.xxx)`）。 */
+  /** 打开档案框：把当前 state 灌进五个本地态（上游 `remember(state.xxx)`）。 */
   private openProfileDialog(): void {
     const state: CharacterDetailUiState = this.uiState;
     this.dialogName = state.name;
@@ -416,15 +231,13 @@ export struct CharacterDetailPage {
     this.showProfileDialog = true;
   }
 
-  /** 档案框确认：一次性提交六个字段（上游 `onConfirm` 连发六条 intent）。 */
+  /** 档案框确认：一次性提交五个字段（上游 `onConfirm` 连发五条 intent）。 */
   private confirmProfileDialog(): void {
-    const next: CharacterDetailUiState = this.copyState();
-    next.name = this.dialogName;
-    next.aliasesText = this.dialogAliases;
-    next.role = this.dialogRole;
-    next.voiceGender = this.dialogVoiceGender;
-    next.voicePool = this.dialogPool;
-    this.uiState = next;
+    this.dispatch(characterDetailIntentSetName(this.dialogName));
+    this.dispatch(characterDetailIntentSetAliasesText(this.dialogAliases));
+    this.dispatch(characterDetailIntentSetRole(this.dialogRole));
+    this.dispatch(characterDetailIntentSetVoiceGender(this.dialogVoiceGender));
+    this.dispatch(characterDetailIntentSetVoicePool(this.dialogPool));
     this.showProfileDialog = false;
   }
 
@@ -433,32 +246,50 @@ export struct CharacterDetailPage {
   /** 上游 `onPickLocal`：系统选图器挑一张，再进裁剪。 */
   private pickAvatarLocal(): void {
     const context = this.ctx();
-    if (context === undefined) { return; }
+    if (context === undefined) {
+      return;
+    }
     this.showAvatarSheet = false;
     const options = new picker.DocumentSelectOptions();
     options.fileSuffixFilters = ['图片|.png', '图片|.jpg', '图片|.jpeg', '图片|.webp', '图片|.bmp'];
     options.maxSelectNumber = 1;
     new picker.DocumentViewPicker(context).select(options)
       .then((uris: string[]) => {
-        if (uris.length === 0) { return; }
+        if (uris.length === 0) {
+          return;
+        }
         this.openCrop(uris[0]);
       })
-      .catch(() => { this.toast('选择图片失败'); });
+      .catch(() => {
+        // 上游 `onPickLocal` 失败走 `toastOnUi(it.localizedMessage ?: save_failed)`。
+        this.onToast(Strings.get('save_failed', '保存失败'));
+      });
   }
 
-  /** 上游 `onUrl(url)`：链接直接进裁剪（上游 `decodeCharacterAvatarBitmap` 的 http 分支）。 */
+  /**
+   * 上游 `onUrl(url)`（`MainNavGraph.kt:1520-1525`）：链接**不进裁剪**，直接发 `SetAvatarUri`。
+   *
+   * 上游原文只有两句：`showAvatarSource = false` 与 `viewModel.onIntent(SetAvatarUri(url))`；
+   * 触发条件是 `if (url.isNotBlank()) onUrl(url.trim())` —— **空串时不关面板**。
+   * 链接头像由 `AsyncImage` 直接加载，容器随后按「选完立即 save()」的口径落库。
+   */
   private applyAvatarUrl(): void {
     const url: string = this.avatarUrlInput.trim();
+    if (url.length === 0) {
+      return;
+    }
     this.showAvatarSheet = false;
-    if (url.length === 0) { return; }
-    this.openCrop(url);
+    this.avatarLoadFailed = false;
+    this.dispatch(characterDetailIntentSetAvatarUri(url));
   }
 
   /** 上游 `onEditAvatar`：拿已存下的那一份重新进裁剪。 */
   private editAvatar(): void {
     const uri: string = this.uiState.avatarUri;
     this.showAvatarSheet = false;
-    if (uri.length === 0) { return; }
+    if (uri.length === 0) {
+      return;
+    }
     this.openCrop(uri);
   }
 
@@ -476,7 +307,9 @@ export struct CharacterDetailPage {
   /** 读原图尺寸（上游 `onSuccess` 读 `painter.intrinsicSize`）。 */
   private readCropImageSize(sourceUri: string): void {
     const source = image.createImageSource(sourceUri);
-    if (source === undefined) { return; }
+    if (source === undefined) {
+      return;
+    }
     source.getImageInfo()
       .then((info: image.ImageInfo) => {
         if (info.size.width > 0 && info.size.height > 0) {
@@ -485,13 +318,25 @@ export struct CharacterDetailPage {
         }
       })
       .catch(() => {})
-      .finally(() => { source.release(); });
+      .finally(() => {
+        source.release();
+      });
   }
 
-  /** 裁剪确认：算 `sourceRect` 交给 `CharacterAvatarStore` 落盘，再立即保存。 */
+  /**
+   * 裁剪确认：算 `sourceRect` 交给 `CharacterAvatarStore` 落盘，再发 `SetAvatarUri`。
+   *
+   * 旧头像在这里**当场删**，与上游一致（`MainNavGraph.kt:1544-1546`：
+   * `onSuccess { avatarUri -> deleteCharacterAvatar(context, state.avatarUri); viewModel.onIntent(SetAvatarUri(avatarUri)) }`）。
+   * 此时新文件已落盘，删旧的不会让界面上的图裂开；容器 `save()` 的 `avatarChanged` 分支还会再删一次
+   * `currentProfile.avatarUri` —— 上游也是两处都删，第二次删的是已不存在的路径，`CharacterAvatarStore.delete`
+   * 里 `accessSync` 判过，重复调用无副作用。
+   */
   private confirmCrop(): void {
     const context = this.ctx();
-    if (context === undefined) { return; }
+    if (context === undefined) {
+      return;
+    }
     const crop: CharacterAvatarCrop = {
       zoom: this.cropZoom,
       offsetX: this.cropOffsetX,
@@ -500,23 +345,30 @@ export struct CharacterDetailPage {
     };
     const sourceUri: string = this.cropSourceUri;
     this.cropSourceUri = '';
+    const previousUri: string = this.uiState.avatarUri;
     const isRemote: boolean = sourceUri.startsWith('http://') || sourceUri.startsWith('https://');
     const task: Promise<string> = isRemote
       ? CharacterAvatarStore.saveFromUrl(context, sourceUri, crop)
       : CharacterAvatarStore.save(context, sourceUri, crop);
     task
       .then((avatarUri: string) => {
-        const old: string = this.uiState.avatarUri;
-        if (old.length > 0 && old !== avatarUri) { CharacterAvatarStore.delete(context, old); }
-        this.saveAvatar(avatarUri);
+        CharacterAvatarStore.delete(context, previousUri);
+        this.avatarLoadFailed = false;
+        this.dispatch(characterDetailIntentSetAvatarUri(avatarUri));
       })
-      .catch(() => { this.toast('头像处理失败'); });
+      .catch((error: Error) => {
+        // 上游 `onFailure { toastOnUi(it.localizedMessage ?: getString(save_failed)) }`。
+        this.onToast(error.message.length > 0
+          ? error.message : Strings.get('save_failed', '保存失败'));
+      });
   }
 
   /** 缩放/拖动的夹取（上游 `detectTransformGestures` 里那三段 coerceIn）。 */
   private applyCropGesture(zoomDelta: number, panX: number, panY: number): void {
     const sizePx: number = this.cropViewportSize;
-    if (sizePx <= 1) { return; }
+    if (sizePx <= 1) {
+      return;
+    }
     const newZoom: number = Math.min(CROP_ZOOM_MAX,
       Math.max(CROP_ZOOM_MIN, this.cropZoom * zoomDelta));
     const baseScale: number = Math.max(sizePx / this.cropImageWidth, sizePx / this.cropImageHeight);
@@ -529,22 +381,43 @@ export struct CharacterDetailPage {
 
   private roleLabel(role: string): string {
     const index: number = ROLE_VALUES.indexOf(role);
-    return index >= 0 ? ROLE_LABELS[index] : '';
+    return index >= 0 ? Strings.get(ROLE_STRING_KEYS[index]) : '';
   }
 
+  /** 上游 `voiceGenderDisplayName`：male / female / 其余 → `voice_gender_*` 三条文案。 */
   private voiceGenderLabel(value: string): string {
-    if (value === 'male') { return '男性'; }
-    if (value === 'female') { return '女性'; }
-    return '未知';
+    if (value === 'male') {
+      return Strings.get('voice_gender_male');
+    }
+    if (value === 'female') {
+      return Strings.get('voice_gender_female');
+    }
+    return Strings.get('voice_gender_unknown');
+  }
+
+  /** 上游 `characterId != null` 才画删除按钮。 */
+  private hasCharacterId(): boolean {
+    const id: string | undefined = this.uiState.characterId;
+    return id !== undefined && id.length > 0;
+  }
+
+  /** 上游 `listOfNotNull(a, b).joinToString(sep)`：去掉空串再拼。 */
+  private static joinNonBlank(sep: string, parts: string[]): string {
+    const kept: string[] = parts.filter((part: string): boolean => part.trim().length > 0);
+    return kept.join(sep);
   }
 
   private updateHeader(): void {
     const limit: number = 48;
     const offset: number = this.scroller.currentOffset().yOffset;
     const next: number = Math.min(1, Math.max(0, offset / limit));
-    if (Math.abs(next - this.headerFraction) > 0.001) { this.headerFraction = next; }
+    if (Math.abs(next - this.headerFraction) > 0.001) {
+      this.headerFraction = next;
+    }
     const shouldCollapse: boolean = offset > limit * 0.5;
-    if (shouldCollapse !== this.collapsedHeader) { this.collapsedHeader = shouldCollapse; }
+    if (shouldCollapse !== this.collapsedHeader) {
+      this.collapsedHeader = shouldCollapse;
+    }
   }
 
   @Builder
@@ -556,19 +429,19 @@ export struct CharacterDetailPage {
   @Builder
   topActions() {
     Row() {
-      if (this.uiState.characterId.length > 0) {
+      if (this.hasCharacterId()) {
         TopBarButton({
           icon: 'delete',
           showDivider: false,
-          accessibilityLabel: '删除',
+          accessibilityLabel: Strings.get('delete'),
           onSelect: () => { this.showDeleteDialog = true; }
         })
       }
       TopBarButton({
         icon: 'profileSave',
         showDivider: false,
-        accessibilityLabel: '保存',
-        onSelect: () => this.save()
+        accessibilityLabel: Strings.get('save'),
+        onSelect: () => this.dispatch(characterDetailIntentSave())
       })
     }
   }
@@ -591,7 +464,8 @@ export struct CharacterDetailPage {
       }
       .width(HEADER_AVATAR_SIZE).height(HEADER_AVATAR_SIZE)
       .borderRadius(HEADER_AVATAR_RADIUS)
-      .backgroundColor(this.themeColorSurfaceContainerHighest)
+      // 上游 `GlassCard(cornerRadius = 64.dp, containerColor = surfaceContainerLow)`（`:443-447`）。
+      .backgroundColor(this.themeColorSurfaceContainerLow)
       // 上游 `BookCharacterDetailScreen.kt:444-470` 的 `GlassCard(onClick = onPickAvatar)`
       // 内部 AsyncImage 与 AppIcon 都是 `contentDescription = null`，整块不读屏。
       .accessibilityLevel('no')
@@ -603,10 +477,12 @@ export struct CharacterDetailPage {
 
       Column({ space: SPACE_4 }) {
         Row({ space: SPACE_8 }) {
+          // 上游 `AnimatedTextLine(name.ifBlank { "—" }, titleMedium, modifier = weight(1f, fill = false))`：
+          // `fill = false` 表示名字只占自己需要的宽度，三个 chip 紧跟其后；名字过长时才被压缩。
           Text(this.uiState.name.length > 0 ? this.uiState.name : '—')
             .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1).textAlign(TextAlign.Start)
+            .flexShrink(1).textAlign(TextAlign.Start)
           if (this.roleLabel(this.uiState.role).length > 0) {
             this.headerChip(this.roleLabel(this.uiState.role))
           }
@@ -627,22 +503,30 @@ export struct CharacterDetailPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      .padding(KNOWLEDGE_CARD_PADDING)
-      .borderRadius(KNOWLEDGE_CARD_RADIUS)
+      // 上游 `Column(weight 1f, clip RoundedCornerShape(12.dp), clickable, padding 12, spacedBy 4)`（`:473-479`）。
+      .padding(12)
+      .borderRadius(12)
       .onClick(() => this.openProfileDialog())
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
   }
 
-  /** 上游 `TextCard`：`secondaryContainer` 底 + `labelSmall` + padding 10/10/6/6 + radius 4。 */
+  /**
+   * 上游 `TextCard(resolvedRole)` 等三处**不带任何参数**，即全走默认值
+   * （`card/TextCard.kt:34-47`）：`cornerRadius = 8.dp`、`horizontalPadding = 8.dp`、
+   * `verticalPadding = 4.dp`、背景 `surfaceContainer`、内容色 `onSurface`、
+   * `textStyle = labelSmallEmphasized`、`maxLines = 2` + Ellipsis。
+   */
   @Builder
   headerChip(text: string) {
     Text(text)
-      .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-      .borderRadius(4)
-      .backgroundColor(this.themeColorSecondaryContainer)
+      .fontSize(LABEL_SMALL_EMPHASIZED).fontColor(this.themeColorOnSurface)
+      .fontWeight(FontWeight.Medium)
+      .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      .borderRadius(8)
+      .backgroundColor(this.themeColorSurfaceContainer)
+      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 
   /** 上游 `CharacterReadonlySection`：标题 + 空态卡 / 内容。 */
@@ -676,7 +560,7 @@ export struct CharacterDetailPage {
   @Builder
   roleDropdown() {
     Column({ space: SPACE_4 }) {
-      Text('角色').fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+      Text(Strings.get('character_role')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%').textAlign(TextAlign.Start)
       Row() {
         Text(this.roleLabel(this.dialogRole).length > 0 ? this.roleLabel(this.dialogRole) : '—')
@@ -724,7 +608,7 @@ export struct CharacterDetailPage {
     for (let index = 0; index < ROLE_VALUES.length; index++) {
       items.push({
         key: ROLE_VALUES[index],
-        title: ROLE_LABELS[index],
+        title: Strings.get(ROLE_STRING_KEYS[index]),
         selected: ROLE_VALUES[index] === selected
       });
     }
@@ -779,10 +663,14 @@ export struct CharacterDetailPage {
 
   private static voiceGenderMenuItems(selected: string): UiMenuItem[] {
     const items: UiMenuItem[] = [];
+    const labels: string[] = [
+      Strings.get('voice_gender_male'), Strings.get('voice_gender_female'),
+      Strings.get('voice_gender_unknown')
+    ];
     for (let index = 0; index < VOICE_GENDER_VALUES.length; index++) {
       items.push({
         key: VOICE_GENDER_VALUES[index],
-        title: VOICE_GENDER_LABELS[index],
+        title: labels[index],
         selected: VOICE_GENDER_VALUES[index] === selected
       });
     }
@@ -797,10 +685,10 @@ export struct CharacterDetailPage {
   @Builder
   voicePoolDropdown() {
     Column({ space: SPACE_4 }) {
-      Text('声音池').fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+      Text(Strings.get('character_voice_age_band')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
         .width('100%').textAlign(TextAlign.Start)
       Row() {
-        Text(this.dialogPool.length > 0 ? this.dialogPool : '未分配')
+        Text(this.dialogPool.length > 0 ? this.dialogPool : Strings.get('cast_unassigned'))
           .fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
           .layoutWeight(1).textAlign(TextAlign.Start)
         AppGlyph({ name: 'profileExpandMore', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
@@ -840,7 +728,9 @@ export struct CharacterDetailPage {
   }
 
   private static poolMenuItems(selected: string, poolNames: string[]): UiMenuItem[] {
-    const items: UiMenuItem[] = [{ key: '', title: '未分配', selected: selected.length === 0 }];
+    const items: UiMenuItem[] = [
+      { key: '', title: Strings.get('cast_unassigned'), selected: selected.length === 0 }
+    ];
     for (const name of poolNames) {
       items.push({ key: name, title: name, selected: name === selected });
     }
@@ -897,28 +787,79 @@ export struct CharacterDetailPage {
   }
 
   /**
-   * 头像来源面板（上游 `CharacterAvatarSourceSheet`）：三行来源，或填链接那一屏。
-   * 用 `AppAlertDialog` 承载而不是 bindSheet —— 本页已有两个对话框叠在页面上，
-   * 再挂 sheet 会让返回键顺序与遮罩互相抢，本地既有的「对话框栈」口径更稳。
+   * 头像来源面板的标题行，对齐上游 `AppModalBottomSheet.kt:171-221` 的 hasHeader 布局：
+   * 标题 `titleMediumEmphasized` 居中、左右各留 56dp 给 action，`endAction` 贴右。
+   * 上游 `CharacterAvatarSourceSheet` 只给了 `endAction`，且**仅 editUrl 态才有**
+   * （一枚 `MediumTonalButton(icon = AppIcons.Check, contentDescription = ok)`）。
    */
   @Builder
-  avatarSheetDialog() {
-    Column({ space: SPACE_4 }) {
+  avatarSheetHeader() {
+    Stack({ alignContent: Alignment.Center }) {
+      Text(this.avatarSheetEditUrl
+        ? Strings.get('character_avatar_url')
+        : Strings.get('character_avatar_source'))
+        .fontSize(TITLE_MEDIUM_EMPHASIZED)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.themeColorTextPrimary)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(TextAlign.Center)
+        .padding({ left: SHEET_TITLE_SIDE_PADDING, right: SHEET_TITLE_SIDE_PADDING })
+
       if (this.avatarSheetEditUrl) {
-        TextInput({ text: this.avatarUrlInput, placeholder: Strings.get('character_avatar_url') })
-          .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
-          .backgroundColor(this.themeColorSurfaceContainerLow)
-          .fontColor(this.themeColorOnSurface)
-          .onChange((value: string) => { this.avatarUrlInput = value; })
-      } else {
-        this.avatarSourceRow('profileDownload', Strings.get('select_image'), AVATAR_SOURCE_PICK)
-        this.avatarSourceRow('link', Strings.get('character_avatar_url'), AVATAR_SOURCE_URL)
-        if (this.uiState.avatarUri.length > 0) {
-          this.avatarSourceRow('edit', Strings.get('character_avatar_edit'), AVATAR_SOURCE_EDIT)
+        // 上游 `MediumTonalButton` 无文字形态：40×40 圆、`surfaceContainerLow` 底、24dp 图标。
+        Row() {
+          AppGlyph({ name: 'profileCheck', glyphSize: SHEET_ACTION_GLYPH, tint: this.themeColorOnSurfaceVariant })
         }
+        .width(SHEET_ACTION_SIZE)
+        .height(SHEET_ACTION_SIZE)
+        .borderRadius(SHEET_ACTION_SIZE / 2)
+        .backgroundColor(this.themeColorSurfaceContainerLow)
+        .justifyContent(FlexAlign.Center)
+        .position({ x: '100%', y: 0 })
+        .markAnchor({ x: SHEET_ACTION_SIZE, y: 0 })
+        .accessibilityText(Strings.get('ok'))
+        .onClick(() => this.applyAvatarUrl())
       }
     }
     .width('100%')
+    .height(SHEET_ACTION_SIZE)
+    .padding({ bottom: SPACE_16 })
+  }
+
+  /**
+   * 头像来源面板内容（上游 `CharacterAvatarSourceSheet` 的 content）：
+   * `if (editUrl) AppTextFieldSurface(...) else Column(spacedBy 4.dp){ 三行来源 }`。
+   *
+   * 外层 `padding({ left: 16, right: 16, bottom: 16 })` 对齐上游 `AppModalBottomSheet.kt:159-160`
+   * —— `contentPaddingEnabled` 默认 true 时 Material 分支给内容区补 start/end/bottom 各 16dp
+   * （此时 header 的 action 不再额外补，见 `:186` / `:212`）。
+   */
+  @Builder
+  avatarSheetContent() {
+    Column() {
+      this.avatarSheetHeader()
+      Column({ space: SPACE_4 }) {
+        if (this.avatarSheetEditUrl) {
+          TextInput({ text: this.avatarUrlInput, placeholder: Strings.get('character_avatar_url') })
+            .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
+            .backgroundColor(this.themeColorSurfaceContainerLow)
+            .fontColor(this.themeColorOnSurface)
+            .onChange((value: string) => { this.avatarUrlInput = value; })
+        } else {
+          this.avatarSourceRow('profileDownload', Strings.get('select_image'), AVATAR_SOURCE_PICK)
+          this.avatarSourceRow('link', Strings.get('character_avatar_url'), AVATAR_SOURCE_URL)
+          if (this.uiState.avatarUri.length > 0) {
+            this.avatarSourceRow('edit', Strings.get('character_avatar_edit'), AVATAR_SOURCE_EDIT)
+          }
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding({ left: SPACE_16, right: SPACE_16, bottom: SPACE_16 })
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** 上游 `AvatarSourceRow`：`Row(clickable, padding h16/v14, spacedBy 16)` 图标 24 + 文案 bodyLarge。 */
@@ -1006,35 +947,39 @@ export struct CharacterDetailPage {
               this.characterHeader()
 
               KnowledgeFlowTagEditor({
-                title: '标签',
+                title: Strings.get('character_tags'),
                 tags: this.uiState.tags,
                 showCloseIcon: true,
-                onAddTag: (tag: string) => this.addTag(tag),
-                onRemoveTag: (index: number) => this.removeTag(index)
+                onAddTag: (tag: string) => this.dispatch(characterDetailIntentAddTag(tag)),
+                onRemoveTag: (index: number) => this.dispatch(characterDetailIntentRemoveTag(index))
               })
 
               KnowledgeEditFieldCard({
                 label: Strings.get('character_personality'),
                 value: this.uiState.personality,
                 multiline: true,
-                onValueChange: (value: string) => this.setField('personality', value)
+                onValueChange: (value: string) =>
+                  this.dispatch(characterDetailIntentSetPersonality(value))
               })
 
               KnowledgeEditFieldCard({
                 label: Strings.get('character_summary'),
                 value: this.uiState.summary,
                 multiline: true,
-                onValueChange: (value: string) => this.setField('summary', value)
+                onValueChange: (value: string) =>
+                  this.dispatch(characterDetailIntentSetSummary(value))
               })
 
-              this.readonlySection('事记', '还没有事记', this.uiState.events.length === 0)
+              this.readonlySection(Strings.get('character_events'),
+                Strings.get('character_events_empty'), this.uiState.events.length === 0)
               if (this.uiState.events.length > 0) {
                 ForEach(this.uiState.events, (event: CharacterEventUi) => {
                   this.eventCard(event)
                 }, (event: CharacterEventUi) => event.id)
               }
 
-              this.readonlySection('人物关系', '还没有人物关系', this.uiState.relations.length === 0)
+              this.readonlySection(Strings.get('character_relations'),
+                Strings.get('character_relations_empty'), this.uiState.relations.length === 0)
               if (this.uiState.relations.length > 0) {
                 ForEach(this.uiState.relations, (relation: CharacterRelationUi) => {
                   this.relationCard(relation)
@@ -1061,8 +1006,8 @@ export struct CharacterDetailPage {
           AppAlertDialog({
             title: Strings.get('character_detail'),
             text: '',
-            confirmText: '应用',
-            dismissText: '取消',
+            confirmText: Strings.get('apply'),
+            dismissText: Strings.get('cancel'),
             onConfirm: () => this.confirmProfileDialog(),
             onDismiss: () => { this.showProfileDialog = false; }
           }) {
@@ -1079,13 +1024,13 @@ export struct CharacterDetailPage {
       if (this.showDeleteDialog) {
         Column() {
           AppAlertDialog({
-            title: '删除',
+            title: Strings.get('delete'),
             text: Strings.get('character_delete_message'),
-            confirmText: '删除',
-            dismissText: '取消',
+            confirmText: Strings.get('delete'),
+            dismissText: Strings.get('cancel'),
             onConfirm: () => {
               this.showDeleteDialog = false;
-              this.deleteProfile();
+              this.dispatch(characterDetailIntentDelete(this.deleteRelations, this.deleteEvents));
             },
             onDismiss: () => { this.showDeleteDialog = false; }
           }) {
@@ -1099,32 +1044,9 @@ export struct CharacterDetailPage {
       }
 
       // ── 头像来源 ──
-      if (this.showAvatarSheet) {
-        Column() {
-          AppAlertDialog({
-            title: this.avatarSheetEditUrl ? '图片链接' : Strings.get('character_avatar_source'),
-            text: '',
-            confirmText: this.avatarSheetEditUrl ? '确定' : '取消',
-            dismissText: this.avatarSheetEditUrl ? '取消' : '',
-            onConfirm: () => {
-              if (this.avatarSheetEditUrl) { this.applyAvatarUrl(); }
-              else { this.showAvatarSheet = false; }
-            },
-            onDismiss: () => {
-              if (this.avatarSheetEditUrl) {
-                this.avatarSheetEditUrl = false;
-              } else {
-                this.showAvatarSheet = false;
-              }
-            }
-          }) {
-            this.avatarSheetDialog()
-          }
-        }
-        .width('100%').height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.themeColorScrim)
-      }
+      // 上游 `CharacterAvatarSourceSheet` 是 `AppModalBottomSheet`（底部弹层），
+      // 不是居中对话框；外壳与动画交给 ArkUI `bindSheet`，挂在根 Stack 上。
+      // （面板本体在 build 末尾的 bindSheet 里）
 
       // ── 裁剪框 ──
       if (this.cropSourceUri.length > 0) {
@@ -1132,8 +1054,8 @@ export struct CharacterDetailPage {
           AppAlertDialog({
             title: Strings.get('character_avatar_crop'),
             text: '',
-            confirmText: '应用',
-            dismissText: '取消',
+            confirmText: Strings.get('apply'),
+            dismissText: Strings.get('cancel'),
             onConfirm: () => this.confirmCrop(),
             onDismiss: () => { this.cropSourceUri = ''; }
           }) {
@@ -1150,5 +1072,21 @@ export struct CharacterDetailPage {
     .backgroundColor(this.themeAppBackground.length > 0
       ? Color.Transparent
       : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
+    // 上游 `AppModalBottomSheet` 的 Material 分支（`AppModalBottomSheet.kt:145-153`）：
+    // 底部弹层、抓手在顶部、容器色 `surfaceContainer`（本地 `themeColorSurfaceTertiary`）。
+    // 本地全仓同形用法见 `pages/AppCoverSettingsPage.ets:495`、`components/knowledge/CharacterIdentifySheet.ets:732`。
+    .bindSheet(this.showAvatarSheet, this.avatarSheetContent(), {
+      height: SheetSize.FIT_CONTENT,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.themeColorSurfaceTertiary,
+      onDisappear: () => {
+        // 上游 `onDismissRequest` 关掉面板；editUrl 态再关一次退回来源列表
+        // （上游 `remember(show)` 在 show 变 false 时把 editUrl 重置，这里等价处理）。
+        this.showAvatarSheet = false;
+        this.avatarSheetEditUrl = false;
+        this.avatarUrlInput = '';
+      }
+    })
   }
 }

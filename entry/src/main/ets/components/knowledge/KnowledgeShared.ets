@@ -10,7 +10,7 @@
  * 与 `ThemeSettings.kt:28-29 baseCardCornerRadius: Float = 16f` 互相印证）。
  */
 import { AppAlertDialog } from '../AppAlertDialog';
-import { BODY_MEDIUM, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM } from '../typography/TypographyTokens';
+import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { Strings } from '../../lib/Strings';
 
 /** 卡片圆角（上游 `GlassCard` 默认 `MiuixCardDefaults.CornerRadius` = 16.dp）。 */
@@ -28,6 +28,17 @@ export const TAG_CHIP_PADDING_V: number = 6;
 export const TAG_CHIP_GAP: number = 6;
 /** 标签删除图标尺寸（上游 `AppIcon(Close, size = 12.dp)`）。 */
 export const TAG_CHIP_CLOSE_SIZE: number = 12;
+
+/**
+ * 空态笑脸池，逐字照抄上游 `ui/widget/components/EmptyMessage.kt:40-43` 的默认 `faces`。
+ * 与 `pages/DiscoverPage.ets:125` 的 `EMPTY_FACES` 同一份。
+ */
+const EMPTY_FACES: string[] = [
+  '(；′⌒`)', '(つ﹏⊂)', '(•̀ᴗ•́)و', '(๑•́ ₃ •̀๑)',
+  '(눈‸눈)', '(ಥ﹏ಥ)', '(｡•́︿•̀｡)'
+];
+/** 上游 `faceTextSize: TextUnit = 32.sp`。 */
+const EMPTY_FACE_SIZE: number = 32;
 
 /**
  * 上游 `KnowledgeEditFieldCard`（:33-88）。
@@ -85,8 +96,8 @@ export struct KnowledgeEditFieldCard {
       if (this.showDialog) {
         AppAlertDialog({
           title: this.label,
-          confirmText: '应用',
-          dismissText: '取消',
+          confirmText: Strings.get('apply'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             this.showDialog = false;
             this.onValueChange(this.dialogValue);
@@ -229,8 +240,8 @@ export struct KnowledgeFlowTagEditor {
       if (this.showAddDialog) {
         AppAlertDialog({
           title: this.title,
-          confirmText: '应用',
-          dismissText: '取消',
+          confirmText: Strings.get('apply'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             const tag: string = this.newTagValue.trim();
             this.showAddDialog = false;
@@ -251,8 +262,8 @@ export struct KnowledgeFlowTagEditor {
         AppAlertDialog({
           title: this.title,
           text: this.removeTagName,
-          confirmText: '删除',
-          dismissText: '取消',
+          confirmText: Strings.get('delete'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             const index: number = this.removeTagIndex;
             this.showRemoveDialog = false;
@@ -282,12 +293,15 @@ export struct KnowledgeInfoCard {
 
   build() {
     Column({ space: 4 }) {
-      Text(this.title.length > 0 ? this.title : '未知')
+      // 上游 `AnimatedTextLine(title, bodyMedium, overflow = Ellipsis)` 没给 `maxLines`，
+      // 取默认 `Int.MAX_VALUE`（不限行），这里同样不设。
+      Text(this.title.length > 0 ? this.title : Strings.get('character_unknown'))
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').textAlign(TextAlign.Start)
+      // 上游 `bodySmall`（12），不是 `labelSmall`（11）。
       Text(this.body.length > 0 ? this.body : Strings.get('character_no_summary'))
-        .fontSize(LABEL_SMALL).fontColor(this.themeColorOnSurfaceVariant)
+        .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant)
         .maxLines(4).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').textAlign(TextAlign.Start)
     }
@@ -299,17 +313,48 @@ export struct KnowledgeInfoCard {
   }
 }
 
-/** 上游 `CharacterReadonlySection` 的空态：`GlassCard{ Box(padding vertical 16, Center){ EmptyMessage(text) } }`。 */
+/**
+ * 上游 `CharacterReadonlySection` 的空态：`GlassCard{ Box(padding vertical 16, Center){ EmptyMessage(text) } }`。
+ *
+ * 内层 `EmptyMessage`（`ui/widget/components/EmptyMessage.kt:33-94`）不是一个纯文案，而是
+ * `Column(wrapContentSize, padding 16, CenterHorizontally, spacedBy 8)`：
+ * 32sp 笑脸（点一下换一张）+ `labelMediumEmphasized` 文案（居中、最多 2 行、最宽 240dp）。
+ * 这里逐项照搬，笑脸池与 `pages/DiscoverPage.ets:125` 的 `EMPTY_FACES` 同源。
+ */
 @Component
 export struct KnowledgeEmptyCard {
   @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F1F2F7';
-  @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#45464F';
+  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
+  @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
 
   @Prop text: string = '';
 
+  /** 上游 `var currentFace by remember { mutableStateOf(faces.random()) }`。 */
+  @State private faceIndex: number = Math.floor(Math.random() * EMPTY_FACES.length);
+
+  private currentFace(): string {
+    const index = Math.floor(this.faceIndex) % EMPTY_FACES.length;
+    return EMPTY_FACES[index < 0 ? 0 : index];
+  }
+
   build() {
     Row() {
-      Text(this.text).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
+      Column({ space: 8 }) {
+        Text(this.currentFace())
+          .fontSize(EMPTY_FACE_SIZE).fontColor(this.themeColorTextPrimary)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            // 上游 `currentFace = faces.random()`：点一下换一张脸。
+            this.faceIndex = (this.faceIndex + 1) % EMPTY_FACES.length;
+          })
+        Text(this.text)
+          .fontSize(LABEL_MEDIUM_EMPHASIZED).fontColor(this.themeColorTextSecondary)
+          .textAlign(TextAlign.Center)
+          .maxLines(2)
+          .constraintSize({ maxWidth: 240 })
+      }
+      .padding(16)
+      .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
     .padding({ top: 16, bottom: 16 })
