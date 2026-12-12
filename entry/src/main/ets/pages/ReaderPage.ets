@@ -106,6 +106,23 @@ import {
   selectionIncludesTitle, selectionBodyStart
 } from '../reader/core/selection/ReaderSelection';
 import { ReaderCurlTouchPolicy } from '../reader/core/transition/ReaderPageCurl';
+// 批12 判据③：版面度量算式已搬进 reader/core/layout/ReaderPageMetrics.ets。
+// 页面保留同名方法只是 Host 接口与 deps 的桥，方法体一行转发。
+import {
+  calculateReaderBottomJustifyGaps as calculateReaderBottomJustifyGapsCore,
+  readerBackgroundImageAlpha, readerBackgroundImageSource,
+  readerQuickMarkPanelWidth, readerStatusBarReserve as readerStatusBarReserveVp
+} from '../reader/core/layout/ReaderPageMetrics';
+// 批12 判据③：正文指纹与页表判定同样是纯函数，搬进 reader/core/content/。
+import {
+  readerContentFingerprint, readerHasChapterPages, readerReverseByCodePoint
+} from '../reader/core/content/ReaderContentFingerprint';
+// 批12 判据③：朗读定位用的页表算法（章内页序 / 章内页首位移 / 真实章节数）搬进 core。
+import {
+  readerChapterPageStartVp, readerFindReadAloudPageOrdinal, readerPageBodyStart, readerRealChapterCount
+} from '../reader/core/page/ReaderReadAloudPosition';
+// 批12 判据③：正文图片尺寸的异步加载（分页引擎要的 IO）搬进 core。
+import { loadImageSizesForDocument as loadImageSizesForDocumentCore } from '../reader/core/image/ReaderImageSizeLoader';
 import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
 import { SemanticInlineStyle } from '../lib/HtmlStyledText';
 import { inlineStyleToCanvasRange } from '../lib/InlineStyleRanges';
@@ -3340,24 +3357,7 @@ export struct ReaderPage {
   }
 
   reverseContentByCodePoint(content: string): string {
-    const characters: string[] = [];
-    for (let index = 0; index < content.length; index++) {
-      const firstUnit = content.charCodeAt(index);
-      if (firstUnit >= 0xD800 && firstUnit <= 0xDBFF && index + 1 < content.length) {
-        const secondUnit = content.charCodeAt(index + 1);
-        if (secondUnit >= 0xDC00 && secondUnit <= 0xDFFF) {
-          characters.push(content.substring(index, index + 2));
-          index++;
-          continue;
-        }
-      }
-      characters.push(content.charAt(index));
-    }
-    let reversed: string = '';
-    for (let index = characters.length - 1; index >= 0; index--) {
-      reversed += characters[index] ?? '';
-    }
-    return reversed;
+    return readerReverseByCodePoint(content);
   }
 
   private chooseImageStyle(style: string): void {
@@ -3406,10 +3406,7 @@ export struct ReaderPage {
    * 占位页不参与这个判断——占位页是「等着被替换」的记号，不是「已经有正文」。
    */
   hasChapterPages(chapterIndex: number): boolean {
-    for (const page of this.localReaderPages) {
-      if ((page.chapterIndex ?? 0) === chapterIndex && page.messageText === undefined) { return true; }
-    }
-    return false;
+    return readerHasChapterPages(this.localReaderPages, chapterIndex);
   }
 
   /**
@@ -3510,39 +3507,17 @@ export struct ReaderPage {
    */
   calculateReaderBottomJustifyGaps(pageHeight: number, lineHeight: number,
     titleReservedLines: number): number[] {
-    const columns = Math.max(1, this.resolveReaderColumnCount());
-    const zeros: number[] = [];
-    for (let index = 0; index < columns; index++) { zeros.push(0); }
-    if (!this.textBottomJustify) { return zeros; }
-    // 连续滚动没有「页底」这个概念：页高就是内容高，把剩余高度摊进行间会把
-    // 下一章的行推到本页已有的行上（画布按 extent 堆叠，靠位移区分页）。
-    if (this.readerPageTurnControllerLogic.usesCanvasScroll()) { return zeros; }
-    const page = this.localReaderPages[this.currentPageIndex];
-    if (page === undefined || page.titleOnly || page.lines.length <= 1) { return zeros; }
-    const result: number[] = [];
-    for (let column = 0; column < columns; column++) {
-      let columnLines = 0;
-      let usedHeight = 0;
-      let lastHeight = 0;
-      let lastImageOnly = false;
-      for (let index = 0; index < page.lines.length; index++) {
-        const line = page.lines[index];
-        if (line === undefined) { continue; }
-        const lineColumn = page.lineColumns.length > index ? (page.lineColumns[index] ?? 0) : 0;
-        if (lineColumn !== column) { continue; }
-        columnLines++;
-        usedHeight += line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter;
-        lastHeight = line.height;
-        lastImageOnly = line.imageOnly;
-      }
-      if (columnLines <= 1 || lastImageOnly) { result.push(0); continue; }
-      // 标题已进块流，页容量里已经扣过标题高度，这里不再二次扣预留。
-      const surplus = pageHeight - usedHeight;
-      // 上游两条提前返回：剩余高度还够一行（或为负）就不摊分
-      if (surplus <= 0 || surplus >= lastHeight + lineHeight) { result.push(0); continue; }
-      result.push(surplus / (columnLines - 1));
-    }
-    return result;
+    // 批12 判据③：算式在 reader/core/layout/ReaderPageMetrics.ets，这里只摊平页面读状态。
+    return calculateReaderBottomJustifyGapsCore({
+      columns: this.resolveReaderColumnCount(),
+      textBottomJustify: this.textBottomJustify,
+      canvasScroll: this.readerPageTurnControllerLogic.usesCanvasScroll(),
+      pages: this.localReaderPages,
+      currentPageIndex: this.currentPageIndex,
+      pageHeight: pageHeight,
+      lineHeight: lineHeight,
+      titleReservedLines: titleReservedLines
+    });
   }
 
   /**
@@ -3821,12 +3796,7 @@ export struct ReaderPage {
 
   /** 真实章节数：原有逻辑原样搬过来，行为不变。 */
   private realChapterCount(): number {
-    const titles = appContainer().book.cachedChapterTitles(this.book);
-    if (titles.length > 0) {
-      return titles.length;
-    }
-    const count = Number(this.book.chapterCount ?? '');
-    return Number.isInteger(count) && count > 0 ? count : 1;
+    return readerRealChapterCount(appContainer().book.cachedChapterTitles(this.book), this.book.chapterCount ?? '');
   }
 
   getChapterIndex(): number {
@@ -3999,12 +3969,8 @@ export struct ReaderPage {
    * 正文没变时指纹稳定仍能命中，编辑正文后指纹改变就让旧页表失效。
    */
   contentFingerprint(text: string): string {
-    let hash = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-      hash ^= text.charCodeAt(i);
-      hash = Math.imul(hash, 16777619) >>> 0;
-    }
-    return hash.toString(36);
+    // 批12 判据③：FNV-1a 算式搬进 reader/core/content/ReaderContentFingerprint.ets。
+    return readerContentFingerprint(text);
   }
 
   getFullBookPaginationLayoutKey(): string {
@@ -4015,33 +3981,8 @@ export struct ReaderPage {
     document: LocalSemanticDocument,
     sizes: Map<string, ReaderIntrinsicImageSize>
   ): Promise<void> {
-    for (let paragraphIndex = 0; paragraphIndex < document.paragraphs.length; paragraphIndex++) {
-      const paragraph = document.paragraphs[paragraphIndex];
-      if (paragraph === undefined) { continue; }
-      for (let partIndex = 0; partIndex < paragraph.parts.length; partIndex++) {
-        const part = paragraph.parts[partIndex];
-        if (part?.kind !== 'image' || sizes.has(part.value)) { continue; }
-        let source: image.ImageSource | undefined = undefined;
-        try {
-          source = image.createImageSource(part.value);
-          const info = await source.getImageInfo();
-          if (info.size.width > 0 && info.size.height > 0) {
-            const density = info.density > 0 ? info.density / 160 : 1;
-            const context = this.getUIContext();
-            sizes.set(part.value, {
-              width: context.px2vp(info.size.width / density),
-              height: context.px2vp(info.size.height / density)
-            });
-          }
-        } catch (error) {
-          console.error(`[ReaderPage] 读取正文图片尺寸失败: ${error}`);
-        } finally {
-          if (source !== undefined) {
-            try { await source.release(); } catch (error) { console.error(`[ReaderPage] 释放图片源失败: ${error}`); }
-          }
-        }
-      }
-    }
+    // 批12 判据③：IO 与算式搬进 reader/core/image/ReaderImageSizeLoader.ets。
+    await loadImageSizesForDocumentCore(document, sizes, this.getUIContext());
   }
 
   getWholeBookPageIndex(): number {
@@ -4136,11 +4077,9 @@ export struct ReaderPage {
    * 所以本轮不会引入「开关菜单整章重排」。
    */
   readerStatusBarReserve(): number {
-    // 上游 statusPlaceholderGone = hideStatusBar || inMultiWindow。
-    // 本地没有多窗口形态（docs/PROJECT.md 范围之外），只判 hideStatusBar。
-    if (this.hideStatusBar) { return 0; }
-    // 取整到 0.5vp：状态栏高度是设备常数，亚像素抖动会让分页键每帧变化、反复重排。
-    return Math.max(0, Math.round(this.appTopInset * 2) / 2);
+    // 批12 判据③：算式搬进 reader/core/layout/ReaderPageMetrics.ets（纯函数），
+    // 这里只把页面读状态摊平成入参。
+    return readerStatusBarReserveVp(this.hideStatusBar, this.appTopInset);
   }
 
   private getReaderLetterSpacingFp(fontSize: number): number {
@@ -4181,8 +4120,7 @@ export struct ReaderPage {
    * 阅读页的可用宽度就是 readerContentWidth，两侧各留 16vp 边距。
    */
   quickMarkPanelWidth(): number {
-    const available = this.readerContentWidth > 0 ? this.readerContentWidth : 360;
-    return Math.max(220, available - 32);
+    return readerQuickMarkPanelWidth(this.readerContentWidth);
   }
 
   /**
@@ -4409,10 +4347,7 @@ export struct ReaderPage {
    * page.startPosition（对应上游 start==Int.MAX 时返回 0）。
    */
   private readerPageBodyStart(page: LocalReaderPage): number {
-    // B-101 已接入：判定收敛到 ReaderPageIdentity.pageStart（上游 ReaderPageNavigator.kt:261-275），
-    // 不再在这里另写一套「跳过标题行取最小起点」。
-    const start = pageStart(page);
-    return start === undefined ? page.startPosition : start;
+    return readerPageBodyStart(page);
   }
 
   /**
@@ -4421,15 +4356,7 @@ export struct ReaderPage {
    * chapterPages 是本章各页在页表里的下标，按章内页序排列。
    */
   private findReadAloudPageOrdinal(chapterPosition: number, chapterPages: number[]): number {
-    if (chapterPages.length === 0) { return 0; }
-    let ordinal = 0;
-    while (ordinal + 1 < chapterPages.length) {
-      const nextIdx = chapterPages[ordinal + 1] ?? -1;
-      const nextPage = this.localReaderPages[nextIdx];
-      if (nextPage === undefined) { break; }
-      if (chapterPosition > this.readerPageBodyStart(nextPage)) { ordinal++; } else { break; }
-    }
-    return ordinal;
+    return readerFindReadAloudPageOrdinal(this.localReaderPages, chapterPosition, chapterPages);
   }
 
   /**
@@ -4441,34 +4368,15 @@ export struct ReaderPage {
    * extent 口径与 seekReaderScrollAbsolute / readerScrollAbsoluteOffset 一致。
    */
   private chapterPageStartVp(chapterOrdinal: number): number {
-    const pages = this.localReaderPages;
-    const current = pages[this.currentPageIndex];
-    const currentChapter = current?.chapterIndex ?? this.getChapterIndex();
+    // 批12 判据③：遍历与算术在 reader/core/page/ReaderReadAloudPosition.ets。
     const footerReserve = this.readerInfoControllerLogic.isReaderFooterVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(false) : 0;
     const headerReserve = this.readerInfoControllerLogic.isReaderHeaderVisible() ? this.readerInfoControllerLogic.getReaderInfoReserve(true) : 0;
-    const bodyHeight = this.getBodyContentHeight(headerReserve, footerReserve);
-    let startVp = 0;
-    let order = 0;
-    for (let index = 0; index < pages.length && order <= chapterOrdinal; index++) {
-      const page = pages[index];
-      if (page === undefined || (page.chapterIndex ?? 0) !== currentChapter) { continue; }
-      if (order < chapterOrdinal) {
-        let used = 0;
-        for (const line of page.lines) {
-          used += line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter;
-        }
-        if (page.titleOnly && used <= 0) { used = Math.max(1, bodyHeight); }
-        startVp += Math.max(1, used);
-      } else {
-        const bodyStart = this.readerPageBodyStart(page);
-        for (const line of page.lines) {
-          if (line.titleLine === true || line.startPosition >= bodyStart) { break; }
-          startVp += line.verticalSpaceBefore + line.height + line.paragraphSpacingAfter;
-        }
-      }
-      order++;
-    }
-    return startVp;
+    return readerChapterPageStartVp({
+      pages: this.localReaderPages,
+      currentPageIndex: this.currentPageIndex,
+      chapterIndex: this.getChapterIndex(),
+      bodyHeight: this.getBodyContentHeight(headerReserve, footerReserve)
+    }, chapterOrdinal);
   }
 
   getReaderContentSegments(): ReaderContentSegment[] {
@@ -4678,14 +4586,12 @@ export struct ReaderPage {
 
   /** 背景图片的 `file://` URI；空串时返回空串，由调用方判断是否渲染。 */
   private backgroundImageSource(): string {
-    const path = this.readerBackgroundImage;
-    if (path.length === 0) { return ''; }
-    return path.startsWith('file://') ? path : `file://${path}`;
+    return readerBackgroundImageSource(this.readerBackgroundImage);
   }
 
   /** 上游 readerBackgroundAlpha：0..100 百分比换算成 0..1。 */
   private backgroundImageAlpha(): number {
-    return Math.max(0, Math.min(1, this.backgroundAlpha / 100));
+    return readerBackgroundImageAlpha(this.backgroundAlpha);
   }
 
   build() {
