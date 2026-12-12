@@ -45,6 +45,16 @@ export interface LocalSemanticPart {
    * 本地只在富文本块的链接区间上带值，普通正文恒为空。
    */
   link?: string;
+  /**
+   * 图片段的**完整源串**（`uri;{json}` 原文，不含 `[[EPUB_IMAGE:` 与 `]]`）。
+   *
+   * [value] 只存 URI——图片尺寸查询、落盘文件名、绘制取图都按它做，多一个字符就对不上；
+   * 而逐图排版参数（`style` / `width` / `click` 等）挂在 URI 之后的分号段里。上游从不改写
+   * `<img src>`，参数天然留在正文里（`ReaderChapterBlockMeasurer.kt:449` 直接读 `item.source`）；
+   * 本地把标记换成 `[[EPUB_IMAGE:uri;参数]]` 后必须单独留一份完整串，否则参数段没有承载位。
+   * 只有 `kind === 'image'` 且源串带参数段时才有值。
+   */
+  imageSource?: string;
 }
 
 export interface LocalSemanticParagraph {
@@ -143,7 +153,7 @@ export class LocalTextSemantics {
     const paragraphs: LocalSemanticParagraph[] = [];
     const semanticContent: string[] = [];
     const sourcePositionMap: number[] = [0];
-    const imagePattern: RegExp = /\[\[EPUB_IMAGE:([^;\]\r\n]+)(?:;[^\]\r\n]*)?\]\]/g;
+    const imagePattern: RegExp = /\[\[EPUB_IMAGE:([^;\r\n\]]+)(;[^\r\n]*?)?\]\]/g;
     const lines = rawBody.length === 0 ? [] : rawBody.split(/\r\n|\n|\r/);
     let position = 0;
     let sourcePosition = 0;
@@ -208,7 +218,9 @@ export class LocalTextSemantics {
           trimmedText.endsWith('</usehtml>');
         const parts: LocalSemanticPart[] = [];
         const paragraphStart = position;
-        const imageOnlyParagraph = /^\s*(?:\[\[EPUB_IMAGE:[^;\]\r\n]+(?:;[^\]\r\n]*)?\]\]\s*)+$/.test(paragraphText);
+        // 整段只有图片标记时才走纯图片段。参数段里可能含 `]`（`{"js":"a[0]"}`），
+        // 所以结尾 `]]` 必须靠非贪婪 `*?` 让位，不能用「不含 `]`」的字符类。
+        const imageOnlyParagraph = /^\s*(?:\[\[EPUB_IMAGE:[^;\r\n\]]+(?:;[^\r\n]*?)?\]\]\s*)+$/.test(paragraphText);
         appendSourceOnly(line.substring(0, start));
         if (isRichHtml) {
           // 富文本块：对齐上游 `ReaderChapterSource.kt:162-169` —— 语义文本取
@@ -335,7 +347,17 @@ export class LocalTextSemantics {
           }
           const imageUri = match[1] ?? '';
           if (imageUri.length > 0) {
-            parts.push({ kind: 'image', value: imageUri, startPosition: position, endPosition: position + 1, leadingIndent: false });
+            const imageParam = match[2] ?? '';
+            // 带参数段时留一份完整源串：`value` 只存 URI（尺寸查询/落盘/取图都按它做），
+            // 参数段单独挂在 `imageSource` 上供 `resolveReaderImageOptions` 解析。
+            if (imageParam.length > 0) {
+              parts.push({
+                kind: 'image', value: imageUri, imageSource: imageUri + imageParam,
+                startPosition: position, endPosition: position + 1, leadingIndent: false
+              });
+            } else {
+              parts.push({ kind: 'image', value: imageUri, startPosition: position, endPosition: position + 1, leadingIndent: false });
+            }
             appendBoth('\uFFFC');
           }
           cursor = match.index + match[0].length;

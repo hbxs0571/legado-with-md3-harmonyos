@@ -12,6 +12,7 @@ import htmlPurifyChainTest from './HtmlPurifyChain.test';
 import htmlStyledTextTest from './HtmlStyledText.test';
 import htmlParagraphStyleTest from './HtmlParagraphStyle.test';
 import inlineStyleRangesTest from './InlineStyleRanges.test';
+import readerImageLayoutTest from './ReaderImageLayout.test';
 import systemTtsFileSynthesizerTest from './SystemTtsFileSynthesizer.test';
 import h20FlowingTextTest from './H20FlowingText.test';
 import themeBackgroundOpacityTest from './ThemeBackgroundOpacity.test';
@@ -51,6 +52,7 @@ export default function testsuite(): void {
   htmlPurifyChainTest();
   htmlStyledTextTest();
   inlineStyleRangesTest();
+  readerImageLayoutTest();
   htmlParagraphStyleTest();
   systemTtsFileSynthesizerTest();
   h20FlowingTextTest();

@@ -17,6 +17,12 @@ import { SourceHttp } from './SourceHttp';
 
 /** 与上游 `AppPattern.imgPattern` 同一写法，也与本地 `ReaderBodyOnlyFilter.IMG_PATTERN` 一致。 */
 const IMG_PATTERN: RegExp = new RegExp('<img[^>]*src="([^"]*(?:"[^>]+\\})?)"[^>]*>', 'g');
+/**
+ * 图片源串里「地址」与「逐图参数」的分隔符，与上游 `AnalyzeUrl.paramPattern` 同形
+ * （`legado-with-MD3/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt:799`）：
+ * 逗号后必须紧跟 `{`，地址里含逗号的防盗链参数不会被误切。
+ */
+const IMAGE_PARAM_SEPARATOR: RegExp = /\s*,\s*(?=\{)/;
 /** 上游 `SourceImageDecoder.MAX_BYTES = 8 * 1024 * 1024`：超过这个体积的图片直接判失败。 */
 const MAX_IMAGE_BYTES: number = 8 * 1024 * 1024;
 /** 图片子目录名，对齐上游 `cacheImageFolderName`。 */
@@ -249,6 +255,12 @@ export class BookImageService {
    * 阅读器（`ReaderPage.getReaderContentSegments`）只认 `[[EPUB_IMAGE:路径]]`，
    * 在线书的 `<img>` 若原样留在正文里就只是一串标签文本。改写后图片才真正显示出来。
    * 未成功落盘的图片直接丢掉标签，避免留下空图位。
+   *
+   * **逐图参数段必须原样带走**（批12）：`<img src="a.jpg,{"style":"FULL","width":"80%"}"` 的
+   * 逗号段是这张图的排版参数，上游从不去改写 `<img>`、参数天然留在正文里
+   * （`ReaderChapterBlockMeasurer.kt:449` 直接读 `item.source`）。本地换成标记时必须把它接在
+   * 路径之后：`[[EPUB_IMAGE:路径;{"style":"FULL"}]]`，否则 `style`/`width`/`click`/`js`
+   * 全部丢失，逐图排版退化成只有书级配置。
    */
   static rewriteContent(cacheDir: string, chapterUrl: string, content: string): string {
     const dir = `${cacheDir}/${IMAGE_DIR}`;
@@ -257,6 +269,9 @@ export class BookImageService {
       if (raw.length === 0) {
         return '';
       }
+      // 注意：绝对地址与落盘文件名都按**含参数整串**算，与 `saveImages` 的 `flowImages`
+      // 保持同一口径（上游 `getImageFile(dir, src)` 的 src 也是含参数的整串），
+      // 否则同一张图在下载与改写两处会算出不同 md5，标记永远命中不到已落盘的文件。
       const absolute = BookImageService.absoluteUrl(chapterUrl, raw);
       if (absolute.length === 0) {
         return '';
@@ -265,7 +280,17 @@ export class BookImageService {
       if (!fileIo.accessSync(file)) {
         return '';
       }
-      return `\n[[EPUB_IMAGE:${file}]]\n`;
+      // 切出参数段拼回标记：分隔符与上游 `paramPattern` 同形（逗号后必须紧跟 `{`），
+      // 地址里含逗号的防盗链参数不会被误切。
+      const separator = IMAGE_PARAM_SEPARATOR.exec(raw);
+      if (separator === null) {
+        return `\n[[EPUB_IMAGE:${file}]]\n`;
+      }
+      const params = raw.substring(separator.index + separator[0].length).trim();
+      if (params.length === 0) {
+        return `\n[[EPUB_IMAGE:${file}]]\n`;
+      }
+      return `\n[[EPUB_IMAGE:${file};${params}]]\n`;
     });
   }
 

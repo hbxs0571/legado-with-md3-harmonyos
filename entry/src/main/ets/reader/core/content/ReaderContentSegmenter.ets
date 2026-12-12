@@ -42,7 +42,7 @@ export function appendReaderParagraphSegments(segments: ReaderContentSegment[], 
 export function buildReaderContentSegments(content: string, localSemanticContent: string,
   paragraphIndent: string): ReaderContentSegment[] {
   const segments: ReaderContentSegment[] = [];
-  const imagePattern: RegExp = /\[\[EPUB_IMAGE:([^;\]\r\n]+)(?:;[^\]\r\n]*)?\]\]/g;
+  const imagePattern: RegExp = /\[\[EPUB_IMAGE:([^;\r\n\]]+)(;[^\r\n]*?)?\]\]/g;
   let match: RegExpExecArray | null = imagePattern.exec(content);
   let cursor = 0;
   while (match !== null) {

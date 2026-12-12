@@ -1,6 +1,13 @@
 import { LocalSemanticDocument, LocalSemanticParagraph, LocalSemanticPart } from '../data/model/LocalTextSemantics';
 import { SemanticInlineStyle, SemanticParagraphDecoration } from '../lib/HtmlStyledText';
 import { CastLineLayout, CastLinePiece, LocalReaderCastLayout } from '../reader/cast/CastLineLayout';
+import { resolveReaderImageOptions } from '../reader/legacy/ReaderImageOptionsResolver';
+import {
+  isReaderStandaloneImage,
+  readerImageRequestedWidthPx,
+  resolveReaderImageLayout
+} from '../reader/core/layout/ReaderImageLayout';
+import { ReaderImageLayoutMode } from '../reader/core/layout/ReaderImageOptions';
 import {
   ReaderTextLayoutEngine,
   ReaderTextLayoutItem,
@@ -344,6 +351,70 @@ interface LocalReaderLineMetrics {
   height: number;
   padTop: number;
   padBottom: number;
+}
+
+/**
+ * 一张图排完之后的几何结论（内部用，三个 `paginate` 变体共用）。
+ *
+ * 对齐上游 `ReaderChapterBlockMeasurer.kt:461-472` 的两步：先按逐图 `width` 参数把原图尺寸
+ * 换成「请求宽」，再用 `resolveImageLayout` 的结论判行内还是整图。
+ */
+interface LocalReaderImageDecision {
+  /** 换过请求宽之后的图宽（原图比例，未乘页面缩放）。 */
+  sourceWidth: number;
+  /** 换过请求宽之后的图高。 */
+  sourceHeight: number;
+  /** 最终排版模式。 */
+  mode: ReaderImageLayoutMode;
+  /** 是否整图（非行内）。 */
+  standalone: boolean;
+  /** 整图水平对齐（0 起始 / 1 居中 / 2 末端）。 */
+  alignment: number;
+}
+
+/**
+ * 决定一张图怎么排：逐图参数优先，缺失回落书级。
+ *
+ * 三个 `paginate` 变体（同步 / 异步 / 无命中样式）此前各自重复一份
+ * `normalizedImageStyle === 'TEXT'` 判断，只认书级 `imageStyle`；`[[EPUB_IMAGE:uri;{json}]]`
+ * 的分号段被整段丢弃。这里按上游 `ReaderChapterBlockMeasurer.kt:449-472` 收拢成一处。
+ *
+ * 缺尺寸（`sourceWidth <= 0`）的兜底不在这里：普通书「当成不存在」、图片书用整页占位，
+ * 那是调用点的既有口径，保持不动。
+ *
+ * @param part 图片片段（`imageSource` 带参数段，缺失表示这张图没有逐图参数）
+ * @param htmlParagraph 该图是否来自 `<usehtml>` 富文本块（决定 `TEXT` 的判定口径）
+ * @param bookImageStyle 书级 `imageStyle`
+ * @param sourceWidth 原图宽（vp，已按尺寸缓存查过）
+ * @param sourceHeight 原图高（vp）
+ * @param standaloneImageThreshold 书级整图阈值（AUTO 模式下超此尺寸即整图）
+ * @param availableWidth 正文可用宽（`width` 参数为百分比时的基准）
+ * @param bookImageAlignment 书级整图对齐（0 起始 / 1 居中 / 2 末端），由调用点按上游
+ *   `LegacyReaderChapterPaginator.kt:155-159` 从书级 `imageStyle` 算出后传进来
+ */
+function resolveLocalReaderImageDecision(part: LocalSemanticPart, htmlParagraph: boolean,
+  bookImageStyle: string, bookImageAlignment: number, sourceWidth: number, sourceHeight: number,
+  standaloneImageThreshold: number, availableWidth: number): LocalReaderImageDecision {
+  const options = part.imageSource === undefined
+    ? undefined
+    : resolveReaderImageOptions(part.imageSource, htmlParagraph);
+  const layout = resolveReaderImageLayout(options, htmlParagraph, bookImageStyle, bookImageAlignment);
+  // 请求宽：比例按正文可用宽折算，px 直接用；换宽时高按原图比例跟着变
+  // （上游 `ReaderImageDimensions.withWidth`，`:726-729`）。
+  const requestedWidth = readerImageRequestedWidthPx(options, availableWidth);
+  let width = sourceWidth;
+  let height = sourceHeight;
+  if (requestedWidth !== undefined && requestedWidth > 0 && sourceWidth > 0) {
+    width = requestedWidth;
+    height = sourceHeight * requestedWidth / sourceWidth;
+  }
+  return {
+    sourceWidth: width,
+    sourceHeight: height,
+    mode: layout.mode,
+    standalone: isReaderStandaloneImage(layout.mode, width, height, standaloneImageThreshold),
+    alignment: layout.alignment
+  };
 }
 
 /**
@@ -933,11 +1004,13 @@ export class LocalReaderPaginator {
           sourceWidth = contentWidth;
           sourceHeight = contentHeight * 0.9;
         }
-        const normalizedImageStyle = imageStyle.toUpperCase();
-        const inlineStyle = normalizedImageStyle === 'TEXT' ||
-          (normalizedImageStyle === 'DEFAULT' &&
-            sourceWidth < standaloneImageThreshold && sourceHeight < standaloneImageThreshold);
-        if (inlineStyle) {
+        // 逐图参数（批12）：`[[EPUB_IMAGE:uri;{json}]]` 的分号段决定这张图怎么排，
+        // 缺失才回落书级 `imageStyle`（上游 `ReaderChapterBlockMeasurer.kt:449-472`）。
+        const decision = resolveLocalReaderImageDecision(part, htmlBlock, imageStyle, imageAlignment,
+          sourceWidth, sourceHeight, standaloneImageThreshold, contentWidth);
+        sourceWidth = decision.sourceWidth;
+        sourceHeight = decision.sourceHeight;
+        if (!decision.standalone) {
           // 行内图片与文字同排：把文字流的末行留着不落地，图片接在同一行后面。
           flushRun(part.startPosition, true, false, 0);
           const width = Math.max(1, inlineImageWidth);
@@ -953,8 +1026,8 @@ export class LocalReaderPaginator {
           continue;
         }
 
-        const singlePage = normalizedImageStyle === 'SINGLE';
-        const fullWidth = normalizedImageStyle === 'FULL';
+        const singlePage = decision.mode === ReaderImageLayoutMode.SINGLE_PAGE;
+        const fullWidth = decision.mode === ReaderImageLayoutMode.FULL_WIDTH;
         // 块级图片独占整行：先把前面的文字收掉，末行按上游口径继续参与拉伸。
         flushRun(part.startPosition, false, true, paragraphSpacing);
         if (singlePage && pageLines.length > 0) { flushPage(); }
@@ -979,7 +1052,7 @@ export class LocalReaderPaginator {
           kind: 'image', value: part.value, width: width, height: height,
           startPosition: part.startPosition, endPosition: part.endPosition,
           leadingIndent: false, inlineImage: false,
-            imageAlignment: imageAlignment
+            imageAlignment: decision.alignment
         });
         lineWidth = width;
         appendLine(part.endPosition, false, paragraphSpacing, verticalSpaceBefore, singlePage, singlePage);
@@ -1585,11 +1658,12 @@ export class LocalReaderPaginator {
           sourceWidth = contentWidth;
           sourceHeight = contentHeight * 0.9;
         }
-        const normalizedImageStyle = imageStyle.toUpperCase();
-        const inlineStyle = normalizedImageStyle === 'TEXT' ||
-          (normalizedImageStyle === 'DEFAULT' &&
-            sourceWidth < standaloneImageThreshold && sourceHeight < standaloneImageThreshold);
-        if (inlineStyle) {
+        // 逐图参数（批12）：与同步变体同一份判定，`[[EPUB_IMAGE:uri;{json}]]` 的分号段优先。
+        const decision = resolveLocalReaderImageDecision(part, htmlBlock, imageStyle, imageAlignment,
+          sourceWidth, sourceHeight, standaloneImageThreshold, contentWidth);
+        sourceWidth = decision.sourceWidth;
+        sourceHeight = decision.sourceHeight;
+        if (!decision.standalone) {
           await flushRun(part.startPosition, true, false, 0);
           const width = Math.max(1, inlineImageWidth);
           const height = width * sourceHeight / sourceWidth;
@@ -1603,8 +1677,8 @@ export class LocalReaderPaginator {
           lineWidth += width;
           continue;
         }
-        const singlePage = normalizedImageStyle === 'SINGLE';
-        const fullWidth = normalizedImageStyle === 'FULL';
+        const singlePage = decision.mode === ReaderImageLayoutMode.SINGLE_PAGE;
+        const fullWidth = decision.mode === ReaderImageLayoutMode.FULL_WIDTH;
         await flushRun(part.startPosition, false, true, paragraphSpacing);
         if (singlePage && pageLines.length > 0) { flushPage(); }
         let availablePageHeight = currentPageCapacity();
@@ -1628,7 +1702,7 @@ export class LocalReaderPaginator {
           kind: 'image', value: part.value, width: width, height: height,
           startPosition: part.startPosition, endPosition: part.endPosition,
           leadingIndent: false, inlineImage: false,
-            imageAlignment: imageAlignment
+            imageAlignment: decision.alignment
         });
         lineWidth = width;
         appendLine(part.endPosition, false, paragraphSpacing, verticalSpaceBefore, singlePage, singlePage);
@@ -2069,11 +2143,12 @@ export class LocalReaderPaginator {
           sourceWidth = contentWidth;
           sourceHeight = contentHeight * 0.9;
         }
-        const normalizedImageStyle = imageStyle.toUpperCase();
-        const inlineStyle = normalizedImageStyle === 'TEXT' ||
-          (normalizedImageStyle === 'DEFAULT' &&
-            sourceWidth < standaloneImageThreshold && sourceHeight < standaloneImageThreshold);
-        if (inlineStyle) {
+        // 逐图参数（批12）：与另外两个变体同一份判定，`[[EPUB_IMAGE:uri;{json}]]` 的分号段优先。
+        const decision = resolveLocalReaderImageDecision(part, htmlBlock, imageStyle, imageAlignment,
+          sourceWidth, sourceHeight, standaloneImageThreshold, contentWidth);
+        sourceWidth = decision.sourceWidth;
+        sourceHeight = decision.sourceHeight;
+        if (!decision.standalone) {
           await flushRun(true, 0);
           const width = Math.max(1, inlineImageWidth);
           const height = width * sourceHeight / sourceWidth;
@@ -2087,8 +2162,8 @@ export class LocalReaderPaginator {
           lineWidth += width;
           continue;
         }
-        const singlePage = normalizedImageStyle === 'SINGLE';
-        const fullWidth = normalizedImageStyle === 'FULL';
+        const singlePage = decision.mode === ReaderImageLayoutMode.SINGLE_PAGE;
+        const fullWidth = decision.mode === ReaderImageLayoutMode.FULL_WIDTH;
         await flushRun(false, paragraphSpacing);
         if (singlePage && pageLineCount > 0) { flushPage(); }
         let availablePageHeight = currentPageCapacity();
@@ -2112,7 +2187,7 @@ export class LocalReaderPaginator {
           kind: 'image', value: part.value, width: width, height: height,
           startPosition: part.startPosition, endPosition: part.endPosition, leadingIndent: false,
           inlineImage: false,
-          imageAlignment: imageAlignment
+          imageAlignment: decision.alignment
         });
         lineWidth = width;
         appendLine(paragraphSpacing, verticalSpaceBefore, singlePage, singlePage);
