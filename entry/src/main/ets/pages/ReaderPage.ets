@@ -26,7 +26,6 @@ import { EpubInlineStyleRange } from '../data/repository/EpubRepository';
 import { ReaderTitleSegment, segmentReaderTitle } from '../data/model/ReaderTitleSegmentation';
 import { READER_SELECTION_MENU_SUPPORTED, ReaderSelectionMenuItem, parseReaderSelectionMenuConfig } from '../data/model/ReaderSelectionMenu';
 import { readerColumnCount } from '../data/model/ReaderColumnMode';
-import { AppGlyph } from '../components/AppGlyph';
 import { ReadAloudMorphStore, ANY_ANCHOR_KIND } from '../readaloud/ReadAloudMorphState';
 // 「模拟追读」面板：视图与草稿态已整块搬进该组件，页面只保留显隐与落库回调。
 import { ReaderSimulatedReadingSheet } from '../components/ReaderSimulatedReadingSheet';
@@ -168,13 +167,18 @@ import { buildReaderContentSegments, ReaderContentSegment } from '../reader/core
 // 书签角标与日夜提醒（批12 从本文件抽出的全局 @Builder）。
 import {
   bookmarkBadgeRibbon,
-  readerDayNightReminderCapsule,
   ReaderReminderViewDeps
 } from '../reader/ui/ReaderReminderView.ets';
 // 亮度条视图族（批12 从本文件抽出的全局 @Builder）。
 import { readerBrightnessBar, ReaderBrightnessViewDeps } from '../reader/ui/ReaderBrightnessView.ets';
 // 朗读脱离提示条（批12 从本文件抽出的全局 @Builder）。
-import { readAloudDetachedCapsule, ReaderReadAloudViewDeps } from '../reader/ui/ReaderReadAloudView.ets';
+import { ReaderReadAloudViewDeps } from '../reader/ui/ReaderReadAloudView.ets';
+// 搜索结果浮层 / 回到阅读位置 / 朗读脱离 / 日夜提醒（批12 从 build() 抽出的全局 @Builder）。
+import {
+  readerDayNightReminderLayer,
+  readerSearchAndAnchorLayer,
+  ReaderFloatingOverlayViewDeps
+} from '../reader/ui/ReaderFloatingOverlayView.ets';
 // 翻页动画菜单（批12 从本文件抽出）。
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 // 「编辑内容」弹层（批12 从本文件抽出）。
@@ -204,8 +208,6 @@ import { ReaderPageTurnController, ReaderPageTurnHost } from '../reader/core/pag
 import { ReaderTapDispatchController, ReaderTapDispatchHost } from '../reader/core/tap/ReaderTapDispatchController.ets';
 import { ReaderCastController, ReaderCastHost } from '../reader/core/cast/ReaderCastController.ets';
 import { ReaderAccessibilityController, ReaderAccessibilityHost } from '../reader/core/a11y/ReaderAccessibilityController.ets';
-// 搜索结果浮层（批12 从本文件抽出）。
-import { ReaderSearchResultOverlay } from '../components/ReaderSearchResultOverlay';
 // 页眉页脚图形（批12 从本文件抽成全局 @Builder）。
 import { readerInfoBatteryGlyph } from '../reader/ui/ReaderInfoGraphics.ets';
 import {
@@ -218,7 +220,7 @@ import {
   ReaderMoreActionConfig, READER_MORE_ACTION_DEFAULTS
 } from '../data/repository/ReaderMoreActionsRepository';
 import { ReaderSearchNavItem } from '../model/ReaderSearchNav';
-import { BODY_MEDIUM, BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { ReaderAutoPageSettingsSheet } from '../components/ReaderAutoPageSettingsSheet';
 // F-57：划词净化 / 划词改写。上游 `ReadAiDelegate.kt` 的本地落地。
 import { AiTextCleanSheet } from '../components/AiTextCleanSheet';
@@ -2335,6 +2337,35 @@ export struct ReaderPage {
       backToSpeakingPosition: (): void => { this.backToSpeakingPosition(); },
       readAloudFromVisiblePosition: (): void => { this.readAloudFromVisiblePosition(); },
       readingAnchorBarVisible: (): boolean => this.readingAnchorBarVisible()
+    };
+    return deps;
+  }
+
+  /**
+   * 悬浮层视图族的外部输入（批12 判据③：视图族搬进 `reader/ui/ReaderFloatingOverlayView.ets`）。
+   * 这里把页面上的判断条件先算成布尔值再传下去，全局 @Builder 里不再碰页面状态。
+   */
+  readerFloatingOverlayViewDeps(): ReaderFloatingOverlayViewDeps {
+    const deps: ReaderFloatingOverlayViewDeps = {
+      searchOverlayVisible: this.searchResultOverlayVisible(),
+      searchNavIndex: this.searchNavIndex,
+      searchNavCount: this.searchNavItems.length,
+      searchNavTitle: this.currentSearchNavTitle(),
+      menuStyle: this.readerMenuStyleControllerLogic,
+      onOpenSearchNavItem: (index: number): void => { this.onOpenSearchNavItem(index); },
+      onOpenSearchContent: (): void => { this.onOpenSearchContent(); },
+      onCloseSearchResult: (): void => { this.onCloseSearchResult(); },
+      // 上游 ReadBookSearchBar 点「主菜单」= 展开阅读菜单，等价于置 controlsVisible。
+      onOpenMainMenu: (): void => { this.controlsVisible = true; },
+      readingAnchorVisible: this.readingAnchorAvailable && this.readingAnchorEnabled && !this.controlsVisible &&
+        !this.imagePreviewVisible && !this.overflowVisible,
+      onRestoreReadingAnchor: (): void => { this.onRestoreReadingAnchor(); },
+      onKeepReadingAnchor: (): void => { this.onKeepReadingAnchor(); },
+      readAloudDetachedVisible: this.readAloudActive && !this.readAloudFollow && this.readAloudDetachReminderEnabled &&
+        !this.controlsVisible && !this.imagePreviewVisible && !this.overflowVisible,
+      readAloudDeps: this.readAloudViewDeps(),
+      dayNightReminderVisible: this.dayNightReminderText.length > 0 && !this.controlsVisible,
+      reminderDeps: this.readerReminderViewDeps()
     };
     return deps;
   }
@@ -5189,57 +5220,8 @@ export struct ReaderPage {
         .height('100%')
       }
 
-      // 搜索结果浮层：正文两侧的「上一个/下一个」+ 底部结果条。
-      // 上游 `ReadBookSearchBar.kt:24-95`（箭头）与 `ReadBookMenuBarSearch.kt`
-      // （底部 pill：当前/总数 + 百分比 + 竖分隔线 + 章名，下面一行三枚按钮 2:1:0.55）。
-      if (this.searchResultOverlayVisible()) {
-        // 浮层视图在 ReaderSearchResultOverlay 内，配色由页面算好传入（菜单色算法只有一份）。
-        ReaderSearchResultOverlay({
-          navIndex: this.searchNavIndex,
-          navCount: this.searchNavItems.length,
-          navTitle: this.currentSearchNavTitle(),
-          menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
-          menuContainerColor: this.readerMenuStyleControllerLogic.readerMenuContainerBaseColor(),
-          menuOutlineColor: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('14'),
-          menuAccentColor: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
-          menuBaseColor: this.readerMenuStyleControllerLogic.readerMenuBaseColor(),
-          menuBorderWidth: this.readerMenuStyleControllerLogic.readerMenuBorderWidthPx(),
-          menuBorderColor: this.readerMenuStyleControllerLogic.readerMenuBorderColorValue(),
-          onPrevious: () => this.onOpenSearchNavItem(this.searchNavIndex - 1),
-          onNext: () => this.onOpenSearchNavItem(this.searchNavIndex + 1),
-          onOpenAllResults: () => this.onOpenSearchContent(),
-          onOpenMainMenu: () => { this.controlsVisible = true; },
-          onClose: () => this.onCloseSearchResult()
-        })
-      }
-
-      if (this.readingAnchorAvailable && this.readingAnchorEnabled && !this.controlsVisible &&
-        !this.imagePreviewVisible && !this.overflowVisible) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Row() {
-            Row() {
-              AppGlyph({ name: 'profileHistory', glyphSize: 18, tint: '#DDE1F0' }).margin({ right: 8 })
-              Text(Strings.get('return_reading_position')).fontSize(LABEL_LARGE).fontColor('#ECEEF4')
-            }.layoutWeight(1).onClick(() => this.onRestoreReadingAnchor())
-            Text('关闭').fontSize(LABEL_MEDIUM).fontColor('#BFC2CD').padding({ left: 12, right: 6 })
-              .onClick(() => this.onKeepReadingAnchor())
-          }
-          .width('88%')
-          .padding({ left: 16, right: 14, top: 12, bottom: 12 })
-          .backgroundColor('#D92B2D35')
-          .borderRadius(24)
-          .margin({ bottom: 96 })
-          .alignSelf(ItemAlign.Center)
-        }
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Transparent)
-      }
-      // 朗读脱离提示悬浮条（上游 ReadBookFloatingActionBar.kt:50-53 readAloudDetached）。
-      if (this.readAloudActive && !this.readAloudFollow && this.readAloudDetachReminderEnabled &&
-        !this.controlsVisible && !this.imagePreviewVisible && !this.overflowVisible) {
-        readAloudDetachedCapsule(this.readAloudViewDeps())
-      }
+      // 搜索结果浮层 + 回到阅读位置提示条 + 朗读脱离提示条（批12 抽到 reader/ui/ReaderFloatingOverlayView.ets）。
+      readerSearchAndAnchorLayer(this.readerFloatingOverlayViewDeps())
       if (this.autoPageSettingsVisible) {
         // 面板视图搬进 ReaderAutoPageSettingsSheet；计时器与落库仍留在页面。
         ReaderAutoPageSettingsSheet({
@@ -5538,25 +5520,8 @@ export struct ReaderPage {
         })
       }
 
-      // 环境光日夜提醒：贴底居中、底距 88vp，与上游 ReadBookFloatingActionBar 一致；
-      // 阅读菜单展开时不显示（上游 `takeIf { !state.menuVisible }`）。
-      if (this.dayNightReminderText.length > 0 && !this.controlsVisible) {
-        Column() {
-          Blank()
-          Row() {
-            readerDayNightReminderCapsule(this.readerReminderViewDeps())
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.Center)
-          .padding({ bottom: 88 })
-        }
-        .width('100%')
-        .height('100%')
-        // None：这层全屏容器自身不响应，子节点（胶囊两个按钮）照常响应。
-        // 之前用 Default 会把整屏都拦住——提醒弹出的 5 秒里用户连菜单都唤不出来。
-        .hitTestBehavior(HitTestMode.None)
-        .zIndex(900)
-      }
+      // 环境光日夜提醒（批12 抽到 reader/ui/ReaderFloatingOverlayView.ets）。
+      readerDayNightReminderLayer(this.readerFloatingOverlayViewDeps())
 
       // 批6：朗读胶囊 —— 应用内浮层（退出阅读器即消失，平台无系统悬浮窗能力）。
       // 听书悬浮胶囊（上游 ReadAloudCapsule.kt）；视图在 ReaderAloudCapsuleView，这里只接线。
