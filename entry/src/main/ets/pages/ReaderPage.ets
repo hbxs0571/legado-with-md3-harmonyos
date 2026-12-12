@@ -119,10 +119,16 @@ import {
 } from '../reader/core/content/ReaderContentFingerprint';
 // 批12 判据③：朗读定位用的页表算法（章内页序 / 章内页首位移 / 真实章节数）搬进 core。
 import {
-  readerChapterPageStartVp, readerFindReadAloudPageOrdinal, readerPageBodyStart, readerRealChapterCount
+  readerChapterPageIndices, readerChapterPageStartVp, readerFindReadAloudPageOrdinal, readerPageBodyStart,
+  readerRealChapterCount
 } from '../reader/core/page/ReaderReadAloudPosition';
 // 批12 判据③：正文图片尺寸的异步加载（分页引擎要的 IO）搬进 core。
 import { loadImageSizesForDocument as loadImageSizesForDocumentCore } from '../reader/core/image/ReaderImageSizeLoader';
+// 批12 判据③：角色头像 URI 收集与划词预览色解析（纯函数）搬进 core。
+import { readerCastAvatarUris } from '../reader/core/cast/ReaderCastAvatarUris';
+import { resolveReaderSelectionPreviewColor } from '../reader/core/mark/ReaderSelectionPreviewColor';
+// 批12 判据③：画布预取窗口与背景图源收集（纯判定）搬进 core。
+import { readerCanvasBackgroundSources, readerCanvasPrefetchWindow } from '../reader/core/canvas/ReaderCanvasPrefetch';
 import { BgmSceneStore } from '../reader/cast/BgmSceneStore';
 import { SemanticInlineStyle } from '../lib/HtmlStyledText';
 import { inlineStyleToCanvasRange } from '../lib/InlineStyleRanges';
@@ -3476,21 +3482,8 @@ export struct ReaderPage {
   /** 把本章页表里出现的头像 URI 交给画布预取；无头像时是空数组，不会发请求。 */
   prefetchReaderCastAvatars(): void {
     if (!this.castOptions.enabled) { return; }
-    const uris: string[] = [];
-    for (let index = 0; index < this.localReaderPages.length; index++) {
-      const page = this.localReaderPages[index];
-      if (page === undefined) { continue; }
-      for (let lineIndex = 0; lineIndex < page.lines.length; lineIndex++) {
-        const line = page.lines[lineIndex];
-        if (line === undefined) { continue; }
-        for (let itemIndex = 0; itemIndex < line.items.length; itemIndex++) {
-          const item = line.items[itemIndex];
-          if (item === undefined || item.kind !== 'roleCast') { continue; }
-          const uri = item.avatarUri ?? '';
-          if (uri.length > 0 && !uris.includes(uri)) { uris.push(uri); }
-        }
-      }
-    }
+    // 批12 判据③：三层遍历收集 URI 的算式在 reader/core/cast/ReaderCastAvatarUris.ets。
+    const uris = readerCastAvatarUris(this.localReaderPages);
     if (uris.length > 0) { void this.readerCanvasRenderer.prefetchAvatars(uris); }
   }
 
@@ -3534,11 +3527,7 @@ export struct ReaderPage {
     const span = this.readAloudSpan;
     if (span.start >= 0 && this.localReaderPages.length > 0) {
       const chapterIndex = this.getChapterIndex();
-      const chapterPages: number[] = [];
-      for (let i = 0; i < this.localReaderPages.length; i++) {
-        const pg = this.localReaderPages[i];
-        if (pg !== undefined && (pg.chapterIndex ?? 0) === chapterIndex) { chapterPages.push(i); }
-      }
+      const chapterPages = readerChapterPageIndices(this.localReaderPages, chapterIndex);
       // 严格对齐上游 findReadAloudPageIndex（BaseReadAloudService.kt:2137-2149）：
       // 只要朗读位置超过下一章内页的 pageStart 就往后翻；pageStart 排除标题坐标。
       const chapterOrdinal = this.findReadAloudPageOrdinal(span.start, chapterPages);
@@ -3689,11 +3678,7 @@ export struct ReaderPage {
       return;
     }
     const chapterIndex = this.getChapterIndex();
-    const chapterPages: number[] = [];
-    for (let i = 0; i < this.localReaderPages.length; i++) {
-      const pg = this.localReaderPages[i];
-      if (pg !== undefined && (pg.chapterIndex ?? 0) === chapterIndex) { chapterPages.push(i); }
-    }
+    const chapterPages = readerChapterPageIndices(this.localReaderPages, chapterIndex);
     const chapterOrdinal = this.findReadAloudPageOrdinal(span.start, chapterPages);
     const target = locateChapterPage(this.localReaderPages, chapterIndex, chapterOrdinal);
     if (target >= 0 && target === this.currentPageIndex) {
@@ -4178,14 +4163,9 @@ export struct ReaderPage {
    * 颜色来自「上次用过的样式」（`lastMarkingStyle`）或已有标记，故在此解析。
    */
   private resolveSelectionPreviewColor(): string {
-    if (this.quickMarkExistingId.length > 0) {
-      for (const marking of this.markings) {
-        if (marking.id === this.quickMarkExistingId) {
-          return marking.color;
-        }
-      }
-    }
-    return appContainer().readerMarking.decodeStyle(this.lastMarkingStyle).color;
+    // 批12 判据③：判定顺序与回退算式在 reader/core/mark/ReaderSelectionPreviewColor.ets。
+    return resolveReaderSelectionPreviewColor(this.quickMarkExistingId, this.markings, this.lastMarkingStyle,
+      (style: string): string => appContainer().readerMarking.decodeStyle(style).color);
   }
 
   /** 标题分段结果；titleSegType 为 0 时上游也走「整行为一段」，行为不变。 */
@@ -4552,10 +4532,11 @@ export struct ReaderPage {
    * 翻页那一刻绘制期直读必然命中，新页就不会闪「有字无图」的帧。
    */
   prefetchReaderCanvasWindow(): void {
-    if (this.localReaderPages.length === 0) {
+    // 批12 判据③：窗口选取与背景图去重（纯判定）在 reader/core/canvas/ReaderCanvasPrefetch.ets。
+    const window = readerCanvasPrefetchWindow(this.localReaderPages, this.currentPageIndex);
+    if (window === undefined) {
       return;
     }
-    const window = ReaderCanvasWindow.of(this.localReaderPages, this.currentPageIndex);
     // 图片解码尺寸要按版面实际铺开的像素算，而版面只在 layoutPage 里产出，
     // 所以预取要把当前的绘制请求一起传进去（批9 :1009）。
     this.readerCanvasRenderer.prefetch(window, this.readerCanvasRenderControllerLogic.buildReaderCanvasRequest(new ReaderTransitionTransforms()))
@@ -4563,12 +4544,8 @@ export struct ReaderPage {
         console.warn(`[ReaderCanvas] 预取失败: ${error.message}`);
       });
     // 文字背景图（气泡图）也要随窗口预热，否则气泡晚一两帧才出现
-    const sources: string[] = [];
-    for (const highlight of this.readerCanvasRenderControllerLogic.buildReaderCanvasHighlights()) {
-      if (highlight.bgImage.length > 0 && !sources.includes(highlight.bgImage)) {
-        sources.push(highlight.bgImage);
-      }
-    }
+    const sources = readerCanvasBackgroundSources(
+      this.readerCanvasRenderControllerLogic.buildReaderCanvasHighlights().map((highlight): string => highlight.bgImage));
     if (sources.length > 0) {
       this.readerCanvasRenderer.prefetchBackgrounds(sources).catch((error: Error) => {
         console.warn(`[ReaderCanvas] 文字背景图预取失败: ${error.message}`);

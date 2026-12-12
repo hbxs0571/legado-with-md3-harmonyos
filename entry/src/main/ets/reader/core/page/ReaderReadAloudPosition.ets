@@ -105,3 +105,16 @@ export function readerRealChapterCount(cachedChapterTitles: string[], chapterCou
   const count = Number(chapterCountField ?? '');
   return Number.isInteger(count) && count > 0 ? count : 1;
 }
+
+/**
+ * 收集本章各页在页表里的下标（按章内页序）。朗读定位每次都要这份列表：
+ * 上游 `BaseReadAloudService.findReadAloudPageIndex`(:2137-2149) 也是先筛本章页再逐页比。
+ */
+export function readerChapterPageIndices(pages: LocalReaderPage[], chapterIndex: number): number[] {
+  const chapterPages: number[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const pg = pages[i];
+    if (pg !== undefined && (pg.chapterIndex ?? 0) === chapterIndex) { chapterPages.push(i); }
+  }
+  return chapterPages;
+}
