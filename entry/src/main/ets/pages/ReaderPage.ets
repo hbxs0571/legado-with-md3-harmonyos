@@ -142,8 +142,6 @@ import {
   readerTransitionModeFromPageAnim
 } from '../reader/ReaderCanvasSurface';
 // 底栏/浮动工具按钮与图标本体（批12 从本文件末尾抽出）。
-// 上游 `ui/book/read/ReadBookMenuBarTool.kt:326 ToolButtonItem` 与 `:391 ToolButtonContent`。
-import { ReaderBottomAction, ReaderControlGlyph } from '../components/ReaderMenuToolButton';
 // 图片大图预览（批12 从本文件抽出）。
 import { ReaderImagePreview } from '../components/ReaderImagePreview';
 // 设置字符集对话框（批12 从本文件抽出）。
@@ -162,6 +160,9 @@ import { readerFloatingIconRow, ReaderFloatingIconViewDeps } from '../reader/ui/
 import { moreActionConfigurationSheet, moreActionUnavailableSheet, ReaderMoreActionViewDeps } from '../reader/ui/ReaderMoreActionView.ets';
 // 听书悬浮胶囊（批12 从本文件抽出的子组件：写入多个 @State，只能用 @Link 表达）。
 import { ReaderAloudCapsuleView } from '../reader/ui/ReaderAloudCapsuleView.ets';
+// 阅读菜单底栏（批12 从本文件抽出的子组件：进度条 / 换章 / 动作分页 / 亮度条）。
+// 容器几何留在调用点，组件内部只管内容，原因见该文件头第 1 条。
+import { ReaderMenuBottomBarView } from '../reader/ui/ReaderMenuBottomBarView.ets';
 // 正文分段（批12 从本文件搬出的纯逻辑）。
 import { buildReaderContentSegments, ReaderContentSegment } from '../reader/core/content/ReaderContentSegmenter.ets';
 // 书签角标与日夜提醒（批12 从本文件抽出的全局 @Builder）。
@@ -245,20 +246,6 @@ import {
 } from '../model/BookContentProcess';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
-
-/**
- * Slider 拇指行程两端的内缩（vp）。2026-11-20 在 1280x2832、密度 3.5 的模拟器上实测：
- * 把系统圆点拇指临时涂成 `#FF00FF` 后按像素量它的真实边界中点（涂透明时量不到，
- * 早先只能靠「选中色段端点」间接推，端点被刻度点覆盖，误差大）。
- * Slider bounds X0=341px/X1=939px（W=598px=170.86vp），max=14；
- * 注入点击后读回的 v 与拇指中点：v=0 -> 389.50px，v=14 -> 889.00px。
- * A1=(389.50-341)/3.5=13.857vp，A2=(939-889.00)/3.5=14.286vp，均值 14.071 -> 取 14.07。
- * 复核：travel=170.86-2*14.07=142.72vp=499.5px，与实测 889.00-389.50=499.5px 吻合。
- * 对照实验：把本组件外层 padding 从 5vp 改成 18vp 各构建一次，两端内缩逐像素相同
- * （48.5px / 50.0px），说明该内缩是 Slider 相对自身 bounds 的固定量，与 padding 无关；
- * 早先注释把 6vp + 5vp 当成它的来源是错的，此处按实测取值。
- */
-const SLIDER_THUMB_TRAVEL_INSET: number = 14.07;
 
 interface ReaderIntrinsicImageSize {
   width: number;
@@ -373,8 +360,6 @@ export struct ReaderPage {
    */
   @StorageProp('appLeftInset') appLeftInset: number = 0;
   @StorageProp('appRightInset') appRightInset: number = 0;
-  /** 底栏进度条轨道实测宽度（vp），由 Slider 的 `onAreaChange` 写入，自绘拇指按它定位。 */
-  @State sliderTrackWidth: number = 0;
   @Prop @Watch('onStartAtChapterBeginningChanged') startAtChapterBeginning: boolean = false;
   /**
    * 共享元素键。非空时整块阅读面板登记为 `geometryTransition` 的入端。
@@ -803,10 +788,6 @@ export struct ReaderPage {
   @State activeImageStyle: string = 'DEFAULT';
   @State readerProgress: number = 0;
   @State sliderProgressIndex: number = 0;
-  // 分页档拖动进度条时，上一次已经跳到的预览页号。
-  // 对齐上游 `ReadBookMenuBarBottom.kt:77` 的 previewPageIndex：拖动过程中
-  // 系统会连续派发同一个整数值，重复跳同一页会让画布反复重绘而闪烁。
-  @State sliderDragPreviewPageIndex: number = -1;
   @State viewportHeight: number = 0;
   @State @Watch('onCapsuleViewportChanged') readerContentWidth: number = 0;
   @State readerContentRevision: number = 0;
@@ -957,10 +938,6 @@ export struct ReaderPage {
   // 把手淡出的比淡入快：上游 SelectionHandleFadeOutMillis / SelectionHandleFadeInMillis
   private static readonly CANVAS_HANDLE_FADE_OUT_MILLIS: number = 90;
   private static readonly CANVAS_HANDLE_FADE_IN_MILLIS: number = 140;
-  /** 底栏动作区顶部内边距：上游 `Spacer(Modifier.height(12.dp))`（`ReadBookMenuBarBottom.kt:213`）。 */
-  private static readonly BOTTOM_ACTION_TOP_PADDING: number = 12;
-  /** 底栏动作区多行间距：上游 `Column(verticalArrangement = Arrangement.spacedBy(12.dp))`。 */
-  private static readonly BOTTOM_ACTION_ROW_GAP: number = 12;
   private paginationRebuildTimer: number = -1;
   // 本轮待排的重排是否只由图片尺寸变化触发；true 时跳过语义解析与高亮匹配，只重分页
   private imageSizesRebuildPending: boolean = false;
@@ -2668,24 +2645,6 @@ export struct ReaderPage {
    */
   private readerMenuRouteTopCornerVp(): number {
     return 24;
-  }
-
-  /**
-   * 展开态的外边距：非悬浮时归零（上游 `ReadBookMenuBar.kt:415-418`
-   * 的 `mainHorizontalMargin/mainBottomMargin = if (expanded && !isFloating) 0.dp`）。
-   */
-  /**
-   * 底栏进度条自绘拇指的水平偏移（相对 Stack 中心）。
-   * 上游 `ReadBookMenuBarTool.kt:74-160` 的 handle 是 4dp×44dp 竖条，
-   * 位置由 value 在 valueRange 里的比例算出。ArkUI 系统 Slider 的 InSet 样式轨道两端
-   * 各留半个拇指宽度，所以可用行程是 `轨道宽 - 拇指宽`，中心点再平移半个行程。
-   */
-  private sliderThumbOffset(): number {
-    const maximum = Math.max(0, this.getProgressSliderMaximum());
-    if (maximum <= 0 || this.sliderTrackWidth <= 0) { return 0; }
-    const ratio = Math.max(0, Math.min(1, this.sliderProgressIndex / maximum));
-    const travel = Math.max(0, this.sliderTrackWidth - SLIDER_THUMB_TRAVEL_INSET * 2);
-    return ratio * travel - travel / 2;
   }
 
   /** 顶栏的渐变模糊背景层。`background(CustomBuilder)` 与 backgroundColor 并存时本层在上。 */
@@ -5144,198 +5103,34 @@ export struct ReaderPage {
             readerFloatingIconRow(this.readerFloatingIconViewDeps(), this.titleBarIconPosition)
           }
 
-          Stack() {
-            // 底栏同顶栏分两种铺法：模糊层必须作为 Stack 的第一个子节点才采得到正文，方向取反
-            // （上游 `ReaderMenuEffects.kt:35-39` 底栏是 `verticalGradient(0f, 1f)`，上淡下浓）。
-            // 外层 padding 挪到内层内容 Column，模糊层才能铺满整个底栏、与圆角边框对齐。
-            if (this.readerMenuStyleControllerLogic.readerBottomBarProgressive() && this.readerBottomBarHeightVp > 0) {
-              ProgressiveBackdrop({ blurRadius: this.readerMenuStyleControllerLogic.readerBottomBarBlurRadiusVp(), reversed: true })
-                .width('100%')
-                .height(this.readerBottomBarHeightVp)
-            }
-            Column() {
-              // 上游 `ReadBookMenuBar.kt:634-740`：`AnimatedContent(targetState = contentTarget)`
-              // 按 route 切内容 —— Main 走 `MenuBottomBar`，其余走 `ReadBookMenuRoutePage`。
-              // 本地展开态只承载阅读设置，内容由 `settingsSlot` 传入（第 3 步接线）。
-              if (this.readerMenuRouteExpanded()) {
-                this.readerMenuRoutePage()
-              } else {
-              // 横排亮度条贴在底栏里（上游 `ReadBookMenuBarBottom.kt:139`）；
-              // 竖排的是独立浮层，不跟底栏一起排版，见下面 `showBrightnessView === '2'` 的分支。
-              if (this.showBrightnessView === '1') {
-                readerBrightnessBar({ deps: this.readerBrightnessViewDeps(), vertical: false,
-                  brightnessAuto: this.brightnessAuto, brightnessVwPos: this.brightnessVwPos,
-                  readBrightness: this.readBrightness, brightnessPreview: this.brightnessPreview })
-              }
-              // 上游 `ReadBookMenuBarBottom.kt:161-196`：`AnimatedVisibility(readSliderMode != "1")`
-              // 只包住**中间那根 Slider**，两侧的上一章/下一章按钮在 `readSliderMode == "1"` 时仍然保留。
-              // 本地原先把整行一起藏掉，隐藏进度条后连换章按钮都没了。
-              Row() {
-                // 换章按钮尺寸跟随玻璃开关：上游 `ReadBookMenuBarBottom.kt:161-196` 用的是
-                // 与底栏按钮同一个 `BottomBarGlassIconButton`（`buttonGlassEnabled ? 48 : 40`）。
-                Stack({ alignContent: Alignment.Center }) {
-                  Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
-                }.width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize()).height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
-                  .onClick(() => this.readerPageTurnControllerLogic.turnReaderChapter(-1))
-                  // 上游取 ReadBookMenuBarBottom.kt:177 previous_chapter
-                  .accessibilityText(Strings.get('previous_chapter'))
-                if (this.readSliderMode !== '1') {
-                  // 上游 `ReadMenuSlider`（`ReadBookMenuBarTool.kt:67-113`）普通档走
-                  // `AppSlider` → material3 `Slider` 默认外观，也就是 M3 的形态：
-                  // 16dp 粗轨道 + 4dp×44dp 的竖条 handle + 轨道上的小圆点刻度。
-                  // ArkUI 系统 Slider 的 DEFAULT 拇指只能是圆点、SHAPE 需要 RectAttribute 实例
-                  // （组件构建器造不出来），所以这里拆成两层：系统 Slider 负责轨道/刻度/拖拽，
-                  // 拇指改成自绘的竖条叠在上面，按同一百分比定位。
-                  Stack({ alignContent: Alignment.Center }) {
-                    Slider({
-                      value: this.sliderProgressIndex,
-                      min: 0,
-                      max: Math.max(0, this.getProgressSliderMaximum()),
-                      step: 1,
-                      style: SliderStyle.InSet
-                    })
-                      .width('100%').height(52)
-                      .selectedColor(this.readerMenuStyleControllerLogic.readerMenuAccentTint())
-                      .trackColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('33'))
-                      // 系统圆点拇指涂透明，位置让给下面的竖条。
-                      .blockColor(Color.Transparent)
-                      .blockBorderColor(Color.Transparent)
-                      .trackThickness(16)
-                      // 刻度是轨道上的小暗点，不是一排强调色亮点。
-                      .showSteps(true).stepColor(this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73')).stepSize(4)
-                      .enabled(Math.max(0, this.getProgressSliderMaximum()) > 0)
-                      .onAreaChange((_oldArea: Area, newArea: Area) => {
-                        const width = Number(newArea.width);
-                        if (!Number.isNaN(width) && width > 0) { this.sliderTrackWidth = width; }
-                      })                    // 无障碍文案：上游 `ReadBookMenuBarBottom.kt:84-95` 按 `progressBarBehavior`
-                      // 念「第 x / 共 y 页」或「第 x / 共 y 章」。本地没有读屏器自定义能力，
-                      // 用 `accessibilityText` 把同一句挂在滑块上。
-                      .accessibilityText(this.readerTopActionControllerLogic.getProgressAccessibilityText())
-                      .onChange((value: number, mode: SliderChangeMode) => {
-                        const maximum = this.getProgressSliderMaximum();
-                        const index = Math.max(0, Math.min(maximum, Math.round(value)));
-                        // 松手/点击之后不再处于拖动过程，清掉预览页号，下一次拖动重新从 -1 起算。
-                        if (mode !== SliderChangeMode.Moving) {
-                          this.sliderDragPreviewPageIndex = -1;
-                        }
-                        this.sliderProgressIndex = index;
-                        if (this.isPageProgressMode()) {
-                          // 拖动过程中同一个整数值会被连续派发，已经停在这一页就不再重绘。
-                          if (mode === SliderChangeMode.Moving && index === this.sliderDragPreviewPageIndex) {
-                            return;
-                          }
-                          this.sliderDragPreviewPageIndex = index;
-                          this.readerProgressControllerLogic.seekToChapterPage(index);
-                        } else if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                          this.onSelectChapterIndex(index);
-                        }
-                      })
-                    // 自绘竖条拇指：M3 的 handle 是 4dp 宽、44dp 高的圆角竖条（上游
-                    // `ReadBookMenuBarTool.kt:320`），ArkUI 系统 Slider 的拇指只能是圆点
-                    // （SHAPE 档要 RectAttribute 实例，组件构建器造不出来），所以在轨道上
-                    // 按同一百分比叠一根竖条。竖条尺寸就地写字面量，只有这一处用。
-                    // Stack 是 Center 对齐，offset 从中心起算。
-                    Row()
-                      .width(4).height(44).borderRadius(2)
-                      .backgroundColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
-                      .offset({ x: this.sliderThumbOffset() })
-                      .hitTestBehavior(HitTestMode.None)
-                  }.layoutWeight(1).height(52)
-                    // 内缩 18vp/侧，上游是三层叠加：`ReadBookMenuBarBottom.kt:165` 的 16dp
-                    // 行内边距已由外层 Row 承担，这里只补
-                    // `ReadBookMenuBarBottom.kt:194-196` 的 `padding(horizontal = 8.dp)`
-                    // + `ReadBookMenuBarTool.kt:104` 的 5dp + `ReaderMenuPrimitives.kt:121` 的 5dp
-                    // = 8+5+5 = 18vp。玻璃拇指档（`ReadMenuLiquidSlider`，
-                    // `ReadBookMenuBarTool.kt:81` 起）不叠那两层 5dp，是 13vp。
-                    .padding({ left: 18, right: 18 })
-                }
-                Stack({ alignContent: Alignment.Center }) {
-                  Image($r('app.media.reader_arrow_forward')).width(20).height(20).fillColor(this.readerMenuStyleControllerLogic.readerMenuForeground())
-                }.width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize()).height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
-                  .onClick(() => this.readerPageTurnControllerLogic.turnReaderChapter(1))
-                  // 上游取 ReadBookMenuBarBottom.kt:206 next_chapter
-                  .accessibilityText(Strings.get('next_chapter'))
-              }.width('100%').height(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
-                // 上游 `ReadBookMenuBarBottom.kt:162-169`：`padding(vertical = 4.dp).padding(horizontal = 16.dp)`。
-                .padding({ left: 16, right: 16, top: 4, bottom: 4 })
-              if (this.readerTopActionControllerLogic.getBottomActionPages().length > 0) {
-              Swiper() {
-                ForEach(this.readerTopActionControllerLogic.getBottomActionPages(), (rows: ReaderControlKind[][], _pageIndex: number) => {
-                  // 上游 `ReadBookMenuBarBottom.kt:245-247`：`Column(verticalArrangement =
-                  // Arrangement.spacedBy(12.dp))`——多行按钮之间是 12dp，本地原来行行相贴。
-                  Column({ space: ReaderPage.BOTTOM_ACTION_ROW_GAP }) {
-                    ForEach(rows, (row: ReaderControlKind[], _rowIndex: number) => {
-                      Row() {
-                        ForEach(row, (kind: ReaderControlKind) => {
-                          ReaderBottomAction({
-                            kind: kind,
-                            label: this.readerTopActionControllerLogic.getBottomActionLabel(kind),
-                            showLabel: this.showBottomActionText,
-                            badgeCount: this.readerTopActionControllerLogic.getBottomActionBadgeCount(kind),
-                            active: this.readerTopActionControllerLogic.isReaderActionActive(kind),
-                            iconStyle: this.bottomIconStyle,
-                            menuForeground: this.readerMenuStyleControllerLogic.readerMenuForeground(),
-                            menuAccent: this.readerMenuStyleControllerLogic.readerMenuAccentTint(),
-                            itemFill: this.readerMenuStyleControllerLogic.readerMenuItemFill(false, this.bottomIconStyle),
-                            itemFillSelected: this.readerMenuStyleControllerLogic.readerMenuSelectedFill(),
-                            menuForegroundAlpha: this.readerMenuStyleControllerLogic.readerMenuForegroundAlpha('73'),
-                            outerSize: this.readerMenuStyleControllerLogic.readerBottomActionOuterSize(),
-                            onSelect: () => this.readerTopActionControllerLogic.selectBottomAction(kind),
-                            onLongSelect: () => this.readerTopActionControllerLogic.longSelectBottomAction(kind)
-                          }).width(this.readerMenuStyleControllerLogic.readerBottomActionOuterSize())
-                        }, (kind: ReaderControlKind) => kind)
-                      }.width('100%').justifyContent(FlexAlign.SpaceBetween)
-                    }, (_row: ReaderControlKind[], rowIndex: number) => `${_pageIndex}-${rowIndex}`)
-                  }.width('100%').justifyContent(FlexAlign.Center)
-                }, (_rows: ReaderControlKind[][], pageIndex: number) => `${pageIndex}`)
-              }
-                .width('100%')
-                .index(this.readerTopActionControllerLogic.getBottomActionPageIndex())
-                // 高度算式参数化：`+ 24` / `+ 8` 是「按钮高 + 标签行高」多出来的部分；
-                // 行数 > 1 时还要补 `(行数 - 1) * 12` 的行间距（上游 spacedBy(12.dp)），
-                // 再加本行的上下内边距（top 12 + bottom 玻璃档 6）。
-                .height((this.showBottomActionText ? this.readerMenuStyleControllerLogic.readerBottomActionOuterSize() + 24
-                  : this.readerMenuStyleControllerLogic.readerBottomActionOuterSize() + 8)
-                  * Math.max(1, Math.min(2, this.bottomRowCount))
-                  + Math.max(0, Math.max(1, Math.min(2, this.bottomRowCount)) - 1)
-                  * ReaderPage.BOTTOM_ACTION_ROW_GAP
-                  + ReaderPage.BOTTOM_ACTION_TOP_PADDING
-                  + (this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 6 : 0))
-                .loop(false)
-                .indicator(false)
-                .onChange((pageIndex: number) => this.currentBottomActionPage = pageIndex)
-                // 上游 `ReadBookMenuBarBottom.kt:213` 是 `Spacer(Modifier.height(12.dp))` 隔开
-                // seekbar 行与工具行；`:261` 工具行 `padding(bottom = toolButtonsBottomPadding)`
-                // 即玻璃档 6dp。本地原先写 top 4 / bottom 17，两项都不对。
-                .padding({
-                  left: 8,
-                  right: 8,
-                  top: 12,
-                  bottom: this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 6 : 0
-                })
-              }
-              }
-            }.width('100%').padding({
-              left: 8,
-              right: 8,
-              // 上游 `ReadBookMenuBarBottom.kt:118-125`：`padding(top = 8.dp, bottom = contentBottomPadding)`，
-              // `contentBottomPadding = bottomPadding - toolButtonsBottomPadding`（夹 0 以上）；
-              // `bottomPadding` 非悬浮时是 `navBarHeight + 16.dp`（`ReadBookMenuBar.kt:629`），
-              // 工具行自己再补 `toolButtonsBottomPadding`（玻璃档 6dp），两者相加 = navBarHeight + 16。
-              // 本地 `appBottomInset` 等价 navBarHeight。悬浮档走 `:641` 的 else 分支，`bottomPadding` 是 16.dp
-              // （不是 0——只有路由页 `:655/698/...` 才是 `navBarHeight else 0.dp`）。
-              top: 8,
-              bottom: (this.readMenuFloatingBottomBar ? 16 : this.appBottomInset + 16)
-                - (this.readerMenuStyleControllerLogic.readerBottomBarButtonGlassEnabled() ? 6 : 0)
-            })
-              // 高度实测挂在内层内容 Column 上，理由同顶栏：它自身就是内容自然高度。
-              .onAreaChange((_oldValue: Area, newValue: Area) => {
-                const height = px2vp(Number(newValue.height));
-                if (height > 0 && Math.abs(height - this.readerBottomBarHeightVp) > 0.5) {
-                  this.readerBottomBarHeightVp = height;
-                }
-              })
-          }
+          ReaderMenuBottomBarView({
+            menuStyle: this.readerMenuStyleControllerLogic,
+            topActions: this.readerTopActionControllerLogic,
+            pageTurn: this.readerPageTurnControllerLogic,
+            progress: this.readerProgressControllerLogic,
+            brightnessDeps: this.readerBrightnessViewDeps(),
+            sliderProgressIndex: $sliderProgressIndex,
+            barHeightVp: $readerBottomBarHeightVp,
+            currentBottomActionPage: $currentBottomActionPage,
+            expanded: this.readerMenuRouteExpanded(),
+            showBrightnessView: this.showBrightnessView,
+            brightnessAuto: this.brightnessAuto,
+            brightnessVwPos: this.brightnessVwPos,
+            readBrightness: this.readBrightness,
+            brightnessPreview: this.brightnessPreview,
+            readSliderMode: this.readSliderMode,
+            showBottomActionText: this.showBottomActionText,
+            bottomIconStyle: this.bottomIconStyle,
+            bottomRowCount: this.bottomRowCount,
+            readMenuFloatingBottomBar: this.readMenuFloatingBottomBar,
+            appBottomInset: this.appBottomInset,
+            getProgressSliderMaximum: () => { return this.getProgressSliderMaximum() },
+            isPageProgressMode: () => { return this.isPageProgressMode() },
+            onSelectChapterIndex: (chapterIndex: number) => { this.onSelectChapterIndex(chapterIndex) },
+            // @BuilderParam 必须用箭头函数包装：直接传 `this.xxx` 会让 builder 的 this 重绑到
+            // 接收组件，点返回时抛 `undefined is not callable`（CollapsingSettingsHeader 的教训）。
+            expandedContent: () => { this.readerMenuRoutePage() }
+          })
             // 底栏容器几何全部参数化，对齐上游 `ReadBookMenuBar.kt:416-440`：
             // 悬浮时左右留边、底部留 16vp 且四角同圆；非悬浮时铺满宽度、底部不留白，只圆上两个角。
             .width(this.readMenuFloatingBottomBar ? '92%' : '100%')
