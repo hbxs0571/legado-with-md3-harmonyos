@@ -1,43 +1,122 @@
 /**
- * 关系网页，对齐上游 `ui/book/knowledge/BookCharacterNetworkScreen.kt`（423 行）
- * 与 `BookCharacterNetworkViewModel.kt`（288 行）。
+ * 关系网页，逐项对齐上游 `ui/book/knowledge/BookCharacterNetworkScreen.kt`（423 行）。
  *
- * 结构（上游 `LazyColumn(spacedBy 12, bottom 120dp)` 四段）：
- * 1. `CharacterNodeStrip`：标题「人物」+ 空态提示 / 横向人物 chip 列表（点击进详情）；
+ * 页面本身只做「画」和「转发」：状态与全部动作在
+ * `viewmodel/BookCharacterNetworkViewModel.ets`（对齐上游 `BookCharacterNetworkViewModel.kt`，288 行）。
+ *
+ * 结构（上游 `LazyColumn(contentPadding = adaptiveContentPadding(bottom = 120.dp),
+ * verticalArrangement = spacedBy(12.dp))` 四段）：
+ * 1. `CharacterNodeStrip`：标题「人物」+ 空态提示 / 横向人物 chip（点击进详情）；
  * 2. `AddRelationCard`：关系方 / 对象 / 关系类型 / 态度 / 关系摘要 五个输入 + 新增按钮；
  * 3. 标题「人物关系」；
- * 4. 空态提示 / 每个关系一张 `RelationEditorCard`（顶栏 保存 + 删除，三个输入）。
+ * 4. 空态提示 / 每个关系一张 `RelationEditorCard`（标题行 保存 + 删除，三个输入）。
  *
- * 与上游一致的细节：
- * - 进入页面与回到前台都重载（上游 `ON_RESUME -> onRefresh()`）；
- * - `addRelation` 先 trim 两个名字，任一为空报「请填写关系双方」；成功清空五个输入并重载；
- * - `saveRelation` 取库里那条原始记录改写三个字段后 upsert；
- * - `toEditorUi` 里找不到名字时显示「已删除人物」。
+ * 与上游的对应关系：
+ * - 顶栏 `GlassMediumFlexibleTopAppBar` → 本地 `AppTopBar`（折叠进度由 `updateHeader` 算，
+ *   这是本地顶栏机制，上游由 `scrollBehavior` 内部处理，无对应参数）；
+ * - 空态判定 `isLoading && characters.isEmpty() && relations.isEmpty()` → 居中加载圈；
+ * - `AppCircularProgressIndicator` 无尺寸参数（M3 默认 40dp）→ 本地 `LoadingProgress` 按
+ *   既有知识页口径统一 48（`CharacterListPage.ets` 同形），不改；
+ * - 上游 `AnimatedTextLine` 本地无等价组件，两处空态用静态 `Text` 画，参数照抄
+ *   （`bodyMedium` + `onSurfaceVariant`）；
+ * - 上游 `AppTextField` 本地无等价组件（标签在框内、最小高 56dp），全仓口径是直用
+ *   ArkUI `TextInput` / `TextArea`，这里沿用并在 `fieldInput` 里注明；
+ * - 上游 `SmallTonalButton`（图标态 32×32 全圆、`surfaceContainerLow` 底、`onSurfaceVariant`
+ *   图标 18dp、禁用态 `outlineVariant` 底 + 内容色 38%）→ 本地 `smallTonalButton`；
+ *   没有直接复用 `components/booksource/SmallTonalIconButton`，因为它没有 `enabled` 形参，
+ *   而改它会波及已有的 6 个挂载点；
+ * - 上游 `MediumTonalButton(icon = Add, text = add_character_relation)` → 本地
+ *   `mediumTonalTextButton`（有文字形态：按内容撑开、padding h16/v10、spacing 8、图标 24dp、
+ *   `labelMedium`、`surfaceContainerLow` 底、`onSurfaceVariant` 内容色、全圆）。
  */
 import { AppTopBar, TopBarBackButton } from '../../components/TopBar';
 import { AppGlyph, AppGlyphName } from '../../components/AppGlyph';
 import { AppAlertDialog } from '../../components/AppAlertDialog';
 import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../../components/UiTokens';
+import { BODY_MEDIUM, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../../components/typography/TypographyTokens';
+import { KNOWLEDGE_CARD_RADIUS, KNOWLEDGE_LIST_BOTTOM } from '../../components/knowledge/KnowledgeShared';
 import {
-  BODY_MEDIUM, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL
-} from '../../components/typography/TypographyTokens';
-import {
-  KNOWLEDGE_CARD_PADDING, KNOWLEDGE_CARD_RADIUS, KNOWLEDGE_LIST_BOTTOM
-} from '../../components/knowledge/KnowledgeShared';
-import {
-  CharacterNetworkUiState, CharacterNodeUi, CharacterRelationEditorUi,
-  emptyCharacterNetworkUiState
-} from '../../data/model/KnowledgeContract';
-import {
-  BK_SOURCE_USER, BK_STATUS_ACTIVE, BookKnowledgeRepository, BookCharacterProfile, BookCharacterRelation
-} from '../../data/repository/BookKnowledgeRepository';
+  CharacterNetworkEffect, CharacterNetworkIntent, CharacterNetworkUiState, CharacterNodeUi,
+  CharacterRelationEditorUi, characterNetworkIntentAddRelation,
+  characterNetworkIntentDeleteRelation, characterNetworkIntentOpenCharacter,
+  characterNetworkIntentSaveRelation, characterNetworkIntentSetNewAttitude,
+  characterNetworkIntentSetNewFromName, characterNetworkIntentSetNewRelationType,
+  characterNetworkIntentSetNewSummary, characterNetworkIntentSetNewToName,
+  characterNetworkIntentSetRelationAttitude, characterNetworkIntentSetRelationSummary,
+  characterNetworkIntentSetRelationType, emptyCharacterNetworkUiState
+} from '../../domain/contract/BookKnowledgeContract';
+import { BookCharacterNetworkViewModel } from '../../viewmodel/BookCharacterNetworkViewModel';
 import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 
-/** 人物 chip 上的头像边长（上游 `Modifier.size(32.dp)`）。 */
+/** 人物 chip 上的头像边长（上游 `CharacterAvatar(…, Modifier.size(32.dp))`）。 */
 const NODE_AVATAR_SIZE: number = 32;
-/** 关系卡右上角两个小按钮的边长。 */
-const SMALL_BUTTON_SIZE: number = 36;
+/** 人物 chip 内边距（上游 `padding(horizontal = 10.dp, vertical = 8.dp)`）。 */
+const NODE_CHIP_PADDING_H: number = 10;
+const NODE_CHIP_PADDING_V: number = 8;
+/** 卡片内边距（上游 `AddRelationCard` / `RelationEditorCard` 都是 `padding(12.dp)`）。 */
+const CARD_PADDING: number = 12;
+/** 小图标按钮边长与图标尺寸（上游 `smallContainerSize()` = 32dp、`smallIconSize` = 18dp）。 */
+const SMALL_BUTTON_SIZE: number = 32;
+const SMALL_BUTTON_GLYPH: number = 18;
+/** 中号 tonal 文字按钮的图标尺寸与内边距（上游 `MediumSeriesIconSize` = 24dp、h16/v10）。 */
+const MEDIUM_BUTTON_GLYPH: number = 24;
+const MEDIUM_BUTTON_PADDING_H: number = 16;
+const MEDIUM_BUTTON_PADDING_V: number = 10;
+/** 单行输入框高度（本地 ArkUI `TextInput` 口径，见 `fieldInput` 注释）。 */
+const FIELD_HEIGHT: number = 48;
+/** 多行输入框高度区间（上游 `minLines = 2, maxLines = 5`）。 */
+const FIELD_MIN_HEIGHT: number = 64;
+const FIELD_MAX_HEIGHT: number = 132;
+/** 禁用态内容色透明度（上游 `disabledContentColor = contentColor.copy(alpha = 0.38f)`）。 */
+const DISABLED_CONTENT_ALPHA: number = 0.38;
+
+/**
+ * 上游 `CharacterAvatar`（`BookCharacterNetworkScreen.kt:399-423`）：
+ * `Box(clip Circle, background surfaceContainerHighest)` 内「有 uri 且没加载失败就画图，
+ * 否则画 Person 图标」。
+ *
+ * 上游 `remember(avatarUri) { mutableStateOf(false) }`：uri 一变就重置失败标记，
+ * 本地用 `@Watch` 达到同样效果 —— 否则换了头像还会一直显示占位图标。
+ */
+@Component
+struct NetworkCharacterAvatar {
+  @StorageProp('themeColorSurfaceContainerHighest') themeColorSurfaceContainerHighest: string = '#E3E2E9';
+  @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#45464F';
+
+  @Prop @Watch('onUriChange') avatarUri: string = '';
+  /** 头像边长（不能叫 size：与 CustomComponent 基类的同名属性冲突）。 */
+  @Prop avatarSize: number = NODE_AVATAR_SIZE;
+
+  @State private loadFailed: boolean = false;
+
+  onUriChange(): void {
+    this.loadFailed = false;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.avatarUri.length > 0 && !this.loadFailed) {
+        Image(this.avatarUri)
+          .width(this.avatarSize)
+          .height(this.avatarSize)
+          .borderRadius(this.avatarSize / 2)
+          .objectFit(ImageFit.Cover)
+          .onError(() => {
+            this.loadFailed = true;
+          })
+      } else {
+        // 上游 `AppIcon(Icons.Default.Person, null)` 不传尺寸，走 `defaultIconSize(painter)` = 24dp。
+        AppGlyph({ name: 'profile', glyphSize: 24, tint: this.themeColorOnSurfaceVariant })
+      }
+    }
+    .width(this.avatarSize)
+    .height(this.avatarSize)
+    .borderRadius(this.avatarSize / 2)
+    .backgroundColor(this.themeColorSurfaceContainerHighest)
+    .clip(true)
+  }
+}
 
 @Component
 export struct CharacterNetworkPage {
@@ -45,9 +124,8 @@ export struct CharacterNetworkPage {
   @StorageProp('themeColorOnSurface') themeColorOnSurface: string = '#1B1C22';
   @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#45464F';
   @StorageProp('themeColorSurfaceContainerLow') themeColorSurfaceContainerLow: string = '#F1F2F7';
-  @StorageProp('themeColorSurfaceContainerHighest') themeColorSurfaceContainerHighest: string = '#E3E2E9';
+  @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C6C7D0';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#FBF8FD';
-  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#DCE1FF';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorScrim') themeColorScrim: string = '#66000000';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
@@ -57,307 +135,112 @@ export struct CharacterNetworkPage {
   @Prop bookUrl: string = '';
   /** 返回上一页。 */
   onBack: () => void = () => {};
-  /** 打开某个人物的详情页。 */
+  /** 打开某个人物的详情页（上游 effect `OpenCharacterDetail`）。 */
   onOpenCharacterDetail: (characterId: string) => void = (_characterId: string) => {};
+  /** 弹提示（上游 effect `ShowToast`）。 */
+  onToast: (message: string) => void = (_message: string) => {};
 
-  @State private uiState: CharacterNetworkUiState = emptyCharacterNetworkUiState('');
+  @State private uiState: CharacterNetworkUiState = emptyCharacterNetworkUiState();
   @State private headerFraction: number = 0;
   @State private collapsedHeader: boolean = false;
-  /** 待删除的关系 id；空串表示没开删除框。 */
+  /** 待删除的关系 id；空串表示没开删除框（上游 `showDeleteDialog` 的页面级承载）。 */
   @State private pendingDeleteRelationId: string = '';
 
   private scroller: Scroller = new Scroller();
-  /** 库里原始关系（上游 `relationMap`），保存时按 id 取原记录改写。 */
-  private relationMap: Map<string, BookCharacterRelation> = new Map<string, BookCharacterRelation>();
-  /** 库里人物（上游 `profileMap`），用于建名字映射与「找不到就新建」。 */
-  private profileMap: Map<string, BookCharacterProfile> = new Map<string, BookCharacterProfile>();
+  private model: BookCharacterNetworkViewModel | undefined = undefined;
 
   aboutToAppear(): void {
-    const state: CharacterNetworkUiState = emptyCharacterNetworkUiState(this.bookUrl);
-    this.uiState = state;
-    this.load();
+    const context = this.ctx();
+    if (context === undefined) {
+      return;
+    }
+    const model: BookCharacterNetworkViewModel = new BookCharacterNetworkViewModel();
+    model.bindStateSink((state: CharacterNetworkUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect: CharacterNetworkEffect): void => {
+      this.handleEffect(effect);
+    });
+    this.model = model;
+    model.initialize(context, this.bookUrl, appContainer().bookKnowledgeGateway);
+  }
+
+  aboutToDisappear(): void {
+    const model = this.model;
+    this.model = undefined;
+    if (model !== undefined) {
+      model.dispose();
+    }
   }
 
   onPageShow(): void {
-    // 上游 `DisposableEffect(lifecycleOwner, onRefresh)`：回前台重刷。
-    this.load();
+    // 上游 `DisposableEffect(lifecycleOwner, onRefresh)`：`ON_RESUME -> onRefresh()`。
+    const model = this.model;
+    if (model !== undefined) {
+      model.refresh();
+    }
   }
 
   private ctx(): Context | undefined {
     return this.getUIContext().getHostContext() ?? undefined;
   }
 
-  private toast(message: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: message });
-  }
-
-  private copyState(): CharacterNetworkUiState {
-    const source: CharacterNetworkUiState = this.uiState;
-    const next: CharacterNetworkUiState = emptyCharacterNetworkUiState(source.bookUrl);
-    next.isLoading = source.isLoading;
-    next.isSaving = source.isSaving;
-    next.characters = source.characters.slice();
-    next.relations = source.relations.slice();
-    next.newFromName = source.newFromName;
-    next.newToName = source.newToName;
-    next.newRelationType = source.newRelationType;
-    next.newSummary = source.newSummary;
-    next.newAttitude = source.newAttitude;
-    return next;
-  }
-
-  /** 上游 `load()`：profiles(120) + relations(200)，建两张 map 再映射成 UI 结构。 */
-  private load(): void {
-    const context = this.ctx();
-    if (context === undefined || this.bookUrl.length === 0) { return; }
-    appContainer().bookKnowledge.getCharacterProfiles(context, this.bookUrl, 120)
-      .then((profiles: BookCharacterProfile[]) => {
-        return appContainer().bookKnowledge.getBookCharacterRelations(context, this.bookUrl, 200)
-          .then((relations: BookCharacterRelation[]) => {
-            this.profileMap = new Map<string, BookCharacterProfile>();
-            for (const profile of profiles) { this.profileMap.set(profile.id, profile); }
-            this.relationMap = new Map<string, BookCharacterRelation>();
-            for (const relation of relations) { this.relationMap.set(relation.id, relation); }
-            const next: CharacterNetworkUiState = this.copyState();
-            next.isLoading = false;
-            next.characters = profiles.map((profile: BookCharacterProfile): CharacterNodeUi => {
-              return {
-                id: profile.id,
-                name: profile.name,
-                avatarUri: profile.avatarUri ?? '',
-                summary: profile.summary
-              };
-            });
-            next.relations = relations.map((relation: BookCharacterRelation): CharacterRelationEditorUi => {
-              return this.toEditorUi(relation);
-            });
-            this.uiState = next;
-          });
-      })
-      .catch(() => {
-        const failed: CharacterNetworkUiState = this.copyState();
-        failed.isLoading = false;
-        this.uiState = failed;
-        this.toast(Strings.get('relation_network_load_failed'));
-      });
-  }
-
-  /** 上游 `BookCharacterRelation.toEditorUi()`：名字查不到时显示「已删除人物」。 */
-  private toEditorUi(relation: BookCharacterRelation): CharacterRelationEditorUi {
-    const from: BookCharacterProfile | undefined = this.profileMap.get(relation.fromCharacterId);
-    const to: BookCharacterProfile | undefined = this.profileMap.get(relation.toCharacterId);
-    return {
-      id: relation.id,
-      fromCharacterId: relation.fromCharacterId,
-      toCharacterId: relation.toCharacterId,
-      fromName: from !== undefined ? from.name : '已删除人物',
-      toName: to !== undefined ? to.name : '已删除人物',
-      relationType: relation.relationType,
-      summary: relation.summary,
-      attitude: relation.attitude
-    };
-  }
-
-  private setNewField(field: string, value: string): void {
-    const next: CharacterNetworkUiState = this.copyState();
-    if (field === 'from') { next.newFromName = value; }
-    else if (field === 'to') { next.newToName = value; }
-    else if (field === 'type') { next.newRelationType = value; }
-    else if (field === 'attitude') { next.newAttitude = value; }
-    else if (field === 'summary') { next.newSummary = value; }
-    this.uiState = next;
-  }
-
-  /** 上游 `updateRelation(relationId, transform)`：就地改一条。 */
-  private setRelationField(relationId: string, field: string, value: string): void {
-    const next: CharacterNetworkUiState = this.copyState();
-    next.relations = next.relations.map((relation: CharacterRelationEditorUi): CharacterRelationEditorUi => {
-      if (relation.id !== relationId) { return relation; }
-      const changed: CharacterRelationEditorUi = {
-        id: relation.id,
-        fromCharacterId: relation.fromCharacterId,
-        toCharacterId: relation.toCharacterId,
-        fromName: relation.fromName,
-        toName: relation.toName,
-        relationType: relation.relationType,
-        summary: relation.summary,
-        attitude: relation.attitude
-      };
-      if (field === 'type') { changed.relationType = value; }
-      else if (field === 'attitude') { changed.attitude = value; }
-      else if (field === 'summary') { changed.summary = value; }
-      return changed;
-    });
-    this.uiState = next;
-  }
-
-  /** 上游 `findOrCreateProfile(name)`：先查内存、再查库、都没有就新建一条。 */
-  private async findOrCreateProfile(name: string): Promise<BookCharacterProfile | undefined> {
-    const context = this.ctx();
-    if (context === undefined) { return undefined; }
-    for (const profile of this.profileMap.values()) {
-      if (profile.name === name) { return profile; }
-    }
-    const existing: BookCharacterProfile | undefined =
-      await appContainer().bookKnowledge.getCharacterProfile(context, this.bookUrl, name);
-    if (existing !== undefined) {
-      this.profileMap.set(existing.id, existing);
-      return existing;
-    }
-    const now: number = Date.now();
-    const created: BookCharacterProfile = {
-      id: CharacterNetworkPage.newId(),
-      bookUrl: this.bookUrl,
-      name: name,
-      aliasesJson: '[]',
-      avatarUri: undefined,
-      tagsJson: '[]',
-      role: '',
-      voiceGender: 'unknown',
-      voiceAgeBand: 'unknown',
-      personality: '',
-      summary: '',
-      status: BK_STATUS_ACTIVE,
-      source: BK_SOURCE_USER,
-      confidence: 1,
-      schemaVersion: 1,
-      createdAt: now,
-      updatedAt: now
-    };
-    await appContainer().bookKnowledge.upsertCharacterProfile(context, created);
-    this.profileMap.set(created.id, created);
-    return created;
-  }
-
-  /** 上游 `addRelation()`。 */
-  private addRelation(): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const state: CharacterNetworkUiState = this.uiState;
-    const fromName: string = state.newFromName.trim();
-    const toName: string = state.newToName.trim();
-    if (fromName.length === 0 || toName.length === 0) {
-      this.toast(Strings.get('relation_fill_both'));
+  /** 上游 `LaunchedEffect(effects)` 的两支。 */
+  private handleEffect(effect: CharacterNetworkEffect): void {
+    if (effect.kind === 'OpenCharacterDetail') {
+      this.onOpenCharacterDetail(effect.characterId);
       return;
     }
-    const saving: CharacterNetworkUiState = this.copyState();
-    saving.isSaving = true;
-    this.uiState = saving;
-    this.findOrCreateProfile(fromName)
-      .then((fromProfile: BookCharacterProfile | undefined) => {
-        if (fromProfile === undefined) { return Promise.reject(new Error('missing from')); }
-        return this.findOrCreateProfile(toName)
-          .then((toProfile: BookCharacterProfile | undefined) => {
-            if (toProfile === undefined) { return Promise.reject(new Error('missing to')); }
-            const now: number = Date.now();
-            const relation: BookCharacterRelation = {
-              id: CharacterNetworkPage.newId(),
-              bookUrl: this.bookUrl,
-              fromCharacterId: fromProfile.id,
-              toCharacterId: toProfile.id,
-              relationType: state.newRelationType.trim(),
-              summary: state.newSummary.trim(),
-              attitude: state.newAttitude.trim(),
-              evidenceJson: '[]',
-              chapterIndex: undefined,
-              status: BK_STATUS_ACTIVE,
-              source: BK_SOURCE_USER,
-              confidence: 1,
-              schemaVersion: 1,
-              createdAt: now,
-              updatedAt: now
-            };
-            return appContainer().bookKnowledge.upsertCharacterRelation(context, relation);
-          });
-      })
-      .then(() => {
-        const done: CharacterNetworkUiState = this.copyState();
-        done.isSaving = false;
-        done.newFromName = '';
-        done.newToName = '';
-        done.newRelationType = '';
-        done.newSummary = '';
-        done.newAttitude = '';
-        this.uiState = done;
-        this.toast(Strings.get('relation_added'));
-        this.load();
-      })
-      .catch(() => {
-        const failed: CharacterNetworkUiState = this.copyState();
-        failed.isSaving = false;
-        this.uiState = failed;
-        this.toast(Strings.get('relation_add_failed'));
-      });
+    if (effect.kind === 'ShowToast' && effect.message.length > 0) {
+      this.onToast(effect.message);
+    }
   }
 
-  /** 上游 `saveRelation(relationId)`：取库里那条原始记录改写三字段。 */
-  private saveRelation(relationId: string): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    const editor: CharacterRelationEditorUi | undefined =
-      this.uiState.relations.find((item: CharacterRelationEditorUi): boolean => item.id === relationId);
-    const existing: BookCharacterRelation | undefined = this.relationMap.get(relationId);
-    if (editor === undefined || existing === undefined) { return; }
-    const saving: CharacterNetworkUiState = this.copyState();
-    saving.isSaving = true;
-    this.uiState = saving;
-    const relation: BookCharacterRelation = {
-      id: existing.id,
-      bookUrl: existing.bookUrl,
-      fromCharacterId: existing.fromCharacterId,
-      toCharacterId: existing.toCharacterId,
-      relationType: editor.relationType.trim(),
-      summary: editor.summary.trim(),
-      attitude: editor.attitude.trim(),
-      evidenceJson: existing.evidenceJson,
-      chapterIndex: existing.chapterIndex,
-      status: existing.status,
-      source: BK_SOURCE_USER,
-      confidence: existing.confidence,
-      schemaVersion: existing.schemaVersion,
-      createdAt: existing.createdAt,
-      updatedAt: Date.now()
-    };
-    appContainer().bookKnowledge.upsertCharacterRelation(context, relation)
-      .then(() => {
-        this.relationMap.set(relation.id, relation);
-        const done: CharacterNetworkUiState = this.copyState();
-        done.isSaving = false;
-        this.uiState = done;
-        this.toast(Strings.get('relation_saved'));
-      })
-      .catch(() => {
-        const failed: CharacterNetworkUiState = this.copyState();
-        failed.isSaving = false;
-        this.uiState = failed;
-        this.toast(Strings.get('relation_save_failed'));
-      });
+  private dispatch(intent: CharacterNetworkIntent): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.onIntent(intent);
+    }
   }
 
-  /** 上游 `deleteRelation(relationId)`。 */
-  private deleteRelation(relationId: string): void {
-    const context = this.ctx();
-    if (context === undefined) { return; }
-    if (!this.relationMap.has(relationId)) { return; }
-    appContainer().bookKnowledge.deleteCharacterRelation(context, relationId)
-      .then(() => {
-        this.load();
-      })
-      .catch(() => { this.toast(Strings.get('delete_failed')); });
+  /** 新增卡五个输入 → 五条 `SetNewXxx` intent。 */
+  private onNewFieldChange(field: string, text: string): void {
+    if (field === 'from') {
+      this.dispatch(characterNetworkIntentSetNewFromName(text));
+    } else if (field === 'to') {
+      this.dispatch(characterNetworkIntentSetNewToName(text));
+    } else if (field === 'type') {
+      this.dispatch(characterNetworkIntentSetNewRelationType(text));
+    } else if (field === 'attitude') {
+      this.dispatch(characterNetworkIntentSetNewAttitude(text));
+    } else if (field === 'summary') {
+      this.dispatch(characterNetworkIntentSetNewSummary(text));
+    }
   }
 
-  /** 上游 `Uuid.random().toString()`；本地沿用仓储的短 id 口径。 */
-  private static newId(): string {
-    return `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+  /** 关系卡三个输入 → 三条 `SetRelationXxx` intent。 */
+  private onRelationFieldChange(relationId: string, field: string, text: string): void {
+    if (field === 'type') {
+      this.dispatch(characterNetworkIntentSetRelationType(relationId, text));
+    } else if (field === 'attitude') {
+      this.dispatch(characterNetworkIntentSetRelationAttitude(relationId, text));
+    } else if (field === 'summary') {
+      this.dispatch(characterNetworkIntentSetRelationSummary(relationId, text));
+    }
   }
 
+  /** 顶栏折叠进度（本地 `AppTopBar` 机制，上游无对应参数）。 */
   private updateHeader(): void {
     const limit: number = 48;
     const offset: number = this.scroller.currentOffset().yOffset;
-    const next: number = Math.min(1, Math.max(0, offset / limit));
-    if (Math.abs(next - this.headerFraction) > 0.001) { this.headerFraction = next; }
+    const fraction: number = offset <= 0 ? 0 : (offset >= limit ? 1 : offset / limit);
+    if (Math.abs(fraction - this.headerFraction) > 0.001) {
+      this.headerFraction = fraction;
+    }
     const shouldCollapse: boolean = offset > limit * 0.5;
-    if (shouldCollapse !== this.collapsedHeader) { this.collapsedHeader = shouldCollapse; }
+    if (shouldCollapse !== this.collapsedHeader) {
+      this.collapsedHeader = shouldCollapse;
+    }
   }
 
   @Builder
@@ -365,7 +248,12 @@ export struct CharacterNetworkPage {
     TopBarBackButton({ onSelect: () => this.onBack() })
   }
 
-  /** 常驻输入框（上游 `AppTextField(label=…, singleLine=true)` 的等价物）。 */
+  /**
+   * 常驻输入框。上游是 `AppTextField(label = …, singleLine = …)`（标签在框内、最小高 56dp），
+   * 本地没有等价组件，全仓口径是直用 ArkUI `TextInput` / `TextArea`，这里沿用：
+   * 标签放框外上方（`labelMedium` + `onSurfaceVariant`），框底 `surfaceContainerLow`、
+   * 圆角同卡片、文字 `bodyMedium`。
+   */
   @Builder
   fieldInput(label: string, value: string, field: string, multiline: boolean) {
     Column({ space: SPACE_4 }) {
@@ -373,19 +261,19 @@ export struct CharacterNetworkPage {
         .width('100%').textAlign(TextAlign.Start)
       if (multiline) {
         TextArea({ text: value, placeholder: label })
-          .constraintSize({ minHeight: 64, maxHeight: 132 })
+          .constraintSize({ minHeight: FIELD_MIN_HEIGHT, maxHeight: FIELD_MAX_HEIGHT })
           .borderRadius(KNOWLEDGE_CARD_RADIUS)
           .backgroundColor(this.themeColorSurfaceContainerLow)
           .fontColor(this.themeColorOnSurface)
           .fontSize(BODY_MEDIUM)
-          .onChange((text: string) => this.setNewField(field, text))
+          .onChange((text: string) => this.onNewFieldChange(field, text))
       } else {
         TextInput({ text: value, placeholder: label })
-          .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
+          .height(FIELD_HEIGHT).borderRadius(KNOWLEDGE_CARD_RADIUS)
           .backgroundColor(this.themeColorSurfaceContainerLow)
           .fontColor(this.themeColorOnSurface)
           .fontSize(BODY_MEDIUM)
-          .onChange((text: string) => this.setNewField(field, text))
+          .onChange((text: string) => this.onNewFieldChange(field, text))
       }
     }
     .width('100%')
@@ -400,64 +288,59 @@ export struct CharacterNetworkPage {
         .width('100%').textAlign(TextAlign.Start)
       if (multiline) {
         TextArea({ text: value, placeholder: label })
-          .constraintSize({ minHeight: 64, maxHeight: 132 })
+          .constraintSize({ minHeight: FIELD_MIN_HEIGHT, maxHeight: FIELD_MAX_HEIGHT })
           .borderRadius(KNOWLEDGE_CARD_RADIUS)
           .backgroundColor(this.themeColorSurfaceContainerLow)
           .fontColor(this.themeColorOnSurface)
           .fontSize(BODY_MEDIUM)
-          .onChange((text: string) => this.setRelationField(relationId, field, text))
+          .onChange((text: string) => this.onRelationFieldChange(relationId, field, text))
       } else {
         TextInput({ text: value, placeholder: label })
-          .height(48).borderRadius(KNOWLEDGE_CARD_RADIUS)
+          .height(FIELD_HEIGHT).borderRadius(KNOWLEDGE_CARD_RADIUS)
           .backgroundColor(this.themeColorSurfaceContainerLow)
           .fontColor(this.themeColorOnSurface)
           .fontSize(BODY_MEDIUM)
-          .onChange((text: string) => this.setRelationField(relationId, field, text))
+          .onChange((text: string) => this.onRelationFieldChange(relationId, field, text))
       }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
   }
 
-  /** 人物 chip 的圆头像（上游 `CharacterAvatar`）。 */
-  @Builder
-  nodeAvatar(avatarUri: string, size: number) {
-    Stack({ alignContent: Alignment.Center }) {
-      if (avatarUri.length > 0) {
-        Image(avatarUri).width(size).height(size)
-          .borderRadius(size / 2).objectFit(ImageFit.Cover)
-      } else {
-        AppGlyph({ name: 'profile', glyphSize: size * 0.6, tint: this.themeColorOnSurfaceVariant })
-      }
-    }
-    .width(size).height(size)
-    .borderRadius(size / 2)
-    .backgroundColor(this.themeColorSurfaceContainerHighest)
-  }
-
-  /** 上游 `CharacterNodeStrip`：标题 + 空态 / 横向 chip 列表。 */
+  /** 上游 `CharacterNodeStrip`：标题「人物」+ 空态提示 / 横向人物 chip 列表。 */
   @Builder
   nodeStrip() {
     Column({ space: SPACE_8 }) {
       Text(Strings.get('book_characters')).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
         .width('100%').textAlign(TextAlign.Start)
       if (this.uiState.characters.length === 0) {
+        // 上游 `AnimatedTextLine(character_empty_hint, bodyMedium, onSurfaceVariant)`。
         Text(Strings.get('character_empty_hint')).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurfaceVariant)
           .width('100%').textAlign(TextAlign.Start)
       } else {
         Scroll() {
           Row({ space: SPACE_8 }) {
             ForEach(this.uiState.characters, (node: CharacterNodeUi) => {
+              // 上游 `CharacterNodeChip`：`GlassCard(containerColor = surfaceContainerLow)` 内
+              // `Row(padding h10/v8, spacedBy 8, CenterVertically)`：32dp 头像 + 名字（bodyMedium，1 行）。
               Row({ space: SPACE_8 }) {
-                this.nodeAvatar(node.avatarUri, NODE_AVATAR_SIZE)
+                NetworkCharacterAvatar({
+                  avatarUri: node.avatarUri === undefined ? '' : node.avatarUri,
+                  avatarSize: NODE_AVATAR_SIZE
+                })
                 Text(node.name).fontSize(BODY_MEDIUM).fontColor(this.themeColorOnSurface)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }
-              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+              .padding({
+                left: NODE_CHIP_PADDING_H,
+                right: NODE_CHIP_PADDING_H,
+                top: NODE_CHIP_PADDING_V,
+                bottom: NODE_CHIP_PADDING_V
+              })
               .borderRadius(KNOWLEDGE_CARD_RADIUS)
               .backgroundColor(this.themeColorSurfaceContainerLow)
               .alignItems(VerticalAlign.Center)
-              .onClick(() => this.onOpenCharacterDetail(node.id))
+              .onClick(() => this.dispatch(characterNetworkIntentOpenCharacter(node.id)))
             }, (node: CharacterNodeUi) => node.id)
           }
         }
@@ -470,7 +353,7 @@ export struct CharacterNetworkPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  /** 上游 `AddRelationCard`。 */
+  /** 上游 `AddRelationCard`：标题 + 五个输入 + 新增按钮。 */
   @Builder
   addRelationCard() {
     Column({ space: SPACE_8 }) {
@@ -487,21 +370,28 @@ export struct CharacterNetworkPage {
       this.fieldInput(Strings.get('relation_attitude'), this.uiState.newAttitude, 'attitude', false)
       this.fieldInput(Strings.get('relation_summary'), this.uiState.newSummary, 'summary', true)
 
+      // 上游 `MediumTonalButton(icon = Add, text = add_character_relation, enabled = !isSaving)`。
       Row({ space: SPACE_8 }) {
-        AppGlyph({ name: 'add', glyphSize: 20, tint: this.themeColorAccent })
-        Text(Strings.get('add_character_relation')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent)
+        AppGlyph({ name: 'add', glyphSize: MEDIUM_BUTTON_GLYPH, tint: this.themeColorOnSurfaceVariant })
+          .opacity(this.uiState.isSaving ? DISABLED_CONTENT_ALPHA : 1)
+        Text(Strings.get('add_character_relation')).fontSize(LABEL_MEDIUM)
+          .fontColor(this.themeColorOnSurfaceVariant)
+          .opacity(this.uiState.isSaving ? DISABLED_CONTENT_ALPHA : 1)
       }
-      .height(44)
-      .padding({ left: SPACE_16, right: SPACE_16 })
-      .borderRadius(22)
-      .backgroundColor(this.themeColorSecondaryContainer)
+      .padding({
+        left: MEDIUM_BUTTON_PADDING_H,
+        right: MEDIUM_BUTTON_PADDING_H,
+        top: MEDIUM_BUTTON_PADDING_V,
+        bottom: MEDIUM_BUTTON_PADDING_V
+      })
+      .borderRadius((MEDIUM_BUTTON_GLYPH + MEDIUM_BUTTON_PADDING_V * 2) / 2)
+      .backgroundColor(this.uiState.isSaving ? this.themeColorOutlineVariant : this.themeColorSurfaceContainerLow)
       .alignItems(VerticalAlign.Center)
-      .opacity(this.uiState.isSaving ? 0.38 : 1)
       .enabled(!this.uiState.isSaving)
-      .onClick(() => this.addRelation())
+      .onClick(() => this.dispatch(characterNetworkIntentAddRelation()))
     }
     .width('100%')
-    .padding(KNOWLEDGE_CARD_PADDING)
+    .padding(CARD_PADDING)
     .borderRadius(KNOWLEDGE_CARD_RADIUS)
     .backgroundColor(this.themeColorSurfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
@@ -516,8 +406,10 @@ export struct CharacterNetworkPage {
           .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .textAlign(TextAlign.Start)
-        this.smallButton('profileSave', '保存', () => this.saveRelation(relation.id))
-        this.smallButton('delete', '删除', () => { this.pendingDeleteRelationId = relation.id; })
+        this.smallTonalButton('profileSave', Strings.get('save'),
+          () => this.dispatch(characterNetworkIntentSaveRelation(relation.id)))
+        this.smallTonalButton('delete', Strings.get('delete'),
+          () => { this.pendingDeleteRelationId = relation.id; })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -527,22 +419,26 @@ export struct CharacterNetworkPage {
       this.relationFieldInput(relation.id, Strings.get('relation_summary'), relation.summary, 'summary', true)
     }
     .width('100%')
-    .padding(KNOWLEDGE_CARD_PADDING)
+    .padding(CARD_PADDING)
     .borderRadius(KNOWLEDGE_CARD_RADIUS)
     .backgroundColor(this.themeColorSurfaceContainerLow)
     .alignItems(HorizontalAlign.Start)
   }
 
-  /** 上游 `SmallTonalButton`：圆形小按钮 + 无障碍文案。 */
+  /**
+   * 上游 `SmallTonalButton`（图标态）：32×32 全圆（`SmallButtonShape = RoundedCornerShape(50)`）、
+   * 底 `surfaceContainerLow`、图标 `onSurfaceVariant` 18dp；
+   * 禁用态底 `outlineVariant`、内容色 38% 透明（`SeriesIconButton.kt:289 / :294-295`）。
+   */
   @Builder
-  smallButton(icon: AppGlyphName, label: string, action: () => void) {
+  smallTonalButton(icon: AppGlyphName, label: string, action: () => void) {
     Stack({ alignContent: Alignment.Center }) {
-      AppGlyph({ name: icon, glyphSize: 20, tint: this.themeColorAccent })
+      AppGlyph({ name: icon, glyphSize: SMALL_BUTTON_GLYPH, tint: this.themeColorOnSurfaceVariant })
+        .opacity(this.uiState.isSaving ? DISABLED_CONTENT_ALPHA : 1)
     }
     .width(SMALL_BUTTON_SIZE).height(SMALL_BUTTON_SIZE)
     .borderRadius(SMALL_BUTTON_SIZE / 2)
-    .backgroundColor(this.themeColorSecondaryContainer)
-    .opacity(this.uiState.isSaving ? 0.38 : 1)
+    .backgroundColor(this.uiState.isSaving ? this.themeColorOutlineVariant : this.themeColorSurfaceContainerLow)
     .enabled(!this.uiState.isSaving)
     .accessibilityText(label)
     .onClick(action)
@@ -574,6 +470,7 @@ export struct CharacterNetworkPage {
             }
             if (this.uiState.relations.length === 0) {
               ListItem() {
+                // 上游 `AnimatedTextLine(character_relations_empty, bodyMedium, onSurfaceVariant)`。
                 Text(Strings.get('character_relations_empty')).fontSize(BODY_MEDIUM)
                   .fontColor(this.themeColorOnSurfaceVariant)
                   .width('100%').textAlign(TextAlign.Start)
@@ -586,7 +483,8 @@ export struct CharacterNetworkPage {
           }
           .width('100%')
           .layoutWeight(1)
-          .padding({ left: SPACE_16, right: SPACE_16 })
+          // 上游 `adaptiveContentPadding(top = 顶栏高, bottom = 120.dp)`：横向 16、顶部在顶栏之下再 +16。
+          .padding({ left: SPACE_16, right: SPACE_16, top: SPACE_16 })
           .contentEndOffset(KNOWLEDGE_LIST_BOTTOM)
           .scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.None)
@@ -598,15 +496,16 @@ export struct CharacterNetworkPage {
 
       if (this.pendingDeleteRelationId.length > 0) {
         Column() {
+          // 上游 `AppAlertDialog(title = delete, text = sure_delete, confirmText = delete, dismissText = cancel)`。
           AppAlertDialog({
-            title: '删除',
+            title: Strings.get('delete'),
             text: Strings.get('sure_delete'),
-            confirmText: '删除',
-            dismissText: '取消',
+            confirmText: Strings.get('delete'),
+            dismissText: Strings.get('cancel'),
             onConfirm: () => {
               const relationId: string = this.pendingDeleteRelationId;
               this.pendingDeleteRelationId = '';
-              this.deleteRelation(relationId);
+              this.dispatch(characterNetworkIntentDeleteRelation(relationId));
             },
             onDismiss: () => { this.pendingDeleteRelationId = ''; }
           })

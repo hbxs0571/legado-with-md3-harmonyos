@@ -24,75 +24,10 @@ import { CharacterRelationUi } from '../../domain/contract/BookKnowledgeContract
 // `CharacterRelationUi` / 13 支 Intent / 2 支 Effect），本文件不再保留同名副本 ——
 // 与人物列表同理，两套并存会让页面与容器各引一份、字段悄悄分叉。
 // 容器是 `viewmodel/BookCharacterDetailViewModel.ets`。
-
-// ===== 关系网（BookKnowledgeContract.kt:53-91） =====
-
-/** 上游 `CharacterNodeUi`（:60-65）。 */
-export interface CharacterNodeUi {
-  id: string;
-  name: string;
-  avatarUri: string;
-  summary: string;
-}
-
-/** 上游 `CharacterRelationEditorUi`（:67-77）。 */
-export interface CharacterRelationEditorUi {
-  id: string;
-  fromCharacterId: string;
-  toCharacterId: string;
-  fromName: string;
-  toName: string;
-  relationType: string;
-  summary: string;
-  attitude: string;
-}
-
-/** 上游 `CharacterNetworkUiState`（:55-66，10 字段）。 */
-export interface CharacterNetworkUiState {
-  bookUrl: string;
-  isLoading: boolean;
-  isSaving: boolean;
-  characters: CharacterNodeUi[];
-  relations: CharacterRelationEditorUi[];
-  newFromName: string;
-  newToName: string;
-  newRelationType: string;
-  newSummary: string;
-  newAttitude: string;
-}
-
-export function emptyCharacterNetworkUiState(bookUrl: string): CharacterNetworkUiState {
-  return {
-    bookUrl: bookUrl, isLoading: true, isSaving: false, characters: [], relations: [],
-    newFromName: '', newToName: '', newRelationType: '', newSummary: '', newAttitude: ''
-  };
-}
-
-/** 上游 `CharacterNetworkIntent`（:79-92，12 类）。 */
-export type CharacterNetworkIntentKind =
-  | 'OpenCharacter'
-  | 'SetNewFromName'
-  | 'SetNewToName'
-  | 'SetNewRelationType'
-  | 'SetNewSummary'
-  | 'SetNewAttitude'
-  | 'SetRelationType'
-  | 'SetRelationSummary'
-  | 'SetRelationAttitude'
-  | 'SaveRelation'
-  | 'DeleteRelation'
-  | 'AddRelation';
-
-export interface CharacterNetworkIntent {
-  kind: CharacterNetworkIntentKind;
-  value: string;
-  characterId: string;
-  relationId: string;
-}
-
-export function characterNetworkIntent(kind: CharacterNetworkIntentKind): CharacterNetworkIntent {
-  return { kind: kind, value: '', characterId: '', relationId: '' };
-}
+// 关系网（`BookKnowledgeContract.kt:53-91`）的契约同样已迁到
+// `domain/contract/BookKnowledgeContract.ets`（`CharacterNetworkUiState` / `CharacterNodeUi` /
+// `CharacterRelationEditorUi` / 12 支 Intent / 2 支 Effect），本文件不再保留同名副本。
+// 容器是 `viewmodel/BookCharacterNetworkViewModel.ets`。
 
 // ===== 事件列表（BookEventListContract.kt:7-32） =====
 
