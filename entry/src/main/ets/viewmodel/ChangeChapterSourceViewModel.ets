@@ -891,6 +891,32 @@ export class ChangeChapterSourceViewModel {
   }
 
   /**
+   * 范围筛选面板确认（上游 `ApplyScope` 的实际语义）。
+   *
+   * 上游 `ScopeSelectSheet` 是受控面板：勾选时逐项发 `SelectAllScope` / `ToggleScopeGroup` /
+   * `ToggleScopeSource`，`searchScope` 早就改好了，`ApplyScope` 只负责落库 + 重搜。
+   * 本地 `components/booksource/ScopeSelectSheet.ets` 是 draft 内部状态、点「确认」才一次性
+   * 回传（`ScopeSelection`），所以选中项必须在这里编码，否则落库的是打开面板前的旧值。
+   */
+  async applyScope(groupNames: string[], sourceNames: string[], sourceUrls: string[],
+    isSourceScope: boolean): Promise<void> {
+    const sources: ScopeSourceItem[] = [];
+    for (let index = 0; index < sourceUrls.length; index += 1) {
+      const name: string = index < sourceNames.length ? sourceNames[index] : '';
+      sources.push({ name: name, url: sourceUrls[index] });
+    }
+    this.scopeRaw = isSourceScope ? encodeSources(sources) : encodeGroups(groupNames);
+    this.updateScopeState();
+    const value: string = this.scopeRaw;
+    await this.updateSetting((current: ChangeSourceSettings): ChangeSourceSettings => {
+      const next: ChangeSourceSettings = copyChangeSourceSettings(current);
+      next.searchScope = value;
+      return next;
+    });
+    await this.refreshResults();
+  }
+
+  /**
    * 上游 `useCase.disableSource(searchBook)`：把该书源置为停用。
    * 本地 `BookSourceRepository.disableOne` 逐行对齐（`BookSourceDao.enable(..., false)` + 缓存同步）。
    */

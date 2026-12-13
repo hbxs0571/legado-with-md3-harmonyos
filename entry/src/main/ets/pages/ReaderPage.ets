@@ -2599,6 +2599,11 @@ export struct ReaderPage {
         this.chapterChangeSourceVisible = false;
         this.onOpenSourceEditByUrl(sourceUrl);
       },
+      onChapterChangeSourceApplyScope: (groupNames: string[], sourceNames: string[],
+        sourceUrls: string[], isSourceScope: boolean): void => {
+        // 容器内部已持有 open() 时的 context，这里不再另取。
+        void this.chapterChangeSourceViewModel.applyScope(groupNames, sourceNames, sourceUrls, isSourceScope);
+      },
       setChapterChangeSourceVisible: (value: boolean): void => {
         this.setChapterChangeSourceVisible(value);
       },

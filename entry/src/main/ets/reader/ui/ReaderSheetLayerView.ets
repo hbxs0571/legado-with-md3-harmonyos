@@ -184,6 +184,12 @@ export interface ReaderSheetLayerViewDeps {
   onChapterChangeSourceBookScoreClick: (book: SearchBook) => void;
   /** 上游 `onEditSource(item.origin)`：按源地址打开书源编辑页。 */
   onChapterChangeSourceEditSource: (sourceUrl: string) => void;
+  /**
+   * 范围筛选确认。本地 `ScopeSelectSheet` 是 draft 一次性回传，不像上游逐项发 Intent，
+   * 所以由宿主直接交给容器 `applyScope` 编码落库并重搜。
+   */
+  onChapterChangeSourceApplyScope: (groupNames: string[], sourceNames: string[], sourceUrls: string[],
+    isSourceScope: boolean) => void;
   setChapterChangeSourceVisible: (value: boolean) => void;
 
   // ---- 听书音频下载（D-27） ----
@@ -474,7 +480,11 @@ export function readerSheetLayer(deps: ReaderSheetLayerViewDeps) {
       onDismiss: (): void => { deps.setChapterChangeSourceVisible(false); },
       bookScoreOf: (book: SearchBook): number => deps.chapterChangeSourceBookScoreOf(book),
       onBookScoreClick: (book: SearchBook): void => { deps.onChapterChangeSourceBookScoreClick(book); },
-      onEditSource: (sourceUrl: string): void => { deps.onChapterChangeSourceEditSource(sourceUrl); }
+      onEditSource: (sourceUrl: string): void => { deps.onChapterChangeSourceEditSource(sourceUrl); },
+      onApplyScopeConfirm: (groupNames: string[], sourceNames: string[], sourceUrls: string[],
+        isSourceScope: boolean): void => {
+        deps.onChapterChangeSourceApplyScope(groupNames, sourceNames, sourceUrls, isSourceScope);
+      }
     })
   }
 

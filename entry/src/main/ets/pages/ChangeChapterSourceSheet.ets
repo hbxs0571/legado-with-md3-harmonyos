@@ -9,7 +9,7 @@
  *      开关（校验作者 / 加载详情 / 加载目录 / 显示更多信息），点完 `dismiss()`。
  *   3. `endAction`（仅 `!showToc`）：暂停/刷新（图标随 `isSearching` 切换）+ 筛选（`FilterList`）。
  *   4. 主体：`showToc ? TocContent : SearchContent` + `Spacer(16.dp)`。
- *   5. 末尾 `ScopeSelectSheet(...)`：范围筛选，`onApplyScope` 里发 `ApplyScope` 并关面板。
+ *   5. 末尾 `ScopeSelectSheet(...)`：范围筛选，确认后把选中项交给宿主落库并重搜。
  *
  * `TocContent`：`isLoadingToc` 时居中 `AppCircularProgressIndicator`（上下 40dp）；否则
  *   `LazyColumn(spacedBy 4.dp)`，`LaunchedEffect(currentTocIndex, tocItems)` 把当前章滚到顶部，
@@ -30,8 +30,9 @@
  *      有 `openBookSourceEdit(sourceUrl)`，原样接上，不降级成「打开书源管理」。
  *   ④ 上游 `ScopeSelectSheet` 的 `isAll` / `selectedGroups` / `onToggleGroup` 是「每点一次
  *      发一支 Intent」的受控写法；本地该组件是 draft 内部状态 + `onApplyScope` 一次性回传，
- *      所以 `SelectAllScope` / `ToggleScopeGroup` / `ToggleScopeSource` 三支 Intent 在本地
- *      由 `onApplyScope` 汇总后一次性落到 `ApplyScope`（容器里那三支仍保留，供其他入口用）。
+ *      所以确认时经 `onApplyScopeConfirm` 把选中项交给宿主（容器 `applyScope` 编码落库并重搜）。
+ *      `SelectAllScope` / `ToggleScopeGroup` / `ToggleScopeSource` 三支 Intent 在本地仍保留在
+ *      容器里（行为与上游一致），只是本面板不再逐个发。
  */
 import { BookChapter } from '../model/Book';
 import { SearchBook } from '../data/entities/SearchBook';
@@ -40,7 +41,6 @@ import {
   ChangeChapterSourceIntent,
   ChangeChapterSourceUiState,
   emptyChangeChapterSourceUiState,
-  changeChapterSourceIntentApplyScope,
   changeChapterSourceIntentBackFromToc,
   changeChapterSourceIntentDeleteSource,
   changeChapterSourceIntentBottomSource,
@@ -118,6 +118,15 @@ export struct ChangeChapterSourceSheet {
   onBookScoreClick: (book: SearchBook) => void = (_book: SearchBook) => {};
   /** 菜单「编辑」（上游 `onEditSource(item.origin)` → `ReadBookIntent.OpenSourceEditByUrl`）。 */
   onEditSource: (sourceUrl: string) => void = (_sourceUrl: string) => {};
+  /**
+   * 范围筛选确认（上游 `ApplyScope` 的落地）。
+   *
+   * 本地 `ScopeSelectSheet` 只在点「确认」时一次性回传 draft，不像上游逐项发 Intent，
+   * 所以把三个字段直接交给宿主（容器 `applyScope` 负责编码 `searchScope` 并重搜）。
+   */
+  onApplyScopeConfirm: (groupNames: string[], sourceNames: string[], sourceUrls: string[],
+    isSourceScope: boolean) => void =
+    (_groupNames: string[], _sourceNames: string[], _sourceUrls: string[], _isSourceScope: boolean): void => {};
 
   /** 右上 MoreVert 菜单显隐（上游 `showOptionsMenu`）。 */
   @State private showOptionsMenu: boolean = false;
@@ -253,13 +262,21 @@ export struct ChangeChapterSourceSheet {
   /**
    * 范围筛选确认。
    *
-   * 上游逐次发 `SelectAllScope` / `ToggleScopeGroup` / `ToggleScopeSource`，本地
-   * `ScopeSelectSheet` 是 draft 一次性回传，所以这里先把容器已有的范围状态按选择结果
-   * 对齐，再发 `ApplyScope`（容器在 `ApplyScope` 里读自己的 `scopeRaw` 落库）。
+   * 上游 `ScopeSelectSheet` 是受控面板：勾选时逐次发 `SelectAllScope` / `ToggleScopeGroup` /
+   * `ToggleScopeSource`，`searchScope` 早就改好，`ApplyScope` 只负责落库 + 重搜。本地
+   * `components/booksource/ScopeSelectSheet.ets` 是 draft 内部状态、点「确认」才一次性回传
+   * （`ScopeSelection`），那三支 Intent 永远不会发，所以选中项必须在这里交给宿主去编码落库，
+   * 不能只发一个空的 `ApplyScope`（否则落库的是打开面板前的旧范围）。
    */
   private onApplyScope(selection: ScopeSelection): void {
     this.showFilterSheet = false;
-    this.send(changeChapterSourceIntentApplyScope());
+    const sourceNames: string[] = [];
+    const sourceUrls: string[] = [];
+    for (const picked of selection.sources) {
+      sourceNames.push(picked.name);
+      sourceUrls.push(picked.url);
+    }
+    this.onApplyScopeConfirm(selection.groupNames, sourceNames, sourceUrls, selection.isSourceScope);
   }
 
   // ===== 标题栏 =====
