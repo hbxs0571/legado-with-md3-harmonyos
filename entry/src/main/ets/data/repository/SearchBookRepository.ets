@@ -124,6 +124,51 @@ export class SearchBookRepository {
   }
 
   /**
+   * 上游 `SearchRepository.findChangeSourceBooks(name, author, screenKey, group)`
+   * （`data/repository/SearchRepository.kt:146-158`）：
+   * `screenKey` 为空走 `changeSourceByGroup`，否则走 `changeSourceSearch`。
+   *
+   * 返回的是表行 `SearchBook` 而不是 UI 模型 `SearchBookItem`：换章节源面板要按
+   * `originOrder` / `chapterWordCount` 排序，还要把 `origin + bookUrl` 当映射键，
+   * 这些字段 `SearchBookItem` 里没有。上游这里同样返回实体。
+   */
+  async findChangeSourceBooks(
+    context: Context, name: string, author: string,
+    screenKey: string = '', group: string = ''
+  ): Promise<SearchBook[]> {
+    if (name.length === 0) { return []; }
+    try {
+      if (screenKey.length === 0) {
+        return await SearchBookDao.changeSourceByGroup(context, name, author, group);
+      }
+      return await SearchBookDao.changeSourceSearch(context, name, author, screenKey, group);
+    } catch (error) {
+      console.error(`换源候选读取失败：${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
+  }
+
+  /** 上游 `SearchRepository.saveSearchBook(book)`（`:138-140`）= 单条 `insert`。 */
+  async saveSearchBook(context: Context, book: SearchBook): Promise<void> {
+    if (book.bookUrl.length === 0) { return; }
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      await SearchBookDao.insert(context, [book]);
+    });
+    this.saveQueue = operation.catch(() => {});
+    await operation;
+  }
+
+  /** 上游 `SearchRepository.deleteSearchBooks(books)`（`:159-164`）= 非空才 `delete`。 */
+  async deleteSearchBooks(context: Context, books: SearchBook[]): Promise<void> {
+    if (books.length === 0) { return; }
+    const operation = this.saveQueue.then(async (): Promise<void> => {
+      await SearchBookDao.delete(context, books);
+    });
+    this.saveQueue = operation.catch(() => {});
+    await operation;
+  }
+
+  /**
    * 上游 `SearchBookDao.clearExpired(time)`。
    * 上游没有定时清理任务，只有备份恢复后按时间裁一次；本地同样只在需要时显式调用。
    */

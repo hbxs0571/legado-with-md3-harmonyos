@@ -17647,13 +17647,17 @@ private canWriteInto(dir: string): boolean {
             onOpenSourceLogin: () => this.openReaderSourceLogin(),
             onOpenChapterPay: () => this.requestReaderChapterPay(),
             onOpenSourceEdit: () => this.openReaderSourceEdit(),
+            // 换源面板下拉菜单「编辑」按源地址打开书源编辑页（上游 `onEditSource(item.origin)`
+            // → `ReadBookIntent.OpenSourceEditByUrl`）。
+            onOpenSourceEditByUrl: (sourceUrl: string) => this.openBookSourceEdit(sourceUrl),
             onDisableSource: () => this.disableReaderBookSource(),
             onRunSourceCustomButton: (longClick: boolean) => { void this.runReaderSourceCustomButton(longClick); },
             onOpenWebPage: (url: string) => { this.openSourceWeb(url); },
             onReadUrlInBrowserChange: (enabled: boolean) => { this.setReaderReadUrlInBrowser(enabled); },
             // 批10（:570）长按换源 / 刷新格子的二级菜单四动作。
             onOpenChangeSource: () => { this.changeSourceBook = this.selectedBook; },
-            onOpenChapterChangeSource: () => this.showUnavailableAction('更换本章源尚未迁移：本地没有单章换源面板'),
+            // 「更换本章源」面板在 ReaderPage 内部承载（上游 `ReadBookScreen.kt:834-895` 的
+            // `ReadBookSheet.ChangeChapterSource` 也在阅读页里），所以这里不再转发到宿主。
             onRefreshCurrentChapter: () => { void this.refreshReaderCurrentChapter(); },
             onRefreshToc: () => { void this.refreshReaderToc(); },
             onRefreshAfterChapter: () => { void this.refreshReaderAfterChapter(); },

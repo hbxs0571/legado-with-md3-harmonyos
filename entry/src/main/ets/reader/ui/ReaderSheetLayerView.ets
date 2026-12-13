@@ -24,6 +24,12 @@ import { BgmSceneSheet } from '../../components/BgmSceneSheet';
 import { BgmSceneTableSheet } from '../../components/BgmSceneTableSheet';
 import { DictSheet } from '../../components/DictSheet';
 import { DictIntent, DictUiState } from '../../domain/contract/DictContract';
+import {
+  ChangeChapterSourceIntent,
+  ChangeChapterSourceUiState
+} from '../../domain/contract/ChangeChapterSourceContract';
+import { SearchBook } from '../../data/entities/SearchBook';
+import { ChangeChapterSourceSheet } from '../../pages/ChangeChapterSourceSheet';
 import { ReaderAudioDownloadSheet, AudioDownloadRow } from '../../components/ReaderAudioDownloadSheet';
 import { ReaderCharsetDialog } from '../../components/ReaderCharsetDialog';
 import { ReaderImagePreview } from '../../components/ReaderImagePreview';
@@ -167,6 +173,18 @@ export interface ReaderSheetLayerViewDeps {
   onDictIntent: (intent: DictIntent) => void;
   onOpenWebPage: (url: string) => void;
   setDictVisible: (value: boolean) => void;
+
+  // ---- 更换本章源（上游 `ReadBookSheet.ChangeChapterSource` → `ChangeChapterSourceSheet.kt`）----
+  chapterChangeSourceVisible: boolean;
+  /** 容器状态快照（`viewmodel/ChangeChapterSourceViewModel.ets`）。 */
+  chapterChangeSourceState: ChangeChapterSourceUiState;
+  onChapterChangeSourceIntent: (intent: ChangeChapterSourceIntent) => void;
+  /** 上游 `bookScoreFlow(item)`；本地评分同步读，这里直接给当前值。 */
+  chapterChangeSourceBookScoreOf: (book: SearchBook) => number;
+  onChapterChangeSourceBookScoreClick: (book: SearchBook) => void;
+  /** 上游 `onEditSource(item.origin)`：按源地址打开书源编辑页。 */
+  onChapterChangeSourceEditSource: (sourceUrl: string) => void;
+  setChapterChangeSourceVisible: (value: boolean) => void;
 
   // ---- 听书音频下载（D-27） ----
   audioDownloadVisible: boolean;
@@ -444,6 +462,19 @@ export function readerSheetLayer(deps: ReaderSheetLayerViewDeps) {
       state: deps.dictState,
       onDismiss: () => { deps.setDictVisible(false); },
       onIntent: (intent: DictIntent) => { deps.onDictIntent(intent); }
+    })
+  }
+
+  // 批10：更换本章源（上游 `ReadBookSheet.ChangeChapterSource` → `ui/book/read/sheet/ChangeChapterSourceSheet.kt`）。
+  // 状态与动作都经容器（`viewmodel/ChangeChapterSourceViewModel.ets`），面板只画 + 发 Intent。
+  if (deps.chapterChangeSourceVisible) {
+    ChangeChapterSourceSheet({
+      state: deps.chapterChangeSourceState,
+      onIntent: (intent: ChangeChapterSourceIntent): void => { deps.onChapterChangeSourceIntent(intent); },
+      onDismiss: (): void => { deps.setChapterChangeSourceVisible(false); },
+      bookScoreOf: (book: SearchBook): number => deps.chapterChangeSourceBookScoreOf(book),
+      onBookScoreClick: (book: SearchBook): void => { deps.onChapterChangeSourceBookScoreClick(book); },
+      onEditSource: (sourceUrl: string): void => { deps.onChapterChangeSourceEditSource(sourceUrl); }
     })
   }
 

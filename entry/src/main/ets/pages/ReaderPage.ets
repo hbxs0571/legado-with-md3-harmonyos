@@ -178,6 +178,14 @@ import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/Read
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
 import { DictViewModel } from '../viewmodel/DictViewModel';
 import { DictIntent, DictUiState, DictEffect, emptyDictUiState } from '../domain/contract/DictContract';
+import { ChangeChapterSourceViewModel } from '../viewmodel/ChangeChapterSourceViewModel';
+import {
+  ChangeChapterSourceEffect,
+  ChangeChapterSourceIntent,
+  ChangeChapterSourceUiState,
+  emptyChangeChapterSourceUiState
+} from '../domain/contract/ChangeChapterSourceContract';
+import { SearchBook } from '../data/entities/SearchBook';
 import { ReaderWindowController } from '../reader/core/window/ReaderWindowController';
 import { ReaderMenuStyleController, ReaderMenuStyleHost } from '../reader/core/menu/ReaderMenuStyleController.ets';
 import { ReaderCanvasRenderController, ReaderCanvasRenderHost } from '../reader/core/canvas/ReaderCanvasRenderController.ets';
@@ -1127,6 +1135,19 @@ export struct ReaderPage {
   @State dictWord: string = '';
   /** 字典查词容器状态快照（`viewmodel/DictViewModel.ets`，对齐上游 `DictSheet` 的 `DictUiState`）。 */
   @State dictState: DictUiState = emptyDictUiState();
+  /**
+   * 更换本章源面板显隐（上游 `ReadBookSheet.ChangeChapterSource` 的 `showSheet`）。
+   * 面板由 `readerSheetLayer` 挂，状态与动作在 `viewmodel/ChangeChapterSourceViewModel.ets`。
+   */
+  @State chapterChangeSourceVisible: boolean = false;
+  /** 更换本章源容器状态快照（对齐上游 `ChangeChapterSourceUiState`）。 */
+  @State chapterChangeSourceState: ChangeChapterSourceUiState = emptyChangeChapterSourceUiState();
+  /**
+   * 更换本章源面板打开时的章号与章名（上游 `sheet.chapterIndex` / `sheet.chapterTitle`）。
+   * 面板本身要读当前章做 `getDurChapterIndex` 对齐，取打开那一刻的值，不跟随后续翻章。
+   */
+  @State chapterChangeSourceIndex: number = 0;
+  @State chapterChangeSourceTitle: string = '';
   // D-27：听书音频下载面板（上游 `ReadBookSheet.AudioDownload`）。
   @State audioDownloadVisible: boolean = false;
   @State audioDownloadRows: AudioDownloadRow[] = [];
@@ -1209,6 +1230,12 @@ export struct ReaderPage {
   onOpenChapterPay: () => void = () => {};
   /** 书源下拉「编辑源」：上游 `ReadBookIntent.OpenSourceEdit`。 */
   onOpenSourceEdit: () => void = () => {};
+  /**
+   * 按书源地址打开该源的书源编辑页。对齐上游 `ReadBookIntent.OpenSourceEditByUrl(sourceUrl)`
+   * （`ReadBookController.kt` 收到后直接 `OpenSourceEditByUrl`，不经当前书源）。
+   * 换源面板下拉菜单的「编辑」用它（上游 `onEditSource(item.origin)`）。
+   */
+  onOpenSourceEditByUrl: (sourceUrl: string) => void = (_sourceUrl: string) => {};
   /** 书源下拉「禁用源」：上游 `ReadBookIntent.DisableSource` → `BookSource.enabled = false`。 */
   onDisableSource: () => void = () => {};
   /**
@@ -1333,11 +1360,6 @@ export struct ReaderPage {
    */
   onOpenChangeSource: () => void = () => {};
   /**
-   * 批10（:570）长按「换源」格子 → 二级菜单「更换本章源」（上游 `MenuChapterChangeSource`
-   * → `ReadBookSheet.ChangeChapterSource`）。本地没有单章换源面板，上层如实提示未迁移。
-   */
-  onOpenChapterChangeSource: () => void = () => {};
-  /**
    * 批10（:570）长按「刷新章节」格子 → 二级菜单「刷新本章」（上游 `MenuRefreshDur`）：
    * 删掉本章缓存后重新抓一次正文。
    */
@@ -1440,6 +1462,13 @@ export struct ReaderPage {
    * 批5：状态与动作全部下沉到 `viewmodel/DictViewModel.ets`，页面只做 sink 接线。
    */
   private dictViewModel: DictViewModel = new DictViewModel();
+
+  /**
+   * 更换本章源容器（上游 `ui/book/changesource/ChangeChapterSourceViewModel.kt`，498 行）。
+   * 状态与动作全部在 `viewmodel/ChangeChapterSourceViewModel.ets`，页面只做 sink 接线
+   * 与面板显隐（上游 `ReadBookScreen.kt:834-895` 的 `showSheet` + 两个 LaunchedEffect）。
+   */
+  private chapterChangeSourceViewModel: ChangeChapterSourceViewModel = new ChangeChapterSourceViewModel();
 
   // `ReaderAiTextHost` 要求的公开薄包装：页面里这几个方法本身是 private，
   // 接口实现成员必须是公开的，所以包一层转发，逻辑仍留在原处。
@@ -1789,6 +1818,7 @@ export struct ReaderPage {
   setContentEditVisible(next: boolean): void { this.contentEditVisible = next; }
   setLogSheetVisible(next: boolean): void { this.logSheetVisible = next; }
   setDictVisible(next: boolean): void { this.dictVisible = next; }
+  setChapterChangeSourceVisible(next: boolean): void { this.chapterChangeSourceVisible = next; }
   setCharsetDialogVisible(next: boolean): void { this.charsetDialogVisible = next; }
   setMoreActionPage(next: number): void { this.moreActionPage = next; }
   getMoreActionConfigVisible(): boolean { return this.moreActionConfigVisible; }
@@ -2461,7 +2491,9 @@ export struct ReaderPage {
       setOverflowVisible: (value: boolean): void => { this.setOverflowVisible(value); },
       setImageStyleMenuVisible: (value: boolean): void => { this.setImageStyleMenuVisible(value); },
       onOpenChangeSource: (): void => { this.onOpenChangeSource(); },
-      onOpenChapterChangeSource: (): void => { this.onOpenChapterChangeSource(); },
+      // 上游 `MenuChapterChangeSource` → `ReadBookIntent.OpenChapterChangeSource` →
+      // controller 置 `showSheet = ChangeChapterSource(...)`；本地面板在阅读页内部，直接开。
+      onOpenChapterChangeSource: (): void => { this.openChapterChangeSourceSheet(); },
       onRefreshCurrentChapter: (): void => { this.onRefreshCurrentChapter(); },
       onRefreshAfterChapter: (): void => { this.onRefreshAfterChapter(); },
       onRunSourceCustomButton: (longPress: boolean): void => { this.onRunSourceCustomButton(longPress); },
@@ -2542,6 +2574,34 @@ export struct ReaderPage {
       onDictIntent: (intent: DictIntent): void => { this.dictViewModel.onIntent(intent); },
       onOpenWebPage: (url: string): void => { this.onOpenWebPage(url); },
       setDictVisible: (value: boolean): void => { this.setDictVisible(value); },
+
+      chapterChangeSourceVisible: this.chapterChangeSourceVisible,
+      chapterChangeSourceState: this.chapterChangeSourceState,
+      onChapterChangeSourceIntent: (intent: ChangeChapterSourceIntent): void => {
+        const context = this.getUIContext().getHostContext();
+        if (context === undefined) {
+          return;
+        }
+        this.chapterChangeSourceViewModel.onIntent(context as Context, intent);
+      },
+      chapterChangeSourceBookScoreOf: (book: SearchBook): number => {
+        return this.chapterChangeSourceViewModel.bookScoreOf(book);
+      },
+      onChapterChangeSourceBookScoreClick: (book: SearchBook): void => {
+        const context = this.getUIContext().getHostContext();
+        if (context === undefined) {
+          return;
+        }
+        void this.chapterChangeSourceViewModel.toggleBookScore(context as Context, book);
+      },
+      onChapterChangeSourceEditSource: (sourceUrl: string): void => {
+        // 上游 `onEditSource = { sourceUrl -> onIntent(ReadBookIntent.OpenSourceEditByUrl(sourceUrl)) }`。
+        this.chapterChangeSourceVisible = false;
+        this.onOpenSourceEditByUrl(sourceUrl);
+      },
+      setChapterChangeSourceVisible: (value: boolean): void => {
+        this.setChapterChangeSourceVisible(value);
+      },
 
       audioDownloadVisible: this.audioDownloadVisible,
       audioDownloadRows: this.audioDownloadRows,
@@ -2690,6 +2750,27 @@ export struct ReaderPage {
         this.aiToast(effect.message);
       }
     });
+    // 批10：更换本章源容器接线（对齐上游 `ReadBookScreen.kt:834-895` 的两个 LaunchedEffect）。
+    // 状态走 `bindStateSink`，效果走 `bindEffectSink`：
+    //   `ReplaceContent` → 上游 `SaveChapterContent(effect.content, sheet.chapterIndex)`，
+    //     本地等价物是宿主的 `onSaveChapterContent`（Index 侧 `saveReaderChapterContent`）。
+    //   `ShowToast` → 阅读页既有 `aiToast`。
+    //   `Dismiss` → 上游是空实现（`is Dismiss -> {}`），这里同样什么都不做。
+    this.chapterChangeSourceViewModel.bindStateSink((state: ChangeChapterSourceUiState): void => {
+      this.chapterChangeSourceState = state;
+    });
+    this.chapterChangeSourceViewModel.bindEffectSink((effect: ChangeChapterSourceEffect): void => {
+      if (effect.kind === 'ReplaceContent') {
+        this.chapterChangeSourceVisible = false;
+        this.onSaveChapterContent(this.chapterChangeSourceIndex, this.chapterChangeSourceTitle, effect.message);
+        return;
+      }
+      if (effect.kind === 'ShowToast') {
+        if (effect.message.length > 0) {
+          this.aiToast(effect.message);
+        }
+      }
+    });
     // `@Prop` 的**首次赋值不触发 @Watch**，`onBookChanged` 第一次真正跑到是在
     // `book` 被重新赋值的时候——而滚动模式下第一次重新赋值恰好就是换章那一帧。
     // 不在这里先记下书 id，`observedBookId` 会一直是空串，那次被误判成「换书」，
@@ -2766,6 +2847,8 @@ export struct ReaderPage {
     this.readerWindowActive = false;
     // 批5：退订字典查词容器（上游 viewModel 随组合销毁；本地显式 dispose 并作废在途请求）。
     this.dictViewModel.dispose();
+    // 批10：退订更换本章源容器（上游 `DisposableEffect(viewModel) { onDispose { viewModel.dispose() } }`）。
+    this.chapterChangeSourceViewModel.dispose();
     // 批4：退订时间/电量事件并停止系统公共事件订阅（上游 `onPause` 的
     // `unregisterTimeBatteryReceiver()`）。缓存值保留，下次进阅读页首帧仍有值。
     if (this.timeChangedUnsubscribe !== undefined) {
@@ -4294,6 +4377,34 @@ export struct ReaderPage {
     }
     this.dictWord = text;
     this.dictVisible = true;
+  }
+
+  /**
+   * 打开「更换本章源」面板。对齐上游 `ReadBookScreen.kt:834-895`：
+   * `ReadBookSheet.ChangeChapterSource` 到达时建容器 → `initData(book, chapterIndex, chapterTitle)`
+   * → `showSheet = true`。本地面板在 `readerSheetLayer` 里按 `chapterChangeSourceVisible` 挂，
+   * 打开前先把当前章号章名快照下来（上游这两个值来自 sheet 参数，不跟随后续翻章）。
+   */
+  openChapterChangeSourceSheet(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const index: number = this.getChapterIndex();
+    this.chapterChangeSourceIndex = index;
+    this.chapterChangeSourceTitle = this.chapterTitle;
+    this.chapterChangeSourceVisible = true;
+    // 上游 `LaunchedEffect(book.bookUrl, sheet.chapterIndex) { viewModel.initData(...) }`。
+    void this.chapterChangeSourceViewModel.open(context as Context, this.book, index, this.chapterTitle);
+  }
+
+  /**
+   * 面板关闭。对齐上游 `onDismissRequest = { showSheet = false }` +
+   * `onAnimationFinish = { if (!showSheet) onIntent(SetActiveSheet(null)) }`：
+   * 关面板同时清掉「当前激活的 sheet」，否则返回键会继续被这个 sheet 接管。
+   */
+  dismissChapterChangeSourceSheet(): void {
+    this.chapterChangeSourceVisible = false;
   }
 
 

@@ -113,12 +113,14 @@ export class ChangeSourceSearchUseCase {
     fromReadBookActivity: boolean = false,
     preciseAuthor: boolean = false,
     /**
-     * 每完成一个源回调一次，参数是「已完成数 / 总数 / 当前累计结果」。
+     * 每完成一个源回调一次，参数是「已完成数 / 总数 / 当前累计结果 / 刚完成的源名」。
      *
-     * 对齐上游 `ChangeBookSourceComposeViewModel.kt:93-94` 的 `changeSourceProgress`（`Pair(Int, String)`）
-     * 与 `SearchScreen` 侧 `AppLinearProgressIndicator` + `"${progress.first} / totalSourceCount · ${items.size}"`。
+     * 对齐上游 `ChangeBookSourceComposeViewModel.kt:93-94` 的 `changeSourceProgress`（`Pair(Int, String)`，
+     * 后项就是源名）与 `SearchScreen` 侧 `AppLinearProgressIndicator` +
+     * `"${progress.first} / totalSourceCount · ${items.size}"`。
      */
-    onProgress?: (completed: number, total: number, results: ChangeSourceCandidate[]) => void,
+    onProgress?: (completed: number, total: number, results: ChangeSourceCandidate[],
+      sourceName: string) => void,
     /**
      * 取消令牌：外部把它自增即作废在途搜索，等价上游 `stopSearch()` 取消协程
      * （`ChangeBookSourceComposeViewModel.kt:328-334 startOrStopSearch` → `stopSearch()`）。
@@ -156,7 +158,10 @@ export class ChangeSourceSearchUseCase {
         // 流式回报：上游每搜到一个源就 `searchResults.add` 并刷新 `_searchDataFlow`，
         // 界面据此「边搜边长」。本地同样在每次完成后把当前快照交出去。
         if (onProgress !== undefined) {
-          onProgress(completed, total, ChangeSourceSearchUseCase.sortCandidates(result, settings));
+          // 上游 `ChangeSourceSearchUseCase.kt:113-118`：先 emit Result，再 `processedSources++`，
+          // 然后 emit Progress(processedSources, totalSources, resultCount, 刚完成的源名)。
+          onProgress(completed, total, ChangeSourceSearchUseCase.sortCandidates(result, settings),
+            src.bookSourceName);
         }
       }
     };
