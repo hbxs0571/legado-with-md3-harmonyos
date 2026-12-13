@@ -10,7 +10,7 @@ import { AppGlyph } from '../components/AppGlyph';
 import {
   CoverSettings, DEFAULT_COVER_SETTINGS, androidIntToCoverColor, coverColorToAndroidInt
 } from '../data/repository/CoverSettingsRepository';
-import { CoverAlbumImageUi, CoverAlbumItemUi } from '../domain/contract/CoverAlbumContract';
+import { CoverAlbumItemUi } from '../domain/contract/CoverAlbumContract';
 import {
   CoverColorField, CoverConfigEffect, CoverConfigIntent, CoverConfigUiState,
   coverConfigIntentDismissSheet, coverConfigIntentRestoreDefaultRule,
@@ -29,7 +29,7 @@ import {
   emptyCoverConfigUiState
 } from '../domain/contract/CoverConfigContract';
 import { CoverConfigUiStateModel, CoverConfigViewModel } from '../viewmodel/CoverConfigViewModel';
-import { BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
+import { BODY_SMALL, HEADLINE_SMALL, LABEL_LARGE, LABEL_MEDIUM, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 
@@ -47,9 +47,9 @@ const DEFAULT_TEXT_COLOR_DARK: number = -1;
  * 本地两处平台差异：
  * - 上游三个 sheet（规则 / 相册选择 / 取色）各自独立；本地 ArkUI 同一节点叠多个
  *   `bindSheet` 只有最后一个生效，所以收成一个 `bindSheet`，按 `activeSheet.kind` 分支。
- * - 上游相册管理是独立页面（`CoverAlbumManageScreen`），本地塞进同一个 sheet 的
- *   `albumView` 分支里（选择 → 管理 → 编辑器 → 名称输入），管理动作仍走
- *   `CoverAlbumRepository`，做完调容器的 `refresh()` 重取。
+ * - 相册管理按上游拆成独立页 `CoverAlbumManagePage`（对应 `MainRouteSettingsCoverAlbums`），
+ *   本页只保留「选择封面相册」弹层；弹层右上按钮走 `onOpenCoverAlbums` 请宿主切页，
+ *   与上游 `onManage = { DismissSheet; onNavigateToCoverAlbums() }` 同序。
  */
 @Component
 export struct AppCoverSettingsPage {
@@ -57,6 +57,10 @@ export struct AppCoverSettingsPage {
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
   @StorageProp('themeColorSurfaceSecondary') themeColorSurfaceSecondary: string = '#FFFFFF';
+  @StorageProp('themeColorSurfaceContainerHigh') themeColorSurfaceContainerHigh: string = '#E6E8EF';
+  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#E8DEF8';
+  @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#45464F';
+  @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
@@ -67,21 +71,15 @@ export struct AppCoverSettingsPage {
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** 设置变化回调，由 Index 同步给书架等仍持本地快照的页面。 */
   onChange: (settings: CoverSettings) => void = (_settings: CoverSettings) => {};
+  /**
+   * 打开相册管理页（上游 `onNavigateToCoverAlbums`，`CoverConfigScreen.kt:340`）。
+   *
+   * 上游相册管理是独立路由页 `MainRouteSettingsCoverAlbums`，入口在「选择封面相册」
+   * 弹层右上角；本地由 Index 切到 `ProfileRoute.COVER_ALBUMS`。
+   */
+  onOpenCoverAlbums: () => void = () => {};
   @State collapsedHeader: boolean = false;
   @State uiState: CoverConfigUiState = emptyCoverConfigUiState();
-  /**
-   * 相册 sheet 内部再用 albumView 分四层：select（选择）/ manage（管理页）/
-   * editor（图片编辑器）/ name（新建·改名输入）。切换时 activeSheet 保持 Album
-   * 不变，bindSheet 的 isShow 就一直为 true，不会因为分支切换被 onDisappear 关掉。
-   */
-  @State albumView: string = 'select';
-  /** 'create' | 'rename'，与上游 CoverAlbumDialog.Create / Rename 对应。 */
-  @State nameDialogMode: string = '';
-  @State nameDraft: string = '';
-  /** 改名/编辑器正在操作的相册 id。 */
-  @State editingAlbumId: string = '';
-  /** 编辑器页签：0 白天、1 夜间，对应上游 selectedTab（CoverAlbumManageScreen.kt:306-307）。 */
-  @State editorTab: number = 0;
   private settingsScroller: Scroller = new Scroller();
   private model: CoverConfigViewModel | undefined = undefined;
   /** 上一次交给 onChange 的设置签名，用来避免相册刷新也触发一次无意义的落盘。 */
@@ -256,8 +254,9 @@ export struct AppCoverSettingsPage {
   private albumSummary(): string {
     const selection = this.uiState.albumSelection;
     const album = selection.albums.find((item: CoverAlbumItemUi) => item.id === selection.selectedAlbumId);
-    if (album === undefined) { return '应用内置封面'; }
-    return `${album.name} · 日间 ${album.lightImages.length} · 夜间 ${album.darkImages.length}`;
+    if (album === undefined) { return Strings.get('cover_album_none'); }
+    return `${album.name} · ${Strings.format('cover_album_day_night_count',
+      [album.lightImages.length, album.darkImages.length])}`;
   }
 
   /** 上游 `CoverAlbumSelectSheet`：白天优先，取不到再取夜间。 */
@@ -268,7 +267,6 @@ export struct AppCoverSettingsPage {
   }
 
   private openAlbumSelect(): void {
-    this.albumView = 'select';
     this.dispatch(coverConfigIntentShowSheet(coverConfigSheetAlbum()));
   }
 
@@ -279,88 +277,15 @@ export struct AppCoverSettingsPage {
     this.dispatch(coverConfigIntentDismissSheet());
   }
 
-  /** 相册管理动作做完重取一次容器里的相册列表。 */
-  private refreshAlbums(): void {
-    this.model?.refresh();
-  }
-
-  /** B3/B6：新建与改名共用同一个名字输入视图（上游共用 saveName）。 */
-  private openNameDialog(mode: string, albumId: string, name: string): void {
-    this.nameDialogMode = mode;
-    this.editingAlbumId = albumId;
-    this.nameDraft = name;
-    this.albumView = 'name';
-  }
-
-  private async saveAlbumName(): Promise<void> {
-    const name = this.nameDraft.trim();
-    if (name.length === 0) {
-      this.showToast('相册名称不能为空');
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    if (this.nameDialogMode === 'rename') {
-      await appContainer().coverAlbum.renameAlbum(context, this.editingAlbumId, name);
-    } else {
-      await appContainer().coverAlbum.createAlbum(context, name);
-    }
-    this.refreshAlbums();
-    this.albumView = 'manage';
-  }
-
-  /** B7：删除相册的二次确认，文案带相册名（上游 cover_album_delete_confirmation(name)）。 */
-  private confirmDeleteAlbum(albumId: string, name: string): void {
-    this.getUIContext().showAlertDialog({
-      title: '删除相册',
-      message: `删除相册「${name}」？该相册中的图片也会被删除`,
-      autoCancel: true,
-      primaryButton: { value: '删除', action: () => { this.doDeleteAlbum(albumId); } },
-      secondaryButton: { value: '取消', fontColor: this.themeColorTextTertiary, action: () => {} }
-    });
-  }
-
-  private async doDeleteAlbum(albumId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await appContainer().coverAlbum.deleteAlbum(context, albumId);
-    this.refreshAlbums();
-  }
-
-  /** B5 点卡片进 B8 编辑器：默认停在白天页签。 */
-  private openEditor(albumId: string): void {
-    this.editingAlbumId = albumId;
-    this.editorTab = 0;
-    this.albumView = 'editor';
-  }
-
-  private currentEditorAlbum(): CoverAlbumItemUi | undefined {
-    return this.uiState.albumSelection.albums.find(
-      (item: CoverAlbumItemUi) => item.id === this.editingAlbumId);
-  }
-
-  /** B8：按当前页签取那一套图（isDark = selectedTab == 1，上游 :328）。 */
-  private editorImages(): CoverAlbumImageUi[] {
-    const album = this.currentEditorAlbum();
-    if (album === undefined) { return []; }
-    return this.editorTab === 1 ? album.darkImages : album.lightImages;
-  }
-
-  /** B9：添加图片只加到当前页签那一套。 */
-  private async addEditorImages(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await appContainer().coverAlbum.addImages(context, this.editingAlbumId, this.editorTab === 1);
-    this.refreshAlbums();
-  }
-
-  /** B10：删除单图不弹确认（与 B7 删相册不同，上游 :358-376）。 */
-  private async removeEditorImage(imageId: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await appContainer().coverAlbum.removeImage(
-      context, this.editingAlbumId, this.editorTab === 1, imageId);
-    this.refreshAlbums();
+  /**
+   * 上游 `CoverAlbumSelectSheet` 的 `onManage`：
+   * `onIntent(DismissSheet)` 后 `onNavigateToCoverAlbums()`（`CoverConfigScreen.kt:343`）。
+   *
+   * 相册管理页已按上游拆成独立页 `CoverAlbumManagePage`，这里先关弹层再请宿主跳转。
+   */
+  private openCoverAlbumManage(): void {
+    this.dispatch(coverConfigIntentDismissSheet());
+    this.onOpenCoverAlbums();
   }
 
   private updateHeader(): void {
@@ -555,183 +480,75 @@ export struct AppCoverSettingsPage {
           }.width('100%').padding({ left: 16, right: 16, top: 4 })
         }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
       } else if (this.activeSheetKind() === 'Album') {
-        if (this.albumView === 'select') {
-          // B1/B2：选择 sheet。顶栏「管理相册」进管理页，对应上游 onManage。
-          Row() {
-            Text('选择封面相册').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
-              .fontColor(this.themeColorTextPrimary).layoutWeight(1)
-            Text('管理相册').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-              .onClick(() => this.albumView = 'manage')
-          }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
+        // 上游 `CoverAlbumSelectSheet`：标题 `select_cover_album`，右上 `MediumTonalButton(Settings,
+        // manage_cover_albums)` 进独立的管理页（`CoverConfigScreen.kt:337-346`）。
+        Row() {
+          Text(Strings.get('select_cover_album')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
+            .fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          // 上游 `MediumTonalButton` 图标态：40×40 全圆、图标 24dp、`surfaceContainerLow` 底、
+          // `onSurfaceVariant` 内容色（与 `CoverAlbumManagePage` 的 `mediumTonalIconButton` 同口径）。
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({ name: 'settings', glyphSize: 24, tint: this.themeColorOnSurfaceVariant })
+          }.width(40).height(40).borderRadius(20)
+            .backgroundColor(this.themeColorSurfaceSecondary)
+            .accessibilityText(Strings.get('manage_cover_albums'))
+            .onClick(() => this.openCoverAlbumManage())
+        }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
 
-          Scroll() {
-            Column() {
-              // B1「无」项：清空选择、不使用任何相册（上游写 null，本地写空串）。
-              Row() {
-                CoverAlbumThumb({ path: '', w: 44, h: 60 })
-                Column() {
-                  Text('无').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
-                  Text('不使用相册，回落到随机默认封面').fontSize(BODY_SMALL)
-                    .fontColor(this.themeColorTextTertiary).margin({ top: 4 })
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-                if ((this.uiState.albumSelection.selectedAlbumId ?? '').length === 0) {
-                  AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: this.themeColorAccent })
-                }
-              }.width('100%').padding(10).margin({ bottom: 8 })
-                .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12)
-                .onClick(() => { this.selectAlbum(''); })
-
-              // B2 相册项：44×60 缩略图 + 名称 + 日夜计数 + 选中勾；B14 空相册照样列出。
-              ForEach(this.uiState.albumSelection.albums, (album: CoverAlbumItemUi) => {
-                Row() {
-                  CoverAlbumThumb({ path: this.albumPreviewPath(album), w: 44, h: 60 })
-                  Column() {
-                    Text(album.name.length > 0 ? album.name : '未命名相册').fontSize(TITLE_MEDIUM)
-                      .fontColor(this.themeColorTextPrimary).maxLines(1)
-                    Text(`日间 ${album.lightImages.length} · 夜间 ${album.darkImages.length}`)
-                      .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
-                  }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-                  if (this.uiState.albumSelection.selectedAlbumId === album.id) {
-                    AppGlyph({ name: 'profileCheck', glyphSize: 18, tint: this.themeColorAccent })
-                  }
-                }.width('100%').padding(10).margin({ bottom: 8 })
-                  .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12)
-                  .onClick(() => { this.selectAlbum(album.id); })
-              }, (album: CoverAlbumItemUi) => album.id)
-            }.width('100%').padding({ left: 16, right: 16, top: 4 })
-          }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-        } else if (this.albumView === 'manage') {
-          // B3/B4/B5/B6/B7：管理页。顶栏返回选择 sheet、右侧「+」新建。
-          Row() {
-            Text('返回').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-              .onClick(() => this.albumView = 'select')
-            Text('封面相册').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
-              .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
-            Stack({ alignContent: Alignment.Center }) {
-              AppGlyph({ name: 'add', glyphSize: 20, tint: this.themeColorAccent })
-            }.width(32).height(32)
-              .onClick(() => this.openNameDialog('create', '', ''))
-              // 上游取 CoverAlbumManageScreen.kt:138 cover_album_create
-              .accessibilityText(Strings.get('cover_album_create'))
-          }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
-
-          if (this.uiState.albumSelection.albums.length === 0) {
-            // B4 空态：仅整个列表为空时出现，居中集合图标 + 一行提示。
-            Column() {
-              AppGlyph({ name: 'folder', glyphSize: 48, tint: this.themeColorTextTertiary })
-              Text('暂无相册').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
-                .margin({ top: 12 })
-            }.width('100%').height('100%').justifyContent(FlexAlign.Center)
-          } else {
-            Scroll() {
+        Scroll() {
+          Column({ space: 8 }) {
+            // 上游 `CoverAlbumSelectionItem(name = cover_album_none, imagePath = null, counts = null,
+            // selected = selectedId == null)`：没有副标题，选中打勾。
+            Row({ space: 12 }) {
+              CoverAlbumThumb({ path: '', w: 44, h: 60 })
               Column() {
-                ForEach(this.uiState.albumSelection.albums, (album: CoverAlbumItemUi) => {
-                  // B5 管理页卡片：缩略图 64×88（与选择 sheet 的 44×60 是上游实测的两套尺寸）。
-                  Row() {
-                    CoverAlbumThumb({ path: this.albumPreviewPath(album), w: 64, h: 88 })
-                    Column() {
-                      Text(album.name.length > 0 ? album.name : '未命名相册').fontSize(TITLE_MEDIUM)
-                        .fontColor(this.themeColorTextPrimary).maxLines(1)
-                      Text(`日间 ${album.lightImages.length} · 夜间 ${album.darkImages.length}`)
-                        .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
-                      if (this.uiState.albumSelection.selectedAlbumId === album.id) {
-                        Text('使用中').fontSize(BODY_SMALL).fontColor(this.themeColorAccent).margin({ top: 4 })
-                      }
-                    }.alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-                  }.width('100%').padding(10).margin({ bottom: 8 })
-                    .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(12)
-                    .onClick(() => this.openEditor(album.id))
+                Text(Strings.get('cover_album_none')).fontSize(TITLE_SMALL)
+                  .fontColor(this.themeColorTextPrimary).maxLines(1)
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+              if ((this.uiState.albumSelection.selectedAlbumId ?? '').length === 0) {
+                AppGlyph({ name: 'profileCheck', glyphSize: 24, tint: this.themeColorPrimary })
+              }
+            }.width('100%').padding(12)
+              .backgroundColor((this.uiState.albumSelection.selectedAlbumId ?? '').length === 0
+                ? this.themeColorSecondaryContainer : this.themeColorSurfaceContainerHigh)
+              .borderRadius(16)
+              .onClick(() => { this.selectAlbum(''); })
 
-                  // B6 改名（铅笔）、B7 删除（垃圾桶，带二次确认）。
-                  // 描述取自上游 `CoverAlbumManageScreen.kt:287`/`:292` 的 contentDescription。
-                  Row() {
-                    Stack({ alignContent: Alignment.Center }) {
-                      AppGlyph({ name: 'pencil', glyphSize: 18, tint: this.themeColorTextSecondary })
-                    }.width(32).height(32)
-                      .accessibilityText(Strings.get('cover_album_rename'))
-                      .onClick(() => this.openNameDialog('rename', album.id, album.name))
-                    Stack({ alignContent: Alignment.Center }) {
-                      AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextSecondary })
-                    }.width(32).height(32).margin({ left: 8 })
-                      .accessibilityText(Strings.get('cover_album_delete'))
-                      .onClick(() => this.confirmDeleteAlbum(album.id, album.name))
-                  }.width('100%').justifyContent(FlexAlign.End).margin({ bottom: 16 })
-                }, (album: CoverAlbumItemUi) => album.id)
-              }.width('100%').padding({ left: 16, right: 16, top: 4 })
-            }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-          }
-        } else if (this.albumView === 'editor') {
-          // B8/B9/B10：图片编辑器，日夜两套独立列表。
-          Row() {
-            Text('返回').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-              .onClick(() => this.albumView = 'manage')
-            Text(this.currentEditorAlbum()?.name ?? '相册').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
-              .fontColor(this.themeColorTextPrimary).layoutWeight(1).textAlign(TextAlign.Center)
-            AppGlyph({ name: 'add', glyphSize: 20, tint: this.themeColorAccent })
-              .onClick(() => { this.addEditorImages(); })
-              .accessibilityText(Strings.get('cover_album_add_images'))
-          }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 12 })
-
-          // B8 页签：默认白天（0）；切换后下方网格换成另一套图。
-          Row() {
-            Text(Strings.get('day')).fontSize(LABEL_LARGE_EMPHASIZED)
-              .fontColor(this.editorTab === 0 ? this.themeColorAccent : this.themeColorTextTertiary)
-              .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
-              .onClick(() => this.editorTab = 0)
-            Text('夜间').fontSize(LABEL_LARGE_EMPHASIZED)
-              .fontColor(this.editorTab === 1 ? this.themeColorAccent : this.themeColorTextTertiary)
-              .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 8, bottom: 8 })
-              .onClick(() => this.editorTab = 1)
-          }.width('100%').margin({ bottom: 8 })
-
-          Scroll() {
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(this.editorImages(), (image: CoverAlbumImageUi) => {
-                Stack({ alignContent: Alignment.TopEnd }) {
-                  Image(image.path).width(76).aspectRatio(5 / 7).objectFit(ImageFit.Cover)
-                    .borderRadius(8)
-                  // B10 删除单图：右上角「×」，不弹确认。
-                  Stack({ alignContent: Alignment.Center }) {
-                    AppGlyph({ name: 'profileClose', glyphSize: 14, tint: '#FFFFFF' })
-                  }.width(22).height(22).borderRadius(11).backgroundColor('#66000000')
-                    .onClick(() => { this.removeEditorImage(image.id); })
-                }.width(76).margin({ right: 8, bottom: 8 })
-              }, (image: CoverAlbumImageUi) => image.id)
-              Text(Strings.get('cover_album_add_images')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-                .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-                .onClick(() => { this.addEditorImages(); })
-            }.width('100%').padding({ left: 16, right: 16, top: 4 })
-          }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
-        } else {
-          // B3/B6 名称输入：上游新建与改名共用 saveName；showAlertDialog 带不了输入框，
-          // 所以用这一层页面内面板（上游 :420-449 的 CoverAlbumNameDialog）。
-          Column() {
-            Text(this.nameDialogMode === 'rename' ? '重命名相册' : '新建相册')
-              .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
-              .fontColor(this.themeColorTextPrimary).margin({ bottom: 16 })
-            TextInput({ text: this.nameDraft, placeholder: '相册名称' })
-              .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
-              .backgroundColor(this.themeColorSurfacePrimary).borderRadius(8).padding(10)
-              .onChange((value: string) => this.nameDraft = value)
-            Row() {
-              Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
-                .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 12, bottom: 12 })
-                .onClick(() => this.albumView = 'manage')
-              Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
-                .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 12, bottom: 12 })
-                .onClick(() => { this.saveAlbumName(); })
-            }.width('100%').margin({ top: 20 })
-          }.width('100%').padding(24)
-        }
+            // 上游相册项：44×60 缩略图 + 名称 + 日夜计数 + 选中勾；空相册照样列出。
+            ForEach(this.uiState.albumSelection.albums, (album: CoverAlbumItemUi) => {
+              Row({ space: 12 }) {
+                CoverAlbumThumb({ path: this.albumPreviewPath(album), w: 44, h: 60 })
+                Column() {
+                  Text(album.name).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).maxLines(1)
+                  Text(Strings.format('cover_album_day_night_count',
+                    [album.lightImages.length, album.darkImages.length]))
+                    .fontSize(BODY_SMALL).fontColor(this.themeColorOnSurfaceVariant).margin({ top: 4 })
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                if (this.uiState.albumSelection.selectedAlbumId === album.id) {
+                  AppGlyph({ name: 'profileCheck', glyphSize: 24, tint: this.themeColorPrimary })
+                }
+              }.width('100%').padding(12)
+                .backgroundColor(this.uiState.albumSelection.selectedAlbumId === album.id
+                  ? this.themeColorSecondaryContainer : this.themeColorSurfaceContainerHigh)
+                .borderRadius(16)
+                .onClick(() => { this.selectAlbum(album.id); })
+            }, (album: CoverAlbumItemUi) => album.id)
+          }.width('100%').padding({ left: 16, right: 16, top: 4 })
+        }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
       }
     }.width('100%').height('100%').padding({ top: 8 })
   }
 }
 
-/** 相册缩略图：有图裁切铺满，无图显示集合图标。选择 sheet 44×60、管理页 64×88 由调用方传。 */
+/**
+ * 相册缩略图，对齐上游 `CoverAlbumSelectionItem` 里的
+ * `Box(size(width 44.dp, height 60.dp) + clip(RoundedCornerShape(8.dp)), Center)`：
+ * 有图 `AsyncImage(matchParentSize, Crop)`，无图 `AppIcon(Collections, null, onSurfaceVariant)`；
+ * 上游这一层**不画背景**，图标直接浮在卡片底色上。
+ */
 @Component
 struct CoverAlbumThumb {
-  @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#45464F';
   @Prop path: string = '';
   @Prop w: number = 44;
   @Prop h: number = 60;
@@ -741,8 +558,9 @@ struct CoverAlbumThumb {
         Image(this.path).width('100%').height('100%').objectFit(ImageFit.Cover)
           .borderRadius(8)
       } else {
-        AppGlyph({ name: 'folder', glyphSize: 28, tint: this.themeColorTextTertiary })
+        // 上游 `AppIcon(Icons.Outlined.Collections, null, tint = onSurfaceVariant)`，默认 24dp。
+        AppGlyph({ name: 'folder', glyphSize: 24, tint: this.themeColorOnSurfaceVariant })
       }
-    }.width(this.w).height(this.h).borderRadius(8).backgroundColor('#2A2B32').clip(true)
+    }.width(this.w).height(this.h).borderRadius(8).clip(true)
   }
 }

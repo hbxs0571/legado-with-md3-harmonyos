@@ -42,6 +42,8 @@ export enum ProfileRoute {
   /** 人物配音页（上游 MainRouteBookVoiceCasting -> BookVoiceCastingScreen）。 */
   BOOK_VOICE_CASTING = 'bookVoiceCasting',
   APP_COVER_SETTINGS = 'appCoverSettings',
+  /** 封面相册管理页（上游 `MainRouteSettingsCoverAlbums` -> `CoverAlbumManageRouteScreen`）。 */
+  COVER_ALBUMS = 'coverAlbums',
   APP_DOWNLOAD_CACHE_SETTINGS = 'appDownloadCacheSettings',
   APP_BACKUP_SETTINGS = 'appBackupSettings',
   APP_AI_SETTINGS = 'appAiSettings',

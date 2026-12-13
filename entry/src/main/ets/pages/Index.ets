@@ -76,6 +76,7 @@ import { disableLauncherIcon, selectLauncherIcon } from '../data/repository/Laun
 import { OtherSettingsPage } from './OtherSettingsPage';
 import { AppReadAloudSettingsPage } from './AppReadAloudSettingsPage';
 import { AppCoverSettingsPage } from './AppCoverSettingsPage';
+import { CoverAlbumManagePage } from './CoverAlbumManagePage';
 import { AppDownloadCacheSettingsPage } from './AppDownloadCacheSettingsPage';
 import { ImportCandidate, LocalBookImportPage } from './LocalBookImportPage';
 import { RemoteBookPage } from './RemoteBookPage';
@@ -16854,6 +16855,10 @@ private canWriteInto(dir: string): boolean {
         this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.BOOK_VOICE_CASTING) {
         this.profileSubpage = ProfileRoute.APP_ALOUD_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.COVER_ALBUMS) {
+        // 上游 `MainRouteSettingsCoverAlbums` 的 `onBackClick` 是 NavController 出栈，
+        // 回到进入它的封面设置页；不回 `profileDetailReturnRoute`（那是设置之前的页面）。
+        this.profileSubpage = ProfileRoute.APP_COVER_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.AI_PROVIDER_EDIT) {
         this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.APP_AI_SUMMARY_CONFIG) {
@@ -18547,7 +18552,15 @@ private canWriteInto(dir: string): boolean {
               // 兜底成空串覆盖掉原值。
               this.coverSettings = copyCoverSettings(settings);
             },
+            onOpenCoverAlbums: () => this.openSettingsCategory(ProfileRoute.COVER_ALBUMS),
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.COVER_ALBUMS) {
+          // 上游 `MainRouteSettingsCoverAlbums` -> `CoverAlbumManageRouteScreen`。
+          CoverAlbumManagePage({
+            onBack: () => this.profileSubpage = ProfileRoute.APP_COVER_SETTINGS,
+            onToast: (message: string) => { this.getUIContext().getPromptAction().showToast({ message: message }); }
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.APP_DOWNLOAD_CACHE_SETTINGS) {
