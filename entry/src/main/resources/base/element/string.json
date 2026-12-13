@@ -15327,6 +15327,10 @@
     {
       "name": "reader_paragraph_image_action_unsupported",
       "value": "此图片使用段落规则动作，当前版本尚不支持。"
+    },
+    {
+      "name": "paste_auth_required",
+      "value": "读取剪贴板需要一次授权"
     }
   ]
 }

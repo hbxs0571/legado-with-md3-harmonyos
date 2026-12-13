@@ -50,6 +50,7 @@ import { EventDetailPage } from './knowledge/EventDetailPage';
 import { RssArticleListPage } from './rss/RssArticleListPage';
 import { RssReadPage } from './rss/RssReadPage';
 import { RssSourceDebugPage } from './rss/RssSourceDebugPage';
+import { RssSourceEditPage } from './RssSourceEditPage';
 import { ChangeSourceSheet } from './ChangeSourceSheet';
 import {
   BatchChangeSourceSheet, BatchChangeSourcePreviewItem, BatchChangeSourceResult, BATCH_PREVIEW_MATCHED
@@ -609,12 +610,22 @@ struct Index {
    * RSS 源调试页：非空的订阅源 URL 即显示调试覆盖层。
    *
    * 上游入口是订阅源编辑页顶栏的「调试」动作（`RssSourceEditScreen.kt:68` 的 `SaveDebug`
-   * → `RssSourceEditEffect.Debug` → `MainNavGraph.kt:486 onDebug`）。本地订阅源编辑页尚未迁移
-   * （`SubscriptionSubPages.ets:334` 仍是「订阅源编辑页尚未迁移」占位），所以这个状态目前
-   * 没有 UI 写入点 —— 挂载与路由先就位，等 `RssSourceEditViewModel` 那个容器落地时接上，
-   * 不在这里另造一个上游没有的入口。
+   * → `RssSourceEditEffect.Debug` → `MainNavGraph.kt:486 onDebug`）。订阅源编辑页已迁移为
+   * `pages/RssSourceEditPage.ets`，它的 `onDebug` 回调写这个状态。
    */
   @State rssDebugSourceUrl: string = '';
+  /**
+   * 订阅源编辑页要编辑的源 URL：空串表示新建（上游 `MainRouteRssSourceEdit(sourceUrl = null)`）。
+   * 上游用 `koinViewModel(key = "RssSourceEdit:$sourceUrl")` 按 URL 分实例，本地由页面自己
+   * 在 `editingSourceUrl` 变化时重新 Load，所以这里只需要记住当前 URL。
+   */
+  @State editingRssSourceUrl: string = '';
+  /**
+   * 订阅源编辑页的系统返回键请求计数：宿主无法直接调页面方法，+1 通知页面派发 Back，
+   * 由容器按 dirty 决定弹「退出」确认还是直接回列表（上游 `RssSourceEditViewModel:Back`，
+   * 与书源编辑页同一套做法）。
+   */
+  @State rssSourceEditBackRevision: number = 0;
   /** P9 通用 WebView 页 URL；非空即显示。 */
   @State sourceWebUrl: string = '';
   /**
@@ -14112,6 +14123,12 @@ private canWriteInto(dir: string): boolean {
     this.profileSubpage = ProfileRoute.BOOK_SOURCE_EDIT;
   }
 
+  /** 打开订阅源编辑页：sourceUrl 为空表示新建（上游 `MainRouteRssSourceEdit(sourceUrl = null)`）。 */
+  private openRssSourceEdit(sourceUrl: string): void {
+    this.editingRssSourceUrl = sourceUrl;
+    this.route = AppRoute.RSS_SOURCE_EDIT;
+  }
+
   private openReaderSearch(initialQuery: string = ''): void {
     this.readerSearchQuery = initialQuery;
     this.route = AppRoute.READER_SEARCH;
@@ -16814,6 +16831,13 @@ private canWriteInto(dir: string): boolean {
       this.route = AppRoute.BOOKSHELF;
       return true;
     }
+    if (this.route === AppRoute.RSS_SOURCE_EDIT) {
+      // 编辑页有未保存改动时要先确认（上游 `RssSourceEditViewModel:Back`：dirty 则弹
+      // ConfirmDiscard，否则发 Finish）。页面是普通 struct、onBackPress 不生效，只能由宿主
+      // 转发成一次 Back 请求，与书源编辑页（下方 PROFILE_SUBPAGE 分支）同一套做法。
+      this.rssSourceEditBackRevision++;
+      return true;
+    }
     if (this.route === AppRoute.SUBSCRIPTION_RULES || this.route === AppRoute.SUBSCRIPTION_FAVORITES ||
       this.route === AppRoute.SUBSCRIPTION_SOURCE_MANAGE) {
       this.route = AppRoute.SUBSCRIPTIONS;
@@ -17315,7 +17339,24 @@ private canWriteInto(dir: string): boolean {
         } else if (routeParam.route === AppRoute.SUBSCRIPTION_SOURCE_MANAGE) {
         SubscriptionSourceManagePage({
           onBack: () => this.route = AppRoute.SUBSCRIPTIONS,
-          onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+          onUnavailableAction: (message: string) => this.showUnavailableAction(message),
+          onOpenSourceEdit: (sourceUrl: string) => this.openRssSourceEdit(sourceUrl)
+        })
+        .transition(this.routeTransition())
+        } else if (routeParam.route === AppRoute.RSS_SOURCE_EDIT) {
+        // 上游 `MainNavGraph.kt:465-488` 的 `entry<MainRouteRssSourceEdit>`：编辑页出栈后回
+        // 订阅源管理页；`onLogin` 按 `SourceLoginType.RssSource` 开登录弹层，`onDebug` 开调试覆盖层。
+        RssSourceEditPage({
+          editingSourceUrl: this.editingRssSourceUrl,
+          backRequestRevision: this.rssSourceEditBackRevision,
+          onBack: (_savedSourceUrl: string) => {
+            this.editingRssSourceUrl = '';
+            this.route = AppRoute.SUBSCRIPTION_SOURCE_MANAGE;
+          },
+          onLogin: (sourceUrl: string) =>
+            this.openSourceLogin(sourceUrl, SourceLoginType.RssSource, sourceUrl),
+          onDebug: (sourceUrl: string) => { this.rssDebugSourceUrl = sourceUrl; },
+          onMessage: (message: string) => this.showUnavailableAction(message)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.READER || routeParam.route === AppRoute.CATALOG ||

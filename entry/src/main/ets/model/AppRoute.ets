@@ -60,6 +60,16 @@ export enum AppRoute {
    */
   RSS_SOURCE_DEBUG = 'rssSourceDebug',
   /**
+   * RSS 源编辑页（上游 `MainRouteRssSourceEdit`，`MainNavKey.kt:64`
+   * `data class MainRouteRssSourceEdit(val sourceUrl: String? = null)`）。
+   *
+   * 两个入口都在订阅源管理页：列表行尾的编辑按钮（`RssSourceScreen.kt:392` 的
+   * `onClickEdit = { onEditSource(item.source) }`）与默认 FAB（`:291` 的
+   * `onAddClick = { onAddSource() }`，sourceUrl 为空表示新建）。保存后上游把
+   * `savedSourceUrl` 回传给调用方（`MainNavGraph.kt:472-482`），本地同样带回。
+   */
+  RSS_SOURCE_EDIT = 'rssSourceEdit',
+  /**
    * 远程书籍导入页（上游 MainRouteImportRemote，MainNavGraph.kt:532 的
    * `onNavigateToRemoteImport = { onNavigateToRoute(MainRouteImportRemote) }`）。
    * 入口是书架「更多」菜单第一项「远程书籍」（BookshelfScreen.kt:695）。

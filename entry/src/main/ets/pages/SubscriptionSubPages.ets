@@ -26,9 +26,10 @@
  *     已禁用 / 需登录 / 未分组 / 各真实分组）；
  *   - 弹层：分组管理、分组名输入（加 / 移出分组）、文件选择、导入面板、删除确认。
  *
- * 尚未迁移的是「订阅源编辑页」（上游 `RssSourceEditScreen` 四 Tab 共 377 行）与调试页，
- * 所以新增 / 编辑按 `docs/CODE-CONVENTIONS.md` 第十节弹「尚未接入」说明，
- * 入口位置、尺寸、图标、文案照上游保留（上游 `RssSourceScreen.kt:249` 的 FAB 与 `:404` 的行内编辑钮）。
+ * 编辑与新建走独立路由 `AppRoute.RSS_SOURCE_EDIT`（页面 `pages/RssSourceEditPage.ets`，
+ * 对齐上游 `RssSourceEditScreen` 四 Tab 共 104 行 + 容器 151 行）：
+ * 行尾编辑钮传当前 `sourceUrl`，FAB 传空串表示新建，两者都经 `onOpenSourceEdit` 请宿主切页
+ * （上游 `RssSourceScreen.kt:291` 的 `onAddClick` 与 `:392` 的 `onClickEdit`）。
  */
 import { Context } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -794,6 +795,11 @@ export struct SubscriptionSourceManagePage {
   @StorageProp('appBottomInset') appBottomInset: number = 0;
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
+  /**
+   * 打开订阅源编辑页（上游 `RssSourceScreen.kt:59-63` 的 `onEditSource` / `onAddSource`）。
+   * 空串表示新建（`onAddSource`），非空表示编辑那一条（`onEditSource`）。
+   */
+  onOpenSourceEdit: (sourceUrl: string) => void = (_sourceUrl: string) => {};
 
   // ---- 容器与状态 ----
 
@@ -1157,7 +1163,8 @@ export struct SubscriptionSourceManagePage {
       SmallPlainIconButton({
         icon: 'edit',
         label: Strings.get('edit'),
-        onSelect: () => { this.onUnavailableAction('订阅源编辑页尚未迁移'); }
+        // 上游 `onClickEdit = { onEditSource(item.source) }`（RssSourceScreen.kt:392）。
+        onSelect: () => { this.onOpenSourceEdit(item.source.sourceUrl); }
       })
       SmallPlainIconButton({
         icon: 'delete',
@@ -1853,7 +1860,8 @@ export struct SubscriptionSourceManagePage {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'add', glyphSize: 24, tint: '#DDE3FF' })
           }.width(56).height(56).backgroundColor('#4D5C8D').borderRadius(18)
-            .onClick(() => { this.onUnavailableAction('订阅源编辑页尚未迁移'); })
+            // 上游 `onAddClick = { onAddSource() }`（RssSourceScreen.kt:291）：空串表示新建。
+            .onClick(() => { this.onOpenSourceEdit(''); })
             .accessibilityText(Strings.get('add'))
         }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16, top: 8, bottom: 8 + this.appBottomInset })
       }
