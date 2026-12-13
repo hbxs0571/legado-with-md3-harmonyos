@@ -18,8 +18,20 @@ export struct UiSlider {
   @Prop maxValue: number = 100;
   @Prop stepValue: number = 1;
   @Prop showDivider: boolean = true;
+  /**
+   * 上游 `SliderSettingItem(decimal = true)`：取值按 0.1 取整，而不是按整数取整。
+   *
+   * 默认 `false`，与既有 30 个挂载点的整数语义完全一致；只有 AI 模型编辑页的温度
+   * （`0f..2f` / `steps = 19`）这类浮点场景才传 `true`。
+   */
+  @Prop decimal: boolean = false;
 
   onChange: (value: number) => void = (_value: number) => {};
+
+  /** 上游 `format(v)`：整数不带小数点，其余原样。 */
+  private formatValue(value: number): string {
+    return value % 1 === 0 ? `${Math.round(value)}` : `${value}`;
+  }
 
   build() {
     Column() {
@@ -29,7 +41,7 @@ export struct UiSlider {
         Blank()
         // 有说明时数值只出现在说明里，避免同一个数字显示两次（照 ThemeSettingsSlider 的做法）
         if (this.detail.length === 0) {
-          Text('' + this.value).fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
+          Text(this.formatValue(this.value)).fontSize(LABEL_MEDIUM_EMPHASIZED).fontWeight(FontWeight.Medium).fontColor(this.themeColorAccent)
         }
       }
       .width('100%')
@@ -48,7 +60,9 @@ export struct UiSlider {
           // 只在这三个时机上报，拖动中的每一帧不回调，避免父级频繁落盘。
           if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.Click ||
             mode === SliderChangeMode.End) {
-            const clamped = Math.max(this.minValue, Math.min(this.maxValue, Math.round(value)));
+            // 上游 `snap(v)`：`decimal` 时按 0.1 取整，否则按整数取整。
+            const snapped = this.decimal ? Math.round(value * 10) / 10 : Math.round(value);
+            const clamped = Math.max(this.minValue, Math.min(this.maxValue, snapped));
             this.onChange(clamped);
           }
         })

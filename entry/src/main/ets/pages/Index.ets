@@ -89,6 +89,7 @@ import { BookshelfManagePage } from './BookshelfManagePage';
 import { CacheSettingsRepository } from '../data/repository/CacheSettingsRepository';
 import { AppAiSettingsPage } from './AppAiSettingsPage';
 import { AiProviderEditPage } from './AiProviderEditPage';
+import { AiModelEditPage } from './AiModelEditPage';
 import { AiSummaryConfigPage } from './AiSummaryConfigPage';
 import { AiPromptConfigPage } from './AiPromptConfigPage';
 import { AppTranslationSettingsPage } from './AppTranslationSettingsPage';
@@ -562,6 +563,12 @@ struct Index {
   @State profileSettingsReturn: ProfileRoute = ProfileRoute.APP_SETTINGS;
   /** AI 服务商编辑页要编辑的供应商 id，空串表示新建（上游 `AiProviderEditRouteScreen(providerId)`）。 */
   @State aiProviderEditId: string = '';
+  /**
+   * AI 模型编辑页要编辑的模型 id，空串表示新建（上游 `AiModelEditRouteScreen(modelProfileId)`）。
+   * 供应商 id 复用 `aiProviderEditId` 之外的单开字段，因为两个页面可能先后打开、互不覆盖。
+   */
+  @State aiModelEditProviderId: string = '';
+  @State aiModelEditProfileId: string = '';
   /**
    * 书架管理整页时带上的分组 **groupId**（上游 `MainRouteCache(groupId)`）。
    * 第十表 H-8：上游入口参数是 groupId（`BookshelfScreen.kt:747-750`
@@ -14355,6 +14362,14 @@ private canWriteInto(dir: string): boolean {
     this.route = AppRoute.PROFILE_SUBPAGE;
   }
 
+  /** 打开 AI 模型配置页（上游 `MainRouteSettingsAiModelEdit` -> `AiModelEditRouteScreen`）。 */
+  private openAiModelEditPage(providerId: string, modelProfileId: string): void {
+    this.aiModelEditProviderId = providerId;
+    this.aiModelEditProfileId = modelProfileId;
+    this.profileSubpage = ProfileRoute.AI_MODEL_EDIT;
+    this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
   /**
    * 打开「人物配音」页（上游 `MainRouteBookVoiceCasting` -> `BookVoiceCastingScreen`）。
    * 书身份用 `Book.id`（本地 `Book` 没有 bookUrl 字段，`CastCharacter.bookUrl` 里存的就是它）。
@@ -16885,6 +16900,10 @@ private canWriteInto(dir: string): boolean {
         this.profileSubpage = ProfileRoute.APP_COVER_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.AI_PROVIDER_EDIT) {
         this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
+      } else if (this.profileSubpage === ProfileRoute.AI_MODEL_EDIT) {
+        // 上游 `MainRouteSettingsAiModelEdit` 的 `onBackClick` 是 NavController 出栈，
+        // 回到进入它的 AI 设置页。
+        this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.APP_AI_SUMMARY_CONFIG) {
         this.profileSubpage = ProfileRoute.APP_AI_SETTINGS;
       } else if (this.profileSubpage === ProfileRoute.APP_AI_PROMPT_CONFIG) {
@@ -18636,6 +18655,16 @@ private canWriteInto(dir: string): boolean {
         } else if (this.profileSubpage === ProfileRoute.AI_PROVIDER_EDIT) {
           AiProviderEditPage({
             providerId: this.aiProviderEditId,
+            onBack: () => this.profileSubpage = ProfileRoute.APP_AI_SETTINGS,
+            onToast: (message: string) => {
+              this.getUIContext().getPromptAction().showToast({ message: message });
+            }
+          })
+        .transition(this.routeTransition())
+        } else if (this.profileSubpage === ProfileRoute.AI_MODEL_EDIT) {
+          AiModelEditPage({
+            providerId: this.aiModelEditProviderId,
+            modelProfileId: this.aiModelEditProfileId,
             onBack: () => this.profileSubpage = ProfileRoute.APP_AI_SETTINGS,
             onToast: (message: string) => {
               this.getUIContext().getPromptAction().showToast({ message: message });
