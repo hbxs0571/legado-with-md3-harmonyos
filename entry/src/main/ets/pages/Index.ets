@@ -29,11 +29,13 @@ import { BookSource } from '../model/BookSource';
 import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { MergedBook } from '../bookSource/SearchResultMerger';
 import {
-  BookSourceManagePage, ReplaceRulesPage, ReplaceRuleEditPage, TxtTocRulesPage, DictionaryRulesPage,
+  BookSourceManagePage, ReplaceRulesPage, TxtTocRulesPage, DictionaryRulesPage,
   HighlightTagRulesPage,
   AllBookmarksPage, ReadRecordsPage, CacheManagementPage,
   AboutAppPage, AiChatPage, AppSettingsHomePage, BookmarkBookSummary, BookmarkEntrySummary
 } from './ProfileSubPages';
+import { ReplaceEditPage } from './ReplaceEditPage';
+import { ReplaceEditRouteParams, defaultReplaceEditRouteParams } from '../viewmodel/ReplaceEditViewModel';
 import { ReadRecordOverviewPage } from './ReadRecordOverviewPage';
 import { ReaderSearchPage } from './ReaderSearchPage';
 import { ReaderAloudSettingsPage } from './ReaderAloudSettingsPage';
@@ -716,14 +718,15 @@ struct Index {
   @State highlightTagRules: HighlightTagRule[] = [];
   /** 移出书架是否二次确认（:291），跟 BookInfoSettingsRepository 同步。 */
   @State bookInfoDeleteAlert: boolean = true;
-  /** 当前正在编辑的替换规则；为空表示新建。 */
-  @State editingReplaceRule: ReplaceRule | undefined = undefined;
-  /** :220 划词「替换」带进新建规则页的 pattern 草稿（预填，不立即替换）。 */
-  @State replaceRuleSeed: string = '';
-  /** 全屏目录页「添加替换规则」带进来的作用域（上游 ReplaceEditRoute.scope = 书名;书源）。 */
-  @State replaceRuleSeedScope: string = '';
-  /** 该入口的作用域固定只作用于标题（上游 ReplaceEditRoute.isScopeTitle = true）。 */
-  @State replaceRuleSeedScopeTitle: boolean = false;
+  /**
+   * 替换规则编辑页的路由参数，逐项对应上游 `ReplaceEditRoute`
+   * （`ui/replace/ReplaceEditRoute.kt`：id / pattern / isRegex / scope / isScopeTitle / isScopeContent）。
+   *
+   * 上游四个入口各传不同组合：列表页 FAB 新建 `id = -1`；列表行内编辑 `id = ui.id, pattern = ui.pattern`；
+   * 目录页「添加替换规则」`id = -1, pattern = "", scope = 书名;书源, isScopeTitle = true`；
+   * 划词替换 `id = -1, pattern = 选中文本, scope = 书名;书源, isScopeContent = true`。
+   */
+  @State replaceEditRoute: ReplaceEditRouteParams = defaultReplaceEditRouteParams();
   /** P5 当前正在编辑的书源；为空表示新建。 */
   @State editingBookSource: BookSource | undefined = undefined;
   /**
@@ -2483,22 +2486,41 @@ struct Index {
     return appContainer().replaceRule.getGroups();
   }
 
-  /** 打开已有规则的编辑页。 */
+  /** 打开已有规则的编辑页（上游 `ReplaceRuleScreen.kt:455`：`ReplaceEditRoute(id = ui.id, pattern = ui.pattern)`）。 */
   private openReplaceRuleEditor(id: number): void {
     const rule = this.replaceRules.find((item: ReplaceRule) => item.id === id);
     if (rule === undefined) {
       this.showUnavailableAction('规则不存在，可能已被删除');
       return;
     }
-    this.editingReplaceRule = rule;
-    this.replaceRuleSeed = '';
+    this.replaceEditRoute = {
+      id: rule.id,
+      pattern: rule.pattern,
+      isRegex: false,
+      scope: undefined,
+      isScopeTitle: false,
+      isScopeContent: false
+    };
     this.profileSubpage = ProfileRoute.REPLACE_RULE_EDIT;
   }
 
-  /** :220 划词「替换」：新建规则并预填 pattern（上游是预填草稿让用户手跑，不是立刻替换全文）。 */
+  /**
+   * :220 划词「替换」：新建规则并预填 pattern。
+   *
+   * 对应上游 `ReadBookRouteScreen.kt:431-435` 的
+   * `ReplaceEditRoute(id = -1, pattern = 选中文本, scope = 书名;书源, isScopeContent = true)`：
+   * 划词替换作用于**正文**，所以 `isScopeContent` 传 true（上游该入口显式传 true）。
+   */
   private openReplaceRuleEditorWithPattern(pattern: string): void {
-    this.editingReplaceRule = undefined;
-    this.replaceRuleSeed = pattern;
+    const scopes: string[] = this.replaceRuleScopeNames();
+    this.replaceEditRoute = {
+      id: -1,
+      pattern: pattern,
+      isRegex: false,
+      scope: scopes.length > 0 ? scopes.join(';') : undefined,
+      isScopeTitle: false,
+      isScopeContent: true
+    };
     // 替换编辑页只在 route=PROFILE_SUBPAGE 分支里渲染，光改 profileSubpage 页面上看不见，
     // 所以这里必须一并切路由，并把返回目标记成当前路由（阅读页），返回后回到正文而不是书架。
     this.profileDetailReturnRoute = this.route;
@@ -2507,18 +2529,36 @@ struct Index {
   }
 
   /**
-   * 全屏目录页「添加替换规则」，对应上游 `TocScreen.kt:445-518` 构造的
-   * `ReplaceEditRoute(id = -1, pattern = "", scope = 书名;书源, isScopeTitle = true)`：
-   * 不预填 pattern，只预填作用域，且作用域固定只作用于标题。
+   * 全屏目录页「添加替换规则」，对应上游 `TocScreen.kt:475-481` 构造的
+   * `ReplaceEditRoute(id = -1, pattern = "", scope = scopes.joinToString(";"),
+   * isScopeTitle = true, isScopeContent = false)`：不预填 pattern，只预填作用域，
+   * 且作用域固定只作用于标题。
    */
   private openReplaceRuleEditorForTitle(scopeName: string): void {
-    this.editingReplaceRule = undefined;
-    this.replaceRuleSeed = '';
-    this.replaceRuleSeedScope = scopeName;
-    this.replaceRuleSeedScopeTitle = true;
+    this.replaceEditRoute = {
+      id: -1,
+      pattern: '',
+      isRegex: false,
+      scope: scopeName,
+      isScopeTitle: true,
+      isScopeContent: false
+    };
     this.profileDetailReturnRoute = this.route;
     this.profileSubpage = ProfileRoute.REPLACE_RULE_EDIT;
     this.route = AppRoute.PROFILE_SUBPAGE;
+  }
+
+  /**
+   * 作用域里要带上的名字：上游两个入口都是 `book.name` + `book.origin` 用 `;` 连接
+   * （`TocScreen.kt:471-478` / `ReadBookRouteScreen.kt:427-430`），空值不入列。
+   */
+  private replaceRuleScopeNames(): string[] {
+    const scopes: string[] = [];
+    const name: string = this.selectedBook.title;
+    const origin: string = this.selectedBook.origin ?? '';
+    if (name.length > 0) { scopes.push(name); }
+    if (origin.length > 0) { scopes.push(origin); }
+    return scopes;
   }
 
   /**
@@ -2696,22 +2736,6 @@ struct Index {
       });
     });
     return groups;
-  }
-
-  private async saveReplaceRule(rule: ReplaceRule): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问本地规则存储');
-      return;
-    }
-    try {
-      await appContainer().replaceRule.save(context, rule);
-      this.replaceRules = appContainer().replaceRule.getAll();
-      this.profileSubpage = ProfileRoute.REPLACE_RULES;
-      this.showUnavailableAction('替换规则已保存');
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? error.message : '替换规则保存失败');
-    }
   }
 
   /**
@@ -16866,8 +16890,7 @@ private canWriteInto(dir: string): boolean {
         return true;
       }
       if (this.profileSubpage === ProfileRoute.REPLACE_RULE_EDIT) {
-        this.editingReplaceRule = undefined;
-        this.replaceRuleSeed = '';
+        this.replaceEditRoute = defaultReplaceEditRouteParams();
         // 划词「替换」是从阅读页进来的：返回直接回正文，不要把用户丢在设置里的规则列表。
         if (this.profileDetailReturnRoute === AppRoute.READER) {
           this.route = AppRoute.READER;
@@ -17942,7 +17965,8 @@ private canWriteInto(dir: string): boolean {
           ReplaceRulesPage({
             onBack: () => this.route = this.profileDetailReturnRoute,
             onOpenEditor: () => {
-              this.editingReplaceRule = undefined;
+              // 上游 `ReplaceRuleScreen.kt:350` 新建走 `ReplaceEditRoute(id = -1)`：不预填任何字段。
+              this.replaceEditRoute = defaultReplaceEditRouteParams();
               this.profileSubpage = ProfileRoute.REPLACE_RULE_EDIT;
             },
             rules: this.replaceRules,
@@ -17965,12 +17989,18 @@ private canWriteInto(dir: string): boolean {
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.REPLACE_RULE_EDIT) {
-          ReplaceRuleEditPage({
+          ReplaceEditPage({
+            routeId: this.replaceEditRoute.id,
+            routePattern: this.replaceEditRoute.pattern ?? '',
+            routeIsRegex: this.replaceEditRoute.isRegex,
+            routeScope: this.replaceEditRoute.scope ?? '',
+            routeIsScopeTitle: this.replaceEditRoute.isScopeTitle,
+            routeIsScopeContent: this.replaceEditRoute.isScopeContent,
+            // 上游 `ReplaceEditRouteScreen(onBack / onSaveSuccess)`：保存与返回都走这里，
+            // 区别只是保存时容器已先落盘，所以这里统一重读一次列表。
             onBack: () => {
-              this.editingReplaceRule = undefined;
-              this.replaceRuleSeed = '';
-              this.replaceRuleSeedScope = '';
-              this.replaceRuleSeedScopeTitle = false;
+              this.replaceEditRoute = defaultReplaceEditRouteParams();
+              this.replaceRules = appContainer().replaceRule.getAll();
               // 划词「替换」是从阅读页进来的：返回要回正文，而不是把人留在设置里的规则列表。
               if (this.profileDetailReturnRoute === AppRoute.READER) {
                 this.route = AppRoute.READER;
@@ -17978,15 +18008,7 @@ private canWriteInto(dir: string): boolean {
                 this.profileSubpage = ProfileRoute.REPLACE_RULES;
               }
             },
-            onSaveRule: (rule: ReplaceRule) => this.saveReplaceRule(rule),
-            editingRule: this.editingReplaceRule,
-            seedPattern: this.replaceRuleSeed,
-            seedScope: this.replaceRuleSeedScope,
-            seedScopeTitle: this.replaceRuleSeedScopeTitle,
-            groups: this.replaceRuleGroups(),
-            onRenameGroup: (oldName: string, newName: string) => this.renameReplaceRuleGroup(oldName, newName),
-            onRemoveGroup: (name: string) => this.removeReplaceRuleGroup(name),
-            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+            onToast: (message: string) => this.showUnavailableAction(message)
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.TXT_TOC_RULE_PREVIEW) {
