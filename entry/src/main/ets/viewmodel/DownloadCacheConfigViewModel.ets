@@ -14,8 +14,10 @@
  *    `ReaderCanvasSurface` 的实例级 `imageCache`，没有全局可 resize 的位图池，
  *    所以 `SetBitmapCacheSize` 只落设置值（见该分支注释）。
  * 3. 上游 `getHttpCacheSize(COVER/MANGA)` 读的是 OkHttp 磁盘缓存目录；本地没有 HTTP
- *    磁盘缓存层，封面缓存落在两个目录（内置封面 `covers`、网络封面 `cover_cache`）、
- *    漫画缓存落在 `online_book_cache/<书>/images`，统计与清理都按这两个真实目录走。
+ *    磁盘缓存层，网络封面缓存落在 `cover_cache`、漫画缓存落在 `online_book_cache/<书>/images`，
+ *    统计与清理都按这两个真实目录走。
+ *    **`filesDir/covers`（书籍自带封面数据，对齐上游 `externalFiles/covers`）不算缓存、不清**，
+ *    见 `clearCoverCache` 注释。
  */
 import { fileIo } from '@kit.CoreFileKit';
 import { CoverCacheService } from '../data/repository/CoverCacheService';
@@ -46,9 +48,6 @@ const MAX_DOWNLOAD_CONCURRENCY: number = 8;
 
 /** 章节正文缓存根目录，与 `bookSource/OnlineBookService.ets:19 CACHE_DIR` 同值。 */
 const ONLINE_BOOK_CACHE_DIR: string = 'online_book_cache';
-
-/** 内置封面目录（`BookRepository` / `EpubRepository` / `PdfRepository` / `UmdRepository` 都写这里）。 */
-const BUILTIN_COVER_DIR: string = 'covers';
 
 /** 漫画/正文图片子目录名，与 `bookSource/BookImageService.ets:26 IMAGE_DIR` 同值。 */
 const IMAGE_DIR: string = 'images';
@@ -297,16 +296,16 @@ export class DownloadCacheConfigViewModel {
    * `coverCacheSizeMb = getHttpCacheSize(COVER)/1024.0/1024.0`、
    * `mangaCacheSizeMb = getHttpCacheSize(MANGA)/1024.0/1024.0`。
    *
-   * 本地目录对应见文件头第 3 条。封面缓存有两个目录，合并计入。
+   * 本地目录对应见文件头第 3 条。**只统计 `cover_cache`**：`covers` 存的是书籍自带封面
+   * 数据（对齐上游 `externalFiles/covers`），既不是缓存也不参与清理，算进来会让「清除封面缓存」
+   * 显示的数字永远清不到 0（见 `clearCoverCache` 的注释）。
    */
   private async loadCacheSizes(): Promise<void> {
     const context = this.context;
     if (context === undefined || this.disposed) {
       return;
     }
-    const coverBytes: number =
-      directoryBytes(`${context.filesDir}/${BUILTIN_COVER_DIR}`) +
-      directoryBytes(CoverCacheService.dirOf(context));
+    const coverBytes: number = directoryBytes(CoverCacheService.dirOf(context));
     const mangaBytes: number = directoryBytes(`${context.filesDir}/${ONLINE_BOOK_CACHE_DIR}`);
     if (this.disposed) {
       return;
@@ -354,22 +353,18 @@ export class DownloadCacheConfigViewModel {
 
   /**
    * 上游 `clearHttpCache(COVER)` = `okHttpClient.cache?.delete()` + `CoverFileCache.clear()`。
-   * 本地对应两个封面目录：内置封面 `covers` 逐文件删，网络封面走
-   * `CoverCacheService.clear`（它同时清内存映射与失败表）。
+   * 本地对应物只有 `CoverCacheService`（`filesDir/cover_cache`，它同时清内存映射与失败表）。
+   *
+   * **`filesDir/covers` 不能在这里删**：那是书籍自带的封面数据，不是缓存。
+   * 上游同类数据存在 `externalFiles/covers/<md5>.jpg`（`LocalBook.kt:227-233 getCoverPath`），
+   * 由 EPUB / PDF / UMD / MOBI 导入时写入（`EpubFile.kt:262`、`PdfFile.kt:197` 等），
+   * 任何清理入口都不动它。本地同一批数据在 `covers/<bookId>.img`
+   * （`EpubRepository.ets:222-224`、`PdfRepository.ets:31-32`、`UmdRepository.ets:82-96` 写入），
+   * 删了之后 `books.coverUrl` 仍指向已不存在的文件（`BookRepository.resolveCoverUri:1030-1036`
+   * 只做 accessSync 判断、不回退重提取），封面永久退化成占位图。
    */
   private clearCoverCache(context: Context): void {
     try {
-      const builtinDir: string = `${context.filesDir}/${BUILTIN_COVER_DIR}`;
-      if (fileIo.accessSync(builtinDir)) {
-        const names: string[] = fileIo.listFileSync(builtinDir);
-        for (let index = 0; index < names.length; index++) {
-          try {
-            fileIo.unlinkSync(`${builtinDir}/${names[index]}`);
-          } catch (error) {
-            // 单文件删不掉不打断整批（上游 `deleteRecursively` 同样是尽力而为）。
-          }
-        }
-      }
       CoverCacheService.clear(context);
       this.mutate((state: DownloadCacheConfigUiState): void => {
         state.coverCacheSizeMb = 0;
