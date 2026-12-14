@@ -172,7 +172,31 @@ import {
   ReaderFloatingOverlayViewDeps
 } from '../reader/ui/ReaderFloatingOverlayView.ets';
 // 阅读页全部弹层（批12 从 build() 抽出的全局 @Builder，顺序与 z 序不变）。
-import { readerSheetLayer, ReaderSheetLayerViewDeps } from '../reader/ui/ReaderSheetLayerView.ets';
+// 每个弹层一个绘制函数，可见性判断留在 build() 体内（见 build() 处注释）。
+import {
+  readerAiRewritePresetConfigSheet,
+  readerAiTextCleanSheet,
+  readerAiTextRewriteSheet,
+  readerAudioDownloadSheet,
+  readerAutoPageSettingsSheet,
+  readerBgmSceneSheet,
+  readerBgmSceneTableSheet,
+  readerChapterChangeSourceSheet,
+  readerCharsetDialogSheet,
+  readerContentEditSheet,
+  readerDictSheet,
+  readerHighlightRuleSheetView,
+  readerImagePreviewView,
+  readerImageStyleMenuSheet,
+  readerLogSheet,
+  readerMoreActionConfigSheet,
+  readerMoreActionShellSheet,
+  readerMoreActionsOverlay,
+  readerPageAnimMenuSheet,
+  readerSimulatedReadingSheet,
+  readerTextProcessingSheet,
+  ReaderSheetLayerViewDeps
+} from '../reader/ui/ReaderSheetLayerView.ets';
 import { readerCanvasLayer, ReaderCanvasViewDeps } from '../reader/ui/ReaderCanvasView.ets';
 import { READER_PAGE_ANIM_DEFAULT, ReaderPageAnimMenu } from '../components/ReaderPageAnimMenu';
 import { ReaderAiTextController } from '../reader/core/ai/ReaderAiTextController';
@@ -1746,7 +1770,9 @@ export struct ReaderPage {
   getMoreActionMenuId(): string { return this.moreActionMenuId; }
   setMoreActionMenuId(next: string): void { this.moreActionMenuId = next; }
   getOverflowVisible(): boolean { return this.overflowVisible; }
-  setOverflowVisible(next: boolean): void { this.overflowVisible = next; }
+  setOverflowVisible(next: boolean): void {
+    this.overflowVisible = next;
+  }
   getReadAloudActive(): boolean { return this.readAloudActive; }
   getReadAloudCapsuleSettings(): ReadAloudSettingsSnapshot { return this.readAloudCapsuleSettings; }
   getReadMenuTopBarTitleCapsule(): boolean { return this.readMenuTopBarTitleCapsule; }
@@ -4887,7 +4913,105 @@ export struct ReaderPage {
       // 搜索结果浮层 + 回到阅读位置提示条 + 朗读脱离提示条（批12 抽到 reader/ui/ReaderFloatingOverlayView.ets）。
       readerSearchAndAnchorLayer(this.readerFloatingOverlayViewDeps())
       // 批12：全部弹层搬进 reader/ui/ReaderSheetLayerView.ets（顺序与 z 序不变）。
-      readerSheetLayer(this.readerSheetLayerViewDeps())
+      // 每个弹层在这里按自己的可见状态单独挂一次：ArkUI 的依赖收集只认 build() 体内
+      // 直接读取的状态，若把 21 个 `deps.xxxVisible` 判断留在全局 @Builder 里，
+      // 状态变化不会让该 @Builder 调用点重跑，弹层就永远挂不出来。
+      // 故判断留在本处，ReaderSheetLayerView.ets 只保留每个弹层各自的绘制函数。
+      if (this.autoPageSettingsVisible) {
+        readerAutoPageSettingsSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.controlsVisible && this.overflowVisible) {
+        readerMoreActionsOverlay(this.readerSheetLayerViewDeps())
+      }
+
+      // 图片样式菜单（批12 从本文件抽出，见 components/ReaderImageStyleMenu.ets）。
+      if (this.imageStyleMenuVisible) {
+        readerImageStyleMenuSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // 翻页动画菜单（批12 从本文件抽出，见 components/ReaderPageAnimMenu.ets）。
+      if (this.pageAnimMenuVisible) {
+        readerPageAnimMenuSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.simulatedReadingVisible) {
+        readerSimulatedReadingSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.moreActionConfigVisible) {
+        readerMoreActionConfigSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.moreActionShellVisible) {
+        readerMoreActionShellSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.logSheetVisible) {
+        readerLogSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.contentEditVisible) {
+        readerContentEditSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.textProcessingVisible) {
+        readerTextProcessingSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // F-57：划词净化面板（上游 `AiTextCleanSheet`）。
+      if (this.aiTextCleanVisible) {
+        readerAiTextCleanSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // F-57：划词改写面板（上游 `AiTextRewriteSheet`）。
+      if (this.aiTextRewriteVisible) {
+        readerAiTextRewriteSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // F-57：改写要求配置面板（上游 `AiRewritePresetConfigSheet`）。
+      if (this.aiRewritePresetConfigVisible) {
+        readerAiRewritePresetConfigSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // F-57：场景配乐（上游 `BgmSceneSheet`，主窗口内居中卡片）。
+      if (this.bgmSceneVisible) {
+        readerBgmSceneSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // F-57：本章背景音乐总览（上游 `BgmSceneTableSheet`）。
+      if (this.bgmSceneTableVisible) {
+        readerBgmSceneTableSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // F-57：字典查词（上游 `DictSheet`）。状态与动作都经容器（`viewmodel/DictViewModel.ets`）。
+      if (this.dictVisible) {
+        readerDictSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // 批10：更换本章源（上游 `ReadBookSheet.ChangeChapterSource` → `ui/book/read/sheet/ChangeChapterSourceSheet.kt`）。
+      if (this.chapterChangeSourceVisible) {
+        readerChapterChangeSourceSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // D-27：听书音频下载（上游 `ReadBookSheet.AudioDownload`）。
+      if (this.audioDownloadVisible) {
+        readerAudioDownloadSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // 设置字符集对话框（批12 从本文件抽出，见 components/ReaderCharsetDialog.ets）。
+      if (this.charsetDialogVisible) {
+        readerCharsetDialogSheet(this.readerSheetLayerViewDeps())
+      }
+
+      if (this.highlightRuleSheetVisible) {
+        readerHighlightRuleSheetView(this.readerSheetLayerViewDeps())
+      }
+
+      // 图片大图预览（批12 从本文件抽出，见 components/ReaderImagePreview.ets）。
+      if (this.imagePreviewVisible) {
+        readerImagePreviewView(this.readerSheetLayerViewDeps())
+      }
 
       // 环境光日夜提醒（批12 抽到 reader/ui/ReaderFloatingOverlayView.ets）。
       readerDayNightReminderLayer(this.readerFloatingOverlayViewDeps())

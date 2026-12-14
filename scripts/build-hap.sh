@@ -9,8 +9,11 @@ set -o pipefail
 DEVECO_ROOT="${DEVECO_STUDIO_HOME:-/d/Program Files/Huawei/DevEco Studio}"
 DEVECO_SDK_WIN="${DEVECO_SDK_HOME:-D:/Program Files/Huawei/DevEco Studio/sdk}"
 export DEVECO_SDK_HOME="$DEVECO_SDK_WIN"
-export JAVA_HOME="$DEVECO_ROOT/jbr"
-export PATH="$JAVA_HOME/bin:$PATH"
+# JAVA_HOME 也必须走 Windows 风格：hvigorw.bat 是 cmd 批处理，PackageHap 里 spawn java
+# 只认 Windows 路径，给 /d/... 会报 00308018 spawn java ENOENT。
+export JAVA_HOME="D:/Program Files/Huawei/DevEco Studio/jbr"
+# PATH 里补的仍是 POSIX 风格：bash 自己解析 java 时只认 /d/...。
+export PATH="$DEVECO_ROOT/jbr/bin:$PATH"
 
 cd "$(dirname "$0")/.." || exit 1
 exec "$DEVECO_ROOT/tools/hvigor/bin/hvigorw.bat" --no-daemon --mode module \
