@@ -196,9 +196,26 @@ export function tagGroupRuleIntentSyncGroups(): TagGroupRuleIntent {
   return tagGroupRuleIntent('SyncGroups');
 }
 
-/** 上游 `sealed interface TagGroupRuleEffect` 为空（没有一次性副作用）。 */
+/**
+ * 上游 `sealed interface TagGroupRuleEffect` 为空（没有一次性副作用）。
+ *
+ * 本地需要三条提示：`syncGroups` 的「同步完成」（上游 `context.toastOnUi`）、
+ * `pasteRule` 的两条失败提示（上游同样直接 toast）、导入成功的条数。
+ * 上游把它们写在 ViewModel 里直接 toast，本地没有全局 Context，统一走这条通道，
+ * 形状与 `ReplaceRuleEffect` 一致（`message` + 可选的复制动作）。
+ */
 export interface TagGroupRuleEffect {
   kind: string;
+  message: string;
+  /** 右侧动作文案（如「复制链接」）；空串表示纯提示。 */
+  actionLabel: string;
+  /** 动作要复制的链接；空串表示没有。 */
+  url: string;
+}
+
+export function tagGroupRuleEffectShowMessage(message: string, actionLabel: string = '',
+  url: string = ''): TagGroupRuleEffect {
+  return { kind: 'ShowMessage', message: message, actionLabel: actionLabel, url: url };
 }
 
 /** 上游 `TagGroupRuleContract.kt:61-64 TagGroupRuleRenderState`。 */
