@@ -393,7 +393,6 @@ import {
   ReaderBookmarkTarget
 } from '../data/model/ReaderBookmarkTarget';
 import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
-import { ReplaceRuleImporter } from '../data/repository/ReplaceRuleImporter';
 import { HttpTtsImporter } from '../data/repository/HttpTtsImporter';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -734,8 +733,6 @@ struct Index {
    * 由容器判断 dirty 决定弹「退出」确认还是直接回列表（上游 `BookSourceEditViewModel:RequestBack`）。
    */
   @State bookSourceEditBackRevision: number = 0;
-  /** 替换规则列表的排序模式，与 Repository 中的持久化值保持同步。 */
-  @State replaceRuleSortMode: string = 'asc';
   @State readerReplaceEnabled: boolean = true;
   @State readerReplaceUsesDefault: boolean = true;
   @State bookmarkEditor: ReaderBookmark | undefined = undefined;
@@ -2386,7 +2383,6 @@ struct Index {
 
   private async restoreReplaceRules(context: Context): Promise<void> {
     this.replaceRules = await appContainer().replaceRule.load(context);
-    this.replaceRuleSortMode = appContainer().replaceRule.getSortMode();
     this.readerReplaceEnabled = appContainer().replaceRule.isBookEnabled(this.selectedBook);
     this.readerReplaceUsesDefault = appContainer().replaceRule.isBookUsingDefault(this.selectedBook);
   }
@@ -2482,13 +2478,11 @@ struct Index {
     }
   }
 
-  private replaceRuleGroups(): string[] {
-    return appContainer().replaceRule.getGroups();
-  }
 
   /** 打开已有规则的编辑页（上游 `ReplaceRuleScreen.kt:455`：`ReplaceEditRoute(id = ui.id, pattern = ui.pattern)`）。 */
   private openReplaceRuleEditor(id: number): void {
-    const rule = this.replaceRules.find((item: ReplaceRule) => item.id === id);
+    // 现取而不是读 `this.replaceRules`：列表页现在由自己的容器刷数据，父级这份可能还没同步。
+    const rule = appContainer().replaceRule.getAll().find((item: ReplaceRule) => item.id === id);
     if (rule === undefined) {
       this.showUnavailableAction('规则不存在，可能已被删除');
       return;
@@ -2665,67 +2659,6 @@ struct Index {
     }
   }
 
-  private async moveReplaceRule(id: number, toTop: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问本地规则存储');
-      return;
-    }
-    try {
-      if (toTop) {
-        await appContainer().replaceRule.moveToTop(context, id);
-      } else {
-        await appContainer().replaceRule.moveToBottom(context, id);
-      }
-      this.replaceRules = appContainer().replaceRule.getAll();
-      if (this.route === AppRoute.READER) {
-        await this.reloadSelectedChapter();
-      }
-    } catch (_) {
-      this.showUnavailableAction('调整规则顺序失败');
-    }
-  }
-
-  private async renameReplaceRuleGroup(oldName: string, newName: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问本地规则存储');
-      return;
-    }
-    try {
-      await appContainer().replaceRule.renameGroup(context, oldName, newName);
-      this.replaceRules = appContainer().replaceRule.getAll();
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? error.message : '重命名分组失败');
-    }
-  }
-
-  private async removeReplaceRuleGroup(name: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法访问本地规则存储');
-      return;
-    }
-    try {
-      await appContainer().replaceRule.removeGroup(context, name);
-      this.replaceRules = appContainer().replaceRule.getAll();
-    } catch (_) {
-      this.showUnavailableAction('删除分组失败');
-    }
-  }
-
-  private async setReplaceRuleSortMode(mode: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      await appContainer().replaceRule.setSortMode(context, mode);
-      this.replaceRuleSortMode = appContainer().replaceRule.getSortMode();
-    } catch (_) {
-      this.showUnavailableAction('排序方式保存失败');
-    }
-  }
 
   private cacheManagementGroups(): string[] {
     const groups: string[] = [];
@@ -2794,144 +2727,25 @@ struct Index {
     }
   }
 
-  private async removeReplaceRule(id: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      await appContainer().replaceRule.remove(context, id);
-      this.replaceRules = appContainer().replaceRule.getAll();
-    } catch (_) {
-      this.showUnavailableAction('替换规则删除失败');
-    }
-  }
 
   /** 批量启用/停用；只反馈真正改变的条数，避免把未变化的算作成功。 */
-  private async setReplaceRuleEnabledBatch(ids: number[], enabled: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const changed = await appContainer().replaceRule.setEnabledBatch(context, ids, enabled);
-      this.replaceRules = appContainer().replaceRule.getAll();
-      this.showUnavailableAction(changed === 0
-        ? `所选规则已经是${enabled ? '启用' : '停用'}状态`
-        : `已${enabled ? '启用' : '停用'} ${changed} 条规则`);
-      if (this.route === AppRoute.READER) {
-        await this.reloadSelectedChapter();
-      }
-    } catch (_) {
-      this.showUnavailableAction('批量修改替换规则状态失败');
-    }
-  }
 
   /** 批量删除。 */
-  private async removeReplaceRuleBatch(ids: number[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const removed = await appContainer().replaceRule.removeBatch(context, ids);
-      this.replaceRules = appContainer().replaceRule.getAll();
-      this.showUnavailableAction(removed === 0 ? '所选规则已不存在' : `已删除 ${removed} 条规则`);
-    } catch (_) {
-      this.showUnavailableAction('批量删除替换规则失败');
-    }
-  }
 
   /** 批量置顶/置底。 */
-  private async moveReplaceRuleBatch(ids: number[], toTop: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const moved = await appContainer().replaceRule.moveBatchToEdge(context, ids, toTop);
-      this.replaceRules = appContainer().replaceRule.getAll();
-      this.showUnavailableAction(moved === 0 ? '所选规则已不存在' : `已${toTop ? '置顶' : '置底'} ${moved} 条规则`);
-    } catch (_) {
-      this.showUnavailableAction('批量调整替换规则顺序失败');
-    }
-  }
 
   /**
    * 拖拽排序：把一条规则挪到另一条的位置。
    * 失败时只提示不刷新，避免界面与存储不一致。
    */
-  private async reorderReplaceRule(fromId: number, toId: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    try {
-      const moved = await appContainer().replaceRule.moveRule(context, fromId, toId);
-      if (!moved) {
-        this.showUnavailableAction('规则顺序未变化');
-        return;
-      }
-      this.replaceRules = appContainer().replaceRule.getAll();
-    } catch (_) {
-      this.showUnavailableAction('调整替换规则顺序失败');
-    }
-  }
 
   /**
    * 导入替换规则。
    * source 为 'file' 时弹出文件选择器读取文本；其余情况直接解析传入的 text。
    * 解析失败与部分跳过都如实反馈，不把未导入的条目算作成功。
    */
-  private async importReplaceRules(text: string, source: string): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    let content = text;
-    if (source === 'file') {
-      try {
-        content = await appContainer().replaceRule.pickImportFile(context);
-      } catch (_) {
-        this.showUnavailableAction('读取规则文件失败');
-        return;
-      }
-      if (content.length === 0) {
-        return;
-      }
-    }
-    const parsed = ReplaceRuleImporter.parse(content);
-    if (parsed.rules.length === 0) {
-      this.showUnavailableAction(parsed.skipped > 0 ? '规则格式不正确，未导入任何数据' : '没有可导入的规则');
-      return;
-    }
-    try {
-      const outcome = await appContainer().replaceRule.importRules(context, parsed.rules);
-      this.replaceRules = appContainer().replaceRule.getAll();
-      const skipped = parsed.skipped > 0 ? `，跳过 ${parsed.skipped} 条` : '';
-      this.showUnavailableAction(`新增 ${outcome.added} 条，更新 ${outcome.updated} 条${skipped}`);
-    } catch (_) {
-      this.showUnavailableAction('替换规则导入失败');
-    }
-  }
 
   /** 导出替换规则到用户选择的文件。 */
-  private async exportReplaceRules(rules: ReplaceRule[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    if (rules.length === 0) {
-      this.showUnavailableAction('没有可导出的替换规则');
-      return;
-    }
-    try {
-      const saved = await appContainer().replaceRule.saveExportFile(context, appContainer().replaceRule.exportRules(rules));
-      this.showUnavailableAction(saved ? `已导出 ${rules.length} 条规则` : '未选择保存位置');
-    } catch (_) {
-      this.showUnavailableAction('替换规则导出失败');
-    }
-  }
 
   /**
    * 导出当前书的书签。
@@ -17973,22 +17787,9 @@ private canWriteInto(dir: string): boolean {
               this.replaceEditRoute = defaultReplaceEditRouteParams();
               this.profileSubpage = ProfileRoute.REPLACE_RULE_EDIT;
             },
-            rules: this.replaceRules,
-            groups: this.replaceRuleGroups(),
-            sortMode: this.replaceRuleSortMode,
-            onToggleRule: (id: number, enabled: boolean) => this.setReplaceRuleEnabled(id, enabled),
-            onRemoveRule: (id: number) => this.removeReplaceRule(id),
+            // 上游 `onNavigateToEdit(ReplaceEditRoute(id = ui.id, pattern = ui.pattern))`：
+            // 由本页自行从容器里取规则，父级只负责切路由。
             onEditRule: (id: number) => this.openReplaceRuleEditor(id),
-            onMoveRule: (id: number, toTop: boolean) => this.moveReplaceRule(id, toTop),
-            onRenameGroup: (oldName: string, newName: string) => this.renameReplaceRuleGroup(oldName, newName),
-            onRemoveGroup: (name: string) => this.removeReplaceRuleGroup(name),
-            onSortModeChange: (mode: string) => this.setReplaceRuleSortMode(mode),
-            onImportRules: (text: string, source: string) => this.importReplaceRules(text, source),
-            onExportRules: (rules: ReplaceRule[]) => this.exportReplaceRules(rules),
-            onSetEnabledBatch: (ids: number[], enabled: boolean) => this.setReplaceRuleEnabledBatch(ids, enabled),
-            onRemoveBatch: (ids: number[]) => this.removeReplaceRuleBatch(ids),
-            onMoveBatch: (ids: number[], toTop: boolean) => this.moveReplaceRuleBatch(ids, toTop),
-            onReorderRule: (fromId: number, toId: number) => this.reorderReplaceRule(fromId, toId),
             onUnavailableAction: (message: string) => this.showUnavailableAction(message)
           })
         .transition(this.routeTransition())
@@ -19429,17 +19230,5 @@ struct TabItem {
     }.width('100%').alignItems(HorizontalAlign.Center).padding({ top: 1, bottom: 1 })
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 

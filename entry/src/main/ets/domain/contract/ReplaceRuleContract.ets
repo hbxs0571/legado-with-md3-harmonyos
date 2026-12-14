@@ -423,16 +423,42 @@ export function replaceRuleIntentDismissDeleteContentProcess(): ReplaceRuleInten
   return intent('DismissDeleteContentProcess');
 }
 
-/** 上游 `ReplaceRuleEffect` 的一次性副作用。 */
+/**
+ * 上游 `ReplaceRuleEffect` 的一次性副作用。
+ *
+ * 上游这一支只有 `OpenReplaceEditor`；但页面同时消费 `events` 通道
+ * （`ReplaceRuleViewModel.kt` 里 `_eventChannel.send(BaseRuleEvent.ShowSnackbar(...))`，
+ * 导入成功那条带条数）。本地没有 snackbar，两条通道合成一条 effect 通道，
+ * 所以这里补一支 `ShowMessage` 承载 Snackbar 那部分；与 `DictRuleEffect`、
+ * `HighlightTagRuleEffect` 同型。
+ */
 export interface ReplaceRuleEffect {
   kind: string;
   /** `OpenReplaceEditor` 的规则主键。 */
   id: number;
   /** `OpenReplaceEditor` 的预填正则；`null` = 不预填（上游 `String?`）。 */
   pattern?: string;
+  /** `ShowMessage` 的提示文案。 */
+  message: string;
+  /** `ShowMessage` 的右侧动作文案（上传成功时为「复制链接」）。 */
+  actionLabel: string;
+  /** `ShowMessage` 的动作要复制的链接。 */
+  url: string;
 }
 
 export function replaceRuleEffectOpenReplaceEditor(id: number,
   pattern: string | undefined = undefined): ReplaceRuleEffect {
-  return { kind: 'OpenReplaceEditor', id: id, pattern: pattern };
+  return {
+    kind: 'OpenReplaceEditor', id: id, pattern: pattern,
+    message: '', actionLabel: '', url: ''
+  };
+}
+
+/** 上游 `BaseRuleEvent.ShowSnackbar(message, actionLabel, url)` 的本地等价物。 */
+export function replaceRuleEffectShowMessage(message: string, actionLabel: string = '',
+  url: string = ''): ReplaceRuleEffect {
+  return {
+    kind: 'ShowMessage', id: 0, pattern: undefined,
+    message: message, actionLabel: actionLabel, url: url
+  };
 }

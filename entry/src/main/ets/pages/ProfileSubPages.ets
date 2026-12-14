@@ -165,6 +165,46 @@ import {
   emptyDictRuleUiState
 } from '../domain/contract/DictRuleContract';
 import { DictRuleViewModel } from '../viewmodel/DictRuleViewModel';
+import {
+  ReplaceRuleEffect,
+  ReplaceRuleIntent,
+  ReplaceRuleItemUi,
+  ReplaceRuleUiState,
+  emptyReplaceRuleUiState,
+  replaceRuleIsLoading,
+  replaceRuleItemUiToEntity,
+  replaceRuleIntentBottomSelectByIds,
+  replaceRuleIntentCancelImport,
+  replaceRuleIntentClearSelection,
+  replaceRuleIntentDeleteGroup,
+  replaceRuleIntentDeleteRule,
+  replaceRuleIntentDeleteSelection,
+  replaceRuleIntentDisableSelection,
+  replaceRuleIntentEnableSelection,
+  replaceRuleIntentExportSelection,
+  replaceRuleIntentImportSource,
+  replaceRuleIntentInvertSelection,
+  replaceRuleIntentMoveItem,
+  replaceRuleIntentSaveImportedRules,
+  replaceRuleIntentSaveSortOrder,
+  replaceRuleIntentSelectAll,
+  replaceRuleIntentSetGroup,
+  replaceRuleIntentSetRuleEnabled,
+  replaceRuleIntentSetSearchMode,
+  replaceRuleIntentSetSortMode,
+  replaceRuleIntentSetSelection,
+  replaceRuleIntentToBottom,
+  replaceRuleIntentToTop,
+  replaceRuleIntentToggleImportAll,
+  replaceRuleIntentToggleImportSelection,
+  replaceRuleIntentToggleSelection,
+  replaceRuleIntentTopSelectByIds,
+  replaceRuleIntentUpdateImportItem,
+  replaceRuleIntentUpGroup,
+  replaceRuleIntentUpdateSearchQuery,
+  replaceRuleIntentUploadSelection
+} from '../domain/contract/ReplaceRuleContract';
+import { ReplaceRuleViewModel } from '../viewmodel/ReplaceRuleViewModel';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { SourceCheckSheet, SourceCheckOptions } from '../components/booksource/SourceCheckSheet';
 import { SourceCheckRunSheet } from '../components/booksource/SourceCheckRunSheet';
@@ -178,6 +218,10 @@ import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiAction } from '../components/settings/UiAction';
 import { BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { SmallTonalIconButton } from '../components/booksource/SmallTonalIconButton';
+// 替换净化列表行对齐上游 `card/SelectionItemCard.kt`：卡片 + 行尾编辑键都在这个文件里。
+import { SelectionItemCard, SmallPlainIconButton } from '../components/booksource/SelectionItemCard';
+// 分组 tab 对齐上游 `AppTabRow`（`ListScaffold.bottomContent` 里的那一行）。
+import { AppTabRow } from '../components/AppTabRow';
 // 第十一表 H-1/H-3/H-5：缓存页的两个删除确认框。上游 `BookCacheManageScreen.kt:651-685`
 // 用的是 `AppAlertDialog`（Material3 `AlertDialog`：标题 `stringResource(R.string.delete)`、
 // 取消在左描边、确认在右填充），本地 `showAlertDialog` 只能给系统样式，
@@ -2210,110 +2254,311 @@ export struct BookSourceManagePage {
   }
 }
 
+/** 分组 tab 的第一项「全部」：与 `ReplaceRuleViewModel` 内的 `GROUP_ALL` 同一口径。 */
+const REPLACE_GROUP_ALL: string = '全部';
+
+/**
+ * 替换净化规则列表页。
+ *
+ * 逐项对齐上游 `ui/replace/ReplaceRuleScreen.kt`（504 行）+ 它依赖的
+ * `RuleListScaffold.kt`（130 行）/ `ListScaffold.kt` / `SelectionBottomBar.kt` /
+ * `card/SelectionItemCard.kt`：
+ *   - 顶栏：返回 / 搜索开关 / 更多菜单（6 项 + 1 条分隔线）；选择态换 Close + 「已选 n 项」。
+ *   - 标题下方是搜索框，再下方是分组 tab（`tabItems.size > 1` 才画，即 `bottomContent`）。
+ *   - 列表行用 `SelectionItemCard`：整行点击 = 切换选中，行尾依次是开关 / 编辑 / 更多。
+ *   - 选择态在列表底部浮出工具栏：全选 / 反选 + 「删除」主操作 + 更多（5 项次操作）。
+ *   - FAB 是 `AppFab`（56vp 圆角方形 + tooltip），选择态隐藏。
+ *
+ * 数据全部来自 `ReplaceRuleViewModel`，页面只负责渲染与系统能力（文件选择器、剪贴板、对话框）。
+ */
 @Component
 export struct ReplaceRulesPage {
-  @State replaceRuleMenuVisible: boolean = false;
-  @State ruleRowMenuVisible: boolean = false;
+  // 容器化：规则、选中集合、搜索键、排序模式、分组筛选全部来自 ViewModel
+  // （对齐上游 `ReplaceRuleScreen` 的 `uiState`）。导入态是独立通道，
+  // 上游 `importState` 也是独立 StateFlow，不在 `ListUiState` 里。
+  @State uiState: ReplaceRuleUiState = emptyReplaceRuleUiState();
+  @State importState: BaseImportUiState<ReplaceRule> = importStateIdle<ReplaceRule>();
+  /** 分组 tab 数据源：上游 `val groups by viewModel.allGroups.collectAsState()`。 */
+  @State groups: string[] = [];
+  @State topMenuVisible: boolean = false;
+  /**
+   * 行内「更多」菜单必须按行记 key。用单个布尔值会让所有行共用一个开关，
+   * 点一行就把每一行的菜单都弹出来（上机实测 tree 里 8 行同时出现置顶/置底/删除）。
+   */
+  @State rowMenuKey: string = '';
+  /** 选择态工具栏的「更多」菜单（上游 `SelectionBottomBar` 的 MoreVert）。 */
+  @State selectionMoreVisible: boolean = false;
+  /**
+   * 半模态分支：'' 关闭 / 'import' 导入来源 / 'export' 导出目标 / 'urlInput' 网络导入。
+   *
+   * 上游是三个独立开关（`ReplaceRuleScreen.kt:166-203` 的 `showImportSheet` /
+   * `showExportSheet` / `showUrlInput`），本地合成一个字段，因为 ArkUI 一个组件只能绑一个
+   * `bindSheet`（`SourceLoginSheet.ets` 的 build() 注释里有上机实测记录）。
+   */
+  @State sheetMode: string = '';
+  /** 网络导入输入框的草稿（上游 `SourceInputDialog` 的 `text` 局部状态）。 */
+  @State draftImportUrl: string = '';
+  /**
+   * 删除确认分支：'' 关闭 / 'rule' 行内菜单的单条删除 / 'selected' 选择态批量删除。
+   *
+   * 上游是两处独立对话框（`RuleListScaffold.kt:100-115` 的批量、`ReplaceRuleScreen.kt:279-291`
+   * 的单条），但文案与按钮完全一致（title=delete / text=sure_del / ok / cancel），
+   * 本地合成一个对话框、用这个字段区分确认后发哪个 intent。
+   */
+  @State deleteDialogMode: string = '';
+  @State pendingDeleteRule: ReplaceRule | undefined = undefined;
+
+  // ---- 导入预览的逐字段编辑草稿（上游 `BatchImportDialog` 的 onUpdateItem 分支） ----
+  /** 正在逐字段编辑的导入项下标，-1 表示列表态。 */
+  @State importEditingIndex: number = -1;
+  @State draftName: string = '';
+  @State draftGroup: string = '';
+  @State draftPattern: string = '';
+  @State draftReplacement: string = '';
+  @State draftScope: string = '';
+  @State draftExcludeScope: string = '';
+  @State draftScopeTitle: boolean = false;
+  @State draftScopeContent: boolean = true;
+  @State draftIsEnabled: boolean = true;
+  @State draftIsRegex: boolean = true;
+  @State draftTimeout: string = '';
+  /**
+   * 上一次看到的导入源。上游编辑态用 `remember(currentState.source)` 做 key
+   * （`ImportComponents.kt:167`），换了导入源才退出逐字段编辑。
+   *
+   * 不能用 `version`：`updateImportItem` 每改一个字段就 `version + 1`，拿它当 key
+   * 会让第一次输入就把编辑态关掉。
+   */
+  private lastImportSource: string = '';
+
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
-  @StorageProp('appTopInset') appTopInset: number = 0;
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorSurfacePrimary') themeColorSurfacePrimary: string = '#F5F6F8';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
+  @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#4A4C55';
+  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#E3E5F5';
+  // 上游 `SelectionBottomBar` 的删除主操作是 `FilledIconButton(containerColor = secondaryContainer, contentColor = onSecondaryContainer)`。
+  @StorageProp('themeColorOnSecondaryContainer') themeColorOnSecondaryContainer: string = '#101C4E';
+  // 导入预览右侧状态字四色：上游 `ImportItemRow` 用 primary / secondary / error / outline
+  // （`ImportComponents.kt:368-373`）。
+  @StorageProp('themeColorPrimary') themeColorPrimary: string = '#3F5BD9';
+  @StorageProp('themeColorSecondary') themeColorSecondary: string = '#586249';
+  @StorageProp('themeColorError') themeColorError: string = '#B3261E';
+  @StorageProp('themeColorOutline') themeColorOutline: string = '#858792';
   @StorageProp('themeAppBackground') themeAppBackground: string = '';
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
+  @StorageProp('appTopInset') appTopInset: number = 0;
+  @StorageProp('appBottomInset') appBottomInset: number = 0;
+
   onBack: () => void = () => {};
+  /** 上游 `onNavigateToEdit(ReplaceEditRoute(id = -1))`：新建一条，不预填字段。 */
   onOpenEditor: () => void = () => {};
-  onToggleRule: (id: number, enabled: boolean) => void = (_id: number, _enabled: boolean) => {};
-  onRemoveRule: (id: number) => void = (_id: number) => {};
-  /** 点击规则条目进入编辑。 */
+  /** 上游 `onNavigateToEdit(ReplaceEditRoute(id = ui.id, pattern = ui.pattern))`。 */
   onEditRule: (id: number) => void = (_id: number) => {};
-  /** 长按菜单里的置顶/置底。 */
-  onMoveRule: (id: number, toTop: boolean) => void = (_id: number, _toTop: boolean) => {};
-  /** 分组管理：重命名 / 删除。返回 Promise 便于面板等落盘后刷新。
-   *  上游分组面板只有改、删两个入口（GroupManageBottomSheet 无 onAddGroup），故此处不提供新增。 */
-  onRenameGroup: (oldName: string, newName: string) => Promise<void> = async (_o: string, _n: string) => {};
-  onRemoveGroup: (name: string) => Promise<void> = async (_name: string) => {};
-  /** 排序模式持久化。 */
-  onSortModeChange: (mode: string) => void = (_mode: string) => {};
-  /** 从文件或剪贴板文本导入；返回是否成功，供面板关闭。 */
-  onImportRules: (text: string, source: string) => void = (_text: string, _source: string) => {};
-  /** 导出当前筛选结果；空数组表示没有可导出内容。 */
-  onExportRules: (rules: ReplaceRule[]) => void = (_rules: ReplaceRule[]) => {};
-  /** 选择模式下的批量启用/停用。 */
-  onSetEnabledBatch: (ids: number[], enabled: boolean) => void = (_ids: number[], _enabled: boolean) => {};
-  /** 选择模式下的批量删除。 */
-  onRemoveBatch: (ids: number[]) => void = (_ids: number[]) => {};
-  /** 选择模式下的批量置顶/置底。 */
-  onMoveBatch: (ids: number[], toTop: boolean) => void = (_ids: number[], _toTop: boolean) => {};
-  /** 拖拽排序：把 fromId 这条规则挪到 toId 的位置。 */
-  onReorderRule: (fromId: number, toId: number) => void = (_f: number, _t: number) => {};
-  @Prop rules: ReplaceRule[] = [];
   onUnavailableAction: (message: string) => void = (_message: string) => {};
-  @Prop groups: string[] = [];
-  /** 由外部传入的持久化排序模式，切换时同步回写。 */
-  @Prop sortMode: string = 'asc';
-  @State selectedGroup: string = '';
-  @State showSearch: boolean = false;
-  @State searchQuery: string = '';
-  @State ruleActionSheet: string = '';
-  /** 手动输入面板里的规则文本。 */
-  @State manualInput: string = '';
-  /** 选择模式：进入后点击条目变为切换选中，底部出现批量操作条。 */
-  @State selectionMode: boolean = false;
-  @State selectedRuleIds: number[] = [];
+
+  private model: ReplaceRuleViewModel | undefined = undefined;
+  private listScroller: Scroller = new Scroller();
+  private dragRowKey: string = '';
+  /** 删除确认对话框（上游 `AppAlertDialog`）的宿主 id。 */
+  private deleteDialogId: number = -1;
+  private deleteDialogBuilder: CustomBuilder | undefined = undefined;
   /**
-   * 待确认删除的规则 id。批量删除与长按菜单的单条删除共用同一个确认面板，
-   * 只在这里记下待删对象，确认后才真正回调删除。
+   * 导入 Loading / Error 对话框的宿主 id。
+   *
+   * 上游 `BatchImportDialog`（`ImportComponents.kt:111-165`）用两个 `AppAlertDialog` 承载
+   * `Loading` 与 `Error`，`Success` 才切半模态列表。本地列表走 `bindSheet`，这两支没有
+   * 半模态形态，改用 `openCustomDialog` 承载 `AppAlertDialog`。
    */
-  @State pendingDeleteIds: number[] = [];
+  private importDialogId: number = -1;
+  private importDialogBuilder: CustomBuilder | undefined = undefined;
 
-  /** 切换单条规则的选中状态。 */
-  private toggleSelectedRule(id: number): void {
-    this.selectedRuleIds = this.selectedRuleIds.includes(id)
-      ? this.selectedRuleIds.filter((selectedId: number) => selectedId !== id)
-      : [...this.selectedRuleIds, id];
+  aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    const model: ReplaceRuleViewModel = new ReplaceRuleViewModel();
+    this.model = model;
+    model.bindStateSink((state: ReplaceRuleUiState): void => {
+      this.uiState = state;
+      this.syncGroups(state);
+    });
+    model.bindEffectSink((effect: ReplaceRuleEffect): void => {
+      this.handleEffect(effect);
+    });
+    // 导入态走独立通道（上游 `importState` 也是独立 StateFlow，不在 `ListUiState` 里）。
+    model.bindImportSink((state: BaseImportUiState<ReplaceRule>): void => {
+      // 换了导入源就退出逐字段编辑态，免得下标指到另一批数据（上游 `remember(currentState.source)`）。
+      if (state.source !== this.lastImportSource) {
+        this.lastImportSource = state.source;
+        this.importEditingIndex = -1;
+      }
+      this.importState = state;
+      // 上游 `BatchImportDialog` 的三支：Loading / Error 走对话框，Success 走半模态列表。
+      this.syncImportDialog();
+    });
+    model.initialize(context);
   }
 
-  /** 全选当前筛选结果，而不是全部规则：筛选态下「全选」应符合用户看到的列表。 */
-  private selectAllVisible(): void {
-    this.selectedRuleIds = this.filteredReplaceRules().map((rule: ReplaceRule) => rule.id);
+  aboutToDisappear(): void {
+    this.closeDeleteDialog();
+    this.closeImportDialog();
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+  }
+
+  private dispatch(intent: ReplaceRuleIntent): void {
+    if (this.model !== undefined) {
+      this.model.onIntent(intent);
+    }
   }
 
   /**
-   * 反选：在当前筛选结果内取差集，与上游 invertSelection() 一致。
-   * 用筛选结果而不是全部规则，保证「反选」与用户眼前的列表范围一致。
+   * 上游 `val groups by viewModel.allGroups.collectAsState()` 与
+   * `LaunchedEffect(groups, state.selectedGroup){ if (selectedGroup !in groups) SetGroup("全部") }`
+   * （`ReplaceRuleScreen.kt:232-242`）。
+   *
+   * 本地没有 Flow，仓储的 `getGroups()` 读的是内存缓存，每次状态变更后现取一次即可。
    */
-  private invertSelection(): void {
-    this.selectedRuleIds = this.filteredReplaceRules()
-      .map((rule: ReplaceRule) => rule.id)
-      .filter((id: number) => !this.selectedRuleIds.includes(id));
+  private syncGroups(state: ReplaceRuleUiState): void {
+    const groups: string[] = this.model === undefined ? [] : this.model.allGroups();
+    this.groups = groups;
+    const selected: string | undefined = state.selectedGroup;
+    if (selected !== undefined && selected.length > 0 && !groups.includes(selected)) {
+      this.dispatch(replaceRuleIntentSetGroup(REPLACE_GROUP_ALL));
+    }
   }
 
-  /** 退出选择模式并清空选中，避免下次进入时残留上一次的选择。 */
-  private exitSelection(): void {
-    this.selectionMode = false;
-    this.selectedRuleIds = [];
+  /**
+   * 上游 `ReplaceRuleScreen.kt:114-136`：`ShowSnackbar` 带 `actionLabel`+`url` 时右侧多一个
+   * 动作（上传成功 = 「复制链接」，点了把 url 写进剪贴板）；`:138-144` 的 `ShowMessage`
+   * 走同一处提示。本地没有 snackbar，用带副按钮的对话框等价呈现。
+   */
+  private handleEffect(effect: ReplaceRuleEffect): void {
+    if (effect.kind !== 'ShowMessage') {
+      return;
+    }
+    if (effect.actionLabel.length > 0 && effect.url.length > 0) {
+      const actionLabel: string = effect.actionLabel;
+      const url: string = effect.url;
+      this.getUIContext().showAlertDialog({
+        title: effect.message,
+        message: url,
+        autoCancel: true,
+        primaryButton: {
+          value: '关闭',
+          action: (): void => {
+          }
+        },
+        secondaryButton: {
+          value: actionLabel,
+          action: (): void => {
+            void this.copyToClipboard(url);
+          }
+        }
+      });
+      return;
+    }
+    this.onUnavailableAction(effect.message);
   }
 
+  /** 上传成功后的「复制链接」：与标签规则页同一套写法（`DictionaryRulesPage.copyToClipboard`）。 */
+  private async copyToClipboard(text: string): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.onUnavailableAction('链接已复制');
+    } catch (error) {
+      AppLog.put(`复制链接失败：${(error as Error).message}`);
+      this.onUnavailableAction('复制失败');
+    }
+  }
+
+  // ---- 状态派生 ----
+
+  /** 上游 `ReplaceRuleUiState.isSearch get() = interaction.isSearchMode`。 */
+  private searchActive(): boolean {
+    return this.uiState.interaction.isSearchMode;
+  }
+
+  /** 上游 `inSelectionMode = state.selectedIds.isNotEmpty()`。 */
+  private selectionMode(): boolean {
+    return this.uiState.selectedIds.length > 0;
+  }
+
+  /**
+   * 上游 `DynamicTopAppBar.kt:72-78` 的标题三态：
+   * 加载中 → `list_loading_title`；选择态 → `list_selected_count`（选中数 / 当前列表总数）；否则页面标题。
+   * 上游 `selectionTitle` 在 `ReplaceRuleScreen` 未传，故走默认值。
+   */
+  private titleText(): string {
+    if (replaceRuleIsLoading(this.uiState)) {
+      return Strings.get('list_loading_title');
+    }
+    if (this.selectionMode()) {
+      return Strings.format('list_selected_count', [this.uiState.selectedIds.length, this.uiState.items.length]);
+    }
+    return Strings.get('replace_purify');
+  }
+
+  /** 上游 `canReorder = state.sortMode == "asc" || state.sortMode == "desc"`（`:143-145`）。 */
+  private canReorder(): boolean {
+    return this.uiState.sortMode === 'asc' || this.uiState.sortMode === 'desc';
+  }
+
+  /** 上游 `tabItems = listOf("全部") + groups`。 */
+  private tabTitles(): string[] {
+    return [REPLACE_GROUP_ALL].concat(this.groups);
+  }
+
+  /** 上游 `selectedTabIndex = state.selectedGroup?.let(tabItems::indexOf)?.takeIf{ it >= 0 } ?: 0`。 */
+  private selectedTabIndex(): number {
+    const selected: string | undefined = this.uiState.selectedGroup;
+    if (selected === undefined || selected.length === 0) {
+      return 0;
+    }
+    const index: number = this.tabTitles().indexOf(selected);
+    return index >= 0 ? index : 0;
+  }
+
+  private indexOfRow(id: string): number {
+    for (let i = 0; i < this.uiState.items.length; i++) {
+      if (`${this.uiState.items[i].id}` === id) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // ---- 顶栏「更多」菜单：上游 `dropDownMenuContent`（`ReplaceRuleScreen.kt:293-395`） ----
 
   @Builder
-  private ReplaceRuleMenu() {
+  private TopMenu() {
     UiMenuPanel({
-      items: this.replaceMenuItems(),
+      items: this.topMenuItems(),
       panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.replaceRuleMenuVisible = false; this.onReplaceMenuSelect(key); }
+      onSelect: (key: string) => { this.topMenuVisible = false; this.onTopMenuSelect(key); }
     })
   }
 
-  private replaceMenuItems(): UiMenuItem[] {
+  /**
+   * 上游 `dropDownMenuContent` 六项 + 一条 `PillDivider()`：
+   * `import_str` / `group_management` / 分隔线 / `sort_old_first`("asc") /
+   * `sort_new_first`("desc") / `sort_name_asc`("name_asc") / `sort_name_desc`("name_desc")。
+   *
+   * 后两项在名称排序下会额外弹一句 `drag_disabled_in_sort_mode`（此时 `canReorder` 为假）。
+   */
+  private topMenuItems(): UiMenuItem[] {
     return [
-      { key: 'import', title: '导入' },
-      { key: 'export', title: '导出' },
-      { key: 'groups', title: '分组管理' },
-      { key: 'selection', title: Strings.get('selection_mode') },
+      { key: 'import', title: Strings.get('import_str') },
+      { key: 'groups', title: Strings.get('group_management') },
+      { key: 'divider_1', title: '', divider: true },
       { key: 'sort_asc', title: Strings.get('sort_old_first') },
       { key: 'sort_desc', title: Strings.get('sort_new_first') },
       { key: 'sort_name_asc', title: Strings.get('sort_name_asc') },
@@ -2321,278 +2566,847 @@ export struct ReplaceRulesPage {
     ];
   }
 
-  private onReplaceMenuSelect(key: string): void {
+  private onTopMenuSelect(key: string): void {
     if (key === 'import') {
-      this.ruleActionSheet = 'import';
-    } else if (key === 'export') {
-      this.onExportRules(this.filteredReplaceRules());
+      // 上游 `showImportSheet = true`：先弹来源选择（文件 / 网络），不是直接开文件选择器。
+      this.sheetMode = 'import';
     } else if (key === 'groups') {
-      this.ruleActionSheet = 'groups';
-    } else if (key === 'selection') {
-      if (this.selectionMode) {
-        this.exitSelection();
-      } else {
-        this.selectionMode = true;
-        this.selectedRuleIds = [];
-      }
+      this.sheetMode = 'groups';
     } else if (key === 'sort_asc') {
-      this.onSortModeChange('asc');
+      this.dispatch(replaceRuleIntentSetSortMode('asc'));
     } else if (key === 'sort_desc') {
-      this.onSortModeChange('desc');
+      this.dispatch(replaceRuleIntentSetSortMode('desc'));
     } else if (key === 'sort_name_asc') {
-      this.onSortModeChange('name_asc');
+      this.dispatch(replaceRuleIntentSetSortMode('name_asc'));
+      this.onUnavailableAction(Strings.get('drag_disabled_in_sort_mode'));
     } else if (key === 'sort_name_desc') {
-      this.onSortModeChange('name_desc');
+      this.dispatch(replaceRuleIntentSetSortMode('name_desc'));
+      this.onUnavailableAction(Strings.get('drag_disabled_in_sort_mode'));
     }
   }
 
-  /** 规则条目长按菜单：置顶、置底、删除（与上游条目下拉的三项一致）。 */
+  // ---- 行内「更多」菜单：上游 `dropdownContent`（`ReplaceRuleScreen.kt:455-475`） ----
+
   @Builder
-  private RuleRowMenu(rule: ReplaceRule) {
+  private RowMenu(item: ReplaceRuleItemUi) {
     UiMenuPanel({
-      items: this.replaceRowItems(rule),
+      items: this.rowMenuItems(),
       panelWidth: PROFILE_MENU_WIDTH,
-      onSelect: (key: string) => { this.ruleRowMenuVisible = false; this.onReplaceRowSelect(rule, key); }
+      onSelect: (key: string) => { this.rowMenuKey = ''; this.onRowMenuSelect(item, key); }
     })
   }
 
-  private replaceRowItems(_rule: ReplaceRule): UiMenuItem[] {
+  /** 上游行内菜单只有置顶 / 置底 / 删除三项；编辑靠行尾 edit 图标，不在这里。 */
+  private rowMenuItems(): UiMenuItem[] {
     return [
-      { key: 'top', title: Strings.get('to_top') },
-      { key: 'bottom', title: Strings.get('to_bottom') },
-      { key: 'delete', title: '删除' }
+      { key: 'top', title: Strings.get('move_to_top') },
+      { key: 'bottom', title: Strings.get('move_to_bottom') },
+      { key: 'delete', title: Strings.get('delete') }
     ];
   }
 
-  private onReplaceRowSelect(rule: ReplaceRule, key: string): void {
+  private onRowMenuSelect(item: ReplaceRuleItemUi, key: string): void {
+    const rule: ReplaceRule = replaceRuleItemUiToEntity(item);
     if (key === 'top') {
-      this.onMoveRule(rule.id, true);
+      this.dispatch(replaceRuleIntentToTop(rule));
     } else if (key === 'bottom') {
-      this.onMoveRule(rule.id, false);
+      this.dispatch(replaceRuleIntentToBottom(rule));
     } else if (key === 'delete') {
-      this.requestDelete([rule.id]);
+      this.openDeleteRule(rule);
+    }
+  }
+
+  // ---- 选择态工具栏的「更多」：上游 `secondaryActions` 五项的菜单形态 ----
+
+  @Builder
+  private SelectionMoreMenu() {
+    UiMenuPanel({
+      items: this.selectionMoreItems(),
+      panelWidth: PROFILE_MENU_WIDTH,
+      onSelect: (key: string) => { this.selectionMoreVisible = false; this.onSelectionMoreSelect(key); }
+    })
+  }
+
+  /** 上游 `selectionSecondaryActions` 顺序固定：enable → disable_selection → to_top → to_bottom → export。 */
+  private selectionMoreItems(): UiMenuItem[] {
+    return [
+      { key: 'enable', title: Strings.get('enable') },
+      { key: 'disable', title: Strings.get('disable_selection') },
+      { key: 'top', title: Strings.get('to_top') },
+      { key: 'bottom', title: Strings.get('to_bottom') },
+      { key: 'export', title: Strings.get('export') }
+    ];
+  }
+
+  private onSelectionMoreSelect(key: string): void {
+    // 契约里选中集合是 string 主键（`ListUiState.selectedIds: string[]`），批量 intent 收 number[]，
+    // 这里转一次，与 `BaseRuleViewModel` 的统一 string 主键口径一致。
+    const ids: number[] = this.uiState.selectedIds.map((value: string) => Number.parseInt(value, 10));
+    if (key === 'enable') {
+      this.dispatch(replaceRuleIntentEnableSelection());
+    } else if (key === 'disable') {
+      this.dispatch(replaceRuleIntentDisableSelection());
+    } else if (key === 'top') {
+      this.dispatch(replaceRuleIntentTopSelectByIds(ids));
+    } else if (key === 'bottom') {
+      this.dispatch(replaceRuleIntentBottomSelectByIds(ids));
+    } else if (key === 'export') {
+      // 上游 `export` 动作只是 `showExportSheet = true`，具体走「系统文件夹选择器」还是
+      // 「上传 URL」在面板里再选。
+      this.sheetMode = 'export';
+    }
+  }
+
+  // ---- 删除确认：上游 `AppAlertDialog(title = delete, text = sure_del)` ----
+
+  private openDeleteRule(rule: ReplaceRule): void {
+    this.pendingDeleteRule = rule;
+    this.deleteDialogMode = 'rule';
+    this.syncDeleteDialog();
+  }
+
+  /** 上游 `RuleListScaffold.kt:100-115`：主操作只把开关打开，确认后才删。 */
+  private requestDeleteSelected(): void {
+    this.deleteDialogMode = 'selected';
+    this.syncDeleteDialog();
+  }
+
+  private syncDeleteDialog(): void {
+    if (this.deleteDialogMode.length === 0) {
+      this.closeDeleteDialog();
+      return;
+    }
+    if (this.deleteDialogId >= 0) {
+      return;
+    }
+    this.deleteDialogBuilder = (): void => {
+      this.DeleteConfirmDialog();
+    };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.deleteDialogBuilder,
+      autoCancel: false,
+      alignment: DialogAlignment.Center
+    }).then((dialogId: number) => {
+      this.deleteDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开删除确认对话框失败:', error);
+    });
+  }
+
+  private closeDeleteDialog(): void {
+    if (this.deleteDialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(this.deleteDialogId);
+      } catch (error) {
+        console.warn('关闭删除确认对话框失败:', error);
+      }
+    }
+    this.deleteDialogId = -1;
+    this.deleteDialogMode = '';
+    this.pendingDeleteRule = undefined;
+  }
+
+  private confirmDelete(): void {
+    const mode: string = this.deleteDialogMode;
+    const rule: ReplaceRule | undefined = this.pendingDeleteRule;
+    this.closeDeleteDialog();
+    if (mode === 'rule' && rule !== undefined) {
+      this.dispatch(replaceRuleIntentDeleteRule(rule));
+    } else if (mode === 'selected') {
+      this.dispatch(replaceRuleIntentDeleteSelection());
     }
   }
 
   @Builder
-  private RuleActionSheet() {
-    if (this.ruleActionSheet === 'groups') {
-      // 分组面板与编辑页共用同一份实现，避免同一功能出现两种行为。
-      ReplaceRuleGroupSheet({
-        groups: this.groups,
-        onRenameGroup: (oldName: string, newName: string) => this.onRenameGroup(oldName, newName),
-        onRemoveGroup: (name: string) => this.onRemoveGroup(name),
-        onClose: () => this.ruleActionSheet = '',
-        onUnavailableAction: (message: string) => this.onUnavailableAction(message)
-      })
-    } else if (this.ruleActionSheet === 'confirmDelete') {
-      // 删除确认：批量删除与长按菜单的单条删除共用，确认前不动数据。
-      Column() {
-        Text('删除规则').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
-          .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
-        Text(this.pendingDeleteIds.length > 1
-          ? `确定删除选中的 ${this.pendingDeleteIds.length} 条替换规则？删除后可通过导入恢复。`
-          : '确定删除这条替换规则？删除后可通过导入恢复。')
-          .fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
-          .width('100%').padding({ left: 18, right: 18, bottom: 20 })
-        Row() {
-          Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1).textAlign(TextAlign.Center)
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => this.cancelDelete())
-          Text('删除').fontSize(LABEL_LARGE).fontColor('#D99AA5').layoutWeight(1).textAlign(TextAlign.Center)
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => this.confirmDelete())
-        }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
-      }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
-    } else {
-      Column() {
-        Row() {
-          Text(this.ruleActionSheet === 'manual' ? '手动输入规则' : '导入替换规则')
-            .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-          Stack({ alignContent: Alignment.Center }) {
-            AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
-          }.width(40).height(40).onClick(() => this.ruleActionSheet = '')
-          // 上游取 RuleEditSheet.kt:151 close
-          .accessibilityText(Strings.get('close'))
-        }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 12 })
-        if (this.ruleActionSheet === 'manual') {
-          Column() {
-            Text('粘贴规则文本').fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ bottom: 8 })
-            TextArea({ placeholder: '粘贴 JSON 规则数组或单条规则对象', text: this.manualInput })
-              .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
-              .backgroundColor('#22232A').borderRadius(12)
-              .width('100%').height(220).padding(12)
-              .onChange((value: string) => this.manualInput = value)
-            Row() {
-              Text('清空').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-                .onClick(() => this.manualInput = '')
-              Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-                .onClick(() => { this.manualInput = ''; this.ruleActionSheet = 'import'; })
-              Text('导入').fontSize(LABEL_LARGE).fontColor(this.manualInput.trim().length > 0 ? this.themeColorAccent : '#5C5E68')
-                .onClick(() => this.submitManualImport())
-            }.width('100%').margin({ top: 12 })
-          }.width('100%').padding({ left: 16, right: 16, bottom: 20 })
-        } else {
-          Column() {
-            Row() {
-              AppGlyph({ name: 'folder', glyphSize: 20, tint: this.themeColorAccent }).margin({ right: 12 })
-              Column() {
-                Text('选择本地文件').fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
-                Text('支持 JSON、TXT 规则文件').fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-              }.alignItems(HorizontalAlign.Start)
-            }.width('100%').padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .backgroundColor('#22232A').borderRadius(12)
-              .onClick(() => this.onImportRules('', 'file'))
-            Row() {
-              AppGlyph({ name: 'edit', glyphSize: 20, tint: this.themeColorAccent }).margin({ right: 12 })
-              Column() {
-                Text('手动输入').fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
-                Text('粘贴规则文本或链接').fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 3 })
-              }.alignItems(HorizontalAlign.Start)
-            }.width('100%').padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .backgroundColor('#22232A').borderRadius(12).margin({ top: 8, bottom: 18 })
-              .onClick(() => { this.ruleActionSheet = 'manual'; })
-          }.width('100%').padding({ left: 16, right: 16 })
-        }
-      }.width('100%').height('100%').backgroundColor('#17181E')
-    }
-  }
-
-  /** 提交手动输入的规则文本。 */
-  private submitManualImport(): void {
-    const text = this.manualInput.trim();
-    if (text.length === 0) {
-      this.onUnavailableAction('规则文本为空');
-      return;
-    }
-    this.onImportRules(text, 'manual');
-    this.manualInput = '';
-    this.ruleActionSheet = '';
-  }
-
-  /** 批量启用/停用：未选中时提示而不是静默无反应。 */
-  private submitBatchEnabled(enabled: boolean): void {
-    if (this.selectedRuleIds.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
-    }
-    this.onSetEnabledBatch(this.selectedRuleIds, enabled);
-  }
-
-  /** 批量置顶/置底：与单条一致，退出选择模式，让用户看到移动结果。 */
-  private submitBatchMove(toTop: boolean): void {
-    if (this.selectedRuleIds.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
-    }
-    this.onMoveBatch(this.selectedRuleIds, toTop);
-    this.exitSelection();
-  }
-
-  /** 批量删除：先弹确认面板，确认后才真正删除。 */
-  private submitBatchRemove(): void {
-    if (this.selectedRuleIds.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
-    }
-    this.requestDelete(this.selectedRuleIds);
+  private DeleteConfirmDialog() {
+    AppAlertDialog({
+      title: Strings.get('delete'),
+      text: Strings.get('sure_del'),
+      confirmText: Strings.get('ok'),
+      dismissText: Strings.get('cancel'),
+      onConfirm: (): void => { this.confirmDelete(); },
+      onDismiss: (): void => { this.closeDeleteDialog(); }
+    })
   }
 
   /**
-   * 请求删除：只记录待删对象并打开确认面板，不直接删。
-   * 批量删除与长按菜单的单条删除都走这里，保证两条路径行为一致。
-   */
-  private requestDelete(ids: number[]): void {
-    if (ids.length === 0) {
-      return;
-    }
-    this.pendingDeleteIds = ids;
-    this.ruleActionSheet = 'confirmDelete';
-  }
-
-  /** 确认面板里点「删除」：单条走单条回调，多条走批量回调，然后关闭面板。 */
-  private confirmDelete(): void {
-    const ids = this.pendingDeleteIds;
-    this.pendingDeleteIds = [];
-    this.ruleActionSheet = '';
-    if (ids.length === 1) {
-      this.onRemoveRule(ids[0]);
-      // 单条删除后若仍在选择模式，把该条从选中集合里摘掉，避免底部条计数虚高。
-      this.selectedRuleIds = this.selectedRuleIds.filter((id: number) => id !== ids[0]);
-      return;
-    }
-    this.onRemoveBatch(ids);
-    this.exitSelection();
-  }
-
-  /** 取消删除：只清空待删对象，不动选择模式。 */
-  private cancelDelete(): void {
-    this.pendingDeleteIds = [];
-    this.ruleActionSheet = '';
-  }
-
-  /** 选择模式下导出：导出的应是选中的规则，而不是当前筛选结果的全部。 */
-  private submitBatchExport(): void {
-    if (this.selectedRuleIds.length === 0) {
-      this.onUnavailableAction('请先选择规则');
-      return;
-    }
-    const selected = this.rules.filter((rule: ReplaceRule) => this.selectedRuleIds.includes(rule.id));
-    if (selected.length === 0) {
-      this.onUnavailableAction('所选规则已不存在');
-      return;
-    }
-    this.onExportRules(selected);
-  }
-
-  /**
-   * 是否允许拖拽排序。
-   * 与上游 ReplaceRuleScreen.kt:143 的 canReorder 一致：只有按顺序排序（旧的在前 / 新的在前）
-   * 时拖拽才有意义；名称排序下顺序由名称决定，拖拽改了也不会体现在界面上。
-   */
-  private canReorder(): boolean {
-    return this.sortMode === 'asc' || this.sortMode === 'desc';
-  }
-
-  /**
-   * 处理拖拽换位。
+   * 上游 `BatchImportDialog`（`ImportComponents.kt:111-165`）的 Loading / Error 两支。
    *
-   * onMove 给的是「当前筛选列表」里的下标，而存储数组可能被搜索或分组筛选过，
-   * 所以这里先换算成规则 id 再回调，由仓储按 id 定位真实位置，避免筛选态下改错规则。
+   * `Success` 由 `bindSheet(importState.kind === IMPORT_STATE_SUCCESS)` 承载列表态；
+   * 前两支没有对应的半模态形态，用 `openCustomDialog` 承载 `AppAlertDialog`。
    */
-  private handleReorder(from: number, to: number): void {
-    if (!this.canReorder()) {
-      this.onUnavailableAction('名称排序下不能拖拽排序，请先切换到按顺序排序');
+  private syncImportDialog(): void {
+    const kind: string = this.importState.kind;
+    const needDialog: boolean = kind === IMPORT_STATE_LOADING || kind === IMPORT_STATE_ERROR;
+    if (!needDialog) {
+      this.closeImportDialog();
       return;
     }
-    const visible = this.filteredReplaceRules();
-    if (from < 0 || to < 0 || from >= visible.length || to >= visible.length || from === to) {
+    if (this.importDialogId >= 0) {
+      // 已经在显示：内容跟着 importState 走，不用重开。
       return;
     }
-    this.onReorderRule(visible[from].id, visible[to].id);
+    this.importDialogBuilder = (): void => { this.ImportStateDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.importDialogBuilder,
+      autoCancel: false,
+      alignment: DialogAlignment.Center
+    }).then((dialogId: number) => {
+      this.importDialogId = dialogId;
+    }).catch((error: Error) => {
+      console.warn('打开导入状态对话框失败:', error);
+    });
   }
 
-  private filteredReplaceRules(): ReplaceRule[] {
-    const query = this.searchQuery.trim().toLowerCase();
-    const filtered = this.rules.filter((rule: ReplaceRule) => {
-      // 一条规则可以属于多个分组（group 存的是逗号分隔的多值串），
-      // 所以这里判断「包含」而不是整串相等。
-      const matchesGroup = this.selectedGroup.length === 0 ||
-        appContainer().replaceRule.groupContains(rule.group, this.selectedGroup);
-      const matchesQuery = query.length === 0 || rule.name.toLowerCase().includes(query) ||
-        rule.pattern.toLowerCase().includes(query) || rule.replacement.toLowerCase().includes(query);
-      return matchesGroup && matchesQuery;
-    });
-    filtered.sort((left: ReplaceRule, right: ReplaceRule) => {
-      if (this.sortMode === 'name_asc') {
-        return left.name.localeCompare(right.name);
+  private closeImportDialog(): void {
+    if (this.importDialogId >= 0) {
+      // 对话框已被系统回收时会抛 100001，吞掉即可。
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(this.importDialogId);
+      } catch (error) {
+        console.warn('关闭导入状态对话框失败:', error);
       }
-      if (this.sortMode === 'name_desc') {
-        return right.name.localeCompare(left.name);
+      this.importDialogId = -1;
+    }
+  }
+
+  @Builder
+  private ImportStateDialog() {
+    AppAlertDialog({
+      title: this.importState.kind === IMPORT_STATE_ERROR ? '错误' : '加载中…',
+      text: this.importState.kind === IMPORT_STATE_ERROR ? this.importState.msg : '',
+      confirmText: '确认',
+      showDismiss: false,
+      onConfirm: (): void => {
+        this.closeImportDialog();
+        this.dispatch(replaceRuleIntentCancelImport());
       }
-      return this.sortMode === 'desc' ? right.order - left.order : left.order - right.order;
-    });
-    return filtered;
+    })
+  }
+
+  // ---- 导入导出：页面只负责选文件，内容解析与落盘在容器 ----
+
+  /** 上游 `FilePickerSheet(onSelectSysFile)`：选一个 json/txt 交给 `ImportSource`。 */
+  private async pickImportFile(): Promise<void> {
+    try {
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      // 后缀过滤与 8 MB 上限由仓储统一管（`ReplaceRuleRepository.pickImportFile`）。
+      const text: string = await appContainer().replaceRule.pickImportFile(context);
+      if (text.length === 0) {
+        return;
+      }
+      await this.importFromText(text);
+    } catch (error) {
+      this.onUnavailableAction(`读取规则文件失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** 上游 `exportDoc = rememberLauncherForActivityResult(CreateDocument("application/json"))`，默认名 `exportReplaceRule.json`。 */
+  private async pickExportFile(): Promise<void> {
+    try {
+      const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      options.newFileNames = ['exportReplaceRule.json'];
+      options.fileSuffixChoices = ['JSON 规则|.json'];
+      const context = this.getUIContext().getHostContext();
+      if (context === undefined) {
+        return;
+      }
+      const uris: string[] = await new picker.DocumentViewPicker(context).save(options);
+      if (uris.length === 0) {
+        return;
+      }
+      this.dispatch(replaceRuleIntentExportSelection(uris[0]));
+    } catch (error) {
+      this.onUnavailableAction('选择保存位置失败');
+    }
+  }
+
+  /**
+   * 网络导入 / 文件导入共用的入口：把地址或直接粘贴的 JSON 解析成文本再交给容器。
+   *
+   * 上游这段在 `BaseRuleViewModel.resolveSource` 里，本地容器只接收已解析文本，
+   * 所以页面先解析——与标签规则页 `importFromText` 同一套。
+   */
+  private async importFromText(raw: string): Promise<void> {
+    try {
+      const resolved: string = await ImportTextSource.resolveText(raw);
+      this.dispatch(replaceRuleIntentImportSource(resolved));
+    } catch (error) {
+      this.onUnavailableAction(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  // ---- 来源选择半模态：对齐上游 `FilePickerSheet` / `OptionSheet` ----
+
+  /**
+   * 上游 `ReplaceRuleScreen.kt:166-189` 的导入 `FilePickerSheet(title = import_replace_rule)`：
+   * `onSelectSysFile`（系统文件选择器）+ `onManualInput`（输入 URL）两项。
+   */
+  @Builder
+  private importSourceSheet() {
+    Column() {
+      Row() {
+        Text(Strings.get('import_replace_rule')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary)
+      }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
+      Row({ space: 12 }) {
+        this.sourceOption('uploadFile', Strings.get('sys_file_picker'), (): void => {
+          this.sheetMode = '';
+          void this.pickImportFile();
+        })
+        this.sourceOption('profileNoteAdd', Strings.get('manual_input'), (): void => {
+          this.sheetMode = 'urlInput';
+          this.draftImportUrl = '';
+        })
+      }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Top)
+      Column().height(24)
+    }.width('100%')
+  }
+
+  /**
+   * 上游 `ReplaceRuleScreen.kt:191-203` 的导出 `FilePickerSheet`：
+   * `onSelectSysDir`（系统文件夹选择器）+ `onUpload`（上传 URL）两项。
+   */
+  @Builder
+  private exportSheet() {
+    Column() {
+      Row() {
+        Text(Strings.get('export')).fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary)
+      }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
+      Row({ space: 12 }) {
+        this.sourceOption('folderOpen', Strings.get('sys_folder_picker'), (): void => {
+          this.sheetMode = '';
+          void this.pickExportFile();
+        })
+        this.sourceOption('cloudUpload', Strings.get('upload_url'), (): void => {
+          this.sheetMode = '';
+          this.dispatch(replaceRuleIntentUploadSelection());
+        })
+      }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Top)
+      Column().height(24)
+    }.width('100%')
+  }
+
+  /** 上游 `OptionCard`（`OptionSheet.kt:54-87`）：图标 32 + 文案，100 高、圆角 12。 */
+  @Builder
+  private sourceOption(icon: AppGlyphName, label: string, action: () => void) {
+    Column({ space: 8 }) {
+      AppGlyph({ name: icon, glyphSize: 32, tint: this.themeColorAccent })
+      Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .maxLines(1).textAlign(TextAlign.Center)
+    }.layoutWeight(1).height(100).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.themeColorSurfacePrimary).borderRadius(12)
+      .onClick(action)
+  }
+
+  /** 上游 `SourceInputDialog(title = import_on_line)`：一个输入框 + 取消/确认。 */
+  @Builder
+  private urlInputSheet() {
+    Column() {
+      Text(Strings.get('import_on_line')).fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium)
+        .fontColor(this.themeColorTextPrimary)
+        .width('100%').padding({ left: 18, right: 18, top: 16, bottom: 10 })
+      TextArea({ placeholder: Strings.get('input_url_or_json_hint'), text: this.draftImportUrl })
+        .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
+        .placeholderColor(this.themeColorTextTertiary)
+        .backgroundColor('#24252C').borderRadius(12).height(120).padding(12)
+        .width('calc(100% - 36vp)').margin({ left: 18, right: 18 })
+        .onChange((value: string) => { this.draftImportUrl = value; })
+      Row() {
+        Text(Strings.get('cancel')).fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
+          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
+          .onClick(() => { this.sheetMode = ''; })
+        Text(Strings.get('ok')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
+          .onClick(() => {
+            const text: string = this.draftImportUrl.trim();
+            if (text.length === 0) {
+              return;
+            }
+            this.sheetMode = '';
+            void this.importFromText(text);
+          })
+      }.width('100%').padding({ left: 8, right: 8, top: 12, bottom: 12 })
+    }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor('#17181E')
+  }
+
+  /**
+   * 分组管理面板：上游 `GroupManageBottomSheet`（`ReplaceRuleScreen.kt:269-276`）。
+   * 面板内部自己从仓储重读分组，所以两个回调都要等落盘完成再返回（`awaitIdle`）。
+   */
+  @Builder
+  private groupSheet() {
+    ReplaceRuleGroupSheet({
+      groups: this.groups,
+      onRenameGroup: (oldName: string, newName: string): Promise<void> => {
+        this.dispatch(replaceRuleIntentUpGroup(oldName, newName));
+        return this.model === undefined ? Promise.resolve() : this.model.awaitIdle();
+      },
+      onRemoveGroup: (name: string): Promise<void> => {
+        this.dispatch(replaceRuleIntentDeleteGroup(name));
+        return this.model === undefined ? Promise.resolve() : this.model.awaitIdle();
+      },
+      onClose: (): void => { this.sheetMode = ''; },
+      onUnavailableAction: (message: string): void => { this.onUnavailableAction(message); }
+    })
+  }
+
+  /** 四个来源面板共用同一个 bindSheet，按 `sheetMode` 分发（ArkUI 一个节点只能绑一个半模态）。 */
+  @Builder
+  private sheetContent() {
+    if (this.sheetMode === 'import') {
+      this.importSourceSheet()
+    } else if (this.sheetMode === 'export') {
+      this.exportSheet()
+    } else if (this.sheetMode === 'urlInput') {
+      this.urlInputSheet()
+    } else if (this.sheetMode === 'groups') {
+      this.groupSheet()
+    }
+  }
+
+  // ---- 导入预览面板：上游 `BatchImportDialog`（`ImportComponents.kt:111-260`） ----
+
+  private importSelectedCount(): number {
+    let count: number = 0;
+    for (let i = 0; i < this.importState.items.length; i++) {
+      if (this.importState.items[i].isSelected) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private importAllSelected(): boolean {
+    return this.importState.items.length > 0 && this.importSelectedCount() === this.importState.items.length;
+  }
+
+  /** 上游 `sheetTitle` 三态：编辑态取条目名 / 有选中取「已选 n / m」/ 否则总标题。 */
+  private importSheetTitle(): string {
+    if (this.importEditingIndex >= 0 && this.importEditingIndex < this.importState.items.length) {
+      return this.importState.items[this.importEditingIndex].data.name;
+    }
+    const selected: number = this.importSelectedCount();
+    if (selected > 0) {
+      return Strings.format('select_count', [selected, this.importState.items.length]);
+    }
+    return Strings.get('import_replace_rule');
+  }
+
+  /** 上游 `ImportStatus` 四态文案（`ImportComponents.kt:361-367`）。 */
+  private importStatusLabel(status: ImportStatus): string {
+    if (status === ImportStatus.New) {
+      return Strings.get('import_status_new');
+    }
+    if (status === ImportStatus.Update) {
+      return '更新';
+    }
+    if (status === ImportStatus.Existing) {
+      return Strings.get('import_status_existing');
+    }
+    return '错误';
+  }
+
+  /** 上游四态四色：新增 primary / 更新 secondary / 错误 error / 其余 outline（`:368-373`）。 */
+  private importStatusColor(status: ImportStatus): string {
+    if (status === ImportStatus.New) {
+      return this.themeColorPrimary;
+    }
+    if (status === ImportStatus.Update) {
+      return this.themeColorSecondary;
+    }
+    if (status === ImportStatus.Error) {
+      return this.themeColorError;
+    }
+    return this.themeColorOutline;
+  }
+
+  private openImportEditor(index: number): void {
+    if (index < 0 || index >= this.importState.items.length) {
+      return;
+    }
+    const rule: ReplaceRule = this.importState.items[index].data;
+    this.importEditingIndex = index;
+    this.draftName = rule.name;
+    this.draftGroup = rule.group;
+    this.draftPattern = rule.pattern;
+    this.draftReplacement = rule.replacement;
+    this.draftScope = rule.scope;
+    this.draftExcludeScope = rule.excludeScope;
+    this.draftScopeTitle = rule.scopeTitle;
+    this.draftScopeContent = rule.scopeContent;
+    this.draftIsEnabled = rule.isEnabled;
+    this.draftIsRegex = rule.isRegex;
+    this.draftTimeout = `${rule.timeoutMillisecond}`;
+  }
+
+  private submitImportEdit(): void {
+    if (this.importEditingIndex < 0 || this.importEditingIndex >= this.importState.items.length) {
+      return;
+    }
+    const original: ReplaceRule = this.importState.items[this.importEditingIndex].data;
+    const parsedTimeout: number = Number.parseInt(this.draftTimeout, 10);
+    const updated: ReplaceRule = {
+      id: original.id,
+      name: this.draftName,
+      group: this.draftGroup,
+      pattern: this.draftPattern,
+      replacement: this.draftReplacement,
+      scope: this.draftScope,
+      scopeTitle: this.draftScopeTitle,
+      scopeContent: this.draftScopeContent,
+      excludeScope: this.draftExcludeScope,
+      isEnabled: this.draftIsEnabled,
+      isRegex: this.draftIsRegex,
+      timeoutMillisecond: Number.isNaN(parsedTimeout) ? original.timeoutMillisecond : parsedTimeout,
+      order: original.order
+    };
+    this.dispatch(replaceRuleIntentUpdateImportItem(this.importEditingIndex, updated));
+  }
+
+  @Builder
+  private ImportFieldInput(label: string, value: string, onChange: (value: string) => void) {
+    Row() {
+      Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+        .width(96).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      TextInput({ text: value })
+        .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
+        .backgroundColor('#24252C').borderRadius(8).height(48).padding({ left: 14, right: 14 })
+        .layoutWeight(1).onChange(onChange)
+    }.width('100%').padding({ left: 14, right: 14, top: 6, bottom: 6 })
+  }
+
+  @Builder
+  private ImportFieldSwitch(label: string, checked: boolean, onChange: (value: boolean) => void) {
+    Row() {
+      Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).layoutWeight(1)
+      UiSwitchControl({ checked: checked, interactive: false, scaleValue: 0.8 })
+        .onClick(() => onChange(!checked))
+    }.width('100%').padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .backgroundColor('#24252C').borderRadius(8).margin({ top: 6 })
+  }
+
+  @Builder
+  private ImportEditForm() {
+    Column() {
+      this.ImportFieldInput('名称', this.draftName, (value: string) => { this.draftName = value; })
+      this.ImportFieldInput('分组', this.draftGroup, (value: string) => { this.draftGroup = value; })
+      this.ImportFieldInput('正则', this.draftPattern, (value: string) => { this.draftPattern = value; })
+      this.ImportFieldInput('替换为', this.draftReplacement, (value: string) => { this.draftReplacement = value; })
+      this.ImportFieldInput('生效范围', this.draftScope, (value: string) => { this.draftScope = value; })
+      this.ImportFieldInput('排除范围', this.draftExcludeScope, (value: string) => { this.draftExcludeScope = value; })
+      this.ImportFieldInput('超时(ms)', this.draftTimeout, (value: string) => { this.draftTimeout = value; })
+      this.ImportFieldSwitch('作用于标题', this.draftScopeTitle, (value: boolean) => { this.draftScopeTitle = value; })
+      this.ImportFieldSwitch('作用于正文', this.draftScopeContent, (value: boolean) => { this.draftScopeContent = value; })
+      this.ImportFieldSwitch('启用', this.draftIsEnabled, (value: boolean) => { this.draftIsEnabled = value; })
+      this.ImportFieldSwitch('正则表达式', this.draftIsRegex, (value: boolean) => { this.draftIsRegex = value; })
+      Row() {
+        Text(Strings.get('cancel')).fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
+          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
+          .onClick(() => { this.importEditingIndex = -1; })
+        Text(Strings.get('ok')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+          .layoutWeight(1).textAlign(TextAlign.Center).padding({ top: 14, bottom: 14 })
+          .onClick(() => { this.submitImportEdit(); })
+      }.width('100%').margin({ top: 8 })
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  private ImportItemRow(wrapper: ImportItemWrapper<ReplaceRule>, index: number) {
+    Row() {
+      // 上游 `AppCheckbox`：勾选 glyph 20。
+      AppGlyph({
+        name: wrapper.isSelected ? 'profileCheck' : 'profileClose',
+        glyphSize: 20,
+        tint: wrapper.isSelected ? this.themeColorAccent : this.themeColorTextTertiary
+      }).margin({ right: 12 })
+      Column() {
+        // 上游 `itemTitle = { rule -> rule.name }`。
+        Text(wrapper.data.name).fontSize(BODY_MEDIUM)
+          .fontColor(this.themeColorTextPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%').textAlign(TextAlign.Start)
+        // 上游 `itemSubtitle = { rule -> rule.group?.takeIf { it.isNotBlank() } }`。
+        if (wrapper.data.group.length > 0) {
+          Text(wrapper.data.group).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%').textAlign(TextAlign.Start).margin({ top: 2 })
+        }
+      }.layoutWeight(1).constraintSize({ minWidth: 0 }).alignItems(HorizontalAlign.Start)
+      Text(this.importStatusLabel(wrapper.status)).fontSize(LABEL_MEDIUM)
+        .fontColor(this.importStatusColor(wrapper.status)).margin({ left: 8 })
+      // 上游每行右侧的「详情」键：进入逐字段编辑。
+      Stack({ alignContent: Alignment.Center }) {
+        AppGlyph({ name: 'info', glyphSize: 18, tint: this.themeColorTextTertiary })
+      }.width(32).height(32).margin({ left: 4 })
+        .accessibilityText(Strings.get('details'))
+        .onClick(() => { this.openImportEditor(index); })
+    }.width('100%').padding(14)
+      .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
+      .onClick(() => { this.dispatch(replaceRuleIntentToggleImportSelection(index)); })
+  }
+
+  @Builder
+  private BatchImportSheet() {
+    Column() {
+      Row() {
+        if (this.importEditingIndex >= 0) {
+          Stack({ alignContent: Alignment.Center }) {
+            Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
+          }.width(40).height(40).margin({ right: 4 })
+            .accessibilityText(Strings.get('back'))
+            .onClick(() => { this.importEditingIndex = -1; })
+        }
+        Text(this.importSheetTitle()).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.importEditingIndex < 0 && this.importSelectedCount() > 0) {
+          // 上游非编辑态、有选中时右侧是确认键（`onConfirm = SaveImportedRules`）。
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({ name: 'profileCheck', glyphSize: 20, tint: this.themeColorAccent })
+          }.width(40).height(40)
+            .accessibilityText(Strings.get('ok'))
+            .onClick(() => { this.dispatch(replaceRuleIntentSaveImportedRules()); })
+        }
+      }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 10 })
+
+      if (this.importEditingIndex >= 0) {
+        Scroll() {
+          this.ImportEditForm()
+        }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      } else {
+        // 上游非编辑态顶部的「全选 / 取消」一行。
+        Row() {
+          Text(this.importAllSelected() ? '全不选' : Strings.get('select_all'))
+            .fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).layoutWeight(1)
+            .onClick(() => { this.dispatch(replaceRuleIntentToggleImportAll(!this.importAllSelected())); })
+          Text(Strings.get('cancel')).fontSize(TITLE_SMALL).fontColor(this.themeColorTextTertiary)
+            .onClick(() => { this.dispatch(replaceRuleIntentCancelImport()); })
+        }.width('100%').padding({ left: 18, right: 18, top: 4, bottom: 8 })
+
+        List({ space: 8 }) {
+          ForEach(this.importState.items, (wrapper: ImportItemWrapper<ReplaceRule>, index: number) => {
+            ListItem() {
+              this.ImportItemRow(wrapper, index)
+            }
+          }, (wrapper: ImportItemWrapper<ReplaceRule>, index: number) =>
+            `replace_import_${index}_${wrapper.isSelected ? 1 : 0}_${wrapper.status}_${this.importState.version}`)
+        }
+        .width('100%').layoutWeight(1).padding({ left: 16, right: 16, bottom: 16 })
+        .scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+      }
+    }.width('100%').height('100%')
+  }
+
+  // ---- 列表行：对齐上游 `ReorderableSelectionItem` ----
+
+  /**
+   * 上游 `itemDescription = listOfNotNull(name, pattern.takeIf{isNotBlank}, enabledState, reorderHint)
+   * .joinToString()`（`ReplaceRuleScreen.kt:413-475`）。
+   */
+  private itemDescription(item: ReplaceRuleItemUi): string {
+    const parts: string[] = [item.name];
+    if (item.pattern.length > 0) {
+      parts.push(item.pattern);
+    }
+    parts.push(item.isEnabled ? Strings.get('enabled') : Strings.get('disabled'));
+    if (this.canReorder() && !this.selectionMode()) {
+      parts.push(Strings.get('a11y_long_press_reorder'));
+    }
+    return parts.join(', ');
+  }
+
+  /**
+   * 行尾右侧三项，顺序与上游 `SelectionItemCardContent` 一致（`SelectionItemCard.kt:236-286`）：
+   * `onEnabledChange` 的开关 → `onClickEdit` 的编辑键 → `dropdownContent` 的更多键。
+   */
+  @Builder
+  private RowActions(item: ReplaceRuleItemUi) {
+    UiSwitchControl({
+      checked: item.isEnabled,
+      scaleValue: 0.8,
+      onChange: (enabled: boolean) => {
+        this.dispatch(replaceRuleIntentSetRuleEnabled(item.id, enabled));
+      }
+    })
+    SmallPlainIconButton({
+      icon: 'edit',
+      iconSize: 20,
+      label: Strings.format('a11y_edit_named', [item.name]),
+      onSelect: () => { this.onEditRule(item.id); }
+    })
+    Stack({ alignContent: Alignment.Center }) {
+      AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
+    }.width(32).height(32)
+      .accessibilityText(Strings.format('a11y_more_actions_for', [item.name]))
+      .onClick(() => { this.rowMenuKey = this.rowMenuKey === `${item.id}` ? '' : `${item.id}`; })
+      .bindPopup(this.rowMenuKey === `${item.id}`, {
+        builder: (): void => { this.RowMenu(item); },
+        placement: Placement.BottomRight,
+        popupColor: '#00000000',
+        enableArrow: false,
+        autoCancel: true,
+        width: PROFILE_MENU_WIDTH,
+        onStateChange: (event: PopupStateChangeParam) => {
+          if (!event.isVisible && this.rowMenuKey === `${item.id}`) {
+            this.rowMenuKey = '';
+          }
+        }
+      })
+  }
+
+  @Builder
+  private ruleRow(item: ReplaceRuleItemUi) {
+    SelectionItemCard({
+      title: item.name,
+      isSelected: this.uiState.selectedIds.includes(`${item.id}`),
+      inSelectionMode: this.selectionMode(),
+      contentDescription: this.itemDescription(item),
+      hasTrailingAction: true,
+      // 上游 `onToggleSelection = ToggleSelection(ui.id)`：整行点击只切换选中，编辑靠行尾 edit 键。
+      onToggleSelection: (): void => { this.dispatch(replaceRuleIntentToggleSelection(item.id)); },
+      trailingAction: (): void => { this.RowActions(item); }
+    })
+  }
+
+  @Builder
+  private dragFollowPreview(item: ReplaceRuleItemUi) {
+    Text(item.name).fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary)
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
+  }
+
+  private beginRowDrag(key: string): void {
+    this.dragRowKey = key;
+  }
+
+  private endRowDrag(): void {
+    this.dragRowKey = '';
+  }
+
+  /**
+   * 拖拽落点：把源行搬到 insertIndex 处，再一次性落库。
+   * 对齐上游 `LaunchedEffect(isAnyItemDragging){ if (!it) SaveSortOrder }`（`:232-236`）。
+   */
+  private commitRowDrop(insertIndex: number): void {
+    const from: number = this.indexOfRow(this.dragRowKey);
+    this.endRowDrag();
+    if (from < 0) {
+      return;
+    }
+    let to: number = insertIndex;
+    if (to > from) {
+      to -= 1;
+    }
+    if (to < 0) {
+      to = 0;
+    }
+    if (to >= this.uiState.items.length) {
+      to = this.uiState.items.length - 1;
+    }
+    if (to === from) {
+      return;
+    }
+    this.dispatch(replaceRuleIntentMoveItem(from, to));
+    this.dispatch(replaceRuleIntentSaveSortOrder());
+  }
+
+  @Builder
+  private ruleList() {
+    List({ space: 8, scroller: this.listScroller }) {
+      ForEach(this.uiState.items, (item: ReplaceRuleItemUi) => {
+        ListItem() {
+          this.ruleRow(item)
+        }
+      }, (item: ReplaceRuleItemUi) =>
+        `${item.id}_${item.isEnabled ? 1 : 0}_${this.uiState.selectedIds.includes(`${item.id}`) ? 1 : 0}`)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16, top: 8, bottom: 120 })
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+    .editMode(true)
+    .onItemDragStart((_event: ItemDragInfo, itemIndex: number) => {
+      if (itemIndex < 0 || itemIndex >= this.uiState.items.length) {
+        return undefined;
+      }
+      // 上游 `canReorder && !inSelectionMode` 才挂拖拽手柄；搜索态下顺序不代表真实顺序，也不拖。
+      if (this.searchActive() || this.selectionMode() || !this.canReorder()) {
+        return undefined;
+      }
+      this.beginRowDrag(`${this.uiState.items[itemIndex].id}`);
+      return this.dragFollowPreview(this.uiState.items[itemIndex]);
+    })
+    .onItemDrop((_event: ItemDragInfo, _itemIndex: number, insertIndex: number, isSuccess: boolean) => {
+      if (isSuccess) {
+        this.commitDropSafe(insertIndex);
+      } else {
+        this.endRowDrag();
+      }
+    })
+  }
+
+  /** `onItemDrop` 的回调里不能直接调带返回值的普通方法，包一层。 */
+  private commitDropSafe(insertIndex: number): void {
+    this.commitRowDrop(insertIndex);
+  }
+
+  /**
+   * 选择态浮动工具栏，对齐上游 `SelectionBottomBar.kt` 的 M3 分支（`:150-260`）：
+   * `HorizontalFloatingToolbar(expanded = true)` —— 左端全选 + 反选，右端「更多」弹次操作菜单，
+   * 中间是宽 64dp 的填充按钮（主操作 = 删除，`secondaryContainer` 底）。
+   *
+   * 上游它是 `align(BottomCenter) + padding(bottom = 16.dp + ScreenOffset) + zIndex(1f)`
+   * 叠在列表上方，不是把列表挤上去（`ListScaffold.kt:133-150`），所以这里用 Stack 覆盖。
+   */
+  @Builder
+  private SelectionToolbar() {
+    Row() {
+      SmallPlainIconButton({
+        icon: 'selectAll',
+        iconSize: 20,
+        label: Strings.get('select_all'),
+        onSelect: () => { this.dispatch(replaceRuleIntentSelectAll()); }
+      })
+      SmallPlainIconButton({
+        icon: 'profileRefresh',
+        iconSize: 20,
+        label: Strings.get('invert_selection'),
+        onSelect: () => { this.dispatch(replaceRuleIntentInvertSelection()); }
+      })
+      Blank().layoutWeight(1)
+      Stack({ alignContent: Alignment.Center }) {
+        AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorOnSurfaceVariant })
+      }.width(40).height(40)
+        .accessibilityText(Strings.get('more_menu'))
+        .onClick(() => { this.selectionMoreVisible = !this.selectionMoreVisible; })
+        .bindPopup(this.selectionMoreVisible, {
+          builder: (): void => { this.SelectionMoreMenu(); },
+          placement: Placement.Bottom,
+          popupColor: '#00000000',
+          enableArrow: false,
+          autoCancel: true,
+          width: PROFILE_MENU_WIDTH,
+          onStateChange: (event: PopupStateChangeParam) => {
+            this.selectionMoreVisible = event.isVisible;
+          }
+        })
+      Text(Strings.get('delete'))
+        .fontSize(LABEL_LARGE).fontColor(this.themeColorOnSecondaryContainer)
+        .width(64).height(48).textAlign(TextAlign.Center)
+        .borderRadius(16).backgroundColor(this.themeColorSecondaryContainer)
+        .accessibilityText(Strings.get('delete'))
+        .onClick(() => { this.requestDeleteSelected(); })
+    }
+    .width('calc(100% - 32vp)').padding({ left: 8, right: 8, top: 8, bottom: 8 })
+    .backgroundColor(this.themeColorSurfaceElevated)
+    .borderRadius(16)
+    .shadow({ radius: 6, color: '#33000000', offsetY: 3 })
+    .margin({ bottom: 16 + this.appBottomInset })
   }
 
   build() {
@@ -2600,173 +3414,143 @@ export struct ReplaceRulesPage {
       Row() {
         Stack({ alignContent: Alignment.Center }) {
           Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
-        }.width(40).height(40).onClick(() => this.onBack())
-        // 上游取 DynamicTopAppBar.kt:89 back
-        .accessibilityText(Strings.get('back'))
+          if (this.selectionMode()) {
+            // 上游 `DynamicTopAppBar` 选择态：返回键换 Close（收起选择），不是退出页面。
+            AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
+          } else {
+            Image($r('app.media.reader_back')).width(20).height(20).fillColor(this.themeColorTextSecondary)
+          }
+        }.width(40).height(40)
+          .onClick(() => {
+            if (this.selectionMode()) {
+              this.dispatch(replaceRuleIntentClearSelection());
+            } else {
+              this.onBack();
+            }
+          })
+          // 上游取 DynamicTopAppBar.kt:89 back / 选择态 close
+          .accessibilityText(this.selectionMode() ? Strings.get('close') : Strings.get('back'))
         Blank().layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40)
-          .onClick(() => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchQuery = ''; } })
-          // 上游取 DynamicTopAppBar.kt:102 search
-          .accessibilityText(Strings.get('search'))
-        Stack({ alignContent: Alignment.Center }) {
-          Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
-          AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40)
-          .onClick(() => { this.replaceRuleMenuVisible = !this.replaceRuleMenuVisible; })
-          // 上游取 DynamicTopAppBar.kt:113 more_menu
-          .accessibilityText(Strings.get('more_menu'))
-.bindPopup(this.replaceRuleMenuVisible, {
-  builder: this.ReplaceRuleMenu,
-  placement: Placement.BottomRight,
-  popupColor: '#00000000',
-  enableArrow: false,
-  autoCancel: true,
-  width: PROFILE_MENU_WIDTH,
-  onStateChange: (event: PopupStateChangeParam) => { this.replaceRuleMenuVisible = event.isVisible; }
-})
-      }.width('100%').height(40).padding({ left: 11, right: 12 })
-        .margin({ top: this.appTopInset - 8 })
+        // 上游选择态收起 topBarActions（`keepActionsInSelection = false` 的默认行为）。
+        if (!this.selectionMode()) {
+          Stack({ alignContent: Alignment.Center }) {
+            Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
+            AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextSecondary })
+          }.width(40).height(40)
+            .onClick(() => {
+              // 上游 `onSearchToggle = SetSearchMode`：搜索开关由容器持有，页面不另存一份状态。
+              this.dispatch(replaceRuleIntentSetSearchMode(!this.searchActive()));
+            })
+            // 上游取 DynamicTopAppBar.kt:102 search
+            .accessibilityText(Strings.get('search'))
+          Stack({ alignContent: Alignment.Center }) {
+            Row().width(32).height(32).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(16)
+            AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextSecondary })
+          }.width(40).height(40)
+            .onClick(() => { this.topMenuVisible = !this.topMenuVisible; })
+            // 上游取 DynamicTopAppBar.kt:113 more_menu
+            .accessibilityText(Strings.get('more_menu'))
+            .bindPopup(this.topMenuVisible, {
+              builder: (): void => { this.TopMenu(); },
+              placement: Placement.BottomRight,
+              popupColor: '#00000000',
+              enableArrow: false,
+              autoCancel: true,
+              width: PROFILE_MENU_WIDTH,
+              onStateChange: (event: PopupStateChangeParam) => { this.topMenuVisible = event.isVisible; }
+            })
+        }
+      }.width('100%').height(40).padding({ left: 11, right: 12 }).margin({ top: this.appTopInset - 8 })
 
-      Text(this.selectionMode ? `已选择 ${this.selectedRuleIds.length} 项` : '替换净化')
+      // 上游 `DynamicTopAppBar.kt:72-78`：`isLoading` → `list_loading_title`；选择态 → `selectionTitle`
+      // 缺省为 `list_selected_count`「已选择 %1$d/%2$d」（选中数 / 当前列表总数）；否则页面标题。
+      Text(this.titleText())
         .fontSize(PROFILE_PAGE_TITLE_SIZE).fontWeight(FontWeight.Regular).fontColor(this.themeColorTextPrimary)
         .width('100%').padding({ left: 12, right: 18, top: 12 })
 
-      if (this.showSearch) {
+      if (this.searchActive()) {
         Row() {
           AppGlyph({ name: 'search', glyphSize: 16, tint: '#C5C7D0' }).margin({ right: 8 })
-          TextInput({ placeholder: '搜索', text: this.searchQuery })
+          TextInput({ placeholder: Strings.get('replace_purify_search'), text: this.uiState.searchKey })
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(Color.Transparent).layoutWeight(1)
             .id('my_replace_rule_search')
             .onAppear(() => focusControl.requestFocus('my_replace_rule_search'))
-            .onChange((value: string) => this.searchQuery = value)
+            .onChange((value: string) => this.dispatch(replaceRuleIntentUpdateSearchQuery(value)))
         }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
           .margin({ left: 16, right: 16, top: 8, bottom: 4 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
-          .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE, curve: Curve.EaseInOut }))
       }
 
-      if (this.groups.length > 0) {
-        Scroll() {
-          Row() {
-            ModuleTab({ label: '全部', selected: this.selectedGroup.length === 0, onSelect: () => this.selectedGroup = '' })
-            ForEach(this.groups, (group: string) => {
-              ModuleTab({ label: group, selected: this.selectedGroup === group, onSelect: () => this.selectedGroup = group })
-            })
-          }.width('100%').padding({ left: 16, right: 9, top: 8, bottom: 12 })
-        }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).scrollBar(BarState.Off)
-      }
-
-      if (this.filteredReplaceRules().length === 0) {
-        ModuleEmpty({
-          icon: 'profileFindReplace',
-          title: this.rules.length === 0 ? '暂无替换净化规则' : '没有匹配的替换净化规则',
-          detail: this.rules.length === 0 ? '添加规则后会按顺序应用到本地书籍正文' : '调整搜索词或分组筛选后重试'
-        })
-          .layoutWeight(1)
-      } else {
-        // 用 List 而不是 Scroll+Column：拖拽排序（ForEach.onMove）只在 List 内生效。
-        List({ space: 8 }) {
-          ForEach(this.filteredReplaceRules(), (rule: ReplaceRule) => {
-            ListItem() {
-              Row() {
-                if (this.selectionMode) {
-                  AppGlyph({
-                    name: this.selectedRuleIds.includes(rule.id) ? 'profileCheck' : 'profileClose',
-                    glyphSize: 20, tint: this.selectedRuleIds.includes(rule.id) ? this.themeColorAccent : this.themeColorTextTertiary
-                  }).margin({ right: 12 })
-                }
-                Column() {
-                  Text(rule.name.length > 0 ? rule.name : rule.pattern).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(`${rule.group} · ${rule.scopeContent ? '正文' : ''}${rule.scopeTitle ? ' 标题' : ''}`)
-                    .fontSize(BODY_SMALL).fontColor(this.themeColorTextTertiary).margin({ top: 4 })
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                if (!this.selectionMode) {
-                  UiSwitchControl({
-                    checked: rule.isEnabled,
-                    onChange: (enabled: boolean) => this.onToggleRule(rule.id, enabled)
-                  })
-                  // 长按手势留给拖拽排序，条目操作改由「更多」图标触发，与上游条目右侧的更多按钮一致。
-                  Stack({ alignContent: Alignment.Center }) {
-                    AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
-                  }.width(32).height(32).margin({ left: 4 })
-                    // 行内「更多」是本地新增形态（上游 `TxtRuleScreen.kt:443-452` 的 trailingAction 只有删除键），
-                    // 描述按本地语义取顶栏同款的 `R.string.more_menu`。
-                    .accessibilityText(Strings.get('more_menu'))
-                    .onClick(() => { this.ruleRowMenuVisible = !this.ruleRowMenuVisible; })
-.bindPopup(this.ruleRowMenuVisible, {
-  builder: () => { this.RuleRowMenu(rule) },
-  placement: Placement.BottomRight,
-  popupColor: '#00000000',
-  enableArrow: false,
-  autoCancel: true,
-  width: PROFILE_MENU_WIDTH,
-  onStateChange: (event: PopupStateChangeParam) => { this.ruleRowMenuVisible = event.isVisible; }
-})
-                }
-              }.width('100%').padding({ left: 16, right: 16, top: 13, bottom: 13 })
-                .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(14)
-                .onClick(() => this.selectionMode ? this.toggleSelectedRule(rule.id) : this.onEditRule(rule.id))
+      // 上游 `bottomContent`：`if (tabItems.size > 1) AppTabRow(...)`，位置在搜索框下方。
+      if (this.tabTitles().length > 1) {
+        AppTabRow({
+          titles: this.tabTitles(),
+          selectedIndex: this.selectedTabIndex(),
+          onSelect: (index: number) => {
+            const titles: string[] = this.tabTitles();
+            if (index < 0 || index >= titles.length) {
+              return;
             }
-          }, (rule: ReplaceRule) => replaceRuleRowKey(rule))
-            // 长按条目进入拖拽排序。名称排序下顺序由名称决定，与上游 canReorder 一致不挂载拖拽。
-            .onMove(this.canReorder() ? (from: number, to: number) => this.handleReorder(from, to) : undefined)
-        }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
-          .padding({ left: 16, right: 16, top: 10, bottom: 80 })
+            this.dispatch(replaceRuleIntentSetGroup(titles[index]));
+          }
+        })
       }
-      if (this.selectionMode) {
-        Row() {
-          Text(this.selectedRuleIds.length === 0 ? '取消' : `已选择 ${this.selectedRuleIds.length} 项`)
-            .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).layoutWeight(1)
-            .onClick(() => this.exitSelection())
-          Text(Strings.get('select_all')).fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 10, right: 10 })
-            .onClick(() => this.selectAllVisible())
-          Text('反选').fontSize(TITLE_SMALL).fontColor(this.themeColorAccent).padding({ left: 0, right: 10 })
-            .onClick(() => this.invertSelection())
-        }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
-        Row() {
-          Text('启用').fontSize(TITLE_SMALL)
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchEnabled(true))
-          Text('停用').fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchEnabled(false))
-          Text(Strings.get('to_top')).fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchMove(true))
-          Text(Strings.get('to_bottom')).fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchMove(false))
-          Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
-            .fontColor(this.selectedRuleIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.submitBatchExport())
-          Blank().layoutWeight(1)
-          Text('删除').fontSize(TITLE_SMALL)
-            .fontColor(this.selectedRuleIds.length > 0 ? '#D99AA5' : '#5C5E68')
-            .onClick(() => this.submitBatchRemove())
-        }.width('100%').padding({ left: 16, right: 16, top: 2, bottom: 10 })
+
+      // 上游 `ListScaffold` 的 FAB 与选择浮动条都是叠在内容上方（`zIndex(1f)`）：
+      // FAB 用 `animateFloatingActionButton(visible = selectedIds.isEmpty(), alignment = BottomEnd)`，
+      // 浮动条 `align(BottomCenter)`。本地用同一个 Stack 承载，两者互斥显示。
+      Stack({ alignContent: Alignment.Bottom }) {
+        if (this.uiState.items.length === 0) {
+          Column() {
+            Text('(；′⌒`)').fontSize(HEADLINE_LARGE).fontColor(this.themeColorTextPrimary)
+            Text(this.uiState.searchKey.length > 0 ? '没有匹配的规则' : '暂无替换规则')
+              .fontSize(TITLE_SMALL).fontColor(this.themeColorTextSecondary).margin({ top: 8 })
+          }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+        } else {
+          this.ruleList()
+        }
+        if (this.selectionMode()) {
+          this.SelectionToolbar()
+        } else {
+          Row() {
+            AppFab({
+              icon: 'add',
+              fabAccessibilityText: Strings.get('add'),
+              onFabClick: (): void => { this.onOpenEditor(); }
+            })
+          }.width('100%').justifyContent(FlexAlign.End).padding({ right: 16 }).margin({ bottom: 16 + this.appBottomInset })
+        }
+      }.width('100%').layoutWeight(1)
+
+      // ArkUI 一个组件只能绑定一个半模态：同一组件上后挂的 bindSheet 会覆盖前一个、两个都弹不出来
+      // （`SourceLoginSheet.ets` 的 build() 注释里有上机实测记录）。所以三个弹层各挂一个 1×1 兄弟节点。
+      Stack() {
       }
-      Stack({ alignContent: Alignment.Center }) {
-        AppGlyph({ name: 'add', glyphSize: 22, tint: this.themeColorAccent })
-      }.width(50).height(50).backgroundColor('#454F70').borderRadius(14)
-        .visibility(this.selectionMode ? Visibility.None : Visibility.Visible)
-        .onClick(() => this.onOpenEditor())
-        // 上游取 RuleListScaffold.kt 默认 FAB add
-        .accessibilityText(Strings.get('add'))
-        .margin({ right: 16, bottom: 16 }).alignSelf(ItemAlign.End)
-    }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
-      .bindSheet(this.ruleActionSheet.length > 0, this.RuleActionSheet(), {
-        // 删除确认只有几行文字，用内容自适应高度，避免半屏空白。
-        height: this.ruleActionSheet === 'confirmDelete' ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+      .width(1).height(1)
+      .bindSheet(this.importState.kind === IMPORT_STATE_SUCCESS, this.BatchImportSheet(), {
+        // 上游 `heightIn(max = screenHeightDp * 0.8f)`。
+        height: SheetSize.LARGE,
         dragBar: true,
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => this.ruleActionSheet = ''
+        onDisappear: () => {
+          this.importEditingIndex = -1;
+          this.dispatch(replaceRuleIntentCancelImport());
+        }
       })
+      // 上游 `showImportSheet` / `showExportSheet` / `showUrlInput` / 分组面板合成一个 `sheetMode`，
+      // 因此只需要这一个半模态节点。
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.sheetMode.length > 0, this.sheetContent(), {
+        height: this.sheetMode === 'groups' ? SheetSize.MEDIUM : SheetSize.FIT_CONTENT,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => { this.sheetMode = ''; }
+      })
+    }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }
 }
 
@@ -10932,4 +11716,3 @@ struct FileCategoryRow {
       .backgroundColor(this.themeColorSurfaceSecondary).onClick(() => this.onSelect())
   }
 }
-
