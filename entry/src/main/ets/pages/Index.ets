@@ -18344,7 +18344,7 @@ private canWriteInto(dir: string): boolean {
             onPreviewVoice: (voice: ReadAloudVoice, text: string): void => {
               this.previewCloudTtsVoice(voice, text);
             },
-            onImportTts: (): void => { this.importHttpTtsSource(); },
+            onImportTts: (): void => { this.httpTtsSources = appContainer().httpTts.getAll(); },
             onExportTts: (): void => { this.exportHttpTtsSource(); },
             onCopyTtsUrl: (): void => { this.copyHttpTtsUrl(); },
             onClearTtsCache: (): void => this.clearAllTtsCache(),

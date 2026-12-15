@@ -1,3 +1,5 @@
+import { ImportStatus } from './UiStateBasics';
+
 /**
  * 批量导入确认面板的共享契约。
  *
@@ -32,6 +34,12 @@ export interface ImportCandidate {
   subtitle: string;
   /** 本地是否已有同主键条目：上游 `checkSources[index] != null`，界面据此显示「已有 / 新增」。 */
   exists: boolean;
+  /**
+   * 上游 `ImportStatus` 四态（New/Update/Existing/Error，见 `ImportState.kt:12-17`）。
+   * 其余五个二态导入容器不传此字段，面板回退到 `exists` 的「新增 / 已有」；
+   * HTTP TTS 导入走四态，回填后「更新」不会被错显成「已有」。
+   */
+  status?: ImportStatus;
 }
 
 /** 批量导入面板状态。 */

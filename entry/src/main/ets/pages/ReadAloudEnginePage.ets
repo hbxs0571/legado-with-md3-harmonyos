@@ -18,6 +18,12 @@ import { BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, LABEL_LARGE, LABEL_MEDI
   LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { Context } from '@kit.AbilityKit';
+import { PlatformFilePicker } from '../platform/FilePicker';
+import { ImportHttpTtsViewModel } from '../viewmodel/ImportHttpTtsViewModel';
+import { ImportRulesPanel } from '../components/ImportRulesPanel';
+import { ImportRulesEffect, ImportRulesEffectKind, ImportRulesIntent, ImportRulesUiStateModel,
+  ImportRulesIntentKind, importRulesIntentCancel } from '../domain/contract/ImportRulesContract';
 
 /**
  * 朗读引擎与音色页，逐段对齐上游 `ui/book/readaloud/cloudtts/CloudTtsScreen.kt`：
@@ -146,7 +152,10 @@ export struct ReadAloudEnginePage {
   onTestEngine: (engine: CloudTtsEngine) => void = (_engine: CloudTtsEngine) => {};
   /** 试听一个音色（页面把文本与音色一起交给上层合成播放）。 */
   onPreviewVoice: (voice: ReadAloudVoice, text: string) => void = (_v: ReadAloudVoice, _t: string) => {};
-  /** 顶栏「更多」四项。 */
+  /**
+   * 导入 TTS 完成后通知宿主刷新数据源（上游 `CloudTtsViewModel` 导入成功后
+   * `httpEngines` 状态重算）。本页自己持有导入 VM 与三个弹层，导入成功后回调这里。
+   */
   onImportTts: () => void = () => {};
   onExportTts: () => void = () => {};
   onCopyTtsUrl: () => void = () => {};
@@ -242,6 +251,75 @@ export struct ReadAloudEnginePage {
   @State private activeMenu: string = '';
   private voiceListScroller: Scroller = new Scroller();
   private engineListScroller: Scroller = new Scroller();
+
+  // ───────────────── TTS 导入链路（对齐上游 CloudTtsScreen.kt:485-520） ─────────────────
+  /** 导入容器：解析 / 查重 / 落库都在这里，页面只负责三个弹层与状态回显。 */
+  private importVM: ImportHttpTtsViewModel =
+    new ImportHttpTtsViewModel(appContainer().httpTts);
+  /** 第一步 FilePickerSheet（系统文件 / 手动输入）。 */
+  @State private importPickerVisible: boolean = false;
+  /** 第二步 SourceInputDialog（网络导入，输入 URL 或 JSON）。 */
+  @State private importUrlInputVisible: boolean = false;
+  @State private importUrlInput: string = '';
+  /** 第三步 BatchImportDialog 的勾选状态。 */
+  @State private importState: ImportRulesUiStateModel = new ImportRulesUiStateModel();
+  @State private importPanelVisible: boolean = false;
+
+  aboutToAppear(): void {
+    this.importVM.bindStateSink((state: ImportRulesUiStateModel): void => {
+      this.importState = state.clone();
+    });
+    this.importVM.bindEffectSink((effect: ImportRulesEffect): void => {
+      this.onImportEffect(effect);
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.importVM.dispose();
+  }
+
+  /** 上游 `CloudTtsIntent.ImportHttpTtsFile` / `ImportHttpTtsSource` 的统一入口。 */
+  private startImport(text: string): void {
+    const context: Context | undefined = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    this.importPanelVisible = true;
+    this.importVM.importSource(context as Context, text);
+  }
+
+  /** 上游 `FilePickerSheet.onSelectSysFile`：选 json/txt 文件，把 URI 交给导入容器。 */
+  private async importFromSysFile(): Promise<void> {
+    this.importPickerVisible = false;
+    const context: Context | undefined = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    try {
+      // 用平台封装选 json/txt，后缀过滤与构造重载由 FilePicker 统一处理（对齐上游 allowExtensions）。
+      const uris: string[] = await PlatformFilePicker.selectDocuments(context as Context,
+        { suffixes: ['.json', '.txt'], multiple: false });
+      const uri = uris[0];
+      if (uri === undefined) {
+        return;
+      }
+      this.startImport(uri);
+    } catch (error) {
+      this.onMessage(error instanceof Error ? `选择文件失败：${error.message}` : '选择文件失败');
+    }
+  }
+
+  private onImportEffect(effect: ImportRulesEffect): void {
+    if (effect.kind === ImportRulesEffectKind.Failed) {
+      this.onMessage(effect.message);
+      return;
+    }
+    this.importPanelVisible = false;
+    // 上游 `saveImportedHttpTts` 落库后 `toast(getString(R.string.success))`，不带条数。
+    this.onMessage(Strings.get('success'));
+    // 导入落库后数据来源变了，通知宿主刷新（宿主实现见 Index 的 onImportTts）。
+    this.onImportTts();
+  }
 
   // ───────────────────────── 数据派生 ─────────────────────────
 
@@ -491,27 +569,42 @@ export struct ReadAloudEnginePage {
   /** 引擎页动作：更多菜单（导入 / 导出 / 拷贝 URL / 清理缓存）。 */
   @Builder
   moreActionSlot() {
-    Stack() {
-      TopBarButton({
-        icon: 'more',
-        tint: this.textPrimary,
-        showDivider: false,
-        menuMode: true,
-        accessibilityLabel: Strings.get('more_menu'),
-        onSelect: () => { this.moreMenuVisible = !this.moreMenuVisible; }
-      })
+    // 对齐 BookshelfPage.ets:4547 的已验证范式：menuMode 下 TopBarButton 内部不注册
+    // onClick，必须由外层 .onClick 切换 moreMenuVisible，再 .bindPopup 挂到同一节点。
+    TopBarButton({
+      icon: 'more',
+      tint: this.textPrimary,
+      showDivider: false,
+      menuMode: true,
+      accessibilityLabel: Strings.get('more_menu')
+    })
+      .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
+      .bindPopup(this.moreMenuVisible, {
+        builder: this.moreMenuPanel,
+        placement: Placement.BottomRight,
+        popupColor: '#00000000',
+        enableArrow: false,
+        autoCancel: true,
+        width: MENU_WIDTH,
+        onStateChange: (event: PopupStateChangeParam) => {
+          this.moreMenuVisible = event.isVisible;
+        }
+      });
+  }
+
+  /**
+   * 顶栏动作区：按页签切换批量开关 / 更多菜单。
+   * 必须封装成单一 @Builder 由 `actions: () => { this.topActionsSlot() }` 调用——
+   * 直接把 if 分支内联进 @BuilderParam 时，selectedTab 变化不会触发分支重建，
+   * 引擎页会一直显示音色页的对勾按钮（实测）。
+   */
+  @Builder
+  topActionsSlot() {
+    if (this.selectedTab === CloudTtsTab.Voices) {
+      this.batchActionSlot()
+    } else {
+      this.moreActionSlot()
     }
-    .bindPopup(this.moreMenuVisible, {
-      builder: this.moreMenuPanel,
-      placement: Placement.Bottom,
-      popupColor: '#00000000',
-      enableArrow: false,
-      autoCancel: true,
-      width: MENU_WIDTH,
-      onStateChange: (event: PopupStateChangeParam) => {
-        this.moreMenuVisible = event.isVisible;
-      }
-    });
   }
 
   @Builder
@@ -526,7 +619,8 @@ export struct ReadAloudEnginePage {
       panelWidth: MENU_WIDTH,
       onSelect: (key: string) => {
         this.moreMenuVisible = false;
-        if (key === 'import') { this.onImportTts(); return; }
+        // 上游 `CloudTtsIntent.ImportHttpTtsFile` 先弹 FilePickerSheet 选「系统文件 / 手动输入」。
+        if (key === 'import') { this.importPickerVisible = true; return; }
         if (key === 'export') { this.onExportTts(); return; }
         if (key === 'copyUrl') { this.onCopyTtsUrl(); return; }
         if (key === 'clearCache') { this.onClearTtsCache(); }
@@ -1732,6 +1826,97 @@ export struct ReadAloudEnginePage {
     }.width('100%');
   }
 
+  // ───────────────── TTS 导入三弹层（对齐上游 CloudTtsScreen.kt:485-520） ─────────────────
+
+  /** 第一步：上游 `FilePickerSheet`——系统文件 / 手动输入，allowExtensions=[json,txt]。 */
+  @Builder
+  importPickerSheet() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column().width('100%').height('100%').backgroundColor('#52000000')
+        .onClick(() => { this.importPickerVisible = false; });
+      Column() {
+        Row().width(32).height(4).backgroundColor(this.outlineVariant).borderRadius(28)
+          .alignSelf(ItemAlign.Center).margin({ top: 22, bottom: 22 });
+        Text(Strings.get('import_tts')).fontSize(TITLE_MEDIUM).fontColor(this.textPrimary).width('100%')
+          .textAlign(TextAlign.Center).padding({ bottom: 16 });
+        Column() {
+          this.optionCard('uploadFile', Strings.get('sys_file_picker'), () => {
+            this.importFromSysFile();
+          })
+          this.optionCard('edit', Strings.get('manual_input'), () => {
+            this.importPickerVisible = false;
+            this.importUrlInputVisible = true;
+          })
+        }.width('100%').padding({ left: 16, right: 16, bottom: 24 });
+      }
+      .width('100%').backgroundColor(this.surfaceSecondary)
+      .borderRadius({ topLeft: SHEET_CORNER, topRight: SHEET_CORNER })
+      .alignItems(HorizontalAlign.Start);
+    }
+    .width('100%').height('100%');
+  }
+
+  /** 第二步：上游 `SourceInputDialog`（网络导入），带 TextField，确认时只在非空时回调。 */
+  @Builder
+  sourceInputDialog() {
+    // AppAlertDialog 自带全屏遮罩，与 previewTextDialog/deleteEngineDialog 一致，无需自包 Stack。
+    AppAlertDialog({
+      title: Strings.get('import_on_line'),
+      confirmText: Strings.get('dialog_confirm'),
+      dismissText: '取消',
+      confirmEnabled: this.importUrlInput.trim().length > 0,
+      onConfirm: () => {
+        const text = this.importUrlInput.trim();
+        this.importUrlInputVisible = false;
+        this.importUrlInput = '';
+        if (text.length > 0) {
+          this.startImport(text);
+        }
+      },
+      onDismiss: () => {
+        this.importUrlInputVisible = false;
+        this.importUrlInput = '';
+      },
+      content: this.sourceInputContent
+    });
+  }
+
+  @Builder
+  sourceInputContent() {
+    TextInput({ text: this.importUrlInput, placeholder: '请输入 URL 或 JSON' })
+      .fontSize(BODY_MEDIUM).fontColor(this.textPrimary).width('100%').height(96)
+      .backgroundColor(this.surfaceTertiary).borderRadius(12).margin({ top: 4 })
+      .onChange((text: string) => { this.importUrlInput = text; });
+  }
+
+  /** 第三步：上游 `BatchImportDialog` 勾选面板，复用五导入容器共享的 `ImportRulesPanel`。 */
+  @Builder
+  importPanelSheet() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column().width('100%').height('100%').backgroundColor('#52000000')
+        .onClick(() => { this.onImportPanelIntent(importRulesIntentCancel()); });
+      Column() {
+        ImportRulesPanel({
+          title: Strings.get('import_tts'),
+          state: this.importState,
+          onIntent: (intent: ImportRulesIntent): void => { this.onImportPanelIntent(intent); }
+        })
+      }
+      .width('100%').height('70%').backgroundColor(this.surfaceSecondary)
+      .borderRadius({ topLeft: SHEET_CORNER, topRight: SHEET_CORNER })
+      .clip(true);
+    }
+    .width('100%').height('100%');
+  }
+
+  /** 勾选面板意图：取消 / 勾选 / 全选 / 确认都交给导入容器，效果由 onImportEffect 处理。 */
+  private onImportPanelIntent(intent: ImportRulesIntent): void {
+    if (intent.kind === ImportRulesIntentKind.Cancel) {
+      this.importPanelVisible = false;
+    }
+    this.importVM.onIntent(intent);
+  }
+
   // ───────────────────────── HTTP 源编辑（沿用批 8 字段） ─────────────────────────
 
   private openSourceEditor(source: HttpTts | null): void {
@@ -2040,13 +2225,7 @@ export struct ReadAloudEnginePage {
           hasNavigation: true,
           collapsed: true,
           navigationIcon: () => { this.navigationSlot() },
-          actions: () => {
-            if (this.selectedTab === CloudTtsTab.Voices) {
-              this.batchActionSlot()
-            } else {
-              this.moreActionSlot()
-            }
-          }
+          actions: () => { this.topActionsSlot() }
         })
         AppTabRow({
           titles: ['音色', Strings.get('cloud_tts_engines_tab')],
@@ -2082,6 +2261,10 @@ export struct ReadAloudEnginePage {
       if (this.deleteVoiceDialogVisible) { this.deleteVoiceDialog() }
       if (this.poolPickerVisible) { this.poolPickerSheet() }
       if (this.deleteEngineDialogVisible) { this.deleteEngineDialog() }
+      // TTS 导入三步：系统文件/手动输入 → 网络输入 → 勾选落库（上游 CloudTtsScreen.kt:485-520）。
+      if (this.importPickerVisible) { this.importPickerSheet() }
+      if (this.importUrlInputVisible) { this.sourceInputDialog() }
+      if (this.importPanelVisible) { this.importPanelSheet() }
       // 三个菜单共用一个 popup 宿主：挂在最外层，避免 sheet 内 bindPopup 定位错乱。
       Stack()
         .width(1).height(1).position({ x: 0, y: 0 })

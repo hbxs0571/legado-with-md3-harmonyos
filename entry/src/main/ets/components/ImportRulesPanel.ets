@@ -22,6 +22,7 @@ import { AppGlyph } from './AppGlyph';
 import { ImportCandidate, ImportRulesIntent, ImportRulesUiState, importRulesIntentCancel,
   importRulesIntentConfirm, importRulesIntentToggle, importRulesIntentToggleAll,
   importRulesSelectedCount, importRulesIsSelectAll } from '../domain/contract/ImportRulesContract';
+import { ImportStatus } from '../domain/contract/UiStateBasics';
 import { BODY_MEDIUM, LABEL_MEDIUM, TITLE_LARGE, TITLE_SMALL } from './typography/TypographyTokens';
 import { Strings } from '../lib/Strings';
 
@@ -31,6 +32,9 @@ export struct ImportRulesPanel {
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
   @StorageProp('themeColorAccent') themeColorAccent: string = '#3F5BD9';
   @StorageProp('themeColorSurfaceTertiary') themeColorSurfaceTertiary: string = '#F0F1F5';
+  @StorageProp('themeColorSecondary') themeColorSecondary: string = '#5F74B8';
+  @StorageProp('themeColorError') themeColorError: string = '#B3261E';
+  @StorageProp('themeColorOutline') themeColorOutline: string = '#858792';
 
   /** 上游 `BatchImportDialog.title`。 */
   @Prop title: string = '';
@@ -56,6 +60,44 @@ export struct ImportRulesPanel {
       return `已选 ${count} / ${this.state.candidates.length}`;
     }
     return this.title;
+  }
+
+  /**
+   * 上游 `ImportComponents.kt:361-367` 的四态文案；未传 status 的二态容器回退到「新增 / 已有」。
+   */
+  private statusLabel(item: ImportCandidate): string {
+    if (item.status === undefined) {
+      // 五个二态容器沿用原「新增 / 已有」文案，保持既有显示不变。
+      return item.exists ? '已有' : Strings.get('import_status_new');
+    }
+    if (item.status === ImportStatus.New) {
+      return Strings.get('import_status_new');
+    }
+    if (item.status === ImportStatus.Update) {
+      return Strings.get('import_status_update');
+    }
+    if (item.status === ImportStatus.Existing) {
+      return Strings.get('import_status_existing');
+    }
+    return Strings.get('import_status_error');
+  }
+
+  /** 上游 `ImportComponents.kt:368-373`：新增 primary / 更新 secondary / 错误 error / 其余 outline。 */
+  private statusColor(item: ImportCandidate): string {
+    if (item.status === undefined) {
+      // 五个二态容器沿用原色：已有 tertiary / 新增 accent。
+      return item.exists ? this.themeColorTextTertiary : this.themeColorAccent;
+    }
+    if (item.status === ImportStatus.New) {
+      return this.themeColorAccent;
+    }
+    if (item.status === ImportStatus.Update) {
+      return this.themeColorSecondary;
+    }
+    if (item.status === ImportStatus.Error) {
+      return this.themeColorError;
+    }
+    return this.themeColorOutline;
   }
 
   build() {
@@ -140,10 +182,10 @@ export struct ImportRulesPanel {
                     .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-              // 上游 `ImportItemRow` 的状态字：「新增 / 已有」。
-              Text(item.exists ? '已有' : Strings.get('import_status_new'))
+              // 上游 `ImportItemRow` 的状态字：四态「新增 / 更新 / 已有 / 错误」。
+              Text(this.statusLabel(item))
                 .fontSize(LABEL_MEDIUM)
-                .fontColor(item.exists ? this.themeColorTextTertiary : this.themeColorAccent)
+                .fontColor(this.statusColor(item))
             }
             .width('100%').padding(14).backgroundColor(this.themeColorSurfaceTertiary).borderRadius(14)
             .onClick(() => { this.onIntent(importRulesIntentToggle(index)); })

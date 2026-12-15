@@ -38,6 +38,7 @@ import {
   importRulesEffectImported,
   importRulesIsSelectAll
 } from '../domain/contract/ImportRulesContract';
+import { ImportStatus } from '../domain/contract/UiStateBasics';
 
 /**
  * 上游 `AppPattern.dataUriRegex`：
@@ -45,6 +46,37 @@ import {
  * 只取第一捕获组（Base64 正文）。
  */
 const DATA_URI_REGEX = /^data:[a-zA-Z0-9/+.-]+;base64,(.*)$/;
+
+/**
+ * 上游 `String.isHttpTtsImportUri()`（`CloudTtsViewModel.kt:1308-1313`）：
+ * scheme 是 legado / yuedu、host 是 import、path 忽略大小写等于 `/httpTTS`。
+ * 命中后取 `src` 查询参数递归解析（`legado://import/httpTTS?src=...`）。
+ */
+function parseHttpTtsImportUri(text: string): string | undefined {
+  const match = /^(legado|yuedu):\/\/import(\/[^?#]*)?(\?[^#]*)?/i.exec(text.trim());
+  if (match === null) {
+    return undefined;
+  }
+  const path = match[2] ?? '';
+  if (path.toLowerCase() !== '/httptts') {
+    return undefined;
+  }
+  const query = match[3] ?? '';
+  if (query.length <= 1) {
+    return undefined;
+  }
+  for (const pair of query.substring(1).split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) {
+      continue;
+    }
+    if (pair.substring(0, eq) === 'src') {
+      const value = pair.substring(eq + 1);
+      return value.length > 0 ? decodeURIComponent(value) : undefined;
+    }
+  }
+  return undefined;
+}
 
 export class ImportHttpTtsViewModel {
   private repository: HttpTtsRepository;
@@ -139,6 +171,12 @@ export class ImportHttpTtsViewModel {
    * data URI 这一支只有本容器有。
    */
   private async importSourceAwait(text: string): Promise<void> {
+    // 上游 `parseHttpTtsSource` 首分支：`text.isHttpTtsImportUri()` 时取 src 递归。
+    const importUriSrc = parseHttpTtsImportUri(text);
+    if (importUriSrc !== undefined) {
+      await this.importSourceAwait(importUriSrc.trim());
+      return;
+    }
     const kind = ImportTextSource.classify(text);
     if (kind === ImportTextKind.JsonObject) {
       const draft = HttpTtsImporter.parseCatalogs(text);
@@ -196,13 +234,17 @@ export class ImportHttpTtsViewModel {
     const selected: boolean[] = [];
     this.sources.forEach((source: HttpTts) => {
       const existing = local.find((item: HttpTts) => item.id === source.id);
+      // 上游 CloudTtsViewModel.kt:1018-1028 的三态判定。
+      const status: ImportStatus = existing === undefined ? ImportStatus.New
+        : (source.lastUpdateTime > existing.lastUpdateTime ? ImportStatus.Update : ImportStatus.Existing);
       candidates.push({
         key: `${source.id}`,
         title: source.name,
         subtitle: source.url,
-        exists: existing !== undefined
+        exists: existing !== undefined,
+        status: status
       });
-      selected.push(existing === undefined || existing.lastUpdateTime < source.lastUpdateTime);
+      selected.push(status !== ImportStatus.Existing);
     });
     this.mutate((state: ImportRulesUiStateModel): void => {
       state.candidates = candidates;
