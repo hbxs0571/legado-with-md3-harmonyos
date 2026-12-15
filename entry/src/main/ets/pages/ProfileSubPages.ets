@@ -242,6 +242,7 @@ import { BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_MEDIUM, BODY_SMALL, HEADLINE_L
 import { SmallTonalIconButton } from '../components/booksource/SmallTonalIconButton';
 // 替换净化列表行对齐上游 `card/SelectionItemCard.kt`：卡片 + 行尾编辑键都在这个文件里。
 import { SelectionItemCard, SmallPlainIconButton } from '../components/booksource/SelectionItemCard';
+import { FilledTooltipIconButton } from '../components/FilledTooltipIconButton';
 // 分组 tab 对齐上游 `AppTabRow`（`ListScaffold.bottomContent` 里的那一行）。
 import { AppTabRow } from '../components/AppTabRow';
 // 第十一表 H-1/H-3/H-5：缓存页的两个删除确认框。上游 `BookCacheManageScreen.kt:651-685`
@@ -2186,12 +2187,14 @@ export struct BookSourceManagePage {
               .accessibilityText(Strings.get('revert_selection'))
               .onClick(() => this.invertSelectionSources())
             // primaryAction：上游 RuleListScaffold.kt:44-52 传 ActionItem(delete「删除」, Icons.Default.Delete)。
-            Row() {
-              AppGlyph({ name: 'delete', glyphSize: 20, tint: this.themeColorOnSecondaryContainer })
-            }.width(64).height(48).justifyContent(FlexAlign.Center)
-              .backgroundColor(this.themeColorSecondaryContainer).borderRadius(24)
-              .accessibilityText(Strings.get('delete'))
-              .onClick(() => this.confirmDeleteSelection())
+            // 上游文字只在 PlainTooltip 气泡里，按钮本体是纯图标（SelectionBottomBar.kt:223-245）；
+            // 本地用 FilledTooltipIconButton（bindPopup + 长按）复刻 M3 触摸设备的气泡行为。
+            FilledTooltipIconButton({
+              icon: 'delete',
+              label: Strings.get('delete'),
+              buttonRadius: 24,
+              onAction: () => { this.confirmDeleteSelection(); }
+            })
             // secondaryActions：MoreVert 打开 11 项批量菜单（上游 batchMenuItems 已对齐）。
             Stack({ alignContent: Alignment.Center }) {
               AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
@@ -3421,12 +3424,14 @@ export struct ReplaceRulesPage {
             this.selectionMoreVisible = event.isVisible;
           }
         })
-      Text(Strings.get('delete'))
-        .fontSize(LABEL_LARGE).fontColor(this.themeColorOnSecondaryContainer)
-        .width(64).height(48).textAlign(TextAlign.Center)
-        .borderRadius(16).backgroundColor(this.themeColorSecondaryContainer)
-        .accessibilityText(Strings.get('delete'))
-        .onClick(() => { this.requestDeleteSelected(); })
+      // 上游 primaryAction 是 64dp 的 FilledIconButton + PlainTooltip（SelectionBottomBar.kt:223-245）：
+      // 文字只在长按气泡里，按钮本体为纯图标；此前常驻「删除」文字是缺 tooltip 的近似实现。
+      FilledTooltipIconButton({
+        icon: 'delete',
+        label: Strings.get('delete'),
+        buttonRadius: 16,
+        onAction: () => { this.requestDeleteSelected(); }
+      })
     }
     .width('calc(100% - 32vp)').padding({ left: 8, right: 8, top: 8, bottom: 8 })
     .backgroundColor(this.themeColorSurfaceElevated)
